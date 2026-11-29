@@ -431,6 +431,7 @@ current directory <包目录> has a .vmake marker shadowing the enclosing projec
 - [目录结构](docs/VMAKE_HOME.md) - ~/.vmake 目录结构
 - [AI 安装指南](docs/AI_INSTALL_GUIDE.md) - AI 助手技能安装指南
 - [固件构建设计](docs/FIRMWARE_BUILD_DESIGN.md) - 固件构建系统设计
+- [Kconfig 语法](docs/KCONFIG_SYNTAX.md) - Kconfig 语言与 `.config` 文件语法参考
 
 ## 测试用例
 

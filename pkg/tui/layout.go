@@ -90,6 +90,10 @@ func (m *Model) layout() screen {
 		return s
 	}
 	s.tooSmall = tooSmallSize(m.width, m.height)
+	if m.kconfig != nil {
+		s.view = m.kconfigView()
+		return s
+	}
 	if s.tooSmall && m.width < 50 {
 		s.view = m.tooSmallView()
 		return s

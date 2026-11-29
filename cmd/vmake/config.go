@@ -36,7 +36,7 @@ func runConfig(cmd *cobra.Command, args []string) {
 	}
 
 	workbench := pipeline.NewConfigWorkbench(ctx)
-	if workbench == nil || (len(workbench.Options) == 0 && len(workbench.GlobalOptions) == 0) {
+	if workbench == nil || (len(workbench.Options) == 0 && len(workbench.GlobalOptions) == 0 && len(workbench.KConfigs) == 0) {
 		vlog.Info("No configuration options found")
 		return
 	}

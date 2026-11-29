@@ -153,6 +153,10 @@ p.OnBuild(func(ctx *api.BuildContext) {
 
 ## 3. KConfig 管理
 
+Kconfig 源文件与 `.config` 的语法参考见 [KCONFIG_SYNTAX.md](KCONFIG_SYNTAX.md)。
+
+`KConfigEntry` 支持可选的配置树（`SetTree` + `OnEval`/`OnRender`/`OnLoad`）：声明后 `vmake config` 内置 TUI 直接渲染，保存结果进入配置文件的 `kconfig` 字段，构建前仍走 `restoreKConfigFiles`。
+
 ### 3.1 新增类型
 
 ```go

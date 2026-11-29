@@ -242,3 +242,25 @@ func BindChipTargetsApply(profile ChipProfile, toolchainName string, lookupTripl
 	triple := lookupTriple(toolchainName)
 	return triple == "" || triple == profile.TargetTriple
 }
+
+// KConfigBinding is the host-side view of a Kconfig render model.
+type KConfigBinding struct {
+	Tree   *KConfigTree
+	Eval   func(map[string]string) EvalResult
+	Render func(map[string]string) RenderResult
+	Load   func(string) LoadResult
+}
+
+// BindKConfigTree exposes the tree and callbacks to the host. It is the only
+// way the UI reads them; scripts use SetTree/OnEval/OnRender/OnLoad.
+func BindKConfigTree(entry *KConfigEntry) KConfigBinding {
+	if entry == nil {
+		return KConfigBinding{}
+	}
+	return KConfigBinding{
+		Tree:   entry.tree,
+		Eval:   entry.evalFn,
+		Render: entry.renderFn,
+		Load:   entry.loadFn,
+	}
+}

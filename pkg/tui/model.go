@@ -110,6 +110,9 @@ type Model struct {
 	upEdgeIdx        int
 	downEdgeIdx      int
 	downEdgeSelected bool
+
+	kconfig      *kconfigState
+	kconfigTexts map[string]string
 }
 
 type overlayKind int
@@ -148,6 +151,7 @@ func NewModel(in Input) Model {
 		previewFn:     wb.Preview,
 		localPkgOrder: localOrder,
 		localPkgSet:   localSet,
+		kconfigTexts:  make(map[string]string),
 	}
 	if m.focusActive {
 		m.tree = m.buildWorkbenchTree()
@@ -950,6 +954,8 @@ func (m *Model) currentPreset() string {
 
 func (m *Model) selectPreset(name string) {
 	m.ed().SelectPreset(m.selectedPkg, name)
+	delete(m.kconfigTexts, m.selectedPkg)
+	m.ed().KConfigChanged = false
 	m.refreshPreview()
 }
 

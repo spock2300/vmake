@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
@@ -297,6 +298,9 @@ func TestRestoreKConfigFilesAppliesPatches(t *testing.T) {
 	if string(data) != "CONFIG_OLD=y\n" {
 		t.Errorf("patched content = %q, want CONFIG_OLD=y", string(data))
 	}
+	if _, err := os.Stat(configPath + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("temporary file should not remain, stat err = %v", err)
+	}
 }
 
 func TestResolveModePrecedence(t *testing.T) {
@@ -460,4 +464,37 @@ func sortStringSearch(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestRestoreKConfigFilesKeepsPatchedMtime(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, ".config")
+
+	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
+	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+		(&api.KConfigEntry{}).
+			SetConfigPath(".config").
+			SetSrcDir(dir).
+			SetKConfigPatches(map[string]string{"CONFIG_OLD=n": "CONFIG_OLD=y"}),
+	}
+	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_OLD=n\n"})
+
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.ModTime().Equal(second.ModTime()) {
+		t.Fatalf("patched file rewritten: %v -> %v", first.ModTime(), second.ModTime())
+	}
 }

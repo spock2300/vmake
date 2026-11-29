@@ -11,6 +11,10 @@ type KConfigEntry struct {
 	defaultPreset  string
 	selectedPreset string
 	patchValues    map[string]string
+	tree           *KConfigTree
+	evalFn         func(map[string]string) EvalResult
+	renderFn       func(map[string]string) RenderResult
+	loadFn         func(string) LoadResult
 }
 
 func (k *KConfigEntry) Name() string             { return k.name }
@@ -66,4 +70,31 @@ func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntr
 
 func (k *KConfigEntry) Patches() map[string]string {
 	return k.patchValues
+}
+
+// SetTree attaches a render model. When a tree and an eval/render callback are
+// set, the config UI renders this tree instead of the external menuconfig
+// command.
+func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry {
+	k.tree = tree
+	return k
+}
+
+// OnEval registers the callback the host calls after a value change. The
+// script owns Kconfig semantics; the host only stores the returned states.
+func (k *KConfigEntry) OnEval(fn func(values map[string]string) EvalResult) *KConfigEntry {
+	k.evalFn = fn
+	return k
+}
+
+// OnRender registers the callback that turns values into .config text.
+func (k *KConfigEntry) OnRender(fn func(values map[string]string) RenderResult) *KConfigEntry {
+	k.renderFn = fn
+	return k
+}
+
+// OnLoad registers the callback that restores values from .config text.
+func (k *KConfigEntry) OnLoad(fn func(text string) LoadResult) *KConfigEntry {
+	k.loadFn = fn
+	return k
 }

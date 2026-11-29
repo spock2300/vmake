@@ -44,6 +44,7 @@ type Editor struct {
 	OrigDesc        string
 	MenuconfigRan   map[string]bool
 	PresetValues    map[string]string
+	KConfigChanged  bool
 	changesDetected bool
 }
 
@@ -640,7 +641,7 @@ func (e *Editor) IsOptionModifiedPkg(pkgName, name string) bool {
 }
 
 func (e *Editor) CheckChanges() {
-	e.changesDetected = e.pkgValuesChanged() || e.globalValuesChanged() || e.ModifiedPresetCount() > 0 || e.Desc != e.OrigDesc
+	e.changesDetected = e.pkgValuesChanged() || e.globalValuesChanged() || e.ModifiedPresetCount() > 0 || e.Desc != e.OrigDesc || e.KConfigChanged
 }
 
 func (e *Editor) HasChanges() bool {
@@ -838,6 +839,7 @@ type CommitSnapshotInput struct {
 	DerivedGlobals map[string]bool
 	MenuconfigRan  map[string]bool
 	PresetValues   map[string]string
+	KConfigText    map[string]string
 	KConfigs       map[string][]*api.KConfigEntry
 }
 
@@ -858,6 +860,9 @@ func CommitSnapshot(base *ConfigFile, snap CommitSnapshotInput, readKConfig func
 		configured[pkgName] = true
 	}
 	for pkgName := range snap.KConfigs {
+		configured[pkgName] = true
+	}
+	for pkgName := range snap.KConfigText {
 		configured[pkgName] = true
 	}
 
@@ -882,6 +887,10 @@ func CommitSnapshot(base *ConfigFile, snap CommitSnapshotInput, readKConfig func
 			if _, presetChanged := snap.PresetValues[pkgName]; presetChanged {
 				entry.KConfig = ""
 			}
+		}
+
+		if text, ok := snap.KConfigText[pkgName]; ok {
+			entry.KConfig = text
 		}
 
 		SetEntry(cfg, pkgName, entry)

@@ -25,6 +25,7 @@ type ConfigResult struct {
 	DerivedGlobals map[string]bool
 	MenuconfigRan  map[string]bool
 	PresetValues   map[string]string
+	KConfigText    map[string]string
 	Editor         *config.Editor
 }
 
@@ -40,6 +41,7 @@ func (r *ConfigResult) Commit(base *config.ConfigFile, kconfigs map[string][]*ap
 		DerivedGlobals: r.DerivedGlobals,
 		MenuconfigRan:  r.MenuconfigRan,
 		PresetValues:   r.PresetValues,
+		KConfigText:    r.KConfigText,
 		KConfigs:       kconfigs,
 	}, readKConfig)
 }
@@ -64,6 +66,7 @@ func (m *Model) result() *ConfigResult {
 		DerivedGlobals: maps.Clone(ed.DerivedGlobals),
 		MenuconfigRan:  ed.MenuconfigRan,
 		PresetValues:   ed.PresetValues,
+		KConfigText:    maps.Clone(m.kconfigTexts),
 		Editor:         ed,
 	}
 }
@@ -178,6 +181,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		if m.kconfig != nil {
+			m.clampKConfigScroll()
+		}
 		if m.descEditing && (tooSmallSize(m.width, m.height) || m.layout().descRow.height == 0) {
 			m.descEditing = false
 		}
@@ -188,6 +194,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.kconfig != nil {
+		return m.handleKConfigKey(msg)
+	}
+
 	if m.confirmQuit {
 		return m.handleConfirmKey(msg)
 	}
@@ -675,6 +685,9 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if menuconfigIdx >= 0 && m.optCursor == menuconfigIdx && msg.String() == "enter" {
+		if m.hasKConfigTree() && m.openKConfig(m.selectedPkg) {
+			return m, nil
+		}
 		entries := m.ed().KConfigs[m.selectedPkg]
 		m.menuconfigErr = nil
 		m.runningMenuconfig = true
@@ -1321,8 +1334,13 @@ func (m *Model) renderPresetRow(selected bool, nameW, valW int) string {
 
 func (m *Model) renderMenuconfigRow(selected bool, nameW int) string {
 	name := "menuconfig"
+	descText := m.text(textRunMenuconfig)
+	if m.hasKConfigTree() {
+		name = "kconfig"
+		descText = m.text(textEditKconfig)
+	}
 	namePad := fmt.Sprintf("%-*s", nameW, name)
-	desc := optionDescStyle.Render("▸ " + m.text(textRunMenuconfig))
+	desc := optionDescStyle.Render("▸ " + descText)
 
 	var line string
 	if selected {

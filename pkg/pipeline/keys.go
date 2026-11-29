@@ -396,10 +396,25 @@ func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, n
 		if err := fs.EnsureParentDir(configPath); err != nil {
 			return fmt.Errorf("restore kconfig %s: %w", name, err)
 		}
-		if err := os.WriteFile(configPath, []byte(kconfigContent), 0644); err != nil {
+		targetPath := configPath
+		if resolved, err := filepath.EvalSymlinks(configPath); err == nil {
+			targetPath = resolved
+		}
+		tmpPath := targetPath + ".tmp"
+		if err := os.WriteFile(tmpPath, []byte(kconfigContent), 0644); err != nil {
 			return fmt.Errorf("restore kconfig %s: %w", name, err)
 		}
-		if err := api.ApplyKConfigPatches(configPath, k.Patches()); err != nil {
+		if err := api.ApplyKConfigPatches(tmpPath, k.Patches()); err != nil {
+			_ = os.Remove(tmpPath)
+			return fmt.Errorf("restore kconfig %s: %w", name, err)
+		}
+		patched, readErr := os.ReadFile(tmpPath)
+		if readErr == nil && string(existing) == string(patched) {
+			_ = os.Remove(tmpPath)
+			continue
+		}
+		if err := fs.RenameRetry(tmpPath, targetPath); err != nil {
+			_ = os.Remove(tmpPath)
 			return fmt.Errorf("restore kconfig %s: %w", name, err)
 		}
 		vlog.Info("Restored .config for %s (%d bytes)", name, len(kconfigContent))

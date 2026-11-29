@@ -656,7 +656,9 @@ EntryConfig
 
 ## KConfig 系统
 
-VMake 内置 KConfig 配置管理，用于 Linux 内核、U-Boot 等 Kconfig-based 项目的配置流程。
+VMake 内置 KConfig 配置管理，用于 Linux 内核、U-Boot 等 Kconfig-based 项目的配置流程。Kconfig 源文件与 `.config` 的语法见 [KCONFIG_SYNTAX.md](KCONFIG_SYNTAX.md)。
+
+`KConfigEntry` 还可以携带一棵由 build.go 构造的配置树（`SetTree` + `OnEval`/`OnRender`/`OnLoad`）。此时 `vmake config` 的 TUI 直接渲染这棵树并把 `.config` 文本写回配置文件的 `kconfig` 字段；宿主只负责显示与存取，不解释 Kconfig 语义。
 
 ### KConfigEntry
 

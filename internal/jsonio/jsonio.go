@@ -15,6 +15,9 @@ func Save(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == string(data) {
+		return nil
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0644); err != nil {
 		return err

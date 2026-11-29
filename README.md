@@ -457,6 +457,7 @@ Detailed design documents are available in the [docs](docs/) directory:
 - [Directory Structure](docs/VMAKE_HOME.md) - ~/.vmake directory structure
 - [AI Install Guide](docs/AI_INSTALL_GUIDE.md) - AI assistant skill installation
 - [Firmware Build Design](docs/FIRMWARE_BUILD_DESIGN.md) - Firmware build system design
+- [Kconfig Syntax](docs/KCONFIG_SYNTAX.md) - Kconfig language and `.config` file syntax reference
 
 ## Test Cases
 

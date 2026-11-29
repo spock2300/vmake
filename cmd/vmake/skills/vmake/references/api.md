@@ -654,6 +654,64 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry
 	func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry
 	func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntry
+	func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry
+	func (k *KConfigEntry) OnEval(fn func(map[string]string) EvalResult) *KConfigEntry
+	func (k *KConfigEntry) OnRender(fn func(map[string]string) RenderResult) *KConfigEntry
+	func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry
+
+	type KConfigTree struct { ... }
+	func NewKConfigTree() *KConfigTree
+	func (t *KConfigTree) AddMenu(prompt string) *KConfigNode
+	func (t *KConfigTree) AddConfig(name string) *KConfigNode
+	func (t *KConfigTree) AddChoice(prompt string) *KConfigNode
+	func (t *KConfigTree) AddComment(text string) *KConfigNode
+	func (t *KConfigTree) Root() *KConfigNode
+
+	type KConfigNode struct { ... }
+	func (n *KConfigNode) AddMenu(prompt string) *KConfigNode
+	func (n *KConfigNode) AddConfig(name string) *KConfigNode
+	func (n *KConfigNode) AddChoice(prompt string) *KConfigNode
+	func (n *KConfigNode) AddComment(text string) *KConfigNode
+	func (n *KConfigNode) SetID(id string) *KConfigNode
+	func (n *KConfigNode) SetPrompt(prompt string) *KConfigNode
+	func (n *KConfigNode) SetHelp(help string) *KConfigNode
+	func (n *KConfigNode) SetType(typ KConfigType) *KConfigNode
+	func (n *KConfigNode) SetDefault(value string) *KConfigNode
+	func (n *KConfigNode) ID() string
+	func (n *KConfigNode) Kind() KConfigKind
+	func (n *KConfigNode) Prompt() string
+	func (n *KConfigNode) Help() string
+	func (n *KConfigNode) Type() KConfigType
+	func (n *KConfigNode) Default() string
+	func (n *KConfigNode) Children() []*KConfigNode
+
+	type KConfigType int
+	const (
+		KConfigBool KConfigType = iota
+		KConfigTristate
+		KConfigString
+		KConfigInt
+		KConfigHex
+	)
+
+	type KConfigKind int
+	const (
+		KConfigKindMenu KConfigKind = iota
+		KConfigKindSymbol
+		KConfigKindChoice
+		KConfigKindComment
+	)
+
+	type NodeState struct {
+		ID       string
+		Hidden   bool
+		Disabled bool
+		Value    string
+	}
+	type Diagnostic struct { NodeID, Message string }
+	type EvalResult struct { States []NodeState; Diagnostics []Diagnostic }
+	type RenderResult struct { Text string; Diagnostics []Diagnostic }
+	type LoadResult struct { Values map[string]string; Diagnostics []Diagnostic }
 
 	type GenRuleKind string
 	const GenRuleBinHeader GenRuleKind = "binheader"

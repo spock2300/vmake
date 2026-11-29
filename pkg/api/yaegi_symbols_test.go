@@ -25,6 +25,7 @@ func TestYaegiSymbolsComplete(t *testing.T) {
 
 	hostOnly := map[string]bool{
 		"BindBuildRuntime":       true,
+		"KConfigBinding":         true,
 		"SnapshotTarget":         true,
 		"LocalContainerID":       true,
 		"IsLocalPackageID":       true,

@@ -130,7 +130,7 @@ CGO_ENABLED=0 go build -o vmake ./cmd/vmake
 - Preserve strict contracts: fix invalid callers rather than adding fallback chains or silent defaults. IDE plugins, GUI, and distributed builds are permanent non-goals; MSVC is deferred. See `docs/GOALS.md`.
 - Within 1.x, do not remove script-facing API symbols, documented methods, or CLI flags, and do not change their semantics; add new ones instead. Removals happen only at 2.0. This is an internal rule (DD-34), not a public compatibility promise.
 
-Detailed references: `docs/GOALS.md` for the long-term goal, acceptance definition, milestones, and non-goals; `docs/ARCHITECTURE.md` for execution flow, `docs/BUILD_SCRIPT_API.md` for script contracts, `docs/BUILD_RESULT.md` for build/test reports, `docs/INSPECT.md` for the `vmake inspect` JSON schema, `docs/VMAKE_HOME.md` for storage layout, `docs/EXTENSION_PLUGIN.md` for plugins/toolchains, and `docs/DESIGN_DECISIONS.md` for intentional resolver limitations.
+Detailed references: `docs/GOALS.md` for the long-term goal, acceptance definition, milestones, and non-goals; `docs/ARCHITECTURE.md` for execution flow, `docs/BUILD_SCRIPT_API.md` for script contracts, `docs/BUILD_RESULT.md` for build/test reports, `docs/KCONFIG_SYNTAX.md` for Kconfig and `.config` syntax, `docs/INSPECT.md` for the `vmake inspect` JSON schema, `docs/VMAKE_HOME.md` for storage layout, `docs/EXTENSION_PLUGIN.md` for plugins/toolchains, and `docs/DESIGN_DECISIONS.md` for intentional resolver limitations.
 
 ## Coding Guidelines
 

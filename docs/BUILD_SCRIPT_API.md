@@ -1138,7 +1138,7 @@ func GetModeFlags(mode string) (cflags []string, defines []string)  // "debug" -
 
 ## KConfig（固件配置）
 
-KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目配置（如 Linux 内核、U-Boot、Busybox）。
+KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目配置（如 Linux 内核、U-Boot、Busybox）。也可以在 `OnConfig` 里声明配置树，让 `vmake config` 直接渲染并保存 `.config`，不再依赖外部 menuconfig 程序。
 
 ### Package KConfig 方法
 
@@ -1179,6 +1179,55 @@ func (k *KConfigEntry) AddPreset(name string) *KConfigEntry
 func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry
 func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry
 func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntry
+func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry
+func (k *KConfigEntry) OnEval(fn func(map[string]string) EvalResult) *KConfigEntry
+func (k *KConfigEntry) OnRender(fn func(map[string]string) RenderResult) *KConfigEntry
+func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry
+```
+
+### KConfig 配置树（内置 TUI）
+
+声明配置树后，`vmake config` 的 package 页面出现 `kconfig` 入口（替代 `menuconfig`），TUI 渲染这棵树并把结果写回配置文件的 `kconfig` 字段；构建前仍由 `restoreKConfigFiles` 写入 `.config`，补丁照常应用。
+
+```go
+tree := api.NewKConfigTree()
+drivers := tree.AddMenu("Device Drivers")
+drivers.AddConfig("NET").SetType(api.KConfigBool).SetDefault("y").SetPrompt("Networking support")
+drivers.AddConfig("LOCALVERSION").SetType(api.KConfigString).SetDefault("-vmake")
+
+ctx.KConfig("linux").
+    SetTree(tree).
+    OnLoad(func(text string) api.LoadResult { /* 解析 .config -> values */ }).
+    OnEval(func(values map[string]string) api.EvalResult { /* 计算可见性/默认值 */ }).
+    OnRender(func(values map[string]string) api.RenderResult { /* values -> .config */ })
+```
+
+- 节点种类：`KConfigKindMenu` / `KConfigKindSymbol` / `KConfigKindChoice` / `KConfigKindComment`；类型：`KConfigBool` / `KConfigTristate` / `KConfigString` / `KConfigInt` / `KConfigHex`。
+- `OnLoad` 在页面打开时把已有 `.config` 还原成 `values`；返回 `LoadResult{Values, Diagnostics}`。
+- `OnEval` 在每次改值后调用，返回 `EvalResult{States, Diagnostics}`；`NodeState{Hidden, Disabled, Value}` 的零值表示可见、可用。宿主不理解 `depends on` / `select` / `choice`，语义全部由脚本负责。
+- `OnRender` 在按 Esc 保存时调用，返回 `RenderResult{Text, Diagnostics}`；`Text` 为空且带诊断时不落盘。
+- 菜单/choice 的节点 ID 默认是 `menu:<prompt>` / `choice:<prompt>`，可用 `SetID` 覆盖；符号 ID 就是符号名。
+- `SetTree` 需要同时提供 `OnRender` 才会启用树模式；缺少时保留原 `menuconfig` 入口。
+- 配置树在 `OnConfig` 执行时构造：脚本解析 Kconfig 时源码必须可读（配置阶段尚未实现远程源码的按需物化）。
+- 保存的树文本优先于 preset 切换；切换 preset 会丢弃当前未保存的树编辑。
+
+树与节点的构造 API：
+
+```go
+func NewKConfigTree() *KConfigTree
+func (t *KConfigTree) AddMenu(prompt string) *KConfigNode
+func (t *KConfigTree) AddConfig(name string) *KConfigNode
+func (t *KConfigTree) AddChoice(prompt string) *KConfigNode
+func (t *KConfigTree) AddComment(text string) *KConfigNode
+func (n *KConfigNode) AddMenu(prompt string) *KConfigNode
+func (n *KConfigNode) AddConfig(name string) *KConfigNode
+func (n *KConfigNode) AddChoice(prompt string) *KConfigNode
+func (n *KConfigNode) AddComment(text string) *KConfigNode
+func (n *KConfigNode) SetID(id string) *KConfigNode
+func (n *KConfigNode) SetPrompt(prompt string) *KConfigNode
+func (n *KConfigNode) SetHelp(help string) *KConfigNode
+func (n *KConfigNode) SetType(typ KConfigType) *KConfigNode
+func (n *KConfigNode) SetDefault(value string) *KConfigNode
 ```
 
 `SetMenuconfigCmd` 分别接收可执行程序和参数，例如 `SetMenuconfigCmd("C:/Program Files/Kconfig/menu.exe", "--config", "project config")`。命令在 `SrcDir` 下执行，参数不经过 shell 拆分。未设置时运行所选工具链的 `make menuconfig`；生成 preset 始终使用所选工具链的 make，与自定义 menuconfig 命令无关。当 `ConfigPath` 非默认（`.config`）时，vmake 通过 `KCONFIG_CONFIG` 环境变量把目标配置文件位置传给预设生成、menuconfig 与 `EnsureConfig`；自定义 menuconfig 命令需要遵循该变量，否则修改不会写回目标文件。
