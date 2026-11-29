@@ -645,8 +645,8 @@ func TestWorkbench_ContainerGroupingSummaryAndNoFakeRoot(t *testing.T) {
 			"hl/hl-mcu-sdk": {ID: "hl/hl-mcu-sdk", Kind: "native", Version: "1.2.0", Commit: "0123456789abcdef"},
 		},
 		PackageContainer: map[string]string{
-			"//firmware":                              "//",
-			"//board":                                 "//",
+			"//firmware": "//",
+			"//board":    "//",
 			"hl/hl-mcu-sdk/system/chip/puya/py32f539": "hl/hl-mcu-sdk",
 			"hl/hl-mcu-sdk/system/uniface":            "hl/hl-mcu-sdk",
 		},
@@ -655,8 +655,8 @@ func TestWorkbench_ContainerGroupingSummaryAndNoFakeRoot(t *testing.T) {
 		InitialPreview: config.Preview{
 			Roots: []string{"//firmware"},
 			ActivePackages: map[string]bool{
-				"//firmware":                              true,
-				"//board":                                 true,
+				"//firmware": true,
+				"//board":    true,
 				"hl/hl-mcu-sdk/system/chip/puya/py32f539": true,
 				"hl/hl-mcu-sdk/system/uniface":            true,
 			},

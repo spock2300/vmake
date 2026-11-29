@@ -90,6 +90,7 @@ func TestOpenKConfigLoadsValuesAndHidesRows(t *testing.T) {
 	if st == nil {
 		t.Fatal("kconfig state is nil")
 	}
+	expandKConfig(st)
 	if st.values["NET"] != "n" || st.values["LOCALVERSION"] != "-board" {
 		t.Fatalf("loaded values = %v", st.values)
 	}
@@ -101,6 +102,14 @@ func TestOpenKConfigLoadsValuesAndHidesRows(t *testing.T) {
 	if len(st.rows) != 3 {
 		t.Fatalf("rows = %d, want 3 (menu, NET, LOCALVERSION)", len(st.rows))
 	}
+}
+
+// expandKConfig opens every menu so a test can address a nested row directly.
+func expandKConfig(st *kconfigState) {
+	for id := range st.collapsed {
+		st.collapsed[id] = false
+	}
+	st.reevaluate()
 }
 
 func kconfigRowIndex(st *kconfigState, id string) int {
@@ -121,6 +130,7 @@ func TestKConfigToggleAndSave(t *testing.T) {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
+	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "NET")
 	if st.cursor < 0 {
 		t.Fatal("NET row not found")
@@ -154,6 +164,7 @@ func TestKConfigStringEdit(t *testing.T) {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
+	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "LOCALVERSION")
 	if st.cursor < 0 {
 		t.Fatal("LOCALVERSION row not found")
@@ -182,6 +193,7 @@ func TestKConfigReopenKeepsEditedValues(t *testing.T) {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
+	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "NET")
 	m.activateKConfigRow()
 	m.closeKConfig(true)
@@ -226,6 +238,7 @@ func TestKConfigEditsMarkEditorDirty(t *testing.T) {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
+	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "NET")
 	m.activateKConfigRow()
 	m.closeKConfig(true)
@@ -265,6 +278,7 @@ func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
+	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "LOCKED")
 	m.activateKConfigRow()
 	if st.values["LOCKED"] != "n" {
@@ -290,9 +304,108 @@ func TestChoiceSelectionClearsSiblings(t *testing.T) {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
+	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "GZIP")
 	m.activateKConfigRow()
 	if st.values["GZIP"] != "y" || st.values["XZ"] != "n" {
 		t.Fatalf("choice values = GZIP %q, XZ %q", st.values["GZIP"], st.values["XZ"])
+	}
+}
+
+func TestKConfigMenusStartCollapsed(t *testing.T) {
+	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	if !m.openKConfig("linux") {
+		t.Fatal("openKConfig = false")
+	}
+	st := m.kconfig
+	if len(st.rows) != 1 || st.rows[0].node.ID() != "menu:General" {
+		t.Fatalf("initial rows = %d, want just the folded menu", len(st.rows))
+	}
+	line := m.renderKConfigRow(st, st.rows[0], false)
+	if !strings.Contains(line, "▸") || !strings.Contains(line, "--->") {
+		t.Fatalf("folded menu row = %q, want a fold marker", line)
+	}
+	m.activateKConfigRow()
+	if kconfigRowIndex(st, "NET") < 0 {
+		t.Fatal("Enter did not open the menu")
+	}
+	line = m.renderKConfigRow(st, st.rows[0], false)
+	if !strings.Contains(line, "▾") || strings.Contains(line, "--->") {
+		t.Fatalf("open menu row = %q, want no fold hint", line)
+	}
+	st.cursor = kconfigRowIndex(st, "menu:General")
+	m.activateKConfigRow()
+	if len(st.rows) != 1 {
+		t.Fatalf("Enter did not fold the menu back: %d rows", len(st.rows))
+	}
+	if st.cursor != 0 {
+		t.Fatalf("cursor = %d, want it on the folded menu", st.cursor)
+	}
+}
+
+func TestKConfigLeftWalksBackToTheMenu(t *testing.T) {
+	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	if !m.openKConfig("linux") {
+		t.Fatal("openKConfig = false")
+	}
+	st := m.kconfig
+	expandKConfig(st)
+	st.cursor = kconfigRowIndex(st, "NET")
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyLeft}); st.cursor != kconfigRowIndex(st, "menu:General") {
+		t.Fatalf("left from a leaf landed on row %d", st.cursor)
+	}
+	// Left on an open menu closes it, and keeps the cursor on the menu.
+	m.activateKConfigRow() // open
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyLeft}); len(st.rows) != 1 {
+		t.Fatalf("left did not fold the menu: %d rows", len(st.rows))
+	}
+}
+
+func TestKConfigSpaceTogglesAParentValue(t *testing.T) {
+	tree := api.NewKConfigTree()
+	menu := tree.AddConfig("FEATURE").SetType(api.KConfigBool).SetDefault("n").SetPrompt("Feature")
+	menu.AddConfig("FEATURE_OPT").SetType(api.KConfigBool).SetDefault("n").SetPrompt("Option")
+	entry := (&api.KConfigEntry{}).SetTree(tree).
+		OnEval(func(values map[string]string) api.EvalResult {
+			return api.EvalResult{States: []api.NodeState{
+				{ID: "FEATURE", Value: values["FEATURE"]},
+				{ID: "FEATURE_OPT", Value: values["FEATURE_OPT"]},
+			}}
+		}).
+		OnRender(func(values map[string]string) api.RenderResult {
+			return api.RenderResult{Text: "CONFIG_FEATURE=" + values["FEATURE"] + "\n"}
+		})
+	m := kconfigTestModel(t, entry, &config.ConfigFile{})
+	if !m.openKConfig("linux") {
+		t.Fatal("openKConfig = false")
+	}
+	st := m.kconfig
+	st.cursor = kconfigRowIndex(st, "FEATURE")
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}); st.values["FEATURE"] != "y" {
+		t.Fatalf("space on a parent symbol left FEATURE = %q", st.values["FEATURE"])
+	}
+	if kconfigRowIndex(st, "FEATURE_OPT") >= 0 {
+		t.Fatal("Enter/Space should not fold a symbol's submenu open")
+	}
+}
+
+func TestKConfigValueShortcuts(t *testing.T) {
+	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	if !m.openKConfig("linux") {
+		t.Fatal("openKConfig = false")
+	}
+	st := m.kconfig
+	expandKConfig(st)
+	st.cursor = kconfigRowIndex(st, "NET")
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")}); st.values["NET"] != "n" {
+		t.Fatalf("n left NET = %q", st.values["NET"])
+	}
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}); st.values["NET"] != "y" {
+		t.Fatalf("y left NET = %q", st.values["NET"])
+	}
+	// A bool has no m; a string ignores the shortcuts entirely.
+	st.cursor = kconfigRowIndex(st, "LOCALVERSION")
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")}); st.values["LOCALVERSION"] != "-vmake" {
+		t.Fatalf("m changed a string row to %q", st.values["LOCALVERSION"])
 	}
 }

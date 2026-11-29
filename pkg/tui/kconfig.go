@@ -29,6 +29,7 @@ type kconfigState struct {
 	load        func(string) api.LoadResult
 	values      map[string]string
 	states      map[string]api.NodeState
+	collapsed   map[string]bool
 	rows        []kconfigRow
 	cursor      int
 	off         int
@@ -68,14 +69,22 @@ func (m *Model) openKConfig(pkg string) bool {
 		return false
 	}
 	st := &kconfigState{
-		pkg:    pkg,
-		tree:   b.Tree,
-		eval:   b.Eval,
-		render: b.Render,
-		load:   b.Load,
-		values: make(map[string]string),
-		states: make(map[string]api.NodeState),
+		pkg:       pkg,
+		tree:      b.Tree,
+		eval:      b.Eval,
+		render:    b.Render,
+		load:      b.Load,
+		values:    make(map[string]string),
+		states:    make(map[string]api.NodeState),
+		collapsed: make(map[string]bool),
 	}
+	// menuconfig opens every menu folded: the page shows the top level and
+	// Enter walks in.
+	walkKConfig(b.Tree.Root(), func(n *api.KConfigNode) {
+		if len(n.Children()) > 0 {
+			st.collapsed[n.ID()] = true
+		}
+	})
 	walkKConfig(b.Tree.Root(), func(n *api.KConfigNode) {
 		if n.Kind() != api.KConfigKindSymbol {
 			return
@@ -167,10 +176,37 @@ func (st *kconfigState) flatten(node, parent *api.KConfigNode, depth int) {
 			return
 		}
 		st.rows = append(st.rows, kconfigRow{node: node, parent: parent, depth: depth, state: state})
+		if st.collapsed[node.ID()] {
+			return
+		}
 	}
 	for _, child := range node.Children() {
 		st.flatten(child, node, depth+1)
 	}
+}
+
+func (st *kconfigState) hasChildren(node *api.KConfigNode) bool {
+	return node != nil && len(node.Children()) > 0
+}
+
+// marker is the fold glyph menuconfig puts in front of a menu or a symbol
+// that has a submenu.
+func (st *kconfigState) marker(node *api.KConfigNode) string {
+	if !st.hasChildren(node) {
+		return ""
+	}
+	if st.collapsed[node.ID()] {
+		return "▸ "
+	}
+	return "▾ "
+}
+
+// foldHint marks a row that opens a submenu.
+func (st *kconfigState) foldHint(node *api.KConfigNode) string {
+	if !st.hasChildren(node) || !st.collapsed[node.ID()] {
+		return ""
+	}
+	return "  --->"
 }
 
 func (m *Model) kconfigBodyHeight() int {
@@ -235,8 +271,20 @@ func (m *Model) handleKConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		st.cursor = len(st.rows) - 1
 	case "?":
 		st.showHelp = !st.showHelp
-	case "enter", " ":
+	case "right":
+		m.setKConfigExpanded(true)
+	case "left":
+		m.setKConfigExpanded(false)
+	case "enter":
 		m.activateKConfigRow()
+	case " ":
+		m.toggleKConfigValue()
+	case "y", "Y":
+		m.setKConfigValue("y")
+	case "n", "N":
+		m.setKConfigValue("n")
+	case "m", "M":
+		m.setKConfigValue("m")
 	}
 	m.clampKConfigScroll()
 	return m, nil
@@ -273,19 +321,28 @@ func (m *Model) clampKConfigScroll() {
 	}
 }
 
+// activateKConfigRow is menuconfig's Enter: open a submenu, edit a leaf.
 func (m *Model) activateKConfigRow() {
+	row, ok := m.currentKConfigRow()
+	if !ok {
+		return
+	}
+	if row.node.Kind() != api.KConfigKindSymbol || m.kconfig.hasChildren(row.node) {
+		m.toggleKConfigFold(row.node)
+		return
+	}
+	m.toggleKConfigValue()
+}
+
+// toggleKConfigValue is menuconfig's Space: flip the row's own value even when
+// the symbol also has a submenu.
+func (m *Model) toggleKConfigValue() {
+	row, ok := m.currentKConfigRow()
+	if !ok || row.node.Kind() != api.KConfigKindSymbol {
+		return
+	}
 	st := m.kconfig
-	if st == nil || st.cursor < 0 || st.cursor >= len(st.rows) {
-		return
-	}
-	row := st.rows[st.cursor]
-	if row.state.Disabled {
-		return
-	}
 	node := row.node
-	if node.Kind() != api.KConfigKindSymbol {
-		return
-	}
 	switch node.Type() {
 	case api.KConfigBool:
 		if st.values[node.ID()] == "y" {
@@ -311,6 +368,95 @@ func (m *Model) activateKConfigRow() {
 		return
 	}
 	st.reevaluate()
+}
+
+// setKConfigValue is menuconfig's y/n/m shortcut: assign the value directly
+// instead of cycling to it.
+func (m *Model) setKConfigValue(value string) {
+	row, ok := m.currentKConfigRow()
+	if !ok || row.node.Kind() != api.KConfigKindSymbol {
+		return
+	}
+	st := m.kconfig
+	switch row.node.Type() {
+	case api.KConfigBool:
+		if value == "m" {
+			return
+		}
+	case api.KConfigTristate:
+	default:
+		return
+	}
+	if st.values[row.node.ID()] == value {
+		return
+	}
+	st.values[row.node.ID()] = value
+	if value == "y" {
+		clearChoiceSiblings(st, row)
+	}
+	st.reevaluate()
+}
+
+func (m *Model) currentKConfigRow() (kconfigRow, bool) {
+	st := m.kconfig
+	if st == nil || st.cursor < 0 || st.cursor >= len(st.rows) {
+		return kconfigRow{}, false
+	}
+	row := st.rows[st.cursor]
+	if row.state.Disabled {
+		return kconfigRow{}, false
+	}
+	return row, true
+}
+
+func (m *Model) toggleKConfigFold(node *api.KConfigNode) {
+	st := m.kconfig
+	if st == nil || !st.hasChildren(node) {
+		return
+	}
+	st.collapsed[node.ID()] = !st.collapsed[node.ID()]
+	st.reevaluate()
+	m.focusKConfigRow(node.ID())
+}
+
+// setKConfigExpanded is menuconfig's Right/Left: enter a submenu, and on a
+// folded entry move back out to its parent.
+func (m *Model) setKConfigExpanded(expand bool) {
+	row, ok := m.currentKConfigRow()
+	if !ok {
+		return
+	}
+	st := m.kconfig
+	if !st.hasChildren(row.node) || st.collapsed[row.node.ID()] != expand {
+		if !expand && row.parent != nil {
+			m.focusKConfigRow(row.parent.ID())
+		}
+		return
+	}
+	st.collapsed[row.node.ID()] = !expand
+	st.reevaluate()
+	m.focusKConfigRow(row.node.ID())
+}
+
+// focusKConfigRow keeps the cursor on a node after rows are rebuilt.
+func (m *Model) focusKConfigRow(id string) {
+	st := m.kconfig
+	if st == nil {
+		return
+	}
+	for i, row := range st.rows {
+		if row.node.ID() == id {
+			st.cursor = i
+			break
+		}
+	}
+	if st.cursor >= len(st.rows) {
+		st.cursor = len(st.rows) - 1
+	}
+	if st.cursor < 0 {
+		st.cursor = 0
+	}
+	m.clampKConfigScroll()
 }
 
 func clearChoiceSiblings(st *kconfigState, row kconfigRow) {
@@ -403,11 +549,11 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 	var label string
 	switch node.Kind() {
 	case api.KConfigKindMenu:
-		label = "▸ " + node.Prompt()
+		label = st.marker(node) + node.Prompt() + st.foldHint(node)
 	case api.KConfigKindComment:
 		label = "# " + node.Prompt()
 	case api.KConfigKindChoice:
-		label = "◉ " + node.Prompt()
+		label = "◉ " + node.Prompt() + st.foldHint(node)
 	case api.KConfigKindSymbol:
 		value := st.values[node.ID()]
 		switch node.Type() {
@@ -436,6 +582,9 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 		}
 		if node.Prompt() != "" {
 			label += "  " + node.Prompt()
+		}
+		if st.hasChildren(node) {
+			label = st.marker(node) + label + st.foldHint(node)
 		}
 	}
 	line := indent + label

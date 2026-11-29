@@ -85,15 +85,15 @@ func TestAdvancedOptionsMouseControlsHitboxes(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name      string
-		lang      language
-		hdrOff    string
-		hdrOn     string
-		langSel   string
-		optOff    string
-		optOn     string
-		rowShow   string
-		rowHide   string
+		name    string
+		lang    language
+		hdrOff  string
+		hdrOn   string
+		langSel string
+		optOff  string
+		optOn   string
+		rowShow string
+		rowHide string
 	}{
 		{
 			name:    "en",
