@@ -1225,7 +1225,7 @@ os.WriteFile("config.gni", []byte(result.Config), 0o644)
 - `KConfigResult{Values, Types, Config, Autoconf, Warnings}`：符号名不带前缀；`Values`/`Types` 永不为 nil。
 - 构建文本的优先级：restore 后的 `<SrcDir>/<ConfigPath>`（含 patches）→ profile 文本 → `SetSeed`。`SetSeed` 只在 profile 没有文本时调用一次。
 - `SetForcedValues` 在求值后钉住值，绕过硬性可见性；适合 mode 这类构建策略符号。
-- `OnRenderText(values, text)` 组合默认渲染：vmake 先 `Config()`，再把文本交给钩子；保存和构建两条路径都会经过它。
+- `OnRenderText(values, text)` 组合默认渲染：保存时 `values` 是编辑值、`text` 是默认渲染；构建时 `values` 是 restore/profile/seed 文本里解析出的值（求值前），`text` 是该文本，返回的 `text` 才参与解析。钩子的 `Diagnostics` 在构建时进入 `KConfigResult.Warnings`。
 - 树的可见性、默认值、`select`/`imply`、choice、tristate 全部由解析器负责；`SetHiddenSymbols` 只影响菜单，不影响结果。
 - 保存的 `.config` 会进入 profile 的 `kconfig` 字段，下一次构建优先使用它。
 
