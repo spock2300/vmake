@@ -159,6 +159,10 @@ func symbolSet(names []string) map[string]bool {
 	return out
 }
 
+func hiddenItem(item kconfig.Item, hidden map[string]bool) bool {
+	return item.Kind == kconfig.ItemConfig && hidden[item.Name]
+}
+
 func builtinItems(m *kconfig.Model, hidden map[string]bool) []kconfig.Item {
 	items := m.Items()
 	out := make([]kconfig.Item, 0, len(items))
@@ -199,7 +203,7 @@ func builtinTree(m *kconfig.Model, hidden map[string]bool) *api.KConfigTree {
 			}
 			skipDepth = -1
 		}
-		if item.Kind == kconfig.ItemConfig && hidden[item.Name] {
+		if hiddenItem(item, hidden) {
 			skipDepth = item.Depth
 			continue
 		}
@@ -238,7 +242,7 @@ func builtinStates(m *kconfig.Model, hidden map[string]bool) []api.NodeState {
 	items := m.Items()
 	states := make([]api.NodeState, 0, len(items))
 	for _, item := range items {
-		if item.Kind == kconfig.ItemConfig && hidden[item.Name] {
+		if hiddenItem(item, hidden) {
 			continue
 		}
 		state := api.NodeState{ID: item.ID, Hidden: !item.Visible}
