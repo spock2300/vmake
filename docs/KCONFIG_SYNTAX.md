@@ -6,11 +6,16 @@
 |------|------|--------|
 | `Kconfig`、`Kconfig.*` | 符号、菜单、依赖、默认值的**定义** | 固件源码树（内核 / U-Boot / BusyBox 等） |
 | `configs/*_defconfig` | **预设片段**：只写与默认值不同的符号 | 固件源码树，或 `make savedefconfig` |
-| `.config`（`KConfigEntry.ConfigPath()`） | 定义求值后的**结果**，一行一个符号 | 项目自己的 `make <preset>` / `make menuconfig` |
+| `.config`（`KConfigEntry.ConfigPath()`） | 定义求值后的**结果**，一行一个符号 | 内置解析：vmake；外部模式：项目的 `make <preset>` / `make menuconfig` |
 
-vmake **不解析** `Kconfig` 源文件：生成配置始终交给项目自己的 Makefile（`EnsureConfig` 执行 `make <preset>`，TUI 执行 `make menuconfig` 或 `SetMenuconfigCmd` 指定的程序），vmake 只处理生成结果 `.config`（保存、恢复、按行打补丁）。因此：
+vmake 支持两种驱动方式：
 
-- 语法以**目标源码树**内置的 Kconfig 前端为准；不同版本的关键字集合有差异（见 4.14）。
+- **内置解析（推荐）**：`OnConfig` 里用 `SetRoot` 声明 Kconfig 入口目录，vmake 的 `pkg/kconfig` 解析并求值整棵树，`vmake config` 直接渲染菜单，构建时把 `KConfigResult` 交给脚本。`make defconfig` / `make menuconfig` 不再是必需。
+- **外部 menuconfig / preset**：不调用 `SetRoot` 时保持原行为，`EnsureConfig` 执行 `make <preset>`，TUI 执行 `make menuconfig` 或 `SetMenuconfigCmd`，vmake 只保存、恢复并按行打补丁 `.config`。
+
+两种模式共用同一份 `.config` 文本和 profile 存储。本文的语言参考对两种模式都适用：
+
+- 语法以**目标源码树**内置的 Kconfig 前端为准；不同版本的关键字集合有差异（见 4.14）。内置解析器实现了 Linux 家族的语言（tristate/MODULES、预处理、imply/optional/visible-if 等，见 `docs/adr/0003-kconfig-pipeline.md`）。
 - 本文描述 Linux 内核（以及 U-Boot、BusyBox 等上游同源实现）的行为，用于写 `Kconfig`、写 `configs/*_defconfig`、判断某个 `.config` 值为什么没生效。
 - `.vmake/` 与 `configs/*.json` 不是 Kconfig，它们是 vmake 的 JSON 配置；其中 `kconfig` 字段只是 `.config` 全文的字符串副本。
 
@@ -633,18 +638,18 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 `.config` 内容和 preset 不参与 BuildKey；它们位于源码树中，由外部 Make 自己判断是否需要重新编译。改变工具链、模式、选项、全局 flags、源码 commit（远程包还包括版本与补丁集）才会切换 `build/<keyDir>`。
 
-### 8.6 配置树模式（`SetTree` + `OnEval`/`OnRender`/`OnLoad`）
+### 8.6 内置解析（`SetRoot`）与回调逃生口
 
-`SetTree` 声明树后，`vmake config` 直接渲染这棵树，不再调用外部 menuconfig：
+调用 `SetRoot(dir)` 后，vmake 在配置和构建两条路径上都用 `pkg/kconfig` 解析这棵树：
 
-- 打开时 `OnLoad(text)` 把配置里的 `.config` 文本还原为 values；
-- 每次改值 `OnEval(values)` 返回 `NodeState`（不可见/不可用/当前值）；
-- 按 Esc 保存时 `OnRender(values)` 生成 `.config` 文本，写入 `configs/*.json` 的 `kconfig` 字段；
-- 构建前仍由 `restoreKConfigFiles` 写盘并应用补丁，与外部 menuconfig 路径共用同一条恢复链。
+- **树**：`Items()` 投影成 `KConfigTree`；可见性、默认值、`select`/`imply`、choice 全由解析器负责。`SetHiddenSymbols` 把 build-policy 符号（如 mode 的 `COMPILE_*`）从菜单里移除，但值仍参与构建。
+- **打开页面**：解析一次并缓存；载入 profile 文本用 `Reset`+`Apply`（Linux 树约 46 ms），每次改值做增量 `Apply`（约 6 ms）。
+- **保存**：`Config()` 生成 `.config`，再交给可选的 `OnRenderText(values, text)` 改写，结果写入 `configs/*.json` 的 `kconfig` 字段。
+- **构建**：文本优先级是 restore 后的 `<SrcDir>/<ConfigPath>`（含补丁）→ profile 文本 → `SetSeed`；解析后通过 `ctx.KConfigResult(name)` 读取 `KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本自己写 `config.h`/`config.gni`。
+- **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 合并进程环境（`$(VAR)`/`$(shell,...)`）；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（mode 符号就用它）。
+- 旧的 `SetTree`/`OnEval`/`OnRender`/`OnLoad` 仍然可用，且优先级最高：需要完全自定义语义时走回调；否则不要设置它们。
 
-宿主不解释 `depends on` / `select` / `choice`，这些语义由 build.go 的解析器与回调负责；API 见 `docs/BUILD_SCRIPT_API.md` 的 "KConfig 配置树（内置 TUI）"。
-
-当前实现的树在 `OnConfig` 构造，解析发生在配置阶段；打开配置页时的按需源码物化（懒解析）尚未实现。
+Linux 树首次打开约 0.9 s、约 100 MB；解析结果在一条命令内缓存。API 见 `docs/BUILD_SCRIPT_API.md` 的 "KConfig 配置树（内置 TUI）"。
 
 ---
 

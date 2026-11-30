@@ -1169,6 +1169,12 @@ func (k *KConfigEntry) SelectedPreset() string
 func (k *KConfigEntry) MenuconfigCmd() string
 func (k *KConfigEntry) MenuconfigArgs() []string
 func (k *KConfigEntry) Patches() map[string]string
+func (k *KConfigEntry) RootDir() string
+func (k *KConfigEntry) Prefix() string
+func (k *KConfigEntry) SeedText() string
+func (k *KConfigEntry) Env() map[string]string
+func (k *KConfigEntry) HiddenSymbols() []string
+func (k *KConfigEntry) ForcedValues() map[string]string
 
 // 设置方法（链式调用）
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
@@ -1179,15 +1185,53 @@ func (k *KConfigEntry) AddPreset(name string) *KConfigEntry
 func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry
 func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry
 func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntry
+func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry        // 内置解析：入口目录（该目录下的 Kconfig）
+func (k *KConfigEntry) SetPrefix(prefix string) *KConfigEntry   // .config 前缀，默认 CONFIG_
+func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry  // 无 profile 文本时的 .config
+func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry
+func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry
+func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry
 func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry
 func (k *KConfigEntry) OnEval(fn func(map[string]string) EvalResult) *KConfigEntry
 func (k *KConfigEntry) OnRender(fn func(map[string]string) RenderResult) *KConfigEntry
 func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry
+func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text string) RenderResult) *KConfigEntry
 ```
 
-### KConfig 配置树（内置 TUI）
+### 内置解析（推荐）
 
-声明配置树后，`vmake config` 的 package 页面出现 `kconfig` 入口（替代 `menuconfig`），TUI 渲染这棵树并把结果写回配置文件的 `kconfig` 字段；构建前仍由 `restoreKConfigFiles` 写入 `.config`，补丁照常应用。
+设置 `SetRoot` 且不设置 `SetTree`/`OnEval`/`OnLoad` 时，vmake 用 `pkg/kconfig` 解析整棵树，脚本只声明输入：
+
+```go
+ctx.KConfig("linux").
+    SetSrcDir("linux").
+    SetRoot(".").
+    SetConfigPath(".config").
+    SetPrefix("CONFIG_").
+    SetSeed(func() string { return readFile("arch/x86/configs/x86_64_defconfig") }).
+    SetEnv(map[string]string{"ARCH": "x86_64", "SRCARCH": "x86"}).
+    SetHiddenSymbols("COMPILE_DEBUG").
+    SetForcedValues(map[string]string{"COMPILE_DEBUG": "y", "DEBUG_VERSION": "y"})
+
+// OnBuild: the resolved configuration is plain data.
+result, ok := ctx.KConfigResult("linux")
+if !ok {
+    // the tree could not be resolved; fail the build
+}
+os.WriteFile("config.h", []byte(result.Autoconf), 0o644)
+os.WriteFile("config.gni", []byte(result.Config), 0o644)
+```
+
+- `KConfigResult{Values, Types, Config, Autoconf, Warnings}`：符号名不带前缀；`Values`/`Types` 永不为 nil。
+- 构建文本的优先级：restore 后的 `<SrcDir>/<ConfigPath>`（含 patches）→ profile 文本 → `SetSeed`。`SetSeed` 只在 profile 没有文本时调用一次。
+- `SetForcedValues` 在求值后钉住值，绕过硬性可见性；适合 mode 这类构建策略符号。
+- `OnRenderText(values, text)` 组合默认渲染：vmake 先 `Config()`，再把文本交给钩子；保存和构建两条路径都会经过它。
+- 树的可见性、默认值、`select`/`imply`、choice、tristate 全部由解析器负责；`SetHiddenSymbols` 只影响菜单，不影响结果。
+- 保存的 `.config` 会进入 profile 的 `kconfig` 字段，下一次构建优先使用它。
+
+### KConfig 配置树（回调模式 / 逃生口）
+
+显式声明配置树后，`vmake config` 的 package 页面出现 `kconfig` 入口（替代 `menuconfig`），TUI 渲染这棵树并把结果写回配置文件的 `kconfig` 字段；构建前仍由 `restoreKConfigFiles` 写入 `.config`，补丁照常应用。
 
 ```go
 tree := api.NewKConfigTree()
@@ -1209,6 +1253,7 @@ ctx.KConfig("linux").
 - 菜单/choice 的节点 ID 默认是 `menu:<prompt>` / `choice:<prompt>`，可用 `SetID` 覆盖；符号 ID 就是符号名。
 - `SetTree` 需要同时提供 `OnRender` 才会启用树模式；缺少时保留原 `menuconfig` 入口。
 - 配置树在 `OnConfig` 执行时构造：脚本解析 Kconfig 时源码必须可读（配置阶段尚未实现远程源码的按需物化）。
+- 内置解析（`SetRoot`）与回调模式互斥：只要设置了 `SetTree`/`OnEval`/`OnLoad`，vmake 就完全交给脚本，`SetRoot` 被忽略。
 - 保存的树文本优先于 preset 切换；切换 preset 会丢弃当前未保存的树编辑。
 
 树与节点的构造 API：
