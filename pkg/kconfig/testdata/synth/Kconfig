@@ -1,0 +1,174 @@
+# Synthetic tree for the resolver tests. It exercises the constructs the
+# kernel tree does not use yet; keep it valid Kconfig so the differential test
+# can run kconfiglib over it.
+
+config HEXY
+	hex "hex value"
+	default 0x1000
+	range 0x100 0x2000
+
+config HEXY_DEFAULT_OUT
+	hex "hex default outside the range"
+	default 0x80
+	range 0x100 0x2000
+
+config NUM
+	int "number"
+	default 3
+	range 1 31
+
+config NUM_NO_RANGE
+	int "plain number"
+	default 7
+
+config QUOTED_STR
+	string "single-quoted string"
+	default 'single "quoted" backslash \\ path'
+
+config QUOTED_BOOL
+	bool 'single-quoted prompt'
+	default y
+
+config QUOTED_OTHER
+	bool "other bool"
+
+config EXPR_DEFAULT
+	bool "expression default"
+	default QUOTED_BOOL || QUOTED_OTHER
+
+config EXPR_NOT
+	bool "negated default"
+	default !QUOTED_BOOL
+
+config DUP
+	bool "duplicate definition"
+	depends on QUOTED_BOOL
+	default n if QUOTED_OTHER
+
+config DUP
+	bool
+	default y
+
+config DUP_PROMPT
+	bool "first prompt"
+	depends on QUOTED_OTHER
+
+config DUP_PROMPT
+	bool "second prompt"
+
+config DUP_TYPE
+	int "typed int first"
+	default 5
+
+config DUP_TYPE
+	bool "typed bool second"
+
+menu "hidden menu"
+	visible if !QUOTED_BOOL
+
+config HIDDEN_VALUE
+	bool "hidden value"
+	default y
+
+endmenu
+
+config IMPLIER
+	bool "implier"
+	imply IMPLIED
+
+config IMPLIED
+	bool "implied"
+
+config IMPLIER_GATED
+	bool "implier gated"
+	imply IMPLIED_GATED
+
+config IMPLIED_GATED
+	bool "implied gated"
+	depends on QUOTED_OTHER
+
+choice
+	prompt "optional choice"
+	optional
+
+config OPT_A
+	bool "a"
+
+config OPT_B
+	bool "b"
+
+endchoice
+
+config OPTION_LEGACY
+	bool "legacy option"
+	option allnoconfig_y
+
+choice
+	prompt "pick one"
+	default PICK_A
+
+config PICK_A
+	bool "a"
+
+config PICK_B
+	bool "b"
+
+endchoice
+
+config IMPLIER_PLAIN
+	bool "implier for a promptless symbol"
+	imply IMPLIED_PLAIN
+
+config IMPLIED_PLAIN
+	bool
+	depends on QUOTED_OTHER
+
+config COND
+	bool "condition"
+	default n
+
+choice
+	prompt "conditional choice" if COND
+	default COND_A
+
+config COND_A
+	bool "a"
+
+config COND_B
+	bool "b"
+
+endchoice
+
+config S2
+	string "s2"
+	default "2"
+
+config S10
+	string "s10"
+	default "10"
+
+config STR_CMP
+	bool "string comparison"
+	default y
+	depends on S2 > S10
+
+config MODULES
+	bool "modules"
+	option modules
+
+config TRI
+	tristate "tristate symbol"
+	default m
+
+config TRIBOOL
+	bool "bool with an m default"
+	default m
+
+config DEFBOOL
+	def_bool y
+
+config DEF_TRI
+	def_tristate m if MODULES
+
+config DEF_STR
+	def_string "from def_string"
