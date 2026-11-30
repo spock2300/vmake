@@ -1,7 +1,7 @@
 package api
 
 var scriptMethodAllowlist = map[string][]string{
-	"BuildContext":       {"AddInstalls", "Bool", "BoolStr", "BuildPath", "BuildSubGraph", "DepBuildDir", "DepOutput", "DepPackageDir", "DepSrcDir", "Exec", "GenConfigDefines", "GenConfigHeader", "Generate", "GenerateConfigDefines", "GenerateConfigHeader", "GenerateFile", "GetInstallFilter", "GetInstallItems", "GetTargets", "If", "ImportConfig", "ImportConfigs", "Int", "MergeGlobals", "Option", "PackageName", "Select", "SetCfgVals", "SetDefaultFlags", "SetDryRun", "SetInstallFilter", "SetOptions", "SetProvidedLinkerScript", "String", "SyncConfigDefines", "Target", "When", "WhenAny", "WhenNot", "WriteBuildFile"},
+	"BuildContext":       {"AddInstalls", "Bool", "BoolStr", "BuildPath", "BuildSubGraph", "DepBuildDir", "DepOutput", "DepPackageDir", "DepSrcDir", "Exec", "GenConfigDefines", "GenConfigHeader", "Generate", "GenerateConfigDefines", "GenerateConfigHeader", "GenerateFile", "GetInstallFilter", "GetInstallItems", "GetTargets", "If", "ImportConfig", "ImportConfigs", "Int", "KConfigResult", "MergeGlobals", "Option", "PackageName", "Select", "SetCfgVals", "SetDefaultFlags", "SetDryRun", "SetInstallFilter", "SetOptions", "SetProvidedLinkerScript", "String", "SyncConfigDefines", "Target", "When", "WhenAny", "WhenNot", "WriteBuildFile"},
 	"BuildScriptError":   {"Error", "Unwrap"},
 	"CleanContext":       {"Bool", "BoolStr", "BuildDir", "If", "Int", "Make", "MergeGlobals", "Option", "PackageName", "Run", "RunEnv", "RunIn", "Select", "SetCfgVals", "SetOptions", "SourceDir", "SrcDir", "String", "When", "WhenAny", "WhenNot"},
 	"ConfigAccessor":     {"Bool", "BoolStr", "If", "Int", "MergeGlobals", "Option", "Select", "SetCfgVals", "SetOptions", "String", "When", "WhenAny", "WhenNot"},
@@ -25,7 +25,7 @@ var scriptMethodAllowlist = map[string][]string{
 	"KConfigNode":        {"AddChoice", "AddComment", "AddConfig", "AddMenu", "Children", "Default", "Help", "ID", "Kind", "Prompt", "SetDefault", "SetHelp", "SetID", "SetPrompt", "SetType", "Type"},
 	"KConfigTree":        {"AddChoice", "AddComment", "AddConfig", "AddMenu", "Root"},
 	"KConfigType":        {"String"},
-	"KConfigEntry":       {"AddPreset", "ConfigPath", "DefaultPreset", "Description", "MenuconfigArgs", "MenuconfigCmd", "Name", "OnEval", "OnLoad", "OnRender", "Patches", "Presets", "SelectPreset", "SelectedPreset", "SetConfigPath", "SetDefaultPreset", "SetDescription", "SetKConfigPatches", "SetMenuconfigCmd", "SetSrcDir", "SetTree", "SrcDir"},
+	"KConfigEntry":       {"AddPreset", "ConfigPath", "DefaultPreset", "Description", "Env", "HiddenSymbols", "MenuconfigArgs", "MenuconfigCmd", "Name", "OnEval", "OnLoad", "OnRender", "OnRenderText", "Patches", "Prefix", "Presets", "RootDir", "SeedText", "SelectPreset", "SelectedPreset", "SetConfigPath", "SetDefaultPreset", "SetDescription", "SetEnv", "SetHiddenSymbols", "SetKConfigPatches", "SetMenuconfigCmd", "SetPrefix", "SetRoot", "SetSeed", "SetSrcDir", "SetTree", "SrcDir"},
 	"Option":             {"Default", "Description", "ExportDefine", "ExportDefineSet", "Group", "IsAdvanced", "IsGlobal", "IsInternal", "MacroDefines", "MacroName", "Name", "OnApply", "SetAdvanced", "SetDefault", "SetDescription", "SetExportDefine", "SetGroup", "SetInternal", "SetMacroName", "SetOnApply", "SetShowIf", "SetType", "SetValues", "ShowIf", "Type", "Values"},
 	"OptionBool":         {"String"},
 	"OptionChoice":       {"String"},

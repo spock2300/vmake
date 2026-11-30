@@ -24,6 +24,7 @@ func YaegiSymbols() map[string]reflect.Value {
 		"InstallItemHolder":      reflect.ValueOf((*InstallItemHolder)(nil)),
 		"InstallItem":            reflect.ValueOf((*InstallItem)(nil)),
 		"KConfigEntry":           reflect.ValueOf((*KConfigEntry)(nil)),
+		"KConfigResult":          reflect.ValueOf((*KConfigResult)(nil)),
 		"KConfigTree":            reflect.ValueOf((*KConfigTree)(nil)),
 		"KConfigNode":            reflect.ValueOf((*KConfigNode)(nil)),
 		"KConfigType":            reflect.ValueOf((*KConfigType)(nil)),

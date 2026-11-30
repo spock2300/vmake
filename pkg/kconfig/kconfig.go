@@ -292,6 +292,17 @@ func (m *Model) addNode(n Node) int {
 	return len(m.nodes) - 1
 }
 
+// Resolved returns the value of every defined symbol, keyed by symbol name.
+// Bool and tristate values are y/m/n; an unset string is "", and numbers are
+// the canonical text the writer emits.
+func (m *Model) Resolved() map[string]string {
+	out := make(map[string]string, len(m.defs))
+	for _, i := range m.defs {
+		out[m.syms[i].Name] = m.syms[i].str
+	}
+	return out
+}
+
 // Warnings is the list of things that were tolerated while parsing or
 // resolving. They never fail a build, matching kconfiglib's behaviour.
 func (m *Model) Warnings() []string { return m.warn }

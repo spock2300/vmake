@@ -288,6 +288,7 @@ type BuildContext struct {
 	depSrcDirFunc     func(depRef string) string
 	depPackageDirFunc func(depRef string) string
 	dryRun            bool
+	kconfigs          map[string]*KConfigResult
 }
 
 func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
@@ -299,7 +300,15 @@ func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
 	}
 	ctx.setStrictOwner(pkgName)
 	ctx.ConfigAccessor.lockOptionDeclaration()
+	ctx.kconfigs = make(map[string]*KConfigResult)
 	return ctx
+}
+
+// KConfigResult returns the configuration vmake resolved for the package's
+// Kconfig entry. The bool is false when the package declared no built-in tree.
+func (ctx *BuildContext) KConfigResult(name string) (*KConfigResult, bool) {
+	result, ok := ctx.kconfigs[name]
+	return result, ok
 }
 
 func (ctx *BuildContext) SetDryRun(v bool) *BuildContext {

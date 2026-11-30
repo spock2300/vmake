@@ -105,6 +105,10 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
 			continue
 		}
+		hasText := config.GetEntry(ctx.Config, pkgName).KConfig != ""
+		for _, entry := range list {
+			installBuiltinKConfig(entry, hasText)
+		}
 		kconfigs[pkgName] = list
 	}
 	derived := filterVisibleOptionMap(ctx, rawOptions, ctx.DerivedOptions())

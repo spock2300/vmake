@@ -268,6 +268,9 @@ func newBuildContext(ctx *RuntimeContext, name string, globalValues map[string]a
 		visibleGlobalOptionsFor(node, pkgOpts, ctx.globalOptions),
 		visibleGlobalValuesFor(node, pkgOpts, ctx.globalOptions, globalValues),
 	)
+	if err := attachBuiltinKConfig(ctx, name, buildCtx); err != nil {
+		return nil, err
+	}
 	return buildCtx, nil
 }
 

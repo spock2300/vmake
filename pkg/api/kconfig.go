@@ -15,6 +15,14 @@ type KConfigEntry struct {
 	evalFn         func(map[string]string) EvalResult
 	renderFn       func(map[string]string) RenderResult
 	loadFn         func(string) LoadResult
+	rootDir        string
+	prefix         string
+	seedFn         func() string
+	seedText       string
+	seedResolved   bool
+	env            map[string]string
+	hidden         []string
+	renderTextFn   func(map[string]string, string) RenderResult
 }
 
 func (k *KConfigEntry) Name() string             { return k.name }
@@ -70,6 +78,80 @@ func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntr
 
 func (k *KConfigEntry) Patches() map[string]string {
 	return k.patchValues
+}
+
+// SetRoot makes vmake resolve this entry's tree itself: dir is the directory
+// whose Kconfig is the entry point. When the entry has no OnEval/OnLoad/SetTree
+// callback, the host installs the built-in tree, load, eval and render.
+func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry {
+	k.rootDir = dir
+	return k
+}
+
+func (k *KConfigEntry) RootDir() string { return k.rootDir }
+
+// SetPrefix is the .config symbol prefix the entry uses; CONFIG_ when empty.
+func (k *KConfigEntry) SetPrefix(prefix string) *KConfigEntry {
+	k.prefix = prefix
+	return k
+}
+
+func (k *KConfigEntry) Prefix() string { return k.prefix }
+
+// SetSeed supplies the .config text used when the profile has none. The
+// function runs once, while the configure context is alive.
+func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry {
+	k.seedFn = fn
+	k.seedText = ""
+	k.seedResolved = false
+	return k
+}
+
+// SeedText resolves and caches the seed. It is empty when no seed was set.
+func (k *KConfigEntry) SeedText() string {
+	if !k.seedResolved && k.seedFn != nil {
+		k.seedText = k.seedFn()
+		k.seedResolved = true
+	}
+	return k.seedText
+}
+
+// SetEnv adds variables for $(VAR) and $(shell,...) during parsing. They
+// override the process environment.
+func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry {
+	k.env = make(map[string]string, len(env))
+	for name, value := range env {
+		k.env[name] = value
+	}
+	return k
+}
+
+func (k *KConfigEntry) Env() map[string]string {
+	out := make(map[string]string, len(k.env))
+	for name, value := range k.env {
+		out[name] = value
+	}
+	return out
+}
+
+// SetHiddenSymbols removes symbols (and their subtrees) from the editor tree.
+// Their values still resolve and reach KConfigResult, so build policy symbols
+// can stay out of the menu without leaving the configuration.
+func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry {
+	k.hidden = append([]string(nil), names...)
+	return k
+}
+
+func (k *KConfigEntry) HiddenSymbols() []string {
+	return append([]string(nil), k.hidden...)
+}
+
+// OnRenderText composes with the built-in renderer: vmake resolves the values,
+// writes the default .config text, and hands both to fn. The returned text is
+// what the profile stores (the place to rewrite mode-owned symbols).
+func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text string) RenderResult) *KConfigEntry {
+	k.renderTextFn = fn
+	return k
 }
 
 // SetTree attaches a render model. When a tree and an eval/render callback are

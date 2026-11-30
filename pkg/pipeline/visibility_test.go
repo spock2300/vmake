@@ -75,9 +75,9 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 
 func TestPackageVisibilityCacheIsolation(t *testing.T) {
 	for _, test := range []struct {
-		name   string
-		kind   resolver.SourceKind
-		git    bool
+		name string
+		kind resolver.SourceKind
+		git  bool
 	}{
 		{name: "local", kind: resolver.SourceKindLocal},
 		{name: "local SetGit", kind: resolver.SourceKindLocal, git: true},
