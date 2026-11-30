@@ -42,7 +42,7 @@ endchoice
 func builtinEntry(t *testing.T) *api.KConfigEntry {
 	t.Helper()
 	dir := writeBuiltinTree(t)
-	return (&api.KConfigEntry{}).SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
+	return api.NewPackage().AddKConfig("kernel").SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
 }
 
 func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {
@@ -166,7 +166,7 @@ func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
 		t.Fatal(err)
 	}
-	res, ok := bctx.KConfigResult("pkg")
+	res, ok := bctx.KConfigResult("kernel")
 	if !ok || res.Values["A"] != "n" {
 		t.Errorf("the build text hook did not run: %+v", res)
 	}
@@ -182,7 +182,7 @@ func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
 		t.Fatal(err)
 	}
-	res, ok := bctx.KConfigResult("pkg")
+	res, ok := bctx.KConfigResult("kernel")
 	if !ok {
 		t.Fatal("KConfigResult is missing")
 	}

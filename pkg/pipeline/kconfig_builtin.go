@@ -118,7 +118,7 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 	for _, warning := range m.Warnings() {
 		vlog.Info("kconfig: %s", warning)
 	}
-	api.AttachKConfigResult(bctx, name, &api.KConfigResult{
+	api.AttachKConfigResult(bctx, e.Name(), &api.KConfigResult{
 		Values:   m.Resolved(),
 		Types:    builtinTypes(m),
 		Config:   m.Config(),
