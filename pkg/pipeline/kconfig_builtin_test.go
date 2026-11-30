@@ -152,6 +152,26 @@ func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {
 	}
 }
 
+func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
+	e := builtinEntry(t)
+	e.SetSeed(func() string { return "CONFIG_A=y\n" })
+	e.OnRenderText(func(values map[string]string, text string) api.RenderResult {
+		return api.RenderResult{Text: strings.Replace(text, "CONFIG_A=y", "CONFIG_A=n", 1)}
+	})
+	ctx := &RuntimeContext{
+		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
+		Config:      &config.ConfigFile{},
+	}
+	bctx := api.NewBuildContext("pkg", nil)
+	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
+		t.Fatal(err)
+	}
+	res, ok := bctx.KConfigResult("pkg")
+	if !ok || res.Values["A"] != "n" {
+		t.Errorf("the build text hook did not run: %+v", res)
+	}
+}
+
 func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	e := builtinEntry(t)
 	ctx := &RuntimeContext{

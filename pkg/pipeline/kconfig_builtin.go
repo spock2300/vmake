@@ -108,6 +108,9 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 		return err
 	}
 	text := builtinText(ctx, name, e)
+	// The text hook also runs on the build side, so a mode-owned rewrite
+	// applies whether the text came from the profile or from the seed.
+	text = api.KConfigRenderText(e, nil, text).Text
 	m, err := kconfig.Load(kconfig.Inputs{Repo: repo, Env: env, Seed: []byte(text), Prefix: prefix})
 	if err != nil {
 		return fmt.Errorf("kconfig %s: %w", name, err)
