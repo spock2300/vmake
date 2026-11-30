@@ -172,3 +172,12 @@ config DEF_TRI
 
 config DEF_STR
 	def_string "from def_string"
+
+config HIDDEN_FORCE
+	bool "hidden force" if QUOTED_OTHER
+	default y
+
+config FORCED_DEP
+	bool "forced dep"
+	depends on HIDDEN_FORCE
+	default y

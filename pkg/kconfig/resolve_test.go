@@ -406,6 +406,25 @@ func TestApplyIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestForceBypassesVisibility(t *testing.T) {
+	m := loadSynth(t, "")
+	if got := lineOf(t, m, "HIDDEN_FORCE"); got != configPrefix+"HIDDEN_FORCE=y" {
+		t.Fatalf("HIDDEN_FORCE = %q, want its default", got)
+	}
+	m.Force(map[string]string{"HIDDEN_FORCE": "n"})
+	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" {
+		t.Errorf("after Force, HIDDEN_FORCE = %q", got)
+	}
+	if got := symOf(t, m, "FORCED_DEP").tri; got != 0 {
+		t.Errorf("FORCED_DEP = %d, want n after the forced dependency", got)
+	}
+	// A forced value is build policy, not a user value: Reset keeps it.
+	m.Reset()
+	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" {
+		t.Errorf("Reset dropped the forced value: %q", got)
+	}
+}
+
 func TestResetReturnsToTheDefaults(t *testing.T) {
 	m := loadSynth(t, "CONFIG_NUM=9\nCONFIG_PICK_B=y\n")
 	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=9" {

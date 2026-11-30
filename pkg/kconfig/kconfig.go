@@ -170,6 +170,8 @@ type Symbol struct {
 
 	userValue    string
 	userSet      bool
+	forced       bool // build policy pinned by Force, bypasses visibility
+	forceValue   string
 	defined      bool
 	envVar       string // option env="VAR": the value comes from the environment
 	allnoconfigY bool   // option allnoconfig_y
@@ -485,6 +487,20 @@ func ValuesPrefix(text, prefix string) map[string]string {
 // the state a fresh Load of the same tree with no seed produces. The parsed
 // tree, variables and cached command results stay, so a UI can load another
 // profile without paying for the parse again.
+// Force pins symbols to values regardless of their visibility. It is build
+// policy (vmake's mode), not user input: the symbols stay out of the menu, but
+// the value is written and every dependent resolves from it.
+func (m *Model) Force(values map[string]string) {
+	for name, value := range values {
+		name = strings.TrimPrefix(name, m.prefix)
+		if i := m.symIdx(name); i >= 0 {
+			m.syms[i].forced = true
+			m.syms[i].forceValue = value
+		}
+	}
+	m.resolve()
+}
+
 func (m *Model) Reset() {
 	for i := range m.syms {
 		m.syms[i].userValue = ""

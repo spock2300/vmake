@@ -70,6 +70,7 @@ func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
 		vlog.Info("kconfig: cannot show the tree: %v", err)
 		return
 	}
+	m.Force(e.ForcedValues())
 	hidden := symbolSet(e.HiddenSymbols())
 	names := builtinNames(m, hidden)
 	e.SetTree(builtinTree(m, hidden))
@@ -115,6 +116,7 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 	if err != nil {
 		return fmt.Errorf("kconfig %s: %w", name, err)
 	}
+	m.Force(e.ForcedValues())
 	for _, warning := range m.Warnings() {
 		vlog.Info("kconfig: %s", warning)
 	}

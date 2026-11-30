@@ -259,6 +259,14 @@ func (m *Model) calcSym(i int) bool {
 // then selects.
 func (m *Model) calcBool(i, vis int) {
 	sym := m.syms[i]
+	if sym.forced {
+		val := userTri(sym.forceValue)
+		sym.tri = val
+		sym.str = itoa(val)
+		sym.writeToConf = true
+		m.syms[i] = sym
+		return
+	}
 	if sym.choice >= 0 {
 		// A choice member's value is decided by which member the choice
 		// selected, not by its own defaults or user value. An unselected
@@ -323,6 +331,12 @@ func (m *Model) calcBool(i, vis int) {
 
 func (m *Model) calcString(i, vis int) {
 	sym := m.syms[i]
+	if sym.forced {
+		sym.str = sym.forceValue
+		sym.writeToConf = true
+		m.syms[i] = sym
+		return
+	}
 	val := ""
 	write := vis != 0
 	if vis > 0 && sym.userSet {
@@ -348,6 +362,20 @@ func (m *Model) calcString(i, vis int) {
 
 func (m *Model) calcNumber(i, vis int) {
 	sym := m.syms[i]
+	if sym.forced {
+		base := 10
+		if sym.Type == Hex {
+			base = 16
+		}
+		if n, ok := parseNum(sym.forceValue, sym.Type); ok {
+			sym.str = formatNum(n, base)
+			sym.writeToConf = true
+		} else {
+			m.warnf("%s: forced value %q is not a valid %s; ignoring it", sym.Name, sym.forceValue, sym.Type)
+		}
+		m.syms[i] = sym
+		return
+	}
 	base := 10
 	if sym.Type == Hex {
 		base = 16

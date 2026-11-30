@@ -22,6 +22,7 @@ type KConfigEntry struct {
 	seedResolved   bool
 	env            map[string]string
 	hidden         []string
+	forced         map[string]string
 	renderTextFn   func(map[string]string, string) RenderResult
 }
 
@@ -144,6 +145,26 @@ func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry {
 
 func (k *KConfigEntry) HiddenSymbols() []string {
 	return append([]string(nil), k.hidden...)
+}
+
+// SetForcedValues pins values after resolution, bypassing visibility. It is
+// for build policy such as vmake's mode symbols: the upstream tree may hide a
+// symbol behind a condition, and a user value on an invisible symbol would be
+// ignored.
+func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry {
+	k.forced = make(map[string]string, len(values))
+	for name, value := range values {
+		k.forced[name] = value
+	}
+	return k
+}
+
+func (k *KConfigEntry) ForcedValues() map[string]string {
+	out := make(map[string]string, len(k.forced))
+	for name, value := range k.forced {
+		out[name] = value
+	}
+	return out
 }
 
 // OnRenderText composes with the built-in renderer: vmake resolves the values,

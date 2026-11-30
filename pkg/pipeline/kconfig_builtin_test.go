@@ -21,6 +21,10 @@ config B
 	bool "b"
 	depends on A
 
+config D
+	bool "d" if B
+	default y
+
 choice
 	prompt "pick"
 	default P1
@@ -116,6 +120,31 @@ func TestBuiltinRenderTextHookComposesWithTheDefaultText(t *testing.T) {
 	}
 	if !strings.Contains(out.Text, "CONFIG_B=y") {
 		t.Errorf("the default text was lost:\n%s", out.Text)
+	}
+}
+
+func TestBuiltinForcedValuesBypassVisibility(t *testing.T) {
+	e := builtinEntry(t)
+	e.SetForcedValues(map[string]string{"D": "n"})
+	installBuiltinKConfig(e, false)
+	out := api.BindKConfigTree(e).Render(map[string]string{})
+	if !strings.Contains(out.Text, "# CONFIG_D is not set") {
+		t.Errorf("forced D did not reach the render:\n%s", out.Text)
+	}
+
+	buildEntry := builtinEntry(t)
+	buildEntry.SetForcedValues(map[string]string{"D": "n"})
+	ctx := &RuntimeContext{
+		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {buildEntry}},
+		Config:      &config.ConfigFile{},
+	}
+	bctx := api.NewBuildContext("pkg", nil)
+	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
+		t.Fatal(err)
+	}
+	res, ok := bctx.KConfigResult("kernel")
+	if !ok || res.Values["D"] != "n" {
+		t.Errorf("forced D did not reach the build result: %+v", res)
 	}
 }
 
