@@ -1,8 +1,8 @@
-// Package kconfig reads the LiteOS-M Kconfig tree, resolves it against a seed
-// configuration, and writes the two files the kernel build consumes: the
-// autoconf header and the resolved .config. Items turns the resolved tree into
-// the flat menu a configuration editor draws, and Values/Apply convert between
-// .config text and the values such an editor holds.
+// Package kconfig reads a Linux-family Kconfig tree, resolves it against a
+// seed configuration, and renders the resolved .config and autoconf header.
+// Items turns the resolved tree into the flat menu a configuration editor
+// draws, and Values/Apply convert between .config text and the values such an
+// editor holds.
 //
 // It implements the Kconfig language the Linux kernel uses: bool, tristate,
 // string, int and hex symbols; menus, comments, choices (including optional and
@@ -27,7 +27,7 @@
 // are identical; the editor lists its dependents as ordinary rows).
 //
 // `.config` names use Inputs.Prefix: CONFIG_ by default, or whatever prefix a
-// project passes (the LiteOS-M kernel in this repository uses LOSCFG_).
+// project passes (for example, LiteOS-M uses LOSCFG_).
 //
 // Numeric values accept the forms the .config rules allow (hex with or without
 // 0x, negative ints) and are clamped to the active range with a warning, so an
@@ -101,14 +101,14 @@ type Inputs struct {
 	// Repo is the kernel checkout: its Kconfig is the entry point and
 	// `source "..."` paths are resolved against it.
 	Repo string
-	// Env holds the values of $(VAR) references. DEVICE_PATH and BOARD_COMPANY
-	// are the only ones the tree uses.
+	// Env holds the values of $(VAR) and $(shell,...) references. Entries
+	// override the process environment.
 	Env map[string]string
 	// Seed is the .config text to resolve. Missing symbols fall back to their
 	// Kconfig defaults, exactly as kconfiglib's load_config does.
 	Seed []byte
 	// Prefix is the .config symbol prefix. CONFIG_ is the default; a project
-	// can pass its own (the LiteOS-M kernel in this repository uses LOSCFG_).
+	// can pass its own (for example, LiteOS-M uses LOSCFG_).
 	Prefix string
 }
 

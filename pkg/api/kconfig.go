@@ -1,5 +1,9 @@
 package api
 
+// KConfigEntry declares one package's Kconfig source and editor. It has three
+// modes: an external menuconfig/preset command, a script-owned tree
+// (SetTree/OnEval/OnLoad), or the built-in resolver (SetRoot without those
+// callbacks).
 type KConfigEntry struct {
 	name           string
 	description    string
@@ -167,9 +171,10 @@ func (k *KConfigEntry) ForcedValues() map[string]string {
 	return out
 }
 
-// OnRenderText composes with the built-in renderer: vmake resolves the values,
-// writes the default .config text, and hands both to fn. The returned text is
-// what the profile stores (the place to rewrite mode-owned symbols).
+// OnRenderText composes with the built-in renderer. On save vmake resolves the
+// edited values, writes the default .config text, and hands both to fn. On
+// build it hands the values parsed from the restored, profile or seed text.
+// The returned text is what the profile stores and what the build resolves.
 func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text string) RenderResult) *KConfigEntry {
 	k.renderTextFn = fn
 	return k

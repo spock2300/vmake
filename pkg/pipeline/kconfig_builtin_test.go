@@ -184,8 +184,13 @@ func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {
 func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 	e := builtinEntry(t)
 	e.SetSeed(func() string { return "CONFIG_A=y\n" })
+	var hookValues map[string]string
 	e.OnRenderText(func(values map[string]string, text string) api.RenderResult {
-		return api.RenderResult{Text: strings.Replace(text, "CONFIG_A=y", "CONFIG_A=n", 1)}
+		hookValues = values
+		return api.RenderResult{
+			Text:        strings.Replace(text, "CONFIG_A=y", "CONFIG_A=n", 1),
+			Diagnostics: []api.Diagnostic{{Message: "hook warning"}},
+		}
 	})
 	ctx := &RuntimeContext{
 		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
@@ -198,6 +203,33 @@ func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 	res, ok := bctx.KConfigResult("kernel")
 	if !ok || res.Values["A"] != "n" {
 		t.Errorf("the build text hook did not run: %+v", res)
+	}
+	if hookValues["A"] != "y" {
+		t.Errorf("the build hook did not receive the text values: %v", hookValues)
+	}
+	found := false
+	for _, warning := range res.Warnings {
+		if warning == "hook warning" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the hook diagnostic was dropped: %v", res.Warnings)
+	}
+}
+
+func TestAttachBuiltinKConfigRunsInDryRun(t *testing.T) {
+	e := builtinEntry(t)
+	ctx := &RuntimeContext{
+		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
+		Config:      &config.ConfigFile{},
+	}
+	bctx := api.NewBuildContext("pkg", nil).SetDryRun(true)
+	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
+		t.Fatal(err)
+	}
+	if res, ok := bctx.KConfigResult("kernel"); !ok || res.Values["A"] != "y" {
+		t.Errorf("dry-run result = %+v", res)
 	}
 }
 

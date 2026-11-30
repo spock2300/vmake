@@ -640,6 +640,7 @@ EntryConfig
 | 包管理 | `pkg/repo/` | 仓库管理、源码物化、native 仓库 |
 | 工具链 | `pkg/toolchain/` | GCC/Clang 抽象 |
 | 配置 | `pkg/config/` | 配置文件读写、无头配置编辑器（`*config.Editor`）与稀疏变更提交 |
+| Kconfig 解析 | `pkg/kconfig/` | Kconfig 语言解析/求值、`.config`/autoconf 渲染、编辑器 Item 投影 |
 | 日志 | `pkg/log/` | 日志输出 |
 | TUI | `pkg/tui/` | 终端界面 |
 | 版本 | `pkg/version/` | 版本信息 |
@@ -656,9 +657,13 @@ EntryConfig
 
 ## KConfig 系统
 
-VMake 内置 KConfig 配置管理，用于 Linux 内核、U-Boot 等 Kconfig-based 项目的配置流程。Kconfig 源文件与 `.config` 的语法见 [KCONFIG_SYNTAX.md](KCONFIG_SYNTAX.md)。
+VMake 内置 KConfig 配置管理，用于 Linux 内核、U-Boot 等 Kconfig-based 项目的配置流程。Kconfig 源文件与 `.config` 的语法见 [KCONFIG_SYNTAX.md](KCONFIG_SYNTAX.md)，语言实现与决策见 [adr/0003-kconfig-pipeline.md](adr/0003-kconfig-pipeline.md)。
 
-`KConfigEntry` 还可以携带一棵由 build.go 构造的配置树（`SetTree` + `OnEval`/`OnRender`/`OnLoad`）。此时 `vmake config` 的 TUI 直接渲染这棵树并把 `.config` 文本写回配置文件的 `kconfig` 字段；宿主只负责显示与存取，不解释 Kconfig 语义。
+一个 `KConfigEntry` 有三种模式，按优先级选择：
+
+1. **脚本接管**：`SetTree`、`OnEval`、`OnLoad` 任一存在 → 脚本负责树、求值和渲染；`SetRoot` 被忽略并记录日志。
+2. **内置解析**：`SetRoot` 存在且没有上述回调 → vmake 用 `pkg/kconfig` 解析，安装树和 load/eval/render。
+3. **外部 preset/menuconfig**：没有 `SetRoot` 也没有回调 → 沿用 `EnsureConfig` / `SetMenuconfigCmd`。
 
 ### KConfigEntry
 
@@ -670,6 +675,18 @@ type KConfigEntry struct {
     defaultPreset  string
     selectedPreset string
     patchValues    map[string]string
+    tree           *KConfigTree
+    evalFn         func(map[string]string) EvalResult
+    renderFn       func(map[string]string) RenderResult
+    loadFn         func(string) LoadResult
+    rootDir        string
+    prefix         string
+    seedFn         func() string
+    seedText       string
+    env            map[string]string
+    hidden         []string
+    forced         map[string]string
+    renderTextFn   func(map[string]string, string) RenderResult
 }
 ```
 
@@ -683,6 +700,22 @@ type KConfigEntry struct {
 - `SetDefaultPreset(presetName)` — 设置默认 preset
 - `SelectPreset(name)` — 设置选中 preset
 - `SetKConfigPatches(patches)` — 设置 post-defconfig 补丁（`map[string]string`）
+- `SetRoot(dir)` — 内置解析的入口目录（该目录下的 `Kconfig`）
+- `SetPrefix(prefix)` — `.config` 前缀，默认 `CONFIG_`
+- `SetSeed(fn)` — 没有 profile 文本时使用的 `.config`
+- `SetEnv(env)` — `$(VAR)`/`$(shell,...)` 的环境，覆盖进程环境
+- `SetHiddenSymbols(names...)` — 从编辑器树中移除，但仍参与解析
+- `SetForcedValues(values)` — 求值后钉住值，绕过硬性可见性
+- `SetTree(tree)` / `OnEval` / `OnRender` / `OnLoad` — 脚本接管的旧接口
+- `OnRenderText(fn)` — 组合默认渲染的文本钩子
+
+### 内置解析
+
+`SetRoot` 后，`installBuiltinKConfig` 在 `NewConfigWorkbench` 里解析一次并安装树/回调；编辑器缓存 `*kconfig.Model`，载入 profile 用 `Reset`+`Apply`，改值走增量 `Apply`。`attachBuiltinKConfig` 在 `newBuildContext` 里、`OnBuild` 之前解析，按 restore 后的 `<SrcDir>/<ConfigPath>` → profile 文本 → seed 的优先级取文本，填充 `api.KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本通过 `ctx.KConfigResult(name)` 读取。
+
+`OnRenderText` 在保存和构建两条路径上都组合默认文本：保存时收到编辑后的 values 与默认渲染；构建时收到文本中解析出的 values 与该文本。`SetForcedValues` 在解析后应用，mode 这类构建策略符号因此不会因为上游 `if` 隐藏而失效。
+
+外部 preset/menuconfig 路径仍由下面的 `EnsureConfig` 负责。
 
 ### 声明与配置
 

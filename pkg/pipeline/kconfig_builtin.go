@@ -14,9 +14,13 @@ import (
 
 const kconfigDefaultPrefix = "CONFIG_"
 
-// builtinInputs resolves an entry's declarative fields into Load inputs. The
-// environment is the process environment with the entry's SetEnv on top, which
-// is what $(shell,...) and $(VAR) see.
+func builtinPrefix(e *api.KConfigEntry) string {
+	if prefix := e.Prefix(); prefix != "" {
+		return prefix
+	}
+	return kconfigDefaultPrefix
+}
+
 func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]string, err error) {
 	repo = e.RootDir()
 	if repo == "" {
@@ -29,10 +33,7 @@ func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]str
 	if err != nil {
 		return "", "", nil, err
 	}
-	prefix = e.Prefix()
-	if prefix == "" {
-		prefix = kconfigDefaultPrefix
-	}
+	prefix = builtinPrefix(e)
 	env = make(map[string]string)
 	for _, kv := range os.Environ() {
 		if i := strings.IndexByte(kv, '='); i > 0 {
@@ -45,38 +46,47 @@ func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]str
 	return repo, prefix, env, nil
 }
 
-// installBuiltinKConfig gives an entry the host's tree, load, eval and render
-// when it declared a root and no explicit callbacks. hasText reports whether the
-// profile already stores .config text; the seed is only used when it does not.
+func scriptManaged(e *api.KConfigEntry) bool {
+	b := api.BindKConfigTree(e)
+	return b.Tree != nil || b.Eval != nil || b.Load != nil
+}
+
+func loadBuiltin(e *api.KConfigEntry, seed []byte) (*kconfig.Model, error) {
+	repo, prefix, env, err := builtinInputs(e)
+	if err != nil {
+		return nil, err
+	}
+	m, err := kconfig.Load(kconfig.Inputs{Repo: repo, Env: env, Seed: seed, Prefix: prefix})
+	if err != nil {
+		return nil, err
+	}
+	m.Force(e.ForcedValues())
+	return m, nil
+}
+
 func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
 	if e.RootDir() == "" {
 		return
 	}
-	if b := api.BindKConfigTree(e); b.Tree != nil || b.Eval != nil || b.Load != nil {
-		// A script-managed entry keeps its own semantics.
-		return
-	}
-	repo, prefix, env, err := builtinInputs(e)
-	if err != nil || repo == "" {
-		vlog.Info("kconfig: %v", err)
+	if scriptManaged(e) {
+		vlog.Info("kconfig: %s uses explicit callbacks; SetRoot is ignored", e.Name())
 		return
 	}
 	var seed []byte
 	if !hasText {
 		seed = []byte(e.SeedText())
 	}
-	m, err := kconfig.Load(kconfig.Inputs{Repo: repo, Env: env, Seed: seed, Prefix: prefix})
+	m, err := loadBuiltin(e, seed)
 	if err != nil {
 		vlog.Info("kconfig: cannot show the tree: %v", err)
 		return
 	}
-	m.Force(e.ForcedValues())
 	hidden := symbolSet(e.HiddenSymbols())
 	names := builtinNames(m, hidden)
 	e.SetTree(builtinTree(m, hidden))
 	e.OnLoad(func(text string) api.LoadResult {
 		m.Reset()
-		m.Apply(kconfig.ValuesPrefix(text, prefix))
+		m.Apply(kconfig.ValuesPrefix(text, builtinPrefix(e)))
 		return api.LoadResult{Values: builtinValues(m, hidden), Diagnostics: builtinDiagnostics(m)}
 	})
 	e.OnEval(func(values map[string]string) api.EvalResult {
@@ -90,48 +100,41 @@ func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
 	})
 }
 
-// attachBuiltinKConfig resolves the entry for the build side and attaches the
-// plain-data result to the BuildContext.
 func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildContext) error {
 	entries := ctx.allKConfigs[name]
 	if len(entries) == 0 {
 		return nil
 	}
 	e := entries[0]
-	if e.RootDir() == "" {
+	if e.RootDir() == "" || scriptManaged(e) {
 		return nil
-	}
-	if b := api.BindKConfigTree(e); b.Tree != nil || b.Eval != nil || b.Load != nil {
-		return nil
-	}
-	repo, prefix, env, err := builtinInputs(e)
-	if err != nil {
-		return err
 	}
 	text := builtinText(ctx, name, e)
-	// The text hook also runs on the build side, so a mode-owned rewrite
-	// applies whether the text came from the profile or from the seed.
-	text = api.KConfigRenderText(e, nil, text).Text
-	m, err := kconfig.Load(kconfig.Inputs{Repo: repo, Env: env, Seed: []byte(text), Prefix: prefix})
+	hook := api.KConfigRenderText(e, kconfig.ValuesPrefix(text, builtinPrefix(e)), text)
+	for _, diagnostic := range hook.Diagnostics {
+		vlog.Info("kconfig %s: %s", name, diagnostic.Message)
+	}
+	m, err := loadBuiltin(e, []byte(hook.Text))
 	if err != nil {
 		return fmt.Errorf("kconfig %s: %w", name, err)
 	}
-	m.Force(e.ForcedValues())
+	warnings := append([]string(nil), m.Warnings()...)
 	for _, warning := range m.Warnings() {
 		vlog.Info("kconfig: %s", warning)
+	}
+	for _, diagnostic := range hook.Diagnostics {
+		warnings = append(warnings, diagnostic.Message)
 	}
 	api.AttachKConfigResult(bctx, e.Name(), &api.KConfigResult{
 		Values:   m.Resolved(),
 		Types:    builtinTypes(m),
 		Config:   m.Config(),
 		Autoconf: m.Autoconf(),
-		Warnings: m.Warnings(),
+		Warnings: warnings,
 	})
 	return nil
 }
 
-// builtinText is what the build resolves: the .config restored for this build
-// (patches included), else the profile text, else the seed.
 func builtinText(ctx *RuntimeContext, name string, e *api.KConfigEntry) string {
 	configPath := e.ConfigPath()
 	if configPath == "" {
@@ -156,14 +159,21 @@ func symbolSet(names []string) map[string]bool {
 	return out
 }
 
-// builtinNames is the set of symbols the editor can set: the tree's config
-// rows, hidden symbols excluded.
+func builtinItems(m *kconfig.Model, hidden map[string]bool) []kconfig.Item {
+	items := m.Items()
+	out := make([]kconfig.Item, 0, len(items))
+	for _, item := range items {
+		if item.Kind == kconfig.ItemConfig && !hidden[item.Name] {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func builtinNames(m *kconfig.Model, hidden map[string]bool) map[string]bool {
 	out := make(map[string]bool)
-	for _, item := range m.Items() {
-		if item.Kind == kconfig.ItemConfig && !hidden[item.Name] {
-			out[item.Name] = true
-		}
+	for _, item := range builtinItems(m, hidden) {
+		out[item.Name] = true
 	}
 	return out
 }
@@ -218,10 +228,8 @@ func builtinTree(m *kconfig.Model, hidden map[string]bool) *api.KConfigTree {
 
 func builtinValues(m *kconfig.Model, hidden map[string]bool) map[string]string {
 	out := make(map[string]string)
-	for _, item := range m.Items() {
-		if item.Kind == kconfig.ItemConfig && !hidden[item.Name] {
-			out[item.Name] = item.Value
-		}
+	for _, item := range builtinItems(m, hidden) {
+		out[item.Name] = item.Value
 	}
 	return out
 }
@@ -244,10 +252,8 @@ func builtinStates(m *kconfig.Model, hidden map[string]bool) []api.NodeState {
 
 func builtinTypes(m *kconfig.Model) map[string]api.KConfigType {
 	out := make(map[string]api.KConfigType)
-	for _, item := range m.Items() {
-		if item.Kind == kconfig.ItemConfig {
-			out[item.Name] = apiKConfigType(item.Type)
-		}
+	for _, item := range builtinItems(m, nil) {
+		out[item.Name] = apiKConfigType(item.Type)
 	}
 	return out
 }
