@@ -243,24 +243,53 @@ func BindChipTargetsApply(profile ChipProfile, toolchainName string, lookupTripl
 	return triple == "" || triple == profile.TargetTriple
 }
 
-// KConfigBinding is the host-side view of a Kconfig render model.
-type KConfigBinding struct {
+type BindKConfig struct {
 	Tree   *KConfigTree
 	Eval   func(map[string]string) EvalResult
 	Render func(map[string]string) RenderResult
 	Load   func(string) LoadResult
 }
 
-// BindKConfigTree exposes the tree and callbacks to the host. It is the only
-// way the UI reads them; scripts use SetTree/OnEval/OnRender/OnLoad.
-func BindKConfigTree(entry *KConfigEntry) KConfigBinding {
+func BindKConfigTree(entry *KConfigEntry) BindKConfig {
 	if entry == nil {
-		return KConfigBinding{}
+		return BindKConfig{}
 	}
-	return KConfigBinding{
+	return BindKConfig{
 		Tree:   entry.tree,
 		Eval:   entry.evalFn,
 		Render: entry.renderFn,
 		Load:   entry.loadFn,
 	}
+}
+
+func BindKConfigResult(ctx *BuildContext, name string, result *KConfigResult) {
+	if ctx == nil {
+		return
+	}
+	if ctx.kconfigs == nil {
+		ctx.kconfigs = make(map[string]*KConfigResult)
+	}
+	ctx.kconfigs[name] = result
+}
+
+func BindKConfigRenderText(entry *KConfigEntry, values map[string]string, text string) RenderResult {
+	if entry == nil || entry.renderTextFn == nil {
+		return RenderResult{Text: text}
+	}
+	return entry.renderTextFn(values, text)
+}
+
+func BindKConfigReadFile(entry *KConfigEntry) (string, bool) {
+	if entry == nil || entry.SrcDir() == "" {
+		return "", false
+	}
+	name := entry.ConfigPath()
+	if name == "" {
+		name = ".config"
+	}
+	data, err := os.ReadFile(filepath.Join(entry.SrcDir(), name))
+	if err != nil {
+		return "", false
+	}
+	return string(data), true
 }

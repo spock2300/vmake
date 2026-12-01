@@ -4,16 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
-// parser walks Kconfig files and builds the menu tree. Blocks nest through a
-// stack of node indices; property lines attach to the last config or choice.
 type parser struct {
 	m     *Model
 	stack []int
-	last  int // node that accepts properties, or -1
+	last  int
 }
 
 func (p *parser) cur() int { return p.stack[len(p.stack)-1] }
@@ -27,8 +24,6 @@ func (p *parser) parseFile(path string) error {
 	lines := strings.Split(string(data), "\n")
 	for i := 0; i < len(lines); i++ {
 		raw := lines[i]
-		// A trailing backslash joins the next line without a separator, the
-		// way the kernel's Kconfig preprocessor does.
 		for strings.HasSuffix(raw, "\\") && i+1 < len(lines) {
 			i++
 			raw = raw[:len(raw)-1] + lines[i]
@@ -37,93 +32,83 @@ func (p *parser) parseFile(path string) error {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		// A bare macro call is allowed for its side effects, and must expand
-		// to nothing (Linux uses $(error-if,...) this way).
+		pos := sourcePos{file: path, line: i + 1}
 		if strings.HasPrefix(strings.TrimSpace(line), "$(") {
-			if _, err := p.m.expandText(strings.TrimSpace(line), path, i+1); err != nil {
-				return p.errAt(path, i+1, err)
+			if _, err := p.m.expandText(strings.TrimSpace(line), pos); err != nil {
+				return p.errAt(pos, err)
 			}
 			continue
 		}
 		if name, op, value, ok := splitAssignment(line); ok {
-			if err := p.assign(name, op, value, path, i+1); err != nil {
-				return p.errAt(path, i+1, err)
+			if err := p.assign(name, op, value, pos); err != nil {
+				return p.errAt(pos, err)
 			}
 			continue
 		}
-		p.m.curFile, p.m.curLine = path, i+1
+		p.m.curPos = pos
 		word, rest := splitKeyword(line)
-		// A default value is expanded by parseValue, not here: a macro that
-		// occupies the whole value is one token, and its expansion may contain
-		// spaces (the compiler version strings in init/Kconfig do).
 		if word != "help" && word != "---help---" && word != "default" {
-			expanded, err := p.m.expandText(rest, path, i+1)
+			expanded, err := p.m.expandText(rest, pos)
 			if err != nil {
-				return p.errAt(path, i+1, err)
+				return p.errAt(pos, err)
 			}
 			rest = expanded
 		}
 		switch word {
 		case "mainmenu":
-			prompt, _, err := p.m.parsePrompt(rest)
-			if err != nil {
-				return p.errAt(path, i+1, err)
+			if _, _, err := p.m.parsePrompt(rest); err != nil {
+				return p.errAt(pos, err)
 			}
-			p.m.mainmenu = prompt
 		case "menu":
 			prompt, cond, err := p.m.parsePrompt(rest)
 			if err != nil {
-				return p.errAt(path, i+1, err)
+				return p.errAt(pos, err)
 			}
-			p.push(Node{kind: KindMenu, prompt: prompt, promptCond: cond, sym: -1, choice: -1, visibleIf: noExpr, indent: leadingSpace(raw)})
+			p.push(node{kind: kindMenu, prompt: prompt, promptCond: cond, sym: -1, choice: -1, visibleIf: noExpr})
 		case "endmenu":
-			if err := p.pop(KindMenu, path, i+1); err != nil {
+			if err := p.pop(kindMenu, pos); err != nil {
 				return err
 			}
 		case "comment":
 			prompt, cond, err := p.m.parsePrompt(rest)
 			if err != nil {
-				return p.errAt(path, i+1, err)
+				return p.errAt(pos, err)
 			}
-			p.last = p.attach(Node{kind: KindComment, prompt: prompt, promptCond: cond, sym: -1, choice: -1, visibleIf: noExpr, indent: leadingSpace(raw)})
+			p.last = p.attach(node{kind: kindComment, prompt: prompt, promptCond: cond, sym: -1, choice: -1, visibleIf: noExpr})
 		case "choice":
 			c := len(p.m.choices)
-			p.m.choices = append(p.m.choices, Choice{userSelection: -1, selection: -1, dep: noExpr, promptCond: noExpr})
-			p.push(Node{kind: KindChoice, choice: c, sym: -1, visibleIf: noExpr, indent: leadingSpace(raw)})
+			p.m.choices = append(p.m.choices, choice{userSelection: -1, selection: -1, dep: noExpr, promptCond: noExpr})
+			p.push(node{kind: kindChoice, choice: c, sym: -1, visibleIf: noExpr})
 		case "endchoice":
-			if err := p.pop(KindChoice, path, i+1); err != nil {
+			if err := p.pop(kindChoice, pos); err != nil {
 				return err
 			}
 		case "if":
 			cond, err := p.m.parseExpr(rest)
 			if err != nil {
-				return p.errAt(path, i+1, err)
+				return p.errAt(pos, err)
 			}
-			p.push(Node{kind: KindIf, localDeps: []int{cond}, sym: -1, choice: -1, visibleIf: noExpr, indent: leadingSpace(raw)})
+			p.push(node{kind: kindIf, localDeps: []int{cond}, sym: -1, choice: -1, visibleIf: noExpr})
 		case "endif":
-			if err := p.pop(KindIf, path, i+1); err != nil {
+			if err := p.pop(kindIf, pos); err != nil {
 				return err
 			}
 		case "source", "rsource", "osource", "orsource":
-			if err := p.source(word, rest, path, i+1); err != nil {
+			if err := p.source(word, rest, pos); err != nil {
 				return err
 			}
 		case "config", "menuconfig":
 			name := strings.TrimSpace(rest)
 			if name == "" {
-				return p.errAt(path, i+1, fmt.Errorf("config without a name"))
+				return p.errAt(pos, fmt.Errorf("config without a name"))
 			}
 			idx := p.m.get(name)
 			s := &p.m.syms[idx]
 			if !s.defined {
 				s.defined = true
-				s.order = len(p.m.defs)
 				p.m.defs = append(p.m.defs, idx)
 			}
-			n := Node{kind: KindConfig, sym: idx, choice: -1, indent: leadingSpace(raw), promptCond: noExpr, dep: noExpr, visibleIf: noExpr}
-			p.attach(n)
-			// The just-attached node is the last one appended.
-			nodeIdx := len(p.m.nodes) - 1
+			nodeIdx := p.attach(node{kind: kindConfig, sym: idx, choice: -1, promptCond: noExpr, dep: noExpr, visibleIf: noExpr})
 			if ci := p.enclosingChoice(); ci >= 0 {
 				p.m.syms[idx].choice = ci
 				p.m.choices[ci].members = append(p.m.choices[ci].members, idx)
@@ -140,10 +125,10 @@ func (p *parser) parseFile(path string) error {
 			i = next - 1
 		default:
 			if p.last < 0 {
-				return p.errAt(path, i+1, fmt.Errorf("unexpected %q", word))
+				return p.errAt(pos, fmt.Errorf("unexpected %q", word))
 			}
 			if err := p.property(p.last, word, rest); err != nil {
-				return p.errAt(path, i+1, err)
+				return p.errAt(pos, err)
 			}
 		}
 	}
@@ -153,36 +138,33 @@ func (p *parser) parseFile(path string) error {
 	return nil
 }
 
-func (p *parser) errAt(path string, line int, err error) error {
-	return fmt.Errorf("kconfig: %s:%d: %w", displayPath(p.m.in.Repo, path), line, err)
+func (p *parser) errAt(pos sourcePos, err error) error {
+	return fmt.Errorf("kconfig: %s:%d: %w", displayPath(p.m.in.Repo, pos.file), pos.line, err)
 }
 
-// attach appends a child of the current block and returns its index.
-func (p *parser) attach(n Node) int {
+func (p *parser) attach(n node) int {
 	parent := p.cur()
-	n.parent = parent
 	idx := p.m.addNode(n)
 	p.m.nodes[parent].kids = append(p.m.nodes[parent].kids, idx)
 	return idx
 }
 
-func (p *parser) push(n Node) {
+func (p *parser) push(n node) {
 	idx := p.attach(n)
 	p.stack = append(p.stack, idx)
 	p.last = idx
 }
 
-func (p *parser) pop(kind nodeKind, path string, line int) error {
+func (p *parser) pop(kind nodeKind, pos sourcePos) error {
 	cur := p.cur()
 	if p.m.nodes[cur].kind != kind {
-		return p.errAt(path, line, fmt.Errorf("unexpected block end, open block is %v", p.m.nodes[cur].kind))
+		return p.errAt(pos, fmt.Errorf("unexpected block end, open block is %v", p.m.nodes[cur].kind))
 	}
 	p.stack = p.stack[:len(p.stack)-1]
 	p.last = -1
-	// After a block ends the enclosing block may still accept properties.
 	for i := len(p.stack) - 1; i >= 0; i-- {
 		k := p.m.nodes[p.stack[i]].kind
-		if k == KindChoice || k == KindMenu {
+		if k == kindChoice || k == kindMenu {
 			p.last = p.stack[i]
 			break
 		}
@@ -193,55 +175,45 @@ func (p *parser) pop(kind nodeKind, path string, line int) error {
 func (p *parser) enclosingChoice() int {
 	for i := len(p.stack) - 1; i >= 0; i-- {
 		idx := p.stack[i]
-		if p.m.nodes[idx].kind == KindChoice {
+		if p.m.nodes[idx].kind == kindChoice {
 			return p.m.nodes[idx].choice
 		}
 	}
 	return -1
 }
 
-// lastIndent is the indentation of the node whose help block is starting.
-func (p *parser) lastIndent() int {
-	if p.last < 0 {
-		return 0
-	}
-	return p.m.nodes[p.last].indent
-}
-
-// property handles one property line of the node last.
-func (p *parser) property(node int, key, rest string) error {
-	n := &p.m.nodes[node]
-	isChoice := n.kind == KindChoice
+func (p *parser) property(nodeIdx int, key, rest string) error {
+	n := &p.m.nodes[nodeIdx]
+	isChoice := n.kind == kindChoice
 	switch key {
 	case "bool", "boolean":
-		return p.setType(node, Bool, rest)
+		return p.setType(nodeIdx, Bool, rest)
 	case "tristate":
-		return p.setType(node, Tristate, rest)
+		return p.setType(nodeIdx, Tristate, rest)
 	case "def_bool":
-		return p.setTypeAndDefault(node, Bool, rest)
+		return p.setTypeAndDefault(nodeIdx, Bool, rest)
 	case "def_tristate":
-		return p.setTypeAndDefault(node, Tristate, rest)
+		return p.setTypeAndDefault(nodeIdx, Tristate, rest)
 	case "def_string":
-		return p.setTypeAndDefault(node, String, rest)
+		return p.setTypeAndDefault(nodeIdx, String, rest)
 	case "def_int":
-		return p.setTypeAndDefault(node, Int, rest)
+		return p.setTypeAndDefault(nodeIdx, Int, rest)
 	case "def_hex":
-		return p.setTypeAndDefault(node, Hex, rest)
+		return p.setTypeAndDefault(nodeIdx, Hex, rest)
 	case "modules":
-		return p.setModules(node)
+		return p.setModules(nodeIdx)
 	case "transitional":
-		if n := &p.m.nodes[node]; n.sym < 0 {
+		if n.sym < 0 {
 			return fmt.Errorf("transitional outside a config block")
-		} else {
-			p.m.syms[n.sym].transitional = true
 		}
+		p.m.syms[n.sym].transitional = true
 		return nil
 	case "string":
-		return p.setType(node, String, rest)
+		return p.setType(nodeIdx, String, rest)
 	case "int":
-		return p.setType(node, Int, rest)
+		return p.setType(nodeIdx, Int, rest)
 	case "hex":
-		return p.setType(node, Hex, rest)
+		return p.setType(nodeIdx, Hex, rest)
 	case "prompt":
 		prompt, cond, err := p.m.parsePrompt(rest)
 		if err != nil {
@@ -256,14 +228,14 @@ func (p *parser) property(node int, key, rest string) error {
 		}
 		if isChoice {
 			ci := n.choice
-			p.m.choices[ci].defaults = append(p.m.choices[ci].defaults, Default{Value: value, Cond: cond, Owner: node})
+			p.m.choices[ci].defaults = append(p.m.choices[ci].defaults, defaultDef{value: value, cond: cond, owner: nodeIdx})
 			return nil
 		}
 		if n.sym < 0 {
 			return fmt.Errorf("default outside a config block")
 		}
 		si := n.sym
-		p.m.syms[si].defaults = append(p.m.syms[si].defaults, Default{Value: value, Cond: cond, Owner: node})
+		p.m.syms[si].defaults = append(p.m.syms[si].defaults, defaultDef{value: value, cond: cond, owner: nodeIdx})
 		return nil
 	case "depends":
 		rest = strings.TrimSpace(rest)
@@ -276,37 +248,8 @@ func (p *parser) property(node int, key, rest string) error {
 		}
 		n.localDeps = append(n.localDeps, cond)
 		return nil
-	case "select":
-		if n.sym < 0 {
-			return fmt.Errorf("select outside a config block")
-		}
-		target, cond, err := p.m.parseValue(rest)
-		if err != nil {
-			return err
-		}
-		name, ok := p.m.nameOfExpr(target)
-		if !ok {
-			return fmt.Errorf("select expects a symbol name")
-		}
-		ti := p.m.get(name)
-		si := n.sym
-		p.m.syms[si].selects = append(p.m.syms[si].selects, Select{Target: ti, Cond: cond, Owner: node})
-		return nil
-	case "imply":
-		if n.sym < 0 {
-			return fmt.Errorf("imply outside a config block")
-		}
-		target, cond, err := p.m.parseValue(rest)
-		if err != nil {
-			return err
-		}
-		name, ok := p.m.nameOfExpr(target)
-		if !ok {
-			return fmt.Errorf("imply expects a symbol name")
-		}
-		si := n.sym
-		p.m.syms[si].implies = append(p.m.syms[si].implies, Select{Target: p.m.get(name), Cond: cond, Owner: node})
-		return nil
+	case "select", "imply":
+		return p.addReverseDep(nodeIdx, key, rest)
 	case "range":
 		low, high, cond, err := p.m.parseRange(rest)
 		if err != nil {
@@ -316,7 +259,7 @@ func (p *parser) property(node int, key, rest string) error {
 			return fmt.Errorf("range outside a config block")
 		}
 		si := n.sym
-		p.m.syms[si].ranges = append(p.m.syms[si].ranges, Range{Low: low, High: high, Cond: cond, Owner: node})
+		p.m.syms[si].ranges = append(p.m.syms[si].ranges, rangeDef{low: low, high: high, cond: cond, owner: nodeIdx})
 		return nil
 	case "optional":
 		if !isChoice {
@@ -329,7 +272,7 @@ func (p *parser) property(node int, key, rest string) error {
 		if !strings.HasPrefix(rest, "if") {
 			return fmt.Errorf("expected `visible if`, got %q", rest)
 		}
-		if n.kind != KindMenu {
+		if n.kind != kindMenu {
 			return fmt.Errorf("visible if is only valid for menus")
 		}
 		cond, err := p.m.parseExpr(strings.TrimSpace(rest[2:]))
@@ -339,49 +282,66 @@ func (p *parser) property(node int, key, rest string) error {
 		n.visibleIf = cond
 		return nil
 	case "option":
-		return p.option(node, strings.TrimSpace(rest))
+		return p.option(nodeIdx, strings.TrimSpace(rest))
 	}
 	return fmt.Errorf("unknown property %q", key)
 }
 
-// setTypeAndDefault implements def_bool/def_tristate/def_string/def_int/
-// def_hex: a type line plus one unconditional default.
-func (p *parser) setTypeAndDefault(node int, t Type, rest string) error {
-	if p.m.nodes[node].sym < 0 {
+func (p *parser) addReverseDep(nodeIdx int, key, rest string) error {
+	si := p.m.nodes[nodeIdx].sym
+	if si < 0 {
+		return fmt.Errorf("%s outside a config block", key)
+	}
+	target, cond, err := p.m.parseValue(rest)
+	if err != nil {
+		return err
+	}
+	name, ok := p.m.nameOfExpr(target)
+	if !ok {
+		return fmt.Errorf("%s expects a symbol name", key)
+	}
+	rel := selectDep{target: p.m.get(name), cond: cond, owner: nodeIdx}
+	if key == "select" {
+		p.m.syms[si].selects = append(p.m.syms[si].selects, rel)
+	} else {
+		p.m.syms[si].implies = append(p.m.syms[si].implies, rel)
+	}
+	return nil
+}
+
+func (p *parser) setTypeAndDefault(nodeIdx int, t Type, rest string) error {
+	if p.m.nodes[nodeIdx].sym < 0 {
 		return fmt.Errorf("%s outside a config block", t)
 	}
 	value, cond, err := p.m.parseValue(rest)
 	if err != nil {
 		return err
 	}
-	if err := p.setType(node, t, ""); err != nil {
+	if err := p.setType(nodeIdx, t, ""); err != nil {
 		return err
 	}
-	si := p.m.nodes[node].sym
-	p.m.syms[si].defaults = append(p.m.syms[si].defaults, Default{Value: value, Cond: cond, Owner: node})
+	si := p.m.nodes[nodeIdx].sym
+	p.m.syms[si].defaults = append(p.m.syms[si].defaults, defaultDef{value: value, cond: cond, owner: nodeIdx})
 	return nil
 }
 
-// setModules marks the symbol as MODULES. Values of m are only usable while
-// MODULES is not n.
-func (p *parser) setModules(node int) error {
-	n := &p.m.nodes[node]
+func (p *parser) setModules(nodeIdx int) error {
+	n := &p.m.nodes[nodeIdx]
 	if n.sym < 0 {
 		return fmt.Errorf("modules outside a config block")
 	}
 	p.m.modules = n.sym
-	if name := p.m.syms[n.sym].Name; name != "MODULES" {
+	if name := p.m.syms[n.sym].name; name != "MODULES" {
 		p.m.warnf("%s carries `modules`; the symbol should be named MODULES", name)
 	}
 	return nil
 }
 
-// option handles the legacy `option ...` forms.
-func (p *parser) option(node int, rest string) error {
-	n := &p.m.nodes[node]
+func (p *parser) option(nodeIdx int, rest string) error {
+	n := &p.m.nodes[nodeIdx]
 	switch {
 	case rest == "modules":
-		return p.setModules(node)
+		return p.setModules(nodeIdx)
 	case rest == "defconfig_list":
 		if n.sym >= 0 && p.m.defconfigList < 0 {
 			p.m.defconfigList = n.sym
@@ -403,13 +363,13 @@ func (p *parser) option(node int, rest string) error {
 		si := n.sym
 		p.m.syms[si].envVar = name
 		if value, ok := p.m.in.Env[name]; ok {
-			p.m.syms[si].defaults = append(p.m.syms[si].defaults, Default{
-				Value: p.m.addExpr(exprNode{op: opLit, text: value}),
-				Cond:  noExpr,
-				Owner: node,
+			p.m.syms[si].defaults = append(p.m.syms[si].defaults, defaultDef{
+				value: p.m.addExpr(exprNode{op: opLit, text: value}),
+				cond:  noExpr,
+				owner: nodeIdx,
 			})
 		} else {
-			p.m.warnf("%s has option env=%q but the variable is not set", p.m.syms[si].Name, name)
+			p.m.warnf("%s has option env=%q but the variable is not set", p.m.syms[si].name, name)
 		}
 		return nil
 	}
@@ -417,7 +377,6 @@ func (p *parser) option(node int, rest string) error {
 	return nil
 }
 
-// envVarName reads the variable name of `option env="VAR"`.
 func envVarName(rest string) (string, error) {
 	if rest == "" || (rest[0] != '"' && rest[0] != '\'') {
 		return "", fmt.Errorf("option env expects a quoted variable name")
@@ -429,8 +388,8 @@ func envVarName(rest string) (string, error) {
 	return unquote(rest[:end+1]), nil
 }
 
-func (p *parser) setType(node int, t Type, rest string) error {
-	n := &p.m.nodes[node]
+func (p *parser) setType(nodeIdx int, t Type, rest string) error {
+	n := &p.m.nodes[nodeIdx]
 	if n.sym < 0 && n.choice < 0 {
 		return fmt.Errorf("type declaration outside a config or choice block")
 	}
@@ -441,11 +400,10 @@ func (p *parser) setType(node int, t Type, rest string) error {
 	if n.sym >= 0 {
 		si := n.sym
 		s := &p.m.syms[si]
-		if s.Type != Unknown && s.Type != t {
-			// kconfiglib warns and lets the last definition win.
-			p.m.warnf("%s: defined with multiple types (%s and %s); using %s", s.Name, s.Type, t, t)
+		if s.typ != Unknown && s.typ != t {
+			p.m.warnf("%s: defined with multiple types (%s and %s); using %s", s.name, s.typ, t, t)
 		}
-		s.Type = t
+		s.typ = t
 	}
 	if prompt != "" {
 		n.prompt, n.promptCond = prompt, cond
@@ -453,7 +411,6 @@ func (p *parser) setType(node int, t Type, rest string) error {
 	return nil
 }
 
-// parsePrompt splits `"text" [if COND]` or `[if COND]`.
 func (m *Model) parsePrompt(rest string) (string, int, error) {
 	rest = strings.TrimSpace(rest)
 	if rest == "" {
@@ -481,9 +438,6 @@ func (m *Model) parsePrompt(rest string) (string, int, error) {
 	return text, cond, nil
 }
 
-// parseValue splits `<value> [if COND]` and parses the value as a full
-// expression: `default A && B` is the expression the language describes, not a
-// symbol named A followed by tokens that are silently dropped.
 func (m *Model) parseValue(rest string) (int, int, error) {
 	valueText, condText := splitIf(rest)
 	if valueText == "" {
@@ -507,9 +461,6 @@ func (m *Model) parseValue(rest string) (int, int, error) {
 	return value, cond, nil
 }
 
-// parseValueText expands and parses one default value. A macro that makes up
-// the whole value is a single token: its expansion is a literal string, which
-// is why `default $(shell,cmd)` can hold spaces and quotes safely.
 func (m *Model) parseValueText(text string) (int, error) {
 	if isMacroOnly(text) {
 		out, err := m.expandHere(text)
@@ -525,7 +476,6 @@ func (m *Model) parseValueText(text string) (int, error) {
 	return m.parseExprMode(expanded, false)
 }
 
-// isMacroOnly reports whether text is exactly one $(...) call.
 func isMacroOnly(text string) bool {
 	text = strings.TrimSpace(text)
 	if !strings.HasPrefix(text, "$(") {
@@ -535,9 +485,6 @@ func isMacroOnly(text string) bool {
 	return err == nil && end == len(text)-1
 }
 
-// splitIf splits `<value> [if COND]` at the top-level `if` keyword. Quoted
-// strings and $(...) calls are skipped, so a `default "if"` and a macro
-// containing " if " keep their value.
 func splitIf(rest string) (string, string) {
 	for i := 0; i < len(rest); {
 		switch {
@@ -599,17 +546,16 @@ func (m *Model) parseRange(rest string) (int, int, int, error) {
 	return low, high, cond, nil
 }
 
-// source reads an included file at the current position.
-func (p *parser) source(kind, rest, from string, line int) error {
+func (p *parser) source(kind, rest string, pos sourcePos) error {
 	path, err := sourcePath(kind, rest)
 	if err != nil {
-		return p.errAt(from, line, err)
+		return p.errAt(pos, err)
 	}
 	var full string
 	if filepath.IsAbs(path) {
 		full = filepath.Clean(path)
 	} else if kind == "rsource" || kind == "orsource" {
-		full = filepath.Join(filepath.Dir(from), path)
+		full = filepath.Join(filepath.Dir(pos.file), path)
 	} else {
 		full = filepath.Join(p.m.in.Repo, path)
 	}
@@ -623,30 +569,12 @@ func (p *parser) source(kind, rest, from string, line int) error {
 		return nil
 	}
 	if _, err := os.Stat(full); err == nil {
-		// Files outside the checkout are read when they exist: that is how the
-		// board package's Kconfig arrives through $(DEVICE_PATH).
 		return p.parseFile(full)
 	}
 	if optional {
 		return nil
 	}
-	if isExternal(path) {
-		// OpenHarmony trees the kernel sources but this project does not check
-		// out (the HDF core, device/board, device/soc). The upstream build
-		// satisfies them with a staged symlink tree and an empty stub; here
-		// they simply contribute nothing.
-		return nil
-	}
-	return p.errAt(from, line, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
-}
-
-// isExternal reports whether an outside-the-checkout path is one of the
-// OpenHarmony trees this project intentionally does not have, as opposed to a
-// typo.
-func isExternal(path string) bool {
-	return strings.Contains(path, "drivers/hdf_core") ||
-		strings.Contains(path, "device/board") ||
-		strings.Contains(path, "device/soc")
+	return p.errAt(pos, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
 }
 
 func sourcePath(kind, rest string) (string, error) {
@@ -664,9 +592,6 @@ func sourcePath(kind, rest string) (string, error) {
 	return rest, nil
 }
 
-// closingQuote returns the index of the quote closing the string that starts at
-// 0, or -1. Both quote styles are accepted, as the language reference lists
-// them.
 func closingQuote(s string) int {
 	quote := s[0]
 	for i := 1; i < len(s); i++ {
@@ -681,10 +606,6 @@ func closingQuote(s string) int {
 	return -1
 }
 
-// helpBlock reads the lines after a help keyword. The block is delimited by
-// the indentation of the first non-blank help line, as kconfiglib does: text
-// may be indented exactly like the `help` keyword itself (init/Kconfig does
-// that), and an indented choice body ends the block (kernel/Kconfig.hz).
 func helpBlock(lines []string, keyword int) (string, int) {
 	i := keyword + 1
 	indent := 0
@@ -716,8 +637,6 @@ func helpBlock(lines []string, keyword int) (string, int) {
 	return strings.Join(out, "\n"), i
 }
 
-// leadingSpace is the display column of the first non-blank character, with
-// tabs expanded to multiples of eight like kconfiglib's expandtabs().
 func leadingSpace(s string) int {
 	n := 0
 	for _, r := range s {
@@ -733,7 +652,6 @@ func leadingSpace(s string) int {
 	return n
 }
 
-// stripComment removes a # comment, leaving quoted text alone.
 func stripComment(s string) string {
 	var quote byte
 	for i := 0; i < len(s); i++ {
@@ -753,7 +671,6 @@ func stripComment(s string) string {
 	return s
 }
 
-// splitKeyword splits the first word from the rest of a line.
 func splitKeyword(line string) (string, string) {
 	line = strings.TrimSpace(line)
 	if i := strings.IndexAny(line, " \t"); i >= 0 {
@@ -762,11 +679,8 @@ func splitKeyword(line string) (string, string) {
 	return line, ""
 }
 
-// propagate computes each node's effective dependency and pushes it into the
-// node's properties, the way kconfiglib does: a `depends on` bounds the prompt,
-// every default, every select and every range of the node.
-func (m *Model) propagate(node int, parent []int) {
-	n := &m.nodes[node]
+func (m *Model) propagate(nodeIdx int, parent []int) {
+	n := &m.nodes[nodeIdx]
 	deps := make([]int, 0, len(parent)+len(n.localDeps))
 	deps = append(deps, parent...)
 	deps = append(deps, n.localDeps...)
@@ -775,22 +689,11 @@ func (m *Model) propagate(node int, parent []int) {
 		dep = m.andWith(dep, d)
 	}
 	n.dep = dep
-	// Copy the prompt and dependency onto the symbol/choice so resolution does
-	// not have to walk back into the tree. A symbol may be defined more than
-	// once; the first prompt is the one the editor shows, and its node’s
-	// dependencies are the ones that bound that prompt.
 	if n.sym >= 0 {
 		s := &m.syms[n.sym]
-		// directDep is what kconfiglib calls direct_dep: a weak reverse
-		// dependency (imply) only takes effect when it holds. It is the OR of
-		// every definition's dependencies, including the ones without a
-		// prompt.
 		s.directDep = m.orWith(s.directDep, dep)
 		if n.prompt != "" {
-			s.prompts = append(s.prompts, promptDef{prompt: n.prompt, cond: n.promptCond, dep: dep})
-			if s.prompt == "" {
-				s.prompt, s.promptCond, s.dep = n.prompt, n.promptCond, dep
-			}
+			s.prompts = append(s.prompts, promptDef{cond: n.promptCond, dep: dep})
 		}
 	}
 	if n.choice >= 0 {
@@ -799,31 +702,28 @@ func (m *Model) propagate(node int, parent []int) {
 		m.choices[n.choice].dep = dep
 	}
 	if dep != noExpr {
-		// Only this definition’s own properties inherit this node’s
-		// dependencies; a `depends on` under one definition must not bound the
-		// defaults of another.
 		if n.sym >= 0 {
 			s := &m.syms[n.sym]
 			for i := range s.defaults {
-				if s.defaults[i].Owner == node {
-					s.defaults[i].Cond = m.andWith(s.defaults[i].Cond, dep)
+				if s.defaults[i].owner == nodeIdx {
+					s.defaults[i].cond = m.andWith(s.defaults[i].cond, dep)
 				}
 			}
 			for i := range s.selects {
-				if s.selects[i].Owner == node {
-					s.selects[i].Cond = m.andWith(s.selects[i].Cond, dep)
+				if s.selects[i].owner == nodeIdx {
+					s.selects[i].cond = m.andWith(s.selects[i].cond, dep)
 				}
 			}
 			for i := range s.ranges {
-				if s.ranges[i].Owner == node {
-					s.ranges[i].Cond = m.andWith(s.ranges[i].Cond, dep)
+				if s.ranges[i].owner == nodeIdx {
+					s.ranges[i].cond = m.andWith(s.ranges[i].cond, dep)
 				}
 			}
 		}
 		if n.choice >= 0 {
 			for i := range m.choices[n.choice].defaults {
-				if m.choices[n.choice].defaults[i].Owner == node {
-					m.choices[n.choice].defaults[i].Cond = m.andWith(m.choices[n.choice].defaults[i].Cond, dep)
+				if m.choices[n.choice].defaults[i].owner == nodeIdx {
+					m.choices[n.choice].defaults[i].cond = m.andWith(m.choices[n.choice].defaults[i].cond, dep)
 				}
 			}
 		}
@@ -832,6 +732,3 @@ func (m *Model) propagate(node int, parent []int) {
 		m.propagate(kid, deps)
 	}
 }
-
-// parseInt is strconv.ParseInt with a narrower signature for Set.
-func parseInt(s string, base int) (int64, error) { return strconv.ParseInt(s, base, 64) }

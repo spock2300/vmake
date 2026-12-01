@@ -304,9 +304,6 @@ func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
 	return ctx
 }
 
-// KConfigResult returns the configuration vmake resolved for a Kconfig entry,
-// keyed by the name the script passed to AddKConfig/KConfig. The bool is false
-// when that entry has no built-in tree.
 func (ctx *BuildContext) KConfigResult(name string) (*KConfigResult, bool) {
 	result, ok := ctx.kconfigs[name]
 	return result, ok

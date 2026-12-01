@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// loadSynth resolves the synthetic tree with the given .config text.
 func loadSynth(t *testing.T, seed string) *Model {
 	t.Helper()
 	m, err := Load(Inputs{Repo: filepath.Join("testdata", "synth"), Seed: []byte(seed)})
@@ -17,7 +16,6 @@ func loadSynth(t *testing.T, seed string) *Model {
 	return m
 }
 
-// lineOf returns the .config line for a symbol, or "" when it was not written.
 func lineOf(t *testing.T, m *Model, name string) string {
 	t.Helper()
 	for _, line := range strings.Split(m.Config(), "\n") {
@@ -81,7 +79,6 @@ func TestNumericDefaultClamps(t *testing.T) {
 	}
 }
 
-// symbolOfLine extracts the symbol name from a .config line.
 func symbolOfLine(line string) string {
 	line = strings.TrimPrefix(line, configPrefix)
 	line = strings.TrimPrefix(line, "# ")
@@ -101,8 +98,6 @@ func countWarn(m *Model, sub string) int {
 	return n
 }
 
-// TestParseNum pins the numeric reader directly, including the forms a
-// hand-written .config can contain.
 func TestParseNum(t *testing.T) {
 	cases := []struct {
 		text string
@@ -130,7 +125,6 @@ func TestParseNum(t *testing.T) {
 }
 
 func TestSynthTreeLoads(t *testing.T) {
-	// The fixture must stay parseable from a non-test path too.
 	if _, err := os.Stat(filepath.Join("testdata", "synth", "Kconfig")); err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +173,6 @@ func TestSingleQuotedStrings(t *testing.T) {
 	if got, want := lineOf(t, m, "QUOTED_STR"), `CONFIG_QUOTED_STR="single \"quoted\" backslash \\ path"`; got != want {
 		t.Errorf("quoted default = %q, want %q", got, want)
 	}
-	// The prompt of a single-quoted string reaches the editor without quotes.
 	var found bool
 	for _, item := range m.Items() {
 		if item.Name == "QUOTED_BOOL" {
@@ -230,8 +223,6 @@ func TestQuotesInPromptsAndSources(t *testing.T) {
 }
 
 func TestRepeatedDefinitionsMerge(t *testing.T) {
-	// The first definition's prompt and dependencies stay; the second
-	// definition contributes its own default.
 	m := loadSynth(t, "")
 	if got := lineOf(t, m, "DUP"); got != "CONFIG_DUP=y" {
 		t.Errorf("DUP = %q, want y from the second definition's default", got)
@@ -252,8 +243,6 @@ func TestRepeatedDefinitionsMerge(t *testing.T) {
 		t.Errorf("DUP has %d editor rows, want 1", rows)
 	}
 
-	// The first definition's default is bounded by its own `depends on`:
-	// with the condition true it wins over the second default.
 	m = loadSynth(t, "CONFIG_QUOTED_OTHER=y\n")
 	if got := lineOf(t, m, "DUP"); got != "# CONFIG_DUP is not set" {
 		t.Errorf("DUP = %q, want the conditional default to win", got)
@@ -265,11 +254,9 @@ func TestRepeatedDefinitionsWarn(t *testing.T) {
 	if countWarn(m, "DUP_TYPE: defined with multiple types (int and bool); using bool") != 1 {
 		t.Errorf("warnings %q do not report the type conflict", m.Warnings())
 	}
-	if symOf(t, m, "DUP_TYPE").Type != Bool {
+	if symOf(t, m, "DUP_TYPE").typ != Bool {
 		t.Error("the last type declaration should win, as kconfiglib does")
 	}
-	// Two prompts are not a conflict: the symbol is visible when any prompt
-	// is, which is how kconfiglib resolves repeated definitions.
 	if countWarn(m, "DUP_PROMPT") != 0 {
 		t.Errorf("warnings %q should not complain about two prompts", m.Warnings())
 	}
@@ -279,17 +266,12 @@ func TestRepeatedDefinitionsWarn(t *testing.T) {
 }
 
 func TestImplyRaisesTheDefault(t *testing.T) {
-	// A user value wins over imply.
 	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER=y\nCONFIG_IMPLIED=n\n"), "IMPLIED"); got != "# CONFIG_IMPLIED is not set" {
 		t.Errorf("IMPLIED = %q, want the user value to win", got)
 	}
-	// Imply supplies the default when the user did not set the target.
 	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER=y\n"), "IMPLIED"); got != "CONFIG_IMPLIED=y" {
 		t.Errorf("IMPLIED = %q, want imply to raise it", got)
 	}
-	// The implied symbol's own dependencies still gate it: with the
-	// dependency false the symbol is invisible, so imply does not fire and no
-	// line is written (kconfiglib behaves the same way).
 	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_GATED=y\n"), "IMPLIED_GATED"); got != "" {
 		t.Errorf("IMPLIED_GATED = %q, want it absent while its dependency is false", got)
 	}
@@ -305,7 +287,6 @@ func TestOptionalChoice(t *testing.T) {
 			t.Errorf("%s = %q, want an unselected optional choice to write nothing", name, got)
 		}
 	}
-	// A user selection still selects.
 	m = loadSynth(t, "CONFIG_OPT_A=y\n")
 	if got := lineOf(t, m, "OPT_A"); got != "CONFIG_OPT_A=y" {
 		t.Errorf("OPT_A = %q, want the user selection", got)
@@ -324,7 +305,6 @@ func TestVisibleIfHidesTheMenuOnly(t *testing.T) {
 	if row.Visible {
 		t.Error("menu is visible although visible-if is false")
 	}
-	// visible if is display-only: the symbol still resolves and is written.
 	if got := lineOf(t, m, "HIDDEN_VALUE"); got != "CONFIG_HIDDEN_VALUE=y" {
 		t.Errorf("HIDDEN_VALUE = %q, want it written anyway", got)
 	}
@@ -397,8 +377,6 @@ func TestApplyIsDeterministic(t *testing.T) {
 	if len(seen) != 1 {
 		t.Fatalf("Apply() outcome depends on map iteration: %v", seen)
 	}
-	// Apply walks the map in sorted order, so the alphabetically later member
-	// is the last assignment; document it as the stable rule.
 	m := loadSynth(t, "")
 	m.Apply(values)
 	if got := lineOf(t, m, "PICK_B"); got != "CONFIG_PICK_B=y" {
@@ -415,10 +393,9 @@ func TestForceBypassesVisibility(t *testing.T) {
 	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" {
 		t.Errorf("after Force, HIDDEN_FORCE = %q", got)
 	}
-	if got := symOf(t, m, "FORCED_DEP").tri; got != 0 {
+	if got := symOf(t, m, "FORCED_DEP").tri; got != triN {
 		t.Errorf("FORCED_DEP = %d, want n after the forced dependency", got)
 	}
-	// A forced value is build policy, not a user value: Reset keeps it.
 	m.Reset()
 	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" {
 		t.Errorf("Reset dropped the forced value: %q", got)
@@ -437,7 +414,6 @@ func TestResetReturnsToTheDefaults(t *testing.T) {
 	if got := lineOf(t, m, "PICK_A"); got != "CONFIG_PICK_A=y" {
 		t.Errorf("PICK_A = %q after Reset, want the choice default", got)
 	}
-	// The model is still usable: applying a new snapshot works.
 	m.Apply(map[string]string{"NUM": "11"})
 	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=11" {
 		t.Errorf("NUM = %q after Apply, want 11", got)
@@ -445,13 +421,10 @@ func TestResetReturnsToTheDefaults(t *testing.T) {
 }
 
 func TestUnsetClearsAChoiceSelection(t *testing.T) {
-	// A later "# X is not set" overrides an earlier "X=y" in the same text,
-	// the way kconfiglib reads the file line by line.
 	m := loadSynth(t, "CONFIG_PICK_B=y\n# CONFIG_PICK_B is not set\n")
 	if got := lineOf(t, m, "PICK_A"); got != "CONFIG_PICK_A=y" {
 		t.Errorf("PICK_A = %q, want the default after the selection was cleared", got)
 	}
-	// An optional choice has no default to fall back to.
 	m = loadSynth(t, "CONFIG_OPT_A=y\n# CONFIG_OPT_A is not set\n")
 	for _, name := range []string{"OPT_A", "OPT_B"} {
 		if got := lineOf(t, m, name); got != "" {
@@ -461,8 +434,6 @@ func TestUnsetClearsAChoiceSelection(t *testing.T) {
 }
 
 func TestImplyOnAPromptlessSymbol(t *testing.T) {
-	// The target has no prompt, so its visibility is not what gates imply;
-	// its own definition's dependencies are.
 	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_PLAIN=y\n"), "IMPLIED_PLAIN"); got != "" {
 		t.Errorf("IMPLIED_PLAIN = %q, want no value while its dependency is false", got)
 	}
@@ -472,8 +443,6 @@ func TestImplyOnAPromptlessSymbol(t *testing.T) {
 }
 
 func TestChoiceWithAConditionalPrompt(t *testing.T) {
-	// The prompt condition is false: kconfiglib hides every member and writes
-	// no line for them.
 	m := loadSynth(t, "")
 	for _, name := range []string{"COND_A", "COND_B"} {
 		if got := lineOf(t, m, name); got != "" {
@@ -490,7 +459,6 @@ func TestChoiceWithAConditionalPrompt(t *testing.T) {
 }
 
 func TestStringComparisonsAreLexicographic(t *testing.T) {
-	// "2" > "10" lexicographically, and n numerically.
 	if got := lineOf(t, loadSynth(t, ""), "STR_CMP"); got != "CONFIG_STR_CMP=y" {
 		t.Errorf("STR_CMP = %q, want the lexicographic comparison", got)
 	}
@@ -504,17 +472,12 @@ func TestUnexpectedConfigDataWarns(t *testing.T) {
 }
 
 func TestTristateAndModules(t *testing.T) {
-	// Without MODULES, m is not a usable value: a default of m is promoted to
-	// y because the symbol behaves as a bool, while m inside a condition is
-	// rewritten to `m && MODULES` and therefore false.
 	m := loadSynth(t, "")
 	for name, want := range map[string]string{
 		"TRI":     "CONFIG_TRI=y",
 		"TRIBOOL": "CONFIG_TRIBOOL=y",
 		"DEFBOOL": "CONFIG_DEFBOOL=y",
 		"DEF_STR": `CONFIG_DEF_STR="from def_string"`,
-		// def_tristate has no prompt, so nothing is written while its only
-		// default's condition is false (kconfiglib does the same).
 		"DEF_TRI": "",
 	} {
 		if got := lineOf(t, m, name); got != want {
@@ -525,14 +488,11 @@ func TestTristateAndModules(t *testing.T) {
 	if got := lineOf(t, m, "TRI"); got != "CONFIG_TRI=y" {
 		t.Errorf("TRI = %q, want the user's m promoted to y without MODULES", got)
 	}
-	// A bool never takes m; the assignment is ignored and the default wins.
 	m = loadSynth(t, "CONFIG_DEFBOOL=m\n")
 	if got := lineOf(t, m, "DEFBOOL"); got != "CONFIG_DEFBOOL=y" {
 		t.Errorf("DEFBOOL = %q, want the invalid assignment ignored", got)
 	}
 
-	// With MODULES on, m is real: the value is written as =m and the header
-	// defines the _MODULE symbol.
 	m = loadSynth(t, "CONFIG_MODULES=y\n")
 	if got := lineOf(t, m, "TRI"); got != "CONFIG_TRI=m" {
 		t.Errorf("TRI = %q, want m with modules enabled", got)
@@ -546,7 +506,6 @@ func TestTristateAndModules(t *testing.T) {
 	if !strings.Contains(m.Autoconf(), "#define CONFIG_TRI_MODULE 1\n") {
 		t.Errorf("Autoconf() = %q, want the _MODULE define", m.Autoconf())
 	}
-	// menuconfig shows a two-state row only while modules are disabled.
 	for _, item := range loadSynth(t, "").Items() {
 		if item.Name == "TRI" && item.Type != Bool {
 			t.Errorf("TRI row type = %v without MODULES, want bool", item.Type)

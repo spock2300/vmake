@@ -104,7 +104,6 @@ func TestOpenKConfigLoadsValuesAndHidesRows(t *testing.T) {
 	}
 }
 
-// expandKConfig opens every menu so a test can address a nested row directly.
 func expandKConfig(st *kconfigState) {
 	for id := range st.collapsed {
 		st.collapsed[id] = false
@@ -135,7 +134,7 @@ func TestKConfigToggleAndSave(t *testing.T) {
 	if st.cursor < 0 {
 		t.Fatal("NET row not found")
 	}
-	m.activateKConfigRow()
+	st.activateRow()
 	if st.values["NET"] != "y" {
 		t.Fatalf("NET = %q, want y", st.values["NET"])
 	}
@@ -169,7 +168,7 @@ func TestKConfigStringEdit(t *testing.T) {
 	if st.cursor < 0 {
 		t.Fatal("LOCALVERSION row not found")
 	}
-	m.activateKConfigRow()
+	st.activateRow()
 	if !st.editing || st.editID != "LOCALVERSION" {
 		t.Fatalf("editing=%v id=%q", st.editing, st.editID)
 	}
@@ -195,7 +194,7 @@ func TestKConfigReopenKeepsEditedValues(t *testing.T) {
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "NET")
-	m.activateKConfigRow()
+	st.activateRow()
 	m.closeKConfig(true)
 	if !m.openKConfig("linux") {
 		t.Fatal("reopen failed")
@@ -240,7 +239,7 @@ func TestKConfigEditsMarkEditorDirty(t *testing.T) {
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "NET")
-	m.activateKConfigRow()
+	st.activateRow()
 	m.closeKConfig(true)
 	if !m.ed().HasChanges() {
 		t.Fatal("tree edit did not mark the editor dirty")
@@ -280,7 +279,7 @@ func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "LOCKED")
-	m.activateKConfigRow()
+	st.activateRow()
 	if st.values["LOCKED"] != "n" {
 		t.Fatalf("disabled row toggled to %q", st.values["LOCKED"])
 	}
@@ -306,7 +305,7 @@ func TestChoiceSelectionClearsSiblings(t *testing.T) {
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "GZIP")
-	m.activateKConfigRow()
+	st.activateRow()
 	if st.values["GZIP"] != "y" || st.values["XZ"] != "n" {
 		t.Fatalf("choice values = GZIP %q, XZ %q", st.values["GZIP"], st.values["XZ"])
 	}
@@ -325,7 +324,7 @@ func TestKConfigMenusStartCollapsed(t *testing.T) {
 	if !strings.Contains(line, "▸") || !strings.Contains(line, "--->") {
 		t.Fatalf("folded menu row = %q, want a fold marker", line)
 	}
-	m.activateKConfigRow()
+	st.activateRow()
 	if kconfigRowIndex(st, "NET") < 0 {
 		t.Fatal("Enter did not open the menu")
 	}
@@ -334,7 +333,7 @@ func TestKConfigMenusStartCollapsed(t *testing.T) {
 		t.Fatalf("open menu row = %q, want no fold hint", line)
 	}
 	st.cursor = kconfigRowIndex(st, "menu:General")
-	m.activateKConfigRow()
+	st.activateRow()
 	if len(st.rows) != 1 {
 		t.Fatalf("Enter did not fold the menu back: %d rows", len(st.rows))
 	}
@@ -354,8 +353,7 @@ func TestKConfigLeftWalksBackToTheMenu(t *testing.T) {
 	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyLeft}); st.cursor != kconfigRowIndex(st, "menu:General") {
 		t.Fatalf("left from a leaf landed on row %d", st.cursor)
 	}
-	// Left on an open menu closes it, and keeps the cursor on the menu.
-	m.activateKConfigRow() // open
+	st.activateRow()
 	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyLeft}); len(st.rows) != 1 {
 		t.Fatalf("left did not fold the menu: %d rows", len(st.rows))
 	}
@@ -403,7 +401,6 @@ func TestKConfigValueShortcuts(t *testing.T) {
 	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}); st.values["NET"] != "y" {
 		t.Fatalf("y left NET = %q", st.values["NET"])
 	}
-	// A bool has no m; a string ignores the shortcuts entirely.
 	st.cursor = kconfigRowIndex(st, "LOCALVERSION")
 	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")}); st.values["LOCALVERSION"] != "-vmake" {
 		t.Fatalf("m changed a string row to %q", st.values["LOCALVERSION"])

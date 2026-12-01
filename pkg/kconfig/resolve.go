@@ -5,24 +5,23 @@ import (
 	"strings"
 )
 
-// loadSeed applies a .config file to the symbols' user values. Missing symbols
-// keep userSet=false and fall back to their defaults later, which is what
-// kconfiglib's load_config does.
-func (m *Model) loadSeed(text []byte) {
-	for _, line := range strings.Split(string(text), "\n") {
+func parseConfigLines(text string, onEntry func(name, value string), onInvalid func(line string)) {
+	for _, line := range strings.Split(text, "\n") {
 		t := strings.TrimSpace(line)
 		if t == "" {
 			continue
 		}
 		if strings.HasPrefix(t, "#") {
 			if name, ok := notSetName(t); ok {
-				m.setUser(name, "n")
+				onEntry(name, "n")
 			}
 			continue
 		}
 		eq := strings.Index(t, "=")
 		if eq < 0 {
-			m.warnf("unexpected data in the config: %q", t)
+			if onInvalid != nil {
+				onInvalid(t)
+			}
 			continue
 		}
 		name := strings.TrimSpace(t[:eq])
@@ -30,8 +29,14 @@ func (m *Model) loadSeed(text []byte) {
 		if strings.HasPrefix(value, `"`) {
 			value = unquote(value)
 		}
-		m.setUser(name, value)
+		onEntry(name, value)
 	}
+}
+
+func (m *Model) loadSeed(text []byte) {
+	parseConfigLines(string(text), m.setUser, func(t string) {
+		m.warnf("unexpected data in the config: %q", t)
+	})
 }
 
 func notSetName(line string) (string, bool) {
@@ -43,29 +48,23 @@ func notSetName(line string) (string, bool) {
 	return strings.TrimSpace(line[len(prefix) : len(line)-len(suffix)]), true
 }
 
-// setUser records a user value. The .config prefix is stripped from the name,
-// matching kconfiglib's CONFIG_ handling.
 func (m *Model) setUser(name, value string) {
 	name = strings.TrimPrefix(name, m.prefix)
 	i, ok := m.byName[name]
 	if !ok {
-		// A value for a symbol the tree no longer defines: kconfiglib warns
-		// and keeps going.
 		m.warnf("%s is set in the config but not defined by Kconfig", name)
 		return
 	}
 	s := m.syms[i]
-	if s.Type == Bool && userTri(value) == 1 {
-		m.warnf("%s: m is not a valid value for a bool symbol; ignoring it", s.Name)
+	if s.typ == Bool && userTri(value) == triM {
+		m.warnf("%s: m is not a valid value for a bool symbol; ignoring it", s.name)
 		return
 	}
 	s.userValue = value
 	s.userSet = true
 	m.syms[i] = s
 	if s.choice >= 0 {
-		// The last assignment wins, as it does when kconfiglib loads the
-		// lines of a .config in order; a later "is not set" clears it again.
-		if userTri(value) == 2 {
+		if userTri(value) == triY {
 			m.choices[s.choice].userSelection = i
 		} else if m.choices[s.choice].userSelection == i {
 			m.choices[s.choice].userSelection = -1
@@ -73,8 +72,6 @@ func (m *Model) setUser(name, value string) {
 	}
 }
 
-// resolve computes every symbol's value to a fixed point. Selects create cycles
-// that settle in a handful of iterations on this tree.
 func (m *Model) resolve() {
 	for iter := 0; iter < 100; iter++ {
 		m.markVisibility(m.root)
@@ -98,9 +95,6 @@ func (m *Model) resolve() {
 	m.finalize()
 }
 
-// finalize applies the write flags that do not depend on a symbol's value:
-// `option env` symbols and the defconfig list symbol come from outside the
-// configuration and are not written back.
 func (m *Model) finalize() {
 	for i := range m.syms {
 		s := m.syms[i]
@@ -111,76 +105,65 @@ func (m *Model) finalize() {
 	}
 }
 
-// modulesValue reports whether m is a usable value: kconfiglib rewrites the m
-// constant to `m && MODULES`, so m is 1 only while MODULES is y or m.
-func (m *Model) modulesValue() int {
-	if m.modules < 0 || m.syms[m.modules].tri == 0 {
-		return 0
+func (m *Model) modulesValue() tristate {
+	if m.modules < 0 || m.syms[m.modules].tri == triN {
+		return triN
 	}
-	return 1
+	return triM
 }
 
-// effectiveType is the type kconfiglib reports: a tristate symbol behaves as a
-// bool when modules are disabled, and tristate members of a y-mode choice are
-// booleans.
 func (m *Model) effectiveType(i int) Type {
 	s := m.syms[i]
-	if s.Type != Tristate {
-		return s.Type
+	if s.typ != Tristate {
+		return s.typ
 	}
 	if s.choice >= 0 && m.choices[s.choice].selection >= 0 {
 		return Bool
 	}
-	if m.modulesValue() == 0 {
+	if m.modulesValue() == triN {
 		return Bool
 	}
 	return Tristate
 }
 
-func (m *Model) markVisibility(node int) {
-	n := m.nodes[node]
-	n.visible = m.evalTri(n.dep) > 0 && m.evalTri(n.visibleIf) > 0
-	m.nodes[node] = n
+func (m *Model) markVisibility(nodeIdx int) {
+	n := m.nodes[nodeIdx]
+	n.visible = m.evalTri(n.dep) > triN && m.evalTri(n.visibleIf) > triN
+	m.nodes[nodeIdx] = n
 	for _, kid := range n.kids {
 		m.markVisibility(kid)
 	}
 }
 
-// visibility is the maximum prompt visibility of the symbol's definition,
-// bounded by the effective dependencies.
-func (m *Model) setVisible(i, vis int) { m.syms[i].visible = vis > 0 }
+func (m *Model) setVisible(i int, vis tristate) { m.syms[i].visible = vis > triN }
 
-func (m *Model) visibility(i int) int {
+func (m *Model) visibility(i int) tristate {
 	s := m.syms[i]
-	vis := 0
+	vis := triN
 	for _, p := range s.prompts {
-		cond := 2
+		cond := triY
 		if p.cond != noExpr {
 			cond = m.evalTri(p.cond)
 		}
-		dep := 2
+		dep := triY
 		if p.dep != noExpr {
 			dep = m.evalTri(p.dep)
 		}
-		if v := minInt(cond, dep); v > vis {
+		if v := min(cond, dep); v > vis {
 			vis = v
 		}
 	}
-	if vis == 1 && m.effectiveType(i) != Tristate {
-		vis = 2
+	if vis == triM && m.effectiveType(i) != Tristate {
+		vis = triY
 	}
 	return vis
 }
 
-// selectValue is the OR of every `select SYM` that points at target, each
-// limited by its condition and by the selecting symbol's own value.
-func (m *Model) selectValue(target int) int {
+func (m *Model) selectValue(target int) tristate {
 	return m.reverseValue(target, false)
 }
 
-// implyValue is the same OR over `imply SYM`. Unlike select, it only raises the
-// target's default, so calcBool applies it in the no-user-value branch.
-func (m *Model) implyValue(target int) int {
+func (m *Model) implyValue(target int) tristate {
 	return m.reverseValue(target, true)
 }
 
@@ -189,58 +172,52 @@ type reverseDep struct {
 	cond   int
 }
 
-// indexReverseDeps groups select/imply relations by target. Without it every
-// symbol would scan the whole symbol table, which is quadratic — fine for the
-// 130-symbol LiteOS tree, far too slow for a Linux one.
 func (m *Model) indexReverseDeps() {
 	m.selectsTo = make(map[int][]reverseDep)
 	m.impliesTo = make(map[int][]reverseDep)
 	for i := range m.syms {
 		for _, rel := range m.syms[i].selects {
-			m.selectsTo[rel.Target] = append(m.selectsTo[rel.Target], reverseDep{source: i, cond: rel.Cond})
+			m.selectsTo[rel.target] = append(m.selectsTo[rel.target], reverseDep{source: i, cond: rel.cond})
 		}
 		for _, rel := range m.syms[i].implies {
-			m.impliesTo[rel.Target] = append(m.impliesTo[rel.Target], reverseDep{source: i, cond: rel.Cond})
+			m.impliesTo[rel.target] = append(m.impliesTo[rel.target], reverseDep{source: i, cond: rel.cond})
 		}
 	}
 }
 
-func (m *Model) reverseValue(target int, imply bool) int {
+func (m *Model) reverseValue(target int, imply bool) tristate {
 	deps := m.selectsTo[target]
 	if imply {
 		deps = m.impliesTo[target]
 	}
-	best := 0
+	best := triN
 	for _, rel := range deps {
-		cond := 2
+		cond := triY
 		if rel.cond != noExpr {
 			cond = m.evalTri(rel.cond)
 		}
-		if v := minInt(m.syms[rel.source].tri, cond); v > best {
+		if v := min(m.syms[rel.source].tri, cond); v > best {
 			best = v
 		}
 	}
 	return best
 }
 
-func userTri(value string) int {
+func userTri(value string) tristate {
 	switch value {
 	case "y":
-		return 2
+		return triY
 	case "m":
-		return 1
+		return triM
 	}
-	return 0
+	return triN
 }
 
-// calcSym recomputes one symbol's value. It reports whether anything changed.
-// The work is split per type: yaegi, which interprets this package when the
-// build script calls it, mishandles one large function over these structures.
 func (m *Model) calcSym(i int) bool {
 	before := m.syms[i]
 	vis := m.visibility(i)
 	m.setVisible(i, vis)
-	switch m.syms[i].Type {
+	switch m.syms[i].typ {
 	case Bool, Tristate:
 		m.calcBool(i, vis)
 	case String:
@@ -248,88 +225,75 @@ func (m *Model) calcSym(i int) bool {
 	case Int, Hex:
 		m.calcNumber(i, vis)
 	default:
-		m.syms[i].str = m.syms[i].Name
-		m.syms[i].tri = 0
+		m.syms[i].str = m.syms[i].name
+		m.syms[i].tri = triN
 		m.syms[i].writeToConf = false
 	}
 	return !symEq(m.syms[i], before)
 }
 
-// calcBool resolves a bool symbol: user value, then the first active default,
-// then selects.
-func (m *Model) calcBool(i, vis int) {
+func (m *Model) calcBool(i int, vis tristate) {
 	sym := m.syms[i]
 	if sym.forced {
 		val := userTri(sym.forceValue)
 		sym.tri = val
-		sym.str = itoa(val)
+		sym.str = val.String()
 		sym.writeToConf = true
 		m.syms[i] = sym
 		return
 	}
 	if sym.choice >= 0 {
-		// A choice member's value is decided by which member the choice
-		// selected, not by its own defaults or user value. An unselected
-		// choice hides its members: kconfiglib writes no line for them, which
-		// is what leaves an optional choice out of the .config entirely.
 		c := m.choices[sym.choice]
-		selected := c.selection == i && vis > 0
-		// A choice in y mode writes every member (the unselected ones as
-		// "is not set"); an optional choice with no selection writes none,
-		// and an invisible choice (its prompt condition is false) hides its
-		// members the way kconfiglib does.
-		shown := c.vis > 0 && (c.selection >= 0 || !c.optional) && vis > 0
-		sym.tri = 0
+		selected := c.selection == i && vis > triN
+		shown := c.vis > triN && (c.selection >= 0 || !c.optional) && vis > triN
+		sym.tri = triN
 		if selected {
-			sym.tri = 2
+			sym.tri = triY
 		}
-		sym.str = itoa(sym.tri)
+		sym.str = sym.tri.String()
 		sym.writeToConf = shown
 		m.syms[i] = sym
 		return
 	}
 
-	val := 0
-	write := vis != 0
-	if vis > 0 && sym.userSet {
-		val = minInt(userTri(sym.userValue), vis)
+	val := triN
+	write := vis != triN
+	if vis > triN && sym.userSet {
+		val = min(userTri(sym.userValue), vis)
 	} else {
 		for _, d := range sym.defaults {
-			cond := 2
-			if d.Cond != noExpr {
-				cond = m.evalTri(d.Cond)
+			cond := triY
+			if d.cond != noExpr {
+				cond = m.evalTri(d.cond)
 			}
-			if cond == 0 {
+			if cond == triN {
 				continue
 			}
-			val = minInt(m.evalTri(d.Value), cond)
-			if val > 0 {
+			val = min(m.evalTri(d.value), cond)
+			if val > triN {
 				write = true
 			}
 			break
 		}
-		// A weak reverse dependency (imply) raises the default, but only
-		// when the target's own dependencies hold and the user did not set a
-		// value.
-		if imp := m.implyValue(i); imp > 0 && m.evalTri(sym.directDep) > 0 {
-			val = maxInt(val, imp)
+		if imp := m.implyValue(i); imp > triN && m.evalTri(sym.directDep) > triN {
+			val = max(val, imp)
 			write = true
 		}
 	}
-	if sel := m.selectValue(i); sel > 0 {
-		val = maxInt(val, sel)
+	if sel := m.selectValue(i); sel > triN {
+		val = max(val, sel)
 		write = true
 	}
-	if val == 1 && (m.effectiveType(i) == Bool || m.implyValue(i) == 2) {
-		val = 2
+	if val == triM && (m.effectiveType(i) == Bool || m.implyValue(i) == triY) {
+		val = triY
 	}
 	sym.tri = val
-	sym.str = itoa(val)
+	sym.str = val.String()
 	sym.writeToConf = write
 	m.syms[i] = sym
 }
 
-func (m *Model) calcString(i, vis int) {
+func (m *Model) calcString(i int, vis tristate) {
 	sym := m.syms[i]
 	if sym.forced {
 		sym.str = sym.forceValue
@@ -338,19 +302,19 @@ func (m *Model) calcString(i, vis int) {
 		return
 	}
 	val := ""
-	write := vis != 0
-	if vis > 0 && sym.userSet {
+	write := vis != triN
+	if vis > triN && sym.userSet {
 		val = sym.userValue
 	} else {
 		for _, d := range sym.defaults {
-			cond := 2
-			if d.Cond != noExpr {
-				cond = m.evalTri(d.Cond)
+			cond := triY
+			if d.cond != noExpr {
+				cond = m.evalTri(d.cond)
 			}
-			if cond == 0 {
+			if cond == triN {
 				continue
 			}
-			val = m.evalStr(d.Value)
+			val = m.evalStr(d.value)
 			write = true
 			break
 		}
@@ -360,45 +324,42 @@ func (m *Model) calcString(i, vis int) {
 	m.syms[i] = sym
 }
 
-func (m *Model) calcNumber(i, vis int) {
+func numBase(t Type) int {
+	if t == Hex {
+		return 16
+	}
+	return 10
+}
+
+func (m *Model) calcNumber(i int, vis tristate) {
 	sym := m.syms[i]
+	base := numBase(sym.typ)
 	if sym.forced {
-		base := 10
-		if sym.Type == Hex {
-			base = 16
-		}
-		if n, ok := parseNum(sym.forceValue, sym.Type); ok {
+		if n, ok := parseNum(sym.forceValue, sym.typ); ok {
 			sym.str = formatNum(n, base)
 			sym.writeToConf = true
 		} else {
-			m.warnf("%s: forced value %q is not a valid %s; ignoring it", sym.Name, sym.forceValue, sym.Type)
+			m.warnf("%s: forced value %q is not a valid %s; ignoring it", sym.name, sym.forceValue, sym.typ)
 		}
 		m.syms[i] = sym
 		return
 	}
-	base := 10
-	if sym.Type == Hex {
-		base = 16
-	}
 	val := ""
-	write := vis != 0
+	write := vis != triN
 	low, high, hasRange := m.activeRange(sym)
-	if vis > 0 && sym.userSet {
-		if n, ok := parseNum(sym.userValue, sym.Type); ok {
-			// A value the user typed outside the range is clamped, not
-			// thrown away: the editor and the build must agree on what was
-			// entered.
+	if vis > triN && sym.userSet {
+		if n, ok := parseNum(sym.userValue, sym.typ); ok {
 			n = m.clampNum(sym, n, low, high, hasRange, "user value")
 			val = formatNum(n, base)
 		} else {
-			m.warnf("%s: user value %q is not a valid %s; ignoring it", sym.Name, sym.userValue, sym.Type)
+			m.warnf("%s: user value %q is not a valid %s; ignoring it", sym.name, sym.userValue, sym.typ)
 		}
 	}
 	if val == "" {
 		val = m.defaultStr(sym)
 		if val != "" {
 			write = true
-			if n, ok := parseNum(val, sym.Type); ok {
+			if n, ok := parseNum(val, sym.typ); ok {
 				n = m.clampNum(sym, n, low, high, hasRange, "default value")
 				val = formatNum(n, base)
 			}
@@ -409,30 +370,17 @@ func (m *Model) calcNumber(i, vis int) {
 	m.syms[i] = sym
 }
 
-// clampNum bounds a numeric value to the active range, reporting the change so
-// a configuration cannot silently differ from what was written.
-func (m *Model) clampNum(sym Symbol, n, low, high int64, hasRange bool, what string) int64 {
+func (m *Model) clampNum(sym symbol, n, low, high int64, hasRange bool, what string) int64 {
 	if !hasRange || (n >= low && n <= high) {
 		return n
 	}
-	base := 10
-	if sym.Type == Hex {
-		base = 16
-	}
-	clamped := n
-	if clamped < low {
-		clamped = low
-	}
-	if clamped > high {
-		clamped = high
-	}
+	base := numBase(sym.typ)
+	clamped := min(max(n, low), high)
 	m.warnf("%s: %s %s is outside the range [%s, %s]; using %s",
-		sym.Name, what, formatNum(n, base), formatNum(low, base), formatNum(high, base), formatNum(clamped, base))
+		sym.name, what, formatNum(n, base), formatNum(low, base), formatNum(high, base), formatNum(clamped, base))
 	return clamped
 }
 
-// parseNum reads an int or hex value. Hex accepts the 0x prefix the .config
-// format allows to omit, and is always written back in canonical 0x form.
 func parseNum(text string, t Type) (int64, bool) {
 	text = strings.TrimSpace(text)
 	if t != Hex {
@@ -458,21 +406,21 @@ func parseNum(text string, t Type) (int64, bool) {
 	return n, true
 }
 
-func (m *Model) defaultStr(sym Symbol) string {
+func (m *Model) defaultStr(sym symbol) string {
 	for _, d := range sym.defaults {
-		cond := 2
-		if d.Cond != noExpr {
-			cond = m.evalTri(d.Cond)
+		cond := triY
+		if d.cond != noExpr {
+			cond = m.evalTri(d.cond)
 		}
-		if cond == 0 {
+		if cond == triN {
 			continue
 		}
-		return m.evalStr(d.Value)
+		return m.evalStr(d.value)
 	}
 	return ""
 }
 
-func symEq(a, b Symbol) bool {
+func symEq(a, b symbol) bool {
 	return a.tri == b.tri && a.str == b.str && a.visible == b.visible && a.writeToConf == b.writeToConf
 }
 
@@ -483,14 +431,13 @@ func formatNum(n int64, base int) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// activeRange returns the first range whose condition holds.
-func (m *Model) activeRange(s Symbol) (low, high int64, ok bool) {
+func (m *Model) activeRange(s symbol) (low, high int64, ok bool) {
 	for _, r := range s.ranges {
-		if r.Cond != noExpr && m.evalTri(r.Cond) == 0 {
+		if r.cond != noExpr && m.evalTri(r.cond) == triN {
 			continue
 		}
-		l, err1 := strconv.ParseInt(m.evalStr(r.Low), 0, 64)
-		h, err2 := strconv.ParseInt(m.evalStr(r.High), 0, 64)
+		l, err1 := strconv.ParseInt(m.evalStr(r.low), 0, 64)
+		h, err2 := strconv.ParseInt(m.evalStr(r.high), 0, 64)
 		if err1 != nil || err2 != nil {
 			continue
 		}
@@ -499,37 +446,34 @@ func (m *Model) activeRange(s Symbol) (low, high int64, ok bool) {
 	return 0, 0, false
 }
 
-// calcChoice recomputes the choice's visibility and selection.
 func (m *Model) calcChoice(ci int) bool {
 	c := m.choices[ci]
 	oldSel, oldVis := c.selection, c.vis
 
-	c.vis = 0
+	c.vis = triN
 	if c.prompt != "" {
-		cond := 2
+		cond := triY
 		if c.promptCond != noExpr {
 			cond = m.evalTri(c.promptCond)
 		}
-		dep := 2
+		dep := triY
 		if c.dep != noExpr {
 			dep = m.evalTri(c.dep)
 		}
-		c.vis = minInt(cond, dep)
+		c.vis = min(cond, dep)
 	}
 
 	c.selection = -1
-	if c.vis > 0 {
+	if c.vis > triN {
 		if c.userSelection >= 0 && m.syms[c.userSelection].visible {
 			c.selection = c.userSelection
 		} else if !c.optional {
-			// An optional choice may be left unselected; a non-optional one
-			// falls back to its default or first visible member.
 			for _, d := range c.defaults {
-				name, ok := m.nameOfExpr(d.Value)
+				name, ok := m.nameOfExpr(d.value)
 				if !ok {
 					continue
 				}
-				if d.Cond != noExpr && m.evalTri(d.Cond) == 0 {
+				if d.cond != noExpr && m.evalTri(d.cond) == triN {
 					continue
 				}
 				if idx, ok := m.byName[name]; ok && m.syms[idx].visible {

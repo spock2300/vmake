@@ -174,9 +174,6 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext) error {
 					} else if e.DefaultPreset() != "" {
 						e.SelectPreset(e.DefaultPreset())
 					}
-					// Resolve the seed once, while the configure context the
-					// closure captured is still alive. The build reuses the
-					// cached text when the profile has none.
 					if cfgEntry.KConfig == "" {
 						e.SeedText()
 					}

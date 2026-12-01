@@ -1,35 +1,37 @@
 package kconfig
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestExpressions(t *testing.T) {
 	m := &Model{byName: map[string]int{}}
-	for name, tri := range map[string]int{"A": 2, "B": 0, "C": 2, "N": 0} {
+	for name, tri := range map[string]tristate{"A": triY, "B": triN, "C": triY, "N": triN} {
 		m.byName[name] = len(m.syms)
-		m.syms = append(m.syms, Symbol{Name: name, Type: Bool, tri: tri, str: itoa(tri), defined: true, choice: -1})
+		m.syms = append(m.syms, symbol{name: name, typ: Bool, tri: tri, str: tri.String(), defined: true, choice: -1})
 	}
 	cases := []struct {
 		expr string
-		want int
+		want tristate
 	}{
-		{"A", 2},
-		{"N", 0},
-		{"!N", 2},
-		{"! A", 0},
-		{"A && C", 2},
-		{"A && B", 0},
-		{"B || C", 2},
-		{"A || B", 2},
-		{"A && !B", 2},
-		{"!(A && B)", 2},
-		{"A = y", 2},
-		{"A != y", 0},
-		{"N != y", 2},
-		{"UNDEFINED", 0},
-		{"UNDEFINED || A", 2},
+		{"A", triY},
+		{"N", triN},
+		{"!N", triY},
+		{"! A", triN},
+		{"A && C", triY},
+		{"A && B", triN},
+		{"B || C", triY},
+		{"A || B", triY},
+		{"A && !B", triY},
+		{"!(A && B)", triY},
+		{"A = y", triY},
+		{"A != y", triN},
+		{"N != y", triY},
+		{"UNDEFINED", triN},
+		{"UNDEFINED || A", triY},
 	}
 	for _, tc := range cases {
 		e, err := m.parseExpr(tc.expr)
@@ -42,8 +44,7 @@ func TestExpressions(t *testing.T) {
 	}
 }
 
-// symOf returns the internal symbol record for a name, for white-box assertions.
-func symOf(t *testing.T, m *Model, name string) *Symbol {
+func symOf(t *testing.T, m *Model, name string) *symbol {
 	t.Helper()
 	i := m.symIdx(name)
 	if i < 0 {
@@ -58,5 +59,23 @@ func TestLoadRejectsMissingRepo(t *testing.T) {
 	}
 	if _, err := Load(Inputs{Repo: filepath.Join("testdata", "nope")}); err == nil {
 		t.Error("Load on a missing tree should fail")
+	}
+}
+
+func TestMissingMandatorySourceFails(t *testing.T) {
+	dir := t.TempDir()
+	kconfig := "source \"drivers/hdf_core/Kconfig\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(kconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(Inputs{Repo: dir}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("Load err = %v, want missing source error", err)
+	}
+	optional := "osource \"drivers/hdf_core/Kconfig\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(optional), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(Inputs{Repo: dir}); err != nil {
+		t.Fatalf("osource err = %v, want nil", err)
 	}
 }

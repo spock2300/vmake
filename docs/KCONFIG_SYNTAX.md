@@ -104,7 +104,7 @@ config NET_DHCP
 ```
 
 - 同一符号可以在多处 `config` 定义，类型必须一致，prompt 只能出现一次；属性会合并。
-- 没有 prompt 的符号是**不可见符号**：用户无法直接修改，值只来自 `default` / `select` / `imply`（见 6.4）。
+- 没有 prompt 的符号是**不可见符号**：无法直接修改，值只来自 `default` / `select` / `imply`（见 6.4）。
 - `menuconfig` 的子项必须依赖该符号（`if M` 块或 `depends on M`），否则会显示在它外面。
 
 ### 2.2 `menu` / `endmenu`
@@ -228,7 +228,7 @@ def_tristate <expr> [if <expr>]
 | 属性 | 适用对象 | 作用 |
 |------|----------|------|
 | 类型 + 可选 prompt | `config` / `menuconfig` / `choice` | 见第 3 节；`choice` 在 6.7 及更早接受 `bool` / `tristate`，6.12 起只接受 `bool`，最新实现固定为 `bool` |
-| `prompt "文本" [if EXPR]` | `config` / `menuconfig` / `choice` | 用户可见名称；每项最多一个 |
+| `prompt "文本" [if EXPR]` | `config` / `menuconfig` / `choice` | 菜单可见名称；每项最多一个 |
 | `default <expr> [if EXPR]` | `config` / `menuconfig` / `choice`（符号） | 可多条；第一条 `if` 成立的生效 |
 | `depends on <expr> [if EXPR]` | 全部 | 可多条，按 `&&` 合并 |
 | `select <symbol> [if EXPR]` | `config` / `menuconfig` | 反向依赖：抬升被选符号的下限 |
@@ -247,7 +247,7 @@ def_tristate <expr> [if <expr>]
 prompt "Networking support" if NET_SUPPORT
 ```
 
-prompt 的 `if` 只限制**这一条**的可见性，与 `depends on` 不同；没有 prompt 的符号对用户不可见。
+prompt 的 `if` 只限制**这一条**的可见性，与 `depends on` 不同；没有 prompt 的符号在菜单中不可见。
 
 ### 4.2 `default`
 
@@ -256,7 +256,7 @@ default y if PCI
 default n
 ```
 
-- 只在符号没有用户值（或用户值被可见性屏蔽）时使用。
+- 只在符号没有显式配置值（或该值被可见性屏蔽）时使用。
 - 多条 default 中，**第一条 `if` 成立的生效**，即使它的值是 `n`，也不会继续尝试后面的 default：
 
 ```kconfig
@@ -277,7 +277,7 @@ depends on NET if EXPERT      # 仅在 EXPERT 时依赖 NET
 ```
 
 - 多条 `depends on` 按 `&&` 合并。
-- 依赖同时作用于该条目的 prompt 和 default：依赖不满足时条目不可见，`.config` 里的用户值也被忽略。
+- 依赖同时作用于该条目的 prompt 和 default：依赖不满足时条目不可见，`.config` 里的显式赋值也被忽略。
 - `menu` / `if` 的依赖会追加到块内所有条目。
 
 ### 4.4 `select`
@@ -301,7 +301,7 @@ config FOO
 	imply BAZ
 ```
 
-`imply` 只提高 BAZ 的**默认值**；BAZ 仍可被用户或它自己的依赖设为 `n`。需要强制时用 `select`。
+`imply` 只提高 BAZ 的**默认值**；BAZ 仍可被显式配置或它自己的依赖设为 `n`。需要强制时用 `select`。
 
 ### 4.6 `range`
 
@@ -312,7 +312,7 @@ config ENV_SIZE
 	default 0x10000
 ```
 
-只对 `int` / `hex` 有效；用户输入越界时被夹到最近的边界。
+只对 `int` / `hex` 有效；输入越界时被夹到最近的边界。
 
 ### 4.7 `visible if`
 
@@ -356,7 +356,7 @@ config FOO
 `prompt`、`default`、`select`、`imply`、`range`、`depends on` 都接受尾随 `if EXPR`。它只限制**该条属性**：
 
 ```kconfig
-bool "foo" if BAR          # 只有 BAR 时用户能看到 foo
+bool "foo" if BAR          # 只有 BAR 时才显示 foo
 default y if BAR           # 只有 BAR 时取默认值 y
 depends on BAZ if QUX      # 只有 QUX 时才依赖 BAZ
 ```
@@ -457,7 +457,7 @@ Kconfig 前端按下面的顺序决定每个符号的最终值（与 `.config` �
 
 ### 6.2 `bool` / `tristate` 的值
 
-1. 可见且有用户值（`.config` 中的值）→ `值 = 用户值 AND 可见性`。
+1. 可见且有显式配置值（`.config` 中的值）→ `值 = 显式值 AND 可见性`。
 2. 否则取第一条 `if` 成立的 `default` → `值 = default 表达式 AND 该 default 的 if`。
 3. `imply` 只在此基础上抬升默认值。
 4. `select` 抬升下限：`最终值 = 值 OR select 下限`，可以越过依赖（并触发 `unmet direct dependencies` 警告）。
@@ -467,13 +467,13 @@ Kconfig 前端按下面的顺序决定每个符号的最终值（与 `.config` �
 
 ### 6.3 `string` / `int` / `hex` 的值
 
-- 可见且有用户值 → 用用户值；
+- 可见且有显式配置值 → 用显式值；
 - 否则用第一条 `if` 成立的 `default`；
 - 两者都没有时取空值：`string` 为 `""`、`int` 为 `0`、`hex` 为 `0x0`。
 
 ### 6.4 不可见符号
 
-没有 prompt 的符号无法被用户直接设置：
+没有 prompt 的符号无法被直接设置：
 
 - `.config` 里对它的赋值被忽略；
 - 值只来自 `default` / `select` / `imply`；

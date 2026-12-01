@@ -8,28 +8,22 @@ import (
 	"strings"
 )
 
-// variable is one preprocessor assignment. A simple variable (`:=`) was
-// expanded when it was defined; a recursive one (`=`) is expanded on every
-// use, which is how Linux's scripts/Kconfig.include defines its macros.
 type variable struct {
 	value     string
 	recursive bool
 }
 
-// expandText expands $(NAME), $(func,args...) and $(1)..$(9) references.
-// file and line are only used for diagnostics and for $(filename)/$(lineno).
-func (m *Model) expandText(s, file string, line int) (string, error) {
-	return m.expandAt(s, nil, file, line, 0)
+func (m *Model) expandText(s string, pos sourcePos) (string, error) {
+	return m.expandAt(s, nil, pos, 0)
 }
 
-// expandHere is expandText at the line the parser is currently reading.
 func (m *Model) expandHere(s string) (string, error) {
-	return m.expandAt(s, nil, m.curFile, m.curLine, 0)
+	return m.expandAt(s, nil, m.curPos, 0)
 }
 
-func (m *Model) expandAt(s string, args []string, file string, line, depth int) (string, error) {
+func (m *Model) expandAt(s string, args []string, pos sourcePos, depth int) (string, error) {
 	if depth > 100 {
-		return "", fmt.Errorf("%s:%d: macro expansion is too deep", file, line)
+		return "", fmt.Errorf("%s:%d: macro expansion is too deep", pos.file, pos.line)
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); {
@@ -42,18 +36,18 @@ func (m *Model) expandAt(s string, args []string, file string, line, depth int) 
 		b.WriteString(s[i:j])
 		end, err := macroEnd(s, j+2)
 		if err != nil {
-			return "", fmt.Errorf("%s:%d: %w", file, line, err)
+			return "", fmt.Errorf("%s:%d: %w", pos.file, pos.line, err)
 		}
 		name, rawArgs := splitCall(s[j+2 : end])
 		expanded := make([]string, len(rawArgs))
 		for k, arg := range rawArgs {
-			v, err := m.expandAt(arg, args, file, line, depth+1)
+			v, err := m.expandAt(arg, args, pos, depth+1)
 			if err != nil {
 				return "", err
 			}
 			expanded[k] = v
 		}
-		out, err := m.evalMacro(name, expanded, args, file, line, depth)
+		out, err := m.evalMacro(name, expanded, args, pos, depth)
 		if err != nil {
 			return "", err
 		}
@@ -63,8 +57,6 @@ func (m *Model) expandAt(s string, args []string, file string, line, depth int) 
 	return b.String(), nil
 }
 
-// macroEnd returns the index of the parenthesis closing the call that opened
-// just before start.
 func macroEnd(s string, start int) (int, error) {
 	nesting := 1
 	for i := start; i < len(s); i++ {
@@ -81,9 +73,6 @@ func macroEnd(s string, start int) (int, error) {
 	return 0, fmt.Errorf("missing end parenthesis in macro expansion")
 }
 
-// splitCall splits the text inside a macro call into its name and arguments.
-// Arguments are separated by commas at nesting level zero; $(comma) is the
-// conventional way to pass a literal one.
 func splitCall(inner string) (string, []string) {
 	var parts []string
 	depth, start := 0, 0
@@ -104,11 +93,7 @@ func splitCall(inner string) (string, []string) {
 	return strings.TrimSpace(parts[0]), parts[1:]
 }
 
-func (m *Model) evalMacro(name string, args, outer []string, file string, line, depth int) (string, error) {
-	// $(1)..$(9) are the arguments of the variable whose body is being
-	// expanded.
-	// positions[0] is the macro name, so $(1) is outer[1] (kconfiglib uses
-	// the same convention).
+func (m *Model) evalMacro(name string, args, outer []string, pos sourcePos, depth int) (string, error) {
 	if n, err := strconv.Atoi(name); err == nil {
 		if n >= 0 && n < len(outer) {
 			return outer[n], nil
@@ -117,11 +102,11 @@ func (m *Model) evalMacro(name string, args, outer []string, file string, line, 
 	}
 	if v, ok := m.vars[name]; ok {
 		callArgs := append([]string{name}, args...)
-		return m.expandAt(v.value, callArgs, file, line, depth+1)
+		return m.expandAt(v.value, callArgs, pos, depth+1)
 	}
 	switch name {
 	case "shell":
-		return m.shell(args, file, line)
+		return m.shell(args, pos)
 	case "info":
 		if len(args) > 0 {
 			fmt.Fprintln(os.Stderr, args[0])
@@ -129,20 +114,19 @@ func (m *Model) evalMacro(name string, args, outer []string, file string, line, 
 		return "", nil
 	case "warning-if":
 		if len(args) == 2 && args[0] == "y" {
-			m.warnf("%s:%d: %s", file, line, args[1])
+			m.warnf("%s:%d: %s", pos.file, pos.line, args[1])
 		}
 		return "", nil
 	case "error-if":
 		if len(args) == 2 && args[0] == "y" {
-			return "", fmt.Errorf("%s:%d: %s", file, line, args[1])
+			return "", fmt.Errorf("%s:%d: %s", pos.file, pos.line, args[1])
 		}
 		return "", nil
 	case "filename":
-		return file, nil
+		return pos.file, nil
 	case "lineno":
-		return strconv.Itoa(line), nil
+		return strconv.Itoa(pos.line), nil
 	}
-	// Environment variables are tried last, as in kconfiglib.
 	if v, ok := m.in.Env[name]; ok {
 		return v, nil
 	}
@@ -152,13 +136,9 @@ func (m *Model) evalMacro(name string, args, outer []string, file string, line, 
 	return "", nil
 }
 
-// shell runs $(shell,command) with the kernel root as the working directory
-// and normalizes the output the way kconfiglib does: newlines become spaces
-// and the trailing newline is dropped. Results are cached, which matters for
-// cc-option and friends: the Linux tree evaluates them dozens of times.
-func (m *Model) shell(args []string, file string, line int) (string, error) {
+func (m *Model) shell(args []string, pos sourcePos) (string, error) {
 	if len(args) != 1 {
-		return "", fmt.Errorf("%s:%d: shell expects one argument, got %d", file, line, len(args))
+		return "", fmt.Errorf("%s:%d: shell expects one argument, got %d", pos.file, pos.line, len(args))
 	}
 	command := args[0]
 	if out, ok := m.shellCache[command]; ok {
@@ -168,8 +148,6 @@ func (m *Model) shell(args []string, file string, line int) (string, error) {
 	if m.in.Repo != "" {
 		cmd.Dir = m.in.Repo
 	}
-	// The command may refer to the compiler as $CC (single dollar, expanded by
-	// the shell), so carry the Kconfig environment into it.
 	cmd.Env = os.Environ()
 	for k, v := range m.in.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
@@ -178,7 +156,7 @@ func (m *Model) shell(args []string, file string, line int) (string, error) {
 	cmd.Stderr = &stderr
 	raw, _ := cmd.Output()
 	if msg := stderr.String(); msg != "" {
-		m.warnf("%s:%d: %q wrote to stderr: %s", file, line, command, strings.TrimSpace(msg))
+		m.warnf("%s:%d: %q wrote to stderr: %s", pos.file, pos.line, command, strings.TrimSpace(msg))
 	}
 	out := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	out = strings.ReplaceAll(out, "\r", "\n")
@@ -188,9 +166,6 @@ func (m *Model) shell(args []string, file string, line int) (string, error) {
 	return out, nil
 }
 
-// splitAssignment recognizes a preprocessor assignment line. Property lines
-// never match: they start with a keyword followed by whitespace, not by an
-// assignment operator.
 func splitAssignment(line string) (name, op, value string, ok bool) {
 	i := 0
 	for i < len(line) {
@@ -216,11 +191,10 @@ func splitAssignment(line string) (name, op, value string, ok bool) {
 	return "", "", "", false
 }
 
-// assign records a preprocessor assignment.
-func (p *parser) assign(name, op, value, file string, line int) error {
+func (p *parser) assign(name, op, value string, pos sourcePos) error {
 	v, ok := p.m.vars[name]
 	if op == ":=" {
-		expanded, err := p.m.expandText(value, file, line)
+		expanded, err := p.m.expandText(value, pos)
 		if err != nil {
 			return err
 		}
@@ -228,13 +202,12 @@ func (p *parser) assign(name, op, value, file string, line int) error {
 		return nil
 	}
 	if !ok {
-		// `+=` on an undefined variable defines a recursive one.
 		p.m.vars[name] = variable{value: value, recursive: true}
 		return nil
 	}
 	if op == "+=" {
 		if !v.recursive {
-			expanded, err := p.m.expandText(value, file, line)
+			expanded, err := p.m.expandText(value, pos)
 			if err != nil {
 				return err
 			}

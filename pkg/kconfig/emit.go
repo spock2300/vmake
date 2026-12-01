@@ -2,13 +2,8 @@ package kconfig
 
 import "strings"
 
-// configPrefix is the default .config prefix; Load and Values use it when
-// Inputs.Prefix is empty.
-// It matches CONFIG_=LOSCFG_ in the upstream build and is fixed here so the
-// package has no environment to consult.
 const configPrefix = "CONFIG_"
 
-// Autoconf returns the config.h contents.
 func (m *Model) Autoconf() string {
 	var b strings.Builder
 	for _, i := range m.defs {
@@ -16,17 +11,17 @@ func (m *Model) Autoconf() string {
 		if !s.writeToConf {
 			continue
 		}
-		name := m.prefix + s.Name
-		switch s.Type {
+		name := m.prefix + s.name
+		switch s.typ {
 		case Bool:
-			if s.tri == 2 {
+			if s.tri == triY {
 				b.WriteString("#define " + name + " 1\n")
 			}
 		case Tristate:
 			switch s.tri {
-			case 2:
+			case triY:
 				b.WriteString("#define " + name + " 1\n")
-			case 1:
+			case triM:
 				b.WriteString("#define " + name + "_MODULE 1\n")
 			}
 		case String:
@@ -44,19 +39,18 @@ func (m *Model) Autoconf() string {
 	return b.String()
 }
 
-// Config returns the resolved .config contents.
 func (m *Model) Config() string {
 	var b strings.Builder
 	afterEnd := false
 	visited := make(map[int]bool, len(m.defs))
-	var walk func(node int)
-	walk = func(node int) {
-		for _, kid := range m.nodes[node].kids {
+	var walk func(nodeIdx int)
+	walk = func(nodeIdx int) {
+		for _, kid := range m.nodes[nodeIdx].kids {
 			n := &m.nodes[kid]
 			switch n.kind {
-			case KindIf:
+			case kindIf:
 				walk(kid)
-			case KindMenu:
+			case kindMenu:
 				show := n.visible
 				if show {
 					b.WriteString("\n#\n# " + n.prompt + "\n#\n")
@@ -67,14 +61,14 @@ func (m *Model) Config() string {
 					b.WriteString("# end of " + n.prompt + "\n")
 					afterEnd = true
 				}
-			case KindComment:
+			case kindComment:
 				if n.visible {
 					b.WriteString("\n#\n# " + n.prompt + "\n#\n")
 					afterEnd = false
 				}
-			case KindChoice:
+			case kindChoice:
 				walk(kid)
-			case KindConfig:
+			case kindConfig:
 				si := n.sym
 				if visited[si] {
 					continue
@@ -96,26 +90,24 @@ func (m *Model) Config() string {
 	return b.String()
 }
 
-// configString is one symbol's line in a .config file.
-func (m *Model) configString(s Symbol) string {
-	switch s.Type {
+func (m *Model) configString(s symbol) string {
+	switch s.typ {
 	case Bool, Tristate:
 		switch s.tri {
-		case 2:
-			return m.prefix + s.Name + "=y\n"
-		case 1:
-			return m.prefix + s.Name + "=m\n"
+		case triY:
+			return m.prefix + s.name + "=y\n"
+		case triM:
+			return m.prefix + s.name + "=m\n"
 		}
-		return "# " + m.prefix + s.Name + " is not set\n"
+		return "# " + m.prefix + s.name + " is not set\n"
 	case String:
-		return m.prefix + s.Name + `="` + escape(s.str) + "\"\n"
+		return m.prefix + s.name + `="` + escape(s.str) + "\"\n"
 	case Int, Hex:
-		return m.prefix + s.Name + "=" + s.str + "\n"
+		return m.prefix + s.name + "=" + s.str + "\n"
 	}
 	return ""
 }
 
-// escape protects a string for the .config and autoconf formats.
 func escape(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`)
 }

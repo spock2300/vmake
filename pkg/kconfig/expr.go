@@ -6,11 +6,6 @@ import (
 	"strings"
 )
 
-// Expressions are stored in a flat table and referenced by index. The
-// alternative -- an Expr interface holding sub-expressions -- is what the
-// package used first, and yaegi (which interprets this package when vmake runs
-// build.go) miscompiles interface calls made from methods over the model. An
-// index table keeps every value that crosses a call plain ints and strings.
 type exprOp int
 
 const (
@@ -27,7 +22,6 @@ const (
 	opGe
 )
 
-// noExpr is the index of "no condition", which always holds.
 const noExpr = -1
 
 type exprNode struct {
@@ -41,54 +35,40 @@ func (m *Model) addExpr(n exprNode) int {
 	return len(m.exprs) - 1
 }
 
-// evalTri is the tristate value of an expression (n=0, m=1, y=2). An index of
-// noExpr means "no condition" and is y.
-func (m *Model) evalTri(idx int) int {
+func (m *Model) evalTri(idx int) tristate {
 	if idx < 0 {
-		return 2
+		return triY
 	}
 	e := m.exprs[idx]
 	switch e.op {
 	case opLit:
 		switch e.text {
 		case "y":
-			return 2
+			return triY
 		case "m":
-			return 1
+			return triM
 		}
-		// Strings and numbers are n in a logical context, which is what
-		// kconfiglib does (with a warning).
-		return 0
+		return triN
 	case opRef:
 		return m.refTri(e.text)
 	case opNot:
-		return 2 - m.evalTri(e.a)
+		return triY - m.evalTri(e.a)
 	case opAnd:
 		a := m.evalTri(e.a)
-		if a == 0 {
-			return 0
+		if a == triN {
+			return triN
 		}
-		b := m.evalTri(e.b)
-		if b < a {
-			return b
-		}
-		return a
+		return min(a, m.evalTri(e.b))
 	case opOr:
 		a := m.evalTri(e.a)
-		if a == 2 {
-			return 2
+		if a == triY {
+			return triY
 		}
-		b := m.evalTri(e.b)
-		if b > a {
-			return b
-		}
-		return a
+		return max(a, m.evalTri(e.b))
 	}
 	return m.compare(e)
 }
 
-// evalStr is the string value of an expression: a literal's text or a symbol's
-// own value.
 func (m *Model) evalStr(idx int) string {
 	if idx < 0 {
 		return ""
@@ -100,13 +80,10 @@ func (m *Model) evalStr(idx int) string {
 	case opRef:
 		return m.refStr(e.text)
 	}
-	return itoa(m.evalTri(idx))
+	return m.evalTri(idx).String()
 }
 
-// compare evaluates the relational operators. Numbers compare numerically only
-// when both sides are numeric; two string symbols are compared lexicographically,
-// which is what the reference specifies.
-func (m *Model) compare(e exprNode) int {
+func (m *Model) compare(e exprNode) tristate {
 	as, bs := m.evalStr(e.a), m.evalStr(e.b)
 	cmp := 0
 	if m.numericOperand(e.a) && m.numericOperand(e.b) {
@@ -140,12 +117,11 @@ func (m *Model) compare(e exprNode) int {
 		ok = cmp >= 0
 	}
 	if ok {
-		return 2
+		return triY
 	}
-	return 0
+	return triN
 }
 
-// orWith builds `a || b`, dropping absent conditions.
 func (m *Model) orWith(a, b int) int {
 	if a < 0 {
 		return b
@@ -156,9 +132,6 @@ func (m *Model) orWith(a, b int) int {
 	return m.addExpr(exprNode{op: opOr, a: a, b: b})
 }
 
-// conditionM rewrites a bare m constant in a conditional expression to
-// `m && MODULES`, as kconfiglib does. Default values keep m as a plain
-// tristate constant and are promoted to y later when modules are disabled.
 func (m *Model) conditionM(idx int) int {
 	e := m.exprs[idx]
 	if e.op != opLit || e.text != "m" {
@@ -170,8 +143,6 @@ func (m *Model) conditionM(idx int) int {
 	return m.addExpr(exprNode{op: opAnd, a: idx, b: m.modulesRef})
 }
 
-// numericOperand reports whether an operand takes part in numeric comparison:
-// a numeric literal, or a reference to an int/hex symbol.
 func (m *Model) numericOperand(idx int) bool {
 	if idx < 0 {
 		return false
@@ -186,12 +157,11 @@ func (m *Model) numericOperand(idx int) bool {
 		if !ok {
 			return false
 		}
-		return m.syms[i].Type == Int || m.syms[i].Type == Hex
+		return m.syms[i].typ == Int || m.syms[i].typ == Hex
 	}
 	return false
 }
 
-// andWith builds `a && b`, dropping absent conditions.
 func (m *Model) andWith(a, b int) int {
 	if a < 0 {
 		return b
@@ -202,7 +172,6 @@ func (m *Model) andWith(a, b int) int {
 	return m.addExpr(exprNode{op: opAnd, a: a, b: b})
 }
 
-// exprScanner turns expression text into tokens.
 type exprScanner struct {
 	s   string
 	pos int
@@ -216,8 +185,6 @@ func (sc *exprScanner) skipSpace() {
 	}
 }
 
-// next returns the next token, or "" at the end. Quoted strings keep their
-// quotes so a literal cannot be mistaken for a symbol name.
 func (sc *exprScanner) next() (string, error) {
 	sc.skipSpace()
 	if sc.pos >= len(sc.s) {
@@ -260,15 +227,10 @@ func (sc *exprScanner) next() (string, error) {
 	return sc.s[start:sc.pos], nil
 }
 
-// parseExpr parses a conditional expression (`depends on`, `if`, `visible
-// if`, ...). In that context the m constant means `m && MODULES`, which is how
-// kconfiglib and the C implementation keep m unusable when modules are off.
 func (m *Model) parseExpr(text string) (int, error) {
 	return m.parseExprMode(text, true)
 }
 
-// parseExprMode parses an expression. cond selects the conditional rules; a
-// `default` value uses cond=false, where m is a plain tristate constant.
 func (m *Model) parseExprMode(text string, cond bool) (int, error) {
 	if strings.TrimSpace(text) == "" {
 		return noExpr, nil
@@ -414,7 +376,6 @@ func (m *Model) parseOperand(tok string) (int, error) {
 	return m.addExpr(exprNode{op: opRef, text: tok}), nil
 }
 
-// nameOfExpr reports the symbol name a `select` target refers to.
 func (m *Model) nameOfExpr(idx int) (string, bool) {
 	if idx < 0 {
 		return "", false
@@ -426,18 +387,6 @@ func (m *Model) nameOfExpr(idx int) (string, bool) {
 	return e.text, true
 }
 
-func itoa(v int) string {
-	switch v {
-	case 2:
-		return "y"
-	case 1:
-		return "m"
-	}
-	return "n"
-}
-
-// unquote strips the quotes a quoted token carries and resolves backslash
-// escapes, matching kconfiglib's unescape().
 func unquote(tok string) string {
 	if len(tok) < 2 || (tok[0] != '"' && tok[0] != '\'') {
 		return tok

@@ -95,7 +95,7 @@ func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
 	})
 	e.OnRender(func(values map[string]string) api.RenderResult {
 		m.Apply(filterValues(values, names))
-		text := api.KConfigRenderText(e, values, m.Config())
+		text := api.BindKConfigRenderText(e, values, m.Config())
 		return api.RenderResult{Text: text.Text, Diagnostics: append(text.Diagnostics, builtinDiagnostics(m)...)}
 	})
 }
@@ -110,7 +110,7 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 		return nil
 	}
 	text := builtinText(ctx, name, e)
-	hook := api.KConfigRenderText(e, kconfig.ValuesPrefix(text, builtinPrefix(e)), text)
+	hook := api.BindKConfigRenderText(e, kconfig.ValuesPrefix(text, builtinPrefix(e)), text)
 	for _, diagnostic := range hook.Diagnostics {
 		vlog.Info("kconfig %s: %s", name, diagnostic.Message)
 	}
@@ -125,7 +125,7 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 	for _, diagnostic := range hook.Diagnostics {
 		warnings = append(warnings, diagnostic.Message)
 	}
-	api.AttachKConfigResult(bctx, e.Name(), &api.KConfigResult{
+	api.BindKConfigResult(bctx, e.Name(), &api.KConfigResult{
 		Values:   m.Resolved(),
 		Types:    builtinTypes(m),
 		Config:   m.Config(),
@@ -136,14 +136,8 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 }
 
 func builtinText(ctx *RuntimeContext, name string, e *api.KConfigEntry) string {
-	configPath := e.ConfigPath()
-	if configPath == "" {
-		configPath = ".config"
-	}
-	if e.SrcDir() != "" {
-		if data, err := os.ReadFile(filepath.Join(e.SrcDir(), configPath)); err == nil {
-			return string(data)
-		}
+	if text, ok := api.BindKConfigReadFile(e); ok {
+		return text
 	}
 	if entry := config.GetEntry(ctx.Config, name); entry.KConfig != "" {
 		return entry.KConfig

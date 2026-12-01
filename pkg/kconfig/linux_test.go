@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// linuxTree is a Linux source tree (Linux 6.x). The tests skip unless
-// KCONFIG_LINUX_TREE points at one, so the normal build needs no checkout.
 func linuxTree(t *testing.T) string {
 	t.Helper()
 	tree := os.Getenv("KCONFIG_LINUX_TREE")
@@ -63,11 +61,6 @@ func TestLinuxTreeLoads(t *testing.T) {
 	}
 }
 
-// TestLinuxTreeMatchesKconfiglib resolves a real Linux defconfig and compares
-// every symbol's value with kconfiglib's answer. The tree must be the plain
-// kernel source; kconfiglib 14.1 rejects the `modules` keyword Linux ≥6.7
-// uses, so the reference run needs a copy with `modules` rewritten to
-// `option modules` (semantically the same thing).
 func TestLinuxTreeMatchesKconfiglib(t *testing.T) {
 	tree := linuxTree(t)
 	if _, err := exec.LookPath("genconfig"); err != nil {
@@ -76,8 +69,6 @@ func TestLinuxTreeMatchesKconfiglib(t *testing.T) {
 	cases := []struct{ name, arch, srcarch, seed string }{
 		{"x86_64", "x86_64", "x86", "arch/x86/configs/x86_64_defconfig"},
 		{"arm64", "arm64", "arm64", "arch/arm64/configs/defconfig"},
-		// An empty seed resolves every default, which exercises the
-		// defaults/select/imply paths with MODULES=n.
 		{"x86_64-empty", "x86_64", "x86", ""},
 	}
 	for _, tc := range cases {
@@ -125,22 +116,22 @@ func linuxDiff(t *testing.T, tree, arch, srcarch, seedName string) {
 	defined := map[string]bool{}
 	for _, i := range m.defs {
 		s := m.syms[i]
-		defined[s.Name] = true
-		want, ok := ref[s.Name]
+		defined[s.name] = true
+		want, ok := ref[s.name]
 		if !ok {
-			want = defaultText(s.Type)
+			want = defaultText(s.typ)
 		}
 		got := s.str
 		if got == "" {
-			got = defaultText(s.Type)
+			got = defaultText(s.typ)
 		}
 		checked++
-		if sameValue(s.Type, got, want) {
+		if sameValue(s.typ, got, want) {
 			continue
 		}
 		diffs++
 		if diffs <= 25 {
-			t.Errorf("%s: got %q, kconfiglib %q", s.Name, got, want)
+			t.Errorf("%s: got %q, kconfiglib %q", s.name, got, want)
 		}
 	}
 	for name := range ref {
@@ -157,9 +148,6 @@ func linuxDiff(t *testing.T, tree, arch, srcarch, seedName string) {
 	}
 }
 
-// TestLinuxResetApplyMatchesLoad pins the caching contract the editor relies
-// on: keeping the parsed model and re-applying a full value snapshot (after
-// Reset) produces the same .config as a fresh Load.
 func TestLinuxResetApplyMatchesLoad(t *testing.T) {
 	tree := linuxTree(t)
 	seed, err := os.ReadFile(filepath.Join(tree, "arch", "x86", "configs", "x86_64_defconfig"))

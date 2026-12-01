@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// linuxBenchModel loads the x86_64 defconfig once and returns the model with
-// the values a UI would send back. The tree is opt-in, like the Linux tests.
 func linuxBenchModel(b *testing.B) (*Model, map[string]string) {
 	b.Helper()
 	tree := os.Getenv("KCONFIG_LINUX_TREE")

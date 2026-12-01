@@ -16,7 +16,6 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// firstDiff reports the first differing line with a little context.
 func firstDiff(got, want string) string {
 	if got == want {
 		return ""

@@ -1,6 +1,5 @@
 package api
 
-// KConfigType is the declared type of a Kconfig symbol.
 type KConfigType int
 
 const (
@@ -28,7 +27,6 @@ func (t KConfigType) String() string {
 	}
 }
 
-// KConfigKind is the shape of a node in a Kconfig tree.
 type KConfigKind int
 
 const (
@@ -53,8 +51,6 @@ func (k KConfigKind) String() string {
 	}
 }
 
-// KConfigTree is the render model a build script hands to vmake. The host
-// renders it but does not interpret Kconfig semantics.
 type KConfigTree struct {
 	root *KConfigNode
 }
@@ -86,7 +82,6 @@ func (t *KConfigTree) AddComment(text string) *KConfigNode {
 	return t.Root().AddComment(text)
 }
 
-// KConfigNode is one menu, symbol, choice or comment in a KConfigTree.
 type KConfigNode struct {
 	kind       KConfigKind
 	id         string
@@ -151,14 +146,11 @@ func (n *KConfigNode) Type() KConfigType        { return n.typ }
 func (n *KConfigNode) Default() string          { return n.defaultVal }
 func (n *KConfigNode) Children() []*KConfigNode { return append([]*KConfigNode(nil), n.children...) }
 
-// Diagnostic is a non-fatal problem reported by a Kconfig callback.
 type Diagnostic struct {
 	NodeID  string
 	Message string
 }
 
-// NodeState is the host-visible state of one node. Zero values mean visible
-// and enabled; callbacks only report the exceptions.
 type NodeState struct {
 	ID       string
 	Hidden   bool
@@ -166,19 +158,16 @@ type NodeState struct {
 	Value    string
 }
 
-// EvalResult is returned by the eval callback after a value change.
 type EvalResult struct {
 	States      []NodeState
 	Diagnostics []Diagnostic
 }
 
-// RenderResult is returned by the render callback before saving.
 type RenderResult struct {
 	Text        string
 	Diagnostics []Diagnostic
 }
 
-// LoadResult is returned by the load callback when a page opens.
 type LoadResult struct {
 	Values      map[string]string
 	Diagnostics []Diagnostic

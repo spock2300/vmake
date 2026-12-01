@@ -182,7 +182,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		if m.kconfig != nil {
-			m.clampKConfigScroll()
+			m.kconfig.clampScroll(m.kconfigBodyHeight())
 		}
 		if m.descEditing && (tooSmallSize(m.width, m.height) || m.layout().descRow.height == 0) {
 			m.descEditing = false

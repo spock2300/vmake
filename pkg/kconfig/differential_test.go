@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestDifferentialSyntheticTree runs kconfiglib over testdata/synth, which
-// exercises constructs the kernel tree does not use. Each case is a .config
-// seed; kconfiglib and this package must emit the same bytes.
 func TestDifferentialSyntheticTree(t *testing.T) {
 	if _, err := exec.LookPath("genconfig"); err != nil {
 		t.Skip("genconfig (kconfiglib) is not installed")
