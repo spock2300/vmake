@@ -8,7 +8,7 @@ Downstream packages link against the published file through normal dependency re
 ## Prerequisites
 
 - The prebuilt file exists in the package (e.g. `drv/lib/libdrv.a`) before the first build.
-- The provider package is reachable: `ctx.AddRequires("drv")` in `OnRequire` plus `AddDeps("drv:drv")` on the consumer target (or `official/openssl` style for remote packages).
+- The provider package is reachable: `ctx.AddRequires("//drv")` in `OnRequire` plus `AddDeps("//drv:drv")` on the consumer target (or `official/openssl` style for remote packages).
 
 ## Single Static Library
 
@@ -46,22 +46,22 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("drv")
+		ctx.AddRequires("//drv")
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("firmware").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddDeps("drv:drv").
+			AddDeps("//drv:drv").
 			UseDependencyLinkerScript()
 	})
 }
 ```
 
-For a local sibling package the package name is its **directory basename** (`drv/` → `drv`); a repository path like `vendor/drv` is never scanned (`vendor` is skipped) and is not a package name. For a remote registry/native package use the `{repo}/{pkg}` reference form (e.g. `official/openssl`) in both `AddRequires` and `AddDeps`.
+For a local sibling package use its canonical ID: the root is `"//"` and a nested package is `"//<rel/path>"` (`drv/` → `//drv`). For a remote registry/native package use the `{repo}/{pkg}` reference form (e.g. `official/openssl`) in both `AddRequires` and `AddDeps`.
 
-`AddDeps("drv:drv")` creates a build graph edge. The scheduler resolves
+`AddDeps("//drv:drv")` creates a build graph edge. The scheduler resolves
 the artifact path for the `drv` target and passes `libdrv.a` to the linker
 automatically. The linker script declared via `SetProvidedLinkerScript` is
 inherited through `UseDependencyLinkerScript()`.
@@ -80,24 +80,24 @@ p.OnBuild(func(ctx *api.BuildContext) {
 })
 ```
 
-Consumers can depend on specific targets. For a local package named `openssl`:
+Consumers can depend on specific targets. For a local package `//openssl`:
 
 ```go
 ctx.Target("app").
-	AddDeps("openssl:ssl", "openssl:crypto")
+	AddDeps("//openssl:ssl", "//openssl:crypto")
 ```
 
 Or use the wildcard syntax to link all targets from a package:
 
 ```go
-ctx.Target("app").AddDeps("openssl:*")
+ctx.Target("app").AddDeps("//openssl:*")
 ```
 
 For a remote package, the qualified package reference implies the wildcard form:
 `AddDeps("official/openssl")` expands to all of that package's targets and their
-transitive deps. A bare name first resolves to a same-package target; if none
-exists and the name is a required/known package, it expands to `<pkg>:*`. Use
-`openssl:ssl` / `openssl:*` when you want an explicit cross-package reference.
+transitive deps. A bare name is always a same-package target; it never expands to
+another package. Use `//openssl:ssl` / `//openssl:*` when you want an explicit
+cross-package reference.
 
 ## With System Library Dependencies
 
@@ -143,7 +143,7 @@ myproject/
 ├── build.go
 ├── src/
 │   └── main.c
-└── drv/                  # local package name = directory basename
+└── drv/                  # local package ID = "//drv"
     ├── build.go
     ├── include/
     │   └── drv.h
@@ -153,11 +153,12 @@ myproject/
         └── aic8800.ld
 ```
 
-Local scanning skips `vendor/`, `build/`, `vmake_deps/`, `.vmake_deps/`, `.git/`, `node_modules/`
-and hidden directories, and registers each `build.go` under its directory
-basename. If the provider is a remote package instead, keep the `{repo}/{pkg}`
-reference form (e.g. `official/drv`) — a repository-relative path such as
-`vendor/drv` is not a package reference.
+Local packages are not discovered by scanning; they load from `roots` in
+`vmake.json` and package-level `AddRequires` edges, and each is identified by
+its canonical path (`"//drv"` for `drv/`). A package referenced only by target
+`AddDeps` is not loaded and fails at build-graph time. If the provider is a
+remote package instead, keep the `{repo}/{pkg}` reference form (e.g.
+`official/drv`).
 
 ## What This Demonstrates
 
@@ -175,16 +176,17 @@ package's `BuildDir()` — `libdrv.a` for `TargetStatic`, `libdrv.so` on ELF and
 `libdrv.dll` on Windows for `TargetShared`. A relative `SetPrebuilt` path resolves
 from the package's `SourceDir()`, so `filepath.Join(p.SourceDir(), "lib", "libdrv.a")`
 and `"lib/libdrv.a"` are equivalent. For a local `SetGit` package the downloaded
-tree is `SrcDir()` (`SourceDir()/src`), so use `filepath.Join(p.SrcDir(), ...)`
+tree is `SrcDir()` (`SourceDir()/src`, or the link path while `pkg link` is
+active), so use `filepath.Join(p.SrcDir(), ...)`
 when the artifact ships with the downloaded source — see `references/dirs.md`.
 `AddFiles` on a prebuilt target is ignored (no compilation runs), and calling
 `SetPrebuilt` twice on the same target is a fatal script error.
 
 ## Incremental Behavior
 
-The scheduler uses a link-state success record (signature plus input/output
-content hashes) for the target; the prebuilt source file is one of the recorded
-inputs:
+The scheduler uses a link-state success record (signature plus input content
+hashes, with build-product inputs and all outputs compared by size/mtime/mode)
+for the target; the prebuilt source file is one of the recorded inputs:
 
 1. **First build**: no record → materialize the prebuilt output (log line `PREBUILT libdrv.a`)
 2. **Unchanged**: signature, inputs and outputs all match → skip

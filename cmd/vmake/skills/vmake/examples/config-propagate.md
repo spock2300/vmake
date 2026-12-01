@@ -92,8 +92,8 @@ func Main(p *api.Package) {
 - `GenerateConfigDefines()` performs one merge when the build phase post-processes this package's `OnBuild`: it collects the needed packages named by the import list, merges their options and values under the local ones, converts the result to `-D` arguments, and appends them to every target of this package.
 - `GenerateConfigHeader()` performs a separate merge of the same import list when the build step writes this package's `generated/autoconf.h`, so a package that only generates a header still gets imported options.
 - Merge priority: a local option always wins over an imported option with the same name; imported values never override local values.
-- Name resolution: import names are resolved against the needed packages in the build graph (local `build.go` packages are loaded up front; a remote package enters the graph only when reachable via `AddRequires` from a local root; a package pruned by `FilterDeps` does not qualify). `AddDeps` on targets that link or include it supplies the build edge. Unresolvable names are silently skipped (no error).
-- Ordering is not a concern: every package's `OnConfig` option collection and resolution completes before any `OnBuild` runs, so the merge sees final definitions and values regardless of graph order. It is graph membership, not a per-package require edge, that makes a package importable.
+- Name resolution: import names are resolved against the needed packages in the build graph; every package, local or remote, enters only through `roots` and `AddRequires`, and a local package not reached from a root is not loaded. `AddDeps` only wires targets of a package already in the needed graph. A package pruned by `FilterDeps` does not qualify. Unresolvable names are silently skipped (no error).
+- Ordering: every package's `OnConfig` runs before any `OnBuild`, so option definitions are visible regardless of graph order. For `GenerateConfigDefines` (`-D`), imported **values** are merged while the importer's `OnBuild` runs, so import from a package reachable through `roots`/`AddRequires` (target `AddDeps` does not load a package); a merely co-rooted package ordered after the importer contributes no defines. `GenerateConfigHeader` writes `autoconf.h` after all needed packages are activated, so a later co-rooted package does contribute there.
 - **Warning:** imported and local options with the same name are NOT validated for type or default consistency. The local definition and its value/default win, so the imported value is never used directly; if the local option has no default, the imported value is still coerced by the local type — a string under a local bool silently becomes `/* #undef */`/no define, and a string under a local int renders as `%!d(...)` in the macro. Keep shared option names, types and defaults aligned.
 - Imported (non-global) options are not merged into bare-name `ctx.Bool/String/Int` reads. In `OnBuild` and `OnConfigureDeps` you can read an imported package's option explicitly as `<pkg>:<option>` (e.g. `"//chip:mcu"`); `OnConfig`, `OnRequire`, `OnInstall`, and `OnClean` reject cross-package reads. For C code, consume imported config through the generated defines or `autoconf.h`.
 - Global options (`ctx.GlobalOption`, every option in `Group("Global")`, including `mode`/`toolchain`) are excluded from generated defines and `autoconf.h`. Read them directly with the accessors instead.
@@ -129,7 +129,7 @@ func Main(p *api.Package) {
 
 ## Running / Verifying
 
-`test_data/20_config_propagate` is a smaller version: it has a root package and `chip/`, and the root calls `ctx.SyncConfigDefines("chip")`. The `rtos/` layout above is illustrative.
+`test_data/20_config_propagate` is a smaller version: it has a root package and `chip/`, and the root calls `ctx.SyncConfigDefines("//chip")`. The `rtos/` layout above is illustrative.
 
 ```bash
 (cd test_data/20_config_propagate && ../../vmake build --install)
@@ -172,7 +172,7 @@ The chip-only compile of `chip/src/chip.c` shows just `-DCONFIG_CHIP_FEATURE_A=1
 
 - `ImportConfig` only records which packages' options to merge — it does NOT add `-D` defines by itself; `GenerateConfigDefines` is what emits them
 - `GenerateConfigHeader` merges the same import list separately when writing `autoconf.h`; header generation works even if the package never calls `GenerateConfigDefines`
-- The imported package should be present in the needed build graph — use `AddRequires` in `OnRequire` for remote packages (local packages are scanned up front); the merge collects needed packages, and unresolvable import names are silently skipped
+- The imported package should be present in the needed build graph — use `AddRequires` in `OnRequire` for remote packages too; local packages are also loaded lazily from roots/requires, so an unreachable local package is not loaded. The merge collects needed packages, and unresolvable import names are silently skipped
 - Same-name options have no cross-package type/default validation — local declaration wins, mismatches can drop or corrupt imported values
 - Imported values are NOT readable by bare name via `ctx.Bool/String/Int` — only the package's own and global options are. In `OnBuild` or `OnConfigureDeps`, read an imported package explicitly as `<pkg>:<option>`; for C code consume imported config as compiler defines or via `GenerateConfigHeader`
 - Global options are filtered out of both generated defines and `autoconf.h`

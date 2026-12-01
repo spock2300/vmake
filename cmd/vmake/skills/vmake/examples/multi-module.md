@@ -94,7 +94,7 @@ func Main(p *api.Package) {
 
 vmake loads packages **lazily on demand** starting from **local roots**: a package is only loaded and built if it is listed as a root or reachable via `AddRequires`. See `SKILL.md - Build Scope`.
 
-- Declare entry packages in `vmake.json` `"roots"` (e.g. `["//app"]` or `["//", "//app"]`). When a root `build.go` exists and `vmake.json` omits `roots`, `"//"` is the default root.
+- Declare entry packages in `vmake.json` `"roots"` (e.g. `["//app"]` or `["//", "//app"]`). When `roots` is absent, `dev_roots` is the local-only fallback; only then does a root `build.go` make `"//"` the default root.
 - Configurations under `configs/*.json` can override the entry point per profile via `"root": "//app"` or `"roots": ["//app"]`.
 - BFS follows **package-level** dependencies declared with `AddRequires`. Every local or external dependency must be listed in `AddRequires` so the lazy loader loads it, plus wired into targets with `AddDeps` or `UseRequires()`.
 
@@ -107,11 +107,11 @@ vmake loads packages **lazily on demand** starting from **local roots**: a packa
 
 Both local (`"//lib"`) and external (`"official/zlib"`, `"myrepo/sdk/hal"`) dependencies follow the same rule: declare the pure package ID in `AddRequires` to load it into the dependency graph, and wire the target edge with `AddDeps("//lib:utils")` or `UseRequires()`. External module containers must also be declared in `vmake.json` `"modules"`. See `SKILL.md - Dependencies`.
 
-If a package is not in the needed set (not a root and not reachable via `AddRequires`), its targets are never declared and a target referencing it fails at build-graph time with `dependency not found`.
+If a package is not in the needed set (not a root and not reachable via `AddRequires`), its targets are never declared. A target referencing it then fails at build-graph time: a package reference such as `AddDeps("//pkg")` reports `package not found in build graph: //pkg`, while a target reference such as `AddDeps("//pkg:target")` reports `dependency not found: //pkg:target (resolved: ...)`.
 
 ## Path Resolution
 
-`AddFiles` and `AddPublicIncludes` paths are resolved from `SourceDir()` (the `build.go` directory). `SetGit`/`SetSrcDir` change the layout: a local `SetGit` package downloads into `SourceDir()/src`, so prefix paths with `src/`, while registry/native packages build from the checkout root. See `references/dirs.md` for the full rules.
+`AddFiles` and `AddPublicIncludes` paths are resolved from `SourceDir()` (the package root: the `build.go` directory for local packages, the downloaded checkout for registry packages). `SetGit`/`SetSrcDir` change the layout: a local `SetGit` package downloads into `SourceDir()/src`, so prefix paths with `src/`, while registry/native packages build from the checkout root. While `pkg link` is active, `SrcDir()` is the link path and `<pkg>/src` is removed. See `references/dirs.md` for the full rules.
 
 ## Build Flow
 

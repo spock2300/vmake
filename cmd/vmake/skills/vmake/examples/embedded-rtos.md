@@ -39,7 +39,7 @@ func Main(p *api.Package) {
 ```
 
 `TargetVoid` produces no linked output: the package's contribution is the linker script,
-attached to the package (not to a target) with `SetProvidedLinkerScript`. `AddDeps("chip:*")`
+attached to the package (not to a target) with `SetProvidedLinkerScript`. `AddDeps("//chip:*")`
 in the firmware package expands to **all targets of `chip` plus all targets of every package
 `chip` depends on**, so the archive and public includes of a real HAL package arrive without
 listing each target.
@@ -111,14 +111,14 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
     p.OnRequire(func(ctx *api.RequireContext) {
-        ctx.AddRequires("chip")
+        ctx.AddRequires("//chip")
     })
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("firmware").
             SetKind(api.TargetBinary).
             AddFiles("src/*.c", "src/*.S").
             AddIncludes("include").
-            AddDeps("chip:*").
+            AddDeps("//chip:*").
             UseDependencyLinkerScript().
             AddBinHeader("assets/logo.bin").
             AddPostLinkSize().
@@ -203,7 +203,7 @@ p.OnBuild(func(ctx *api.BuildContext) {
         SetKind(api.TargetBinary).
         AddFiles("src/*.c", "src/*.S").
         AddIncludes("include").
-        AddDeps("chip:*").
+        AddDeps("//chip:*").
         UseDependencyLinkerScript().
         AddPostLinkSize()
 
@@ -281,7 +281,7 @@ static const unsigned char logo[] = {
 ```
 
 - Include path for the `generated/` directory is automatically added
-- Incremental: regenerates when the source binary is newer than the header, the header is missing, or the declared input path/hash marker changes
+- Incremental: regenerates when the declared input path or file contents change, the header is missing, or its hash marker no longer matches
 
 ## Running / Verifying
 
@@ -311,7 +311,7 @@ Expected: exits 0 and writes `firmware.hex`/`firmware.bin` under `build/<keyDir>
 - `AddBinHeader` is not limited to firmware — any binary can embed binary data as headers
 - `-nostartfiles` skips the target crt0 but still links libc; bare metal needs `-nostdlib` + explicit libc/libgcc links or `--specs=nosys.specs`
 - `AddGlobal*` methods return nothing and apply project-wide; they are included in the BuildKey
-- `AddDeps("chip:*")` expands to all targets of `chip` plus its transitive package deps
+- `AddDeps("//chip:*")` expands to all targets of `chip` plus its transitive package deps
 - `vmake test` refuses cross/bare-metal targets; use `vmake build --tests`
 - For complex firmware with KConfig (U-Boot, Linux kernel), see `examples/firmware.md`
 

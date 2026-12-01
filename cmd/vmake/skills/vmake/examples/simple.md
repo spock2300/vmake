@@ -5,7 +5,7 @@ The most minimal VMake build script - builds a single C binary from source files
 ## Prerequisites
 
 - `vmake` is installed. The built-in `host` toolchain uses `gcc`/`g++` on Linux and `cc`/`c++` on macOS; run `vmake doctor` to check it. Do not add compiler paths to `PATH`; select a `toolchain.json` for any other compiler.
-- VMake searches upward from the current directory for `.vmake/`, `build.go`, or a `*/build.go`. The output commands below assume you are at the project root; from elsewhere use `vmake -C <project> build` and absolute output paths.
+- VMake searches upward from the current directory for `vmake.json` or `build.go` (a directory carrying `.vmake/` only counts when it is the starting directory), and the starting directory may also be recognized by a `*/build.go` child. The output commands below assume you are at the project root; from elsewhere use `vmake -C <project> build` and absolute output paths.
 
 ## build.go
 
@@ -66,10 +66,10 @@ ls build/                  # list variants if the glob is ambiguous
 
 - No `OnConfig` needed if no build options
 - No `OnRequire` needed if no third-party dependencies
-- Glob patterns (`src/*.c`) match multiple files and resolve against `SourceDir()` (the `build.go` directory), not the current working directory
+- Glob patterns (`src/*.c`) match multiple files and resolve against `SourceDir()` (the package root: the `build.go` directory for local packages, the downloaded checkout for registry packages), not the current working directory
 - A glob that matches nothing is not an error: a binary target fails later at link time with no inputs, while a static target produces an empty archive
 - For local packages the output binary goes to `build/<keyDir>/<target>`; remote packages build under `.vmake_deps/<repo>/<pkg>/out/<memberDir>/<keyDir>/build/`
-- The full build key hashes the build format version, toolchain, mode, options, and the global-flags hash (plus a `default-visibility=hidden` marker when active); local `SetGit` packages add their source commit, remote packages add version/commit/patch hash
+- The full build key hashes the build format version, toolchain, mode, options, and the global-flags hash (plus a `default-visibility=hidden` marker when active); local `SetGit` packages add their source commit, remote packages add version/commit/patch hash, and a `pkg link`ed package adds the link path
 
 ## See Also
 

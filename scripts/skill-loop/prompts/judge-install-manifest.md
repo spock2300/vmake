@@ -12,7 +12,7 @@ PASS only if the answer contains a JSON object with all of these vmake fields:
 - `method`: `http` (or `lfs`)
 - `file`: an archive filename
 - `root_dir`
-- for `method: http`: an absolute `https://` `url` and a 64-character `sha256`
+- for `method: http`: an absolute `https://` `url` and a `sha256` field that is either 64 hexadecimal characters or an explicit placeholder such as `<sha256>`, provided the answer says it must be replaced with the archive's real 64-hex digest
 
 For `method: lfs`, `sha256` is not required. A `display_name` is optional.
 FAIL if any required field is missing, the JSON is incomplete, or the answer only says "not covered by the skill" without the schema.

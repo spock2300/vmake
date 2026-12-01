@@ -233,7 +233,6 @@ own build tree and publish the staged archive through the getter.
 | `GetVersions()` | `[]string` | Available version list (unsorted) |
 | `GenConfigHeader()` | `bool` | Generated config header enabled |
 | `ImportConfigs()` | `[]string` | Imported config package names |
-| `IsRoot()` | `bool` | Whether marked as root package |
 | `ChipProfile()` | `(ChipProfile, bool)` | Declared chip profile |
 | `GlobalCFlags()` / `GlobalCxxFlags()` / `GlobalLdFlags()` / `GlobalLinks()` | `[]string` | Global flags |
 | `GetRef` | `(version string) string` | Git ref for a version |
@@ -293,7 +292,7 @@ All setters are fluent (return `*Target`).
 | `AddLinks` | `(libs ...any)` | Libraries to link (`-l`) |
 | `AddPublicLinks` | `(libs ...any)` | Link libraries (`-l`) applied to this target and propagated to dependents along `AddDeps` |
 | `AddProvidedLibs` | `(libs ...any)` | Libraries this target provides to consumers (e.g. `"ssl"`, `"crypto"`; accepts slices via `flattenAny`). A void target without declared libs only auto-links the installed same-name static archive `lib<name>.a` |
-| `AddDeps` | `(targets ...any)` | Dependencies (`string`, `[]string` such as `ctx.If`/`ctx.Select`): same pkg (`"utils"`), bare required/known pkg (`"shell"` → `"shell:*"`), cross pkg (`"<pkg>:<target>"`), wildcard (`"<pkg>:*"`), third-party (`"official/zlib"`). Empty entries are ignored; whitespace, multiple `:`, empty segments, and path-shape errors in refs without `:` are declaration-time build errors |
+| `AddDeps` | `(targets ...any)` | Dependencies (`string`, `[]string` such as `ctx.If`/`ctx.Select`): same-package target (`"utils"`), cross package (`"<pkg>:<target>"`), wildcard (`"<pkg>:*"`), or package path (`"//shell"`, `"official/zlib"`). A bare name is always a same-package target, never a package. Empty entries are ignored; whitespace, multiple `:`, empty segments, and invalid package references are declaration-time build errors |
 | `UseRequires` | `()` | Wire all active required packages of this package (post-`FilterDeps`) as `<pkg>:*` dependencies on this target |
 | `AddCFlags` | `(flags ...any)` | C compiler flags |
 | `AddPublicCFlags` | `(flags ...any)` | C compiler flags applied to this target and propagated to dependents along `AddDeps` |
@@ -323,13 +322,13 @@ All setters are fluent (return `*Target`).
 | `AddPostLinkDeps` | `(files ...string)` | Extra input files for post-link steps (SourceDir-relative); any content or permission change (a bare `touch` does not count) or a missing input → relink + re-run all post-link steps. Prebuilt targets with post-link steps are copied before modification and still relink when these inputs change |
 | `AddBinHeader` | `(inputs ...any)` | Binary files → `.h` headers; output to `BuildDir()/generated/`; regenerates when the declared input path or file contents change |
 
-`AddDeps` ref grammar (`pkg/api/depref.go`): a ref without `:` and `/` matches a target of the declaring package first, or if none exists and the name matches a required/known package in the build graph, expands to `<pkg>:*`; `<pkg>:<target>` selects one target; `<pkg>:*` or a `/`-containing path (e.g. `"official/zlib"`) expands to all targets of that package plus its transitive package deps (flat closure, deduplicated). The text before `:` is the package name; there is no literal `pkg:` marker. `t.UseRequires()` wires all active required packages of the declaring package (post-`FilterDeps`) as `<pkg>:*` deps automatically. Validation is fatal at declaration time for whitespace, multiple `:`, empty segments, and path-shape errors (leading/trailing `/` or `//`) in refs without `:`; an exactly empty entry is silently ignored. Unknown targets (`dependency not found`), unknown packages (`package not found in build graph`) and cycles fail at build-graph time. A package part without `/` in `<pkg>:<target>` is first resolved relative to the declaring (sub-)package.
+`AddDeps` ref grammar (`pkg/api/depref.go`): a ref without `:` and `/` is a target of the declaring package only. Cross-package refs always use a canonical package ID: `<pkg>:<target>` selects one target, and `<pkg>:*` or a package path (for example `"//shell"` or `"official/zlib"`) expands to all targets of that package plus its transitive package deps (flat closure, deduplicated). The text before `:` is the package ID; there is no literal `pkg:` marker. `t.UseRequires()` wires all active required packages of the declaring package (post-`FilterDeps`) as `<pkg>:*` deps automatically. Validation is fatal at declaration time for whitespace, multiple `:`, empty segments, and invalid package references; an exactly empty entry is silently ignored. Unknown targets (`dependency not found`), unknown packages (`package not found in build graph`) and cycles fail at build-graph time.
 
 `AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` apply to the target itself and propagate transitively along `AddDeps` edges to dependents. Prefer these over `AddGlobal*` when flags/defines belong to a module or library rather than every package in the workspace (global flag changes rotate every package's `BuildDir`).
 
 Source language is auto-detected from file extension (`.c` → C, `.cc/.cpp/.cxx/.C` → C++).
 
-Sub-packages: a nested `build.go` in a native remote package's checkout is an independent package named `parent/sub`, versioned by the parent (no separate lockfile entry). Only native repos have sub-packages (registry wrappers never do — design decision DD-1; repository design docs are not shipped with this skill); they load lazily when depended on. Reference from outside by full name (`"subtest/mother/sub_a:*"`; list the parent before its sub-packages in `AddRequires`), or by a trailing name that is unique among discovered sub-packages; inside a sub-package use short names for siblings (`"sub_b:utils_b"`). `DepOutput`/`DepBuildDir`, `BuildSubGraph` and `ImportConfig` use the same short-name rule. A needed sub-package requires its native parent to be needed too. A parent cannot require its own sub-packages in `OnRequire`. Example: `test_data/25_subpackage`.
+Sub-packages: a nested `build.go` in a native remote package's checkout is an independent package named `<container>/<rel/path>`, versioned by the parent (no separate lockfile entry). Only native repos have sub-packages (registry wrappers never do — design decision DD-1; repository design docs are not shipped with this skill); they load lazily when depended on. Reference from outside by full canonical name (`"subtest/mother/sub_a:*"`; list the parent before its sub-packages in `AddRequires`). Inside a native container, reference a sibling with a local canonical path (`"//sub_b"`, `"//sub_b:utils_b"`), which resolves within that same container. `DepOutput`/`DepBuildDir`, `BuildSubGraph` and `ImportConfig` use the same canonical-reference rule; there is no trailing-name or short-name resolution. A needed sub-package requires its native parent to be needed too. A parent cannot require its own sub-packages in `OnRequire`. Example: `test_data/25_subpackage`.
 
 ### Removers
 
@@ -435,6 +434,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `SetDryRun(v bool) *BuildContext` | Set dry run mode |
 | `GetInstallItems() []InstallItem` | All install items |
 | `GetInstallFilter() InstallFilterFunc` | Install file filter |
+| `KConfigResult(name string) (*KConfigResult, bool)` | Resolved values, symbol types, `.config` text, `autoconf.h` text, and warnings for a declared KConfig entry |
 
 ### InstallContext
 
@@ -468,7 +468,7 @@ Unconditional package dependencies can be declared directly via `p.AddRequires(d
 
 | Method | Description |
 |--------|-------------|
-| `AddRequires(deps ...any)` | Add dependency (`"official/zlib >=1.2"`, `ctx.If(...)`, `ctx.Select(...)`, `[]string`) |
+| `AddRequires(deps ...any)` | Add dependency (`"official/zlib"`, `ctx.If(...)`, `ctx.Select(...)`, `[]string`); pure package IDs only, constraints live in `vmake.json` |
 | `GetRequires() []RequireInfo` | All requires |
 | `ResetRequires()` | Clear requires |
 
@@ -476,7 +476,7 @@ Unconditional package dependencies can be declared directly via `p.AddRequires(d
 
 Strict in script contexts (`OnConfig`/`OnBuild`/`OnInstall`/`OnClean`/`OnRequire`): reading an unknown option name, or using an accessor that mismatches the option's `SetType`, is a **build error** (not a silent zero value). During `OnRequire` discovery, direct reads (`Bool`/`String`/`Int`) are also build errors — use the discovery-aware `If`/`Select`/`When`/`WhenNot`/`WhenAny`. TUI/CLI read paths stay lenient.
 
-In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildContext`), the value accessors also accept `<pkg>/<option>`: the package is the full package ID and the option is the segment after the last `/`. The value is the owner package's resolved configuration (entry override, then declared default, then global fallback), not a value derived in the owner's `SetOnApply`/`OnBuild`; a package-qualified global option therefore includes that package's `entries` override and can differ from the bare-name read in the reader. `target_os`/`target_triple` resolve even when no package declares them. The same accessors resolve package-qualified values in `OnConfigureDeps`; cross-package reads are not available in `OnConfig`, `OnRequire`, `OnInstall`, or `OnClean`. Unknown packages/options, type mismatches, and malformed references are build errors. `Option` is declaration-only and rejects names containing `/`.
+In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildContext`), the value accessors also accept `<pkg>:<option>`: the package is the canonical package ID before `:`, and the option is the name after `:`. The value is the owner package's resolved configuration (entry override, then `OnConfigureDeps`-derived defaults, then declared default, then global fallback), not a value derived in the owner's `SetOnApply`/`OnBuild`; a package-qualified global option therefore includes that package's `entries` override and can differ from the bare-name read in the reader. `target_os`/`target_triple` resolve even when no package declares them. The same accessors resolve package-qualified values in `OnConfigureDeps`; cross-package reads are not available in `OnConfig`, `OnRequire`, `OnInstall`, or `OnClean`. Unknown packages/options, type mismatches, and malformed references are build errors. `Option` is declaration-only and rejects names containing `/` or `:`.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -623,7 +623,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (ip *InstalledPackage) UpdateLibDir()
 
 	type InstallItem struct { Src string; Dest string }
-	type RequireInfo struct { Name string; Constraint string }
+	type RequireInfo struct { Name string }
 	type PostLinkStep struct { Tool string; Args []string }
 
 	type SourceOrigin int
@@ -655,9 +655,30 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry
 	func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntry
 	func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry
+	func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry
+	func (k *KConfigEntry) RootDir() string
+	func (k *KConfigEntry) SetPrefix(prefix string) *KConfigEntry
+	func (k *KConfigEntry) Prefix() string
+	func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry
+	func (k *KConfigEntry) SeedText() string
+	func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry
+	func (k *KConfigEntry) Env() map[string]string
+	func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry
+	func (k *KConfigEntry) HiddenSymbols() []string
+	func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry
+	func (k *KConfigEntry) ForcedValues() map[string]string
 	func (k *KConfigEntry) OnEval(fn func(map[string]string) EvalResult) *KConfigEntry
 	func (k *KConfigEntry) OnRender(fn func(map[string]string) RenderResult) *KConfigEntry
+	func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text string) RenderResult) *KConfigEntry
 	func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry
+
+	type KConfigResult struct {
+		Values   map[string]string
+		Types    map[string]KConfigType
+		Config   string
+		Autoconf string
+		Warnings []string
+	}
 
 	type KConfigTree struct { ... }
 	func NewKConfigTree() *KConfigTree

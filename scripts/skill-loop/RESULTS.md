@@ -206,3 +206,95 @@ Two more audit passes each; every finding was fixed against the code:
 
 Final behavior run: 3/3 passes, 0 violations, 44306 words. The audit loop stops
 here; `refs` and `examples` were not re-audited after the pass-6 fixes.
+
+## 2026-12-01 - Full suite (26 tasks) plus controller review
+
+First run of the complete default task list rather than the three-task M0 subset.
+The author round was limited to one (`VMAKE_SKILL_ROUNDS=1`) so the run covers one
+full baseline -> author -> re-measure cycle.
+
+| field | value |
+| --- | --- |
+| host | Deepin 25, Linux 6.18.56 x86_64, gcc 12.3.0 |
+| source | `220d004` on `master` plus uncommitted skill edits |
+| vmake | built from `./cmd/vmake` by the loop |
+| go | go1.27.2 linux/amd64 |
+| agent | opencode v2.2.6, `deepseek/deepseek-flash` |
+| tasks | all 26 default tasks |
+
+| round | passes | violations | words |
+| --- | --- | --- | --- |
+| baseline | 17/26 | 0 | 44912 |
+| round-1 | 18/26 | 0 | 45099 |
+
+Task flips baseline -> round-1: `options`, `firmware`, `packages`, and
+`factcheck-api` to PASS; `install-manifest`, `subgraph`, and `factcheck-skill` to
+FAIL. Six flips with one net pass means the +1 is single-sample noise, not a
+measured improvement. The controller accepted the candidate only after checking
+every changed claim against the code.
+
+The candidate corrected stale 1.x text to the current canonical-ID model
+(`//pkg` IDs, `<pkg>:<option>` reads, no trailing-name or short-name package
+resolution, `AddRequires` pure package IDs, `AddDeps` bare names never expand to
+packages, `RequireInfo{Name}`). Its added KConfig claims were real
+(`SetRoot`/`RootDir`, `SetPrefix`/`Prefix`, `SetSeed`/`SeedText`,
+`SetEnv`/`Env`, `SetHiddenSymbols`, `SetForcedValues`, `OnRenderText`,
+`KConfigResult`, `BuildContext.KConfigResult`). Two author-introduced errors were
+reverted during review: `prebuilt.md` claimed target `AddDeps` loads a package,
+and `config-propagate.md` claimed import ordering never matters.
+
+### Detail audit rounds
+
+Each round is `VMAKE_SKILL_ROUNDS=0` over a task subset, run against the current
+tree after the previous fixes. Counts are the tasks that passed.
+
+| round | tasks | result |
+| --- | --- | --- |
+| 1 | `factcheck-skill -api -refs -examples buildscope install-manifest` | 3/6: `refs`, `api`, `buildscope`, `install-manifest` PASS; `skill` 4 findings; `refs` 3; `examples` agent crashed |
+| 2 | `factcheck-skill -refs -examples` | 1/3: `refs` PASS; `skill` 2; `examples` 3 |
+| 3 | `factcheck-skill -examples` | 0/2: `skill` 1; `examples` 5 |
+| 4 | `factcheck-skill -examples` | 0/2: `skill` 2; `examples` 4 |
+| 5 | `factcheck-skill -examples` | 1/2: `examples` PASS; `skill` 3 |
+
+Findings that survived verification were fixed against the code:
+
+- `SKILL.md`: BuildKey includes the linked source path; `dev_roots` fallback;
+  `lockfileVersion` (not `version`) and omitted empty version; `deps pin <pkg>`;
+  `OnConfigureDeps` runs before and after `FilterDeps`, top-down; cross-package
+  read precedence includes `OnConfigureDeps` defaults; `check-symbols` keeps
+  running after a blocked declaration write; registry packages are `SetGit`
+  sources with a `.vmake_deps/<repo>/<pkg>/src` tree; global-option auto-export
+  skips `mode`/`toolchain`/`target_os`/`target_triple` unless `SetMacroName`.
+- `dirs.md` / `inspect.md`: linked local `SetGit` keeps `SourceDir()` and removes
+  the `src` symlink; linked native/registry packages use the link path; a
+  directly linked own-Git native member needs no nested tree; `srcDir` is
+  `SourceTree()`, not `p.SrcDir()`; linked registry `packageDir` is the link
+  path; linked native members are exempt from the nested-tree readiness rule.
+- `toolchains.md`: only `cc`/`cxx` are version-probed; the hash covers
+  `cc/cxx/ar/objcopy/size/objdump/nm/strip`, not `ld`/`ranlib`.
+- Examples: upward search requires `vmake.json` or `build.go` (a `.vmake`-only
+  ancestor does not count); canonical IDs in cross-package reads; `roots` in the
+  config schema; `prebuilt` link records compare outputs by size/mtime/mode;
+  defines and `autoconf.h` have different import-ordering behavior; `pkg link`
+  source placement; native member `SetGit` support.
+
+### Harness defects found
+
+- `judge-buildscope.md` required `SetRoot(true)`, which `vmake doctor` reports as
+  removed in VMake 2.0. The rubric now requires the removal and the
+  `"root"`/`"roots"` declaration instead. `install-manifest` then passed.
+- `judge-install-manifest.md` required a real 64-character `sha256`, which can
+  only be satisfied by inventing a digest. It now accepts a marked placeholder
+  with the statement that the archive digest must replace it. `install-manifest`
+  then passed.
+- Factcheck rounds are not idempotent: the same task returns different finding
+  sets on successive runs (`refs` passed twice, then was not re-run; `examples`
+  reported 5, 3, 5, 4 findings, then PASS). A single audit result is not a stable
+  reward signal; detail audits need repeated runs or a pinned auditor session.
+
+### Coverage
+
+`firmware` exercises only the KConfig preset/`EnsureConfig` path. The editor tree
+(`SetTree`/`OnEval`/`OnRender`/`OnLoad`), the built-in resolver (`SetRoot` and
+friends), and `KConfigResult` have API signatures in `references/api.md` but no
+behavior task; `COVERAGE.md` now marks that section `partial` and lists the gap.

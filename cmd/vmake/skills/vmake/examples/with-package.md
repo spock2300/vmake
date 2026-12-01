@@ -61,7 +61,7 @@ vmake repo trust official
 
 ## How It Works
 
-1. **Phase 1 (OnRequire)**: `AddRequires` registers `"official/zlib >=1.2"` for graph discovery. Top-level packages (registry and native) are resolved eagerly; native sub-packages load only when depended on.
+1. **Phase 1 (OnRequire)**: `AddRequires` registers `"official/zlib"` (a pure package ID; the `>=1.2` constraint lives in `vmake.json` `sources`) for graph discovery. Top-level packages (registry and native) are resolved eagerly; native sub-packages load only when depended on.
 2. **Phase 2 (OnConfig)**: Build options are defined and resolved via `OnConfig` callbacks.
 3. **Phase 3 (FilterDeps)**: After config is resolved, `OnRequire` runs **again** with this package's `entries.<pkg>.options` values plus resolved global option values, recomputing the dependency list. This enables option-conditional dependencies.
 4. **Phase 4 (OnBuild)**: Targets create the build-graph edge with `AddDeps("official/zlib")` or `UseRequires()`; `AddRequires` alone does not create the target edge. The scheduler links the library and propagates public includes automatically.
@@ -77,9 +77,9 @@ vmake repo trust official
 | `~1.2.0` | Pessimistic (>=1.2.0, <1.3.0) |
 | `=1.2.0` | Exact match |
 
-Constraints are parsed by `ParseConstraint` in `pkg/api/semver.go`: **one operator plus one version**, where missing minor/patch components default to 0 (`1.2` parses as `1.2.0`). Compound ranges such as `>=1.2 <2.0` are not supported — split them into separate `AddRequires` calls for the same package if needed. A version given without an operator (`"official/zlib 1.2"`) is treated as `>=1.2`; a requirement with no version at all (`"official/zlib"`) is treated as `>=0.0.0`, so any stable version matches and no major lock applies. Prereleases still need a pinned prerelease, as described below.
+Constraints are parsed by `ParseConstraint` in `pkg/api/semver.go`: **one operator plus one version**, where missing minor/patch components default to 0 (`1.2` parses as `1.2.0`). Compound ranges such as `>=1.2 <2.0` are not supported — use one constraint per `vmake.json` entry. Constraints belong in `vmake.json` (`modules`/`sources`), never in `AddRequires`: adding a version there fails as an invalid package reference. A bare version in a constraint is `>=`; exact selection requires `=`. Prereleases still need a pinned prerelease, as described below.
 
-The **highest satisfying version** is selected. For package-declared version maps, all constraints must match (`SelectVersionMulti`). Native tag selection uses the first constraint to choose a tag and validates the remaining constraints against that choice, so a lower tag that satisfies the intersection can still be rejected. Prereleases are excluded unless a constraint pins that same `major.minor.patch` prerelease — a `>=1.2.0-rc1` constraint admits `1.2.0-rc2`, but not `1.2.1-rc1`.
+The **highest satisfying version** is selected. For package-declared version maps, all constraints must match (`SelectVersionMulti`). Native tag selection also evaluates every constraint and picks the highest satisfying tag, so a lower tag that satisfies the intersection is not rejected in favor of an earlier constraint. Prereleases are excluded unless a constraint pins that same `major.minor.patch` prerelease — a `>=1.2.0-rc1` constraint admits `1.2.0-rc2`, but not `1.2.1-rc1`.
 
 Project-wide version or commit pins in `.vmake/project.json` (`pins.<pkg>`, set via `vmake deps pin <pkg>@<ver|commit>`) take precedence over latest matching tags and are shared across all project configurations. `.vmake/vmake.lock` records the resolved versions and commits and survives until `vmake deps update`.
 
@@ -190,7 +190,7 @@ Keep `OnRequire` and target dependencies consistent.
 - Registry clone: `~/.vmake/repos/<repo>/`; trust: `~/.vmake/trust.json` (repository-identity records)
 - Shared object cache + locks: `~/.vmake/cache/git/<urlhash>.git/` (content-addressed, one bare repo per upstream URL) and `~/.vmake/cache/_locks/` (`VMAKE_CACHE` overrides the cache root; `VMAKE_GIT_CACHE=off` disables the cache)
 - Working tree and outputs: `.vmake_deps/<repo>/<pkg>/{src,out/<memberDir>/<keyDir>}` (shallow depth-1 tree)
-- Pins: `.vmake/vmake.lock`
+- Pins: `.vmake/project.json` (`pins`; `.vmake/vmake.lock` records the resolved versions and commits)
 
 ## Key Points
 
@@ -200,7 +200,7 @@ Keep `OnRequire` and target dependencies consistent.
 - `OnRequire` runs twice: first with nil config (Phase 1), then with this package's entry option values plus resolved global option values (Phase 3 `FilterDeps`)
 - Option-conditional deps work because FilterDeps has resolved package entry values
 - `AddDeps` uses the final dependency list from `FilterDeps`; a pruned package referenced by `AddDeps` fails at build-graph time
-- Remote packages are resolved from `.vmake/vmake.lock` pins (run `vmake deps update` to re-resolve)
+- Remote packages are resolved from `.vmake/vmake.lock` entries, with project pins in `.vmake/project.json` taking precedence (run `vmake deps update` to re-resolve)
 - Native sub-packages load lazily and use full `parent/sub` names; registry wrappers have none
 
 ## Running / Verifying

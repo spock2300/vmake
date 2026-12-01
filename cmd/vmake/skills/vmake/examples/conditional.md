@@ -4,7 +4,7 @@ Comprehensive demonstration of conditional expressions: bool toggles, platform s
 
 ## Prerequisites
 
-- VMake installed with a host C toolchain (`gcc`/`g++` on Linux, `cc`/`c++` on macOS); run from the project directory (VMake searches upward for `build.go` or `.vmake/`).
+- VMake installed with a host C toolchain (`gcc`/`g++` on Linux, `cc`/`c++` on macOS); run from the project directory (VMake searches upward for `vmake.json` or `build.go`; a `.vmake/`-only directory counts only when it is the starting directory).
 
 ## build.go
 
@@ -94,9 +94,9 @@ func Main(p *api.Package) {
 vmake config
 # Enable debug, set platform to windows
 
-# Or non-interactively: the package prefix may be a full package name or a
-# unique trailing path segment; it is required for non-global options
-vmake config --set myproject/debug=true --set myproject/platform=windows
+# Or non-interactively: the package prefix must be a canonical package ID
+# ("//" for the root); it is required for non-global options
+vmake config --set //:debug=true --set //:platform=windows
 
 vmake build --mode debug
 # Compiles with -g -O0 -DDEBUG_MODE -DWINDOWS (mode flags are appended after target flags)

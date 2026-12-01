@@ -176,8 +176,9 @@ myproject/
 ## Running
 
 ```bash
-# shared_lib is a package-local option: prefix it with the package name (the build.go directory)
-vmake config --set myproject/shared_lib=true
+# shared_lib is a package-local option: prefix it with the canonical package ID
+# ("//" for the root package)
+vmake config --set //:shared_lib=true
 
 vmake build
 # -> build/<keyDir>/myapp

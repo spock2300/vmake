@@ -7,7 +7,7 @@ Pick the right one based on **macro naming** and **scope**.
 
 - Go 1.26+ and a vmake binary built from the repository root: `CGO_ENABLED=0 go build -o vmake ./cmd/vmake`
 - A working C compiler for the `host` toolchain
-- Run commands from the project directory that contains `build.go` (local package name = directory name)
+- Run commands from the project directory that contains `build.go` (the root package ID is `//`, not the directory name)
 
 ## Decision Table
 
@@ -202,7 +202,7 @@ All accessors (`Bool`, `Int`, `String`, `BoolStr`, `When`, `WhenNot`, `WhenAny`,
 |---|---|
 | `OnConfig` | Declared `SetDefault` values plus earlier `SetConfigValue` results only. Values saved in the active configuration (`configs/default.json` by default) are NOT loaded yet |
 | `SetOnApply` | The resolved value for that option (saved config value, else default); `OptionInt` is normalized to `int`, other types are passed through |
-| `OnBuild` / `OnInstall` / `OnClean` | Full resolved values: saved config + defaults + built-in/global options. `OnBuild` and `OnConfigureDeps` additionally accept `<pkg>/<option>` cross-package reads |
+| `OnBuild` / `OnInstall` / `OnClean` | Full resolved values: saved config + defaults + built-in/global options. `OnBuild` and `OnConfigureDeps` additionally accept `<pkg>:<option>` cross-package reads |
 | `OnRequire` | Pass 1 (discovery): none; only `When`/`WhenNot`/`WhenAny`/`If`/`Select` are allowed. Pass 2 (`FilterDeps`): this package's `entries.<pkg>.options` values plus resolved global option values; direct reads of those values are allowed |
 
 ```go
@@ -210,13 +210,13 @@ ctx.Bool("debug")           // bool → bool (OptionBool only — accessor must 
 ctx.Int("tick_hz")          // int → int (OptionInt only)
 ctx.String("platform")      // string → string (OptionString/OptionChoice only)
 ctx.BoolStr("debug")        // bool → "ON" / "OFF"
-ctx.Bool("firmware/graphics_accel") // OnBuild/OnConfigureDeps: another package's resolved package-local option
+ctx.Bool("//firmware:graphics_accel") // OnBuild/OnConfigureDeps: another package's resolved package-local option
 ctx.When("x", "val")        // true iff option "x" == "val" (works in OnRequire too)
 ctx.WhenNot("x", "val")     // true iff option "x" != "val" (works in OnRequire too)
 ctx.WhenAny("x", "a", "b")  // true iff option "x" is "a" or "b" (works in OnRequire too)
 ```
 
-Global options (`chip`, `toolchain`, custom `GlobalOption`s) are normally read by bare name. A package-qualified global read (`owner/chip`) resolves the owner's effective value, including that package's `entries.<pkg>.options` override, so it can differ from the bare-name read.
+Global options (`chip`, `toolchain`, custom `GlobalOption`s) are normally read by bare name. A package-qualified global read uses the canonical package ID (`//owner:chip`, or `<repo>/<pkg>:chip`) and resolves the owner's effective value, including that package's `entries.<pkg>.options` override, so it can differ from the bare-name read.
 
 In `OnConfig`, options must already be declared (`ctx.Option(...)`) in that same callback before they can be read. Do not branch on user configuration there — move that logic to `OnBuild`, `OnInstall`, `OnClean`, or `SetOnApply`.
 
@@ -224,7 +224,7 @@ Newly registered options that haven't been written to the active configuration y
 
 ## Running / Verifying
 
-Minimal project (the local root package name is the directory name, here `myapp`):
+Minimal project (the root `build.go` package has canonical ID `//`; the directory name is not a package ID):
 
 `myapp/build.go`:
 
@@ -266,7 +266,7 @@ int main(void) {
 
 ```bash
 cd myapp
-vmake config --set myapp/debug=true   # local option: <package>/<option>; global options use --set debug=true (no prefix)
+vmake config --set //:debug=true     # local option: <pkg>:<option>; global options use --set debug=true (no prefix)
 vmake build --install
 ./install/bin/app                     # expected: debug build
 ```

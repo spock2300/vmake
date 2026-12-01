@@ -261,13 +261,13 @@ p.OnBuild(func(ctx *api.BuildContext) {
 ## Key Points
 
 - `p.Run` / `p.Make` default to the package's `BuildDir`; CMake helpers manage `CMakeBuildDir()` across all three stages
-- `p.SrcDir()` — the downloaded source tree (use this for source files, config headers, patching); equals `SourceDir()/src` for local `SetGit` packages and `SourceDir()` for registry packages
+- `p.SrcDir()` — the downloaded source tree (use this for source files, config headers, patching); equals `SourceDir()/src` for local `SetGit` packages (or the link path while `pkg link` is active) and `SourceDir()` for registry packages
 - `p.SourceDir()` — package root; remote packages receive their writable working tree under `.vmake_deps/`
 - `p.BuildDir()` — scratch directory for intermediate files
 - `p.InstallDir()` — installation prefix for **remote** packages; it is empty for local packages, so `PREFIX=p.InstallDir()` / `--prefix` only works in remote wrappers (a custom `SetCMakeInstallDir` must still publish results into `InstallDir()`)
 - `p.CMakeBuildDir()` / `p.CMakeInstallDir()` — actual CMake build tree and installation prefix
 - Void callbacks run once per vmake invocation even with a nonempty `InstallDir`; Make/CMake performs incremental checks
-- `OnPackage` with `SetGit`/`AddVersion` works for registry packages and for local packages that wrap a downloaded library. Native remote repos must NOT use them — their version comes from git tags and the resolver wires the checkout itself
+- `OnPackage` with `SetGit`/`AddVersion` works for registry packages, for local packages that wrap a downloaded library, and for a native member package that wraps its own upstream repository (materialized under `third_party/<memberDir>/src`). The native container's own tree must NOT use them — its version comes from git tags and the resolver wires the checkout itself
 - Path prefixes differ: local `SetGit` packages need `"src/"` prefixes for `AddFiles`/`AddIncludes`/`AddPublicIncludes` (sources live in `SourceDir()/src`); registry packages resolve from the checkout root with no prefix — see `references/dirs.md`
 - Local packages can also use `OnPackage` for metadata (`SetDescription`, `SetLicense`, `SetHomepage`) — it runs for all packages
 

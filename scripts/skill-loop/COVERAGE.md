@@ -48,7 +48,7 @@ audit; the factcheck tasks keep it repeatable.
 | Default Build Flags | mode, buildkey | partial |
 | Cross-Compiling | compiler, platform, firmware | behavior |
 | RTOS / Embedded | firmware | behavior |
-| KConfig Preset Management | firmware | behavior |
+| KConfig Preset Management | firmware (preset/`EnsureConfig` path only) | partial |
 | Install | install | behavior |
 | OnInstall Lifecycle | install | behavior |
 | Multi-File Build Scripts | TestSkillGoBlocksParse, TestSkillMethodReferences | static |
@@ -104,6 +104,10 @@ These are not covered behaviorally yet:
 - Multi-module workspace roots, local package dependency graphs, and `SetRoot`.
 - `AddPatches`/`SetPatches` source patching, including the `[]string` spread
   gotcha.
+- KConfig editor modes (`SetTree`/`OnEval`/`OnRender`/`OnLoad`), the built-in
+  resolver (`SetRoot` and friends), and `KConfigResult`: `references/api.md`
+  lists the surface, but no behavior task exercises it. `firmware` covers only
+  the preset/`EnsureConfig` path.
 - Full lifecycle callback ordering across `OnPackage`/`OnConfig`/`OnBuild`/
   `OnInstall`/`OnClean`.
 - Actual `check-symbols`, manifest, cache, and lockfile command behavior.

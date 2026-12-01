@@ -95,8 +95,8 @@ Failure (no `data`, exit 1):
   declaration failure.
 - `VMAKE_W_SOURCE_MISSING` — warning: a needed package's expected source tree
   is missing or empty. `message` names the package and the URL/version to fetch
-  when known (a native member with its own repository currently reports the
-  parent source); `package` carries the package name. `status` stays `"ok"` and exit
+  when known (a native member with its own repository reports its own repository
+  URL/version); `package` carries the package name. `status` stays `"ok"` and exit
   is 0. Inspect checks the tree without fetching, linking, or writing
   `.vmake_deps`, though native remote resolution during `Require` may still
   materialize a tree. Local `SetGit` packages use `<package>/src`, remote
@@ -186,7 +186,7 @@ Each `packages` entry has `name`, `kind` (`local`/`native`/`registry`; a `local`
 package is spelled `git` under `vmake deps status --json`),
 `needed`, `sourcePresent`, `deps`, optional remote
 `repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir`,
-`packageDir` (`SourceDir()`: directory containing `build.go` for local/native packages, or `<deps>/<repo>/<pkg>/src` for registry packages), `srcDir` (materialized or linked source tree backing `p.SrcDir()`),
+`packageDir` (`SourceDir()`: directory containing `build.go` for local/native packages, `<deps>/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree, `PackageSource.SourceTree()`; a local package's `SetSrcDir` does not change it),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
 `0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), `optionDefs`
 (object keyed by option name with `{type, default?, description?,
@@ -202,9 +202,9 @@ a first build or after `clean`). Both fields are omitted when the layout cannot 
 remote package's expected source tree is absent, or a remote package's
 version/commit cannot be resolved (no lock/pin/native decision, or an empty
 commit) even though `sourcePresent` is true. A native member with its own
-repository is the exception: readiness checks the member directory, so both
-fields can be present while `sourcePresent` is false because the nested `src` is
-missing.
+repository also requires its nested source tree to exist and expose a commit,
+unless it is linked directly (`pkg link`), where the link commit supplies the
+key; otherwise both fields are omitted.
 
 Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `void`), `default`, `test`, declared `files`/`excludedFiles`/`includes`/
@@ -239,11 +239,7 @@ exists.
 only; nothing is persisted. Unknown packages/options, wrong types, and invalid
 choices exit 1 with `VMAKE_E_OPTION`.
 
-`[package]` may be a canonical package ID (`//`, `//app`, `vendor/sdk/kernel`)
-or a trailing path segment that is unique among resolved packages (for example
-`kernel:debug` for `vendor/sdk/kernel`). The same rule applies to
-`vmake config --set` and every other command that accepts `--set`; an ambiguous
-segment is rejected as an unknown package.
+`[package]` must be a canonical package ID (`//`, `//app`, `vendor/sdk/kernel`); a trailing path segment is not resolved, even when unique. The same rule applies to `vmake config --set` and every other command that accepts `--set`; an unknown package is rejected.
 
 The value is coerced with the option's declared type during the single
 resolution pass once `OnConfig` declarations are collected, matching

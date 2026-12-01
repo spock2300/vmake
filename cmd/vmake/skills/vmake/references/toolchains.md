@@ -38,8 +38,11 @@ toolchain override does not.
 project/chip default may differ; `vmake config` shows it. `vmake build`
 auto-installs a registered manifest toolchain on first use, while `inspect` and
 `clean` never install: they resolve installed tools (PATH fallback for relative
-names) and also probe each tool's version and file hash, failing when either
-step fails; `clean --all` bypasses inspection and toolchain resolution entirely.
+names) and fingerprint them, failing when a required tool cannot be resolved or
+fingerprinted. Only `cc`/`cxx` are version-probed; the file hash covers `cc`,
+`cxx`, `ar`, `objcopy`, `size`, `objdump`, `nm`, and `strip`, while `ld`/`ranlib`
+are validated but not probed or hashed. `clean --all` bypasses inspection and
+toolchain resolution entirely.
 `deps update` does not resolve the toolchain; `deps graph`, `deps why`, and
 `deps check` resolve it like `inspect`. `vmake doctor`
 resolves the active chip profile's `PreferredToolchain` when `toolchain` is

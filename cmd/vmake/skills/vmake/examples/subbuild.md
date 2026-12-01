@@ -58,7 +58,7 @@ The sub-graph reads its toolchain from `vmake config`:
 ```json
 {
   "entries": {
-    "tools": {
+    "//tools": {
       "options": {
         "toolchain": "host"
       }
@@ -95,11 +95,11 @@ myproject/
 ```
 Phase 1-3: Main build.go
     │
-    ├── BuildSubGraph("tools")
+    ├── BuildSubGraph("//tools")
     │       └── runs tools' OnBuild and builds its targets synchronously
     │       └── builds tools/build/<keyDir>/codegen with tools' toolchain
     │
-    ├── DepOutput("tools:codegen")
+    ├── DepOutput("//tools:codegen")
     │       └── Returns path: tools/build/<keyDir>/codegen
     │
     ├── Exec(path, "output/generated.h")
@@ -115,7 +115,7 @@ Phase 1-3: Main build.go
 - The sub-graph package must be in the needed/required set: declare `p.AddRequires("//tools")` (or `ctx.AddRequires("//tools")` in `OnRequire`). Requesting a package outside the needed set fails with "not found in required packages".
 - Call `BuildSubGraph` from `OnBuild` only. It runs before the next statement and is rejected while a target callback (`SetBuildFunc`) is executing ("not allowed while target ... is running"); a recursive request for a sub-graph that is still being built is rejected too.
 - Toolchain is read from the package's config entry (or global default). A later request for the same sub-graph package with an incompatible toolchain/option scope fails with an "incompatible build configuration" error (the exact text depends on whether the package binding or the request signature changed).
-- `DepOutput("tools:codegen")` returns the deterministic output path; `DepBuildDir("tools:codegen")` returns the directory containing that output (useful for locating generated headers or other build artifacts).
+- `DepOutput("//tools:codegen")` returns the deterministic output path; `DepBuildDir("//tools:codegen")` returns the directory containing that output (useful for locating generated headers or other build artifacts).
 - Targets declared by the sub-graph remain in the shared target table, so the main graph can still reference them (see "Linking Sub-Graph Libraries").
 - `ctx.Exec` runs with the process working directory set to the executing package's `SourceDir()`. Relative arguments such as `output/generated.h` land in the project root when the **root** package runs it, but in `tools/` when the `tools` package's own `OnBuild` runs the same call. Use `ctx.DepBuildDir(...)` or absolute paths when a file must be shared between packages.
 - `ctx.Exec` outputs have no incremental declaration: every `vmake build` invocation runs the command again, even when nothing changed. Make the tool itself incremental/idempotent, or use declared generation (for example `AddBinHeader`) where applicable.
@@ -134,13 +134,13 @@ Fixture `test_data/07_subbuild_codegen` is this exact example (`tools/build.go` 
 
 ## Linking Sub-Graph Libraries
 
-When a sub-graph produces a **static library**, `AddDeps("sublib:sublib")` now resolves: sub-graph targets stay registered in the shared target table, so the main graph accepts the edge and links the archive through normal dependency resolution. The recommended **toolchain-decoupled** pattern is still to pass the full artifact path with `AddLdFlags`:
+When a sub-graph produces a **static library**, `AddDeps("//sublib:sublib")` now resolves: sub-graph targets stay registered in the shared target table, so the main graph accepts the edge and links the archive through normal dependency resolution. The recommended **toolchain-decoupled** pattern is still to pass the full artifact path with `AddLdFlags`:
 
 ```go
 p.OnBuild(func(ctx *api.BuildContext) {
-    ctx.BuildSubGraph("sublib")
+    ctx.BuildSubGraph("//sublib")
 
-    sublibPath := ctx.DepOutput("sublib:sublib")
+    sublibPath := ctx.DepOutput("//sublib:sublib")
 
     ctx.Target("app").
         SetKind(api.TargetBinary).
@@ -149,7 +149,7 @@ p.OnBuild(func(ctx *api.BuildContext) {
 })
 ```
 
-`DepOutput("sublib:sublib")` returns the path to `libsublib.a`. Adding it via `AddLdFlags` passes the full `.a` path directly to the linker without asking the main graph to resolve the sub-graph package's toolchain; with `AddDeps` make sure the package's `ctx.ToolchainOption()` selects the same toolchain that produced the artifact.
+`DepOutput("//sublib:sublib")` returns the path to `libsublib.a`. Adding it via `AddLdFlags` passes the full `.a` path directly to the linker without asking the main graph to resolve the sub-graph package's toolchain; with `AddDeps` make sure the package's `ctx.ToolchainOption()` selects the same toolchain that produced the artifact.
 
 Fixtures `test_data/15_subgraph_siblings` and `test_data/16_subgraph_cross_tc` use this pattern: 15 nests `t15gen` inside `t15lib`; 16 exposes `ctx.ToolchainOption()` for the sub-graph package, though its committed default is still `host`.
 
@@ -160,24 +160,24 @@ A sub-graph can itself call `BuildSubGraph` — `DepOutput` resolves against the
 ```go
 // tools/build.go — sub-graph package
 p.OnBuild(func(ctx *api.BuildContext) {
-    ctx.BuildSubGraph("codegen")                      // nested subgraph
-    ctx.Exec(ctx.DepOutput("codegen:gen"), "output/ids.h")  // resolves correctly
+    ctx.BuildSubGraph("//codegen")                      // nested subgraph
+    ctx.Exec(ctx.DepOutput("//codegen:gen"), "output/ids.h")  // resolves correctly
 
     ctx.Target("sublib").SetKind(api.TargetStatic).AddFiles("lib.c")
 })
 
 // build.go — root package
 p.OnBuild(func(ctx *api.BuildContext) {
-    ctx.BuildSubGraph("tools")
+    ctx.BuildSubGraph("//tools")
 
-    libPath := ctx.DepOutput("tools:sublib")  // resolves through nested subgraph
+    libPath := ctx.DepOutput("//tools:sublib")  // resolves through nested subgraph
 
     ctx.Target("app").SetKind(api.TargetBinary).
         AddFiles("src/*.c").AddLdFlags(libPath)
 })
 ```
 
-`DepOutput` looks the package up in the target table populated by each package's `OnBuild`, and every sub-graph package's targets stay in that table while callbacks run. Nested refs like `codegen:gen` and `tools:sublib` therefore resolve regardless of depth. Each nested `BuildSubGraph` still requires its package to be part of the needed set and runs synchronously inside the enclosing call.
+`DepOutput` looks the package up in the target table populated by each package's `OnBuild`, and every sub-graph package's targets stay in that table while callbacks run. Nested canonical refs like `//codegen:gen` and `//tools:sublib` therefore resolve regardless of depth. Each nested `BuildSubGraph` still requires its package to be part of the needed set and runs synchronously inside the enclosing call.
 
 ## See Also
 
