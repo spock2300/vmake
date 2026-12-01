@@ -26,7 +26,7 @@ type BuildResult struct {
 	GlobalValues     map[string]any
 	TcName           string
 	TargetOS         string
-	Mode             string
+	Axes             api.BuildAxes
 	InstalledPkgs    map[string]*api.InstalledPackage
 	BuildCtxs        map[string]*api.BuildContext
 	TargetPlacements map[string]build.ArtifactPlacement
@@ -219,7 +219,7 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 		Graph:        graph,
 		Toolchain:    rc.cfg.Tc,
 		Platform:     rc.cfg.Platform,
-		Mode:         rc.cfg.Mode,
+		Axes:         rc.cfg.Axes,
 		IncludeTests: rc.opts.IncludeTests,
 		Explain:      rc.opts.Explain,
 	}
@@ -251,7 +251,7 @@ func executePlan(rc *runContext, cfg *configStage, src *sourceStage, decl *decla
 		GlobalValues:     maps.Clone(rc.cfg.GlobalValues),
 		TcName:           rc.cfg.TcName,
 		TargetOS:         rc.cfg.Platform.OSOrHost(),
-		Mode:             rc.cfg.Mode,
+		Axes:             rc.cfg.Axes,
 		InstalledPkgs:    src.installedPkgs(),
 		BuildCtxs:        decl.buildCtxs,
 		TargetPlacements: rc.session.TargetPlacements(),

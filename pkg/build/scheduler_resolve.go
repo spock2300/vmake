@@ -139,7 +139,7 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	}
 	buildDir := pkgInfo.EffectiveBuildDir()
 
-	modeFlags, modeDefines := api.GetModeFlags(s.mode)
+	axesFlags, axesDefines := api.BuildAxesFlags(s.axes)
 	var visibilityCFlags, visibilityCxxFlags []string
 	if pkg := s.packages[node.PkgName]; pkg != nil {
 		visibilityCFlags, visibilityCxxFlags = pkg.VisibilityFlags()
@@ -154,11 +154,11 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 		AllLinks:    append([]string{}, node.Target.Links()...),
 	}
 
-	resolved.AllCFlags = append(resolved.AllCFlags, modeFlags...)
+	resolved.AllCFlags = append(resolved.AllCFlags, axesFlags...)
 	resolved.AllCFlags = append(resolved.AllCFlags, s.globalCFlags...)
-	resolved.AllCxxFlags = append(resolved.AllCxxFlags, modeFlags...)
+	resolved.AllCxxFlags = append(resolved.AllCxxFlags, axesFlags...)
 	resolved.AllCxxFlags = append(resolved.AllCxxFlags, s.globalCxxFlags...)
-	resolved.AllDefines = append(resolved.AllDefines, modeDefines...)
+	resolved.AllDefines = append(resolved.AllDefines, axesDefines...)
 	resolved.AllLdFlags = append(resolved.AllLdFlags, s.globalLdFlags...)
 	resolved.AllLinks = append(resolved.AllLinks, s.globalLinks...)
 

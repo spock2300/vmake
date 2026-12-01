@@ -38,9 +38,7 @@ func resolveBuildConfig(ctx *RuntimeContext, validate bool) (*buildConfig, error
 }
 
 func makeBuildConfig(ctx *RuntimeContext, tc *toolchain.Toolchain, tcName string) *buildConfig {
-	mode := ResolveMode(ctx.Config, ctx.ModeOverride)
 	globalValues := ProjectGlobalValues(ctx)
-	globalValues[api.ModeOptionName] = mode
 	globalValues[api.ToolchainOptionName] = tcName
 	platformValues := maps.Clone(globalValues)
 	if ctx.chipProfile.Name != "" && chipTargetsApply(ctx.chipProfile, tcName) {
@@ -49,7 +47,7 @@ func makeBuildConfig(ctx *RuntimeContext, tc *toolchain.Toolchain, tcName string
 	fillTargetDefaults(platformValues, tc.TargetOS, tc.TargetTriple)
 
 	return &buildConfig{
-		Mode:         mode,
+		Axes:         api.ResolveBuildAxes(globalValues),
 		TcName:       tcName,
 		Tc:           tc,
 		Platform:     platformFromValues(platformValues),

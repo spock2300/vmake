@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/catalog"
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/repo"
@@ -182,10 +181,6 @@ func completeToolchain(cmd *cobra.Command, args []string, toComplete string) ([]
 		return nil, cobra.ShellCompDirectiveError
 	}
 	return completeMapKeys(tcs)
-}
-
-func completeMode(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	return completeSlice(api.BuiltInGlobalOptions[api.ModeOptionName].Values())
 }
 
 func completeInstallType(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

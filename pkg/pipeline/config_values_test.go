@@ -46,7 +46,7 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 			t.Errorf("%s = %#v, want %#v", name, got, want)
 		}
 	}
-	for _, name := range []string{api.TargetOSOptionName, api.TargetTripleOptionName, "derived", api.ModeOptionName} {
+	for _, name := range []string{api.TargetOSOptionName, api.TargetTripleOptionName, "derived", api.OptimizationOptionName, api.DebugInfoOptionName, api.AssertionsOptionName} {
 		if _, exists := values[name]; exists {
 			t.Errorf("display projection included non-declared %s", name)
 		}
@@ -59,9 +59,6 @@ func TestApplyGlobalValuesUsesChipTargetDefaults(t *testing.T) {
 		chipProfile: api.ChipProfile{Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"},
 	}
 	values := applyGlobalValues(ctx, nil)
-	if got := values[api.ModeOptionName]; got != api.ModeDebug {
-		t.Errorf("mode = %v, want %s", got, api.ModeDebug)
-	}
 	if got := values[api.TargetOSOptionName]; got != "none" {
 		t.Errorf("target_os = %v, want none", got)
 	}
@@ -79,11 +76,11 @@ func TestOnApplySeesResolvedValues(t *testing.T) {
 		api.NewPackage().SetName("//app"))
 	r.Graph().Packages["//app"] = node
 
-	var seenMode, seenToolchain, seenOS, seenTriple string
+	var seenOptimization, seenToolchain, seenOS, seenTriple string
 	node.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("probe").SetType(api.OptionString).SetDefault("").
 			SetOnApply(func(applyCtx *api.ConfigContext, _ any) {
-				seenMode = applyCtx.String(api.ModeOptionName)
+				seenOptimization = applyCtx.String(api.OptimizationOptionName)
 				seenToolchain = applyCtx.String(api.ToolchainOptionName)
 				seenOS = applyCtx.String(api.TargetOSOptionName)
 				seenTriple = applyCtx.String(api.TargetTripleOptionName)
@@ -100,8 +97,8 @@ func TestOnApplySeesResolvedValues(t *testing.T) {
 	if err := runConfigPhase(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if seenMode != api.ModeDebug {
-		t.Errorf("OnApply mode = %q, want %q", seenMode, api.ModeDebug)
+	if seenOptimization != "0" {
+		t.Errorf("OnApply optimization = %q, want 0", seenOptimization)
 	}
 	if want := ResolveToolchainName(cfg, "", ""); seenToolchain != want {
 		t.Errorf("OnApply toolchain = %q, want %q", seenToolchain, want)

@@ -9,7 +9,7 @@ import (
 
 func TestResolveInitialStateDerivesChipToolchainAndDefaults(t *testing.T) {
 	options := map[string]*api.Option{
-		"mode":                  mkOpt("mode", api.OptionChoice, "debug").SetValues("debug", "release"),
+		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ChipOptionName:      mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
 	}
@@ -29,14 +29,14 @@ func TestResolveInitialStateDerivesChipToolchainAndDefaults(t *testing.T) {
 		!state.DerivedGlobals[api.TargetTripleOptionName] {
 		t.Fatalf("derived flags = %v", state.DerivedGlobals)
 	}
-	if got := state.GlobalValues["mode"]; got != "debug" {
-		t.Fatalf("mode = %v, want debug", got)
+	if got := state.GlobalValues["build_profile"]; got != "debug" {
+		t.Fatalf("build_profile = %v, want debug", got)
 	}
 }
 
 func TestResolveInitialStatePreservesExplicitToolchainAndInputMaps(t *testing.T) {
 	globalOptions := map[string]*api.Option{
-		"mode":                  mkOpt("mode", api.OptionChoice, api.ModeDebug).SetValues(api.ModeDebug, api.ModeRelease),
+		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
 	}
 	packageOptions := map[string]map[string]*api.Option{
@@ -59,8 +59,8 @@ func TestResolveInitialStatePreservesExplicitToolchainAndInputMaps(t *testing.T)
 	if state.DerivedGlobals[api.ToolchainOptionName] {
 		t.Fatal("explicit toolchain must not be marked derived")
 	}
-	if got := state.GlobalValues["mode"]; got != api.ModeDebug {
-		t.Fatalf("mode = %v, want %s", got, api.ModeDebug)
+	if got := state.GlobalValues["build_profile"]; got != "debug" {
+		t.Fatalf("build_profile = %v, want debug", got)
 	}
 	if _, ok := state.Values["app"][api.ToolchainOptionName]; ok {
 		t.Fatal("global option value must be removed from package values")

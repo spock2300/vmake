@@ -292,14 +292,14 @@ func TestBuildReportV2Success(t *testing.T) {
 	if report.Diagnostics == nil || len(report.Diagnostics) != 0 {
 		t.Fatalf("diagnostics = %#v, want []", report.Diagnostics)
 	}
-	if report.BuildID == "" || report.Root != project || report.Mode == "" || report.Toolchain == "" || len(report.Targets) == 0 {
+	if report.BuildID == "" || report.Root != project || report.Optimization == "" || report.Toolchain == "" || len(report.Targets) == 0 {
 		t.Fatalf("v1 fields lost: %+v", report)
 	}
 	if report.Command != buildreport.CommandBuild {
 		t.Fatalf("command = %q, want %q", report.Command, buildreport.CommandBuild)
 	}
-	if len(report.Global) == 0 || report.Global["mode"] != report.Mode || report.Global["toolchain"] != report.Toolchain {
-		t.Fatalf("global identity = %+v (mode %q, toolchain %q)", report.Global, report.Mode, report.Toolchain)
+	if len(report.Global) == 0 || report.Global["toolchain"] != report.Toolchain {
+		t.Fatalf("global identity = %+v (toolchain %q)", report.Global, report.Toolchain)
 	}
 	if report.Tests == nil || len(report.Tests) != 0 {
 		t.Fatalf("tests = %#v, want []", report.Tests)
@@ -338,7 +338,7 @@ func TestBuildReportV2Success(t *testing.T) {
 
 func TestBuildReportV2CompileFailure(t *testing.T) {
 	project := writeBuildReportProject(t, "int main(void) {\n\tint value = ;\n\treturn value;\n}\n")
-	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"mode":"release"}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"options":{"optimization":"2","debug_info":"off","assertions":"off"}}}`)
 	stdout, stderr, code := runBuildCommand(t, project, "build")
 	if code != 1 {
 		t.Fatalf("build exit = %d, want 1 (stdout %q, stderr %q)", code, stdout, stderr)
@@ -376,12 +376,11 @@ func TestBuildReportV2CompileFailure(t *testing.T) {
 	if summarized != report.Error || len(summarized) >= 300 {
 		t.Fatalf("final line %q != report error %q", summarized, report.Error)
 	}
-	if report.Toolchain == "" || report.Mode == "" || len(report.Global) == 0 ||
-		report.Global[api.ModeOptionName] != report.Mode || report.Global[api.ToolchainOptionName] != report.Toolchain {
-		t.Fatalf("failure identity = %+v (toolchain %q, mode %q)", report.Global, report.Toolchain, report.Mode)
+	if report.Toolchain == "" || len(report.Global) == 0 || report.Global[api.ToolchainOptionName] != report.Toolchain {
+		t.Fatalf("failure identity = %+v (toolchain %q)", report.Global, report.Toolchain)
 	}
-	if report.Mode != api.ModeRelease || report.ConfigFile != "configs/default.json" {
-		t.Fatalf("failure identity ignored the selected config: mode %q, configFile %q", report.Mode, report.ConfigFile)
+	if report.Optimization != "2" || report.DebugInfo || report.Assertions || report.ConfigFile != "configs/default.json" {
+		t.Fatalf("failure identity ignored the selected config: axes %+v, configFile %q", report, report.ConfigFile)
 	}
 	wantDatabase := filepath.Join(project, "build", "compile_commands.json")
 	if report.CompileDatabase != wantDatabase {
@@ -457,11 +456,10 @@ func TestBuildReportPartialFailureKeepsCompletedTargets(t *testing.T) {
 	if !slices.Contains(summary.ChangedFiles, "//:src/first.c") {
 		t.Fatalf("partial changed files = %v", summary.ChangedFiles)
 	}
-	if report.Toolchain == "" || report.Mode == "" || len(report.Global) == 0 ||
-		report.Global[api.ModeOptionName] != report.Mode ||
+	if report.Toolchain == "" || len(report.Global) == 0 ||
 		report.Global[api.ToolchainOptionName] != report.Toolchain ||
 		len(report.Packages) == 0 || report.Packages["//"] == nil {
-		t.Fatalf("partial identity = %+v (toolchain %q, mode %q)", report.Global, report.Toolchain, report.Mode)
+		t.Fatalf("partial identity = %+v (toolchain %q)", report.Global, report.Toolchain)
 	}
 	wantDatabase := filepath.Join(project, "build", "compile_commands.json")
 	if report.CompileDatabase != wantDatabase {
@@ -591,8 +589,8 @@ func Main(p *api.Package) {
 	if !strings.Contains(diagnostic.Message, "unknown option") || report.Error != diagnostic.Message {
 		t.Fatalf("script summary = %q / %q", report.Error, diagnostic.Message)
 	}
-	if report.Toolchain == "" || report.Mode == "" || len(report.Global) == 0 {
-		t.Fatalf("script failure identity = %+v (toolchain %q, mode %q)", report.Global, report.Toolchain, report.Mode)
+	if report.Toolchain == "" || report.Optimization == "" || len(report.Global) == 0 {
+		t.Fatalf("script failure identity = %+v (toolchain %q, optimization %q)", report.Global, report.Toolchain, report.Optimization)
 	}
 	if report.CompileDatabase != "" {
 		t.Fatalf("script failure before target execution recorded compileDatabase %q", report.CompileDatabase)
@@ -796,9 +794,9 @@ func TestBuildReportPartialFailureNeverNoOp(t *testing.T) {
 	}
 	result := &BuildResult{
 		Targets:      []build.TargetResult{},
-		GlobalValues: map[string]any{"mode": "debug", "toolchain": "host"},
+		GlobalValues: map[string]any{"optimization": "0", "toolchain": "host"},
 		TcName:       "host",
-		Mode:         "debug",
+		Axes:         api.ResolveBuildAxes(nil),
 	}
 	failure := &build.TargetError{
 		Target: "cmake-cfail:cmake_build",

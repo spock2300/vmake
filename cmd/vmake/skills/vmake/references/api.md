@@ -133,7 +133,8 @@ operations the helpers cannot express.
   `CMakeBuildDir()` / `CMakeInstallDir()` when referring to artifacts. Directory
   setters do not change `PkgDirs`; void callbacks still run once per session.
 - `SetCMakeBuildType("MinSizeRel")` changes the configuration used by all three
-  stages. Otherwise VMake debug/release/size mode chooses Debug/Release/MinSizeRel.
+  stages. Otherwise the `optimization`/`debug_info` axes choose Debug,
+  RelWithDebInfo, Release or MinSizeRel.
   Explicit `--config` on build or install overrides that invocation's configuration.
 - Use setters for build directory, install prefix, and default build type. Raw
   directory overrides, `--prefix`, `-DCMAKE_INSTALL_PREFIX`, and
@@ -387,7 +388,6 @@ All context types embed `ConfigAccessor` for option value access (see below).
 |--------|-------------|
 | `Option(name) *Option` | Get or create option |
 | `GlobalOption(name) *Option` | Get or create global option |
-| `GlobalMode() *Option` | Built-in mode option |
 | `ToolchainOption() *Option` | Toolchain choice option (auto-populated) |
 | `Toolchains() []string` | Available toolchain names |
 | `SetConfigValue(name, val) *ConfigContext` | Set config value |
@@ -549,11 +549,10 @@ Note: without `SetDefault`, the zero value applies (`false` for OptionBool, `""`
 
 	func (t OptionType) String() string // "bool", "string", "int", "choice"
 
-	const ModeOptionName      = "mode"
-	const ToolchainOptionName = "toolchain"
-	const ModeDebug           = "debug"
-	const ModeRelease         = "release"
-	const ModeSize            = "size"
+	const OptimizationOptionName = "optimization"
+	const DebugInfoOptionName    = "debug_info"
+	const AssertionsOptionName   = "assertions"
+	const ToolchainOptionName    = "toolchain"
 
 	const TargetOSOptionName     = "target_os"
 	const TargetTripleOptionName = "target_triple"
@@ -786,7 +785,10 @@ Available as `api.CopyFile`, `api.CopyDir`, etc. — useful in `SetBuildFunc` fo
 
 ### Build Mode and Defaults
 
-	func GetModeFlags(mode string) (cflags []string, defines []string) // debug: -O0 -g; release: -O2 + NDEBUG; size: -Os + NDEBUG
+	func ResolveBuildAxes(values map[string]any) BuildAxes // global axis values over the 0/on/on defaults
+	func BuildAxesFlags(axes BuildAxes) (cflags []string, defines []string) // -O<level>, -g, NDEBUG
+	func BuildAxesCMakeBuildType(axes BuildAxes) string // Debug, RelWithDebInfo, Release or MinSizeRel
+	func BuildAxesKeySignature(axes BuildAxes) string // BuildKey material: opt=0;dbg=on;assert=on
 	func DefaultBuildFlags(toolchainName, targetOS string) DefaultFlags // host-only defaults; empty for other toolchains
 
 ### Options and Dependency Refs

@@ -28,7 +28,6 @@ func ProjectGlobalValues(ctx *RuntimeContext) map[string]any {
 
 func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
 	values := ProjectGlobalValues(ctx)
-	values[api.ModeOptionName] = ResolveMode(ctx.Config, ctx.ModeOverride)
 	values[api.ToolchainOptionName] = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
 	return values
 }

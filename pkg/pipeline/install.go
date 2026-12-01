@@ -162,7 +162,6 @@ func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageN
 		Targets:       result.AllTargets[name],
 		InstallItems:  installItems,
 		BuildDir:      buildDir,
-		Mode:          result.Mode,
 		TcName:        result.TcName,
 		TargetOS:      node.Pkg.TargetOS(),
 		Placements:    placements,

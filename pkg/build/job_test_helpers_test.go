@@ -32,13 +32,13 @@ func testBuildEnv(dirs map[string]*api.PkgDirs, packages map[string]*api.Package
 	}
 }
 
-func testBuildJob(graph *BuildGraph, tc *toolchain.Toolchain, env *BuildEnv, mode string, platform api.Platform, includeTests bool) *BuildJob {
+func testBuildJob(graph *BuildGraph, tc *toolchain.Toolchain, env *BuildEnv, axes api.BuildAxes, platform api.Platform, includeTests bool) *BuildJob {
 	return &BuildJob{
 		Env:          env,
 		Graph:        graph,
 		Toolchain:    tc,
 		Platform:     platform,
-		Mode:         mode,
+		Axes:         axes,
 		IncludeTests: includeTests,
 	}
 }

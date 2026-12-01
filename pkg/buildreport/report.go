@@ -95,7 +95,9 @@ type Report struct {
 	Global          map[string]any            `json:"global"`
 	Packages        map[string]map[string]any `json:"packages"`
 	Toolchain       string                    `json:"toolchain"`
-	Mode            string                    `json:"mode"`
+	Optimization    string                    `json:"optimization"`
+	DebugInfo       bool                      `json:"debugInfo"`
+	Assertions      bool                      `json:"assertions"`
 	CompileDatabase string                    `json:"compileDatabase"`
 	Targets         []build.TargetResult      `json:"targets"`
 	Tests           []TestResult              `json:"tests"`
@@ -256,14 +258,19 @@ func reportConfigFile(root, configPath string) string {
 func (r *Report) Bind(ctx *pipeline.RuntimeContext) error {
 	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, ctx.ConfigPath), ctx.ConfigDigest
 	r.Toolchain = pipeline.ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	r.Mode = pipeline.ResolveMode(ctx.Config, ctx.ModeOverride)
 	r.Global = pipeline.ReportGlobalValues(ctx)
+	r.setBuildAxes(api.ResolveBuildAxes(r.Global))
 	return jsonio.Save(r.ReportPath(), r)
+}
+
+func (r *Report) setBuildAxes(axes api.BuildAxes) {
+	r.Optimization, r.DebugInfo, r.Assertions = axes.Optimization, axes.DebugInfo, axes.Assertions
 }
 
 func (r *Report) Partial(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult, err error) {
 	r.Global, r.Targets = result.GlobalValues, result.Targets
-	r.Toolchain, r.Mode = result.TcName, result.Mode
+	r.Toolchain = result.TcName
+	r.setBuildAxes(result.Axes)
 	if r.Global == nil {
 		r.Global = pipeline.ReportGlobalValues(ctx)
 	}
@@ -336,7 +343,8 @@ func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildRe
 		return fmt.Errorf("configuration changed during build")
 	}
 	r.Global, r.Targets = result.GlobalValues, result.Targets
-	r.Toolchain, r.Mode = result.TcName, result.Mode
+	r.Toolchain = result.TcName
+	r.setBuildAxes(result.Axes)
 	r.CompileDatabase = filepath.Join(r.Root, "build", "compile_commands.json")
 	if _, err := os.Stat(r.CompileDatabase); os.IsNotExist(err) {
 		r.CompileDatabase = ""

@@ -64,7 +64,7 @@ func TestLocalSetGitSingleTreeStableLink(t *testing.T) {
 	if err := s.selectPackageSource("//app"); err != nil {
 		t.Fatal(err)
 	}
-	s.pkgDirs["//app"] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts("cc-key", s.cfg.Mode, nil, "", s.sourceCommits["//app"]))
+	s.pkgDirs["//app"] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts("cc-key", s.cfg.axesKey(), nil, "", s.sourceCommits["//app"]))
 	if err := s.preparePackageWorkspace("//app"); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 				packageFlagsHash(s.globalFlagsHash, node),
 				s.patchHashes[name],
 			)
-			wantKey := build.BuildKey(tools.CCKey(), s.cfg.Mode, s.allPkgOptions[name], wantExtra)
+			wantKey := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[name], wantExtra)
 			if got := filepath.Base(filepath.Dir(dirs.BuildDir)); got != build.KeyDir(wantKey) {
 				t.Fatalf("member BuildDir key = %q, want %q", got, wantKey)
 			}
@@ -365,7 +365,7 @@ func TestPreparePackagesKeepsResolvedContainerCommit(t *testing.T) {
 		packageFlagsHash(s.globalFlagsHash, s.ctx.DepGraph.Packages[name]),
 		s.patchHashes[name],
 	)
-	want := build.BuildKey(tools.CCKey(), s.cfg.Mode, s.allPkgOptions[name], wantExtra)
+	want := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[name], wantExtra)
 	if got := filepath.Base(filepath.Dir(s.pkgDirs[name].BuildDir)); got != build.KeyDir(want) {
 		t.Fatalf("member BuildDir key = %q, want %q", got, want)
 	}

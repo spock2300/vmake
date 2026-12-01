@@ -60,11 +60,13 @@ func (e InstallManifestEntry) pathModuleDir(root string) (string, os.FileInfo, e
 }
 
 type InstallManifest struct {
-	VMake     string                 `json:"vmake"`
-	Toolchain string                 `json:"toolchain"`
-	Mode      string                 `json:"mode"`
-	Generated string                 `json:"generated"`
-	Packages  []InstallManifestEntry `json:"packages"`
+	VMake        string                 `json:"vmake"`
+	Toolchain    string                 `json:"toolchain"`
+	Optimization string                 `json:"optimization"`
+	DebugInfo    bool                   `json:"debugInfo"`
+	Assertions   bool                   `json:"assertions"`
+	Generated    string                 `json:"generated"`
+	Packages     []InstallManifestEntry `json:"packages"`
 }
 
 func LoadInstallManifest(path string) (*InstallManifest, error) {
@@ -225,11 +227,13 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		packages = append(packages, entry)
 	}
 	mf := InstallManifest{
-		VMake:     version.Version,
-		Toolchain: result.TcName,
-		Mode:      result.Mode,
-		Generated: time.Now().UTC().Format(time.RFC3339),
-		Packages:  packages,
+		VMake:        version.Version,
+		Toolchain:    result.TcName,
+		Optimization: result.Axes.Optimization,
+		DebugInfo:    result.Axes.DebugInfo,
+		Assertions:   result.Axes.Assertions,
+		Generated:    time.Now().UTC().Format(time.RFC3339),
+		Packages:     packages,
 	}
 	path := filepath.Join(effectivePrefix, "manifest.json")
 	return jsonio.Save(path, mf)

@@ -8,15 +8,15 @@ import (
 )
 
 func TestBuildKeyERejectsUnsupportedOptions(t *testing.T) {
-	if _, err := BuildKeyE("cc", "debug", map[string]any{"bad": make(chan int)}, ""); err == nil {
+	if _, err := BuildKeyE("cc", "opt=0;dbg=on;assert=on", map[string]any{"bad": make(chan int)}, ""); err == nil {
 		t.Fatal("BuildKeyE accepted a non-JSON option value")
 	}
 }
 
 func TestBuildKeyDeterministic(t *testing.T) {
 	opts := map[string]any{"a": 1, "b": "x"}
-	k1 := BuildKey("/usr/bin/gcc", "debug", opts, "")
-	k2 := BuildKey("/usr/bin/gcc", "debug", opts, "")
+	k1 := BuildKey("/usr/bin/gcc", "opt=0;dbg=on;assert=on", opts, "")
+	k2 := BuildKey("/usr/bin/gcc", "opt=0;dbg=on;assert=on", opts, "")
 	if k1 != k2 {
 		t.Errorf("BuildKey not deterministic: %q vs %q", k1, k2)
 	}
@@ -24,8 +24,8 @@ func TestBuildKeyDeterministic(t *testing.T) {
 
 func TestBuildKeyDiffersOnToolchain(t *testing.T) {
 	opts := map[string]any{"a": 1}
-	k1 := BuildKey("/usr/bin/gcc", "debug", opts, "")
-	k2 := BuildKey("/usr/bin/arm-gcc", "debug", opts, "")
+	k1 := BuildKey("/usr/bin/gcc", "opt=0;dbg=on;assert=on", opts, "")
+	k2 := BuildKey("/usr/bin/arm-gcc", "opt=0;dbg=on;assert=on", opts, "")
 	if k1 == k2 {
 		t.Error("BuildKey should differ when toolchain differs")
 	}
@@ -33,24 +33,24 @@ func TestBuildKeyDiffersOnToolchain(t *testing.T) {
 
 func TestBuildKeyDiffersOnMode(t *testing.T) {
 	opts := map[string]any{"a": 1}
-	k1 := BuildKey("gcc", "debug", opts, "")
-	k2 := BuildKey("gcc", "release", opts, "")
+	k1 := BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, "")
+	k2 := BuildKey("gcc", "opt=2;dbg=off;assert=off", opts, "")
 	if k1 == k2 {
 		t.Error("BuildKey should differ when mode differs")
 	}
 }
 
 func TestBuildKeyDiffersOnOptions(t *testing.T) {
-	k1 := BuildKey("gcc", "debug", map[string]any{"a": 1}, "")
-	k2 := BuildKey("gcc", "debug", map[string]any{"a": 2}, "")
+	k1 := BuildKey("gcc", "opt=0;dbg=on;assert=on", map[string]any{"a": 1}, "")
+	k2 := BuildKey("gcc", "opt=0;dbg=on;assert=on", map[string]any{"a": 2}, "")
 	if k1 == k2 {
 		t.Error("BuildKey should differ when option value differs")
 	}
 }
 
 func TestBuildKeyOrderIndependent(t *testing.T) {
-	k1 := BuildKey("gcc", "debug", map[string]any{"a": 1, "b": 2}, "")
-	k2 := BuildKey("gcc", "debug", map[string]any{"b": 2, "a": 1}, "")
+	k1 := BuildKey("gcc", "opt=0;dbg=on;assert=on", map[string]any{"a": 1, "b": 2}, "")
+	k2 := BuildKey("gcc", "opt=0;dbg=on;assert=on", map[string]any{"b": 2, "a": 1}, "")
 	if k1 != k2 {
 		t.Errorf("BuildKey should be order-independent for options: %q vs %q", k1, k2)
 	}
@@ -65,15 +65,15 @@ func TestBuildKeyEmpty(t *testing.T) {
 
 func TestBuildKeyDiffersOnExtra(t *testing.T) {
 	opts := map[string]any{"a": 1}
-	k1 := BuildKey("gcc", "debug", opts, JoinKeyExtra("1.0.0", "abc", "h1", ""))
-	k2 := BuildKey("gcc", "debug", opts, JoinKeyExtra("1.1.0", "abc", "h1", ""))
-	k3 := BuildKey("gcc", "debug", opts, JoinKeyExtra("1.0.0", "def", "h1", ""))
-	k4 := BuildKey("gcc", "debug", opts, JoinKeyExtra("1.0.0", "abc", "h2", ""))
-	k5 := BuildKey("gcc", "debug", opts, JoinKeyExtra("1.0.0", "abc", "h1", "p1"))
+	k1 := BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, JoinKeyExtra("1.0.0", "abc", "h1", ""))
+	k2 := BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, JoinKeyExtra("1.1.0", "abc", "h1", ""))
+	k3 := BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, JoinKeyExtra("1.0.0", "def", "h1", ""))
+	k4 := BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, JoinKeyExtra("1.0.0", "abc", "h2", ""))
+	k5 := BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, JoinKeyExtra("1.0.0", "abc", "h1", "p1"))
 	if k1 == k2 || k1 == k3 || k1 == k4 || k1 == k5 {
 		t.Error("BuildKey should differ when version/commit/globalFlags/patchHash differ")
 	}
-	if BuildKey("gcc", "debug", opts, "") == k1 {
+	if BuildKey("gcc", "opt=0;dbg=on;assert=on", opts, "") == k1 {
 		t.Error("BuildKey should differ between empty and non-empty extra")
 	}
 }
@@ -94,7 +94,6 @@ func TestSchedulerUsesPackageLayoutKeys(t *testing.T) {
 	s := newScheduler(schedulerConfig{
 		Toolchain: &toolchain.Toolchain{Name: "test"},
 		Layouts:   layouts,
-		Mode:      "debug",
 		Tools:     &ResolvedTools{CC: "/tool/cc", identity: "tool-content"},
 	})
 	for name, layout := range layouts {

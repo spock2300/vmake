@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "//t15gen",
@@ -36,7 +38,7 @@
     {
       "path": "compile_commands.json",
       "size": 3865,
-      "hash": "4aff098720a6fdfb109a2de6d2fab0f0239868a409f5f6a69929bbe49bfdc023"
+      "hash": "ee6631829272d33737b038d7ee16074761c00a78e5599d011c5bd71871138201"
     }
   ],
   "install_tree_hash": "d52fdcc147a07aeec57f0521af4061ae22895eb7d1e2b652965f2c1c0f052805"

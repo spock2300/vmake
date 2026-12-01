@@ -67,9 +67,11 @@ type manifestEntry struct {
 }
 
 type redactedManifest struct {
-	Toolchain string          `json:"toolchain"`
-	Mode      string          `json:"mode"`
-	Packages  []manifestEntry `json:"packages"`
+	Toolchain    string          `json:"toolchain"`
+	Optimization string          `json:"optimization"`
+	DebugInfo    bool            `json:"debugInfo"`
+	Assertions   bool            `json:"assertions"`
+	Packages     []manifestEntry `json:"packages"`
 }
 
 type snapshot struct {
@@ -302,11 +304,13 @@ func redactManifest(path, root string) (redactedManifest, error) {
 		return redactedManifest{}, err
 	}
 	var raw struct {
-		Vmake     string `json:"vmake"`
-		Toolchain string `json:"toolchain"`
-		Mode      string `json:"mode"`
-		Generated string `json:"generated"`
-		Packages  []struct {
+		Vmake        string `json:"vmake"`
+		Toolchain    string `json:"toolchain"`
+		Optimization string `json:"optimization"`
+		DebugInfo    bool   `json:"debugInfo"`
+		Assertions   bool   `json:"assertions"`
+		Generated    string `json:"generated"`
+		Packages     []struct {
 			Name    string `json:"name"`
 			Version string `json:"version"`
 			Source  string `json:"source"`
@@ -318,7 +322,12 @@ func redactManifest(path, root string) (redactedManifest, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return redactedManifest{}, err
 	}
-	r := redactedManifest{Toolchain: raw.Toolchain, Mode: raw.Mode}
+	r := redactedManifest{
+		Toolchain:    raw.Toolchain,
+		Optimization: raw.Optimization,
+		DebugInfo:    raw.DebugInfo,
+		Assertions:   raw.Assertions,
+	}
 	for _, p := range raw.Packages {
 		e := manifestEntry{
 			Name:   p.Name,

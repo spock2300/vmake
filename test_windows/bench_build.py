@@ -59,7 +59,7 @@ def write(path, content):
 
 def install_config(project):
     write(project / "configs/default.json",
-          json.dumps({"global": {"toolchain": "host", "mode": "debug"}}))
+          json.dumps({"global": {"toolchain": "host"}}))
     (project / ".vmake").mkdir(parents=True, exist_ok=True)
 
 

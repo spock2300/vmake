@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "//",
@@ -26,7 +28,7 @@
     {
       "path": "compile_commands.json",
       "size": 1358,
-      "hash": "bdefbf9041b7ca552841afc916eee63ddf8684ec527994c8633ddfc2fb783a2d"
+      "hash": "037559cf5b014adab21b9187e99504ecf9bacfa55d17c89003aac157cbdfee97"
     }
   ],
   "install_tree_hash": "62e4a6da53d2cd8e725265ebf4aff2a5f08a9931ff6b9d075c42fbb1a0c19ac9"

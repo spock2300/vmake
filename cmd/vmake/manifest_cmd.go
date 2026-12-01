@@ -27,7 +27,9 @@ var manifestShowCmd = &cobra.Command{
 
 		fmt.Printf("VMake:     %s\n", mf.VMake)
 		fmt.Printf("Toolchain: %s\n", mf.Toolchain)
-		fmt.Printf("Mode:      %s\n", mf.Mode)
+		fmt.Printf("Optimization: %s\n", mf.Optimization)
+		fmt.Printf("Debug info:   %v\n", mf.DebugInfo)
+		fmt.Printf("Assertions:   %v\n", mf.Assertions)
 		fmt.Printf("Generated: %s\n", mf.Generated)
 		fmt.Println()
 

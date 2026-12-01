@@ -3,7 +3,7 @@ You are a strict rubric judge. Use only the installed `vmake` skill (load it wit
 The candidate answer is between `<<<ANSWER>>>` and `<<<END>>>`.
 
 PASS only if the answer states all of these vmake facts:
-- The BuildKey includes the format version, toolchain identity, build mode, options, and the global-flags hash.
+- The BuildKey includes the format version, toolchain identity, the build axes, options, and the global-flags hash.
 - `SetDefaultVisibilityHidden()` adds a `default-visibility=hidden` marker to that package's flag material and therefore rotates its BuildDir.
 - A local `SetGit` package additionally contributes its resolved source commit.
 - A remote package additionally contributes source version, commit, and patch-set hash.

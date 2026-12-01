@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "//busybox",
@@ -80,17 +82,17 @@
     {
       "path": "bin/controlpanel",
       "size": 19861,
-      "hash": "08f5f1cc71f433d6de76c4dca11206d496ece42f34bed23d64b23100d6b5c5d4"
+      "hash": "e9e809ccf791913c95101cec335555b2a2c0fee5dbc6ddf656ebfcea06d070f5"
     },
     {
       "path": "bin/sensordaemon",
       "size": 20139,
-      "hash": "8a5367f291b6ca1ed1bc45670568dce891d966da033e28d660fb20f82fd3f19e"
+      "hash": "b53d123d5610995d0e0923854135518e66a1cc1b1b9c83cc6d202fd612c9bcad"
     },
     {
       "path": "bin/webapp",
       "size": 20965,
-      "hash": "08bc129701cfe38006fe4986c919565a65edf19c23ee69a56c031f78d1e82147"
+      "hash": "fd9bbb865cb622b4aae37898790e27d39f3327acfed72bd4b6b726810a51d83d"
     },
     {
       "path": "lib/libcore.so",
@@ -100,15 +102,15 @@
     {
       "path": "lib/libnet.so",
       "size": 20539,
-      "hash": "6436edc47ac5e56fc1c2714c90b62ff8d7b5527ae59217707442ac45a7a964ed"
+      "hash": "54258701ceb11a5d73865f1a310f59e792154ed5e0df15759d363320d6765618"
     }
   ],
   "build_files": [
     {
       "path": "compile_commands.json",
       "size": 7145,
-      "hash": "2c6c0d093bd52287fbe190f522dadd43fc12c54456136bd2ad917122ec7c01a1"
+      "hash": "41b307d3df0ab1323696297622dae7f8e9a68bd53ad1630cb67bfacf0a875417"
     }
   ],
-  "install_tree_hash": "f909a007186796b8b8f02e7d4e648a4b6c26f2fac84fa8a3b3b88da05f5e61d2"
+  "install_tree_hash": "ee3b1c850bfa18250f3c053c3d20714acadac85a2f58811f31d35088d6f0dd3f"
 }

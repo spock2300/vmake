@@ -50,7 +50,7 @@ func TestProjectConfigDefaultCopyAndUse(t *testing.T) {
 		}
 	}
 
-	content := "{\n  \"version\": \"1\",\n  \"global\": {\"mode\":\"debug\"},\n  \"entries\": {\"app\": {\"options\":{\"n\":2},\"kconfig\":\"CONFIG_X=y\\n\",\"selected_preset\":\"board\"}}\n}\n"
+	content := "{\n  \"version\": \"1\",\n  \"global\": {\"options\":{\"optimization\":\"0\"}},\n  \"entries\": {\"app\": {\"options\":{\"n\":2},\"kconfig\":\"CONFIG_X=y\\n\",\"selected_preset\":\"board\"}}\n}\n"
 	writeConfigFile(t, root, "configs/default.json", content)
 	if err := CopyProjectConfig(root, "board"); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestProjectConfigDefaultCopyAndUse(t *testing.T) {
 		t.Fatalf("local selection: %+v, %v", local, err)
 	}
 	cfg, path, err = LoadProject(root)
-	if err != nil || path != filepath.Join(root, "configs", "board.json") || cfg.Global.Mode != "debug" || cfg.Entries["app"].KConfig != "CONFIG_X=y\n" {
+	if err != nil || path != filepath.Join(root, "configs", "board.json") || cfg.Global.Options["optimization"] != "0" || cfg.Entries["app"].KConfig != "CONFIG_X=y\n" {
 		t.Fatalf("selected config: %+v, %s, %v", cfg, path, err)
 	}
 	if err := CopyProjectConfig(root, "test/sub"); err != nil {
@@ -83,7 +83,7 @@ func TestProjectConfigDefaultCopyAndUse(t *testing.T) {
 	}
 
 	subCfg, subPath, err := LoadProjectWithOverride(root, "test/sub")
-	if err != nil || subPath != filepath.Join(root, "configs", "test", "sub.json") || subCfg.Global.Mode != "debug" {
+	if err != nil || subPath != filepath.Join(root, "configs", "test", "sub.json") || subCfg.Global.Options["optimization"] != "0" {
 		t.Fatalf("LoadProjectWithOverride: %+v, %s, %v", subCfg, subPath, err)
 	}
 }
@@ -172,11 +172,11 @@ func TestProjectConfigReferences(t *testing.T) {
 		})
 	}
 	for ref, want := range map[string]string{
-		"default":                 "configs/default.json",
-		"evb-widgets":             "configs/evb-widgets.json",
+		"default":                  "configs/default.json",
+		"evb-widgets":              "configs/evb-widgets.json",
 		"configs/evb-widgets.json": "configs/evb-widgets.json",
-		"test/minimal":            "configs/test/minimal.json",
-		"./configs/板型 A.json":     "configs/板型 A.json",
+		"test/minimal":             "configs/test/minimal.json",
+		"./configs/板型 A.json":      "configs/板型 A.json",
 	} {
 		got, err := NormalizeConfigReference(ref)
 		if err != nil || got != want {

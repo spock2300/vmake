@@ -99,10 +99,10 @@ vmake config --unset //:debug
 # Show effective option values and generated -DCONFIG_* defines
 vmake query config //
 
-# The global build mode (debug/release/size) can also be overridden per build
+# Build-mode axes can be overridden per build without touching configs/
 vmake build
-vmake build --mode debug
-vmake build --mode size
+vmake build --set optimization=2 --set debug_info=on
+vmake build --set optimization=s --set assertions=off
 ```
 
 ## Switching Configuration Files
@@ -127,7 +127,7 @@ A configuration file in full:
   "version": "1",
   "description": "Board A debug build",
   "root": "//",
-  "global": { "toolchain": "host", "mode": "debug" },
+  "global": { "toolchain": "host", "options": { "optimization": "2", "assertions": "off" } },
   "entries": {
     "//": { "options": { "debug": true } }
   }
@@ -145,7 +145,7 @@ See `SKILL.md - Multiple Project Configurations` for compatibility and error han
 - `ctx.If` only accepts `OptionBool`; `ctx.Select` and `ctx.String` work for String/Choice options, and `ctx.When`/`ctx.Int`/`ctx.Bool` cover the rest (a mismatched accessor is a build error)
 - Options are declared in `OnConfig`; `ctx.Option(...)` on `BuildContext`/`InstallContext`/`CleanContext` after the config phase is a build error. A late declaration through a path that is not locked (for example a captured `*Package`) is never resolved, so only its default/zero value is readable
 - Choice options declare their allowed values with `SetValues(...)`; a non-empty `SetDefault` is validated against them after `OnConfig` (validation is skipped when the default is empty or `SetValues` was never called). `vmake config --set <pkg>:<option>=<value>` rejects invalid choices
-- Don't map options to `-O*`: build mode flags are appended after target flags, so the mode's `-O2`/`-O0` wins for GCC — see `SKILL.md - Global Flags & Mode Flags`
+- Don't map options to `-O*`: axis flags are appended after target flags, so the `optimization` axis wins for GCC — see `SKILL.md - Global Flags & Build Axes`
 - Turn options into `-DCONFIG_*` defines or a generated `autoconf.h` with `ctx.GenerateConfigDefines()` / `ctx.GenerateConfigHeader()` in `OnBuild` — see `examples/config-to-define.md`
 - Reading an option with a mismatched accessor (e.g. `ctx.Bool` on an OptionChoice) is a build error — use the accessor matching `SetType`: `ctx.Bool`, `ctx.String`, `ctx.Int` (there is no Choice accessor; OptionChoice is read with `ctx.String`)
 

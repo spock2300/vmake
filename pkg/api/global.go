@@ -7,19 +7,34 @@ import (
 )
 
 const (
-	ModeOptionName      = "mode"
-	ToolchainOptionName = "toolchain"
-	ModeDebug           = "debug"
-	ModeRelease         = "release"
-	ModeSize            = "size"
+	OptimizationOptionName = "optimization"
+	DebugInfoOptionName    = "debug_info"
+	AssertionsOptionName   = "assertions"
+	ToolchainOptionName    = "toolchain"
+
+	axisOn  = "on"
+	axisOff = "off"
+	optSize = "s"
 )
 
 var BuiltInGlobalOptions = map[string]*Option{
-	ModeOptionName: (&Option{}).
+	OptimizationOptionName: (&Option{}).
 		SetType(OptionChoice).
-		SetDefault(ModeRelease).
-		SetDescription("Build mode").
-		SetValues(ModeDebug, ModeRelease, ModeSize).
+		SetDefault("0").
+		SetDescription("Optimization level: -O<level>").
+		SetValues("0", "1", "2", "3", optSize).
+		SetGroup("Global"),
+	DebugInfoOptionName: (&Option{}).
+		SetType(OptionChoice).
+		SetDefault(axisOn).
+		SetDescription("Emit debug info (-g)").
+		SetValues(axisOn, axisOff).
+		SetGroup("Global"),
+	AssertionsOptionName: (&Option{}).
+		SetType(OptionChoice).
+		SetDefault(axisOn).
+		SetDescription("Enable assert() by leaving NDEBUG undefined").
+		SetValues(axisOn, axisOff).
 		SetGroup("Global"),
 }
 
@@ -145,15 +160,87 @@ func validateGlobalOption(name string, existing, newOpt *Option, fromPkg string)
 	return nil
 }
 
-func GetModeFlags(mode string) (cflags []string, defines []string) {
-	switch mode {
-	case ModeRelease:
-		return []string{"-O2"}, []string{"NDEBUG"}
-	case ModeDebug:
-		return []string{"-O0", "-g"}, nil
-	case ModeSize:
-		return []string{"-Os"}, []string{"NDEBUG"}
-	default:
-		return []string{"-O0", "-g"}, nil
+// BuildAxes is the resolved build configuration. The three axes are independent:
+// the optimization level emits -O<level>, DebugInfo emits -g, and an enabled
+// assertion axis leaves NDEBUG undefined so assert() stays live.
+type BuildAxes struct {
+	Optimization string
+	DebugInfo    bool
+	Assertions   bool
+}
+
+func defaultBuildAxes() BuildAxes {
+	return BuildAxes{Optimization: "0", DebugInfo: true, Assertions: true}
+}
+
+// ResolveBuildAxes applies the global axis values over the built-in defaults. A
+// missing or empty value keeps the default.
+func ResolveBuildAxes(values map[string]any) BuildAxes {
+	axes := defaultBuildAxes()
+	if v, ok := axisValue(values[OptimizationOptionName]); ok {
+		axes.Optimization = v
 	}
+	if v, ok := axisValue(values[DebugInfoOptionName]); ok {
+		axes.DebugInfo = v == axisOn
+	}
+	if v, ok := axisValue(values[AssertionsOptionName]); ok {
+		axes.Assertions = v == axisOn
+	}
+	return axes
+}
+
+func axisValue(v any) (string, bool) {
+	s, ok := v.(string)
+	return s, ok && s != ""
+}
+
+// withDefaultOptimization fills an unset optimization level from the defaults so
+// that a zero BuildAxes normalizes exactly like ResolveBuildAxes(nil).
+func withDefaultOptimization(axes BuildAxes) BuildAxes {
+	if axes.Optimization == "" {
+		axes.Optimization = defaultBuildAxes().Optimization
+	}
+	return axes
+}
+
+// BuildAxesFlags returns the compiler flags and defines for resolved axes.
+func BuildAxesFlags(axes BuildAxes) (cflags []string, defines []string) {
+	axes = withDefaultOptimization(axes)
+	cflags = append(cflags, "-O"+axes.Optimization)
+	if axes.DebugInfo {
+		cflags = append(cflags, "-g")
+	}
+	if !axes.Assertions {
+		defines = append(defines, "NDEBUG")
+	}
+	return cflags, defines
+}
+
+// BuildAxesCMakeBuildType maps the axes onto the closest CMAKE_BUILD_TYPE. CMake
+// offers four presets, so an axis combination outside them is approximated.
+func BuildAxesCMakeBuildType(axes BuildAxes) string {
+	axes = withDefaultOptimization(axes)
+	switch {
+	case axes.DebugInfo && axes.Optimization == "0":
+		return "Debug"
+	case axes.DebugInfo:
+		return "RelWithDebInfo"
+	case axes.Optimization == optSize:
+		return "MinSizeRel"
+	default:
+		return "Release"
+	}
+}
+
+// BuildAxesKeySignature returns the build-key material for resolved axes.
+func BuildAxesKeySignature(axes BuildAxes) string {
+	axes = withDefaultOptimization(axes)
+	return fmt.Sprintf("opt=%s;dbg=%s;assert=%s", axes.Optimization, axisName(axes.DebugInfo), axisName(axes.Assertions))
+}
+
+func axisName(on bool) string {
+	if on {
+		return axisOn
+	}
+	return axisOff
 }

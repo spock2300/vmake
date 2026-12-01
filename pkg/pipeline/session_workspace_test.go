@@ -85,7 +85,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		s.containerTrees[pkgID] = res.Root
 		s.containerCommits[pkgID] = res.Commit
 		s.patchHashes[pkgID] = patchHash
-		s.pkgDirs[pkgID] = makeRemotePkgDirs(res.Root, "", remotePkgKeyFromParts(tools.CCKey(), s.cfg.Mode, s.allPkgOptions[pkgID], "1.0.0", res.Commit, flagsHash, patchHash))
+		s.pkgDirs[pkgID] = makeRemotePkgDirs(res.Root, "", remotePkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], "1.0.0", res.Commit, flagsHash, patchHash))
 		configRoot = filepath.Join(res.Root, "src", "nested")
 	} else {
 		s.ctx.DepGraph.Order = []string{pkgID}
@@ -100,7 +100,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		if err := s.selectPackageSource(pkgID); err != nil {
 			t.Fatal(err)
 		}
-		s.pkgDirs[pkgID] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), s.cfg.Mode, s.allPkgOptions[pkgID], flagsHash, s.sourceCommits[pkgID]))
+		s.pkgDirs[pkgID] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], flagsHash, s.sourceCommits[pkgID]))
 		configRoot = filepath.Join(node.Source.Dir, "src", "nested")
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(configRoot).SetConfigPath(".config")
@@ -153,7 +153,7 @@ func TestPkgKeyMatchesExplicitMaterial(t *testing.T) {
 			} else {
 				extra = build.JoinKeyExtra("", s.sourceCommits[pkgID], packageFlagsHash(s.globalFlagsHash, node), "")
 			}
-			want := build.BuildKey(tools.CCKey(), s.cfg.Mode, s.allPkgOptions[pkgID], extra)
+			want := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], extra)
 			got := filepath.Base(s.pkgDirs[pkgID].BuildDir)
 			if remote {
 				got = filepath.Base(filepath.Dir(s.pkgDirs[pkgID].BuildDir))
@@ -324,7 +324,7 @@ func nativeSiblingBindingFixture(t *testing.T, configSource string) (*buildPhase
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.pkgDirs[name] = makeRemotePkgDirs(tree, member, remotePkgKeyFromParts(tools.CCKey(), s.cfg.Mode, nil, "1.0.0", "commit", packageFlagsHash(s.globalFlagsHash, node), ""))
+	s.pkgDirs[name] = makeRemotePkgDirs(tree, member, remotePkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), nil, "1.0.0", "commit", packageFlagsHash(s.globalFlagsHash, node), ""))
 	configRoot := filepath.Join(tree, "src", "shared")
 	if configSource == "relative" {
 		configRoot = "../shared"

@@ -175,7 +175,7 @@ func TestSessionRejectsIncompatiblePackageBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.scopeValues = maps.Clone(s.cfg.GlobalValues)
-	s.scopeValues[api.ModeOptionName] = api.ModeRelease
+	s.scopeValues[api.OptimizationOptionName] = "2"
 	if _, err := s.bindPackage("//dep"); err == nil || !strings.Contains(err.Error(), "incompatible build configuration") {
 		t.Fatalf("configuration binding: %v", err)
 	}

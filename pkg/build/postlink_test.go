@@ -75,7 +75,6 @@ func TestPostLinkDebuglinkIncrementalAndInstall(t *testing.T) {
 		Toolchain: tc,
 		Platform:  platform,
 		Layouts:   map[string]*PackageLayout{"p": {Dirs: *dirs["p"], BuildKey: "k", Ready: true}},
-		Mode:      api.ModeDebug,
 		Tools:     tools,
 	})
 	links := 0

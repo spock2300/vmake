@@ -44,7 +44,7 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 			}
 			dirs := map[string]*api.PkgDirs{"//p": {SourceDir: dir}, "//q": {SourceDir: dir}}
 			env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": native.toolchain, "//q": &alternate}, NewSession(nil), dir)
-			job := testBuildJob(graph, native.toolchain, env, api.ModeDebug, api.Platform{OS: runtime.GOOS}, false)
+			job := testBuildJob(graph, native.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 			scheduler, err := job.Run()
 			if err != nil {
 				t.Fatal(err)
@@ -106,7 +106,7 @@ func TestSubGraphAndMainPipelineShareTargetSession(t *testing.T) {
 			Tools: toolchain.Tools{CC: filepath.Join(dir, "missing-cc")},
 		},
 	}, session, dir)
-	base := testBuildJob(nil, native.toolchain, env, api.ModeDebug, api.Platform{OS: runtime.GOOS}, false)
+	base := testBuildJob(nil, native.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 	req := SubGraphRequest{
 		Targets: targets, PkgMeta: meta,
 		Needed: map[string]bool{"//p": true, "//q": true},

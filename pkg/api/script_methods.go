@@ -5,7 +5,7 @@ var scriptMethodAllowlist = map[string][]string{
 	"BuildScriptError":   {"Error", "Unwrap"},
 	"CleanContext":       {"Bool", "BoolStr", "BuildDir", "If", "Int", "Make", "MergeGlobals", "Option", "PackageName", "Run", "RunEnv", "RunIn", "Select", "SetCfgVals", "SetOptions", "SourceDir", "SrcDir", "String", "When", "WhenAny", "WhenNot"},
 	"ConfigAccessor":     {"Bool", "BoolStr", "If", "Int", "MergeGlobals", "Option", "Select", "SetCfgVals", "SetOptions", "String", "When", "WhenAny", "WhenNot"},
-	"ConfigContext":      {"AddGlobalCFlags", "AddGlobalCxxFlags", "AddGlobalDefines", "AddGlobalLdFlags", "AddGlobalLinks", "Bool", "BoolStr", "GetOptions", "GlobalMode", "GlobalOption", "If", "Int", "KConfig", "MergeGlobals", "Option", "PackageName", "Select", "SetCfgVals", "SetChipProfile", "SetConfigValue", "SetDefaultVisibilityHidden", "SetOptions", "SetProvidedLinkerScript", "String", "ToolchainOption", "Toolchains", "When", "WhenAny", "WhenNot"},
+	"ConfigContext":      {"AddGlobalCFlags", "AddGlobalCxxFlags", "AddGlobalDefines", "AddGlobalLdFlags", "AddGlobalLinks", "Bool", "BoolStr", "GetOptions", "GlobalOption", "If", "Int", "KConfig", "MergeGlobals", "Option", "PackageName", "Select", "SetCfgVals", "SetChipProfile", "SetConfigValue", "SetDefaultVisibilityHidden", "SetOptions", "SetProvidedLinkerScript", "String", "ToolchainOption", "Toolchains", "When", "WhenAny", "WhenNot"},
 	"Constraint":         {"Match"},
 	"DepConfigContext":   {"Bool", "BoolStr", "Defaults", "HasOption", "If", "Int", "MergeGlobals", "Option", "PackageName", "Select", "SetCfgVals", "SetDefault", "SetOptions", "SourceDir", "String", "When", "WhenAny", "WhenNot"},
 	"GenRule":            {"Input", "Kind", "OutputStem"},

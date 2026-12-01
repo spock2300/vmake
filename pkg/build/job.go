@@ -28,7 +28,7 @@ type BuildJob struct {
 	Graph        *BuildGraph
 	Toolchain    *toolchain.Toolchain
 	Platform     api.Platform
-	Mode         string
+	Axes         api.BuildAxes
 	IncludeTests bool
 	Explain      bool
 }
@@ -51,7 +51,7 @@ func (j *BuildJob) newSchedulerFor(
 		Toolchain:     tc,
 		Platform:      platform,
 		Layouts:       env.Layouts,
-		Mode:          j.Mode,
+		Axes:          j.Axes,
 		Options:       env.Options,
 		Packages:      env.Packages,
 		WorkspaceDirs: env.WorkspaceDirs,

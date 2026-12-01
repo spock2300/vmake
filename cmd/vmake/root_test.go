@@ -29,7 +29,6 @@ func TestNewRuntimeContextPreservesParams(t *testing.T) {
 		LockPath:          paths.LockPath,
 		IgnoreLock:        true,
 		Paths:             paths,
-		ModeOverride:      "release",
 		ToolchainOverride: "gcc",
 		TrustChecker:      remoteScriptTrustChecker,
 	}
@@ -46,8 +45,8 @@ func TestNewRuntimeContextPreservesParams(t *testing.T) {
 	if !ctx.LockPolicy.IgnoreAll {
 		t.Error("LockPolicy.IgnoreAll = false, want true")
 	}
-	if ctx.ModeOverride != "release" || ctx.ToolchainOverride != "gcc" {
-		t.Errorf("overrides = %q/%q", ctx.ModeOverride, ctx.ToolchainOverride)
+	if ctx.ToolchainOverride != "gcc" {
+		t.Errorf("toolchain override = %q", ctx.ToolchainOverride)
 	}
 	if ctx.TrustChecker == nil {
 		t.Error("TrustChecker should be set")
@@ -73,11 +72,9 @@ func TestLoadResolveParams(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	oldMode, oldToolchain := modeFlag, toolchainFlag
-	modeFlag, toolchainFlag = "release", "gcc"
-	t.Cleanup(func() {
-		modeFlag, toolchainFlag = oldMode, oldToolchain
-	})
+	oldToolchain := toolchainFlag
+	toolchainFlag = "gcc"
+	t.Cleanup(func() { toolchainFlag = oldToolchain })
 
 	params, err := loadResolveParamsAt(findProjectDir(), true, false, false, "")
 	if err != nil {
@@ -92,8 +89,8 @@ func TestLoadResolveParams(t *testing.T) {
 	if !params.IgnoreLock {
 		t.Error("ignoreLock was not preserved")
 	}
-	if params.ModeOverride != "release" || params.ToolchainOverride != "gcc" {
-		t.Errorf("overrides = %q/%q", params.ModeOverride, params.ToolchainOverride)
+	if params.ToolchainOverride != "gcc" {
+		t.Errorf("toolchain override = %q", params.ToolchainOverride)
 	}
 	if params.TrustChecker == nil {
 		t.Error("TrustChecker should be set")

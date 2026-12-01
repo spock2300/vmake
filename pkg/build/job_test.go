@@ -41,7 +41,7 @@ func TestBuildJobResolvesDistinctPlatformGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := testBuildEnv(dirs, packages, map[string]*toolchain.Toolchain{"p": tc, "q": tc}, NewSession(nil), dir)
-	job := testBuildJob(graph, tc, env, api.ModeDebug, api.Platform{OS: "none"}, false)
+	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: "none"}, false)
 	if _, err := job.Run(); err != nil {
 		t.Fatal(err)
 	}

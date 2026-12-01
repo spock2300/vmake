@@ -94,7 +94,7 @@ type Scheduler struct {
 	toolchain     *toolchain.Toolchain
 	platform      api.Platform
 	resolvedTools *ResolvedTools
-	mode          string
+	axes          api.BuildAxes
 	pkgOptions    map[string]map[string]any
 	pkgs          map[string]*PkgInfo
 	ccWriter      *CompileCommandsWriter
@@ -126,7 +126,7 @@ type schedulerConfig struct {
 	Toolchain     *toolchain.Toolchain
 	Platform      api.Platform
 	Layouts       map[string]*PackageLayout
-	Mode          string
+	Axes          api.BuildAxes
 	Options       map[string]map[string]any
 	Packages      map[string]*api.Package
 	WorkspaceDirs map[string]string
@@ -143,8 +143,8 @@ type schedulerConfig struct {
 }
 
 func newScheduler(cfg schedulerConfig) *Scheduler {
-	if cfg.Mode == "" {
-		cfg.Mode = api.ModeDebug
+	if cfg.Axes == (api.BuildAxes{}) {
+		cfg.Axes = api.ResolveBuildAxes(nil)
 	}
 	if cfg.Context == nil {
 		cfg.Context = context.Background()
@@ -165,7 +165,7 @@ func newScheduler(cfg schedulerConfig) *Scheduler {
 		toolchain:     cfg.Toolchain,
 		platform:      cfg.Platform,
 		resolvedTools: cfg.Tools,
-		mode:          cfg.Mode,
+		axes:          cfg.Axes,
 		pkgOptions:    cfg.Options,
 		pkgs:          make(map[string]*PkgInfo),
 		ccWriter:      NewCompileCommandsWriter(cfg.Tools),

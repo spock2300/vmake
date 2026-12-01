@@ -60,7 +60,7 @@ func TestVoidPostLinkLifecycle(t *testing.T) {
 			buildDir := filepath.Join(dir, "build")
 			dirs := map[string]*api.PkgDirs{"p": {SourceDir: dir, BuildDir: buildDir}}
 			env := testBuildEnv(dirs, testBuildPackages(dirs), nil, NewSession(nil), dir)
-			job := testBuildJob(native.graph, &tc, env, api.ModeDebug, api.Platform{OS: runtime.GOOS}, false)
+			job := testBuildJob(native.graph, &tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 			_, err := job.Run()
 			if scenario != "success" {
 				if err == nil {

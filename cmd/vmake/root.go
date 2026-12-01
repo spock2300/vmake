@@ -182,7 +182,6 @@ func loadResolveParamsAt(workDir string, ignoreLock bool, softGitignore bool, sk
 		SourceLinks:       local.Links,
 		TrustChecker:      remoteScriptTrustChecker,
 		Paths:             paths,
-		ModeOverride:      modeFlag,
 		ToolchainOverride: toolchainFlag,
 	}, nil
 }

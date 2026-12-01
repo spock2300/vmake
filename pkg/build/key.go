@@ -41,16 +41,16 @@ const layoutFormatVersion = 2
 // additional key material: source version, commit hash, the global flags
 // hash and the patch hash, joined with "\x00" separators. Buildscript text
 // belongs to action signatures, not this coarse key.
-func BuildKey(toolchain, mode string, options map[string]any, extra string) string {
-	key, _ := BuildKeyE(toolchain, mode, options, extra)
+func BuildKey(toolchain, axesKey string, options map[string]any, extra string) string {
+	key, _ := BuildKeyE(toolchain, axesKey, options, extra)
 	return key
 }
 
-func BuildKeyE(toolchain, mode string, options map[string]any, extra string) (string, error) {
+func BuildKeyE(toolchain, axesKey string, options map[string]any, extra string) (string, error) {
 	data := map[string]any{
 		"format":     layoutFormatVersion,
 		"toolchain":  toolchain,
-		"build_mode": mode,
+		"build_axes": axesKey,
 		"options":    options,
 	}
 	if extra != "" {

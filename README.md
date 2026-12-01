@@ -317,8 +317,8 @@ See the [Extension Plugin Guide](docs/EXTENSION_PLUGIN.md) for the complete plug
 ### Build Commands
 
 ```bash
-vmake build [--toolchain <name>] [--mode <mode>] [-i|--install] [-p|--prefix <dir>] [--install-type <type>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
-vmake test [--toolchain <name>] [--mode <mode>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
+vmake build [--toolchain <name>] [--set <option>=<value>] [-i|--install] [-p|--prefix <dir>] [--install-type <type>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
+vmake test [--toolchain <name>] [--set <option>=<value>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
 vmake clean [--all]
 vmake distclean [--purge-sources]
 vmake rebuild [build/install flags]
@@ -326,7 +326,7 @@ vmake rebuild [build/install flags]
 
 Running `vmake` with no subcommand builds with default options. `vmake build` and
 `vmake rebuild` accept all build/install flags; `vmake test` accepts the build/test
-subset (`--toolchain`, `--mode`, `--manifest`, `--tests`, `--jobs`, `--keep-going`, `--locked`, `--offline`).
+subset (`--toolchain`, `--set`, `--manifest`, `--tests`, `--jobs`, `--keep-going`, `--locked`, `--offline`).
 
 ### Configuration Commands
 

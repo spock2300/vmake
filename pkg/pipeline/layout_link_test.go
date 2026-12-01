@@ -14,7 +14,7 @@ func TestLayoutForLinkedSourceOverride(t *testing.T) {
 		SourceOverride: link,
 		Member:         "system/freertos/lwip",
 		CCKey:          "cc",
-		Mode:           "debug",
+		AxesKey:        "opt=0;dbg=on;assert=on",
 		Facts:          LayoutFacts{Version: "1.0.0", Commit: "c"},
 		Ready:          true,
 	})
@@ -37,7 +37,7 @@ func TestLayoutForLinkedSourceOverrideMemberIsFullPath(t *testing.T) {
 		SourceOverride: link,
 		Member:         "member",
 		CCKey:          "cc",
-		Mode:           "debug",
+		AxesKey:        "opt=0;dbg=on;assert=on",
 		Facts:          LayoutFacts{Version: "1.0.0", Commit: "c"},
 		Ready:          true,
 	})

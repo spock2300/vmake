@@ -200,7 +200,7 @@ func (p *Package) RunEnv(env map[string]string, name string, args ...string) err
 
 三阶段共用 `CMakeBuildDir()`，默认是 `BuildDir()/cmake`。源码默认取 `SrcDir()`。`CMakeInstallDir()` 默认返回远程包的 `InstallDir()`，本地包则使用 `BuildDir()/staging`。通过目录 setter 修改时，相对路径基于 `BuildDir()`，绝对路径保持不变。这些设置不改变 `PkgDirs` 或远程包发布机制；远程包使用自定义安装目录时，需要将产物发布到原有 `InstallDir()` 或显式声明产物。
 
-默认构建配置按 VMake mode 选择 Debug／Release／MinSizeRel，`SetCMakeBuildType("MinSizeRel")` 等设置对 configure、build、install 均生效。Build、Install 的显式 `--config` 覆盖本次调用的配置。通过 setter 管理构建目录、安装前缀和默认构建类型；原生目录覆盖参数、`--prefix`、`-DCMAKE_INSTALL_PREFIX`、`-DCMAKE_BUILD_TYPE` 会报错并提示对应 setter，其他项目参数继续透传。
+默认构建配置按 `optimization`/`debug_info` 轴选择 Debug／RelWithDebInfo／Release／MinSizeRel，`SetCMakeBuildType("MinSizeRel")` 等设置对 configure、build、install 均生效。Build、Install 的显式 `--config` 覆盖本次调用的配置。通过 setter 管理构建目录、安装前缀和默认构建类型；原生目录覆盖参数、`--prefix`、`-DCMAKE_INSTALL_PREFIX`、`-DCMAKE_BUILD_TYPE` 会报错并提示对应 setter，其他项目参数继续透传。
 
 多配置生成器要求所选配置已包含在工程或 preset 声明的 `CMAKE_CONFIGURATION_TYPES` 中。`SetCMakeBuildType` 只选择配置，不改写可用配置集合。例如 Ninja Multi-Config 默认不含 MinSizeRel；需要它时，可向 `CMakeConfigure` 传入 `"-DCMAKE_CONFIGURATION_TYPES=Debug;Release;MinSizeRel"`。
 
@@ -336,7 +336,6 @@ type ConfigContext struct {
 // 选项定义
 func (ctx *ConfigContext) Option(name string) *Option
 func (ctx *ConfigContext) GlobalOption(name string) *Option  // 标记为全局选项
-func (ctx *ConfigContext) GlobalMode() *Option                // 内置 mode 选项
 
 // 读取值（继承自 ConfigAccessor）
 func (ctx *ConfigContext) Bool(name string) bool
@@ -934,7 +933,6 @@ func MatchVersion(available []string, constraint string) (string, bool)
 | 标志 | 短选项 | 说明 |
 |------|--------|------|
 | `--toolchain` | | 覆盖工具链 |
-| `--mode` | | 覆盖构建模式（debug/release/size） |
 | `--install` | `-i` | 构建后安装 |
 | `--prefix` | `-p` | 安装前缀（默认 `./install/`）；项目内只允许默认 `install/` 及其子目录，其他项目内路径会被拒绝以避免清理源码；项目外自定义路径必须为空目录或带有上次 vmake 写入的 `.vmake-install` 标记，否则拒绝清理 |
 | `--install-type` | | `runtime`（默认）或 `sdk` |
@@ -950,15 +948,14 @@ func MatchVersion(available []string, constraint string) (string, bool)
 
 ```go
 const (
-    ModeOptionName      = "mode"
-    ToolchainOptionName = "toolchain"
-    ModeDebug           = "debug"
-    ModeRelease         = "release"
-    ModeSize            = "size"
+    OptimizationOptionName = "optimization"
+    DebugInfoOptionName    = "debug_info"
+    AssertionsOptionName   = "assertions"
+    ToolchainOptionName    = "toolchain"
 )
 ```
 
-`BuiltInGlobalOptions` 暴露内置 `mode` 选项定义；`toolchain` 由 `MergeGlobalOptions` 按已安装工具链动态加入。`api.GroupGlobal`（`"Global"`，定义在 `pkg/api/option.go`）可用于 `SetGroup`：它会把通过 `ctx.Option` 声明的普通选项标记为全局选项；`ctx.GlobalOption` 是同一操作的简写。
+`BuiltInGlobalOptions` 暴露内置 `optimization`、`debug_info`、`assertions` 选项定义；`toolchain` 由 `MergeGlobalOptions` 按已安装工具链动态加入。`api.GroupGlobal`（`"Global"`，定义在 `pkg/api/option.go`）可用于 `SetGroup`：它会把通过 `ctx.Option` 声明的普通选项标记为全局选项；`ctx.GlobalOption` 是同一操作的简写。
 
 项目平台选项（`pkg/api/platform.go`）由项目按需声明，用于交叉编译：
 
@@ -1015,15 +1012,24 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 - TUI 切换 `chip` 时会把工具链/平台预览切到对应 profile；保存时推导出的工具链和 target 值不会写入配置，显式配置的值始终保留。
 - `FilterDeps` 阶段能读取本包声明为全局选项的配置值（包括 `chip`），因此 root 的 `OnRequire` 可以用 `ctx.When(api.ChipOptionName, ...)` / `ctx.Select(api.ChipOptionName, ...)` 选择板级/芯片依赖。
 
-`mode` 选项自动添加编译标志：
+构建模式是三个互相独立的内置全局选项，没有单独的 `mode` 选项，也没有 `--mode` 标志：
 
-| mode | cflags | defines |
-|------|--------|---------|
-| debug | `-O0 -g` | 无 |
-| release | `-O2` | `NDEBUG` |
-| size | `-Os` | `NDEBUG` |
+| 轴 | 取值 | 默认 | 产生的标志/宏 |
+|----|------|------|---------------|
+| `optimization` | `0` `1` `2` `3` `s` | `0` | `-O<level>` |
+| `debug_info` | `on` `off` | `on` | `-g` |
+| `assertions` | `on` `off` | `on` | `off` 时定义 `NDEBUG`（`assert` 失效） |
 
-`GetModeFlags(mode string) (cflags, defines []string)` 返回上述值。
+默认是未优化的调试构建（`-O0 -g`，无 `NDEBUG`）。发布型构建是 `--set optimization=2 --set assertions=off`；`-O2 -g` 只需 `--set optimization=2`；`-Os` 是 `--set optimization=s`。轴值只替换自己那一个轴，彼此不影响。编译标志只从全局轴值解析：`entries.<pkg>.options.optimization` 只影响该包的 CMake 配置，不改该包的编译标志（已知缺口）。`NDEBUG` 是 vmake 唯一拥有的断言开关；`-DDEBUG` 属于项目自定义宏，需自己 `AddDefines`。CMake 配置由 `optimization`/`debug_info` 推导：Debug（`0`+`on`）、RelWithDebInfo（优化+`on`）、MinSizeRel（`s`+`off`）、Release（其余）。
+
+```go
+func ResolveBuildAxes(values map[string]any) BuildAxes    // 全局轴值覆盖 0/on/on 默认值
+func BuildAxesFlags(axes BuildAxes) (cflags, defines []string) // -O<level>、-g、NDEBUG
+func BuildAxesCMakeBuildType(axes BuildAxes) string       // Debug/RelWithDebInfo/Release/MinSizeRel
+func BuildAxesKeySignature(axes BuildAxes) string         // BuildKey 材料：opt=0;dbg=on;assert=on
+```
+
+三个轴值都是 BuildKey 材料（`opt=0;dbg=on;assert=on`），改动任一轴会重建所有包。CMake 只有四种预设配置，`-Os -g` 或"优化 + 断言开"无法精确表达，此时用 `SetCMakeBuildType` 显式指定。可重复使用的组合放在受版本控制的配置里（`configs/release.json` + `vmake build -c release`），不再有内置预设选项。
 
 全局选项合并：`ConfigAccessor.MergeGlobals(globalOptions, globalVals)` 合并全局选项/值作为回退。合并后 `ctx.Bool()` 和 `ctx.String()` 可同时读取本地和全局值。
 
@@ -1038,7 +1044,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 })
 ```
 
-全局选项在所有 Package 间共享。如果多个 Package 定义同名全局选项，类型和默认值必须一致，取值列表也须一致（内置 `mode`/`toolchain` 只校验类型和默认值，不比较 `SetValues`）；`SetMacroName` 允许只在部分声明中给出，但非空的宏名必须一致（声明按包名顺序确定性合并，`SetDescription`/`SetGroup` 等展示字段取第一个声明）。
+全局选项在所有 Package 间共享。如果多个 Package 定义同名全局选项，类型和默认值必须一致，取值列表也须一致（内置 `optimization`/`debug_info`/`assertions`/`toolchain` 只校验类型和默认值，不比较 `SetValues`）；`SetMacroName` 允许只在部分声明中给出，但非空的宏名必须一致（声明按包名顺序确定性合并，`SetDescription`/`SetGroup` 等展示字段取第一个声明）。
 
 ### 全局选项自动导出 CONFIG_ 宏
 
@@ -1054,7 +1060,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 Choice 的 `<VALUE>` 会转为大写并把 `-` 替换为 `_`。`SetMacroName(name)` 可覆盖宏名（对全局选项与包级选项均有效，包级选项通过 `GenerateConfigDefines`／`GenerateConfigHeader` 生成时同样使用该自定义宏名）：普通名字整体替换默认名（Choice 仍会额外生成 `<自定义名>_<VALUE>`）；包含 `%s`/`%v` 时把选项值渲染进宏名（`SetMacroName("PY32F539xx%s")` + 值 `M` → `-DPY32F539xxM=1`），且只生成渲染后的宏。
 
-`mode`、`toolchain`、`target_os`、`target_triple` 默认不导出；重新声明该选项并设置 `SetMacroName` 即可导出（`mode`/`toolchain` 的重声明需与内置类型和默认值一致，宏名冲突时配置阶段报错）。两个全局选项生成同名宏但取值不同时，配置阶段报错；取值相同则去重。
+`optimization`、`debug_info`、`assertions`、`toolchain`、`target_os`、`target_triple` 默认不导出；重新声明该选项并设置 `SetMacroName` 即可导出（内置选项的重声明需与内置类型和默认值一致，宏名冲突时配置阶段报错）。两个全局选项生成同名宏但取值不同时，配置阶段报错；取值相同则去重。
 
 ```go
 p.OnConfig(func(ctx *api.ConfigContext) {
@@ -1108,7 +1114,10 @@ func SplitPackageRef(ref string) (repo, name string, ok bool)  // "official/zlib
 ### 构建模式标志
 
 ```go
-func GetModeFlags(mode string) (cflags []string, defines []string)  // "debug" -> (["-O0","-g"], []); "release" -> (["-O2"], ["NDEBUG"]); "size" -> (["-Os"], ["NDEBUG"])
+func ResolveBuildAxes(values map[string]any) BuildAxes        // optimization/debug_info/assertions 覆盖默认 0/on/on
+func BuildAxesFlags(axes BuildAxes) (cflags []string, defines []string)
+func BuildAxesCMakeBuildType(axes BuildAxes) string
+func BuildAxesKeySignature(axes BuildAxes) string
 ```
 
 ## 安装类型过滤
@@ -1224,7 +1233,7 @@ os.WriteFile("config.gni", []byte(result.Config), 0o644)
 
 - `KConfigResult{Values, Types, Config, Autoconf, Warnings}`：符号名不带前缀；`Values`/`Types` 永不为 nil。
 - 构建文本的优先级：restore 后的 `<SrcDir>/<ConfigPath>`（含 patches）→ profile 文本 → `SetSeed`。`SetSeed` 只在 profile 没有文本时调用一次。
-- `SetForcedValues` 在求值后钉住值，绕过硬性可见性；适合 mode 这类构建策略符号。
+- `SetForcedValues` 在求值后钉住值，绕过硬性可见性；适合构建策略符号。
 - `OnRenderText(values, text)` 组合默认渲染：保存时 `values` 是编辑值、`text` 是默认渲染；构建时 `values` 是 restore/profile/seed 文本里解析出的值（求值前），`text` 是该文本，返回的 `text` 才参与解析。钩子的 `Diagnostics` 在构建时进入 `KConfigResult.Warnings`。
 - 树的可见性、默认值、`select`/`imply`、choice、tristate 全部由解析器负责；`SetHiddenSymbols` 只影响菜单，不影响结果。
 - 保存的 `.config` 会进入 profile 的 `kconfig` 字段，下一次构建优先使用它。

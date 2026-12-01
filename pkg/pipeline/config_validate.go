@@ -65,13 +65,6 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 		}
 	}
 	if ctx.Config.Global != nil {
-		if ctx.Config.Global.Mode != "" {
-			if modeOpt := ctx.globalOptions[api.ModeOptionName]; modeOpt != nil {
-				if err := api.ValidateOptionValue(modeOpt, ctx.Config.Global.Mode); err != nil {
-					return fmt.Errorf("global.mode: %w", err)
-				}
-			}
-		}
 		if checkToolchain && ctx.Config.Global.Toolchain != "" {
 			if _, err := toolchain.GetManager().GetToolchain(ctx.Config.Global.Toolchain); err != nil {
 				return fmt.Errorf("global.toolchain: %w", err)
@@ -181,7 +174,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			if k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
 				continue
 			}
-			if k == api.ModeOptionName || k == api.ToolchainOptionName {
+			if k == api.ToolchainOptionName {
 				issues = append(issues, fmt.Sprintf("global.options.%s: set global.%s at the global object level rather than inside global.options", k, k))
 				continue
 			}

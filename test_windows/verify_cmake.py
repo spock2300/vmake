@@ -56,7 +56,7 @@ def verify(vmake, root, name, toolchain, generator, custom=False, preset=False,
     if not default_mode:
         (project / "configs").mkdir(exist_ok=True)
         (project / "configs/default.json").write_text(json.dumps({
-            "global": {"toolchain": toolchain, "mode": "debug"}
+            "global": {"toolchain": toolchain}
         }), encoding="utf-8")
     cmake_lists = '''cmake_minimum_required(VERSION 3.20)
 project(vmake_probe LANGUAGES C CXX ASM)
@@ -134,8 +134,6 @@ int main(void) { return (probe_value() == 7 || probe_value() == 11) && probe_cpp
     flags = 'ctx.AddGlobalCFlags("-DVMAKE_C_FLAG=1")\nctx.AddGlobalCxxFlags("-DVMAKE_CXX_FLAG=1")'
     flags += f'\nctx.AddGlobalDefines({json.dumps("VMAKE_PARTITION_PATH=" + part_path)}, {json.dumps("VMAKE_ATLAS_PATH=" + atlas_path)})'
     flags += '\nctx.AddGlobalLdFlags("-Wl,--gc-sections")'
-    if default_mode:
-        flags += '\nctx.GlobalMode()'
     if arm:
         flags += '\nctx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString)'
         flags += '\nctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)'

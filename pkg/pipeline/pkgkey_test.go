@@ -9,35 +9,35 @@ import (
 
 func TestLocalPkgKeyMatchesJoinKeyExtra(t *testing.T) {
 	for _, commit := range []string{"", "abc123"} {
-		key := localPkgKeyFromParts("cc", "debug", map[string]any{"x": 1}, "flags", commit)
+		key := localPkgKeyFromParts("cc", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, "flags", commit)
 		want := build.JoinKeyExtra("", commit, "flags", "")
 		if key.extra != want {
 			t.Errorf("commit %q: extra = %q, want %q", commit, key.extra, want)
 		}
-		if key.buildKey() != build.BuildKey("cc", "debug", map[string]any{"x": 1}, want) {
+		if key.buildKey() != build.BuildKey("cc", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, want) {
 			t.Errorf("commit %q: build key mismatch", commit)
 		}
 	}
 }
 
 func TestRemotePkgKeyMatchesJoinKeyExtra(t *testing.T) {
-	key := remotePkgKeyFromParts("cc", "release", map[string]any{"x": 1}, "1.0.0", "commit", "flags", "patch")
+	key := remotePkgKeyFromParts("cc", "opt=2;dbg=off;assert=off", map[string]any{"x": 1}, "1.0.0", "commit", "flags", "patch")
 	want := build.JoinKeyExtra("1.0.0", "commit", "flags", "patch")
 	if key.extra != want {
 		t.Errorf("extra = %q, want %q", key.extra, want)
 	}
-	if key.buildKey() != build.BuildKey("cc", "release", map[string]any{"x": 1}, want) {
+	if key.buildKey() != build.BuildKey("cc", "opt=2;dbg=off;assert=off", map[string]any{"x": 1}, want) {
 		t.Error("build key mismatch")
 	}
 }
 
 func TestPkgKeyGolden(t *testing.T) {
-	local := localPkgKeyFromParts("cc", "debug", map[string]any{"x": 1}, "flags", "abc123")
-	if got, want := local.buildKey(), "212bba69f7456cbcd8a34f3077a3bc929bb55a4927aad4fcfaf95a493388d406"; got != want {
+	local := localPkgKeyFromParts("cc", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, "flags", "abc123")
+	if got, want := local.buildKey(), "c7cbf4916e1636690c817b36eacf62b1033bf34a5eca2208324e7c520853e0a6"; got != want {
 		t.Errorf("local build key = %q, want %q", got, want)
 	}
-	remote := remotePkgKeyFromParts("cc", "release", map[string]any{"x": 1}, "1.0.0", "commit", "flags", "patch")
-	if got, want := remote.buildKey(), "1b322e3ee0733443c834790175aba6cc135b970d2fdb59bd54a93ad0bd5d52af"; got != want {
+	remote := remotePkgKeyFromParts("cc", "opt=2;dbg=off;assert=off", map[string]any{"x": 1}, "1.0.0", "commit", "flags", "patch")
+	if got, want := remote.buildKey(), "186065c8407322bb02345a8ceef456d62b198829e1fb03877b1be991b68ce6c6"; got != want {
 		t.Errorf("remote build key = %q, want %q", got, want)
 	}
 }
@@ -49,7 +49,7 @@ func TestLocalPkgDirsExactKey(t *testing.T) {
 			Local:     true,
 			SourceDir: "/script",
 			CCKey:     "cc",
-			Mode:      "debug",
+			AxesKey:   "opt=0;dbg=on;assert=on",
 			Options:   opts,
 			Facts:     LayoutFacts{Commit: commit, FlagsHash: "flags"},
 			Ready:     true,
@@ -57,7 +57,7 @@ func TestLocalPkgDirsExactKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantKey := build.BuildKey("cc", "debug", opts, build.JoinKeyExtra("", commit, "flags", ""))
+		wantKey := build.BuildKey("cc", "opt=0;dbg=on;assert=on", opts, build.JoinKeyExtra("", commit, "flags", ""))
 		if layout.Dirs.SourceDir != "/script" {
 			t.Errorf("commit %q: SourceDir = %q", commit, layout.Dirs.SourceDir)
 		}
@@ -73,13 +73,13 @@ func TestLocalPkgDirsExactKey(t *testing.T) {
 func TestRemotePkgDirsExactKey(t *testing.T) {
 	opts := map[string]any{"x": 1}
 	material := LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"}
-	wantKey := build.BuildKey("cc", "release", opts, build.JoinKeyExtra("1.0.0", "commit", "flags", "patch"))
+	wantKey := build.BuildKey("cc", "opt=2;dbg=off;assert=off", opts, build.JoinKeyExtra("1.0.0", "commit", "flags", "patch"))
 	for _, member := range []string{"", "nested/member"} {
 		layout, err := layoutFor(layoutInput{
 			PkgRoot: "/vd",
 			Member:  member,
 			CCKey:   "cc",
-			Mode:    "release",
+			AxesKey: "opt=2;dbg=off;assert=off",
 			Options: opts,
 			Facts:   material,
 			Ready:   true,
@@ -102,11 +102,11 @@ func TestRemotePkgDirsExactKey(t *testing.T) {
 
 func TestRemotePkgDirsMemberNotInBuildKey(t *testing.T) {
 	material := LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"}
-	root, err := layoutFor(layoutInput{PkgRoot: "/vd", CCKey: "cc", Mode: "release", Facts: material, Ready: true})
+	root, err := layoutFor(layoutInput{PkgRoot: "/vd", CCKey: "cc", AxesKey: "opt=2;dbg=off;assert=off", Facts: material, Ready: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := layoutFor(layoutInput{PkgRoot: "/vd", Member: "nested/member", CCKey: "cc", Mode: "release", Facts: material, Ready: true})
+	member, err := layoutFor(layoutInput{PkgRoot: "/vd", Member: "nested/member", CCKey: "cc", AxesKey: "opt=2;dbg=off;assert=off", Facts: material, Ready: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,6 @@ type PkgInstallInfo struct {
 	Targets       map[string]*api.Target
 	InstallItems  []api.InstallItem
 	BuildDir      string
-	Mode          string
 	TcName        string
 	TargetOS      string
 	Placements    map[string]ArtifactPlacement

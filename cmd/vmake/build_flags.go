@@ -6,7 +6,6 @@ var (
 	prefixFlag      string
 	installTypeFlag string
 	toolchainFlag   string
-	modeFlag        string
 	manifestFlag    string
 	testsFlag       bool
 	jobsFlag        int

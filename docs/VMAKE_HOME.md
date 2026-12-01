@@ -278,8 +278,7 @@ TUI 和 `vmake config --set/--unset` 仅保存当前（或 `-c` 指定）配置�
   "root": "//",
   "global": {
     "toolchain": "host",
-    "mode": "debug",
-    "options": { "ssl": true }
+    "options": { "ssl": true, "optimization": "0", "debug_info": "on" }
   },
   "entries": {
     "myproject": {

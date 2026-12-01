@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -14,7 +15,6 @@ func TestLoad_NewFormat(t *testing.T) {
 		"version": "1",
 		"global": {
 			"toolchain": "clang",
-			"mode": "release",
 			"options": {"opt1": "val1"}
 		},
 		"entries": {
@@ -35,9 +35,6 @@ func TestLoad_NewFormat(t *testing.T) {
 	}
 	if cfg.Global.Toolchain != "clang" {
 		t.Errorf("Global.Toolchain = %q, want %q", cfg.Global.Toolchain, "clang")
-	}
-	if cfg.Global.Mode != "release" {
-		t.Errorf("Global.Mode = %q, want %q", cfg.Global.Mode, "release")
 	}
 	if cfg.Global.Options["opt1"] != "val1" {
 		t.Errorf("Global.Options[opt1] = %v, want %q", cfg.Global.Options["opt1"], "val1")
@@ -138,7 +135,6 @@ func TestBuildGlobalValues(t *testing.T) {
 		Version: "1",
 		Global: &GlobalConfig{
 			Toolchain: "clang",
-			Mode:      "debug",
 			Options:   map[string]any{"extra": "val"},
 		},
 	}
@@ -146,9 +142,6 @@ func TestBuildGlobalValues(t *testing.T) {
 	vals := BuildGlobalValues(cfg)
 	if vals["toolchain"] != "clang" {
 		t.Errorf("toolchain = %v, want clang", vals["toolchain"])
-	}
-	if vals["mode"] != "debug" {
-		t.Errorf("mode = %v, want debug", vals["mode"])
 	}
 	if vals["extra"] != "val" {
 		t.Errorf("extra = %v, want val", vals["extra"])
@@ -161,7 +154,6 @@ func TestSaveAndLoad(t *testing.T) {
 
 	original := newConfigFile()
 	original.Global.Toolchain = "gcc"
-	original.Global.Mode = "release"
 	SetEntry(original, "pkg1", &EntryConfig{Options: map[string]any{"flag": true}})
 
 	if err := Save(path, original); err != nil {
@@ -176,9 +168,6 @@ func TestSaveAndLoad(t *testing.T) {
 	if loaded.Global.Toolchain != "gcc" {
 		t.Errorf("Toolchain = %q, want %q", loaded.Global.Toolchain, "gcc")
 	}
-	if loaded.Global.Mode != "release" {
-		t.Errorf("Mode = %q, want %q", loaded.Global.Mode, "release")
-	}
 }
 
 func TestParseSetAndUnsetFlags(t *testing.T) {
@@ -188,7 +177,7 @@ func TestParseSetAndUnsetFlags(t *testing.T) {
 		wantOpt string
 		wantVal string
 	}{
-		{"mode=debug", "", "mode", "debug"},
+		{"optimization=2", "", "optimization", "2"},
 		{"//:debug=true", "//", "debug", "true"},
 		{"//firmware:wifi=true", "//firmware", "wifi", "true"},
 		{"hl/hl-mcu-sdk/system/freertos/lvgl:perf_monitor=true", "hl/hl-mcu-sdk/system/freertos/lvgl", "perf_monitor", "true"},
@@ -210,6 +199,24 @@ func TestParseSetAndUnsetFlags(t *testing.T) {
 	for _, bad := range []string{"firmware/wifi=true", "bare:wifi=true", "//firmware:=true", ":wifi=true", "//firmware:a:b=1"} {
 		if _, _, _, err := ParseSetFlag(bad); err == nil {
 			t.Errorf("ParseSetFlag(%q) = nil error, want error", bad)
+		}
+	}
+}
+
+func TestLoadRejectsRemovedModeField(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	data := `{"version":"1","global":{"mode":"release"},"entries":{}}`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("loading a config with global.mode should fail")
+	}
+	for _, want := range []string{"mode", "optimization", "debug_info", "assertions"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
 		}
 	}
 }

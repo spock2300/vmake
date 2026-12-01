@@ -13,11 +13,17 @@ func TestMergeGlobalOptionsBuiltins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MergeGlobalOptions: %v", err)
 	}
-	if got[ModeOptionName] == nil {
-		t.Error("mode option missing")
-	}
-	if !reflect.DeepEqual(got[ModeOptionName].Values(), []string{ModeDebug, ModeRelease, ModeSize}) {
-		t.Errorf("mode values = %v", got[ModeOptionName].Values())
+	for name, wantValues := range map[string][]string{
+		OptimizationOptionName: {"0", "1", "2", "3", optSize},
+		DebugInfoOptionName:    {axisOn, axisOff},
+		AssertionsOptionName:   {axisOn, axisOff},
+	} {
+		if got[name] == nil {
+			t.Fatalf("%s option missing", name)
+		}
+		if !reflect.DeepEqual(got[name].Values(), wantValues) {
+			t.Errorf("%s values = %v, want %v", name, got[name].Values(), wantValues)
+		}
 	}
 	if got[ToolchainOptionName] == nil {
 		t.Error("toolchain option missing")
@@ -76,29 +82,29 @@ func TestMergeGlobalOptionsConflictDefaultMismatch(t *testing.T) {
 func TestMergeGlobalOptionsBuiltinMacroOptIn(t *testing.T) {
 	mode := (&Option{}).
 		SetType(OptionChoice).
-		SetDefault(ModeRelease).
+		SetDefault("0").
 		SetGroup(GroupGlobal).
 		SetMacroName("CONFIG_BUILD_MODE")
 	all := map[string]map[string]*Option{
-		"pkg": {ModeOptionName: mode},
+		"pkg": {OptimizationOptionName: mode},
 	}
 	got, err := MergeGlobalOptions(all, nil)
 	if err != nil {
 		t.Fatalf("MergeGlobalOptions: %v", err)
 	}
-	if got[ModeOptionName].MacroName() != "CONFIG_BUILD_MODE" {
-		t.Fatalf("mode macro = %q", got[ModeOptionName].MacroName())
+	if got[OptimizationOptionName].MacroName() != "CONFIG_BUILD_MODE" {
+		t.Fatalf("mode macro = %q", got[OptimizationOptionName].MacroName())
 	}
-	if BuiltInGlobalOptions[ModeOptionName].MacroName() != "" {
+	if BuiltInGlobalOptions[OptimizationOptionName].MacroName() != "" {
 		t.Fatal("merge must not mutate the built-in option")
 	}
 }
 
 func TestMergeGlobalOptionsBuiltinMacroConflict(t *testing.T) {
 	mode := func(macro string) map[string]*Option {
-		return map[string]*Option{ModeOptionName: (&Option{}).
+		return map[string]*Option{OptimizationOptionName: (&Option{}).
 			SetType(OptionChoice).
-			SetDefault(ModeRelease).
+			SetDefault("0").
 			SetGroup(GroupGlobal).
 			SetMacroName(macro)}
 	}
@@ -112,19 +118,19 @@ func TestMergeGlobalOptionsBuiltinMacroConflict(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsBuiltinMacroMixedDeclarations(t *testing.T) {
-	withMacro := (&Option{}).SetType(OptionChoice).SetDefault(ModeRelease).SetGroup(GroupGlobal).SetMacroName("CONFIG_BUILD_MODE")
-	plain := (&Option{}).SetType(OptionChoice).SetDefault(ModeRelease).SetGroup(GroupGlobal)
+	withMacro := (&Option{}).SetType(OptionChoice).SetDefault("0").SetGroup(GroupGlobal).SetMacroName("CONFIG_BUILD_MODE")
+	plain := (&Option{}).SetType(OptionChoice).SetDefault("0").SetGroup(GroupGlobal)
 	for _, tc := range []struct {
 		name string
 		all  map[string]map[string]*Option
 	}{
 		{"macro-first", map[string]map[string]*Option{
-			"pkg-a": {ModeOptionName: withMacro},
-			"pkg-b": {ModeOptionName: plain},
+			"pkg-a": {OptimizationOptionName: withMacro},
+			"pkg-b": {OptimizationOptionName: plain},
 		}},
 		{"macro-last", map[string]map[string]*Option{
-			"pkg-a": {ModeOptionName: plain},
-			"pkg-b": {ModeOptionName: withMacro},
+			"pkg-a": {OptimizationOptionName: plain},
+			"pkg-b": {OptimizationOptionName: withMacro},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,10 +138,10 @@ func TestMergeGlobalOptionsBuiltinMacroMixedDeclarations(t *testing.T) {
 			if err != nil {
 				t.Fatalf("MergeGlobalOptions: %v", err)
 			}
-			if got[ModeOptionName].MacroName() != "CONFIG_BUILD_MODE" {
-				t.Fatalf("mode macro = %q", got[ModeOptionName].MacroName())
+			if got[OptimizationOptionName].MacroName() != "CONFIG_BUILD_MODE" {
+				t.Fatalf("mode macro = %q", got[OptimizationOptionName].MacroName())
 			}
-			if BuiltInGlobalOptions[ModeOptionName].MacroName() != "" {
+			if BuiltInGlobalOptions[OptimizationOptionName].MacroName() != "" {
 				t.Fatal("merge must not mutate the built-in option")
 			}
 		})
@@ -227,28 +233,6 @@ func TestMergeGlobalOptionsChipConflictingDefaultsFail(t *testing.T) {
 	}
 	if _, err := MergeGlobalOptions(all, nil); err == nil {
 		t.Fatal("conflicting non-empty chip defaults should fail")
-	}
-}
-
-func TestGetModeFlags(t *testing.T) {
-	tests := []struct {
-		mode        string
-		wantCflags  []string
-		wantDefines []string
-	}{
-		{ModeRelease, []string{"-O2"}, []string{"NDEBUG"}},
-		{ModeDebug, []string{"-O0", "-g"}, nil},
-		{ModeSize, []string{"-Os"}, []string{"NDEBUG"}},
-		{"unknown", []string{"-O0", "-g"}, nil},
-	}
-	for _, tt := range tests {
-		cflags, defines := GetModeFlags(tt.mode)
-		if !reflect.DeepEqual(cflags, tt.wantCflags) {
-			t.Errorf("GetModeFlags(%q) cflags = %v, want %v", tt.mode, cflags, tt.wantCflags)
-		}
-		if !reflect.DeepEqual(defines, tt.wantDefines) {
-			t.Errorf("GetModeFlags(%q) defines = %v, want %v", tt.mode, defines, tt.wantDefines)
-		}
 	}
 }
 

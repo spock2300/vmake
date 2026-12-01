@@ -305,7 +305,7 @@
 
 ## DD-34: 1.x 内脚本 API 与 CLI 只增不改
 
-- 状态: accepted（2.0 架构切换见 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)）
+- 状态: accepted；删除 `mode` 的那次变更（DD-42）是采用者显式授权的例外，规则本身继续有效（2.0 架构切换见 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)）
 - 背景: 一次 API 重塑（`fd7aa64`）删除了 `SetConfigFiles`，并把 `AddGlobalCFlags`/`AddGlobalCxxFlags` 从 `...string` 改为 `...any`。真实固件工程 hk-mcu-sdk（`4e7862a`）没有改动任何脚本，升级后依次在 py32f539 报 `undefined selector: SetConfigFiles`、在 lvgl 报 `reflect: CallSlice using []string as type []interface {}`，lwip 还有同类的旧展开。三次失败信息都指向库内部，而不是"这个 API 已删除/已改签名"。
 - 决策: 1.x 内脚本 API 与 CLI 只增不改：不删除、不改现有语义；需要变更时先新增，旧的保留并标注弃用；移除只发生在 2.0。这是内部规则，公开兼容承诺等第一个外部采用者出现后再升格（见 `docs/GOALS.md`）。
 - 理由: 采用者的构建脚本会比二进制活得久；没有弃用期的修改会把"一次成功"的失败归因变成噪声——操作者会先去修错误的层。内部约束的成本接近零：脚本面已是显式 allowlist，并由测试锁死。
@@ -396,6 +396,22 @@
 - 不改: ADR-0001/DD-5/DD-6/DD-8 的 per-project 工作树与 link 语义；inactive tree 的 inventory/GC、`pkg link` 事务回滚、跨工程 CoW/共享 checkout 留作后续。
 - 验证: `pkg/pipeline` placement matrix（含 `ContainerLinkedOwnGit`）、disk export alias、三个 release 意图与 `pkg clean`/`distclean`；`cmd/vmake` 全量；`test_data/_snapshot` 零漂移；`hl-demo-clean/tests/run-vmake-source-paths.py` 在真实 linked SDK + 清空 `.vmake_deps` 后走红/绿。
 - 涉及代码: `pkg/pipeline/source_workspace.go`, `source_request.go`, `workspace.go`, `layout.go`, `inspect.go`, `manifest.go`, `build_job.go`, `clean.go`, `pkg/repo/source.go`, `cmd/vmake/pkg_cmd.go`, `cmd/vmake/clean_test.go`, `cmd/vmake/skills/vmake/references/*`, `AGENTS.md`, `GLOSSARY.md`, `docs/VMAKE_HOME.md`, `docs/ARCHITECTURE.md`.
+
+## DD-42: 删除 mode 预设，构建模式只由 optimization/debug_info/assertions 三个轴表达
+
+- 状态: accepted（破坏性变更，直接落地，不保留 1.x 兼容壳）
+- 背景: `mode` 一个 choice 同时决定三件互不相干的事：`GetModeFlags` 把 `debug` 展开成 `-O0 -g`、把 `release` 展开成 `-O2` + `NDEBUG`、把 `size` 展开成 `-Os` + `NDEBUG`，`cmakeBuildType()` 又把 mode 映射成唯一的 `CMAKE_BUILD_TYPE`。结果是 `-O2 -g`（RelWithDebInfo）只能靠 `AddGlobalCFlags("-g")` 绕过，`-O2` 但保留 `assert` 根本无法表达，CMake 包装包被绑死在四种预设之一。优化级别、DWARF 生成、`assert` 存活性是正交的三个轴，`-DDEBUG` 从来不是编译器概念而是项目自定义宏。
+- 决策:
+  1. 删除 `mode` 选项、`--mode` 标志、`GlobalConfig.Mode`、`api.ModeOptionName`/`ModeDebug`/`ModeRelease`/`ModeSize`/`GetModeFlags` 以及 `ctx.GlobalMode()`。构建模式只由三个内置全局选项表达：`optimization`（`0`/`1`/`2`/`3`/`s` → `-O<level>`，默认 `0`）、`debug_info`（`on`/`off` → `-g`，默认 `on`）、`assertions`（`on`/`off`；`off` → `-DNDEBUG`，默认 `on`）。默认组合恰好等于旧的隐式默认（`-O0 -g`、无 `NDEBUG`），因此默认构建的命令行不变。
+  2. `pkg/api.ResolveBuildAxes(values)` 是唯一解析点；`BuildAxesFlags` 是唯一标志/宏发射点（只在 `pkg/build/scheduler_resolve.go` 追加一次，槽位仍是私有 target → 轴 → 全局 → public）；`BuildAxesCMakeBuildType` 是唯一 `CMAKE_BUILD_TYPE` 映射；`BuildAxesKeySignature` 是唯一构建键材料（`opt=…;dbg=…;assert=…`）。
+  3. 破坏性迁移是显式的：`config.GlobalConfig` 的 `UnmarshalJSON` 遇到 `global.mode` 直接报错并提示三个轴，不静默忽略旧配置。
+  4. `build.BuildKeyE` 的键字段由 `build_mode` 改名为 `build_axes`（值由预设名改为轴签名），因此升级后第一次构建是一次全量重建；`test_data/_snapshot` 基线按此重新生成。
+  5. 构建报告、安装清单与 `inspect` 文档删除 `mode` 字段，只保留 `optimization`/`debugInfo`/`assertions`；`Inspection`、`BuildJob`、`BuildResult`、`Scheduler` 只携带 `api.BuildAxes`。
+  6. 预设组合不再是产品概念，需要可重复使用的组合时放进受版本控制的配置（`configs/release.json` + `vmake build -c release`）。CMake 的四预设无法表达的组合（`-Os -g`、优化 + 断言开）按缺口写入文档，用 `SetCMakeBuildType` 显式指定。
+- 理由: 一个事实一处解析、一条追加路径；`RelWithDebInfo` 与"优化但保留 assert"从需要 hack 变成一次 `--set`；CMake 包装包不再被迫丢掉调试信息；删除预设后不存在"预设与轴不一致"的第三态。
+- 不改: `--set` 与全局选项机制、toolchain、键的其他材料、`SetCMakeBuildType` 的优先级。
+- 验证: `pkg/api/build_axes_test.go`（默认值、轴覆盖、CMake 矩阵、键签名）、`pkg/pipeline/build_axes_test.go`（`makeBuildConfig` 解析与 `axesKey`）、`TestCmakeBuildTypeFollowsBuildAxes`、`pkg/config` 的 `global.mode` 迁移报错测试；`pkg/pipeline/pkgkey_test.go`/`layout_test.go` 金值按新键材料更新；手验 `--set optimization=2` 得 `-O2 -g`、`--set assertions=off` 后命令含 `-DNDEBUG`；`test_data/_snapshot` 重新生成基线后通过。
+- 涉及代码: `pkg/api/global.go`, `pkg/api/context.go`, `pkg/api/script_methods.go`, `pkg/api/yaegi_symbols.go`, `pkg/api/package_cmake.go`, `pkg/build/{scheduler,scheduler_resolve,job,subgraph,header_check,key,install}.go`, `pkg/pipeline/{keys,layout,inspect,stage_config,stage_declare,build_phase,phases,platform,config_values,config_validate,manifest,install,graph_check,pipeline}.go`, `pkg/config/{store,editor}.go`, `pkg/buildreport/report.go`, `cmd/vmake/{flags,build_flags,check_symbols_cmd,completion,root,inspect_cmd,manifest_cmd}.go`, `test_windows/*.py`, `scripts/skill-loop/prompts/*`, `test_data/06_complete_api/build.go`, `test_data/_snapshot/baseline`, `AGENTS.md`, `cmd/vmake/skills/vmake/*`, `docs/*.md`.
 
 ## 已知限制 / 待议
 

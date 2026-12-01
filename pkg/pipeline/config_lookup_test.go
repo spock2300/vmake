@@ -40,7 +40,7 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	srcDir := t.TempDir()
 	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key")}
 
-	buildCtx, err := DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{"mode": "debug"})
+	buildCtx, err := DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	}
 
 	cfg.Entries["//owner"] = &config.EntryConfig{Options: map[string]any{"feature": false}}
-	buildCtx, err = DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{"mode": "debug"})
+	buildCtx, err = DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}

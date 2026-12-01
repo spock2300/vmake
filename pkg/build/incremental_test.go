@@ -51,7 +51,6 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 		Platform:  platform,
 		Layouts:   map[string]*PackageLayout{"p": {Dirs: dirs, BuildKey: "k", Ready: true}},
 		Packages:  map[string]*api.Package{"p": pkg},
-		Mode:      api.ModeDebug,
 		Tools:     resolvedTools,
 		RootDir:   dir,
 		Session:   session,
@@ -290,7 +289,7 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, err := BuildKeyE(tools.CCKey(), api.ModeDebug, nil, "")
+		key, err := BuildKeyE(tools.CCKey(), api.BuildAxesKeySignature(api.ResolveBuildAxes(nil)), nil, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +298,6 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 			Toolchain: &tc,
 			Platform:  platform,
 			Layouts:   map[string]*PackageLayout{"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}, BuildKey: key, Ready: true}},
-			Mode:      api.ModeDebug,
 			Tools:     tools,
 		})
 		if err := fresh.Build("p:app"); err != nil {

@@ -55,7 +55,6 @@ func DisplayPackageValues(ctx *RuntimeContext, name string, globalValues map[str
 
 func applyGlobalValues(ctx *RuntimeContext, needed NeededSet) map[string]any {
 	values := ProjectGlobalValues(ctx)
-	values[api.ModeOptionName] = ResolveMode(ctx.Config, ctx.ModeOverride)
 
 	profile := ctx.chipProfile
 	if profile.Name == "" {

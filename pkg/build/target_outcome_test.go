@@ -61,7 +61,7 @@ func TestSubGraphTargetOutcomeUsesSharedSession(t *testing.T) {
 		"p": {SourceDir: dir, BuildDir: filepath.Join(dir, "build")},
 	}
 	env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"p": source.toolchain}, session, dir)
-	base := testBuildJob(nil, source.toolchain, env, api.ModeDebug, api.Platform{OS: runtime.GOOS}, false)
+	base := testBuildJob(nil, source.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 	req := SubGraphRequest{
 		RootPkg: "p",
 		Targets: map[string]map[string]*api.Target{"p": {"lib": target}},

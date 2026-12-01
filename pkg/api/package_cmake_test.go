@@ -114,16 +114,17 @@ func TestCMakeDirectoriesAndConfiguration(t *testing.T) {
 			if got := p.CMakeInstallDir(); got != wantInstall {
 				t.Fatalf("install directory = %q, want %q", got, wantInstall)
 			}
-			for _, mode := range []string{ModeDebug, ModeRelease, ModeSize} {
-				p.cfgVals = map[string]any{ModeOptionName: mode}
-				config := "Release"
-				switch mode {
-				case ModeDebug:
-					config = "Debug"
-				case ModeSize:
-					config = "MinSizeRel"
-				}
-				assertCMakePhases(t, p, config)
+			for _, test := range []struct {
+				axes   map[string]any
+				config string
+			}{
+				{map[string]any{}, "Debug"},
+				{map[string]any{OptimizationOptionName: "2", DebugInfoOptionName: axisOff}, "Release"},
+				{map[string]any{OptimizationOptionName: optSize, DebugInfoOptionName: axisOff}, "MinSizeRel"},
+				{map[string]any{OptimizationOptionName: "2"}, "RelWithDebInfo"},
+			} {
+				p.cfgVals = test.axes
+				assertCMakePhases(t, p, test.config)
 			}
 			if p.SetCMakeBuildDir("objects").SetCMakeInstallDir("stage").SetCMakeBuildType("MinSizeRel") != p {
 				t.Fatal("CMake setters did not return the package")
@@ -1467,4 +1468,37 @@ func cmakeInstallPlanArgs(p *Package, extra ...string) ([]string, error) {
 		return nil, err
 	}
 	return plan.Args, nil
+}
+
+func TestCmakeBuildTypeFollowsBuildAxes(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		cfgVals map[string]any
+		want    string
+	}{
+		{name: "defaults", want: "Debug"},
+		{name: "release", cfgVals: map[string]any{OptimizationOptionName: "2", DebugInfoOptionName: axisOff}, want: "Release"},
+		{name: "size", cfgVals: map[string]any{OptimizationOptionName: optSize, DebugInfoOptionName: axisOff}, want: "MinSizeRel"},
+		{
+			name:    "release with debug info",
+			cfgVals: map[string]any{OptimizationOptionName: "2"},
+			want:    "RelWithDebInfo",
+		},
+		{
+			name:    "assertions do not change the cmake type",
+			cfgVals: map[string]any{OptimizationOptionName: "2", DebugInfoOptionName: axisOff, AssertionsOptionName: axisOn},
+			want:    "Release",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := NewPackage().SetCfgVals(test.cfgVals).cmakeBuildType(); got != test.want {
+				t.Errorf("cmake build type = %q, want %q", got, test.want)
+			}
+		})
+	}
+
+	explicit := NewPackage().SetCfgVals(map[string]any{OptimizationOptionName: "2"}).SetCMakeBuildType("Debug")
+	if got := explicit.cmakeBuildType(); got != "Debug" {
+		t.Errorf("SetCMakeBuildType override = %q, want Debug", got)
+	}
 }

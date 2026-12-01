@@ -42,8 +42,29 @@ func (cfg *ConfigFile) RootOverrides() []string {
 
 type GlobalConfig struct {
 	Toolchain string         `json:"toolchain,omitempty"`
-	Mode      string         `json:"mode,omitempty"`
 	Options   map[string]any `json:"options,omitempty"`
+}
+
+// removedModeField is the removed global.mode key. Configuration files that still
+// carry it fail to load with a migration hint instead of silently ignoring it.
+const removedModeField = "mode"
+
+func (g *GlobalConfig) UnmarshalJSON(data []byte) error {
+	type plain struct {
+		Toolchain string          `json:"toolchain,omitempty"`
+		Mode      json.RawMessage `json:"mode,omitempty"`
+		Options   map[string]any  `json:"options,omitempty"`
+	}
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if len(decoded.Mode) > 0 && string(decoded.Mode) != "null" {
+		return fmt.Errorf("global.%s was removed; set global.options.%s (0-3, s), %s (on/off) and %s (on/off) instead",
+			removedModeField, api.OptimizationOptionName, api.DebugInfoOptionName, api.AssertionsOptionName)
+	}
+	g.Toolchain, g.Options = decoded.Toolchain, decoded.Options
+	return nil
 }
 
 type EntryConfig struct {
@@ -138,7 +159,7 @@ func PruneEmptyEntries(cfg *ConfigFile) {
 	if cfg.Entries == nil {
 		cfg.Entries = make(map[string]*EntryConfig)
 	}
-	if cfg.Global != nil && cfg.Global.Toolchain == "" && cfg.Global.Mode == "" && len(cfg.Global.Options) == 0 {
+	if cfg.Global != nil && cfg.Global.Toolchain == "" && len(cfg.Global.Options) == 0 {
 		cfg.Global = nil
 	}
 }
@@ -191,9 +212,6 @@ func BuildGlobalValues(cfg *ConfigFile) map[string]any {
 		if cfg.Global.Toolchain != "" {
 			vals["toolchain"] = cfg.Global.Toolchain
 		}
-		if cfg.Global.Mode != "" {
-			vals["mode"] = cfg.Global.Mode
-		}
 		for k, v := range cfg.Global.Options {
 			vals[k] = v
 		}
@@ -217,10 +235,6 @@ func (c *ConfigFile) SetOption(pkg, name string, val any) {
 		case api.ToolchainOptionName:
 			if s, ok := val.(string); ok {
 				c.Global.Toolchain = s
-			}
-		case api.ModeOptionName:
-			if s, ok := val.(string); ok {
-				c.Global.Mode = s
 			}
 		default:
 			if c.Global.Options == nil {
@@ -247,10 +261,6 @@ func (c *ConfigFile) UnsetOption(pkg, name string) bool {
 		case api.ToolchainOptionName:
 			had := c.Global.Toolchain != ""
 			c.Global.Toolchain = ""
-			return had
-		case api.ModeOptionName:
-			had := c.Global.Mode != ""
-			c.Global.Mode = ""
 			return had
 		default:
 			if c.Global.Options == nil {
@@ -284,8 +294,6 @@ func (c *ConfigFile) HasExplicitOption(pkg, name string) bool {
 		switch name {
 		case api.ToolchainOptionName:
 			return c.Global.Toolchain != ""
-		case api.ModeOptionName:
-			return c.Global.Mode != ""
 		default:
 			_, ok := c.Global.Options[name]
 			return ok

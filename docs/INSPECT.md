@@ -225,10 +225,12 @@ dependency tree labels those same packages by their primary target.
 | `root` | string | Absolute project root (the directory containing `.vmake/`) |
 | `configFile` | string | Active configuration file path relative to `root` (for example `configs/default.json`) |
 | `configSha256` | string | SHA-256 of the active configuration file; the hash of empty content when absent |
-| `mode` | string | Effective build mode (`debug`, `release`, `size`) |
+| `optimization` | string | Resolved optimization axis: `0`, `1`, `2`, `3` or `s` |
+| `debugInfo` | bool | Whether `-g` is emitted |
+| `assertions` | bool | Whether `assert()` stays enabled (no `-DNDEBUG`) |
 | `toolchain` | string | Effective project toolchain name |
 | `toolchainInfo` | object | `{name, targetOs?, targetTriple?, installPath?, cc?, cxx?, ar?, ld?}`; optional fields are omitted when empty |
-| `global` | object | Effective global option values, including `mode` and `toolchain` |
+| `global` | object | Effective global option values, including the mode axes and `toolchain` |
 | `globalOptionDefs` | object? | Declared global options keyed by option name, each `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global` |
 | `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | array? | Global `AddGlobal*` declarations from needed packages in package resolution then declaration order; duplicates preserved (see [Global flags](#global-flags)) |
 | `globalDefines` | array? | Auto-exported global-option macros as `NAME=value`, sorted, without the `-D` prefix (see [Global flags](#global-flags)) |
@@ -259,7 +261,7 @@ the needed packages. Packages appear in resolution order, and within one
 package all `OnConfig` declarations come before its `OnApply` declarations.
 Values are copied verbatim: not sorted, shell-split, variable-expanded or
 de-duplicated, so a flag declared twice appears twice. Packages pruned by
-`FilterDeps` contribute nothing, matching the build. The arrays exclude mode
+`FilterDeps` contribute nothing, matching the build. The arrays exclude mode-axis
 flags, toolchain or extension global flags, builtin default build flags, and
 per-target flags. They are declarations merged across packages, not the final
 compile or link command line, and they are not action signatures.

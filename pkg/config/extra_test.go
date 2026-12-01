@@ -124,7 +124,6 @@ func TestSaveProducesValidJSON(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	cfg := newConfigFile()
 	cfg.Global.Toolchain = "gcc"
-	cfg.Global.Mode = "release"
 	cfg.Global.Options["custom"] = "val"
 	SetEntry(cfg, "pkg", &EntryConfig{
 		Options:        map[string]any{"opt": true},

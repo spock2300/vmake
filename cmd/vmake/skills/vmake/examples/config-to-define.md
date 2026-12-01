@@ -66,7 +66,7 @@ Content rules (same option collection as `GenerateConfigDefines`, driven by `Con
 - Int → `#define CONFIG_X 42`; String/Choice → `#define CONFIG_X "value"`
 - Choice additionally emits `#define CONFIG_X_VALUE 1` (uppercase, `-` → `_`)
 - An option with neither a configured value nor a `SetDefault` is skipped entirely (not even an `#undef` comment)
-- `Group("Global")` options (including `mode`/`toolchain` and `ctx.GlobalOption`) are excluded from the header; custom global options are exported globally as `-D` instead (see Mechanism 4)
+- `Group("Global")` options (including the build axes, `toolchain` and `ctx.GlobalOption`) are excluded from the header; custom global options are exported globally as `-D` instead (see Mechanism 4)
 
 ### Macro table
 
@@ -140,7 +140,7 @@ ctx.Target("app").SetKind(api.TargetBinary).
 	AddCFlags(ctx.If("perf", "-DLWIP_PERF=1"))
 ```
 
-The `debug` build mode already injects `-O0 -g`, so don't repeat optimization/debug flags in `ctx.If`; `AddDefines` is clearer when the purpose is purely `-D` defines — see `SKILL.md - Global Flags & Mode Flags`.
+The axis defaults already inject `-O0 -g`, so don't repeat optimization/debug flags in `ctx.If`; `AddDefines` is clearer when the purpose is purely `-D` defines — see `SKILL.md - Global Flags & Build Axes`.
 
 ## Mechanism 3: SetOnApply + AddGlobalCFlags — Global Flags
 
@@ -190,7 +190,7 @@ Value rules match `GenerateConfigDefines`:
 | Choice | `"fast"` | `-DCONFIG_X="fast"` + `-DCONFIG_X_FAST=1` |
 
 - `SetMacroName("NAME")` replaces the default `CONFIG_<NAME>` macro name on **both** package options (emitted by `GenerateConfigDefines` / `GenerateConfigHeader`) and global options (auto-exported to every package); when the name contains `%s`/`%v`, the option value is rendered into it (`PY32F539xx%s` + `M` → `PY32F539xxM=1`) and only that macro is emitted.
-- `mode`, `toolchain`, `target_os`, `target_triple` are skipped by default. Redeclare the option with a `SetMacroName` to opt it in; a `mode`/`toolchain` redeclaration must match the built-in Type/Default.
+- `optimization`, `debug_info`, `assertions`, `toolchain`, `target_os`, `target_triple` are skipped by default. Redeclare the option with a `SetMacroName` to opt it in; a built-in redeclaration must match the built-in Type/Default.
 - Two global options producing the same macro with different values abort the configuration phase; identical definitions are deduplicated.
 - A non-default package-level value in `entries.<pkg>.options` for a global option still wins inside that package, but the exported macro always uses the global value. A package value equal to the option's default is ignored when a global value exists; remove stale entry values when moving an option to `GlobalOption`.
 

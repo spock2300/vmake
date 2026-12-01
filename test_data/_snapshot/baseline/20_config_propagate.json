@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "//chip",
@@ -31,7 +33,7 @@
     {
       "path": "compile_commands.json",
       "size": 3122,
-      "hash": "f3003ffb8081da47a5b01d3916b55d0a3f323f784f1239639bc37f832ba0cf62"
+      "hash": "f0e0b4d7e0511a05b49b6d192e12a0808a42661072399c83cbe29b7b3b852f5c"
     }
   ],
   "install_tree_hash": "f025cf8339cd5bb0f26a38fd8a60ab4dec08bc738b3ff3fa8dc9d9c3de4247b0"

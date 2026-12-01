@@ -29,7 +29,7 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 		Saved:     true,
 		Toolchain: "chip-toolchain",
 		GlobalValues: map[string]any{
-			api.ModeOptionName:         api.ModeRelease,
+			api.OptimizationOptionName: "2",
 			api.ChipOptionName:         "chip-b",
 			api.ToolchainOptionName:    "chip-toolchain",
 			api.TargetOSOptionName:     "none",

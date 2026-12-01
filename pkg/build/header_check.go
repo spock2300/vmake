@@ -1239,13 +1239,9 @@ func CheckExistingBuildBoundaries(
 	packages map[string]*api.Package,
 	workspaceDirs map[string]string,
 	rootDir string,
-	mode string,
 ) []BoundaryViolation {
 	if graph == nil {
 		return nil
-	}
-	if mode == "" {
-		mode = api.ModeDebug
 	}
 	if packages == nil {
 		packages = make(map[string]*api.Package)

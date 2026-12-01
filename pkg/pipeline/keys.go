@@ -21,11 +21,19 @@ import (
 )
 
 type buildConfig struct {
-	Mode         string
+	Axes         api.BuildAxes
 	TcName       string
 	Tc           *toolchain.Toolchain
 	Platform     api.Platform
 	GlobalValues map[string]any
+}
+
+// axesKey is the build-key material for the resolved mode axes.
+func (c *buildConfig) axesKey() string {
+	if c == nil {
+		return ""
+	}
+	return api.BuildAxesKeySignature(c.Axes)
 }
 
 func resolvePackageTools(ctx *RuntimeContext, name string, tc *toolchain.Toolchain, cache map[string]*build.ResolvedTools) (*build.ResolvedTools, error) {
@@ -267,31 +275,31 @@ func (m LayoutFacts) remoteExtra() string {
 
 type pkgKey struct {
 	ccKey   string
-	mode    string
+	axesKey string
 	options map[string]any
 	extra   string
 }
 
-func newLocalPkgKey(ccKey, mode string, opts map[string]any, material LayoutFacts) pkgKey {
+func newLocalPkgKey(ccKey, axesKey string, opts map[string]any, material LayoutFacts) pkgKey {
 	return pkgKey{
 		ccKey:   ccKey,
-		mode:    mode,
+		axesKey: axesKey,
 		options: opts,
 		extra:   material.localExtra(),
 	}
 }
 
-func newRemotePkgKey(ccKey, mode string, opts map[string]any, material LayoutFacts) pkgKey {
+func newRemotePkgKey(ccKey, axesKey string, opts map[string]any, material LayoutFacts) pkgKey {
 	return pkgKey{
 		ccKey:   ccKey,
-		mode:    mode,
+		axesKey: axesKey,
 		options: opts,
 		extra:   material.remoteExtra(),
 	}
 }
 
 func (k pkgKey) buildKeyE() (string, error) {
-	return build.BuildKeyE(k.ccKey, k.mode, k.options, k.extra)
+	return build.BuildKeyE(k.ccKey, k.axesKey, k.options, k.extra)
 }
 
 func remoteOwnerName(ctx *RuntimeContext, name string) string {

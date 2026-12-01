@@ -22,7 +22,7 @@ func remotePkgKeyFromParts(ccKey, mode string, opts map[string]any, version, com
 }
 
 func (k pkgKey) buildKey() string {
-	key, _ := build.BuildKeyE(k.ccKey, k.mode, k.options, k.extra)
+	key, _ := build.BuildKeyE(k.ccKey, k.axesKey, k.options, k.extra)
 	return key
 }
 

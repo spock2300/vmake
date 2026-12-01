@@ -47,7 +47,7 @@ func TestDeclarePackageTargetsDryRunWiring(t *testing.T) {
 	srcDir := t.TempDir()
 	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
 
-	buildCtx, err := DeclareTargets(ctx, "pkg", dirs, testToolchain(), map[string]any{"mode": "debug"})
+	buildCtx, err := DeclareTargets(ctx, "pkg", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestDeclarePackageTargetsSkipsConfigDefines(t *testing.T) {
 
 	srcDir := t.TempDir()
 	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
-	buildCtx, err := DeclareTargets(ctx, "pkg", dirs, testToolchain(), map[string]any{"mode": "debug"})
+	buildCtx, err := DeclareTargets(ctx, "pkg", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
 		t.Fatal(err)
 	}

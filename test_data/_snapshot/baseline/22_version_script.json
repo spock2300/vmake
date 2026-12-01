@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "//",
@@ -19,7 +21,7 @@
     {
       "path": "bin/app",
       "size": 17371,
-      "hash": "87e080303edb19bd7dae301c6b3f80a3a4e7a4df72d49c8bfc5119ed65bd5ba6"
+      "hash": "1ab5391641edc93eb3b3396fabfb41fd6016a038ee031b4d648b54863995f63c"
     },
     {
       "path": "lib/liblibfoo.so",
@@ -31,8 +33,8 @@
     {
       "path": "compile_commands.json",
       "size": 4063,
-      "hash": "975ccbe1bf8f85e35cd10681e3fec597937dfad3b64ea0a7172604f02852e764"
+      "hash": "3516a671e8538c71f4868e46875a922f38a057e9b4dd87bb7dff8e542f1ad11f"
     }
   ],
-  "install_tree_hash": "6aff1548216af4822140b2854c390bbaaa76bb87dcc79b47f2229f61472d5168"
+  "install_tree_hash": "4b739be92484832d0f2d523866d1bfd75ca629a266437039494f95f9f3559aec"
 }

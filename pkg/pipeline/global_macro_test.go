@@ -37,7 +37,6 @@ func TestGlobalOptionsExportMacros(t *testing.T) {
 		ctx.GlobalOption("variant").SetType(api.OptionChoice).
 			SetDefault("M").SetValues("G", "L", "M").
 			SetMacroName("PY32F539xx%s")
-		ctx.GlobalMode()
 	})
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{

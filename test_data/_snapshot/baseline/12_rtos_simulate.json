@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "//chip_sim",
@@ -41,7 +43,7 @@
     {
       "path": "compile_commands.json",
       "size": 3029,
-      "hash": "aa3492c9c495a60b132cf4170c5e48a03b277fc44c4b14c39beb45c7e6c1f915"
+      "hash": "3588c0a827e31fae2ceedae0a920c574d0ed4b6b1d2ff53a798c7e977222a3f4"
     }
   ],
   "install_tree_hash": "a91f662ac57d845ffc7ebec70777d9ecfde8081f60a92fd5d21bf02b92850b97"

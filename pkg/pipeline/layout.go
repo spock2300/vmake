@@ -17,7 +17,7 @@ type layoutInput struct {
 	PkgRoot        string
 	Member         string
 	CCKey          string
-	Mode           string
+	AxesKey        string
 	Options        map[string]any
 	Facts          LayoutFacts
 	Platform       api.Platform
@@ -43,9 +43,9 @@ func layoutFor(in layoutInput) (build.PackageLayout, error) {
 	}
 	var key pkgKey
 	if in.Local {
-		key = newLocalPkgKey(in.CCKey, in.Mode, in.Options, in.Facts)
+		key = newLocalPkgKey(in.CCKey, in.AxesKey, in.Options, in.Facts)
 	} else {
-		key = newRemotePkgKey(in.CCKey, in.Mode, in.Options, in.Facts)
+		key = newRemotePkgKey(in.CCKey, in.AxesKey, in.Options, in.Facts)
 	}
 	buildKey, err := key.buildKeyE()
 	if err != nil {
@@ -193,7 +193,7 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 	}
 	ready := tools != nil && s.rc.cfg != nil
 	ccKey := ""
-	mode := ""
+	axesKey := ""
 	var material LayoutFacts
 	if ready {
 		var err error
@@ -202,14 +202,14 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 			return build.PackageLayout{}, err
 		}
 		ccKey = tools.CCKey()
-		mode = s.rc.cfg.Mode
+		axesKey = s.rc.cfg.axesKey()
 	}
 	if node.IsLocal() {
 		return layoutFor(layoutInput{
 			Local:     true,
 			SourceDir: node.Source.Dir,
 			CCKey:     ccKey,
-			Mode:      mode,
+			AxesKey:   axesKey,
 			Options:   s.conf.allPkgOptions[name],
 			Facts:     material,
 			Platform:  platform,
@@ -234,7 +234,7 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 		SourceOverride: loc.SourceOverride(),
 		Member:         loc.Member(),
 		CCKey:          ccKey,
-		Mode:           mode,
+		AxesKey:        axesKey,
 		Options:        s.conf.allPkgOptions[name],
 		Facts:          material,
 		Platform:       platform,

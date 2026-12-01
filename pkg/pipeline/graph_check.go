@@ -38,7 +38,7 @@ func CheckProjectDeps(ctx *RuntimeContext, inspection *Inspection) (*DepsCheckRe
 		if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
 			rootDir = ctx.Paths.ProjectDir
 		}
-		for _, v := range build.CheckExistingBuildBoundaries(g.buildGraph, inspection.layouts, packages, workspacePackageDirs(ctx), rootDir, inspection.Mode) {
+		for _, v := range build.CheckExistingBuildBoundaries(g.buildGraph, inspection.layouts, packages, workspacePackageDirs(ctx), rootDir) {
 			report.Issues = append(report.Issues, GraphIssue{
 				Severity: "error",
 				Kind:     v.Kind,

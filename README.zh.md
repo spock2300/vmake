@@ -297,15 +297,15 @@ vmake ext add <name> <git-url>
 ### 构建命令
 
 ```bash
-vmake build [--toolchain <name>] [--mode <mode>] [-i|--install] [-p|--prefix <dir>] [--install-type <type>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
-vmake test [--toolchain <name>] [--mode <mode>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
+vmake build [--toolchain <name>] [--set <option>=<value>] [-i|--install] [-p|--prefix <dir>] [--install-type <type>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
+vmake test [--toolchain <name>] [--set <option>=<value>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
 vmake clean [--all]
 vmake distclean [--purge-sources]
 vmake rebuild [构建/安装选项]
 ```
 
 不带子命令运行 `vmake` 会以默认选项执行构建。`vmake build`/`vmake rebuild`
-接受全部构建/安装选项；`vmake test` 接受构建/测试子集（`--toolchain`、`--mode`、
+接受全部构建/安装选项；`vmake test` 接受构建/测试子集（`--toolchain`、`--set`、
 `--manifest`、`--tests`、`--jobs`、`--keep-going`、`--locked`、`--offline`）。
 
 ### 配置命令

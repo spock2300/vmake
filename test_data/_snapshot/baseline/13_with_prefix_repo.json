@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "test_build/greeter",
@@ -40,7 +42,7 @@
     {
       "path": "compile_commands.json",
       "size": 4462,
-      "hash": "19dca27002c42f7ecd73d7c42773b4477502d4b0cf429609c82224bba0e6bcbd"
+      "hash": "d0957832adfc3880519bf463f4feda5e9efb54cf37a975dd5c2c69d139e3f89d"
     }
   ],
   "install_tree_hash": "8373d601b26d74da460b0ae35d12379a74568d2c692a2e658c67bfdd3792fa47"

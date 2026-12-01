@@ -86,7 +86,9 @@ func TestPkgStatusReader(t *testing.T) {
 	writePkgTestFile(t, filepath.Join(projectDir, "install", "manifest.json"), `{
   "vmake": "test",
   "toolchain": "host",
-  "mode": "release",
+  "optimization": "2",
+  "debugInfo": false,
+  "assertions": false,
   "generated": "2026-01-01T00:00:00Z",
   "packages": [{"name": "official/zlib", "version": "1.3.1", "source": "registry"}]
 }`)

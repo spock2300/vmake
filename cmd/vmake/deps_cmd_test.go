@@ -133,7 +133,7 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","mode":"release"},"entries":{}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"optimization":"2"}},"entries":{}}`)
 
 	if out, err := run("build", "--locked"); err == nil || !strings.Contains(out, "--locked") {
 		t.Fatalf("expected --locked to fail without lockfile, got: %v\n%s", err, out)
@@ -329,7 +329,7 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","mode":"release"},"entries":{}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"optimization":"2"}},"entries":{}}`)
 
 	mustRun("deps", "sync")
 	mustRun("distclean", "--purge-sources")
@@ -415,7 +415,7 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","mode":"release"},"entries":{}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"optimization":"2"}},"entries":{}}`)
 
 	mustRun("deps", "sync")
 	treeFile := filepath.Join(project, ".vmake_deps", "local", build.MemberDir("foo"), "src", "noted.txt")
@@ -500,8 +500,8 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","mode":"release","options":{"sku":"a"}},"entries":{}}`)
-	writeExtensionFile(t, filepath.Join(project, "configs", "sku_b.json"), `{"version":"1","global":{"toolchain":"healthy","mode":"release","options":{"sku":"b"}},"entries":{}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"sku":"a","optimization":"2"}},"entries":{}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "sku_b.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"sku":"b","optimization":"2"}},"entries":{}}`)
 
 	lockPath := filepath.Join(project, ".vmake", "vmake.lock")
 	mustRun("deps", "sync")

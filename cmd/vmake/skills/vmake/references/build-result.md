@@ -21,7 +21,8 @@ the installation manifest (`install/manifest.json`). `clean`, `distclean`, and
 | `summary` | Per-invocation counts (see below); present on success, on a failure whose scheduler produced a partial result, and for a test failure after the build phase. Omitted whenever `complete`/`partial` did not run: before the scheduler produced results, or when a later step after a successful build (installation, report finalization) fails |
 | `configFile`, `configSha256` | Active configuration path relative to project root (for example `configs/default.json`) and SHA-256 of the exact configuration bytes used |
 | `global`, `packages` | Effective global values and per-package values for the packages that participated |
-| `toolchain`, `mode` | Effective toolchain and mode |
+| `toolchain` | Effective main build toolchain |
+| `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), whether `-g` was emitted, and whether `NDEBUG` was left undefined |
 | `vmakeVersion`, `vmakeCommit` | Version and abbreviated VCS commit embedded in the running vmake binary (`dev`/`unknown` when unavailable); captured when the report begins and preserved by finish/partial writes |
 | `compileDatabase` | Absolute path to the compilation database, or empty |
 | `targets` | Executed default targets: `package`, `target`, `kind`, `outputs`, `status`, `durationMs`, optional `size` (`text`/`data`/`bss`/`total` from `AddPostLinkSize`). On failure the failing/partial target is omitted; with `--keep-going`, later independent targets that completed may still be listed. A failure outside target execution (for example a package-level `OnBuild` CMake configure failure) has no target attribution: `diagnostics[].target` stays empty and `targets[]` may stay empty. A failure after the build phase (for example installing) returns before the report is completed, so the file can have no `summary` and empty `targets`/`packages` even though targets were built |

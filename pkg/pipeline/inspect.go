@@ -40,7 +40,7 @@ func hasUnmanagedSourceDir(node *resolver.PackageNode) bool {
 }
 
 type Inspection struct {
-	Mode               string
+	Axes               api.BuildAxes
 	TcName             string
 	Tc                 *toolchain.Toolchain
 	GlobalValues       map[string]any
@@ -278,7 +278,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 				Local:     true,
 				SourceDir: node.Source.Dir,
 				CCKey:     tools.CCKey(),
-				Mode:      pre.cfg.Mode,
+				AxesKey:   pre.cfg.axesKey(),
 				Options:   pkgOptions,
 				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash},
 				Platform:  packagePlatforms[name],
@@ -358,7 +358,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			SourceOverride: sourceOverride,
 			Member:         source.Member(),
 			CCKey:          tools.CCKey(),
-			Mode:           pre.cfg.Mode,
+			AxesKey:        pre.cfg.axesKey(),
 			Options:        pkgOptions,
 			Facts:          LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink},
 			Platform:       packagePlatforms[name],
@@ -407,7 +407,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 		diagnostics:        diagnostics,
 		packageFacts:       packageFacts,
 		containers:         collectContainerFacts(ctx),
-		Mode:               pre.cfg.Mode,
+		Axes:               pre.cfg.Axes,
 		TcName:             pre.cfg.TcName,
 		Tc:                 pre.cfg.Tc,
 		GlobalValues:       pre.cfg.GlobalValues,

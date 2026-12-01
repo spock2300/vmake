@@ -60,7 +60,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 - 脚本方法面：`pkg/api/script_methods.go` 的 allowlist/pending 清单 + `TestScriptMethodManifestMatchesVisibleSurface` 反射注册类型（含提升方法），新增/删除导出方法必须显式分类；DD-27 阶段 2 已把宿主接线移到 `pkg/api/bind.go` 的 `api.Bind*`（`Bind` 前缀不注册进 yaegi），pending 已清空；阶段 3 已落地：`ConfigAccessor`/`PackageMeta` 的导出字段改为非导出并通过 `Bind*` 访问，`TargetRegistry`/`InstallItemHolder` 只提升 allowlist 方法。
 - 根/needed：`pkg/pipeline.ComputeNeeded` 是构建 needed 的唯一计算；`RootsFromEdges` 是 deps/inspect 报告图的唯一根计算。
 - 全局 flags：`toolchain.Manager.ToolchainGlobalFlags` 只保存 toolchain/extension globals；项目 flags 由 `pipeline.aggregateGlobalFlags` 显式合并，`build.HashGlobalFlags` 哈希显式值。
-- 有效配置值：`pkg/pipeline` 是唯一实现，并按用途暴露显式投影——`PackageConfigValues`（构建值）、`DisplayPackageValues`（inspect/query 的声明选项投影，经 `Inspection` 的包视图 `PackageView.Values`/`PackageView.Platform` 携带）、`collectAllPkgOptions`（构建键材料）、`applyGlobalValues`（OnApply 值，含解析后的 mode/toolchain/target 默认值）、`ProjectGlobalValues`（项目全局值）。cmd 渲染层只消费，不再推导。
+- 有效配置值：`pkg/pipeline` 是唯一实现，并按用途暴露显式投影——`PackageConfigValues`（构建值）、`DisplayPackageValues`（inspect/query 的声明选项投影，经 `Inspection` 的包视图 `PackageView.Values`/`PackageView.Platform` 携带）、`collectAllPkgOptions`（构建键材料）、`applyGlobalValues`（OnApply 值，含解析后的 toolchain/target 默认值）、`ProjectGlobalValues`（项目全局值）。cmd 渲染层只消费，不再推导。
 - 源物化：`repo.SourceManager.WouldMaterialize` 与 `SourceResult.Materialized` 和 `EnsureSource` 共用同一复用判定；请求值本身由 `pipeline.sourceRequestFor` 为 local SetGit / own-Git member 一次投影（横幅与 `EnsureSource` 消费同一值），远端循环也只构造一份 `SourceRequest` 供横幅与 fetch 共用。resolver 探测与 manifest restore 保留显式简化请求（`ResolveOnly`、仅 ref）。
 - 包位置与制品：`pipeline.SourceWorkspace`/`PackageSource` 统一 `OwnerTreeRoot`/`PackageRoot`/`BuildRoot`/`SourceTree`/`ThirdPartyRoot`/`TreeRoot` 与 source disposition（`packageLocation` 是其解析模型内部实现）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`inspect`/`check-symbols`/`test` 复用同一构造器。
 - 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/subgraph/`pkg/pipeline` 边投影/命令层共用；`build.NewBuildGraph`（严格模式）与 `build.AuditBuildGraph`（无错审计模式，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
@@ -95,7 +95,6 @@ vmake clean
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--toolchain` | | 覆盖工具链 |
-| `--mode` | | 覆盖构建模式（debug/release/size） |
 | `--install` | `-i` | 构建后安装 |
 | `--prefix` | `-p` | 安装前缀（默认: `./install/`） |
 | `--install-type` | | 安装类型: `runtime`（默认）或 `sdk` |
@@ -128,7 +127,9 @@ vmake clean
 {
   "vmake": "0.x.x",
   "toolchain": "gcc",
-  "mode": "debug",
+  "optimization": "0",
+  "debugInfo": true,
+  "assertions": true,
   "generated": "2026-03-29T01:55:53Z",
   "packages": [
     {
@@ -186,14 +187,13 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 ```
 
 1. 执行所有 `OnConfig` 回调，收集 `Option` 定义
-2. `api.MergeGlobalOptions` 合并全局选项定义（内置 `mode` + `toolchain` + 用户定义）；同阶段收集所有已解析包（本地与远程）的 `ChipProfile`，并把 profile 中的芯片名称加入全局 `chip` choice。`ConfigAccessor.MergeGlobals` 将全局定义与值合并进脚本上下文作为回退（不覆盖已有值）
+2. `api.MergeGlobalOptions` 合并全局选项定义（内置 `optimization`/`debug_info`/`assertions` 轴与 `toolchain`，加上用户定义）；同阶段收集所有已解析包（本地与远程）的 `ChipProfile`，并把 profile 中的芯片名称加入全局 `chip` choice。`ConfigAccessor.MergeGlobals` 将全局定义与值合并进脚本上下文作为回退（不覆盖已有值）
 3. `OnApply` 回调按选项名排序执行；配置值在后续 TUI 或 CLI flag 中加载
 
 源码：`cmd/vmake/project.go:openProject`, `pkg/api/accessor.go`
 
 **ConfigContext 方法**（`pkg/api/context.go`）：
 - `GlobalOption(name)` — 获取/声明全局选项定义
-- `GlobalMode()` — 获取/声明全局构建模式选项
 - `Toolchains()` — 获取可用工具链列表
 - `ToolchainOption()` — 创建工具链选择选项（自动填充可用工具链）
 - `SetConfigValue(name, val)` — 设置配置值
@@ -209,7 +209,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 `RunBuild` 包含多个子步骤：
 
 1. **prepareBuild / resolveNeeded** — 用已解析的包级配置（以及本包声明为全局选项的配置值）重新执行 OnRequire（`Resolver.FilterDeps` 替换节点.Deps）→ `UpdateOrder` → 从入口根 BFS 遍历收集 `needed`：优先使用当前配置文件的 `Root`/`Roots`，否则使用 `vmake.json` 的 `roots`（若无 `vmake.json` 且存在根 `build.go`，则默认 `["//"]`）；构建包仅从可达入口懒加载，不再隐式扫描未引用目录
-2. **prepareBuild / resolveActiveChip + resolveBuildConfig** — 从 needed 中的芯片包（本地或远程）选择 `ChipProfile`，得到首选工具链和平台默认值；显式 `--toolchain`/`global.toolchain` 仍优先。随后解析构建模式（debug/release/size）和工具链；inspect 走严格校验与 tools 解析，build 保持现有路径
+2. **prepareBuild / resolveActiveChip + resolveBuildConfig** — 从 needed 中的芯片包（本地或远程）选择 `ChipProfile`，得到首选工具链和平台默认值；显式 `--toolchain`/`global.toolchain` 仍优先。随后解析构建轴（optimization/debug_info/assertions）和工具链；inspect 走严格校验与 tools 解析，build 保持现有路径
 3. **prepareConfig / newSourceStage** — 收集包选项，使用 prelude 的 needed/effective flags/hash，并解析各包 SourceDir（BuildDir/InstallDir 随后在 prepareAllPackages 的 `setPackageLayout` 中按构建键生成）
 4. **prepareAllPackages** — 物化外部模块容器与 `SetGit` 独立上游源码工作树（`--locked` 模式下先通过 `verifyLockBeforePrepare` 校验锁文件）
 5. **applyPatchesToNeeded** — 在各容器/源码唯一的工作树上就地应用补丁（已应用则跳过；同一 commit 已锁定时，补丁集变化先 `checkout --force --detach` + `clean -fdx` 恢复）
@@ -268,7 +268,7 @@ BuildJob
 ├── Graph        *BuildGraph
 ├── Toolchain    *toolchain.Toolchain
 ├── Platform     api.Platform
-├── Mode         string
+├── Axes         api.BuildAxes
 └── IncludeTests bool
 ```
 
@@ -599,8 +599,7 @@ ConfigFile
 
 GlobalConfig
 ├── Toolchain string         // 默认工具链
-├── Mode      string         // 默认构建模式（debug/release/size）
-└── Options   map[string]any // 全局选项回退值
+└── Options   map[string]any // 全局选项回退值（含 optimization/debug_info/assertions）
 
 EntryConfig
 ├── Options        map[string]any          // 配置选项
@@ -713,7 +712,7 @@ type KConfigEntry struct {
 
 `SetRoot` 后，`installBuiltinKConfig` 在 `NewConfigWorkbench` 里解析一次并安装树/回调；编辑器缓存 `*kconfig.Model`，载入 profile 用 `Reset`+`Apply`，改值走增量 `Apply`。`attachBuiltinKConfig` 在 `newBuildContext` 里、`OnBuild` 之前解析，按 restore 后的 `<SrcDir>/<ConfigPath>` → profile 文本 → seed 的优先级取文本，填充 `api.KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本通过 `ctx.KConfigResult(name)` 读取。
 
-`OnRenderText` 在保存和构建两条路径上都组合默认文本：保存时收到编辑后的 values 与默认渲染；构建时收到文本中解析出的 values 与该文本。`SetForcedValues` 在解析后应用，mode 这类构建策略符号因此不会因为上游 `if` 隐藏而失效。
+`OnRenderText` 在保存和构建两条路径上都组合默认文本：保存时收到编辑后的 values 与默认渲染；构建时收到文本中解析出的 values 与该文本。`SetForcedValues` 在解析后应用，构建策略符号因此不会因为上游 `if` 隐藏而失效。
 
 外部 preset/menuconfig 路径仍由下面的 `EnsureConfig` 负责。
 

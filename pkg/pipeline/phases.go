@@ -256,7 +256,9 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 }
 
 var globalMacroExcluded = map[string]bool{
-	api.ModeOptionName:         true,
+	api.OptimizationOptionName: true,
+	api.DebugInfoOptionName:    true,
+	api.AssertionsOptionName:   true,
 	api.ToolchainOptionName:    true,
 	api.TargetOSOptionName:     true,
 	api.TargetTripleOptionName: true,
@@ -342,7 +344,6 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 
 func updateGlobalMacroDefines(ctx *RuntimeContext) error {
 	values := config.BuildGlobalValues(ctx.Config)
-	values[api.ModeOptionName] = ResolveMode(ctx.Config, ctx.ModeOverride)
 	values[api.ToolchainOptionName] = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
 	defines, err := collectGlobalMacroDefines(ctx.globalOptions, values)
 	if err != nil {
@@ -387,14 +388,6 @@ func resolveWithDefault(flagVal, configVal, defaultVal string) string {
 		return configVal
 	}
 	return defaultVal
-}
-
-func ResolveMode(cfg *config.ConfigFile, flagValue string) string {
-	var configMode string
-	if cfg.Global != nil {
-		configMode = cfg.Global.Mode
-	}
-	return resolveWithDefault(flagValue, configMode, api.ModeDebug)
 }
 
 func ResolveToolchainName(cfg *config.ConfigFile, flagValue, fallback string) string {

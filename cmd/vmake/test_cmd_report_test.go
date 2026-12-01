@@ -250,8 +250,8 @@ func TestTestCommandBuildFailurePreservesBuildReport(t *testing.T) {
 	if len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "VMAKE_E_COMPILE" {
 		t.Fatalf("build-failure diagnostics = %+v", report.Diagnostics)
 	}
-	if report.Toolchain == "" || report.Mode == "" || len(report.Global) == 0 {
-		t.Fatalf("build-failure identity = %+v (toolchain %q, mode %q)", report.Global, report.Toolchain, report.Mode)
+	if report.Toolchain == "" || report.Optimization == "" || len(report.Global) == 0 {
+		t.Fatalf("build-failure identity = %+v (toolchain %q, optimization %q)", report.Global, report.Toolchain, report.Optimization)
 	}
 	if report.Tests == nil || len(report.Tests) != 0 || report.Summary == nil {
 		t.Fatalf("build-failure results = %+v (summary %+v)", report.Tests, report.Summary)

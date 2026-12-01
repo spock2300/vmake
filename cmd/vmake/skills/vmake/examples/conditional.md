@@ -98,8 +98,8 @@ vmake config
 # ("//" for the root); it is required for non-global options
 vmake config --set //:debug=true --set //:platform=windows
 
-vmake build --mode debug
-# Compiles with -g -O0 -DDEBUG_MODE -DWINDOWS (mode flags are appended after target flags)
+vmake build --set debug_info=on
+# Compiles with -g -O0 -DDEBUG_MODE -DWINDOWS (axis flags are appended after target flags)
 ```
 
 ## Conditional Patterns
@@ -134,7 +134,7 @@ p.OnRequire(func(ctx *api.RequireContext) {
 - `ctx.If` only accepts bool options; `ctx.When(option, value)` compares any type (in `OnBuild` and pass 2) and is the safe discovery-aware helper
 - Multiple conditionals can stack
 - In `OnRequire`, direct reads (`ctx.Bool/String/Int`) are fatal only on pass 1 (nil config); pass 2 (`FilterDeps`) reads this package's entry values. On pass 1, `When` → `true`, `If` → its values, `Select` → all mapped values sorted
-- Target `-O*` flags are appended before mode flags, so the mode's `-O2`/`-O0` wins for GCC — prefer `vmake build --mode debug` over per-target `-O` flags; see `SKILL.md - Global Flags & Mode Flags`
+- Target `-O*` flags are appended before the axis flags, so the `optimization` axis level wins for GCC — set `--set optimization=0` instead of per-target `-O` flags; see `SKILL.md - Global Flags & Build Axes`
 
 ## See Also
 

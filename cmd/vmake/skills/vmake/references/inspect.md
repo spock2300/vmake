@@ -143,9 +143,10 @@ writes on `p.DryRun()`. The guard covers the wrapped symbols only.
 |-------|---------|
 | `root` | Absolute project root (the directory containing `.vmake/`) |
 | `configFile`, `configSha256` | Active config file path relative to project root (e.g. `configs/default.json`) and SHA-256; hash of empty content when absent |
-| `mode`, `toolchain` | Effective build mode and project toolchain name |
+| `toolchain` | Effective project toolchain name |
+| `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), `-g` emission, and whether `assert()` stays enabled |
 | `toolchainInfo` | `{name, targetOs?, targetTriple?, installPath?, cc?, cxx?, ar?, ld?}` |
-| `global` | Effective global option values, including `mode` and `toolchain` |
+| `global` | Effective global option values, including the mode axes and `toolchain` |
 | `globalOptionDefs` | Object keyed by option name; each value is `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global` |
 | `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | Global `AddGlobal*` declarations from needed packages in package/declaration order; duplicates preserved; omitted when empty |
 | `globalDefines` | Auto-exported global-option macros as `NAME=value`, sorted, without `-D`; omitted when empty |
@@ -256,7 +257,7 @@ Examples:
 ```sh
 vmake inspect
 vmake inspect --no-targets                 # package/dependency model only
-vmake inspect --set mode=release --set //:retries=5
+vmake inspect --set optimization=2 --set //:retries=5
 vmake inspect --set //:label=42            # string option keeps "42"
 vmake inspect --set //:with_dep=on         # bool alias becomes true
 vmake inspect --set //dep:dep_mode=slow    # choice validated

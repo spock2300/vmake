@@ -141,16 +141,6 @@ func NewEditor(in EditorInput) *Editor {
 			derivedGlobals[name] = true
 		}
 	}
-	if _, ok := globalValues[api.ModeOptionName]; !ok {
-		if opt, ok := in.GlobalOptions[api.ModeOptionName]; ok {
-			if d, ok := opt.Default().(string); ok {
-				globalValues[api.ModeOptionName] = d
-			}
-		}
-	}
-	if _, ok := globalValues[api.ModeOptionName]; !ok {
-		globalValues[api.ModeOptionName] = api.ModeRelease
-	}
 	fillOptionDefaults(globalValues, in.GlobalOptions)
 
 	e.ExplicitValues = deepCopyBoolValues(explicitValues)
@@ -913,13 +903,7 @@ func CommitSnapshot(base *ConfigFile, snap CommitSnapshotInput, readKConfig func
 		if k == api.ToolchainOptionName || snap.DerivedGlobals[k] {
 			continue
 		}
-		if k == api.ModeOptionName {
-			if s, ok := v.(string); ok {
-				cfg.Global.Mode = s
-			}
-		} else {
-			cfg.Global.Options[k] = v
-		}
+		cfg.Global.Options[k] = v
 	}
 
 	PruneEmptyEntries(cfg)

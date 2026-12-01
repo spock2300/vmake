@@ -89,7 +89,7 @@ func BuildSubGraph(base *BuildJob, req SubGraphRequest) error {
 	targets := filterMap(req.Targets, subPkgs)
 	pkgMeta := filterMap(req.PkgMeta, subPkgs)
 	vlog.Info("")
-	vlog.Info("[subgraph] Building %s (toolchain=%s, mode=%s)", req.RootPkg, base.Toolchain.Name, base.Mode)
+	vlog.Info("[subgraph] Building %s (toolchain=%s, optimization=%s, debug_info=%v, assertions=%v)", req.RootPkg, base.Toolchain.Name, base.Axes.Optimization, base.Axes.DebugInfo, base.Axes.Assertions)
 	for pkgName := range subPkgs {
 		defaultMark := ""
 		if meta, ok := pkgMeta[pkgName]; ok && meta.IsRemote() {

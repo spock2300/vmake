@@ -84,7 +84,6 @@ func makeTestSchedulerForRoot(
 		Toolchain:  tc,
 		Platform:   api.Platform{OS: runtime.GOOS},
 		Layouts:    layouts,
-		Mode:       api.ModeDebug,
 		Tools:      tools,
 		RootDir:    root,
 		NumWorkers: 2,
@@ -418,7 +417,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			violations := CheckExistingBuildBoundaries(graph, nil, nil, pkgDirs, root, api.ModeDebug)
+			violations := CheckExistingBuildBoundaries(graph, nil, nil, pkgDirs, root)
 			matched := false
 			for _, v := range violations {
 				if strings.Contains(v.Message, tc.wantSub) {
@@ -553,7 +552,7 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coldViolations := CheckExistingBuildBoundaries(coldGraph, nil, nil, pkgDirs, root, api.ModeDebug)
+	coldViolations := CheckExistingBuildBoundaries(coldGraph, nil, nil, pkgDirs, root)
 	foundCold := false
 	for _, v := range coldViolations {
 		if strings.Contains(v.Message, "transitive header inclusion") && strings.Contains(v.Message, `"//leaf"`) {

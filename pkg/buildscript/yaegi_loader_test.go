@@ -213,8 +213,8 @@ func TestLoadBuildScript_CompleteAPI(t *testing.T) {
 	})
 
 	opts := cfgCtx.GetOptions()
-	if len(opts) != 12 {
-		t.Errorf("expected 12 options, got %d", len(opts))
+	if len(opts) != 11 {
+		t.Errorf("expected 11 options, got %d", len(opts))
 	}
 
 	buildCtx := api.NewBuildContext("06_complete_api", nil)

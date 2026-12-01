@@ -1,6 +1,6 @@
 ---
 name: vmake
-description: VMake C/C++ build system, Go build.go scripts interpreted by yaegi. Load this skill before the first vmake command of a session (vmake, build, rebuild, config -s, distclean, clean, inspect, query, test) and before editing build.go or interpreting any build output, compiler flag, toolchain choice or install/ artifact. It is authoritative over guesses — compilers are resolved internally (never export PATH/CC/CFLAGS), mode flags (release -O2 -DNDEBUG, debug -O0 -g) vs AddGlobalCFlags merge order, BuildKey invalidation and when distclean is useful, debug symbols (-g/DWARF) and what a .map file cannot do, CMake/Make/Autotools wrapping, cross-compilation, packages and repositories, and diagnosing vmake failures.
+description: VMake C/C++ build system, Go build.go scripts interpreted by yaegi. Load this skill before the first vmake command of a session (vmake, build, rebuild, config -s, distclean, clean, inspect, query, test) and before editing build.go or interpreting any build output, compiler flag, toolchain choice or install/ artifact. It is authoritative over guesses — compilers are resolved internally (never export PATH/CC/CFLAGS), build-mode axes (optimization/debug_info/assertions) vs AddGlobalCFlags merge order, BuildKey invalidation and when distclean is useful, debug symbols (-g/DWARF) and what a .map file cannot do, CMake/Make/Autotools wrapping, cross-compilation, packages and repositories, and diagnosing vmake failures.
 ---
 
 # VMake Build System
@@ -18,16 +18,21 @@ Four rules prevent the expensive misunderstandings; each links to its section.
    `vmake toolchain list`, a `toolchain.json`, or an extension — see
    *Toolchains & Compiler Discovery*. Hand-run tools (`nm`, `objcopy`,
    `addr2line`) and some host test scripts do need the toolchain on PATH.
-2. **Private target, mode, global, then public flags.** `release` = `-O2 -DNDEBUG`,
-   `debug` = `-O0 -g`; a global `-O3` overrides the mode, while `AddPublicCFlags`
-   and propagated dependency public flags can still override the global flag. A
-   global `AddGlobalCFlags("-g3")` keeps release optimization *and* adds debug
-   info. Global flags are buffered per package and applied only to packages that
-   survive `FilterDeps` — see *Global Flags & Mode Flags*.
+2. **Private target, axes, global, then public flags.** Build mode is three
+   independent global options: `optimization` (`0`-`3`, `s` → `-O<level>`),
+   `debug_info` (`on`/`off` → `-g`) and `assertions` (`on`/`off`; `off` emits
+   `NDEBUG`). There is no `mode` preset and no `--mode` flag: `vmake build
+   --set optimization=2 --set debug_info=on` builds `-O2 -g`, and
+   `--set assertions=on` keeps `assert()` in an optimized build. A global `-O3`
+   overrides the axis level, while `AddPublicCFlags` and propagated dependency
+   public flags can still override the global flag. Global flags are buffered per
+   package and applied only to packages that survive `FilterDeps` — see *Global
+   Flags & Build Axes*.
 3. **Only some changes rotate the BuildKey.** Global flags (including the
-   `SetDefaultVisibilityHidden` marker), mode, toolchain, package options, the
-   local `SetGit` commit, the linked source path while `pkg link` is active, and
-   remote version/commit/patch rotate it. A local
+   `SetDefaultVisibilityHidden` marker), the mode axes, toolchain, package
+   options, the local `SetGit` commit, the
+   linked source path while `pkg link` is active, and remote
+   version/commit/patch rotate it. A local
    patch-only change does not rotate; remote patch content does. Target flags,
    defines, and file lists are action signatures: they rebuild in the same
    `BuildDir`; files a script writes into `BuildDir()` outside declared actions
@@ -278,7 +283,7 @@ ctx.Target("math_test").SetKind(api.TargetBinary).SetTest(true).
 ```
 
 - Test targets are **excluded from normal `vmake build` and `install/`**.
-- `vmake test` builds and executes native test targets (`-j N`, `-k`, `--mode`, `-s`, `--toolchain`, `--manifest`, `--explain`, `--locked`, `--offline`), writing `build/vmake-test.json`. There is no package/target filter flag.
+- `vmake test` builds and executes native test targets (`-j N`, `-k`, `-s`, `--toolchain`, `--manifest`, `--explain`, `--locked`, `--offline`), writing `build/vmake-test.json`. There is no package/target filter flag.
 - For cross/bare-metal targets (`target_os=none`), compile test binaries without running them via `vmake build --tests`.
 
 ## Dependencies
@@ -368,7 +373,7 @@ vmake config check --all           # Validate all tracked configurations
 ### Generated Defines Always Use the CONFIG_ Prefix
 
 - **Package options** become C macros only when `ctx.GenerateConfigDefines()` (`-D` flags) or `ctx.GenerateConfigHeader()` (`generated/autoconf.h`) is called in `OnBuild`. By default, option `"enable_dma"` emits `CONFIG_ENABLE_DMA=1` (bool `false` is omitted in `-D` and `/* #undef */` in headers).
-- **Global options auto-export by default**: a `GlobalOption` emits `CONFIG_<UPPER_NAME>` to every package unless `SetExportDefine(false)`; `mode`, `toolchain`, `target_os`, and `target_triple` are skipped unless `SetMacroName` supplies a name. Globals are excluded from per-package `GenerateConfigDefines`/`autoconf.h`.
+- **Global options auto-export by default**: a `GlobalOption` emits `CONFIG_<UPPER_NAME>` to every package unless `SetExportDefine(false)`; `optimization`, `debug_info`, `assertions`, `toolchain`, `target_os`, and `target_triple` are skipped unless `SetMacroName` supplies a name. Globals are excluded from per-package `GenerateConfigDefines`/`autoconf.h`.
 - **`SetMacroName(name)`** overrides the emitted macro name on **both** package `Option` and `GlobalOption` (supports `%s`/`%v` value formatting such as `SetMacroName("PY32F539xx%s")`).
 - **Cross-package config propagation**: `ctx.ImportConfig("//chip")` + `ctx.GenerateConfigDefines()` merges `"//chip"`'s options into the current package's generated `-D` defines; use `GenerateConfigHeader()` as well for `autoconf.h`. `ctx.SyncConfigDefines("//chip")` is the defines-only shorthand and does not set the header. No export declaration is needed in `"//chip"`.
 
@@ -376,7 +381,7 @@ vmake config check --all           # Validate all tracked configurations
 
 An `OptionChoice` named `"log_level"` with value `"info"` generates **both** `CONFIG_LOG_LEVEL="info"` (string value) and `CONFIG_LOG_LEVEL_INFO=1` (boolean selector for `#ifdef CONFIG_LOG_LEVEL_INFO`).
 
-### Global Flags & Mode Flags
+### Global Flags & Build Axes
 
 Use `SetOnApply` in `OnConfig` when an option must set workspace-wide compiler/linker flags (`AddGlobalCFlags`, `AddGlobalCxxFlags`, `AddGlobalLdFlags`, `AddGlobalLinks`, `AddGlobalDefines`):
 
@@ -387,11 +392,21 @@ ctx.GlobalOption("board_rev").SetDefault("revB").SetValues("revA", "revB").
     })
 ```
 
-The built-in global `"mode"` option (`debug`, `release`, `size`) automatically injects `-O0 -g`, `-O2 -DNDEBUG`, or `-Os -DNDEBUG`. Flags are ordered private target → mode → global → public target/propagated public, so a global `-O` overrides the mode's level, while `AddPublicCFlags` can still override the global flag. `AddGlobal*` calls from `SetOnApply` are buffered per package and applied only to packages that survive `FilterDeps`.
+The build mode is three independent built-in global options. There is no single "mode" option and no `--mode` flag; set the axis you care about with `--set` or in `global.options`:
+
+| option | values | default | emits |
+|---|---|---|---|
+| `optimization` | `0`, `1`, `2`, `3`, `s` | `0` | `-O<level>` |
+| `debug_info` | `on`, `off` | `on` | `-g` |
+| `assertions` | `on`, `off` | `on` | `off` emits `NDEBUG` (assert disabled) |
+
+Defaults are an unoptimized debug build (`-O0 -g`, no `NDEBUG`). A release-style build is `--set optimization=2 --set assertions=off`; `-O2 -g` is `--set optimization=2` alone; `-Os` is `--set optimization=s`. `NDEBUG` is the only assertion switch vmake owns; `-DDEBUG` is your own macro through `AddDefines`. Flags are ordered private target → axes → global → public target/propagated public, so a global `-O` overrides the axis level, while `AddPublicCFlags` can still override the global flag. `AddGlobal*` calls from `SetOnApply` are buffered per package and applied only to packages that survive `FilterDeps`; they cannot change `optimization` because the global `-O` is what overrides an axis.
+
+Compiler flags come from the global axis values only: a per-package `entries.<pkg>.options.optimization` changes that package's CMake configuration but not its compile flags. The axes are BuildKey material (`opt=0;dbg=on;assert=on`); changing one rebuilds every package. They also choose the CMake configuration (`Debug`, `Release`, `MinSizeRel`, `RelWithDebInfo`); CMake's four presets cannot express every combination (`-Os -g`, or `assertions=on` with an optimized type), so use `SetCMakeBuildType` there. Repeatable profiles belong in tracked configurations (`configs/release.json` + `vmake build -c release`), not in a preset option.
 
 ### GlobalOption Cross-Package Consistency
 
-`ctx.GlobalOption(name)` defines a workspace-wide default and exports `-DCONFIG_<UPPER_NAME>` defines by default (`SetExportDefine(false)` disables global `-D` export when an option only drives dependency selection or package-local build logic). A non-default `entries.<pkg>.options.<name>` value can override the effective value for that package, while the exported macro still uses the global value. `mode` and `toolchain` are built-in; `target_os`/`target_triple` are project-declared. All four names are skipped from global macro export unless `SetMacroName` supplies a name. Multiple declarations must agree on `Type` and `SetExportDefine`, and their `Default`s must match; `chip` alone may leave one default unset (the other fills it) and unions declared `Values`. `Values` must agree for the other non-builtin options. `MacroName` conflicts only when both declarations are non-empty and differ; a later non-empty name is adopted when the earlier one is empty.
+`ctx.GlobalOption(name)` defines a workspace-wide default and exports `-DCONFIG_<UPPER_NAME>` defines by default (`SetExportDefine(false)` disables global `-D` export when an option only drives dependency selection or package-local build logic). A non-default `entries.<pkg>.options.<name>` value can override the effective value for that package, while the exported macro still uses the global value. `optimization`, `debug_info`, `assertions` and `toolchain` are built-in; `target_os`/`target_triple` are project-declared. All of these names are skipped from global macro export unless `SetMacroName` supplies a name. Multiple declarations must agree on `Type` and `SetExportDefine`, and their `Default`s must match; `chip` alone may leave one default unset (the other fills it) and unions declared `Values`. `Values` must agree for the other non-builtin options. `MacroName` conflicts only when both declarations are non-empty and differ; a later non-empty name is adopted when the earlier one is empty.
 
 ### Cross-Package Option Reads
 
@@ -422,7 +437,7 @@ vmake config --set toolchain=arm-gcc --set target_os=none --set target_triple=ar
 vmake build
 ```
 
-`target_os`/`target_triple` are project-declared global options, not built-in like `mode`/`toolchain`; `--set` fails unless the project declares them in `OnConfig` (a chip profile's target defaults and the toolchain defaults still fill unset values). `--toolchain <name>` on `build`/`test` overrides the selection for one invocation.
+`target_os`/`target_triple` are project-declared global options, not built-in like `optimization`/`debug_info`/`assertions`/`toolchain`; `--set` fails unless the project declares them in `OnConfig` (a chip profile's target defaults and the toolchain defaults still fill unset values). `--toolchain <name>` on `build`/`test` overrides the selection for one invocation.
 
 Inspect `p.TargetOS()` and `p.TargetTriple()` in `OnBuild` when platform-specific files or flags are needed.
 
@@ -463,7 +478,7 @@ Call `pkg.EnsureConfig(pkg.SrcDir())` inside the `TargetVoid` `SetBuildFunc` bef
 
 Use `p.OnInstall(func(ctx *api.InstallContext) { ctx.AddInstalls("include", "include") })` (or `ctx.AddInstalls` in `OnBuild`) to stage headers, configs, and extra assets into `install/`. The install phase runs after builds and reuses the invocation's `BuildContext`s without replaying `OnBuild`.
 
-`install/manifest.json` records the vmake version, toolchain, mode, generation time, and package versions/refs. Installed artifact paths/sizes/hashes are recorded in `build/vmake-build.json`, not in the manifest.
+`install/manifest.json` records the vmake version, toolchain and mode axes, generation time, and package versions/refs. Installed artifact paths/sizes/hashes are recorded in `build/vmake-build.json`, not in the manifest.
 
 ## Multi-File Build Scripts
 

@@ -224,7 +224,7 @@ func TestInspectUsesUnreachablePackagePlatform(t *testing.T) {
 		t.Fatal("unused package unexpectedly reachable from //app")
 	}
 	node := r.Graph().Packages["//unused"]
-	want := makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), inspection.Mode, config.GetEntry(ctx.Config, "//unused").Options, inspection.GlobalFlagsHash, ""))
+	want := makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), api.BuildAxesKeySignature(inspection.Axes), config.GetEntry(ctx.Config, "//unused").Options, inspection.GlobalFlagsHash, ""))
 	if got := inspection.pkgDirs["//unused"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("unreachable package directories = %+v, want its platform directories %+v", got, want)
 	}

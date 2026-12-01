@@ -10,38 +10,47 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func TestBuildConfigEffectiveModeAndToolchain(t *testing.T) {
+func TestBuildConfigEffectiveAxesAndToolchain(t *testing.T) {
 	for _, test := range []struct {
 		name           string
-		configuredMode string
+		configuredAxes map[string]any
 		configuredTC   string
-		modeOverride   string
 		toolchainName  string
-		wantMode       string
+		wantAxes       api.BuildAxes
 		declareGlobals bool
 	}{
-		{name: "defaults", toolchainName: "host", wantMode: api.ModeDebug},
-		{name: "configured debug", configuredMode: api.ModeDebug, configuredTC: "configured", toolchainName: "configured", wantMode: api.ModeDebug},
-		{name: "configured release", configuredMode: api.ModeRelease, configuredTC: "configured", toolchainName: "configured", wantMode: api.ModeRelease},
-		{name: "flags without config", modeOverride: api.ModeDebug, toolchainName: "selected", wantMode: api.ModeDebug},
-		{name: "flags override config", configuredMode: api.ModeRelease, configuredTC: "configured", modeOverride: api.ModeDebug, toolchainName: "selected", wantMode: api.ModeDebug},
-		{name: "declared global defaults", toolchainName: "host", wantMode: api.ModeDebug, declareGlobals: true},
-		{name: "declared globals with flags", configuredMode: api.ModeRelease, configuredTC: "configured", modeOverride: api.ModeDebug, toolchainName: "selected", wantMode: api.ModeDebug, declareGlobals: true},
+		{name: "defaults", toolchainName: "host", wantAxes: api.BuildAxes{Optimization: "0", DebugInfo: true, Assertions: true}},
+		{
+			name:           "configured axes",
+			configuredAxes: map[string]any{api.OptimizationOptionName: "2", api.DebugInfoOptionName: "off", api.AssertionsOptionName: "off"},
+			configuredTC:   "configured",
+			toolchainName:  "configured",
+			wantAxes:       api.BuildAxes{Optimization: "2"},
+		},
+		{name: "declared global defaults", toolchainName: "host", wantAxes: api.BuildAxes{Optimization: "0", DebugInfo: true, Assertions: true}, declareGlobals: true},
+		{
+			name:           "declared globals with configured axes",
+			configuredAxes: map[string]any{api.OptimizationOptionName: "s"},
+			configuredTC:   "configured",
+			toolchainName:  "configured",
+			wantAxes:       api.BuildAxes{Optimization: "s", DebugInfo: true, Assertions: true},
+			declareGlobals: true,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			node := localNode("app")
 			options := api.NewConfigContext("app")
 			if test.declareGlobals {
-				options.GlobalMode()
 				options.GlobalOption(api.ToolchainOptionName).SetType(api.OptionChoice).SetDefault("first").SetValues("first", "host", "configured", "selected")
 			}
 			ctx := &RuntimeContext{
-				Config:       emptyConfig(),
-				DepGraph:     &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}},
-				allOptions:   map[string]map[string]*api.Option{"app": options.GetOptions()},
-				ModeOverride: test.modeOverride,
+				Config:     emptyConfig(),
+				DepGraph:   &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}},
+				allOptions: map[string]map[string]*api.Option{"app": options.GetOptions()},
 			}
-			ctx.Config.Global.Mode = test.configuredMode
+			for name, value := range test.configuredAxes {
+				ctx.Config.Global.Options[name] = value
+			}
 			ctx.Config.Global.Toolchain = test.configuredTC
 			var err error
 			ctx.globalOptions, err = api.MergeGlobalOptions(ctx.allOptions, []string{"first", "host", "configured", "selected"})
@@ -51,11 +60,11 @@ func TestBuildConfigEffectiveModeAndToolchain(t *testing.T) {
 			tc := testToolchain()
 			tc.Name = test.toolchainName
 			cfg := makeBuildConfig(ctx, tc, tc.Name)
-			if cfg.Mode != test.wantMode {
-				t.Errorf("build mode = %q, want %q", cfg.Mode, test.wantMode)
+			if cfg.Axes != test.wantAxes {
+				t.Errorf("build axes = %+v, want %+v", cfg.Axes, test.wantAxes)
 			}
 			node.Pkg.OnBuild(func(buildCtx *api.BuildContext) {
-				for name, want := range map[string]string{api.ModeOptionName: test.wantMode, api.ToolchainOptionName: test.toolchainName} {
+				for name, want := range map[string]string{api.OptimizationOptionName: test.wantAxes.Optimization, api.ToolchainOptionName: test.toolchainName} {
 					if got := buildCtx.String(name); got != want {
 						t.Errorf("BuildContext %s = %q, want %q", name, got, want)
 					}

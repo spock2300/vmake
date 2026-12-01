@@ -9,8 +9,6 @@ import (
 
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.GlobalMode()
-
 		ctx.GlobalOption("customer").
 			SetDefault("default").
 			SetDescription("Customer name for branding")

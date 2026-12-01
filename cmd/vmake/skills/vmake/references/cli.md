@@ -5,11 +5,11 @@ extension plugin commands appear here too. For plugin details, run
 `vmake <plugin> --help`.
 
 `vmake [--config <value> -c --project <value> -C --quiet -q --verbose -v --very-verbose -V --yes -y]` - VMake - A Go-based C/C++ build system
-  `vmake build [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --mode <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value>]` - Build the project
+  `vmake build [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value>]` - Build the project
   `vmake cache` - Inspect and remove shared git object caches
     `vmake cache list` - List cached upstream repositories
     `vmake cache remove <url>` - Remove one cached upstream repository
-  `vmake check-symbols [--config <value> -c --mode <value> --set <value> -s --strict --toolchain <value>]` - Audit exported symbols of shared libraries and binaries via nm
+  `vmake check-symbols [--config <value> -c --set <value> -s --strict --toolchain <value>]` - Audit exported symbols of shared libraries and binaries via nm
   `vmake clean [--all --config <value> -c]` - Clean build artifacts
   `vmake completion [shell]` - Generate shell completion script
     `vmake completion install [--shell <value>]` - Install shell completion to your profile
@@ -57,7 +57,7 @@ extension plugin commands appear here too. For plugin details, run
   `vmake query [--config <value> -c --set <value> -s]` - Show dependency tree
     `vmake query config <pkg>` - Show effective option values and generated defines
     `vmake query targets` - List build targets without building
-  `vmake rebuild [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --mode <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value>]` - Rebuild the project
+  `vmake rebuild [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value>]` - Rebuild the project
   `vmake repo` - Manage package repositories
     `vmake repo add <name> <git-url-or-template> [--native -n]` - Add a package repository
     `vmake repo list` - List all package repositories
@@ -69,7 +69,7 @@ extension plugin commands appear here too. For plugin details, run
     `vmake skill install [--project <value> -p]` - Install VMake skill for AI assistants
     `vmake skill path` - Show skill installation paths
     `vmake skill uninstall` - Uninstall VMake skill
-  `vmake test [--config <value> -c --explain --jobs <value> -j --keep-going -k --locked --manifest <value> --mode <value> --offline --set <value> -s --toolchain <value>]` - Build and run test targets
+  `vmake test [--config <value> -c --explain --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --set <value> -s --toolchain <value>]` - Build and run test targets
   `vmake toolchain` - Show toolchain information
     `vmake toolchain list` - List available toolchains
     `vmake toolchain show [name]` - Show toolchain details

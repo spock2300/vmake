@@ -236,7 +236,7 @@ func TestBuildSubGraphPreservesPackagePlatforms(t *testing.T) {
 		targets[name] = map[string]*api.Target{rel: target}
 	}
 	env := testBuildEnv(dirs, packages, map[string]*toolchain.Toolchain{"//root": tc, "//dep": tc}, NewSession(nil), rootDir)
-	job := testBuildJob(nil, tc, env, api.ModeDebug, api.Platform{OS: "none", Triple: "root-triple"}, false)
+	job := testBuildJob(nil, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: "none", Triple: "root-triple"}, false)
 	if err := BuildSubGraph(job, SubGraphRequest{RootPkg: "//root", Targets: targets, PkgMeta: meta, Needed: needed}); err != nil {
 		t.Fatal(err)
 	}

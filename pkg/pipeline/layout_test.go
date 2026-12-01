@@ -14,7 +14,7 @@ func TestLayoutForLocalExactPaths(t *testing.T) {
 		Local:     true,
 		SourceDir: "/src/pkg",
 		CCKey:     "/usr/bin/cc@1",
-		Mode:      "debug",
+		AxesKey:   "opt=0;dbg=on;assert=on",
 		Options:   map[string]any{"x": 1},
 		Facts:     material,
 		Ready:     true,
@@ -22,7 +22,7 @@ func TestLayoutForLocalExactPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKey := "c966a9af47d2c1476cafdf245722587dfcf1331a0c6966b22f19c77a6aad68eb"
+	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, build.JoinKeyExtra("", "abc", "flags", ""))
 	if layout.BuildKey != wantKey {
 		t.Fatalf("BuildKey = %q, want %q", layout.BuildKey, wantKey)
 	}
@@ -43,7 +43,7 @@ func TestLayoutForRemoteMemberExactPaths(t *testing.T) {
 		PkgRoot: "/deps/native/root",
 		Member:  "nested/member",
 		CCKey:   "/usr/bin/cc@1",
-		Mode:    "release",
+		AxesKey: "opt=2;dbg=off;assert=off",
 		Options: map[string]any{"x": 1},
 		Facts:   material,
 		Ready:   true,
@@ -51,7 +51,7 @@ func TestLayoutForRemoteMemberExactPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKey := "e05b58c4383404ec6def9f94704703cd6f00ca74b62ce10c16e42aaafd040fbb"
+	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=2;dbg=off;assert=off", map[string]any{"x": 1}, build.JoinKeyExtra("1.0.0", "commit", "flags", "patch"))
 	output := filepath.Join("/deps/native/root", "out", build.MemberDir("nested/member"), wantKey[:16])
 	if want := filepath.Join("/deps/native/root", "src", "nested", "member"); layout.Dirs.SourceDir != want {
 		t.Errorf("SourceDir = %q, want %q", layout.Dirs.SourceDir, want)
@@ -69,7 +69,7 @@ func TestLayoutForPropagatesBuildKeyError(t *testing.T) {
 		Local:     true,
 		SourceDir: "/src/pkg",
 		CCKey:     "cc",
-		Mode:      "debug",
+		AxesKey:   "opt=0;dbg=on;assert=on",
 		Options:   map[string]any{"bad": make(chan int)},
 		Facts:     LayoutFacts{},
 		Ready:     true,
@@ -83,7 +83,7 @@ func TestLayoutForUnknownLayoutKeepsSourceOnly(t *testing.T) {
 		Local:     true,
 		SourceDir: "/src/pkg",
 		CCKey:     "cc",
-		Mode:      "debug",
+		AxesKey:   "opt=0;dbg=on;assert=on",
 		Facts:     LayoutFacts{},
 		Ready:     false,
 	})
@@ -114,7 +114,7 @@ func TestLayoutFactsCarryAllKeyMaterial(t *testing.T) {
 		Local:     true,
 		SourceDir: "/src/app",
 		CCKey:     "cc",
-		Mode:      "debug",
+		AxesKey:   "opt=0;dbg=on;assert=on",
 		Facts:     LayoutFacts{Commit: "c1", FlagsHash: "f1"},
 		Ready:     true,
 	}
@@ -134,7 +134,7 @@ func TestLayoutFactsCarryAllKeyMaterial(t *testing.T) {
 		PkgRoot: "/deps/owner",
 		Member:  "member",
 		CCKey:   "cc",
-		Mode:    "debug",
+		AxesKey: "opt=0;dbg=on;assert=on",
 		Facts: LayoutFacts{
 			Version: "1.0.0", Commit: "c1", FlagsHash: "f1", PatchHash: "p1", SourceLink: "/link",
 		},
@@ -163,7 +163,7 @@ func TestRemoteLayoutFitsWindowsPathBudget(t *testing.T) {
 		PkgRoot: project + "/.vmake_deps/vendor/sdk",
 		Member:  "nested/member",
 		CCKey:   "cc",
-		Mode:    "release",
+		AxesKey: "opt=2;dbg=off;assert=off",
 		Options: map[string]any{"x": 1},
 		Facts:   LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"},
 		Ready:   true,

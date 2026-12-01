@@ -43,7 +43,7 @@ audit; the factcheck tasks keep it repeatable.
 | Option & Conditional | options | behavior |
 | Multiple Project Configurations | - | gap |
 | Generated Defines / OptionChoice | options | behavior |
-| Global Flags & Mode Flags | mode, buildkey | behavior |
+| Global Flags & Build Axes | mode, buildkey | behavior |
 | GlobalOption Cross-Package Consistency | options, mode | partial |
 | Default Build Flags | mode, buildkey | partial |
 | Cross-Compiling | compiler, platform, firmware | behavior |

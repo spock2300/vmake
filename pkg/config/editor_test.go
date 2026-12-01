@@ -14,7 +14,7 @@ func TestHeadlessEditorSparseCommitAndChipCascade(t *testing.T) {
 	globalOpts := map[string]*api.Option{
 		api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a", "chip-b"),
 		api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a", "tc-b"),
-		api.ModeOptionName:         mkOpt(api.ModeOptionName, api.OptionChoice, "debug").SetValues("debug", "release"),
+		"build_profile":            mkOpt("build_profile", api.OptionChoice, "dev").SetValues("dev", "prod"),
 		api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
 	}
 	pkgOpts := map[string]map[string]*api.Option{

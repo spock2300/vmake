@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "official/tinyexpr",
@@ -33,7 +35,7 @@
     {
       "path": "compile_commands.json",
       "size": 2569,
-      "hash": "20a61ef97bd43f4d51ca579d24ba9046a116600640b31e59241eec2b109587c4"
+      "hash": "1eea0a9ac1322da99c47019e3e13d869d06cd422bcd33ac7f1d15f7bcd38e397"
     }
   ],
   "install_tree_hash": "29206ea9815037f3fd1cbe0cd94fa66d3e2db8f2d8f8942aae49b086812cc0dd"

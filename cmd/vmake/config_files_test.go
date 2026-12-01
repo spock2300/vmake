@@ -127,7 +127,7 @@ func Main(p *api.Package) {
     })
 }
 `)
-	a := `{"version":"1","global":{"toolchain":"healthy","mode":"debug"},"entries":{"//":{"options":{"label":"A"},"kconfig":"CONFIG_A=y\n","selected_preset":"a"}}}`
+	a := `{"version":"1","global":{"toolchain":"healthy","options":{"optimization":"0"}},"entries":{"//":{"options":{"label":"A"},"kconfig":"CONFIG_A=y\n","selected_preset":"a"}}}`
 	b := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(a, "debug", "release"), `"A"`, `"B"`), "CONFIG_A", "CONFIG_B")
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), a)
 	writeExtensionFile(t, filepath.Join(project, "configs", "board-b.json"), b)
@@ -246,7 +246,7 @@ func TestConfigConsumersRejectMissingSelectionFromSubdirectory(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "build.go"), "package main")
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","entries":{}}`)
 	writeExtensionFile(t, filepath.Join(project, ".vmake", "project.json"), `{"default_config":"configs/missing-selected.json"}`)
-	for _, args := range [][]string{{"build"}, {"test"}, {"query"}, {"config", "--set", "mode=debug"}, {"clean"}, {"distclean"}, {"deps", "update"}, {"doctor"}} {
+	for _, args := range [][]string{{"build"}, {"test"}, {"query"}, {"config", "--set", "optimization=2"}, {"clean"}, {"distclean"}, {"deps", "update"}, {"doctor"}} {
 		out, err := extensionCommand(t, state, child, args...)
 		if err == nil {
 			t.Errorf("%v did not reject project selection: %v\n%s", args, err, out)
@@ -290,7 +290,7 @@ func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 		Saved:        true,
 		Description:  "Board A 调试配置",
 		Toolchain:    "host",
-		GlobalValues: map[string]any{"mode": "debug", "toolchain": "host"},
+		GlobalValues: map[string]any{"optimization": "0", "toolchain": "host"},
 		Values:       map[string]map[string]any{"firmware": {"enabled": true}},
 	}
 	if err := saveConfigResult(ctx, result); err != nil {
@@ -308,7 +308,7 @@ func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 		t.Fatalf("expected pruned 'other' entry to be removed, got %+v", saved.Entries)
 	}
 	entry := saved.Entries["firmware"]
-	if saved.Description != "Board A 调试配置" || saved.Global.Mode != "debug" || entry.Options["enabled"] != true || entry.Options["stale_explicit"] != nil || entry.KConfig != "CONFIG_KEEP=y\n" || entry.SelectedPreset != "board" {
+	if saved.Description != "Board A 调试配置" || saved.Global.Options["optimization"] != "0" || entry.Options["enabled"] != true || entry.Options["stale_explicit"] != nil || entry.KConfig != "CONFIG_KEEP=y\n" || entry.SelectedPreset != "board" {
 		data, _ := json.Marshal(saved)
 		t.Fatalf("TUI saved unexpected config: %s", data)
 	}

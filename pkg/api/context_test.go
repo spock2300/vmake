@@ -201,23 +201,6 @@ func TestConfigContextGlobalOption(t *testing.T) {
 	}
 }
 
-func TestConfigContextGlobalMode(t *testing.T) {
-	ctx := NewConfigContext("app")
-	opt := ctx.GlobalMode()
-	if opt == nil {
-		t.Fatal("GlobalMode returned nil")
-	}
-	if opt.Name() != ModeOptionName {
-		t.Errorf("name = %q, want %q", opt.Name(), ModeOptionName)
-	}
-	if opt.Type() != OptionChoice {
-		t.Errorf("type = %v, want OptionChoice", opt.Type())
-	}
-	if !opt.IsGlobal() {
-		t.Error("mode option should be global")
-	}
-}
-
 func TestConfigContextToolchainOption(t *testing.T) {
 	ctx := NewConfigContext("app")
 	opt := ctx.ToolchainOption()

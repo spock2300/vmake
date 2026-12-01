@@ -177,17 +177,6 @@ func (ctx *ConfigContext) GlobalOption(name string) *Option {
 	return opt
 }
 
-func (ctx *ConfigContext) GlobalMode() *Option {
-	if builtIn, ok := BuiltInGlobalOptions[ModeOptionName]; ok {
-		return ctx.GlobalOption(ModeOptionName).
-			SetType(builtIn.Type()).
-			SetDefault(builtIn.Default()).
-			SetDescription(builtIn.Description()).
-			SetValues(builtIn.Values()...)
-	}
-	return ctx.GlobalOption(ModeOptionName)
-}
-
 func (ctx *ConfigContext) ToolchainOption() *Option {
 	return ctx.Option(ToolchainOptionName).
 		SetType(OptionChoice).

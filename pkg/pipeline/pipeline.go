@@ -53,7 +53,6 @@ type RuntimeContext struct {
 
 	Paths              *Paths
 	TrustChecker       buildscript.ScriptTrustChecker
-	ModeOverride       string
 	ToolchainOverride  string
 	OnOptionsCollected func(*RuntimeContext) error
 }
@@ -120,7 +119,6 @@ type ResolveParams struct {
 	SourceLinks       map[string]string
 	TrustChecker      buildscript.ScriptTrustChecker
 	Paths             *Paths
-	ModeOverride      string
 	ToolchainOverride string
 }
 
@@ -137,7 +135,6 @@ func NewContext(p ResolveParams) *RuntimeContext {
 		SourceLinks:       p.SourceLinks,
 		Paths:             p.Paths,
 		TrustChecker:      p.TrustChecker,
-		ModeOverride:      p.ModeOverride,
 		ToolchainOverride: p.ToolchainOverride,
 	}
 	if p.IgnoreLock {

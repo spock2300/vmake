@@ -42,7 +42,9 @@ type inspectData struct {
 	Root                   string                      `json:"root"`
 	ConfigFile             string                      `json:"configFile"`
 	ConfigSHA256           string                      `json:"configSha256"`
-	Mode                   string                      `json:"mode"`
+	Optimization           string                      `json:"optimization"`
+	DebugInfo              bool                        `json:"debugInfo"`
+	Assertions             bool                        `json:"assertions"`
 	Toolchain              string                      `json:"toolchain"`
 	ToolchainInfo          *inspectToolchain           `json:"toolchainInfo,omitempty"`
 	Global                 map[string]any              `json:"global"`
@@ -367,7 +369,9 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		Root:                   inspection.Root,
 		ConfigFile:             inspection.ConfigFile,
 		ConfigSHA256:           inspection.ConfigSHA256,
-		Mode:                   inspection.Mode,
+		Optimization:           inspection.Axes.Optimization,
+		DebugInfo:              inspection.Axes.DebugInfo,
+		Assertions:             inspection.Axes.Assertions,
 		Toolchain:              inspection.TcName,
 		ToolchainInfo:          inspectToolchainInfo(inspection),
 		Global:                 global,

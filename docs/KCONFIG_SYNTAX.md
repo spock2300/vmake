@@ -642,11 +642,11 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 调用 `SetRoot(dir)` 后，vmake 在配置和构建两条路径上都用 `pkg/kconfig` 解析这棵树：
 
-- **树**：`Items()` 投影成 `KConfigTree`；可见性、默认值、`select`/`imply`、choice 全由解析器负责。`SetHiddenSymbols` 把 build-policy 符号（如 mode 的 `COMPILE_*`）从菜单里移除，但值仍参与构建。
+- **树**：`Items()` 投影成 `KConfigTree`；可见性、默认值、`select`/`imply`、choice 全由解析器负责。`SetHiddenSymbols` 把 build-policy 符号（如构建轴的 `COMPILE_*`）从菜单里移除，但值仍参与构建。
 - **打开页面**：解析一次并缓存；载入 profile 文本用 `Reset`+`Apply`（Linux 树约 46 ms），每次改值做增量 `Apply`（约 6 ms）。
 - **保存**：`Config()` 生成 `.config`，再交给可选的 `OnRenderText(values, text)` 改写，结果写入 `configs/*.json` 的 `kconfig` 字段。
 - **构建**：文本优先级是 restore 后的 `<SrcDir>/<ConfigPath>`（含补丁）→ profile 文本 → `SetSeed`；解析后通过 `ctx.KConfigResult(name)` 读取 `KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本自己写 `config.h`/`config.gni`。
-- **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 合并进程环境（`$(VAR)`/`$(shell,...)`）；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（mode 符号就用它）。
+- **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 合并进程环境（`$(VAR)`/`$(shell,...)`）；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（构建轴符号就用它）。
 - 旧的 `SetTree`/`OnEval`/`OnRender`/`OnLoad` 仍然可用，且优先级最高：需要完全自定义语义时走回调；否则不要设置它们。
 
 Linux 树首次打开约 0.9 s、约 100 MB；解析结果在一条命令内缓存。API 见 `docs/BUILD_SCRIPT_API.md` 的 "KConfig 配置树（内置 TUI）"。

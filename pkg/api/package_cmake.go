@@ -307,13 +307,5 @@ func (p *Package) cmakeBuildType() string {
 	if p.cmakeConfig != "" {
 		return p.cmakeConfig
 	}
-	m, _ := p.cfgVals[ModeOptionName].(string)
-	switch m {
-	case ModeDebug:
-		return "Debug"
-	case ModeSize:
-		return "MinSizeRel"
-	default:
-		return "Release"
-	}
+	return BuildAxesCMakeBuildType(ResolveBuildAxes(p.cfgVals))
 }

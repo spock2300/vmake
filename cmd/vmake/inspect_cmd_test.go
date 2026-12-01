@@ -290,7 +290,7 @@ func TestInspectProjectModel(t *testing.T) {
 		t.Fatalf("diagnostics = %#v, want []", envelope.Diagnostics)
 	}
 	data := envelope.Data
-	if data.Root != project || data.ConfigFile != "configs/default.json" || data.Mode != "debug" || data.Toolchain != "host" {
+	if data.Root != project || data.ConfigFile != "configs/default.json" || data.Optimization != "0" || !data.DebugInfo || !data.Assertions || data.Toolchain != "host" {
 		t.Fatalf("data header = %+v", data)
 	}
 	if want := filepath.Join(project, "build", "compile_commands.json"); data.CompileDatabase != want {
@@ -318,7 +318,7 @@ func TestInspectProjectModel(t *testing.T) {
 	if projectPkg.Platform == nil || projectPkg.Platform.TargetOS != runtime.GOOS || projectPkg.Platform.TargetTriple != "" {
 		t.Errorf("proj platform = %+v, want os=%q triple=\"\"", projectPkg.Platform, runtime.GOOS)
 	}
-	if data.Global["mode"] != "debug" || data.Global["toolchain"] != "host" {
+	if data.Global["optimization"] != "0" || data.Global["debug_info"] != "on" || data.Global["assertions"] != "on" || data.Global["toolchain"] != "host" {
 		t.Errorf("global = %v", data.Global)
 	}
 	if data.Overrides != nil {
@@ -1004,13 +1004,13 @@ func TestInspectSetOverridesAreHypothetical(t *testing.T) {
 		t.Errorf("effective dep_mode = %v", got)
 	}
 
-	stdout, stderr, code = runInspectCommand(t, project, "inspect", "--set", "mode=release")
+	stdout, stderr, code = runInspectCommand(t, project, "inspect", "--set", "optimization=2", "--set", "debug_info=off")
 	if code != 0 || stderr != "" {
 		t.Fatalf("global override exit = %d, stderr = %q", code, stderr)
 	}
 	data = decodeInspectEnvelope(t, stdout).Data
-	if data.Mode != "release" || data.Global["mode"] != "release" || data.Overrides["mode"] != "release" {
-		t.Errorf("global override not applied: mode=%q global=%v overrides=%v", data.Mode, data.Global, data.Overrides)
+	if data.Optimization != "2" || data.DebugInfo || data.Global["optimization"] != "2" || data.Overrides["optimization"] != "2" {
+		t.Errorf("global override not applied: optimization=%q debugInfo=%v global=%v overrides=%v", data.Optimization, data.DebugInfo, data.Global, data.Overrides)
 	}
 	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
 		t.Fatalf("%s was written by inspect --set: %v", configPath, err)
@@ -1702,7 +1702,7 @@ func TestInspectFixtures(t *testing.T) {
 			}
 			checkInspectWarnings(t, envelope, stderr)
 			data := envelope.Data
-			if data.Root != root || data.Mode == "" || data.Toolchain == "" || data.CompileDatabase == "" || data.BuildReport == "" {
+			if data.Root != root || data.Optimization == "" || data.Toolchain == "" || data.CompileDatabase == "" || data.BuildReport == "" {
 				t.Fatalf("data header = %+v", data)
 			}
 			if len(data.Packages) == 0 || len(data.Roots) == 0 {

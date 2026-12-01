@@ -47,7 +47,7 @@ Tasks:
 18. `packages` - version constraints, `SetGit`, lockfile, repo/extension trust.
 19. `inspect-report` - inspect JSON, build/test reports, query commands.
 20. `clean` - `clean`/`clean --all`/`distclean`, `OnClean`, preserved sources.
-21. `mode` - debug/release/size flags, global flag ordering, BuildKey rotation.
+21. `mode` - build axes (`optimization`/`debug_info`/`assertions`) and their flags, global flag ordering, BuildKey rotation.
 22. `buildscope` - no target filter, `-p` prefix, `SetRoot(true)`.
 23. `factcheck-skill` - audit SKILL.md against code/CLI.
 24. `factcheck-api` - audit references/api.md signatures and behavior.

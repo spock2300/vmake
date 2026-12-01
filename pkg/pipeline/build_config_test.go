@@ -303,27 +303,6 @@ func TestRestoreKConfigFilesAppliesPatches(t *testing.T) {
 	}
 }
 
-func TestResolveModePrecedence(t *testing.T) {
-	cfg := &config.ConfigFile{Global: &config.GlobalConfig{Mode: "release"}}
-	tests := []struct {
-		flagVal   string
-		configVal string
-		want      string
-	}{
-		{"", "", api.ModeDebug},
-		{"release", "", "release"},
-		{"debug", "release", "debug"},
-	}
-	for _, tt := range tests {
-		cfg.Global.Mode = tt.configVal
-		got := ResolveMode(cfg, tt.flagVal)
-		if got != tt.want {
-			t.Errorf("ResolveMode(flag=%q, config=%q) = %q, want %q",
-				tt.flagVal, tt.configVal, got, tt.want)
-		}
-	}
-}
-
 func TestResolveToolchainNamePrecedence(t *testing.T) {
 	cfg := &config.ConfigFile{Global: &config.GlobalConfig{Toolchain: "arm-gcc"}}
 	got := ResolveToolchainName(cfg, "explicit-tc", "")
@@ -371,7 +350,7 @@ func TestMakeLocalPkgDirsLayout(t *testing.T) {
 		Local:     true,
 		SourceDir: "/script",
 		CCKey:     "/usr/bin/gcc@13",
-		Mode:      "debug",
+		AxesKey:   "opt=0;dbg=on;assert=on",
 		Options:   map[string]any{"x": 1},
 		Facts:     LayoutFacts{FlagsHash: "gh"},
 		Ready:     true,
@@ -396,7 +375,7 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 	layout, err := layoutFor(layoutInput{
 		PkgRoot: "/vd",
 		CCKey:   "/usr/bin/gcc@13",
-		Mode:    "release",
+		AxesKey: "opt=2;dbg=off;assert=off",
 		Options: map[string]any{"x": 1},
 		Facts:   material,
 		Ready:   true,
@@ -421,7 +400,7 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 		PkgRoot: "/vd",
 		Member:  "nested/member",
 		CCKey:   "/usr/bin/gcc@13",
-		Mode:    "release",
+		AxesKey: "opt=2;dbg=off;assert=off",
 		Options: map[string]any{"x": 1},
 		Facts:   material,
 		Ready:   true,

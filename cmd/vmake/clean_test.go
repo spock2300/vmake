@@ -280,7 +280,7 @@ func TestCleanReportsRemainingConfigurationsAndRemovesCompileDatabase(t *testing
 	if _, stderr, code := runBuildCommand(t, project, "build"); code != 0 {
 		t.Fatalf("debug build exit = %d, stderr = %q", code, stderr)
 	}
-	if _, stderr, code := runBuildCommand(t, project, "build", "--mode", "release"); code != 0 {
+	if _, stderr, code := runBuildCommand(t, project, "build", "--set", "optimization=2", "--set", "assertions=off"); code != 0 {
 		t.Fatalf("release build exit = %d, stderr = %q", code, stderr)
 	}
 	database := filepath.Join(project, "build", "compile_commands.json")

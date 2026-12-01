@@ -203,7 +203,7 @@ func (s *declareStage) buildSubGraph(currentPkg, rootPkg string) (err error) {
 		Env:          env,
 		Toolchain:    bound.toolchain,
 		Platform:     platformFromValues(bound.values),
-		Mode:         s.rc.cfg.Mode,
+		Axes:         s.rc.cfg.Axes,
 		IncludeTests: s.rc.opts.IncludeTests,
 		Explain:      s.rc.opts.Explain,
 	}
@@ -335,7 +335,7 @@ func (s *declareStage) logResults() {
 	}
 
 	vlog.Info("")
-	vlog.Info("Using toolchain: %s, mode: %s", s.rc.cfg.TcName, s.rc.cfg.Mode)
+	vlog.Info("Using toolchain: %s, optimization: %s, debug_info: %v, assertions: %v", s.rc.cfg.TcName, s.rc.cfg.Axes.Optimization, s.rc.cfg.Axes.DebugInfo, s.rc.cfg.Axes.Assertions)
 }
 
 func targetListLines(allTargets map[string]map[string]*api.Target) []string {
