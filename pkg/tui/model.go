@@ -98,6 +98,7 @@ type Model struct {
 	filterInput  string
 
 	deps             map[string][]string
+	hostPackages     map[string]bool
 	containers       map[string]config.WorkbenchContainer
 	pkgContainer     map[string]string
 	preview          config.Preview
@@ -141,8 +142,9 @@ func NewModel(in Input) Model {
 		workDir:       in.WorkDir,
 		configFile:    wb.ConfigFile,
 		language:      systemLanguage(),
-		optCounts:     computeOptCounts(wb.Options, wb.GlobalOptions),
+		optCounts:     computeOptCountsForHost(wb.Options, wb.GlobalOptions, wb.HostPackages),
 		deps:          normalizeGraphDeps(wb.Packages, wb.Deps),
+		hostPackages:  wb.HostPackages,
 		containers:    wb.Containers,
 		pkgContainer:  wb.PackageContainer,
 		preview:       wb.InitialPreview,
@@ -210,14 +212,40 @@ func (m *Model) toolchainDiagnostics() string {
 	return strings.Join(messages, "\n")
 }
 
+func isHiddenHostOption(name string) bool {
+	switch name {
+	case api.TargetOSOptionName,
+		api.TargetTripleOptionName,
+		api.ChipOptionName,
+		api.OptimizationOptionName,
+		api.DebugInfoOptionName,
+		api.AssertionsOptionName:
+		return true
+	}
+	return false
+}
+
+func (m *Model) isHostPkg(pkgName string) bool {
+	return pkgName != "" && m.hostPackages[pkgName]
+}
+
 func computeOptCounts(options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) map[string]int {
+	return computeOptCountsForHost(options, globalOptions, nil)
+}
+
+func computeOptCountsForHost(options map[string]map[string]*api.Option, globalOptions map[string]*api.Option, hostPackages map[string]bool) map[string]int {
 	counts := make(map[string]int)
 	for pkgName, opts := range options {
+		isHost := hostPackages[pkgName]
 		n := 0
-		for _, opt := range opts {
-			if !opt.IsGlobal() {
-				n++
+		for name, opt := range opts {
+			if opt.IsGlobal() {
+				continue
 			}
+			if isHost && isHiddenHostOption(name) {
+				continue
+			}
+			n++
 		}
 		counts[pkgName] = n
 	}
@@ -238,7 +266,7 @@ func (m *Model) rebuildFlat() {
 	default:
 		m.flat = flattenTree(m.tree)
 	}
-	m.treeWidth = calcTreeWidth(m.flat, m.optCounts)
+	m.treeWidth = calcTreeWidthForHost(m.flat, m.optCounts, m.hostPackages)
 }
 
 func flattenTreeSearch(nodes []*TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) []*TreeNode {
@@ -510,9 +538,16 @@ func isGroupBadgeNode(node *TreeNode) bool {
 }
 
 func calcTreeWidth(flat []*TreeNode, optCounts map[string]int) int {
+	return calcTreeWidthForHost(flat, optCounts, nil)
+}
+
+func calcTreeWidthForHost(flat []*TreeNode, optCounts map[string]int, hostPackages map[string]bool) int {
 	maxW := 0
 	for _, node := range flat {
 		w := nodeFixedPrefixRunes(node) + utf8.RuneCountInString(node.Name)
+		if !node.IsGroup && node.PkgName != "" && hostPackages[node.PkgName] {
+			w += len(" [host]")
+		}
 		if isGroupBadgeNode(node) {
 			if c := subtreePackageCount(node); c > 0 {
 				w += utf8.RuneCountInString(fmt.Sprintf(" (%d)", c))
@@ -754,9 +789,13 @@ func (m *Model) buildOptionItems() {
 		return
 	}
 
+	isHost := m.isHostPkg(m.selectedPkg)
 	filtered := make(map[string]*api.Option, len(opts))
 	for name, opt := range opts {
 		if opt.IsGlobal() {
+			continue
+		}
+		if isHost && isHiddenHostOption(name) {
 			continue
 		}
 		filtered[name] = opt

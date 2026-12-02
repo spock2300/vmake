@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -351,8 +352,13 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 			count = m.optCountFor(node.PkgName)
 		}
 		hasMod := !node.IsGroup && node.PkgName != "" && m.pkgHasModified(node.PkgName)
+		isHost := !node.IsGroup && m.isHostPkg(node.PkgName)
 
 		fixed := nodeFixedPrefixRunes(node)
+		hostLen := 0
+		if isHost {
+			hostLen = len(" [host]")
+		}
 		badgeLen := 0
 		if count > 0 {
 			badgeLen = utf8.RuneCountInString(fmt.Sprintf(" (%d)", count))
@@ -361,7 +367,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 		if hasMod {
 			modLen = 2
 		}
-		avail := contentWidth - fixed - badgeLen - modLen
+		avail := contentWidth - fixed - hostLen - badgeLen - modLen
 		if avail < 1 {
 			avail = 1
 		}
@@ -377,6 +383,16 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 				name = treeActiveNoOptNameStyle.Render(name)
 			case node.IsExternal:
 				name = treeActiveRemoteNameStyle.Render(name)
+			}
+		}
+
+		if isHost {
+			if isInactive {
+				name += inactivePkgStyle.Render(" [host]")
+			} else if isSelected && isFocused {
+				name += " [host]"
+			} else {
+				name += derivedFromStyle.Render(" [host]")
 			}
 		}
 
@@ -488,6 +504,13 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 		return out
 	}
 
+	headerLines := 1
+	if m.isHostPkg(m.selectedPkg) {
+		summaryLine := optionDescStyle.Render(fmt.Sprintf("%s: host (%s/%s)", m.text(textHostPlatform), runtime.GOOS, runtime.GOARCH))
+		b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(summaryLine) + "\n")
+		headerLines++
+	}
+
 	visible := m.visibleOptions()
 	hasKConfig := m.hasKConfig()
 
@@ -510,7 +533,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 		}
 	}
 
-	panelH := m.optionsContentHeight(contentH) - 1
+	panelH := m.optionsContentHeight(contentH) - headerLines
 	if panelH < 1 {
 		panelH = 1
 	}
@@ -527,7 +550,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 
 	for i := start; i < end; i++ {
 		line := allRows[i]
-		out.rows = append(out.rows, panelRowTarget{y: i - start + 1, height: 1, index: line.row.navIdx})
+		out.rows = append(out.rows, panelRowTarget{y: i - start + headerLines, height: 1, index: line.row.navIdx})
 		b.WriteString(line.text + "\n")
 	}
 

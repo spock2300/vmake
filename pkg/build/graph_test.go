@@ -1,6 +1,7 @@
 package build
 
 import (
+	"errors"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -574,4 +575,93 @@ func TestAuditBuildGraphReportsMissingDependencyForUndeclaredOnBuildCrossPkg(t *
 	if internalCount != 1 || missingCount != 1 {
 		t.Fatalf("issues = %+v, want 1 internal-visibility and 1 missing-dependency", g.Issues)
 	}
+}
+
+func TestBuildGraphHostPackageDirectionality(t *testing.T) {
+	t.Run("target to host and host to host allowed", func(t *testing.T) {
+		hostLib := makeTargetWithDeps("lib").SetKind(api.TargetStatic)
+		hostTool := makeTargetWithDeps("tool", "//hostlib:lib").SetKind(api.TargetBinary)
+		app := makeTargetWithDeps("app", "//hosttool:tool").SetKind(api.TargetBinary)
+
+		targets := map[string]map[string]*api.Target{
+			"//app":      {"app": app},
+			"//hosttool": {"tool": hostTool},
+			"//hostlib":  {"lib": hostLib},
+		}
+		meta := map[string]PkgBuildMeta{
+			"//app":      {Container: "//", Deps: []string{"//hosttool"}},
+			"//hosttool": {Container: "//", Deps: []string{"//hostlib"}, Host: true},
+			"//hostlib":  {Container: "//", Host: true},
+		}
+
+		g, err := NewBuildGraph(targets, meta)
+		if err != nil {
+			t.Fatalf("NewBuildGraph: %v", err)
+		}
+		if len(g.Order) != 3 {
+			t.Fatalf("order = %v, want 3 targets", g.Order)
+		}
+		audit := AuditBuildGraph(targets, meta)
+		if len(audit.Issues) != 0 {
+			t.Fatalf("AuditBuildGraph issues = %+v, want none", audit.Issues)
+		}
+	})
+
+	t.Run("host to target rejected in strict and audit", func(t *testing.T) {
+		targetLib := makeTargetWithDeps("lib").SetKind(api.TargetStatic)
+		hostTool := makeTargetWithDeps("tool", "//targetlib:lib").SetKind(api.TargetBinary)
+
+		targets := map[string]map[string]*api.Target{
+			"//hosttool":  {"tool": hostTool},
+			"//targetlib": {"lib": targetLib},
+		}
+		meta := map[string]PkgBuildMeta{
+			"//hosttool":  {Container: "//", Deps: []string{"//targetlib"}, Host: true},
+			"//targetlib": {Container: "//"},
+		}
+
+		_, err := NewBuildGraph(targets, meta)
+		if err == nil {
+			t.Fatal("NewBuildGraph succeeded for host -> target dependency, want error")
+		}
+		var re *ResolveError
+		if !errors.As(err, &re) || re.Kind != IssueKindHostDependency {
+			t.Fatalf("NewBuildGraph err = %v (type %T), want ResolveError with kind %q", err, err, IssueKindHostDependency)
+		}
+
+		audit := AuditBuildGraph(targets, meta)
+		found := false
+		for _, issue := range audit.Issues {
+			if issue.Kind == IssueKindHostDependency && issue.Package == "//hosttool" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("AuditBuildGraph issues = %+v, want %q for //hosttool", audit.Issues, IssueKindHostDependency)
+		}
+	})
+
+	t.Run("host OnRequire target without target edge rejected", func(t *testing.T) {
+		targets := map[string]map[string]*api.Target{
+			"//hosttool":  {"tool": makeTargetWithDeps("tool")},
+			"//targetlib": {"lib": makeTargetWithDeps("lib")},
+		}
+		meta := map[string]PkgBuildMeta{
+			"//hosttool":  {Container: "//", Deps: []string{"//targetlib"}, Host: true},
+			"//targetlib": {Container: "//"},
+		}
+		if _, err := NewBuildGraph(targets, meta); err == nil {
+			t.Fatal("NewBuildGraph accepted host OnRequire -> target")
+		}
+		audit := AuditBuildGraph(targets, meta)
+		found := false
+		for _, issue := range audit.Issues {
+			if issue.Kind == IssueKindHostDependency {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("AuditBuildGraph issues = %+v, want %q", audit.Issues, IssueKindHostDependency)
+		}
+	})
 }

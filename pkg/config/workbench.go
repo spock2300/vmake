@@ -23,6 +23,7 @@ type Preview struct {
 
 type Workbench struct {
 	Packages         []buildscript.Source
+	HostPackages     map[string]bool
 	Containers       map[string]WorkbenchContainer
 	PackageContainer map[string]string
 	Deps             map[string][]string

@@ -4,7 +4,32 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/toolchain"
 )
+
+func hostCompatibleOption(opt *api.Option) *api.Option {
+	if opt == nil || opt.Type() != api.OptionChoice {
+		return opt
+	}
+	mgr := toolchain.GetManager()
+	var filtered []string
+	for _, name := range opt.Values() {
+		if name == "host" {
+			filtered = append(filtered, name)
+			continue
+		}
+		tc, err := mgr.GetToolchain(name)
+		if err == nil && IsHostCompatibleToolchain(tc) {
+			filtered = append(filtered, name)
+		}
+	}
+	if len(filtered) == 0 {
+		filtered = []string{"host"}
+	}
+	clone := *opt
+	clone.SetValues(filtered...)
+	return &clone
+}
 
 func filterVisibleDeps(ctx *RuntimeContext, deps []string) []string {
 	var visible []string
@@ -48,10 +73,19 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
 			continue
 		}
+		isHost := isHostPackage(ctx, pkgName)
 		visible := make(map[string]*api.Option, len(pkgOpts))
 		for optName, opt := range pkgOpts {
 			if isExternalInternalOption(ctx, pkgName, opt) {
 				continue
+			}
+			if isHost {
+				if optName == api.TargetOSOptionName || optName == api.TargetTripleOptionName {
+					continue
+				}
+				if optName == api.ToolchainOptionName {
+					opt = hostCompatibleOption(opt)
+				}
 			}
 			visible[optName] = opt
 		}
@@ -73,6 +107,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		}
 	}
 	var packages []buildscript.Source
+	hostPackages := make(map[string]bool)
 	deps := make(map[string][]string)
 	pkgContainer := make(map[string]string, len(ctx.DepGraph.Packages))
 	for _, name := range ctx.Resolver.GetOrder() {
@@ -82,6 +117,9 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		}
 		if checkPackageVisibility(ctx, "@local", name) != nil {
 			continue
+		}
+		if isHostPackageNode(node) {
+			hostPackages[name] = true
 		}
 		deps[name] = filterVisibleDeps(ctx, node.Deps)
 		if node.Container != "" {
@@ -135,6 +173,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 	}
 	workbench := &config.Workbench{
 		Packages:         packages,
+		HostPackages:     hostPackages,
 		Deps:             deps,
 		Containers:       containers,
 		PackageContainer: pkgContainer,
