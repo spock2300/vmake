@@ -34,3 +34,4 @@ test_data/a.log
 test_data/25_subpackage/.fixture/
 .scratch/
 .pi/
+**/.vmake-cache/*
