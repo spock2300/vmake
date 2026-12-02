@@ -112,3 +112,70 @@ func TestArtifactInstallerSkipsVoidTargets(t *testing.T) {
 		t.Fatalf("void target output was installed: %v", err)
 	}
 }
+
+func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) {
+	source := t.TempDir()
+	buildDir := filepath.Join(source, "build")
+	outDir := filepath.Join(buildDir, "out")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	imgPath := filepath.Join(outDir, "fw.img")
+	sigPath := filepath.Join(outDir, "fw.sig")
+	if err := os.WriteFile(imgPath, []byte("image-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sigPath, []byte("sig-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rootVoid := api.NewTargetRegistry().Target("pack_root").
+		SetKind(api.TargetVoid).
+		SetDefault(true).
+		AddOutputs(api.BuildDirToken+"/out/fw.img", api.BuildDirToken+"/out/fw.sig").
+		SetInstall(true)
+	subVoid := api.NewTargetRegistry().Target("pack_sub").
+		SetKind(api.TargetVoid).
+		SetDefault(true).
+		AddOutputs(api.BuildDirToken + "/out/fw.img").
+		SetInstallDir("firmware").
+		SetInstall(true)
+	defaultVoid := api.NewTargetRegistry().Target("pack_default").
+		SetKind(api.TargetVoid).
+		SetDefault(true).
+		AddOutputs(api.BuildDirToken + "/out/fw.sig")
+
+	targets := map[string]map[string]*api.Target{
+		"p": {
+			"pack_root":    rootVoid,
+			"pack_sub":     subVoid,
+			"pack_default": defaultVoid,
+		},
+	}
+	graph, err := NewBuildGraph(targets, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := &api.PkgDirs{SourceDir: source, BuildDir: buildDir}
+	prefix := filepath.Join(source, "install")
+	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
+	installer.SetPackageInfo("p", installInfoFor("p", graph, dirs, "k", "linux"))
+
+	if err := installer.InstallAll(nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		filepath.Join(prefix, "fw.img"),
+		filepath.Join(prefix, "fw.sig"),
+		filepath.Join(prefix, "firmware", "fw.img"),
+	} {
+		if _, err := os.Stat(want); err != nil {
+			t.Fatalf("expected installed file %s: %v", want, err)
+		}
+	}
+	installed := installer.InstalledFiles()
+	if len(installed) != 3 {
+		t.Fatalf("installed files count = %d, want 3: %+v", len(installed), installed)
+	}
+}

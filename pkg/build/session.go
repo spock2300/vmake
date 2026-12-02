@@ -74,9 +74,12 @@ func (s *Session) TargetPlacements() map[string]ArtifactPlacement {
 	}
 	for name, outcome := range s.outcomes {
 		if outcome.Placement.Kind == api.TargetVoid {
-			continue
+			if outcome.Placement.NoInstall || (len(outcome.Placement.VoidOutputs) == 0 && len(outcome.Placement.PostLinkOutputs) == 0) {
+				continue
+			}
 		}
 		placement := outcome.Placement
+		placement.VoidOutputs = append([]string(nil), placement.VoidOutputs...)
 		placement.PostLinkOutputs = append([]string(nil), placement.PostLinkOutputs...)
 		out[name] = placement
 	}

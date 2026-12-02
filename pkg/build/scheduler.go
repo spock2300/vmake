@@ -220,9 +220,13 @@ func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved
 	}
 	placement := resolved.Placement
 	outcome.Placement = placement
-	outcome.Result.Outputs = append([]string{}, placement.PostLinkOutputs...)
-	if target.Kind() != api.TargetVoid && target.Kind() != api.TargetObject {
-		outcome.Result.Outputs = append([]string{resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)}, outcome.Result.Outputs...)
+	if target.Kind() == api.TargetVoid {
+		outcome.Result.Outputs = unique(append(append([]string{}, placement.VoidOutputs...), placement.PostLinkOutputs...))
+	} else {
+		outcome.Result.Outputs = append([]string{}, placement.PostLinkOutputs...)
+		if target.Kind() != api.TargetObject {
+			outcome.Result.Outputs = append([]string{resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)}, outcome.Result.Outputs...)
+		}
 	}
 	return outcome
 }

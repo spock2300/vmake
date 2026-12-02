@@ -18,10 +18,11 @@ type plannedAction struct {
 	Target          string
 	WorkDir         string
 	TargetOS        string
-	Tools           string
-	Environment     string
-	ScriptDigest    string
-	Commands        []commandSpec
+	Tools              string
+	Environment        string
+	ScriptDigest       string
+	ActionInputsDigest string
+	Commands           []commandSpec
 	Inputs          []string
 	StatInputs      []string
 	RecordInputs    []string
@@ -37,17 +38,18 @@ type plannedAction struct {
 
 func (a *plannedAction) signature() (string, error) {
 	return digestValue(struct {
-		Version     int
-		Kind        string
-		Target      string
-		WorkDir     string
-		TargetOS    string
-		Tools       string
-		Environment string
-		Commands    []commandSpec
-		Inputs      []string
-		Outputs     []string
-	}{actionRecordVersion, a.Kind, a.Target, a.WorkDir, a.TargetOS, a.Tools, a.Environment, a.Commands, a.SignatureInputs, a.Outputs})
+		Version            int
+		Kind               string
+		Target             string
+		WorkDir            string
+		TargetOS           string
+		Tools              string
+		Environment        string
+		ActionInputsDigest string
+		Commands           []commandSpec
+		Inputs             []string
+		Outputs            []string
+	}{actionRecordVersion, a.Kind, a.Target, a.WorkDir, a.TargetOS, a.Tools, a.Environment, a.ActionInputsDigest, a.Commands, a.SignatureInputs, a.Outputs})
 }
 
 // runPlannedAction checks, runs and records one action. run executes the
@@ -63,7 +65,7 @@ func (s *Scheduler) runPlannedAction(ctx context.Context, action *plannedAction,
 	if err != nil {
 		return false, nil, err
 	}
-	decision := checkAction(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.WorkDir, actionFiles{
+	decision := checkAction(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, action.WorkDir, actionFiles{
 		Inputs:     action.Inputs,
 		StatInputs: action.StatInputs,
 		Outputs:    action.Outputs,
@@ -99,7 +101,7 @@ func (s *Scheduler) runPlannedAction(ctx context.Context, action *plannedAction,
 		recordInputs = action.Inputs
 	}
 	inputs := append(append([]string{}, recordInputs...), discovered...)
-	if err := saveActionRecord(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.WorkDir, actionFiles{
+	if err := saveActionRecord(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, action.WorkDir, actionFiles{
 		Inputs:     inputs,
 		StatInputs: action.StatInputs,
 		Outputs:    action.Outputs,

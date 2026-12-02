@@ -120,6 +120,8 @@ func TestIncrementalVoidOutcomeTracksCallbackExecution(t *testing.T) {
 	}
 	if results := firstSession.TargetResults(); len(results) != 1 || results[0].Status != TargetStatusBuilt {
 		t.Fatalf("first void result = %+v", results)
+	} else if len(results[0].Outputs) != 1 || results[0].Outputs[0] != output {
+		t.Fatalf("first void outputs = %v, want [%s]", results[0].Outputs, output)
 	}
 	if got := first.Stats().Snapshot().Callbacks; got != 1 {
 		t.Fatalf("first callback count = %d", got)

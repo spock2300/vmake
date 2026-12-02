@@ -343,6 +343,79 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 	}
 }
 
+func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(t *testing.T) {
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	inFile := filepath.Join(dir, "in.txt")
+	if err := os.WriteFile(inFile, []byte("v1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := 0
+	makeGen := func(ver string) *api.Target {
+		return makeTargetWithDeps("gen").
+			SetKind(api.TargetVoid).
+			AddInputs("in.txt").
+			AddOutputs(api.BuildDirToken + "/nested/deep/out.txt").
+			AddActionInput("version", ver).
+			AddActionInput("tags", []string{"a", "b"}).
+			SetBuildFunc(func(p *api.Package) error {
+				runs++
+				// Intentionally do NOT call os.MkdirAll; scheduler must create parent dirs.
+				outPath := filepath.Join(p.BuildDir(), "nested", "deep", "out.txt")
+				return os.WriteFile(outPath, []byte(ver), 0644)
+			})
+	}
+
+	pkg := api.NewPackage().SetName("p")
+	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
+	api.BindScriptDigest(pkg, "digest-1")
+
+	runOnce := func(ver string) error {
+		graph, err := NewBuildGraph(makeTargets("p", makeGen(ver)), nil)
+		if err != nil {
+			return err
+		}
+		s := newScheduler(schedulerConfig{
+			Graph:     graph,
+			Toolchain: &toolchain.Toolchain{},
+			Tools:     &ResolvedTools{},
+			Layouts: map[string]*PackageLayout{
+				"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			},
+			Packages:    map[string]*api.Package{"p": pkg},
+			GlobalFlags: &[4][]string{},
+		})
+		return s.Build("p:gen")
+	}
+
+	if err := runOnce("1.0"); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1", runs)
+	}
+	if err := runOnce("1.0"); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs after same action inputs = %d, want 1", runs)
+	}
+	if err := runOnce("2.0"); err != nil {
+		t.Fatalf("third run after action input change: %v", err)
+	}
+	if runs != 2 {
+		t.Fatalf("runs after action input change = %d, want 2", runs)
+	}
+	got, err := os.ReadFile(filepath.Join(buildDir, "nested", "deep", "out.txt"))
+	if err != nil {
+		t.Fatalf("read output: %v", err)
+	}
+	if string(got) != "2.0" {
+		t.Fatalf("output content = %q, want %q", string(got), "2.0")
+	}
+}
+
 func TestObjectPathIdentityAndReadableName(t *testing.T) {
 	dir := t.TempDir()
 	seen := make(map[string]bool)

@@ -46,6 +46,21 @@ func BindTargetOutputResolver(ctx *BuildContext, fn func(ref, name string) (stri
 	ctx.setTargetOutputResolver(fn)
 }
 
+type BindTargetInstallMode uint8
+
+const (
+	BindTargetInstallUnset BindTargetInstallMode = iota
+	BindTargetInstallEnabled
+	BindTargetInstallDisabled
+)
+
+func BindTargetInstallState(t *Target) BindTargetInstallMode {
+	if t == nil {
+		return BindTargetInstallUnset
+	}
+	return t.installState
+}
+
 func BindSetDepSrcDirFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.setDepSrcDirFunc(fn)
 }

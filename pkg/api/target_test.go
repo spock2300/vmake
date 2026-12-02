@@ -426,3 +426,180 @@ func TestTargetRemovePublicIncludesClearsRules(t *testing.T) {
 		t.Fatalf("IncludeRule after unrestricted AddPublicIncludes = %v, want empty", got)
 	}
 }
+
+func TestTargetActionInputs(t *testing.T) {
+	tgt := NewTargetRegistry().Target("pack")
+	if got := tgt.ActionInputs(); got != nil {
+		t.Fatalf("initial ActionInputs = %v, want nil", got)
+	}
+	sliceIn := []string{"a", "b"}
+	tgt.AddActionInput("str", "hello").
+		AddActionInput("flag", true).
+		AddActionInput("num", 42).
+		AddActionInput("u64", uint64(7)).
+		AddActionInput("flt", 3.5).
+		AddActionInput("list", sliceIn)
+
+	// Mutating original slice must not affect stored action input.
+	sliceIn[0] = "mutated"
+
+	got := tgt.ActionInputs()
+	want := map[string]any{
+		"str":  "hello",
+		"flag": true,
+		"num":  42,
+		"u64":  uint64(7),
+		"flt":  3.5,
+		"list": []string{"a", "b"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ActionInputs = %#v, want %#v", got, want)
+	}
+	// Mutating returned map and slice must not affect target state.
+	got["extra"] = "bad"
+	got["list"].([]string)[1] = "bad"
+	if !reflect.DeepEqual(tgt.ActionInputs(), want) {
+		t.Fatalf("ActionInputs mutated through returned copy: %#v", tgt.ActionInputs())
+	}
+
+	snap := SnapshotTarget(tgt)
+	if !reflect.DeepEqual(snap.ActionInputs(), want) {
+		t.Fatalf("SnapshotTarget ActionInputs = %#v, want %#v", snap.ActionInputs(), want)
+	}
+}
+
+func TestTargetActionInputsValidationErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		fn   func(*Target)
+	}{
+		{
+			name: "empty key",
+			fn:   func(tgt *Target) { tgt.AddActionInput("", "v") },
+		},
+		{
+			name: "whitespace key",
+			fn:   func(tgt *Target) { tgt.AddActionInput("   ", "v") },
+		},
+		{
+			name: "duplicate key",
+			fn: func(tgt *Target) {
+				tgt.AddActionInput("ver", "1")
+				tgt.AddActionInput("ver", "2")
+			},
+		},
+		{
+			name: "nil value",
+			fn:   func(tgt *Target) { tgt.AddActionInput("bad", nil) },
+		},
+		{
+			name: "unsupported map value",
+			fn:   func(tgt *Target) { tgt.AddActionInput("bad", map[string]string{"a": "b"}) },
+		},
+		{
+			name: "unsupported int slice",
+			fn:   func(tgt *Target) { tgt.AddActionInput("bad", []int{1, 2}) },
+		},
+		{
+			name: "unsupported struct",
+			fn:   func(tgt *Target) { tgt.AddActionInput("bad", struct{ A int }{1}) },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if _, ok := r.(*BuildScriptError); !ok {
+					t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+				}
+			}()
+			tgt := newOwnedTargetRegistry("//app").Target("pack")
+			tc.fn(tgt)
+			t.Fatal("expected *BuildScriptError")
+		})
+	}
+}
+
+func TestTargetTriStateInstall(t *testing.T) {
+	// Ordinary non-host C/C++ target defaults to install=true (NoInstall=false).
+	nonHostPkg := NewPackage().SetName("//app")
+	nonHostCtx := NewBuildContext("//app", nil)
+	BindSetPackage(nonHostCtx, nonHostPkg)
+
+	bin := nonHostCtx.Target("app").SetKind(TargetBinary)
+	if state := BindTargetInstallState(bin); state != BindTargetInstallUnset {
+		t.Fatalf("ordinary binary installState = %v, want BindTargetInstallUnset", state)
+	}
+	if bin.NoInstall() {
+		t.Fatal("ordinary binary should default to install (NoInstall=false)")
+	}
+	bin.SetInstall(false)
+	if state := BindTargetInstallState(bin); state != BindTargetInstallDisabled {
+		t.Fatalf("disabled binary installState = %v, want BindTargetInstallDisabled", state)
+	}
+	if !bin.NoInstall() {
+		t.Fatal("binary with SetInstall(false) should have NoInstall=true")
+	}
+	bin.SetInstall(true)
+	if state := BindTargetInstallState(bin); state != BindTargetInstallEnabled {
+		t.Fatalf("enabled binary installState = %v, want BindTargetInstallEnabled", state)
+	}
+	if bin.NoInstall() {
+		t.Fatal("binary with SetInstall(true) should have NoInstall=false")
+	}
+
+	// TargetVoid defaults to NoInstall=true unless explicitly SetInstall(true).
+	voidTgt := nonHostCtx.Target("pack").SetKind(TargetVoid)
+	if state := BindTargetInstallState(voidTgt); state != BindTargetInstallUnset {
+		t.Fatalf("void installState = %v, want BindTargetInstallUnset", state)
+	}
+	if !voidTgt.NoInstall() {
+		t.Fatal("TargetVoid should default to NoInstall=true")
+	}
+	voidTgt.SetInstall(true)
+	if voidTgt.NoInstall() {
+		t.Fatal("TargetVoid with SetInstall(true) should have NoInstall=false")
+	}
+	voidTgt.SetInstall(false)
+	if !voidTgt.NoInstall() {
+		t.Fatal("TargetVoid with SetInstall(false) should have NoInstall=true")
+	}
+
+	// Host package targets (binary and void) default to NoInstall=true unless SetInstall(true).
+	hostPkg := NewPackage().SetName("//tools/gen")
+	hostCfg := NewConfigContextWithPackage("//tools/gen", hostPkg)
+	hostCfg.SetHostPackage(true)
+	hostCtx := NewBuildContext("//tools/gen", nil)
+	BindSetPackage(hostCtx, hostPkg)
+
+	hostBin := hostCtx.Target("gen").SetKind(TargetBinary)
+	if state := BindTargetInstallState(hostBin); state != BindTargetInstallUnset {
+		t.Fatalf("host binary installState = %v, want BindTargetInstallUnset", state)
+	}
+	if !hostBin.NoInstall() {
+		t.Fatal("host binary should default to NoInstall=true")
+	}
+	hostBin.SetInstall(true)
+	if hostBin.NoInstall() {
+		t.Fatal("host binary with SetInstall(true) should have NoInstall=false")
+	}
+	hostVoid := hostCtx.Target("run").SetKind(TargetVoid)
+	if !hostVoid.NoInstall() {
+		t.Fatal("host void should default to NoInstall=true")
+	}
+
+	// SnapshotTarget preserves tri-state and resolved NoInstall().
+	snapVoid := SnapshotTarget(nonHostCtx.Target("snap_void").SetKind(TargetVoid))
+	if BindTargetInstallState(snapVoid) != BindTargetInstallUnset || !snapVoid.NoInstall() {
+		t.Fatalf("SnapshotTarget lost unset void install state")
+	}
+	snapEnabled := SnapshotTarget(nonHostCtx.Target("snap_en").SetKind(TargetVoid).SetInstall(true))
+	if BindTargetInstallState(snapEnabled) != BindTargetInstallEnabled || snapEnabled.NoInstall() {
+		t.Fatalf("SnapshotTarget lost enabled void install state")
+	}
+	snapHost := SnapshotTarget(hostCtx.Target("snap_host").SetKind(TargetBinary))
+	if BindTargetInstallState(snapHost) != BindTargetInstallUnset || !snapHost.NoInstall() {
+		t.Fatalf("SnapshotTarget lost host package default NoInstall")
+	}
+}

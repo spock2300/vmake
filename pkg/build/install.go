@@ -144,7 +144,7 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 	}
 
 	kind := target.Kind()
-	if kind == api.TargetObject || kind == api.TargetVoid {
+	if kind == api.TargetObject {
 		return nil
 	}
 
@@ -153,7 +153,7 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 		return nil
 	}
 	placement, hasPlacement := pkgInfo.Placements[target.Name()]
-	if !hasPlacement || placement.OutputPath == "" || placement.InstallName == "" {
+	if !hasPlacement {
 		// Only a target this build actually produced has a placement; anything
 		// else (failed, filtered) has nothing to install.
 		return nil
@@ -163,6 +163,14 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 	}
 	if _, err := i.packageDirs(pkgName); err != nil {
 		return err
+	}
+
+	if kind == api.TargetVoid {
+		return i.installVoidTarget(pkgName, target, pkgInfo, placement)
+	}
+
+	if placement.OutputPath == "" || placement.InstallName == "" {
+		return nil
 	}
 
 	if !i.isSDK() && kind == api.TargetStatic {
@@ -223,6 +231,48 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 	}
 
 	return i.installPublicIncludes(node, pkgInfo, prefix)
+}
+
+func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target, pkgInfo *PkgInstallInfo, placement ArtifactPlacement) error {
+	outputs := unique(append(append([]string{}, placement.VoidOutputs...), placement.PostLinkOutputs...))
+	if len(outputs) == 0 {
+		return nil
+	}
+	prefix := i.getEffectivePrefix(pkgInfo)
+	destDir := prefix
+	if placement.InstallSubdir != "" {
+		destDir = filepath.Join(prefix, placement.InstallSubdir)
+	}
+	record := func(source, destination string) {
+		i.recordFile(pkgName, target.Name(), source, destination)
+	}
+	for _, outFile := range outputs {
+		if err := i.ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := os.Stat(outFile); err != nil {
+			if !os.IsNotExist(err) {
+				return fmt.Errorf("install void output %s: %w", outFile, err)
+			}
+			continue
+		}
+		if pkgInfo.InstallFilter != nil {
+			if !pkgInfo.InstallFilter(outFile, true) {
+				vlog.Info("  SKIP %s (filtered)", filepath.Base(outFile))
+				continue
+			}
+		}
+		destPath := filepath.Join(destDir, filepath.Base(outFile))
+		dedupKey := outFile + "\x00" + destPath
+		if i.installed[dedupKey] {
+			continue
+		}
+		if err := copyArtifact(outFile, destPath, record); err != nil {
+			return fmt.Errorf("install void output failed: %w", err)
+		}
+		i.installed[dedupKey] = true
+	}
+	return nil
 }
 
 func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string, record func(string, string)) error {
