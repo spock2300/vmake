@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -309,26 +311,53 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			} else {
 				pkgDirs := packageSourceDirs(ctx)
 				knownTargets := make(map[string]map[string]*api.Target)
+				pkgMeta := make(map[string]build.PkgBuildMeta)
 				for _, name := range ctx.Resolver.GetOrder() {
 					if !needed[name] {
 						continue
 					}
 					node := ctx.DepGraph.Packages[name]
-					if node == nil || node.Pkg == nil || !IsPackageSourcePresent(ctx, name, node) {
+					if node == nil || node.Pkg == nil {
 						continue
 					}
-					dirs := pkgDirs[name]
-					if dirs == nil {
-						dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
+					visPath := ""
+					if ctx.Resolver != nil {
+						visPath = ctx.Resolver.VisibilityPath(name)
 					}
-					if buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, cfg.Tc, cfg.GlobalValues, knownTargets); declErr != nil {
-						issues = append(issues, fmt.Sprintf("package %s: %v", name, declErr))
-					} else if buildCtx != nil {
-						targets := make(map[string]*api.Target)
-						for tName, t := range buildCtx.GetTargets() {
-							targets[tName] = api.SnapshotTarget(t)
+					present := IsPackageSourcePresent(ctx, name, node)
+					meta := pkgBuildMetaFor(ctx, node, visPath, !present)
+					if present {
+						dirs := pkgDirs[name]
+						if dirs == nil {
+							dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 						}
-						knownTargets[name] = targets
+						if buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, cfg.Tc, cfg.GlobalValues, knownTargets); declErr != nil {
+							issues = append(issues, fmt.Sprintf("package %s: %v", name, declErr))
+						} else if buildCtx != nil {
+							targets := make(map[string]*api.Target)
+							for tName, t := range buildCtx.GetTargets() {
+								targets[tName] = api.SnapshotTarget(t)
+							}
+							knownTargets[name] = targets
+							for _, sub := range api.BindSubGraphs(buildCtx) {
+								resolvedSub := ResolvePackageRef(ctx, needed, name, sub)
+								if resolvedSub != "" && !slices.Contains(meta.SubGraphs, resolvedSub) {
+									meta.SubGraphs = append(meta.SubGraphs, resolvedSub)
+								}
+							}
+						}
+					}
+					pkgMeta[name] = meta
+				}
+				if len(issues) == 0 && len(pkgMeta) > 0 {
+					bg := build.AuditBuildGraph(knownTargets, pkgMeta, build.GraphAuditOptions{
+						Needed:   needed,
+						Included: needed,
+					})
+					for _, iss := range bg.Issues {
+						if iss.Kind == build.IssueKindHostDependency {
+							issues = append(issues, iss.Message)
+						}
 					}
 				}
 			}

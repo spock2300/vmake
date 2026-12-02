@@ -34,15 +34,17 @@ func (d Diagnostic) IsBlockedWrite() bool {
 
 // ContainerFacts describes one resolved module container.
 type ContainerFacts struct {
-	ID       string
-	Kind     string
-	Repo     string
-	Version  string
-	Commit   string
-	URL      string
-	Dir      string
-	Linked   bool
-	LinkPath string
+	ID           string
+	Kind         string
+	Repo         string
+	Version      string
+	Commit       string
+	URL          string
+	Dir          string
+	Linked       bool
+	LinkPath     string
+	ScriptModule string
+	Usages       []string
 }
 
 // PackageFacts is the per-package identity and source state of the model.
@@ -61,19 +63,21 @@ type PackageFacts struct {
 	Linked        bool
 	LinkPath      string
 	Description   string
+	Host          bool
 	Deps          []string
 }
 
 // TargetFacts is one declared target plus the values the graph computes.
 type TargetFacts struct {
-	Target      *api.Target
-	Output      string
-	OutputPath  string
-	InstallPath string
-	Deps        []string
-	CFlags      []string
-	CxxFlags    []string
-	LdFlags     []string
+	Target       *api.Target
+	Output       string
+	OutputPath   string
+	InstallPath  string
+	InstallPaths []string
+	Deps         []string
+	CFlags       []string
+	CxxFlags     []string
+	LdFlags      []string
 }
 
 func (in *Inspection) Facts(name string) (PackageFacts, bool) {
@@ -224,13 +228,14 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 	for _, target := range registered {
 		placement := build.PlacementFor(target, pkgInfo, targetOS)
 		facts := TargetFacts{
-			Target:      target,
-			OutputPath:  placement.OutputPath,
-			Deps:        targetDepsOf(ctx, name, target, node),
-			CFlags:      declaredFlags(target.CFlags(), defaults.CFlags),
-			CxxFlags:    declaredFlags(target.CxxFlags(), defaults.CxxFlags),
-			LdFlags:     declaredFlags(target.LdFlags(), defaults.LdFlags),
-			InstallPath: installPathOf(placement),
+			Target:       target,
+			OutputPath:   placement.OutputPath,
+			Deps:         targetDepsOf(ctx, name, target, node),
+			CFlags:       declaredFlags(target.CFlags(), defaults.CFlags),
+			CxxFlags:     declaredFlags(target.CxxFlags(), defaults.CxxFlags),
+			LdFlags:      declaredFlags(target.LdFlags(), defaults.LdFlags),
+			InstallPath:  installPathOf(placement),
+			InstallPaths: installPathsOf(placement),
 		}
 		if target.Kind() != api.TargetVoid {
 			facts.Output = api.TargetFilename(target.Kind(), target.Name(), targetOS)
@@ -298,6 +303,50 @@ func installPathOf(placement build.ArtifactPlacement) string {
 	return filepath.ToSlash(filepath.Join(".", placement.InstallSubdir, placement.InstallName))
 }
 
+func installPathsOf(placement build.ArtifactPlacement) []string {
+	if placement.NoInstall || placement.IsTest || placement.Kind == api.TargetObject {
+		return nil
+	}
+	var raw []string
+	if placement.Kind == api.TargetVoid {
+		seen := make(map[string]bool)
+		for _, outFile := range append(append([]string{}, placement.VoidOutputs...), placement.PostLinkOutputs...) {
+			base := filepath.Base(outFile)
+			if base == "" || base == "." || base == string(filepath.Separator) {
+				continue
+			}
+			dest := filepath.ToSlash(filepath.Join(".", placement.InstallSubdir, base))
+			if !seen[dest] {
+				seen[dest] = true
+				raw = append(raw, dest)
+			}
+		}
+	} else {
+		primary := installPathOf(placement)
+		if primary != "" {
+			seen := map[string]bool{primary: true}
+			raw = append(raw, primary)
+			primaryDir := filepath.Dir(primary)
+			for _, outFile := range placement.PostLinkOutputs {
+				base := filepath.Base(outFile)
+				if base == "" || base == "." || base == string(filepath.Separator) {
+					continue
+				}
+				dest := filepath.ToSlash(filepath.Join(primaryDir, base))
+				if !seen[dest] {
+					seen[dest] = true
+					raw = append(raw, dest)
+				}
+			}
+		}
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	sort.Strings(raw)
+	return raw
+}
+
 func graphDiagnostic(issue GraphIssue) Diagnostic {
 	message := issue.Message
 	fix := "Fix the package OnBuild callback, then rerun vmake inspect."
@@ -314,10 +363,49 @@ func graphDiagnostic(issue GraphIssue) Diagnostic {
 	}
 }
 
-func collectContainerFacts(ctx *RuntimeContext) []ContainerFacts {
+func containerUsages(graph *resolver.Graph, needed NeededSet) map[string][]string {
+	if graph == nil {
+		return nil
+	}
+	pkgUsed := make(map[string]bool)
+	scriptUsed := make(map[string]bool)
+	for name, node := range graph.Packages {
+		if node == nil {
+			continue
+		}
+		if needed != nil && !needed.Has(name) {
+			continue
+		}
+		if node.Container != "" {
+			pkgUsed[node.Container] = true
+		}
+		for _, cID := range node.ScriptContainers {
+			if cID != "" {
+				scriptUsed[cID] = true
+			}
+		}
+	}
+	out := make(map[string][]string, len(graph.Containers))
+	for id := range graph.Containers {
+		var u []string
+		if pkgUsed[id] {
+			u = append(u, "packages")
+		}
+		if scriptUsed[id] {
+			u = append(u, "scripts")
+		}
+		if len(u) > 0 {
+			out[id] = u
+		}
+	}
+	return out
+}
+
+func collectContainerFacts(ctx *RuntimeContext, needed NeededSet) []ContainerFacts {
 	if ctx == nil || ctx.DepGraph == nil || len(ctx.DepGraph.Containers) == 0 {
 		return nil
 	}
+	usages := containerUsages(ctx.DepGraph, needed)
 	ids := make([]string, 0, len(ctx.DepGraph.Containers))
 	for id := range ctx.DepGraph.Containers {
 		ids = append(ids, id)
@@ -329,14 +417,20 @@ func collectContainerFacts(ctx *RuntimeContext) []ContainerFacts {
 		if c == nil {
 			continue
 		}
+		scriptMod := ""
+		if c.Manifest != nil && c.Manifest.Script != nil {
+			scriptMod = strings.TrimSpace(c.Manifest.Script.Module)
+		}
 		cf := ContainerFacts{
-			ID:      c.ID,
-			Kind:    c.Kind.String(),
-			Repo:    c.Repo,
-			Version: c.Version,
-			Commit:  c.Commit,
-			URL:     c.URL,
-			Dir:     c.Dir,
+			ID:           c.ID,
+			Kind:         c.Kind.String(),
+			Repo:         c.Repo,
+			Version:      c.Version,
+			Commit:       c.Commit,
+			URL:          c.URL,
+			Dir:          c.Dir,
+			ScriptModule: scriptMod,
+			Usages:       usages[id],
 		}
 		if c.IsLinked() {
 			cf.Linked = true

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/buildscript"
@@ -205,4 +206,79 @@ func Main(p *api.Package) {
 	if _, err := os.Stat(filepath.Join(dir, ".vmake")); !os.IsNotExist(err) {
 		t.Fatalf("doctor fallback created .vmake: %v", err)
 	}
+}
+
+func TestDoctorScriptExportsAndPureHelperContainer(t *testing.T) {
+	t.Run("pure script helper container without build.go passes doctor", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{
+				"script": {
+					"module": "acme-helpers",
+					"root": ".",
+					"exports": ["buildlib/common"]
+				}
+			}`,
+			"buildlib/common/common.go": `package common
+func Tag() string { return "ok" }
+`,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		if code != 0 {
+			t.Fatalf("doctor failed on pure helper container (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
+		}
+		if strings.Contains(stdout+stderr, "no build.go files found") {
+			t.Fatalf("unexpected no build.go error:\nstdout=%s\nstderr=%s", stdout, stderr)
+		}
+	})
+
+	t.Run("doctor rejects missing script.exports dir or dir with only test go files", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{
+				"script": {
+					"module": "acme-helpers",
+					"root": ".",
+					"exports": ["buildlib/missing", "buildlib/testonly"]
+				}
+			}`,
+			"buildlib/testonly/only_test.go": `package testonly
+import "testing"
+func TestDummy(t *testing.T) {}
+`,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		if code == 0 {
+			t.Fatalf("expected doctor to fail for invalid script.exports, got code=0\nstdout=%s\nstderr=%s", stdout, stderr)
+		}
+		combined := stdout + stderr
+		if !strings.Contains(combined, "buildlib/missing") {
+			t.Fatalf("expected error mentioning buildlib/missing, got:\n%s", combined)
+		}
+		if !strings.Contains(combined, "buildlib/testonly") {
+			t.Fatalf("expected error mentioning buildlib/testonly, got:\n%s", combined)
+		}
+	})
+
+	t.Run("doctor rejects invalid script.exports and script.imports syntax", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{
+				"script": {
+					"module": "acme-helpers",
+					"exports": ["internal/secret"]
+				}
+			}`,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		if code == 0 {
+			t.Fatalf("expected doctor to fail for invalid script.exports syntax, got code=0\nstdout=%s", stdout)
+		}
+		if !strings.Contains(stdout+stderr, "internal/secret") {
+			t.Fatalf("expected manifest error mentioning internal/secret, got:\nstdout=%s\nstderr=%s", stdout, stderr)
+		}
+	})
 }

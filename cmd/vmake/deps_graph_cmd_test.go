@@ -838,3 +838,187 @@ func Main(p *api.Package) {
 		}
 	}
 }
+
+func TestDepsStatusUsagesGraphAndWhyContainer(t *testing.T) {
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "proj")
+	vmakeDir := canonicalTempDir(t)
+
+	writeCLIFiles(t, project, map[string]string{
+		"mods/sdkc/vmake.json": `{
+			"script": {
+				"module": "sdkc",
+				"root": ".",
+				"exports": ["."]
+			}
+		}`,
+		"mods/sdkc/root.go": `package sdkc
+func Tag() string { return "C" }
+`,
+		"mods/sdkb/vmake.json": `{
+			"modules": {
+				"acme/sdkc": {"path": "../sdkc"}
+			},
+			"script": {
+				"module": "sdkb",
+				"root": ".",
+				"exports": ["pub"],
+				"imports": ["acme/sdkc"]
+			},
+			"exports": {
+				"lib": "//lib"
+			}
+		}`,
+		"mods/sdkb/pub/pub.go": `package pub
+import "sdkc"
+func Name() string { return "B_" + sdkc.Tag() }
+`,
+		"mods/sdkb/lib/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
+	})
+}
+`,
+		"mods/sdkb/lib/lib.c": `int b_lib(void) { return 1; }
+`,
+		"vmake.json": `{
+			"roots": ["//"],
+			"modules": {
+				"acme/sdkb": {"path": "./mods/sdkb"}
+			},
+			"script": {
+				"imports": ["acme/sdkb"]
+			}
+		}`,
+		"src/main.c": `int main(void) { return 0; }
+`,
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"sdkb/pub"
+)
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("acme/sdkb/lib")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").
+			SetKind(api.TargetBinary).
+			AddFiles("src/main.c").
+			AddDefines("TAG=" + pub.Name()).
+			AddDeps("acme/sdkb/lib:lib")
+	})
+}
+`,
+	})
+
+	// 1. deps status --json includes usages on containers; table keeps existing columns.
+	statusJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "status", "--json")
+	if code != 0 {
+		t.Fatalf("deps status --json failed (code=%d): stderr=%s stdout=%s", code, stderr, statusJSON)
+	}
+	var statusEnv depsStatusEnvelope
+	if err := json.Unmarshal([]byte(statusJSON), &statusEnv); err != nil {
+		t.Fatalf("unmarshal deps status json: %v\n%s", err, statusJSON)
+	}
+	byName := make(map[string]pipeline.DepPackageStatus)
+	for _, p := range statusEnv.Packages {
+		byName[p.Name] = p
+	}
+	if !slices.Equal(byName["acme/sdkb"].Usages, []string{"packages", "scripts"}) {
+		t.Errorf("acme/sdkb usages = %v, want [packages scripts]", byName["acme/sdkb"].Usages)
+	}
+	if !slices.Equal(byName["acme/sdkc"].Usages, []string{"scripts"}) {
+		t.Errorf("acme/sdkc usages = %v, want [scripts]", byName["acme/sdkc"].Usages)
+	}
+
+	statusTable, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "status")
+	if code != 0 {
+		t.Fatalf("deps status table failed (code=%d): stderr=%s", code, stderr)
+	}
+	var headerLine string
+	for _, line := range strings.Split(statusTable, "\n") {
+		if strings.HasPrefix(line, "SECTION") {
+			headerLine = line
+			break
+		}
+	}
+	if headerLine == "" {
+		t.Fatalf("deps status table missing SECTION header:\n%s", statusTable)
+	}
+	for _, col := range []string{"SECTION", "NAME", "SOURCE", "VERSION", "COMMIT", "PINNED", "TREE", "STATE"} {
+		if !strings.Contains(headerLine, col) {
+			t.Errorf("deps status header missing %s: %q", col, headerLine)
+		}
+	}
+	if strings.Contains(headerLine, "USAGES") {
+		t.Errorf("deps status human table should not add new columns: %q", headerLine)
+	}
+
+	// 2. deps graph stays pure package/target DAG (no pure-script container node acme/sdkc).
+	graphJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "graph", "--json")
+	if code != 0 {
+		t.Fatalf("deps graph --json failed (code=%d): stderr=%s", code, stderr)
+	}
+	var graphEnv depsGraphEnvelope
+	if err := json.Unmarshal([]byte(graphJSON), &graphEnv); err != nil {
+		t.Fatalf("unmarshal deps graph json: %v", err)
+	}
+	if slices.Contains(graphEnv.Packages, "acme/sdkc") || slices.Contains(graphEnv.Packages, "acme/sdkb") {
+		t.Errorf("deps graph must not mix container nodes into packages: %v", graphEnv.Packages)
+	}
+
+	// 3. deps why <container> explains container-level provenance including script.imports.
+	whyJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "why", "acme/sdkc", "--json")
+	if code != 0 {
+		t.Fatalf("deps why acme/sdkc --json failed (code=%d): stderr=%s stdout=%s", code, stderr, whyJSON)
+	}
+	var whyEnv depsWhyEnvelope
+	if err := json.Unmarshal([]byte(whyJSON), &whyEnv); err != nil {
+		t.Fatalf("unmarshal deps why json: %v\n%s", err, whyJSON)
+	}
+	if whyEnv.Kind != "container" || !whyEnv.Exists || !whyEnv.Needed {
+		t.Fatalf("deps why acme/sdkc = %+v, want kind=container exists=true needed=true", whyEnv)
+	}
+	if len(whyEnv.Paths) == 0 || len(whyEnv.Steps) == 0 {
+		t.Fatalf("deps why acme/sdkc expected non-empty paths/steps, got %+v", whyEnv)
+	}
+	lastPath := whyEnv.Paths[0]
+	if lastPath[len(lastPath)-1] != "acme/sdkc" {
+		t.Errorf("deps why acme/sdkc path = %v, want ending at acme/sdkc", lastPath)
+	}
+	foundScriptImport := false
+	for _, step := range whyEnv.Steps[0] {
+		for _, v := range step.Via {
+			if strings.Contains(v, "script.imports") {
+				foundScriptImport = true
+			}
+		}
+	}
+	if !foundScriptImport {
+		t.Errorf("deps why acme/sdkc steps missing script.imports annotation: %+v", whyEnv.Steps)
+	}
+
+	whyText, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "why", "acme/sdkc")
+	if code != 0 {
+		t.Fatalf("deps why acme/sdkc text failed (code=%d): stderr=%s", code, stderr)
+	}
+	if !strings.Contains(whyText, "acme/sdkc") || !strings.Contains(whyText, "script.imports") {
+		t.Errorf("deps why acme/sdkc text output unexpected:\n%s", whyText)
+	}
+
+	// Verify dual-use container acme/sdkb also works via deps why.
+	whyDualJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "why", "acme/sdkb", "--json")
+	if code != 0 {
+		t.Fatalf("deps why acme/sdkb --json failed (code=%d): stderr=%s stdout=%s", code, stderr, whyDualJSON)
+	}
+	var whyDualEnv depsWhyEnvelope
+	if err := json.Unmarshal([]byte(whyDualJSON), &whyDualEnv); err != nil {
+		t.Fatalf("unmarshal deps why dual json: %v", err)
+	}
+	if whyDualEnv.Kind != "container" || !whyDualEnv.Exists || !whyDualEnv.Needed {
+		t.Fatalf("deps why acme/sdkb = %+v, want kind=container exists=true needed=true", whyDualEnv)
+	}
+}

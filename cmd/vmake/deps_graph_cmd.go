@@ -498,6 +498,11 @@ func completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([
 	for name := range session.ctx.DepGraph.Packages {
 		add(name)
 	}
+	for id, c := range session.ctx.DepGraph.Containers {
+		if c != nil && !c.IsLocal() {
+			add(id)
+		}
+	}
 	if strings.Contains(toComplete, ":") {
 		g := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: true, DeclareTargets: true}, nil)
 		if g != nil {

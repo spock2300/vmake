@@ -195,6 +195,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			}
 			if node.Pkg != nil {
 				facts.Description = node.Pkg.Description()
+				facts.Host = node.Pkg.IsHostPackage()
 			}
 			packageFacts[name] = facts
 			if pre.needed[name] && !facts.SourcePresent {
@@ -424,7 +425,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 		Overrides:          maps.Clone(opts.Overrides),
 		diagnostics:        diagnostics,
 		packageFacts:       packageFacts,
-		containers:         collectContainerFacts(ctx),
+		containers:         collectContainerFacts(ctx, pre.needed),
 		Axes:               pre.cfg.Axes,
 		TcName:             pre.cfg.TcName,
 		Tc:                 pre.cfg.Tc,
