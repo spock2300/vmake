@@ -24,8 +24,9 @@ const (
 // ExecBuildFuncs, so callers can install their config lookup and dependency
 // callbacks.
 type ActivationOptions struct {
-	Mode      ActivationMode
-	Configure func(*api.BuildContext)
+	Mode         ActivationMode
+	Configure    func(*api.BuildContext)
+	KnownTargets map[string]map[string]*api.Target
 }
 
 // ActivatePackage is the single package-activation path for build and
@@ -41,6 +42,9 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		buildCtx.SetDryRun(true)
 		api.BindSetBuildSubGraphFunc(buildCtx, func(string) error { return nil })
 		api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })
+		api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
+			return resolveDryRunTargetOutput(ctx, name, buildCtx, opts.KnownTargets, ref, outName)
+		})
 		api.BindSetDepSrcDirFunc(buildCtx, func(string) string { return "" })
 		api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string {
 			validateDirectDepPackageRef(ctx, name, depRef)

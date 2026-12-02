@@ -43,7 +43,7 @@ func CollectSubGraphPackages(rootPkg string, pkgMeta map[string]PkgBuildMeta, al
 		for _, t := range targets {
 			for _, dep := range t.Deps() {
 				ref := ParseDependencyRef(dep)
-				if !ref.HasTarget && !ref.IsPackagePath() {
+				if (!ref.HasTarget && !ref.IsPackagePath()) || (ref.HasTarget && ref.Package == "") {
 					continue
 				}
 				depPkg := resolvePkg(pkgName, ref.Package)

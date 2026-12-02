@@ -146,6 +146,7 @@ type PkgDirs struct {
 }
 
 const BuildDirToken = "$builddir"
+const TargetOutputTokenPrefix = "$target_output("
 
 type buildGenerator struct {
 	relPath string

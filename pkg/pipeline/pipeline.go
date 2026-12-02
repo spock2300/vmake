@@ -464,12 +464,17 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 }
 
 func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any) (_ *api.BuildContext, err error) {
+	return declareTargetsWithKnown(ctx, name, dirs, tc, globalValues, nil)
+}
+
+func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any, knownTargets map[string]map[string]*api.Target) (_ *api.BuildContext, err error) {
 	defer scriptcall.Recover(&err)
 	if dirs == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
 	return ActivatePackage(ctx, name, *dirs, tc, globalValues, ActivationOptions{
-		Mode: ActivationDeclarative,
+		Mode:         ActivationDeclarative,
+		KnownTargets: knownTargets,
 		Configure: func(buildCtx *api.BuildContext) {
 			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
 		},

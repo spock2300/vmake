@@ -265,6 +265,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 				issues = append(issues, cfgErr.Error())
 			} else {
 				pkgDirs := packageSourceDirs(ctx)
+				knownTargets := make(map[string]map[string]*api.Target)
 				for _, name := range ctx.Resolver.GetOrder() {
 					if !needed[name] {
 						continue
@@ -277,8 +278,14 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 					if dirs == nil {
 						dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 					}
-					if _, declErr := DeclareTargets(ctx, name, dirs, cfg.Tc, cfg.GlobalValues); declErr != nil {
+					if buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, cfg.Tc, cfg.GlobalValues, knownTargets); declErr != nil {
 						issues = append(issues, fmt.Sprintf("package %s: %v", name, declErr))
+					} else if buildCtx != nil {
+						targets := make(map[string]*api.Target)
+						for tName, t := range buildCtx.GetTargets() {
+							targets[tName] = api.SnapshotTarget(t)
+						}
+						knownTargets[name] = targets
 					}
 				}
 			}
