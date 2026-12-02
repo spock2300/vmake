@@ -9,22 +9,28 @@ import (
 	"strings"
 )
 
+// ScriptModuleInfo describes one container's Go script helper module and its
+// declared export/import boundaries.
+type ScriptModuleInfo struct {
+	ContainerID string
+	ModulePath  string
+	ModuleRoot  string
+	Exports     []string
+	Imports     []string
+}
+
 // ScriptOptions describes the local Go import root available to one build
 // script. It is bound to a Source, so a remote package can only resolve its
 // own checkout and can never see the consuming project's helpers.
 type ScriptOptions struct {
-	ProjectDir string
-	ModulePath string
-	ModuleRoot string
+	ProjectDir       string
+	ModulePath       string
+	ModuleRoot       string
+	ContainerModules map[string]ScriptModuleInfo
 }
 
 type vmakeScriptConfig struct {
-	Script *scriptSection `json:"script"`
-}
-
-type scriptSection struct {
-	Module string `json:"module"`
-	Root   string `json:"root"`
+	Script *ScriptSection `json:"script"`
 }
 
 var goModuleLine = regexp.MustCompile(`(?m)^module[ \t]+([^ \t\r\n]+)`)
@@ -106,6 +112,9 @@ func readVmakeJSON(path, configDir, stop string) (ScriptOptions, bool, error) {
 		return ScriptOptions{}, false, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if cfg.Script == nil {
+		return ScriptOptions{}, false, nil
+	}
+	if strings.TrimSpace(cfg.Script.Module) == "" && strings.TrimSpace(cfg.Script.Root) == "" && len(cfg.Script.Exports) == 0 {
 		return ScriptOptions{}, false, nil
 	}
 	return makeScriptOptions(cfg.Script.Module, cfg.Script.Root, configDir, stop)

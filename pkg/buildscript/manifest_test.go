@@ -212,6 +212,68 @@ func TestLoadManifestAndEffectiveRoots(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("script.exports and script.imports parse and validate", func(t *testing.T) {
+		valid := []string{
+			`{"script": {"module": "acme/sdk", "exports": ["buildlib/common", "."]}}`,
+			`{"modules": {"acme/sdk": ">=1.0.0"}, "script": {"imports": ["acme/sdk"]}}`,
+			`{"modules": {"acme/sdk": ">=1.0.0"}, "script": {"module": "my-app", "root": ".", "exports": ["buildlib/common"], "imports": ["acme/sdk"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": []}}`,
+			`{"script": {"imports": []}}`,
+		}
+		for _, body := range valid {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(body), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := LoadManifest(dir); err != nil {
+				t.Errorf("LoadManifest(%s) unexpected error: %v", body, err)
+			}
+		}
+
+		invalid := []string{
+			// non-empty script.exports requires non-empty script.module
+			`{"script": {"exports": ["buildlib/common"]}}`,
+			// empty string in script.exports
+			`{"script": {"module": "acme/sdk", "exports": [""]}}`,
+			// .. segment in script.exports
+			`{"script": {"module": "acme/sdk", "exports": ["../escape"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["a/../b"]}}`,
+			// leading or trailing /
+			`{"script": {"module": "acme/sdk", "exports": ["/buildlib"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["buildlib/"]}}`,
+			// duplicates
+			`{"script": {"module": "acme/sdk", "exports": ["buildlib/a", "buildlib/a"]}}`,
+			// vendor or internal segments
+			`{"script": {"module": "acme/sdk", "exports": ["vendor/foo"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["buildlib/vendor/foo"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["internal/foo"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["buildlib/internal/foo"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["internal"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["vendor"]}}`,
+			// two-segment identical path <x>/<x> (both export itself and module+export)
+			`{"script": {"module": "sdk", "exports": ["sdk"]}}`,
+			`{"script": {"module": "acme/sdk", "exports": ["foo/foo"]}}`,
+			// script.imports not declared in modules
+			`{"script": {"imports": ["acme/sdk"]}}`,
+			// script.imports duplicate
+			`{"modules": {"acme/sdk": ">=1.0.0"}, "script": {"imports": ["acme/sdk", "acme/sdk"]}}`,
+			// script.imports self-reference
+			`{"modules": {"acme/sdk": ">=1.0.0"}, "script": {"imports": ["//"]}}`,
+			// invalid script.module
+			`{"script": {"module": "/bad/module"}}`,
+			`{"script": {"module": "bad/module/"}}`,
+		}
+		for _, body := range invalid {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(body), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := LoadManifest(dir); err == nil {
+				t.Errorf("LoadManifest(%s) = nil error, want error", body)
+			}
+		}
+	})
 	t.Run("empty exports map blocks all paths while omitted exports stays open", func(t *testing.T) {
 		openDir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(openDir, ManifestFileName), []byte(`{"roots":["//"]}`), 0644); err != nil {
