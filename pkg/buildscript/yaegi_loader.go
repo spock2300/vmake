@@ -57,18 +57,22 @@ func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api
 
 func loadBuildScript(src Source) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
+	allowedPkgs, err := checkScriptImports(src)
+	if err != nil {
+		return nil, err
+	}
 	interpOpts := interp.Options{Stderr: io.Discard}
-	if src.Script.ModulePath != "" && src.Script.ModuleRoot != "" {
+	if len(allowedPkgs) > 0 {
 		projectDir := src.Script.ProjectDir
 		if projectDir == "" {
 			projectDir = src.Script.ModuleRoot
 		}
+		if projectDir == "" {
+			projectDir = src.Dir
+		}
 		goPath := filepath.Join(projectDir, ".vmake", "script-gopath")
 		interpOpts.GoPath = goPath
-		interpOpts.SourcecodeFilesystem = moduleFS{
-			prefix: filepath.Join(goPath, "src", filepath.FromSlash(src.Script.ModulePath)),
-			root:   src.Script.ModuleRoot,
-		}
+		interpOpts.SourcecodeFilesystem = newWhitelistModuleFS(goPath, allowedPkgs)
 	}
 	i, err := yaegibase.NewWithOptions(interpOpts, yaegiExports())
 	if err != nil {
