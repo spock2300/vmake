@@ -23,14 +23,17 @@ func ParseDepRef(ref string) (*DepRef, error) {
 
 	pkg, target, hasTarget := strings.Cut(ref, ":")
 	if hasTarget {
-		if pkg == "" {
-			return nil, fmt.Errorf("invalid dependency reference %q: empty package before ':'", ref)
-		}
 		if strings.Contains(pkg, ":") || strings.Contains(target, ":") {
 			return nil, fmt.Errorf("invalid dependency reference %q: multiple ':'", ref)
 		}
 		if target == "" {
 			return nil, fmt.Errorf("invalid dependency reference %q: empty target after ':'", ref)
+		}
+		if pkg == "" {
+			if target == "*" {
+				return nil, fmt.Errorf("invalid dependency reference %q: wildcard requires a package before ':'", ref)
+			}
+			return &DepRef{Raw: ref, Pkg: "", Target: target, Qualified: true}, nil
 		}
 		if err := ValidatePackageRef(pkg); err != nil {
 			return nil, fmt.Errorf("invalid dependency reference %q: %w", ref, err)

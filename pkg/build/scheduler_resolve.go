@@ -354,7 +354,7 @@ func (s *Scheduler) resolveDependencyLinkerScript(node *BuildNode) (string, erro
 			}
 			for _, rawDep := range n.Target.Deps() {
 				ref := ParseDependencyRef(rawDep)
-				if !ref.HasTarget && !ref.IsPackagePath() {
+				if (!ref.HasTarget && !ref.IsPackagePath()) || (ref.HasTarget && ref.Package == "") {
 					continue
 				}
 				depPkg := canonicalizeBuildPkgRef(s.graph.PkgMeta, n.PkgName, ref.Package)

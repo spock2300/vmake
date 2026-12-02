@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -39,7 +40,7 @@ func SyncOrUpdateDepsWithOptions(ctx *RuntimeContext, opts DepsSyncOptions) (_ *
 	for cID := range ctx.DepGraph.Containers {
 		if containerQuery.NeedsSync(cID) {
 			for pkgName, node := range ctx.DepGraph.Packages {
-				if node != nil && node.Container == cID {
+				if node != nil && (node.Container == cID || slices.Contains(node.ScriptContainers, cID)) {
 					needed[pkgName] = true
 				}
 			}
@@ -457,14 +458,14 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 			if c := ctx.DepGraph.Containers[want]; c != nil {
 				matched := false
 				for name, node := range ctx.DepGraph.Packages {
-					if node != nil && node.Container == want && needed[name] {
+					if node != nil && (node.Container == want || slices.Contains(node.ScriptContainers, want)) && needed[name] {
 						selected[name] = true
 						matched = true
 					}
 				}
 				if !matched {
 					for name, node := range ctx.DepGraph.Packages {
-						if node != nil && node.Container == want {
+						if node != nil && (node.Container == want || slices.Contains(node.ScriptContainers, want)) {
 							selected[name] = true
 							matched = true
 						}

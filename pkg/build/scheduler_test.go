@@ -192,6 +192,157 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 	}
 }
 
+func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	inFile := filepath.Join(dir, "in.txt")
+	if err := os.WriteFile(inFile, []byte("hello"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	producerOut := filepath.Join(buildDir, "stage", "mid.txt")
+	consumerOut := filepath.Join(buildDir, "stage", "final.txt")
+	consumerRuns := 0
+
+	producer := makeTargetWithDeps("producer").
+		SetKind(api.TargetVoid).
+		AddInputs("in.txt").
+		AddNamedOutput("mid", producerOut).
+		SetBuildFunc(func(p *api.Package) error {
+			data, err := os.ReadFile(inFile)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(producerOut), 0755); err != nil {
+				return err
+			}
+			return os.WriteFile(producerOut, data, 0644)
+		})
+
+	consumer := makeTargetWithDeps("consumer", ":producer").
+		SetKind(api.TargetVoid).
+		AddInputs(api.TargetOutputTokenPrefix + "//p:producer#mid)").
+		AddOutputs(consumerOut).
+		SetBuildFunc(func(p *api.Package) error {
+			consumerRuns++
+			data, err := os.ReadFile(producerOut)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(consumerOut), 0755); err != nil {
+				return err
+			}
+			return os.WriteFile(consumerOut, append(data, '!'), 0644)
+		})
+
+	graph, err := NewBuildGraph(makeTargets("//p", producer, consumer), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := api.NewPackage().SetName("//p")
+	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
+	runAll := func() error {
+		s := newScheduler(schedulerConfig{
+			Graph:     graph,
+			Toolchain: &toolchain.Toolchain{},
+			Tools:     &ResolvedTools{},
+			Layouts: map[string]*PackageLayout{
+				"//p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			},
+			Packages:    map[string]*api.Package{"//p": pkg},
+			GlobalFlags: &[4][]string{},
+		})
+		return s.BuildAll()
+	}
+
+	if err := runAll(); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if consumerRuns != 1 {
+		t.Fatalf("consumerRuns = %d, want 1", consumerRuns)
+	}
+	if err := runAll(); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if consumerRuns != 1 {
+		t.Fatalf("consumerRuns after cached run = %d, want 1", consumerRuns)
+	}
+	if err := os.WriteFile(inFile, []byte("world"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runAll(); err != nil {
+		t.Fatalf("third run after upstream edit: %v", err)
+	}
+	if consumerRuns != 2 {
+		t.Fatalf("consumerRuns after upstream edit = %d, want 2", consumerRuns)
+	}
+}
+
+func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	inFile := filepath.Join(dir, "in.txt")
+	if err := os.WriteFile(inFile, []byte("v1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := 0
+	gen := makeTargetWithDeps("gen").
+		SetKind(api.TargetVoid).
+		AddInputs("in.txt").
+		AddOutputs(api.BuildDirToken + "/out.txt").
+		SetBuildFunc(func(p *api.Package) error {
+			runs++
+			outPath := filepath.Join(p.BuildDir(), "out.txt")
+			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
+				return err
+			}
+			return os.WriteFile(outPath, []byte("ok"), 0644)
+		})
+
+	graph, err := NewBuildGraph(makeTargets("p", gen), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := api.NewPackage().SetName("p")
+	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
+	api.BindScriptDigest(pkg, "digest-1")
+
+	runOnce := func() error {
+		s := newScheduler(schedulerConfig{
+			Graph:     graph,
+			Toolchain: &toolchain.Toolchain{},
+			Tools:     &ResolvedTools{},
+			Layouts: map[string]*PackageLayout{
+				"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			},
+			Packages:    map[string]*api.Package{"p": pkg},
+			GlobalFlags: &[4][]string{},
+		})
+		return s.Build("p:gen")
+	}
+
+	if err := runOnce(); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1", runs)
+	}
+	if err := runOnce(); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs after same digest = %d, want 1", runs)
+	}
+	api.BindScriptDigest(pkg, "digest-2")
+	if err := runOnce(); err != nil {
+		t.Fatalf("third run after script digest change: %v", err)
+	}
+	if runs != 2 {
+		t.Fatalf("runs after script digest change = %d, want 2", runs)
+	}
+}
+
 func TestObjectPathIdentityAndReadableName(t *testing.T) {
 	dir := t.TempDir()
 	seen := make(map[string]bool)

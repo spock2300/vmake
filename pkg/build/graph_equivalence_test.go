@@ -19,7 +19,7 @@ func TestStrictAndAuditAgreeOnNodes(t *testing.T) {
 	targets := map[string]map[string]*api.Target{
 		"//a": {
 			"lib":   target("lib", api.TargetStatic, "voids"),
-			"app":   target("app", api.TargetBinary, "//b:lib", "//c:*", "//hosttool:tool"),
+			"app":   target("app", api.TargetBinary, ":lib", "//b:lib", "//c:*", "//hosttool:tool"),
 			"voids": voids,
 		},
 		"//b":        {"lib": target("lib", api.TargetStatic)},

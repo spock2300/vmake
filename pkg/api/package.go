@@ -152,11 +152,17 @@ type PkgDirs struct {
 }
 
 const BuildDirToken = "$builddir"
+const TargetOutputTokenPrefix = "$target_output("
 
 type buildGenerator struct {
 	relPath string
 	run     func() ([]byte, error)
 	exec    func() error
+}
+
+type scriptModuleBinding struct {
+	containerID string
+	dir         string
 }
 
 type Package struct {
@@ -211,6 +217,8 @@ type Package struct {
 	buildRuntime                  *buildruntime.Budget
 	buildContext                  context.Context
 	executedHelperStages          int
+	scriptDigest                  string
+	scriptModules                 map[string]scriptModuleBinding
 }
 
 func NewPackage() *Package {
@@ -638,6 +646,64 @@ func (p *Package) SetImportConfigs(names []string) *Package { p.importConfigs = 
 func (p *Package) ImportConfigs() []string                  { return p.importConfigs }
 
 func (p *Package) ScriptDir() string { return p.scriptDir }
+
+func (p *Package) ScriptModuleDir(modulePath string) string {
+	mod, ok := p.lookupScriptModule(modulePath)
+	if !ok || mod.dir == "" {
+		fatalScript(p.FullName(), "ScriptModuleDir", "script module %q is not mounted in this package", modulePath)
+	}
+	return mod.dir
+}
+
+func (p *Package) ScriptModulePackage(modulePath, relPkg string) string {
+	mod, ok := p.lookupScriptModule(modulePath)
+	if !ok {
+		fatalScript(p.FullName(), "ScriptModulePackage", "script module %q is not mounted in this package", modulePath)
+	}
+	rel, err := normalizeScriptModuleRelPkg(relPkg)
+	if err != nil {
+		fatalScript(p.FullName(), "ScriptModulePackage", "%v", err)
+	}
+	cid := mod.containerID
+	if cid == "" || cid == LocalContainerID {
+		if rel == "" {
+			return LocalContainerID
+		}
+		return LocalContainerID + rel
+	}
+	if rel == "" {
+		return cid
+	}
+	return cid + "/" + rel
+}
+
+func (p *Package) lookupScriptModule(modulePath string) (scriptModuleBinding, bool) {
+	if p == nil || len(p.scriptModules) == 0 {
+		return scriptModuleBinding{}, false
+	}
+	mod, ok := p.scriptModules[strings.TrimSpace(modulePath)]
+	return mod, ok
+}
+
+func normalizeScriptModuleRelPkg(relPkg string) (string, error) {
+	if relPkg == "" || relPkg == "." {
+		return "", nil
+	}
+	if strings.ContainsAny(relPkg, "\\ \t\r\n><=~@:") {
+		return "", fmt.Errorf("invalid relative package path %q", relPkg)
+	}
+	if strings.HasPrefix(relPkg, "/") {
+		return "", fmt.Errorf("relative package path %q must not be absolute", relPkg)
+	}
+	trimmed := strings.TrimSuffix(relPkg, "/")
+	if trimmed == "" || trimmed == "." {
+		return "", fmt.Errorf("invalid relative package path %q", relPkg)
+	}
+	if err := validatePathSegments(relPkg, trimmed); err != nil {
+		return "", fmt.Errorf("invalid relative package path %q: %w", relPkg, err)
+	}
+	return trimmed, nil
+}
 func (p *Package) SrcDir() string {
 	if p.srcCodeDir != "" {
 		return p.srcCodeDir

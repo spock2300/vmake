@@ -105,3 +105,55 @@ func TestDeclarePackageTargetsSkipsConfigDefines(t *testing.T) {
 		t.Errorf("dry-run declaration must not inject config defines, got %v", target.Defines())
 	}
 }
+
+func TestDeclareTargetsDryRunTargetOutputTokens(t *testing.T) {
+	depNode := localNode("//dep")
+	depNode.Pkg.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("fw").SetKind(api.TargetBinary).AddPostLinkBin()
+	})
+	appNode := localNode("//app")
+	appNode.Deps = []string{"//dep"}
+
+	var gotSameUnnamed, gotSameNamed, gotCrossUnnamed, gotCrossNamed string
+	appNode.Pkg.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetBinary).AddPostLinkBin()
+		pack := ctx.Target("pack").SetKind(api.TargetVoid)
+		gotSameUnnamed = pack.UseTargetOutput(":app")
+		gotSameNamed = pack.UseTargetOutput(":app", "bin")
+		gotCrossUnnamed = pack.UseTargetOutput("//dep:fw")
+		gotCrossNamed = pack.UseTargetOutput("//dep:fw", "bin")
+	})
+
+	ctx := &RuntimeContext{
+		Config: &config.ConfigFile{},
+		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+			"//dep": depNode,
+			"//app": appNode,
+		}},
+	}
+	srcDir := t.TempDir()
+	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
+	buildCtx, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSameUnnamed != "$target_output(//app:app)" {
+		t.Errorf("same unnamed = %q", gotSameUnnamed)
+	}
+	if gotSameNamed != "$target_output(//app:app#bin)" {
+		t.Errorf("same named = %q", gotSameNamed)
+	}
+	if gotCrossUnnamed != "$target_output(//dep:fw)" {
+		t.Errorf("cross unnamed = %q", gotCrossUnnamed)
+	}
+	if gotCrossNamed != "$target_output(//dep:fw#bin)" {
+		t.Errorf("cross named = %q", gotCrossNamed)
+	}
+	pack := buildCtx.GetTargets()["pack"]
+	if pack == nil {
+		t.Fatal("pack target missing")
+	}
+	if len(pack.Inputs()) != 4 {
+		t.Errorf("pack inputs = %v, want 4 tokens", pack.Inputs())
+	}
+}

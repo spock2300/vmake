@@ -82,6 +82,73 @@ func TestBuildContextDepBuildDir(t *testing.T) {
 	}
 }
 
+func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
+	if TargetOutputTokenPrefix != "$target_output(" {
+		t.Fatalf("TargetOutputTokenPrefix = %q, want $target_output(", TargetOutputTokenPrefix)
+	}
+
+	ctx := NewBuildContext("//app", nil)
+	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+		if name != "" {
+			return "/abs/out/" + ref + "#" + name, nil
+		}
+		return "/abs/out/" + ref, nil
+	})
+
+	if got := ctx.TargetOutput("//lib:foo"); got != "/abs/out///lib:foo" {
+		t.Errorf("TargetOutput unnamed = %q", got)
+	}
+	if got := ctx.TargetOutput("//lib:foo", "bin"); got != "/abs/out///lib:foo#bin" {
+		t.Errorf("TargetOutput named = %q", got)
+	}
+
+	pack := ctx.Target("pack").SetKind(TargetVoid)
+	got1 := pack.UseTargetOutput(":app")
+	got1Bin := pack.UseTargetOutput(":app", "bin")
+	got2 := pack.UseTargetOutput("//lib:foo", "bin")
+
+	if got1 != "/abs/out/:app" {
+		t.Errorf("UseTargetOutput(:app) = %q", got1)
+	}
+	if got1Bin != "/abs/out/:app#bin" {
+		t.Errorf("UseTargetOutput(:app, bin) = %q", got1Bin)
+	}
+	if got2 != "/abs/out///lib:foo#bin" {
+		t.Errorf("UseTargetOutput(//lib:foo, bin) = %q", got2)
+	}
+	if !reflect.DeepEqual(pack.Deps(), []string{":app", "//lib:foo"}) {
+		t.Errorf("Deps = %v, want [:app //lib:foo]", pack.Deps())
+	}
+	if !reflect.DeepEqual(pack.Inputs(), []string{"/abs/out/:app", "/abs/out/:app#bin", "/abs/out///lib:foo#bin"}) {
+		t.Errorf("Inputs = %v", pack.Inputs())
+	}
+}
+
+func TestBuildContextTargetOutputTooManyNamesPanics(t *testing.T) {
+	defer func() {
+		r := recover()
+		if _, ok := r.(*BuildScriptError); !ok {
+			t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+		}
+	}()
+	ctx := NewBuildContext("//app", nil)
+	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) { return "/x", nil })
+	ctx.TargetOutput(":app", "a", "b")
+	t.Fatal("expected *BuildScriptError")
+}
+
+func TestTargetUseTargetOutputWithoutResolverPanics(t *testing.T) {
+	defer func() {
+		r := recover()
+		if _, ok := r.(*BuildScriptError); !ok {
+			t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+		}
+	}()
+	tgt := NewTargetRegistry().Target("pack")
+	tgt.UseTargetOutput(":app")
+	t.Fatal("expected *BuildScriptError")
+}
+
 func TestBuildContextSetProvidedLinkerScriptDelegates(t *testing.T) {
 	pkg := NewPackage()
 	ctx := BindSetPackage(NewBuildContext("chip", nil), pkg)

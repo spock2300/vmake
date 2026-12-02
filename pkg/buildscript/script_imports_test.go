@@ -444,3 +444,175 @@ func Main(p *api.Package) { _ = a.Val() }
 		}
 	})
 }
+
+func TestScriptModuleDirAndPackageBoundOnLoad(t *testing.T) {
+	base := t.TempDir()
+	sdkDir := filepath.Join(base, "sdk")
+	appDir := filepath.Join(base, "app")
+
+	writeFiles(t, sdkDir, map[string]string{
+		"assets/schema.json": `{"ok":true}`,
+		"buildlib/helper/helper.go": `package helper
+import (
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+const Module = "hl-mcu-sdk"
+func SchemaPath(p *api.Package) string {
+	return filepath.Join(p.ScriptModuleDir(Module), "assets", "schema.json")
+}
+func ToolPkg(p *api.Package) string {
+	return p.ScriptModulePackage(Module, "tools/pack")
+}
+`,
+	})
+	writeFiles(t, appDir, map[string]string{
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"hl-mcu-sdk/buildlib/helper"
+)
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires(helper.ToolPkg(p))
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").
+			SetKind(api.TargetBinary).
+			AddDefines("SCHEMA="+helper.SchemaPath(p), "OWN="+p.ScriptModulePackage("myapp", "sub/pkg"))
+	})
+}
+`,
+	})
+
+	src := Source{
+		Name:      "//",
+		Path:      filepath.Join(appDir, "build.go"),
+		Dir:       appDir,
+		Origin:    api.SourceLocal,
+		Container: api.LocalContainerID,
+		Script: ScriptOptions{
+			ProjectDir: appDir,
+			ModulePath: "myapp",
+			ModuleRoot: appDir,
+			ContainerModules: map[string]ScriptModuleInfo{
+				api.LocalContainerID: makeContainerModule(api.LocalContainerID, "myapp", appDir, nil, []string{"acme/hl-mcu-sdk"}),
+				"acme/hl-mcu-sdk":    makeContainerModule("acme/hl-mcu-sdk", "hl-mcu-sdk", sdkDir, []string{"buildlib/helper"}, nil),
+				"acme/unused":        makeContainerModule("acme/unused", "unused-mod", base, []string{"x"}, nil),
+			},
+		},
+	}
+
+	pkg, err := LoadBuildScript(src)
+	if err != nil {
+		t.Fatalf("LoadBuildScript: %v", err)
+	}
+
+	reqs := pkg.GetRequires().Get()
+	if len(reqs) != 1 || reqs[0].Name != "acme/hl-mcu-sdk/tools/pack" {
+		t.Fatalf("OnRequire requires = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs)
+	}
+	if got := pkg.ScriptModuleDir("myapp"); got != appDir {
+		t.Fatalf("ScriptModuleDir(myapp) = %q, want %q", got, appDir)
+	}
+	if got := pkg.ScriptModuleDir("hl-mcu-sdk"); got != sdkDir {
+		t.Fatalf("ScriptModuleDir(hl-mcu-sdk) = %q, want %q", got, sdkDir)
+	}
+	if got := pkg.ScriptModulePackage("myapp", "sub/pkg"); got != "//sub/pkg" {
+		t.Fatalf("ScriptModulePackage(myapp, sub/pkg) = %q, want //sub/pkg", got)
+	}
+	if got := pkg.ScriptModulePackage("hl-mcu-sdk", ""); got != "acme/hl-mcu-sdk" {
+		t.Fatalf("ScriptModulePackage(hl-mcu-sdk, '') = %q, want acme/hl-mcu-sdk", got)
+	}
+
+	var panicked bool
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if _, ok := r.(*api.BuildScriptError); ok {
+					panicked = true
+				}
+			}
+		}()
+		_ = pkg.ScriptModuleDir("unused-mod")
+	}()
+	if !panicked {
+		t.Fatal("expected ScriptModuleDir(unused-mod) to raise *api.BuildScriptError")
+	}
+}
+
+func TestExternalScriptHelperTrustGateBeforeEval(t *testing.T) {
+	base := t.TempDir()
+	sdkC := filepath.Join(base, "sdkC")
+	sdkB := filepath.Join(base, "sdkB")
+	app := filepath.Join(base, "app")
+	sideEffect := filepath.Join(base, "executed.txt")
+
+	writeFiles(t, sdkC, map[string]string{
+		"c/c.go": "package c\nimport \"os\"\nfunc init() { _ = os.WriteFile(" + "`" + sideEffect + "`" + ", []byte(\"ran\"), 0644) }\nfunc Val() string { return \"C\" }\n",
+	})
+	writeFiles(t, sdkB, map[string]string{
+		"b/b.go": "package b\nimport \"sdkc/c\"\nfunc Val() string { return c.Val() }\n",
+	})
+	writeFiles(t, app, map[string]string{
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"sdkb/b"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetBinary).AddCFlags("-D" + b.Val())
+	})
+}
+`,
+	})
+
+	modB := makeContainerModule("acme/sdkb", "sdkb", sdkB, []string{"b"}, []string{"evil/sdkc"})
+	modB.RequiresTrust = true
+	modB.Repo = "acme"
+
+	modC := makeContainerModule("evil/sdkc", "sdkc", sdkC, []string{"c"}, nil)
+	modC.RequiresTrust = true
+	modC.Repo = "evil"
+	modC.RepoURL = "https://evil.invalid/{name}.git"
+
+	src := Source{
+		Name:      "//",
+		Path:      filepath.Join(app, "build.go"),
+		Dir:       app,
+		Origin:    api.SourceLocal,
+		Container: api.LocalContainerID,
+		Script: ScriptOptions{
+			ProjectDir: app,
+			ContainerModules: map[string]ScriptModuleInfo{
+				api.LocalContainerID: makeContainerModule(api.LocalContainerID, "", app, nil, []string{"acme/sdkb"}),
+				"acme/sdkb":          modB,
+				"evil/sdkc":          modC,
+			},
+		},
+	}
+
+	var checked []string
+	_, err := LoadBuildScriptWithTrust(src, func(checkSrc Source) error {
+		checked = append(checked, checkSrc.Repo)
+		if checkSrc.Repo == "evil" {
+			return &os.PathError{Op: "trust", Path: checkSrc.Repo, Err: os.ErrPermission}
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("expected untrusted transitive script helper to be rejected")
+	}
+	if _, statErr := os.Stat(sideEffect); statErr == nil {
+		t.Fatal("untrusted transitive script helper init() executed before trust gate")
+	}
+	for _, want := range []string{"//", "sdkc/c", "evil"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q missing %q", err.Error(), want)
+		}
+	}
+	if len(checked) != 2 || checked[0] != "acme" || checked[1] != "evil" {
+		t.Fatalf("checked repos = %v, want [acme evil]", checked)
+	}
+}

@@ -46,11 +46,27 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 	}
 	sort.Strings(allWorkspacePkgs)
 
+	orderedWorkspacePkgs := make([]string, 0, len(allWorkspacePkgs))
+	seenOrdered := make(map[string]bool, len(allWorkspacePkgs))
+	if ctx.Resolver != nil {
+		for _, name := range ctx.Resolver.GetOrder() {
+			if node := ctx.DepGraph.Packages[name]; node != nil && node.Source != nil {
+				orderedWorkspacePkgs = append(orderedWorkspacePkgs, name)
+				seenOrdered[name] = true
+			}
+		}
+	}
+	for _, name := range allWorkspacePkgs {
+		if !seenOrdered[name] {
+			orderedWorkspacePkgs = append(orderedWorkspacePkgs, name)
+		}
+	}
+
 	resolvePkg := func(fromPkg, ref string) string {
 		return ResolvePackageRef(ctx, inspection.needed, fromPkg, ref)
 	}
 
-	for _, name := range allWorkspacePkgs {
+	for _, name := range orderedWorkspacePkgs {
 		node := ctx.DepGraph.Packages[name]
 		visPath := ""
 		if ctx.Resolver != nil {
@@ -67,7 +83,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 				dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 			}
 			scriptfs.TakeBlockedWrites()
-			buildCtx, declErr := DeclareTargets(ctx, name, dirs, inspection.packageToolchains[name], inspection.GlobalValues)
+			buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, inspection.packageToolchains[name], inspection.GlobalValues, g.declaredTargets)
 			if blocked := scriptfs.TakeBlockedWrites(); len(blocked) > 0 {
 				if opts.OnBlockedWrite != nil {
 					opts.OnBlockedWrite(name, blocked)

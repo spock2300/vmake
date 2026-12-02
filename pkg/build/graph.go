@@ -837,6 +837,16 @@ type classifiedDep struct {
 func (d *depResolver) classifyDep(currentPkg, dep string) classifiedDep {
 	ref := ParseDependencyRef(dep)
 	if ref.HasTarget {
+		if ref.Package == "" {
+			if ref.Target == "" || ref.Target == "*" {
+				return classifiedDep{kind: depKindUnknown, rawPkg: ref.Package}
+			}
+			qualified := currentPkg + ":" + ref.Target
+			if _, exists := d.nodes[qualified]; exists {
+				return classifiedDep{kind: depKindSamePkgTarget, rawPkg: "", pkg: currentPkg, targetFull: qualified}
+			}
+			return classifiedDep{kind: depKindUnknown, rawPkg: "", pkg: currentPkg, targetFull: qualified}
+		}
 		resolvedPkg := d.resolveDepPkgName(currentPkg, ref.Package)
 		if ref.Target == "*" {
 			return classifiedDep{kind: depKindPackageRef, rawPkg: ref.Package, pkg: resolvedPkg, wildcard: true}

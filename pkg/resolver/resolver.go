@@ -64,15 +64,16 @@ func (c *ContainerNode) IsLinked() bool    { return c != nil && c.Link != nil &&
 func (c *ContainerNode) IsLocalPath() bool { return c != nil && c.LocalPath }
 
 type PackageNode struct {
-	ID          string
-	Container   string
-	RelPath     string
-	Kind        SourceKind
-	Exported    bool
-	Source      *buildscript.Source
-	Pkg         *api.Package
-	Deps        []string
-	Constraints []string
+	ID               string
+	Container        string
+	RelPath          string
+	Kind             SourceKind
+	Exported         bool
+	Source           *buildscript.Source
+	Pkg              *api.Package
+	Deps             []string
+	Constraints      []string
+	ScriptContainers []string
 }
 
 type ExportVisibilityError struct {
@@ -581,6 +582,7 @@ func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPat
 	r.sources[pkgID] = src
 	node := NewPackageNode(pkgID, container.ID, relPath, container.Kind, src, pkg)
 	node.Exported = container.IsLocal() || container.Manifest == nil || !container.Manifest.HasExports() || container.Manifest.IsExportedRelPath(relPath)
+	node.ScriptContainers = slices.Clone(src.Script.ImportedScriptContainers)
 	r.graph.Packages[pkgID] = node
 
 	if restart, err := r.recurseDeps(node, container, path, knownConstraints); err != nil || restart != nil {
@@ -607,7 +609,7 @@ func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, s
 }
 
 func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error) {
-	return buildscript.LoadBuildScriptWithTrust(*src, r.trustChecker)
+	return buildscript.LoadBuildScriptWithTrustMeta(src, r.trustChecker)
 }
 
 func (r *Resolver) validateLinkedPatches(id string, src *buildscript.Source, pkg *api.Package) error {
