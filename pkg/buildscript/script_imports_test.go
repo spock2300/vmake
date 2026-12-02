@@ -444,3 +444,79 @@ func Main(p *api.Package) { _ = a.Val() }
 		}
 	})
 }
+
+func TestExternalScriptHelperTrustGateBeforeEval(t *testing.T) {
+	base := t.TempDir()
+	sdkC := filepath.Join(base, "sdkC")
+	sdkB := filepath.Join(base, "sdkB")
+	app := filepath.Join(base, "app")
+	sideEffect := filepath.Join(base, "executed.txt")
+
+	writeFiles(t, sdkC, map[string]string{
+		"c/c.go": "package c\nimport \"os\"\nfunc init() { _ = os.WriteFile(" + "`" + sideEffect + "`" + ", []byte(\"ran\"), 0644) }\nfunc Val() string { return \"C\" }\n",
+	})
+	writeFiles(t, sdkB, map[string]string{
+		"b/b.go": "package b\nimport \"sdkc/c\"\nfunc Val() string { return c.Val() }\n",
+	})
+	writeFiles(t, app, map[string]string{
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"sdkb/b"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetBinary).AddCFlags("-D" + b.Val())
+	})
+}
+`,
+	})
+
+	modB := makeContainerModule("acme/sdkb", "sdkb", sdkB, []string{"b"}, []string{"evil/sdkc"})
+	modB.RequiresTrust = true
+	modB.Repo = "acme"
+
+	modC := makeContainerModule("evil/sdkc", "sdkc", sdkC, []string{"c"}, nil)
+	modC.RequiresTrust = true
+	modC.Repo = "evil"
+	modC.RepoURL = "https://evil.invalid/{name}.git"
+
+	src := Source{
+		Name:      "//",
+		Path:      filepath.Join(app, "build.go"),
+		Dir:       app,
+		Origin:    api.SourceLocal,
+		Container: api.LocalContainerID,
+		Script: ScriptOptions{
+			ProjectDir: app,
+			ContainerModules: map[string]ScriptModuleInfo{
+				api.LocalContainerID: makeContainerModule(api.LocalContainerID, "", app, nil, []string{"acme/sdkb"}),
+				"acme/sdkb":          modB,
+				"evil/sdkc":          modC,
+			},
+		},
+	}
+
+	var checked []string
+	_, err := LoadBuildScriptWithTrust(src, func(checkSrc Source) error {
+		checked = append(checked, checkSrc.Repo)
+		if checkSrc.Repo == "evil" {
+			return &os.PathError{Op: "trust", Path: checkSrc.Repo, Err: os.ErrPermission}
+		}
+		return nil
+	})
+	if err == nil {
+		t.Fatal("expected untrusted transitive script helper to be rejected")
+	}
+	if _, statErr := os.Stat(sideEffect); statErr == nil {
+		t.Fatal("untrusted transitive script helper init() executed before trust gate")
+	}
+	for _, want := range []string{"//", "sdkc/c", "evil"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q missing %q", err.Error(), want)
+		}
+	}
+	if len(checked) != 2 || checked[0] != "acme" || checked[1] != "evil" {
+		t.Fatalf("checked repos = %v, want [acme evil]", checked)
+	}
+}
