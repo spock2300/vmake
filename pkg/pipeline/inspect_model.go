@@ -244,6 +244,9 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 func canonicalDepRef(ctx *RuntimeContext, fromPkg, raw string) string {
 	ref := build.ParseDependencyRef(raw)
 	if ref.HasTarget {
+		if ref.Package == "" {
+			return ":" + ref.Target
+		}
 		pkg := canonicalPkgRef(ctx, fromPkg, ref.Package)
 		return pkg + ":" + ref.Target
 	}

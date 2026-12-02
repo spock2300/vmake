@@ -131,6 +131,21 @@ func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext {
 	return ctx
 }
 
+func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "SetHostPackage", "no package associated with context")
+	}
+	if v {
+		for _, opt := range ctx.options {
+			if opt != nil && opt.IsGlobal() {
+				fatalScript(ctx.PackageName(), "SetHostPackage", "host package cannot declare GlobalOption %q", opt.Name())
+			}
+		}
+	}
+	ctx.pkg.setHostPackage(v)
+	return ctx
+}
+
 func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext {
 	if ctx.pkg != nil {
 		ctx.pkg.SetProvidedLinkerScript(path)
@@ -172,6 +187,9 @@ func (ctx *ConfigContext) Toolchains() []string {
 }
 
 func (ctx *ConfigContext) GlobalOption(name string) *Option {
+	if ctx.pkg != nil && ctx.pkg.IsHostPackage() {
+		fatalScript(ctx.PackageName(), "GlobalOption", "host package cannot declare GlobalOption %q", name)
+	}
 	opt := ctx.Option(name)
 	opt.group = GroupGlobal
 	return opt
@@ -272,12 +290,13 @@ type BuildContext struct {
 	genConfigDefines  bool
 	importConfigs     []string
 	subGraphs         []string
-	buildSubGraphFunc func(pkgName string) error
-	depOutputFunc     func(depRef string) string
-	depSrcDirFunc     func(depRef string) string
-	depPackageDirFunc func(depRef string) string
-	dryRun            bool
-	kconfigs          map[string]*KConfigResult
+	buildSubGraphFunc    func(pkgName string) error
+	depOutputFunc        func(depRef string) string
+	targetOutputResolver func(ref, name string) (string, error)
+	depSrcDirFunc        func(depRef string) string
+	depPackageDirFunc    func(depRef string) string
+	dryRun               bool
+	kconfigs             map[string]*KConfigResult
 }
 
 func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
@@ -287,6 +306,7 @@ func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
 		InstallItemHolder: &InstallItemHolder{},
 		pkgBase:           pkgBase{pkgName: pkgName},
 	}
+	ctx.TargetRegistry.ownerCtx = ctx
 	ctx.setStrictOwner(pkgName)
 	ctx.ConfigAccessor.lockOptionDeclaration()
 	ctx.kconfigs = make(map[string]*KConfigResult)
@@ -332,6 +352,11 @@ func (ctx *BuildContext) setDepOutputFunc(fn func(string) string) *BuildContext 
 	return ctx
 }
 
+func (ctx *BuildContext) setTargetOutputResolver(fn func(ref, name string) (string, error)) *BuildContext {
+	ctx.targetOutputResolver = fn
+	return ctx
+}
+
 func (ctx *BuildContext) setDepSrcDirFunc(fn func(string) string) *BuildContext {
 	ctx.depSrcDirFunc = fn
 	return ctx
@@ -365,6 +390,24 @@ func (ctx *BuildContext) DepOutput(depRef string) string {
 		fatalScript(ctx.PackageName(), "DepOutput", "not available")
 	}
 	return ctx.depOutputFunc(depRef)
+}
+
+func (ctx *BuildContext) TargetOutput(ref string, name ...string) string {
+	if len(name) > 1 {
+		fatalScript(ctx.PackageName(), "TargetOutput", "expected at most 1 output name, got %d", len(name))
+	}
+	outName := ""
+	if len(name) == 1 {
+		outName = name[0]
+	}
+	if ctx.targetOutputResolver == nil {
+		fatalScript(ctx.PackageName(), "TargetOutput", "not available")
+	}
+	out, err := ctx.targetOutputResolver(ref, outName)
+	if err != nil {
+		fatalScript(ctx.PackageName(), "TargetOutput", "%v", err)
+	}
+	return out
 }
 
 func (ctx *BuildContext) DepBuildDir(depRef string) string {

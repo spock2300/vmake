@@ -100,9 +100,12 @@ func (r *Resolver) ensureScriptImportContainer(
 
 func scriptModuleInfoForContainer(c *ContainerNode) (buildscript.ScriptModuleInfo, error) {
 	info := buildscript.ScriptModuleInfo{
-		ContainerID: c.ID,
-		Exports:     c.Manifest.ScriptExports(),
-		Imports:     c.Manifest.ScriptImports(),
+		ContainerID:   c.ID,
+		Exports:       c.Manifest.ScriptExports(),
+		Imports:       c.Manifest.ScriptImports(),
+		Repo:          c.Repo,
+		RepoURL:       c.RepoURL,
+		RequiresTrust: !c.IsLocal() && !c.IsLinked() && (!c.IsLocalPath() || c.DeclaredByRemote),
 	}
 	if c.Manifest == nil || c.Manifest.Script == nil || strings.TrimSpace(c.Manifest.Script.Module) == "" {
 		return info, nil

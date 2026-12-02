@@ -12,21 +12,25 @@ import (
 // ScriptModuleInfo describes one container's Go script helper module and its
 // declared export/import boundaries.
 type ScriptModuleInfo struct {
-	ContainerID string
-	ModulePath  string
-	ModuleRoot  string
-	Exports     []string
-	Imports     []string
+	ContainerID   string
+	ModulePath    string
+	ModuleRoot    string
+	Exports       []string
+	Imports       []string
+	Repo          string
+	RepoURL       string
+	RequiresTrust bool
 }
 
 // ScriptOptions describes the local Go import root available to one build
 // script. It is bound to a Source, so a remote package can only resolve its
 // own checkout and can never see the consuming project's helpers.
 type ScriptOptions struct {
-	ProjectDir       string
-	ModulePath       string
-	ModuleRoot       string
-	ContainerModules map[string]ScriptModuleInfo
+	ProjectDir               string
+	ModulePath               string
+	ModuleRoot               string
+	ContainerModules         map[string]ScriptModuleInfo
+	ImportedScriptContainers []string
 }
 
 type vmakeScriptConfig struct {

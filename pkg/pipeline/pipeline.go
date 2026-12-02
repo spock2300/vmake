@@ -216,7 +216,7 @@ func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath st
 }
 
 func visibleGlobalOptionsFor(node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option) map[string]*api.Option {
-	if len(globalOptions) == 0 {
+	if len(globalOptions) == 0 || isHostPackageNode(node) {
 		return nil
 	}
 	isLocal := node != nil && node.IsLocal()
@@ -233,7 +233,7 @@ func visibleGlobalOptionsFor(node *resolver.PackageNode, pkgOpts, globalOptions 
 }
 
 func visibleGlobalValuesFor(node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option, globalValues map[string]any) map[string]any {
-	if len(globalValues) == 0 {
+	if len(globalValues) == 0 || isHostPackageNode(node) {
 		return nil
 	}
 	isLocal := node != nil && node.IsLocal()
@@ -464,12 +464,17 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 }
 
 func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any) (_ *api.BuildContext, err error) {
+	return declareTargetsWithKnown(ctx, name, dirs, tc, globalValues, nil)
+}
+
+func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any, knownTargets map[string]map[string]*api.Target) (_ *api.BuildContext, err error) {
 	defer scriptcall.Recover(&err)
 	if dirs == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
 	return ActivatePackage(ctx, name, *dirs, tc, globalValues, ActivationOptions{
-		Mode: ActivationDeclarative,
+		Mode:         ActivationDeclarative,
+		KnownTargets: knownTargets,
 		Configure: func(buildCtx *api.BuildContext) {
 			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
 		},

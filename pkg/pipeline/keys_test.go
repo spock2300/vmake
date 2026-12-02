@@ -30,3 +30,29 @@ func TestNeededContainersCollectsExternalContainersOnly(t *testing.T) {
 		t.Fatalf("NeededContainers = %v, want %v", got, want)
 	}
 }
+
+func TestNeededContainersIncludesImportedScriptContainers(t *testing.T) {
+	graph := &resolver.Graph{
+		Packages: map[string]*resolver.PackageNode{
+			"//": {
+				ID:               "//",
+				Container:        "//",
+				ScriptContainers: []string{"acme/helper", "acme/transitive"},
+			},
+			"//inactive": {
+				ID:               "//inactive",
+				Container:        "//",
+				ScriptContainers: []string{"acme/inactive-helper"},
+			},
+		},
+	}
+	needed := NeededSet{"//": true}
+	got := NeededContainers(graph, needed)
+	want := map[string]bool{
+		"acme/helper":     true,
+		"acme/transitive": true,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("NeededContainers = %v, want %v", got, want)
+	}
+}

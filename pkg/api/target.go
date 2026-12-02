@@ -13,6 +13,7 @@ type PostLinkStep struct {
 type Target struct {
 	name               string
 	pkgName            string
+	ownerCtx           *BuildContext
 	kind               TargetKind
 	isDefault          bool
 	isTest             bool
@@ -51,6 +52,7 @@ type Target struct {
 	postLinkOutputs    []string
 	inputs             []string
 	outputs            []string
+	namedOutputs       map[string]string
 	genRules           []GenRule
 }
 
@@ -169,6 +171,28 @@ func (t *Target) AddDeps(targets ...any) *Target {
 		t.deps = append(t.deps, d)
 	}
 	return t
+}
+
+func (t *Target) UseTargetOutput(ref string, name ...string) string {
+	if len(name) > 1 {
+		fatalScript(t.pkgName, "UseTargetOutput", "expected at most 1 output name, got %d", len(name))
+	}
+	if t.ownerCtx == nil || t.ownerCtx.targetOutputResolver == nil {
+		fatalScript(t.pkgName, "UseTargetOutput", "not available")
+	}
+	outName := ""
+	if len(name) == 1 {
+		outName = name[0]
+	}
+	pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
+	if err != nil {
+		fatalScript(t.pkgName, "UseTargetOutput", "%v", err)
+	}
+	if !t.HasDep(ref) {
+		t.AddDeps(ref)
+	}
+	t.AddInputs(pathOrToken)
+	return pathOrToken
 }
 
 func (t *Target) UseRequires() *Target {
@@ -315,6 +339,44 @@ func (t *Target) AddPostLinkOutputs(paths ...string) *Target {
 	return t
 }
 
+func (t *Target) registerNamedOutput(op, name, path string) {
+	trimmedName := strings.TrimSpace(name)
+	if trimmedName == "" {
+		fatalScript(t.pkgName, op, "target %q: output name must not be empty", t.name)
+	}
+	if strings.TrimSpace(path) == "" {
+		fatalScript(t.pkgName, op, "target %q: output path for %q must not be empty", t.name, trimmedName)
+	}
+	if t.namedOutputs == nil {
+		t.namedOutputs = make(map[string]string)
+	}
+	if prev, exists := t.namedOutputs[trimmedName]; exists {
+		fatalScript(t.pkgName, op, "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev)
+	}
+	t.namedOutputs[trimmedName] = path
+}
+
+func (t *Target) AddNamedOutput(name, path string) *Target {
+	t.registerNamedOutput("AddNamedOutput", name, path)
+	return t.AddOutputs(path)
+}
+
+func (t *Target) AddNamedPostLinkOutput(name, path string) *Target {
+	t.registerNamedOutput("AddNamedPostLinkOutput", name, path)
+	return t.AddPostLinkOutputs(path)
+}
+
+func (t *Target) NamedOutputs() map[string]string {
+	if len(t.namedOutputs) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(t.namedOutputs))
+	for k, v := range t.namedOutputs {
+		out[k] = v
+	}
+	return out
+}
+
 func (t *Target) AddInputs(files ...any) *Target {
 	t.inputs = append(t.inputs, flattenAny(files)...)
 	return t
@@ -341,12 +403,12 @@ func (t *Target) Outputs() []string { return t.outputs }
 
 func (t *Target) AddPostLinkHex() *Target {
 	t.postLinks = append(t.postLinks, PostLinkStep{Tool: "objcopy", Args: []string{"-O", "ihex", "{output}", "{output}.hex"}})
-	return t.AddPostLinkOutputs("{output}.hex")
+	return t.AddNamedPostLinkOutput("hex", "{output}.hex")
 }
 
 func (t *Target) AddPostLinkBin() *Target {
 	t.postLinks = append(t.postLinks, PostLinkStep{Tool: "objcopy", Args: []string{"-O", "binary", "{output}", "{output}.bin"}})
-	return t.AddPostLinkOutputs("{output}.bin")
+	return t.AddNamedPostLinkOutput("bin", "{output}.bin")
 }
 
 func (t *Target) AddPostLinkSize() *Target {

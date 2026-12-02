@@ -139,7 +139,7 @@ func checkGoInternalVisibility(callerImport, targetImport string) error {
 	return fmt.Errorf("use of internal package %q is not allowed from %q", targetImport, callerImport)
 }
 
-func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api.BindScriptModule, error) {
+func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string]allowedScriptPkg, []string, map[string]api.BindScriptModule, error) {
 	callerContainerID := src.Container
 	if callerContainerID == "" {
 		callerContainerID = api.LocalContainerID
@@ -171,18 +171,18 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 	}
 
 	if src.Dir == "" {
-		return nil, boundModules, nil
+		return nil, nil, boundModules, nil
 	}
 	rootFiles, err := gosrc.ListGoFiles(src.Dir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list go files in %s: %w", src.Dir, err)
+		return nil, nil, nil, fmt.Errorf("list go files in %s: %w", src.Dir, err)
 	}
 	rootImports, err := scanFilesImports(rootFiles)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(rootImports) == 0 {
-		return nil, boundModules, nil
+		return nil, nil, boundModules, nil
 	}
 
 	modules := make(map[string]ScriptModuleInfo, len(src.Script.ContainerModules)+1)
@@ -207,6 +207,10 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 	}
 
 	callerImportPath := callerImportPathForSource(src, modules[callerContainerID])
+	pkgLabel := src.Name
+	if pkgLabel == "" {
+		pkgLabel = callerImportPath
+	}
 
 	type queueItem struct {
 		containerID string
@@ -222,6 +226,8 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 	allowed := make(map[string]allowedScriptPkg)
 	visited := make(map[string]bool)
 	mountedModules := make(map[string]ScriptModuleInfo)
+	trustedContainers := make(map[string]bool)
+	importedExternalSet := make(map[string]bool)
 	if own := modules[callerContainerID]; own.ModulePath != "" && own.ModuleRoot != "" {
 		addBound(own)
 	}
@@ -234,17 +240,17 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 
 		for _, imp := range cur.imports {
 			if strings.HasPrefix(imp, "./") || strings.HasPrefix(imp, "../") || imp == "." || imp == ".." {
-				return nil, nil, fmt.Errorf("relative import %q is not allowed in %s", imp, cur.importPath)
+				return nil, nil, nil, fmt.Errorf("relative import %q is not allowed in %s", imp, cur.importPath)
 			}
 			for _, seg := range strings.Split(imp, "/") {
 				if seg == "vendor" {
-					return nil, nil, fmt.Errorf("import %q containing vendor segment is not allowed in %s", imp, cur.importPath)
+					return nil, nil, nil, fmt.Errorf("import %q containing vendor segment is not allowed in %s", imp, cur.importPath)
 				}
 			}
 
 			targetMod, isCrossContainer, err := resolveImportTarget(cur.containerID, curMod, imp, modules)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s: %w", cur.importPath, err)
+				return nil, nil, nil, fmt.Errorf("%s: %w", cur.importPath, err)
 			}
 
 			// Check on-demand conflict against all modules already mounted in this interpreter closure.
@@ -253,21 +259,44 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 					continue
 				}
 				if modulePathsOverlap(prevMod.ModulePath, targetMod.ModulePath) {
-					return nil, nil, fmt.Errorf("conflicting script.module %q (%s) and %q (%s) while importing %q",
+					return nil, nil, nil, fmt.Errorf("conflicting script.module %q (%s) and %q (%s) while importing %q",
 						prevMod.ModulePath, prevCID, targetMod.ModulePath, targetMod.ContainerID, imp)
 				}
 			}
 			mountedModules[targetMod.ContainerID] = targetMod
 			addBound(targetMod)
 
+			if targetMod.ContainerID != "" && targetMod.ContainerID != api.LocalContainerID && targetMod.ContainerID != callerContainerID {
+				importedExternalSet[targetMod.ContainerID] = true
+			}
+
 			relPkg := relativePkgInModule(imp, targetMod.ModulePath)
 			if isCrossContainer {
 				if !slices.Contains(targetMod.Exports, relPkg) {
-					return nil, nil, fmt.Errorf("package %q is not exported by container %q (imported by %s)", imp, targetMod.ContainerID, cur.importPath)
+					return nil, nil, nil, fmt.Errorf("package %q is not exported by container %q (imported by %s)", imp, targetMod.ContainerID, cur.importPath)
+				}
+				if targetMod.RequiresTrust && !trustedContainers[targetMod.ContainerID] {
+					if targetMod.Repo == "" {
+						return nil, nil, nil, fmt.Errorf("package %s imports script helper %q from container %q which has no repository identity", pkgLabel, imp, targetMod.ContainerID)
+					}
+					if trustChecker == nil {
+						return nil, nil, nil, fmt.Errorf("package %s imports script helper %q from untrusted repository %q (no trust checker configured)", pkgLabel, imp, targetMod.Repo)
+					}
+					helperSrc := Source{
+						Name:      targetMod.ContainerID,
+						Origin:    api.SourceRemote,
+						Container: targetMod.ContainerID,
+						Repo:      targetMod.Repo,
+						RepoURL:   targetMod.RepoURL,
+					}
+					if err := trustChecker(helperSrc); err != nil {
+						return nil, nil, nil, fmt.Errorf("package %s imports script helper %q from untrusted repository %q (container %s): %w", pkgLabel, imp, targetMod.Repo, targetMod.ContainerID, err)
+					}
+					trustedContainers[targetMod.ContainerID] = true
 				}
 			} else {
 				if err := checkGoInternalVisibility(cur.importPath, imp); err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 			}
 
@@ -281,14 +310,14 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 				pkgDir = filepath.Join(targetMod.ModuleRoot, filepath.FromSlash(relPkg))
 			}
 			if err := verifyContainedDir(targetMod.ModuleRoot, pkgDir); err != nil {
-				return nil, nil, fmt.Errorf("script helper %q in container %q: %w", imp, targetMod.ContainerID, err)
+				return nil, nil, nil, fmt.Errorf("script helper %q in container %q: %w", imp, targetMod.ContainerID, err)
 			}
 			pkgFiles, err := gosrc.ListGoFiles(pkgDir)
 			if err != nil {
-				return nil, nil, fmt.Errorf("script helper %q in container %q: %w", imp, targetMod.ContainerID, err)
+				return nil, nil, nil, fmt.Errorf("script helper %q in container %q: %w", imp, targetMod.ContainerID, err)
 			}
 			if len(pkgFiles) == 0 {
-				return nil, nil, fmt.Errorf("script helper %q in container %q has no buildable .go files", imp, targetMod.ContainerID)
+				return nil, nil, nil, fmt.Errorf("script helper %q in container %q has no buildable .go files", imp, targetMod.ContainerID)
 			}
 
 			// Validate package name (reject package main) and collect imports.
@@ -296,21 +325,21 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 			fset := token.NewFileSet()
 			for _, f := range pkgFiles {
 				if err := verifyContainedFile(targetMod.ModuleRoot, f); err != nil {
-					return nil, nil, fmt.Errorf("script helper %q: %w", imp, err)
+					return nil, nil, nil, fmt.Errorf("script helper %q: %w", imp, err)
 				}
 				parsed, err := parser.ParseFile(fset, f, nil, parser.PackageClauseOnly)
 				if err != nil {
-					return nil, nil, fmt.Errorf("parse %s: %w", f, err)
+					return nil, nil, nil, fmt.Errorf("parse %s: %w", f, err)
 				}
 				if parsed.Name.Name == "main" {
-					return nil, nil, fmt.Errorf("cannot import package main (%q in container %q)", imp, targetMod.ContainerID)
+					return nil, nil, nil, fmt.Errorf("cannot import package main (%q in container %q)", imp, targetMod.ContainerID)
 				}
 				baseNames = append(baseNames, filepath.Base(f))
 			}
 
 			childImports, err := scanFilesImports(pkgFiles)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			allowed[imp] = allowedScriptPkg{
 				Dir:        pkgDir,
@@ -325,7 +354,16 @@ func checkScriptImports(src Source) (map[string]allowedScriptPkg, map[string]api
 		}
 	}
 
-	return allowed, boundModules, nil
+	var importedExternal []string
+	if len(importedExternalSet) > 0 {
+		importedExternal = make([]string, 0, len(importedExternalSet))
+		for cid := range importedExternalSet {
+			importedExternal = append(importedExternal, cid)
+		}
+		sort.Strings(importedExternal)
+	}
+
+	return allowed, importedExternal, boundModules, nil
 }
 
 func callerImportPathForSource(src Source, ownMod ScriptModuleInfo) string {

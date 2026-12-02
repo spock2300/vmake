@@ -35,7 +35,17 @@ func (t *ResolvedTools) isClangCC() bool {
 	return strings.Contains(strings.ToLower(t.CCVersion), "clang version")
 }
 
+func VoidHostTools() *ResolvedTools {
+	return &ResolvedTools{
+		targetOS: runtime.GOOS,
+		identity: "host:" + runtime.GOOS + "/" + runtime.GOARCH,
+	}
+}
+
 func (t *ResolvedTools) CCKey() string {
+	if t.CC == "" && t.identity != "" {
+		return t.identity
+	}
 	if t.identity != "" {
 		return t.CC + "@" + t.identity
 	}

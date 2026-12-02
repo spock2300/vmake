@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -107,6 +108,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 		if entry == nil {
 			continue
 		}
+		isHost := isHostPackage(ctx, pkgName)
 		pkgOpts := ctx.allOptions[pkgName]
 		optNames := make([]string, 0, len(entry.Options))
 		for k := range entry.Options {
@@ -126,8 +128,16 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 						return fmt.Errorf("entries.%s.options.toolchain: %w", pkgName, err)
 					}
 				}
+				if isHost && s != "" {
+					if err := validateHostToolchain(pkgName, s); err != nil {
+						return fmt.Errorf("entries.%s.options.toolchain: %w", pkgName, err)
+					}
+				}
 				continue
 			case api.TargetOSOptionName, api.TargetTripleOptionName:
+				if isHost {
+					return fmt.Errorf("entries.%s.options.%s: host package %s cannot override %s (fixed to host platform %s)", pkgName, k, pkgName, k, runtime.GOOS)
+				}
 				if val != nil {
 					if _, ok := val.(string); !ok {
 						return fmt.Errorf("package %s option %s must be a string", pkgName, k)
@@ -140,6 +150,24 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 				if err := api.ValidateOptionValue(opt, norm); err != nil {
 					return fmt.Errorf("entries.%s.options.%s: %w", pkgName, k, err)
 				}
+			}
+		}
+	}
+	if ctx.DepGraph != nil {
+		var graphPkgs []string
+		for pkgName := range ctx.DepGraph.Packages {
+			if needed != nil && !needed.Has(pkgName) {
+				continue
+			}
+			if isHostPackage(ctx, pkgName) {
+				graphPkgs = append(graphPkgs, pkgName)
+			}
+		}
+		sort.Strings(graphPkgs)
+		for _, pkgName := range graphPkgs {
+			tcName := resolvePkgToolchain(ctx, pkgName, "host")
+			if err := validateHostToolchain(pkgName, tcName); err != nil {
+				return err
 			}
 		}
 	}
@@ -265,6 +293,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 				issues = append(issues, cfgErr.Error())
 			} else {
 				pkgDirs := packageSourceDirs(ctx)
+				knownTargets := make(map[string]map[string]*api.Target)
 				for _, name := range ctx.Resolver.GetOrder() {
 					if !needed[name] {
 						continue
@@ -277,8 +306,14 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 					if dirs == nil {
 						dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 					}
-					if _, declErr := DeclareTargets(ctx, name, dirs, cfg.Tc, cfg.GlobalValues); declErr != nil {
+					if buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, cfg.Tc, cfg.GlobalValues, knownTargets); declErr != nil {
 						issues = append(issues, fmt.Sprintf("package %s: %v", name, declErr))
+					} else if buildCtx != nil {
+						targets := make(map[string]*api.Target)
+						for tName, t := range buildCtx.GetTargets() {
+							targets[tName] = api.SnapshotTarget(t)
+						}
+						knownTargets[name] = targets
 					}
 				}
 			}
