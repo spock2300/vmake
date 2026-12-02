@@ -354,3 +354,93 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 		}
 	})
 }
+
+func TestNewConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T) {
+	hostCompatTC := registerTargetDefaultsToolchain(t, "t19-wb-host", "", "")
+	crossTC := registerTargetDefaultsToolchain(t, "t19-wb-cross", "none", "arm-none-eabi")
+
+	root := t.TempDir()
+	r := resolver.NewResolver(nil, root)
+	toolNode := localNode("//tool")
+	toolNode.Source.Dir = root
+	toolNode.Pkg.OnConfig(func(cfg *api.ConfigContext) {
+		cfg.SetHostPackage(true)
+		cfg.ToolchainOption()
+		cfg.Option(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("")
+		cfg.Option(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("")
+		cfg.Option("verbose").SetType(api.OptionBool).SetDefault(false)
+	})
+	appNode := localNode("//app")
+	appNode.Source.Dir = root
+	appNode.Deps = []string{"//tool"}
+	appNode.Pkg.OnConfig(func(cfg *api.ConfigContext) {
+		cfg.ToolchainOption()
+		cfg.Option("debug").SetType(api.OptionBool).SetDefault(true)
+	})
+
+	r.Graph().Packages["//tool"] = toolNode
+	r.Graph().Packages["//app"] = appNode
+	r.Graph().Order = []string{"//tool", "//app"}
+	r.Graph().Roots = []string{"//app"}
+
+	ctx := &RuntimeContext{
+		WorkDir:  root,
+		Config:   emptyConfig(),
+		Resolver: r,
+		DepGraph: r.Graph(),
+		Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
+	}
+	if err := Configure(ctx); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+
+	wb := NewConfigWorkbench(ctx)
+	if wb == nil {
+		t.Fatal("NewConfigWorkbench returned nil")
+	}
+	if !wb.HostPackages["//tool"] {
+		t.Fatalf("wb.HostPackages[//tool] = %v, want true", wb.HostPackages["//tool"])
+	}
+	if wb.HostPackages["//app"] {
+		t.Fatalf("wb.HostPackages[//app] = true, want false")
+	}
+	if _, hasOS := wb.Options["//tool"][api.TargetOSOptionName]; hasOS {
+		t.Fatalf("host package workbench options should hide %s", api.TargetOSOptionName)
+	}
+	if _, hasTriple := wb.Options["//tool"][api.TargetTripleOptionName]; hasTriple {
+		t.Fatalf("host package workbench options should hide %s", api.TargetTripleOptionName)
+	}
+	tcOpt := wb.Options["//tool"][api.ToolchainOptionName]
+	if tcOpt == nil {
+		t.Fatal("host package workbench missing toolchain option")
+	}
+	var sawHostCompat, sawCross bool
+	for _, v := range tcOpt.Values() {
+		if v == hostCompatTC {
+			sawHostCompat = true
+		}
+		if v == crossTC {
+			sawCross = true
+		}
+	}
+	if !sawHostCompat {
+		t.Fatalf("host package toolchain choices %v missing host-compatible %q", tcOpt.Values(), hostCompatTC)
+	}
+	if sawCross {
+		t.Fatalf("host package toolchain choices %v must exclude cross toolchain %q", tcOpt.Values(), crossTC)
+	}
+
+	appTCOpt := wb.Options["//app"][api.ToolchainOptionName]
+	if appTCOpt == nil {
+		t.Fatal("app workbench missing toolchain option")
+	}
+	var appSawCross bool
+	for _, v := range appTCOpt.Values() {
+		if v == crossTC {
+			appSawCross = true
+		}
+	}
+	if !appSawCross {
+		t.Fatalf("ordinary package toolchain choices %v should still include %q", appTCOpt.Values(), crossTC)
+	}
+}

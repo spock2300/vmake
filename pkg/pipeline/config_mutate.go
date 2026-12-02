@@ -102,6 +102,10 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 		return "", nil, fmt.Errorf("package %q not found (available: %s)", pkgName, strings.Join(available, ", "))
 	}
 
+	if isHostPackage(ctx, resolvedPkg) && (optName == api.TargetOSOptionName || optName == api.TargetTripleOptionName) {
+		return "", nil, validateHostPackageOption(ctx, resolvedPkg, optName, nil)
+	}
+
 	opt, ok := pkgOpts[optName]
 	if !ok {
 		available := sortedVisibleOptionNames(ctx, resolvedPkg, pkgOpts)
@@ -153,6 +157,11 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	}
 
 	for _, s := range req.Sets {
+		if s.Pkg != "" && s.Opt == api.ToolchainOptionName && isHostPackage(ctx, s.Pkg) {
+			if err := validateHostPackageOption(ctx, s.Pkg, s.Opt, s.Raw); err != nil {
+				return nil, err
+			}
+		}
 		resolvedPkg, opt, err := ResolveSetPackageOption(ctx, s.Pkg, s.Opt)
 		if err != nil {
 			return nil, err
@@ -164,6 +173,11 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 		value, err := config.CoerceOptionValue(opt, s.Raw, prefix)
 		if err != nil {
 			return nil, err
+		}
+		if resolvedPkg != "" {
+			if err := validateHostPackageOption(ctx, resolvedPkg, s.Opt, value); err != nil {
+				return nil, err
+			}
 		}
 		ctx.Config.SetOption(resolvedPkg, s.Opt, value)
 		changes = append(changes, AppliedChange{

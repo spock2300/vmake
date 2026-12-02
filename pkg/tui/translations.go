@@ -21,6 +21,7 @@ var translations = map[language]map[textID]string{
 		textGroupHint:  "Enter/→ expand or collapse · ↓ select package",
 		textAllOptions: "All Options", textAdvancedGroup: "Advanced", textAdvancedHiddenBadge: "▸ +%d adv", textAdvancedShownBadge: "▾ hide adv",
 		textShowAdvancedRow: "▸ Show all advanced options (%d hidden · click / Enter / a)", textHideAdvancedRow: "▾ Hide advanced options (%d shown · click / Enter / a)",
+		textHostPlatform: "platform",
 	},
 	languageChinese: {
 		textDetailScrollHint:   "↑↓/滚轮滚动",
@@ -42,5 +43,6 @@ var translations = map[language]map[textID]string{
 		textGroupHint:  "Enter/→ 展开或折叠 · ↓ 选择软件包",
 		textAllOptions: "全部选项", textAdvancedGroup: "高级选项", textAdvancedHiddenBadge: "▸ +%d 高级", textAdvancedShownBadge: "▾ 折叠高级",
 		textShowAdvancedRow: "▸ 展开高级选项（已折叠 %d 项 · 点击 / Enter / a）", textHideAdvancedRow: "▾ 折叠高级选项（共 %d 项 · 点击 / Enter / a）",
+		textHostPlatform: "平台",
 	},
 }
