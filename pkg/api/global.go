@@ -173,6 +173,10 @@ func defaultBuildAxes() BuildAxes {
 	return BuildAxes{Optimization: "0", DebugInfo: true, Assertions: true}
 }
 
+func BindHostBuildAxes() BuildAxes {
+	return BuildAxes{Optimization: "2", DebugInfo: false, Assertions: true}
+}
+
 // ResolveBuildAxes applies the global axis values over the built-in defaults. A
 // missing or empty value keeps the default.
 func ResolveBuildAxes(values map[string]any) BuildAxes {

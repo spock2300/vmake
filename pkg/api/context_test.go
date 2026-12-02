@@ -215,6 +215,96 @@ func TestConfigContextToolchainOption(t *testing.T) {
 	}
 }
 
+func TestConfigContextSetHostPackage(t *testing.T) {
+	pkg := NewPackage().SetName("tool")
+	ctx := NewConfigContextWithPackage("tool", pkg)
+	if pkg.IsHostPackage() {
+		t.Fatal("IsHostPackage should default to false")
+	}
+	ctx.SetHostPackage(true)
+	if !pkg.IsHostPackage() {
+		t.Fatal("IsHostPackage should be true after SetHostPackage(true)")
+	}
+	ctx.SetHostPackage(false)
+	if pkg.IsHostPackage() {
+		t.Fatal("IsHostPackage should be false after SetHostPackage(false)")
+	}
+}
+
+func TestConfigContextSetHostPackageAndChipProfileMutuallyExclusive(t *testing.T) {
+	t.Run("host then chip", func(t *testing.T) {
+		pkg := NewPackage().SetName("tool")
+		ctx := NewConfigContextWithPackage("tool", pkg)
+		ctx.SetHostPackage(true)
+		defer func() {
+			r := recover()
+			bse, ok := r.(*BuildScriptError)
+			if !ok {
+				t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+			}
+			if bse.Op != "SetChipProfile" {
+				t.Errorf("op = %q, want SetChipProfile", bse.Op)
+			}
+		}()
+		ctx.SetChipProfile(ChipProfile{Name: "stm32"})
+		t.Fatal("expected SetChipProfile to panic after SetHostPackage(true)")
+	})
+
+	t.Run("chip then host", func(t *testing.T) {
+		pkg := NewPackage().SetName("chip")
+		ctx := NewConfigContextWithPackage("chip", pkg)
+		ctx.SetChipProfile(ChipProfile{Name: "stm32"})
+		defer func() {
+			r := recover()
+			bse, ok := r.(*BuildScriptError)
+			if !ok {
+				t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+			}
+			if bse.Op != "SetHostPackage" {
+				t.Errorf("op = %q, want SetHostPackage", bse.Op)
+			}
+		}()
+		ctx.SetHostPackage(true)
+		t.Fatal("expected SetHostPackage(true) to panic after SetChipProfile")
+	})
+}
+
+func TestConfigContextHostPackageForbidsGlobalOption(t *testing.T) {
+	pkg := NewPackage().SetName("tool")
+	ctx := NewConfigContextWithPackage("tool", pkg)
+	ctx.SetHostPackage(true)
+	defer func() {
+		r := recover()
+		bse, ok := r.(*BuildScriptError)
+		if !ok {
+			t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+		}
+		if bse.Op != "GlobalOption" {
+			t.Errorf("op = %q, want GlobalOption", bse.Op)
+		}
+	}()
+	ctx.GlobalOption("foo")
+	t.Fatal("expected GlobalOption to panic on host package")
+}
+
+func TestConfigContextGlobalOptionThenHostPackagePanics(t *testing.T) {
+	pkg := NewPackage().SetName("tool")
+	ctx := NewConfigContextWithPackage("tool", pkg)
+	ctx.GlobalOption("foo")
+	defer func() {
+		r := recover()
+		bse, ok := r.(*BuildScriptError)
+		if !ok {
+			t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+		}
+		if bse.Op != "SetHostPackage" {
+			t.Errorf("op = %q, want SetHostPackage", bse.Op)
+		}
+	}()
+	ctx.SetHostPackage(true)
+	t.Fatal("expected SetHostPackage(true) to panic after GlobalOption")
+}
+
 func TestInstallContextPrefix(t *testing.T) {
 	ctx := NewInstallContext("app", nil)
 	if ctx.PrefixSet() {

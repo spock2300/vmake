@@ -194,11 +194,13 @@ type Package struct {
 	generators                    []buildGenerator
 	onGenWrite                    func(string)
 	chipProfile                   ChipProfile
+	hostPackage                   bool
 	providedLinkerScript          string
 	providedLinkerScriptFromBuild bool
 	hasBaseConfigSnapshot         bool
 	baseDefaultVisibilityHidden   bool
 	baseChipProfile               ChipProfile
+	baseHostPackage               bool
 	baseProvidedLinkerScript      string
 	buildRuntime                  *buildruntime.Budget
 	buildContext                  context.Context
@@ -441,6 +443,7 @@ func (p *Package) hostExecConfigFuncs(dir string, fn func(ConfigFunc)) {
 	p.hasBaseConfigSnapshot = true
 	p.baseDefaultVisibilityHidden = p.defaultVisibilityHidden
 	p.baseChipProfile = p.chipProfile
+	p.baseHostPackage = p.hostPackage
 	p.baseProvidedLinkerScript = p.providedLinkerScript
 }
 
@@ -450,6 +453,7 @@ func (p *Package) hostResetApplyState() {
 	}
 	p.defaultVisibilityHidden = p.baseDefaultVisibilityHidden
 	p.chipProfile = p.baseChipProfile
+	p.hostPackage = p.baseHostPackage
 	if !p.providedLinkerScriptFromBuild {
 		p.providedLinkerScript = p.baseProvidedLinkerScript
 	}
@@ -596,6 +600,9 @@ func (p *Package) SetChipProfile(profile ChipProfile) *Package {
 	if profile.Name == "" {
 		fatalScript(p.FullName(), "SetChipProfile", "chip name must not be empty")
 	}
+	if p.hostPackage {
+		fatalScript(p.FullName(), "SetChipProfile", "cannot call SetChipProfile on a host package")
+	}
 	p.chipProfile = profile
 	return p
 }
@@ -605,6 +612,17 @@ func (p *Package) ChipProfile() (ChipProfile, bool) {
 		return ChipProfile{}, false
 	}
 	return p.chipProfile, true
+}
+
+func (p *Package) setHostPackage(v bool) {
+	if v && p.chipProfile.Name != "" {
+		fatalScript(p.FullName(), "SetHostPackage", "cannot call SetHostPackage(true) on a package with SetChipProfile")
+	}
+	p.hostPackage = v
+}
+
+func (p *Package) IsHostPackage() bool {
+	return p.hostPackage
 }
 
 func (p *Package) SetGenConfigHeader(v bool) *Package { p.genConfigHdr = v; return p }
@@ -796,9 +814,30 @@ func writeFileIfChanged(outPath string, data []byte, onWrite func(string)) error
 	return nil
 }
 
-func (p *Package) CC() string     { return p.tc.Tools.CC }
-func (p *Package) CXX() string    { return p.tc.Tools.CXX }
-func (p *Package) AR() string     { return p.tc.Tools.AR }
+func (p *Package) validateHostCToolchain(op string) {
+	if !p.hostPackage || p.dryRun {
+		return
+	}
+	if p.tc == nil {
+		fatalScript(p.FullName(), op, "host package %s requires a valid host C/C++ toolchain", p.FullName())
+	}
+	if errs := toolchain.ValidateToolchain(p.tc); len(errs) > 0 {
+		fatalScript(p.FullName(), op, "host package %s requires a valid host C/C++ toolchain (%s): %v", p.FullName(), p.tc.Name, errs[0])
+	}
+}
+
+func (p *Package) CC() string {
+	p.validateHostCToolchain("CC")
+	return p.tc.Tools.CC
+}
+func (p *Package) CXX() string {
+	p.validateHostCToolchain("CXX")
+	return p.tc.Tools.CXX
+}
+func (p *Package) AR() string {
+	p.validateHostCToolchain("AR")
+	return p.tc.Tools.AR
+}
 func (p *Package) Prefix() string { return p.tc.Prefix }
 func (p *Package) CFlags() string {
 	return strings.Join(DefaultBuildFlags(p.tc.Name, p.TargetOS()).CFlags, " ")
@@ -809,10 +848,22 @@ func (p *Package) CXXFlags() string {
 func (p *Package) LDFlags() string {
 	return strings.Join(DefaultBuildFlags(p.tc.Name, p.TargetOS()).LdFlags, " ")
 }
-func (p *Package) ObjCopy() string { return p.tc.Tools.OBJCOPY }
-func (p *Package) Size() string    { return p.tc.Tools.SIZE }
-func (p *Package) ObjDump() string { return p.tc.Tools.OBJDUMP }
-func (p *Package) NM() string      { return p.tc.Tools.NM }
+func (p *Package) ObjCopy() string {
+	p.validateHostCToolchain("ObjCopy")
+	return p.tc.Tools.OBJCOPY
+}
+func (p *Package) Size() string {
+	p.validateHostCToolchain("Size")
+	return p.tc.Tools.SIZE
+}
+func (p *Package) ObjDump() string {
+	p.validateHostCToolchain("ObjDump")
+	return p.tc.Tools.OBJDUMP
+}
+func (p *Package) NM() string {
+	p.validateHostCToolchain("NM")
+	return p.tc.Tools.NM
+}
 
 type InstalledPackage struct {
 	Name       string
