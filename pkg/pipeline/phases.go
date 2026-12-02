@@ -401,12 +401,59 @@ func ResolveToolchainName(cfg *config.ConfigFile, flagValue, fallback string) st
 	return resolveWithDefault(flagValue, configTC, fallback)
 }
 
-func resolvePkgToolchain(cfg *config.ConfigFile, pkgName, defaultTc string) string {
+func resolvePkgToolchain(ctx *RuntimeContext, pkgName, defaultTc string) string {
+	var cfg *config.ConfigFile
+	if ctx != nil {
+		cfg = ctx.Config
+	}
 	entry := config.GetEntry(cfg, pkgName)
-	if v, ok := entry.Options["toolchain"].(string); ok && v != "" {
+	if v, ok := entry.Options[api.ToolchainOptionName].(string); ok && v != "" {
 		return v
 	}
+	if ctx != nil {
+		if ctx.derivedOptions != nil {
+			if v, ok := ctx.derivedOptions[pkgName][api.ToolchainOptionName].(string); ok && v != "" {
+				return v
+			}
+		}
+		if opts := packageOptionDefsFor(ctx, pkgName); opts != nil {
+			if opt := opts[api.ToolchainOptionName]; opt != nil && !opt.IsGlobal() {
+				if v, ok := opt.Default().(string); ok && v != "" {
+					return v
+				}
+			}
+		}
+		if isHostPackage(ctx, pkgName) {
+			return "host"
+		}
+	}
 	return defaultTc
+}
+
+func packageOptionDefsFor(ctx *RuntimeContext, pkgName string) map[string]*api.Option {
+	if ctx == nil {
+		return nil
+	}
+	if opts := ctx.allOptions[pkgName]; opts != nil {
+		return opts
+	}
+	if ctx.DepGraph != nil {
+		if node := ctx.DepGraph.Packages[pkgName]; node != nil && node.Pkg != nil {
+			return node.Pkg.GetOptions()
+		}
+	}
+	return nil
+}
+
+func isHostPackage(ctx *RuntimeContext, pkgName string) bool {
+	if ctx == nil || ctx.DepGraph == nil {
+		return false
+	}
+	return isHostPackageNode(ctx.DepGraph.Packages[pkgName])
+}
+
+func isHostPackageNode(node *resolver.PackageNode) bool {
+	return node != nil && node.Pkg != nil && node.Pkg.IsHostPackage()
 }
 
 func GetToolchain(cfg *config.ConfigFile, toolchainFlag, fallback string) (*toolchain.Toolchain, string, error) {
