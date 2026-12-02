@@ -192,6 +192,71 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 	}
 }
 
+func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	inFile := filepath.Join(dir, "in.txt")
+	if err := os.WriteFile(inFile, []byte("v1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := 0
+	gen := makeTargetWithDeps("gen").
+		SetKind(api.TargetVoid).
+		AddInputs("in.txt").
+		AddOutputs(api.BuildDirToken + "/out.txt").
+		SetBuildFunc(func(p *api.Package) error {
+			runs++
+			outPath := filepath.Join(p.BuildDir(), "out.txt")
+			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
+				return err
+			}
+			return os.WriteFile(outPath, []byte("ok"), 0644)
+		})
+
+	graph, err := NewBuildGraph(makeTargets("p", gen), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := api.NewPackage().SetName("p")
+	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
+	api.BindScriptDigest(pkg, "digest-1")
+
+	runOnce := func() error {
+		s := newScheduler(schedulerConfig{
+			Graph:     graph,
+			Toolchain: &toolchain.Toolchain{},
+			Tools:     &ResolvedTools{},
+			Layouts: map[string]*PackageLayout{
+				"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			},
+			Packages:    map[string]*api.Package{"p": pkg},
+			GlobalFlags: &[4][]string{},
+		})
+		return s.Build("p:gen")
+	}
+
+	if err := runOnce(); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1", runs)
+	}
+	if err := runOnce(); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs after same digest = %d, want 1", runs)
+	}
+	api.BindScriptDigest(pkg, "digest-2")
+	if err := runOnce(); err != nil {
+		t.Fatalf("third run after script digest change: %v", err)
+	}
+	if runs != 2 {
+		t.Fatalf("runs after script digest change = %d, want 2", runs)
+	}
+}
+
 func TestObjectPathIdentityAndReadableName(t *testing.T) {
 	dir := t.TempDir()
 	seen := make(map[string]bool)

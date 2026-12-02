@@ -131,6 +131,10 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
+	var scriptDigest string
+	if pkg := s.packages[resolved.Node.PkgName]; pkg != nil {
+		scriptDigest = api.BindGetScriptDigest(pkg)
+	}
 	action := &plannedAction{
 		Kind:            "void",
 		Target:          resolved.Node.FullName,
@@ -138,6 +142,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		TargetOS:        s.targetOS(resolved.Node.PkgName),
 		Tools:           s.toolIdentity(),
 		Environment:     env,
+		ScriptDigest:    scriptDigest,
 		Commands:        postCommands,
 		Inputs:          inputs,
 		SignatureInputs: append([]string{}, inputs...),

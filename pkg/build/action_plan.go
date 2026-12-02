@@ -20,6 +20,7 @@ type plannedAction struct {
 	TargetOS        string
 	Tools           string
 	Environment     string
+	ScriptDigest    string
 	Commands        []commandSpec
 	Inputs          []string
 	StatInputs      []string
@@ -62,7 +63,7 @@ func (s *Scheduler) runPlannedAction(ctx context.Context, action *plannedAction,
 	if err != nil {
 		return false, nil, err
 	}
-	decision := checkAction(s.hashes, action.RecordPath, signature, action.WorkDir, actionFiles{
+	decision := checkAction(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.WorkDir, actionFiles{
 		Inputs:     action.Inputs,
 		StatInputs: action.StatInputs,
 		Outputs:    action.Outputs,
@@ -98,7 +99,7 @@ func (s *Scheduler) runPlannedAction(ctx context.Context, action *plannedAction,
 		recordInputs = action.Inputs
 	}
 	inputs := append(append([]string{}, recordInputs...), discovered...)
-	if err := saveActionRecord(s.hashes, action.RecordPath, signature, action.WorkDir, actionFiles{
+	if err := saveActionRecord(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.WorkDir, actionFiles{
 		Inputs:     inputs,
 		StatInputs: action.StatInputs,
 		Outputs:    action.Outputs,

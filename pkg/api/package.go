@@ -203,6 +203,7 @@ type Package struct {
 	buildRuntime                  *buildruntime.Budget
 	buildContext                  context.Context
 	executedHelperStages          int
+	scriptDigest                  string
 }
 
 func NewPackage() *Package {

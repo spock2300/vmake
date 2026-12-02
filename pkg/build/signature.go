@@ -21,7 +21,7 @@ import (
 
 // actionRecordVersion versions the on-disk action record and the signatures
 // embedded in it. It is independent of layoutFormatVersion.
-const actionRecordVersion = 4
+const actionRecordVersion = 5
 
 // fileState records a file's content hash or stat identity.
 type fileState struct {
@@ -33,10 +33,11 @@ type fileState struct {
 }
 
 type actionRecord struct {
-	Version   int         `json:"version"`
-	Signature string      `json:"signature"`
-	Inputs    []fileState `json:"inputs"`
-	Outputs   []fileState `json:"outputs"`
+	Version      int         `json:"version"`
+	Signature    string      `json:"signature"`
+	ScriptDigest string      `json:"script_digest,omitempty"`
+	Inputs       []fileState `json:"inputs"`
+	Outputs      []fileState `json:"outputs"`
 }
 
 // actionFiles are the paths one incremental action checks. StatInputs is the
@@ -233,7 +234,7 @@ type actionDecision struct {
 	Reason   string
 }
 
-func checkAction(cache *fileHashCache, recordPath, signature, workDir string, files actionFiles) actionDecision {
+func checkAction(cache *fileHashCache, recordPath, signature, scriptDigest, workDir string, files actionFiles) actionDecision {
 	var record actionRecord
 	if err := jsonio.Load(recordPath, &record); err != nil {
 		if os.IsNotExist(err) {
@@ -243,6 +244,9 @@ func checkAction(cache *fileHashCache, recordPath, signature, workDir string, fi
 	}
 	if record.Version != actionRecordVersion {
 		return actionDecision{Reason: "action record version changed"}
+	}
+	if record.ScriptDigest != scriptDigest {
+		return actionDecision{Reason: "build script or imported helper changed"}
 	}
 	if record.Signature != signature {
 		return actionDecision{Reason: "command, tool or environment changed"}
@@ -284,7 +288,7 @@ func (c *fileHashCache) evict(workDir string, paths []string) {
 	}
 }
 
-func saveActionRecord(cache *fileHashCache, recordPath, signature, workDir string, files actionFiles) error {
+func saveActionRecord(cache *fileHashCache, recordPath, signature, scriptDigest, workDir string, files actionFiles) error {
 	inputStates, err := fingerprintInputs(cache, workDir, files)
 	if err != nil {
 		return fmt.Errorf("record action inputs: %w", err)
@@ -294,7 +298,7 @@ func saveActionRecord(cache *fileHashCache, recordPath, signature, workDir strin
 	if err != nil {
 		return fmt.Errorf("record action outputs: %w", err)
 	}
-	return jsonio.Save(recordPath, actionRecord{Version: actionRecordVersion, Signature: signature, Inputs: inputStates, Outputs: outputStates})
+	return jsonio.Save(recordPath, actionRecord{Version: actionRecordVersion, Signature: signature, ScriptDigest: scriptDigest, Inputs: inputStates, Outputs: outputStates})
 }
 
 func invalidateActionRecord(path string) error {

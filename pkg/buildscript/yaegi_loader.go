@@ -61,6 +61,10 @@ func loadBuildScript(src Source) (_ *api.Package, err error) {
 	if err != nil {
 		return nil, err
 	}
+	scriptDigest, err := computeScriptDigest(src, allowedPkgs)
+	if err != nil {
+		return nil, err
+	}
 	interpOpts := interp.Options{Stderr: io.Discard}
 	if len(allowedPkgs) > 0 {
 		projectDir := src.Script.ProjectDir
@@ -114,6 +118,9 @@ func loadBuildScript(src Source) (_ *api.Package, err error) {
 	pkg.SetName(src.Name)
 	if dir := src.Dir; dir != "" {
 		pkg.SetScriptDir(dir)
+	}
+	if scriptDigest != "" {
+		api.BindScriptDigest(pkg, scriptDigest)
 	}
 
 	api.RunScriptSafe(src.Name, func() {
