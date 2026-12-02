@@ -233,10 +233,14 @@ func collectAllPkgOptions(ctx *RuntimeContext, needed NeededSet) map[string]map[
 }
 
 func packageFlagsHash(globalFlagsHash string, node *resolver.PackageNode) string {
-	if node == nil || node.Pkg == nil || !node.Pkg.DefaultVisibilityHidden() {
-		return globalFlagsHash
+	baseHash := globalFlagsHash
+	if isHostPackageNode(node) {
+		_, baseHash = hostGlobalFlags()
 	}
-	hash := sha256.Sum256([]byte(globalFlagsHash + "\x00default-visibility=hidden"))
+	if node == nil || node.Pkg == nil || !node.Pkg.DefaultVisibilityHidden() {
+		return baseHash
+	}
+	hash := sha256.Sum256([]byte(baseHash + "\x00default-visibility=hidden"))
 	return hex.EncodeToString(hash[:])[:16]
 }
 

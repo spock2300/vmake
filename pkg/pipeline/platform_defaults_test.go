@@ -161,3 +161,36 @@ func TestPlatformIgnoresUnavailableToolchainDefaults(t *testing.T) {
 		t.Errorf("platform = %+v, want host fallback", platform)
 	}
 }
+
+func TestPackageToolchainOptionDefaultRespectedWhenUnset(t *testing.T) {
+	projectTC := registerTargetDefaultsToolchain(t, "tc-default-project", "none", "arm-none-eabi")
+	packageTC := registerTargetDefaultsToolchain(t, "tc-default-pkg", "windows", "x86_64-w64-mingw32")
+
+	options := api.NewConfigContext("app")
+	options.ToolchainOption().SetDefault(packageTC)
+	node := localNode("app")
+	ctx := &RuntimeContext{
+		Config:        emptyConfig(),
+		DepGraph:      &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}},
+		allOptions:    map[string]map[string]*api.Option{"app": options.GetOptions()},
+		globalOptions: map[string]*api.Option{},
+	}
+	ctx.Config.Global.Toolchain = projectTC
+
+	if got := resolvePkgToolchain(ctx, "app", projectTC); got != packageTC {
+		t.Fatalf("resolvePkgToolchain = %q, want %q", got, packageTC)
+	}
+	platform, err := PackagePlatform(ctx, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if platform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) {
+		t.Fatalf("PackagePlatform = %+v, want windows/x86_64-w64-mingw32", platform)
+	}
+
+	// Explicit config entry overrides package default.
+	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: "host"}})
+	if got := resolvePkgToolchain(ctx, "app", projectTC); got != "host" {
+		t.Fatalf("explicit override resolvePkgToolchain = %q, want host", got)
+	}
+}

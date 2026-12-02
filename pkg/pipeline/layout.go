@@ -202,7 +202,11 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 			return build.PackageLayout{}, err
 		}
 		ccKey = tools.CCKey()
-		axesKey = s.rc.cfg.axesKey()
+		if isHostPackageNode(node) {
+			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
+		} else {
+			axesKey = s.rc.cfg.axesKey()
+		}
 	}
 	if node.IsLocal() {
 		return layoutFor(layoutInput{

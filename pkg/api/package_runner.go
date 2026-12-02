@@ -43,6 +43,7 @@ func (p *Package) mergedLdFlags(hostOS string, extra ...string) string {
 }
 
 func (p *Package) Env() map[string]string {
+	p.validateHostCToolchain("Env")
 	tc := *p.tc
 	for _, tool := range tc.Tools.Entries() {
 		if *tool.Value == "" {

@@ -60,6 +60,11 @@ func (s *declareStage) executeMainPackages(filter map[string]bool) error {
 		if err := s.executeOnePackage(name, node); err != nil {
 			return err
 		}
+		if isHostPackageNode(node) {
+			if err := s.finalizeHostPackageBinding(name); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
