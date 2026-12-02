@@ -82,6 +82,25 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 	if err != nil {
 		return err
 	}
+	buildCtx, err := s.activateAndDeclarePackage(name, node, bound)
+	if err != nil {
+		return err
+	}
+	if rawSubs := api.BindSubGraphs(buildCtx); len(rawSubs) > 0 {
+		meta := s.pkgMetaMap[name]
+		for _, sub := range rawSubs {
+			resolvedSub := canonicalPkgRef(s.rc.ctx, name, sub)
+			if !slices.Contains(meta.SubGraphs, resolvedSub) {
+				meta.SubGraphs = append(meta.SubGraphs, resolvedSub)
+			}
+		}
+		s.pkgMetaMap[name] = meta
+	}
+	s.declarations[name] = 2
+	return nil
+}
+
+func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.PackageNode, bound *packageBinding) (*api.BuildContext, error) {
 	lookupBase := s.scopeValues
 	if lookupBase == nil {
 		lookupBase = s.rc.cfg.GlobalValues
@@ -107,7 +126,7 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 		},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.conf.needed)
 	targets := make(map[string]*api.Target)
@@ -115,19 +134,8 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 		targets[targetName] = api.SnapshotTarget(target)
 	}
 	s.allTargets[name] = targets
-	if rawSubs := api.BindSubGraphs(buildCtx); len(rawSubs) > 0 {
-		meta := s.pkgMetaMap[name]
-		for _, sub := range rawSubs {
-			resolvedSub := canonicalPkgRef(s.rc.ctx, name, sub)
-			if !slices.Contains(meta.SubGraphs, resolvedSub) {
-				meta.SubGraphs = append(meta.SubGraphs, resolvedSub)
-			}
-		}
-		s.pkgMetaMap[name] = meta
-	}
 	s.buildCtxs[name] = buildCtx
-	s.declarations[name] = 2
-	return nil
+	return buildCtx, nil
 }
 
 func (s *declareStage) buildSubGraph(currentPkg, rootPkg string) (err error) {

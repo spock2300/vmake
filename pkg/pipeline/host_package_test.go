@@ -353,6 +353,45 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			t.Fatal("expected TargetVoid host package calling p.CC() with missing CC to fail")
 		}
 	})
+
+	t.Run("ValidateConfigStrict succeeds for pure TargetVoid host project without host CC", func(t *testing.T) {
+		root := t.TempDir()
+		r := resolver.NewResolver(nil, root)
+		node := localNode("//tool")
+		node.Source.Dir = root
+		r.Graph().Packages["//tool"] = node
+		r.Graph().Order = []string{"//tool"}
+		r.Graph().Roots = []string{"//tool"}
+
+		node.Pkg.OnConfig(func(cfg *api.ConfigContext) {
+			cfg.SetHostPackage(true)
+			cfg.ToolchainOption().SetDefault(missingTC)
+		})
+		node.Pkg.OnBuild(func(bctx *api.BuildContext) {
+			bctx.Target("gen").
+				SetKind(api.TargetVoid).
+				SetDefault(true)
+		})
+
+		ctx := &RuntimeContext{
+			WorkDir:  root,
+			Config:   emptyConfig(),
+			Resolver: r,
+			DepGraph: r.Graph(),
+			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
+		}
+		ctx.Config.Global.Toolchain = missingTC
+		if err := Configure(ctx); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+		issues, err := ValidateConfigStrict(ctx)
+		if err != nil {
+			t.Fatalf("ValidateConfigStrict error: %v", err)
+		}
+		if len(issues) > 0 {
+			t.Fatalf("ValidateConfigStrict issues = %v, want none", issues)
+		}
+	})
 }
 
 func TestNewConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T) {

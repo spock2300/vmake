@@ -309,7 +309,7 @@ func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string
 			if relPkg != "." {
 				pkgDir = filepath.Join(targetMod.ModuleRoot, filepath.FromSlash(relPkg))
 			}
-			if err := verifyContainedDir(targetMod.ModuleRoot, pkgDir); err != nil {
+			if err := verifyContained(targetMod.ModuleRoot, pkgDir, "path"); err != nil {
 				return nil, nil, nil, fmt.Errorf("script helper %q in container %q: %w", imp, targetMod.ContainerID, err)
 			}
 			pkgFiles, err := gosrc.ListGoFiles(pkgDir)
@@ -324,7 +324,7 @@ func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string
 			baseNames := make([]string, 0, len(pkgFiles))
 			fset := token.NewFileSet()
 			for _, f := range pkgFiles {
-				if err := verifyContainedFile(targetMod.ModuleRoot, f); err != nil {
+				if err := verifyContained(targetMod.ModuleRoot, f, "file"); err != nil {
 					return nil, nil, nil, fmt.Errorf("script helper %q: %w", imp, err)
 				}
 				parsed, err := parser.ParseFile(fset, f, nil, parser.PackageClauseOnly)
@@ -429,32 +429,17 @@ func resolveImportTarget(callerCID string, callerMod ScriptModuleInfo, imp strin
 	return matches[0].mod, matches[0].isExternal, nil
 }
 
-func verifyContainedDir(root, dir string) error {
+func verifyContained(root, target, kind string) error {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return err
 	}
-	realDir, err := filepath.EvalSymlinks(dir)
+	realTarget, err := filepath.EvalSymlinks(target)
 	if err != nil {
 		return err
 	}
-	if !withinDir(realRoot, realDir) {
-		return fmt.Errorf("path %s escapes module root %s", dir, root)
-	}
-	return nil
-}
-
-func verifyContainedFile(root, file string) error {
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return err
-	}
-	realFile, err := filepath.EvalSymlinks(file)
-	if err != nil {
-		return err
-	}
-	if !withinDir(realRoot, realFile) {
-		return fmt.Errorf("file %s escapes module root %s", file, root)
+	if !withinDir(realRoot, realTarget) {
+		return fmt.Errorf("%s %s escapes module root %s", kind, target, root)
 	}
 	return nil
 }

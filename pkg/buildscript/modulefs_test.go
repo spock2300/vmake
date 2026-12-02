@@ -7,36 +7,6 @@ import (
 	"testing"
 )
 
-func TestModuleFSReadsModuleAndRejectsOutside(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "helper.go"), []byte("package helper\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	gopath := filepath.Join(t.TempDir(), "gopath")
-	prefix := filepath.Join(gopath, "src", "example.com", "app")
-	fsys := moduleFS{prefix: prefix, root: root}
-
-	data, err := fs.ReadFile(fsys, filepath.Join(prefix, "helper.go"))
-	if err != nil || string(data) != "package helper\n" {
-		t.Fatalf("module read = %q, %v", data, err)
-	}
-	if _, err := fs.Stat(fsys, filepath.Join(prefix, "missing.go")); err == nil {
-		t.Fatal("missing module file was accepted")
-	}
-	if _, err := fs.ReadFile(fsys, filepath.Join(root, "helper.go")); err == nil {
-		t.Fatal("path outside the virtual GOPATH was accepted")
-	}
-}
-
-func TestModuleFSRejectsEscape(t *testing.T) {
-	root := t.TempDir()
-	prefix := filepath.Join(t.TempDir(), "gopath", "src", "example.com", "app")
-	fsys := moduleFS{prefix: prefix, root: root}
-	if _, err := fsys.Open(filepath.Join(prefix, "..", "outside.go")); err == nil {
-		t.Fatal("parent path was accepted")
-	}
-}
-
 func TestWhitelistModuleFS(t *testing.T) {
 	gopath := filepath.Join(t.TempDir(), "gopath")
 	sdkRoot := t.TempDir()
@@ -100,6 +70,13 @@ func TestWhitelistModuleFS(t *testing.T) {
 	}
 	if _, err := fs.Stat(fsys, filepath.Join(pubVirtual, "vendor", "other")); !os.IsNotExist(err) {
 		t.Fatalf("Stat(nested vendor) err = %v, want ErrNotExist", err)
+	}
+	// Paths outside virtual GOPATH and parent traversal must be rejected.
+	if _, err := fs.ReadFile(fsys, filepath.Join(pubDir, "a.go")); !os.IsNotExist(err) {
+		t.Fatalf("ReadFile(path outside virtual GOPATH) err = %v, want ErrNotExist", err)
+	}
+	if _, err := fsys.Open(filepath.Join(gopath, "src", "..", "outside.go")); !os.IsNotExist(err) {
+		t.Fatalf("Open(parent traversal) err = %v, want ErrNotExist", err)
 	}
 	// Symlink escaping ModuleRoot must be rejected.
 	outside := t.TempDir()

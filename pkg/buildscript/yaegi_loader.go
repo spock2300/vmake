@@ -41,18 +41,7 @@ func LoadBuildScript(src Source) (*api.Package, error) {
 // interpretation. Remote scripts without a repository identity or a trust
 // checker are refused rather than executed by default.
 func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
-	if src.IsRemote() && !(src.Link != nil && src.Link.Native) {
-		if src.Repo == "" {
-			return nil, fmt.Errorf("remote buildscript %q has no repository identity", src.Name)
-		}
-		if trustChecker == nil {
-			return nil, fmt.Errorf("remote buildscript %q has no trust checker", src.Name)
-		}
-		if err := trustChecker(src); err != nil {
-			return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err)
-		}
-	}
-	return loadBuildScript(&src, trustChecker)
+	return LoadBuildScriptWithTrustMeta(&src, trustChecker)
 }
 
 func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {

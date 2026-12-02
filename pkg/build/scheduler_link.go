@@ -142,31 +142,11 @@ func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
 	if pkgInfo == nil {
 		return "", fmt.Errorf("target output token %q: package %s has no build info", raw, pkgName)
 	}
-	target := node.Target
-	buildDir := pkgInfo.EffectiveBuildDir()
-	primaryPath := ""
-	if target.Kind() != api.TargetVoid {
-		primaryPath = resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(targetFilename(target.Kind(), target.Name(), s.targetOS(pkgName))))
+	resolved, err := ResolveTargetOutputPath(node.Target, outputName, pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir(), s.targetOS(pkgName))
+	if err != nil {
+		return "", fmt.Errorf("target output token %q: %w", raw, err)
 	}
-	if outputName != "" {
-		named := target.NamedOutputs()
-		tpl, exists := named[outputName]
-		if !exists {
-			return "", fmt.Errorf("target output token %q: target %s has no named output %q", raw, fullName, outputName)
-		}
-		if primaryPath != "" {
-			tpl = strings.ReplaceAll(tpl, "{output}", primaryPath)
-		}
-		return filepath.Clean(resolvePkgPath(pkgInfo.SourceDir, buildDir, tpl)), nil
-	}
-	if target.Kind() != api.TargetVoid {
-		return filepath.Clean(primaryPath), nil
-	}
-	outs := target.Outputs()
-	if len(outs) != 1 {
-		return "", fmt.Errorf("target output token %q: TargetVoid %s declares %d outputs", raw, fullName, len(outs))
-	}
-	return filepath.Clean(resolvePkgPath(pkgInfo.SourceDir, buildDir, outs[0])), nil
+	return resolved, nil
 }
 
 func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pkgInfo *PkgInfo) ([]string, error) {

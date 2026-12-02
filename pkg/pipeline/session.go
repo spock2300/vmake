@@ -216,38 +216,8 @@ func (s *declareStage) redeclareHostPackage(name string, bound *packageBinding) 
 	if node == nil || node.Pkg == nil {
 		return nil
 	}
-	lookupBase := s.scopeValues
-	if lookupBase == nil {
-		lookupBase = s.rc.cfg.GlobalValues
-	}
-	buildCtx, err := ActivatePackage(s.rc.ctx, name, *s.source.pkgDirs[name], bound.toolchain, bound.values, ActivationOptions{
-		Mode: ActivationBuild,
-		Configure: func(buildCtx *api.BuildContext) {
-			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(s.rc.ctx, name, lookupBase, func(pkg string) (map[string]any, bool) {
-				binding := s.bindings[pkg]
-				if binding == nil {
-					return nil, false
-				}
-				return binding.values, true
-			}))
-			api.BindSetBuildSubGraphFunc(buildCtx, func(pkgName string) error { return s.buildSubGraph(name, pkgName) })
-			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutput(name, depRef) })
-			api.BindSetDepBuildDirFunc(buildCtx, func(depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) })
-			api.BindSetDepSrcDirFunc(buildCtx, func(depRef string) string { return s.computeDepSrcDir(name, depRef) })
-			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string { return s.computeDepPackageDir(name, depRef) })
-		},
-	})
-	if err != nil {
-		return err
-	}
-	applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.conf.needed)
-	targets := make(map[string]*api.Target)
-	for targetName, target := range buildCtx.GetTargets() {
-		targets[targetName] = api.SnapshotTarget(target)
-	}
-	s.allTargets[name] = targets
-	s.buildCtxs[name] = buildCtx
-	return nil
+	_, err := s.activateAndDeclarePackage(name, node, bound)
+	return err
 }
 
 func (s *declareStage) packageToolchains() map[string]*toolchain.Toolchain {

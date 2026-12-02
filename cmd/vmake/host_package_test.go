@@ -711,3 +711,237 @@ func Main(p *api.Package) {
 		t.Fatalf("deps check output = %q / %q, want host-dependency", stdout, stderr)
 	}
 }
+
+func TestHostPackageNonVoidRedeclareTargetOutputAndDepOutputCLI(t *testing.T) {
+	root := t.TempDir()
+	vmakeDir := t.TempDir()
+
+	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{"roots": ["//hosttool"]}`)
+	writeProjectFile(t, filepath.Join(root, "hosttool", "tool.c"), `
+#include <stdio.h>
+int main(void) {
+    puts("tool-ok");
+    return 0;
+}
+`)
+	writeProjectFile(t, filepath.Join(root, "hosttool", "build.go"), `package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("toolbin").
+			SetKind(api.TargetBinary).
+			SetDefault(true).
+			AddFiles("tool.c")
+
+		depOut := ctx.DepOutput(":toolbin")
+		targetOut := ctx.TargetOutput(":toolbin")
+		stamped := p.BuildPath("stamped.txt")
+		stampTarget := ctx.Target("stamp").
+			SetKind(api.TargetVoid).
+			SetDefault(true).
+			AddOutputs(stamped).
+			SetBuildFunc(func(p *api.Package) error {
+				if depOut == "" || targetOut == "" {
+					return fmt.Errorf("empty output path: depOut=%q targetOut=%q", depOut, targetOut)
+				}
+				if depOut != targetOut {
+					return fmt.Errorf("depOut %q != targetOut %q", depOut, targetOut)
+				}
+				if _, err := os.Stat(targetOut); err != nil {
+					return fmt.Errorf("stat targetOut %q: %w", targetOut, err)
+				}
+				if err := os.MkdirAll(filepath.Dir(stamped), 0755); err != nil {
+					return err
+				}
+				return os.WriteFile(stamped, []byte(targetOut), 0644)
+			})
+		usedOut := stampTarget.UseTargetOutput(":toolbin")
+		if usedOut != targetOut {
+			panic(fmt.Sprintf("UseTargetOutput %q != TargetOutput %q", usedOut, targetOut))
+		}
+	})
+}
+`)
+
+	_, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
+	if code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, stderr)
+	}
+	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
+	if code != 0 {
+		t.Fatalf("second build failed (code %d): %s", code, stderr)
+	}
+	reportData, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
+	if err != nil {
+		t.Fatalf("read vmake-build.json: %v", err)
+	}
+	var report struct {
+		Targets []struct {
+			Package string `json:"package"`
+			Target  string `json:"target"`
+			Status  string `json:"status"`
+		} `json:"targets"`
+	}
+	if err := json.Unmarshal(reportData, &report); err != nil {
+		t.Fatalf("parse vmake-build.json: %v", err)
+	}
+	for _, tgt := range report.Targets {
+		if tgt.Status != "up-to-date" {
+			t.Errorf("second build target %s:%s status = %q, want up-to-date", tgt.Package, tgt.Target, tgt.Status)
+		}
+	}
+}
+
+func TestHostPackagePureTargetVoidInspectMatchesBuildDirAndKeyCLI(t *testing.T) {
+	root := t.TempDir()
+	vmakeDir := t.TempDir()
+
+	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{"roots": ["//"]}`)
+	writeProjectFile(t, filepath.Join(root, "in.txt"), "data\n")
+	writeProjectFile(t, filepath.Join(root, "build.go"), `package main
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := p.BuildPath("out.txt")
+		ctx.Target("gen").
+			SetKind(api.TargetVoid).
+			SetDefault(true).
+			AddInputs("in.txt").
+			AddOutputs(out).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(filepath.Join(p.SourceDir(), "actual_build_dir.txt"), []byte(p.BuildDir()), 0644); err != nil {
+					return err
+				}
+				return os.WriteFile(out, []byte("ok"), 0644)
+			})
+	})
+}
+`)
+
+	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
+	if code != 0 {
+		t.Fatalf("inspect failed (code %d): %s", code, stderr)
+	}
+	var doc struct {
+		Data struct {
+			Packages []struct {
+				Name     string `json:"name"`
+				BuildDir string `json:"buildDir"`
+				BuildKey string `json:"buildKey"`
+			} `json:"packages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("parse inspect json: %v", err)
+	}
+	var inspectDir, inspectKey string
+	for _, pkg := range doc.Data.Packages {
+		if pkg.Name == "//" {
+			inspectDir = pkg.BuildDir
+			inspectKey = pkg.BuildKey
+			break
+		}
+	}
+	if inspectDir == "" || inspectKey == "" {
+		t.Fatalf("inspect did not report buildDir/buildKey for //: dir=%q key=%q", inspectDir, inspectKey)
+	}
+
+	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
+	if code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, stderr)
+	}
+	actualDirBytes, err := os.ReadFile(filepath.Join(root, "actual_build_dir.txt"))
+	if err != nil {
+		t.Fatalf("read actual_build_dir.txt: %v", err)
+	}
+	actualDir := strings.TrimSpace(string(actualDirBytes))
+	if inspectDir != actualDir {
+		t.Fatalf("inspect buildDir %q != build BuildDir %q", inspectDir, actualDir)
+	}
+	if filepath.Base(inspectDir) != inspectKey[:16] {
+		t.Fatalf("inspect buildDir %q does not match buildKey %q", inspectDir, inspectKey)
+	}
+}
+
+func TestInspectInstallPathsOmittedForNonVoidTargetsCLI(t *testing.T) {
+	root := t.TempDir()
+	vmakeDir := t.TempDir()
+
+	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{"roots": ["//"]}`)
+	writeProjectFile(t, filepath.Join(root, "main.c"), "int main(void) { return 0; }\n")
+	writeProjectFile(t, filepath.Join(root, "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").
+			SetKind(api.TargetBinary).
+			SetDefault(true).
+			AddFiles("main.c")
+	})
+}
+`)
+
+	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
+	if code != 0 {
+		t.Fatalf("inspect failed (code %d): %s", code, stderr)
+	}
+	var doc struct {
+		Data struct {
+			Packages []struct {
+				Name    string `json:"name"`
+				Targets []struct {
+					Name         string   `json:"name"`
+					InstallPath  string   `json:"installPath"`
+					InstallPaths []string `json:"installPaths"`
+				} `json:"targets"`
+			} `json:"packages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("parse inspect json: %v", err)
+	}
+	for _, pkg := range doc.Data.Packages {
+		if pkg.Name != "//" {
+			continue
+		}
+		for _, tgt := range pkg.Targets {
+			if tgt.Name != "app" {
+				continue
+			}
+			if tgt.InstallPath == "" {
+				t.Fatalf("expected non-empty installPath for TargetBinary")
+			}
+			if len(tgt.InstallPaths) != 0 {
+				t.Fatalf("TargetBinary installPaths = %v, want omitted/empty", tgt.InstallPaths)
+			}
+			return
+		}
+	}
+	t.Fatalf("target //:app not found in inspect output")
+}

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -50,4 +51,39 @@ func parseTargetOutputToken(token string) (pkgName, targetName, outputName strin
 		return "", "", "", false
 	}
 	return ref.Package, ref.Target, outName, true
+}
+
+func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir, targetOS string) (string, error) {
+	if target == nil {
+		return "", fmt.Errorf("target is nil")
+	}
+	primaryPath := ""
+	if target.Kind() != api.TargetVoid {
+		if buildDir == "" {
+			return "", fmt.Errorf("build directory is not available for target %q", target.Name())
+		}
+		primaryPath = resolveWorkPath(sourceDir, filepath.Join(buildDir, targetFilename(target.Kind(), target.Name(), targetOS)))
+	}
+	if outputName != "" {
+		named := target.NamedOutputs()
+		rawPath, ok := named[outputName]
+		if !ok {
+			return "", fmt.Errorf("target %q has no named output %q", target.Name(), outputName)
+		}
+		if primaryPath != "" {
+			rawPath = strings.ReplaceAll(rawPath, "{output}", primaryPath)
+		}
+		return filepath.Clean(resolvePkgPath(sourceDir, buildDir, rawPath)), nil
+	}
+	if target.Kind() != api.TargetVoid {
+		return filepath.Clean(primaryPath), nil
+	}
+	outs := target.Outputs()
+	if len(outs) == 0 {
+		return "", fmt.Errorf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", target.Name())
+	}
+	if len(outs) > 1 {
+		return "", fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", target.Name(), len(outs))
+	}
+	return filepath.Clean(resolvePkgPath(sourceDir, buildDir, outs[0])), nil
 }

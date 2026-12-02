@@ -54,6 +54,7 @@ type Inspection struct {
 	GlobalFlagsHash    string
 	pkgDirs            map[string]*api.PkgDirs
 	layouts            map[string]*build.PackageLayout
+	hostLayoutInputs   map[string]layoutInput
 	packageToolchains  map[string]*toolchain.Toolchain
 	packageValues      map[string]map[string]any
 	packagePlatforms   map[string]api.Platform
@@ -150,6 +151,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 	names := make([]string, 0, len(ctx.DepGraph.Packages))
 	nameSet := make(map[string]bool, len(ctx.DepGraph.Packages))
 	layouts := make(map[string]*build.PackageLayout)
+	hostLayoutInputs := make(map[string]layoutInput)
 	toolCache := make(map[string]*build.ResolvedTools)
 	packageToolchains := make(map[string]*toolchain.Toolchain)
 	packageValues := make(map[string]map[string]any)
@@ -293,7 +295,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			if err != nil {
 				return nil, err
 			}
-			layout, err := layoutFor(layoutInput{
+			in := layoutInput{
 				Local:     true,
 				SourceDir: node.Source.Dir,
 				CCKey:     tools.CCKey(),
@@ -302,9 +304,13 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash},
 				Platform:  packagePlatforms[name],
 				Ready:     true,
-			})
+			}
+			layout, err := layoutFor(in)
 			if err != nil {
 				return nil, err
+			}
+			if isHost {
+				hostLayoutInputs[name] = in
 			}
 			pkgDirs[name] = &layout.Dirs
 			layouts[name] = &layout
@@ -372,7 +378,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			sourceLink = node.Source.Link.Path
 		}
 		sourceOverride := source.SourceOverride()
-		layout, err := layoutFor(layoutInput{
+		in := layoutInput{
 			PkgRoot:        source.OwnerTreeRoot(),
 			SourceOverride: sourceOverride,
 			Member:         source.Member(),
@@ -382,9 +388,13 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			Facts:          LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink},
 			Platform:       packagePlatforms[name],
 			Ready:          true,
-		})
+		}
+		layout, err := layoutFor(in)
 		if err != nil {
 			return nil, err
+		}
+		if isHost {
+			hostLayoutInputs[name] = in
 		}
 		pkgDirs[name] = &layout.Dirs
 		layouts[name] = &layout
@@ -440,6 +450,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 		GlobalFlagsHash:    pre.globalFlagsHash,
 		pkgDirs:            pkgDirs,
 		layouts:            layouts,
+		hostLayoutInputs:   hostLayoutInputs,
 		packageToolchains:  packageToolchains,
 		packageValues:      packageValues,
 		packagePlatforms:   packagePlatforms,

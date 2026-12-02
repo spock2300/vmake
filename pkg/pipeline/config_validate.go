@@ -306,7 +306,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			applyConfigCallbacksForNeeded(ctx, needed, false)
 			if err := updateGlobalMacroDefines(ctx); err != nil {
 				issues = append(issues, err.Error())
-			} else if cfg, cfgErr := resolveBuildConfig(ctx, true); cfgErr != nil {
+			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, true); cfgErr != nil {
 				issues = append(issues, cfgErr.Error())
 			} else {
 				pkgDirs := packageSourceDirs(ctx)
