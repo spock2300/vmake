@@ -57,7 +57,7 @@ func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api
 
 func loadBuildScript(src Source) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
-	allowedPkgs, err := checkScriptImports(src)
+	allowedPkgs, boundModules, err := checkScriptImports(src)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +114,9 @@ func loadBuildScript(src Source) (_ *api.Package, err error) {
 	pkg.SetName(src.Name)
 	if dir := src.Dir; dir != "" {
 		pkg.SetScriptDir(dir)
+	}
+	if len(boundModules) > 0 {
+		api.BindScriptModules(pkg, boundModules)
 	}
 
 	api.RunScriptSafe(src.Name, func() {

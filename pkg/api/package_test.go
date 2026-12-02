@@ -469,3 +469,51 @@ func TestPackageExecBuildFuncsResetsBuildProvidedLinkerScript(t *testing.T) {
 		t.Fatalf("stale build linker script was not reset: %q", p2.ProvidedLinkerScript())
 	}
 }
+
+func TestPackageScriptModuleDirAndPackage(t *testing.T) {
+	p := NewPackage().SetName("strictpkg")
+	BindScriptModules(p, map[string]BindScriptModule{
+		"localmod": {
+			ContainerID: LocalContainerID,
+			Dir:         "/workspace/local",
+		},
+		"hl-mcu-sdk": {
+			ContainerID: "acme/hl-mcu-sdk",
+			Dir:         "/workspace/.vmake_deps/acme/hl-mcu-sdk/src",
+		},
+	})
+
+	if got := p.ScriptModuleDir("localmod"); got != "/workspace/local" {
+		t.Fatalf("ScriptModuleDir(localmod) = %q, want /workspace/local", got)
+	}
+	if got := p.ScriptModuleDir("hl-mcu-sdk"); got != "/workspace/.vmake_deps/acme/hl-mcu-sdk/src" {
+		t.Fatalf("ScriptModuleDir(hl-mcu-sdk) = %q, want /workspace/.vmake_deps/acme/hl-mcu-sdk/src", got)
+	}
+
+	cases := []struct {
+		mod    string
+		relPkg string
+		want   string
+	}{
+		{"localmod", "", "//"},
+		{"localmod", ".", "//"},
+		{"localmod", "tools/pack", "//tools/pack"},
+		{"localmod", "tools/pack/", "//tools/pack"},
+		{"hl-mcu-sdk", "", "acme/hl-mcu-sdk"},
+		{"hl-mcu-sdk", ".", "acme/hl-mcu-sdk"},
+		{"hl-mcu-sdk", "tools/mcubootpack", "acme/hl-mcu-sdk/tools/mcubootpack"},
+		{"hl-mcu-sdk", "bootloader/", "acme/hl-mcu-sdk/bootloader"},
+	}
+	for _, tc := range cases {
+		if got := p.ScriptModulePackage(tc.mod, tc.relPkg); got != tc.want {
+			t.Errorf("ScriptModulePackage(%q, %q) = %q, want %q", tc.mod, tc.relPkg, got, tc.want)
+		}
+	}
+
+	expectBuildScriptError(t, func() { p.ScriptModuleDir("") }, "ScriptModuleDir")
+	expectBuildScriptError(t, func() { p.ScriptModuleDir("unmounted") }, "ScriptModuleDir")
+	expectBuildScriptError(t, func() { p.ScriptModulePackage("unmounted", "tools") }, "ScriptModulePackage")
+	for _, bad := range []string{"..", "../escape", "a/../b", "/abs", "a//b", "tools\\pack", "a:b", "a b"} {
+		expectBuildScriptError(t, func() { p.ScriptModulePackage("hl-mcu-sdk", bad) }, "ScriptModulePackage")
+	}
+}

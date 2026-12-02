@@ -176,6 +176,32 @@ func BindPackageRepo(p *Package) string {
 	return p.repo
 }
 
+type BindScriptModule struct {
+	ContainerID string
+	Dir         string
+}
+
+func BindScriptModules(p *Package, modules map[string]BindScriptModule) {
+	if p == nil {
+		return
+	}
+	if len(modules) == 0 {
+		p.scriptModules = nil
+		return
+	}
+	bound := make(map[string]scriptModuleBinding, len(modules))
+	for modPath, info := range modules {
+		if modPath == "" {
+			continue
+		}
+		bound[modPath] = scriptModuleBinding{
+			containerID: info.ContainerID,
+			dir:         info.Dir,
+		}
+	}
+	p.scriptModules = bound
+}
+
 func BindEnsureKConfigPreset(
 	entry *KConfigEntry,
 	fallbackSrcDir string,
