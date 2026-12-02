@@ -99,6 +99,7 @@ func (p *Package) cmakeGlobalFlagsArgs(hostOS string) []string {
 }
 
 func (p *Package) CMakeConfigure(extraArgs ...string) {
+	p.validateHostCToolchain("CMakeConfigure")
 	engine := cmake.NewEngine(p.cmakeSettings())
 	plan, err := engine.PlanConfigure(extraArgs)
 	if err != nil {

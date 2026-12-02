@@ -37,16 +37,18 @@ func buildEnvironment(rc *runContext, cfg *configStage, src *sourceStage, decl *
 			packages[name] = node.Pkg
 		}
 	}
+	hostFlags, _ := hostGlobalFlags()
 	return &build.BuildEnv{
-		Layouts:       src.layouts,
-		Packages:      packages,
-		WorkspaceDirs: workspacePackageDirs(rc.ctx),
-		Toolchains:    decl.packageToolchains(),
-		Options:       cfg.allPkgOptions,
-		GlobalFlags:   rc.globalFlags,
-		Session:       rc.session,
-		RootDir:       rc.ctx.Paths.ProjectDir,
-		Jobs:          rc.opts.Jobs,
-		KeepGoing:     rc.opts.KeepGoing,
+		Layouts:         src.layouts,
+		Packages:        packages,
+		WorkspaceDirs:   workspacePackageDirs(rc.ctx),
+		Toolchains:      decl.packageToolchains(),
+		Options:         cfg.allPkgOptions,
+		GlobalFlags:     rc.globalFlags,
+		HostGlobalFlags: hostFlags,
+		Session:         rc.session,
+		RootDir:         rc.ctx.Paths.ProjectDir,
+		Jobs:            rc.opts.Jobs,
+		KeepGoing:       rc.opts.KeepGoing,
 	}
 }

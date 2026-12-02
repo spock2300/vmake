@@ -11,16 +11,17 @@ import (
 )
 
 type BuildEnv struct {
-	Layouts       map[string]*PackageLayout
-	Packages      map[string]*api.Package
-	WorkspaceDirs map[string]string
-	Toolchains    map[string]*toolchain.Toolchain
-	Options       map[string]map[string]any
-	GlobalFlags   [4][]string
-	Session       *Session
-	RootDir       string
-	Jobs          int
-	KeepGoing     bool
+	Layouts         map[string]*PackageLayout
+	Packages        map[string]*api.Package
+	WorkspaceDirs   map[string]string
+	Toolchains      map[string]*toolchain.Toolchain
+	Options         map[string]map[string]any
+	GlobalFlags     [4][]string
+	HostGlobalFlags [4][]string
+	Session         *Session
+	RootDir         string
+	Jobs            int
+	KeepGoing       bool
 }
 
 type BuildJob struct {
@@ -36,6 +37,8 @@ type BuildJob struct {
 type buildGroupKey struct {
 	Toolchain toolchain.Toolchain
 	Platform  api.Platform
+	Host      bool
+	VoidOnly  bool
 }
 
 func (j *BuildJob) newSchedulerFor(
@@ -43,6 +46,8 @@ func (j *BuildJob) newSchedulerFor(
 	session *Session,
 	tc *toolchain.Toolchain,
 	platform api.Platform,
+	axes api.BuildAxes,
+	globalFlags *[4][]string,
 	tools *ResolvedTools,
 	stats *BuildStats,
 ) *Scheduler {
@@ -51,7 +56,7 @@ func (j *BuildJob) newSchedulerFor(
 		Toolchain:     tc,
 		Platform:      platform,
 		Layouts:       env.Layouts,
-		Axes:          j.Axes,
+		Axes:          axes,
 		Options:       env.Options,
 		Packages:      env.Packages,
 		WorkspaceDirs: env.WorkspaceDirs,
@@ -62,7 +67,7 @@ func (j *BuildJob) newSchedulerFor(
 		NumWorkers:    env.Jobs,
 		KeepGoing:     env.KeepGoing,
 		Explain:       j.Explain,
-		GlobalFlags:   &env.GlobalFlags,
+		GlobalFlags:   globalFlags,
 		Stats:         stats,
 		Session:       session,
 	})
@@ -95,15 +100,13 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	}
 	defaultPlatform := j.Platform
 	defaultPlatform.OS = defaultPlatform.OSOrHost()
-	defaultTools, err := session.ResolveTools(j.Toolchain, defaultPlatform)
-	if err != nil {
-		return nil, err
-	}
-	stats := session.Stats()
-	base := j.newSchedulerFor(env, session, j.Toolchain, defaultPlatform, defaultTools, stats)
 	graphPackages := make(map[string]bool)
+	pkgHasNonVoid := make(map[string]bool)
 	for _, node := range j.Graph.Nodes {
 		graphPackages[node.PkgName] = true
+		if node.Target != nil && node.Target.Kind() != api.TargetVoid {
+			pkgHasNonVoid[node.PkgName] = true
+		}
 	}
 	for name := range graphPackages {
 		layout := env.Layouts[name]
@@ -114,7 +117,27 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 			return nil, fmt.Errorf("package %s has no toolchain", name)
 		}
 	}
-	baseKey := buildGroupKey{Toolchain: *j.Toolchain, Platform: defaultPlatform}
+	baseIsVoidOnlyHost := len(graphPackages) > 0
+	for name := range graphPackages {
+		pkg := env.Packages[name]
+		if pkg == nil || !pkg.IsHostPackage() || pkgHasNonVoid[name] {
+			baseIsVoidOnlyHost = false
+			break
+		}
+	}
+	var defaultTools *ResolvedTools
+	var err error
+	if baseIsVoidOnlyHost {
+		defaultTools = VoidHostTools()
+	} else {
+		defaultTools, err = session.ResolveTools(j.Toolchain, defaultPlatform)
+		if err != nil {
+			return nil, err
+		}
+	}
+	stats := session.Stats()
+	base := j.newSchedulerFor(env, session, j.Toolchain, defaultPlatform, j.Axes, &env.GlobalFlags, defaultTools, stats)
+	baseKey := buildGroupKey{Toolchain: *j.Toolchain, Platform: defaultPlatform, Host: false, VoidOnly: baseIsVoidOnlyHost}
 	groups := make(map[buildGroupKey]*Scheduler)
 	var additional []*Scheduler
 	runners := make(map[string]*Scheduler)
@@ -128,23 +151,37 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		if tc == nil {
 			tc = j.Toolchain
 		}
+		pkg := env.Packages[name]
+		isHost := pkg != nil && pkg.IsHostPackage()
+		voidOnly := isHost && !pkgHasNonVoid[name]
 		platform := defaultPlatform
-		if pkg := env.Packages[name]; pkg != nil {
+		if pkg != nil {
 			platform = api.Platform{OS: pkg.TargetOS(), Triple: pkg.TargetTriple()}
 		}
 		platform.OS = platform.OSOrHost()
-		key := buildGroupKey{Toolchain: *tc, Platform: platform}
+		key := buildGroupKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: voidOnly}
 		if key == baseKey {
 			runners[name] = base
 			continue
 		}
 		runner := groups[key]
 		if runner == nil {
-			tools, err := session.ResolveTools(tc, platform)
-			if err != nil {
-				return nil, err
+			var tools *ResolvedTools
+			if voidOnly {
+				tools = VoidHostTools()
+			} else {
+				tools, err = session.ResolveTools(tc, platform)
+				if err != nil {
+					return nil, err
+				}
 			}
-			runner = j.newSchedulerFor(env, session, tc, platform, tools, stats)
+			axes := j.Axes
+			flags := &env.GlobalFlags
+			if isHost {
+				axes = api.BindHostBuildAxes()
+				flags = &env.HostGlobalFlags
+			}
+			runner = j.newSchedulerFor(env, session, tc, platform, axes, flags, tools, stats)
 			groups[key] = runner
 			additional = append(additional, runner)
 		}
