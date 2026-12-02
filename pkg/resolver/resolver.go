@@ -380,6 +380,8 @@ type constraintRestart struct {
 	constraints []string
 }
 
+const maxConstraintRestarts = 64
+
 func (r *Resolver) resetGraph() {
 	r.sources = make(map[string]*buildscript.Source)
 	r.graph = NewGraph()
@@ -438,6 +440,7 @@ func (r *Resolver) ResolveProject(projectDir string, rootOverrides []string) err
 		}
 	}
 
+	restarts := 0
 	for {
 		if err := r.ctx.Err(); err != nil {
 			r.Close()
@@ -460,6 +463,11 @@ func (r *Resolver) ResolveProject(projectDir string, rootOverrides []string) err
 			return err
 		}
 		if restart != nil {
+			restarts++
+			if restarts > maxConstraintRestarts {
+				r.Close()
+				return fmt.Errorf("dependency resolution exceeded maximum restart limit (%d) while refining %s", maxConstraintRestarts, restart.containerID)
+			}
 			if len(restart.constraints) <= len(knownConstraints[restart.containerID]) {
 				r.Close()
 				return fmt.Errorf("dependency resolution made no progress for %s with constraints %v", restart.containerID, restart.constraints)
@@ -552,6 +560,10 @@ func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPat
 	src, err := r.loadPackageSource(container, pkgID, relPath)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if restart, err := r.preResolveScriptImports(container, pkgID, src, knownConstraints); err != nil || restart != nil {
+		return nil, restart, err
 	}
 
 	pkg, err := r.PreparePackage(src)
