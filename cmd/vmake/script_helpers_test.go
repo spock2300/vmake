@@ -543,3 +543,213 @@ func Main(p *api.Package) {
 		t.Fatalf("inspect after trust failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
 	}
 }
+
+func TestScriptDigestIncrementalVoidAndExplainCLI(t *testing.T) {
+	root := canonicalTempDir(t)
+	vmakeDir := canonicalTempDir(t)
+
+	writeCLIFiles(t, root, map[string]string{
+		"vendor_mods/sdk/vmake.json": `{
+			"script": {
+				"module": "sdk",
+				"root": ".",
+				"exports": ["helper"]
+			}
+		}`,
+		"vendor_mods/sdk/helper/helper.go": `package helper
+func Tag() string { return "EXT_V1" }
+`,
+		"localhelp/localhelp.go": `package localhelp
+func Prefix() string { return "LOC_V1" }
+`,
+		"vmake.json": `{
+			"roots": ["//"],
+			"modules": {
+				"local/sdk": {"path": "./vendor_mods/sdk"}
+			},
+			"script": {
+				"module": "myapp",
+				"root": ".",
+				"imports": ["local/sdk"]
+			}
+		}`,
+		"in.txt":     "payload\n",
+		"src/main.c": "int main(void) { return 0; }\n",
+		"build.go": `package main
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/api"
+	"myapp/localhelp"
+	"sdk/helper"
+)
+
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").
+			SetKind(api.TargetBinary).
+			AddFiles("src/main.c")
+
+		ctx.Target("pack").
+			SetKind(api.TargetVoid).
+			AddInputs("in.txt").
+			AddOutputs(api.BuildDirToken + "/pack.txt").
+			SetBuildFunc(func(p *api.Package) error {
+				out := filepath.Join(p.BuildDir(), "pack.txt")
+				return os.WriteFile(out, []byte(localhelp.Prefix()+":"+helper.Tag()), 0644)
+			})
+
+		ctx.Target("always").
+			SetKind(api.TargetVoid).
+			SetBuildFunc(func(p *api.Package) error {
+				marker := filepath.Join(p.BuildDir(), "always.log")
+				f, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				_, err = f.WriteString("run\n")
+				return err
+			})
+	})
+}
+`,
+	})
+
+	runBuild := func(args ...string) (string, string) {
+		t.Helper()
+		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, args...)
+		if code != 0 {
+			t.Fatalf("vmake %v failed (code=%d): stderr=%s stdout=%s", args, code, stderr, stdout)
+		}
+		return stdout, stderr
+	}
+
+	findBuildKeyDir := func() string {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Join(root, "build"))
+		if err != nil {
+			t.Fatalf("read build dir: %v", err)
+		}
+		var keys []string
+		for _, e := range entries {
+			if e.IsDir() {
+				keys = append(keys, e.Name())
+			}
+		}
+		if len(keys) != 1 {
+			t.Fatalf("expected exactly 1 build key dir, got %v", keys)
+		}
+		return filepath.Join(root, "build", keys[0])
+	}
+
+	readPack := func(buildKeyDir string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(buildKeyDir, "pack.txt"))
+		if err != nil {
+			t.Fatalf("read pack.txt: %v", err)
+		}
+		return string(data)
+	}
+
+	alwaysRuns := func(buildKeyDir string) int {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(buildKeyDir, "always.log"))
+		if err != nil {
+			t.Fatalf("read always.log: %v", err)
+		}
+		return strings.Count(string(data), "run\n")
+	}
+
+	// 1. Initial build.
+	runBuild("build", "--explain")
+	keyDir := findBuildKeyDir()
+	if got := readPack(keyDir); got != "LOC_V1:EXT_V1" {
+		t.Fatalf("pack.txt = %q, want LOC_V1:EXT_V1", got)
+	}
+	if got := alwaysRuns(keyDir); got != 1 {
+		t.Fatalf("always runs = %d, want 1", got)
+	}
+
+	// 2. Comment-only edit in build.go and helpers: no BuildDir rotation, no recompile, no pack rerun, always still runs.
+	writeCLIFiles(t, root, map[string]string{
+		"vendor_mods/sdk/helper/helper.go": "// external comment\npackage helper\n\nfunc Tag() string { return \"EXT_V1\" }\n",
+		"localhelp/localhelp.go":           "// local comment\npackage localhelp\n\nfunc Prefix() string { return \"LOC_V1\" }\n",
+	})
+	stdout, _ := runBuild("build", "--explain")
+	if got := findBuildKeyDir(); got != keyDir {
+		t.Fatalf("BuildDir rotated on comment edit: %s vs %s", got, keyDir)
+	}
+	if strings.Contains(stdout, "EXPLAIN") {
+		t.Fatalf("comment-only edit unexpectedly rebuilt an action:\n%s", stdout)
+	}
+	if got := alwaysRuns(keyDir); got != 2 {
+		t.Fatalf("non-incremental void should still run on every build: got %d, want 2", got)
+	}
+
+	// 3. Logic edit in same-container helper: only pack reruns with exact explain reason, C target stays cached, BuildDir unchanged.
+	writeCLIFiles(t, root, map[string]string{
+		"localhelp/localhelp.go": `package localhelp
+func Prefix() string { return "LOC_V2" }
+`,
+	})
+	stdout, _ = runBuild("build", "--explain")
+	if got := findBuildKeyDir(); got != keyDir {
+		t.Fatalf("BuildDir rotated on local helper edit: %s vs %s", got, keyDir)
+	}
+	if !strings.Contains(stdout, "EXPLAIN //:pack: build script or imported helper changed") {
+		t.Fatalf("expected explain reason for //:pack on local helper edit, got:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") {
+		t.Fatalf("unrelated C target rebuilt on helper edit:\n%s", stdout)
+	}
+	if got := readPack(keyDir); got != "LOC_V2:EXT_V1" {
+		t.Fatalf("pack.txt = %q, want LOC_V2:EXT_V1", got)
+	}
+
+	// 4. Logic edit in cross-container helper: only pack reruns with exact explain reason, C target stays cached, BuildDir unchanged.
+	writeCLIFiles(t, root, map[string]string{
+		"vendor_mods/sdk/helper/helper.go": `package helper
+func Tag() string { return "EXT_V2" }
+`,
+	})
+	stdout, _ = runBuild("build", "--explain")
+	if got := findBuildKeyDir(); got != keyDir {
+		t.Fatalf("BuildDir rotated on cross-container helper edit: %s vs %s", got, keyDir)
+	}
+	if !strings.Contains(stdout, "EXPLAIN //:pack: build script or imported helper changed") {
+		t.Fatalf("expected explain reason for //:pack on cross-container helper edit, got:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") {
+		t.Fatalf("unrelated C target rebuilt on cross-container helper edit:\n%s", stdout)
+	}
+	if got := readPack(keyDir); got != "LOC_V2:EXT_V2" {
+		t.Fatalf("pack.txt = %q, want LOC_V2:EXT_V2", got)
+	}
+
+	// 5. Logic edit in build.go itself: only pack reruns with exact explain reason, C target stays cached, BuildDir unchanged.
+	buildGoPath := filepath.Join(root, "build.go")
+	buildGoBytes, err := os.ReadFile(buildGoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedBuildGo := strings.Replace(string(buildGoBytes), `":"+helper.Tag()`, `"/"+helper.Tag()`, 1)
+	if err := os.WriteFile(buildGoPath, []byte(updatedBuildGo), 0644); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ = runBuild("build", "--explain")
+	if got := findBuildKeyDir(); got != keyDir {
+		t.Fatalf("BuildDir rotated on build.go edit: %s vs %s", got, keyDir)
+	}
+	if !strings.Contains(stdout, "EXPLAIN //:pack: build script or imported helper changed") {
+		t.Fatalf("expected explain reason for //:pack on build.go edit, got:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") {
+		t.Fatalf("unrelated C target rebuilt on build.go edit:\n%s", stdout)
+	}
+	if got := readPack(keyDir); got != "LOC_V2/EXT_V2" {
+		t.Fatalf("pack.txt = %q, want LOC_V2/EXT_V2", got)
+	}
+}

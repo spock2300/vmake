@@ -180,6 +180,20 @@ func BindPackageRepo(p *Package) string {
 	return p.repo
 }
 
+func BindScriptDigest(p *Package, digest string) {
+	if p == nil {
+		return
+	}
+	p.scriptDigest = digest
+}
+
+func BindGetScriptDigest(p *Package) string {
+	if p == nil {
+		return ""
+	}
+	return p.scriptDigest
+}
+
 func BindEnsureKConfigPreset(
 	entry *KConfigEntry,
 	fallbackSrcDir string,

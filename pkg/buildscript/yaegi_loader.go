@@ -80,6 +80,10 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 		return nil, err
 	}
 	src.Script.ImportedScriptContainers = importedContainers
+	scriptDigest, err := computeScriptDigest(*src, allowedPkgs)
+	if err != nil {
+		return nil, err
+	}
 	interpOpts := interp.Options{Stderr: io.Discard}
 	if len(allowedPkgs) > 0 {
 		projectDir := src.Script.ProjectDir
@@ -133,6 +137,9 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 	pkg.SetName(src.Name)
 	if dir := src.Dir; dir != "" {
 		pkg.SetScriptDir(dir)
+	}
+	if scriptDigest != "" {
+		api.BindScriptDigest(pkg, scriptDigest)
 	}
 
 	api.RunScriptSafe(src.Name, func() {
