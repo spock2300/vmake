@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -100,6 +101,50 @@ func verifyPostLinkOutputs(target *api.Target, pkgInfo *PkgInfo, outputPath stri
 	return nil
 }
 
+func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
+	pkgName, targetName, outputName, ok := parseTargetOutputToken(raw)
+	if !ok {
+		return raw, nil
+	}
+	fullName := pkgName + ":" + targetName
+	var node *BuildNode
+	if s.graph != nil {
+		node = s.graph.Nodes[fullName]
+	}
+	if node == nil || node.Target == nil {
+		return "", fmt.Errorf("target output token %q: target %s not found in build graph", raw, fullName)
+	}
+	pkgInfo := s.pkgs[pkgName]
+	if pkgInfo == nil {
+		return "", fmt.Errorf("target output token %q: package %s has no build info", raw, pkgName)
+	}
+	target := node.Target
+	buildDir := pkgInfo.EffectiveBuildDir()
+	primaryPath := ""
+	if target.Kind() != api.TargetVoid {
+		primaryPath = resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(targetFilename(target.Kind(), target.Name(), s.targetOS(pkgName))))
+	}
+	if outputName != "" {
+		named := target.NamedOutputs()
+		tpl, exists := named[outputName]
+		if !exists {
+			return "", fmt.Errorf("target output token %q: target %s has no named output %q", raw, fullName, outputName)
+		}
+		if primaryPath != "" {
+			tpl = strings.ReplaceAll(tpl, "{output}", primaryPath)
+		}
+		return filepath.Clean(resolvePkgPath(pkgInfo.SourceDir, buildDir, tpl)), nil
+	}
+	if target.Kind() != api.TargetVoid {
+		return filepath.Clean(primaryPath), nil
+	}
+	outs := target.Outputs()
+	if len(outs) != 1 {
+		return "", fmt.Errorf("target output token %q: TargetVoid %s declares %d outputs", raw, fullName, len(outs))
+	}
+	return filepath.Clean(resolvePkgPath(pkgInfo.SourceDir, buildDir, outs[0])), nil
+}
+
 func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo) (bool, error) {
 	target := resolved.Node.Target
 	if len(target.Inputs()) == 0 || len(target.Outputs()) == 0 {
@@ -108,9 +153,25 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	buildDir := pkgInfo.EffectiveBuildDir()
 	var inputs []string
 	for _, in := range target.Inputs() {
+		if strings.HasPrefix(in, api.TargetOutputTokenPrefix) {
+			resolvedIn, err := s.resolveTargetOutputTokenPath(in)
+			if err != nil {
+				return false, err
+			}
+			inputs = append(inputs, resolvedIn)
+			continue
+		}
 		inputs = append(inputs, expandBuildDirToken(buildDir, in))
 	}
 	for _, dep := range target.PostLinkDeps() {
+		if strings.HasPrefix(dep, api.TargetOutputTokenPrefix) {
+			resolvedDep, err := s.resolveTargetOutputTokenPath(dep)
+			if err != nil {
+				return false, err
+			}
+			inputs = append(inputs, resolvedDep)
+			continue
+		}
 		inputs = append(inputs, expandBuildDirToken(buildDir, dep))
 	}
 	var outputs []string
@@ -131,6 +192,10 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
+	var scriptDigest string
+	if pkg := s.packages[resolved.Node.PkgName]; pkg != nil {
+		scriptDigest = api.BindGetScriptDigest(pkg)
+	}
 	action := &plannedAction{
 		Kind:            "void",
 		Target:          resolved.Node.FullName,
@@ -138,6 +203,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		TargetOS:        s.targetOS(resolved.Node.PkgName),
 		Tools:           s.toolIdentity(),
 		Environment:     env,
+		ScriptDigest:    scriptDigest,
 		Commands:        postCommands,
 		Inputs:          inputs,
 		SignatureInputs: append([]string{}, inputs...),

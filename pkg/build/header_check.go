@@ -731,7 +731,7 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 
 	for _, raw := range t.Inputs() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) || strings.HasPrefix(raw, api.TargetOutputTokenPrefix) {
 			continue
 		}
 		if !isParentRelative(raw) {

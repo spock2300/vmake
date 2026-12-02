@@ -52,12 +52,35 @@ func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api
 			return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err)
 		}
 	}
-	return loadBuildScript(src)
+	return loadBuildScript(&src, trustChecker)
 }
 
-func loadBuildScript(src Source) (_ *api.Package, err error) {
+func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
+	if src == nil {
+		return nil, fmt.Errorf("buildscript source is nil")
+	}
+	if src.IsRemote() && !(src.Link != nil && src.Link.Native) {
+		if src.Repo == "" {
+			return nil, fmt.Errorf("remote buildscript %q has no repository identity", src.Name)
+		}
+		if trustChecker == nil {
+			return nil, fmt.Errorf("remote buildscript %q has no trust checker", src.Name)
+		}
+		if err := trustChecker(*src); err != nil {
+			return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err)
+		}
+	}
+	return loadBuildScript(src, trustChecker)
+}
+
+func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
-	allowedPkgs, err := checkScriptImports(src)
+	allowedPkgs, importedContainers, boundModules, err := checkScriptImports(*src, trustChecker)
+	if err != nil {
+		return nil, err
+	}
+	src.Script.ImportedScriptContainers = importedContainers
+	scriptDigest, err := computeScriptDigest(*src, allowedPkgs)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +137,12 @@ func loadBuildScript(src Source) (_ *api.Package, err error) {
 	pkg.SetName(src.Name)
 	if dir := src.Dir; dir != "" {
 		pkg.SetScriptDir(dir)
+	}
+	if scriptDigest != "" {
+		api.BindScriptDigest(pkg, scriptDigest)
+	}
+	if len(boundModules) > 0 {
+		api.BindScriptModules(pkg, boundModules)
 	}
 
 	api.RunScriptSafe(src.Name, func() {

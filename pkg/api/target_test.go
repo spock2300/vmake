@@ -304,6 +304,99 @@ func TestTargetPostLinkOutputs(t *testing.T) {
 	}
 }
 
+func TestTargetNamedOutputs(t *testing.T) {
+	tgt := NewTargetRegistry().Target("app")
+	tgt.AddNamedOutput("manifest", "$builddir/app.manifest.json")
+	tgt.AddNamedPostLinkOutput("custom", "{output}.custom")
+	tgt.AddPostLinkBin().AddPostLinkHex()
+
+	if !reflect.DeepEqual(tgt.Outputs(), []string{"$builddir/app.manifest.json"}) {
+		t.Errorf("Outputs = %v, want [$builddir/app.manifest.json]", tgt.Outputs())
+	}
+	if !reflect.DeepEqual(tgt.PostLinkOutputs(), []string{"{output}.custom", "{output}.bin", "{output}.hex"}) {
+		t.Errorf("PostLinkOutputs = %v", tgt.PostLinkOutputs())
+	}
+	wantNamed := map[string]string{
+		"manifest": "$builddir/app.manifest.json",
+		"custom":   "{output}.custom",
+		"bin":      "{output}.bin",
+		"hex":      "{output}.hex",
+	}
+	gotNamed := tgt.NamedOutputs()
+	if !reflect.DeepEqual(gotNamed, wantNamed) {
+		t.Errorf("NamedOutputs = %v, want %v", gotNamed, wantNamed)
+	}
+	// Mutating returned map must not mutate target state.
+	gotNamed["extra"] = "bad"
+	if _, exists := tgt.NamedOutputs()["extra"]; exists {
+		t.Fatal("NamedOutputs returned mutable map")
+	}
+
+	snap := SnapshotTarget(tgt)
+	if !reflect.DeepEqual(snap.NamedOutputs(), wantNamed) {
+		t.Errorf("SnapshotTarget NamedOutputs = %v, want %v", snap.NamedOutputs(), wantNamed)
+	}
+}
+
+func TestTargetNamedOutputsValidationErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		fn   func(*Target)
+	}{
+		{
+			name: "empty name in AddNamedOutput",
+			fn:   func(tgt *Target) { tgt.AddNamedOutput("", "$builddir/a") },
+		},
+		{
+			name: "empty path in AddNamedOutput",
+			fn:   func(tgt *Target) { tgt.AddNamedOutput("a", "") },
+		},
+		{
+			name: "empty name in AddNamedPostLinkOutput",
+			fn:   func(tgt *Target) { tgt.AddNamedPostLinkOutput(" ", "{output}.x") },
+		},
+		{
+			name: "empty path in AddNamedPostLinkOutput",
+			fn:   func(tgt *Target) { tgt.AddNamedPostLinkOutput("x", "") },
+		},
+		{
+			name: "duplicate name in AddNamedOutput",
+			fn: func(tgt *Target) {
+				tgt.AddNamedOutput("a", "$builddir/a")
+				tgt.AddNamedOutput("a", "$builddir/b")
+			},
+		},
+		{
+			name: "duplicate name across normal and post-link outputs",
+			fn: func(tgt *Target) {
+				tgt.AddNamedOutput("bin", "$builddir/a.bin")
+				tgt.AddPostLinkBin()
+			},
+		},
+		{
+			name: "duplicate name in AddNamedPostLinkOutput",
+			fn: func(tgt *Target) {
+				tgt.AddPostLinkHex()
+				tgt.AddNamedPostLinkOutput("hex", "{output}.hex2")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if _, ok := r.(*BuildScriptError); !ok {
+					t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+				}
+			}()
+			tgt := newOwnedTargetRegistry("//app").Target("app")
+			tc.fn(tgt)
+			t.Fatal("expected *BuildScriptError")
+		})
+	}
+}
+
 func TestTargetSetSymbolBindingValidation(t *testing.T) {
 	tr := NewTargetRegistry()
 	tgt := tr.Target("t")

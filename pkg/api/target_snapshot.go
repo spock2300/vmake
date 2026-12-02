@@ -30,6 +30,12 @@ func SnapshotTarget(target *Target) *Target {
 	for i := range copy.postLinks {
 		copy.postLinks[i].Args = slices.Clone(copy.postLinks[i].Args)
 	}
+	if target.namedOutputs != nil {
+		copy.namedOutputs = make(map[string]string, len(target.namedOutputs))
+		for name, path := range target.namedOutputs {
+			copy.namedOutputs[name] = path
+		}
+	}
 	if target.includeRules != nil {
 		copy.includeRules = make(map[string][]string, len(target.includeRules))
 		for name, rules := range target.includeRules {

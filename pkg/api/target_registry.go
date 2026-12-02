@@ -3,6 +3,7 @@ package api
 type TargetRegistry struct {
 	targets         map[string]*Target
 	ownerPkg        string
+	ownerCtx        *BuildContext
 	defaultCFlags   []string
 	defaultCxxFlags []string
 	defaultLdFlags  []string
@@ -34,6 +35,7 @@ func (r *TargetRegistry) Target(name string) *Target {
 	t := &Target{
 		name:      name,
 		pkgName:   r.ownerPkg,
+		ownerCtx:  r.ownerCtx,
 		kind:      TargetBinary,
 		isDefault: true,
 		cflags:    append([]string{}, r.defaultCFlags...),

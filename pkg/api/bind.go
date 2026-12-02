@@ -42,6 +42,10 @@ func BindSetDepOutputFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.setDepOutputFunc(fn)
 }
 
+func BindTargetOutputResolver(ctx *BuildContext, fn func(ref, name string) (string, error)) {
+	ctx.setTargetOutputResolver(fn)
+}
+
 func BindSetDepSrcDirFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.setDepSrcDirFunc(fn)
 }
@@ -174,6 +178,46 @@ func BindPackageName(p *Package) string {
 
 func BindPackageRepo(p *Package) string {
 	return p.repo
+}
+
+func BindScriptDigest(p *Package, digest string) {
+	if p == nil {
+		return
+	}
+	p.scriptDigest = digest
+}
+
+func BindGetScriptDigest(p *Package) string {
+	if p == nil {
+		return ""
+	}
+	return p.scriptDigest
+}
+
+type BindScriptModule struct {
+	ContainerID string
+	Dir         string
+}
+
+func BindScriptModules(p *Package, modules map[string]BindScriptModule) {
+	if p == nil {
+		return
+	}
+	if len(modules) == 0 {
+		p.scriptModules = nil
+		return
+	}
+	bound := make(map[string]scriptModuleBinding, len(modules))
+	for modPath, info := range modules {
+		if modPath == "" {
+			continue
+		}
+		bound[modPath] = scriptModuleBinding{
+			containerID: info.ContainerID,
+			dir:         info.Dir,
+		}
+	}
+	p.scriptModules = bound
 }
 
 func BindEnsureKConfigPreset(

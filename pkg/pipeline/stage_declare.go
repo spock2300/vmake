@@ -3,7 +3,6 @@ package pipeline
 import (
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -98,7 +97,10 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 				return binding.values, true
 			}))
 			api.BindSetBuildSubGraphFunc(buildCtx, func(pkgName string) error { return s.buildSubGraph(name, pkgName) })
-			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutput(name, depRef) })
+			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutputFor(name, buildCtx, depRef) })
+			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
+				return s.resolveTargetOutput(name, buildCtx, ref, outName)
+			})
 			api.BindSetDepSrcDirFunc(buildCtx, func(depRef string) string { return s.computeDepSrcDir(name, depRef) })
 			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string { return s.computeDepPackageDir(name, depRef) })
 		},
@@ -294,42 +296,7 @@ func hasDirectNodeDep(ctx *RuntimeContext, fromPkg, toPkg string) bool {
 }
 
 func (s *declareStage) computeDepOutput(currentPkg, depRef string) string {
-	ref := build.ParseDependencyRef(depRef)
-	pkgName, targetName := canonicalPkgRef(s.rc.ctx, currentPkg, ref.Package), ref.Target
-	pd := s.source.pkgDirs[pkgName]
-	if pd == nil {
-		return ""
-	}
-	if currentPkg != "" {
-		if err := checkPackageVisibility(s.rc.ctx, currentPkg, pkgName); err != nil {
-			panic(&api.BuildScriptError{Package: currentPkg, Op: "DepOutput", Err: err})
-		}
-	}
-	targets := s.resolveDepTargets()
-	if targetName == "" {
-		pkgTargets := targets[pkgName]
-		if len(pkgTargets) == 1 {
-			for name := range pkgTargets {
-				targetName = name
-			}
-		}
-	}
-	if targetName == "" {
-		return ""
-	}
-	target := targets[pkgName][targetName]
-	if target == nil {
-		return ""
-	}
-	if pd.BuildDir != "" {
-		platform := s.rc.cfg.Platform
-		if node := s.rc.ctx.DepGraph.Packages[pkgName]; node != nil && node.Pkg != nil {
-			platform.OS = node.Pkg.TargetOS()
-		}
-		filename := api.TargetFilename(target.Kind(), targetName, platform.OSOrHost())
-		return filepath.Join(pd.BuildDir, filename)
-	}
-	return ""
+	return s.computeDepOutputFor(currentPkg, nil, depRef)
 }
 
 func (s *declareStage) logResults() {
