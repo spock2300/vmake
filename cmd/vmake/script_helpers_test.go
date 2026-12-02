@@ -1,10 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/lockfile"
+	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
 func writeCLIFiles(t *testing.T, root string, files map[string]string) {
@@ -174,4 +179,367 @@ func Main(p *api.Package) {}
 			t.Fatalf("config list stdout = %q, want default", stdout)
 		}
 	})
+}
+
+func initTaggedBareHelperRepo(t *testing.T, base, name string, tags map[string]map[string]string) string {
+	t.Helper()
+	work := filepath.Join(base, "work-"+name)
+	bare := filepath.Join(base, name+".git")
+	if err := os.MkdirAll(work, 0755); err != nil {
+		t.Fatal(err)
+	}
+	runGitLine(t, work, "init", "-q", "-b", "master")
+	runGitLine(t, work, "config", "user.email", "test@example.com")
+	runGitLine(t, work, "config", "user.name", "test")
+
+	var orderedTags []string
+	for tag := range tags {
+		orderedTags = append(orderedTags, tag)
+	}
+	// Deterministic tag order (v1.0.0 before v1.1.0 etc.)
+	for i := 0; i < len(orderedTags); i++ {
+		for j := i + 1; j < len(orderedTags); j++ {
+			if orderedTags[j] < orderedTags[i] {
+				orderedTags[i], orderedTags[j] = orderedTags[j], orderedTags[i]
+			}
+		}
+	}
+	for _, tag := range orderedTags {
+		writeCLIFiles(t, work, tags[tag])
+		runGitLine(t, work, "add", "-A")
+		runGitLine(t, work, "commit", "-q", "-m", tag)
+		runGitLine(t, work, "tag", tag)
+	}
+	runGitLine(t, work, "clone", "-q", "--bare", ".", bare)
+	return bare
+}
+
+func TestPureScriptHelperLockOfflineMultiSKUAndLinkCLI(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	base := canonicalTempDir(t)
+	vmakeDir := canonicalTempDir(t)
+
+	// Pure script helper container (no build.go!) with v1.0.0 and v1.1.0
+	initTaggedBareHelperRepo(t, base, "helper_a", map[string]map[string]string{
+		"v1.0.0": {
+			"vmake.json": `{"script":{"module":"helpera","root":".","exports":["flags"]}}`,
+			"flags/flags.go": `package flags
+func Def() string { return "HELPER_A=100" }
+`,
+		},
+		"v1.1.0": {
+			"vmake.json": `{"script":{"module":"helpera","root":".","exports":["flags"]}}`,
+			"flags/flags.go": `package flags
+func Def() string { return "HELPER_A=110" }
+`,
+		},
+	})
+	// Second pure script helper container only used by SKU B
+	initTaggedBareHelperRepo(t, base, "helper_b", map[string]map[string]string{
+		"v1.0.0": {
+			"vmake.json": `{"script":{"module":"helperb","root":".","exports":["flags"]}}`,
+			"flags/flags.go": `package flags
+func Def() string { return "HELPER_B=100" }
+`,
+		},
+	})
+
+	repoTmpl := filepath.ToSlash(base) + "/{name}.git"
+	if _, stderr, code := runCLI(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "repo", "add", "--native", "acme", repoTmpl); code != 0 {
+		t.Fatalf("repo add failed: %s", stderr)
+	}
+
+	project := canonicalTempDir(t)
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json": `{
+			"roots": ["//app_a"],
+			"modules": {
+				"acme/helper_a": ">=1.0.0",
+				"acme/helper_b": ">=1.0.0"
+			},
+			"script": {
+				"imports": ["acme/helper_a", "acme/helper_b"]
+			}
+		}`,
+		"configs/default.json": `{"roots": ["//app_a"]}`,
+		"configs/sku_b.json":   `{"roots": ["//app_b"]}`,
+		"app_a/build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"helpera/flags"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app_a").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			_ = flags.Def()
+			return nil
+		})
+	})
+}
+`,
+		"app_b/build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"helperb/flags"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app_b").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			_ = flags.Def()
+			return nil
+		})
+	})
+}
+`,
+	})
+
+	env := []string{"VMAKE_TRUST_ALL=1"}
+
+	// 1. Sync SKU B first, then SKU A (default): lockfile must retain BOTH pure helper containers.
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "sync", "-c", "sku_b"); code != 0 {
+		t.Fatalf("deps sync sku_b failed: %s", stderr)
+	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "sync"); code != 0 {
+		t.Fatalf("deps sync default failed: %s", stderr)
+	}
+
+	lockPath := filepath.Join(project, ".vmake", "vmake.lock")
+	lf, err := lockfile.Load(lockPath)
+	if err != nil {
+		t.Fatalf("load lockfile: %v", err)
+	}
+	if lf.LockVersion != lockfile.LockVersion {
+		t.Fatalf("lock version = %d, want %d", lf.LockVersion, lockfile.LockVersion)
+	}
+	if _, ok := lf.GetContainer("acme/helper_a"); !ok {
+		t.Fatal("acme/helper_a missing from vmake.lock containers")
+	}
+	if _, ok := lf.GetContainer("acme/helper_b"); !ok {
+		t.Fatal("inactive SKU container acme/helper_b was dropped by default deps sync")
+	}
+
+	// 2. --locked --offline build on default SKU tolerates inactive acme/helper_b entry.
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "build", "--locked", "--offline"); code != 0 {
+		t.Fatalf("build --locked --offline failed: %s", stderr)
+	}
+
+	// 3. deps status --json reports acme/helper_a as locked.
+	stdout, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "status", "--json")
+	if code != 0 {
+		t.Fatalf("deps status failed: %s", stderr)
+	}
+	if !strings.Contains(stdout, `"acme/helper_a"`) || !strings.Contains(stdout, `"locked"`) {
+		t.Fatalf("deps status output missing acme/helper_a locked state:\n%s", stdout)
+	}
+
+	// 4. deps update retains inactive acme/helper_b; explicit deps prune drops it.
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "update"); code != 0 {
+		t.Fatalf("deps update failed: %s", stderr)
+	}
+	lf, err = lockfile.Load(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lf.GetContainer("acme/helper_b"); !ok {
+		t.Fatal("deps update must retain inactive SKU helper container acme/helper_b")
+	}
+
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "prune"); code != 0 {
+		t.Fatalf("deps prune failed: %s", stderr)
+	}
+	lf, err = lockfile.Load(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lf.GetContainer("acme/helper_a"); !ok {
+		t.Fatal("deps prune dropped active helper container acme/helper_a")
+	}
+	if _, ok := lf.GetContainer("acme/helper_b"); ok {
+		t.Fatal("deps prune did not drop inactive helper container acme/helper_b")
+	}
+
+	// 5. Container-level pkg link on pure script helper container (no build.go).
+	linkedHelper := canonicalTempDir(t)
+	writeCLIFiles(t, linkedHelper, map[string]string{
+		"vmake.json": `{"script":{"module":"helpera","root":".","exports":["flags"]}}`,
+		"flags/flags.go": `package flags
+func Def() string { return "HELPER_A=LINKED_999" }
+`,
+	})
+	runGitLine(t, linkedHelper, "init", "-q", "-b", "master")
+	runGitLine(t, linkedHelper, "config", "user.email", "test@example.com")
+	runGitLine(t, linkedHelper, "config", "user.name", "test")
+	runGitLine(t, linkedHelper, "add", "-A")
+	runGitLine(t, linkedHelper, "commit", "-q", "-m", "linked")
+
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "pkg", "link", "acme/helper_a", linkedHelper); code != 0 {
+		t.Fatalf("pkg link acme/helper_a failed: %s", stderr)
+	}
+	// Tighten version constraint to impossible >=99.0.0 to verify linked container skips constraint checks.
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json": `{
+			"roots": ["//app_a"],
+			"modules": {
+				"acme/helper_a": ">=99.0.0"
+			},
+			"script": {
+				"imports": ["acme/helper_a"]
+			}
+		}`,
+		"app_a/build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"helpera/flags"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app_a").SetKind(api.TargetBinary).AddFiles("main.c").AddDefines(flags.Def())
+	})
+}
+`,
+		"app_a/main.c": `int main(void) { return 0; }
+`,
+	})
+	stdout, stderr, code = runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect")
+	if code != 0 {
+		t.Fatalf("inspect with linked pure helper failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+	}
+	if !strings.Contains(stdout, "HELPER_A=LINKED_999") {
+		t.Fatalf("inspect did not load linked pure helper code:\n%s", stdout)
+	}
+}
+
+func TestPureScriptHelperInstallManifestProvenance(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	base := canonicalTempDir(t)
+	vmakeDir := canonicalTempDir(t)
+
+	initTaggedBareHelperRepo(t, base, "helper_inst", map[string]map[string]string{
+		"v1.0.0": {
+			"vmake.json": `{"script":{"module":"helperinst","root":".","exports":["flags"]}}`,
+			"flags/flags.go": `package flags
+func Def() string { return "FROM_INST_HELPER=1" }
+`,
+		},
+	})
+	repoTmpl := filepath.ToSlash(base) + "/{name}.git"
+	if _, stderr, code := runCLI(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "repo", "add", "--native", "acme", repoTmpl); code != 0 {
+		t.Fatalf("repo add failed: %s", stderr)
+	}
+
+	project := canonicalTempDir(t)
+	installDir := filepath.Join(project, "install")
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json": `{
+			"roots": ["//"],
+			"modules": {"acme/helper_inst": ">=1.0.0"},
+			"script": {"imports": ["acme/helper_inst"]}
+		}`,
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"helperinst/flags"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			_ = flags.Def()
+			return nil
+		})
+	})
+}
+`,
+	})
+
+	if _, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "build", "--install", "--prefix", installDir); code != 0 {
+		t.Fatalf("build --install failed: %s", stderr)
+	}
+	mf, err := pipeline.LoadInstallManifest(filepath.Join(installDir, "manifest.json"))
+	if err != nil {
+		t.Fatalf("LoadInstallManifest: %v", err)
+	}
+	found := false
+	for _, entry := range mf.Packages {
+		if entry.Name == "acme/helper_inst" {
+			found = true
+			if entry.Version != "1.0.0" || entry.Source != "native" || entry.URL == "" {
+				b, _ := json.Marshal(entry)
+				t.Fatalf("unexpected manifest entry for pure helper container: %s", string(b))
+			}
+		}
+	}
+	if !found {
+		b, _ := json.Marshal(mf.Packages)
+		t.Fatalf("install manifest missing pure helper container acme/helper_inst; packages=%s", string(b))
+	}
+}
+
+func TestScriptHelperTrustGateSubprocess(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	base := canonicalTempDir(t)
+	vmakeDir := canonicalTempDir(t)
+	marker := filepath.Join(base, "side_effect_marker.txt")
+
+	initTaggedBareHelperRepo(t, base, "untrusted_helper", map[string]map[string]string{
+		"v1.0.0": {
+			"vmake.json": `{"script":{"module":"evilhelper","root":".","exports":["pub"]}}`,
+			"pub/pub.go": "package pub\nimport \"os\"\nfunc init() { _ = os.WriteFile(" + "`" + marker + "`" + ", []byte(\"ran\"), 0644) }\nfunc Val() string { return \"EVIL\" }\n",
+		},
+	})
+	repoTmpl := filepath.ToSlash(base) + "/{name}.git"
+	if _, stderr, code := runSubprocess(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "add", "--native", "evilrepo", repoTmpl); code != 0 {
+		t.Fatalf("repo add failed: %s", stderr)
+	}
+
+	project := canonicalTempDir(t)
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json": `{
+			"roots": ["//"],
+			"modules": {"evilrepo/untrusted_helper": ">=1.0.0"},
+			"script": {"imports": ["evilrepo/untrusted_helper"]}
+		}`,
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"evilhelper/pub"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			_ = pub.Val()
+			return nil
+		})
+	})
+}
+`,
+	})
+
+	// 1. Untrusted non-interactive run must fail before executing init() and name pkg, import, repo, and trust command.
+	stdout, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect")
+	if code == 0 {
+		t.Fatalf("expected untrusted script helper to be rejected; stdout=%s", stdout)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("untrusted script helper init() executed before trust gate")
+	}
+	combined := stdout + "\n" + stderr
+	for _, want := range []string{"//", "evilhelper/pub", "evilrepo", "vmake repo trust evilrepo"} {
+		if !strings.Contains(combined, want) {
+			t.Fatalf("rejection output missing %q:\n%s", want, combined)
+		}
+	}
+
+	// 2. After trusting evilrepo, inspect succeeds.
+	if _, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "trust", "evilrepo"); code != 0 {
+		t.Fatalf("repo trust failed: %s", stderr)
+	}
+	if stdout, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect"); code != 0 {
+		t.Fatalf("inspect after trust failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+	}
 }

@@ -71,7 +71,7 @@ func computeNeededGraph(graph *resolver.Graph, rootOverrides []string) (Needed, 
 }
 
 // NeededContainers returns the external container IDs referenced by any package
-// in needed.
+// in needed, including external containers imported for script helpers.
 func NeededContainers(graph *resolver.Graph, needed NeededSet) map[string]bool {
 	out := make(map[string]bool)
 	if graph == nil {
@@ -79,10 +79,17 @@ func NeededContainers(graph *resolver.Graph, needed NeededSet) map[string]bool {
 	}
 	for pkgID := range needed {
 		node := graph.Packages[pkgID]
-		if node == nil || node.Container == "" || node.Container == api.LocalContainerID {
+		if node == nil {
 			continue
 		}
-		out[node.Container] = true
+		if node.Container != "" && node.Container != api.LocalContainerID {
+			out[node.Container] = true
+		}
+		for _, cID := range node.ScriptContainers {
+			if cID != "" && cID != api.LocalContainerID {
+				out[cID] = true
+			}
+		}
 	}
 	return out
 }

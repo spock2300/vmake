@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/repo"
 )
 
@@ -252,4 +253,153 @@ func TestResolveScriptHelperConstraintRestartCap(t *testing.T) {
 	if maxConstraintRestarts <= 0 {
 		t.Fatalf("maxConstraintRestarts = %d, want positive cap", maxConstraintRestarts)
 	}
+}
+
+func TestResolveScriptHelperRecordsScriptContainersAndTrustRules(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	base := canonicalTempDir(t)
+
+	// Remote C: pure helper
+	sdkCWork := filepath.Join(base, "work-sdkc")
+	writeProjectFiles(t, sdkCWork, map[string]string{
+		"vmake.json": `{"script": {"module": "sdkc", "root": ".", "exports": ["."]}}`,
+		"root.go":    "package sdkc\nfunc Tag() string { return \"C\" }\n",
+	})
+	initBareTaggedRepo(t, sdkCWork, filepath.Join(base, "sdkc.git"), "v1.0.0")
+
+	// Remote B: imports remote C and also has an embedded remote-declared path container D
+	sdkBWork := filepath.Join(base, "work-sdkb")
+	writeProjectFiles(t, sdkBWork, map[string]string{
+		"vmake.json": `{
+			"modules": {
+				"testnative/sdkc": ">=1.0.0",
+				"testnative/subd": {"path": "./subd"}
+			},
+			"script": {
+				"module": "sdkb",
+				"root": ".",
+				"exports": ["pub"],
+				"imports": ["testnative/sdkc", "testnative/subd"]
+			}
+		}`,
+		"subd/vmake.json": `{"script": {"module": "subd", "root": ".", "exports": ["."]}}`,
+		"subd/d.go":       "package subd\nfunc Tag() string { return \"D\" }\n",
+		"pub/pub.go":      "package pub\nimport (\n\t\"sdkc\"\n\t\"subd\"\n)\nfunc Tag() string { return sdkc.Tag() + subd.Tag() }\n",
+	})
+	initBareTaggedRepo(t, sdkBWork, filepath.Join(base, "sdkb.git"), "v1.0.0")
+
+	// Local path helper L (directly declared by local root -> no trust required)
+	localHelperDir := filepath.Join(base, "local-helper")
+	writeProjectFiles(t, localHelperDir, map[string]string{
+		"vmake.json": `{"script": {"module": "lochelper", "root": ".", "exports": ["."]}}`,
+		"l.go":       "package lochelper\nfunc Tag() string { return \"L\" }\n",
+	})
+
+	t.Run("records direct and transitive imported script containers on PackageNode", func(t *testing.T) {
+		r := newScriptHelperTestResolver(t, base)
+		var checked []string
+		r.SetTrustChecker(func(src buildscript.Source) error {
+			checked = append(checked, src.Container)
+			return nil
+		})
+
+		project := canonicalTempDir(t)
+		relLocal, err := filepath.Rel(project, localHelperDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeProjectFiles(t, project, map[string]string{
+			"vmake.json": `{
+				"roots": ["//"],
+				"modules": {
+					"testnative/sdkb": ">=1.0.0",
+					"local/helper": {"path": "` + filepath.ToSlash(relLocal) + `"}
+				},
+				"script": {"imports": ["testnative/sdkb", "local/helper"]}
+			}`,
+			"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"sdkb/pub"
+	"lochelper"
+)
+func Main(p *api.Package) {
+	_ = pub.Tag()
+	_ = lochelper.Tag()
+}
+`,
+		})
+
+		if err := r.ResolveProject(project, nil); err != nil {
+			t.Fatalf("ResolveProject failed: %v", err)
+		}
+		node := r.Graph().Packages["//"]
+		if node == nil {
+			t.Fatal("missing root package node")
+		}
+		want := []string{"local/helper", "testnative/sdkb", "testnative/sdkc", "testnative/subd"}
+		if len(node.ScriptContainers) != len(want) {
+			t.Fatalf("ScriptContainers = %v, want %v", node.ScriptContainers, want)
+		}
+		for i := range want {
+			if node.ScriptContainers[i] != want[i] {
+				t.Fatalf("ScriptContainers = %v, want %v", node.ScriptContainers, want)
+			}
+		}
+		// Trust checker must have checked sdkb, sdkc, subd, and NOT local/helper.
+		checkedSet := make(map[string]bool)
+		for _, c := range checked {
+			checkedSet[c] = true
+		}
+		for _, must := range []string{"testnative/sdkb", "testnative/sdkc", "testnative/subd"} {
+			if !checkedSet[must] {
+				t.Fatalf("trust checker did not check %s (checked=%v)", must, checked)
+			}
+		}
+		if checkedSet["local/helper"] {
+			t.Fatalf("local root path container must not require trust (checked=%v)", checked)
+		}
+	})
+
+	t.Run("linked pure script helper container bypasses trust", func(t *testing.T) {
+		linkedDir := canonicalTempDir(t)
+		writeProjectFiles(t, linkedDir, map[string]string{
+			"vmake.json": `{"script": {"module": "linkedhelper", "root": ".", "exports": ["."]}}`,
+			"h.go":       "package linkedhelper\nfunc Tag() string { return \"LINKED\" }\n",
+		})
+		gitCmd(t, linkedDir, "init", "-q", "-b", "master")
+		gitCmd(t, linkedDir, "config", "user.email", "test@example.com")
+		gitCmd(t, linkedDir, "config", "user.name", "test")
+		gitCmd(t, linkedDir, "add", "-A")
+		gitCmd(t, linkedDir, "commit", "-q", "-m", "init")
+
+		r := newScriptHelperTestResolver(t, base)
+		r.SetSourceLinks(map[string]string{"testnative/linked": linkedDir})
+		r.SetTrustChecker(func(src buildscript.Source) error {
+			t.Fatalf("trust checker must not be called for linked container %s", src.Container)
+			return nil
+		})
+
+		project := canonicalTempDir(t)
+		writeProjectFiles(t, project, map[string]string{
+			"vmake.json": `{
+				"roots": ["//"],
+				"modules": {"testnative/linked": ">=9.9.9"},
+				"script": {"imports": ["testnative/linked"]}
+			}`,
+			"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"linkedhelper"
+)
+func Main(p *api.Package) { _ = linkedhelper.Tag() }
+`,
+		})
+
+		if err := r.ResolveProject(project, nil); err != nil {
+			t.Fatalf("ResolveProject failed for linked helper: %v", err)
+		}
+	})
 }

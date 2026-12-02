@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,11 +86,15 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 	var packages []InstallManifestEntry
 	gitCache := make(map[string]gitProvenance)
 	recordedContainers := make(map[string]bool)
+	builtPkgs := make(NeededSet)
 
 	for _, name := range ctx.DepGraph.Order {
 		node := ctx.DepGraph.Packages[name]
 		if node == nil {
 			continue
+		}
+		if result.PkgDirs[name] != nil || result.InstalledPkgs[name] != nil {
+			builtPkgs[name] = true
 		}
 		if node.IsLocal() {
 			dirs := result.PkgDirs[name]
@@ -136,33 +141,7 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 			if cID != "" && !recordedContainers[cID] {
 				recordedContainers[cID] = true
 				if c := ctx.DepGraph.Containers[cID]; c != nil {
-					entry := InstallManifestEntry{
-						Name:    cID,
-						Version: c.Version,
-						Source:  resolver.SourceKindNative.String(),
-						URL:     c.URL,
-					}
-					if c.IsLinked() {
-						entry.Version = resolver.LocalLinkVersion
-						entry.Linked = true
-						entry.LinkPath = c.Link.Path
-						entry.Ref = c.Link.Commit
-					} else if c.IsLocalPath() {
-						entry.Version = c.Version
-						entry.Ref = c.Commit
-						if rel, err := filepath.Rel(base, c.Dir); err == nil {
-							entry.Path = filepath.ToSlash(rel)
-						} else {
-							entry.Path = c.Dir
-						}
-					} else {
-						if ref, ok := c.Versions[c.Version]; ok && ref != "" {
-							entry.Ref = ref
-						} else if c.Commit != "" {
-							entry.Ref = c.Commit
-						}
-					}
-					packages = append(packages, entry)
+					packages = append(packages, manifestEntryForContainer(base, c))
 				}
 			}
 			// If this native member also has its own SetGit source, record it orthogonally.
@@ -226,6 +205,22 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		}
 		packages = append(packages, entry)
 	}
+	neededContainers := NeededContainers(ctx.DepGraph, builtPkgs)
+	extraIDs := make([]string, 0, len(neededContainers))
+	for cID := range neededContainers {
+		if !recordedContainers[cID] {
+			extraIDs = append(extraIDs, cID)
+		}
+	}
+	sort.Strings(extraIDs)
+	for _, cID := range extraIDs {
+		c := ctx.DepGraph.Containers[cID]
+		if c == nil || c.IsLocal() {
+			continue
+		}
+		recordedContainers[cID] = true
+		packages = append(packages, manifestEntryForContainer(base, c))
+	}
 	mf := InstallManifest{
 		VMake:        version.Version,
 		Toolchain:    result.TcName,
@@ -237,6 +232,36 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 	}
 	path := filepath.Join(effectivePrefix, "manifest.json")
 	return jsonio.Save(path, mf)
+}
+
+func manifestEntryForContainer(base string, c *resolver.ContainerNode) InstallManifestEntry {
+	entry := InstallManifestEntry{
+		Name:    c.ID,
+		Version: c.Version,
+		Source:  c.Kind.String(),
+		URL:     c.URL,
+	}
+	if c.IsLinked() {
+		entry.Version = resolver.LocalLinkVersion
+		entry.Linked = true
+		entry.LinkPath = c.Link.Path
+		entry.Ref = c.Link.Commit
+	} else if c.IsLocalPath() {
+		entry.Version = c.Version
+		entry.Ref = c.Commit
+		if rel, err := filepath.Rel(base, c.Dir); err == nil {
+			entry.Path = filepath.ToSlash(rel)
+		} else {
+			entry.Path = c.Dir
+		}
+	} else {
+		if ref, ok := c.Versions[c.Version]; ok && ref != "" {
+			entry.Ref = ref
+		} else if c.Commit != "" {
+			entry.Ref = c.Commit
+		}
+	}
+	return entry
 }
 
 // ImportManifestIntoLock pins remote container and SetGit source versions from
