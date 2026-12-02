@@ -15,7 +15,157 @@ func WhyQuery(ctx *RuntimeContext, g *UnifiedGraph, query string, allPaths bool)
 	if strings.Contains(query, ":") {
 		return WhyTarget(ctx, g, query, allPaths)
 	}
+	if ctx != nil && ctx.DepGraph != nil && ctx.DepGraph.Packages[query] == nil {
+		if c := ctx.DepGraph.Containers[query]; c != nil && !c.IsLocal() {
+			return WhyContainer(ctx, g, query, allPaths)
+		}
+	}
 	return WhyPackage(ctx, g, query, allPaths)
+}
+
+func WhyContainer(ctx *RuntimeContext, g *UnifiedGraph, containerID string, allPaths bool) *WhyResult {
+	res := &WhyResult{
+		Query: containerID,
+		Kind:  "container",
+	}
+	if ctx == nil || ctx.DepGraph == nil {
+		res.Reason = fmt.Sprintf("container %q not found in workspace", containerID)
+		return res
+	}
+	c := ctx.DepGraph.Containers[containerID]
+	if c == nil || c.IsLocal() {
+		res.Reason = fmt.Sprintf("container %q not found in workspace", containerID)
+		return res
+	}
+	res.Exists = true
+	neededContainers := NeededContainers(ctx.DepGraph, g.Needed)
+	if !neededContainers[containerID] {
+		res.Reason = fmt.Sprintf("container %q is resolved in workspace but not needed by active root(s): %s", containerID, strings.Join(g.Roots, ", "))
+		return res
+	}
+	res.Needed = true
+
+	// Build a combined adjacency graph from active packages and container script.imports edges.
+	adj := make(map[string][]string, len(g.PackageDeps)+len(ctx.DepGraph.Containers))
+	viaLookup := make(map[[2]string][]string, len(g.PackageEdges))
+	addEdge := func(from, to, via string) {
+		if from == "" || to == "" || from == to {
+			return
+		}
+		if !slices.Contains(adj[from], to) {
+			adj[from] = append(adj[from], to)
+		}
+		if via != "" {
+			key := [2]string{from, to}
+			if !slices.Contains(viaLookup[key], via) {
+				viaLookup[key] = append(viaLookup[key], via)
+			}
+		}
+	}
+
+	for _, pe := range g.PackageEdges {
+		if !g.Needed[pe.From] || !g.Needed[pe.To] {
+			continue
+		}
+		if !slices.Contains(adj[pe.From], pe.To) {
+			adj[pe.From] = append(adj[pe.From], pe.To)
+		}
+		key := [2]string{pe.From, pe.To}
+		for _, v := range pe.Via {
+			if !slices.Contains(viaLookup[key], v) {
+				viaLookup[key] = append(viaLookup[key], v)
+			}
+		}
+	}
+
+	// Add package -> container edges for packages belonging to the target container
+	// and for direct script.imports from a package's container.
+	pkgNames := make([]string, 0, len(ctx.DepGraph.Packages))
+	for name := range ctx.DepGraph.Packages {
+		if g.Needed[name] {
+			pkgNames = append(pkgNames, name)
+		}
+	}
+	sort.Strings(pkgNames)
+	for _, name := range pkgNames {
+		node := ctx.DepGraph.Packages[name]
+		if node == nil {
+			continue
+		}
+		if node.Container == containerID {
+			addEdge(name, containerID, fmt.Sprintf("package %s in container %s", name, containerID))
+		}
+		if len(node.ScriptContainers) == 0 {
+			continue
+		}
+		pkgContainer := ctx.DepGraph.Containers[node.Container]
+		directImports := map[string]bool{}
+		if pkgContainer != nil && pkgContainer.Manifest != nil {
+			for _, imp := range pkgContainer.Manifest.ScriptImports() {
+				directImports[imp] = true
+			}
+		}
+		for _, scID := range node.ScriptContainers {
+			if directImports[scID] || len(directImports) == 0 {
+				addEdge(name, scID, fmt.Sprintf("script.imports (%s -> %s)", name, scID))
+			}
+		}
+	}
+
+	// Add container -> container edges along declared script.imports.
+	containerIDs := make([]string, 0, len(ctx.DepGraph.Containers))
+	for cid := range ctx.DepGraph.Containers {
+		containerIDs = append(containerIDs, cid)
+	}
+	sort.Strings(containerIDs)
+	for _, cid := range containerIDs {
+		cn := ctx.DepGraph.Containers[cid]
+		if cn == nil || cn.IsLocal() || cn.Manifest == nil {
+			continue
+		}
+		for _, imp := range cn.Manifest.ScriptImports() {
+			if ctx.DepGraph.Containers[imp] != nil {
+				addEdge(cid, imp, fmt.Sprintf("script.imports (%s -> %s)", cid, imp))
+			}
+		}
+	}
+
+	for k := range adj {
+		sort.Strings(adj[k])
+	}
+
+	paths := findGraphPaths(g.Roots, containerID, adj, allPaths)
+	if len(paths) == 0 {
+		// Fallback: link any needed package that directly records containerID in ScriptContainers.
+		for _, name := range pkgNames {
+			node := ctx.DepGraph.Packages[name]
+			if node != nil && slices.Contains(node.ScriptContainers, containerID) {
+				addEdge(name, containerID, fmt.Sprintf("script.imports (%s -> %s)", name, containerID))
+			}
+		}
+		for k := range adj {
+			sort.Strings(adj[k])
+		}
+		paths = findGraphPaths(g.Roots, containerID, adj, allPaths)
+	}
+	if len(paths) == 0 {
+		res.Paths = [][]string{{containerID}}
+		res.Reason = "needed external container"
+		return res
+	}
+	res.Paths = paths
+	for _, p := range paths {
+		steps := make([]WhyStep, 0, len(p)-1)
+		for i := 0; i+1 < len(p); i++ {
+			steps = append(steps, WhyStep{
+				From: p[i],
+				To:   p[i+1],
+				Via:  viaLookup[[2]string{p[i], p[i+1]}],
+			})
+		}
+		res.Steps = append(res.Steps, steps)
+	}
+	return res
 }
 
 func WhyPackage(ctx *RuntimeContext, g *UnifiedGraph, targetPkg string, allPaths bool) *WhyResult {

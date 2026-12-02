@@ -1996,3 +1996,195 @@ func Main(p *api.Package) {
 		t.Errorf("optionDefs[tune] = %+v, want Advanced=true Internal=false", tuneDef)
 	}
 }
+
+func TestInspectAdditiveFieldsContainersHostAndTargets(t *testing.T) {
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "proj")
+	vmakeDir := canonicalTempDir(t)
+
+	writeCLIFiles(t, project, map[string]string{
+		"mods/purehelper/vmake.json": `{
+			"script": {
+				"module": "purehelper",
+				"root": ".",
+				"exports": ["lib"]
+			}
+		}`,
+		"mods/purehelper/lib/lib.go": `package lib
+func Tag() string { return "PURE" }
+`,
+		"mods/dualmod/vmake.json": `{
+			"script": {
+				"module": "dualmod",
+				"root": ".",
+				"exports": ["helper"]
+			},
+			"exports": {
+				"core": "//core"
+			}
+		}`,
+		"mods/dualmod/helper/helper.go": `package helper
+func Suffix() string { return "DUAL" }
+`,
+		"mods/dualmod/core/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("core").SetKind(api.TargetStatic).AddFiles("core.c")
+	})
+}
+`,
+		"mods/dualmod/core/core.c": `int core_fn(void) { return 1; }
+`,
+		"vmake.json": `{
+			"roots": ["//"],
+			"modules": {
+				"acme/purehelper": {"path": "./mods/purehelper"},
+				"acme/dualmod": {"path": "./mods/dualmod"}
+			},
+			"script": {
+				"module": "projmod",
+				"imports": ["acme/purehelper", "acme/dualmod"]
+			}
+		}`,
+		"tool/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := p.BuildPath(api.HostExeName("packer"))
+		ctx.Target("packer").
+			SetKind(api.TargetVoid).
+			AddNamedOutput("exe", out)
+	})
+}
+`,
+		"src/main.c": `int main(void) { return 0; }
+`,
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"purehelper/lib"
+	"dualmod/helper"
+)
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//tool", "acme/dualmod/core")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("fw").
+			SetKind(api.TargetBinary).
+			AddFiles("src/main.c").
+			AddDeps("acme/dualmod/core:core")
+
+		pkgOut := p.BuildPath("out", "fw.pkg")
+		metaOut := p.BuildPath("out", "fw.meta")
+		pack := ctx.Target("pack").
+			SetKind(api.TargetVoid).
+			SetInstall(true).
+			SetInstallDir("artifacts").
+			AddNamedOutput("pkg", pkgOut).
+			AddNamedOutput("meta", metaOut).
+			AddActionInput("tag", lib.Tag()+"_"+helper.Suffix()).
+			AddActionInput("signed", true)
+		toolPath := pack.UseTargetOutput("//tool:packer", "exe")
+		fwPath := pack.UseTargetOutput("fw")
+		pack.AddActionInput("tool", toolPath)
+		pack.AddActionInput("fw", fwPath)
+	})
+}
+`,
+	})
+
+	stdout, stderr, code := runInspectCommandWithState(t, project, vmakeDir, "inspect")
+	if code != 0 || stderr != "" {
+		t.Fatalf("inspect failed (code=%d) stderr=%q\n%s", code, stderr, stdout)
+	}
+	env := decodeInspectEnvelope(t, stdout)
+	if env.SchemaVersion != 1 {
+		t.Fatalf("schemaVersion = %d, want 1", env.SchemaVersion)
+	}
+	data := env.Data
+	if data == nil {
+		t.Fatal("nil inspect data")
+	}
+
+	// Verify containers[].scriptModule and usages
+	containersByID := make(map[string]inspectContainer, len(data.Containers))
+	for _, c := range data.Containers {
+		containersByID[c.ID] = c
+	}
+	if c, ok := containersByID["acme/purehelper"]; !ok {
+		t.Fatalf("missing container acme/purehelper in %+v", data.Containers)
+	} else {
+		if c.ScriptModule != "purehelper" {
+			t.Errorf("acme/purehelper scriptModule = %q, want purehelper", c.ScriptModule)
+		}
+		if !slices.Equal(c.Usages, []string{"scripts"}) {
+			t.Errorf("acme/purehelper usages = %v, want [scripts]", c.Usages)
+		}
+	}
+	if c, ok := containersByID["acme/dualmod"]; !ok {
+		t.Fatalf("missing container acme/dualmod in %+v", data.Containers)
+	} else {
+		if c.ScriptModule != "dualmod" {
+			t.Errorf("acme/dualmod scriptModule = %q, want dualmod", c.ScriptModule)
+		}
+		if !slices.Equal(c.Usages, []string{"packages", "scripts"}) {
+			t.Errorf("acme/dualmod usages = %v, want [packages scripts]", c.Usages)
+		}
+	}
+	if c, ok := containersByID["//"]; !ok {
+		t.Fatalf("missing container // in %+v", data.Containers)
+	} else {
+		if c.ScriptModule != "projmod" {
+			t.Errorf("// scriptModule = %q, want projmod", c.ScriptModule)
+		}
+		if !slices.Equal(c.Usages, []string{"packages"}) {
+			t.Errorf("// usages = %v, want [packages]", c.Usages)
+		}
+	}
+
+	// Verify host package fields
+	toolPkg := inspectPackageNamed(t, data, "//tool")
+	if !toolPkg.Host {
+		t.Errorf("//tool host = false, want true")
+	}
+	if toolPkg.Toolchain != "host" {
+		t.Errorf("//tool toolchain = %q, want host", toolPkg.Toolchain)
+	}
+	if toolPkg.Platform == nil || toolPkg.Platform.TargetOS != runtime.GOOS || toolPkg.Platform.TargetTriple != "" {
+		t.Errorf("//tool platform = %+v, want TargetOS=%s TargetTriple=\"\"", toolPkg.Platform, runtime.GOOS)
+	}
+	rootPkg := inspectPackageNamed(t, data, "//")
+	if rootPkg.Host {
+		t.Errorf("// host = true, want false")
+	}
+
+	// Verify target namedOutputs, actionInputs, installPaths, and dry-run tokens
+	pack := inspectTargetNamed(t, rootPkg, "pack")
+	if len(pack.Outputs) != 2 {
+		t.Errorf("pack.Outputs = %v, want 2 outputs", pack.Outputs)
+	}
+	if pack.NamedOutputs["pkg"] == "" || pack.NamedOutputs["meta"] == "" {
+		t.Errorf("pack.NamedOutputs = %+v, want pkg and meta", pack.NamedOutputs)
+	}
+	if pack.ActionInputs["tag"] != "PURE_DUAL" || pack.ActionInputs["signed"] != true {
+		t.Errorf("pack.ActionInputs = %+v", pack.ActionInputs)
+	}
+	if pack.ActionInputs["tool"] != "$target_output(//tool:packer#exe)" {
+		t.Errorf("pack.ActionInputs[tool] = %v, want $target_output(//tool:packer#exe)", pack.ActionInputs["tool"])
+	}
+	if pack.ActionInputs["fw"] != "$target_output(//:fw)" {
+		t.Errorf("pack.ActionInputs[fw] = %v, want $target_output(//:fw)", pack.ActionInputs["fw"])
+	}
+	if !slices.Contains(pack.Inputs, "$target_output(//tool:packer#exe)") || !slices.Contains(pack.Inputs, "$target_output(//:fw)") {
+		t.Errorf("pack.Inputs = %v, expected $target_output tokens", pack.Inputs)
+	}
+	wantInstallPaths := []string{"artifacts/fw.meta", "artifacts/fw.pkg"}
+	if !slices.Equal(pack.InstallPaths, wantInstallPaths) {
+		t.Errorf("pack.InstallPaths = %v, want %v", pack.InstallPaths, wantInstallPaths)
+	}
+}

@@ -419,3 +419,233 @@ func Main(p *api.Package) {
 		t.Fatalf("expected config check --all to catch stale option and unreachable entry: %v\n%s", badErr, badOut)
 	}
 }
+
+func TestConfigCheckAndDepsCheckFourViolationClasses(t *testing.T) {
+	t.Run("class 1: host package invalid config (target_os, target_triple, cross toolchain)", func(t *testing.T) {
+		root := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		registerFakeHostToolchain(t, "t18-cross-arm", "none", "arm-none-eabi")
+
+		writeCLIFiles(t, root, map[string]string{
+			"vmake.json": `{"roots": ["//"]}`,
+			"tool/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("tool").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//tool")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).AddDeps("//tool:tool")
+	})
+}
+`,
+			"configs/ok.json": `{"version":"1"}`,
+			"configs/bad_os.json": `{
+				"version": "1",
+				"entries": {"//tool": {"options": {"target_os": "none"}}}
+			}`,
+			"configs/bad_triple.json": `{
+				"version": "1",
+				"entries": {"//tool": {"options": {"target_triple": "arm-none-eabi"}}}
+			}`,
+			"configs/bad_tc.json": `{
+				"version": "1",
+				"entries": {"//tool": {"options": {"toolchain": "t18-cross-arm"}}}
+			}`,
+		})
+
+		stdout, stderr, code := runCLI(t, root, state, nil, "config", "check", "--all")
+		if code == 0 {
+			t.Fatalf("expected config check --all to fail, got code=0\nstdout=%s\nstderr=%s", stdout, stderr)
+		}
+		if !strings.Contains(stdout, "OK   configs/ok.json") {
+			t.Errorf("expected ok.json to pass:\n%s", stdout)
+		}
+		for _, name := range []string{"configs/bad_os.json", "configs/bad_triple.json", "configs/bad_tc.json"} {
+			if !strings.Contains(stdout, "FAIL "+name) {
+				t.Errorf("expected FAIL %s:\n%s", name, stdout)
+			}
+		}
+	})
+
+	t.Run("class 2: host package reverse dependency on target package", func(t *testing.T) {
+		root := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, root, map[string]string{
+			"vmake.json": `{"roots": ["//"]}`,
+			"targetlib/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("tlib").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"hosttool/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//targetlib")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("htool").SetKind(api.TargetVoid).AddDeps("//targetlib:tlib")
+	})
+}
+`,
+			"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//hosttool")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).AddDeps("//hosttool:htool")
+	})
+}
+`,
+		})
+
+		cfgOut, cfgErr, cfgCode := runCLI(t, root, state, nil, "config", "check")
+		if cfgCode == 0 {
+			t.Fatalf("expected config check to fail on host->target dep, got code=0\nstdout=%s\nstderr=%s", cfgOut, cfgErr)
+		}
+		if !strings.Contains(cfgOut+cfgErr, "host package") || !strings.Contains(cfgOut+cfgErr, "//targetlib") {
+			t.Errorf("config check missing host->target diagnostic:\nstdout=%s\nstderr=%s", cfgOut, cfgErr)
+		}
+
+		depsOut, depsErr, depsCode := runCLI(t, root, state, nil, "deps", "check", "--json")
+		if depsCode == 0 {
+			t.Fatalf("expected deps check --json to fail on host->target dep, got code=0\nstdout=%s\nstderr=%s", depsOut, depsErr)
+		}
+		var report depsCheckEnvelope
+		if err := json.Unmarshal([]byte(depsOut), &report); err != nil {
+			t.Fatalf("unmarshal deps check json: %v\n%s", err, depsOut)
+		}
+		foundHostIssue := false
+		for _, iss := range report.Issues {
+			if iss.Kind == "host-dependency" {
+				foundHostIssue = true
+			}
+		}
+		if !foundHostIssue {
+			t.Errorf("deps check issues missing kind=host-dependency: %+v", report.Issues)
+		}
+	})
+
+	t.Run("class 3: cross-container script helper private import violation", func(t *testing.T) {
+		root := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, root, map[string]string{
+			"mods/sdk/vmake.json": `{
+				"script": {
+					"module": "sdkmod",
+					"root": ".",
+					"exports": ["pub"]
+				}
+			}`,
+			"mods/sdk/pub/pub.go": `package pub
+func Ok() string { return "ok" }
+`,
+			"mods/sdk/priv/priv.go": `package priv
+func Secret() string { return "secret" }
+`,
+			"vmake.json": `{
+				"roots": ["//"],
+				"modules": {
+					"acme/sdk": {"path": "./mods/sdk"}
+				},
+				"script": {
+					"imports": ["acme/sdk"]
+				}
+			}`,
+			"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"sdkmod/priv"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).AddActionInput("s", priv.Secret())
+	})
+}
+`,
+		})
+
+		cfgOut, cfgErr, cfgCode := runCLI(t, root, state, nil, "config", "check")
+		if cfgCode == 0 {
+			t.Fatalf("expected config check to fail on private script import, got code=0\nstdout=%s", cfgOut)
+		}
+		if !strings.Contains(cfgOut+cfgErr, "not exported") {
+			t.Errorf("config check missing script export error:\nstdout=%s\nstderr=%s", cfgOut, cfgErr)
+		}
+
+		depsOut, depsErr, depsCode := runCLI(t, root, state, nil, "deps", "check", "--json")
+		if depsCode == 0 {
+			t.Fatalf("expected deps check to fail on private script import, got code=0\nstdout=%s", depsOut)
+		}
+		if !strings.Contains(depsOut+depsErr, "not exported") {
+			t.Errorf("deps check missing script export error:\nstdout=%s\nstderr=%s", depsOut, depsErr)
+		}
+	})
+
+	t.Run("class 4: TargetOutput / UseTargetOutput violation", func(t *testing.T) {
+		root := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, root, map[string]string{
+			"vmake.json": `{"roots": ["//"]}`,
+			"dep/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("gen").
+			SetKind(api.TargetVoid).
+			AddNamedOutput("a", p.BuildPath("a.txt")).
+			AddNamedOutput("b", p.BuildPath("b.txt"))
+	})
+}
+`,
+			"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//dep")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		t := ctx.Target("pack").SetKind(api.TargetVoid)
+		_ = t.UseTargetOutput("//dep:gen", "nonexistent")
+	})
+}
+`,
+		})
+
+		cfgOut, cfgErr, cfgCode := runCLI(t, root, state, nil, "config", "check")
+		if cfgCode == 0 {
+			t.Fatalf("expected config check to fail on invalid TargetOutput, got code=0\nstdout=%s", cfgOut)
+		}
+		if !strings.Contains(cfgOut+cfgErr, "nonexistent") {
+			t.Errorf("config check missing TargetOutput error:\nstdout=%s\nstderr=%s", cfgOut, cfgErr)
+		}
+
+		depsOut, depsErr, depsCode := runCLI(t, root, state, nil, "deps", "check", "--json")
+		if depsCode == 0 {
+			t.Fatalf("expected deps check to fail on invalid TargetOutput, got code=0\nstdout=%s", depsOut)
+		}
+		if !strings.Contains(depsOut+depsErr, "nonexistent") {
+			t.Errorf("deps check missing TargetOutput error:\nstdout=%s\nstderr=%s", depsOut, depsErr)
+		}
+	})
+}

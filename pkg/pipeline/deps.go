@@ -103,6 +103,7 @@ type DepPackageStatus struct {
 	Version      string   `json:"version"`
 	Commit       string   `json:"commit"`
 	Constraints  []string `json:"constraints"`
+	Usages       []string `json:"usages,omitempty"`
 	Pinned       string   `json:"pinned,omitempty"`
 	Linked       string   `json:"linked,omitempty"`
 	Dirty        bool     `json:"dirty"`
@@ -128,6 +129,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 	lockExists := statErr == nil
 	sourceMgr := repo.NewSourceManager(ctx.Paths.DepsDir, ctx.Paths.CacheDir).WithSession(ctx.Locks).WithContext(ctx.Context)
 	neededContainers := NeededContainers(ctx.DepGraph, needed)
+	usagesByContainer := containerUsages(ctx.DepGraph, needed)
 
 	seenContainers := make(map[string]bool)
 	seenSources := make(map[string]bool)
@@ -168,6 +170,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 				Version:      c.Version,
 				Commit:       c.Commit,
 				Constraints:  constraints,
+				Usages:       usagesByContainer[id],
 				Linked:       c.Dir,
 				Dirty:        repo.IsDirtyContext(ctx.Context, c.Dir),
 				Materialized: true,
@@ -188,6 +191,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 				Version:      resolver.LocalLinkVersion,
 				Commit:       commit,
 				Constraints:  constraints,
+				Usages:       usagesByContainer[id],
 				Pinned:       pinned,
 				Linked:       linked,
 				Dirty:        repo.IsDirtyContext(ctx.Context, linked),
@@ -230,6 +234,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 				Version:      "",
 				Commit:       commit,
 				Constraints:  constraints,
+				Usages:       usagesByContainer[id],
 				Materialized: true,
 				Cached:       false,
 				State:        state,
@@ -282,6 +287,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			Version:      version,
 			Commit:       commit,
 			Constraints:  constraints,
+			Usages:       usagesByContainer[id],
 			Pinned:       pinned,
 			Dirty:        dirty,
 			Materialized: materialized,

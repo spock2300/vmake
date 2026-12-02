@@ -91,15 +91,17 @@ type inspectOptionDef struct {
 }
 
 type inspectContainer struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Repo     string `json:"repo,omitempty"`
-	Version  string `json:"version,omitempty"`
-	Commit   string `json:"commit,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Dir      string `json:"dir,omitempty"`
-	Linked   bool   `json:"linked,omitempty"`
-	LinkPath string `json:"linkPath,omitempty"`
+	ID           string   `json:"id"`
+	Kind         string   `json:"kind"`
+	Repo         string   `json:"repo,omitempty"`
+	Version      string   `json:"version,omitempty"`
+	Commit       string   `json:"commit,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	Dir          string   `json:"dir,omitempty"`
+	Linked       bool     `json:"linked,omitempty"`
+	LinkPath     string   `json:"linkPath,omitempty"`
+	ScriptModule string   `json:"scriptModule,omitempty"`
+	Usages       []string `json:"usages,omitempty"`
 }
 
 type inspectPackage struct {
@@ -120,6 +122,7 @@ type inspectPackage struct {
 	BuildDir      string                      `json:"buildDir,omitempty"`
 	BuildKey      string                      `json:"buildKey,omitempty"`
 	Needed        bool                        `json:"needed"`
+	Host          bool                        `json:"host,omitempty"`
 	Description   string                      `json:"description,omitempty"`
 	Toolchain     string                      `json:"toolchain,omitempty"`
 	Platform      *inspectPlatform            `json:"platform,omitempty"`
@@ -156,14 +159,17 @@ type inspectTarget struct {
 	Deps              []string         `json:"deps,omitempty"`
 	LinkerScript      string           `json:"linkerScript,omitempty"`
 	KeepGlobalSymbols string           `json:"keepGlobalSymbols,omitempty"`
-	Inputs            []string         `json:"inputs,omitempty"`
-	Outputs           []string         `json:"outputs,omitempty"`
-	PostLinkOutputs   []string         `json:"postLinkOutputs,omitempty"`
-	Output            string           `json:"output,omitempty"`
-	InstallDir        string           `json:"installDir,omitempty"`
-	NoInstall         bool             `json:"noInstall,omitempty"`
-	Installs          []inspectInstall `json:"installs,omitempty"`
-	InstallPath       string           `json:"installPath,omitempty"`
+	Inputs            []string          `json:"inputs,omitempty"`
+	Outputs           []string          `json:"outputs,omitempty"`
+	NamedOutputs      map[string]string `json:"namedOutputs,omitempty"`
+	ActionInputs      map[string]any    `json:"actionInputs,omitempty"`
+	PostLinkOutputs   []string          `json:"postLinkOutputs,omitempty"`
+	Output            string            `json:"output,omitempty"`
+	InstallDir        string            `json:"installDir,omitempty"`
+	NoInstall         bool              `json:"noInstall,omitempty"`
+	Installs          []inspectInstall  `json:"installs,omitempty"`
+	InstallPath       string            `json:"installPath,omitempty"`
+	InstallPaths      []string          `json:"installPaths,omitempty"`
 }
 
 type inspectInstall struct {
@@ -399,15 +405,17 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		data.Containers = make([]inspectContainer, 0, len(containers))
 		for _, c := range containers {
 			data.Containers = append(data.Containers, inspectContainer{
-				ID:       c.ID,
-				Kind:     c.Kind,
-				Repo:     c.Repo,
-				Version:  c.Version,
-				Commit:   c.Commit,
-				URL:      c.URL,
-				Dir:      c.Dir,
-				Linked:   c.Linked,
-				LinkPath: c.LinkPath,
+				ID:           c.ID,
+				Kind:         c.Kind,
+				Repo:         c.Repo,
+				Version:      c.Version,
+				Commit:       c.Commit,
+				URL:          c.URL,
+				Dir:          c.Dir,
+				Linked:       c.Linked,
+				LinkPath:     c.LinkPath,
+				ScriptModule: c.ScriptModule,
+				Usages:       c.Usages,
 			})
 		}
 	}
@@ -433,6 +441,7 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 			Linked:        facts.Linked,
 			LinkPath:      facts.LinkPath,
 			Needed:        view.Needed,
+			Host:          facts.Host,
 			Description:   facts.Description,
 			Deps:          inspectSortedStrings(facts.Deps),
 		}
@@ -510,11 +519,14 @@ func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem)
 			Deps:              fact.Deps,
 			Inputs:            append([]string{}, target.Inputs()...),
 			Outputs:           append([]string{}, target.Outputs()...),
+			NamedOutputs:      target.NamedOutputs(),
+			ActionInputs:      target.ActionInputs(),
 			PostLinkOutputs:   append([]string{}, target.PostLinkOutputs()...),
 			InstallDir:        target.InstallDir(),
 			NoInstall:         target.NoInstall(),
 			Installs:          installs,
 			InstallPath:       fact.InstallPath,
+			InstallPaths:      fact.InstallPaths,
 			Output:            fact.Output,
 		})
 	}

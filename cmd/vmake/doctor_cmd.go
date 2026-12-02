@@ -91,11 +91,19 @@ func runDoctor() {
 			Category: "manifest",
 			Message:  manifestErr.Error(),
 		})
+	} else if manifest != nil {
+		findings = append(findings, checkManifestScriptExports(workDir, manifest)...)
 	}
+
+	isPureScriptContainer := manifest != nil && manifest.Script != nil &&
+		(strings.TrimSpace(manifest.Script.Module) != "" || len(manifest.Script.Exports) > 0)
 
 	if len(sources) == 0 {
 		reportDoctorFindings(workDir, findings)
-		fatalMsg("no build.go files found")
+		if !isPureScriptContainer {
+			fatalMsg("no build.go files found")
+		}
+		return
 	}
 
 	hasRootBuildGo := false
@@ -281,4 +289,89 @@ func fileContains(path, needle string) bool {
 
 func hasSetRoot(src buildscript.Source) bool {
 	return packageSourceContains(src, "SetRoot(")
+}
+
+func checkManifestScriptExports(workDir string, manifest *buildscript.Manifest) []doctorFinding {
+	if manifest == nil || manifest.Script == nil || len(manifest.Script.Exports) == 0 {
+		return nil
+	}
+	manifestPath := filepath.Join(workDir, buildscript.ManifestFileName)
+	scriptRoot := strings.TrimSpace(manifest.Script.Root)
+	if scriptRoot == "" {
+		scriptRoot = "."
+	}
+	if filepath.IsAbs(scriptRoot) {
+		return []doctorFinding{{
+			Severity: "error",
+			File:     manifestPath,
+			Category: "manifest",
+			Message:  fmt.Sprintf("script.root must be relative, got %q", manifest.Script.Root),
+		}}
+	}
+	rootDir := filepath.Clean(filepath.Join(workDir, filepath.FromSlash(scriptRoot)))
+	relToWork, relErr := filepath.Rel(filepath.Clean(workDir), rootDir)
+	if relErr != nil || relToWork == ".." || strings.HasPrefix(relToWork, ".."+string(filepath.Separator)) {
+		return []doctorFinding{{
+			Severity: "error",
+			File:     manifestPath,
+			Category: "manifest",
+			Message:  fmt.Sprintf("script.root %q escapes project root", manifest.Script.Root),
+		}}
+	}
+	var findings []doctorFinding
+	for _, exp := range manifest.Script.Exports {
+		expDir := rootDir
+		if exp != "." {
+			expDir = filepath.Join(rootDir, filepath.FromSlash(exp))
+		}
+		info, err := os.Stat(expDir)
+		if err != nil {
+			findings = append(findings, doctorFinding{
+				Severity: "error",
+				File:     manifestPath,
+				Category: "scriptExports",
+				Message:  fmt.Sprintf("script.exports entry %q: directory %s does not exist", exp, expDir),
+			})
+			continue
+		}
+		if !info.IsDir() {
+			findings = append(findings, doctorFinding{
+				Severity: "error",
+				File:     manifestPath,
+				Category: "scriptExports",
+				Message:  fmt.Sprintf("script.exports entry %q: %s is not a directory", exp, expDir),
+			})
+			continue
+		}
+		entries, err := os.ReadDir(expDir)
+		if err != nil {
+			findings = append(findings, doctorFinding{
+				Severity: "error",
+				File:     manifestPath,
+				Category: "scriptExports",
+				Message:  fmt.Sprintf("script.exports entry %q: read directory %s: %v", exp, expDir, err),
+			})
+			continue
+		}
+		hasNonTestGo := false
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+				hasNonTestGo = true
+				break
+			}
+		}
+		if !hasNonTestGo {
+			findings = append(findings, doctorFinding{
+				Severity: "error",
+				File:     manifestPath,
+				Category: "scriptExports",
+				Message:  fmt.Sprintf("script.exports entry %q: directory %s contains no non-_test.go .go files", exp, expDir),
+			})
+		}
+	}
+	return findings
 }
