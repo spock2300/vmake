@@ -15,6 +15,36 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
+func allNeededAreHostPackages(ctx *RuntimeContext, needed NeededSet) bool {
+	if ctx == nil || ctx.DepGraph == nil || len(needed) == 0 {
+		return false
+	}
+	for name := range needed {
+		if !isHostPackage(ctx, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, validate bool) (*buildConfig, error) {
+	if _, err := ProjectPlatform(ctx); err != nil {
+		return nil, err
+	}
+	tcName := ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
+	if allNeededAreHostPackages(ctx, needed) {
+		tc, err := toolchain.GetManager().GetToolchain(tcName)
+		if err != nil {
+			if validate {
+				return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName)
+			}
+			return nil, err
+		}
+		return makeBuildConfig(ctx, tc, tcName), nil
+	}
+	return resolveBuildConfig(ctx, validate)
+}
+
 func resolveBuildConfig(ctx *RuntimeContext, validate bool) (*buildConfig, error) {
 	if _, err := ProjectPlatform(ctx); err != nil {
 		return nil, err
@@ -329,7 +359,10 @@ func (r *runContext) toolsForPackage(name string) (*build.ResolvedTools, error) 
 	if r.cfg == nil {
 		return nil, nil
 	}
-	tcName := resolvePkgToolchain(r.ctx.Config, name, r.cfg.TcName)
+	tcName := resolvePkgToolchain(r.ctx, name, r.cfg.TcName)
+	if isHostPackage(r.ctx, name) {
+		return build.VoidHostTools(), nil
+	}
 	tc := r.cfg.Tc
 	if tcName != r.cfg.TcName {
 		var err error

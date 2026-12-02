@@ -216,7 +216,7 @@ func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath st
 }
 
 func visibleGlobalOptionsFor(node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option) map[string]*api.Option {
-	if len(globalOptions) == 0 {
+	if len(globalOptions) == 0 || isHostPackageNode(node) {
 		return nil
 	}
 	isLocal := node != nil && node.IsLocal()
@@ -233,7 +233,7 @@ func visibleGlobalOptionsFor(node *resolver.PackageNode, pkgOpts, globalOptions 
 }
 
 func visibleGlobalValuesFor(node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option, globalValues map[string]any) map[string]any {
-	if len(globalValues) == 0 {
+	if len(globalValues) == 0 || isHostPackageNode(node) {
 		return nil
 	}
 	isLocal := node != nil && node.IsLocal()

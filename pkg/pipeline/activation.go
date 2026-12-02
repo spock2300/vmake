@@ -63,7 +63,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		pkg.SetOptions(mergedPackageAndGlobalOptions(allOpts, visibleGlobalOptionsFor(node, allOpts, ctx.globalOptions)))
 		pkg.SetCfgVals(maps.Clone(api.BindCfgVals(&buildCtx.ConfigAccessor)))
 		if tc != nil {
-			tcName := resolvePkgToolchain(ctx.Config, name, tc.Name)
+			tcName := resolvePkgToolchain(ctx, name, tc.Name)
 			if tcName != tc.Name {
 				tc, err = toolchain.GetManager().GetToolchain(tcName)
 				if err != nil {

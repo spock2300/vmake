@@ -124,11 +124,14 @@ func neededChipProfile(ctx *RuntimeContext, needed NeededSet) (api.ChipProfile, 
 	var profile api.ChipProfile
 	var owner string
 	for _, name := range ctx.Resolver.GetOrder() {
-		if needed != nil && !needed.Has(name) {
-			continue
-		}
 		node := ctx.DepGraph.Packages[name]
 		if node == nil || node.Pkg == nil {
+			continue
+		}
+		if node.Pkg.IsHostPackage() {
+			continue
+		}
+		if needed != nil && !needed.Has(name) {
 			continue
 		}
 		candidate, ok := node.Pkg.ChipProfile()

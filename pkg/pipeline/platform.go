@@ -114,7 +114,49 @@ func PackagePlatform(ctx *RuntimeContext, name string) (api.Platform, error) {
 	return checkedPlatform(packagePlatformValues(ctx, name, values), "package "+name)
 }
 
+func hostPlatformValues() map[string]any {
+	return map[string]any{
+		api.TargetOSOptionName:     runtime.GOOS,
+		api.TargetTripleOptionName: "",
+	}
+}
+
+func HostPlatform() api.Platform {
+	return api.Platform{OS: runtime.GOOS}
+}
+
+func IsHostCompatibleToolchain(tc *toolchain.Toolchain) bool {
+	if tc == nil {
+		return false
+	}
+	if tc.TargetTriple != "" {
+		return false
+	}
+	if tc.TargetOS != "" && tc.TargetOS != "host" && tc.TargetOS != runtime.GOOS {
+		return false
+	}
+	return true
+}
+
+func validateHostToolchain(pkgName, tcName string) error {
+	if tcName == "" || tcName == "host" {
+		return nil
+	}
+	tc, err := toolchain.GetManager().GetToolchain(tcName)
+	if err != nil {
+		return nil
+	}
+	if !IsHostCompatibleToolchain(tc) {
+		return fmt.Errorf("host package %s cannot use toolchain %q (declares target_os=%q, target_triple=%q); host packages require a host-compatible toolchain",
+			pkgName, tcName, tc.TargetOS, tc.TargetTriple)
+	}
+	return nil
+}
+
 func packagePlatformValues(ctx *RuntimeContext, name string, base map[string]any) map[string]any {
+	if isHostPackage(ctx, name) {
+		return hostPlatformValues()
+	}
 	values := map[string]any{api.TargetOSOptionName: "", api.TargetTripleOptionName: ""}
 	opts := ctx.allOptions[name]
 	if opts == nil && ctx.DepGraph != nil {
@@ -139,7 +181,7 @@ func packagePlatformValues(ctx *RuntimeContext, name string, base map[string]any
 	if tc, ok := base[api.ToolchainOptionName].(string); ok && tc != "" {
 		defaultTC = tc
 	}
-	packageTC := resolvePkgToolchain(ctx.Config, name, defaultTC)
+	packageTC := resolvePkgToolchain(ctx, name, defaultTC)
 	if ctx.chipProfile.Name != "" && chipTargetsApply(ctx.chipProfile, packageTC) {
 		fillTargetDefaults(values, ctx.chipProfile.TargetOS, ctx.chipProfile.TargetTriple)
 	}

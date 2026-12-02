@@ -215,7 +215,8 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			delete(pkgDirs, name)
 			continue
 		}
-		tcName := resolvePkgToolchain(ctx.Config, name, pre.cfg.TcName)
+		tcName := resolvePkgToolchain(ctx, name, pre.cfg.TcName)
+		isHost := isHostPackageNode(node)
 		skippable := opts.SkipUnresolvedPackages && tcName != pre.cfg.TcName
 		tc, err := toolchain.GetManager().GetToolchain(tcName)
 		if err != nil {
@@ -226,23 +227,36 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			}
 			return nil, fmt.Errorf("package %s: %w; run 'vmake build --toolchain %s' first", name, err, tcName)
 		}
-		if errs := toolchain.ValidateToolchain(tc); len(errs) > 0 {
-			if skippable {
-				delete(pkgDirs, name)
-				vlog.Info("  %s: invalid toolchain %q: %v; skipping package", name, tcName, errors.Join(errs...))
-				continue
+		var tools *build.ResolvedTools
+		if isHost {
+			packageToolchains[name] = tc
+			if errs := toolchain.ValidateToolchain(tc); len(errs) == 0 {
+				if resolved, rErr := resolvePackageTools(ctx, name, tc, toolCache); rErr == nil {
+					tools = resolved
+				}
 			}
-			return nil, fmt.Errorf("package %s has invalid toolchain %q: %w; run 'vmake build --toolchain %s' first", name, tcName, errors.Join(errs...), tcName)
-		}
-		packageToolchains[name] = tc
-		tools, err := resolvePackageTools(ctx, name, tc, toolCache)
-		if err != nil {
-			if skippable {
-				delete(pkgDirs, name)
-				vlog.Info("  %s: %v; skipping package", name, err)
-				continue
+			if tools == nil {
+				tools = build.VoidHostTools()
 			}
-			return nil, err
+		} else {
+			if errs := toolchain.ValidateToolchain(tc); len(errs) > 0 {
+				if skippable {
+					delete(pkgDirs, name)
+					vlog.Info("  %s: invalid toolchain %q: %v; skipping package", name, tcName, errors.Join(errs...))
+					continue
+				}
+				return nil, fmt.Errorf("package %s has invalid toolchain %q: %w; run 'vmake build --toolchain %s' first", name, tcName, errors.Join(errs...), tcName)
+			}
+			packageToolchains[name] = tc
+			tools, err = resolvePackageTools(ctx, name, tc, toolCache)
+			if err != nil {
+				if skippable {
+					delete(pkgDirs, name)
+					vlog.Info("  %s: %v; skipping package", name, err)
+					continue
+				}
+				return nil, err
+			}
 		}
 		pkgOptions := allPkgOptions[name]
 		flagsHash := packageFlagsHash(pre.globalFlagsHash, node)
@@ -257,6 +271,10 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			layout := build.PackageLayout{Dirs: api.PkgDirs{SourceDir: sourceDir}, Platform: packagePlatforms[name], Ready: false}
 			pkgDirs[name] = &layout.Dirs
 			layouts[name] = &layout
+		}
+		axesKey := pre.cfg.axesKey()
+		if isHostPackageNode(node) {
+			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
 		}
 		source := ctx.packageSource(name, node)
 		if node.IsLocal() {
@@ -278,7 +296,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 				Local:     true,
 				SourceDir: node.Source.Dir,
 				CCKey:     tools.CCKey(),
-				AxesKey:   pre.cfg.axesKey(),
+				AxesKey:   axesKey,
 				Options:   pkgOptions,
 				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash},
 				Platform:  packagePlatforms[name],
@@ -358,7 +376,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			SourceOverride: sourceOverride,
 			Member:         source.Member(),
 			CCKey:          tools.CCKey(),
-			AxesKey:        pre.cfg.axesKey(),
+			AxesKey:        axesKey,
 			Options:        pkgOptions,
 			Facts:          LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink},
 			Platform:       packagePlatforms[name],

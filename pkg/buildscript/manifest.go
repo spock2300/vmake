@@ -15,8 +15,10 @@ import (
 const ManifestFileName = "vmake.json"
 
 type ScriptSection struct {
-	Module string `json:"module"`
-	Root   string `json:"root,omitempty"`
+	Module  string   `json:"module,omitempty"`
+	Root    string   `json:"root,omitempty"`
+	Exports []string `json:"exports,omitempty"`
+	Imports []string `json:"imports,omitempty"`
 }
 
 type RepoSpec struct {
@@ -117,6 +119,9 @@ func (m *Manifest) Validate(path string) error {
 	if err := validateExports(path, m.Exports); err != nil {
 		return err
 	}
+	if err := validateScriptSection(path, m.Script, m.Modules); err != nil {
+		return err
+	}
 	for srcPkg, raw := range m.Sources {
 		if err := api.ValidatePackageRef(srcPkg); err != nil {
 			return fmt.Errorf("%s: sources key %q: %w", path, srcPkg, err)
@@ -200,6 +205,116 @@ func validateExportKey(key string) error {
 		}
 	}
 	return nil
+}
+
+func validateScriptSection(path string, script *ScriptSection, modules map[string]ModuleSpec) error {
+	if script == nil {
+		return nil
+	}
+	mod := strings.TrimSpace(script.Module)
+	if mod != "" {
+		if !validModulePath(mod) {
+			return fmt.Errorf("%s: invalid script.module %q", path, script.Module)
+		}
+		if hasTwoSegmentDuplicate(mod) {
+			return fmt.Errorf("%s: invalid script.module %q (two-segment identical path is not supported)", path, script.Module)
+		}
+	}
+	if len(script.Exports) > 0 && mod == "" {
+		return fmt.Errorf("%s: non-empty script.exports requires non-empty script.module", path)
+	}
+	seenExports := make(map[string]bool, len(script.Exports))
+	for _, exp := range script.Exports {
+		if err := validateScriptExport(exp, mod); err != nil {
+			return fmt.Errorf("%s: script.exports entry %q: %w", path, exp, err)
+		}
+		if seenExports[exp] {
+			return fmt.Errorf("%s: duplicate script.exports entry %q", path, exp)
+		}
+		seenExports[exp] = true
+	}
+	seenImports := make(map[string]bool, len(script.Imports))
+	for _, imp := range script.Imports {
+		if imp == api.LocalContainerID {
+			return fmt.Errorf("%s: script.imports entry %q cannot reference local container", path, imp)
+		}
+		if err := api.ValidateContainerID(imp); err != nil {
+			return fmt.Errorf("%s: script.imports entry %q: %w", path, imp, err)
+		}
+		if seenImports[imp] {
+			return fmt.Errorf("%s: duplicate script.imports entry %q", path, imp)
+		}
+		seenImports[imp] = true
+		if _, ok := modules[imp]; !ok {
+			return fmt.Errorf("%s: script.imports entry %q is not declared in \"modules\"", path, imp)
+		}
+	}
+	return nil
+}
+
+func validateScriptExport(exp, modulePath string) error {
+	if exp == "." {
+		return nil
+	}
+	if exp == "" || strings.HasPrefix(exp, "/") || strings.HasSuffix(exp, "/") || strings.Contains(exp, "\\") || strings.Contains(exp, "//") {
+		return fmt.Errorf("invalid script export path %q (use '.' or a clean relative path without leading/trailing '/')", exp)
+	}
+	segs := strings.Split(exp, "/")
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid script export path %q (path segments must not be empty, '.' or '..')", exp)
+		}
+		if seg == "vendor" || seg == "internal" {
+			return fmt.Errorf("invalid script export path %q (cannot export %q package)", exp, seg)
+		}
+	}
+	if hasTwoSegmentDuplicate(exp) {
+		return fmt.Errorf("invalid script export path %q (two-segment identical path <x>/<x> is not supported)", exp)
+	}
+	if modulePath != "" {
+		full := modulePath + "/" + exp
+		if hasTwoSegmentDuplicate(full) {
+			return fmt.Errorf("invalid script export path %q: full import path %q is a two-segment identical path <x>/<x>", exp, full)
+		}
+	}
+	return nil
+}
+
+func hasTwoSegmentDuplicate(p string) bool {
+	parts := strings.Split(p, "/")
+	return len(parts) == 2 && parts[0] == parts[1]
+}
+
+func (m *Manifest) ScriptExports() []string {
+	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
+		return nil
+	}
+	return slices.Clone(m.Script.Exports)
+}
+
+func (m *Manifest) ScriptImports() []string {
+	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 {
+		return nil
+	}
+	return slices.Clone(m.Script.Imports)
+}
+
+func (m *Manifest) HasScriptExport(relPkg string) bool {
+	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
+		return false
+	}
+	relPkg = strings.Trim(filepath.ToSlash(relPkg), "/")
+	if relPkg == "" {
+		relPkg = "."
+	}
+	return slices.Contains(m.Script.Exports, relPkg)
+}
+
+func (m *Manifest) HasScriptImport(containerID string) bool {
+	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 {
+		return false
+	}
+	return slices.Contains(m.Script.Imports, containerID)
 }
 
 func validateExports(path string, exports map[string]string) error {

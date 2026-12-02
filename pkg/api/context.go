@@ -131,6 +131,21 @@ func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext {
 	return ctx
 }
 
+func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "SetHostPackage", "no package associated with context")
+	}
+	if v {
+		for _, opt := range ctx.options {
+			if opt != nil && opt.IsGlobal() {
+				fatalScript(ctx.PackageName(), "SetHostPackage", "host package cannot declare GlobalOption %q", opt.Name())
+			}
+		}
+	}
+	ctx.pkg.setHostPackage(v)
+	return ctx
+}
+
 func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext {
 	if ctx.pkg != nil {
 		ctx.pkg.SetProvidedLinkerScript(path)
@@ -172,6 +187,9 @@ func (ctx *ConfigContext) Toolchains() []string {
 }
 
 func (ctx *ConfigContext) GlobalOption(name string) *Option {
+	if ctx.pkg != nil && ctx.pkg.IsHostPackage() {
+		fatalScript(ctx.PackageName(), "GlobalOption", "host package cannot declare GlobalOption %q", name)
+	}
 	opt := ctx.Option(name)
 	opt.group = GroupGlobal
 	return opt
