@@ -292,6 +292,7 @@ type BuildContext struct {
 	subGraphs         []string
 	buildSubGraphFunc    func(pkgName string) error
 	depOutputFunc        func(depRef string) string
+	depBuildDirFunc      func(depRef string) string
 	targetOutputResolver func(ref, name string) (string, error)
 	depSrcDirFunc        func(depRef string) string
 	depPackageDirFunc    func(depRef string) string
@@ -411,6 +412,12 @@ func (ctx *BuildContext) TargetOutput(ref string, name ...string) string {
 }
 
 func (ctx *BuildContext) DepBuildDir(depRef string) string {
+	if ctx.dryRun {
+		return ""
+	}
+	if ctx.depBuildDirFunc != nil {
+		return ctx.depBuildDirFunc(depRef)
+	}
 	out := ctx.DepOutput(depRef)
 	if out == "" {
 		return ""

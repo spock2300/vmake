@@ -88,6 +88,59 @@ func expandTargetOutputTemplate(rawPath, sourceDir, buildDir, primaryPath string
 	return filepath.Clean(expanded)
 }
 
+func (s *declareStage) computeDepBuildDirFor(currentPkg string, currentCtx *api.BuildContext, depRef string) string {
+	ref := build.ParseDependencyRef(depRef)
+	var pkgName, targetName string
+	var samePkg bool
+	if ref.HasTarget {
+		if ref.Package == "" {
+			pkgName = currentPkg
+			targetName = ref.Target
+			samePkg = true
+		} else {
+			pkgName = canonicalPkgRef(s.rc.ctx, currentPkg, ref.Package)
+			targetName = ref.Target
+			samePkg = pkgName == currentPkg
+		}
+	} else if ref.IsPackagePath() {
+		pkgName = canonicalPkgRef(s.rc.ctx, currentPkg, ref.Package)
+		samePkg = pkgName == currentPkg
+	} else {
+		pkgName = currentPkg
+		targetName = ref.Package
+		samePkg = true
+	}
+	if pkgName == "" {
+		return ""
+	}
+	pd := s.source.pkgDirs[pkgName]
+	if pd == nil || pd.BuildDir == "" {
+		return ""
+	}
+	if currentPkg != "" && !samePkg {
+		if err := checkPackageVisibility(s.rc.ctx, currentPkg, pkgName); err != nil {
+			panic(&api.BuildScriptError{Package: currentPkg, Op: "DepBuildDir", Err: err})
+		}
+	}
+	var pkgTargets map[string]*api.Target
+	if samePkg && currentCtx != nil {
+		pkgTargets = currentCtx.GetTargets()
+	} else {
+		pkgTargets = s.resolveDepTargets()[pkgName]
+	}
+	if targetName == "" {
+		if len(pkgTargets) == 1 {
+			for name := range pkgTargets {
+				targetName = name
+			}
+		}
+	}
+	if targetName == "" || pkgTargets[targetName] == nil {
+		return ""
+	}
+	return pd.BuildDir
+}
+
 func (s *declareStage) computeDepOutputFor(currentPkg string, currentCtx *api.BuildContext, depRef string) string {
 	ref := build.ParseDependencyRef(depRef)
 	var pkgName, targetName string

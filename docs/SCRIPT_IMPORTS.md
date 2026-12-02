@@ -1,31 +1,104 @@
-# Local Go imports in build scripts
+# Local and Cross-Container Go Imports in Build Scripts
 
-Build scripts can import ordinary Go packages from the same project. The
-package source is interpreted by yaegi; vmake does not run `go build` and does
-not create `.so` files.
+Build scripts can import ordinary pure Go packages from the same module
+container or, when explicitly exported and imported, from direct external module
+containers. All imported helper packages are interpreted by yaegi; vmake does
+not run `go build` and does not create `.so` files.
 
 ## Module declaration
 
-vmake reads the module path from, in order:
+vmake reads the script module declaration from, in order:
 
-1. `vmake.json` at the project/checkout root;
+1. `vmake.json` at the container root;
 2. `.vmake/script.json` (same schema);
-3. the `module` line of `go.mod`.
+3. the `module` line of `go.mod` (local same-container imports only).
 
 `vmake.json`:
 
 ```json
 {
+  "modules": {
+    "acme/hl-mcu-sdk": ">=1.4.0"
+  },
   "script": {
-    "module": "hl-mcu-sdk",
-    "root": "."
+    "module": "my-sensor-fw",
+    "root": ".",
+    "exports": ["buildlib/common"],
+    "imports": ["acme/hl-mcu-sdk"]
   }
 }
 ```
 
-`root` is relative to the file and defaults to `.`. It must stay inside the
-current project or remote checkout. Without one of these files local imports
+- `module` is the Go module path prefix for this container's script helpers.
+- `root` is relative to the file and defaults to `.`. It must stay inside the
+  current project or container checkout.
+- `exports` (optional) is an exact whitelist of package paths relative to
+  `root` that external containers may import (`"."` exports the root package;
+  no wildcards or recursive matching; omitted/empty means all helpers are
+  private). Non-empty `exports` requires a non-empty `module` and rejects `..`,
+  leading/trailing `/`, duplicates, `vendor`, `internal`, and `<x>/<x>` paths.
+- `imports` (optional) lists direct external module container IDs (declared in
+  the same container's `modules`) whose exported script helpers this container
+  may import.
+
+Without a module declaration and without `script.imports`, script helper imports
 are disabled and vmake behaves as before.
+
+## Cross-container imports and boundary enforcement
+
+Consumers import exported helpers using the provider's declared `script.module`
+path (for example `"hl-mcu-sdk/buildlib/pack"`), keeping one canonical import
+path across `go test`, `gopls`, container self-tests, and external consumers.
+
+vmake enforces container boundaries at two layers before and during evaluation:
+
+1. **Static AST check**: Before `i.Eval`, vmake scans `build.go` and every
+   transitively imported helper with `go/parser` (`ImportsOnly`), filtering
+   `.go` files for the host platform via `go/build` (`//go:build` constraints
+   and OS/Arch suffixes; `_test.go`, cgo, and `package main` are rejected).
+   - Cross-container edges must target a container listed in the caller
+     container's `script.imports`, pass the `repo:<name>` trust gate, and hit
+     an exact entry in the target container's `script.exports`.
+   - Same-container edges enforce Go's `internal/` visibility rules.
+   - Conflicting or prefix-overlapping `script.module` paths are rejected when
+     actually imported by an interpreter.
+2. **Runtime `moduleFS` whitelist**: Only the packages and files authorized by
+   the static check are mounted into the virtual read-only `fs.FS`, blocking
+   `vendor/` probes and symlink escapes outside the module root.
+
+External containers listed in `script.imports` are pre-resolved on demand only
+when a script has unresolved non-stdlib imports. Every actually imported
+external container (including pure-helper containers without any `build.go`) is
+tracked in `NeededContainers`, `.vmake/vmake.lock` (schema v2 `containers`),
+container-level `vmake pkg link`, `install/manifest.json`, `vmake deps why
+<container>`, and `vmake inspect --json` (`containers[].scriptModule` and
+`containers[].usages`).
+
+## Locating helper assets and canonical package IDs
+
+Because imported helpers execute inside the consumer's `scriptfs` (whose
+relative base is the consumer package's `SourceDir()`), `*api.Package` provides
+two phase-wide helpers (available in `OnRequire` and all later phases,
+including dry-run):
+
+- `p.ScriptModuleDir(modulePath)` — absolute root directory of a mounted script
+  module (to locate schemas, templates, or other static assets inside the
+  helper's container).
+- `p.ScriptModulePackage(modulePath, relPkg)` — canonical package ID for a
+  build package inside that container (`"//<relPkg>"` for the local root
+  container or `"<containerID>/<relPkg>"` for an external container), avoiding
+  hardcoded consumer repository aliases.
+
+## Action-level invalidation (`ScriptDigest`)
+
+Editing `build.go` or an imported script helper never rotates `BuildDir` and
+does not recompile unaffected C/C++ targets. For incremental `TargetVoid`
+actions, vmake computes a comment-stripped canonical AST SHA-256
+(`ScriptDigest`) over the package's selected Go script files and transitively
+imported helpers (stored in `actionRecord` v5). Comment-only edits stay
+`up-to-date`, while logic changes trigger a rerun reported by
+`vmake build --explain` as `build script or imported helper changed`. Non-Go
+assets read by helpers must still be declared via `AddInputs`.
 
 ## Usage
 

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Cross-container script helpers via explicit exports and AST-checked moduleFS

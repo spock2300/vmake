@@ -152,7 +152,7 @@ writes on `p.DryRun()`. The guard covers the wrapped symbols only.
 | `globalDefines` | Auto-exported global-option macros as `NAME=value`, sorted, without `-D`; omitted when empty |
 | `overrides` | Typed `--set` values keyed `[package:]option`; omitted when unused |
 | `roots` | Active configuration `"root"`/`"roots"` when set, else `vmake.json` `"roots"` (or `"dev_roots"` when local and `roots` is omitted, or `"//"` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
-| `containers` | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?}`), sorted by ID |
+| `containers` | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` |
 | `packages` | Resolved package entries, sorted by name (each carries `container` identifying its owning container) |
 | `graph` | Package dependency edges `{from, to}`, sorted (merges `OnRequire`, cross-package target `AddDeps`/`UseRequires`, and `BuildSubGraph` edges; `--no-targets` reports `OnRequire` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
 | `compileDatabase` | `<root>/build/compile_commands.json` (expected path, even before a build) |
@@ -185,7 +185,7 @@ define.
 
 Each `packages` entry has `name`, `kind` (`local`/`native`/`registry`; a `local`
 package is spelled `git` under `vmake deps status --json`),
-`needed`, `sourcePresent`, `deps`, optional remote
+`needed`, optional `host` (true for `SetHostPackage(true)` host packages), `sourcePresent`, `deps`, optional remote
 `repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir`,
 `packageDir` (`SourceDir()`: directory containing `build.go` for local/native packages, `<deps>/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree, `PackageSource.SourceTree()`; a local package's `SetSrcDir` does not change it),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
@@ -211,9 +211,12 @@ Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `void`), `default`, `test`, declared `files`/`excludedFiles`/`includes`/
 `publicIncludes`/`defines`/`publicDefines`/`cFlags`/`cxxFlags`/`ldFlags`/
 `publicCFlags`/`publicCxxFlags`/`publicLdFlags`/`links`/`publicLinks`/
-`linkerScript`/`keepGlobalSymbols`/`deps`/`inputs`/`outputs`/`postLinkOutputs`,
+`linkerScript`/`keepGlobalSymbols`/`deps`/`inputs`/`outputs`/`namedOutputs`/
+`actionInputs`/`postLinkOutputs`,
 `output` (artifact name; empty for `void`), `installDir`, `noInstall`,
-`installs`, and `installPath`.
+`installs`, `installPath`, and `installPaths` (predicted install paths for
+opted-in `TargetVoid` targets). Dry-run `UseTargetOutput` edges appear in
+`inputs` as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens.
 
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
 declared by the dry-run `OnBuild`; every target of that package carries the

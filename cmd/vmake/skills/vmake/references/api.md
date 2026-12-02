@@ -74,6 +74,9 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `SetImportConfigs` | `(names []string)` | Set imported config package names |
 | `SetDryRun` | `(v bool)` | Dry run mode |
 | `SetChipProfile` | `(profile ChipProfile) *Package` | Declare the chip name, preferred toolchain, and target defaults |
+| `IsHostPackage` | `() bool` | Whether this package declared `ctx.SetHostPackage(true)` in `OnConfig` |
+| `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `OnRequire` and all later phases, including dry-run) |
+| `ScriptModulePackage` | `(modulePath, relPkg string) string` | Canonical package ID for `relPkg` inside a mounted script module's container (`"//<rel>"` locally or `"<container>/<rel>"` externally) |
 | `SetGlobalFlags` | `(cflags, cxxflags, ldflags, links []string)` | Set global compiler/linker flags |
 | `SetCMakeBuildDir` | `(dir string) *Package` | Set CMake build directory; relative to BuildDir unless absolute |
 | `SetCMakeInstallDir` | `(dir string) *Package` | Set CMake install prefix; relative to BuildDir unless absolute |
@@ -301,12 +304,16 @@ All setters are fluent (return `*Target`).
 | `AddPublicCxxFlags` | `(flags ...any)` | C++ compiler flags applied to this target and propagated to dependents along `AddDeps` |
 | `AddLdFlags` | `(flags ...any)` | Linker flags |
 | `AddPublicLdFlags` | `(flags ...any)` | Linker flags applied to this target and propagated to dependents along `AddDeps` |
-| `SetBuildFunc` | `(fn func(p *Package) error)` | Custom build logic; executed only for `TargetVoid` (ignored for other kinds) |
-| `AddInputs` | `(paths ...any)` | Literal input files for opt-in incremental `TargetVoid` (no glob expansion). Both `AddInputs` and `AddOutputs` are required when either is declared; declaring only one is a build error. With neither, the callback runs once per invocation. Skip decision covers the action signature, input content hashes and output stat identity |
+| `SetBuildFunc` | `(fn func(p *Package) error)` | Custom build logic; executed only for `TargetVoid` (ignored for other kinds); scheduler auto-creates parent directories for declared `Outputs` before invocation |
+| `AddInputs` | `(paths ...any)` | Incremental inputs for `TargetVoid`: supports relative globs confined to `SourceDir()` (e.g. `"**/*.go"`, rejects `..` escapes and empty matches) and wildcard-free literal absolute paths (e.g. from `ScriptModuleDir` or `TargetOutput`). Both `AddInputs` and `AddOutputs` are required for incremental skip; skip decision covers signature, `ScriptDigest`, `ActionInputs`, input hashes, and output stats |
 | `AddOutputs` | `(paths ...any)` | Literal output files for opt-in incremental `TargetVoid` (no glob expansion) |
+| `AddNamedOutput` | `(name, path string)` | Register a named output and append `path` to `Outputs` (empty or duplicate name is a build error) |
+| `AddNamedPostLinkOutput` | `(name, path string)` | Register a named post-link output and append `path` to `PostLinkOutputs` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`) |
+| `UseTargetOutput` | `(ref string, name ...string) string` | One-step `AddDeps` + `AddInputs` + `TargetOutput` for same-package or directly required cross-package targets (returns `$target_output(...)` token in dry-run) |
+| `AddActionInput` | `(key string, value any)` | Record a typed parameter (`string`, `bool`, ints, floats, `[]string`) in the incremental action signature and `--explain` diagnostics |
 | `SetPrebuilt` | `(path string)` | Pre-compiled artifact — skip compilation; output is a copy on Windows hosts or when post-link steps exist, otherwise a symlink to the source (fatal on double-set; ignored for `TargetVoid`) |
-| `SetInstallDir` | `(dir string)` | Install directory |
-| `SetInstall` | `(install bool)` | Control install |
+| `SetInstallDir` | `(dir string)` | Install subdirectory (defaults to `bin`/`lib` for C/C++ targets, install prefix root for opted-in `TargetVoid`) |
+| `SetInstall` | `(install bool)` | Tri-state install override: ordinary non-host C/C++ targets default to `true`; `TargetVoid` and all host-package targets default to `false`; explicit `SetInstall(true)` on `TargetVoid` installs declared `Outputs` |
 | `SetLinkerScript` | `(path string)` | Linker script (passes `-T` to linker; `TargetBinary` only; fatal on double-set) |
 | `SetVersionScript` | `(path string)` | Version script for symbol visibility (Shared/Binary only, ELF only; fatal on double-set) |
 | `AddExcludeLibs` | `(libs ...any)` | Strip symbols from absorbed static archives via `-Wl,--exclude-libs=` (Shared/Binary only, ELF only; accepts slices via `flattenAny`) |
@@ -357,6 +364,8 @@ Sub-packages: a nested `build.go` in a native module container (`<repo>/<module>
 | `CxxFlags()` / `PublicCxxFlags()` | `[]string` |
 | `LdFlags()` / `PublicLdFlags()` | `[]string` |
 | `Inputs()` / `Outputs()` | `[]string` |
+| `NamedOutputs()` | `map[string]string` |
+| `ActionInputs()` | `map[string]any` |
 | `InstallDir()` | `string` |
 | `NoInstall()` | `bool` |
 | `BuildFunc()` | `func(p *Package) error` |
@@ -396,6 +405,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `KConfig(name) *KConfigEntry` | Create KConfig entry (single slot — a second call is a build error) |
 | `SetProvidedLinkerScript(path) *ConfigContext` | Declare linker script for consumers |
 | `SetChipProfile(profile ChipProfile) *ConfigContext` | Declare the chip profile on this package (usually a chip package's OnConfig) |
+| `SetHostPackage(v bool) *ConfigContext` | Declare this package as a host tool package (mutually exclusive with `SetChipProfile`; binds host platform/toolchain and isolates from target globals, axes, and `GlobalOption`) |
 | `AddGlobalCFlags(flags ...any)` | Add global C flags (`string`, `[]string` such as `ctx.If`/`ctx.Select`; effective in OnConfig and OnApply; only applied for packages that survive FilterDeps) |
 | `AddGlobalCxxFlags(flags ...any)` | Add global C++ flags (same) |
 | `AddGlobalDefines(defines ...any)` | Add `-D` preprocessor defines to both global C and C++ flags (same) |
@@ -414,7 +424,8 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `AddInstalls(src, dest)` | Install entry |
 | `SetInstallFilter(filter)` | Install file filter |
 | `BuildSubGraph(pkgName)` | Build package as independent sub-graph; no-op in dry-run |
-| `DepOutput(depRef) string` | Get output path of dependency target (`<pkg>` or `<pkg>:<target>`; no same-package shorthand or `<pkg>:*` wildcard); returns `""` in dry-run |
+| `TargetOutput(ref string, name ...string) string` | Strict same-package or directly required cross-package target output lookup (default primary/sole output or named output; build error on missing/ambiguous/invisible; returns `$target_output(...)` token in dry-run) |
+| `DepOutput(depRef) string` | Get output path of dependency target (`<pkg>` or `<pkg>:<target>`, plus same-package and single-output `TargetVoid`; returns `""` on miss or in dry-run) |
 | `DepBuildDir(depRef) string` | Get build directory of dependency target (same ref rules as `DepOutput`); returns `""` in dry-run or when `DepOutput` is empty |
 | `DepSrcDir(depRef) string` | Get upstream source directory (`SrcDir()`) of dependency package; returns `""` in dry-run |
 | `DepPackageDir(depRef) string` | Get `SourceDir()` of a directly required (`AddRequires`) dependency package (build error if not a direct dependency); returns `""` in dry-run without validating the dependency |
@@ -556,9 +567,10 @@ Note: without `SetDefault`, the zero value applies (`false` for OptionBool, `""`
 
 	const TargetOSOptionName     = "target_os"
 	const TargetTripleOptionName = "target_triple"
-	const ChipOptionName         = "chip"
-	const BuildDirToken          = "$builddir"
-	const GroupGlobal            = "Global"
+	const ChipOptionName          = "chip"
+	const BuildDirToken           = "$builddir"
+	const TargetOutputTokenPrefix = "$target_output("
+	const GroupGlobal             = "Global"
 
 	type ChipProfile struct {
 		Name               string
@@ -777,9 +789,10 @@ Available as `api.CopyFile`, `api.CopyDir`, etc. — useful in `SetBuildFunc` fo
 | `CopyDirWithFilter(src, dest string, filter CopyFilter) error` | Copy directory with filter |
 | `CopyDirIfExists(src, dst string) error` | Copy directory only if source exists |
 
-### Package Reference
+### Package Reference & Host Naming
 
 	func SplitPackageRef(ref string) (repo, name string, ok bool)
+	func HostExeName(name string) string
 	func MatchPatterns(patterns []string, name string) bool
 	func CheckCycle(path []string, current string) error
 

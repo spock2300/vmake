@@ -42,6 +42,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		buildCtx.SetDryRun(true)
 		api.BindSetBuildSubGraphFunc(buildCtx, func(string) error { return nil })
 		api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })
+		api.BindSetDepBuildDirFunc(buildCtx, func(string) string { return "" })
 		api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
 			return resolveDryRunTargetOutput(ctx, name, buildCtx, opts.KnownTargets, ref, outName)
 		})

@@ -106,6 +106,9 @@ func TestComputeDepOutputSamePkgAndSingleOutputVoid(t *testing.T) {
 	if got := s.computeDepOutputFor("//app", buildCtx, ":missing"); got != "" {
 		t.Fatalf("missing same-pkg target = %q, want empty", got)
 	}
+	if got := s.computeDepBuildDirFor("//app", buildCtx, ":gen_zero"); got != appBuild {
+		t.Fatalf("zero-output void DepBuildDir :gen_zero = %q, want %q", got, appBuild)
+	}
 }
 
 func TestTargetOutputBuildAndDryRun(t *testing.T) {
