@@ -391,3 +391,78 @@ func Main(p *api.Package) {
 		}
 	}
 }
+
+func TestHostPackageConfigSetAndBuildSetCLI(t *testing.T) {
+	root := t.TempDir()
+	vmakeDir := t.TempDir()
+	registerFakeHostToolchain(t, "t19-cross-arm", "none", "arm-none-eabi")
+	registerFakeHostToolchain(t, "t19-host-compat", "", "")
+
+	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{"roots": ["//"]}`)
+	writeProjectFile(t, filepath.Join(root, "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+		ctx.ToolchainOption()
+		ctx.Option("tool_opt").SetType(api.OptionString).SetDefault("a")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("gen").SetKind(api.TargetVoid).SetDefault(true)
+	})
+}
+`)
+	writeProjectFile(t, filepath.Join(root, "configs", "default.json"), `{}`)
+
+	for _, args := range [][]string{
+		{"config", "--set", "//:target_os=none"},
+		{"config", "--set", "//:target_triple=arm-none-eabi"},
+		{"config", "--set", "//:toolchain=t19-cross-arm"},
+		{"build", "--set", "//:target_os=none"},
+		{"build", "--set", "//:target_triple=arm-none-eabi"},
+		{"build", "--set", "//:toolchain=t19-cross-arm"},
+		{"inspect", "--set", "//:target_os=none"},
+		{"inspect", "--set", "//:toolchain=t19-cross-arm"},
+	} {
+		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, args...)
+		if code == 0 {
+			t.Fatalf("%v succeeded, want failure", args)
+		}
+		if !strings.Contains(stdout+stderr, "host package") {
+			t.Fatalf("%v output = %q / %q, want mention of host package", args, stdout, stderr)
+		}
+	}
+
+	// Host-compatible toolchain override and regular package option should succeed.
+	if _, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "--set", "//:toolchain=t19-host-compat", "--set", "//:tool_opt=b"); code != 0 {
+		t.Fatalf("config --set host-compatible toolchain failed (code %d): %s", code, stderr)
+	}
+	if _, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "check"); code != 0 {
+		t.Fatalf("config check after host-compatible --set failed (code %d): %s", code, stderr)
+	}
+	// Host package without explicit ctx.ToolchainOption() should still reject
+	// cross toolchains via --set.
+	rootNoTC := t.TempDir()
+	writeProjectFile(t, filepath.Join(rootNoTC, "vmake.json"), `{"roots": ["//"]}`)
+	writeProjectFile(t, filepath.Join(rootNoTC, "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("gen").SetKind(api.TargetVoid).SetDefault(true)
+	})
+}
+`)
+	writeProjectFile(t, filepath.Join(rootNoTC, "configs", "default.json"), `{}`)
+	if stdout, stderr, code := runCLI(t, rootNoTC, vmakeDir, nil, "config", "--set", "//:toolchain=t19-cross-arm"); code == 0 {
+		t.Fatalf("config --set cross toolchain on host pkg without ToolchainOption succeeded, want failure")
+	} else if !strings.Contains(stdout+stderr, "host package") {
+		t.Fatalf("output = %q / %q, want mention of host package", stdout, stderr)
+	}
+}

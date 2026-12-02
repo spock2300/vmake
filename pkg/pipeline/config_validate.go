@@ -51,6 +51,21 @@ func validateConfigVisibility(ctx *RuntimeContext) error {
 	return nil
 }
 
+func validateHostPackageOption(ctx *RuntimeContext, pkgName, optName string, val any) error {
+	if !isHostPackage(ctx, pkgName) {
+		return nil
+	}
+	switch optName {
+	case api.TargetOSOptionName, api.TargetTripleOptionName:
+		return fmt.Errorf("host package %s cannot override %s (fixed to host platform %s)", pkgName, optName, runtime.GOOS)
+	case api.ToolchainOptionName:
+		if s, ok := val.(string); ok && s != "" {
+			return validateHostToolchain(pkgName, s)
+		}
+	}
+	return nil
+}
+
 func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkToolchain, checkVisibility bool) error {
 	if ctx == nil || ctx.Config == nil {
 		return nil
@@ -129,14 +144,14 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 					}
 				}
 				if isHost && s != "" {
-					if err := validateHostToolchain(pkgName, s); err != nil {
+					if err := validateHostPackageOption(ctx, pkgName, k, s); err != nil {
 						return fmt.Errorf("entries.%s.options.toolchain: %w", pkgName, err)
 					}
 				}
 				continue
 			case api.TargetOSOptionName, api.TargetTripleOptionName:
 				if isHost {
-					return fmt.Errorf("entries.%s.options.%s: host package %s cannot override %s (fixed to host platform %s)", pkgName, k, pkgName, k, runtime.GOOS)
+					return fmt.Errorf("entries.%s.options.%s: %w", pkgName, k, validateHostPackageOption(ctx, pkgName, k, val))
 				}
 				if val != nil {
 					if _, ok := val.(string); !ok {

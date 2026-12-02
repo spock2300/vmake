@@ -108,6 +108,7 @@ const (
 	textAdvancedShownBadge  textID = "advanced_shown_badge"
 	textShowAdvancedRow     textID = "show_advanced_row"
 	textHideAdvancedRow     textID = "hide_advanced_row"
+	textHostPlatform        textID = "host_platform"
 )
 
 func (m *Model) text(id textID) string {
