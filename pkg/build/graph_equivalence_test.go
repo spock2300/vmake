@@ -19,16 +19,20 @@ func TestStrictAndAuditAgreeOnNodes(t *testing.T) {
 	targets := map[string]map[string]*api.Target{
 		"//a": {
 			"lib":   target("lib", api.TargetStatic, "voids"),
-			"app":   target("app", api.TargetBinary, "//b:lib", "//c:*"),
+			"app":   target("app", api.TargetBinary, "//b:lib", "//c:*", "//hosttool:tool"),
 			"voids": voids,
 		},
-		"//b": {"lib": target("lib", api.TargetStatic)},
-		"//c": {"lib": target("lib", api.TargetStatic)},
+		"//b":        {"lib": target("lib", api.TargetStatic)},
+		"//c":        {"lib": target("lib", api.TargetStatic)},
+		"//hosttool": {"tool": target("tool", api.TargetBinary, "//hostlib:lib")},
+		"//hostlib":  {"lib": target("lib", api.TargetStatic)},
 	}
 	meta := map[string]PkgBuildMeta{
-		"//a": {Container: "//", Deps: []string{"//b"}},
-		"//b": {Container: "//"},
-		"//c": {Container: "//"},
+		"//a":        {Container: "//", Deps: []string{"//b", "//hosttool"}},
+		"//b":        {Container: "//"},
+		"//c":        {Container: "//"},
+		"//hosttool": {Container: "//", Deps: []string{"//hostlib"}, Host: true},
+		"//hostlib":  {Container: "//", Host: true},
 	}
 	strict, err := NewBuildGraph(targets, meta)
 	if err != nil {

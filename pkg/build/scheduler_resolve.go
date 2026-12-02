@@ -26,6 +26,20 @@ func resolveProvidedLib(installDir, lib string) (artifact, ldflag string) {
 	return "", "-l" + lib
 }
 
+func (s *Scheduler) isHostPkg(pkgName string) bool {
+	if pkg := s.packages[pkgName]; pkg != nil && pkg.IsHostPackage() {
+		return true
+	}
+	if s.graph != nil && s.graph.PkgMeta != nil {
+		return s.graph.PkgMeta[pkgName].Host
+	}
+	return false
+}
+
+func (s *Scheduler) isCrossTargetToHostEdge(fromPkg, toPkg string) bool {
+	return !s.isHostPkg(fromPkg) && s.isHostPkg(toPkg)
+}
+
 func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, error) {
 	result := &depResolveResult{}
 	visited := map[string]bool{node.FullName: true}
@@ -51,6 +65,9 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		depNode, err := s.graph.GetNode(depName)
 		if err != nil {
 			return nil, fmt.Errorf("dependency not found: %s", depName)
+		}
+		if s.isCrossTargetToHostEdge(node.PkgName, depNode.PkgName) {
+			continue
 		}
 		transQueue = append(transQueue, depNode.Deps...)
 
@@ -117,6 +134,9 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		transNode, err := s.graph.GetNode(transName)
 		if err != nil {
 			return nil, fmt.Errorf("dependency not found: %s", transName)
+		}
+		if s.isCrossTargetToHostEdge(node.PkgName, transNode.PkgName) {
+			continue
 		}
 		transQueue = append(transQueue, transNode.Deps...)
 		transPkg := s.pkgs[transNode.PkgName]

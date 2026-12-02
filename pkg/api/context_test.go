@@ -353,3 +353,10 @@ func TestNewCleanContextDefaults(t *testing.T) {
 		t.Errorf("String(k) = %q", ctx.String("k"))
 	}
 }
+
+func TestHostExeName(t *testing.T) {
+	want := TargetFilename(TargetBinary, "mcubootpack", Platform{}.OSOrHost())
+	if got := HostExeName("mcubootpack"); got != want {
+		t.Errorf("HostExeName = %q, want %q", got, want)
+	}
+}

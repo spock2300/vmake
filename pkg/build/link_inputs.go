@@ -23,6 +23,9 @@ func (s *Scheduler) needsCXXLinkVisited(node *BuildNode, sources []string, visit
 		if err != nil {
 			return false, err
 		}
+		if s.isCrossTargetToHostEdge(node.PkgName, dep.PkgName) {
+			continue
+		}
 		kind := dep.Target.Kind()
 		if !dep.Target.IsLinkable() || dep.Target.Prebuilt() != "" || (kind != api.TargetStatic && kind != api.TargetObject) {
 			continue

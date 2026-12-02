@@ -73,6 +73,12 @@ func (k TargetKind) PrefixFor(targetOS string) string {
 	}
 }
 
+// HostExeName returns the host-platform executable filename for name
+// (appending ".exe" on Windows).
+func HostExeName(name string) string {
+	return TargetFilename(TargetBinary, name, runtime.GOOS)
+}
+
 // TargetFilename is the single source of truth for artifact file names.
 func TargetFilename(kind TargetKind, name, targetOS string) string {
 	return kind.PrefixFor(targetOS) + name + kind.ExtFor(targetOS)

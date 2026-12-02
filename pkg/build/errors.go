@@ -34,6 +34,7 @@ const (
 	IssueKindPackageCycle       = "package-cycle"
 	IssueKindTargetCycle        = "target-cycle"
 	IssueKindInternalVisibility = "internal-visibility"
+	IssueKindHostDependency     = "host-dependency"
 	IssueKindResolve            = "resolve"
 )
 

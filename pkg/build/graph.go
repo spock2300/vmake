@@ -22,6 +22,7 @@ type PkgBuildMeta struct {
 	Unmaterialized      bool
 	Exported            bool
 	ContainerHasExports bool
+	Host                bool
 	InternalRefMap      map[string]string
 }
 
@@ -117,6 +118,21 @@ func checkInternalVisibility(pkgMeta map[string]PkgBuildMeta, fromPkg, toPkg str
 				Kind: IssueKindInternalVisibility,
 				Err:  fmt.Errorf("use of non-exported package %q in container %q not allowed from package %q", toPkg, toMeta.Container, fromPkg),
 			}
+		}
+	}
+	return nil
+}
+
+func checkHostDirection(pkgMeta map[string]PkgBuildMeta, fromPkg, toPkg string) error {
+	if fromPkg == "" || toPkg == "" || fromPkg == toPkg {
+		return nil
+	}
+	fromMeta, okFrom := pkgMeta[fromPkg]
+	toMeta, okTo := pkgMeta[toPkg]
+	if okFrom && okTo && fromMeta.Host && !toMeta.Host {
+		return &ResolveError{
+			Kind: IssueKindHostDependency,
+			Err:  fmt.Errorf("host package %q cannot depend on non-host package %q", fromPkg, toPkg),
 		}
 	}
 	return nil
@@ -620,6 +636,14 @@ func AuditBuildGraph(
 
 	for _, pe := range g.PackageEdges {
 		checkInternalVis(pe.From, pe.To, "")
+		if err := checkHostDirection(pkgMeta, pe.From, pe.To); err != nil {
+			g.Issues = append(g.Issues, GraphIssue{
+				Severity: "error",
+				Kind:     IssueKindHostDependency,
+				Package:  pe.From,
+				Message:  err.Error(),
+			})
+		}
 	}
 
 	identity := func(deps []string) []string { return deps }
@@ -687,6 +711,9 @@ func validatePackageGraph(
 			return nil
 		}
 		if err := checkInternalVisibility(pkgMeta, fromPkg, toPkg); err != nil {
+			return err
+		}
+		if err := checkHostDirection(pkgMeta, fromPkg, toPkg); err != nil {
 			return err
 		}
 		ensurePkg(fromPkg)

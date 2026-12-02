@@ -101,6 +101,7 @@ func YaegiSymbols() map[string]reflect.Value {
 		"ValuesEqual":                 reflect.ValueOf(ValuesEqual),
 		"ParseDepRef":                 reflect.ValueOf(ParseDepRef),
 		"RunScriptSafe":               reflect.ValueOf(RunScriptSafe),
+		"HostExeName":                 reflect.ValueOf(HostExeName),
 		"TargetFilename":              reflect.ValueOf(TargetFilename),
 		"YaegiSymbols":                reflect.ValueOf(YaegiSymbols),
 
