@@ -445,6 +445,102 @@ func Main(p *api.Package) { _ = a.Val() }
 	})
 }
 
+func TestScriptModuleDirAndPackageBoundOnLoad(t *testing.T) {
+	base := t.TempDir()
+	sdkDir := filepath.Join(base, "sdk")
+	appDir := filepath.Join(base, "app")
+
+	writeFiles(t, sdkDir, map[string]string{
+		"assets/schema.json": `{"ok":true}`,
+		"buildlib/helper/helper.go": `package helper
+import (
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+const Module = "hl-mcu-sdk"
+func SchemaPath(p *api.Package) string {
+	return filepath.Join(p.ScriptModuleDir(Module), "assets", "schema.json")
+}
+func ToolPkg(p *api.Package) string {
+	return p.ScriptModulePackage(Module, "tools/pack")
+}
+`,
+	})
+	writeFiles(t, appDir, map[string]string{
+		"build.go": `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"hl-mcu-sdk/buildlib/helper"
+)
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires(helper.ToolPkg(p))
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").
+			SetKind(api.TargetBinary).
+			AddDefines("SCHEMA="+helper.SchemaPath(p), "OWN="+p.ScriptModulePackage("myapp", "sub/pkg"))
+	})
+}
+`,
+	})
+
+	src := Source{
+		Name:      "//",
+		Path:      filepath.Join(appDir, "build.go"),
+		Dir:       appDir,
+		Origin:    api.SourceLocal,
+		Container: api.LocalContainerID,
+		Script: ScriptOptions{
+			ProjectDir: appDir,
+			ModulePath: "myapp",
+			ModuleRoot: appDir,
+			ContainerModules: map[string]ScriptModuleInfo{
+				api.LocalContainerID: makeContainerModule(api.LocalContainerID, "myapp", appDir, nil, []string{"acme/hl-mcu-sdk"}),
+				"acme/hl-mcu-sdk":    makeContainerModule("acme/hl-mcu-sdk", "hl-mcu-sdk", sdkDir, []string{"buildlib/helper"}, nil),
+				"acme/unused":        makeContainerModule("acme/unused", "unused-mod", base, []string{"x"}, nil),
+			},
+		},
+	}
+
+	pkg, err := LoadBuildScript(src)
+	if err != nil {
+		t.Fatalf("LoadBuildScript: %v", err)
+	}
+
+	reqs := pkg.GetRequires().Get()
+	if len(reqs) != 1 || reqs[0].Name != "acme/hl-mcu-sdk/tools/pack" {
+		t.Fatalf("OnRequire requires = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs)
+	}
+	if got := pkg.ScriptModuleDir("myapp"); got != appDir {
+		t.Fatalf("ScriptModuleDir(myapp) = %q, want %q", got, appDir)
+	}
+	if got := pkg.ScriptModuleDir("hl-mcu-sdk"); got != sdkDir {
+		t.Fatalf("ScriptModuleDir(hl-mcu-sdk) = %q, want %q", got, sdkDir)
+	}
+	if got := pkg.ScriptModulePackage("myapp", "sub/pkg"); got != "//sub/pkg" {
+		t.Fatalf("ScriptModulePackage(myapp, sub/pkg) = %q, want //sub/pkg", got)
+	}
+	if got := pkg.ScriptModulePackage("hl-mcu-sdk", ""); got != "acme/hl-mcu-sdk" {
+		t.Fatalf("ScriptModulePackage(hl-mcu-sdk, '') = %q, want acme/hl-mcu-sdk", got)
+	}
+
+	var panicked bool
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if _, ok := r.(*api.BuildScriptError); ok {
+					panicked = true
+				}
+			}
+		}()
+		_ = pkg.ScriptModuleDir("unused-mod")
+	}()
+	if !panicked {
+		t.Fatal("expected ScriptModuleDir(unused-mod) to raise *api.BuildScriptError")
+	}
+}
+
 func TestExternalScriptHelperTrustGateBeforeEval(t *testing.T) {
 	base := t.TempDir()
 	sdkC := filepath.Join(base, "sdkC")
