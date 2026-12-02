@@ -466,3 +466,248 @@ func Main(p *api.Package) {
 		t.Fatalf("output = %q / %q, want mention of host package", stdout, stderr)
 	}
 }
+
+func TestHostPackageDAGSchedulingIsolationAndCompileCommandsCLI(t *testing.T) {
+	root := t.TempDir()
+	vmakeDir := t.TempDir()
+	registerFakeHostToolchain(t, "t15-target-tc", "", "")
+
+	// Local path container exposing a host tool package via standard vmake.json exports.
+	sdkRoot := filepath.Join(root, "sdk")
+	writeProjectFile(t, filepath.Join(sdkRoot, "vmake.json"), `{
+	"exports": {
+		"tools/cgen": "//tools/cgen",
+		"tools/voidtool": "//tools/voidtool"
+	}
+}`)
+	writeProjectFile(t, filepath.Join(sdkRoot, "tools", "cgen", "hostlib.h"), `
+#define HOST_ONLY_MACRO 99
+int host_helper_val(void);
+`)
+	writeProjectFile(t, filepath.Join(sdkRoot, "tools", "cgen", "hostlib.c"), `
+#include "hostlib.h"
+int host_helper_val(void) { return HOST_ONLY_MACRO; }
+`)
+	writeProjectFile(t, filepath.Join(sdkRoot, "tools", "cgen", "cgen.c"), `
+#include <stdio.h>
+#include "hostlib.h"
+int main(void) {
+    printf("cgen=%d\n", host_helper_val());
+    return 0;
+}
+`)
+	writeProjectFile(t, filepath.Join(sdkRoot, "tools", "cgen", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("hlib").
+			SetKind(api.TargetStatic).
+			SetDefault(true).
+			AddFiles("hostlib.c").
+			AddPublicIncludes(".").
+			AddPublicDefines("HOST_ONLY_PUBLIC_DEF=1")
+		ctx.Target("cgen").
+			SetKind(api.TargetBinary).
+			SetDefault(true).
+			AddFiles("cgen.c").
+			AddDeps("hlib").
+			AddPublicDefines("HOST_TOOL_PUBLIC_DEF=1")
+		ctx.Target("cgen_meta").
+			SetKind(api.TargetStatic).
+			SetDefault(true).
+			AddFiles("hostlib.c").
+			AddPublicDefines("HOST_META_PUBLIC_DEF=1").
+			AddPublicLdFlags("-Wl,--nonexistent-host-flag").
+			AddPublicLinks("nonexistent_host_lib")
+	})
+}
+`)
+	writeProjectFile(t, filepath.Join(sdkRoot, "tools", "voidtool", "src", "data.txt"), "hello-void-tool\n")
+	writeProjectFile(t, filepath.Join(sdkRoot, "tools", "voidtool", "build.go"), `package main
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		exe := p.BuildPath("bin", api.HostExeName("voidtool"))
+		ctx.Target("voidtool").
+			SetKind(api.TargetVoid).
+			SetDefault(true).
+			AddInputs("src/**/*.txt").
+			AddOutputs(exe).
+			SetBuildFunc(func(p *api.Package) error {
+				data, err := os.ReadFile(filepath.Join(p.SourceDir(), "src", "data.txt"))
+				if err != nil {
+					return err
+				}
+				if err := os.MkdirAll(filepath.Dir(exe), 0755); err != nil {
+					return err
+				}
+				return os.WriteFile(exe, data, 0755)
+			})
+	})
+}
+`)
+
+	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{
+	"roots": ["//"],
+	"modules": {
+		"local/sdk": {"path": "sdk"}
+	}
+}`)
+	writeProjectFile(t, filepath.Join(root, "configs", "default.json"), `{
+	"global": {
+		"toolchain": "t15-target-tc"
+	}
+}`)
+	writeProjectFile(t, filepath.Join(root, "app.c"), `
+#include <stdio.h>
+#ifdef HOST_TOOL_PUBLIC_DEF
+#error "HOST_TOOL_PUBLIC_DEF leaked into target package"
+#endif
+#ifdef HOST_ONLY_PUBLIC_DEF
+#error "HOST_ONLY_PUBLIC_DEF leaked into target package"
+#endif
+#ifdef HOST_META_PUBLIC_DEF
+#error "HOST_META_PUBLIC_DEF leaked into target package"
+#endif
+int main(void) {
+    puts("app-built-after-host-tools");
+    return 0;
+}
+`)
+	writeProjectFile(t, filepath.Join(root, "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("local/sdk/tools/cgen", "local/sdk/tools/voidtool")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").
+			SetKind(api.TargetBinary).
+			SetDefault(true).
+			AddFiles("app.c").
+			AddDeps("local/sdk/tools/cgen:cgen", "local/sdk/tools/cgen:cgen_meta", "local/sdk/tools/voidtool:voidtool")
+	})
+}
+`)
+
+	_, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
+	if code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, stderr)
+	}
+
+	// Verify compile_commands.json includes both target app.c and host cgen.c / hostlib.c.
+	ccData, err := os.ReadFile(filepath.Join(root, "build", "compile_commands.json"))
+	if err != nil {
+		t.Fatalf("read compile_commands.json: %v", err)
+	}
+	var ccEntries []struct {
+		File string `json:"file"`
+	}
+	if err := json.Unmarshal(ccData, &ccEntries); err != nil {
+		t.Fatalf("parse compile_commands.json: %v", err)
+	}
+	seenFiles := make(map[string]bool)
+	for _, e := range ccEntries {
+		seenFiles[filepath.Base(e.File)] = true
+	}
+	for _, want := range []string{"app.c", "cgen.c", "hostlib.c"} {
+		if !seenFiles[want] {
+			t.Errorf("compile_commands.json missing %q; entries=%+v", want, ccEntries)
+		}
+	}
+
+	// Verify second build is up-to-date (including voidtool with glob input).
+	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
+	if code != 0 {
+		t.Fatalf("second build failed (code %d): %s", code, stderr)
+	}
+	reportData, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
+	if err != nil {
+		t.Fatalf("read vmake-build.json: %v", err)
+	}
+	var report struct {
+		Targets []struct {
+			Package string `json:"package"`
+			Target  string `json:"target"`
+			Status  string `json:"status"`
+		} `json:"targets"`
+	}
+	if err := json.Unmarshal(reportData, &report); err != nil {
+		t.Fatalf("parse vmake-build.json: %v", err)
+	}
+	for _, tgt := range report.Targets {
+		if tgt.Status != "up-to-date" {
+			t.Errorf("second build target %s:%s status = %q, want up-to-date", tgt.Package, tgt.Target, tgt.Status)
+		}
+	}
+}
+
+func TestHostPackageReverseDependencyRejectedCLI(t *testing.T) {
+	root := t.TempDir()
+	vmakeDir := t.TempDir()
+
+	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{"roots": ["//hosttool"]}`)
+	writeProjectFile(t, filepath.Join(root, "targetlib", "lib.c"), "int target_val(void) { return 1; }\n")
+	writeProjectFile(t, filepath.Join(root, "targetlib", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("lib").SetKind(api.TargetStatic).SetDefault(true).AddFiles("lib.c")
+	})
+}
+`)
+	writeProjectFile(t, filepath.Join(root, "hosttool", "tool.c"), "int main(void) { return 0; }\n")
+	writeProjectFile(t, filepath.Join(root, "hosttool", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//targetlib")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("tool").SetKind(api.TargetBinary).SetDefault(true).AddFiles("tool.c").AddDeps("//targetlib:lib")
+	})
+}
+`)
+
+	// build must fail
+	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
+	if code == 0 {
+		t.Fatalf("build succeeded for host -> target reverse dependency, want failure")
+	}
+	if !strings.Contains(stdout+stderr, "cannot depend on non-host package") {
+		t.Fatalf("build output = %q / %q, want host-dependency error", stdout, stderr)
+	}
+
+	// deps check must report [host-dependency]
+	stdout, stderr, code = runCLI(t, root, vmakeDir, nil, "deps", "check")
+	if code == 0 {
+		t.Fatalf("deps check succeeded for host -> target reverse dependency, want failure")
+	}
+	if !strings.Contains(stdout+stderr, "host-dependency") {
+		t.Fatalf("deps check output = %q / %q, want host-dependency", stdout, stderr)
+	}
+}

@@ -734,6 +734,21 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) || strings.HasPrefix(raw, api.TargetOutputTokenPrefix) {
 			continue
 		}
+		if hasGlobMeta(raw) {
+			if filepath.IsAbs(raw) || strings.HasPrefix(filepath.ToSlash(raw), "/") {
+				return fmt.Errorf(
+					"target %s: AddInputs(%q): wildcards are only allowed for relative paths inside SourceDir()",
+					node.FullName, raw,
+				)
+			}
+			if isParentRelative(raw) {
+				return fmt.Errorf(
+					"target %s: AddInputs(%q): wildcard pattern cannot escape SourceDir()",
+					node.FullName, raw,
+				)
+			}
+			continue
+		}
 		if !isParentRelative(raw) {
 			continue
 		}

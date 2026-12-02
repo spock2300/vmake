@@ -205,6 +205,7 @@ func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath st
 		VisPath:        visPath,
 		Unmaterialized: unmaterialized,
 		Exported:       node.Exported,
+		Host:           isHostPackageNode(node),
 	}
 	if ctx != nil && ctx.DepGraph != nil && node.Container != "" {
 		if c := ctx.DepGraph.Containers[node.Container]; c != nil && !c.IsLocal() && c.Manifest != nil && c.Manifest.HasExports() {

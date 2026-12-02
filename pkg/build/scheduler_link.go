@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/glob"
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -101,6 +104,27 @@ func verifyPostLinkOutputs(target *api.Target, pkgInfo *PkgInfo, outputPath stri
 	return nil
 }
 
+func hasGlobMeta(p string) bool {
+	return strings.ContainsAny(p, "*?[")
+}
+
+func (s *Scheduler) isAnyBuildProductPath(workDir, p string) bool {
+	abs, err := filepath.Abs(resolveWorkPath(workDir, p))
+	if err != nil {
+		return false
+	}
+	clean := filepath.Clean(abs)
+	for _, info := range s.pkgs {
+		if info == nil {
+			continue
+		}
+		if buildProductPath(info, info.SourceDir, clean) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
 	pkgName, targetName, outputName, ok := parseTargetOutputToken(raw)
 	if !ok {
@@ -145,23 +169,69 @@ func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
 	return filepath.Clean(resolvePkgPath(pkgInfo.SourceDir, buildDir, outs[0])), nil
 }
 
+func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pkgInfo *PkgInfo) ([]string, error) {
+	buildDir := pkgInfo.EffectiveBuildDir()
+	sourceDir := pkgInfo.SourceDir
+	absSourceDir, err := filepath.Abs(sourceDir)
+	if err != nil {
+		return nil, err
+	}
+	absSourceDir = filepath.Clean(absSourceDir)
+
+	var inputs []string
+	for _, raw := range rawInputs {
+		if strings.HasPrefix(raw, api.TargetOutputTokenPrefix) {
+			resolvedIn, err := s.resolveTargetOutputTokenPath(raw)
+			if err != nil {
+				return nil, err
+			}
+			inputs = append(inputs, resolvedIn)
+			continue
+		}
+		expanded := expandBuildDirToken(buildDir, raw)
+		if !hasGlobMeta(expanded) {
+			inputs = append(inputs, expanded)
+			continue
+		}
+		if filepath.IsAbs(expanded) || strings.HasPrefix(filepath.ToSlash(expanded), "/") || strings.HasPrefix(raw, api.BuildDirToken) {
+			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcards are only allowed for relative paths inside SourceDir()", targetName, raw)
+		}
+		cleaned := path.Clean(filepath.ToSlash(expanded))
+		if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains("/"+cleaned+"/", "/../") {
+			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcard pattern cannot escape SourceDir()", targetName, raw)
+		}
+		matches, err := glob.Match(cleaned, sourceDir)
+		if err != nil {
+			return nil, fmt.Errorf("target %s: AddInputs(%q): %w", targetName, raw, err)
+		}
+		if len(matches) == 0 {
+			return nil, fmt.Errorf("target %s: AddInputs(%q) matched no files in %s", targetName, raw, sourceDir)
+		}
+		sort.Strings(matches)
+		for _, m := range matches {
+			absMatch, err := filepath.Abs(resolveWorkPath(sourceDir, m))
+			if err != nil {
+				return nil, fmt.Errorf("target %s: AddInputs(%q): %w", targetName, raw, err)
+			}
+			absMatch = filepath.Clean(absMatch)
+			if !hasPathPrefix(absMatch, absSourceDir) {
+				return nil, fmt.Errorf("target %s: AddInputs(%q): matched path %q escapes SourceDir()", targetName, raw, m)
+			}
+			inputs = append(inputs, m)
+		}
+	}
+	return unique(inputs), nil
+}
+
 func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo) (bool, error) {
 	target := resolved.Node.Target
 	if len(target.Inputs()) == 0 || len(target.Outputs()) == 0 {
 		return false, fmt.Errorf("target %s: TargetVoid incremental tracking requires both AddInputs and AddOutputs", resolved.Node.FullName)
 	}
 	buildDir := pkgInfo.EffectiveBuildDir()
-	var inputs []string
-	for _, in := range target.Inputs() {
-		if strings.HasPrefix(in, api.TargetOutputTokenPrefix) {
-			resolvedIn, err := s.resolveTargetOutputTokenPath(in)
-			if err != nil {
-				return false, err
-			}
-			inputs = append(inputs, resolvedIn)
-			continue
-		}
-		inputs = append(inputs, expandBuildDirToken(buildDir, in))
+	inputs, err := s.expandTargetInputs(resolved.Node.FullName, target.Inputs(), pkgInfo)
+	if err != nil {
+		return false, err
 	}
 	for _, dep := range target.PostLinkDeps() {
 		if strings.HasPrefix(dep, api.TargetOutputTokenPrefix) {
@@ -173,6 +243,13 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 			continue
 		}
 		inputs = append(inputs, expandBuildDirToken(buildDir, dep))
+	}
+	inputs = unique(inputs)
+	var statInputs []string
+	for _, in := range inputs {
+		if s.isAnyBuildProductPath(pkgInfo.SourceDir, in) {
+			statInputs = append(statInputs, in)
+		}
 	}
 	var outputs []string
 	for _, out := range target.Outputs() {
@@ -206,6 +283,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		ScriptDigest:    scriptDigest,
 		Commands:        postCommands,
 		Inputs:          inputs,
+		StatInputs:      statInputs,
 		SignatureInputs: append([]string{}, inputs...),
 		Outputs:         outputs,
 		RecordPath:      resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
