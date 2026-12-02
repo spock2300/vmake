@@ -42,6 +42,10 @@ func BindSetDepOutputFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.setDepOutputFunc(fn)
 }
 
+func BindSetDepBuildDirFunc(ctx *BuildContext, fn func(string) string) {
+	ctx.depBuildDirFunc = fn
+}
+
 func BindTargetOutputResolver(ctx *BuildContext, fn func(ref, name string) (string, error)) {
 	ctx.setTargetOutputResolver(fn)
 }

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Package-level host isolation and unified target output references

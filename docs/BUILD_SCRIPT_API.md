@@ -89,6 +89,9 @@ func (p *Package) SetCfgVals(vals map[string]any) *Package  // 设置配置值
 func (p *Package) SetGenConfigHeader(v bool) *Package    // 启用生成配置头文件
 func (p *Package) SetChipProfile(profile ChipProfile) *Package  // 声明芯片平台 profile
 func (p *Package) ChipProfile() (ChipProfile, bool)
+func (p *Package) IsHostPackage() bool                          // 本包是否在 OnConfig 声明为宿主工具包
+func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 OnRequire 与 dry-run）
+func (p *Package) ScriptModulePackage(modulePath, relPkg string) string // 返回已挂载脚本模块容器内构建包的规范 ID（本地 "//<rel>" 或外部 "<container>/<rel>"）
 ```
 
 本地包也可通过 `SetGit` 选择外部源码。声明 `AddVersion` 映射时，按依赖约束选择版本并在 `.vmake/vmake.lock` 固定版本和提交；锁定版本的浅工作树已存在时可完全离线构建，工作树被删除后只要共享对象缓存仍保留该提交/引用也可从本地缓存重建，仅在缓存未命中或需要重新解析 ref 时才访问上游。`vmake deps update` 重新选择版本。没有版本映射时使用仓库 HEAD。项目目录保留，受管理的 `src` 链接指向项目内该包唯一的工作树（`.vmake_deps/local/<包名>/src`）。浅树只包含所选版本（`git fetch --unshallow` 可补全历史）。若 `src` 已是真实目录，构建会报错并保留该目录，需先由用户移开。
@@ -357,6 +360,7 @@ func (ctx *ConfigContext) AddGlobalLinks(links ...any)    // 添加全局链接�
 func (ctx *ConfigContext) AddGlobalDefines(defines ...any) // 同时向全局 C 和 C++ 标志追加 -D<define>
 func (ctx *ConfigContext) SetDefaultVisibilityHidden() *ConfigContext  // 仅本包加 -fvisibility=hidden（C++ 另加 -fvisibility-inlines-hidden）
 func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext  // 声明芯片平台 profile（通常写在芯片包 OnConfig）
+func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext               // 声明为宿主工具包（与 SetChipProfile 互斥；固定宿主平台/宿主工具链，隔离目标全局标志、CONFIG_*、目标构建轴与 GlobalOption）
 
 // 依赖 Linker Script
 func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext
@@ -442,6 +446,7 @@ func (ctx *BuildContext) SetInstallFilter(filter InstallFilterFunc) *InstallItem
 
 // 子构建与依赖路径查询
 func (ctx *BuildContext) BuildSubGraph(pkgName string)
+func (ctx *BuildContext) TargetOutput(ref string, name ...string) string
 func (ctx *BuildContext) DepOutput(depRef string) string
 func (ctx *BuildContext) DepBuildDir(depRef string) string
 func (ctx *BuildContext) DepSrcDir(depRef string) string
@@ -469,7 +474,9 @@ func (ctx *BuildContext) PackageName() string
 func (ctx *BuildContext) Exec(name string, args ...string)
 ```
 
-`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），但不支持 `AddDeps` 的“同包 target 简写”和 `pkg:*` 通配：`DepOutput("utils")` 会把 `utils` 当作无效包名，`DepOutput("//lib:*")` 返回空串。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `SrcDir()`（SetGit 独立上游源码工作树根；原生容器内为 `.vmake_deps/<repo>/<module>/third_party/<memberDir>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回已在 `AddRequires` 直接声明的依赖包的 `SourceDir()`（如包装包自有的头文件或配置文件所在目录；引用未直接声明的依赖包会抛出 `BuildScriptError`）。dry-run 下四者均返回空串（`DepPackageDir` 仍校验直接依赖声明），`BuildSubGraph` 直接返回。
+`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）以及已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；dry-run 期间统一返回确定性符号令牌 `$target_output(<canonical_pkg>:<target>[#<name>])`（前缀常量 `api.TargetOutputTokenPrefix`）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（自动完成 `AddDeps` + `AddInputs` + `TargetOutput`）。
+
+`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 保持向后兼容：`DepOutput` 在缺失目标或不可用时返回空串，并支持同包与单输出 `TargetVoid`；`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），不支持 `pkg:*` 通配。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `SrcDir()`（SetGit 独立上游源码工作树根；原生容器内为 `.vmake_deps/<repo>/<module>/third_party/<memberDir>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回已在 `AddRequires` 直接声明的依赖包的 `SourceDir()`（如包装包自有的头文件或配置文件所在目录；引用未直接声明的依赖包会抛出 `BuildScriptError`）。dry-run 下四者均返回空串（`DepPackageDir` 仍校验直接依赖声明），`BuildSubGraph` 直接返回。
 
 ## InstallContext
 
@@ -563,11 +570,15 @@ func (t *Target) AddPublicCxxFlags(flags ...any) *Target   // 沿 AddDeps 传播
 func (t *Target) AddLdFlags(flags ...any) *Target
 func (t *Target) AddPublicLdFlags(flags ...any) *Target    // 沿 AddDeps 传播给直接及传递依赖方
 
-// 第三方包与增量 Void 构建
-func (t *Target) SetBuildFunc(fn func(p *Package) error) *Target  // 仅 TargetVoid 执行；其他 kind 设置后不会调用
-func (t *Target) AddInputs(files ...any) *Target          // TargetVoid 可选增量输入文件/glob（需与 AddOutputs 同时声明才启用增量跳过）
-func (t *Target) AddOutputs(files ...any) *Target         // TargetVoid 可选增量输出文件（相对路径未以 BuildDir 开头时基于 BuildDir 解析）
-func (t *Target) SetPrebuilt(path string) *Target          // 预编译目标，跳过编译（Windows 宿主或有后链接步骤时复制到输出路径，其余情况使用符号链接；TargetVoid 忽略；重复调用 fatal）
+// 第三方包、具名输出与增量 Void 构建
+func (t *Target) SetBuildFunc(fn func(p *Package) error) *Target         // 仅 TargetVoid 执行；调度器会在执行前自动创建全部声明 Outputs 的父目录
+func (t *Target) AddInputs(files ...any) *Target                         // 增量输入：支持相对 SourceDir 的 glob（如 "**/*.go"，拒绝 ".." 逃逸与空匹配）以及不含通配符的字面绝对路径（如 ScriptModuleDir/TargetOutput）
+func (t *Target) AddOutputs(files ...any) *Target                        // TargetVoid 增量输出文件（相对路径未以 BuildDir 开头时基于 BuildDir 解析）
+func (t *Target) AddNamedOutput(name, path string) *Target               // 注册具名输出并加入 Outputs（空名或同目标重名报 BuildScriptError）
+func (t *Target) AddNamedPostLinkOutput(name, path string) *Target       // 注册具名 post-link 输出并加入 PostLinkOutputs（AddPostLinkBin/Hex 自动注册 "bin"/"hex"）
+func (t *Target) UseTargetOutput(ref string, name ...string) string      // 一步绑定 AddDeps + AddInputs + TargetOutput，返回产物绝对路径或 dry-run 令牌
+func (t *Target) AddActionInput(key string, value any) *Target           // 将结构化参数（string/bool/整型/浮点/[]string）纳入增量动作签名与 --explain 诊断（空键/重键/非法类型报 BuildScriptError）
+func (t *Target) SetPrebuilt(path string) *Target                        // 预编译目标，跳过编译（Windows 宿主或有后链接步骤时复制到输出路径，其余情况使用符号链接；TargetVoid 忽略；重复调用 fatal）
 
 // RTOS/嵌入式
 func (t *Target) SetLinkerScript(path string) *Target    // 仅 TargetBinary：传递 -T 给链接器（Darwin 目标报错；其他 kind 忽略；重复调用抛出 BuildScriptError）
@@ -586,9 +597,9 @@ func (t *Target) AddPostLinkSize() *Target              // size {output}
 func (t *Target) AddPostLinkStrip() *Target             // strip -o {output}.stripped {output}
 func (t *Target) AddBinHeader(inputs ...any) *Target    // 将二进制文件转换为 .h 头文件（GenRule），输入相对 SourceDir，输出到构建目录的 generated/<stem>.h，包含路径自动添加
 
-// 安装控制
-func (t *Target) SetInstallDir(dir string) *Target     // 安装到前缀下的该子目录（默认按 kind 进入 bin/lib）
-func (t *Target) SetInstall(install bool) *Target      // SetInstall(false) 跳过该 target 的安装
+// 安装控制（内部三态：普通非宿主 C/C++ 目标默认安装；TargetVoid 与宿主工具包所有目标默认不安装；显式 SetInstall 最高优先）
+func (t *Target) SetInstallDir(dir string) *Target     // 安装到前缀下的该子目录（普通目标默认按 kind 进入 bin/lib，显式安装的 TargetVoid 默认进入安装前缀根目录）
+func (t *Target) SetInstall(install bool) *Target      // 显式开启或关闭该 target 的安装（SetInstall(true) 的 TargetVoid 自动安装其声明 Outputs）
 
 // 移除方法
 func (t *Target) RemoveCFlags(flags ...string) *Target
@@ -635,6 +646,8 @@ func (t *Target) LdFlags() []string
 func (t *Target) PublicLdFlags() []string
 func (t *Target) Inputs() []string
 func (t *Target) Outputs() []string
+func (t *Target) NamedOutputs() map[string]string
+func (t *Target) ActionInputs() map[string]any
 func (t *Target) InstallDir() string
 func (t *Target) NoInstall() bool
 func (t *Target) BuildFunc() func(*Package) error
@@ -1105,10 +1118,12 @@ type CopyFilter func(path string, isDir bool) bool
 
 `CopyFile` 拒绝把文件复制到自身，包括软链接和硬链接指向同一文件的情况；报错时保留原内容。`CopyDir` 拒绝源目录链接进入目标目录或其子目录。过滤器可以明确排除断链；未被排除的断链仍会报错。
 
-### 包引用解析
+### 包引用与宿主工具命名
 
 ```go
 func SplitPackageRef(ref string) (repo, name string, ok bool)  // "official/zlib" -> ("official", "zlib", true)
+func HostExeName(name string) string                           // 宿主机可执行文件名（Windows 自动附加 ".exe"）
+const TargetOutputTokenPrefix = "$target_output("              // dry-run 目标产物符号令牌前缀
 ```
 
 ### 构建模式标志
@@ -1133,11 +1148,11 @@ func BuildAxesKeySignature(axes BuildAxes) string
 | object 目标产物 | ✗ | ✗ |
 | AddInstalls 自定义文件 | ✓ | ✓ |
 
-默认 `runtime`，只安装运行时所需文件（二进制和动态库）。`sdk` 还会安装静态库和公共头文件，适合需要二次开发的场景。测试目标和 object 目标从不安装；`TargetVoid` 通常由 `SetBuildFunc` 自行安装，只有构建目录中存在同名主产物时安装器才会继续处理该 target 及其声明的后链接产物。
+默认 `runtime`，只安装运行时所需文件（二进制和动态库）。`sdk` 还会安装静态库和公共头文件，适合需要二次开发的场景。测试目标和 object 目标从不安装；`TargetVoid` 与宿主工具包中的所有目标默认不安装，仅在显式调用 `SetInstall(true)` 时自动安装其声明的 `Outputs`（默认装入安装前缀根目录，支持 `SetInstallDir`）及 post-link 产物。
 
 ## 安装清单
 
-`vmake build --install` 在安装前缀生成 `manifest.json`，记录构建元数据和每个包的版本信息：
+`vmake build --install` 在安装前缀生成 `manifest.json`，记录构建元数据和每个包（含被活跃构建包导入的纯脚本辅助包外部容器）的版本信息：
 
 - 本地包：`source: "local"`，含 `ref`（git 完整哈希）和 `path`（相对路径）
 - Native 包：`source: "native"`，含 `url` 和 `ref`（git tag）

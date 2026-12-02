@@ -98,6 +98,7 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 			}))
 			api.BindSetBuildSubGraphFunc(buildCtx, func(pkgName string) error { return s.buildSubGraph(name, pkgName) })
 			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutputFor(name, buildCtx, depRef) })
+			api.BindSetDepBuildDirFunc(buildCtx, func(depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) })
 			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
 				return s.resolveTargetOutput(name, buildCtx, ref, outName)
 			})

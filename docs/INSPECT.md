@@ -236,7 +236,7 @@ dependency tree labels those same packages by their primary target.
 | `globalDefines` | array? | Auto-exported global-option macros as `NAME=value`, sorted, without the `-D` prefix (see [Global flags](#global-flags)) |
 | `overrides` | object | Coerced `--set` values keyed `[package:]option`; omitted when no override was given |
 | `roots` | array | `root`/`roots` from the active configuration when set, else `vmake.json` `roots` (or `dev_roots` when building locally without `roots`, or `["//"]` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
-| `containers` | array? | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?}`), sorted by ID |
+| `containers` | array? | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` (omitted when empty) |
 | `packages` | array | One entry per resolved package, sorted by name (each entry carries `container` identifying its owning container) |
 | `graph` | array | Package dependency edges `{from, to}`, sorted by `from` then `to` (merges `OnRequire`, target `AddDeps`/`UseRequires`, and `BuildSubGraph` edges; `--no-targets` reports `OnRequire` edges only). Each edge also carries optional `kinds` (`require`, `subgraph`, `target`) and `via` (the declaring call sites), the same attribution `vmake deps graph --json` reports |
 | `compileDatabase` | string | `<root>/build/compile_commands.json` (the expected path, even before a build) |
@@ -301,6 +301,7 @@ of these files.
 | `buildDir` | string? | Absolute active build-key directory from the resolved layout; present for needed packages with a layout, even before the directory exists |
 | `buildKey` | string? | Resolved layout build key for needed packages with a layout (both local and remote); omitted when the layout cannot be computed |
 | `needed` | bool | Whether the package is reachable from the build roots |
+| `host` | bool? | Present and true when the package declared `ctx.SetHostPackage(true)` in `OnConfig` |
 | `description` | string? | `SetDescription` value |
 | `toolchain` | string? | Per-package toolchain, present for needed packages |
 | `platform` | object | Per-package resolved target platform `{targetOs, targetTriple}`; both keys are always present and `targetOs` is the host OS when no target OS is configured |
@@ -324,13 +325,16 @@ flag arrays keep the order the buildscript declared.
 | `linkerScript` | string? | Declared linker script path (`SetLinkerScript`); omitted when empty |
 | `keepGlobalSymbols` | string? | Symbols preserved by `AddKeepGlobalSymbols`; omitted when empty |
 | `deps` | array? | Declared target dependencies (`pkg:target` or `:target`) |
-| `inputs`, `outputs` | array? | Declared action inputs and outputs |
+| `inputs`, `outputs` | array? | Declared action inputs (including `$target_output(...)` dry-run tokens from `UseTargetOutput`) and outputs |
+| `namedOutputs` | object? | Declared logical output names mapped to paths (from `AddNamedOutput`, `AddNamedPostLinkOutput`, and auto-registered `"bin"`/`"hex"` from `AddPostLinkBin`/`AddPostLinkHex`); omitted when empty |
+| `actionInputs` | object? | Declared structured action parameters from `AddActionInput`; omitted when empty |
 | `postLinkOutputs` | array? | Declared post-link output patterns |
 | `output` | string? | Artifact name from `api.TargetFilename(kind, name, target_os)`; empty and omitted for `void` |
 | `installDir` | string? | Per-target install subdirectory override |
-| `noInstall` | bool? | True when the target opts out of installation |
+| `noInstall` | bool? | True when the target opts out of installation (including `void` and host-package targets unless `SetInstall(true)` is called) |
 | `installs` | array? | Package-level `AddInstalls` entries `{source, dest}` declared by the dry-run `OnBuild`; omitted when none |
 | `installPath` | string? | Predicted prefix-relative, slash-separated install path (`bin/app`, `lib/libfoo.a`); omitted for `void`, `object`, `noInstall`, and test targets |
+| `installPaths` | array? | Predicted prefix-relative install paths for `TargetVoid` targets that opted into installation via `SetInstall(true)`; omitted otherwise |
 
 `installs` is package-level: every target of a package that called
 `AddInstalls` in `OnBuild` carries the same entries, because the API does not

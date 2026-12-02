@@ -480,9 +480,23 @@ Use `p.OnInstall(func(ctx *api.InstallContext) { ctx.AddInstalls("include", "inc
 
 `install/manifest.json` records the vmake version, toolchain and mode axes, generation time, and package versions/refs. Installed artifact paths/sizes/hashes are recorded in `build/vmake-build.json`, not in the manifest.
 
-## Multi-File Build Scripts
+## Multi-File Build Scripts & Cross-Container Script Helpers
 
 If a package directory contains multiple `.go` files (`package main`), VMake merges them using the host's `GOOS`/`GOARCH` (`_test.go` and `import "C"` files are excluded). Helper functions and tables can live in sibling `.go` files alongside `build.go`.
+
+To share pure-Go helper packages across a container or across module containers (interpreted by yaegi, no `go build`):
+
+- **Provider `vmake.json`**: declare `script.module`, optional `script.root` (default `"."`), and an exact package whitelist in `script.exports` (e.g. `["buildlib/pack"]`, or `["."]` for root; omitted/empty means private).
+- **Consumer `vmake.json`**: list allowed direct external containers in `script.imports` (must also appear in `modules`) and import helpers using the provider's `script.module` path.
+- **Boundary & lockfile**: VMake statically checks every import edge before evaluation (enforcing `script.exports`, Go `internal/` visibility, host `//go:build` filtering, and `repo:<name>` trust) and mounts only authorized files in `moduleFS`. Imported external containers—including pure-helper containers without any `build.go`—are tracked in `vmake.lock` v2, `vmake pkg link`, `install/manifest.json`, `vmake deps why <container>`, and `vmake inspect` (`containers[].scriptModule` and `usages`).
+- **Assets & canonical IDs**: use `p.ScriptModuleDir(modulePath)` to locate static assets inside a helper's container and `p.ScriptModulePackage(modulePath, relPkg)` to build canonical package IDs (`"//<rel>"` locally or `"<container>/<rel>"` externally) without hardcoding consumer repo aliases. Both work in `OnRequire` and all later phases, including dry-run.
+- **Incremental `TargetVoid` invalidation**: editing `build.go` or an imported helper does not rotate `BuildDir`; incremental `TargetVoid` actions record a comment-stripped AST `ScriptDigest` (`vmake build --explain` reports `build script or imported helper changed` for logic edits and `action inputs changed` for `AddActionInput` changes; comment-only edits stay `up-to-date`).
+
+## Host Packages & Target Output Composition
+
+- **Host packages (`ctx.SetHostPackage(true)`)**: Declare a build package in `OnConfig` as a host tool package (mutually exclusive with `SetChipProfile`; query via `p.IsHostPackage()`). Host packages bind to `host` (or another host-compatible toolchain), fix `target_os = runtime.GOOS` / `target_triple = ""`, and are isolated from project `AddGlobal*` flags, `CONFIG_*` global macros, `GlobalOption`, and target build axes (`BuildDir` stays stable and `up-to-date` across target SKU/toolchain switches). Pure `TargetVoid` host packages do not require a host C compiler. Target packages depend on host packages via normal `AddDeps` (host → target is rejected); cross target→host edges never propagate host link outputs or `Public*` flags. Use `api.HostExeName(name)` for cross-platform host executable names.
+- **Named outputs & `UseTargetOutput`**: Register logical output names with `t.AddNamedOutput(name, path)` / `t.AddNamedPostLinkOutput(name, path)` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`). Consume same-package or directly required cross-package outputs with `ctx.TargetOutput(ref, name...)` or one-step `t.UseTargetOutput(ref, name...)` (wires `AddDeps` + `AddInputs` + path resolution; returns deterministic `$target_output(...)` tokens in dry-run).
+- **Structured action inputs & tri-state install**: Use `t.AddActionInput(key, value)` for typed parameters (`string`, `bool`, ints, floats, `[]string`) instead of writing scratch files; the scheduler auto-creates parent directories for declared `TargetVoid` `Outputs`. `TargetVoid` and all host-package targets default to not installing; call `t.SetInstall(true)` on a `TargetVoid` (with optional `SetInstallDir`) to install its declared `Outputs` and report them in `build/vmake-build.json`.
 
 ## Wrapping Third-Party Libraries
 

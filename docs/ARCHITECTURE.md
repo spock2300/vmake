@@ -55,7 +55,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 ### 单一职责模块（架构收敛）
 
 - 解析决策：`pkg/resolver.LockQuery`（`PinFor`/`IgnoredFor`/`LockEntry`/`Decide`）是 target/float/pin/lock/native 优先级的唯一实现；`pkg/pipeline.lockDecisions`/`projectLock` 是锁文件投影与 `--locked` 比较的唯一入口。
-- 增量动作：`pkg/build.plannedAction` + `runPlannedAction` 统一 compile/link/void 的签名、执行与记录；输入按内容哈希，构建链产物（link 的 object、依赖产物、prebuilt 源，`plannedAction.StatInputs`）与输出按 size/mtime/mode 校验；`Compiler.planCompile` 是编译命令的唯一推导，`compile_commands.json` 使用同一计划的 display 命令。
+- 增量动作：`pkg/build.plannedAction` + `runPlannedAction` 统一 compile/link/void 的签名、执行与记录（`actionRecordVersion = 5`）；输入按内容哈希，构建链产物（link 的 object、依赖产物、prebuilt 源，`plannedAction.StatInputs`）与输出按 size/mtime/mode 校验；增量 `TargetVoid` 独立记录去注释规范化 `ScriptDigest` 与 `AddActionInput` 摘要，使 `--explain` 明确区分脚本/辅助包变更与动作输入变更；`Compiler.planCompile` 是编译命令的唯一推导，`compile_commands.json` 使用同一计划的 display 命令。
 - 包激活：`pkg/pipeline.ActivatePackage` 是 build/declarative 的唯一激活路径；`DeclareTargets` 是 declarative 包装，`executeOnePackage` 使用 build 模式。
 - 脚本方法面：`pkg/api/script_methods.go` 的 allowlist/pending 清单 + `TestScriptMethodManifestMatchesVisibleSurface` 反射注册类型（含提升方法），新增/删除导出方法必须显式分类；DD-27 阶段 2 已把宿主接线移到 `pkg/api/bind.go` 的 `api.Bind*`（`Bind` 前缀不注册进 yaegi），pending 已清空；阶段 3 已落地：`ConfigAccessor`/`PackageMeta` 的导出字段改为非导出并通过 `Bind*` 访问，`TargetRegistry`/`InstallItemHolder` 只提升 allowlist 方法。
 - 根/needed：`pkg/pipeline.ComputeNeeded` 是构建 needed 的唯一计算；`RootsFromEdges` 是 deps/inspect 报告图的唯一根计算。
@@ -151,7 +151,7 @@ vmake clean
 ```
 
 - 本地包: `source: "local"`，版本来自 `git describe`，`ref` 来自 `git rev-parse HEAD`（完整哈希），`path` 相对于 cwd
-- 本地包即使未进入本次 needed/构建集合也会写入清单；远程包只有进入本次构建（存在 InstallDir）时才记录
+- 本地包即使未进入本次 needed/构建集合也会写入清单；远程包在进入本次构建或作为被活跃构建包导入的纯脚本辅助包外部容器时写入清单
 - Native 包: `source: "native"`，`url` 来自 `node.Native.GitURL`，`ref` 来自 `node.Native.Versions[version]`
 - Registry 包: `source: "registry"`，`url` 来自首个 `GitURLs()`，`ref` 来自 `node.Pkg.Versions()[version]`
 - 安装前只清理 `--prefix` 或默认前缀；包内 `InstallContext.SetPrefix` 指向的其他目录不会被清理

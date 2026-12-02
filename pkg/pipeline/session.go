@@ -232,6 +232,7 @@ func (s *declareStage) redeclareHostPackage(name string, bound *packageBinding) 
 			}))
 			api.BindSetBuildSubGraphFunc(buildCtx, func(pkgName string) error { return s.buildSubGraph(name, pkgName) })
 			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutput(name, depRef) })
+			api.BindSetDepBuildDirFunc(buildCtx, func(depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) })
 			api.BindSetDepSrcDirFunc(buildCtx, func(depRef string) string { return s.computeDepSrcDir(name, depRef) })
 			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string { return s.computeDepPackageDir(name, depRef) })
 		},
