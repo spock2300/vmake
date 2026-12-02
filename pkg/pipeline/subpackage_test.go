@@ -73,6 +73,119 @@ func TestComputeDepOutputResolvesIntraContainerRef(t *testing.T) {
 	}
 }
 
+func TestComputeDepOutputSamePkgAndSingleOutputVoid(t *testing.T) {
+	s := sessionFixture(t)
+	s.allTargets = make(map[string]map[string]*api.Target)
+	appDir := canonicalTempDir(t)
+	appBuild := filepath.Join(canonicalTempDir(t), "app-out")
+	s.pkgDirs["//app"] = &api.PkgDirs{SourceDir: appDir, BuildDir: appBuild}
+
+	buildCtx := api.NewBuildContext("//app", nil)
+	buildCtx.Target("core").SetKind(api.TargetStatic)
+	buildCtx.Target("gen_one").SetKind(api.TargetVoid).AddNamedOutput("hdr", filepath.Join(appBuild, "gen.h"))
+	buildCtx.Target("gen_two").SetKind(api.TargetVoid).AddOutputs(filepath.Join(appBuild, "a"), filepath.Join(appBuild, "b"))
+	buildCtx.Target("gen_zero").SetKind(api.TargetVoid)
+
+	wantCore := filepath.Join(appBuild, api.TargetFilename(api.TargetStatic, "core", s.cfg.Platform.OSOrHost()))
+	if got := s.computeDepOutputFor("//app", buildCtx, ":core"); got != wantCore {
+		t.Fatalf("same-pkg :core = %q, want %q", got, wantCore)
+	}
+	if got := s.computeDepOutputFor("//app", buildCtx, "core"); got != wantCore {
+		t.Fatalf("same-pkg core = %q, want %q", got, wantCore)
+	}
+	wantGen := filepath.Join(appBuild, "gen.h")
+	if got := s.computeDepOutputFor("//app", buildCtx, ":gen_one"); got != wantGen {
+		t.Fatalf("single-output void :gen_one = %q, want %q", got, wantGen)
+	}
+	if got := s.computeDepOutputFor("//app", buildCtx, ":gen_two"); got != "" {
+		t.Fatalf("multi-output void :gen_two = %q, want empty", got)
+	}
+	if got := s.computeDepOutputFor("//app", buildCtx, ":gen_zero"); got != "" {
+		t.Fatalf("zero-output void :gen_zero = %q, want empty", got)
+	}
+	if got := s.computeDepOutputFor("//app", buildCtx, ":missing"); got != "" {
+		t.Fatalf("missing same-pkg target = %q, want empty", got)
+	}
+}
+
+func TestTargetOutputBuildAndDryRun(t *testing.T) {
+	s := sessionFixture(t)
+	s.allTargets = make(map[string]map[string]*api.Target)
+	depBuild := filepath.Join(canonicalTempDir(t), "dep-out")
+	appBuild := filepath.Join(canonicalTempDir(t), "app-out")
+	s.pkgDirs["//dep"] = &api.PkgDirs{SourceDir: canonicalTempDir(t), BuildDir: depBuild}
+	s.pkgDirs["//app"] = &api.PkgDirs{SourceDir: canonicalTempDir(t), BuildDir: appBuild}
+	s.ctx.DepGraph.Packages["//app"].Deps = []string{"//dep"}
+
+	depBin := api.NewTargetRegistry().Target("fw").SetKind(api.TargetBinary).AddPostLinkBin().AddPostLinkHex()
+	depVoid := api.NewTargetRegistry().Target("tool").SetKind(api.TargetVoid).AddNamedOutput("exe", filepath.Join(depBuild, "tool.bin"))
+	depMulti := api.NewTargetRegistry().Target("multi").SetKind(api.TargetVoid).
+		AddNamedOutput("a", filepath.Join(depBuild, "a.out")).
+		AddNamedOutput("b", filepath.Join(depBuild, "b.out"))
+	depZero := api.NewTargetRegistry().Target("zero").SetKind(api.TargetVoid)
+	s.allTargets["//dep"] = map[string]*api.Target{
+		"fw":    depBin,
+		"tool":  depVoid,
+		"multi": depMulti,
+		"zero":  depZero,
+	}
+
+	appCtx := api.NewBuildContext("//app", nil)
+	appCtx.Target("local_app").SetKind(api.TargetBinary).AddPostLinkBin()
+	appCtx.Target("local_void").SetKind(api.TargetVoid).AddNamedOutput("cfg", "$builddir/cfg.json")
+
+	// Same-package primary + named post-link + named void output (expanding $builddir)
+	wantLocal := filepath.Join(appBuild, api.TargetFilename(api.TargetBinary, "local_app", s.cfg.Platform.OSOrHost()))
+	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_app", ""); err != nil || got != wantLocal {
+		t.Fatalf("same-pkg :local_app = (%q, %v), want %q", got, err, wantLocal)
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, "local_app", ""); err != nil || got != wantLocal {
+		t.Fatalf("same-pkg local_app = (%q, %v), want %q", got, err, wantLocal)
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_app", "bin"); err != nil || got != wantLocal+".bin" {
+		t.Fatalf("same-pkg :local_app#bin = (%q, %v), want %q", got, err, wantLocal+".bin")
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_void", ""); err != nil || got != filepath.Join(appBuild, "cfg.json") {
+		t.Fatalf("same-pkg single-output void = (%q, %v)", got, err)
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_void", "cfg"); err != nil || got != filepath.Join(appBuild, "cfg.json") {
+		t.Fatalf("same-pkg named void = (%q, %v)", got, err)
+	}
+
+	// Cross-package primary + named post-link + single/multi/zero void
+	wantDep := filepath.Join(depBuild, api.TargetFilename(api.TargetBinary, "fw", s.cfg.Platform.OSOrHost()))
+	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:fw", ""); err != nil || got != wantDep {
+		t.Fatalf("cross-pkg //dep:fw = (%q, %v), want %q", got, err, wantDep)
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:fw", "hex"); err != nil || got != wantDep+".hex" {
+		t.Fatalf("cross-pkg //dep:fw#hex = (%q, %v), want %q", got, err, wantDep+".hex")
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:tool", ""); err != nil || got != filepath.Join(depBuild, "tool.bin") {
+		t.Fatalf("cross-pkg single void = (%q, %v)", got, err)
+	}
+	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:multi", "b"); err != nil || got != filepath.Join(depBuild, "b.out") {
+		t.Fatalf("cross-pkg named multi void = (%q, %v)", got, err)
+	}
+
+	// Error cases
+	for _, tc := range []struct {
+		desc string
+		ref  string
+		name string
+	}{
+		{"multi void without name", "//dep:multi", ""},
+		{"zero void without name", "//dep:zero", ""},
+		{"missing named output", "//dep:fw", "nope"},
+		{"missing target", "//dep:nope", ""},
+		{"undeclared same-pkg target", ":future", ""},
+		{"not directly required", "//other:t", ""},
+	} {
+		if got, err := s.resolveTargetOutput("//app", appCtx, tc.ref, tc.name); err == nil {
+			t.Errorf("%s: got %q, want error", tc.desc, got)
+		}
+	}
+}
+
 func TestComputeDepSrcDirResolvesPackageSource(t *testing.T) {
 	s := sessionFixture(t)
 	containerID := "native/root"

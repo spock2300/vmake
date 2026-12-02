@@ -88,6 +88,7 @@ func TestParseDepRef(t *testing.T) {
 		qualified bool
 		wildcard  bool
 	}{
+		{":app", "", "app", true, false},
 		{"helper", "helper", "", false, false},
 		{"//", "//", "", false, false},
 		{"//board", "//board", "", false, false},
@@ -109,7 +110,7 @@ func TestParseDepRef(t *testing.T) {
 		}
 	}
 
-	invalid := []string{"", "a b", ":target", "//:", "bare:target", "a:b:c", "//a//b", "/bad"}
+	invalid := []string{"", "a b", ":", ":a:b", "//:", "bare:target", "a:b:c", "//a//b", "/bad"}
 	for _, raw := range invalid {
 		if _, err := ParseDepRef(raw); err == nil {
 			t.Errorf("ParseDepRef(%q) = nil error, want error", raw)
