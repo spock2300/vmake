@@ -11,6 +11,7 @@ import (
 // the same paths from PkgInfo/PkgInstallInfo.
 type ArtifactPlacement struct {
 	OutputPath      string
+	VoidOutputs     []string
 	ImportLib       string
 	StageLibDir     string
 	StageIncludeDir string
@@ -36,6 +37,15 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) Artifac
 	}
 	placement.OutputPath = pkgInfo.OutputPath(placement.InstallName)
 	placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.SourceDir, placement.OutputPath)
+	if kind == api.TargetVoid {
+		for _, rawOut := range target.Outputs() {
+			resolved := filepath.Clean(pkgInfo.ResolvePath(rawOut))
+			if resolved != "" {
+				placement.VoidOutputs = append(placement.VoidOutputs, resolved)
+			}
+		}
+		placement.VoidOutputs = unique(placement.VoidOutputs)
+	}
 	if placement.OutputPath != "" && target.Prebuilt() == "" {
 		placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind)
 	}

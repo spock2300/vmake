@@ -37,7 +37,7 @@ type Target struct {
 	ldflags            []string
 	publicLdFlags      []string
 	installDir         string
-	noInstall          bool
+	installState       BindTargetInstallMode
 	buildFunc          func(p *Package) error
 	prebuilt           string
 	linkerScript       string
@@ -53,6 +53,7 @@ type Target struct {
 	inputs             []string
 	outputs            []string
 	namedOutputs       map[string]string
+	actionInputs       map[string]any
 	genRules           []GenRule
 }
 
@@ -377,6 +378,51 @@ func (t *Target) NamedOutputs() map[string]string {
 	return out
 }
 
+func cloneActionInputValue(value any) (any, bool) {
+	switch v := value.(type) {
+	case string, bool,
+		int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64,
+		float32, float64:
+		return v, true
+	case []string:
+		return append([]string(nil), v...), true
+	default:
+		return nil, false
+	}
+}
+
+func (t *Target) AddActionInput(key string, value any) *Target {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		fatalScript(t.pkgName, "AddActionInput", "target %q: action input key must not be empty", t.name)
+	}
+	cloned, ok := cloneActionInputValue(value)
+	if !ok {
+		fatalScript(t.pkgName, "AddActionInput", "target %q: unsupported action input type %T for key %q (allowed: string, bool, integers, floats, []string)", t.name, value, trimmed)
+	}
+	if t.actionInputs == nil {
+		t.actionInputs = make(map[string]any)
+	}
+	if _, exists := t.actionInputs[trimmed]; exists {
+		fatalScript(t.pkgName, "AddActionInput", "target %q: duplicate action input key %q", t.name, trimmed)
+	}
+	t.actionInputs[trimmed] = cloned
+	return t
+}
+
+func (t *Target) ActionInputs() map[string]any {
+	if len(t.actionInputs) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(t.actionInputs))
+	for k, v := range t.actionInputs {
+		cloned, _ := cloneActionInputValue(v)
+		out[k] = cloned
+	}
+	return out
+}
+
 func (t *Target) AddInputs(files ...any) *Target {
 	t.inputs = append(t.inputs, flattenAny(files)...)
 	return t
@@ -472,11 +518,30 @@ func (t *Target) SetInstallDir(dir string) *Target {
 }
 
 func (t *Target) SetInstall(install bool) *Target {
-	t.noInstall = !install
+	if install {
+		t.installState = BindTargetInstallEnabled
+	} else {
+		t.installState = BindTargetInstallDisabled
+	}
 	return t
 }
 
-func (t *Target) NoInstall() bool               { return t.noInstall }
+func (t *Target) NoInstall() bool {
+	switch t.installState {
+	case BindTargetInstallEnabled:
+		return false
+	case BindTargetInstallDisabled:
+		return true
+	default:
+		if t.kind == TargetVoid {
+			return true
+		}
+		if t.ownerCtx != nil && t.ownerCtx.pkg != nil && t.ownerCtx.pkg.IsHostPackage() {
+			return true
+		}
+		return false
+	}
+}
 func (t *Target) LinkerScript() string          { return t.linkerScript }
 func (t *Target) VersionScript() string         { return t.versionScript }
 func (t *Target) ExcludeLibs() []string         { return t.excludeLibs }

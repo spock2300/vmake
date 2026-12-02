@@ -33,11 +33,12 @@ type fileState struct {
 }
 
 type actionRecord struct {
-	Version      int         `json:"version"`
-	Signature    string      `json:"signature"`
-	ScriptDigest string      `json:"script_digest,omitempty"`
-	Inputs       []fileState `json:"inputs"`
-	Outputs      []fileState `json:"outputs"`
+	Version            int         `json:"version"`
+	Signature          string      `json:"signature"`
+	ScriptDigest       string      `json:"script_digest,omitempty"`
+	ActionInputsDigest string      `json:"action_inputs_digest,omitempty"`
+	Inputs             []fileState `json:"inputs"`
+	Outputs            []fileState `json:"outputs"`
 }
 
 // actionFiles are the paths one incremental action checks. StatInputs is the
@@ -61,6 +62,33 @@ func digestValue(value any) (string, error) {
 	}
 	hash := sha256.Sum256(data)
 	return hex.EncodeToString(hash[:]), nil
+}
+
+type canonicalActionInputEntry struct {
+	Key   string `json:"k"`
+	Type  string `json:"t"`
+	Value any    `json:"v"`
+}
+
+func canonicalActionInputsDigest(inputs map[string]any) (string, error) {
+	if len(inputs) == 0 {
+		return "", nil
+	}
+	keys := make([]string, 0, len(inputs))
+	for k := range inputs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	entries := make([]canonicalActionInputEntry, 0, len(keys))
+	for _, k := range keys {
+		v := inputs[k]
+		entries = append(entries, canonicalActionInputEntry{
+			Key:   k,
+			Type:  fmt.Sprintf("%T", v),
+			Value: v,
+		})
+	}
+	return digestValue(entries)
 }
 
 func pathKey(path string) string {
@@ -234,7 +262,7 @@ type actionDecision struct {
 	Reason   string
 }
 
-func checkAction(cache *fileHashCache, recordPath, signature, scriptDigest, workDir string, files actionFiles) actionDecision {
+func checkAction(cache *fileHashCache, recordPath, signature, scriptDigest, actionInputsDigest, workDir string, files actionFiles) actionDecision {
 	var record actionRecord
 	if err := jsonio.Load(recordPath, &record); err != nil {
 		if os.IsNotExist(err) {
@@ -247,6 +275,9 @@ func checkAction(cache *fileHashCache, recordPath, signature, scriptDigest, work
 	}
 	if record.ScriptDigest != scriptDigest {
 		return actionDecision{Reason: "build script or imported helper changed"}
+	}
+	if record.ActionInputsDigest != actionInputsDigest {
+		return actionDecision{Reason: "action inputs changed"}
 	}
 	if record.Signature != signature {
 		return actionDecision{Reason: "command, tool or environment changed"}
@@ -288,7 +319,7 @@ func (c *fileHashCache) evict(workDir string, paths []string) {
 	}
 }
 
-func saveActionRecord(cache *fileHashCache, recordPath, signature, scriptDigest, workDir string, files actionFiles) error {
+func saveActionRecord(cache *fileHashCache, recordPath, signature, scriptDigest, actionInputsDigest, workDir string, files actionFiles) error {
 	inputStates, err := fingerprintInputs(cache, workDir, files)
 	if err != nil {
 		return fmt.Errorf("record action inputs: %w", err)
@@ -298,7 +329,7 @@ func saveActionRecord(cache *fileHashCache, recordPath, signature, scriptDigest,
 	if err != nil {
 		return fmt.Errorf("record action outputs: %w", err)
 	}
-	return jsonio.Save(recordPath, actionRecord{Version: actionRecordVersion, Signature: signature, ScriptDigest: scriptDigest, Inputs: inputStates, Outputs: outputStates})
+	return jsonio.Save(recordPath, actionRecord{Version: actionRecordVersion, Signature: signature, ScriptDigest: scriptDigest, ActionInputsDigest: actionInputsDigest, Inputs: inputStates, Outputs: outputStates})
 }
 
 func invalidateActionRecord(path string) error {

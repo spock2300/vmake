@@ -1496,3 +1496,174 @@ int main(void) { return 0; }
 		t.Fatalf("expected invalid choice failure, got code=%d stderr=%q", badCode, badErr)
 	}
 }
+
+func TestActionInputsExplainVoidInstallAndBuildReport(t *testing.T) {
+	project := filepath.Join(canonicalTempDir(t), "void_install_proj")
+	writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{
+	"roots": ["//app"]
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "tools", "gen", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("gen").SetKind(api.TargetBinary).AddFiles("main.c")
+	})
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "tools", "gen", "main.c"), `int main(void) { return 0; }`)
+
+	writeExtensionFile(t, filepath.Join(project, "app", "input.txt"), "seed-payload\n")
+	writeExtensionFile(t, filepath.Join(project, "app", "build.go"), `package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//tools/gen")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		rawTag, err := os.ReadFile("tag.txt")
+		if err != nil {
+			panic(err)
+		}
+		tag := strings.TrimSpace(string(rawTag))
+		// Host package target is depended on, should default to NoInstall=true.
+		pack := ctx.Target("pack").
+			SetKind(api.TargetVoid).
+			AddDeps("//tools/gen:gen").
+			AddInputs("input.txt").
+			AddOutputs("$builddir/bundle/fw.bin", "$builddir/bundle/fw.meta").
+			AddActionInput("tag", tag).
+			AddActionInput("flags", []string{"release", "signed"}).
+			SetInstall(true).
+			SetBuildFunc(func(p *api.Package) error {
+				// Parent directory $builddir/bundle must be auto-created.
+				if err := os.WriteFile(filepath.Join(p.BuildDir(), "bundle", "fw.bin"), []byte("bin:"+tag), 0644); err != nil {
+					return err
+				}
+				return os.WriteFile(filepath.Join(p.BuildDir(), "bundle", "fw.meta"), []byte("meta:"+tag), 0644)
+			})
+		_ = pack
+
+		ctx.Target("pack_sub").
+			SetKind(api.TargetVoid).
+			AddInputs("input.txt").
+			AddOutputs("$builddir/sub/extra.bin").
+			SetInstallDir("images").
+			SetInstall(true).
+			SetBuildFunc(func(p *api.Package) error {
+				return os.WriteFile(filepath.Join(p.BuildDir(), "sub", "extra.bin"), []byte("extra"), 0644)
+			})
+
+		ctx.Target("scratch").
+			SetKind(api.TargetVoid).
+			AddInputs("input.txt").
+			AddOutputs("$builddir/tmp/scratch.txt").
+			SetBuildFunc(func(p *api.Package) error {
+				return os.WriteFile(filepath.Join(p.BuildDir(), "tmp", "scratch.txt"), []byte("tmp"), 0644)
+			})
+	})
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "app", "tag.txt"), "v1\n")
+
+	// 1. First build + install
+	out1, err1, code1 := runBuildCommand(t, project, "build", "--install", "--explain")
+	if code1 != 0 {
+		t.Fatalf("first build --install failed (code=%d): %s\n%s", code1, err1, out1)
+	}
+
+	// Verify installed files:
+	// - pack outputs in install root (fw.bin, fw.meta)
+	// - pack_sub output in install/images/extra.bin
+	// - scratch (default TargetVoid) NOT installed
+	// - host tool //tools/gen:gen NOT installed
+	installDir := filepath.Join(project, "install")
+	for _, want := range []string{
+		filepath.Join(installDir, "fw.bin"),
+		filepath.Join(installDir, "fw.meta"),
+		filepath.Join(installDir, "images", "extra.bin"),
+	} {
+		if _, err := os.Stat(want); err != nil {
+			t.Fatalf("expected installed file %s: %v", want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(installDir, "scratch.txt")); !os.IsNotExist(err) {
+		t.Fatalf("default TargetVoid scratch.txt should not be installed: %v", err)
+	}
+	hostExe := api.TargetFilename(api.TargetBinary, "gen", runtime.GOOS)
+	if _, err := os.Stat(filepath.Join(installDir, "bin", hostExe)); !os.IsNotExist(err) {
+		t.Fatalf("host package binary %s should not be installed by default: %v", hostExe, err)
+	}
+
+	// Verify build/vmake-build.json schema v2:
+	// - TargetVoid targets have their expanded Outputs populated
+	// - Artifacts contains hashed records for all 3 installed void outputs
+	var report buildreport.Report
+	if err := jsonio.Load(buildreport.ReportPath(project), &report); err != nil {
+		t.Fatalf("load build report: %v", err)
+	}
+	if report.SchemaVersion != 2 || report.Status != "succeeded" {
+		t.Fatalf("report header = schema %d status %q", report.SchemaVersion, report.Status)
+	}
+	var packTarget *build.TargetResult
+	for i := range report.Targets {
+		if report.Targets[i].Package == "//app" && report.Targets[i].Target == "pack" {
+			packTarget = &report.Targets[i]
+			break
+		}
+	}
+	if packTarget == nil {
+		t.Fatalf("missing //app:pack in report targets: %+v", report.Targets)
+	}
+	if len(packTarget.Outputs) != 2 {
+		t.Fatalf("//app:pack outputs = %v, want 2 outputs", packTarget.Outputs)
+	}
+	if len(report.Artifacts) != 3 {
+		t.Fatalf("report artifacts count = %d, want 3: %+v", len(report.Artifacts), report.Artifacts)
+	}
+	for _, art := range report.Artifacts {
+		if art.SHA256 == "" || art.Size <= 0 {
+			t.Fatalf("artifact missing hash/size: %+v", art)
+		}
+	}
+
+	// 2. Second build with identical action inputs -> up-to-date
+	out2, err2, code2 := runBuildCommand(t, project, "build", "--explain")
+	if code2 != 0 {
+		t.Fatalf("second build failed (code=%d): %s\n%s", code2, err2, out2)
+	}
+	if strings.Contains(out2+err2, "EXPLAIN //app:pack:") {
+		t.Fatalf("unchanged //app:pack should not explain rerun:\nstdout=%s\nstderr=%s", out2, err2)
+	}
+
+	// 3. Third build with changed action input (tag.txt v1 -> v2, same BuildDir and same build.go) -> EXPLAIN action inputs changed
+	writeExtensionFile(t, filepath.Join(project, "app", "tag.txt"), "v2\n")
+	out3, err3, code3 := runBuildCommand(t, project, "build", "--install", "--explain")
+	if code3 != 0 {
+		t.Fatalf("third build failed (code=%d): %s\n%s", code3, err3, out3)
+	}
+	combined3 := out3 + err3
+	if !strings.Contains(combined3, "EXPLAIN //app:pack: action inputs changed") {
+		t.Fatalf("expected 'EXPLAIN //app:pack: action inputs changed', got:\n%s", combined3)
+	}
+	if strings.Contains(combined3, "build script or imported helper changed") {
+		t.Fatalf("unexpected script digest explain when only action inputs changed:\n%s", combined3)
+	}
+	gotBin, err := os.ReadFile(filepath.Join(installDir, "fw.bin"))
+	if err != nil || string(gotBin) != "bin:v2" {
+		t.Fatalf("installed fw.bin after action input change = %q, err=%v", string(gotBin), err)
+	}
+}

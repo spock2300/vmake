@@ -36,6 +36,13 @@ func SnapshotTarget(target *Target) *Target {
 			copy.namedOutputs[name] = path
 		}
 	}
+	if target.actionInputs != nil {
+		copy.actionInputs = make(map[string]any, len(target.actionInputs))
+		for key, val := range target.actionInputs {
+			cloned, _ := cloneActionInputValue(val)
+			copy.actionInputs[key] = cloned
+		}
+	}
 	if target.includeRules != nil {
 		copy.includeRules = make(map[string][]string, len(target.includeRules))
 		for name, rules := range target.includeRules {

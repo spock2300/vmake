@@ -196,19 +196,24 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if pkg := s.packages[resolved.Node.PkgName]; pkg != nil {
 		scriptDigest = api.BindGetScriptDigest(pkg)
 	}
+	actionInputsDigest, err := canonicalActionInputsDigest(target.ActionInputs())
+	if err != nil {
+		return false, err
+	}
 	action := &plannedAction{
-		Kind:            "void",
-		Target:          resolved.Node.FullName,
-		WorkDir:         pkgInfo.SourceDir,
-		TargetOS:        s.targetOS(resolved.Node.PkgName),
-		Tools:           s.toolIdentity(),
-		Environment:     env,
-		ScriptDigest:    scriptDigest,
-		Commands:        postCommands,
-		Inputs:          inputs,
-		SignatureInputs: append([]string{}, inputs...),
-		Outputs:         outputs,
-		RecordPath:      resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
+		Kind:               "void",
+		Target:             resolved.Node.FullName,
+		WorkDir:            pkgInfo.SourceDir,
+		TargetOS:           s.targetOS(resolved.Node.PkgName),
+		Tools:              s.toolIdentity(),
+		Environment:        env,
+		ScriptDigest:       scriptDigest,
+		ActionInputsDigest: actionInputsDigest,
+		Commands:           postCommands,
+		Inputs:             inputs,
+		SignatureInputs:    append([]string{}, inputs...),
+		Outputs:            outputs,
+		RecordPath:         resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
 	}
 	upToDate, _, err := s.runPlannedAction(s.ctx, action, func(ctx context.Context) ([]string, error) {
 		if err := s.buildVoidTarget(resolved); err != nil {
@@ -304,6 +309,18 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 
 	if err := os.MkdirAll(pkg.BuildDir(), 0755); err != nil {
 		return fmt.Errorf("create build dir: %s: %w", pkg.BuildDir(), err)
+	}
+	pkgInfo := s.pkgs[resolved.Node.PkgName]
+	if pkgInfo != nil {
+		for _, rawOut := range resolved.Node.Target.Outputs() {
+			outPath := pkgInfo.ResolvePath(rawOut)
+			parent := filepath.Dir(outPath)
+			if parent != "" && parent != "." {
+				if err := os.MkdirAll(parent, 0755); err != nil {
+					return fmt.Errorf("create output parent dir %s: %w", parent, err)
+				}
+			}
+		}
 	}
 
 	if s.stats != nil {
