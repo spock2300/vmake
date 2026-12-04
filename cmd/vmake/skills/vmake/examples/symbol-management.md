@@ -321,8 +321,8 @@ vmake build && vmake check-symbols --strict
 
 ## See Also
 
-- SKILL.md - Symbol Management
+- references/advanced-build.md — Symbol Management
 - references/api.md — Target setters, ConfigContext methods
 - references/gotchas.md — static library deps and `--start-group`/`--whole-archive` semantics
-- examples/multi-target.md — static + binary + test targets in one package (no shared library)
-- examples/prebuilt.md — shipping a prebuilt `.a`/`.so` instead of compiling
+- examples/multi-package.md — static + binary + test targets and multi-package wiring
+- examples/third-party.md — shipping a prebuilt `.a`/`.so` instead of compiling

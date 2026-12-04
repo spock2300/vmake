@@ -312,6 +312,24 @@ func TestSkillNoFileLineRefs(t *testing.T) {
 	}
 }
 
+func TestSkillEntrypointBudget(t *testing.T) {
+	const (
+		maxLines = 260
+		maxBytes = 22 * 1024
+	)
+	content, ok := skillMarkdownFiles(t)["SKILL.md"]
+	if !ok {
+		t.Fatal("missing skills/vmake/SKILL.md")
+	}
+	lines := len(strings.Split(strings.TrimSuffix(content, "\n"), "\n"))
+	if lines > maxLines {
+		t.Errorf("SKILL.md has %d lines (budget <= %d); move detailed rules into references/", lines, maxLines)
+	}
+	if len(content) > maxBytes {
+		t.Errorf("SKILL.md is %d bytes (budget <= %d); move detailed rules into references/", len(content), maxBytes)
+	}
+}
+
 func TestSkillAPISymbols(t *testing.T) {
 	symbols := api.YaegiSymbols()
 	for rel, content := range skillMarkdownFiles(t) {
@@ -429,7 +447,7 @@ func TestSkillMethodReferences(t *testing.T) {
 		"t":      info.allMethods("Target"),
 		"target": info.allMethods("Target"),
 	}
-	for _, ctxType := range []string{"BuildContext", "ConfigContext", "RequireContext", "InstallContext", "CleanContext"} {
+	for _, ctxType := range []string{"BuildContext", "ConfigContext", "RequireContext", "DepConfigContext", "InstallContext", "CleanContext"} {
 		for method := range info.allMethods(ctxType) {
 			allowed["ctx"][method] = true
 		}

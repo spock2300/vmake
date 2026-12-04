@@ -2,6 +2,9 @@ You are a strict fact-checker for the shipped vmake skill. Do not edit any file.
 
 Audit these references against the repository code and live CLI:
 - `cmd/vmake/skills/vmake/references/dirs.md`
+- `references/containers-and-deps.md`
+- `references/options-and-flags.md`
+- `references/advanced-build.md`
 - `references/gotchas.md`
 - `references/inspect.md`
 - `references/build-result.md`

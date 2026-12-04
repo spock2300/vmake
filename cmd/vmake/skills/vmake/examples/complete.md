@@ -220,13 +220,13 @@ vmake test
 - Integer options need `strconv.Itoa()` for defines
 - Object targets useful for multi-stage builds
 - Language is auto-detected from file extension (`.c` → C, `.cpp`/`.cc`/`.cxx` → C++) — no manual setting needed
-- Flags are ordered private target → axes → global → public target/propagated public, so per-target private `-O*` flags lose to the `optimization` axis, and public flags can override the global flag — set the axis instead (`--set optimization=0`); see `SKILL.md - Global Flags & Build Axes`
-- The builtin `host` toolchain already injects `-Wall -Wextra` and `-fPIC` when compiling and `-Wl,--as-needed` when linking (ELF targets), so the targets don't repeat them; see `SKILL.md - Default Build Flags`
-- Global options may be declared by multiple packages, but each declaration must use the same `Type` and `SetExportDefine`; `Default`s must match, except `chip` may leave one unset (the other fills it) and unions declared values; for other non-builtin options `SetValues` must match. Non-empty `SetMacroName` values must agree; merging is deterministic — sorted package names, first definition wins. Only global options are cross-validated; see `SKILL.md - GlobalOption Cross-Package Consistency`
+- Flags are ordered private target → axes → global → public target/propagated public, so per-target private `-O*` flags lose to the `optimization` axis, and public flags can override the global flag — set the axis instead (`--set optimization=0`); see `references/options-and-flags.md`
+- The builtin `host` toolchain already injects `-Wall -Wextra` and `-fPIC` when compiling and `-Wl,--as-needed` when linking (ELF targets), so the targets don't repeat them; see `references/options-and-flags.md`
+- Global options may be declared by multiple packages, but each declaration must use the same `Type` and `SetExportDefine`; `Default`s must match, except `chip` may leave one unset (the other fills it) and unions declared values; for other non-builtin options `SetValues` must match. Non-empty `SetMacroName` values must agree; merging is deterministic — sorted package names, first definition wins. Only global options are cross-validated; see `references/options-and-flags.md`
 - `benchmark` uses `SetTest(true)`, so `vmake test` builds and runs it; `debug_info` keeps `SetDefault(false)` and is never built automatically (listed as `[disabled]`)
 
 ## See Also
 
 - references/api.md - Full API reference
 - references/gotchas.md - Linker groups, discovery reads, source patching
-- SKILL.md - Target API at a Glance
+- references/advanced-build.md - Target API, public propagation, and hooks

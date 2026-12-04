@@ -1,0 +1,90 @@
+# Options, Configurations, Defines & Build Flags
+
+## Declaring Options in `OnConfig`
+
+`SetDefault` and `SetValues` infer the option type automatically (`bool` → `OptionBool`, `int` → `OptionInt`, `string` → `OptionString`, `SetValues(...)` → `OptionChoice`), so `SetType(...)` is optional when a default or value list is supplied.
+
+```go
+p.OnConfig(func(ctx *api.ConfigContext) {
+    ctx.Option("enable_dma").SetDefault(true).SetDescription("Enable DMA")           // OptionBool
+    ctx.Option("rx_buf_size").SetDefault(1024).SetDescription("RX buffer bytes")     // OptionInt
+    ctx.Option("log_level").SetDefault("info").SetValues("debug", "info", "error")   // OptionChoice
+    ctx.Option("custom_ld").SetDefault("board.ld")                                   // OptionString
+    ctx.Option("cache_size").SetDefault(16).SetAdvanced(true)                        // Hidden in TUI until toggled ('a'); overridable via CLI/configs
+    ctx.Option("internal_knob").SetDefault(false).SetInternal(true)                  // Container-internal only
+})
+```
+
+- **Advanced options (`SetAdvanced(true)`)**: Display tier only. The TUI hides unmodified default-valued advanced options by default (toggle via header/in-list controls or press `a`; explicitly configured values stay visible), while CLI `--set`, `configs/*.json`, and `OnConfigureDeps` always allow overriding them.
+- **Container-internal options (`SetInternal(true)`)**: May only be configured or read within the same container (e.g. via `OnConfigureDeps`). External consumers cannot set them in `configs/*.json`, CLI `--set`, `OnConfigureDeps`, or cross-package reads, and the TUI workbench hides them. `GlobalOption` cannot be marked internal.
+- **Strict accessors**: In script contexts, reading an unknown option or using an accessor that mismatches the option's type is a build error. Options must be declared in `OnConfig`; declaring options in `OnBuild`/`OnInstall`/`OnClean` is a build error.
+
+## Multiple Project Configurations
+
+Tracked configurations live under `configs/**/*.json` (default `configs/default.json`) and share `.vmake/vmake.lock` and `.vmake/project.json` (`default_config` and `pins`). Per-config `entries.<pkg>.version` has been removed and is ignored — use `vmake deps pin` or `vmake deps update` instead.
+
+```bash
+vmake config copy release_o3
+vmake config use release_o3        # Stores local cursor in .vmake/local.json
+vmake build -c release_o3          # Build statelessly without changing .vmake/local.json
+vmake config check --all           # Validate all tracked configurations
+```
+
+## Generated Defines (`CONFIG_` Prefix) & Dual Choice Macros
+
+- **Package options**: Become C macros only when `ctx.GenerateConfigDefines()` (`-D` flags) or `ctx.GenerateConfigHeader()` (`generated/autoconf.h`) is called in `OnBuild`. By default, `"enable_dma"` emits `CONFIG_ENABLE_DMA=1` (bool `false` is omitted in `-D` and `/* #undef */` in headers).
+- **`OptionChoice` dual macros**: A choice option `"log_level"` with value `"info"` emits **both** `CONFIG_LOG_LEVEL="info"` (string) and `CONFIG_LOG_LEVEL_INFO=1` (boolean selector for `#ifdef CONFIG_LOG_LEVEL_INFO`).
+- **`GlobalOption` auto-export**: Emits `CONFIG_<UPPER_NAME>` to every package by default unless `SetExportDefine(false)` is set. Built-in/project target globals (`optimization`, `debug_info`, `assertions`, `toolchain`, `target_os`, `target_triple`) are skipped from auto-export unless `SetMacroName` supplies a name. Globals are excluded from per-package `GenerateConfigDefines`/`autoconf.h`.
+- **`SetMacroName(name)`**: Overrides the emitted macro name on both `Option` and `GlobalOption` (supports `%s`/`%v` formatting such as `SetMacroName("PY32F539xx%s")`).
+- **Cross-package config propagation**: `ctx.ImportConfig("//chip")` + `ctx.GenerateConfigDefines()` merges `"//chip"`'s options into the current package's generated `-D` defines; add `GenerateConfigHeader()` for `autoconf.h`. `ctx.SyncConfigDefines("//chip")` is the defines-only shorthand and does not enable `autoconf.h`. No export declaration is needed in `"//chip"`. Never include `autoconf.h` from public headers.
+
+## Global Flags & Build Axes
+
+Use `SetOnApply` in `OnConfig` when an option must set workspace-wide flags (`AddGlobalCFlags`, `AddGlobalCxxFlags`, `AddGlobalLdFlags`, `AddGlobalLinks`, `AddGlobalDefines`). Keep `SetOnApply` idempotent — it runs during `OnConfig` and again for needed packages after `FilterDeps`.
+
+```go
+ctx.GlobalOption("board_rev").SetDefault("revB").SetValues("revA", "revB").
+    SetOnApply(func(ctx *api.ConfigContext, val any) {
+        ctx.AddGlobalDefines("BOARD_REV_" + strings.ToUpper(val.(string)))
+    })
+```
+
+Build mode is three independent built-in global options (no `mode` preset, no `--mode` flag):
+
+| Option | Values | Default | Emits |
+| --- | --- | --- | --- |
+| `optimization` | `0`, `1`, `2`, `3`, `s` | `0` | `-O<level>` |
+| `debug_info` | `on`, `off` | `on` | `-g` |
+| `assertions` | `on`, `off` | `on` | `off` emits `NDEBUG` (assert disabled) |
+
+- Defaults produce an unoptimized debug build (`-O0 -g`, no `NDEBUG`). A release-style build is `--set optimization=2 --set assertions=off`; `-O2 -g` is `--set optimization=2`; `-Os` is `--set optimization=s`. `NDEBUG` is the only assertion macro VMake owns (`-DDEBUG` is user-defined via `AddDefines`).
+- **Flag merge order**: private target → build axes → global (`AddGlobal*`) → public target / propagated `AddPublic*`. A global `-O` overrides the axis level, while `AddPublicCFlags` can still override the global flag. `AddGlobal*` calls from `SetOnApply` are buffered per package and applied only to packages that survive `FilterDeps`.
+- **Per-package axis override**: Compile flags come from the global axis values only; a per-package `entries.<pkg>.options.optimization` changes that package's CMake configuration but not its direct compile flags.
+- **BuildKey & CMake**: The axes are BuildKey material (`opt=0;dbg=on;assert=on`), so changing one rebuilds every package. They also map to CMake build types (`Debug`, `Release`, `MinSizeRel`, `RelWithDebInfo`); use `SetCMakeBuildType` when a combination cannot be expressed by those four presets. Put repeatable profiles in `configs/*.json` (`vmake build -c release`).
+
+## `GlobalOption` Cross-Package Consistency
+
+- `optimization`, `debug_info`, `assertions`, and `toolchain` are built-in globals; `target_os` and `target_triple` are project-declared globals.
+- Multiple declarations of the same `GlobalOption` across packages must agree on `Type`, `SetExportDefine`, and `Default`, and non-builtin options must agree on `Values`.
+- Exception for `chip`: one declaration may leave `Default` unset (the other fills it) and declared `Values` are unioned.
+- `MacroName` conflicts only when both declarations are non-empty and differ; a later non-empty name is adopted when the earlier one is empty.
+- A non-default `entries.<pkg>.options.<name>` overrides the effective value for that package, while the exported global macro still uses the global value.
+
+## Cross-Package Option Reads
+
+In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`) and `OnConfigureDeps`, `ctx.Bool/String/Int`, `ctx.If`, `ctx.Select`, and `ctx.When*` accept `<pkg>:<option>` (canonical package ID before `:`, option name after `:`). Cross-package reads are not available in `OnConfig`, `OnRequire`, `OnInstall`, or `OnClean`.
+
+- **Value precedence**: owner's entry override → `OnConfigureDeps`-derived default → declared default → global fallback (not a value derived inside the owner's `SetOnApply`/`OnBuild`).
+- A package-qualified read of a global option (e.g. `"//firmware:chip"`) includes the owner's `entries.<pkg>.options` override and can differ from a bare-name read. `target_os`/`target_triple` resolve even when no package declares them.
+- Unknown packages/options, type mismatches, and malformed references are build errors.
+- A composite condition is not a single option: read every participating option or publish a derived value from the owner. Do not infer options from `p.GlobalCFlags()` or generated `-D` flags.
+
+## Default Build Flags
+
+The built-in `host` toolchain applies `api.DefaultBuildFlags("host", target_os)`:
+
+- **C**: `-Wall -Wextra -Werror`, `-Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations -Wold-style-definition -Wundef -Werror-implicit-function-declaration`, `-Wformat=2 -Wshadow`, `-ffunction-sections -fdata-sections`, `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2` (not Windows/macOS), `-fno-strict-aliasing -fno-common -fPIC`.
+- **C++**: same base plus `-Wnon-virtual-dtor -Woverloaded-virtual -Wundef` instead of the C-only prototype warnings.
+- **LD**: ELF `-pie -Wl,--as-needed -Wl,--gc-sections -Wl,-z,relro,-z,now`; Windows `-Wl,--gc-sections`; macOS `-Wl,-dead_strip`.
+
+VMake also adds `-MMD -MP` for header dependency tracking; do not duplicate it. Override defaults with `SetDefaultFlags` or target `AddCFlags`/`AddLdFlags`.

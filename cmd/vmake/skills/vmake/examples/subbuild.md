@@ -181,9 +181,9 @@ p.OnBuild(func(ctx *api.BuildContext) {
 
 ## See Also
 
-- SKILL.md - Cross-Compiling
-- SKILL.md - Dependencies
-- SKILL.md - Build Scope
+- references/advanced-build.md — Cross-compiling, BuildSubGraph, host packages
+- references/containers-and-deps.md — Dependencies and canonical IDs
+- SKILL.md - Core Invariants
 - references/api.md — BuildContext methods
-- examples/with-package.md — Package dependency pattern
+- examples/multi-package.md — Multi-package dependency wiring
 - Fixtures: `test_data/07_subbuild_codegen`, `test_data/15_subgraph_siblings`, `test_data/16_subgraph_cross_tc`

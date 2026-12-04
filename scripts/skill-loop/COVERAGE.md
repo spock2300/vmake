@@ -25,50 +25,26 @@ audit; the factcheck tasks keep it repeatable.
 | Section | Covered by | Level |
 | --- | --- | --- |
 | 0. Before You Run vmake | compiler, public, buildkey, dryrun | behavior |
-| Quick Commands | TestSkillCLIExamples, TestSkillRemovedCLIFlags, TestSkillCLISnapshot | static |
-| Toolchains & Compiler Discovery | compiler, install-manifest | behavior |
-| Platform Prerequisites | platform | behavior |
-| Build Script Structure | TestSkillGoBlocksParse, TestSkillMethodReferences, TestSkillAPISymbols | static |
-| Directory Structure | buildkey | behavior |
-| Lifecycle & Build Order | onrequire, options, install, clean | partial |
-| Package Types | packages | partial |
-| Target API at a Glance | targets, prebuilt, symbols, dryrun | behavior |
-| Prebuilt Libraries | prebuilt | behavior |
-| Symbol Management | symbols | behavior |
-| Test Targets | multi, targets | behavior |
-| Dependencies | onrequire, packages | behavior |
-| Sub-Packages | packages | partial |
-| Version Constraints | packages | behavior |
-| OnRequire Two-Phase Execution | onrequire | behavior |
-| Option & Conditional | options | behavior |
-| Multiple Project Configurations | - | gap |
-| Generated Defines / OptionChoice | options | behavior |
-| Global Flags & Build Axes | mode, buildkey | behavior |
-| GlobalOption Cross-Package Consistency | options, mode | partial |
-| Default Build Flags | mode, buildkey | partial |
-| Cross-Compiling | compiler, platform, firmware | behavior |
-| RTOS / Embedded | firmware | behavior |
-| KConfig Preset Management | firmware (preset/`EnsureConfig` path only) | partial |
-| Install | install | behavior |
-| OnInstall Lifecycle | install | behavior |
-| Multi-File Build Scripts | TestSkillGoBlocksParse, TestSkillMethodReferences | static |
-| Wrapping Third-Party Libraries | cmake, prebuilt | behavior |
-| Build Scope | buildscope | behavior |
-| Clean | clean | behavior |
-| Repository & Toolchain Commands | packages, install-manifest | behavior |
-| Common Mistakes | onrequire, public, dryrun, static tests | partial |
-| Checklist | all behavior tasks | partial |
+| Lifecycle & Dependency-Graph Model | onrequire, options, install, clean | partial |
+| Minimal `build.go` | TestSkillGoBlocksParse, TestSkillMethodReferences, TestSkillAPISymbols | static |
+| Quick Commands | TestSkillCLIExamples, TestSkillRemovedCLIFlags, TestSkillCLISnapshot, inspect-report | behavior |
+| Directory Layout | buildkey | behavior |
+| Core Invariants | buildscope, compiler, onrequire, public, dryrun | behavior |
+| Task Routing (References & Examples) | TestSkillCrossReferences; all behavior tasks | static + behavior |
 
 ## References
 
 | File | Covered by | Level |
 | --- | --- | --- |
+| advanced-build.md | targets, prebuilt, symbols, subgraph, install, cmake, firmware, clean | behavior |
 | api.md | TestSkillAPISymbols, TestSkillMethodReferences; behavior subset | static + partial behavior |
 | build-result.md | multi, inspect-report | behavior |
 | cli.md | TestSkillCLISnapshot, TestSkillCLIExamples | static |
+| containers-and-deps.md | onrequire, packages | behavior |
 | dirs.md | buildkey; path accessors partial | partial |
 | gotchas.md | onrequire, public, dryrun; patching and `[]string` gaps | partial |
 | inspect.md | inspect-report | behavior |
+| options-and-flags.md | options, mode, buildkey | behavior |
 | platforms.md | platform | behavior |
 | toolchains.md | compiler, install-manifest, platform | behavior |
 
@@ -76,24 +52,15 @@ audit; the factcheck tasks keep it repeatable.
 
 | Example | Covered by | Level |
 | --- | --- | --- |
-| simple.md | compiler, multi | behavior |
-| config.md | options | partial |
-| conditional.md | onrequire, options | partial |
-| config-propagate.md | options | partial |
-| config-to-define.md | options | partial |
 | complete.md | composite of many tasks | partial |
-| embedded-rtos.md | firmware | behavior |
-| firmware.md | firmware | behavior |
-| multi-module.md | - | gap |
-| multi-target.md | multi, targets | behavior |
-| on-clean.md | clean | behavior |
-| on-install.md | install | behavior |
-| prebuilt.md | prebuilt | behavior |
+| config-and-conditional.md | onrequire, options | partial |
+| embedded-firmware.md | firmware | behavior |
+| lifecycle-hooks.md | install, clean | behavior |
+| multi-package.md | multi, targets | behavior |
 | simple.md | compiler, multi | behavior |
 | subbuild.md | subgraph | behavior |
 | symbol-management.md | symbols | behavior |
-| third-party-wrapper.md | cmake, prebuilt | behavior |
-| with-package.md | packages | behavior |
+| third-party.md | cmake, prebuilt, packages | behavior |
 
 ## Remaining gaps
 
@@ -101,7 +68,7 @@ These are not covered behaviorally yet:
 
 - Multiple tracked configurations (`configs/*.json`, `config copy/use/check`, `-c`, `.vmake/project.json`, `.vmake/local.json`) and
   per-configuration build keys.
-- Multi-module workspace roots, local package dependency graphs, and `SetRoot`.
+- Multi-module workspace roots, local package dependency graphs, and `vmake.json` `exports`/`dev_roots`.
 - `AddPatches`/`SetPatches` source patching, including the `[]string` spread
   gotcha.
 - KConfig editor modes (`SetTree`/`OnEval`/`OnRender`/`OnLoad`), the built-in

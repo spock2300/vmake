@@ -24,10 +24,13 @@ command.
    `vmake config --set toolchain=<name>`.
 4. The `PreferredToolchain` of the active chip profile. A chip package declares
    it with `ctx.SetChipProfile(api.ChipProfile{...})`; only chip packages in the
-   `FilterDeps` needed set participate. The root package declares the global
-   `chip` choice, and vmake appends profile names to it (it does not create the
-   option). The TUI uses `chip` to switch the toolchain/target preview. Explicit
-   `--toolchain` or `global.toolchain` bypasses chip-profile conflict checks.
+   `FilterDeps` needed set participate. Duplicate declarations of the same chip
+   name must match exactly or configuration fails. The root package declares the
+   global `chip` choice, and vmake appends profile names to it (it does not
+   create the option); `OnRequire` can branch on `api.ChipOptionName` via
+   `ctx.When`/`ctx.Select` to select chip-specific packages. The TUI uses `chip`
+   to switch the toolchain/target preview. Explicit `--toolchain` or
+   `global.toolchain` bypasses chip-profile conflict checks.
 5. The built-in `host` toolchain.
 
 A renamed toolchain whose manifest target triple matches the active chip profile
