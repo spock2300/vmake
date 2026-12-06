@@ -86,7 +86,8 @@ Failure (no `data`, exit 1):
   type, or an invalid choice.
 - `VMAKE_W_TARGET_DECLARE` — warning: one package's `OnBuild` failed while
   targets were declared. Its `targets` are omitted, `status` stays `"ok"`, exit
-  is 0, and a `fix` field is present.
+  is 0, and a `fix` field is present. `vmake check-symbols` treats the same
+  failure as fatal because it audits the declared targets.
   Declaration is skipped when the package's source tree is missing, so that
   state reports only `VMAKE_W_SOURCE_MISSING` instead of a misleading
   declaration failure.

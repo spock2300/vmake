@@ -57,7 +57,7 @@ t.AddExcludeLibs("libinternal")                 // -Wl,--exclude-libs=libinterna
 t.SetSymbolBinding("static-functions")          // -Wl,-Bsymbolic-functions on ELF Shared/Binary
 ```
 
-ELF-only symbol policies fail on PE and Mach-O targets. `vmake check-symbols` runs `OnBuild` for real, so scripts must keep `OnBuild` declarative (no direct file writes or commands); an `OnBuild` failure surfaces as a diagnostic.
+ELF-only symbol policies fail on PE and Mach-O targets. `vmake check-symbols` runs `OnBuild` for real, so scripts must keep `OnBuild` declarative (no direct file writes or commands); a package whose `OnBuild` fails aborts the audit with that error.
 
 ## Test Targets
 

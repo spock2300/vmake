@@ -70,7 +70,8 @@ produce a `VMAKE_E_OPTION` diagnostic and exit status 1.
 
 `--no-targets` skips `OnBuild` target declaration for every package.
 `data.packages[].targets` is omitted, and no `VMAKE_W_TARGET_DECLARE`
-diagnostics are produced. Source-presence warnings, package metadata, options,
+diagnostics are produced. `vmake check-symbols` shares the declaration step but
+treats a declaration failure as fatal. Source-presence warnings, package metadata, options,
 the dependency graph, build directories and report presence are still reported.
 This mode does not execute `OnBuild` at all and is intended for machine consumers
 that only need the package/dependency model.
