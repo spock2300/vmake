@@ -157,6 +157,9 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 
 	validateUnit := func(unit string) error {
 		if unit == "" {
+			if isMulti {
+				return fmt.Errorf("multi-unit configuration requires an explicit @unit: prefix (available: %s)", strings.Join(resolved.UnitOrder, ", "))
+			}
 			return nil
 		}
 		if !isMulti {

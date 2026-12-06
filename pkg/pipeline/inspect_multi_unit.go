@@ -19,12 +19,11 @@ type UnitInspection struct {
 }
 
 type MultiUnitInspection struct {
-	RootCtx    *RuntimeContext
-	Resolved   *config.ResolvedProjectConfig
-	MultiUnit  bool
-	Units      []*UnitInspection
-	UnitMap    map[string]*UnitInspection
-	SharedBase *config.ConfigFile
+	RootCtx   *RuntimeContext
+	Resolved  *config.ResolvedProjectConfig
+	MultiUnit bool
+	Units     []*UnitInspection
+	UnitMap   map[string]*UnitInspection
 }
 
 func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []EphemeralOverride, opts InspectOptions, includeTargets bool) (*MultiUnitInspection, error) {
@@ -63,12 +62,11 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 	plan.Active = ordered
 
 	res := &MultiUnitInspection{
-		RootCtx:    ctx,
-		Resolved:   plan.Resolved,
-		MultiUnit:  plan.MultiUnit,
-		Units:      make([]*UnitInspection, 0, len(plan.Active)),
-		UnitMap:    make(map[string]*UnitInspection, len(plan.Active)),
-		SharedBase: plan.Resolved.SharedBase,
+		RootCtx:   ctx,
+		Resolved:  plan.Resolved,
+		MultiUnit: plan.MultiUnit,
+		Units:     make([]*UnitInspection, 0, len(plan.Active)),
+		UnitMap:   make(map[string]*UnitInspection, len(plan.Active)),
 	}
 
 	for _, uName := range plan.Active {

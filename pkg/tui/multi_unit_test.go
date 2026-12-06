@@ -23,10 +23,9 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	}
 	baseJSON := `{
   "version": "1",
-  "global": { "options": { "optimization": "2" } },
   "units": {
     "boot": { "root": "//boot", "install": false, "global": { "options": { "optimization": "s" } } },
-    "app":  { "root": "//app" }
+    "app":  { "root": "//app", "global": { "options": { "optimization": "2" } } }
   }
 }`
 	childJSON := `{
@@ -34,7 +33,7 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
   "extends": "base",
   "units": {
     "boot": {},
-    "app":  {}
+    "app":  { "global": { "options": { "optimization": "0" } } }
   }
 }`
 	if err := os.WriteFile(basePath, []byte(baseJSON), 0644); err != nil {
@@ -54,7 +53,7 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 
 	optDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0")
 	makeWB := func(cfg *config.ConfigFile, pkgName string) *config.Workbench {
-		wb := &config.Workbench{
+		return &config.Workbench{
 			Packages:      []buildscript.Source{{Name: pkgName, Path: filepath.Join(root, "build.go"), Dir: root}},
 			GlobalOptions: map[string]*api.Option{"optimization": optDef},
 			GlobalValues:  config.BuildGlobalValues(cfg),
@@ -68,28 +67,12 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 				ActivePackages: map[string]bool{pkgName: true},
 			},
 		}
-		return wb
 	}
 
-	sharedWB := makeWB(resolved.SharedBase, "//boot")
-	sharedWB.Packages = []buildscript.Source{
-		{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
-		{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
-		{Name: "//unused", Path: filepath.Join(root, "unused", "build.go"), Dir: filepath.Join(root, "unused")},
-	}
-	sharedWB.InitialPreview = config.Preview{
-		Roots:          []string{"//boot"},
-		ActivePackages: map[string]bool{"//boot": true},
-	}
-	sharedWB.Preview = func(cfg *config.ConfigFile) (config.Preview, bool) {
-		return config.Preview{
-			Roots:          []string{"//boot"},
-			ActivePackages: map[string]bool{"//boot": true},
-		}, true
-	}
-	sharedWB.MultiUnit = true
-	sharedWB.Resolved = resolved
-	sharedWB.Units = []*config.WorkbenchUnit{
+	rootWB := makeWB(leaf, "//app")
+	rootWB.MultiUnit = true
+	rootWB.Resolved = resolved
+	rootWB.Units = []*config.WorkbenchUnit{
 		{
 			Name:       "boot",
 			Install:    false,
@@ -108,7 +91,7 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 		},
 	}
 
-	m := NewModel(Input{Workbench: sharedWB, WorkDir: root})
+	m := NewModel(Input{Workbench: rootWB, WorkDir: root})
 	m.language = languageEnglish
 	m.width = 120
 	m.height = 30
@@ -118,24 +101,24 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	m, leaf := buildMultiUnitTestModel(t)
 
-	if m.MultiUnitScopeCount() != 3 {
-		t.Fatalf("MultiUnitScopeCount = %d, want 3 ([Shared], [boot], [app])", m.MultiUnitScopeCount())
+	if m.MultiUnitScopeCount() != 2 {
+		t.Fatalf("MultiUnitScopeCount = %d, want 2 ([boot], [app])", m.MultiUnitScopeCount())
 	}
 	if m.ActiveScopeName() != "app" {
 		t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName())
 	}
 	view0 := m.View()
-	if !strings.Contains(view0, "[1:Shared]") || !strings.Contains(view0, "[2:boot]") || !strings.Contains(view0, "[3:app]") {
-		t.Fatalf("scope bar missing in View:\n%s", view0)
+	if strings.Contains(view0, "Shared") {
+		t.Fatalf("scope bar must not contain Shared tab:\n%s", view0)
+	}
+	if !strings.Contains(view0, "[1:boot]") || !strings.Contains(view0, "[2:app]") {
+		t.Fatalf("scope bar missing unit tabs in View:\n%s", view0)
 	}
 	if !strings.Contains(view0, "<>/1-9") {
 		t.Fatalf("footer missing scope switch hint:\n%s", view0)
 	}
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[shared]" {
-		t.Fatalf("app optimization provenance = %q, want [shared]", badge)
-	}
-	if !strings.Contains(view0, "[shared]") {
-		t.Fatalf("expected rendered provenance badge [shared] in View:\n%s", view0)
+	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[unit]" {
+		t.Fatalf("app optimization provenance = %q, want [unit]", badge)
 	}
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'<'}})
@@ -146,55 +129,43 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" {
 		t.Fatalf("boot optimization provenance = %q, want [extends]", badge)
 	}
-	if detail, _ := m.optionProvenanceDetail(GlobalPkgName, "optimization"); !strings.Contains(detail, "base") {
-		t.Fatalf("boot optimization detail = %q, want config-level extends 'base'", detail)
-	}
-
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
-	m = *updated.(*Model)
-	if m.ActiveScopeName() != "" {
-		t.Fatalf("ActiveScopeName after '1' = %q, want empty (Shared)", m.ActiveScopeName())
-	}
-
-	s := m.layout()
-	if len(s.scopeTabs) != 3 {
-		t.Fatalf("scopeTabs count = %d, want 3", len(s.scopeTabs))
-	}
-	bootTab := s.scopeTabs[1].rect
-	updated, _ = m.handleMouse(tea.MouseMsg{X: bootTab.x + 1, Y: bootTab.y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
-	m = *updated.(*Model)
-	if m.ActiveScopeName() != "boot" {
-		t.Fatalf("ActiveScopeName after mouse click = %q, want boot", m.ActiveScopeName())
+	if detail, hint := m.optionProvenanceDetail(GlobalPkgName, "optimization"); !strings.Contains(detail, "base") || hint != "" {
+		t.Fatalf("boot optimization detail = (%q, %q), want extends 'base' and empty reset hint", detail, hint)
 	}
 
 	m.selectedPkg = GlobalPkgName
-	m.setValue("optimization", "0")
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[unit]" {
-		t.Fatalf("after unit edit, badge = %q, want [unit]", badge)
-	}
 	m.resetOptionToDefault("optimization")
 	if got := m.getValue("optimization"); got != "s" {
-		t.Fatalf("after first R, optimization = %v, want inherited 's'", got)
-	}
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" {
-		t.Fatalf("after first R, badge = %q, want [extends]", badge)
+		t.Fatalf("single-stage R on inherited option must be no-op, got %v", got)
 	}
 	if m.hasAnyMultiUnitChanges() {
-		t.Fatalf("reverting an in-session unit edit should not leave scope modified")
+		t.Fatalf("single-stage R on inherited option must not mark modified")
 	}
 
-	m.resetOptionToDefault("optimization")
-	if got := m.getValue("optimization"); got != "0" {
-		t.Fatalf("after second R, optimization = %v, want default '0'", got)
+	s := m.layout()
+	if len(s.scopeTabs) != 2 {
+		t.Fatalf("scopeTabs count = %d, want 2", len(s.scopeTabs))
 	}
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[cleared]" {
-		t.Fatalf("after second R, badge = %q, want [cleared]", badge)
+	appTab := s.scopeTabs[1].rect
+	updated, _ = m.handleMouse(tea.MouseMsg{X: appTab.x + 1, Y: appTab.y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = *updated.(*Model)
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("ActiveScopeName after mouse click = %q, want app", m.ActiveScopeName())
+	}
+
+	m.selectedPkg = GlobalPkgName
+	m.resetOptionToDefault("optimization")
+	if got := m.getValue("optimization"); got != "2" {
+		t.Fatalf("R on unit override optimization = %v, want inherited '2'", got)
+	}
+	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" {
+		t.Fatalf("after R, badge = %q, want [extends]", badge)
 	}
 	if got := m.totalModifiedCount(); got != 1 {
-		t.Fatalf("totalModifiedCount = %d, want 1 (no double counting)", got)
+		t.Fatalf("totalModifiedCount = %d, want 1", got)
 	}
 
-	m.SwitchScope(2)
+	m.SwitchScope(0)
 	m.focusArea = 0
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = *updated.(*Model)
@@ -203,66 +174,22 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	}
 
 	m.confirmQuit = false
-	m.saved = true
-	res := m.result()
-	committed, err := res.Commit(leaf, nil, nil)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	bootUnit := committed.Units["boot"]
-	if bootUnit == nil || bootUnit.Global == nil {
-		t.Fatalf("committed leaf missing boot global: %+v", committed.Units)
-	}
-	val, exists := bootUnit.Global.Options["optimization"]
-	if !exists || val != nil {
-		t.Fatalf("committed boot optimization = %v (exists=%v), want explicit null mask", val, exists)
-	}
-}
-
-func TestMultiUnitSharedChangePropagatesLiveAndPreservesUnionTree(t *testing.T) {
-	m, leaf := buildMultiUnitTestModel(t)
-	m.SwitchScope(0)
-	m.selectedPkg = GlobalPkgName
-	m.setValue("optimization", "0")
-
-	if !m.preview.ActivePackages["//app"] || !m.preview.ActivePackages["//boot"] {
-		t.Fatalf("shared union preview lost after setValue: %+v", m.preview.ActivePackages)
-	}
-
-	m.SwitchScope(2)
-	if got := m.getValue("optimization"); got != "0" {
-		t.Fatalf("app optimization after shared update = %v, want 0", got)
-	}
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[shared]" {
-		t.Fatalf("app optimization badge = %q, want [shared]", badge)
-	}
-	if m.scopeModified(m.scopes[2]) {
-		t.Fatalf("app should not be marked modified by shared update")
-	}
-
 	m.SwitchScope(1)
-	if got := m.getValue("optimization"); got != "s" {
-		t.Fatalf("boot optimization after shared update = %v, want s (extends preserved)", got)
+	m.setDescription("updated multi-unit desc")
+	if got := m.totalModifiedCount(); got != 2 {
+		t.Fatalf("totalModifiedCount with description edit = %d, want 2", got)
 	}
-
-	m.SwitchScope(0)
-	m.selectedPkg = GlobalPkgName
-	m.resetOptionToDefault("optimization")
-	if !m.preview.ActivePackages["//app"] || !m.preview.ActivePackages["//boot"] {
-		t.Fatalf("shared union preview lost after reset: %+v", m.preview.ActivePackages)
-	}
-	if m.scopeModified(m.scopes[2]) {
-		t.Fatalf("clearing shared option must not mark unaffected unit app dirty")
-	}
-
 	m.saved = true
 	committed, err := m.result().Commit(leaf, nil, nil)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
+	if committed.Description != "updated multi-unit desc" {
+		t.Fatalf("committed Description = %q, want updated multi-unit desc", committed.Description)
+	}
 	if appUnit := committed.Units["app"]; appUnit != nil && appUnit.Global != nil {
 		if _, exists := appUnit.Global.Options["optimization"]; exists {
-			t.Fatalf("clearing shared option must not write spurious null mask into app: %+v", appUnit.Global.Options)
+			t.Fatalf("reverted unit override must be removed from leaf app unit, got %+v", appUnit.Global.Options)
 		}
 	}
 }

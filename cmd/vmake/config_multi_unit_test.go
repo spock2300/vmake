@@ -40,23 +40,24 @@ func Main(p *api.Package) {
 `,
 		"configs/base.json": `{
   "version": "1",
-  "global": {
-    "options": {
-      "optimization": "2",
-      "debug_info": true
-    }
-  },
   "units": {
     "boot": {
       "root": "//boot",
       "global": {
         "options": {
-          "optimization": "s"
+          "optimization": "s",
+          "debug_info": "on"
         }
       }
     },
     "app": {
       "root": "//app",
+      "global": {
+        "options": {
+          "optimization": "2",
+          "debug_info": "on"
+        }
+      },
       "entries": {
         "//app": {
           "options": {
@@ -96,19 +97,30 @@ func Main(p *api.Package) {
 		t.Fatalf("expected single-unit rejection for @default:, code=%d stderr=%s", code, stderr)
 	}
 
-	// 2. Multi-unit --set writes shared base (unprefixed) and unit local (@app:) to leaf only
+	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
+		"config", "-c", "child", "--set", "assertions=off",
+	)
+	if code == 0 || !strings.Contains(stderr, "explicit @unit: prefix") {
+		t.Fatalf("expected multi-unit unprefixed --set rejection, code=%d stderr=%s", code, stderr)
+	}
+	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
+		"config", "-c", "child", "--unset", "debug_info",
+	)
+	if code == 0 || !strings.Contains(stderr, "explicit @unit: prefix") {
+		t.Fatalf("expected multi-unit unprefixed --unset rejection, code=%d stderr=%s", code, stderr)
+	}
+
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
 		"config", "-c", "child",
-		"--set", "assertions=off",
+		"--set", "@app:assertions=off",
 		"--set", "@boot://boot:boot_mode=full",
 		"--unset", "@app://app:feature",
-		"--unset", "debug_info",
+		"--unset", "@app:debug_info",
 	)
 	if code != 0 {
 		t.Fatalf("config modify failed (code=%d): %s", code, stderr)
 	}
 
-	// Parent file must remain completely untouched
 	baseAfter, err := os.ReadFile(filepath.Join(dir, "configs/base.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +129,6 @@ func Main(p *api.Package) {
 		t.Fatalf("parent configs/base.json was modified!\nbefore:\n%s\nafter:\n%s", baseBefore, baseAfter)
 	}
 
-	// Inspect raw leaf JSON to verify null masks were written for inherited keys
 	childRaw, err := os.ReadFile(filepath.Join(dir, "configs/child.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -126,26 +137,28 @@ func Main(p *api.Package) {
 	if err := json.Unmarshal(childRaw, &parsed); err != nil {
 		t.Fatalf("parse child.json: %v", err)
 	}
-	gOpts := parsed["global"].(map[string]any)["options"].(map[string]any)
-	if gOpts["assertions"] != "off" {
-		t.Fatalf("child shared assertions = %v, want off", gOpts["assertions"])
-	}
-	if val, exists := gOpts["debug_info"]; !exists || val != nil {
-		t.Fatalf("child shared debug_info = %v (exists=%v), want explicit null mask", val, exists)
-	}
 	appUnit := parsed["units"].(map[string]any)["app"].(map[string]any)
+	appGOpts := appUnit["global"].(map[string]any)["options"].(map[string]any)
+	if appGOpts["assertions"] != "off" {
+		t.Fatalf("child app assertions = %v, want off", appGOpts["assertions"])
+	}
+	if val, exists := appGOpts["debug_info"]; !exists || val != nil {
+		t.Fatalf("child app debug_info = %v (exists=%v), want explicit null mask", val, exists)
+	}
 	appEntry := appUnit["entries"].(map[string]any)["//app"].(map[string]any)["options"].(map[string]any)
 	if val, exists := appEntry["feature"]; !exists || val != nil {
 		t.Fatalf("child app //app:feature = %v (exists=%v), want explicit null mask", val, exists)
 	}
 
-	// Verify resolved config reflects the null masks and new values
 	resolved, _, err := config.LoadResolvedProjectWithOverride(dir, "child")
 	if err != nil {
 		t.Fatalf("LoadResolvedProjectWithOverride: %v", err)
 	}
 	if _, hasDebug := resolved.UnitMap["app"].Config.Global.Options["debug_info"]; hasDebug {
-		t.Fatal("app debug_info should be cleared by shared null mask")
+		t.Fatal("app debug_info should be cleared by unit null mask")
+	}
+	if got := resolved.UnitMap["boot"].Config.Global.Options["debug_info"]; got != "on" {
+		t.Fatalf("boot debug_info = %v, want on (unaffected by app unset)", got)
 	}
 	if _, hasFeature := resolved.UnitMap["app"].Config.Entries["//app"].Options["feature"]; hasFeature {
 		t.Fatal("app //app:feature should be cleared by unit null mask")

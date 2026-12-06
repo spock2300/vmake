@@ -382,6 +382,12 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 		if cfg.Root != "" || len(cfg.Roots) > 0 || cfg.ClearedFields["root"] || cfg.ClearedFields["roots"] {
 			return fmt.Errorf("multi-unit configuration must not declare top-level root or roots")
 		}
+		if _, hasGlobal := rawMap["global"]; hasGlobal {
+			return fmt.Errorf("multi-unit configuration must not declare top-level global; declare it inside each unit or use extends")
+		}
+		if _, hasEntries := rawMap["entries"]; hasEntries {
+			return fmt.Errorf("multi-unit configuration must not declare top-level entries; declare them inside each unit or use extends")
+		}
 		if len(cfg.Units) == 0 {
 			return fmt.Errorf("units map must not be empty")
 		}

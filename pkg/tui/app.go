@@ -39,7 +39,7 @@ func (r *ConfigResult) Commit(base *config.ConfigFile, kconfigs map[string][]*ap
 		return base.Clone(), nil
 	}
 	if r.multiUnit {
-		return commitMultiUnitLeaf(base, r.resolvedCfg, r.workDir, r.scopes)
+		return commitMultiUnitLeaf(base, r.resolvedCfg, r.scopes)
 	}
 	return config.CommitSnapshot(base, config.CommitSnapshotInput{
 		Description:    r.Description,
@@ -1037,6 +1037,14 @@ func sanitizeDescription(text string) string {
 func (m *Model) setDescription(text string) {
 	text, err := config.ValidateDescription(text)
 	if err != nil {
+		return
+	}
+	if m.multiUnit {
+		for _, sc := range m.scopes {
+			if sc.editor != nil {
+				sc.editor.SetDescription(text)
+			}
+		}
 		return
 	}
 	m.ed().SetDescription(text)

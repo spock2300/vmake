@@ -59,31 +59,19 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 		}
 	}`)
 
-	// Parent multi-unit base config
 	writeJSON(t, root, "configs/sku_base.json", `{
 		"version": "1",
 		"description": "parent description should not inherit",
-		"global": {
-			"toolchain": "arm-gcc",
-			"options": {
-				"chip": "py32f5",
-				"optimization": "2",
-				"shared_opt": "from-parent-shared",
-				"clear_me": "parent-val"
-			}
-		},
-		"entries": {
-			"//board": {
-				"options": {
-					"board_rev": "v1",
-					"shared_board": true
-				}
-			}
-		},
 		"units": {
 			"bootloader": {
 				"extends": "boot_base",
 				"install": false,
+				"global": {
+					"options": {
+						"chip": "py32f5",
+						"clear_me": "parent-val"
+					}
+				},
 				"entries": {
 					"//sdk": {
 						"options": {
@@ -95,11 +83,19 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 			"app": {
 				"root": "//app",
 				"global": {
+					"toolchain": "arm-gcc",
 					"options": {
+						"chip": "py32f5",
+						"optimization": "2",
 						"debug_info": true
 					}
 				},
 				"entries": {
+					"//board": {
+						"options": {
+							"board_rev": "v1"
+						}
+					},
 					"//sdk": {
 						"options": {
 							"rtos": true
@@ -113,22 +109,16 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 		}
 	}`)
 
-	// Child multi-unit SKU config
 	childPath := writeJSON(t, root, "configs/sku_pro.json", `{
 		"version": "1",
 		"description": "pro sku",
 		"extends": "sku_base",
-		"global": {
-			"options": {
-				"shared_opt": "from-child-shared",
-				"clear_me": null
-			}
-		},
 		"units": {
 			"bootloader": {
 				"global": {
 					"options": {
-						"from_boot_ext": null
+						"from_boot_ext": null,
+						"clear_me": null
 					}
 				}
 			},
@@ -156,7 +146,6 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	if !res.MultiUnit {
 		t.Fatal("expected MultiUnit = true")
 	}
-	// obsolete unit removed by null
 	if _, ok := res.UnitMap["obsolete"]; ok {
 		t.Fatal("obsolete unit should be removed by null")
 	}
@@ -171,18 +160,14 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	if len(boot.Roots) != 1 || boot.Roots[0] != "//bootloader" {
 		t.Fatalf("bootloader.Roots = %v, want [//bootloader]", boot.Roots)
 	}
-	// Shared base -> unit extends -> parent unit local -> child unit local
 	if got := boot.Config.Global.Options["chip"]; got != "py32f5" {
 		t.Fatalf("bootloader chip = %v, want py32f5", got)
 	}
-	if got := boot.Config.Global.Options["shared_opt"]; got != "from-child-shared" {
-		t.Fatalf("bootloader shared_opt = %v, want from-child-shared", got)
-	}
 	if _, exists := boot.Config.Global.Options["clear_me"]; exists {
-		t.Fatalf("bootloader clear_me should be cleared by child shared null")
+		t.Fatalf("bootloader clear_me should be cleared by child unit null")
 	}
 	if got := boot.Config.Global.Options["optimization"]; got != "s" {
-		t.Fatalf("bootloader optimization = %v, want s (unit.extends beats shared base)", got)
+		t.Fatalf("bootloader optimization = %v, want s", got)
 	}
 	if _, exists := boot.Config.Global.Options["from_boot_ext"]; exists {
 		t.Fatalf("bootloader from_boot_ext should be cleared by child unit null")
@@ -199,7 +184,7 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 		t.Fatal("app.Install = false, want default true")
 	}
 	if got := app.Config.Global.Options["optimization"]; got != "2" {
-		t.Fatalf("app optimization = %v, want 2 (from shared base)", got)
+		t.Fatalf("app optimization = %v, want 2 (from parent unit)", got)
 	}
 	if got := app.Config.Entries["//board"].Options["board_rev"]; got != "v2" {
 		t.Fatalf("app //board:board_rev = %v, want v2 (from child unit local)", got)
@@ -233,6 +218,22 @@ func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","root":"//app","units":{"app":{"root":"//app"}}}`)
 		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level root or roots") {
 			t.Fatalf("expected top-level root error, got %v", err)
+		}
+	})
+
+	t.Run("rejects top-level global with units", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","global":{"options":{"optimization":"2"}},"units":{"app":{"root":"//app"}}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level global") {
+			t.Fatalf("expected top-level global error, got %v", err)
+		}
+	})
+
+	t.Run("rejects top-level entries with units", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","entries":{"//app":{"options":{"x":true}}},"units":{"app":{"root":"//app"}}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level entries") {
+			t.Fatalf("expected top-level entries error, got %v", err)
 		}
 	})
 

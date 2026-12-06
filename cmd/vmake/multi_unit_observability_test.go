@@ -134,8 +134,8 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 		t.Fatalf("config check default failed: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "dead_shared")
-	if code == 0 || !strings.Contains(stdout+stderr, "not declared by any active build unit") {
-		t.Fatalf("config check dead_shared should fail on dead shared key: code=%d out=%s err=%s", code, stdout, stderr)
+	if code == 0 || !strings.Contains(stdout+stderr, "top-level global") {
+		t.Fatalf("config check dead_shared should reject top-level global: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 
 	// 5. deps check passes on default.json
@@ -267,10 +267,9 @@ func Main(p *api.Package) {
 `,
 		"configs/default.json": `{
   "version": "1",
-  "global": { "options": { "chip": "chip_a" } },
   "units": {
-    "boot": { "root": "//boot", "entries": { "//boot": { "options": { "board": "board_unit" } } } },
-    "app":  { "root": "//app",  "entries": { "//app":  { "options": { "board": "board_unit" } } } }
+    "boot": { "root": "//boot", "global": { "options": { "chip": "chip_a" } }, "entries": { "//boot": { "options": { "board": "board_unit" } } } },
+    "app":  { "root": "//app",  "global": { "options": { "chip": "chip_a" } }, "entries": { "//app":  { "options": { "board": "board_unit" } } } }
   }
 }
 `,

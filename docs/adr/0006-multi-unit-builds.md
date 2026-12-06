@@ -62,19 +62,22 @@ around this in two unsustainable ways:
 
 3. **Declare multi-unit topology and reuse in `configs/**/*.json`.**
    - Multi-unit configs declare a top-level `"units"` map (`version: "1"`,
-     forbidding top-level `root`/`roots`); top-level `global` and `entries` act
-     as the file's shared base.
+     forbidding top-level `root`/`roots`/`global`/`entries`); each unit is
+     self-contained, and cross-unit reuse goes explicitly through `extends`.
    - Static, acyclic `extends` (max depth 8, confined to `configs/**/*.json`)
      is supported at file level (same-kind only: single→single, multi→multi) and
      unit level (`units.<name>.extends` targeting a single-unit config only).
-     Resolution follows a four-layer merge order (shared base → `unit.extends` →
-     parent unit local → current unit local) with explicit `null` clearing
-     inherited values or removing inherited units (`units.<name>: null`).
+     Resolution follows a two-layer mental model (`extends` → leaf `unit`:
+     unit-level `extends` → parent multi-unit `units.<name>` → current leaf
+     `units.<name>`) with explicit `null` clearing inherited values or removing
+     inherited units (`units.<name>: null`).
    - CLI addresses unit options via `@<unit>:<opt>=<val>` and
      `@<unit>:<pkg>:<opt>=<val>` (forbidden in single-unit configs), and selects
-     a unit closure via repeatable `--unit <name>`. Unprefixed `--set` writes to
-     the leaf file's shared base in `vmake config` and broadcasts at highest
-     precedence across matching active units in build/inspect commands.
+     a unit closure via repeatable `--unit <name>`. Persistent mutations
+     (`vmake config --set`/`--unset`) require an explicit `@<unit>:` prefix on
+     multi-unit configs and write only to the leaf file; ephemeral `-s`
+     overrides on build/inspect/query/check-symbols accept unprefixed broadcast
+     at highest precedence across matching active units as well as `@<unit>:`.
 
 4. **One-way cross-unit DAG via artifact-only `TargetOutput` / `UseTargetOutput`.**
    - Extend `TargetOutput` / `UseTargetOutput` with `@<unit>:<pkg>:<target>`

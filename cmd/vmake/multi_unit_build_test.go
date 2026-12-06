@@ -121,17 +121,13 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 `,
 		"configs/default.json": `{
   "version": "1",
-  "global": {
-    "options": {
-      "debug_info": "on"
-    }
-  },
   "units": {
     "boot": {
       "root": "//boot",
       "install": false,
       "global": {
         "options": {
+          "debug_info": "on",
           "optimization": "s"
         }
       },
@@ -147,6 +143,7 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
       "root": "//app",
       "global": {
         "options": {
+          "debug_info": "on",
           "optimization": "2"
         }
       },

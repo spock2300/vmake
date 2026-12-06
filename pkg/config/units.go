@@ -246,7 +246,6 @@ type ValueSource string
 
 const (
 	ValueSourceDefault ValueSource = "default"
-	ValueSourceShared  ValueSource = "shared"
 	ValueSourceExtends ValueSource = "extends"
 	ValueSourceUnit    ValueSource = "unit"
 	ValueSourceCleared ValueSource = "cleared"
@@ -277,14 +276,13 @@ type ResolvedUnit struct {
 }
 
 type ResolvedProjectConfig struct {
-	MultiUnit  bool
-	Path       string
-	Selector   string
-	Leaf       *ConfigFile
-	SharedBase *ConfigFile
-	Units      []*ResolvedUnit
-	UnitMap    map[string]*ResolvedUnit
-	UnitOrder  []string
+	MultiUnit bool
+	Path      string
+	Selector  string
+	Leaf      *ConfigFile
+	Units     []*ResolvedUnit
+	UnitMap   map[string]*ResolvedUnit
+	UnitOrder []string
 }
 
 func (r *ResolvedProjectConfig) UnitNames() []string {
@@ -310,14 +308,7 @@ func (r *ResolvedProjectConfig) LowerLayerHasOption(projectDir, unitName, pkg, o
 	}
 
 	if unitName == "" {
-		if r.Leaf.Extends == "" {
-			return false, nil
-		}
-		parentChain, err := resolveMultiFileChain(projectDir, r.Leaf.Extends, 1, map[string]bool{r.Selector: true})
-		if err != nil {
-			return false, err
-		}
-		return parentChain.sharedBase.HasExplicitOption(pkg, opt), nil
+		return false, nil
 	}
 
 	lowerCfg, err := r.resolveUnitWithoutLeafLocal(projectDir, unitName)
@@ -334,7 +325,6 @@ func (r *ResolvedProjectConfig) resolveUnitWithoutLeafLocal(projectDir, unitName
 	}
 	eff := newConfigFile()
 	prov := NewOptionProvenance()
-	applyLayerData(eff, configLayerData(chain.sharedBase), ValueSourceShared, &prov)
 
 	unitExtends := ""
 	for _, f := range chain.files {
@@ -372,8 +362,7 @@ type loadedChainFile struct {
 }
 
 type multiChain struct {
-	files      []loadedChainFile
-	sharedBase *ConfigFile
+	files []loadedChainFile
 }
 
 func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*ResolvedProjectConfig, error) {
@@ -402,14 +391,13 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 			Provenance: NewOptionProvenance(),
 		}
 		return &ResolvedProjectConfig{
-			MultiUnit:  false,
-			Path:       configPath,
-			Selector:   sel,
-			Leaf:       leaf,
-			SharedBase: resolvedCfg,
-			Units:      []*ResolvedUnit{unit},
-			UnitMap:    map[string]*ResolvedUnit{DefaultUnitName: unit},
-			UnitOrder:  []string{DefaultUnitName},
+			MultiUnit: false,
+			Path:      configPath,
+			Selector:  sel,
+			Leaf:      leaf,
+			Units:     []*ResolvedUnit{unit},
+			UnitMap:   map[string]*ResolvedUnit{DefaultUnitName: unit},
+			UnitOrder: []string{DefaultUnitName},
 		}, nil
 	}
 
@@ -442,14 +430,13 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 	sort.Strings(unitNames)
 
 	res := &ResolvedProjectConfig{
-		MultiUnit:  true,
-		Path:       configPath,
-		Selector:   sel,
-		Leaf:       leaf,
-		SharedBase: chain.sharedBase,
-		Units:      make([]*ResolvedUnit, 0, len(unitNames)),
-		UnitMap:    make(map[string]*ResolvedUnit, len(unitNames)),
-		UnitOrder:  unitNames,
+		MultiUnit: true,
+		Path:      configPath,
+		Selector:  sel,
+		Leaf:      leaf,
+		Units:     make([]*ResolvedUnit, 0, len(unitNames)),
+		UnitMap:   make(map[string]*ResolvedUnit, len(unitNames)),
+		UnitOrder: unitNames,
 	}
 
 	for _, name := range unitNames {
@@ -475,13 +462,26 @@ func selectorFromPath(projectDir, configPath string) string {
 	return filepath.ToSlash(rel)
 }
 
+func validateMultiUnitTopLevel(sel string, cfg *ConfigFile) error {
+	if cfg.Root != "" || len(cfg.Roots) > 0 || cfg.ClearedFields["root"] || cfg.ClearedFields["roots"] {
+		return fmt.Errorf("config %s: multi-unit configuration must not declare top-level root or roots", sel)
+	}
+	if (cfg.Global != nil && !cfg.Global.IsEmpty()) || cfg.ClearedFields["global"] {
+		return fmt.Errorf("config %s: multi-unit configuration must not declare top-level global; declare it inside each unit or use extends", sel)
+	}
+	if len(cfg.Entries) > 0 || cfg.ClearedFields["entries"] {
+		return fmt.Errorf("config %s: multi-unit configuration must not declare top-level entries; declare them inside each unit or use extends", sel)
+	}
+	return nil
+}
+
 func detectConfigKind(sel string, leaf *ConfigFile) (bool, error) {
 	if leaf.HasUnitsField {
 		if len(leaf.Units) == 0 {
 			return false, fmt.Errorf("config %s: units map must not be empty", sel)
 		}
-		if leaf.Root != "" || len(leaf.Roots) > 0 || leaf.ClearedFields["root"] || leaf.ClearedFields["roots"] {
-			return false, fmt.Errorf("config %s: multi-unit configuration must not declare top-level root or roots", sel)
+		if err := validateMultiUnitTopLevel(sel, leaf); err != nil {
+			return false, err
 		}
 		return true, nil
 	}
@@ -558,8 +558,8 @@ func resolveMultiFileChain(projectDir, ref string, depth int, visited map[string
 	if !cfg.HasUnitsField {
 		return nil, fmt.Errorf("extends %q: multi-unit configuration cannot extend single-unit configuration %s", ref, sel)
 	}
-	if cfg.Root != "" || len(cfg.Roots) > 0 || cfg.ClearedFields["root"] || cfg.ClearedFields["roots"] {
-		return nil, fmt.Errorf("config %s: multi-unit configuration must not declare top-level root or roots", sel)
+	if err := validateMultiUnitTopLevel(sel, cfg); err != nil {
+		return nil, err
 	}
 	return loadMultiChain(projectDir, sel, cfg, depth, visited)
 }
@@ -587,24 +587,14 @@ func loadMultiChain(projectDir, sel string, leaf *ConfigFile, depth int, visited
 		cfg:      leaf,
 	})
 
-	shared := newConfigFile()
-	for _, f := range files {
-		applyLayerData(shared, configLayerData(f.cfg), ValueSourceShared, nil)
-	}
-	shared.Root = ""
-	shared.Roots = nil
-
 	return &multiChain{
-		files:      files,
-		sharedBase: shared,
+		files: files,
 	}, nil
 }
 
 func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*ResolvedUnit, error) {
 	eff := newConfigFile()
 	prov := NewOptionProvenance()
-
-	applyLayerData(eff, configLayerData(chain.sharedBase), ValueSourceShared, &prov)
 
 	unitExtends := ""
 	unitExtendsFromSelector := ""
@@ -1197,15 +1187,13 @@ func (c *ConfigFile) IsMultiUnit() bool {
 }
 
 type MultiUnitCommitScope struct {
-	Name          string
-	Editor        *Editor
-	ClearedGlobal map[string]bool
-	ClearedEntry  map[string]map[string]bool
-	RevertGlobal  map[string]bool
-	RevertEntry   map[string]map[string]bool
+	Name         string
+	Editor       *Editor
+	RevertGlobal map[string]bool
+	RevertEntry  map[string]map[string]bool
 }
 
-func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, workDir string, scopes []MultiUnitCommitScope) (*ConfigFile, error) {
+func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, scopes []MultiUnitCommitScope) (*ConfigFile, error) {
 	if resolved == nil || resolved.Leaf == nil {
 		return base.Clone(), nil
 	}
@@ -1216,14 +1204,14 @@ func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, work
 
 	for _, sc := range scopes {
 		ed := sc.Editor
-		if ed == nil {
+		if ed == nil || sc.Name == "" {
 			continue
 		}
 		for k := range sc.RevertGlobal {
 			leaf.UnsetUnitOption(sc.Name, "", k, false)
 		}
 		for k, v := range ed.GlobalValues {
-			if sc.RevertGlobal[k] || sc.ClearedGlobal[k] {
+			if sc.RevertGlobal[k] {
 				continue
 			}
 			orig, hadOrig := ed.OrigGlobal[k]
@@ -1231,21 +1219,10 @@ func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, work
 				continue
 			}
 			if !ed.ExplicitGlobals[k] {
-				hasLower := false
-				if workDir != "" {
-					hasLower, _ = resolved.LowerLayerHasOption(workDir, sc.Name, "", k)
-				}
-				leaf.UnsetUnitOption(sc.Name, "", k, hasLower)
+				leaf.UnsetUnitOption(sc.Name, "", k, false)
 				continue
 			}
 			leaf.SetUnitOption(sc.Name, "", k, v)
-		}
-		for k := range sc.ClearedGlobal {
-			hasLower := false
-			if workDir != "" {
-				hasLower, _ = resolved.LowerLayerHasOption(workDir, sc.Name, "", k)
-			}
-			leaf.UnsetUnitOption(sc.Name, "", k, hasLower)
 		}
 
 		for pkg, opts := range sc.RevertEntry {
@@ -1257,30 +1234,17 @@ func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, work
 			origMap := ed.OrigValues[pkg]
 			expMap := ed.ExplicitValues[pkg]
 			for k, v := range vals {
-				if (sc.RevertEntry[pkg] != nil && sc.RevertEntry[pkg][k]) || (sc.ClearedEntry[pkg] != nil && sc.ClearedEntry[pkg][k]) {
+				if sc.RevertEntry[pkg] != nil && sc.RevertEntry[pkg][k] {
 					continue
 				}
 				if origMap != nil && api.ValuesEqual(origMap[k], v) {
 					continue
 				}
 				if expMap == nil || !expMap[k] {
-					hasLower := false
-					if workDir != "" {
-						hasLower, _ = resolved.LowerLayerHasOption(workDir, sc.Name, pkg, k)
-					}
-					leaf.UnsetUnitOption(sc.Name, pkg, k, hasLower)
+					leaf.UnsetUnitOption(sc.Name, pkg, k, false)
 					continue
 				}
 				leaf.SetUnitOption(sc.Name, pkg, k, v)
-			}
-		}
-		for pkg, opts := range sc.ClearedEntry {
-			for k := range opts {
-				hasLower := false
-				if workDir != "" {
-					hasLower, _ = resolved.LowerLayerHasOption(workDir, sc.Name, pkg, k)
-				}
-				leaf.UnsetUnitOption(sc.Name, pkg, k, hasLower)
 			}
 		}
 	}

@@ -19,63 +19,10 @@ func validateMultiUnitConfigStrict(ctx *RuntimeContext) ([]string, error) {
 		return []string{err.Error()}, nil
 	}
 
-	usedSharedGlobal := make(map[string]bool)
-	usedSharedPkg := make(map[string]bool)
-	usedSharedPkgOpt := make(map[string]map[string]bool)
-
 	for _, uName := range resolved.UnitOrder {
 		u := plan.Units[uName]
-		uCtx := u.Ctx
-		for k := range uCtx.globalOptions {
-			usedSharedGlobal[k] = true
-		}
-		for pkg := range u.Conf.needed {
-			usedSharedPkg[pkg] = true
-			if usedSharedPkgOpt[pkg] == nil {
-				usedSharedPkgOpt[pkg] = make(map[string]bool)
-			}
-			for optName := range uCtx.allOptions[pkg] {
-				usedSharedPkgOpt[pkg][optName] = true
-			}
-		}
-
 		for _, iss := range validateSingleUnitOptionsStrict(u) {
 			issues = append(issues, fmt.Sprintf("unit %s: %s", uName, iss))
-		}
-	}
-
-	if shared := resolved.SharedBase; shared != nil {
-		if shared.Global != nil {
-			for _, k := range sortedAnyMapKeys(shared.Global.Options) {
-				if k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
-					continue
-				}
-				if k == api.ToolchainOptionName {
-					issues = append(issues, fmt.Sprintf("global.options.%s: set global.%s at the global object level rather than inside global.options", k, k))
-					continue
-				}
-				if !usedSharedGlobal[k] {
-					issues = append(issues, fmt.Sprintf("shared global.options.%s: not declared by any active build unit", k))
-				}
-			}
-		}
-		for _, pkg := range sortedEntryMapKeys(shared.Entries) {
-			entry := shared.Entries[pkg]
-			if entry == nil {
-				continue
-			}
-			if !usedSharedPkg[pkg] {
-				issues = append(issues, fmt.Sprintf("shared entries.%s: package is not reachable in any active build unit", pkg))
-				continue
-			}
-			for _, k := range sortedAnyMapKeys(entry.Options) {
-				if k == api.ToolchainOptionName || k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
-					continue
-				}
-				if !usedSharedPkgOpt[pkg][k] {
-					issues = append(issues, fmt.Sprintf("shared entries.%s.options.%s: not declared by package in any active build unit", pkg, k))
-				}
-			}
 		}
 	}
 
@@ -106,9 +53,6 @@ func validateSingleUnitOptionsStrict(u *BuildUnitState) []string {
 				issues = append(issues, fmt.Sprintf("global.options.%s: set global.%s at the global object level", k, k))
 				continue
 			}
-			if u.Spec != nil && u.Spec.Provenance.Global[k] == config.ValueSourceShared {
-				continue
-			}
 			if ctx.globalOptions[k] == nil {
 				avail := sortedOptMapKeys(ctx.globalOptions)
 				issues = append(issues, fmt.Sprintf("global.options.%s: unknown global option (available: %s)", k, strings.Join(avail, ", ")))
@@ -122,10 +66,6 @@ func validateSingleUnitOptionsStrict(u *BuildUnitState) []string {
 				continue
 			}
 			if !needed[pkgName] {
-				entryFromShared := u.Spec != nil && u.Spec.Provenance.Entry[pkgName] == config.ValueSourceShared
-				if entryFromShared {
-					continue
-				}
 				issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from unit root", pkgName))
 				continue
 			}

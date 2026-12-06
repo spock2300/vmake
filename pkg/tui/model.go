@@ -838,21 +838,6 @@ func (m *Model) setValue(name string, val any) {
 }
 
 func (m *Model) refreshPreview() {
-	if m.multiUnit && m.activeScope == 0 {
-		m.rebuildSharedUnionPreview()
-		if len(m.scopes) > 0 && m.scopes[0].wb != nil {
-			m.preview = m.scopes[0].wb.InitialPreview
-			m.focusActive = m.scopes[0].wb.FocusActive
-		}
-		if m.focusActive && m.filterInput == "" {
-			m.rebuildFlat()
-			if len(m.flat) > 0 && m.treeCursor >= len(m.flat) {
-				m.treeCursor = len(m.flat) - 1
-			}
-			m.ensureTreeCursorVisible()
-		}
-		return
-	}
 	if m.previewFn == nil {
 		return
 	}
