@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -161,39 +160,39 @@ type inspectPlatform struct {
 }
 
 type inspectTarget struct {
-	Name              string           `json:"name"`
-	Kind              string           `json:"kind"`
-	Default           bool             `json:"default"`
-	Test              bool             `json:"test"`
-	Files             []string         `json:"files,omitempty"`
-	ExcludedFiles     []string         `json:"excludedFiles,omitempty"`
-	Includes          []string         `json:"includes,omitempty"`
-	PublicIncludes    []string         `json:"publicIncludes,omitempty"`
-	Defines           []string         `json:"defines,omitempty"`
-	PublicDefines     []string         `json:"publicDefines,omitempty"`
-	CFlags            []string         `json:"cFlags,omitempty"`
-	PublicCFlags      []string         `json:"publicCFlags,omitempty"`
-	CxxFlags          []string         `json:"cxxFlags,omitempty"`
-	PublicCxxFlags    []string         `json:"publicCxxFlags,omitempty"`
-	LdFlags           []string         `json:"ldFlags,omitempty"`
-	PublicLdFlags     []string         `json:"publicLdFlags,omitempty"`
-	Links             []string         `json:"links,omitempty"`
-	PublicLinks       []string         `json:"publicLinks,omitempty"`
+	Name              string                    `json:"name"`
+	Kind              string                    `json:"kind"`
+	Default           bool                      `json:"default"`
+	Test              bool                      `json:"test"`
+	Files             []string                  `json:"files,omitempty"`
+	ExcludedFiles     []string                  `json:"excludedFiles,omitempty"`
+	Includes          []string                  `json:"includes,omitempty"`
+	PublicIncludes    []string                  `json:"publicIncludes,omitempty"`
+	Defines           []string                  `json:"defines,omitempty"`
+	PublicDefines     []string                  `json:"publicDefines,omitempty"`
+	CFlags            []string                  `json:"cFlags,omitempty"`
+	PublicCFlags      []string                  `json:"publicCFlags,omitempty"`
+	CxxFlags          []string                  `json:"cxxFlags,omitempty"`
+	PublicCxxFlags    []string                  `json:"publicCxxFlags,omitempty"`
+	LdFlags           []string                  `json:"ldFlags,omitempty"`
+	PublicLdFlags     []string                  `json:"publicLdFlags,omitempty"`
+	Links             []string                  `json:"links,omitempty"`
+	PublicLinks       []string                  `json:"publicLinks,omitempty"`
 	Deps              []string                  `json:"deps,omitempty"`
 	UnitDeps          []api.CrossUnitOutputEdge `json:"unitDeps,omitempty"`
 	LinkerScript      string                    `json:"linkerScript,omitempty"`
-	KeepGlobalSymbols string           `json:"keepGlobalSymbols,omitempty"`
-	Inputs            []string          `json:"inputs,omitempty"`
-	Outputs           []string          `json:"outputs,omitempty"`
-	NamedOutputs      map[string]string `json:"namedOutputs,omitempty"`
-	ActionInputs      map[string]any    `json:"actionInputs,omitempty"`
-	PostLinkOutputs   []string          `json:"postLinkOutputs,omitempty"`
-	Output            string            `json:"output,omitempty"`
-	InstallDir        string            `json:"installDir,omitempty"`
-	NoInstall         bool              `json:"noInstall,omitempty"`
-	Installs          []inspectInstall  `json:"installs,omitempty"`
-	InstallPath       string            `json:"installPath,omitempty"`
-	InstallPaths      []string          `json:"installPaths,omitempty"`
+	KeepGlobalSymbols string                    `json:"keepGlobalSymbols,omitempty"`
+	Inputs            []string                  `json:"inputs,omitempty"`
+	Outputs           []string                  `json:"outputs,omitempty"`
+	NamedOutputs      map[string]string         `json:"namedOutputs,omitempty"`
+	ActionInputs      map[string]any            `json:"actionInputs,omitempty"`
+	PostLinkOutputs   []string                  `json:"postLinkOutputs,omitempty"`
+	Output            string                    `json:"output,omitempty"`
+	InstallDir        string                    `json:"installDir,omitempty"`
+	NoInstall         bool                      `json:"noInstall,omitempty"`
+	Installs          []inspectInstall          `json:"installs,omitempty"`
+	InstallPath       string                    `json:"installPath,omitempty"`
+	InstallPaths      []string                  `json:"installPaths,omitempty"`
 }
 
 type inspectInstall struct {
@@ -216,7 +215,7 @@ type inspectOverride struct {
 	value    any
 }
 
-func newInspectCmd() *cobra.Command {
+func (app *cliApp) newInspectCmd() *cobra.Command {
 	var setFlags []string
 	var unitFlags []string
 	var noTargets bool
@@ -263,24 +262,24 @@ diagnostics, vmake exits 1, and stderr carries one human-readable error line.`,
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "skip dry-run OnBuild target declaration")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
+		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
 	}
 	return cmd
 }
 
-func runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets bool) error {
+func (app *cliApp) runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets bool) error {
 	envelope := &inspectEnvelope{SchemaVersion: inspectSchemaVersion, Command: "inspect", Status: "ok", Diagnostics: []inspectDiagnostic{}}
 
 	overrides, err := parseInspectOverrides(setFlags)
 	if err != nil {
-		return failInspect(envelope, "VMAKE_E_OPTION", err)
+		return app.failInspect(envelope, "VMAKE_E_OPTION", err)
 	}
 	root, err := resolveProjectRoot()
 	if err != nil {
 		if !errors.Is(err, errNotInProject) {
 			fatalUsage("%v", err)
 		}
-		return failInspect(envelope, "VMAKE_E_INSPECT", err)
+		return app.failInspect(envelope, "VMAKE_E_INSPECT", err)
 	}
 	restoreStdout := quietpkg.SilenceStdout()
 	defer restoreStdout()
@@ -289,10 +288,10 @@ func runInspect(execution context.Context, setFlags []string, unitFlags []string
 	fail := func(code string, err error) error {
 		restoreStdout()
 		restoreStderr()
-		return failInspect(envelope, code, err)
+		return app.failInspect(envelope, code, err)
 	}
 
-	session, err := openInspection(inspectionRequest{project: projectOptions{execution: execution, root: root, overrides: overrides}, quiet: true, execQuiet: true, facts: true})
+	session, err := app.openInspection(inspectionRequest{project: projectOptions{execution: execution, root: root, overrides: overrides}, quiet: true, execQuiet: true, facts: true})
 	if err != nil {
 		var overrideErr *optionOverrideError
 		if errors.As(err, &overrideErr) {
@@ -333,11 +332,11 @@ func runInspect(execution context.Context, setFlags []string, unitFlags []string
 	envelope.Diagnostics = diagnostics
 	restoreStdout()
 	restoreStderr()
-	if err := writeInspectEnvelope(envelope); err != nil {
+	if err := app.writeInspectEnvelope(envelope); err != nil {
 		return err
 	}
 	for _, diagnostic := range diagnostics {
-		fmt.Fprintf(os.Stderr, "Warning: %s\n", diagnostic.Message)
+		app.errorf("Warning: %s\n", diagnostic.Message)
 	}
 	return nil
 }
@@ -411,19 +410,19 @@ func encodeMultiUnitInspect(rootInsp *pipeline.Inspection, mu *pipeline.MultiUni
 	return data, diagnostics
 }
 
-func failInspect(envelope *inspectEnvelope, code string, err error) error {
+func (app *cliApp) failInspect(envelope *inspectEnvelope, code string, err error) error {
 	message := inspectOneLine(err.Error())
 	envelope.Status = "error"
 	envelope.Data = nil
 	envelope.Diagnostics = []inspectDiagnostic{{Severity: "error", Code: code, Message: message}}
-	if writeErr := writeInspectEnvelope(envelope); writeErr != nil {
+	if writeErr := app.writeInspectEnvelope(envelope); writeErr != nil {
 		return writeErr
 	}
 	return errors.New(message)
 }
 
-func writeInspectEnvelope(envelope *inspectEnvelope) error {
-	encoder := json.NewEncoder(os.Stdout)
+func (app *cliApp) writeInspectEnvelope(envelope *inspectEnvelope) error {
+	encoder := json.NewEncoder(app.stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(envelope)
 }

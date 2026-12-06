@@ -31,9 +31,9 @@ type inspectionStageError struct {
 func (e *inspectionStageError) Error() string { return e.err.Error() }
 func (e *inspectionStageError) Unwrap() error { return e.err }
 
-func openInspection(req inspectionRequest) (*inspectionSession, error) {
+func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, error) {
 	restore := quietpkg.ProbeScope(req.quiet, req.execQuiet)
-	ctx, err := openProject(req.project)
+	ctx, err := app.openProject(req.project)
 	if err != nil {
 		restore()
 		return nil, err

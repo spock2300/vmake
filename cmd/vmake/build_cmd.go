@@ -10,19 +10,24 @@ import (
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
-var buildCmd = &cobra.Command{
-	Use:   "build",
-	Short: "Build the project",
-	Long:  `Compile and link all targets defined in build.go files.`,
-	RunE:  runBuild,
+func (app *cliApp) newBuildCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "build",
+		Short: "Build the project",
+		Long:  `Compile and link all targets defined in build.go files.`,
+		RunE:  app.runBuild,
+	}
+	addInstallFlags(cmd)
+	addBuildFlags(cmd)
+	return cmd
 }
 
-func runBuild(cmd *cobra.Command, args []string) error {
-	commandStorageLocks()
-	return withBuildReport(func(report *buildreport.Report) error {
+func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
+	app.commandStorageLocks()
+	return app.withBuildReport(func(report *buildreport.Report) error {
 		execution := &RuntimeContext{}
-		return withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			overrides, err := currentBuildOverrides()
+		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
+			overrides, err := app.currentBuildOverrides()
 			if err != nil {
 				return err
 			}
@@ -31,7 +36,7 @@ func runBuild(cmd *cobra.Command, args []string) error {
 				Jobs:         jobsFlag,
 				KeepGoing:    keepGoingFlag,
 				Explain:      explainFlag,
-				Units:        append([]string(nil), currentCommandSession().units...),
+				Units:        append([]string(nil), app.currentCommandSession().units...),
 				Overrides:    overrides,
 			})
 			return err
@@ -39,7 +44,7 @@ func runBuild(cmd *cobra.Command, args []string) error {
 	})
 }
 
-func withResolvedProject(execution *RuntimeContext, run func(*RuntimeContext) error) error {
+func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*RuntimeContext) error) error {
 	return withBuildContext(execution, func() error {
 		if lockedFlag && manifestFlag != "" {
 			return fmt.Errorf("--locked cannot be combined with --manifest")
@@ -55,7 +60,7 @@ func withResolvedProject(execution *RuntimeContext, run func(*RuntimeContext) er
 				return err
 			}
 		}
-		ctx, err := openProject(projectOptions{execution: execution.Context})
+		ctx, err := app.openProject(projectOptions{execution: execution.Context})
 		if err != nil {
 			return err
 		}

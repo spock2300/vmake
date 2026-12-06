@@ -791,15 +791,16 @@ func TestDepsWhyCompletionUsesSharedPreamble(t *testing.T) {
 	t.Setenv("VMAKE_TRUST_ALL", "1")
 	vmakeDir = canonicalTempDir(t)
 
-	cmd, _, err := RootCmd.Find([]string{"deps", "why"})
+	app, _, _ := newTestApp(runEnv{VmakeDir: vmakeDir})
+	cmd, _, err := app.root.Find([]string{"deps", "why"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	packages, directive := completeDepsWhyArg(cmd, nil, "")
+	packages, directive := app.completeDepsWhyArg(cmd, nil, "")
 	if directive != cobra.ShellCompDirectiveNoFileComp || len(packages) == 0 {
 		t.Fatalf("package completion = %v / %v", packages, directive)
 	}
-	targets, _ := completeDepsWhyArg(cmd, nil, "//app:")
+	targets, _ := app.completeDepsWhyArg(cmd, nil, "//app:")
 	found := false
 	for _, candidate := range targets {
 		if strings.Contains(candidate, ":") {

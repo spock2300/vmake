@@ -199,7 +199,7 @@ func Main(p *api.Package) {
 	})
 }`)
 	cfg := &config.ConfigFile{Version: config.ConfigVersion}
-	got := resolveDoctorPreferredToolchain(dir, cfg)
+	got := testApp(t).resolveDoctorPreferredToolchain(dir, cfg)
 	if got != "arm-none-eabi" {
 		t.Fatalf("preferred toolchain = %q, want arm-none-eabi", got)
 	}

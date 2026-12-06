@@ -19,27 +19,52 @@ import (
 	"github.com/spock2300/vmake/pkg/repo"
 )
 
-var pkgCmd = &cobra.Command{
-	Use:   "pkg",
-	Short: "Discover packages and manage project sources",
-	Long:  `Search registered repositories for available packages and manage packages materialized in this project.`,
+func (app *cliApp) newPkgCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "pkg",
+		Short: "Discover packages and manage project sources",
+		Long:  `Search registered repositories for available packages and manage packages materialized in this project.`,
+	}
+	clean := app.newPkgCleanCmd()
+	clean.Flags().BoolVarP(&pkgCleanAll, "all", "a", false, "also clean source code")
+	clean.ValidArgsFunction = completePkgRef
+
+	search := app.newPkgSearchCmd()
+	search.Flags().StringVar(&pkgSearchRepo, "repo", "", "limit the search to one repository")
+	search.Flags().BoolVar(&pkgSearchDetails, "details", false, "read build.go; also match description, license and version")
+	search.Flags().BoolVar(&pkgSearchForProject, "for-project", false, "include cached, locked and installed status")
+	search.Flags().BoolVar(&pkgSearchJSON, "json", false, "print machine-readable JSON")
+	search.RegisterFlagCompletionFunc("repo", completeRepoName)
+
+	show := app.newPkgShowCmd()
+	show.Flags().BoolVar(&pkgShowForProject, "for-project", false, "include cached, locked and installed status")
+	show.Flags().BoolVar(&pkgShowJSON, "json", false, "print machine-readable JSON")
+	show.ValidArgsFunction = completeCatalogPkgRef
+
+	unlink := app.newPkgUnlinkCmd()
+	unlink.ValidArgsFunction = completePkgRef
+
+	cmd.AddCommand(app.newPkgListCmd(), search, show, clean, app.newPkgLinkCmd(), unlink)
+	return cmd
 }
 
-var pkgListCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List packages materialized in this project",
-	Long: `List package working trees under .vmake_deps, including trees no longer needed by the active configuration.
+func (app *cliApp) newPkgListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List packages materialized in this project",
+		Long: `List package working trees under .vmake_deps, including trees no longer needed by the active configuration.
 
 Active source links are printed first. A linked package builds directly from its
 worktree, so no tag or version bump is required. Packages without a materialized
 src directory are not listed under Package sources; their remaining outputs and
 third-party sources stay on disk.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		local, err := config.LoadLocal(findProjectDir())
-		fatalErr(err)
-		printSourceLinks(cmd.OutOrStdout(), local.Links)
-		listPackageSources(cmd.OutOrStdout(), getDepsDir(), local.Links)
-	},
+		Run: func(cmd *cobra.Command, args []string) {
+			local, err := config.LoadLocal(findProjectDir())
+			fatalErr(err)
+			printSourceLinks(cmd.OutOrStdout(), local.Links)
+			listPackageSources(cmd.OutOrStdout(), getDepsDir(), local.Links)
+		},
+	}
 }
 
 func printSourceLinks(w io.Writer, links map[string]string) {
@@ -66,10 +91,11 @@ var (
 	pkgShowJSON         bool
 )
 
-var pkgSearchCmd = &cobra.Command{
-	Use:   "search [pattern]",
-	Short: "Search registered repositories for packages",
-	Long: `Search package sources by repository directory layout.
+func (app *cliApp) newPkgSearchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "search [pattern]",
+		Short: "Search registered repositories for packages",
+		Long: `Search package sources by repository directory layout.
 
 Registry packages are listed from ~/.vmake/repos/<repo>/packages/.
 Native packages are listed from this project's .vmake_deps/<repo>/<pkg>/src/.
@@ -84,14 +110,16 @@ require the repository to be trusted and are skipped with a warning otherwise.
 --for-project adds cached, locked and installed status. Installed status comes
 from the default <project>/install/manifest.json; packages installed with a
 custom --prefix are not detected.`,
-	Args: cobra.MaximumNArgs(1),
-	RunE: runPkgSearch,
+		Args: cobra.MaximumNArgs(1),
+		RunE: runPkgSearch,
+	}
 }
 
-var pkgShowCmd = &cobra.Command{
-	Use:   "show <repo/pkg>[@version]",
-	Short: "Show package metadata",
-	Long: `Show package metadata from its build.go.
+func (app *cliApp) newPkgShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <repo/pkg>[@version]",
+		Short: "Show package metadata",
+		Long: `Show package metadata from its build.go.
 
 Registry packages are read from the repository checkout. Native packages must
 already be cached in this project's .vmake_deps. Remote scripts run only when
@@ -107,8 +135,9 @@ Use --for-project to include cached, locked and installed state. Installed
 status comes from the default <project>/install/manifest.json; packages
 installed with a custom --prefix are not detected. Native sub-packages are read
 through their parent package; pass the parent package name.`,
-	Args: cobra.ExactArgs(1),
-	RunE: runPkgShow,
+		Args: cobra.ExactArgs(1),
+		RunE: runPkgShow,
+	}
 }
 
 func listPackageSources(w io.Writer, depsDir string, links map[string]string) {
@@ -137,31 +166,34 @@ func listPackageSources(w io.Writer, depsDir string, links map[string]string) {
 	}
 }
 
-var pkgCleanCmd = &cobra.Command{
-	Use:   "clean <repo/name>",
-	Short: "Clean package build outputs",
-	Long:  `Remove the package build outputs. Use --all to also remove the package working tree.`,
-	Args:  cobra.ExactArgs(1),
-	Run: func(cmd *cobra.Command, args []string) {
-		pkgRef := args[0]
-		_, pkgName := mustSplitPkgRef(pkgRef)
-		if strings.Contains(pkgName, "/") {
-			fatalMsg("Error: sub-packages are cleaned through their parent package: %s", pkgRef)
-		}
-		fatalErr(buildreport.InvalidateReports(findProjectDir()))
+func (app *cliApp) newPkgCleanCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "clean <repo/name>",
+		Short: "Clean package build outputs",
+		Long:  `Remove the package build outputs. Use --all to also remove the package working tree.`,
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			pkgRef := args[0]
+			_, pkgName := mustSplitPkgRef(pkgRef)
+			if strings.Contains(pkgName, "/") {
+				fatalMsg("Error: sub-packages are cleaned through their parent package: %s", pkgRef)
+			}
+			fatalErr(buildreport.InvalidateReports(findProjectDir()))
 
-		fatalErr(pipeline.CleanPackage(findProjectDir(), getDepsDir(), pkgRef, pkgCleanAll))
-		fmt.Printf("Cleaned outputs for '%s'\n", pkgRef)
-		if pkgCleanAll {
-			fmt.Printf("Cleaned source for '%s'\n", pkgRef)
-		}
-	},
+			fatalErr(pipeline.CleanPackage(findProjectDir(), getDepsDir(), pkgRef, pkgCleanAll))
+			app.printf("Cleaned outputs for '%s'\n", pkgRef)
+			if pkgCleanAll {
+				app.printf("Cleaned source for '%s'\n", pkgRef)
+			}
+		},
+	}
 }
 
-var pkgLinkCmd = &cobra.Command{
-	Use:   "link <container|pkg> <path>",
-	Short: "Build a container or SetGit package from a local working tree",
-	Long: `Link a native module container (<repo>/<module>), registry package (<repo>/<pkg>),
+func (app *cliApp) newPkgLinkCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "link <container|pkg> <path>",
+		Short: "Build a container or SetGit package from a local working tree",
+		Long: `Link a native module container (<repo>/<module>), registry package (<repo>/<pkg>),
 native SetGit member (<repo>/<module>/<path>), or local SetGit package (//<path>)
 to a local git working tree.
 
@@ -178,53 +210,56 @@ The existing lock entry is kept unchanged until you unlink.
 Linking removes any existing materialized src/state for the target under
 .vmake_deps. Per-build outputs and own-Git third-party source trees are kept.
 After unlink, the next build uses the existing lock entry when present.`,
-	Args: cobra.ExactArgs(2),
-	Run: func(cmd *cobra.Command, args []string) {
-		commandStorageLocks()
-		projectDir := findProjectDir()
-		name, path := args[0], args[1]
-		abs, err := pipeline.ValidateSourceLink(commandContext(), projectDir, getDepsDir(), getReposDir(), name, path)
-		fatalErr(err)
-		if err := ensureLocalLinkIgnored(projectDir); err != nil {
+		Args: cobra.ExactArgs(2),
+		Run: func(cmd *cobra.Command, args []string) {
+			app.commandStorageLocks()
+			projectDir := findProjectDir()
+			name, path := args[0], args[1]
+			abs, err := pipeline.ValidateSourceLink(commandContext(), projectDir, getDepsDir(), getReposDir(), name, path)
 			fatalErr(err)
-		}
-		local, err := config.LoadLocal(projectDir)
-		fatalErr(err)
-		local.Links[name] = abs
-		fatalErr(config.SaveLocal(projectDir, local))
+			if err := ensureLocalLinkIgnored(projectDir); err != nil {
+				fatalErr(err)
+			}
+			local, err := config.LoadLocal(projectDir)
+			fatalErr(err)
+			local.Links[name] = abs
+			fatalErr(config.SaveLocal(projectDir, local))
 
-		sourceMgr := repo.NewSourceManager(getDepsDir(), getCacheDir()).WithSession(commandStorageLocks())
-		if err := pipeline.ReleasePackageSource(projectDir, getDepsDir(), getCacheDir(), sourceMgr, name); err != nil {
-			fatalErr(fmt.Errorf("link saved for %s, but removing materialized source failed: %w", name, err))
-		}
-		fmt.Printf("Linked %s -> %s\n", name, abs)
-		fmt.Println("Removed the materialized src/state for this target; build outputs and third-party sources are kept.")
-		fmt.Println("The linked tree supplies the source while linked; its vmake.lock entry is ignored until 'vmake pkg unlink'.")
-	},
+			sourceMgr := repo.NewSourceManager(getDepsDir(), getCacheDir()).WithSession(app.commandStorageLocks())
+			if err := pipeline.ReleasePackageSource(projectDir, getDepsDir(), getCacheDir(), sourceMgr, name); err != nil {
+				fatalErr(fmt.Errorf("link saved for %s, but removing materialized source failed: %w", name, err))
+			}
+			app.printf("Linked %s -> %s\n", name, abs)
+			app.println("Removed the materialized src/state for this target; build outputs and third-party sources are kept.")
+			app.println("The linked tree supplies the source while linked; its vmake.lock entry is ignored until 'vmake pkg unlink'.")
+		},
+	}
 }
 
-var pkgUnlinkCmd = &cobra.Command{
-	Use:   "unlink <container|pkg>",
-	Short: "Remove a local source link",
-	Long: `Remove the local source link. The next build uses the package's vmake.lock
+func (app *cliApp) newPkgUnlinkCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "unlink <container|pkg>",
+		Short: "Remove a local source link",
+		Long: `Remove the local source link. The next build uses the package's vmake.lock
 entry when present; otherwise it resolves and writes one. Untagged working-tree
 HEADs are not selected after unlink. Run 'vmake deps update' only if you want
 to re-resolve newer versions; project pins and version constraints still apply.`,
-	Args: cobra.ExactArgs(1),
-	Run: func(cmd *cobra.Command, args []string) {
-		commandStorageLocks()
-		projectDir := findProjectDir()
-		name := args[0]
-		local, err := config.LoadLocal(projectDir)
-		fatalErr(err)
-		if _, ok := local.Links[name]; !ok {
-			fatalMsg("package %s is not linked", name)
-		}
-		delete(local.Links, name)
-		fatalErr(config.SaveLocal(projectDir, local))
-		fmt.Printf("Unlinked %s; the next build uses the existing vmake.lock entry when present.\n", name)
-		fmt.Println("Run 'vmake deps update' only if you want to re-resolve newer versions.")
-	},
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			app.commandStorageLocks()
+			projectDir := findProjectDir()
+			name := args[0]
+			local, err := config.LoadLocal(projectDir)
+			fatalErr(err)
+			if _, ok := local.Links[name]; !ok {
+				fatalMsg("package %s is not linked", name)
+			}
+			delete(local.Links, name)
+			fatalErr(config.SaveLocal(projectDir, local))
+			app.printf("Unlinked %s; the next build uses the existing vmake.lock entry when present.\n", name)
+			app.println("Run 'vmake deps update' only if you want to re-resolve newer versions.")
+		},
+	}
 }
 
 func commandContext() context.Context {

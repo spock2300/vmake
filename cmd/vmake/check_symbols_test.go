@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -286,7 +285,9 @@ func TestReportFindingsGroupsInCategoryOrder(t *testing.T) {
 		{category: "blocked-write", subject: "app:app", detail: "blocked"},
 		{category: "duplicate-export", subject: "app:app", symbol: "dup", detail: "a, b"},
 	}
-	output := captureStdout(t, func() { reportFindings(findings, 1) })
+	app, stdout, _ := newTestApp(runEnv{VmakeDir: vmakeDir})
+	app.reportFindings(findings, 1)
+	output := stdout.String()
 
 	blocked := strings.Index(output, "[blocked-write]")
 	duplicate := strings.Index(output, "[duplicate-export]")
@@ -300,24 +301,4 @@ func TestReportFindingsGroupsInCategoryOrder(t *testing.T) {
 	if !strings.Contains(output, "3 finding(s) across 1 artifacts") {
 		t.Fatalf("summary missing:\n%s", output)
 	}
-}
-
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	old := os.Stdout
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = writer
-	fn()
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = old
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }

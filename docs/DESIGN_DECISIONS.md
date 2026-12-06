@@ -413,6 +413,22 @@
 - 验证: `pkg/api/build_axes_test.go`（默认值、轴覆盖、CMake 矩阵、键签名）、`pkg/pipeline/build_axes_test.go`（`makeBuildConfig` 解析与 `axesKey`）、`TestCmakeBuildTypeFollowsBuildAxes`、`pkg/config` 的 `global.mode` 迁移报错测试；`pkg/pipeline/pkgkey_test.go`/`layout_test.go` 金值按新键材料更新；手验 `--set optimization=2` 得 `-O2 -g`、`--set assertions=off` 后命令含 `-DNDEBUG`；`test_data/_snapshot` 重新生成基线后通过。
 - 涉及代码: `pkg/api/global.go`, `pkg/api/context.go`, `pkg/api/script_methods.go`, `pkg/api/yaegi_symbols.go`, `pkg/api/package_cmake.go`, `pkg/build/{scheduler,scheduler_resolve,job,subgraph,header_check,key,install}.go`, `pkg/pipeline/{keys,layout,inspect,stage_config,stage_declare,build_phase,phases,platform,config_values,config_validate,manifest,install,graph_check,pipeline}.go`, `pkg/config/{store,editor}.go`, `pkg/buildreport/report.go`, `cmd/vmake/{flags,build_flags,check_symbols_cmd,completion,root,inspect_cmd,manifest_cmd}.go`, `test_windows/*.py`, `scripts/skill-loop/prompts/*`, `test_data/06_complete_api/build.go`, `test_data/_snapshot/baseline`, `AGENTS.md`, `cmd/vmake/skills/vmake/*`, `docs/*.md`.
 
+## DD-43: 每次调用一个无状态 `cliApp`，命令树按调用构造
+
+- 状态: accepted（部分取代 DD-40 决策 1）
+- 背景: DD-40 把命令层收成了一个进程内缝合面，但缝合面的实现本身是"先毁掉再重建"：`RootCmd` 是包级单例，`run()` 每轮递归 `ResetFlags`/`ResetCommands` 后重新 `installCommands()`，参数校验靠 `wrappedArgs` map 成对包装/还原，`stdout`/`stderr` 靠 `os.Pipe()` 改写进程级文件描述符再由 goroutine 转储，致命路径以 `panic(*exitError)` 穿越 `Execute()` 才被 recover，`activeCommandSession`/`extensionRepoLocks` 是包级可变全局。这些机制彼此耦合：树是单例所以必须重置，重置所以校验包装要成对，管道所以输出顺序依赖 goroutine 收尾，任何一环漏掉都会在"同一进程跑两次"时暴露。
+- 决策:
+  1. `cmd/vmake/app.go` 新增 `cliApp`：一次调用拥有自己的 `*cobra.Command` 树、`stdout`/`stderr` 写者、`commandSession`、扩展仓库锁、根持久标志与补全表。`NewApp(stdout, stderr, runEnv)` 构造树并绑定流（`SetOut`/`SetErr`、`pkg/log.SetOutput`/`SetErrorOutput`、`internal/exec.SetOutput`/`SetErrorOutput`），`run(argv, stdout, stderr, env)` 仍是唯一缝合面，`Execute()` 仍是它对接 `os.Args`/`os.Stdout`/`os.Stderr` 的唯一适配器。
+  2. 所有命令改为 `app.newXxxCmd()` 构造器（含 `pkg`/`ext`/`git`/`repo`/`config`/`cache`/`completion`/`skill`/`toolchain`/`manifest`/`doctor` 等原包级单例），标志在该构造器内绑定；重复调用 `NewApp` 因此天然重置标志默认值（pflag 注册时把默认值写回指针），不需要递归 `ResetFlags`/`ResetCommands`。插件命令每进程只解释一次（toolchain 注册是进程级的），`loadedPluginCommands` 在每个新树里重新挂载。
+  3. 致命路径改名 `*exitCodeError{code, err}`（`Unwrap` 保留原因，`VmakeExitCode()` 仍是 `internal/scriptcall.Recover` 的标记），由 `cliApp.execute` 在调用边界 recover 成返回值，`run` 只做 `error → exit code` 映射：`Execute()` 之下不再有以 panic 表达的正常退出，退出码与 `--help` 文本不变。
+  4. `activeCommandSession` 与 `extensionRepoLocks` 从包级变量搬进 `cliApp`；`openProject`/`mustOpenProject`/`openProjectBestEffort`/`currentBuildOverrides`/`withReport`/`openInspection`/`openDepsInspection` 等消费它们的前导函数改为 app 方法，`app.close()` 关闭存储会话并释放扩展锁。`wrappedArgs`/`unwrapCommandArgs` 删除：新树只包装一次，不存在累积。
+  5. 输出统一走 `app.printf`/`println`/`print`/`errorf` 与 `cmd.OutOrStdout()`；`os.Pipe()` 劫持删除。解释执行的 build.go/插件代码绑定标准库 `fmt`，其打印仍落在进程流上（quiet 作用域照旧用 `internal/quiet.Streams()` 静音），这是本决策明确保留的边界。
+  6. 仍留在包级的可变状态只有 `vmakeDir`/`defaultVmakeDir`、`projectOverride`/`cachedProjectDir`、插件加载标志与命令级标志值（`configFlag`/`toolchainFlag`/`setFlags`/`cleanAllFlag` 等）；`NewApp` 复位其中跨调用会泄漏的部分（`cachedProjectDir`、存储根、日志/执行静音）。它们由后续步骤迁移到 `cliApp`，本步不为它们引入新的全局。
+- 理由: 状态跟着调用走，"重置"变成"新建"，漏掉复位的可能性从"每加一个全局就多一个坑"降为"构造器漏绑一个标志"；`os.Pipe` 劫持和 goroutine 转储消失后，输出顺序与流归属由 `io.Writer` 决定；致命路径的类型化返回值让 `run` 只做映射，`Execute()` 不再参与错误分类。
+- 不改: 退出码（0/1/2/130/143）、`--help`/补全文本、命令与标志的既有语义、`pkg/log` 与 `internal/exec` 的默认目标（未绑定时仍跟随 `os.Stdout`/`os.Stderr`，因此重定向 `os.Stdout` 的既有测试照旧有效）。
+- 验证: `CGO_ENABLED=0 go build/vet/test ./cmd/vmake/... ./pkg/... ./internal/...` 全绿（含 `TestSkill*`、中断与多单元测试）；`TestRunIsRepeatableInOneProcess`、`TestEachInvocationBuildsItsOwnTree`、`TestCommandReferenceStableAcrossInvocations`、`TestUsageValidatorNotStacked`、`TestExecuteReturnsFatalExitCodeAsError` 钉住新契约；`test_data/_snapshot` 的 `01_simple_c` 在本机因 gcc 产物内嵌路径而记录漂移，未改动的 `8ae9521` 检出在同一路径下给出同一哈希，确认与本次重构无关。
+- 涉及代码: `cmd/vmake/app.go`（新增）, `cmd/vmake/{root,tree_test,cli_test}.go`, `cmd/vmake` 下全部命令文件, `internal/exec/exec.go`, `pkg/log/log.go`, `AGENTS.md`, `docs/ARCHITECTURE.md`。
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

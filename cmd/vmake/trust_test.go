@@ -95,21 +95,21 @@ func TestRemoteScriptTrustCheckerTrustsRepository(t *testing.T) {
 	}
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	_, commit := setupTrustRepo(t)
-	if err := addTrustedRepo("testrepo"); err != nil {
+	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
 	base := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Commit: commit, Origin: api.SourceRemote}
-	if err := remoteScriptTrustChecker(base); err != nil {
+	if err := testApp(t).remoteScriptTrustChecker(base); err != nil {
 		t.Fatalf("trusted repository rejected: %v", err)
 	}
 	changed := base
 	changed.Commit = strings.Repeat("0", len(commit))
-	if err := remoteScriptTrustChecker(changed); err != nil {
+	if err := testApp(t).remoteScriptTrustChecker(changed); err != nil {
 		t.Fatalf("repository trust did not cover a new commit: %v", err)
 	}
 	missing := base
 	missing.Commit = ""
-	if err := remoteScriptTrustChecker(missing); err != nil {
+	if err := testApp(t).remoteScriptTrustChecker(missing); err != nil {
 		t.Fatalf("repository trust required a commit: %v", err)
 	}
 	if trusted, err := repoScriptTrusted("other"); err != nil || trusted {
@@ -122,7 +122,7 @@ func TestAddAndRemoveTrustedRepo(t *testing.T) {
 		t.Skip("git not on PATH")
 	}
 	tmp, _ := setupTrustRepo(t)
-	if err := addTrustedRepo("testrepo"); err != nil {
+	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
 	store, err := openTrustStore()
@@ -157,7 +157,7 @@ func TestRepoTrustUsesOriginURL(t *testing.T) {
 	cloneDir := filepath.Join(tmp, "repos", "testrepo")
 	runGitLine(t, cloneDir, "remote", "add", "origin", origin)
 
-	if err := addTrustedRepo("testrepo"); err != nil {
+	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repoPkg.NewRepoManager(getReposDir()).URL("testrepo")
@@ -193,7 +193,7 @@ func TestRepoTrustWithoutOriginRejectsAddedOrigin(t *testing.T) {
 	tmp, _ := setupTrustRepo(t)
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	cloneDir := filepath.Join(tmp, "repos", "testrepo")
-	if err := addTrustedRepo("testrepo"); err != nil {
+	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, err := repoScriptTrusted("testrepo"); err != nil || !trusted {
@@ -213,7 +213,7 @@ func TestRepoUpdateKeepsTrust(t *testing.T) {
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	cloneDir := filepath.Join(tmp, "repos", "testrepo")
 	work, _ := setupTrustUpdatableRepo(t, cloneDir)
-	if err := addTrustedRepo("testrepo"); err != nil {
+	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
 	writeTrustTestFile(t, filepath.Join(work, "wrapper.txt"), "v2\n")
@@ -254,7 +254,7 @@ func TestDepsRefreshReposKeepsTrust(t *testing.T) {
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	cloneDir := filepath.Join(tmp, "repos", "testrepo")
 	work, _ := setupTrustUpdatableRepo(t, cloneDir)
-	if err := addTrustedRepo("testrepo"); err != nil {
+	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
 	writeTrustTestFile(t, filepath.Join(work, "wrapper.txt"), "v2\n")
@@ -293,7 +293,7 @@ func TestNativeRepoTrustWithoutCommit(t *testing.T) {
 	if err := repoPkg.SaveNativeConfig(nativeDir, template); err != nil {
 		t.Fatal(err)
 	}
-	if err := addTrustedRepo("native"); err != nil {
+	if err := testApp(t).addTrustedRepo("native"); err != nil {
 		t.Fatalf("native repository trust failed without a commit: %v", err)
 	}
 	store, err := openTrustStore()
@@ -307,7 +307,7 @@ func TestNativeRepoTrustWithoutCommit(t *testing.T) {
 		t.Fatalf("native repository not trusted: %v, %v", trusted, err)
 	}
 	src := buildscript.Source{Name: "native/pkg", Repo: "native", Origin: api.SourceRemote}
-	if err := remoteScriptTrustChecker(src); err != nil {
+	if err := testApp(t).remoteScriptTrustChecker(src); err != nil {
 		t.Fatalf("native repository checker rejected trust: %v", err)
 	}
 	const changed = "https://other.example.com/{name}.git"
@@ -335,7 +335,7 @@ func TestExtensionTrustDoesNotRequireCommitOrClean(t *testing.T) {
 	const changed = "https://evil.invalid/ext.git"
 	runGitLine(t, extDir, "remote", "add", "origin", origin)
 
-	if err := trustExtension("ext"); err != nil {
+	if err := testApp(t).trustExtension("ext"); err != nil {
 		t.Fatalf("trust extension without a commit or clean worktree: %v", err)
 	}
 	store, err := openTrustStore()
@@ -366,7 +366,7 @@ func TestExtensionUpdateKeepsTrust(t *testing.T) {
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	cloneDir := filepath.Join(tmp, "extensions", "ext")
 	work, _ := setupTrustUpdatableRepo(t, cloneDir)
-	if err := trustExtension("ext"); err != nil {
+	if err := testApp(t).trustExtension("ext"); err != nil {
 		t.Fatal(err)
 	}
 	writeTrustTestFile(t, filepath.Join(work, "wrapper.txt"), "v2\n")
@@ -398,7 +398,7 @@ func TestExtensionUntrustRevokesTrust(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(tmp, "extensions", "ext"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := trustExtension("ext"); err != nil {
+	if err := testApp(t).trustExtension("ext"); err != nil {
 		t.Fatal(err)
 	}
 	if err := revokeExtension("ext"); err != nil {
@@ -419,7 +419,7 @@ func TestExtensionRemoveRevokesTrust(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(tmp, "extensions", "ext"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := trustExtension("ext"); err != nil {
+	if err := testApp(t).trustExtension("ext"); err != nil {
 		t.Fatal(err)
 	}
 	if err := removeExtensionRepo("ext"); err != nil {
@@ -443,7 +443,7 @@ func TestTrustStoreCorruptionFailsClosed(t *testing.T) {
 	if _, err := openTrustStore(); err == nil {
 		t.Fatal("corrupt trust store was accepted")
 	}
-	if err := remoteScriptTrustChecker(buildscript.Source{Repo: "testrepo", Origin: api.SourceRemote}); err == nil {
+	if err := testApp(t).remoteScriptTrustChecker(buildscript.Source{Repo: "testrepo", Origin: api.SourceRemote}); err == nil {
 		t.Fatal("trust checker accepted a corrupt store")
 	}
 }
@@ -466,16 +466,16 @@ func TestManifestDeclaredRepoTrustBoundToURL(t *testing.T) {
 	srcA := buildscript.Source{Repo: "hl", RepoURL: urlA, Origin: api.SourceRemote}
 	srcB := buildscript.Source{Repo: "hl", RepoURL: urlB, Origin: api.SourceRemote}
 
-	if err := remoteScriptTrustChecker(srcA); err == nil || !strings.Contains(err.Error(), "--url") {
+	if err := testApp(t).remoteScriptTrustChecker(srcA); err == nil || !strings.Contains(err.Error(), "--url") {
 		t.Fatalf("untrusted manifest repo error = %v, want --url guidance", err)
 	}
-	if err := addTrustedRepoWithURL("hl", urlA); err != nil {
+	if err := testApp(t).addTrustedRepoWithURL("hl", urlA); err != nil {
 		t.Fatalf("addTrustedRepoWithURL: %v", err)
 	}
-	if err := remoteScriptTrustChecker(srcA); err != nil {
+	if err := testApp(t).remoteScriptTrustChecker(srcA); err != nil {
 		t.Fatalf("trusted manifest repo rejected: %v", err)
 	}
-	if err := remoteScriptTrustChecker(srcB); err == nil {
+	if err := testApp(t).remoteScriptTrustChecker(srcB); err == nil {
 		t.Fatal("trust bound to urlA must NOT accept urlB")
 	}
 }

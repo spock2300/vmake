@@ -27,11 +27,11 @@ type noopLogger struct{}
 func (noopLogger) Debug(string, ...any) {}
 
 func (noopLogger) Error(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	fmt.Fprintf(errWriter(), format+"\n", args...)
 }
 
 func (noopLogger) Fatal(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	fmt.Fprintf(errWriter(), format+"\n", args...)
 	os.Exit(1)
 }
 
@@ -41,10 +41,54 @@ func SetLogger(l Logger) {
 	logger = l
 }
 
-var quiet bool
+var (
+	quiet  bool
+	stdout io.Writer
+	stderr io.Writer
+)
+
+// outWriter and errWriter follow os.Stdout/os.Stderr until the command layer
+// binds the invocation's writers.
+func outWriter() io.Writer {
+	if stdout != nil {
+		return stdout
+	}
+	return os.Stdout
+}
+
+func errWriter() io.Writer {
+	if stderr != nil {
+		return stderr
+	}
+	return os.Stderr
+}
 
 func SetQuiet(enabled bool) {
 	quiet = enabled
+}
+
+// SetOutput redirects the output of commands run through this package. The
+// command layer points it at the writer of the running invocation.
+func SetOutput(w io.Writer) {
+	stdout = w
+}
+
+// SetErrorOutput redirects the error output of commands run through this
+// package.
+func SetErrorOutput(w io.Writer) {
+	stderr = w
+}
+
+// SilenceStreams discards command output until the returned function is called.
+func SilenceStreams() func() {
+	previousOut, previousErr := stdout, stderr
+	stdout, stderr = io.Discard, io.Discard
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			stdout, stderr = previousOut, previousErr
+		})
+	}
 }
 
 func IsQuiet() bool {
@@ -135,9 +179,9 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 	cmd := buildCmd(ctx, name, args, opts.Dir, opts.Env)
 
 	var buf lockedBuffer
-	stderr := io.Writer(os.Stderr)
+	errOut := io.Writer(errWriter())
 	if opts.CaptureStderr {
-		stderr = io.MultiWriter(os.Stderr, &buf)
+		errOut = io.MultiWriter(errWriter(), &buf)
 	}
 	switch {
 	case opts.Quiet:
@@ -145,10 +189,10 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 		cmd.Stderr = &buf
 	case quiet:
 		cmd.Stdout = &buf
-		cmd.Stderr = stderr
+		cmd.Stderr = errOut
 	default:
-		cmd.Stdout = io.MultiWriter(os.Stdout, &buf)
-		cmd.Stderr = stderr
+		cmd.Stdout = io.MultiWriter(outWriter(), &buf)
+		cmd.Stderr = errOut
 	}
 
 	var progress sync.WaitGroup
@@ -226,9 +270,9 @@ func RunWithEnvContext(ctx context.Context, dir string, env map[string]string, n
 	if quiet {
 		cmd.Stdout = &buf
 	} else {
-		cmd.Stdout = os.Stdout
+		cmd.Stdout = outWriter()
 	}
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = errWriter()
 	err := cmd.Run()
 	if err != nil && ctx != nil && ctx.Err() != nil {
 		err = ctx.Err()

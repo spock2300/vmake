@@ -8,22 +8,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var rebuildCmd = &cobra.Command{
-	Use:   "rebuild",
-	Short: "Rebuild the project",
-	Long:  `Clean and then build the project from scratch.`,
-	RunE:  runRebuild,
+func (app *cliApp) newRebuildCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "rebuild",
+		Short: "Rebuild the project",
+		Long:  `Clean and then build the project from scratch.`,
+		RunE:  app.runRebuild,
+	}
+	addInstallFlags(cmd)
+	addBuildFlags(cmd)
+	return cmd
 }
 
-func runRebuild(cmd *cobra.Command, args []string) error {
-	commandStorageLocks()
-	return withBuildReport(func(report *buildreport.Report) error {
+func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
+	app.commandStorageLocks()
+	return app.withBuildReport(func(report *buildreport.Report) error {
 		report.Command = buildreport.CommandRebuild
 		execution := &RuntimeContext{}
-		return withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			executeCleanLocal(ctx)
+		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
+			app.executeCleanLocal(ctx)
 			vlog.Info("")
-			overrides, err := currentBuildOverrides()
+			overrides, err := app.currentBuildOverrides()
 			if err != nil {
 				return err
 			}
@@ -32,7 +37,7 @@ func runRebuild(cmd *cobra.Command, args []string) error {
 				Jobs:         jobsFlag,
 				KeepGoing:    keepGoingFlag,
 				Explain:      explainFlag,
-				Units:        append([]string(nil), currentCommandSession().units...),
+				Units:        append([]string(nil), app.currentCommandSession().units...),
 				Overrides:    overrides,
 			})
 			return err
@@ -40,9 +45,9 @@ func runRebuild(cmd *cobra.Command, args []string) error {
 	})
 }
 
-func executeCleanLocal(ctx *RuntimeContext) {
+func (app *cliApp) executeCleanLocal(ctx *RuntimeContext) {
 	if isMulti := ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit; isMulti {
-		if err := pipeline.RunCleanUnits(ctx, true, false, append([]string(nil), currentCommandSession().units...)); err != nil {
+		if err := pipeline.RunCleanUnits(ctx, true, false, append([]string(nil), app.currentCommandSession().units...)); err != nil {
 			vlog.Error("Error: %v", err)
 		}
 		return

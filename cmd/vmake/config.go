@@ -18,16 +18,25 @@ var (
 	unsetFlags []string
 )
 
-var configCmd = &cobra.Command{
-	Use:   "config",
-	Short: "Edit the active build configuration or manage configuration files",
-	Long:  `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.`,
-	Args:  cobra.NoArgs,
-	Run:   runConfig,
+func (app *cliApp) newConfigCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "config",
+		Short: "Edit the active build configuration or manage configuration files",
+		Long:  `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.`,
+		Args:  cobra.NoArgs,
+		Run:   app.runConfig,
+	}
+	addConfigFlag(cmd)
+	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil,
+		"Set option value non-interactively (format: [pkg:]option=value)")
+	cmd.Flags().StringArrayVarP(&unsetFlags, "unset", "u", nil,
+		"Remove explicit option override and revert to default (format: [pkg:]option)")
+	cmd.AddCommand(app.newConfigListCmd(), app.newConfigUseCmd(), app.newConfigCopyCmd(), app.newConfigDescribeCmd(), app.newConfigCheckCmd())
+	return cmd
 }
 
-func runConfig(cmd *cobra.Command, args []string) {
-	ctx := mustOpenProject(projectOptions{})
+func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
+	ctx := app.mustOpenProject(projectOptions{})
 	defer closeProject(ctx)
 
 	if len(setFlags) > 0 || len(unsetFlags) > 0 {

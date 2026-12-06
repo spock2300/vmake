@@ -16,8 +16,6 @@ type commandSession struct {
 	storageRoot    string
 }
 
-var activeCommandSession *commandSession
-
 func newCommandSession() *commandSession {
 	return &commandSession{
 		setFlags:       ephemeralSetFlags,
@@ -26,17 +24,6 @@ func newCommandSession() *commandSession {
 		offline:        offlineFlag,
 		configSelector: configFlag,
 	}
-}
-
-func currentCommandSession() *commandSession {
-	if activeCommandSession == nil {
-		activeCommandSession = newCommandSession()
-	}
-	return activeCommandSession
-}
-
-func (s *commandSession) storageLocks() *storage.Session {
-	return s.storageLocksAt(findProjectDir())
 }
 
 func (s *commandSession) storageLocksAt(root string) *storage.Session {
@@ -63,8 +50,4 @@ func (s *commandSession) close() error {
 	err := s.storage.Close()
 	s.storage = nil
 	return err
-}
-
-func commandStorageLocks() *storage.Session {
-	return currentCommandSession().storageLocks()
 }

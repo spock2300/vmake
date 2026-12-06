@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,6 +25,9 @@ func TestRunIsRepeatableInOneProcess(t *testing.T) {
 	if second.Len() == 0 {
 		t.Fatal("second run produced no output")
 	}
+	if first.String() != second.String() {
+		t.Fatalf("invocations produced different output:\n%s\n---\n%s", first.String(), second.String())
+	}
 }
 
 func TestRunResetsFlagDefaultsBetweenInvocations(t *testing.T) {
@@ -31,20 +35,14 @@ func TestRunResetsFlagDefaultsBetweenInvocations(t *testing.T) {
 	if code := run([]string{"-q", "version"}, &out, &errOut, runEnv{}); code != 0 {
 		t.Fatalf("quiet run exit code = %d", code)
 	}
-	if !quiet {
-		t.Fatal("quiet flag was not set during the first run")
+	if vlog.GetLevel() != vlog.Quiet {
+		t.Fatalf("log level = %v, want Quiet", vlog.GetLevel())
 	}
 
 	out.Reset()
 	errOut.Reset()
 	if code := run([]string{"version"}, &out, &errOut, runEnv{}); code != 0 {
 		t.Fatalf("second run exit code = %d", code)
-	}
-	if out.Len() == 0 {
-		t.Fatal("second run produced no log output after a quiet run")
-	}
-	if quiet {
-		t.Fatal("quiet flag kept its value from the previous invocation")
 	}
 	if vlog.GetLevel() != vlog.Normal {
 		t.Fatalf("log level = %v, want Normal", vlog.GetLevel())
@@ -53,8 +51,6 @@ func TestRunResetsFlagDefaultsBetweenInvocations(t *testing.T) {
 
 func TestRunResetsProcessScopedState(t *testing.T) {
 	cachedProjectDir = "/stale/project"
-	stale := &commandSession{}
-	activeCommandSession = stale
 
 	var out, errOut bytes.Buffer
 	if code := run([]string{"version"}, &out, &errOut, runEnv{}); code != 0 {
@@ -63,30 +59,24 @@ func TestRunResetsProcessScopedState(t *testing.T) {
 	if cachedProjectDir != "" {
 		t.Fatalf("cachedProjectDir = %q, want empty", cachedProjectDir)
 	}
-	if activeCommandSession != nil {
-		t.Fatalf("command session survived the run: %+v", activeCommandSession)
-	}
-	if stale.storage != nil {
-		t.Fatal("stale command session was not closed")
-	}
 }
 
 func TestRunUsesEnvVmakeDir(t *testing.T) {
 	dir := t.TempDir()
-	var out, errOut bytes.Buffer
-	if code := run([]string{"version"}, &out, &errOut, runEnv{VmakeDir: dir}); code != 0 {
-		t.Fatalf("exit code = %d", code)
-	}
+	app, _, _ := newTestApp(runEnv{VmakeDir: dir})
 	if vmakeDir != dir {
 		t.Fatalf("vmakeDir = %q, want %q", vmakeDir, dir)
 	}
-
-	out.Reset()
-	if code := run([]string{"version"}, &out, &errOut, runEnv{}); code != 0 {
-		t.Fatalf("exit code = %d", code)
+	if got, want := getReposDir(), filepath.Join(dir, "repos"); got != want {
+		t.Fatalf("getReposDir() = %q, want the invocation root", got)
 	}
+
+	newTestApp(runEnv{})
 	if vmakeDir != defaultVmakeDir {
 		t.Fatalf("vmakeDir = %q, want the process default %q", vmakeDir, defaultVmakeDir)
+	}
+	if app.root == nil {
+		t.Fatal("app has no command tree")
 	}
 }
 
@@ -107,45 +97,43 @@ func TestUnknownCommandIsPlainError(t *testing.T) {
 	}
 }
 
-func TestCommandTreeRebuildsChildrenOnce(t *testing.T) {
-	for i := 0; i < 2; i++ {
-		var out, errOut bytes.Buffer
-		if code := run([]string{"version"}, &out, &errOut, runEnv{}); code != 0 {
-			t.Fatalf("run %d exit code = %d", i, code)
-		}
+func TestEachInvocationBuildsItsOwnTree(t *testing.T) {
+	first := testApp(t)
+	second := testApp(t)
+	if first.root == second.root {
+		t.Fatal("two invocations shared one command tree")
 	}
-	if got, want := len(pkgCmd.Commands()), 6; got != want {
+	if first.root == nil || len(first.root.Commands()) == 0 {
+		t.Fatal("app tree has no commands")
+	}
+	pkg, _, err := second.root.Find([]string{"pkg", "clean"})
+	if err != nil {
+		t.Fatalf("second tree is missing pkg clean: %v", err)
+	}
+	if prev, _, err := pkg.Find([]string{"clean"}); err != nil || prev != pkg {
+		t.Fatalf("pkg clean lookup after a rebuild = %v, %v", prev, err)
+	}
+	if got, want := len(second.root.Commands()), len(first.root.Commands()); got != want {
+		t.Fatalf("command count differs between invocations: %d != %d", got, want)
+	}
+	parent, _, err := first.root.Find([]string{"pkg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(parent.Commands()), 6; got != want {
 		t.Fatalf("pkg subcommands = %d, want %d", got, want)
 	}
 }
 
-func TestWrappedArgsDoNotAccumulate(t *testing.T) {
-	runTwice := func() int {
-		for i := 0; i < 2; i++ {
-			var out, errOut bytes.Buffer
-			if code := run([]string{"version"}, &out, &errOut, runEnv{}); code != 0 {
-				t.Fatalf("run %d exit code = %d", i, code)
-			}
-		}
-		return len(wrappedArgs)
-	}
-	first := runTwice()
-	if first == 0 {
-		t.Fatal("no command arguments were wrapped")
-	}
-	if second := runTwice(); second != first {
-		t.Fatalf("wrapped command count grew from %d to %d", first, second)
-	}
-}
-
 func TestFatalRunsDeferredCleanup(t *testing.T) {
-	defer pipeStderr(io.Discard)()
+	vlog.SetErrorOutput(io.Discard)
+	defer vlog.SetErrorOutput(nil)
 	cleaned := false
 	defer func() {
 		value := recover()
-		exit, ok := value.(*exitError)
+		exit, ok := value.(*exitCodeError)
 		if !ok {
-			t.Fatalf("panic value = %v, want *exitError", value)
+			t.Fatalf("panic value = %v, want *exitCodeError", value)
 		}
 		if exit.VmakeExitCode() != 1 {
 			t.Fatalf("exit code = %d, want 1", exit.VmakeExitCode())
@@ -161,12 +149,13 @@ func TestFatalRunsDeferredCleanup(t *testing.T) {
 }
 
 func TestFatalClassifiesUsageErrors(t *testing.T) {
-	defer pipeStderr(io.Discard)()
+	vlog.SetErrorOutput(io.Discard)
+	defer vlog.SetErrorOutput(nil)
 	defer func() {
 		value := recover()
-		exit, ok := value.(*exitError)
+		exit, ok := value.(*exitCodeError)
 		if !ok {
-			t.Fatalf("panic value = %v, want *exitError", value)
+			t.Fatalf("panic value = %v, want *exitCodeError", value)
 		}
 		if exit.VmakeExitCode() != 2 {
 			t.Fatalf("exit code = %d, want 2", exit.VmakeExitCode())
@@ -175,41 +164,46 @@ func TestFatalClassifiesUsageErrors(t *testing.T) {
 	fatalErr(&usageError{err: errors.New("bad usage")})
 }
 
-func TestCommandTreeSurvivesRebuild(t *testing.T) {
-	var out, errOut bytes.Buffer
-	run([]string{"version"}, &out, &errOut, runEnv{})
-	run([]string{"version"}, &out, &errOut, runEnv{})
+func TestExecuteReturnsFatalExitCodeAsError(t *testing.T) {
+	app, _, _ := newTestApp(runEnv{})
+	err := app.execute([]string{"deps", "pin"})
+	var usage *usageError
+	if !errors.As(err, &usage) {
+		t.Fatalf("execute error = %v, want a usage error", err)
+	}
+	if got := exitCodeFor(err); got != 2 {
+		t.Fatalf("exit code = %d, want 2", got)
+	}
+}
 
-	if RootCmd.PersistentFlags().Lookup("project") == nil {
-		t.Fatal("--project missing after a rebuild")
+func TestCommandTreeSurvivesRebuild(t *testing.T) {
+	testApp(t)
+	app := testApp(t)
+
+	if app.root.PersistentFlags().Lookup("project") == nil {
+		t.Fatal("--project missing from a fresh tree")
 	}
-	if _, _, err := RootCmd.Find([]string{"deps", "graph"}); err != nil {
-		t.Fatalf("deps graph missing after a rebuild: %v", err)
+	if _, _, err := app.root.Find([]string{"deps", "graph"}); err != nil {
+		t.Fatalf("deps graph missing from a fresh tree: %v", err)
 	}
-	if _, _, err := RootCmd.Find([]string{"inspect"}); err != nil {
-		t.Fatalf("inspect missing after a rebuild: %v", err)
+	if _, _, err := app.root.Find([]string{"inspect"}); err != nil {
+		t.Fatalf("inspect missing from a fresh tree: %v", err)
 	}
-	if got := generateCLIRef(RootCmd); !strings.Contains(got, "--project <value> -C") {
+	if got := generateCLIRef(app.root); !strings.Contains(got, "--project <value> -C") {
 		t.Fatalf("CLI reference lost the --project entry:\n%s", got)
 	}
 }
 
-func TestCommandReferenceStableAcrossRebuild(t *testing.T) {
-	before := generateCLIRef(RootCmd)
-	var out, errOut bytes.Buffer
-	run([]string{"version"}, &out, &errOut, runEnv{})
-	run([]string{"version"}, &out, &errOut, runEnv{})
-	if after := generateCLIRef(RootCmd); after != before {
-		t.Fatalf("command tree changed across a rebuild:\nbefore:\n%s\nafter:\n%s", before, after)
+func TestCommandReferenceStableAcrossInvocations(t *testing.T) {
+	before := generateCLIRef(testApp(t).root)
+	after := generateCLIRef(testApp(t).root)
+	if after != before {
+		t.Fatalf("command tree changed across invocations:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }
 
-func TestUsageValidatorNotStackedAcrossInvocations(t *testing.T) {
-	var out, errOut bytes.Buffer
-	run([]string{"version"}, &out, &errOut, runEnv{})
-	run([]string{"version"}, &out, &errOut, runEnv{})
-
-	target := firstCommandWithArgs(RootCmd)
+func TestUsageValidatorNotStacked(t *testing.T) {
+	target := firstCommandWithArgs(testApp(t).root)
 	if target == nil {
 		t.Fatal("no command with an argument validator")
 	}

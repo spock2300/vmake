@@ -72,7 +72,8 @@ func normalizeSkillHeading(s string) string {
 
 func TestSkillCLISnapshot(t *testing.T) {
 	path := filepath.Join("skills", "vmake", "references", "cli.md")
-	got := generateCLIRef(RootCmd)
+	app := testApp(t)
+	got := generateCLIRef(app.root)
 	if *updateSkillCLIRef {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
@@ -89,6 +90,7 @@ func TestSkillCLISnapshot(t *testing.T) {
 }
 
 func TestSkillCLIExamples(t *testing.T) {
+	app := testApp(t)
 	for rel, content := range skillMarkdownFiles(t) {
 		if rel == "references/cli.md" {
 			continue
@@ -98,7 +100,7 @@ func TestSkillCLIExamples(t *testing.T) {
 			if len(args) == 0 || args[0] != "vmake" {
 				continue
 			}
-			if err := validateSkillCLICommand(RootCmd, args[1:]); err != nil {
+			if err := validateSkillCLICommand(app.root, args[1:]); err != nil {
 				t.Errorf("%s: %v: %s", rel, err, example)
 			}
 		}

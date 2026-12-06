@@ -392,7 +392,7 @@ type PackageNode struct {
 ## CLI 命令树
 
 ```
-vmake (RootCmd)
+vmake (cliApp.root)
 ├── build          # 构建项目
 ├── clean          # 执行 OnClean 钩子后清理构建产物
 ├── rebuild        # 完全重新构建
@@ -855,7 +855,7 @@ plugin.RunMain(loaded, ctx)       ──▶ 调用插件 Main(ctx)（相对路�
 ctx.AddSubCommand()               ──▶ 注册 cobra.Command
     │
     ▼
-RootCmd.AddCommand(pluginCmd)     ──▶ 添加到 CLI 命令树
+app.root.AddCommand(pluginCmd)    ──▶ 添加到本次调用的 CLI 命令树（插件每进程只解释一次）
 ```
 
 ### 插件 API

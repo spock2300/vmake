@@ -35,16 +35,23 @@ type skillManifest struct {
 	InstalledAt   string `json:"installedAt"`
 }
 
-var skillCmd = &cobra.Command{
-	Use:   "skill",
-	Short: "Manage AI coding assistant skills",
-	Long:  "Install, uninstall, or show path for VMake AI skill.",
+func (app *cliApp) newSkillCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "skill",
+		Short: "Manage AI coding assistant skills",
+		Long:  "Install, uninstall, or show path for VMake AI skill.",
+	}
+	install := app.newSkillInstallCmd()
+	install.Flags().StringP("project", "p", "", "Also install to <dir>/.agents/skills/ (path used verbatim)")
+	cmd.AddCommand(install, app.newSkillUninstallCmd(), app.newSkillPathCmd())
+	return cmd
 }
 
-var skillInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Install VMake skill for AI assistants",
-	Long: `Installs the VMake skill to ~/.agents/skills/vmake/
+func (app *cliApp) newSkillInstallCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "install",
+		Short: "Install VMake skill for AI assistants",
+		Long: `Installs the VMake skill to ~/.agents/skills/vmake/
 so that AI coding assistants (Claude Code, OpenCode, Cursor, etc.) can assist
 with VMake build configuration.
 
@@ -52,26 +59,31 @@ Use --project <dir> to also install to <dir>/.agents/skills/vmake/. The path is
 used verbatim; it does not search upward for a project root. The install
 records the running vmake version and a digest of the skill content, so
 vmake doctor can report a copy left behind by an older binary.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		installSkill(cmd.Flag("project").Value.String())
-	},
+		Run: func(cmd *cobra.Command, args []string) {
+			app.installSkill(cmd.Flag("project").Value.String())
+		},
+	}
 }
 
-var skillUninstallCmd = &cobra.Command{
-	Use:   "uninstall",
-	Short: "Uninstall VMake skill",
-	Run: func(cmd *cobra.Command, args []string) {
-		uninstallSkill()
-	},
+func (app *cliApp) newSkillUninstallCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "uninstall",
+		Short: "Uninstall VMake skill",
+		Run: func(cmd *cobra.Command, args []string) {
+			app.uninstallSkill()
+		},
+	}
 }
 
-var skillPathCmd = &cobra.Command{
-	Use:   "path",
-	Short: "Show skill installation paths",
-	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("Installation paths:")
-		fmt.Printf("  Agents: %s\n", getSkillPath())
-	},
+func (app *cliApp) newSkillPathCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "path",
+		Short: "Show skill installation paths",
+		Run: func(cmd *cobra.Command, args []string) {
+			app.println("Installation paths:")
+			app.printf("  Agents: %s\n", getSkillPath())
+		},
+	}
 }
 
 func getSkillPath() string {
@@ -79,7 +91,7 @@ func getSkillPath() string {
 	return filepath.Join(home, ".agents", "skills", "vmake")
 }
 
-func installSkill(projectPath string) {
+func (app *cliApp) installSkill(projectPath string) {
 	targets := []string{getSkillPath()}
 	if projectPath != "" {
 		targets = append(targets, filepath.Join(projectPath, ".agents", "skills", "vmake"))
@@ -87,7 +99,7 @@ func installSkill(projectPath string) {
 
 	wasInstalled := isAlreadyInstalled(targets)
 
-	if err := installSkillTargets(targets); err != nil {
+	if err := app.installSkillTargets(targets); err != nil {
 		fatalMsg("Failed to install skill: %v", err)
 	}
 
@@ -95,18 +107,18 @@ func installSkill(projectPath string) {
 	if wasInstalled {
 		action = "updated"
 	}
-	fmt.Printf("VMake skill %s successfully to:\n", action)
+	app.printf("VMake skill %s successfully to:\n", action)
 	for _, target := range targets {
-		fmt.Printf("  %s\n", target)
+		app.printf("  %s\n", target)
 	}
 }
 
-func installSkillTargets(targets []string) error {
+func (app *cliApp) installSkillTargets(targets []string) error {
 	if err := copyEmbedToTargets(targets); err != nil {
 		return err
 	}
 
-	cliRef := generateCLIRef(RootCmd)
+	cliRef := generateCLIRef(app.root)
 	for _, target := range targets {
 		cliPath := filepath.Join(target, "references", "cli.md")
 		if err := os.MkdirAll(filepath.Dir(cliPath), 0755); err != nil {
@@ -180,15 +192,15 @@ func readSkillManifest(dir string) (skillManifest, error) {
 	return m, nil
 }
 
-func uninstallSkill() {
+func (app *cliApp) uninstallSkill() {
 	targets := []string{getSkillPath()}
 	for _, target := range targets {
 		if err := fs.RemoveAll(target); err != nil {
 			fatalMsg("Failed to uninstall skill: %v", err)
 		}
-		fmt.Printf("Removed %s\n", target)
+		app.printf("Removed %s\n", target)
 	}
-	fmt.Println("VMake skill uninstalled.")
+	app.println("VMake skill uninstalled.")
 }
 
 func isAlreadyInstalled(targets []string) bool {

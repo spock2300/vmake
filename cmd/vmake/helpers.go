@@ -18,19 +18,24 @@ func (e *usageError) Error() string { return e.err.Error() }
 
 func (e *usageError) Unwrap() error { return e.err }
 
-type exitError struct {
-	code  int
-	cause error
+// exitCodeError carries the process exit code of a fatal command outcome. It is
+// raised as a panic by fatal helpers and returned as an error by
+// cliApp.execute, so callers above run never see the panic.
+type exitCodeError struct {
+	code int
+	err  error
 }
 
-func (e *exitError) Error() string {
-	if e.cause != nil {
-		return e.cause.Error()
+func (e *exitCodeError) Error() string {
+	if e.err != nil {
+		return e.err.Error()
 	}
 	return fmt.Sprintf("exit status %d", e.code)
 }
 
-func (e *exitError) VmakeExitCode() int { return e.code }
+func (e *exitCodeError) Unwrap() error { return e.err }
+
+func (e *exitCodeError) VmakeExitCode() int { return e.code }
 
 func fatalErr(err error) {
 	if err != nil {
@@ -63,11 +68,11 @@ func fatalUsage(format string, args ...any) {
 }
 
 func exitWithError(err error) {
-	panic(&exitError{code: exitCodeFor(err), cause: err})
+	panic(&exitCodeError{code: exitCodeFor(err), err: err})
 }
 
 func exitWithCode(code int) {
-	panic(&exitError{code: code})
+	panic(&exitCodeError{code: code})
 }
 
 func newPkgRef(repoName, pkgName string) *api.Package {
@@ -89,14 +94,14 @@ func validPkgRefComponent(s string) bool {
 	return gitstore.ValidateName(s) == nil
 }
 
-func newActionCmd(use, short, verb, entityType string, action func(name string) error) *cobra.Command {
+func (app *cliApp) newActionCmd(use, short, verb, entityType string, action func(name string) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			fatalErr(action(args[0]))
-			fmt.Printf("%s %s '%s'\n", verb, entityType, args[0])
+			app.printf("%s %s '%s'\n", verb, entityType, args[0])
 		},
 	}
 }

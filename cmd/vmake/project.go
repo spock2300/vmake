@@ -36,8 +36,8 @@ type optionOverrideError struct {
 func (e *optionOverrideError) Error() string { return e.err.Error() }
 func (e *optionOverrideError) Unwrap() error { return e.err }
 
-func openProject(opts projectOptions) (*RuntimeContext, error) {
-	sess := currentCommandSession()
+func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
+	sess := app.currentCommandSession()
 	overrides := opts.overrides
 	if overrides == nil {
 		var err error
@@ -59,7 +59,7 @@ func openProject(opts projectOptions) (*RuntimeContext, error) {
 	if selector == "" {
 		selector = sess.configSelector
 	}
-	params, err := loadResolveParamsAt(root, ignoreLock, opts.softGitignore, opts.skipGitignore, selector)
+	params, err := app.loadResolveParamsAt(root, ignoreLock, opts.softGitignore, opts.skipGitignore, selector)
 	if err != nil {
 		return nil, err
 	}
@@ -107,8 +107,8 @@ func openProject(opts projectOptions) (*RuntimeContext, error) {
 	return ctx, nil
 }
 
-func openProjectBestEffort(opts projectOptions) (*RuntimeContext, bool) {
-	ctx, err := openProject(opts)
+func (app *cliApp) openProjectBestEffort(opts projectOptions) (*RuntimeContext, bool) {
+	ctx, err := app.openProject(opts)
 	if err != nil {
 		var resolveErr *projectResolveError
 		if errors.As(err, &resolveErr) {
@@ -119,8 +119,8 @@ func openProjectBestEffort(opts projectOptions) (*RuntimeContext, bool) {
 	return ctx, true
 }
 
-func mustOpenProject(opts projectOptions) *RuntimeContext {
-	ctx, err := openProject(opts)
+func (app *cliApp) mustOpenProject(opts projectOptions) *RuntimeContext {
+	ctx, err := app.openProject(opts)
 	fatalErr(err)
 	return ctx
 }
@@ -148,8 +148,8 @@ func applyEphemeralOverrides(ctx *RuntimeContext, overrides []inspectOverride) e
 	return nil
 }
 
-func currentBuildOverrides() ([]pipeline.EphemeralOverride, error) {
-	parsed, err := parseInspectOverrides(currentCommandSession().setFlags)
+func (app *cliApp) currentBuildOverrides() ([]pipeline.EphemeralOverride, error) {
+	parsed, err := parseInspectOverrides(app.currentCommandSession().setFlags)
 	if err != nil {
 		return nil, err
 	}

@@ -21,7 +21,7 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func newCheckSymbolsCmd() *cobra.Command {
+func (app *cliApp) newCheckSymbolsCmd() *cobra.Command {
 	var strict bool
 	cmd := &cobra.Command{
 		Use:   "check-symbols",
@@ -40,7 +40,7 @@ Detection categories:
 
 Requires a successful build first; scans existing build/ outputs.`,
 		Run: func(cmd *cobra.Command, args []string) {
-			runCheckSymbols(cmd.Context(), strict)
+			app.runCheckSymbols(cmd.Context(), strict)
 		},
 	}
 	cmd.Flags().BoolVar(&strict, "strict", false, "exit non-zero on any non-info finding")
@@ -70,12 +70,12 @@ type finding struct {
 	detail   string
 }
 
-func runCheckSymbols(execution context.Context, strict bool) {
+func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	root, err := resolveProjectRoot()
 	if err != nil {
 		fatalResolveRoot(err)
 	}
-	session, err := openInspection(inspectionRequest{project: projectOptions{execution: execution, root: root}, quiet: true, execQuiet: true, facts: true})
+	session, err := app.openInspection(inspectionRequest{project: projectOptions{execution: execution, root: root}, quiet: true, execQuiet: true, facts: true})
 	if err != nil {
 		var inspectErr *inspectionStageError
 		if errors.As(err, &inspectErr) {
@@ -98,10 +98,10 @@ func runCheckSymbols(execution context.Context, strict bool) {
 	}
 	if len(artifacts) == 0 {
 		if len(findings) == 0 {
-			fmt.Println("No built Shared/Binary targets found. Run 'vmake build' first.")
+			app.println("No built Shared/Binary targets found. Run 'vmake build' first.")
 			return
 		}
-		reportFindings(findings, 0)
+		app.reportFindings(findings, 0)
 		if strict && hasStrictFindings(findings) {
 			exitWithCode(1)
 		}
@@ -160,7 +160,7 @@ func runCheckSymbols(execution context.Context, strict bool) {
 	findings = append(findings, detectNoVersionScript(scanned)...)
 	findings = append(findings, detectDuplicateExports(scanned)...)
 
-	reportFindings(findings, len(artifacts))
+	app.reportFindings(findings, len(artifacts))
 
 	if strict && hasStrictFindings(findings) {
 		exitWithCode(1)
@@ -509,9 +509,9 @@ func hasStrictFindings(findings []finding) bool {
 	return false
 }
 
-func reportFindings(findings []finding, artifactCount int) {
+func (app *cliApp) reportFindings(findings []finding, artifactCount int) {
 	if len(findings) == 0 {
-		fmt.Printf("Symbol audit: OK (%d artifacts scanned, no discrepancies)\n", artifactCount)
+		app.printf("Symbol audit: OK (%d artifacts scanned, no discrepancies)\n", artifactCount)
 		return
 	}
 
@@ -520,7 +520,7 @@ func reportFindings(findings []finding, artifactCount int) {
 		byCategory[f.category] = append(byCategory[f.category], f)
 	}
 
-	fmt.Printf("Symbol audit: %d finding(s) across %d artifacts\n", len(findings), artifactCount)
+	app.printf("Symbol audit: %d finding(s) across %d artifacts\n", len(findings), artifactCount)
 
 	categoryOrder := []string{
 		"blocked-write",
@@ -539,20 +539,20 @@ func reportFindings(findings []finding, artifactCount int) {
 			continue
 		}
 		severity := items[0].severity
-		fmt.Printf("\n[%s] (%s, %d)\n", cat, severity, len(items))
+		app.printf("\n[%s] (%s, %d)\n", cat, severity, len(items))
 		for _, f := range items {
 			switch f.category {
 			case "duplicate-export":
-				fmt.Printf("  %s exported by: %s\n", f.symbol, f.detail)
+				app.printf("  %s exported by: %s\n", f.symbol, f.detail)
 			case "no-version-script":
-				fmt.Printf("  %s: %s\n", f.subject, f.detail)
+				app.printf("  %s: %s\n", f.subject, f.detail)
 			case "missing-artifact", "tool-error":
-				fmt.Printf("  %s: %s\n", f.subject, f.detail)
+				app.printf("  %s: %s\n", f.subject, f.detail)
 			default:
 				if f.symbol != "" {
-					fmt.Printf("  %s: %s — %s\n", f.subject, f.symbol, f.detail)
+					app.printf("  %s: %s — %s\n", f.subject, f.symbol, f.detail)
 				} else {
-					fmt.Printf("  %s: %s\n", f.subject, f.detail)
+					app.printf("  %s: %s\n", f.subject, f.detail)
 				}
 			}
 		}

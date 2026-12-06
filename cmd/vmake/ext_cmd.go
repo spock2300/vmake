@@ -9,30 +9,44 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spock2300/vmake/internal/assets"
-	"github.com/spock2300/vmake/internal/flock"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-var extCmd = &cobra.Command{
-	Use: "ext", Short: "Manage extension repositories",
-	Long: `Manage extension repositories that contain plugins and compiler definitions for vmake.`,
+func (app *cliApp) newExtCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use: "ext", Short: "Manage extension repositories",
+		Long: `Manage extension repositories that contain plugins and compiler definitions for vmake.`,
+	}
+	add, remove, list, update, provision := app.newExtAddCmd(), app.newExtRemoveCmd(), app.newExtListCmd(), app.newExtUpdateCmd(), app.newExtProvisionCmd()
+	trust, untrust := app.newExtTrustCmd(), app.newExtUntrustCmd()
+	remove.ValidArgsFunction = completeExtRepoName
+	update.ValidArgsFunction = completeExtRepoName
+	provision.ValidArgsFunction = completeExtRepoName
+	trust.ValidArgsFunction = completeExtRepoName
+	untrust.ValidArgsFunction = completeExtRepoName
+	cmd.AddCommand(add, remove, list, update, provision, trust, untrust)
+	return cmd
 }
 
-var extAddCmd = &cobra.Command{
-	Use: "add <name> <git-url>", Short: "Add an extension repository",
-	Args: cobra.ExactArgs(2), Run: runExtAdd,
+func (app *cliApp) newExtAddCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "add <name> <git-url>", Short: "Add an extension repository",
+		Args: cobra.ExactArgs(2), Run: app.runExtAdd,
+	}
 }
 
-var extRemoveCmd = &cobra.Command{
-	Use: "remove <name>", Short: "Remove an extension repository",
-	Args: cobra.ExactArgs(1),
-	Run: func(cmd *cobra.Command, args []string) {
-		name := args[0]
-		fatalErr(removeExtensionRepo(name))
-		fmt.Printf("Removed repository '%s'\n", name)
-	},
+func (app *cliApp) newExtRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "remove <name>", Short: "Remove an extension repository",
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			name := args[0]
+			fatalErr(removeExtensionRepo(name))
+			app.printf("Removed repository '%s'\n", name)
+		},
+	}
 }
 
 func removeExtensionRepo(name string) error {
@@ -51,54 +65,64 @@ func removeExtensionRepo(name string) error {
 	return nil
 }
 
-var extTrustCmd = &cobra.Command{
-	Use: "trust <name>", Short: "Trust an extension repository and its future updates",
-	Args: cobra.ExactArgs(1),
-	Run: func(cmd *cobra.Command, args []string) {
-		fatalErr(trustExtension(args[0]))
-	},
+func (app *cliApp) newExtTrustCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "trust <name>", Short: "Trust an extension repository and its future updates",
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			fatalErr(app.trustExtension(args[0]))
+		},
+	}
 }
 
-var extUntrustCmd = &cobra.Command{
-	Use: "untrust <name>", Short: "Revoke trust for an extension repository",
-	Args: cobra.ExactArgs(1),
-	Run: func(cmd *cobra.Command, args []string) {
-		name := args[0]
-		lock, err := plugin.NewManager(vmakeDir).LockRepo(name, true)
-		fatalErr(err)
-		defer lock.Release()
-		fatalErr(revokeExtension(name))
-		fmt.Printf("Untrusted extension '%s'\n", name)
-	},
+func (app *cliApp) newExtUntrustCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "untrust <name>", Short: "Revoke trust for an extension repository",
+		Args: cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			name := args[0]
+			lock, err := plugin.NewManager(vmakeDir).LockRepo(name, true)
+			fatalErr(err)
+			defer lock.Release()
+			fatalErr(revokeExtension(name))
+			app.printf("Untrusted extension '%s'\n", name)
+		},
+	}
 }
 
-var extListCmd = &cobra.Command{
-	Use: "list", Short: "List extension repositories and plugins", Run: runExtList,
+func (app *cliApp) newExtListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "list", Short: "List extension repositories and plugins", Run: app.runExtList,
+	}
 }
 
-var extUpdateCmd = &cobra.Command{
-	Use: "update [name]", Short: "Update extension repositories",
-	Long: `Update extension repositories by pulling latest changes.
-If no name is given, all repositories are updated.`, Run: runExtUpdate,
+func (app *cliApp) newExtUpdateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "update [name]", Short: "Update extension repositories",
+		Long: `Update extension repositories by pulling latest changes.
+If no name is given, all repositories are updated.`, Run: app.runExtUpdate,
+	}
 }
 
-var extProvisionCmd = &cobra.Command{
-	Use: "provision <name>", Short: "Install the current host's toolchains declared by an extension repository",
-	Args: cobra.ExactArgs(1), Run: runExtProvision,
+func (app *cliApp) newExtProvisionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use: "provision <name>", Short: "Install the current host's toolchains declared by an extension repository",
+		Args: cobra.ExactArgs(1), Run: app.runExtProvision,
+	}
 }
 
-func runExtAdd(cmd *cobra.Command, args []string) {
+func (app *cliApp) runExtAdd(cmd *cobra.Command, args []string) {
 	name, gitURL := args[0], args[1]
 	mgr := plugin.NewManager(vmakeDir)
 	fatalErr(mgr.AddRepo(name, gitURL))
-	fmt.Printf("Added extension repository '%s' from %s\n", name, gitURL)
-	if confirmTrust(fmt.Sprintf("The extension repository %q provides code that vmake will execute (full system access). Trusting it also trusts all future updates.", name)) {
-		if err := trustExtension(name); err != nil {
+	app.printf("Added extension repository '%s' from %s\n", name, gitURL)
+	if app.confirmTrust(fmt.Sprintf("The extension repository %q provides code that vmake will execute (full system access). Trusting it also trusts all future updates.", name)) {
+		if err := app.trustExtension(name); err != nil {
 			vlog.Error("record trust for extension %s: %v", name, err)
-			fmt.Printf("Extension '%s' remains untrusted; run 'vmake ext trust %s' after reviewing it.\n", name, name)
+			app.printf("Extension '%s' remains untrusted; run 'vmake ext trust %s' after reviewing it.\n", name, name)
 		}
 	} else {
-		fmt.Printf("Extension '%s' is untrusted; plugins and toolchains will not load until you run 'vmake ext trust %s'.\n", name, name)
+		app.printf("Extension '%s' is untrusted; plugins and toolchains will not load until you run 'vmake ext trust %s'.\n", name, name)
 	}
 	plugins, err := mgr.DiscoverPlugins()
 	if err != nil {
@@ -106,30 +130,30 @@ func runExtAdd(cmd *cobra.Command, args []string) {
 	}
 	for _, p := range plugins {
 		if p.RepoName == name {
-			fmt.Printf("  Found plugin: %s\n", p.PluginName)
+			app.printf("  Found plugin: %s\n", p.PluginName)
 		}
 	}
 }
 
-func runExtList(cmd *cobra.Command, args []string) {
+func (app *cliApp) runExtList(cmd *cobra.Command, args []string) {
 	mgr := plugin.NewManager(vmakeDir)
 	repos := mgr.ListRepos()
 	if len(repos) == 0 {
-		fmt.Println("No extension repositories found")
-		fmt.Println("Use 'vmake ext add <name> <url>' to add one")
+		app.println("No extension repositories found")
+		app.println("Use 'vmake ext add <name> <url>' to add one")
 		return
 	}
-	fmt.Println("Extension repositories:")
+	app.println("Extension repositories:")
 	for _, r := range repos {
-		fmt.Printf("  %s\n    URL: %s\n    Path: %s\n", r.Name, r.URL, r.Path)
+		app.printf("  %s\n    URL: %s\n    Path: %s\n", r.Name, r.URL, r.Path)
 		defs, err := toolchain.ScanRepoToolchains(r.Path)
 		if err != nil {
 			vlog.Error("%v", err)
 		}
 		for _, def := range defs {
-			fmt.Printf("    Compiler: %s (%s)\n", def.Name, def.Version)
+			app.printf("    Compiler: %s (%s)\n", def.Name, def.Version)
 			if def.TargetOS != "" || def.TargetTriple != "" {
-				fmt.Printf("    Targets:  os=%s triple=%s\n", def.TargetOS, def.TargetTriple)
+				app.printf("    Targets:  os=%s triple=%s\n", def.TargetOS, def.TargetTriple)
 			}
 		}
 	}
@@ -138,39 +162,39 @@ func runExtList(cmd *cobra.Command, args []string) {
 		vlog.Error("%v", err)
 	}
 	if len(plugins) > 0 {
-		fmt.Println("\nDiscovered plugins:")
+		app.println("\nDiscovered plugins:")
 		for _, p := range plugins {
-			fmt.Printf("  %s/%s (%s) - %s\n", p.RepoName, p.PluginName, p.Info.Version, p.Info.Description)
+			app.printf("  %s/%s (%s) - %s\n", p.RepoName, p.PluginName, p.Info.Version, p.Info.Description)
 		}
 	}
 }
 
-func runExtUpdate(cmd *cobra.Command, args []string) {
+func (app *cliApp) runExtUpdate(cmd *cobra.Command, args []string) {
 	mgr := plugin.NewManager(vmakeDir)
 	if len(args) == 1 {
 		name := args[0]
-		fmt.Printf("Updating extension repository '%s'...\n", name)
+		app.printf("Updating extension repository '%s'...\n", name)
 		fatalErr(updateExtensionRepo(mgr, name))
-		fmt.Printf("Updated '%s'.\n", name)
-		fmt.Println(trustKeptNotice)
+		app.printf("Updated '%s'.\n", name)
+		app.println(trustKeptNotice)
 		return
 	}
 	repos := mgr.ListRepos()
 	if len(repos) == 0 {
-		fmt.Println("No extension repositories found")
+		app.println("No extension repositories found")
 		return
 	}
 	for _, r := range repos {
-		fmt.Printf("Updating '%s'...\n", r.Name)
+		app.printf("Updating '%s'...\n", r.Name)
 		if err := updateExtensionRepo(mgr, r.Name); err != nil {
 			vlog.Error("  Error: %v", err)
 		}
 	}
-	fmt.Println("Done.")
-	fmt.Println(trustKeptNotice)
+	app.println("Done.")
+	app.println(trustKeptNotice)
 }
 
-func runExtProvision(cmd *cobra.Command, args []string) {
+func (app *cliApp) runExtProvision(cmd *cobra.Command, args []string) {
 	name := args[0]
 	mgr := plugin.NewManager(vmakeDir)
 	if !mgr.Exists(name) {
@@ -189,7 +213,7 @@ func runExtProvision(cmd *cobra.Command, args []string) {
 		return toolchain.ScanRepoToolchains(repoDir)
 	}()
 	if len(defs) == 0 && scanErr == nil {
-		fmt.Printf("Extension '%s' declares no toolchains\n", name)
+		app.printf("Extension '%s' declares no toolchains\n", name)
 		return
 	}
 	var failures []error
@@ -210,12 +234,12 @@ func runExtProvision(cmd *cobra.Command, args []string) {
 		}
 		installation, err := def.Installation()
 		if err != nil {
-			fmt.Printf("Skipping toolchain '%s': %v\n", def.Name, err)
+			app.printf("Skipping toolchain '%s': %v\n", def.Name, err)
 			skipped++
 			continue
 		}
 		if installation == nil {
-			fmt.Printf("Skipping toolchain '%s': no installations declared\n", def.Name)
+			app.printf("Skipping toolchain '%s': no installations declared\n", def.Name)
 			skipped++
 			continue
 		}
@@ -225,12 +249,12 @@ func runExtProvision(cmd *cobra.Command, args []string) {
 			continue
 		}
 		installed++
-		fmt.Printf("Toolchain '%s' is ready at %s\n", def.Name, tc.InstallPath)
+		app.printf("Toolchain '%s' is ready at %s\n", def.Name, tc.InstallPath)
 	}
 	if scanErr != nil {
 		failures = append(failures, scanErr)
 	}
-	fmt.Printf("Provisioned %d toolchain(s) for %s/%s (%d skipped)\n", installed, runtime.GOOS, runtime.GOARCH, skipped)
+	app.printf("Provisioned %d toolchain(s) for %s/%s (%d skipped)\n", installed, runtime.GOOS, runtime.GOARCH, skipped)
 	if len(failures) > 0 {
 		fatalErr(errors.Join(failures...))
 	}
@@ -245,18 +269,17 @@ func updateExtensionRepo(mgr *plugin.Manager, name string) error {
 	return mgr.UpdateRepoLocked(name)
 }
 
-var extensionRepoLocks []*flock.FileLock
+// loadedPluginCommands are the plugin commands of this process. Plugins are
+// interpreted and registered once per process because toolchain registration is
+// process-scoped; every later invocation attaches the same commands to its own
+// tree.
+var loadedPluginCommands []*cobra.Command
 
-func releaseExtensionRepoLocks() {
-	for _, lock := range extensionRepoLocks {
-		_ = lock.Release()
+func loadPlugins(app *cliApp) {
+	if pluginsLoaded {
+		return
 	}
-	extensionRepoLocks = nil
-}
-
-var pluginCommands []*cobra.Command
-
-func loadPlugins() {
+	pluginsLoaded = true
 	mgr := plugin.NewManager(vmakeDir)
 	tcMgr := toolchain.GetManager()
 	trusted := make(map[string]bool)
@@ -277,7 +300,7 @@ func loadPlugins() {
 			vlog.Error("extension repository '%s' is not trusted; plugins and toolchains were not loaded (run 'vmake ext trust %s')", repo.Name, repo.Name)
 			continue
 		}
-		extensionRepoLocks = append(extensionRepoLocks, lock)
+		app.extensionLocks = append(app.extensionLocks, lock)
 		trusted[repo.Name] = true
 		tcMgr.RegisterRepo(repo.Path, getToolchainsDir())
 	}
@@ -289,7 +312,7 @@ func loadPlugins() {
 		if !trusted[p.RepoName] {
 			continue
 		}
-		if existing, _, err := RootCmd.Find([]string{p.PluginName}); err == nil && existing != RootCmd {
+		if existing, _, err := app.root.Find([]string{p.PluginName}); err == nil && existing != app.root {
 			vlog.Error("extension plugin %s/%s conflicts with command %s", p.RepoName, p.PluginName, existing.CommandPath())
 			continue
 		}
@@ -322,7 +345,8 @@ func loadPlugins() {
 			vlog.Error("plugin %s initialization: %v", p.PluginName, err)
 			continue
 		}
-		pluginCommands = append(pluginCommands, pluginCmd)
+		wrapCommandArgs(pluginCmd)
+		loadedPluginCommands = append(loadedPluginCommands, pluginCmd)
 	}
 	for _, err := range tcMgr.ToolchainErrors() {
 		vlog.Error("Unavailable toolchain: %s", formatToolchainDefinitionError(err))

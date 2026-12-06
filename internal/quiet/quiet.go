@@ -56,7 +56,7 @@ func LogQuiet() func() {
 }
 
 func Streams() func() {
-	return combine(SilenceStdout(), SilenceStderr())
+	return combine(iexec.SilenceStreams(), SilenceStdout(), SilenceStderr())
 }
 
 func SilenceStdout() func() { return silenceStream(&os.Stdout) }

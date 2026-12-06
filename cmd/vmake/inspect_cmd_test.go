@@ -1582,7 +1582,8 @@ func TestInspectFixtures(t *testing.T) {
 }
 
 func TestInspectCommandRegistration(t *testing.T) {
-	cmd, _, err := RootCmd.Find([]string{"inspect"})
+	app := testApp(t)
+	cmd, _, err := app.root.Find([]string{"inspect"})
 	if err != nil {
 		t.Fatalf("inspect not registered: %v", err)
 	}
@@ -1592,7 +1593,7 @@ func TestInspectCommandRegistration(t *testing.T) {
 	if cmd.Flags().Lookup("set") == nil {
 		t.Fatal("inspect has no --set flag")
 	}
-	ref := generateCLIRef(RootCmd)
+	ref := generateCLIRef(app.root)
 	if !strings.Contains(ref, "vmake inspect") || !strings.Contains(ref, "--set <value>") {
 		t.Fatalf("CLI reference missing inspect:\n%s", ref)
 	}

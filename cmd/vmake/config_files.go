@@ -14,7 +14,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func newConfigListCmd() *cobra.Command {
+func (app *cliApp) newConfigListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List project configuration files and the active selection",
@@ -46,7 +46,7 @@ func newConfigListCmd() *cobra.Command {
 	}
 }
 
-func newConfigDescribeCmd() *cobra.Command {
+func (app *cliApp) newConfigDescribeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "describe [text]",
 		Short: "Print or set the description of a configuration",
@@ -54,7 +54,7 @@ func newConfigDescribeCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root := findProjectDir()
 			if len(args) == 1 {
-				commandStorageLocks()
+				app.commandStorageLocks()
 				path, err := config.SetProjectDescriptionWithOverride(root, configFlag, args[0])
 				if err != nil {
 					return err
@@ -76,14 +76,14 @@ func newConfigDescribeCmd() *cobra.Command {
 	return cmd
 }
 
-func newConfigUseCmd() *cobra.Command {
+func (app *cliApp) newConfigUseCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:               "use <profile>",
 		Short:             "Select an existing configuration in .vmake/local.json",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeConfigFilename,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			commandStorageLocks()
+			app.commandStorageLocks()
 			root := findProjectDir()
 			sel, err := config.UseProjectConfig(root, args[0])
 			if err != nil {
@@ -98,13 +98,13 @@ func newConfigUseCmd() *cobra.Command {
 	}
 }
 
-func newConfigCopyCmd() *cobra.Command {
+func (app *cliApp) newConfigCopyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "copy <dest>",
 		Short: "Copy a configuration to a new file under configs/ without switching",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			commandStorageLocks()
+			app.commandStorageLocks()
 			root := findProjectDir()
 			dstPath, err := config.CopyProjectConfigWithOverride(root, configFlag, args[0])
 			if err != nil {
@@ -118,7 +118,7 @@ func newConfigCopyCmd() *cobra.Command {
 	return cmd
 }
 
-func newConfigCheckCmd() *cobra.Command {
+func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 	var checkAll bool
 	cmd := &cobra.Command{
 		Use:   "check",
@@ -184,7 +184,7 @@ func newConfigCheckCmd() *cobra.Command {
 					fmt.Fprintf(out, "FAIL %s: %v\n", target.label, target.loadErr)
 					continue
 				}
-				issues, err := checkSingleConfigProfile(cmd, target.override)
+				issues, err := app.checkSingleConfigProfile(cmd, target.override)
 				if err != nil {
 					failed++
 					fmt.Fprintf(out, "FAIL %s: %v\n", target.label, err)
@@ -210,10 +210,10 @@ func newConfigCheckCmd() *cobra.Command {
 	return cmd
 }
 
-func checkSingleConfigProfile(cmd *cobra.Command, configOverride string) ([]string, error) {
+func (app *cliApp) checkSingleConfigProfile(cmd *cobra.Command, configOverride string) ([]string, error) {
 	defer quietpkg.Enter(quietpkg.Script)()
 
-	ctx, err := openProject(projectOptions{
+	ctx, err := app.openProject(projectOptions{
 		execution:      cmd.Context(),
 		policy:         &resolver.LockPolicy{DryRun: true},
 		configOverride: configOverride,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -990,6 +991,30 @@ func TestBuildSummaryErrorPreservesCause(t *testing.T) {
 	}
 }
 
+// captureProcessStdout collects what interpreted buildscript code prints. The
+// interpreter binds the stdlib fmt package, so script output goes to the process
+// stream, not to the invocation writer cliApp owns.
+func captureProcessStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	previous := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	drained := make(chan string, 1)
+	go func() {
+		data, _ := io.ReadAll(reader)
+		drained <- string(data)
+	}()
+	fn()
+	os.Stdout = previous
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return <-drained
+}
+
 func writeBuildSummaryProject(t *testing.T, source string) string {
 	t.Helper()
 	project := filepath.Join(canonicalTempDir(t), "summary")
@@ -1124,12 +1149,16 @@ func TestBuildQuietSummaryAndReportCounts(t *testing.T) {
 		t.Fatalf("incremental target status = %q", report.Targets[0].Status)
 	}
 
-	stdout, stderr, code := runBuildCommand(t, project, "build")
+	var stdout, stderr string
+	var code int
+	scriptOutput := captureProcessStdout(t, func() {
+		stdout, stderr, code = runBuildCommand(t, project, "build")
+	})
 	if code != 0 || stderr != "" {
 		t.Fatalf("default build exit = %d, stderr = %q", code, stderr)
 	}
-	if !strings.Contains(stdout, "SCRIPT NOISE") {
-		t.Fatalf("default output suppressed buildscript stdout: %q", stdout)
+	if !strings.Contains(scriptOutput, "SCRIPT NOISE") {
+		t.Fatalf("default output suppressed buildscript stdout: %q", scriptOutput)
 	}
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
 	if !strings.HasPrefix(lines[len(lines)-1], "Build succeeded: ") {

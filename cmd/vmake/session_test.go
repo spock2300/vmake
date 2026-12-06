@@ -35,11 +35,11 @@ func TestCommandSessionCachesAndClosesStorage(t *testing.T) {
 	t.Chdir(project)
 
 	session := &commandSession{}
-	first := session.storageLocks()
+	first := session.storageLocksAt(findProjectDir())
 	if first == nil {
 		t.Fatal("storageLocks returned nil")
 	}
-	if got := session.storageLocks(); got != first {
+	if got := session.storageLocksAt(findProjectDir()); got != first {
 		t.Fatal("storageLocks did not reuse the acquired session")
 	}
 	if err := session.close(); err != nil {

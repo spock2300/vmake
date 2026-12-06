@@ -9,10 +9,11 @@ import (
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
-var testCmd = &cobra.Command{
-	Use:   "test",
-	Short: "Build and run test targets",
-	Long: `Build the project's test targets and run their native test binaries.
+func (app *cliApp) newTestCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "test",
+		Short: "Build and run test targets",
+		Long: `Build the project's test targets and run their native test binaries.
 
 Test targets are default binary targets declared with SetTest(true). The target
 platform is checked before building: vmake test refuses to execute tests for
@@ -25,21 +26,24 @@ succeeded test report with testsFound 0.
 Results are published to build/vmake-test.json (schemaVersion 2) with per-test
 pass/fail, exit code, signal, and output. A failing or signaled test exits 1;
 interrupting vmake with SIGINT/SIGTERM exits 130/143.`,
-	RunE: runTest,
+		RunE: app.runTest,
+	}
+	addTestFlags(cmd)
+	return cmd
 }
 
-func runTest(cmd *cobra.Command, args []string) error {
-	commandStorageLocks()
-	return withReport(buildreport.CommandTest, func(report *buildreport.Report) error {
+func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
+	app.commandStorageLocks()
+	return app.withReport(buildreport.CommandTest, func(report *buildreport.Report) error {
 		execution := &RuntimeContext{}
-		return withResolvedProject(execution, func(ctx *RuntimeContext) error {
+		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
 			if err := report.Bind(ctx); err != nil {
 				return err
 			}
 			if err := pipeline.ValidateTestProject(ctx); err != nil {
 				return err
 			}
-			overrides, err := currentBuildOverrides()
+			overrides, err := app.currentBuildOverrides()
 			if err != nil {
 				return err
 			}
@@ -48,7 +52,7 @@ func runTest(cmd *cobra.Command, args []string) error {
 				Jobs:         jobsFlag,
 				KeepGoing:    keepGoingFlag,
 				Explain:      explainFlag,
-				Units:        append([]string(nil), currentCommandSession().units...),
+				Units:        append([]string(nil), app.currentCommandSession().units...),
 				Overrides:    overrides,
 			})
 			if err != nil {
