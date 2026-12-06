@@ -25,11 +25,11 @@ func Main(p *api.Package) {
 				"//apps/webapp:webapp", "//apps/sensordaemon:sensordaemon", "//apps/controlpanel:controlpanel",
 			).
 			SetBuildFunc(func(pkg *api.Package) error {
-				staging := filepath.Join(pkg.BuildDir(), "staging")
-				imageFile := filepath.Join(pkg.BuildDir(), "app_partition.sqsh")
+				staging := filepath.Join(ctx.BuildDir(), "staging")
+				imageFile := filepath.Join(ctx.BuildDir(), "app_partition.sqsh")
 				os.RemoveAll(staging)
 
-				if err := api.CopyDir(filepath.Join(pkg.SourceDir(), "overlay"), staging); err != nil {
+				if err := api.CopyDir(filepath.Join(ctx.RecipeDir(), "overlay"), staging); err != nil {
 					return err
 				}
 
@@ -40,7 +40,7 @@ func Main(p *api.Package) {
 				copyOne(staging, "lib", libnetSo)
 
 				os.Remove(imageFile)
-				pkg.Run("mksquashfs", staging, imageFile, "-noappend")
+				ctx.Run("mksquashfs", staging, imageFile, "-noappend")
 				return nil
 			})
 	})

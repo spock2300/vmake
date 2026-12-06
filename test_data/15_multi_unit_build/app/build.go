@@ -20,7 +20,7 @@ func Main(p *api.Package) {
 			AddDeps("//sdk:sdk")
 		app.UseTargetOutput("@boot://boot:boot")
 
-		bundleOut := p.BuildPath("bundle.txt")
+		bundleOut := ctx.BuildPath("bundle.txt")
 		bundle := ctx.Target("bundle").
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").

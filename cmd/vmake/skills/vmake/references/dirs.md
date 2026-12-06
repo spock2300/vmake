@@ -4,14 +4,12 @@
 
 | Property | What it returns | When to use |
 |----------|-----------------|-------------|
-| `SourceDir()` | Package root — the `build.go` dir for local packages; for remote packages the member directory inside the package’s single working tree (`.vmake_deps/<repo>/<owner>/src[/<member>]`); for a linked registry package the link path, and for a linked native container the linked container/member directory; a linked local `SetGit` package keeps its package root and moves `SrcDir()` to the link path | Package metadata files, overlay dirs |
-| `SrcDir()` | Source code dir (`SourceDir()/src/` for local `SetGit` packages; a native member carrying its own repository is set to its nested tree; otherwise falls back to `SourceDir()`) | Source files for firmware/third-party builds |
-| `SrcDirRaw()` | Raw source dir without the SourceDir fallback; the framework sets it for `SetGit` workspaces | Inspecting the configured source dir |
-| `BuildDir()` | Scratch dir for intermediate artifacts | Build outputs and action success records |
-| `InstallDir()` | Remote package installation prefix; empty for local packages | Remote package publication |
-| `CMakeBuildDir()` | `BuildDir()/cmake`, unless explicitly set | CMake cache and intermediate artifacts |
-| `CMakeInstallDir()` | Remote `InstallDir()` or local `BuildDir()/staging`, unless explicitly set | Headers/libs installed by CMake |
-| `ScriptDir()` | Directory containing `build.go` (set automatically by the script loader via `SetScriptDir`) | Patch resolution; differs from `SourceDir()` for registry packages |
+| `ctx.RecipeDir()` | Directory containing `build.go` (for local/native packages the package root; for registry packages the wrapper directory) | Package metadata files, overlay dirs, patches |
+| `ctx.SourceDir()` | Actual source tree (for `SetGit` packages the downloaded checkout; for in-place packages same as `ctx.RecipeDir()`) | Source files for firmware/third-party builds |
+| `ctx.BuildDir()` | Scratch dir for intermediate artifacts | Build outputs and action success records |
+| `ctx.InstallDir()` | Remote package installation prefix; empty for local packages | Remote package publication |
+| `ctx.CMakeBuildDir()` | `ctx.BuildDir()/cmake`, unless explicitly set | CMake cache and intermediate artifacts |
+| `ctx.CMakeInstallDir()` | Remote `ctx.InstallDir()` or local `ctx.BuildDir()/staging`, unless explicitly set | Headers/libs installed by CMake |
 
 ## BuildKey — Build Directory Naming
 
@@ -41,20 +39,20 @@ For local packages without SetGit, `SrcDir()` defaults to `SourceDir()` unless `
 
 Path getters are bound after the package's source preparation; do not rely on `SourceDir()`/`BuildDir()`/`SrcDir()` before the build phase (they may still be empty in `OnPackage`/`OnConfig` and are populated for `OnBuild`).
 
-Inspection and dry-run commands (`vmake inspect` without `--no-targets`, `vmake query`, `query targets`, `check-symbols`) declare targets in dry-run, and `inspect`/`query`/`check-symbols` block interpreted-script writes. `vmake inspect --no-targets` skips `OnBuild` declaration entirely. The declaration step does not materialize sources, but native remote resolution during `Require` may materialize a tree. Needed packages whose layout is ready carry their computed `BuildDir()` during `inspect`; a local `SetGit` package or remote package whose expected tree is absent, and a remote package whose version/commit cannot be resolved (no lock/pin/native decision, or an empty commit), omit `buildDir` and `buildKey` even when `sourcePresent` is true; a native member with its own repository also requires its nested source tree to exist and expose a commit, unless it is linked directly (`pkg link`), where the link commit supplies the key; otherwise both fields are omitted. `OnBuild` must guard real file I/O with `p.DryRun()` rather than relying on `p.BuildDir() == ""`, and must not assume the `src` link resolves.
+Inspection and dry-run commands (`vmake inspect` without `--no-targets`, `vmake query`, `query targets`, `check-symbols`) declare targets in dry-run, and `inspect`/`query`/`check-symbols` block interpreted-script writes. `vmake inspect --no-targets` skips `OnBuild` declaration entirely. The declaration step does not materialize sources, but native remote resolution during `Require` may materialize a tree. Needed packages whose layout is ready carry their computed `BuildDir()` during `inspect`; a local `SetGit` package or remote package whose expected tree is absent, and a remote package whose version/commit cannot be resolved (no lock/pin/native decision, or an empty commit), omit `buildDir` and `buildKey` even when `sourcePresent` is true; a native member with its own repository also requires its nested source tree to exist and expose a commit, unless it is linked directly (`pkg link`), where the link commit supplies the key; otherwise both fields are omitted. `OnBuild` must guard real file I/O with `ctx.DryRun()` rather than relying on `ctx.BuildDir() == ""`, and must not assume the `src` link resolves.
 
 ## Action → Directory
 
 | Action | Working directory | Notes |
 |--------|-------------------|-------|
-| `p.Make(...)` | `BuildDir()` | For a source-tree Makefile use `p.Make("-C", filepath.ToSlash(absSrcDir), ...)` with an absolute `SrcDir()` |
-| `p.Run(...)` / `p.RunIn(dir, ...)` | `BuildDir()` by default | `RunIn` selects the directory explicitly |
-| `p.Configure(...)` | configures `SrcDir()` out-of-source into `BuildDir()` | install prefix from `InstallDir()`; empty for local packages |
-| `CMakeConfigure` / `CMakeBuild` / `CMakeInstall` | `BuildDir()` (configure with `--preset` uses `SrcDir()`) | `CMakeBuildDir()`/`CMakeInstallDir()` are passed as `-B`/`--build`/`--install`/`--prefix` arguments; see CMake Directories |
-| `SetPrebuilt(path)` source | existing file at `path` (absolute or `SourceDir()`-relative) | output published at `BuildDir()/<TargetFilename>` (copy on Windows hosts or with post-link steps, otherwise a symlink) |
-| Install / publish | remote `InstallDir()`; local `--prefix` (default `./install/`) | `InstallDir()` is empty for local packages |
+| `ctx.Make(...)` | `ctx.BuildDir()` | For a source-tree Makefile use `ctx.Make("-C", filepath.ToSlash(absSrcDir), ...)` with an absolute `ctx.SourceDir()` |
+| `ctx.Run(...)` / `ctx.RunIn(dir, ...)` | `ctx.BuildDir()` by default | `RunIn` selects the directory explicitly |
+| `ctx.Configure(...)` | configures `ctx.SourceDir()` out-of-source into `ctx.BuildDir()` | install prefix from `ctx.InstallDir()`; empty for local packages |
+| `ctx.CMakeConfigure` / `ctx.CMakeBuild` / `ctx.CMakeInstall` | `ctx.BuildDir()` (configure with `--preset` uses `ctx.SourceDir()`) | `ctx.CMakeBuildDir()`/`ctx.CMakeInstallDir()` are passed as `-B`/`--build`/`--install`/`--prefix` arguments; see CMake Directories |
+| `SetPrebuilt(path)` source | existing file at `path` (absolute or `RecipeDir()`-relative) | output published at `BuildDir()/<TargetFilename>` (copy on Windows hosts or with post-link steps, otherwise a symlink) |
+| Install / publish | remote `ctx.InstallDir()`; local `--prefix` (default `./install/`) | `ctx.InstallDir()` is empty for local packages |
 
-Within `SetBuildFunc`, built-in helpers (`CMakeConfigure`, `CMakeBuild`, `CMakeInstall`) automatically use the correct directories. If you need to read or patch source files manually, use `SrcDir()` to locate the downloaded source tree.
+Within `SetBuildFunc`, built-in helpers (`ctx.CMakeConfigure`, `ctx.CMakeBuild`, `ctx.CMakeInstall`) automatically use the correct directories. If you need to read or patch source files manually, use `ctx.SourceDir()` to locate the downloaded source tree.
 
 ## CMake Directories
 

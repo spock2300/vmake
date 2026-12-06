@@ -88,9 +88,9 @@ Import: `github.com/spock2300/vmake/pkg/api`
 |--------|-----------|-------------|
 | `AddRequires` | `(deps ...any) *Package` | Declare unconditional package dependencies (`string`, `[]string`) directly in `Main(p)` or `OnPackage` without a separate `OnRequire` callback |
 
-### Build Helpers (methods on the bound `*Package`)
+### Build Helpers (methods on `ctx *api.BuildContext` — also available on `*api.Package` for compatibility)
 
-The following helpers return **nothing** and raise a script error on failure; the execution boundary catches it and releases resources: `Run`, `RunIn`, `CMakeConfigure`, `CMakeBuild`, `CMakeInstall` (plus the `CleanContext` `Run`/`RunIn` wrappers). Real-error helpers: `RunEnv`, `Make`, `Configure`. Never `return` a void-return helper — call it as a statement. These are methods on `*Package`: call them from `SetBuildFunc(func(p *api.Package) error { ... })` or from the `p` captured in `Main` while `OnBuild` runs, where VMake has bound the package's source/build directories and toolchain. `OnPackage`, `OnConfig`, and `OnRequire` run before that binding, so toolchain getters (`CC`, `Env`, ...) and command helpers must not be used there. `BuildContext` offers `Exec` for one-off commands; `CleanContext` has its own `Run`/`RunIn`/`RunEnv`/`Make` wrappers.
+The following helpers return **nothing** and raise a script error on failure; the execution boundary catches it and releases resources: `Run`, `RunIn`, `CMakeConfigure`, `CMakeBuild`, `CMakeInstall` (plus the `CleanContext` `Run`/`RunIn` wrappers). Real-error helpers: `RunEnv`, `Make`, `Configure`. Never `return` a void-return helper — call it as a statement. Call them on `ctx` in `OnBuild` (and inside `SetBuildFunc` closures that capture `ctx`). `OnPackage`, `OnConfig`, and `OnRequire` run before toolchain/directory binding, so toolchain getters (`CC`, `Env`, ...) and command helpers must not be used there. `BuildContext` also offers `Exec` for one-off commands; `CleanContext` has its own `Run`/`RunIn`/`RunEnv`/`Make` wrappers.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -107,19 +107,19 @@ The following helpers return **nothing** and raise a script error on failure; th
 | `CMakeBuild` | `(args ...string)` | Build CMakeBuildDir with the default configuration and session jobs budget |
 | `CMakeInstall` | `(args ...string)` | Install CMakeBuildDir using the same default configuration; accepts --component and other install options |
 | `Configure` | `(extraArgs ...string) error` | SrcDir/configure --prefix=... (+ --host when cross) |
-| `Make` | `(args ...string) error` | make -C BuildDir with `pkg.Env()` and the session jobs budget (**returns real error**) |
-| `BuildPath` | `(elem ...string) string` | Path inside `BuildDir()` (returns symbolic `$builddir/...` when `BuildDir()` is empty during unmaterialized inspection) |
-| `WriteBuildFile` | `(relPath string, content any) string` | Declaratively register a `string`/`[]byte` file under `BuildDir()` during `OnBuild` (written if changed when the package builds) and return its `BuildPath` |
-| `GenerateFile` | `(relPath string, fn func() ([]byte, error)) string` | Declaratively register a generated file callback under `BuildDir()` during `OnBuild` and return its `BuildPath` |
-| `Generate` | `(fn func() error) *Package` | Declaratively register a multi-file generator callback during `OnBuild` (runs before target resolution/compilation during `build`) |
+| `Make` | `(args ...string) error` | make -C BuildDir with `ctx.Env()` and the session jobs budget (**returns real error**) |
+| `BuildPath` | `(elem ...string) string` | Path inside `ctx.BuildDir()` (returns symbolic `$builddir/...` when `BuildDir()` is empty during unmaterialized inspection) |
+| `WriteBuildFile` | `(relPath string, content any) string` | Declaratively register a `string`/`[]byte` file under `ctx.BuildDir()` during `OnBuild` (written if changed when the package builds) and return its `BuildPath` |
+| `GenerateFile` | `(relPath string, fn func() ([]byte, error)) string` | Declaratively register a generated file callback under `ctx.BuildDir()` during `OnBuild` and return its `BuildPath` |
+| `Generate` | `(fn func() error) *BuildContext` | Declaratively register a multi-file generator callback during `OnBuild` (runs before target resolution/compilation during `build`) |
 
-Dry-run aware: in dry-run mode (inspect/query/check-symbols), command helpers log without executing, and `WriteBuildFile`/`GenerateFile`/`Generate` record declarative generators without touching the filesystem. Prefer `WriteBuildFile`/`GenerateFile`/`Generate` and `BuildPath` over raw `os.WriteFile` and `filepath.Rel(p.SourceDir(), p.BuildDir())` in `OnBuild`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetProvidedLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept `SourceDir`-relative paths, absolute paths, and `BuildPath` (`$builddir/...`) paths directly.
+Dry-run aware: in dry-run mode (inspect/query/check-symbols), command helpers log without executing, and `WriteBuildFile`/`GenerateFile`/`Generate` record declarative generators without touching the filesystem. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())` in `OnBuild`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetProvidedLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept `RecipeDir`-relative paths, absolute paths, and `BuildPath` (`$builddir/...`) paths directly.
 
 ```go
 ctx.Target("zlib").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
-    p.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF")
-    p.CMakeBuild()
-    p.CMakeInstall()
+    ctx.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF")
+    ctx.CMakeBuild()
+    ctx.CMakeInstall()
     return nil
 })
 ```
@@ -157,7 +157,7 @@ operations the helpers cannot express.
   flags. Explicit cache arguments for a
   flags variable replace its automatic value. Use `MergedCFlags(extra...)` when
   that override should retain package defaults and global flags. ASM flags must
-  be explicit. Make/Configure inherit the merged C/CXX/linker flags through `pkg.Env()`.
+  be explicit. Make/Configure inherit the merged C/CXX/linker flags through `ctx.Env()`.
 - Windows defaults to Ninja unless a generator or configure preset is explicit. Build
   uses the normalized VMake jobs budget (`-j0` means CPU count). If the caller
   passes `-j`/`--jobs`/`--parallel` or sets `CMAKE_BUILD_PARALLEL_LEVEL`, VMake
@@ -184,15 +184,15 @@ operations the helpers cannot express.
   files explicitly, or new files will not re-trigger configure.
 
 ```go
-p.SetCMakeBuildType("MinSizeRel")
-cflags := p.MergedCFlags("-fno-builtin")
-p.CMakeConfigure(
+ctx.SetCMakeBuildType("MinSizeRel")
+cflags := ctx.MergedCFlags("-fno-builtin")
+ctx.CMakeConfigure(
     "-DBUILD_SHARED_LIBS=OFF",
     "-DCMAKE_C_FLAGS="+cflags,
     "-DCMAKE_ASM_FLAGS="+cflags,
 )
-p.CMakeBuild()
-p.CMakeInstall()
+ctx.CMakeBuild()
+ctx.CMakeInstall()
 ```
 
 Migration: old CMake artifacts directly under `BuildDir()` now live under
@@ -206,9 +206,9 @@ own build tree and publish the staged archive through the getter.
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `CC()` | `string` | Configured C compiler name (may be relative; use `p.Env()["CC"]` for the absolute path) |
-| `CXX()` | `string` | Configured C++ compiler name (use `p.Env()["CXX"]` for the absolute path) |
-| `AR()` | `string` | Configured archiver name (use `p.Env()["AR"]` for the absolute path) |
+| `CC()` | `string` | Configured C compiler name (may be relative; use `ctx.Env()["CC"]` for the absolute path) |
+| `CXX()` | `string` | Configured C++ compiler name (use `ctx.Env()["CXX"]` for the absolute path) |
+| `AR()` | `string` | Configured archiver name (use `ctx.Env()["AR"]` for the absolute path) |
 | `TargetTriple()` | `string` | Resolved target triple (package entry value → package-local non-global default → project global config/default → active chip profile → toolchain `target_triple` default), e.g. `arm-none-eabi` |
 | `TargetOS()` | `string` | Resolved target OS (same resolution order, including the active chip profile); `none` for bare metal, host OS when unset |
 | `Prefix()` | `string` | Raw configured toolchain prefix, including the trailing `-`, e.g. `arm-none-eabi-`; does not add the installation path |
@@ -248,7 +248,7 @@ own build tree and publish the staged archive through the getter.
 
 `Prefix()` includes the separator: append `"gcc"`, never `"-gcc"`. Migrate old callers that add a hyphen themselves. Use `TargetTriple()` for an external argument that expects a target triple such as `arm-none-eabi`.
 
-`p.Env()` resolves configured tools to **absolute executable paths**. For an installed toolchain, `p.Env()["CROSS_COMPILE"]` includes its `bin` directory and complete prefix, such as `/path/to/toolchain/bin/arm-none-eabi-`; do not append another hyphen. When the toolchain contributes directories (an installed toolchain or absolute compilers), `p.Env()["PATH"]` already has the toolchain's `bin` and compiler directories prepended; the built-in `host` leaves `PATH` to the inherited process environment. Do not export PATH or CC/CXX/AR/LD in the shell or in the script. `p.CC()`/`p.CXX()`/`p.AR()` return the configured names, which may be relative; use `p.Env()["CC"]`, `["CXX"]` and `["AR"]` when an external command needs the executable path. Prefer `p.CMakeConfigure()`, which passes resolved tools automatically.
+`ctx.Env()` resolves configured tools to **absolute executable paths**. For an installed toolchain, `ctx.Env()["CROSS_COMPILE"]` includes its `bin` directory and complete prefix, such as `/path/to/toolchain/bin/arm-none-eabi-`; do not append another hyphen. When the toolchain contributes directories (an installed toolchain or absolute compilers), `ctx.Env()["PATH"]` already has the toolchain's `bin` and compiler directories prepended; the built-in `host` leaves `PATH` to the inherited process environment. Do not export PATH or CC/CXX/AR/LD in the shell or in the script. `ctx.CC()`/`ctx.CXX()`/`ctx.AR()` return the configured names, which may be relative; use `ctx.Env()["CC"]`, `["CXX"]` and `["AR"]` when an external command needs the executable path. Prefer `ctx.CMakeConfigure()`, which passes resolved tools automatically.
 
 ### Dependency State
 
@@ -428,6 +428,21 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `DepBuildDir(depRef) string` | Get build directory of dependency target (same ref rules as `DepOutput`); returns `""` in dry-run or when `DepOutput` is empty |
 | `DepSrcDir(depRef) string` | Get upstream source directory (`SrcDir()`) of dependency package; returns `""` in dry-run |
 | `DepPackageDir(depRef) string` | Get `SourceDir()` of a directly required (`AddRequires`) dependency package (build error if not a direct dependency); returns `""` in dry-run without validating the dependency |
+| `RecipeDir() string` | Directory containing `build.go` |
+| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
+| `BuildDir() string` | Build output directory |
+| `InstallDir() string` | Remote package installation prefix (empty for local packages) |
+| `Toolchain() *toolchain.Toolchain` | Selected toolchain for this package |
+| `TargetOS() string` | Resolved target OS (`none` for bare metal, host OS when unset) |
+| `TargetTriple() string` | Resolved target triple (e.g. `arm-none-eabi`) |
+| `ScriptModuleDir(modulePath string) string` | Absolute root directory of a mounted script module |
+| `ScriptModulePackage(modulePath, relPkg string) string` | Canonical package ID for `relPkg` inside a mounted script module's container |
+| `CC()` / `CXX()` / `AR()` / `Prefix()` / `ObjCopy()` / `Size()` / `ObjDump()` / `NM()` | Toolchain tool names / prefix |
+| `CFlags()` / `CXXFlags()` / `LDFlags()` / `GlobalCFlags()` / `GlobalCxxFlags()` / `GlobalLdFlags()` / `GlobalLinks()` / `MergedCFlags(...)` / `MergedCxxFlags(...)` / `MergedLdFlags(...)` | Toolchain, global, and merged compiler/linker flags |
+| `Env() map[string]string` | Toolchain environment map with resolved absolute tool paths |
+| `Run` / `RunIn` / `RunEnv` / `Make` / `Configure` / `EnsureConfig` | Command, Make, Autotools, and KConfig helpers |
+| `CMakeConfigure` / `CMakeBuild` / `CMakeInstall` / `CMakeBuildDir` / `CMakeInstallDir` / `CMakeGlobalFlagsArgs` / `SetCMakeBuildDir` / `SetCMakeInstallDir` / `SetCMakeBuildType` | CMake build helpers and directory/type setters |
+| `DryRun() bool` | Whether this invocation is a dry-run inspection pass |
 | `SetProvidedLinkerScript(path string) *BuildContext` | Forward a linker script to the bound package (`SetProvidedLinkerScript`) |
 | `BuildPath(elem...) string` | Join path elements under `BuildDir()` (or `$builddir` when `BuildDir()` is empty) |
 | `WriteBuildFile(relPath, content) string` | Register a build-dir file write (`string` or `[]byte`) deferred until build execution; returns `BuildPath(relPath)` |
@@ -450,6 +465,15 @@ All context types embed `ConfigAccessor` for option value access (see below).
 
 | Method | Description |
 |--------|-------------|
+| `RecipeDir() string` | Directory containing `build.go` |
+| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
+| `BuildDir() string` | Build output directory |
+| `InstallDir() string` | Remote package installation prefix (empty for local packages) |
+| `Toolchain() *toolchain.Toolchain` | Selected toolchain for this package |
+| `TargetOS() string` | Resolved target OS |
+| `TargetTriple() string` | Resolved target triple |
+| `ScriptModuleDir(modulePath string) string` | Absolute root directory of a mounted script module |
+| `ScriptModulePackage(modulePath, relPkg string) string` | Canonical package ID inside a mounted script module's container |
 | `SetPrefix(prefix string)` | Per-package install prefix, applied when `--prefix` is not passed (prefer an absolute path) |
 | `Prefix() string` | Get prefix |
 | `PrefixSet() bool` | Was prefix set |
@@ -463,13 +487,20 @@ All context types embed `ConfigAccessor` for option value access (see below).
 
 | Method | Description |
 |--------|-------------|
-| `SourceDir() string` | Package source root (the downloaded working tree for remote packages) |
+| `RecipeDir() string` | Directory containing `build.go` |
+| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
 | `BuildDir() string` | Build output directory |
-| `SrcDir() string` | Source code directory (differs from SourceDir when `SetGit()` is used) |
+| `InstallDir() string` | Remote package installation prefix (empty for local packages) |
+| `SrcDir() string` | Source code directory (alias for `SourceDir()`) |
+| `Toolchain() *toolchain.Toolchain` | Selected toolchain for this package |
+| `TargetOS() string` | Resolved target OS |
+| `TargetTriple() string` | Resolved target triple |
+| `ScriptModuleDir(modulePath string) string` | Absolute root directory of a mounted script module |
+| `ScriptModulePackage(modulePath, relPkg string) string` | Canonical package ID inside a mounted script module's container |
 | `Run(name, args...)` | Run command in BuildDir (script error on failure; returns nothing) |
 | `RunIn(dir, name, args...)` | Run command in specified directory (script error on failure; returns nothing) |
 | `RunEnv(env, name, args...) error` | Run with custom environment (**returns real error**) |
-| `Make(args...) error` | Run make in BuildDir with `pkg.Env()` (**returns real error**) |
+| `Make(args...) error` | Run make in BuildDir with `ctx.Env()` (**returns real error**) |
 | `PackageName() string` | Package name |
 
 ### RequireContext

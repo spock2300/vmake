@@ -125,10 +125,10 @@ type FirmwareSpec struct {
 }
 
 func AddFirmwareTargets(p *api.Package, ctx *api.BuildContext, spec FirmwareSpec) {
-	sdkRoot := p.ScriptModuleDir(SDKModule)
+	sdkRoot := ctx.ScriptModuleDir(SDKModule)
 	schemaPath := filepath.Join(sdkRoot, "schemas", "manifest-v2.schema.json")
 
-	manifestPath := p.BuildPath("pack", spec.OutputName+".layout.json")
+	manifestPath := ctx.BuildPath("pack", spec.OutputName+".layout.json")
 	ctx.Target(spec.OutputName + "_layout").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
@@ -139,7 +139,7 @@ func AddFirmwareTargets(p *api.Package, ctx *api.BuildContext, spec FirmwareSpec
 		AddNamedOutput("manifest", manifestPath).
 		SetBuildFunc(func(p *api.Package) error {
 			return layout.RenderManifest(
-				filepath.Join(p.SourceDir(), spec.PartitionFile),
+				filepath.Join(ctx.RecipeDir(), spec.PartitionFile),
 				schemaPath,
 				manifestPath,
 				meta.Banner(),
@@ -148,8 +148,8 @@ func AddFirmwareTargets(p *api.Package, ctx *api.BuildContext, spec FirmwareSpec
 			)
 		})
 
-	imgBin := p.BuildPath("pack", spec.OutputName+".img.bin")
-	otaPkg := p.BuildPath("pack", spec.OutputName+".ota.bin")
+	imgBin := ctx.BuildPath("pack", spec.OutputName+".img.bin")
+	otaPkg := ctx.BuildPath("pack", spec.OutputName+".ota.bin")
 
 	packT := ctx.Target(spec.OutputName + "_image").
 		SetKind(api.TargetVoid).
@@ -174,7 +174,7 @@ func AddFirmwareTargets(p *api.Package, ctx *api.BuildContext, spec FirmwareSpec
 		if bootImg != "" {
 			args = append(args, bootImg)
 		}
-		p.Run(toolExe, args...)
+		ctx.Run(toolExe, args...)
 		return nil
 	})
 }
@@ -214,7 +214,7 @@ func Main(p *api.Package) {
 			SetDefault(true).
 			AddFiles("boot.c")
 
-		bootImg := p.BuildPath("out", "bootloader.bin")
+		bootImg := ctx.BuildPath("out", "bootloader.bin")
 		t := ctx.Target("bootloader").
 			SetKind(api.TargetVoid).
 			SetDefault(true).

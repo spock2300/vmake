@@ -78,7 +78,7 @@ vmake toolchain show <name>            # Show resolved absolute compiler/binutil
 ```
 
 - **Reports**: `build`/`rebuild` write `build/vmake-build.json` and `test` writes `build/vmake-test.json` (schemaVersion 2: status, diagnostics, target timings, test results, SHA-256 installed artifacts); `clean`/`distclean`/`pkg clean` remove both. See [references/build-result.md](references/build-result.md).
-- **Inspection & Dry-Run**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` evaluate `OnBuild` in dry-run with read-only `scriptfs` (`p.DryRun() == true`); `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
+- **Inspection & Dry-Run**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` evaluate `OnBuild` in dry-run with read-only `scriptfs` (`ctx.DryRun() == true`); `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
 - **Stale Skill**: If a command fails with an unknown flag or subcommand, run `vmake version` and `vmake skill install`. Full CLI reference: [references/cli.md](references/cli.md).
 
 ## Directory Layout
@@ -97,13 +97,13 @@ myproject/
 ## Core Invariants
 
 - **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). There is **no package/target filter flag** (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). `SetRoot(true)` was removed in VMake 2.0.
-- **Toolchain Resolution Order**: (1) `entries.<pkg>.options.toolchain` → (2) `--toolchain <name>` → (3) project `toolchain` option → (4) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (5) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `p.Env()["CC"]` is the resolved absolute path.
+- **Toolchain Resolution Order**: (1) `entries.<pkg>.options.toolchain` → (2) `--toolchain <name>` → (3) project `toolchain` option → (4) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (5) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `ctx.Env()["CC"]` is the resolved absolute path.
 - **High-Frequency Script Pitfalls**:
   - Pass `[]string` directly to `...any` setters (`t.AddCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
   - Use `ctx.When`/`WhenNot`/`WhenAny`/`If`/`Select` in `OnRequire`; direct `ctx.Bool`/`String`/`Int` reads fail in discovery.
   - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every package's `BuildDir`).
-  - Declare options only in `OnConfig`; in `OnBuild`, prefer `p.WriteBuildFile`/`p.GenerateFile`/`p.Generate` + `p.BuildPath` over raw `os.WriteFile` (or guard on `!p.DryRun()`).
-  - For in-source Makefiles, pass `p.Make("-C", filepath.ToSlash(p.SrcDir()), ...)`.
+  - Declare options only in `OnConfig`; in `OnBuild`, prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` over raw `os.WriteFile` (or guard on `!ctx.DryRun()`).
+  - For in-source Makefiles, pass `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), ...)`.
   - While `pkg link` is active, edit and run `vmake build` directly — no commit, tag, version bump, or `deps update` is needed. Put version pins in `.vmake/project.json` via `vmake deps pin`, never in `configs/*.json`.
 
 ## Task Routing (References & Examples)
@@ -115,9 +115,9 @@ Read the matching reference before acting on that area:
 | Package containers, `vmake.json`, `OnRequire`, `vmake.lock` v2, `pkg link`, `internal/` & header boundaries, repo/ext trust | [references/containers-and-deps.md](references/containers-and-deps.md) | [examples/multi-package.md](examples/multi-package.md), [examples/third-party.md](examples/third-party.md) |
 | Options, `configs/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes & default flags | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
 | Target kinds, `AddPublic*`, incremental `TargetVoid`, `UseTargetOutput`, host packages, CMake/prebuilt, symbols, RTOS/KConfig, `OnInstall`/`OnClean`, `script.module` | [references/advanced-build.md](references/advanced-build.md) | [examples/embedded-firmware.md](examples/embedded-firmware.md), [examples/lifecycle-hooks.md](examples/lifecycle-hooks.md), [examples/subbuild.md](examples/subbuild.md), [examples/symbol-management.md](examples/symbol-management.md) |
-| Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `p.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
+| Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |
-| `SourceDir` vs `SrcDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
+| `RecipeDir` vs `SourceDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
 | `vmake inspect` / `query` JSON schema, diagnostics, read-only dry-run | [references/inspect.md](references/inspect.md) | — |
 | `build/vmake-build.json` & `vmake-test.json` schema and error diagnostics | [references/build-result.md](references/build-result.md) | — |
 | Complete `pkg/api` signatures and methods | [references/api.md](references/api.md) | [examples/complete.md](examples/complete.md) |

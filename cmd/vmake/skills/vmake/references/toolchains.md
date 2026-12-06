@@ -11,7 +11,7 @@ invocations do not use the toolchain PATH); `cmake` is resolved by name from the
 toolchain-augmented PATH and is not a `toolchain.json` field; `make` resolves
 through the selected toolchain and falls back to PATH when unconfigured.
 Hand-run tools and host test scripts are different: they may need the toolchain
-on PATH, so use the absolute paths from `p.Env()` or prepend it only for that
+on PATH, so use the absolute paths from `ctx.Env()` or prepend it only for that
 command.
 
 ## Resolution Order
@@ -209,20 +209,20 @@ code.
 
 | Need | Use |
 | --- | --- |
-| Configured tool name (may be relative) | `p.CC()`, `p.CXX()` |
-| Resolved absolute executable | `p.Env()["CC"]`, `p.Env()["CXX"]` |
-| Environment for an external command | `p.Env()` |
-| CMake with the selected toolchain | `p.CMakeConfigure()`, `p.CMakeBuild()`, `p.CMakeInstall()` |
-| Make with the selected toolchain | `p.Make(...)` |
+| Configured tool name (may be relative) | `ctx.CC()`, `ctx.CXX()` |
+| Resolved absolute executable | `ctx.Env()["CC"]`, `ctx.Env()["CXX"]` |
+| Environment for an external command | `ctx.Env()` |
+| CMake with the selected toolchain | `ctx.CMakeConfigure()`, `ctx.CMakeBuild()`, `ctx.CMakeInstall()` |
+| Make with the selected toolchain | `ctx.Make(...)` |
 
-`p.Env()` resolves `CC`/`CXX`/`AR`/`LD` and the optional binutils to absolute
+`ctx.Env()` resolves `CC`/`CXX`/`AR`/`LD` and the optional binutils to absolute
 paths and includes `CROSS_COMPILE` when the toolchain sets a prefix, `CFLAGS`,
 `CXXFLAGS`, `LDFLAGS`, `MAKE` (the resolved path when `tools.make` is
 configured, literal `make` when unset), and the optional
 `STRIP`/`RANLIB`/`OBJCOPY`/`SIZE`/`OBJDUMP`/`NM` entries. It includes `PATH` when
 the toolchain contributes directories (an installed toolchain or absolute
 compilers); the built-in `host` leaves `PATH` to the inherited process
-environment. When calling a build tool manually, pass `p.Env()` rather than
+environment. When calling a build tool manually, pass `ctx.Env()` rather than
 reconstructing paths from a prefix.
 
 ## Missing compiler decision tree

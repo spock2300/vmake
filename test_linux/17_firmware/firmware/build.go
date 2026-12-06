@@ -53,7 +53,7 @@ func Main(p *api.Package) {
 					{"recovery_rootfs", filepath.Join(recoveryDir, "recovery_rootfs.sqsh"), partRecovery, partRecSize},
 					{"app_partition", filepath.Join(appDir, "app_partition.sqsh"), partApp, partAppSize},
 				}
-				return packImage(layout, filepath.Join(pkg.BuildDir(), "firmware.img"))
+				return packImage(layout, filepath.Join(ctx.BuildDir(), "firmware.img"))
 			})
 	})
 }

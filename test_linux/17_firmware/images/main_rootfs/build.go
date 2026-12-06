@@ -30,10 +30,10 @@ func Main(p *api.Package) {
 			).
 			SetBuildFunc(func(pkg *api.Package) error {
 				return buildSquashfs(
-					pkg,
+					ctx,
 					"main_rootfs.sqsh",
 					func(staging string) error {
-						if err := api.CopyDir(filepath.Join(pkg.SourceDir(), "overlay"), staging); err != nil {
+						if err := api.CopyDir(filepath.Join(ctx.RecipeDir(), "overlay"), staging); err != nil {
 							return err
 						}
 						copyBusybox(staging, busyboxBuildDir)
@@ -74,14 +74,14 @@ func copyConfigs(staging, configsStage string) {
 	}
 }
 
-func buildSquashfs(pkg *api.Package, imageName string, stage func(staging string) error) error {
-	staging := filepath.Join(pkg.BuildDir(), "staging")
-	imageFile := filepath.Join(pkg.BuildDir(), imageName)
+func buildSquashfs(ctx *api.BuildContext, imageName string, stage func(staging string) error) error {
+	staging := filepath.Join(ctx.BuildDir(), "staging")
+	imageFile := filepath.Join(ctx.BuildDir(), imageName)
 	os.RemoveAll(staging)
 	if err := stage(staging); err != nil {
 		return err
 	}
 	os.Remove(imageFile)
-	pkg.Run("mksquashfs", staging, imageFile, "-noappend")
+	ctx.Run("mksquashfs", staging, imageFile, "-noappend")
 	return nil
 }
