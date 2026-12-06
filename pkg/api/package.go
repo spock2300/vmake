@@ -147,8 +147,18 @@ type PkgDirs struct {
 	InstallDir string
 }
 
-const BuildDirToken = "$builddir"
-const TargetOutputTokenPrefix = "$target_output("
+const (
+	buildDirPlaceholder     = "$builddir"
+	targetOutputTokenPrefix = "$target_output("
+)
+
+// BindBuildDirToken returns the internal placeholder prefix used when BuildPath
+// is evaluated before a package has a resolved BuildDir.
+func BindBuildDirToken() string { return buildDirPlaceholder }
+
+// BindTargetOutputTokenPrefix returns the internal prefix used for symbolic
+// target-output references during declarative inspection.
+func BindTargetOutputTokenPrefix() string { return targetOutputTokenPrefix }
 
 type buildGenerator struct {
 	relPath string

@@ -453,11 +453,20 @@ func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs
 		}
 	}
 	return ActivatePackage(ctx, name, *dirs, tc, globalValues, ActivationOptions{
-		Mode:         ActivationDeclarative,
 		KnownTargets: knownTargets,
 		SrcCodeDir:   srcCodeDir,
 		Configure: func(buildCtx *api.BuildContext) {
 			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
+			api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })
+			api.BindSetDepBuildDirFunc(buildCtx, func(string) string { return "" })
+			api.BindSetDepSrcDirFunc(buildCtx, func(string) string { return "" })
+			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string {
+				validateDirectDepPackageRef(ctx, name, depRef)
+				return ""
+			})
+			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
+				return resolveDryRunTargetOutput(ctx, name, buildCtx, knownTargets, ref, outName)
+			})
 		},
 	})
 }

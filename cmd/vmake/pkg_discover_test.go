@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/catalog"
 	"github.com/spock2300/vmake/pkg/repo"
 )
@@ -203,41 +201,6 @@ func TestPkgSearchJSONStableSource(t *testing.T) {
 	}
 	if strings.Contains(got, "native (cached)") {
 		t.Fatalf("JSON contains display label: %s", got)
-	}
-}
-
-func TestLoadPackageScriptRejectsWrites(t *testing.T) {
-	t.Setenv("VMAKE_TRUST_ALL", "1")
-	dir := t.TempDir()
-	buildGo := filepath.Join(dir, "build.go")
-	writePkgTestFile(t, buildGo, `package main
-
-import (
-	"os"
-	"path/filepath"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		_ = os.WriteFile(filepath.Join(p.RecipeDir(), "written"), []byte("data"), 0644)
-	})
-}
-`)
-	_, err := loadPackageScript(buildscript.Source{
-		Name:   "test/pkg",
-		Path:   buildGo,
-		Dir:    dir,
-		Origin: api.SourceRemote,
-		Repo:   "test",
-		Commit: strings.Repeat("a", 40),
-	})
-	if err == nil || !strings.Contains(err.Error(), "read-only") {
-		t.Fatalf("write attempt error = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "written")); !os.IsNotExist(err) {
-		t.Fatalf("read-only metadata load wrote a file: %v", err)
 	}
 }
 

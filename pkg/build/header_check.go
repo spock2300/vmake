@@ -330,12 +330,12 @@ func (a *HeaderAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 
 	resolveDepNodeInclude := func(depPkgName, pubInc string) string {
 		if depPkg := a.env.Pkgs[depPkgName]; depPkg != nil {
-			if strings.HasPrefix(pubInc, api.BuildDirToken) && depPkg.BuildDir == "" && depPkg.BuildKey == "" {
+			if strings.HasPrefix(pubInc, api.BindBuildDirToken()) && depPkg.BuildDir == "" && depPkg.BuildKey == "" {
 				return ""
 			}
 			return depPkg.ResolvePath(pubInc)
 		}
-		if srcDir := a.pkgSourceDir(depPkgName); srcDir != "" && !strings.HasPrefix(pubInc, api.BuildDirToken) {
+		if srcDir := a.pkgSourceDir(depPkgName); srcDir != "" && !strings.HasPrefix(pubInc, api.BindBuildDirToken()) {
 			return resolvePkgPath(srcDir, "", pubInc)
 		}
 		return ""
@@ -373,7 +373,7 @@ func (a *HeaderAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 				emit(resolvedInc, rules)
 			}
 			if srcDir := a.pkgUpstreamSrcDir(depNode.PkgName); srcDir != "" {
-				if !filepath.IsAbs(pubInc) && !strings.HasPrefix(pubInc, api.BuildDirToken) {
+				if !filepath.IsAbs(pubInc) && !strings.HasPrefix(pubInc, api.BindBuildDirToken()) {
 					srcAlt := filepath.Join(srcDir, pubInc)
 					if cleanAbs(srcAlt) != cleanAbs(resolvedInc) {
 						emit(srcAlt, rules)
@@ -521,7 +521,7 @@ func (a *HeaderAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	t := node.Target
 
 	for _, raw := range t.Files() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
 			continue
 		}
 		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, stripGlobBase(raw)))
@@ -533,7 +533,7 @@ func (a *HeaderAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		}
 	}
 
-	if prebuilt := t.Prebuilt(); strings.TrimSpace(prebuilt) != "" && !strings.HasPrefix(prebuilt, api.BuildDirToken) {
+	if prebuilt := t.Prebuilt(); strings.TrimSpace(prebuilt) != "" && !strings.HasPrefix(prebuilt, api.BindBuildDirToken()) {
 		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, prebuilt))
 		if owner := a.crossPkgOwner(owners, node.PkgName, abs); owner != "" {
 			return fmt.Errorf(
@@ -544,7 +544,7 @@ func (a *HeaderAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 
 	for _, raw := range t.PublicIncludes() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
 			continue
 		}
 		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
@@ -557,7 +557,7 @@ func (a *HeaderAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 
 	for _, raw := range t.Includes() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
 			continue
 		}
 		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
@@ -587,7 +587,7 @@ func (a *HeaderAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 
 	for _, raw := range t.Inputs() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) || strings.HasPrefix(raw, api.TargetOutputTokenPrefix) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) || strings.HasPrefix(raw, api.BindTargetOutputTokenPrefix()) {
 			continue
 		}
 		if hasGlobMeta(raw) {
@@ -932,7 +932,7 @@ func (a *HeaderAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src,
 
 	var ownDirs []string
 	for _, raw := range append(append([]string{}, node.Target.Includes()...), node.Target.PublicIncludes()...) {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BuildDirToken) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
 			continue
 		}
 		ownDirs = append(ownDirs, cleanAbs(resolvePkgPath(sourceDir, "", raw)))
@@ -1216,7 +1216,7 @@ func CheckExistingBuildBoundaries(
 
 		excludes := node.Target.ExcludedFiles()
 		for _, rawPattern := range node.Target.Files() {
-			if strings.HasPrefix(rawPattern, api.BuildDirToken) && !hasBuildKey {
+			if strings.HasPrefix(rawPattern, api.BindBuildDirToken()) && !hasBuildKey {
 				continue
 			}
 			pattern := rawPattern

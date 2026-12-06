@@ -9,7 +9,6 @@ import (
 	"github.com/spf13/cobra"
 
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -226,7 +225,6 @@ func checkSingleConfigProfile(cmd *cobra.Command, configOverride string) ([]stri
 	defer closeProject(ctx)
 
 	issues, err := pipeline.ValidateConfigStrict(ctx)
-	scriptfs.TakeBlockedWrites()
 	if err != nil {
 		return nil, err
 	}

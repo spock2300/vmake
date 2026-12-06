@@ -63,7 +63,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 - 有效配置值：`pkg/pipeline` 是唯一实现，并按用途暴露显式投影——`PackageConfigValues`（构建值）、`DisplayPackageValues`（inspect/query 的声明选项投影，经 `Inspection` 的包视图 `PackageView.Values`/`PackageView.Platform` 携带）、`collectAllPkgOptions`（构建键材料）、`applyGlobalValues`（OnApply 值，含解析后的 toolchain/target 默认值）、`ProjectGlobalValues`（项目全局值）。cmd 渲染层只消费，不再推导。
 - 源物化：`repo.SourceManager.WouldMaterialize` 与 `SourceResult.Materialized` 和 `EnsureSource` 共用同一复用判定；请求值本身由 `pipeline.sourceRequestFor` 为 local SetGit / own-Git member 一次投影（横幅与 `EnsureSource` 消费同一值），远端循环也只构造一份 `SourceRequest` 供横幅与 fetch 共用。resolver 探测与 manifest restore 保留显式简化请求（`ResolveOnly`、仅 ref）。
 - 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`inspect`/`check-symbols`/`test` 复用同一构造器。
-- 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/subgraph/`pkg/pipeline` 边投影/命令层共用；`build.NewBuildGraph`（严格模式）与 `build.AuditBuildGraph`（无错审计模式，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
+- 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/subgraph/`pkg/pipeline` 边投影/命令层共用；`build.BuildTargetGraph`（单一入口：`Strict: true` 严格构建图、`Strict: false` 无错审计图，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用，见 ADR-0009）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
 - 阶段写模型：`Require` 直接设置 `Resolver`/`DepGraph`，`prepareBuild` 用返回值传递 needed/effective flags，`applyConfiguration` 把 `Configure` 结果字段拷回上下文；`RuntimeContext.Configuration()` 是读取时派生的视图（每次调用克隆容器 map/slice），不再维护快照，`Resolution`/`Preparation` 两个零生产读者的镜像类型已删除。`Configure` 在上下文浅拷贝上执行、成功才提交配置结果。
 - 检查命令会话：`cmd/vmake/inspect_session.go:openInspection` 统一根解析（`resolveProjectRoot`，无进程缓存）、只读作用域、`openProject`、`InspectWithOptions(FilterDeps)`、blocked-write 收集与 resolver 关闭；`quiet.ProbeScope` 统一 quiet/只读状态并恢复。inspect/query/query targets/check-symbols/deps graph|why|check 只保留输出 schema、诊断文案与错误映射。
 
@@ -247,7 +247,7 @@ CLI 子命令（只读 `scriptfs`，不触发编译、不改写 `.gitignore`）�
 - `GenerateConfigDefines()` — 启用配置宏定义自动生成
 - `ImportConfig(names...)` — 注册可导入的包名
 - `SyncConfigDefines(names...)` — 快捷方式：`GenerateConfigDefines` + `ImportConfig`
-- `SetDryRun(v bool)` — 设置为 dry-run 模式（查询/检查等只声明场景使用）；这些场景不物化源码，`inspect`/`query`/`test` 预检还会对包装的 `os` 写操作启用只读拦截，`OnBuild` 中的真实文件写入必须用 `p.DryRun()` 守卫（本地 SetGit 包工作树缺失时 `BuildDir()` 为空）。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合。
+- `OnBuild` 是纯声明阶段：只登记目标、编译/链接属性、依赖、延迟动作（`WriteBuildFile`/`GenerateFile`/`Generate`/`SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`。`inspect`/`query`/`check-symbols` 会真实运行 `OnBuild`，因此脚本不得在其中写文件或执行命令。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009）。
 
 **BuildEnv / BuildJob**（`pkg/build/job.go`）：
 ```
@@ -632,7 +632,7 @@ EntryConfig
 | 插件系统 | `pkg/plugin/` | 扩展插件管理、解释、加载 |
 | 构建脚本系统 | `pkg/buildscript/` | 扫描、解释、加载构建脚本 |
 | 依赖解析 | `pkg/resolver/` | 依赖图解析、拓扑排序 |
-| 构建系统 | `pkg/build/` | 编译、链接、调度、安装、统一图展开（`NewBuildGraph`/`AuditBuildGraph`） |
+| 构建系统 | `pkg/build/` | 编译、链接、调度、安装、统一图展开（`BuildTargetGraph`） |
 | 构建报告 | `pkg/buildreport/` | `vmake-build.json`/`vmake-test.json`（schemaVersion 2）与 GNU/脚本诊断提取 |
 | 包目录发现 | `pkg/catalog/` | 只读包目录检索与详情展示（`pkg search`/`pkg show`） |
 | 构建准备 prelude | `pkg/pipeline/prelude.go` | build/inspect 共享的 needed/chip/config/global flags 推导；deps 窄路径 `resolveNeeded` |

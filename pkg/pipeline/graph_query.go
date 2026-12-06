@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -254,11 +253,7 @@ func WhyTarget(ctx *RuntimeContext, g *UnifiedGraph, targetFull string, allPaths
 				}
 				globalVals = g.inspection.GlobalValues
 			}
-			scriptfs.TakeBlockedWrites()
 			buildCtx, declErr := DeclareTargets(ctx, pkgName, dirs, tc, globalVals)
-			if blocked := scriptfs.TakeBlockedWrites(); len(blocked) > 0 && declErr == nil {
-				declErr = fmt.Errorf("%s", blocked[0])
-			}
 			if declErr != nil {
 				message := fmt.Sprintf("cannot declare targets for %s: %v", pkgName, declErr)
 				g.Issues = append(g.Issues, GraphIssue{

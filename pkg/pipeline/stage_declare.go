@@ -96,7 +96,6 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 	}
 	flags, _ := packageGlobalFlagsFor(s.rc, node)
 	buildCtx, err := ActivatePackage(s.rc.ctx, name, *s.source.pkgDirs[name], bound.toolchain, bound.values, ActivationOptions{
-		Mode:        ActivationBuild,
 		SrcCodeDir:  s.source.srcCodeDirs[name],
 		GlobalFlags: flags,
 		Budget:      s.rc.budget,

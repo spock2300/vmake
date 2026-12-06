@@ -20,7 +20,6 @@ type Settings struct {
 	TargetTriple string
 	Toolchain    *toolchain.Toolchain
 	GlobalFlags  []string
-	DryRun       bool
 }
 
 func ConfigureArgs(s Settings, extra ...string) ([]string, error) {

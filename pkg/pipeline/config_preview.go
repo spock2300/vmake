@@ -5,13 +5,8 @@ import (
 
 	"github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/internal/scriptcall"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/config"
 )
-
-func EnterQuietReadOnlyScope(quietLog, quietExec bool) func() {
-	return quiet.ProbeScope(quietLog, quietExec)
-}
 
 func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Preview, bool) {
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
@@ -44,11 +39,8 @@ func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Pr
 		}()
 		defer scriptcall.Recover(&recErr)
 
-		restoreScope := EnterQuietReadOnlyScope(true, true)
-		defer func() {
-			_ = scriptfs.TakeBlockedWrites()
-			restoreScope()
-		}()
+		restoreScope := quiet.ProbeScope(true, true)
+		defer restoreScope()
 
 		restoreEager()
 		work := base
