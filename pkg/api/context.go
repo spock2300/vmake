@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -373,6 +374,7 @@ type BuildContext struct {
 	depPackageDirFunc    func(depRef string) string
 	dryRun               bool
 	kconfigs             map[string]*KConfigResult
+	warnings             []string
 }
 
 func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
@@ -401,6 +403,17 @@ func (ctx *BuildContext) SetDryRun(v bool) *BuildContext {
 
 func (ctx *BuildContext) DryRun() bool {
 	return ctx.dryRun
+}
+
+func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {
+	msg := format
+	if len(args) > 0 {
+		msg = fmt.Sprintf(format, args...)
+	}
+	if msg != "" {
+		ctx.warnings = append(ctx.warnings, msg)
+	}
+	return ctx
 }
 
 func (ctx *BuildContext) requirePkg(op string) *Package {

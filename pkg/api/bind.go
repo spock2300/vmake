@@ -414,6 +414,13 @@ func BindKConfigResult(ctx *BuildContext, name string, result *KConfigResult) {
 	ctx.kconfigs[name] = result
 }
 
+func BindBuildContextWarnings(ctx *BuildContext) []string {
+	if ctx == nil || len(ctx.warnings) == 0 {
+		return nil
+	}
+	return append([]string(nil), ctx.warnings...)
+}
+
 func BindKConfigRenderText(entry *KConfigEntry, values map[string]string, text string) RenderResult {
 	if entry == nil || entry.renderTextFn == nil {
 		return RenderResult{Text: text}
