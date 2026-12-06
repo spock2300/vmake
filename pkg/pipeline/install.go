@@ -126,6 +126,7 @@ func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageN
 		options = ctx.allOptions[name]
 	}
 	installCtx := api.NewInstallContext(name, values)
+	api.BindSetInstallPackage(installCtx, node.Pkg)
 	installCtx.SetOptions(maps.Clone(options))
 	installCtx.MergeGlobals(
 		visibleGlobalOptionsFor(node, options, ctx.globalOptions),

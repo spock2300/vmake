@@ -293,7 +293,10 @@ func TestCleanContextPackageDelegation(t *testing.T) {
 	pkg.SetSrcDir("/src/actual")
 	ctx := BindSetCleanPackage(NewCleanContext("app", nil), pkg)
 
-	if got := ctx.SourceDir(); got != "/src" {
+	if got := ctx.RecipeDir(); got != "/src" {
+		t.Errorf("RecipeDir = %q", got)
+	}
+	if got := ctx.SourceDir(); got != "/src/actual" {
 		t.Errorf("SourceDir = %q", got)
 	}
 	if got := ctx.BuildDir(); got != "/build" {

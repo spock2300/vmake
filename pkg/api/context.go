@@ -203,6 +203,27 @@ func (ctx *ConfigContext) ToolchainOption() *Option {
 		SetValues(ctx.Toolchains()...)
 }
 
+func (ctx *ConfigContext) RecipeDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.RecipeDir()
+}
+
+func (ctx *ConfigContext) ScriptModuleDir(modulePath string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModuleDir(modulePath)
+}
+
+func (ctx *ConfigContext) ScriptModulePackage(modulePath, relPkg string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
+}
+
 type DepOptionDefault struct {
 	Dep    string
 	Option string
@@ -212,6 +233,7 @@ type DepOptionDefault struct {
 type DepConfigContext struct {
 	ConfigAccessor
 	pkgBase
+	pkg          *Package
 	sourceDir    string
 	defaults     []DepOptionDefault
 	optionExists func(depPkg, option string) (bool, error)
@@ -228,13 +250,67 @@ func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, opti
 	return ctx
 }
 
+func (ctx *DepConfigContext) setPackage(pkg *Package) *DepConfigContext {
+	ctx.pkg = pkg
+	return ctx
+}
+
 func (ctx *DepConfigContext) setOptionExists(fn func(depPkg, option string) (bool, error)) *DepConfigContext {
 	ctx.optionExists = fn
 	return ctx
 }
 
-func (ctx *DepConfigContext) SourceDir() string {
+func (ctx *DepConfigContext) RecipeDir() string {
+	if ctx.pkg != nil {
+		if dir := ctx.pkg.RecipeDir(); dir != "" {
+			return dir
+		}
+	}
 	return ctx.sourceDir
+}
+
+func (ctx *DepConfigContext) SourceDir() string {
+	if ctx.pkg != nil {
+		if dir := ctx.pkg.SrcDir(); dir != "" {
+			return dir
+		}
+	}
+	return ctx.sourceDir
+}
+
+func (ctx *DepConfigContext) Toolchain() *toolchain.Toolchain {
+	if ctx.pkg == nil {
+		return nil
+	}
+	return ctx.pkg.tc
+}
+
+func (ctx *DepConfigContext) TargetOS() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetOS()
+}
+
+func (ctx *DepConfigContext) TargetTriple() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetTriple()
+}
+
+func (ctx *DepConfigContext) ScriptModuleDir(modulePath string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModuleDir(modulePath)
+}
+
+func (ctx *DepConfigContext) ScriptModulePackage(modulePath, relPkg string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
 }
 
 func (ctx *DepConfigContext) HasOption(depPkg, option string) bool {
@@ -321,6 +397,153 @@ func (ctx *BuildContext) KConfigResult(name string) (*KConfigResult, bool) {
 func (ctx *BuildContext) SetDryRun(v bool) *BuildContext {
 	ctx.dryRun = v
 	return ctx
+}
+
+func (ctx *BuildContext) DryRun() bool {
+	return ctx.dryRun
+}
+
+func (ctx *BuildContext) requirePkg(op string) *Package {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), op, "no package associated with context")
+	}
+	return ctx.pkg
+}
+
+func (ctx *BuildContext) RecipeDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.RecipeDir()
+}
+
+func (ctx *BuildContext) SourceDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.SrcDir()
+}
+
+func (ctx *BuildContext) BuildDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.BuildDir()
+}
+
+func (ctx *BuildContext) InstallDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.InstallDir()
+}
+
+func (ctx *BuildContext) Toolchain() *toolchain.Toolchain {
+	if ctx.pkg == nil {
+		return nil
+	}
+	return ctx.pkg.tc
+}
+
+func (ctx *BuildContext) TargetOS() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetOS()
+}
+
+func (ctx *BuildContext) TargetTriple() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetTriple()
+}
+
+func (ctx *BuildContext) CC() string       { return ctx.requirePkg("CC").CC() }
+func (ctx *BuildContext) CXX() string      { return ctx.requirePkg("CXX").CXX() }
+func (ctx *BuildContext) AR() string       { return ctx.requirePkg("AR").AR() }
+func (ctx *BuildContext) Prefix() string   { return ctx.requirePkg("Prefix").Prefix() }
+func (ctx *BuildContext) ObjCopy() string  { return ctx.requirePkg("ObjCopy").ObjCopy() }
+func (ctx *BuildContext) Size() string     { return ctx.requirePkg("Size").Size() }
+func (ctx *BuildContext) ObjDump() string  { return ctx.requirePkg("ObjDump").ObjDump() }
+func (ctx *BuildContext) NM() string       { return ctx.requirePkg("NM").NM() }
+func (ctx *BuildContext) CFlags() string   { return ctx.requirePkg("CFlags").CFlags() }
+func (ctx *BuildContext) CXXFlags() string { return ctx.requirePkg("CXXFlags").CXXFlags() }
+func (ctx *BuildContext) LDFlags() string  { return ctx.requirePkg("LDFlags").LDFlags() }
+
+func (ctx *BuildContext) GlobalCFlags() []string   { return ctx.requirePkg("GlobalCFlags").GlobalCFlags() }
+func (ctx *BuildContext) GlobalCxxFlags() []string { return ctx.requirePkg("GlobalCxxFlags").GlobalCxxFlags() }
+func (ctx *BuildContext) GlobalLdFlags() []string  { return ctx.requirePkg("GlobalLdFlags").GlobalLdFlags() }
+func (ctx *BuildContext) GlobalLinks() []string    { return ctx.requirePkg("GlobalLinks").GlobalLinks() }
+
+func (ctx *BuildContext) MergedCFlags(extra ...string) string {
+	return ctx.requirePkg("MergedCFlags").MergedCFlags(extra...)
+}
+func (ctx *BuildContext) MergedCxxFlags(extra ...string) string {
+	return ctx.requirePkg("MergedCxxFlags").MergedCxxFlags(extra...)
+}
+func (ctx *BuildContext) MergedLdFlags(extra ...string) string {
+	return ctx.requirePkg("MergedLdFlags").MergedLdFlags(extra...)
+}
+
+func (ctx *BuildContext) Env() map[string]string {
+	return ctx.requirePkg("Env").Env()
+}
+func (ctx *BuildContext) Run(name string, args ...string) {
+	ctx.requirePkg("Run").Run(name, args...)
+}
+func (ctx *BuildContext) RunIn(dir, name string, args ...string) {
+	ctx.requirePkg("RunIn").RunIn(dir, name, args...)
+}
+func (ctx *BuildContext) RunEnv(env map[string]string, name string, args ...string) error {
+	return ctx.requirePkg("RunEnv").RunEnv(env, name, args...)
+}
+func (ctx *BuildContext) Make(args ...string) error {
+	return ctx.requirePkg("Make").Make(args...)
+}
+func (ctx *BuildContext) Configure(extraArgs ...string) error {
+	return ctx.requirePkg("Configure").Configure(extraArgs...)
+}
+func (ctx *BuildContext) EnsureConfig(srcDir string) bool {
+	return ctx.requirePkg("EnsureConfig").EnsureConfig(srcDir)
+}
+
+func (ctx *BuildContext) SetCMakeBuildDir(dir string) *BuildContext {
+	ctx.requirePkg("SetCMakeBuildDir").SetCMakeBuildDir(dir)
+	return ctx
+}
+func (ctx *BuildContext) SetCMakeInstallDir(dir string) *BuildContext {
+	ctx.requirePkg("SetCMakeInstallDir").SetCMakeInstallDir(dir)
+	return ctx
+}
+func (ctx *BuildContext) SetCMakeBuildType(config string) *BuildContext {
+	ctx.requirePkg("SetCMakeBuildType").SetCMakeBuildType(config)
+	return ctx
+}
+func (ctx *BuildContext) CMakeBuildDir() string {
+	return ctx.requirePkg("CMakeBuildDir").CMakeBuildDir()
+}
+func (ctx *BuildContext) CMakeInstallDir() string {
+	return ctx.requirePkg("CMakeInstallDir").CMakeInstallDir()
+}
+func (ctx *BuildContext) CMakeGlobalFlagsArgs() []string {
+	return ctx.requirePkg("CMakeGlobalFlagsArgs").CMakeGlobalFlagsArgs()
+}
+func (ctx *BuildContext) CMakeConfigure(extraArgs ...string) {
+	ctx.requirePkg("CMakeConfigure").CMakeConfigure(extraArgs...)
+}
+func (ctx *BuildContext) CMakeBuild(extraArgs ...string) {
+	ctx.requirePkg("CMakeBuild").CMakeBuild(extraArgs...)
+}
+func (ctx *BuildContext) CMakeInstall(extraArgs ...string) {
+	ctx.requirePkg("CMakeInstall").CMakeInstall(extraArgs...)
+}
+
+func (ctx *BuildContext) ScriptModuleDir(modulePath string) string {
+	return ctx.requirePkg("ScriptModuleDir").ScriptModuleDir(modulePath)
+}
+func (ctx *BuildContext) ScriptModulePackage(modulePath, relPkg string) string {
+	return ctx.requirePkg("ScriptModulePackage").ScriptModulePackage(modulePath, relPkg)
 }
 
 func (ctx *BuildContext) setPackage(pkg *Package) *BuildContext {
@@ -509,6 +732,7 @@ type InstallContext struct {
 	ConfigAccessor
 	*InstallItemHolder
 	pkgBase
+	pkg       *Package
 	prefix    string
 	prefixSet bool
 }
@@ -524,6 +748,11 @@ func NewInstallContext(pkgName string, cfgVals map[string]any) *InstallContext {
 	return ctx
 }
 
+func (ctx *InstallContext) setPackage(pkg *Package) *InstallContext {
+	ctx.pkg = pkg
+	return ctx
+}
+
 func (ctx *InstallContext) Prefix() string  { return ctx.prefix }
 func (ctx *InstallContext) PrefixSet() bool { return ctx.prefixSet }
 
@@ -531,6 +760,69 @@ func (ctx *InstallContext) SetPrefix(prefix string) *InstallContext {
 	ctx.prefix = prefix
 	ctx.prefixSet = true
 	return ctx
+}
+
+func (ctx *InstallContext) RecipeDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.RecipeDir()
+}
+
+func (ctx *InstallContext) SourceDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.SrcDir()
+}
+
+func (ctx *InstallContext) BuildDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.BuildDir()
+}
+
+func (ctx *InstallContext) InstallDir() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.InstallDir()
+}
+
+func (ctx *InstallContext) Toolchain() *toolchain.Toolchain {
+	if ctx.pkg == nil {
+		return nil
+	}
+	return ctx.pkg.tc
+}
+
+func (ctx *InstallContext) TargetOS() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetOS()
+}
+
+func (ctx *InstallContext) TargetTriple() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetTriple()
+}
+
+func (ctx *InstallContext) ScriptModuleDir(modulePath string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModuleDir(modulePath)
+}
+
+func (ctx *InstallContext) ScriptModulePackage(modulePath, relPkg string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
 }
 
 type CleanContext struct {
@@ -554,9 +846,46 @@ func (ctx *CleanContext) setPackage(pkg *Package) *CleanContext {
 	return ctx
 }
 
-func (ctx *CleanContext) SourceDir() string { return ctx.pkg.SourceDir() }
-func (ctx *CleanContext) BuildDir() string  { return ctx.pkg.BuildDir() }
-func (ctx *CleanContext) SrcDir() string    { return ctx.pkg.SrcDir() }
+func (ctx *CleanContext) RecipeDir() string  { return ctx.pkg.RecipeDir() }
+func (ctx *CleanContext) SourceDir() string  { return ctx.pkg.SrcDir() }
+func (ctx *CleanContext) BuildDir() string   { return ctx.pkg.BuildDir() }
+func (ctx *CleanContext) InstallDir() string { return ctx.pkg.InstallDir() }
+func (ctx *CleanContext) SrcDir() string     { return ctx.pkg.SrcDir() }
+
+func (ctx *CleanContext) Toolchain() *toolchain.Toolchain {
+	if ctx.pkg == nil {
+		return nil
+	}
+	return ctx.pkg.tc
+}
+
+func (ctx *CleanContext) TargetOS() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetOS()
+}
+
+func (ctx *CleanContext) TargetTriple() string {
+	if ctx.pkg == nil {
+		return ""
+	}
+	return ctx.pkg.TargetTriple()
+}
+
+func (ctx *CleanContext) ScriptModuleDir(modulePath string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModuleDir(modulePath)
+}
+
+func (ctx *CleanContext) ScriptModulePackage(modulePath, relPkg string) string {
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
+	}
+	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
+}
 
 func (ctx *CleanContext) Run(name string, args ...string) {
 	ctx.pkg.Run(name, args...)

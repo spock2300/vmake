@@ -156,6 +156,14 @@ func BindSetCleanPackage(ctx *CleanContext, pkg *Package) *CleanContext {
 	return ctx.setPackage(pkg)
 }
 
+func BindSetInstallPackage(ctx *InstallContext, pkg *Package) *InstallContext {
+	return ctx.setPackage(pkg)
+}
+
+func BindSetDepConfigPackage(ctx *DepConfigContext, pkg *Package) *DepConfigContext {
+	return ctx.setPackage(pkg)
+}
+
 func BindBuildContextExecutedHelperStages(ctx *BuildContext) int {
 	return ctx.hostExecutedHelperStages()
 }

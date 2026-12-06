@@ -648,6 +648,13 @@ func (p *Package) ImportConfigs() []string                  { return p.importCon
 
 func (p *Package) ScriptDir() string { return p.scriptDir }
 
+func (p *Package) RecipeDir() string {
+	if p.scriptDir != "" {
+		return p.scriptDir
+	}
+	return p.dirs.SourceDir
+}
+
 func (p *Package) ScriptModuleDir(modulePath string) string {
 	mod, ok := p.lookupScriptModule(modulePath)
 	if !ok || mod.dir == "" {

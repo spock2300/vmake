@@ -285,6 +285,7 @@ func applyNodeConfigureDeps(
 		return targetPkg, targetOpts, nil
 	}
 	depCtx := api.NewDepConfigContext(name, srcDir, vals, opts)
+	api.BindSetDepConfigPackage(depCtx, node.Pkg)
 	api.BindSetConfigLookup(&depCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
 	api.BindSetOptionExists(depCtx, func(depPkg, option string) (bool, error) {
 		targetPkg, targetOpts, err := resolveTarget(depPkg)
