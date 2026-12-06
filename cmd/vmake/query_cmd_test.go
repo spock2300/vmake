@@ -16,8 +16,8 @@ func TestQueryCMakeTargetDirectories(t *testing.T) {
 		setters string
 	}{
 		{"default", ""},
-		{"relative", `p.SetCMakeBuildDir("cmake objects").SetCMakeInstallDir("cmake stage")`},
-		{"absolute", `p.SetCMakeBuildDir(filepath.Join(p.SourceDir(), "cmake objects")).SetCMakeInstallDir(filepath.Join(p.SourceDir(), "cmake stage"))`},
+		{"relative", `ctx.SetCMakeBuildDir("cmake objects").SetCMakeInstallDir("cmake stage")`},
+		{"absolute", `ctx.SetCMakeBuildDir(filepath.Join(ctx.RecipeDir(), "cmake objects")).SetCMakeInstallDir(filepath.Join(ctx.RecipeDir(), "cmake stage"))`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -43,16 +43,16 @@ import (
 func Main(p *api.Package) {
     p.OnBuild(func(ctx *api.BuildContext) {
         __SETTERS__
-        include, err := filepath.Rel(p.SourceDir(), filepath.Join(p.CMakeInstallDir(), "include"))
+        include, err := filepath.Rel(ctx.RecipeDir(), filepath.Join(ctx.CMakeInstallDir(), "include"))
         if err != nil { panic(err) }
-        if !filepath.IsAbs(p.CMakeBuildDir()) || !filepath.IsAbs(p.BuildDir()) {
+        if !filepath.IsAbs(ctx.CMakeBuildDir()) || !filepath.IsAbs(ctx.BuildDir()) {
             panic("missing absolute build directory")
         }
         ctx.Target("cmake_build").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-            return os.WriteFile(filepath.Join(pkg.SourceDir(), "unexpected-build"), []byte("executed"), 0644)
+            return os.WriteFile(filepath.Join(ctx.RecipeDir(), "unexpected-build"), []byte("executed"), 0644)
         })
         ctx.Target("libc").SetKind(api.TargetStatic).AddPublicIncludes(include).
-            SetPrebuilt(filepath.Join(p.CMakeInstallDir(), "lib", "libc.a")).AddDeps("cmake_build")
+            SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib", "libc.a")).AddDeps("cmake_build")
     })
 }
 `, "__SETTERS__", test.setters))
@@ -167,10 +167,10 @@ func Main(p *api.Package) {
         p.AddVersion("1.0.0", "v1.0.0")
     })
     p.OnBuild(func(ctx *api.BuildContext) {
-        if p.BuildDir() == "" {
+        if ctx.BuildDir() == "" {
             return
         }
-        if _, err := os.ReadFile(filepath.Join(p.SourceDir(), "src", "lib.c")); err != nil {
+        if _, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "src", "lib.c")); err != nil {
             panic(err)
         }
         ctx.Target("lib").SetKind(api.TargetStatic)
@@ -393,10 +393,10 @@ func Main(p *api.Package) {
         p.AddVersion("1.0.0", "v1.0.0")
     })
     p.OnBuild(func(ctx *api.BuildContext) {
-        if p.BuildDir() == "" {
+        if ctx.BuildDir() == "" {
             return
         }
-        if _, err := os.ReadFile(filepath.Join(p.SourceDir(), "src", "lib.c")); err != nil {
+        if _, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "src", "lib.c")); err != nil {
             panic(err)
         }
         ctx.Target("lib").SetKind(api.TargetStatic).AddFiles("src/*.c")

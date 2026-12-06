@@ -22,7 +22,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath("boot.bin")
+		out := ctx.BuildPath("boot.bin")
 		ctx.Target("boot").
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
@@ -174,7 +174,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		_ = ctx.TargetOutput("@ub://c_b:b")
-		ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(p.BuildPath("a.out"))
+		ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("a.out"))
 	})
 }
 `,
@@ -183,7 +183,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		_ = ctx.TargetOutput("@ua://c_a:a")
-		ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(p.BuildPath("b.out"))
+		ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("b.out"))
 	})
 }
 `,

@@ -2054,7 +2054,7 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath(api.HostExeName("packer"))
+		out := ctx.BuildPath(api.HostExeName("packer"))
 		ctx.Target("packer").
 			SetKind(api.TargetVoid).
 			AddNamedOutput("exe", out)
@@ -2079,8 +2079,8 @@ func Main(p *api.Package) {
 			AddFiles("src/main.c").
 			AddDeps("acme/dualmod/core:core")
 
-		pkgOut := p.BuildPath("out", "fw.pkg")
-		metaOut := p.BuildPath("out", "fw.meta")
+		pkgOut := ctx.BuildPath("out", "fw.pkg")
+		metaOut := ctx.BuildPath("out", "fw.meta")
 		pack := ctx.Target("pack").
 			SetKind(api.TargetVoid).
 			SetInstall(true).

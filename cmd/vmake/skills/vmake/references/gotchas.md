@@ -4,9 +4,9 @@
 
 vmake resolves the selected toolchain's tools for every command it runs. A `PATH` directory containing `gcc`/`g++` (Linux) or `cc`/`c++` (macOS) does change which binary the built-in `host` toolchain finds, but `PATH` does not select a differently named cross compiler, and setting `CC`/`CXX`/`AR`/`LD` in the shell or in `build.go` has no effect on selection. An extension toolchain resolves relative names only under `<InstallPath>/bin` when `InstallPath` is set. A manifest with no `installations` map falls back to `PATH`; a manifest with `installations` but no current-host entry is rejected; a current-host entry whose archive is not installed yet has no `InstallPath` in `show`/`doctor` (a build installs it).
 
-Use `vmake toolchain show <name>` to see the resolved absolute paths. Inside `build.go`, `p.Env()["CC"]` is the absolute path while `p.CC()` is the configured name; pass `p.Env()` to manual build commands and prefer `p.CMakeConfigure()`/`p.Make()`. If the compiler is outside PATH, declare it in a `toolchain.json` and select it with `--toolchain` or `vmake config --set toolchain=<name>`. See [toolchains.md](toolchains.md).
+Use `vmake toolchain show <name>` to see the resolved absolute paths. Inside `build.go`, `ctx.Env()["CC"]` is the absolute path while `ctx.CC()` is the configured name; pass `ctx.Env()` to manual build commands and prefer `ctx.CMakeConfigure()`/`ctx.Make()`. If the compiler is outside PATH, declare it in a `toolchain.json` and select it with `--toolchain` or `vmake config --set toolchain=<name>`. See [toolchains.md](toolchains.md).
 
-This rule covers vmake's own commands. A command you run yourself (`nm`, `objcopy`, `addr2line`) or a host test script is different: it may need the toolchain on PATH. Use the absolute paths from `p.Env()` or prepend the toolchain directory only for that command.
+This rule covers vmake's own commands. A command you run yourself (`nm`, `objcopy`, `addr2line`) or a host test script is different: it may need the toolchain on PATH. Use the absolute paths from `ctx.Env()` or prepend the toolchain directory only for that command.
 
 ## Static Library Deps with Symbols Not Referenced by Your Code
 
@@ -32,7 +32,7 @@ ctx.Option("mcu").SetType(api.OptionChoice).SetDefault("stm32f405").
 
 Global flags registered via `AddGlobalCFlags/CxxFlags/LdFlags/Links/Defines` are **buffered per package**; only needed packages' buffers are aggregated into the invocation's global flags and applied by the scheduler via `SetGlobalFlags`, so flags from pruned packages never leak. The toolchain manager holds only toolchain/extension globals. Global flag changes also change the BuildKey (via the global-flags hash), so every package's `BuildDir` rotates when global flags change. When only consumers of a specific target need defines, flags, or links, prefer `AddPublicDefines` / `AddPublicCFlags` / `AddPublicCxxFlags` / `AddPublicLdFlags` / `AddPublicLinks` on that target instead of global flags.
 
-`p.GlobalCFlags()` and generated `-D` flags are compiler inputs, not an option API. Do not scan them to infer another package's option; in `OnBuild` read the owner's resolved value directly with `ctx.Bool("//owner:option")` / `ctx.String` / `ctx.Int` / `ctx.When` / `ctx.If` / `ctx.Select`. Cross-package reads are available only in `OnBuild` and `OnConfigureDeps` (`OnConfig`, `OnRequire`, `OnInstall`, and `OnClean` reject them), require canonical package IDs (`<pkg>:<option>`), and a package-qualified global option resolves the owner's effective value including its `entries` override. They are also not part of a `TargetVoid` incremental signature: if a `SetBuildFunc` reads a cross-package option, declare the decision in `AddInputs`/`AddOutputs` or expect the callback to be skipped when only that option changes.
+`ctx.GlobalCFlags()` and generated `-D` flags are compiler inputs, not an option API. Do not scan them to infer another package's option; in `OnBuild` read the owner's resolved value directly with `ctx.Bool("//owner:option")` / `ctx.String` / `ctx.Int` / `ctx.When` / `ctx.If` / `ctx.Select`. Cross-package reads are available only in `OnBuild` and `OnConfigureDeps` (`OnConfig`, `OnRequire`, `OnInstall`, and `OnClean` reject them), require canonical package IDs (`<pkg>:<option>`), and a package-qualified global option resolves the owner's effective value including its `entries` override. They are also not part of a `TargetVoid` incremental signature: if a `SetBuildFunc` reads a cross-package option, declare the decision in `AddInputs`/`AddOutputs` or expect the callback to be skipped when only that option changes.
 
 Two discovery-era rules still matter:
 
@@ -54,19 +54,19 @@ ctx.Option("optimization").
 
 ## Patching Source Before Build
 
-Registry packages sometimes need source modifications before building (e.g., enabling a `#define` in a config header). Since `SrcDir()` points to the downloaded source, you can patch files inside `SetBuildFunc` using Go's standard `os` and `strings` packages. Note: the script wrapper covers `os.Open`/`OpenFile`/`Create`/`ReadFile`/`WriteFile`/`Stat`/`Lstat`/`Mkdir`/`MkdirAll`/`MkdirTemp`/`Remove`/`RemoveAll`/`Rename`/`ReadDir`/`Symlink`/`Getwd`/`TempDir`/`CreateTemp`, plus `exec.Command` and `filepath.Walk`/`WalkDir`, and resolves relative paths against the package's `SourceDir()` once it is bound (the build.go's directory before that); unwrapped APIs such as `os.Readlink` and `exec.CommandContext` follow the process cwd (during `OnBuild`/`OnInstall`/`OnClean` that is `SourceDir()`; during `OnConfig` it is the loaded build.go directory — the registry wrapper checkout for registry packages; a `TargetVoid` `SetBuildFunc` runs later and sees the original process cwd), and `os.Chdir` is rejected. Build source paths from `p.SrcDir()`. Raw writes persist in the shared working tree and are not part of the BuildKey. A local `SetGit` patch-only change is restored and re-applied but also does not rotate the key; changed source content still invalidates compile actions. Remote patch content is part of the remote key. Prefer `AddPatches` for reproducible changes:
+Registry packages sometimes need source modifications before building (e.g., enabling a `#define` in a config header). Since `ctx.SourceDir()` points to the downloaded source, you can patch files inside `SetBuildFunc` using Go's standard `os` and `strings` packages. Note: the script wrapper covers `os.Open`/`OpenFile`/`Create`/`ReadFile`/`WriteFile`/`Stat`/`Lstat`/`Mkdir`/`MkdirAll`/`MkdirTemp`/`Remove`/`RemoveAll`/`Rename`/`ReadDir`/`Symlink`/`Getwd`/`TempDir`/`CreateTemp`, plus `exec.Command` and `filepath.Walk`/`WalkDir`, and resolves relative paths against the package's `RecipeDir()` once it is bound (the build.go's directory before that); unwrapped APIs such as `os.Readlink` and `exec.CommandContext` follow the process cwd (during `OnBuild`/`OnInstall`/`OnClean` that is `RecipeDir()`; during `OnConfig` it is the loaded build.go directory — the registry wrapper checkout for registry packages; a `TargetVoid` `SetBuildFunc` runs later and sees the original process cwd), and `os.Chdir` is rejected. Build source paths from `ctx.SourceDir()`. Raw writes persist in the shared working tree and are not part of the BuildKey. A local `SetGit` patch-only change is restored and re-applied but also does not rotate the key; changed source content still invalidates compile actions. Remote patch content is part of the remote key. Prefer `AddPatches` for reproducible changes:
 
 ```go
 SetBuildFunc(func(p *api.Package) error {
-    configPath := filepath.Join(p.SrcDir(), "include", "config.h")
+    configPath := filepath.Join(ctx.SourceDir(), "include", "config.h")
     raw, _ := os.ReadFile(configPath)
     raw = []byte(strings.Replace(string(raw),
         "//#define MY_FEATURE\n",
         "#define MY_FEATURE\n", 1))
     os.WriteFile(configPath, raw, 0644)
-    p.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF")
-    p.CMakeBuild()
-    p.CMakeInstall()
+    ctx.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF")
+    ctx.CMakeBuild()
+    ctx.CMakeInstall()
     return nil
 })
 ```

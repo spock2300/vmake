@@ -24,7 +24,7 @@ func Main(p *api.Package) {
     p.AddRequires("//tools")
 
     p.OnBuild(func(ctx *api.BuildContext) {
-        genHeader := p.BuildPath("output", "generated.h")
+        genHeader := ctx.BuildPath("output", "generated.h")
         gen := ctx.Target("gen").
             SetKind(api.TargetVoid).
             AddOutputs(genHeader).
@@ -32,7 +32,7 @@ func Main(p *api.Package) {
                 if err := os.MkdirAll(filepath.Dir(genHeader), 0755); err != nil {
                     return err
                 }
-                return p.Run(ctx.TargetOutput("//tools:codegen"), genHeader)
+                return ctx.Run(ctx.TargetOutput("//tools:codegen"), genHeader)
             })
         gen.UseTargetOutput("//tools:codegen")
 
@@ -40,7 +40,7 @@ func Main(p *api.Package) {
             SetKind(api.TargetBinary).
             AddFiles("src/*.c").
             AddDeps("gen").
-            AddCFlags(fmt.Sprintf("-I%s", filepath.ToSlash(p.BuildPath())))
+            AddCFlags(fmt.Sprintf("-I%s", filepath.ToSlash(ctx.BuildPath())))
     })
 }
 ```

@@ -27,7 +27,7 @@ func Main(p *api.Package) {
         ctx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
     })
     p.OnBuild(func(ctx *api.BuildContext) {
-        ctx.Target("app_" + p.TargetOS()).SetKind(api.TargetBinary).AddFiles("main.c")
+        ctx.Target("app_" + ctx.TargetOS()).SetKind(api.TargetBinary).AddFiles("main.c")
     })
 }
 `)

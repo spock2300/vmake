@@ -30,21 +30,21 @@ Wrap pre-compiled `.a`/`.so`/`.dll` artifacts (or CMake/Make install outputs) wi
 
 ```go
 ctx.Target("z").SetKind(api.TargetStatic).
-    SetPrebuilt(filepath.Join(p.CMakeInstallDir(), "lib/libz.a")).
-    AddPublicIncludes(filepath.Join(p.CMakeInstallDir(), "include")).
+    SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib/libz.a")).
+    AddPublicIncludes(filepath.Join(ctx.CMakeInstallDir(), "include")).
     AddPublicLinks("m")
 ```
 
-For third-party CMake/Make libraries, use the high-level helpers inside a `TargetVoid` `SetBuildFunc`:
+For third-party CMake/Make libraries, use the high-level helpers inside a `TargetVoid` `SetBuildFunc` (closing over `ctx`):
 
 ```go
-p.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF") // Fingerprinted in <CMakeBuildDir>/.vmake_configure.json
-p.CMakeBuild()
-p.CMakeInstall()
+ctx.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF") // Fingerprinted in <CMakeBuildDir>/.vmake_configure.json
+ctx.CMakeBuild()
+ctx.CMakeInstall()
 ```
 
 - `CMakeConfigure` fingerprints its inputs in `<CMakeBuildDir>/.vmake_configure.json` and skips an unchanged configure; new files matched only by `file(GLOB)` do not invalidate it unless `CONFIGURE_DEPENDS` is used or the build tree is cleaned.
-- For in-source Makefiles, pass an absolute forward-slash path: `p.Make("-C", filepath.ToSlash(p.SrcDir()), "all")`.
+- For in-source Makefiles, pass an absolute forward-slash path: `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), "all")`.
 
 ## Symbol Management
 
@@ -81,12 +81,12 @@ vmake config --set toolchain=arm-gcc --set target_os=none --set target_triple=ar
 vmake build
 ```
 
-`target_os`/`target_triple` are project-declared global options, not built-in like `optimization`/`debug_info`/`assertions`/`toolchain`; `--set` fails unless the project declares them in `OnConfig` (chip profile and toolchain defaults still fill unset values). Inspect `p.TargetOS()` and `p.TargetTriple()` in `OnBuild`.
+`target_os`/`target_triple` are project-declared global options, not built-in like `optimization`/`debug_info`/`assertions`/`toolchain`; `--set` fails unless the project declares them in `OnConfig` (chip profile and toolchain defaults still fill unset values). Inspect `ctx.TargetOS()` and `ctx.TargetTriple()` in `OnBuild`.
 
 Embedded post-link and codegen helpers:
 
 ```go
-t.SetLinkerScript("stm32f4.ld").                // Or UseDependencyLinkerScript() + p.SetProvidedLinkerScript(...)
+t.SetLinkerScript("stm32f4.ld").                // Or UseDependencyLinkerScript() + ctx.SetProvidedLinkerScript(...)
     AddPostLinkHex().                           // objcopy -O ihex {output} {output}.hex
     AddPostLinkBin().                           // objcopy -O binary {output} {output}.bin
     AddPostLinkSize().                          // size {output}
@@ -95,9 +95,9 @@ t.SetLinkerScript("stm32f4.ld").                // Or UseDependencyLinkerScript(
     AddPostLink("objcopy", "-O", "binary", "{output}", "{output}.signed")
 ```
 
-- **Declarative codegen**: Use `p.WriteBuildFile(rel, content)`, `p.GenerateFile(rel, fn)`, or `p.Generate(fn)` in `OnBuild` (or `t.AddBinHeader("fw.bin")`) to generate headers/sources into `BuildDir()` with dry-run safety.
+- **Declarative codegen**: Use `ctx.WriteBuildFile(rel, content)`, `ctx.GenerateFile(rel, fn)`, or `ctx.Generate(fn)` in `OnBuild` (or `t.AddBinHeader("fw.bin")`) to generate headers/sources into `ctx.BuildDir()` with dry-run safety.
 - **Multi-unit builds**: Declare a top-level `"units"` map in `configs/<name>.json` (version `"1"`, forbidding top-level `root`/`roots`/`global`/`entries`) to build 1..N isolated images (e.g. `-Os` bootloader + `-O2` app) sharing one lockfile, source workspace, and build session. Each unit is self-contained; cross-unit reuse goes explicitly through file-level `extends` (same-kind) and unit-level `units.<name>.extends` (targeting a single-unit config), with explicit JSON `null` clearing and `units.<name>: null` removal. Wire upstream artifacts into downstream units via `t.UseTargetOutput("@<unit>:<pkg>:<target>", name...)` or `ctx.TargetOutput("@<unit>:<pkg>:<target>", name...)` (artifact-only; `AddDeps` rejects `@<unit>:`). Control per-unit installation with `units.<name>.install` (default `true`), mutate leaf unit options with `vmake config --set @<unit>:[pkg:]opt=val` (explicit `@<unit>:` required), override ephemeral run options with `-s [@<unit>:][pkg:]opt=val` (unprefixed broadcasts to all active units), and filter closures with repeatable `--unit <name>` (non-expanding on `clean --unit`).
-- **KConfig presets (Linux kernel / U-Boot / BusyBox)**: Declare `ctx.KConfig("u-boot").AddPreset("rk3568_defconfig").SetDefaultPreset("rk3568_defconfig")` in `OnConfig`, then call `pkg.EnsureConfig(pkg.SrcDir())` inside the `TargetVoid` `SetBuildFunc` before `pkg.Make(...)`.
+- **KConfig presets (Linux kernel / U-Boot / BusyBox)**: Declare `ctx.KConfig("u-boot").AddPreset("rk3568_defconfig").SetDefaultPreset("rk3568_defconfig")` in `OnConfig`, then call `ctx.EnsureConfig(ctx.SourceDir())` inside the `TargetVoid` `SetBuildFunc` before `ctx.Make(...)`.
 
 ## Host Packages
 
@@ -123,5 +123,5 @@ To share pure-Go helper packages across containers (interpreted by yaegi, no `go
 - **Provider `vmake.json`**: declare `script.module`, optional `script.root` (default `"."`), and an exact package whitelist in `script.exports` (e.g. `["buildlib/pack"]` or `["."]`; omitted/empty means private).
 - **Consumer `vmake.json`**: list allowed direct external containers in `script.imports` (must also appear in `modules`) and import helpers using the provider's `script.module` path.
 - **Boundary & lockfile**: VMake statically checks every import edge before evaluation (`script.exports`, Go `internal/` visibility, host `//go:build` filtering, `repo:<name>` trust) and mounts only authorized files in `moduleFS`. Imported external containers — including pure-helper containers without any `build.go` — are tracked in `vmake.lock` v2, `vmake pkg link`, `install/manifest.json`, `vmake deps why <container>`, and `vmake inspect` (`containers[].scriptModule` and `usages`).
-- **Assets & canonical IDs**: use `p.ScriptModuleDir(modulePath)` for static assets inside a helper's container and `p.ScriptModulePackage(modulePath, relPkg)` for canonical package IDs (`"//<rel>"` locally or `"<container>/<rel>"` externally). Both work in `OnRequire` and all later phases, including dry-run.
+- **Assets & canonical IDs**: use `ctx.ScriptModuleDir(modulePath)` for static assets inside a helper's container and `ctx.ScriptModulePackage(modulePath, relPkg)` for canonical package IDs (`"//<rel>"` locally or `"<container>/<rel>"` externally). Both work across execution contexts, including dry-run.
 - **Incremental `TargetVoid` invalidation**: editing `build.go` or an imported helper does not rotate `BuildDir`; incremental `TargetVoid` actions record a comment-stripped AST `ScriptDigest` (`vmake build --explain` reports `build script or imported helper changed` for logic edits and `action inputs changed` for `AddActionInput` changes; comment-only edits stay `up-to-date`).

@@ -86,8 +86,8 @@ func Main(p *api.Package) {
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("calc").SetKind(api.TargetStatic).
-			AddFiles(filepath.Join(p.SrcDir(), "calc.c")).
-			AddPublicIncludes(p.SrcDir()).
+			AddFiles(filepath.Join(ctx.SourceDir(), "calc.c")).
+			AddPublicIncludes(ctx.SourceDir()).
 			AddDefines(fmt.Sprintf("CALC_FACTOR=%%d", ctx.Int("factor")))
 	})
 }

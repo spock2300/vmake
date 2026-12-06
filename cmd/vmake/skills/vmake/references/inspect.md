@@ -19,7 +19,7 @@ reported once at the top level in `globalCFlags`/`globalCxxFlags`/
 `globalLdFlags`/`globalLinks`/`globalDefines`. Inspect also warns about needed
 packages whose source tree is not on disk; the missing-source check itself does
 not fetch or materialize it, but native remote resolution may materialize a
-tree. `DeclareTargets` does not populate `p.GlobalCFlags()`/`p.GlobalCxxFlags()`
+tree. `DeclareTargets` does not populate `ctx.GlobalCFlags()`/`ctx.GlobalCxxFlags()`
 during dry-run, but cross-package option reads (`ctx.Bool("//pkg:option")`) do
 resolve from the config stage; target kinds and files therefore reflect the
 configured options. It reports the install plan declared by `OnBuild` without
@@ -133,9 +133,9 @@ files in place. Any dry-run `OnBuild` write attempt fails that package's target
 declaration: its targets are omitted and it gets a `VMAKE_W_TARGET_DECLARE`
 warning carrying the read-only message. This also applies when the callback
 ignores the returned error (`_ = os.WriteFile(...)`); inspect records the attempt
-and treats it as a declaration failure. Prefer declarative `WriteBuildFile`,
-`GenerateFile`, `Generate`, and `BuildPath` in `OnBuild`, or guard procedural
-writes on `p.DryRun()`. The guard covers the wrapped symbols only.
+and treats it as a declaration failure. Prefer declarative `ctx.WriteBuildFile`,
+`ctx.GenerateFile`, `ctx.Generate`, and `ctx.BuildPath` in `OnBuild`, or guard procedural
+writes on `ctx.DryRun()`. The guard covers the wrapped symbols only.
 
 ## `data` fields
 

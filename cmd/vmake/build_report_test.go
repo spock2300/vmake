@@ -1550,10 +1550,10 @@ func Main(p *api.Package) {
 			SetInstall(true).
 			SetBuildFunc(func(p *api.Package) error {
 				// Parent directory $builddir/bundle must be auto-created.
-				if err := os.WriteFile(filepath.Join(p.BuildDir(), "bundle", "fw.bin"), []byte("bin:"+tag), 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(ctx.BuildDir(), "bundle", "fw.bin"), []byte("bin:"+tag), 0644); err != nil {
 					return err
 				}
-				return os.WriteFile(filepath.Join(p.BuildDir(), "bundle", "fw.meta"), []byte("meta:"+tag), 0644)
+				return os.WriteFile(filepath.Join(ctx.BuildDir(), "bundle", "fw.meta"), []byte("meta:"+tag), 0644)
 			})
 		_ = pack
 
@@ -1564,7 +1564,7 @@ func Main(p *api.Package) {
 			SetInstallDir("images").
 			SetInstall(true).
 			SetBuildFunc(func(p *api.Package) error {
-				return os.WriteFile(filepath.Join(p.BuildDir(), "sub", "extra.bin"), []byte("extra"), 0644)
+				return os.WriteFile(filepath.Join(ctx.BuildDir(), "sub", "extra.bin"), []byte("extra"), 0644)
 			})
 
 		ctx.Target("scratch").
@@ -1572,7 +1572,7 @@ func Main(p *api.Package) {
 			AddInputs("input.txt").
 			AddOutputs("$builddir/tmp/scratch.txt").
 			SetBuildFunc(func(p *api.Package) error {
-				return os.WriteFile(filepath.Join(p.BuildDir(), "tmp", "scratch.txt"), []byte("tmp"), 0644)
+				return os.WriteFile(filepath.Join(ctx.BuildDir(), "tmp", "scratch.txt"), []byte("tmp"), 0644)
 			})
 	})
 }

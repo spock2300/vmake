@@ -78,7 +78,7 @@ fi
 				}
 				target := `target := ctx.Target("a").SetKind(api.TargetBinary).AddFiles("main.c", "one.c", "two.c"); _ = target`
 				if stage == "helper" {
-					target = fmt.Sprintf(`target := ctx.Target("a").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error { p.Run(%q); return nil }); _ = target`, worker)
+					target = fmt.Sprintf(`target := ctx.Target("a").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error { ctx.Run(%q); return nil }); _ = target`, worker)
 				}
 				script := fmt.Sprintf(`package main
 import ("os"; "github.com/spock2300/vmake/pkg/api")

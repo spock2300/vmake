@@ -40,11 +40,11 @@ func Main(p *api.Package) {
         ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
     })
     p.OnBuild(func(ctx *api.BuildContext) {
-        fmt.Printf("PLATFORM=%s/%s;OPTIONS=%s/%s\n", p.TargetOS(), p.TargetTriple(), ctx.String("target_os"), ctx.String("target_triple"))
-        ctx.Target("app_" + p.TargetOS()).SetKind(api.TargetBinary).SetPrebuilt(filepath.Join(p.SourceDir(), "program"))`+testSetting+`
+        fmt.Printf("PLATFORM=%s/%s;OPTIONS=%s/%s\n", ctx.TargetOS(), ctx.TargetTriple(), ctx.String("target_os"), ctx.String("target_triple"))
+        ctx.Target("app_" + ctx.TargetOS()).SetKind(api.TargetBinary).SetPrebuilt(filepath.Join(ctx.RecipeDir(), "program"))`+testSetting+`
     })
     p.OnInstall(func(ctx *api.InstallContext) {
-        fmt.Printf("PLATFORM=%s/%s;OPTIONS=%s/%s\n", p.TargetOS(), p.TargetTriple(), ctx.String("target_os"), ctx.String("target_triple"))
+        fmt.Printf("PLATFORM=%s/%s;OPTIONS=%s/%s\n", ctx.TargetOS(), ctx.TargetTriple(), ctx.String("target_os"), ctx.String("target_triple"))
     })
 }
 `)
