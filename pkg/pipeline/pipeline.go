@@ -14,6 +14,7 @@ import (
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -277,7 +278,11 @@ func newBuildContext(ctx *RuntimeContext, name string, globalValues map[string]a
 		visibleGlobalOptionsFor(node, pkgOpts, ctx.globalOptions),
 		visibleGlobalValuesFor(node, pkgOpts, ctx.globalOptions, globalValues),
 	)
-	if err := attachBuiltinKConfig(ctx, name, buildCtx); err != nil {
+	savedKConfig := ""
+	if ctx.Config != nil {
+		savedKConfig = config.GetEntry(ctx.Config, name).KConfig
+	}
+	if err := kconfig.AttachBuiltin(name, ctx.allKConfigs[name], savedKConfig, buildCtx); err != nil {
 		return nil, err
 	}
 	return buildCtx, nil

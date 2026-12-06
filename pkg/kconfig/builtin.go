@@ -1,4 +1,4 @@
-package pipeline
+package kconfig
 
 import (
 	"fmt"
@@ -7,18 +7,16 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-const kconfigDefaultPrefix = "CONFIG_"
+const defaultPrefix = "CONFIG_"
 
 func builtinPrefix(e *api.KConfigEntry) string {
 	if prefix := e.Prefix(); prefix != "" {
 		return prefix
 	}
-	return kconfigDefaultPrefix
+	return defaultPrefix
 }
 
 func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]string, err error) {
@@ -51,12 +49,12 @@ func scriptManaged(e *api.KConfigEntry) bool {
 	return b.Tree != nil || b.Eval != nil || b.Load != nil
 }
 
-func loadBuiltin(e *api.KConfigEntry, seed []byte) (*kconfig.Model, error) {
+func loadBuiltin(e *api.KConfigEntry, seed []byte) (*Model, error) {
 	repo, prefix, env, err := builtinInputs(e)
 	if err != nil {
 		return nil, err
 	}
-	m, err := kconfig.Load(kconfig.Inputs{Repo: repo, Env: env, Seed: seed, Prefix: prefix})
+	m, err := Load(Inputs{Repo: repo, Env: env, Seed: seed, Prefix: prefix})
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +62,10 @@ func loadBuiltin(e *api.KConfigEntry, seed []byte) (*kconfig.Model, error) {
 	return m, nil
 }
 
-func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
-	if e.RootDir() == "" {
+// InstallBuiltin wires the built-in Kconfig tree and Load/Eval/Render callbacks
+// onto a KConfigEntry configured with SetRoot.
+func InstallBuiltin(e *api.KConfigEntry, hasText bool) {
+	if e == nil || e.RootDir() == "" {
 		return
 	}
 	if scriptManaged(e) {
@@ -86,7 +86,7 @@ func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
 	e.SetTree(builtinTree(m, hidden))
 	e.OnLoad(func(text string) api.LoadResult {
 		m.Reset()
-		m.Apply(kconfig.ValuesPrefix(text, builtinPrefix(e)))
+		m.Apply(ValuesPrefix(text, builtinPrefix(e)))
 		return api.LoadResult{Values: builtinValues(m, hidden), Diagnostics: builtinDiagnostics(m)}
 	})
 	e.OnEval(func(values map[string]string) api.EvalResult {
@@ -100,23 +100,24 @@ func installBuiltinKConfig(e *api.KConfigEntry, hasText bool) {
 	})
 }
 
-func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildContext) error {
-	entries := ctx.allKConfigs[name]
+// AttachBuiltin evaluates the built-in Kconfig model for a package entry and
+// attaches the resulting api.KConfigResult to bctx.
+func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string, bctx *api.BuildContext) error {
 	if len(entries) == 0 {
 		return nil
 	}
 	e := entries[0]
-	if e.RootDir() == "" || scriptManaged(e) {
+	if e == nil || e.RootDir() == "" || scriptManaged(e) {
 		return nil
 	}
-	text := builtinText(ctx, name, e)
-	hook := api.BindKConfigRenderText(e, kconfig.ValuesPrefix(text, builtinPrefix(e)), text)
+	text := resolveBuiltinText(e, savedText)
+	hook := api.BindKConfigRenderText(e, ValuesPrefix(text, builtinPrefix(e)), text)
 	for _, diagnostic := range hook.Diagnostics {
-		vlog.Info("kconfig %s: %s", name, diagnostic.Message)
+		vlog.Info("kconfig %s: %s", pkgName, diagnostic.Message)
 	}
 	m, err := loadBuiltin(e, []byte(hook.Text))
 	if err != nil {
-		return fmt.Errorf("kconfig %s: %w", name, err)
+		return fmt.Errorf("kconfig %s: %w", pkgName, err)
 	}
 	warnings := append([]string(nil), m.Warnings()...)
 	for _, warning := range m.Warnings() {
@@ -135,12 +136,12 @@ func attachBuiltinKConfig(ctx *RuntimeContext, name string, bctx *api.BuildConte
 	return nil
 }
 
-func builtinText(ctx *RuntimeContext, name string, e *api.KConfigEntry) string {
+func resolveBuiltinText(e *api.KConfigEntry, savedText string) string {
 	if text, ok := api.BindKConfigReadFile(e); ok {
 		return text
 	}
-	if entry := config.GetEntry(ctx.Config, name); entry.KConfig != "" {
-		return entry.KConfig
+	if savedText != "" {
+		return savedText
 	}
 	return e.SeedText()
 }
@@ -153,22 +154,22 @@ func symbolSet(names []string) map[string]bool {
 	return out
 }
 
-func hiddenItem(item kconfig.Item, hidden map[string]bool) bool {
-	return item.Kind == kconfig.ItemConfig && hidden[item.Name]
+func hiddenItem(item Item, hidden map[string]bool) bool {
+	return item.Kind == ItemConfig && hidden[item.Name]
 }
 
-func builtinItems(m *kconfig.Model, hidden map[string]bool) []kconfig.Item {
+func builtinItems(m *Model, hidden map[string]bool) []Item {
 	items := m.Items()
-	out := make([]kconfig.Item, 0, len(items))
+	out := make([]Item, 0, len(items))
 	for _, item := range items {
-		if item.Kind == kconfig.ItemConfig && !hidden[item.Name] {
+		if item.Kind == ItemConfig && !hidden[item.Name] {
 			out = append(out, item)
 		}
 	}
 	return out
 }
 
-func builtinNames(m *kconfig.Model, hidden map[string]bool) map[string]bool {
+func builtinNames(m *Model, hidden map[string]bool) map[string]bool {
 	out := make(map[string]bool)
 	for _, item := range builtinItems(m, hidden) {
 		out[item.Name] = true
@@ -186,7 +187,7 @@ func filterValues(values map[string]string, names map[string]bool) map[string]st
 	return out
 }
 
-func builtinTree(m *kconfig.Model, hidden map[string]bool) *api.KConfigTree {
+func builtinTree(m *Model, hidden map[string]bool) *api.KConfigTree {
 	tree := api.NewKConfigTree()
 	stack := []*api.KConfigNode{tree.Root()}
 	skipDepth := -1
@@ -206,13 +207,13 @@ func builtinTree(m *kconfig.Model, hidden map[string]bool) *api.KConfigTree {
 		}
 		parent := stack[item.Depth]
 		switch item.Kind {
-		case kconfig.ItemMenu:
+		case ItemMenu:
 			stack[item.Depth+1] = parent.AddMenu(item.Prompt).SetID(item.ID)
-		case kconfig.ItemComment:
+		case ItemComment:
 			parent.AddComment(item.Prompt).SetID(item.ID)
-		case kconfig.ItemChoice:
+		case ItemChoice:
 			stack[item.Depth+1] = parent.AddChoice(item.Prompt).SetID(item.ID).SetHelp(item.Help)
-		case kconfig.ItemConfig:
+		case ItemConfig:
 			parent.AddConfig(item.Name).
 				SetID(item.ID).
 				SetPrompt(item.Prompt).
@@ -224,7 +225,7 @@ func builtinTree(m *kconfig.Model, hidden map[string]bool) *api.KConfigTree {
 	return tree
 }
 
-func builtinValues(m *kconfig.Model, hidden map[string]bool) map[string]string {
+func builtinValues(m *Model, hidden map[string]bool) map[string]string {
 	out := make(map[string]string)
 	for _, item := range builtinItems(m, hidden) {
 		out[item.Name] = item.Value
@@ -232,7 +233,7 @@ func builtinValues(m *kconfig.Model, hidden map[string]bool) map[string]string {
 	return out
 }
 
-func builtinStates(m *kconfig.Model, hidden map[string]bool) []api.NodeState {
+func builtinStates(m *Model, hidden map[string]bool) []api.NodeState {
 	items := m.Items()
 	states := make([]api.NodeState, 0, len(items))
 	for _, item := range items {
@@ -240,7 +241,7 @@ func builtinStates(m *kconfig.Model, hidden map[string]bool) []api.NodeState {
 			continue
 		}
 		state := api.NodeState{ID: item.ID, Hidden: !item.Visible}
-		if item.Kind == kconfig.ItemConfig {
+		if item.Kind == ItemConfig {
 			state.Value = item.Value
 		}
 		states = append(states, state)
@@ -248,7 +249,7 @@ func builtinStates(m *kconfig.Model, hidden map[string]bool) []api.NodeState {
 	return states
 }
 
-func builtinTypes(m *kconfig.Model) map[string]api.KConfigType {
+func builtinTypes(m *Model) map[string]api.KConfigType {
 	out := make(map[string]api.KConfigType)
 	for _, item := range builtinItems(m, nil) {
 		out[item.Name] = apiKConfigType(item.Type)
@@ -256,7 +257,7 @@ func builtinTypes(m *kconfig.Model) map[string]api.KConfigType {
 	return out
 }
 
-func builtinDiagnostics(m *kconfig.Model) []api.Diagnostic {
+func builtinDiagnostics(m *Model) []api.Diagnostic {
 	warnings := m.Warnings()
 	if len(warnings) == 0 {
 		return nil
@@ -268,15 +269,15 @@ func builtinDiagnostics(m *kconfig.Model) []api.Diagnostic {
 	return out
 }
 
-func apiKConfigType(t kconfig.Type) api.KConfigType {
+func apiKConfigType(t Type) api.KConfigType {
 	switch t {
-	case kconfig.Bool:
+	case Bool:
 		return api.KConfigBool
-	case kconfig.Tristate:
+	case Tristate:
 		return api.KConfigTristate
-	case kconfig.Int:
+	case Int:
 		return api.KConfigInt
-	case kconfig.Hex:
+	case Hex:
 		return api.KConfigHex
 	}
 	return api.KConfigString

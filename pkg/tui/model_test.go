@@ -145,14 +145,14 @@ func TestNewModel_AppliesDefaultsForMissingValues(t *testing.T) {
 	sources := mkSources("app")
 	m := testModel(sources, map[string][]string{}, opts, map[string]map[string]any{}, "/work", "gcc", globalOpts, map[string]any{}, nil)
 
-	if m.ed().Values["app"]["debug"] != true {
-		t.Errorf("missing package value should default to true, got %v", m.ed().Values["app"]["debug"])
+	if m.ed().Get("app", "debug") != true {
+		t.Errorf("missing package value should default to true, got %v", m.ed().Get("app", "debug"))
 	}
-	if m.ed().GlobalValues["mode"] != "release" {
-		t.Errorf("missing global mode should default to release, got %v", m.ed().GlobalValues["mode"])
+	if m.ed().Get("", "mode") != "release" {
+		t.Errorf("missing global mode should default to release, got %v", m.ed().Get("", "mode"))
 	}
-	if m.ed().GlobalValues["toolchain"] != "gcc" {
-		t.Errorf("toolchain should be set from currentToolchain, got %v", m.ed().GlobalValues["toolchain"])
+	if m.ed().Get("", "toolchain") != "gcc" {
+		t.Errorf("toolchain should be set from currentToolchain, got %v", m.ed().Get("", "toolchain"))
 	}
 }
 
@@ -162,8 +162,8 @@ func TestNewModel_KeepsProvidedValuesOverDefault(t *testing.T) {
 	}
 	values := map[string]map[string]any{"app": {"debug": false}}
 	m := testModel(mkSources("app"), map[string][]string{}, opts, values, "/work", "", nil, nil, nil)
-	if m.ed().Values["app"]["debug"] != false {
-		t.Errorf("provided value false should win over default, got %v", m.ed().Values["app"]["debug"])
+	if m.ed().Get("app", "debug") != false {
+		t.Errorf("provided value false should win over default, got %v", m.ed().Get("app", "debug"))
 	}
 }
 
@@ -428,6 +428,8 @@ func TestIsOptionModified_DetectsChangeFromOpen(t *testing.T) {
 }
 
 func TestIsOptionModifiedPkgTreatsNilOriginalAsUnset(t *testing.T) {
+	// A nil provided value is not stored as an explicit override, so the option
+	// keeps its declared default and is not reported as modified.
 	opts := map[string]map[string]*api.Option{
 		"app": {"debug": mkOpt("debug", api.OptionBool, true)},
 	}
@@ -435,8 +437,11 @@ func TestIsOptionModifiedPkgTreatsNilOriginalAsUnset(t *testing.T) {
 	m := testModel(mkSources("app"), map[string][]string{}, opts, values, "/w", "", nil, nil, nil)
 	m.selectedPkg = "app"
 	m.buildOptionItems()
-	if !m.isOptionModifiedPkg("app", "debug") {
-		t.Fatal("nil original value should fall back to the default")
+	if m.isOptionModifiedPkg("app", "debug") {
+		t.Fatal("nil provided value must fall back to the default without marking a change")
+	}
+	if got := m.getValue("debug"); got != true {
+		t.Fatalf("nil provided value should fall back to default true, got %v", got)
 	}
 	m.setValue("debug", true)
 	if m.isOptionModifiedPkg("app", "debug") {
@@ -986,11 +991,11 @@ func TestNewModel_DoesNotCopyOrKeepGlobalOptionsInPackageValues(t *testing.T) {
 		"chip": {"board": "evb1"},
 	}
 	m := testModel(mkSources("chip"), map[string][]string{}, opts, values, "/w", "", globalOpts, map[string]any{"board": "evb2"}, nil)
-	if _, exists := m.ed().Values["chip"]["board"]; exists {
-		t.Fatalf("package values should not retain global option key, got %v", m.ed().Values["chip"])
+	if m.ed().IsExplicit("chip", "board") {
+		t.Fatalf("package values should not retain global option key, got %v", m.ed().SparseValues())
 	}
-	if m.ed().Values["chip"]["debug"] != false {
-		t.Fatalf("package option default should still be populated, got %v", m.ed().Values["chip"])
+	if m.ed().Get("chip", "debug") != false {
+		t.Fatalf("package option default should still be populated, got %v", m.ed().SparseValues())
 	}
 }
 

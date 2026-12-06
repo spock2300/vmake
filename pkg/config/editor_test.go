@@ -55,7 +55,7 @@ func TestHeadlessEditorSparseCommitAndChipCascade(t *testing.T) {
 	if got := e.Get("", api.ToolchainOptionName); got != "tc-b" {
 		t.Fatalf("cascaded toolchain = %v, want tc-b", got)
 	}
-	if !e.DerivedGlobals[api.ToolchainOptionName] {
+	if !e.IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("cascaded toolchain should remain derived")
 	}
 
@@ -104,37 +104,19 @@ func TestConfigFileSetUnsetAndParseFlags(t *testing.T) {
 	}
 }
 
-func TestValuesEqualAndDeepCopyHelpers(t *testing.T) {
-	a := map[string]map[string]any{"app": {"thread_count": 4}}
-	b := map[string]map[string]any{"app": {"thread_count": float64(4)}}
-	if !valuesEqual(a, b) {
-		t.Fatal("valuesEqual should treat int(4) and float64(4) as equal")
+func TestSameValueAndCloneNestedAny(t *testing.T) {
+	if !SameValue(4, float64(4)) {
+		t.Fatal("SameValue should treat int(4) and float64(4) as equal")
 	}
-	if valuesEqual(
-		map[string]map[string]any{"p": {"b": true}},
-		map[string]map[string]any{"p": {"b": false}},
-	) {
+	if SameValue(true, false) {
 		t.Fatal("differing bools should not be equal")
-	}
-	if valuesEqual(
-		map[string]map[string]any{"p": {"x": 1}},
-		map[string]map[string]any{"p": {"y": 1}},
-	) {
-		t.Fatal("different option keys should not be equal")
 	}
 
 	srcVals := map[string]map[string]any{"p": {"x": 1}}
-	dstVals := deepCopyValues(srcVals)
+	dstVals := cloneNestedAny(srcVals)
 	dstVals["p"]["x"] = 99
 	if srcVals["p"]["x"] == 99 {
-		t.Fatal("deepCopyValues should isolate original from mutations")
-	}
-
-	srcGlobal := map[string]any{"x": 1}
-	dstGlobal := deepCopyGlobal(srcGlobal)
-	dstGlobal["x"] = 99
-	if srcGlobal["x"] == 99 {
-		t.Fatal("deepCopyGlobal should isolate original from mutations")
+		t.Fatal("cloneNestedAny should isolate original from mutations")
 	}
 }
 

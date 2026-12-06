@@ -1210,41 +1210,31 @@ func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, scop
 		for k := range sc.RevertGlobal {
 			leaf.UnsetUnitOption(sc.Name, "", k, false)
 		}
-		for k, v := range ed.GlobalValues {
-			if sc.RevertGlobal[k] {
+		for _, d := range ed.Diff() {
+			if d.Package == "" || d.Package == GlobalScope {
+				if sc.RevertGlobal[d.Option] {
+					continue
+				}
+				if !d.NewExplicit {
+					leaf.UnsetUnitOption(sc.Name, "", d.Option, false)
+					continue
+				}
+				leaf.SetUnitOption(sc.Name, "", d.Option, d.New)
 				continue
 			}
-			orig, hadOrig := ed.OrigGlobal[k]
-			if hadOrig && api.ValuesEqual(orig, v) {
+			if sc.RevertEntry[d.Package] != nil && sc.RevertEntry[d.Package][d.Option] {
 				continue
 			}
-			if !ed.ExplicitGlobals[k] {
-				leaf.UnsetUnitOption(sc.Name, "", k, false)
+			if !d.NewExplicit {
+				leaf.UnsetUnitOption(sc.Name, d.Package, d.Option, false)
 				continue
 			}
-			leaf.SetUnitOption(sc.Name, "", k, v)
+			leaf.SetUnitOption(sc.Name, d.Package, d.Option, d.New)
 		}
 
 		for pkg, opts := range sc.RevertEntry {
 			for k := range opts {
 				leaf.UnsetUnitOption(sc.Name, pkg, k, false)
-			}
-		}
-		for pkg, vals := range ed.Values {
-			origMap := ed.OrigValues[pkg]
-			expMap := ed.ExplicitValues[pkg]
-			for k, v := range vals {
-				if sc.RevertEntry[pkg] != nil && sc.RevertEntry[pkg][k] {
-					continue
-				}
-				if origMap != nil && api.ValuesEqual(origMap[k], v) {
-					continue
-				}
-				if expMap == nil || !expMap[k] {
-					leaf.UnsetUnitOption(sc.Name, pkg, k, false)
-					continue
-				}
-				leaf.SetUnitOption(sc.Name, pkg, k, v)
 			}
 		}
 	}

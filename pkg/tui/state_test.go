@@ -21,15 +21,15 @@ func TestResolveInitialStateDerivesChipToolchainAndDefaults(t *testing.T) {
 			"chip-a": {Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none", TargetTriple: "arm"},
 		},
 	})
-	if got := state.GlobalValues[api.ToolchainOptionName]; got != "tc-a" {
+	if got := state.Get("", api.ToolchainOptionName); got != "tc-a" {
 		t.Fatalf("derived toolchain = %v, want tc-a", got)
 	}
-	if !state.DerivedGlobals[api.ToolchainOptionName] ||
-		!state.DerivedGlobals[api.TargetOSOptionName] ||
-		!state.DerivedGlobals[api.TargetTripleOptionName] {
-		t.Fatalf("derived flags = %v", state.DerivedGlobals)
+	if !state.IsDerivedGlobal(api.ToolchainOptionName) ||
+		!state.IsDerivedGlobal(api.TargetOSOptionName) ||
+		!state.IsDerivedGlobal(api.TargetTripleOptionName) {
+		t.Fatalf("derived flags = %v", state.DerivedGlobalsMap())
 	}
-	if got := state.GlobalValues["build_profile"]; got != "debug" {
+	if got := state.Get("", "build_profile"); got != "debug" {
 		t.Fatalf("build_profile = %v, want debug", got)
 	}
 }
@@ -53,19 +53,19 @@ func TestResolveInitialStatePreservesExplicitToolchainAndInputMaps(t *testing.T)
 		GlobalValues:  globalValues,
 		Values:        values,
 	})
-	if got := state.GlobalValues[api.ToolchainOptionName]; got != "explicit" {
+	if got := state.Get("", api.ToolchainOptionName); got != "explicit" {
 		t.Fatalf("explicit toolchain = %v, want explicit", got)
 	}
-	if state.DerivedGlobals[api.ToolchainOptionName] {
+	if state.IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("explicit toolchain must not be marked derived")
 	}
-	if got := state.GlobalValues["build_profile"]; got != "debug" {
+	if got := state.Get("", "build_profile"); got != "debug" {
 		t.Fatalf("build_profile = %v, want debug", got)
 	}
-	if _, ok := state.Values["app"][api.ToolchainOptionName]; ok {
+	if state.IsExplicit("app", api.ToolchainOptionName) {
 		t.Fatal("global option value must be removed from package values")
 	}
-	if got := state.Values["app"]["local"]; got != true {
+	if got := state.Get("app", "local"); got != true {
 		t.Fatalf("local default = %v, want true", got)
 	}
 
