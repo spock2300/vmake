@@ -111,7 +111,7 @@ type Scheduler struct {
 	session       *Session
 	canonCache    *pathCanonCache
 
-	auditor   *headerAuditor
+	auditor   *HeaderAuditor
 	auditorMu sync.Mutex
 
 	buildTargetFn  func(string) error
@@ -231,19 +231,19 @@ func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved
 	return outcome
 }
 
-func (s *Scheduler) auditorFor() *headerAuditor {
+func (s *Scheduler) auditorFor() *HeaderAuditor {
 	s.auditorMu.Lock()
 	defer s.auditorMu.Unlock()
-	env := auditEnv{
-		graph:         s.graph,
-		pkgs:          s.pkgs,
-		packages:      s.packages,
-		workspaceDirs: s.workspaceDirs,
-		rootDir:       s.rootDir,
+	env := HeaderAuditEnv{
+		Graph:         s.graph,
+		Pkgs:          s.pkgs,
+		Packages:      s.packages,
+		WorkspaceDirs: s.workspaceDirs,
+		RootDir:       s.rootDir,
 		canonCache:    s.canonCache,
 	}
-	if s.auditor == nil || s.auditor.graph != env.graph || s.auditor.rootDir != env.rootDir {
-		s.auditor = newHeaderAuditor(env)
+	if s.auditor == nil || s.auditor.env.Graph != env.Graph || s.auditor.env.RootDir != env.RootDir {
+		s.auditor = NewHeaderAuditor(env)
 	}
 	return s.auditor
 }
