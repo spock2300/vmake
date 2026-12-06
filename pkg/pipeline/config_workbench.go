@@ -219,6 +219,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 			Install:    u.Install,
 			Roots:      append([]string(nil), u.Roots...),
 			Extends:    u.Extends,
+			Inherited:  u.Inherited,
 			Workbench:  uWb,
 			Provenance: u.Provenance,
 		})

@@ -206,7 +206,18 @@ func (m *Model) detailDialogContent() string {
 		status = modifiedMarkStyle.Render(m.text(textYes))
 	}
 	rows = append(rows, kv{m.text(textModifiedLabel), status})
-	if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
+	if m.multiUnit {
+		srcDetail, resetHint := m.optionProvenanceDetail(m.selectedPkg, m.choiceOpt)
+		if srcDetail != "" {
+			rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(srcDetail)})
+		}
+		if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
+			rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
+		}
+		if resetHint != "" {
+			rows = append(rows, kv{m.text(textReset), optionDescStyle.Render(resetHint)})
+		}
+	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
 		rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(m.text(textExplicitSource))})
 	} else if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
 		rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
@@ -229,6 +240,9 @@ func (m *Model) detailDialogContent() string {
 	}
 	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 {
 		b.WriteString("\n  " + confirmMsgStyle.Render(m.text(textChoices)+strings.Join(opt.Values(), ", ")) + "\n")
+	}
+	if m.multiUnit {
+		b.WriteString("\n  " + optionDescStyle.Render(m.text(textProvLeafSaveHint)) + "\n")
 	}
 	return b.String()
 }

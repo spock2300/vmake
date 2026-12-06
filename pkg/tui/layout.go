@@ -37,6 +37,7 @@ type screen struct {
 	advancedToggle    dialogRect
 	optAdvancedToggle dialogRect
 	descRow           dialogRect
+	scopeTabs         []scopeTabHitbox
 
 	mainH int
 
@@ -51,12 +52,13 @@ type screen struct {
 }
 
 type chromeLayout struct {
-	header   string
-	footer   string
-	headerH  int
-	footerH  int
-	contentH int
-	descRow  dialogRect
+	header    string
+	footer    string
+	headerH   int
+	footerH   int
+	contentH  int
+	descRow   dialogRect
+	scopeTabs []scopeTabHitbox
 }
 
 type headerMetrics struct {
@@ -124,7 +126,7 @@ func (m *Model) tooSmallView() string {
 
 func (m *Model) fillNormal(s *screen) {
 	ch := m.chrome()
-	s.headerH, s.footerH, s.contentH, s.descRow = ch.headerH, ch.footerH, ch.contentH, ch.descRow
+	s.headerH, s.footerH, s.contentH, s.descRow, s.scopeTabs = ch.headerH, ch.footerH, ch.contentH, ch.descRow, ch.scopeTabs
 	roles := m.gutterRoles()
 	tree := m.treeLayout(s.contentH, roles)
 	s.treeContent, s.treeRows = tree.content, tree.rows
@@ -188,7 +190,7 @@ func (m *Model) fillOverlay(s *screen) {
 }
 
 func (m *Model) chrome() chromeLayout {
-	header, descRow := m.renderHeaderWithDesc(0, true)
+	header, descRow, scopeTabs := m.renderHeaderWithDesc(0, true)
 	footer := m.renderFooterWithin(0)
 	treeStyle := treePanelStyle(m.focusArea == 0, m.treePanelWidth())
 	optionStyle := optionsPanelStyle(m.focusArea == 1, m.optionsPanelWidth())
@@ -198,22 +200,23 @@ func (m *Model) chrome() chromeLayout {
 	}
 	minMainHeight := max(minTreeHeight, 2+optionStyle.GetVerticalFrameSize())
 	if lipgloss.Height(header)+lipgloss.Height(footer)+max(minMainHeight, 3) > m.height {
-		header, descRow = m.renderHeaderWithDesc(0, false)
+		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
 	}
 	if lipgloss.Height(header)+lipgloss.Height(footer)+minMainHeight > m.height {
 		minFooterHeight := 1 + footerBorderStyle().GetVerticalFrameSize()
-		header, descRow = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
+		header, descRow, scopeTabs = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
 		footer = m.renderFooterWithin(m.height - minMainHeight - lipgloss.Height(header))
 	}
 	headerH := lipgloss.Height(header)
 	footerH := lipgloss.Height(footer)
 	return chromeLayout{
-		header:   header,
-		footer:   footer,
-		headerH:  headerH,
-		footerH:  footerH,
-		contentH: max(1, m.height-headerH-footerH),
-		descRow:  descRow,
+		header:    header,
+		footer:    footer,
+		headerH:   headerH,
+		footerH:   footerH,
+		contentH:  max(1, m.height-headerH-footerH),
+		descRow:   descRow,
+		scopeTabs: scopeTabs,
 	}
 }
 

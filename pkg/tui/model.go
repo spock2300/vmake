@@ -831,10 +831,28 @@ func (m *Model) lookupPkgOptionValue(values map[string]map[string]any, pkgName, 
 
 func (m *Model) setValue(name string, val any) {
 	m.ed().Set(m.selectedPkg, name, val)
+	if m.multiUnit {
+		m.onMultiUnitOptionSet(m.selectedPkg, name, val)
+	}
 	m.refreshPreview()
 }
 
 func (m *Model) refreshPreview() {
+	if m.multiUnit && m.activeScope == 0 {
+		m.rebuildSharedUnionPreview()
+		if len(m.scopes) > 0 && m.scopes[0].wb != nil {
+			m.preview = m.scopes[0].wb.InitialPreview
+			m.focusActive = m.scopes[0].wb.FocusActive
+		}
+		if m.focusActive && m.filterInput == "" {
+			m.rebuildFlat()
+			if len(m.flat) > 0 && m.treeCursor >= len(m.flat) {
+				m.treeCursor = len(m.flat) - 1
+			}
+			m.ensureTreeCursorVisible()
+		}
+		return
+	}
 	if m.previewFn == nil {
 		return
 	}
@@ -1098,10 +1116,17 @@ func (m *Model) isOptionModified(name string) bool {
 
 func (m *Model) resetOption(name string) {
 	m.ed().Reset(m.selectedPkg, name)
+	if m.multiUnit {
+		m.onMultiUnitOptionReset(m.selectedPkg, name)
+	}
 	m.refreshPreview()
 }
 
 func (m *Model) resetOptionToDefault(name string) {
+	if m.multiUnit {
+		m.resetMultiUnitOptionStep(m.selectedPkg, name)
+		return
+	}
 	m.ed().ResetToDefault(m.selectedPkg, name)
 	m.refreshPreview()
 }

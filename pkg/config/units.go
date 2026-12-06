@@ -271,6 +271,7 @@ type ResolvedUnit struct {
 	Roots      []string
 	Install    bool
 	Config     *ConfigFile
+	Inherited  *ConfigFile
 	Extends    string
 	Provenance OptionProvenance
 }
@@ -646,11 +647,15 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 			startIdx = i + 1
 		}
 	}
+	var inherited *ConfigFile
 	for i := startIdx; i < len(chain.files); i++ {
 		f := chain.files[i]
 		u, ok := f.cfg.Units[unitName]
 		if !ok || u == nil {
 			continue
+		}
+		if i == leafIdx {
+			inherited = eff.Clone()
 		}
 		src := ValueSourceExtends
 		if i == leafIdx {
@@ -662,6 +667,9 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 			install = *u.Install
 		}
 		applyLayerData(eff, unitLayerData(u), src, &prov)
+	}
+	if inherited == nil {
+		inherited = eff.Clone()
 	}
 
 	roots := eff.RootOverrides()
@@ -675,6 +683,7 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 		Roots:      roots,
 		Install:    install,
 		Config:     eff,
+		Inherited:  inherited,
 		Extends:    unitExtends,
 		Provenance: prov,
 	}, nil
@@ -1192,6 +1201,8 @@ type MultiUnitCommitScope struct {
 	Editor        *Editor
 	ClearedGlobal map[string]bool
 	ClearedEntry  map[string]map[string]bool
+	RevertGlobal  map[string]bool
+	RevertEntry   map[string]map[string]bool
 }
 
 func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, workDir string, scopes []MultiUnitCommitScope) (*ConfigFile, error) {
@@ -1208,7 +1219,13 @@ func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, work
 		if ed == nil {
 			continue
 		}
+		for k := range sc.RevertGlobal {
+			leaf.UnsetUnitOption(sc.Name, "", k, false)
+		}
 		for k, v := range ed.GlobalValues {
+			if sc.RevertGlobal[k] || sc.ClearedGlobal[k] {
+				continue
+			}
 			orig, hadOrig := ed.OrigGlobal[k]
 			if hadOrig && api.ValuesEqual(orig, v) {
 				continue
@@ -1231,10 +1248,18 @@ func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, work
 			leaf.UnsetUnitOption(sc.Name, "", k, hasLower)
 		}
 
+		for pkg, opts := range sc.RevertEntry {
+			for k := range opts {
+				leaf.UnsetUnitOption(sc.Name, pkg, k, false)
+			}
+		}
 		for pkg, vals := range ed.Values {
 			origMap := ed.OrigValues[pkg]
 			expMap := ed.ExplicitValues[pkg]
 			for k, v := range vals {
+				if (sc.RevertEntry[pkg] != nil && sc.RevertEntry[pkg][k]) || (sc.ClearedEntry[pkg] != nil && sc.ClearedEntry[pkg][k]) {
+					continue
+				}
 				if origMap != nil && api.ValuesEqual(origMap[k], v) {
 					continue
 				}

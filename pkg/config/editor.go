@@ -1034,3 +1034,66 @@ func (e *Editor) ApplyDerivedOptions(derived map[string]map[string]any) {
 	}
 	e.CheckChanges()
 }
+
+func (e *Editor) SyncInheritedValue(pkgName, optName string, val any, cleared bool) bool {
+	if e == nil {
+		return false
+	}
+	if pkgName == GlobalScope {
+		if _, exists := e.GlobalOptions[optName]; !exists {
+			return false
+		}
+		if cleared {
+			e.ResetToDefault(GlobalScope, optName)
+			if cur, ok := e.GlobalValues[optName]; ok {
+				e.OrigGlobal[optName] = cur
+			} else {
+				delete(e.OrigGlobal, optName)
+			}
+			delete(e.OrigExplicitGlobal, optName)
+		} else {
+			e.GlobalValues[optName] = val
+			e.ExplicitGlobals[optName] = true
+			e.OrigGlobal[optName] = val
+			e.OrigExplicitGlobal[optName] = true
+		}
+		e.CheckChanges()
+		return true
+	}
+	if e.Options[pkgName] == nil || e.Options[pkgName][optName] == nil {
+		return false
+	}
+	if cleared {
+		e.ResetToDefault(pkgName, optName)
+		if e.OrigValues[pkgName] == nil {
+			e.OrigValues[pkgName] = make(map[string]any)
+		}
+		if cur, ok := e.Values[pkgName][optName]; ok {
+			e.OrigValues[pkgName][optName] = cur
+		} else {
+			delete(e.OrigValues[pkgName], optName)
+		}
+		if e.OrigExplicitValues[pkgName] != nil {
+			delete(e.OrigExplicitValues[pkgName], optName)
+		}
+	} else {
+		if e.Values[pkgName] == nil {
+			e.Values[pkgName] = make(map[string]any)
+		}
+		if e.ExplicitValues[pkgName] == nil {
+			e.ExplicitValues[pkgName] = make(map[string]bool)
+		}
+		if e.OrigValues[pkgName] == nil {
+			e.OrigValues[pkgName] = make(map[string]any)
+		}
+		if e.OrigExplicitValues[pkgName] == nil {
+			e.OrigExplicitValues[pkgName] = make(map[string]bool)
+		}
+		e.Values[pkgName][optName] = val
+		e.ExplicitValues[pkgName][optName] = true
+		e.OrigValues[pkgName][optName] = val
+		e.OrigExplicitValues[pkgName][optName] = true
+	}
+	e.CheckChanges()
+	return true
+}

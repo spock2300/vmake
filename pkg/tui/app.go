@@ -235,15 +235,23 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
-	case "[":
+	case "<":
 		if m.multiUnit {
 			m.SwitchScope(m.activeScope - 1)
 			return m, nil
 		}
-	case "]":
+	case ">":
 		if m.multiUnit {
 			m.SwitchScope(m.activeScope + 1)
 			return m, nil
+		}
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if m.multiUnit {
+			idx := int(msg.String()[0] - '1')
+			if idx >= 0 && idx < len(m.scopes) {
+				m.SwitchScope(idx)
+				return m, nil
+			}
 		}
 	case "ctrl+c":
 		if m.hasAnyMultiUnitChanges() {
@@ -274,7 +282,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.focusArea == 0 {
-			if m.ed().HasChanges() {
+			if m.hasAnyMultiUnitChanges() {
 				m.confirmQuit = true
 				m.confirmBtn = 0
 				return m, nil
@@ -423,6 +431,14 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if mouseLeftPress(msg) && s.descRow.contains(mx, my) {
 		m.startDescriptionEdit()
 		return m, nil
+	}
+	if mouseLeftPress(msg) && m.multiUnit {
+		for _, tab := range s.scopeTabs {
+			if tab.rect.contains(mx, my) {
+				m.SwitchScope(tab.idx)
+				return m, nil
+			}
+		}
 	}
 	if my < s.headerH || my >= s.headerH+s.mainH {
 		return m, nil
@@ -1043,19 +1059,19 @@ func (m *Model) View() string {
 }
 
 func (m *Model) renderHeader() string {
-	header, _ := m.renderHeaderWithDesc(0, true)
+	header, _, _ := m.renderHeaderWithDesc(0, true)
 	return header
 }
 
-func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, dialogRect) {
+func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, dialogRect, []scopeTabHitbox) {
 	title := titleStyle.Padding(0).Render("◆ " + m.text(textVMakeConfiguration))
 
 	var rightParts []string
 	if m.workDir != "" {
 		rightParts = append(rightParts, titlePathStyle.Render(m.workDir))
 	}
-	if m.ed().HasChanges() {
-		n := m.modifiedCount()
+	if m.hasAnyMultiUnitChanges() {
+		n := m.totalModifiedCount()
 		rightParts = append(rightParts, modifiedBadgeStyle.Render(m.textf(textModified, n)))
 	}
 	hm := m.headerSelector()
@@ -1076,9 +1092,13 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	left := leftStyle.Render(leftContent)
 	topRow := lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", hm.selector)
 	headerContent := topRow
+	var scopeTabs []scopeTabHitbox
 	if m.multiUnit && hm.headerW > 0 {
-		if scopeBar := m.renderScopeBar(hm.headerW); scopeBar != "" {
+		baseX := hm.style.GetBorderLeftSize() + hm.style.GetPaddingLeft()
+		baseY := hm.style.GetBorderTopSize() + hm.style.GetPaddingTop() + lipgloss.Height(headerContent)
+		if scopeBar, tabs := m.renderScopeBar(hm.headerW, baseX, baseY); scopeBar != "" {
 			headerContent += "\n" + scopeBar
+			scopeTabs = tabs
 		}
 	}
 
@@ -1094,7 +1114,7 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 		headerContent = headerContent + "\n" + descLine
 	}
 
-	return hm.style.Render(headerContent), descRect
+	return hm.style.Render(headerContent), descRect, scopeTabs
 }
 
 func (m *Model) descriptionLabel(contentWidth int) string {
@@ -1228,26 +1248,41 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		}
 		descCols = lipgloss.Width(shownDesc)
 		descRendered = bg(optionDescStyle).Render(shownDesc)
-	} else if isDerived && derivedOwner != "" {
-		tagPlain := "[← " + shortPkgDisplayName(derivedOwner, m.localPkgSet) + "]"
-		ownerTag := bg(derivedFromStyle).Render(tagPlain)
-		if shownDesc != "" {
-			rem := availDesc - lipgloss.Width(tagPlain) - 1
-			if availDesc >= 14 && rem >= 4 {
-				shownDesc = truncateDisplay(shownDesc, rem)
-			}
-			descCols = lipgloss.Width(tagPlain) + 1 + lipgloss.Width(shownDesc)
-			descRendered = ownerTag + space(1) + bg(optionDescStyle).Render(shownDesc)
-		} else {
-			descCols = lipgloss.Width(tagPlain)
-			descRendered = ownerTag
-		}
 	} else {
-		if availDesc >= 12 {
-			shownDesc = truncateDisplay(shownDesc, availDesc)
+		var tagPlainParts []string
+		var tagRenderedParts []string
+		if m.multiUnit {
+			if provPlain := m.optionProvenanceBadge(m.selectedPkg, item.Name); provPlain != "" {
+				tagPlainParts = append(tagPlainParts, provPlain)
+				tagRenderedParts = append(tagRenderedParts, bg(explicitMarkStyle).Render(provPlain))
+			}
 		}
-		descCols = lipgloss.Width(shownDesc)
-		descRendered = bg(optionDescStyle).Render(shownDesc)
+		if isDerived && derivedOwner != "" {
+			ownerPlain := "[← " + shortPkgDisplayName(derivedOwner, m.localPkgSet) + "]"
+			tagPlainParts = append(tagPlainParts, ownerPlain)
+			tagRenderedParts = append(tagRenderedParts, bg(derivedFromStyle).Render(ownerPlain))
+		}
+		if len(tagPlainParts) > 0 {
+			tagPlain := strings.Join(tagPlainParts, " ")
+			tagRendered := strings.Join(tagRenderedParts, space(1))
+			if shownDesc != "" {
+				rem := availDesc - lipgloss.Width(tagPlain) - 1
+				if availDesc >= 14 && rem >= 4 {
+					shownDesc = truncateDisplay(shownDesc, rem)
+				}
+				descCols = lipgloss.Width(tagPlain) + 1 + lipgloss.Width(shownDesc)
+				descRendered = tagRendered + space(1) + bg(optionDescStyle).Render(shownDesc)
+			} else {
+				descCols = lipgloss.Width(tagPlain)
+				descRendered = tagRendered
+			}
+		} else {
+			if availDesc >= 12 {
+				shownDesc = truncateDisplay(shownDesc, availDesc)
+			}
+			descCols = lipgloss.Width(shownDesc)
+			descRendered = bg(optionDescStyle).Render(shownDesc)
+		}
 	}
 
 	var nameRendered string
@@ -1405,6 +1440,9 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"↑↓", m.text(textNavigate)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},
 			{"/", m.text(textSearch)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
 		}
+		if m.multiUnit {
+			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
+		}
 		if m.projectHasAdvancedOptions() {
 			entries = append(entries, helpEntry{"a", m.text(textAllOptions)})
 		}
@@ -1418,6 +1456,9 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"↑↓", m.text(textNavigate)}, {"←→", m.text(textCycleValue)}, {"Space/Enter", m.text(textEdit)},
 			{"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"r", m.text(textReset)}, {"R", m.text(textDefault)},
 		}
+		if m.multiUnit {
+			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
+		}
 		if m.projectHasAdvancedOptions() {
 			entries = append(entries, helpEntry{"a", m.text(textAllOptions)})
 		}
@@ -1428,8 +1469,8 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 		helpText = renderHelpEntries(entries)
 	}
 
-	if m.ed().HasChanges() {
-		n := m.modifiedCount()
+	if m.hasAnyMultiUnitChanges() {
+		n := m.totalModifiedCount()
 		badge := m.textf(textModified, n)
 		helpText += "  " + modifiedBadgeStyle.Render(badge)
 	}
