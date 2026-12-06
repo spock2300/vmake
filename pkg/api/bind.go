@@ -110,12 +110,14 @@ func BindDepConfigContextRuntime(ctx *DepConfigContext, cfg BindRuntimeConfig) {
 	ctx.env.cfgVals = ctx.cfgVals
 }
 
+// BindBuildContextBeginDeclare marks the start of OnBuild declaration. The
+// context is per-activation and starts empty, so nothing is reset here: a
+// package may register several OnBuild callbacks and each one must keep the
+// generators and linker script declared by the previous one.
 func BindBuildContextBeginDeclare(ctx *BuildContext) {
 	if ctx == nil {
 		return
 	}
-	ctx.generators = nil
-	ctx.providedLinkerScript = ""
 	ctx.declaringBuild = true
 }
 

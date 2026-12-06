@@ -100,3 +100,24 @@ func TestWriteBuildFileRejectsEscapingPath(t *testing.T) {
 	}()
 	ctx.WriteBuildFile("../outside.h", "bad")
 }
+
+func TestMultipleOnBuildCallbacksKeepEveryGenerator(t *testing.T) {
+	ctx := NewBuildContext("pkg", nil)
+	BindBuildContextRuntime(ctx, BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}})
+
+	BindBuildContextBeginDeclare(ctx)
+	ctx.WriteBuildFile("first.txt", "one")
+	BindBuildContextEndDeclare(ctx)
+	BindBuildContextBeginDeclare(ctx)
+	ctx.WriteBuildFile("second.txt", "two")
+	ctx.SetProvidedLinkerScript("pkg.ld")
+	BindBuildContextEndDeclare(ctx)
+
+	files := ctx.hostGeneratedFiles()
+	if len(files) != 2 {
+		t.Fatalf("generators = %v, want both callbacks' files", files)
+	}
+	if got := BindBuildContextProvidedLinkerScript(ctx); got != "pkg.ld" {
+		t.Fatalf("provided linker script = %q, want pkg.ld", got)
+	}
+}

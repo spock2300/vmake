@@ -56,7 +56,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 
 - 解析决策：`pkg/resolver.LockQuery`（`PinFor`/`IgnoredFor`/`LockEntry`/`Decide`）是 target/float/pin/lock/native 优先级的唯一实现；`pkg/pipeline.lockDecisions`/`projectLock` 是锁文件投影与 `--locked` 比较的唯一入口。
 - 增量动作：`pkg/build.plannedAction` + `runPlannedAction` 统一 compile/link/void 的签名、执行与记录（`actionRecordVersion = 5`）；输入按内容哈希，构建链产物（link 的 object、依赖产物、prebuilt 源，`plannedAction.StatInputs`）与输出按 size/mtime/mode 校验；增量 `TargetVoid` 独立记录去注释规范化 `ScriptDigest` 与 `AddActionInput` 摘要，使 `--explain` 明确区分脚本/辅助包变更与动作输入变更；`Compiler.planCompile` 是编译命令的唯一推导，`compile_commands.json` 使用同一计划的 display 命令。
-- 包激活：`pkg/pipeline.ActivatePackage` 是 build/declarative 的唯一激活路径；`DeclareTargets` 是 declarative 包装，`executeOnePackage` 使用 build 模式。
+- 包激活：`pkg/pipeline.ActivatePackage` 是唯一激活路径，没有激活模式；每个调用方提供一个 `Configure` 回调（`DeclareTargets`/`declareUnitDryRun` 装 stub 依赖回调，`executeOnePackage` 装真实回调）。
 - 脚本方法面：`pkg/api/script_methods.go` 的 allowlist/pending 清单 + `TestScriptMethodManifestMatchesVisibleSurface` 反射注册类型（含提升方法），新增/删除导出方法必须显式分类；DD-27 阶段 2 已把宿主接线移到 `pkg/api/bind.go` 的 `api.Bind*`（`Bind` 前缀不注册进 yaegi），pending 已清空；阶段 3 已落地：`ConfigAccessor`/`PackageMeta` 的导出字段改为非导出并通过 `Bind*` 访问，`TargetRegistry`/`InstallItemHolder` 只提升 allowlist 方法。
 - 根/needed：`pkg/pipeline.ComputeNeeded` 是构建 needed 的唯一计算；`RootsFromEdges` 是 deps/inspect 报告图的唯一根计算。
 - 全局 flags：`toolchain.Manager.ToolchainGlobalFlags` 只保存 toolchain/extension globals；项目 flags 由 `pipeline.aggregateGlobalFlags` 显式合并，`build.HashGlobalFlags` 哈希显式值。
@@ -65,7 +65,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 - 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`inspect`/`check-symbols`/`test` 复用同一构造器。
 - 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/subgraph/`pkg/pipeline` 边投影/命令层共用；`build.BuildTargetGraph`（单一入口：`Strict: true` 严格构建图、`Strict: false` 无错审计图，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用，见 ADR-0009）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
 - 阶段写模型：`Require` 直接设置 `Resolver`/`DepGraph`，`prepareBuild` 用返回值传递 needed/effective flags，`applyConfiguration` 把 `Configure` 结果字段拷回上下文；`RuntimeContext.Configuration()` 是读取时派生的视图（每次调用克隆容器 map/slice），不再维护快照，`Resolution`/`Preparation` 两个零生产读者的镜像类型已删除。`Configure` 在上下文浅拷贝上执行、成功才提交配置结果。
-- 检查命令会话：`cmd/vmake/inspect_session.go:openInspection` 统一根解析（`resolveProjectRoot`，无进程缓存）、只读作用域、`openProject`、`InspectWithOptions(FilterDeps)`、blocked-write 收集与 resolver 关闭；`quiet.ProbeScope` 统一 quiet/只读状态并恢复。inspect/query/query targets/check-symbols/deps graph|why|check 只保留输出 schema、诊断文案与错误映射。
+- 检查命令会话：`cmd/vmake/inspect_session.go:openInspection` 统一根解析（`resolveProjectRoot`，无进程缓存）、quiet 作用域、`openProject`、`InspectWithOptions(FilterDeps)` 与 resolver 关闭；`quiet.ProbeScope` 统一 log/exec 静音并恢复。inspect/query/query targets/check-symbols/deps graph|why|check 只保留输出 schema、诊断文案与错误映射。
 
 
 ### Clean Pipeline

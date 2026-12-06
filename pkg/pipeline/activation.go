@@ -10,11 +10,10 @@ import (
 // Configure runs after the shared wiring and before ExecBuildFuncs, so callers
 // can install their config lookup and dependency callbacks.
 type ActivationOptions struct {
-	Configure    func(*api.BuildContext)
-	KnownTargets map[string]map[string]*api.Target
-	SrcCodeDir   string
-	GlobalFlags  [4][]string
-	Budget       *buildruntime.Budget
+	Configure   func(*api.BuildContext)
+	SrcCodeDir  string
+	GlobalFlags [4][]string
+	Budget      *buildruntime.Budget
 }
 
 // ActivatePackage is the single package-activation path for every phase. It

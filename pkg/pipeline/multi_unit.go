@@ -312,7 +312,6 @@ func (p *MultiUnitPlan) declareUnitDryRun(u *BuildUnitState, collectAllErrors bo
 		func() {
 			defer scriptcall.Recover(&err)
 			buildCtx, err = ActivatePackage(u.Ctx, pkgName, *dirs, u.Prelude.cfg.Tc, u.Prelude.cfg.GlobalValues, ActivationOptions{
-				KnownTargets: targets,
 				Configure: func(bc *api.BuildContext) {
 					api.BindSetConfigLookup(&bc.ConfigAccessor, newConfigLookup(u.Ctx, pkgName, u.Prelude.cfg.GlobalValues, nil))
 					api.BindSetDepOutputFunc(bc, func(string) string { return "" })

@@ -419,11 +419,7 @@ func (app *cliApp) printInspectionDiagnostics(inspection *pipeline.Inspection) {
 		return
 	}
 	for _, diagnostic := range inspection.Diagnostics() {
-		message := diagnostic.Message
-		if diagnostic.IsBlockedWrite() {
-			message += " (guard generated-file work with p.DryRun())"
-		}
-		app.errorf("Warning: %s\n", message)
+		app.errorf("Warning: %s\n", diagnostic.Message)
 	}
 }
 

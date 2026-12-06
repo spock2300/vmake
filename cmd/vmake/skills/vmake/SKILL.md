@@ -15,7 +15,7 @@ Five rules prevent the expensive misunderstandings:
 2. **Flag order is private target → build axes → global → public.** Build mode is three independent built-in global options — `optimization` (`0`–`3`, `s`), `debug_info` (`on`/`off`), and `assertions` (`on`/`off` → `NDEBUG`) — with no `mode` preset and no `--mode` flag. Global flags are buffered per package and applied only to packages surviving `FilterDeps`. See [references/options-and-flags.md](references/options-and-flags.md).
 3. **Only some changes rotate the BuildKey.** Global flags (including `SetDefaultVisibilityHidden`), mode axes, toolchain, package options, local `SetGit` commit, active `pkg link` path, and remote version/commit/patch rotate `BuildDir()`. Target flags/defines/files are action signatures and rebuild in place; normal `build.go` edits do not need `vmake distclean`. `install/` keeps old artifacts until `vmake build -i`. See [references/dirs.md](references/dirs.md).
 4. **`-g` is host-side data.** DWARF grows the ELF, not the flashed image; source-level debugging needs `-g`, and a `.map` file holds addresses only (no lines or variables). Rebuilt images still differ if embedded `__FILE__` paths change.
-5. **Model the project as a dependency graph and extend through hooks.** VMake executes a two-level DAG — package graph (`AddRequires` / `OnRequire`) then target DAG (`AddDeps` / `UseRequires` / `UseTargetOutput`). Place every custom step in its matching lifecycle or declarative hook so VMake orders, caches, and dry-runs it instead of wrapping builds in external shell scripts or imperative `OnBuild` glue.
+5. **Model the project as a dependency graph and extend through hooks.** VMake executes a two-level DAG — package graph (`AddRequires` / `OnRequire`) then target DAG (`AddDeps` / `UseRequires` / `UseTargetOutput`). Place every custom step in its matching lifecycle or declarative hook so VMake orders and caches it instead of wrapping builds in external shell scripts or imperative `OnBuild` glue.
 
 ## Lifecycle & Dependency-Graph Model
 
@@ -118,7 +118,7 @@ Read the matching reference before acting on that area:
 | Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |
 | `RecipeDir` vs `SourceDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
-| `vmake inspect` / `query` JSON schema, diagnostics, read-only dry-run | [references/inspect.md](references/inspect.md) | — |
+| `vmake inspect` / `query` JSON schema, diagnostics, declaration semantics | [references/inspect.md](references/inspect.md) | — |
 | `build/vmake-build.json` & `vmake-test.json` schema and error diagnostics | [references/build-result.md](references/build-result.md) | — |
 | Complete `pkg/api` signatures and methods | [references/api.md](references/api.md) | [examples/complete.md](examples/complete.md) |
 | Full CLI commands and flags | [references/cli.md](references/cli.md) | — |

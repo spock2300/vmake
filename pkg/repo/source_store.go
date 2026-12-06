@@ -108,10 +108,6 @@ func CanonicalSourceKey(key string) string {
 		return "local/" + canonicalSegment(rel)
 	}
 	parts := strings.Split(strings.Trim(clean, "/"), "/")
-	if len(parts) >= 2 && parts[0] == "local" {
-		rest := strings.Join(parts[1:], "/")
-		return "local/" + rest
-	}
 	if len(parts) > 2 {
 		// Container + member: <repo>/<mod>/<member...> -> <repo>/<mod>__<member-slug>
 		return parts[0] + "/" + parts[1] + "__" + canonicalSegment(strings.Join(parts[2:], "/"))

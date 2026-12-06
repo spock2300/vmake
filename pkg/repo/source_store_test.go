@@ -174,3 +174,25 @@ func TestSourceStoreOfflineObjectCacheReuse(t *testing.T) {
 		t.Fatalf("offline commit = %q, want %q", h2.Commit, h1.Commit)
 	}
 }
+
+func TestCanonicalSourceKeyIsStableAndEscapesMembers(t *testing.T) {
+	for _, tc := range []struct{ key, want string }{
+		{"//app", "local/" + canonicalSegment("app")},
+		{"native/root", "native/root"},
+		{"native/root/a/b", "native/root__" + canonicalSegment("a/b")},
+		{"local/foo", "local/foo"},
+		{"local/foo/bar", "local/foo__" + canonicalSegment("bar")},
+		{"..", ".."},
+	} {
+		if got := CanonicalSourceKey(tc.key); got != tc.want {
+			t.Errorf("CanonicalSourceKey(%q) = %q, want %q", tc.key, got, tc.want)
+		}
+	}
+	localKey := CanonicalSourceKey("//app")
+	if strings.Contains(localKey, "..") || !strings.HasPrefix(localKey, "local/") {
+		t.Fatalf("local package key %q must stay inside local/", localKey)
+	}
+	if again := CanonicalSourceKey("//app"); again != localKey {
+		t.Fatalf("canonical key is not stable: %q vs %q", localKey, again)
+	}
+}

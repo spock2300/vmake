@@ -47,7 +47,7 @@ func Main(p *api.Package) {
 	p.AddRequires("//chip")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		// Declarative codegen into BuildDir() (dry-run safe)
+		// Declarative codegen into BuildDir() (deferred to build execution)
 		verHdr := ctx.WriteBuildFile("generated/version.h", "#define FW_VER \"1.0.0\"\n")
 		_ = verHdr
 

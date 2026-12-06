@@ -102,9 +102,9 @@ func (app *cliApp) execute(argv []string) (err error) {
 }
 
 func (app *cliApp) close() error {
-	for _, lock := range app.extensionLocks {
-		_ = lock.Release()
-	}
+	// Extension repository locks stay held until the process exits: a build-time
+	// toolchain install must read the same trusted worktree that was loaded.
+	// Extensions load once per process, so the locks are process-scoped too.
 	app.extensionLocks = nil
 	if app.session == nil {
 		return nil

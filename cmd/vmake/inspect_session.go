@@ -20,7 +20,6 @@ type inspectionRequest struct {
 type inspectionSession struct {
 	ctx        *RuntimeContext
 	inspection *pipeline.Inspection
-	blocked    []string
 	restore    func()
 }
 

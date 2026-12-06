@@ -31,7 +31,6 @@ packages using 'nm -D' and report issues automatically — no per-target
 declaration required.
 
 Detection categories:
-  blocked-write            Read-only inspection rejected an interpreted-script write
   duplicate-export         Same symbol exported by multiple targets (runtime conflict risk)
   mangled-leak             C++ mangled symbol (_Z*) leaked into a C library or binary
   reserved-prefix          glibc/runtime internal symbol leaked (__libc_*, _IO_*, _Jv_*, ...)
@@ -523,7 +522,6 @@ func (app *cliApp) reportFindings(findings []finding, artifactCount int) {
 	app.printf("Symbol audit: %d finding(s) across %d artifacts\n", len(findings), artifactCount)
 
 	categoryOrder := []string{
-		"blocked-write",
 		"not-applicable",
 		"missing-artifact",
 		"tool-error",

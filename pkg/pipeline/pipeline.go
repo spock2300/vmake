@@ -453,8 +453,7 @@ func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs
 		}
 	}
 	return ActivatePackage(ctx, name, *dirs, tc, globalValues, ActivationOptions{
-		KnownTargets: knownTargets,
-		SrcCodeDir:   srcCodeDir,
+		SrcCodeDir: srcCodeDir,
 		Configure: func(buildCtx *api.BuildContext) {
 			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
 			api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })

@@ -19,7 +19,7 @@ reported once at the top level in `globalCFlags`/`globalCxxFlags`/
 packages whose source tree is not on disk; the missing-source check itself does
 not fetch or materialize it, but native remote resolution may materialize a
 tree. `DeclareTargets` does not populate `ctx.GlobalCFlags()`/`ctx.GlobalCxxFlags()`
-during dry-run, but cross-package option reads (`ctx.Bool("//pkg:option")`) do
+during declaration, but cross-package option reads (`ctx.Bool("//pkg:option")`) do
 resolve from the config stage; target kinds and files therefore reflect the
 configured options. It reports the install plan declared by `OnBuild` without
 reading or creating `install/`. Presence fields report whether the compile database, build report
@@ -43,7 +43,7 @@ process cwd. An invalid selection exits 2.
 Buildscript stdout is discarded while the model is resolved, so stdout always
 contains exactly one JSON document even when `build.go` prints. On success
 stderr normally carries only one `Warning: ...` line per warning diagnostic, but
-a dry-run `OnBuild` callback writing to `os.Stderr` directly is not wrapped, so
+an `OnBuild` callback writing to `os.Stderr` directly is not wrapped, so
 its output can appear too; on failure stderr carries one `Error: ...` line plus
 any such script output.
 
@@ -192,7 +192,7 @@ opted-in `TargetVoid` targets). Dry-run `UseTargetOutput` edges appear in
 `inputs` as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens.
 
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
-declared by the dry-run `OnBuild`; every target of that package carries the
+declared by `OnBuild`; every target of that package carries the
 same entries, because the API does not associate extra install items with a
 target. `source` is as declared (usually relative to `SourceDir()`) and `dest`
 is relative to the install prefix. `OnInstall` does not run during inspection,
@@ -205,7 +205,7 @@ targets.
 
 Targets are listed only for needed packages; a package pruned by `FilterDeps`
 has none. A needed package whose source tree is missing also has no targets,
-because inspect skips its dry-run `OnBuild` declaration and warns only with
+because inspect skips its `OnBuild` declaration and warns only with
 `VMAKE_W_SOURCE_MISSING`. Inspect does not build or install, so `output`,
 `installDir`, and `installPath` are predictions, not evidence that an artifact
 exists.
@@ -248,7 +248,7 @@ configuration, overrides, and source trees: consecutive runs are byte-identical,
 buildscript's declaration order while `globalCFlags`/`globalCxxFlags`/
 `globalLdFlags`/`globalLinks` keep package and declaration order with duplicates
 preserved. Inspect stats the compile database and report files, but never writes
-any of those files through vmake's own operations. During resolution and dry-run
+any of those files through vmake's own operations. During resolution and target
 declaration it also rejects interpreted-script writes through the wrapped `os`
 APIs; unwrapped stdlib APIs and subprocesses are outside that guard.
 

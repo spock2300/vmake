@@ -179,7 +179,6 @@ func (p *Package) NM() string
 ### 依赖 Linker Script
 
 ```go
-func (p *Package) SetProvidedLinkerScript(path string) *Package  // 声明 linker script（重复调用抛出 BuildScriptError）
 func (p *Package) ProvidedLinkerScript() string
 ```
 

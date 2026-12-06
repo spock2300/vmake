@@ -74,7 +74,7 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `SetImportConfigs` | `(names []string)` | Set imported config package names |
 | `SetChipProfile` | `(profile ChipProfile) *Package` | Declare the chip name, preferred toolchain, and target defaults |
 | `IsHostPackage` | `() bool` | Whether this package declared `ctx.SetHostPackage(true)` in `OnConfig` |
-| `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `OnRequire` and all later phases, including dry-run) |
+| `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `OnRequire` and all later phases, including declaration) |
 | `ScriptModulePackage` | `(modulePath, relPkg string) string` | Canonical package ID for `relPkg` inside a mounted script module's container (`"//<rel>"` locally or `"<container>/<rel>"` externally) |
 | `SetGlobalFlags` | `(cflags, cxxflags, ldflags, links []string)` | Set global compiler/linker flags |
 | `SetCMakeBuildDir` | `(dir string) *Package` | Set CMake build directory; relative to BuildDir unless absolute |
@@ -112,7 +112,7 @@ The following helpers return **nothing** and raise a script error on failure; th
 | `GenerateFile` | `(relPath string, fn func() ([]byte, error)) string` | Declaratively register a generated file callback under `ctx.BuildDir()` during `OnBuild` and return its `BuildPath` |
 | `Generate` | `(fn func() error) *BuildContext` | Declaratively register a multi-file generator callback during `OnBuild` (runs before target resolution/compilation during `build`) |
 
-Dry-run aware: in dry-run mode (inspect/query/check-symbols), command helpers log without executing, and `WriteBuildFile`/`GenerateFile`/`Generate` record declarative generators without touching the filesystem. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())` in `OnBuild`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetProvidedLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept `RecipeDir`-relative paths, absolute paths, and `BuildPath` (`$builddir/...`) paths directly.
+`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and command helpers (`Run`/`Make`/`CMake*`) execute immediately when called. Keep real commands in `SetBuildFunc`; `inspect`/`query`/`check-symbols` run `OnBuild` for real. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept `RecipeDir`-relative paths, absolute paths, and `BuildPath` paths directly.
 
 ```go
 ctx.Target("zlib").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
@@ -268,7 +268,6 @@ own build tree and publish the staged archive through the getter.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `SetProvidedLinkerScript` | `(path string) *Package` | Declare linker script for consumers (fatal on double-set) |
 | `ProvidedLinkerScript` | `() string` | Get declared linker script path |
 
 ---
@@ -307,7 +306,7 @@ All setters are fluent (return `*Target`).
 | `AddOutputs` | `(paths ...any)` | Literal output files for opt-in incremental `TargetVoid` (no glob expansion) |
 | `AddNamedOutput` | `(name, path string)` | Register a named output and append `path` to `Outputs` (empty or duplicate name is a build error) |
 | `AddNamedPostLinkOutput` | `(name, path string)` | Register a named post-link output and append `path` to `PostLinkOutputs` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`) |
-| `UseTargetOutput` | `(ref string, name ...string) string` | One-step `AddDeps` + `AddInputs` + `TargetOutput` for same-package or directly required cross-package targets (returns `$target_output(...)` token in dry-run) |
+| `UseTargetOutput` | `(ref string, name ...string) string` | One-step `AddDeps` + `AddInputs` + `TargetOutput` for same-package or directly required cross-package targets (returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
 | `AddActionInput` | `(key string, value any)` | Record a typed parameter (`string`, `bool`, ints, floats, `[]string`) in the incremental action signature and `--explain` diagnostics |
 | `SetPrebuilt` | `(path string)` | Pre-compiled artifact — skip compilation; output is a copy on Windows hosts or when post-link steps exist, otherwise a symlink to the source (fatal on double-set; ignored for `TargetVoid`) |
 | `SetInstallDir` | `(dir string)` | Install subdirectory (defaults to `bin`/`lib` for C/C++ targets, install prefix root for opted-in `TargetVoid`) |
@@ -421,11 +420,11 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `PackageName() string` | Package name |
 | `AddInstalls(src, dest)` | Install entry |
 | `SetInstallFilter(filter)` | Install file filter |
-| `TargetOutput(ref string, name ...string) string` | Strict same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) target output lookup (default primary/sole output or named output; build error on missing/ambiguous/invisible; returns `$target_output(...)` token in dry-run) |
-| `DepOutput(depRef) string` | Get output path of dependency target (`<pkg>` or `<pkg>:<target>`, plus same-package and single-output `TargetVoid`; returns `""` on miss or in dry-run) |
-| `DepBuildDir(depRef) string` | Get build directory of dependency target (same ref rules as `DepOutput`); returns `""` in dry-run or when `DepOutput` is empty |
-| `DepSrcDir(depRef) string` | Get upstream source directory (`SrcDir()`) of dependency package; returns `""` in dry-run |
-| `DepPackageDir(depRef) string` | Get `SourceDir()` of a directly required (`AddRequires`) dependency package (build error if not a direct dependency); returns `""` in dry-run without validating the dependency |
+| `TargetOutput(ref string, name ...string) string` | Strict same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) target output lookup (default primary/sole output or named output; build error on missing/ambiguous/invisible; returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
+| `DepOutput(depRef) string` | Get output path of dependency target (`<pkg>` or `<pkg>:<target>`, plus same-package and single-output `TargetVoid`; returns `""` when the target output is unavailable) |
+| `DepBuildDir(depRef) string` | Get build directory of dependency target (same ref rules as `DepOutput`); returns `""` when `DepOutput` is empty |
+| `DepSrcDir(depRef) string` | Get upstream source directory (`SrcDir()`) of dependency package; returns `""` when the dependency source is not resolvable |
+| `DepPackageDir(depRef) string` | Get `SourceDir()` of a directly required (`AddRequires`) dependency package (build error if not a direct dependency); returns `""` when the dependency source is not resolvable without validating the dependency |
 | `RecipeDir() string` | Directory containing `build.go` |
 | `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
 | `BuildDir() string` | Build output directory |
@@ -440,7 +439,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `Env() map[string]string` | Toolchain environment map with resolved absolute tool paths |
 | `Run` / `RunIn` / `RunEnv` / `Make` / `Configure` / `EnsureConfig` | Command, Make, Autotools, and KConfig helpers |
 | `CMakeConfigure` / `CMakeBuild` / `CMakeInstall` / `CMakeBuildDir` / `CMakeInstallDir` / `CMakeGlobalFlagsArgs` / `SetCMakeBuildDir` / `SetCMakeInstallDir` / `SetCMakeBuildType` | CMake build helpers and directory/type setters |
-| `SetProvidedLinkerScript(path string) *BuildContext` | Forward a linker script to the bound package (`SetProvidedLinkerScript`) |
+| `SetProvidedLinkerScript(path string) *BuildContext` | Declare the linker script for consumers (fatal on double-set) |
 | `BuildPath(elem...) string` | Join path elements under `BuildDir()` (resolved at layout time when `BuildDir()` is not yet known) |
 | `WriteBuildFile(relPath, content) string` | Register a build-dir file write (`string` or `[]byte`) deferred until build execution; returns `BuildPath(relPath)` |
 | `GenerateFile(relPath, fn) string` | Register a single-file generator callback deferred until build execution; returns `BuildPath(relPath)` |
