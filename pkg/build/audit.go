@@ -10,12 +10,14 @@ import (
 // It is deliberately smaller than a Scheduler so CheckExistingBuildBoundaries
 // does not have to construct a partially initialized scheduler.
 type HeaderAuditEnv struct {
-	Graph         *BuildGraph
-	Pkgs          map[string]*PkgInfo
-	Packages      map[string]*api.Package
-	WorkspaceDirs map[string]string
-	RootDir       string
-	canonCache    *pathCanonCache
+	Graph          *BuildGraph
+	Pkgs           map[string]*PkgInfo
+	Packages       map[string]*api.Package
+	BuildCtxs      map[string]*api.BuildContext
+	PackageSrcDirs map[string]string
+	WorkspaceDirs  map[string]string
+	RootDir        string
+	canonCache     *pathCanonCache
 }
 
 // HeaderAuditor enforces cross-package header visibility and declared-path

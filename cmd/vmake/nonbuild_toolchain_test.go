@@ -107,7 +107,7 @@ import (
 )
 func Main(p *api.Package) {
     p.OnClean(func(ctx *api.CleanContext) {
-        if err := os.WriteFile("clean-hook", []byte(p.CC()), 0644); err != nil { panic(err) }
+        if err := os.WriteFile("clean-hook", []byte(ctx.Toolchain().Tools.CC), 0644); err != nil { panic(err) }
     })
 }
 `)
@@ -185,7 +185,7 @@ func Main(p *api.Package) {
         ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("arm-none-eabi")
     })
     p.OnClean(func(ctx *api.CleanContext) {
-        fmt.Printf("CLEAN-PLATFORM=%q/%q/%q/%q/%q/%q\n", ctx.String(api.TargetOSOptionName), ctx.String(api.TargetTripleOptionName), p.TargetOS(), p.TargetTriple(), p.String(api.TargetOSOptionName), p.String(api.TargetTripleOptionName))
+        fmt.Printf("CLEAN-PLATFORM=%q/%q/%q/%q/%q/%q\n", ctx.String(api.TargetOSOptionName), ctx.String(api.TargetTripleOptionName), ctx.TargetOS(), ctx.TargetTriple(), ctx.String(api.TargetOSOptionName), ctx.String(api.TargetTripleOptionName))
     })
 }
 `)

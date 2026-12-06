@@ -357,19 +357,24 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 		return nil
 	}
 
-	pkg, ok := s.packages[resolved.Node.PkgName]
+	pkgName := resolved.Node.PkgName
+	pkg, ok := s.packages[pkgName]
 	if !ok || pkg == nil {
-		return fmt.Errorf("package %s is not activated", resolved.Node.PkgName)
+		return fmt.Errorf("package %s is not activated", pkgName)
 	}
-	s.populateDepsFromGraph(pkg, resolved.Node)
 
-	pkg.SetGlobalFlags(s.globalCFlags, s.globalCxxFlags, s.globalLdFlags, s.globalLinks)
-
-	if err := os.MkdirAll(pkg.BuildDir(), 0755); err != nil {
-		return fmt.Errorf("create build dir: %s: %w", pkg.BuildDir(), err)
+	if bctx := s.buildCtxs[pkgName]; bctx != nil {
+		api.BindBuildContextGlobalFlags(bctx, s.globalCFlags, s.globalCxxFlags, s.globalLdFlags, s.globalLinks)
 	}
-	pkgInfo := s.pkgs[resolved.Node.PkgName]
+
+	pkgInfo := s.pkgs[pkgName]
 	if pkgInfo != nil {
+		buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
+		if buildDir != "" {
+			if err := os.MkdirAll(buildDir, 0755); err != nil {
+				return fmt.Errorf("create build dir: %s: %w", buildDir, err)
+			}
+		}
 		for _, rawOut := range resolved.Node.Target.Outputs() {
 			outPath := pkgInfo.ResolvePath(rawOut)
 			parent := filepath.Dir(outPath)
@@ -388,43 +393,7 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 		return err
 	}
 
-	s.updateVoidLibDirs(resolved, pkg)
 	return nil
-}
-
-func (s *Scheduler) updateVoidLibDirs(resolved *ResolvedTarget, pkg *api.Package) {
-	pkgName := resolved.Node.PkgName
-	for _, dep := range pkg.Deps() {
-		if dep.Name == pkgName {
-			dep.UpdateLibDir()
-		}
-	}
-	for _, otherPkg := range s.packages {
-		if dep, ok := otherPkg.Deps()[pkgName]; ok {
-			dep.UpdateLibDir()
-		}
-	}
-}
-
-func (s *Scheduler) populateDepsFromGraph(pkg *api.Package, node *BuildNode) {
-	for _, depFullName := range node.Deps {
-		depNode := s.graph.Nodes[depFullName]
-		if depNode == nil {
-			continue
-		}
-		depPkgName := depNode.PkgName
-		if _, ok := pkg.Deps()[depPkgName]; ok {
-			continue
-		}
-		pkgInfo := s.pkgs[depPkgName]
-		if pkgInfo == nil || pkgInfo.InstallDir == "" {
-			continue
-		}
-		var depLibs []string
-		depLibs = append(depLibs, depNode.Target.ProvidedLibs()...)
-		ip := api.NewInstalledPackage(depPkgName, "", pkgInfo.InstallDir, depLibs)
-		pkg.SetDep(depPkgName, ip)
-	}
 }
 
 func sameFileContent(a, b string) bool {

@@ -121,7 +121,11 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 			if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) {
 				return fmt.Errorf("local package %s source %q is outside project root %q", name, sourceDir, base)
 			}
-			prov := resolveGitProvenance(node.Pkg.SrcDir(), gitCache)
+			srcDir := dirs.SourceDir
+			if bctx := result.BuildCtxs[name]; bctx != nil && bctx.SourceDir() != "" {
+				srcDir = bctx.SourceDir()
+			}
+			prov := resolveGitProvenance(srcDir, gitCache)
 			entry := InstallManifestEntry{
 				Name:    name,
 				Version: prov.version,
@@ -177,8 +181,8 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 						if ref, ok := node.Pkg.Versions()[locked.Version]; ok && ref != "" {
 							entry.Ref = ref
 						}
-					} else if node.Pkg != nil && node.Pkg.SrcDir() != "" {
-						prov := resolveGitProvenance(node.Pkg.SrcDir(), gitCache)
+					} else if bctx := result.BuildCtxs[name]; bctx != nil && bctx.SourceDir() != "" {
+						prov := resolveGitProvenance(bctx.SourceDir(), gitCache)
 						entry.Version = prov.version
 						entry.Ref = prov.ref
 					}

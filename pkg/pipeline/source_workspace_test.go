@@ -277,11 +277,11 @@ func TestPackageSourceBindKeepsLocalExplicitSrcDir(t *testing.T) {
 	node := locationTestNode("//plain", api.LocalContainerID, "plain", resolver.SourceKindLocal, filepath.Join(root, "plain"))
 	ctx := locationTestContext(t, node)
 	source := ctx.packageSource("//plain", node)
-	node.Pkg.SetSrcDir("custom")
-	if err := source.Bind(node.Pkg, api.PkgDirs{SourceDir: filepath.Join(root, "plain")}, "", false); err != nil {
+	got, err := source.Bind(api.PkgDirs{SourceDir: filepath.Join(root, "plain")}, "custom", "", false)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := node.Pkg.SrcDir(); got != "custom" {
+	if got != "custom" {
 		t.Fatalf("local plain SrcDir = %q, want the explicit relative value unchanged", got)
 	}
 }

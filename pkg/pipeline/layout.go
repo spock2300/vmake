@@ -129,7 +129,7 @@ func (s *sourceStage) rebindLayout(name string, layout build.PackageLayout) erro
 // inspection derives the same value from the lock.
 func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 	node := s.rc.ctx.DepGraph.Packages[name]
-	flagsHash := packageFlagsHash(s.rc.globalFlagsHash, node)
+	flagsHash := packageFlagsHash(s.rc.ctx, s.rc.globalFlagsHash, name, node)
 	if node == nil || node.IsLocal() {
 		sourceLink := ""
 		if node != nil && node.Source != nil && node.Source.Link != nil {

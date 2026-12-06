@@ -455,7 +455,7 @@ func (s *sourceStage) applyPatchesToNeeded() error {
 		}
 		source := s.rc.ctx.packageSource(name, node)
 		if source.TreeRoot() == "" || source.Disposition() == SourceDispositionLinked || source.Disposition() == SourceDispositionContainerLinked {
-			return fmt.Errorf("apply patches for %s: source %s is user-managed", name, node.Pkg.SrcDir())
+			return fmt.Errorf("apply patches for %s: source %s is user-managed", name, s.effectiveSrcDir(name))
 		}
 		root := source.TreeRoot()
 		if len(series[root]) == 0 {
@@ -480,7 +480,7 @@ func (s *sourceStage) applyPatchesToNeeded() error {
 		}
 		for _, name := range series[root] {
 			pkg := s.rc.ctx.DepGraph.Packages[name].Pkg
-			if err := applyPatchesContext(s.rc.ctx.Context, pkg, pkg.SrcDir()); err != nil {
+			if err := applyPatchesContext(s.rc.ctx.Context, pkg, s.effectiveSrcDir(name)); err != nil {
 				return fmt.Errorf("apply patches for %s: %w", name, err)
 			}
 		}

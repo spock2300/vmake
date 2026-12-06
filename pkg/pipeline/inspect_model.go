@@ -244,8 +244,11 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 		node = ctx.DepGraph.Packages[name]
 	}
 	targetOS := ""
-	if node != nil && node.Pkg != nil {
-		targetOS = node.Pkg.TargetOS()
+	if buildCtx != nil {
+		targetOS = buildCtx.TargetOS()
+	}
+	if targetOS == "" {
+		targetOS = view.Platform.OSOrHost()
 	}
 	defaults := api.DefaultFlags{}
 	if view.Toolchain != nil {

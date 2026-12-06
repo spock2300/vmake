@@ -11,7 +11,7 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func newCMakeStampFixture(t *testing.T) (*Package, string, string) {
+func newCMakeStampFixture(t *testing.T) (*BuildContext, string, string) {
 	t.Helper()
 	root := t.TempDir()
 	source := filepath.Join(root, "source")
@@ -23,9 +23,11 @@ func newCMakeStampFixture(t *testing.T) (*Package, string, string) {
 	}
 	writeFakeCMake(t, bin, "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	p := NewPackage().
-		SetDirs(PkgDirs{SourceDir: source, BuildDir: filepath.Join(source, "build", "key")}).
-		SetToolchain(&toolchain.Toolchain{})
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Dirs:      PkgDirs{SourceDir: source, BuildDir: filepath.Join(source, "build", "key")},
+		Toolchain: &toolchain.Toolchain{},
+	})
 	if err := os.MkdirAll(p.CMakeBuildDir(), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +35,7 @@ func newCMakeStampFixture(t *testing.T) (*Package, string, string) {
 }
 
 // stampFile is where CMakeConfigure records a successful configure.
-func stampFile(p *Package) string {
+func stampFile(p *BuildContext) string {
 	return filepath.Join(p.CMakeBuildDir(), cmake.StampName)
 }
 

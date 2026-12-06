@@ -86,9 +86,20 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 			cleanedDirs[key] = true
 			view, _ := insp.Package(name)
 			if node.Pkg != nil {
-				node.Pkg.SetDirs(*d)
 				cleanCtx := api.NewCleanContext(name, view.Values)
 				api.BindSetCleanPackage(cleanCtx, node.Pkg)
+				var platform api.Platform
+				if view.Platform != nil {
+					platform = *view.Platform
+				}
+				api.BindCleanContextRuntime(cleanCtx, api.BindRuntimeConfig{
+					Dirs:        *d,
+					SrcCodeDir:  view.SourceDir(),
+					Toolchain:   view.Toolchain,
+					Platform:    platform,
+					HostPackage: isHostPackage(uCtx, name),
+					Context:     uCtx.Context,
+				})
 				api.BindPackageExecCleanFuncs(node.Pkg, d.SourceDir, func(fn api.CleanFunc) {
 					fn(cleanCtx)
 				})
@@ -453,11 +464,12 @@ func ExecuteCleanHooks(ctx *RuntimeContext, localOnly, skipUnresolved, filterDep
 		if err != nil {
 			return fmt.Errorf("OnClean: %w", err)
 		}
-		DetectExistingSrcDir(node)
-
-		node.Pkg.SetDirs(*dirs)
-		node.Pkg.SetToolchain(view.Toolchain)
-		node.Pkg.SetPlatform(platform)
+		srcDir := view.SourceDir()
+		if srcDir == "" {
+			if existing, ok := existingLocalSrcDir(node); ok {
+				srcDir = existing
+			}
+		}
 
 		pkgOpts := ctx.allOptions[name]
 		cleanCtx := api.NewCleanContext(name, values)
@@ -469,8 +481,14 @@ func ExecuteCleanHooks(ctx *RuntimeContext, localOnly, skipUnresolved, filterDep
 			visibleGlobalValuesFor(node, pkgOpts, ctx.globalOptions, insp.GlobalValues),
 		)
 		api.BindSetCleanPackage(cleanCtx, node.Pkg)
-		node.Pkg.SetOptions(api.BindOptions(&cleanCtx.ConfigAccessor))
-		node.Pkg.SetCfgVals(api.BindCfgVals(&cleanCtx.ConfigAccessor))
+		api.BindCleanContextRuntime(cleanCtx, api.BindRuntimeConfig{
+			Dirs:        *dirs,
+			SrcCodeDir:  srcDir,
+			Toolchain:   view.Toolchain,
+			Platform:    platform,
+			HostPackage: isHostPackage(ctx, name),
+			Context:     ctx.Context,
+		})
 
 		api.BindPackageExecCleanFuncs(node.Pkg, dirs.SourceDir, func(fn api.CleanFunc) {
 			fn(cleanCtx)

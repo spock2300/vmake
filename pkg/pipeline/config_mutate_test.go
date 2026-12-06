@@ -195,7 +195,7 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 			extHidden: {"raw_knob": testBoolOption()},
 		},
 		allKConfigs: map[string][]*api.KConfigEntry{
-			extHidden: {hiddenPkg.AddKConfig("hidden_kcfg")},
+			extHidden: {api.NewConfigContextWithPackage(extHidden, hiddenPkg).KConfig("hidden_kcfg")},
 		},
 		derivedOptions: map[string]map[string]any{
 			extFacade: {"fps": true, "secret_knob": true},
@@ -244,15 +244,14 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	}
 	ctx.Config.UnsetOption(extFacade, "secret_knob")
 
-	facadePkg.SetOptions(ctx.allOptions[extFacade])
-	facadePkg.SetCfgVals(map[string]any{"fps": true, "secret_knob": true})
-	appPkg.SetOptions(map[string]*api.Option{})
-	appPkg.SetCfgVals(map[string]any{})
-	bctxImport := api.NewBuildContext(localApp, nil)
+	bctxFacadeImport := api.NewBuildContext(extFacade, map[string]any{"fps": true, "secret_knob": true})
+	bctxFacadeImport.SetOptions(ctx.allOptions[extFacade])
+	bctxImport := api.NewBuildContext(localApp, map[string]any{})
+	bctxImport.SetOptions(map[string]*api.Option{})
 	bctxImport.ImportConfig(extFacade)
 	bctxImport.GenerateConfigDefines()
 	bctxImport.Target("app").SetKind(api.TargetBinary)
-	applyBuildContextConfig(bctxImport, r.Graph().Packages[localApp], ctx, localApp, nil)
+	applyBuildContextConfig(bctxImport, r.Graph().Packages[localApp], ctx, localApp, map[string]*api.BuildContext{extFacade: bctxFacadeImport})
 	for _, d := range bctxImport.GetTargets()["app"].Defines() {
 		if strings.Contains(d, "SECRET_KNOB") {
 			t.Fatalf("ImportConfig leaked cross-container internal option define %q", d)

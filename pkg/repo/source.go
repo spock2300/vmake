@@ -841,7 +841,7 @@ func PatchSetHash(pkg *api.Package) (string, error) {
 	}
 	h := sha256.New()
 	for _, p := range patches {
-		data, err := os.ReadFile(filepath.Join(pkg.ScriptDir(), p))
+		data, err := os.ReadFile(filepath.Join(pkg.RecipeDir(), p))
 		if err != nil {
 			return "", fmt.Errorf("read patch %s for %s: %w", p, pkg.FullName(), err)
 		}

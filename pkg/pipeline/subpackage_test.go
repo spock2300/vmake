@@ -197,13 +197,13 @@ func TestComputeDepSrcDirResolvesPackageSource(t *testing.T) {
 	toolDir := filepath.Join(canonicalTempDir(t), "tool")
 	libDir := filepath.Join(canonicalTempDir(t), "lib")
 	addNativeMemberNode(s, containerID, "tool", toolDir)
-	libNode := addNativeMemberNode(s, containerID, "lib", libDir)
+	addNativeMemberNode(s, containerID, "lib", libDir)
 	s.needed[tool] = true
 	s.needed[lib] = true
 	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolDir, BuildDir: canonicalTempDir(t)}
 	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: libDir, BuildDir: canonicalTempDir(t)}
 	upstream := filepath.Join(canonicalTempDir(t), "third_party", "lib", "src")
-	libNode.Pkg.SetSrcDir(upstream)
+	s.srcCodeDirs[lib] = upstream
 
 	if got := s.computeDepSrcDir(tool, "//lib"); got != upstream {
 		t.Fatalf("intra-container package ref = %q, want %q", got, upstream)
@@ -225,13 +225,13 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 	libPkg := api.NewPackage().SetName(lib)
 	cfgCtx := api.NewConfigContext(lib)
 	cfgCtx.Option("feature").SetType(api.OptionBool).SetDefault(true)
-	api.BindSetOptions(&libPkg.ConfigAccessor, cfgCtx.GetOptions())
-	api.BindSetCfgVals(&libPkg.ConfigAccessor, map[string]any{"feature": true})
+	libBuildCtx := api.NewBuildContext(lib, map[string]any{"feature": true})
+	libBuildCtx.SetOptions(cfgCtx.GetOptions())
 	libSrc := buildscript.NewSource(lib, "build.go", canonicalTempDir(t), api.SourceRemote)
 	libSrc.Container = containerID
 	libSrc.RelPath = "lib"
 	s.ctx.DepGraph.Packages[lib] = resolver.NewPackageNode(lib, containerID, "lib", resolver.SourceKindNative, libSrc, libPkg)
-	needed := map[string]bool{tool: true, lib: true}
+	allBuildCtxs := map[string]*api.BuildContext{lib: libBuildCtx}
 
 	for _, defines := range []bool{false, true} {
 		t.Run(map[bool]string{false: "header-only", true: "defines"}[defines], func(t *testing.T) {
@@ -244,9 +244,9 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 				buildCtx.GenerateConfigDefines()
 			}
 			buildCtx.ImportConfig("//lib")
-			applyBuildContextConfig(buildCtx, node, s.ctx, tool, needed)
+			applyBuildContextConfig(buildCtx, node, s.ctx, tool, allBuildCtxs)
 
-			if got := node.Pkg.ImportConfigs(); !reflect.DeepEqual(got, []string{lib}) {
+			if got := buildCtx.ImportConfigs(); !reflect.DeepEqual(got, []string{lib}) {
 				t.Fatalf("import configs = %v, want [%s]", got, lib)
 			}
 			if defines {
@@ -256,7 +256,7 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 			} else if got := target.Defines(); len(got) != 0 {
 				t.Fatalf("header-only path injected defines: %v", got)
 			}
-			if !node.Pkg.GenConfigHeader() {
+			if !buildCtx.GenConfigHeader() {
 				t.Fatal("config header flag was not persisted")
 			}
 		})

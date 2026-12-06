@@ -29,8 +29,8 @@ func TestBuildJobResolvesDistinctPlatformGroups(t *testing.T) {
 		"q": {SourceDir: filepath.Join(dir, "q"), BuildDir: filepath.Join(dir, "q", "build")},
 	}
 	packages := map[string]*api.Package{
-		"p": api.NewPackage().SetPlatform(api.Platform{OS: "linux"}).SetDirs(*dirs["p"]),
-		"q": api.NewPackage().SetPlatform(api.Platform{OS: "windows"}).SetDirs(*dirs["q"]),
+		"p": api.NewPackage(),
+		"q": api.NewPackage(),
 	}
 	targets := map[string]map[string]*api.Target{
 		"p": {"p": makeTargetWithDeps("p").SetKind(api.TargetVoid)},
@@ -41,6 +41,10 @@ func TestBuildJobResolvesDistinctPlatformGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := testBuildEnv(dirs, packages, map[string]*toolchain.Toolchain{"p": tc, "q": tc}, NewSession(nil), dir)
+	env.PackagePlatforms = map[string]api.Platform{
+		"p": {OS: "linux"},
+		"q": {OS: "windows"},
+	}
 	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: "none"}, false)
 	if _, err := job.Run(); err != nil {
 		t.Fatal(err)

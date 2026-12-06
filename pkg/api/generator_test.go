@@ -12,25 +12,29 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 	buildDir := filepath.Join(srcDir, "build", "key1")
 
 	p := NewPackage().SetName("demo")
-	p.SetDirs(PkgDirs{SourceDir: srcDir, BuildDir: buildDir})
 
 	genCalls := 0
 	var hdrPath, srcPath string
 	p.OnBuild(func(ctx *BuildContext) {
-		hdrPath = p.WriteBuildFile("generated/cfg.h", "#define DEMO_VAL 42\n")
+		hdrPath = ctx.WriteBuildFile("generated/cfg.h", "#define DEMO_VAL 42\n")
 		srcPath = ctx.GenerateFile("generated/gen.c", func() ([]byte, error) {
 			genCalls++
 			return []byte("int demo_val(void) { return 42; }\n"), nil
 		})
 		ctx.Generate(func() error {
 			genCalls++
-			p.WriteBuildFile("generated/extra.txt", "extra")
+			ctx.WriteBuildFile("generated/extra.txt", "extra")
 			return nil
 		})
 	})
 
 	ctx := BindSetPackage(NewBuildContext("demo", nil), p)
+	BindBuildContextRuntime(ctx, BindRuntimeConfig{
+		Dirs: PkgDirs{SourceDir: srcDir, BuildDir: buildDir},
+	})
+	BindBuildContextBeginDeclare(ctx)
 	BindPackageExecBuildFuncs(p, srcDir, func(fn BuildFunc) { fn(ctx) })
+	BindBuildContextEndDeclare(ctx)
 
 	if genCalls != 0 {
 		t.Fatalf("OnBuild executed %d generator callbacks during declaration, want 0", genCalls)
@@ -44,12 +48,12 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 	if want := filepath.Join(buildDir, "generated", "gen.c"); srcPath != want {
 		t.Fatalf("srcPath = %q, want %q", srcPath, want)
 	}
-	if !BindPackageHasGenerators(p) {
+	if !BindBuildContextHasGenerators(ctx) {
 		t.Fatal("HasGenerators() = false, want true")
 	}
 
 	written := 0
-	if err := BindPackageRunGenerators(p, srcDir, buildDir, func(string) { written++ }); err != nil {
+	if err := BindBuildContextRunGenerators(ctx, srcDir, buildDir, func(string) { written++ }); err != nil {
 		t.Fatalf("RunGenerators: %v", err)
 	}
 	if genCalls != 2 {
@@ -64,7 +68,7 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 	}
 
 	written = 0
-	if err := BindPackageRunGenerators(p, srcDir, buildDir, func(string) { written++ }); err != nil {
+	if err := BindBuildContextRunGenerators(ctx, srcDir, buildDir, func(string) { written++ }); err != nil {
 		t.Fatalf("second RunGenerators: %v", err)
 	}
 	if written != 0 {
@@ -73,17 +77,17 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 }
 
 func TestBuildPathSymbolicWhenBuildDirEmpty(t *testing.T) {
-	p := NewPackage().SetName("demo")
-	if got := p.BuildPath("generated", "foo.h"); got != filepath.Join(BuildDirToken, "generated", "foo.h") {
+	ctx := NewBuildContext("demo", nil)
+	if got := ctx.BuildPath("generated", "foo.h"); got != filepath.Join(BuildDirToken, "generated", "foo.h") {
 		t.Fatalf("BuildPath without BuildDir = %q", got)
 	}
-	if got := p.CMakeInstallDir(); got != filepath.Join(BuildDirToken, "staging") {
+	if got := ctx.CMakeInstallDir(); got != filepath.Join(BuildDirToken, "staging") {
 		t.Fatalf("CMakeInstallDir without BuildDir = %q", got)
 	}
 }
 
 func TestWriteBuildFileRejectsEscapingPath(t *testing.T) {
-	p := NewPackage().SetName("demo")
+	ctx := NewBuildContext("demo", nil)
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -94,5 +98,5 @@ func TestWriteBuildFileRejectsEscapingPath(t *testing.T) {
 			t.Fatalf("unexpected panic: %T %v", r, r)
 		}
 	}()
-	p.WriteBuildFile("../outside.h", "bad")
+	ctx.WriteBuildFile("../outside.h", "bad")
 }

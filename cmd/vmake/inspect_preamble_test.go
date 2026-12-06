@@ -45,7 +45,7 @@ func TestInspectionQuietPolicy(t *testing.T) {
 	}
 	marker := filepath.Join(t.TempDir(), "child-ran")
 	project := writePreambleProject(t, `		fmt.Println("IN-PROCESS-PRINT")
-		p.SetDryRun(false)
+		ctx.SetDryRun(false)
 		ctx.RunIn(ctx.RecipeDir(), "sh", "-c", "echo ran > `+filepath.ToSlash(marker)+`; echo CHILD-PROCESS-PRINT")`)
 
 	assertChildRan := func(t *testing.T) {

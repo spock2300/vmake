@@ -30,9 +30,9 @@ func TestDeclarePackageTargetsDryRunWiring(t *testing.T) {
 	var depOutput = "sentinel"
 	var depSrcDir = "sentinel"
 	node.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		sawDryRun = node.Pkg.DryRun()
-		sawBuildDir = node.Pkg.BuildDir()
-		sawCC = node.Pkg.CC()
+		sawDryRun = ctx.DryRun()
+		sawBuildDir = ctx.BuildDir()
+		sawCC = ctx.CC()
 		depOutput = ctx.DepOutput("other:tgt")
 		depSrcDir = ctx.DepSrcDir("other")
 		ctx.Exec("vmake-definitely-missing-cmd-xyz")
@@ -65,9 +65,6 @@ func TestDeclarePackageTargetsDryRunWiring(t *testing.T) {
 	}
 	if depSrcDir != "" {
 		t.Errorf("DepSrcDir in dry-run = %q, want empty stub", depSrcDir)
-	}
-	if node.Pkg.DryRun() {
-		t.Error("package dry-run must be restored to false after declarations")
 	}
 	if _, ok := buildCtx.GetTargets()["app"]; !ok {
 		t.Error("declared target app missing from returned BuildContext")

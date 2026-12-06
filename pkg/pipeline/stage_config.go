@@ -277,11 +277,6 @@ func applyNodeConfigureDeps(
 			return "", nil, err
 		}
 		targetOpts := ctx.allOptions[targetPkg]
-		if targetOpts == nil {
-			if tNode := ctx.DepGraph.Packages[targetPkg]; tNode != nil && tNode.Pkg != nil {
-				targetOpts = tNode.Pkg.GetOptions()
-			}
-		}
 		return targetPkg, targetOpts, nil
 	}
 	depCtx := api.NewDepConfigContext(name, srcDir, vals, opts)

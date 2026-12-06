@@ -100,11 +100,11 @@ int main(void) { puts("app-ok"); return 0; }
 		"//hosttool": {SourceDir: hostToolDir, BuildDir: filepath.Join(hostToolDir, "build")},
 		"//app":      {SourceDir: appDir, BuildDir: filepath.Join(appDir, "build")},
 	}
-	hostLibPkg := api.NewPackage().SetName("//hostlib").SetDirs(*dirs["//hostlib"]).SetSrcDir(hostLibDir).SetPlatform(platform)
+	hostLibPkg := api.NewPackage().SetName("//hostlib")
 	api.NewConfigContextWithPackage("//hostlib", hostLibPkg).SetHostPackage(true)
-	hostToolPkg := api.NewPackage().SetName("//hosttool").SetDirs(*dirs["//hosttool"]).SetSrcDir(hostToolDir).SetPlatform(platform)
+	hostToolPkg := api.NewPackage().SetName("//hosttool")
 	api.NewConfigContextWithPackage("//hosttool", hostToolPkg).SetHostPackage(true)
-	appPkg := api.NewPackage().SetName("//app").SetDirs(*dirs["//app"]).SetSrcDir(appDir).SetPlatform(platform)
+	appPkg := api.NewPackage().SetName("//app")
 
 	packages := map[string]*api.Package{
 		"//hostlib":  hostLibPkg,
@@ -116,6 +116,16 @@ int main(void) { puts("app-ok"); return 0; }
 		"//hosttool": tc,
 		"//app":      tc,
 	}, NewSession(nil), dir)
+	env.PackageSrcDirs = map[string]string{
+		"//hostlib":  hostLibDir,
+		"//hosttool": hostToolDir,
+		"//app":      appDir,
+	}
+	env.PackagePlatforms = map[string]api.Platform{
+		"//hostlib":  platform,
+		"//hosttool": platform,
+		"//app":      platform,
+	}
 	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), platform, false)
 	sched, err := job.Run()
 	if err != nil {

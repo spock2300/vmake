@@ -334,7 +334,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 				SetKind(api.TargetVoid).
 				SetDefault(true).
 				SetBuildFunc(func(p *api.Package) error {
-					_ = p.CC()
+					_ = bctx.CC()
 					return nil
 				})
 		})

@@ -102,8 +102,10 @@ func (s *declareStage) computeDepOutputFor(currentPkg string, currentCtx *api.Bu
 		return ""
 	}
 	platform := s.rc.cfg.Platform
-	if node := s.rc.ctx.DepGraph.Packages[pkgName]; node != nil && node.Pkg != nil && node.Pkg.TargetOS() != "" {
-		platform.OS = node.Pkg.TargetOS()
+	if bctx := s.buildCtxs[pkgName]; bctx != nil && bctx.TargetOS() != "" {
+		platform.OS = bctx.TargetOS()
+	} else if layout := s.source.layouts[pkgName]; layout != nil && layout.Platform.OS != "" {
+		platform.OS = layout.Platform.OS
 	}
 	if target.Kind() == api.TargetVoid {
 		out, err := build.ResolveTargetOutputPath(target, "", pd.SourceDir, pd.BuildDir, platform.OSOrHost())
@@ -164,8 +166,10 @@ func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.Bu
 		return "", fmt.Errorf("build directories not available for package %q", pkgName)
 	}
 	platform := s.rc.cfg.Platform
-	if node := s.rc.ctx.DepGraph.Packages[pkgName]; node != nil && node.Pkg != nil && node.Pkg.TargetOS() != "" {
-		platform.OS = node.Pkg.TargetOS()
+	if bctx := s.buildCtxs[pkgName]; bctx != nil && bctx.TargetOS() != "" {
+		platform.OS = bctx.TargetOS()
+	} else if layout := s.source.layouts[pkgName]; layout != nil && layout.Platform.OS != "" {
+		platform.OS = layout.Platform.OS
 	}
 	return build.ResolveTargetOutputPath(target, outputName, pd.SourceDir, pd.BuildDir, platform.OSOrHost())
 }

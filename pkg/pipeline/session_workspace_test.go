@@ -73,7 +73,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		if err != nil {
 			t.Fatal(err)
 		}
-		flagsHash := packageFlagsHash(s.globalFlagsHash, node)
+		flagsHash := packageFlagsHash(s.ctx, s.globalFlagsHash, pkgID, node)
 		s.containerVersions[pkgID] = "1.0.0"
 		manager := repo.NewSourceManager(s.ctx.Paths.DepsDir, s.ctx.Paths.CacheDir).WithSession(s.ctx.Locks).WithContext(s.ctx.Context)
 		res, err := manager.EnsureSource(repo.SourceRequest{
@@ -94,7 +94,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		if err != nil {
 			t.Fatal(err)
 		}
-		flagsHash := packageFlagsHash(s.globalFlagsHash, node)
+		flagsHash := packageFlagsHash(s.ctx, s.globalFlagsHash, pkgID, node)
 		node.Pkg.SetGit(upstream)
 		s.patchHashes[pkgID] = patchHash
 		if err := s.selectPackageSource(pkgID); err != nil {
@@ -147,11 +147,11 @@ func TestPkgKeyMatchesExplicitMaterial(t *testing.T) {
 				extra = build.JoinKeyExtra(
 					"1.0.0",
 					sourceCommitKey(s.containerCommits[pkgID], s.sourceCommits[pkgID]),
-					packageFlagsHash(s.globalFlagsHash, node),
+					packageFlagsHash(s.ctx, s.globalFlagsHash, pkgID, node),
 					s.patchHashes[pkgID],
 				)
 			} else {
-				extra = build.JoinKeyExtra("", s.sourceCommits[pkgID], packageFlagsHash(s.globalFlagsHash, node), "")
+				extra = build.JoinKeyExtra("", s.sourceCommits[pkgID], packageFlagsHash(s.ctx, s.globalFlagsHash, pkgID, node), "")
 			}
 			want := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], extra)
 			got := filepath.Base(s.pkgDirs[pkgID].BuildDir)
@@ -185,13 +185,13 @@ func TestSessionWorkspaceRebindKeepsSingleTree(t *testing.T) {
 			node.Pkg.OnBuild(func(ctx *api.BuildContext) {
 				called = true
 				for name, expected := range map[string]string{"input.c": "int value = 2;\n", ".config": "CONFIG_READY=y\n"} {
-					path := filepath.Join(node.Pkg.SrcDir(), "nested", name)
+					path := filepath.Join(ctx.SourceDir(), "nested", name)
 					if data, err := os.ReadFile(path); err != nil || string(data) != expected {
 						t.Errorf("OnBuild reads %s = %q, %v", path, data, err)
 					}
 				}
-				if k.SrcDir() != filepath.Join(node.Pkg.SrcDir(), "nested") {
-					t.Errorf("Kconfig remained bound to %s, source is %s", k.SrcDir(), node.Pkg.SrcDir())
+				if k.SrcDir() != filepath.Join(ctx.SourceDir(), "nested") {
+					t.Errorf("Kconfig remained bound to %s, source is %s", k.SrcDir(), ctx.SourceDir())
 				}
 				ctx.Target("app").SetKind(api.TargetVoid)
 			})
@@ -255,7 +255,7 @@ func TestSessionWorkspaceRebindFailureStopsOnBuild(t *testing.T) {
 			want := "restore kconfig " + pkgID
 			if failure == "patch" {
 				want = "apply patches for " + pkgID
-				path := filepath.Join(node.Pkg.ScriptDir(), "change.patch")
+				path := filepath.Join(node.Pkg.RecipeDir(), "change.patch")
 				if err := os.WriteFile(path, []byte("invalid patch\n"), 0644); err != nil {
 					t.Fatal(err)
 				}
@@ -316,7 +316,8 @@ func nativeSiblingBindingFixture(t *testing.T, configSource string) (*buildPhase
 	node.Source = buildscript.NewSource(name, filepath.Join(packageRoot, "build.go"), packageRoot, api.SourceRemote)
 	node.Source.Container = owner
 	node.Source.RelPath = member
-	node.Pkg.SetRepo("native").SetName("root/member").SetScriptDir(packageRoot).SetSrcDir("../shared")
+	node.Pkg.SetRepo("native").SetName("root/member").SetScriptDir(packageRoot)
+	s.srcCodeDirs[name] = "../shared"
 	s.containerVersions[owner] = "1.0.0"
 	s.containerTrees[owner] = tree
 	s.containerCommits[owner] = "commit"
@@ -324,7 +325,7 @@ func nativeSiblingBindingFixture(t *testing.T, configSource string) (*buildPhase
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.pkgDirs[name] = makeRemotePkgDirs(tree, member, remotePkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), nil, "1.0.0", "commit", packageFlagsHash(s.globalFlagsHash, node), ""))
+	s.pkgDirs[name] = makeRemotePkgDirs(tree, member, remotePkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), nil, "1.0.0", "commit", packageFlagsHash(s.ctx, s.globalFlagsHash, name, node), ""))
 	configRoot := filepath.Join(tree, "src", "shared")
 	if configSource == "relative" {
 		configRoot = "../shared"
@@ -368,7 +369,7 @@ func TestSessionNativeSiblingKConfigRebindBeforeOnBuild(t *testing.T) {
 				if data, err := os.ReadFile(filepath.Join(k.SrcDir(), ".config")); err != nil || string(data) != "CONFIG_READY=y\n" {
 					t.Errorf("OnBuild Kconfig = %q, %v", data, err)
 				}
-				if err := os.WriteFile(filepath.Join(node.Pkg.SrcDir(), "generated.h"), []byte("generated\n"), 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(ctx.SourceDir(), "generated.h"), []byte("generated\n"), 0644); err != nil {
 					t.Error(err)
 				}
 				ctx.Target("ready").SetKind(api.TargetVoid)
@@ -382,7 +383,7 @@ func TestSessionNativeSiblingKConfigRebindBeforeOnBuild(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(k.SrcDir(), k.ConfigPath())); err != nil {
 				t.Fatalf("Kconfig missing in the working tree: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(node.Pkg.SrcDir(), "generated.h")); err != nil {
+			if _, err := os.Stat(filepath.Join(s.srcCodeDirs[name], "generated.h")); err != nil {
 				t.Fatalf("generated.h missing in the working tree: %v", err)
 			}
 			if info, err := os.Stat(oldConfig); err != nil || !info.ModTime().Equal(mtime) {

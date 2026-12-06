@@ -138,11 +138,11 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 		AddOutputs(api.BuildDirToken + "/out.txt").
 		SetBuildFunc(func(p *api.Package) error {
 			runs++
-			data, err := os.ReadFile(filepath.Join(p.SourceDir(), "in.txt"))
+			data, err := os.ReadFile(filepath.Join(dir, "in.txt"))
 			if err != nil {
 				return err
 			}
-			outPath := filepath.Join(p.BuildDir(), "out.txt")
+			outPath := filepath.Join(buildDir, "out.txt")
 			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
 				return err
 			}
@@ -154,7 +154,6 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := api.NewPackage().SetName("p")
-	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
 	runOnce := func() error {
 		s := newScheduler(schedulerConfig{
 			Graph:     graph,
@@ -240,7 +239,6 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := api.NewPackage().SetName("//p")
-	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
 	runAll := func() error {
 		s := newScheduler(schedulerConfig{
 			Graph:     graph,
@@ -293,7 +291,7 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 		AddOutputs(api.BuildDirToken + "/out.txt").
 		SetBuildFunc(func(p *api.Package) error {
 			runs++
-			outPath := filepath.Join(p.BuildDir(), "out.txt")
+			outPath := filepath.Join(buildDir, "out.txt")
 			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
 				return err
 			}
@@ -305,7 +303,6 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := api.NewPackage().SetName("p")
-	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
 	api.BindScriptDigest(pkg, "digest-1")
 
 	runOnce := func() error {
@@ -362,13 +359,12 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 			SetBuildFunc(func(p *api.Package) error {
 				runs++
 				// Intentionally do NOT call os.MkdirAll; scheduler must create parent dirs.
-				outPath := filepath.Join(p.BuildDir(), "nested", "deep", "out.txt")
+				outPath := filepath.Join(buildDir, "nested", "deep", "out.txt")
 				return os.WriteFile(outPath, []byte(ver), 0644)
 			})
 	}
 
 	pkg := api.NewPackage().SetName("p")
-	pkg.SetDirs(api.PkgDirs{SourceDir: dir, BuildDir: buildDir})
 	api.BindScriptDigest(pkg, "digest-1")
 
 	runOnce := func(ver string) error {

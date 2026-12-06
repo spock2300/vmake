@@ -136,7 +136,7 @@ func TestDeclareTargetsReturnsScriptErrorAndRestoresState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after != before || pkg.DryRun() {
-		t.Fatalf("state not restored: cwd=%s want=%s dryRun=%v", after, before, pkg.DryRun())
+	if after != before {
+		t.Fatalf("state not restored: cwd=%s want=%s", after, before)
 	}
 }

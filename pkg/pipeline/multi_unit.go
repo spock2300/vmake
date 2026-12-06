@@ -483,10 +483,8 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 					SourceDir: rootDir.SourceDir,
 				}
 			}
-			if rootNode := p.RootCtx.DepGraph.Packages[name]; rootNode != nil && rootNode.Pkg != nil {
-				if raw := rootNode.Pkg.SrcDirRaw(); raw != "" {
-					node.Pkg.SetSrcDir(raw)
-				}
+			if raw := sharedSrc.srcCodeDirs[name]; raw != "" {
+				uSrc.srcCodeDirs[name] = raw
 			}
 			tools, err := u.RC.toolsForPackage(name)
 			if err != nil {
@@ -736,8 +734,10 @@ func (p *MultiUnitPlan) resolveCrossUnitOutput(
 		return "", fmt.Errorf("build directories not available for package %q in unit %q", parsed.Pkg, parsed.Unit)
 	}
 	platform := targetUnit.RC.cfg.Platform
-	if node := targetUnit.Ctx.DepGraph.Packages[parsed.Pkg]; node != nil && node.Pkg != nil && node.Pkg.TargetOS() != "" {
-		platform.OS = node.Pkg.TargetOS()
+	if bctx := targetUnit.Decl.buildCtxs[parsed.Pkg]; bctx != nil && bctx.TargetOS() != "" {
+		platform.OS = bctx.TargetOS()
+	} else if layout := targetUnit.Source.layouts[parsed.Pkg]; layout != nil && layout.Platform.OS != "" {
+		platform.OS = layout.Platform.OS
 	}
 	return build.ResolveTargetOutputPath(target, outName, pd.SourceDir, pd.BuildDir, platform.OSOrHost())
 }

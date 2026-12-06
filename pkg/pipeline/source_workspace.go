@@ -469,73 +469,57 @@ func (p *PackageSource) Ensure(req repo.SourceRequest, mgr *repo.SourceManager) 
 	return mgr.EnsureSource(req)
 }
 
-// Bind applies the placement to a package after its layout is known.
-func (p *PackageSource) Bind(pkg *api.Package, dirs api.PkgDirs, seed string, dryRun bool) error {
-	if p == nil || pkg == nil {
-		return nil
+// Bind resolves the active source tree path for a package after its layout is
+// known, creating the local SetGit src symlink when needed. It does not mutate
+// the immutable Package definition.
+func (p *PackageSource) Bind(dirs api.PkgDirs, currentSrcDir, seed string, dryRun bool) (string, error) {
+	if p == nil {
+		return currentSrcDir, nil
 	}
 	if p.node == nil {
-		return fmt.Errorf("bind %s: source workspace has no resolved node", p.name)
+		return "", fmt.Errorf("bind %s: source workspace has no resolved node", p.name)
 	}
-	oldSourceDir := pkg.SourceDir()
-	pkg.SetDirs(dirs)
 	if !p.ownGit {
 		if p.kind == resolver.SourceKindLocal {
-			return nil
+			return currentSrcDir, nil
 		}
-		return p.rebindSrcDir(pkg, oldSourceDir, dirs)
+		return p.rebindSrcDir(currentSrcDir, dirs)
 	}
 	if p.disposition == SourceDispositionLinked {
-		pkg.SetSrcDir(p.loc.SourceTree)
-		return nil
+		return p.loc.SourceTree, nil
 	}
 	if p.kind == resolver.SourceKindLocal {
 		if seed == "" {
-			return fmt.Errorf("package %s has no materialized source tree", p.name)
+			return "", fmt.Errorf("package %s has no materialized source tree", p.name)
 		}
 		if dryRun {
-			pkg.SetSrcDir(seed)
-			return nil
+			return seed, nil
 		}
 		link := filepath.Join(p.loc.PackageRoot, "src")
 		if err := internalfs.EnsureSymlink(link, seed); err != nil {
-			return err
+			return "", err
 		}
-		pkg.SetSrcDir(link)
-		return nil
+		return link, nil
 	}
-	if err := p.rebindSrcDir(pkg, oldSourceDir, dirs); err != nil {
-		return err
+	rebased, err := p.rebindSrcDir(currentSrcDir, dirs)
+	if err != nil {
+		return "", err
 	}
 	if p.kind == resolver.SourceKindRegistry {
-		return nil
+		return rebased, nil
 	}
 	if dryRun && seed != "" {
-		pkg.SetSrcDir(seed)
-		return nil
+		return seed, nil
 	}
-	pkg.SetSrcDir(p.loc.SourceTree)
-	return nil
+	return p.loc.SourceTree, nil
 }
 
-func (p *PackageSource) rebindSrcDir(pkg *api.Package, oldSourceDir string, dirs api.PkgDirs) error {
-	if p.node == nil || p.node.Source == nil {
-		return nil
+func (p *PackageSource) rebindSrcDir(raw string, dirs api.PkgDirs) (string, error) {
+	if p.node == nil || p.node.Source == nil || raw == "" {
+		return raw, nil
 	}
-	raw := pkg.SrcDirRaw()
-	if raw == "" {
-		return nil
-	}
-	oldRoot := oldSourceDir
-	if oldRoot == "" {
-		oldRoot = p.node.Source.Dir
-	}
-	rebased, err := rebaseSourcePath(raw, oldRoot, dirs.SourceDir, p.loc.Member, p.node.Source.Dir)
-	if err != nil {
-		return err
-	}
-	pkg.SetSrcDir(rebased)
-	return nil
+	oldRoot := p.node.Source.Dir
+	return rebaseSourcePath(raw, oldRoot, dirs.SourceDir, p.loc.Member, p.node.Source.Dir)
 }
 
 // ReleaseSource removes source and state while keeping outputs and sibling third_party trees.

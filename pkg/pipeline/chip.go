@@ -24,7 +24,7 @@ func collectChipProfiles(ctx *RuntimeContext) error {
 		if node == nil || node.Pkg == nil {
 			continue
 		}
-		profile, ok := node.Pkg.ChipProfile()
+		profile, ok := packageChipProfileFor(ctx, name, node)
 		if !ok {
 			continue
 		}
@@ -57,7 +57,7 @@ func extendChipChoice(ctx *RuntimeContext, needed NeededSet) {
 			if !needed[pkgName] || node == nil || node.Pkg == nil {
 				continue
 			}
-			if profile, ok := node.Pkg.ChipProfile(); ok {
+			if profile, ok := packageChipProfileFor(ctx, pkgName, node); ok {
 				profileCount++
 				if !slices.Contains(values, profile.Name) {
 					values = append(values, profile.Name)
@@ -128,13 +128,13 @@ func neededChipProfile(ctx *RuntimeContext, needed NeededSet) (api.ChipProfile, 
 		if node == nil || node.Pkg == nil {
 			continue
 		}
-		if node.Pkg.IsHostPackage() {
+		if isHostPackage(ctx, name) {
 			continue
 		}
 		if needed != nil && !needed.Has(name) {
 			continue
 		}
-		candidate, ok := node.Pkg.ChipProfile()
+		candidate, ok := packageChipProfileFor(ctx, name, node)
 		if !ok {
 			continue
 		}
@@ -211,7 +211,7 @@ func displayChipProfile(ctx *RuntimeContext) (api.ChipProfile, string) {
 		if node == nil || node.Pkg == nil {
 			continue
 		}
-		if profile, ok := node.Pkg.ChipProfile(); ok {
+		if profile, ok := packageChipProfileFor(ctx, name, node); ok {
 			unique[profile] = true
 		}
 	}

@@ -117,23 +117,11 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 	}
 
 	pkg := api.NewPackage()
-	var activePkg = pkg
 	scriptFS.SetBaseFunc(func() string {
-		if dir := activePkg.SourceDir(); dir != "" {
+		if dir := api.BindActiveExecDir(); dir != "" {
 			return dir
 		}
 		return src.Dir
-	})
-	api.BindSetScriptRebind(pkg, func(target *api.Package) {
-		activePkg = target
-		api.RunScriptSafe(src.Name, func() {
-			mainFunc(target)
-		})
-		if fn := api.BindPackageGetPackageFunc(target); fn != nil {
-			api.RunScriptSafe(src.Name, func() {
-				fn(target)
-			})
-		}
 	})
 	pkg.SetName(src.Name)
 	if dir := src.Dir; dir != "" {
@@ -157,7 +145,7 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 	}
 
 	if len(api.BindPackageGetRequireFuncs(pkg)) > 0 {
-		ctx := api.NewRequireContextForConfig(src.Name, nil, api.BindOptions(&pkg.ConfigAccessor), api.BindPackageGetRequireFuncs(pkg))
+		ctx := api.NewRequireContextForConfig(src.Name, nil, nil, api.BindPackageGetRequireFuncs(pkg))
 		for _, fn := range api.BindPackageGetRequireFuncs(pkg) {
 			api.RunScriptSafe(src.Name, func() {
 				fn(ctx)

@@ -97,10 +97,15 @@ type Scheduler struct {
 	axes          api.BuildAxes
 	pkgOptions    map[string]map[string]any
 	pkgs          map[string]*PkgInfo
-	ccWriter      *CompileCommandsWriter
-	packages      map[string]*api.Package
-	workspaceDirs map[string]string
-	pkgGenerated  map[string]bool
+	ccWriter         *CompileCommandsWriter
+	packages         map[string]*api.Package
+	buildCtxs        map[string]*api.BuildContext
+	packageSrcDirs   map[string]string
+	packagePlatforms map[string]api.Platform
+	visibilityHidden map[string]bool
+	linkerScripts    map[string]string
+	workspaceDirs    map[string]string
+	pkgGenerated     map[string]bool
 	rootDir       string
 	includeTests  bool
 	numWorkers    int
@@ -122,24 +127,29 @@ type Scheduler struct {
 }
 
 type schedulerConfig struct {
-	Graph         *BuildGraph
-	Toolchain     *toolchain.Toolchain
-	Platform      api.Platform
-	Layouts       map[string]*PackageLayout
-	Axes          api.BuildAxes
-	Options       map[string]map[string]any
-	Packages      map[string]*api.Package
-	WorkspaceDirs map[string]string
-	Tools         *ResolvedTools
-	Context       context.Context
-	RootDir       string
-	IncludeTests  bool
-	NumWorkers    int
-	KeepGoing     bool
-	Explain       bool
-	GlobalFlags   *[4][]string
-	Stats         *BuildStats
-	Session       *Session
+	Graph            *BuildGraph
+	Toolchain        *toolchain.Toolchain
+	Platform         api.Platform
+	Layouts          map[string]*PackageLayout
+	Axes             api.BuildAxes
+	Options          map[string]map[string]any
+	Packages         map[string]*api.Package
+	BuildCtxs        map[string]*api.BuildContext
+	PackageSrcDirs   map[string]string
+	PackagePlatforms map[string]api.Platform
+	VisibilityHidden map[string]bool
+	LinkerScripts    map[string]string
+	WorkspaceDirs    map[string]string
+	Tools            *ResolvedTools
+	Context          context.Context
+	RootDir          string
+	IncludeTests     bool
+	NumWorkers       int
+	KeepGoing        bool
+	Explain          bool
+	GlobalFlags      *[4][]string
+	Stats            *BuildStats
+	Session          *Session
 }
 
 func newScheduler(cfg schedulerConfig) *Scheduler {
@@ -158,20 +168,25 @@ func newScheduler(cfg schedulerConfig) *Scheduler {
 	}
 
 	s := &Scheduler{
-		ctx:           cfg.Context,
-		graph:         cfg.Graph,
-		compiler:      compiler,
-		linker:        linker,
-		toolchain:     cfg.Toolchain,
-		platform:      cfg.Platform,
-		resolvedTools: cfg.Tools,
-		axes:          cfg.Axes,
-		pkgOptions:    cfg.Options,
-		pkgs:          make(map[string]*PkgInfo),
-		ccWriter:      NewCompileCommandsWriter(cfg.Tools),
-		packages:      packages,
-		workspaceDirs: cfg.WorkspaceDirs,
-		pkgGenerated:  make(map[string]bool),
+		ctx:              cfg.Context,
+		graph:            cfg.Graph,
+		compiler:         compiler,
+		linker:           linker,
+		toolchain:        cfg.Toolchain,
+		platform:         cfg.Platform,
+		resolvedTools:    cfg.Tools,
+		axes:             cfg.Axes,
+		pkgOptions:       cfg.Options,
+		pkgs:             make(map[string]*PkgInfo),
+		ccWriter:         NewCompileCommandsWriter(cfg.Tools),
+		packages:         packages,
+		buildCtxs:        cfg.BuildCtxs,
+		packageSrcDirs:   cfg.PackageSrcDirs,
+		packagePlatforms: cfg.PackagePlatforms,
+		visibilityHidden: cfg.VisibilityHidden,
+		linkerScripts:    cfg.LinkerScripts,
+		workspaceDirs:    cfg.WorkspaceDirs,
+		pkgGenerated:     make(map[string]bool),
 		rootDir:       cfg.RootDir,
 		includeTests:  cfg.IncludeTests,
 		numWorkers:    cfg.NumWorkers,
@@ -235,12 +250,14 @@ func (s *Scheduler) auditorFor() *HeaderAuditor {
 	s.auditorMu.Lock()
 	defer s.auditorMu.Unlock()
 	env := HeaderAuditEnv{
-		Graph:         s.graph,
-		Pkgs:          s.pkgs,
-		Packages:      s.packages,
-		WorkspaceDirs: s.workspaceDirs,
-		RootDir:       s.rootDir,
-		canonCache:    s.canonCache,
+		Graph:          s.graph,
+		Pkgs:           s.pkgs,
+		Packages:       s.packages,
+		BuildCtxs:      s.buildCtxs,
+		PackageSrcDirs: s.packageSrcDirs,
+		WorkspaceDirs:  s.workspaceDirs,
+		RootDir:        s.rootDir,
+		canonCache:     s.canonCache,
 	}
 	if s.auditor == nil || s.auditor.env.Graph != env.Graph || s.auditor.env.RootDir != env.RootDir {
 		s.auditor = NewHeaderAuditor(env)
@@ -258,8 +275,13 @@ func (s *Scheduler) GetPkgInfo(pkgName string) (*PkgInfo, bool) {
 }
 
 func (s *Scheduler) effectiveSourceDir(pkgName string) string {
-	if pkg := s.packages[pkgName]; pkg != nil && pkg.SrcDirRaw() != "" {
-		return pkg.SrcDir()
+	if srcDir := s.packageSrcDirs[pkgName]; srcDir != "" {
+		return srcDir
+	}
+	if bctx := s.buildCtxs[pkgName]; bctx != nil {
+		if dir := bctx.SourceDir(); dir != "" {
+			return dir
+		}
 	}
 	if info := s.pkgs[pkgName]; info != nil {
 		return info.SourceDir
@@ -411,8 +433,8 @@ func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 		s.pkgGenerated = make(map[string]bool)
 	}
 	s.pkgGenerated[pkgName] = true
-	pkg := s.packages[pkgName]
-	if pkg == nil || !api.BindPackageHasGenerators(pkg) {
+	bctx := s.buildCtxs[pkgName]
+	if bctx == nil || !api.BindBuildContextHasGenerators(bctx) {
 		return nil
 	}
 	pkgInfo := s.pkgs[pkgName]
@@ -420,7 +442,7 @@ func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 		return nil
 	}
 	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
-	return api.BindPackageRunGenerators(pkg, pkgInfo.SourceDir, buildDir, func(outPath string) {
+	return api.BindBuildContextRunGenerators(bctx, pkgInfo.SourceDir, buildDir, func(outPath string) {
 		if s.hashes != nil {
 			s.hashes.evict(pkgInfo.SourceDir, []string{outPath})
 		}
@@ -438,10 +460,10 @@ func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, wo
 		}
 	}
 
-	pkg := s.packages[node.PkgName]
-	if pkg != nil && pkg.GenConfigHeader() {
+	bctx := s.buildCtxs[node.PkgName]
+	if bctx != nil && bctx.GenConfigHeader() {
 		generatedDir := pkgInfo.GeneratedDir()
-		if err := s.generateConfigHeader(pkg, resolveWorkPath(workDir, generatedDir)); err != nil {
+		if err := s.generateConfigHeader(node.PkgName, bctx, resolveWorkPath(workDir, generatedDir)); err != nil {
 			return err
 		}
 	}

@@ -28,29 +28,35 @@ type Paths struct {
 }
 
 type RuntimeContext struct {
-	Context             context.Context
-	Locks               *storage.Session
-	WorkDir             string
-	ConfigPath          string
-	ConfigDigest        string
-	Config              *config.ConfigFile
-	ResolvedConfig      *config.ResolvedProjectConfig
-	DepGraph            *resolver.Graph
-	allOptions          map[string]map[string]*api.Option
-	allKConfigs         map[string][]*api.KConfigEntry
-	chipProfiles        map[string]api.ChipProfile
-	chipProfile         api.ChipProfile
-	PreferredToolchain  string
-	globalOptions       map[string]*api.Option
-	derivedOptions      map[string]map[string]any
-	Resolver            *resolver.Resolver
-	bufferedGlobalFlags map[string]*packageGlobalFlags
-	globalMacroDefines  []string
-	Lock                *lockfile.Lock
-	LockPath            string
-	LockPolicy          resolver.LockPolicy
-	Pins                map[string]string
-	SourceLinks         map[string]string
+	Context               context.Context
+	Locks                 *storage.Session
+	WorkDir               string
+	ConfigPath            string
+	ConfigDigest          string
+	Config                *config.ConfigFile
+	ResolvedConfig        *config.ResolvedProjectConfig
+	DepGraph              *resolver.Graph
+	allOptions            map[string]map[string]*api.Option
+	allKConfigs           map[string][]*api.KConfigEntry
+	chipProfiles          map[string]api.ChipProfile
+	pkgChipProfiles       map[string]api.ChipProfile
+	pkgHostFlags          map[string]bool
+	pkgVisibilityHidden   map[string]bool
+	pkgLinkerScripts      map[string]string
+	applyVisibilityHidden map[string]bool
+	applyLinkerScripts    map[string]string
+	chipProfile           api.ChipProfile
+	PreferredToolchain    string
+	globalOptions         map[string]*api.Option
+	derivedOptions        map[string]map[string]any
+	Resolver              *resolver.Resolver
+	bufferedGlobalFlags   map[string]*packageGlobalFlags
+	globalMacroDefines    []string
+	Lock                  *lockfile.Lock
+	LockPath              string
+	LockPolicy            resolver.LockPolicy
+	Pins                  map[string]string
+	SourceLinks           map[string]string
 
 	Paths              *Paths
 	TrustChecker       buildscript.ScriptTrustChecker
@@ -295,11 +301,7 @@ func newConfigLookup(ctx *RuntimeContext, currentPkg string, base map[string]any
 				return nil, nil, err
 			}
 		}
-		node := ctx.DepGraph.Packages[pkg]
 		opts := ctx.allOptions[pkg]
-		if opts == nil && node.Pkg != nil {
-			opts = node.Pkg.GetOptions()
-		}
 		opt := opts[name]
 		if opt != nil && opt.IsInternal() && currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg) {
 			return nil, nil, fmt.Errorf("option %q in package %q is internal to container %q and cannot be read from %q", name, pkg, packageContainerID(ctx, pkg), currentPkg)
@@ -380,9 +382,6 @@ func PackageConfigValues(ctx *RuntimeContext, name string, globalValues map[stri
 func mergeCfgVals(name string, node *resolver.PackageNode, ctx *RuntimeContext, globalValues map[string]any, pkgOptions map[string]any) map[string]any {
 	cfgVals := make(map[string]any)
 	allOpts := ctx.allOptions[name]
-	if allOpts == nil && node != nil && node.Pkg != nil {
-		allOpts = node.Pkg.GetOptions()
-	}
 	visGlobals := visibleGlobalValuesFor(node, allOpts, ctx.globalOptions, globalValues)
 	if allOpts != nil {
 		for optName, opt := range allOpts {
@@ -423,7 +422,7 @@ func mergePkgOptions(dst, pkgOpts map[string]any, allOpts map[string]*api.Option
 	}
 }
 
-func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, needed NeededSet) {
+func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext) {
 	var resolvedImports []string
 	for _, depName := range buildCtx.ImportConfigs() {
 		resolved := canonicalPkgRef(ctx, currentPkg, depName)
@@ -434,21 +433,28 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 		}
 		resolvedImports = append(resolvedImports, resolved)
 	}
-	if buildCtx.GenConfigDefines() && node.Pkg != nil {
-		var importPkgs []*api.Package
-		pkgContainer := make(map[*api.Package]string, len(resolvedImports))
+	if len(resolvedImports) > 0 {
+		api.BindBuildContextSetImportConfigs(buildCtx, resolvedImports)
+	}
+	if buildCtx.GenConfigDefines() {
+		sets := make([]api.BindImportedOptionSet, 0, len(resolvedImports))
 		for _, resolved := range resolvedImports {
 			depNode := ctx.DepGraph.Packages[resolved]
-			if depNode != nil && depNode.Pkg != nil {
-				importPkgs = append(importPkgs, depNode.Pkg)
-				pkgContainer[depNode.Pkg] = depNode.Container
+			depCtx := allBuildCtxs[resolved]
+			if depCtx == nil {
+				continue
 			}
+			crossContainer := depNode != nil && node != nil && depNode.Container != node.Container
+			sets = append(sets, api.BindImportedOptionSet{
+				Options:        api.BindOptions(&depCtx.ConfigAccessor),
+				Values:         api.BindCfgVals(&depCtx.ConfigAccessor),
+				CrossContainer: crossContainer,
+			})
 		}
-		mergedOpts, mergedVals := api.BindMergeImportedOptions(
-			api.BindOptions(&node.Pkg.ConfigAccessor),
-			api.BindCfgVals(&node.Pkg.ConfigAccessor),
-			importPkgs,
-			func(dep *api.Package) bool { return pkgContainer[dep] != node.Container },
+		mergedOpts, mergedVals := api.BindMergeImportedOptionSets(
+			api.BindOptions(&buildCtx.ConfigAccessor),
+			api.BindCfgVals(&buildCtx.ConfigAccessor),
+			sets,
 		)
 		defines := api.ConfigToDefines(mergedOpts, mergedVals)
 		args := make([]any, len(defines))
@@ -458,12 +464,6 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 		for _, t := range buildCtx.GetTargets() {
 			t.AddDefines(args...)
 		}
-	}
-	if len(resolvedImports) > 0 && node.Pkg != nil {
-		node.Pkg.SetImportConfigs(resolvedImports)
-	}
-	if buildCtx.GenConfigHeader() && node.Pkg != nil {
-		node.Pkg.SetGenConfigHeader(true)
 	}
 }
 

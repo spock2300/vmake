@@ -107,7 +107,7 @@ func TestVoidBuildIgnoresOldStampsAndPartialInstall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.packages["p"] = api.NewPackage().SetDirs(dirs)
+	s.packages["p"] = api.NewPackage()
 	for i := 0; i < 2; i++ {
 		if err := s.Build("p:external"); err != nil {
 			t.Fatal(err)
@@ -167,9 +167,10 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.packages["//app"] = api.NewPackage().SetDirs(s.pkgs["//app"].PkgDirs)
-	s.packages["//chip"] = api.NewPackage().SetDirs(s.pkgs["//chip"].PkgDirs).SetProvidedLinkerScript("chip.ld")
-	s.packages["//board"] = api.NewPackage().SetDirs(s.pkgs["//board"].PkgDirs)
+	s.packages["//app"] = api.NewPackage()
+	s.packages["//chip"] = api.NewPackage()
+	s.packages["//board"] = api.NewPackage()
+	s.linkerScripts = map[string]string{"//chip": "chip.ld"}
 
 	resolved, err := s.resolveTarget(graph.Nodes["//app:app"])
 	if err != nil {
@@ -179,7 +180,7 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 		t.Fatalf("transitive fallback linker script = %q, want %q", resolved.LinkerScript, chipLD)
 	}
 
-	s.packages["//board"].SetProvidedLinkerScript("board.ld")
+	s.linkerScripts["//board"] = "board.ld"
 	resolved, err = s.resolveTarget(graph.Nodes["//app:app"])
 	if err != nil {
 		t.Fatal(err)
@@ -220,8 +221,10 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 	}
 	s.pkgs["//bsp_a"] = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Dir(bspALD), BuildDir: filepath.Dir(bspALD)}}
 	s.pkgs["//bsp_b"] = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Dir(bspBLD), BuildDir: filepath.Dir(bspBLD)}}
-	s.packages["//bsp_a"] = api.NewPackage().SetDirs(s.pkgs["//bsp_a"].PkgDirs).SetProvidedLinkerScript("bsp_a.ld")
-	s.packages["//bsp_b"] = api.NewPackage().SetDirs(s.pkgs["//bsp_b"].PkgDirs).SetProvidedLinkerScript("bsp_b.ld")
+	s.packages["//bsp_a"] = api.NewPackage()
+	s.packages["//bsp_b"] = api.NewPackage()
+	s.linkerScripts["//bsp_a"] = "bsp_a.ld"
+	s.linkerScripts["//bsp_b"] = "bsp_b.ld"
 	conflictGraph, err := NewBuildGraph(map[string]map[string]*api.Target{
 		"//app": {"app": makeTargetWithDeps("app", "//bsp_a", "//bsp_b").SetKind(api.TargetBinary).UseDependencyLinkerScript()},
 	}, map[string]PkgBuildMeta{

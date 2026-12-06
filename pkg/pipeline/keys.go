@@ -247,12 +247,12 @@ func collectAllPkgOptions(ctx *RuntimeContext, needed NeededSet) map[string]map[
 	return result
 }
 
-func packageFlagsHash(globalFlagsHash string, node *resolver.PackageNode) string {
+func packageFlagsHash(ctx *RuntimeContext, globalFlagsHash, pkgName string, node *resolver.PackageNode) string {
 	baseHash := globalFlagsHash
-	if isHostPackageNode(node) {
+	if isHostPackage(ctx, pkgName) {
 		_, baseHash = hostGlobalFlags()
 	}
-	if node == nil || node.Pkg == nil || !node.Pkg.DefaultVisibilityHidden() {
+	if !packageVisibilityHidden(ctx, pkgName) {
 		return baseHash
 	}
 	hash := sha256.Sum256([]byte(baseHash + "\x00default-visibility=hidden"))
@@ -336,7 +336,7 @@ func applyPatchesContext(ctx context.Context, pkg *api.Package, sourceDir string
 		return nil
 	}
 
-	scriptDir := pkg.ScriptDir()
+	scriptDir := pkg.RecipeDir()
 	vlog.Info("Applying patches for %s", pkg.FullName())
 
 	for _, patch := range patches {

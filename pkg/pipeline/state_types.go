@@ -13,26 +13,38 @@ type Invocation = ResolveParams
 // Configuration is the output of Configure (and the derived-option refresh in
 // the build prelude). It owns every field the configuration phase produces.
 type Configuration struct {
-	AllOptions          map[string]map[string]*api.Option
-	AllKConfigs         map[string][]*api.KConfigEntry
-	ChipProfiles        map[string]api.ChipProfile
-	ChipProfile         api.ChipProfile
-	GlobalOptions       map[string]*api.Option
-	DerivedOptions      map[string]map[string]any
-	BufferedGlobalFlags map[string]*packageGlobalFlags
-	GlobalMacroDefines  []string
+	AllOptions            map[string]map[string]*api.Option
+	AllKConfigs           map[string][]*api.KConfigEntry
+	ChipProfiles          map[string]api.ChipProfile
+	PkgChipProfiles       map[string]api.ChipProfile
+	PkgHostFlags          map[string]bool
+	PkgVisibilityHidden   map[string]bool
+	PkgLinkerScripts      map[string]string
+	ApplyVisibilityHidden map[string]bool
+	ApplyLinkerScripts    map[string]string
+	ChipProfile           api.ChipProfile
+	GlobalOptions         map[string]*api.Option
+	DerivedOptions        map[string]map[string]any
+	BufferedGlobalFlags   map[string]*packageGlobalFlags
+	GlobalMacroDefines    []string
 }
 
 func (ctx *RuntimeContext) currentConfiguration() Configuration {
 	return Configuration{
-		AllOptions:          ctx.allOptions,
-		AllKConfigs:         ctx.allKConfigs,
-		ChipProfiles:        ctx.chipProfiles,
-		ChipProfile:         ctx.chipProfile,
-		GlobalOptions:       ctx.globalOptions,
-		DerivedOptions:      ctx.derivedOptions,
-		BufferedGlobalFlags: ctx.bufferedGlobalFlags,
-		GlobalMacroDefines:  ctx.globalMacroDefines,
+		AllOptions:            ctx.allOptions,
+		AllKConfigs:           ctx.allKConfigs,
+		ChipProfiles:          ctx.chipProfiles,
+		PkgChipProfiles:       ctx.pkgChipProfiles,
+		PkgHostFlags:          ctx.pkgHostFlags,
+		PkgVisibilityHidden:   ctx.pkgVisibilityHidden,
+		PkgLinkerScripts:      ctx.pkgLinkerScripts,
+		ApplyVisibilityHidden: ctx.applyVisibilityHidden,
+		ApplyLinkerScripts:    ctx.applyLinkerScripts,
+		ChipProfile:           ctx.chipProfile,
+		GlobalOptions:         ctx.globalOptions,
+		DerivedOptions:        ctx.derivedOptions,
+		BufferedGlobalFlags:   ctx.bufferedGlobalFlags,
+		GlobalMacroDefines:    ctx.globalMacroDefines,
 	}
 }
 
@@ -40,6 +52,12 @@ func (ctx *RuntimeContext) applyConfiguration(result Configuration) {
 	ctx.allOptions = result.AllOptions
 	ctx.allKConfigs = result.AllKConfigs
 	ctx.chipProfiles = result.ChipProfiles
+	ctx.pkgChipProfiles = result.PkgChipProfiles
+	ctx.pkgHostFlags = result.PkgHostFlags
+	ctx.pkgVisibilityHidden = result.PkgVisibilityHidden
+	ctx.pkgLinkerScripts = result.PkgLinkerScripts
+	ctx.applyVisibilityHidden = result.ApplyVisibilityHidden
+	ctx.applyLinkerScripts = result.ApplyLinkerScripts
 	ctx.chipProfile = result.ChipProfile
 	ctx.globalOptions = result.GlobalOptions
 	ctx.derivedOptions = result.DerivedOptions
@@ -133,6 +151,12 @@ func cloneConfiguration(in Configuration) Configuration {
 	out.AllOptions = cloneOptionMap(in.AllOptions)
 	out.AllKConfigs = maps.Clone(in.AllKConfigs)
 	out.ChipProfiles = maps.Clone(in.ChipProfiles)
+	out.PkgChipProfiles = maps.Clone(in.PkgChipProfiles)
+	out.PkgHostFlags = maps.Clone(in.PkgHostFlags)
+	out.PkgVisibilityHidden = maps.Clone(in.PkgVisibilityHidden)
+	out.PkgLinkerScripts = maps.Clone(in.PkgLinkerScripts)
+	out.ApplyVisibilityHidden = maps.Clone(in.ApplyVisibilityHidden)
+	out.ApplyLinkerScripts = maps.Clone(in.ApplyLinkerScripts)
 	out.GlobalOptions = maps.Clone(in.GlobalOptions)
 	out.DerivedOptions = cloneNestedAny(in.DerivedOptions)
 	out.BufferedGlobalFlags = cloneBufferedFlags(in.BufferedGlobalFlags)

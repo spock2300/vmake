@@ -9,9 +9,9 @@ import (
 
 func TestArtifactPlacementForSharedTarget(t *testing.T) {
 	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetShared).SetInstallDir("custom")
-	pkg := api.NewPackage().SetName("app").SetPlatform(api.Platform{OS: "windows"})
+	pkg := api.NewPackage().SetName("app")
 	info := &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: "/src", InstallDir: "/stage"}}
-	s := &Scheduler{packages: map[string]*api.Package{"app": pkg}, pkgs: map[string]*PkgInfo{"app": info}}
+	s := &Scheduler{packages: map[string]*api.Package{"app": pkg}, packagePlatforms: map[string]api.Platform{"app": {OS: "windows"}}, pkgs: map[string]*PkgInfo{"app": info}}
 	resolved := &ResolvedTarget{Node: &BuildNode{PkgName: "app", FullName: "app:app", Target: target}, OutputPath: "build/app.dll"}
 	placement := s.placementFor(resolved, info)
 	if want := filepath.Join("build", "libapp.dll"); placement.OutputPath != want {
@@ -33,9 +33,9 @@ func TestArtifactPlacementForSharedTarget(t *testing.T) {
 
 func TestArtifactPlacementForObjectUsesKindDir(t *testing.T) {
 	target := api.NewTargetRegistry().Target("obj").SetKind(api.TargetObject)
-	pkg := api.NewPackage().SetName("app").SetPlatform(api.Platform{OS: "linux"})
+	pkg := api.NewPackage().SetName("app")
 	info := &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: "/src", InstallDir: "/stage"}}
-	s := &Scheduler{packages: map[string]*api.Package{"app": pkg}, pkgs: map[string]*PkgInfo{"app": info}}
+	s := &Scheduler{packages: map[string]*api.Package{"app": pkg}, packagePlatforms: map[string]api.Platform{"app": {OS: "linux"}}, pkgs: map[string]*PkgInfo{"app": info}}
 	resolved := &ResolvedTarget{Node: &BuildNode{PkgName: "app", FullName: "app:obj", Target: target}, OutputPath: "build/obj.o"}
 	placement := s.placementFor(resolved, info)
 	if placement.ImportLib != "" {

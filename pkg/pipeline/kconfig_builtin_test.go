@@ -46,7 +46,7 @@ endchoice
 func builtinEntry(t *testing.T) *api.KConfigEntry {
 	t.Helper()
 	dir := writeBuiltinTree(t)
-	return api.NewPackage().AddKConfig("kernel").SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
+	return api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
 }
 
 func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {

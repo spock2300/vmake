@@ -80,7 +80,6 @@ func YaegiSymbols() map[string]reflect.Value {
 		"MatchVersion":                reflect.ValueOf(MatchVersion),
 		"MatchPatterns":               reflect.ValueOf(MatchPatterns),
 		"MergeGlobalOptions":          reflect.ValueOf(MergeGlobalOptions),
-		"MergeImportedOptions":        reflect.ValueOf(MergeImportedOptions),
 		"CopyDir":                     reflect.ValueOf(CopyDir),
 		"CopyDirIfExists":             reflect.ValueOf(CopyDirIfExists),
 		"CopyDirWithFilter":           reflect.ValueOf(CopyDirWithFilter),

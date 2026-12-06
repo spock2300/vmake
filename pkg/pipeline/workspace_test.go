@@ -75,7 +75,7 @@ func TestLocalSetGitSingleTreeStableLink(t *testing.T) {
 	if err != nil || target != want {
 		t.Fatalf("src link = %q, %v; want %q", target, err, want)
 	}
-	if got := node.Pkg.SrcDir(); got != link {
+	if got := s.srcCodeDirs["//app"]; got != link {
 		t.Fatalf("SrcDir = %q, want link %q", got, link)
 	}
 	if data, err := os.ReadFile(filepath.Join(link, "input.c")); err != nil || string(data) != "original\n" {
@@ -281,7 +281,7 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 			wantExtra := build.JoinKeyExtra(
 				"1.0.0",
 				sourceCommitKey(s.containerCommits["native/root"], s.sourceCommits[name]),
-				packageFlagsHash(s.globalFlagsHash, node),
+				packageFlagsHash(s.ctx, s.globalFlagsHash, name, node),
 				s.patchHashes[name],
 			)
 			wantKey := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[name], wantExtra)
@@ -297,7 +297,7 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 			}
 			if setGit {
 				wantSrc := filepath.Join(tree, "third_party", build.MemberDir("member"), "src")
-				if got := s.ctx.DepGraph.Packages[name].Pkg.SrcDir(); got != wantSrc {
+				if got := s.srcCodeDirs[name]; got != wantSrc {
 					t.Fatalf("member SrcDir = %s, want %s", got, wantSrc)
 				}
 				if data, err := os.ReadFile(filepath.Join(wantSrc, "payload.txt")); err != nil || string(data) != "original" {
@@ -362,7 +362,7 @@ func TestPreparePackagesKeepsResolvedContainerCommit(t *testing.T) {
 	wantExtra := build.JoinKeyExtra(
 		"1.0.0",
 		sourceCommitKey(s.containerCommits[containerID], s.sourceCommits[name]),
-		packageFlagsHash(s.globalFlagsHash, s.ctx.DepGraph.Packages[name]),
+		packageFlagsHash(s.ctx, s.globalFlagsHash, name, s.ctx.DepGraph.Packages[name]),
 		s.patchHashes[name],
 	)
 	want := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[name], wantExtra)
@@ -434,10 +434,10 @@ func TestPrepareAllPackagesBindsDirsBeforePatchApply(t *testing.T) {
 		t.Fatalf("reuse ordered patch series: %v", err)
 	}
 	dirs := s.pkgDirs["official/sample"]
-	if node.Pkg.SourceDir() != dirs.SourceDir {
-		t.Fatalf("source dir = %q, want %q", node.Pkg.SourceDir(), dirs.SourceDir)
+	if dirs == nil || dirs.SourceDir == "" {
+		t.Fatalf("source dir missing: %+v", dirs)
 	}
-	data, err := os.ReadFile(filepath.Join(node.Pkg.SrcDir(), "input.c"))
+	data, err := os.ReadFile(filepath.Join(s.effectiveSrcDir("official/sample"), "input.c"))
 	if err != nil || string(data) != "int value = 3;\n" {
 		t.Fatalf("patched content = %q, %v", data, err)
 	}

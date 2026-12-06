@@ -221,7 +221,7 @@ import (
 
 func Main(p *api.Package) {
 	p.OnPackage(func(p *api.Package) {
-		_ = os.WriteFile(filepath.Join(p.ScriptDir(), "written"), []byte("data"), 0644)
+		_ = os.WriteFile(filepath.Join(p.RecipeDir(), "written"), []byte("data"), 0644)
 	})
 }
 `)

@@ -68,9 +68,6 @@ func TestBuildConfigEffectiveAxesAndToolchain(t *testing.T) {
 					if got := buildCtx.String(name); got != want {
 						t.Errorf("BuildContext %s = %q, want %q", name, got, want)
 					}
-					if got := node.Pkg.String(name); got != want {
-						t.Errorf("Package %s = %q, want %q", name, got, want)
-					}
 				}
 			})
 			dir := t.TempDir()
@@ -130,17 +127,14 @@ func TestProjectPlatformDefaultsAndOverrides(t *testing.T) {
 			tc := testToolchain()
 			cfg := makeBuildConfig(ctx, tc, tc.Name)
 			node.Pkg.OnBuild(func(buildCtx *api.BuildContext) {
-				if got := node.Pkg.TargetOS(); got != test.wantOS {
-					t.Errorf("Package.TargetOS = %q, want %q", got, test.wantOS)
+				if got := buildCtx.TargetOS(); got != test.wantOS {
+					t.Errorf("BuildContext.TargetOS = %q, want %q", got, test.wantOS)
 				}
-				if got := node.Pkg.TargetTriple(); got != test.wantTriple {
-					t.Errorf("Package.TargetTriple = %q, want %q", got, test.wantTriple)
+				if got := buildCtx.TargetTriple(); got != test.wantTriple {
+					t.Errorf("BuildContext.TargetTriple = %q, want %q", got, test.wantTriple)
 				}
 				if got := buildCtx.String(api.TargetTripleOptionName); got != test.wantTriple {
 					t.Errorf("BuildContext target triple = %q, want %q", got, test.wantTriple)
-				}
-				if got := node.Pkg.String(api.TargetTripleOptionName); got != test.wantTriple {
-					t.Errorf("Package target triple option = %q, want %q", got, test.wantTriple)
 				}
 			})
 			dir := t.TempDir()

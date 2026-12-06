@@ -17,21 +17,25 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func DetectExistingSrcDir(node *resolver.PackageNode) bool {
+func existingLocalSrcDir(node *resolver.PackageNode) (string, bool) {
 	if !node.IsLocal() || node.Pkg == nil {
-		return false
+		return "", false
 	}
 	if len(node.Pkg.GitURLs()) == 0 {
-		return false
+		return "", false
 	}
 	srcDir := filepath.Join(node.Source.Dir, "src")
 	if info, err := os.Stat(srcDir); err == nil && info.IsDir() {
 		if _, err := os.Stat(filepath.Join(srcDir, ".git")); err == nil {
-			node.Pkg.SetSrcDir(srcDir)
-			return true
+			return srcDir, true
 		}
 	}
-	return false
+	return "", false
+}
+
+func DetectExistingSrcDir(node *resolver.PackageNode) bool {
+	_, ok := existingLocalSrcDir(node)
+	return ok
 }
 
 func hasUnmanagedSourceDir(node *resolver.PackageNode) bool {
@@ -262,7 +266,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			}
 		}
 		pkgOptions := allPkgOptions[name]
-		flagsHash := packageFlagsHash(pre.globalFlagsHash, node)
+		flagsHash := packageFlagsHash(ctx, pre.globalFlagsHash, name, node)
 		// markNotReady records the package's layout as "exists but is not
 		// materialized yet", which is the only state that can express an
 		// unknown build key without inventing one.
@@ -285,8 +289,10 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			if node.HasOwnGit() {
 				if source.Linked() {
 					sourceLink = node.Source.Link.Path
-					node.Pkg.SetSrcDir(source.SourceTree())
-				} else if !DetectExistingSrcDir(node) {
+					packageSourceDirs[name] = source.SourceTree()
+				} else if srcDir, ok := existingLocalSrcDir(node); ok {
+					packageSourceDirs[name] = srcDir
+				} else {
 					markNotReady()
 					continue
 				}
@@ -398,12 +404,15 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 		}
 		pkgDirs[name] = &layout.Dirs
 		layouts[name] = &layout
-		if node.IsNative() && node.HasOwnGit() && node.Pkg != nil {
-			node.Pkg.SetSrcDir(source.SourceTree())
+		if node.IsNative() && node.HasOwnGit() {
+			packageSourceDirs[name] = source.SourceTree()
 		}
 	}
 
 	for name := range nameSet {
+		if packageSourceDirs[name] != "" {
+			continue
+		}
 		node := ctx.DepGraph.Packages[name]
 		if dirs := pkgDirs[name]; dirs != nil && dirs.SourceDir != "" {
 			packageSourceDirs[name] = dirs.SourceDir

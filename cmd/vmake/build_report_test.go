@@ -906,7 +906,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("cmake_build").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-			pkg.CMakeConfigure("-G", "Ninja")
+			ctx.CMakeConfigure("-G", "Ninja")
 			return nil
 		})
 	})
@@ -948,8 +948,8 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		p.CMakeConfigure("-G", "Ninja")
-		p.CMakeBuild()
+		ctx.CMakeConfigure("-G", "Ninja")
+		ctx.CMakeBuild()
 	})
 }
 `)

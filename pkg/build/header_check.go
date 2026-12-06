@@ -215,10 +215,16 @@ func (a *HeaderAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 			}
 		}
 		if pkg := a.env.Packages[name]; pkg != nil {
-			addEntry(name, pkg.SourceDir(), false)
-			addEntry(name, pkg.SrcDir(), false)
-			addEntry(name, pkg.BuildDir(), false)
-			addEntry(name, pkg.InstallDir(), false)
+			addEntry(name, pkg.RecipeDir(), false)
+		}
+		if srcDir := a.env.PackageSrcDirs[name]; srcDir != "" {
+			addEntry(name, srcDir, false)
+		}
+		if bctx := a.env.BuildCtxs[name]; bctx != nil {
+			addEntry(name, bctx.RecipeDir(), false)
+			addEntry(name, bctx.SourceDir(), false)
+			addEntry(name, bctx.BuildDir(), false)
+			addEntry(name, bctx.InstallDir(), false)
 		}
 	}
 
@@ -366,9 +372,9 @@ func (a *HeaderAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 			if resolvedInc != "" {
 				emit(resolvedInc, rules)
 			}
-			if pkg := a.env.Packages[depNode.PkgName]; pkg != nil && pkg.SrcDirRaw() != "" {
+			if srcDir := a.pkgUpstreamSrcDir(depNode.PkgName); srcDir != "" {
 				if !filepath.IsAbs(pubInc) && !strings.HasPrefix(pubInc, api.BuildDirToken) {
-					srcAlt := filepath.Join(pkg.SrcDir(), pubInc)
+					srcAlt := filepath.Join(srcDir, pubInc)
 					if cleanAbs(srcAlt) != cleanAbs(resolvedInc) {
 						emit(srcAlt, rules)
 					}
@@ -753,14 +759,25 @@ func parseDirectIncludes(absSrc string) []directInclude {
 	return out
 }
 
+func (a *HeaderAuditor) pkgUpstreamSrcDir(pkgName string) string {
+	if srcDir := a.env.PackageSrcDirs[pkgName]; srcDir != "" {
+		return srcDir
+	}
+	if bctx := a.env.BuildCtxs[pkgName]; bctx != nil {
+		if srcDir := bctx.SourceDir(); srcDir != "" && srcDir != bctx.RecipeDir() {
+			return srcDir
+		}
+	}
+	return ""
+}
+
 func (a *HeaderAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
-	pkg := a.env.Packages[pkgName]
-	if pkg == nil || pkg.SrcDirRaw() == "" {
+	upstream := cleanAbs(a.pkgUpstreamSrcDir(pkgName))
+	if upstream == "" {
 		return false
 	}
-	upstream := cleanAbs(pkg.SrcDir())
 	srcDir := cleanAbs(a.pkgSourceDir(pkgName))
-	if upstream == "" || upstream == srcDir {
+	if upstream == srcDir {
 		return false
 	}
 	return hasPathPrefix(absSrc, upstream)
@@ -910,8 +927,8 @@ func (a *HeaderAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src,
 		return nil
 	}
 	owners := a.getHeaderOwners()
-	pkg := a.env.Packages[node.PkgName]
-	hasGenerated := len(node.Target.GenRules()) > 0 || (pkg != nil && (pkg.GenConfigHeader() || api.BindPackageHasGenerators(pkg)))
+	bctx := a.env.BuildCtxs[node.PkgName]
+	hasGenerated := len(node.Target.GenRules()) > 0 || (bctx != nil && (bctx.GenConfigHeader() || api.BindBuildContextHasGenerators(bctx)))
 
 	var ownDirs []string
 	for _, raw := range append(append([]string{}, node.Target.Includes()...), node.Target.PublicIncludes()...) {
@@ -992,8 +1009,16 @@ func (a *HeaderAuditor) pkgSourceDir(pkgName string) string {
 	if dir := a.env.WorkspaceDirs[pkgName]; dir != "" {
 		return dir
 	}
-	if pkg := a.env.Packages[pkgName]; pkg != nil && pkg.SourceDir() != "" {
-		return pkg.SourceDir()
+	if bctx := a.env.BuildCtxs[pkgName]; bctx != nil {
+		if dir := bctx.RecipeDir(); dir != "" {
+			return dir
+		}
+		if dir := bctx.SourceDir(); dir != "" {
+			return dir
+		}
+	}
+	if pkg := a.env.Packages[pkgName]; pkg != nil && pkg.RecipeDir() != "" {
+		return pkg.RecipeDir()
 	}
 	return ""
 }
@@ -1124,9 +1149,9 @@ func CheckExistingBuildBoundaries(
 		}
 	}
 	for name, pkg := range packages {
-		if pkg != nil && pkg.SourceDir() != "" && pkgs[name] == nil {
+		if pkg != nil && pkg.RecipeDir() != "" && pkgs[name] == nil {
 			pkgs[name] = &PkgInfo{
-				PkgDirs: api.PkgDirs{SourceDir: pkg.SourceDir()},
+				PkgDirs: api.PkgDirs{SourceDir: pkg.RecipeDir()},
 			}
 		}
 	}

@@ -1,8 +1,7 @@
 package pipeline
 
 import (
-	"maps"
-
+	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -27,11 +26,14 @@ type ActivationOptions struct {
 	Mode         ActivationMode
 	Configure    func(*api.BuildContext)
 	KnownTargets map[string]map[string]*api.Target
+	SrcCodeDir   string
+	GlobalFlags  [4][]string
+	Budget       *buildruntime.Budget
 }
 
 // ActivatePackage is the single package-activation path for build and
-// declarative phases. Callers must not repeat the SetDirs/SetOptions/SetCfgVals/
-// SetToolchain/SetPlatform/SetPackage/ExecBuildFuncs sequence themselves.
+// declarative phases. It populates the per-invocation BuildContext runtime
+// environment without mutating the shared Package definition.
 func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *toolchain.Toolchain, values map[string]any, opts ActivationOptions) (*api.BuildContext, error) {
 	buildCtx, err := newBuildContext(ctx, name, values)
 	if err != nil {
@@ -56,13 +58,6 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	var node = ctx.DepGraph.Packages[name]
 	if node != nil && node.Pkg != nil {
 		pkg := node.Pkg
-		allOpts := ctx.allOptions[name]
-		if allOpts == nil {
-			allOpts = pkg.GetOptions()
-		}
-		pkg.SetDirs(dirs)
-		pkg.SetOptions(mergedPackageAndGlobalOptions(allOpts, visibleGlobalOptionsFor(node, allOpts, ctx.globalOptions)))
-		pkg.SetCfgVals(maps.Clone(api.BindCfgVals(&buildCtx.ConfigAccessor)))
 		if tc != nil {
 			tcName := resolvePkgToolchain(ctx, name, tc.Name)
 			if tcName != tc.Name {
@@ -71,25 +66,29 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 					return nil, err
 				}
 			}
-			pkg.SetToolchain(tc)
-			pkg.SetPlatform(platform)
-			flags := api.DefaultBuildFlags(tc.Name, pkg.TargetOS())
+			flags := api.DefaultBuildFlags(tc.Name, platform.OSOrHost())
 			buildCtx.SetDefaultFlags(flags.CFlags, flags.CxxFlags, flags.LdFlags)
 		}
 		api.BindSetPackage(buildCtx, pkg)
-		if opts.Mode == ActivationDeclarative {
-			pkg.SetDryRun(true)
-			defer pkg.SetDryRun(false)
-		}
+		api.BindBuildContextRuntime(buildCtx, api.BindRuntimeConfig{
+			Dirs:                    dirs,
+			SrcCodeDir:              opts.SrcCodeDir,
+			Toolchain:               tc,
+			Platform:                platform,
+			GlobalFlags:             opts.GlobalFlags,
+			DefaultVisibilityHidden: packageVisibilityHidden(ctx, name),
+			HostPackage:             isHostPackage(ctx, name),
+			DryRun:                  opts.Mode == ActivationDeclarative,
+			KConfigEntries:          ctx.allKConfigs[name],
+			Budget:                  opts.Budget,
+			Context:                 ctx.Context,
+		})
 		if opts.Configure != nil {
 			opts.Configure(buildCtx)
 		}
 		api.BindPackageExecBuildFuncs(pkg, dirs.SourceDir, func(fn api.BuildFunc) {
 			fn(buildCtx)
 		})
-		if opts.Mode == ActivationDeclarative {
-			pkg.SetDryRun(false)
-		}
 		return buildCtx, nil
 	}
 	if opts.Configure != nil {

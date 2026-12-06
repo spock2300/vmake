@@ -64,8 +64,8 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 				tc.Name = "host"
 				cfg := makeBuildConfig(ctx, tc, tc.Name)
 				node.Pkg.OnBuild(func(buildCtx *api.BuildContext) {
-					if node.Pkg.TargetOS() != test.wantOS || node.Pkg.TargetTriple() != test.wantTriple {
-						t.Errorf("Package platform = %s/%s, want %s/%s", node.Pkg.TargetOS(), node.Pkg.TargetTriple(), test.wantOS, test.wantTriple)
+					if buildCtx.TargetOS() != test.wantOS || buildCtx.TargetTriple() != test.wantTriple {
+						t.Errorf("BuildContext platform = %s/%s, want %s/%s", buildCtx.TargetOS(), buildCtx.TargetTriple(), test.wantOS, test.wantTriple)
 					}
 					ctxOS := platformFromValues(map[string]any{api.TargetOSOptionName: buildCtx.String(api.TargetOSOptionName)}).OS
 					if ctxOS != test.wantOS || buildCtx.String(api.TargetTripleOptionName) != test.wantTriple {

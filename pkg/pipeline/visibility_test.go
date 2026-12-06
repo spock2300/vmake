@@ -55,10 +55,10 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 			if err := runConfigPhase(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if app.DefaultVisibilityHidden() != test.value {
-				t.Errorf("application hidden = %v, want %v", app.DefaultVisibilityHidden(), test.value)
+			if packageVisibilityHidden(ctx, "//app") != test.value {
+				t.Errorf("application hidden = %v, want %v", packageVisibilityHidden(ctx, "//app"), test.value)
 			}
-			if r.Graph().Packages["//dependency"].Pkg.DefaultVisibilityHidden() {
+			if packageVisibilityHidden(ctx, "//dependency") {
 				t.Error("application policy changed dependency visibility")
 			}
 			for name, flags := range ctx.bufferedGlobalFlags {
@@ -126,7 +126,7 @@ func TestPackageVisibilityCacheIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			api.NewConfigContextWithPackage("//app", app.Pkg).SetDefaultVisibilityHidden()
+			s.ctx.pkgVisibilityHidden = map[string]bool{"//app": true}
 			after, err := s.buildPkgKeyExtra()
 			if err != nil {
 				t.Fatal(err)
@@ -137,10 +137,10 @@ func TestPackageVisibilityCacheIsolation(t *testing.T) {
 			if before[depID] != after[depID] {
 				t.Error("application visibility change invalidated dependency cache")
 			}
-			if got := packageFlagsHash(s.globalFlagsHash, dependency); got != s.globalFlagsHash {
+			if got := packageFlagsHash(s.ctx, s.globalFlagsHash, depID, dependency); got != s.globalFlagsHash {
 				t.Errorf("package without hidden changed existing flags hash: %q", got)
 			}
-			api.NewConfigContextWithPackage(depID, dependency.Pkg).SetDefaultVisibilityHidden()
+			s.ctx.pkgVisibilityHidden[depID] = true
 			ownPolicy, err := s.buildPkgKeyExtra()
 			if err != nil {
 				t.Fatal(err)

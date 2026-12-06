@@ -535,8 +535,8 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 			continue
 		}
 		srcDir := src.sourceSeeds[name]
-		if srcDir == "" && node.Pkg != nil {
-			srcDir = node.Pkg.SrcDir()
+		if srcDir == "" {
+			srcDir = src.effectiveSrcDir(name)
 		}
 		fetched = append(fetched, FetchedPackage{
 			Section: string(resolver.LockSectionSource),

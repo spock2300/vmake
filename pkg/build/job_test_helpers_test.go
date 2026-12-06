@@ -47,7 +47,7 @@ func testBuildPackages(dirs map[string]*api.PkgDirs) map[string]*api.Package {
 	packages := make(map[string]*api.Package, len(dirs))
 	for name, d := range dirs {
 		if d != nil {
-			packages[name] = api.NewPackage().SetDirs(*d)
+			packages[name] = api.NewPackage()
 		}
 	}
 	return packages

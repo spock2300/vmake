@@ -27,7 +27,29 @@ func (s *sourceStage) preparePackageWorkspace(name string) error {
 			return err
 		}
 	}
-	return source.Bind(node.Pkg, *dirs, s.sourceSeeds[name], s.dryRun)
+	srcDir, err := source.Bind(*dirs, s.srcCodeDirs[name], s.sourceSeeds[name], s.dryRun)
+	if err != nil {
+		return err
+	}
+	if s.srcCodeDirs == nil {
+		s.srcCodeDirs = make(map[string]string)
+	}
+	if srcDir != "" {
+		s.srcCodeDirs[name] = srcDir
+	}
+	return nil
+}
+
+func (s *sourceStage) effectiveSrcDir(name string) string {
+	if s != nil {
+		if dir := s.srcCodeDirs[name]; dir != "" {
+			return dir
+		}
+		if dirs := s.pkgDirs[name]; dirs != nil && dirs.SourceDir != "" {
+			return dirs.SourceDir
+		}
+	}
+	return ""
 }
 
 // selectPackageSourceRoot materializes the package's own SetGit repository
@@ -132,10 +154,11 @@ func existingLocalSourceCommit(node *resolver.PackageNode) (string, error) {
 	if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
 		return node.Source.Link.Commit, nil
 	}
-	if !DetectExistingSrcDir(node) {
+	srcDir, ok := existingLocalSrcDir(node)
+	if !ok {
 		return "", nil
 	}
-	return repo.GetCurrentCommit(node.Pkg.SrcDir())
+	return repo.GetCurrentCommit(srcDir)
 }
 
 func (s *sourceStage) packageCommitKey(name, ownerCommit string) string {
