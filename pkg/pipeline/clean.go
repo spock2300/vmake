@@ -236,7 +236,9 @@ func CleanPackagesInspection(entries []PkgCleanEntry, ctx *RuntimeContext, clean
 		for _, pkg := range entries {
 			CleanAllBuildDirs(pkg.Dir, pkg.Name)
 		}
-		NewSourceWorkspace(ctx).ReleaseOutputsAll()
+		if store := ctx.sourceStore(); store != nil {
+			_ = store.ReleaseOutputsAll()
+		}
 		vlog.Info("Clean completed!")
 		return nil, nil
 	}
@@ -466,9 +468,7 @@ func ExecuteCleanHooks(ctx *RuntimeContext, localOnly, skipUnresolved, filterDep
 		}
 		srcDir := view.SourceDir()
 		if srcDir == "" {
-			if existing, ok := existingLocalSrcDir(node); ok {
-				srcDir = existing
-			}
+			srcDir = packageSourceTree(ctx, name, node)
 		}
 
 		pkgOpts := ctx.allOptions[name]

@@ -63,7 +63,7 @@ func TestListPackageSources(t *testing.T) {
 		t.Fatalf("output for linked package without src = %q", got)
 	}
 
-	if err := os.MkdirAll(filepath.Join(dir, "official", "zlib", "src"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "src", "official", "zlib", "src"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,8 +88,8 @@ func TestPkgCleanReleasesOutputsAndTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, ".vmake", "local.json"), []byte("{"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	tree := filepath.Join(project, ".vmake_deps", "official", "zlib")
-	out := filepath.Join(tree, "out", "owner", "key", "build", "zlib.o")
+	tree := filepath.Join(project, ".vmake_deps", "src", "official", "zlib")
+	out := filepath.Join(project, ".vmake_deps", "out", "official", "zlib", "key", "build", "zlib.o")
 	src := filepath.Join(tree, "src", "tasks.c")
 	state := filepath.Join(tree, "state.json")
 	for _, path := range []string{out, src, state} {

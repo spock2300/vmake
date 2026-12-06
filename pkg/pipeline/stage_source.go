@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"path/filepath"
 	"sort"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -87,14 +86,14 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 		version := resolver.LocalLinkVersion
 		s.containerVersions[id] = version
 		s.containerCommits[id] = c.Link.Commit
-		s.containerTrees[id] = remoteTreeDir(s.rc.ctx, id)
+		s.containerTrees[id] = c.Link.Path
 		vlog.Verbose("  %s@%s (linked %s)", id, version, c.Link.Path)
 		return nil
 	}
 	if c.IsLocalPath() {
 		s.containerVersions[id] = c.Version
 		s.containerCommits[id] = c.Commit
-		s.containerTrees[id] = remoteTreeDir(s.rc.ctx, id)
+		s.containerTrees[id] = c.Dir
 		vlog.Verbose("  %s@%s (path %s)", id, c.Version, c.Dir)
 		return nil
 	}
@@ -147,7 +146,8 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 		}
 	}
 
-	req := repo.SourceRequest{
+	spec := repo.SourceSpec{
+		Kind:       repo.SourceSpecGit,
 		Key:        id,
 		URLs:       []string{c.URL},
 		Version:    version,
@@ -157,17 +157,17 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 		Submodules: submodules,
 		Refresh:    expectedCommit == "" && s.rc.ctx.isLockIgnoredFor(id),
 	}
-	if !s.sourceRequestReady(req) {
+	if s.sourceSpecNeedsMaterialization(spec) {
 		downloadLog.print()
 	}
-	res, err := s.ensureSource(req)
+	res, err := s.materializeSource(spec)
 	if err != nil {
 		return fmt.Errorf("failed to download %s: %w", id, err)
 	}
 	s.containerCommits[id] = res.Commit
 	s.containerTrees[id] = res.Root
 	s.containerVersions[id] = version
-	vlog.Verbose("  %s@%s -> %s", id, version, res.SrcDir)
+	vlog.Verbose("  %s@%s -> %s", id, version, res.Dir)
 	return nil
 }
 
@@ -187,29 +187,28 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 		}
 		s.patchHashes[name] = patchHash
 
-		source := s.rc.ctx.packageSource(name, node)
-
+		spec := packageSourceSpec(s.rc.ctx, name, node)
 		if node.HasOwnGit() {
-			if source.Linked() {
+			if spec.Kind == repo.SourceSpecInPlace {
 				version := resolver.LocalLinkVersion
 				s.sourceVersions[name] = version
-				s.sourceCommits[name] = node.Source.Link.Commit
-				s.sourceSeeds[name] = node.Source.Link.Path
+				s.sourceCommits[name] = spec.Commit
+				s.sourceSeeds[name] = spec.InPlace
 				s.patchHashes[name] = ""
-				vlog.Verbose("  %s@%s (linked %s)", name, version, node.Source.Link.Path)
+				vlog.Verbose("  %s@%s (linked %s)", name, version, spec.InPlace)
 			} else {
-				if s.ownGitSourceNeedsMaterialization(name, source, node) {
+				if s.ownGitSourceNeedsMaterialization(name, node) {
 					downloadLog.print()
 				}
-				if err := s.selectPackageSourceRoot(name, source); err != nil {
+				if err := s.selectPackageSourceRoot(name); err != nil {
 					return fmt.Errorf("select source for %s: %w", name, err)
 				}
 			}
 		} else if node.IsRegistry() {
-			if source.Linked() {
+			if spec.Kind == repo.SourceSpecInPlace {
 				s.sourceVersions[name] = resolver.LocalLinkVersion
-				s.sourceCommits[name] = node.Source.Link.Commit
-				s.sourceSeeds[name] = node.Source.Link.Path
+				s.sourceCommits[name] = spec.Commit
+				s.sourceSeeds[name] = spec.InPlace
 			} else {
 				return fmt.Errorf("failed to download %s: package %s has no git URL", name, name)
 			}
@@ -231,19 +230,18 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 	return nil
 }
 
-func (s *sourceStage) ensureSource(req repo.SourceRequest) (*repo.SourceResult, error) {
+func (s *sourceStage) materializeSource(spec repo.SourceSpec) (repo.SourceHandle, error) {
 	if s.offline {
-		req.Offline = true
+		spec.Offline = true
 	}
-	manager := repo.NewSourceManager(s.rc.ctx.Paths.DepsDir, s.rc.ctx.Paths.CacheDir).WithSession(s.rc.ctx.Locks).WithContext(s.rc.ctx.Context)
-	if !s.dryRun || s.sourceRequestReady(req) {
-		return manager.EnsureSource(req)
+	store := s.sourceStore()
+	if !s.dryRun || !store.WouldMaterialize(spec) {
+		return store.Materialize(spec)
 	}
-	dryRunManager := repo.NewSourceManager(s.dryRunDepsDir, s.rc.ctx.Paths.CacheDir).WithSession(s.rc.ctx.Locks).WithContext(s.rc.ctx.Context)
-	if req.Root != "" {
-		req.Root = filepath.Join(s.dryRunDepsDir, "sub", filepath.FromSlash(req.Key))
-	}
-	return dryRunManager.EnsureSource(req)
+	dryRunStore := repo.NewSourceStore(s.dryRunDepsDir, s.rc.ctx.Paths.CacheDir).
+		WithSession(s.rc.ctx.Locks).
+		WithContext(s.rc.ctx.Context)
+	return dryRunStore.Materialize(spec)
 }
 
 func (s *sourceStage) registryCommit(repoName string) (string, error) {
@@ -426,65 +424,62 @@ func (s *sourceStage) containerTreeIdentity(containerID string) (string, bool, e
 	return hex.EncodeToString(h.Sum(nil))[:16], submodules, nil
 }
 
-// sourceRequestReady reports whether a tree is already materialized at the
-// identity EnsureSource would request, mirroring its reuse rules without
-// materializing anything.
-func (s *sourceStage) sourceRequestReady(req repo.SourceRequest) bool {
-	manager := repo.NewSourceManager(s.rc.ctx.Paths.DepsDir, s.rc.ctx.Paths.CacheDir).WithSession(s.rc.ctx.Locks).WithContext(s.rc.ctx.Context)
-	return !manager.WouldMaterialize(req)
+// sourceSpecNeedsMaterialization reports whether SourceStore.Materialize would
+// fetch or recreate the tree for spec.
+func (s *sourceStage) sourceSpecNeedsMaterialization(spec repo.SourceSpec) bool {
+	return s.sourceStore().WouldMaterialize(spec)
 }
 
-func (s *sourceStage) ownGitSourceNeedsMaterialization(name string, source *PackageSource, node *resolver.PackageNode) bool {
+func (s *sourceStage) ownGitSourceNeedsMaterialization(name string, node *resolver.PackageNode) bool {
 	if !node.HasOwnGit() {
 		return false
 	}
-	req, err := s.sourceRequestFor(name, node, source)
+	spec, err := s.sourceSpecFor(name, node)
 	if err != nil {
 		return true
 	}
-	return !s.sourceRequestReady(req)
+	return s.sourceSpecNeedsMaterialization(spec)
 }
 
 func (s *sourceStage) applyPatchesToNeeded() error {
 	series := make(map[string][]string)
-	var roots []string
+	var keys []string
 	for _, name := range s.rc.ctx.Resolver.GetOrder() {
 		node := s.rc.ctx.DepGraph.Packages[name]
 		if !s.conf.needed[name] || node == nil || node.Pkg == nil || node.Source == nil || len(node.Pkg.GetPatches()) == 0 {
 			continue
 		}
-		source := s.rc.ctx.packageSource(name, node)
-		if source.TreeRoot() == "" || source.Disposition() == SourceDispositionLinked || source.Disposition() == SourceDispositionContainerLinked {
+		treeKey := packageTreeKey(s.rc.ctx, name, node)
+		if treeKey == "" {
 			return fmt.Errorf("apply patches for %s: source %s is user-managed", name, s.effectiveSrcDir(name))
 		}
-		root := source.TreeRoot()
-		if len(series[root]) == 0 {
-			roots = append(roots, root)
+		if len(series[treeKey]) == 0 {
+			keys = append(keys, treeKey)
 		}
-		series[root] = append(series[root], name)
+		series[treeKey] = append(series[treeKey], name)
 	}
-	manager := repo.NewSourceManager(s.rc.ctx.Paths.DepsDir, s.rc.ctx.Paths.CacheDir).WithSession(s.rc.ctx.Locks).WithContext(s.rc.ctx.Context)
-	for _, root := range roots {
-		state, err := manager.ReadState(root)
+	store := s.sourceStore()
+	for _, treeKey := range keys {
+		state, err := store.ReadState(treeKey)
 		if err != nil {
 			return err
 		}
 		if state == nil || state.PatchHash == "" {
-			return fmt.Errorf("apply patches for %s: materialized tree has no patch identity", series[root][0])
+			return fmt.Errorf("apply patches for %s: materialized tree has no patch identity", series[treeKey][0])
 		}
 		if state.PatchesApplied {
-			for _, name := range series[root] {
+			for _, name := range series[treeKey] {
 				vlog.Info("Applying patches for %s (already applied)", name)
 			}
 			continue
 		}
-		for _, name := range series[root] {
+		for _, name := range series[treeKey] {
 			pkg := s.rc.ctx.DepGraph.Packages[name].Pkg
 			if err := applyPatchesContext(s.rc.ctx.Context, pkg, s.effectiveSrcDir(name)); err != nil {
 				return fmt.Errorf("apply patches for %s: %w", name, err)
 			}
 		}
-		if err := manager.FinishPatchSet(root, state.PatchHash); err != nil {
+		if err := store.FinishPatchSet(treeKey, state.PatchHash); err != nil {
 			return err
 		}
 	}

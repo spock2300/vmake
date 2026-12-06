@@ -476,9 +476,16 @@ func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs
 	if dirs == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
+	srcCodeDir := ""
+	if ctx != nil && ctx.DepGraph != nil {
+		if node := ctx.DepGraph.Packages[name]; node != nil {
+			srcCodeDir = packageSourceTree(ctx, name, node)
+		}
+	}
 	return ActivatePackage(ctx, name, *dirs, tc, globalValues, ActivationOptions{
 		Mode:         ActivationDeclarative,
 		KnownTargets: knownTargets,
+		SrcCodeDir:   srcCodeDir,
 		Configure: func(buildCtx *api.BuildContext) {
 			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
 		},

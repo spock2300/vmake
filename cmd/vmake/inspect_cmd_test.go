@@ -17,6 +17,7 @@ import (
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/pipeline"
+	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -1444,7 +1445,6 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	libDir := filepath.Join(project, "lib")
 	checkWarning := func(t *testing.T) {
 		t.Helper()
 		stdout, stderr, code := runInspectCommand(t, project, "inspect")
@@ -1479,13 +1479,14 @@ func Main(p *api.Package) {
 		}
 	}
 
+	libSrcDir := repo.NewSourceStore(filepath.Join(project, ".vmake_deps"), "").SourceDir("//lib")
 	checkWarning(t)
-	if err := os.MkdirAll(filepath.Join(libDir, "src"), 0755); err != nil {
+	if err := os.MkdirAll(libSrcDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	checkWarning(t)
 
-	writeExtensionFile(t, filepath.Join(libDir, "src", "lib.c"), "int lib(void) { return 1; }\n")
+	writeExtensionFile(t, filepath.Join(libSrcDir, "lib.c"), "int lib(void) { return 1; }\n")
 	stdout, stderr, code := runInspectCommand(t, project, "inspect")
 	if code != 0 || stderr != "" {
 		t.Fatalf("materialized inspect exit = %d, stderr = %q", code, stderr)
@@ -1496,9 +1497,6 @@ func Main(p *api.Package) {
 	}
 	if lib := inspectPackageNamed(t, envelope.Data, "//lib"); !lib.SourcePresent {
 		t.Fatalf("populated lib source reported as absent")
-	}
-	if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
-		t.Fatalf("inspect materialized sources: %v", err)
 	}
 }
 
@@ -1581,8 +1579,9 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 		return resolver.NewPackageNode(name, container, rel, kind, src, api.NewPackage())
 	}
 
+	store := repo.NewSourceStore(deps, "")
 	registry := remoteNode("official/demo", "official", "demo", resolver.SourceKindRegistry, filepath.Join(deps, "wrapper"))
-	registryDir := filepath.Join(deps, "official", "demo", "src")
+	registryDir := store.SourceDir("official/demo")
 	if got := pipeline.ExpectedPackageSourceDir(ctx, "official/demo", registry); got != registryDir {
 		t.Fatalf("registry source dir = %q, want %q", got, registryDir)
 	}
@@ -1600,7 +1599,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 		t.Fatal("populated registry tree reported absent")
 	}
 
-	memberDir := filepath.Join(deps, "native", "root", "src", "member")
+	memberDir := filepath.Join(store.SourceDir("native/root"), "member")
 	member := remoteNode("native/root/member", "native/root", "member", resolver.SourceKindNative, memberDir)
 	if got := pipeline.ExpectedPackageSourceDir(ctx, "native/root/member", member); got != memberDir {
 		t.Fatalf("shared native member dir = %q, want %q", got, memberDir)
@@ -1610,7 +1609,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 		t.Fatal("shared native member tree reported absent")
 	}
 	member.Pkg.SetGit("https://example.invalid/member.git")
-	wantThirdParty := filepath.Join(deps, "native", "root", "third_party", build.MemberDir("member"), "src")
+	wantThirdParty := store.SourceDir("native/root/member")
 	if got := pipeline.ExpectedPackageSourceDir(ctx, "native/root/member", member); got != wantThirdParty {
 		t.Fatalf("own-git native member dir = %q, want %q", got, wantThirdParty)
 	}
@@ -1627,7 +1626,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 	localSrc.RelPath = "lib"
 	local := resolver.NewPackageNode("//lib", api.LocalContainerID, "lib", resolver.SourceKindLocal, localSrc, api.NewPackage())
 	local.Pkg.SetGit("https://example.invalid/lib.git")
-	if got, want := pipeline.ExpectedPackageSourceDir(ctx, "//lib", local), filepath.Join(localDir, "src"); got != want {
+	if got, want := pipeline.ExpectedPackageSourceDir(ctx, "//lib", local), store.SourceDir("//lib"); got != want {
 		t.Fatalf("local SetGit source dir = %q, want %q", got, want)
 	}
 	if pipeline.IsPackageSourcePresent(ctx, "//lib", local) {

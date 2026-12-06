@@ -5,26 +5,26 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func (s *sourceStage) sourceRequestFor(name string, node *resolver.PackageNode, source *PackageSource) (repo.SourceRequest, error) {
+func (s *sourceStage) sourceSpecFor(name string, node *resolver.PackageNode) (repo.SourceSpec, error) {
+	spec := packageSourceSpec(s.rc.ctx, name, node)
+	if spec.Kind != repo.SourceSpecGit {
+		return spec, nil
+	}
 	version, ref, expected, err := s.resolvePackageSourceVersion(name, node)
 	if err != nil {
-		return repo.SourceRequest{}, err
+		return repo.SourceSpec{}, err
 	}
-	req := repo.SourceRequest{
-		URLs:       node.Pkg.GitURLs(),
-		Version:    version,
-		Ref:        ref,
-		Commit:     expected,
-		PatchHash:  s.patchHashes[name],
-		Submodules: node.Pkg.Submodules(),
-		Refresh:    s.rc.ctx.isLockIgnoredFor(name),
-	}
-	source.ApplyRequest(&req)
-	if req.Version == "" && req.Commit == "" {
-		req.Ref = ""
-		if len(req.URLs) > 0 {
-			req.Refresh = req.Refresh || repo.IsLocalGitURL(req.URLs[0])
+	spec.Version = version
+	spec.Ref = ref
+	spec.Commit = expected
+	spec.PatchHash = s.patchHashes[name]
+	spec.Submodules = node.Pkg.Submodules()
+	spec.Refresh = s.rc.ctx.isLockIgnoredFor(name)
+	if spec.Version == "" && spec.Commit == "" {
+		spec.Ref = ""
+		if len(spec.URLs) > 0 {
+			spec.Refresh = spec.Refresh || repo.IsLocalGitURL(spec.URLs[0])
 		}
 	}
-	return req, nil
+	return spec, nil
 }

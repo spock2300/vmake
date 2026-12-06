@@ -10,7 +10,7 @@ VMake 2.0 separates **module containers** (distribution, versioning, and git che
 | **Local Package** | `"//"` (root) or `"//<rel/path>"` | Identified strictly by path relative to the workspace root (e.g. `"//libs/math"`, `"//apps/cli"`). Loaded lazily from `roots` and `AddRequires` |
 | **Native Module Container** | `<repo>/<module>` (members `<repo>/<module>[/<rel/path>]`) | Git repo registered via `vmake repo add --native`; no root `build.go` is required. Members load lazily by path; intra-container references use `"//<rel/path>"` which resolves inside the same container |
 | **Registry Package** | `<repo>/<pkg>` (container `<repo>`) | Wrapper `build.go` under `~/.vmake/repos/<repo>/packages/<first-char>/<pkg>/`; declare `"<repo>": "*"` in `vmake.json` `modules`, and optional source constraint in `sources` |
-| **Independent Upstream Source (`SetGit`)** | Any local, native, or registry package calling `p.SetGit(...)` | Orthogonal to container identity: local `SetGit` clones to `.vmake_deps/local/<memberDir>/src` (symlinked at `<pkgDir>/src`); native `SetGit` members clone to `.vmake_deps/<repo>/<module>/third_party/<memberDir>/src`; registry `SetGit` packages clone to `.vmake_deps/<repo>/<pkg>/src`; versions/commits lock in `vmake.lock` `sources` |
+| **Independent Upstream Source (`SetGit`)** | Any local, native, or registry package calling `p.SetGit(...)` | Orthogonal to container identity: all `SetGit` sources materialize under `.vmake_deps/src/<canonical-key>/src` (with sibling `state.json`) via `SourceStore` and expose that path as `ctx.SourceDir()`; no local `src` symlinks are created; versions/commits lock in `vmake.lock` `sources` |
 | **Local Source Link** | `.vmake/local.json` | `vmake pkg link <target> <git-tree>`; supports native containers, registry packages, native `SetGit` members, and local `SetGit` packages (`//...`). Ignores version/lock/constraints while linked; `pkg unlink` restores lock resolution |
 
 ## Root Manifest (`vmake.json`)
@@ -86,7 +86,7 @@ Use `vmake deps graph`, `vmake deps why <pkg|pkg:target>`, and `vmake deps check
 
 ## Local Source Development (`pkg link` / `pkg unlink`)
 
-- `vmake pkg link <target> <path>` (run in the consuming project) records the link in `.vmake/local.json` (machine-local, never committed), builds from that local git worktree, and removes any existing `.vmake_deps/.../src` and `state.json` for it while keeping `out/` and own-Git `third_party/` sources.
+- `vmake pkg link <target> <path>` (run in the consuming project) records the link in `.vmake/local.json` (machine-local, never committed), builds from that local git worktree as an `InPlace` source, and removes any existing `.vmake_deps/src/<canonical-key>/{src,state.json}` while keeping `.vmake_deps/out/` and sibling sources.
 - Supported targets: native containers (`<repo>/<module>`), registry packages (`<repo>/<pkg>`), native `SetGit` members (`<repo>/<module>/<path>`), and local `SetGit` packages (`//<path>`).
 - Native container links supply `vmake.json`, member `build.go`s, `OnConfig` options, and flags/defines from the link tree; registry and `SetGit` source links keep the wrapper `build.go` and replace only the upstream source.
 - While linked, lock/pin versions, tags, and constraints are ignored, and uncommitted edits are compiled directly — **no commit, tag, version bump, or `vmake deps update` is required to test**. Check active links with `vmake pkg list` (`Source links:`), `vmake deps status`, or `vmake inspect --no-targets` (`linked: true`, version `0.0.0-local`).

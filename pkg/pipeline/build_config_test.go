@@ -373,12 +373,13 @@ func TestMakeLocalPkgDirsLayout(t *testing.T) {
 func TestMakeRemotePkgDirsLayout(t *testing.T) {
 	material := LayoutFacts{Version: "1.0.0", Commit: "c0ffee", FlagsHash: "gh"}
 	layout, err := layoutFor(layoutInput{
-		PkgRoot: "/vd",
-		CCKey:   "/usr/bin/gcc@13",
-		AxesKey: "opt=2;dbg=off;assert=off",
-		Options: map[string]any{"x": 1},
-		Facts:   material,
-		Ready:   true,
+		SourceDir:  filepath.Join("/vd", "src"),
+		OutputBase: filepath.Join("/vd", "out"),
+		CCKey:      "/usr/bin/gcc@13",
+		AxesKey:    "opt=2;dbg=off;assert=off",
+		Options:    map[string]any{"x": 1},
+		Facts:      material,
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -397,13 +398,13 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 		t.Error("remote pkg should have InstallDir")
 	}
 	member, err := layoutFor(layoutInput{
-		PkgRoot: "/vd",
-		Member:  "nested/member",
-		CCKey:   "/usr/bin/gcc@13",
-		AxesKey: "opt=2;dbg=off;assert=off",
-		Options: map[string]any{"x": 1},
-		Facts:   material,
-		Ready:   true,
+		SourceDir:  filepath.Join("/vd", "src", "nested", "member"),
+		OutputBase: filepath.Join("/vd", "out", "nested-member"),
+		CCKey:      "/usr/bin/gcc@13",
+		AxesKey:    "opt=2;dbg=off;assert=off",
+		Options:    map[string]any{"x": 1},
+		Facts:      material,
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)

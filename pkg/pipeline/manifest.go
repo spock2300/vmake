@@ -17,7 +17,6 @@ import (
 	"github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/lockfile"
@@ -448,9 +447,11 @@ func CheckoutManifest(
 	mf *InstallManifest,
 	filterName string,
 ) error {
-	workspace, err := NewSourceWorkspaceFromProject(projectDir, depsDir)
-	if err != nil {
-		return err
+	var store *repo.SourceStore
+	if sourceMgr != nil {
+		store = repo.NewSourceStoreFromManager(sourceMgr)
+	} else if depsDir != "" {
+		store = repo.NewSourceStore(depsDir, "")
 	}
 	found := false
 	var failures []error
@@ -479,7 +480,7 @@ func CheckoutManifest(
 				return errors.Join(append(failures, err)...)
 			}
 		case "native", "registry", "git":
-			if err := CheckoutManifestRemoteEntry(sourceMgr, workspace, newPkgRef, entry); err != nil {
+			if err := CheckoutManifestRemoteEntry(projectDir, depsDir, store, newPkgRef, entry); err != nil {
 				failures = append(failures, fmt.Errorf("checkout %s: %w", entry.Name, err))
 			}
 		default:
@@ -493,8 +494,8 @@ func CheckoutManifest(
 }
 
 func CheckoutManifestRemoteEntry(
-	sourceMgr *repo.SourceManager,
-	workspace *SourceWorkspace,
+	projectDir, depsDir string,
+	store *repo.SourceStore,
 	newPkgRef func(repoName, pkgName string) *api.Package,
 	entry InstallManifestEntry,
 ) error {
@@ -502,7 +503,7 @@ func CheckoutManifestRemoteEntry(
 		fmt.Printf("  SKIP %s (no ref recorded)\n", entry.Name)
 		return nil
 	}
-	if sourceMgr == nil || workspace == nil {
+	if store == nil {
 		return errors.New("source manager unavailable")
 	}
 	repoName, pkgName, ok := api.SplitPackageRef(entry.Name)
@@ -519,15 +520,16 @@ func CheckoutManifestRemoteEntry(
 	} else if entry.URL != "" {
 		urls = []string{entry.URL}
 	}
-	req := repo.SourceRequest{
-		URLs: urls,
-		Ref:  entry.Ref,
-	}
-	source, err := workspace.Package(entry.Name)
+	key, err := resolveDiskSourceKey(projectDir, depsDir, entry.Name)
 	if err != nil {
 		return err
 	}
-	if _, err := source.Ensure(req, sourceMgr); err != nil {
+	if _, err := store.Materialize(repo.SourceSpec{
+		Kind: repo.SourceSpecGit,
+		Key:  key,
+		URLs: urls,
+		Ref:  entry.Ref,
+	}); err != nil {
 		return err
 	}
 	fmt.Printf("  OK   %s -> %s\n", entry.Name, entry.Ref)
@@ -566,25 +568,15 @@ func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager
 			fmt.Printf("  SKIP %s (managed git source)\n", entry.Name)
 			return nil
 		}
-		if info, statErr := os.Lstat(filepath.Join(sourceDir, "src")); statErr == nil && info.IsDir() {
-			return fmt.Errorf("checkout %s at %s: %s already exists as a real directory; remove or move it so vmake can link the git source",
-				entry.Name, ref, filepath.Join(sourceDir, "src"))
-		}
-		rel, _ := api.LocalRelPath(entry.Name)
-		res, err := sourceMgr.EnsureSource(repo.SourceRequest{
-			Key:        repo.PackageTreeKey("", build.MemberDir(rel)),
+		store := repo.NewSourceStoreFromManager(sourceMgr)
+		if _, err := store.Materialize(repo.SourceSpec{
+			Kind:       repo.SourceSpecGit,
+			Key:        entry.Name,
 			URLs:       urls,
 			Ref:        entry.Ref,
 			Submodules: submodules,
-		})
-		if err != nil {
+		}); err != nil {
 			return fmt.Errorf("checkout %s at %s: %w", entry.Name, ref, err)
-		}
-		if res != nil && res.SrcDir != "" {
-			linkPath := filepath.Join(sourceDir, "src")
-			if err := fs.EnsureSymlink(linkPath, res.SrcDir); err != nil {
-				return fmt.Errorf("checkout %s at %s: %w", entry.Name, ref, err)
-			}
 		}
 		fmt.Printf("  OK   %s -> %s\n", entry.Name, ref)
 		return nil

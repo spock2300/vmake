@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/repo"
 )
 
 func TestQueryCMakeTargetDirectories(t *testing.T) {
@@ -241,7 +242,7 @@ func Main(p *api.Package) {
 		t.Fatalf("query targets declared targets without a source tree:\n%s", missingTargets)
 	}
 
-	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "official", "demo", "src", "demo.c"), "int demo(void) { return 0; }\n")
+	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "official", "demo", "src", "demo.c"), "int demo(void) { return 0; }\n")
 
 	inspected, stderr, code := runInspectCommandWithState(t, project, state, "inspect")
 	if code != 0 {
@@ -343,11 +344,11 @@ func TestQueryWarnsAboutMissingNeededSources(t *testing.T) {
 				t.Fatalf("%v fetched package sources: %v", test.args, err)
 			}
 
-			writeExtensionFile(t, filepath.Join(project, "lib", "src", "lib.c"), "int lib(void) { return 1; }\n")
+			src := repo.NewSourceStore(filepath.Join(project, ".vmake_deps"), "").SourceDir("//lib")
+			writeExtensionFile(t, filepath.Join(src, "lib.c"), "int lib(void) { return 1; }\n")
 			if _, err := exec.LookPath("git"); err != nil {
 				t.Skip("git not on PATH")
 			}
-			src := filepath.Join(project, "lib", "src")
 			runGitLine(t, src, "init", "-q")
 			runGitLine(t, src, "config", "user.email", "test@example.com")
 			runGitLine(t, src, "config", "user.name", "test")
@@ -396,10 +397,10 @@ func Main(p *api.Package) {
         if ctx.BuildDir() == "" {
             return
         }
-        if _, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "src", "lib.c")); err != nil {
+        if _, err := os.ReadFile(filepath.Join(ctx.SourceDir(), "lib.c")); err != nil {
             panic(err)
         }
-        ctx.Target("lib").SetKind(api.TargetStatic).AddFiles("src/*.c")
+        ctx.Target("lib").SetKind(api.TargetStatic).AddFiles(filepath.Join(ctx.SourceDir(), "*.c"))
     })
 }
 `)

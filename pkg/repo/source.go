@@ -125,9 +125,14 @@ func (m *SourceManager) acquireAccess(exclusive bool) (func(), error) {
 	return func() { _ = session.Close() }, nil
 }
 
-// TreeDir is the package tree root for key inside the dependency directory.
+// TreeDir is the package tree root for key inside the dependency directory
+// (unified layout: <depDir>/src/<canonical-key>).
 func (m *SourceManager) TreeDir(key string) string {
-	return filepath.Join(m.depDir, filepath.FromSlash(key))
+	canon := CanonicalSourceKey(key)
+	if canon == "" {
+		return filepath.Join(m.depDir, "src", filepath.FromSlash(key))
+	}
+	return filepath.Join(m.depDir, "src", filepath.FromSlash(canon))
 }
 
 func (m *SourceManager) CacheDir() string {
@@ -146,10 +151,18 @@ func (m *SourceManager) HasCachedCommit(urls []string, commit string) bool {
 	return false
 }
 
-// treePath resolves a tree key and rejects keys that would escape the
-// dependency directory.
+// treePath resolves a tree key under <depDir>/src/ and rejects keys that would
+// escape the dependency directory.
 func (m *SourceManager) treePath(key string) (string, error) {
-	clean := filepath.Clean(filepath.FromSlash(key))
+	rawClean := filepath.Clean(filepath.FromSlash(key))
+	if rawClean == "." || rawClean == "" || (!strings.HasPrefix(key, "//") && !filepath.IsLocal(rawClean)) {
+		return "", fmt.Errorf("invalid package tree key %q", key)
+	}
+	canon := CanonicalSourceKey(key)
+	if canon == "" {
+		return "", fmt.Errorf("invalid package tree key %q", key)
+	}
+	clean := filepath.Clean(filepath.Join("src", filepath.FromSlash(canon)))
 	if clean == "." || clean == "" || !filepath.IsLocal(clean) {
 		return "", fmt.Errorf("invalid package tree key %q", key)
 	}

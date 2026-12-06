@@ -12,7 +12,7 @@ import (
 func TestEnsureSourceRejectsSymlinkedSrc(t *testing.T) {
 	depDir := t.TempDir()
 	target := t.TempDir()
-	root := filepath.Join(depDir, "native", "pkg")
+	root := filepath.Join(depDir, "src", "native", "pkg")
 	if err := os.MkdirAll(root, 0755); err != nil {
 		t.Fatal(err)
 	}

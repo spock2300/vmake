@@ -344,8 +344,9 @@ func TestPreparePackagesNestedNativeMember(t *testing.T) {
 	if dirs == nil || dirs.SourceDir != packageRoot {
 		t.Fatalf("member dirs = %+v, want source %s", dirs, packageRoot)
 	}
-	if !strings.HasPrefix(dirs.BuildDir, filepath.Join(tree, "out")+string(filepath.Separator)) {
-		t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, filepath.Join(tree, "out"))
+	wantOut := s.ctx.sourceStore().OutputDir(memberID)
+	if !strings.HasPrefix(dirs.BuildDir, wantOut+string(filepath.Separator)) {
+		t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, wantOut)
 	}
 }
 
@@ -363,10 +364,10 @@ func TestRemoteOwnerAndMemberPathNested(t *testing.T) {
 	if got := remoteOwnerName(ctx, "native/root/a/b"); got != "native/root" {
 		t.Fatalf("owner = %q, want native/root", got)
 	}
-	if got := ctx.packageSource("native/root/a/b", r.Graph().Packages["native/root/a/b"]).Member(); got != "a/b" {
+	if got := r.Graph().Packages["native/root/a/b"].RelPath; got != "a/b" {
 		t.Fatalf("member = %q, want a/b", got)
 	}
-	if got := ctx.packageSource("native/root", r.Graph().Packages["native/root"]).Member(); got != "" {
+	if got := r.Graph().Packages["native/root"].RelPath; got != "" {
 		t.Fatalf("root member = %q, want empty", got)
 	}
 }
