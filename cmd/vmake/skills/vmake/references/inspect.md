@@ -189,7 +189,7 @@ Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `actionInputs`/`postLinkOutputs`,
 `output` (artifact name; empty for `void`), `installDir`, `noInstall`,
 `installs`, `installPath`, and `installPaths` (predicted install paths for
-opted-in `TargetVoid` targets). Dry-run `UseTargetOutput` edges appear in
+opted-in `TargetVoid` targets). `UseTargetOutput` edges appear in
 `inputs` as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens.
 
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
@@ -249,9 +249,9 @@ configuration, overrides, and source trees: consecutive runs are byte-identical,
 buildscript's declaration order while `globalCFlags`/`globalCxxFlags`/
 `globalLdFlags`/`globalLinks` keep package and declaration order with duplicates
 preserved. Inspect stats the compile database and report files, but never writes
-any of those files through vmake's own operations. During resolution and target
-declaration it also rejects interpreted-script writes through the wrapped `os`
-APIs; unwrapped stdlib APIs and subprocesses are outside that guard.
+any of those files through vmake's own operations. `OnBuild` runs for real during
+target declaration, so a callback that writes files or runs commands has those
+effects; keep `OnBuild` declarative.
 
 This reference is self-contained. The full repository documentation set
 (including `docs/INSPECT.md`) is not installed with the skill.

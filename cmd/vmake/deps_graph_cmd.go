@@ -97,7 +97,7 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 		return unwrapDepsOpenErr(err)
 	}
 	defer session.Close()
-	graph := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: includeAll, DeclareTargets: true}, nil)
+	graph := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: includeAll, DeclareTargets: true})
 	restore()
 	if err := session.inspection.GraphError(); err != nil {
 		return err
@@ -504,7 +504,7 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 		}
 	}
 	if strings.Contains(toComplete, ":") {
-		g := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: true, DeclareTargets: true}, nil)
+		g := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: true, DeclareTargets: true})
 		if g != nil {
 			for _, target := range g.Facts().Targets {
 				add(target)

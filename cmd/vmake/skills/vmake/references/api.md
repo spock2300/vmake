@@ -177,9 +177,9 @@ operations the helpers cannot express.
   A cache hit also requires `CMakeCache.txt`, `CMakeFiles/`, and (when the
   generator is known) its top-level build file to still exist; it logs
   `cmake configure (cached): <CMakeBuildDir>` and skips configure; each successful
-  configure writes `<CMakeBuildDir>/.vmake_configure.json`. Dry-run neither reads
-  nor writes the stamp, and any fingerprint failure is treated as a miss, never a
-  build error. Projects using `file(GLOB)` must add `CONFIGURE_DEPENDS` or list
+  configure writes `<CMakeBuildDir>/.vmake_configure.json`. A configure that
+  fails never writes the stamp, and any fingerprint failure is treated as a
+  miss, never a build error. Projects using `file(GLOB)` must add `CONFIGURE_DEPENDS` or list
   files explicitly, or new files will not re-trigger configure.
 
 ```go

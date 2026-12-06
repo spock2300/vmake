@@ -61,7 +61,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 - 根/needed：`pkg/pipeline.ComputeNeeded` 是构建 needed 的唯一计算；`RootsFromEdges` 是 deps/inspect 报告图的唯一根计算。
 - 全局 flags：`toolchain.Manager.ToolchainGlobalFlags` 只保存 toolchain/extension globals；项目 flags 由 `pipeline.aggregateGlobalFlags` 显式合并，`build.HashGlobalFlags` 哈希显式值。
 - 有效配置值：`pkg/pipeline` 是唯一实现，并按用途暴露显式投影——`PackageConfigValues`（构建值）、`DisplayPackageValues`（inspect/query 的声明选项投影，经 `Inspection` 的包视图 `PackageView.Values`/`PackageView.Platform` 携带）、`collectAllPkgOptions`（构建键材料）、`applyGlobalValues`（OnApply 值，含解析后的 toolchain/target 默认值）、`ProjectGlobalValues`（项目全局值）。cmd 渲染层只消费，不再推导。
-- 源物化：`repo.SourceManager.WouldMaterialize` 与 `SourceResult.Materialized` 和 `EnsureSource` 共用同一复用判定；请求值本身由 `pipeline.sourceRequestFor` 为 local SetGit / own-Git member 一次投影（横幅与 `EnsureSource` 消费同一值），远端循环也只构造一份 `SourceRequest` 供横幅与 fetch 共用。resolver 探测与 manifest restore 保留显式简化请求（`ResolveOnly`、仅 ref）。
+- 源物化：`repo.SourceStore` 是唯一边界——`WouldMaterialize(SourceSpec)` 与 `Materialize(SourceSpec)` 共用同一复用判定，`SourceHandle{Dir, Commit}` 是唯一返回；版本/ref/commit/补丁策略由 `pipeline.sourceSpecFor` 一次投影（横幅与 fetch 消费同一 `SourceSpec`）。resolver 探测与 manifest restore 保留显式简化请求（`ResolveOnly`、仅 ref）。
 - 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`inspect`/`check-symbols`/`test` 复用同一构造器。
 - 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/subgraph/`pkg/pipeline` 边投影/命令层共用；`build.BuildTargetGraph`（单一入口：`Strict: true` 严格构建图、`Strict: false` 无错审计图，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用，见 ADR-0009）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
 - 阶段写模型：`Require` 直接设置 `Resolver`/`DepGraph`，`prepareBuild` 用返回值传递 needed/effective flags，`applyConfiguration` 把 `Configure` 结果字段拷回上下文；`RuntimeContext.Configuration()` 是读取时派生的视图（每次调用克隆容器 map/slice），不再维护快照，`Resolution`/`Preparation` 两个零生产读者的镜像类型已删除。`Configure` 在上下文浅拷贝上执行、成功才提交配置结果。
@@ -176,7 +176,7 @@ vmake.json (roots/modules/sources)  LoadBuildScript          Resolve
 3. `resolver.Resolver` 递归解析 `OnRequire` 声明的纯包 ID（无内联版本约束；版本约束集中声明在各模块的 `vmake.json` `modules` / `sources`），生成双层 `Graph`（`Containers` 模块容器表 + `Packages` 构建包图与拓扑排序）
 4. `Resolver.ResolveAll` 在 Phase 1 内完成全部容器与构建包解析：原生模块容器（`<repo>/<module>`）在 Phase 1 选定版本并通过 `EnsureSource`（ResolveOnly）物化浅工作树以按路径加载其 `build.go`；registry 包与 `SetGit` 独立上游源码的下载物化延迟到 Phase 3 `prepareAllPackages`（`EnsureSource`）
 
-源码准备后、OnBuild 前自动应用补丁：补丁仅就地应用到 vmake 托管的工作树（原生模块容器 `.vmake_deps/<repo>/<module>/src`、容器内 `SetGit` 独立上游源码 `.vmake_deps/<repo>/<module>/third_party/<memberDir>/src`、本地 `SetGit` 源码 `.vmake_deps/local/<memberDir>/src`），普通本地源码（无 `SetGit`）、`vmake pkg link` 与 `0.0.0-path` 本地路径模块均视为用户自管并拒绝打补丁；同一 commit 已锁定时，补丁集变化先 `checkout --force --detach` + `clean -fdx` 恢复，不重新抓取对象，整套补丁完成后在 `state.json` 记录 `patchesApplied` 以跳过后续重复应用。补丁内容按声明顺序进入远程构建键与工作树身份；本地 `SetGit` 构建包的工作树身份也包含补丁集，但本地 `BuildDir` 不随补丁集变化轮换。
+源码准备后、OnBuild 前自动应用补丁：补丁仅就地应用到 vmake 托管的工作树（统一位于 `.vmake_deps/src/<canonical-key>/src`：原生容器/registry 为 `<repo>/<owner>`、own-Git 成员为 `<repo>/<mod>__<memberDir>`、本地 `SetGit` 为 `local/<memberDir>`），普通本地源码（无 `SetGit`）、`vmake pkg link` 与 `0.0.0-path` 本地路径模块均视为用户自管并拒绝打补丁；同一 commit 已锁定时，补丁集变化先 `checkout --force --detach` + `clean -fdx` 恢复，不重新抓取对象，整套补丁完成后在 `state.json` 记录 `patchesApplied` 以跳过后续重复应用。补丁内容按声明顺序进入远程构建键与工作树身份；本地 `SetGit` 构建包的工作树身份也包含补丁集，但本地 `BuildDir` 不随补丁集变化轮换。
 
 源码：`pkg/manifest/`, `pkg/buildscript/`, `pkg/resolver/resolver.go`, `pkg/resolver/container_adapter.go`
 
@@ -242,7 +242,7 @@ CLI 子命令（只读 `scriptfs`，不触发编译、不改写 `.gitignore`）�
 - `BuildSubGraph(pkgName)` — 在 OnBuild 声明期间同步构建包及其依赖，与主图共享会话状态；不能从正在执行的 target 回调重入
 - `DepOutput(depRef)` — 获取依赖目标输出文件路径
 - `DepBuildDir(depRef)` — 获取依赖构建目录
-- `DepSrcDir(depRef)` — 获取依赖包的上游源码根（`SrcDir()`，含 link 的 `third_party`）
+- `DepSrcDir(depRef)` — 获取依赖包的上游源码根（`ctx.SourceDir()`，含 link 树）
 - `GenerateConfigHeader()` — 启用配置头文件自动生成
 - `GenerateConfigDefines()` — 启用配置宏定义自动生成
 - `ImportConfig(names...)` — 注册可导入的包名
@@ -287,12 +287,12 @@ AddRequires      Graph                git ls-remote        TargetVoid.BuildFunc(
 "official/zlib"  ├─ Order []          + depth=1 fetch      → CMakeConfigure
                    └─ Packages map    object cache         → CMakeBuild
                     └─ *PackageNode   .vmake_deps worktree → CMakeInstall
-                                      .vmake_deps/<repo>/<owner>/src[/<member>]
+                                      .vmake_deps/src/<canonical-key>/src
 ```
 
 1. `OnRequire` 回调调用 `AddRequires("official/zlib")`（纯包 ID；版本约束声明在模块清单 `vmake.json` 的 `sources` / `modules` 中）
 2. `Resolver` 通过容器适配器（`registryContainerAdapter` / `nativeContainerAdapter`）解析依赖容器与构建包；未复用已锁定工作树时，原生模块容器的 tag 列表来自一次 `git ls-remote`（不下载对象）
-3. `SourceManager.EnsureSource` 优先从共享内容寻址缓存 `<cacheDir>/git/<urlhash>.git` 取出所选 commit 的对象（锚定 `refs/vmake/<commit>`）；已锁定 commit 命中缓存且 checkout 成功时不访问上游。ref 解析（`ls-remote`）、HEAD 物化、缓存未命中，以及服务端拒绝按 SHA 抓取时的回退仍会访问上游。对象就绪后从缓存 `git fetch --depth 1 file://...` 物化出工作树（原生容器/registry 包位于 `.vmake_deps/<repo>/<owner>/src`，容器内 `SetGit` 独立上游源码位于 `.vmake_deps/<repo>/<owner>/third_party/<memberDir>/src`，本地 `SetGit` 源码位于 `.vmake_deps/local/<memberDir>/src`）；commit 变化时整树重建，同一 commit 的补丁变化就地恢复，产物写在该容器的 `out/<memberDir>/<keyDir>/{build,install}`
+3. `SourceManager.EnsureSource` 优先从共享内容寻址缓存 `<cacheDir>/git/<urlhash>.git` 取出所选 commit 的对象（锚定 `refs/vmake/<commit>`）；已锁定 commit 命中缓存且 checkout 成功时不访问上游。ref 解析（`ls-remote`）、HEAD 物化、缓存未命中，以及服务端拒绝按 SHA 抓取时的回退仍会访问上游。对象就绪后从缓存 `git fetch --depth 1 file://...` 物化出工作树（统一位于 `.vmake_deps/src/<canonical-key>/src`，同级 `state.json` 记录身份）；commit 变化时整树重建，同一 commit 的补丁变化就地恢复，产物写在该容器的 `out/<memberDir>/<keyDir>/{build,install}`
 4. 构建、测试、查询、清理、更新等解析工程的命令持有独占工程锁（`.vmake/_locks/project.lock`），同工程构建串行；每棵树用独立的 `tree_<hash>.lock` 串行物化，每个缓存 bare 仓库用 `cache_<urlhash 前16位>.lock` 串行写入与 checkout
 5. `Scheduler` 按拓扑顺序串行构建所有目标，包括 `TargetVoid` 目标
 
@@ -338,7 +338,7 @@ AddRequires          1. 解析模块容器 ID (<repo>/<module>)   LoadBuildScrip
 3. 有锁定 commit 且工作树已检出该 commit 时直接 `EnsureSource`（ResolveOnly）复用，并用 `DescribeTagContext` 重建版本映射；否则 `repo.ListRemoteTagsContext` 用一次 `git ls-remote` 列出上游 tag（不下载对象）
 4. `repo.FilterValidVersions` 过滤有效 semver
 5. `selectNativeContainerVersion`（`vmake deps pin` / 根 `vmake.json` 精确覆盖 `=ver` 或 40 位 SHA → `vmake.lock` → `repo.SelectNativeVersionMulti` 求全部约束交集并选最高匹配版本；交集为空且无覆盖则报冲突）
-6. `sourceMgr.EnsureSource`（ResolveOnly）把选中 ref/commit 的浅工作树物化到 `.vmake_deps/<repo>/<module>/src`：对象优先来自共享内容寻址缓存，缓存未命中或 ref 解析仍访问上游；Phase 3 在同一棵树上恢复并应用补丁
+6. `SourceStore.Materialize`（`ResolveOnly`）把选中 ref/commit 的浅工作树物化到 `.vmake_deps/src/<canonical-key>/src`：对象优先来自共享内容寻址缓存，缓存未命中或 ref 解析仍访问上游；Phase 3 在同一棵树上恢复并应用补丁
 7. 加载容器根 `vmake.json`（可选）收集传递 `modules`/`sources`/`repos`/`exports`，并在 `<tree>/src/<relPath>` 按路径加载目标构建包的 `build.go`
 8. 若容器声明了 `exports` 白名单（1 对 1 映射到容器内路径），对外仅允许引用/配置已导出的包，容器内 `"//<rel>"` 经 `Graph.CanonicalPackageRef` 归一化到同一 `PackageNode.ID` 防止双重加载；未声明 `exports` 时保持全量可导入的向后兼容行为
 9. 注册 `ContainerNode` 到 `graph.Containers` 并注册 `PackageNode` 到 `graph.Packages`；支持在 `modules` 中声明本地路径容器 `{"path": "./..."}` 以及在 `vmake.json` 中自描述 `"repos"`（全局 `~/.vmake/repos` 优先覆盖）
@@ -348,13 +348,13 @@ AddRequires          1. 解析模块容器 ID (<repo>/<module>)   LoadBuildScrip
 
 ### 本地源码 link (`vmake pkg link`)
 
-`.vmake/local.json` 保存机器本地的 `{"config":"configs/sku-a.json","links":{"repo/module":"/abs/path"}}`。link 在解析阶段生效，不写入 `vmake.lock` 或共享配置。link 命令保存记录后删除目标已有的物化工作树与 `state.json`，保留 `out/` 与容器内其他包的 `third_party/`；unlink 后下一次构建重新物化：
+`.vmake/local.json` 保存机器本地的 `{"config":"configs/sku-a.json","links":{"repo/module":"/abs/path"}}`。link 在解析阶段生效，不写入 `vmake.lock` 或共享配置。link 命令保存记录后删除目标已有的物化工作树与 `state.json`，保留 `.vmake_deps/out/` 与同级其他源码树；unlink 后下一次构建重新物化：
 
 1. `Require` 先校验 link：路径必须是 git 工作树、不能在 `.vmake_deps`/项目根/仓库目录内；支持 link 原生模块容器（`<repo>/<module>`）、registry 包（`<repo>/<pkg>`）或任何带 `SetGit` 独立上游源码的构建包（`<repo>/<module>/<subpkg>`、`//<pkg>`）。
 2. 原生容器 link：`nativeContainerAdapter` 直接使用 link 树按路径加载容器内构建包，不调用 `EnsureSource`；`Source.Link.Native=true`，容器内所有普通构建包共享该 link 树与 commit。
 3. registry / `SetGit` 源码 link：wrapper 或构建包的 `build.go` 仍从原目录读取，`Source.Link.Path` 指向本地上游源码树，`Source.Link.Native=false`，版本元数据不参与选择或校验。
 4. 被 link 的目标忽略 lock/config 版本、tag 和 `vmake.json` 约束；版本标识为 `0.0.0-local`，commit 为 link 树的 HEAD。被 link 原生容器内未 link 的 `SetGit` 独立上游源码仍按正常流程解析与物化。
-5. 源码阶段跳过被 link 目标的 `EnsureSource`：容器输出根仍是 `.vmake_deps/<repo>/<module>`，`layoutFor` 的 `SourceOverride` 指向 link 树；原生容器内 `SetGit` 独立上游源码统一物化到 `.vmake_deps/<repo>/<module>/third_party/<memberDir>/src`。
+5. 源码阶段跳过被 link 目标的物化：目标成为 `InPlace` `SourceSpec`，`layoutFor` 的 `SourceDir` 直接指向 link 树，输出仍写在 `.vmake_deps/out/<canonical-key>/<keyDir>/`。
 6. 被 link 的目标声明 patch 时拒绝（被 link 容器内未 link 的独立上游源码补丁除外）。`writeLockfile` 保留旧条目但不更新；`clean --all`/`distclean` 通过 link 记录清理 `.vmake_deps` 输出，保留 link 记录。
 7. `.vmake_deps` 到 tree root 的每一级都拒绝 symlink，避免 `checkout`/`clean` 跟随到用户工作树。
 

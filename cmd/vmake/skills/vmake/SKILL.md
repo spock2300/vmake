@@ -66,7 +66,7 @@ vmake rebuild                          # Clean + build
 vmake test                             # Build & run native test targets (cross: vmake build --tests)
 vmake config --set //:opt=val          # Set option override ([pkg:]opt=val); --unset to revert
 vmake config check --all               # Validate all tracked profiles under configs/
-vmake inspect                          # Dry-run JSON project model (--no-targets skips OnBuild)
+vmake inspect                          # JSON project model (--no-targets skips OnBuild)
 vmake query targets                    # Declared targets without building (vmake query = tree)
 vmake deps status                      # Dependency versions, pins, working trees, cache state
 vmake deps check                       # Audit cycles, internal/ visibility, and header boundaries

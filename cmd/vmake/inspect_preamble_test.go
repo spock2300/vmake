@@ -32,13 +32,6 @@ func Main(p *api.Package) {
 	return project
 }
 
-// TestInspectionQuietPolicy pins the preamble's quiet rules: machine output
-// (inspect) keeps stdout pure, a human command (query) still shows in-process
-// prints, and a child process' output is silenced in both. The fixture forces
-// dry-run off so the child really runs; the marker file proves it, which keeps
-// the assertion from passing vacuously.
-// TestInspectionBlockedWriteReported pins how each command reports a write the
-// read-only inspection scope refused.
 // TestInspectionStageFailureExitCodes pins the stage-failure mapping each
 // command applies to the shared preamble.
 func TestInspectionStageFailureExitCodes(t *testing.T) {

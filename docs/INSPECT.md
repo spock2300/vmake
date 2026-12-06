@@ -359,9 +359,7 @@ are the expected default paths, while `installs` and `installPath` come from
 `build/vmake-build.json`, and `build/vmake-test.json` to report their presence.
 It never writes, updates, or deletes the compile database, reports, or sources
 through vmake's own file operations, and it does not inspect action records or
-outputs. During resolution and target declaration it also rejects
-interpreted-script writes through the wrapped `os` APIs described in
-[Read-only dry-run](#read-only-dry-run); a rejected call does not create,
-truncate, rename, or delete anything. It also does not modify the active
-configuration. The lock/state files it may create under `.vmake/` are the same
+outputs. `OnBuild` runs for real during target declaration, so a script that
+writes files or runs commands there has those effects; keep `OnBuild`
+declarative. It does not modify the active configuration. The lock/state files it may create under `.vmake/` are the same
 ones every read-only command creates.

@@ -116,7 +116,7 @@
 
 - 状态: accepted
 - 背景: `pkg/api` 是 buildscript/yaegi 的契约包，但曾经包含 CMake 语法解析、configure 参数构建和指纹引擎。
-- 决策: 纯 CMake 逻辑（参数、语言解析、configure stamp/fingerprint/env/executable）放在 `internal/cmake`；`pkg/api` 的 `Package` 方法只做 Settings 适配，命令执行、dry-run 和输出渲染仍留在 `pkg/api`。
+- 决策: 纯 CMake 逻辑（参数、语言解析、configure stamp/fingerprint/env/executable）放在 `internal/cmake`；`pkg/api` 的 `Package` 方法只做 Settings 适配，命令执行和输出渲染仍留在 `pkg/api`。
 - 理由: 脚本契约包不应承载第三方构建系统的解析器；引擎独立后可单独测试，且 `internal/cmake` 不 import `pkg/api`，避免循环。
 - 涉及代码: `internal/cmake/`, `pkg/api/package_cmake.go`, `pkg/api/package_cmake_incremental.go`。
 
@@ -171,13 +171,15 @@
 ## DD-18: 包激活只有一条路径
 
 - 状态: accepted
-- 背景: `DeclareTargets`（dry-run）与 `stage_declare.executeOnePackage`（真实构建）各自重复 `newBuildContext` → config lookup → platform → stubs → default flags → SetDirs/SetOptions/SetCfgVals/SetToolchain/SetPlatform/SetPackage → ExecBuildFuncs，差异（dry-run、stubs、config defines）靠隐式约定维持。
+- 背景: `DeclareTargets`（声明）与 `stage_declare.executeOnePackage`（真实构建）各自重复 `newBuildContext` → config lookup → platform → stubs → default flags → SetDirs/SetOptions/SetCfgVals/SetToolchain/SetPlatform/SetPackage → ExecBuildFuncs，差异（stubs、config defines）靠隐式约定维持。
 - 决策: `pkg/pipeline/activation.go` 的 `ActivatePackage` 是唯一激活入口，`Configure` 回调安装各路径的 config lookup 与依赖回调；`DeclareTargets` 传入 stub 依赖回调，`executeOnePackage` 传入真实回调并仍负责 `applyBuildContextConfig`。
 - 修订（2026-12-06，ADR-0009）: `ActivationMode`/`ActivationDeclarative` 与只读 `scriptfs` 拦截一并删除；`OnBuild` 变为纯声明阶段，`inspect`/`query`/`check-symbols` 真实运行它以声明目标。
 - 理由: 新增 BuildContext setter 只需加在一处；声明与真实构建的差异收在一个回调里，而不是两份复制代码加一个模式分支。
 - 涉及代码: `pkg/pipeline/activation.go`, `pkg/pipeline/pipeline.go`, `pkg/pipeline/stage_declare.go`, `cmd/vmake/check_symbols_cmd.go`。
 
 ## DD-19: 包位置由单一 packageLocation 推导
+
+> 已被 [ADR-0008](adr/0008-orthogonal-recipe-and-source-store.md) 取代：`packageLocation`/`SourceWorkspace`/`SourceDisposition` 已删除，源码放置改为 `RecipeDir ⊥ SourceSpec` + `repo.SourceStore`。
 
 - 状态: accepted
 - 背景: 同一个包存在四套路径公式：`ExpectedPackageSourceDir`（实际源码树）、`effectiveSourceDir`（build.go/头文件基址）、`layoutFor` 的 `PkgRoot/src/member`、`preparePackageWorkspace`；再加上 `remoteTreeDir`/`PackageTreeKey`/`treeRootFor` 三种 tree 约定，inspect 与 build 可能给出不同答案。
@@ -372,7 +374,7 @@
   1. **命令层拥有可测试的缝合面（`cmd/vmake` 内，不新建包）**：`resetCommandTree`（递归 `ResetFlags` + `ResetCommands`）加 `installCommands()` 每次调用重建整棵树，`run(argv []string, stdout, stderr io.Writer, env runEnv) int` 返回退出码，`Execute()` 缩成把 `os.Args`/`os.Stdout`/`os.Stderr` 接上去的唯一适配器。重建树同时重置 38 个 pflag 全局（pflag 在注册时把默认值写回指针）与 argv/`Changed` 位/`commandCalledAs`/`ctx` 五项 cobra 树状态。致命路径改 panic `*exitError`，在 `run()` 边界 recover：108 个调用点一行不改，且 Go 的展开让 45 处 defer 真正执行。`internal/scriptcall.Recover` 对标记接口 `VmakeExitCode() int` 重新 panic（方法名刻意不用 `ExitCode()`，否则 `*exec.ExitError` 会被误判）；`withReport` 一类"展开时写状态"的 defer 必须先记失败再重新 panic，否则 panic 展开时命名返回值 `err` 仍是 nil，构建报告会写成 `succeeded`。过程级状态在 `run()` 入口复位（`cachedProjectDir`/`activeCommandSession`/`extensionRepoLocks`），`vmakeDir` 改由 `runEnv` 传入。注册幂等（全局 flag 去重、重复注册 toolchain 不报错、插件命令去重）是这一步的组成部分，因为它本身是 `ext update` 后重载插件的潜伏 bug。生产侧（1a）与测试翻面（1b）分两次合并，后者只动测试。`run()` 返回前关闭并置空 `activeCommandSession`；参数校验包装由 `wrapCommandArgs`/`unwrapCommandArgs` 成对完成——原始 `Args` 存进 map，`prepareRoot` 每轮先还原再重包，map 不随调用次数增长（cobra 的 `commandCalledAs` 是未导出字段，包外无法重置，它只由本次 `Execute` 的 `Find` 写入，跨轮观察不到残留）。
   2. **一个放置值**：`build.PlacementFor` 唯一定义制品位置；解析阶段不再自行推导 `OutputPath`，PE 导入库规则（`<dll>.a`）也不再在 `scheduler_resolve.go` 内联——内联副本多出的 `Prebuilt() == ""` guard 归位到 `PlacementFor`，顺带修掉"预编译 shared 目标被报出不存在的 `ImportLib`"。不走 `targetOutcome`（另一张卡）。解析阶段取依赖制品时直接用 `placement.StageLibDir`，不再自行拼 `InstallDir/lib`。
   3. **一个静音模块（`internal/quiet`）**：`Probe`/`ProbeSilent`/`Script` 三个意图，加单杠杆原语 `ProbeScope(quietLog, quietExec)`（按 flag 动态静音）与 `LogQuiet()`（deps 系列的 `--json` 静音）；每个都返回幂等 restore，并记住进入前的值，嵌套作用域不会连带关掉外层。杠杆不合并成一个 sink：子进程继承 fd 1，交换 Go 的 `os.Stdout` 拦不住，`internal/exec.SetQuiet` 必须独立存在。修订（2026-12-06，ADR-0009）: 脚本只读杠杆 `quiet.ReadOnly`/`ReadOnly()` 随 `OnBuild` 纯声明化删除。
-  4. **巡检前导一个答案**：`openDepsInspection`/`runDepsInspection` 收薄成 `openInspection` 的调用者；`deps graph|why` 走 `attachInspectionGraphOptions`（因此 `OnBlockedWrite` 记录生效）；`deps graph` 的 render 只读 `inspection.GraphFacts()`，不再持有 `*UnifiedGraph`。**`deps why` 仍收图**——`WhyTarget` 需要 `declaredTargets`、`TargetDeps` 和 `inspection.Package()` 视图，这三样都不在 DD-39 保留的答案面里，硬塞进去等于把图重新塞回模型。补全复用 `openDepsInspection` 与同一挂载，不新增 output intent 参数。
+  4. **巡检前导一个答案**：`openDepsInspection`/`runDepsInspection` 收薄成 `openInspection` 的调用者；`deps graph|why` 走 `attachInspectionGraphOptions`；`deps graph` 的 render 只读 `inspection.GraphFacts()`，不再持有 `*UnifiedGraph`。**`deps why` 仍收图**——`WhyTarget` 需要 `declaredTargets`、`TargetDeps` 和 `inspection.Package()` 视图，这三样都不在 DD-39 保留的答案面里，硬塞进去等于把图重新塞回模型。补全复用 `openDepsInspection` 与同一挂载，不新增 output intent 参数。
   5. **错误 kind 类型化**：`pkg/build` 定义 kind 常量与 `ResolveError{Kind}`（`GraphIssue` 本就是 `build` 的类型，审计路径已在同一包产出 kind 字符串），`pkg/buildscript` 增加 `ErrNoEntryPoint`，`pkg/pipeline` 只做一次 `issueFor` 映射；删掉 `cmd/vmake` 对错误文案的 `strings.Contains` 分类与对 `"yaegi lookup Main"` 的嗅探。`GraphIssue.Kind` 仍是 `string`。内部可见性错误由 `pkgvis` 产出 `*pkgvis.InternalUseError`（报文不变），`IssueFor` 用 `errors.As` 认它，因此 Require 路径上未经 `build` 包装的裸错误仍得到 `internal-visibility`。
   6. **包来源类型一个所有者**：三值 kind 移入 `pkg/resolver`（拥有 `PackageNode` 及其判定，且不依赖 pipeline），`String()` 给 `local|native|registry`，`GitCompatName()` 给 `git|native|registry`。`local` 已是文档化取值，`git` 未文档化但不改（DD-34 精神：机器可读输出不静默改值），改值留给 2.0。`GLOSSARY.md` 增"包来源类型"。
   7. **收掉转发层**：删除 27 个单调用转发（其中 12 个零生产调用点，1 个是死代码）；纯改名在调用点展开，注入全局的组合型在决策 1 之后随全局消失；只被 `package main` 测试使用的 10 个，其测试搬进对应包（`pkg/catalog`/`pkg/pipeline`）。`newPkgRef` 的形态也是单条 `return`，但它组合 `api.NewPackage().SetRepo().SetName()`、被当成函数值使用，不属转发，保留；按"单条 `return <项目包>.X(...)`"口径实测 27 → 0。
@@ -384,6 +386,8 @@
 - 涉及代码: `cmd/vmake/`（全部命令文件、`root.go`、`main.go`、`helpers.go`、`session.go`、`paths.go`、`build_report.go`）、`internal/scriptcall/`、`pkg/build/{artifact,scheduler_resolve,linker,graph,errors}.go`、`pkg/buildscript/`、`pkg/pipeline/{install,manifest,graph_check,inspect_model,deps,config_preview}.go`、`pkg/resolver/resolver.go`、`pkg/catalog/`、`pkg/toolchain/manager.go`、`pkg/plugin/`、`docs/INSPECT.md`、`cmd/vmake/skills/vmake/references/inspect.md`、`GLOSSARY.md`、`.scratch/architecture-deepening/`（后续卡片才触及的文件列在该目录的 issue 里）。
 
 ## DD-41: 物化源码工作区统一放置、绑定与回收
+
+> 已被 [ADR-0008](adr/0008-orthogonal-recipe-and-source-store.md) 取代（同上）。
 
 - 状态: accepted
 - 背景: `packageLocation` 名义上是唯一推导，但清理、link、manifest checkout 各自重新拼 `.vmake_deps` 路径：`managedThirdPartyRoot` 用 `SourceManager.TreeDir` + export manifest 重推 third_party，`CleanLinkedMaterializedSource` 重推 link 清理目标，`sourceRequestFor` 重推 local key，`manifest checkout` 对 linked 容器的导出别名传空 projectDir，实际会物化到 `third_party/kernel-<hash>` 而不是 `third_party/system-freertos-kernel-<hash>`。同时 `layout.go` 与 `inspect.go` 逐字复制 `SourceOverride` 条件，`PackageSource` 只是三字段数据包。

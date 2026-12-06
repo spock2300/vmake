@@ -235,12 +235,11 @@ Top-level globalCFlags, globalCxxFlags, globalLdFlags, globalLinks and
 globalDefines report merged AddGlobal* values from needed packages (not target
 flags or toolchain defaults). Diagnostics is always an array.
 
-Dry-run OnBuild runs with interpreted-script file writes disabled: wrapped os
-write APIs fail with a read-only error instead of touching the filesystem, so a
-script that writes produces a VMAKE_W_TARGET_DECLARE warning and that package's
-targets are omitted. Any package whose target declaration fails is omitted and
-warned. Reads, stats and globs still work. vmake's own state files are
-unaffected.
+OnBuild runs for real while targets are declared, so it must stay declarative:
+declare targets and deferred actions (WriteBuildFile, GenerateFile, Generate,
+SetBuildFunc) instead of writing files or running commands. Any package whose
+target declaration fails has its targets omitted and is warned. vmake's own
+state files are unaffected.
 
 --set overrides a configuration option for this run only; nothing is written to
 configs/default.json. Values are coerced by the declared option type: bool accepts
@@ -248,8 +247,8 @@ true/false, on/off, and 1/0; int requires an integer; string and choice values
 keep their raw text, so a string can be "42" or "true". Unknown packages, unknown
 options, wrong value types and invalid choice values are rejected.
 
-With --no-targets, dry-run OnBuild target declaration is skipped for every
-package, so data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
+With --no-targets, OnBuild target declaration is skipped for every package, so
+data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
 diagnostics are produced. Package, option, graph, source-presence and directory
 data are still reported. This mode does not execute OnBuild.
 
@@ -260,7 +259,7 @@ diagnostics, vmake exits 1, and stderr carries one human-readable error line.`,
 	addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
-	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "skip dry-run OnBuild target declaration")
+	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "skip OnBuild target declaration")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
 	}
@@ -469,11 +468,10 @@ func attachInspectionGraph(ctx *RuntimeContext, inspection *pipeline.Inspection,
 	attachInspectionGraphOptions(ctx, inspection, pipeline.GraphOptions{
 		IncludeAll:     true,
 		DeclareTargets: includeTargets,
-	}, nil)
+	})
 }
 
-func attachInspectionGraphOptions(ctx *RuntimeContext, inspection *pipeline.Inspection, opts pipeline.GraphOptions, onBlockedWrite func(pkg string, messages []string)) *pipeline.UnifiedGraph {
-	opts.OnBlockedWrite = onBlockedWrite
+func attachInspectionGraphOptions(ctx *RuntimeContext, inspection *pipeline.Inspection, opts pipeline.GraphOptions) *pipeline.UnifiedGraph {
 	graph, graphErr := pipeline.BuildUnifiedGraph(ctx, inspection, opts)
 	inspection.AttachGraph(ctx, graph, graphErr)
 	return graph

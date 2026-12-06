@@ -85,7 +85,7 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	}
 	defer session.Close()
 	insp := session.inspection
-	attachInspectionGraphOptions(session.ctx, insp, pipeline.GraphOptions{DeclareTargets: true}, nil)
+	attachInspectionGraphOptions(session.ctx, insp, pipeline.GraphOptions{DeclareTargets: true})
 
 	artifacts := discoverArtifacts(insp)
 	var findings []finding
