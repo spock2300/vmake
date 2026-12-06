@@ -222,7 +222,8 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 	}
 	ctx.applyVisibilityHidden = make(map[string]bool)
 	ctx.applyLinkerScripts = make(map[string]string)
-	globalVals := applyGlobalValues(ctx, needed)
+	applyEC := evalEffectiveConfigForApply(ctx, needed)
+	globalVals := applyEC.ApplyGlobalValues()
 	for _, name := range ctx.Resolver.GetOrder() {
 		node := ctx.DepGraph.Packages[name]
 		if needed != nil {
@@ -249,8 +250,8 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 		buf.resetApply()
 
 		applyCtx := api.NewConfigContextWithPackage(name, node.Pkg)
-		applyCtx.SetOptions(mergedPackageAndGlobalOptions(opts, visibleGlobalOptionsFor(node, opts, ctx.globalOptions)))
-		applyVals := mergeCfgVals(name, node, ctx, globalVals, config.GetEntry(ctx.Config, name).Options)
+		applyCtx.SetOptions(mergedPackageAndGlobalOptions(opts, applyEC.VisibleGlobalOptions(name)))
+		applyVals, _ := applyEC.PackageValuesWithBase(name, globalVals)
 		applyCtx.SetCfgVals(applyVals)
 		bindApplyGlobalFlagCallbacks(applyCtx, buf)
 

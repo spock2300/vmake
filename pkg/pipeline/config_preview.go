@@ -61,7 +61,7 @@ func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Pr
 		}
 
 		rootOverrides := configRootOverrides(&work)
-		owners, err := convergeFilterAndDerivedOptionsWithOwners(&work, rootOverrides, false)
+		ec, err := evalTopologicalConfig(&work, rootOverrides, false)
 		if err != nil {
 			return config.Preview{}, false
 		}
@@ -83,8 +83,8 @@ func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Pr
 				activePackages[name] = true
 			}
 		}
-		derivedOpts := filterVisibleOptionMap(&work, work.allOptions, work.derivedOptions)
-		derivedOwners := filterVisibleOptionMap(&work, work.allOptions, owners)
+		derivedOpts := filterVisibleOptionMap(&work, work.allOptions, ec.DerivedOptions())
+		derivedOwners := filterVisibleOptionMap(&work, work.allOptions, ec.DerivedOwners())
 
 		return config.Preview{
 			Roots:          slices.Clone(needed.Roots),

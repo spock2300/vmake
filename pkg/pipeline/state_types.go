@@ -4,6 +4,7 @@ import (
 	"maps"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 // Invocation is the immutable command/project input. It is currently the same
@@ -25,6 +26,8 @@ type Configuration struct {
 	ChipProfile           api.ChipProfile
 	GlobalOptions         map[string]*api.Option
 	DerivedOptions        map[string]map[string]any
+	DerivedOwners         map[string]map[string]string
+	EffectiveConfig       *config.EffectiveConfig
 	BufferedGlobalFlags   map[string]*packageGlobalFlags
 	GlobalMacroDefines    []string
 }
@@ -43,6 +46,8 @@ func (ctx *RuntimeContext) currentConfiguration() Configuration {
 		ChipProfile:           ctx.chipProfile,
 		GlobalOptions:         ctx.globalOptions,
 		DerivedOptions:        ctx.derivedOptions,
+		DerivedOwners:         ctx.derivedOwners,
+		EffectiveConfig:       ctx.effectiveConfig,
 		BufferedGlobalFlags:   ctx.bufferedGlobalFlags,
 		GlobalMacroDefines:    ctx.globalMacroDefines,
 	}
@@ -61,6 +66,8 @@ func (ctx *RuntimeContext) applyConfiguration(result Configuration) {
 	ctx.chipProfile = result.ChipProfile
 	ctx.globalOptions = result.GlobalOptions
 	ctx.derivedOptions = result.DerivedOptions
+	ctx.derivedOwners = result.DerivedOwners
+	ctx.effectiveConfig = result.EffectiveConfig
 	ctx.bufferedGlobalFlags = result.BufferedGlobalFlags
 	ctx.globalMacroDefines = result.GlobalMacroDefines
 }
@@ -159,6 +166,7 @@ func cloneConfiguration(in Configuration) Configuration {
 	out.ApplyLinkerScripts = maps.Clone(in.ApplyLinkerScripts)
 	out.GlobalOptions = maps.Clone(in.GlobalOptions)
 	out.DerivedOptions = cloneNestedAny(in.DerivedOptions)
+	out.DerivedOwners = cloneNestedString(in.DerivedOwners)
 	out.BufferedGlobalFlags = cloneBufferedFlags(in.BufferedGlobalFlags)
 	out.GlobalMacroDefines = append([]string(nil), in.GlobalMacroDefines...)
 	return out
@@ -180,6 +188,17 @@ func cloneNestedAny(in map[string]map[string]any) map[string]map[string]any {
 		return nil
 	}
 	out := make(map[string]map[string]any, len(in))
+	for k, v := range in {
+		out[k] = maps.Clone(v)
+	}
+	return out
+}
+
+func cloneNestedString(in map[string]map[string]string) map[string]map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]map[string]string, len(in))
 	for k, v := range in {
 		out[k] = maps.Clone(v)
 	}

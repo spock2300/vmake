@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -150,8 +151,16 @@ func TestResolvedGlobalValuesPreservePackageOverrides(t *testing.T) {
 	options := api.NewConfigContext("app")
 	options.GlobalOption("global").SetType(api.OptionString).SetDefault("default")
 	options.Option("local").SetType(api.OptionString).SetDefault("local default")
-	ctx := &RuntimeContext{Config: emptyConfig(), allOptions: map[string]map[string]*api.Option{"app": options.GetOptions()}}
-	values := mergeCfgVals("app", node, ctx, map[string]any{"global": "resolved", "local": "global default"}, map[string]any{"global": "package override"})
+	ctx := &RuntimeContext{
+		Config:     emptyConfig(),
+		DepGraph:   &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}},
+		allOptions: map[string]map[string]*api.Option{"app": options.GetOptions()},
+	}
+	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{"global": "package override"}})
+	values, err := PackageConfigValues(ctx, "app", map[string]any{"global": "resolved", "local": "global default"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := values["global"]; got != "package override" {
 		t.Errorf("explicit package value = %v, want package override", got)
 	}

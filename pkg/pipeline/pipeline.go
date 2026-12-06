@@ -49,6 +49,8 @@ type RuntimeContext struct {
 	PreferredToolchain    string
 	globalOptions         map[string]*api.Option
 	derivedOptions        map[string]map[string]any
+	derivedOwners         map[string]map[string]string
+	effectiveConfig       *config.EffectiveConfig
 	Resolver              *resolver.Resolver
 	bufferedGlobalFlags   map[string]*packageGlobalFlags
 	globalMacroDefines    []string
@@ -282,8 +284,16 @@ func newBuildContext(ctx *RuntimeContext, name string, globalValues map[string]a
 }
 
 func newConfigLookup(ctx *RuntimeContext, currentPkg string, base map[string]any, bound func(string) (map[string]any, bool)) func(string, string) (any, *api.Option, error) {
+	return newConfigLookupWithEffective(ctx, nil, currentPkg, base, bound)
+}
+
+func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfig, currentPkg string, base map[string]any, bound func(string) (map[string]any, bool)) func(string, string) (any, *api.Option, error) {
 	if base == nil && ctx.Config != nil {
-		base = ProjectGlobalValues(ctx)
+		if ec != nil {
+			base = ec.GlobalValues()
+		} else {
+			base = ProjectGlobalValues(ctx)
+		}
 	}
 	values := make(map[string]map[string]any)
 	return func(pkg, name string) (any, *api.Option, error) {
@@ -348,7 +358,15 @@ func newConfigLookup(ctx *RuntimeContext, currentPkg string, base map[string]any
 		if resolved, ok := values[pkg]; ok {
 			return resolved[name], opt, nil
 		}
-		resolved, err := PackageConfigValues(ctx, pkg, base)
+		var (
+			resolved map[string]any
+			err      error
+		)
+		if ec != nil {
+			resolved, err = ec.PackageValuesWithBase(pkg, base)
+		} else {
+			resolved, err = PackageConfigValues(ctx, pkg, base)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -366,60 +384,7 @@ func implicitPlatformOption(name string) *api.Option {
 }
 
 func PackageConfigValues(ctx *RuntimeContext, name string, globalValues map[string]any) (map[string]any, error) {
-	if _, err := checkedPlatform(globalValues, "project"); err != nil {
-		return nil, err
-	}
-	if _, err := checkedPlatform(packagePlatformValues(ctx, name, globalValues), "package "+name); err != nil {
-		return nil, err
-	}
-	var node *resolver.PackageNode
-	if ctx.DepGraph != nil {
-		node = ctx.DepGraph.Packages[name]
-	}
-	return mergeCfgVals(name, node, ctx, globalValues, config.GetEntry(ctx.Config, name).Options), nil
-}
-
-func mergeCfgVals(name string, node *resolver.PackageNode, ctx *RuntimeContext, globalValues map[string]any, pkgOptions map[string]any) map[string]any {
-	cfgVals := make(map[string]any)
-	allOpts := ctx.allOptions[name]
-	visGlobals := visibleGlobalValuesFor(node, allOpts, ctx.globalOptions, globalValues)
-	if allOpts != nil {
-		for optName, opt := range allOpts {
-			if _, resolved := visGlobals[optName]; resolved && opt.IsGlobal() {
-				continue
-			}
-			if opt.Default() != nil {
-				cfgVals[optName] = opt.Default()
-			}
-		}
-	}
-	if ctx != nil && ctx.derivedOptions != nil {
-		for k, v := range ctx.derivedOptions[name] {
-			if opt, declared := allOpts[k]; declared && opt.IsGlobal() {
-				continue
-			}
-			cfgVals[k] = v
-		}
-	}
-	mergePkgOptions(cfgVals, pkgOptions, allOpts, visGlobals)
-	for k, v := range visGlobals {
-		if _, exists := cfgVals[k]; !exists {
-			cfgVals[k] = v
-		}
-	}
-	maps.Copy(cfgVals, packagePlatformValues(ctx, name, globalValues))
-	return cfgVals
-}
-
-func mergePkgOptions(dst, pkgOpts map[string]any, allOpts map[string]*api.Option, globalValues map[string]any) {
-	for k, v := range pkgOpts {
-		if opt, declared := allOpts[k]; declared && opt.IsGlobal() {
-			if _, hasGlobal := globalValues[k]; hasGlobal && api.NormalizeOptionValue(opt, v) == api.NormalizeOptionValue(opt, opt.Default()) {
-				continue
-			}
-		}
-		dst[k] = v
-	}
+	return evalEffectiveConfig(ctx, nil).PackageValuesWithBase(name, globalValues)
 }
 
 func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext) {
