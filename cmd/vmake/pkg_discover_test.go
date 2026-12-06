@@ -17,9 +17,9 @@ import (
 
 func TestListNativePackagesAt(t *testing.T) {
 	depsDir := t.TempDir()
-	writePkgTestFile(t, filepath.Join(depsDir, "native", "libfoo", "src", "build.go"), "package main")
-	writePkgTestFile(t, filepath.Join(depsDir, "native", "libbar", "src", "README.md"), "no build")
-	writePkgTestFile(t, filepath.Join(depsDir, "native", "nosrc", "build.go"), "package main")
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "libfoo", "src", "build.go"), "package main")
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "libbar", "src", "README.md"), "no build")
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "nosrc", "build.go"), "package main")
 
 	names, err := catalog.ListNativePackagesAt(depsDir, "native")
 	if err != nil {
@@ -78,7 +78,7 @@ func TestPkgStatusReader(t *testing.T) {
     "official/zlib": {"version": "1.3.1", "commit": "abcdef1234567890"}
   }
 }`)
-	writePkgTestFile(t, filepath.Join(depsDir, "official", "zlib", "state.json"), `{
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "official", "zlib", "state.json"), `{
   "urls": ["https://example.com/zlib.git"],
   "version": "1.3.1",
   "commit": "1234567890abcdef"

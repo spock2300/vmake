@@ -224,7 +224,7 @@ func Main(p *api.Package) {
 	if got, _ := lock.GetContainer("testnative/libfoo"); got == nil || got.Version != "1.0.0" {
 		t.Fatalf("dry-run mutated vmake.lock: %+v", got)
 	}
-	if data, err := os.ReadFile(filepath.Join(project, ".vmake_deps", "testnative", "libfoo", "src", "foo.h")); err != nil || !strings.Contains(string(data), "FOO_VER 1") {
+	if data, err := os.ReadFile(filepath.Join(project, ".vmake_deps", "src", "testnative", "libfoo", "src", "foo.h")); err != nil || !strings.Contains(string(data), "FOO_VER 1") {
 		t.Fatalf("dry-run mutated .vmake_deps tree: %q, %v", data, err)
 	}
 
@@ -252,7 +252,7 @@ func Main(p *api.Package) {
 
 	mustRun("distclean", "--purge-sources")
 	mustRun("deps", "fetch", "--offline")
-	if _, err := os.Stat(filepath.Join(project, ".vmake_deps", "testnative", "libfoo", "src", "foo.h")); err != nil {
+	if _, err := os.Stat(filepath.Join(project, ".vmake_deps", "src", "testnative", "libfoo", "src", "foo.h")); err != nil {
 		t.Fatalf("offline fetch did not materialize libfoo: %v", err)
 	}
 	mustRun("build", "--locked", "--offline")
@@ -335,7 +335,7 @@ func Main(p *api.Package) {
 	mustRun("distclean", "--purge-sources")
 
 	assertReportedBeforePatches("first fetch", mustRun("deps", "fetch", "--offline"))
-	data, err := os.ReadFile(filepath.Join(project, ".vmake_deps", "testnative", "libfoo", "src", "noted.txt"))
+	data, err := os.ReadFile(filepath.Join(project, ".vmake_deps", "src", "testnative", "libfoo", "src", "noted.txt"))
 	if err != nil || !strings.Contains(string(data), "patched") {
 		t.Fatalf("fetch did not apply the package patch: %q, %v", data, err)
 	}
@@ -418,7 +418,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"optimization":"2"}},"entries":{}}`)
 
 	mustRun("deps", "sync")
-	treeFile := filepath.Join(project, ".vmake_deps", "local", build.MemberDir("foo"), "src", "noted.txt")
+	treeFile := filepath.Join(project, ".vmake_deps", "src", "local", build.MemberDir("foo"), "src", "noted.txt")
 	if data, err := os.ReadFile(treeFile); err != nil || !strings.Contains(string(data), "patched-v1") {
 		t.Fatalf("initial sync did not apply patched-v1: %q, %v", data, err)
 	}

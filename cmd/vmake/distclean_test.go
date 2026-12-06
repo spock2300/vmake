@@ -15,10 +15,10 @@ func Main(p *api.Package) {}
 `)
 	writeExtensionFile(t, filepath.Join(root, "configs", "default.json"), `{"version":"1","global":{"toolchain":"host"}}`)
 
-	tree := filepath.Join(root, ".vmake_deps", "official", "zlib")
+	tree := filepath.Join(root, ".vmake_deps", "src", "official", "zlib")
 	source := filepath.Join(tree, "src", "zlib.c")
 	stateFile := filepath.Join(tree, "state.json")
-	remoteOutput := filepath.Join(tree, "out", "owner", "buildkey", "build", "zlib.o")
+	remoteOutput := filepath.Join(root, ".vmake_deps", "out", "official", "zlib", "buildkey", "build", "zlib.o")
 	localOutput := filepath.Join(root, "build", "0123456789abcdef", "app.o")
 	compileDB := filepath.Join(root, "build", "compile_commands.json")
 	installBin := filepath.Join(root, "install", "bin", "app")

@@ -39,22 +39,24 @@ func TestLayoutForLocalExactPaths(t *testing.T) {
 
 func TestLayoutForRemoteMemberExactPaths(t *testing.T) {
 	material := LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"}
+	outBase := filepath.Join("/deps", "out", "native", "root__nested-member")
+	srcDir := filepath.Join("/deps", "src", "native", "root", "src", "nested", "member")
 	layout, err := layoutFor(layoutInput{
-		PkgRoot: "/deps/native/root",
-		Member:  "nested/member",
-		CCKey:   "/usr/bin/cc@1",
-		AxesKey: "opt=2;dbg=off;assert=off",
-		Options: map[string]any{"x": 1},
-		Facts:   material,
-		Ready:   true,
+		SourceDir:  srcDir,
+		OutputBase: outBase,
+		CCKey:      "/usr/bin/cc@1",
+		AxesKey:    "opt=2;dbg=off;assert=off",
+		Options:    map[string]any{"x": 1},
+		Facts:      material,
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=2;dbg=off;assert=off", map[string]any{"x": 1}, build.JoinKeyExtra("1.0.0", "commit", "flags", "patch"))
-	output := filepath.Join("/deps/native/root", "out", build.MemberDir("nested/member"), wantKey[:16])
-	if want := filepath.Join("/deps/native/root", "src", "nested", "member"); layout.Dirs.SourceDir != want {
-		t.Errorf("SourceDir = %q, want %q", layout.Dirs.SourceDir, want)
+	output := filepath.Join(outBase, wantKey[:16])
+	if layout.Dirs.SourceDir != srcDir {
+		t.Errorf("SourceDir = %q, want %q", layout.Dirs.SourceDir, srcDir)
 	}
 	if want := filepath.Join(output, "build"); layout.Dirs.BuildDir != want {
 		t.Errorf("BuildDir = %q, want %q", layout.Dirs.BuildDir, want)
@@ -131,10 +133,10 @@ func TestLayoutFactsCarryAllKeyMaterial(t *testing.T) {
 	}
 
 	remote := layoutInput{
-		PkgRoot: "/deps/owner",
-		Member:  "member",
-		CCKey:   "cc",
-		AxesKey: "opt=0;dbg=on;assert=on",
+		SourceDir:  "/deps/src/owner/src/member",
+		OutputBase: "/deps/out/owner__member",
+		CCKey:      "cc",
+		AxesKey:    "opt=0;dbg=on;assert=on",
 		Facts: LayoutFacts{
 			Version: "1.0.0", Commit: "c1", FlagsHash: "f1", PatchHash: "p1", SourceLink: "/link",
 		},
@@ -160,13 +162,13 @@ func TestRemoteLayoutFitsWindowsPathBudget(t *testing.T) {
 	const windowsPathBudget = 250
 	project := "C:/" + strings.Repeat("p", 60)
 	layout, err := layoutFor(layoutInput{
-		PkgRoot: project + "/.vmake_deps/vendor/sdk",
-		Member:  "nested/member",
-		CCKey:   "cc",
-		AxesKey: "opt=2;dbg=off;assert=off",
-		Options: map[string]any{"x": 1},
-		Facts:   LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"},
-		Ready:   true,
+		SourceDir:  project + "/.vmake_deps/src/vendor/sdk/src/nested/member",
+		OutputBase: project + "/.vmake_deps/out/vendor/sdk__nested-member-0123456789abcdef",
+		CCKey:      "cc",
+		AxesKey:    "opt=2;dbg=off;assert=off",
+		Options:    map[string]any{"x": 1},
+		Facts:      LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"},
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)

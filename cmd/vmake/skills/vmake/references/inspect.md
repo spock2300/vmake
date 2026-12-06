@@ -99,11 +99,10 @@ Failure (no `data`, exit 1):
   URL/version); `package` carries the package name. `status` stays `"ok"` and exit
   is 0. Inspect checks the tree without fetching, linking, or writing
   `.vmake_deps`, though native remote resolution during `Require` may still
-  materialize a tree. Local `SetGit` packages use `<package>/src`, remote
-  packages `.vmake_deps/<repo>/<owner>/src[/<member>]`; linked packages use
-  their link path, and a native member with its own repository uses
-  `.vmake_deps/<owner>/third_party/<memberDir>/src`. Plain local packages use
-  their package directory. `vmake query` and `vmake query targets`
+  materialize a tree. All materialized Git sources (local `SetGit`, registry,
+  native containers, and native `SetGit` members) live under
+  `.vmake_deps/src/<canonical-key>/src`; linked packages use their link path;
+  plain local packages use their package directory. `vmake query` and `vmake query targets`
   print the same `Warning: ...` lines to stderr for missing needed packages
   while their tree or target list stays unchanged on stdout and they exit 0.
   Query also leaves such packages untargeted without running their dry-run
@@ -188,7 +187,7 @@ Each `packages` entry has `name`, `kind` (`local`/`native`/`registry`; a `local`
 package is spelled `git` under `vmake deps status --json`),
 `needed`, optional `host` (true for `SetHostPackage(true)` host packages), `sourcePresent`, `deps`, optional remote
 `repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir`,
-`packageDir` (`SourceDir()`: directory containing `build.go` for local/native packages, `<deps>/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree, `PackageSource.SourceTree()`; a local package's `SetSrcDir` does not change it),
+`packageDir` (`RecipeDir()`: directory containing `build.go` for local/native packages, `.vmake_deps/src/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree `ctx.SourceDir()`),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
 `0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), `optionDefs`
 (object keyed by option name with `{type, default?, description?,

@@ -83,7 +83,7 @@ func TestEnsureSourceLocalURLShallowClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dep, "native", "sample", "src")
+	want := filepath.Join(dep, "src", "native", "sample", "src")
 	if res.SrcDir != want {
 		t.Fatalf("SrcDir = %q, want %q", res.SrcDir, want)
 	}

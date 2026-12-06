@@ -86,6 +86,9 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		s.containerCommits[pkgID] = res.Commit
 		s.patchHashes[pkgID] = patchHash
 		s.pkgDirs[pkgID] = makeRemotePkgDirs(res.Root, "", remotePkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], "1.0.0", res.Commit, flagsHash, patchHash))
+		if layout, err := s.makeLayout(pkgID, tools); err == nil {
+			s.setLayout(pkgID, layout)
+		}
 		configRoot = filepath.Join(res.Root, "src", "nested")
 	} else {
 		s.ctx.DepGraph.Order = []string{pkgID}
@@ -101,7 +104,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 			t.Fatal(err)
 		}
 		s.pkgDirs[pkgID] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], flagsHash, s.sourceCommits[pkgID]))
-		configRoot = filepath.Join(node.Source.Dir, "src", "nested")
+		configRoot = filepath.Join(s.sourceSeeds[pkgID], "nested")
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(configRoot).SetConfigPath(".config")
 	s.ctx.allKConfigs = map[string][]*api.KConfigEntry{pkgID: {k}}

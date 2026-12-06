@@ -11,29 +11,19 @@ import (
 )
 
 type layoutInput struct {
-	Local          bool
-	SourceDir      string
-	SourceOverride string
-	PkgRoot        string
-	Member         string
-	CCKey          string
-	AxesKey        string
-	Options        map[string]any
-	Facts          LayoutFacts
-	Platform       api.Platform
-	Ready          bool
+	Local       bool
+	SourceDir   string
+	OutputBase  string
+	CCKey       string
+	AxesKey     string
+	Options     map[string]any
+	Facts       LayoutFacts
+	Platform    api.Platform
+	Ready       bool
 }
 
 func layoutFor(in layoutInput) (build.PackageLayout, error) {
-	member := filepath.ToSlash(in.Member)
 	sourceDir := in.SourceDir
-	if !in.Local {
-		if in.SourceOverride != "" {
-			sourceDir = in.SourceOverride
-		} else {
-			sourceDir = filepath.Join(in.PkgRoot, "src", filepath.FromSlash(member))
-		}
-	}
 	if !in.Ready {
 		return build.PackageLayout{
 			Dirs:     api.PkgDirs{SourceDir: sourceDir},
@@ -62,7 +52,7 @@ func layoutFor(in layoutInput) (build.PackageLayout, error) {
 			Ready:    true,
 		}, nil
 	}
-	output := filepath.Join(memberOutputDir(in.PkgRoot, member), build.KeyDir(buildKey))
+	output := filepath.Join(in.OutputBase, build.KeyDir(buildKey))
 	return build.PackageLayout{
 		Dirs: api.PkgDirs{
 			SourceDir:  sourceDir,
@@ -220,29 +210,33 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 			Ready:     ready,
 		})
 	}
-	loc := s.rc.ctx.packageSource(name, node)
-	if loc == nil {
-		return build.PackageLayout{}, fmt.Errorf("package %s has no source placement", name)
+	store := s.sourceStore()
+	if store == nil {
+		return build.PackageLayout{}, fmt.Errorf("package %s has no source store", name)
 	}
-	tree := ""
-	if node.IsNative() {
-		tree = s.containerTrees[node.Container]
-	} else if !loc.Linked() && s.sourceSeeds[name] != "" {
-		tree = filepath.Dir(s.sourceSeeds[name])
-	}
-	if tree == "" {
-		tree = loc.OwnerTreeRoot()
+	recipeDir := packageRecipeDir(s.rc.ctx, name, node)
+	if node.IsNative() && s.containerTrees[node.Container] != "" {
+		base := s.containerTrees[node.Container]
+		if _, err := os.Stat(filepath.Join(base, "src")); err == nil {
+			base = filepath.Join(base, "src")
+		}
+		if node.RelPath != "" {
+			recipeDir = filepath.Join(base, filepath.FromSlash(node.RelPath))
+		} else {
+			recipeDir = base
+		}
+	} else if node.IsRegistry() && s.sourceSeeds[name] != "" {
+		recipeDir = s.sourceSeeds[name]
 	}
 	return layoutFor(layoutInput{
-		PkgRoot:        tree,
-		SourceOverride: loc.SourceOverride(),
-		Member:         loc.Member(),
-		CCKey:          ccKey,
-		AxesKey:        axesKey,
-		Options:        s.conf.allPkgOptions[name],
-		Facts:          material,
-		Platform:       platform,
-		Ready:          ready,
+		SourceDir:  recipeDir,
+		OutputBase: store.OutputDir(name),
+		CCKey:      ccKey,
+		AxesKey:    axesKey,
+		Options:    s.conf.allPkgOptions[name],
+		Facts:      material,
+		Platform:   platform,
+		Ready:      ready,
 	})
 }
 

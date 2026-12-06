@@ -164,7 +164,7 @@ func TestSearchNativeRepoNeedsAProject(t *testing.T) {
 
 func TestSearchNativeRepoListsCachedPackages(t *testing.T) {
 	project := t.TempDir()
-	srcDir := filepath.Join(project, ".vmake_deps", "native", "libfoo", "src")
+	srcDir := filepath.Join(project, ".vmake_deps", "src", "native", "libfoo", "src")
 	if err := os.MkdirAll(srcDir, 0755); err != nil {
 		t.Fatal(err)
 	}

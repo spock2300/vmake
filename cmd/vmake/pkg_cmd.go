@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
-	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/config"
@@ -113,34 +112,19 @@ through their parent package; pass the parent package name.`,
 }
 
 func listPackageSources(w io.Writer, depsDir string, links map[string]string) {
-	entries, err := fs.ListDirEntries(depsDir)
+	store := repo.NewSourceStore(depsDir, "")
+	keys, err := store.ListMaterialized()
 	if err != nil {
-		if os.IsNotExist(err) {
-			fmt.Fprintln(w, "No package sources")
-			return
-		}
 		fatalErr(err)
 	}
 
-	lines := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		repoName := entry.Name()
-		repoPath := filepath.Join(depsDir, repoName)
-		pkgs, err := fs.ListDirEntries(repoPath)
-		if err != nil {
-			continue
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		line := "  " + key
+		if _, linked := links[key]; linked {
+			line += " (linked; stale materialized source)"
 		}
-		for _, pkg := range pkgs {
-			pkgName := repoName + "/" + pkg.Name()
-			if !fs.FileExists(filepath.Join(repoPath, pkg.Name(), "src")) {
-				continue
-			}
-			line := "  " + pkgName
-			if _, linked := links[pkgName]; linked {
-				line += " (linked; stale materialized source)"
-			}
-			lines = append(lines, line)
-		}
+		lines = append(lines, line)
 	}
 
 	if len(lines) == 0 {
@@ -210,11 +194,7 @@ After unlink, the next build uses the existing lock entry when present.`,
 		fatalErr(config.SaveLocal(projectDir, local))
 
 		sourceMgr := repo.NewSourceManager(getDepsDir(), getCacheDir()).WithSession(commandStorageLocks())
-		workspace, err := pipeline.NewSourceWorkspaceFromProject(projectDir, getDepsDir())
-		fatalErr(err)
-		source, err := workspace.Package(name)
-		fatalErr(err)
-		if err := source.ReleaseSource(sourceMgr); err != nil {
+		if err := pipeline.ReleasePackageSource(projectDir, getDepsDir(), getCacheDir(), sourceMgr, name); err != nil {
 			fatalErr(fmt.Errorf("link saved for %s, but removing materialized source failed: %w", name, err))
 		}
 		fmt.Printf("Linked %s -> %s\n", name, abs)

@@ -241,7 +241,7 @@ func LoadPackageScript(src buildscript.Source, repoTrusted func(repoName string)
 }
 
 func ListNativePackagesAt(depsDir, repoName string) ([]string, error) {
-	root := filepath.Join(depsDir, repoName)
+	root := filepath.Join(depsDir, "src", repoName)
 	entries, err := fs.ListDirEntries(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -251,6 +251,9 @@ func ListNativePackagesAt(depsDir, repoName string) ([]string, error) {
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
+		if strings.Contains(entry.Name(), "__") {
+			continue
+		}
 		srcDir := filepath.Join(root, entry.Name(), "src")
 		if fs.FileExists(filepath.Join(srcDir, "build.go")) || fs.FileExists(filepath.Join(srcDir, buildscript.ManifestFileName)) {
 			names = append(names, entry.Name())
@@ -379,7 +382,7 @@ func SearchNativeRepo(env Env, repoName string, opts SearchOptions, statuses *St
 				} else if !trusted {
 					warnings = append(warnings, fmt.Sprintf("native package %q is not trusted; details omitted (run 'vmake repo trust %s')", repoName+"/"+name, repoName))
 				} else {
-					buildGo := filepath.Join(depsDir, repoName, name, "src", "build.go")
+					buildGo := filepath.Join(root, "src", "build.go")
 					if src, err := BuildPackageSource(env.Repo, repoName, name, buildGo, state.Commit, true, false); err != nil {
 						warnings = append(warnings, fmt.Sprintf("%s/%s: %v", repoName, name, err))
 					} else if interpreted, err := env.loadScript(src); err != nil {
