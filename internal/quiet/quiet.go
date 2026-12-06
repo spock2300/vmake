@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -30,7 +29,6 @@ func Enter(intent Intent) func() {
 }
 
 func ProbeScope(quietLog, quietExec bool) func() {
-	restoreReadOnly := ReadOnly()
 	previousLevel := vlog.GetLevel()
 	previousExecQuiet := iexec.IsQuiet()
 	if quietLog {
@@ -42,19 +40,9 @@ func ProbeScope(quietLog, quietExec bool) func() {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			restoreReadOnly()
 			vlog.SetLevel(previousLevel)
 			iexec.SetQuiet(previousExecQuiet)
 		})
-	}
-}
-
-func ReadOnly() func() {
-	previous := scriptfs.IsReadOnly()
-	scriptfs.SetReadOnly(true)
-	var once sync.Once
-	return func() {
-		once.Do(func() { scriptfs.SetReadOnly(previous) })
 	}
 }
 
@@ -68,7 +56,7 @@ func LogQuiet() func() {
 }
 
 func Streams() func() {
-	return combine(SilenceStdout(), SilenceStderr())
+	return combine(iexec.SilenceStreams(), SilenceStdout(), SilenceStderr())
 }
 
 func SilenceStdout() func() { return silenceStream(&os.Stdout) }

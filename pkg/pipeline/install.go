@@ -122,24 +122,40 @@ func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageN
 		return err
 	}
 
+	buildCtx := result.BuildCtxs[name]
+	if buildCtx == nil {
+		return fmt.Errorf("package %s was not declared in this build", name)
+	}
+
 	if options == nil && ctx != nil {
 		options = ctx.allOptions[name]
 	}
 	installCtx := api.NewInstallContext(name, values)
+	api.BindSetInstallPackage(installCtx, node.Pkg)
 	installCtx.SetOptions(maps.Clone(options))
 	installCtx.MergeGlobals(
 		visibleGlobalOptionsFor(node, options, ctx.globalOptions),
 		visibleGlobalValuesFor(node, options, ctx.globalOptions, globalValues),
 	)
+	pkgDirs := api.PkgDirs{}
+	if d := result.PkgDirs[name]; d != nil {
+		pkgDirs = *d
+	}
+	targetOS := buildCtx.TargetOS()
+	if targetOS == "" {
+		targetOS = result.TargetOS
+	}
+	api.BindInstallContextRuntime(installCtx, api.BindRuntimeConfig{
+		Dirs:        pkgDirs,
+		SrcCodeDir:  buildCtx.SourceDir(),
+		Platform:    api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
+		HostPackage: isHostPackage(ctx, name),
+		Context:     ctx.Context,
+	})
 
 	api.BindPackageExecInstallFuncs(node.Pkg, result.PkgDirs[name].SourceDir, func(fn api.InstallFunc) {
 		fn(installCtx)
 	})
-
-	buildCtx := result.BuildCtxs[name]
-	if buildCtx == nil {
-		return fmt.Errorf("package %s was not declared in this build", name)
-	}
 
 	installItems := installCtx.GetInstallItems()
 	installItems = append(installItems, buildCtx.GetInstallItems()...)
@@ -173,7 +189,7 @@ func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageN
 		InstallItems:  installItems,
 		BuildDir:      buildDir,
 		TcName:        result.TcName,
-		TargetOS:      node.Pkg.TargetOS(),
+		TargetOS:      targetOS,
 		Placements:    placements,
 		InstallFilter: installFilter,
 	})

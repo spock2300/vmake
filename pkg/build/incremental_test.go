@@ -42,18 +42,18 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 		t.Fatal(err)
 	}
 	dirs := api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
-	pkg := api.NewPackage().SetName("p").SetDirs(dirs).SetSrcDir(dir)
-	pkg.SetToolchain(tc)
-	pkg.SetPlatform(platform)
+	pkg := api.NewPackage().SetName("p")
 	return newScheduler(schedulerConfig{
-		Graph:     graph,
-		Toolchain: tc,
-		Platform:  platform,
-		Layouts:   map[string]*PackageLayout{"p": {Dirs: dirs, BuildKey: "k", Ready: true}},
-		Packages:  map[string]*api.Package{"p": pkg},
-		Tools:     resolvedTools,
-		RootDir:   dir,
-		Session:   session,
+		Graph:            graph,
+		Toolchain:        tc,
+		Platform:         platform,
+		Layouts:          map[string]*PackageLayout{"p": {Dirs: dirs, BuildKey: "k", Ready: true}},
+		Packages:         map[string]*api.Package{"p": pkg},
+		PackageSrcDirs:   map[string]string{"p": dir},
+		PackagePlatforms: map[string]api.Platform{"p": platform},
+		Tools:            resolvedTools,
+		RootDir:          dir,
+		Session:          session,
 	})
 }
 

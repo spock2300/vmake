@@ -123,6 +123,7 @@ func newSourceStage(rc *runContext, cfg *configStage) *sourceStage {
 		rc:                rc,
 		conf:              cfg,
 		pkgDirs:           packageSourceDirs(rc.ctx),
+		srcCodeDirs:       make(map[string]string),
 		layouts:           make(map[string]*build.PackageLayout),
 		patchHashes:       make(map[string]string),
 		sourceSeeds:       make(map[string]string),
@@ -237,7 +238,23 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 	}, nil
 }
 
+func emitBuildWarnings(rc *runContext, decl *declareStage) {
+	if rc == nil || rc.ctx == nil || rc.ctx.Resolver == nil || decl == nil {
+		return
+	}
+	for _, pkgName := range rc.ctx.Resolver.GetOrder() {
+		buildCtx := decl.buildCtxs[pkgName]
+		if buildCtx == nil {
+			continue
+		}
+		for _, msg := range api.BindBuildContextWarnings(buildCtx) {
+			vlog.Error("%s", msg)
+		}
+	}
+}
+
 func executePlan(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage, plan *planStage) (*BuildResult, error) {
+	emitBuildWarnings(rc, decl)
 	scheduler, err := plan.job.Run()
 	if scheduler == nil {
 		return nil, err

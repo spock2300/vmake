@@ -16,7 +16,7 @@ var (
 	initEditorRemove bool
 )
 
-func newInitEditorCmd() *cobra.Command {
+func (app *cliApp) newInitEditorCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init-editor",
 		Short: "Generate editor support files for build.go (go.mod for gopls)",
@@ -29,14 +29,14 @@ editor tooling and is safe to commit.
 
 Use --local <path> to point the requirement at a local vmake checkout via a
 replace directive (useful when developing vmake itself).`,
-		Run: runInitEditor,
+		Run: app.runInitEditor,
 	}
 	cmd.Flags().StringVar(&initEditorLocal, "local", "", "path to a local vmake source tree (adds a replace directive)")
 	cmd.Flags().BoolVar(&initEditorRemove, "remove", false, "remove the generated go.mod")
 	return cmd
 }
 
-func runInitEditor(cmd *cobra.Command, args []string) {
+func (app *cliApp) runInitEditor(cmd *cobra.Command, args []string) {
 	root := findProjectDir()
 	goModPath := filepath.Join(root, "go.mod")
 
@@ -51,7 +51,7 @@ func runInitEditor(cmd *cobra.Command, args []string) {
 		if err := os.Remove(goModPath); err != nil {
 			fatalMsg("remove %s: %v", goModPath, err)
 		}
-		fmt.Println("Removed", goModPath)
+		app.println("Removed", goModPath)
 		return
 	}
 
@@ -84,10 +84,10 @@ require github.com/spock2300/vmake %s
 		fatalMsg("write %s: %v", goModPath, err)
 	}
 
-	fmt.Println("Wrote", goModPath)
-	fmt.Println("Run 'go mod tidy' once to resolve the vmake module, then open the project in your editor.")
-	fmt.Println("Note: build.go files are entry points for vmake, not standalone Go programs;")
-	fmt.Println("'go build ./...' of them is not expected to succeed — gopls only type-checks.")
+	app.println("Wrote", goModPath)
+	app.println("Run 'go mod tidy' once to resolve the vmake module, then open the project in your editor.")
+	app.println("Note: build.go files are entry points for vmake, not standalone Go programs;")
+	app.println("'go build ./...' of them is not expected to succeed — gopls only type-checks.")
 }
 
 func isGeneratedGoMod(content string) bool {

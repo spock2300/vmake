@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -283,41 +282,23 @@ func TestMangledReBasic(t *testing.T) {
 func TestReportFindingsGroupsInCategoryOrder(t *testing.T) {
 	findings := []finding{
 		{category: "mangled-leak", subject: "app:app", symbol: "_Z5hellov", detail: "mangled"},
-		{category: "blocked-write", subject: "app:app", detail: "blocked"},
+		{category: "tool-error", subject: "app:app", detail: "missing nm"},
 		{category: "duplicate-export", subject: "app:app", symbol: "dup", detail: "a, b"},
 	}
-	output := captureStdout(t, func() { reportFindings(findings, 1) })
+	app, stdout, _ := newTestApp(runEnv{VmakeDir: vmakeDir})
+	app.reportFindings(findings, 1)
+	output := stdout.String()
 
-	blocked := strings.Index(output, "[blocked-write]")
+	toolError := strings.Index(output, "[tool-error]")
 	duplicate := strings.Index(output, "[duplicate-export]")
 	mangled := strings.Index(output, "[mangled-leak]")
-	if blocked < 0 || duplicate < 0 || mangled < 0 {
+	if toolError < 0 || duplicate < 0 || mangled < 0 {
 		t.Fatalf("report is missing a category group:\n%s", output)
 	}
-	if !(blocked < duplicate && duplicate < mangled) {
-		t.Fatalf("groups are out of order (blocked=%d duplicate=%d mangled=%d):\n%s", blocked, duplicate, mangled, output)
+	if !(toolError < duplicate && duplicate < mangled) {
+		t.Fatalf("groups are out of order (tool-error=%d duplicate=%d mangled=%d):\n%s", toolError, duplicate, mangled, output)
 	}
 	if !strings.Contains(output, "3 finding(s) across 1 artifacts") {
 		t.Fatalf("summary missing:\n%s", output)
 	}
-}
-
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	old := os.Stdout
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = writer
-	fn()
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = old
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }

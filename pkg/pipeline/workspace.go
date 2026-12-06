@@ -6,33 +6,74 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-// preparePackageWorkspace points a package at its project-local working tree,
-// materializing it when necessary.
+// preparePackageWorkspace points a package at its active source tree,
+// materializing it via SourceStore when necessary. No local src symlinks are
+// created; RecipeDir and SourceDir remain orthogonal.
 func (s *sourceStage) preparePackageWorkspace(name string) error {
 	node := s.rc.ctx.DepGraph.Packages[name]
 	dirs := s.pkgDirs[name]
 	if node == nil || node.Pkg == nil || dirs == nil {
 		return nil
 	}
-	source := s.rc.ctx.packageSource(name, node)
-	if source == nil {
-		return fmt.Errorf("package %s has no source placement", name)
-	}
-	if node.HasOwnGit() && !source.Linked() {
-		if err := s.selectPackageSourceRoot(name, source); err != nil {
+	spec := packageSourceSpec(s.rc.ctx, name, node)
+	if node.HasOwnGit() && spec.Kind == repo.SourceSpecGit {
+		if err := s.selectPackageSourceRoot(name); err != nil {
 			return err
 		}
 	}
-	return source.Bind(node.Pkg, *dirs, s.sourceSeeds[name], s.dryRun)
+	srcDir, err := s.resolveActiveSrcDir(name, node, *dirs, spec)
+	if err != nil {
+		return err
+	}
+	if s.srcCodeDirs == nil {
+		s.srcCodeDirs = make(map[string]string)
+	}
+	if srcDir != "" {
+		s.srcCodeDirs[name] = srcDir
+	}
+	return nil
+}
+
+func (s *sourceStage) resolveActiveSrcDir(name string, node *resolver.PackageNode, dirs api.PkgDirs, spec repo.SourceSpec) (string, error) {
+	current := s.srcCodeDirs[name]
+	if !node.HasOwnGit() {
+		if node.IsLocal() {
+			return current, nil
+		}
+		if current != "" && node.Source != nil {
+			return rebaseSourcePath(current, node.Source.Dir, dirs.SourceDir, node.RelPath, node.Source.Dir)
+		}
+		return dirs.SourceDir, nil
+	}
+	if spec.Kind == repo.SourceSpecInPlace {
+		return spec.InPlace, nil
+	}
+	if seed := s.sourceSeeds[name]; seed != "" {
+		return seed, nil
+	}
+	return packageSourceTree(s.rc.ctx, name, node), nil
+}
+
+func (s *sourceStage) effectiveSrcDir(name string) string {
+	if s != nil {
+		if dir := s.srcCodeDirs[name]; dir != "" {
+			return dir
+		}
+		if dirs := s.pkgDirs[name]; dirs != nil && dirs.SourceDir != "" {
+			return dirs.SourceDir
+		}
+	}
+	return ""
 }
 
 // selectPackageSourceRoot materializes the package's own SetGit repository
-// (local, registry, or native member) into the placement's source root.
-func (s *sourceStage) selectPackageSourceRoot(name string, source *PackageSource) error {
+// (local, registry, or native member) into SourceStore.
+func (s *sourceStage) selectPackageSourceRoot(name string) error {
 	node := s.rc.ctx.DepGraph.Packages[name]
 	if node == nil || !node.HasOwnGit() {
 		return nil
@@ -40,20 +81,17 @@ func (s *sourceStage) selectPackageSourceRoot(name string, source *PackageSource
 	if s.sourceCommits[name] != "" {
 		return nil
 	}
-	if node.IsLocal() && hasUnmanagedSourceDir(node) {
-		return fmt.Errorf("SetGit source %s already exists as a real directory; move it aside before creating a managed source link", filepath.Join(node.Source.Dir, "src"))
-	}
-	req, err := s.sourceRequestFor(name, node, source)
+	spec, err := s.sourceSpecFor(name, node)
 	if err != nil {
 		return err
 	}
-	res, err := s.ensureSource(req)
+	handle, err := s.materializeSource(spec)
 	if err != nil {
 		return err
 	}
-	s.sourceSeeds[name] = res.SrcDir
-	s.sourceCommits[name] = res.Commit
-	s.sourceVersions[name] = req.Version
+	s.sourceSeeds[name] = handle.Dir
+	s.sourceCommits[name] = handle.Commit
+	s.sourceVersions[name] = spec.Version
 	return nil
 }
 
@@ -125,17 +163,19 @@ func (s *sourceStage) resolvePackageSourceVersion(name string, node *resolver.Pa
 	return version, ref, expected, nil
 }
 
-func existingLocalSourceCommit(node *resolver.PackageNode) (string, error) {
+func existingLocalSourceCommit(ctx *RuntimeContext, name string, node *resolver.PackageNode) (string, error) {
 	if !node.HasOwnGit() {
 		return "", nil
 	}
 	if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
 		return node.Source.Link.Commit, nil
 	}
-	if !DetectExistingSrcDir(node) {
-		return "", nil
+	if store := ctx.sourceStore(); store != nil {
+		if c := store.CommitFor(name); c != "" {
+			return c, nil
+		}
 	}
-	return repo.GetCurrentCommit(node.Pkg.SrcDir())
+	return "", nil
 }
 
 func (s *sourceStage) packageCommitKey(name, ownerCommit string) string {
@@ -152,9 +192,9 @@ func sourceCommitKey(ownerCommit, sourceCommit string) string {
 	return ownerCommit
 }
 
-// remoteTreeDir is the single package tree root for a remote owner.
+// remoteTreeDir returns the SourceStore tree root for a remote owner key.
 func remoteTreeDir(ctx *RuntimeContext, owner string) string {
-	return filepath.Join(ctx.Paths.DepsDir, filepath.FromSlash(owner))
+	return ctx.sourceStore().TreeRoot(owner)
 }
 
 func rebaseSourcePath(path, oldRoot, newRoot, member string, otherRoots ...string) (string, error) {

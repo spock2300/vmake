@@ -25,8 +25,8 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		marker := p.BuildPath("tool.txt")
-		countFile := filepath.Join(p.SourceDir(), "..", "hosttool_runs.txt")
+		marker := ctx.BuildPath("tool.txt")
+		countFile := filepath.Join(ctx.RecipeDir(), "..", "hosttool_runs.txt")
 		ctx.Target("gen").
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
@@ -98,7 +98,7 @@ func Main(p *api.Package) {
 			AddDeps("//sdk:sdk")
 		_ = appT.UseTargetOutput("@boot://boot:boot")
 
-		bundleOut := p.BuildPath("bundle.txt")
+		bundleOut := ctx.BuildPath("bundle.txt")
 		bundle := ctx.Target("bundle").
 			SetKind(api.TargetVoid).
 			AddOutputs(bundleOut).
@@ -239,7 +239,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		_ = ctx.TargetOutput("@b://b:b")
-		ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(p.BuildPath("a.out"))
+		ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("a.out"))
 	})
 }
 `,
@@ -248,7 +248,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		_ = ctx.TargetOutput("@a://a:a")
-		ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(p.BuildPath("b.out"))
+		ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("b.out"))
 	})
 }
 `,

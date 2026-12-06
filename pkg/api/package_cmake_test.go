@@ -107,7 +107,11 @@ func TestCMakeDirectoriesAndConfiguration(t *testing.T) {
 				dirs.InstallDir = filepath.Join(root, "install")
 				wantInstall = dirs.InstallDir
 			}
-			p := NewPackage().SetDirs(dirs).SetToolchain(&toolchain.Toolchain{})
+			p := NewBuildContext("demo", nil)
+			BindBuildContextRuntime(p, BindRuntimeConfig{
+				Dirs:      dirs,
+				Toolchain: &toolchain.Toolchain{},
+			})
 			if got := p.CMakeBuildDir(); got != filepath.Join(dirs.BuildDir, "cmake") {
 				t.Fatalf("build directory = %q", got)
 			}
@@ -124,10 +128,11 @@ func TestCMakeDirectoriesAndConfiguration(t *testing.T) {
 				{map[string]any{OptimizationOptionName: "2"}, "RelWithDebInfo"},
 			} {
 				p.cfgVals = test.axes
+				p.env.cfgVals = test.axes
 				assertCMakePhases(t, p, test.config)
 			}
 			if p.SetCMakeBuildDir("objects").SetCMakeInstallDir("stage").SetCMakeBuildType("MinSizeRel") != p {
-				t.Fatal("CMake setters did not return the package")
+				t.Fatal("CMake setters did not return the build context")
 			}
 			if p.CMakeBuildDir() != filepath.Join(dirs.BuildDir, "objects") || p.CMakeInstallDir() != filepath.Join(dirs.BuildDir, "stage") {
 				t.Fatal("relative overrides are not rooted in BuildDir")
@@ -138,16 +143,16 @@ func TestCMakeDirectoriesAndConfiguration(t *testing.T) {
 				t.Fatal("absolute overrides changed")
 			}
 			assertCMakePhases(t, p, "MinSizeRel")
-			if p.dirs != dirs {
-				t.Fatalf("CMake changed package directories: %+v", p.dirs)
+			if p.env.dirs != dirs {
+				t.Fatalf("CMake changed package directories: %+v", p.env.dirs)
 			}
 		})
 	}
 }
 
-func assertCMakePhases(t *testing.T, p *Package, config string) {
+func assertCMakePhases(t *testing.T, p *BuildContext, config string) {
 	t.Helper()
-	configure, err := cmakeConfigureArgsForHost(p, runtime.GOOS)
+	configure, err := cmakeConfigureArgsForHost(&p.env, runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +168,7 @@ func assertCMakePhases(t *testing.T, p *Package, config string) {
 	for _, phase := range []struct {
 		name string
 		args func(...string) ([]string, error)
-	}{{"--build", func(extra ...string) ([]string, error) { return cmakeBuildPlanArgs(p, extra...) }}, {"--install", func(extra ...string) ([]string, error) { return cmakeInstallPlanArgs(p, extra...) }}} {
+	}{{"--build", func(extra ...string) ([]string, error) { return cmakeBuildPlanArgs(&p.env, extra...) }}, {"--install", func(extra ...string) ([]string, error) { return cmakeInstallPlanArgs(&p.env, extra...) }}} {
 		args, err := phase.args()
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +185,8 @@ func assertCMakePhases(t *testing.T, p *Package, config string) {
 }
 
 func TestCMakeRejectsConflictingManagedArguments(t *testing.T) {
-	p := NewPackage().SetToolchain(&toolchain.Toolchain{})
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{Toolchain: &toolchain.Toolchain{}})
 	for _, test := range []struct {
 		args []string
 		want string
@@ -200,9 +206,9 @@ func TestCMakeRejectsConflictingManagedArguments(t *testing.T) {
 	} {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
 			for _, phase := range []func(...string) ([]string, error){
-				func(args ...string) ([]string, error) { return cmakeConfigureArgsForHost(p, runtime.GOOS, args...) },
-				func(extra ...string) ([]string, error) { return cmakeBuildPlanArgs(p, extra...) },
-				func(extra ...string) ([]string, error) { return cmakeInstallPlanArgs(p, extra...) },
+				func(args ...string) ([]string, error) { return cmakeConfigureArgsForHost(&p.env, runtime.GOOS, args...) },
+				func(extra ...string) ([]string, error) { return cmakeBuildPlanArgs(&p.env, extra...) },
+				func(extra ...string) ([]string, error) { return cmakeInstallPlanArgs(&p.env, extra...) },
 			} {
 				_, err := phase(test.args...)
 				if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -212,7 +218,7 @@ func TestCMakeRejectsConflictingManagedArguments(t *testing.T) {
 		})
 	}
 	backend := []string{"--", "-B", "--prefix=backend-value", "-DCMAKE_BUILD_TYPE=backend-value"}
-	args, err := cmakeBuildPlanArgs(p, backend...)
+	args, err := cmakeBuildPlanArgs(&p.env, backend...)
 	if err != nil || !slices.Equal(args[len(args)-len(backend):], backend) {
 		t.Fatalf("backend arguments changed: %q, %v", args, err)
 	}
@@ -322,11 +328,13 @@ func TestCMakeConfigureLanguageAwareCompilerInjection(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			p := NewPackage().
-				SetDirs(PkgDirs{SourceDir: source, BuildDir: t.TempDir()}).
-				SetPlatform(Platform{OS: "linux", Triple: "arm-none-eabi"}).
-				SetToolchain(toolchainStub(t))
-			args, err := cmakeConfigureArgsForHost(p, runtime.GOOS)
+			p := NewBuildContext("demo", nil)
+			BindBuildContextRuntime(p, BindRuntimeConfig{
+				Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
+				Platform:  Platform{OS: "linux", Triple: "arm-none-eabi"},
+				Toolchain: toolchainStub(t),
+			})
+			args, err := cmakeConfigureArgsForHost(&p.env, runtime.GOOS)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -372,7 +380,11 @@ func TestCMakeConfigureCOnlyOmitsUnusedCompilerWarning(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(source, "CMakeLists.txt"), []byte(cmakelists), 0644); err != nil {
 				t.Fatal(err)
 			}
-			p := NewPackage().SetDirs(PkgDirs{SourceDir: source, BuildDir: t.TempDir()}).SetToolchain(tc)
+			p := NewBuildContext("demo", nil)
+			BindBuildContextRuntime(p, BindRuntimeConfig{
+				Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
+				Toolchain: tc,
+			})
 			vlog.SetLevel(vlog.Normal)
 			defer vlog.SetLevel(vlog.Normal)
 			_, errOut := captureCMakeStreams(t, func() { p.CMakeConfigure("-G", "Ninja") })
@@ -411,7 +423,11 @@ func TestCMakeConfigureCXXOnlyOmitsUnusedCompilerWarningAndBuilds(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(source, "src", "main.cpp"), []byte("int value() { return 1; }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	p := NewPackage().SetDirs(PkgDirs{SourceDir: source, BuildDir: t.TempDir()}).SetToolchain(tc)
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
+		Toolchain: tc,
+	})
 	vlog.SetLevel(vlog.Normal)
 	defer vlog.SetLevel(vlog.Normal)
 	var scriptErr *BuildScriptError
@@ -449,7 +465,7 @@ func TestCMakeCapturedStagesCreateMissingBuildDirectory(t *testing.T) {
 	}
 	p := fakeCMakePackage(t, fakeDir)
 	buildDir := filepath.Join(p.BuildDir(), "not", "yet", "created")
-	p.SetDirs(PkgDirs{SourceDir: p.SourceDir(), BuildDir: buildDir})
+	BindBuildContextDirs(p, PkgDirs{SourceDir: p.SourceDir(), BuildDir: buildDir}, "")
 	vlog.SetLevel(vlog.Quiet)
 	defer vlog.SetLevel(vlog.Normal)
 	var scriptErr *BuildScriptError
@@ -481,11 +497,13 @@ func TestCMakeBuildAndInstallOverrides(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p := NewPackage().SetDirs(PkgDirs{BuildDir: t.TempDir()}).SetCMakeBuildType("MinSizeRel")
-	if err := BindBuildRuntime(p, &buildruntime.Budget{Jobs: 4}, nil); err != nil {
-		t.Fatal(err)
-	}
-	args, err := cmakeBuildPlanArgs(p)
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Dirs:   PkgDirs{BuildDir: t.TempDir()},
+		Budget: &buildruntime.Budget{Jobs: 4},
+	})
+	p.SetCMakeBuildType("MinSizeRel")
+	args, err := cmakeBuildPlanArgs(&p.env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,23 +512,23 @@ func TestCMakeBuildAndInstallOverrides(t *testing.T) {
 	}
 	for _, parallel := range [][]string{{"-j", "2"}, {"-j2"}, {"--parallel", "2"}, {"--parallel=2"}} {
 		extra := append([]string{"--config", "Debug"}, parallel...)
-		args, err := cmakeBuildPlanArgs(p, extra...)
+		args, err := cmakeBuildPlanArgs(&p.env, extra...)
 		want := append([]string{"--build", filepath.ToSlash(p.CMakeBuildDir())}, extra...)
 		if err != nil || !slices.Equal(args, want) {
 			t.Fatalf("explicit arguments = %q, want %q, error %v", args, want, err)
 		}
 	}
-	args, err = cmakeBuildPlanArgs(p, "--", "--parallel=1", "--config", "backend-value")
+	args, err = cmakeBuildPlanArgs(&p.env, "--", "--parallel=1", "--config", "backend-value")
 	if err != nil || !slices.Contains(args, "--parallel") || !slices.Contains(args, "MinSizeRel") {
 		t.Fatalf("backend args suppressed CMake defaults: %q, %v", args, err)
 	}
 	t.Setenv("CMAKE_BUILD_PARALLEL_LEVEL", "2")
-	args, err = cmakeBuildPlanArgs(p)
+	args, err = cmakeBuildPlanArgs(&p.env)
 	wantEnv := []string{"--build", filepath.ToSlash(p.CMakeBuildDir()), "--config", "MinSizeRel"}
 	if err != nil || !slices.Equal(args, wantEnv) {
 		t.Fatalf("CMAKE_BUILD_PARALLEL_LEVEL should suppress default --parallel: %q, %v", args, err)
 	}
-	args, err = cmakeInstallPlanArgs(p, "--config=Debug", "--component", "Development")
+	args, err = cmakeInstallPlanArgs(&p.env, "--config=Debug", "--component", "Development")
 	want := []string{"--install", filepath.ToSlash(p.CMakeBuildDir()), "--prefix", filepath.ToSlash(p.CMakeInstallDir()), "--config=Debug", "--component", "Development"}
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatalf("install arguments = %q, want %q, error %v", args, want, err)
@@ -518,23 +536,28 @@ func TestCMakeBuildAndInstallOverrides(t *testing.T) {
 }
 
 func TestCMakeBuildRejectsPresetsThatOverrideManagedDirectory(t *testing.T) {
-	p := NewPackage().SetDirs(PkgDirs{BuildDir: t.TempDir()})
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}})
 	for _, extra := range [][]string{{"--preset", "other"}, {"--preset=other"}} {
-		_, err := cmakeBuildPlanArgs(p, extra...)
+		_, err := cmakeBuildPlanArgs(&p.env, extra...)
 		if err == nil || !strings.Contains(err.Error(), "CMakeConfigure") || !strings.Contains(err.Error(), "--target or --config") {
 			t.Errorf("build preset %q error = %v", extra, err)
 		}
 	}
 	backend := []string{"--", "--preset", "backend-value"}
-	args, err := cmakeBuildPlanArgs(p, backend...)
+	args, err := cmakeBuildPlanArgs(&p.env, backend...)
 	if err != nil || !slices.Equal(args[len(args)-len(backend):], backend) {
 		t.Fatalf("backend arguments changed: %q, %v", args, err)
 	}
 }
 
 func TestCMakeInheritsOnlyGlobalFlagsAndAllowsOverrides(t *testing.T) {
-	p := NewPackage().SetToolchain(toolchain.GetBuiltinHost()).SetGlobalFlags([]string{"-DGLOBAL_C", "-mcpu=cortex-m4"}, []string{"-DGLOBAL_CXX"}, []string{"-Wl,--gc-sections"}, nil)
-	args, err := cmakeConfigureArgsForHost(p, runtime.GOOS)
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Toolchain:   toolchain.GetBuiltinHost(),
+		GlobalFlags: [4][]string{{"-DGLOBAL_C", "-mcpu=cortex-m4"}, {"-DGLOBAL_CXX"}, {"-Wl,--gc-sections"}, nil},
+	})
+	args, err := cmakeConfigureArgsForHost(&p.env, runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +572,7 @@ func TestCMakeInheritsOnlyGlobalFlagsAndAllowsOverrides(t *testing.T) {
 		}
 	}
 	extra := []string{"-D", "CMAKE_C_FLAGS:STRING=-DPROJECT_C", "-DCMAKE_SHARED_LINKER_FLAGS=", "-D", "CMAKE_MODULE_LINKER_FLAGS:STRING=-lproject", "-DCMAKE_ASM_FLAGS=-mthumb"}
-	args, err = cmakeConfigureArgsForHost(p, runtime.GOOS, extra...)
+	args, err = cmakeConfigureArgsForHost(&p.env, runtime.GOOS, extra...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,14 +589,20 @@ func TestCMakeInheritsOnlyGlobalFlagsAndAllowsOverrides(t *testing.T) {
 func TestCMakePackageVisibilityAndOverrides(t *testing.T) {
 	cflags := []string{"-DGLOBAL_C"}
 	cxxflags := []string{"-DGLOBAL_CXX"}
-	app := NewPackage().SetToolchain(&toolchain.Toolchain{}).
-		SetGlobalFlags(cflags, cxxflags, nil, nil)
-	dep := NewPackage().SetToolchain(&toolchain.Toolchain{}).
-		SetGlobalFlags(cflags, cxxflags, nil, nil)
-	NewConfigContextWithPackage("app", app).SetDefaultVisibilityHidden()
+	app := NewBuildContext("app", nil)
+	BindBuildContextRuntime(app, BindRuntimeConfig{
+		Toolchain:               &toolchain.Toolchain{},
+		GlobalFlags:             [4][]string{cflags, cxxflags, nil, nil},
+		DefaultVisibilityHidden: true,
+	})
+	dep := NewBuildContext("dep", nil)
+	BindBuildContextRuntime(dep, BindRuntimeConfig{
+		Toolchain:   &toolchain.Toolchain{},
+		GlobalFlags: [4][]string{cflags, cxxflags, nil, nil},
+	})
 	for _, test := range []struct {
 		name string
-		pkg  *Package
+		pkg  *BuildContext
 		c    string
 		cxx  string
 	}{
@@ -581,7 +610,7 @@ func TestCMakePackageVisibilityAndOverrides(t *testing.T) {
 		{"dep", dep, "-DGLOBAL_C", "-DGLOBAL_CXX"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			args, err := cmakeConfigureArgsForHost(test.pkg, runtime.GOOS)
+			args, err := cmakeConfigureArgsForHost(&test.pkg.env, runtime.GOOS)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -601,7 +630,7 @@ func TestCMakePackageVisibilityAndOverrides(t *testing.T) {
 			}
 		})
 	}
-	args, err := cmakeConfigureArgsForHost(app, runtime.GOOS, "-DCMAKE_C_FLAGS=-fvisibility=default", "-D", "CMAKE_CXX_FLAGS:STRING=")
+	args, err := cmakeConfigureArgsForHost(&app.env, runtime.GOOS, "-DCMAKE_C_FLAGS=-fvisibility=default", "-D", "CMAKE_CXX_FLAGS:STRING=")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,8 +654,11 @@ func TestCMakeMissingConfiguredBinutilsFails(t *testing.T) {
 		{"CMAKE_RANLIB", toolchain.Tools{RANLIB: "missing-ranlib"}},
 		{"CMAKE_CXX_COMPILER", toolchain.Tools{CXX: "missing-cxx"}},
 	} {
-		p := NewPackage().SetToolchain(&toolchain.Toolchain{InstallPath: root, Tools: test.tools})
-		_, err := cmakeConfigureArgsForHost(p, runtime.GOOS)
+		p := NewBuildContext("demo", nil)
+		BindBuildContextRuntime(p, BindRuntimeConfig{
+			Toolchain: &toolchain.Toolchain{InstallPath: root, Tools: test.tools},
+		})
+		_, err := cmakeConfigureArgsForHost(&p.env, runtime.GOOS)
 		var lookupErr *exec.Error
 		if err == nil || !strings.Contains(err.Error(), test.key) || !errors.As(err, &lookupErr) || !strings.HasPrefix(lookupErr.Name, filepath.Join(root, "bin")+string(filepath.Separator)) {
 			t.Errorf("%s missing tool error = %v", test.key, err)
@@ -635,7 +667,7 @@ func TestCMakeMissingConfiguredBinutilsFails(t *testing.T) {
 }
 
 func TestCMakeSettersAndCommandsReportScriptErrors(t *testing.T) {
-	p := NewPackage().SetName("cmake-fixture").SetDryRun(true)
+	p := NewBuildContext("cmake-fixture", nil)
 	for name, run := range map[string]func(){
 		"SetCMakeBuildDir":   func() { p.SetCMakeBuildDir("") },
 		"SetCMakeInstallDir": func() { p.SetCMakeInstallDir("") },
@@ -647,7 +679,7 @@ func TestCMakeSettersAndCommandsReportScriptErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
 				err, ok := recover().(*BuildScriptError)
-				if !ok || err.Package != p.name || err.Op != name {
+				if !ok || err.Package != "cmake-fixture" || err.Op != name {
 					t.Fatalf("expected %s script error, got %v", name, err)
 				}
 			}()
@@ -657,29 +689,7 @@ func TestCMakeSettersAndCommandsReportScriptErrors(t *testing.T) {
 	}
 }
 
-func TestCMakeDryRunDoesNotExecuteOrCreateDirectories(t *testing.T) {
-	root := t.TempDir()
-	p := NewPackage().SetDirs(PkgDirs{SourceDir: filepath.Join(root, "missing-source"), BuildDir: filepath.Join(root, "missing-build")}).
-		SetToolchain(&toolchain.Toolchain{}).SetDryRun(true)
-	t.Setenv("PATH", "")
-	out := captureCMakeStdout(t, func() {
-		p.CMakeConfigure()
-		p.CMakeConfigure("--preset", "fixture")
-		p.CMakeBuild()
-		p.CMakeInstall("--component", "Development")
-	})
-	for _, want := range []string{"  cmake -S ", " -B ", "  cmake --build ", "  cmake --install ", "--component Development"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("dry-run stdout missing %q:\n%s", want, out)
-		}
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("dry-run created files: %v, %v", entries, err)
-	}
-}
-
-func fakeCMakePackage(t *testing.T, fakeDir string) *Package {
+func fakeCMakePackage(t *testing.T, fakeDir string) *BuildContext {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(bin, 0755); err != nil {
@@ -702,9 +712,12 @@ func fakeCMakePackage(t *testing.T, fakeDir string) *Package {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("VMAKE_TEST_CMAKE_FAKE_DIR", fakeDir)
-	return NewPackage().SetName("cmake-fixture").
-		SetDirs(PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()}).
-		SetToolchain(&toolchain.Toolchain{})
+	p := NewBuildContext("cmake-fixture", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Dirs:      PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()},
+		Toolchain: &toolchain.Toolchain{},
+	})
+	return p
 }
 
 func writeFakeCMakeStage(t *testing.T, dir, stage, stdout string) {
@@ -778,7 +791,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 		name       string
 		stage      string
 		output     string
-		run        func(*Package)
+		run        func(*BuildContext)
 		summary    string
 		wantDetail []string
 		wantStderr []string
@@ -788,7 +801,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 			name:       "build progress",
 			stage:      "build",
 			output:     "[1/2] Building C object CMakeFiles/a.dir/a.c.o\n[2/2] Linking C static library liba.a\n",
-			run:        func(p *Package) { p.CMakeBuild() },
+			run:        func(p *BuildContext) { p.CMakeBuild() },
 			summary:    "  cmake build: 2 steps",
 			wantHidden: []string{"[1/2]", "[2/2]"},
 		},
@@ -796,7 +809,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 			name:       "build makefile generator progress",
 			stage:      "build",
 			output:     "[ 50%] Building C object CMakeFiles/a.dir/a.c.o\n[100%] Linking C static library liba.a\n",
-			run:        func(p *Package) { p.CMakeBuild() },
+			run:        func(p *BuildContext) { p.CMakeBuild() },
 			summary:    "  cmake build: 2 steps",
 			wantHidden: []string{"[ 50%]", "[100%]"},
 		},
@@ -804,7 +817,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 			name:       "build up to date",
 			stage:      "build",
 			output:     "ninja: no work to do.\n",
-			run:        func(p *Package) { p.CMakeBuild() },
+			run:        func(p *BuildContext) { p.CMakeBuild() },
 			summary:    "  cmake build: up to date",
 			wantHidden: []string{"ninja: no work to do"},
 		},
@@ -812,7 +825,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 			name:       "build warnings use stderr",
 			stage:      "build",
 			output:     "[1/1] Building C object a.c.o\nCMake Warning:\n  unused variable\nsrc/a.c:3:1: warning: unused parameter 'x'\n",
-			run:        func(p *Package) { p.CMakeBuild() },
+			run:        func(p *BuildContext) { p.CMakeBuild() },
 			summary:    "  cmake build: 1 step",
 			wantStderr: []string{"CMake Warning:", "  unused variable", "src/a.c:3:1: warning: unused parameter 'x'"},
 			wantHidden: []string{"[1/1]"},
@@ -821,7 +834,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 			name:       "install summary and installed files",
 			stage:      "install",
 			output:     "-- Installing: /tmp/stage/lib/liba.a\n-- Up-to-date: /tmp/stage/include/a.h\n-- Installing: /tmp/stage/share/doc\n",
-			run:        func(p *Package) { p.CMakeInstall() },
+			run:        func(p *BuildContext) { p.CMakeInstall() },
 			summary:    "  cmake install: 2 installed, 1 up to date",
 			wantDetail: []string{"-- Installing: /tmp/stage/lib/liba.a", "-- Installing: /tmp/stage/share/doc"},
 			wantHidden: []string{"-- Up-to-date:"},
@@ -830,7 +843,7 @@ func TestCMakeBuildInstallOutputCaptured(t *testing.T) {
 			name:       "install up to date",
 			stage:      "install",
 			output:     "-- Up-to-date: /tmp/stage/lib/liba.a\n-- Up-to-date: /tmp/stage/include/a.h\n",
-			run:        func(p *Package) { p.CMakeInstall() },
+			run:        func(p *BuildContext) { p.CMakeInstall() },
 			summary:    "  cmake install: 0 installed, 2 up to date",
 			wantHidden: []string{"-- Up-to-date:"},
 		},
@@ -1000,12 +1013,12 @@ func TestCMakeConfigureWorkingDirectory(t *testing.T) {
 		return string(data)
 	}
 	p.CMakeConfigure("-G", "Ninja")
-	if got, want := configureDir(), p.dirs.BuildDir; got != want {
+	if got, want := configureDir(), p.BuildDir(); got != want {
 		t.Fatalf("configure working directory = %q, want BuildDir %q", got, want)
 	}
 	p.CMakeConfigure("--preset", "fixture")
-	if got, want := configureDir(), p.SrcDir(); got != want {
-		t.Fatalf("preset configure working directory = %q, want SrcDir %q", got, want)
+	if got, want := configureDir(), p.SourceDir(); got != want {
+		t.Fatalf("preset configure working directory = %q, want SourceDir %q", got, want)
 	}
 }
 
@@ -1025,8 +1038,8 @@ func TestCMakeConfigureFailureKeepsCapturedOutput(t *testing.T) {
 	out, errOut := captureCMakeStreams(t, func() {
 		scriptErr = captureScriptError(func() { p.CMakeConfigure("-G", "Ninja") })
 	})
-	if scriptErr == nil || scriptErr.Package != p.name || scriptErr.Op != "CMakeConfigure" {
-		t.Fatalf("script error = %+v, want package %q op CMakeConfigure", scriptErr, p.name)
+	if scriptErr == nil || scriptErr.Package != p.PackageName() || scriptErr.Op != "CMakeConfigure" {
+		t.Fatalf("script error = %+v, want package %q op CMakeConfigure", scriptErr, p.PackageName())
 	}
 	for _, want := range []string{"CMake Error at CMakeLists.txt:3 (message):", "  compiler does not work"} {
 		if !strings.Contains(errOut, want) {
@@ -1113,8 +1126,8 @@ func TestCMakeFailureKeepsFullCapturedOutput(t *testing.T) {
 			if stage == "install" {
 				wantOp = "CMakeInstall"
 			}
-			if scriptErr.Package != p.name || scriptErr.Op != wantOp {
-				t.Fatalf("script error = %+v, want package %q op %q", scriptErr, p.name, wantOp)
+			if scriptErr.Package != p.PackageName() || scriptErr.Op != wantOp {
+				t.Fatalf("script error = %+v, want package %q op %q", scriptErr, p.PackageName(), wantOp)
 			}
 			for _, want := range []string{"[1/1] Building C object a.c.o", "FAILED: a.c.o", "compiler exploded"} {
 				if !strings.Contains(scriptErr.Error(), want) {
@@ -1153,16 +1166,16 @@ func TestCMakeLongStageHeartbeat(t *testing.T) {
 		name     string
 		stage    string
 		output   string
-		run      func(*Package)
+		run      func(*BuildContext)
 		interval time.Duration
 		sleep    time.Duration
 		quiet    bool
 		summary  string
 	}{
-		{"build default", "build", "[1/1] Linking C static library liba.a\n", func(p *Package) { p.CMakeBuild() }, 50 * time.Millisecond, 400 * time.Millisecond, false, "  cmake build: 1 step"},
-		{"configure quiet", "configure", "-- Configuring done (0.1s)\n", func(p *Package) { p.CMakeConfigure("-G", "Ninja") }, 50 * time.Millisecond, 400 * time.Millisecond, true, ""},
-		{"install default", "install", "-- Installing: /tmp/stage/lib/liba.a\n", func(p *Package) { p.CMakeInstall() }, 50 * time.Millisecond, 400 * time.Millisecond, false, "  cmake install: 1 installed, 0 up to date"},
-		{"build fast", "build", "[1/1] Linking C static library liba.a\n", func(p *Package) { p.CMakeBuild() }, 10 * time.Second, 0, false, "  cmake build: 1 step"},
+		{"build default", "build", "[1/1] Linking C static library liba.a\n", func(p *BuildContext) { p.CMakeBuild() }, 50 * time.Millisecond, 400 * time.Millisecond, false, "  cmake build: 1 step"},
+		{"configure quiet", "configure", "-- Configuring done (0.1s)\n", func(p *BuildContext) { p.CMakeConfigure("-G", "Ninja") }, 50 * time.Millisecond, 400 * time.Millisecond, true, ""},
+		{"install default", "install", "-- Installing: /tmp/stage/lib/liba.a\n", func(p *BuildContext) { p.CMakeInstall() }, 50 * time.Millisecond, 400 * time.Millisecond, false, "  cmake install: 1 installed, 0 up to date"},
+		{"build fast", "build", "[1/1] Linking C static library liba.a\n", func(p *BuildContext) { p.CMakeBuild() }, 10 * time.Second, 0, false, "  cmake build: 1 step"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1246,7 +1259,7 @@ func TestCMakeExecutedHelperStageCount(t *testing.T) {
 	}
 	p := fakeCMakePackage(t, fakeDir)
 	captureCMakeStreams(t, func() { p.CMakeConfigure("-G", "Ninja") })
-	if got := BindPackageExecutedHelperStages(p); got != 1 {
+	if got := BindBuildContextExecutedHelperStages(p); got != 1 {
 		t.Fatalf("configure stages = %d, want 1", got)
 	}
 	buildDir := p.CMakeBuildDir()
@@ -1259,37 +1272,31 @@ func TestCMakeExecutedHelperStageCount(t *testing.T) {
 		}
 	}
 	captureCMakeStreams(t, func() { p.CMakeConfigure("-G", "Ninja") })
-	if got := BindPackageExecutedHelperStages(p); got != 1 {
+	if got := BindBuildContextExecutedHelperStages(p); got != 1 {
 		t.Fatalf("cached configure stages = %d, want 1", got)
 	}
 	captureCMakeStreams(t, func() {
 		p.CMakeBuild()
 		p.CMakeInstall()
 	})
-	if got := BindPackageExecutedHelperStages(p); got != 3 {
+	if got := BindBuildContextExecutedHelperStages(p); got != 3 {
 		t.Fatalf("build/install stages = %d, want 3", got)
 	}
 
-	dryRun := fakeCMakePackage(t, t.TempDir())
-	dryRun.SetDryRun(true)
-	captureCMakeStreams(t, func() {
-		dryRun.CMakeConfigure("-G", "Ninja")
-		dryRun.CMakeBuild()
-		dryRun.CMakeInstall()
-	})
-	if got := BindPackageExecutedHelperStages(dryRun); got != 0 {
-		t.Fatalf("dry-run stages = %d, want 0", got)
-	}
 }
 
 func TestCMakeConfigureGlobalFlagsQuotePerHost(t *testing.T) {
-	p := NewPackage().SetToolchain(&toolchain.Toolchain{}).SetGlobalFlags(
-		[]string{`-DPARTITION_PATH=C:\demo space\part.csv`, `-DCONFIG_LABEL="board a"`},
-		[]string{`-DATLAS_PATH=/opt/demo space/atlas`},
-		[]string{`-L/opt/demo space/lib`},
-		nil,
-	)
-	linuxArgs, err := cmakeConfigureArgsForHost(p, "linux")
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Toolchain: &toolchain.Toolchain{},
+		GlobalFlags: [4][]string{
+			{`-DPARTITION_PATH=C:\demo space\part.csv`, `-DCONFIG_LABEL="board a"`},
+			{`-DATLAS_PATH=/opt/demo space/atlas`},
+			{`-L/opt/demo space/lib`},
+			nil,
+		},
+	})
+	linuxArgs, err := cmakeConfigureArgsForHost(&p.env, "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1303,7 +1310,7 @@ func TestCMakeConfigureGlobalFlagsQuotePerHost(t *testing.T) {
 		}
 	}
 
-	winArgs, err := cmakeConfigureArgsForHost(p, "windows")
+	winArgs, err := cmakeConfigureArgsForHost(&p.env, "windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1407,10 +1414,12 @@ extern "C" int check_cxx(const char *part, const char *atlas, const char *label)
 				"-DATLAS_OUTPUT_PATH=" + atlasPath,
 				`-DCONFIG_DEMO_LABEL="` + labelVal + `"`,
 			}
-			p := NewPackage().
-				SetDirs(PkgDirs{SourceDir: source, BuildDir: filepath.Join(root, "build")}).
-				SetToolchain(tc).
-				SetGlobalFlags(cflags, cflags, nil, nil)
+			p := NewBuildContext("demo", nil)
+			BindBuildContextRuntime(p, BindRuntimeConfig{
+				Dirs:        PkgDirs{SourceDir: source, BuildDir: filepath.Join(root, "build")},
+				Toolchain:   tc,
+				GlobalFlags: [4][]string{cflags, cflags, nil, nil},
+			})
 
 			vlog.SetLevel(vlog.Quiet)
 			defer vlog.SetLevel(vlog.Normal)
@@ -1440,30 +1449,30 @@ extern "C" int check_cxx(const char *part, const char *atlas, const char *label)
 
 // cmakeConfigureArgsForHost builds the configure arguments for a modelled host,
 // so Windows argument policies stay testable on Unix.
-func cmakeConfigureArgsForHost(p *Package, hostOS string, extra ...string) ([]string, error) {
-	return cmake.ConfigureArgs(p.cmakeSettingsForHost(hostOS), extra...)
+func cmakeConfigureArgsForHost(env *runtimeEnv, hostOS string, extra ...string) ([]string, error) {
+	return cmake.ConfigureArgs(env.cmakeSettingsForHost(nil, hostOS), extra...)
 }
 
 // cmakeBuildPlanArgs and cmakeInstallPlanArgs exercise the production path:
 // budget merge, then the engine plan that pkg/api would execute.
-func cmakeBuildPlanArgs(p *Package, extra ...string) ([]string, error) {
-	merged, err := p.executionBudget().CMakeBuildArgs(extra, parallelEnvironment())
+func cmakeBuildPlanArgs(env *runtimeEnv, extra ...string) ([]string, error) {
+	merged, err := env.executionBudget().CMakeBuildArgs(extra, parallelEnvironment())
 	if err != nil {
 		return nil, err
 	}
-	plan, err := cmake.NewEngine(p.cmakeSettings()).PlanBuild(merged)
+	plan, err := cmake.NewEngine(env.cmakeSettingsForHost(nil, runtime.GOOS)).PlanBuild(merged)
 	if err != nil {
 		return nil, err
 	}
 	return plan.Args, nil
 }
 
-func cmakeInstallPlanArgs(p *Package, extra ...string) ([]string, error) {
-	merged, err := p.executionBudget().CMakeInstallArgs(extra, parallelEnvironment())
+func cmakeInstallPlanArgs(env *runtimeEnv, extra ...string) ([]string, error) {
+	merged, err := env.executionBudget().CMakeInstallArgs(extra, parallelEnvironment())
 	if err != nil {
 		return nil, err
 	}
-	plan, err := cmake.NewEngine(p.cmakeSettings()).PlanInstall(merged)
+	plan, err := cmake.NewEngine(env.cmakeSettingsForHost(nil, runtime.GOOS)).PlanInstall(merged)
 	if err != nil {
 		return nil, err
 	}
@@ -1491,14 +1500,18 @@ func TestCmakeBuildTypeFollowsBuildAxes(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := NewPackage().SetCfgVals(test.cfgVals).cmakeBuildType(); got != test.want {
+			ctx := NewBuildContext("demo", test.cfgVals)
+			ctx.env.cfgVals = test.cfgVals
+			if got := ctx.env.cmakeBuildType(); got != test.want {
 				t.Errorf("cmake build type = %q, want %q", got, test.want)
 			}
 		})
 	}
 
-	explicit := NewPackage().SetCfgVals(map[string]any{OptimizationOptionName: "2"}).SetCMakeBuildType("Debug")
-	if got := explicit.cmakeBuildType(); got != "Debug" {
+	explicit := NewBuildContext("demo", map[string]any{OptimizationOptionName: "2"})
+	explicit.env.cfgVals = explicit.cfgVals
+	explicit.SetCMakeBuildType("Debug")
+	if got := explicit.env.cmakeBuildType(); got != "Debug" {
 		t.Errorf("SetCMakeBuildType override = %q, want Debug", got)
 	}
 }

@@ -44,7 +44,7 @@ func repoTrustURL(name string) (string, error) {
 	return mgr.URL(name)
 }
 
-func remoteScriptTrustChecker(src buildscript.Source) error {
+func (app *cliApp) remoteScriptTrustChecker(src buildscript.Source) error {
 	if trustAllEnabled() {
 		return nil
 	}
@@ -72,7 +72,7 @@ func remoteScriptTrustChecker(src buildscript.Source) error {
 	if fromManifest && repoURL != "" {
 		subject = fmt.Sprintf("The repository %q (%s) provides build.go scripts that vmake will execute (full system access). Trusting it also trusts all future updates.", src.Repo, repoURL)
 	}
-	if !confirmTrust(subject) {
+	if !app.confirmTrust(subject) {
 		if fromManifest && repoURL != "" {
 			return fmt.Errorf("its build.go scripts are not trusted; run 'vmake repo trust %s --url %q' after reviewing the repository", src.Repo, repoURL)
 		}
@@ -81,16 +81,16 @@ func remoteScriptTrustChecker(src buildscript.Source) error {
 	return store.Trust(trustKindRepo, src.Repo, repoURL)
 }
 
-func confirmTrust(subject string) bool {
-	if trustAllEnabled() || yesFlag {
+func (app *cliApp) confirmTrust(subject string) bool {
+	if trustAllEnabled() || app.yesFlag {
 		return true
 	}
 	if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
 		return false
 	}
-	fmt.Println()
-	fmt.Println(subject)
-	fmt.Print("Trust? [y/N]: ")
+	app.println()
+	app.println(subject)
+	app.print("Trust? [y/N]: ")
 	var answer string
 	fmt.Fscanln(bufio.NewReader(os.Stdin), &answer)
 	answer = strings.ToLower(strings.TrimSpace(answer))
@@ -112,11 +112,11 @@ func repoScriptTrusted(name string) (bool, error) {
 	return store.Verify(trustKindRepo, name, repoURL)
 }
 
-func addTrustedRepo(name string) error {
-	return addTrustedRepoWithURL(name, "")
+func (app *cliApp) addTrustedRepo(name string) error {
+	return app.addTrustedRepoWithURL(name, "")
 }
 
-func addTrustedRepoWithURL(name, explicitURL string) error {
+func (app *cliApp) addTrustedRepoWithURL(name, explicitURL string) error {
 	if err := gitstore.ValidateName(name); err != nil {
 		return err
 	}
@@ -148,9 +148,9 @@ func addTrustedRepoWithURL(name, explicitURL string) error {
 	}
 	if !vlog.IsQuiet() {
 		if repoURL == "" {
-			fmt.Printf("Trusted repository '%s' without an origin URL; trust is bound to its name only (recorded in %s)\n", name, trustStorePath())
+			app.printf("Trusted repository '%s' without an origin URL; trust is bound to its name only (recorded in %s)\n", name, trustStorePath())
 		} else {
-			fmt.Printf("Trusted repository '%s' (recorded in %s)\n", name, trustStorePath())
+			app.printf("Trusted repository '%s' (recorded in %s)\n", name, trustStorePath())
 		}
 	}
 	return nil
@@ -188,7 +188,7 @@ func extensionTrusted(name string) (bool, error) {
 	return store.Verify(trustKindExtension, name, mgr.URL(name))
 }
 
-func trustExtension(name string) error {
+func (app *cliApp) trustExtension(name string) error {
 	mgr := plugin.NewManager(vmakeDir)
 	lock, err := mgr.LockRepo(name, true)
 	if err != nil {
@@ -206,7 +206,7 @@ func trustExtension(name string) error {
 		return err
 	}
 	if !vlog.IsQuiet() {
-		fmt.Printf("Trusted extension '%s' (recorded in %s)\n", name, trustStorePath())
+		app.printf("Trusted extension '%s' (recorded in %s)\n", name, trustStorePath())
 	}
 	return nil
 }

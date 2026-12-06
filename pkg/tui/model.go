@@ -176,15 +176,12 @@ func NewModel(in Input) Model {
 
 func (m *Model) ed() *config.Editor {
 	if m.editor == nil {
-		m.editor = &config.Editor{
-			Values:          make(map[string]map[string]any),
-			ExplicitValues:  make(map[string]map[string]bool),
-			ExplicitGlobals: make(map[string]bool),
-			GlobalValues:    make(map[string]any),
-			DerivedGlobals:  make(map[string]bool),
-			MenuconfigRan:   make(map[string]bool),
-			PresetValues:    make(map[string]string),
-		}
+		m.editor = config.NewSession(config.SessionInput{
+			Options:       map[string]map[string]*api.Option{},
+			GlobalOptions: map[string]*api.Option{},
+			Values:        map[string]map[string]any{},
+			GlobalValues:  map[string]any{},
+		})
 	}
 	return m.editor
 }
@@ -201,7 +198,7 @@ func resolveMakeTool(name string) (string, error) {
 }
 
 func (m *Model) resolveMake() makeResolver {
-	name := getToolchainValue(m.ed().GlobalValues)
+	name := m.ed().SelectedToolchain()
 	return func() (string, error) { return resolveMakeTool(name) }
 }
 
@@ -211,7 +208,7 @@ func (m *Model) toolchainDiagnostics() string {
 	if errs := mgr.ToolchainErrors(); len(errs) > 0 {
 		messages = append(messages, m.textf(textToolchainErrors, len(errs)))
 	}
-	name := getToolchainValue(m.ed().GlobalValues)
+	name := m.ed().SelectedToolchain()
 	if _, err := mgr.GetToolchain(name); err != nil {
 		messages = append(messages, m.textf(textSelectedToolchain, name, err))
 	}
@@ -809,9 +806,6 @@ func (m *Model) buildOptionItems() {
 	m.optItems = groupAndSortOptions(filtered)
 }
 
-func (m *Model) effectiveGlobalValue(values map[string]any, name string) any {
-	return m.ed().EffectiveGlobalValue(values, name)
-}
 
 func (m *Model) selectedOptions() map[string]*api.Option {
 	ed := m.ed()
@@ -825,9 +819,6 @@ func (m *Model) getValue(name string) any {
 	return m.ed().Get(m.selectedPkg, name)
 }
 
-func (m *Model) lookupPkgOptionValue(values map[string]map[string]any, pkgName, name string) any {
-	return m.ed().LookupPkgOptionValue(values, pkgName, name)
-}
 
 func (m *Model) setValue(name string, val any) {
 	m.ed().Set(m.selectedPkg, name, val)
@@ -894,9 +885,6 @@ func (m *Model) refreshPreview() {
 	}
 }
 
-func (m *Model) chipFor(values map[string]any) string {
-	return m.ed().ChipFor(values)
-}
 
 func (m *Model) currentChipProfile() (api.ChipProfile, bool) {
 	return m.ed().CurrentChipProfile()
@@ -1132,9 +1120,6 @@ func (m *Model) displayFallback(name string) any {
 	return m.ed().DisplayFallback(name)
 }
 
-func (m *Model) displayFallbackFor(values map[string]any, name string) any {
-	return m.ed().DisplayFallbackFor(values, name)
-}
 
 func (m *Model) defaultFor(name string) any {
 	return m.ed().Default(m.selectedPkg, name)

@@ -69,29 +69,27 @@ func TestLocalSetGitSingleTreeStableLink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	link := filepath.Join(node.Source.Dir, "src")
-	want := filepath.Join(s.ctx.Paths.DepsDir, "local", build.MemberDir("app"), "src")
-	target, err := os.Readlink(link)
-	if err != nil || target != want {
-		t.Fatalf("src link = %q, %v; want %q", target, err, want)
+	want := s.ctx.sourceStore().SourceDir("//app")
+	if got := s.srcCodeDirs["//app"]; got != want {
+		t.Fatalf("SrcDir = %q, want %q", got, want)
 	}
-	if got := node.Pkg.SrcDir(); got != link {
-		t.Fatalf("SrcDir = %q, want link %q", got, link)
+	if _, err := os.Lstat(filepath.Join(node.Source.Dir, "src")); !os.IsNotExist(err) {
+		t.Fatalf("local SetGit must not create src symlink inside package dir: %v", err)
 	}
-	if data, err := os.ReadFile(filepath.Join(link, "input.c")); err != nil || string(data) != "original\n" {
-		t.Fatalf("linked content = %q, %v", data, err)
+	if data, err := os.ReadFile(filepath.Join(want, "input.c")); err != nil || string(data) != "original\n" {
+		t.Fatalf("materialized content = %q, %v", data, err)
 	}
 
 	// Local modifications stay in the single tree; a different build key must
 	// reuse the same tree instead of re-copying it.
-	if err := os.WriteFile(filepath.Join(link, "input.c"), []byte("private\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(want, "input.c"), []byte("private\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	s.pkgDirs["//app"].BuildDir = filepath.Join(node.Source.Dir, "build", "other-key")
 	if err := s.preparePackageWorkspace("//app"); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(filepath.Join(link, "input.c")); err != nil || string(data) != "private\n" {
+	if data, err := os.ReadFile(filepath.Join(want, "input.c")); err != nil || string(data) != "private\n" {
 		t.Fatalf("tree was recreated on rebind: %q, %v", data, err)
 	}
 	if _, err := os.Stat(filepath.Join(node.Source.Dir, "build", "cc-key", "work")); !os.IsNotExist(err) {
@@ -172,10 +170,11 @@ func TestLocalSetGitRefSelectionAndLock(t *testing.T) {
 	}
 }
 
-func TestLocalSetGitPreservesUnmanagedSourceDirectory(t *testing.T) {
+func TestLocalSetGitDoesNotTouchExistingSrcDirectory(t *testing.T) {
+	upstream := initGitRepo(t, map[string]string{"input.c": "upstream\n"})
 	s := sessionFixture(t)
 	node := s.ctx.DepGraph.Packages["//app"]
-	node.Pkg.SetGit("unavailable-upstream")
+	node.Pkg.SetGit(upstream)
 	dir := filepath.Join(node.Source.Dir, "src")
 	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)
@@ -184,11 +183,14 @@ func TestLocalSetGitPreservesUnmanagedSourceDirectory(t *testing.T) {
 	if err := os.WriteFile(path, []byte("private source"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.preparePackageWorkspace("//app"); err == nil || !strings.Contains(err.Error(), "real directory") {
-		t.Fatalf("unmanaged source directory was accepted: %v", err)
+	if err := s.preparePackageWorkspace("//app"); err != nil {
+		t.Fatalf("preparePackageWorkspace failed with existing package src dir: %v", err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "private source" {
 		t.Fatalf("unmanaged source was changed: %q, %v", data, err)
+	}
+	if got := s.srcCodeDirs["//app"]; got != s.ctx.sourceStore().SourceDir("//app") {
+		t.Fatalf("SrcDir = %q, want SourceStore dir %q", got, s.ctx.sourceStore().SourceDir("//app"))
 	}
 }
 
@@ -270,8 +272,9 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 			if want := filepath.Join(tree, "src", "member"); dirs.SourceDir != want {
 				t.Fatalf("member SourceDir = %s, want %s", dirs.SourceDir, want)
 			}
-			if !strings.HasPrefix(dirs.BuildDir, filepath.Join(tree, "out")+string(filepath.Separator)) {
-				t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, filepath.Join(tree, "out"))
+			wantOut := s.ctx.sourceStore().OutputDir(name)
+			if !strings.HasPrefix(dirs.BuildDir, wantOut+string(filepath.Separator)) {
+				t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, wantOut)
 			}
 			node := s.ctx.DepGraph.Packages[name]
 			tools, err := s.toolsForPackage(name)
@@ -281,7 +284,7 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 			wantExtra := build.JoinKeyExtra(
 				"1.0.0",
 				sourceCommitKey(s.containerCommits["native/root"], s.sourceCommits[name]),
-				packageFlagsHash(s.globalFlagsHash, node),
+				packageFlagsHash(s.ctx, s.globalFlagsHash, name, node),
 				s.patchHashes[name],
 			)
 			wantKey := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[name], wantExtra)
@@ -296,8 +299,8 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 				t.Fatalf("inspect BuildDir = %q, want build %q", got, want)
 			}
 			if setGit {
-				wantSrc := filepath.Join(tree, "third_party", build.MemberDir("member"), "src")
-				if got := s.ctx.DepGraph.Packages[name].Pkg.SrcDir(); got != wantSrc {
+				wantSrc := s.ctx.sourceStore().SourceDir(name)
+				if got := s.srcCodeDirs[name]; got != wantSrc {
 					t.Fatalf("member SrcDir = %s, want %s", got, wantSrc)
 				}
 				if data, err := os.ReadFile(filepath.Join(wantSrc, "payload.txt")); err != nil || string(data) != "original" {
@@ -362,7 +365,7 @@ func TestPreparePackagesKeepsResolvedContainerCommit(t *testing.T) {
 	wantExtra := build.JoinKeyExtra(
 		"1.0.0",
 		sourceCommitKey(s.containerCommits[containerID], s.sourceCommits[name]),
-		packageFlagsHash(s.globalFlagsHash, s.ctx.DepGraph.Packages[name]),
+		packageFlagsHash(s.ctx, s.globalFlagsHash, name, s.ctx.DepGraph.Packages[name]),
 		s.patchHashes[name],
 	)
 	want := build.BuildKey(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[name], wantExtra)
@@ -434,10 +437,10 @@ func TestPrepareAllPackagesBindsDirsBeforePatchApply(t *testing.T) {
 		t.Fatalf("reuse ordered patch series: %v", err)
 	}
 	dirs := s.pkgDirs["official/sample"]
-	if node.Pkg.SourceDir() != dirs.SourceDir {
-		t.Fatalf("source dir = %q, want %q", node.Pkg.SourceDir(), dirs.SourceDir)
+	if dirs == nil || dirs.SourceDir == "" {
+		t.Fatalf("source dir missing: %+v", dirs)
 	}
-	data, err := os.ReadFile(filepath.Join(node.Pkg.SrcDir(), "input.c"))
+	data, err := os.ReadFile(filepath.Join(s.effectiveSrcDir("official/sample"), "input.c"))
 	if err != nil || string(data) != "int value = 3;\n" {
 		t.Fatalf("patched content = %q, %v", data, err)
 	}

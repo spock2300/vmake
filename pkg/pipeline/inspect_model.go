@@ -13,8 +13,6 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-const readOnlyTargetsFix = "Guard generated-file work with p.DryRun()."
-
 // Diagnostic is one finding of the project model.
 type Diagnostic struct {
 	Severity string
@@ -22,14 +20,6 @@ type Diagnostic struct {
 	Message  string
 	Fix      string
 	Package  string
-}
-
-func blockedWriteMessage(message string) bool {
-	return strings.Contains(message, "read-only inspection:")
-}
-
-func (d Diagnostic) IsBlockedWrite() bool {
-	return d.Code == "VMAKE_W_TARGET_DECLARE" && blockedWriteMessage(d.Message)
 }
 
 // ContainerFacts describes one resolved module container.
@@ -244,8 +234,11 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 		node = ctx.DepGraph.Packages[name]
 	}
 	targetOS := ""
-	if node != nil && node.Pkg != nil {
-		targetOS = node.Pkg.TargetOS()
+	if buildCtx != nil {
+		targetOS = buildCtx.TargetOS()
+	}
+	if targetOS == "" {
+		targetOS = view.Platform.OSOrHost()
 	}
 	defaults := api.DefaultFlags{}
 	if view.Toolchain != nil {
@@ -356,17 +349,11 @@ func installPathsOf(placement build.ArtifactPlacement) []string {
 }
 
 func graphDiagnostic(issue GraphIssue) Diagnostic {
-	message := issue.Message
-	fix := "Fix the package OnBuild callback, then rerun vmake inspect."
-	if blockedWriteMessage(message) {
-		message = strings.ReplaceAll(message, "panic: ", "")
-		fix = readOnlyTargetsFix
-	}
 	return Diagnostic{
 		Severity: "warning",
 		Code:     "VMAKE_W_TARGET_DECLARE",
-		Message:  message,
-		Fix:      fix,
+		Message:  issue.Message,
+		Fix:      "Fix the package OnBuild callback, then rerun vmake inspect.",
 		Package:  issue.Package,
 	}
 }

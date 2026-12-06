@@ -390,7 +390,8 @@ func (g *Graph) CloneForUnit() *Graph {
 		nc.Deps = append([]string(nil), node.Deps...)
 		nc.Constraints = append([]string(nil), node.Constraints...)
 		nc.ScriptContainers = append([]string(nil), node.ScriptContainers...)
-		nc.Pkg = api.BindClonePackageForUnit(node.Pkg)
+		// Share the immutable *api.Package directly across units.
+		nc.Pkg = node.Pkg
 		cp.Packages[id] = &nc
 	}
 	return cp
@@ -557,9 +558,7 @@ func (r *Resolver) FilterDeps(id string, cfgVals map[string]any, options map[str
 		return nil
 	}
 
-	api.BindPackageUpdateRequireContext(pkg, cfgVals, options)
-
-	deps := pkg.GetRequires().Get()
+	deps := api.BindPackageEvalRequires(pkg, cfgVals, options)
 	newDeps := make([]string, 0, len(deps))
 	for _, req := range deps {
 		resolved := r.graph.CanonicalPackageRef(node.Container, req.Name)

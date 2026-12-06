@@ -130,7 +130,6 @@ func (s *declareStage) bindPackage(name string) (*packageBinding, error) {
 			return nil, err
 		}
 	}
-	node := s.rc.ctx.DepGraph.Packages[name]
 	if s.source.layouts[name] == nil && s.source.pkgDirs[name] == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
@@ -144,11 +143,6 @@ func (s *declareStage) bindPackage(name string) (*packageBinding, error) {
 	if s.rc.budget == nil {
 		s.rc.budget = &buildruntime.Budget{Jobs: runtime.NumCPU()}
 	}
-	if err := api.BindBuildRuntime(node.Pkg, s.rc.budget, s.rc.ctx.Context); err != nil {
-		return nil, err
-	}
-	flags, _ := packageGlobalFlagsFor(s.rc, node)
-	node.Pkg.SetGlobalFlags(flags[0], flags[1], flags[2], flags[3])
 	return bound, nil
 }
 
@@ -184,13 +178,9 @@ func (s *declareStage) finalizeHostPackageBinding(name string) error {
 		if err := s.source.rebindLayout(name, layout); err != nil {
 			return err
 		}
-		if node := s.rc.ctx.DepGraph.Packages[name]; node != nil && node.Pkg != nil {
-			node.Pkg.SetDirs(layout.Dirs)
-			node.Pkg.SetToolchain(bound.toolchain)
-		}
 		// Re-run OnBuild with the upgraded host C toolchain BuildDir if the
 		// BuildDir rotated from VoidHostTools to the real host C compiler key,
-		// so p.BuildPath(...) captured in target declarations/closures matches
+		// so ctx.BuildPath(...) captured in target declarations/closures matches
 		// layout.Dirs.BuildDir.
 		if err := s.redeclareHostPackage(name, bound); err != nil {
 			return err

@@ -18,11 +18,3 @@ func (p Platform) OSOrHost() string {
 	}
 	return p.OS
 }
-
-func (p *Package) SetPlatform(platform Platform) *Package {
-	p.platform = platform
-	return p
-}
-
-func (p *Package) TargetOS() string     { return p.platform.OSOrHost() }
-func (p *Package) TargetTriple() string { return p.platform.Triple }

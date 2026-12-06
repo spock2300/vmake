@@ -90,7 +90,7 @@ func (p *Package) SetGenConfigHeader(v bool) *Package    // 启用生成配置�
 func (p *Package) SetChipProfile(profile ChipProfile) *Package  // 声明芯片平台 profile
 func (p *Package) ChipProfile() (ChipProfile, bool)
 func (p *Package) IsHostPackage() bool                          // 本包是否在 OnConfig 声明为宿主工具包
-func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 OnRequire 与 dry-run）
+func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 OnRequire 与声明阶段）
 func (p *Package) ScriptModulePackage(modulePath, relPkg string) string // 返回已挂载脚本模块容器内构建包的规范 ID（本地 "//<rel>" 或外部 "<container>/<rel>"）
 ```
 
@@ -128,10 +128,10 @@ func (p *Package) CMakeInstallDir() string
 func (p *Package) ScriptDir() string
 ```
 
-`BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当本地 `SetGit` 包在只读检查/查询阶段尚未物化源码树且 `BuildDir()` 为空时，返回以符号令牌 `api.BuildDirToken`（`"$builddir"`）为前缀的路径。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if p.BuildDir() == "" { return }` 或 `filepath.Rel(p.SourceDir(), p.BuildDir())`。
+`BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当源码树尚未物化（`inspect`/`query` 声明阶段）且 `BuildDir()` 为空时，返回内部占位路径，待布局解析时再落到真实构建目录（占位前缀不导出给脚本）。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if p.BuildDir() == "" { return }` 或 `filepath.Rel(p.SourceDir(), p.BuildDir())`。
 
 `WriteBuildFile`、`GenerateFile` 与 `Generate`（`BuildContext` 上也提供同名方法）用于在 `OnBuild` 中以声明式方式注册构建目录文件生成：
-- 在 `OnBuild` 执行期间调用不会立即触碰磁盘，而是注册生成步骤并立即返回 `p.BuildPath(relPath)`，使 `vmake inspect`、`vmake query` 和 `vmake query targets` 在只读模式下也能完整声明目标图而不触发写拦截警告。
+- 在 `OnBuild` 执行期间调用不会立即触碰磁盘，而是注册生成步骤并立即返回 `ctx.BuildPath(relPath)`，因此 `vmake inspect`、`vmake query` 和 `vmake query targets` 声明目标时不会产生文件副作用。
 - 在真正的 `vmake build` 调度阶段，调度器会在解析/编译该包目标（以及消费其 `PublicIncludes` 或 `ProvidedLinkerScript` 的依赖目标）之前自动执行这些生成步骤；`WriteBuildFile` 与 `GenerateFile` 仅在内容实际变化时覆写文件（保持未变文件的 mtime 并自动使哈希缓存失效）。
 
 ### 编译器信息（代理 Toolchain）
@@ -179,7 +179,6 @@ func (p *Package) NM() string
 ### 依赖 Linker Script
 
 ```go
-func (p *Package) SetProvidedLinkerScript(path string) *Package  // 声明 linker script（重复调用抛出 BuildScriptError）
 func (p *Package) ProvidedLinkerScript() string
 ```
 
@@ -209,7 +208,7 @@ func (p *Package) RunEnv(env map[string]string, name string, args ...string) err
 
 `CMakeConfigure` 严格解析已配置的编译器及 binutils，ASM 默认使用已解析的 CC 驱动。注入哪些编译器变量取决于 `CMakeLists.txt` 中 `project(... LANGUAGES ...)` 声明的语言：只注入 C/CXX/ASM 中实际声明的项及其 `*_COMPILER_TARGET`；AR/RANLIB/STRIP/OBJCOPY/NM 始终注入；没有可解析语言列表时保持全部注入。VMake 不将 `Tools.LD` 映射为 `CMAKE_LINKER`，底层链接器由 CMake 根据编译器识别。需要交叉时（`target_triple` 非空或 `target_os` 与宿主不同），`CMAKE_SYSTEM_NAME` 由目标系统决定；裸机使用 `Generic`、`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`，并从宿主查找程序、从目标根查找库和头文件。需要处理器信息时由项目显式传入 `CMAKE_SYSTEM_PROCESSOR`。
 
-`CMakeConfigure` 只在指纹变化或 configure 产物缺失时重新运行 configure，空闲的重复构建不会重放 configure。指纹包含本次 configure 参数（生成器、目标系统、构建类型、解析后的工具与全局 flags）、configure 会读取的环境（`PATH`、`CMAKE_*`、`PKG_CONFIG_PATH`、`SDKROOT` 等，以及 `VMAKE_ENV_EXTRA` 指定的变量；已被 `-D` 显式覆盖的 `CC`/`CXX`/`AR` 与 `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` 不计入）、cmake 可执行文件的内容摘要（同一进程内按 size/mtime 身份复用，避免每个阶段重复读取），以及 `SrcDir()` 下所有 `CMakeLists.txt`／`CMakePresets.json`／`CMakeUserPresets.json`／`*.cmake`／`*.cmake.in` 的内容哈希；扫描跳过 `.git`、`.vmake_deps`、本次构建根（本地包为 `<SourceDir>/build`，远程包为 `out/<memberDir>/<keyDir>`）、`CMakeFiles/` 与 `cmake_install.cmake`；`SrcDir()` 为符号链接时会先解析真实路径再扫描。命中缓存时输出 `cmake configure (cached): <CMakeBuildDir>` 并跳过 configure；命中还要求 configure 产物仍在（`CMakeCache.txt`、`CMakeFiles/` 及已知生成器的 `build.ninja`／`Makefile`），避免手工删掉构建文件后跳过 configure 导致 `cmake --build` 失败。configure 成功后写入 stamp 文件 `<CMakeBuildDir>/.vmake_configure.json`；dry-run 既不读取也不写入 stamp；指纹计算失败视为 miss，单个不可读输入被跳过（其可读性/内容变化会自然导致 miss），绝不让构建因此失败。使用 `file(GLOB)` 的项目在新增文件时不会触发重新 configure，需要改用 `CONFIGURE_DEPENDS` 或在 `CMakeLists.txt` 中显式列出文件。
+`CMakeConfigure` 只在指纹变化或 configure 产物缺失时重新运行 configure，空闲的重复构建不会重放 configure。指纹包含本次 configure 参数（生成器、目标系统、构建类型、解析后的工具与全局 flags）、configure 会读取的环境（`PATH`、`CMAKE_*`、`PKG_CONFIG_PATH`、`SDKROOT` 等，以及 `VMAKE_ENV_EXTRA` 指定的变量；已被 `-D` 显式覆盖的 `CC`/`CXX`/`AR` 与 `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` 不计入）、cmake 可执行文件的内容摘要（同一进程内按 size/mtime 身份复用，避免每个阶段重复读取），以及 `SrcDir()` 下所有 `CMakeLists.txt`／`CMakePresets.json`／`CMakeUserPresets.json`／`*.cmake`／`*.cmake.in` 的内容哈希；扫描跳过 `.git`、`.vmake_deps`、本次构建根（本地包为 `<SourceDir>/build`，远程包为 `out/<memberDir>/<keyDir>`）、`CMakeFiles/` 与 `cmake_install.cmake`；`SrcDir()` 为符号链接时会先解析真实路径再扫描。命中缓存时输出 `cmake configure (cached): <CMakeBuildDir>` 并跳过 configure；命中还要求 configure 产物仍在（`CMakeCache.txt`、`CMakeFiles/` 及已知生成器的 `build.ninja`／`Makefile`），避免手工删掉构建文件后跳过 configure 导致 `cmake --build` 失败。configure 成功后写入 stamp 文件 `<CMakeBuildDir>/.vmake_configure.json`；指纹计算失败视为 miss，单个不可读输入被跳过（其可读性/内容变化会自然导致 miss），绝不让构建因此失败。使用 `file(GLOB)` 的项目在新增文件时不会触发重新 configure，需要改用 `CONFIGURE_DEPENDS` 或在 `CMakeLists.txt` 中显式列出文件。
 
 Windows 主机默认使用 Ninja，尊重显式生成器、`CMAKE_GENERATOR` 环境变量及 configure preset。通过 `CMakeConfigure("--preset", "name")` 使用配置预设；`CMakeBuild` 拒绝 `--preset`，因为 build preset 的 `binaryDir` 会覆盖 API 管理的目录。构建目标和配置分别通过 `--target`、`--config` 选择。API 使用独立 argv 和规范化路径，不提前解析默认 make。`CMakeBuild()` 与 `Make()` 使用本次 `vmake -j N` 的并发上限。参数、环境变量及透传给后端的并发设置只能降低该上限；无限并发、非正数或超过上限均报错。未指定 `-j` 或 `-j0` 时，在构建开始时解析 CPU 数。`CMakeInstall(args...)` 支持 `--component` 等原生安装选项。
 
@@ -277,14 +276,9 @@ func (p *Package) SetSrcDir(dir string) *Package    // 设置源码目录（与 
 func (p *Package) SrcDir() string                    // 返回 SetSrcDir 的值；未设置时回退到 SourceDir（构建阶段本地 SetGit 包通常指向 <SourceDir>/src 链接）
 ```
 
-### DryRun
+### OnBuild 是纯声明阶段
 
-```go
-func (p *Package) SetDryRun(v bool) *Package   // 设置 dry run 模式（只打印不执行）
-func (p *Package) DryRun() bool
-```
-
-`vmake inspect`（未带 `--no-targets` 时）、`vmake query`、`query targets` 与 `check-symbols` 等只声明场景在 `Inspect` 阶段不会物化源码（前面的依赖解析仍可能拉取远程包）：本地 SetGit 包的工作树尚未物化时，其 `BuildDir()` 为空；源码已存在时 `BuildDir()` 为已解析的活动构建键目录。这类场景下内置的 `Run`/`Make`/`CMake*` 只打印不执行，`inspect`、`query` 与 `check-symbols` 还会对经 `scriptfs` 包装的 `os` 写操作启用只读拦截（`check-symbols` 覆盖整个打开/检查/声明流程，并把被拦截的写作为 `blocked-write` finding 报告）；未包装的写接口与子进程仍需脚本自行处理；`OnBuild` 中做真实文件写入前必须用 `p.DryRun()` 守卫（读操作或路径拼接还需兼顾 `p.BuildDir() == ""`），且不能假定 `SrcDir()` 下的源码存在。`BuildContext` 也提供 `SetDryRun(bool)`，仅由这类只声明流程使用。`vmake inspect --no-targets` 不执行 `OnBuild`，只解析配置和包集合。`vmake inspect`/`query`/`query targets`/`check-symbols` 与非 `--all` 的 `clean` 使用 `InspectWithOptions(... FilterDeps: true)`，在声明前按当前配置过滤依赖，因此与 `RunBuild` 的包集合一致；`clean --all` 扫描所有配置与包，不经过该过滤。直接调用 `Inspect` 仍保留 eager 图。`query config` 直接读取配置，不经过 `Inspect`。
+`OnBuild` 只登记目标、编译/链接属性、依赖、延迟动作（`ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate`/`t.SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`，由调度器在真正的构建中运行。没有 dry-run 模式：`vmake inspect`（未带 `--no-targets` 时）、`vmake query`、`query targets`、`deps graph|why|check` 与 `check-symbols` 会真实运行 `OnBuild`，因此在 `OnBuild` 中直接 `os.WriteFile` 或执行命令会产生真实副作用。这类场景不会物化源码（前面的依赖解析仍可能拉取远程包）：本地 SetGit 包的工作树尚未物化时其 `BuildDir()` 为空，源码已存在时是已解析的活动构建键目录，因此 `OnBuild` 不能假定 `SourceDir()` 下的源码存在。`vmake inspect --no-targets` 不执行 `OnBuild`，只解析配置和包集合。`vmake inspect`/`query`/`query targets`/`check-symbols` 与非 `--all` 的 `clean` 使用 `InspectWithOptions(... FilterDeps: true)`，在声明前按当前配置过滤依赖，因此与 `RunBuild` 的包集合一致；`clean --all` 扫描所有配置与包，不经过该过滤。直接调用 `Inspect` 仍保留 eager 图。`query config` 直接读取配置，不经过 `Inspect`。
 
 ### 版本选择
 
@@ -474,9 +468,9 @@ func (ctx *BuildContext) PackageName() string
 func (ctx *BuildContext) Exec(name string, args ...string)
 ```
 
-`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）以及已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；dry-run 期间统一返回确定性符号令牌 `$target_output(<canonical_pkg>:<target>[#<name>])`（前缀常量 `api.TargetOutputTokenPrefix`）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（自动完成 `AddDeps` + `AddInputs` + `TargetOutput`）。
+`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）以及已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；当目标产物路径尚未能解析时返回确定性的符号引用 `$target_output(<canonical_pkg>:<target>[#<name>])`，由布局/调度阶段落到真实路径（该前缀不导出给脚本）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（自动完成 `AddDeps` + `AddInputs` + `TargetOutput`）。
 
-`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 保持向后兼容：`DepOutput` 在缺失目标或不可用时返回空串，并支持同包与单输出 `TargetVoid`；`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），不支持 `pkg:*` 通配。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `SrcDir()`（SetGit 独立上游源码工作树根；原生容器内为 `.vmake_deps/<repo>/<module>/third_party/<memberDir>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回已在 `AddRequires` 直接声明的依赖包的 `SourceDir()`（如包装包自有的头文件或配置文件所在目录；引用未直接声明的依赖包会抛出 `BuildScriptError`）。dry-run 下四者均返回空串（`DepPackageDir` 仍校验直接依赖声明），`BuildSubGraph` 直接返回。
+`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 保持向后兼容：`DepOutput` 在缺失目标或不可用时返回空串，并支持同包与单输出 `TargetVoid`；`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），不支持 `pkg:*` 通配。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `ctx.SourceDir()`（SetGit 独立上游源码工作树根，统一位于 `.vmake_deps/src/<canonical-key>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回已在 `AddRequires` 直接声明的依赖包的 `SourceDir()`（如包装包自有的头文件或配置文件所在目录；引用未直接声明的依赖包会抛出 `BuildScriptError`）。声明阶段（依赖尚未构建）四者按已解析的布局返回，无法解析时返回空串（`DepPackageDir` 仍校验直接依赖声明）。
 
 ## InstallContext
 
@@ -576,7 +570,7 @@ func (t *Target) AddInputs(files ...any) *Target                         // 增�
 func (t *Target) AddOutputs(files ...any) *Target                        // TargetVoid 增量输出文件（相对路径未以 BuildDir 开头时基于 BuildDir 解析）
 func (t *Target) AddNamedOutput(name, path string) *Target               // 注册具名输出并加入 Outputs（空名或同目标重名报 BuildScriptError）
 func (t *Target) AddNamedPostLinkOutput(name, path string) *Target       // 注册具名 post-link 输出并加入 PostLinkOutputs（AddPostLinkBin/Hex 自动注册 "bin"/"hex"）
-func (t *Target) UseTargetOutput(ref string, name ...string) string      // 一步绑定 AddDeps + AddInputs + TargetOutput，返回产物绝对路径或 dry-run 令牌
+func (t *Target) UseTargetOutput(ref string, name ...string) string      // 一步绑定 AddDeps + AddInputs + TargetOutput，返回产物绝对路径或符号引用
 func (t *Target) AddActionInput(key string, value any) *Target           // 将结构化参数（string/bool/整型/浮点/[]string）纳入增量动作签名与 --explain 诊断（空键/重键/非法类型报 BuildScriptError）
 func (t *Target) SetPrebuilt(path string) *Target                        // 预编译目标，跳过编译（Windows 宿主或有后链接步骤时复制到输出路径，其余情况使用符号链接；TargetVoid 忽略；重复调用 fatal）
 
@@ -728,7 +722,7 @@ VMake 2.0 将**模块容器**（git 仓库/分发与版本单元，由 `vmake.js
 
 ScriptFS 包装的相对路径在 `pkg.SourceDir()` 已设置时以它为基准，否则以 **build.go 所在目录** 为基准（加载/发现阶段，以及本地 SetGit 源码尚未绑定到 `SourceDir` 时）。`OnBuild`/`OnInstall`/`OnClean` 回调执行期间，进程 cwd 是绑定后的 `SourceDir()`；`OnConfig` 在源码绑定前运行，cwd 是加载的 build.go 目录（registry 包为 wrapper checkout，native/local 通常与 `SourceDir()` 相同）。`TargetVoid` 的 `SetBuildFunc` 由调度器稍后调用，不经过这层 cwd 切换。远程包绑定到项目内该包唯一的工作树（`.vmake_deps/`），所有配置共享；补丁与配置会就地修改这棵树，不会写回上游。
 
-`vmake pkg link <target> <path>` 是例外：`SourceDir()` 指向本地 git 工作树，`BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/<repo>/<owner>/out/...`；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包把第三方源码放在 `.vmake_deps/<repo>/<owner>/third_party/<memberDir>/src`，`SrcDir()` 指向那里。link 会删除目标已有的物化工作树和 `state.json`，保留输出与其他包的 `third_party/`；`vmake pkg unlink` 后下一次构建重新物化。
+`vmake pkg link <target> <path>` 是例外：目标成为 `InPlace` 来源，`ctx.SourceDir()` 指向本地 git 工作树，`BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/out/<canonical-key>/<keyDir>/`；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包仍物化到 `.vmake_deps/src/<canonical-key>/src`。link 会删除目标已有的物化工作树和 `state.json`，保留输出与同级其他源码树；`vmake pkg unlink` 后下一次构建重新物化。
 
 ```go
 data, err := os.ReadFile("configs/app.conf")
@@ -1123,7 +1117,6 @@ type CopyFilter func(path string, isDir bool) bool
 ```go
 func SplitPackageRef(ref string) (repo, name string, ok bool)  // "official/zlib" -> ("official", "zlib", true)
 func HostExeName(name string) string                           // 宿主机可执行文件名（Windows 自动附加 ".exe"）
-const TargetOutputTokenPrefix = "$target_output("              // dry-run 目标产物符号令牌前缀
 ```
 
 ### 构建模式标志

@@ -94,8 +94,11 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 	if lookupBase == nil {
 		lookupBase = s.rc.cfg.GlobalValues
 	}
+	flags, _ := packageGlobalFlagsFor(s.rc, node)
 	buildCtx, err := ActivatePackage(s.rc.ctx, name, *s.source.pkgDirs[name], bound.toolchain, bound.values, ActivationOptions{
-		Mode: ActivationBuild,
+		SrcCodeDir:  s.source.srcCodeDirs[name],
+		GlobalFlags: flags,
+		Budget:      s.rc.budget,
 		Configure: func(buildCtx *api.BuildContext) {
 			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(s.rc.ctx, name, lookupBase, func(pkg string) (map[string]any, bool) {
 				binding := s.bindings[pkg]
@@ -116,7 +119,7 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 	if err != nil {
 		return nil, err
 	}
-	applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.conf.needed)
+	applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.buildCtxs)
 	targets := make(map[string]*api.Target)
 	for targetName, target := range buildCtx.GetTargets() {
 		targets[targetName] = api.SnapshotTarget(target)
@@ -147,7 +150,7 @@ func (s *declareStage) computeDepSrcDir(currentPkg, depRef string) string {
 	if node == nil || node.Pkg == nil {
 		return ""
 	}
-	return node.Pkg.SrcDir()
+	return s.source.effectiveSrcDir(pkgName)
 }
 
 func (s *declareStage) computeDepPackageDir(currentPkg, depRef string) string {

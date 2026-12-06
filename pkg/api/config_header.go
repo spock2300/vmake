@@ -212,7 +212,3 @@ func mergeMapNoOverwrite[K comparable, V any](dst, src map[K]V) {
 		}
 	}
 }
-
-func MergeImportedOptions(localOpts map[string]*Option, localVals map[string]any, pkgs []*Package) (map[string]*Option, map[string]any) {
-	return BindMergeImportedOptions(localOpts, localVals, pkgs, nil)
-}

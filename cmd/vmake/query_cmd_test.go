@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/repo"
 )
 
 func TestQueryCMakeTargetDirectories(t *testing.T) {
@@ -16,8 +17,8 @@ func TestQueryCMakeTargetDirectories(t *testing.T) {
 		setters string
 	}{
 		{"default", ""},
-		{"relative", `p.SetCMakeBuildDir("cmake objects").SetCMakeInstallDir("cmake stage")`},
-		{"absolute", `p.SetCMakeBuildDir(filepath.Join(p.SourceDir(), "cmake objects")).SetCMakeInstallDir(filepath.Join(p.SourceDir(), "cmake stage"))`},
+		{"relative", `ctx.SetCMakeBuildDir("cmake objects").SetCMakeInstallDir("cmake stage")`},
+		{"absolute", `ctx.SetCMakeBuildDir(filepath.Join(ctx.RecipeDir(), "cmake objects")).SetCMakeInstallDir(filepath.Join(ctx.RecipeDir(), "cmake stage"))`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -43,16 +44,16 @@ import (
 func Main(p *api.Package) {
     p.OnBuild(func(ctx *api.BuildContext) {
         __SETTERS__
-        include, err := filepath.Rel(p.SourceDir(), filepath.Join(p.CMakeInstallDir(), "include"))
+        include, err := filepath.Rel(ctx.RecipeDir(), filepath.Join(ctx.CMakeInstallDir(), "include"))
         if err != nil { panic(err) }
-        if !filepath.IsAbs(p.CMakeBuildDir()) || !filepath.IsAbs(p.BuildDir()) {
+        if !filepath.IsAbs(ctx.CMakeBuildDir()) || !filepath.IsAbs(ctx.BuildDir()) {
             panic("missing absolute build directory")
         }
         ctx.Target("cmake_build").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-            return os.WriteFile(filepath.Join(pkg.SourceDir(), "unexpected-build"), []byte("executed"), 0644)
+            return os.WriteFile(filepath.Join(ctx.RecipeDir(), "unexpected-build"), []byte("executed"), 0644)
         })
         ctx.Target("libc").SetKind(api.TargetStatic).AddPublicIncludes(include).
-            SetPrebuilt(filepath.Join(p.CMakeInstallDir(), "lib", "libc.a")).AddDeps("cmake_build")
+            SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib", "libc.a")).AddDeps("cmake_build")
     })
 }
 `, "__SETTERS__", test.setters))
@@ -167,10 +168,10 @@ func Main(p *api.Package) {
         p.AddVersion("1.0.0", "v1.0.0")
     })
     p.OnBuild(func(ctx *api.BuildContext) {
-        if p.BuildDir() == "" {
+        if ctx.BuildDir() == "" {
             return
         }
-        if _, err := os.ReadFile(filepath.Join(p.SourceDir(), "src", "lib.c")); err != nil {
+        if _, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "src", "lib.c")); err != nil {
             panic(err)
         }
         ctx.Target("lib").SetKind(api.TargetStatic)
@@ -241,7 +242,7 @@ func Main(p *api.Package) {
 		t.Fatalf("query targets declared targets without a source tree:\n%s", missingTargets)
 	}
 
-	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "official", "demo", "src", "demo.c"), "int demo(void) { return 0; }\n")
+	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "official", "demo", "src", "demo.c"), "int demo(void) { return 0; }\n")
 
 	inspected, stderr, code := runInspectCommandWithState(t, project, state, "inspect")
 	if code != 0 {
@@ -343,11 +344,11 @@ func TestQueryWarnsAboutMissingNeededSources(t *testing.T) {
 				t.Fatalf("%v fetched package sources: %v", test.args, err)
 			}
 
-			writeExtensionFile(t, filepath.Join(project, "lib", "src", "lib.c"), "int lib(void) { return 1; }\n")
+			src := repo.NewSourceStore(filepath.Join(project, ".vmake_deps"), "").SourceDir("//lib")
+			writeExtensionFile(t, filepath.Join(src, "lib.c"), "int lib(void) { return 1; }\n")
 			if _, err := exec.LookPath("git"); err != nil {
 				t.Skip("git not on PATH")
 			}
-			src := filepath.Join(project, "lib", "src")
 			runGitLine(t, src, "init", "-q")
 			runGitLine(t, src, "config", "user.email", "test@example.com")
 			runGitLine(t, src, "config", "user.name", "test")
@@ -393,13 +394,13 @@ func Main(p *api.Package) {
         p.AddVersion("1.0.0", "v1.0.0")
     })
     p.OnBuild(func(ctx *api.BuildContext) {
-        if p.BuildDir() == "" {
+        if ctx.BuildDir() == "" {
             return
         }
-        if _, err := os.ReadFile(filepath.Join(p.SourceDir(), "src", "lib.c")); err != nil {
+        if _, err := os.ReadFile(filepath.Join(ctx.SourceDir(), "lib.c")); err != nil {
             panic(err)
         }
-        ctx.Target("lib").SetKind(api.TargetStatic).AddFiles("src/*.c")
+        ctx.Target("lib").SetKind(api.TargetStatic).AddFiles(filepath.Join(ctx.SourceDir(), "*.c"))
     })
 }
 `)
@@ -541,95 +542,6 @@ func TestQueryToleratesTargetDeclarationFailure(t *testing.T) {
 		}
 		if strings.Contains(stderr, "Error:") {
 			t.Errorf("%v failed instead of degrading:\n%s", args, stderr)
-		}
-	}
-}
-
-func TestQueryReadOnlyWarnings(t *testing.T) {
-	project := writeQueryReadOnlyTargetsProject(t)
-	for _, args := range [][]string{{"query"}, {"query", "targets"}} {
-		state := t.TempDir()
-		stdout, stderr, code := runInspectCommandWithState(t, project, state, args...)
-		if code != 0 {
-			t.Fatalf("%v exit = %d, want 0 (stderr %q)", args, code, stderr)
-		}
-		for _, name := range []string{"lib", "tool"} {
-			if !strings.Contains(stderr, "Warning: cannot declare targets for //"+name+":") {
-				t.Fatalf("%v stderr is missing the %s per-package warning:\n%s", args, name, stderr)
-			}
-		}
-		if !strings.Contains(stdout, "//:app (binary)") {
-			t.Fatalf("%v is missing the declared root target:\n%s", args, stdout)
-		}
-		if strings.Contains(stdout, "lib (static)") || strings.Contains(stdout, "tool (static)") {
-			t.Fatalf("%v declared targets for read-only omitted packages:\n%s", args, stdout)
-		}
-		for _, name := range []string{"lib", "tool"} {
-			if _, err := os.Stat(filepath.Join(project, name, "generated.txt")); !os.IsNotExist(err) {
-				t.Fatalf("%v wrote %s/generated.txt: %v", args, name, err)
-			}
-		}
-	}
-}
-
-func writeQueryReadOnlyTargetsProject(t *testing.T) string {
-	t.Helper()
-	project := filepath.Join(t.TempDir(), "proj")
-	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib", "//tool") })
-    p.OnBuild(func(ctx *api.BuildContext) {
-        ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib", "//tool:tool")
-    })
-}
-`)
-	for _, name := range []string{"lib", "tool"} {
-		writeExtensionFile(t, filepath.Join(project, name, "build.go"), `package main
-import (
-    "os"
-    "github.com/spock2300/vmake/pkg/api"
-)
-func Main(p *api.Package) {
-    p.OnBuild(func(ctx *api.BuildContext) {
-        _ = os.WriteFile("generated.txt", []byte("generated"), 0644)
-        ctx.Target("`+name+`").SetKind(api.TargetStatic)
-    })
-}
-`)
-	}
-	return project
-}
-
-func TestQueryIgnoresBlockedWritesOutsideTargetDeclaration(t *testing.T) {
-	project := filepath.Join(t.TempDir(), "proj")
-	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
-import (
-    "os"
-    "github.com/spock2300/vmake/pkg/api"
-)
-func Main(p *api.Package) {
-    p.OnConfig(func(ctx *api.ConfigContext) {
-        _ = os.WriteFile("config-generated.txt", []byte("config"), 0644)
-    })
-    p.OnBuild(func(ctx *api.BuildContext) {
-        ctx.Target("app").SetKind(api.TargetBinary)
-    })
-}
-`)
-	for _, args := range [][]string{{"query"}, {"query", "targets"}} {
-		stdout, stderr, code := runInspectCommandWithState(t, project, t.TempDir(), args...)
-		if code != 0 {
-			t.Fatalf("%v exit = %d, want 0 (stderr %q)", args, code, stderr)
-		}
-		if !strings.Contains(stdout, "app (binary)") {
-			t.Fatalf("%v is missing the declared target:\n%s", args, stdout)
-		}
-		if strings.Contains(stderr, "cannot declare targets") {
-			t.Fatalf("%v attributed a resolution-time blocked write to a package declaration:\n%s", args, stderr)
-		}
-		if _, err := os.Stat(filepath.Join(project, "config-generated.txt")); !os.IsNotExist(err) {
-			t.Fatalf("%v wrote config-generated.txt: %v", args, err)
 		}
 	}
 }

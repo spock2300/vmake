@@ -77,7 +77,7 @@ In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`)
 - **Value precedence**: owner's entry override → `OnConfigureDeps`-derived default → declared default → global fallback (not a value derived inside the owner's `SetOnApply`/`OnBuild`).
 - A package-qualified read of a global option (e.g. `"//firmware:chip"`) includes the owner's `entries.<pkg>.options` override and can differ from a bare-name read. `target_os`/`target_triple` resolve even when no package declares them.
 - Unknown packages/options, type mismatches, and malformed references are build errors.
-- A composite condition is not a single option: read every participating option or publish a derived value from the owner. Do not infer options from `p.GlobalCFlags()` or generated `-D` flags.
+- A composite condition is not a single option: read every participating option or publish a derived value from the owner. Do not infer options from `ctx.GlobalCFlags()` or generated `-D` flags.
 
 ## Default Build Flags
 

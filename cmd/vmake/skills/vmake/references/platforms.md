@@ -35,7 +35,7 @@ for resolution order and [dirs.md](dirs.md) for storage paths.
   an ARM build does not need a native MinGW C compiler. MSVC is out of scope.
 - On Windows, the CMake helpers default to Ninja when no generator is passed,
   `CMAKE_GENERATOR` is unset, and the arguments do not contain `--preset` (a
-  preset carries its own generator). `p.Make()`, Kconfig preset generation, and the
+  preset carries its own generator). `ctx.Make()`, Kconfig preset generation, and the
   default `menuconfig` use the selected toolchain's make program; an explicitly
   configured `make` is validated.
 

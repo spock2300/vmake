@@ -121,8 +121,8 @@ func Main(p *api.Package) {
     p.OnBuild(func(ctx *api.BuildContext) {
         label := ctx.String("label")
         ctx.Target("record").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-            if err := os.WriteFile(filepath.Join(pkg.BuildDir(), "artifact"), []byte(label), 0644); err != nil { return err }
-            return os.WriteFile(filepath.Join(pkg.SourceDir(), "last-build"), []byte(pkg.BuildDir()), 0644)
+            if err := os.WriteFile(filepath.Join(ctx.BuildDir(), "artifact"), []byte(label), 0644); err != nil { return err }
+            return os.WriteFile(filepath.Join(ctx.RecipeDir(), "last-build"), []byte(ctx.BuildDir()), 0644)
         })
     })
 }
@@ -340,7 +340,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ui := ctx.String("ui")
 		ctx.Target("fw").SetKind(api.TargetVoid).AddDeps("//board:board").SetBuildFunc(func(pkg *api.Package) error {
-			return os.WriteFile(filepath.Join(pkg.SourceDir(), "..", "built-entry"), []byte("firmware:"+ui), 0644)
+			return os.WriteFile(filepath.Join(ctx.RecipeDir(), "..", "built-entry"), []byte("firmware:"+ui), 0644)
 		})
 	})
 }
@@ -370,7 +370,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		suite := ctx.String("suite")
 		ctx.Target("fw").SetKind(api.TargetVoid).AddDeps("//board:board").SetBuildFunc(func(pkg *api.Package) error {
-			return os.WriteFile(filepath.Join(pkg.SourceDir(), "..", "..", "built-entry"), []byte("target-app:"+suite), 0644)
+			return os.WriteFile(filepath.Join(ctx.RecipeDir(), "..", "..", "built-entry"), []byte("target-app:"+suite), 0644)
 		})
 	})
 }
@@ -613,8 +613,8 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("gen").
 			SetKind(api.TargetVoid).
-			AddNamedOutput("a", p.BuildPath("a.txt")).
-			AddNamedOutput("b", p.BuildPath("b.txt"))
+			AddNamedOutput("a", ctx.BuildPath("a.txt")).
+			AddNamedOutput("b", ctx.BuildPath("b.txt"))
 	})
 }
 `,

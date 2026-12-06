@@ -11,7 +11,7 @@ func TestConfirmCacheRemovalRejectsNonTTY(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if ok, err := confirmCacheRemoval("https://example.invalid/repo", f); ok || err == nil {
+	if ok, err := testApp(t).confirmCacheRemoval("https://example.invalid/repo", f); ok || err == nil {
 		t.Fatalf("non-TTY confirmation = %v, %v; want false, error", ok, err)
 	}
 }

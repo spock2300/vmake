@@ -11,25 +11,35 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-var toolchainCmd = &cobra.Command{
-	Use:   "toolchain",
-	Short: "Show toolchain information",
-	Long:  `Show information about the built-in fallback system toolchain.`,
+func (app *cliApp) newToolchainCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "toolchain",
+		Short: "Show toolchain information",
+		Long:  `Show information about the built-in fallback system toolchain.`,
+	}
+	show := app.newToolchainShowCmd()
+	show.ValidArgsFunction = completeToolchain
+	cmd.AddCommand(app.newToolchainListCmd(), show)
+	return cmd
 }
 
-var toolchainListCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List available toolchains",
-	Long:  `Show all available toolchains (built-in and registered by plugins).`,
-	Run:   runToolchainList,
+func (app *cliApp) newToolchainListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List available toolchains",
+		Long:  `Show all available toolchains (built-in and registered by plugins).`,
+		Run:   runToolchainList,
+	}
 }
 
-var toolchainShowCmd = &cobra.Command{
-	Use:   "show [name]",
-	Short: "Show toolchain details",
-	Long: `Display detailed information about a specific toolchain.
+func (app *cliApp) newToolchainShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show [name]",
+		Short: "Show toolchain details",
+		Long: `Display detailed information about a specific toolchain.
 If no name is provided, shows the built-in fallback toolchain (host).`,
-	Run: runToolchainShow,
+		Run: runToolchainShow,
+	}
 }
 
 func runToolchainList(cmd *cobra.Command, args []string) {

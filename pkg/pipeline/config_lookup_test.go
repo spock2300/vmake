@@ -17,7 +17,6 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	ownerOpts := map[string]*api.Option{
 		"feature": ownerAccessor.Option("feature").SetDefault(true),
 	}
-	owner.Pkg.SetOptions(ownerOpts)
 
 	reader := localNode("//reader")
 	reader.Pkg.OnBuild(func(ctx *api.BuildContext) {
@@ -64,7 +63,6 @@ func TestConfigLookupUsesBoundValuesAndReportsMissing(t *testing.T) {
 	ownerOpts := map[string]*api.Option{
 		"feature": ownerAccessor.Option("feature").SetDefault(true),
 	}
-	owner.Pkg.SetOptions(ownerOpts)
 
 	ctx := &RuntimeContext{
 		Config: emptyConfig(),
@@ -459,7 +457,6 @@ func TestConfigLookupHidesInternalOptionsInErrorHintAcrossContainers(t *testing.
 		"public_opt": extAccessor.Option("public_opt").SetDefault(true),
 		"secret_opt": extAccessor.Option("secret_opt").SetDefault(false).SetInternal(true),
 	}
-	ext.Pkg.SetOptions(extOpts)
 
 	ctx := &RuntimeContext{
 		Config: emptyConfig(),

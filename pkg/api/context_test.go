@@ -45,19 +45,6 @@ func TestBuildContextSyncConfigDefinesCombined(t *testing.T) {
 	}
 }
 
-func TestBuildContextDepOutputDryRun(t *testing.T) {
-	ctx := NewBuildContext("app", nil).SetDryRun(true)
-	BindSetDepOutputFunc(ctx, func(ref string) string {
-		return "should-not-call"
-	})
-	if got := ctx.DepOutput("any:thing"); got != "" {
-		t.Errorf("DepOutput dry-run = %q, want empty", got)
-	}
-	if got := ctx.DepBuildDir("any:thing"); got != "" {
-		t.Errorf("DepBuildDir dry-run = %q, want empty", got)
-	}
-}
-
 func TestBuildContextDepBuildDir(t *testing.T) {
 	ctx := NewBuildContext("app", nil)
 	BindSetDepOutputFunc(ctx, func(ref string) string {
@@ -70,8 +57,8 @@ func TestBuildContextDepBuildDir(t *testing.T) {
 }
 
 func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
-	if TargetOutputTokenPrefix != "$target_output(" {
-		t.Fatalf("TargetOutputTokenPrefix = %q, want $target_output(", TargetOutputTokenPrefix)
+	if BindTargetOutputTokenPrefix() != "$target_output(" {
+		t.Fatalf("target output token prefix = %q, want $target_output(", BindTargetOutputTokenPrefix())
 	}
 
 	ctx := NewBuildContext("//app", nil)
@@ -140,8 +127,8 @@ func TestBuildContextSetProvidedLinkerScriptDelegates(t *testing.T) {
 	pkg := NewPackage()
 	ctx := BindSetPackage(NewBuildContext("chip", nil), pkg)
 	ctx.SetProvidedLinkerScript("linker/flash.ld")
-	if pkg.ProvidedLinkerScript() != "linker/flash.ld" {
-		t.Errorf("ProvidedLinkerScript = %q, want linker/flash.ld", pkg.ProvidedLinkerScript())
+	if BindBuildContextProvidedLinkerScript(ctx) != "linker/flash.ld" {
+		t.Errorf("ProvidedLinkerScript = %q, want linker/flash.ld", BindBuildContextProvidedLinkerScript(ctx))
 	}
 }
 
@@ -170,19 +157,20 @@ func TestConfigContextSetDefaultVisibilityHidden(t *testing.T) {
 	pkg := NewPackage()
 	dep := NewPackage()
 	ctx := NewConfigContextWithPackage("app", pkg)
+	depCtx := NewConfigContextWithPackage("dep", dep)
 	BindSetGlobalCFlagsFunc(ctx, func(f ...string) { cflags = append(cflags, f...) })
 	BindSetGlobalCxxFlagsFunc(ctx, func(f ...string) { cxxflags = append(cxxflags, f...) })
 
 	if ctx.SetDefaultVisibilityHidden().SetDefaultVisibilityHidden() != ctx {
 		t.Fatal("visibility setter did not return the context")
 	}
-	if !pkg.DefaultVisibilityHidden() || dep.DefaultVisibilityHidden() {
+	if !BindConfigContextDefaultVisibilityHidden(ctx) || BindConfigContextDefaultVisibilityHidden(depCtx) {
 		t.Fatal("visibility must be enabled only on the declaring package")
 	}
 	if len(cflags) != 0 || len(cxxflags) != 0 {
 		t.Fatalf("package visibility leaked into global flags: C=%v CXX=%v", cflags, cxxflags)
 	}
-	c, cxx := pkg.VisibilityFlags()
+	c, cxx := BindVisibilityFlags(BindConfigContextDefaultVisibilityHidden(ctx))
 	if !reflect.DeepEqual(c, []string{"-fvisibility=hidden"}) {
 		t.Errorf("cflags = %v", c)
 	}
@@ -190,12 +178,12 @@ func TestConfigContextSetDefaultVisibilityHidden(t *testing.T) {
 	if !reflect.DeepEqual(cxx, want) {
 		t.Errorf("cxxflags = %v, want %v", cxx, want)
 	}
-	if c, cxx := dep.VisibilityFlags(); len(c) != 0 || len(cxx) != 0 {
+	if c, cxx := BindVisibilityFlags(BindConfigContextDefaultVisibilityHidden(depCtx)); len(c) != 0 || len(cxx) != 0 {
 		t.Fatalf("undeclared dependency has visibility flags: %v %v", c, cxx)
 	}
 	c[0] = "changed"
 	cxx[0] = "changed"
-	c, cxx = pkg.VisibilityFlags()
+	c, cxx = BindVisibilityFlags(BindConfigContextDefaultVisibilityHidden(ctx))
 	if c[0] != "-fvisibility=hidden" || cxx[0] != "-fvisibility=hidden" {
 		t.Fatal("visibility getter exposes mutable package state")
 	}
@@ -222,8 +210,8 @@ func TestConfigContextKConfigDelegatesToPackage(t *testing.T) {
 	if entry.Name() != "linux" {
 		t.Errorf("name = %q", entry.Name())
 	}
-	if len(pkg.KConfigEntries()) != 1 {
-		t.Errorf("pkg should have 1 kconfig entry, got %d", len(pkg.KConfigEntries()))
+	if len(BindConfigContextKConfigEntries(ctx)) != 1 {
+		t.Errorf("ctx should have 1 kconfig entry, got %d", len(BindConfigContextKConfigEntries(ctx)))
 	}
 }
 
@@ -231,8 +219,8 @@ func TestConfigContextSetProvidedLinkerScriptDelegates(t *testing.T) {
 	pkg := NewPackage()
 	ctx := NewConfigContextWithPackage("app", pkg)
 	ctx.SetProvidedLinkerScript("linker.ld")
-	if pkg.ProvidedLinkerScript() != "linker.ld" {
-		t.Errorf("ProvidedLinkerScript = %q", pkg.ProvidedLinkerScript())
+	if BindConfigContextProvidedLinkerScript(ctx) != "linker.ld" {
+		t.Errorf("ProvidedLinkerScript = %q", BindConfigContextProvidedLinkerScript(ctx))
 	}
 }
 

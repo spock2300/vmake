@@ -127,11 +127,12 @@ func TestMergeImportedOptionsLocalWins(t *testing.T) {
 	localOpts := map[string]*Option{"shared": localOpt}
 	localVals := map[string]any{"shared": "local-value", "only-local": "L"}
 
-	dep := NewPackage()
-	dep.options = map[string]*Option{"shared": importedOpt, "only-imported": onlyImported}
-	dep.cfgVals = map[string]any{"shared": "imported-value", "only-imported": "I"}
-
-	mergedOpts, mergedVals := MergeImportedOptions(localOpts, localVals, []*Package{dep})
+	mergedOpts, mergedVals := BindMergeImportedOptionSets(localOpts, localVals, []BindImportedOptionSet{
+		{
+			Options: map[string]*Option{"shared": importedOpt, "only-imported": onlyImported},
+			Values:  map[string]any{"shared": "imported-value", "only-imported": "I"},
+		},
+	})
 
 	if mergedOpts["shared"] != localOpt {
 		t.Error("local option should win on collision")

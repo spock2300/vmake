@@ -27,7 +27,6 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 	}
 
 	t.Logf("package name: %s", api.BindPackageName(pkg))
-	t.Logf("options: %d", len(api.BindOptions(&pkg.ConfigAccessor)))
 	t.Logf("requireFuncs: %d", len(api.BindPackageGetRequireFuncs(pkg)))
 
 	buildCtx := api.NewBuildContext("01_simple_c", nil)
@@ -113,7 +112,6 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg.SetDirs(api.PkgDirs{SourceDir: workspace})
 	api.BindPackageExecBuildFuncs(pkg, workspace, func(fn api.BuildFunc) { fn(api.NewBuildContext("native/sample", nil)) })
 	if _, err := os.Stat(filepath.Join(seed, "generated.txt")); !os.IsNotExist(err) {
 		t.Fatalf("runtime write reached source seed: %v", err)

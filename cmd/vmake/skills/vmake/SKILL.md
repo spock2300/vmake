@@ -15,7 +15,7 @@ Five rules prevent the expensive misunderstandings:
 2. **Flag order is private target → build axes → global → public.** Build mode is three independent built-in global options — `optimization` (`0`–`3`, `s`), `debug_info` (`on`/`off`), and `assertions` (`on`/`off` → `NDEBUG`) — with no `mode` preset and no `--mode` flag. Global flags are buffered per package and applied only to packages surviving `FilterDeps`. See [references/options-and-flags.md](references/options-and-flags.md).
 3. **Only some changes rotate the BuildKey.** Global flags (including `SetDefaultVisibilityHidden`), mode axes, toolchain, package options, local `SetGit` commit, active `pkg link` path, and remote version/commit/patch rotate `BuildDir()`. Target flags/defines/files are action signatures and rebuild in place; normal `build.go` edits do not need `vmake distclean`. `install/` keeps old artifacts until `vmake build -i`. See [references/dirs.md](references/dirs.md).
 4. **`-g` is host-side data.** DWARF grows the ELF, not the flashed image; source-level debugging needs `-g`, and a `.map` file holds addresses only (no lines or variables). Rebuilt images still differ if embedded `__FILE__` paths change.
-5. **Model the project as a dependency graph and extend through hooks.** VMake executes a two-level DAG — package graph (`AddRequires` / `OnRequire`) then target DAG (`AddDeps` / `UseRequires` / `UseTargetOutput`). Place every custom step in its matching lifecycle or declarative hook so VMake orders, caches, and dry-runs it instead of wrapping builds in external shell scripts or imperative `OnBuild` glue.
+5. **Model the project as a dependency graph and extend through hooks.** VMake executes a two-level DAG — package graph (`AddRequires` / `OnRequire`) then target DAG (`AddDeps` / `UseRequires` / `UseTargetOutput`). Place every custom step in its matching lifecycle or declarative hook so VMake orders and caches it instead of wrapping builds in external shell scripts or imperative `OnBuild` glue.
 
 ## Lifecycle & Dependency-Graph Model
 
@@ -66,7 +66,7 @@ vmake rebuild                          # Clean + build
 vmake test                             # Build & run native test targets (cross: vmake build --tests)
 vmake config --set //:opt=val          # Set option override ([pkg:]opt=val); --unset to revert
 vmake config check --all               # Validate all tracked profiles under configs/
-vmake inspect                          # Dry-run JSON project model (--no-targets skips OnBuild)
+vmake inspect                          # JSON project model (--no-targets skips OnBuild)
 vmake query targets                    # Declared targets without building (vmake query = tree)
 vmake deps status                      # Dependency versions, pins, working trees, cache state
 vmake deps check                       # Audit cycles, internal/ visibility, and header boundaries
@@ -78,7 +78,7 @@ vmake toolchain show <name>            # Show resolved absolute compiler/binutil
 ```
 
 - **Reports**: `build`/`rebuild` write `build/vmake-build.json` and `test` writes `build/vmake-test.json` (schemaVersion 2: status, diagnostics, target timings, test results, SHA-256 installed artifacts); `clean`/`distclean`/`pkg clean` remove both. See [references/build-result.md](references/build-result.md).
-- **Inspection & Dry-Run**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` evaluate `OnBuild` in dry-run with read-only `scriptfs` (`p.DryRun() == true`); `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
+- **Inspection**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` declare targets by running `OnBuild`, so `OnBuild` must stay pure — declare targets/actions, never write files or run commands there (use `SetBuildFunc`). `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
 - **Stale Skill**: If a command fails with an unknown flag or subcommand, run `vmake version` and `vmake skill install`. Full CLI reference: [references/cli.md](references/cli.md).
 
 ## Directory Layout
@@ -97,13 +97,13 @@ myproject/
 ## Core Invariants
 
 - **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). There is **no package/target filter flag** (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). `SetRoot(true)` was removed in VMake 2.0.
-- **Toolchain Resolution Order**: (1) `entries.<pkg>.options.toolchain` → (2) `--toolchain <name>` → (3) project `toolchain` option → (4) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (5) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `p.Env()["CC"]` is the resolved absolute path.
+- **Toolchain Resolution Order**: (1) `entries.<pkg>.options.toolchain` → (2) `--toolchain <name>` → (3) project `toolchain` option → (4) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (5) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `ctx.Env()["CC"]` is the resolved absolute path.
 - **High-Frequency Script Pitfalls**:
   - Pass `[]string` directly to `...any` setters (`t.AddCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
   - Use `ctx.When`/`WhenNot`/`WhenAny`/`If`/`Select` in `OnRequire`; direct `ctx.Bool`/`String`/`Int` reads fail in discovery.
   - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every package's `BuildDir`).
-  - Declare options only in `OnConfig`; in `OnBuild`, prefer `p.WriteBuildFile`/`p.GenerateFile`/`p.Generate` + `p.BuildPath` over raw `os.WriteFile` (or guard on `!p.DryRun()`).
-  - For in-source Makefiles, pass `p.Make("-C", filepath.ToSlash(p.SrcDir()), ...)`.
+  - Declare options only in `OnConfig`; in `OnBuild`, use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` instead of `os.WriteFile`, and put real commands in `SetBuildFunc`.
+  - For in-source Makefiles, pass `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), ...)`.
   - While `pkg link` is active, edit and run `vmake build` directly — no commit, tag, version bump, or `deps update` is needed. Put version pins in `.vmake/project.json` via `vmake deps pin`, never in `configs/*.json`.
 
 ## Task Routing (References & Examples)
@@ -115,10 +115,10 @@ Read the matching reference before acting on that area:
 | Package containers, `vmake.json`, `OnRequire`, `vmake.lock` v2, `pkg link`, `internal/` & header boundaries, repo/ext trust | [references/containers-and-deps.md](references/containers-and-deps.md) | [examples/multi-package.md](examples/multi-package.md), [examples/third-party.md](examples/third-party.md) |
 | Options, `configs/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes & default flags | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
 | Target kinds, `AddPublic*`, incremental `TargetVoid`, `UseTargetOutput`, host packages, CMake/prebuilt, symbols, RTOS/KConfig, `OnInstall`/`OnClean`, `script.module` | [references/advanced-build.md](references/advanced-build.md) | [examples/embedded-firmware.md](examples/embedded-firmware.md), [examples/lifecycle-hooks.md](examples/lifecycle-hooks.md), [examples/subbuild.md](examples/subbuild.md), [examples/symbol-management.md](examples/symbol-management.md) |
-| Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `p.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
+| Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |
-| `SourceDir` vs `SrcDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
-| `vmake inspect` / `query` JSON schema, diagnostics, read-only dry-run | [references/inspect.md](references/inspect.md) | — |
+| `RecipeDir` vs `SourceDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
+| `vmake inspect` / `query` JSON schema, diagnostics, declaration semantics | [references/inspect.md](references/inspect.md) | — |
 | `build/vmake-build.json` & `vmake-test.json` schema and error diagnostics | [references/build-result.md](references/build-result.md) | — |
 | Complete `pkg/api` signatures and methods | [references/api.md](references/api.md) | [examples/complete.md](examples/complete.md) |
 | Full CLI commands and flags | [references/cli.md](references/cli.md) | — |

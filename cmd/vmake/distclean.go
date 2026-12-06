@@ -13,10 +13,11 @@ import (
 
 var distCleanPurgeSources bool
 
-var distCleanCmd = &cobra.Command{
-	Use:   "distclean",
-	Short: "Deep clean all build artifacts",
-	Long: `Remove all build outputs, the install directory, and the build report.
+func (app *cliApp) newDistCleanCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "distclean",
+		Short: "Deep clean all build artifacts",
+		Long: `Remove all build outputs, the install directory, and the build report.
 
 This is equivalent to 'vmake clean --all' plus:
   - build/compile_commands.json
@@ -26,14 +27,17 @@ Downloaded package sources under .vmake_deps/ are kept so the next build
 reuses the existing working trees without re-downloading. Pass
 --purge-sources to remove them too; use 'vmake pkg clean <repo/name> -a'
 to purge individual packages.`,
-	Args: cobra.NoArgs,
-	Run:  runDistClean,
+		Args: cobra.NoArgs,
+		Run:  app.runDistClean,
+	}
+	cmd.Flags().BoolVar(&distCleanPurgeSources, "purge-sources", false, "also remove downloaded package sources under .vmake_deps")
+	return cmd
 }
 
-func runDistClean(cmd *cobra.Command, args []string) {
-	commandStorageLocks()
+func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
+	app.commandStorageLocks()
 	fatalErr(buildreport.InvalidateReports(findProjectDir()))
-	ctx, ok := openProjectBestEffort(projectOptions{softGitignore: true})
+	ctx, ok := app.openProjectBestEffort(projectOptions{softGitignore: true})
 	defer closeProject(ctx)
 	if ok {
 		vlog.Info("")

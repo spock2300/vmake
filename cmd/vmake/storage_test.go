@@ -26,7 +26,7 @@ func TestRequiresExclusiveStorage(t *testing.T) {
 		{[]string{"pkg", "clean", "official/zlib"}, true},
 	}
 	for _, tc := range cases {
-		cmd, _, err := RootCmd.Find(tc.args)
+		cmd, _, err := testApp(t).root.Find(tc.args)
 		if err != nil {
 			t.Fatalf("find %v: %v", tc.args, err)
 		}

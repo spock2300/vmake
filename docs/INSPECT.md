@@ -4,13 +4,12 @@
 stdout. It is the machine-readable counterpart of `vmake query`: it performs
 resolution and `OnConfig`/`OnBuild` declaration only, so it never compiles,
 links, installs, or writes `build/`, `install/`, or `configs/*.json` itself.
-With `--no-targets`, dry-run `OnBuild` target declaration is skipped entirely,
+With `--no-targets`, `OnBuild` target declaration is skipped entirely,
 so the package, option, graph, source-presence and directory model is available
 without executing build callbacks.
-Dry-run `OnBuild` callbacks run under a read-only interpreted-script file API
-(see [Read-only dry-run](#read-only-dry-run)), so wrapped file writes fail
-instead of touching the project; APIs outside the wrapped set remain a script's
-responsibility. It also reports needed packages whose source tree is not on disk
+`OnBuild` callbacks run for real, so they must stay pure: declare targets and
+deferred actions instead of writing files or running commands; a callback that
+writes or executes has those effects. It also reports needed packages whose source tree is not on disk
 yet, without fetching or materializing them, and the install plan declared by
 `OnBuild` (extra `AddInstalls` entries and predicted prefix-relative target
 paths) without reading or creating `install/`. The model is a declaration-time
@@ -69,9 +68,10 @@ produce a `VMAKE_E_OPTION` diagnostic and exit status 1.
 
 ## `--no-targets`
 
-`--no-targets` skips dry-run `OnBuild` target declaration for every package.
+`--no-targets` skips `OnBuild` target declaration for every package.
 `data.packages[].targets` is omitted, and no `VMAKE_W_TARGET_DECLARE`
-diagnostics are produced. Source-presence warnings, package metadata, options,
+diagnostics are produced. `vmake check-symbols` shares the declaration step but
+treats a declaration failure as fatal. Source-presence warnings, package metadata, options,
 the dependency graph, build directories and report presence are still reported.
 This mode does not execute `OnBuild` at all and is intended for machine consumers
 that only need the package/dependency model.
@@ -80,7 +80,7 @@ that only need the package/dependency model.
 
 Buildscript `fmt.Println`/`os.Stdout` writes cannot corrupt the JSON document.
 For the whole resolution and target-declaration phase (`Require`, `Configure`,
-inspection, and dry-run `OnBuild`), `inspect` points `os.Stdout` at the null
+inspection, and `OnBuild` declaration), `inspect` points `os.Stdout` at the null
 device and restores the real stdout before writing the envelope or warnings. The
 same restoration applies to error paths, so a failing run still emits exactly
 one JSON document followed by the one-line `Error:` on stderr. Buildscript
@@ -88,42 +88,6 @@ stdout is discarded, not forwarded. Stderr is temporarily suppressed while
 `Require`/`Configure` run (so interpreter panic traces cannot corrupt the human
 error line) and is then restored for the documented `Warning:`/`Error:` lines;
 it is not a general buildscript log for `inspect`.
-
-## Read-only dry-run
-
-Inspect enables a process-wide read-only mode for interpreted-script file IO
-before it starts resolution and restores it with a deferred reset on every
-return path. While the mode is enabled, these wrapped `os` symbols fail without
-touching the filesystem, returning
-
-```
-read-only inspection: interpreted script write to <resolved absolute path> is not allowed
-```
-
-- `WriteFile`, `Create`, `CreateTemp`, `MkdirTemp`, `Mkdir`, `MkdirAll`, `Remove`, `RemoveAll`, `Symlink`;
-- `Rename`, whose error names both the old and the new path;
-- `OpenFile` when the flags contain any of `O_WRONLY`, `O_RDWR`, `O_CREATE`,
-  `O_TRUNC`, `O_APPEND`. `O_RDONLY` opens still work.
-
-Reads, `Stat`/`Lstat`, `ReadDir`, and `Walk`/`WalkDir` continue to work. Writes
-performed by vmake itself (locks, plugin state, or the JSON document) do not go
-through the script API and are unaffected. Existing files are not truncated,
-renamed, or deleted by a rejected call, so an inspect run after a build leaves
-build-generated files in place.
-
-A dry-run callback that attempts a wrapped write fails its package's target
-declaration: the package's targets are omitted and one
-`VMAKE_W_TARGET_DECLARE` warning carries the read-only message (see below).
-This happens even when the callback ignores the returned error and continues;
-inspect records the attempt and turns it into a declaration failure, so an
-optimistic `_ = os.WriteFile(...)` in `OnBuild` cannot silently appear to
-succeed. Prefer declarative `WriteBuildFile`, `GenerateFile`, `Generate`, and
-`BuildPath` in `OnBuild` (they defer file creation to scheduler execution), or
-guard procedural writes on `p.DryRun()`. Any package whose target declaration
-fails is omitted and warned, whatever the cause. This guard covers the wrapped
-symbols only: a script that reaches unwrapped stdlib APIs or a subprocess is not
-sandboxed. Normal `build`/`rebuild` never enables the mode, so scripts that
-generate files in a real build are unaffected.
 
 ## Envelope
 
@@ -175,12 +139,11 @@ and one warning is appended:
 
 Target declaration is skipped when a needed package's source tree is missing
 (see `VMAKE_W_SOURCE_MISSING` below): the package's targets are omitted and no
-`VMAKE_W_TARGET_DECLARE` warning is produced, because a dry-run `OnBuild`
-failure in that state reflects the absent tree, not a broken callback. Only the
-source-missing warning is reported for such a package. A declaration warning
-that mentions `read-only inspection: interpreted script write to ... is not
-allowed` means the callback tried to write a file while inspect held the
-read-only guard; the file was not created or removed.
+`VMAKE_W_TARGET_DECLARE` warning is produced, because an `OnBuild` failure in
+that state reflects the absent tree, not a broken callback. Only the
+source-missing warning is reported for such a package. `OnBuild` runs for real
+during inspection, so it must stay pure: declare targets and deferred actions
+instead of writing files or running commands.
 
 A needed package whose expected source tree is missing or empty gets one
 warning. Inspect checks the tree without running git, touching the network,
@@ -207,7 +170,7 @@ stderr.
 The same non-fetching check backs `vmake query` and `vmake query targets`: each
 prints one `Warning: ...` line per missing needed package to stderr, keeps the
 tree or target list unchanged on stdout, exits 0, and does not fetch. Query also
-skips dry-run target declaration for packages whose source tree is missing, so
+skips target declaration for packages whose source tree is missing, so
 they keep their untargeted tree label (or are omitted from `query targets`)
 instead of surfacing an `OnBuild` panic caused only by the absent tree. For
 packages whose source is present, a target-declaration failure does not abort
@@ -325,14 +288,14 @@ flag arrays keep the order the buildscript declared.
 | `linkerScript` | string? | Declared linker script path (`SetLinkerScript`); omitted when empty |
 | `keepGlobalSymbols` | string? | Symbols preserved by `AddKeepGlobalSymbols`; omitted when empty |
 | `deps` | array? | Declared target dependencies (`pkg:target` or `:target`) |
-| `inputs`, `outputs` | array? | Declared action inputs (including `$target_output(...)` dry-run tokens from `UseTargetOutput`) and outputs |
+| `inputs`, `outputs` | array? | Declared action inputs (including symbolic `$target_output(...)` references from `UseTargetOutput`) and outputs |
 | `namedOutputs` | object? | Declared logical output names mapped to paths (from `AddNamedOutput`, `AddNamedPostLinkOutput`, and auto-registered `"bin"`/`"hex"` from `AddPostLinkBin`/`AddPostLinkHex`); omitted when empty |
 | `actionInputs` | object? | Declared structured action parameters from `AddActionInput`; omitted when empty |
 | `postLinkOutputs` | array? | Declared post-link output patterns |
 | `output` | string? | Artifact name from `api.TargetFilename(kind, name, target_os)`; empty and omitted for `void` |
 | `installDir` | string? | Per-target install subdirectory override |
 | `noInstall` | bool? | True when the target opts out of installation (including `void` and host-package targets unless `SetInstall(true)` is called) |
-| `installs` | array? | Package-level `AddInstalls` entries `{source, dest}` declared by the dry-run `OnBuild`; omitted when none |
+| `installs` | array? | Package-level `AddInstalls` entries `{source, dest}` declared by `OnBuild`; omitted when none |
 | `installPath` | string? | Predicted prefix-relative, slash-separated install path (`bin/app`, `lib/libfoo.a`); omitted for `void`, `object`, `noInstall`, and test targets |
 | `installPaths` | array? | Predicted prefix-relative install paths for `TargetVoid` targets that opted into installation via `SetInstall(true)`; omitted otherwise |
 
@@ -351,7 +314,7 @@ It is relative to the install prefix; `--prefix` and package
 Targets are listed only for needed packages; a package pruned by `FilterDeps`
 has no `targets`, even though it remains in `packages` and the graph. A needed
 package whose source tree is missing also has no `targets`: inspect does not run
-its dry-run `OnBuild` declaration, and the only warning is
+its `OnBuild` declaration, and the only warning is
 `VMAKE_W_SOURCE_MISSING`. With `--no-targets`, no package has `targets`, and no
 target-declaration warning is produced. Inspect does not build or install, so
 `output`, `installDir`, and `installPath` are predictions, not evidence that an
@@ -376,9 +339,8 @@ follow Go's `encoding/json` ordering. Consecutive runs are byte-identical.
 | `Require`/`Configure`/inspection failure | `status: "error"`, no `data` | 1 | one `Error: ...` line |
 | Invalid `--set` | `status: "error"`, `code: VMAKE_E_OPTION` | 1 | one `Error: ...` line |
 
-Warnings cover target-declaration failures (`VMAKE_W_TARGET_DECLARE`, including
-a dry-run write rejected by the read-only guard) and missing source trees
-(`VMAKE_W_SOURCE_MISSING`). Buildscript stdout is always discarded, including on
+Warnings cover target-declaration failures (`VMAKE_W_TARGET_DECLARE`) and
+missing source trees (`VMAKE_W_SOURCE_MISSING`). Buildscript stdout is always discarded, including on
 failure; stdout contains one JSON document in every row.
 
 ## Side effects
@@ -393,13 +355,11 @@ materialization and ignore lock/project pins and version constraints.
 `inspect` does not read or create `install/`
 and does not resolve the install prefix: `installPrefix` and `installManifest`
 are the expected default paths, while `installs` and `installPath` come from
-dry-run `OnBuild` declarations. Inspect stats `build/compile_commands.json`,
+`OnBuild` declarations. Inspect stats `build/compile_commands.json`,
 `build/vmake-build.json`, and `build/vmake-test.json` to report their presence.
 It never writes, updates, or deletes the compile database, reports, or sources
 through vmake's own file operations, and it does not inspect action records or
-outputs. During resolution and dry-run declaration it also rejects
-interpreted-script writes through the wrapped `os` APIs described in
-[Read-only dry-run](#read-only-dry-run); a rejected call does not create,
-truncate, rename, or delete anything. It also does not modify the active
-configuration. The lock/state files it may create under `.vmake/` are the same
+outputs. `OnBuild` runs for real during target declaration, so a script that
+writes files or runs commands there has those effects; keep `OnBuild`
+declarative. It does not modify the active configuration. The lock/state files it may create under `.vmake/` are the same
 ones every read-only command creates.

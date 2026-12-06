@@ -30,7 +30,7 @@ func TestNewRuntimeContextPreservesParams(t *testing.T) {
 		IgnoreLock:        true,
 		Paths:             paths,
 		ToolchainOverride: "gcc",
-		TrustChecker:      remoteScriptTrustChecker,
+		TrustChecker:      testApp(t).remoteScriptTrustChecker,
 	}
 	ctx := newRuntimeContext(params, nil)
 	if ctx.WorkDir != "/work" || ctx.ConfigPath != "/project/configs/default.json" || ctx.ConfigDigest != "digest" {
@@ -72,11 +72,12 @@ func TestLoadResolveParams(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+	app := testApp(t)
 	oldToolchain := toolchainFlag
 	toolchainFlag = "gcc"
 	t.Cleanup(func() { toolchainFlag = oldToolchain })
 
-	params, err := loadResolveParamsAt(findProjectDir(), true, false, false, "")
+	params, err := app.loadResolveParamsAt(findProjectDir(), true, false, false, "")
 	if err != nil {
 		t.Fatalf("loadResolveParams: %v", err)
 	}
@@ -118,10 +119,10 @@ func TestLoadResolveParamsSoftGitignore(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	if _, err := loadResolveParamsAt(findProjectDir(), false, false, false, ""); err == nil {
+	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, ""); err == nil {
 		t.Fatal("strict gitignore failure should return an error")
 	}
-	if _, err := loadResolveParamsAt(findProjectDir(), false, true, false, ""); err != nil {
+	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, true, false, ""); err != nil {
 		t.Fatalf("soft gitignore failure should continue: %v", err)
 	}
 }

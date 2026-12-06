@@ -312,9 +312,15 @@ func (p *MultiUnitPlan) declareUnitDryRun(u *BuildUnitState, collectAllErrors bo
 		func() {
 			defer scriptcall.Recover(&err)
 			buildCtx, err = ActivatePackage(u.Ctx, pkgName, *dirs, u.Prelude.cfg.Tc, u.Prelude.cfg.GlobalValues, ActivationOptions{
-				Mode:         ActivationDeclarative,
-				KnownTargets: targets,
 				Configure: func(bc *api.BuildContext) {
+					api.BindSetConfigLookup(&bc.ConfigAccessor, newConfigLookup(u.Ctx, pkgName, u.Prelude.cfg.GlobalValues, nil))
+					api.BindSetDepOutputFunc(bc, func(string) string { return "" })
+					api.BindSetDepBuildDirFunc(bc, func(string) string { return "" })
+					api.BindSetDepSrcDirFunc(bc, func(string) string { return "" })
+					api.BindSetDepPackageDirFunc(bc, func(depRef string) string {
+						validateDirectDepPackageRef(u.Ctx, pkgName, depRef)
+						return ""
+					})
 					api.BindTargetOutputResolver(bc, func(ref, outName string) (string, error) {
 						if strings.HasPrefix(ref, "@") {
 							parsed, err := api.ParseCrossUnitOutputRef(ref)
@@ -483,10 +489,8 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 					SourceDir: rootDir.SourceDir,
 				}
 			}
-			if rootNode := p.RootCtx.DepGraph.Packages[name]; rootNode != nil && rootNode.Pkg != nil {
-				if raw := rootNode.Pkg.SrcDirRaw(); raw != "" {
-					node.Pkg.SetSrcDir(raw)
-				}
+			if raw := sharedSrc.srcCodeDirs[name]; raw != "" {
+				uSrc.srcCodeDirs[name] = raw
 			}
 			tools, err := u.RC.toolsForPackage(name)
 			if err != nil {
@@ -736,8 +740,10 @@ func (p *MultiUnitPlan) resolveCrossUnitOutput(
 		return "", fmt.Errorf("build directories not available for package %q in unit %q", parsed.Pkg, parsed.Unit)
 	}
 	platform := targetUnit.RC.cfg.Platform
-	if node := targetUnit.Ctx.DepGraph.Packages[parsed.Pkg]; node != nil && node.Pkg != nil && node.Pkg.TargetOS() != "" {
-		platform.OS = node.Pkg.TargetOS()
+	if bctx := targetUnit.Decl.buildCtxs[parsed.Pkg]; bctx != nil && bctx.TargetOS() != "" {
+		platform.OS = bctx.TargetOS()
+	} else if layout := targetUnit.Source.layouts[parsed.Pkg]; layout != nil && layout.Platform.OS != "" {
+		platform.OS = layout.Platform.OS
 	}
 	return build.ResolveTargetOutputPath(target, outName, pd.SourceDir, pd.BuildDir, platform.OSOrHost())
 }
@@ -831,9 +837,9 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 
 func formatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {
 	if outputName != "" {
-		return api.TargetOutputTokenPrefix + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
+		return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
 	}
-	return api.TargetOutputTokenPrefix + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
+	return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
 }
 
 func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {

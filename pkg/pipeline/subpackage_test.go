@@ -197,13 +197,13 @@ func TestComputeDepSrcDirResolvesPackageSource(t *testing.T) {
 	toolDir := filepath.Join(canonicalTempDir(t), "tool")
 	libDir := filepath.Join(canonicalTempDir(t), "lib")
 	addNativeMemberNode(s, containerID, "tool", toolDir)
-	libNode := addNativeMemberNode(s, containerID, "lib", libDir)
+	addNativeMemberNode(s, containerID, "lib", libDir)
 	s.needed[tool] = true
 	s.needed[lib] = true
 	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolDir, BuildDir: canonicalTempDir(t)}
 	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: libDir, BuildDir: canonicalTempDir(t)}
 	upstream := filepath.Join(canonicalTempDir(t), "third_party", "lib", "src")
-	libNode.Pkg.SetSrcDir(upstream)
+	s.srcCodeDirs[lib] = upstream
 
 	if got := s.computeDepSrcDir(tool, "//lib"); got != upstream {
 		t.Fatalf("intra-container package ref = %q, want %q", got, upstream)
@@ -225,13 +225,13 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 	libPkg := api.NewPackage().SetName(lib)
 	cfgCtx := api.NewConfigContext(lib)
 	cfgCtx.Option("feature").SetType(api.OptionBool).SetDefault(true)
-	api.BindSetOptions(&libPkg.ConfigAccessor, cfgCtx.GetOptions())
-	api.BindSetCfgVals(&libPkg.ConfigAccessor, map[string]any{"feature": true})
+	libBuildCtx := api.NewBuildContext(lib, map[string]any{"feature": true})
+	libBuildCtx.SetOptions(cfgCtx.GetOptions())
 	libSrc := buildscript.NewSource(lib, "build.go", canonicalTempDir(t), api.SourceRemote)
 	libSrc.Container = containerID
 	libSrc.RelPath = "lib"
 	s.ctx.DepGraph.Packages[lib] = resolver.NewPackageNode(lib, containerID, "lib", resolver.SourceKindNative, libSrc, libPkg)
-	needed := map[string]bool{tool: true, lib: true}
+	allBuildCtxs := map[string]*api.BuildContext{lib: libBuildCtx}
 
 	for _, defines := range []bool{false, true} {
 		t.Run(map[bool]string{false: "header-only", true: "defines"}[defines], func(t *testing.T) {
@@ -244,9 +244,9 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 				buildCtx.GenerateConfigDefines()
 			}
 			buildCtx.ImportConfig("//lib")
-			applyBuildContextConfig(buildCtx, node, s.ctx, tool, needed)
+			applyBuildContextConfig(buildCtx, node, s.ctx, tool, allBuildCtxs)
 
-			if got := node.Pkg.ImportConfigs(); !reflect.DeepEqual(got, []string{lib}) {
+			if got := buildCtx.ImportConfigs(); !reflect.DeepEqual(got, []string{lib}) {
 				t.Fatalf("import configs = %v, want [%s]", got, lib)
 			}
 			if defines {
@@ -256,7 +256,7 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 			} else if got := target.Defines(); len(got) != 0 {
 				t.Fatalf("header-only path injected defines: %v", got)
 			}
-			if !node.Pkg.GenConfigHeader() {
+			if !buildCtx.GenConfigHeader() {
 				t.Fatal("config header flag was not persisted")
 			}
 		})
@@ -344,8 +344,9 @@ func TestPreparePackagesNestedNativeMember(t *testing.T) {
 	if dirs == nil || dirs.SourceDir != packageRoot {
 		t.Fatalf("member dirs = %+v, want source %s", dirs, packageRoot)
 	}
-	if !strings.HasPrefix(dirs.BuildDir, filepath.Join(tree, "out")+string(filepath.Separator)) {
-		t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, filepath.Join(tree, "out"))
+	wantOut := s.ctx.sourceStore().OutputDir(memberID)
+	if !strings.HasPrefix(dirs.BuildDir, wantOut+string(filepath.Separator)) {
+		t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, wantOut)
 	}
 }
 
@@ -363,10 +364,10 @@ func TestRemoteOwnerAndMemberPathNested(t *testing.T) {
 	if got := remoteOwnerName(ctx, "native/root/a/b"); got != "native/root" {
 		t.Fatalf("owner = %q, want native/root", got)
 	}
-	if got := ctx.packageSource("native/root/a/b", r.Graph().Packages["native/root/a/b"]).Member(); got != "a/b" {
+	if got := r.Graph().Packages["native/root/a/b"].RelPath; got != "a/b" {
 		t.Fatalf("member = %q, want a/b", got)
 	}
-	if got := ctx.packageSource("native/root", r.Graph().Packages["native/root"]).Member(); got != "" {
+	if got := r.Graph().Packages["native/root"].RelPath; got != "" {
 		t.Fatalf("root member = %q, want empty", got)
 	}
 }

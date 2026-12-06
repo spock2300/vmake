@@ -200,59 +200,15 @@ func computeRootSeeds(graph *resolver.Graph, rootOverrides []string) ([]string, 
 }
 
 func collectAllPkgOptions(ctx *RuntimeContext, needed NeededSet) map[string]map[string]any {
-	globalVals := config.BuildGlobalValues(ctx.Config)
-	result := make(map[string]map[string]any)
-	for _, name := range ctx.Resolver.GetOrder() {
-		if needed != nil && !needed.Has(name) {
-			continue
-		}
-		entry := config.GetEntry(ctx.Config, name)
-		opts := make(map[string]any, len(entry.Options))
-		for k, v := range entry.Options {
-			opts[k] = v
-		}
-		if ctx.derivedOptions != nil {
-			for optName, val := range ctx.derivedOptions[name] {
-				if _, exists := opts[optName]; exists {
-					continue
-				}
-				if opt := ctx.allOptions[name][optName]; opt != nil && api.ValuesEqual(val, opt.Default()) {
-					continue
-				}
-				opts[optName] = val
-			}
-		}
-		var node *resolver.PackageNode
-		if ctx.DepGraph != nil {
-			node = ctx.DepGraph.Packages[name]
-		}
-		for optName, opt := range visibleGlobalOptionsFor(node, ctx.allOptions[name], ctx.globalOptions) {
-			if opt == nil || opt.ExportDefine() {
-				continue
-			}
-			if localOpt := ctx.allOptions[name][optName]; localOpt != nil && !localOpt.IsGlobal() {
-				continue
-			}
-			if _, exists := opts[optName]; exists {
-				continue
-			}
-			if val, ok := globalVals[optName]; ok && val != nil {
-				opts[optName] = val
-			} else if opt.Default() != nil {
-				opts[optName] = opt.Default()
-			}
-		}
-		result[name] = opts
-	}
-	return result
+	return evalEffectiveConfig(ctx, needed).BuildKeyOptions(needed)
 }
 
-func packageFlagsHash(globalFlagsHash string, node *resolver.PackageNode) string {
+func packageFlagsHash(ctx *RuntimeContext, globalFlagsHash, pkgName string, node *resolver.PackageNode) string {
 	baseHash := globalFlagsHash
-	if isHostPackageNode(node) {
+	if isHostPackage(ctx, pkgName) {
 		_, baseHash = hostGlobalFlags()
 	}
-	if node == nil || node.Pkg == nil || !node.Pkg.DefaultVisibilityHidden() {
+	if !packageVisibilityHidden(ctx, pkgName) {
 		return baseHash
 	}
 	hash := sha256.Sum256([]byte(baseHash + "\x00default-visibility=hidden"))
@@ -336,7 +292,7 @@ func applyPatchesContext(ctx context.Context, pkg *api.Package, sourceDir string
 		return nil
 	}
 
-	scriptDir := pkg.ScriptDir()
+	scriptDir := pkg.RecipeDir()
 	vlog.Info("Applying patches for %s", pkg.FullName())
 
 	for _, patch := range patches {

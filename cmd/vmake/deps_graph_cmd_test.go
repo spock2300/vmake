@@ -791,15 +791,16 @@ func TestDepsWhyCompletionUsesSharedPreamble(t *testing.T) {
 	t.Setenv("VMAKE_TRUST_ALL", "1")
 	vmakeDir = canonicalTempDir(t)
 
-	cmd, _, err := RootCmd.Find([]string{"deps", "why"})
+	app, _, _ := newTestApp(runEnv{VmakeDir: vmakeDir})
+	cmd, _, err := app.root.Find([]string{"deps", "why"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	packages, directive := completeDepsWhyArg(cmd, nil, "")
+	packages, directive := app.completeDepsWhyArg(cmd, nil, "")
 	if directive != cobra.ShellCompDirectiveNoFileComp || len(packages) == 0 {
 		t.Fatalf("package completion = %v / %v", packages, directive)
 	}
-	targets, _ := completeDepsWhyArg(cmd, nil, "//app:")
+	targets, _ := app.completeDepsWhyArg(cmd, nil, "//app:")
 	found := false
 	for _, candidate := range targets {
 		if strings.Contains(candidate, ":") {
@@ -808,34 +809,6 @@ func TestDepsWhyCompletionUsesSharedPreamble(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("target completion produced no pkg:target entries: %v", targets)
-	}
-}
-
-func TestDepsGraphReportsTheSameBlockedWriteAsInspect(t *testing.T) {
-	dir := t.TempDir()
-	project := filepath.Join(dir, "project")
-	state := filepath.Join(dir, "state")
-	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
-
-import (
-	"os"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = os.WriteFile("blocked.txt", []byte("x"), 0644)
-	})
-}
-`)
-	inspectOut, _ := extensionCommand(t, state, project, "inspect")
-	graphOut, _ := extensionCommand(t, state, project, "deps", "graph")
-	jsonOut, _ := extensionCommand(t, state, project, "deps", "graph", "--json")
-	for _, out := range []string{inspectOut, graphOut, jsonOut} {
-		if !strings.Contains(out, "read-only inspection") || !strings.Contains(out, "blocked.txt") {
-			t.Fatalf("blocked write missing:\n%s", out)
-		}
 	}
 }
 

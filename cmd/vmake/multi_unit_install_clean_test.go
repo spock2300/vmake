@@ -22,7 +22,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath("boot.bin")
+		out := ctx.BuildPath("boot.bin")
 		ctx.Target("boot").
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
@@ -46,7 +46,7 @@ import (
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		bootBin := ctx.TargetOutput("@boot://boot:boot")
-		out := p.BuildPath("app.bin")
+		out := ctx.BuildPath("app.bin")
 		t := ctx.Target("app").
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
@@ -95,7 +95,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath("shared.txt")
+		out := ctx.BuildPath("shared.txt")
 		ctx.Target("t1").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).SetInstallDir("share").
 			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte("ONE"), 0644) })
 	})
@@ -108,7 +108,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath("shared.txt")
+		out := ctx.BuildPath("shared.txt")
 		ctx.Target("t2").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).SetInstallDir("share").
 			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte("TWO"), 0644) })
 	})

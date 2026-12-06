@@ -10,26 +10,11 @@ import (
 )
 
 func ProjectGlobalValues(ctx *RuntimeContext) map[string]any {
-	values := make(map[string]any)
-	for name, opt := range ctx.globalOptions {
-		values[name] = opt.Default()
-	}
-	for name, value := range config.BuildGlobalValues(ctx.Config) {
-		if value == nil {
-			continue
-		}
-		if value == "" && isTargetOption(name) {
-			continue
-		}
-		values[name] = value
-	}
-	return values
+	return evalEffectiveConfig(ctx, nil).GlobalValues()
 }
 
 func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
-	values := ProjectGlobalValues(ctx)
-	values[api.ToolchainOptionName] = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	return values
+	return evalEffectiveConfig(ctx, nil).BuildGlobalValues()
 }
 
 func isTargetOption(name string) bool {
@@ -84,14 +69,7 @@ func fillTargetDefaults(values map[string]any, os, triple string) {
 }
 
 func ProjectPlatform(ctx *RuntimeContext) (api.Platform, error) {
-	values := ProjectGlobalValues(ctx)
-	tcName := ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	if ctx.chipProfile.Name != "" && chipTargetsApply(ctx.chipProfile, tcName) {
-		fillTargetDefaults(values, ctx.chipProfile.TargetOS, ctx.chipProfile.TargetTriple)
-	}
-	targetOS, triple := toolchainTargetDefaults(tcName)
-	fillTargetDefaults(values, targetOS, triple)
-	return checkedPlatform(values, "project")
+	return evalEffectiveConfig(ctx, nil).ProjectPlatform()
 }
 
 func checkedPlatform(values map[string]any, owner string) (api.Platform, error) {
@@ -106,12 +84,7 @@ func checkedPlatform(values map[string]any, owner string) (api.Platform, error) 
 }
 
 func PackagePlatform(ctx *RuntimeContext, name string) (api.Platform, error) {
-	values := ProjectGlobalValues(ctx)
-	values[api.ToolchainOptionName] = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	if _, err := checkedPlatform(values, "project"); err != nil {
-		return api.Platform{}, err
-	}
-	return checkedPlatform(packagePlatformValues(ctx, name, values), "package "+name)
+	return evalEffectiveConfig(ctx, nil).PackagePlatform(name)
 }
 
 func hostPlatformValues() map[string]any {
@@ -159,11 +132,6 @@ func packagePlatformValues(ctx *RuntimeContext, name string, base map[string]any
 	}
 	values := map[string]any{api.TargetOSOptionName: "", api.TargetTripleOptionName: ""}
 	opts := ctx.allOptions[name]
-	if opts == nil && ctx.DepGraph != nil {
-		if node := ctx.DepGraph.Packages[name]; node != nil && node.Pkg != nil {
-			opts = node.Pkg.GetOptions()
-		}
-	}
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
 		if value := base[key]; value != nil && value != "" {
 			values[key] = value

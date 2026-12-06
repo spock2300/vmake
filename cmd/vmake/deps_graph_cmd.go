@@ -57,15 +57,15 @@ type depsCheckEnvelope struct {
 // is opened and returns the session with the function that restores them.
 // Callers restore before writing their output; project-root errors stay with
 // the caller, which owns their per-command reporting.
-func openDepsInspection(execution context.Context, root string, overrides []inspectOverride, jsonOut, locked, offline bool) (*inspectionSession, func(), error) {
+func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, jsonOut, locked, offline bool) (*inspectionSession, func(), error) {
 	restoreStdout := quietpkg.SilenceStdout()
 	restoreStderr := func() {}
 	if jsonOut {
 		restoreStderr = quietpkg.SilenceStderr()
 	}
 	policy := lockPolicyFor(true, locked, offline)
-	quiet := jsonOut || (!verbose && !veryVerbose)
-	session, err := openInspection(inspectionRequest{
+	quiet := jsonOut || (!app.verbose && !app.veryVerbose)
+	session, err := app.openInspection(inspectionRequest{
 		project:   projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true},
 		quiet:     quiet,
 		execQuiet: quiet,
@@ -84,7 +84,7 @@ func openDepsInspection(execution context.Context, root string, overrides []insp
 
 // runDepsInspection opens the shared preamble and hands the built graph to
 // render with the process streams restored.
-func runDepsInspection(execution context.Context, overrides []inspectOverride, includeAll, jsonOut, locked, offline bool, render func(*RuntimeContext, *pipeline.Inspection, *pipeline.UnifiedGraph) error) error {
+func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, includeAll, jsonOut, locked, offline bool, render func(*RuntimeContext, *pipeline.Inspection, *pipeline.UnifiedGraph) error) error {
 	root, err := resolveProjectRoot()
 	if err != nil {
 		if errors.Is(err, errNotInProject) {
@@ -92,12 +92,12 @@ func runDepsInspection(execution context.Context, overrides []inspectOverride, i
 		}
 		return err
 	}
-	session, restore, err := openDepsInspection(execution, root, overrides, jsonOut, locked, offline)
+	session, restore, err := app.openDepsInspection(execution, root, overrides, jsonOut, locked, offline)
 	if err != nil {
 		return unwrapDepsOpenErr(err)
 	}
 	defer session.Close()
-	graph := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: includeAll, DeclareTargets: true}, nil)
+	graph := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: includeAll, DeclareTargets: true})
 	restore()
 	if err := session.inspection.GraphError(); err != nil {
 		return err
@@ -105,7 +105,7 @@ func runDepsInspection(execution context.Context, overrides []inspectOverride, i
 	return render(session.ctx, session.inspection, graph)
 }
 
-func newDepsGraphCmd() *cobra.Command {
+func (app *cliApp) newDepsGraphCmd() *cobra.Command {
 	var targetLevel bool
 	var format string
 	var includeAll bool
@@ -140,7 +140,7 @@ dot|mermaid to render Graphviz DOT or Mermaid flowcharts.`,
 			if err != nil {
 				return &usageError{err: err}
 			}
-			return runDepsInspection(cmd.Context(), overrides, includeAll, jsonOut, locked, offline, func(_ *RuntimeContext, inspection *pipeline.Inspection, _ *pipeline.UnifiedGraph) error {
+			return app.runDepsInspection(cmd.Context(), overrides, includeAll, jsonOut, locked, offline, func(_ *RuntimeContext, inspection *pipeline.Inspection, _ *pipeline.UnifiedGraph) error {
 				facts := inspection.GraphFacts()
 				if jsonOut {
 					return writeDepsJSON(cmd.OutOrStdout(), &depsGraphEnvelope{
@@ -173,7 +173,7 @@ dot|mermaid to render Graphviz DOT or Mermaid flowcharts.`,
 	return cmd
 }
 
-func newDepsWhyCmd() *cobra.Command {
+func (app *cliApp) newDepsWhyCmd() *cobra.Command {
 	var allPaths bool
 	var jsonOut bool
 	var locked bool
@@ -187,7 +187,7 @@ func newDepsWhyCmd() *cobra.Command {
 queried package or <pkg>:<target>, including the OnRequire or OnBuild target
 edge that introduced each hop.`,
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeDepsWhyArg,
+		ValidArgsFunction: app.completeDepsWhyArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := strings.TrimSpace(args[0])
 			if query == "" {
@@ -197,7 +197,7 @@ edge that introduced each hop.`,
 			if err != nil {
 				return &usageError{err: err}
 			}
-			return runDepsInspection(cmd.Context(), overrides, false, jsonOut, locked, offline, func(ctx *RuntimeContext, inspection *pipeline.Inspection, graph *pipeline.UnifiedGraph) error {
+			return app.runDepsInspection(cmd.Context(), overrides, false, jsonOut, locked, offline, func(ctx *RuntimeContext, inspection *pipeline.Inspection, graph *pipeline.UnifiedGraph) error {
 				res := pipeline.WhyQuery(ctx, graph, query, allPaths)
 				facts := inspection.GraphFacts()
 				if jsonOut {
@@ -238,7 +238,7 @@ edge that introduced each hop.`,
 	return cmd
 }
 
-func newDepsCheckCmd() *cobra.Command {
+func (app *cliApp) newDepsCheckCmd() *cobra.Command {
 	var jsonOut bool
 	var locked bool
 	var offline bool
@@ -275,7 +275,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				return errNotInProject
 			}
 
-			session, restore, err := openDepsInspection(cmd.Context(), root, overrides, jsonOut, locked, offline)
+			session, restore, err := app.openDepsInspection(cmd.Context(), root, overrides, jsonOut, locked, offline)
 			if err != nil {
 				var overrideErr *optionOverrideError
 				if errors.As(err, &overrideErr) {
@@ -466,7 +466,7 @@ func renderDepsWhy(w io.Writer, res *pipeline.WhyResult) {
 	}
 }
 
-func completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -489,7 +489,7 @@ func completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([
 		sort.Strings(refs)
 		return refs, cobra.ShellCompDirectiveNoFileComp
 	}
-	session, restore, err := openDepsInspection(cmd.Context(), root, nil, true, false, true)
+	session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, true, false, true)
 	if err != nil {
 		sort.Strings(refs)
 		return refs, cobra.ShellCompDirectiveNoFileComp
@@ -504,7 +504,7 @@ func completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([
 		}
 	}
 	if strings.Contains(toComplete, ":") {
-		g := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: true, DeclareTargets: true}, nil)
+		g := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: true, DeclareTargets: true})
 		if g != nil {
 			for _, target := range g.Facts().Targets {
 				add(target)

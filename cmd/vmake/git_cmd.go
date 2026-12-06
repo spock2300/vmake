@@ -22,15 +22,20 @@ var (
 	gitTagMsg    string
 )
 
-var gitCmd = &cobra.Command{
-	Use:   "git",
-	Short: "Git version management commands",
+func (app *cliApp) newGitCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "git",
+		Short: "Git version management commands",
+	}
+	cmd.AddCommand(app.newGitTagCmd())
+	return cmd
 }
 
-var gitTagCmd = &cobra.Command{
-	Use:   "tag [version]",
-	Short: "Create version tag, update latest, and push",
-	Long: `Create a new version tag, move the 'latest' tag to point to it, and push to remote.
+func (app *cliApp) newGitTagCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "tag [version]",
+		Short: "Create version tag, update latest, and push",
+		Long: `Create a new version tag, move the 'latest' tag to point to it, and push to remote.
 
 Examples:
   vmake git tag              Bump patch version (v1.0.0 -> v1.0.1)
@@ -38,11 +43,17 @@ Examples:
   vmake git tag --major      Bump major version (requires a /vN module path)
   vmake git tag v1.2.3       Create specific version
   vmake git tag --no-push    Create tags without pushing`,
-	Args: cobra.MaximumNArgs(1),
-	Run:  runGitTag,
+		Args: cobra.MaximumNArgs(1),
+		Run:  app.runGitTag,
+	}
+	cmd.Flags().BoolVar(&gitTagMinor, "minor", false, "bump minor version")
+	cmd.Flags().BoolVar(&gitTagMajor, "major", false, "bump major version")
+	cmd.Flags().BoolVar(&gitTagNoPush, "no-push", false, "create tags without pushing")
+	cmd.Flags().StringVarP(&gitTagMsg, "message", "m", "", "custom tag message")
+	return cmd
 }
 
-func runGitTag(cmd *cobra.Command, args []string) {
+func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	dir := ""
 	if projectOverride != "" {
 		dir = findProjectDir()
@@ -80,13 +91,13 @@ func runGitTag(cmd *cobra.Command, args []string) {
 		}
 	}
 
-	fmt.Printf("  Version:   %s\n", newVersion)
-	fmt.Printf("  Message:   %s\n", msg)
-	fmt.Printf("  Commit:    %s\n", strings.TrimSpace(string(commit)))
-	fmt.Printf("  Push:      %s\n", pushInfo)
+	app.printf("  Version:   %s\n", newVersion)
+	app.printf("  Message:   %s\n", msg)
+	app.printf("  Commit:    %s\n", strings.TrimSpace(string(commit)))
+	app.printf("  Push:      %s\n", pushInfo)
 
-	if !yesFlag {
-		fmt.Printf("Confirm? [y/N]: ")
+	if !app.yesFlag {
+		app.printf("Confirm? [y/N]: ")
 		reader := bufio.NewReader(os.Stdin)
 		answer, err := reader.ReadString('\n')
 		if err != nil {
@@ -94,25 +105,25 @@ func runGitTag(cmd *cobra.Command, args []string) {
 		}
 		answer = strings.TrimSpace(strings.ToLower(answer))
 		if answer != "y" && answer != "yes" {
-			fmt.Printf("Aborted.\n")
+			app.printf("Aborted.\n")
 			return
 		}
 	}
 
-	fmt.Printf("Creating tag %s...\n", newVersion)
+	app.printf("Creating tag %s...\n", newVersion)
 
 	fatalErr(createAnnotatedTag(dir, newVersion, msg))
-	fmt.Printf("  Created tag: %s\n", newVersion)
+	app.printf("  Created tag: %s\n", newVersion)
 
 	fatalErr(updateLatestTag(dir))
-	fmt.Printf("  Updated tag: latest -> %s\n", newVersion)
+	app.printf("  Updated tag: latest -> %s\n", newVersion)
 
 	if !gitTagNoPush {
 		fatalErr(pushTags(dir, newVersion))
-		fmt.Printf("  Pushed to remote\n")
+		app.printf("  Pushed to remote\n")
 	}
 
-	fmt.Printf("Done!\n")
+	app.printf("Done!\n")
 }
 
 func checkStagedChanges(dir string) error {

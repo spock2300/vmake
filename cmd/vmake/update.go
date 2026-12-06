@@ -19,19 +19,21 @@ const (
 	modulePath = moduleRoot + "/cmd/vmake"
 )
 
-var updateCmd = &cobra.Command{
-	Use:   "update [version]",
-	Short: "Update vmake to latest or specified version",
-	Long: `Update vmake using go install.
+func (app *cliApp) newUpdateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "update [version]",
+		Short: "Update vmake to latest or specified version",
+		Long: `Update vmake using go install.
 
 Examples:
   vmake update          Update to latest stable version
   vmake update v1.2.3   Update to specific version`,
-	Run: runUpdate,
+		Run: app.runUpdate,
+	}
 }
 
-func runUpdate(cmd *cobra.Command, args []string) {
-	fmt.Printf("Current version: %s\n", version.Version)
+func (app *cliApp) runUpdate(cmd *cobra.Command, args []string) {
+	app.printf("Current version: %s\n", version.Version)
 
 	goCmd, err := iexec.LookPath("go")
 	fatalErr(err)
@@ -44,13 +46,13 @@ func runUpdate(cmd *cobra.Command, args []string) {
 		versions, err := listAvailableVersions()
 		fatalErr(err)
 		targetVer = pickLatestStable(versions)
-		fmt.Printf("Available versions: %s\n", strings.Join(versions, " "))
-		fmt.Printf("Selected latest: %s\n", targetVer)
+		app.printf("Available versions: %s\n", strings.Join(versions, " "))
+		app.printf("Selected latest: %s\n", targetVer)
 	}
 
-	fmt.Printf("Installing vmake@%s...\n", targetVer)
+	app.printf("Installing vmake@%s...\n", targetVer)
 	fatalErr(iexec.RunToStdout("", goCmd, "install", fmt.Sprintf("%s@%s", modulePath, targetVer)))
-	fmt.Printf("Update to %s completed!\n", targetVer)
+	app.printf("Update to %s completed!\n", targetVer)
 }
 
 func listAvailableVersions() ([]string, error) {

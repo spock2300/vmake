@@ -4,6 +4,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -145,7 +146,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		}
 		hasText := config.GetEntry(ctx.Config, pkgName).KConfig != ""
 		for _, entry := range list {
-			installBuiltinKConfig(entry, hasText)
+			kconfig.InstallBuiltin(entry, hasText)
 		}
 		kconfigs[pkgName] = list
 	}

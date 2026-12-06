@@ -2,14 +2,13 @@
 
 `vmake inspect` prints the resolved project model as one JSON document
 (schemaVersion 1) on stdout. It runs dependency resolution, `OnConfig`, and
-dry-run `OnBuild` target declaration only: it never compiles, links, installs,
-or writes `build/`, `install/`, or `configs/*.json` itself. With
-`--no-targets`, dry-run `OnBuild` target declaration is skipped entirely.
-Resolution may still extend `.gitignore` with `.vmake_deps/`.
-During dry-run
-declaration it also disables interpreted-script file writes through the wrapped
-`os` APIs (see **Read-only dry-run** below), so a callback that tries to write
-gets a read-only error instead of creating or deleting a file. The model is a
+`OnBuild` target declaration only: it never compiles, links, installs, or writes
+`build/`, `install/`, or `configs/*.json` itself. With `--no-targets`, `OnBuild`
+target declaration is skipped entirely. Resolution may still extend
+`.gitignore` with `.vmake_deps/`. Because `OnBuild` runs for real, it must stay
+pure: declare targets and deferred actions (`ctx.WriteBuildFile`,
+`ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`) instead of writing files or
+running commands directly. The model is a
 declaration-time view, not a build plan: the target `files` field keeps the
 declared patterns, and `cFlags`/`cxxFlags`/`ldFlags` keep the declared flag
 strings without merged globals or action signatures. Project-wide
@@ -19,8 +18,8 @@ reported once at the top level in `globalCFlags`/`globalCxxFlags`/
 `globalLdFlags`/`globalLinks`/`globalDefines`. Inspect also warns about needed
 packages whose source tree is not on disk; the missing-source check itself does
 not fetch or materialize it, but native remote resolution may materialize a
-tree. `DeclareTargets` does not populate `p.GlobalCFlags()`/`p.GlobalCxxFlags()`
-during dry-run, but cross-package option reads (`ctx.Bool("//pkg:option")`) do
+tree. `DeclareTargets` does not populate `ctx.GlobalCFlags()`/`ctx.GlobalCxxFlags()`
+during declaration, but cross-package option reads (`ctx.Bool("//pkg:option")`) do
 resolve from the config stage; target kinds and files therefore reflect the
 configured options. It reports the install plan declared by `OnBuild` without
 reading or creating `install/`. Presence fields report whether the compile database, build report
@@ -31,7 +30,7 @@ build directory; they do not verify action or output freshness.
 vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
 ```
 
-`--no-targets` skips dry-run `OnBuild` target declaration for every package.
+`--no-targets` skips `OnBuild` target declaration for every package.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
@@ -44,7 +43,7 @@ process cwd. An invalid selection exits 2.
 Buildscript stdout is discarded while the model is resolved, so stdout always
 contains exactly one JSON document even when `build.go` prints. On success
 stderr normally carries only one `Warning: ...` line per warning diagnostic, but
-a dry-run `OnBuild` callback writing to `os.Stderr` directly is not wrapped, so
+an `OnBuild` callback writing to `os.Stderr` directly is not wrapped, so
 its output can appear too; on failure stderr carries one `Error: ...` line plus
 any such script output.
 
@@ -87,9 +86,8 @@ Failure (no `data`, exit 1):
   type, or an invalid choice.
 - `VMAKE_W_TARGET_DECLARE` — warning: one package's `OnBuild` failed while
   targets were declared. Its `targets` are omitted, `status` stays `"ok"`, exit
-  is 0, and a `fix` field is present. A message containing
-  `read-only inspection: interpreted script write to ... is not allowed` means
-  the dry-run callback attempted a file write (see **Read-only dry-run**).
+  is 0, and a `fix` field is present. `vmake check-symbols` treats the same
+  failure as fatal because it audits the declared targets.
   Declaration is skipped when the package's source tree is missing, so that
   state reports only `VMAKE_W_SOURCE_MISSING` instead of a misleading
   declaration failure.
@@ -99,43 +97,18 @@ Failure (no `data`, exit 1):
   URL/version); `package` carries the package name. `status` stays `"ok"` and exit
   is 0. Inspect checks the tree without fetching, linking, or writing
   `.vmake_deps`, though native remote resolution during `Require` may still
-  materialize a tree. Local `SetGit` packages use `<package>/src`, remote
-  packages `.vmake_deps/<repo>/<owner>/src[/<member>]`; linked packages use
-  their link path, and a native member with its own repository uses
-  `.vmake_deps/<owner>/third_party/<memberDir>/src`. Plain local packages use
-  their package directory. `vmake query` and `vmake query targets`
+  materialize a tree. All materialized Git sources (local `SetGit`, registry,
+  native containers, and native `SetGit` members) live under
+  `.vmake_deps/src/<canonical-key>/src`; linked packages use their link path;
+  plain local packages use their package directory. `vmake query` and `vmake query targets`
   print the same `Warning: ...` lines to stderr for missing needed packages
   while their tree or target list stays unchanged on stdout and they exit 0.
-  Query also leaves such packages untargeted without running their dry-run
+  Query also leaves such packages untargeted without running their
   `OnBuild`; a target-declaration failure in a package whose source is present
   prints one `Warning: cannot declare targets for <package>: <error>` and does
   not stop the command. `vmake query targets` lists every needed package with a
   materialized source tree, including local and remote packages; the tree
   labels those same packages by their primary target.
-
-## Read-only dry-run
-
-From before resolution until the command returns, inspect enables a
-process-wide read-only mode for interpreted-script file IO and restores it on
-every return path. The wrapped `os` symbols `WriteFile`, `Create`, `CreateTemp`,
-`Mkdir`, `MkdirAll`, `MkdirTemp`, `Remove`, `RemoveAll`, `Rename`, and `Symlink`
-fail without touching the filesystem, as does `OpenFile` when its flags contain
-`O_WRONLY`, `O_RDWR`, `O_CREATE`, `O_TRUNC`, or `O_APPEND`. The error is:
-
-```
-read-only inspection: interpreted script write to <resolved absolute path> is not allowed
-```
-
-Reads, stats, directory listings, and `Walk`/`WalkDir` keep working, and normal
-`build`/`rebuild` never enables the mode. A rejected write does not truncate,
-rename, or delete an existing file, so inspecting after a build leaves generated
-files in place. Any dry-run `OnBuild` write attempt fails that package's target
-declaration: its targets are omitted and it gets a `VMAKE_W_TARGET_DECLARE`
-warning carrying the read-only message. This also applies when the callback
-ignores the returned error (`_ = os.WriteFile(...)`); inspect records the attempt
-and treats it as a declaration failure. Prefer declarative `WriteBuildFile`,
-`GenerateFile`, `Generate`, and `BuildPath` in `OnBuild`, or guard procedural
-writes on `p.DryRun()`. The guard covers the wrapped symbols only.
 
 ## `data` fields
 
@@ -188,7 +161,7 @@ Each `packages` entry has `name`, `kind` (`local`/`native`/`registry`; a `local`
 package is spelled `git` under `vmake deps status --json`),
 `needed`, optional `host` (true for `SetHostPackage(true)` host packages), `sourcePresent`, `deps`, optional remote
 `repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir`,
-`packageDir` (`SourceDir()`: directory containing `build.go` for local/native packages, `<deps>/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree, `PackageSource.SourceTree()`; a local package's `SetSrcDir` does not change it),
+`packageDir` (`RecipeDir()`: directory containing `build.go` for local/native packages, `.vmake_deps/src/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree `ctx.SourceDir()`),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
 `0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), `optionDefs`
 (object keyed by option name with `{type, default?, description?,
@@ -216,11 +189,11 @@ Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `actionInputs`/`postLinkOutputs`,
 `output` (artifact name; empty for `void`), `installDir`, `noInstall`,
 `installs`, `installPath`, and `installPaths` (predicted install paths for
-opted-in `TargetVoid` targets). Dry-run `UseTargetOutput` edges appear in
+opted-in `TargetVoid` targets). `UseTargetOutput` edges appear in
 `inputs` as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens.
 
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
-declared by the dry-run `OnBuild`; every target of that package carries the
+declared by `OnBuild`; every target of that package carries the
 same entries, because the API does not associate extra install items with a
 target. `source` is as declared (usually relative to `SourceDir()`) and `dest`
 is relative to the install prefix. `OnInstall` does not run during inspection,
@@ -233,7 +206,7 @@ targets.
 
 Targets are listed only for needed packages; a package pruned by `FilterDeps`
 has none. A needed package whose source tree is missing also has no targets,
-because inspect skips its dry-run `OnBuild` declaration and warns only with
+because inspect skips its `OnBuild` declaration and warns only with
 `VMAKE_W_SOURCE_MISSING`. Inspect does not build or install, so `output`,
 `installDir`, and `installPath` are predictions, not evidence that an artifact
 exists.
@@ -276,9 +249,9 @@ configuration, overrides, and source trees: consecutive runs are byte-identical,
 buildscript's declaration order while `globalCFlags`/`globalCxxFlags`/
 `globalLdFlags`/`globalLinks` keep package and declaration order with duplicates
 preserved. Inspect stats the compile database and report files, but never writes
-any of those files through vmake's own operations. During resolution and dry-run
-declaration it also rejects interpreted-script writes through the wrapped `os`
-APIs; unwrapped stdlib APIs and subprocesses are outside that guard.
+any of those files through vmake's own operations. `OnBuild` runs for real during
+target declaration, so a callback that writes files or runs commands has those
+effects; keep `OnBuild` declarative.
 
 This reference is self-contained. The full repository documentation set
 (including `docs/INSPECT.md`) is not installed with the skill.

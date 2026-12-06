@@ -270,11 +270,11 @@ func Main(p *api.Package) {
 			)
 	})
 	p.OnInstall(func(ctx *api.InstallContext) {
-		marker := filepath.Join(p.BuildDir(), "install_marker.txt")
+		marker := filepath.Join(ctx.BuildDir(), "install_marker.txt")
 		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
 	})
 	p.OnClean(func(ctx *api.CleanContext) {
-		marker := filepath.Join(p.SourceDir(), ".clean_marker")
+		marker := filepath.Join(ctx.RecipeDir(), ".clean_marker")
 		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
 	})
 }
@@ -355,15 +355,15 @@ func Main(p *api.Package) {
 				"SCHEMA="+fw.SchemaContent(p),
 				"TOOL_PKG="+fw.ToolPkg(p),
 				"ROOT_PKG="+fw.RootPkg(p),
-				"OWN_PKG="+p.ScriptModulePackage("product-fw", "sub"),
+				"OWN_PKG="+ctx.ScriptModulePackage("product-fw", "sub"),
 			)
 	})
 	p.OnInstall(func(ctx *api.InstallContext) {
-		marker := filepath.Join(p.SourceDir(), ".install_marker")
+		marker := filepath.Join(ctx.RecipeDir(), ".install_marker")
 		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
 	})
 	p.OnClean(func(ctx *api.CleanContext) {
-		marker := filepath.Join(p.SourceDir(), ".clean_marker")
+		marker := filepath.Join(ctx.RecipeDir(), ".clean_marker")
 		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
 	})
 }
@@ -876,16 +876,16 @@ func Main(p *api.Package) {
 		ctx.Target("pack").
 			SetKind(api.TargetVoid).
 			AddInputs("in.txt").
-			AddOutputs(api.BuildDirToken + "/pack.txt").
+			AddOutputs("$builddir" + "/pack.txt").
 			SetBuildFunc(func(p *api.Package) error {
-				out := filepath.Join(p.BuildDir(), "pack.txt")
+				out := filepath.Join(ctx.BuildDir(), "pack.txt")
 				return os.WriteFile(out, []byte(localhelp.Prefix()+":"+helper.Tag()), 0644)
 			})
 
 		ctx.Target("always").
 			SetKind(api.TargetVoid).
 			SetBuildFunc(func(p *api.Package) error {
-				marker := filepath.Join(p.BuildDir(), "always.log")
+				marker := filepath.Join(ctx.BuildDir(), "always.log")
 				f, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 				if err != nil {
 					return err

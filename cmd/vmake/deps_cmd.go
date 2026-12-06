@@ -19,7 +19,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func newDepsCmd() *cobra.Command {
+func (app *cliApp) newDepsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "deps",
 		Short: "Manage project dependencies, graph, pins, working trees and .vmake/vmake.lock",
@@ -29,16 +29,16 @@ package/target dependency graphs, .vmake/project.json pins, .vmake/vmake.lock,
 	}
 	addPersistentConfigFlag(cmd)
 	cmd.AddCommand(
-		newDepsStatusCmd(),
-		newDepsGraphCmd(),
-		newDepsWhyCmd(),
-		newDepsCheckCmd(),
-		newDepsSyncCmd(),
-		newDepsUpdateCmd(),
-		newDepsPruneCmd(),
-		newDepsPinCmd(),
-		newDepsUnpinCmd(),
-		newDepsFetchCmd(),
+		app.newDepsStatusCmd(),
+		app.newDepsGraphCmd(),
+		app.newDepsWhyCmd(),
+		app.newDepsCheckCmd(),
+		app.newDepsSyncCmd(),
+		app.newDepsUpdateCmd(),
+		app.newDepsPruneCmd(),
+		app.newDepsPinCmd(),
+		app.newDepsUnpinCmd(),
+		app.newDepsFetchCmd(),
 	)
 	return cmd
 }
@@ -70,7 +70,7 @@ type depsFetchEnvelope struct {
 	Packages      []pipeline.FetchedPackage `json:"packages"`
 }
 
-func newDepsStatusCmd() *cobra.Command {
+func (app *cliApp) newDepsStatusCmd() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -85,7 +85,7 @@ availability.`,
 				defer quietpkg.LogQuiet()()
 			}
 			policy := lockPolicyFor(true, false, false)
-			ctx, err := openProject(projectOptions{execution: cmd.Context(), policy: &policy})
+			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
 			if err != nil {
 				return err
 			}
@@ -117,7 +117,7 @@ availability.`,
 	return cmd
 }
 
-func newDepsSyncCmd() *cobra.Command {
+func (app *cliApp) newDepsSyncCmd() *cobra.Command {
 	var jsonOut bool
 	var prune bool
 	cmd := &cobra.Command{
@@ -136,7 +136,7 @@ are retained unless --prune is passed (or run 'vmake deps prune').`,
 				defer quietpkg.LogQuiet()()
 			}
 			policy := resolver.LockPolicy{}
-			ctx, err := openProject(projectOptions{execution: cmd.Context(), policy: &policy})
+			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
 			if err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ are retained unless --prune is passed (or run 'vmake deps prune').`,
 	return cmd
 }
 
-func newDepsPruneCmd() *cobra.Command {
+func (app *cliApp) newDepsPruneCmd() *cobra.Command {
 	var dryRun bool
 	var jsonOut bool
 	cmd := &cobra.Command{
@@ -171,7 +171,7 @@ configuration while keeping active locked dependencies unchanged.`,
 				defer quietpkg.LogQuiet()()
 			}
 			policy := resolver.LockPolicy{DryRun: dryRun}
-			ctx, err := openProject(projectOptions{execution: cmd.Context(), policy: &policy})
+			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
 			if err != nil {
 				return err
 			}
@@ -196,7 +196,7 @@ configuration while keeping active locked dependencies unchanged.`,
 	return cmd
 }
 
-func newDepsUpdateCmd() *cobra.Command {
+func (app *cliApp) newDepsUpdateCmd() *cobra.Command {
 	var dryRun bool
 	var refreshRepos bool
 	var prune bool
@@ -240,7 +240,7 @@ writing a persistent pin to .vmake/project.json.`,
 					return err
 				}
 			}
-			ctx, err := openProject(projectOptions{execution: cmd.Context(), policy: &policy})
+			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
 			if err != nil {
 				return err
 			}
@@ -273,7 +273,7 @@ writing a persistent pin to .vmake/project.json.`,
 	return cmd
 }
 
-func newDepsPinCmd() *cobra.Command {
+func (app *cliApp) newDepsPinCmd() *cobra.Command {
 	var dryRun bool
 	var jsonOut bool
 	cmd := &cobra.Command{
@@ -297,7 +297,7 @@ Project pins are shared by all configurations in configs/ and prevent bare
 			if !hasTarget {
 				return &usageError{err: fmt.Errorf("pin requires <pkg>@<version|commit>, got %q", args[0])}
 			}
-			commandStorageLocks()
+			app.commandStorageLocks()
 			projectDir := findProjectDir()
 			local, err := config.LoadLocal(projectDir)
 			if err != nil {
@@ -320,7 +320,7 @@ Project pins are shared by all configurations in configs/ and prevent bare
 				Targets: map[string]string{pkgName: target},
 				DryRun:  dryRun,
 			}
-			ctx, err := openProject(projectOptions{execution: cmd.Context(), policy: &policy, pins: updatedPins})
+			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy, pins: updatedPins})
 			if err != nil {
 				return err
 			}
@@ -354,7 +354,7 @@ Project pins are shared by all configurations in configs/ and prevent bare
 	return cmd
 }
 
-func newDepsUnpinCmd() *cobra.Command {
+func (app *cliApp) newDepsUnpinCmd() *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "unpin <pkg>",
@@ -372,7 +372,7 @@ satisfies build.go constraints.`,
 			if pkgName == "" || strings.Contains(pkgName, "@") {
 				return &usageError{err: fmt.Errorf("invalid package name %q", args[0])}
 			}
-			commandStorageLocks()
+			app.commandStorageLocks()
 			projectDir := findProjectDir()
 			pins, err := config.LoadProjectPins(projectDir)
 			if err != nil {
@@ -403,7 +403,7 @@ satisfies build.go constraints.`,
 	return cmd
 }
 
-func newDepsFetchCmd() *cobra.Command {
+func (app *cliApp) newDepsFetchCmd() *cobra.Command {
 	var fetchAll bool
 	var offline bool
 	var jsonOut bool
@@ -424,7 +424,7 @@ without contacting upstream git remotes.`,
 				return &usageError{err: fmt.Errorf("cannot combine package arguments with --all")}
 			}
 			policy := lockPolicyFor(false, true, offline)
-			ctx, err := openProject(projectOptions{execution: cmd.Context(), policy: &policy})
+			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
 			if err != nil {
 				return err
 			}

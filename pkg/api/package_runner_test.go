@@ -35,7 +35,11 @@ func TestRunEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, filename), data, 0755); err != nil {
 		t.Fatal(err)
 	}
-	p := NewPackage().SetToolchain(&toolchain.Toolchain{InstallPath: root}).SetDirs(PkgDirs{BuildDir: root})
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Toolchain: &toolchain.Toolchain{InstallPath: root},
+		Dirs:      PkgDirs{BuildDir: root},
+	})
 	t.Setenv("PATH", "")
 	env := map[string]string{"VMAKE_SHELL_TOOL_PROCESS": "1"}
 	if err := p.RunEnv(env, name, "-test.run=^TestShellToolProcess$", "--", "output"); err != nil {
@@ -52,7 +56,7 @@ func TestRunEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
 	if err := p.RunEnv(env, name, "-test.run=^TestShellToolProcess$", "--", "output"); !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("extra PATH did not replace toolchain PATH: %v", err)
 	}
-	p.SetToolchain(&toolchain.Toolchain{InstallPath: t.TempDir(), Tools: toolchain.Tools{CC: name}})
+	BindBuildContextToolchain(p, &toolchain.Toolchain{InstallPath: t.TempDir(), Tools: toolchain.Tools{CC: name}})
 	env[key] = bin
 	if err := p.RunEnv(env, name, "-test.run=^TestShellToolProcess$", "--", "output"); err == nil {
 		t.Fatal("configured tool fell back to extra PATH outside its installation")
@@ -77,11 +81,16 @@ func TestCMakeBareMetalUsesConfiguredTools(t *testing.T) {
 	if err := os.WriteFile(toolPath, []byte("tool"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	p := NewPackage().SetPlatform(Platform{OS: "none", Triple: "arm-none-eabi"}).SetToolchain(&toolchain.Toolchain{
-		InstallPath: root, Prefix: "arm-none-eabi-",
-		Tools: toolchain.Tools{CC: tool, CXX: tool, AR: tool, LD: tool, RANLIB: tool, MAKE: tool},
-	}).SetDirs(PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build"), InstallDir: filepath.Join(root, "install")})
-	args, err := cmakeConfigureArgsForHost(p, "windows")
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Platform: Platform{OS: "none", Triple: "arm-none-eabi"},
+		Toolchain: &toolchain.Toolchain{
+			InstallPath: root, Prefix: "arm-none-eabi-",
+			Tools: toolchain.Tools{CC: tool, CXX: tool, AR: tool, LD: tool, RANLIB: tool, MAKE: tool},
+		},
+		Dirs: PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build"), InstallDir: filepath.Join(root, "install")},
+	})
+	args, err := cmakeConfigureArgsForHost(&p.env, "windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +129,10 @@ func TestCMakeBareMetalUsesConfiguredTools(t *testing.T) {
 	if want := filepath.ToSlash(filepath.Join(bin, "arm-none-eabi-")); env["CROSS_COMPILE"] != want {
 		t.Errorf("CROSS_COMPILE = %q, want %q", env["CROSS_COMPILE"], want)
 	}
-	if p.makeTool() != toolPath {
-		t.Errorf("make program = %q", p.makeTool())
+	if p.env.makeTool() != toolPath {
+		t.Errorf("make program = %q", p.env.makeTool())
 	}
-	if p.tc.Tools.CC != tool {
+	if p.env.tc.Tools.CC != tool {
 		t.Fatal("Env changed the shared toolchain")
 	}
 }
@@ -141,8 +150,12 @@ func TestCMakeTargetSystemAndGenerator(t *testing.T) {
 		{"preset generator", "windows", "none", "Generic", "", []string{"--preset=firmware"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			p := NewPackage().SetPlatform(Platform{OS: test.targetOS}).SetToolchain(&toolchain.Toolchain{})
-			args, err := cmakeConfigureArgsForHost(p, test.hostOS, test.extra...)
+			p := NewBuildContext("demo", nil)
+			BindBuildContextRuntime(p, BindRuntimeConfig{
+				Platform:  Platform{OS: test.targetOS},
+				Toolchain: &toolchain.Toolchain{},
+			})
+			args, err := cmakeConfigureArgsForHost(&p.env, test.hostOS, test.extra...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,16 +171,24 @@ func TestCMakeTargetSystemAndGenerator(t *testing.T) {
 		})
 	}
 	t.Setenv("CMAKE_GENERATOR", "Unix Makefiles")
-	p := NewPackage().SetPlatform(Platform{OS: "none"}).SetToolchain(&toolchain.Toolchain{})
-	args, err := cmakeConfigureArgsForHost(p, "windows")
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Platform:  Platform{OS: "none"},
+		Toolchain: &toolchain.Toolchain{},
+	})
+	args, err := cmakeConfigureArgsForHost(&p.env, "windows")
 	if err != nil || slices.Contains(args, "Ninja") {
 		t.Fatalf("environment generator overridden: %q, %v", args, err)
 	}
 }
 
 func TestCMakeMissingConfiguredCompilerFails(t *testing.T) {
-	p := NewPackage().SetPlatform(Platform{OS: "none"}).SetToolchain(&toolchain.Toolchain{Tools: toolchain.Tools{CC: filepath.Join(t.TempDir(), "missing compiler")}})
-	_, err := cmakeConfigureArgsForHost(p, "windows")
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Platform:  Platform{OS: "none"},
+		Toolchain: &toolchain.Toolchain{Tools: toolchain.Tools{CC: filepath.Join(t.TempDir(), "missing compiler")}},
+	})
+	_, err := cmakeConfigureArgsForHost(&p.env, "windows")
 	if err == nil || !strings.Contains(err.Error(), "missing compiler") || !strings.Contains(err.Error(), "CMAKE_C_COMPILER") {
 		t.Fatalf("missing compiler error = %v", err)
 	}
@@ -240,16 +261,28 @@ func TestMakeAndConfigurePreserveSpacedToolPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "configure"), []byte(configure), 0755); err != nil {
 		t.Fatal(err)
 	}
-	p := NewPackage().SetToolchain(&toolchain.Toolchain{
+	tc := &toolchain.Toolchain{
 		Prefix: "arm-none-eabi-", InstallPath: installDir,
 		Tools: toolchain.Tools{CC: toolName, MAKE: makePath},
-	}).SetDirs(PkgDirs{SourceDir: dir, BuildDir: dir, InstallDir: filepath.Join(dir, "install")})
-	p.AddKConfig("firmware").SelectPreset("defconfig")
+	}
+	dirs := PkgDirs{SourceDir: dir, BuildDir: dir, InstallDir: filepath.Join(dir, "install")}
+	entry := (&KConfigEntry{name: "firmware"}).SelectPreset("defconfig")
+	p := NewBuildContext("firmware", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Toolchain:      tc,
+		Dirs:           dirs,
+		KConfigEntries: []*KConfigEntry{entry},
+	})
 	t.Setenv("VMAKE_SHELL_TOOL_PROCESS", "1")
 	if err := p.Make(); err != nil {
 		t.Fatal(err)
 	}
-	if err := BindSetCleanPackage(NewCleanContext("firmware", nil), p).Make("clean"); err != nil {
+	cleanCtx := NewCleanContext("firmware", nil)
+	BindCleanContextRuntime(cleanCtx, BindRuntimeConfig{
+		Toolchain: tc,
+		Dirs:      dirs,
+	})
+	if err := cleanCtx.Make("clean"); err != nil {
 		t.Fatal(err)
 	}
 	if !p.EnsureConfig(dir) {
@@ -278,25 +311,27 @@ func TestMakeExecutedHelperStageCount(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("all:\n\t@true\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	p := NewPackage().SetToolchain(&toolchain.Toolchain{Tools: toolchain.Tools{MAKE: makePath}}).
-		SetDirs(PkgDirs{SourceDir: dir, BuildDir: dir})
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Toolchain: &toolchain.Toolchain{Tools: toolchain.Tools{MAKE: makePath}},
+		Dirs:      PkgDirs{SourceDir: dir, BuildDir: dir},
+	})
 	if err := p.Make(); err != nil {
 		t.Fatal(err)
 	}
-	if got := BindPackageExecutedHelperStages(p); got != 1 {
+	if got := BindBuildContextExecutedHelperStages(p); got != 1 {
 		t.Fatalf("make stages = %d, want 1", got)
 	}
 	if err := p.Make(); err != nil {
 		t.Fatal(err)
 	}
-	if got := BindPackageExecutedHelperStages(p); got != 2 {
+	if got := BindBuildContextExecutedHelperStages(p); got != 2 {
 		t.Fatalf("make stages = %d, want 2", got)
 	}
-	p.SetDryRun(true)
 	if err := p.Make(); err != nil {
 		t.Fatal(err)
 	}
-	if got := BindPackageExecutedHelperStages(p); got != 2 {
-		t.Fatalf("dry-run make stages = %d, want 2", got)
+	if got := BindBuildContextExecutedHelperStages(p); got != 3 {
+		t.Fatalf("make stages = %d, want 3", got)
 	}
 }

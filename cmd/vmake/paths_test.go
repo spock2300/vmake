@@ -222,7 +222,7 @@ func TestLoadResolveParamsUsesProjectRootFromPackageSubdir(t *testing.T) {
 	writePathsTestFile(t, filepath.Join(sub, "build.go"), "package main\n")
 	t.Chdir(sub)
 
-	params, err := loadResolveParamsAt(findProjectDir(), false, false, false, "")
+	params, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, "")
 	if err != nil {
 		t.Fatalf("loadResolveParams: %v", err)
 	}
@@ -367,7 +367,7 @@ func TestLoadResolveParamsUsesProjectOverride(t *testing.T) {
 	t.Chdir(outside)
 	projectOverride = project
 
-	params, err := loadResolveParamsAt(findProjectDir(), false, false, false, "")
+	params, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, "")
 	if err != nil {
 		t.Fatalf("loadResolveParams: %v", err)
 	}
@@ -403,14 +403,15 @@ func TestFindProjectDirOverrideRelative(t *testing.T) {
 }
 
 func TestProjectFlagRegistration(t *testing.T) {
-	flag := RootCmd.PersistentFlags().Lookup("project")
+	app := testApp(t)
+	flag := app.root.PersistentFlags().Lookup("project")
 	if flag == nil {
 		t.Fatal("root command has no --project flag")
 	}
 	if flag.Shorthand != "C" {
 		t.Errorf("--project shorthand = %q, want C", flag.Shorthand)
 	}
-	if !strings.Contains(generateCLIRef(RootCmd), "--project <value> -C") {
+	if !strings.Contains(generateCLIRef(app.root), "--project <value> -C") {
 		t.Error("CLI reference is missing the --project flag")
 	}
 }

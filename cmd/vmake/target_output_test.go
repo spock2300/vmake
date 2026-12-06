@@ -29,15 +29,15 @@ func Main(p *api.Package) {
 			SetKind(api.TargetStatic).
 			AddFiles("core.c")
 
-		outA := p.BuildPath("gen", "a.txt")
-		outB := p.BuildPath("gen", "b.txt")
+		outA := ctx.BuildPath("gen", "a.txt")
+		outB := ctx.BuildPath("gen", "b.txt")
 		ctx.Target("multi").
 			SetKind(api.TargetVoid).
 			AddInputs("seed.txt").
 			AddNamedOutput("alpha", outA).
 			AddNamedOutput("beta", outB).
 			SetBuildFunc(func(p *api.Package) error {
-				data, err := os.ReadFile(filepath.Join(p.SourceDir(), "seed.txt"))
+				data, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "seed.txt"))
 				if err != nil {
 					return err
 				}
@@ -50,13 +50,13 @@ func Main(p *api.Package) {
 				return os.WriteFile(outB, append([]byte("B:"), data...), 0644)
 			})
 
-		singleOut := p.BuildPath("gen", "single.txt")
+		singleOut := ctx.BuildPath("gen", "single.txt")
 		ctx.Target("single").
 			SetKind(api.TargetVoid).
 			AddInputs("seed.txt").
 			AddNamedOutput("only", singleOut).
 			SetBuildFunc(func(p *api.Package) error {
-				data, err := os.ReadFile(filepath.Join(p.SourceDir(), "seed.txt"))
+				data, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "seed.txt"))
 				if err != nil {
 					return err
 				}
@@ -93,7 +93,7 @@ func Main(p *api.Package) {
 			AddDeps("//dep:core")
 
 		// Same-package single-output void + DepOutput compatibility check
-		stagePath := p.BuildPath("stage", "mid.txt")
+		stagePath := ctx.BuildPath("stage", "mid.txt")
 		stage := ctx.Target("stage").
 			SetKind(api.TargetVoid).
 			AddNamedOutput("mid", stagePath)
@@ -114,7 +114,7 @@ func Main(p *api.Package) {
 			return os.WriteFile(stagePath, []byte(string(sData)+"|"+string(bData)), 0644)
 		})
 
-		finalPath := p.BuildPath("bundle", "summary.txt")
+		finalPath := ctx.BuildPath("bundle", "summary.txt")
 		pack := ctx.Target("pack").
 			SetKind(api.TargetVoid).
 			AddNamedOutput("summary", finalPath)
@@ -138,7 +138,7 @@ func Main(p *api.Package) {
 			if err := os.WriteFile(finalPath, []byte(summary), 0644); err != nil {
 				return err
 			}
-			return os.WriteFile(filepath.Join(p.SourceDir(), "result.txt"), []byte(summary), 0644)
+			return os.WriteFile(filepath.Join(ctx.RecipeDir(), "result.txt"), []byte(summary), 0644)
 		})
 	})
 }
@@ -208,8 +208,8 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("multi").SetKind(api.TargetVoid).
-			AddNamedOutput("a", p.BuildPath("a.txt")).
-			AddNamedOutput("b", p.BuildPath("b.txt"))
+			AddNamedOutput("a", ctx.BuildPath("a.txt")).
+			AddNamedOutput("b", ctx.BuildPath("b.txt"))
 		_ = ctx.TargetOutput(":multi")
 	})
 }`,
@@ -234,7 +234,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		_ = ctx.TargetOutput(":later")
-		ctx.Target("later").SetKind(api.TargetVoid).AddNamedOutput("x", p.BuildPath("x.txt"))
+		ctx.Target("later").SetKind(api.TargetVoid).AddNamedOutput("x", ctx.BuildPath("x.txt"))
 	})
 }`,
 			wantErr: "not declared yet",

@@ -42,7 +42,7 @@ func TestChipSwitchUpdatesToolchainAndTargets(t *testing.T) {
 	if got := m.getValue(api.ToolchainOptionName); got != "tc-a" {
 		t.Fatalf("initial toolchain = %v, want tc-a", got)
 	}
-	if !m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("initial toolchain should be derived")
 	}
 	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-a" {
@@ -53,7 +53,7 @@ func TestChipSwitchUpdatesToolchainAndTargets(t *testing.T) {
 	if got := m.getValue(api.ToolchainOptionName); got != "tc-b" {
 		t.Fatalf("switched toolchain = %v, want tc-b", got)
 	}
-	if !m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("switched toolchain should be derived")
 	}
 	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-b" {
@@ -64,7 +64,7 @@ func TestChipSwitchUpdatesToolchainAndTargets(t *testing.T) {
 func TestChipSwitchPreservesExplicitTarget(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.TargetTripleOptionName, "custom-triple")
-	if m.ed().DerivedGlobals[api.TargetTripleOptionName] {
+	if m.ed().IsDerivedGlobal(api.TargetTripleOptionName) {
 		t.Fatal("explicit target should not be derived")
 	}
 	m.setValue(api.ChipOptionName, "chip-b")
@@ -76,7 +76,7 @@ func TestChipSwitchPreservesExplicitTarget(t *testing.T) {
 func TestManualToolchainIsExplicit(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.ToolchainOptionName, "tc-b")
-	if m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("manual toolchain should be explicit")
 	}
 	if got := m.result().Toolchain; got != "tc-b" {
@@ -91,14 +91,14 @@ func TestResetToolchainUsesChipProfile(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.ChipOptionName, "chip-b")
 	m.setValue(api.ToolchainOptionName, "tc-a")
-	if m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("manual toolchain should be explicit")
 	}
 	m.resetOptionToDefault(api.ToolchainOptionName)
 	if got := m.getValue(api.ToolchainOptionName); got != "tc-b" {
 		t.Fatalf("reset toolchain = %v, want tc-b", got)
 	}
-	if !m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("reset toolchain should be derived")
 	}
 }
@@ -107,14 +107,14 @@ func TestExplicitToolchainSurvivesChipSwitch(t *testing.T) {
 	m := chipTestModelWithValues(map[string]any{
 		api.ToolchainOptionName: "tc-custom",
 	})
-	if m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("configured toolchain should be explicit")
 	}
 	m.setValue(api.ChipOptionName, "chip-b")
 	if got := m.getValue(api.ToolchainOptionName); got != "tc-custom" {
 		t.Fatalf("explicit toolchain = %v, want tc-custom", got)
 	}
-	if m.ed().DerivedGlobals[api.ToolchainOptionName] {
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("explicit toolchain became derived")
 	}
 }
@@ -124,7 +124,7 @@ func TestConfiguredTargetsStayExplicit(t *testing.T) {
 		api.TargetOSOptionName:     "none",
 		api.TargetTripleOptionName: "triple-a",
 	})
-	if m.ed().DerivedGlobals[api.TargetTripleOptionName] {
+	if m.ed().IsDerivedGlobal(api.TargetTripleOptionName) {
 		t.Fatal("configured target triple should stay explicit")
 	}
 	m.setValue(api.ChipOptionName, "chip-b")
@@ -137,7 +137,7 @@ func TestResetDerivedTargetAfterChipSwitch(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.ChipOptionName, "chip-b")
 	m.resetOption(api.TargetTripleOptionName)
-	if _, ok := m.ed().GlobalValues[api.TargetTripleOptionName]; ok {
+	if m.ed().IsExplicit("", api.TargetTripleOptionName) {
 		t.Fatal("derived target triple was stored")
 	}
 	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-b" {

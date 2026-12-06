@@ -134,7 +134,7 @@ func TestCustomMenuconfigStartsWithoutMake(t *testing.T) {
 	m := Model{
 		workDir: dir, selectedPkg: "firmware",
 	}
-	m.ed().GlobalValues = map[string]any{"toolchain": "unused-missing-toolchain"}
+	m.ed().Set("", api.ToolchainOptionName, "unused-missing-toolchain")
 	m.ed().KConfigs = map[string][]*api.KConfigEntry{"firmware": {entry}}
 	_, ensure := m.handleOptionsKey(tea.KeyMsg{Type: tea.KeyEnter})
 	if ensure == nil || !m.runningMenuconfig || m.menuconfigErr != nil {
@@ -177,8 +177,8 @@ func TestToolchainDiagnosticsPreserveInvalidSelection(t *testing.T) {
 	global := map[string]*api.Option{"toolchain": (&api.Option{}).SetType(api.OptionChoice).SetDefault("host").SetValues("host")}
 	m := testModel(nil, nil, nil, nil, t.TempDir(), "broken", global, nil, nil)
 	m.language = languageEnglish
-	if getToolchainValue(m.ed().GlobalValues) != "broken" {
-		t.Fatalf("selection was replaced: %v", m.ed().GlobalValues)
+	if m.ed().SelectedToolchain() != "broken" {
+		t.Fatalf("selection was replaced: %v", m.ed().SelectedToolchain())
 	}
 	m.width = 120
 	footer := strings.Join(strings.Fields(m.renderFooter()), " ")
@@ -187,7 +187,7 @@ func TestToolchainDiagnosticsPreserveInvalidSelection(t *testing.T) {
 			t.Fatalf("footer missing %q: %s", want, footer)
 		}
 	}
-	m.ed().GlobalValues["toolchain"] = "host"
+	m.ed().Set("", api.ToolchainOptionName, "host")
 	if strings.Contains(m.toolchainDiagnostics(), "Selected toolchain") {
 		t.Fatal("healthy selection still reports a selection error")
 	}

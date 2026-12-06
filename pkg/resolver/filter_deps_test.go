@@ -49,7 +49,6 @@ func TestFilterDepsReplacesNodeDeps(t *testing.T) {
 		called++
 		ctx.AddRequires("//real-dep-1", "//real-dep-2")
 	})
-	api.BindPackageUpdateRequireContext(pkg, nil, nil)
 
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Kind: SourceKindLocal, Pkg: pkg, Deps: []string{"//old-dep"}}
 	r.graph.Packages["//real-dep-1"] = &PackageNode{ID: "//real-dep-1", Container: "//", Kind: SourceKindLocal}
@@ -77,7 +76,6 @@ func TestFilterDepsCanonicalizesContainerRelativeRef(t *testing.T) {
 	pkg.OnRequire(func(ctx *api.RequireContext) {
 		ctx.AddRequires("//sub_b")
 	})
-	api.BindPackageUpdateRequireContext(pkg, nil, nil)
 
 	r.graph.Packages["hl/sdk/sub_a"] = &PackageNode{ID: "hl/sdk/sub_a", Container: "hl/sdk", Kind: SourceKindNative, Pkg: pkg}
 	r.graph.Packages["hl/sdk/sub_b"] = &PackageNode{ID: "hl/sdk/sub_b", Container: "hl/sdk", Kind: SourceKindNative}
@@ -97,7 +95,6 @@ func TestFilterDepsUnknownDepErrors(t *testing.T) {
 	pkg.OnRequire(func(ctx *api.RequireContext) {
 		ctx.AddRequires("//ghost-dep")
 	})
-	api.BindPackageUpdateRequireContext(pkg, nil, nil)
 
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Kind: SourceKindLocal, Pkg: pkg, Deps: []string{}}
 

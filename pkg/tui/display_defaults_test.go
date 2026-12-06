@@ -38,7 +38,7 @@ func TestDisplayDefaultsFillUnsetGlobalOptions(t *testing.T) {
 	if m.isOptionModified(api.TargetTripleOptionName) {
 		t.Error("toolchain-provided default must not count as modified")
 	}
-	if _, ok := m.ed().GlobalValues[api.TargetTripleOptionName]; ok {
+	if m.ed().IsExplicit("", api.TargetTripleOptionName) {
 		t.Error("toolchain-provided default must not be stored as an explicit value")
 	}
 
@@ -99,7 +99,7 @@ func TestDisplayDefaultsUnchangedEditIsNoOp(t *testing.T) {
 	m.editInput = "arm-none-eabi"
 	m.editCursor = len(m.editInput)
 	m.handleEditKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if _, ok := m.ed().GlobalValues[api.TargetTripleOptionName]; ok {
+	if m.ed().IsExplicit("", api.TargetTripleOptionName) {
 		t.Error("confirming an unchanged placeholder must not store it")
 	}
 
@@ -107,7 +107,7 @@ func TestDisplayDefaultsUnchangedEditIsNoOp(t *testing.T) {
 	m.editInput = "aarch64-none-elf"
 	m.editCursor = len(m.editInput)
 	m.handleEditKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if got := m.ed().GlobalValues[api.TargetTripleOptionName]; got != "aarch64-none-elf" {
+	if got := m.ed().Get("", api.TargetTripleOptionName); got != "aarch64-none-elf" {
 		t.Errorf("changed edit value = %v", got)
 	}
 }
@@ -155,7 +155,7 @@ func TestDisplayDefaultsResetDoesNotPersistPlaceholder(t *testing.T) {
 	}
 
 	m.resetOption(api.TargetTripleOptionName)
-	if _, ok := m.ed().GlobalValues[api.TargetTripleOptionName]; ok {
+	if m.ed().IsExplicit("", api.TargetTripleOptionName) {
 		t.Error("resetOption must not store the display fallback")
 	}
 	if m.ed().HasChanges() {
@@ -164,7 +164,7 @@ func TestDisplayDefaultsResetDoesNotPersistPlaceholder(t *testing.T) {
 
 	m.setValue(api.TargetTripleOptionName, "aarch64-none-elf")
 	m.resetOptionToDefault(api.TargetTripleOptionName)
-	if _, ok := m.ed().GlobalValues[api.TargetTripleOptionName]; ok {
+	if m.ed().IsExplicit("", api.TargetTripleOptionName) {
 		t.Error("resetOptionToDefault must not store the display fallback")
 	}
 	if m.isOptionModified(api.TargetTripleOptionName) {

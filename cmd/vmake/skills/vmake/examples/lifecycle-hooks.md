@@ -47,7 +47,7 @@ func Main(p *api.Package) {
 
 	p.OnClean(func(ctx *api.CleanContext) {
 		// Remove package-specific files outside VMake's managed BuildDir()
-		_ = os.RemoveAll(filepath.Join(p.SourceDir(), "generated_cache"))
+		_ = os.RemoveAll(filepath.Join(ctx.RecipeDir(), "generated_cache"))
 	})
 }
 ```

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/spf13/cobra"
+
 	"github.com/spock2300/vmake/internal/gitusr"
 )
 
@@ -14,22 +16,12 @@ func main() {
 	Execute()
 }
 
-func loadPluginsForCommand(args []string) {
-	if pluginsLoaded {
-		return
-	}
-	if !commandNeedsPlugins(args) {
-		return
-	}
-	pluginsLoaded = true
-	loadPlugins()
-}
-
-func commandNeedsPlugins(args []string) bool {
-	cmd, _, err := RootCmd.Find(args)
+func commandNeedsPlugins(root *cobra.Command, args []string) bool {
+	cmd, _, err := root.Find(args)
 	if err == nil {
 		for current := cmd; current != nil; current = current.Parent() {
-			if current == extCmd || current == cacheCmd {
+			switch current.Name() {
+			case "ext", "cache":
 				return false
 			}
 		}

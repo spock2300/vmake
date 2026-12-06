@@ -1,8 +1,6 @@
 package api
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,9 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 type TargetKind string
@@ -151,8 +147,18 @@ type PkgDirs struct {
 	InstallDir string
 }
 
-const BuildDirToken = "$builddir"
-const TargetOutputTokenPrefix = "$target_output("
+const (
+	buildDirPlaceholder     = "$builddir"
+	targetOutputTokenPrefix = "$target_output("
+)
+
+// BindBuildDirToken returns the internal placeholder prefix used when BuildPath
+// is evaluated before a package has a resolved BuildDir.
+func BindBuildDirToken() string { return buildDirPlaceholder }
+
+// BindTargetOutputTokenPrefix returns the internal prefix used for symbolic
+// target-output references during declarative inspection.
+func BindTargetOutputTokenPrefix() string { return targetOutputTokenPrefix }
 
 type buildGenerator struct {
 	relPath string
@@ -167,67 +173,33 @@ type scriptModuleBinding struct {
 
 type Package struct {
 	PackageMeta
-	ConfigAccessor
-	gitURLs                       []string
-	homepage                      string
-	description                   string
-	license                       string
-	versions                      map[string]string
-	submodules                    bool
-	requires                      Requires
-	baseRequires                  []RequireInfo
-	requireFuncs                  []RequireFunc
-	configFuncs                   []ConfigFunc
-	configureDepsFuncs            []ConfigureDepsFunc
-	buildFuncs                    []BuildFunc
-	installFuncs                  []InstallFunc
-	cleanFuncs                    []CleanFunc
-	packageFunc                   PackageFunc
-	scriptDir                     string
-	srcCodeDir                    string
-	dirs                          PkgDirs
-	cmakeBuildDir                 string
-	cmakeInstallDir               string
-	cmakeConfig                   string
-	tc                            *toolchain.Toolchain
-	platform                      Platform
-	globalCFlags                  []string
-	globalCxxFlags                []string
-	globalLdFlags                 []string
-	globalLinks                   []string
-	defaultVisibilityHidden       bool
-	deps                          map[string]*InstalledPackage
-	patches                       []string
-	kconfigEntries                []*KConfigEntry
-	genConfigHdr                  bool
-	importConfigs                 []string
-	dryRun                        bool
-	declaringBuild                bool
-	generators                    []buildGenerator
-	onGenWrite                    func(string)
-	chipProfile                   ChipProfile
-	hostPackage                   bool
-	providedLinkerScript          string
-	providedLinkerScriptFromBuild bool
-	hasBaseConfigSnapshot         bool
-	baseDefaultVisibilityHidden   bool
-	baseChipProfile               ChipProfile
-	baseHostPackage               bool
-	baseProvidedLinkerScript      string
-	buildRuntime                  *buildruntime.Budget
-	buildContext                  context.Context
-	executedHelperStages          int
-	scriptDigest                  string
-	scriptModules                 map[string]scriptModuleBinding
-	rebindForUnit                 func(*Package)
+	gitURLs            []string
+	homepage           string
+	description        string
+	license            string
+	versions           map[string]string
+	submodules         bool
+	requires           Requires
+	baseRequires       []RequireInfo
+	requireFuncs       []RequireFunc
+	configFuncs        []ConfigFunc
+	configureDepsFuncs []ConfigureDepsFunc
+	buildFuncs         []BuildFunc
+	installFuncs       []InstallFunc
+	cleanFuncs         []CleanFunc
+	packageFunc        PackageFunc
+	scriptDir          string
+	patches            []string
+	chipProfile        ChipProfile
+	hostPackage        bool
+	scriptDigest       string
+	scriptModules      map[string]scriptModuleBinding
 }
 
 func NewPackage() *Package {
 	return &Package{
-		ConfigAccessor: NewConfigAccessor(nil, nil),
-		versions:       make(map[string]string),
-		requires:       Requires{},
-		deps:           make(map[string]*InstalledPackage),
+		versions: make(map[string]string),
+		requires: Requires{},
 	}
 }
 
@@ -237,19 +209,6 @@ func (p *Package) AddRequires(deps ...any) *Package {
 	p.requires.AddInfos(added.Get()...)
 	p.baseRequires = append(p.baseRequires, added.Get()...)
 	return p
-}
-
-func (p *Package) SetProvidedLinkerScript(path string) *Package {
-	if p.providedLinkerScript != "" {
-		fatalScript(p.FullName(), "SetProvidedLinkerScript", "linker script already set to %s", p.providedLinkerScript)
-	}
-	p.providedLinkerScript = path
-	p.providedLinkerScriptFromBuild = p.declaringBuild
-	return p
-}
-
-func (p *Package) ProvidedLinkerScript() string {
-	return p.providedLinkerScript
 }
 
 func (p *Package) OnRequire(fn RequireFunc) *Package {
@@ -335,6 +294,21 @@ func (p *Package) SetName(name string) *Package {
 	return p
 }
 
+func (p *Package) SetScriptDir(dir string) *Package {
+	p.scriptDir = dir
+	return p
+}
+
+func (p *Package) AddPatches(paths ...string) *Package {
+	p.patches = append(p.patches, paths...)
+	return p
+}
+
+func (p *Package) SetPatches(paths ...string) *Package {
+	p.patches = paths
+	return p
+}
+
 func (p *Package) GetVersions() []string {
 	versions := make([]string, 0, len(p.versions))
 	for v := range p.versions {
@@ -413,9 +387,10 @@ func (p *Package) Description() string                { return p.description }
 func (p *Package) License() string                    { return p.license }
 func (p *Package) Versions() map[string]string        { return p.versions }
 func (p *Package) Submodules() bool                   { return p.submodules }
-func (p *Package) GetOptions() map[string]*Option     { return p.options }
 func (p *Package) GetRequires() *Requires             { return &p.requires }
 func (p *Package) GetRef(version string) string       { return p.versions[version] }
+func (p *Package) GetPatches() []string               { return p.patches }
+func (p *Package) RecipeDir() string                  { return p.scriptDir }
 func (p *Package) hostGetRequireFuncs() []RequireFunc { return p.requireFuncs }
 func (p *Package) hostHasConfigureDepsFuncs() bool    { return len(p.configureDepsFuncs) > 0 }
 func (p *Package) hostHasBuildFuncs() bool            { return len(p.buildFuncs) > 0 }
@@ -455,23 +430,6 @@ func execFuncs[T any](pkgName, dir string, funcs []T, fn func(T)) {
 
 func (p *Package) hostExecConfigFuncs(dir string, fn func(ConfigFunc)) {
 	execFuncs(p.name, dir, p.configFuncs, fn)
-	p.hasBaseConfigSnapshot = true
-	p.baseDefaultVisibilityHidden = p.defaultVisibilityHidden
-	p.baseChipProfile = p.chipProfile
-	p.baseHostPackage = p.hostPackage
-	p.baseProvidedLinkerScript = p.providedLinkerScript
-}
-
-func (p *Package) hostResetApplyState() {
-	if !p.hasBaseConfigSnapshot {
-		return
-	}
-	p.defaultVisibilityHidden = p.baseDefaultVisibilityHidden
-	p.chipProfile = p.baseChipProfile
-	p.hostPackage = p.baseHostPackage
-	if !p.providedLinkerScriptFromBuild {
-		p.providedLinkerScript = p.baseProvidedLinkerScript
-	}
 }
 
 func (p *Package) hostExecConfigureDepsFuncs(dir string, fn func(ConfigureDepsFunc)) {
@@ -479,13 +437,6 @@ func (p *Package) hostExecConfigureDepsFuncs(dir string, fn func(ConfigureDepsFu
 }
 
 func (p *Package) hostExecBuildFuncs(dir string, fn func(BuildFunc)) {
-	p.generators = nil
-	if p.providedLinkerScriptFromBuild {
-		p.providedLinkerScript = ""
-		p.providedLinkerScriptFromBuild = false
-	}
-	p.declaringBuild = true
-	defer func() { p.declaringBuild = false }()
 	execFuncs(p.name, dir, p.buildFuncs, fn)
 }
 
@@ -497,9 +448,9 @@ func (p *Package) hostExecCleanFuncs(dir string, fn func(CleanFunc)) {
 	execFuncs(p.name, dir, p.cleanFuncs, fn)
 }
 
-func (p *Package) hostUpdateRequireContext(cfgVals map[string]any, options map[string]*Option) {
+func (p *Package) hostEvalRequires(cfgVals map[string]any, options map[string]*Option) []RequireInfo {
 	if len(p.requireFuncs) == 0 && len(p.baseRequires) == 0 {
-		return
+		return p.requires.Get()
 	}
 	ctx := NewRequireContextForConfig(p.name, cfgVals, options, nil)
 	ctx.Requires.AddInfos(p.baseRequires...)
@@ -508,104 +459,8 @@ func (p *Package) hostUpdateRequireContext(cfgVals map[string]any, options map[s
 			fn(ctx)
 		}
 	})
-	p.requires = Requires{requires: ctx.GetRequires()}
+	return ctx.GetRequires()
 }
-
-func (p *Package) SetDeps(deps map[string]*InstalledPackage) *Package {
-	p.deps = deps
-	return p
-}
-
-func (p *Package) SetDep(name string, pkg *InstalledPackage) *Package {
-	if p.deps == nil {
-		p.deps = make(map[string]*InstalledPackage)
-	}
-	p.deps[name] = pkg
-	return p
-}
-
-func (p *Package) Deps() map[string]*InstalledPackage {
-	return p.deps
-}
-
-func (p *Package) SetDirs(dirs PkgDirs) *Package {
-	p.dirs = dirs
-	return p
-}
-
-func (p *Package) SetScriptDir(dir string) *Package {
-	p.scriptDir = dir
-	return p
-}
-
-func (p *Package) SetSrcDir(dir string) *Package {
-	p.srcCodeDir = dir
-	return p
-}
-
-func (p *Package) AddPatches(paths ...string) *Package {
-	p.patches = append(p.patches, paths...)
-	return p
-}
-
-func (p *Package) SetPatches(paths ...string) *Package {
-	p.patches = paths
-	return p
-}
-
-func (p *Package) SetCfgVals(vals map[string]any) *Package {
-	p.cfgVals = vals
-	return p
-}
-
-func (p *Package) SetToolchain(tc *toolchain.Toolchain) *Package {
-	p.tc = tc
-	return p
-}
-
-func (p *Package) SetGlobalFlags(cflags, cxxflags, ldflags, links []string) *Package {
-	p.globalCFlags = cflags
-	p.globalCxxFlags = cxxflags
-	p.globalLdFlags = ldflags
-	p.globalLinks = links
-	return p
-}
-
-func (p *Package) GlobalCFlags() []string {
-	return p.globalCFlags
-}
-
-func (p *Package) GlobalCxxFlags() []string {
-	return p.globalCxxFlags
-}
-
-func (p *Package) GlobalLdFlags() []string {
-	return p.globalLdFlags
-}
-
-func (p *Package) GlobalLinks() []string {
-	return p.globalLinks
-}
-
-func (p *Package) DefaultVisibilityHidden() bool {
-	return p.defaultVisibilityHidden
-}
-
-func (p *Package) VisibilityFlags() (cflags, cxxflags []string) {
-	if !p.defaultVisibilityHidden {
-		return nil, nil
-	}
-	return []string{"-fvisibility=hidden"}, []string{"-fvisibility=hidden", "-fvisibility-inlines-hidden"}
-}
-
-func (p *Package) SetDryRun(v bool) *Package {
-	p.dryRun = v
-	return p
-}
-
-func (p *Package) DryRun() bool { return p.dryRun }
-
-func (p *Package) hostExecutedHelperStages() int { return p.executedHelperStages }
 
 func (p *Package) SetChipProfile(profile ChipProfile) *Package {
 	profile.Name = strings.TrimSpace(profile.Name)
@@ -639,14 +494,6 @@ func (p *Package) setHostPackage(v bool) {
 func (p *Package) IsHostPackage() bool {
 	return p.hostPackage
 }
-
-func (p *Package) SetGenConfigHeader(v bool) *Package { p.genConfigHdr = v; return p }
-func (p *Package) GenConfigHeader() bool              { return p.genConfigHdr }
-
-func (p *Package) SetImportConfigs(names []string) *Package { p.importConfigs = names; return p }
-func (p *Package) ImportConfigs() []string                  { return p.importConfigs }
-
-func (p *Package) ScriptDir() string { return p.scriptDir }
 
 func (p *Package) ScriptModuleDir(modulePath string) string {
 	mod, ok := p.lookupScriptModule(modulePath)
@@ -705,238 +552,6 @@ func normalizeScriptModuleRelPkg(relPkg string) (string, error) {
 	}
 	return trimmed, nil
 }
-func (p *Package) SrcDir() string {
-	if p.srcCodeDir != "" {
-		return p.srcCodeDir
-	}
-	return p.dirs.SourceDir
-}
-func (p *Package) SrcDirRaw() string    { return p.srcCodeDir }
-func (p *Package) SourceDir() string    { return p.dirs.SourceDir }
-func (p *Package) BuildDir() string     { return p.dirs.BuildDir }
-func (p *Package) InstallDir() string   { return p.dirs.InstallDir }
-func (p *Package) GetPatches() []string { return p.patches }
-
-func (p *Package) BuildPath(elem ...string) string {
-	base := p.dirs.BuildDir
-	if base == "" {
-		base = BuildDirToken
-	}
-	if len(elem) == 0 {
-		return base
-	}
-	parts := make([]string, 0, len(elem)+1)
-	parts = append(parts, base)
-	parts = append(parts, elem...)
-	return filepath.Join(parts...)
-}
-
-func (p *Package) WriteBuildFile(relPath string, content any) string {
-	var data []byte
-	switch v := content.(type) {
-	case string:
-		data = []byte(v)
-	case []byte:
-		data = append([]byte(nil), v...)
-	default:
-		fatalScript(p.FullName(), "WriteBuildFile", "unsupported content type %T (expected string or []byte)", content)
-	}
-	return p.generateFile("WriteBuildFile", relPath, func() ([]byte, error) {
-		return data, nil
-	})
-}
-
-func (p *Package) GenerateFile(relPath string, fn func() ([]byte, error)) string {
-	return p.generateFile("GenerateFile", relPath, fn)
-}
-
-func (p *Package) generateFile(op, relPath string, fn func() ([]byte, error)) string {
-	cleaned := cleanBuildRelPath(p.FullName(), op, relPath)
-	if fn == nil {
-		fatalScript(p.FullName(), op, "generator callback must not be nil")
-	}
-	if p.declaringBuild {
-		p.generators = append(p.generators, buildGenerator{
-			relPath: cleaned,
-			run:     fn,
-		})
-		return p.BuildPath(cleaned)
-	}
-	if p.dryRun {
-		return p.BuildPath(cleaned)
-	}
-	if p.dirs.BuildDir == "" {
-		fatalScript(p.FullName(), op, "build directory is not set")
-	}
-	data, err := fn()
-	if err != nil {
-		fatalScript(p.FullName(), op, "%v", err)
-	}
-	outPath := filepath.Join(p.dirs.BuildDir, cleaned)
-	if err := writeFileIfChanged(outPath, data, p.onGenWrite); err != nil {
-		fatalScript(p.FullName(), op, "%v", err)
-	}
-	return outPath
-}
-
-func (p *Package) Generate(fn func() error) *Package {
-	if fn == nil {
-		fatalScript(p.FullName(), "Generate", "generator callback must not be nil")
-	}
-	if p.declaringBuild {
-		p.generators = append(p.generators, buildGenerator{
-			exec: fn,
-		})
-		return p
-	}
-	if p.dryRun {
-		return p
-	}
-	if err := fn(); err != nil {
-		fatalScript(p.FullName(), "Generate", "%v", err)
-	}
-	return p
-}
-
-func (p *Package) hostHasGenerators() bool {
-	return len(p.generators) > 0
-}
-
-func (p *Package) hostGeneratedFiles() []string {
-	var files []string
-	for _, g := range p.generators {
-		if g.relPath != "" {
-			files = append(files, g.relPath)
-		}
-	}
-	return files
-}
-
-func (p *Package) hostRunGenerators(sourceDir, buildDir string, onWrite func(string)) (err error) {
-	if len(p.generators) == 0 || p.dryRun {
-		return nil
-	}
-	if buildDir == "" {
-		buildDir = p.dirs.BuildDir
-	}
-	if buildDir == "" {
-		return fmt.Errorf("package %s: build directory is not set", p.FullName())
-	}
-	if sourceDir == "" {
-		sourceDir = p.SourceDir()
-	}
-	prevBuildDir := p.dirs.BuildDir
-	prevOnWrite := p.onGenWrite
-	p.dirs.BuildDir = buildDir
-	p.onGenWrite = onWrite
-	defer func() {
-		p.dirs.BuildDir = prevBuildDir
-		p.onGenWrite = prevOnWrite
-		if r := recover(); r != nil {
-			err = normalizeScriptPanic(p.name, r)
-		}
-	}()
-	execInDir(sourceDir, func() {
-		for _, g := range p.generators {
-			if g.exec != nil {
-				if runErr := g.exec(); runErr != nil {
-					fatalScript(p.FullName(), "Generate", "%v", runErr)
-				}
-				continue
-			}
-			data, runErr := g.run()
-			if runErr != nil {
-				fatalScript(p.FullName(), "GenerateFile", "%v (%s)", runErr, g.relPath)
-			}
-			outPath := filepath.Join(buildDir, g.relPath)
-			if writeErr := writeFileIfChanged(outPath, data, onWrite); writeErr != nil {
-				fatalScript(p.FullName(), "GenerateFile", "%v", writeErr)
-			}
-		}
-	})
-	return err
-}
-
-func cleanBuildRelPath(pkgName, op, relPath string) string {
-	if strings.TrimSpace(relPath) == "" {
-		fatalScript(pkgName, op, "relative path must not be empty")
-	}
-	if filepath.IsAbs(relPath) {
-		fatalScript(pkgName, op, "path must be relative to build directory: %s", relPath)
-	}
-	cleaned := filepath.Clean(filepath.FromSlash(relPath))
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
-		fatalScript(pkgName, op, "path escapes build directory: %s", relPath)
-	}
-	return cleaned
-}
-
-func writeFileIfChanged(outPath string, data []byte, onWrite func(string)) error {
-	if existing, err := os.ReadFile(outPath); err == nil && bytes.Equal(existing, data) {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
-		return fmt.Errorf("create directory for %s: %w", outPath, err)
-	}
-	if err := os.WriteFile(outPath, data, 0644); err != nil {
-		return fmt.Errorf("write %s: %w", outPath, err)
-	}
-	if onWrite != nil {
-		onWrite(outPath)
-	}
-	return nil
-}
-
-func (p *Package) validateHostCToolchain(op string) {
-	if !p.hostPackage || p.dryRun {
-		return
-	}
-	if p.tc == nil {
-		fatalScript(p.FullName(), op, "host package %s requires a valid host C/C++ toolchain", p.FullName())
-	}
-	if errs := toolchain.ValidateToolchain(p.tc); len(errs) > 0 {
-		fatalScript(p.FullName(), op, "host package %s requires a valid host C/C++ toolchain (%s): %v", p.FullName(), p.tc.Name, errs[0])
-	}
-}
-
-func (p *Package) CC() string {
-	p.validateHostCToolchain("CC")
-	return p.tc.Tools.CC
-}
-func (p *Package) CXX() string {
-	p.validateHostCToolchain("CXX")
-	return p.tc.Tools.CXX
-}
-func (p *Package) AR() string {
-	p.validateHostCToolchain("AR")
-	return p.tc.Tools.AR
-}
-func (p *Package) Prefix() string { return p.tc.Prefix }
-func (p *Package) CFlags() string {
-	return strings.Join(DefaultBuildFlags(p.tc.Name, p.TargetOS()).CFlags, " ")
-}
-func (p *Package) CXXFlags() string {
-	return strings.Join(DefaultBuildFlags(p.tc.Name, p.TargetOS()).CxxFlags, " ")
-}
-func (p *Package) LDFlags() string {
-	return strings.Join(DefaultBuildFlags(p.tc.Name, p.TargetOS()).LdFlags, " ")
-}
-func (p *Package) ObjCopy() string {
-	p.validateHostCToolchain("ObjCopy")
-	return p.tc.Tools.OBJCOPY
-}
-func (p *Package) Size() string {
-	p.validateHostCToolchain("Size")
-	return p.tc.Tools.SIZE
-}
-func (p *Package) ObjDump() string {
-	p.validateHostCToolchain("ObjDump")
-	return p.tc.Tools.OBJDUMP
-}
-func (p *Package) NM() string {
-	p.validateHostCToolchain("NM")
-	return p.tc.Tools.NM
-}
 
 type InstalledPackage struct {
 	Name       string
@@ -963,49 +578,6 @@ func NewInstalledPackage(name, version, installDir string, libs []string) *Insta
 		BinDir:     filepath.Join(installDir, "bin"),
 		Libs:       libs,
 	}
-}
-
-func (p *Package) AddKConfig(name string) *KConfigEntry {
-	if len(p.kconfigEntries) > 0 {
-		fatalScript(p.name, "AddKConfig", "only one kconfig entry per package is supported (existing: %q)", p.kconfigEntries[0].name)
-	}
-	k := &KConfigEntry{name: name}
-	p.kconfigEntries = append(p.kconfigEntries, k)
-	return k
-}
-
-func (p *Package) KConfigEntries() []*KConfigEntry { return p.kconfigEntries }
-
-func (p *Package) SelectedPreset() string {
-	if len(p.kconfigEntries) == 0 {
-		return ""
-	}
-	k := p.kconfigEntries[0]
-	if k.selectedPreset != "" {
-		return k.selectedPreset
-	}
-	return k.defaultPreset
-}
-
-func (p *Package) kconfigConfigName() string {
-	if len(p.kconfigEntries) > 0 && p.kconfigEntries[0].ConfigPath() != "" {
-		return p.kconfigEntries[0].ConfigPath()
-	}
-	return ".config"
-}
-
-func (p *Package) EnsureConfig(srcDir string) bool {
-	var entry *KConfigEntry
-	if len(p.kconfigEntries) > 0 {
-		entry = p.kconfigEntries[0]
-	}
-	generated, err := BindEnsureKConfigPreset(entry, srcDir, true, func(dir string, extraEnv map[string]string, args ...string) error {
-		return p.runMakeInEnv(dir, extraEnv, args...)
-	})
-	if err != nil {
-		fatalScript(p.name, "EnsureConfig", "%v", err)
-	}
-	return generated
 }
 
 func ApplyKConfigPatches(configPath string, patches map[string]string) error {

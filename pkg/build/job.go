@@ -11,17 +11,22 @@ import (
 )
 
 type BuildEnv struct {
-	Layouts         map[string]*PackageLayout
-	Packages        map[string]*api.Package
-	WorkspaceDirs   map[string]string
-	Toolchains      map[string]*toolchain.Toolchain
-	Options         map[string]map[string]any
-	GlobalFlags     [4][]string
-	HostGlobalFlags [4][]string
-	Session         *Session
-	RootDir         string
-	Jobs            int
-	KeepGoing       bool
+	Layouts           map[string]*PackageLayout
+	Packages          map[string]*api.Package
+	BuildCtxs         map[string]*api.BuildContext
+	PackageSrcDirs    map[string]string
+	PackagePlatforms  map[string]api.Platform
+	VisibilityHidden  map[string]bool
+	LinkerScripts     map[string]string
+	WorkspaceDirs     map[string]string
+	Toolchains        map[string]*toolchain.Toolchain
+	Options           map[string]map[string]any
+	GlobalFlags       [4][]string
+	HostGlobalFlags   [4][]string
+	Session           *Session
+	RootDir           string
+	Jobs              int
+	KeepGoing         bool
 }
 
 type BuildJob struct {
@@ -52,24 +57,29 @@ func (j *BuildJob) newSchedulerFor(
 	stats *BuildStats,
 ) *Scheduler {
 	return newScheduler(schedulerConfig{
-		Graph:         j.Graph,
-		Toolchain:     tc,
-		Platform:      platform,
-		Layouts:       env.Layouts,
-		Axes:          axes,
-		Options:       env.Options,
-		Packages:      env.Packages,
-		WorkspaceDirs: env.WorkspaceDirs,
-		Tools:         tools,
-		Context:       session.ctx,
-		RootDir:       env.RootDir,
-		IncludeTests:  j.IncludeTests,
-		NumWorkers:    env.Jobs,
-		KeepGoing:     env.KeepGoing,
-		Explain:       j.Explain,
-		GlobalFlags:   globalFlags,
-		Stats:         stats,
-		Session:       session,
+		Graph:            j.Graph,
+		Toolchain:        tc,
+		Platform:         platform,
+		Layouts:          env.Layouts,
+		Axes:             axes,
+		Options:          env.Options,
+		Packages:         env.Packages,
+		BuildCtxs:        env.BuildCtxs,
+		PackageSrcDirs:   env.PackageSrcDirs,
+		PackagePlatforms: env.PackagePlatforms,
+		VisibilityHidden: env.VisibilityHidden,
+		LinkerScripts:    env.LinkerScripts,
+		WorkspaceDirs:    env.WorkspaceDirs,
+		Tools:            tools,
+		Context:          session.ctx,
+		RootDir:          env.RootDir,
+		IncludeTests:     j.IncludeTests,
+		NumWorkers:       env.Jobs,
+		KeepGoing:        env.KeepGoing,
+		Explain:          j.Explain,
+		GlobalFlags:      globalFlags,
+		Stats:            stats,
+		Session:          session,
 	})
 }
 
@@ -155,8 +165,12 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		isHost := pkg != nil && pkg.IsHostPackage()
 		voidOnly := isHost && !pkgHasNonVoid[name]
 		platform := defaultPlatform
-		if pkg != nil {
-			platform = api.Platform{OS: pkg.TargetOS(), Triple: pkg.TargetTriple()}
+		if p, ok := env.PackagePlatforms[name]; ok {
+			platform = p
+		} else if layout := env.Layouts[name]; layout != nil && (layout.Platform.OS != "" || layout.Platform.Triple != "") {
+			platform = layout.Platform
+		} else if bctx := env.BuildCtxs[name]; bctx != nil {
+			platform = api.Platform{OS: bctx.TargetOS(), Triple: bctx.TargetTriple()}
 		}
 		platform.OS = platform.OSOrHost()
 		key := buildGroupKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: voidOnly}

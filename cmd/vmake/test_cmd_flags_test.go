@@ -6,6 +6,7 @@ import (
 )
 
 func TestTestCommandHelpDescribesContract(t *testing.T) {
+	testCmd := testApp(t).newTestCmd()
 	for _, want := range []string{
 		"native test binaries",
 		"platform is checked before building",

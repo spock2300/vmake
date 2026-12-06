@@ -2,7 +2,6 @@ package main
 
 import (
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -21,7 +20,6 @@ type inspectionRequest struct {
 type inspectionSession struct {
 	ctx        *RuntimeContext
 	inspection *pipeline.Inspection
-	blocked    []string
 	restore    func()
 }
 
@@ -32,9 +30,9 @@ type inspectionStageError struct {
 func (e *inspectionStageError) Error() string { return e.err.Error() }
 func (e *inspectionStageError) Unwrap() error { return e.err }
 
-func openInspection(req inspectionRequest) (*inspectionSession, error) {
+func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, error) {
 	restore := quietpkg.ProbeScope(req.quiet, req.execQuiet)
-	ctx, err := openProject(req.project)
+	ctx, err := app.openProject(req.project)
 	if err != nil {
 		restore()
 		return nil, err
@@ -52,12 +50,11 @@ func openInspection(req inspectionRequest) (*inspectionSession, error) {
 		Overrides:   inspectOverrideValues(req.project.overrides),
 	})
 	if err != nil {
-		scriptfs.TakeBlockedWrites()
 		closeProject(ctx)
 		restore()
 		return nil, &inspectionStageError{err: err}
 	}
-	return &inspectionSession{ctx: ctx, inspection: inspection, blocked: scriptfs.TakeBlockedWrites(), restore: restore}, nil
+	return &inspectionSession{ctx: ctx, inspection: inspection, restore: restore}, nil
 }
 
 func (s *inspectionSession) Close() {

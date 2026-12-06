@@ -29,7 +29,7 @@ func TestEmbeddedSkillDigestStable(t *testing.T) {
 
 func TestInstallSkillWritesManifest(t *testing.T) {
 	dir := t.TempDir()
-	if err := installSkillTargets([]string{dir}); err != nil {
+	if err := testApp(t).installSkillTargets([]string{dir}); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"SKILL.md", "references/cli.md", skillManifestName} {
@@ -64,7 +64,7 @@ func TestCheckInstalledSkill(t *testing.T) {
 	if findings := checkInstalledSkill(dir); len(findings) != 0 {
 		t.Fatalf("missing install reported findings: %v", findings)
 	}
-	if err := installSkillTargets([]string{dir}); err != nil {
+	if err := testApp(t).installSkillTargets([]string{dir}); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range checkInstalledSkill(dir) {

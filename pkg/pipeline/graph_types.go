@@ -142,5 +142,4 @@ func ResolvePackageRef(ctx *RuntimeContext, _ NeededSet, fromPkg, ref string) st
 type GraphOptions struct {
 	IncludeAll     bool
 	DeclareTargets bool
-	OnBlockedWrite func(pkg string, messages []string)
 }

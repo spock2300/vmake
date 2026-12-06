@@ -1,4 +1,4 @@
-package pipeline
+package kconfig
 
 import (
 	"os"
@@ -7,13 +7,12 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/config"
 )
 
 func writeBuiltinTree(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	kconfig := `config A
+	text := `config A
 	bool "a"
 	default y
 
@@ -37,7 +36,7 @@ config P2
 
 endchoice
 `
-	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(kconfig), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -46,7 +45,7 @@ endchoice
 func builtinEntry(t *testing.T) *api.KConfigEntry {
 	t.Helper()
 	dir := writeBuiltinTree(t)
-	return api.NewPackage().AddKConfig("kernel").SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
+	return api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
 }
 
 func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {
@@ -62,7 +61,7 @@ func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {
 func TestBuiltinKConfigTreeLoadsEvalsAndRenders(t *testing.T) {
 	e := builtinEntry(t)
 	e.SetHiddenSymbols("A")
-	installBuiltinKConfig(e, false)
+	InstallBuiltin(e, false)
 
 	b := api.BindKConfigTree(e)
 	if b.Tree == nil || b.Eval == nil || b.Load == nil || b.Render == nil {
@@ -113,7 +112,7 @@ func TestBuiltinRenderTextHookComposesWithTheDefaultText(t *testing.T) {
 	e.OnRenderText(func(values map[string]string, text string) api.RenderResult {
 		return api.RenderResult{Text: text + "# rewritten\n"}
 	})
-	installBuiltinKConfig(e, false)
+	InstallBuiltin(e, false)
 	out := api.BindKConfigTree(e).Render(map[string]string{"B": "y"})
 	if !strings.HasSuffix(out.Text, "# rewritten\n") {
 		t.Errorf("OnRenderText did not run:\n%s", out.Text)
@@ -126,7 +125,7 @@ func TestBuiltinRenderTextHookComposesWithTheDefaultText(t *testing.T) {
 func TestBuiltinForcedValuesBypassVisibility(t *testing.T) {
 	e := builtinEntry(t)
 	e.SetForcedValues(map[string]string{"D": "n"})
-	installBuiltinKConfig(e, false)
+	InstallBuiltin(e, false)
 	out := api.BindKConfigTree(e).Render(map[string]string{})
 	if !strings.Contains(out.Text, "# CONFIG_D is not set") {
 		t.Errorf("forced D did not reach the render:\n%s", out.Text)
@@ -134,12 +133,8 @@ func TestBuiltinForcedValuesBypassVisibility(t *testing.T) {
 
 	buildEntry := builtinEntry(t)
 	buildEntry.SetForcedValues(map[string]string{"D": "n"})
-	ctx := &RuntimeContext{
-		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {buildEntry}},
-		Config:      &config.ConfigFile{},
-	}
 	bctx := api.NewBuildContext("pkg", nil)
-	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
+	if err := AttachBuiltin("pkg", []*api.KConfigEntry{buildEntry}, "", bctx); err != nil {
 		t.Fatal(err)
 	}
 	res, ok := bctx.KConfigResult("kernel")
@@ -151,7 +146,7 @@ func TestBuiltinForcedValuesBypassVisibility(t *testing.T) {
 func TestBuiltinKConfigLeavesScriptManagedEntriesAlone(t *testing.T) {
 	e := builtinEntry(t)
 	e.OnEval(func(map[string]string) api.EvalResult { return api.EvalResult{} })
-	installBuiltinKConfig(e, false)
+	InstallBuiltin(e, false)
 	if b := api.BindKConfigTree(e); b.Tree != nil {
 		t.Error("install replaced a script-managed entry's tree")
 	}
@@ -161,7 +156,7 @@ func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {
 	withText := builtinEntry(t)
 	calls := 0
 	withText.SetSeed(func() string { calls++; return "CONFIG_B=y\n" })
-	installBuiltinKConfig(withText, true)
+	InstallBuiltin(withText, true)
 	if calls != 0 {
 		t.Errorf("seed ran %d times with profile text", calls)
 	}
@@ -169,7 +164,7 @@ func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {
 	withoutText := builtinEntry(t)
 	calls = 0
 	withoutText.SetSeed(func() string { calls++; return "CONFIG_B=y\n" })
-	installBuiltinKConfig(withoutText, false)
+	InstallBuiltin(withoutText, false)
 	if calls != 1 {
 		t.Fatalf("seed ran %d times, want 1", calls)
 	}
@@ -192,12 +187,8 @@ func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 			Diagnostics: []api.Diagnostic{{Message: "hook warning"}},
 		}
 	})
-	ctx := &RuntimeContext{
-		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
-		Config:      &config.ConfigFile{},
-	}
 	bctx := api.NewBuildContext("pkg", nil)
-	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
+	if err := AttachBuiltin("pkg", []*api.KConfigEntry{e}, "", bctx); err != nil {
 		t.Fatal(err)
 	}
 	res, ok := bctx.KConfigResult("kernel")
@@ -218,29 +209,10 @@ func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 	}
 }
 
-func TestAttachBuiltinKConfigRunsInDryRun(t *testing.T) {
-	e := builtinEntry(t)
-	ctx := &RuntimeContext{
-		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
-		Config:      &config.ConfigFile{},
-	}
-	bctx := api.NewBuildContext("pkg", nil).SetDryRun(true)
-	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
-		t.Fatal(err)
-	}
-	if res, ok := bctx.KConfigResult("kernel"); !ok || res.Values["A"] != "y" {
-		t.Errorf("dry-run result = %+v", res)
-	}
-}
-
 func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	e := builtinEntry(t)
-	ctx := &RuntimeContext{
-		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
-		Config:      &config.ConfigFile{},
-	}
 	bctx := api.NewBuildContext("pkg", nil)
-	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
+	if err := AttachBuiltin("pkg", []*api.KConfigEntry{e}, "", bctx); err != nil {
 		t.Fatal(err)
 	}
 	res, ok := bctx.KConfigResult("kernel")

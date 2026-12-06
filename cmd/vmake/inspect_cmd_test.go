@@ -17,6 +17,7 @@ import (
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/pipeline"
+	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -1259,167 +1260,6 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestInspectReadOnlyDryRun(t *testing.T) {
-	project := filepath.Join(canonicalTempDir(t), "ro")
-	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
-
-import (
-	"os"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		if err := os.WriteFile("generated.txt", []byte("generated"), 0644); err != nil {
-			panic(err)
-		}
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
-	})
-}
-`)
-	writeExtensionFile(t, filepath.Join(project, "src", "main.c"), "int main(void) { return 0; }\n")
-	generated := filepath.Join(project, "generated.txt")
-	wantReadOnly := "read-only inspection: interpreted script write to " + generated + " is not allowed"
-
-	stdout, stderr, code := runInspectCommand(t, project, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
-	}
-	envelope := decodeInspectEnvelope(t, stdout)
-	if envelope.Status != "ok" || envelope.Data == nil {
-		t.Fatalf("envelope = %+v", envelope)
-	}
-	if len(envelope.Diagnostics) != 1 {
-		t.Fatalf("diagnostics = %+v, want one target-declaration warning", envelope.Diagnostics)
-	}
-	diagnostic := envelope.Diagnostics[0]
-	if diagnostic.Severity != "warning" || diagnostic.Code != "VMAKE_W_TARGET_DECLARE" ||
-		!strings.Contains(diagnostic.Message, wantReadOnly) ||
-		diagnostic.Fix != "Guard generated-file work with p.DryRun()." {
-		t.Fatalf("diagnostic = %+v, want read-only declaration warning", diagnostic)
-	}
-	if stderr != "Warning: "+diagnostic.Message+"\n" {
-		t.Fatalf("stderr = %q, want declaration warning line", stderr)
-	}
-	if proj := inspectPackageNamed(t, envelope.Data, "//"); proj.Targets != nil {
-		t.Fatalf("ro targets = %+v, want omitted after read-only declaration failure", proj.Targets)
-	}
-	if _, err := os.Stat(generated); !os.IsNotExist(err) {
-		t.Fatalf("inspect created generated.txt: %v", err)
-	}
-
-	if buildStdout, buildStderr, buildCode := runBuildCommand(t, project, "build"); buildCode != 0 {
-		t.Fatalf("build exit = %d, stderr = %q\n%s", buildCode, buildStderr, buildStdout)
-	}
-	if data, err := os.ReadFile(generated); err != nil || string(data) != "generated" {
-		t.Fatalf("normal build did not write generated.txt: %q, %v", data, err)
-	}
-
-	stdout, stderr, code = runInspectCommand(t, project, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect after build exit = %d, stderr = %q", code, stderr)
-	}
-	envelope = decodeInspectEnvelope(t, stdout)
-	if len(envelope.Diagnostics) != 1 || !strings.Contains(envelope.Diagnostics[0].Message, wantReadOnly) {
-		t.Fatalf("diagnostics after build = %+v", envelope.Diagnostics)
-	}
-	if data, err := os.ReadFile(generated); err != nil || string(data) != "generated" {
-		t.Fatalf("inspect after build changed generated.txt: %q, %v", data, err)
-	}
-}
-
-func TestInspectReadOnlyBlocksIgnoredWrite(t *testing.T) {
-	project := filepath.Join(canonicalTempDir(t), "ignored")
-	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
-
-import (
-	"os"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = os.WriteFile("ignored.txt", []byte("ignored"), 0644)
-		_ = os.RemoveAll("kept")
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
-	})
-}
-`)
-	writeExtensionFile(t, filepath.Join(project, "src", "main.c"), "int main(void) { return 0; }\n")
-	kept := filepath.Join(project, "kept", "keep.txt")
-	writeExtensionFile(t, kept, "keep")
-	wantReadOnly := "read-only inspection: interpreted script write to " + filepath.Join(project, "ignored.txt") + " is not allowed"
-
-	stdout, stderr, code := runInspectCommand(t, project, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
-	}
-	envelope := decodeInspectEnvelope(t, stdout)
-	if envelope.Status != "ok" || envelope.Data == nil {
-		t.Fatalf("envelope = %+v", envelope)
-	}
-	if len(envelope.Diagnostics) != 1 {
-		t.Fatalf("diagnostics = %+v, want one blocked-write warning", envelope.Diagnostics)
-	}
-	diagnostic := envelope.Diagnostics[0]
-	if diagnostic.Code != "VMAKE_W_TARGET_DECLARE" || !strings.Contains(diagnostic.Message, wantReadOnly) {
-		t.Fatalf("diagnostic = %+v, want read-only declaration warning", diagnostic)
-	}
-	if proj := inspectPackageNamed(t, envelope.Data, "//"); proj.Targets != nil {
-		t.Fatalf("ignored targets = %+v, want omitted after blocked write", proj.Targets)
-	}
-	if _, err := os.Stat(filepath.Join(project, "ignored.txt")); !os.IsNotExist(err) {
-		t.Fatalf("inspect created ignored.txt: %v", err)
-	}
-	if data, err := os.ReadFile(kept); err != nil || string(data) != "keep" {
-		t.Fatalf("inspect removed kept/keep.txt: %q, %v", data, err)
-	}
-}
-
-func TestInspectReadOnlyAllowsReads(t *testing.T) {
-	project := filepath.Join(canonicalTempDir(t), "reads")
-	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
-
-import (
-	"os"
-	"path/filepath"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		if _, err := os.ReadFile("src/main.c"); err != nil {
-			panic(err)
-		}
-		if _, err := os.Stat("src"); err != nil {
-			panic(err)
-		}
-		if err := filepath.Walk("src", func(path string, info os.FileInfo, err error) error { return err }); err != nil {
-			panic(err)
-		}
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/*.c")
-	})
-}
-`)
-	writeExtensionFile(t, filepath.Join(project, "src", "main.c"), "int main(void) { return 0; }\n")
-
-	stdout, stderr, code := runInspectCommand(t, project, "inspect")
-	if code != 0 || stderr != "" {
-		t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
-	}
-	envelope := decodeInspectEnvelope(t, stdout)
-	if envelope.Status != "ok" || len(envelope.Diagnostics) != 0 || envelope.Data == nil {
-		t.Fatalf("envelope = %+v", envelope)
-	}
-	app := inspectTargetNamed(t, inspectPackageNamed(t, envelope.Data, "//"), "app")
-	if !slices.Equal(app.Files, []string{"src/*.c"}) {
-		t.Fatalf("app files = %v, want [src/*.c]", app.Files)
-	}
-}
-
 func TestInspectSourceMissingWarning(t *testing.T) {
 	project := filepath.Join(canonicalTempDir(t), "proj")
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
@@ -1444,7 +1284,6 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	libDir := filepath.Join(project, "lib")
 	checkWarning := func(t *testing.T) {
 		t.Helper()
 		stdout, stderr, code := runInspectCommand(t, project, "inspect")
@@ -1479,13 +1318,14 @@ func Main(p *api.Package) {
 		}
 	}
 
+	libSrcDir := repo.NewSourceStore(filepath.Join(project, ".vmake_deps"), "").SourceDir("//lib")
 	checkWarning(t)
-	if err := os.MkdirAll(filepath.Join(libDir, "src"), 0755); err != nil {
+	if err := os.MkdirAll(libSrcDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	checkWarning(t)
 
-	writeExtensionFile(t, filepath.Join(libDir, "src", "lib.c"), "int lib(void) { return 1; }\n")
+	writeExtensionFile(t, filepath.Join(libSrcDir, "lib.c"), "int lib(void) { return 1; }\n")
 	stdout, stderr, code := runInspectCommand(t, project, "inspect")
 	if code != 0 || stderr != "" {
 		t.Fatalf("materialized inspect exit = %d, stderr = %q", code, stderr)
@@ -1496,9 +1336,6 @@ func Main(p *api.Package) {
 	}
 	if lib := inspectPackageNamed(t, envelope.Data, "//lib"); !lib.SourcePresent {
 		t.Fatalf("populated lib source reported as absent")
-	}
-	if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
-		t.Fatalf("inspect materialized sources: %v", err)
 	}
 }
 
@@ -1581,8 +1418,9 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 		return resolver.NewPackageNode(name, container, rel, kind, src, api.NewPackage())
 	}
 
+	store := repo.NewSourceStore(deps, "")
 	registry := remoteNode("official/demo", "official", "demo", resolver.SourceKindRegistry, filepath.Join(deps, "wrapper"))
-	registryDir := filepath.Join(deps, "official", "demo", "src")
+	registryDir := store.SourceDir("official/demo")
 	if got := pipeline.ExpectedPackageSourceDir(ctx, "official/demo", registry); got != registryDir {
 		t.Fatalf("registry source dir = %q, want %q", got, registryDir)
 	}
@@ -1600,7 +1438,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 		t.Fatal("populated registry tree reported absent")
 	}
 
-	memberDir := filepath.Join(deps, "native", "root", "src", "member")
+	memberDir := filepath.Join(store.SourceDir("native/root"), "member")
 	member := remoteNode("native/root/member", "native/root", "member", resolver.SourceKindNative, memberDir)
 	if got := pipeline.ExpectedPackageSourceDir(ctx, "native/root/member", member); got != memberDir {
 		t.Fatalf("shared native member dir = %q, want %q", got, memberDir)
@@ -1610,7 +1448,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 		t.Fatal("shared native member tree reported absent")
 	}
 	member.Pkg.SetGit("https://example.invalid/member.git")
-	wantThirdParty := filepath.Join(deps, "native", "root", "third_party", build.MemberDir("member"), "src")
+	wantThirdParty := store.SourceDir("native/root/member")
 	if got := pipeline.ExpectedPackageSourceDir(ctx, "native/root/member", member); got != wantThirdParty {
 		t.Fatalf("own-git native member dir = %q, want %q", got, wantThirdParty)
 	}
@@ -1627,7 +1465,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 	localSrc.RelPath = "lib"
 	local := resolver.NewPackageNode("//lib", api.LocalContainerID, "lib", resolver.SourceKindLocal, localSrc, api.NewPackage())
 	local.Pkg.SetGit("https://example.invalid/lib.git")
-	if got, want := pipeline.ExpectedPackageSourceDir(ctx, "//lib", local), filepath.Join(localDir, "src"); got != want {
+	if got, want := pipeline.ExpectedPackageSourceDir(ctx, "//lib", local), store.SourceDir("//lib"); got != want {
 		t.Fatalf("local SetGit source dir = %q, want %q", got, want)
 	}
 	if pipeline.IsPackageSourcePresent(ctx, "//lib", local) {
@@ -1744,7 +1582,8 @@ func TestInspectFixtures(t *testing.T) {
 }
 
 func TestInspectCommandRegistration(t *testing.T) {
-	cmd, _, err := RootCmd.Find([]string{"inspect"})
+	app := testApp(t)
+	cmd, _, err := app.root.Find([]string{"inspect"})
 	if err != nil {
 		t.Fatalf("inspect not registered: %v", err)
 	}
@@ -1754,7 +1593,7 @@ func TestInspectCommandRegistration(t *testing.T) {
 	if cmd.Flags().Lookup("set") == nil {
 		t.Fatal("inspect has no --set flag")
 	}
-	ref := generateCLIRef(RootCmd)
+	ref := generateCLIRef(app.root)
 	if !strings.Contains(ref, "vmake inspect") || !strings.Contains(ref, "--set <value>") {
 		t.Fatalf("CLI reference missing inspect:\n%s", ref)
 	}
@@ -2054,7 +1893,7 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath(api.HostExeName("packer"))
+		out := ctx.BuildPath(api.HostExeName("packer"))
 		ctx.Target("packer").
 			SetKind(api.TargetVoid).
 			AddNamedOutput("exe", out)
@@ -2079,8 +1918,8 @@ func Main(p *api.Package) {
 			AddFiles("src/main.c").
 			AddDeps("acme/dualmod/core:core")
 
-		pkgOut := p.BuildPath("out", "fw.pkg")
-		metaOut := p.BuildPath("out", "fw.meta")
+		pkgOut := ctx.BuildPath("out", "fw.pkg")
+		metaOut := ctx.BuildPath("out", "fw.meta")
 		pack := ctx.Target("pack").
 			SetKind(api.TargetVoid).
 			SetInstall(true).

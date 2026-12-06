@@ -315,9 +315,9 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 		if ctx.Pins != nil {
 			pinned = ctx.Pins[name]
 		}
-		source := ctx.packageSource(name, node)
-		if source.Linked() && node.Source != nil && node.Source.Link != nil {
-			linked := node.Source.Link.Path
+		spec := packageSourceSpec(ctx, name, node)
+		if spec.Kind == repo.SourceSpecInPlace && node.Source != nil && node.Source.Link != nil {
+			linked := spec.InPlace
 			packages = append(packages, DepPackageStatus{
 				Section:      string(resolver.LockSectionSource),
 				Name:         name,
@@ -359,7 +359,8 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			pinMismatch = problem.Pin != ""
 		}
 
-		treeCommit := sourceMgr.CommitAt(source.TreeRoot())
+		store := ctx.sourceStore()
+		treeCommit := store.CommitFor(name)
 		materialized := false
 		if commit != "" {
 			materialized = treeCommit != "" && treeCommit == commit
@@ -367,7 +368,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			commit = treeCommit
 			materialized = true
 		}
-		dirty := materialized && repo.IsDirtyContext(ctx.Context, filepath.Join(source.TreeRoot(), "src"))
+		dirty := materialized && repo.IsDirtyContext(ctx.Context, store.SourceDir(name))
 		cached := sourceMgr.HasCachedCommit(node.Pkg.GitURLs(), commit)
 
 		state := "locked"
@@ -535,8 +536,8 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 			continue
 		}
 		srcDir := src.sourceSeeds[name]
-		if srcDir == "" && node.Pkg != nil {
-			srcDir = node.Pkg.SrcDir()
+		if srcDir == "" {
+			srcDir = src.effectiveSrcDir(name)
 		}
 		fetched = append(fetched, FetchedPackage{
 			Section: string(resolver.LockSectionSource),

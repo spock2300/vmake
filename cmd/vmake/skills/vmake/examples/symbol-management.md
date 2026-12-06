@@ -71,10 +71,10 @@ or an option's `OnApply`. It does not alter dependencies or force
 `-fvisibility=default` on them. This behavior is the same for local, remote,
 Registry, and Native packages.
 
-Native compilation, `p.MergedCFlags()`/`p.MergedCxxFlags()`, and
-`p.CMakeConfigure()` share these defaults. The defaults precede global and
+Native compilation, `ctx.MergedCFlags()`/`ctx.MergedCxxFlags()`, and
+`ctx.CMakeConfigure()` share these defaults. The defaults precede global and
 explicit extra flags; explicit CMake flags replace the automatic value. Use
-`MergedCFlags(extra...)` or `MergedCxxFlags(extra...)` to retain it in an
+`ctx.MergedCFlags(extra...)` or `ctx.MergedCxxFlags(extra...)` to retain it in an
 override. `p.DefaultVisibilityHidden()` and `p.VisibilityFlags()` expose the
 policy, and changing it changes only this package's build key.
 

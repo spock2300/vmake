@@ -237,7 +237,7 @@ func Main(p *api.Package) {
 		ctx.ToolchainOption().SetDefault("t14-missing-cc-host")
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath("out.txt")
+		out := ctx.BuildPath("out.txt")
 		ctx.Target("gen").
 			SetKind(api.TargetVoid).
 			SetDefault(true).
@@ -247,7 +247,7 @@ func Main(p *api.Package) {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
-				return os.WriteFile(out, []byte("ok:"+p.TargetOS()), 0644)
+				return os.WriteFile(out, []byte("ok:"+ctx.TargetOS()), 0644)
 			})
 	})
 }
@@ -542,14 +542,14 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		exe := p.BuildPath("bin", api.HostExeName("voidtool"))
+		exe := ctx.BuildPath("bin", api.HostExeName("voidtool"))
 		ctx.Target("voidtool").
 			SetKind(api.TargetVoid).
 			SetDefault(true).
 			AddInputs("src/**/*.txt").
 			AddOutputs(exe).
 			SetBuildFunc(func(p *api.Package) error {
-				data, err := os.ReadFile(filepath.Join(p.SourceDir(), "src", "data.txt"))
+				data, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "src", "data.txt"))
 				if err != nil {
 					return err
 				}
@@ -746,7 +746,7 @@ func Main(p *api.Package) {
 
 		depOut := ctx.DepOutput(":toolbin")
 		targetOut := ctx.TargetOutput(":toolbin")
-		stamped := p.BuildPath("stamped.txt")
+		stamped := ctx.BuildPath("stamped.txt")
 		stampTarget := ctx.Target("stamp").
 			SetKind(api.TargetVoid).
 			SetDefault(true).
@@ -823,7 +823,7 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		out := p.BuildPath("out.txt")
+		out := ctx.BuildPath("out.txt")
 		ctx.Target("gen").
 			SetKind(api.TargetVoid).
 			SetDefault(true).
@@ -833,7 +833,7 @@ func Main(p *api.Package) {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
-				if err := os.WriteFile(filepath.Join(p.SourceDir(), "actual_build_dir.txt"), []byte(p.BuildDir()), 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(ctx.RecipeDir(), "actual_build_dir.txt"), []byte(ctx.BuildDir()), 0644); err != nil {
 					return err
 				}
 				return os.WriteFile(out, []byte("ok"), 0644)

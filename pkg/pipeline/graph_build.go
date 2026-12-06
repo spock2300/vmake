@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 )
@@ -77,16 +76,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 			if dirs == nil {
 				dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 			}
-			scriptfs.TakeBlockedWrites()
 			buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, inspection.packageToolchains[name], inspection.GlobalValues, g.declaredTargets)
-			if blocked := scriptfs.TakeBlockedWrites(); len(blocked) > 0 {
-				if opts.OnBlockedWrite != nil {
-					opts.OnBlockedWrite(name, blocked)
-				}
-				if declErr == nil {
-					declErr = fmt.Errorf("%s", blocked[0])
-				}
-			}
 			if declErr != nil {
 				g.Issues = append(g.Issues, GraphIssue{
 					Severity: "error",

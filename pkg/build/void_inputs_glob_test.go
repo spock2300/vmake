@@ -19,10 +19,12 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			t.Fatal(err)
 		}
 		dirs := map[string]*api.PkgDirs{"//p": {SourceDir: srcDir, BuildDir: buildDir}}
-		pkg := api.NewPackage().SetName("//p").SetDirs(*dirs["//p"]).SetSrcDir(srcDir).SetPlatform(api.Platform{OS: runtime.GOOS})
+		pkg := api.NewPackage().SetName("//p")
 		api.NewConfigContextWithPackage("//p", pkg).SetHostPackage(true)
 		tc := &toolchain.Toolchain{Name: "host"}
 		env := testBuildEnv(dirs, map[string]*api.Package{"//p": pkg}, map[string]*toolchain.Toolchain{"//p": tc}, NewSession(nil), srcDir)
+		env.PackageSrcDirs = map[string]string{"//p": srcDir}
+		env.PackagePlatforms = map[string]api.Platform{"//p": {OS: runtime.GOOS}}
 		job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 		_, err = job.Run()
 		return err

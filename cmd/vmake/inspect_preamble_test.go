@@ -2,9 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -32,105 +30,6 @@ func Main(p *api.Package) {
 `)
 	writeExtensionFile(t, filepath.Join(project, "src", "main.c"), "int main(void) { return 0; }\n")
 	return project
-}
-
-// TestInspectionQuietPolicy pins the preamble's quiet rules: machine output
-// (inspect) keeps stdout pure, a human command (query) still shows in-process
-// prints, and a child process' output is silenced in both. The fixture forces
-// dry-run off so the child really runs; the marker file proves it, which keeps
-// the assertion from passing vacuously.
-func TestInspectionQuietPolicy(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture runs a POSIX shell")
-	}
-	marker := filepath.Join(t.TempDir(), "child-ran")
-	project := writePreambleProject(t, `		fmt.Println("IN-PROCESS-PRINT")
-		p.SetDryRun(false)
-		p.RunIn(p.SourceDir(), "sh", "-c", "echo ran > `+filepath.ToSlash(marker)+`; echo CHILD-PROCESS-PRINT")`)
-
-	assertChildRan := func(t *testing.T) {
-		t.Helper()
-		if _, err := os.Stat(marker); err != nil {
-			t.Fatalf("child process did not run: %v", err)
-		}
-		os.Remove(marker)
-	}
-
-	stdout, stderr, code := runInspectCommand(t, project, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect exit=%d stderr=%q", code, stderr)
-	}
-	assertChildRan(t)
-	var envelope struct {
-		SchemaVersion int    `json:"schemaVersion"`
-		Command       string `json:"command"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
-		t.Fatalf("inspect stdout is not pure JSON: %v\n%s", err, stdout)
-	}
-	if envelope.Command != "inspect" {
-		t.Fatalf("inspect command = %q", envelope.Command)
-	}
-	for _, leaked := range []string{"IN-PROCESS-PRINT", "CHILD-PROCESS-PRINT"} {
-		if strings.Contains(stdout, leaked) {
-			t.Fatalf("inspect stdout leaked %s:\n%s", leaked, stdout)
-		}
-	}
-
-	stdout, stderr, code = runInspectCommand(t, project, "query", "targets")
-	if code != 0 {
-		t.Fatalf("query exit=%d stderr=%q", code, stderr)
-	}
-	assertChildRan(t)
-	if !strings.Contains(stdout, "IN-PROCESS-PRINT") {
-		t.Fatalf("query hid the buildscript's in-process print:\n%s", stdout)
-	}
-	if strings.Contains(stdout, "CHILD-PROCESS-PRINT") {
-		t.Fatalf("query leaked child-process output:\n%s", stdout)
-	}
-}
-
-// TestInspectionBlockedWriteReported pins how each command reports a write the
-// read-only inspection scope refused.
-func TestInspectionBlockedWriteReported(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture relies on POSIX paths")
-	}
-	project := writePreambleProject(t, `		os.WriteFile("blocked.txt", []byte("x"), 0644)`)
-
-	stdout, stderr, code := runInspectCommand(t, project, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect exit=%d stderr=%q", code, stderr)
-	}
-	var envelope struct {
-		Diagnostics []struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"diagnostics"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
-		t.Fatalf("unmarshal inspect: %v\n%s", err, stdout)
-	}
-	blocked := 0
-	for _, diagnostic := range envelope.Diagnostics {
-		if strings.Contains(diagnostic.Message, "read-only inspection") {
-			blocked++
-		}
-	}
-	if blocked == 0 {
-		t.Fatalf("inspect did not report the blocked write: %+v", envelope.Diagnostics)
-	}
-	if _, err := os.Stat(filepath.Join(project, "blocked.txt")); !os.IsNotExist(err) {
-		t.Fatalf("inspection created the blocked file: %v", err)
-	}
-
-	stdout, stderr, code = runInspectCommand(t, project, "check-symbols")
-	if code != 0 {
-		t.Fatalf("check-symbols exit=%d stderr=%q", code, stderr)
-	}
-	if !strings.Contains(stdout, "[blocked-write]") {
-		t.Fatalf("check-symbols did not report the blocked write:\n%s", stdout)
-	}
 }
 
 // TestInspectionStageFailureExitCodes pins the stage-failure mapping each

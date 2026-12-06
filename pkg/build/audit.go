@@ -6,27 +6,33 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-// auditEnv is everything the header/boundary audit needs. It is deliberately
-// smaller than a Scheduler so CheckExistingBuildBoundaries does not have to
-// construct a partially initialized scheduler.
-type auditEnv struct {
-	graph         *BuildGraph
-	pkgs          map[string]*PkgInfo
-	packages      map[string]*api.Package
-	workspaceDirs map[string]string
-	rootDir       string
-	canonCache    *pathCanonCache
+// HeaderAuditEnv holds the inputs required for header and path boundary auditing.
+// It is deliberately smaller than a Scheduler so CheckExistingBuildBoundaries
+// does not have to construct a partially initialized scheduler.
+type HeaderAuditEnv struct {
+	Graph          *BuildGraph
+	Pkgs           map[string]*PkgInfo
+	Packages       map[string]*api.Package
+	BuildCtxs      map[string]*api.BuildContext
+	PackageSrcDirs map[string]string
+	WorkspaceDirs  map[string]string
+	RootDir        string
+	canonCache     *pathCanonCache
 }
 
-type headerAuditor struct {
-	auditEnv
+// HeaderAuditor enforces cross-package header visibility and declared-path
+// boundaries using directory-cached symlink resolution and a unified inclusion
+// stream for both depfile and static #include scanning.
+type HeaderAuditor struct {
+	env              HeaderAuditEnv
 	headerOwnersOnce sync.Once
 	headerOwners     *headerOwnerIndex
 }
 
-func newHeaderAuditor(env auditEnv) *headerAuditor {
+// NewHeaderAuditor constructs a HeaderAuditor for the given audit environment.
+func NewHeaderAuditor(env HeaderAuditEnv) *HeaderAuditor {
 	if env.canonCache == nil {
 		env.canonCache = newPathCanonCache()
 	}
-	return &headerAuditor{auditEnv: env}
+	return &HeaderAuditor{env: env}
 }

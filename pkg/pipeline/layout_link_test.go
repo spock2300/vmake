@@ -7,16 +7,15 @@ import (
 )
 
 func TestLayoutForLinkedSourceOverride(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "deps", "hl", "sdk")
+	outBase := filepath.Join(t.TempDir(), "deps", "out", "hl", "sdk__system-freertos-lwip")
 	link := filepath.Join(t.TempDir(), "sdk")
 	layout, err := layoutFor(layoutInput{
-		PkgRoot:        root,
-		SourceOverride: link,
-		Member:         "system/freertos/lwip",
-		CCKey:          "cc",
-		AxesKey:        "opt=0;dbg=on;assert=on",
-		Facts:          LayoutFacts{Version: "1.0.0", Commit: "c"},
-		Ready:          true,
+		SourceDir:  link,
+		OutputBase: outBase,
+		CCKey:      "cc",
+		AxesKey:    "opt=0;dbg=on;assert=on",
+		Facts:      LayoutFacts{Version: "1.0.0", Commit: "c"},
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -24,22 +23,21 @@ func TestLayoutForLinkedSourceOverride(t *testing.T) {
 	if layout.Dirs.SourceDir != link {
 		t.Fatalf("SourceDir = %q, want %q", layout.Dirs.SourceDir, link)
 	}
-	if !isWithin(filepath.Join(root, "out"), layout.Dirs.BuildDir) {
-		t.Fatalf("BuildDir = %q, want under %s", layout.Dirs.BuildDir, filepath.Join(root, "out"))
+	if !isWithin(outBase, layout.Dirs.BuildDir) {
+		t.Fatalf("BuildDir = %q, want under %s", layout.Dirs.BuildDir, outBase)
 	}
 }
 
 func TestLayoutForLinkedSourceOverrideMemberIsFullPath(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "deps", "hl", "sdk")
+	outBase := filepath.Join(t.TempDir(), "deps", "out", "hl", "sdk__member")
 	link := filepath.Join(t.TempDir(), "sdk", "member")
 	layout, err := layoutFor(layoutInput{
-		PkgRoot:        root,
-		SourceOverride: link,
-		Member:         "member",
-		CCKey:          "cc",
-		AxesKey:        "opt=0;dbg=on;assert=on",
-		Facts:          LayoutFacts{Version: "1.0.0", Commit: "c"},
-		Ready:          true,
+		SourceDir:  link,
+		OutputBase: outBase,
+		CCKey:      "cc",
+		AxesKey:    "opt=0;dbg=on;assert=on",
+		Facts:      LayoutFacts{Version: "1.0.0", Commit: "c"},
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -22,14 +22,14 @@ func Main(p *api.Package) {
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		p.SetCMakeBuildType("MinSizeRel")
+		ctx.SetCMakeBuildType("MinSizeRel")
 
 		ctx.Target("somelib_build").
 			SetKind(api.TargetVoid).
 			SetBuildFunc(func(p *api.Package) error {
-				p.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTS=OFF")
-				p.CMakeBuild()
-				p.CMakeInstall()
+				ctx.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTS=OFF")
+				ctx.CMakeBuild()
+				ctx.CMakeInstall()
 				return nil
 			})
 
@@ -37,8 +37,8 @@ func Main(p *api.Package) {
 		ctx.Target("somelib").
 			SetKind(api.TargetStatic).
 			AddDeps("somelib_build").
-			SetPrebuilt(filepath.Join(p.CMakeInstallDir(), "lib", "libsomelib.a")).
-			AddPublicIncludes(filepath.Join(p.CMakeInstallDir(), "include")).
+			SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib", "libsomelib.a")).
+			AddPublicIncludes(filepath.Join(ctx.CMakeInstallDir(), "include")).
 			AddPublicLinks("m")
 	})
 }
@@ -114,7 +114,7 @@ vmake pkg unlink official/zlib               # Restore vmake.lock resolution
 ## Key Points
 
 - **CMake helpers**: `CMakeConfigure`/`CMakeBuild`/`CMakeInstall` manage toolchain paths, build axes, global flags, and jobs automatically, and cache configure in `<CMakeBuildDir>/.vmake_configure.json`.
-- **In-source Makefiles**: Call `p.Make("-C", filepath.ToSlash(p.SrcDir()), "all")`.
+- **In-source Makefiles**: Call `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), "all")`.
 - **Path prefixes**: Local `SetGit` packages prefix `AddFiles`/`AddPublicIncludes` with `src/`; registry packages resolve from the checkout root without `src/`.
 - **Constraints live in `vmake.json`**: `AddRequires` accepts pure package IDs only; version constraints belong in `vmake.json` `modules`/`sources`, and pins in `.vmake/project.json` via `vmake deps pin`.
 

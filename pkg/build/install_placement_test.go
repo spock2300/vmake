@@ -132,18 +132,18 @@ func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) 
 	rootVoid := api.NewTargetRegistry().Target("pack_root").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
-		AddOutputs(api.BuildDirToken+"/out/fw.img", api.BuildDirToken+"/out/fw.sig").
+		AddOutputs(api.BindBuildDirToken()+"/out/fw.img", api.BindBuildDirToken()+"/out/fw.sig").
 		SetInstall(true)
 	subVoid := api.NewTargetRegistry().Target("pack_sub").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
-		AddOutputs(api.BuildDirToken + "/out/fw.img").
+		AddOutputs(api.BindBuildDirToken() + "/out/fw.img").
 		SetInstallDir("firmware").
 		SetInstall(true)
 	defaultVoid := api.NewTargetRegistry().Target("pack_default").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
-		AddOutputs(api.BuildDirToken + "/out/fw.sig")
+		AddOutputs(api.BindBuildDirToken() + "/out/fw.sig")
 
 	targets := map[string]map[string]*api.Target{
 		"p": {

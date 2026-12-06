@@ -4,14 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	cmake "github.com/spock2300/vmake/internal/cmake"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func newCMakeStampFixture(t *testing.T) (*Package, string, string) {
+func newCMakeStampFixture(t *testing.T) (*BuildContext, string, string) {
 	t.Helper()
 	root := t.TempDir()
 	source := filepath.Join(root, "source")
@@ -23,9 +22,11 @@ func newCMakeStampFixture(t *testing.T) (*Package, string, string) {
 	}
 	writeFakeCMake(t, bin, "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	p := NewPackage().
-		SetDirs(PkgDirs{SourceDir: source, BuildDir: filepath.Join(source, "build", "key")}).
-		SetToolchain(&toolchain.Toolchain{})
+	p := NewBuildContext("demo", nil)
+	BindBuildContextRuntime(p, BindRuntimeConfig{
+		Dirs:      PkgDirs{SourceDir: source, BuildDir: filepath.Join(source, "build", "key")},
+		Toolchain: &toolchain.Toolchain{},
+	})
 	if err := os.MkdirAll(p.CMakeBuildDir(), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,7 @@ func newCMakeStampFixture(t *testing.T) (*Package, string, string) {
 }
 
 // stampFile is where CMakeConfigure records a successful configure.
-func stampFile(p *Package) string {
+func stampFile(p *BuildContext) string {
 	return filepath.Join(p.CMakeBuildDir(), cmake.StampName)
 }
 
@@ -61,19 +62,6 @@ func TestCMakeConfigureFailureRemovesStamp(t *testing.T) {
 	}()
 	if _, err := os.Stat(stampFile(p)); !os.IsNotExist(err) {
 		t.Fatalf("failed configure left a stamp: %v", err)
-	}
-}
-
-func TestCMakeConfigureDryRunWritesNoStamp(t *testing.T) {
-	p, source, _ := newCMakeStampFixture(t)
-	writeCMakeFile(t, source, "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\n")
-	p.SetDryRun(true)
-	out := captureCMakeStdout(t, func() { p.CMakeConfigure("-G", "Ninja") })
-	if !strings.Contains(out, "-G Ninja") {
-		t.Fatalf("dry-run did not print the configure command:\n%s", out)
-	}
-	if _, err := os.Stat(stampFile(p)); !os.IsNotExist(err) {
-		t.Fatalf("dry-run recorded a configure stamp: %v", err)
 	}
 }
 

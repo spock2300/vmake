@@ -33,9 +33,6 @@ func TestPackageNewPackageInit(t *testing.T) {
 	if len(p.GetRequires().Get()) != 0 {
 		t.Error("requires should be empty")
 	}
-	if p.GetOptions() == nil {
-		t.Error("GetOptions should not be nil")
-	}
 }
 
 func TestPackageCallbackRegistration(t *testing.T) {
@@ -229,35 +226,6 @@ func TestPackageSelectVersionMultiConflict(t *testing.T) {
 	}
 }
 
-func TestPackageDirsGetters(t *testing.T) {
-	p := NewPackage()
-	p.SetDirs(PkgDirs{SourceDir: "/src", BuildDir: "/build", InstallDir: "/install"})
-	if p.SourceDir() != "/src" {
-		t.Errorf("SourceDir = %q", p.SourceDir())
-	}
-	if p.BuildDir() != "/build" {
-		t.Errorf("BuildDir = %q", p.BuildDir())
-	}
-	if p.InstallDir() != "/install" {
-		t.Errorf("InstallDir = %q", p.InstallDir())
-	}
-}
-
-func TestPackageSrcDirFallback(t *testing.T) {
-	p := NewPackage()
-	p.SetDirs(PkgDirs{SourceDir: "/src"})
-	if got := p.SrcDir(); got != "/src" {
-		t.Errorf("SrcDir fallback = %q, want /src", got)
-	}
-	p.SetSrcDir("/custom-src")
-	if got := p.SrcDir(); got != "/custom-src" {
-		t.Errorf("SrcDir explicit = %q, want /custom-src", got)
-	}
-	if got := p.SrcDirRaw(); got != "/custom-src" {
-		t.Errorf("SrcDirRaw = %q", got)
-	}
-}
-
 func TestPackageChipProfile(t *testing.T) {
 	p := NewPackage()
 	if _, ok := p.ChipProfile(); ok {
@@ -279,24 +247,6 @@ func TestPackageChipProfile(t *testing.T) {
 	}
 }
 
-func TestPackageSetDepsAndAppend(t *testing.T) {
-	p := NewPackage()
-	pkgA := NewInstalledPackage("a", "1.0", "/a", nil)
-	p.SetDep("a", pkgA)
-	if p.Deps()["a"] != pkgA {
-		t.Error("SetDep should add dep")
-	}
-
-	pkgB := NewInstalledPackage("b", "2.0", "/b", nil)
-	p.SetDeps(map[string]*InstalledPackage{"b": pkgB})
-	if _, exists := p.Deps()["a"]; exists {
-		t.Error("SetDeps should replace, not merge")
-	}
-	if p.Deps()["b"] != pkgB {
-		t.Error("SetDeps should add new dep")
-	}
-}
-
 func TestPackagePatches(t *testing.T) {
 	p := NewPackage()
 	p.AddPatches("a.patch", "b.patch")
@@ -309,62 +259,46 @@ func TestPackagePatches(t *testing.T) {
 	}
 }
 
-func TestPackageKConfigEntries(t *testing.T) {
-	p := NewPackage()
-	p.AddKConfig("linux").AddPreset("defconfig").SetDefaultPreset("defconfig")
-	entries := p.KConfigEntries()
-	if len(entries) != 1 {
-		t.Fatalf("got %d entries, want 1", len(entries))
+func TestKConfigEntryPreset(t *testing.T) {
+	entry := (&KConfigEntry{name: "linux"}).AddPreset("defconfig").SetDefaultPreset("defconfig")
+	if entry.DefaultPreset() != "defconfig" {
+		t.Errorf("default preset = %q", entry.DefaultPreset())
 	}
-	if entries[0].Name() != "linux" {
-		t.Errorf("entry name = %q", entries[0].Name())
-	}
-	if p.SelectedPreset() != "defconfig" {
-		t.Errorf("SelectedPreset = %q", p.SelectedPreset())
+
+	entry.SelectPreset("tinyconfig")
+	if entry.SelectedPreset() != "tinyconfig" {
+		t.Errorf("selected override = %q", entry.SelectedPreset())
 	}
 }
 
-func TestPackageSelectedPresetPrefersSelectedOverDefault(t *testing.T) {
-	p := NewPackage()
-	p.AddKConfig("linux").AddPreset("defconfig").SetDefaultPreset("defconfig")
-	if p.SelectedPreset() != "defconfig" {
-		t.Errorf("default fallback = %q", p.SelectedPreset())
-	}
-
-	p.KConfigEntries()[0].SelectPreset("tinyconfig")
-	if p.SelectedPreset() != "tinyconfig" {
-		t.Errorf("selected override = %q", p.SelectedPreset())
-	}
-}
-
-func TestPackageGlobalFlagsMerge(t *testing.T) {
-	p := NewPackage()
-	p.SetGlobalFlags(
+func TestBuildContextGlobalFlagsMerge(t *testing.T) {
+	ctx := NewBuildContext("demo", nil)
+	BindBuildContextGlobalFlags(ctx,
 		[]string{"-O0"},
 		[]string{"-std=c++17"},
 		[]string{"-lm"},
 		[]string{"pthread"},
 	)
-	if got := p.MergedCFlags("-g"); got != "-O0 -g" {
+	if got := ctx.MergedCFlags("-g"); got != "-O0 -g" {
 		t.Errorf("MergedCFlags = %q", got)
 	}
-	if got := p.MergedCxxFlags(); got != "-std=c++17" {
+	if got := ctx.MergedCxxFlags(); got != "-std=c++17" {
 		t.Errorf("MergedCxxFlags = %q", got)
 	}
-	if got := p.MergedLdFlags("-lpthread"); got != "-lm -lpthread" {
+	if got := ctx.MergedLdFlags("-lpthread"); got != "-lm -lpthread" {
 		t.Errorf("MergedLdFlags = %q", got)
 	}
 }
 
-func TestPackageCMakeGlobalFlagsArgs(t *testing.T) {
-	p := NewPackage()
-	p.SetGlobalFlags(
+func TestBuildContextCMakeGlobalFlagsArgs(t *testing.T) {
+	ctx := NewBuildContext("demo", nil)
+	BindBuildContextGlobalFlags(ctx,
 		[]string{"-O0"},
 		[]string{"-std=c++17"},
 		[]string{"-lm"},
 		nil,
 	)
-	args := p.CMakeGlobalFlagsArgs()
+	args := ctx.CMakeGlobalFlagsArgs()
 	want := []string{
 		"-DCMAKE_C_FLAGS=-O0",
 		"-DCMAKE_CXX_FLAGS=-std=c++17",
@@ -397,30 +331,7 @@ func TestSplitPackageRef(t *testing.T) {
 	}
 }
 
-func TestPackageDryRun(t *testing.T) {
-	p := NewPackage()
-	if p.DryRun() {
-		t.Error("default should be false")
-	}
-	p.SetDryRun(true)
-	if !p.DryRun() {
-		t.Error("should be true after SetDryRun(true)")
-	}
-}
-
-func TestPackageConfigPropagationFlags(t *testing.T) {
-	p := NewPackage()
-	p.SetGenConfigHeader(true)
-	if !p.GenConfigHeader() {
-		t.Error("GenConfigHeader should be true")
-	}
-	p.SetImportConfigs([]string{"foo", "bar"})
-	if !reflect.DeepEqual(p.ImportConfigs(), []string{"foo", "bar"}) {
-		t.Errorf("ImportConfigs = %v", p.ImportConfigs())
-	}
-}
-
-func TestPackageAddRequiresAndUpdateRequireContext(t *testing.T) {
+func TestPackageAddRequiresAndEvalRequires(t *testing.T) {
 	p := NewPackage().SetName("strictpkg")
 	p.AddRequires("//chip", "//board")
 	p.OnRequire(func(ctx *RequireContext) {
@@ -429,48 +340,45 @@ func TestPackageAddRequiresAndUpdateRequireContext(t *testing.T) {
 		}
 	})
 
-	BindPackageUpdateRequireContext(p, map[string]any{"extra": false}, map[string]*Option{
+	got := BindPackageEvalRequires(p, map[string]any{"extra": false}, map[string]*Option{
 		"extra": (&Option{name: "extra"}).SetDefault(false),
 	})
-	got := p.GetRequires().Get()
 	want := []RequireInfo{{Name: "//chip"}, {Name: "//board"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("filtered requires = %v, want %v", got, want)
+	}
+	gotTrue := BindPackageEvalRequires(p, map[string]any{"extra": true}, map[string]*Option{
+		"extra": (&Option{name: "extra"}).SetDefault(false),
+	})
+	wantTrue := []RequireInfo{{Name: "//chip"}, {Name: "//board"}, {Name: "//rtos"}}
+	if !reflect.DeepEqual(gotTrue, wantTrue) {
+		t.Fatalf("filtered requires (extra=true) = %v, want %v", gotTrue, wantTrue)
 	}
 
 	expectBuildScriptError(t, func() { p.AddRequires("official/zlib >=1.0") }, "AddRequires")
 	expectBuildScriptError(t, func() { p.AddRequires("bare") }, "AddRequires")
 }
 
-func TestPackageExecBuildFuncsResetsBuildProvidedLinkerScript(t *testing.T) {
+func TestBuildContextProvidedLinkerScriptPerInvocation(t *testing.T) {
 	p := NewPackage().SetName("chip")
-	p.OnConfig(func(ctx *ConfigContext) {
-		ctx.SetProvidedLinkerScript("config.ld")
+	p.OnBuild(func(ctx *BuildContext) {
+		ctx.SetProvidedLinkerScript("build.ld")
 	})
-	p.OnBuild(func(ctx *BuildContext) {})
-	BindPackageExecConfigFuncs(p, ".", func(fn ConfigFunc) {
-		fn(NewConfigContextWithPackage("chip", p))
-	})
-	BindPackageExecBuildFuncs(p, ".", func(fn BuildFunc) {})
-	if p.ProvidedLinkerScript() != "config.ld" {
-		t.Fatalf("config linker script was cleared: %q", p.ProvidedLinkerScript())
+	ctx1 := BindSetPackage(NewBuildContext("chip", nil), p)
+	BindBuildContextBeginDeclare(ctx1)
+	BindPackageExecBuildFuncs(p, ".", func(fn BuildFunc) { fn(ctx1) })
+	BindBuildContextEndDeclare(ctx1)
+	if BindBuildContextProvidedLinkerScript(ctx1) != "build.ld" {
+		t.Fatalf("build linker script = %q, want build.ld", BindBuildContextProvidedLinkerScript(ctx1))
 	}
 
-	p2 := NewPackage().SetName("chip")
-	p2.OnBuild(func(ctx *BuildContext) {})
-	BindPackageExecBuildFuncs(p2, ".", func(fn BuildFunc) {
-		p2.SetProvidedLinkerScript("build.ld")
-	})
-	if p2.ProvidedLinkerScript() != "build.ld" {
-		t.Fatalf("build linker script = %q, want build.ld", p2.ProvidedLinkerScript())
-	}
-	BindPackageExecBuildFuncs(p2, ".", func(fn BuildFunc) {})
-	if p2.ProvidedLinkerScript() != "" {
-		t.Fatalf("stale build linker script was not reset: %q", p2.ProvidedLinkerScript())
+	ctx2 := BindSetPackage(NewBuildContext("chip", nil), p)
+	if BindBuildContextProvidedLinkerScript(ctx2) != "" {
+		t.Fatalf("fresh context should have empty linker script, got %q", BindBuildContextProvidedLinkerScript(ctx2))
 	}
 }
 
-func TestPackageScriptModuleDirAndPackage(t *testing.T) {
+func TestContextScriptModuleDirAndPackage(t *testing.T) {
 	p := NewPackage().SetName("strictpkg")
 	BindScriptModules(p, map[string]BindScriptModule{
 		"localmod": {
@@ -482,11 +390,12 @@ func TestPackageScriptModuleDirAndPackage(t *testing.T) {
 			Dir:         "/workspace/.vmake_deps/acme/hl-mcu-sdk/src",
 		},
 	})
+	ctx := BindSetPackage(NewBuildContext("strictpkg", nil), p)
 
-	if got := p.ScriptModuleDir("localmod"); got != "/workspace/local" {
+	if got := ctx.ScriptModuleDir("localmod"); got != "/workspace/local" {
 		t.Fatalf("ScriptModuleDir(localmod) = %q, want /workspace/local", got)
 	}
-	if got := p.ScriptModuleDir("hl-mcu-sdk"); got != "/workspace/.vmake_deps/acme/hl-mcu-sdk/src" {
+	if got := ctx.ScriptModuleDir("hl-mcu-sdk"); got != "/workspace/.vmake_deps/acme/hl-mcu-sdk/src" {
 		t.Fatalf("ScriptModuleDir(hl-mcu-sdk) = %q, want /workspace/.vmake_deps/acme/hl-mcu-sdk/src", got)
 	}
 
@@ -505,15 +414,15 @@ func TestPackageScriptModuleDirAndPackage(t *testing.T) {
 		{"hl-mcu-sdk", "bootloader/", "acme/hl-mcu-sdk/bootloader"},
 	}
 	for _, tc := range cases {
-		if got := p.ScriptModulePackage(tc.mod, tc.relPkg); got != tc.want {
+		if got := ctx.ScriptModulePackage(tc.mod, tc.relPkg); got != tc.want {
 			t.Errorf("ScriptModulePackage(%q, %q) = %q, want %q", tc.mod, tc.relPkg, got, tc.want)
 		}
 	}
 
-	expectBuildScriptError(t, func() { p.ScriptModuleDir("") }, "ScriptModuleDir")
-	expectBuildScriptError(t, func() { p.ScriptModuleDir("unmounted") }, "ScriptModuleDir")
-	expectBuildScriptError(t, func() { p.ScriptModulePackage("unmounted", "tools") }, "ScriptModulePackage")
+	expectBuildScriptError(t, func() { ctx.ScriptModuleDir("") }, "ScriptModuleDir")
+	expectBuildScriptError(t, func() { ctx.ScriptModuleDir("unmounted") }, "ScriptModuleDir")
+	expectBuildScriptError(t, func() { ctx.ScriptModulePackage("unmounted", "tools") }, "ScriptModulePackage")
 	for _, bad := range []string{"..", "../escape", "a/../b", "/abs", "a//b", "tools\\pack", "a:b", "a b"} {
-		expectBuildScriptError(t, func() { p.ScriptModulePackage("hl-mcu-sdk", bad) }, "ScriptModulePackage")
+		expectBuildScriptError(t, func() { ctx.ScriptModulePackage("hl-mcu-sdk", bad) }, "ScriptModulePackage")
 	}
 }

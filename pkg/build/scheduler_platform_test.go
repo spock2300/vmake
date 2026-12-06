@@ -45,10 +45,12 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				}
 				return nil, nil
 			}}
+			s.packagePlatforms = map[string]api.Platform{}
 			for name, info := range s.pkgs {
 				info.InstallDir = filepath.Join(info.SourceDir, "install")
 				if name != "fallback" {
-					s.packages[name] = api.NewPackage().SetPlatform(api.Platform{OS: name})
+					s.packages[name] = api.NewPackage()
+					s.packagePlatforms[name] = api.Platform{OS: name}
 				}
 			}
 			if err := s.BuildAll(); err != nil {
@@ -122,7 +124,8 @@ func TestSchedulerPackagePlatformLinkPolicy(t *testing.T) {
 			target := makeTargetWithDeps("app").SetKind(kind).SetDefault(true).AddExcludeLibs("private")
 			s, _ := newTestScheduler(t, makeTargets("windows", target))
 			s.platform = api.Platform{OS: "linux"}
-			s.packages["windows"] = api.NewPackage().SetPlatform(api.Platform{OS: "windows"})
+			s.packages["windows"] = api.NewPackage()
+			s.packagePlatforms = map[string]api.Platform{"windows": {OS: "windows"}}
 			s.linker, _ = recordingLinker()
 			if err := s.Build("windows:app"); err == nil || !strings.Contains(err.Error(), "not supported for PE targets") {
 				t.Fatalf("ELF policy on Windows package: %v", err)
@@ -168,14 +171,15 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 		return nil, os.WriteFile(dep, []byte("output.o: source.s\n"), 0644)
 	}
 	var wg sync.WaitGroup
+	s.packagePlatforms = map[string]api.Platform{}
 	for name, info := range s.pkgs {
 		writeAssemblyFixture(t, info.SourceDir, "source.s", ".byte 1\n")
-		pkg := api.NewPackage().SetPlatform(api.Platform{OS: name, Triple: name + "-triple"})
-		s.packages[name] = pkg
+		s.packages[name] = api.NewPackage()
+		s.packagePlatforms[name] = api.Platform{OS: name, Triple: name + "-triple"}
 	}
 	for name := range s.pkgs {
 		wg.Go(func() {
-			resolved := &ResolvedTarget{Node: graph.Nodes[name+":asm"], AllCFlags: []string{"--target=" + s.packages[name].TargetTriple()}}
+			resolved := &ResolvedTarget{Node: graph.Nodes[name+":asm"], AllCFlags: []string{"--target=" + s.packagePlatforms[name].Triple}}
 			if _, _, err := s.compileSource(resolved, "source.s"); err != nil {
 				t.Errorf("%s package assembly: %v", name, err)
 			}

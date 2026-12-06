@@ -52,13 +52,13 @@ _Avoid_: 子包, 成员包, 模块
 构建包通过 `SetGit` 声明的独立第三方上游 Git 源码，与脚本所在模块容器正交地参与锁文件、安装清单与单包源码链接。
 _Avoid_: 自带 git 子包, own-Git 子包, 第三方子包
 
-**物化源码工作区** (source workspace):
-工程内负责构建包源码树、独立上游源码树、输出根与链接状态的模块；对每个构建包给出唯一 placement，并负责 ensure、bind 与 release。
-_Avoid_: 缓存目录, 工作区目录, source tree
+**配置会话** (`ConfigSession` / config session):
+`pkg/config` 内承载单单元与多单元选项编辑、来源展示、差异比较与稀疏写回的模块；它直接读取 `ConfigEngine` 求出的 `EffectiveConfig`，不再维护镜像表。历史类型名 `Editor`/`EditorInput` 保留为其别名。
+_Avoid_: 编辑器镜像表, 平行投影, 配置快照
 
-**源码链接状态** (source link disposition):
-物化源码工作区对“源码从哪来”的分类——未链接、源码直接链接、模块容器链接、容器链接下的独立上游源码（`ContainerLinkedOwnGit`）；它不同于包来源类型（local/native/registry）。
-_Avoid_: 来源类型, source kind, link 四元组
+**源码存储** (`SourceStore` / source store):
+`pkg/repo` 内唯一负责外部与独立 Git 源码物化、共享对象缓存、树级锁、`state.json` 身份校验、清理与 `.vmake_deps/{src,out}/<canonical-key>/` 布局的深模块；对外仅暴露 `Materialize(SourceSpec)`、`WouldMaterialize(SourceSpec)` 与 `Release(key, mode)`，将本地包、本地路径模块与 `pkg link` 统一建模为 `InPlace` 来源（详见 ADR-0008）。
+_Avoid_: SourceWorkspace, SourceDisposition, packageLocation, third_party 子目录, 本地 src 软链
 
 **容器导出表** (container exports):
 模块容器声明的对外公开逻辑身份与内部构建包路径的映射白名单；存在时未导出的构建包跨容器默认私有。
@@ -85,5 +85,17 @@ _Avoid_: 公共 helper, Go 导出, 模块导出
 _Avoid_: 宿主目标, host tool target, 辅助构建包, 本地工具
 
 **构建单元** (build unit):
-共享工程物化源码工作区与锁文件的前提下，拥有独立构建根、全局设置、构建轴与包选项空间的隔离构建图实例；一次构建由一个或多个有向无环的构建单元组成。
+共享工程物化源码工作区与锁文件的前提下，拥有独立构建根、全局设置、构建轴与包选项空间的隔离构建图实例；一次构建由一个或多个有向无环的构建单元组成。各构建单元共享同一份不可变包定义。
 _Avoid_: 子构建, subbuild, 子图, subgraph, 镜像实例, 构建域, 构建分区
+
+**包定义** (`PackageDef` / package definition):
+`build.go` 的 `Main(p *api.Package)` 加载完成后产出的不可变静态配方，仅保存包元数据、依赖声明、补丁与生命周期回调；不持有单次构建或单构建单元的目录、配置值、工具链、平台或干跑状态，可在多个构建单元间直接共享。
+_Avoid_: 可变包对象, 克隆包, 运行时包实例
+
+**配方目录** (`RecipeDir` / recipe directory):
+构建包 `build.go` 所在的目录，用于定位包装脚本、补丁文件、链接脚本与同目录静态资源；在生命周期上下文通过 `ctx.RecipeDir()` 访问（顶层 `Main` 通过 `p.RecipeDir()` 访问）。
+_Avoid_: ScriptDir, 旧语义的 SourceDir
+
+**源码目录** (`SourceDir` / source directory):
+构建包实际参与编译或构建的源码根目录——原地包等同于配方目录，`SetGit` 独立上游源码包指向物化后的上游源码树；在构建、安装、清理与依赖配置上下文通过 `ctx.SourceDir()` 访问。
+_Avoid_: SrcDir, 源码工作区根

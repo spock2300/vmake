@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/api"
 )
 
@@ -150,40 +149,5 @@ func Main(p *api.Package) {
 	}
 	if strings.Contains(stderr, "panic: main.") {
 		t.Fatalf("interpreter frame leaked to stderr: %q", stderr)
-	}
-}
-
-func TestReadOnlyBlockedScriptCallbackDoesNotLeakInterpreterFrame(t *testing.T) {
-	script := `package main
-
-import (
-	"os"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		if err := os.MkdirAll("generated", 0755); err != nil {
-			panic(err)
-		}
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
-	})
-}
-`
-	scriptfs.SetReadOnly(true)
-	t.Cleanup(func() { scriptfs.SetReadOnly(false) })
-	dir, runErr, stderr := runScratchScript(t, script, execBuildCallback)
-	if runErr == nil {
-		t.Fatal("read-only blocked callback was not reported as an error")
-	}
-	if !strings.Contains(runErr.Error(), "read-only inspection:") {
-		t.Fatalf("read-only error lost its diagnostic: %v", runErr)
-	}
-	if stderr != "" {
-		t.Fatalf("read-only blocked callback leaked interpreter output to stderr: %q", stderr)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "generated")); !os.IsNotExist(err) {
-		t.Fatalf("read-only callback created generated dir: %v", err)
 	}
 }

@@ -577,7 +577,7 @@ func (t *Target) NoInstall() bool {
 		if t.kind == TargetVoid {
 			return true
 		}
-		if t.ownerCtx != nil && t.ownerCtx.pkg != nil && t.ownerCtx.pkg.IsHostPackage() {
+		if t.ownerCtx != nil && (t.ownerCtx.env.hostPackage || (t.ownerCtx.pkg != nil && t.ownerCtx.pkg.IsHostPackage())) {
 			return true
 		}
 		return false

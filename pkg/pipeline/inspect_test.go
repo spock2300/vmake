@@ -152,8 +152,9 @@ func TestInspectRemoteTreeDirs(t *testing.T) {
 	if dirs.SourceDir != memberDir {
 		t.Fatalf("member SourceDir = %s, want %s", dirs.SourceDir, memberDir)
 	}
-	if !strings.HasPrefix(dirs.BuildDir, filepath.Join(tree, "out")+string(filepath.Separator)) {
-		t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, filepath.Join(tree, "out"))
+	wantOut := s.ctx.sourceStore().OutputDir(name)
+	if !strings.HasPrefix(dirs.BuildDir, wantOut+string(filepath.Separator)) {
+		t.Fatalf("member BuildDir = %s, want under %s", dirs.BuildDir, wantOut)
 	}
 }
 
@@ -477,7 +478,7 @@ func TestInspectFactsExposePackageDirAndSrcDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pkgDir, "build.go"), []byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	wantSrcDir := filepath.Join(tree, "third_party", build.MemberDir(member), "src")
+	wantSrcDir := s.ctx.sourceStore().SourceDir(name)
 	if err := os.MkdirAll(wantSrcDir, 0755); err != nil {
 		t.Fatal(err)
 	}

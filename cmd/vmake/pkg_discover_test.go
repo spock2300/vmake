@@ -9,17 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/catalog"
 	"github.com/spock2300/vmake/pkg/repo"
 )
 
 func TestListNativePackagesAt(t *testing.T) {
 	depsDir := t.TempDir()
-	writePkgTestFile(t, filepath.Join(depsDir, "native", "libfoo", "src", "build.go"), "package main")
-	writePkgTestFile(t, filepath.Join(depsDir, "native", "libbar", "src", "README.md"), "no build")
-	writePkgTestFile(t, filepath.Join(depsDir, "native", "nosrc", "build.go"), "package main")
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "libfoo", "src", "build.go"), "package main")
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "libbar", "src", "README.md"), "no build")
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "nosrc", "build.go"), "package main")
 
 	names, err := catalog.ListNativePackagesAt(depsDir, "native")
 	if err != nil {
@@ -78,7 +76,7 @@ func TestPkgStatusReader(t *testing.T) {
     "official/zlib": {"version": "1.3.1", "commit": "abcdef1234567890"}
   }
 }`)
-	writePkgTestFile(t, filepath.Join(depsDir, "official", "zlib", "state.json"), `{
+	writePkgTestFile(t, filepath.Join(depsDir, "src", "official", "zlib", "state.json"), `{
   "urls": ["https://example.com/zlib.git"],
   "version": "1.3.1",
   "commit": "1234567890abcdef"
@@ -203,41 +201,6 @@ func TestPkgSearchJSONStableSource(t *testing.T) {
 	}
 	if strings.Contains(got, "native (cached)") {
 		t.Fatalf("JSON contains display label: %s", got)
-	}
-}
-
-func TestLoadPackageScriptRejectsWrites(t *testing.T) {
-	t.Setenv("VMAKE_TRUST_ALL", "1")
-	dir := t.TempDir()
-	buildGo := filepath.Join(dir, "build.go")
-	writePkgTestFile(t, buildGo, `package main
-
-import (
-	"os"
-	"path/filepath"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
-
-func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		_ = os.WriteFile(filepath.Join(p.ScriptDir(), "written"), []byte("data"), 0644)
-	})
-}
-`)
-	_, err := loadPackageScript(buildscript.Source{
-		Name:   "test/pkg",
-		Path:   buildGo,
-		Dir:    dir,
-		Origin: api.SourceRemote,
-		Repo:   "test",
-		Commit: strings.Repeat("a", 40),
-	})
-	if err == nil || !strings.Contains(err.Error(), "read-only") {
-		t.Fatalf("write attempt error = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "written")); !os.IsNotExist(err) {
-		t.Fatalf("read-only metadata load wrote a file: %v", err)
 	}
 }
 

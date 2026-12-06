@@ -1,23 +1,21 @@
 package main
 
 import (
-	"os"
-
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-func withBuildReport(run func(*buildreport.Report) error) error {
-	return withReport(buildreport.CommandBuild, run)
+func (app *cliApp) withBuildReport(run func(*buildreport.Report) error) error {
+	return app.withReport(buildreport.CommandBuild, run)
 }
 
-func withReport(command string, run func(*buildreport.Report) error) (err error) {
-	report, err := buildreport.Begin(findProjectDir(), command, currentCommandSession().configSelector)
+func (app *cliApp) withReport(command string, run func(*buildreport.Report) error) (err error) {
+	report, err := buildreport.Begin(findProjectDir(), command, app.currentCommandSession().configSelector)
 	if err != nil {
 		return err
 	}
-	stdout := os.Stdout
+	stdout := app.stdout
 	restoreStdout := func() {}
 	if vlog.IsQuiet() {
 		restoreStdout = quietpkg.SilenceStdout()
@@ -25,7 +23,7 @@ func withReport(command string, run func(*buildreport.Report) error) (err error)
 	defer func() {
 		defer restoreStdout()
 		if r := recover(); r != nil {
-			if _, ok := r.(*exitError); ok {
+			if _, ok := r.(*exitCodeError); ok {
 				reportErr := r.(error)
 				report.Finish(&reportErr)
 				restoreStdout()

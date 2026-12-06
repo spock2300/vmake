@@ -685,3 +685,157 @@ func TestPathCanonCacheRealPathMemoizes(t *testing.T) {
 		t.Fatalf("nil cache returned the memoized %q", got)
 	}
 }
+
+func TestColdStaticScanCatchesUndeclaredAndPrivateRelativeIncludes(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"lib/include/pub.h": "#define PUB_VAL 1\n",
+		"lib/src/priv.h":    "#define PRIV_VAL 2\n",
+		"lib/src/lib.c":     "int lib_fn(void) { return 0; }\n",
+		"app_undecl/main.c": "#include \"../lib/include/pub.h\"\nint main(void) { return PUB_VAL; }\n",
+		"app_priv/main.c":   "#include \"../lib/src/priv.h\"\nint main(void) { return PRIV_VAL; }\n",
+	})
+
+	pkgDirs := map[string]string{
+		"//lib":        filepath.Join(root, "lib"),
+		"//app_undecl": filepath.Join(root, "app_undecl"),
+		"//app_priv":   filepath.Join(root, "app_priv"),
+	}
+	pkgMeta := map[string]PkgBuildMeta{
+		"//lib":        {Container: "//", VisPath: "@local/lib"},
+		"//app_undecl": {Container: "//", VisPath: "@local/app_undecl"},
+		"//app_priv":   {Container: "//", VisPath: "@local/app_priv", Deps: []string{"//lib"}},
+	}
+
+	graph, err := NewBuildGraph(map[string]map[string]*api.Target{
+		"//lib": {
+			"lib": api.NewTargetRegistry().Target("lib").
+				SetKind(api.TargetStatic).
+				AddFiles("src/lib.c").
+				AddPublicIncludes("include"),
+		},
+		"//app_undecl": {
+			"app": api.NewTargetRegistry().Target("app").
+				SetKind(api.TargetBinary).
+				AddFiles("main.c"),
+		},
+		"//app_priv": {
+			"app": api.NewTargetRegistry().Target("app").
+				SetKind(api.TargetBinary).
+				AddFiles("main.c").
+				AddDeps("//lib:lib"),
+		},
+	}, pkgMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	violations := CheckExistingBuildBoundaries(graph, nil, nil, pkgDirs, root)
+	var sawUndecl, sawPriv bool
+	for _, v := range violations {
+		if v.Package == "//app_undecl" && strings.Contains(v.Message, "undeclared header dependency") {
+			sawUndecl = true
+		}
+		if v.Package == "//app_priv" && strings.Contains(v.Message, "private header inclusion") {
+			sawPriv = true
+		}
+	}
+	if !sawUndecl || !sawPriv {
+		t.Fatalf("expected both undeclared and private cold static violations, got %+v", violations)
+	}
+}
+
+func TestHeaderBoundarySymlinkedPrivateHeaderRejected(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"lib/include/pub.h": "#define PUB_VAL 1\n",
+		"lib/src/priv.h":    "#define PRIV_VAL 2\n",
+		"lib/src/lib.c":     "int lib_fn(void) { return 0; }\n",
+		"app/src/main.c":    "#include \"alias_priv.h\"\nint main(void) { return PRIV_VAL; }\n",
+	})
+	if err := os.Symlink(filepath.Join(root, "lib", "src", "priv.h"), filepath.Join(root, "app", "src", "alias_priv.h")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	pkgDirs := map[string]string{
+		"//lib": filepath.Join(root, "lib"),
+		"//app": filepath.Join(root, "app"),
+	}
+	pkgMeta := map[string]PkgBuildMeta{
+		"//lib": {Container: "//", VisPath: "@local/lib"},
+		"//app": {Container: "//", VisPath: "@local/app", Deps: []string{"//lib"}},
+	}
+
+	s := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
+		"//lib": {
+			"lib": api.NewTargetRegistry().Target("lib").
+				SetKind(api.TargetStatic).
+				AddFiles("src/lib.c").
+				AddPublicIncludes("include"),
+		},
+		"//app": {
+			"app": api.NewTargetRegistry().Target("app").
+				SetKind(api.TargetBinary).
+				AddFiles("src/main.c").
+				AddDeps("//lib:lib"),
+		},
+	}, pkgMeta, pkgDirs)
+	if err := s.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") {
+		t.Fatalf("expected symlinked private header to be rejected, got %v", err)
+	}
+}
+
+func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"lib/include/pub_ok.h":   "#define PUB_OK 1\n",
+		"lib/include/internal.h": "#define INT_NO 2\n",
+		"lib/src/lib.c":          "int lib_fn(void) { return 0; }\n",
+		"app_ok/main.c":          "#include \"pub_ok.h\"\nint main(void) { return PUB_OK - 1; }\n",
+		"app_bad/main.c":         "#include \"internal.h\"\nint main(void) { return INT_NO; }\n",
+	})
+
+	pkgDirs := map[string]string{
+		"//lib":     filepath.Join(root, "lib"),
+		"//app_ok":  filepath.Join(root, "app_ok"),
+		"//app_bad": filepath.Join(root, "app_bad"),
+	}
+	pkgMeta := map[string]PkgBuildMeta{
+		"//lib":     {Container: "//", VisPath: "@local/lib"},
+		"//app_ok":  {Container: "//", VisPath: "@local/app_ok", Deps: []string{"//lib"}},
+		"//app_bad": {Container: "//", VisPath: "@local/app_bad", Deps: []string{"//lib"}},
+	}
+
+	makeLib := func() *api.Target {
+		return api.NewTargetRegistry().Target("lib").
+			SetKind(api.TargetStatic).
+			AddFiles("src/lib.c").
+			AddPublicIncludes("include", "@pub_*.h")
+	}
+
+	sOk := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
+		"//lib": {"lib": makeLib()},
+		"//app_ok": {
+			"app": api.NewTargetRegistry().Target("app").
+				SetKind(api.TargetBinary).
+				AddFiles("main.c").
+				AddDeps("//lib:lib"),
+		},
+	}, pkgMeta, pkgDirs)
+	if err := sOk.BuildAll(); err != nil {
+		t.Fatalf("expected whitelisted public header to succeed, got %v", err)
+	}
+
+	sBad := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
+		"//lib": {"lib": makeLib()},
+		"//app_bad": {
+			"app": api.NewTargetRegistry().Target("app").
+				SetKind(api.TargetBinary).
+				AddFiles("main.c").
+				AddDeps("//lib:lib"),
+		},
+	}, pkgMeta, pkgDirs)
+	if err := sBad.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") {
+		t.Fatalf("expected non-whitelisted header in public include dir to be rejected as private, got %v", err)
+	}
+}

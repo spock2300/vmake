@@ -20,10 +20,11 @@ import (
 	"github.com/spock2300/vmake/pkg/version"
 )
 
-var doctorCmd = &cobra.Command{
-	Use:   "doctor",
-	Short: "Diagnose host capabilities and build.go patterns",
-	Long: `Reports optional symbolic-link support, the Git for Windows userland, make,
+func (app *cliApp) newDoctorCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "doctor",
+		Short: "Diagnose host capabilities and build.go patterns",
+		Long: `Reports optional symbolic-link support, the Git for Windows userland, make,
 and the selected C toolchain. Scans build.go files in the current project for patterns that currently work
 but may become errors in future vmake versions:
 
@@ -35,9 +36,14 @@ but may become errors in future vmake versions:
   - [noRoot] Multi-package workspace has neither "roots" in vmake.json nor a
     root build.go. Declare "roots": ["//<entry>"] in vmake.json to make the
     build entry points explicit.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		runDoctor()
-	},
+		Run: func(cmd *cobra.Command, args []string) {
+			app.runDoctor()
+		},
+	}
+	addConfigFlag(cmd)
+	cmd.Flags().StringVar(&toolchainFlag, "toolchain", "", "toolchain to diagnose (default: active config, chip PreferredToolchain, or host)")
+	cmd.RegisterFlagCompletionFunc("toolchain", completeToolchain)
+	return cmd
 }
 
 type doctorFinding struct {
@@ -47,7 +53,7 @@ type doctorFinding struct {
 	Message  string `json:"message"`
 }
 
-func runDoctor() {
+func (app *cliApp) runDoctor() {
 	startDir, err := os.Getwd()
 	if err != nil {
 		fatalMsg("getwd: %v", err)
@@ -76,7 +82,7 @@ func runDoctor() {
 	}
 	fallbackTC := ""
 	if toolchainFlag == "" && (cfg.Global == nil || cfg.Global.Toolchain == "") && len(nested) == 0 && len(sources) > 0 {
-		fallbackTC = resolveDoctorPreferredToolchain(workDir, cfg)
+		fallbackTC = app.resolveDoctorPreferredToolchain(workDir, cfg)
 	}
 	tcName := pipeline.ResolveToolchainName(cfg, toolchainFlag, fallbackTC)
 	tc, tcErr := toolchain.GetManager().GetToolchain(tcName)
@@ -276,10 +282,10 @@ func checkAutoWire(src buildscript.Source) []doctorFinding {
 	}}
 }
 
-func resolveDoctorPreferredToolchain(workDir string, _ *config.ConfigFile) string {
+func (app *cliApp) resolveDoctorPreferredToolchain(workDir string, _ *config.ConfigFile) string {
 	defer quietpkg.Enter(quietpkg.ProbeSilent)()
 
-	ctx, err := openProject(projectOptions{
+	ctx, err := app.openProject(projectOptions{
 		root:           workDir,
 		policy:         &resolver.LockPolicy{Offline: true, DryRun: true},
 		skipGitignore:  true,

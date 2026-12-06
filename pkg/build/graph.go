@@ -53,8 +53,19 @@ type GraphIssue struct {
 	Message  string `json:"message"`
 }
 
+// GraphAuditOptions narrows an audit projection to the packages that may be
+// built and the ones already reachable from the active roots.
 type GraphAuditOptions struct {
 	Needed   map[string]bool
+	Included map[string]bool
+}
+
+// GraphOptions selects the traversal mode of BuildTargetGraph. Strict resolves
+// declared target dependencies and fails on the first resolution or cycle
+// error; audit expands package/target edges and collects issues instead.
+type GraphOptions struct {
+	Strict bool
+	Needed map[string]bool
 	Included map[string]bool
 }
 
@@ -187,19 +198,17 @@ type BuildNode struct {
 	DeclaredDepPkgs []string
 }
 
-func NewBuildGraph(
-	targets map[string]map[string]*api.Target,
-	pkgMeta map[string]PkgBuildMeta,
-) (*BuildGraph, error) {
-	graph := &BuildGraph{
-		Nodes:   make(map[string]*BuildNode),
-		PkgMeta: pkgMeta,
-	}
-
+// newGraphNodes is the single node-construction step shared by the strict and
+// audit traversals.
+func newGraphNodes(targets map[string]map[string]*api.Target, pkgMeta map[string]PkgBuildMeta, included func(pkg string) bool) map[string]*BuildNode {
+	nodes := make(map[string]*BuildNode)
 	for pkgName, pkgTargets := range targets {
+		if included != nil && !included(pkgName) {
+			continue
+		}
 		for targetName, target := range pkgTargets {
 			fullName := fmt.Sprintf("%s:%s", pkgName, targetName)
-			graph.Nodes[fullName] = &BuildNode{
+			nodes[fullName] = &BuildNode{
 				FullName:   fullName,
 				PkgName:    pkgName,
 				Target:     target,
@@ -207,6 +216,31 @@ func NewBuildGraph(
 				DirectDeps: make([]string, 0),
 			}
 		}
+	}
+	return nodes
+}
+
+// BuildTargetGraph is the single graph entry point. Strict mode returns the
+// validated build graph or the first resolution/cycle error; audit mode always
+// returns a graph and reports problems as issues.
+func BuildTargetGraph(
+	targets map[string]map[string]*api.Target,
+	pkgMeta map[string]PkgBuildMeta,
+	opts GraphOptions,
+) (*BuildGraph, error) {
+	if opts.Strict {
+		return NewBuildGraph(targets, pkgMeta)
+	}
+	return AuditBuildGraph(targets, pkgMeta, GraphAuditOptions{Needed: opts.Needed, Included: opts.Included}), nil
+}
+
+func NewBuildGraph(
+	targets map[string]map[string]*api.Target,
+	pkgMeta map[string]PkgBuildMeta,
+) (*BuildGraph, error) {
+	graph := &BuildGraph{
+		Nodes:   newGraphNodes(targets, pkgMeta, nil),
+		PkgMeta: pkgMeta,
 	}
 
 	resolver := newDepResolver(graph.Nodes, pkgMeta)
@@ -293,19 +327,13 @@ func AuditBuildGraph(
 	}
 	sort.Strings(g.Packages)
 
+	auditIncluded := make(map[string]bool, len(g.Packages))
 	for _, pkgName := range g.Packages {
-		tMap := targets[pkgName]
-		for tName, t := range tMap {
-			full := pkgName + ":" + tName
-			g.Targets = append(g.Targets, full)
-			g.Nodes[full] = &BuildNode{
-				FullName:   full,
-				PkgName:    pkgName,
-				Target:     t,
-				Deps:       make([]string, 0),
-				DirectDeps: make([]string, 0),
-			}
-		}
+		auditIncluded[pkgName] = true
+	}
+	g.Nodes = newGraphNodes(targets, pkgMeta, func(pkg string) bool { return auditIncluded[pkg] })
+	for _, full := range g.Nodes {
+		g.Targets = append(g.Targets, full.FullName)
 	}
 	sort.Strings(g.Targets)
 	for _, full := range g.Targets {

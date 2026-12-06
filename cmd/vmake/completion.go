@@ -21,14 +21,13 @@ type shellHandler struct {
 	install  func()
 }
 
-var shells map[string]shellHandler
-
 var completionShell string
 
-var completionCmd = &cobra.Command{
-	Use:   "completion [shell]",
-	Short: "Generate shell completion script",
-	Long: `Generate shell autocompletion script.
+func (app *cliApp) newCompletionCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "completion [shell]",
+		Short: "Generate shell completion script",
+		Long: `Generate shell autocompletion script.
 
   Print to stdout:
     vmake completion bash  > /etc/bash_completion.d/vmake
@@ -37,27 +36,36 @@ var completionCmd = &cobra.Command{
 
   Auto-install to your shell profile:
     vmake completion install`,
-	Args:              cobra.ExactArgs(1),
-	ValidArgs:         []string{"bash", "zsh", "fish", "powershell"},
-	ValidArgsFunction: completeCompletionShell,
-	Run: func(cmd *cobra.Command, args []string) {
-		generateCompletion(args[0], os.Stdout)
-	},
-}
-
-var completionInstallCmd = &cobra.Command{
-	Use:   "install",
-	Short: "Install shell completion to your profile",
-	Long: `Detect your shell and install completion automatically.
+		Args:              cobra.ExactArgs(1),
+		ValidArgs:         []string{"bash", "zsh", "fish", "powershell"},
+		ValidArgsFunction: completeCompletionShell,
+		Run: func(cmd *cobra.Command, args []string) {
+			app.generateCompletion(args[0], app.stdout)
+		},
+	}
+	installCmd := &cobra.Command{
+		Use:   "install",
+		Short: "Install shell completion to your profile",
+		Long: `Detect your shell and install completion automatically.
 
   bash:  ~/.local/share/bash-completion/completions/vmake
   zsh:   ~/.zsh/completions/_vmake  (appends fpath to an existing ~/.zshrc)
   fish:  ~/.config/fish/completions/vmake.fish`,
-	Run: runCompletionInstall,
+		Run: app.runCompletionInstall,
+	}
+	installCmd.Flags().StringVar(&completionShell, "shell", "", "override shell detection (bash, zsh, fish)")
+	cmd.AddCommand(installCmd)
+	app.shells = map[string]shellHandler{
+		"bash":       {func(w io.Writer) { app.root.GenBashCompletionV2(w, true) }, app.installBashCompletion},
+		"zsh":        {func(w io.Writer) { app.root.GenZshCompletion(w) }, app.installZshCompletion},
+		"fish":       {func(w io.Writer) { app.root.GenFishCompletion(w, true) }, app.installFishCompletion},
+		"powershell": {func(w io.Writer) { app.root.GenPowerShellCompletionWithDesc(w) }, nil},
+	}
+	return cmd
 }
 
-func generateCompletion(shell string, w io.Writer) {
-	entry, ok := shells[shell]
+func (app *cliApp) generateCompletion(shell string, w io.Writer) {
+	entry, ok := app.shells[shell]
 	if !ok || entry.generate == nil {
 		fatalMsg("unsupported shell: %s (supported: bash, zsh, fish, powershell)", shell)
 	}
@@ -68,9 +76,9 @@ func completeCompletionShell(cmd *cobra.Command, args []string, toComplete strin
 	return []string{"bash", "zsh", "fish", "powershell"}, cobra.ShellCompDirectiveNoFileComp
 }
 
-func runCompletionInstall(cmd *cobra.Command, args []string) {
+func (app *cliApp) runCompletionInstall(cmd *cobra.Command, args []string) {
 	shell := detectShell()
-	entry, ok := shells[shell]
+	entry, ok := app.shells[shell]
 	if !ok || entry.install == nil {
 		fatalMsg("unsupported shell: %s (supported: bash, zsh, fish). Use --shell to override.", shell)
 	}
@@ -84,30 +92,30 @@ func detectShell() string {
 	return filepath.Base(os.Getenv("SHELL"))
 }
 
-func installCompletion(dir, filename, shell, shellName string) string {
+func (app *cliApp) installCompletion(dir, filename, shell, shellName string) string {
 	path := filepath.Join(dir, filename)
 
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		fatalErr(fmt.Errorf("create %s: %w", dir, err))
 	}
 
-	writeCompletionToFile(path, shell)
-	fmt.Printf("Installed %s completion to %s\n", shellName, path)
-	fmt.Printf("Restart your shell or run: exec %s\n", shellName)
+	app.writeCompletionToFile(path, shell)
+	app.printf("Installed %s completion to %s\n", shellName, path)
+	app.printf("Restart your shell or run: exec %s\n", shellName)
 	return path
 }
 
-func installBashCompletion() {
+func (app *cliApp) installBashCompletion() {
 	home := homeDir()
-	installCompletion(
+	app.installCompletion(
 		filepath.Join(home, ".local", "share", "bash-completion", "completions"),
 		"vmake", "bash", "bash",
 	)
 }
 
-func installZshCompletion() {
+func (app *cliApp) installZshCompletion() {
 	home := homeDir()
-	installCompletion(
+	app.installCompletion(
 		filepath.Join(home, ".zsh", "completions"),
 		"_vmake", "zsh", "zsh",
 	)
@@ -116,21 +124,21 @@ func installZshCompletion() {
 	fpathLine := "fpath=(~/.zsh/completions $fpath)"
 
 	if ensureLineInFile(zshrc, fpathLine) {
-		fmt.Printf("Added fpath entry to %s\n", zshrc)
+		app.printf("Added fpath entry to %s\n", zshrc)
 	}
 }
 
-func installFishCompletion() {
+func (app *cliApp) installFishCompletion() {
 	home := homeDir()
-	installCompletion(
+	app.installCompletion(
 		filepath.Join(home, ".config", "fish", "completions"),
 		"vmake.fish", "fish", "fish",
 	)
 }
 
-func writeCompletionToFile(path, shell string) {
+func (app *cliApp) writeCompletionToFile(path, shell string) {
 	var buf bytes.Buffer
-	generateCompletion(shell, &buf)
+	app.generateCompletion(shell, &buf)
 	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil {
 		fatalErr(fmt.Errorf("write %s: %w", path, err))
 	}

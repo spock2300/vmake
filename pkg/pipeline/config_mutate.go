@@ -91,12 +91,6 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 		pkgOpts, hasOpts = ctx.allOptions[resolvedPkg]
 	}
 	inGraph := ctx != nil && ctx.DepGraph != nil && ctx.DepGraph.Packages[resolvedPkg] != nil
-	if !hasOpts && inGraph {
-		if node := ctx.DepGraph.Packages[resolvedPkg]; node != nil && node.Pkg != nil {
-			pkgOpts = node.Pkg.GetOptions()
-			hasOpts = len(pkgOpts) > 0
-		}
-	}
 	if !hasOpts && !inGraph {
 		var allOpts map[string]map[string]*api.Option
 		if ctx != nil {

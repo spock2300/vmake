@@ -35,7 +35,7 @@ func TestVoidPostLinkLifecycle(t *testing.T) {
 				if scenario == "missing primary output" {
 					return nil
 				}
-				return CopyFile(seed, filepath.Join(p.BuildDir(), "firmware"))
+				return CopyFile(seed, filepath.Join(dir, "build", "firmware"))
 			})
 			if scenario == "missing primary output" {
 				target.AddPostLinkOutputs("{output}")

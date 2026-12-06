@@ -289,11 +289,16 @@ func TestBuildContextSetPackage(t *testing.T) {
 
 func TestCleanContextPackageDelegation(t *testing.T) {
 	pkg := NewPackage()
-	pkg.SetDirs(PkgDirs{SourceDir: "/src", BuildDir: "/build"})
-	pkg.SetSrcDir("/src/actual")
 	ctx := BindSetCleanPackage(NewCleanContext("app", nil), pkg)
+	BindCleanContextRuntime(ctx, BindRuntimeConfig{
+		Dirs:       PkgDirs{SourceDir: "/src", BuildDir: "/build"},
+		SrcCodeDir: "/src/actual",
+	})
 
-	if got := ctx.SourceDir(); got != "/src" {
+	if got := ctx.RecipeDir(); got != "/src" {
+		t.Errorf("RecipeDir = %q", got)
+	}
+	if got := ctx.SourceDir(); got != "/src/actual" {
 		t.Errorf("SourceDir = %q", got)
 	}
 	if got := ctx.BuildDir(); got != "/build" {
@@ -520,8 +525,8 @@ func TestEnsureConfigExistingValid(t *testing.T) {
 	configPath := filepath.Join(dir, ".config")
 	_ = os.WriteFile(configPath, []byte("CONFIG_X=y\n"), 0644)
 
-	p := NewPackage()
-	if p.EnsureConfig(dir) {
+	ctx := NewBuildContext("fw", nil)
+	if ctx.EnsureConfig(dir) {
 		t.Error("EnsureConfig should return false when valid .config exists")
 	}
 }
@@ -531,9 +536,9 @@ func TestEnsureConfigMissingTriggersMake(t *testing.T) {
 		t.Skip("make may not be on PATH on Windows")
 	}
 	dir := t.TempDir()
-	pkg := NewPackage()
-	entry := pkg.AddKConfig("linux")
-	entry.SelectPreset("defconfig")
+	entry := (&KConfigEntry{name: "linux"}).SelectPreset("defconfig")
+	ctx := NewBuildContext("linux", nil)
+	BindBuildContextRuntime(ctx, BindRuntimeConfig{KConfigEntries: []*KConfigEntry{entry}})
 
 	makePath, err := findFakeMake(dir)
 	if err != nil {
@@ -544,7 +549,7 @@ func TestEnsureConfigMissingTriggersMake(t *testing.T) {
 	os.Setenv("PATH", filepath.Dir(makePath)+":"+origPath)
 	defer os.Setenv("PATH", origPath)
 
-	created := pkg.EnsureConfig(dir)
+	created := ctx.EnsureConfig(dir)
 	if !created {
 		t.Error("EnsureConfig should return true when it had to generate")
 	}
@@ -600,8 +605,8 @@ func TestPackageSubmodules(t *testing.T) {
 func TestPackageScriptDir(t *testing.T) {
 	p := NewPackage()
 	p.SetScriptDir("/script")
-	if p.ScriptDir() != "/script" {
-		t.Errorf("ScriptDir = %q", p.ScriptDir())
+	if p.RecipeDir() != "/script" {
+		t.Errorf("RecipeDir = %q", p.RecipeDir())
 	}
 }
 
