@@ -120,3 +120,7 @@ Windows GCC 编译工作目录以外的源文件时，vmake 将向上跨目录�
 构建目录只产生 4 个内容寻址 rsp：firmware 的三个 TU 共享一份 91 B 的 `-Iinclude -O0 -g -mcpu...`，support 的 2400 个宏一份 73 KB，链接一份 434 B，`ar` 一份 103 B；没有 `vmake-*.rsp`，无修改构建与增量构建都不重写这些文件。`compile_commands.json` 仍是展开参数，产物哈希匹配 `arm_expected.json`。`verify_arm.py` 原先把工程配置写到 `.vmake/config.json`（当前 CLI 不读取该文件，ARM 工具链不会被选中），已改为 `configs/default.json`。
 
 Wine 未覆盖宿主 MinGW 工具链的 `01_simple_c` 与 CMake 路径；原生 Windows CI 仍是最终验收，`bench_build.py` 的 Windows 数字也需在真机复测。
+
+## Header path case-folding (pending)
+
+`pkg/build/header_check.go` 的 `pathCanonCache` 在 ADR-0008/HeaderAuditor 重写后只缓存目录与真实路径，不再做大小写不敏感的基名规范化。Windows 上 `#include "Foo.h"` 命中磁盘 `foo.h` 的工程需要真机验证：在 Windows 复制一个大小写不匹配的包含用例（本地包与远程包各一），确认 header audit 不误报/漏报；若确实回归，恢复 `canonPath` 的 case-fold 并加 `//go:build windows` 测试。Linux CI 无法覆盖该行为。

@@ -806,7 +806,6 @@ func (m *Model) buildOptionItems() {
 	m.optItems = groupAndSortOptions(filtered)
 }
 
-
 func (m *Model) selectedOptions() map[string]*api.Option {
 	ed := m.ed()
 	if m.selectedPkg == GlobalPkgName {
@@ -818,7 +817,6 @@ func (m *Model) selectedOptions() map[string]*api.Option {
 func (m *Model) getValue(name string) any {
 	return m.ed().Get(m.selectedPkg, name)
 }
-
 
 func (m *Model) setValue(name string, val any) {
 	m.ed().Set(m.selectedPkg, name, val)
@@ -884,7 +882,6 @@ func (m *Model) refreshPreview() {
 		m.ensureTreeCursorVisible()
 	}
 }
-
 
 func (m *Model) currentChipProfile() (api.ChipProfile, bool) {
 	return m.ed().CurrentChipProfile()
@@ -1119,7 +1116,6 @@ func (m *Model) chipTargetsApply(profile api.ChipProfile, toolchainName string) 
 func (m *Model) displayFallback(name string) any {
 	return m.ed().DisplayFallback(name)
 }
-
 
 func (m *Model) defaultFor(name string) any {
 	return m.ed().Default(m.selectedPkg, name)

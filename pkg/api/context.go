@@ -969,7 +969,6 @@ func (ctx *CleanContext) RecipeDir() string  { return ctx.env.recipeDir(ctx.pkg)
 func (ctx *CleanContext) SourceDir() string  { return ctx.env.sourceDir(ctx.pkg) }
 func (ctx *CleanContext) BuildDir() string   { return ctx.env.dirs.BuildDir }
 func (ctx *CleanContext) InstallDir() string { return ctx.env.dirs.InstallDir }
-func (ctx *CleanContext) SrcDir() string     { return ctx.env.sourceDir(ctx.pkg) }
 
 func (ctx *CleanContext) Toolchain() *toolchain.Toolchain {
 	return ctx.env.tc

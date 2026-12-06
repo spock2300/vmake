@@ -73,5 +73,5 @@ vmake distclean                            # Also removes install/ (--purge-sour
 ## See Also
 
 - `references/advanced-build.md` — Install & Clean semantics
-- `references/dirs.md` — `SourceDir()` vs `SrcDir()`, `BuildDir()`
+- `references/dirs.md` — `RecipeDir()` vs `SourceDir()`, `BuildDir()`
 - `references/build-result.md` — SHA-256 installed artifacts in `build/vmake-build.json`

@@ -196,4 +196,3 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 		}
 	}
 }
-

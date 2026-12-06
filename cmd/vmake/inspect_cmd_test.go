@@ -2027,3 +2027,17 @@ func Main(p *api.Package) {
 		t.Errorf("pack.InstallPaths = %v, want %v", pack.InstallPaths, wantInstallPaths)
 	}
 }
+
+func TestInspectAlwaysEmitsAxesFields(t *testing.T) {
+	project := writeInspectProject(t, canonicalTempDir(t))
+
+	stdout, stderr, code := runInspectCommand(t, project, "inspect", "--set", "debug_info=off", "--set", "assertions=off")
+	if code != 0 || stderr != "" {
+		t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
+	}
+	for _, key := range []string{"optimization", "debugInfo", "assertions", "toolchain"} {
+		if !strings.Contains(stdout, `"`+key+`":`) {
+			t.Errorf("inspect output dropped the always-present %q field:\n%s", key, stdout)
+		}
+	}
+}

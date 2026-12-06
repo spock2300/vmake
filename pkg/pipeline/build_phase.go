@@ -1,11 +1,9 @@
 package pipeline
 
 import (
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -69,53 +67,7 @@ func RunBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return nil, ctx.Context.Err()
 	}
-	if (ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit) || len(opts.Units) > 0 {
-		return RunMultiUnitBuild(ctx, opts)
-	}
-	if opts.Jobs < 0 {
-		return nil, fmt.Errorf("jobs must be non-negative")
-	}
-	if opts.Jobs == 0 {
-		opts.Jobs = runtime.NumCPU()
-	}
-	pre, err := prepareBuild(ctx, preludeOptions{
-		filterDeps:    true,
-		freezeDeps:    true,
-		logFilter:     true,
-		resolveChip:   true,
-		resolveConfig: true,
-	})
-	if err != nil {
-		return nil, err
-	}
-	rc := newRunContext(ctx, opts, pre.cfg)
-	return runStages(rc, pre)
-}
-
-// runStages is the single composition of the build's stages; RunBuild and
-// tests enter it instead of re-assembling the chain.
-func runStages(rc *runContext, pre *buildPrelude) (*BuildResult, error) {
-	conf, err := prepareConfig(rc, pre.needed, pre)
-	if err != nil {
-		return nil, err
-	}
-
-	src, err := prepareSources(rc, conf)
-	if err != nil {
-		return nil, err
-	}
-
-	decl, err := declareTargets(rc, conf, src)
-	if err != nil {
-		return nil, err
-	}
-
-	plan, err := planBuild(rc, conf, src, decl)
-	if err != nil {
-		return nil, err
-	}
-
-	return executePlan(rc, conf, src, decl, plan)
+	return RunMultiUnitBuild(ctx, opts)
 }
 
 func newSourceStage(rc *runContext, cfg *configStage) *sourceStage {

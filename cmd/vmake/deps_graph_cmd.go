@@ -24,6 +24,7 @@ type depsGraphEnvelope struct {
 	Targets       []string               `json:"targets"`
 	TargetEdges   []pipeline.TargetEdge  `json:"targetEdges"`
 	Issues        []pipeline.GraphIssue  `json:"issues,omitempty"`
+	Units         []string               `json:"units,omitempty"`
 }
 
 type depsWhyEnvelope struct {
@@ -38,6 +39,7 @@ type depsWhyEnvelope struct {
 	Steps         [][]pipeline.WhyStep  `json:"steps,omitempty"`
 	Reason        string                `json:"reason,omitempty"`
 	Issues        []pipeline.GraphIssue `json:"issues,omitempty"`
+	Units         []depsWhyUnit         `json:"units,omitempty"`
 }
 
 type depsCheckEnvelope struct {
@@ -82,9 +84,17 @@ func (app *cliApp) openDepsInspection(execution context.Context, root string, ov
 	return session, restore, nil
 }
 
+type depsInspection struct {
+	Ctx        *RuntimeContext
+	Inspection *pipeline.Inspection
+	Graph      *pipeline.UnifiedGraph
+	Multi      *pipeline.MultiUnitInspection
+}
+
 // runDepsInspection opens the shared preamble and hands the built graph to
-// render with the process streams restored.
-func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, includeAll, jsonOut, locked, offline bool, render func(*RuntimeContext, *pipeline.Inspection, *pipeline.UnifiedGraph) error) error {
+// render with the process streams restored. Multi-unit projects build one
+// inspection per selected unit; single-unit projects keep the shared graph.
+func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*depsInspection) error) error {
 	root, err := resolveProjectRoot()
 	if err != nil {
 		if errors.Is(err, errNotInProject) {
@@ -97,12 +107,24 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 		return unwrapDepsOpenErr(err)
 	}
 	defer session.Close()
+	if session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit {
+		mu, muErr := pipeline.InspectMultiUnit(session.ctx, units, inspectOverridesToEphemeral(overrides), pipeline.InspectOptions{FilterDeps: true, Facts: true, IncludeAll: includeAll}, true)
+		restore()
+		if muErr != nil {
+			return muErr
+		}
+		return render(&depsInspection{Ctx: session.ctx, Inspection: session.inspection, Multi: mu})
+	}
+	if len(units) > 0 {
+		restore()
+		return &usageError{err: errors.New("--unit is only valid for multi-unit configurations")}
+	}
 	graph := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: includeAll, DeclareTargets: true})
 	restore()
 	if err := session.inspection.GraphError(); err != nil {
 		return err
 	}
-	return render(session.ctx, session.inspection, graph)
+	return render(&depsInspection{Ctx: session.ctx, Inspection: session.inspection, Graph: graph})
 }
 
 func (app *cliApp) newDepsGraphCmd() *cobra.Command {
@@ -113,6 +135,7 @@ func (app *cliApp) newDepsGraphCmd() *cobra.Command {
 	var locked bool
 	var offline bool
 	var setFlags []string
+	var units []string
 
 	cmd := &cobra.Command{
 		Use:   "graph",
@@ -122,7 +145,11 @@ UseRequires) edges without building or fetching sources.
 
 By default, each line prints "<from> <to>" at package granularity (matching
 'go mod graph'). Pass --targets for "<pkg>:<target>" granularity, or --format
-dot|mermaid to render Graphviz DOT or Mermaid flowcharts.`,
+dot|mermaid to render Graphviz DOT or Mermaid flowcharts.
+
+On a multi-unit configuration each active build unit is projected separately:
+nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
+--unit to audit only a unit closure; single-unit output is unchanged.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonOut && cmd.Flags().Changed("format") {
@@ -140,10 +167,13 @@ dot|mermaid to render Graphviz DOT or Mermaid flowcharts.`,
 			if err != nil {
 				return &usageError{err: err}
 			}
-			return app.runDepsInspection(cmd.Context(), overrides, includeAll, jsonOut, locked, offline, func(_ *RuntimeContext, inspection *pipeline.Inspection, _ *pipeline.UnifiedGraph) error {
-				facts := inspection.GraphFacts()
+			return app.runDepsInspection(cmd.Context(), overrides, units, includeAll, jsonOut, locked, offline, func(view *depsInspection) error {
+				facts, err := depsGraphFacts(view)
+				if err != nil {
+					return err
+				}
 				if jsonOut {
-					return writeDepsJSON(cmd.OutOrStdout(), &depsGraphEnvelope{
+					env := &depsGraphEnvelope{
 						SchemaVersion: 1,
 						Command:       "deps graph",
 						Roots:         nonNilStrings(facts.Roots),
@@ -152,9 +182,17 @@ dot|mermaid to render Graphviz DOT or Mermaid flowcharts.`,
 						Targets:       nonNilStrings(facts.Targets),
 						TargetEdges:   nonNilTargetEdges(facts.TargetEdges),
 						Issues:        facts.Issues,
-					})
+					}
+					if view.Multi != nil {
+						env.Units = multiUnitNames(view.Multi)
+					}
+					return writeDepsJSON(cmd.OutOrStdout(), env)
 				}
-				warnTargetDeclareIssues(cmd.ErrOrStderr(), facts)
+				if view.Multi != nil {
+					warnMultiUnitTargetDeclareIssues(cmd.ErrOrStderr(), view.Multi)
+				} else {
+					warnTargetDeclareIssues(cmd.ErrOrStderr(), facts)
+				}
 				renderDepsGraph(cmd.OutOrStdout(), facts, targetLevel, format)
 				return nil
 			})
@@ -166,7 +204,8 @@ dot|mermaid to render Graphviz DOT or Mermaid flowcharts.`,
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "print machine-readable JSON")
 	cmd.Flags().BoolVar(&locked, "locked", false, "require .vmake/vmake.lock to be up-to-date")
 	cmd.Flags().BoolVar(&offline, "offline", false, "resolve strictly from local cache without network access")
-	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [pkg:]option=value)")
+	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
+	cmd.Flags().StringArrayVar(&units, "unit", nil, "select build unit(s) (repeatable; multi-unit configs only)")
 	cmd.RegisterFlagCompletionFunc("format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"text", "dot", "mermaid"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -179,13 +218,18 @@ func (app *cliApp) newDepsWhyCmd() *cobra.Command {
 	var locked bool
 	var offline bool
 	var setFlags []string
+	var units []string
 
 	cmd := &cobra.Command{
 		Use:   "why <pkg|pkg:target>",
 		Short: "Explain why a package or target is needed by the root build",
 		Long: `Show the dependency chain from active root package(s) or target(s) to the
 queried package or <pkg>:<target>, including the OnRequire or OnBuild target
-edge that introduced each hop.`,
+edge that introduced each hop.
+
+On a multi-unit configuration pass --unit to select a unit closure or query a
+unit directly with "@<unit>:<pkg|pkg:target>"; results are printed per unit
+with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: app.completeDepsWhyArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -197,9 +241,26 @@ edge that introduced each hop.`,
 			if err != nil {
 				return &usageError{err: err}
 			}
-			return app.runDepsInspection(cmd.Context(), overrides, false, jsonOut, locked, offline, func(ctx *RuntimeContext, inspection *pipeline.Inspection, graph *pipeline.UnifiedGraph) error {
-				res := pipeline.WhyQuery(ctx, graph, query, allPaths)
-				facts := inspection.GraphFacts()
+			query, unitQuery, queryErr := splitUnitQuery(strings.TrimSpace(args[0]))
+			if queryErr != nil {
+				return &usageError{err: queryErr}
+			}
+			if unitQuery != "" {
+				if len(units) > 0 && !containsString(units, unitQuery) {
+					return &usageError{err: fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))}
+				}
+				units = []string{unitQuery}
+			}
+			return app.runDepsInspection(cmd.Context(), overrides, units, false, jsonOut, locked, offline, func(view *depsInspection) error {
+				if view.Multi != nil {
+					results, err := multiUnitWhy(view.Multi, query, allPaths)
+					if err != nil {
+						return err
+					}
+					return renderMultiUnitWhy(cmd.OutOrStdout(), cmd.ErrOrStderr(), jsonOut, view.Multi, results, query)
+				}
+				res := pipeline.WhyQuery(view.Ctx, view.Graph, query, allPaths)
+				facts := view.Inspection.GraphFacts()
 				if jsonOut {
 					if err := writeDepsJSON(cmd.OutOrStdout(), &depsWhyEnvelope{
 						SchemaVersion: 1,
@@ -234,7 +295,8 @@ edge that introduced each hop.`,
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "print machine-readable JSON")
 	cmd.Flags().BoolVar(&locked, "locked", false, "require .vmake/vmake.lock to be up-to-date")
 	cmd.Flags().BoolVar(&offline, "offline", false, "resolve strictly from local cache without network access")
-	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [pkg:]option=value)")
+	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
+	cmd.Flags().StringArrayVar(&units, "unit", nil, "select build unit(s) (repeatable; multi-unit configs only)")
 	return cmd
 }
 

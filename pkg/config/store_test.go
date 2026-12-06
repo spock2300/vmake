@@ -220,3 +220,19 @@ func TestLoadRejectsRemovedModeField(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadRejectsUnsupportedVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	data := `{"version":"2","entries":{}}`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("loading a config with version 2 should fail")
+	}
+	if !strings.Contains(err.Error(), "unsupported config version") {
+		t.Errorf("error = %v, want unsupported config version", err)
+	}
+}

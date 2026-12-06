@@ -36,7 +36,7 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 	}
 
 	if len(unitsFilter) > 0 {
-		closure, err := plan.computeUnitClosureDryRun(unitsFilter)
+		closure, err := plan.computeUnitClosure(unitsFilter)
 		if err != nil {
 			return nil, err
 		}
@@ -47,7 +47,7 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 	if includeTargets {
 		for _, uName := range plan.Active {
 			u := plan.Units[uName]
-			_, _, deps, errs := plan.declareUnitDryRun(u, false)
+			_, _, deps, errs := plan.declareUnitTargets(u, false)
 			if len(errs) > 0 {
 				return nil, errs[0]
 			}
@@ -76,7 +76,7 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 			return nil, fmt.Errorf("unit %q: %w", uName, err)
 		}
 		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, GraphOptions{
-			IncludeAll:     true,
+			IncludeAll:     opts.IncludeAll,
 			DeclareTargets: includeTargets,
 		})
 		uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)

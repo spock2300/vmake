@@ -251,7 +251,7 @@ func nativeMemberFixture(t *testing.T, member string, setGit bool) (*buildPhaseS
 	aggregateGlobalFlags(s.ctx, s.needed)
 	s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 	s.computeDirsAndOptions(t)
-	s.containerTrees[containerID] = tree
+	s.containerTrees[containerID] = filepath.Join(tree, "src")
 	s.containerCommits[containerID] = "owner-commit"
 	s.containerVersions[containerID] = "1.0.0"
 	return s, tree, name
@@ -345,7 +345,7 @@ func TestPreparePackagesKeepsResolvedContainerCommit(t *testing.T) {
 	s.needed = map[string]bool{name: true}
 	s.allPkgOptions[name] = nil
 	s.containerVersions[containerID] = "1.0.0"
-	s.containerTrees[containerID] = tree
+	s.containerTrees[containerID] = filepath.Join(tree, "src")
 	s.containerCommits[containerID] = "resolved-commit"
 	s.ctx.Pins = map[string]string{containerID: "1.0.0"}
 
@@ -355,8 +355,8 @@ func TestPreparePackagesKeepsResolvedContainerCommit(t *testing.T) {
 	if s.containerCommits[containerID] != "resolved-commit" {
 		t.Fatalf("container commit = %q, want resolved-commit", s.containerCommits[containerID])
 	}
-	if s.containerTrees[containerID] != tree {
-		t.Fatalf("container tree = %q, want %q", s.containerTrees[containerID], tree)
+	if s.containerTrees[containerID] != filepath.Join(tree, "src") {
+		t.Fatalf("container tree = %q, want %q", s.containerTrees[containerID], filepath.Join(tree, "src"))
 	}
 	tools, err := s.toolsForPackage(name)
 	if err != nil {
@@ -590,7 +590,7 @@ func TestPrepareContainersUsesSharedTreePatchIdentity(t *testing.T) {
 		t.Fatalf("container tree patch identity = %q, %v", want, err)
 	}
 	manager := repo.NewSourceManager(s.ctx.Paths.DepsDir, s.ctx.Paths.CacheDir)
-	state, err := manager.ReadState(s.containerTrees[containerID])
+	state, err := manager.ReadState(filepath.Dir(s.containerTrees[containerID]))
 	if err != nil || state == nil || state.PatchHash != want {
 		t.Fatalf("recorded tree patch hash = %#v, %v; want %q", state, err, want)
 	}

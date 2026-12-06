@@ -25,14 +25,15 @@ import (
 )
 
 type InstallManifestEntry struct {
-	Name     string `json:"name"`
-	Version  string `json:"version"`
-	Source   string `json:"source"`
-	URL      string `json:"url,omitempty"`
-	Ref      string `json:"ref,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Linked   bool   `json:"linked,omitempty"`
-	LinkPath string `json:"linkPath,omitempty"`
+	Name     string   `json:"name"`
+	Version  string   `json:"version"`
+	Source   string   `json:"source"`
+	URL      string   `json:"url,omitempty"`
+	Ref      string   `json:"ref,omitempty"`
+	Path     string   `json:"path,omitempty"`
+	Linked   bool     `json:"linked,omitempty"`
+	LinkPath string   `json:"linkPath,omitempty"`
+	Units    []string `json:"units,omitempty"`
 }
 
 func (e InstallManifestEntry) isPathModule() bool {
@@ -233,6 +234,35 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		}
 		recordedContainers[cID] = true
 		packages = append(packages, manifestEntryForContainer(base, c))
+	}
+	if result.MultiUnit {
+		unitsByPkg := make(map[string]map[string]bool)
+		for _, f := range result.InstallFiles {
+			if f.Package == "" {
+				continue
+			}
+			if unitsByPkg[f.Package] == nil {
+				unitsByPkg[f.Package] = make(map[string]bool)
+			}
+			for _, unit := range f.Units {
+				unitsByPkg[f.Package][unit] = true
+			}
+			if f.Unit != "" {
+				unitsByPkg[f.Package][f.Unit] = true
+			}
+		}
+		for i := range packages {
+			names := unitsByPkg[packages[i].Name]
+			if len(names) == 0 {
+				continue
+			}
+			units := make([]string, 0, len(names))
+			for name := range names {
+				units = append(units, name)
+			}
+			sort.Strings(units)
+			packages[i].Units = units
+		}
 	}
 	mf := InstallManifest{
 		VMake:        version.Version,

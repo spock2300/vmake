@@ -88,6 +88,15 @@ func Main(p *api.Package) {
   }
 }
 `,
+		"configs/shared.json": `{
+  "version": "1",
+  "units": {
+    "boot": { "root": "//boot", "install": false },
+    "app": { "root": "//app", "install": true },
+    "app2": { "root": "//app", "install": true }
+  }
+}
+`,
 		"c1/build.go": `package main
 import (
 	"os"
@@ -151,6 +160,23 @@ func Main(p *api.Package) {
 		t.Fatalf("unexpected manifest units: %+v", mf.Units)
 	}
 
+	var mfPkgs struct {
+		Packages []struct {
+			Name  string   `json:"name"`
+			Units []string `json:"units"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(mfBytes, &mfPkgs); err != nil {
+		t.Fatalf("parse manifest packages: %v", err)
+	}
+	for _, p := range mfPkgs.Packages {
+		if p.Name == "//app" {
+			if got := strings.Join(p.Units, ","); got != "app" {
+				t.Fatalf("manifest //app units = %q, want app", got)
+			}
+		}
+	}
+
 	// Verify build/vmake-build.json has units[] and unit-tagged targets/artifacts
 	repBytes, err := os.ReadFile(filepath.Join(dir, "build", "vmake-build.json"))
 	if err != nil {
@@ -177,6 +203,27 @@ func Main(p *api.Package) {
 	}
 	if rep.Artifacts[0].Unit != "app" {
 		t.Fatalf("artifact unit = %q, want app", rep.Artifacts[0].Unit)
+	}
+
+	// A package installed identically by two units records both units[].
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i", "-c", "configs/shared.json")
+	if code != 0 {
+		t.Fatalf("shared units build failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
+	mfBytes, err = os.ReadFile(filepath.Join(dir, "install", "manifest.json"))
+	if err != nil {
+		t.Fatalf("read shared manifest.json: %v", err)
+	}
+	mfPkgs.Packages = nil
+	if err := json.Unmarshal(mfBytes, &mfPkgs); err != nil {
+		t.Fatalf("parse shared manifest packages: %v", err)
+	}
+	for _, p := range mfPkgs.Packages {
+		if p.Name == "//app" {
+			if got := strings.Join(p.Units, ","); got != "app,app2" {
+				t.Fatalf("shared manifest //app units = %q, want app,app2", got)
+			}
+		}
 	}
 
 	// 2. clean --unit app cleans ONLY app, preserving boot's build dir

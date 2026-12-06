@@ -82,7 +82,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.containerTrees[pkgID] = res.Root
+		s.containerTrees[pkgID] = res.SrcDir
 		s.containerCommits[pkgID] = res.Commit
 		s.patchHashes[pkgID] = patchHash
 		s.pkgDirs[pkgID] = makeRemotePkgDirs(res.Root, "", remotePkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], "1.0.0", res.Commit, flagsHash, patchHash))
@@ -322,7 +322,7 @@ func nativeSiblingBindingFixture(t *testing.T, configSource string) (*buildPhase
 	node.Pkg.SetRepo("native").SetName("root/member").SetScriptDir(packageRoot)
 	s.srcCodeDirs[name] = "../shared"
 	s.containerVersions[owner] = "1.0.0"
-	s.containerTrees[owner] = tree
+	s.containerTrees[owner] = filepath.Join(tree, "src")
 	s.containerCommits[owner] = "commit"
 	tools, err := s.toolsForPackage(name)
 	if err != nil {

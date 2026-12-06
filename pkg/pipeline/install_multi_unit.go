@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 
 	"github.com/spock2300/vmake/pkg/build"
 )
@@ -20,6 +22,8 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 
 	type claimedFile struct {
 		unit      string
+		units     []string
+		fileIdx   int
 		pkg       string
 		target    string
 		src       string
@@ -87,16 +91,22 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 					return err
 				}
 				prev.sha = prevHash
-				claims[relSlash] = prev
 				if !same {
 					return fmt.Errorf("install conflict at %q: unit %q (%s:%s, %s, sha256=%s) conflicts with unit %q (%s:%s, %s, sha256=%s)",
 						relSlash, prev.unit, prev.pkg, prev.target, prev.src, prevHash[:12], u.Name, f.Package, f.Target, f.Source, curHash[:12])
 				}
+				if !slices.Contains(prev.units, u.Name) {
+					prev.units = append(prev.units, u.Name)
+					allFiles[prev.fileIdx].Units = append([]string(nil), prev.units...)
+				}
+				claims[relSlash] = prev
 				continue
 			}
 
 			claims[relSlash] = claimedFile{
 				unit:      u.Name,
+				units:     []string{u.Name},
+				fileIdx:   len(allFiles),
 				pkg:       f.Package,
 				target:    f.Target,
 				src:       f.Source,
@@ -109,11 +119,15 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 				return err
 			}
 			f.Unit = u.Name
+			f.Units = []string{u.Name}
 			f.Destination = finalDest
 			allFiles = append(allFiles, f)
 		}
 	}
 
+	for i := range allFiles {
+		sort.Strings(allFiles[i].Units)
+	}
 	result.InstallFiles = allFiles
 	return nil
 }

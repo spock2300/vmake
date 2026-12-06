@@ -106,4 +106,3 @@ func checkMultiUnitProjectDeps(ctx *RuntimeContext) (*DepsCheckReport, error) {
 	}
 	return report, nil
 }
-

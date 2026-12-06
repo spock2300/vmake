@@ -148,14 +148,14 @@ type headerOwnerIndex struct {
 	entries []pkgDirEntry
 }
 
-func (a *HeaderAuditor) getHeaderOwners() *headerOwnerIndex {
+func (a *headerAuditor) getHeaderOwners() *headerOwnerIndex {
 	a.headerOwnersOnce.Do(func() {
 		a.headerOwners = a.buildHeaderOwnerIndex()
 	})
 	return a.headerOwners
 }
 
-func (a *HeaderAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
+func (a *headerAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 	type dirPkg struct {
 		dir     string
 		pkgName string
@@ -258,7 +258,7 @@ func (a *HeaderAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 	return &headerOwnerIndex{entries: entries}
 }
 
-func (a *HeaderAuditor) pathVariants(abs string) []string {
+func (a *headerAuditor) pathVariants(abs string) []string {
 	if abs == "" {
 		return nil
 	}
@@ -302,7 +302,7 @@ func isGroupingUmbrellaTarget(t *api.Target) bool {
 		len(t.PublicIncludes()) == 0
 }
 
-func (a *HeaderAuditor) isFirstPartyPkg(pkgName string) bool {
+func (a *headerAuditor) isFirstPartyPkg(pkgName string) bool {
 	if a.env.Graph != nil && a.env.Graph.PkgMeta != nil {
 		if meta, ok := a.env.Graph.PkgMeta[pkgName]; ok {
 			return meta.IsFirstParty()
@@ -311,7 +311,7 @@ func (a *HeaderAuditor) isFirstPartyPkg(pkgName string) bool {
 	return true
 }
 
-func (a *HeaderAuditor) populateHeaderBoundaries(node *BuildNode, resolved *ResolvedTarget) {
+func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *ResolvedTarget) {
 	resolved.DeclaredDepPkgs = make(map[string]bool)
 	resolved.DirectDepPkgs = make(map[string]bool)
 	if a.env.Graph == nil || node == nil {
@@ -456,7 +456,7 @@ func (r *ResolvedTarget) allowsIncludeDir(absDir, realDir string) bool {
 	return false
 }
 
-func (a *HeaderAuditor) crossPkgOwner(owners *headerOwnerIndex, currentPkg, absPath string) string {
+func (a *headerAuditor) crossPkgOwner(owners *headerOwnerIndex, currentPkg, absPath string) string {
 	for _, p := range a.pathVariants(absPath) {
 		owner := owners.ownerOfFor(p, currentPkg)
 		if owner != "" && owner != currentPkg && !a.isTargetlessAncestor(owner, currentPkg) {
@@ -509,7 +509,7 @@ func transitiveInclusionError(resolved *ResolvedTarget, src, spec, owner string)
 	)
 }
 
-func (a *HeaderAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourceDir, buildDir string) error {
+func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourceDir, buildDir string) error {
 	if resolved == nil || resolved.Node == nil || resolved.Node.Target == nil || sourceDir == "" {
 		return nil
 	}
@@ -759,7 +759,7 @@ func parseDirectIncludes(absSrc string) []directInclude {
 	return out
 }
 
-func (a *HeaderAuditor) pkgUpstreamSrcDir(pkgName string) string {
+func (a *headerAuditor) pkgUpstreamSrcDir(pkgName string) string {
 	if srcDir := a.env.PackageSrcDirs[pkgName]; srcDir != "" {
 		return srcDir
 	}
@@ -771,7 +771,7 @@ func (a *HeaderAuditor) pkgUpstreamSrcDir(pkgName string) string {
 	return ""
 }
 
-func (a *HeaderAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
+func (a *headerAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
 	upstream := cleanAbs(a.pkgUpstreamSrcDir(pkgName))
 	if upstream == "" {
 		return false
@@ -786,16 +786,16 @@ func (a *HeaderAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
 // headerObservation is a single normalized header inclusion candidate produced
 // by either depfile discovery or static #include scanning.
 type headerObservation struct {
-	absPath       string
-	realPath      string
-	owner         string
-	display       string // fallback display path for headerInclusionError
-	directSpec    string // non-empty when directly included by the source file
-	checkTrans    bool   // enforce direct-dep rule in addition to public visibility
-	skipVisCheck  bool   // already validated as publicly allowed
+	absPath      string
+	realPath     string
+	owner        string
+	display      string // fallback display path for headerInclusionError
+	directSpec   string // non-empty when directly included by the source file
+	checkTrans   bool   // enforce direct-dep rule in addition to public visibility
+	skipVisCheck bool   // already validated as publicly allowed
 }
 
-func (a *HeaderAuditor) auditObservation(resolved *ResolvedTarget, src string, obs headerObservation) error {
+func (a *headerAuditor) auditObservation(resolved *ResolvedTarget, src string, obs headerObservation) error {
 	if obs.owner == "" {
 		return nil
 	}
@@ -808,7 +808,7 @@ func (a *HeaderAuditor) auditObservation(resolved *ResolvedTarget, src string, o
 	return nil
 }
 
-func (a *HeaderAuditor) auditObservations(resolved *ResolvedTarget, src string, stream []headerObservation) error {
+func (a *headerAuditor) auditObservations(resolved *ResolvedTarget, src string, stream []headerObservation) error {
 	for _, obs := range stream {
 		if err := a.auditObservation(resolved, src, obs); err != nil {
 			return err
@@ -817,7 +817,7 @@ func (a *HeaderAuditor) auditObservations(resolved *ResolvedTarget, src string, 
 	return nil
 }
 
-func (a *HeaderAuditor) checkHeaderBoundaries(resolved *ResolvedTarget, src string, deps []string) error {
+func (a *headerAuditor) checkHeaderBoundaries(resolved *ResolvedTarget, src string, deps []string) error {
 	if len(deps) == 0 || resolved == nil || resolved.Node == nil {
 		return nil
 	}
@@ -914,7 +914,7 @@ func (a *HeaderAuditor) checkHeaderBoundaries(resolved *ResolvedTarget, src stri
 	return a.auditObservations(resolved, src, directStream)
 }
 
-func (a *HeaderAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src, sourceDir string) error {
+func (a *headerAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src, sourceDir string) error {
 	if resolved == nil || resolved.Node == nil || sourceDir == "" {
 		return nil
 	}
@@ -1002,7 +1002,7 @@ func (a *HeaderAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src,
 	return a.auditObservations(resolved, src, stream)
 }
 
-func (a *HeaderAuditor) pkgSourceDir(pkgName string) string {
+func (a *headerAuditor) pkgSourceDir(pkgName string) string {
 	if info := a.env.Pkgs[pkgName]; info != nil && info.SourceDir != "" {
 		return info.SourceDir
 	}
@@ -1023,7 +1023,7 @@ func (a *HeaderAuditor) pkgSourceDir(pkgName string) string {
 	return ""
 }
 
-func (a *HeaderAuditor) isTargetlessAncestor(ownerPkg, childPkg string) bool {
+func (a *headerAuditor) isTargetlessAncestor(ownerPkg, childPkg string) bool {
 	if ownerPkg == "" || childPkg == "" || ownerPkg == childPkg {
 		return false
 	}
@@ -1051,7 +1051,7 @@ func (a *HeaderAuditor) isTargetlessAncestor(ownerPkg, childPkg string) bool {
 	return hasPathPrefix(childDir, ownerDir)
 }
 
-func (a *HeaderAuditor) displayHeaderPath(absPath, fallback string) string {
+func (a *headerAuditor) displayHeaderPath(absPath, fallback string) string {
 	if a.env.RootDir != "" {
 		rootAbs := cleanAbs(a.env.RootDir)
 		if rel, err := filepath.Rel(rootAbs, absPath); err == nil {
@@ -1156,7 +1156,7 @@ func CheckExistingBuildBoundaries(
 		}
 	}
 
-	a := NewHeaderAuditor(HeaderAuditEnv{
+	a := newHeaderAuditor(headerAuditEnv{
 		Graph:         graph,
 		Pkgs:          pkgs,
 		Packages:      packages,

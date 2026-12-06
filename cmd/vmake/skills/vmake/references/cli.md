@@ -22,14 +22,14 @@ extension plugin commands appear here too. For plugin details, run
   `vmake deps [--config <value> -c]` - Manage project dependencies, graph, pins, working trees and .vmake/vmake.lock
     `vmake deps check [--json --locked --offline --set <value> -s]` - Verify DAG acyclicity, internal/ visibility, and header boundaries
     `vmake deps fetch [pkg...] [--all --json --offline]` - Materialize locked dependency sources into .vmake_deps/ without building
-    `vmake deps graph [--all --format <value> --json --locked --offline --set <value> -s --targets]` - Print the unified package or target dependency graph
+    `vmake deps graph [--all --format <value> --json --locked --offline --set <value> -s --targets --unit <value>]` - Print the unified package or target dependency graph
     `vmake deps pin <pkg>@<version|commit> [--dry-run --json]` - Pin a dependency version or commit in .vmake/project.json and vmake.lock
     `vmake deps prune [--dry-run --json]` - Remove lockfile entries not needed by the active configuration
     `vmake deps status [--json]` - Show unified dependency state across lock, pins, working trees and cache
     `vmake deps sync [--json --prune]` - Synchronize working trees and vmake.lock without floating locked packages
     `vmake deps unpin <pkg> [--json]` - Remove a dependency pin from .vmake/project.json
     `vmake deps update [pkg[@version|commit]...] [--dry-run --json --prune --refresh-repos]` - Re-resolve dependencies and rewrite vmake.lock
-    `vmake deps why <pkg|pkg:target> [--all --json --locked --offline --set <value> -s]` - Explain why a package or target is needed by the root build
+    `vmake deps why <pkg|pkg:target> [--all --json --locked --offline --set <value> -s --unit <value>]` - Explain why a package or target is needed by the root build
   `vmake distclean [--purge-sources]` - Deep clean all build artifacts
   `vmake doctor [--config <value> -c --toolchain <value>]` - Diagnose host capabilities and build.go patterns
   `vmake ext` - Manage extension repositories

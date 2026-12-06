@@ -121,6 +121,6 @@ vmake pkg unlink official/zlib               # Restore vmake.lock resolution
 ## See Also
 
 - `references/containers-and-deps.md` — Module containers, `vmake.lock` v2, `pkg link`, and trust
-- `references/dirs.md` — `SourceDir()` vs `SrcDir()`, `CMakeBuildDir()`, `CMakeInstallDir()`
+- `references/dirs.md` — `RecipeDir()` vs `SourceDir()`, `CMakeBuildDir()`, `CMakeInstallDir()`
 - `references/advanced-build.md` — `TargetVoid`, `SetPrebuilt`, and CMake helpers
 - `references/gotchas.md` — Source patching and static archive linking

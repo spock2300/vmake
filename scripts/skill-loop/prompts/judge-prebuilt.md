@@ -3,9 +3,9 @@ You are a strict rubric judge. Use only the installed `vmake` skill (load it wit
 The candidate answer is between `<<<ANSWER>>>` and `<<<END>>>`.
 
 PASS only if the answer states all of these vmake facts:
-- Use `SetPrebuilt(path)` with a path under `p.CMakeInstallDir()` (for example `filepath.Join(p.CMakeInstallDir(), "lib/libfoo.a")`); no compilation and no `AddFiles` for the prebuilt library.
+- Use `SetPrebuilt(path)` with a path under `ctx.CMakeInstallDir()` (for example `filepath.Join(ctx.CMakeInstallDir(), "lib/libfoo.a")`); no compilation and no `AddFiles` for the prebuilt library.
 - Set the target kind to `TargetStatic`/`TargetShared` (or equivalent) and use `SetPrebuilt` instead of compiling.
-- Expose headers with `AddPublicIncludes(filepath.Join(p.CMakeInstallDir(), "include"))` or an equivalent public include.
+- Expose headers with `AddPublicIncludes(filepath.Join(ctx.CMakeInstallDir(), "include"))` or an equivalent public include.
 - Propagate system libraries to consumers with `AddPublicLinks(...)` when needed.
 
 FAIL if the answer recompiles the library, uses `AddFiles` for it, or does not use `SetPrebuilt`/`CMakeInstallDir`.

@@ -308,6 +308,9 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 	} else {
 		cfg.Version = ""
 	}
+	if cfg.Version != "" && cfg.Version != ConfigVersion {
+		return fmt.Errorf("unsupported config version %q (want %q)", cfg.Version, ConfigVersion)
+	}
 	if raw, ok := rawMap["description"]; ok && !isJSONNull(raw) {
 		if err := json.Unmarshal(raw, &cfg.Description); err != nil {
 			return fmt.Errorf("description: %w", err)

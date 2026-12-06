@@ -353,7 +353,7 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 		return makeTargetWithDeps("gen").
 			SetKind(api.TargetVoid).
 			AddInputs("in.txt").
-			AddOutputs(api.BindBuildDirToken() + "/nested/deep/out.txt").
+			AddOutputs(api.BindBuildDirToken()+"/nested/deep/out.txt").
 			AddActionInput("version", ver).
 			AddActionInput("tags", []string{"a", "b"}).
 			SetBuildFunc(func(p *api.Package) error {

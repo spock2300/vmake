@@ -74,7 +74,7 @@ Builds (`build`/`rebuild`/`test`) and `vmake deps check` reject:
 2. **`internal/` visibility violations**, where any local package or native container member path containing an `internal` directory segment is imported outside the subtree rooted at `internal`'s parent.
 3. **Cross-package path reaches and private/undeclared `#include`s**, ensuring packages do not reach into sibling/parent package directories via `../`, cross-package headers belong to declared dependencies' `AddPublicIncludes` or `InstallDir/include`, and direct source `#include`s come from direct `AddDeps`/`UseRequires` dependencies (verified via `.d` depfiles when built and static `#include` scanning on cold trees).
 
-Use `vmake deps graph`, `vmake deps why <pkg|pkg:target>`, and `vmake deps check` (supporting `--json`, `--locked`, `--offline`, `-s`) to inspect and audit the unified graph.
+Use `vmake deps graph`, `vmake deps why <pkg|pkg:target>`, and `vmake deps check` (supporting `--json`, `--locked`, `--offline`, `-s`) to inspect and audit the unified graph. On multi-unit configs, `deps graph`/`deps why` project each active unit with `@<unit>:` node prefixes (JSON adds `units[]`), accept `--unit` to select a unit closure, and `deps why` also accepts an `@<unit>:<pkg|pkg:target>` query; single-unit output is unchanged.
 
 ## Version Constraints & `vmake.lock` (v2)
 

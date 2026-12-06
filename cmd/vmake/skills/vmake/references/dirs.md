@@ -37,9 +37,7 @@ Remote registry and native packages materialize into `.vmake_deps/src/<canonical
 
 `pkg link` resolves the target as an `InPlace` source without changing where outputs live. A linked local `SetGit` package keeps `ctx.RecipeDir()` at its package root and points `ctx.SourceDir()` at the link path, with `ctx.BuildDir()` under the package root; a linked native container or registry package points `ctx.SourceDir()` at the link path while its `ctx.BuildDir()`/`ctx.InstallDir()` stay under `.vmake_deps/out/<canonical-key>/<keyDir>/`. A native sub-package with its own `SetGit` source keeps `ctx.RecipeDir()` in the container tree (or linked container tree) and points `ctx.SourceDir()` at `.vmake_deps/src/<repo>/<module>__<memberDir>/src`, or at the link path when that member itself is linked. Link packages build the linked worktree directly: lock/project-pin versions, tags and constraints are ignored while linked. Linking removes any existing materialized `src` and `state.json` for that target while keeping `out/` and sibling sources; `pkg unlink` restores lock-based resolution on the next build.
 
-For local packages without SetGit, `SrcDir()` defaults to `SourceDir()` unless `SetSrcDir` overrides it. `SrcDirRaw()` reports the raw source-dir setting without the fallback. Once OnBuild exposes paths for a package, the session retains those paths through installation.
-
-Path getters are bound after the package's source preparation; do not rely on `SourceDir()`/`BuildDir()`/`SrcDir()` before the build phase (they may still be empty in `OnPackage`/`OnConfig` and are populated for `OnBuild`).
+For local packages without SetGit, `ctx.SourceDir()` equals `ctx.RecipeDir()`. Once OnBuild exposes paths for a package, the session retains those paths through installation. Path getters are bound after the package's source preparation; do not rely on `SourceDir()`/`BuildDir()` before the build phase (they may still be empty in `OnPackage`/`OnConfig` and are populated for `OnBuild`).
 
 Inspection commands (`vmake inspect` without `--no-targets`, `vmake query`, `query targets`, `check-symbols`) declare targets by running `OnBuild`, which therefore must stay pure — declare actions instead of writing files or running commands. `vmake inspect --no-targets` skips `OnBuild` declaration entirely. The declaration step does not materialize sources, but native remote resolution during `Require` may materialize a tree. Needed packages whose layout is ready carry their computed `BuildDir()` during `inspect`; a local `SetGit` package or remote package whose expected tree is absent, and a remote package whose version/commit cannot be resolved (no lock/pin/native decision, or an empty commit), omit `buildDir` and `buildKey` even when `sourcePresent` is true; a native member with its own repository also requires its nested source tree to exist and expose a commit, unless it is linked directly (`pkg link`), where the link commit supplies the key; otherwise both fields are omitted. Use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` (and `SetBuildFunc` for real commands) instead of direct file I/O in `OnBuild`.
 
@@ -59,7 +57,7 @@ Within `SetBuildFunc`, built-in helpers (`ctx.CMakeConfigure`, `ctx.CMakeBuild`,
 ## CMake Directories
 
 Prefer the CMake helpers for configuring, building, and installing CMake projects.
-All three use `CMakeBuildDir()`; configure reads `SrcDir()` and install writes to
+All three use `CMakeBuildDir()`; configure reads `SourceDir()` and install writes to
 `CMakeInstallDir()`. Use the getters when referring to generated files, installed
 headers, or `SetPrebuilt` artifacts.
 
@@ -75,7 +73,7 @@ configure outputs still exist (`CMakeCache.txt`, `CMakeFiles/`, and the known
 generator's top-level build file). It logs `cmake configure (cached):
 <CMakeBuildDir>`. Changing the configure arguments, the resolved cmake
 executable, `CMAKE_*`/`PATH`, or any `CMakeLists.txt`/`*.cmake` input under
-`SrcDir()` invalidates the cache and re-runs configure; deleting the outputs
+`SourceDir()` invalidates the cache and re-runs configure; deleting the outputs
 also forces a re-run.
 
 For a local static library named `foo`, CMake may build
@@ -91,16 +89,16 @@ before the first build after migration.
 
 ## Target Source Paths
 
-Relative `AddFiles` paths are `SourceDir()`-relative (even with `SetGit`, use `"src/tasks.c"` not `"tasks.c"`); absolute paths are used as-is. Relative `AddPublicIncludes` propagated to dependents resolves from `SourceDir()` through `PkgInfo.ResolvePath`; absolute paths are preserved.
+Relative `AddFiles` paths are `SourceDir()`-relative (the checkout root for `SetGit`, so use `"tasks.c"` not `"src/tasks.c"`); absolute paths are used as-is. Relative `AddPublicIncludes` propagated to dependents resolves from `SourceDir()` through `PkgInfo.ResolvePath`; absolute paths are preserved.
 
 ## Path Resolution for Packages Using SetGit
 
-When a **local** package uses `SetGit`, `SourceDir()` and `SrcDir()` differ: `SourceDir()` is where `build.go` lives, `SrcDir()` = `SourceDir()/src/` is the downloaded source. This causes non-obvious path resolution behavior in `OnBuild` (registry packages instead resolve paths directly from the downloaded checkout root — `SourceDir()` — with no `src/` nesting):
+`ctx.SourceDir()` is always the tree that gets compiled: the materialized checkout root for `SetGit` packages (`.vmake_deps/src/<canonical-key>/src`) and the package directory for in-place packages. `ctx.RecipeDir()` is where `build.go` lives. There is no `src/` nesting and no `SrcDir()` method.
 
-- **`AddFiles`** relative paths resolve from `SourceDir()`. Use `"src/tasks.c"`, NOT `"tasks.c"`; a bare filename only matches at the package root. Absolute paths are used as-is.
-- **`AddIncludes`** paths resolve from `SourceDir()`. Use `"src/include"` to reach downloaded headers.
-- **`AddPublicIncludes`** relative paths propagate to dependents resolved from `SourceDir()` through `PkgInfo.ResolvePath`; absolute paths are preserved. Use `"src/include"` to reach headers downloaded by `SetGit` (resolves to `SourceDir()/src/include/`). The target itself gets `AddPublicIncludes` paths as raw `-I` entries, resolved relative to CWD (which the scheduler sets to `SourceDir()` before compilation).
-- **Relative parent paths** (`"../include"`) in `AddPublicIncludes` resolve to the parent of `SourceDir()` (`filepath.Join(SourceDir, "../include")`), i.e. outside the package. Conversely, on registry packages a `"src/..."` prefix produces doubled paths (e.g., `/path/src/src/include`) because `SourceDir()` is already the downloaded checkout root. Avoid both — place headers inside `SrcDir()/include/` (local `SetGit` packages) or at the checkout root (registry packages).
+- **`AddFiles`** relative paths resolve from `SourceDir()`. Use `"tasks.c"`, NOT `"src/tasks.c"`; the checkout root is already the source root. Absolute paths are used as-is.
+- **`AddIncludes`** paths resolve from `SourceDir()`. Use `"include"` to reach downloaded headers.
+- **`AddPublicIncludes`** relative paths propagate to dependents resolved from `SourceDir()` through `PkgInfo.ResolvePath`; absolute paths are preserved. Use `"include"` to reach headers from the checkout root. The target itself gets `AddPublicIncludes` paths as raw `-I` entries, resolved relative to CWD (which the scheduler sets to `SourceDir()` before compilation).
+- **Relative parent paths** (`"../include"`) in `AddPublicIncludes` resolve to the parent of `SourceDir()` (`filepath.Join(SourceDir, "../include")`), i.e. outside the package; prefer paths inside the tree.
 - **Absolute paths** in `AddFiles` (and in `AddPublicIncludes` when propagated to dependents) are used as-is; they do not get `SourceDir()` prepended. Prefer relative paths for portability.
 
 ```go
@@ -112,12 +110,12 @@ p.OnPackage(func(p *api.Package) {
 p.OnBuild(func(ctx *api.BuildContext) {
     ctx.Target("freertos").SetKind(api.TargetStatic).
         AddFiles(
-            "src/tasks.c",          // SourceDir()-relative
-            "src/portable/GCC/ARM_CM4F/port.c",
+            "tasks.c",                          // SourceDir()-relative
+            "portable/GCC/ARM_CM4F/port.c",
         ).
         AddPublicIncludes(
-            "src/include",                      // SourceDir()-relative (self + propagation)
-            "src/portable/GCC/ARM_CM4F",
+            "include",                          // SourceDir()-relative (self + propagation)
+            "portable/GCC/ARM_CM4F",
         )
 })
 ```

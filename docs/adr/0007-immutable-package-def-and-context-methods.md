@@ -39,6 +39,6 @@ Mixing static recipe metadata and mutable execution state on the same object cau
 - **Positive**:
   - Multi-unit builds no longer clone or re-run `Main(p)` per unit, eliminating an entire class of cross-unit mutation bugs.
   - Buildscripts have a single, unambiguous receiver (`ctx`) inside lifecycle callbacks and clear `RecipeDir()` vs `SourceDir()` semantics.
-  - `pkg/api/package.go` and `pkg/api/bind.go` are significantly smaller, and `pkg/build` consumes explicit per-package runtime maps (`PackagePlatforms`, `PackageSrcDirs`, `VisibilityHidden`, `LinkerScripts`) rather than reading mutable state off `*api.Package`.
+  - `pkg/api/package.go` shrank by roughly 40%, and `pkg/build` consumes explicit per-package runtime maps (`PackagePlatforms`, `PackageSrcDirs`, `VisibilityHidden`, `LinkerScripts`) rather than reading mutable state off `*api.Package`. `pkg/api/bind.go` grew because the host-only `Bind*` accessors that replaced the removed proxy helpers now live there explicitly.
 - **Tradeoffs / Migration**:
   - Breaking script API change for callers that invoked runtime methods on `p` inside `OnBuild`/`OnInstall`/`OnClean`/`OnConfig`/`OnConfigureDeps`; all internal fixtures, embedded skill docs, `hl-mcu-sdk-clean`, and `hl-demo-clean` are migrated in lockstep.

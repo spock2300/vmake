@@ -22,16 +22,15 @@ type runEnv struct {
 }
 
 // cliApp owns the state of one CLI invocation: the command tree built for it,
-// its output streams, the ambient command session and the repository locks it
-// holds. Every invocation builds a fresh app through NewApp, so command, flag
-// and session state is never shared between invocations.
+// its output streams and the ambient command session. Every invocation builds a
+// fresh app through NewApp, so command, flag and session state is never shared
+// between invocations.
 type cliApp struct {
 	stdout io.Writer
 	stderr io.Writer
 	root   *cobra.Command
 
-	loadPlugins    bool
-	extensionLocks []*flock.FileLock
+	loadPlugins bool
 
 	// session holds the flags and storage lifecycle of the running command.
 	// It is lazily created so helpers that only read flags still work when no
@@ -101,11 +100,15 @@ func (app *cliApp) execute(argv []string) (err error) {
 	return app.root.Execute()
 }
 
+// heldExtensionLocks keeps extension repository locks alive for the process.
+// Extensions load once per process, so the locks guarding their worktrees are
+// process-scoped too; holding them here keeps the descriptors reachable so the
+// runtime cannot finalize them and release the flock early.
+var heldExtensionLocks []*flock.FileLock
+
 func (app *cliApp) close() error {
 	// Extension repository locks stay held until the process exits: a build-time
 	// toolchain install must read the same trusted worktree that was loaded.
-	// Extensions load once per process, so the locks are process-scoped too.
-	app.extensionLocks = nil
 	if app.session == nil {
 		return nil
 	}

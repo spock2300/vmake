@@ -87,16 +87,16 @@ func (pi *PkgInfo) RspDir() string {
 }
 
 type Scheduler struct {
-	ctx           context.Context
-	graph         *BuildGraph
-	compiler      *Compiler
-	linker        *Linker
-	toolchain     *toolchain.Toolchain
-	platform      api.Platform
-	resolvedTools *ResolvedTools
-	axes          api.BuildAxes
-	pkgOptions    map[string]map[string]any
-	pkgs          map[string]*PkgInfo
+	ctx              context.Context
+	graph            *BuildGraph
+	compiler         *Compiler
+	linker           *Linker
+	toolchain        *toolchain.Toolchain
+	platform         api.Platform
+	resolvedTools    *ResolvedTools
+	axes             api.BuildAxes
+	pkgOptions       map[string]map[string]any
+	pkgs             map[string]*PkgInfo
 	ccWriter         *CompileCommandsWriter
 	packages         map[string]*api.Package
 	buildCtxs        map[string]*api.BuildContext
@@ -106,17 +106,17 @@ type Scheduler struct {
 	linkerScripts    map[string]string
 	workspaceDirs    map[string]string
 	pkgGenerated     map[string]bool
-	rootDir       string
-	includeTests  bool
-	numWorkers    int
-	keepGoing     bool
-	explain       bool
-	hashes        *fileHashCache
-	stats         *BuildStats
-	session       *Session
-	canonCache    *pathCanonCache
+	rootDir          string
+	includeTests     bool
+	numWorkers       int
+	keepGoing        bool
+	explain          bool
+	hashes           *fileHashCache
+	stats            *BuildStats
+	session          *Session
+	canonCache       *pathCanonCache
 
-	auditor   *HeaderAuditor
+	auditor   *headerAuditor
 	auditorMu sync.Mutex
 
 	buildTargetFn  func(string) error
@@ -187,15 +187,15 @@ func newScheduler(cfg schedulerConfig) *Scheduler {
 		linkerScripts:    cfg.LinkerScripts,
 		workspaceDirs:    cfg.WorkspaceDirs,
 		pkgGenerated:     make(map[string]bool),
-		rootDir:       cfg.RootDir,
-		includeTests:  cfg.IncludeTests,
-		numWorkers:    cfg.NumWorkers,
-		keepGoing:     cfg.KeepGoing,
-		explain:       cfg.Explain,
-		hashes:        newFileHashCache(),
-		stats:         cfg.Stats,
-		session:       cfg.Session,
-		canonCache:    newPathCanonCache(),
+		rootDir:          cfg.RootDir,
+		includeTests:     cfg.IncludeTests,
+		numWorkers:       cfg.NumWorkers,
+		keepGoing:        cfg.KeepGoing,
+		explain:          cfg.Explain,
+		hashes:           newFileHashCache(),
+		stats:            cfg.Stats,
+		session:          cfg.Session,
+		canonCache:       newPathCanonCache(),
 	}
 	if s.stats == nil {
 		s.stats = NewBuildStats()
@@ -246,10 +246,10 @@ func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved
 	return outcome
 }
 
-func (s *Scheduler) auditorFor() *HeaderAuditor {
+func (s *Scheduler) auditorFor() *headerAuditor {
 	s.auditorMu.Lock()
 	defer s.auditorMu.Unlock()
-	env := HeaderAuditEnv{
+	env := headerAuditEnv{
 		Graph:          s.graph,
 		Pkgs:           s.pkgs,
 		Packages:       s.packages,
@@ -260,7 +260,7 @@ func (s *Scheduler) auditorFor() *HeaderAuditor {
 		canonCache:     s.canonCache,
 	}
 	if s.auditor == nil || s.auditor.env.Graph != env.Graph || s.auditor.env.RootDir != env.RootDir {
-		s.auditor = NewHeaderAuditor(env)
+		s.auditor = newHeaderAuditor(env)
 	}
 	return s.auditor
 }

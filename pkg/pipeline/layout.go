@@ -11,15 +11,15 @@ import (
 )
 
 type layoutInput struct {
-	Local       bool
-	SourceDir   string
-	OutputBase  string
-	CCKey       string
-	AxesKey     string
-	Options     map[string]any
-	Facts       LayoutFacts
-	Platform    api.Platform
-	Ready       bool
+	Local      bool
+	SourceDir  string
+	OutputBase string
+	CCKey      string
+	AxesKey    string
+	Options    map[string]any
+	Facts      LayoutFacts
+	Platform   api.Platform
+	Ready      bool
 }
 
 func layoutFor(in layoutInput) (build.PackageLayout, error) {
@@ -217,9 +217,6 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 	recipeDir := packageRecipeDir(s.rc.ctx, name, node)
 	if node.IsNative() && s.containerTrees[node.Container] != "" {
 		base := s.containerTrees[node.Container]
-		if _, err := os.Stat(filepath.Join(base, "src")); err == nil {
-			base = filepath.Join(base, "src")
-		}
 		if node.RelPath != "" {
 			recipeDir = filepath.Join(base, filepath.FromSlash(node.RelPath))
 		} else {

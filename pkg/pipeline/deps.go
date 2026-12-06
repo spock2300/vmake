@@ -512,10 +512,7 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 			continue
 		}
 		tree := src.containerTrees[id]
-		srcDir := ""
-		if tree != "" {
-			srcDir = filepath.Join(tree, "src")
-		}
+		srcDir := tree
 		fetched = append(fetched, FetchedPackage{
 			Section: string(resolver.LockSectionContainer),
 			Name:    id,

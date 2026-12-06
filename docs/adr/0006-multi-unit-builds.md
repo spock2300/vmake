@@ -30,9 +30,16 @@ around this in two unsustainable ways:
 
 1. **Unify VMake's execution model around `1..N` named build units.**
    - Every invocation runs a DAG of 1 or more **build units** (`BuildUnit`).
-     Single-unit configurations (without `"units"`) normalize internally to a
-     single implicit `default` unit, eliminating dual single-graph/multi-graph
-     pipeline branches.
+     Single-unit configurations (without `"units"`) normalize at the config layer to a
+     single implicit `default` unit.
+   - **Implementation note (2026-12-06):** build execution is unified:
+     `RunBuild` always delegates to `RunMultiUnitBuild`/`BuildMultiUnitPlan`;
+     `executeActiveUnits` keeps a `!MultiUnit` branch that runs the same
+     `planBuild`/`executePlan` and returns the unchanged single-unit
+     `BuildResult` projection, and `newUnitRuntimeContext` preserves the cloned
+     graph roots when a unit declares no roots. Installation, strict validation
+     and inspection remain projections over units (single-unit output stays
+     unchanged); a fully unit-sliced pipeline is not claimed here.
    - Explicit unit names match `^[a-z][a-z0-9_-]{0,31}$` and forbid reserved
      names `default`, `all`, `host`, and `global`.
    - All units share one project-level container resolution, script AST/digest
@@ -87,7 +94,7 @@ around this in two unsustainable ways:
    - The unit DAG is derived automatically from cross-unit references during
      on-demand recursive `OnBuild` (with cycle detection, self-unit rejection,
      container `exports` visibility enforcement, host directionality, and
-     forbidden test-target references). Dry-run emits
+     forbidden test-target references). Declaration emits
      `$target_output(@<unit>:<canonical_pkg>:<target>[#<name>])`.
    - `vmake build -i` aggregates all installable units (`units.<name>.install`,
      default `true`) in one atomic install transaction, silently deduplicating
@@ -114,10 +121,13 @@ around this in two unsustainable ways:
 - Every pipeline stage (`Configure`, `FilterDeps`, `Declare`, `BuildJob`,
   `Install`, `Clean`, `Inspect`, `Workbench`) operates over a slice of
   `BuildUnit`s with a single code path for 1 and N units.
-- `build/vmake-build.json` (v2), `build/vmake-test.json` (v2),
-  `install/manifest.json`, and `vmake inspect --json` (v1) remain unchanged for
-  single-unit configs and gain additive `units[]` and per-item `unit` fields for
-  multi-unit configs.
+- `build/vmake-build.json` (v2), `build/vmake-test.json` (v2) and
+  `vmake inspect --json` (v1) remain unchanged for single-unit configs and gain
+  additive `units[]` and per-target/per-inspection `unit` fields for multi-unit
+  configs. `install/manifest.json` gains a top-level `units[]` and a per-package
+  `units[]` attribution listing every unit that installed a file from that
+  package (sorted); package entries stay one per package and are not duplicated
+  per unit.
 - `build/compile_commands.json` naturally retains multi-unit translation units
   via existing `(file, output)` keying.
 - Existing `BuildSubGraph` fixtures (`test_data/07, 15, 16`) migrate to host

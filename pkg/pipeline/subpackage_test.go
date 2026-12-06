@@ -329,7 +329,7 @@ func TestPreparePackagesNestedNativeMember(t *testing.T) {
 	s.allPkgOptions[memberID] = nil
 	s.containerVersions[containerID] = "1.0.0"
 	s.containerCommits[containerID] = "resolved-commit"
-	s.containerTrees[containerID] = tree
+	s.containerTrees[containerID] = filepath.Join(tree, "src")
 
 	if err := s.preparePackages(&sourceDownloadLog{}); err != nil {
 		t.Fatal(err)
@@ -337,8 +337,8 @@ func TestPreparePackagesNestedNativeMember(t *testing.T) {
 	if got := s.containerCommits[containerID]; got != "resolved-commit" {
 		t.Fatalf("container commit = %q, want resolved-commit", got)
 	}
-	if got := s.containerTrees[containerID]; got != tree {
-		t.Fatalf("container tree = %q, want %q", got, tree)
+	if got := s.containerTrees[containerID]; got != filepath.Join(tree, "src") {
+		t.Fatalf("container tree = %q, want %q", got, filepath.Join(tree, "src"))
 	}
 	dirs := s.pkgDirs[memberID]
 	if dirs == nil || dirs.SourceDir != packageRoot {

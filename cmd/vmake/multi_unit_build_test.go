@@ -50,6 +50,7 @@ func Main(p *api.Package) {
 		ctx.Option("rtos").SetType(api.OptionBool).SetDefault(false)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Warn("declaration-once")
 		t := ctx.Target("sdk").
 			SetKind(api.TargetStatic).
 			AddFiles("sdk.c").
@@ -206,6 +207,9 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 	if code != 0 {
 		t.Fatalf("build --unit boot failed (code=%d): %s\n%s", code, stdout, stderr)
 	}
+	if got := strings.Count(stderr, "declaration-once"); got != 1 {
+		t.Fatalf("OnBuild warning emitted %d times under --unit (want once):\n%s", got, stderr)
+	}
 	if strings.Contains(stdout, "Building unit app") {
 		t.Fatalf("build --unit boot unexpectedly built app:\n%s", stdout)
 	}
@@ -225,6 +229,23 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "--set", "@app:optimization=0", "--set", "assertions=off")
 	if code != 0 {
 		t.Fatalf("build with @unit and broadcast --set failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
+
+	// 5. check-symbols honors --unit: boot has no cross-unit dependents, so the
+	// filtered audit scans one artifact while the unfiltered one scans both.
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "check-symbols", "--unit", "boot")
+	if code != 0 {
+		t.Fatalf("check-symbols --unit boot failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "1 artifacts scanned") {
+		t.Fatalf("check-symbols --unit boot did not restrict the audit to one unit:\n%s", stdout)
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "check-symbols")
+	if code != 0 {
+		t.Fatalf("check-symbols failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "2 artifacts scanned") {
+		t.Fatalf("check-symbols audited the wrong artifact count:\n%s", stdout)
 	}
 }
 
@@ -289,6 +310,109 @@ func Main(p *api.Package) {
 		}
 	})
 
+	t.Run("rejects cross-unit internal package reference", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{"roots":["//a","//b"]}`,
+			"a/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//a/internal/priv")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("a").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"a/internal/priv/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("t").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"b/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		_ = ctx.TargetOutput("@a://a/internal/priv:t")
+		ctx.Target("b").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+		})
+		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
+		if code == 0 || !strings.Contains(stderr, "internal") {
+			t.Fatalf("expected cross-unit internal visibility rejection, code=%d stderr=%s", code, stderr)
+		}
+	})
+
+	t.Run("rejects host package depending on non-host target", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{"roots":["//app","//tools"]}`,
+			"tools/tool/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("gen").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"app/host/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//tools/tool")
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		_ = ctx.TargetOutput("@tools://tools/tool:gen")
+		ctx.Target("host").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"configs/default.json": `{"version":"1","units":{"app":{"root":"//app/host"},"tools":{"root":"//tools/tool"}}}`,
+		})
+		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
+		if code == 0 || !strings.Contains(stderr, "cannot depend on non-host target") {
+			t.Fatalf("expected host directionality rejection, code=%d stderr=%s", code, stderr)
+		}
+	})
+
+	t.Run("rejects cross-unit test target reference", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{"roots":["//a","//b"]}`,
+			"a/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("t").SetKind(api.TargetVoid).SetTest(true)
+	})
+}
+`,
+			"b/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		_ = ctx.TargetOutput("@a://a:t")
+		ctx.Target("b").SetKind(api.TargetVoid)
+	})
+}
+`,
+			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+		})
+		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
+		if code == 0 || !strings.Contains(stderr, "cannot reference test target") {
+			t.Fatalf("expected test-target rejection, code=%d stderr=%s", code, stderr)
+		}
+	})
+
 	t.Run("rejects --unit on single-unit config", func(t *testing.T) {
 		dir := canonicalTempDir(t)
 		state := canonicalTempDir(t)
@@ -305,6 +429,10 @@ func Main(p *api.Package) {
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build", "--unit", "default")
 		if code == 0 || !strings.Contains(stderr, "only valid for multi-unit") {
 			t.Fatalf("expected --unit single-unit rejection, code=%d stderr=%s", code, stderr)
+		}
+		_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "check-symbols", "--unit", "default")
+		if code == 0 || !strings.Contains(stderr, "only valid for multi-unit") {
+			t.Fatalf("expected check-symbols --unit single-unit rejection, code=%d stderr=%s", code, stderr)
 		}
 	})
 }

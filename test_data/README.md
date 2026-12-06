@@ -82,14 +82,12 @@ test_data/
 │   ├── assets/
 │   └── src/
 │
-├── 15_subgraph_siblings/ # 子图兄弟目标（宿主机工具 + 交叉编译库）
-│   ├── build.go
-│   ├── host-tool/
-│   └── lib-cross/
-│
-├── 16_subgraph_cross_tc/ # 子图交叉编译工具链
-│   ├── build.go
-│   └── src/
+├── 15_multi_unit_build/  # 多 unit 构建（boot/app 共享 sdk，跨 unit 产物）
+│   ├── vmake.json
+│   ├── configs/default.json
+│   ├── boot/
+│   ├── app/
+│   └── sdk/
 │
 ├── 18_config_header/     # 配置头文件自动生成
 │   ├── build.go
@@ -175,12 +173,12 @@ test_data/
 - When、Bool 条件判断
 
 ### 07_subbuild_codegen
-子图构建与代码生成，构建宿主工具然后执行生成源文件。
+宿主工具包与代码生成，构建宿主工具然后执行生成源文件。
 
 **验证要点：**
-- BuildSubGraph 子图构建
-- DepOutput 获取依赖输出路径
-- Exec 执行构建产物
+- SetHostPackage 宿主工具包
+- TargetOutput / UseTargetOutput 获取依赖输出路径
+- Run/Exec 执行构建产物
 - ToolchainOption 工具链选项
 
 ### 08_with_package
@@ -240,21 +238,14 @@ Native 仓库依赖，通过 git tag 进行版本管理。
 - 增量编译（mtime 判断）
 - 自动生成头文件
 
-### 15_subgraph_siblings
-子图兄弟目标构建：宿主机代码生成工具 + 交叉编译库。
+### 15_multi_unit_build
+多 unit 构建：boot/app 两个 unit 共享 sdk，app 通过 `@boot:` 引用 boot 产物，按 unit 安装。
 
 **验证要点：**
-- BuildSubGraph 子图构建（宿主工具）
-- DepOutput 获取宿主工具路径并执行
-- 交叉编译与宿主机编译混合
-
-### 16_subgraph_cross_tc
-子图独立交叉编译工具链。
-
-**验证要点：**
-- BuildSubGraph 子图构建
-- 子图使用独立工具链
-- DepBuildDir 获取依赖构建目录
+- `configs/default.json` 的 `units` 拓扑与 `extends`/`install` 字段
+- `@<unit>:<pkg>:<target>` 跨 unit 产物引用与自动 unit DAG
+- 每 unit 独立的构建轴/选项与共享 `Session` 去重
+- `--unit` 选择闭包与多 unit 安装合并
 
 ### 18_config_header
 配置头文件自动生成（GenerateConfigHeader）。

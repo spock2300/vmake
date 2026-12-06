@@ -206,7 +206,9 @@ func TestCMakeRejectsConflictingManagedArguments(t *testing.T) {
 	} {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
 			for _, phase := range []func(...string) ([]string, error){
-				func(args ...string) ([]string, error) { return cmakeConfigureArgsForHost(&p.env, runtime.GOOS, args...) },
+				func(args ...string) ([]string, error) {
+					return cmakeConfigureArgsForHost(&p.env, runtime.GOOS, args...)
+				},
 				func(extra ...string) ([]string, error) { return cmakeBuildPlanArgs(&p.env, extra...) },
 				func(extra ...string) ([]string, error) { return cmakeInstallPlanArgs(&p.env, extra...) },
 			} {

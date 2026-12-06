@@ -30,7 +30,7 @@ func validateMultiUnitConfigStrict(ctx *RuntimeContext) ([]string, error) {
 		issues = append(issues, err.Error())
 	}
 
-	if dryIssues := validateMultiUnitDryRun(plan); len(dryIssues) > 0 {
+	if dryIssues := validateMultiUnitDeclarations(plan); len(dryIssues) > 0 {
 		issues = append(issues, dryIssues...)
 	}
 
@@ -97,14 +97,14 @@ func validateSingleUnitOptionsStrict(u *BuildUnitState) []string {
 	return issues
 }
 
-func validateMultiUnitDryRun(plan *MultiUnitPlan) []string {
+func validateMultiUnitDeclarations(plan *MultiUnitPlan) []string {
 	var issues []string
 	declaredTargets := make(map[string]map[string]map[string]*api.Target, len(plan.Active))
 	unitDeps := make(map[string][]string, len(plan.Active))
 
 	for _, uName := range plan.Active {
 		u := plan.Units[uName]
-		knownTargets, pkgMeta, deps, errs := plan.declareUnitDryRun(u, true)
+		knownTargets, pkgMeta, deps, errs := plan.declareUnitTargets(u, true)
 		for _, err := range errs {
 			issues = append(issues, err.Error())
 		}

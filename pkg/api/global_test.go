@@ -304,9 +304,6 @@ func TestCleanContextPackageDelegation(t *testing.T) {
 	if got := ctx.BuildDir(); got != "/build" {
 		t.Errorf("BuildDir = %q", got)
 	}
-	if got := ctx.SrcDir(); got != "/src/actual" {
-		t.Errorf("SrcDir = %q", got)
-	}
 }
 
 func TestCopyFileRoundTrip(t *testing.T) {

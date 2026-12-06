@@ -46,6 +46,15 @@ type MultiUnitPlan struct {
 	UnitDeps  map[string][]string
 }
 
+// unitError keeps single-unit errors unwrapped so BuildRun's messages stay
+// identical to the former single-unit path.
+func (p *MultiUnitPlan) unitError(unit string, err error) error {
+	if p == nil || !p.MultiUnit {
+		return err
+	}
+	return fmt.Errorf("unit %q: %w", unit, err)
+}
+
 type UnitBuildResult struct {
 	Name             string
 	Install          bool
@@ -128,7 +137,7 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 	for _, uSpec := range resolved.Units {
 		unitCtx := newUnitRuntimeContext(ctx, uSpec)
 		if err := Configure(unitCtx); err != nil {
-			return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+			return nil, plan.unitError(uSpec.Name, err)
 		}
 		plan.Units[uSpec.Name] = &BuildUnitState{
 			Name:    uSpec.Name,
@@ -145,7 +154,7 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 		}
 		for _, uName := range resolved.UnitOrder {
 			if err := Configure(plan.Units[uName].Ctx); err != nil {
-				return nil, fmt.Errorf("unit %q: %w", uName, err)
+				return nil, plan.unitError(uName, err)
 			}
 		}
 	}
@@ -160,7 +169,7 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 			resolveConfig: true,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("unit %q: %w", uName, err)
+			return nil, plan.unitError(uName, err)
 		}
 		u.Prelude = pre
 		u.RC = &runContext{
@@ -184,7 +193,9 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *RuntimeContext {
 	unitResolver := root.Resolver.CloneForUnit()
 	unitGraph := unitResolver.Graph()
-	unitGraph.Roots = append([]string(nil), uSpec.Roots...)
+	if len(uSpec.Roots) > 0 {
+		unitGraph.Roots = append([]string(nil), uSpec.Roots...)
+	}
 	cfg := uSpec.Config.Clone()
 	if cfg == nil {
 		cfg = &config.ConfigFile{Version: config.ConfigVersion, Entries: make(map[string]*config.EntryConfig)}
@@ -267,7 +278,7 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	}
 
 	if len(opts.Units) > 0 {
-		closure, err := plan.computeUnitClosureDryRun(opts.Units)
+		closure, err := plan.computeUnitClosure(opts.Units)
 		if err != nil {
 			return nil, err
 		}
@@ -285,7 +296,7 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	return plan.executeActiveUnits()
 }
 
-func (p *MultiUnitPlan) declareUnitDryRun(u *BuildUnitState, collectAllErrors bool) (targets map[string]map[string]*api.Target, pkgMeta map[string]build.PkgBuildMeta, depUnits []string, errs []error) {
+func (p *MultiUnitPlan) declareUnitTargets(u *BuildUnitState, collectAllErrors bool) (targets map[string]map[string]*api.Target, pkgMeta map[string]build.PkgBuildMeta, depUnits []string, errs []error) {
 	pkgDirs := packageSourceDirs(u.Ctx)
 	targets = make(map[string]map[string]*api.Target)
 	pkgMeta = make(map[string]build.PkgBuildMeta)
@@ -363,7 +374,7 @@ func (p *MultiUnitPlan) declareUnitDryRun(u *BuildUnitState, collectAllErrors bo
 	return targets, pkgMeta, depUnits, errs
 }
 
-func (p *MultiUnitPlan) computeUnitClosureDryRun(selected []string) ([]string, error) {
+func (p *MultiUnitPlan) computeUnitClosure(selected []string) ([]string, error) {
 	visited := make(map[string]bool)
 	visiting := make(map[string]bool)
 	var stack []string
@@ -389,7 +400,7 @@ func (p *MultiUnitPlan) computeUnitClosureDryRun(selected []string) ([]string, e
 			stack = stack[:len(stack)-1]
 		}()
 
-		_, _, refs, errs := p.declareUnitDryRun(u, false)
+		_, _, refs, errs := p.declareUnitTargets(u, false)
 		if len(errs) > 0 {
 			return errs[0]
 		}
@@ -494,18 +505,18 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 			}
 			tools, err := u.RC.toolsForPackage(name)
 			if err != nil {
-				return fmt.Errorf("unit %q: %w", uName, err)
+				return p.unitError(uName, err)
 			}
 			if err := uSrc.setPackageLayout(name, tools); err != nil {
-				return fmt.Errorf("unit %q: %w", uName, err)
+				return p.unitError(uName, err)
 			}
 			if err := uSrc.preparePackageWorkspace(name); err != nil {
-				return fmt.Errorf("unit %q: prepare workspace for %s: %w", uName, name, err)
+				return p.unitError(uName, fmt.Errorf("prepare workspace for %s: %w", name, err))
 			}
 		}
 
 		if err := uSrc.restoreKConfigs(); err != nil {
-			return fmt.Errorf("unit %q: %w", uName, err)
+			return p.unitError(uName, err)
 		}
 		u.Source = uSrc
 	}

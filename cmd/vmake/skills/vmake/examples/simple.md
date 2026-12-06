@@ -74,5 +74,5 @@ ls build/                  # list variants if the glob is ambiguous
 ## See Also
 
 - references/api.md - Target setters and TargetKind constants
-- references/dirs.md - SourceDir vs SrcDir, BuildKey naming
+- references/dirs.md - RecipeDir vs SourceDir, BuildKey naming
 - examples/config-and-conditional.md - Adding build options and conditional dependencies

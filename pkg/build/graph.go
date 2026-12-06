@@ -65,8 +65,7 @@ type GraphAuditOptions struct {
 // error; audit expands package/target edges and collects issues instead.
 type GraphOptions struct {
 	Strict bool
-	Needed map[string]bool
-	Included map[string]bool
+	GraphAuditOptions
 }
 
 type BuildGraph struct {
@@ -229,12 +228,12 @@ func BuildTargetGraph(
 	opts GraphOptions,
 ) (*BuildGraph, error) {
 	if opts.Strict {
-		return NewBuildGraph(targets, pkgMeta)
+		return strictBuildGraph(targets, pkgMeta)
 	}
-	return AuditBuildGraph(targets, pkgMeta, GraphAuditOptions{Needed: opts.Needed, Included: opts.Included}), nil
+	return auditBuildGraph(targets, pkgMeta, opts.GraphAuditOptions), nil
 }
 
-func NewBuildGraph(
+func strictBuildGraph(
 	targets map[string]map[string]*api.Target,
 	pkgMeta map[string]PkgBuildMeta,
 ) (*BuildGraph, error) {
@@ -288,6 +287,13 @@ func NewBuildGraph(
 	return graph, nil
 }
 
+func NewBuildGraph(
+	targets map[string]map[string]*api.Target,
+	pkgMeta map[string]PkgBuildMeta,
+) (*BuildGraph, error) {
+	return BuildTargetGraph(targets, pkgMeta, GraphOptions{Strict: true})
+}
+
 func AuditBuildGraph(
 	targets map[string]map[string]*api.Target,
 	pkgMeta map[string]PkgBuildMeta,
@@ -297,7 +303,15 @@ func AuditBuildGraph(
 	if len(opts) > 0 {
 		opt = opts[0]
 	}
+	graph, _ := BuildTargetGraph(targets, pkgMeta, GraphOptions{GraphAuditOptions: opt})
+	return graph
+}
 
+func auditBuildGraph(
+	targets map[string]map[string]*api.Target,
+	pkgMeta map[string]PkgBuildMeta,
+	opt GraphAuditOptions,
+) *BuildGraph {
 	g := &BuildGraph{
 		Nodes:       make(map[string]*BuildNode),
 		PkgMeta:     pkgMeta,

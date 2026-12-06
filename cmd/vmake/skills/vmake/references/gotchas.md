@@ -85,8 +85,8 @@ p.AddPatches("patches/fix-cross.patch", "patches/disable-avx.patch")
 - `AddPatches(paths ...string)` — append patch files to the list (applied in declaration order)
 - `SetPatches(paths ...string)` — replace the entire patch list
 - `SetSubmodules(true)` — clone git submodules before applying patches
-- **Remote packages**: patches apply in place to the package's single working tree at `.vmake_deps/<repo>/<owner>/src[/<member>]` (a native member carrying its own repository gets its own tree under the member directory). Ordered patch content contributes to the build key; a changed patch set restores the tree to its pinned commit before patches are applied.
-- **Local packages**: ordinary local sources (without `SetGit`) are user-managed and reject `AddPatches`. Local `SetGit` uses the `.vmake_deps/local/<memberDir>/src` working tree exposed through `SrcDir()`; completed patch series are skipped on subsequent builds and re-applied after resetting the managed tree if the patch set changes.
+- **Remote packages**: patches apply in place to the package's materialized working tree at `.vmake_deps/src/<canonical-key>/src` (a native member carrying its own repository gets `.vmake_deps/src/<container>__<memberDir>/src`). Ordered patch content contributes to the build key; a changed patch set restores the tree to its pinned commit before patches are applied.
+- **Local packages**: ordinary local sources (without `SetGit`) are user-managed and reject `AddPatches`. A local `SetGit` package materializes under `.vmake_deps/src/local/<memberDir>/src` and exposes that checkout through `ctx.SourceDir()`; completed patch series are skipped on subsequent builds and re-applied after resetting the managed tree if the patch set changes.
 - Patch files are relative to the directory containing the package's `build.go`.
 
 Use this when wrapping a library that needs compilation fixes (e.g., cross-compilation `CFLAGS` in a Makefile, missing `#include` guards, hardcoded toolchain assumptions). Raw `os.WriteFile` patching (shown above) is better for simple single-line changes; git patches handle multi-file, multi-line modifications reliably.

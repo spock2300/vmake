@@ -40,7 +40,7 @@ Tasks:
 11. `options` - choice options, `CONFIG_*`, `autoconf.h`, `ImportConfig`/`SyncConfigDefines`.
 12. `prebuilt` - `SetPrebuilt`, `CMakeInstallDir`, public headers/links.
 13. `symbols` - visibility, export lists, version scripts, ELF-only policy.
-14. `subgraph` - `BuildSubGraph`, `DepOutput`, `DepBuildDir`.
+14. `hosttool` - `SetHostPackage(true)`, `TargetOutput`/`UseTargetOutput`, `DepOutput`/`DepBuildDir`.
 15. `install` - `OnInstall`/`AddInstalls`, `SetInstall(false)`, `SetInstallDir`, manifest.
 16. `cmake` - `CMakeConfigure/Build/Install`, configure fingerprint, toolchain use.
 17. `firmware` - KConfig presets, `EnsureConfig`, post-link HEX/BIN/Size.

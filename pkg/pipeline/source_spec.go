@@ -246,16 +246,13 @@ func CleanPackage(projectDir, depsDir, name string, all bool) error {
 
 // ReleasePackageSource removes materialized source and state.json for name
 // while keeping per-build outputs and sibling sources.
-func ReleasePackageSource(projectDir, depsDir, cacheDir string, mgr *repo.SourceManager, name string) error {
-	key, err := resolveDiskSourceKey(projectDir, depsDir, name)
+func ReleasePackageSource(projectDir string, store *repo.SourceStore, name string) error {
+	if store == nil {
+		return fmt.Errorf("release %s: source store is required", name)
+	}
+	key, err := resolveDiskSourceKey(projectDir, store.DepDir(), name)
 	if err != nil {
 		return err
-	}
-	var store *repo.SourceStore
-	if mgr != nil {
-		store = repo.NewSourceStoreFromManager(mgr)
-	} else {
-		store = repo.NewSourceStore(depsDir, cacheDir)
 	}
 	return store.Release(key, repo.ReleaseSource)
 }

@@ -36,6 +36,7 @@ type ArtifactInstaller struct {
 
 type InstalledFile struct {
 	Unit        string
+	Units       []string
 	Package     string
 	Target      string
 	Source      string

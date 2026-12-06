@@ -24,12 +24,11 @@ func TestYaegiSymbolsComplete(t *testing.T) {
 	sc := pkg.Scope()
 
 	hostOnly := map[string]bool{
-		"BindBuildRuntime":       true,
-		"SnapshotTarget":         true,
-		"LocalContainerID":       true,
-		"IsLocalPackageID":       true,
-		"LocalRelPath":           true,
-		"CanonicalizePackageRef": true,
+		"SnapshotTarget":          true,
+		"LocalContainerID":        true,
+		"IsLocalPackageID":        true,
+		"LocalRelPath":            true,
+		"CanonicalizePackageRef":  true,
 		"ValidatePackageRef":      true,
 		"ValidateContainerID":     true,
 		"CrossUnitOutputEdge":     true,

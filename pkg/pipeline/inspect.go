@@ -17,32 +17,6 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func existingLocalSrcDir(node *resolver.PackageNode) (string, bool) {
-	if !node.IsLocal() || node.Pkg == nil {
-		return "", false
-	}
-	if len(node.Pkg.GitURLs()) == 0 {
-		return "", false
-	}
-	srcDir := filepath.Join(node.Source.Dir, "src")
-	if info, err := os.Stat(srcDir); err == nil && info.IsDir() {
-		if _, err := os.Stat(filepath.Join(srcDir, ".git")); err == nil {
-			return srcDir, true
-		}
-	}
-	return "", false
-}
-
-func DetectExistingSrcDir(node *resolver.PackageNode) bool {
-	_, ok := existingLocalSrcDir(node)
-	return ok
-}
-
-func hasUnmanagedSourceDir(node *resolver.PackageNode) bool {
-	info, err := os.Lstat(filepath.Join(node.Source.Dir, "src"))
-	return err == nil && info.IsDir()
-}
-
 type Inspection struct {
 	Axes               api.BuildAxes
 	TcName             string
@@ -114,6 +88,7 @@ type InspectOptions struct {
 	// inspection does not execute OnRequire again or observe a different set.
 	FreezeDeps  bool
 	Facts       bool
+	IncludeAll  bool
 	BuildReport string
 	TestReport  string
 	// Overrides echoes the effective --set values in the model.

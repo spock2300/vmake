@@ -27,9 +27,9 @@ import (
 // tree survives across build configurations and is re-created in place when the
 // pinned commit or patch set changes.
 //
-//	<depDir>/<key>/src          working tree (one per package)
-//	<depDir>/<key>/state.json   materialization identity
-//	<depDir>/<key>/out/...      per-build outputs (remote packages)
+//	<depDir>/src/<key>/src          working tree (one per package)
+//	<depDir>/src/<key>/state.json   materialization identity
+//	<depDir>/out/<key>/...          per-build outputs (remote packages)
 //	<cacheDir>/git/<urlhash>.git       shared object cache (one per upstream URL)
 //	<cacheDir>/_locks/tree_*.lock      per-tree materialization locks
 //	<cacheDir>/_locks/cache_*.lock     per-cache-repo locks

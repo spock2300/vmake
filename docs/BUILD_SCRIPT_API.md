@@ -2,6 +2,8 @@
 
 VMake 使用 [yaegi](https://github.com/traefik/yaegi) Go 解释器在运行时直接解释执行 `build.go` 文件，无需编译为插件。支持多文件：一个包目录下可以有多个 `.go` 文件，它们会被合并后一起解释执行。
 
+> **ADR-0007 之后：`*api.Package` 只承载静态 recipe。** `Main(p *api.Package)` / `OnPackage` 中只声明元信息、版本/补丁、静态依赖与生命周期回调；运行期能力（目录、工具链、CMake/Make/Run、生成器、KConfig、linker script、安装）位于各回调的上下文对象上：`OnConfig` → `ctx *ConfigContext`，`OnConfigureDeps` → `ctx *DepConfigContext`，`OnBuild` → `ctx *BuildContext`，`OnInstall` → `ctx *InstallContext`，`OnClean` → `ctx *CleanContext`。`SetBuildFunc(func(p *api.Package) error)` 的 `p` 仍可做静态查询，但真实命令、路径与工具链请使用 `OnBuild` 捕获的 `ctx`。`RecipeDir()` 是 `build.go` 所在目录，`SourceDir()` 是要编译的源码树（`SetGit` 时为物化 checkout），没有 `SrcDir()`/`SrcDirRaw()`/`SetSrcDir()`。
+
 ## 入口函数
 
 ### 项目插件
@@ -50,13 +52,12 @@ func Main(p *api.Package) {
 
 ## Package（主类型）
 
-Package 是插件的主入口类型，包含生命周期方法和元信息设置。
+Package 是插件的主入口类型，只承载静态 recipe：生命周期回调、元信息、版本/补丁与静态查询。运行期状态属于每个调用各自的执行上下文（ADR-0007）。
 
 ```go
 type Package struct {
     PackageMeta
-    ConfigAccessor
-    // ... 内部字段
+    // ... 静态字段
 }
 ```
 
@@ -85,8 +86,6 @@ func (p *Package) SetSubmodules(v bool) *Package
 func (p *Package) SetRepo(repo string) *Package          // 仓库名
 func (p *Package) SetName(name string) *Package          // 包名
 func (p *Package) SetScriptDir(dir string) *Package      // 构建脚本目录
-func (p *Package) SetCfgVals(vals map[string]any) *Package  // 设置配置值
-func (p *Package) SetGenConfigHeader(v bool) *Package    // 启用生成配置头文件
 func (p *Package) SetChipProfile(profile ChipProfile) *Package  // 声明芯片平台 profile
 func (p *Package) ChipProfile() (ChipProfile, bool)
 func (p *Package) IsHostPackage() bool                          // 本包是否在 OnConfig 声明为宿主工具包
@@ -94,7 +93,7 @@ func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂�
 func (p *Package) ScriptModulePackage(modulePath, relPkg string) string // 返回已挂载脚本模块容器内构建包的规范 ID（本地 "//<rel>" 或外部 "<container>/<rel>"）
 ```
 
-本地包也可通过 `SetGit` 选择外部源码。声明 `AddVersion` 映射时，按依赖约束选择版本并在 `.vmake/vmake.lock` 固定版本和提交；锁定版本的浅工作树已存在时可完全离线构建，工作树被删除后只要共享对象缓存仍保留该提交/引用也可从本地缓存重建，仅在缓存未命中或需要重新解析 ref 时才访问上游。`vmake deps update` 重新选择版本。没有版本映射时使用仓库 HEAD。项目目录保留，受管理的 `src` 链接指向项目内该包唯一的工作树（`.vmake_deps/local/<包名>/src`）。浅树只包含所选版本（`git fetch --unshallow` 可补全历史）。若 `src` 已是真实目录，构建会报错并保留该目录，需先由用户移开。
+本地包也可通过 `SetGit` 选择外部源码。声明 `AddVersion` 映射时，按依赖约束选择版本并在 `.vmake/vmake.lock` 固定版本和提交；锁定版本的浅工作树已存在时可完全离线构建，工作树被删除后只要共享对象缓存仍保留该提交/引用也可从本地缓存重建，仅在缓存未命中或需要重新解析 ref 时才访问上游。`vmake deps update` 重新选择版本。没有版本映射时使用仓库 HEAD。源码物化到 `.vmake_deps/src/<canonical-key>/src`（本地 `SetGit` 为 `.vmake_deps/src/local/<key>/src`），由 `ctx.SourceDir()` 直接暴露；VMake 不再在包目录内创建受管理的 `src` 链接。浅树只包含所选版本（`git fetch --unshallow` 可补全历史）。
 
 ### Git Patch
 
@@ -104,50 +103,50 @@ func (p *Package) SetPatches(paths ...string) *Package
 func (p *Package) GetPatches() []string
 ```
 
-Patch 路径相对 `ScriptDir()`（`build.go` 所在目录）。`AddPatches` / `SetPatches` 仅适用于 vmake 托管的 Git 源码树（远程包，以及声明了 `SetGit` 的本地包或原生子包）；普通本地源码（未声明 `SetGit`）、`vmake pkg link` 链接目录和 `0.0.0-path` 本地路径模块均属于用户自管工作区，声明补丁会在写文件前直接拒绝（`user-managed`）。补丁按声明顺序在受管源码物化后、构建前通过 `git apply --3way` 应用，整套补丁完成后在受管树 `state.json` 记录 `patchesApplied` 并在后续构建自动跳过；若补丁集变化，vmake 会先重置受管树到锁定提交再重新应用。
+Patch 路径相对 `RecipeDir()`（`build.go` 所在目录）。`AddPatches` / `SetPatches` 仅适用于 vmake 托管的 Git 源码树（远程包，以及声明了 `SetGit` 的本地包或原生子包）；普通本地源码（未声明 `SetGit`）、`vmake pkg link` 链接目录和 `0.0.0-path` 本地路径模块均属于用户自管工作区，声明补丁会在写文件前直接拒绝（`user-managed`）。补丁按声明顺序在受管源码物化后、构建前通过 `git apply --3way` 应用，整套补丁完成后在受管树 `state.json` 记录 `patchesApplied` 并在后续构建自动跳过；若补丁集变化，vmake 会先重置受管树到锁定提交再重新应用。
 
 ### 包依赖
 
 ```go
 func (p *Package) AddRequires(deps ...any) *Package // 直接在 Main(p) 中声明固定包依赖（支持 string、[]string，无需单独写 OnRequire）
-func (p *Package) Deps() map[string]*InstalledPackage
 ```
 
-### 目录信息与构建目录文件生成
+依赖的运行期查询在 `ctx *BuildContext` 上：`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir`（见 [BuildContext](#buildcontext)）。没有 `Package.Deps()` 映射。
+
+### 目录信息与构建目录文件生成（`ctx *BuildContext`）
 
 ```go
-func (p *Package) SourceDir() string
-func (p *Package) BuildDir() string
-func (p *Package) BuildPath(elem ...string) string
-func (p *Package) WriteBuildFile(relPath string, content any) string
-func (p *Package) GenerateFile(relPath string, fn func() ([]byte, error)) string
-func (p *Package) Generate(fn func() error) *Package
-func (p *Package) InstallDir() string
-func (p *Package) CMakeBuildDir() string
-func (p *Package) CMakeInstallDir() string
-func (p *Package) ScriptDir() string
+func (ctx *BuildContext) RecipeDir() string   // build.go 所在目录
+func (ctx *BuildContext) SourceDir() string   // 要编译的源码树（SetGit 时为物化 checkout）
+func (ctx *BuildContext) BuildDir() string
+func (ctx *BuildContext) BuildPath(elem ...string) string
+func (ctx *BuildContext) WriteBuildFile(relPath string, content any) string
+func (ctx *BuildContext) GenerateFile(relPath string, fn func() ([]byte, error)) string
+func (ctx *BuildContext) Generate(fn func() error) *BuildContext
+func (ctx *BuildContext) InstallDir() string
+func (ctx *BuildContext) CMakeBuildDir() string
+func (ctx *BuildContext) CMakeInstallDir() string
 ```
 
-`BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当源码树尚未物化（`inspect`/`query` 声明阶段）且 `BuildDir()` 为空时，返回内部占位路径，待布局解析时再落到真实构建目录（占位前缀不导出给脚本）。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if p.BuildDir() == "" { return }` 或 `filepath.Rel(p.SourceDir(), p.BuildDir())`。
+`BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当源码树尚未物化（`inspect`/`query` 声明阶段）且 `BuildDir()` 为空时，返回内部占位路径，待布局解析时再落到真实构建目录（占位前缀不导出给脚本）。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if ctx.BuildDir() == "" { return }` 或 `filepath.Rel(ctx.SourceDir(), ctx.BuildDir())`。
 
-`WriteBuildFile`、`GenerateFile` 与 `Generate`（`BuildContext` 上也提供同名方法）用于在 `OnBuild` 中以声明式方式注册构建目录文件生成：
+`WriteBuildFile`、`GenerateFile` 与 `Generate` 用于在 `OnBuild` 中以声明式方式注册构建目录文件生成：
 - 在 `OnBuild` 执行期间调用不会立即触碰磁盘，而是注册生成步骤并立即返回 `ctx.BuildPath(relPath)`，因此 `vmake inspect`、`vmake query` 和 `vmake query targets` 声明目标时不会产生文件副作用。
 - 在真正的 `vmake build` 调度阶段，调度器会在解析/编译该包目标（以及消费其 `PublicIncludes` 或 `ProvidedLinkerScript` 的依赖目标）之前自动执行这些生成步骤；`WriteBuildFile` 与 `GenerateFile` 仅在内容实际变化时覆写文件（保持未变文件的 mtime 并自动使哈希缓存失效）。
 
-### 编译器信息（代理 Toolchain）
+### 编译器信息（代理 Toolchain，`ctx *BuildContext`）
 
 ```go
-func (p *Package) CC() string
-func (p *Package) CXX() string
-func (p *Package) AR() string
-func (p *Package) TargetOS() string
-func (p *Package) TargetTriple() string
-func (p *Package) SetPlatform(platform Platform) *Package
-func (p *Package) Prefix() string
-func (p *Package) CFlags() string
-func (p *Package) CXXFlags() string
-func (p *Package) LDFlags() string
-func (p *Package) Env() map[string]string
+func (ctx *BuildContext) CC() string
+func (ctx *BuildContext) CXX() string
+func (ctx *BuildContext) AR() string
+func (ctx *BuildContext) TargetOS() string
+func (ctx *BuildContext) TargetTriple() string
+func (ctx *BuildContext) Prefix() string
+func (ctx *BuildContext) CFlags() string
+func (ctx *BuildContext) CXXFlags() string
+func (ctx *BuildContext) LDFlags() string
+func (ctx *BuildContext) Env() map[string]string
 ```
 
 `TargetTriple()` 返回本包解析后的 `target_triple`（例如 `arm-none-eabi`），`TargetOS()` 返回本包的目标系统。裸机使用 `none`，`target_os` 为空（或为 `host`）时取运行 vmake 的主机系统。两者按“包级配置值 → 包内声明的非全局 `target_os`/`target_triple` 选项默认值 → 全局配置值/项目全局选项默认值 → 当前芯片 profile → 所选工具链 `toolchain.json` 默认值”的顺序解析（空值落到下一级），因此包级默认值可以覆盖项目全局值，同一个编译器可服务不同目标：
@@ -159,48 +158,51 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 })
 ```
 
-`SetPlatform(api.Platform{OS: ..., Triple: ...})` 直接写入本包平台；常规构建会在 `OnBuild` 回调前按上面的选项解析结果设置平台，因此脚本通常只需读取 `TargetOS()`／`TargetTriple()`。
+`SetPlatform(api.Platform{OS: ..., Triple: ...})` 已随 ADR-0007 删除：平台由上述选项解析结果和芯片 profile 在 `OnBuild` 前绑定，脚本只读取 `ctx.TargetOS()`／`ctx.TargetTriple()`。
 
 `CFlags()`／`CXXFlags()`／`LDFlags()` 返回内置 `host` 工具链的默认选项，交叉工具链下为空；同样的值可用 `DefaultBuildFlags(toolchainName, targetOS)` 取得（返回 `DefaultFlags{CFlags, CxxFlags, LdFlags}`，非 `host` 工具链返回零值）。目标 CPU/ABI 选项由 `build.go` 通过 `AddGlobalCFlags` 等或目标级 `AddCFlags` 提供。
 
-`Prefix()` 原样返回工具链配置的前缀，例如 `arm-none-eabi-`，包含末尾的 `-`，不补充安装目录。拼接工具名时直接使用 `p.Prefix() + "gcc"`，不能再添加 `-`。迁移旧脚本时，应检查 `p.Prefix() + "-gcc"` 和传给外部工具链文件的前缀参数；要求目标三元组的参数使用 `TargetTriple()`。
+`ctx.Prefix()` 原样返回工具链配置的前缀，例如 `arm-none-eabi-`，包含末尾的 `-`，不补充安装目录。拼接工具名时直接使用 `ctx.Prefix() + "gcc"`，不能再添加 `-`。迁移旧脚本时，应检查 `ctx.Prefix() + "-gcc"` 和传给外部工具链文件的前缀参数；要求目标三元组的参数使用 `ctx.TargetTriple()`。
 
-`p.Env()` 返回已解析的工具路径，并把工具链的 `InstallPath/bin` 和绝对路径编译器 `CC`／`CXX` 所在目录前置到 `PATH`。`p.Run`、`p.RunIn`、`p.RunEnv`、`ctx.Exec` 及 CMake／Make 辅助方法也自动传递这个 `PATH`，外部程序启动的子进程会继承它；vmake 不修改进程级环境。`p.RunEnv` 显式提供的 `PATH` 优先，可以替换自动生成的路径。工具链声明安装目录时，`CROSS_COMPILE` 包含该目录下的 `bin` 路径和完整前缀，例如 `/path/to/toolchain/bin/arm-none-eabi-`，同样不能再添加 `-`。`CFLAGS`／`CXXFLAGS`／`LDFLAGS` 来自本包的默认与全局选项。CMake 工程优先使用 `p.CMakeConfigure()`，它会自动传递已解析的工具。仅在 API 无法表达的特殊操作中手动调用 CMake，并使用 `p.Env()["CC"]`、`p.Env()["CXX"]`、`p.Env()["AR"]` 等路径，避免从前缀重建工具名并依赖 PATH。
+`ctx.Env()` 返回已解析的工具路径，并把工具链的 `InstallPath/bin` 和绝对路径编译器 `CC`／`CXX` 所在目录前置到 `PATH`。`ctx.Run`、`ctx.RunIn`、`ctx.RunEnv`、`ctx.Exec` 及 CMake／Make 辅助方法也自动传递这个 `PATH`，外部程序启动的子进程会继承它；vmake 不修改进程级环境。`ctx.RunEnv` 显式提供的 `PATH` 优先，可以替换自动生成的路径。工具链声明安装目录时，`CROSS_COMPILE` 包含该目录下的 `bin` 路径和完整前缀，例如 `/path/to/toolchain/bin/arm-none-eabi-`，同样不能再添加 `-`。`CFLAGS`／`CXXFLAGS`／`LDFLAGS` 来自本包的默认与全局选项。CMake 工程优先使用 `ctx.CMakeConfigure()`，它会自动传递已解析的工具。仅在 API 无法表达的特殊操作中手动调用 CMake，并使用 `ctx.Env()["CC"]`、`ctx.Env()["CXX"]`、`ctx.Env()["AR"]` 等路径，避免从前缀重建工具名并依赖 PATH。
 
-### RTOS 工具访问器
+### RTOS 工具访问器（`ctx *BuildContext`）
 
 ```go
-func (p *Package) ObjCopy() string
-func (p *Package) Size() string
-func (p *Package) ObjDump() string
-func (p *Package) NM() string
+func (ctx *BuildContext) ObjCopy() string
+func (ctx *BuildContext) Size() string
+func (ctx *BuildContext) ObjDump() string
+func (ctx *BuildContext) NM() string
 ```
 
 ### 依赖 Linker Script
 
+声明端在 `OnConfig`（或 `OnBuild`）里调用 `ctx.SetProvidedLinkerScript(path)`；消费端由 target 的 `UseDepLinkerScript`/`UseDependencyLinkerScript` 或依赖链接规则自动获取，不再有 `Package.ProvidedLinkerScript()` 读取方法。
+
 ```go
-func (p *Package) ProvidedLinkerScript() string
+func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext
+func (ctx *BuildContext) SetProvidedLinkerScript(path string) *BuildContext
 ```
 
-### 构建辅助方法
+### 构建辅助方法（`ctx *BuildContext`；`OnClean` 的 `ctx *CleanContext` 仅含 Run/RunIn/RunEnv/Make）
 
 ```go
-func (p *Package) CMakeConfigure(extraArgs ...string)
-func (p *Package) CMakeBuild(args ...string)
-func (p *Package) CMakeInstall(args ...string)
-func (p *Package) SetCMakeBuildDir(dir string) *Package
-func (p *Package) SetCMakeInstallDir(dir string) *Package
-func (p *Package) SetCMakeBuildType(buildType string) *Package
-func (p *Package) Configure(extraArgs ...string) error
-func (p *Package) Make(args ...string) error
-func (p *Package) Run(name string, args ...string)              // 在 BuildDir 运行命令（失败时抛出 BuildScriptError，由执行边界返回）
-func (p *Package) RunIn(dir, name string, args ...string)       // 在指定目录运行命令（失败时抛出 BuildScriptError，由执行边界返回）
-func (p *Package) RunEnv(env map[string]string, name string, args ...string) error
+func (ctx *BuildContext) CMakeConfigure(extraArgs ...string)
+func (ctx *BuildContext) CMakeBuild(args ...string)
+func (ctx *BuildContext) CMakeInstall(args ...string)
+func (ctx *BuildContext) SetCMakeBuildDir(dir string) *BuildContext
+func (ctx *BuildContext) SetCMakeInstallDir(dir string) *BuildContext
+func (ctx *BuildContext) SetCMakeBuildType(buildType string) *BuildContext
+func (ctx *BuildContext) Configure(extraArgs ...string) error
+func (ctx *BuildContext) Make(args ...string) error
+func (ctx *BuildContext) Run(name string, args ...string)              // 在 BuildDir 运行命令（失败时抛出 BuildScriptError，由执行边界返回）
+func (ctx *BuildContext) RunIn(dir, name string, args ...string)       // 在指定目录运行命令（失败时抛出 BuildScriptError，由执行边界返回）
+func (ctx *BuildContext) RunEnv(env map[string]string, name string, args ...string) error
 ```
 
 在 VMake 中构建 CMake 工程时，优先使用 `CMakeConfigure`、`CMakeBuild`、`CMakeInstall`。工具链解析、跨平台路径、构建目录、安装前缀、构建配置和并行规则由 API 管理；build.go 只声明项目选项及专用步骤。仅在 API 无法表达的特殊操作中直接调用 cmake。
 
-三阶段共用 `CMakeBuildDir()`，默认是 `BuildDir()/cmake`。源码默认取 `SrcDir()`。`CMakeInstallDir()` 默认返回远程包的 `InstallDir()`，本地包则使用 `BuildDir()/staging`。通过目录 setter 修改时，相对路径基于 `BuildDir()`，绝对路径保持不变。这些设置不改变 `PkgDirs` 或远程包发布机制；远程包使用自定义安装目录时，需要将产物发布到原有 `InstallDir()` 或显式声明产物。
+三阶段共用 `CMakeBuildDir()`，默认是 `BuildDir()/cmake`。源码默认取 `SourceDir()`。`CMakeInstallDir()` 默认返回远程包的 `InstallDir()`，本地包则使用 `BuildDir()/staging`。通过目录 setter 修改时，相对路径基于 `BuildDir()`，绝对路径保持不变。这些设置不改变 `PkgDirs` 或远程包发布机制；远程包使用自定义安装目录时，需要将产物发布到原有 `InstallDir()` 或显式声明产物。
 
 默认构建配置按 `optimization`/`debug_info` 轴选择 Debug／RelWithDebInfo／Release／MinSizeRel，`SetCMakeBuildType("MinSizeRel")` 等设置对 configure、build、install 均生效。Build、Install 的显式 `--config` 覆盖本次调用的配置。通过 setter 管理构建目录、安装前缀和默认构建类型；原生目录覆盖参数、`--prefix`、`-DCMAKE_INSTALL_PREFIX`、`-DCMAKE_BUILD_TYPE` 会报错并提示对应 setter，其他项目参数继续透传。
 
@@ -208,7 +210,7 @@ func (p *Package) RunEnv(env map[string]string, name string, args ...string) err
 
 `CMakeConfigure` 严格解析已配置的编译器及 binutils，ASM 默认使用已解析的 CC 驱动。注入哪些编译器变量取决于 `CMakeLists.txt` 中 `project(... LANGUAGES ...)` 声明的语言：只注入 C/CXX/ASM 中实际声明的项及其 `*_COMPILER_TARGET`；AR/RANLIB/STRIP/OBJCOPY/NM 始终注入；没有可解析语言列表时保持全部注入。VMake 不将 `Tools.LD` 映射为 `CMAKE_LINKER`，底层链接器由 CMake 根据编译器识别。需要交叉时（`target_triple` 非空或 `target_os` 与宿主不同），`CMAKE_SYSTEM_NAME` 由目标系统决定；裸机使用 `Generic`、`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`，并从宿主查找程序、从目标根查找库和头文件。需要处理器信息时由项目显式传入 `CMAKE_SYSTEM_PROCESSOR`。
 
-`CMakeConfigure` 只在指纹变化或 configure 产物缺失时重新运行 configure，空闲的重复构建不会重放 configure。指纹包含本次 configure 参数（生成器、目标系统、构建类型、解析后的工具与全局 flags）、configure 会读取的环境（`PATH`、`CMAKE_*`、`PKG_CONFIG_PATH`、`SDKROOT` 等，以及 `VMAKE_ENV_EXTRA` 指定的变量；已被 `-D` 显式覆盖的 `CC`/`CXX`/`AR` 与 `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` 不计入）、cmake 可执行文件的内容摘要（同一进程内按 size/mtime 身份复用，避免每个阶段重复读取），以及 `SrcDir()` 下所有 `CMakeLists.txt`／`CMakePresets.json`／`CMakeUserPresets.json`／`*.cmake`／`*.cmake.in` 的内容哈希；扫描跳过 `.git`、`.vmake_deps`、本次构建根（本地包为 `<SourceDir>/build`，远程包为 `out/<memberDir>/<keyDir>`）、`CMakeFiles/` 与 `cmake_install.cmake`；`SrcDir()` 为符号链接时会先解析真实路径再扫描。命中缓存时输出 `cmake configure (cached): <CMakeBuildDir>` 并跳过 configure；命中还要求 configure 产物仍在（`CMakeCache.txt`、`CMakeFiles/` 及已知生成器的 `build.ninja`／`Makefile`），避免手工删掉构建文件后跳过 configure 导致 `cmake --build` 失败。configure 成功后写入 stamp 文件 `<CMakeBuildDir>/.vmake_configure.json`；指纹计算失败视为 miss，单个不可读输入被跳过（其可读性/内容变化会自然导致 miss），绝不让构建因此失败。使用 `file(GLOB)` 的项目在新增文件时不会触发重新 configure，需要改用 `CONFIGURE_DEPENDS` 或在 `CMakeLists.txt` 中显式列出文件。
+`CMakeConfigure` 只在指纹变化或 configure 产物缺失时重新运行 configure，空闲的重复构建不会重放 configure。指纹包含本次 configure 参数（生成器、目标系统、构建类型、解析后的工具与全局 flags）、configure 会读取的环境（`PATH`、`CMAKE_*`、`PKG_CONFIG_PATH`、`SDKROOT` 等，以及 `VMAKE_ENV_EXTRA` 指定的变量；已被 `-D` 显式覆盖的 `CC`/`CXX`/`AR` 与 `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` 不计入）、cmake 可执行文件的内容摘要（同一进程内按 size/mtime 身份复用，避免每个阶段重复读取），以及 `SourceDir()` 下所有 `CMakeLists.txt`／`CMakePresets.json`／`CMakeUserPresets.json`／`*.cmake`／`*.cmake.in` 的内容哈希；扫描跳过 `.git`、`.vmake_deps`、本次构建根（本地包为 `<SourceDir>/build`，远程包为 `out/<memberDir>/<keyDir>`）、`CMakeFiles/` 与 `cmake_install.cmake`；`SourceDir()` 为符号链接时会先解析真实路径再扫描。命中缓存时输出 `cmake configure (cached): <CMakeBuildDir>` 并跳过 configure；命中还要求 configure 产物仍在（`CMakeCache.txt`、`CMakeFiles/` 及已知生成器的 `build.ninja`／`Makefile`），避免手工删掉构建文件后跳过 configure 导致 `cmake --build` 失败。configure 成功后写入 stamp 文件 `<CMakeBuildDir>/.vmake_configure.json`；指纹计算失败视为 miss，单个不可读输入被跳过（其可读性/内容变化会自然导致 miss），绝不让构建因此失败。使用 `file(GLOB)` 的项目在新增文件时不会触发重新 configure，需要改用 `CONFIGURE_DEPENDS` 或在 `CMakeLists.txt` 中显式列出文件。
 
 Windows 主机默认使用 Ninja，尊重显式生成器、`CMAKE_GENERATOR` 环境变量及 configure preset。通过 `CMakeConfigure("--preset", "name")` 使用配置预设；`CMakeBuild` 拒绝 `--preset`，因为 build preset 的 `binaryDir` 会覆盖 API 管理的目录。构建目标和配置分别通过 `--target`、`--config` 选择。API 使用独立 argv 和规范化路径，不提前解析默认 make。`CMakeBuild()` 与 `Make()` 使用本次 `vmake -j N` 的并发上限。参数、环境变量及透传给后端的并发设置只能降低该上限；无限并发、非正数或超过上限均报错。未指定 `-j` 或 `-j0` 时，在构建开始时解析 CPU 数。`CMakeInstall(args...)` 支持 `--component` 等原生安装选项。
 
@@ -219,62 +221,56 @@ Windows 主机默认使用 Ninja，尊重显式生成器、`CMAKE_GENERATOR` 环
 `CMakeConfigure` 自动传递本包的默认符号可见性及 `AddGlobalCFlags`／`AddGlobalCxxFlags`／`AddGlobalLdFlags` 设置的全局 C、CXX 及可执行文件／共享库／模块库链接标志（`CMAKE_EXE_LINKER_FLAGS`、`CMAKE_SHARED_LINKER_FLAGS`、`CMAKE_MODULE_LINKER_FLAGS`）。包级可见性默认值位于全局及显式追加标志之前。显式传入某个 flags 变量会替换该变量的自动值；如需追加项目标志，使用 `Merged*Flags` 保留包级默认值与全局值。ASM flags 由项目显式声明，不自动复制全部 C flags。`AddGlobalLinks` 不参与该自动传递，CMake 工程需自行在 `CMakeLists.txt` 中链接这些库。
 
 ```go
-func (p *Package) CMakeGlobalFlagsArgs() []string
-func (p *Package) MergedCFlags(extra ...string) string
-func (p *Package) MergedCxxFlags(extra ...string) string
-func (p *Package) MergedLdFlags(extra ...string) string
+func (ctx *BuildContext) CMakeGlobalFlagsArgs() []string
+func (ctx *BuildContext) MergedCFlags(extra ...string) string
+func (ctx *BuildContext) MergedCxxFlags(extra ...string) string
+func (ctx *BuildContext) MergedLdFlags(extra ...string) string
 ```
 
 使用示例：
 
 ```go
-p.SetCMakeBuildType("MinSizeRel")
-cflags := p.MergedCFlags("-fno-builtin")
-p.CMakeConfigure(
+ctx.SetCMakeBuildType("MinSizeRel")
+cflags := ctx.MergedCFlags("-fno-builtin")
+ctx.CMakeConfigure(
     "-DBUILD_SHARED_LIBS=OFF",
     "-DCMAKE_C_FLAGS="+cflags,
     "-DCMAKE_ASM_FLAGS="+cflags,
 )
-p.CMakeBuild()
-p.CMakeInstall()
+ctx.CMakeBuild()
+ctx.CMakeInstall()
 ```
 
-`MergedCFlags`／`MergedCxxFlags` 按包级可见性默认值、全局标志、额外标志的顺序返回按空格拼接的字符串，并为含空格、引号或特殊字符的单个参数自动加引号以保留参数边界；`MergedLdFlags` 合并全局链接标志与额外标志并同样保留参数边界。`CMakeGlobalFlagsArgs()` 同样包含本包可见性，保留给特殊的手动 CMake 调用；使用 `CMakeConfigure` 时无需再次传入。`Make`／`Configure` 不注入 CMake 风格的 flags 变量：相关标志经由 `p.Env()` 的 `CFLAGS`／`CXXFLAGS`／`LDFLAGS` 传入；已有使用 `Merged*Flags` 的脚本会获得本包的策略。
+`MergedCFlags`／`MergedCxxFlags` 按包级可见性默认值、全局标志、额外标志的顺序返回按空格拼接的字符串，并为含空格、引号或特殊字符的单个参数自动加引号以保留参数边界；`MergedLdFlags` 合并全局链接标志与额外标志并同样保留参数边界。`CMakeGlobalFlagsArgs()` 同样包含本包可见性，保留给特殊的手动 CMake 调用；使用 `CMakeConfigure` 时无需再次传入。`Make`／`Configure` 不注入 CMake 风格的 flags 变量：相关标志经由 `ctx.Env()` 的 `CFLAGS`／`CXXFLAGS`／`LDFLAGS` 传入；已有使用 `Merged*Flags` 的脚本会获得本包的策略。
 
 ### CMake 脚本迁移
 
 - 原先直接位于 `BuildDir()` 的 CMake cache 和产物迁至 `CMakeBuildDir()`；CMake 安装产物统一通过 `CMakeInstallDir()` 引用。
 - 原生 `-B`、安装前缀及 build-type 覆盖改用 setter；删除通用工具链文件生成、编译器前缀拼接和默认并行参数计算。
-- configure 之后调用 `CMakeBuild()`／`CMakeInstall()`，不再调用 `pkg.Make()` 构建 CMake 工程。
+- configure 之后调用 `CMakeBuild()`／`CMakeInstall()`，不再调用 `ctx.Make()` 构建 CMake 工程。
 - 本地 `SetPrebuilt` 包保持产物与发布位置分离：例如 CMake 生成 `cmake/libfoo.a`、安装到 `staging/lib/libfoo.a`，VMake 的顶层 `libfoo.a` 链接指向安装产物。
 - 迁移后清理旧构建目录再构建。所需 Void 构建回调每次构建执行一次，增量由 Make/CMake 自行判断；不再使用包级 stamp 或“安装目录非空”跳过回调。configure 阶段本身由 `CMakeConfigure` 的指纹缓存判断（见上文），不改变回调每次执行的行为。
 
-### 获取方法
+### 获取方法（静态）
 
 ```go
 func (p *Package) FullName() string                // 完整包名（repo/name 或 name）
-func (p *Package) GetOptions() map[string]*Option
 func (p *Package) GetRequires() *Requires
 func (p *Package) GitURLs() []string
 func (p *Package) Homepage() string
 func (p *Package) Description() string
 func (p *Package) License() string
 func (p *Package) Submodules() bool
-func (p *Package) DefaultVisibilityHidden() bool
-func (p *Package) VisibilityFlags() (cflags, cxxflags []string)
 func (p *Package) Versions() map[string]string
-func (p *Package) GenConfigHeader() bool           // 配置头文件是否启用
-func (p *Package) ImportConfigs() []string
-func (p *Package) TargetOS() string
-func (p *Package) SrcDirRaw() string               // 原始 srcCodeDir，无 SourceDir 回退（SetSrcDir 未调用时返回空串）
+func (p *Package) ChipProfile() (ChipProfile, bool)
+func (p *Package) GetPatches() []string
 ```
+
+运行期查询在上下文上：`ctx.GetOptions()`（`ConfigContext`）、`ctx.GenConfigHeader()`/`ctx.ImportConfigs()`（`BuildContext`）、`ctx.TargetOS()`/`ctx.TargetTriple()`（各执行上下文）。
 
 ### 源码与输出目录
 
-```go
-func (p *Package) SetSrcDir(dir string) *Package    // 设置源码目录（与 SourceDir 不同，当 SetGit 下载源码时使用）
-func (p *Package) SrcDir() string                    // 返回 SetSrcDir 的值；未设置时回退到 SourceDir（构建阶段本地 SetGit 包通常指向 <SourceDir>/src 链接）
-```
+`ctx.RecipeDir()` 是 `build.go` 所在目录，`ctx.SourceDir()` 是要编译的源码树（`SetGit` 时为 `.vmake_deps/src/<canonical-key>/src` 的物化 checkout，否则与 `RecipeDir()` 相同），`ctx.BuildDir()`/`ctx.InstallDir()` 是构建与安装目录。`Package` 上的 `SrcDir()`/`SrcDirRaw()`/`SetSrcDir()` 已随 ADR-0007 删除；迁移时把 `p.SrcDir()` 改为 `ctx.SourceDir()`，把 `p.SourceDir()` 改为 `ctx.RecipeDir()`（如确实需要 build.go 目录）。
 
 ### OnBuild 是纯声明阶段
 
@@ -291,9 +287,9 @@ func (p *Package) SelectVersionMulti(constraints []string) (string, error)  // �
 
 ## ConfigAccessor（条件表达式与值读取）
 
-`ConfigAccessor` 被嵌入到 `Package`、`ConfigContext`、`BuildContext`、`InstallContext`、`CleanContext`、`RequireContext` 中，提供选项值读取和条件表达式。
+`ConfigAccessor` 被嵌入到 `ConfigContext`、`BuildContext`、`InstallContext`、`CleanContext`、`RequireContext`、`DepConfigContext` 中，提供选项值读取和条件表达式。`*Package` 不再嵌入它（ADR-0007）。
 
-脚本上下文（Config/Build/Install/Clean/Require）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。`OnRequire` 的首次发现阶段选项值尚不可用，直接读取（`Bool()` 等）同样 fatal——请使用发现感知的 `ctx.When` / `ctx.WhenNot` / `ctx.WhenAny` / `ctx.If` / `ctx.Select`；`FilterDeps` 阶段的第二次 `OnRequire` 可以读取本包声明的选项、`entries.<pkg>.options` 中的包级值，以及本包声明为全局选项的 `global.options` 配置值。`Package` 内嵌的访问器不启用严格检查。
+脚本上下文（Config/Build/Install/Clean/Require）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。`OnRequire` 的首次发现阶段选项值尚不可用，直接读取（`Bool()` 等）同样 fatal——请使用发现感知的 `ctx.When` / `ctx.WhenNot` / `ctx.WhenAny` / `ctx.If` / `ctx.Select`；`FilterDeps` 阶段的第二次 `OnRequire` 可以读取本包声明的选项、`entries.<pkg>.options` 中的包级值，以及本包声明为全局选项的 `global.options` 配置值。
 
 `OnBuild` 中的值访问器还接受 `<pkg>/<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。包名取最后一个 `/` 之前的部分（支持 `official/zlib` 这类远程 ID），option 取之后的部分；值取 owner 包的解析结果（entry override → 默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。跨包读取只在 `OnBuild`（以及捕获 `BuildContext` 的 `SetBuildFunc` 闭包）中可用，`OnConfig`/`OnRequire`/`OnInstall`/`OnClean` 会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 会被拒绝；跨包读取是只读的。
 
@@ -438,8 +434,7 @@ func (ctx *BuildContext) Int(name string) int
 func (ctx *BuildContext) AddInstalls(src, dest string) *InstallItemHolder
 func (ctx *BuildContext) SetInstallFilter(filter InstallFilterFunc) *InstallItemHolder
 
-// 子构建与依赖路径查询
-func (ctx *BuildContext) BuildSubGraph(pkgName string)
+// 依赖路径查询
 func (ctx *BuildContext) TargetOutput(ref string, name ...string) string
 func (ctx *BuildContext) DepOutput(depRef string) string
 func (ctx *BuildContext) DepBuildDir(depRef string) string
@@ -512,7 +507,6 @@ type CleanContext struct {
 
 func (ctx *CleanContext) SourceDir() string
 func (ctx *CleanContext) BuildDir() string
-func (ctx *CleanContext) SrcDir() string
 func (ctx *CleanContext) PackageName() string
 
 func (ctx *CleanContext) Run(name string, args ...string)             // 在 BuildDir 运行命令（失败时抛出 BuildScriptError，由执行边界返回）
@@ -525,7 +519,7 @@ func (ctx *CleanContext) Make(args ...string) error
 
 ```go
 p.OnClean(func(ctx *api.CleanContext) {
-    ctx.RunIn(ctx.SrcDir(), "make", "clean")
+    ctx.RunIn(ctx.SourceDir(), "make", "clean")
 })
 ```
 
@@ -713,7 +707,7 @@ VMake 2.0 将**模块容器**（git 仓库/分发与版本单元，由 `vmake.js
 
 - **路径即身份、O(1) 懒加载**：本地构建包规范 ID 为 `"//"` 或 `"//<rel/path>"`；native 容器成员规范 ID 为 `<repo>/<module>` 或 `<repo>/<module>/<rel/path>`；registry 包为 `<repo>/<pkg>`（归属容器 `<repo>`）。构建包只在被 `vmake.json` `roots` 或 `AddRequires` 引用时按路径直接加载，不做全目录扫描。
 - **纯 ID `AddRequires` 与 `vmake.json` 约束**：`AddRequires` 只接受纯规范包 ID（不再接受内联版本约束）；外部容器约束声明在 `vmake.json` 的 `modules` 字段，独立上游 `SetGit` 包的约束声明在 `sources` 字段。native 容器不要求根目录必须存在 `build.go`。
-- **容器内 `//` 互引**：native 容器成员内部通过 `"//<rel/path>"` 引用同容器的兄弟构建包（在 `AddRequires`/`AddDeps`/`DepOutput`/`DepBuildDir`/`DepSrcDir`/`BuildSubGraph`/`ImportConfig` 中一致适用）。
+- **容器内 `//` 互引**：native 容器成员内部通过 `"//<rel/path>"` 引用同容器的兄弟构建包（在 `AddRequires`/`AddDeps`/`DepOutput`/`DepBuildDir`/`DepSrcDir`/`TargetOutput`/`UseTargetOutput`/`ImportConfig` 中一致适用）。
 - **版本锁与正交 `SetGit`**：`.vmake/vmake.lock` 采用 schema v2：`containers` 锁定外部容器的版本与 commit，`sources` 锁定所有声明 `SetGit` 的独立上游源码（registry 包、本地 `SetGit` 包、native `SetGit` 成员）。
 
 示例见 `test_data/25_subpackage`（含本地 fixture native 仓）。
@@ -734,9 +728,9 @@ cmd := exec.Command("git", "status")
 覆盖范围：`os.Open/OpenFile/Create/ReadFile/WriteFile/Stat/Lstat/Mkdir/MkdirAll/Remove/RemoveAll/Rename/ReadDir/Getwd/TempDir/CreateTemp`、`filepath.Walk/WalkDir`、`exec.Command`（未显式设置 `Dir` 时）。绝对路径原样通过；`os.Getwd()` 返回 ScriptFS 基准目录。
 
 限制：
-- `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `p.RunIn(dir, ...)` 或绝对路径
-- 未包装的长尾 API 仍按进程 cwd 解析：`OnBuild`/`OnInstall`/`OnClean` 期间是 `SourceDir()`，`OnConfig` 是加载的 build.go 目录，`OnRequire`/`OnPackage`（加载阶段）以及 `SetBuildFunc` 等边界外代码则是 vmake 进程 cwd。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`；请用绝对路径或 `filepath.Join(p.SourceDir(), ...)` 显式锚定
-- 构建产物请继续用 `p.BuildDir()`；外部命令用 `p.Run/p.RunIn`（显式 Dir）
+- `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
+- 未包装的长尾 API 仍按进程 cwd 解析：`OnBuild`/`OnInstall`/`OnClean` 期间是 `SourceDir()`，`OnConfig` 是加载的 build.go 目录，`OnRequire`/`OnPackage`（加载阶段）以及 `SetBuildFunc` 等边界外代码则是 vmake 进程 cwd。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`；请用绝对路径或 `filepath.Join(ctx.SourceDir(), ...)` 显式锚定
+- 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）
 
 ## RequireContext（依赖声明）
 
@@ -1157,13 +1151,13 @@ func BuildAxesKeySignature(axes BuildAxes) string
 
 KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目配置（如 Linux 内核、U-Boot、Busybox）。也可以在 `OnConfig` 里声明配置树，让 `vmake config` 直接渲染并保存 `.config`，不再依赖外部 menuconfig 程序。
 
-### Package KConfig 方法
+### KConfig 入口
+
+KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `OnBuild` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
 
 ```go
-func (p *Package) AddKConfig(name string) *KConfigEntry  // 创建 KConfigEntry（每包仅支持一个，重复调用 fatal）
-func (p *Package) KConfigEntries() []*KConfigEntry
-func (p *Package) SelectedPreset() string          // 返回选中的 preset 名（优先 selectedPreset，其次 defaultPreset）
-func (p *Package) EnsureConfig(srcDir string) bool  // 检查 KConfig 配置（ConfigPath()，默认 ".config"）是否存在且非空，否则执行 make <preset> 并应用 patches（非默认 ConfigPath 时通过 KCONFIG_CONFIG 指向该文件）；返回 true 表示重新生成了配置；需要生成但未选择 preset、make 失败或补丁失败时 fatal（已有非空配置时不需要 preset）
+func (ctx *ConfigContext) KConfig(name string) *KConfigEntry
+func (ctx *BuildContext) EnsureConfig(srcDir string) bool  // 配置缺失/为空时执行 make <preset> 并应用 patches；需要生成但未选 preset、make 或补丁失败时 fatal
 ```
 
 ### ConfigContext KConfig 方法
@@ -1323,9 +1317,9 @@ func Main(p *api.Package) {
         ctx.Target("uboot").
             SetKind(api.TargetVoid).
             SetBuildFunc(func(pkg *api.Package) error {
-                srcDir := pkg.SrcDir()
-                pkg.EnsureConfig(srcDir) // ConfigPath() 配置不存在或为空时执行 make <preset> 并应用 patches
-                return pkg.Make("-C", filepath.ToSlash(srcDir))
+                srcDir := ctx.SourceDir()
+                ctx.EnsureConfig(srcDir) // ConfigPath() 配置不存在或为空时执行 make <preset> 并应用 patches
+                return ctx.Make("-C", filepath.ToSlash(srcDir))
             })
     })
 }

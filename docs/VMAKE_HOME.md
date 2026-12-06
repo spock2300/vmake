@@ -214,7 +214,6 @@ project/
 │   ├── project.json               # 团队共享的 default_config 与项目级依赖 pin（可选，可提交）
 │   ├── vmake.lock                 # 锁文件 v2：containers（模块容器）与 sources（独立上游源码）的版本、commit、来源
 │   ├── local.json                 # 机器本地的当前配置游标 config 与源码 link（不提交）
-│   ├── layout                     # 存储布局版本标记（当前 "5"）
 │   ├── _install/                  # 工程内安装前缀替换期间的瞬态恢复目录（提交或回滚后移除，distclean 清理）
 │   └── _locks/                    # project.lock（工程独占锁）与 install-*.lock（工程内安装前缀锁）
 ├── .vmake_deps/                   # SourceStore 统一管理的第三方源码工作树与远程产物（自动生成，已 gitignore）

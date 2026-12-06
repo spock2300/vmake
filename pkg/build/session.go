@@ -114,26 +114,6 @@ func (s *Session) recordTarget(outcome targetOutcome) {
 	s.outcomes[outcome.FullName] = outcome
 }
 
-func (s *Session) OutcomeByKey(buildKey, fullName string) (TargetResult, ArtifactPlacement, bool) {
-	if s == nil || s.byKey == nil {
-		return TargetResult{}, ArtifactPlacement{}, false
-	}
-	out, ok := s.byKey[sessionTargetKey{buildKey: buildKey, fullName: fullName}]
-	if !ok {
-		return TargetResult{}, ArtifactPlacement{}, false
-	}
-	res := out.Result
-	res.Outputs = append([]string(nil), res.Outputs...)
-	if res.Size != nil {
-		sz := *res.Size
-		res.Size = &sz
-	}
-	pl := out.Placement
-	pl.VoidOutputs = append([]string(nil), pl.VoidOutputs...)
-	pl.PostLinkOutputs = append([]string(nil), pl.PostLinkOutputs...)
-	return res, pl, true
-}
-
 func (s *Session) ResetUnitOutcomes() {
 	if s == nil {
 		return

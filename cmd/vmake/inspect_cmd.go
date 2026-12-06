@@ -63,10 +63,10 @@ type inspectData struct {
 	Root                   string                      `json:"root"`
 	ConfigFile             string                      `json:"configFile"`
 	ConfigSHA256           string                      `json:"configSha256"`
-	Optimization           string                      `json:"optimization,omitempty"`
-	DebugInfo              bool                        `json:"debugInfo,omitempty"`
-	Assertions             bool                        `json:"assertions,omitempty"`
-	Toolchain              string                      `json:"toolchain,omitempty"`
+	Optimization           string                      `json:"optimization"`
+	DebugInfo              bool                        `json:"debugInfo"`
+	Assertions             bool                        `json:"assertions"`
+	Toolchain              string                      `json:"toolchain"`
 	ToolchainInfo          *inspectToolchain           `json:"toolchainInfo,omitempty"`
 	Global                 map[string]any              `json:"global,omitempty"`
 	GlobalOptionDefs       map[string]inspectOptionDef `json:"globalOptionDefs,omitempty"`

@@ -121,7 +121,7 @@ vmake clean
 
 ### Install Manifest
 
-`--install` 在安装前缀生成 `<prefix>/manifest.json`，记录构建元数据和每个包的信息：
+`--install` 在安装前缀生成 `<prefix>/manifest.json`，记录构建元数据和每个包的信息。多 unit 构建额外输出顶层 `units[]`，每个包条目的 `units[]` 列出安装过该包文件的 unit（排序；条目仍按包去重）：
 
 ```json
 {
@@ -216,7 +216,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 6. **verifyLocked / writeLockfile** — 补丁验证通过后，校验（`--locked`）或写入 `.vmake/vmake.lock` v2（分别锁定 `containers` 与 `sources` 的版本与 commit）
 7. **restoreKConfigs** — 从 config.json 恢复 KConfig 配置（详见 KConfig 章节）
 8. **executeOnBuild** — 执行所有 `OnBuild` 回调，生成 `map[string]*Target`
-9. **build.NewBuildGraph** — 构建依赖图，`BuildGraph` 展开包级依赖为 target 级传递闭包，同时强校验双层 DAG（target 级无环 + 合并 `OnRequire`/`AddDeps`/`UseRequires`/`BuildSubGraph` 的包级无环，拦截跨包反向 target 环）与 Go 风格 `internal/` 目录可见性
+9. **build.BuildTargetGraph** — 构建依赖图，`BuildGraph` 展开包级依赖为 target 级传递闭包，同时强校验双层 DAG（target 级无环 + 合并 `OnRequire`/`AddDeps`/`UseRequires` 的包级无环，拦截跨包反向 target 环）与 Go 风格 `internal/` 目录可见性
 10. **build.BuildEnv / BuildJob** — `BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 的瞬时快照
 11. **BuildJob.Run()** → 按 toolchain + platform 分组 → `newScheduler(...)` → `BuildAll()`:
     - `ForEachDefault(includeTests, fn)` 按拓扑顺序构建每个默认 Target
@@ -228,18 +228,18 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 
 VMake 将 Go 工程的模块化与有向无环图（DAG）规则落地到 C/C++ 构建全链路（`pkg/pipeline/depgraph.go`、`internal/toposort`、`internal/pkgvis`、`pkg/build/header_check.go`）：
 
-1. **双层严格 DAG（禁止环形依赖）**：`OnRequire`、`OnBuild`（`AddDeps` / `UseRequires`）与 `BuildSubGraph` 统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
-2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `OnRequire`、`AddDeps`、`BuildSubGraph` 均报错。
+1. **双层严格 DAG（禁止环形依赖）**：`OnRequire`、`OnBuild`（`AddDeps` / `UseRequires`）统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
+2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `OnRequire`、`AddDeps` 均报错。
 3. **包路径自包含与头文件边界（`AddPublicIncludes` + 直接依赖校验）**：禁止跨包 `../` 访问其他包源码/预编译产物/私有目录；编译产生或增量复用的 `.d` 依赖文件（以及未编译冷树上的直接 `#include` 扫描）要求跨包头文件必须来自已声明依赖的 `AddPublicIncludes` 或 `InstallDir/include`，且源文件直接 `#include` 的头文件所属包必须是本 Target 的直接依赖（不蹭传递依赖）。
 
-CLI 子命令（只读 `scriptfs`，不触发编译、不改写 `.gitignore`）：
-- `vmake deps graph [--targets] [--format text|dot|mermaid] [--all] [--json] [--locked] [--offline] [-s ...]` — 输出包级或 Target 级统一依赖图
-- `vmake deps why <pkg|pkg:target> [--all] [--json] [--locked] [--offline] [-s ...]` — 追踪从根包/根 Target 到目标的最短或全部依赖链路及触发边
+CLI 子命令（不触发编译、不改写 `.gitignore`）：
+- `vmake deps graph [--targets] [--format text|dot|mermaid] [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 输出包级或 Target 级统一依赖图；多 unit 配置按 active unit 投影，节点/边带 `@<unit>:` 前缀，JSON 额外输出 `units[]`
+- `vmake deps why <pkg|pkg:target|@<unit>:<pkg|pkg:target>> [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 追踪从根包/根 Target 到目标的最短或全部依赖链路及触发边；多 unit 时按 unit 分段输出
 - `vmake deps check [--json] [--locked] [--offline] [-s ...]` — 静态审计双层 DAG、`internal/` 可见性、悬空依赖、跨包路径越界及头文件边界违规
 
 **BuildContext 方法**（`pkg/api/context.go`）：
 - `Exec(name, args...)` — 构建阶段执行命令；失败中止脚本，由执行边界回收并返回错误
-- `BuildSubGraph(pkgName)` — 在 OnBuild 声明期间同步构建包及其依赖，与主图共享会话状态；不能从正在执行的 target 回调重入
+- `TargetOutput(ref, name...)` — 解析同包、直接依赖或跨 unit（`@<unit>:<pkg>:<target>`）的目标产物；产物路径未知时返回内部符号引用
 - `DepOutput(depRef)` — 获取依赖目标输出文件路径
 - `DepBuildDir(depRef)` — 获取依赖构建目录
 - `DepSrcDir(depRef)` — 获取依赖包的上游源码根（`ctx.SourceDir()`，含 link 树）
@@ -272,7 +272,7 @@ BuildJob
 └── IncludeTests bool
 ```
 
-`BuildJob.Run()` 按 `(toolchain, platform)` 分组调度；所有 scheduler 共享同一份 `BuildEnv` 布局，`BuildJob.Run` 只初始化缺失的容器并复用共享 `Session`。持有 `Session` 的 target 首次成功结束时，`Scheduler.Build` 向共享 `Session` 写入一个 `targetOutcome`（`TargetResult` + `ArtifactPlacement`）；`BuildResult.Targets`/`TargetPlacements` 按完整 target 名读取该记录，只包含成功 target，placement 只暴露非 void target，因此 additional scheduler 与同步 subgraph 不需要再单独合并 placement。BuildSubGraph 复用 `BuildEnv`，只替换过滤后的 graph。
+`BuildJob.Run()` 按 `(toolchain, platform)` 分组调度；所有 scheduler 共享同一份 `BuildEnv` 布局，`BuildJob.Run` 只初始化缺失的容器并复用共享 `Session`。持有 `Session` 的 target 首次成功结束时，`Scheduler.Build` 向共享 `Session` 写入一个 `targetOutcome`（`TargetResult` + `ArtifactPlacement`）；`BuildResult.Targets`/`TargetPlacements` 按完整 target 名读取该记录，只包含成功 target，placement 只暴露非 void target，因此额外 scheduler 与多 unit 构建不需要再单独合并 placement。
 
 源码：`pkg/build/scheduler.go`（及 `scheduler_*.go`）, `pkg/build/graph.go`, `pkg/build/job.go`, `pkg/build/layout.go`, `pkg/build/signature.go`, `pkg/build/session.go`
 
@@ -473,7 +473,7 @@ VMake 使用 `AddDeps` 统一管理所有依赖类型：
 | 通配依赖 | `AddDeps("//lib:*")` 或 `AddDeps("official/zlib:*")` | `:*` 结尾，展开为该包所有 target + 传递依赖 |
 | 整个构建包 | `AddDeps("//lib")` 或 `AddDeps("official/zlib")` | 含 `/`，展开为该包所有 target + 传递依赖 |
 
-VMake 2.0 统一使用规范包路径引用（`//`、`//<path>`、`<repo>/<module>[/<path>]`、`<repo>/<pkg>`），不再支持无前缀短名模糊匹配；在外部原生模块容器 `<repo>/<module>` 内，以 `//` 开头的引用自动锚定到当前容器根（`//sub` → `<repo>/<module>/sub`）。`DepOutput`/`DepBuildDir`/`DepSrcDir`、`BuildSubGraph` 和 `ImportConfig` 使用同一规范解析规则。`AddDeps` 会静默跳过空字符串；其余声明时即 fatal（`ParseDepRef`）的引用包括：含空白、多个 `:`、`:` 前后段为空、非规范包路径形态；target/包不存在或循环依赖在构建图时报错。
+VMake 2.0 统一使用规范包路径引用（`//`、`//<path>`、`<repo>/<module>[/<path>]`、`<repo>/<pkg>`），不再支持无前缀短名模糊匹配；在外部原生模块容器 `<repo>/<module>` 内，以 `//` 开头的引用自动锚定到当前容器根（`//sub` → `<repo>/<module>/sub`）。`DepOutput`/`DepBuildDir`/`DepSrcDir`、`TargetOutput`、`ImportConfig` 使用同一规范解析规则。`AddDeps` 会静默跳过空字符串；其余声明时即 fatal（`ParseDepRef`）的引用包括：含空白、多个 `:`、`:` 前后段为空、非规范包路径形态；target/包不存在或循环依赖在构建图时报错。
 
 ### 解析流程
 
@@ -756,7 +756,7 @@ type KConfigEntry struct {
 
 对象路径包含 target 名称和源路径各自的完整哈希，避免多个 target 编译同一源文件或不同源路径被压平后互相覆盖。编译失败会取消并回收同 target 的其他编译进程，之后才允许继续执行无关 target。
 
-所有 target 按依赖图串行执行。`BuildSubGraph` 在声明阶段同步完成，子图与主图共享 `Session`，同一 target 本会话只执行一次；配置、工具链和已发布路径不能在之后的声明中发生冲突。安装复用本会话声明的目标。
+所有 target 按依赖图串行执行。多 unit 构建共享一个 `Session`，同一 target 本会话只执行一次；配置、工具链和已发布路径不能在之后的声明中发生冲突。安装复用本会话声明的目标。
 
 默认情况下，`TargetVoid` 的 `BuildFunc` 每个构建会话执行一次，由 Make/CMake 自己决定增量工作（`CMakeConfigure` 通过 `<CMakeBuildDir>/.vmake_configure.json` 指纹跳过无变更配置）；若同时显式声明了 `AddInputs` 与 `AddOutputs`，VMake 会在全部输出存在且输入与动作签名均未变化时跳过 `BuildFunc`。
 

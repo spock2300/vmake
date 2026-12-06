@@ -11,22 +11,22 @@ import (
 )
 
 type BuildEnv struct {
-	Layouts           map[string]*PackageLayout
-	Packages          map[string]*api.Package
-	BuildCtxs         map[string]*api.BuildContext
-	PackageSrcDirs    map[string]string
-	PackagePlatforms  map[string]api.Platform
-	VisibilityHidden  map[string]bool
-	LinkerScripts     map[string]string
-	WorkspaceDirs     map[string]string
-	Toolchains        map[string]*toolchain.Toolchain
-	Options           map[string]map[string]any
-	GlobalFlags       [4][]string
-	HostGlobalFlags   [4][]string
-	Session           *Session
-	RootDir           string
-	Jobs              int
-	KeepGoing         bool
+	Layouts          map[string]*PackageLayout
+	Packages         map[string]*api.Package
+	BuildCtxs        map[string]*api.BuildContext
+	PackageSrcDirs   map[string]string
+	PackagePlatforms map[string]api.Platform
+	VisibilityHidden map[string]bool
+	LinkerScripts    map[string]string
+	WorkspaceDirs    map[string]string
+	Toolchains       map[string]*toolchain.Toolchain
+	Options          map[string]map[string]any
+	GlobalFlags      [4][]string
+	HostGlobalFlags  [4][]string
+	Session          *Session
+	RootDir          string
+	Jobs             int
+	KeepGoing        bool
 }
 
 type BuildJob struct {

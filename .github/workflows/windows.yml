@@ -45,7 +45,7 @@ jobs:
         run: go vet ./cmd/vmake/... ./pkg/... ./internal/...
 
       - name: Unit tests
-        run: go test ./cmd/vmake/... ./pkg/... ./internal/... -skip '(?i)subgraph|TestDeclarePackageTargetsDeclarativeWiring'
+        run: go test ./cmd/vmake/... ./pkg/... ./internal/... -skip '(?i)TestDeclarePackageTargetsDeclarativeWiring'
 
       - name: Platform prerequisites
         working-directory: test_data/01_simple_c

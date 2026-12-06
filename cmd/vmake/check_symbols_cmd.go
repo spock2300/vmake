@@ -52,6 +52,8 @@ Requires a successful build first; scans existing build/ outputs.`,
 }
 
 type scanArtifact struct {
+	unit          string
+	insp          *pipeline.Inspection
 	pkgName       string
 	targetName    string
 	sourceDir     string
@@ -59,6 +61,13 @@ type scanArtifact struct {
 	kind          api.TargetKind
 	versionScript string
 	exports       []string
+}
+
+func (a scanArtifact) subject() string {
+	if a.unit != "" {
+		return "@" + a.unit + ":" + a.pkgName + ":" + a.targetName
+	}
+	return a.pkgName + ":" + a.targetName
 }
 
 type finding struct {
@@ -84,29 +93,78 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 		fatalErr(err)
 	}
 	defer session.Close()
-	insp := session.inspection
-	attachInspectionGraphOptions(session.ctx, insp, pipeline.GraphOptions{DeclareTargets: true})
 
-	artifacts := discoverArtifacts(insp)
-	var findings []finding
-	for _, diagnostic := range insp.Diagnostics() {
-		if diagnostic.Code != "VMAKE_W_TARGET_DECLARE" {
-			continue
-		}
-		fatalErr(errors.New(diagnostic.Message))
+	sources, err := app.checkSymbolSources(session)
+	if err != nil {
+		fatalErr(err)
 	}
-	if len(artifacts) == 0 {
-		if len(findings) == 0 {
-			app.println("No built Shared/Binary targets found. Run 'vmake build' first.")
-			return
-		}
-		app.reportFindings(findings, 0)
-		if strict && hasStrictFindings(findings) {
-			exitWithCode(1)
-		}
+
+	artifactCount := 0
+	var findings []finding
+	for _, src := range sources {
+		artifacts := discoverArtifacts(src.inspection, src.unit)
+		artifactCount += len(artifacts)
+		findings = append(findings, scanSymbolArtifacts(artifacts)...)
+	}
+	if artifactCount == 0 {
+		app.println("No built Shared/Binary targets found. Run 'vmake build' first.")
 		return
 	}
 
+	app.reportFindings(findings, artifactCount)
+
+	if strict && hasStrictFindings(findings) {
+		exitWithCode(1)
+	}
+}
+
+type symbolSource struct {
+	unit       string
+	inspection *pipeline.Inspection
+}
+
+func (app *cliApp) checkSymbolSources(session *inspectionSession) ([]symbolSource, error) {
+	units := app.currentCommandSession().units
+	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
+	if !isMulti && len(units) > 0 {
+		return nil, errors.New("--unit is only valid for multi-unit configurations")
+	}
+	if !isMulti {
+		attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{DeclareTargets: true})
+		if err := declarationFailure(session.inspection); err != nil {
+			return nil, err
+		}
+		return []symbolSource{{inspection: session.inspection}}, nil
+	}
+	overrides, err := app.currentBuildOverrides()
+	if err != nil {
+		return nil, err
+	}
+	mu, err := pipeline.InspectMultiUnit(session.ctx, units, overrides, pipeline.InspectOptions{FilterDeps: true, Facts: true}, true)
+	if err != nil {
+		return nil, err
+	}
+	sources := make([]symbolSource, 0, len(mu.Units))
+	for _, u := range mu.Units {
+		if err := declarationFailure(u.Inspection); err != nil {
+			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
+		}
+		sources = append(sources, symbolSource{unit: u.Name, inspection: u.Inspection})
+	}
+	return sources, nil
+}
+
+func declarationFailure(insp *pipeline.Inspection) error {
+	for _, diagnostic := range insp.Diagnostics() {
+		if diagnostic.Code == "VMAKE_W_TARGET_DECLARE" {
+			return errors.New(diagnostic.Message)
+		}
+	}
+	return nil
+}
+
+func scanSymbolArtifacts(artifacts []scanArtifact) []finding {
+	var findings []finding
 	var scanned []scanArtifact
 
 	for i := range artifacts {
@@ -115,7 +173,7 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 			findings = append(findings, finding{
 				category: "missing-artifact",
 				severity: "error",
-				subject:  a.pkgName + ":" + a.targetName,
+				subject:  a.subject(),
 				detail:   fmt.Sprintf("build output not found: %s", a.outputPath),
 			})
 			continue
@@ -125,18 +183,18 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 			if errors.Is(err, errNoDynamicSymbols) || errors.Is(err, errNonELFArtifact) {
 				severity, category = "info", "not-applicable"
 			}
-			findings = append(findings, finding{category: category, severity: severity, subject: a.pkgName + ":" + a.targetName, detail: err.Error()})
+			findings = append(findings, finding{category: category, severity: severity, subject: a.subject(), detail: err.Error()})
 			continue
 		}
-		view, _ := insp.Package(a.pkgName)
+		view, _ := a.insp.Package(a.pkgName)
 		tc := view.Toolchain
 		if tc == nil {
-			findings = append(findings, finding{category: "tool-error", severity: "error", subject: a.pkgName + ":" + a.targetName, detail: "package has no resolved toolchain"})
+			findings = append(findings, finding{category: "tool-error", severity: "error", subject: a.subject(), detail: "package has no resolved toolchain"})
 			continue
 		}
 		nm, err := toolchain.ResolveToolPath(tc.Tools.NM, tc.InstallPath)
 		if err != nil {
-			findings = append(findings, finding{category: "tool-error", severity: "error", subject: a.pkgName + ":" + a.targetName, detail: fmt.Sprintf("resolve nm %q: %v", tc.Tools.NM, err)})
+			findings = append(findings, finding{category: "tool-error", severity: "error", subject: a.subject(), detail: fmt.Sprintf("resolve nm %q: %v", tc.Tools.NM, err)})
 			continue
 		}
 		exports, err := readExports(nm, a.outputPath)
@@ -144,7 +202,7 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 			findings = append(findings, finding{
 				category: "tool-error",
 				severity: "error",
-				subject:  a.pkgName + ":" + a.targetName,
+				subject:  a.subject(),
 				detail:   err.Error(),
 			})
 			continue
@@ -158,15 +216,10 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	findings = append(findings, detectVersionScriptViolations(scanned)...)
 	findings = append(findings, detectNoVersionScript(scanned)...)
 	findings = append(findings, detectDuplicateExports(scanned)...)
-
-	app.reportFindings(findings, len(artifacts))
-
-	if strict && hasStrictFindings(findings) {
-		exitWithCode(1)
-	}
+	return findings
 }
 
-func discoverArtifacts(inspection *pipeline.Inspection) []scanArtifact {
+func discoverArtifacts(inspection *pipeline.Inspection, unit string) []scanArtifact {
 	var out []scanArtifact
 	for _, name := range inspection.Order() {
 		facts, ok := inspection.Facts(name)
@@ -195,6 +248,8 @@ func discoverArtifacts(inspection *pipeline.Inspection) []scanArtifact {
 				outputPath = fact.OutputPath
 			}
 			out = append(out, scanArtifact{
+				unit:          unit,
+				insp:          inspection,
 				pkgName:       name,
 				targetName:    target.Name(),
 				sourceDir:     sourceDir,
@@ -205,6 +260,9 @@ func discoverArtifacts(inspection *pipeline.Inspection) []scanArtifact {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].unit != out[j].unit {
+			return out[i].unit < out[j].unit
+		}
 		if out[i].pkgName != out[j].pkgName {
 			return out[i].pkgName < out[j].pkgName
 		}
@@ -305,7 +363,7 @@ func detectMangledLeaks(artifacts []scanArtifact) []finding {
 				findings = append(findings, finding{
 					category: "mangled-leak",
 					severity: "warn",
-					subject:  a.pkgName + ":" + a.targetName,
+					subject:  a.subject(),
 					symbol:   sym,
 					detail:   "C++ mangled symbol detected (missing visibility=hidden or version-script?)",
 				})
@@ -325,7 +383,7 @@ func detectReservedPrefixes(artifacts []scanArtifact) []finding {
 					findings = append(findings, finding{
 						category: "reserved-prefix",
 						severity: "warn",
-						subject:  a.pkgName + ":" + a.targetName,
+						subject:  a.subject(),
 						symbol:   sym,
 						detail:   fmt.Sprintf("reserved/internal prefix %q (likely runtime leak)", pfx),
 					})
@@ -383,7 +441,7 @@ func detectVersionScriptViolations(artifacts []scanArtifact) []finding {
 			findings = append(findings, finding{
 				category: "version-script-violation",
 				severity: "warn",
-				subject:  a.pkgName + ":" + a.targetName,
+				subject:  a.subject(),
 				detail:   fmt.Sprintf("could not parse %s: %v", a.versionScript, err),
 			})
 			continue
@@ -396,7 +454,7 @@ func detectVersionScriptViolations(artifacts []scanArtifact) []finding {
 				findings = append(findings, finding{
 					category: "version-script-violation",
 					severity: "warn",
-					subject:  a.pkgName + ":" + a.targetName,
+					subject:  a.subject(),
 					symbol:   sym,
 					detail:   fmt.Sprintf("exported but not in %s global section", a.versionScript),
 				})
@@ -414,7 +472,7 @@ func detectNoVersionScript(artifacts []scanArtifact) []finding {
 			findings = append(findings, finding{
 				category: "no-version-script",
 				severity: "info",
-				subject:  a.pkgName + ":" + a.targetName,
+				subject:  a.subject(),
 				detail:   "TargetShared without version-script; consider adding one to restrict exports",
 			})
 		}
@@ -427,7 +485,7 @@ func detectDuplicateExports(artifacts []scanArtifact) []finding {
 	for i := range artifacts {
 		a := &artifacts[i]
 		for _, sym := range a.exports {
-			owners[sym] = append(owners[sym], a.pkgName+":"+a.targetName)
+			owners[sym] = append(owners[sym], a.subject())
 		}
 	}
 	var findings []finding

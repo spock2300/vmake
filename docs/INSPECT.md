@@ -147,11 +147,11 @@ instead of writing files or running commands.
 
 A needed package whose expected source tree is missing or empty gets one
 warning. Inspect checks the tree without running git, touching the network,
-creating `<package>/src` links, or writing `.vmake_deps`; a missing tree never
+creating `src` links, or writing `.vmake_deps`; a missing tree never
 fails the model. Expected paths:
 
-- local `SetGit` packages: `<package>/src`,
-- remote packages: `<root>/.vmake_deps/<repo>/<owner>/src[/<member>]`,
+- local `SetGit` packages: `<root>/.vmake_deps/src/local/<key>/src`,
+- remote packages: `<root>/.vmake_deps/src/<canonical-key>/src`,
 - plain local packages: the package directory.
 
 ```json
@@ -197,11 +197,12 @@ dependency tree labels those same packages by their primary target.
 | `globalOptionDefs` | object? | Declared global options keyed by option name, each `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global` |
 | `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | array? | Global `AddGlobal*` declarations from needed packages in package resolution then declaration order; duplicates preserved (see [Global flags](#global-flags)) |
 | `globalDefines` | array? | Auto-exported global-option macros as `NAME=value`, sorted, without the `-D` prefix (see [Global flags](#global-flags)) |
-| `overrides` | object | Coerced `--set` values keyed `[package:]option`; omitted when no override was given |
+| `overrides` | object | Coerced `--set` values keyed `[@unit:][package:]option`; omitted when no override was given |
 | `roots` | array | `root`/`roots` from the active configuration when set, else `vmake.json` `roots` (or `dev_roots` when building locally without `roots`, or `["//"]` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
 | `containers` | array? | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` (omitted when empty) |
-| `packages` | array | One entry per resolved package, sorted by name (each entry carries `container` identifying its owning container) |
-| `graph` | array | Package dependency edges `{from, to}`, sorted by `from` then `to` (merges `OnRequire`, target `AddDeps`/`UseRequires`, and `BuildSubGraph` edges; `--no-targets` reports `OnRequire` edges only). Each edge also carries optional `kinds` (`require`, `subgraph`, `target`) and `via` (the declaring call sites), the same attribution `vmake deps graph --json` reports |
+| `packages` | array | One entry per resolved package, sorted by name (each entry carries `container` identifying its owning container); omitted for multi-unit configs, where each unit carries its own `packages` |
+| `units` | array? | Multi-unit configs only: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, packages, graph}` entries. Omitted for single-unit configs |
+| `graph` | array | Package dependency edges `{from, to}`, sorted by `from` then `to` (merges `OnRequire` and target `AddDeps`/`UseRequires` edges; `--no-targets` reports `OnRequire` edges only). Each edge also carries optional `kinds` (`require`, `target`) and `via` (the declaring call sites), the same attribution `vmake deps graph --json` reports |
 | `compileDatabase` | string | `<root>/build/compile_commands.json` (the expected path, even before a build) |
 | `compileDatabasePresent` | bool | Whether `<root>/build/compile_commands.json` currently exists; presence only, not freshness |
 | `buildReport` | string | `<root>/build/vmake-build.json` (see `docs/BUILD_RESULT.md`) |
@@ -257,7 +258,7 @@ of these files.
 | `path` | string? | Local packages: source directory relative to `root` (slash-separated) |
 | `sourceDir` | string? | Absolute source directory; a linked package reports its local working tree |
 | `packageDir` | string? | Absolute package root directory (`SourceDir()`; for local/native packages the directory containing `build.go`, for registry packages `<deps>/<repo>/<pkg>/src`) |
-| `srcDir` | string? | Absolute active source tree (`SrcDir()`), including `SetGit` worktrees and linked trees |
+| `srcDir` | string? | Absolute active source tree (`ctx.SourceDir()`), including `SetGit` worktrees and linked trees |
 | `sourcePresent` | bool | Whether the expected source tree exists and is non-empty (see `VMAKE_W_SOURCE_MISSING`) |
 | `linked` | bool? | Present and true when `vmake pkg link` supplies the package source |
 | `linkPath` | string? | Absolute linked source path when `linked` is true |
@@ -270,7 +271,7 @@ of these files.
 | `platform` | object | Per-package resolved target platform `{targetOs, targetTriple}`; both keys are always present and `targetOs` is the host OS when no target OS is configured |
 | `options` | object? | Declared options of this package with effective values (global declarations included); omitted when none |
 | `optionDefs` | object? | Declared package options keyed by option name with `{type, default?, description?, values?, group?, internal?, advanced?}`; omitted when none |
-| `deps` | array | Package dependency names, sorted (includes cross-package target and `BuildSubGraph` edges unless `--no-targets` is set); always present |
+| `deps` | array | Package dependency names, sorted (includes cross-package target edges unless `--no-targets` is set); always present |
 | `targets` | array? | Declared targets; present only for needed packages and omitted when the package declares none, its source tree is missing, or inspect runs with `--no-targets` |
 
 ## `targets` entries
@@ -347,7 +348,7 @@ failure; stdout contains one JSON document in every row.
 
 `inspect` acquires the project lock and performs dependency resolution like
 `query`. The missing-source check only reads directories: it does not run git,
-touch the network, create `<package>/src` links, or write `.vmake_deps`.
+touch the network, create `src` symlinks, or write `.vmake_deps`.
 Resolution of native remote packages still follows its normal rules and may
 materialize that package's tree, except packages linked through
 `.vmake/local.json`: those are read from the linked working tree without

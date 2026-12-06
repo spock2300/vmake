@@ -57,14 +57,16 @@
 ## DD-4: target 串行，外部回调交由原生工具增量
 
 - 状态: accepted
-- 决策: 所有 target 按依赖拓扑串行执行，只有当前 target 内部的源文件编译并行。Make/CMake helper 使用同一个 jobs 上限。同步 BuildSubGraph 共享会话、执行记录和预算；已完成的 target 不重复执行。
+- 决策: 所有 target 按依赖拓扑串行执行，只有当前 target 内部的源文件编译并行。Make/CMake helper 使用同一个 jobs 上限。多 unit 构建共享 `build.Session`、执行记录和预算；已完成的 target 不重复执行。
 - 决策: Void 构建回调每次构建调用一次，不使用安装目录或包级 stamp 判断是否跳过。Make/CMake 继续负责自身增量，任意自定义生成和打包可能重复执行。
 - 理由: 保持脚本 API 简洁，不新增通用动作、输入输出声明和跨运行回调缓存协议。安装复用已有声明，不重跑 OnBuild。
 
 ## DD-5: 单工作树与按需浅克隆
 
+> 工作树路径已由 [ADR-0008](adr/0008-orthogonal-recipe-and-source-store.md) 取代：统一为 `.vmake_deps/src/<canonical-key>/src`，不再创建 `<pkgDir>/src` 链接。
+
 - 状态: accepted（v4；"每包一棵工作树"保留，跨工程共享镜像部分由 DD-6 取代）
-- 决策: 不再维护共享 bare 镜像。每个包在项目内只物化一棵工作树：远程包 `<project>/.vmake_deps/<repo>/<owner>/src[/<member>]`，本地 SetGit 包 `.vmake_deps/local/<memberDir>/src` 并由 `<pkgDir>/src` 链接。未复用锁定工作树时，native 包版本发现用一次 `git ls-remote`（只传 ref 列表，不传对象），物化时按 depth=1 检出所选 ref（v5 起对象优先来自 DD-6 的共享缓存；ref 解析与未命中仍访问上游）：tag 用 `refs/tags/<tag>` 命名空间（annotated tag 取 peeled commit），branch 存到 `refs/remotes/origin/<name>`，只有 commit 时按 SHA 抓取（服务端不支持时回退全量 clone）。子模块同样 `--depth 1`。本地 SetGit 包也走同一条 fetch 路径；普通本地包直接使用其源码目录。
+- 决策: 不再维护共享 bare 镜像。每个包在项目内只物化一棵工作树：统一位于 `<project>/.vmake_deps/src/<canonical-key>/src`（ADR-0008），`ctx.SourceDir()` 直接指向它，不再有 `<pkgDir>/src` 链接。未复用锁定工作树时，native 包版本发现用一次 `git ls-remote`（只传 ref 列表，不传对象），物化时按 depth=1 检出所选 ref（v5 起对象优先来自 DD-6 的共享缓存；ref 解析与未命中仍访问上游）：tag 用 `refs/tags/<tag>` 命名空间（annotated tag 取 peeled commit），branch 存到 `refs/remotes/origin/<name>`，只有 commit 时按 SHA 抓取（服务端不支持时回退全量 clone）。子模块同样 `--depth 1`。本地 SetGit 包也走同一条 fetch 路径；普通本地包直接使用其源码目录。
 - 决策: 目标 commit 已检出且上游 URL 未变时就地恢复（`checkout --force --detach` + `clean -fdx`），已锁定 commit 的补丁集变化不重新抓取对象；不同 commit 或上游 URL 变化时整树重建。树身份包含共享同一棵树的 native 子包（无独立仓库且本次 needed）的补丁集，其中任一补丁变化都会重置该树，避免在已打补丁的 checkout 上叠加。补丁、Kconfig `.config` 与脚本内源码改动都作用在这一棵树上。会解析工程或写工程状态的命令持有独占工程锁（解析阶段可能物化源码树/链接），同一工程的命令串行执行；每棵树另有 `tree_<hash>.lock` 串行物化。
 - 理由: 完整镜像的首次构建要下载整库历史（FreeRTOS-Kernel 等仓库在大陆网络下极慢甚至超时）；`ls-remote` + depth=1 只下载所选版本的快照。当时放弃了跨工程共享镜像：跨工程共享由 DD-6（v5）以内容寻址对象缓存恢复，工作树仍按 depth=1 从该缓存本地 checkout；离线能力不再仅限已有工作树。旧 `cache/mirrors`、`cache/v2`、`vmake_deps` 在布局升级时整体删除，不提供兼容迁移。
 
@@ -90,9 +92,11 @@
 
 ## DD-8: 本地源码 link 是完全本地覆盖
 
+> 路径已由 [ADR-0008](adr/0008-orthogonal-recipe-and-source-store.md) 取代：link 目标直接成为 `InPlace` 源，输出在 `.vmake_deps/out/<canonical-key>/`，不再有 `third_party/` 布局或 `src` 链接。
+
 - 状态: accepted
 - 背景: native/registry 包通常从 lock 物化到 `.vmake_deps`，开发 SDK 时无法直接编译本地工作树。
-- 决策: `vmake pkg link <repo/name> <path>` 把包源码指向本地 git 工作树，记录在机器本地的 `.vmake/local.json`。link 时删除该包已有的 `.vmake_deps/<repo>/<owner>/src` 和 `state.json`，保留 `out/` 与 own-Git 子包的 `third_party/`；link 期间该包不参与版本解析：不读 pin/lock 版本、不查 tag、不校验 `AddRequires` 约束；版本标识为 `0.0.0-local`，commit 为 link 树 HEAD。native link 的 build.go 与子包来自 link 树；registry link 仍使用 registry wrapper build.go，只替换上游源码。构建/安装输出仍写在 `.vmake_deps/<repo>/<owner>/out/...`。lock 旧条目保留但不读取/不重写，`deps` 写操作跳过 link 包；unlink 后下一次构建重新物化。
+- 决策: `vmake pkg link <repo/name> <path>` 把包源码指向本地 git 工作树，记录在机器本地的 `.vmake/local.json`。link 时删除该包已有的 `.vmake_deps/src/<canonical-key>/{src,state.json}`，保留 `.vmake_deps/out/` 与同级其他源码树；link 期间该包不参与版本解析：不读 pin/lock 版本、不查 tag、不校验 `AddRequires` 约束；版本标识为 `0.0.0-local`，commit 为 link 树 HEAD。native link 的 build.go 与子包来自 link 树；registry link 仍使用 registry wrapper build.go，只替换上游源码。构建/安装输出仍写在 `.vmake_deps/out/<canonical-key>/<keyDir>/...`。lock 旧条目保留但不读取/不重写，`deps` 写操作跳过 link 包；unlink 后下一次构建重新物化。
 - 限制: link 包声明的 patch 被拒绝（native own-Git 子包的第三方 patch 除外）；link 包声明的 KConfig 被拒绝；link 树的 build hooks 仍会执行并可能修改该工作树；`.vmake_deps` 到 tree root 的 symlink 被拒绝，避免清理/checkout 跟随到用户仓库。
 - 理由: 开发期需要“改源码立即构建”，而发布期需要可复现的 tag+lock；把两者分开，避免为了调试制造临时 tag 或直接改动物化树。
 
@@ -308,7 +312,7 @@
 
 ## DD-34: 1.x 内脚本 API 与 CLI 只增不改
 
-- 状态: accepted；删除 `mode` 的那次变更（DD-42）是采用者显式授权的例外，规则本身继续有效（2.0 架构切换见 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)）
+- 状态: accepted；删除 `mode` 的那次变更（DD-42）与上下文 API 重置（DD-44，ADR-0007/ADR-0009）是采用者显式授权的例外，规则本身继续有效（2.0 架构切换见 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)）
 - 背景: 一次 API 重塑（`fd7aa64`）删除了 `SetConfigFiles`，并把 `AddGlobalCFlags`/`AddGlobalCxxFlags` 从 `...string` 改为 `...any`。真实固件工程 hk-mcu-sdk（`4e7862a`）没有改动任何脚本，升级后依次在 py32f539 报 `undefined selector: SetConfigFiles`、在 lvgl 报 `reflect: CallSlice using []string as type []interface {}`，lwip 还有同类的旧展开。三次失败信息都指向库内部，而不是"这个 API 已删除/已改签名"。
 - 决策: 1.x 内脚本 API 与 CLI 只增不改：不删除、不改现有语义；需要变更时先新增，旧的保留并标注弃用；移除只发生在 2.0。这是内部规则，公开兼容承诺等第一个外部采用者出现后再升格（见 `docs/GOALS.md`）。
 - 理由: 采用者的构建脚本会比二进制活得久；没有弃用期的修改会把"一次成功"的失败归因变成噪声——操作者会先去修错误的层。内部约束的成本接近零：脚本面已是显式 allowlist，并由测试锁死。
@@ -433,6 +437,25 @@
 - 不改: 退出码（0/1/2/130/143）、`--help`/补全文本、命令与标志的既有语义、`pkg/log` 与 `internal/exec` 的默认目标（未绑定时仍跟随 `os.Stdout`/`os.Stderr`，因此重定向 `os.Stdout` 的既有测试照旧有效）。
 - 验证: `CGO_ENABLED=0 go build/vet/test ./cmd/vmake/... ./pkg/... ./internal/...` 全绿（含 `TestSkill*`、中断与多单元测试）；`TestRunIsRepeatableInOneProcess`、`TestEachInvocationBuildsItsOwnTree`、`TestCommandReferenceStableAcrossInvocations`、`TestUsageValidatorNotStacked`、`TestExecuteReturnsFatalExitCodeAsError` 钉住新契约；`test_data/_snapshot` 的 `01_simple_c` 在本机因 gcc 产物内嵌路径而记录漂移，未改动的 `8ae9521` 检出在同一路径下给出同一哈希，确认与本次重构无关。
 - 涉及代码: `cmd/vmake/app.go`（新增）, `cmd/vmake/{root,tree_test,cli_test}.go`, `cmd/vmake` 下全部命令文件, `internal/exec/exec.go`, `pkg/log/log.go`, `AGENTS.md`, `docs/ARCHITECTURE.md`。
+
+## DD-44: 上下文 API 重置（ADR-0007/ADR-0009 的 1.x 破坏性例外）
+
+- 状态: accepted（采用者显式授权的破坏性变更，直接落地，不保留 `*Package` 运行期兼容壳）
+- 背景: [ADR-0007](adr/0007-immutable-package-def-and-context-methods.md) 把 `*api.Package` 收敛为不可变 recipe，运行期方法（目录、工具链、CMake/Make/Run、生成器、KConfig、linker script）迁到 `BuildContext`/`InstallContext`/`CleanContext`/`ConfigContext`/`DepConfigContext`；[ADR-0009](adr/0009-pure-declarative-onbuild.md) 同时移除 `DryRun`/`SetDryRun`、`BuildDirToken`/`TargetOutputTokenPrefix` 导出与 `MergeImportedOptions`。这删除了 57 个 `*Package` 方法与 3 个包级脚本符号，违反 DD-34 的 1.x 只增不改规则。
+- 决策: 把本次重置记为 DD-34 的第二个显式例外。授权来自仓库自有的真实采用者（`hl-demo`、`hl-mcu-sdk-clean`）与本次变更同步迁移；外部采用者仍停留在 1.1.x。旧方法与包级符号不保留弃用壳，因为运行期状态已不在 `Package` 上，兼容壳只能靠把状态重新挂回 recipe，等于撤销 ADR-0007。
+- 授权证据: `hl-demo`（`7baf493` 已迁移到 context API，SDK 以 link 方式接入）在本机用 `vmake inspect`、`vmake config check`、`vmake deps check` 验证通过；`hl-mcu-sdk-clean` 由 merge commit 记录同步迁移。
+- 限制: 这不是公开兼容承诺；2.0 之前若出现新的外部采用者，需要先提供迁移说明或重新评估。
+- 验证: `TestYaegiSymbolsComplete`、`TestScriptMethodManifestMatchesVisibleSurface`、`TestScriptTypesDoNotPromoteExportedFields` 钉住新的脚本面；`TestSkill*`/`factcheck-*` 与 ADR-0007 迁移文档同步。
+- 涉及代码: `pkg/api/{package,context,runtime_env,bind,script_methods,yaegi_symbols}.go`, `docs/adr/0007-...`, `docs/adr/0009-...`, `AGENTS.md`, `docs/GOALS.md`, `cmd/vmake/skills/vmake/references/api.md`, `docs/BUILD_SCRIPT_API.md`。
+
+## DD-45: 多 unit 的 `deps graph` / `deps why` 投影
+
+- 状态: accepted
+- 背景: `deps graph` 与 `deps why` 只消费 leaf 配置；在多 unit 工程（hl-demo 的 OTA 配置）上会用空 unit 的选项声明目标，产生 `target-app requires ... ota_test=true` 之类误导 warning，`deps why` 也只给出根节点。
+- 决策: 多 unit 配置下两条命令改走 `pipeline.InspectMultiUnit`，按 active unit 闭包（可用 `--unit` 选择）聚合；包/目标/边统一加 `@<unit>:` 前缀，JSON envelope 增加 `units[]`，`deps why` 支持 `@<unit>:<pkg|pkg:target>` 查询并按单元分段输出。single-unit 输出保持原样。
+- 理由: 与 `inspect`/`query`/`check-symbols` 已有的 `@unit:` 词法一致；leaf 配置不能代表任何 unit 的拓扑，继续使用等于输出错误答案。
+- 验证: `TestDepsGraphMultiUnit`、`TestDepsWhyMultiUnit`、`TestDepsGraphRejectsUnitOnSingleUnitConfig`；hl-demo `configs/test/ota-test.json` 上 `deps graph` 无 leaf warning、`deps why` 显示 `@app:`/`@bootloader:` 分段。
+- 涉及代码: `cmd/vmake/deps_graph_cmd.go`, `cmd/vmake/deps_graph_units.go`, `pkg/pipeline/inspect_multi_unit.go`.
 
 ## 已知限制 / 待议
 

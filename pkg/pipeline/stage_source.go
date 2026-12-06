@@ -165,7 +165,7 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 		return fmt.Errorf("failed to download %s: %w", id, err)
 	}
 	s.containerCommits[id] = res.Commit
-	s.containerTrees[id] = res.Root
+	s.containerTrees[id] = res.Dir
 	s.containerVersions[id] = version
 	vlog.Verbose("  %s@%s -> %s", id, version, res.Dir)
 	return nil

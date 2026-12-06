@@ -17,7 +17,7 @@ This produced:
 
 1. **Model every package orthogonally with `RecipeDir ⊥ SourceSpec`**:
    - `RecipeDir` is the directory containing `build.go`.
-   - `SourceSpec` has only two kinds:
+   - `SourceSpec` has exactly two kinds, carried by one struct with a `Kind` discriminator (fields that do not apply to the selected kind are ignored):
      - `InPlace{Dir}`: plain local packages, local-path containers, and any `vmake pkg link` target.
      - `Git{Key, URLs, Version, Ref, Commit, PatchHash, Submodules, Refresh, ResolveOnly, Offline}`: any external container or `SetGit` independent upstream source.
 

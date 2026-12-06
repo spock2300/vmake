@@ -225,8 +225,8 @@ After unlink, the next build uses the existing lock entry when present.`,
 			local.Links[name] = abs
 			fatalErr(config.SaveLocal(projectDir, local))
 
-			sourceMgr := repo.NewSourceManager(getDepsDir(), getCacheDir()).WithSession(app.commandStorageLocks())
-			if err := pipeline.ReleasePackageSource(projectDir, getDepsDir(), getCacheDir(), sourceMgr, name); err != nil {
+			sourceStore := repo.NewSourceStoreFromManager(repo.NewSourceManager(getDepsDir(), getCacheDir()).WithSession(app.commandStorageLocks()))
+			if err := pipeline.ReleasePackageSource(projectDir, sourceStore, name); err != nil {
 				fatalErr(fmt.Errorf("link saved for %s, but removing materialized source failed: %w", name, err))
 			}
 			app.printf("Linked %s -> %s\n", name, abs)

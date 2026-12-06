@@ -205,26 +205,26 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		workbench.BaseConfig = resolved.Leaf.Clone()
 		workbench.Description = resolved.Leaf.Description
 		workbench.Units = make([]*config.WorkbenchUnit, 0, len(resolved.Units))
-	for _, u := range resolved.Units {
-		uCtx := newUnitRuntimeContext(ctx, u)
-		if err := Configure(uCtx); err != nil {
-			continue
+		for _, u := range resolved.Units {
+			uCtx := newUnitRuntimeContext(ctx, u)
+			if err := Configure(uCtx); err != nil {
+				continue
+			}
+			uWb := NewConfigWorkbench(uCtx)
+			if uWb == nil {
+				continue
+			}
+			uWb.Provenance = u.Provenance
+			workbench.Units = append(workbench.Units, &config.WorkbenchUnit{
+				Name:       u.Name,
+				Install:    u.Install,
+				Roots:      append([]string(nil), u.Roots...),
+				Extends:    u.Extends,
+				Inherited:  u.Inherited,
+				Workbench:  uWb,
+				Provenance: u.Provenance,
+			})
 		}
-		uWb := NewConfigWorkbench(uCtx)
-		if uWb == nil {
-			continue
-		}
-		uWb.Provenance = u.Provenance
-		workbench.Units = append(workbench.Units, &config.WorkbenchUnit{
-			Name:       u.Name,
-			Install:    u.Install,
-			Roots:      append([]string(nil), u.Roots...),
-			Extends:    u.Extends,
-			Inherited:  u.Inherited,
-			Workbench:  uWb,
-			Provenance: u.Provenance,
-		})
-	}
 	}
 	return workbench
 }

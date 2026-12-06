@@ -11,15 +11,15 @@ const GlobalScope = "__global__"
 
 // OptionDiff describes one changed option between a session's baseline and current state.
 type OptionDiff struct {
-	Package        string
-	Option         string
-	Old            any
-	New            any
-	OldExplicit    bool
-	NewExplicit    bool
-	OldProvenance  Provenance
-	NewProvenance  Provenance
-	DerivedOwner   string
+	Package       string
+	Option        string
+	Old           any
+	New           any
+	OldExplicit   bool
+	NewExplicit   bool
+	OldProvenance Provenance
+	NewProvenance Provenance
+	DerivedOwner  string
 }
 
 type SessionInput struct {
@@ -47,15 +47,15 @@ type ConfigSession struct {
 	KConfigs        map[string][]*api.KConfigEntry
 
 	// Draft & baseline sparse explicit configs plus EffectiveConfig snapshots.
-	origCfg         *ConfigFile
-	draftCfg        *ConfigFile
-	origEC          *EffectiveConfig
-	curEC           *EffectiveConfig
-	derived         map[string]map[string]any
-	derivedOwners   map[string]map[string]string
-	origDerived     map[string]map[string]any
-	origDerivedOwn  map[string]map[string]string
-	currentTC       string
+	origCfg        *ConfigFile
+	draftCfg       *ConfigFile
+	origEC         *EffectiveConfig
+	curEC          *EffectiveConfig
+	derived        map[string]map[string]any
+	derivedOwners  map[string]map[string]string
+	origDerived    map[string]map[string]any
+	origDerivedOwn map[string]map[string]string
+	currentTC      string
 
 	Desc            string
 	OrigDesc        string
@@ -260,68 +260,23 @@ func (s *ConfigSession) Resolved(pkg, name string) (ResolvedOption, bool) {
 
 func (s *ConfigSession) Get(pkg, name string) any {
 	s.ensureInit()
-	if isGlobalScope(pkg) {
-		return s.effectiveGlobalValueFrom(s.curEC, s.draftCfg, name)
-	}
-	return s.effectivePkgValueFrom(s.curEC, s.draftCfg, s.derived, pkg, name)
+	return s.valueFrom(s.curEC, s.draftCfg, pkg, name)
 }
 
 func (s *ConfigSession) Orig(pkg, name string) any {
 	s.ensureInit()
-	if isGlobalScope(pkg) {
-		return s.effectiveGlobalValueFrom(s.origEC, s.origCfg, name)
-	}
-	return s.effectivePkgValueFrom(s.origEC, s.origCfg, s.origDerived, pkg, name)
+	return s.valueFrom(s.origEC, s.origCfg, pkg, name)
 }
 
-func (s *ConfigSession) effectiveGlobalValueFrom(ec *EffectiveConfig, cfg *ConfigFile, name string) any {
-	if cfg != nil && cfg.HasExplicitOption("", name) {
-		if v := explicitGlobalValue(cfg, name); v != nil && v != "" {
-			return v
-		}
-	}
-	if ec != nil {
+func (s *ConfigSession) valueFrom(ec *EffectiveConfig, cfg *ConfigFile, pkg, name string) any {
+	if isGlobalScope(pkg) {
 		if res, ok := ec.GlobalOption(name); ok && res.Value != nil && res.Value != "" {
 			return res.Value
 		}
+		return s.displayFallbackForConfig(cfg, ec, name)
 	}
-	if opt, ok := s.GlobalOptions[name]; ok && opt != nil {
-		if def := opt.Default(); def != nil && def != "" {
-			return def
-		}
-		if def := s.displayFallbackForConfig(cfg, ec, name); def != nil {
-			return def
-		}
-		if cfg != nil && cfg.HasExplicitOption("", name) {
-			return explicitGlobalValue(cfg, name)
-		}
-		return opt.Default()
-	}
-	return nil
-}
-
-func (s *ConfigSession) effectivePkgValueFrom(ec *EffectiveConfig, cfg *ConfigFile, derived map[string]map[string]any, pkg, name string) any {
-	if cfg != nil {
-		if entry := cfg.Entries[pkg]; entry != nil {
-			if v, ok := entry.Options[name]; ok && v != nil {
-				return v
-			}
-		}
-	}
-	if derivedPkg := derived[pkg]; derivedPkg != nil {
-		if dv, ok := derivedPkg[name]; ok && dv != nil {
-			return dv
-		}
-	}
-	if opts := s.Options[pkg]; opts != nil {
-		if opt, ok := opts[name]; ok && opt != nil {
-			return opt.Default()
-		}
-	}
-	if ec != nil {
-		if res, ok := ec.PackageOption(pkg, name); ok {
-			return res.Value
-		}
+	if res, ok := ec.PackageOption(pkg, name); ok {
+		return res.Value
 	}
 	return nil
 }
