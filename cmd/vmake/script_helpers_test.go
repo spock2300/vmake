@@ -876,7 +876,7 @@ func Main(p *api.Package) {
 		ctx.Target("pack").
 			SetKind(api.TargetVoid).
 			AddInputs("in.txt").
-			AddOutputs(api.BuildDirToken + "/pack.txt").
+			AddOutputs("$builddir" + "/pack.txt").
 			SetBuildFunc(func(p *api.Package) error {
 				out := filepath.Join(ctx.BuildDir(), "pack.txt")
 				return os.WriteFile(out, []byte(localhelp.Prefix()+":"+helper.Tag()), 0644)

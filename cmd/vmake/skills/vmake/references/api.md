@@ -72,7 +72,6 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `SetCfgVals` | `(vals map[string]any)` | Set config values |
 | `SetGenConfigHeader` | `(v bool)` | Enable generated config header |
 | `SetImportConfigs` | `(names []string)` | Set imported config package names |
-| `SetDryRun` | `(v bool)` | Dry run mode |
 | `SetChipProfile` | `(profile ChipProfile) *Package` | Declare the chip name, preferred toolchain, and target defaults |
 | `IsHostPackage` | `() bool` | Whether this package declared `ctx.SetHostPackage(true)` in `OnConfig` |
 | `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `OnRequire` and all later phases, including dry-run) |
@@ -244,7 +243,6 @@ own build tree and publish the staged archive through the getter.
 | `SelectVersionMulti` | `(constraints []string) (string, error)` | Best version matching multiple constraints |
 | `Submodules()` | `bool` | Git submodules enabled |
 | `GetPatches()` | `[]string` | Git patch paths |
-| `DryRun()` | `bool` | Dry run mode |
 
 `Prefix()` includes the separator: append `"gcc"`, never `"-gcc"`. Migrate old callers that add a hyphen themselves. Use `TargetTriple()` for an external argument that expects a target triple such as `arm-none-eabi`.
 
@@ -442,9 +440,8 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `Env() map[string]string` | Toolchain environment map with resolved absolute tool paths |
 | `Run` / `RunIn` / `RunEnv` / `Make` / `Configure` / `EnsureConfig` | Command, Make, Autotools, and KConfig helpers |
 | `CMakeConfigure` / `CMakeBuild` / `CMakeInstall` / `CMakeBuildDir` / `CMakeInstallDir` / `CMakeGlobalFlagsArgs` / `SetCMakeBuildDir` / `SetCMakeInstallDir` / `SetCMakeBuildType` | CMake build helpers and directory/type setters |
-| `DryRun() bool` | Whether this invocation is a dry-run inspection pass |
 | `SetProvidedLinkerScript(path string) *BuildContext` | Forward a linker script to the bound package (`SetProvidedLinkerScript`) |
-| `BuildPath(elem...) string` | Join path elements under `BuildDir()` (or `$builddir` when `BuildDir()` is empty) |
+| `BuildPath(elem...) string` | Join path elements under `BuildDir()` (resolved at layout time when `BuildDir()` is not yet known) |
 | `WriteBuildFile(relPath, content) string` | Register a build-dir file write (`string` or `[]byte`) deferred until build execution; returns `BuildPath(relPath)` |
 | `GenerateFile(relPath, fn) string` | Register a single-file generator callback deferred until build execution; returns `BuildPath(relPath)` |
 | `Generate(fn) *BuildContext` | Register a generator callback deferred until build execution |
@@ -456,7 +453,6 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `SyncConfigDefines(names...)` | Shorthand for `GenerateConfigDefines` + `ImportConfig` (for parent/orchestrator packages) |
 | `GenConfigDefines() bool` | Whether `genConfigDefines` was set |
 | `GenConfigHeader() bool` | Whether `genConfigHeader` was set |
-| `SetDryRun(v bool) *BuildContext` | Set dry run mode |
 | `GetInstallItems() []InstallItem` | All install items |
 | `GetInstallFilter() InstallFilterFunc` | Install file filter |
 | `KConfigResult(name string) (*KConfigResult, bool)` | Resolved values, symbol types, `.config` text, `autoconf.h` text, and warnings for a declared KConfig entry |
@@ -598,8 +594,6 @@ Note: without `SetDefault`, the zero value applies (`false` for OptionBool, `""`
 	const TargetOSOptionName     = "target_os"
 	const TargetTripleOptionName = "target_triple"
 	const ChipOptionName          = "chip"
-	const BuildDirToken           = "$builddir"
-	const TargetOutputTokenPrefix = "$target_output("
 	const GroupGlobal             = "Global"
 
 	type ChipProfile struct {

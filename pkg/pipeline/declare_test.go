@@ -22,20 +22,17 @@ func testToolchain() *toolchain.Toolchain {
 	}
 }
 
-func TestDeclarePackageTargetsDryRunWiring(t *testing.T) {
+func TestDeclarePackageTargetsDeclarativeWiring(t *testing.T) {
 	node := localNode("pkg")
-	var sawDryRun bool
 	var sawBuildDir string
 	var sawCC string
 	var depOutput = "sentinel"
 	var depSrcDir = "sentinel"
 	node.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		sawDryRun = ctx.DryRun()
 		sawBuildDir = ctx.BuildDir()
 		sawCC = ctx.CC()
 		depOutput = ctx.DepOutput("other:tgt")
 		depSrcDir = ctx.DepSrcDir("other")
-		ctx.Exec("vmake-definitely-missing-cmd-xyz")
 		ctx.Target("app").SetKind(api.TargetBinary)
 	})
 
@@ -51,9 +48,6 @@ func TestDeclarePackageTargetsDryRunWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !sawDryRun {
-		t.Error("package must be in dry-run mode during OnBuild declarations")
-	}
 	if sawBuildDir != dirs.BuildDir {
 		t.Errorf("BuildDir during declaration = %q, want %q", sawBuildDir, dirs.BuildDir)
 	}

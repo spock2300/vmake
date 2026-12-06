@@ -55,11 +55,8 @@ func stampPath(s Settings) string {
 // returns the fingerprint computed for the current tree. A required
 // reconfigure can pass the returned fingerprint to writeStamp instead of
 // walking the source tree a second time; it is empty when it was not
-// computed (dry run, unusable stamp, missing configure output, hashing error).
+// computed (unusable stamp, missing configure output, hashing error).
 func stampState(s Settings, args []string, cmakePath string) (string, bool) {
-	if s.DryRun {
-		return "", false
-	}
 	var stamp stamp
 	if err := jsonio.Load(stampPath(s), &stamp); err != nil {
 		return "", false

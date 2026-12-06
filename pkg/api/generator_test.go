@@ -78,10 +78,10 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 
 func TestBuildPathSymbolicWhenBuildDirEmpty(t *testing.T) {
 	ctx := NewBuildContext("demo", nil)
-	if got := ctx.BuildPath("generated", "foo.h"); got != filepath.Join(BuildDirToken, "generated", "foo.h") {
+	if got := ctx.BuildPath("generated", "foo.h"); got != filepath.Join(BindBuildDirToken(), "generated", "foo.h") {
 		t.Fatalf("BuildPath without BuildDir = %q", got)
 	}
-	if got := ctx.CMakeInstallDir(); got != filepath.Join(BuildDirToken, "staging") {
+	if got := ctx.CMakeInstallDir(); got != filepath.Join(BindBuildDirToken(), "staging") {
 		t.Fatalf("CMakeInstallDir without BuildDir = %q", got)
 	}
 }

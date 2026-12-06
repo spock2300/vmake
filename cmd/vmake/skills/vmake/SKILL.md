@@ -78,7 +78,7 @@ vmake toolchain show <name>            # Show resolved absolute compiler/binutil
 ```
 
 - **Reports**: `build`/`rebuild` write `build/vmake-build.json` and `test` writes `build/vmake-test.json` (schemaVersion 2: status, diagnostics, target timings, test results, SHA-256 installed artifacts); `clean`/`distclean`/`pkg clean` remove both. See [references/build-result.md](references/build-result.md).
-- **Inspection & Dry-Run**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` evaluate `OnBuild` in dry-run with read-only `scriptfs` (`ctx.DryRun() == true`); `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
+- **Inspection**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` declare targets by running `OnBuild`, so `OnBuild` must stay pure — declare targets/actions, never write files or run commands there (use `SetBuildFunc`). `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
 - **Stale Skill**: If a command fails with an unknown flag or subcommand, run `vmake version` and `vmake skill install`. Full CLI reference: [references/cli.md](references/cli.md).
 
 ## Directory Layout
@@ -102,7 +102,7 @@ myproject/
   - Pass `[]string` directly to `...any` setters (`t.AddCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
   - Use `ctx.When`/`WhenNot`/`WhenAny`/`If`/`Select` in `OnRequire`; direct `ctx.Bool`/`String`/`Int` reads fail in discovery.
   - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every package's `BuildDir`).
-  - Declare options only in `OnConfig`; in `OnBuild`, prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` over raw `os.WriteFile` (or guard on `!ctx.DryRun()`).
+  - Declare options only in `OnConfig`; in `OnBuild`, use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` instead of `os.WriteFile`, and put real commands in `SetBuildFunc`.
   - For in-source Makefiles, pass `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), ...)`.
   - While `pkg link` is active, edit and run `vmake build` directly — no commit, tag, version bump, or `deps update` is needed. Put version pins in `.vmake/project.json` via `vmake deps pin`, never in `configs/*.json`.
 

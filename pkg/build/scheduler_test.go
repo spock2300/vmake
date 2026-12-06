@@ -135,7 +135,7 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 	gen := makeTargetWithDeps("gen").
 		SetKind(api.TargetVoid).
 		AddInputs("in.txt").
-		AddOutputs(api.BuildDirToken + "/out.txt").
+		AddOutputs(api.BindBuildDirToken() + "/out.txt").
 		SetBuildFunc(func(p *api.Package) error {
 			runs++
 			data, err := os.ReadFile(filepath.Join(dir, "in.txt"))
@@ -220,7 +220,7 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 
 	consumer := makeTargetWithDeps("consumer", ":producer").
 		SetKind(api.TargetVoid).
-		AddInputs(api.TargetOutputTokenPrefix + "//p:producer#mid)").
+		AddInputs(api.BindTargetOutputTokenPrefix() + "//p:producer#mid)").
 		AddOutputs(consumerOut).
 		SetBuildFunc(func(p *api.Package) error {
 			consumerRuns++
@@ -288,7 +288,7 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 	gen := makeTargetWithDeps("gen").
 		SetKind(api.TargetVoid).
 		AddInputs("in.txt").
-		AddOutputs(api.BuildDirToken + "/out.txt").
+		AddOutputs(api.BindBuildDirToken() + "/out.txt").
 		SetBuildFunc(func(p *api.Package) error {
 			runs++
 			outPath := filepath.Join(buildDir, "out.txt")
@@ -353,7 +353,7 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 		return makeTargetWithDeps("gen").
 			SetKind(api.TargetVoid).
 			AddInputs("in.txt").
-			AddOutputs(api.BuildDirToken + "/nested/deep/out.txt").
+			AddOutputs(api.BindBuildDirToken() + "/nested/deep/out.txt").
 			AddActionInput("version", ver).
 			AddActionInput("tags", []string{"a", "b"}).
 			SetBuildFunc(func(p *api.Package) error {

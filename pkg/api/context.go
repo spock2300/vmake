@@ -434,15 +434,6 @@ func (ctx *BuildContext) KConfigResult(name string) (*KConfigResult, bool) {
 	return result, ok
 }
 
-func (ctx *BuildContext) SetDryRun(v bool) *BuildContext {
-	ctx.env.dryRun = v
-	return ctx
-}
-
-func (ctx *BuildContext) DryRun() bool {
-	return ctx.env.dryRun
-}
-
 func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {
 	msg := format
 	if len(args) > 0 {
@@ -632,9 +623,6 @@ func (ctx *BuildContext) setDepPackageDirFunc(fn func(string) string) *BuildCont
 }
 
 func (ctx *BuildContext) DepOutput(depRef string) string {
-	if ctx.env.dryRun {
-		return ""
-	}
 	if ctx.depOutputFunc == nil {
 		fatalScript(ctx.PackageName(), "DepOutput", "not available")
 	}
@@ -660,9 +648,6 @@ func (ctx *BuildContext) TargetOutput(ref string, name ...string) string {
 }
 
 func (ctx *BuildContext) DepBuildDir(depRef string) string {
-	if ctx.env.dryRun {
-		return ""
-	}
 	if ctx.depBuildDirFunc != nil {
 		return ctx.depBuildDirFunc(depRef)
 	}
@@ -674,9 +659,6 @@ func (ctx *BuildContext) DepBuildDir(depRef string) string {
 }
 
 func (ctx *BuildContext) DepSrcDir(depRef string) string {
-	if ctx.env.dryRun {
-		return ""
-	}
 	if ctx.depSrcDirFunc == nil {
 		fatalScript(ctx.PackageName(), "DepSrcDir", "not available")
 	}
@@ -684,9 +666,6 @@ func (ctx *BuildContext) DepSrcDir(depRef string) string {
 }
 
 func (ctx *BuildContext) DepPackageDir(depRef string) string {
-	if ctx.env.dryRun {
-		return ""
-	}
 	if ctx.depPackageDirFunc == nil {
 		fatalScript(ctx.PackageName(), "DepPackageDir", "not available")
 	}
@@ -719,9 +698,6 @@ func (ctx *BuildContext) GenConfigDefines() bool  { return ctx.genConfigDefines 
 func (ctx *BuildContext) ImportConfigs() []string { return ctx.importConfigs }
 
 func (ctx *BuildContext) Exec(name string, args ...string) {
-	if ctx.env.dryRun {
-		return
-	}
 	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	if ctx.env.tc != nil || ctx.env.buildContext != nil {
 		if err := ctx.env.runIn("", nil, name, args...); err != nil {
@@ -769,9 +745,6 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 		})
 		return ctx.BuildPath(cleaned)
 	}
-	if ctx.env.dryRun {
-		return ctx.BuildPath(cleaned)
-	}
 	if ctx.env.dirs.BuildDir == "" {
 		fatalScript(ctx.PackageName(), op, "build directory is not set")
 	}
@@ -796,9 +769,6 @@ func (ctx *BuildContext) Generate(fn func() error) *BuildContext {
 		})
 		return ctx
 	}
-	if ctx.env.dryRun {
-		return ctx
-	}
 	if err := fn(); err != nil {
 		fatalScript(ctx.PackageName(), "Generate", "%v", err)
 	}
@@ -820,7 +790,7 @@ func (ctx *BuildContext) hostGeneratedFiles() []string {
 }
 
 func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite func(string)) (err error) {
-	if len(ctx.generators) == 0 || ctx.env.dryRun {
+	if len(ctx.generators) == 0 {
 		return nil
 	}
 	if buildDir == "" {

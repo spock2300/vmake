@@ -328,11 +328,10 @@ func TestMakeExecutedHelperStageCount(t *testing.T) {
 	if got := BindBuildContextExecutedHelperStages(p); got != 2 {
 		t.Fatalf("make stages = %d, want 2", got)
 	}
-	p.SetDryRun(true)
 	if err := p.Make(); err != nil {
 		t.Fatal(err)
 	}
-	if got := BindBuildContextExecutedHelperStages(p); got != 2 {
-		t.Fatalf("dry-run make stages = %d, want 2", got)
+	if got := BindBuildContextExecutedHelperStages(p); got != 3 {
+		t.Fatalf("make stages = %d, want 3", got)
 	}
 }

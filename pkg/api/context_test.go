@@ -45,19 +45,6 @@ func TestBuildContextSyncConfigDefinesCombined(t *testing.T) {
 	}
 }
 
-func TestBuildContextDepOutputDryRun(t *testing.T) {
-	ctx := NewBuildContext("app", nil).SetDryRun(true)
-	BindSetDepOutputFunc(ctx, func(ref string) string {
-		return "should-not-call"
-	})
-	if got := ctx.DepOutput("any:thing"); got != "" {
-		t.Errorf("DepOutput dry-run = %q, want empty", got)
-	}
-	if got := ctx.DepBuildDir("any:thing"); got != "" {
-		t.Errorf("DepBuildDir dry-run = %q, want empty", got)
-	}
-}
-
 func TestBuildContextDepBuildDir(t *testing.T) {
 	ctx := NewBuildContext("app", nil)
 	BindSetDepOutputFunc(ctx, func(ref string) string {
@@ -70,8 +57,8 @@ func TestBuildContextDepBuildDir(t *testing.T) {
 }
 
 func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
-	if TargetOutputTokenPrefix != "$target_output(" {
-		t.Fatalf("TargetOutputTokenPrefix = %q, want $target_output(", TargetOutputTokenPrefix)
+	if BindTargetOutputTokenPrefix() != "$target_output(" {
+		t.Fatalf("target output token prefix = %q, want $target_output(", BindTargetOutputTokenPrefix())
 	}
 
 	ctx := NewBuildContext("//app", nil)

@@ -18,7 +18,6 @@ type BindRuntimeConfig struct {
 	GlobalFlags             [4][]string
 	DefaultVisibilityHidden bool
 	HostPackage             bool
-	DryRun                  bool
 	KConfigEntries          []*KConfigEntry
 	Budget                  *buildruntime.Budget
 	Context                 context.Context
@@ -35,7 +34,6 @@ func applyRuntimeConfig(env *runtimeEnv, cfg BindRuntimeConfig) {
 	env.globalLinks = cfg.GlobalFlags[3]
 	env.defaultVisibilityHidden = cfg.DefaultVisibilityHidden
 	env.hostPackage = cfg.HostPackage
-	env.dryRun = cfg.DryRun
 	env.kconfigEntries = cfg.KConfigEntries
 	if cfg.Budget != nil && cfg.Budget.Jobs >= 1 {
 		snapshot := *cfg.Budget

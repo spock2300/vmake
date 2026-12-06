@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	cmake "github.com/spock2300/vmake/internal/cmake"
@@ -63,19 +62,6 @@ func TestCMakeConfigureFailureRemovesStamp(t *testing.T) {
 	}()
 	if _, err := os.Stat(stampFile(p)); !os.IsNotExist(err) {
 		t.Fatalf("failed configure left a stamp: %v", err)
-	}
-}
-
-func TestCMakeConfigureDryRunWritesNoStamp(t *testing.T) {
-	p, source, _ := newCMakeStampFixture(t)
-	writeCMakeFile(t, source, "CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\n")
-	p.SetDryRun(true)
-	out := captureCMakeStdout(t, func() { p.CMakeConfigure("-G", "Ninja") })
-	if !strings.Contains(out, "-G Ninja") {
-		t.Fatalf("dry-run did not print the configure command:\n%s", out)
-	}
-	if _, err := os.Stat(stampFile(p)); !os.IsNotExist(err) {
-		t.Fatalf("dry-run recorded a configure stamp: %v", err)
 	}
 }
 

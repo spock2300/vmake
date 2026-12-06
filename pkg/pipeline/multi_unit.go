@@ -312,9 +312,16 @@ func (p *MultiUnitPlan) declareUnitDryRun(u *BuildUnitState, collectAllErrors bo
 		func() {
 			defer scriptcall.Recover(&err)
 			buildCtx, err = ActivatePackage(u.Ctx, pkgName, *dirs, u.Prelude.cfg.Tc, u.Prelude.cfg.GlobalValues, ActivationOptions{
-				Mode:         ActivationDeclarative,
 				KnownTargets: targets,
 				Configure: func(bc *api.BuildContext) {
+					api.BindSetConfigLookup(&bc.ConfigAccessor, newConfigLookup(u.Ctx, pkgName, u.Prelude.cfg.GlobalValues, nil))
+					api.BindSetDepOutputFunc(bc, func(string) string { return "" })
+					api.BindSetDepBuildDirFunc(bc, func(string) string { return "" })
+					api.BindSetDepSrcDirFunc(bc, func(string) string { return "" })
+					api.BindSetDepPackageDirFunc(bc, func(depRef string) string {
+						validateDirectDepPackageRef(u.Ctx, pkgName, depRef)
+						return ""
+					})
 					api.BindTargetOutputResolver(bc, func(ref, outName string) (string, error) {
 						if strings.HasPrefix(ref, "@") {
 							parsed, err := api.ParseCrossUnitOutputRef(ref)
@@ -831,9 +838,9 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 
 func formatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {
 	if outputName != "" {
-		return api.TargetOutputTokenPrefix + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
+		return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
 	}
-	return api.TargetOutputTokenPrefix + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
+	return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
 }
 
 func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {

@@ -15,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/api"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
@@ -87,25 +86,12 @@ func runCheckSymbols(execution context.Context, strict bool) {
 	}
 	defer session.Close()
 	insp := session.inspection
-	var declaredBlocked []string
-	attachInspectionGraphOptions(session.ctx, insp, pipeline.GraphOptions{DeclareTargets: true}, func(_ string, messages []string) {
-		declaredBlocked = append(declaredBlocked, messages...)
-	})
+	attachInspectionGraphOptions(session.ctx, insp, pipeline.GraphOptions{DeclareTargets: true}, nil)
 
 	artifacts := discoverArtifacts(insp)
-	blockedWrites := append(append([]string{}, session.blocked...), declaredBlocked...)
-	blockedWrites = append(blockedWrites, scriptfs.TakeBlockedWrites()...)
 	var findings []finding
-	for _, message := range blockedWrites {
-		findings = append(findings, finding{
-			category: "blocked-write",
-			severity: "error",
-			subject:  "project",
-			detail:   message,
-		})
-	}
 	for _, diagnostic := range insp.Diagnostics() {
-		if diagnostic.Code != "VMAKE_W_TARGET_DECLARE" || diagnostic.IsBlockedWrite() {
+		if diagnostic.Code != "VMAKE_W_TARGET_DECLARE" {
 			continue
 		}
 		fatalErr(errors.New(diagnostic.Message))
@@ -354,13 +340,13 @@ func detectReservedPrefixes(artifacts []scanArtifact) []finding {
 
 func expandInspectBuildPattern(buildDir, pattern string) (string, bool) {
 	slashed := filepath.ToSlash(pattern)
-	if slashed == api.BuildDirToken {
+	if slashed == api.BindBuildDirToken() {
 		if buildDir == "" {
 			return "", false
 		}
 		return buildDir, true
 	}
-	prefix := api.BuildDirToken + "/"
+	prefix := api.BindBuildDirToken() + "/"
 	if strings.HasPrefix(slashed, prefix) {
 		if buildDir == "" {
 			return "", false

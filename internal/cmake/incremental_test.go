@@ -43,7 +43,6 @@ func newIncrementalSettings(t *testing.T) Settings {
 		TargetOS:    runtime.GOOS,
 		Toolchain:   &toolchain.Toolchain{},
 		GlobalFlags: nil,
-		DryRun:      false,
 	}
 	bin := filepath.Join(root, "bin")
 	writeFakeCMake(t, bin, "cmake executable one\n")
@@ -285,13 +284,6 @@ func TestStampInvalidation(t *testing.T) {
 		}
 		if _, ok := stampState(s, args, ""); ok {
 			t.Fatal("missing CMakeFiles reported up to date")
-		}
-	})
-	t.Run("dry run", func(t *testing.T) {
-		s, args := newFixture(t)
-		s.DryRun = true
-		if _, ok := stampState(s, args, ""); ok {
-			t.Fatal("dry-run reported configure up to date")
 		}
 	})
 	t.Run("preset needs CMakeFiles only", func(t *testing.T) {

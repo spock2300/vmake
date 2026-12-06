@@ -129,8 +129,6 @@ func YaegiSymbols() map[string]reflect.Value {
 		"DebugInfoOptionName":    reflect.ValueOf(DebugInfoOptionName),
 		"AssertionsOptionName":   reflect.ValueOf(AssertionsOptionName),
 		"ChipOptionName":         reflect.ValueOf(ChipOptionName),
-		"BuildDirToken":           reflect.ValueOf(BuildDirToken),
-		"TargetOutputTokenPrefix": reflect.ValueOf(TargetOutputTokenPrefix),
 		"GenRuleBinHeader":       reflect.ValueOf(GenRuleBinHeader),
 		"GroupGlobal":            reflect.ValueOf(GroupGlobal),
 

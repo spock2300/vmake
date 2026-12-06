@@ -164,15 +164,6 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 		t.Errorf("CMakeGlobalFlagsArgs() expected non-empty args")
 	}
 
-	// DryRun getter reflects SetDryRun.
-	if ctx.DryRun() {
-		t.Errorf("DryRun() = true initially, want false")
-	}
-	ctx.SetDryRun(true)
-	if !ctx.DryRun() {
-		t.Errorf("DryRun() = false after SetDryRun(true), want true")
-	}
-
 	// SourceDir falls back to RecipeDir when SrcDir is not set.
 	inPlacePkg := NewPackage().SetName("inplace").SetScriptDir(recipeDir)
 	inPlaceCtx := BindSetPackage(NewBuildContext("inplace", nil), inPlacePkg)

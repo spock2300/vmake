@@ -2,14 +2,13 @@
 
 `vmake inspect` prints the resolved project model as one JSON document
 (schemaVersion 1) on stdout. It runs dependency resolution, `OnConfig`, and
-dry-run `OnBuild` target declaration only: it never compiles, links, installs,
-or writes `build/`, `install/`, or `configs/*.json` itself. With
-`--no-targets`, dry-run `OnBuild` target declaration is skipped entirely.
-Resolution may still extend `.gitignore` with `.vmake_deps/`.
-During dry-run
-declaration it also disables interpreted-script file writes through the wrapped
-`os` APIs (see **Read-only dry-run** below), so a callback that tries to write
-gets a read-only error instead of creating or deleting a file. The model is a
+`OnBuild` target declaration only: it never compiles, links, installs, or writes
+`build/`, `install/`, or `configs/*.json` itself. With `--no-targets`, `OnBuild`
+target declaration is skipped entirely. Resolution may still extend
+`.gitignore` with `.vmake_deps/`. Because `OnBuild` runs for real, it must stay
+pure: declare targets and deferred actions (`ctx.WriteBuildFile`,
+`ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`) instead of writing files or
+running commands directly. The model is a
 declaration-time view, not a build plan: the target `files` field keeps the
 declared patterns, and `cFlags`/`cxxFlags`/`ldFlags` keep the declared flag
 strings without merged globals or action signatures. Project-wide
@@ -31,7 +30,7 @@ build directory; they do not verify action or output freshness.
 vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
 ```
 
-`--no-targets` skips dry-run `OnBuild` target declaration for every package.
+`--no-targets` skips `OnBuild` target declaration for every package.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
@@ -87,9 +86,7 @@ Failure (no `data`, exit 1):
   type, or an invalid choice.
 - `VMAKE_W_TARGET_DECLARE` — warning: one package's `OnBuild` failed while
   targets were declared. Its `targets` are omitted, `status` stays `"ok"`, exit
-  is 0, and a `fix` field is present. A message containing
-  `read-only inspection: interpreted script write to ... is not allowed` means
-  the dry-run callback attempted a file write (see **Read-only dry-run**).
+  is 0, and a `fix` field is present.
   Declaration is skipped when the package's source tree is missing, so that
   state reports only `VMAKE_W_SOURCE_MISSING` instead of a misleading
   declaration failure.
@@ -105,36 +102,12 @@ Failure (no `data`, exit 1):
   plain local packages use their package directory. `vmake query` and `vmake query targets`
   print the same `Warning: ...` lines to stderr for missing needed packages
   while their tree or target list stays unchanged on stdout and they exit 0.
-  Query also leaves such packages untargeted without running their dry-run
+  Query also leaves such packages untargeted without running their
   `OnBuild`; a target-declaration failure in a package whose source is present
   prints one `Warning: cannot declare targets for <package>: <error>` and does
   not stop the command. `vmake query targets` lists every needed package with a
   materialized source tree, including local and remote packages; the tree
   labels those same packages by their primary target.
-
-## Read-only dry-run
-
-From before resolution until the command returns, inspect enables a
-process-wide read-only mode for interpreted-script file IO and restores it on
-every return path. The wrapped `os` symbols `WriteFile`, `Create`, `CreateTemp`,
-`Mkdir`, `MkdirAll`, `MkdirTemp`, `Remove`, `RemoveAll`, `Rename`, and `Symlink`
-fail without touching the filesystem, as does `OpenFile` when its flags contain
-`O_WRONLY`, `O_RDWR`, `O_CREATE`, `O_TRUNC`, or `O_APPEND`. The error is:
-
-```
-read-only inspection: interpreted script write to <resolved absolute path> is not allowed
-```
-
-Reads, stats, directory listings, and `Walk`/`WalkDir` keep working, and normal
-`build`/`rebuild` never enables the mode. A rejected write does not truncate,
-rename, or delete an existing file, so inspecting after a build leaves generated
-files in place. Any dry-run `OnBuild` write attempt fails that package's target
-declaration: its targets are omitted and it gets a `VMAKE_W_TARGET_DECLARE`
-warning carrying the read-only message. This also applies when the callback
-ignores the returned error (`_ = os.WriteFile(...)`); inspect records the attempt
-and treats it as a declaration failure. Prefer declarative `ctx.WriteBuildFile`,
-`ctx.GenerateFile`, `ctx.Generate`, and `ctx.BuildPath` in `OnBuild`, or guard procedural
-writes on `ctx.DryRun()`. The guard covers the wrapped symbols only.
 
 ## `data` fields
 

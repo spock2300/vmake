@@ -11,9 +11,9 @@ import (
 
 func formatTargetOutputToken(canonicalPkg, targetName, outputName string) string {
 	if outputName != "" {
-		return api.TargetOutputTokenPrefix + canonicalPkg + ":" + targetName + "#" + outputName + ")"
+		return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + "#" + outputName + ")"
 	}
-	return api.TargetOutputTokenPrefix + canonicalPkg + ":" + targetName + ")"
+	return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + ")"
 }
 
 func parseTargetOutputRef(ctx *RuntimeContext, currentPkg, rawRef string) (pkgName string, targetName string, samePkg bool, err error) {

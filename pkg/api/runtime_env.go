@@ -29,7 +29,6 @@ type runtimeEnv struct {
 	globalLinks             []string
 	defaultVisibilityHidden bool
 	hostPackage             bool
-	dryRun                  bool
 	buildRuntime            *buildruntime.Budget
 	buildContext            context.Context
 	executedHelperStages    int
@@ -73,7 +72,7 @@ func (r *runtimeEnv) recipeDir(pkg *Package) string {
 func (r *runtimeEnv) buildPath(elem ...string) string {
 	base := r.dirs.BuildDir
 	if base == "" {
-		base = BuildDirToken
+		base = buildDirPlaceholder
 	}
 	if len(elem) == 0 {
 		return base
@@ -92,7 +91,7 @@ func (r *runtimeEnv) visibilityFlags() (cflags, cxxflags []string) {
 }
 
 func (r *runtimeEnv) validateHostCToolchain(op string) {
-	if !r.hostPackage || r.dryRun {
+	if !r.hostPackage {
 		return
 	}
 	if r.tc == nil {
@@ -248,11 +247,6 @@ func (r *runtimeEnv) executionBudget() buildruntime.Budget {
 	return buildruntime.Budget{Jobs: runtime.NumCPU()}
 }
 
-func (r *runtimeEnv) logAndDryRun(name string, args []string) bool {
-	vlog.Info("  %s %s", name, strings.Join(args, " "))
-	return r.dryRun
-}
-
 func (r *runtimeEnv) runMakeIn(dir string, args ...string) error {
 	return r.runMakeInEnv(dir, nil, args...)
 }
@@ -263,9 +257,7 @@ func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args .
 	if err != nil {
 		return err
 	}
-	if r.logAndDryRun(program, args) {
-		return nil
-	}
+	vlog.Info("  %s %s", program, strings.Join(args, " "))
 	r.executedHelperStages++
 	env := r.shellEnv(true)
 	for key, value := range extraEnv {
@@ -291,9 +283,7 @@ func (r *runtimeEnv) make(args ...string) error {
 }
 
 func (r *runtimeEnv) run(name string, args ...string) {
-	if r.logAndDryRun(name, args) {
-		return
-	}
+	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	if err := r.runIn(r.dirs.BuildDir, nil, name, args...); err != nil {
 		fatalScript(r.pkgName, "Run", "%v", err)
 	}
@@ -301,18 +291,13 @@ func (r *runtimeEnv) run(name string, args ...string) {
 
 func (r *runtimeEnv) runInDir(dir, name string, args ...string) {
 	vlog.Info("  cd %s && %s %s", dir, name, strings.Join(args, " "))
-	if r.dryRun {
-		return
-	}
 	if err := r.runIn(dir, nil, name, args...); err != nil {
 		fatalScript(r.pkgName, "RunIn", "%v", err)
 	}
 }
 
 func (r *runtimeEnv) runEnv(env map[string]string, name string, args ...string) error {
-	if r.logAndDryRun(name, args) {
-		return nil
-	}
+	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	return r.runIn(r.dirs.BuildDir, env, name, args...)
 }
 
@@ -415,7 +400,6 @@ func (r *runtimeEnv) cmakeSettingsForHost(pkg *Package, hostOS string) cmake.Set
 		TargetTriple: r.targetTriple(),
 		Toolchain:    r.tc,
 		GlobalFlags:  r.cmakeGlobalFlagsArgs(hostOS),
-		DryRun:       r.dryRun,
 	}
 }
 
@@ -428,14 +412,6 @@ func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
 	}
 	if plan.Reuse {
 		vlog.Info("  cmake configure (cached): %s", filepath.ToSlash(r.cmakeBuildDirPath()))
-		return
-	}
-	if r.dryRun {
-		if plan.Preset {
-			r.runInDir(plan.Dir, plan.Executable, plan.Args...)
-			return
-		}
-		r.run(plan.Executable, plan.Args...)
 		return
 	}
 	if err := engine.Invalidate(); err != nil {
@@ -472,10 +448,6 @@ func (r *runtimeEnv) cmakeInstall(pkg *Package, extraArgs ...string) {
 }
 
 func (r *runtimeEnv) runCapturedCMake(op, phase string, plan cmake.Plan) {
-	if r.dryRun {
-		r.logAndDryRun(plan.Executable, plan.Args)
-		return
-	}
 	r.executedHelperStages++
 	if err := os.MkdirAll(plan.Dir, 0755); err != nil {
 		fatalScript(r.pkgName, op, "create cmake %s directory %q: %v", phase, plan.Dir, err)

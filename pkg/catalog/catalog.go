@@ -9,8 +9,6 @@ import (
 
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/quiet"
-	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
@@ -211,9 +209,6 @@ func (e Env) loadScript(src buildscript.Source) (*api.Package, error) {
 }
 
 func LoadPackageScript(src buildscript.Source, repoTrusted func(repoName string) (bool, error)) (*api.Package, error) {
-	restoreReadOnly := quiet.ReadOnly()
-	defer restoreReadOnly()
-
 	interpreted, err := buildscript.LoadBuildScriptWithTrust(src, func(loadSrc buildscript.Source) error {
 		if repoTrusted == nil {
 			return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s'", loadSrc.Repo, loadSrc.Repo)
@@ -227,15 +222,8 @@ func LoadPackageScript(src buildscript.Source, repoTrusted func(repoName string)
 		}
 		return nil
 	})
-	blocked := scriptfs.TakeBlockedWrites()
 	if err != nil {
 		return nil, err
-	}
-	if len(blocked) > 0 {
-		if len(blocked) > 1 {
-			return nil, fmt.Errorf("%s (and %d more blocked writes)", blocked[0], len(blocked)-1)
-		}
-		return nil, fmt.Errorf("%s", blocked[0])
 	}
 	return interpreted, nil
 }

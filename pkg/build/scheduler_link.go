@@ -160,7 +160,7 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 
 	var inputs []string
 	for _, raw := range rawInputs {
-		if strings.HasPrefix(raw, api.TargetOutputTokenPrefix) {
+		if strings.HasPrefix(raw, api.BindTargetOutputTokenPrefix()) {
 			resolvedIn, err := s.resolveTargetOutputTokenPath(raw)
 			if err != nil {
 				return nil, err
@@ -173,7 +173,7 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 			inputs = append(inputs, expanded)
 			continue
 		}
-		if filepath.IsAbs(expanded) || strings.HasPrefix(filepath.ToSlash(expanded), "/") || strings.HasPrefix(raw, api.BuildDirToken) {
+		if filepath.IsAbs(expanded) || strings.HasPrefix(filepath.ToSlash(expanded), "/") || strings.HasPrefix(raw, api.BindBuildDirToken()) {
 			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcards are only allowed for relative paths inside SourceDir()", targetName, raw)
 		}
 		cleaned := path.Clean(filepath.ToSlash(expanded))
@@ -214,7 +214,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		return false, err
 	}
 	for _, dep := range target.PostLinkDeps() {
-		if strings.HasPrefix(dep, api.TargetOutputTokenPrefix) {
+		if strings.HasPrefix(dep, api.BindTargetOutputTokenPrefix()) {
 			resolvedDep, err := s.resolveTargetOutputTokenPath(dep)
 			if err != nil {
 				return false, err

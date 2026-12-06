@@ -668,7 +668,6 @@ func TestCMakeMissingConfiguredBinutilsFails(t *testing.T) {
 
 func TestCMakeSettersAndCommandsReportScriptErrors(t *testing.T) {
 	p := NewBuildContext("cmake-fixture", nil)
-	p.SetDryRun(true)
 	for name, run := range map[string]func(){
 		"SetCMakeBuildDir":   func() { p.SetCMakeBuildDir("") },
 		"SetCMakeInstallDir": func() { p.SetCMakeInstallDir("") },
@@ -687,32 +686,6 @@ func TestCMakeSettersAndCommandsReportScriptErrors(t *testing.T) {
 			run()
 			t.Fatal("expected script error")
 		})
-	}
-}
-
-func TestCMakeDryRunDoesNotExecuteOrCreateDirectories(t *testing.T) {
-	root := t.TempDir()
-	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{
-		Dirs:      PkgDirs{SourceDir: filepath.Join(root, "missing-source"), BuildDir: filepath.Join(root, "missing-build")},
-		Toolchain: &toolchain.Toolchain{},
-		DryRun:    true,
-	})
-	t.Setenv("PATH", "")
-	out := captureCMakeStdout(t, func() {
-		p.CMakeConfigure()
-		p.CMakeConfigure("--preset", "fixture")
-		p.CMakeBuild()
-		p.CMakeInstall("--component", "Development")
-	})
-	for _, want := range []string{"  cmake -S ", " -B ", "  cmake --build ", "  cmake --install ", "--component Development"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("dry-run stdout missing %q:\n%s", want, out)
-		}
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("dry-run created files: %v, %v", entries, err)
 	}
 }
 
@@ -1310,16 +1283,6 @@ func TestCMakeExecutedHelperStageCount(t *testing.T) {
 		t.Fatalf("build/install stages = %d, want 3", got)
 	}
 
-	dryRun := fakeCMakePackage(t, t.TempDir())
-	dryRun.SetDryRun(true)
-	captureCMakeStreams(t, func() {
-		dryRun.CMakeConfigure("-G", "Ninja")
-		dryRun.CMakeBuild()
-		dryRun.CMakeInstall()
-	})
-	if got := BindBuildContextExecutedHelperStages(dryRun); got != 0 {
-		t.Fatalf("dry-run stages = %d, want 0", got)
-	}
 }
 
 func TestCMakeConfigureGlobalFlagsQuotePerHost(t *testing.T) {

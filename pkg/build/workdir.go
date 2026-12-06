@@ -20,10 +20,10 @@ func expandBuildDirToken(buildDir, path string) string {
 		return path
 	}
 	slashed := filepath.ToSlash(path)
-	if slashed == api.BuildDirToken {
+	if slashed == api.BindBuildDirToken() {
 		return buildDir
 	}
-	prefix := api.BuildDirToken + "/"
+	prefix := api.BindBuildDirToken() + "/"
 	if strings.HasPrefix(slashed, prefix) {
 		return filepath.Join(buildDir, filepath.FromSlash(strings.TrimPrefix(slashed, prefix)))
 	}
@@ -34,17 +34,17 @@ func resolvePkgPath(sourceDir, buildDir, path string) string {
 	if path == "" {
 		return ""
 	}
-	if strings.HasPrefix(path, api.TargetOutputTokenPrefix) {
+	if strings.HasPrefix(path, api.BindTargetOutputTokenPrefix()) {
 		return path
 	}
 	return resolveWorkPath(sourceDir, expandBuildDirToken(buildDir, path))
 }
 
 func parseTargetOutputToken(token string) (pkgName, targetName, outputName string, ok bool) {
-	if !strings.HasPrefix(token, api.TargetOutputTokenPrefix) || !strings.HasSuffix(token, ")") {
+	if !strings.HasPrefix(token, api.BindTargetOutputTokenPrefix()) || !strings.HasSuffix(token, ")") {
 		return "", "", "", false
 	}
-	inner := token[len(api.TargetOutputTokenPrefix) : len(token)-1]
+	inner := token[len(api.BindTargetOutputTokenPrefix()) : len(token)-1]
 	targetRef, outName, _ := strings.Cut(inner, "#")
 	ref := ParseDependencyRef(targetRef)
 	if !ref.HasTarget || ref.Package == "" || ref.Target == "" {

@@ -218,21 +218,6 @@ func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 	}
 }
 
-func TestAttachBuiltinKConfigRunsInDryRun(t *testing.T) {
-	e := builtinEntry(t)
-	ctx := &RuntimeContext{
-		allKConfigs: map[string][]*api.KConfigEntry{"pkg": {e}},
-		Config:      &config.ConfigFile{},
-	}
-	bctx := api.NewBuildContext("pkg", nil).SetDryRun(true)
-	if err := attachBuiltinKConfig(ctx, "pkg", bctx); err != nil {
-		t.Fatal(err)
-	}
-	if res, ok := bctx.KConfigResult("kernel"); !ok || res.Values["A"] != "y" {
-		t.Errorf("dry-run result = %+v", res)
-	}
-}
-
 func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	e := builtinEntry(t)
 	ctx := &RuntimeContext{
