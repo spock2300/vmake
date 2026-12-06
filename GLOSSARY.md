@@ -52,6 +52,10 @@ _Avoid_: 子包, 成员包, 模块
 构建包通过 `SetGit` 声明的独立第三方上游 Git 源码，与脚本所在模块容器正交地参与锁文件、安装清单与单包源码链接。
 _Avoid_: 自带 git 子包, own-Git 子包, 第三方子包
 
+**配置会话** (`ConfigSession` / config session):
+`pkg/config` 内承载单单元与多单元选项编辑、来源展示、差异比较与稀疏写回的模块；它直接读取 `ConfigEngine` 求出的 `EffectiveConfig`，不再维护镜像表。历史类型名 `Editor`/`EditorInput` 保留为其别名。
+_Avoid_: 编辑器镜像表, 平行投影, 配置快照
+
 **源码存储** (`SourceStore` / source store):
 `pkg/repo` 内唯一负责外部与独立 Git 源码物化、共享对象缓存、树级锁、`state.json` 身份校验、清理与 `.vmake_deps/{src,out}/<canonical-key>/` 布局的深模块；对外仅暴露 `Materialize(SourceSpec)`、`WouldMaterialize(SourceSpec)` 与 `Release(key, mode)`，将本地包、本地路径模块与 `pkg link` 统一建模为 `InPlace` 来源（详见 ADR-0008）。
 _Avoid_: SourceWorkspace, SourceDisposition, packageLocation, third_party 子目录, 本地 src 软链
