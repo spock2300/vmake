@@ -307,8 +307,17 @@ func BindRequireContextGetRequireFuncs(ctx *RequireContext) []RequireFunc {
 	return ctx.getRequireFuncs()
 }
 
+// BindPackageExecBuildFuncs runs the package's OnBuild callbacks. Declaring a
+// build is what makes GenerateFile/Generate/WriteBuildFile defer their work to
+// scheduler execution instead of writing immediately.
 func BindPackageExecBuildFuncs(p *Package, dir string, fn func(BuildFunc)) {
-	p.hostExecBuildFuncs(dir, fn)
+	p.hostExecBuildFuncs(dir, func(bf BuildFunc) {
+		fn(func(ctx *BuildContext) {
+			BindBuildContextBeginDeclare(ctx)
+			defer BindBuildContextEndDeclare(ctx)
+			bf(ctx)
+		})
+	})
 }
 
 func BindPackageExecCleanFuncs(p *Package, dir string, fn func(CleanFunc)) {
