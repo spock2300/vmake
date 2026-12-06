@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -106,7 +107,21 @@ func sourceVersionKey(ctx *RuntimeContext, name string, node *resolver.PackageNo
 }
 
 func configRootOverrides(ctx *RuntimeContext) []string {
-	if ctx == nil || ctx.Config == nil {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		var out []string
+		for _, u := range ctx.ResolvedConfig.Units {
+			for _, r := range u.Roots {
+				if r != "" && !slices.Contains(out, r) {
+					out = append(out, r)
+				}
+			}
+		}
+		return out
+	}
+	if ctx.Config == nil {
 		return nil
 	}
 	return ctx.Config.RootOverrides()

@@ -219,6 +219,7 @@ type Package struct {
 	executedHelperStages          int
 	scriptDigest                  string
 	scriptModules                 map[string]scriptModuleBinding
+	rebindForUnit                 func(*Package)
 }
 
 func NewPackage() *Package {

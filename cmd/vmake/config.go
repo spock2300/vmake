@@ -77,18 +77,18 @@ func saveConfigResult(ctx *RuntimeContext, result *tui.ConfigResult) error {
 func runModifyConfig(ctx *RuntimeContext, sets []string, unsets []string) {
 	var req pipeline.ConfigMutation
 	for _, f := range sets {
-		pkgName, optName, rawVal, err := config.ParseSetFlag(f)
+		unitName, pkgName, optName, rawVal, err := config.ParseUnitSetFlag(f)
 		if err != nil {
 			fatalErr(err)
 		}
-		req.Sets = append(req.Sets, pipeline.SetItem{Pkg: pkgName, Opt: optName, Raw: rawVal})
+		req.Sets = append(req.Sets, pipeline.SetItem{Unit: unitName, Pkg: pkgName, Opt: optName, Raw: rawVal})
 	}
 	for _, f := range unsets {
-		pkgName, optName, err := config.ParseUnsetFlag(f)
+		unitName, pkgName, optName, err := config.ParseUnitUnsetFlag(f)
 		if err != nil {
 			fatalErr(err)
 		}
-		req.Unsets = append(req.Unsets, pipeline.UnsetItem{Pkg: pkgName, Opt: optName})
+		req.Unsets = append(req.Unsets, pipeline.UnsetItem{Unit: unitName, Pkg: pkgName, Opt: optName})
 	}
 
 	changes, err := pipeline.MutateConfig(ctx, req)
@@ -96,8 +96,12 @@ func runModifyConfig(ctx *RuntimeContext, sets []string, unsets []string) {
 		fatalErr(err)
 	}
 
-	config.PruneEmptyEntries(ctx.Config)
-	if err := config.Save(ctx.ConfigPath, ctx.Config); err != nil {
+	saveTarget := ctx.Config
+	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.Leaf != nil {
+		saveTarget = ctx.ResolvedConfig.Leaf
+	}
+	config.PruneEmptyEntries(saveTarget)
+	if err := config.Save(ctx.ConfigPath, saveTarget); err != nil {
 		fatalMsg("Failed to save config: %v", err)
 	}
 

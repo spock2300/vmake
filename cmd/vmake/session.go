@@ -7,6 +7,7 @@ import "github.com/spock2300/vmake/internal/storage"
 // flags, the config selector and the storage lifecycle.
 type commandSession struct {
 	setFlags       []string
+	units          []string
 	locked         bool
 	offline        bool
 	configSelector string
@@ -20,6 +21,7 @@ var activeCommandSession *commandSession
 func newCommandSession() *commandSession {
 	return &commandSession{
 		setFlags:       ephemeralSetFlags,
+		units:          append([]string(nil), unitFilterFlags...),
 		locked:         lockedFlag,
 		offline:        offlineFlag,
 		configSelector: configFlag,

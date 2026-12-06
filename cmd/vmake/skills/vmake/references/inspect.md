@@ -154,7 +154,8 @@ writes on `p.DryRun()`. The guard covers the wrapped symbols only.
 | `roots` | Active configuration `"root"`/`"roots"` when set, else `vmake.json` `"roots"` (or `"dev_roots"` when local and `roots` is omitted, or `"//"` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
 | `containers` | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` |
 | `packages` | Resolved package entries, sorted by name (each carries `container` identifying its owning container) |
-| `graph` | Package dependency edges `{from, to}`, sorted (merges `OnRequire`, cross-package target `AddDeps`/`UseRequires`, and `BuildSubGraph` edges; `--no-targets` reports `OnRequire` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
+| `graph` | Package dependency edges `{from, to}`, sorted (merges `OnRequire` and cross-package target `AddDeps`/`UseRequires` edges; `--no-targets` reports `OnRequire` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
+| `units` | Present only on multi-unit configs: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, packages, graph}` entries (each target may carry `unitDeps`) |
 | `compileDatabase` | `<root>/build/compile_commands.json` (expected path, even before a build) |
 | `compileDatabasePresent` | Whether that file currently exists (presence only) |
 | `buildReport` | `<root>/build/vmake-build.json` (expected path, even before a build) |

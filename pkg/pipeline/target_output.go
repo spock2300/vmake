@@ -120,6 +120,16 @@ func (s *declareStage) computeDepOutputFor(currentPkg string, currentCtx *api.Bu
 }
 
 func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, rawRef, outputName string) (string, error) {
+	if strings.HasPrefix(rawRef, "@") {
+		if s.crossUnitResolver == nil {
+			return "", fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
+		}
+		var callerTarget *api.Target
+		if currentCtx != nil {
+			callerTarget = api.BindActiveUseTargetOutputTarget(currentCtx)
+		}
+		return s.crossUnitResolver(currentPkg, callerTarget, rawRef, outputName)
+	}
 	pkgName, targetName, samePkg, err := parseTargetOutputRef(s.rc.ctx, currentPkg, rawRef)
 	if err != nil {
 		return "", err
@@ -161,6 +171,13 @@ func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.Bu
 }
 
 func resolveDryRunTargetOutput(ctx *RuntimeContext, currentPkg string, currentCtx *api.BuildContext, knownTargets map[string]map[string]*api.Target, rawRef, outputName string) (string, error) {
+	if strings.HasPrefix(rawRef, "@") {
+		parsed, err := api.ParseCrossUnitOutputRef(rawRef)
+		if err != nil {
+			return "", err
+		}
+		return formatCrossUnitTargetOutputToken(parsed.Unit, parsed.Pkg, parsed.Target, outputName), nil
+	}
 	pkgName, targetName, samePkg, err := parseTargetOutputRef(ctx, currentPkg, rawRef)
 	if err != nil {
 		return "", err

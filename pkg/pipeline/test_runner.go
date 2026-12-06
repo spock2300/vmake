@@ -15,10 +15,12 @@ import (
 
 	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 type TestResult struct {
+	Unit        string
 	FullName    string
 	PackageName string
 	TargetName  string
@@ -48,6 +50,9 @@ func ValidateTestExecution(platform api.Platform, hostOS string) error {
 }
 
 func ValidateTestProject(ctx *RuntimeContext) error {
+	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		return nil
+	}
 	needed, err := ComputeNeeded(ctx)
 	if err != nil {
 		return err
@@ -108,42 +113,64 @@ func TestExitCode(err error) (int, string) {
 func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error) {
 	var tests []TestResult
 
-	for _, fullName := range result.Graph.Order {
-		node, err := result.Graph.GetNode(fullName)
-		if err != nil {
-			continue
+	collectFromGraph := func(unitName string, graph *build.BuildGraph, layouts map[string]*build.PackageLayout, placements map[string]build.ArtifactPlacement) error {
+		if graph == nil {
+			return nil
 		}
-		if !node.Target.IsTest() || !node.Target.IsDefault() {
-			continue
-		}
-		if node.Target.Kind() != api.TargetBinary {
-			continue
-		}
+		for _, fullName := range graph.Order {
+			node, err := graph.GetNode(fullName)
+			if err != nil {
+				continue
+			}
+			if !node.Target.IsTest() || !node.Target.IsDefault() {
+				continue
+			}
+			if node.Target.Kind() != api.TargetBinary {
+				continue
+			}
 
-		layout, ok := result.Layouts[node.PkgName]
-		if !ok || layout == nil {
-			return nil, fmt.Errorf("test target %s has no resolved package layout", fullName)
+			layout, ok := layouts[node.PkgName]
+			if !ok || layout == nil {
+				return fmt.Errorf("test target %s has no resolved package layout", fullName)
+			}
+			platform := layout.Platform
+			placement, ok := placements[fullName]
+			if !ok || placement.OutputPath == "" {
+				return fmt.Errorf("test target %s has no build placement", fullName)
+			}
+			outputPath := placement.OutputPath
+			if err := ValidateTestExecution(platform, runtime.GOOS); err != nil {
+				if unitName != "" {
+					return fmt.Errorf("unit %q: %w", unitName, err)
+				}
+				return err
+			}
+			if _, err := os.Stat(outputPath); err != nil {
+				vlog.Error("FAIL %s (binary not found: %s)", fullName, outputPath)
+				return fmt.Errorf("test binary missing: %w", err)
+			}
+
+			tests = append(tests, TestResult{
+				Unit:        unitName,
+				FullName:    fullName,
+				PackageName: node.PkgName,
+				TargetName:  node.Target.Name(),
+				OutputPath:  outputPath,
+			})
 		}
-		platform := layout.Platform
-		placement, ok := result.TargetPlacements[fullName]
-		if !ok || placement.OutputPath == "" {
-			return nil, fmt.Errorf("test target %s has no build placement", fullName)
+		return nil
+	}
+
+	if result.MultiUnit {
+		for _, u := range result.Units {
+			if err := collectFromGraph(u.Name, u.Graph, u.Layouts, u.TargetPlacements); err != nil {
+				return nil, err
+			}
 		}
-		outputPath := placement.OutputPath
-		if err := ValidateTestExecution(platform, runtime.GOOS); err != nil {
+	} else {
+		if err := collectFromGraph("", result.Graph, result.Layouts, result.TargetPlacements); err != nil {
 			return nil, err
 		}
-		if _, err := os.Stat(outputPath); err != nil {
-			vlog.Error("FAIL %s (binary not found: %s)", fullName, outputPath)
-			return nil, fmt.Errorf("test binary missing: %w", err)
-		}
-
-		tests = append(tests, TestResult{
-			FullName:    fullName,
-			PackageName: node.PkgName,
-			TargetName:  node.Target.Name(),
-			OutputPath:  outputPath,
-		})
 	}
 
 	if len(tests) == 0 {

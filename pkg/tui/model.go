@@ -114,6 +114,11 @@ type Model struct {
 
 	kconfig      *kconfigState
 	kconfigTexts map[string]string
+
+	multiUnit   bool
+	resolvedCfg *config.ResolvedProjectConfig
+	scopes      []*scopeEntry
+	activeScope int
 }
 
 type overlayKind int
@@ -165,6 +170,7 @@ func NewModel(in Input) Model {
 	if len(m.flat) > 0 {
 		m.selectFirstPkg()
 	}
+	m.initMultiUnitScopes(wb)
 	return m
 }
 

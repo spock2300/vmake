@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 
@@ -195,6 +194,9 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
 		return nil, fmt.Errorf("project context is not initialized")
 	}
+	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		return validateMultiUnitConfigStrict(ctx)
+	}
 	needed, err := resolveNeeded(ctx, false, false)
 	if err != nil {
 		return nil, err
@@ -339,12 +341,6 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 								targets[tName] = api.SnapshotTarget(t)
 							}
 							knownTargets[name] = targets
-							for _, sub := range api.BindSubGraphs(buildCtx) {
-								resolvedSub := ResolvePackageRef(ctx, needed, name, sub)
-								if resolvedSub != "" && !slices.Contains(meta.SubGraphs, resolvedSub) {
-									meta.SubGraphs = append(meta.SubGraphs, resolvedSub)
-								}
-							}
 						}
 					}
 					pkgMeta[name] = meta

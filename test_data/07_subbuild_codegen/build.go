@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -10,16 +12,22 @@ func Main(p *api.Package) {
 	p.AddRequires("//tools")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.BuildSubGraph("//tools")
-
-		if !p.DryRun() {
-			os.MkdirAll("output", 0755)
-		}
-		ctx.Exec(ctx.DepOutput("//tools:codegen"), "output/generated.h")
+		genHeader := p.BuildPath("output", "generated.h")
+		gen := ctx.Target("gen").
+			SetKind(api.TargetVoid).
+			AddOutputs(genHeader).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(filepath.Dir(genHeader), 0755); err != nil {
+					return err
+				}
+				return p.Run(ctx.TargetOutput("//tools:codegen"), genHeader)
+			})
+		gen.UseTargetOutput("//tools:codegen")
 
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddCFlags("-I.")
+			AddDeps("gen").
+			AddCFlags(fmt.Sprintf("-I%s", filepath.ToSlash(p.BuildPath())))
 	})
 }

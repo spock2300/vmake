@@ -72,6 +72,16 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		}
 	}
 
+	if result.MultiUnit {
+		if err := installMultiUnitIntoPrefix(ctx, result, opts, effectivePrefix); err != nil {
+			return err
+		}
+		if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
+			return fmt.Errorf("write manifest: %w", err)
+		}
+		return nil
+	}
+
 	installer := build.NewArtifactInstaller(result.Graph, result.PkgDirs, effectivePrefix)
 	installer.SetInstallType(opts.InstallType)
 
@@ -80,7 +90,7 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 			return ctx.Context.Err()
 		}
 		node := ctx.DepGraph.Packages[name]
-		if node.Pkg == nil || result.BuildCtxs[name] == nil || result.SubGraphRoots[name] {
+		if node.Pkg == nil || result.BuildCtxs[name] == nil {
 			continue
 		}
 		if err := InstallOnePackage(ctx, name, node, result, installer, result.GlobalValues, ctx.allOptions[name], opts.Prefix); err != nil {

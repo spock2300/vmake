@@ -37,23 +37,23 @@ type sourceStage struct {
 	locked            bool
 	dryRun            bool
 	pruneLock         bool
+	skipLayout        bool
 	dryRunDepsDir     string
 }
 
 type declareStage struct {
-	rc               *runContext
-	conf             *configStage
-	source           *sourceStage
-	bindings         map[string]*packageBinding
-	declarations     map[string]uint8
-	declarationPath  []string
-	scopeValues      map[string]any
-	subGraphErrors   map[string]error
-	subGraphRequests map[string]string
-	subGraphBuilt    map[string]bool
-	allTargets       map[string]map[string]*api.Target
-	pkgMetaMap       map[string]build.PkgBuildMeta
-	buildCtxs        map[string]*api.BuildContext
+	rc                *runContext
+	conf              *configStage
+	source            *sourceStage
+	bindings          map[string]*packageBinding
+	declarations      map[string]uint8
+	declarationPath   []string
+	scopeValues       map[string]any
+	allTargets        map[string]map[string]*api.Target
+	pkgMetaMap        map[string]build.PkgBuildMeta
+	buildCtxs         map[string]*api.BuildContext
+	unitName          string
+	crossUnitResolver func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
 }
 
 type planStage struct {

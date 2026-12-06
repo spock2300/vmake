@@ -35,6 +35,7 @@ type ArtifactInstaller struct {
 }
 
 type InstalledFile struct {
+	Unit        string
 	Package     string
 	Target      string
 	Source      string
@@ -46,7 +47,7 @@ func (i *ArtifactInstaller) InstalledFiles() []InstalledFile {
 }
 
 func (i *ArtifactInstaller) recordFile(pkg, target, source, destination string) {
-	i.files = append(i.files, InstalledFile{pkg, target, source, destination})
+	i.files = append(i.files, InstalledFile{Package: pkg, Target: target, Source: source, Destination: destination})
 }
 
 func copyArtifact(src, dest string, record func(string, string)) error {

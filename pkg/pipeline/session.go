@@ -43,18 +43,6 @@ func (s *declareStage) packageBindingValues(name string, base map[string]any) (m
 	return values, nil
 }
 
-func (s *declareStage) subGraphRequestSignature(name string, values, scope map[string]any) (string, error) {
-	encoded, err := json.Marshal(struct {
-		Values map[string]any
-		Scope  map[string]any
-		Flags  [4][]string
-	}{values, scope, s.rc.globalFlags})
-	if err != nil {
-		return "", fmt.Errorf("subgraph package %s configuration: %w", name, err)
-	}
-	return string(encoded), nil
-}
-
 func (s *declareStage) packageBindingSignature(name string, values map[string]any, tc *toolchain.Toolchain) (string, error) {
 	flags, _ := packageGlobalFlagsFor(s.rc, s.rc.ctx.DepGraph.Packages[name])
 	encoded, err := json.Marshal(struct {

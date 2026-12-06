@@ -82,19 +82,8 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 	if err != nil {
 		return err
 	}
-	buildCtx, err := s.activateAndDeclarePackage(name, node, bound)
-	if err != nil {
+	if _, err := s.activateAndDeclarePackage(name, node, bound); err != nil {
 		return err
-	}
-	if rawSubs := api.BindSubGraphs(buildCtx); len(rawSubs) > 0 {
-		meta := s.pkgMetaMap[name]
-		for _, sub := range rawSubs {
-			resolvedSub := canonicalPkgRef(s.rc.ctx, name, sub)
-			if !slices.Contains(meta.SubGraphs, resolvedSub) {
-				meta.SubGraphs = append(meta.SubGraphs, resolvedSub)
-			}
-		}
-		s.pkgMetaMap[name] = meta
 	}
 	s.declarations[name] = 2
 	return nil
@@ -115,7 +104,6 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 				}
 				return binding.values, true
 			}))
-			api.BindSetBuildSubGraphFunc(buildCtx, func(pkgName string) error { return s.buildSubGraph(name, pkgName) })
 			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutputFor(name, buildCtx, depRef) })
 			api.BindSetDepBuildDirFunc(buildCtx, func(depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) })
 			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
@@ -136,99 +124,6 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 	s.allTargets[name] = targets
 	s.buildCtxs[name] = buildCtx
 	return buildCtx, nil
-}
-
-func (s *declareStage) buildSubGraph(currentPkg, rootPkg string) (err error) {
-	rootPkg = canonicalPkgRef(s.rc.ctx, currentPkg, rootPkg)
-	if active := s.rc.session.ActiveTarget(); active != "" {
-		return fmt.Errorf("BuildSubGraph(%s) is not allowed while target %s is running", rootPkg, active)
-	}
-	previous, completed := s.subGraphErrors[rootPkg]
-	if s.subGraphBuilt[rootPkg] && !completed {
-		return fmt.Errorf("recursive BuildSubGraph(%s)", rootPkg)
-	}
-	if !s.conf.needed[rootPkg] {
-		return fmt.Errorf("subgraph package %s not found in required packages", rootPkg)
-	}
-	if currentPkg != "" {
-		if err := checkPackageVisibility(s.rc.ctx, currentPkg, rootPkg); err != nil {
-			return err
-		}
-	}
-	previousScope := s.scopeValues
-	base := previousScope
-	if base == nil {
-		base = s.rc.cfg.GlobalValues
-	}
-	values, err := s.packageBindingValues(rootPkg, base)
-	if err != nil {
-		return err
-	}
-	scope := maps.Clone(base)
-	for _, key := range []string{api.ToolchainOptionName, api.TargetOSOptionName, api.TargetTripleOptionName} {
-		scope[key] = values[key]
-	}
-	request, err := s.subGraphRequestSignature(rootPkg, values, scope)
-	if err != nil {
-		return err
-	}
-	subPkgs := build.CollectSubGraphPackages(rootPkg, s.pkgMetaMap, s.allTargets, s.conf.needed)
-	for _, name := range s.rc.ctx.Resolver.GetOrder() {
-		if !subPkgs[name] || s.bindings[name] == nil {
-			continue
-		}
-		values, err := s.packageBindingValues(name, scope)
-		if err != nil {
-			return err
-		}
-		if _, err := s.matchingPackageBinding(name, values); err != nil {
-			return err
-		}
-	}
-	if previous, ok := s.subGraphRequests[rootPkg]; ok && previous != request {
-		return fmt.Errorf("subgraph package %s was already requested with an incompatible build configuration", rootPkg)
-	}
-	if completed {
-		return previous
-	}
-	if s.subGraphRequests == nil {
-		s.subGraphRequests = make(map[string]string)
-	}
-	s.subGraphRequests[rootPkg] = request
-	s.subGraphBuilt[rootPkg] = true
-	defer func() { s.subGraphErrors[rootPkg] = err }()
-	defer scriptcall.Recover(&err)
-	s.scopeValues = scope
-	defer func() { s.scopeValues = previousScope }()
-	for {
-		if err := s.executeMainPackages(subPkgs); err != nil {
-			return err
-		}
-		expanded := build.CollectSubGraphPackages(rootPkg, s.pkgMetaMap, s.allTargets, s.conf.needed)
-		if len(expanded) == len(subPkgs) {
-			break
-		}
-		subPkgs = expanded
-	}
-	bound := s.bindings[rootPkg]
-	if bound == nil {
-		return fmt.Errorf("subgraph package %s has no build declaration", rootPkg)
-	}
-	env := buildEnvironment(s.rc, s.conf, s.source, s)
-	job := &build.BuildJob{
-		Env:          env,
-		Toolchain:    bound.toolchain,
-		Platform:     platformFromValues(bound.values),
-		Axes:         s.rc.cfg.Axes,
-		IncludeTests: s.rc.opts.IncludeTests,
-		Explain:      s.rc.opts.Explain,
-	}
-	return build.BuildSubGraph(job, build.SubGraphRequest{
-		RootPkg: rootPkg,
-		Targets: s.allTargets,
-		PkgMeta: s.pkgMetaMap,
-		Needed:  s.conf.needed,
-	})
 }
 
 func (s *declareStage) resolveDepTargets() map[string]map[string]*api.Target {

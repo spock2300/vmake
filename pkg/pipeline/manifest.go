@@ -60,13 +60,25 @@ func (e InstallManifestEntry) pathModuleDir(root string) (string, os.FileInfo, e
 	return dir, info, nil
 }
 
+type InstallManifestUnit struct {
+	Name         string   `json:"name"`
+	Install      bool     `json:"install"`
+	Toolchain    string   `json:"toolchain"`
+	Optimization string   `json:"optimization"`
+	DebugInfo    bool     `json:"debugInfo"`
+	Assertions   bool     `json:"assertions"`
+	Roots        []string `json:"roots,omitempty"`
+	DependsOn    []string `json:"dependsOn,omitempty"`
+}
+
 type InstallManifest struct {
 	VMake        string                 `json:"vmake"`
-	Toolchain    string                 `json:"toolchain"`
-	Optimization string                 `json:"optimization"`
-	DebugInfo    bool                   `json:"debugInfo"`
-	Assertions   bool                   `json:"assertions"`
+	Toolchain    string                 `json:"toolchain,omitempty"`
+	Optimization string                 `json:"optimization,omitempty"`
+	DebugInfo    bool                   `json:"debugInfo,omitempty"`
+	Assertions   bool                   `json:"assertions,omitempty"`
 	Generated    string                 `json:"generated"`
+	Units        []InstallManifestUnit  `json:"units,omitempty"`
 	Packages     []InstallManifestEntry `json:"packages"`
 }
 
@@ -229,6 +241,25 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		Assertions:   result.Axes.Assertions,
 		Generated:    time.Now().UTC().Format(time.RFC3339),
 		Packages:     packages,
+	}
+	if result.MultiUnit {
+		mf.Toolchain = ""
+		mf.Optimization = ""
+		mf.DebugInfo = false
+		mf.Assertions = false
+		mf.Units = make([]InstallManifestUnit, 0, len(result.Units))
+		for _, u := range result.Units {
+			mf.Units = append(mf.Units, InstallManifestUnit{
+				Name:         u.Name,
+				Install:      u.Install,
+				Toolchain:    u.TcName,
+				Optimization: u.Axes.Optimization,
+				DebugInfo:    u.Axes.DebugInfo,
+				Assertions:   u.Axes.Assertions,
+				Roots:        append([]string(nil), u.Roots...),
+				DependsOn:    append([]string(nil), u.DependsOn...),
+			})
+		}
 	}
 	path := filepath.Join(effectivePrefix, "manifest.json")
 	return jsonio.Save(path, mf)

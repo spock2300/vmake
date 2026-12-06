@@ -1,0 +1,170 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/config"
+)
+
+func TestConfigLeafSafeMultiUnitSetUnsetAndDoctor(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//boot","//app"]}`,
+		"boot/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("boot_mode").SetDefault("min").SetValues("min", "full")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("boot").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("feature").SetType(api.OptionBool).SetDefault(false)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"configs/base.json": `{
+  "version": "1",
+  "global": {
+    "options": {
+      "optimization": "2",
+      "debug_info": true
+    }
+  },
+  "units": {
+    "boot": {
+      "root": "//boot",
+      "global": {
+        "options": {
+          "optimization": "s"
+        }
+      }
+    },
+    "app": {
+      "root": "//app",
+      "entries": {
+        "//app": {
+          "options": {
+            "feature": true
+          }
+        }
+      }
+    }
+  }
+}
+`,
+		"configs/child.json": `{
+  "version": "1",
+  "extends": "base",
+  "units": {
+    "boot": {},
+    "app": {}
+  }
+}
+`,
+		"configs/single.json": `{
+  "version": "1",
+  "root": "//app",
+  "entries": {}
+}
+`,
+	})
+
+	baseBefore, err := os.ReadFile(filepath.Join(dir, "configs/base.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Single-unit rejects @default: and @boot:
+	_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "-c", "single", "--set", "@default:optimization=2")
+	if code == 0 || !strings.Contains(stderr, "single-unit") {
+		t.Fatalf("expected single-unit rejection for @default:, code=%d stderr=%s", code, stderr)
+	}
+
+	// 2. Multi-unit --set writes shared base (unprefixed) and unit local (@app:) to leaf only
+	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
+		"config", "-c", "child",
+		"--set", "assertions=off",
+		"--set", "@boot://boot:boot_mode=full",
+		"--unset", "@app://app:feature",
+		"--unset", "debug_info",
+	)
+	if code != 0 {
+		t.Fatalf("config modify failed (code=%d): %s", code, stderr)
+	}
+
+	// Parent file must remain completely untouched
+	baseAfter, err := os.ReadFile(filepath.Join(dir, "configs/base.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(baseBefore) != string(baseAfter) {
+		t.Fatalf("parent configs/base.json was modified!\nbefore:\n%s\nafter:\n%s", baseBefore, baseAfter)
+	}
+
+	// Inspect raw leaf JSON to verify null masks were written for inherited keys
+	childRaw, err := os.ReadFile(filepath.Join(dir, "configs/child.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(childRaw, &parsed); err != nil {
+		t.Fatalf("parse child.json: %v", err)
+	}
+	gOpts := parsed["global"].(map[string]any)["options"].(map[string]any)
+	if gOpts["assertions"] != "off" {
+		t.Fatalf("child shared assertions = %v, want off", gOpts["assertions"])
+	}
+	if val, exists := gOpts["debug_info"]; !exists || val != nil {
+		t.Fatalf("child shared debug_info = %v (exists=%v), want explicit null mask", val, exists)
+	}
+	appUnit := parsed["units"].(map[string]any)["app"].(map[string]any)
+	appEntry := appUnit["entries"].(map[string]any)["//app"].(map[string]any)["options"].(map[string]any)
+	if val, exists := appEntry["feature"]; !exists || val != nil {
+		t.Fatalf("child app //app:feature = %v (exists=%v), want explicit null mask", val, exists)
+	}
+
+	// Verify resolved config reflects the null masks and new values
+	resolved, _, err := config.LoadResolvedProjectWithOverride(dir, "child")
+	if err != nil {
+		t.Fatalf("LoadResolvedProjectWithOverride: %v", err)
+	}
+	if _, hasDebug := resolved.UnitMap["app"].Config.Global.Options["debug_info"]; hasDebug {
+		t.Fatal("app debug_info should be cleared by shared null mask")
+	}
+	if _, hasFeature := resolved.UnitMap["app"].Config.Entries["//app"].Options["feature"]; hasFeature {
+		t.Fatal("app //app:feature should be cleared by unit null mask")
+	}
+	if got := resolved.UnitMap["boot"].Config.Entries["//boot"].Options["boot_mode"]; got != "full" {
+		t.Fatalf("boot //boot:boot_mode = %v, want full", got)
+	}
+
+	// 3. Doctor passes on valid multi-unit configs and fails on broken one
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+	if code != 0 {
+		t.Fatalf("doctor failed on valid multi-unit configs (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
+	}
+
+	writeCLIFiles(t, dir, map[string]string{
+		"configs/broken_cycle.json": `{"version":"1","extends":"broken_cycle","units":{"boot":{"root":"//boot"}}}`,
+	})
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+	if code == 0 || !strings.Contains(stdout+stderr, "circular config extends") {
+		t.Fatalf("doctor should fail on circular extends, code=%d out=%s err=%s", code, stdout, stderr)
+	}
+}

@@ -1,0 +1,43 @@
+{
+  "version": "1",
+  "global": {
+    "options": {
+      "debug_info": "on",
+      "assertions": "off"
+    }
+  },
+  "units": {
+    "boot": {
+      "root": "//boot",
+      "install": false,
+      "global": {
+        "options": {
+          "optimization": "s"
+        }
+      },
+      "entries": {
+        "//sdk": {
+          "options": {
+            "mode": "boot"
+          }
+        }
+      }
+    },
+    "app": {
+      "root": "//app",
+      "install": true,
+      "global": {
+        "options": {
+          "optimization": "2"
+        }
+      },
+      "entries": {
+        "//sdk": {
+          "options": {
+            "mode": "app"
+          }
+        }
+      }
+    }
+  }
+}

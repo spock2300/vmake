@@ -27,11 +27,19 @@ type ConfigResult struct {
 	PresetValues   map[string]string
 	KConfigText    map[string]string
 	Editor         *config.Editor
+
+	multiUnit   bool
+	resolvedCfg *config.ResolvedProjectConfig
+	workDir     string
+	scopes      []*scopeEntry
 }
 
 func (r *ConfigResult) Commit(base *config.ConfigFile, kconfigs map[string][]*api.KConfigEntry, readKConfig func(pkg string, entry *api.KConfigEntry) (string, error)) (*config.ConfigFile, error) {
 	if r == nil {
 		return base.Clone(), nil
+	}
+	if r.multiUnit {
+		return commitMultiUnitLeaf(base, r.resolvedCfg, r.workDir, r.scopes)
 	}
 	return config.CommitSnapshot(base, config.CommitSnapshotInput{
 		Description:    r.Description,
@@ -68,6 +76,10 @@ func (m *Model) result() *ConfigResult {
 		PresetValues:   ed.PresetValues,
 		KConfigText:    maps.Clone(m.kconfigTexts),
 		Editor:         ed,
+		multiUnit:      m.multiUnit,
+		resolvedCfg:    m.resolvedCfg,
+		workDir:        m.workDir,
+		scopes:         m.snapshotScopes(),
 	}
 }
 
@@ -223,8 +235,18 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg.String() {
+	case "[":
+		if m.multiUnit {
+			m.SwitchScope(m.activeScope - 1)
+			return m, nil
+		}
+	case "]":
+		if m.multiUnit {
+			m.SwitchScope(m.activeScope + 1)
+			return m, nil
+		}
 	case "ctrl+c":
-		if m.ed().HasChanges() {
+		if m.hasAnyMultiUnitChanges() {
 			m.confirmQuit = true
 			m.confirmBtn = 0
 			return m, nil
@@ -1054,17 +1076,22 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	left := leftStyle.Render(leftContent)
 	topRow := lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", hm.selector)
 	headerContent := topRow
+	if m.multiUnit && hm.headerW > 0 {
+		if scopeBar := m.renderScopeBar(hm.headerW); scopeBar != "" {
+			headerContent += "\n" + scopeBar
+		}
+	}
 
 	var descRect dialogRect
 	if includeDesc && hm.headerW > 0 {
 		descLine := m.renderDescriptionRow(hm.headerW)
 		descRect = dialogRect{
 			x:      hm.style.GetBorderLeftSize() + hm.style.GetPaddingLeft(),
-			y:      hm.style.GetBorderTopSize() + hm.style.GetPaddingTop() + lipgloss.Height(topRow),
+			y:      hm.style.GetBorderTopSize() + hm.style.GetPaddingTop() + lipgloss.Height(headerContent),
 			width:  hm.headerW,
 			height: 1,
 		}
-		headerContent = topRow + "\n" + descLine
+		headerContent = headerContent + "\n" + descLine
 	}
 
 	return hm.style.Render(headerContent), descRect

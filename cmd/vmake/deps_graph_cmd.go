@@ -117,8 +117,8 @@ func newDepsGraphCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "graph",
 		Short: "Print the unified package or target dependency graph",
-		Long: `Print the unified dependency graph combining OnRequire, OnBuild (AddDeps and
-UseRequires) and BuildSubGraph edges without building or fetching sources.
+		Long: `Print the unified dependency graph combining OnRequire and OnBuild (AddDeps and
+UseRequires) edges without building or fetching sources.
 
 By default, each line prints "<from> <to>" at package granularity (matching
 'go mod graph'). Pass --targets for "<pkg>:<target>" granularity, or --format
@@ -184,8 +184,8 @@ func newDepsWhyCmd() *cobra.Command {
 		Use:   "why <pkg|pkg:target>",
 		Short: "Explain why a package or target is needed by the root build",
 		Long: `Show the dependency chain from active root package(s) or target(s) to the
-queried package or <pkg>:<target>, including the OnRequire, BuildSubGraph or
-OnBuild target edge that introduced each hop.`,
+queried package or <pkg>:<target>, including the OnRequire or OnBuild target
+edge that introduced each hop.`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeDepsWhyArg,
 		RunE: func(cmd *cobra.Command, args []string) error {

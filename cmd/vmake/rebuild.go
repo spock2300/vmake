@@ -23,13 +23,30 @@ func runRebuild(cmd *cobra.Command, args []string) error {
 		return withResolvedProject(execution, func(ctx *RuntimeContext) error {
 			executeCleanLocal(ctx)
 			vlog.Info("")
-			_, err := runReportedBuild(ctx, report, BuildOptions{IncludeTests: testsFlag, Jobs: jobsFlag, KeepGoing: keepGoingFlag, Explain: explainFlag})
+			overrides, err := currentBuildOverrides()
+			if err != nil {
+				return err
+			}
+			_, err = runReportedBuild(ctx, report, BuildOptions{
+				IncludeTests: testsFlag,
+				Jobs:         jobsFlag,
+				KeepGoing:    keepGoingFlag,
+				Explain:      explainFlag,
+				Units:        append([]string(nil), currentCommandSession().units...),
+				Overrides:    overrides,
+			})
 			return err
 		})
 	})
 }
 
 func executeCleanLocal(ctx *RuntimeContext) {
+	if isMulti := ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit; isMulti {
+		if err := pipeline.RunCleanUnits(ctx, true, false, append([]string(nil), currentCommandSession().units...)); err != nil {
+			vlog.Error("Error: %v", err)
+		}
+		return
+	}
 	vlog.Info("")
 	vlog.Info("Executing OnClean...")
 	if err := pipeline.ExecuteCleanHooks(ctx, true, true, true); err != nil {

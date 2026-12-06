@@ -10,7 +10,7 @@ func Main(p *api.Package) {
 	p.AddRequires("official/tinyexpr")
 
 	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.ToolchainOption()
+		ctx.SetHostPackage(true)
 
 		ctx.Option("magic").
 			SetDefault("42").

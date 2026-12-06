@@ -33,6 +33,7 @@ const (
 )
 
 type Artifact struct {
+	Unit        string `json:"unit,omitempty"`
 	Package     string `json:"package"`
 	Target      string `json:"target"`
 	BuildPath   string `json:"buildPath"`
@@ -61,6 +62,7 @@ type Summary struct {
 }
 
 type TestResult struct {
+	Unit       string `json:"unit,omitempty"`
 	Name       string `json:"name"`
 	Package    string `json:"package"`
 	Target     string `json:"target"`
@@ -71,6 +73,20 @@ type TestResult struct {
 	ExitCode   int    `json:"exitCode"`
 	Signal     string `json:"signal,omitempty"`
 	Output     string `json:"output,omitempty"`
+}
+
+type UnitReport struct {
+	Name         string                    `json:"name"`
+	Install      bool                      `json:"install"`
+	Roots        []string                  `json:"roots,omitempty"`
+	DependsOn    []string                  `json:"dependsOn,omitempty"`
+	Toolchain    string                    `json:"toolchain"`
+	Optimization string                    `json:"optimization"`
+	DebugInfo    bool                      `json:"debugInfo"`
+	Assertions   bool                      `json:"assertions"`
+	Global       map[string]any            `json:"global,omitempty"`
+	Packages     map[string]map[string]any `json:"packages,omitempty"`
+	Targets      []build.TargetResult      `json:"targets"`
 }
 
 type Report struct {
@@ -92,12 +108,13 @@ type Report struct {
 	Summary         *Summary                  `json:"summary,omitempty"`
 	ConfigFile      string                    `json:"configFile"`
 	ConfigSHA256    string                    `json:"configSha256"`
-	Global          map[string]any            `json:"global"`
-	Packages        map[string]map[string]any `json:"packages"`
-	Toolchain       string                    `json:"toolchain"`
-	Optimization    string                    `json:"optimization"`
-	DebugInfo       bool                      `json:"debugInfo"`
-	Assertions      bool                      `json:"assertions"`
+	Global          map[string]any            `json:"global,omitempty"`
+	Packages        map[string]map[string]any `json:"packages,omitempty"`
+	Toolchain       string                    `json:"toolchain,omitempty"`
+	Optimization    string                    `json:"optimization,omitempty"`
+	DebugInfo       bool                      `json:"debugInfo,omitempty"`
+	Assertions      bool                      `json:"assertions,omitempty"`
+	Units           []UnitReport              `json:"units,omitempty"`
 	CompileDatabase string                    `json:"compileDatabase"`
 	Targets         []build.TargetResult      `json:"targets"`
 	Tests           []TestResult              `json:"tests"`
@@ -306,6 +323,7 @@ func (r *Report) SetTestResults(tests []pipeline.TestResult) {
 	passed, failed := 0, 0
 	for i, test := range tests {
 		r.Tests[i] = TestResult{
+			Unit:       test.Unit,
 			Name:       test.FullName,
 			Package:    test.PackageName,
 			Target:     test.TargetName,
@@ -351,8 +369,37 @@ func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildRe
 	} else if err != nil {
 		return err
 	}
-	for name, buildContext := range result.BuildCtxs {
-		r.Packages[name] = maps.Clone(api.BindCfgVals(&buildContext.ConfigAccessor))
+	if result.MultiUnit {
+		r.Global = nil
+		r.Packages = nil
+		r.Toolchain = ""
+		r.Optimization = ""
+		r.DebugInfo = false
+		r.Assertions = false
+		r.Units = make([]UnitReport, 0, len(result.Units))
+		for _, u := range result.Units {
+			uPkgs := make(map[string]map[string]any, len(u.BuildCtxs))
+			for name, bc := range u.BuildCtxs {
+				uPkgs[name] = maps.Clone(api.BindCfgVals(&bc.ConfigAccessor))
+			}
+			r.Units = append(r.Units, UnitReport{
+				Name:         u.Name,
+				Install:      u.Install,
+				Roots:        append([]string(nil), u.Roots...),
+				DependsOn:    append([]string(nil), u.DependsOn...),
+				Toolchain:    u.TcName,
+				Optimization: u.Axes.Optimization,
+				DebugInfo:    u.Axes.DebugInfo,
+				Assertions:   u.Axes.Assertions,
+				Global:       maps.Clone(u.GlobalValues),
+				Packages:     uPkgs,
+				Targets:      append([]build.TargetResult(nil), u.Targets...),
+			})
+		}
+	} else {
+		for name, buildContext := range result.BuildCtxs {
+			r.Packages[name] = maps.Clone(api.BindCfgVals(&buildContext.ConfigAccessor))
+		}
 	}
 
 	seen := map[string]bool{}
@@ -381,7 +428,15 @@ func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildRe
 			return fmt.Errorf("installed artifact differs: %s", installed)
 		}
 		seen[key] = true
-		r.Artifacts = append(r.Artifacts, Artifact{file.Package, file.Target, source, installed, size, hash})
+		r.Artifacts = append(r.Artifacts, Artifact{
+			Unit:        file.Unit,
+			Package:     file.Package,
+			Target:      file.Target,
+			BuildPath:   source,
+			InstallPath: installed,
+			Size:        size,
+			SHA256:      hash,
+		})
 	}
 	slices.SortFunc(r.Artifacts, func(a, b Artifact) int {
 		if c := strings.Compare(a.BuildPath, b.BuildPath); c != 0 {
@@ -400,7 +455,6 @@ func NewSummary(result *pipeline.BuildResult, artifacts int) *Summary {
 		changedFiles = []string{}
 	}
 	summary := &Summary{
-		TargetsTotal:       len(result.Targets),
 		FilesCompiled:      result.Stats.Compiled,
 		FilesLinked:        result.Stats.Linked,
 		Callbacks:          result.Stats.Callbacks,
@@ -410,6 +464,10 @@ func NewSummary(result *pipeline.BuildResult, artifacts int) *Summary {
 		ExternalStages:     result.ExternalStages(),
 	}
 	for _, target := range result.Targets {
+		if target.Reused {
+			continue
+		}
+		summary.TargetsTotal++
 		switch target.Status {
 		case build.TargetStatusBuilt:
 			summary.TargetsBuilt++

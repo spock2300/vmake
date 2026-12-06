@@ -21,6 +21,95 @@ type PkgCleanEntry struct {
 	Name string
 }
 
+// RunCleanUnits runs clean with optional --unit filtering (non-expanding: cleans
+// only the explicitly named units without expanding upstream DAG dependencies).
+func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []string) error {
+	if !projectOpened && !cleanAll {
+		return fmt.Errorf("project configuration is unavailable; run 'vmake clean --all' or 'vmake distclean' to remove every build directory")
+	}
+	if len(units) > 0 && cleanAll {
+		return fmt.Errorf("--unit cannot be combined with --all")
+	}
+	isMulti := ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
+	if !isMulti && len(units) > 0 {
+		return fmt.Errorf("--unit is only valid for multi-unit configurations")
+	}
+	if cleanAll || !isMulti {
+		return RunClean(ctx, projectOpened, cleanAll)
+	}
+
+	resolved := ctx.ResolvedConfig
+	targetUnits := resolved.UnitOrder
+	if len(units) > 0 {
+		seen := make(map[string]bool, len(units))
+		targetUnits = make([]string, 0, len(units))
+		for _, u := range units {
+			if _, ok := resolved.UnitMap[u]; !ok {
+				return fmt.Errorf("unknown build unit %q (available: %s)", u, strings.Join(resolved.UnitOrder, ", "))
+			}
+			if !seen[u] {
+				seen[u] = true
+				targetUnits = append(targetUnits, u)
+			}
+		}
+	}
+
+	cleanedDirs := make(map[string]bool)
+	pkgDirsAll := make(map[string]*api.PkgDirs)
+
+	for _, uName := range targetUnits {
+		uSpec := resolved.UnitMap[uName]
+		uCtx := newUnitRuntimeContext(ctx, uSpec)
+		if err := Configure(uCtx); err != nil {
+			return fmt.Errorf("unit %q: %w", uName, err)
+		}
+		insp, err := InspectWithOptions(uCtx, InspectOptions{SkipUnresolvedPackages: true, FilterDeps: true, FreezeDeps: true})
+		if err != nil {
+			return fmt.Errorf("unit %q: %w", uName, err)
+		}
+		dirLookup := PackageDirsOf(insp)
+		// Run OnClean once per unique (pkg, BuildDir) and remove each unique BuildDir.
+		for _, name := range uCtx.Resolver.GetOrder() {
+			node := uCtx.DepGraph.Packages[name]
+			if node == nil || node.Source == nil || !insp.needed[name] {
+				continue
+			}
+			d := dirLookup(name)
+			if d == nil || d.BuildDir == "" {
+				continue
+			}
+			pkgDirsAll[name] = d
+			key := name + "\x00" + d.BuildDir
+			if cleanedDirs[key] {
+				continue
+			}
+			cleanedDirs[key] = true
+			view, _ := insp.Package(name)
+			if node.Pkg != nil {
+				node.Pkg.SetDirs(*d)
+				cleanCtx := api.NewCleanContext(name, view.Values)
+				api.BindSetCleanPackage(cleanCtx, node.Pkg)
+				api.BindPackageExecCleanFuncs(node.Pkg, d.SourceDir, func(fn api.CleanFunc) {
+					fn(cleanCtx)
+				})
+			}
+			if node.IsLocal() {
+				CleanDir(d.BuildDir, name, filepath.Base(d.BuildDir))
+			} else {
+				output := filepath.Dir(d.BuildDir)
+				CleanDir(output, name, filepath.Base(output))
+			}
+		}
+	}
+
+	RemoveStaleCompileDatabase(ctx)
+	if remaining := RemainingBuildDirectories(ctx, func(name string) *api.PkgDirs { return pkgDirsAll[name] }); remaining > 0 {
+		vlog.Info("Note: %d build director(ies) for other configurations remain; use 'vmake clean --all' or 'vmake distclean' to remove them.", remaining)
+	}
+	vlog.Info("Clean completed!")
+	return nil
+}
+
 func RunClean(ctx *RuntimeContext, projectOpened, cleanAll bool) error {
 	if !projectOpened && !cleanAll {
 		return fmt.Errorf("project configuration is unavailable; run 'vmake clean --all' or 'vmake distclean' to remove every build directory")
@@ -78,13 +167,7 @@ func CleanAllPackages(ctx *RuntimeContext) error {
 		roots = append(roots, manifest.Roots...)
 		roots = append(roots, manifest.DevRoots...)
 	}
-	profiles, err := config.ListProjectConfigs(root)
-	if err != nil {
-		return err
-	}
-	for _, profile := range profiles {
-		roots = append(roots, profile.Roots...)
-	}
+	roots = append(roots, config.CollectAllConfigRoots(root)...)
 	for _, name := range roots {
 		rel, local := api.LocalRelPath(name)
 		if !local || !filepath.IsLocal(filepath.FromSlash(rel)) || api.ValidatePackageRef(name) != nil {

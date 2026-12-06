@@ -524,13 +524,6 @@ func TestBuildGraphZeroTargetPublicUmbrellaWrappingInternalPackage(t *testing.T)
 	if !reflect.DeepEqual(appNode.Deps, []string{"//sdk/internal/secret:core"}) {
 		t.Fatalf("//app:app Deps = %v, want [//sdk/internal/secret:core]", appNode.Deps)
 	}
-
-	_, err = NewBuildGraph(map[string]map[string]*api.Target{"//a": {"t": makeTargetWithDeps("t")}}, map[string]PkgBuildMeta{
-		"//a": {Container: "//", SubGraphs: []string{"//a"}, VisPath: "@local/a"},
-	})
-	if err == nil || !strings.Contains(err.Error(), "package circular dependency detected: //a -> //a") {
-		t.Fatalf("expected self BuildSubGraph cycle error, got %v", err)
-	}
 }
 
 func TestDependencyResolversValidateTargetExistenceUniformly(t *testing.T) {

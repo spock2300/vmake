@@ -356,6 +356,46 @@ func (r *Resolver) sourceLink(id string) (string, bool) {
 	return path, ok && path != ""
 }
 
+func (r *Resolver) CloneForUnit() *Resolver {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.repoLocks = nil
+	cp.dryRunDir = ""
+	cp.graph = r.graph.CloneForUnit()
+	return &cp
+}
+
+func (g *Graph) CloneForUnit() *Graph {
+	if g == nil {
+		return nil
+	}
+	cp := &Graph{
+		Containers:        g.Containers,
+		Packages:          make(map[string]*PackageNode, len(g.Packages)),
+		Roots:             append([]string(nil), g.Roots...),
+		Order:             append([]string(nil), g.Order...),
+		SourceConstraints: make(map[string][]string, len(g.SourceConstraints)),
+		frozen:            false,
+	}
+	for k, cs := range g.SourceConstraints {
+		cp.SourceConstraints[k] = append([]string(nil), cs...)
+	}
+	for id, node := range g.Packages {
+		if node == nil {
+			continue
+		}
+		nc := *node
+		nc.Deps = append([]string(nil), node.Deps...)
+		nc.Constraints = append([]string(nil), node.Constraints...)
+		nc.ScriptContainers = append([]string(nil), node.ScriptContainers...)
+		nc.Pkg = api.BindClonePackageForUnit(node.Pkg)
+		cp.Packages[id] = &nc
+	}
+	return cp
+}
+
 func (r *Resolver) Graph() *Graph {
 	return r.graph
 }

@@ -333,6 +333,9 @@ func (s *Scheduler) Build(fullName string) error {
 		outcome.Result.Size = s.stats.TargetSize(fullName)
 	}
 	if s.session != nil {
+		if info := s.pkgs[s.graph.Nodes[fullName].PkgName]; info != nil {
+			outcome.BuildKey = info.BuildKey
+		}
 		s.session.recordTarget(*outcome)
 	}
 	return nil

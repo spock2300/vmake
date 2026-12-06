@@ -45,19 +45,6 @@ func TestBuildContextSyncConfigDefinesCombined(t *testing.T) {
 	}
 }
 
-func TestBuildContextBuildSubGraphDryRun(t *testing.T) {
-	ctx := NewBuildContext("app", nil).SetDryRun(true)
-	called := false
-	BindSetBuildSubGraphFunc(ctx, func(name string) error {
-		called = true
-		return nil
-	})
-	ctx.BuildSubGraph("codegen")
-	if called {
-		t.Error("BuildSubGraph should be skipped in dry-run")
-	}
-}
-
 func TestBuildContextDepOutputDryRun(t *testing.T) {
 	ctx := NewBuildContext("app", nil).SetDryRun(true)
 	BindSetDepOutputFunc(ctx, func(ref string) string {

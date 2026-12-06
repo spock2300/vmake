@@ -1,0 +1,351 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeJSON(t *testing.T, root, rel, body string) string {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestValidateUnitName(t *testing.T) {
+	valid := []string{"a", "boot", "bootloader", "app_1", "core-m33", "a0123456789012345678901234567890"}
+	for _, n := range valid {
+		if err := ValidateUnitName(n); err != nil {
+			t.Errorf("ValidateUnitName(%q) unexpected error: %v", n, err)
+		}
+	}
+	invalid := []string{"", "default", "all", "host", "global", "Boot", "1boot", "-boot", "a.b", "a/b", "a:b", "a01234567890123456789012345678901"}
+	for _, n := range invalid {
+		if err := ValidateUnitName(n); err == nil {
+			t.Errorf("ValidateUnitName(%q) expected error, got nil", n)
+		}
+	}
+}
+
+func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
+	root := t.TempDir()
+
+	// Standalone single-unit bootloader config
+	writeJSON(t, root, "configs/boot_base.json", `{
+		"version": "1",
+		"root": "//bootloader",
+		"global": {
+			"toolchain": "arm-gcc",
+			"options": {
+				"optimization": "s",
+				"debug_info": false,
+				"from_boot_ext": "ext-val"
+			}
+		},
+		"entries": {
+			"//sdk": {
+				"options": {
+					"rtos": false,
+					"log": "error"
+				}
+			}
+		}
+	}`)
+
+	// Parent multi-unit base config
+	writeJSON(t, root, "configs/sku_base.json", `{
+		"version": "1",
+		"description": "parent description should not inherit",
+		"global": {
+			"toolchain": "arm-gcc",
+			"options": {
+				"chip": "py32f5",
+				"optimization": "2",
+				"shared_opt": "from-parent-shared",
+				"clear_me": "parent-val"
+			}
+		},
+		"entries": {
+			"//board": {
+				"options": {
+					"board_rev": "v1",
+					"shared_board": true
+				}
+			}
+		},
+		"units": {
+			"bootloader": {
+				"extends": "boot_base",
+				"install": false,
+				"entries": {
+					"//sdk": {
+						"options": {
+							"log": "warn"
+						}
+					}
+				}
+			},
+			"app": {
+				"root": "//app",
+				"global": {
+					"options": {
+						"debug_info": true
+					}
+				},
+				"entries": {
+					"//sdk": {
+						"options": {
+							"rtos": true
+						}
+					}
+				}
+			},
+			"obsolete": {
+				"root": "//obsolete"
+			}
+		}
+	}`)
+
+	// Child multi-unit SKU config
+	childPath := writeJSON(t, root, "configs/sku_pro.json", `{
+		"version": "1",
+		"description": "pro sku",
+		"extends": "sku_base",
+		"global": {
+			"options": {
+				"shared_opt": "from-child-shared",
+				"clear_me": null
+			}
+		},
+		"units": {
+			"bootloader": {
+				"global": {
+					"options": {
+						"from_boot_ext": null
+					}
+				}
+			},
+			"app": {
+				"entries": {
+					"//board": {
+						"options": {
+							"board_rev": "v2"
+						}
+					}
+				}
+			},
+			"obsolete": null
+		}
+	}`)
+
+	leaf, err := Load(childPath)
+	if err != nil {
+		t.Fatalf("Load child: %v", err)
+	}
+	res, err := ResolveProjectConfig(root, childPath, leaf)
+	if err != nil {
+		t.Fatalf("ResolveProjectConfig: %v", err)
+	}
+	if !res.MultiUnit {
+		t.Fatal("expected MultiUnit = true")
+	}
+	// obsolete unit removed by null
+	if _, ok := res.UnitMap["obsolete"]; ok {
+		t.Fatal("obsolete unit should be removed by null")
+	}
+	if got := strings.Join(res.UnitOrder, ","); got != "app,bootloader" {
+		t.Fatalf("UnitOrder = %s, want app,bootloader", got)
+	}
+
+	boot := res.UnitMap["bootloader"]
+	if boot.Install {
+		t.Fatal("bootloader.Install = true, want false (inherited from sku_base)")
+	}
+	if len(boot.Roots) != 1 || boot.Roots[0] != "//bootloader" {
+		t.Fatalf("bootloader.Roots = %v, want [//bootloader]", boot.Roots)
+	}
+	// Shared base -> unit extends -> parent unit local -> child unit local
+	if got := boot.Config.Global.Options["chip"]; got != "py32f5" {
+		t.Fatalf("bootloader chip = %v, want py32f5", got)
+	}
+	if got := boot.Config.Global.Options["shared_opt"]; got != "from-child-shared" {
+		t.Fatalf("bootloader shared_opt = %v, want from-child-shared", got)
+	}
+	if _, exists := boot.Config.Global.Options["clear_me"]; exists {
+		t.Fatalf("bootloader clear_me should be cleared by child shared null")
+	}
+	if got := boot.Config.Global.Options["optimization"]; got != "s" {
+		t.Fatalf("bootloader optimization = %v, want s (unit.extends beats shared base)", got)
+	}
+	if _, exists := boot.Config.Global.Options["from_boot_ext"]; exists {
+		t.Fatalf("bootloader from_boot_ext should be cleared by child unit null")
+	}
+	if got := boot.Provenance.Global["from_boot_ext"]; got != ValueSourceCleared {
+		t.Fatalf("bootloader Provenance.Global[from_boot_ext] = %q, want cleared", got)
+	}
+	if got := boot.Config.Entries["//sdk"].Options["log"]; got != "warn" {
+		t.Fatalf("bootloader //sdk:log = %v, want warn (parent unit local beats unit.extends)", got)
+	}
+
+	app := res.UnitMap["app"]
+	if !app.Install {
+		t.Fatal("app.Install = false, want default true")
+	}
+	if got := app.Config.Global.Options["optimization"]; got != "2" {
+		t.Fatalf("app optimization = %v, want 2 (from shared base)", got)
+	}
+	if got := app.Config.Entries["//board"].Options["board_rev"]; got != "v2" {
+		t.Fatalf("app //board:board_rev = %v, want v2 (from child unit local)", got)
+	}
+	if got := app.Provenance.EntryOpt["//board"]["board_rev"]; got != ValueSourceUnit {
+		t.Fatalf("app Provenance.EntryOpt[//board][board_rev] = %q, want unit", got)
+	}
+
+	// LowerLayerHasOption checks for leaf-safe --unset
+	hasLower, err := res.LowerLayerHasOption(root, "app", "//board", "board_rev")
+	if err != nil || !hasLower {
+		t.Fatalf("LowerLayerHasOption(app, //board, board_rev) = %v, %v; want true, nil", hasLower, err)
+	}
+	hasLower, err = res.LowerLayerHasOption(root, "app", "//board", "nonexistent")
+	if err != nil || hasLower {
+		t.Fatalf("LowerLayerHasOption(app, //board, nonexistent) = %v, %v; want false, nil", hasLower, err)
+	}
+}
+
+func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
+	t.Run("rejects unknown top-level key", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","bogus":true,"units":{"app":{"root":"//app"}}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "unknown top-level field") {
+			t.Fatalf("expected unknown top-level field error, got %v", err)
+		}
+	})
+
+	t.Run("rejects top-level root with units", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","root":"//app","units":{"app":{"root":"//app"}}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level root or roots") {
+			t.Fatalf("expected top-level root error, got %v", err)
+		}
+	})
+
+	t.Run("rejects empty units map", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","units":{}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "must not be empty") {
+			t.Fatalf("expected empty units error, got %v", err)
+		}
+	})
+
+	t.Run("rejects reserved unit name", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","units":{"default":{"root":"//app"}}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Fatalf("expected reserved unit name error, got %v", err)
+		}
+	})
+
+	t.Run("rejects cross-kind file extends", func(t *testing.T) {
+		root := t.TempDir()
+		writeJSON(t, root, "configs/single.json", `{"version":"1","root":"//app","entries":{}}`)
+		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","extends":"single","units":{"app":{"root":"//app"}}}`)
+		leaf, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "cannot extend single-unit") {
+			t.Fatalf("expected cross-kind error, got %v", err)
+		}
+	})
+
+	t.Run("rejects unit extends targeting multi-unit config", func(t *testing.T) {
+		root := t.TempDir()
+		writeJSON(t, root, "configs/other_multi.json", `{"version":"1","units":{"a":{"root":"//a"}}}`)
+		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","units":{"a":{"extends":"other_multi"}}}`)
+		leaf, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "cannot extend multi-unit") {
+			t.Fatalf("expected unit extends multi-unit error, got %v", err)
+		}
+	})
+
+	t.Run("rejects extends cycle", func(t *testing.T) {
+		root := t.TempDir()
+		writeJSON(t, root, "configs/a.json", `{"version":"1","extends":"b","entries":{}}`)
+		p := writeJSON(t, root, "configs/b.json", `{"version":"1","extends":"a","entries":{}}`)
+		leaf, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "circular config extends") {
+			t.Fatalf("expected cycle error, got %v", err)
+		}
+	})
+
+	t.Run("rejects extends depth > 8", func(t *testing.T) {
+		root := t.TempDir()
+		writeJSON(t, root, "configs/c0.json", `{"version":"1","entries":{}}`)
+		for i := 1; i <= 9; i++ {
+			writeJSON(t, root, "configs/c"+string(rune('0'+i))+".json", `{"version":"1","extends":"c`+string(rune('0'+i-1))+`","entries":{}}`)
+		}
+		p := filepath.Join(root, "configs", "c9.json")
+		leaf, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "maximum depth") {
+			t.Fatalf("expected max depth error, got %v", err)
+		}
+	})
+
+	t.Run("rejects missing unit root", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","units":{"app":{"global":{"options":{"optimization":"2"}}}}}`)
+		leaf, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "no root or roots") {
+			t.Fatalf("expected missing root error, got %v", err)
+		}
+	})
+
+	t.Run("rejects malformed unit entry object", func(t *testing.T) {
+		root := t.TempDir()
+		p := writeJSON(t, root, "configs/bad_unit_entry.json", `{"version":"1","units":{"app":{"root":"//app","entries":{"//app":"not-an-object"}}}}`)
+		if _, err := Load(p); err == nil {
+			t.Fatal("expected error for malformed unit entry object, got nil")
+		}
+	})
+}
+
+func TestParseUnitSetAndUnsetFlags(t *testing.T) {
+	u, p, o, v, err := ParseUnitSetFlag("@app://sdk:rtos=true")
+	if err != nil || u != "app" || p != "//sdk" || o != "rtos" || v != "true" {
+		t.Fatalf("got (%q,%q,%q,%q,%v)", u, p, o, v, err)
+	}
+	u, p, o, v, err = ParseUnitSetFlag("@boot:optimization=s")
+	if err != nil || u != "boot" || p != "" || o != "optimization" || v != "s" {
+		t.Fatalf("got (%q,%q,%q,%q,%v)", u, p, o, v, err)
+	}
+	u, p, o, err = ParseUnitUnsetFlag("@app://sdk:rtos")
+	if err != nil || u != "app" || p != "//sdk" || o != "rtos" {
+		t.Fatalf("got (%q,%q,%q,%v)", u, p, o, err)
+	}
+	// Single-unit wrappers must reject @unit:
+	if _, _, _, err := ParseSetFlag("@default:optimization=2"); err == nil {
+		t.Fatal("ParseSetFlag should reject @default:")
+	}
+	if _, _, err := ParseUnsetFlag("@default:optimization"); err == nil {
+		t.Fatal("ParseUnsetFlag should reject @default:")
+	}
+}

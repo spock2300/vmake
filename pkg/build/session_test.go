@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -76,57 +75,6 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 				t.Fatalf("lost cross-toolchain compilation commands: %d", len(commands))
 			}
 		})
-	}
-}
-
-func TestSubGraphAndMainPipelineShareTargetSession(t *testing.T) {
-	dir := t.TempDir()
-	var executed []string
-	makeVoid := func(name string, deps ...string) *api.Target {
-		return makeTargetWithDeps(name, deps...).SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
-			executed = append(executed, name)
-			return nil
-		})
-	}
-	first, second := makeVoid("first"), makeVoid("second", "//p:first")
-	native := nativeTestScheduler(t, dir, first)
-	targets := map[string]map[string]*api.Target{"//p": {"first": first}, "//q": {"second": second}}
-	dirs := map[string]*api.PkgDirs{
-		"//p": {SourceDir: dir, BuildDir: filepath.Join(dir, "p-build")},
-		"//q": {SourceDir: dir, BuildDir: filepath.Join(dir, "q-build")},
-	}
-	packages := map[string]*api.Package{"//p": api.NewPackage().SetDirs(*dirs["//p"]), "//q": api.NewPackage().SetDirs(*dirs["//q"])}
-	meta := map[string]PkgBuildMeta{"//p": {Container: "//"}, "//q": {Container: "//", Deps: []string{"//p"}}}
-	session := NewSession(nil)
-	env := testBuildEnv(dirs, packages, map[string]*toolchain.Toolchain{
-		"//p": native.toolchain,
-		"//q": native.toolchain,
-		"//unrelated": {
-			Name:  "missing-toolchain",
-			Tools: toolchain.Tools{CC: filepath.Join(dir, "missing-cc")},
-		},
-	}, session, dir)
-	base := testBuildJob(nil, native.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
-	req := SubGraphRequest{
-		Targets: targets, PkgMeta: meta,
-		Needed: map[string]bool{"//p": true, "//q": true},
-	}
-	for _, root := range []string{"//p", "//q"} {
-		req.RootPkg = root
-		if err := BuildSubGraph(base, req); err != nil {
-			t.Fatal(err)
-		}
-	}
-	graph, err := NewBuildGraph(targets, meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base.Graph = graph
-	if _, err := base.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(executed, []string{"first", "second"}) {
-		t.Fatalf("targets rerun across subgraphs and main graph: %v", executed)
 	}
 }
 

@@ -57,9 +57,13 @@ func runDoctor() {
 	if projectDir := findProjectDirSoft(); projectDir != "" {
 		workDir = projectDir
 	}
-	cfg, _, err := config.LoadProjectWithOverride(workDir, configFlag)
+	cfg, cfgPath, err := config.LoadProjectWithOverride(workDir, configFlag)
 	if err != nil {
 		fatalMsg("load project config: %v", err)
+	}
+	resolvedCfg, resErr := config.ResolveProjectConfig(workDir, cfgPath, cfg)
+	if resErr == nil && !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
+		cfg = resolvedCfg.Units[0].Config
 	}
 	nested := checkNestedProjectMarker(startDir, workDir)
 	entries, err := pipeline.ScanPackages(workDir)
@@ -82,6 +86,7 @@ func runDoctor() {
 	}
 	findings = append(findings, checkInstalledSkill(getSkillPath())...)
 	findings = append(findings, nested...)
+	findings = append(findings, checkDoctorProjectConfigs(workDir)...)
 
 	manifest, _, manifestErr := buildscript.LoadManifest(workDir)
 	if manifestErr != nil {
@@ -123,7 +128,7 @@ func runDoctor() {
 	}
 
 	explicitRoots := manifest != nil && (len(manifest.Roots) > 0 || len(manifest.DevRoots) > 0)
-	cfgRoots := cfg != nil && (cfg.Root != "" || len(cfg.Roots) > 0)
+	cfgRoots := cfg != nil && (cfg.Root != "" || len(cfg.Roots) > 0 || cfg.IsMultiUnit())
 	if !explicitRoots && !cfgRoots && !hasRootBuildGo && len(sources) > 1 {
 		findings = append(findings, doctorFinding{
 			Severity: "warn",
@@ -133,6 +138,26 @@ func runDoctor() {
 	}
 
 	reportDoctorFindings(workDir, findings)
+}
+
+func checkDoctorProjectConfigs(workDir string) []doctorFinding {
+	infos := config.ValidateProjectConfigFiles(workDir)
+	var findings []doctorFinding
+	for _, info := range infos {
+		if info.Error != nil {
+			file := info.Path
+			if file == "" {
+				file = filepath.Join(workDir, filepath.FromSlash(info.Name))
+			}
+			findings = append(findings, doctorFinding{
+				Severity: "error",
+				File:     file,
+				Category: "config",
+				Message:  info.Error.Error(),
+			})
+		}
+	}
+	return findings
 }
 
 func checkNestedProjectMarker(startDir, workDir string) []doctorFinding {

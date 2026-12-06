@@ -14,6 +14,7 @@ func SnapshotTarget(target *Target) *Target {
 	copy.publicLinks = slices.Clone(target.publicLinks)
 	copy.providedLibs = slices.Clone(target.providedLibs)
 	copy.deps = slices.Clone(target.deps)
+	copy.unitDeps = slices.Clone(target.unitDeps)
 	copy.cflags = slices.Clone(target.cflags)
 	copy.publicCFlags = slices.Clone(target.publicCFlags)
 	copy.cxxflags = slices.Clone(target.cxxflags)

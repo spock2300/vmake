@@ -35,7 +35,6 @@ func TestDeclarePackageTargetsDryRunWiring(t *testing.T) {
 		sawCC = node.Pkg.CC()
 		depOutput = ctx.DepOutput("other:tgt")
 		depSrcDir = ctx.DepSrcDir("other")
-		ctx.BuildSubGraph("other")
 		ctx.Exec("vmake-definitely-missing-cmd-xyz")
 		ctx.Target("app").SetKind(api.TargetBinary)
 	})

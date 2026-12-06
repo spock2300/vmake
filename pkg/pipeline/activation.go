@@ -12,7 +12,7 @@ type ActivationMode int
 
 const (
 	// ActivationBuild performs real OnBuild wiring: config lookup with bound
-	// package values, real subgraph/dependency callbacks and config defines.
+	// package values, real dependency callbacks and config defines.
 	ActivationBuild ActivationMode = iota
 	// ActivationDeclarative performs dry-run OnBuild wiring used by inspect,
 	// query, check-symbols, config check and deps graph.
@@ -40,7 +40,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	platform := platformFromValues(api.BindCfgVals(&buildCtx.ConfigAccessor))
 	if opts.Mode == ActivationDeclarative {
 		buildCtx.SetDryRun(true)
-		api.BindSetBuildSubGraphFunc(buildCtx, func(string) error { return nil })
+		api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, values, nil))
 		api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })
 		api.BindSetDepBuildDirFunc(buildCtx, func(string) string { return "" })
 		api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {

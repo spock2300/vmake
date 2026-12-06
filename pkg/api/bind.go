@@ -2,9 +2,74 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 )
+
+func BindSetScriptRebind(p *Package, fn func(*Package)) {
+	if p != nil {
+		p.rebindForUnit = fn
+	}
+}
+
+func BindClonePackageForUnit(src *Package) *Package {
+	if src == nil {
+		return nil
+	}
+	if src.rebindForUnit != nil {
+		cp := NewPackage()
+		cp.PackageMeta = src.PackageMeta
+		cp.scriptDir = src.scriptDir
+		cp.scriptDigest = src.scriptDigest
+		cp.scriptModules = maps.Clone(src.scriptModules)
+		cp.rebindForUnit = src.rebindForUnit
+		src.rebindForUnit(cp)
+		return cp
+	}
+	cp := &Package{
+		PackageMeta:    src.PackageMeta,
+		ConfigAccessor: NewConfigAccessor(nil, nil),
+		gitURLs:        append([]string(nil), src.gitURLs...),
+		homepage:       src.homepage,
+		description:    src.description,
+		license:        src.license,
+		versions:       maps.Clone(src.versions),
+		submodules:     src.submodules,
+		baseRequires:   append([]RequireInfo(nil), src.baseRequires...),
+		requireFuncs:   append([]RequireFunc(nil), src.requireFuncs...),
+		configFuncs:    append([]ConfigFunc(nil), src.configFuncs...),
+		configureDepsFuncs: append([]ConfigureDepsFunc(nil), src.configureDepsFuncs...),
+		buildFuncs:     append([]BuildFunc(nil), src.buildFuncs...),
+		installFuncs:   append([]InstallFunc(nil), src.installFuncs...),
+		cleanFuncs:     append([]CleanFunc(nil), src.cleanFuncs...),
+		packageFunc:    src.packageFunc,
+		scriptDir:      src.scriptDir,
+		srcCodeDir:     src.srcCodeDir,
+		deps:           make(map[string]*InstalledPackage),
+		patches:        append([]string(nil), src.patches...),
+		scriptDigest:   src.scriptDigest,
+		scriptModules:  maps.Clone(src.scriptModules),
+	}
+	cp.requires.AddInfos(src.requires.Get()...)
+	if len(src.kconfigEntries) > 0 {
+		cp.kconfigEntries = make([]*KConfigEntry, len(src.kconfigEntries))
+		for i, k := range src.kconfigEntries {
+			if k == nil {
+				continue
+			}
+			kc := *k
+			kc.patchValues = maps.Clone(k.patchValues)
+			kc.presets = append([]string(nil), k.presets...)
+			kc.env = maps.Clone(k.env)
+			kc.forced = maps.Clone(k.forced)
+			kc.hidden = append([]string(nil), k.hidden...)
+			kc.menuconfigArgs = append([]string(nil), k.menuconfigArgs...)
+			cp.kconfigEntries[i] = &kc
+		}
+	}
+	return cp
+}
 
 func BindSetConfigLookup(accessor *ConfigAccessor, fn func(pkg, name string) (any, *Option, error)) {
 	accessor.setConfigLookup(fn)
@@ -34,16 +99,19 @@ func BindSetOptionExists(ctx *DepConfigContext, fn func(depPkg, option string) (
 	return ctx.setOptionExists(fn)
 }
 
-func BindSetBuildSubGraphFunc(ctx *BuildContext, fn func(string) error) *BuildContext {
-	return ctx.setBuildSubGraphFunc(fn)
-}
-
 func BindSetDepOutputFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.setDepOutputFunc(fn)
 }
 
 func BindSetDepBuildDirFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.depBuildDirFunc = fn
+}
+
+func BindActiveUseTargetOutputTarget(ctx *BuildContext) *Target {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.activeOutputTarget
 }
 
 func BindTargetOutputResolver(ctx *BuildContext, fn func(ref, name string) (string, error)) {
@@ -57,6 +125,13 @@ const (
 	BindTargetInstallEnabled
 	BindTargetInstallDisabled
 )
+
+func BindTargetUnitDeps(t *Target) []CrossUnitOutputEdge {
+	if t == nil || len(t.unitDeps) == 0 {
+		return nil
+	}
+	return append([]CrossUnitOutputEdge(nil), t.unitDeps...)
+}
 
 func BindTargetInstallState(t *Target) BindTargetInstallMode {
 	if t == nil {
@@ -79,10 +154,6 @@ func BindSetPackage(ctx *BuildContext, pkg *Package) *BuildContext {
 
 func BindSetCleanPackage(ctx *CleanContext, pkg *Package) *CleanContext {
 	return ctx.setPackage(pkg)
-}
-
-func BindSubGraphs(ctx *BuildContext) []string {
-	return ctx.hostSubGraphs()
 }
 
 func BindBuildContextExecutedHelperStages(ctx *BuildContext) int {

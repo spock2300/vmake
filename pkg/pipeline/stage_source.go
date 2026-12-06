@@ -215,11 +215,17 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 			}
 		}
 
-		if err := s.setPackageLayout(name, resolvedTools); err != nil {
-			return err
-		}
-		if err := s.preparePackageWorkspace(name); err != nil {
-			return fmt.Errorf("prepare workspace for %s: %w", name, err)
+		if !s.skipLayout {
+			if err := s.setPackageLayout(name, resolvedTools); err != nil {
+				return err
+			}
+			if err := s.preparePackageWorkspace(name); err != nil {
+				return fmt.Errorf("prepare workspace for %s: %w", name, err)
+			}
+		} else if !node.IsLocal() || node.HasOwnGit() {
+			if err := s.preparePackageWorkspace(name); err != nil {
+				return fmt.Errorf("prepare workspace for %s: %w", name, err)
+			}
 		}
 	}
 	return nil

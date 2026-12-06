@@ -43,8 +43,9 @@ func openInspection(req inspectionRequest) (*inspectionSession, error) {
 	if ctx.Paths != nil {
 		root = ctx.Paths.ProjectDir
 	}
+	filterDeps := !(ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit)
 	inspection, err := pipeline.InspectWithOptions(ctx, pipeline.InspectOptions{
-		FilterDeps:  true,
+		FilterDeps:  filterDeps,
 		Facts:       req.facts,
 		BuildReport: buildreport.ReportPath(root),
 		TestReport:  buildreport.TestReportPath(root),

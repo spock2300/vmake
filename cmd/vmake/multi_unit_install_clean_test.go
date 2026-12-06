@@ -1,0 +1,206 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMultiUnitAtomicInstallReportManifestAndClean(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//boot","//app"]}`,
+		"boot/build.go": `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := p.BuildPath("boot.bin")
+		ctx.Target("boot").
+			SetKind(api.TargetVoid).
+			AddInputs("build.go").
+			AddOutputs(out).
+			SetInstall(true).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+					return err
+				}
+				return os.WriteFile(out, []byte("BOOT_IMG"), 0644)
+			})
+	})
+}
+`,
+		"app/build.go": `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		bootBin := ctx.TargetOutput("@boot://boot:boot")
+		out := p.BuildPath("app.bin")
+		t := ctx.Target("app").
+			SetKind(api.TargetVoid).
+			AddInputs("build.go").
+			AddOutputs(out).
+			SetInstall(true).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+					return err
+				}
+				b, err := os.ReadFile(bootBin)
+				if err != nil {
+					return err
+				}
+				return os.WriteFile(out, append(b, []byte("+APP")...), 0644)
+			})
+		t.UseTargetOutput("@boot://boot:boot")
+	})
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "boot": {
+      "root": "//boot",
+      "install": false
+    },
+    "app": {
+      "root": "//app",
+      "install": true
+    }
+  }
+}
+`,
+		"configs/conflict.json": `{
+  "version": "1",
+  "units": {
+    "u1": { "root": "//c1", "install": true },
+    "u2": { "root": "//c2", "install": true }
+  }
+}
+`,
+		"c1/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := p.BuildPath("shared.txt")
+		ctx.Target("t1").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).SetInstallDir("share").
+			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte("ONE"), 0644) })
+	})
+}
+`,
+		"c2/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := p.BuildPath("shared.txt")
+		ctx.Target("t2").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).SetInstallDir("share").
+			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte("TWO"), 0644) })
+	})
+}
+`,
+	})
+
+	// 1. Multi-unit build -i respects install: false on boot, installs app.bin, writes manifest.json + vmake-build.json
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i")
+	if code != 0 {
+		t.Fatalf("build -i failed (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "install", "boot.bin")); !os.IsNotExist(err) {
+		t.Fatalf("boot.bin should NOT be installed when units.boot.install=false")
+	}
+	appInstalled, err := os.ReadFile(filepath.Join(dir, "install", "app.bin"))
+	if err != nil {
+		t.Fatalf("read installed app.bin: %v", err)
+	}
+	if string(appInstalled) != "BOOT_IMG+APP" {
+		t.Fatalf("installed app.bin = %q, want BOOT_IMG+APP", string(appInstalled))
+	}
+
+	// Verify install/manifest.json has units[] in topological order (boot, app)
+	mfBytes, err := os.ReadFile(filepath.Join(dir, "install", "manifest.json"))
+	if err != nil {
+		t.Fatalf("read manifest.json: %v", err)
+	}
+	var mf struct {
+		Units []struct {
+			Name      string   `json:"name"`
+			Install   bool     `json:"install"`
+			DependsOn []string `json:"dependsOn"`
+		} `json:"units"`
+	}
+	if err := json.Unmarshal(mfBytes, &mf); err != nil {
+		t.Fatalf("parse manifest.json: %v", err)
+	}
+	if len(mf.Units) != 2 || mf.Units[0].Name != "boot" || mf.Units[1].Name != "app" || mf.Units[0].Install || !mf.Units[1].Install {
+		t.Fatalf("unexpected manifest units: %+v", mf.Units)
+	}
+
+	// Verify build/vmake-build.json has units[] and unit-tagged targets/artifacts
+	repBytes, err := os.ReadFile(filepath.Join(dir, "build", "vmake-build.json"))
+	if err != nil {
+		t.Fatalf("read vmake-build.json: %v", err)
+	}
+	var rep struct {
+		Status    string `json:"status"`
+		Toolchain string `json:"toolchain"`
+		Units     []struct {
+			Name string `json:"name"`
+		} `json:"units"`
+		Targets []struct {
+			Unit string `json:"unit"`
+		} `json:"targets"`
+		Artifacts []struct {
+			Unit string `json:"unit"`
+		} `json:"artifacts"`
+	}
+	if err := json.Unmarshal(repBytes, &rep); err != nil {
+		t.Fatalf("parse vmake-build.json: %v", err)
+	}
+	if rep.Status != "succeeded" || rep.Toolchain != "" || len(rep.Units) != 2 || len(rep.Targets) != 2 || len(rep.Artifacts) != 1 {
+		t.Fatalf("unexpected multi-unit build report: %+v", rep)
+	}
+	if rep.Artifacts[0].Unit != "app" {
+		t.Fatalf("artifact unit = %q, want app", rep.Artifacts[0].Unit)
+	}
+
+	// 2. clean --unit app cleans ONLY app, preserving boot's build dir
+	bootBuildEntries, _ := os.ReadDir(filepath.Join(dir, "boot", "build"))
+	appBuildEntries, _ := os.ReadDir(filepath.Join(dir, "app", "build"))
+	if len(bootBuildEntries) == 0 || len(appBuildEntries) == 0 {
+		t.Fatalf("expected build dirs before clean: boot=%d app=%d", len(bootBuildEntries), len(appBuildEntries))
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "clean", "--unit", "app")
+	if code != 0 {
+		t.Fatalf("clean --unit app failed (code=%d): %s %s", code, stdout, stderr)
+	}
+	bootBuildAfter, _ := os.ReadDir(filepath.Join(dir, "boot", "build"))
+	appBuildAfter, _ := os.ReadDir(filepath.Join(dir, "app", "build"))
+	if len(bootBuildAfter) == 0 {
+		t.Fatalf("clean --unit app should NOT clean upstream boot build dir")
+	}
+	if len(appBuildAfter) != 0 {
+		t.Fatalf("clean --unit app did not clean app build dir: %v", appBuildAfter)
+	}
+
+	// 3. Conflicting install content across units fails before committing
+	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-c", "conflict", "-i")
+	if code == 0 || !strings.Contains(stderr, "install conflict") {
+		t.Fatalf("expected install conflict error, code=%d stderr=%s", code, stderr)
+	}
+}

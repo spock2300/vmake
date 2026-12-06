@@ -5,9 +5,7 @@ import (
 	"debug/elf"
 	"debug/pe"
 	"encoding/binary"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
@@ -196,48 +193,3 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 	}
 }
 
-func TestBuildSubGraphPreservesPackagePlatforms(t *testing.T) {
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git unavailable")
-	}
-	git, err = filepath.Abs(git)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tc := &toolchain.Toolchain{Name: "platform-test", Tools: toolchain.Tools{CC: git, CXX: git, AR: git}}
-	rootDir := t.TempDir()
-	targets := map[string]map[string]*api.Target{}
-	dirs := map[string]*api.PkgDirs{}
-	packages := map[string]*api.Package{}
-	needed := map[string]bool{"//root": true, "//dep": true}
-	meta := map[string]PkgBuildMeta{
-		"//root": {Container: api.LocalContainerID},
-		"//dep":  {Container: api.LocalContainerID},
-	}
-	for name, platform := range map[string]api.Platform{
-		"//root": {OS: "windows", Triple: "windows-triple"},
-		"//dep":  {OS: "linux", Triple: "linux-triple"},
-	} {
-		rel := strings.TrimPrefix(name, "//")
-		pkgDirs := api.PkgDirs{SourceDir: filepath.Join(rootDir, rel), BuildDir: filepath.Join(rootDir, rel, "build")}
-		pkg := api.NewPackage().SetPlatform(platform).SetDirs(pkgDirs)
-		packages[name] = pkg
-		dirs[name] = &pkgDirs
-		target := makeTargetWithDeps(rel).SetKind(api.TargetVoid).SetDefault(true).SetBuildFunc(func(p *api.Package) error {
-			if p.TargetOS() != platform.OS || p.TargetTriple() != platform.Triple {
-				return fmt.Errorf("%s platform = %s/%s, want %s/%s", name, p.TargetOS(), p.TargetTriple(), platform.OS, platform.Triple)
-			}
-			return nil
-		})
-		if name == "//root" {
-			target.AddDeps("//dep:dep")
-		}
-		targets[name] = map[string]*api.Target{rel: target}
-	}
-	env := testBuildEnv(dirs, packages, map[string]*toolchain.Toolchain{"//root": tc, "//dep": tc}, NewSession(nil), rootDir)
-	job := testBuildJob(nil, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: "none", Triple: "root-triple"}, false)
-	if err := BuildSubGraph(job, SubGraphRequest{RootPkg: "//root", Targets: targets, PkgMeta: meta, Needed: needed}); err != nil {
-		t.Fatal(err)
-	}
-}

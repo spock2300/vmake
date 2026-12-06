@@ -31,5 +31,5 @@ func runClean(cmd *cobra.Command, args []string) {
 	if ok || cleanAllFlag {
 		fatalErr(buildreport.InvalidateReports(findProjectDir()))
 	}
-	fatalErr(pipeline.RunClean(ctx, ok, cleanAllFlag))
+	fatalErr(pipeline.RunCleanUnits(ctx, ok, cleanAllFlag, append([]string(nil), currentCommandSession().units...)))
 }

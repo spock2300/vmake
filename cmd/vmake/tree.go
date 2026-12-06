@@ -94,6 +94,8 @@ func exitCodeFor(err error) int {
 func resetProcessState(env runEnv) {
 	cachedProjectDir = ""
 	activeCommandSession = nil
+	ephemeralSetFlags = nil
+	unitFilterFlags = nil
 	extensionRepoLocks = nil
 	repoAddNative = false
 	repoTrustURLFlag = ""
@@ -164,6 +166,7 @@ func installCommands() {
 	RootCmd.AddCommand(cleanCmd)
 	addConfigFlag(cleanCmd)
 	cleanCmd.Flags().BoolVar(&cleanAllFlag, "all", false, "clean build outputs for every configuration")
+	cleanCmd.Flags().StringArrayVar(&unitFilterFlags, "unit", nil, "clean only the named build unit(s) without expanding upstream dependencies")
 
 	RootCmd.AddCommand(distCleanCmd)
 	distCleanCmd.Flags().BoolVar(&distCleanPurgeSources, "purge-sources", false, "also remove downloaded package sources under .vmake_deps")

@@ -196,7 +196,14 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		if runner == nil {
 			runner = base
 		}
-		return session.Execute(name, func() error {
+		buildKey := ""
+		if layout := env.Layouts[node.PkgName]; layout != nil {
+			buildKey = layout.BuildKey
+		}
+		if runnerInfo, ok := runner.GetPkgInfo(node.PkgName); ok && runnerInfo.BuildKey != "" {
+			buildKey = runnerInfo.BuildKey
+		}
+		return session.ExecuteKeyed(buildKey, name, func() error {
 			return runner.Build(name)
 		})
 	}

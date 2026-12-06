@@ -117,11 +117,23 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 	}
 
 	pkg := api.NewPackage()
+	var activePkg = pkg
 	scriptFS.SetBaseFunc(func() string {
-		if dir := pkg.SourceDir(); dir != "" {
+		if dir := activePkg.SourceDir(); dir != "" {
 			return dir
 		}
 		return src.Dir
+	})
+	api.BindSetScriptRebind(pkg, func(target *api.Package) {
+		activePkg = target
+		api.RunScriptSafe(src.Name, func() {
+			mainFunc(target)
+		})
+		if fn := api.BindPackageGetPackageFunc(target); fn != nil {
+			api.RunScriptSafe(src.Name, func() {
+				fn(target)
+			})
+		}
 	})
 	pkg.SetName(src.Name)
 	if dir := src.Dir; dir != "" {

@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/spock2300/vmake/internal/scriptfs"
@@ -62,10 +61,6 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 		}
 	}
 
-	resolvePkg := func(fromPkg, ref string) string {
-		return ResolvePackageRef(ctx, inspection.needed, fromPkg, ref)
-	}
-
 	for _, name := range orderedWorkspacePkgs {
 		node := ctx.DepGraph.Packages[name]
 		visPath := ""
@@ -107,12 +102,6 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 				}
 				if len(targets) > 0 {
 					g.declaredTargets[name] = targets
-				}
-				for _, sub := range api.BindSubGraphs(buildCtx) {
-					resolvedSub := resolvePkg(name, sub)
-					if resolvedSub != "" && !slices.Contains(meta.SubGraphs, resolvedSub) {
-						meta.SubGraphs = append(meta.SubGraphs, resolvedSub)
-					}
 				}
 			}
 		}

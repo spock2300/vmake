@@ -15,17 +15,24 @@ type targetResult struct {
 	err  error
 }
 
+type sessionTargetKey struct {
+	buildKey string
+	fullName string
+}
+
 type Session struct {
 	ctx      context.Context
 	results  map[string]targetResult
 	tools    map[string]*ResolvedTools
 	active   string
 	outcomes map[string]targetOutcome
+	byKey    map[sessionTargetKey]targetOutcome
 	stats    *BuildStats
 }
 
 type targetOutcome struct {
 	FullName  string
+	BuildKey  string
 	Result    TargetResult
 	Placement ArtifactPlacement
 }
@@ -36,6 +43,7 @@ const (
 )
 
 type TargetResult struct {
+	Unit       string      `json:"unit,omitempty"`
 	Package    string      `json:"package"`
 	Target     string      `json:"target"`
 	Kind       string      `json:"kind"`
@@ -43,6 +51,7 @@ type TargetResult struct {
 	Status     string      `json:"status"`
 	DurationMs int64       `json:"durationMs"`
 	Size       *TargetSize `json:"size,omitempty"`
+	Reused     bool        `json:"-"`
 }
 
 func (s *Session) TargetResults() []TargetResult {
@@ -90,13 +99,46 @@ func (s *Session) recordTarget(outcome targetOutcome) {
 	if s == nil || outcome.FullName == "" {
 		return
 	}
-	if _, exists := s.outcomes[outcome.FullName]; exists {
-		return
-	}
 	if s.outcomes == nil {
 		s.outcomes = make(map[string]targetOutcome)
 	}
+	if s.byKey == nil {
+		s.byKey = make(map[sessionTargetKey]targetOutcome)
+	}
+	if outcome.BuildKey != "" {
+		s.byKey[sessionTargetKey{buildKey: outcome.BuildKey, fullName: outcome.FullName}] = outcome
+	}
+	if _, exists := s.outcomes[outcome.FullName]; exists {
+		return
+	}
 	s.outcomes[outcome.FullName] = outcome
+}
+
+func (s *Session) OutcomeByKey(buildKey, fullName string) (TargetResult, ArtifactPlacement, bool) {
+	if s == nil || s.byKey == nil {
+		return TargetResult{}, ArtifactPlacement{}, false
+	}
+	out, ok := s.byKey[sessionTargetKey{buildKey: buildKey, fullName: fullName}]
+	if !ok {
+		return TargetResult{}, ArtifactPlacement{}, false
+	}
+	res := out.Result
+	res.Outputs = append([]string(nil), res.Outputs...)
+	if res.Size != nil {
+		sz := *res.Size
+		res.Size = &sz
+	}
+	pl := out.Placement
+	pl.VoidOutputs = append([]string(nil), pl.VoidOutputs...)
+	pl.PostLinkOutputs = append([]string(nil), pl.PostLinkOutputs...)
+	return res, pl, true
+}
+
+func (s *Session) ResetUnitOutcomes() {
+	if s == nil {
+		return
+	}
+	s.outcomes = make(map[string]targetOutcome)
 }
 
 func (s *Session) Stats() *BuildStats {
@@ -114,6 +156,7 @@ func NewSession(ctx context.Context) *Session {
 		ctx:      ctx,
 		results:  make(map[string]targetResult),
 		outcomes: make(map[string]targetOutcome),
+		byKey:    make(map[sessionTargetKey]targetOutcome),
 		stats:    NewBuildStats(),
 	}
 }
@@ -151,6 +194,28 @@ func (s *Session) ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (
 
 func (s *Session) ActiveTarget() string {
 	return s.active
+}
+
+func (s *Session) ExecuteKeyed(buildKey, fullName string, run func() error) error {
+	key := sessionTargetKey{buildKey: buildKey, fullName: fullName}
+	dedupKey := fullName
+	if buildKey != "" {
+		dedupKey = buildKey + "\x00" + fullName
+	}
+	if res, ok := s.results[dedupKey]; ok && res.done {
+		if res.err == nil && s.byKey != nil {
+			if prev, found := s.byKey[key]; found {
+				reused := prev
+				reused.Result.Reused = true
+				if s.outcomes == nil {
+					s.outcomes = make(map[string]targetOutcome)
+				}
+				s.outcomes[fullName] = reused
+			}
+		}
+		return res.err
+	}
+	return s.Execute(dedupKey, run)
 }
 
 func (s *Session) Execute(name string, run func() error) error {

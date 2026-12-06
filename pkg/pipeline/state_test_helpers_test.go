@@ -17,13 +17,11 @@ func newBuildPhaseState(ctx *RuntimeContext, opts BuildOptions) *buildPhaseState
 	}
 	src := newSourceStage(rc, conf)
 	decl := &declareStage{
-		rc:             rc,
-		conf:           conf,
-		source:         src,
-		bindings:       make(map[string]*packageBinding),
-		declarations:   make(map[string]uint8),
-		subGraphErrors: make(map[string]error),
-		subGraphBuilt:  make(map[string]bool),
+		rc:           rc,
+		conf:         conf,
+		source:       src,
+		bindings:     make(map[string]*packageBinding),
+		declarations: make(map[string]uint8),
 	}
 	return &buildPhaseState{
 		runContext:   rc,

@@ -34,6 +34,7 @@ type RuntimeContext struct {
 	ConfigPath          string
 	ConfigDigest        string
 	Config              *config.ConfigFile
+	ResolvedConfig      *config.ResolvedProjectConfig
 	DepGraph            *resolver.Graph
 	allOptions          map[string]map[string]*api.Option
 	allKConfigs         map[string][]*api.KConfigEntry
@@ -111,6 +112,7 @@ type ResolveParams struct {
 	ConfigPath        string
 	ConfigDigest      string
 	Config            *config.ConfigFile
+	ResolvedConfig    *config.ResolvedProjectConfig
 	Lock              *lockfile.Lock
 	LockPath          string
 	IgnoreLock        bool
@@ -128,6 +130,7 @@ func NewContext(p ResolveParams) *RuntimeContext {
 		ConfigPath:        p.ConfigPath,
 		ConfigDigest:      p.ConfigDigest,
 		Config:            p.Config,
+		ResolvedConfig:    p.ResolvedConfig,
 		Lock:              p.Lock,
 		LockPath:          p.LockPath,
 		LockPolicy:        p.LockPolicy,

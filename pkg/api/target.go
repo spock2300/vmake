@@ -28,6 +28,7 @@ type Target struct {
 	publicLinks        []string
 	providedLibs       []string
 	deps               []string
+	unitDeps           []CrossUnitOutputEdge
 	useRequires        bool
 	noLink             bool
 	cflags             []string
@@ -174,6 +175,14 @@ func (t *Target) AddDeps(targets ...any) *Target {
 	return t
 }
 
+type CrossUnitOutputEdge struct {
+	Unit       string `json:"unit"`
+	Package    string `json:"package"`
+	Target     string `json:"target"`
+	OutputName string `json:"outputName,omitempty"`
+	Raw        string `json:"raw,omitempty"`
+}
+
 func (t *Target) UseTargetOutput(ref string, name ...string) string {
 	if len(name) > 1 {
 		fatalScript(t.pkgName, "UseTargetOutput", "expected at most 1 output name, got %d", len(name))
@@ -184,6 +193,38 @@ func (t *Target) UseTargetOutput(ref string, name ...string) string {
 	outName := ""
 	if len(name) == 1 {
 		outName = name[0]
+	}
+	if strings.HasPrefix(ref, "@") {
+		parsed, err := ParseCrossUnitOutputRef(ref)
+		if err != nil {
+			fatalScript(t.pkgName, "UseTargetOutput", "%v", err)
+		}
+		prevTarget := t.ownerCtx.activeOutputTarget
+		t.ownerCtx.activeOutputTarget = t
+		pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
+		t.ownerCtx.activeOutputTarget = prevTarget
+		if err != nil {
+			fatalScript(t.pkgName, "UseTargetOutput", "%v", err)
+		}
+		edge := CrossUnitOutputEdge{
+			Unit:       parsed.Unit,
+			Package:    parsed.Pkg,
+			Target:     parsed.Target,
+			OutputName: outName,
+			Raw:        ref,
+		}
+		exists := false
+		for _, e := range t.unitDeps {
+			if e.Unit == edge.Unit && e.Package == edge.Package && e.Target == edge.Target && e.OutputName == edge.OutputName {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			t.unitDeps = append(t.unitDeps, edge)
+		}
+		t.AddInputs(pathOrToken)
+		return pathOrToken
 	}
 	pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
 	if err != nil {

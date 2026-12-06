@@ -5,12 +5,12 @@ extension plugin commands appear here too. For plugin details, run
 `vmake <plugin> --help`.
 
 `vmake [--config <value> -c --project <value> -C --quiet -q --verbose -v --very-verbose -V --yes -y]` - VMake - A Go-based C/C++ build system
-  `vmake build [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value>]` - Build the project
+  `vmake build [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value> --unit <value>]` - Build the project
   `vmake cache` - Inspect and remove shared git object caches
     `vmake cache list` - List cached upstream repositories
     `vmake cache remove <url>` - Remove one cached upstream repository
-  `vmake check-symbols [--config <value> -c --set <value> -s --strict --toolchain <value>]` - Audit exported symbols of shared libraries and binaries via nm
-  `vmake clean [--all --config <value> -c]` - Clean build artifacts
+  `vmake check-symbols [--config <value> -c --set <value> -s --strict --toolchain <value> --unit <value>]` - Audit exported symbols of shared libraries and binaries via nm
+  `vmake clean [--all --config <value> -c --unit <value>]` - Clean build artifacts
   `vmake completion [shell]` - Generate shell completion script
     `vmake completion install [--shell <value>]` - Install shell completion to your profile
   `vmake config [--config <value> -c --set <value> -s --unset <value> -u]` - Edit the active build configuration or manage configuration files
@@ -43,7 +43,7 @@ extension plugin commands appear here too. For plugin details, run
   `vmake git` - Git version management commands
     `vmake git tag [version] [--major --message <value> -m --minor --no-push]` - Create version tag, update latest, and push
   `vmake init-editor [--local <value> --remove]` - Generate editor support files for build.go (go.mod for gopls)
-  `vmake inspect [--config <value> -c --no-targets --set <value> -s]` - Print a machine-readable project model
+  `vmake inspect [--config <value> -c --no-targets --set <value> -s --unit <value>]` - Print a machine-readable project model
   `vmake manifest` - Inspect and restore install manifests
     `vmake manifest checkout <path> [name]` - Checkout packages to recorded versions
     `vmake manifest show <path>` - Show manifest contents
@@ -54,10 +54,10 @@ extension plugin commands appear here too. For plugin details, run
     `vmake pkg search [pattern] [--details --for-project --json --repo <value>]` - Search registered repositories for packages
     `vmake pkg show <repo/pkg>[@version] [--for-project --json]` - Show package metadata
     `vmake pkg unlink <container|pkg>` - Remove a local source link
-  `vmake query [--config <value> -c --set <value> -s]` - Show dependency tree
+  `vmake query [--config <value> -c --set <value> -s --unit <value>]` - Show dependency tree
     `vmake query config <pkg>` - Show effective option values and generated defines
     `vmake query targets` - List build targets without building
-  `vmake rebuild [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value>]` - Rebuild the project
+  `vmake rebuild [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --prefix <value> -p --set <value> -s --tests --toolchain <value> --unit <value>]` - Rebuild the project
   `vmake repo` - Manage package repositories
     `vmake repo add <name> <git-url-or-template> [--native -n]` - Add a package repository
     `vmake repo list` - List all package repositories
@@ -69,7 +69,7 @@ extension plugin commands appear here too. For plugin details, run
     `vmake skill install [--project <value> -p]` - Install VMake skill for AI assistants
     `vmake skill path` - Show skill installation paths
     `vmake skill uninstall` - Uninstall VMake skill
-  `vmake test [--config <value> -c --explain --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --set <value> -s --toolchain <value>]` - Build and run test targets
+  `vmake test [--config <value> -c --explain --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --set <value> -s --toolchain <value> --unit <value>]` - Build and run test targets
   `vmake toolchain` - Show toolchain information
     `vmake toolchain list` - List available toolchains
     `vmake toolchain show [name]` - Show toolchain details

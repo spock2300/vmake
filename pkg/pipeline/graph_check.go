@@ -6,6 +6,9 @@ import (
 )
 
 func CheckProjectDeps(ctx *RuntimeContext, inspection *Inspection) (*DepsCheckReport, error) {
+	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		return checkMultiUnitProjectDeps(ctx)
+	}
 	var err error
 	if inspection == nil {
 		inspection, err = InspectWithOptions(ctx, InspectOptions{FilterDeps: true})
@@ -51,3 +54,56 @@ func CheckProjectDeps(ctx *RuntimeContext, inspection *Inspection) (*DepsCheckRe
 
 	return report, nil
 }
+
+func checkMultiUnitProjectDeps(ctx *RuntimeContext) (*DepsCheckReport, error) {
+	mu, err := InspectMultiUnit(ctx, nil, nil, InspectOptions{FilterDeps: true, Facts: true}, true)
+	if err != nil {
+		return nil, err
+	}
+	report := &DepsCheckReport{}
+	rootSeen := make(map[string]bool)
+	for _, u := range mu.Units {
+		for _, r := range u.Roots {
+			if !rootSeen[r] {
+				rootSeen[r] = true
+				report.Roots = append(report.Roots, r)
+			}
+		}
+		// Audit only needed packages for each unit (matching single-unit CheckProjectDeps).
+		g, gErr := BuildUnifiedGraph(u.Ctx, u.Inspection, GraphOptions{
+			IncludeAll:     false,
+			DeclareTargets: true,
+		})
+		if g != nil {
+			report.PackageCount += len(g.Packages)
+			report.TargetCount += len(g.Targets)
+			report.PackageEdgeCount += len(g.PackageEdges)
+			report.TargetEdgeCount += len(g.TargetEdges)
+			for _, iss := range g.Issues {
+				iss.Message = "[" + u.Name + "] " + iss.Message
+				report.Issues = append(report.Issues, iss)
+			}
+		}
+		if gErr != nil {
+			report.Issues = append(report.Issues, GraphIssue{
+				Severity: "error",
+				Kind:     "graph",
+				Message:  "[" + u.Name + "] " + gErr.Error(),
+			})
+		}
+	}
+	// Run full multi-unit static validation (dead shared keys, cycles, visibility, host directionality, shared source conflicts).
+	strictIssues, err := ValidateConfigStrict(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, msg := range strictIssues {
+		report.Issues = append(report.Issues, GraphIssue{
+			Severity: "error",
+			Kind:     "multi-unit",
+			Message:  msg,
+		})
+	}
+	return report, nil
+}
+

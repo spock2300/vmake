@@ -17,7 +17,6 @@ type PkgBuildMeta struct {
 	Container           string
 	Linked              bool
 	Deps                []string
-	SubGraphs           []string
 	VisPath             string
 	Unmaterialized      bool
 	Exported            bool
@@ -403,32 +402,6 @@ func AuditBuildGraph(
 			}
 			addPkgEdge(name, resolved, "require", "OnRequire")
 		}
-		for _, rawSub := range meta.SubGraphs {
-			sub := resolver.resolveDepPkgName(name, rawSub)
-			if sub == name {
-				g.Issues = append(g.Issues, GraphIssue{
-					Severity: "error",
-					Kind:     "package-cycle",
-					Package:  name,
-					Message:  fmt.Sprintf("package circular dependency detected: %s -> %s (BuildSubGraph(%s))", name, name, name),
-				})
-				continue
-			}
-			if !resolver.hasPkg(sub) {
-				checkInternalVis(name, sub, "")
-				g.Issues = append(g.Issues, GraphIssue{
-					Severity: "error",
-					Kind:     "missing-dependency",
-					Package:  name,
-					Target:   "",
-					Message:  fmt.Sprintf("package %s BuildSubGraph references unknown package %q", name, sub),
-				})
-				continue
-			}
-			via := fmt.Sprintf("BuildSubGraph(%s)", sub)
-			_ = crossPkgOnBuild(name, sub, "", via)
-			addPkgEdge(name, sub, "subgraph", via)
-		}
 	}
 
 	seenTargetEdge := make(map[TargetEdge]bool)
@@ -739,15 +712,6 @@ func validatePackageGraph(
 		for _, dep := range meta.Deps {
 			resolved := resolver.resolveDepPkgName(fromPkg, dep)
 			if err := addEdge(fromPkg, resolved, fmt.Sprintf("%s -> %s (OnRequire)", fromPkg, resolved)); err != nil {
-				return err
-			}
-		}
-		for _, sub := range meta.SubGraphs {
-			resolved := resolver.resolveDepPkgName(fromPkg, sub)
-			if resolved == fromPkg {
-				return &ResolveError{Kind: IssueKindPackageCycle, Err: fmt.Errorf("package circular dependency detected: %s -> %s (%s -> BuildSubGraph(%s))", fromPkg, fromPkg, fromPkg, resolved)}
-			}
-			if err := addEdge(fromPkg, resolved, fmt.Sprintf("%s -> BuildSubGraph(%s)", fromPkg, resolved)); err != nil {
 				return err
 			}
 		}

@@ -149,6 +149,14 @@ func loadResolveParamsAt(workDir string, ignoreLock bool, softGitignore bool, sk
 	if err != nil {
 		return pipeline.ResolveParams{}, err
 	}
+	resolvedCfg, err := config.ResolveProjectConfig(workDir, configPath, cfg)
+	if err != nil {
+		return pipeline.ResolveParams{}, err
+	}
+	effectiveCfg := cfg
+	if !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
+		effectiveCfg = resolvedCfg.Units[0].Config
+	}
 	pins, err := config.LoadProjectPins(workDir)
 	if err != nil {
 		return pipeline.ResolveParams{}, err
@@ -174,7 +182,8 @@ func loadResolveParamsAt(workDir string, ignoreLock bool, softGitignore bool, sk
 		WorkDir:           workDir,
 		ConfigPath:        configPath,
 		ConfigDigest:      digest,
-		Config:            cfg,
+		Config:            effectiveCfg,
+		ResolvedConfig:    resolvedCfg,
 		Lock:              lock,
 		LockPath:          paths.LockPath,
 		IgnoreLock:        ignoreLock,

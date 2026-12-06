@@ -22,7 +22,18 @@ func runBuild(cmd *cobra.Command, args []string) error {
 	return withBuildReport(func(report *buildreport.Report) error {
 		execution := &RuntimeContext{}
 		return withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			_, err := runReportedBuild(ctx, report, BuildOptions{IncludeTests: testsFlag, Jobs: jobsFlag, KeepGoing: keepGoingFlag, Explain: explainFlag})
+			overrides, err := currentBuildOverrides()
+			if err != nil {
+				return err
+			}
+			_, err = runReportedBuild(ctx, report, BuildOptions{
+				IncludeTests: testsFlag,
+				Jobs:         jobsFlag,
+				KeepGoing:    keepGoingFlag,
+				Explain:      explainFlag,
+				Units:        append([]string(nil), currentCommandSession().units...),
+				Overrides:    overrides,
+			})
 			return err
 		})
 	})

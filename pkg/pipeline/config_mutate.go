@@ -16,18 +16,21 @@ type ConfigMutation struct {
 }
 
 type SetItem struct {
-	Pkg string
-	Opt string
-	Raw string
+	Unit string
+	Pkg  string
+	Opt  string
+	Raw  string
 }
 
 type UnsetItem struct {
-	Pkg string
-	Opt string
+	Unit string
+	Pkg  string
+	Opt  string
 }
 
 type AppliedChange struct {
 	Kind  string
+	Unit  string
 	Pkg   string
 	Opt   string
 	Raw   string
@@ -35,10 +38,14 @@ type AppliedChange struct {
 }
 
 func (c AppliedChange) Key() string {
-	if c.Pkg == "" {
-		return c.Opt
+	key := c.Opt
+	if c.Pkg != "" {
+		key = c.Pkg + ":" + c.Opt
 	}
-	return c.Pkg + ":" + c.Opt
+	if c.Unit != "" {
+		return "@" + c.Unit + ":" + key
+	}
+	return key
 }
 
 func packageContainerID(ctx *RuntimeContext, pkgName string) string {
@@ -137,26 +144,76 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	if ctx == nil || ctx.Config == nil {
 		return nil, fmt.Errorf("project configuration is not initialized")
 	}
+	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
+	resolved := ctx.ResolvedConfig
+	leaf := ctx.Config
+	if resolved != nil && resolved.Leaf != nil {
+		leaf = resolved.Leaf
+	}
+	projectDir := ""
+	if ctx.Paths != nil {
+		projectDir = ctx.Paths.ProjectDir
+	}
+
+	validateUnit := func(unit string) error {
+		if unit == "" {
+			return nil
+		}
+		if !isMulti {
+			return fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", unit)
+		}
+		if _, ok := resolved.UnitMap[unit]; !ok {
+			return fmt.Errorf("unknown build unit %q (available: %s)", unit, strings.Join(resolved.UnitOrder, ", "))
+		}
+		return nil
+	}
+
 	changes := make([]AppliedChange, 0, len(req.Unsets)+len(req.Sets))
 
 	for _, u := range req.Unsets {
+		if err := validateUnit(u.Unit); err != nil {
+			return nil, err
+		}
 		resolvedPkg, _, err := ResolveSetPackageOption(ctx, u.Pkg, u.Opt)
 		if err != nil {
-			if existingPkg, ok := hasExplicitConfigKey(ctx, u.Pkg, u.Opt); ok {
+			if existingPkg, ok := hasExplicitConfigKey(ctx, u.Pkg, u.Opt); !isMulti && ok {
 				resolvedPkg = existingPkg
+			} else if leaf.HasUnitExplicitOption(u.Unit, u.Pkg, u.Opt) {
+				resolvedPkg = u.Pkg
+			} else if resolved != nil && projectDir != "" {
+				if hasLower, _ := resolved.LowerLayerHasOption(projectDir, u.Unit, u.Pkg, u.Opt); hasLower {
+					resolvedPkg = u.Pkg
+				} else {
+					return nil, err
+				}
 			} else {
 				return nil, err
 			}
 		}
-		ctx.Config.UnsetOption(resolvedPkg, u.Opt)
+		writeNull := false
+		if resolved != nil && projectDir != "" {
+			hasLower, err := resolved.LowerLayerHasOption(projectDir, u.Unit, resolvedPkg, u.Opt)
+			if err != nil {
+				return nil, err
+			}
+			writeNull = hasLower
+		}
+		leaf.UnsetUnitOption(u.Unit, resolvedPkg, u.Opt, writeNull)
+		if !isMulti && leaf != ctx.Config {
+			ctx.Config.UnsetOption(resolvedPkg, u.Opt)
+		}
 		changes = append(changes, AppliedChange{
 			Kind: "unset",
+			Unit: u.Unit,
 			Pkg:  resolvedPkg,
 			Opt:  u.Opt,
 		})
 	}
 
 	for _, s := range req.Sets {
+		if err := validateUnit(s.Unit); err != nil {
+			return nil, err
+		}
 		if s.Pkg != "" && s.Opt == api.ToolchainOptionName && isHostPackage(ctx, s.Pkg) {
 			if err := validateHostPackageOption(ctx, s.Pkg, s.Opt, s.Raw); err != nil {
 				return nil, err
@@ -170,6 +227,9 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 		if resolvedPkg != "" {
 			prefix = resolvedPkg + ":" + s.Opt
 		}
+		if s.Unit != "" {
+			prefix = "@" + s.Unit + ":" + prefix
+		}
 		value, err := config.CoerceOptionValue(opt, s.Raw, prefix)
 		if err != nil {
 			return nil, err
@@ -179,9 +239,13 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 				return nil, err
 			}
 		}
-		ctx.Config.SetOption(resolvedPkg, s.Opt, value)
+		leaf.SetUnitOption(s.Unit, resolvedPkg, s.Opt, value)
+		if !isMulti && leaf != ctx.Config {
+			ctx.Config.SetOption(resolvedPkg, s.Opt, value)
+		}
 		changes = append(changes, AppliedChange{
 			Kind:  "set",
+			Unit:  s.Unit,
 			Pkg:   resolvedPkg,
 			Opt:   s.Opt,
 			Raw:   s.Raw,

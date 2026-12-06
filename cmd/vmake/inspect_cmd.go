@@ -32,22 +32,44 @@ type inspectDiagnostic struct {
 	Severity string `json:"severity"`
 	Code     string `json:"code"`
 	Message  string `json:"message"`
+	Unit     string `json:"unit,omitempty"`
 	File     string `json:"file,omitempty"`
 	Line     int    `json:"line,omitempty"`
 	Package  string `json:"package,omitempty"`
 	Fix      string `json:"fix,omitempty"`
 }
 
+type inspectUnit struct {
+	Name             string                      `json:"name"`
+	Install          bool                        `json:"install"`
+	Roots            []string                    `json:"roots"`
+	DependsOn        []string                    `json:"dependsOn,omitempty"`
+	Optimization     string                      `json:"optimization"`
+	DebugInfo        bool                        `json:"debugInfo"`
+	Assertions       bool                        `json:"assertions"`
+	Toolchain        string                      `json:"toolchain"`
+	ToolchainInfo    *inspectToolchain           `json:"toolchainInfo,omitempty"`
+	Global           map[string]any              `json:"global"`
+	GlobalOptionDefs map[string]inspectOptionDef `json:"globalOptionDefs,omitempty"`
+	GlobalCFlags     []string                    `json:"globalCFlags,omitempty"`
+	GlobalCxxFlags   []string                    `json:"globalCxxFlags,omitempty"`
+	GlobalLdFlags    []string                    `json:"globalLdFlags,omitempty"`
+	GlobalLinks      []string                    `json:"globalLinks,omitempty"`
+	GlobalDefines    []string                    `json:"globalDefines,omitempty"`
+	Packages         []inspectPackage            `json:"packages"`
+	Graph            []inspectEdge               `json:"graph"`
+}
+
 type inspectData struct {
 	Root                   string                      `json:"root"`
 	ConfigFile             string                      `json:"configFile"`
 	ConfigSHA256           string                      `json:"configSha256"`
-	Optimization           string                      `json:"optimization"`
-	DebugInfo              bool                        `json:"debugInfo"`
-	Assertions             bool                        `json:"assertions"`
-	Toolchain              string                      `json:"toolchain"`
+	Optimization           string                      `json:"optimization,omitempty"`
+	DebugInfo              bool                        `json:"debugInfo,omitempty"`
+	Assertions             bool                        `json:"assertions,omitempty"`
+	Toolchain              string                      `json:"toolchain,omitempty"`
 	ToolchainInfo          *inspectToolchain           `json:"toolchainInfo,omitempty"`
-	Global                 map[string]any              `json:"global"`
+	Global                 map[string]any              `json:"global,omitempty"`
 	GlobalOptionDefs       map[string]inspectOptionDef `json:"globalOptionDefs,omitempty"`
 	GlobalCFlags           []string                    `json:"globalCFlags,omitempty"`
 	GlobalCxxFlags         []string                    `json:"globalCxxFlags,omitempty"`
@@ -55,10 +77,11 @@ type inspectData struct {
 	GlobalLinks            []string                    `json:"globalLinks,omitempty"`
 	GlobalDefines          []string                    `json:"globalDefines,omitempty"`
 	Overrides              map[string]any              `json:"overrides,omitempty"`
-	Roots                  []string                    `json:"roots"`
+	Roots                  []string                    `json:"roots,omitempty"`
 	Containers             []inspectContainer          `json:"containers,omitempty"`
-	Packages               []inspectPackage            `json:"packages"`
+	Packages               []inspectPackage            `json:"packages,omitempty"`
 	Graph                  []inspectEdge               `json:"graph"`
+	Units                  []inspectUnit               `json:"units,omitempty"`
 	CompileDatabase        string                      `json:"compileDatabase"`
 	CompileDatabasePresent bool                        `json:"compileDatabasePresent"`
 	BuildReport            string                      `json:"buildReport"`
@@ -156,8 +179,9 @@ type inspectTarget struct {
 	PublicLdFlags     []string         `json:"publicLdFlags,omitempty"`
 	Links             []string         `json:"links,omitempty"`
 	PublicLinks       []string         `json:"publicLinks,omitempty"`
-	Deps              []string         `json:"deps,omitempty"`
-	LinkerScript      string           `json:"linkerScript,omitempty"`
+	Deps              []string                  `json:"deps,omitempty"`
+	UnitDeps          []api.CrossUnitOutputEdge `json:"unitDeps,omitempty"`
+	LinkerScript      string                    `json:"linkerScript,omitempty"`
 	KeepGlobalSymbols string           `json:"keepGlobalSymbols,omitempty"`
 	Inputs            []string          `json:"inputs,omitempty"`
 	Outputs           []string          `json:"outputs,omitempty"`
@@ -185,14 +209,16 @@ type inspectEdge struct {
 }
 
 type inspectOverride struct {
-	pkgName string
-	optName string
-	raw     string
-	value   any
+	unitName string
+	pkgName  string
+	optName  string
+	raw      string
+	value    any
 }
 
 func newInspectCmd() *cobra.Command {
 	var setFlags []string
+	var unitFlags []string
 	var noTargets bool
 	cmd := &cobra.Command{
 		Use:   "inspect",
@@ -233,15 +259,16 @@ diagnostics, vmake exits 1, and stderr carries one human-readable error line.`,
 		Args: cobra.NoArgs,
 	}
 	addConfigFlag(cmd)
-	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [pkg:]option=value)")
+	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
+	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "skip dry-run OnBuild target declaration")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return runInspect(cmd.Context(), setFlags, !noTargets)
+		return runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
 	}
 	return cmd
 }
 
-func runInspect(execution context.Context, setFlags []string, includeTargets bool) error {
+func runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets bool) error {
 	envelope := &inspectEnvelope{SchemaVersion: inspectSchemaVersion, Command: "inspect", Status: "ok", Diagnostics: []inspectDiagnostic{}}
 
 	overrides, err := parseInspectOverrides(setFlags)
@@ -274,8 +301,34 @@ func runInspect(execution context.Context, setFlags []string, includeTargets boo
 		return fail("VMAKE_E_INSPECT", err)
 	}
 	defer session.Close()
-	restoreStderr()
-	data, diagnostics := buildInspectData(session.ctx, session.inspection, includeTargets)
+
+	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
+	if !isMulti && len(unitFlags) > 0 {
+		return fail("VMAKE_E_OPTION", fmt.Errorf("--unit is only valid for multi-unit configurations"))
+	}
+
+	var data *inspectData
+	var diagnostics []inspectDiagnostic
+	if isMulti {
+		ephem := make([]pipeline.EphemeralOverride, len(overrides))
+		for i, o := range overrides {
+			ephem[i] = pipeline.EphemeralOverride{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
+		}
+		muInsp, err := pipeline.InspectMultiUnit(session.ctx, unitFlags, ephem, pipeline.InspectOptions{
+			FilterDeps:  true,
+			Facts:       true,
+			BuildReport: session.inspection.BuildReport,
+			TestReport:  session.inspection.TestReport,
+			Overrides:   inspectOverrideValues(overrides),
+		}, includeTargets)
+		if err != nil {
+			return fail("VMAKE_E_INSPECT", err)
+		}
+		data, diagnostics = encodeMultiUnitInspect(session.inspection, muInsp, includeTargets)
+	} else {
+		restoreStderr()
+		data, diagnostics = buildInspectData(session.ctx, session.inspection, includeTargets)
+	}
 	envelope.Data = data
 	envelope.Diagnostics = diagnostics
 	restoreStdout()
@@ -287,6 +340,75 @@ func runInspect(execution context.Context, setFlags []string, includeTargets boo
 		fmt.Fprintf(os.Stderr, "Warning: %s\n", diagnostic.Message)
 	}
 	return nil
+}
+
+func encodeMultiUnitInspect(rootInsp *pipeline.Inspection, mu *pipeline.MultiUnitInspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {
+	data := &inspectData{
+		Root:                   rootInsp.Root,
+		ConfigFile:             rootInsp.ConfigFile,
+		ConfigSHA256:           rootInsp.ConfigSHA256,
+		Overrides:              rootInsp.Overrides,
+		CompileDatabase:        rootInsp.CompileDatabase,
+		CompileDatabasePresent: rootInsp.CompileDatabasePresent,
+		BuildReport:            rootInsp.BuildReport,
+		BuildReportPresent:     rootInsp.BuildReportPresent,
+		TestReport:             rootInsp.TestReport,
+		TestReportPresent:      rootInsp.TestReportPresent,
+		InstallPrefix:          rootInsp.InstallPrefix,
+		InstallManifest:        rootInsp.InstallManifest,
+		Units:                  make([]inspectUnit, 0, len(mu.Units)),
+	}
+	containers := rootInsp.Containers()
+	if len(containers) > 0 {
+		data.Containers = make([]inspectContainer, 0, len(containers))
+		for _, c := range containers {
+			data.Containers = append(data.Containers, inspectContainer{
+				ID:           c.ID,
+				Kind:         c.Kind,
+				Repo:         c.Repo,
+				Version:      c.Version,
+				Commit:       c.Commit,
+				URL:          c.URL,
+				Dir:          c.Dir,
+				Linked:       c.Linked,
+				LinkPath:     c.LinkPath,
+				ScriptModule: c.ScriptModule,
+				Usages:       c.Usages,
+			})
+		}
+	}
+	diagnostics := make([]inspectDiagnostic, 0)
+	for _, u := range mu.Units {
+		uData, uDiags := encodeInspect(u.Inspection, includeTargets)
+		for _, d := range uDiags {
+			d.Unit = u.Name
+			diagnostics = append(diagnostics, d)
+		}
+		if uData == nil {
+			continue
+		}
+		data.Units = append(data.Units, inspectUnit{
+			Name:             u.Name,
+			Install:          u.Install,
+			Roots:            append([]string(nil), u.Roots...),
+			DependsOn:        append([]string(nil), u.DependsOn...),
+			Optimization:     uData.Optimization,
+			DebugInfo:        uData.DebugInfo,
+			Assertions:       uData.Assertions,
+			Toolchain:        uData.Toolchain,
+			ToolchainInfo:    uData.ToolchainInfo,
+			Global:           uData.Global,
+			GlobalOptionDefs: uData.GlobalOptionDefs,
+			GlobalCFlags:     uData.GlobalCFlags,
+			GlobalCxxFlags:   uData.GlobalCxxFlags,
+			GlobalLdFlags:    uData.GlobalLdFlags,
+			GlobalLinks:      uData.GlobalLinks,
+			GlobalDefines:    uData.GlobalDefines,
+			Packages:         uData.Packages,
+			Graph:            uData.Graph,
+		})
+	}
+	return data, diagnostics
 }
 
 func failInspect(envelope *inspectEnvelope, code string, err error) error {
@@ -313,20 +435,24 @@ func inspectOneLine(message string) string {
 func parseInspectOverrides(flags []string) ([]inspectOverride, error) {
 	overrides := make([]inspectOverride, 0, len(flags))
 	for _, flag := range flags {
-		pkgName, optName, raw, err := config.ParseSetFlag(flag)
+		unitName, pkgName, optName, raw, err := config.ParseUnitSetFlag(flag)
 		if err != nil {
 			return nil, err
 		}
-		overrides = append(overrides, inspectOverride{pkgName: pkgName, optName: optName, raw: raw})
+		overrides = append(overrides, inspectOverride{unitName: unitName, pkgName: pkgName, optName: optName, raw: raw})
 	}
 	return overrides, nil
 }
 
 func (o inspectOverride) key() string {
-	if o.pkgName == "" {
-		return o.optName
+	k := o.optName
+	if o.pkgName != "" {
+		k = o.pkgName + ":" + o.optName
 	}
-	return o.pkgName + ":" + o.optName
+	if o.unitName != "" {
+		return "@" + o.unitName + ":" + k
+	}
+	return k
 }
 
 func inspectOverrideValues(overrides []inspectOverride) map[string]any {
@@ -517,6 +643,7 @@ func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem)
 			LinkerScript:      target.LinkerScript(),
 			KeepGlobalSymbols: target.KeepGlobalSymbols(),
 			Deps:              fact.Deps,
+			UnitDeps:          api.BindTargetUnitDeps(target),
 			Inputs:            append([]string{}, target.Inputs()...),
 			Outputs:           append([]string{}, target.Outputs()...),
 			NamedOutputs:      target.NamedOutputs(),

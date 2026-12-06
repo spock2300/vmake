@@ -1,0 +1,50 @@
+{
+  "project": "15_multi_unit_build",
+  "build_args": [
+    "build",
+    "--install"
+  ],
+  "manifest": {
+    "toolchain": "",
+    "optimization": "",
+    "debugInfo": false,
+    "assertions": false,
+    "packages": [
+      {
+        "name": "//sdk",
+        "source": "local",
+        "path": "sdk"
+      },
+      {
+        "name": "//app",
+        "source": "local",
+        "path": "app"
+      },
+      {
+        "name": "//boot",
+        "source": "local",
+        "path": "boot"
+      }
+    ]
+  },
+  "install_files": [
+    {
+      "path": "bin/app",
+      "size": 18083,
+      "hash": "42f4dc7b0fb2652d12bc122d5698fe6f0a97110c87f3c39ecb7e008efda273db"
+    },
+    {
+      "path": "bundle.txt",
+      "size": 10,
+      "hash": "9f6e97c201250a41481cbf300e0ecf9777fc8ebe05b912a3b799bb372e04b896"
+    }
+  ],
+  "build_files": [
+    {
+      "path": "compile_commands.json",
+      "size": 5438,
+      "hash": "23b8570531f589b2f24704d0867939c763e87ec3336f9ea426ff9255d423d8b6"
+    }
+  ],
+  "install_tree_hash": "74153abbf5dc3c410d256dd37240f08a455d419c22af47b0184110c2aab8e218"
+}

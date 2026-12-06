@@ -477,66 +477,6 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 			directQueue = append(directQueue, depNode.DirectDeps...)
 		}
 	}
-
-	if meta, ok := a.graph.PkgMeta[node.PkgName]; ok && len(meta.SubGraphs) > 0 {
-		subPkgs := a.collectReachableSubGraphPkgs(meta.SubGraphs)
-		for subPkg := range subPkgs {
-			if subPkg != node.PkgName {
-				resolved.DeclaredDepPkgs[subPkg] = true
-				resolved.DirectDepPkgs[subPkg] = true
-				if depPkg := a.pkgs[subPkg]; depPkg != nil && depPkg.InstallDir != "" {
-					incDir := filepath.Join(depPkg.InstallDir, "include")
-					appendAllowed(incDir, nil)
-					appendDirectAllowed(incDir, nil)
-				}
-			}
-		}
-		for _, cand := range a.graph.Nodes {
-			if subPkgs[cand.PkgName] {
-				if !visitedNodes[cand.FullName] {
-					visitedNodes[cand.FullName] = true
-					collectNodeIncludes(cand, appendAllowed)
-				}
-				if !visitedDirect[cand.FullName] {
-					visitedDirect[cand.FullName] = true
-					collectNodeIncludes(cand, appendDirectAllowed)
-				}
-			}
-		}
-	}
-}
-
-func (a *headerAuditor) collectReachableSubGraphPkgs(roots []string) map[string]bool {
-	visited := make(map[string]bool)
-	var visit func(pkg string)
-	visit = func(pkg string) {
-		if pkg == "" || visited[pkg] {
-			return
-		}
-		visited[pkg] = true
-		if meta, ok := a.graph.PkgMeta[pkg]; ok {
-			for _, d := range meta.Deps {
-				visit(d)
-			}
-			for _, sub := range meta.SubGraphs {
-				visit(sub)
-			}
-		}
-		for _, n := range a.graph.Nodes {
-			if n.PkgName != pkg {
-				continue
-			}
-			for _, depFull := range n.Deps {
-				if depNode := a.graph.Nodes[depFull]; depNode != nil {
-					visit(depNode.PkgName)
-				}
-			}
-		}
-	}
-	for _, r := range roots {
-		visit(r)
-	}
-	return visited
 }
 
 func (r *ResolvedTarget) allowsHeader(absHeader string) bool {

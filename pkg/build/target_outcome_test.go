@@ -3,11 +3,9 @@ package build
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestSessionRecordsTargetOutcome(t *testing.T) {
@@ -48,37 +46,6 @@ func TestSessionRecordsTargetOutcome(t *testing.T) {
 	}
 	if _, ok := secondSession.TargetPlacements()["p:app"]; !ok {
 		t.Fatal("up-to-date target lost its placement")
-	}
-}
-
-func TestSubGraphTargetOutcomeUsesSharedSession(t *testing.T) {
-	dir := t.TempDir()
-	writeAssemblyFixture(t, dir, "lib.c", "int lib(void) { return 1; }\n")
-	target := makeTargetWithDeps("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
-	source := nativeTestScheduler(t, dir, target)
-	session := NewSession(nil)
-	dirs := map[string]*api.PkgDirs{
-		"p": {SourceDir: dir, BuildDir: filepath.Join(dir, "build")},
-	}
-	env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"p": source.toolchain}, session, dir)
-	base := testBuildJob(nil, source.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
-	req := SubGraphRequest{
-		RootPkg: "p",
-		Targets: map[string]map[string]*api.Target{"p": {"lib": target}},
-		PkgMeta: map[string]PkgBuildMeta{"p": {}},
-		Needed:  map[string]bool{"p": true},
-	}
-	if err := BuildSubGraph(base, req); err != nil {
-		t.Fatal(err)
-	}
-
-	placement, ok := session.TargetPlacements()["p:lib"]
-	if !ok || placement.OutputPath == "" {
-		t.Fatalf("subgraph placement = %+v, ok = %v", placement, ok)
-	}
-	results := session.TargetResults()
-	if len(results) != 1 || results[0].Status != TargetStatusBuilt {
-		t.Fatalf("subgraph target results = %+v", results)
 	}
 }
 

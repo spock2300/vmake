@@ -39,7 +39,18 @@ func runTest(cmd *cobra.Command, args []string) error {
 			if err := pipeline.ValidateTestProject(ctx); err != nil {
 				return err
 			}
-			result, err := pipeline.RunBuild(ctx, BuildOptions{IncludeTests: true, Jobs: jobsFlag, KeepGoing: keepGoingFlag, Explain: explainFlag})
+			overrides, err := currentBuildOverrides()
+			if err != nil {
+				return err
+			}
+			result, err := pipeline.RunBuild(ctx, BuildOptions{
+				IncludeTests: true,
+				Jobs:         jobsFlag,
+				KeepGoing:    keepGoingFlag,
+				Explain:      explainFlag,
+				Units:        append([]string(nil), currentCommandSession().units...),
+				Overrides:    overrides,
+			})
 			if err != nil {
 				if result != nil {
 					report.Partial(ctx, result, err)

@@ -15,10 +15,11 @@ import (
 )
 
 type BuildResult struct {
+	MultiUnit        bool
+	Units            []UnitBuildResult
 	Targets          []build.TargetResult
 	Stats            build.StatsSnapshot
 	InstallFiles     []build.InstalledFile
-	SubGraphRoots    map[string]bool
 	AllTargets       map[string]map[string]*api.Target
 	Graph            *build.BuildGraph
 	PkgDirs          map[string]*api.PkgDirs
@@ -45,6 +46,8 @@ type BuildOptions struct {
 	Jobs         int
 	KeepGoing    bool
 	Explain      bool
+	Units        []string
+	Overrides    []EphemeralOverride
 }
 
 func newRunContext(ctx *RuntimeContext, opts BuildOptions, cfg *buildConfig) *runContext {
@@ -65,6 +68,9 @@ func RunBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error
 	defer scriptcall.Recover(&err)
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return nil, ctx.Context.Err()
+	}
+	if (ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit) || len(opts.Units) > 0 {
+		return RunMultiUnitBuild(ctx, opts)
 	}
 	if opts.Jobs < 0 {
 		return nil, fmt.Errorf("jobs must be non-negative")
@@ -186,13 +192,11 @@ func prepareSources(rc *runContext, cfg *configStage) (*sourceStage, error) {
 
 func declareTargets(rc *runContext, cfg *configStage, src *sourceStage) (*declareStage, error) {
 	decl := &declareStage{
-		rc:             rc,
-		conf:           cfg,
-		source:         src,
-		bindings:       make(map[string]*packageBinding),
-		declarations:   make(map[string]uint8),
-		subGraphErrors: make(map[string]error),
-		subGraphBuilt:  make(map[string]bool),
+		rc:           rc,
+		conf:         cfg,
+		source:       src,
+		bindings:     make(map[string]*packageBinding),
+		declarations: make(map[string]uint8),
 	}
 	if err := decl.executeOnBuild(); err != nil {
 		return nil, err
@@ -243,7 +247,6 @@ func executePlan(rc *runContext, cfg *configStage, src *sourceStage, decl *decla
 	return &BuildResult{
 		Targets:          rc.session.TargetResults(),
 		Stats:            stats,
-		SubGraphRoots:    maps.Clone(decl.subGraphBuilt),
 		AllTargets:       decl.allTargets,
 		Graph:            plan.graph,
 		PkgDirs:          src.pkgDirs,

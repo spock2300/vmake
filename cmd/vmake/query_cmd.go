@@ -36,7 +36,8 @@ fails is omitted and warned.`,
 		},
 	}
 	addPersistentConfigFlag(cmd)
-	cmd.PersistentFlags().StringArrayVarP(&ephemeralSetFlags, "set", "s", nil, "override an option for this run only (format: [pkg:]option=value)")
+	cmd.PersistentFlags().StringArrayVarP(&ephemeralSetFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
+	cmd.PersistentFlags().StringArrayVar(&unitFilterFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
 	cmd.AddCommand(newQueryTargetsCmd())
 	cmd.AddCommand(newQueryConfigCmd())
 	return cmd
@@ -80,6 +81,40 @@ func runQueryTargets(execution context.Context) error {
 		return err
 	}
 	defer session.Close()
+
+	units := currentCommandSession().units
+	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
+	if !isMulti && len(units) > 0 {
+		return fmt.Errorf("--unit is only valid for multi-unit configurations")
+	}
+	if isMulti {
+		overrides, err := currentBuildOverrides()
+		if err != nil {
+			return err
+		}
+		mu, err := pipeline.InspectMultiUnit(session.ctx, units, overrides, pipeline.InspectOptions{FilterDeps: true, Facts: true}, true)
+		if err != nil {
+			return err
+		}
+		for _, u := range mu.Units {
+			printInspectionDiagnostics(u.Inspection)
+			for _, name := range u.Inspection.Order() {
+				view, ok := u.Inspection.Package(name)
+				if !ok || !view.Needed {
+					continue
+				}
+				facts, _ := u.Inspection.Facts(name)
+				if !facts.SourcePresent {
+					continue
+				}
+				for _, target := range u.Inspection.Targets(name) {
+					fmt.Fprintf(os.Stdout, "@%s:%s:%s (%s)\n", u.Name, name, target.Target.Name(), target.Target.Kind())
+				}
+			}
+		}
+		return nil
+	}
+
 	attachInspectionGraph(session.ctx, session.inspection, true)
 	printInspectionDiagnostics(session.inspection)
 
@@ -146,6 +181,47 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer session.Close()
+
+	units := currentCommandSession().units
+	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
+	if !isMulti && len(units) > 0 {
+		return fmt.Errorf("--unit is only valid for multi-unit configurations")
+	}
+	if isMulti {
+		overrides, err := currentBuildOverrides()
+		if err != nil {
+			return err
+		}
+		mu, err := pipeline.InspectMultiUnit(session.ctx, units, overrides, pipeline.InspectOptions{FilterDeps: true, Facts: true}, true)
+		if err != nil {
+			return err
+		}
+		for i, u := range mu.Units {
+			if i > 0 {
+				fmt.Fprintln(os.Stdout)
+			}
+			header := fmt.Sprintf("[@%s]", u.Name)
+			if len(u.DependsOn) > 0 {
+				header += " <- " + strings.Join(u.DependsOn, ", ")
+			}
+			fmt.Fprintln(os.Stdout, header)
+			printInspectionDiagnostics(u.Inspection)
+			printer := &treePrinter{
+				w:          os.Stdout,
+				inspection: u.Inspection,
+				workDir:    u.Ctx.WorkDir,
+				visited:    make(map[string]bool),
+			}
+			for _, rootPkg := range u.Inspection.GraphRoots() {
+				if len(printer.targetKinds(rootPkg)) == 0 && len(printer.packageDeps(rootPkg)) == 0 {
+					continue
+				}
+				printer.print(rootPkg, "", true, true)
+			}
+		}
+		return nil
+	}
+
 	attachInspectionGraph(session.ctx, session.inspection, true)
 	inspection := session.inspection
 	printInspectionDiagnostics(inspection)

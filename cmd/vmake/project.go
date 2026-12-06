@@ -85,7 +85,8 @@ func openProject(opts projectOptions) (*RuntimeContext, error) {
 		ctx.LockPolicy.Offline = true
 	}
 	var overrideErr error
-	if len(overrides) > 0 {
+	isMultiUnit := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
+	if len(overrides) > 0 && !isMultiUnit {
 		ctx.OnOptionsCollected = func(c *RuntimeContext) error {
 			overrideErr = applyEphemeralOverrides(c, overrides)
 			return overrideErr
@@ -134,7 +135,7 @@ func closeProject(ctx *RuntimeContext) {
 func applyEphemeralOverrides(ctx *RuntimeContext, overrides []inspectOverride) error {
 	sets := make([]pipeline.SetItem, len(overrides))
 	for i, o := range overrides {
-		sets[i] = pipeline.SetItem{Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
+		sets[i] = pipeline.SetItem{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
 	}
 	changes, err := pipeline.MutateConfig(ctx, pipeline.ConfigMutation{Sets: sets})
 	if err != nil {
@@ -145,4 +146,21 @@ func applyEphemeralOverrides(ctx *RuntimeContext, overrides []inspectOverride) e
 		overrides[i].value = changes[i].Value
 	}
 	return nil
+}
+
+func currentBuildOverrides() ([]pipeline.EphemeralOverride, error) {
+	parsed, err := parseInspectOverrides(currentCommandSession().setFlags)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pipeline.EphemeralOverride, len(parsed))
+	for i, o := range parsed {
+		out[i] = pipeline.EphemeralOverride{
+			Unit: o.unitName,
+			Pkg:  o.pkgName,
+			Opt:  o.optName,
+			Raw:  o.raw,
+		}
+	}
+	return out, nil
 }

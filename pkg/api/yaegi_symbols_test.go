@@ -30,8 +30,10 @@ func TestYaegiSymbolsComplete(t *testing.T) {
 		"IsLocalPackageID":       true,
 		"LocalRelPath":           true,
 		"CanonicalizePackageRef": true,
-		"ValidatePackageRef":     true,
-		"ValidateContainerID":    true,
+		"ValidatePackageRef":      true,
+		"ValidateContainerID":     true,
+		"CrossUnitOutputEdge":     true,
+		"ParseCrossUnitOutputRef": true,
 	}
 
 	var missing []string

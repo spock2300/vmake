@@ -391,52 +391,6 @@ func TestNeededContainersCollectsContainerWithoutRootPackage(t *testing.T) {
 	}
 }
 
-func TestSessionBuildRequestResolvesIntraContainerRef(t *testing.T) {
-	s, tree, memberA := nativeMemberFixture(t, "member_a", false)
-	containerID := "native/root"
-	memberB := containerID + "/member_b"
-	dirB := filepath.Join(tree, "src", "member_b")
-	if err := writePipelineFile(dirB, "build.go"); err != nil {
-		t.Fatal(err)
-	}
-	nodeB := addNativeMemberNode(s, containerID, "member_b", dirB)
-	s.ctx.DepGraph.Order = []string{memberA, memberB, "//app"}
-	s.needed[memberB] = true
-	s.computeDirsAndOptions(t)
-
-	builds := 0
-	nodeB.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
-			builds++
-			return nil
-		})
-	})
-	s.ctx.DepGraph.Packages[memberA].Pkg.OnBuild(func(ctx *api.BuildContext) {
-		ctx.BuildSubGraph("//member_b")
-		ctx.Target("a").SetKind(api.TargetVoid)
-	})
-
-	if err := s.executeOnBuild(); err != nil {
-		t.Fatal(err)
-	}
-	if builds != 1 {
-		t.Fatalf("member_b built %d times, want 1", builds)
-	}
-}
-
-func TestSessionMissingBuildPackageFails(t *testing.T) {
-	s := sessionFixture(t)
-	containerID, tool := "native/root", "native/root/tool"
-	addNativeMemberNode(s, containerID, "tool", filepath.Join(canonicalTempDir(t), "tool"))
-	addNativeMemberNode(s, containerID, "lib", filepath.Join(canonicalTempDir(t), "lib"))
-	s.needed[tool] = true
-
-	err := s.buildSubGraph(tool, "//lib")
-	if err == nil || !strings.Contains(err.Error(), "not found in required packages") {
-		t.Fatalf("missing subgraph error = %v, want not found in required packages", err)
-	}
-}
-
 func writePipelineFile(dir, name string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err

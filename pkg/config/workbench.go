@@ -21,6 +21,15 @@ type Preview struct {
 	DerivedOwners  map[string]map[string]string
 }
 
+type WorkbenchUnit struct {
+	Name       string
+	Install    bool
+	Roots      []string
+	Extends    string
+	Workbench  *Workbench
+	Provenance OptionProvenance
+}
+
 type Workbench struct {
 	Packages         []buildscript.Source
 	HostPackages     map[string]bool
@@ -42,4 +51,9 @@ type Workbench struct {
 	ConfigFile       string
 	Description      string
 	DisplayDefaults  func(toolchain string) map[string]any
+
+	MultiUnit  bool
+	Resolved   *ResolvedProjectConfig
+	Units      []*WorkbenchUnit
+	Provenance OptionProvenance
 }

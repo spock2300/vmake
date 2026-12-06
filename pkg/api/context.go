@@ -288,12 +288,11 @@ type BuildContext struct {
 	pkg               *Package
 	genConfigHeader   bool
 	genConfigDefines  bool
-	importConfigs     []string
-	subGraphs         []string
-	buildSubGraphFunc    func(pkgName string) error
+	importConfigs        []string
 	depOutputFunc        func(depRef string) string
 	depBuildDirFunc      func(depRef string) string
 	targetOutputResolver func(ref, name string) (string, error)
+	activeOutputTarget   *Target
 	depSrcDirFunc        func(depRef string) string
 	depPackageDirFunc    func(depRef string) string
 	dryRun               bool
@@ -343,11 +342,6 @@ func (ctx *BuildContext) hostExecutedHelperStages() int {
 	return ctx.pkg.hostExecutedHelperStages()
 }
 
-func (ctx *BuildContext) setBuildSubGraphFunc(fn func(string) error) *BuildContext {
-	ctx.buildSubGraphFunc = fn
-	return ctx
-}
-
 func (ctx *BuildContext) setDepOutputFunc(fn func(string) string) *BuildContext {
 	ctx.depOutputFunc = fn
 	return ctx
@@ -366,21 +360,6 @@ func (ctx *BuildContext) setDepSrcDirFunc(fn func(string) string) *BuildContext 
 func (ctx *BuildContext) setDepPackageDirFunc(fn func(string) string) *BuildContext {
 	ctx.depPackageDirFunc = fn
 	return ctx
-}
-
-func (ctx *BuildContext) BuildSubGraph(pkgName string) {
-	if pkgName != "" {
-		ctx.subGraphs = append(ctx.subGraphs, pkgName)
-	}
-	if ctx.dryRun {
-		return
-	}
-	if ctx.buildSubGraphFunc == nil {
-		fatalScript(ctx.PackageName(), "BuildSubGraph", "not available")
-	}
-	if err := ctx.buildSubGraphFunc(pkgName); err != nil {
-		fatalScript(ctx.PackageName(), "BuildSubGraph", "%v (pkgName=%s)", err, pkgName)
-	}
 }
 
 func (ctx *BuildContext) DepOutput(depRef string) string {
@@ -474,7 +453,6 @@ func (ctx *BuildContext) SyncConfigDefines(pkgNames ...string) *BuildContext {
 func (ctx *BuildContext) GenConfigHeader() bool   { return ctx.genConfigHeader }
 func (ctx *BuildContext) GenConfigDefines() bool  { return ctx.genConfigDefines }
 func (ctx *BuildContext) ImportConfigs() []string { return ctx.importConfigs }
-func (ctx *BuildContext) hostSubGraphs() []string { return ctx.subGraphs }
 
 func (ctx *BuildContext) Exec(name string, args ...string) {
 	if ctx.dryRun {
