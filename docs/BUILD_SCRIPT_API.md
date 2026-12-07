@@ -532,7 +532,7 @@ p.OnClean(func(ctx *api.CleanContext) {
 func (t *Target) SetKind(kind TargetKind) *Target
 func (t *Target) SetDefault(isDefault bool) *Target
 func (t *Target) SetTest(v bool) *Target              // 标记为测试目标（不改变 isDefault；默认 target 在普通 build 及安装中跳过，--tests/vmake test 才构建）
-func (t *Target) SetLinkable(v bool) *Target          // 默认为 true；设为 false 时 TargetObject/TargetStatic 仍正常编译并暴露给 DepOutput，但不会自动作为对象/静态库链接进下游依赖它的目标
+func (t *Target) SetLinkable(v bool) *Target          // 默认为 true；设为 false 时 TargetObject/TargetStatic 仍正常编译并暴露给 DepOutput 但不会自动链接进下游目标，聚合 TargetVoid 则阻断链接产物转发与 C++ 链接器穿透（仍保留顺序与 AddPublic* 传播）
 
 // 源文件与头文件
 func (t *Target) AddFiles(files ...any) *Target
@@ -782,7 +782,7 @@ const (
     TargetStatic TargetKind = "static"
     TargetShared TargetKind = "shared"
     TargetObject TargetKind = "object"
-    TargetVoid   TargetKind = "void"      // 第三方包使用；SetBuildFunc 仅对该 kind 执行；未声明 ProvidedLibs 时仅自动链接安装目录中的同名静态库 lib<name>.a
+    TargetVoid   TargetKind = "void"      // 第三方包包装或聚合目标；SetBuildFunc 仅对该 kind 执行；带 BuildFunc/Outputs/ProvidedLibs 时按包装目标处理（未声明 ProvidedLibs 时自动链接安装目录中的同名静态库 lib<name>.a）；三者皆空时作为聚合目标自动向消费方转发直接依赖的链接产物（可递归穿透多层聚合目标，SetLinkable(false) 可显式阻断）
 )
 func TargetFilename(kind TargetKind, name, targetOS string) string  // 按目标系统命名主产物
 

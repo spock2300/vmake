@@ -8,35 +8,52 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
-	return s.needsCXXLinkVisited(node, sources, make(map[string]bool))
+type cxxVisitKey struct {
+	name string
+	kind api.TargetKind
 }
 
-func (s *Scheduler) needsCXXLinkVisited(node *BuildNode, sources []string, visited map[string]bool) (bool, error) {
+func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
+	return s.needsCXXLinkVisited(node, node, sources, make(map[cxxVisitKey]bool))
+}
+
+func (s *Scheduler) needsCXXLinkVisited(node, consumer *BuildNode, sources []string, visited map[cxxVisitKey]bool) (bool, error) {
 	for _, source := range sources {
 		if sourceLanguage(source) == "cxx" {
 			return true, nil
 		}
 	}
+	consumerKind := consumer.Target.Kind()
 	for _, name := range node.Deps {
 		dep, err := s.graph.GetNode(name)
 		if err != nil {
 			return false, err
 		}
-		if s.isCrossTargetToHostEdge(node.PkgName, dep.PkgName) {
+		if s.isCrossTargetToHostEdge(consumer.PkgName, dep.PkgName) {
+			continue
+		}
+		visitKey := cxxVisitKey{name: name, kind: consumerKind}
+		if visited[visitKey] {
+			continue
+		}
+		if isGroupingVoidTarget(dep.Target) {
+			if !dep.Target.IsLinkable() {
+				continue
+			}
+			visited[visitKey] = true
+			if needsCXX, err := s.needsCXXLinkVisited(dep, consumer, nil, visited); needsCXX || err != nil {
+				return needsCXX, err
+			}
 			continue
 		}
 		kind := dep.Target.Kind()
 		if !dep.Target.IsLinkable() || dep.Target.Prebuilt() != "" || (kind != api.TargetStatic && kind != api.TargetObject) {
 			continue
 		}
-		if node.Target.Kind() == api.TargetObject || (node.Target.Kind() == api.TargetStatic && kind != api.TargetObject) {
+		if consumerKind == api.TargetObject || (consumerKind == api.TargetStatic && kind != api.TargetObject) {
 			continue
 		}
-		if visited[name] {
-			continue
-		}
-		visited[name] = true
+		visited[visitKey] = true
 		info, err := s.pkgInfoOf(dep.PkgName)
 		if err != nil {
 			return false, err
@@ -45,7 +62,7 @@ func (s *Scheduler) needsCXXLinkVisited(node *BuildNode, sources []string, visit
 		if err != nil {
 			return false, err
 		}
-		if needsCXX, err := s.needsCXXLinkVisited(dep, files, visited); needsCXX || err != nil {
+		if needsCXX, err := s.needsCXXLinkVisited(dep, dep, files, visited); needsCXX || err != nil {
 			return needsCXX, err
 		}
 	}

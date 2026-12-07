@@ -40,9 +40,28 @@ func (s *Scheduler) isCrossTargetToHostEdge(fromPkg, toPkg string) bool {
 	return !s.isHostPkg(fromPkg) && s.isHostPkg(toPkg)
 }
 
+func isGroupingVoidTarget(t *api.Target) bool {
+	if t == nil || t.Kind() != api.TargetVoid {
+		return false
+	}
+	return t.BuildFunc() == nil &&
+		len(t.Outputs()) == 0 &&
+		len(t.ProvidedLibs()) == 0
+}
+
+func appendUnique(dst *[]string, seen map[string]bool, value string) {
+	if value != "" && !seen[value] {
+		seen[value] = true
+		*dst = append(*dst, value)
+	}
+}
+
 func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, error) {
 	result := &depResolveResult{}
-	visited := map[string]bool{node.FullName: true}
+	visitedPublic := map[string]bool{node.FullName: true}
+	visitedLink := map[string]bool{node.FullName: true}
+	seenArtifacts := make(map[string]bool)
+	seenVoidLdFlags := make(map[string]bool)
 	var transQueue []string
 
 	collectPublicAttrs := func(depNode *BuildNode, depPkg *PkgInfo) {
@@ -60,40 +79,60 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		result.links = append(result.links, depNode.Target.PublicLinks()...)
 	}
 
-	for _, depName := range node.Deps {
-		visited[depName] = true
+	var collectLinkDep func(depName string) error
+	collectLinkDep = func(depName string) error {
+		if visitedLink[depName] {
+			return nil
+		}
+		visitedLink[depName] = true
 		depNode, err := s.graph.GetNode(depName)
 		if err != nil {
-			return nil, fmt.Errorf("dependency not found: %s", depName)
+			return fmt.Errorf("dependency not found: %s", depName)
 		}
 		if s.isCrossTargetToHostEdge(node.PkgName, depNode.PkgName) {
-			continue
+			return nil
 		}
-		transQueue = append(transQueue, depNode.Deps...)
+
+		if !visitedPublic[depName] {
+			visitedPublic[depName] = true
+			transQueue = append(transQueue, depNode.Deps...)
+			if depPkg := s.pkgs[depNode.PkgName]; depPkg != nil {
+				if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
+					return err
+				}
+				collectPublicAttrs(depNode, depPkg)
+			}
+		}
+
+		if isGroupingVoidTarget(depNode.Target) && len(depNode.Deps) > 0 {
+			if !depNode.Target.IsLinkable() {
+				return nil
+			}
+			for _, child := range depNode.Deps {
+				if err := collectLinkDep(child); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 
 		depPkg := s.pkgs[depNode.PkgName]
 		if depPkg == nil {
-			continue
+			return nil
 		}
-
-		if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
-			return nil, err
-		}
-
-		collectPublicAttrs(depNode, depPkg)
 
 		if depNode.Target.Kind() == api.TargetVoid && depPkg.InstallDir != "" {
 			if len(depNode.Target.ProvidedLibs()) > 0 {
 				for _, lib := range depNode.Target.ProvidedLibs() {
 					artifact, ldflag := resolveProvidedLib(depPkg.InstallDir, lib)
 					if artifact != "" {
-						result.artifacts = append(result.artifacts, artifact)
+						appendUnique(&result.artifacts, seenArtifacts, artifact)
 					} else {
-						result.voidLdFlags = append(result.voidLdFlags, ldflag)
+						appendUnique(&result.voidLdFlags, seenVoidLdFlags, ldflag)
 					}
 				}
 			} else if artifact, _ := resolveProvidedLib(depPkg.InstallDir, depNode.Target.Name()); artifact != "" {
-				result.artifacts = append(result.artifacts, artifact)
+				appendUnique(&result.artifacts, seenArtifacts, artifact)
 			}
 		} else if depNode.Target.Kind() != api.TargetVoid {
 			depPlacement := PlacementFor(depNode.Target, depPkg, s.targetOS(depNode.PkgName))
@@ -105,10 +144,10 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 				depOutput = importLibraryPath(depOutput, s.targetOS(depNode.PkgName), depNode.Target.Kind())
 			}
 			if !fs.FileExists(depOutput) {
-				return nil, fmt.Errorf("dependency artifact missing: %s (was the dependency target %s built?)", depOutput, depName)
+				return fmt.Errorf("dependency artifact missing: %s (was the dependency target %s built?)", depOutput, depName)
 			}
 			if depNode.Target.IsLinkable() {
-				result.artifacts = append(result.artifacts, depOutput)
+				appendUnique(&result.artifacts, seenArtifacts, depOutput)
 
 				for _, lib := range depNode.Target.ProvidedLibs() {
 					if lib == depNode.Target.Name() {
@@ -116,21 +155,28 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 					}
 					artifact, ldflag := resolveProvidedLib(depPkg.InstallDir, lib)
 					if artifact != "" {
-						result.artifacts = append(result.artifacts, artifact)
+						appendUnique(&result.artifacts, seenArtifacts, artifact)
 					} else {
-						result.voidLdFlags = append(result.voidLdFlags, ldflag)
+						appendUnique(&result.voidLdFlags, seenVoidLdFlags, ldflag)
 					}
 				}
 			}
+		}
+		return nil
+	}
+
+	for _, depName := range node.Deps {
+		if err := collectLinkDep(depName); err != nil {
+			return nil, err
 		}
 	}
 
 	for i := 0; i < len(transQueue); i++ {
 		transName := transQueue[i]
-		if visited[transName] {
+		if visitedPublic[transName] {
 			continue
 		}
-		visited[transName] = true
+		visitedPublic[transName] = true
 		transNode, err := s.graph.GetNode(transName)
 		if err != nil {
 			return nil, fmt.Errorf("dependency not found: %s", transName)

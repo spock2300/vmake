@@ -293,13 +293,7 @@ func (idx *headerOwnerIndex) ownerOfFor(absPath, currentPkg string) string {
 }
 
 func isGroupingUmbrellaTarget(t *api.Target) bool {
-	if t == nil || t.Kind() != api.TargetVoid {
-		return false
-	}
-	return t.BuildFunc() == nil &&
-		len(t.Outputs()) == 0 &&
-		len(t.ProvidedLibs()) == 0 &&
-		len(t.PublicIncludes()) == 0
+	return isGroupingVoidTarget(t) && len(t.PublicIncludes()) == 0
 }
 
 func (a *headerAuditor) isFirstPartyPkg(pkgName string) bool {

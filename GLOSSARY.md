@@ -99,3 +99,7 @@ _Avoid_: ScriptDir, 旧语义的 SourceDir
 **源码目录** (`SourceDir` / source directory):
 构建包实际参与编译或构建的源码根目录——原地包等同于配方目录，`SetGit` 独立上游源码包指向物化后的上游源码树；在构建、安装、清理与依赖配置上下文通过 `ctx.SourceDir()` 访问。
 _Avoid_: SrcDir, 源码工作区根
+
+**聚合目标** (grouping target / umbrella target):
+不执行自定义构建动作且不自产构建产物的 `TargetVoid` 目标，仅用于组合和转发依赖的公共属性与链接产物；未声明自身公共头文件时，同时向直接消费方透出成员的直接头文件边界。
+_Avoid_: 抽象包, 虚拟包, 包装目标

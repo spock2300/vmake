@@ -227,7 +227,7 @@ All setters are fluent (return `*Target`).
 | `SetKind` | `(kind TargetKind)` | Binary/Static/Shared/Object/Void |
 | `SetDefault` | `(isDefault bool)` | Include in default build |
 | `SetTest` | `(v bool)` | Mark as test target (does NOT touch isDefault — scheduler decides inclusion; `vmake build` skips tests, `--tests`/`vmake test` include them, but a target with `SetDefault(false)` stays excluded everywhere) |
-| `SetLinkable` | `(linkable bool)` | Default `true`; when `false` on `TargetObject`/`TargetStatic`, compiles/archives and orders via `AddDeps`, but skips auto-linking its output into dependent binaries/libraries (query path via `DepOutput`) |
+| `SetLinkable` | `(linkable bool)` | Default `true`; when `false` on `TargetObject`/`TargetStatic`, compiles/archives and orders via `AddDeps`, but skips auto-linking its output into dependent binaries/libraries (query path via `DepOutput`); on a grouping `TargetVoid`, blocks link-artifact forwarding and C++ linker penetration while preserving ordering and `AddPublic*` propagation |
 | `AddFiles` | `(files ...any)` | Source files (globs, strings, []string) |
 | `RemoveFiles` | `(files ...any)` | Exclude files from AddFiles glob expansion (pattern matching) |
 | `AddIncludes` | `(dirs ...any)` | Include directories |

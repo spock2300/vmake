@@ -521,3 +521,346 @@ func TestCollectDepArtifactsVoidTargetWithoutProvidedLibs(t *testing.T) {
 		t.Fatalf("void artifacts = %v, want [%s]", deps.artifacts, archive)
 	}
 }
+
+func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
+	leaf := makeTargetWithDeps("leaf").SetKind(api.TargetStatic)
+	implA := makeTargetWithDeps("impl_a", "//leaf:leaf").SetKind(api.TargetStatic).AddPublicDefines("IMPL_A=1")
+	implB := makeTargetWithDeps("impl_b").SetKind(api.TargetStatic).AddPublicDefines("IMPL_B=1")
+	wrapped := makeTargetWithDeps("wrapped").
+		SetKind(api.TargetVoid).
+		AddProvidedLibs("wrapped").
+		SetBuildFunc(func(*api.Package) error { return nil })
+	innerGroup := makeTargetWithDeps("inner", "//impl_a:impl_a", "//wrapped:wrapped").
+		SetKind(api.TargetVoid).
+		AddPublicIncludes("include").
+		AddPublicDefines("INNER=1")
+	outerGroup := makeTargetWithDeps("outer", "//inner:inner", "//impl_b:impl_b", "//impl_a:impl_a").
+		SetKind(api.TargetVoid).
+		AddPublicDefines("OUTER=1")
+	nonLinkableGroup := makeTargetWithDeps("blocked", "//impl_b:impl_b").
+		SetKind(api.TargetVoid).
+		SetLinkable(false).
+		AddPublicDefines("BLOCKED=1")
+	nonGroupingVoid := makeTargetWithDeps("runner", "//impl_b:impl_b").
+		SetKind(api.TargetVoid).
+		SetBuildFunc(func(*api.Package) error { return nil })
+
+	app := makeTargetWithDeps("app", "//outer:outer").SetKind(api.TargetBinary)
+	appBlocked := makeTargetWithDeps("app_blocked", "//blocked:blocked").SetKind(api.TargetBinary)
+	appRunner := makeTargetWithDeps("app_runner", "//runner:runner").SetKind(api.TargetBinary)
+
+	targets := map[string]map[string]*api.Target{
+		"//leaf":        {"leaf": leaf},
+		"//impl_a":      {"impl_a": implA},
+		"//impl_b":      {"impl_b": implB},
+		"//wrapped":     {"wrapped": wrapped},
+		"//inner":       {"inner": innerGroup},
+		"//outer":       {"outer": outerGroup},
+		"//blocked":     {"blocked": nonLinkableGroup},
+		"//runner":      {"runner": nonGroupingVoid},
+		"//app":         {"app": app},
+		"//app_blocked": {"app_blocked": appBlocked},
+		"//app_runner":  {"app_runner": appRunner},
+	}
+	graph, err := NewBuildGraph(targets, nil)
+	if err != nil {
+		t.Fatalf("NewBuildGraph: %v", err)
+	}
+
+	leafDir := t.TempDir()
+	implADir := t.TempDir()
+	implBDir := t.TempDir()
+	wrappedInstall := t.TempDir()
+	innerDir := t.TempDir()
+	outerDir := t.TempDir()
+	blockedDir := t.TempDir()
+	runnerDir := t.TempDir()
+	appDir := t.TempDir()
+
+	s := newScheduler(schedulerConfig{
+		Graph:     graph,
+		Toolchain: &toolchain.Toolchain{},
+		Tools:     &ResolvedTools{},
+		Layouts: map[string]*PackageLayout{
+			"//leaf":        {Dirs: api.PkgDirs{SourceDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true},
+			"//impl_a":      {Dirs: api.PkgDirs{SourceDir: implADir, BuildDir: implADir}, BuildKey: "k", Ready: true},
+			"//impl_b":      {Dirs: api.PkgDirs{SourceDir: implBDir, BuildDir: implBDir}, BuildKey: "k", Ready: true},
+			"//wrapped":     {Dirs: api.PkgDirs{SourceDir: wrappedInstall, InstallDir: wrappedInstall}, BuildKey: "k", Ready: true},
+			"//inner":       {Dirs: api.PkgDirs{SourceDir: innerDir, BuildDir: innerDir}, BuildKey: "k", Ready: true},
+			"//outer":       {Dirs: api.PkgDirs{SourceDir: outerDir, BuildDir: outerDir}, BuildKey: "k", Ready: true},
+			"//blocked":     {Dirs: api.PkgDirs{SourceDir: blockedDir, BuildDir: blockedDir}, BuildKey: "k", Ready: true},
+			"//runner":      {Dirs: api.PkgDirs{SourceDir: runnerDir, BuildDir: runnerDir}, BuildKey: "k", Ready: true},
+			"//app":         {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//app_blocked": {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//app_runner":  {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+		},
+		GlobalFlags: &[4][]string{},
+	})
+
+	wantLeaf := PlacementFor(leaf, s.pkgs["//leaf"], s.targetOS("//leaf")).OutputPath
+	wantImplA := PlacementFor(implA, s.pkgs["//impl_a"], s.targetOS("//impl_a")).OutputPath
+	wantImplB := PlacementFor(implB, s.pkgs["//impl_b"], s.targetOS("//impl_b")).OutputPath
+	for _, p := range []string{wantLeaf, wantImplA, wantImplB} {
+		if err := os.WriteFile(p, []byte("archive"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	appNode, err := graph.GetNode("//app:app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps, err := s.collectDepArtifacts(appNode)
+	if err != nil {
+		t.Fatalf("collectDepArtifacts(app): %v", err)
+	}
+	wantArtifacts := []string{wantImplA, wantImplB}
+	if !reflect.DeepEqual(deps.artifacts, wantArtifacts) {
+		t.Fatalf("app artifacts = %v, want %v (DFS order, deduplicated, stops at concrete static lib)", deps.artifacts, wantArtifacts)
+	}
+	if !reflect.DeepEqual(deps.voidLdFlags, []string{"-lwrapped"}) {
+		t.Fatalf("app voidLdFlags = %v, want [-lwrapped]", deps.voidLdFlags)
+	}
+	wantIncludes := []string{
+		filepath.Join(innerDir, "include"),
+		filepath.Join(wrappedInstall, "include"),
+	}
+	if !reflect.DeepEqual(deps.includes, wantIncludes) {
+		t.Fatalf("app includes = %v, want %v", deps.includes, wantIncludes)
+	}
+	for _, def := range []string{"OUTER=1", "INNER=1", "IMPL_A=1", "IMPL_B=1"} {
+		found := false
+		for _, got := range deps.defines {
+			if got == def {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("app defines = %v, missing %q", deps.defines, def)
+		}
+	}
+
+	blockedNode, err := graph.GetNode("//app_blocked:app_blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockedDeps, err := s.collectDepArtifacts(blockedNode)
+	if err != nil {
+		t.Fatalf("collectDepArtifacts(app_blocked): %v", err)
+	}
+	if len(blockedDeps.artifacts) != 0 {
+		t.Fatalf("app_blocked artifacts = %v, want empty when grouping TargetVoid has SetLinkable(false)", blockedDeps.artifacts)
+	}
+	if !reflect.DeepEqual(blockedDeps.defines, []string{"BLOCKED=1", "IMPL_B=1"}) {
+		t.Fatalf("app_blocked defines = %v, want [BLOCKED=1 IMPL_B=1]", blockedDeps.defines)
+	}
+
+	runnerNode, err := graph.GetNode("//app_runner:app_runner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runnerDeps, err := s.collectDepArtifacts(runnerNode)
+	if err != nil {
+		t.Fatalf("collectDepArtifacts(app_runner): %v", err)
+	}
+	if len(runnerDeps.artifacts) != 0 {
+		t.Fatalf("app_runner artifacts = %v, want empty for non-grouping TargetVoid with BuildFunc", runnerDeps.artifacts)
+	}
+}
+
+func TestCollectDepArtifactsGroupingVoidRespectsHostBoundaryAndCXXLink(t *testing.T) {
+	cxxDir := t.TempDir()
+	hostDir := t.TempDir()
+	groupDir := t.TempDir()
+	appDir := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(cxxDir, "impl.cpp"), []byte("extern \"C\" int f() { return 1; }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(appDir, "main.c"), []byte("int f(void); int main(void) { return f(); }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cxxLib := makeTargetWithDeps("cxxlib").SetKind(api.TargetStatic).AddFiles("impl.cpp")
+	hostLib := makeTargetWithDeps("hostlib").SetKind(api.TargetStatic)
+	hostGroup := makeTargetWithDeps("hgroup", "//hostlib:hostlib").SetKind(api.TargetVoid)
+	cxxGroup := makeTargetWithDeps("cgroup", "//cxxlib:cxxlib").SetKind(api.TargetVoid)
+	blockedGroup := makeTargetWithDeps("bgroup", "//cxxlib:cxxlib").SetKind(api.TargetVoid).SetLinkable(false)
+	app := makeTargetWithDeps("app", "//cgroup:cgroup", "//hgroup:hgroup").SetKind(api.TargetBinary).AddFiles("main.c")
+	appBlocked := makeTargetWithDeps("app_blocked", "//bgroup:bgroup").SetKind(api.TargetBinary).AddFiles("main.c")
+
+	pkgMeta := map[string]PkgBuildMeta{
+		"//hostlib": {Host: true},
+		"//hgroup":  {Host: true},
+	}
+	targets := map[string]map[string]*api.Target{
+		"//cxxlib":      {"cxxlib": cxxLib},
+		"//hostlib":     {"hostlib": hostLib},
+		"//hgroup":      {"hgroup": hostGroup},
+		"//cgroup":      {"cgroup": cxxGroup},
+		"//bgroup":      {"bgroup": blockedGroup},
+		"//app":         {"app": app},
+		"//app_blocked": {"app_blocked": appBlocked},
+	}
+	graph, err := NewBuildGraph(targets, pkgMeta)
+	if err != nil {
+		t.Fatalf("NewBuildGraph: %v", err)
+	}
+
+	s := newScheduler(schedulerConfig{
+		Graph:     graph,
+		Toolchain: &toolchain.Toolchain{},
+		Tools:     &ResolvedTools{},
+		Layouts: map[string]*PackageLayout{
+			"//cxxlib":      {Dirs: api.PkgDirs{SourceDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
+			"//hostlib":     {Dirs: api.PkgDirs{SourceDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
+			"//hgroup":      {Dirs: api.PkgDirs{SourceDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
+			"//cgroup":      {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
+			"//bgroup":      {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
+			"//app":         {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//app_blocked": {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+		},
+		GlobalFlags: &[4][]string{},
+	})
+
+	wantCXX := PlacementFor(cxxLib, s.pkgs["//cxxlib"], s.targetOS("//cxxlib")).OutputPath
+	wantHost := PlacementFor(hostLib, s.pkgs["//hostlib"], s.targetOS("//hostlib")).OutputPath
+	for _, p := range []string{wantCXX, wantHost} {
+		if err := os.WriteFile(p, []byte("archive"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	appNode, err := graph.GetNode("//app:app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps, err := s.collectDepArtifacts(appNode)
+	if err != nil {
+		t.Fatalf("collectDepArtifacts(app): %v", err)
+	}
+	if !reflect.DeepEqual(deps.artifacts, []string{wantCXX}) {
+		t.Fatalf("app artifacts = %v, want [%s] (host group must be isolated)", deps.artifacts, wantCXX)
+	}
+
+	needsCXX, err := s.needsCXXLink(appNode, []string{filepath.Join(appDir, "main.c")})
+	if err != nil {
+		t.Fatalf("needsCXXLink(app): %v", err)
+	}
+	if !needsCXX {
+		t.Fatal("needsCXXLink(app) = false, want true through grouping TargetVoid")
+	}
+
+	blockedNode, err := graph.GetNode("//app_blocked:app_blocked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	needsCXXBlocked, err := s.needsCXXLink(blockedNode, []string{filepath.Join(appDir, "main.c")})
+	if err != nil {
+		t.Fatalf("needsCXXLink(app_blocked): %v", err)
+	}
+	if needsCXXBlocked {
+		t.Fatal("needsCXXLink(app_blocked) = true, want false when grouping TargetVoid has SetLinkable(false)")
+	}
+}
+
+func TestNeedsCXXLinkGroupingVoidVisitedUnderStaticBeforeBinary(t *testing.T) {
+	cxxDir := t.TempDir()
+	cLibDir := t.TempDir()
+	groupDir := t.TempDir()
+	appDir := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(cxxDir, "impl.cpp"), []byte("extern \"C\" int f() { return 1; }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cLibDir, "mid.c"), []byte("int mid(void) { return 2; }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(appDir, "main.c"), []byte("int main(void) { return 0; }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cxxLib := makeTargetWithDeps("cxxlib").SetKind(api.TargetStatic).AddFiles("impl.cpp")
+	grp := makeTargetWithDeps("grp", "//cxxlib:cxxlib").SetKind(api.TargetVoid)
+	mid := makeTargetWithDeps("mid", "//grp:grp").SetKind(api.TargetStatic).AddFiles("mid.c")
+	app := makeTargetWithDeps("app", "//mid:mid", "//grp:grp").SetKind(api.TargetBinary).AddFiles("main.c")
+
+	graph, err := NewBuildGraph(map[string]map[string]*api.Target{
+		"//cxxlib": {"cxxlib": cxxLib},
+		"//grp":    {"grp": grp},
+		"//mid":    {"mid": mid},
+		"//app":    {"app": app},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewBuildGraph: %v", err)
+	}
+
+	s := newScheduler(schedulerConfig{
+		Graph:     graph,
+		Toolchain: &toolchain.Toolchain{},
+		Tools:     &ResolvedTools{},
+		Layouts: map[string]*PackageLayout{
+			"//cxxlib": {Dirs: api.PkgDirs{SourceDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
+			"//grp":    {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
+			"//mid":    {Dirs: api.PkgDirs{SourceDir: cLibDir, BuildDir: cLibDir}, BuildKey: "k", Ready: true},
+			"//app":    {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+		},
+		GlobalFlags: &[4][]string{},
+	})
+
+	appNode, err := graph.GetNode("//app:app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	needsCXX, err := s.needsCXXLink(appNode, []string{filepath.Join(appDir, "main.c")})
+	if err != nil {
+		t.Fatalf("needsCXXLink(app): %v", err)
+	}
+	if !needsCXX {
+		t.Fatal("needsCXXLink(app) = false, want true even when grouping TargetVoid was first visited via TargetStatic")
+	}
+}
+
+func TestBuildAllLinksThroughGroupingVoidTarget(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"impl/impl.c":              "int impl_value(void) { return 42; }\n",
+		"iface/include/iface.h":    "int impl_value(void);\n",
+		"app/main.c":               "#include \"iface.h\"\nint main(void) { return impl_value() == 42 ? 0 : 1; }\n",
+	})
+
+	pkgDirs := map[string]string{
+		"//impl":  filepath.Join(root, "impl"),
+		"//iface": filepath.Join(root, "iface"),
+		"//app":   filepath.Join(root, "app"),
+	}
+	pkgMeta := map[string]PkgBuildMeta{
+		"//impl":  {Container: "//", VisPath: "@local/impl"},
+		"//iface": {Container: "//", VisPath: "@local/iface", Deps: []string{"//impl"}},
+		"//app":   {Container: "//", VisPath: "@local/app", Deps: []string{"//iface"}},
+	}
+	targets := map[string]map[string]*api.Target{
+		"//impl": {
+			"impl": api.NewTargetRegistry().Target("impl").
+				SetKind(api.TargetStatic).
+				AddFiles("impl.c"),
+		},
+		"//iface": {
+			"iface": api.NewTargetRegistry().Target("iface").
+				SetKind(api.TargetVoid).
+				AddPublicIncludes("include").
+				AddDeps("//impl:impl"),
+		},
+		"//app": {
+			"app": api.NewTargetRegistry().Target("app").
+				SetKind(api.TargetBinary).
+				AddFiles("main.c").
+				AddDeps("//iface:iface"),
+		},
+	}
+
+	if err := makeTestSchedulerForRoot(t, root, targets, pkgMeta, pkgDirs).BuildAll(); err != nil {
+		t.Fatalf("BuildAll through grouping TargetVoid failed: %v", err)
+	}
+}
