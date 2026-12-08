@@ -96,6 +96,7 @@ type scopeEntry struct {
 	install    bool
 	roots      []string
 	extends    string
+	consumers  []string
 	inherited  *config.ConfigFile
 	editor     *config.Editor
 	wb         *config.Workbench
@@ -162,6 +163,7 @@ func (m *Model) initMultiUnitScopes(wb *config.Workbench) {
 			install:    u.Install,
 			roots:      append([]string(nil), u.Roots...),
 			extends:    u.Extends,
+			consumers:  append([]string(nil), u.Consumers...),
 			inherited:  u.Inherited,
 			editor:     uEd,
 			wb:         u.Workbench,
@@ -282,7 +284,11 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	if sc := m.currentScope(); sc != nil {
 		var metaParts []string
 		if !sc.install {
-			metaParts = append(metaParts, m.text(textUnitNoInstall))
+			if len(sc.consumers) > 0 {
+				metaParts = append(metaParts, m.textf(textUnitUpstream, strings.Join(sc.consumers, ", ")))
+			} else {
+				metaParts = append(metaParts, m.text(textUnitNoInstall))
+			}
 		}
 		if sc.extends != "" {
 			metaParts = append(metaParts, m.textf(textUnitExtends, sc.extends))
@@ -303,6 +309,9 @@ func (m *Model) effectiveProvenance(sc *scopeEntry, pkg, opt string) config.Valu
 	}
 	if sc.reverted.has(pkg, opt) {
 		if _, ok := m.inheritedValue(sc, pkg, opt); ok {
+			if src, hasBase := sc.baseProvenance(pkg, opt); hasBase && src == config.ValueSourceShared {
+				return config.ValueSourceShared
+			}
 			return config.ValueSourceExtends
 		}
 		return config.ValueSourceDefault
@@ -351,6 +360,8 @@ func (m *Model) optionProvenanceBadge(pkg, opt string) string {
 		return ""
 	}
 	switch m.effectiveProvenance(sc, pkg, opt) {
+	case config.ValueSourceShared:
+		return "[" + m.text(textProvShared) + "]"
 	case config.ValueSourceExtends:
 		return "[" + m.text(textProvExtends) + "]"
 	case config.ValueSourceUnit:
@@ -366,6 +377,8 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 		return "", ""
 	}
 	switch m.effectiveProvenance(sc, pkg, opt) {
+	case config.ValueSourceShared:
+		return m.text(textProvDetailShared), ""
 	case config.ValueSourceExtends:
 		extTarget := sc.extends
 		if extTarget == "" && m.resolvedCfg != nil && m.resolvedCfg.Leaf != nil {

@@ -185,6 +185,7 @@ type inspectTarget struct {
 	Inputs            []string                  `json:"inputs,omitempty"`
 	Outputs           []string                  `json:"outputs,omitempty"`
 	NamedOutputs      map[string]string         `json:"namedOutputs,omitempty"`
+	Meta              map[string]any            `json:"meta,omitempty"`
 	ActionInputs      map[string]any            `json:"actionInputs,omitempty"`
 	PostLinkOutputs   []string                  `json:"postLinkOutputs,omitempty"`
 	Output            string                    `json:"output,omitempty"`
@@ -644,6 +645,7 @@ func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem)
 			Inputs:            append([]string{}, target.Inputs()...),
 			Outputs:           append([]string{}, target.Outputs()...),
 			NamedOutputs:      target.NamedOutputs(),
+			Meta:              target.Meta(),
 			ActionInputs:      target.ActionInputs(),
 			PostLinkOutputs:   append([]string{}, target.PostLinkOutputs()...),
 			InstallDir:        target.InstallDir(),

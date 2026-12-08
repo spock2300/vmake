@@ -53,8 +53,9 @@ type declareStage struct {
 	allTargets        map[string]map[string]*api.Target
 	pkgMetaMap        map[string]build.PkgBuildMeta
 	buildCtxs         map[string]*api.BuildContext
-	unitName          string
-	crossUnitResolver func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
+	unitName              string
+	crossUnitResolver     func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
+	crossUnitMetaResolver func(callerPkg, ref, key string) (any, bool, error)
 }
 
 type planStage struct {

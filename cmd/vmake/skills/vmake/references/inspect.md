@@ -186,7 +186,7 @@ Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `publicIncludes`/`defines`/`publicDefines`/`cFlags`/`cxxFlags`/`ldFlags`/
 `publicCFlags`/`publicCxxFlags`/`publicLdFlags`/`links`/`publicLinks`/
 `linkerScript`/`keepGlobalSymbols`/`deps`/`inputs`/`outputs`/`namedOutputs`/
-`actionInputs`/`postLinkOutputs`,
+`meta`/`actionInputs`/`postLinkOutputs`,
 `output` (artifact name; empty for `void`), `installDir`, `noInstall`,
 `installs`, `installPath`, and `installPaths` (predicted install paths for
 opted-in `TargetVoid` targets). `UseTargetOutput` edges appear in

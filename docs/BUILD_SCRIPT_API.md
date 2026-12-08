@@ -434,8 +434,12 @@ func (ctx *BuildContext) Int(name string) int
 func (ctx *BuildContext) AddInstalls(src, dest string) *InstallItemHolder
 func (ctx *BuildContext) SetInstallFilter(filter InstallFilterFunc) *InstallItemHolder
 
-// 依赖路径查询
+// 依赖路径与目标元数据查询
 func (ctx *BuildContext) TargetOutput(ref string, name ...string) string
+func (ctx *BuildContext) TargetMeta(ref, key string) (any, bool)
+func (ctx *BuildContext) TargetMetaBool(ref, key string) bool
+func (ctx *BuildContext) TargetMetaString(ref, key string) string
+func (ctx *BuildContext) TargetMetaInt(ref, key string) int
 func (ctx *BuildContext) DepOutput(depRef string) string
 func (ctx *BuildContext) DepBuildDir(depRef string) string
 func (ctx *BuildContext) DepSrcDir(depRef string) string
@@ -463,7 +467,9 @@ func (ctx *BuildContext) PackageName() string
 func (ctx *BuildContext) Exec(name string, args ...string)
 ```
 
-`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）以及已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；当目标产物路径尚未能解析时返回确定性的符号引用 `$target_output(<canonical_pkg>:<target>[#<name>])`，由布局/调度阶段落到真实路径（该前缀不导出给脚本）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（自动完成 `AddDeps` + `AddInputs` + `TargetOutput`）。
+`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）、已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）以及跨构建单元目标（`"@<unit>:<pkg>:<target>"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；当目标产物路径尚未能解析时返回确定性的符号引用 `$target_output(<canonical_pkg>:<target>[#<name>])`，由布局/调度阶段落到真实路径（该前缀不导出给脚本）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（自动完成 `AddDeps` + `AddInputs` + `TargetOutput`）；当具名输出可能条件性缺省时使用 `t.UseOptionalTargetOutput(ref, name...)`，缺失具名输出时返回空串且不添加依赖/输入，其余错误（未知单元、包、目标、不可见、host 方向违规、循环依赖等）仍触发 `BuildScriptError`。
+
+`TargetMeta` / `TargetMetaBool` / `TargetMetaString` / `TargetMetaInt` 查询同包、直接 `AddRequires` 依赖或跨单元目标上通过 `Target.SetMeta(key, value)` 声明的结构化元数据（`string`/`bool`/`int`）；键不存在时返回 `(nil, false)` 或零值，类型不匹配或目标/可见性/host/test 校验失败时触发 `BuildScriptError`。
 
 `DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 保持向后兼容：`DepOutput` 在缺失目标或不可用时返回空串，并支持同包与单输出 `TargetVoid`；`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），不支持 `pkg:*` 通配。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `ctx.SourceDir()`（SetGit 独立上游源码工作树根，统一位于 `.vmake_deps/src/<canonical-key>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回已在 `AddRequires` 直接声明的依赖包的 `SourceDir()`（如包装包自有的头文件或配置文件所在目录；引用未直接声明的依赖包会抛出 `BuildScriptError`）。声明阶段（依赖尚未构建）四者按已解析的布局返回，无法解析时返回空串（`DepPackageDir` 仍校验直接依赖声明）。
 

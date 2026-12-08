@@ -23,6 +23,7 @@ type ConfigFile struct {
 	Roots         []string                `json:"roots,omitempty"`
 	Global        *GlobalConfig           `json:"global,omitempty"`
 	Entries       map[string]*EntryConfig `json:"entries"`
+	Shared        *SharedConfig           `json:"shared,omitempty"`
 	Units         map[string]*UnitConfig  `json:"units,omitempty"`
 	HasUnitsField bool                    `json:"-"`
 	ClearedFields map[string]bool         `json:"-"`
@@ -245,6 +246,9 @@ func (c *ConfigFile) Clone() *ConfigFile {
 	for name, entry := range c.Entries {
 		out.Entries[name] = entry.Clone()
 	}
+	if c.Shared != nil {
+		out.Shared = c.Shared.Clone()
+	}
 	if c.Units != nil {
 		out.Units = make(map[string]*UnitConfig, len(c.Units))
 		for name, u := range c.Units {
@@ -282,6 +286,7 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 		"roots":       true,
 		"global":      true,
 		"entries":     true,
+		"shared":      true,
 		"units":       true,
 	}
 	_, isMultiRaw := rawMap["units"]
@@ -356,6 +361,20 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 				return err
 			}
 			cfg.Entries = entries
+		}
+	}
+	if raw, ok := rawMap["shared"]; ok {
+		if !isMultiRaw {
+			return fmt.Errorf("single-unit configuration must not declare top-level shared")
+		}
+		if isJSONNull(raw) {
+			markCleared("shared")
+		} else {
+			var sh SharedConfig
+			if err := json.Unmarshal(raw, &sh); err != nil {
+				return fmt.Errorf("shared: %w", err)
+			}
+			cfg.Shared = &sh
 		}
 	}
 	if raw, ok := rawMap["units"]; ok {
@@ -456,6 +475,11 @@ func (cfg *ConfigFile) MarshalJSON() ([]byte, error) {
 		}
 		m["entries"] = entries
 	}
+	if cfg.ClearedFields["shared"] {
+		m["shared"] = nil
+	} else if cfg.Shared != nil && !cfg.Shared.IsEmpty() {
+		m["shared"] = cfg.Shared
+	}
 	if cfg.HasUnitsField || len(cfg.Units) > 0 {
 		m["units"] = cfg.Units
 	}
@@ -476,6 +500,19 @@ func PruneEmptyEntries(cfg *ConfigFile) {
 	}
 	if cfg.Global != nil && cfg.Global.IsEmpty() {
 		cfg.Global = nil
+	}
+	if cfg.Shared != nil {
+		for name, entry := range cfg.Shared.Entries {
+			if entry != nil && entry.IsEmpty() {
+				delete(cfg.Shared.Entries, name)
+			}
+		}
+		if cfg.Shared.Global != nil && cfg.Shared.Global.IsEmpty() {
+			cfg.Shared.Global = nil
+		}
+		if cfg.Shared.IsEmpty() {
+			cfg.Shared = nil
+		}
 	}
 	for _, u := range cfg.Units {
 		if u == nil {
