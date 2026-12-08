@@ -66,6 +66,9 @@ func validateSingleUnitOptionsStrict(u *BuildUnitState) []string {
 				continue
 			}
 			if !needed[pkgName] {
+				if isEntryPurelyShared(u.Spec, pkgName, entry) {
+					continue
+				}
 				issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from unit root", pkgName))
 				continue
 			}
@@ -99,18 +102,25 @@ func validateSingleUnitOptionsStrict(u *BuildUnitState) []string {
 
 func validateMultiUnitDeclarations(plan *MultiUnitPlan) []string {
 	var issues []string
+	cache, cacheErr := plan.declareAllUnitsDryRun(plan.Active, true)
+	if cacheErr != nil {
+		issues = append(issues, cacheErr.Error())
+	}
 	declaredTargets := make(map[string]map[string]map[string]*api.Target, len(plan.Active))
 	unitDeps := make(map[string][]string, len(plan.Active))
 
 	for _, uName := range plan.Active {
 		u := plan.Units[uName]
-		knownTargets, pkgMeta, deps, errs := plan.declareUnitTargets(u, true)
-		for _, err := range errs {
+		decl := cache.units[uName]
+		if decl == nil {
+			continue
+		}
+		for _, err := range decl.errs {
 			issues = append(issues, err.Error())
 		}
-		declaredTargets[uName] = knownTargets
-		unitDeps[uName] = deps
-		bg := build.AuditBuildGraph(knownTargets, pkgMeta, build.GraphAuditOptions{
+		declaredTargets[uName] = decl.targets
+		unitDeps[uName] = decl.depUnits
+		bg := build.AuditBuildGraph(decl.targets, decl.pkgMeta, build.GraphAuditOptions{
 			Needed:   u.Conf.needed,
 			Included: u.Conf.needed,
 		})
@@ -185,4 +195,20 @@ func sortedEntryMapKeys(m map[string]*config.EntryConfig) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func isEntryPurelyShared(spec *config.ResolvedUnit, pkgName string, entry *config.EntryConfig) bool {
+	if spec == nil || entry == nil {
+		return false
+	}
+	if spec.Provenance.Entry[pkgName] != config.ValueSourceShared {
+		return false
+	}
+	optProv := spec.Provenance.EntryOpt[pkgName]
+	for k := range entry.Options {
+		if optProv[k] != config.ValueSourceShared {
+			return false
+		}
+	}
+	return true
 }

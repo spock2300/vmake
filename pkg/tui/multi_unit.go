@@ -303,6 +303,9 @@ func (m *Model) effectiveProvenance(sc *scopeEntry, pkg, opt string) config.Valu
 	}
 	if sc.reverted.has(pkg, opt) {
 		if _, ok := m.inheritedValue(sc, pkg, opt); ok {
+			if src, hasBase := sc.baseProvenance(pkg, opt); hasBase && src == config.ValueSourceShared {
+				return config.ValueSourceShared
+			}
 			return config.ValueSourceExtends
 		}
 		return config.ValueSourceDefault
@@ -351,6 +354,8 @@ func (m *Model) optionProvenanceBadge(pkg, opt string) string {
 		return ""
 	}
 	switch m.effectiveProvenance(sc, pkg, opt) {
+	case config.ValueSourceShared:
+		return "[" + m.text(textProvShared) + "]"
 	case config.ValueSourceExtends:
 		return "[" + m.text(textProvExtends) + "]"
 	case config.ValueSourceUnit:
@@ -366,6 +371,8 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 		return "", ""
 	}
 	switch m.effectiveProvenance(sc, pkg, opt) {
+	case config.ValueSourceShared:
+		return m.text(textProvDetailShared), ""
 	case config.ValueSourceExtends:
 		extTarget := sc.extends
 		if extTarget == "" && m.resolvedCfg != nil && m.resolvedCfg.Leaf != nil {

@@ -25,8 +25,102 @@ var (
 		"all":     true,
 		"host":    true,
 		"global":  true,
+		"shared":  true,
 	}
 )
+
+type SharedConfig struct {
+	Global        *GlobalConfig           `json:"global,omitempty"`
+	Entries       map[string]*EntryConfig `json:"entries,omitempty"`
+	ClearedFields map[string]bool         `json:"-"`
+}
+
+func (s *SharedConfig) Clone() *SharedConfig {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	if s.Global != nil {
+		out.Global = s.Global.Clone()
+	}
+	if s.Entries != nil {
+		out.Entries = make(map[string]*EntryConfig, len(s.Entries))
+		for k, e := range s.Entries {
+			out.Entries[k] = e.Clone()
+		}
+	}
+	if s.ClearedFields != nil {
+		out.ClearedFields = maps.Clone(s.ClearedFields)
+	}
+	return &out
+}
+
+func (s *SharedConfig) IsEmpty() bool {
+	if s == nil {
+		return true
+	}
+	return (s.Global == nil || s.Global.IsEmpty()) && len(s.Entries) == 0 && len(s.ClearedFields) == 0
+}
+
+func (s *SharedConfig) UnmarshalJSON(data []byte) error {
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(data, &rawMap); err != nil {
+		return err
+	}
+	if rawMap == nil {
+		return nil
+	}
+	for k := range rawMap {
+		if k != "global" && k != "entries" {
+			return fmt.Errorf("unknown field %q in shared configuration", k)
+		}
+	}
+	*s = SharedConfig{Entries: make(map[string]*EntryConfig)}
+	markCleared := func(field string) {
+		if s.ClearedFields == nil {
+			s.ClearedFields = make(map[string]bool)
+		}
+		s.ClearedFields[field] = true
+	}
+	if raw, ok := rawMap["global"]; ok {
+		if isJSONNull(raw) {
+			markCleared("global")
+		} else {
+			var g GlobalConfig
+			if err := json.Unmarshal(raw, &g); err != nil {
+				return fmt.Errorf("shared global: %w", err)
+			}
+			s.Global = &g
+		}
+	}
+	if raw, ok := rawMap["entries"]; ok {
+		if isJSONNull(raw) {
+			markCleared("entries")
+		} else {
+			entries, err := unmarshalEntriesMap(raw, true)
+			if err != nil {
+				return fmt.Errorf("shared entries: %w", err)
+			}
+			s.Entries = entries
+		}
+	}
+	return nil
+}
+
+func (s *SharedConfig) MarshalJSON() ([]byte, error) {
+	m := make(map[string]any)
+	if s.ClearedFields["global"] {
+		m["global"] = nil
+	} else if s.Global != nil && !s.Global.IsEmpty() {
+		m["global"] = s.Global
+	}
+	if s.ClearedFields["entries"] {
+		m["entries"] = nil
+	} else if len(s.Entries) > 0 {
+		m["entries"] = s.Entries
+	}
+	return json.Marshal(m)
+}
 
 func ValidateUnitName(name string) error {
 	if reservedUnits[name] {
@@ -246,6 +340,7 @@ type ValueSource string
 
 const (
 	ValueSourceDefault ValueSource = "default"
+	ValueSourceShared  ValueSource = "shared"
 	ValueSourceExtends ValueSource = "extends"
 	ValueSourceUnit    ValueSource = "unit"
 	ValueSourceCleared ValueSource = "cleared"
@@ -325,6 +420,7 @@ func (r *ResolvedProjectConfig) resolveUnitWithoutLeafLocal(projectDir, unitName
 	}
 	eff := newConfigFile()
 	prov := NewOptionProvenance()
+	applyChainShared(eff, chain, &prov)
 
 	unitExtends := ""
 	for _, f := range chain.files {
@@ -595,6 +691,7 @@ func loadMultiChain(projectDir, sel string, leaf *ConfigFile, depth int, visited
 func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*ResolvedUnit, error) {
 	eff := newConfigFile()
 	prov := NewOptionProvenance()
+	applyChainShared(eff, chain, &prov)
 
 	unitExtends := ""
 	unitExtendsFromSelector := ""
@@ -697,6 +794,39 @@ func configLayerData(c *ConfigFile) layerFields {
 		global:  c.Global,
 		entries: c.Entries,
 		cleared: c.ClearedFields,
+	}
+}
+
+func sharedLayerData(s *SharedConfig) layerFields {
+	if s == nil {
+		return layerFields{}
+	}
+	return layerFields{
+		global:  s.Global,
+		entries: s.Entries,
+		cleared: s.ClearedFields,
+	}
+}
+
+func applyChainShared(dst *ConfigFile, chain *multiChain, prov *OptionProvenance) {
+	if chain == nil {
+		return
+	}
+	for _, f := range chain.files {
+		if f.cfg == nil {
+			continue
+		}
+		if f.cfg.ClearedFields["shared"] {
+			dst.Global = &GlobalConfig{Options: make(map[string]any)}
+			dst.Entries = make(map[string]*EntryConfig)
+			if prov != nil {
+				*prov = NewOptionProvenance()
+			}
+			continue
+		}
+		if f.cfg.Shared != nil {
+			applyLayerData(dst, sharedLayerData(f.cfg.Shared), ValueSourceShared, prov)
+		}
 	}
 }
 

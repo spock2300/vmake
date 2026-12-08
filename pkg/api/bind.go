@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -250,6 +251,33 @@ func BindActiveUseTargetOutputTarget(ctx *BuildContext) *Target {
 
 func BindTargetOutputResolver(ctx *BuildContext, fn func(ref, name string) (string, error)) {
 	ctx.setTargetOutputResolver(fn)
+}
+
+func BindTargetMetaResolver(ctx *BuildContext, fn func(ref, key string) (any, bool, error)) {
+	ctx.setTargetMetaResolver(fn)
+}
+
+var errNamedOutputNotFound = errors.New("named output not found")
+
+type namedOutputNotFoundError struct {
+	msg string
+}
+
+func (e namedOutputNotFoundError) Error() string { return e.msg }
+
+func (e namedOutputNotFoundError) Is(target error) bool {
+	return target == errNamedOutputNotFound
+}
+
+func BindNamedOutputNotFoundError(targetName, outputName string) error {
+	if outputName == "" {
+		return namedOutputNotFoundError{msg: fmt.Sprintf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", targetName)}
+	}
+	return namedOutputNotFoundError{msg: fmt.Sprintf("target %q has no named output %q", targetName, outputName)}
+}
+
+func BindIsNamedOutputNotFound(err error) bool {
+	return errors.Is(err, errNamedOutputNotFound)
 }
 
 type BindTargetInstallMode uint8

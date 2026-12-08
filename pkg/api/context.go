@@ -403,6 +403,7 @@ type BuildContext struct {
 	depOutputFunc        func(depRef string) string
 	depBuildDirFunc      func(depRef string) string
 	targetOutputResolver func(ref, name string) (string, error)
+	targetMetaResolver   func(ref, key string) (any, bool, error)
 	activeOutputTarget   *Target
 	depSrcDirFunc        func(depRef string) string
 	depPackageDirFunc    func(depRef string) string
@@ -612,6 +613,11 @@ func (ctx *BuildContext) setTargetOutputResolver(fn func(ref, name string) (stri
 	return ctx
 }
 
+func (ctx *BuildContext) setTargetMetaResolver(fn func(ref, key string) (any, bool, error)) *BuildContext {
+	ctx.targetMetaResolver = fn
+	return ctx
+}
+
 func (ctx *BuildContext) setDepSrcDirFunc(fn func(string) string) *BuildContext {
 	ctx.depSrcDirFunc = fn
 	return ctx
@@ -645,6 +651,53 @@ func (ctx *BuildContext) TargetOutput(ref string, name ...string) string {
 		fatalScript(ctx.PackageName(), "TargetOutput", "%v", err)
 	}
 	return out
+}
+
+func (ctx *BuildContext) TargetMeta(ref, key string) (any, bool) {
+	if ctx.targetMetaResolver == nil {
+		fatalScript(ctx.PackageName(), "TargetMeta", "not available")
+	}
+	val, ok, err := ctx.targetMetaResolver(ref, key)
+	if err != nil {
+		fatalScript(ctx.PackageName(), "TargetMeta", "%v", err)
+	}
+	return val, ok
+}
+
+func (ctx *BuildContext) TargetMetaBool(ref, key string) bool {
+	val, ok := ctx.TargetMeta(ref, key)
+	if !ok {
+		return false
+	}
+	b, isBool := val.(bool)
+	if !isBool {
+		fatalScript(ctx.PackageName(), "TargetMetaBool", "metadata key %q on %q is %T, expected bool", key, ref, val)
+	}
+	return b
+}
+
+func (ctx *BuildContext) TargetMetaString(ref, key string) string {
+	val, ok := ctx.TargetMeta(ref, key)
+	if !ok {
+		return ""
+	}
+	s, isStr := val.(string)
+	if !isStr {
+		fatalScript(ctx.PackageName(), "TargetMetaString", "metadata key %q on %q is %T, expected string", key, ref, val)
+	}
+	return s
+}
+
+func (ctx *BuildContext) TargetMetaInt(ref, key string) int {
+	val, ok := ctx.TargetMeta(ref, key)
+	if !ok {
+		return 0
+	}
+	i, isInt := val.(int)
+	if !isInt {
+		fatalScript(ctx.PackageName(), "TargetMetaInt", "metadata key %q on %q is %T, expected int", key, ref, val)
+	}
+	return i
 }
 
 func (ctx *BuildContext) DepBuildDir(depRef string) string {

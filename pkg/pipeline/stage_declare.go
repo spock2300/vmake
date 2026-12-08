@@ -112,6 +112,9 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
 				return s.resolveTargetOutput(name, buildCtx, ref, outName)
 			})
+			api.BindTargetMetaResolver(buildCtx, func(ref, key string) (any, bool, error) {
+				return s.resolveTargetMeta(name, buildCtx, ref, key)
+			})
 			api.BindSetDepSrcDirFunc(buildCtx, func(depRef string) string { return s.computeDepSrcDir(name, depRef) })
 			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string { return s.computeDepPackageDir(name, depRef) })
 		},
