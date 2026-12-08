@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -826,11 +827,26 @@ func (m *Model) setValue(name string, val any) {
 	m.refreshPreview()
 }
 
+func (m *Model) previewConfig() (*config.ConfigFile, error) {
+	ed := m.ed()
+	return config.CommitSnapshot(m.baseConfig, config.CommitSnapshotInput{
+		Description:    ed.Desc,
+		Values:         m.sparseValues(),
+		Toolchain:      ed.SelectedToolchain(),
+		GlobalValues:   m.sparseGlobalValues(),
+		DerivedGlobals: ed.DerivedGlobalsMap(),
+		MenuconfigRan:  ed.MenuconfigRan,
+		PresetValues:   ed.PresetValues,
+		KConfigText:    maps.Clone(m.kconfigTexts),
+		KConfigs:       ed.KConfigs,
+	}, nil)
+}
+
 func (m *Model) refreshPreview() {
 	if m.previewFn == nil {
 		return
 	}
-	snap, err := m.result().Commit(m.baseConfig, m.ed().KConfigs, nil)
+	snap, err := m.previewConfig()
 	if err != nil {
 		return
 	}

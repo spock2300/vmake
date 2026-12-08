@@ -26,6 +26,7 @@ type WorkbenchUnit struct {
 	Install    bool
 	Roots      []string
 	Extends    string
+	Consumers  []string
 	Inherited  *ConfigFile
 	Workbench  *Workbench
 	Provenance OptionProvenance
