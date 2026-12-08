@@ -111,6 +111,7 @@ const (
 	textHostPlatform        textID = "host_platform"
 	textUnitsLabel          textID = "units_label"
 	textUnitNoInstall       textID = "unit_no_install"
+	textUnitUpstream        textID = "unit_upstream"
 	textUnitExtends         textID = "unit_extends"
 	textSwitchScope         textID = "switch_scope"
 	textProvShared          textID = "prov_shared"
