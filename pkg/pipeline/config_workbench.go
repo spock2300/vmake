@@ -76,13 +76,15 @@ func collectUnitConsumers(ctx *RuntimeContext) map[string][]string {
 	if err != nil || plan == nil {
 		return consumers
 	}
-	for _, uName := range plan.Active {
-		u := plan.Units[uName]
-		if u == nil {
+	cache, err := plan.declareAllUnitsDryRun(plan.Active, true)
+	if err != nil || cache == nil {
+		return consumers
+	}
+	for uName, decl := range cache.units {
+		if decl == nil {
 			continue
 		}
-		_, _, depUnits, _ := plan.declareUnitTargets(u, true)
-		for _, dep := range depUnits {
+		for _, dep := range decl.depUnits {
 			if dep == "" || dep == uName {
 				continue
 			}

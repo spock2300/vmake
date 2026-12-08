@@ -291,6 +291,7 @@ flag arrays keep the order the buildscript declared.
 | `deps` | array? | Declared target dependencies (`pkg:target` or `:target`) |
 | `inputs`, `outputs` | array? | Declared action inputs (including symbolic `$target_output(...)` references from `UseTargetOutput`) and outputs |
 | `namedOutputs` | object? | Declared logical output names mapped to paths (from `AddNamedOutput`, `AddNamedPostLinkOutput`, and auto-registered `"bin"`/`"hex"` from `AddPostLinkBin`/`AddPostLinkHex`); omitted when empty |
+| `meta` | object? | Declared typed target metadata (`string`/`bool`/`int`) from `Target.SetMeta`; omitted when empty |
 | `actionInputs` | object? | Declared structured action parameters from `AddActionInput`; omitted when empty |
 | `postLinkOutputs` | array? | Declared post-link output patterns |
 | `output` | string? | Artifact name from `api.TargetFilename(kind, name, target_os)`; empty and omitted for `void` |

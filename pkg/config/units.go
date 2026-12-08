@@ -124,7 +124,7 @@ func (s *SharedConfig) MarshalJSON() ([]byte, error) {
 
 func ValidateUnitName(name string) error {
 	if reservedUnits[name] {
-		return fmt.Errorf("unit name %q is reserved (cannot use default, all, host, or global)", name)
+		return fmt.Errorf("unit name %q is reserved (cannot use default, all, host, global, or shared)", name)
 	}
 	if !unitNamePattern.MatchString(name) {
 		return fmt.Errorf("invalid unit name %q (must match ^[a-z][a-z0-9_-]{0,31}$)", name)

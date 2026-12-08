@@ -41,7 +41,7 @@ around this in two unsustainable ways:
      and inspection remain projections over units (single-unit output stays
      unchanged); a fully unit-sliced pipeline is not claimed here.
    - Explicit unit names match `^[a-z][a-z0-9_-]{0,31}$` and forbid reserved
-     names `default`, `all`, `host`, and `global`.
+     names `default`, `all`, `host`, `global`, and `shared`.
    - All units share one project-level container resolution, script AST/digest
      cache, materialized `SourceWorkspace` (`.vmake_deps`), `.vmake/vmake.lock`,
      and `build.Session` / `-j` worker budget.
@@ -69,15 +69,21 @@ around this in two unsustainable ways:
 
 3. **Declare multi-unit topology and reuse in `configs/**/*.json`.**
    - Multi-unit configs declare a top-level `"units"` map (`version: "1"`,
-     forbidding top-level `root`/`roots`/`global`/`entries`); each unit is
-     self-contained, and cross-unit reuse goes explicitly through `extends`.
+     forbidding top-level `root`/`roots`/`global`/`entries`) and may declare an
+     optional top-level `"shared"` object (`global` and/or `entries`, rejected in
+     single-unit configs) for defaults shared across units; cross-unit profile
+     reuse still goes explicitly through `extends`. Each unit only absorbs
+     shared entries for packages reachable in its own graph, so a shared OTA or
+     packaging policy can name `//bootloader`, `//firmware`, and SDK packages in
+     one place without tripping unrelated units.
    - Static, acyclic `extends` (max depth 8, confined to `configs/**/*.json`)
      is supported at file level (same-kind only: single→single, multi→multi) and
      unit level (`units.<name>.extends` targeting a single-unit config only).
-     Resolution follows a two-layer mental model (`extends` → leaf `unit`:
-     unit-level `extends` → parent multi-unit `units.<name>` → current leaf
-     `units.<name>`) with explicit `null` clearing inherited values or removing
-     inherited units (`units.<name>: null`).
+     Resolution follows a layered model (`shared` → `extends` → leaf `unit`:
+     chained `"shared"` → unit-level `extends` → parent multi-unit
+     `units.<name>` → current leaf `units.<name>`) with explicit `null` clearing
+     inherited values, clearing `"shared"`, or removing inherited units
+     (`units.<name>: null`).
    - CLI addresses unit options via `@<unit>:<opt>=<val>` and
      `@<unit>:<pkg>:<opt>=<val>` (forbidden in single-unit configs), and selects
      a unit closure via repeatable `--unit <name>`. Persistent mutations
