@@ -449,19 +449,16 @@ func Main(p *api.Package) {
 `,
 	})
 
-	// 1. config check passes (shared entries filtered per unit, optional romfs absent is valid).
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check")
 	if code != 0 {
 		t.Fatalf("config check failed (code=%d): out=%s err=%s", code, stdout, stderr)
 	}
 
-	// 2. deps check passes.
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check")
 	if code != 0 {
 		t.Fatalf("deps check failed (code=%d): out=%s err=%s", code, stdout, stderr)
 	}
 
-	// 3. inspect reports units in topo order (aaa_fw last), meta, and unitDeps without romfs.
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
 	if code != 0 {
 		t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr)
@@ -502,7 +499,6 @@ func Main(p *api.Package) {
 		}
 	}
 
-	// 4. build without romfs (installing so declared installs land in install/).
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i")
 	if code != 0 {
 		t.Fatalf("build (no romfs) failed (code=%d): out=%s err=%s", code, stdout, stderr)
@@ -516,7 +512,6 @@ func Main(p *api.Package) {
 		t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want1)
 	}
 
-	// 5. build with -s enabling romfs and overriding shared/extends algo.
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i",
 		"-s", "@zzz_app://zzz_app:with_romfs=true",
 		"-s", "@boot://common:algo=cli-algo",
@@ -533,7 +528,6 @@ func Main(p *api.Package) {
 		t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want2)
 	}
 
-	// 6. unknown target ref in TargetMetaBool fails config check accurately.
 	writeCLIFiles(t, dir, map[string]string{
 		"bad_fw/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
@@ -549,5 +543,103 @@ func Main(p *api.Package) {
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "bad_meta")
 	if code == 0 || !strings.Contains(stdout+stderr, "does_not_exist") {
 		t.Fatalf("expected config check failure for unknown target ref, code=%d out=%s err=%s", code, stdout, stderr)
+	}
+}
+
+func TestMultiUnitOptionalOutputMissingDoesNotLeakUnitDep(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//prod","//cons"]}`,
+		"prod/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("prod").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"cons/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		c := ctx.Target("cons").SetKind(api.TargetVoid)
+		_ = c.UseOptionalTargetOutput("@prod://prod:prod", "missing")
+	})
+}
+`,
+		"configs/default.json": `{"version":"1","units":{"prod":{"root":"//prod","install":false},"cons":{"root":"//cons"}}}`,
+	})
+
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
+	if code != 0 {
+		t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
+	var env struct {
+		Data struct {
+			Units []struct {
+				Name      string   `json:"name"`
+				DependsOn []string `json:"dependsOn"`
+			} `json:"units"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("parse inspect JSON: %v\n%s", err, stdout)
+	}
+	for _, u := range env.Data.Units {
+		if u.Name == "cons" && len(u.DependsOn) != 0 {
+			t.Fatalf("expected no unit dependency when optional output is absent, got %v", u.DependsOn)
+		}
+	}
+}
+
+func TestMultiUnitTargetMetaEnforcesHostAndTestBoundaries(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//target_app","//host_reader","//test_reader"]}`,
+		"target_app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).SetMeta("flag", true)
+		ctx.Target("app_test").SetKind(api.TargetVoid).SetTest(true).SetMeta("secret", true)
+	})
+}
+`,
+		"host_reader/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		_ = ctx.TargetMetaBool("@target://target_app:app", "flag")
+		ctx.Target("reader").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"test_reader/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		_ = ctx.TargetMetaBool("@target://target_app:app_test", "secret")
+		ctx.Target("reader").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"configs/host_err.json": `{"version":"1","units":{"target":{"root":"//target_app","install":false},"reader":{"root":"//host_reader"}}}`,
+		"configs/test_err.json": `{"version":"1","units":{"target":{"root":"//target_app","install":false},"reader":{"root":"//test_reader"}}}`,
+	})
+
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "host_err")
+	if code == 0 || !strings.Contains(stdout+stderr, "cannot depend on non-host target") {
+		t.Fatalf("expected host direction error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "test_err")
+	if code == 0 || !strings.Contains(stdout+stderr, "cannot reference test target") {
+		t.Fatalf("expected test target error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
 	}
 }

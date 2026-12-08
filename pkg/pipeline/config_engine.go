@@ -155,6 +155,20 @@ func collectNodeConfigureDeps(
 		}
 		return true, nil
 	})
+	api.BindSetOptionExplicit(depCtx, func(depPkg, option string) (bool, error) {
+		targetPkg, targetOpts, err := resolveTarget(depPkg)
+		if err != nil {
+			return false, err
+		}
+		opt := targetOpts[option]
+		if opt == nil || opt.IsGlobal() {
+			return false, nil
+		}
+		if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
+			return false, nil
+		}
+		return ec.IsPackageOptionExplicit(targetPkg, option), nil
+	})
 	api.BindPackageExecConfigureDepsFuncs(node.Pkg, srcDir, func(fn api.ConfigureDepsFunc) {
 		fn(depCtx)
 	})

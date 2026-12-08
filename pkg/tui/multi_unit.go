@@ -91,17 +91,18 @@ func (s *scopeOptionSet) each(fn func(pkg, opt string)) {
 }
 
 type scopeEntry struct {
-	name       string
-	label      string
-	install    bool
-	roots      []string
-	extends    string
-	consumers  []string
-	inherited  *config.ConfigFile
-	editor     *config.Editor
-	wb         *config.Workbench
-	provenance config.OptionProvenance
-	reverted   scopeOptionSet
+	name          string
+	label         string
+	install       bool
+	roots         []string
+	extends       string
+	consumers     []string
+	inherited     *config.ConfigFile
+	inheritedProv config.OptionProvenance
+	editor        *config.Editor
+	wb            *config.Workbench
+	provenance    config.OptionProvenance
+	reverted      scopeOptionSet
 }
 
 func (sc *scopeEntry) setProvenance(pkg, opt string, src config.ValueSource) {
@@ -143,6 +144,21 @@ func (sc *scopeEntry) baseProvenance(pkg, opt string) (config.ValueSource, bool)
 	return src, ok
 }
 
+func (sc *scopeEntry) inheritedProvenance(pkg, opt string) config.ValueSource {
+	if pkg == GlobalPkgName {
+		if src, ok := sc.inheritedProv.Global[opt]; ok && src != "" {
+			return src
+		}
+		return config.ValueSourceExtends
+	}
+	if sc.inheritedProv.EntryOpt != nil && sc.inheritedProv.EntryOpt[pkg] != nil {
+		if src, ok := sc.inheritedProv.EntryOpt[pkg][opt]; ok && src != "" {
+			return src
+		}
+	}
+	return config.ValueSourceExtends
+}
+
 func (m *Model) initMultiUnitScopes(wb *config.Workbench) {
 	if wb == nil || !wb.MultiUnit || len(wb.Units) == 0 {
 		return
@@ -151,33 +167,28 @@ func (m *Model) initMultiUnitScopes(wb *config.Workbench) {
 	m.resolvedCfg = wb.Resolved
 	m.scopes = make([]*scopeEntry, 0, len(wb.Units))
 
-	defaultIdx := 0
-	foundInstall := false
-	for i, u := range wb.Units {
+	for _, u := range wb.Units {
 		uEd := resolveInitialState(u.Workbench)
 		uEd.Desc = wb.Description
 		uEd.OrigDesc = wb.Description
 		m.scopes = append(m.scopes, &scopeEntry{
-			name:       u.Name,
-			label:      u.Name,
-			install:    u.Install,
-			roots:      append([]string(nil), u.Roots...),
-			extends:    u.Extends,
-			consumers:  append([]string(nil), u.Consumers...),
-			inherited:  u.Inherited,
-			editor:     uEd,
-			wb:         u.Workbench,
-			provenance: u.Provenance,
-			reverted:   newScopeOptionSet(),
+			name:          u.Name,
+			label:         u.Name,
+			install:       u.Install,
+			roots:         append([]string(nil), u.Roots...),
+			extends:       u.Extends,
+			consumers:     append([]string(nil), u.Consumers...),
+			inherited:     u.Inherited,
+			inheritedProv: u.InheritedProvenance,
+			editor:        uEd,
+			wb:            u.Workbench,
+			provenance:    u.Provenance,
+			reverted:      newScopeOptionSet(),
 		})
-		if u.Install && !foundInstall {
-			defaultIdx = i
-			foundInstall = true
-		}
 	}
 
 	m.activeScope = -1
-	m.SwitchScope(defaultIdx)
+	m.SwitchScope(0)
 }
 
 func (m *Model) currentScope() *scopeEntry {
@@ -309,10 +320,7 @@ func (m *Model) effectiveProvenance(sc *scopeEntry, pkg, opt string) config.Valu
 	}
 	if sc.reverted.has(pkg, opt) {
 		if _, ok := m.inheritedValue(sc, pkg, opt); ok {
-			if src, hasBase := sc.baseProvenance(pkg, opt); hasBase && src == config.ValueSourceShared {
-				return config.ValueSourceShared
-			}
-			return config.ValueSourceExtends
+			return sc.inheritedProvenance(pkg, opt)
 		}
 		return config.ValueSourceDefault
 	}
@@ -437,7 +445,7 @@ func (m *Model) resetMultiUnitOptionStep(pkg, opt string) {
 		if hadLeafOverride {
 			m.ed().Set(pkg, opt, inhVal)
 			sc.reverted.add(pkg, opt)
-			sc.setProvenance(pkg, opt, config.ValueSourceExtends)
+			sc.setProvenance(pkg, opt, sc.inheritedProvenance(pkg, opt))
 		} else {
 			m.ed().Reset(pkg, opt)
 			sc.reverted.remove(pkg, opt)

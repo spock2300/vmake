@@ -480,7 +480,7 @@ func declareTargetsWithResolvers(
 				if strings.HasPrefix(ref, "@") && crossUnitOutput != nil {
 					return crossUnitOutput(name, api.BindActiveUseTargetOutputTarget(buildCtx), ref, outName)
 				}
-				return resolveDryRunTargetOutput(ctx, name, buildCtx, knownTargets, ref, outName)
+				return resolveDeclaredTargetOutput(ctx, name, buildCtx, knownTargets, ref, outName)
 			})
 			api.BindTargetMetaResolver(buildCtx, func(ref, key string) (any, bool, error) {
 				if strings.HasPrefix(ref, "@") {
@@ -489,7 +489,7 @@ func declareTargetsWithResolvers(
 					}
 					return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
 				}
-				return resolveDryRunTargetMeta(ctx, name, buildCtx, knownTargets, ref, key)
+				return resolveDeclaredTargetMeta(ctx, name, buildCtx, knownTargets, ref, key)
 			})
 		},
 	})

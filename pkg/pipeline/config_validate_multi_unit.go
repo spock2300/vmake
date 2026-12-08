@@ -102,7 +102,7 @@ func validateSingleUnitOptionsStrict(u *BuildUnitState) []string {
 
 func validateMultiUnitDeclarations(plan *MultiUnitPlan) []string {
 	var issues []string
-	cache, cacheErr := plan.declareAllUnitsDryRun(plan.Active, true)
+	cache, cacheErr := plan.declareAllUnits(plan.Active, true)
 	if cacheErr != nil {
 		issues = append(issues, cacheErr.Error())
 	}

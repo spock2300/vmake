@@ -44,9 +44,9 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 	}
 
 	unitDeps := make(map[string][]string, len(plan.Active))
-	var declCache *dryRunDeclCache
+	var declCache *unitDeclCache
 	if includeTargets {
-		cache, err := plan.declareAllUnitsDryRun(plan.Active, false)
+		cache, err := plan.declareAllUnits(plan.Active, false)
 		if err != nil {
 			return nil, err
 		}

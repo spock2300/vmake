@@ -360,14 +360,33 @@ func NewOptionProvenance() OptionProvenance {
 	}
 }
 
+func (p OptionProvenance) Clone() OptionProvenance {
+	out := NewOptionProvenance()
+	for k, v := range p.Global {
+		out.Global[k] = v
+	}
+	for pkg, opts := range p.EntryOpt {
+		cp := make(map[string]ValueSource, len(opts))
+		for k, v := range opts {
+			cp[k] = v
+		}
+		out.EntryOpt[pkg] = cp
+	}
+	for k, v := range p.Entry {
+		out.Entry[k] = v
+	}
+	return out
+}
+
 type ResolvedUnit struct {
-	Name       string
-	Roots      []string
-	Install    bool
-	Config     *ConfigFile
-	Inherited  *ConfigFile
-	Extends    string
-	Provenance OptionProvenance
+	Name                string
+	Roots               []string
+	Install             bool
+	Config              *ConfigFile
+	Inherited           *ConfigFile
+	InheritedProvenance OptionProvenance
+	Extends             string
+	Provenance          OptionProvenance
 }
 
 type ResolvedProjectConfig struct {
@@ -735,6 +754,7 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 		}
 	}
 	var inherited *ConfigFile
+	var inheritedProv OptionProvenance
 	for i := startIdx; i < len(chain.files); i++ {
 		f := chain.files[i]
 		u, ok := f.cfg.Units[unitName]
@@ -743,6 +763,7 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 		}
 		if i == leafIdx {
 			inherited = eff.Clone()
+			inheritedProv = prov.Clone()
 		}
 		src := ValueSourceExtends
 		if i == leafIdx {
@@ -757,6 +778,7 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 	}
 	if inherited == nil {
 		inherited = eff.Clone()
+		inheritedProv = prov.Clone()
 	}
 
 	roots := eff.RootOverrides()
@@ -766,13 +788,14 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 	}
 
 	return &ResolvedUnit{
-		Name:       unitName,
-		Roots:      roots,
-		Install:    install,
-		Config:     eff,
-		Inherited:  inherited,
-		Extends:    unitExtends,
-		Provenance: prov,
+		Name:                unitName,
+		Roots:               roots,
+		Install:             install,
+		Config:              eff,
+		Inherited:           inherited,
+		InheritedProvenance: inheritedProv,
+		Extends:             unitExtends,
+		Provenance:          prov,
 	}, nil
 }
 

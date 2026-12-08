@@ -22,14 +22,15 @@ type Preview struct {
 }
 
 type WorkbenchUnit struct {
-	Name       string
-	Install    bool
-	Roots      []string
-	Extends    string
-	Consumers  []string
-	Inherited  *ConfigFile
-	Workbench  *Workbench
-	Provenance OptionProvenance
+	Name                string
+	Install             bool
+	Roots               []string
+	Extends             string
+	Consumers           []string
+	Inherited           *ConfigFile
+	InheritedProvenance OptionProvenance
+	Workbench           *Workbench
+	Provenance          OptionProvenance
 }
 
 type Workbench struct {

@@ -428,7 +428,6 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 		t.Fatalf("expected LowerLayerHasOption=true for shared option, got %v (err=%v)", hasLower, err)
 	}
 
-	// Save and reload round-trip preserves shared.
 	roundTrip := filepath.Join(root, "configs", "roundtrip.json")
 	if err := Save(roundTrip, cfg); err != nil {
 		t.Fatal(err)

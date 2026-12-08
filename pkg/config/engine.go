@@ -591,6 +591,16 @@ func (ec *EffectiveConfig) PackageOption(pkg, name string) (ResolvedOption, bool
 	return ResolvedOption{}, false
 }
 
+func (ec *EffectiveConfig) IsPackageOptionExplicit(pkg, name string) bool {
+	if ec == nil {
+		return false
+	}
+	if opts := ec.Packages[pkg]; opts != nil {
+		return opts[name].Explicit
+	}
+	return ec.resolvePackageOptions(pkg, ec.projectGlobals)[name].Explicit
+}
+
 func (ec *EffectiveConfig) GlobalValues() map[string]any {
 	if ec == nil {
 		return map[string]any{}

@@ -272,11 +272,12 @@ type DepOptionDefault struct {
 type DepConfigContext struct {
 	ConfigAccessor
 	pkgBase
-	pkg          *Package
-	env          runtimeEnv
-	sourceDir    string
-	defaults     []DepOptionDefault
-	optionExists func(depPkg, option string) (bool, error)
+	pkg            *Package
+	env            runtimeEnv
+	sourceDir      string
+	defaults       []DepOptionDefault
+	optionExists   func(depPkg, option string) (bool, error)
+	optionExplicit func(depPkg, option string) (bool, error)
 }
 
 func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, options map[string]*Option) *DepConfigContext {
@@ -298,6 +299,11 @@ func (ctx *DepConfigContext) setPackage(pkg *Package) *DepConfigContext {
 
 func (ctx *DepConfigContext) setOptionExists(fn func(depPkg, option string) (bool, error)) *DepConfigContext {
 	ctx.optionExists = fn
+	return ctx
+}
+
+func (ctx *DepConfigContext) setOptionExplicit(fn func(depPkg, option string) (bool, error)) *DepConfigContext {
+	ctx.optionExplicit = fn
 	return ctx
 }
 
@@ -364,6 +370,25 @@ func (ctx *DepConfigContext) HasOption(depPkg, option string) bool {
 		fatalScript(ctx.PackageName(), "HasOption", "%v", err)
 	}
 	return exists
+}
+
+func (ctx *DepConfigContext) IsExplicit(depPkg, option string) bool {
+	depPkg = strings.TrimSpace(depPkg)
+	option = strings.TrimSpace(option)
+	if depPkg == "" {
+		fatalScript(ctx.PackageName(), "IsExplicit", "dependency package name must not be empty")
+	}
+	if option == "" || strings.Contains(option, "/") {
+		fatalScript(ctx.PackageName(), "IsExplicit", "invalid dependency option name %q (must not be empty or contain '/')", option)
+	}
+	if ctx.optionExplicit == nil {
+		fatalScript(ctx.PackageName(), "IsExplicit", "dependency option explicit lookup is not configured")
+	}
+	explicit, err := ctx.optionExplicit(depPkg, option)
+	if err != nil {
+		fatalScript(ctx.PackageName(), "IsExplicit", "%v", err)
+	}
+	return explicit
 }
 
 func (ctx *DepConfigContext) SetDefault(depPkg, option string, val any) *DepConfigContext {

@@ -442,6 +442,65 @@ func TestOnConfigureDepsHasOptionHeterogeneousBoard(t *testing.T) {
 	}
 }
 
+func TestOnConfigureDepsIsExplicitDistinguishesDefaultFromExplicit(t *testing.T) {
+	run := func(explicitFalse bool) (sawExplicit bool, lvglVal any) {
+		s := sessionFixture(t)
+		rctx := s.ctx
+		makeNode := func(name string, deps ...string) *resolver.PackageNode {
+			dir := t.TempDir()
+			return &resolver.PackageNode{
+				ID:        name,
+				Container: "//",
+				Kind:      resolver.SourceKindLocal,
+				Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal),
+				Pkg:       api.NewPackage().SetName(name),
+				Deps:      deps,
+			}
+		}
+		sys := makeNode("//sys")
+		sys.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+			ctx.Option("lvgl").SetDefault(false)
+		})
+		app := makeNode("//app", "//sys")
+		app.Pkg.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+			sawExplicit = ctx.IsExplicit("//sys", "lvgl")
+			if !sawExplicit {
+				ctx.SetDefault("//sys", "lvgl", true)
+			}
+		})
+		rctx.DepGraph.Roots = []string{"//app"}
+		rctx.DepGraph.Packages = map[string]*resolver.PackageNode{
+			"//sys": sys,
+			"//app": app,
+		}
+		rctx.DepGraph.Order = []string{"//sys", "//app"}
+		if explicitFalse {
+			rctx.Config.Entries["//sys"] = &config.EntryConfig{Options: map[string]any{"lvgl": false}}
+		}
+		if err := runConfigPhase(rctx); err != nil {
+			t.Fatal(err)
+		}
+		needed := map[string]bool{"//sys": true, "//app": true}
+		if err := resolveDerivedOptions(rctx, needed); err != nil {
+			t.Fatalf("resolveDerivedOptions: %v", err)
+		}
+		vals, err := PackageConfigValues(rctx, "//sys", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sawExplicit, vals["lvgl"]
+	}
+
+	expDefault, valDefault := run(false)
+	if expDefault || valDefault != true {
+		t.Fatalf("default case: explicit=%v val=%v, want false/true", expDefault, valDefault)
+	}
+	expOverride, valOverride := run(true)
+	if !expOverride || valOverride != false {
+		t.Fatalf("explicit false case: explicit=%v val=%v, want true/false", expOverride, valOverride)
+	}
+}
+
 func TestConfigLookupHidesInternalOptionsInErrorHintAcrossContainers(t *testing.T) {
 	reader := localNode("//app")
 	ext := &resolver.PackageNode{

@@ -104,8 +104,8 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	if m.MultiUnitScopeCount() != 2 {
 		t.Fatalf("MultiUnitScopeCount = %d, want 2 ([boot], [app])", m.MultiUnitScopeCount())
 	}
-	if m.ActiveScopeName() != "app" {
-		t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName())
+	if m.ActiveScopeName() != "boot" {
+		t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName())
 	}
 	view0 := m.View()
 	if strings.Contains(view0, "Shared") {
@@ -116,15 +116,6 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	}
 	if !strings.Contains(view0, "<>/1-9") {
 		t.Fatalf("footer missing scope switch hint:\n%s", view0)
-	}
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[unit]" {
-		t.Fatalf("app optimization provenance = %q, want [unit]", badge)
-	}
-
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'<'}})
-	m = *updated.(*Model)
-	if m.ActiveScopeName() != "boot" {
-		t.Fatalf("ActiveScopeName after '<' = %q, want boot", m.ActiveScopeName())
 	}
 	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" {
 		t.Fatalf("boot optimization provenance = %q, want [extends]", badge)
@@ -140,6 +131,21 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	}
 	if m.hasAnyMultiUnitChanges() {
 		t.Fatalf("single-stage R on inherited option must not mark modified")
+	}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'>'}})
+	m = *updated.(*Model)
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("ActiveScopeName after '>' = %q, want app", m.ActiveScopeName())
+	}
+	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[unit]" {
+		t.Fatalf("app optimization provenance = %q, want [unit]", badge)
+	}
+
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'<'}})
+	m = *updated.(*Model)
+	if m.ActiveScopeName() != "boot" {
+		t.Fatalf("ActiveScopeName after '<' = %q, want boot", m.ActiveScopeName())
 	}
 
 	s := m.layout()
@@ -375,12 +381,8 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	m.width = 120
 	m.height = 30
 
-	// Initial scope is boot (install: true); verify its configured board is active.
-	if m.ActiveScopeName() != "boot" {
-		t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName())
-	}
-	if !m.preview.ActivePackages["//board/k137"] || m.preview.ActivePackages["//board/evb"] {
-		t.Fatalf("boot initial active boards = %v, want //board/k137 active", m.preview.ActivePackages)
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName())
 	}
 
 	findGroup := func(pkg string) string {
@@ -404,8 +406,6 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		return ""
 	}
 
-	// Switch to app scope and verify merged extends values drive active graph and tree immediately.
-	m.SwitchScope(0)
 	if !m.preview.ActivePackages["//board/k137"] || m.preview.ActivePackages["//board/evb"] {
 		t.Fatalf("app initial active boards = %v, want //board/k137 active and //board/evb inactive", m.preview.ActivePackages)
 	}
@@ -426,7 +426,6 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		t.Fatalf("//board/evb tree group = %q, want %q", g, InactiveGroupPkgName)
 	}
 
-	// Toggle choice (board -> evb) and bool (demo -> false) in app unit.
 	m.selectedPkg = "//app"
 	m.setValue("board", "evb")
 	if !m.preview.ActivePackages["//board/evb"] || m.preview.ActivePackages["//board/k137"] {
@@ -449,13 +448,11 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		t.Fatalf("app active deps after demo=false still has //demos/lvgl: %v", m.preview.ActiveDeps["//app"])
 	}
 
-	// Switch back to boot and confirm its active graph is unaffected.
 	m.SwitchScope(1)
 	if !m.preview.ActivePackages["//board/k137"] || m.preview.ActivePackages["//board/evb"] {
 		t.Fatalf("boot active boards were polluted by app edits: %v", m.preview.ActivePackages)
 	}
 
-	// Saving still commits multi-unit leaf overrides.
 	m.saved = true
 	committed, err := m.result().Commit(leaf, nil, nil)
 	if err != nil {
@@ -544,8 +541,9 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 	m.width = 120
 	m.height = 30
 
-	// Referenced install:false unit shows upstream consumer badge instead of no-install.
-	m.SwitchScope(0)
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("initial ActiveScopeName = %q, want app (first unit, not last install:true firmware)", m.ActiveScopeName())
+	}
 	m.language = languageEnglish
 	viewEN := m.View()
 	if !strings.Contains(viewEN, "upstream → firmware") {
@@ -563,7 +561,6 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 		t.Fatalf("ZH view must not show 不安装 when referenced by downstream:\n%s", viewZH)
 	}
 
-	// Unreferenced install:false unit still shows no-install / 不安装.
 	m.SwitchScope(1)
 	m.language = languageEnglish
 	if v := m.View(); !strings.Contains(v, "no-install") {
@@ -574,7 +571,6 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 		t.Fatalf("ZH view missing 不安装 for unreferenced unit:\n%s", v)
 	}
 
-	// install:true unit shows neither badge.
 	m.SwitchScope(2)
 	m.language = languageEnglish
 	if v := m.View(); strings.Contains(v, "no-install") || strings.Contains(v, "upstream →") {
@@ -642,20 +638,22 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	rootWB.Resolved = resolved
 	rootWB.Units = []*config.WorkbenchUnit{
 		{
-			Name:       "boot",
-			Install:    false,
-			Roots:      []string{"//boot"},
-			Inherited:  resolved.UnitMap["boot"].Inherited,
-			Workbench:  makeWB(resolved.UnitMap["boot"].Config, "//boot"),
-			Provenance: resolved.UnitMap["boot"].Provenance,
+			Name:                "boot",
+			Install:             false,
+			Roots:               []string{"//boot"},
+			Inherited:           resolved.UnitMap["boot"].Inherited,
+			InheritedProvenance: resolved.UnitMap["boot"].InheritedProvenance,
+			Workbench:           makeWB(resolved.UnitMap["boot"].Config, "//boot"),
+			Provenance:          resolved.UnitMap["boot"].Provenance,
 		},
 		{
-			Name:       "app",
-			Install:    true,
-			Roots:      []string{"//app"},
-			Inherited:  resolved.UnitMap["app"].Inherited,
-			Workbench:  makeWB(resolved.UnitMap["app"].Config, "//app"),
-			Provenance: resolved.UnitMap["app"].Provenance,
+			Name:                "app",
+			Install:             true,
+			Roots:               []string{"//app"},
+			Inherited:           resolved.UnitMap["app"].Inherited,
+			InheritedProvenance: resolved.UnitMap["app"].InheritedProvenance,
+			Workbench:           makeWB(resolved.UnitMap["app"].Config, "//app"),
+			Provenance:          resolved.UnitMap["app"].Provenance,
 		},
 	}
 
@@ -664,13 +662,13 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	m.width = 120
 	m.height = 30
 
-	// boot inherits algo from shared.
-	m.SwitchScope(0)
+	if m.ActiveScopeName() != "boot" {
+		t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName())
+	}
 	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
 		t.Fatalf("boot //common:algo provenance = %q, want [shared]", badge)
 	}
 
-	// app overrides algo; reverting removes leaf override and preserves shared.
 	m.SwitchScope(1)
 	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[unit]" {
 		t.Fatalf("app //common:algo provenance = %q, want [unit]", badge)
@@ -679,6 +677,9 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	m.resetOptionToDefault("algo")
 	if got := m.getValue("algo"); got != "ecdsa" {
 		t.Fatalf("reverted algo = %v, want shared ecdsa", got)
+	}
+	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
+		t.Fatalf("reverted //common:algo provenance = %q, want [shared]", badge)
 	}
 	m.saved = true
 	committed, err := m.result().Commit(leaf, nil, nil)

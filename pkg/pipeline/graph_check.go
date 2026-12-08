@@ -69,7 +69,6 @@ func checkMultiUnitProjectDeps(ctx *RuntimeContext) (*DepsCheckReport, error) {
 				report.Roots = append(report.Roots, r)
 			}
 		}
-		// Reuse the needed-only graph already built by InspectMultiUnit.
 		g, gErr := u.Graph, u.GraphErr
 		if g != nil {
 			report.PackageCount += len(g.Packages)

@@ -44,7 +44,7 @@ Import: `github.com/spock2300/vmake/pkg/api`
 |--------|---------------|
 | `OnRequire(fn RequireFunc)` | `func(ctx *RequireContext)` |
 | `OnConfig(fn ConfigFunc)` | `func(ctx *ConfigContext)` |
-| `OnConfigureDeps(fn ConfigureDepsFunc)` | `func(ctx *DepConfigContext)` — downward default option derivation (`ctx.HasOption(depPkg, option)`, `ctx.SetDefault(depPkg, option, val)`, `ctx.SourceDir()`) |
+| `OnConfigureDeps(fn ConfigureDepsFunc)` | `func(ctx *DepConfigContext)` — downward default option derivation (`ctx.HasOption(depPkg, option)`, `ctx.IsExplicit(depPkg, option)`, `ctx.SetDefault(depPkg, option, val)`, `ctx.SourceDir()`) |
 | `OnBuild(fn BuildFunc)` | `func(ctx *BuildContext)` |
 | `OnInstall(fn InstallFunc)` | `func(ctx *InstallContext)` |
 | `OnClean(fn CleanFunc)` | `func(ctx *CleanContext)` |
@@ -308,6 +308,7 @@ Sub-packages: a nested `build.go` in a native module container (`<repo>/<module>
 | `LdFlags()` / `PublicLdFlags()` | `[]string` |
 | `Inputs()` / `Outputs()` | `[]string` |
 | `NamedOutputs()` | `map[string]string` |
+| `Meta()` | `map[string]any` |
 | `ActionInputs()` | `map[string]any` |
 | `InstallDir()` | `string` |
 | `NoInstall()` | `bool` |
@@ -367,6 +368,10 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `AddInstalls(src, dest)` | Install entry |
 | `SetInstallFilter(filter)` | Install file filter |
 | `TargetOutput(ref string, name ...string) string` | Strict same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) target output lookup (default primary/sole output or named output; build error on missing/ambiguous/invisible; returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
+| `TargetMeta(ref, key string) (any, bool)` | Read structured target metadata (`string`/`bool`/`int`) attached via `SetMeta` on a same-package, directly required cross-package, or cross-unit target; returns `(nil, false)` when unset; fails on unknown target, visibility, host-direction, or test-target violations |
+| `TargetMetaBool(ref, key string) bool` | Typed `bool` wrapper over `TargetMeta` (returns `false` if absent; build error on type mismatch) |
+| `TargetMetaString(ref, key string) string` | Typed `string` wrapper over `TargetMeta` (returns `""` if absent; build error on type mismatch) |
+| `TargetMetaInt(ref, key string) int` | Typed `int` wrapper over `TargetMeta` (returns `0` if absent; build error on type mismatch) |
 | `DepOutput(depRef) string` | Get output path of dependency target (`<pkg>` or `<pkg>:<target>`, plus same-package and single-output `TargetVoid`; returns `""` when the target output is unavailable) |
 | `DepBuildDir(depRef) string` | Get build directory of dependency target (same ref rules as `DepOutput`); returns `""` when `DepOutput` is empty |
 | `DepSrcDir(depRef) string` | Get upstream source directory (`SourceDir()`) of dependency package; returns `""` when the dependency source is not resolvable |

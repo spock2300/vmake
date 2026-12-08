@@ -234,6 +234,10 @@ func BindSetOptionExists(ctx *DepConfigContext, fn func(depPkg, option string) (
 	return ctx.setOptionExists(fn)
 }
 
+func BindSetOptionExplicit(ctx *DepConfigContext, fn func(depPkg, option string) (bool, error)) *DepConfigContext {
+	return ctx.setOptionExplicit(fn)
+}
+
 func BindSetDepOutputFunc(ctx *BuildContext, fn func(string) string) {
 	ctx.setDepOutputFunc(fn)
 }

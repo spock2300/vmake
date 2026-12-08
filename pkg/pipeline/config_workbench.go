@@ -66,17 +66,13 @@ func filterVisibleOptionMap[V any](ctx *RuntimeContext, allOptions map[string]ma
 	return out
 }
 
-// collectUnitConsumers reports which downstream build units reference each
-// upstream unit through a cross-unit target output. The TUI uses it to label a
-// non-installing unit as an upstream producer instead of "no-install". Errors
-// are swallowed: the badge is advisory and must never block the workbench.
 func collectUnitConsumers(ctx *RuntimeContext) map[string][]string {
 	consumers := make(map[string][]string)
 	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{})
 	if err != nil || plan == nil {
 		return consumers
 	}
-	cache, err := plan.declareAllUnitsDryRun(plan.Active, true)
+	cache, err := plan.declareAllUnits(plan.Active, true)
 	if err != nil || cache == nil {
 		return consumers
 	}
@@ -252,14 +248,15 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 			}
 			uWb.Provenance = u.Provenance
 			workbench.Units = append(workbench.Units, &config.WorkbenchUnit{
-				Name:       u.Name,
-				Install:    u.Install,
-				Roots:      append([]string(nil), u.Roots...),
-				Extends:    u.Extends,
-				Consumers:  append([]string(nil), consumers[u.Name]...),
-				Inherited:  u.Inherited,
-				Workbench:  uWb,
-				Provenance: u.Provenance,
+				Name:                u.Name,
+				Install:             u.Install,
+				Roots:               append([]string(nil), u.Roots...),
+				Extends:             u.Extends,
+				Consumers:           append([]string(nil), consumers[u.Name]...),
+				Inherited:           u.Inherited,
+				InheritedProvenance: u.InheritedProvenance,
+				Workbench:           uWb,
+				Provenance:          u.Provenance,
 			})
 		}
 	}
