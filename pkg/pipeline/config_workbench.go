@@ -1,6 +1,9 @@
 package pipeline
 
 import (
+	"slices"
+	"sort"
+
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
@@ -61,6 +64,40 @@ func filterVisibleOptionMap[V any](ctx *RuntimeContext, allOptions map[string]ma
 		}
 	}
 	return out
+}
+
+// collectUnitConsumers reports which downstream build units reference each
+// upstream unit through a cross-unit target output. The TUI uses it to label a
+// non-installing unit as an upstream producer instead of "no-install". Errors
+// are swallowed: the badge is advisory and must never block the workbench.
+func collectUnitConsumers(ctx *RuntimeContext) map[string][]string {
+	consumers := make(map[string][]string)
+	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{})
+	if err != nil || plan == nil {
+		return consumers
+	}
+	for _, uName := range plan.Active {
+		u := plan.Units[uName]
+		if u == nil {
+			continue
+		}
+		targets, _, _, _ := plan.declareUnitTargets(u, true)
+		for _, pkgTargets := range targets {
+			for _, t := range pkgTargets {
+				for _, edge := range api.BindTargetUnitDeps(t) {
+					if edge.Unit == "" || edge.Unit == uName {
+						continue
+					}
+					consumers[edge.Unit] = append(consumers[edge.Unit], uName)
+				}
+			}
+		}
+	}
+	for unit, list := range consumers {
+		sort.Strings(list)
+		consumers[unit] = slices.Compact(list)
+	}
+	return consumers
 }
 
 func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
@@ -205,6 +242,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		workbench.BaseConfig = resolved.Leaf.Clone()
 		workbench.Description = resolved.Leaf.Description
 		workbench.Units = make([]*config.WorkbenchUnit, 0, len(resolved.Units))
+		consumers := collectUnitConsumers(ctx)
 		for _, u := range resolved.Units {
 			uCtx := newUnitRuntimeContext(ctx, u)
 			if err := Configure(uCtx); err != nil {
@@ -220,6 +258,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 				Install:    u.Install,
 				Roots:      append([]string(nil), u.Roots...),
 				Extends:    u.Extends,
+				Consumers:  append([]string(nil), consumers[u.Name]...),
 				Inherited:  u.Inherited,
 				Workbench:  uWb,
 				Provenance: u.Provenance,
