@@ -442,6 +442,19 @@ func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *too
 }
 
 func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any, knownTargets map[string]map[string]*api.Target) (_ *api.BuildContext, err error) {
+	return declareTargetsWithResolvers(ctx, name, dirs, tc, globalValues, knownTargets, nil, nil)
+}
+
+func declareTargetsWithResolvers(
+	ctx *RuntimeContext,
+	name string,
+	dirs *api.PkgDirs,
+	tc *toolchain.Toolchain,
+	globalValues map[string]any,
+	knownTargets map[string]map[string]*api.Target,
+	crossUnitOutput func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error),
+	crossUnitMeta func(callerPkg, ref, key string) (any, bool, error),
+) (_ *api.BuildContext, err error) {
 	defer scriptcall.Recover(&err)
 	if dirs == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
@@ -464,7 +477,19 @@ func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs
 				return ""
 			})
 			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
+				if strings.HasPrefix(ref, "@") && crossUnitOutput != nil {
+					return crossUnitOutput(name, api.BindActiveUseTargetOutputTarget(buildCtx), ref, outName)
+				}
 				return resolveDryRunTargetOutput(ctx, name, buildCtx, knownTargets, ref, outName)
+			})
+			api.BindTargetMetaResolver(buildCtx, func(ref, key string) (any, bool, error) {
+				if strings.HasPrefix(ref, "@") {
+					if crossUnitMeta != nil {
+						return crossUnitMeta(name, ref, key)
+					}
+					return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
+				}
+				return resolveDryRunTargetMeta(ctx, name, buildCtx, knownTargets, ref, key)
 			})
 		},
 	})

@@ -143,7 +143,7 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		}
 	})
 	app.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetVoid)
+		ctx.Target("app").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("app.out"))
 	})
 	demoLvgl.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("fps").SetDefault(30)
@@ -164,7 +164,7 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		}))
 	})
 	boot.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("boot").SetKind(api.TargetVoid)
+		ctx.Target("boot").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("boot.out"))
 	})
 	firmware.Pkg.OnBuild(func(ctx *api.BuildContext) {
 		t := ctx.Target("bundle").SetKind(api.TargetVoid)

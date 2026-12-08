@@ -81,16 +81,12 @@ func collectUnitConsumers(ctx *RuntimeContext) map[string][]string {
 		if u == nil {
 			continue
 		}
-		targets, _, _, _ := plan.declareUnitTargets(u, true)
-		for _, pkgTargets := range targets {
-			for _, t := range pkgTargets {
-				for _, edge := range api.BindTargetUnitDeps(t) {
-					if edge.Unit == "" || edge.Unit == uName {
-						continue
-					}
-					consumers[edge.Unit] = append(consumers[edge.Unit], uName)
-				}
+		_, _, depUnits, _ := plan.declareUnitTargets(u, true)
+		for _, dep := range depUnits {
+			if dep == "" || dep == uName {
+				continue
 			}
+			consumers[dep] = append(consumers[dep], uName)
 		}
 	}
 	for unit, list := range consumers {

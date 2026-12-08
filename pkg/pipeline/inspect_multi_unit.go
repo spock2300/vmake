@@ -44,14 +44,22 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 	}
 
 	unitDeps := make(map[string][]string, len(plan.Active))
+	var declCache *dryRunDeclCache
 	if includeTargets {
+		cache, err := plan.declareAllUnitsDryRun(plan.Active, false)
+		if err != nil {
+			return nil, err
+		}
+		declCache = cache
 		for _, uName := range plan.Active {
-			u := plan.Units[uName]
-			_, _, deps, errs := plan.declareUnitTargets(u, false)
-			if len(errs) > 0 {
-				return nil, errs[0]
+			decl := cache.units[uName]
+			if decl == nil {
+				continue
 			}
-			unitDeps[uName] = deps
+			if len(decl.errs) > 0 {
+				return nil, decl.errs[0]
+			}
+			unitDeps[uName] = decl.depUnits
 		}
 	}
 
@@ -75,10 +83,15 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 		if err != nil {
 			return nil, fmt.Errorf("unit %q: %w", uName, err)
 		}
-		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, GraphOptions{
+		graphOpts := GraphOptions{
 			IncludeAll:     opts.IncludeAll,
 			DeclareTargets: includeTargets,
-		})
+		}
+		if declCache != nil {
+			graphOpts.crossUnitOutputResolver = declCache.crossUnitOutputResolverFor(u)
+			graphOpts.crossUnitMetaResolver = declCache.crossUnitMetaResolverFor(u)
+		}
+		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
 		uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
 
 		deps := append([]string(nil), unitDeps[uName]...)

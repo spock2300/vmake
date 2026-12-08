@@ -68,7 +68,7 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 		named := target.NamedOutputs()
 		rawPath, ok := named[outputName]
 		if !ok {
-			return "", fmt.Errorf("target %q has no named output %q", target.Name(), outputName)
+			return "", api.BindNamedOutputNotFoundError(target.Name(), outputName)
 		}
 		if primaryPath != "" {
 			rawPath = strings.ReplaceAll(rawPath, "{output}", primaryPath)
@@ -80,7 +80,7 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 	}
 	outs := target.Outputs()
 	if len(outs) == 0 {
-		return "", fmt.Errorf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", target.Name())
+		return "", api.BindNamedOutputNotFoundError(target.Name(), "")
 	}
 	if len(outs) > 1 {
 		return "", fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", target.Name(), len(outs))

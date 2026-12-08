@@ -37,6 +37,12 @@ func SnapshotTarget(target *Target) *Target {
 			copy.namedOutputs[name] = path
 		}
 	}
+	if target.meta != nil {
+		copy.meta = make(map[string]any, len(target.meta))
+		for key, val := range target.meta {
+			copy.meta[key] = val
+		}
+	}
 	if target.actionInputs != nil {
 		copy.actionInputs = make(map[string]any, len(target.actionInputs))
 		for key, val := range target.actionInputs {

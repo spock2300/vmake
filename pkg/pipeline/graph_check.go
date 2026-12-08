@@ -69,11 +69,8 @@ func checkMultiUnitProjectDeps(ctx *RuntimeContext) (*DepsCheckReport, error) {
 				report.Roots = append(report.Roots, r)
 			}
 		}
-		// Audit only needed packages for each unit (matching single-unit CheckProjectDeps).
-		g, gErr := BuildUnifiedGraph(u.Ctx, u.Inspection, GraphOptions{
-			IncludeAll:     false,
-			DeclareTargets: true,
-		})
+		// Reuse the needed-only graph already built by InspectMultiUnit.
+		g, gErr := u.Graph, u.GraphErr
 		if g != nil {
 			report.PackageCount += len(g.Packages)
 			report.TargetCount += len(g.Targets)

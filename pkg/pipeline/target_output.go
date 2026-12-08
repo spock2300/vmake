@@ -229,7 +229,7 @@ func validateTargetOutputSelection(target *api.Target, outputName string) error 
 	if outputName != "" {
 		named := target.NamedOutputs()
 		if _, ok := named[outputName]; !ok {
-			return fmt.Errorf("target %q has no named output %q", target.Name(), outputName)
+			return api.BindNamedOutputNotFoundError(target.Name(), outputName)
 		}
 		return nil
 	}
@@ -238,10 +238,87 @@ func validateTargetOutputSelection(target *api.Target, outputName string) error 
 	}
 	outs := target.Outputs()
 	if len(outs) == 0 {
-		return fmt.Errorf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", target.Name())
+		return api.BindNamedOutputNotFoundError(target.Name(), "")
 	}
 	if len(outs) > 1 {
 		return fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", target.Name(), len(outs))
 	}
 	return nil
+}
+
+func (s *declareStage) resolveTargetMeta(currentPkg string, currentCtx *api.BuildContext, rawRef, key string) (any, bool, error) {
+	if strings.HasPrefix(rawRef, "@") {
+		if s.crossUnitMetaResolver == nil {
+			return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
+		}
+		return s.crossUnitMetaResolver(currentPkg, rawRef, key)
+	}
+	pkgName, targetName, samePkg, err := parseTargetOutputRef(s.rc.ctx, currentPkg, rawRef)
+	if err != nil {
+		return nil, false, err
+	}
+	if !samePkg {
+		if !hasDirectNodeDep(s.rc.ctx, currentPkg, pkgName) {
+			return nil, false, fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q))", pkgName, currentPkg, pkgName)
+		}
+		if err := checkPackageVisibility(s.rc.ctx, currentPkg, pkgName); err != nil {
+			return nil, false, err
+		}
+	}
+	var target *api.Target
+	if samePkg {
+		if currentCtx != nil {
+			target = currentCtx.GetTargets()[targetName]
+		}
+		if target == nil {
+			return nil, false, fmt.Errorf("target %q not declared yet in package %q (declare it before referencing)", targetName, currentPkg)
+		}
+	} else {
+		pkgTargets := s.resolveDepTargets()[pkgName]
+		if pkgTargets != nil {
+			target = pkgTargets[targetName]
+		}
+		if target == nil {
+			return nil, false, fmt.Errorf("target %q not found in package %q", targetName, pkgName)
+		}
+	}
+	val, ok := target.Meta()[key]
+	return val, ok, nil
+}
+
+func resolveDryRunTargetMeta(ctx *RuntimeContext, currentPkg string, currentCtx *api.BuildContext, knownTargets map[string]map[string]*api.Target, rawRef, key string) (any, bool, error) {
+	pkgName, targetName, samePkg, err := parseTargetOutputRef(ctx, currentPkg, rawRef)
+	if err != nil {
+		return nil, false, err
+	}
+	if !samePkg {
+		if !hasDirectNodeDep(ctx, currentPkg, pkgName) {
+			return nil, false, fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q))", pkgName, currentPkg, pkgName)
+		}
+		if err := checkPackageVisibility(ctx, currentPkg, pkgName); err != nil {
+			return nil, false, err
+		}
+	}
+	if samePkg {
+		var target *api.Target
+		if currentCtx != nil {
+			target = currentCtx.GetTargets()[targetName]
+		}
+		if target == nil {
+			return nil, false, fmt.Errorf("target %q not declared yet in package %q (declare it before referencing)", targetName, currentPkg)
+		}
+		val, ok := target.Meta()[key]
+		return val, ok, nil
+	}
+	if knownTargets != nil {
+		if pkgTargets, ok := knownTargets[pkgName]; ok {
+			target := pkgTargets[targetName]
+			if target == nil {
+				return nil, false, fmt.Errorf("target %q not found in package %q", targetName, pkgName)
+			}
+			val, ok := target.Meta()[key]
+			return val, ok, nil
+		}
+	}
+	return nil, false, nil
 }

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"maps"
 	"path/filepath"
 	"strings"
 )
@@ -54,6 +56,7 @@ type Target struct {
 	inputs             []string
 	outputs            []string
 	namedOutputs       map[string]string
+	meta               map[string]any
 	actionInputs       map[string]any
 	genRules           []GenRule
 }
@@ -184,11 +187,19 @@ type CrossUnitOutputEdge struct {
 }
 
 func (t *Target) UseTargetOutput(ref string, name ...string) string {
+	return t.useTargetOutput("UseTargetOutput", false, ref, name...)
+}
+
+func (t *Target) UseOptionalTargetOutput(ref string, name ...string) string {
+	return t.useTargetOutput("UseOptionalTargetOutput", true, ref, name...)
+}
+
+func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...string) string {
 	if len(name) > 1 {
-		fatalScript(t.pkgName, "UseTargetOutput", "expected at most 1 output name, got %d", len(name))
+		fatalScript(t.pkgName, op, "expected at most 1 output name, got %d", len(name))
 	}
 	if t.ownerCtx == nil || t.ownerCtx.targetOutputResolver == nil {
-		fatalScript(t.pkgName, "UseTargetOutput", "not available")
+		fatalScript(t.pkgName, op, "not available")
 	}
 	outName := ""
 	if len(name) == 1 {
@@ -197,14 +208,17 @@ func (t *Target) UseTargetOutput(ref string, name ...string) string {
 	if strings.HasPrefix(ref, "@") {
 		parsed, err := ParseCrossUnitOutputRef(ref)
 		if err != nil {
-			fatalScript(t.pkgName, "UseTargetOutput", "%v", err)
+			fatalScript(t.pkgName, op, "%v", err)
 		}
 		prevTarget := t.ownerCtx.activeOutputTarget
 		t.ownerCtx.activeOutputTarget = t
 		pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
 		t.ownerCtx.activeOutputTarget = prevTarget
 		if err != nil {
-			fatalScript(t.pkgName, "UseTargetOutput", "%v", err)
+			if optional && errors.Is(err, errNamedOutputNotFound) {
+				return ""
+			}
+			fatalScript(t.pkgName, op, "%v", err)
 		}
 		edge := CrossUnitOutputEdge{
 			Unit:       parsed.Unit,
@@ -228,7 +242,10 @@ func (t *Target) UseTargetOutput(ref string, name ...string) string {
 	}
 	pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
 	if err != nil {
-		fatalScript(t.pkgName, "UseTargetOutput", "%v", err)
+		if optional && errors.Is(err, errNamedOutputNotFound) {
+			return ""
+		}
+		fatalScript(t.pkgName, op, "%v", err)
 	}
 	if !t.HasDep(ref) {
 		t.AddDeps(ref)
@@ -417,6 +434,30 @@ func (t *Target) NamedOutputs() map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+func (t *Target) SetMeta(key string, value any) *Target {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		fatalScript(t.pkgName, "SetMeta", "target %q: metadata key must not be empty", t.name)
+	}
+	switch value.(type) {
+	case string, bool, int:
+	default:
+		fatalScript(t.pkgName, "SetMeta", "target %q: unsupported metadata type %T for key %q (allowed: string, bool, int)", t.name, value, trimmed)
+	}
+	if t.meta == nil {
+		t.meta = make(map[string]any)
+	}
+	t.meta[trimmed] = value
+	return t
+}
+
+func (t *Target) Meta() map[string]any {
+	if len(t.meta) == 0 {
+		return nil
+	}
+	return maps.Clone(t.meta)
 }
 
 func cloneActionInputValue(value any) (any, bool) {

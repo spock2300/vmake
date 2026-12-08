@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -400,5 +401,125 @@ func TestHostExeName(t *testing.T) {
 	want := TargetFilename(TargetBinary, "mcubootpack", Platform{}.OSOrHost())
 	if got := HostExeName("mcubootpack"); got != want {
 		t.Errorf("HostExeName = %q, want %q", got, want)
+	}
+}
+
+func TestUseOptionalTargetOutputWhenPresent(t *testing.T) {
+	ctx := NewBuildContext("//firmware", nil)
+	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+		return "/tmp/app/romfs.bin", nil
+	})
+	fw := ctx.Target("firmware").SetKind(TargetVoid)
+	got := fw.UseOptionalTargetOutput("@app://app:app", "romfs")
+	if got != "/tmp/app/romfs.bin" {
+		t.Fatalf("got %q, want /tmp/app/romfs.bin", got)
+	}
+	if len(BindTargetUnitDeps(fw)) != 1 {
+		t.Fatalf("expected 1 unit dep, got %+v", BindTargetUnitDeps(fw))
+	}
+	if len(fw.Inputs()) != 1 || fw.Inputs()[0] != "/tmp/app/romfs.bin" {
+		t.Fatalf("expected input /tmp/app/romfs.bin, got %v", fw.Inputs())
+	}
+}
+
+func TestUseOptionalTargetOutputWhenMissingReturnsEmpty(t *testing.T) {
+	ctx := NewBuildContext("//firmware", nil)
+	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+		return "", BindNamedOutputNotFoundError("app", "romfs")
+	})
+	fw := ctx.Target("firmware").SetKind(TargetVoid)
+	got := fw.UseOptionalTargetOutput("@app://app:app", "romfs")
+	if got != "" {
+		t.Fatalf("expected empty string, got %q", got)
+	}
+	if len(BindTargetUnitDeps(fw)) != 0 {
+		t.Fatalf("expected no unit dep when optional output missing, got %+v", BindTargetUnitDeps(fw))
+	}
+	if len(fw.Inputs()) != 0 {
+		t.Fatalf("expected no inputs when optional output missing, got %v", fw.Inputs())
+	}
+}
+
+func TestUseOptionalTargetOutputNonMissingErrorsStillFail(t *testing.T) {
+	ctx := NewBuildContext("//firmware", nil)
+	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+		return "", errors.New("unknown build unit \"missing\"")
+	})
+	fw := ctx.Target("firmware").SetKind(TargetVoid)
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatalf("expected panic on non-missing error")
+		}
+		if _, ok := r.(*BuildScriptError); !ok {
+			t.Fatalf("expected *BuildScriptError, got %T: %v", r, r)
+		}
+	}()
+	fw.UseOptionalTargetOutput("@missing://app:app", "romfs")
+}
+
+func TestTargetSetMetaTypesAndClone(t *testing.T) {
+	ctx := NewBuildContext("//app", nil)
+	tgt := ctx.Target("app").SetKind(TargetVoid).
+		SetMeta("diagnostics", true).
+		SetMeta("board", "k137").
+		SetMeta("slot", 2)
+	meta := tgt.Meta()
+	if meta["diagnostics"] != true || meta["board"] != "k137" || meta["slot"] != 2 {
+		t.Fatalf("unexpected meta: %+v", meta)
+	}
+	meta["diagnostics"] = false
+	if tgt.Meta()["diagnostics"] != true {
+		t.Fatalf("Meta() must return a read-only clone")
+	}
+	snap := SnapshotTarget(tgt)
+	if snap.Meta()["board"] != "k137" || snap.Meta()["slot"] != 2 {
+		t.Fatalf("SnapshotTarget did not preserve meta: %+v", snap.Meta())
+	}
+}
+
+func TestTargetSetMetaRejectsUnsupportedType(t *testing.T) {
+	ctx := NewBuildContext("//app", nil)
+	tgt := ctx.Target("app").SetKind(TargetVoid)
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatalf("expected panic")
+		}
+		if _, ok := r.(*BuildScriptError); !ok {
+			t.Fatalf("expected *BuildScriptError, got %T: %v", r, r)
+		}
+	}()
+	tgt.SetMeta("bad", 1.5)
+}
+
+func TestBuildContextTargetMetaQueries(t *testing.T) {
+	ctx := NewBuildContext("//firmware", nil)
+	BindTargetMetaResolver(ctx, func(ref, key string) (any, bool, error) {
+		switch key {
+		case "diagnostics":
+			return true, true, nil
+		case "board":
+			return "k137", true, nil
+		case "slot":
+			return 2, true, nil
+		default:
+			return nil, false, nil
+		}
+	})
+	if !ctx.TargetMetaBool("@app://app:app", "diagnostics") {
+		t.Fatalf("expected diagnostics=true")
+	}
+	if got := ctx.TargetMetaString("@app://app:app", "board"); got != "k137" {
+		t.Fatalf("expected board=k137, got %q", got)
+	}
+	if got := ctx.TargetMetaInt("@app://app:app", "slot"); got != 2 {
+		t.Fatalf("expected slot=2, got %d", got)
+	}
+	if ctx.TargetMetaBool("@app://app:app", "unset") {
+		t.Fatalf("expected unset bool=false")
+	}
+	if v, ok := ctx.TargetMeta("@app://app:app", "unset"); ok || v != nil {
+		t.Fatalf("expected (nil, false), got (%v, %v)", v, ok)
 	}
 }

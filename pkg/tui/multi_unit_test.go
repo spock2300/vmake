@@ -581,3 +581,114 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 		t.Fatalf("EN view for install:true unit should not show non-install badge:\n%s", v)
 	}
 }
+
+func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
+	root := t.TempDir()
+	cfgPath := filepath.Join(root, "configs", "prod.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cfgJSON := `{
+  "version": "1",
+  "shared": {
+    "entries": {
+      "//common": { "options": { "algo": "ecdsa" } }
+    }
+  },
+  "units": {
+    "boot": { "root": "//boot", "install": false },
+    "app":  { "root": "//app", "entries": { "//common": { "options": { "algo": "ed25519" } } } }
+  }
+}`
+	if err := os.WriteFile(cfgPath, []byte(cfgJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := config.ResolveProjectConfig(root, cfgPath, leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none")
+	makeWB := func(cfg *config.ConfigFile, pkgName string) *config.Workbench {
+		vals := map[string]any{"algo": "none"}
+		if e := cfg.Entries["//common"]; e != nil {
+			if v, ok := e.Options["algo"]; ok {
+				vals["algo"] = v
+			}
+		}
+		return &config.Workbench{
+			Packages: []buildscript.Source{
+				{Name: pkgName, Path: filepath.Join(root, "build.go"), Dir: root},
+				{Name: "//common", Path: filepath.Join(root, "common", "build.go"), Dir: filepath.Join(root, "common")},
+			},
+			GlobalOptions: map[string]*api.Option{},
+			GlobalValues:  config.BuildGlobalValues(cfg),
+			Options:       map[string]map[string]*api.Option{pkgName: {}, "//common": {"algo": algoDef}},
+			Values:        map[string]map[string]any{pkgName: {}, "//common": vals},
+			BaseConfig:    cfg.Clone(),
+			ConfigFile:    "configs/prod.json",
+			FocusActive:   true,
+			InitialPreview: config.Preview{
+				Roots:          []string{pkgName},
+				ActivePackages: map[string]bool{pkgName: true, "//common": true},
+			},
+		}
+	}
+	rootWB := makeWB(leaf, "//app")
+	rootWB.MultiUnit = true
+	rootWB.Resolved = resolved
+	rootWB.Units = []*config.WorkbenchUnit{
+		{
+			Name:       "boot",
+			Install:    false,
+			Roots:      []string{"//boot"},
+			Inherited:  resolved.UnitMap["boot"].Inherited,
+			Workbench:  makeWB(resolved.UnitMap["boot"].Config, "//boot"),
+			Provenance: resolved.UnitMap["boot"].Provenance,
+		},
+		{
+			Name:       "app",
+			Install:    true,
+			Roots:      []string{"//app"},
+			Inherited:  resolved.UnitMap["app"].Inherited,
+			Workbench:  makeWB(resolved.UnitMap["app"].Config, "//app"),
+			Provenance: resolved.UnitMap["app"].Provenance,
+		},
+	}
+
+	m := NewModel(Input{Workbench: rootWB, WorkDir: root})
+	m.language = languageEnglish
+	m.width = 120
+	m.height = 30
+
+	// boot inherits algo from shared.
+	m.SwitchScope(0)
+	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
+		t.Fatalf("boot //common:algo provenance = %q, want [shared]", badge)
+	}
+
+	// app overrides algo; reverting removes leaf override and preserves shared.
+	m.SwitchScope(1)
+	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[unit]" {
+		t.Fatalf("app //common:algo provenance = %q, want [unit]", badge)
+	}
+	m.selectedPkg = "//common"
+	m.resetOptionToDefault("algo")
+	if got := m.getValue("algo"); got != "ecdsa" {
+		t.Fatalf("reverted algo = %v, want shared ecdsa", got)
+	}
+	m.saved = true
+	committed, err := m.result().Commit(leaf, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if committed.Shared == nil || committed.Shared.Entries["//common"].Options["algo"] != "ecdsa" {
+		t.Fatalf("expected shared section preserved, got %+v", committed.Shared)
+	}
+	if appUnit := committed.Units["app"]; appUnit != nil && appUnit.Entries["//common"] != nil {
+		t.Fatalf("expected reverted unit override removed from app leaf, got %+v", appUnit.Entries["//common"])
+	}
+}

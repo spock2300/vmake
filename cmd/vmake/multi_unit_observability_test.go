@@ -286,3 +286,268 @@ func Main(p *api.Package) {
 		}
 	}
 }
+
+func TestMultiUnitOptionalOutputMetaAndSharedConfigE2E(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//zzz_app","//boot","//aaa_fw"]}`,
+		"common/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("algo").SetType(api.OptionString).SetDefault("none")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("common").SetKind(api.TargetVoid).SetMeta("algo", ctx.String("algo"))
+	})
+}
+`,
+		"boot/build.go": `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//common") })
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("boot_only").SetType(api.OptionInt).SetDefault(1)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := ctx.BuildPath("boot.bin")
+		ctx.Target("boot").
+			SetKind(api.TargetVoid).
+			SetMeta("rtos", false).
+			SetMeta("algo", ctx.TargetMetaString("//common:common", "algo")).
+			AddInputs("build.go").
+			AddNamedOutput("boot", out).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+					return err
+				}
+				return os.WriteFile(out, []byte("BOOT"), 0644)
+			})
+	})
+}
+`,
+		"zzz_app/build.go": `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//common") })
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("with_romfs").SetType(api.OptionBool).SetDefault(false)
+		ctx.Option("diagnostics").SetType(api.OptionBool).SetDefault(false)
+		ctx.Option("app_only").SetType(api.OptionBool).SetDefault(false)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := ctx.BuildPath("app.bin")
+		romfsOut := ctx.BuildPath("romfs.bin")
+		withRomfs := ctx.Bool("with_romfs")
+		t := ctx.Target("app").
+			SetKind(api.TargetVoid).
+			SetMeta("diagnostics", ctx.Bool("diagnostics")).
+			SetMeta("board", "k137").
+			SetMeta("slot", 2).
+			SetMeta("algo", ctx.TargetMetaString("//common:common", "algo")).
+			AddInputs("build.go").
+			AddNamedOutput("app", out).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(out, []byte("APP"), 0644); err != nil {
+					return err
+				}
+				if withRomfs {
+					return os.WriteFile(romfsOut, []byte("ROMFS"), 0644)
+				}
+				return nil
+			})
+		if withRomfs {
+			t.AddNamedOutput("romfs", romfsOut)
+		}
+	})
+}
+`,
+		"aaa_fw/build.go": `package main
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := ctx.BuildPath("fw.txt")
+		fw := ctx.Target("fw").SetKind(api.TargetVoid)
+		appBin := fw.UseTargetOutput("@zzz_app://zzz_app:app", "app")
+		bootBin := fw.UseTargetOutput("@boot://boot:boot", "boot")
+		romfsBin := fw.UseOptionalTargetOutput("@zzz_app://zzz_app:app", "romfs")
+		diag := ctx.TargetMetaBool("@zzz_app://zzz_app:app", "diagnostics")
+		board := ctx.TargetMetaString("@zzz_app://zzz_app:app", "board")
+		slot := ctx.TargetMetaInt("@zzz_app://zzz_app:app", "slot")
+		appAlgo := ctx.TargetMetaString("@zzz_app://zzz_app:app", "algo")
+		bootAlgo := ctx.TargetMetaString("@boot://boot:boot", "algo")
+		bootRTOS := ctx.TargetMetaBool("@boot://boot:boot", "rtos")
+		fw.SetMeta("has_romfs", romfsBin != "").
+			SetMeta("app_algo", appAlgo).
+			SetMeta("boot_algo", bootAlgo).
+			AddInputs("build.go").
+			AddOutputs(out).
+			AddActionInput("summary", fmt.Sprintf("%v|%s|%d|%v|%s|%s|%v", diag, board, slot, romfsBin != "", appAlgo, bootAlgo, bootRTOS)).
+			SetBuildFunc(func(p *api.Package) error {
+				if _, err := os.Stat(appBin); err != nil {
+					return err
+				}
+				if _, err := os.Stat(bootBin); err != nil {
+					return err
+				}
+				if romfsBin != "" {
+					if _, err := os.Stat(romfsBin); err != nil {
+						return err
+					}
+				}
+				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+					return err
+				}
+				line := fmt.Sprintf("diag=%v board=%s slot=%d romfs=%v appAlgo=%s bootAlgo=%s bootRTOS=%v\n", diag, board, slot, romfsBin != "", appAlgo, bootAlgo, bootRTOS)
+				return os.WriteFile(out, []byte(line), 0644)
+			})
+		ctx.AddInstalls(out, "fw.txt")
+	})
+}
+`,
+		"configs/app_base.json": `{
+  "version": "1",
+  "root": "//zzz_app",
+  "entries": {
+    "//common": { "options": { "algo": "ext-algo" } }
+  }
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "shared": {
+    "entries": {
+      "//common": { "options": { "algo": "shared-algo" } },
+      "//zzz_app": { "options": { "app_only": true, "diagnostics": true } },
+      "//boot": { "options": { "boot_only": 7 } }
+    }
+  },
+  "units": {
+    "boot": { "root": "//boot", "install": false },
+    "zzz_app": { "extends": "app_base", "install": false },
+    "aaa_fw": { "root": "//aaa_fw" }
+  }
+}
+`,
+	})
+
+	// 1. config check passes (shared entries filtered per unit, optional romfs absent is valid).
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check")
+	if code != 0 {
+		t.Fatalf("config check failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
+
+	// 2. deps check passes.
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check")
+	if code != 0 {
+		t.Fatalf("deps check failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
+
+	// 3. inspect reports units in topo order (aaa_fw last), meta, and unitDeps without romfs.
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
+	if code != 0 {
+		t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
+	var env struct {
+		Status string `json:"status"`
+		Data   struct {
+			Units []struct {
+				Name      string   `json:"name"`
+				DependsOn []string `json:"dependsOn"`
+				Packages  []struct {
+					Name    string `json:"name"`
+					Targets []struct {
+						Name     string         `json:"name"`
+						Meta     map[string]any `json:"meta"`
+						UnitDeps []struct {
+							Unit       string `json:"unit"`
+							OutputName string `json:"outputName"`
+						} `json:"unitDeps"`
+					} `json:"targets"`
+				} `json:"packages"`
+			} `json:"units"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("parse inspect JSON: %v\n%s", err, stdout)
+	}
+	if len(env.Data.Units) != 3 || env.Data.Units[2].Name != "aaa_fw" {
+		t.Fatalf("expected aaa_fw last in topo order, got %+v", env.Data.Units)
+	}
+	fwTarget := env.Data.Units[2].Packages[0].Targets[0]
+	if fwTarget.Meta["has_romfs"] != false || fwTarget.Meta["app_algo"] != "ext-algo" || fwTarget.Meta["boot_algo"] != "shared-algo" {
+		t.Fatalf("unexpected fw meta: %+v", fwTarget.Meta)
+	}
+	for _, ud := range fwTarget.UnitDeps {
+		if ud.OutputName == "romfs" {
+			t.Fatalf("expected no romfs unitDep when optional output absent, got %+v", fwTarget.UnitDeps)
+		}
+	}
+
+	// 4. build without romfs (installing so declared installs land in install/).
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i")
+	if code != 0 {
+		t.Fatalf("build (no romfs) failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
+	fwBytes, err := os.ReadFile(filepath.Join(dir, "install", "fw.txt"))
+	if err != nil {
+		t.Fatalf("read install/fw.txt: %v", err)
+	}
+	want1 := "diag=true board=k137 slot=2 romfs=false appAlgo=ext-algo bootAlgo=shared-algo bootRTOS=false\n"
+	if string(fwBytes) != want1 {
+		t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want1)
+	}
+
+	// 5. build with -s enabling romfs and overriding shared/extends algo.
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i",
+		"-s", "@zzz_app://zzz_app:with_romfs=true",
+		"-s", "@boot://common:algo=cli-algo",
+	)
+	if code != 0 {
+		t.Fatalf("build (with romfs + -s) failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
+	fwBytes, err = os.ReadFile(filepath.Join(dir, "install", "fw.txt"))
+	if err != nil {
+		t.Fatalf("read install/fw.txt: %v", err)
+	}
+	want2 := "diag=true board=k137 slot=2 romfs=true appAlgo=ext-algo bootAlgo=cli-algo bootRTOS=false\n"
+	if string(fwBytes) != want2 {
+		t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want2)
+	}
+
+	// 6. unknown target ref in TargetMetaBool fails config check accurately.
+	writeCLIFiles(t, dir, map[string]string{
+		"bad_fw/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		_ = ctx.TargetMetaBool("@zzz_app://zzz_app:does_not_exist", "diagnostics")
+		ctx.Target("bad_fw").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"configs/bad_meta.json": `{"version":"1","units":{"zzz_app":{"root":"//zzz_app"},"bad_fw":{"root":"//bad_fw"}}}`,
+	})
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "bad_meta")
+	if code == 0 || !strings.Contains(stdout+stderr, "does_not_exist") {
+		t.Fatalf("expected config check failure for unknown target ref, code=%d out=%s err=%s", code, stdout, stderr)
+	}
+}
