@@ -44,6 +44,7 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 		}
 		return true, nil
 	}
+	prof := s.profileFor(resolved.Node.PkgName)
 	action, err := s.planLink(resolved, objs)
 	if err != nil {
 		return false, err
@@ -64,11 +65,11 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 			}
 		} else {
 			vlog.Info("  LINK %s", filepath.Base(resolved.OutputPath))
-			if err := s.linker.execute(ctx, action.Commands[0], resolved.OutputPath, pkgInfo.SourceDir, resolved.Node.Target.Kind() == api.TargetStatic); err != nil {
+			if err := prof.linker.execute(ctx, action.Commands[0], resolved.OutputPath, pkgInfo.SourceDir, resolved.Node.Target.Kind() == api.TargetStatic); err != nil {
 				return nil, err
 			}
 		}
-		if err := s.runPostLinkCommands(ctx, action.Commands[1:], resolved); err != nil {
+		if err := s.runPostLinkCommands(ctx, prof, action.Commands[1:], resolved); err != nil {
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
@@ -114,11 +115,11 @@ func (s *Scheduler) isAnyBuildProductPath(workDir, p string) bool {
 		return false
 	}
 	clean := filepath.Clean(abs)
-	for _, info := range s.pkgs {
-		if info == nil {
+	for _, spec := range s.packages {
+		if spec.Info == nil {
 			continue
 		}
-		if buildProductPath(info, info.SourceDir, clean) {
+		if buildProductPath(spec.Info, spec.Info.SourceDir, clean) {
 			return true
 		}
 	}
@@ -138,7 +139,7 @@ func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
 	if node == nil || node.Target == nil {
 		return "", fmt.Errorf("target output token %q: target %s not found in build graph", raw, fullName)
 	}
-	pkgInfo := s.pkgs[pkgName]
+	pkgInfo := s.pkgInfo(pkgName)
 	if pkgInfo == nil {
 		return "", fmt.Errorf("target output token %q: package %s has no build info", raw, pkgName)
 	}
@@ -237,21 +238,18 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	}
 	outputs = append(outputs, postLinkOutputPaths(target, pkgInfo.SourceDir, resolved.OutputPath)...)
 
-	postCommands, err := s.postLinkCommands(target, pkgInfo.SourceDir, resolved.OutputPath)
+	prof := s.profileFor(resolved.Node.PkgName)
+	postCommands, err := s.postLinkCommands(prof, target, pkgInfo.SourceDir, resolved.OutputPath)
 	if err != nil {
 		return false, err
 	}
-	var cmdEnv map[string]string
-	if s.toolchain != nil {
-		cmdEnv = s.toolchain.CommandEnv()
-	}
-	env, err := environmentSignature(cmdEnv)
+	env, err := environmentSignature(prof.toolchainEnv())
 	if err != nil {
 		return false, err
 	}
 	var scriptDigest string
-	if pkg := s.packages[resolved.Node.PkgName]; pkg != nil {
-		scriptDigest = api.BindGetScriptDigest(pkg)
+	if pkg := s.packages[resolved.Node.PkgName].Pkg; pkg != nil {
+		scriptDigest = api.BindPackageInfo(pkg).ScriptDigest
 	}
 	actionInputsDigest, err := canonicalActionInputsDigest(target.ActionInputs())
 	if err != nil {
@@ -262,7 +260,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		Target:             resolved.Node.FullName,
 		WorkDir:            pkgInfo.SourceDir,
 		TargetOS:           s.targetOS(resolved.Node.PkgName),
-		Tools:              s.toolIdentity(),
+		Tools:              prof.toolIdentity(),
 		Environment:        env,
 		ScriptDigest:       scriptDigest,
 		ActionInputsDigest: actionInputsDigest,
@@ -277,7 +275,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		if err := s.buildVoidTarget(resolved); err != nil {
 			return nil, err
 		}
-		if err := s.runPostLinkCommands(ctx, postCommands, resolved); err != nil {
+		if err := s.runPostLinkCommands(ctx, prof, postCommands, resolved); err != nil {
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
@@ -358,16 +356,17 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 	}
 
 	pkgName := resolved.Node.PkgName
-	pkg, ok := s.packages[pkgName]
-	if !ok || pkg == nil {
+	spec := s.packages[pkgName]
+	pkg := spec.Pkg
+	if pkg == nil {
 		return fmt.Errorf("package %s is not activated", pkgName)
 	}
-
-	if bctx := s.buildCtxs[pkgName]; bctx != nil {
-		api.BindBuildContextGlobalFlags(bctx, s.globalCFlags, s.globalCxxFlags, s.globalLdFlags, s.globalLinks)
+	prof := s.profileFor(pkgName)
+	if bctx := spec.BuildCtx; bctx != nil {
+		api.BindBuildContextSyncFlags(bctx, prof.globalFlags)
 	}
 
-	pkgInfo := s.pkgs[pkgName]
+	pkgInfo := spec.Info
 	if pkgInfo != nil {
 		buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
 		if buildDir != "" {

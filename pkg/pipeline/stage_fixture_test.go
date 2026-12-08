@@ -68,7 +68,7 @@ func newStageFixture(t *testing.T, names ...string) *stageFixture {
 		},
 	}
 	tc := testToolchain()
-	cfg := makeBuildConfig(ctx, tc, tc.Name)
+	cfg := makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
 	return &stageFixture{
 		ctx:    ctx,
 		rc:     newRunContext(ctx, BuildOptions{Jobs: 2}, cfg),
@@ -86,8 +86,24 @@ func (f *stageFixture) PrepareConfig() (*configStage, error) {
 }
 
 func (f *stageFixture) PrepareSources() (*sourceStage, error) {
-	src, err := prepareSources(f.rc, f.conf)
+	src, err := prepareSourcesForLock(f.rc, f.conf)
 	if err != nil {
+		return nil, err
+	}
+	if err := src.applyPatchesToNeeded(); err != nil {
+		return nil, err
+	}
+	if src.locked {
+		if err := src.verifyLocked(); err != nil {
+			return nil, err
+		}
+	} else if err := src.writeLockfile(); err != nil {
+		return nil, err
+	}
+	if err := src.restoreKConfigs(); err != nil {
+		return nil, err
+	}
+	if err := clearRemoteInstallDirs(src.layouts); err != nil {
 		return nil, err
 	}
 	f.src = src
@@ -99,10 +115,17 @@ func (f *stageFixture) Plan() (*planStage, error) {
 }
 
 func (f *stageFixture) DeclareTargets() (*declareStage, error) {
-	decl, err := declareTargets(f.rc, f.conf, f.src)
-	if err != nil {
+	decl := &declareStage{
+		rc:           f.rc,
+		conf:         f.conf,
+		source:       f.src,
+		bindings:     make(map[string]*packageBinding),
+		declarations: make(map[string]uint8),
+	}
+	if err := decl.executeOnBuild(); err != nil {
 		return nil, err
 	}
+	decl.logResults()
 	f.decl = decl
 	return decl, nil
 }
@@ -182,7 +205,7 @@ func TestStagesDeclareTargets(t *testing.T) {
 	if _, err := plan.graph.GetNode("//app:app"); err != nil {
 		t.Fatalf("plan graph does not contain //app:app: %v", err)
 	}
-	if plan.job.Env == nil || plan.job.Env.Layouts["//app"] == nil {
+	if plan.job.Env == nil || plan.job.Env.Packages["//app"].Layout == nil {
 		t.Fatalf("plan environment lost the prepared layouts: %+v", plan.job.Env)
 	}
 }

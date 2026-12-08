@@ -26,7 +26,7 @@ func TestScriptDigestCommentAndFormattingStability(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadBuildScript: %v", err)
 		}
-		digest := api.BindGetScriptDigest(pkg)
+		digest := api.BindPackageInfo(pkg).ScriptDigest
 		if digest == "" {
 			t.Fatal("expected non-empty ScriptDigest")
 		}
@@ -151,7 +151,7 @@ func Main(p *api.Package) {
 		if err != nil {
 			t.Fatalf("LoadBuildScript: %v", err)
 		}
-		return api.BindGetScriptDigest(pkg)
+		return api.BindPackageInfo(pkg).ScriptDigest
 	}
 
 	d0 := load()

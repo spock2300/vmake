@@ -123,35 +123,8 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 		}
 		return src.Dir
 	})
-	pkg.SetName(src.Name)
-	if dir := src.Dir; dir != "" {
-		pkg.SetScriptDir(dir)
-	}
-	if scriptDigest != "" {
-		api.BindScriptDigest(pkg, scriptDigest)
-	}
-	if len(boundModules) > 0 {
-		api.BindScriptModules(pkg, boundModules)
-	}
-
-	api.RunScriptSafe(src.Name, func() {
-		mainFunc(pkg)
-	})
-
-	if fn := api.BindPackageGetPackageFunc(pkg); fn != nil {
-		api.RunScriptSafe(src.Name, func() {
-			fn(pkg)
-		})
-	}
-
-	if len(api.BindPackageGetRequireFuncs(pkg)) > 0 {
-		ctx := api.NewRequireContextForConfig(src.Name, nil, nil, api.BindPackageGetRequireFuncs(pkg))
-		for _, fn := range api.BindPackageGetRequireFuncs(pkg) {
-			api.RunScriptSafe(src.Name, func() {
-				fn(ctx)
-			})
-		}
-		pkg.GetRequires().AddInfos(ctx.GetRequires()...)
+	if err := api.BindInitScriptPackage(pkg, src.Name, src.Dir, scriptDigest, boundModules, mainFunc); err != nil {
+		return nil, err
 	}
 
 	return pkg, nil

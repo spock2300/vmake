@@ -1,20 +1,11 @@
 package pipeline
 
 import (
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
-
-type preludeOptions struct {
-	filterDeps        bool
-	freezeDeps        bool
-	logFilter         bool
-	resolveChip       bool
-	resolveConfig     bool
-	validateToolchain bool
-	resolveTools      bool
-}
 
 type buildPrelude struct {
 	cfg             *buildConfig
@@ -25,20 +16,28 @@ type buildPrelude struct {
 	globalFlagsHash string
 }
 
-func prepareBuild(ctx *RuntimeContext, opts preludeOptions) (*buildPrelude, error) {
+func prepareBuildUnit(ctx *RuntimeContext, logFilter bool) (*buildPrelude, error) {
+	return evalUnitPrelude(ctx, true, logFilter, true, false, false)
+}
+
+func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions) (*buildPrelude, error) {
+	return evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, !opts.ConfigOnly, !opts.ConfigOnly)
+}
+
+func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps, validateToolchain, resolveTools bool) (*buildPrelude, error) {
 	var needed NeededSet
 	var err error
-	if opts.filterDeps {
-		needed, err = resolveNeeded(ctx, opts.logFilter, opts.freezeDeps)
+	if filterDeps {
+		needed, err = resolveNeeded(ctx, logFilter, sealDeps)
 	} else {
-		needed, err = computeReachable(ctx.DepGraph, configRootOverrides(ctx)...)
+		needed, err = computeReachableForDeps(ctx.DepGraph, ctx.activeDeps, configRootOverrides(ctx)...)
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	pre := &buildPrelude{needed: needed}
-	if opts.filterDeps {
+	if filterDeps {
 		if err := mergeGlobalOptionsFiltered(ctx, needed); err != nil {
 			return nil, err
 		}
@@ -49,40 +48,37 @@ func prepareBuild(ctx *RuntimeContext, opts preludeOptions) (*buildPrelude, erro
 		if err := resolveDerivedOptions(ctx, needed); err != nil {
 			return nil, err
 		}
-		applyConfigCallbacksForNeeded(ctx, needed, false)
+		if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil {
+			return nil, err
+		}
 		if err := updateGlobalMacroDefines(ctx); err != nil {
 			return nil, err
 		}
-	}
-	if opts.resolveChip {
-		if opts.filterDeps {
-			if err := resolveActiveChip(ctx, needed); err != nil {
-				return nil, err
-			}
-		} else {
-			ResolveActiveChipForDisplay(ctx)
-		}
-	}
-	if opts.resolveConfig {
-		cfg, err := resolveBuildConfigForNeeded(ctx, needed, opts.validateToolchain)
-		if err != nil {
+		if err := resolveActiveChip(ctx, needed); err != nil {
 			return nil, err
 		}
-		pre.cfg = cfg
-		if opts.resolveTools {
-			if allNeededAreHostPackages(ctx, needed) {
-				if tools, err := build.ResolveTools(cfg.Tc, cfg.Platform); err == nil {
-					pre.tools = tools
-				} else {
-					pre.tools = build.VoidHostTools()
-				}
-			} else {
-				tools, err := build.ResolveTools(cfg.Tc, cfg.Platform)
-				if err != nil {
-					return nil, err
-				}
+	} else {
+		ResolveActiveChipForDisplay(ctx)
+	}
+
+	cfg, err := resolveBuildConfigForNeeded(ctx, needed, validateToolchain)
+	if err != nil {
+		return nil, err
+	}
+	pre.cfg = cfg
+	if resolveTools {
+		if allNeededAreHostPackages(ctx, needed) {
+			if tools, err := build.ResolveTools(cfg.Tc, cfg.Platform); err == nil {
 				pre.tools = tools
+			} else {
+				pre.tools = build.VoidHostTools()
 			}
+		} else {
+			tools, err := build.ResolveTools(cfg.Tc, cfg.Platform)
+			if err != nil {
+				return nil, err
+			}
+			pre.tools = tools
 		}
 	}
 	pre.rawGlobalFlags, pre.effectiveFlags, pre.globalFlagsHash = aggregateGlobalFlags(ctx, needed)
@@ -90,21 +86,29 @@ func prepareBuild(ctx *RuntimeContext, opts preludeOptions) (*buildPrelude, erro
 }
 
 func neededGlobalFlags(ctx *RuntimeContext, needed NeededSet) (cflags, cxxflags, ldflags, links []string) {
-	for _, name := range ctx.Resolver.GetOrder() {
+	var staticFlags map[string]api.BindGlobalFlags
+	if ctx != nil && ctx.ws != nil {
+		staticFlags = ctx.ws.ConfigGlobalFlags
+	}
+	for _, name := range ctx.packageOrder() {
 		if !needed[name] {
 			continue
 		}
 		if isHostPackage(ctx, name) {
 			continue
 		}
-		buf := ctx.bufferedGlobalFlags[name]
-		if buf == nil {
-			continue
+		if cf, ok := staticFlags[name]; ok {
+			cflags = append(cflags, cf.CFlags...)
+			cxxflags = append(cxxflags, cf.CxxFlags...)
+			ldflags = append(ldflags, cf.LdFlags...)
+			links = append(links, cf.Links...)
 		}
-		cflags = append(cflags, buf.allCFlags()...)
-		cxxflags = append(cxxflags, buf.allCxxFlags()...)
-		ldflags = append(ldflags, buf.allLdFlags()...)
-		links = append(links, buf.allLinks()...)
+		if af, ok := ctx.applyGlobalFlags[name]; ok {
+			cflags = append(cflags, af.CFlags...)
+			cxxflags = append(cxxflags, af.CxxFlags...)
+			ldflags = append(ldflags, af.LdFlags...)
+			links = append(links, af.Links...)
+		}
 	}
 	return cflags, cxxflags, ldflags, links
 }
@@ -145,7 +149,7 @@ func hostGlobalFlags() (effective [4][]string, hash string) {
 }
 
 func packageGlobalFlagsFor(rc *runContext, node *resolver.PackageNode) ([4][]string, string) {
-	if isHostPackageNode(node) {
+	if node != nil && isHostPackage(rc.ctx, node.ID) {
 		return hostGlobalFlags()
 	}
 	return rc.globalFlags, rc.globalFlagsHash

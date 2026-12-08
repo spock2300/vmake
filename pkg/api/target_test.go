@@ -524,8 +524,7 @@ func TestTargetActionInputsValidationErrors(t *testing.T) {
 func TestTargetTriStateInstall(t *testing.T) {
 	// Ordinary non-host C/C++ target defaults to install=true (NoInstall=false).
 	nonHostPkg := NewPackage().SetName("//app")
-	nonHostCtx := NewBuildContext("//app", nil)
-	BindSetPackage(nonHostCtx, nonHostPkg)
+	nonHostCtx := NewBuildContext("//app", nil).setPackage(nonHostPkg)
 
 	bin := nonHostCtx.Target("app").SetKind(TargetBinary)
 	if state := BindTargetInstallState(bin); state != BindTargetInstallUnset {
@@ -568,10 +567,8 @@ func TestTargetTriStateInstall(t *testing.T) {
 
 	// Host package targets (binary and void) default to NoInstall=true unless SetInstall(true).
 	hostPkg := NewPackage().SetName("//tools/gen")
-	hostCfg := NewConfigContextWithPackage("//tools/gen", hostPkg)
-	hostCfg.SetHostPackage(true)
-	hostCtx := NewBuildContext("//tools/gen", nil)
-	BindSetPackage(hostCtx, hostPkg)
+	hostCtx := NewBuildContext("//tools/gen", nil).setPackage(hostPkg)
+	testBindBuildRuntime(hostCtx, BindRuntimeConfig{HostPackage: true})
 
 	hostBin := hostCtx.Target("gen").SetKind(TargetBinary)
 	if state := BindTargetInstallState(hostBin); state != BindTargetInstallUnset {

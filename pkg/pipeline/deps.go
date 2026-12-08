@@ -28,10 +28,34 @@ func SyncOrUpdateDeps(ctx *RuntimeContext, dryRun bool) (*DepsUpdateResult, erro
 	return SyncOrUpdateDepsWithOptions(ctx, DepsSyncOptions{DryRun: dryRun})
 }
 
+func resolveProjectNeeded(ctx *RuntimeContext, logFilter, seal bool) (NeededSet, error) {
+	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		if err := CollectStaticConfig(ctx); err != nil {
+			return nil, err
+		}
+		union := make(NeededSet)
+		for _, uSpec := range ctx.ResolvedConfig.Units {
+			uCtx := newUnitRuntimeContext(ctx, uSpec)
+			if err := ApplyConfigured(uCtx); err != nil {
+				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+			}
+			uNeeded, err := resolveNeeded(uCtx, false, false)
+			if err != nil {
+				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+			}
+			for pkg := range uNeeded {
+				union[pkg] = true
+			}
+		}
+		return union, nil
+	}
+	return resolveNeeded(ctx, logFilter, seal)
+}
+
 func SyncOrUpdateDepsWithOptions(ctx *RuntimeContext, opts DepsSyncOptions) (_ *DepsUpdateResult, err error) {
 	defer scriptcall.Recover(&err)
 	dryRun := opts.DryRun
-	needed, err := resolveNeeded(ctx, true, true)
+	needed, err := resolveProjectNeeded(ctx, true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +145,7 @@ type DepsStatusReport struct {
 
 func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 	defer scriptcall.Recover(&err)
-	needed, err := resolveNeeded(ctx, true, true)
+	needed, err := resolveProjectNeeded(ctx, true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -450,7 +474,7 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 			needed[name] = true
 		}
 	} else {
-		needed, err = resolveNeeded(ctx, true, true)
+		needed, err = resolveProjectNeeded(ctx, true, true)
 		if err != nil {
 			return nil, err
 		}

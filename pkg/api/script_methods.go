@@ -32,7 +32,7 @@ var scriptMethodAllowlist = map[string][]string{
 	"OptionInt":          {"String"},
 	"OptionString":       {"String"},
 	"OptionType":         {"String"},
-	"Package":            {"AddPatches", "AddRequires", "AddVersion", "ChipProfile", "Description", "FullName", "GetPatches", "GetRef", "GetRequires", "GetVersions", "GitURLs", "Homepage", "IsHostPackage", "License", "OnBuild", "OnClean", "OnConfig", "OnConfigureDeps", "OnInstall", "OnPackage", "OnRequire", "RecipeDir", "ScriptModuleDir", "ScriptModulePackage", "SelectVersion", "SelectVersionMulti", "SetChipProfile", "SetDescription", "SetGit", "SetHomepage", "SetLicense", "SetName", "SetPatches", "SetRepo", "SetScriptDir", "SetSubmodules", "SetVersions", "Submodules", "Versions"},
+	"Package":            {"AddPatches", "AddRequires", "AddVersion", "Description", "FullName", "GetPatches", "GetRef", "GetRequires", "GetVersions", "GitURLs", "Homepage", "License", "OnBuild", "OnClean", "OnConfig", "OnConfigureDeps", "OnInstall", "OnPackage", "OnRequire", "RecipeDir", "ScriptModuleDir", "ScriptModulePackage", "SelectVersion", "SelectVersionMulti", "SetDescription", "SetGit", "SetHomepage", "SetLicense", "SetName", "SetPatches", "SetRepo", "SetScriptDir", "SetSubmodules", "SetVersions", "Submodules", "Versions"},
 	"PackageMeta":        {"FullName"},
 	"Platform":           {"OSOrHost"},
 	"RequireContext":     {"Add", "AddInfos", "AddRequires", "Bool", "BoolStr", "Get", "GetRequires", "If", "Int", "MergeGlobals", "Option", "Reset", "ResetRequires", "RunFuncs", "Select", "SetCfgVals", "SetOptions", "String", "When", "WhenAny", "WhenNot"},

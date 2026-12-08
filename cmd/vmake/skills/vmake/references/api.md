@@ -66,8 +66,6 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `AddPatches` | `(paths ...string)` | Git patches to apply |
 | `SetPatches` | `(paths ...string)` | Set git patches |
 | `SetScriptDir` | `(dir string)` | Build script directory |
-| `SetChipProfile` | `(profile ChipProfile) *Package` | Declare the chip name, preferred toolchain, and target defaults |
-| `IsHostPackage` | `() bool` | Whether this package declared `ctx.SetHostPackage(true)` in `OnConfig` |
 | `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `OnRequire` and all later phases, including declaration) |
 | `ScriptModulePackage` | `(modulePath, relPkg string) string` | Canonical package ID for `relPkg` inside a mounted script module's container (`"//<rel>"` locally or `"<container>/<rel>"` externally) |
 
@@ -201,7 +199,6 @@ own build tree and publish the staged archive through the getter.
 | `License()` | `string` | License identifier |
 | `Versions()` | `map[string]string` | Version to ref mapping |
 | `GetVersions()` | `[]string` | Available version list (unsorted) |
-| `ChipProfile()` | `(ChipProfile, bool)` | Declared chip profile |
 | `GetRef` | `(version string) string` | Git ref for a version |
 | `SelectVersion` | `(constraint string) (string, error)` | Best version match |
 | `SelectVersionMulti` | `(constraints []string) (string, error)` | Best version matching multiple constraints |

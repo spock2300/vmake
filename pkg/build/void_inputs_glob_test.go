@@ -14,17 +14,18 @@ import (
 func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 	runVoid := func(t *testing.T, srcDir, buildDir string, target *api.Target) error {
 		t.Helper()
-		graph, err := NewBuildGraph(makeTargets("//p", target), map[string]PkgBuildMeta{"//p": {Container: "//"}})
+		graph, err := NewBuildGraph(makeTargets("//p", target), map[string]PkgBuildMeta{"//p": {Container: "//", Host: true}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		dirs := map[string]*api.PkgDirs{"//p": {SourceDir: srcDir, BuildDir: buildDir}}
 		pkg := api.NewPackage().SetName("//p")
-		api.NewConfigContextWithPackage("//p", pkg).SetHostPackage(true)
 		tc := &toolchain.Toolchain{Name: "host"}
 		env := testBuildEnv(dirs, map[string]*api.Package{"//p": pkg}, map[string]*toolchain.Toolchain{"//p": tc}, NewSession(nil), srcDir)
-		env.PackageSrcDirs = map[string]string{"//p": srcDir}
-		env.PackagePlatforms = map[string]api.Platform{"//p": {OS: runtime.GOOS}}
+		spec := env.Packages["//p"]
+		spec.SrcCodeDir = srcDir
+		spec.Platform = api.Platform{OS: runtime.GOOS}
+		env.Packages["//p"] = spec
 		job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 		_, err = job.Run()
 		return err

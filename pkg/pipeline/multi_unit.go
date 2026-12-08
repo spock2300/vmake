@@ -15,6 +15,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -82,6 +83,13 @@ type EphemeralOverride struct {
 	Raw  string
 }
 
+type OverrideError struct {
+	Err error
+}
+
+func (e *OverrideError) Error() string { return e.Err.Error() }
+func (e *OverrideError) Unwrap() error { return e.Err }
+
 func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan, error) {
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
 		return nil, fmt.Errorf("project dependency graph is not initialized")
@@ -105,7 +113,7 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 	}
 
 	if !resolved.MultiUnit && len(opts.Units) > 0 {
-		return nil, fmt.Errorf("--unit is only valid for multi-unit configurations")
+		return nil, ErrUnitFilterSingleUnit
 	}
 	for _, uName := range opts.Units {
 		if _, ok := resolved.UnitMap[uName]; !ok {
@@ -134,56 +142,36 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 		UnitDeps:  make(map[string][]string),
 	}
 
-	for _, uSpec := range resolved.Units {
-		unitCtx := newUnitRuntimeContext(ctx, uSpec)
-		if err := Configure(unitCtx); err != nil {
-			return nil, plan.unitError(uSpec.Name, err)
-		}
-		plan.Units[uSpec.Name] = &BuildUnitState{
-			Name:    uSpec.Name,
-			Install: uSpec.Install,
-			Roots:   append([]string(nil), uSpec.Roots...),
-			Spec:    uSpec,
-			Ctx:     unitCtx,
-		}
+	evaluated, err := ctx.Workspace().Evaluate(EvaluateOptions{
+		Resolved:  resolved,
+		Overrides: opts.Overrides,
+		LogFilter: !plan.MultiUnit,
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	if len(opts.Overrides) > 0 {
-		if err := applyMultiUnitOverrides(plan, opts.Overrides); err != nil {
-			return nil, err
-		}
-		for _, uName := range resolved.UnitOrder {
-			if err := Configure(plan.Units[uName].Ctx); err != nil {
-				return nil, plan.unitError(uName, err)
-			}
-		}
-	}
-
-	for _, uName := range resolved.UnitOrder {
-		u := plan.Units[uName]
-		pre, err := prepareBuild(u.Ctx, preludeOptions{
-			filterDeps:    true,
-			freezeDeps:    true,
-			logFilter:     !plan.MultiUnit,
-			resolveChip:   true,
-			resolveConfig: true,
-		})
-		if err != nil {
-			return nil, plan.unitError(uName, err)
-		}
-		u.Prelude = pre
-		u.RC = &runContext{
-			ctx:             u.Ctx,
-			opts:            opts,
-			cfg:             pre.cfg,
-			session:         plan.Session,
-			budget:          plan.Budget,
-			globalFlags:     pre.effectiveFlags,
-			globalFlagsHash: pre.globalFlagsHash,
-		}
-		u.Conf = &configStage{
-			needed:        pre.needed,
-			allPkgOptions: collectAllPkgOptions(u.Ctx, pre.needed),
+	for _, ev := range evaluated {
+		plan.Units[ev.Name] = &BuildUnitState{
+			Name:    ev.Name,
+			Install: ev.Install,
+			Roots:   append([]string(nil), ev.Roots...),
+			Spec:    ev.Spec,
+			Ctx:     ev.Ctx,
+			Prelude: ev.Prelude,
+			RC: &runContext{
+				ctx:             ev.Ctx,
+				opts:            opts,
+				cfg:             ev.Prelude.cfg,
+				session:         plan.Session,
+				budget:          plan.Budget,
+				globalFlags:     ev.Prelude.effectiveFlags,
+				globalFlagsHash: ev.Prelude.globalFlagsHash,
+			},
+			Conf: &configStage{
+				needed:        ev.Prelude.needed,
+				allPkgOptions: collectAllPkgOptions(ev.Ctx, ev.Prelude.needed),
+			},
 		}
 	}
 
@@ -191,16 +179,13 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 }
 
 func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *RuntimeContext {
-	unitResolver := root.Resolver.CloneForUnit()
-	unitGraph := unitResolver.Graph()
-	if len(uSpec.Roots) > 0 {
-		unitGraph.Roots = append([]string(nil), uSpec.Roots...)
-	}
+	ws := root.Workspace()
 	cfg := uSpec.Config.Clone()
 	if cfg == nil {
 		cfg = &config.ConfigFile{Version: config.ConfigVersion, Entries: make(map[string]*config.EntryConfig)}
 	}
-	return &RuntimeContext{
+	unitCtx := &RuntimeContext{
+		ws:                ws,
 		Context:           root.Context,
 		Locks:             root.Locks,
 		WorkDir:           root.WorkDir,
@@ -208,8 +193,9 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		ConfigDigest:      root.ConfigDigest,
 		Config:            cfg,
 		ResolvedConfig:    nil,
-		Resolver:          unitResolver,
-		DepGraph:          unitGraph,
+		Resolver:          root.Resolver,
+		DepGraph:          root.DepGraph,
+		unitRoots:         append([]string(nil), uSpec.Roots...),
 		Lock:              root.Lock,
 		LockPath:          root.LockPath,
 		LockPolicy:        root.LockPolicy,
@@ -219,52 +205,10 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		TrustChecker:      root.TrustChecker,
 		ToolchainOverride: root.ToolchainOverride,
 	}
-}
-
-func applyMultiUnitOverrides(plan *MultiUnitPlan, overrides []EphemeralOverride) error {
-	for _, o := range overrides {
-		if o.Unit != "" {
-			if !plan.MultiUnit {
-				return fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", o.Unit)
-			}
-			u := plan.Units[o.Unit]
-			if u == nil {
-				return fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(plan.Resolved.UnitOrder, ", "))
-			}
-			if _, err := MutateConfig(u.Ctx, ConfigMutation{
-				Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}},
-			}); err != nil {
-				return fmt.Errorf("unit %q: %w", o.Unit, err)
-			}
-			continue
-		}
-		matched := 0
-		var lastErr error
-		for _, uName := range plan.Resolved.UnitOrder {
-			u := plan.Units[uName]
-			if _, _, err := ResolveSetPackageOption(u.Ctx, o.Pkg, o.Opt); err != nil {
-				lastErr = err
-				continue
-			}
-			if _, err := MutateConfig(u.Ctx, ConfigMutation{
-				Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}},
-			}); err != nil {
-				return fmt.Errorf("unit %q: %w", uName, err)
-			}
-			matched++
-		}
-		if matched == 0 {
-			if lastErr != nil {
-				return lastErr
-			}
-			key := o.Opt
-			if o.Pkg != "" {
-				key = o.Pkg + ":" + o.Opt
-			}
-			return fmt.Errorf("option %q not found in any active build unit", key)
-		}
+	if ws.staticCollected {
+		bindWorkspaceStaticFields(unitCtx, ws)
 	}
-	return nil
+	return unitCtx
 }
 
 func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error) {
@@ -278,7 +222,7 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	}
 
 	if len(opts.Units) > 0 {
-		closure, err := plan.computeUnitClosure(opts.Units)
+		closure, err := plan.newDeclarator(declaratorOptions{}).computeClosure(opts.Units)
 		if err != nil {
 			return nil, err
 		}
@@ -294,21 +238,6 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	}
 
 	return plan.executeActiveUnits()
-}
-
-type declaredUnit struct {
-	targets  map[string]map[string]*api.Target
-	pkgMeta  map[string]build.PkgBuildMeta
-	depUnits []string
-	errs     []error
-}
-
-type unitDeclCache struct {
-	plan             *MultiUnitPlan
-	collectAllErrors bool
-	state            map[string]uint8
-	stack            []string
-	units            map[string]*declaredUnit
 }
 
 type resolvedCrossUnitTarget struct {
@@ -368,246 +297,6 @@ func (p *MultiUnitPlan) resolveCrossUnitTarget(req crossUnitTargetLookup) (resol
 		return resolvedCrossUnitTarget{}, fmt.Errorf("target %q not found in package %q of build unit %q", parsed.Target, parsed.Pkg, parsed.Unit)
 	}
 	return resolvedCrossUnitTarget{parsed: parsed, targetUnit: targetUnit, target: upTarget}, nil
-}
-
-func (p *MultiUnitPlan) newUnitDeclCache(collectAllErrors bool) *unitDeclCache {
-	return &unitDeclCache{
-		plan:             p,
-		collectAllErrors: collectAllErrors,
-		state:            make(map[string]uint8, len(p.Units)),
-		units:            make(map[string]*declaredUnit, len(p.Units)),
-	}
-}
-
-func (c *unitDeclCache) ensureUnit(unitName string) (*declaredUnit, error) {
-	if c.state[unitName] == 2 {
-		return c.units[unitName], nil
-	}
-	if c.state[unitName] == 1 {
-		cycle := append(append([]string(nil), c.stack...), unitName)
-		return nil, fmt.Errorf("circular build unit dependency detected: %s", strings.Join(cycle, " -> "))
-	}
-	u := c.plan.Units[unitName]
-	if u == nil {
-		return nil, fmt.Errorf("unknown build unit %q", unitName)
-	}
-	c.state[unitName] = 1
-	c.stack = append(c.stack, unitName)
-	defer func() {
-		c.stack = c.stack[:len(c.stack)-1]
-	}()
-	decl := c.declareUnit(u)
-	c.units[unitName] = decl
-	c.state[unitName] = 2
-	return decl, nil
-}
-
-func (p *MultiUnitPlan) declareAllUnits(units []string, collectAllErrors bool) (*unitDeclCache, error) {
-	cache := p.newUnitDeclCache(collectAllErrors)
-	sorted := append([]string(nil), units...)
-	sort.Strings(sorted)
-	for _, uName := range sorted {
-		if _, err := cache.ensureUnit(uName); err != nil {
-			return cache, err
-		}
-	}
-	return cache, nil
-}
-
-func (p *MultiUnitPlan) declareUnitTargets(u *BuildUnitState, collectAllErrors bool) (targets map[string]map[string]*api.Target, pkgMeta map[string]build.PkgBuildMeta, depUnits []string, errs []error) {
-	cache := p.newUnitDeclCache(collectAllErrors)
-	decl, err := cache.ensureUnit(u.Name)
-	if err != nil {
-		return nil, nil, nil, []error{err}
-	}
-	return decl.targets, decl.pkgMeta, decl.depUnits, decl.errs
-}
-
-func (c *unitDeclCache) loadUnitTargets(unitName string) (map[string]map[string]*api.Target, error) {
-	upDecl, err := c.ensureUnit(unitName)
-	if err != nil {
-		return nil, err
-	}
-	if upDecl == nil {
-		return nil, nil
-	}
-	return upDecl.targets, nil
-}
-
-func (c *unitDeclCache) declareUnit(u *BuildUnitState) *declaredUnit {
-	pkgDirs := packageSourceDirs(u.Ctx)
-	targets := make(map[string]map[string]*api.Target)
-	pkgMeta := make(map[string]build.PkgBuildMeta)
-	var depUnits []string
-	var errs []error
-	recordDepUnit := func(unitName string) {
-		if !slices.Contains(depUnits, unitName) {
-			depUnits = append(depUnits, unitName)
-		}
-	}
-	crossUnitOut := c.crossUnitOutputResolverFor(u, recordDepUnit)
-	crossUnitMeta := c.crossUnitMetaResolverFor(u, recordDepUnit)
-	for _, pkgName := range u.Ctx.Resolver.GetOrder() {
-		if !u.Conf.needed[pkgName] {
-			continue
-		}
-		node := u.Ctx.DepGraph.Packages[pkgName]
-		if node == nil || node.Pkg == nil {
-			continue
-		}
-		visPath := u.Ctx.Resolver.VisibilityPath(pkgName)
-		present := IsPackageSourcePresent(u.Ctx, pkgName, node)
-		pkgMeta[pkgName] = pkgBuildMetaFor(u.Ctx, node, visPath, !present)
-		if !present {
-			continue
-		}
-		dirs := pkgDirs[pkgName]
-		if dirs == nil {
-			dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(u.Ctx, pkgName, node)}
-		}
-		var buildCtx *api.BuildContext
-		var err error
-		func() {
-			defer scriptcall.Recover(&err)
-			buildCtx, err = ActivatePackage(u.Ctx, pkgName, *dirs, u.Prelude.cfg.Tc, u.Prelude.cfg.GlobalValues, ActivationOptions{
-				Configure: func(bc *api.BuildContext) {
-					api.BindSetConfigLookup(&bc.ConfigAccessor, newConfigLookup(u.Ctx, pkgName, u.Prelude.cfg.GlobalValues, nil))
-					api.BindSetDepOutputFunc(bc, func(string) string { return "" })
-					api.BindSetDepBuildDirFunc(bc, func(string) string { return "" })
-					api.BindSetDepSrcDirFunc(bc, func(string) string { return "" })
-					api.BindSetDepPackageDirFunc(bc, func(depRef string) string {
-						validateDirectDepPackageRef(u.Ctx, pkgName, depRef)
-						return ""
-					})
-					api.BindTargetOutputResolver(bc, func(ref, outName string) (string, error) {
-						if strings.HasPrefix(ref, "@") {
-							return crossUnitOut(pkgName, api.BindActiveUseTargetOutputTarget(bc), ref, outName)
-						}
-						return resolveDeclaredTargetOutput(u.Ctx, pkgName, bc, targets, ref, outName)
-					})
-					api.BindTargetMetaResolver(bc, func(ref, key string) (any, bool, error) {
-						if strings.HasPrefix(ref, "@") {
-							return crossUnitMeta(pkgName, ref, key)
-						}
-						return resolveDeclaredTargetMeta(u.Ctx, pkgName, bc, targets, ref, key)
-					})
-				},
-			})
-		}()
-		if err != nil {
-			wrapped := fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
-			if !c.collectAllErrors {
-				return &declaredUnit{targets: targets, pkgMeta: pkgMeta, depUnits: depUnits, errs: []error{wrapped}}
-			}
-			errs = append(errs, wrapped)
-			continue
-		}
-		if buildCtx != nil {
-			pkgTargets := make(map[string]*api.Target)
-			for tName, t := range buildCtx.GetTargets() {
-				pkgTargets[tName] = api.SnapshotTarget(t)
-			}
-			targets[pkgName] = pkgTargets
-		}
-	}
-	sort.Strings(depUnits)
-	return &declaredUnit{targets: targets, pkgMeta: pkgMeta, depUnits: depUnits, errs: errs}
-}
-
-func (c *unitDeclCache) crossUnitOutputResolverFor(u *BuildUnitState, onDepUnit func(string)) func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error) {
-	return func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error) {
-		res, err := c.plan.resolveCrossUnitTarget(crossUnitTargetLookup{
-			callerCtx:    u.Ctx,
-			callerUnit:   u.Name,
-			callerPkg:    callerPkg,
-			callerTarget: callerTarget,
-			rawRef:       ref,
-			loadTargets:  c.loadUnitTargets,
-		})
-		if err != nil {
-			return "", err
-		}
-		if res.target != nil {
-			if err := validateTargetOutputSelection(res.target, outName); err != nil {
-				return "", err
-			}
-		}
-		if onDepUnit != nil {
-			onDepUnit(res.parsed.Unit)
-		}
-		return formatCrossUnitTargetOutputToken(res.parsed.Unit, res.parsed.Pkg, res.parsed.Target, outName), nil
-	}
-}
-
-func (c *unitDeclCache) crossUnitMetaResolverFor(u *BuildUnitState, onDepUnit func(string)) func(callerPkg, ref, key string) (any, bool, error) {
-	return func(callerPkg, ref, key string) (any, bool, error) {
-		res, err := c.plan.resolveCrossUnitTarget(crossUnitTargetLookup{
-			callerCtx:     u.Ctx,
-			callerUnit:    u.Name,
-			callerPkg:     callerPkg,
-			rawRef:        ref,
-			requireTarget: true,
-			loadTargets:   c.loadUnitTargets,
-		})
-		if err != nil {
-			return nil, false, err
-		}
-		if onDepUnit != nil {
-			onDepUnit(res.parsed.Unit)
-		}
-		val, ok := res.target.Meta()[key]
-		return val, ok, nil
-	}
-}
-
-func (p *MultiUnitPlan) computeUnitClosure(selected []string) ([]string, error) {
-	visited := make(map[string]bool)
-	visiting := make(map[string]bool)
-	var stack []string
-	var order []string
-
-	var visit func(unitName string) error
-	visit = func(unitName string) error {
-		if visited[unitName] {
-			return nil
-		}
-		if visiting[unitName] {
-			cycle := append(append([]string(nil), stack...), unitName)
-			return fmt.Errorf("circular build unit dependency detected: %s", strings.Join(cycle, " -> "))
-		}
-		u := p.Units[unitName]
-		if u == nil {
-			return fmt.Errorf("unknown build unit %q", unitName)
-		}
-		visiting[unitName] = true
-		stack = append(stack, unitName)
-		defer func() {
-			delete(visiting, unitName)
-			stack = stack[:len(stack)-1]
-		}()
-
-		_, _, refs, errs := p.declareUnitTargets(u, false)
-		if len(errs) > 0 {
-			return errs[0]
-		}
-		for _, depUnit := range refs {
-			if err := visit(depUnit); err != nil {
-				return err
-			}
-		}
-		visited[unitName] = true
-		order = append(order, unitName)
-		return nil
-	}
-
-	sortedSelected := append([]string(nil), selected...)
-	sort.Strings(sortedSelected)
-	for _, uName := range sortedSelected {
-		if err := visit(uName); err != nil {
-			return nil, err
-		}
-	}
-	return order, nil
 }
 
 func (p *MultiUnitPlan) prepareSharedSources() error {
@@ -758,7 +447,7 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 				if kconfigs[0] != nil {
 					kcTarget = filepath.Clean(filepath.Join(kconfigs[0].SrcDir(), kconfigs[0].ConfigPath()))
 					if kcContent == "" {
-						if txt, ok := api.BindKConfigReadFile(kconfigs[0]); ok {
+						if txt, ok := kconfig.ReadFile(kconfigs[0], ""); ok {
 							kcContent = txt
 						}
 					}
@@ -810,7 +499,7 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 		}
 		if state[unitName] == 1 {
 			cycle := append(append([]string(nil), stack...), unitName)
-			return fmt.Errorf("circular build unit dependency detected: %s", strings.Join(cycle, " -> "))
+			return fmt.Errorf("%w: %s", errCircularUnitDependency, strings.Join(cycle, " -> "))
 		}
 		u := p.Units[unitName]
 		if u == nil {
@@ -914,13 +603,8 @@ func (p *MultiUnitPlan) resolveCrossUnitOutput(
 	if pd == nil {
 		return "", fmt.Errorf("build directories not available for package %q in unit %q", res.parsed.Pkg, res.parsed.Unit)
 	}
-	platform := res.targetUnit.RC.cfg.Platform
-	if bctx := res.targetUnit.Decl.buildCtxs[res.parsed.Pkg]; bctx != nil && bctx.TargetOS() != "" {
-		platform.OS = bctx.TargetOS()
-	} else if layout := res.targetUnit.Source.layouts[res.parsed.Pkg]; layout != nil && layout.Platform.OS != "" {
-		platform.OS = layout.Platform.OS
-	}
-	outPath, err := build.ResolveTargetOutputPath(res.target, outName, pd.SourceDir, pd.BuildDir, platform.OSOrHost())
+	targetOS := targetOSForPackage(res.targetUnit.RC.cfg.Platform, res.targetUnit.Decl.buildCtxs[res.parsed.Pkg], res.targetUnit.Source.layouts[res.parsed.Pkg])
+	outPath, err := build.ResolveTargetOutputPath(res.target, outName, pd.SourceDir, pd.BuildDir, targetOS)
 	if err != nil {
 		return "", err
 	}
@@ -1093,7 +777,7 @@ func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 		sort.Strings(ready)
 	}
 	if len(order) != len(units) {
-		return nil, fmt.Errorf("circular build unit dependency detected")
+		return nil, errCircularUnitDependency
 	}
 	return order, nil
 }

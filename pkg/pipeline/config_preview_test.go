@@ -47,7 +47,7 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := runConfigPhase(s.ctx); err != nil {
+	if err := Configure(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -86,9 +86,6 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 		t.Fatalf("expected //usb-stack:cdc=true derived by //app, got val=%v owner=%q", p1.DerivedOptions["//usb-stack"]["cdc"], p1.DerivedOwners["//usb-stack"]["cdc"])
 	}
 
-	if s.ctx.DepGraph.IsFrozen() {
-		t.Fatal("preview must not freeze DepGraph")
-	}
 	if !containsString(app.Deps, "//usb-stack") {
 		t.Fatalf("eager app.Deps was mutated: %v", app.Deps)
 	}
@@ -228,16 +225,16 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	if wb == nil || !wb.MultiUnit {
 		t.Fatalf("expected multi-unit workbench, got %+v", wb)
 	}
-	byName := make(map[string]*config.WorkbenchUnit, len(wb.Units))
-	for _, u := range wb.Units {
-		byName[u.Name] = u
+	byName := make(map[string]*config.WorkbenchScope, len(wb.Scopes))
+	for i := range wb.Scopes {
+		byName[wb.Scopes[i].Name] = &wb.Scopes[i]
 	}
 
 	appUnit := byName["app"]
-	if appUnit == nil || appUnit.Workbench == nil {
-		t.Fatalf("missing app unit workbench")
+	if appUnit == nil {
+		t.Fatalf("missing app unit scope")
 	}
-	initPrev := appUnit.Workbench.InitialPreview
+	initPrev := appUnit.InitialPreview
 	if !initPrev.ActivePackages["//board/k137"] || initPrev.ActivePackages["//board/evb"] {
 		t.Fatalf("app initial preview boards = %v, want //board/k137 active and //board/evb inactive", initPrev.ActivePackages)
 	}
@@ -248,11 +245,10 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatalf("app initial derived //demos/lvgl:fps = %v, want 60", initPrev.DerivedOptions["//demos/lvgl"]["fps"])
 	}
 
-	draft := appUnit.Workbench.BaseConfig.Clone()
-	config.SetEntry(draft, "//app", &config.EntryConfig{
-		Options: map[string]any{"board": "evb", "demo": false},
-	})
-	updatedPrev, ok := appUnit.Workbench.Preview(draft)
+	sess := config.NewSessionFromWorkbench(wb)
+	sess.Scope("app").Set("//app", "board", "evb")
+	sess.Scope("app").Set("//app", "demo", false)
+	updatedPrev, ok := sess.Scope("app").RefreshPreview()
 	if !ok {
 		t.Fatal("app preview failed")
 	}
@@ -261,7 +257,7 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	}
 
 	bootUnit := byName["boot"]
-	if bootUnit == nil || !bootUnit.Workbench.InitialPreview.ActivePackages["//board/k137"] {
+	if bootUnit == nil || !bootUnit.InitialPreview.ActivePackages["//board/k137"] {
 		t.Fatalf("boot preview polluted or missing //board/k137: %+v", bootUnit)
 	}
 
@@ -386,30 +382,30 @@ func TestNewConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *testi
 	if wb == nil || !wb.MultiUnit {
 		t.Fatalf("expected multi-unit workbench, got %+v", wb)
 	}
-	byName := make(map[string]*config.WorkbenchUnit, len(wb.Units))
-	for _, u := range wb.Units {
-		byName[u.Name] = u
+	byName := make(map[string]*config.WorkbenchScope, len(wb.Scopes))
+	for i := range wb.Scopes {
+		byName[wb.Scopes[i].Name] = &wb.Scopes[i]
 	}
 
-	appWb := byName["app"].Workbench
-	if appWb.CurrentToolchain != "arm-none-eabi" {
-		t.Fatalf("app CurrentToolchain = %q, want arm-none-eabi", appWb.CurrentToolchain)
+	appSc := byName["app"]
+	if appSc.CurrentToolchain != "arm-none-eabi" {
+		t.Fatalf("app CurrentToolchain = %q, want arm-none-eabi", appSc.CurrentToolchain)
 	}
-	if !appWb.InitialPreview.ActiveChip.Known || appWb.InitialPreview.ActiveChip.Profile.Name != "py32f539" || appWb.InitialPreview.ActiveChip.Owner != "//chip/py32f539" || appWb.InitialPreview.ActiveChip.Conflict != "" {
-		t.Fatalf("app InitialPreview.ActiveChip = %+v", appWb.InitialPreview.ActiveChip)
-	}
-
-	fwWb := byName["firmware"].Workbench
-	if fwWb.CurrentToolchain != "host" {
-		t.Fatalf("firmware CurrentToolchain = %q, want host", fwWb.CurrentToolchain)
-	}
-	if !fwWb.InitialPreview.ActiveChip.Known || fwWb.InitialPreview.ActiveChip.Profile.Name != "" || fwWb.InitialPreview.ActiveChip.Conflict != "" {
-		t.Fatalf("firmware InitialPreview.ActiveChip = %+v, want known empty", fwWb.InitialPreview.ActiveChip)
+	if !appSc.InitialPreview.ActiveChip.Known || appSc.InitialPreview.ActiveChip.Profile.Name != "py32f539" || appSc.InitialPreview.ActiveChip.Owner != "//chip/py32f539" || appSc.InitialPreview.ActiveChip.Conflict != "" {
+		t.Fatalf("app InitialPreview.ActiveChip = %+v", appSc.InitialPreview.ActiveChip)
 	}
 
-	rvDraft := appWb.BaseConfig.Clone()
-	config.SetEntry(rvDraft, "//app", &config.EntryConfig{Options: map[string]any{"board": "rv"}})
-	rvPrev, ok := appWb.Preview(rvDraft)
+	fwSc := byName["firmware"]
+	if fwSc.CurrentToolchain != "host" {
+		t.Fatalf("firmware CurrentToolchain = %q, want host", fwSc.CurrentToolchain)
+	}
+	if !fwSc.InitialPreview.ActiveChip.Known || fwSc.InitialPreview.ActiveChip.Profile.Name != "" || fwSc.InitialPreview.ActiveChip.Conflict != "" {
+		t.Fatalf("firmware InitialPreview.ActiveChip = %+v, want known empty", fwSc.InitialPreview.ActiveChip)
+	}
+
+	sess := config.NewSessionFromWorkbench(wb)
+	sess.Scope("app").Set("//app", "board", "rv")
+	rvPrev, ok := sess.Scope("app").RefreshPreview()
 	if !ok {
 		t.Fatal("rv preview failed")
 	}
@@ -417,9 +413,8 @@ func TestNewConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *testi
 		t.Fatalf("rv ActiveChip = %+v", rvPrev.ActiveChip)
 	}
 
-	conflictDraft := appWb.BaseConfig.Clone()
-	config.SetEntry(conflictDraft, "//app", &config.EntryConfig{Options: map[string]any{"board": "conflict"}})
-	conflictPrev, ok := appWb.Preview(conflictDraft)
+	sess.Scope("app").Set("//app", "board", "conflict")
+	conflictPrev, ok := sess.Scope("app").RefreshPreview()
 	if !ok {
 		t.Fatal("conflict preview failed")
 	}

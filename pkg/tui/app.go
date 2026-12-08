@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"maps"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,44 +13,19 @@ import (
 	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
 type ConfigResult struct {
-	Saved          bool
-	Description    string
-	Values         map[string]map[string]any
-	Toolchain      string
-	GlobalValues   map[string]any
-	DerivedGlobals map[string]bool
-	MenuconfigRan  map[string]bool
-	PresetValues   map[string]string
-	KConfigText    map[string]string
-	Editor         *config.Editor
-
-	multiUnit   bool
-	resolvedCfg *config.ResolvedProjectConfig
-	workDir     string
-	scopes      []*scopeEntry
+	Saved   bool
+	Session *config.ConfigSession
 }
 
-func (r *ConfigResult) Commit(base *config.ConfigFile, kconfigs map[string][]*api.KConfigEntry, readKConfig func(pkg string, entry *api.KConfigEntry) (string, error)) (*config.ConfigFile, error) {
-	if r == nil {
-		return base.Clone(), nil
+func (r *ConfigResult) Commit(readKConfig func(pkg string, entry *api.KConfigEntry) (string, error)) (*config.ConfigFile, error) {
+	if r == nil || r.Session == nil {
+		return nil, nil
 	}
-	if r.multiUnit {
-		return commitMultiUnitLeaf(base, r.resolvedCfg, r.scopes)
-	}
-	return config.CommitSnapshot(base, config.CommitSnapshotInput{
-		Description:    r.Description,
-		Values:         r.Values,
-		Toolchain:      r.Toolchain,
-		GlobalValues:   r.GlobalValues,
-		DerivedGlobals: r.DerivedGlobals,
-		MenuconfigRan:  r.MenuconfigRan,
-		PresetValues:   r.PresetValues,
-		KConfigText:    r.KConfigText,
-		KConfigs:       kconfigs,
-	}, readKConfig)
+	return r.Session.Commit(readKConfig)
 }
 
 func Run(in Input) (*ConfigResult, error) {
@@ -64,22 +38,9 @@ func Run(in Input) (*ConfigResult, error) {
 }
 
 func (m *Model) result() *ConfigResult {
-	ed := m.ed()
 	return &ConfigResult{
-		Saved:          m.saved,
-		Description:    ed.Desc,
-		Values:         m.sparseValues(),
-		Toolchain:      ed.SelectedToolchain(),
-		GlobalValues:   m.sparseGlobalValues(),
-		DerivedGlobals: ed.DerivedGlobalsMap(),
-		MenuconfigRan:  ed.MenuconfigRan,
-		PresetValues:   ed.PresetValues,
-		KConfigText:    maps.Clone(m.kconfigTexts),
-		Editor:         ed,
-		multiUnit:      m.multiUnit,
-		resolvedCfg:    m.resolvedCfg,
-		workDir:        m.workDir,
-		scopes:         m.snapshotScopes(),
+		Saved:   m.saved,
+		Session: m.sess(),
 	}
 }
 
@@ -98,7 +59,7 @@ type menuconfigDone struct {
 
 type makeResolver func() (string, error)
 
-func ensureConfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
+func ensureConfigCmdWithPreset(pkgName, preset string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
 	return func() tea.Msg {
 		if len(entries) == 0 {
 			return menuconfigDone{pkgName: pkgName}
@@ -108,7 +69,7 @@ func ensureConfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string
 		if srcDir == "" {
 			srcDir = workDir
 		}
-		_, err := api.BindEnsureKConfigPreset(e, srcDir, false, func(dir string, extraEnv map[string]string, args ...string) error {
+		_, err := kconfig.EnsurePreset(e, preset, srcDir, false, func(dir string, extraEnv map[string]string, args ...string) error {
 			makeTool, err := resolveMake()
 			if err != nil {
 				return fmt.Errorf("generate preset %s: %w", strings.Join(args, " "), err)
@@ -119,6 +80,10 @@ func ensureConfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string
 		})
 		return menuconfigDone{pkgName: pkgName, ensured: true, err: err}
 	}
+}
+
+func ensureConfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
+	return ensureConfigCmdWithPreset(pkgName, "", entries, workDir, resolveMake)
 }
 
 func runMenuconfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
@@ -236,19 +201,19 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	switch msg.String() {
 	case "<":
-		if m.multiUnit {
-			m.SwitchScope(m.activeScope - 1)
+		if m.isMultiUnit() {
+			m.SwitchScope(m.sess().ActiveIndex() - 1)
 			return m, nil
 		}
 	case ">":
-		if m.multiUnit {
-			m.SwitchScope(m.activeScope + 1)
+		if m.isMultiUnit() {
+			m.SwitchScope(m.sess().ActiveIndex() + 1)
 			return m, nil
 		}
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		if m.multiUnit {
+		if m.isMultiUnit() {
 			idx := int(msg.String()[0] - '1')
-			if idx >= 0 && idx < len(m.scopes) {
+			if idx >= 0 && idx < len(m.sess().Scopes()) {
 				m.SwitchScope(idx)
 				return m, nil
 			}
@@ -432,7 +397,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.startDescriptionEdit()
 		return m, nil
 	}
-	if mouseLeftPress(msg) && m.multiUnit {
+	if mouseLeftPress(msg) && m.isMultiUnit() {
 		for _, tab := range s.scopeTabs {
 			if tab.rect.contains(mx, my) {
 				m.SwitchScope(tab.idx)
@@ -730,7 +695,7 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.menuconfigErr = nil
 		m.runningMenuconfig = true
 		m.saved = false
-		return m, ensureConfigCmd(m.selectedPkg, entries, m.workDir, m.resolveMake())
+		return m, ensureConfigCmdWithPreset(m.selectedPkg, m.ed().CurrentPreset(m.selectedPkg), entries, m.workDir, m.resolveMake())
 	}
 
 	if msg.String() == "enter" && m.optCursor < len(visible) {
@@ -936,7 +901,7 @@ func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) startDescriptionEdit() {
 	m.descEditing = true
-	m.descInput = sanitizeDescription(m.ed().Desc)
+	m.descInput = sanitizeDescription(m.sess().Description())
 	m.descCursor = len(m.descInput)
 }
 
@@ -950,7 +915,8 @@ func (m *Model) handleDescEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.descEditing = false
 		// 编辑框是单行、显示时折行；没改内容就不要用折行版本覆盖原文（原文可以含换行）。
 		// 非法原文（例如旧版本写下的超长文本）仍要借这次编辑归一化。
-		if _, err := config.ValidateDescription(m.ed().Desc); err != nil || m.descInput != sanitizeDescription(m.ed().Desc) {
+		desc := m.sess().Description()
+		if _, err := config.ValidateDescription(desc); err != nil || m.descInput != sanitizeDescription(desc) {
 			m.setDescription(m.descInput)
 		}
 		return m, nil
@@ -1039,15 +1005,7 @@ func (m *Model) setDescription(text string) {
 	if err != nil {
 		return
 	}
-	if m.multiUnit {
-		for _, sc := range m.scopes {
-			if sc.editor != nil {
-				sc.editor.SetDescription(text)
-			}
-		}
-		return
-	}
-	m.ed().SetDescription(text)
+	m.sess().SetDescription(text)
 }
 
 func parseIntInput(s string) (int, bool) {
@@ -1101,7 +1059,7 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	topRow := lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", hm.selector)
 	headerContent := topRow
 	var scopeTabs []scopeTabHitbox
-	if m.multiUnit && hm.headerW > 0 {
+	if m.isMultiUnit() && hm.headerW > 0 {
 		baseX := hm.style.GetBorderLeftSize() + hm.style.GetPaddingLeft()
 		baseY := hm.style.GetBorderTopSize() + hm.style.GetPaddingTop() + lipgloss.Height(headerContent)
 		if scopeBar, tabs := m.renderScopeBar(hm.headerW, baseX, baseY); scopeBar != "" {
@@ -1151,8 +1109,8 @@ func (m *Model) renderDescriptionRow(contentWidth int) string {
 	switch {
 	case m.descEditing:
 		value = inputStyle.Render(truncateDisplay(renderEditField(m.descInput, m.descCursor), valueWidth))
-	case m.ed().Desc != "":
-		value = optionDescStyle.Render(truncateDisplay(sanitizeDescription(m.ed().Desc), valueWidth))
+	case m.sess().Description() != "":
+		value = optionDescStyle.Render(truncateDisplay(sanitizeDescription(m.sess().Description()), valueWidth))
 	default:
 		value = optionDescStyle.Render(truncateDisplay(m.text(textDescriptionNotSet), valueWidth))
 	}
@@ -1272,7 +1230,7 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 	} else {
 		var tagPlainParts []string
 		var tagRenderedParts []string
-		if m.multiUnit {
+		if m.isMultiUnit() {
 			if provPlain := m.optionProvenanceBadge(m.selectedPkg, item.Name); provPlain != "" {
 				tagPlainParts = append(tagPlainParts, provPlain)
 				tagRenderedParts = append(tagRenderedParts, bg(explicitMarkStyle).Render(provPlain))
@@ -1464,7 +1422,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"↑↓", m.text(textNavigate)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},
 			{"/", m.text(textSearch)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
 		}
-		if m.multiUnit {
+		if m.isMultiUnit() {
 			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
 		}
 		if m.projectHasAdvancedOptions() {
@@ -1480,7 +1438,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"↑↓", m.text(textNavigate)}, {"←→", m.text(textCycleValue)}, {"Space/Enter", m.text(textEdit)},
 			{"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"r", m.text(textReset)}, {"R", m.text(textDefault)},
 		}
-		if m.multiUnit {
+		if m.isMultiUnit() {
 			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
 		}
 		if m.projectHasAdvancedOptions() {

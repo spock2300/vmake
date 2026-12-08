@@ -2,8 +2,6 @@ package pipeline
 
 import (
 	"maps"
-	"os"
-	"path/filepath"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -116,48 +114,6 @@ func prepareSourcesForLock(rc *runContext, cfg *configStage) (*sourceStage, erro
 	return src, nil
 }
 
-func prepareSources(rc *runContext, cfg *configStage) (*sourceStage, error) {
-	src, err := prepareSourcesForLock(rc, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if err := src.applyPatchesToNeeded(); err != nil {
-		return nil, err
-	}
-	if src.locked {
-		if err := src.verifyLocked(); err != nil {
-			return nil, err
-		}
-	} else if err := src.writeLockfile(); err != nil {
-		return nil, err
-	}
-	if err := src.restoreKConfigs(); err != nil {
-		return nil, err
-	}
-	if err := clearRemoteInstallDirs(src.layouts); err != nil {
-		return nil, err
-	}
-	if err := os.Remove(filepath.Join(rc.ctx.Paths.ProjectDir, "build", "compile_commands.json")); err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	return src, nil
-}
-
-func declareTargets(rc *runContext, cfg *configStage, src *sourceStage) (*declareStage, error) {
-	decl := &declareStage{
-		rc:           rc,
-		conf:         cfg,
-		source:       src,
-		bindings:     make(map[string]*packageBinding),
-		declarations: make(map[string]uint8),
-	}
-	if err := decl.executeOnBuild(); err != nil {
-		return nil, err
-	}
-	decl.logResults()
-	return decl, nil
-}
-
 func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage) (*planStage, error) {
 	graph, err := build.NewBuildGraph(decl.allTargets, decl.pkgMetaMap)
 	if err != nil {
@@ -170,7 +126,7 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 		vlog.Verbose("  - %s", fullName)
 	}
 
-	env := buildEnvironment(rc, cfg, src, decl)
+	env := buildEnvironment(rc, src, decl)
 	job := &build.BuildJob{
 		Env:          env,
 		Graph:        graph,

@@ -30,9 +30,13 @@ In current VMake:
 ## Decision
 
 1. **Package-level host isolation (`ctx.SetHostPackage(true)`).**
-   - Host execution is a package-level property declared in `OnConfig` (queried
-     via `p.IsHostPackage()`), mutually exclusive with `SetChipProfile`,
-     preserving VMake's one-binding-per-package invariant.
+   - Host execution is a package-level property declared statically in `OnConfig`
+     via `ctx.SetHostPackage(true)` (mutually exclusive with
+     `ctx.SetChipProfile`, and rejected during `OnApply`), preserving VMake's
+     one-binding-per-package invariant and strict `PackageDef` immutability
+     (ADR-0007). Host status is carried strictly in per-workspace/per-unit
+     evaluation data rather than mutating `*api.Package` (`Package.IsHostPackage`
+     and `Package.SetChipProfile`/`ChipProfile` were removed in 2026-12-08).
    - A host package binds to the `host` toolchain by default (overridable only
      to another host-compatible toolchain with no foreign `target_os` or
      `target_triple`), fixes `target_os = runtime.GOOS` and `target_triple = ""`,

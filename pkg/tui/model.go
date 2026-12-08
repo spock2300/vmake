@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"maps"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -49,9 +48,9 @@ func dirGroupPkgName(containerID, rel string) string {
 }
 
 type Model struct {
-	editor *config.Editor
-	tree   []*TreeNode
-	flat   []*TreeNode
+	session *config.ConfigSession
+	tree    []*TreeNode
+	flat    []*TreeNode
 
 	selectedPkg string
 	focusArea   int
@@ -98,14 +97,11 @@ type Model struct {
 	filterActive bool
 	filterInput  string
 
+	packages         []buildscript.Source
 	deps             map[string][]string
 	hostPackages     map[string]bool
 	containers       map[string]config.WorkbenchContainer
 	pkgContainer     map[string]string
-	preview          config.Preview
-	focusActive      bool
-	baseConfig       *config.ConfigFile
-	previewFn        func(cfg *config.ConfigFile) (config.Preview, bool)
 	localPkgOrder    []string
 	localPkgSet      map[string]bool
 	navHistory       []string
@@ -113,13 +109,8 @@ type Model struct {
 	downEdgeIdx      int
 	downEdgeSelected bool
 
-	kconfig      *kconfigState
-	kconfigTexts map[string]string
-
-	multiUnit   bool
-	resolvedCfg *config.ResolvedProjectConfig
-	scopes      []*scopeEntry
-	activeScope int
+	kconfig         *kconfigState
+	kconfigBindings map[string]kconfigBindCache
 }
 
 type overlayKind int
@@ -138,10 +129,13 @@ type Input struct {
 
 func NewModel(in Input) Model {
 	wb := in.Workbench
-	ed := resolveInitialState(wb)
+	if wb == nil {
+		wb = &config.Workbench{}
+	}
+	sess := config.NewSessionFromWorkbench(wb)
 	localOrder, localSet := extractLocalPackages(wb.Packages)
 	m := Model{
-		editor:        ed,
+		session:       sess,
 		treeCursor:    0,
 		optCursor:     0,
 		focusArea:     0,
@@ -149,19 +143,15 @@ func NewModel(in Input) Model {
 		configFile:    wb.ConfigFile,
 		language:      systemLanguage(),
 		optCounts:     computeOptCountsForHost(wb.Options, wb.GlobalOptions, wb.HostPackages),
+		packages:      wb.Packages,
 		deps:          normalizeGraphDeps(wb.Packages, wb.Deps),
 		hostPackages:  wb.HostPackages,
 		containers:    wb.Containers,
 		pkgContainer:  wb.PackageContainer,
-		preview:       wb.InitialPreview,
-		focusActive:   wb.FocusActive,
-		baseConfig:    wb.BaseConfig,
-		previewFn:     wb.Preview,
 		localPkgOrder: localOrder,
 		localPkgSet:   localSet,
-		kconfigTexts:  make(map[string]string),
 	}
-	if m.focusActive {
+	if m.focusActive() {
 		m.tree = m.buildWorkbenchTree()
 	} else {
 		m.tree = buildDepGraph(wb.Packages, wb.Deps)
@@ -171,20 +161,29 @@ func NewModel(in Input) Model {
 	if len(m.flat) > 0 {
 		m.selectFirstPkg()
 	}
-	m.initMultiUnitScopes(wb)
+	if m.isMultiUnit() {
+		m.refreshPreview()
+	}
 	return m
 }
 
-func (m *Model) ed() *config.Editor {
-	if m.editor == nil {
-		m.editor = config.NewSession(config.SessionInput{
-			Options:       map[string]map[string]*api.Option{},
-			GlobalOptions: map[string]*api.Option{},
-			Values:        map[string]map[string]any{},
-			GlobalValues:  map[string]any{},
-		})
+func (m *Model) sess() *config.ConfigSession {
+	if m.session == nil {
+		m.session = config.NewSession(config.SessionInput{})
 	}
-	return m.editor
+	return m.session
+}
+
+func (m *Model) ed() *config.UnitSession {
+	return m.sess().Active()
+}
+
+func (m *Model) activePreview() config.Preview {
+	return m.ed().Preview()
+}
+
+func (m *Model) focusActive() bool {
+	return m.ed().FocusActive()
 }
 
 func resolveMakeTool(name string) (string, error) {
@@ -267,13 +266,13 @@ func computeOptCountsForHost(options map[string]map[string]*api.Option, globalOp
 
 func (m *Model) rebuildFlat() {
 	ed := m.ed()
-	if m.focusActive && m.filterInput == "" {
+	if m.focusActive() && m.filterInput == "" {
 		m.tree = m.buildWorkbenchTree()
 	}
 	switch {
 	case m.filterInput != "":
 		m.flat = flattenTreeSearch(m.tree, m.filterInput, ed.Options, ed.GlobalOptions)
-	case m.hideEmptyPkgs && !m.focusActive:
+	case m.hideEmptyPkgs && !m.focusActive():
 		m.flat = flattenTreeFiltered(m.tree, m.optCounts, ed.KConfigs)
 	default:
 		m.flat = flattenTree(m.tree)
@@ -828,43 +827,23 @@ func (m *Model) getValue(name string) any {
 }
 
 func (m *Model) setValue(name string, val any) {
-	m.ed().Set(m.selectedPkg, name, val)
-	if m.multiUnit {
-		m.onMultiUnitOptionSet(m.selectedPkg, name, val)
+	ed := m.ed()
+	st := ed.State(m.selectedPkg, name)
+	isGlobal := m.selectedPkg == GlobalPkgName || m.selectedPkg == ""
+	chipGlobal := isGlobal && (name == api.ToolchainOptionName || name == api.TargetOSOptionName || name == api.TargetTripleOptionName)
+	if !st.HasInherited && !chipGlobal && !st.BaselineExplicit && config.SameValue(val, st.Baseline) {
+		ed.Reset(m.selectedPkg, name)
+	} else {
+		ed.Set(m.selectedPkg, name, val)
 	}
 	m.refreshPreview()
 }
 
-func (m *Model) previewConfig() (*config.ConfigFile, error) {
-	ed := m.ed()
-	return config.CommitSnapshot(m.baseConfig, config.CommitSnapshotInput{
-		Description:    ed.Desc,
-		Values:         m.sparseValues(),
-		Toolchain:      ed.SelectedToolchain(),
-		GlobalValues:   m.sparseGlobalValues(),
-		DerivedGlobals: ed.DerivedGlobalsMap(),
-		MenuconfigRan:  ed.MenuconfigRan,
-		PresetValues:   ed.PresetValues,
-		KConfigText:    maps.Clone(m.kconfigTexts),
-		KConfigs:       ed.KConfigs,
-	}, nil)
-}
-
 func (m *Model) refreshPreview() {
-	if m.previewFn == nil {
+	if _, ok := m.ed().RefreshPreview(); !ok {
 		return
 	}
-	snap, err := m.previewConfig()
-	if err != nil {
-		return
-	}
-	prev, ok := m.previewFn(snap)
-	if !ok {
-		return
-	}
-	m.preview = prev
-	m.ed().ApplyPreview(prev)
-	if m.focusActive && m.filterInput == "" {
+	if m.focusActive() && m.filterInput == "" {
 		curPkg := m.selectedPkg
 		curGroup := ""
 		if curPkg == "" {
@@ -913,10 +892,6 @@ func (m *Model) currentChipProfile() (api.ChipProfile, bool) {
 
 func (m *Model) applyChipProfile(chip string) {
 	m.ed().ApplyChipProfile(chip)
-}
-
-func (m *Model) checkChanges() {
-	m.ed().CheckChanges()
 }
 
 func (m *Model) visibleOptions() []OptionItem {
@@ -1011,8 +986,6 @@ func (m *Model) currentPreset() string {
 
 func (m *Model) selectPreset(name string) {
 	m.ed().SelectPreset(m.selectedPkg, name)
-	delete(m.kconfigTexts, m.selectedPkg)
-	m.ed().KConfigChanged = false
 	m.refreshPreview()
 }
 
@@ -1110,23 +1083,16 @@ func (m *Model) isOptionModified(name string) bool {
 
 func (m *Model) resetOption(name string) {
 	m.ed().Reset(m.selectedPkg, name)
-	if m.multiUnit {
-		m.onMultiUnitOptionReset(m.selectedPkg, name)
-	}
 	m.refreshPreview()
 }
 
 func (m *Model) resetOptionToDefault(name string) {
-	if m.multiUnit {
-		m.resetMultiUnitOptionStep(m.selectedPkg, name)
-		return
-	}
-	m.ed().ResetToDefault(m.selectedPkg, name)
+	m.ed().Revert(m.selectedPkg, name)
 	m.refreshPreview()
 }
 
 func (m *Model) clearGlobalValue(name string) {
-	m.ed().ClearGlobalValue(name)
+	m.ed().Revert("", name)
 }
 
 func (m *Model) declaredDefault(name string) any {
@@ -1146,15 +1112,15 @@ func (m *Model) defaultFor(name string) any {
 }
 
 func (m *Model) modifiedCount() int {
-	return m.ed().ModifiedCount()
+	return m.sess().TotalModifiedCount()
 }
 
 func (m *Model) isOptionModifiedGlobal(name string) bool {
-	return m.ed().IsOptionModifiedGlobal(name)
+	return m.ed().IsModified("", name)
 }
 
 func (m *Model) isOptionModifiedPkg(pkgName, name string) bool {
-	return m.ed().IsOptionModifiedPkg(pkgName, name)
+	return m.ed().IsModified(pkgName, name)
 }
 
 func (m *Model) sparseValues() map[string]map[string]any {

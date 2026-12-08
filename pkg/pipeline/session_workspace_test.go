@@ -128,8 +128,8 @@ func switchWorkspaceToolchain(t *testing.T, s *buildPhaseState) {
 	if err := toolchain.GetManager().RegisterToolchain(tc.Name, &tc); err != nil {
 		t.Fatal(err)
 	}
-	s.scopeValues = maps.Clone(s.cfg.GlobalValues)
-	s.scopeValues[api.ToolchainOptionName] = tc.Name
+	s.cfg.GlobalValues = maps.Clone(s.cfg.GlobalValues)
+	s.cfg.GlobalValues[api.ToolchainOptionName] = tc.Name
 }
 
 func TestPkgKeyMatchesExplicitMaterial(t *testing.T) {

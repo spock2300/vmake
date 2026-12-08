@@ -2,15 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -76,33 +77,29 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 		fatalResolveRoot(err)
 		return nil
 	}
-	session, err := app.openInspection(inspectionRequest{project: projectOptions{execution: execution, root: root}, quiet: true, execQuiet: true, facts: true})
+	session, err := app.openInspection(inspectionRequest{
+		project:        projectOptions{execution: execution, root: root},
+		quiet:          true,
+		execQuiet:      true,
+		facts:          true,
+		units:          app.currentCommandSession().units,
+		includeAll:     true,
+		includeTargets: true,
+		includeGraph:   true,
+	})
 	if err != nil {
 		return err
 	}
 	defer session.Close()
 
-	units := app.currentCommandSession().units
-	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
-	if !isMulti && len(units) > 0 {
-		return fmt.Errorf("--unit is only valid for multi-unit configurations")
-	}
-	if isMulti {
-		overrides, err := app.currentBuildOverrides()
-		if err != nil {
-			return err
-		}
-		mu, err := pipeline.InspectMultiUnit(session.ctx, units, overrides, pipeline.InspectOptions{FilterDeps: true, Facts: true}, true)
-		if err != nil {
-			return err
-		}
-		for _, u := range mu.Units {
-			app.printInspectionDiagnostics(u.Inspection)
-			for _, name := range u.Inspection.Order() {
-				view, ok := u.Inspection.Package(name)
-				if !ok || !view.Needed {
-					continue
-				}
+	for _, u := range session.project.Units {
+		app.printInspectionDiagnostics(u.Inspection)
+		for _, name := range u.Inspection.Order() {
+			view, ok := u.Inspection.Package(name)
+			if !ok || !view.Needed {
+				continue
+			}
+			if session.project.MultiUnit {
 				facts, _ := u.Inspection.Facts(name)
 				if !facts.SourcePresent {
 					continue
@@ -110,37 +107,84 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 				for _, target := range u.Inspection.Targets(name) {
 					fmt.Fprintf(app.stdout, "@%s:%s:%s (%s)\n", u.Name, name, target.Target.Name(), target.Target.Kind())
 				}
+				continue
 			}
-		}
-		return nil
-	}
-
-	attachInspectionGraph(session.ctx, session.inspection, true)
-	app.printInspectionDiagnostics(session.inspection)
-
-	for _, name := range session.inspection.Order() {
-		view, ok := session.inspection.Package(name)
-		if !ok || !view.Needed {
-			continue
-		}
-		for _, k := range targetKindsOf(session.inspection.Targets(name), name) {
-			app.printf("%s:%s (%s)\n", name, k.name, k.kind)
+			for _, k := range targetKindsOf(u.Inspection.Targets(name), name) {
+				app.printf("%s:%s (%s)\n", name, k.name, k.kind)
+			}
 		}
 	}
 	return nil
 }
 
 func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
-	restoreScope := quietpkg.ProbeScope(true, false)
-	defer restoreScope()
+	name, unitQuery, queryErr := splitUnitQuery(args[0])
+	if queryErr != nil {
+		fatalUsage("%v", queryErr)
+	}
+	units := append([]string(nil), app.currentCommandSession().units...)
+	if unitQuery != "" {
+		if len(units) > 0 && !slices.Contains(units, unitQuery) {
+			fatalUsage("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))
+		}
+		units = []string{unitQuery}
+	}
 
-	name := args[0]
-	ctx := app.mustOpenProject(projectOptions{})
-	defer closeProject(ctx)
+	root, err := resolveProjectRoot()
+	if err != nil {
+		fatalResolveRoot(err)
+		return
+	}
+	session, err := app.openInspection(inspectionRequest{
+		project:    projectOptions{execution: cmd.Context(), root: root},
+		quiet:      true,
+		units:      units,
+		configOnly: true,
+	})
+	if err != nil {
+		var overrideErr *optionOverrideError
+		if errors.As(err, &overrideErr) {
+			fatalUsage("%v", overrideErr.err)
+		}
+		if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
+			fatalUsage("%v", err)
+		}
+		fatalErr(err)
+	}
+	defer session.Close()
 
+	printed := 0
+	for _, u := range session.project.Units {
+		if unitQuery != "" && u.Name != unitQuery {
+			continue
+		}
+		if u.Inspection == nil {
+			continue
+		}
+		view, ok := u.Inspection.Package(name)
+		if !ok || (session.project.MultiUnit && !view.Needed) {
+			continue
+		}
+		if printed > 0 {
+			fmt.Fprintln(app.stdout)
+		}
+		if session.project.MultiUnit {
+			fmt.Fprintf(app.stdout, "@%s:\n", u.Name)
+		}
+		if err := app.printPackageConfig(u.Ctx, name); err != nil {
+			fatalErr(err)
+		}
+		printed++
+	}
+	if printed == 0 {
+		fatalMsg("package %q not found", name)
+	}
+}
+
+func (app *cliApp) printPackageConfig(ctx *RuntimeContext, name string) error {
 	node := ctx.DepGraph.Packages[name]
 	if node == nil {
-		fatalMsg("package %q not found", name)
+		return fmt.Errorf("package %q not found", name)
 	}
 	if node.Source != nil && node.Source.Link != nil {
 		app.printf("%s@%s (linked %s)\n", name, resolver.LocalLinkVersion, node.Source.Link.Path)
@@ -168,6 +212,7 @@ func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
 	for _, d := range api.ConfigToDefines(opts, vals) {
 		app.printf("-D%s\n", d)
 	}
+	return nil
 }
 
 func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
@@ -176,27 +221,23 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 		fatalResolveRoot(err)
 		return nil
 	}
-	session, err := app.openInspection(inspectionRequest{project: projectOptions{execution: cmd.Context(), root: root}, quiet: true, execQuiet: true, facts: true})
+	session, err := app.openInspection(inspectionRequest{
+		project:        projectOptions{execution: cmd.Context(), root: root},
+		quiet:          true,
+		execQuiet:      true,
+		facts:          true,
+		units:          app.currentCommandSession().units,
+		includeAll:     true,
+		includeTargets: true,
+		includeGraph:   true,
+	})
 	if err != nil {
 		return err
 	}
 	defer session.Close()
 
-	units := app.currentCommandSession().units
-	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
-	if !isMulti && len(units) > 0 {
-		return fmt.Errorf("--unit is only valid for multi-unit configurations")
-	}
-	if isMulti {
-		overrides, err := app.currentBuildOverrides()
-		if err != nil {
-			return err
-		}
-		mu, err := pipeline.InspectMultiUnit(session.ctx, units, overrides, pipeline.InspectOptions{FilterDeps: true, Facts: true}, true)
-		if err != nil {
-			return err
-		}
-		for i, u := range mu.Units {
+	for i, u := range session.project.Units {
+		if session.project.MultiUnit {
 			if i > 0 {
 				fmt.Fprintln(app.stdout)
 			}
@@ -205,43 +246,25 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 				header += " <- " + strings.Join(u.DependsOn, ", ")
 			}
 			fmt.Fprintln(app.stdout, header)
-			app.printInspectionDiagnostics(u.Inspection)
-			printer := &treePrinter{
-				w:          app.stdout,
-				inspection: u.Inspection,
-				workDir:    u.Ctx.WorkDir,
-				visited:    make(map[string]bool),
+		}
+		app.printInspectionDiagnostics(u.Inspection)
+		printer := &treePrinter{
+			w:          app.stdout,
+			inspection: u.Inspection,
+			workDir:    u.Ctx.WorkDir,
+			visited:    make(map[string]bool),
+		}
+		printed := 0
+		for _, rootPkg := range u.Inspection.GraphRoots() {
+			if len(printer.targetKinds(rootPkg)) == 0 && len(printer.packageDeps(rootPkg)) == 0 {
+				continue
 			}
-			for _, rootPkg := range u.Inspection.GraphRoots() {
-				if len(printer.targetKinds(rootPkg)) == 0 && len(printer.packageDeps(rootPkg)) == 0 {
-					continue
-				}
-				printer.print(rootPkg, "", true, true)
+			if !session.project.MultiUnit && printed > 0 {
+				fmt.Fprintln(app.stdout)
 			}
+			printer.print(rootPkg, "", true, true)
+			printed++
 		}
-		return nil
-	}
-
-	attachInspectionGraph(session.ctx, session.inspection, true)
-	inspection := session.inspection
-	app.printInspectionDiagnostics(inspection)
-
-	printer := &treePrinter{
-		w:          app.stdout,
-		inspection: inspection,
-		workDir:    session.ctx.WorkDir,
-		visited:    make(map[string]bool),
-	}
-	printed := 0
-	for _, rootPkg := range inspection.GraphRoots() {
-		if len(printer.targetKinds(rootPkg)) == 0 && len(printer.packageDeps(rootPkg)) == 0 {
-			continue
-		}
-		if printed > 0 {
-			fmt.Fprintln(app.stdout)
-		}
-		printer.print(rootPkg, "", true, true)
-		printed++
 	}
 	return nil
 }

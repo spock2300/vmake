@@ -45,7 +45,7 @@ func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]str
 }
 
 func scriptManaged(e *api.KConfigEntry) bool {
-	b := api.BindKConfigTree(e)
+	b := api.BindKConfigHooks(e)
 	return b.Tree != nil || b.Eval != nil || b.Load != nil
 }
 
@@ -62,15 +62,19 @@ func loadBuiltin(e *api.KConfigEntry, seed []byte) (*Model, error) {
 	return m, nil
 }
 
-// InstallBuiltin wires the built-in Kconfig tree and Load/Eval/Render callbacks
-// onto a KConfigEntry configured with SetRoot.
-func InstallBuiltin(e *api.KConfigEntry, hasText bool) {
-	if e == nil || e.RootDir() == "" {
-		return
+func BindEditor(e *api.KConfigEntry, hasText bool) (api.BindKConfig, bool) {
+	if e == nil {
+		return api.BindKConfig{}, false
 	}
-	if scriptManaged(e) {
-		vlog.Info("kconfig: %s uses explicit callbacks; SetRoot is ignored", e.Name())
-		return
+	b := api.BindKConfigHooks(e)
+	if b.Tree != nil || b.Eval != nil || b.Load != nil {
+		if e.RootDir() != "" {
+			vlog.Info("kconfig: %s uses explicit callbacks; SetRoot is ignored", e.Name())
+		}
+		return b, b.Tree != nil && b.Tree.Root() != nil && b.Render != nil
+	}
+	if e.RootDir() == "" {
+		return api.BindKConfig{}, false
 	}
 	var seed []byte
 	if !hasText {
@@ -79,45 +83,49 @@ func InstallBuiltin(e *api.KConfigEntry, hasText bool) {
 	m, err := loadBuiltin(e, seed)
 	if err != nil {
 		vlog.Info("kconfig: cannot show the tree: %v", err)
-		return
+		return api.BindKConfig{}, false
 	}
 	hidden := symbolSet(e.HiddenSymbols())
 	names := builtinNames(m, hidden)
-	e.SetTree(builtinTree(m, hidden))
-	e.OnLoad(func(text string) api.LoadResult {
-		m.Reset()
-		m.Apply(ValuesPrefix(text, builtinPrefix(e)))
-		return api.LoadResult{Values: builtinValues(m, hidden), Diagnostics: builtinDiagnostics(m)}
-	})
-	e.OnEval(func(values map[string]string) api.EvalResult {
-		m.Apply(filterValues(values, names))
-		return api.EvalResult{States: builtinStates(m, hidden), Diagnostics: builtinDiagnostics(m)}
-	})
-	e.OnRender(func(values map[string]string) api.RenderResult {
-		m.Apply(filterValues(values, names))
-		text := api.BindKConfigRenderText(e, values, m.Config())
-		return api.RenderResult{Text: text.Text, Diagnostics: append(text.Diagnostics, builtinDiagnostics(m)...)}
-	})
+	tree := builtinTree(m, hidden)
+	if tree == nil || tree.Root() == nil {
+		return api.BindKConfig{}, false
+	}
+	return api.BindKConfig{
+		Tree: tree,
+		Load: func(text string) api.LoadResult {
+			m.Reset()
+			m.Apply(ValuesPrefix(text, builtinPrefix(e)))
+			return api.LoadResult{Values: builtinValues(m, hidden), Diagnostics: builtinDiagnostics(m)}
+		},
+		Eval: func(values map[string]string) api.EvalResult {
+			m.Apply(filterValues(values, names))
+			return api.EvalResult{States: builtinStates(m, hidden), Diagnostics: builtinDiagnostics(m)}
+		},
+		Render: func(values map[string]string) api.RenderResult {
+			m.Apply(filterValues(values, names))
+			text := b.RenderText(values, m.Config())
+			return api.RenderResult{Text: text.Text, Diagnostics: append(text.Diagnostics, builtinDiagnostics(m)...)}
+		},
+	}, true
 }
 
-// AttachBuiltin evaluates the built-in Kconfig model for a package entry and
-// attaches the resulting api.KConfigResult to bctx.
-func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string, bctx *api.BuildContext) error {
+func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string) (map[string]*api.KConfigResult, error) {
 	if len(entries) == 0 {
-		return nil
+		return nil, nil
 	}
 	e := entries[0]
 	if e == nil || e.RootDir() == "" || scriptManaged(e) {
-		return nil
+		return nil, nil
 	}
 	text := resolveBuiltinText(e, savedText)
-	hook := api.BindKConfigRenderText(e, ValuesPrefix(text, builtinPrefix(e)), text)
+	hook := api.BindKConfigHooks(e).RenderText(ValuesPrefix(text, builtinPrefix(e)), text)
 	for _, diagnostic := range hook.Diagnostics {
 		vlog.Info("kconfig %s: %s", pkgName, diagnostic.Message)
 	}
 	m, err := loadBuiltin(e, []byte(hook.Text))
 	if err != nil {
-		return fmt.Errorf("kconfig %s: %w", pkgName, err)
+		return nil, fmt.Errorf("kconfig %s: %w", pkgName, err)
 	}
 	warnings := append([]string(nil), m.Warnings()...)
 	for _, warning := range m.Warnings() {
@@ -126,18 +134,95 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 	for _, diagnostic := range hook.Diagnostics {
 		warnings = append(warnings, diagnostic.Message)
 	}
-	api.BindKConfigResult(bctx, e.Name(), &api.KConfigResult{
-		Values:   m.Resolved(),
-		Types:    builtinTypes(m),
-		Config:   m.Config(),
-		Autoconf: m.Autoconf(),
-		Warnings: warnings,
-	})
-	return nil
+	return map[string]*api.KConfigResult{
+		e.Name(): {
+			Values:   m.Resolved(),
+			Types:    builtinTypes(m),
+			Config:   m.Config(),
+			Autoconf: m.Autoconf(),
+			Warnings: warnings,
+		},
+	}, nil
+}
+
+func ReadFile(entry *api.KConfigEntry, fallbackSrcDir string) (string, bool) {
+	srcDir := fallbackSrcDir
+	if entry != nil && entry.SrcDir() != "" {
+		srcDir = entry.SrcDir()
+	}
+	if srcDir == "" {
+		return "", false
+	}
+	name := ".config"
+	if entry != nil && entry.ConfigPath() != "" {
+		name = entry.ConfigPath()
+	}
+	data, err := os.ReadFile(filepath.Join(srcDir, name))
+	if err != nil {
+		return "", false
+	}
+	return string(data), true
+}
+
+func EnsurePreset(
+	entry *api.KConfigEntry,
+	selectedPreset string,
+	fallbackSrcDir string,
+	requirePreset bool,
+	runMake func(dir string, extraEnv map[string]string, args ...string) error,
+) (bool, error) {
+	srcDir := fallbackSrcDir
+	if srcDir == "" && entry != nil {
+		srcDir = entry.SrcDir()
+	}
+	if srcDir == "" {
+		return false, nil
+	}
+	configName := ".config"
+	if entry != nil && entry.ConfigPath() != "" {
+		configName = entry.ConfigPath()
+	}
+	configPath := filepath.Join(srcDir, configName)
+	if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
+		return false, nil
+	}
+	preset := selectedPreset
+	if preset == "" && entry != nil {
+		if entry.SelectedPreset() != "" {
+			preset = entry.SelectedPreset()
+		} else {
+			preset = entry.DefaultPreset()
+		}
+	}
+	if preset == "" {
+		if requirePreset {
+			return false, fmt.Errorf("no kconfig preset selected; configure one via AddKConfig().SetDefaultPreset(...) or vmake config")
+		}
+		return false, nil
+	}
+	var extraEnv map[string]string
+	if configName != ".config" {
+		extraEnv = map[string]string{"KCONFIG_CONFIG": filepath.ToSlash(configPath)}
+	}
+	if err := runMake(srcDir, extraEnv, preset); err != nil {
+		return false, err
+	}
+	if entry != nil {
+		if err := api.ApplyKConfigPatches(configPath, entry.Patches()); err != nil {
+			return false, fmt.Errorf("apply kconfig patches: %w", err)
+		}
+	}
+	return true, nil
+}
+
+func EnsurePresetFunc(entry *api.KConfigEntry, selectedPreset string, requirePreset bool) func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+	return func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+		return EnsurePreset(entry, selectedPreset, srcDir, requirePreset, runMake)
+	}
 }
 
 func resolveBuiltinText(e *api.KConfigEntry, savedText string) string {
-	if text, ok := api.BindKConfigReadFile(e); ok {
+	if text, ok := ReadFile(e, ""); ok {
 		return text
 	}
 	if savedText != "" {

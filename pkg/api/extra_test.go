@@ -414,7 +414,7 @@ func TestNewInstalledPackageDefaults(t *testing.T) {
 
 func TestDepPackageDir(t *testing.T) {
 	bctx := NewBuildContext("pkg", nil)
-	BindSetDepPackageDirFunc(bctx, func(ref string) string { return "/ws/" + ref })
+	bctx.setDepPackageDirFunc(func(ref string) string { return "/ws/" + ref })
 	if got := bctx.DepPackageDir("dep"); got != "/ws/dep" {
 		t.Fatalf("DepPackageDir = %q, want /ws/dep", got)
 	}

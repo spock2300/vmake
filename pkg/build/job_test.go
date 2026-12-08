@@ -41,13 +41,21 @@ func TestBuildJobResolvesDistinctPlatformGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := testBuildEnv(dirs, packages, map[string]*toolchain.Toolchain{"p": tc, "q": tc}, NewSession(nil), dir)
-	env.PackagePlatforms = map[string]api.Platform{
-		"p": {OS: "linux"},
-		"q": {OS: "windows"},
+	for name, platform := range map[string]api.Platform{"p": {OS: "linux"}, "q": {OS: "windows"}} {
+		spec := env.Packages[name]
+		spec.Platform = platform
+		env.Packages[name] = spec
 	}
 	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: "none"}, false)
-	if _, err := job.Run(); err != nil {
+	sched, err := job.Run()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if sched.profileFor("p") == sched.profileFor("q") {
+		t.Fatal("distinct platform packages unexpectedly shared one toolProfile")
+	}
+	if sched.profileFor("p") == sched.defaultProfile || sched.profileFor("q") == sched.defaultProfile {
+		t.Fatal("overridden platform packages unexpectedly reused defaultProfile")
 	}
 	data, err := os.ReadFile(probeLog)
 	if err != nil {
@@ -55,5 +63,69 @@ func TestBuildJobResolvesDistinctPlatformGroups(t *testing.T) {
 	}
 	if got := strings.Count(string(data), "--version"); got != 6 {
 		t.Fatalf("tool probes = %d, want 6 (base plus two platform groups):\n%s", got, data)
+	}
+}
+
+func TestBuildJobSingleSchedulerSharesCachesAcrossProfiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell compiler wrapper")
+	}
+	dir := t.TempDir()
+	writeAssemblyFixture(t, dir, "host_tool.c", "int host_helper(void) { return 7; }\n")
+	writeAssemblyFixture(t, dir, "app.c", "int main(void) { return 0; }\n")
+
+	hostTarget := makeTargetWithDeps("htool").SetKind(api.TargetStatic).AddFiles("host_tool.c")
+	appTarget := makeTargetWithDeps("app", "//host:htool").SetKind(api.TargetBinary).AddFiles("app.c")
+	native := nativeTestScheduler(t, dir, makeTargetWithDeps("probe"))
+	baseTC := native.defaultProfile.toolchain
+
+	graph, err := NewBuildGraph(
+		map[string]map[string]*api.Target{
+			"//host": {"htool": hostTarget},
+			"//app":  {"app": appTarget},
+		},
+		map[string]PkgBuildMeta{
+			"//host": {Container: "//", Host: true},
+			"//app":  {Container: "//", Deps: []string{"//host"}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genRuns := 0
+	hostCtx := api.NewBuildContext("//host", nil)
+	hostCtx.Generate(func() error {
+		genRuns++
+		return nil
+	})
+	dirs := map[string]*api.PkgDirs{
+		"//host": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-host")},
+		"//app":  {SourceDir: dir, BuildDir: filepath.Join(dir, "build-app")},
+	}
+	env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{
+		"//host": baseTC,
+		"//app":  baseTC,
+	}, NewSession(nil), dir)
+	hostSpec := env.Packages["//host"]
+	hostSpec.BuildCtx = hostCtx
+	hostSpec.Host = true
+	env.Packages["//host"] = hostSpec
+
+	job := testBuildJob(graph, baseTC, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
+	sched, err := job.Run()
+	if err != nil {
+		t.Fatalf("BuildJob.Run: %v", err)
+	}
+	if genRuns != 1 {
+		t.Fatalf("host package generator ran %d times, want 1", genRuns)
+	}
+	if sched.profileFor("//host") == sched.profileFor("//app") {
+		t.Fatal("host and target packages must use distinct toolProfiles")
+	}
+	if len(sched.ccWriter.commands) != 2 {
+		t.Fatalf("single scheduler recorded %d compile commands, want 2", len(sched.ccWriter.commands))
+	}
+	if !sched.pkgGenerated["//host"] || !sched.pkgGenerated["//app"] {
+		t.Fatalf("single scheduler pkgGenerated = %v, want both packages marked", sched.pkgGenerated)
 	}
 }

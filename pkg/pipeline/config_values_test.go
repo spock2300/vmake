@@ -55,10 +55,10 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 
 func TestApplyGlobalValuesUsesChipTargetDefaults(t *testing.T) {
 	ctx := &RuntimeContext{
-		Config:      emptyConfig(),
-		chipProfile: api.ChipProfile{Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"},
+		Config:          emptyConfig(),
+		pkgChipProfiles: map[string]api.ChipProfile{"//chip": {Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
 	}
-	values := applyGlobalValues(ctx, nil)
+	values := evalEffectiveConfig(ctx, nil).ApplyGlobalValues()
 	if got := values[api.TargetOSOptionName]; got != "none" {
 		t.Errorf("target_os = %v, want none", got)
 	}
@@ -78,6 +78,7 @@ func TestOnApplySeesResolvedValues(t *testing.T) {
 
 	var seenOptimization, seenToolchain, seenOS, seenTriple string
 	node.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"})
 		ctx.Option("probe").SetType(api.OptionString).SetDefault("").
 			SetOnApply(func(applyCtx *api.ConfigContext, _ any) {
 				seenOptimization = applyCtx.String(api.OptimizationOptionName)
@@ -89,12 +90,11 @@ func TestOnApplySeesResolvedValues(t *testing.T) {
 
 	cfg := emptyConfig()
 	ctx := &RuntimeContext{
-		Resolver:    r,
-		DepGraph:    r.Graph(),
-		Config:      cfg,
-		chipProfile: api.ChipProfile{Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"},
+		Resolver: r,
+		DepGraph: r.Graph(),
+		Config:   cfg,
 	}
-	if err := runConfigPhase(ctx); err != nil {
+	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if seenOptimization != "0" {

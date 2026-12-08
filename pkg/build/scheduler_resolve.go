@@ -27,13 +27,7 @@ func resolveProvidedLib(installDir, lib string) (artifact, ldflag string) {
 }
 
 func (s *Scheduler) isHostPkg(pkgName string) bool {
-	if pkg := s.packages[pkgName]; pkg != nil && pkg.IsHostPackage() {
-		return true
-	}
-	if s.graph != nil && s.graph.PkgMeta != nil {
-		return s.graph.PkgMeta[pkgName].Host
-	}
-	return false
+	return s.packages[pkgName].Host
 }
 
 func (s *Scheduler) isCrossTargetToHostEdge(fromPkg, toPkg string) bool {
@@ -96,7 +90,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		if !visitedPublic[depName] {
 			visitedPublic[depName] = true
 			transQueue = append(transQueue, depNode.Deps...)
-			if depPkg := s.pkgs[depNode.PkgName]; depPkg != nil {
+			if depPkg := s.pkgInfo(depNode.PkgName); depPkg != nil {
 				if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
 					return err
 				}
@@ -116,7 +110,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			return nil
 		}
 
-		depPkg := s.pkgs[depNode.PkgName]
+		depPkg := s.pkgInfo(depNode.PkgName)
 		if depPkg == nil {
 			return nil
 		}
@@ -185,7 +179,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			continue
 		}
 		transQueue = append(transQueue, transNode.Deps...)
-		transPkg := s.pkgs[transNode.PkgName]
+		transPkg := s.pkgInfo(transNode.PkgName)
 		if transPkg == nil {
 			continue
 		}
@@ -205,8 +199,11 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	}
 	buildDir := pkgInfo.EffectiveBuildDir()
 
-	axesFlags, axesDefines := api.BuildAxesFlags(s.axes)
-	visibilityCFlags, visibilityCxxFlags := api.BindVisibilityFlags(s.visibilityHidden[node.PkgName])
+	prof := s.profileFor(node.PkgName)
+	spec := s.packages[node.PkgName]
+
+	axesFlags, axesDefines := api.BuildAxesFlags(prof.axes)
+	visibilityCFlags, visibilityCxxFlags := api.BindVisibilityFlags(spec.DefaultVisibilityHidden)
 
 	resolved := &ResolvedTarget{
 		Node:        node,
@@ -218,12 +215,12 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	}
 
 	resolved.AllCFlags = append(resolved.AllCFlags, axesFlags...)
-	resolved.AllCFlags = append(resolved.AllCFlags, s.globalCFlags...)
+	resolved.AllCFlags = append(resolved.AllCFlags, prof.globalFlags[0]...)
 	resolved.AllCxxFlags = append(resolved.AllCxxFlags, axesFlags...)
-	resolved.AllCxxFlags = append(resolved.AllCxxFlags, s.globalCxxFlags...)
+	resolved.AllCxxFlags = append(resolved.AllCxxFlags, prof.globalFlags[1]...)
 	resolved.AllDefines = append(resolved.AllDefines, axesDefines...)
-	resolved.AllLdFlags = append(resolved.AllLdFlags, s.globalLdFlags...)
-	resolved.AllLinks = append(resolved.AllLinks, s.globalLinks...)
+	resolved.AllLdFlags = append(resolved.AllLdFlags, prof.globalFlags[2]...)
+	resolved.AllLinks = append(resolved.AllLinks, prof.globalFlags[3]...)
 
 	for _, inc := range node.Target.Includes() {
 		resolved.AllIncludes = append(resolved.AllIncludes, expandBuildDirToken(buildDir, inc))
@@ -258,13 +255,13 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 
 	resolved.AllLdFlags = append(resolved.AllLdFlags, deps.voidLdFlags...)
 
-	bctx := s.buildCtxs[node.PkgName]
+	bctx := spec.BuildCtx
 	resolved.SourceFiles, err = targetSourceFiles(node.Target, pkgInfo)
 	if err != nil {
 		return nil, err
 	}
 
-	resolved.OutputPath = PlacementFor(node.Target, s.pkgs[node.PkgName], s.targetOS(node.PkgName)).OutputPath
+	resolved.OutputPath = PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName)).OutputPath
 
 	genRules := node.Target.GenRules()
 	needGenerated := len(genRules) > 0 || (bctx != nil && bctx.GenConfigHeader())
@@ -340,21 +337,16 @@ func targetSourceFiles(target *api.Target, info *PkgInfo) ([]string, error) {
 
 func (s *Scheduler) resolveDependencyLinkerScript(node *BuildNode) (string, error) {
 	resolvePkgScript := func(pkgName string) (string, bool, error) {
-		script := ""
-		if bctx := s.buildCtxs[pkgName]; bctx != nil {
-			script = api.BindBuildContextProvidedLinkerScript(bctx)
-		}
-		if script == "" && s.linkerScripts != nil {
-			script = s.linkerScripts[pkgName]
-		}
+		spec := s.packages[pkgName]
+		script := spec.LinkerScript
 		if script == "" {
 			return "", false, nil
 		}
 		if err := s.ensurePackageGenerated(pkgName); err != nil {
 			return "", false, err
 		}
-		if depInfo := s.pkgs[pkgName]; depInfo != nil {
-			return depInfo.ResolvePath(script), true, nil
+		if spec.Info != nil {
+			return spec.Info.ResolvePath(script), true, nil
 		}
 		return script, true, nil
 	}
@@ -477,15 +469,13 @@ func targetFilename(kind api.TargetKind, name, targetOS string) string {
 }
 
 func (s *Scheduler) targetOS(pkgName string) string {
-	if p, ok := s.packagePlatforms[pkgName]; ok && p.OS != "" {
-		return p.OS
+	if spec, ok := s.packages[pkgName]; ok && spec.Platform.OS != "" {
+		return spec.Platform.OS
 	}
-	if bctx := s.buildCtxs[pkgName]; bctx != nil {
-		if osName := bctx.TargetOS(); osName != "" {
-			return osName
-		}
+	if prof := s.profileFor(pkgName); prof != nil && prof.platform.OS != "" {
+		return prof.platform.OS
 	}
-	return s.platform.OSOrHost()
+	return api.Platform{}.OSOrHost()
 }
 
 func objectPath(target, src, workDir string) (string, error) {
@@ -530,21 +520,23 @@ func (s *Scheduler) generateConfigHeader(pkgName string, bctx *api.BuildContext,
 		curContainer = s.graph.PkgMeta[pkgName].Container
 	}
 	for _, depName := range bctx.ImportConfigs() {
-		if depCtx := s.buildCtxs[depName]; depCtx != nil {
+		if depCtx := s.packages[depName].BuildCtx; depCtx != nil {
 			cross := false
 			if s.graph != nil {
 				cross = s.graph.PkgMeta[depName].Container != curContainer
 			}
+			depOpts, depVals := api.BindBuildContextConfig(depCtx)
 			sets = append(sets, api.BindImportedOptionSet{
-				Options:        api.BindOptions(&depCtx.ConfigAccessor),
-				Values:         api.BindCfgVals(&depCtx.ConfigAccessor),
+				Options:        depOpts,
+				Values:         depVals,
 				CrossContainer: cross,
 			})
 		}
 	}
+	localOpts, localVals := api.BindBuildContextConfig(bctx)
 	mergedOpts, mergedVals := api.BindMergeImportedOptionSets(
-		api.BindOptions(&bctx.ConfigAccessor),
-		api.BindCfgVals(&bctx.ConfigAccessor),
+		localOpts,
+		localVals,
 		sets,
 	)
 	content := api.ConfigToHeader(mergedOpts, mergedVals)

@@ -21,7 +21,7 @@ func (s *declareStage) executeOnBuild() error {
 	s.buildCtxs = make(map[string]*api.BuildContext)
 
 	s.pkgMetaMap = make(map[string]build.PkgBuildMeta)
-	for _, name := range s.rc.ctx.Resolver.GetOrder() {
+	for _, name := range s.rc.ctx.packageOrder() {
 		node := s.rc.ctx.DepGraph.Packages[name]
 		if !s.conf.needed[name] || node.Source == nil {
 			continue
@@ -37,7 +37,7 @@ func (s *declareStage) executeOnBuild() error {
 }
 
 func (s *declareStage) executeMainPackages(filter map[string]bool) error {
-	for _, name := range s.rc.ctx.Resolver.GetOrder() {
+	for _, name := range s.rc.ctx.packageOrder() {
 		if s.rc.ctx.Context != nil && s.rc.ctx.Context.Err() != nil {
 			return s.rc.ctx.Context.Err()
 		}
@@ -46,11 +46,6 @@ func (s *declareStage) executeMainPackages(filter map[string]bool) error {
 			continue
 		}
 		if s.declarations[name] == 2 {
-			if s.scopeValues != nil {
-				if _, err := s.bindPackage(name); err != nil {
-					return err
-				}
-			}
 			continue
 		}
 		if s.declarations[name] != 0 {
@@ -59,7 +54,7 @@ func (s *declareStage) executeMainPackages(filter map[string]bool) error {
 		if err := s.executeOnePackage(name, node); err != nil {
 			return err
 		}
-		if isHostPackageNode(node) {
+		if isHostPackage(s.rc.ctx, name) {
 			if err := s.finalizeHostPackageBinding(name); err != nil {
 				return err
 			}
@@ -90,33 +85,30 @@ func (s *declareStage) executeOnePackage(name string, node *resolver.PackageNode
 }
 
 func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.PackageNode, bound *packageBinding) (*api.BuildContext, error) {
-	lookupBase := s.scopeValues
-	if lookupBase == nil {
-		lookupBase = s.rc.cfg.GlobalValues
-	}
+	lookupBase := s.rc.cfg.GlobalValues
 	flags, _ := packageGlobalFlagsFor(s.rc, node)
 	buildCtx, err := ActivatePackage(s.rc.ctx, name, *s.source.pkgDirs[name], bound.toolchain, bound.values, ActivationOptions{
 		SrcCodeDir:  s.source.srcCodeDirs[name],
 		GlobalFlags: flags,
 		Budget:      s.rc.budget,
-		Configure: func(buildCtx *api.BuildContext) {
-			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(s.rc.ctx, name, lookupBase, func(pkg string) (map[string]any, bool) {
+		Callbacks: api.BindBuildCallbacks{
+			Lookup: newConfigLookup(s.rc.ctx, name, lookupBase, func(pkg string) (map[string]any, bool) {
 				binding := s.bindings[pkg]
 				if binding == nil {
 					return nil, false
 				}
 				return binding.values, true
-			}))
-			api.BindSetDepOutputFunc(buildCtx, func(depRef string) string { return s.computeDepOutputFor(name, buildCtx, depRef) })
-			api.BindSetDepBuildDirFunc(buildCtx, func(depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) })
-			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
-				return s.resolveTargetOutput(name, buildCtx, ref, outName)
-			})
-			api.BindTargetMetaResolver(buildCtx, func(ref, key string) (any, bool, error) {
+			}),
+			DepOutput:   func(buildCtx *api.BuildContext, depRef string) string { return s.computeDepOutputFor(name, buildCtx, depRef) },
+			DepBuildDir: func(buildCtx *api.BuildContext, depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) },
+			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
+				return s.resolveTargetOutput(name, buildCtx, caller, ref, outName)
+			},
+			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
 				return s.resolveTargetMeta(name, buildCtx, ref, key)
-			})
-			api.BindSetDepSrcDirFunc(buildCtx, func(depRef string) string { return s.computeDepSrcDir(name, depRef) })
-			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string { return s.computeDepPackageDir(name, depRef) })
+			},
+			DepSrcDir:     func(depRef string) string { return s.computeDepSrcDir(name, depRef) },
+			DepPackageDir: func(depRef string) string { return s.computeDepPackageDir(name, depRef) },
 		},
 	})
 	if err != nil {
@@ -193,11 +185,10 @@ func hasDirectNodeDep(ctx *RuntimeContext, fromPkg, toPkg string) bool {
 	if ctx == nil || ctx.DepGraph == nil {
 		return false
 	}
-	node := ctx.DepGraph.Packages[fromPkg]
-	if node == nil {
+	if ctx.DepGraph.Packages[fromPkg] == nil {
 		return false
 	}
-	for _, dep := range node.Deps {
+	for _, dep := range ctx.packageDeps(fromPkg) {
 		if canonicalPkgRef(ctx, fromPkg, dep) == toPkg {
 			return true
 		}

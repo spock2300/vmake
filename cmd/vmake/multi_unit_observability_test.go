@@ -204,13 +204,17 @@ func TestMultiUnitInspectAndDepsCheckPreserveUnfilteredTemplateGraph(t *testing.
 		"chip_a/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.SetChipProfile(api.ChipProfile{Name: "chip_a"})
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{Name: "chip_a"})
+	})
 }
 `,
 		"chip_b/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.SetChipProfile(api.ChipProfile{Name: "chip_b"})
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{Name: "chip_b"})
+	})
 }
 `,
 		"board_default/build.go": `package main
@@ -641,5 +645,116 @@ func Main(p *api.Package) {
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "test_err")
 	if code == 0 || !strings.Contains(stdout+stderr, "cannot reference test target") {
 		t.Fatalf("expected test target error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
+	}
+}
+
+func TestMultiUnitQueryConfigAndDepsCheckWithOverrides(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//boot","//app"]}`,
+		"boot/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("baud").SetType(api.OptionInt).SetDefault(115200)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("boot").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("boot.bin"))
+	})
+}
+`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("mode").SetType(api.OptionChoice).SetDefault("normal").SetValues("normal", "fast")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).UseTargetOutput("@boot://boot:boot")
+	})
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "boot": { "root": "//boot", "entries": { "//boot": { "options": { "baud": 921600 } } } },
+    "app":  { "root": "//app",  "entries": { "//app":  { "options": { "mode": "fast" } } } }
+  }
+}`,
+	})
+
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "@boot://boot")
+	if code != 0 || !strings.Contains(stdout, "@boot:\n") || !strings.Contains(stdout, "baud=921600") {
+		t.Fatalf("query config @boot://boot failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "//app")
+	if code != 0 || !strings.Contains(stdout, "@app:\n") || strings.Contains(stdout, "@boot:") || !strings.Contains(stdout, "mode=fast") {
+		t.Fatalf("query config //app should include only @app: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "//app", "--unit", "boot")
+	if code == 0 || !strings.Contains(stderr, "not found") {
+		t.Fatalf("query config //app --unit boot should fail when unit excludes package: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "//app", "--unit", "app", "-s", "@app://app:mode=normal")
+	if code != 0 || !strings.Contains(stdout, "@app:\n") || strings.Contains(stdout, "@boot:") || !strings.Contains(stdout, "mode=normal") {
+		t.Fatalf("query config --unit app -s failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	// Multi-unit deps check honors -s overrides (invalid override rejected instead of ignored)
+	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check", "-s", "@app://app:mode=bogus")
+	if code == 0 || !strings.Contains(stderr, "bogus") {
+		t.Fatalf("deps check should reject invalid -s override on multi-unit config: code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestMultiUnitDepsStatusIsolatedUnitDefaults(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := filepath.Join(t.TempDir(), "state")
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//boot","//app"]}`,
+		"board/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("runtime").SetType(api.OptionChoice).SetDefault("rtos").SetValues("rtos", "bare_metal")
+	})
+}
+`,
+		"boot/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//board")
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		ctx.SetDefault("//board", "runtime", "bare_metal")
+	})
+}
+`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//board")
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		ctx.SetDefault("//board", "runtime", "rtos")
+	})
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "boot": { "root": "//boot" },
+    "app":  { "root": "//app" }
+  }
+}`,
+	})
+
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "status")
+	if code != 0 {
+		t.Fatalf("deps status on multi-unit config with per-unit OnConfigureDeps defaults failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }

@@ -32,14 +32,16 @@ around this in two unsustainable ways:
    - Every invocation runs a DAG of 1 or more **build units** (`BuildUnit`).
      Single-unit configurations (without `"units"`) normalize at the config layer to a
      single implicit `default` unit.
-   - **Implementation note (2026-12-06):** build execution is unified:
-     `RunBuild` always delegates to `RunMultiUnitBuild`/`BuildMultiUnitPlan`;
-     `executeActiveUnits` keeps a `!MultiUnit` branch that runs the same
-     `planBuild`/`executePlan` and returns the unchanged single-unit
-     `BuildResult` projection, and `newUnitRuntimeContext` preserves the cloned
-     graph roots when a unit declares no roots. Installation, strict validation
-     and inspection remain projections over units (single-unit output stays
-     unchanged); a fully unit-sliced pipeline is not claimed here.
+   - **Implementation note (2026-12-08):** build execution, project inspection
+     (`InspectProject` + `ProjectInspection`), cached target declaration
+     (`unitDeclarator`, 1× `OnBuild` per build unit), strict validation
+     (`validateUnitOptionsStrict` + `validateMultiUnitPlanStrict`), dependency
+     checking (`CheckProjectDeps` with `-s` overrides and per-unit header
+     boundary checks), `clean` (`RunCleanUnits`), and `install`
+     (`installUnitPackages`) are unified across `1..N` build units. Single-unit
+     output remains unchanged (and single-unit install writes directly to the
+     prefix without an extra staging copy). `vmake query config <pkg>` supports
+     multi-unit configs via `--unit` and `@<unit>:<pkg>`.
    - Explicit unit names match `^[a-z][a-z0-9_-]{0,31}$` and forbid reserved
      names `default`, `all`, `host`, `global`, and `shared`.
    - All units share one project-level container resolution, script AST/digest

@@ -40,23 +40,23 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 				})
 				continue
 			}
-			tcName, conflict := resolveToolchainFromChipState(uCtx.Config, uCtx.ToolchainOverride, uCtx.PreferredToolchain, resolveDisplayChipState(uCtx))
-			if conflict != "" {
+			ec := evalDisplayEffectiveConfig(uCtx)
+			if conflict := ec.ChipConflict(); conflict != "" {
 				targets = append(targets, DoctorToolchainTarget{
 					Units:    []string{u.Name},
 					Conflict: conflict,
 				})
 				continue
 			}
-			appendDoctorToolchainTarget(&targets, idxByName, tcName, u.Name)
+			appendDoctorToolchainTarget(&targets, idxByName, ec.Toolchain, u.Name)
 		}
 		return targets
 	}
-	tcName, conflict := resolveToolchainFromChipState(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain, resolveDisplayChipState(ctx))
-	if conflict != "" {
+	ec := evalDisplayEffectiveConfig(ctx)
+	if conflict := ec.ChipConflict(); conflict != "" {
 		return []DoctorToolchainTarget{{Conflict: conflict}}
 	}
-	return []DoctorToolchainTarget{{Name: tcName}}
+	return []DoctorToolchainTarget{{Name: ec.Toolchain}}
 }
 
 func ResolveDoctorToolchainsFromConfig(resolved *config.ResolvedProjectConfig, fallbackCfg *config.ConfigFile) []DoctorToolchainTarget {

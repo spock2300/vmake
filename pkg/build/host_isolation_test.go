@@ -116,15 +116,15 @@ int main(void) { puts("app-ok"); return 0; }
 		"//hosttool": tc,
 		"//app":      tc,
 	}, NewSession(nil), dir)
-	env.PackageSrcDirs = map[string]string{
+	for name, srcDir := range map[string]string{
 		"//hostlib":  hostLibDir,
 		"//hosttool": hostToolDir,
 		"//app":      appDir,
-	}
-	env.PackagePlatforms = map[string]api.Platform{
-		"//hostlib":  platform,
-		"//hosttool": platform,
-		"//app":      platform,
+	} {
+		spec := env.Packages[name]
+		spec.SrcCodeDir = srcDir
+		spec.Platform = platform
+		env.Packages[name] = spec
 	}
 	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), platform, false)
 	sched, err := job.Run()

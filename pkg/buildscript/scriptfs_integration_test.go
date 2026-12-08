@@ -55,9 +55,10 @@ func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
 		t.Errorf("LoadBuildScript %s: %v", dir, err)
 		return false
 	}
-	buildCtx := api.NewBuildContext("p", nil)
-	api.BindSetPackage(buildCtx, pkg)
-	api.BindPackageExecBuildFuncs(pkg, "", func(fn api.BuildFunc) { fn(buildCtx) })
+	if _, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "p", WorkDir: ""}); err != nil {
+		t.Errorf("BindEvalBuild %s: %v", dir, err)
+		return false
+	}
 	return true
 }
 
@@ -162,8 +163,9 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
-	buildCtx := api.NewBuildContext("p", nil)
-	api.BindPackageExecBuildFuncs(pkg, "", func(fn api.BuildFunc) { fn(buildCtx) })
+	if _, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "p", WorkDir: ""}); err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "chdir-ok")); err == nil {
 		t.Error("os.Chdir must be rejected in interpreted scripts")
 	}

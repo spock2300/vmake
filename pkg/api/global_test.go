@@ -248,10 +248,10 @@ func TestAccessorSetOptions(t *testing.T) {
 func TestConfigContextAllGlobalFlagsFuncs(t *testing.T) {
 	var c, cxx, ld, links []string
 	ctx := NewConfigContext("app")
-	BindSetGlobalCFlagsFunc(ctx, func(f ...string) { c = append(c, f...) })
-	BindSetGlobalCxxFlagsFunc(ctx, func(f ...string) { cxx = append(cxx, f...) })
-	BindSetGlobalLdFlagsFunc(ctx, func(f ...string) { ld = append(ld, f...) })
-	BindSetGlobalLinksFunc(ctx, func(f ...string) { links = append(links, f...) })
+	ctx.setGlobalCFlagsFunc(func(f ...string) { c = append(c, f...) })
+	ctx.setGlobalCxxFlagsFunc(func(f ...string) { cxx = append(cxx, f...) })
+	ctx.setGlobalLdFlagsFunc(func(f ...string) { ld = append(ld, f...) })
+	ctx.setGlobalLinksFunc(func(f ...string) { links = append(links, f...) })
 
 	ctx.AddGlobalCFlags("-c")
 	ctx.AddGlobalCxxFlags("-cxx")
@@ -284,13 +284,13 @@ func TestConfigContextGetOptions(t *testing.T) {
 func TestBuildContextSetPackage(t *testing.T) {
 	ctx := NewBuildContext("app", nil)
 	pkg := NewPackage()
-	BindSetPackage(ctx, pkg)
+	ctx.setPackage(pkg)
 }
 
 func TestCleanContextPackageDelegation(t *testing.T) {
 	pkg := NewPackage()
-	ctx := BindSetCleanPackage(NewCleanContext("app", nil), pkg)
-	BindCleanContextRuntime(ctx, BindRuntimeConfig{
+	ctx := NewCleanContext("app", nil).setPackage(pkg)
+	testBindCleanRuntime(ctx, BindRuntimeConfig{
 		Dirs:       PkgDirs{SourceDir: "/src", BuildDir: "/build"},
 		SrcCodeDir: "/src/actual",
 	})
@@ -533,9 +533,15 @@ func TestEnsureConfigMissingTriggersMake(t *testing.T) {
 		t.Skip("make may not be on PATH on Windows")
 	}
 	dir := t.TempDir()
-	entry := (&KConfigEntry{name: "linux"}).SelectPreset("defconfig")
 	ctx := NewBuildContext("linux", nil)
-	BindBuildContextRuntime(ctx, BindRuntimeConfig{KConfigEntries: []*KConfigEntry{entry}})
+	testBindBuildRuntime(ctx, BindRuntimeConfig{
+		EnsureConfig: func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+			if err := runMake(srcDir, nil, "defconfig"); err != nil {
+				return false, err
+			}
+			return true, nil
+		},
+	})
 
 	makePath, err := findFakeMake(dir)
 	if err != nil {

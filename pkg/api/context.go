@@ -31,6 +31,7 @@ type ConfigContext struct {
 	addGlobalLdFlags        func(...string)
 	addGlobalLinks          func(...string)
 	defaultVisibilityHidden bool
+	applyPhase              bool
 	chipProfile             ChipProfile
 	chipProfileSet          bool
 	hostPackage             bool
@@ -53,11 +54,6 @@ func NewConfigContextWithPackage(pkgName string, pkg *Package) *ConfigContext {
 		ConfigAccessor: NewConfigAccessor(nil, nil),
 		pkgBase:        pkgBase{pkgName: pkgName},
 		pkg:            pkg,
-	}
-	if pkg != nil {
-		ctx.hostPackage = pkg.hostPackage
-		ctx.chipProfile = pkg.chipProfile
-		ctx.chipProfileSet = pkg.chipProfile.Name != ""
 	}
 	ctx.setStrictOwner(pkgName)
 	return ctx
@@ -143,6 +139,9 @@ func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext {
 	if ctx.pkg == nil {
 		fatalScript(ctx.PackageName(), "SetChipProfile", "no package associated with context")
 	}
+	if ctx.applyPhase {
+		fatalScript(ctx.PackageName(), "SetChipProfile", "cannot call SetChipProfile inside OnApply; declare it in OnConfig")
+	}
 	profile.Name = strings.TrimSpace(profile.Name)
 	profile.PreferredToolchain = strings.TrimSpace(profile.PreferredToolchain)
 	profile.TargetOS = strings.TrimSpace(profile.TargetOS)
@@ -150,12 +149,11 @@ func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext {
 	if profile.Name == "" {
 		fatalScript(ctx.PackageName(), "SetChipProfile", "chip name must not be empty")
 	}
-	if ctx.hostPackage || ctx.pkg.hostPackage {
+	if ctx.hostPackage {
 		fatalScript(ctx.PackageName(), "SetChipProfile", "cannot call SetChipProfile on a host package")
 	}
 	ctx.chipProfile = profile
 	ctx.chipProfileSet = true
-	ctx.pkg.SetChipProfile(profile)
 	return ctx
 }
 
@@ -163,8 +161,11 @@ func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
 	if ctx.pkg == nil {
 		fatalScript(ctx.PackageName(), "SetHostPackage", "no package associated with context")
 	}
+	if ctx.applyPhase {
+		fatalScript(ctx.PackageName(), "SetHostPackage", "cannot call SetHostPackage inside OnApply; declare it in OnConfig")
+	}
 	if v {
-		if ctx.chipProfile.Name != "" || ctx.pkg.chipProfile.Name != "" {
+		if ctx.chipProfile.Name != "" {
 			fatalScript(ctx.PackageName(), "SetHostPackage", "cannot call SetHostPackage(true) on a package with SetChipProfile")
 		}
 		for _, opt := range ctx.options {
@@ -175,7 +176,6 @@ func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
 	}
 	ctx.hostPackage = v
 	ctx.hostPackageSet = true
-	ctx.pkg.setHostPackage(v)
 	return ctx
 }
 
@@ -226,7 +226,7 @@ func (ctx *ConfigContext) Toolchains() []string {
 }
 
 func (ctx *ConfigContext) GlobalOption(name string) *Option {
-	if ctx.hostPackage || (ctx.pkg != nil && ctx.pkg.IsHostPackage()) {
+	if ctx.hostPackage {
 		fatalScript(ctx.PackageName(), "GlobalOption", "host package cannot declare GlobalOption %q", name)
 	}
 	opt := ctx.Option(name)
@@ -427,9 +427,8 @@ type BuildContext struct {
 	importConfigs        []string
 	depOutputFunc        func(depRef string) string
 	depBuildDirFunc      func(depRef string) string
-	targetOutputResolver func(ref, name string) (string, error)
+	targetOutputResolver func(caller *Target, ref, name string) (string, error)
 	targetMetaResolver   func(ref, key string) (any, bool, error)
-	activeOutputTarget   *Target
 	depSrcDirFunc        func(depRef string) string
 	depPackageDirFunc    func(depRef string) string
 	kconfigs             map[string]*KConfigResult
@@ -610,9 +609,6 @@ func (ctx *BuildContext) setPackage(pkg *Package) *BuildContext {
 	if pkg != nil && ctx.env.pkgName == "" {
 		ctx.env.pkgName = pkg.FullName()
 	}
-	if pkg != nil && pkg.IsHostPackage() {
-		ctx.env.hostPackage = true
-	}
 	return ctx
 }
 
@@ -633,7 +629,7 @@ func (ctx *BuildContext) setDepOutputFunc(fn func(string) string) *BuildContext 
 	return ctx
 }
 
-func (ctx *BuildContext) setTargetOutputResolver(fn func(ref, name string) (string, error)) *BuildContext {
+func (ctx *BuildContext) setTargetOutputResolver(fn func(caller *Target, ref, name string) (string, error)) *BuildContext {
 	ctx.targetOutputResolver = fn
 	return ctx
 }
@@ -671,9 +667,9 @@ func (ctx *BuildContext) TargetOutput(ref string, name ...string) string {
 	if ctx.targetOutputResolver == nil {
 		fatalScript(ctx.PackageName(), "TargetOutput", "not available")
 	}
-	out, err := ctx.targetOutputResolver(ref, outName)
+	out, err := ctx.targetOutputResolver(nil, ref, outName)
 	if err != nil {
-		fatalScript(ctx.PackageName(), "TargetOutput", "%v", err)
+		fatalScript(ctx.PackageName(), "TargetOutput", "%w", err)
 	}
 	return out
 }
@@ -684,7 +680,7 @@ func (ctx *BuildContext) TargetMeta(ref, key string) (any, bool) {
 	}
 	val, ok, err := ctx.targetMetaResolver(ref, key)
 	if err != nil {
-		fatalScript(ctx.PackageName(), "TargetMeta", "%v", err)
+		fatalScript(ctx.PackageName(), "TargetMeta", "%w", err)
 	}
 	return val, ok
 }

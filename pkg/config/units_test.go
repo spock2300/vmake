@@ -172,8 +172,8 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	if _, exists := boot.Config.Global.Options["from_boot_ext"]; exists {
 		t.Fatalf("bootloader from_boot_ext should be cleared by child unit null")
 	}
-	if got := boot.Provenance.Global["from_boot_ext"]; got != ValueSourceCleared {
-		t.Fatalf("bootloader Provenance.Global[from_boot_ext] = %q, want cleared", got)
+	if _, tp := foldEvalTiers(boot.Tiers, nil); tp.global["from_boot_ext"] != ProvenanceCleared {
+		t.Fatalf("bootloader tier provenance[from_boot_ext] = %q, want cleared", tp.global["from_boot_ext"])
 	}
 	if got := boot.Config.Entries["//sdk"].Options["log"]; got != "warn" {
 		t.Fatalf("bootloader //sdk:log = %v, want warn (parent unit local beats unit.extends)", got)
@@ -189,18 +189,25 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	if got := app.Config.Entries["//board"].Options["board_rev"]; got != "v2" {
 		t.Fatalf("app //board:board_rev = %v, want v2 (from child unit local)", got)
 	}
-	if got := app.Provenance.EntryOpt["//board"]["board_rev"]; got != ValueSourceUnit {
-		t.Fatalf("app Provenance.EntryOpt[//board][board_rev] = %q, want unit", got)
+	sess := NewSession(SessionInput{
+		MultiUnit: true,
+		Resolved:  res,
+		BaseLeaf:  res.Leaf,
+		Scopes: []WorkbenchScope{{
+			Name:       app.Name,
+			Install:    app.Install,
+			Roots:      app.Roots,
+			Extends:    app.Extends,
+			Inherited:  app.Inherited,
+			LeafConfig: app.Leaf,
+		}},
+	})
+	st := sess.Scope("app").State("//board", "board_rev")
+	if st.Provenance != ProvenanceUnit || !st.HasInherited {
+		t.Fatalf("app //board:board_rev state = %+v, want unit with inherited", st)
 	}
-
-	// LowerLayerHasOption checks for leaf-safe --unset
-	hasLower, err := res.LowerLayerHasOption(root, "app", "//board", "board_rev")
-	if err != nil || !hasLower {
-		t.Fatalf("LowerLayerHasOption(app, //board, board_rev) = %v, %v; want true, nil", hasLower, err)
-	}
-	hasLower, err = res.LowerLayerHasOption(root, "app", "//board", "nonexistent")
-	if err != nil || hasLower {
-		t.Fatalf("LowerLayerHasOption(app, //board, nonexistent) = %v, %v; want false, nil", hasLower, err)
+	if sess.Scope("app").State("//board", "nonexistent").HasInherited {
+		t.Fatal("nonexistent option reported HasInherited=true")
 	}
 }
 
@@ -417,15 +424,25 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 	if app.Config.Global.Options["optimization"] != "2" {
 		t.Fatalf("expected shared global optimization=2, got %v", app.Config.Global.Options["optimization"])
 	}
-	if app.Provenance.EntryOpt["//app"]["from_shared"] != ValueSourceShared {
-		t.Fatalf("expected from_shared provenance=shared, got %q", app.Provenance.EntryOpt["//app"]["from_shared"])
+	sess := NewSession(SessionInput{
+		MultiUnit: true,
+		Resolved:  res,
+		BaseLeaf:  res.Leaf,
+		Scopes: []WorkbenchScope{{
+			Name:       app.Name,
+			Install:    app.Install,
+			Roots:      app.Roots,
+			Extends:    app.Extends,
+			Inherited:  app.Inherited,
+			LeafConfig: app.Leaf,
+		}},
+	})
+	uSess := sess.Scope("app")
+	if st := uSess.State("//app", "from_shared"); st.Provenance != ProvenanceShared || !st.HasInherited {
+		t.Fatalf("from_shared state = %+v, want shared+inherited", st)
 	}
-	if app.Provenance.Global["optimization"] != ValueSourceShared {
-		t.Fatalf("expected optimization provenance=shared, got %q", app.Provenance.Global["optimization"])
-	}
-	hasLower, err := res.LowerLayerHasOption(root, "app", "//app", "from_shared")
-	if err != nil || !hasLower {
-		t.Fatalf("expected LowerLayerHasOption=true for shared option, got %v (err=%v)", hasLower, err)
+	if st := uSess.State("", "optimization"); st.Provenance != ProvenanceShared {
+		t.Fatalf("optimization state = %+v, want shared", st)
 	}
 
 	roundTrip := filepath.Join(root, "configs", "roundtrip.json")

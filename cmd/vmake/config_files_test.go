@@ -286,13 +286,15 @@ func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := &RuntimeContext{Config: cfg, ConfigPath: path}
-	result := &tui.ConfigResult{
-		Saved:        true,
-		Description:  "Board A 调试配置",
-		Toolchain:    "host",
-		GlobalValues: map[string]any{"optimization": "0", "toolchain": "host"},
-		Values:       map[string]map[string]any{"firmware": {"enabled": true}},
-	}
+	sess := config.NewSingleSession(config.SingleSessionInput{BaseLeaf: cfg})
+	sess.SetDescription("Board A 调试配置")
+	u := sess.Active()
+	u.Set("", "optimization", "0")
+	u.Set("", "toolchain", "host")
+	u.Set("firmware", "enabled", true)
+	u.Revert("firmware", "stale_explicit")
+	u.Revert("other", "drop_me")
+	result := &tui.ConfigResult{Saved: true, Session: sess}
 	if err := saveConfigResult(ctx, result); err != nil {
 		t.Fatal(err)
 	}

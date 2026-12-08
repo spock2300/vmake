@@ -190,8 +190,6 @@ type Package struct {
 	packageFunc        PackageFunc
 	scriptDir          string
 	patches            []string
-	chipProfile        ChipProfile
-	hostPackage        bool
 	scriptDigest       string
 	scriptModules      map[string]scriptModuleBinding
 }
@@ -393,6 +391,7 @@ func (p *Package) GetPatches() []string               { return p.patches }
 func (p *Package) RecipeDir() string                  { return p.scriptDir }
 func (p *Package) hostGetRequireFuncs() []RequireFunc { return p.requireFuncs }
 func (p *Package) hostHasConfigureDepsFuncs() bool    { return len(p.configureDepsFuncs) > 0 }
+func (p *Package) hostHasCleanFuncs() bool            { return len(p.cleanFuncs) > 0 }
 func (p *Package) hostHasBuildFuncs() bool            { return len(p.buildFuncs) > 0 }
 func (p *Package) hostGetPackageFunc() PackageFunc    { return p.packageFunc }
 
@@ -460,39 +459,6 @@ func (p *Package) hostEvalRequires(cfgVals map[string]any, options map[string]*O
 		}
 	})
 	return ctx.GetRequires()
-}
-
-func (p *Package) SetChipProfile(profile ChipProfile) *Package {
-	profile.Name = strings.TrimSpace(profile.Name)
-	profile.PreferredToolchain = strings.TrimSpace(profile.PreferredToolchain)
-	profile.TargetOS = strings.TrimSpace(profile.TargetOS)
-	profile.TargetTriple = strings.TrimSpace(profile.TargetTriple)
-	if profile.Name == "" {
-		fatalScript(p.FullName(), "SetChipProfile", "chip name must not be empty")
-	}
-	if p.hostPackage {
-		fatalScript(p.FullName(), "SetChipProfile", "cannot call SetChipProfile on a host package")
-	}
-	p.chipProfile = profile
-	return p
-}
-
-func (p *Package) ChipProfile() (ChipProfile, bool) {
-	if p.chipProfile.Name == "" {
-		return ChipProfile{}, false
-	}
-	return p.chipProfile, true
-}
-
-func (p *Package) setHostPackage(v bool) {
-	if v && p.chipProfile.Name != "" {
-		fatalScript(p.FullName(), "SetHostPackage", "cannot call SetHostPackage(true) on a package with SetChipProfile")
-	}
-	p.hostPackage = v
-}
-
-func (p *Package) IsHostPackage() bool {
-	return p.hostPackage
 }
 
 func (p *Package) ScriptModuleDir(modulePath string) string {

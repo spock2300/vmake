@@ -53,8 +53,8 @@ _Avoid_: 子包, 成员包, 模块
 _Avoid_: 自带 git 子包, own-Git 子包, 第三方子包
 
 **配置会话** (`ConfigSession` / config session):
-`pkg/config` 内承载单单元与多单元选项编辑、来源展示、差异比较与稀疏写回的模块；它直接读取 `ConfigEngine` 求出的 `EffectiveConfig`，不再维护镜像表。历史类型名 `Editor`/`EditorInput` 保留为其别名。
-_Avoid_: 编辑器镜像表, 平行投影, 配置快照
+`pkg/config` 内承载单构建单元与多构建单元选项编辑、继承来源展示、差异比较、KConfig 持久化与稀疏写回的模块；它直接读取 `ConfigEngine` 求出的 `EffectiveConfig`，不再维护镜像表。
+_Avoid_: 编辑器镜像表, 平行投影, 配置快照, Editor, EditorInput
 
 **源码存储** (`SourceStore` / source store):
 `pkg/repo` 内唯一负责外部与独立 Git 源码物化、共享对象缓存、树级锁、`state.json` 身份校验、清理与 `.vmake_deps/{src,out}/<canonical-key>/` 布局的深模块；对外仅暴露 `Materialize(SourceSpec)`、`WouldMaterialize(SourceSpec)` 与 `Release(key, mode)`，将本地包、本地路径模块与 `pkg link` 统一建模为 `InPlace` 来源（详见 ADR-0008）。
@@ -89,7 +89,7 @@ _Avoid_: 宿主目标, host tool target, 辅助构建包, 本地工具
 _Avoid_: 子构建, subbuild, 子图, subgraph, 镜像实例, 构建域, 构建分区
 
 **包定义** (`PackageDef` / package definition):
-`build.go` 的 `Main(p *api.Package)` 加载完成后产出的不可变静态配方，仅保存包元数据、依赖声明、补丁与生命周期回调；不持有单次构建或单构建单元的目录、配置值、工具链、平台或干跑状态，可在多个构建单元间直接共享。
+`build.go` 的 `Main(p *api.Package)` 加载完成后产出的严格不可变静态配方，仅保存包元数据、依赖声明、补丁与生命周期回调；芯片画像与宿主工具包均在 `OnConfig` 通过 `ConfigContext` 声明，不回写包定义，可在多个构建单元间直接共享。
 _Avoid_: 可变包对象, 克隆包, 运行时包实例
 
 **配方目录** (`RecipeDir` / recipe directory):

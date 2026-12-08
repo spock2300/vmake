@@ -49,21 +49,19 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 		GlobalOverrides:  map[string]any{"secret": "override-s"},
 		PackageOverrides: map[string]map[string]any{"//app": {"count": 9}},
 		Packages: map[string]PackageSchema{
-			"//app":        {Name: "//app", Local: true, Deps: []string{"sdk/mod/leaf", "//tool"}, Options: appCfg.GetOptions()},
+			"//app":        {Name: "//app", Local: true, Deps: []string{"sdk/mod/leaf", "//tool"}, Options: appCfg.GetOptions(), ChipProfile: api.ChipProfile{Name: "chip1", PreferredToolchain: "arm-gcc", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
 			"sdk/mod/leaf": {Name: "sdk/mod/leaf", Local: false, Options: leafCfg.GetOptions()},
 			"//tool":       {Name: "//tool", Local: true, Host: true, Options: hostCfg.GetOptions()},
 		},
-		GlobalOptions:      globalOpts,
-		Roots:              []string{"//app"},
-		Order:              []string{"sdk/mod/leaf", "//tool", "//app"},
-		PreferredToolchain: "arm-gcc",
-		DefaultToolchain:   "host",
-		ChipProfile:        api.ChipProfile{Name: "chip1", TargetOS: "none", TargetTriple: "arm-none-eabi"},
-		ToolchainTargetDefaults: func(tc string) (string, string) {
+		GlobalOptions:    globalOpts,
+		Roots:            []string{"//app"},
+		Order:            []string{"sdk/mod/leaf", "//tool", "//app"},
+		DefaultToolchain: "host",
+		LookupToolchain: func(tc string) ToolchainInfo {
 			if tc == "arm-gcc" {
-				return "none", "arm-none-eabi"
+				return ToolchainInfo{Available: true, TargetOS: "none", TargetTriple: "arm-none-eabi"}
 			}
-			return "", ""
+			return ToolchainInfo{Available: true}
 		},
 		ConfigureDeps: func(pkg string, ec *EffectiveConfig, active map[string]bool) ([]DerivedWrite, error) {
 			if pkg == "//app" {
@@ -80,7 +78,7 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 	}
 
 	// Global provenance checks
-	if got, ok := ec.GlobalOption("board"); !ok || got.Value != "custom" || got.Provenance != ProvenanceConfig || !got.Explicit {
+	if got, ok := ec.GlobalOption("board"); !ok || got.Value != "custom" || got.Provenance != ProvenanceUnit || !got.Explicit {
 		t.Fatalf("global board = %+v, ok=%v", got, ok)
 	}
 	if got, ok := ec.GlobalOption("secret"); !ok || got.Value != "override-s" || got.Provenance != ProvenanceOverride || !got.Explicit {
@@ -97,14 +95,14 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 	if got, ok := ec.PackageOption("//app", "count"); !ok || got.Value != 9 || got.Provenance != ProvenanceOverride || !got.Explicit {
 		t.Fatalf("//app:count = %+v, ok=%v", got, ok)
 	}
-	if got, ok := ec.PackageOption("//app", "label"); !ok || got.Value != "from-cfg" || got.Provenance != ProvenanceConfig || !got.Explicit {
+	if got, ok := ec.PackageOption("//app", "label"); !ok || got.Value != "from-cfg" || got.Provenance != ProvenanceUnit || !got.Explicit {
 		t.Fatalf("//app:label = %+v, ok=%v", got, ok)
 	}
 	if got, ok := ec.PackageOption("sdk/mod/leaf", "bt"); !ok || got.Value != true || got.Provenance != ProvenanceDerived || got.Owner != "//app" || got.Explicit {
 		t.Fatalf("sdk/mod/leaf:bt = %+v, ok=%v", got, ok)
 	}
 	// Explicit config beats OnConfigureDeps derived default
-	if got, ok := ec.PackageOption("sdk/mod/leaf", "mode"); !ok || got.Value != "device" || got.Provenance != ProvenanceConfig || !got.Explicit {
+	if got, ok := ec.PackageOption("sdk/mod/leaf", "mode"); !ok || got.Value != "device" || got.Provenance != ProvenanceUnit || !got.Explicit {
 		t.Fatalf("sdk/mod/leaf:mode = %+v, ok=%v", got, ok)
 	}
 
@@ -270,11 +268,11 @@ func TestConfigEngineToolchainTargetDefaultsProvenance(t *testing.T) {
 			Entries: map[string]*EntryConfig{},
 		},
 		DefaultToolchain: "host",
-		ToolchainTargetDefaults: func(tc string) (string, string) {
+		LookupToolchain: func(tc string) ToolchainInfo {
 			if tc == "arm-gcc" {
-				return "none", "arm-none-eabi"
+				return ToolchainInfo{Available: true, TargetOS: "none", TargetTriple: "arm-none-eabi"}
 			}
-			return "", ""
+			return ToolchainInfo{Available: true}
 		},
 	})
 	if err != nil {
@@ -300,20 +298,24 @@ func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tcDefaults := func(tc string) (string, string) {
+	lookupTC := func(tc string) ToolchainInfo {
 		if tc == "arm-none-eabi" {
-			return "none", "arm-none-eabi"
+			return ToolchainInfo{Available: true, TargetOS: "none", TargetTriple: "arm-none-eabi"}
 		}
-		return "", ""
+		return ToolchainInfo{Available: true}
 	}
 
 	ec, err := NewConfigEngine().Eval(EvalInput{
-		GlobalOptions:           globalOpts,
-		PreferredToolchain:      "arm-none-eabi",
-		DefaultToolchain:        "host",
-		ChipProfile:             api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"},
-		ChipOwner:               "hl/hl-soc-sdk/chip/py32f539",
-		ToolchainTargetDefaults: tcDefaults,
+		GlobalOptions:    globalOpts,
+		DefaultToolchain: "host",
+		Packages: map[string]PackageSchema{
+			"hl/hl-soc-sdk/chip/py32f539": {
+				Name:        "hl/hl-soc-sdk/chip/py32f539",
+				ChipProfile: api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"},
+			},
+		},
+		Active:          map[string]bool{"hl/hl-soc-sdk/chip/py32f539": true},
+		LookupToolchain: lookupTC,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -334,9 +336,9 @@ func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
 			Global:  &GlobalConfig{Toolchain: "arm-none-eabi", Options: map[string]any{}},
 			Entries: map[string]*EntryConfig{},
 		},
-		GlobalOptions:           globalOpts,
-		DefaultToolchain:        "host",
-		ToolchainTargetDefaults: tcDefaults,
+		GlobalOptions:    globalOpts,
+		DefaultToolchain: "host",
+		LookupToolchain:  lookupTC,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -345,21 +347,30 @@ func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
 		t.Fatalf("toolchain target_triple = %+v, ok=%v", got, ok)
 	}
 
-	conflictMsg := `active chip profile conflict: //chip-a declares "a", //chip-b declares "b"`
+	conflictPkgs := map[string]PackageSchema{
+		"//chip-a": {Name: "//chip-a", Local: true, ChipProfile: api.ChipProfile{Name: "a", PreferredToolchain: "tc-a"}},
+		"//chip-b": {Name: "//chip-b", Local: true, ChipProfile: api.ChipProfile{Name: "b", PreferredToolchain: "tc-b"}},
+	}
 	conflictEC, err := NewConfigEngine().Eval(EvalInput{
-		GlobalOptions:           globalOpts,
-		DefaultToolchain:        "host",
-		ChipConflict:            conflictMsg,
-		ToolchainTargetDefaults: tcDefaults,
+		GlobalOptions:    globalOpts,
+		DefaultToolchain: "host",
+		Packages:         conflictPkgs,
+		Active:           map[string]bool{"//chip-a": true, "//chip-b": true},
+		Order:            []string{"//chip-a", "//chip-b"},
+		LookupToolchain:  lookupTC,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantConflict := `active chip profile conflict: //chip-a declares "a", //chip-b declares "b"`
 	if conflictEC.Toolchain != "" {
 		t.Fatalf("conflict Toolchain = %q, want empty (must not fall back to host)", conflictEC.Toolchain)
 	}
-	if conflictEC.ChipConflict() != conflictMsg {
-		t.Fatalf("ChipConflict() = %q, want %q", conflictEC.ChipConflict(), conflictMsg)
+	if conflictEC.ChipConflict() != wantConflict {
+		t.Fatalf("ChipConflict() = %q, want %q", conflictEC.ChipConflict(), wantConflict)
+	}
+	if conflictEC.BlockingError() == nil || conflictEC.BlockingError().Error() != wantConflict {
+		t.Fatalf("conflict BlockingError() = %v, want %q", conflictEC.BlockingError(), wantConflict)
 	}
 	if got, ok := conflictEC.GlobalOption(api.ToolchainOptionName); !ok || got.Value != "" || got.Explicit {
 		t.Fatalf("conflict global toolchain = %+v, ok=%v, want empty non-explicit", got, ok)
@@ -371,15 +382,182 @@ func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
 			Global:  &GlobalConfig{Toolchain: "arm-none-eabi", Options: map[string]any{}},
 			Entries: map[string]*EntryConfig{},
 		},
-		GlobalOptions:           globalOpts,
-		DefaultToolchain:        "host",
-		ChipConflict:            conflictMsg,
-		ToolchainTargetDefaults: tcDefaults,
+		GlobalOptions:    globalOpts,
+		DefaultToolchain: "host",
+		Packages:         conflictPkgs,
+		Active:           map[string]bool{"//chip-a": true, "//chip-b": true},
+		Order:            []string{"//chip-a", "//chip-b"},
+		LookupToolchain:  lookupTC,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overrideEC.Toolchain != "arm-none-eabi" || overrideEC.ChipConflict() != "" {
-		t.Fatalf("explicit toolchain over conflict = (%q, conflict=%q)", overrideEC.Toolchain, overrideEC.ChipConflict())
+	if overrideEC.Toolchain != "arm-none-eabi" || overrideEC.ChipConflict() != "" || overrideEC.BlockingError() != nil {
+		t.Fatalf("explicit toolchain over conflict = (%q, conflict=%q, err=%v)", overrideEC.Toolchain, overrideEC.ChipConflict(), overrideEC.BlockingError())
+	}
+}
+
+func TestConfigEngineTiersAndChipDiagnostics(t *testing.T) {
+	globalOpts, err := api.MergeGlobalOptions(nil, []string{"host", "arm-none-eabi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appCfg := api.NewConfigContext("//app")
+	appCfg.Option("shared_opt").SetDefault("def")
+	appCfg.Option("ext_opt").SetDefault("def")
+	appCfg.Option("unit_opt").SetDefault("def")
+	appCfg.Option("cleared_opt").SetDefault("def")
+
+	tiers := []ConfigTier{
+		{
+			Source: ProvenanceShared,
+			Config: &ConfigFile{
+				Global: &GlobalConfig{Options: map[string]any{"optimization": "2"}},
+				Entries: map[string]*EntryConfig{
+					"//app": {Options: map[string]any{"shared_opt": "s", "ext_opt": "s", "cleared_opt": "s"}},
+				},
+			},
+		},
+		{
+			Source: ProvenanceExtends,
+			Config: &ConfigFile{
+				Entries: map[string]*EntryConfig{
+					"//app": {Options: map[string]any{"ext_opt": "e", "unit_opt": "e"}},
+				},
+			},
+		},
+		{
+			Source: ProvenanceUnit,
+			Config: &ConfigFile{
+				Entries: map[string]*EntryConfig{
+					"//app": {Options: map[string]any{"unit_opt": "u", "cleared_opt": nil}},
+				},
+			},
+		},
+	}
+
+	ec, err := NewConfigEngine().Eval(EvalInput{
+		Tiers:            tiers,
+		GlobalOptions:    globalOpts,
+		DefaultToolchain: "host",
+		Packages: map[string]PackageSchema{
+			"//app": {Name: "//app", Local: true, Options: appCfg.GetOptions()},
+		},
+		Active: map[string]bool{"//app": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ec.GlobalOption("optimization"); got.Value != "2" || got.Provenance != ProvenanceShared || !got.Explicit {
+		t.Fatalf("global optimization = %+v", got)
+	}
+	if got, _ := ec.PackageOption("//app", "shared_opt"); got.Value != "s" || got.Provenance != ProvenanceShared || !got.Explicit {
+		t.Fatalf("shared_opt = %+v", got)
+	}
+	if got, _ := ec.PackageOption("//app", "ext_opt"); got.Value != "e" || got.Provenance != ProvenanceExtends || !got.Explicit {
+		t.Fatalf("ext_opt = %+v", got)
+	}
+	if got, _ := ec.PackageOption("//app", "unit_opt"); got.Value != "u" || got.Provenance != ProvenanceUnit || !got.Explicit {
+		t.Fatalf("unit_opt = %+v", got)
+	}
+	if got, _ := ec.PackageOption("//app", "cleared_opt"); got.Value != "def" || got.Provenance != ProvenanceDefault || got.Explicit {
+		t.Fatalf("cleared_opt = %+v, want fallback to default", got)
+	}
+	if ec.tierProv.entryOpt["//app"]["cleared_opt"] != ProvenanceCleared {
+		t.Fatalf("tier provenance cleared_opt = %q, want cleared", ec.tierProv.entryOpt["//app"]["cleared_opt"])
+	}
+
+	// Table-driven chip diagnostics (pure & non-fatal Eval)
+	chipPkgs := map[string]PackageSchema{
+		"//app":    {Name: "//app", Local: true, Deps: []string{"//chip-a", "//chip-b"}},
+		"//chip-a": {Name: "//chip-a", Local: true, ChipProfile: api.ChipProfile{Name: "chip-a", PreferredToolchain: "missing-tc", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
+		"//chip-b": {Name: "//chip-b", Local: true, ChipProfile: api.ChipProfile{Name: "chip-b", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
+		"//tool":   {Name: "//tool", Local: true, Host: true},
+	}
+	lookup := func(name string) ToolchainInfo {
+		if name == "arm-none-eabi" {
+			return ToolchainInfo{Available: true, TargetOS: "none", TargetTriple: "arm-none-eabi"}
+		}
+		return ToolchainInfo{Available: false}
+	}
+
+	for _, tc := range []struct {
+		name         string
+		active       map[string]bool
+		cfgChip      string
+		tcOverride   string
+		wantKind     DiagnosticKind
+		wantBlocking bool
+		wantTC       string
+	}{
+		{
+			name:         "missing preferred toolchain blocks",
+			active:       map[string]bool{"//app": true, "//chip-a": true},
+			wantKind:     DiagToolchainMissing,
+			wantBlocking: true,
+			wantTC:       "missing-tc",
+		},
+		{
+			name:         "configured chip mismatch blocks without explicit toolchain",
+			active:       map[string]bool{"//app": true, "//chip-b": true},
+			cfgChip:      "chip-a",
+			wantKind:     DiagChipMismatch,
+			wantBlocking: true,
+			wantTC:       "arm-none-eabi",
+		},
+		{
+			name:         "configured chip mismatch non-blocking with explicit toolchain",
+			active:       map[string]bool{"//app": true, "//chip-b": true},
+			cfgChip:      "chip-a",
+			tcOverride:   "arm-none-eabi",
+			wantKind:     DiagChipMismatch,
+			wantBlocking: false,
+			wantTC:       "arm-none-eabi",
+		},
+		{
+			name:         "inactive known chip blocks",
+			active:       map[string]bool{"//app": true, "//tool": true},
+			cfgChip:      "chip-b",
+			wantKind:     DiagChipInactive,
+			wantBlocking: true,
+			wantTC:       "host",
+		},
+		{
+			name:         "unknown chip blocks",
+			active:       map[string]bool{"//app": true},
+			cfgChip:      "chip-unknown",
+			wantKind:     DiagChipUnknown,
+			wantBlocking: true,
+			wantTC:       "host",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := newConfigFile()
+			if tc.cfgChip != "" {
+				cfg.Global.Options[api.ChipOptionName] = tc.cfgChip
+			}
+			got, err := NewConfigEngine().Eval(EvalInput{
+				Config:            cfg,
+				Packages:          chipPkgs,
+				Active:            tc.active,
+				Order:             []string{"//chip-a", "//chip-b", "//tool", "//app"},
+				ToolchainOverride: tc.tcOverride,
+				DefaultToolchain:  "host",
+				LookupToolchain:   lookup,
+			})
+			if err != nil {
+				t.Fatalf("Eval must be non-fatal, got err=%v", err)
+			}
+			if got.Toolchain != tc.wantTC {
+				t.Errorf("Toolchain = %q, want %q", got.Toolchain, tc.wantTC)
+			}
+			diags := got.Diagnostics()
+			if len(diags) == 0 || diags[0].Kind != tc.wantKind || diags[0].Blocking != tc.wantBlocking {
+				t.Fatalf("diagnostics = %+v, want kind=%v blocking=%v", diags, tc.wantKind, tc.wantBlocking)
+			}
+			if (got.BlockingError() != nil) != tc.wantBlocking {
+				t.Fatalf("BlockingError() = %v, want blocking=%v", got.BlockingError(), tc.wantBlocking)
+			}
+		})
 	}
 }

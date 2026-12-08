@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -12,24 +13,24 @@ func TestNeededGlobalFlags(t *testing.T) {
 	r.Graph().Order = []string{"dep", "extra", "root"}
 	ctx := &RuntimeContext{
 		Resolver: r,
-		bufferedGlobalFlags: map[string]*packageGlobalFlags{
-			"dep": {
-				cFlags:  []string{"-DDEP"},
-				ldFlags: []string{"-ldep"},
-				links:   []string{"-ldep"},
-			},
-			"extra": {
-				cFlags:   []string{"-DEXTRA"},
-				cxxFlags: []string{"-DEXTRA_CXX"},
-				ldFlags:  []string{"-DEXTRA_LD"},
-				links:    []string{"-lextra"},
-			},
-			"root": {
-				cFlags:   []string{"-DROOT", "-DROOT"},
-				cxxFlags: []string{"-std=c++20"},
-				ldFlags:  []string{"-Wl,--gc-sections"},
-				links:    []string{"-lm"},
-			},
+	}
+	ctx.Workspace().ConfigGlobalFlags = map[string]api.BindGlobalFlags{
+		"dep": {
+			CFlags:  []string{"-DDEP"},
+			LdFlags: []string{"-ldep"},
+			Links:   []string{"-ldep"},
+		},
+		"extra": {
+			CFlags:   []string{"-DEXTRA"},
+			CxxFlags: []string{"-DEXTRA_CXX"},
+			LdFlags:  []string{"-DEXTRA_LD"},
+			Links:    []string{"-lextra"},
+		},
+		"root": {
+			CFlags:   []string{"-DROOT", "-DROOT"},
+			CxxFlags: []string{"-std=c++20"},
+			LdFlags:  []string{"-Wl,--gc-sections"},
+			Links:    []string{"-lm"},
 		},
 	}
 

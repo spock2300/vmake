@@ -102,7 +102,8 @@ func (s *Scheduler) compileSource(resolved *ResolvedTarget, src string) (string,
 }
 
 func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *ResolvedTarget, src string) (string, []string, bool, error) {
-	pkgInfo := s.pkgs[resolved.Node.PkgName]
+	pkgInfo := s.pkgInfo(resolved.Node.PkgName)
+	prof := s.profileFor(resolved.Node.PkgName)
 	workDir := pkgInfo.SourceDir
 	object, err := objectPath(resolved.Node.FullName, src, workDir)
 	if err != nil {
@@ -115,10 +116,10 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 		CFlags:   resolved.AllCFlags,
 		CxxFlags: resolved.AllCxxFlags,
 		Language: sourceLanguage(src),
-		clang:    s.compiler.clangCC,
+		clang:    prof.compiler.clangCC,
 		rspDir:   resolveWorkPath(workDir, pkgInfo.RspDir()),
 	}
-	planner := *s.compiler
+	planner := *prof.compiler
 	planner.targetOS = s.targetOS(resolved.Node.PkgName)
 	plan, err := planner.planCompile(src, objRel, opts, workDir)
 	if err != nil {
@@ -126,7 +127,7 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 	}
 	s.ccWriter.AddSpec(workDir, src, plan.Display)
 
-	env, err := environmentSignature(s.compiler.env)
+	env, err := environmentSignature(prof.compiler.env)
 	if err != nil {
 		return "", nil, false, err
 	}
@@ -137,7 +138,7 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 		Target:       resolved.Node.FullName,
 		WorkDir:      workDir,
 		TargetOS:     s.targetOS(resolved.Node.PkgName),
-		Tools:        s.toolIdentity(),
+		Tools:        prof.toolIdentity(),
 		Environment:  env,
 		Commands:     plan.Commands,
 		Inputs:       append([]string{src}, deps...),
@@ -152,7 +153,7 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 			s.stats.RecordCompile(resolved.Node.FullName, src)
 		}
 		vlog.Info("  CC %s", src)
-		compiler := *s.compiler
+		compiler := *prof.compiler
 		compiler.targetOS = s.targetOS(resolved.Node.PkgName)
 		deps, err := compiler.ExecutePlanContext(ctx, plan, src, objRel, workDir)
 		if err != nil {

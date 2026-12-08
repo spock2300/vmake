@@ -7,20 +7,24 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func TestResolveInitialStateDerivesChipToolchainAndDefaults(t *testing.T) {
+func TestNewSessionFromWorkbenchDerivesChipToolchainAndDefaults(t *testing.T) {
 	options := map[string]*api.Option{
 		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ChipOptionName:      mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
 	}
-	state := resolveInitialState(&config.Workbench{
+	state := config.NewSessionFromWorkbench(&config.Workbench{
 		Options:       map[string]map[string]*api.Option{"app": options},
 		GlobalOptions: options,
-		GlobalValues:  map[string]any{},
 		ChipProfiles: map[string]api.ChipProfile{
 			"chip-a": {Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none", TargetTriple: "arm"},
 		},
-	})
+		Scopes: []config.WorkbenchScope{{
+			Name:         config.DefaultUnitName,
+			Install:      true,
+			GlobalValues: map[string]any{},
+		}},
+	}).Active()
 	if got := state.Get("", api.ToolchainOptionName); got != "tc-a" {
 		t.Fatalf("derived toolchain = %v, want tc-a", got)
 	}
@@ -34,7 +38,7 @@ func TestResolveInitialStateDerivesChipToolchainAndDefaults(t *testing.T) {
 	}
 }
 
-func TestResolveInitialStatePreservesExplicitToolchainAndInputMaps(t *testing.T) {
+func TestNewSessionFromWorkbenchPreservesExplicitToolchainAndInputMaps(t *testing.T) {
 	globalOptions := map[string]*api.Option{
 		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
@@ -47,12 +51,16 @@ func TestResolveInitialStatePreservesExplicitToolchainAndInputMaps(t *testing.T)
 	}
 	globalValues := map[string]any{api.ToolchainOptionName: "explicit"}
 	values := map[string]map[string]any{"app": {api.ToolchainOptionName: "stale"}}
-	state := resolveInitialState(&config.Workbench{
+	state := config.NewSessionFromWorkbench(&config.Workbench{
 		Options:       packageOptions,
 		GlobalOptions: globalOptions,
-		GlobalValues:  globalValues,
-		Values:        values,
-	})
+		Scopes: []config.WorkbenchScope{{
+			Name:         config.DefaultUnitName,
+			Install:      true,
+			GlobalValues: globalValues,
+			Values:       values,
+		}},
+	}).Active()
 	if got := state.Get("", api.ToolchainOptionName); got != "explicit" {
 		t.Fatalf("explicit toolchain = %v, want explicit", got)
 	}
@@ -70,15 +78,15 @@ func TestResolveInitialStatePreservesExplicitToolchainAndInputMaps(t *testing.T)
 	}
 
 	if got := len(globalValues); got != 1 {
-		t.Fatalf("resolveInitialState mutated caller global values: %v", globalValues)
+		t.Fatalf("NewSessionFromWorkbench mutated caller global values: %v", globalValues)
 	}
 	if got := globalValues[api.ToolchainOptionName]; got != "explicit" {
 		t.Fatalf("caller toolchain = %v, want explicit", got)
 	}
 	if _, ok := values["app"][api.ToolchainOptionName]; !ok {
-		t.Fatal("resolveInitialState mutated caller package values")
+		t.Fatal("NewSessionFromWorkbench mutated caller package values")
 	}
 	if got := len(values["app"]); got != 1 {
-		t.Fatalf("resolveInitialState mutated caller package values: %v", values["app"])
+		t.Fatalf("NewSessionFromWorkbench mutated caller package values: %v", values["app"])
 	}
 }

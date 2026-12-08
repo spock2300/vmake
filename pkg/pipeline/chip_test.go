@@ -12,13 +12,30 @@ import (
 
 func chipTestContext(t *testing.T, nodes ...*resolver.PackageNode) *RuntimeContext {
 	t.Helper()
-	r := resolver.NewResolver(nil, t.TempDir())
+	dir := t.TempDir()
+	r := resolver.NewResolver(nil, dir)
 	graph := r.Graph()
+	pkgChipProfiles := make(map[string]api.ChipProfile)
 	for _, node := range nodes {
 		graph.Order = append(graph.Order, node.ID)
 		graph.Packages[node.ID] = node
+		if node.Pkg != nil {
+			res, err := api.BindEvalConfig(node.Pkg, node.ID, dir)
+			if err != nil {
+				t.Fatalf("BindEvalConfig(%s): %v", node.ID, err)
+			}
+			if res.HasChipProfile {
+				pkgChipProfiles[node.ID] = res.ChipProfile
+			}
+		}
 	}
-	return &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: graph}
+	return &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: graph, pkgChipProfiles: pkgChipProfiles}
+}
+
+func setChipProfile(node *resolver.PackageNode, profile api.ChipProfile) {
+	node.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(profile)
+	})
 }
 
 func chipOption(values ...string) *api.Option {
@@ -30,11 +47,11 @@ func chipOption(values ...string) *api.Option {
 
 func TestCollectChipProfiles(t *testing.T) {
 	first := localNode("chip-a")
-	first.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(first, api.ChipProfile{
 		Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none", TargetTriple: "triple-a",
 	})
 	second := localNode("chip-b")
-	second.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(second, api.ChipProfile{
 		Name: "chip-b", PreferredToolchain: "tc-b", TargetOS: "none", TargetTriple: "triple-b",
 	})
 	ctx := chipTestContext(t, first, second)
@@ -51,9 +68,9 @@ func TestCollectChipProfiles(t *testing.T) {
 
 func TestCollectChipProfilesConflict(t *testing.T) {
 	first := localNode("chip-a")
-	first.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a"})
+	setChipProfile(first, api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a"})
 	second := localNode("chip-b")
-	second.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-b"})
+	setChipProfile(second, api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-b"})
 	ctx := chipTestContext(t, first, second)
 	if err := collectChipProfiles(ctx); err == nil || !strings.Contains(err.Error(), "chip-a") {
 		t.Fatalf("conflict error = %v", err)
@@ -76,9 +93,9 @@ func TestExtendChipChoice(t *testing.T) {
 
 func TestExtendChipChoiceDoesNotMutateAllOptionsOrLeakPrunedPackages(t *testing.T) {
 	neededChip := localNode("chip-a")
-	neededChip.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a"})
+	setChipProfile(neededChip, api.ChipProfile{Name: "chip-a"})
 	prunedChip := localNode("chip-pruned")
-	prunedChip.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-pruned"})
+	setChipProfile(prunedChip, api.ChipProfile{Name: "chip-pruned"})
 	ctx := chipTestContext(t, neededChip, prunedChip)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -123,11 +140,11 @@ func TestExtendChipChoiceDoesNotCreateOption(t *testing.T) {
 func TestResolveActiveChipUsesNeededProfile(t *testing.T) {
 	tc := registerTargetDefaultsToolchain(t, "chip-default", "none", "arm-none-eabi")
 	active := localNode("chip-a")
-	active.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(active, api.ChipProfile{
 		Name: "chip-a", PreferredToolchain: tc, TargetOS: "none", TargetTriple: "arm-none-eabi",
 	})
 	inactive := localNode("chip-b")
-	inactive.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(inactive, api.ChipProfile{
 		Name: "chip-b", PreferredToolchain: "other-tc", TargetOS: "none", TargetTriple: "other",
 	})
 	ctx := chipTestContext(t, active, inactive)
@@ -149,9 +166,9 @@ func TestResolveActiveChipUsesNeededProfile(t *testing.T) {
 
 func TestResolveActiveChipIgnoresUnconfiguredDefault(t *testing.T) {
 	first := localNode("chip-a")
-	first.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a"})
+	setChipProfile(first, api.ChipProfile{Name: "chip-a"})
 	second := localNode("chip-b")
-	second.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-b"})
+	setChipProfile(second, api.ChipProfile{Name: "chip-b"})
 	ctx := chipTestContext(t, first, second)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -176,9 +193,9 @@ func TestResolveActiveChipIgnoresOptionWithoutProfiles(t *testing.T) {
 
 func TestResolveActiveChipConflict(t *testing.T) {
 	first := localNode("chip-a")
-	first.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a"})
+	setChipProfile(first, api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a"})
 	second := localNode("chip-b")
-	second.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-b", PreferredToolchain: "tc-b"})
+	setChipProfile(second, api.ChipProfile{Name: "chip-b", PreferredToolchain: "tc-b"})
 	ctx := chipTestContext(t, first, second)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -191,9 +208,9 @@ func TestResolveActiveChipConflict(t *testing.T) {
 
 func TestResolveActiveChipExplicitToolchainBypassesConflict(t *testing.T) {
 	first := localNode("chip-a")
-	first.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a"})
+	setChipProfile(first, api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a"})
 	second := localNode("chip-b")
-	second.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-b", PreferredToolchain: "tc-b"})
+	setChipProfile(second, api.ChipProfile{Name: "chip-b", PreferredToolchain: "tc-b"})
 	ctx := chipTestContext(t, first, second)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -210,7 +227,7 @@ func TestResolveActiveChipExplicitToolchainBypassesConflict(t *testing.T) {
 
 func TestResolveActiveChipMissingToolchain(t *testing.T) {
 	active := localNode("chip-a")
-	active.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: "missing-chip-toolchain"})
+	setChipProfile(active, api.ChipProfile{Name: "chip-a", PreferredToolchain: "missing-chip-toolchain"})
 	ctx := chipTestContext(t, active)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -225,9 +242,9 @@ func TestResolveActiveChipMissingToolchain(t *testing.T) {
 func TestResolveActiveChipRejectsConfiguredMismatch(t *testing.T) {
 	tc := registerTargetDefaultsToolchain(t, "chip-mismatch", "none", "arm-none-eabi")
 	active := localNode("chip-a")
-	active.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: tc})
+	setChipProfile(active, api.ChipProfile{Name: "chip-a", PreferredToolchain: tc})
 	inactive := localNode("chip-b")
-	inactive.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-b"})
+	setChipProfile(inactive, api.ChipProfile{Name: "chip-b"})
 	ctx := chipTestContext(t, active, inactive)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -242,11 +259,11 @@ func TestResolveActiveChipRejectsConfiguredMismatch(t *testing.T) {
 func TestResolveActiveChipExplicitToolchainKeepsNeededProfile(t *testing.T) {
 	tc := registerTargetDefaultsToolchain(t, "chip-explicit", "none", "arm-none-eabi")
 	active := localNode("chip-a")
-	active.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(active, api.ChipProfile{
 		Name: "chip-a", PreferredToolchain: tc, TargetOS: "none", TargetTriple: "arm-none-eabi",
 	})
 	inactive := localNode("chip-b")
-	inactive.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-b"})
+	setChipProfile(inactive, api.ChipProfile{Name: "chip-b"})
 	ctx := chipTestContext(t, active, inactive)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -273,7 +290,7 @@ func TestResolveActiveChipWithoutProfilesKeepsChipOption(t *testing.T) {
 func TestResolveActiveChipForDisplayUsesSelectedProfile(t *testing.T) {
 	tc := registerTargetDefaultsToolchain(t, "chip-display", "none", "arm-none-eabi")
 	active := localNode("chip-a")
-	active.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(active, api.ChipProfile{
 		Name: "chip-a", PreferredToolchain: tc, TargetOS: "none", TargetTriple: "arm-none-eabi",
 	})
 	ctx := chipTestContext(t, active)
@@ -281,9 +298,6 @@ func TestResolveActiveChipForDisplayUsesSelectedProfile(t *testing.T) {
 	ResolveActiveChipForDisplay(ctx)
 	if ctx.PreferredToolchain != tc || ctx.chipProfile.Name != "chip-a" {
 		t.Fatalf("display profile = %+v / %q", ctx.chipProfile, ctx.PreferredToolchain)
-	}
-	if got := ctx.Configuration().ChipProfile.Name; got != "chip-a" {
-		t.Fatalf("Configuration() does not expose the display profile: %q", got)
 	}
 }
 
@@ -295,10 +309,10 @@ func TestResolveActiveChipForDisplayFiltersBoardSelectionAndConflict(t *testing.
 	app.Source.Dir = dir
 	chipA.Source.Dir = dir
 	chipB.Source.Dir = dir
-	chipA.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(chipA, api.ChipProfile{
 		Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi",
 	})
-	chipB.Pkg.SetChipProfile(api.ChipProfile{
+	setChipProfile(chipB, api.ChipProfile{
 		Name: "py32f537", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi",
 	})
 	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
@@ -340,8 +354,9 @@ func TestResolveActiveChipForDisplayFiltersBoardSelectionAndConflict(t *testing.
 }
 
 func TestProjectPlatformUsesChipProfileDefaults(t *testing.T) {
-	ctx := chipTestContext(t)
-	ctx.chipProfile = api.ChipProfile{Name: "chip-a", TargetOS: "none", TargetTriple: "arm-none-eabi"}
+	node := localNode("chip-a")
+	setChipProfile(node, api.ChipProfile{Name: "chip-a", TargetOS: "none", TargetTriple: "arm-none-eabi"})
+	ctx := chipTestContext(t, node)
 	platform, err := ProjectPlatform(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -354,28 +369,31 @@ func TestProjectPlatformUsesChipProfileDefaults(t *testing.T) {
 func TestChipTargetsApply(t *testing.T) {
 	alternate := registerTargetDefaultsToolchain(t, "chip-alt", "none", "arm-none-eabi")
 	other := registerTargetDefaultsToolchain(t, "chip-other", "none", "riscv32-unknown-elf")
+	lookupTriple := func(name string) string {
+		return lookupToolchainInfo(name).TargetTriple
+	}
 	profile := api.ChipProfile{
 		Name:               "chip-a",
 		PreferredToolchain: "chip-preferred",
 		TargetOS:           "none",
 		TargetTriple:       "arm-none-eabi",
 	}
-	if !chipTargetsApply(profile, "chip-preferred") {
+	if !config.ChipTargetsApply(profile, "chip-preferred", lookupTriple) {
 		t.Error("preferred toolchain should apply")
 	}
-	if !chipTargetsApply(profile, alternate) {
+	if !config.ChipTargetsApply(profile, alternate, lookupTriple) {
 		t.Error("alternate toolchain with the same triple should apply")
 	}
-	if chipTargetsApply(profile, other) {
+	if config.ChipTargetsApply(profile, other, lookupTriple) {
 		t.Error("toolchain with another triple should not apply")
 	}
-	if chipTargetsApply(profile, "host") {
+	if config.ChipTargetsApply(profile, "host", lookupTriple) {
 		t.Error("host should not apply chip targets")
 	}
-	if !chipTargetsApply(api.ChipProfile{Name: "chip-a"}, "host") {
+	if !config.ChipTargetsApply(api.ChipProfile{Name: "chip-a"}, "host", lookupTriple) {
 		t.Error("profile without a preferred toolchain should apply")
 	}
-	if chipTargetsApply(api.ChipProfile{}, "host") {
+	if config.ChipTargetsApply(api.ChipProfile{}, "host", lookupTriple) {
 		t.Error("empty profile should not apply")
 	}
 }
@@ -383,7 +401,7 @@ func TestChipTargetsApply(t *testing.T) {
 func TestCollectChipProfilesIncludesRemotePackages(t *testing.T) {
 	local := localNode("app")
 	remote := remoteNode("vendor/sdk/chip")
-	remote.Pkg.SetChipProfile(api.ChipProfile{Name: "remote-chip", PreferredToolchain: "arm", TargetOS: "none"})
+	setChipProfile(remote, api.ChipProfile{Name: "remote-chip", PreferredToolchain: "arm", TargetOS: "none"})
 	ctx := chipTestContext(t, local, remote)
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
@@ -396,9 +414,9 @@ func TestCollectChipProfilesIncludesRemotePackages(t *testing.T) {
 
 func TestCollectChipProfilesRemoteConflict(t *testing.T) {
 	local := localNode("chip-local")
-	local.Pkg.SetChipProfile(api.ChipProfile{Name: "shared-chip", PreferredToolchain: "local-tc"})
+	setChipProfile(local, api.ChipProfile{Name: "shared-chip", PreferredToolchain: "local-tc"})
 	remote := remoteNode("vendor/sdk/chip")
-	remote.Pkg.SetChipProfile(api.ChipProfile{Name: "shared-chip", PreferredToolchain: "remote-tc"})
+	setChipProfile(remote, api.ChipProfile{Name: "shared-chip", PreferredToolchain: "remote-tc"})
 	ctx := chipTestContext(t, local, remote)
 	if err := collectChipProfiles(ctx); err == nil || !strings.Contains(err.Error(), "shared-chip") {
 		t.Fatalf("remote conflict error = %v", err)
@@ -407,9 +425,9 @@ func TestCollectChipProfilesRemoteConflict(t *testing.T) {
 
 func TestSyncOrUpdateDepsAllowsMultipleChipsInSDKRepo(t *testing.T) {
 	first := localNode("chip-a")
-	first.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none"})
+	setChipProfile(first, api.ChipProfile{Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none"})
 	second := localNode("chip-b")
-	second.Pkg.SetChipProfile(api.ChipProfile{Name: "chip-b", PreferredToolchain: "tc-b", TargetOS: "none"})
+	setChipProfile(second, api.ChipProfile{Name: "chip-b", PreferredToolchain: "tc-b", TargetOS: "none"})
 	ctx := chipTestContext(t, first, second)
 	tmp := t.TempDir()
 	ctx.WorkDir = tmp

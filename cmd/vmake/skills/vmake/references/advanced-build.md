@@ -102,7 +102,7 @@ t.SetLinkerScript("stm32f4.ld").                // Or UseDependencyLinkerScript(
 
 ## Host Packages
 
-Declare a host tool package in `OnConfig` with `ctx.SetHostPackage(true)` (mutually exclusive with `SetChipProfile`; query via `p.IsHostPackage()`).
+Declare a host tool package in `OnConfig` with `ctx.SetHostPackage(true)` (mutually exclusive with `ctx.SetChipProfile`; not allowed inside `SetOnApply`).
 
 - Binds to `host` (or another host-compatible toolchain), fixes `target_os = runtime.GOOS` / `target_triple = ""`, and is isolated from project `AddGlobal*` flags, `CONFIG_*` global macros, `GlobalOption`, and target build axes (`BuildDir` stays stable and `up-to-date` across target SKU/toolchain switches).
 - Pure `TargetVoid` host packages do not require a host C compiler.

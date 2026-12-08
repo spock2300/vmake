@@ -224,10 +224,10 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 			t.Fatal("non-exported dependency edge must be hidden from TUI workbench Deps")
 		}
 	}
-	if _, ok := wb.DerivedOptions[extHidden]; ok {
+	if _, ok := wb.Scopes[0].DerivedOptions[extHidden]; ok {
 		t.Fatal("non-exported package DerivedOptions must be hidden from TUI workbench")
 	}
-	if _, ok := wb.DerivedOptions[extFacade]["secret_knob"]; ok {
+	if _, ok := wb.Scopes[0].DerivedOptions[extFacade]["secret_knob"]; ok {
 		t.Fatal("internal option DerivedOptions must be hidden from TUI workbench")
 	}
 	if _, ok := wb.Options[extFacade]["fps"]; !ok {

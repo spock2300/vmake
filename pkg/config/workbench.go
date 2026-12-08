@@ -27,18 +27,27 @@ type Preview struct {
 	DerivedOptions map[string]map[string]any
 	DerivedOwners  map[string]map[string]string
 	ActiveChip     ActiveChipState
+	Toolchain      string
 }
 
-type WorkbenchUnit struct {
-	Name                string
-	Install             bool
-	Roots               []string
-	Extends             string
-	Consumers           []string
-	Inherited           *ConfigFile
-	InheritedProvenance OptionProvenance
-	Workbench           *Workbench
-	Provenance          OptionProvenance
+type WorkbenchScope struct {
+	Name               string
+	Install            bool
+	Roots              []string
+	Extends            string
+	Consumers          []string
+	Inherited          []ConfigTier
+	LeafConfig         *ConfigFile
+	Values             map[string]map[string]any
+	GlobalValues       map[string]any
+	DerivedOptions     map[string]map[string]any
+	DerivedOwners      map[string]map[string]string
+	CurrentToolchain   string
+	InitialPreview     Preview
+	FocusActive        bool
+	Preview            func(cfg *ConfigFile) (Preview, bool)
+	InitialPresets     map[string]string
+	InitialKConfigText map[string]string
 }
 
 type Workbench struct {
@@ -48,15 +57,7 @@ type Workbench struct {
 	PackageContainer map[string]string
 	Deps             map[string][]string
 	Options          map[string]map[string]*api.Option
-	Values           map[string]map[string]any
-	DerivedOptions   map[string]map[string]any
-	FocusActive      bool
-	InitialPreview   Preview
-	BaseConfig       *ConfigFile
-	Preview          func(cfg *ConfigFile) (Preview, bool)
-	CurrentToolchain string
 	GlobalOptions    map[string]*api.Option
-	GlobalValues     map[string]any
 	ChipProfiles     map[string]api.ChipProfile
 	KConfigs         map[string][]*api.KConfigEntry
 	ConfigFile       string
@@ -65,6 +66,18 @@ type Workbench struct {
 
 	MultiUnit  bool
 	Resolved   *ResolvedProjectConfig
-	Units      []*WorkbenchUnit
-	Provenance OptionProvenance
+	LeafConfig *ConfigFile
+	Scopes     []WorkbenchScope
+}
+
+func (wb *Workbench) ScopeByName(name string) *WorkbenchScope {
+	if wb == nil {
+		return nil
+	}
+	for i := range wb.Scopes {
+		if wb.Scopes[i].Name == name {
+			return &wb.Scopes[i]
+		}
+	}
+	return nil
 }

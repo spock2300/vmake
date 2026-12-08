@@ -27,9 +27,12 @@ func TestInstallReusesBuildDeclaration(t *testing.T) {
 		ctx.AddInstalls("data.txt", "share/data.txt")
 	})
 	pkg.OnInstall(func(*api.InstallContext) { installs++ })
-	declared := api.NewBuildContext("app", nil)
-	api.BindPackageExecBuildFuncs(pkg, root, func(fn api.BuildFunc) { fn(declared) })
-	targets := map[string]map[string]*api.Target{"app": declared.GetTargets()}
+	buildRes, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "app", WorkDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := buildRes.Ctx
+	targets := map[string]map[string]*api.Target{"app": buildRes.Targets}
 	graph, err := build.NewBuildGraph(targets, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -203,9 +206,12 @@ func TestInstallPrefixPriority(t *testing.T) {
 			})
 			pkg.OnInstall(func(ctx *api.InstallContext) { ctx.SetPrefix(custom) })
 
-			declared := api.NewBuildContext("app", nil)
-			api.BindPackageExecBuildFuncs(pkg, root, func(fn api.BuildFunc) { fn(declared) })
-			targets := map[string]map[string]*api.Target{"app": declared.GetTargets()}
+			buildRes, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "app", WorkDir: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			declared := buildRes.Ctx
+			targets := map[string]map[string]*api.Target{"app": buildRes.Targets}
 			graph, err := build.NewBuildGraph(targets, nil)
 			if err != nil {
 				t.Fatal(err)

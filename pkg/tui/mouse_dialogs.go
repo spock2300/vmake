@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/config"
 )
 
 type dialogRect struct {
@@ -222,9 +221,10 @@ func (m *Model) detailDialogContent() string {
 	}
 	if isConflict {
 		rows = append(rows, kv{m.text(textSource), conflictValueStyle.Render(m.ed().ChipConflict())})
-	} else if m.multiUnit {
+	} else if m.isMultiUnit() {
+		st := m.ed().State(m.selectedPkg, m.choiceOpt)
 		srcDetail, resetHint := m.optionProvenanceDetail(m.selectedPkg, m.choiceOpt)
-		if hasGlobalDerived && globalDetail != "" && m.effectiveProvenance(m.currentScope(), m.selectedPkg, m.choiceOpt) == config.ValueSourceDefault {
+		if hasGlobalDerived && globalDetail != "" && !st.Explicit {
 			rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
 		} else if srcDetail != "" {
 			rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(srcDetail)})
@@ -261,7 +261,7 @@ func (m *Model) detailDialogContent() string {
 	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 {
 		b.WriteString("\n  " + confirmMsgStyle.Render(m.text(textChoices)+strings.Join(opt.Values(), ", ")) + "\n")
 	}
-	if m.multiUnit {
+	if m.isMultiUnit() {
 		b.WriteString("\n  " + optionDescStyle.Render(m.text(textProvLeafSaveHint)) + "\n")
 	}
 	return b.String()

@@ -6,7 +6,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-func TestConfigSessionSetUnsetDiffProvenanceAndCommit(t *testing.T) {
+func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	globalOpts := map[string]*api.Option{
 		api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a", "chip-b"),
 		api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a", "tc-b"),
@@ -28,59 +28,59 @@ func TestConfigSessionSetUnsetDiffProvenanceAndCommit(t *testing.T) {
 		"chip-b": {Name: "chip-b", PreferredToolchain: "tc-b", TargetOS: "none", TargetTriple: "triple-b"},
 	}
 
-	s := NewSession(SessionInput{
+	base := newConfigFile()
+	base.SetOption("app", "demo", "music")
+	base.Description = "init"
+
+	s := NewSingleSession(SingleSessionInput{
 		Options:        pkgOpts,
-		Values:         map[string]map[string]any{"app": {"demo": "music"}},
+		BaseLeaf:       base,
 		DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
 		DerivedOwners:  map[string]map[string]string{"board": {"graphics": "app"}},
 		GlobalOptions:  globalOpts,
-		GlobalValues:   map[string]any{},
 		ChipProfiles:   profiles,
 		Description:    "init",
 	})
+	u := s.Active()
 
 	if s.HasChanges() {
 		t.Fatal("fresh session should have no changes")
 	}
-	if diff := s.Diff(); len(diff) != 0 {
+	if diff := u.Diff(); len(diff) != 0 {
 		t.Fatalf("fresh session diff = %+v, want empty", diff)
 	}
 
-	// Verify initial resolved values and provenance from EffectiveConfig.
-	if res, ok := s.Resolved("", api.ToolchainOptionName); !ok || res.Value != "tc-a" || res.Provenance != ProvenanceChip || res.Explicit {
+	if res, ok := u.Resolved("", api.ToolchainOptionName); !ok || res.Value != "tc-a" || res.Provenance != ProvenanceChip || res.Explicit {
 		t.Fatalf("initial toolchain = %+v (ok=%v), want tc-a chip non-explicit", res, ok)
 	}
-	if res, ok := s.Resolved("board", "graphics"); !ok || res.Value != true || res.Provenance != ProvenanceDerived || res.Owner != "app" || res.Explicit {
+	if res, ok := u.Resolved("board", "graphics"); !ok || res.Value != true || res.Provenance != ProvenanceDerived || res.Owner != "app" || res.Explicit {
 		t.Fatalf("initial board/graphics = %+v (ok=%v), want true derived(app)", res, ok)
 	}
-	if res, ok := s.Resolved("app", "demo"); !ok || res.Value != "music" || res.Provenance != ProvenanceConfig || !res.Explicit {
-		t.Fatalf("initial app/demo = %+v (ok=%v), want music config explicit", res, ok)
+	if res, ok := u.Resolved("app", "demo"); !ok || res.Value != "music" || res.Provenance != ProvenanceUnit || !res.Explicit {
+		t.Fatalf("initial app/demo = %+v (ok=%v), want music unit explicit", res, ok)
 	}
 
-	// Set chip -> cascades toolchain & target triple while keeping them non-explicit.
-	s.Set("", api.ChipOptionName, "chip-b")
-	if got := s.Get("", api.ToolchainOptionName); got != "tc-b" {
+	u.Set("", api.ChipOptionName, "chip-b")
+	if got := u.Get("", api.ToolchainOptionName); got != "tc-b" {
 		t.Fatalf("cascaded toolchain = %v, want tc-b", got)
 	}
-	if s.IsExplicit("", api.ToolchainOptionName) {
+	if u.IsExplicit("", api.ToolchainOptionName) {
 		t.Fatal("cascaded toolchain should not be explicit")
 	}
-	if got := s.Get("", api.TargetTripleOptionName); got != "triple-b" {
+	if got := u.Get("", api.TargetTripleOptionName); got != "triple-b" {
 		t.Fatalf("cascaded target_triple = %v, want triple-b", got)
 	}
 
-	// Set and then Unset a package option.
-	s.Set("app", "debug", true)
-	if !s.IsModified("app", "debug") || !s.IsExplicit("app", "debug") {
+	u.Set("app", "debug", true)
+	if !u.IsModified("app", "debug") || !u.IsExplicit("app", "debug") {
 		t.Fatal("app/debug should be modified and explicit after Set")
 	}
-	s.Unset("app", "debug")
-	if s.IsModified("app", "debug") || s.IsExplicit("app", "debug") {
-		t.Fatal("app/debug should be clean after Unset")
+	u.Revert("app", "debug")
+	if u.IsModified("app", "debug") || u.IsExplicit("app", "debug") {
+		t.Fatal("app/debug should be clean after Revert")
 	}
 
-	// Diff should show only the chip change (and cascaded globals are not explicit changes).
-	diff := s.Diff()
+	diff := s.AllDiffs()
 	if len(diff) == 0 {
 		t.Fatal("expected non-empty diff after chip change")
 	}
@@ -97,10 +97,7 @@ func TestConfigSessionSetUnsetDiffProvenanceAndCommit(t *testing.T) {
 		t.Fatalf("diff missing chip change: %+v", diff)
 	}
 
-	// Commit produces sparse ConfigFile.
-	base := newConfigFile()
-	base.SetOption("app", "demo", "music")
-	committed, err := s.Commit(base, nil)
+	committed, err := s.Commit(nil)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -142,7 +139,7 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		}
 	}
 
-	s := NewSession(SessionInput{
+	s := NewSingleSession(SingleSessionInput{
 		Options:          pkgOpts,
 		Values:           map[string]map[string]any{"//app": {}},
 		CurrentToolchain: "arm-none-eabi",
@@ -155,43 +152,44 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		},
 		DisplayDefaults: displayDefaults,
 	})
+	u := s.Active()
 	if s.HasChanges() {
 		t.Fatal("fresh session should have no changes")
 	}
-	if got := s.Get("", api.ToolchainOptionName); got != "arm-none-eabi" {
+	if got := u.Get("", api.ToolchainOptionName); got != "arm-none-eabi" {
 		t.Fatalf("toolchain = %v, want arm-none-eabi", got)
 	}
-	if got := s.SelectedToolchain(); got != "arm-none-eabi" {
+	if got := u.SelectedToolchain(); got != "arm-none-eabi" {
 		t.Fatalf("SelectedToolchain = %q, want arm-none-eabi", got)
 	}
-	if got := s.Get("", api.TargetOSOptionName); got != "none" {
+	if got := u.Get("", api.TargetOSOptionName); got != "none" {
 		t.Fatalf("target_os = %v, want none", got)
 	}
-	if got := s.Get("", api.TargetTripleOptionName); got != "arm-none-eabi" {
+	if got := u.Get("", api.TargetTripleOptionName); got != "arm-none-eabi" {
 		t.Fatalf("target_triple = %v, want arm-none-eabi", got)
 	}
-	if res, ok := s.Resolved("", api.ToolchainOptionName); !ok || res.Provenance != ProvenanceChip || res.Owner != "hl/hl-soc-sdk/chip/py32f539" || res.Explicit {
+	if res, ok := u.Resolved("", api.ToolchainOptionName); !ok || res.Provenance != ProvenanceChip || res.Owner != "hl/hl-soc-sdk/chip/py32f539" || res.Explicit {
 		t.Fatalf("resolved toolchain = %+v (ok=%v)", res, ok)
 	}
 
-	s.Set("//app", "board", "evb-rv")
-	s.ApplyPreview(Preview{
+	u.Set("//app", "board", "evb-rv")
+	u.ApplyPreview(Preview{
 		ActiveChip: ActiveChipState{
 			Known:   true,
 			Profile: rv,
 			Owner:   "sdk/chip/rv32",
 		},
 	})
-	if got := s.Get("", api.ToolchainOptionName); got != "riscv-gcc" {
+	if got := u.Get("", api.ToolchainOptionName); got != "riscv-gcc" {
 		t.Fatalf("switched toolchain = %v, want riscv-gcc", got)
 	}
-	if got := s.Get("", api.TargetTripleOptionName); got != "riscv32-unknown-elf" {
+	if got := u.Get("", api.TargetTripleOptionName); got != "riscv32-unknown-elf" {
 		t.Fatalf("switched target_triple = %v, want riscv32-unknown-elf", got)
 	}
-	if s.IsExplicit("", api.ToolchainOptionName) {
+	if u.IsExplicit("", api.ToolchainOptionName) {
 		t.Fatal("cascaded toolchain must remain non-explicit")
 	}
-	committed, err := s.Commit(newConfigFile(), nil)
+	committed, err := s.Commit(nil)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -200,32 +198,32 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 	}
 
 	conflictMsg := `active chip profile conflict: //a declares "py32f539", //b declares "rv32"`
-	s.ApplyPreview(Preview{
+	u.ApplyPreview(Preview{
 		ActiveChip: ActiveChipState{
 			Known:    true,
 			Conflict: conflictMsg,
 		},
 	})
-	if s.ChipConflict() != conflictMsg {
-		t.Fatalf("ChipConflict = %q, want %q", s.ChipConflict(), conflictMsg)
+	if u.ChipConflict() != conflictMsg {
+		t.Fatalf("ChipConflict = %q, want %q", u.ChipConflict(), conflictMsg)
 	}
-	if got := s.SelectedToolchain(); got != "" {
+	if got := u.SelectedToolchain(); got != "" {
 		t.Fatalf("conflict SelectedToolchain = %q, want empty", got)
 	}
-	if got := s.Get("", api.ToolchainOptionName); got != nil && got != "" {
+	if got := u.Get("", api.ToolchainOptionName); got != nil && got != "" {
 		t.Fatalf("conflict Get(toolchain) = %v, want empty/nil", got)
 	}
-	if got := s.Get("", api.TargetTripleOptionName); got != nil && got != "" {
+	if got := u.Get("", api.TargetTripleOptionName); got != nil && got != "" {
 		t.Fatalf("conflict Get(target_triple) = %v, want empty/nil", got)
 	}
 
-	s.Set("", api.ToolchainOptionName, "arm-none-eabi")
-	if s.ChipConflict() != "" || s.SelectedToolchain() != "arm-none-eabi" {
-		t.Fatalf("explicit override over conflict = (tc=%q, conflict=%q)", s.SelectedToolchain(), s.ChipConflict())
+	u.Set("", api.ToolchainOptionName, "arm-none-eabi")
+	if u.ChipConflict() != "" || u.SelectedToolchain() != "arm-none-eabi" {
+		t.Fatalf("explicit override over conflict = (tc=%q, conflict=%q)", u.SelectedToolchain(), u.ChipConflict())
 	}
-	s.Unset("", api.ToolchainOptionName)
-	if s.ChipConflict() != conflictMsg || s.SelectedToolchain() != "" {
-		t.Fatalf("after unset over conflict = (tc=%q, conflict=%q)", s.SelectedToolchain(), s.ChipConflict())
+	u.Revert("", api.ToolchainOptionName)
+	if u.ChipConflict() != conflictMsg || u.SelectedToolchain() != "" {
+		t.Fatalf("after revert over conflict = (tc=%q, conflict=%q)", u.SelectedToolchain(), u.ChipConflict())
 	}
 
 	fwOpts := map[string]*api.Option{
@@ -234,7 +232,7 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		api.TargetOSOptionName:     mkOpt(api.TargetOSOptionName, api.OptionString, ""),
 		api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
 	}
-	fw := NewSession(SessionInput{
+	fw := NewSingleSession(SingleSessionInput{
 		Options:          map[string]map[string]*api.Option{},
 		CurrentToolchain: "host",
 		GlobalOptions:    fwOpts,
@@ -242,7 +240,7 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		ChipProfiles:     map[string]api.ChipProfile{"py32f539": py32},
 		ActiveChip:       ActiveChipState{Known: true},
 		DisplayDefaults:  displayDefaults,
-	})
+	}).Active()
 	if got := fw.SelectedToolchain(); got != "host" {
 		t.Fatalf("no-chip unit SelectedToolchain = %q, want host", got)
 	}

@@ -66,41 +66,45 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	if opts.pins != nil {
 		params.Pins = opts.pins
 	}
-	ctx := newRuntimeContext(params, locks)
-	ctx.Context = opts.execution
-	if ctx.Context == nil {
-		ctx.Context = context.Background()
-	}
 	if opts.policy != nil {
-		ctx.LockPolicy = *opts.policy
+		params.LockPolicy = *opts.policy
 	}
 	if ignoreLock {
-		ctx.LockPolicy.IgnoreAll = true
+		params.LockPolicy.IgnoreAll = true
 	}
 	if sess.locked {
-		ctx.LockPolicy.StrictWrapper = true
-		ctx.LockPolicy.Locked = true
+		params.LockPolicy.StrictWrapper = true
+		params.LockPolicy.Locked = true
 	}
 	if sess.offline {
-		ctx.LockPolicy.Offline = true
+		params.LockPolicy.Offline = true
 	}
-	var overrideErr error
+	execCtx := opts.execution
+	if execCtx == nil {
+		execCtx = context.Background()
+	}
+	ws, err := pipeline.LoadWorkspace(execCtx, params, locks)
+	if err != nil {
+		var resolveErr *pipeline.ResolveError
+		if errors.As(err, &resolveErr) {
+			var failedCtx *RuntimeContext
+			if ws != nil {
+				failedCtx = ws.RootContext()
+			}
+			return nil, &projectResolveError{ctx: failedCtx, err: resolveErr.Err}
+		}
+		return nil, err
+	}
+	ctx := ws.RootContext()
 	isMultiUnit := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
 	if len(overrides) > 0 && !isMultiUnit {
-		ctx.OnOptionsCollected = func(c *RuntimeContext) error {
-			overrideErr = applyEphemeralOverrides(c, overrides)
-			return overrideErr
+		if err := applyEphemeralOverrides(ctx, overrides); err != nil {
+			closeProject(ctx)
+			return nil, &optionOverrideError{err: err}
 		}
 	}
-	if err := pipeline.Require(ctx); err != nil {
+	if err := pipeline.ApplyConfigured(ctx); err != nil {
 		closeProject(ctx)
-		return nil, &projectResolveError{ctx: ctx, err: err}
-	}
-	if err := pipeline.Configure(ctx); err != nil {
-		closeProject(ctx)
-		if overrideErr != nil {
-			return nil, &optionOverrideError{err: overrideErr}
-		}
 		return nil, err
 	}
 	pipeline.ResolveActiveChipForDisplay(ctx)
@@ -126,9 +130,8 @@ func (app *cliApp) mustOpenProject(opts projectOptions) *RuntimeContext {
 }
 
 func closeProject(ctx *RuntimeContext) {
-	if ctx != nil && ctx.Resolver != nil {
-		ctx.Resolver.Close()
-		ctx.Resolver = nil
+	if ctx != nil {
+		ctx.Close()
 	}
 }
 

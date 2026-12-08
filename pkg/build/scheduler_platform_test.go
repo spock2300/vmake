@@ -26,9 +26,9 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				}
 			}
 			s, graph := newTestScheduler(t, targets)
-			s.platform = api.Platform{OS: rootOS}
+			s.defaultProfile.platform = api.Platform{OS: rootOS}
 			var commands [][]string
-			s.linker = &Linker{ccPath: "cc", run: func(_ string, dir string, args ...string) ([]byte, error) {
+			s.defaultProfile.linker = &Linker{ccPath: "cc", run: func(_ string, dir string, args ...string) ([]byte, error) {
 				commands = append(commands, append([]string{}, args...))
 				for i, arg := range args {
 					var path string
@@ -45,18 +45,19 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				}
 				return nil, nil
 			}}
-			s.packagePlatforms = map[string]api.Platform{}
-			for name, info := range s.pkgs {
-				info.InstallDir = filepath.Join(info.SourceDir, "install")
+			for name, spec := range s.packages {
+				spec.Info.InstallDir = filepath.Join(spec.Info.SourceDir, "install")
 				if name != "fallback" {
-					s.packages[name] = api.NewPackage()
-					s.packagePlatforms[name] = api.Platform{OS: name}
+					spec.Pkg = api.NewPackage()
+					spec.Platform = api.Platform{OS: name}
 				}
+				s.packages[name] = spec
 			}
 			if err := s.BuildAll(); err != nil {
 				t.Fatal(err)
 			}
-			for name, info := range s.pkgs {
+			for name, spec := range s.packages {
+				info := spec.Info
 				targetOS := name
 				if name == "fallback" {
 					targetOS = rootOS
@@ -105,12 +106,12 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 			}
 			consumer := graph.Nodes["linux:app"]
 			consumer.Deps = []string{"windows:lib"}
-			s.pkgs["windows"].BuildDir = ""
+			s.pkgInfo("windows").BuildDir = ""
 			deps, err := s.collectDepArtifacts(consumer)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := filepath.Join(s.pkgs["windows"].InstallDir, "lib", "liblib.dll.a")
+			want := filepath.Join(s.pkgInfo("windows").InstallDir, "lib", "liblib.dll.a")
 			if !slices.Equal(deps.artifacts, []string{want}) {
 				t.Errorf("installed producer artifact = %v, want %s", deps.artifacts, want)
 			}
@@ -123,10 +124,12 @@ func TestSchedulerPackagePlatformLinkPolicy(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			target := makeTargetWithDeps("app").SetKind(kind).SetDefault(true).AddExcludeLibs("private")
 			s, _ := newTestScheduler(t, makeTargets("windows", target))
-			s.platform = api.Platform{OS: "linux"}
-			s.packages["windows"] = api.NewPackage()
-			s.packagePlatforms = map[string]api.Platform{"windows": {OS: "windows"}}
-			s.linker, _ = recordingLinker()
+			s.defaultProfile.platform = api.Platform{OS: "linux"}
+			spec := s.packages["windows"]
+			spec.Pkg = api.NewPackage()
+			spec.Platform = api.Platform{OS: "windows"}
+			s.packages["windows"] = spec
+			s.defaultProfile.linker, _ = recordingLinker()
 			if err := s.Build("windows:app"); err == nil || !strings.Contains(err.Error(), "not supported for PE targets") {
 				t.Fatalf("ELF policy on Windows package: %v", err)
 			}
@@ -139,10 +142,10 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 		"linux":   {"asm": makeTargetWithDeps("asm")},
 		"windows": {"asm": makeTargetWithDeps("asm")},
 	})
-	s.platform = api.Platform{OS: "linux"}
+	s.defaultProfile.platform = api.Platform{OS: "linux"}
 	tools := &ResolvedTools{CC: "clang", CCVersion: "clang version test", targetOS: "linux"}
-	s.compiler = NewCompiler(tools)
-	s.ccWriter = NewCompileCommandsWriter(tools)
+	s.defaultProfile.compiler = NewCompiler(tools)
+	s.ccWriter = NewCompileCommandsWriter()
 	var elfBytes, coffBytes bytes.Buffer
 	elfHeader := elf.Header64{Type: uint16(elf.ET_REL), Machine: uint16(elf.EM_X86_64), Version: uint32(elf.EV_CURRENT), Ehsize: 64}
 	copy(elfHeader.Ident[:], []byte{0x7f, 'E', 'L', 'F', byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)})
@@ -155,7 +158,7 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 	coffBytes.Write(make([]byte, 96-coffBytes.Len()))
 	var mu sync.Mutex
 	commands := map[string][]string{}
-	s.compiler.run = func(_ string, dir string, args ...string) ([]byte, error) {
+	s.defaultProfile.compiler.run = func(_ string, dir string, args ...string) ([]byte, error) {
 		mu.Lock()
 		commands[dir] = append([]string{}, args...)
 		mu.Unlock()
@@ -171,23 +174,23 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 		return nil, os.WriteFile(dep, []byte("output.o: source.s\n"), 0644)
 	}
 	var wg sync.WaitGroup
-	s.packagePlatforms = map[string]api.Platform{}
-	for name, info := range s.pkgs {
-		writeAssemblyFixture(t, info.SourceDir, "source.s", ".byte 1\n")
-		s.packages[name] = api.NewPackage()
-		s.packagePlatforms[name] = api.Platform{OS: name, Triple: name + "-triple"}
+	for name, spec := range s.packages {
+		writeAssemblyFixture(t, spec.Info.SourceDir, "source.s", ".byte 1\n")
+		spec.Pkg = api.NewPackage()
+		spec.Platform = api.Platform{OS: name, Triple: name + "-triple"}
+		s.packages[name] = spec
 	}
-	for name := range s.pkgs {
+	for name := range s.packages {
 		wg.Go(func() {
-			resolved := &ResolvedTarget{Node: graph.Nodes[name+":asm"], AllCFlags: []string{"--target=" + s.packagePlatforms[name].Triple}}
+			resolved := &ResolvedTarget{Node: graph.Nodes[name+":asm"], AllCFlags: []string{"--target=" + s.packages[name].Platform.Triple}}
 			if _, _, err := s.compileSource(resolved, "source.s"); err != nil {
 				t.Errorf("%s package assembly: %v", name, err)
 			}
 		})
 	}
 	wg.Wait()
-	if s.compiler.targetOS != "linux" {
-		t.Errorf("shared compiler platform changed to %s", s.compiler.targetOS)
+	if s.defaultProfile.compiler.targetOS != "linux" {
+		t.Errorf("shared compiler platform changed to %s", s.defaultProfile.compiler.targetOS)
 	}
 	for _, command := range s.ccWriter.commands {
 		flag := "--target=" + filepath.Base(command.Directory) + "-triple"

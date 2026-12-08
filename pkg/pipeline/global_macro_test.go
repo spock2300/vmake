@@ -44,7 +44,7 @@ func TestGlobalOptionsExportMacros(t *testing.T) {
 		"variant":      "L",
 	}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := runConfigPhase(ctx); err != nil {
+	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -86,7 +86,7 @@ func TestGlobalOptionOnApplyUsesConfiguredValue(t *testing.T) {
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := runConfigPhase(ctx); err != nil {
+	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got != 200 {
@@ -155,7 +155,7 @@ func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"perf": 7}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := runConfigPhase(ctx); err != nil {
+	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got != true {
@@ -172,7 +172,7 @@ func TestGlobalMacroUsesGlobalValueDespiteEntryOverride(t *testing.T) {
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	config.SetEntry(cfg, "chip", &config.EntryConfig{Options: map[string]any{"clock": 99}})
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := runConfigPhase(ctx); err != nil {
+	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(ctx.globalMacroDefines, []string{"CONFIG_CLOCK=200"}) {
@@ -198,7 +198,7 @@ func TestStaleDefaultEntryDoesNotOverrideConfiguredGlobalOption(t *testing.T) {
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	config.SetEntry(cfg, "chip", &config.EntryConfig{Options: map[string]any{"clock": float64(100)}})
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := runConfigPhase(ctx); err != nil {
+	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if applied != 200 {

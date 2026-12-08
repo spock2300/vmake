@@ -46,11 +46,11 @@ func TestVoidCallbackRunsEachSessionWithoutInvalidatingUnchangedNativeInputs(t *
 	countFile := filepath.Join(dir, "tool-calls")
 	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
 	wrapper := filepath.Join(dir, "compiler.sh")
-	command := "#!/bin/sh\nif [ \"$1\" != --version ]; then\n action=link\n for arg in \"$@\"; do if [ \"$arg\" = -c ]; then action=compile; fi; done\n printf '%s\\n' \"$action\" >> " + quote(countFile) + "\nfi\nexec " + quote(native.resolvedTools.CC) + " \"$@\"\n"
+	command := "#!/bin/sh\nif [ \"$1\" != --version ]; then\n action=link\n for arg in \"$@\"; do if [ \"$arg\" = -c ]; then action=compile; fi; done\n printf '%s\\n' \"$action\" >> " + quote(countFile) + "\nfi\nexec " + quote(native.defaultProfile.resolvedTools.CC) + " \"$@\"\n"
 	if err := os.WriteFile(wrapper, []byte(command), 0755); err != nil {
 		t.Fatal(err)
 	}
-	tc := *native.toolchain
+	tc := *native.defaultProfile.toolchain
 	tc.Tools.CC = wrapper
 	dirs := map[string]*api.PkgDirs{"p": {SourceDir: dir, BuildDir: filepath.Join(dir, "build")}}
 	build := func(wantCallbacks, wantActions int, wantValue string) {

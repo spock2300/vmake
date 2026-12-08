@@ -208,17 +208,14 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 	if strings.HasPrefix(ref, "@") {
 		parsed, err := ParseCrossUnitOutputRef(ref)
 		if err != nil {
-			fatalScript(t.pkgName, op, "%v", err)
+			fatalScript(t.pkgName, op, "%w", err)
 		}
-		prevTarget := t.ownerCtx.activeOutputTarget
-		t.ownerCtx.activeOutputTarget = t
-		pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
-		t.ownerCtx.activeOutputTarget = prevTarget
+		pathOrToken, err := t.ownerCtx.targetOutputResolver(t, ref, outName)
 		if err != nil {
 			if optional && errors.Is(err, errNamedOutputNotFound) {
 				return ""
 			}
-			fatalScript(t.pkgName, op, "%v", err)
+			fatalScript(t.pkgName, op, "%w", err)
 		}
 		edge := CrossUnitOutputEdge{
 			Unit:       parsed.Unit,
@@ -240,12 +237,12 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 		t.AddInputs(pathOrToken)
 		return pathOrToken
 	}
-	pathOrToken, err := t.ownerCtx.targetOutputResolver(ref, outName)
+	pathOrToken, err := t.ownerCtx.targetOutputResolver(t, ref, outName)
 	if err != nil {
 		if optional && errors.Is(err, errNamedOutputNotFound) {
 			return ""
 		}
-		fatalScript(t.pkgName, op, "%v", err)
+		fatalScript(t.pkgName, op, "%w", err)
 	}
 	if !t.HasDep(ref) {
 		t.AddDeps(ref)
@@ -618,7 +615,7 @@ func (t *Target) NoInstall() bool {
 		if t.kind == TargetVoid {
 			return true
 		}
-		if t.ownerCtx != nil && (t.ownerCtx.env.hostPackage || (t.ownerCtx.pkg != nil && t.ownerCtx.pkg.IsHostPackage())) {
+		if t.ownerCtx != nil && t.ownerCtx.env.hostPackage {
 			return true
 		}
 		return false

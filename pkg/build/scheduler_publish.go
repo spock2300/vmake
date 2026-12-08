@@ -52,7 +52,7 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 		return fmt.Errorf("create include dir: %w", err)
 	}
 
-	srcDir := s.effectiveSourceDir(resolved.Node.PkgName)
+	srcDir := s.packages[resolved.Node.PkgName].publishSourceDir()
 	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
 	return copyPublicIncludes(t, srcDir, buildDir, includeDir, nil)
 }

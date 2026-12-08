@@ -86,136 +86,110 @@ func (pi *PkgInfo) RspDir() string {
 	return pi.OutputPath(filepath.Join("state", "rsp"))
 }
 
+type toolProfile struct {
+	toolchain     *toolchain.Toolchain
+	platform      api.Platform
+	resolvedTools *ResolvedTools
+	compiler      *Compiler
+	linker        *Linker
+	axes          api.BuildAxes
+	globalFlags   [4][]string
+}
+
+func newToolProfile(
+	ctx context.Context,
+	tc *toolchain.Toolchain,
+	platform api.Platform,
+	axes api.BuildAxes,
+	globalFlags [4][]string,
+	tools *ResolvedTools,
+) *toolProfile {
+	if axes == (api.BuildAxes{}) {
+		axes = api.ResolveBuildAxes(nil)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	platform.OS = platform.OSOrHost()
+	var compiler *Compiler
+	var linker *Linker
+	if tools != nil {
+		compiler = NewCompiler(tools)
+		linker = NewLinker(tools)
+		linker.run = gnuRunnerContext(ctx, tools.env)
+	}
+	var flags [4][]string
+	for i := range flags {
+		flags[i] = append([]string(nil), globalFlags[i]...)
+	}
+	return &toolProfile{
+		toolchain:     tc,
+		platform:      platform,
+		resolvedTools: tools,
+		compiler:      compiler,
+		linker:        linker,
+		axes:          axes,
+		globalFlags:   flags,
+	}
+}
+
+func (p *toolProfile) toolIdentity() string {
+	if p == nil || p.resolvedTools == nil {
+		return ""
+	}
+	return p.resolvedTools.CCKey()
+}
+
+func (p *toolProfile) commandEnv() map[string]string {
+	if p == nil {
+		return nil
+	}
+	if p.resolvedTools != nil {
+		return p.resolvedTools.env
+	}
+	if p.toolchain != nil {
+		return p.toolchain.CommandEnv()
+	}
+	return nil
+}
+
+func (p *toolProfile) toolchainEnv() map[string]string {
+	if p == nil || p.toolchain == nil {
+		return nil
+	}
+	return p.toolchain.CommandEnv()
+}
+
 type Scheduler struct {
-	ctx              context.Context
-	graph            *BuildGraph
-	compiler         *Compiler
-	linker           *Linker
-	toolchain        *toolchain.Toolchain
-	platform         api.Platform
-	resolvedTools    *ResolvedTools
-	axes             api.BuildAxes
-	pkgOptions       map[string]map[string]any
-	pkgs             map[string]*PkgInfo
-	ccWriter         *CompileCommandsWriter
-	packages         map[string]*api.Package
-	buildCtxs        map[string]*api.BuildContext
-	packageSrcDirs   map[string]string
-	packagePlatforms map[string]api.Platform
-	visibilityHidden map[string]bool
-	linkerScripts    map[string]string
-	workspaceDirs    map[string]string
-	pkgGenerated     map[string]bool
-	rootDir          string
-	includeTests     bool
-	numWorkers       int
-	keepGoing        bool
-	explain          bool
-	hashes           *fileHashCache
-	stats            *BuildStats
-	session          *Session
-	canonCache       *pathCanonCache
+	ctx            context.Context
+	graph          *BuildGraph
+	defaultProfile *toolProfile
+	pkgProfiles    map[string]*toolProfile
+	packages       map[string]PackageSpec
+	ccWriter       *CompileCommandsWriter
+	pkgGenerated   map[string]bool
+	rootDir        string
+	includeTests   bool
+	numWorkers     int
+	keepGoing      bool
+	explain        bool
+	hashes         *fileHashCache
+	stats          *BuildStats
+	session        *Session
+	canonCache     *pathCanonCache
 
 	auditor   *headerAuditor
 	auditorMu sync.Mutex
-
-	buildTargetFn  func(string) error
-	globalCFlags   []string
-	globalCxxFlags []string
-	globalLdFlags  []string
-	globalLinks    []string
 }
 
-type schedulerConfig struct {
-	Graph            *BuildGraph
-	Toolchain        *toolchain.Toolchain
-	Platform         api.Platform
-	Layouts          map[string]*PackageLayout
-	Axes             api.BuildAxes
-	Options          map[string]map[string]any
-	Packages         map[string]*api.Package
-	BuildCtxs        map[string]*api.BuildContext
-	PackageSrcDirs   map[string]string
-	PackagePlatforms map[string]api.Platform
-	VisibilityHidden map[string]bool
-	LinkerScripts    map[string]string
-	WorkspaceDirs    map[string]string
-	Tools            *ResolvedTools
-	Context          context.Context
-	RootDir          string
-	IncludeTests     bool
-	NumWorkers       int
-	KeepGoing        bool
-	Explain          bool
-	GlobalFlags      *[4][]string
-	Stats            *BuildStats
-	Session          *Session
-}
-
-func newScheduler(cfg schedulerConfig) *Scheduler {
-	if cfg.Axes == (api.BuildAxes{}) {
-		cfg.Axes = api.ResolveBuildAxes(nil)
+func (s *Scheduler) profileFor(pkgName string) *toolProfile {
+	if p := s.pkgProfiles[pkgName]; p != nil {
+		return p
 	}
-	if cfg.Context == nil {
-		cfg.Context = context.Background()
+	if s.defaultProfile == nil {
+		s.defaultProfile = &toolProfile{}
 	}
-	compiler := NewCompiler(cfg.Tools)
-	linker := NewLinker(cfg.Tools)
-	linker.run = gnuRunnerContext(cfg.Context, cfg.Tools.env)
-	packages := cfg.Packages
-	if packages == nil {
-		packages = make(map[string]*api.Package)
-	}
-
-	s := &Scheduler{
-		ctx:              cfg.Context,
-		graph:            cfg.Graph,
-		compiler:         compiler,
-		linker:           linker,
-		toolchain:        cfg.Toolchain,
-		platform:         cfg.Platform,
-		resolvedTools:    cfg.Tools,
-		axes:             cfg.Axes,
-		pkgOptions:       cfg.Options,
-		pkgs:             make(map[string]*PkgInfo),
-		ccWriter:         NewCompileCommandsWriter(cfg.Tools),
-		packages:         packages,
-		buildCtxs:        cfg.BuildCtxs,
-		packageSrcDirs:   cfg.PackageSrcDirs,
-		packagePlatforms: cfg.PackagePlatforms,
-		visibilityHidden: cfg.VisibilityHidden,
-		linkerScripts:    cfg.LinkerScripts,
-		workspaceDirs:    cfg.WorkspaceDirs,
-		pkgGenerated:     make(map[string]bool),
-		rootDir:          cfg.RootDir,
-		includeTests:     cfg.IncludeTests,
-		numWorkers:       cfg.NumWorkers,
-		keepGoing:        cfg.KeepGoing,
-		explain:          cfg.Explain,
-		hashes:           newFileHashCache(),
-		stats:            cfg.Stats,
-		session:          cfg.Session,
-		canonCache:       newPathCanonCache(),
-	}
-	if s.stats == nil {
-		s.stats = NewBuildStats()
-	}
-	s.auditorFor()
-	if cfg.GlobalFlags != nil {
-		s.globalCFlags = append([]string{}, cfg.GlobalFlags[0]...)
-		s.globalCxxFlags = append([]string{}, cfg.GlobalFlags[1]...)
-		s.globalLdFlags = append([]string{}, cfg.GlobalFlags[2]...)
-		s.globalLinks = append([]string{}, cfg.GlobalFlags[3]...)
-	}
-
-	for pkgName, layout := range cfg.Layouts {
-		if layout == nil {
-			continue
-		}
-		s.pkgs[pkgName] = layout.PkgInfo()
-	}
-
-	return s
+	return s.defaultProfile
 }
 
 func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved *ResolvedTarget, actionRan bool) *targetOutcome {
@@ -250,14 +224,10 @@ func (s *Scheduler) auditorFor() *headerAuditor {
 	s.auditorMu.Lock()
 	defer s.auditorMu.Unlock()
 	env := headerAuditEnv{
-		Graph:          s.graph,
-		Pkgs:           s.pkgs,
-		Packages:       s.packages,
-		BuildCtxs:      s.buildCtxs,
-		PackageSrcDirs: s.packageSrcDirs,
-		WorkspaceDirs:  s.workspaceDirs,
-		RootDir:        s.rootDir,
-		canonCache:     s.canonCache,
+		Graph:      s.graph,
+		Packages:   s.packages,
+		RootDir:    s.rootDir,
+		canonCache: s.canonCache,
 	}
 	if s.auditor == nil || s.auditor.env.Graph != env.Graph || s.auditor.env.RootDir != env.RootDir {
 		s.auditor = newHeaderAuditor(env)
@@ -270,27 +240,19 @@ func (s *Scheduler) Stats() *BuildStats {
 }
 
 func (s *Scheduler) GetPkgInfo(pkgName string) (*PkgInfo, bool) {
-	info, ok := s.pkgs[pkgName]
-	return info, ok
+	spec, ok := s.packages[pkgName]
+	if !ok || spec.Info == nil {
+		return nil, false
+	}
+	return spec.Info, true
 }
 
-func (s *Scheduler) effectiveSourceDir(pkgName string) string {
-	if srcDir := s.packageSrcDirs[pkgName]; srcDir != "" {
-		return srcDir
-	}
-	if bctx := s.buildCtxs[pkgName]; bctx != nil {
-		if dir := bctx.SourceDir(); dir != "" {
-			return dir
-		}
-	}
-	if info := s.pkgs[pkgName]; info != nil {
-		return info.SourceDir
-	}
-	return ""
+func (s *Scheduler) pkgInfo(pkgName string) *PkgInfo {
+	return s.packages[pkgName].Info
 }
 
 func (s *Scheduler) pkgInfoOf(pkgName string) (*PkgInfo, error) {
-	info := s.pkgs[pkgName]
+	info := s.pkgInfo(pkgName)
 	if info == nil {
 		return nil, fmt.Errorf("package %s has no build dirs registered", pkgName)
 	}
@@ -300,10 +262,6 @@ func (s *Scheduler) pkgInfoOf(pkgName string) (*PkgInfo, error) {
 func (s *Scheduler) BuildAll() error {
 	var errs []error
 	failedTargets := make(map[string]bool)
-	buildTarget := s.buildTargetFn
-	if buildTarget == nil {
-		buildTarget = s.Build
-	}
 	err := s.graph.ForEachDefault(s.includeTests, func(node *BuildNode) error {
 		if err := s.ctx.Err(); err != nil {
 			return err
@@ -313,11 +271,23 @@ func (s *Scheduler) BuildAll() error {
 			failedTargets[node.FullName] = true
 			return nil
 		}
-		if err := buildTarget(node.FullName); err != nil {
+		var buildErr error
+		if s.session != nil {
+			buildKey := ""
+			if info := s.pkgInfo(node.PkgName); info != nil {
+				buildKey = info.BuildKey
+			}
+			buildErr = s.session.ExecuteKeyed(buildKey, node.FullName, func() error {
+				return s.Build(node.FullName)
+			})
+		} else {
+			buildErr = s.Build(node.FullName)
+		}
+		if buildErr != nil {
 			failedTargets[node.FullName] = true
-			errs = append(errs, err)
+			errs = append(errs, buildErr)
 			if !s.keepGoing || s.ctx.Err() != nil {
-				return err
+				return buildErr
 			}
 		}
 		return nil
@@ -355,7 +325,7 @@ func (s *Scheduler) Build(fullName string) error {
 		outcome.Result.Size = s.stats.TargetSize(fullName)
 	}
 	if s.session != nil {
-		if info := s.pkgs[s.graph.Nodes[fullName].PkgName]; info != nil {
+		if info := s.pkgInfo(s.graph.Nodes[fullName].PkgName); info != nil {
 			outcome.BuildKey = info.BuildKey
 		}
 		s.session.recordTarget(*outcome)
@@ -433,11 +403,12 @@ func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 		s.pkgGenerated = make(map[string]bool)
 	}
 	s.pkgGenerated[pkgName] = true
-	bctx := s.buildCtxs[pkgName]
+	spec := s.packages[pkgName]
+	bctx := spec.BuildCtx
 	if bctx == nil || !api.BindBuildContextHasGenerators(bctx) {
 		return nil
 	}
-	pkgInfo := s.pkgs[pkgName]
+	pkgInfo := spec.Info
 	if pkgInfo == nil {
 		return nil
 	}
@@ -460,7 +431,7 @@ func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, wo
 		}
 	}
 
-	bctx := s.buildCtxs[node.PkgName]
+	bctx := s.packages[node.PkgName].BuildCtx
 	if bctx != nil && bctx.GenConfigHeader() {
 		generatedDir := pkgInfo.GeneratedDir()
 		if err := s.generateConfigHeader(node.PkgName, bctx, resolveWorkPath(workDir, generatedDir)); err != nil {

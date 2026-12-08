@@ -14,7 +14,7 @@ import (
 func TestBuildRuntimeBindingCopiesBudget(t *testing.T) {
 	ctx := NewBuildContext("demo", nil)
 	budget := &buildruntime.Budget{Jobs: 2}
-	if err := BindBuildContextRuntimeBudget(ctx, budget, nil); err != nil {
+	if err := testBindBuildRuntimeBudget(ctx, budget, nil); err != nil {
 		t.Fatal(err)
 	}
 	budget.Jobs = 20
@@ -22,11 +22,11 @@ func TestBuildRuntimeBindingCopiesBudget(t *testing.T) {
 		t.Fatal("caller changed a build context's bound budget")
 	}
 	for _, invalid := range []*buildruntime.Budget{nil, {}, {Jobs: -1}} {
-		if err := BindBuildContextRuntimeBudget(ctx, invalid, nil); err == nil {
+		if err := testBindBuildRuntimeBudget(ctx, invalid, nil); err == nil {
 			t.Fatalf("accepted invalid budget %+v", invalid)
 		}
 	}
-	if err := BindBuildContextRuntimeBudget(nil, budget, nil); err == nil {
+	if err := testBindBuildRuntimeBudget(nil, budget, nil); err == nil {
 		t.Fatal("accepted nil build context")
 	}
 }
@@ -46,7 +46,7 @@ func TestMakeExecutesWithBoundBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(ctx, BindRuntimeConfig{
+	testBindBuildRuntime(ctx, BindRuntimeConfig{
 		Dirs:   PkgDirs{BuildDir: dir},
 		Budget: &buildruntime.Budget{Jobs: 3},
 	})

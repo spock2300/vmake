@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
 type kconfigRow struct {
@@ -39,19 +40,34 @@ type kconfigState struct {
 	err         error
 }
 
+type kconfigBindCache struct {
+	hasText bool
+	binding api.BindKConfig
+	ok      bool
+}
+
 func (m *Model) kconfigBinding(pkg string) (api.BindKConfig, bool) {
 	if pkg == "" {
 		return api.BindKConfig{}, false
 	}
-	entries := m.ed().KConfigs[pkg]
+	ed := m.ed()
+	entries := ed.KConfigs[pkg]
 	if len(entries) == 0 {
 		return api.BindKConfig{}, false
 	}
-	b := api.BindKConfigTree(entries[0])
-	if b.Tree == nil || b.Tree.Root() == nil || b.Render == nil {
-		return api.BindKConfig{}, false
+	hasText := ed.KConfigTextFor(pkg) != ""
+	key := ed.Name() + "\x00" + pkg
+	if m.kconfigBindings != nil {
+		if cached, ok := m.kconfigBindings[key]; ok && cached.hasText == hasText {
+			return cached.binding, cached.ok
+		}
 	}
-	return b, true
+	b, ok := kconfig.BindEditor(entries[0], hasText)
+	if m.kconfigBindings == nil {
+		m.kconfigBindings = make(map[string]kconfigBindCache)
+	}
+	m.kconfigBindings[key] = kconfigBindCache{hasText: hasText, binding: b, ok: ok}
+	return b, ok
 }
 
 func (m *Model) hasKConfigTree() bool {
@@ -84,14 +100,9 @@ func (m *Model) openKConfig(pkg string) bool {
 			}
 		}
 	})
-	text := m.kconfigTexts[pkg]
-	if text == "" && m.baseConfig != nil {
-		if entry := m.baseConfig.Entries[pkg]; entry != nil {
-			text = entry.KConfig
-		}
-	}
+	text := m.ed().KConfigTextFor(pkg)
 	if text == "" {
-		text, _ = api.BindKConfigReadFile(m.ed().KConfigs[pkg][0])
+		text, _ = kconfig.ReadFile(m.ed().KConfigs[pkg][0], "")
 	}
 	if b.Load != nil && text != "" {
 		res := b.Load(text)
@@ -429,12 +440,7 @@ func (m *Model) closeKConfig(save bool) (tea.Model, tea.Cmd) {
 			st.err = errors.New(res.Diagnostics[0].Message)
 			return m, nil
 		}
-		if m.kconfigTexts == nil {
-			m.kconfigTexts = make(map[string]string)
-		}
-		m.kconfigTexts[st.pkg] = res.Text
-		m.ed().KConfigChanged = true
-		m.ed().CheckChanges()
+		m.ed().SetKConfigText(st.pkg, res.Text)
 	}
 	m.kconfig = nil
 	return m, nil

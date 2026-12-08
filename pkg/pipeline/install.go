@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,33 +81,32 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		return nil
 	}
 
+	singleUnit := UnitBuildResult{
+		AllTargets:       result.AllTargets,
+		Graph:            result.Graph,
+		PkgDirs:          result.PkgDirs,
+		Layouts:          result.Layouts,
+		GlobalValues:     result.GlobalValues,
+		TcName:           result.TcName,
+		TargetOS:         result.TargetOS,
+		BuildCtxs:        result.BuildCtxs,
+		TargetPlacements: result.TargetPlacements,
+		Ctx:              ctx,
+	}
 	installer := build.NewArtifactInstaller(result.Graph, result.PkgDirs, effectivePrefix)
 	installer.SetInstallType(opts.InstallType)
-
-	for _, name := range ctx.DepGraph.Order {
-		if ctx.Context != nil && ctx.Context.Err() != nil {
-			return ctx.Context.Err()
-		}
-		node := ctx.DepGraph.Packages[name]
-		if node.Pkg == nil || result.BuildCtxs[name] == nil {
-			continue
-		}
-		if err := InstallOnePackage(ctx, name, node, result, installer, result.GlobalValues, ctx.allOptions[name], opts.Prefix); err != nil {
-			return err
-		}
+	if err := installUnitPackages(ctx, singleUnit, installer, opts.Prefix); err != nil {
+		return err
 	}
-
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return ctx.Context.Err()
 	}
 	if err := installer.InstallAll(ctx.Context); err != nil {
 		return err
 	}
-
 	if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}
-
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return ctx.Context.Err()
 	}
@@ -116,13 +114,48 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 	return nil
 }
 
+func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller, prefixOverride string) error {
+	uCtx := u.Ctx
+	if uCtx == nil {
+		uCtx = rootCtx
+	}
+	for _, name := range uCtx.DepGraph.Order {
+		if rootCtx.Context != nil && rootCtx.Context.Err() != nil {
+			return rootCtx.Context.Err()
+		}
+		node := uCtx.DepGraph.Packages[name]
+		if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil {
+			continue
+		}
+		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.allOptions[name], prefixOverride); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageNode, result *BuildResult, installer *build.ArtifactInstaller, globalValues map[string]any, options map[string]*api.Option, prefixOverride string) error {
-	values, err := PackageConfigValues(ctx, name, globalValues)
+	unit := UnitBuildResult{
+		AllTargets:       result.AllTargets,
+		PkgDirs:          result.PkgDirs,
+		Layouts:          result.Layouts,
+		GlobalValues:     globalValues,
+		TcName:           result.TcName,
+		TargetOS:         result.TargetOS,
+		BuildCtxs:        result.BuildCtxs,
+		TargetPlacements: result.TargetPlacements,
+		Ctx:              ctx,
+	}
+	return installPackageInto(ctx, name, node, unit, installer, options, prefixOverride)
+}
+
+func installPackageInto(ctx *RuntimeContext, name string, node *resolver.PackageNode, unit UnitBuildResult, installer *build.ArtifactInstaller, options map[string]*api.Option, prefixOverride string) error {
+	values, err := PackageConfigValues(ctx, name, unit.GlobalValues)
 	if err != nil {
 		return err
 	}
 
-	buildCtx := result.BuildCtxs[name]
+	buildCtx := unit.BuildCtxs[name]
 	if buildCtx == nil {
 		return fmt.Errorf("package %s was not declared in this build", name)
 	}
@@ -130,65 +163,66 @@ func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageN
 	if options == nil && ctx != nil {
 		options = ctx.allOptions[name]
 	}
-	installCtx := api.NewInstallContext(name, values)
-	api.BindSetInstallPackage(installCtx, node.Pkg)
-	installCtx.SetOptions(maps.Clone(options))
-	installCtx.MergeGlobals(
-		visibleGlobalOptionsFor(node, options, ctx.globalOptions),
-		visibleGlobalValuesFor(node, options, ctx.globalOptions, globalValues),
-	)
 	pkgDirs := api.PkgDirs{}
-	if d := result.PkgDirs[name]; d != nil {
+	if d := unit.PkgDirs[name]; d != nil {
 		pkgDirs = *d
 	}
 	targetOS := buildCtx.TargetOS()
 	if targetOS == "" {
-		targetOS = result.TargetOS
+		targetOS = unit.TargetOS
 	}
-	api.BindInstallContextRuntime(installCtx, api.BindRuntimeConfig{
-		Dirs:        pkgDirs,
-		SrcCodeDir:  buildCtx.SourceDir(),
-		Platform:    api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
-		HostPackage: isHostPackage(ctx, name),
-		Context:     ctx.Context,
+	installRes, err := api.BindEvalInstall(api.BindLifecycleInput{
+		Package:        node.Pkg,
+		Name:           name,
+		WorkDir:        unit.PkgDirs[name].SourceDir,
+		Options:        options,
+		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, options, ctx.globalOptions),
+		Values:         values,
+		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.globalOptions, unit.GlobalValues),
+		Runtime: api.BindRuntimeConfig{
+			Dirs:        pkgDirs,
+			SrcCodeDir:  buildCtx.SourceDir(),
+			Platform:    api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
+			HostPackage: isHostPackage(ctx, name),
+			Context:     ctx.Context,
+		},
 	})
+	if err != nil {
+		return err
+	}
 
-	api.BindPackageExecInstallFuncs(node.Pkg, result.PkgDirs[name].SourceDir, func(fn api.InstallFunc) {
-		fn(installCtx)
-	})
-
-	installItems := installCtx.GetInstallItems()
+	installItems := installRes.Items
 	installItems = append(installItems, buildCtx.GetInstallItems()...)
 
 	var installFilter api.InstallFilterFunc
-	if installCtx.GetInstallFilter() != nil {
-		installFilter = installCtx.GetInstallFilter()
+	if installRes.Filter != nil {
+		installFilter = installRes.Filter
 	} else if buildCtx.GetInstallFilter() != nil {
 		installFilter = buildCtx.GetInstallFilter()
 	}
 
-	prefix, prefixSet := installCtx.Prefix(), installCtx.PrefixSet()
+	prefix, prefixSet := installRes.Prefix, installRes.PrefixSet
 	if prefixOverride != "" {
 		prefix, prefixSet = "", false
 	}
 
 	placements := make(map[string]build.ArtifactPlacement)
-	for targetName := range result.AllTargets[name] {
-		if placement, ok := result.TargetPlacements[name+":"+targetName]; ok {
+	for targetName := range unit.AllTargets[name] {
+		if placement, ok := unit.TargetPlacements[name+":"+targetName]; ok {
 			placements[targetName] = placement
 		}
 	}
 	buildDir := ""
-	if layout := result.Layouts[name]; layout != nil {
+	if layout := unit.Layouts[name]; layout != nil {
 		buildDir = layout.Dirs.BuildDir
 	}
 	installer.SetPackageInfo(name, &build.PkgInstallInfo{
 		Prefix:        prefix,
 		PrefixSet:     prefixSet,
-		Targets:       result.AllTargets[name],
+		Targets:       unit.AllTargets[name],
 		InstallItems:  installItems,
 		BuildDir:      buildDir,
-		TcName:        result.TcName,
+		TcName:        unit.TcName,
 		TargetOS:      targetOS,
 		Placements:    placements,
 		InstallFilter: installFilter,

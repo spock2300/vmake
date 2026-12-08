@@ -67,7 +67,14 @@ func TestMissingPostLinkOutputRelinks(t *testing.T) {
 	dir := t.TempDir()
 	target := api.NewBuildContext("p", nil).Target("firmware").SetKind(api.TargetBinary).AddPostLinkHex().AddPostLinkBin()
 	resolved := &ResolvedTarget{Node: &BuildNode{PkgName: "p", Target: target}, OutputPath: "firmware"}
-	s := &Scheduler{ctx: context.Background(), linker: NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}), resolvedTools: &ResolvedTools{OBJCOPY: "objcopy"}, pkgs: map[string]*PkgInfo{"p": {PkgDirs: api.PkgDirs{SourceDir: dir}}}}
+	s := &Scheduler{
+		ctx: context.Background(),
+		defaultProfile: &toolProfile{
+			linker:        NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}),
+			resolvedTools: &ResolvedTools{OBJCOPY: "objcopy"},
+		},
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir}}}},
+	}
 	for _, file := range []string{"firmware", "firmware.hex", "firmware.bin"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte("test"), 0644); err != nil {
 			t.Fatal(err)

@@ -11,9 +11,12 @@ func TestFilterDepsNoPackage(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Deps: []string{"//old"}}
 
-	err := r.FilterDeps("//foo", nil, nil)
+	deps, err := r.FilterPackageDeps("//foo", nil, nil)
 	if err != nil {
-		t.Errorf("FilterDeps on nil Pkg should be no-op, got %v", err)
+		t.Errorf("FilterPackageDeps on nil Pkg should be no-op, got %v", err)
+	}
+	if len(deps) != 1 || deps[0] != "//old" {
+		t.Errorf("deps = %v, want [//old]", deps)
 	}
 	if _, exists := r.graph.Packages["//foo"]; !exists {
 		t.Error("node should still exist")
@@ -22,9 +25,8 @@ func TestFilterDepsNoPackage(t *testing.T) {
 
 func TestFilterDepsMissingNode(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
-	err := r.FilterDeps("//nonexistent", nil, nil)
-	if err == nil {
-		t.Error("FilterDeps on missing node should error")
+	if _, err := r.FilterPackageDeps("//nonexistent", nil, nil); err == nil {
+		t.Error("FilterPackageDeps on missing node should error")
 	}
 }
 
@@ -33,15 +35,16 @@ func TestFilterDepsNoRequireFuncs(t *testing.T) {
 	pkg := api.NewPackage()
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Pkg: pkg, Deps: []string{"//old-dep"}}
 
-	if err := r.FilterDeps("//foo", nil, nil); err != nil {
-		t.Errorf("FilterDeps with no requireFuncs should be no-op: %v", err)
+	deps, err := r.FilterPackageDeps("//foo", nil, nil)
+	if err != nil {
+		t.Errorf("FilterPackageDeps with no requireFuncs should be no-op: %v", err)
 	}
-	if len(r.graph.Packages["//foo"].Deps) != 1 || r.graph.Packages["//foo"].Deps[0] != "//old-dep" {
-		t.Errorf("Deps should be unchanged, got %v", r.graph.Packages["//foo"].Deps)
+	if len(deps) != 1 || deps[0] != "//old-dep" {
+		t.Errorf("deps = %v, want [//old-dep]", deps)
 	}
 }
 
-func TestFilterDepsReplacesNodeDeps(t *testing.T) {
+func TestFilterDepsReturnsFilteredWithoutMutatingGraph(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
 	pkg := api.NewPackage()
 	called := 0
@@ -54,19 +57,18 @@ func TestFilterDepsReplacesNodeDeps(t *testing.T) {
 	r.graph.Packages["//real-dep-1"] = &PackageNode{ID: "//real-dep-1", Container: "//", Kind: SourceKindLocal}
 	r.graph.Packages["//real-dep-2"] = &PackageNode{ID: "//real-dep-2", Container: "//", Kind: SourceKindLocal}
 
-	if err := r.FilterDeps("//foo", nil, nil); err != nil {
-		t.Fatalf("FilterDeps: %v", err)
+	deps, err := r.FilterPackageDeps("//foo", nil, nil)
+	if err != nil {
+		t.Fatalf("FilterPackageDeps: %v", err)
 	}
 	if called == 0 {
-		t.Error("FilterDeps should re-run OnRequire via UpdateRequireContext")
+		t.Error("FilterPackageDeps should re-run OnRequire")
 	}
-
-	deps := r.graph.Packages["//foo"].Deps
-	if len(deps) != 2 {
-		t.Fatalf("Deps = %v, want 2 entries", deps)
-	}
-	if deps[0] != "//real-dep-1" || deps[1] != "//real-dep-2" {
+	if len(deps) != 2 || deps[0] != "//real-dep-1" || deps[1] != "//real-dep-2" {
 		t.Errorf("Deps = %v, want [//real-dep-1 //real-dep-2]", deps)
+	}
+	if got := r.graph.Packages["//foo"].Deps; len(got) != 1 || got[0] != "//old-dep" {
+		t.Errorf("graph node.Deps was mutated to %v, want unchanged [//old-dep]", got)
 	}
 }
 
@@ -80,10 +82,10 @@ func TestFilterDepsCanonicalizesContainerRelativeRef(t *testing.T) {
 	r.graph.Packages["hl/sdk/sub_a"] = &PackageNode{ID: "hl/sdk/sub_a", Container: "hl/sdk", Kind: SourceKindNative, Pkg: pkg}
 	r.graph.Packages["hl/sdk/sub_b"] = &PackageNode{ID: "hl/sdk/sub_b", Container: "hl/sdk", Kind: SourceKindNative}
 
-	if err := r.FilterDeps("hl/sdk/sub_a", nil, nil); err != nil {
-		t.Fatalf("FilterDeps: %v", err)
+	deps, err := r.FilterPackageDeps("hl/sdk/sub_a", nil, nil)
+	if err != nil {
+		t.Fatalf("FilterPackageDeps: %v", err)
 	}
-	deps := r.graph.Packages["hl/sdk/sub_a"].Deps
 	if len(deps) != 1 || deps[0] != "hl/sdk/sub_b" {
 		t.Fatalf("Deps = %v, want [hl/sdk/sub_b]", deps)
 	}
@@ -98,9 +100,9 @@ func TestFilterDepsUnknownDepErrors(t *testing.T) {
 
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Kind: SourceKindLocal, Pkg: pkg, Deps: []string{}}
 
-	err := r.FilterDeps("//foo", nil, nil)
+	_, err := r.FilterPackageDeps("//foo", nil, nil)
 	if err == nil {
-		t.Fatal("FilterDeps with unknown dep name should error")
+		t.Fatal("FilterPackageDeps with unknown dep name should error")
 	}
 	if !strings.Contains(err.Error(), "//ghost-dep") {
 		t.Errorf("error should mention the unknown dep, got: %v", err)

@@ -31,7 +31,7 @@ func TestFilterDependenciesSeesPackageGlobalOption(t *testing.T) {
 					ctx.AddRequires("//dep")
 				}
 			})
-			if err := runConfigPhase(s.ctx); err != nil {
+			if err := Configure(s.ctx); err != nil {
 				t.Fatal(err)
 			}
 			if test.global != "" {
@@ -42,11 +42,11 @@ func TestFilterDependenciesSeesPackageGlobalOption(t *testing.T) {
 					Options: map[string]any{api.ChipOptionName: test.entry},
 				})
 			}
-			if err := filterDependencies(s.ctx, false); err != nil {
+			if _, err := evalTopologicalConfig(s.ctx, []string{"//app"}, false); err != nil {
 				t.Fatal(err)
 			}
-			if got := containsString(app.Deps, "//dep"); got != test.needed {
-				t.Fatalf("//dep needed = %v, want %v (deps=%v)", got, test.needed, app.Deps)
+			if got := containsString(s.ctx.packageDeps("//app"), "//dep"); got != test.needed {
+				t.Fatalf("//dep needed = %v, want %v (deps=%v)", got, test.needed, s.ctx.packageDeps("//app"))
 			}
 		})
 	}
@@ -59,8 +59,12 @@ func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
 	leaf := localNode("//leaf")
 	leaf.Source.Dir = t.TempDir()
 	s.ctx.DepGraph.Packages["//leaf"] = leaf
+	app.Deps = []string{"//dep"}
 	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("sdcard").SetDefault(false)
+	})
+	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//dep")
 	})
 	dep.Deps = []string{"//leaf"}
 	dep.Pkg.OnRequire(func(ctx *api.RequireContext) {
@@ -71,14 +75,17 @@ func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := runConfigPhase(s.ctx); err != nil {
+	if err := Configure(s.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := filterDependencies(s.ctx, false); err != nil {
+	if _, err := evalTopologicalConfig(s.ctx, []string{"//app"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if containsString(dep.Deps, "//leaf") {
-		t.Fatalf("//leaf should be filtered out when sdcard=false, got deps=%v", dep.Deps)
+	if containsString(s.ctx.packageDeps("//dep"), "//leaf") {
+		t.Fatalf("//leaf should be filtered out when sdcard=false, got deps=%v", s.ctx.packageDeps("//dep"))
+	}
+	if !containsString(dep.Deps, "//leaf") {
+		t.Fatalf("eager dep.Deps must not be mutated, got %v", dep.Deps)
 	}
 
 	s2 := sessionFixture(t)
@@ -87,8 +94,12 @@ func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
 	leaf2 := localNode("//leaf")
 	leaf2.Source.Dir = t.TempDir()
 	s2.ctx.DepGraph.Packages["//leaf"] = leaf2
+	app2.Deps = []string{"//dep"}
 	app2.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("sdcard").SetDefault(false)
+	})
+	app2.Pkg.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires("//dep")
 	})
 	dep2.Deps = []string{"//leaf"}
 	dep2.Pkg.OnRequire(func(ctx *api.RequireContext) {
@@ -100,14 +111,14 @@ func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	s2.ctx.Config.Global.Options["sdcard"] = true
-	if err := runConfigPhase(s2.ctx); err != nil {
+	if err := Configure(s2.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := filterDependencies(s2.ctx, false); err != nil {
+	if _, err := evalTopologicalConfig(s2.ctx, []string{"//app"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if !containsString(dep2.Deps, "//leaf") {
-		t.Fatalf("//leaf should be kept when sdcard=true, got deps=%v", dep2.Deps)
+	if !containsString(s2.ctx.packageDeps("//dep"), "//leaf") {
+		t.Fatalf("//leaf should be kept when sdcard=true, got deps=%v", s2.ctx.packageDeps("//dep"))
 	}
 }
 

@@ -31,10 +31,11 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := api.NewBuildContext("postlink-test", nil)
-	api.BindSetPackage(ctx, pkg)
-	api.BindPackageExecBuildFuncs(pkg, dir, func(fn api.BuildFunc) { fn(ctx) })
-	got := ctx.GetTargets()["app"].PostLinkOutputs()
+	res, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "postlink-test", WorkDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Targets["app"].PostLinkOutputs()
 	want := []string{"{output}.debug", "{output}.hex"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("outputs=%v, want %v", got, want)

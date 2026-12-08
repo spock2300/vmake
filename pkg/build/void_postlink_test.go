@@ -51,11 +51,11 @@ func TestVoidPostLinkLifecycle(t *testing.T) {
 				target.AddPostLinkOutputs("{output}.missing")
 			}
 			native := nativeTestScheduler(t, dir, target)
-			cmd := exec.Command(native.resolvedTools.CC, filepath.Join(dir, "main.c"), "-o", seed)
+			cmd := exec.Command(native.defaultProfile.resolvedTools.CC, filepath.Join(dir, "main.c"), "-o", seed)
 			if data, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("fixture: %s: %v", data, err)
 			}
-			tc := *native.toolchain
+			tc := *native.defaultProfile.toolchain
 			tc.Tools.OBJCOPY = objcopy
 			buildDir := filepath.Join(dir, "build")
 			dirs := map[string]*api.PkgDirs{"p": {SourceDir: dir, BuildDir: buildDir}}

@@ -37,11 +37,7 @@ func (c *buildConfig) axesKey() string {
 	return api.BuildAxesKeySignature(c.Axes)
 }
 
-func resolvePackageTools(ctx *RuntimeContext, name string, tc *toolchain.Toolchain, cache map[string]*build.ResolvedTools) (*build.ResolvedTools, error) {
-	platform, err := PackagePlatform(ctx, name)
-	if err != nil {
-		return nil, err
-	}
+func resolvePackageTools(name string, tc *toolchain.Toolchain, platform api.Platform, cache map[string]*build.ResolvedTools) (*build.ResolvedTools, error) {
 	key := fmt.Sprintf("%s:%s:%s", tc.Name, platform.OS, platform.Triple)
 	if tools := cache[key]; tools != nil {
 		return tools, nil
@@ -110,6 +106,9 @@ func configRootOverrides(ctx *RuntimeContext) []string {
 	if ctx == nil {
 		return nil
 	}
+	if len(ctx.unitRoots) > 0 {
+		return append([]string(nil), ctx.unitRoots...)
+	}
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
 		var out []string
 		for _, u := range ctx.ResolvedConfig.Units {
@@ -128,13 +127,17 @@ func configRootOverrides(ctx *RuntimeContext) []string {
 }
 
 func computeReachable(graph *resolver.Graph, rootOverrides ...string) (map[string]bool, error) {
+	return computeReachableForDeps(graph, nil, rootOverrides...)
+}
+
+func computeReachableForDeps(graph *resolver.Graph, activeDeps map[string][]string, rootOverrides ...string) (map[string]bool, error) {
 	var clean []string
 	for _, r := range rootOverrides {
 		if t := strings.TrimSpace(r); t != "" {
 			clean = append(clean, t)
 		}
 	}
-	needed, err := computeNeededGraph(graph, clean)
+	needed, err := computeNeededForDeps(graph, activeDeps, clean)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +145,10 @@ func computeReachable(graph *resolver.Graph, rootOverrides ...string) (map[strin
 }
 
 func computeRootSeeds(graph *resolver.Graph, rootOverrides []string) ([]string, error) {
+	return computeRootSeedsForDeps(graph, nil, rootOverrides)
+}
+
+func computeRootSeedsForDeps(graph *resolver.Graph, activeDeps map[string][]string, rootOverrides []string) ([]string, error) {
 	if len(rootOverrides) > 0 {
 		roots := make([]string, 0, len(rootOverrides))
 		for _, rootOverride := range rootOverrides {
@@ -170,11 +177,11 @@ func computeRootSeeds(graph *resolver.Graph, rootOverrides []string) ([]string, 
 	}
 
 	dependedOn := make(map[string]bool)
-	for _, node := range graph.Packages {
+	for id, node := range graph.Packages {
 		if !node.IsLocal() {
 			continue
 		}
-		for _, dep := range node.Deps {
+		for _, dep := range depsForNode(graph, activeDeps, id) {
 			if depNode, ok := graph.Packages[dep]; ok && depNode.IsLocal() {
 				dependedOn[dep] = true
 			}

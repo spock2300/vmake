@@ -91,9 +91,9 @@ func TestSchedulerUsesPackageLayoutKeys(t *testing.T) {
 			Ready:    true,
 		},
 	}
-	s := newScheduler(schedulerConfig{
+	s := makeTestScheduler(testSchedulerSpec{
 		Toolchain: &toolchain.Toolchain{Name: "test"},
-		Layouts:   layouts,
+		Packages:  testPackageSpecsFromLayouts(layouts),
 		Tools:     &ResolvedTools{CC: "/tool/cc", identity: "tool-content"},
 	})
 	for name, layout := range layouts {

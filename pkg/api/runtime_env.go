@@ -32,7 +32,7 @@ type runtimeEnv struct {
 	buildRuntime            *buildruntime.Budget
 	buildContext            context.Context
 	executedHelperStages    int
-	kconfigEntries          []*KConfigEntry
+	ensureConfigFn          func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 	cfgVals                 map[string]any
 	cmakeBuildDir           string
 	cmakeInstallDir         string
@@ -326,11 +326,10 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 }
 
 func (r *runtimeEnv) ensureConfig(srcDir string) bool {
-	var entry *KConfigEntry
-	if len(r.kconfigEntries) > 0 {
-		entry = r.kconfigEntries[0]
+	if r.ensureConfigFn == nil {
+		return false
 	}
-	generated, err := BindEnsureKConfigPreset(entry, srcDir, true, func(dir string, extraEnv map[string]string, args ...string) error {
+	generated, err := r.ensureConfigFn(srcDir, func(dir string, extraEnv map[string]string, args ...string) error {
 		return r.runMakeInEnv(dir, extraEnv, args...)
 	})
 	if err != nil {

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -145,5 +146,82 @@ func TestDeclareTargetsDryRunTargetOutputTokens(t *testing.T) {
 	}
 	if len(pack.Inputs()) != 4 {
 		t.Errorf("pack inputs = %v, want 4 tokens", pack.Inputs())
+	}
+}
+
+func TestInspectProjectDeclaresEachUnitOnce(t *testing.T) {
+	root := t.TempDir()
+	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
+	bootDir := filepath.Join(root, "boot")
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(bootDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bootDir, "build.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(appDir, "build.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	boot := localNode("//boot")
+	boot.Source.Dir = bootDir
+	app := localNode("//app")
+	app.Source.Dir = appDir
+
+	bootCalls := 0
+	appCalls := 0
+	boot.Pkg.OnBuild(func(ctx *api.BuildContext) {
+		bootCalls++
+		ctx.Target("boot").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("boot.bin"))
+	})
+	app.Pkg.OnBuild(func(ctx *api.BuildContext) {
+		appCalls++
+		ctx.Target("app").SetKind(api.TargetVoid).UseTargetOutput("@boot://boot:boot")
+	})
+
+	g := r.Graph()
+	g.Packages["//boot"] = boot
+	g.Packages["//app"] = app
+	g.Order = []string{"//boot", "//app"}
+	g.Roots = []string{"//boot", "//app"}
+
+	bootUnit := &config.ResolvedUnit{Name: "boot", Roots: []string{"//boot"}, Install: true, Config: emptyConfig()}
+	appUnit := &config.ResolvedUnit{Name: "app", Roots: []string{"//app"}, Install: true, Config: emptyConfig()}
+	resolved := &config.ResolvedProjectConfig{
+		MultiUnit: true,
+		Units:     []*config.ResolvedUnit{bootUnit, appUnit},
+		UnitMap:   map[string]*config.ResolvedUnit{"boot": bootUnit, "app": appUnit},
+		UnitOrder: []string{"app", "boot"},
+	}
+	ctx := &RuntimeContext{
+		WorkDir:        root,
+		Config:         emptyConfig(),
+		ResolvedConfig: resolved,
+		Resolver:       r,
+		DepGraph:       g,
+		Paths: &Paths{
+			ProjectDir: root,
+			DepsDir:    filepath.Join(root, ".vmake_deps"),
+			CacheDir:   filepath.Join(root, "cache"),
+		},
+	}
+
+	proj, err := InspectProject(ctx, ProjectInspectOptions{
+		Units:          []string{"app"},
+		Inspect:        InspectOptions{FilterDeps: true, Facts: true},
+		IncludeTargets: true,
+		IncludeGraph:   true,
+	})
+	if err != nil {
+		t.Fatalf("InspectProject: %v", err)
+	}
+	if len(proj.Units) != 2 {
+		t.Fatalf("active units = %d, want 2 (boot + app closure)", len(proj.Units))
+	}
+	if bootCalls != 1 || appCalls != 1 {
+		t.Fatalf("OnBuild calls = (boot=%d, app=%d), want (1, 1)", bootCalls, appCalls)
 	}
 }

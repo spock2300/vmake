@@ -41,37 +41,10 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 		if err := os.MkdirAll(uStage, 0755); err != nil {
 			return err
 		}
-		uResult := &BuildResult{
-			Targets:          u.Targets,
-			AllTargets:       u.AllTargets,
-			Graph:            u.Graph,
-			PkgDirs:          u.PkgDirs,
-			Layouts:          u.Layouts,
-			GlobalValues:     u.GlobalValues,
-			TcName:           u.TcName,
-			TargetOS:         u.TargetOS,
-			Axes:             u.Axes,
-			InstalledPkgs:    u.InstalledPkgs,
-			BuildCtxs:        u.BuildCtxs,
-			TargetPlacements: u.TargetPlacements,
-		}
 		installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, uStage)
 		installer.SetInstallType(opts.InstallType)
-		uCtx := u.Ctx
-		if uCtx == nil {
-			uCtx = ctx
-		}
-		for _, name := range uCtx.DepGraph.Order {
-			if ctx.Context != nil && ctx.Context.Err() != nil {
-				return ctx.Context.Err()
-			}
-			node := uCtx.DepGraph.Packages[name]
-			if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil {
-				continue
-			}
-			if err := InstallOnePackage(uCtx, name, node, uResult, installer, u.GlobalValues, uCtx.allOptions[name], uStage); err != nil {
-				return fmt.Errorf("unit %q: %w", u.Name, err)
-			}
+		if err := installUnitPackages(ctx, u, installer, uStage); err != nil {
+			return fmt.Errorf("unit %q: %w", u.Name, err)
 		}
 		if err := installer.InstallAll(ctx.Context); err != nil {
 			return fmt.Errorf("unit %q: %w", u.Name, err)

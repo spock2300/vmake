@@ -20,18 +20,12 @@ type CompileCommand struct {
 
 type CompileCommandsWriter struct {
 	commands []CompileCommand
-	ccPath   string
-	cxxPath  string
-	clangCC  bool
 	mu       sync.Mutex
 }
 
-func NewCompileCommandsWriter(tools *ResolvedTools) *CompileCommandsWriter {
+func NewCompileCommandsWriter() *CompileCommandsWriter {
 	return &CompileCommandsWriter{
 		commands: make([]CompileCommand, 0),
-		ccPath:   tools.CC,
-		cxxPath:  tools.CXX,
-		clangCC:  tools.isClangCC(),
 	}
 }
 

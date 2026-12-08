@@ -2,7 +2,7 @@ package pipeline
 
 import (
 	"fmt"
-	"sort"
+	"maps"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
@@ -31,32 +31,11 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 		inspection:      inspection,
 	}
 
-	included := make(map[string]bool)
-	allWorkspacePkgs := make([]string, 0, len(ctx.DepGraph.Packages))
-	for name, node := range ctx.DepGraph.Packages {
-		if node == nil || node.Source == nil {
-			continue
-		}
-		allWorkspacePkgs = append(allWorkspacePkgs, name)
+	orderedWorkspacePkgs := orderedWorkspacePackages(ctx)
+	included := make(map[string]bool, len(orderedWorkspacePkgs))
+	for _, name := range orderedWorkspacePkgs {
 		if opts.IncludeAll || inspection.needed[name] {
 			included[name] = true
-		}
-	}
-	sort.Strings(allWorkspacePkgs)
-
-	orderedWorkspacePkgs := make([]string, 0, len(allWorkspacePkgs))
-	seenOrdered := make(map[string]bool, len(allWorkspacePkgs))
-	if ctx.Resolver != nil {
-		for _, name := range ctx.Resolver.GetOrder() {
-			if node := ctx.DepGraph.Packages[name]; node != nil && node.Source != nil {
-				orderedWorkspacePkgs = append(orderedWorkspacePkgs, name)
-				seenOrdered[name] = true
-			}
-		}
-	}
-	for _, name := range allWorkspacePkgs {
-		if !seenOrdered[name] {
-			orderedWorkspacePkgs = append(orderedWorkspacePkgs, name)
 		}
 	}
 
@@ -71,18 +50,37 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 		if !present && included[name] {
 			g.unmaterialized[name] = true
 		}
-		if included[name] && node.Pkg != nil && present && opts.DeclareTargets {
+		if opts.predeclared != nil {
+			if preMeta, ok := opts.predeclared.pkgMeta[name]; ok {
+				meta = preMeta
+			}
+			if included[name] && opts.DeclareTargets {
+				if declErr := opts.predeclared.pkgErrs[name]; declErr != nil {
+					g.Issues = append(g.Issues, GraphIssue{
+						Severity: "error",
+						Kind:     "target-declare",
+						Package:  name,
+						Message:  fmt.Sprintf("cannot declare targets for %s: %v", name, declErr),
+					})
+				} else {
+					if buildCtx := opts.predeclared.ctxs[name]; buildCtx != nil {
+						g.declaredCtxs[name] = buildCtx
+					}
+					if targets := opts.predeclared.targets[name]; len(targets) > 0 {
+						g.declaredTargets[name] = maps.Clone(targets)
+					}
+				}
+			}
+		} else if included[name] && node.Pkg != nil && present && opts.DeclareTargets {
 			dirs := inspection.pkgDirs[name]
 			if dirs == nil {
 				dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 			}
 			buildCtx, declErr := declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
-				dirs:            dirs,
-				tc:              inspection.packageToolchains[name],
-				globalValues:    inspection.GlobalValues,
-				knownTargets:    g.declaredTargets,
-				crossUnitOutput: opts.crossUnitOutputResolver,
-				crossUnitMeta:   opts.crossUnitMetaResolver,
+				dirs:         dirs,
+				tc:           inspection.packageToolchains[name],
+				globalValues: inspection.GlobalValues,
+				knownTargets: g.declaredTargets,
 			})
 			if declErr != nil {
 				g.Issues = append(g.Issues, GraphIssue{

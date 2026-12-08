@@ -140,8 +140,7 @@ func ResolvePackageRef(ctx *RuntimeContext, _ NeededSet, fromPkg, ref string) st
 // GraphOptions selects what the unified graph computes. DeclareTargets runs the
 // OnBuild callbacks, so callers that only need package edges can turn it off.
 type GraphOptions struct {
-	IncludeAll              bool
-	DeclareTargets          bool
-	crossUnitOutputResolver func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
-	crossUnitMetaResolver   func(callerPkg, ref, key string) (any, bool, error)
+	IncludeAll     bool
+	DeclareTargets bool
+	predeclared    *declaredUnit
 }

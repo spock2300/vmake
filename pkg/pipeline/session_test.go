@@ -45,7 +45,7 @@ func sessionFixture(t *testing.T) *buildPhaseState {
 	ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}}
 	tc := testToolchain()
 	s := newBuildPhaseState(ctx, BuildOptions{Jobs: 2})
-	s.cfg = makeBuildConfig(ctx, tc, tc.Name)
+	s.cfg = makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
 	s.needed = map[string]bool{"//app": true, "//dep": true}
 	s.computeDirsAndOptions(t)
 	return s

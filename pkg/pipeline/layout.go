@@ -192,7 +192,7 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 			return build.PackageLayout{}, err
 		}
 		ccKey = tools.CCKey()
-		if isHostPackageNode(node) {
+		if isHostPackage(s.rc.ctx, name) {
 			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
 		} else {
 			axesKey = s.rc.cfg.axesKey()

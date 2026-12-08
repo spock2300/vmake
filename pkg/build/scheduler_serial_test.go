@@ -25,33 +25,48 @@ func newTestScheduler(t *testing.T, targets map[string]map[string]*api.Target) (
 	}
 	root := t.TempDir()
 	tools := &ResolvedTools{CC: "cc", CXX: "c++", AR: "ar"}
-	s := &Scheduler{ctx: context.Background(),
-		graph: graph, pkgs: map[string]*PkgInfo{}, packages: map[string]*api.Package{},
-		compiler: NewCompiler(tools), linker: NewLinker(tools),
-		ccWriter: NewCompileCommandsWriter(tools), rootDir: root,
-	}
+	specs := make(map[string]PackageSpec, len(targets))
 	for pkgName := range targets {
 		dir := filepath.Join(root, pkgName)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		s.pkgs[pkgName] = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}}
+		specs[pkgName] = PackageSpec{
+			Pkg:  api.NewPackage().SetName(pkgName),
+			Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}},
+		}
+	}
+	s := &Scheduler{
+		ctx:   context.Background(),
+		graph: graph,
+		defaultProfile: &toolProfile{
+			compiler: NewCompiler(tools),
+			linker:   NewLinker(tools),
+		},
+		packages: specs,
+		ccWriter: NewCompileCommandsWriter(),
+		rootDir:  root,
 	}
 	return s, graph
 }
 
 func TestBuildAllSerialInterleavedPackages(t *testing.T) {
+	var built []string
+	rec := func(fullName string) func(*api.Package) error {
+		return func(*api.Package) error {
+			built = append(built, fullName)
+			return nil
+		}
+	}
 	targets := map[string]map[string]*api.Target{
-		"//a": {"a0": makeTargetWithDeps("a0").SetKind(api.TargetVoid), "a1": makeTargetWithDeps("a1", "//b:b0").SetKind(api.TargetVoid)},
-		"//b": {"b0": makeTargetWithDeps("b0", "//c:c0").SetKind(api.TargetVoid)},
-		"//c": {"c0": makeTargetWithDeps("c0").SetKind(api.TargetVoid)},
+		"//a": {
+			"a0": makeTargetWithDeps("a0").SetKind(api.TargetVoid).SetBuildFunc(rec("//a:a0")),
+			"a1": makeTargetWithDeps("a1", "//b:b0").SetKind(api.TargetVoid).SetBuildFunc(rec("//a:a1")),
+		},
+		"//b": {"b0": makeTargetWithDeps("b0", "//c:c0").SetKind(api.TargetVoid).SetBuildFunc(rec("//b:b0"))},
+		"//c": {"c0": makeTargetWithDeps("c0").SetKind(api.TargetVoid).SetBuildFunc(rec("//c:c0"))},
 	}
 	s, graph := newTestScheduler(t, targets)
-	var built []string
-	s.buildTargetFn = (func(name string) error {
-		built = append(built, name)
-		return s.Build(name)
-	})
 	if err := s.BuildAll(); err != nil {
 		t.Fatal(err)
 	}
@@ -63,19 +78,21 @@ func TestBuildAllSerialInterleavedPackages(t *testing.T) {
 func TestBuildAllFailureCascade(t *testing.T) {
 	for _, keepGoing := range []bool{false, true} {
 		t.Run(map[bool]string{false: "stop", true: "keep-going"}[keepGoing], func(t *testing.T) {
-			s, _ := newTestScheduler(t, makeTargets("p",
-				makeTargetWithDeps("a").SetKind(api.TargetVoid),
-				makeTargetWithDeps("b", "a").SetKind(api.TargetVoid),
-				makeTargetWithDeps("z").SetKind(api.TargetVoid)))
-			s.keepGoing = keepGoing
 			var built []string
-			s.buildTargetFn = (func(name string) error {
-				built = append(built, name)
-				if name == "p:a" {
-					return errors.New("compile failed")
+			rec := func(name string, fail bool) func(*api.Package) error {
+				return func(*api.Package) error {
+					built = append(built, name)
+					if fail {
+						return errors.New("compile failed")
+					}
+					return nil
 				}
-				return nil
-			})
+			}
+			s, _ := newTestScheduler(t, makeTargets("p",
+				makeTargetWithDeps("a").SetKind(api.TargetVoid).SetBuildFunc(rec("p:a", true)),
+				makeTargetWithDeps("b", "a").SetKind(api.TargetVoid).SetBuildFunc(rec("p:b", false)),
+				makeTargetWithDeps("z").SetKind(api.TargetVoid).SetBuildFunc(rec("p:z", false))))
+			s.keepGoing = keepGoing
 			if err := s.BuildAll(); err == nil {
 				t.Fatal("expected failure")
 			}
@@ -97,7 +114,7 @@ func TestVoidBuildIgnoresOldStampsAndPartialInstall(t *testing.T) {
 		return nil
 	})
 	s, _ := newTestScheduler(t, makeTargets("p", target))
-	dirs := s.pkgs["p"].PkgDirs
+	dirs := s.pkgInfo("p").PkgDirs
 	dirs.InstallDir = filepath.Join(dirs.BuildDir, "install")
 	for _, path := range []string{filepath.Join(dirs.BuildDir, ".vmake_stamp"), filepath.Join(dirs.InstallDir, "partial")} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -107,7 +124,6 @@ func TestVoidBuildIgnoresOldStampsAndPartialInstall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.packages["p"] = api.NewPackage()
 	for i := 0; i < 2; i++ {
 		if err := s.Build("p:external"); err != nil {
 			t.Fatal(err)
@@ -119,7 +135,7 @@ func TestVoidBuildIgnoresOldStampsAndPartialInstall(t *testing.T) {
 }
 
 func TestPkgInfoOfMissingPkg(t *testing.T) {
-	s := &Scheduler{ctx: context.Background(), pkgs: map[string]*PkgInfo{}}
+	s := &Scheduler{ctx: context.Background(), packages: map[string]PackageSpec{}}
 	if _, err := s.pkgInfoOf("missing"); err == nil {
 		t.Fatal("missing package dirs accepted")
 	}
@@ -135,7 +151,7 @@ func saveTestLinkRecord(t *testing.T, scheduler *Scheduler, resolved *ResolvedTa
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveActionRecord(nil, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgs[resolved.Node.PkgName].SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}); err != nil {
+	if err := saveActionRecord(nil, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -150,7 +166,7 @@ func testNeedRelink(t *testing.T, scheduler *Scheduler, resolved *ResolvedTarget
 	if err != nil {
 		return true
 	}
-	return !checkAction(scheduler.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgs[resolved.Node.PkgName].SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}).UpToDate
+	return !checkAction(scheduler.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}).UpToDate
 }
 
 func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
@@ -160,17 +176,16 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 		"//chip":  {"chip": makeTargetWithDeps("chip").SetKind(api.TargetVoid)},
 	}
 	s, graph := newTestScheduler(t, targets)
-	chipLD := filepath.Join(s.pkgs["//chip"].SourceDir, "chip.ld")
-	boardLD := filepath.Join(s.pkgs["//board"].SourceDir, "board.ld")
+	chipLD := filepath.Join(s.pkgInfo("//chip").SourceDir, "chip.ld")
+	boardLD := filepath.Join(s.pkgInfo("//board").SourceDir, "board.ld")
 	for _, ld := range []string{chipLD, boardLD} {
 		if err := os.WriteFile(ld, []byte("SECTIONS {}\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s.packages["//app"] = api.NewPackage()
-	s.packages["//chip"] = api.NewPackage()
-	s.packages["//board"] = api.NewPackage()
-	s.linkerScripts = map[string]string{"//chip": "chip.ld"}
+	chipSpec := s.packages["//chip"]
+	chipSpec.LinkerScript = "chip.ld"
+	s.packages["//chip"] = chipSpec
 
 	resolved, err := s.resolveTarget(graph.Nodes["//app:app"])
 	if err != nil {
@@ -180,7 +195,9 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 		t.Fatalf("transitive fallback linker script = %q, want %q", resolved.LinkerScript, chipLD)
 	}
 
-	s.linkerScripts["//board"] = "board.ld"
+	boardSpec := s.packages["//board"]
+	boardSpec.LinkerScript = "board.ld"
+	s.packages["//board"] = boardSpec
 	resolved, err = s.resolveTarget(graph.Nodes["//app:app"])
 	if err != nil {
 		t.Fatal(err)
@@ -219,12 +236,16 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.pkgs["//bsp_a"] = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Dir(bspALD), BuildDir: filepath.Dir(bspALD)}}
-	s.pkgs["//bsp_b"] = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Dir(bspBLD), BuildDir: filepath.Dir(bspBLD)}}
-	s.packages["//bsp_a"] = api.NewPackage()
-	s.packages["//bsp_b"] = api.NewPackage()
-	s.linkerScripts["//bsp_a"] = "bsp_a.ld"
-	s.linkerScripts["//bsp_b"] = "bsp_b.ld"
+	s.packages["//bsp_a"] = PackageSpec{
+		Pkg:          api.NewPackage(),
+		Info:         &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Dir(bspALD), BuildDir: filepath.Dir(bspALD)}},
+		LinkerScript: "bsp_a.ld",
+	}
+	s.packages["//bsp_b"] = PackageSpec{
+		Pkg:          api.NewPackage(),
+		Info:         &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Dir(bspBLD), BuildDir: filepath.Dir(bspBLD)}},
+		LinkerScript: "bsp_b.ld",
+	}
 	conflictGraph, err := NewBuildGraph(map[string]map[string]*api.Target{
 		"//app": {"app": makeTargetWithDeps("app", "//bsp_a", "//bsp_b").SetKind(api.TargetBinary).UseDependencyLinkerScript()},
 	}, map[string]PkgBuildMeta{

@@ -27,12 +27,16 @@ func chipTestModelWithValues(globalValues map[string]any) Model {
 		globalValues = map[string]any{}
 	}
 	m := NewModel(Input{Workbench: &config.Workbench{
-		Packages:         mkSources("app"),
-		Values:           map[string]map[string]any{},
-		CurrentToolchain: "tc-a",
-		GlobalOptions:    globalOptions,
-		GlobalValues:     globalValues,
-		ChipProfiles:     profiles,
+		Packages:      mkSources("app"),
+		GlobalOptions: globalOptions,
+		ChipProfiles:  profiles,
+		Scopes: []config.WorkbenchScope{{
+			Name:             config.DefaultUnitName,
+			Install:          true,
+			Values:           map[string]map[string]any{},
+			CurrentToolchain: "tc-a",
+			GlobalValues:     globalValues,
+		}},
 	}})
 	m.selectedPkg = GlobalPkgName
 	return m
@@ -80,10 +84,10 @@ func TestManualToolchainIsExplicit(t *testing.T) {
 	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("manual toolchain should be explicit")
 	}
-	if got := m.result().Toolchain; got != "tc-b" {
+	if got := m.result().Session.Active().SelectedToolchain(); got != "tc-b" {
 		t.Fatalf("result toolchain = %q, want tc-b", got)
 	}
-	if m.result().DerivedGlobals[api.ToolchainOptionName] {
+	if m.result().Session.Active().DerivedGlobalsMap()[api.ToolchainOptionName] {
 		t.Fatal("manual toolchain should not be derived in the result")
 	}
 }
@@ -207,21 +211,25 @@ func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
 
 	initPrev, _ := previewFn(nil)
 	m := NewModel(Input{Workbench: &config.Workbench{
-		Packages:         mkSources("//app"),
-		Options:          pkgOptions,
-		Values:           map[string]map[string]any{"//app": {}},
-		FocusActive:      true,
-		InitialPreview:   initPrev,
-		Preview:          previewFn,
-		CurrentToolchain: "arm-none-eabi",
-		GlobalOptions:    globalOptions,
-		GlobalValues:     map[string]any{},
+		Packages:      mkSources("//app"),
+		Options:       pkgOptions,
+		GlobalOptions: globalOptions,
 		DisplayDefaults: func(name string) map[string]any {
 			if name == "arm-none-eabi" {
 				return map[string]any{api.TargetOSOptionName: "none", api.TargetTripleOptionName: "arm-none-eabi"}
 			}
 			return nil
 		},
+		Scopes: []config.WorkbenchScope{{
+			Name:             config.DefaultUnitName,
+			Install:          true,
+			Values:           map[string]map[string]any{"//app": {}},
+			FocusActive:      true,
+			InitialPreview:   initPrev,
+			Preview:          previewFn,
+			CurrentToolchain: "arm-none-eabi",
+			GlobalValues:     map[string]any{},
+		}},
 	}})
 	m.language = languageEnglish
 	m.width = 120
@@ -306,33 +314,26 @@ func TestTUIMultiUnitChipScopeSwitchingAndChineseDetail(t *testing.T) {
 	}
 	py32 := api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"}
 
-	appWb := &config.Workbench{
-		Packages:         mkSources("//app"),
-		Options:          map[string]map[string]*api.Option{"//app": {}},
-		Values:           map[string]map[string]any{"//app": {}},
-		FocusActive:      true,
-		InitialPreview:   config.Preview{ActivePackages: map[string]bool{"//app": true}, ActiveChip: config.ActiveChipState{Known: true, Profile: py32, Owner: "hl/hl-soc-sdk/chip/py32f539"}},
-		CurrentToolchain: "arm-none-eabi",
-		GlobalOptions:    globalOptions,
-		GlobalValues:     map[string]any{},
-	}
-	fwWb := &config.Workbench{
-		Packages:         mkSources("//firmware"),
-		Options:          map[string]map[string]*api.Option{"//firmware": {}},
-		Values:           map[string]map[string]any{"//firmware": {}},
-		FocusActive:      true,
-		InitialPreview:   config.Preview{ActivePackages: map[string]bool{"//firmware": true}, ActiveChip: config.ActiveChipState{Known: true}},
-		CurrentToolchain: "host",
-		GlobalOptions:    globalOptions,
-		GlobalValues:     map[string]any{},
-	}
-
 	rootWb := &config.Workbench{
 		MultiUnit:     true,
+		Packages:      mkSources("//app", "//firmware"),
+		Options:       map[string]map[string]*api.Option{"//app": {}, "//firmware": {}},
 		GlobalOptions: globalOptions,
-		Units: []*config.WorkbenchUnit{
-			{Name: "app", Workbench: appWb},
-			{Name: "firmware", Workbench: fwWb},
+		Scopes: []config.WorkbenchScope{
+			{
+				Name:             "app",
+				Install:          true,
+				FocusActive:      true,
+				InitialPreview:   config.Preview{ActivePackages: map[string]bool{"//app": true}, ActiveChip: config.ActiveChipState{Known: true, Profile: py32, Owner: "hl/hl-soc-sdk/chip/py32f539"}},
+				CurrentToolchain: "arm-none-eabi",
+			},
+			{
+				Name:             "firmware",
+				Install:          true,
+				FocusActive:      true,
+				InitialPreview:   config.Preview{ActivePackages: map[string]bool{"//firmware": true}, ActiveChip: config.ActiveChipState{Known: true}},
+				CurrentToolchain: "host",
+			},
 		},
 	}
 

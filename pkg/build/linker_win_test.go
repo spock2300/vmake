@@ -124,12 +124,15 @@ func TestNeedRelinkMissingImportLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := &Scheduler{ctx: context.Background(),
-		graph:     graph,
-		linker:    NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}),
-		pkgs:      map[string]*PkgInfo{"p": {PkgDirs: api.PkgDirs{SourceDir: dir}}},
-		toolchain: &toolchain.Toolchain{},
-		platform:  api.Platform{OS: "windows"},
+	s := &Scheduler{
+		ctx:   context.Background(),
+		graph: graph,
+		defaultProfile: &toolProfile{
+			linker:    NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}),
+			toolchain: &toolchain.Toolchain{},
+			platform:  api.Platform{OS: "windows"},
+		},
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir}}}},
 	}
 	resolved := &ResolvedTarget{Node: node, OutputPath: dll}
 

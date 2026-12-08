@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -11,12 +10,18 @@ import (
 )
 
 func buildConfigEvalInput(ctx *RuntimeContext, needed NeededSet, roots []string) config.EvalInput {
+	return buildConfigEvalInputFor(ctx, needed, roots, false)
+}
+
+func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []string, useEagerDeps bool) config.EvalInput {
+	if needed == nil && len(roots) == 0 && !useEagerDeps && ctx != nil && len(ctx.activeNeeded) > 0 {
+		needed = ctx.activeNeeded
+	}
 	in := config.EvalInput{
-		Roots:                   slices.Clone(roots),
-		Active:                  needed,
-		DefaultToolchain:        toolchain.GetManager().GetDefaultToolchain(),
-		ChipTargetsApply:        chipTargetsApply,
-		ToolchainTargetDefaults: toolchainTargetDefaults,
+		Roots:            slices.Clone(roots),
+		Active:           needed,
+		DefaultToolchain: toolchain.GetManager().GetDefaultToolchain(),
+		LookupToolchain:  lookupToolchainInfo,
 	}
 	if ctx == nil {
 		return in
@@ -24,9 +29,7 @@ func buildConfigEvalInput(ctx *RuntimeContext, needed NeededSet, roots []string)
 	in.Config = ctx.Config
 	in.GlobalOptions = ctx.globalOptions
 	in.ToolchainOverride = ctx.ToolchainOverride
-	in.PreferredToolchain = ctx.PreferredToolchain
-	in.ChipProfile = ctx.chipProfile
-	in.ChipOwner = ctx.chipOwner
+	in.ChipProfiles = ctx.chipProfiles
 	in.DerivedOptions = ctx.derivedOptions
 	in.DerivedOwners = ctx.derivedOwners
 
@@ -37,6 +40,9 @@ func buildConfigEvalInput(ctx *RuntimeContext, needed NeededSet, roots []string)
 		}
 	}
 	for name := range ctx.allOptions {
+		pkgNames[name] = true
+	}
+	for name := range ctx.pkgChipProfiles {
 		pkgNames[name] = true
 	}
 	if ctx.Config != nil {
@@ -51,14 +57,19 @@ func buildConfigEvalInput(ctx *RuntimeContext, needed NeededSet, roots []string)
 	pkgs := make(map[string]config.PackageSchema, len(pkgNames))
 	for name := range pkgNames {
 		schema := config.PackageSchema{
-			Name:    name,
-			Host:    isHostPackage(ctx, name),
-			Options: ctx.allOptions[name],
+			Name:        name,
+			Host:        isHostPackage(ctx, name),
+			Options:     ctx.allOptions[name],
+			ChipProfile: ctx.pkgChipProfiles[name],
 		}
 		if ctx.DepGraph != nil {
 			if node := ctx.DepGraph.Packages[name]; node != nil {
 				schema.Local = node.IsLocal()
-				schema.Deps = slices.Clone(node.Deps)
+				if useEagerDeps {
+					schema.Deps = slices.Clone(node.Deps)
+				} else {
+					schema.Deps = slices.Clone(ctx.packageDeps(name))
+				}
 			}
 		} else if api.IsLocalPackageID(name) {
 			schema.Local = true
@@ -66,8 +77,12 @@ func buildConfigEvalInput(ctx *RuntimeContext, needed NeededSet, roots []string)
 		pkgs[name] = schema
 	}
 	in.Packages = pkgs
-	if ctx.Resolver != nil {
-		in.Order = ctx.Resolver.GetOrder()
+	if useEagerDeps {
+		if ctx.Resolver != nil {
+			in.Order = ctx.Resolver.GetOrder()
+		}
+	} else {
+		in.Order = ctx.packageOrder()
 	}
 	return in
 }
@@ -78,26 +93,16 @@ func evalEffectiveConfig(ctx *RuntimeContext, needed NeededSet) *config.Effectiv
 	return ec
 }
 
-func evalEffectiveConfigForApply(ctx *RuntimeContext, needed NeededSet) *config.EffectiveConfig {
-	in := buildConfigEvalInput(ctx, needed, nil)
-	profile := in.ChipProfile
-	if profile.Name == "" && ctx != nil {
-		resolved := false
-		if needed != nil && ctx.Resolver != nil && ctx.DepGraph != nil {
-			if candidate, _, err := neededChipProfile(ctx, needed); err == nil && candidate.Name != "" {
-				profile, resolved = candidate, true
-			}
-		}
-		if !resolved {
-			profile, _ = selectedChipProfile(ctx)
+func evalDisplayEffectiveConfig(ctx *RuntimeContext) *config.EffectiveConfig {
+	if ctx == nil {
+		return evalEffectiveConfig(nil, nil)
+	}
+	if ctx.Resolver != nil && ctx.DepGraph != nil {
+		if ec, ok := evalPreviewEffectiveConfig(ctx, ctx.Config); ok {
+			return ec
 		}
 	}
-	in.ChipProfile = profile
-	if in.PreferredToolchain == "" {
-		in.PreferredToolchain = profile.PreferredToolchain
-	}
-	ec, _ := config.NewConfigEngine().Eval(in)
-	return ec
+	return evalEffectiveConfig(ctx, nil)
 }
 
 func (ctx *RuntimeContext) EffectiveConfig() *config.EffectiveConfig {
@@ -112,7 +117,7 @@ func collectNodeConfigureDeps(
 	needed map[string]bool,
 ) ([]config.DerivedWrite, error) {
 	node := ctx.DepGraph.Packages[name]
-	if node == nil || node.Pkg == nil || !api.BindPackageHasConfigureDepsFuncs(node.Pkg) {
+	if node == nil || node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasConfigureDeps {
 		return nil, nil
 	}
 	globalValues := ec.GlobalValues()
@@ -131,7 +136,7 @@ func collectNodeConfigureDeps(
 		if ctx.DepGraph.Packages[targetPkg] == nil || (needed != nil && !needed[targetPkg]) {
 			return "", nil, fmt.Errorf("%s: OnConfigureDeps target package %q is not an active dependency", name, dep)
 		}
-		if targetPkg == name || !canReachDependency(ctx.DepGraph, name, targetPkg) {
+		if targetPkg == name || !canReachDependency(ctx.DepGraph, ec.ActiveDeps(), name, targetPkg) {
 			return "", nil, fmt.Errorf("%s: OnConfigureDeps cannot configure %q because %s does not depend on it", name, targetPkg, name)
 		}
 		if err := checkPackageVisibility(ctx, name, targetPkg); err != nil {
@@ -139,41 +144,46 @@ func collectNodeConfigureDeps(
 		}
 		return targetPkg, ctx.allOptions[targetPkg], nil
 	}
-	depCtx := api.NewDepConfigContext(name, srcDir, vals, opts)
-	api.BindSetDepConfigPackage(depCtx, node.Pkg)
-	api.BindSetConfigLookup(&depCtx.ConfigAccessor, newConfigLookupWithEffective(ctx, ec, name, globalValues, nil))
-	api.BindSetOptionExists(depCtx, func(depPkg, option string) (bool, error) {
-		targetPkg, targetOpts, err := resolveTarget(depPkg)
-		if err != nil {
-			return false, err
-		}
-		opt := targetOpts[option]
-		if opt == nil || opt.IsGlobal() {
-			return false, nil
-		}
-		if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
-			return false, nil
-		}
-		return true, nil
+	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
+		Package:   node.Pkg,
+		Name:      name,
+		RecipeDir: srcDir,
+		SourceDir: srcDir,
+		Values:    vals,
+		Options:   opts,
+		Lookup:    newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
+		OptionExists: func(depPkg, option string) (bool, error) {
+			targetPkg, targetOpts, err := resolveTarget(depPkg)
+			if err != nil {
+				return false, err
+			}
+			opt := targetOpts[option]
+			if opt == nil || opt.IsGlobal() {
+				return false, nil
+			}
+			if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
+				return false, nil
+			}
+			return true, nil
+		},
+		OptionExplicit: func(depPkg, option string) (bool, error) {
+			targetPkg, targetOpts, err := resolveTarget(depPkg)
+			if err != nil {
+				return false, err
+			}
+			opt := targetOpts[option]
+			if opt == nil || opt.IsGlobal() {
+				return false, nil
+			}
+			if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
+				return false, nil
+			}
+			return ec.IsPackageOptionExplicit(targetPkg, option), nil
+		},
 	})
-	api.BindSetOptionExplicit(depCtx, func(depPkg, option string) (bool, error) {
-		targetPkg, targetOpts, err := resolveTarget(depPkg)
-		if err != nil {
-			return false, err
-		}
-		opt := targetOpts[option]
-		if opt == nil || opt.IsGlobal() {
-			return false, nil
-		}
-		if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
-			return false, nil
-		}
-		return ec.IsPackageOptionExplicit(targetPkg, option), nil
-	})
-	api.BindPackageExecConfigureDepsFuncs(node.Pkg, srcDir, func(fn api.ConfigureDepsFunc) {
-		fn(depCtx)
-	})
-	defs := depCtx.Defaults()
+	if err != nil {
+		return nil, err
+	}
 	writes := make([]config.DerivedWrite, 0, len(defs))
 	for _, def := range defs {
 		targetPkg, targetOpts, err := resolveTarget(def.Dep)
@@ -208,14 +218,4 @@ func cloneEffectiveDerived(ec *config.EffectiveConfig) (map[string]map[string]an
 		return nil, nil
 	}
 	return ec.DerivedOptions(), ec.DerivedOwners()
-}
-
-func mergeGlobalValuesCopy(base map[string]any, fallback *config.EffectiveConfig) map[string]any {
-	if base != nil {
-		return maps.Clone(base)
-	}
-	if fallback != nil {
-		return fallback.GlobalValues()
-	}
-	return nil
 }

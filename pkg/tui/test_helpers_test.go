@@ -20,14 +20,18 @@ func testModel(
 	return NewModel(Input{
 		WorkDir: workDir,
 		Workbench: &config.Workbench{
-			Packages:         packages,
-			Deps:             deps,
-			Options:          options,
-			Values:           values,
-			CurrentToolchain: currentToolchain,
-			GlobalOptions:    globalOptions,
-			GlobalValues:     globalValues,
-			KConfigs:         kconfigs,
+			Packages:      packages,
+			Deps:          deps,
+			Options:       options,
+			GlobalOptions: globalOptions,
+			KConfigs:      kconfigs,
+			Scopes: []config.WorkbenchScope{{
+				Name:             config.DefaultUnitName,
+				Install:          true,
+				Values:           values,
+				GlobalValues:     globalValues,
+				CurrentToolchain: currentToolchain,
+			}},
 		},
 	})
 }

@@ -70,15 +70,15 @@ func TestPostLinkDebuglinkIncrementalAndInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scheduler := newScheduler(schedulerConfig{
+	scheduler := makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
 		Toolchain: tc,
 		Platform:  platform,
-		Layouts:   map[string]*PackageLayout{"p": {Dirs: *dirs["p"], BuildKey: "k", Ready: true}},
+		Packages:  map[string]PackageSpec{"p": {Layout: &PackageLayout{Dirs: *dirs["p"], BuildKey: "k", Ready: true}}},
 		Tools:     tools,
 	})
 	links := 0
-	scheduler.linker.run = func(name, dir string, args ...string) ([]byte, error) {
+	scheduler.defaultProfile.linker.run = func(name, dir string, args ...string) ([]byte, error) {
 		links++
 		return gnuRunner(nil)(name, dir, args...)
 	}

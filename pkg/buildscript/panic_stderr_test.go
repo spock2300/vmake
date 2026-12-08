@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
 )
 
@@ -35,7 +34,7 @@ func captureStderr(t *testing.T, fn func()) string {
 	return string(data)
 }
 
-func runScratchScript(t *testing.T, script string, run func(*api.Package, string)) (string, error, string) {
+func runScratchScript(t *testing.T, script string, run func(*api.Package, string) error) (string, error, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "build.go")
@@ -50,15 +49,14 @@ func runScratchScript(t *testing.T, script string, run func(*api.Package, string
 			runErr = err
 			return
 		}
-		runErr = scriptcall.Run(func() { run(pkg, dir) })
+		runErr = run(pkg, dir)
 	})
 	return dir, runErr, stderr
 }
 
-func execBuildCallback(pkg *api.Package, dir string) {
-	api.BindPackageExecBuildFuncs(pkg, dir, func(fn api.BuildFunc) {
-		fn(api.NewBuildContext("panicky", nil))
-	})
+func execBuildCallback(pkg *api.Package, dir string) error {
+	_, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "panicky", WorkDir: dir})
+	return err
 }
 
 func TestScriptPanicsKeepConciseErrorWithoutInterpreterFrame(t *testing.T) {
@@ -69,14 +67,14 @@ import "github.com/spock2300/vmake/pkg/api"
 `
 	scripts := map[string]struct {
 		script string
-		run    func(*api.Package, string)
+		run    func(*api.Package, string) error
 	}{
 		"main": {
 			script: prelude + `func Main(p *api.Package) {
 	panic("boom")
 }
 `,
-			run: func(*api.Package, string) {},
+			run: func(*api.Package, string) error { return nil },
 		},
 		"config": {
 			script: prelude + `func Main(p *api.Package) {
@@ -85,10 +83,9 @@ import "github.com/spock2300/vmake/pkg/api"
 	})
 }
 `,
-			run: func(pkg *api.Package, dir string) {
-				api.BindPackageExecConfigFuncs(pkg, dir, func(fn api.ConfigFunc) {
-					fn(api.NewConfigContext("panicky"))
-				})
+			run: func(pkg *api.Package, dir string) error {
+				_, err := api.BindEvalConfig(pkg, "panicky", dir)
+				return err
 			},
 		},
 		"build": {

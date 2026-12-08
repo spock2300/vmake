@@ -86,9 +86,6 @@ func (p *Package) SetSubmodules(v bool) *Package
 func (p *Package) SetRepo(repo string) *Package          // 仓库名
 func (p *Package) SetName(name string) *Package          // 包名
 func (p *Package) SetScriptDir(dir string) *Package      // 构建脚本目录
-func (p *Package) SetChipProfile(profile ChipProfile) *Package  // 声明芯片画像
-func (p *Package) ChipProfile() (ChipProfile, bool)
-func (p *Package) IsHostPackage() bool                          // 本包是否在 OnConfig 声明为宿主工具包
 func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 OnRequire 与声明阶段）
 func (p *Package) ScriptModulePackage(modulePath, relPkg string) string // 返回已挂载脚本模块容器内构建包的规范 ID（本地 "//<rel>" 或外部 "<container>/<rel>"）
 ```
@@ -262,7 +259,6 @@ func (p *Package) Description() string
 func (p *Package) License() string
 func (p *Package) Submodules() bool
 func (p *Package) Versions() map[string]string
-func (p *Package) ChipProfile() (ChipProfile, bool)
 func (p *Package) GetPatches() []string
 ```
 
@@ -997,7 +993,6 @@ type ChipProfile struct {
 }
 
 func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext
-func (p *Package) ChipProfile() (ChipProfile, bool)
 ```
 
 ```go

@@ -6,86 +6,196 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-// TestCommitMultiUnitLeafSparseSet covers the explicit/derived/inherited/reverted
-// matrix the multi-unit leaf commit must preserve: only unit-scope explicit
-// edits are written, reverted or non-explicit values are dropped, and inherited
-// values are never materialised as unit overrides.
-func TestCommitMultiUnitLeafSparseSet(t *testing.T) {
+func TestMultiUnitSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 	opts := map[string]map[string]*api.Option{
-		"app": {"debug": mkOpt("debug", api.OptionBool, false)},
+		"app":    {"debug": mkOpt("debug", api.OptionBool, false)},
+		"common": {"algo": mkOpt("algo", api.OptionChoice, "none").SetValues("none", "ecdsa", "ed25519")},
 	}
 	globalOpts := map[string]*api.Option{
-		api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionString, "0"),
+		api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "0").SetValues("0", "2", "3", "s"),
 	}
+
+	shared := newConfigFile()
+	shared.SetOption("common", "algo", "ecdsa")
+	extendsApp := newConfigFile()
+	extendsApp.SetOption("", api.OptimizationOptionName, "2")
+
 	leaf := newConfigFile()
-	leaf.SetUnitOption("app", "", api.OptimizationOptionName, "2")
-	leaf.SetUnitOption("app", "app", "debug", true)
-	leaf.SetUnitOption("bootloader", "", api.OptimizationOptionName, "s")
+	leaf.HasUnitsField = true
 	leaf.Description = "leaf"
+	leaf.Shared = &SharedConfig{Entries: map[string]*EntryConfig{"common": {Options: map[string]any{"algo": "ecdsa"}}}}
+	leaf.SetUnitOption("app", "", api.OptimizationOptionName, "0")
+	leaf.SetUnitOption("app", "app", "debug", true)
+	leaf.SetUnitOption("app", "common", "algo", "ed25519")
+	leaf.SetUnitOption("bootloader", "", api.OptimizationOptionName, "s")
 
-	resolved := &ResolvedProjectConfig{Leaf: leaf}
-
-	t.Run("explicit unit edit is kept", func(t *testing.T) {
-		session := NewSession(SessionInput{
+	newMultiSession := func() *ConfigSession {
+		return NewSession(SessionInput{
+			MultiUnit:     true,
+			BaseLeaf:      leaf.Clone(),
+			Description:   leaf.Description,
 			Options:       opts,
 			GlobalOptions: globalOpts,
-			GlobalValues:  map[string]any{api.OptimizationOptionName: "0"},
+			KConfigs: map[string][]*api.KConfigEntry{
+				"kernel": {&api.KConfigEntry{}},
+			},
+			Scopes: []WorkbenchScope{
+				{
+					Name:    "app",
+					Install: true,
+					Inherited: []ConfigTier{
+						{Source: ProvenanceShared, Config: shared.Clone()},
+						{Source: ProvenanceExtends, Config: extendsApp.Clone()},
+					},
+					LeafConfig: unitToConfigFile(leaf.Units["app"]),
+				},
+				{
+					Name:    "bootloader",
+					Install: false,
+					Inherited: []ConfigTier{
+						{Source: ProvenanceShared, Config: shared.Clone()},
+					},
+					LeafConfig: unitToConfigFile(leaf.Units["bootloader"]),
+				},
+			},
 		})
-		session.Set(GlobalScope, api.OptimizationOptionName, "3")
-		session.Set("app", "debug", true)
+	}
 
-		out, err := CommitMultiUnitLeaf(newConfigFile(), resolved, []MultiUnitCommitScope{{
-			Name:   "app",
-			Editor: session,
-		}})
+	t.Run("explicit unit edit keeps other units and shared intact", func(t *testing.T) {
+		s := newMultiSession()
+		app := s.Scope("app")
+		app.Set(GlobalScope, api.OptimizationOptionName, "3")
+		app.Set("app", "debug", false)
+
+		out, err := s.Commit(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		unit := out.Units["app"]
-		if unit.Global == nil || unit.Global.Options[api.OptimizationOptionName] != "3" {
-			t.Fatalf("explicit global edit was not written: %+v", unit.Global)
+		if out.Units["app"].Global.Options[api.OptimizationOptionName] != "3" {
+			t.Fatalf("app optimization = %+v, want 3", out.Units["app"].Global)
 		}
-		if unit.Entries["app"] == nil || unit.Entries["app"].Options["debug"] != true {
-			t.Fatalf("explicit entry edit was not written: %+v", unit.Entries)
+		if out.Units["app"].Entries["app"].Options["debug"] != false {
+			t.Fatalf("app debug = %+v, want false", out.Units["app"].Entries["app"])
+		}
+		if out.Units["bootloader"].Global.Options[api.OptimizationOptionName] != "s" {
+			t.Fatalf("bootloader optimization = %+v, want s", out.Units["bootloader"].Global)
+		}
+		if out.Shared == nil || out.Shared.Entries["common"].Options["algo"] != "ecdsa" {
+			t.Fatalf("shared section was not preserved: %+v", out.Shared)
 		}
 	})
 
-	t.Run("reverted unit override is dropped", func(t *testing.T) {
-		session := NewSession(SessionInput{
-			Options:       opts,
-			GlobalOptions: globalOpts,
-			GlobalValues:  map[string]any{api.OptimizationOptionName: "0"},
-		})
-		out, err := CommitMultiUnitLeaf(newConfigFile(), resolved, []MultiUnitCommitScope{{
-			Name:         "app",
-			Editor:       session,
-			RevertGlobal: map[string]bool{api.OptimizationOptionName: true},
-		}})
+	t.Run("Revert restores inherited extends and shared values and drops leaf overrides", func(t *testing.T) {
+		s := newMultiSession()
+		app := s.Scope("app")
+
+		st := app.State(GlobalScope, api.OptimizationOptionName)
+		if st.Provenance != ProvenanceUnit || !st.HasInherited || st.Inherited != "2" || st.InheritedProvenance != ProvenanceExtends {
+			t.Fatalf("initial app optimization state = %+v", st)
+		}
+
+		app.Revert(GlobalScope, api.OptimizationOptionName)
+		st = app.State(GlobalScope, api.OptimizationOptionName)
+		if st.Value != "2" || st.Provenance != ProvenanceExtends || !st.Modified || st.LeafExplicit {
+			t.Fatalf("after Revert optimization state = %+v", st)
+		}
+
+		app.Revert("common", "algo")
+		stAlgo := app.State("common", "algo")
+		if stAlgo.Value != "ecdsa" || stAlgo.Provenance != ProvenanceShared || !stAlgo.Modified || stAlgo.LeafExplicit {
+			t.Fatalf("after Revert algo state = %+v", stAlgo)
+		}
+
+		out, err := s.Commit(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if global := out.Units["app"].Global; global != nil {
-			if _, exists := global.Options[api.OptimizationOptionName]; exists {
-				t.Fatalf("reverted override survived: %+v", global.Options)
+		if g := out.Units["app"].Global; g != nil {
+			if _, exists := g.Options[api.OptimizationOptionName]; exists {
+				t.Fatalf("reverted optimization survived in leaf: %+v", g.Options)
 			}
 		}
+		if e := out.Units["app"].Entries["common"]; e != nil {
+			t.Fatalf("reverted common entry survived in leaf: %+v", e)
+		}
 	})
 
-	t.Run("untouched scope keeps the existing leaf override", func(t *testing.T) {
-		session := NewSession(SessionInput{
-			Options:       opts,
-			GlobalOptions: globalOpts,
-		})
-		out, err := CommitMultiUnitLeaf(newConfigFile(), resolved, []MultiUnitCommitScope{{
-			Name:   "app",
-			Editor: session,
-		}})
+	t.Run("Clear writes JSON null mask when inherited tier defines option", func(t *testing.T) {
+		s := newMultiSession()
+		boot := s.Scope("bootloader")
+
+		st := boot.State("common", "algo")
+		if st.Value != "ecdsa" || st.Provenance != ProvenanceShared || st.LeafExplicit {
+			t.Fatalf("initial boot algo state = %+v", st)
+		}
+
+		// Revert on a purely inherited option is a no-op.
+		boot.Revert("common", "algo")
+		if boot.IsModified("common", "algo") || boot.Get("common", "algo") != "ecdsa" {
+			t.Fatalf("Revert on inherited option should be no-op")
+		}
+
+		// Clear writes a null mask so the default ("none") takes effect.
+		boot.Clear("common", "algo")
+		st = boot.State("common", "algo")
+		if st.Value != "none" || !st.LeafCleared || !st.Modified || st.Explicit {
+			t.Fatalf("after Clear algo state = %+v", st)
+		}
+
+		// Clear on a non-inherited option removes the leaf key without writing null.
+		boot.Clear(GlobalScope, api.OptimizationOptionName)
+		stOpt := boot.State(GlobalScope, api.OptimizationOptionName)
+		if stOpt.Value != "0" || stOpt.LeafCleared || !stOpt.Modified {
+			t.Fatalf("after Clear non-inherited optimization state = %+v", stOpt)
+		}
+
+		out, err := s.Commit(nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		unit := out.Units["app"]
-		if unit.Global == nil || unit.Global.Options[api.OptimizationOptionName] != "2" {
-			t.Fatalf("existing leaf override was not preserved: %+v", unit.Global)
+		bootEntry := out.Units["bootloader"].Entries["common"]
+		if bootEntry == nil {
+			t.Fatal("expected null-masked common entry in bootloader leaf")
+		}
+		if v, exists := bootEntry.Options["algo"]; !exists || v != nil {
+			t.Fatalf("expected explicit nil mask for common:algo, got exists=%v val=%v", exists, v)
+		}
+		if out.Units["bootloader"].Global != nil {
+			if _, exists := out.Units["bootloader"].Global.Options[api.OptimizationOptionName]; exists {
+				t.Fatalf("non-inherited cleared option must not leave null mask: %+v", out.Units["bootloader"].Global.Options)
+			}
+		}
+
+		// Reset restores baseline leaf state.
+		boot.Reset("common", "algo")
+		if boot.IsModified("common", "algo") || boot.Get("common", "algo") != "ecdsa" {
+			t.Fatalf("Reset did not restore baseline shared value")
+		}
+	})
+
+	t.Run("multi-unit KConfig edits persist independently per unit", func(t *testing.T) {
+		s := newMultiSession()
+		s.Scope("app").SelectPreset("kernel", "full")
+		s.Scope("app").SetKConfigText("kernel", "CONFIG_FULL=y\n")
+		s.Scope("bootloader").MarkMenuconfigRan("kernel")
+
+		if !s.HasChanges() || s.TotalModifiedCount() != 3 {
+			t.Fatalf("HasChanges=%v TotalModifiedCount=%d, want true, 3 (app preset + app kconfig + boot menuconfig)", s.HasChanges(), s.TotalModifiedCount())
+		}
+
+		out, err := s.Commit(func(pkg string, _ *api.KConfigEntry) (string, error) {
+			return "CONFIG_BOOT=y\n", nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		appKC := out.Units["app"].Entries["kernel"]
+		if appKC == nil || appKC.SelectedPreset != "full" || appKC.KConfig != "CONFIG_FULL=y\n" {
+			t.Fatalf("app kconfig = %+v, want preset=full KConfig=CONFIG_FULL=y", appKC)
+		}
+		bootKC := out.Units["bootloader"].Entries["kernel"]
+		if bootKC == nil || bootKC.KConfig != "CONFIG_BOOT=y\n" {
+			t.Fatalf("bootloader kconfig = %+v, want KConfig=CONFIG_BOOT=y", bootKC)
 		}
 	})
 }

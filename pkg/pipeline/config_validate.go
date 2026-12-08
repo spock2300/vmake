@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -180,8 +180,9 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 			}
 		}
 		sort.Strings(graphPkgs)
+		hostEC := evalEffectiveConfig(ctx, needed)
 		for _, pkgName := range graphPkgs {
-			tcName := resolvePkgToolchain(ctx, pkgName, "host")
+			tcName := hostEC.PackageToolchain(pkgName)
 			if err := validateHostToolchain(pkgName, tcName); err != nil {
 				return err
 			}
@@ -190,22 +191,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 	return nil
 }
 
-func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
-	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
-		return nil, fmt.Errorf("project context is not initialized")
-	}
-	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
-		return validateMultiUnitConfigStrict(ctx)
-	}
-	needed, err := resolveNeeded(ctx, false, false)
-	if err != nil {
-		return nil, err
-	}
-	if err := mergeGlobalOptionsFiltered(ctx, needed); err != nil {
-		return nil, err
-	}
-	extendChipChoice(ctx, needed)
-
+func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, needed NeededSet) []string {
 	var issues []string
 	if valErr := validateConfigValuesInternal(ctx, needed, true, false); valErr != nil {
 		issues = append(issues, valErr.Error())
@@ -237,19 +223,26 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 		pkgNames = append(pkgNames, pkgName)
 	}
 	sort.Strings(pkgNames)
+	unreachableLabel := "active root"
+	if spec != nil {
+		unreachableLabel = "unit root"
+	}
 	for _, pkgName := range pkgNames {
 		entry := ctx.Config.Entries[pkgName]
 		if entry == nil {
 			continue
 		}
 		if ctx.DepGraph.Packages[pkgName] == nil {
+			if spec != nil && isEntryPurelyShared(spec, pkgName, entry) {
+				continue
+			}
 			if rel, ok := api.LocalRelPath(pkgName); ok && ctx.WorkDir != "" {
 				dir := ctx.WorkDir
 				if rel != "" {
 					dir = filepath.Join(ctx.WorkDir, filepath.FromSlash(rel))
 				}
 				if _, err := os.Stat(filepath.Join(dir, "build.go")); err == nil {
-					issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from active root", pkgName))
+					issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from %s", pkgName, unreachableLabel))
 					continue
 				}
 			}
@@ -257,7 +250,10 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			continue
 		}
 		if !needed[pkgName] {
-			issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from active root", pkgName))
+			if spec != nil && isEntryPurelyShared(spec, pkgName, entry) {
+				continue
+			}
+			issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from %s", pkgName, unreachableLabel))
 			continue
 		}
 		if err := checkPackageVisibility(ctx, "@local", pkgName); err != nil {
@@ -289,7 +285,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 				continue
 			}
 			if opt.IsGlobal() {
-				issues = append(issues, fmt.Errorf("entries.%s.options.%s: option is global; set it under global instead", pkgName, k).Error())
+				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is global; set it under global instead", pkgName, k))
 			} else if isExternalInternalOption(ctx, pkgName, opt) {
 				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is internal to container %q and cannot be set externally", pkgName, k, packageContainerID(ctx, pkgName)))
 			}
@@ -298,6 +294,26 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			issues = append(issues, fmt.Sprintf("entries.%s: kconfig/selected_preset configured, but package declares no KConfig", pkgName))
 		}
 	}
+	return issues
+}
+
+func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
+	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
+		return nil, fmt.Errorf("project context is not initialized")
+	}
+	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		return validateMultiUnitConfigStrict(ctx)
+	}
+	needed, err := resolveNeeded(ctx, false, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := mergeGlobalOptionsFiltered(ctx, needed); err != nil {
+		return nil, err
+	}
+	extendChipChoice(ctx, needed)
+
+	issues := validateUnitOptionsStrict(ctx, nil, needed)
 
 	if len(issues) == 0 {
 		if err := resolveDerivedOptions(ctx, needed); err != nil {
@@ -305,57 +321,28 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 		} else if err := resolveActiveChip(ctx, needed); err != nil {
 			issues = append(issues, err.Error())
 		} else {
-			applyConfigCallbacksForNeeded(ctx, needed, false)
+			if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil {
+				issues = append(issues, err.Error())
+			}
 			if err := updateGlobalMacroDefines(ctx); err != nil {
 				issues = append(issues, err.Error())
 			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, true); cfgErr != nil {
 				issues = append(issues, cfgErr.Error())
 			} else {
-				pkgDirs := packageSourceDirs(ctx)
-				knownTargets := make(map[string]map[string]*api.Target)
-				pkgMeta := make(map[string]build.PkgBuildMeta)
-				for _, name := range ctx.Resolver.GetOrder() {
-					if !needed[name] {
-						continue
-					}
-					node := ctx.DepGraph.Packages[name]
-					if node == nil || node.Pkg == nil {
-						continue
-					}
-					visPath := ""
-					if ctx.Resolver != nil {
-						visPath = ctx.Resolver.VisibilityPath(name)
-					}
-					present := IsPackageSourcePresent(ctx, name, node)
-					meta := pkgBuildMetaFor(ctx, node, visPath, !present)
-					if present {
-						dirs := pkgDirs[name]
-						if dirs == nil {
-							dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
-						}
-						if buildCtx, declErr := declareTargetsWithKnown(ctx, name, dirs, cfg.Tc, cfg.GlobalValues, knownTargets); declErr != nil {
-							issues = append(issues, fmt.Sprintf("package %s: %v", name, declErr))
-						} else if buildCtx != nil {
-							targets := make(map[string]*api.Target)
-							for tName, t := range buildCtx.GetTargets() {
-								targets[tName] = api.SnapshotTarget(t)
-							}
-							knownTargets[name] = targets
-						}
-					}
-					pkgMeta[name] = meta
+				singleUnit := &BuildUnitState{
+					Name:    config.DefaultUnitName,
+					Install: true,
+					Ctx:     ctx,
+					Conf:    &configStage{needed: needed},
+					Prelude: &buildPrelude{cfg: cfg, needed: needed},
 				}
-				if len(issues) == 0 && len(pkgMeta) > 0 {
-					bg := build.AuditBuildGraph(knownTargets, pkgMeta, build.GraphAuditOptions{
-						Needed:   needed,
-						Included: needed,
-					})
-					for _, iss := range bg.Issues {
-						if iss.Kind == build.IssueKindHostDependency {
-							issues = append(issues, iss.Message)
-						}
-					}
+				singlePlan := &MultiUnitPlan{
+					RootCtx:   ctx,
+					MultiUnit: false,
+					Units:     map[string]*BuildUnitState{config.DefaultUnitName: singleUnit},
+					Active:    []string{config.DefaultUnitName},
 				}
+				issues = append(issues, validateMultiUnitDeclarations(singlePlan, nil)...)
 			}
 		}
 	}

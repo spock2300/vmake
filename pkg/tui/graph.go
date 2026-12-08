@@ -270,14 +270,15 @@ func (m *Model) isActivePkg(name string) bool {
 	if !isRealPackage(name) {
 		return false
 	}
-	if len(m.preview.ActivePackages) == 0 {
+	prev := m.activePreview()
+	if len(prev.ActivePackages) == 0 {
 		return true
 	}
-	return m.preview.ActivePackages[name]
+	return prev.ActivePackages[name]
 }
 
 func (m *Model) isRootPkg(name string) bool {
-	return slices.Contains(m.preview.Roots, name)
+	return slices.Contains(m.activePreview().Roots, name)
 }
 
 func (m *Model) hasPkgConfig(name string) bool {
@@ -300,7 +301,7 @@ func (m *Model) pkgExplicitUnmodifiedCount(pkgName string) int {
 	n := 0
 	if pkgName == GlobalPkgName {
 		for name, opt := range ed.GlobalOptions {
-			if ed.Visible(GlobalPkgName, opt) && ed.IsExplicit(GlobalPkgName, name) && !ed.IsOptionModifiedGlobal(name) {
+			if ed.Visible(GlobalPkgName, opt) && ed.IsExplicit(GlobalPkgName, name) && !ed.IsModified("", name) {
 				n++
 			}
 		}
@@ -310,7 +311,7 @@ func (m *Model) pkgExplicitUnmodifiedCount(pkgName string) int {
 		return 0
 	}
 	for name, opt := range ed.Options[pkgName] {
-		if opt != nil && !opt.IsGlobal() && ed.Visible(pkgName, opt) && ed.IsExplicit(pkgName, name) && !ed.IsOptionModifiedPkg(pkgName, name) {
+		if opt != nil && !opt.IsGlobal() && ed.Visible(pkgName, opt) && ed.IsExplicit(pkgName, name) && !ed.IsModified(pkgName, name) {
 			n++
 		}
 	}
@@ -321,11 +322,7 @@ func (m *Model) optionDerivedBy(pkgName, optName string) (string, bool) {
 	if !isRealPackage(pkgName) || !m.ed().HasDerivedDefault(pkgName, optName) {
 		return "", false
 	}
-	owner := ""
-	if m.preview.DerivedOwners != nil && m.preview.DerivedOwners[pkgName] != nil {
-		owner = m.preview.DerivedOwners[pkgName][optName]
-	}
-	return owner, true
+	return m.ed().DerivedOwner(pkgName, optName), true
 }
 
 func (m *Model) globalOptionDerivedInfo(optName string) (tag, detail string, ok bool) {
@@ -610,7 +607,7 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 }
 
 func (m *Model) buildWorkbenchTree() []*TreeNode {
-	if !m.focusActive {
+	if !m.focusActive() {
 		var sources []buildscript.Source
 		for _, name := range m.localPkgOrder {
 			sources = append(sources, buildscript.Source{Name: name})
@@ -621,14 +618,15 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	expandedStates := make(map[string]bool)
 	collectExpandedGroupStates(m.tree, expandedStates)
 
-	rootMap := make(map[string]bool, len(m.preview.Roots))
-	for _, r := range m.preview.Roots {
+	prev := m.activePreview()
+	rootMap := make(map[string]bool, len(prev.Roots))
+	for _, r := range prev.Roots {
 		rootMap[r] = true
 	}
 
 	effectiveDeps := m.deps
-	if len(m.preview.ActiveDeps) > 0 {
-		effectiveDeps = m.preview.ActiveDeps
+	if len(prev.ActiveDeps) > 0 {
+		effectiveDeps = prev.ActiveDeps
 	}
 	sortedLocals := sortLocalTopological(m.localPkgOrder, m.localPkgSet, effectiveDeps, rootMap)
 
@@ -851,8 +849,8 @@ func (m *Model) isEdgeActive(fromPkg, toPkg string) bool {
 	if !m.isActivePkg(fromPkg) || !m.isActivePkg(toPkg) {
 		return false
 	}
-	if len(m.preview.ActiveDeps) > 0 {
-		return slices.Contains(m.preview.ActiveDeps[fromPkg], toPkg)
+	if prev := m.activePreview(); len(prev.ActiveDeps) > 0 {
+		return slices.Contains(prev.ActiveDeps[fromPkg], toPkg)
 	}
 	return m.hasEagerEdge(fromPkg, toPkg)
 }
@@ -912,7 +910,7 @@ func (m *Model) egoGraphData() egoGraphView {
 
 	if focal == "" || focal == GlobalPkgName {
 		var roots []egoNeighbor
-		for _, r := range m.preview.Roots {
+		for _, r := range m.activePreview().Roots {
 			roots = append(roots, makeNeighbor(r, m.isActivePkg(r)))
 		}
 		if len(roots) == 0 {
@@ -974,8 +972,8 @@ func (m *Model) egoGraphData() egoGraphView {
 			deps = append(deps, makeNeighbor(d, m.isEdgeActive(focal, d)))
 		}
 	}
-	if len(m.preview.ActiveDeps) > 0 {
-		for _, d := range m.preview.ActiveDeps[focal] {
+	if prev := m.activePreview(); len(prev.ActiveDeps) > 0 {
+		for _, d := range prev.ActiveDeps[focal] {
 			if d != "" && d != focal && !seenDep[d] {
 				seenDep[d] = true
 				deps = append(deps, makeNeighbor(d, m.isEdgeActive(focal, d)))

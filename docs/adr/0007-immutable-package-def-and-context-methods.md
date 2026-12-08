@@ -21,7 +21,8 @@ Mixing static recipe metadata and mutable execution state on the same object cau
 1. **Treat `*api.Package` as an immutable `PackageDef` after script loading**:
    - `Main(p *api.Package)` declares only static metadata and lifecycle callbacks.
    - `*api.Package` no longer embeds `ConfigAccessor` or stores per-build/per-unit runtime state (`dirs`, `srcCodeDir`, `cfgVals`, `options`, `tc`, `platform`, `globalFlags`, `deps`, `dryRun`, `generators`, `providedLinkerScript`, `defaultVisibilityHidden`, `kconfigEntries`, or CMake/helper-stage state).
-   - Static, immutable queries remain available on `*api.Package` (`RecipeDir`, `ScriptModuleDir`, `ScriptModulePackage`, `FullName`, `GitURLs`, `Versions`, `GetPatches`, `GetRequires`, `ChipProfile`, `IsHostPackage`).
+   - Static, immutable queries remain available on `*api.Package` (`RecipeDir`, `ScriptModuleDir`, `ScriptModulePackage`, `FullName`, `GitURLs`, `Versions`, `GetPatches`, `GetRequires`).
+   - **Amendment (2026-12-08):** `Package.SetChipProfile`, `Package.ChipProfile`, and `Package.IsHostPackage` are removed so `*api.Package` is 100% immutable after `Main(p)` returns; `ConfigContext.SetChipProfile` and `ConfigContext.SetHostPackage` (in `OnConfig` only; rejected in `OnApply`) never write back to `*api.Package`. Host-only context wiring in `pkg/api/bind.go` is consolidated into typed `BindEval*` phase evaluators.
 
 2. **Move all runtime state and methods onto per-invocation execution contexts**:
    - `BuildContext`, `InstallContext`, `CleanContext`, `DepConfigContext`, and `ConfigContext` own per-invocation runtime state via an unexported `runtimeEnv` bound by `pkg/pipeline`.

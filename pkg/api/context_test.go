@@ -48,7 +48,7 @@ func TestBuildContextSyncConfigDefinesCombined(t *testing.T) {
 
 func TestBuildContextDepBuildDir(t *testing.T) {
 	ctx := NewBuildContext("app", nil)
-	BindSetDepOutputFunc(ctx, func(ref string) string {
+	ctx.setDepOutputFunc(func(ref string) string {
 		return "/build/dir/libfoo.a"
 	})
 	got := ctx.DepBuildDir("foo:bar")
@@ -63,7 +63,7 @@ func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
 	}
 
 	ctx := NewBuildContext("//app", nil)
-	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) {
 		if name != "" {
 			return "/abs/out/" + ref + "#" + name, nil
 		}
@@ -107,7 +107,7 @@ func TestBuildContextTargetOutputTooManyNamesPanics(t *testing.T) {
 		}
 	}()
 	ctx := NewBuildContext("//app", nil)
-	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) { return "/x", nil })
+	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) { return "/x", nil })
 	ctx.TargetOutput(":app", "a", "b")
 	t.Fatal("expected *BuildScriptError")
 }
@@ -126,7 +126,7 @@ func TestTargetUseTargetOutputWithoutResolverPanics(t *testing.T) {
 
 func TestBuildContextSetProvidedLinkerScriptDelegates(t *testing.T) {
 	pkg := NewPackage()
-	ctx := BindSetPackage(NewBuildContext("chip", nil), pkg)
+	ctx := NewBuildContext("chip", nil).setPackage(pkg)
 	ctx.SetProvidedLinkerScript("linker/flash.ld")
 	if BindBuildContextProvidedLinkerScript(ctx) != "linker/flash.ld" {
 		t.Errorf("ProvidedLinkerScript = %q, want linker/flash.ld", BindBuildContextProvidedLinkerScript(ctx))
@@ -136,10 +136,10 @@ func TestBuildContextSetProvidedLinkerScriptDelegates(t *testing.T) {
 func TestConfigContextGlobalFlagsBuffered(t *testing.T) {
 	var collected, collectedCxx []string
 	ctx := NewConfigContext("app")
-	BindSetGlobalCFlagsFunc(ctx, func(flags ...string) {
+	ctx.setGlobalCFlagsFunc(func(flags ...string) {
 		collected = append(collected, flags...)
 	})
-	BindSetGlobalCxxFlagsFunc(ctx, func(flags ...string) {
+	ctx.setGlobalCxxFlagsFunc(func(flags ...string) {
 		collectedCxx = append(collectedCxx, flags...)
 	})
 
@@ -159,19 +159,19 @@ func TestConfigContextSetDefaultVisibilityHidden(t *testing.T) {
 	dep := NewPackage()
 	ctx := NewConfigContextWithPackage("app", pkg)
 	depCtx := NewConfigContextWithPackage("dep", dep)
-	BindSetGlobalCFlagsFunc(ctx, func(f ...string) { cflags = append(cflags, f...) })
-	BindSetGlobalCxxFlagsFunc(ctx, func(f ...string) { cxxflags = append(cxxflags, f...) })
+	ctx.setGlobalCFlagsFunc(func(f ...string) { cflags = append(cflags, f...) })
+	ctx.setGlobalCxxFlagsFunc(func(f ...string) { cxxflags = append(cxxflags, f...) })
 
 	if ctx.SetDefaultVisibilityHidden().SetDefaultVisibilityHidden() != ctx {
 		t.Fatal("visibility setter did not return the context")
 	}
-	if !BindConfigContextDefaultVisibilityHidden(ctx) || BindConfigContextDefaultVisibilityHidden(depCtx) {
+	if !ctx.defaultVisibilityHidden || depCtx.defaultVisibilityHidden {
 		t.Fatal("visibility must be enabled only on the declaring package")
 	}
 	if len(cflags) != 0 || len(cxxflags) != 0 {
 		t.Fatalf("package visibility leaked into global flags: C=%v CXX=%v", cflags, cxxflags)
 	}
-	c, cxx := BindVisibilityFlags(BindConfigContextDefaultVisibilityHidden(ctx))
+	c, cxx := BindVisibilityFlags(ctx.defaultVisibilityHidden)
 	if !reflect.DeepEqual(c, []string{"-fvisibility=hidden"}) {
 		t.Errorf("cflags = %v", c)
 	}
@@ -179,12 +179,12 @@ func TestConfigContextSetDefaultVisibilityHidden(t *testing.T) {
 	if !reflect.DeepEqual(cxx, want) {
 		t.Errorf("cxxflags = %v, want %v", cxx, want)
 	}
-	if c, cxx := BindVisibilityFlags(BindConfigContextDefaultVisibilityHidden(depCtx)); len(c) != 0 || len(cxx) != 0 {
+	if c, cxx := BindVisibilityFlags(depCtx.defaultVisibilityHidden); len(c) != 0 || len(cxx) != 0 {
 		t.Fatalf("undeclared dependency has visibility flags: %v %v", c, cxx)
 	}
 	c[0] = "changed"
 	cxx[0] = "changed"
-	c, cxx = BindVisibilityFlags(BindConfigContextDefaultVisibilityHidden(ctx))
+	c, cxx = BindVisibilityFlags(ctx.defaultVisibilityHidden)
 	if c[0] != "-fvisibility=hidden" || cxx[0] != "-fvisibility=hidden" {
 		t.Fatal("visibility getter exposes mutable package state")
 	}
@@ -211,8 +211,8 @@ func TestConfigContextKConfigDelegatesToPackage(t *testing.T) {
 	if entry.Name() != "linux" {
 		t.Errorf("name = %q", entry.Name())
 	}
-	if len(BindConfigContextKConfigEntries(ctx)) != 1 {
-		t.Errorf("ctx should have 1 kconfig entry, got %d", len(BindConfigContextKConfigEntries(ctx)))
+	if len(ctx.kconfigEntries) != 1 {
+		t.Errorf("ctx should have 1 kconfig entry, got %d", len(ctx.kconfigEntries))
 	}
 }
 
@@ -220,8 +220,8 @@ func TestConfigContextSetProvidedLinkerScriptDelegates(t *testing.T) {
 	pkg := NewPackage()
 	ctx := NewConfigContextWithPackage("app", pkg)
 	ctx.SetProvidedLinkerScript("linker.ld")
-	if BindConfigContextProvidedLinkerScript(ctx) != "linker.ld" {
-		t.Errorf("ProvidedLinkerScript = %q", BindConfigContextProvidedLinkerScript(ctx))
+	if ctx.providedLinkerScript != "linker.ld" {
+		t.Errorf("ProvidedLinkerScript = %q", ctx.providedLinkerScript)
 	}
 }
 
@@ -261,16 +261,16 @@ func TestConfigContextToolchainOption(t *testing.T) {
 func TestConfigContextSetHostPackage(t *testing.T) {
 	pkg := NewPackage().SetName("tool")
 	ctx := NewConfigContextWithPackage("tool", pkg)
-	if pkg.IsHostPackage() {
-		t.Fatal("IsHostPackage should default to false")
+	if ctx.hostPackage {
+		t.Fatal("hostPackage should default to false")
 	}
 	ctx.SetHostPackage(true)
-	if !pkg.IsHostPackage() {
-		t.Fatal("IsHostPackage should be true after SetHostPackage(true)")
+	if !ctx.hostPackage {
+		t.Fatal("hostPackage should be true after SetHostPackage(true)")
 	}
 	ctx.SetHostPackage(false)
-	if pkg.IsHostPackage() {
-		t.Fatal("IsHostPackage should be false after SetHostPackage(false)")
+	if ctx.hostPackage {
+		t.Fatal("hostPackage should be false after SetHostPackage(false)")
 	}
 }
 
@@ -406,7 +406,7 @@ func TestHostExeName(t *testing.T) {
 
 func TestUseOptionalTargetOutputWhenPresent(t *testing.T) {
 	ctx := NewBuildContext("//firmware", nil)
-	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) {
 		return "/tmp/app/romfs.bin", nil
 	})
 	fw := ctx.Target("firmware").SetKind(TargetVoid)
@@ -424,7 +424,7 @@ func TestUseOptionalTargetOutputWhenPresent(t *testing.T) {
 
 func TestUseOptionalTargetOutputWhenMissingReturnsEmpty(t *testing.T) {
 	ctx := NewBuildContext("//firmware", nil)
-	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) {
 		return "", BindNamedOutputNotFoundError("app", "romfs")
 	})
 	fw := ctx.Target("firmware").SetKind(TargetVoid)
@@ -442,7 +442,7 @@ func TestUseOptionalTargetOutputWhenMissingReturnsEmpty(t *testing.T) {
 
 func TestUseOptionalTargetOutputNonMissingErrorsStillFail(t *testing.T) {
 	ctx := NewBuildContext("//firmware", nil)
-	BindTargetOutputResolver(ctx, func(ref, name string) (string, error) {
+	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) {
 		return "", errors.New("unknown build unit \"missing\"")
 	})
 	fw := ctx.Target("firmware").SetKind(TargetVoid)
@@ -495,7 +495,7 @@ func TestTargetSetMetaRejectsUnsupportedType(t *testing.T) {
 
 func TestBuildContextTargetMetaQueries(t *testing.T) {
 	ctx := NewBuildContext("//firmware", nil)
-	BindTargetMetaResolver(ctx, func(ref, key string) (any, bool, error) {
+	ctx.setTargetMetaResolver(func(ref, key string) (any, bool, error) {
 		switch key {
 		case "diagnostics":
 			return true, true, nil

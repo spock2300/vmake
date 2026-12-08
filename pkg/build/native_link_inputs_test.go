@@ -13,7 +13,7 @@ import (
 func writeNativeLibrary(t *testing.T, s *Scheduler, dir, folder, body string) {
 	t.Helper()
 	writeAssemblyFixture(t, dir, folder+"/value.c", "int value(void) { return "+body+"; }\n")
-	for _, args := range [][]string{{s.resolvedTools.CC, "-c", "value.c", "-o", "value.o"}, {s.resolvedTools.AR, "rcs", "libvalue.a", "value.o"}} {
+	for _, args := range [][]string{{s.defaultProfile.resolvedTools.CC, "-c", "value.c", "-o", "value.o"}, {s.defaultProfile.resolvedTools.AR, "rcs", "libvalue.a", "value.o"}} {
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Dir = filepath.Join(dir, folder)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -72,7 +72,7 @@ func TestNativeLinkTracksForwardedLibraries(t *testing.T) {
 			s := nativeTestScheduler(t, dir, app)
 			if name == "environment" {
 				t.Setenv("LIBRARY_PATH", t.TempDir())
-				s.resolvedTools.env["LIBRARY_PATH"] = filepath.Join(dir, "vendor")
+				s.defaultProfile.resolvedTools.env["LIBRARY_PATH"] = filepath.Join(dir, "vendor")
 			}
 			for _, want := range []string{"1", "2"} {
 				writeNativeLibrary(t, s, dir, "vendor", want)

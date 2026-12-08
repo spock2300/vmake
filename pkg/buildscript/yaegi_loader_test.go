@@ -26,17 +26,20 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 		t.Fatal("LoadBuildScript returned nil package")
 	}
 
-	t.Logf("package name: %s", api.BindPackageName(pkg))
-	t.Logf("requireFuncs: %d", len(api.BindPackageGetRequireFuncs(pkg)))
+	info := api.BindPackageInfo(pkg)
+	t.Logf("package name: %s", info.Name)
+	t.Logf("hasRequires: %v", info.HasRequires)
 
-	buildCtx := api.NewBuildContext("01_simple_c", nil)
-	api.BindSetPackage(buildCtx, pkg)
-
-	api.BindPackageExecBuildFuncs(pkg, dir, func(fn api.BuildFunc) {
-		fn(buildCtx)
+	res, err := api.BindEvalBuild(api.BindBuildInput{
+		Package: pkg,
+		Name:    "01_simple_c",
+		WorkDir: dir,
 	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild failed: %v", err)
+	}
 
-	targets := buildCtx.GetTargets()
+	targets := res.Targets
 	t.Logf("targets after exec: %d", len(targets))
 
 	if len(targets) != 1 {
@@ -75,12 +78,14 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfgCtx := api.NewConfigContextWithPackage("chip", pkg)
-	api.BindPackageExecConfigFuncs(pkg, dir, func(fn api.ConfigFunc) { fn(cfgCtx) })
-	profile, ok := pkg.ChipProfile()
-	if !ok {
+	cfgRes, err := api.BindEvalConfig(pkg, "chip", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfgRes.HasChipProfile {
 		t.Fatal("chip profile not recorded")
 	}
+	profile := cfgRes.ChipProfile
 	if profile.Name != "chip-a" || profile.PreferredToolchain != "tc-a" ||
 		profile.TargetOS != "none" || profile.TargetTriple != "triple-a" {
 		t.Fatalf("chip profile = %+v", profile)
@@ -112,7 +117,9 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api.BindPackageExecBuildFuncs(pkg, workspace, func(fn api.BuildFunc) { fn(api.NewBuildContext("native/sample", nil)) })
+	if _, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "native/sample", WorkDir: workspace}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(filepath.Join(seed, "generated.txt")); !os.IsNotExist(err) {
 		t.Fatalf("runtime write reached source seed: %v", err)
 	}
@@ -165,13 +172,16 @@ func getFlags() []string {
 		t.Fatalf("LoadBuildScript failed: %v", err)
 	}
 
-	buildCtx := api.NewBuildContext("multifile_test", nil)
-	api.BindSetPackage(buildCtx, pkg)
-	api.BindPackageExecBuildFuncs(pkg, dir, func(fn api.BuildFunc) {
-		fn(buildCtx)
+	res, err := api.BindEvalBuild(api.BindBuildInput{
+		Package: pkg,
+		Name:    "multifile_test",
+		WorkDir: dir,
 	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild failed: %v", err)
+	}
 
-	targets := buildCtx.GetTargets()
+	targets := res.Targets
 	if len(targets) != 1 {
 		t.Fatalf("expected 1 target, got %d: %v", len(targets), targetKeys(targets))
 	}
@@ -205,25 +215,27 @@ func TestLoadBuildScript_CompleteAPI(t *testing.T) {
 		t.Fatalf("LoadBuildScript failed: %v", err)
 	}
 
-	cfgCtx := api.NewConfigContextWithPackage("06_complete_api", pkg)
-	api.BindPackageExecConfigFuncs(pkg, dir, func(fn api.ConfigFunc) {
-		fn(cfgCtx)
-	})
+	cfgRes, err := api.BindEvalConfig(pkg, "06_complete_api", dir)
+	if err != nil {
+		t.Fatalf("BindEvalConfig failed: %v", err)
+	}
 
-	opts := cfgCtx.GetOptions()
+	opts := cfgRes.Options
 	if len(opts) != 11 {
 		t.Errorf("expected 11 options, got %d", len(opts))
 	}
 
-	buildCtx := api.NewBuildContext("06_complete_api", nil)
-	api.BindSetOptions(&buildCtx.ConfigAccessor, opts)
-	api.BindSetPackage(buildCtx, pkg)
-	buildCtx.SetOptions(opts)
-	api.BindPackageExecBuildFuncs(pkg, dir, func(fn api.BuildFunc) {
-		fn(buildCtx)
+	buildRes, err := api.BindEvalBuild(api.BindBuildInput{
+		Package: pkg,
+		Name:    "06_complete_api",
+		WorkDir: dir,
+		Options: opts,
 	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild failed: %v", err)
+	}
 
-	targets := buildCtx.GetTargets()
+	targets := buildRes.Targets
 	if len(targets) < 4 {
 		t.Errorf("expected at least 4 targets, got %d: %v", len(targets), targetKeys(targets))
 	}

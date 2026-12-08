@@ -59,12 +59,15 @@ func loadTargetFlags(t *testing.T, src Source) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := api.NewBuildContext(src.Name, nil)
-	api.BindSetPackage(ctx, pkg)
-	api.BindPackageExecBuildFuncs(pkg, src.Dir, func(fn api.BuildFunc) {
-		fn(ctx)
+	res, err := api.BindEvalBuild(api.BindBuildInput{
+		Package: pkg,
+		Name:    src.Name,
+		WorkDir: src.Dir,
 	})
-	target := ctx.GetTargets()["app"]
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := res.Targets["app"]
 	if target == nil {
 		t.Fatal("target app missing")
 	}

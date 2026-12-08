@@ -43,23 +43,27 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 	}
 	dirs := api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
 	pkg := api.NewPackage().SetName("p")
-	return newScheduler(schedulerConfig{
-		Graph:            graph,
-		Toolchain:        tc,
-		Platform:         platform,
-		Layouts:          map[string]*PackageLayout{"p": {Dirs: dirs, BuildKey: "k", Ready: true}},
-		Packages:         map[string]*api.Package{"p": pkg},
-		PackageSrcDirs:   map[string]string{"p": dir},
-		PackagePlatforms: map[string]api.Platform{"p": platform},
-		Tools:            resolvedTools,
-		RootDir:          dir,
-		Session:          session,
+	return makeTestScheduler(testSchedulerSpec{
+		Graph:     graph,
+		Toolchain: tc,
+		Platform:  platform,
+		Packages: map[string]PackageSpec{
+			"p": {
+				Pkg:        pkg,
+				Layout:     &PackageLayout{Dirs: dirs, BuildKey: "k", Ready: true},
+				SrcCodeDir: dir,
+				Platform:   platform,
+			},
+		},
+		Tools:   resolvedTools,
+		RootDir: dir,
+		Session: session,
 	})
 }
 
 func readNativeValue(t *testing.T, scheduler *Scheduler, target string) string {
 	t.Helper()
-	output := PlacementFor(scheduler.graph.Nodes["p:"+target].Target, scheduler.pkgs[scheduler.graph.Nodes["p:"+target].PkgName], scheduler.targetOS(scheduler.graph.Nodes["p:"+target].PkgName)).OutputPath
+	output := PlacementFor(scheduler.graph.Nodes["p:"+target].Target, scheduler.pkgInfo(scheduler.graph.Nodes["p:"+target].PkgName), scheduler.targetOS(scheduler.graph.Nodes["p:"+target].PkgName)).OutputPath
 	data, err := exec.Command(output).CombinedOutput()
 	if err != nil {
 		t.Fatalf("run %s: %s: %v", output, data, err)
@@ -164,9 +168,9 @@ func TestNativeCompileSignatureTracksOrderEnvironmentAndContent(t *testing.T) {
 	target := makeTarget("-DVALUE=1", "-UVALUE", "-DVALUE=2", "-DVALUE=1")
 	s := nativeTestScheduler(t, dir, target)
 	var compiles atomic.Int32
-	s.compiler.run = func(name, dir string, args ...string) ([]byte, error) {
+	s.defaultProfile.compiler.run = func(name, dir string, args ...string) ([]byte, error) {
 		compiles.Add(1)
-		return gnuRunner(s.compiler.env)(name, dir, args...)
+		return gnuRunner(s.defaultProfile.compiler.env)(name, dir, args...)
 	}
 	build := func(want string) {
 		t.Helper()
@@ -216,8 +220,8 @@ func TestNativeLinkSignatureTracksSourceRemovalAndFlags(t *testing.T) {
 	if err := s.Build("p:library"); err != nil {
 		t.Fatal(err)
 	}
-	archive := PlacementFor(s.graph.Nodes["p:library"].Target, s.pkgs[s.graph.Nodes["p:library"].PkgName], s.targetOS(s.graph.Nodes["p:library"].PkgName)).OutputPath
-	out, err := exec.Command(s.resolvedTools.AR, "t", archive).CombinedOutput()
+	archive := PlacementFor(s.graph.Nodes["p:library"].Target, s.pkgInfo(s.graph.Nodes["p:library"].PkgName), s.targetOS(s.graph.Nodes["p:library"].PkgName)).OutputPath
+	out, err := exec.Command(s.defaultProfile.resolvedTools.AR, "t", archive).CombinedOutput()
 	if err != nil {
 		t.Fatalf("archive members: %s: %v", out, err)
 	}
@@ -237,9 +241,9 @@ func TestNativeLinkSignatureTracksSourceRemovalAndFlags(t *testing.T) {
 	app := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	s = nativeTestScheduler(t, dir, app)
 	var links int
-	s.linker.run = func(name, dir string, args ...string) ([]byte, error) {
+	s.defaultProfile.linker.run = func(name, dir string, args ...string) ([]byte, error) {
 		links++
-		return gnuRunner(s.resolvedTools.env)(name, dir, args...)
+		return gnuRunner(s.defaultProfile.resolvedTools.env)(name, dir, args...)
 	}
 	if err := s.Build("p:app"); err != nil {
 		t.Fatal(err)
@@ -272,7 +276,7 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	s := nativeTestScheduler(t, dir, target)
 	tool := filepath.Join(dir, "compiler.sh")
-	cc := s.resolvedTools.CC
+	cc := s.defaultProfile.resolvedTools.CC
 	writeTool := func(value string) {
 		t.Helper()
 		if err := os.WriteFile(tool, []byte("#!/bin/sh\nexec '"+strings.ReplaceAll(cc, "'", "'\\''")+"' -DVALUE="+value+" \"$@\"\n"), 0755); err != nil {
@@ -280,7 +284,7 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 		}
 	}
 	writeTool("1")
-	tc := *s.toolchain
+	tc := *s.defaultProfile.toolchain
 	tc.Tools.CC = tool
 	buildFresh := func() *Scheduler {
 		t.Helper()
@@ -293,11 +297,11 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fresh := newScheduler(schedulerConfig{
+		fresh := makeTestScheduler(testSchedulerSpec{
 			Graph:     s.graph,
 			Toolchain: &tc,
 			Platform:  platform,
-			Layouts:   map[string]*PackageLayout{"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}, BuildKey: key, Ready: true}},
+			Packages:  map[string]PackageSpec{"p": {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}, BuildKey: key, Ready: true}}},
 			Tools:     tools,
 		})
 		if err := fresh.Build("p:app"); err != nil {
@@ -311,10 +315,10 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 	}
 	writeTool("2")
 	second := buildFresh()
-	if first.resolvedTools.CCVersion != second.resolvedTools.CCVersion {
+	if first.defaultProfile.resolvedTools.CCVersion != second.defaultProfile.resolvedTools.CCVersion {
 		t.Fatal("fixture changed version output")
 	}
-	if first.resolvedTools.CCKey() == second.resolvedTools.CCKey() {
+	if first.defaultProfile.resolvedTools.CCKey() == second.defaultProfile.resolvedTools.CCKey() {
 		t.Fatal("changed compiler bytes retained tool identity")
 	}
 	if got := readNativeValue(t, second, "app"); got != "2" {
@@ -335,7 +339,7 @@ func TestPrebuiltPostLinkFailurePreservesInputAndRetries(t *testing.T) {
 	}
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary).SetPrebuilt("original").AddPostLink("objcopy", "{output}")
 	s := nativeTestScheduler(t, dir, target)
-	s.resolvedTools.OBJCOPY = tool
+	s.defaultProfile.resolvedTools.OBJCOPY = tool
 	if err := s.Build("p:app"); err == nil {
 		t.Fatal("post-link failure was ignored")
 	}
@@ -349,7 +353,7 @@ func TestPrebuiltPostLinkFailurePreservesInputAndRetries(t *testing.T) {
 	if err != nil || string(original) != "original" {
 		t.Fatalf("prebuilt source mutated: %q: %v", original, err)
 	}
-	output := PlacementFor(s.graph.Nodes["p:app"].Target, s.pkgs[s.graph.Nodes["p:app"].PkgName], s.targetOS(s.graph.Nodes["p:app"].PkgName)).OutputPath
+	output := PlacementFor(s.graph.Nodes["p:app"].Target, s.pkgInfo(s.graph.Nodes["p:app"].PkgName), s.targetOS(s.graph.Nodes["p:app"].PkgName)).OutputPath
 	data, err := os.ReadFile(output)
 	if err != nil || string(data) != "original:changed" {
 		t.Fatalf("post-link retry reused partial output: %q: %v", data, err)
@@ -365,8 +369,8 @@ func TestPrebuiltPublication(t *testing.T) {
 	s, _ := newTestScheduler(t, makeTargets("p", target))
 	s.hashes = newFileHashCache()
 	s.stats = NewBuildStats()
-	s.platform = api.Platform{OS: "none", Triple: "arm-none-eabi"}
-	pkg := s.pkgs["p"]
+	s.defaultProfile.platform = api.Platform{OS: "none", Triple: "arm-none-eabi"}
+	pkg := s.pkgInfo("p")
 	src := pkg.ResolvePath(target.Prebuilt())
 	writeAssemblyFixture(t, pkg.SourceDir, target.Prebuilt(), "first")
 	output := PlacementFor(target, pkg, s.targetOS("p")).OutputPath
@@ -482,11 +486,11 @@ func TestPublishedHeadersRefreshWhenLibraryIsUnchanged(t *testing.T) {
 	writeAssemblyFixture(t, dir, "include/public.h", "#define PUBLIC 1\n")
 	target := makeTargetWithDeps("library").SetKind(api.TargetStatic).AddFiles("library.c").AddPublicIncludes("include")
 	s := nativeTestScheduler(t, dir, target)
-	s.pkgs["p"].InstallDir = filepath.Join(dir, "install")
+	s.pkgInfo("p").InstallDir = filepath.Join(dir, "install")
 	if err := s.Build("p:library"); err != nil {
 		t.Fatal(err)
 	}
-	output := PlacementFor(s.graph.Nodes["p:library"].Target, s.pkgs[s.graph.Nodes["p:library"].PkgName], s.targetOS(s.graph.Nodes["p:library"].PkgName)).OutputPath
+	output := PlacementFor(s.graph.Nodes["p:library"].Target, s.pkgInfo(s.graph.Nodes["p:library"].PkgName), s.targetOS(s.graph.Nodes["p:library"].PkgName)).OutputPath
 	before, err := FileHash(output)
 	if err != nil {
 		t.Fatal(err)
@@ -527,7 +531,7 @@ func TestCompileFailureCancelsWorkersAndRemovesPartialOutputs(t *testing.T) {
 	}
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("slow.c", "fail.c")
 	s := nativeTestScheduler(t, dir, target)
-	s.compiler = NewCompiler(&ResolvedTools{CC: tool, CXX: tool})
+	s.defaultProfile.compiler = NewCompiler(&ResolvedTools{CC: tool, CXX: tool})
 	s.numWorkers = 2
 	start := time.Now()
 	if err := s.Build("p:app"); err == nil || !strings.Contains(err.Error(), "fail.c") {
@@ -541,7 +545,7 @@ func TestCompileFailureCancelsWorkersAndRemovesPartialOutputs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		obj := s.pkgs["p"].OutputPath(rel)
+		obj := s.pkgInfo("p").OutputPath(rel)
 		for _, path := range []string{obj, obj + ".d", obj + ".vmake.json"} {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatalf("failed compile left output %s: %v", path, err)

@@ -101,21 +101,16 @@ func (s *declareStage) computeDepOutputFor(currentPkg string, currentCtx *api.Bu
 	if target == nil || pd == nil {
 		return ""
 	}
-	platform := s.rc.cfg.Platform
-	if bctx := s.buildCtxs[pkgName]; bctx != nil && bctx.TargetOS() != "" {
-		platform.OS = bctx.TargetOS()
-	} else if layout := s.source.layouts[pkgName]; layout != nil && layout.Platform.OS != "" {
-		platform.OS = layout.Platform.OS
-	}
+	targetOS := targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkgName], s.source.layouts[pkgName])
 	if target.Kind() == api.TargetVoid {
-		out, err := build.ResolveTargetOutputPath(target, "", pd.SourceDir, pd.BuildDir, platform.OSOrHost())
+		out, err := build.ResolveTargetOutputPath(target, "", pd.SourceDir, pd.BuildDir, targetOS)
 		if err != nil {
 			return ""
 		}
 		return out
 	}
 	if pd.BuildDir != "" {
-		filename := api.TargetFilename(target.Kind(), target.Name(), platform.OSOrHost())
+		filename := api.TargetFilename(target.Kind(), target.Name(), targetOS)
 		return filepath.Join(pd.BuildDir, filename)
 	}
 	return ""
@@ -189,14 +184,10 @@ func validateMetaAccess(ctx *RuntimeContext, currentPkg, targetPkg string, targe
 	return nil
 }
 
-func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, rawRef, outputName string) (string, error) {
+func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, callerTarget *api.Target, rawRef, outputName string) (string, error) {
 	if strings.HasPrefix(rawRef, "@") {
 		if s.crossUnitResolver == nil {
 			return "", fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
-		}
-		var callerTarget *api.Target
-		if currentCtx != nil {
-			callerTarget = api.BindActiveUseTargetOutputTarget(currentCtx)
 		}
 		return s.crossUnitResolver(currentPkg, callerTarget, rawRef, outputName)
 	}
@@ -208,13 +199,8 @@ func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.Bu
 	if pd == nil {
 		return "", fmt.Errorf("build directories not available for package %q", pkgName)
 	}
-	platform := s.rc.cfg.Platform
-	if bctx := s.buildCtxs[pkgName]; bctx != nil && bctx.TargetOS() != "" {
-		platform.OS = bctx.TargetOS()
-	} else if layout := s.source.layouts[pkgName]; layout != nil && layout.Platform.OS != "" {
-		platform.OS = layout.Platform.OS
-	}
-	return build.ResolveTargetOutputPath(target, outputName, pd.SourceDir, pd.BuildDir, platform.OSOrHost())
+	targetOS := targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkgName], s.source.layouts[pkgName])
+	return build.ResolveTargetOutputPath(target, outputName, pd.SourceDir, pd.BuildDir, targetOS)
 }
 
 func resolveDeclaredTargetOutput(ctx *RuntimeContext, currentPkg string, currentCtx *api.BuildContext, knownTargets map[string]map[string]*api.Target, rawRef, outputName string) (string, error) {

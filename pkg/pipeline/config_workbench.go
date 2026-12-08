@@ -7,7 +7,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -66,21 +65,20 @@ func filterVisibleOptionMap[V any](ctx *RuntimeContext, allOptions map[string]ma
 	return out
 }
 
-func collectUnitConsumers(ctx *RuntimeContext) map[string][]string {
+func collectPlanConsumers(plan *MultiUnitPlan) map[string][]string {
 	consumers := make(map[string][]string)
-	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{})
-	if err != nil || plan == nil {
+	if plan == nil {
 		return consumers
 	}
-	cache, err := plan.declareAllUnits(plan.Active, true)
-	if err != nil || cache == nil {
+	decl := plan.newDeclarator(declaratorOptions{collectAllErrors: true})
+	if err := decl.declareUnits(plan.Active); err != nil {
 		return consumers
 	}
-	for uName, decl := range cache.units {
-		if decl == nil {
+	for uName, d := range decl.units {
+		if d == nil {
 			continue
 		}
-		for _, dep := range decl.depUnits {
+		for _, dep := range d.depUnits {
 			if dep == "" || dep == uName {
 				continue
 			}
@@ -95,12 +93,21 @@ func collectUnitConsumers(ctx *RuntimeContext) map[string][]string {
 }
 
 func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.ws == nil || ctx.ws.root == ctx {
+		return ctx.Workspace().Workbench()
+	}
+	return buildConfigWorkbench(ctx)
+}
+
+func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil || ctx.Config == nil {
 		return nil
 	}
 	rawOptions := ctx.AllOptions()
 	options := make(map[string]map[string]*api.Option, len(rawOptions))
-	values := make(map[string]map[string]any, len(rawOptions))
 	for pkgName, pkgOpts := range rawOptions {
 		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
 			continue
@@ -125,19 +132,8 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 			continue
 		}
 		options[pkgName] = visible
-		rawVals := config.GetEntry(ctx.Config, pkgName).Options
-		if len(rawVals) > 0 {
-			filtered := make(map[string]any, len(rawVals))
-			for k, v := range rawVals {
-				if _, ok := visible[k]; ok {
-					filtered[k] = v
-				}
-			}
-			values[pkgName] = filtered
-		} else {
-			values[pkgName] = map[string]any{}
-		}
 	}
+
 	var packages []buildscript.Source
 	hostPackages := make(map[string]bool)
 	deps := make(map[string][]string)
@@ -150,7 +146,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		if checkPackageVisibility(ctx, "@local", name) != nil {
 			continue
 		}
-		if isHostPackageNode(node) {
+		if isHostPackage(ctx, name) {
 			hostPackages[name] = true
 		}
 		deps[name] = filterVisibleDeps(ctx, node.Deps)
@@ -169,19 +165,16 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 			})
 		}
 	}
+
 	rawKConfigs := ctx.KConfigs()
 	kconfigs := make(map[string][]*api.KConfigEntry, len(rawKConfigs))
 	for pkgName, list := range rawKConfigs {
 		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
 			continue
 		}
-		hasText := config.GetEntry(ctx.Config, pkgName).KConfig != ""
-		for _, entry := range list {
-			kconfig.InstallBuiltin(entry, hasText)
-		}
 		kconfigs[pkgName] = list
 	}
-	derived := filterVisibleOptionMap(ctx, rawOptions, ctx.DerivedOptions())
+
 	containers := make(map[string]config.WorkbenchContainer, len(ctx.DepGraph.Containers))
 	for id, c := range ctx.DepGraph.Containers {
 		if c == nil {
@@ -199,85 +192,119 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 			LinkPath: linkPath,
 		}
 	}
+
 	configFile := ""
 	if ctx.ConfigPath != "" {
 		configFile = configFileFor(ctx.WorkDir, ctx.ConfigPath)
 	}
-	var initialPreview config.Preview
-	hasInitialPreview := false
-	previewer := NewConfigPreviewer(ctx)
-	if previewer != nil {
-		if preview, ok := previewer(ctx.Config); ok {
-			initialPreview = preview
-			hasInitialPreview = true
-		}
-	}
-	workbench := &config.Workbench{
+
+	wb := &config.Workbench{
 		Packages:         packages,
 		HostPackages:     hostPackages,
 		Deps:             deps,
 		Containers:       containers,
 		PackageContainer: pkgContainer,
 		Options:          options,
-		Values:           values,
-		DerivedOptions:   derived,
-		BaseConfig:       ctx.Config.Clone(),
-		CurrentToolchain: workbenchToolchain(ctx.Config, ctx.PreferredToolchain, initialPreview, hasInitialPreview),
 		GlobalOptions:    ctx.GlobalOptions(),
-		GlobalValues:     config.BuildGlobalValues(ctx.Config),
 		ChipProfiles:     ctx.ChipProfiles(),
 		KConfigs:         kconfigs,
 		ConfigFile:       configFile,
 		Description:      ctx.Config.Description,
 		DisplayDefaults:  ToolchainTargetDefaults,
 	}
-	if previewer != nil {
-		workbench.Preview = previewer
-		if hasInitialPreview {
-			workbench.FocusActive = true
-			workbench.InitialPreview = initialPreview
-		}
-	}
+
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
 		resolved := ctx.ResolvedConfig
-		workbench.MultiUnit = true
-		workbench.Resolved = resolved
-		workbench.BaseConfig = resolved.Leaf.Clone()
-		workbench.Description = resolved.Leaf.Description
-		workbench.Units = make([]*config.WorkbenchUnit, 0, len(resolved.Units))
-		consumers := collectUnitConsumers(ctx)
+		wb.MultiUnit = true
+		wb.Resolved = resolved
+		wb.LeafConfig = resolved.Leaf.Clone()
+		wb.Description = resolved.Leaf.Description
+
+		plan, err := BuildMultiUnitPlan(ctx, BuildOptions{})
+		consumers := map[string][]string{}
+		if err == nil && plan != nil {
+			consumers = collectPlanConsumers(plan)
+		}
+
+		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units))
 		for _, u := range resolved.Units {
-			uCtx := newUnitRuntimeContext(ctx, u)
-			if err := Configure(uCtx); err != nil {
-				continue
+			var uCtx *RuntimeContext
+			if plan != nil && plan.Units[u.Name] != nil {
+				uCtx = plan.Units[u.Name].Ctx
+			} else {
+				uCtx = newUnitRuntimeContext(ctx, u)
+				if err := ApplyConfigured(uCtx); err != nil {
+					continue
+				}
 			}
 			ResolveActiveChipForDisplay(uCtx)
-			uWb := NewConfigWorkbench(uCtx)
-			if uWb == nil {
-				continue
-			}
-			uWb.Provenance = u.Provenance
-			workbench.Units = append(workbench.Units, &config.WorkbenchUnit{
-				Name:                u.Name,
-				Install:             u.Install,
-				Roots:               append([]string(nil), u.Roots...),
-				Extends:             u.Extends,
-				Consumers:           append([]string(nil), consumers[u.Name]...),
-				Inherited:           u.Inherited,
-				InheritedProvenance: u.InheritedProvenance,
-				Workbench:           uWb,
-				Provenance:          u.Provenance,
-			})
+			wb.Scopes = append(wb.Scopes, buildWorkbenchScope(uCtx, rawOptions, u.Name, u.Install, u.Roots, u.Extends, consumers[u.Name], u.Inherited, u.Leaf.Clone()))
 		}
+		return wb
 	}
-	return workbench
+
+	var inherited []config.ConfigTier
+	var leafCfg *config.ConfigFile
+	var extends string
+	var roots []string
+
+	if ctx.ResolvedConfig != nil && len(ctx.ResolvedConfig.Units) > 0 {
+		u := ctx.ResolvedConfig.Units[0]
+		wb.Resolved = ctx.ResolvedConfig
+		wb.LeafConfig = ctx.ResolvedConfig.Leaf.Clone()
+		wb.Description = ctx.ResolvedConfig.Leaf.Description
+		inherited = u.Inherited
+		leafCfg = u.Leaf.Clone()
+		extends = u.Extends
+		roots = append([]string(nil), u.Roots...)
+	} else {
+		wb.LeafConfig = ctx.Config.Clone()
+		leafCfg = ctx.Config.Clone()
+	}
+
+	wb.Scopes = []config.WorkbenchScope{
+		buildWorkbenchScope(ctx, rawOptions, config.DefaultUnitName, true, roots, extends, nil, inherited, leafCfg),
+	}
+	return wb
 }
 
-func workbenchToolchain(cfg *config.ConfigFile, preferred string, preview config.Preview, hasPreview bool) string {
-	var state config.ActiveChipState
-	if hasPreview {
-		state = preview.ActiveChip
+func buildWorkbenchScope(
+	uCtx *RuntimeContext,
+	rawOptions map[string]map[string]*api.Option,
+	name string,
+	install bool,
+	roots []string,
+	extends string,
+	consumers []string,
+	inherited []config.ConfigTier,
+	leafCfg *config.ConfigFile,
+) config.WorkbenchScope {
+	previewer := NewConfigPreviewer(uCtx)
+	var initialPreview config.Preview
+	hasPreview := false
+	if previewer != nil {
+		if prev, ok := previewer(uCtx.Config); ok {
+			initialPreview = prev
+			hasPreview = true
+		}
 	}
-	tcName, _ := resolveToolchainFromChipState(cfg, "", preferred, state)
-	return tcName
+	currentTC := initialPreview.Toolchain
+	if !hasPreview {
+		currentTC = evalEffectiveConfig(uCtx, nil).Toolchain
+	}
+	return config.WorkbenchScope{
+		Name:             name,
+		Install:          install,
+		Roots:            append([]string(nil), roots...),
+		Extends:          extends,
+		Consumers:        append([]string(nil), consumers...),
+		Inherited:        inherited,
+		LeafConfig:       leafCfg,
+		DerivedOptions:   filterVisibleOptionMap(uCtx, rawOptions, uCtx.DerivedOptions()),
+		CurrentToolchain: currentTC,
+		InitialPreview:   initialPreview,
+		FocusActive:      hasPreview,
+		Preview:          previewer,
+		InitialPresets:   uCtx.kconfigPresets,
+	}
 }

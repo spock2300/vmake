@@ -42,12 +42,15 @@ func TestPostLinkPrefixedWindowsOutput(t *testing.T) {
 	node := graph.Nodes["p:firmware"]
 	resolved := &ResolvedTarget{Node: node, OutputPath: output}
 	dirs := &api.PkgDirs{SourceDir: dir, BuildDir: buildDir}
-	scheduler := &Scheduler{ctx: context.Background(),
-		pkgs:          map[string]*PkgInfo{"p": {PkgDirs: *dirs}},
-		toolchain:     &toolchain.Toolchain{},
-		platform:      api.Platform{OS: "none"},
-		linker:        NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}),
-		resolvedTools: &ResolvedTools{OBJCOPY: "objcopy"},
+	scheduler := &Scheduler{
+		ctx:      context.Background(),
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: *dirs}}},
+		defaultProfile: &toolProfile{
+			toolchain:     &toolchain.Toolchain{},
+			platform:      api.Platform{OS: "none"},
+			linker:        NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}),
+			resolvedTools: &ResolvedTools{OBJCOPY: "objcopy"},
+		},
 	}
 	saveTestLinkRecord(t, scheduler, resolved, nil)
 	if testNeedRelink(t, scheduler, resolved, nil) {

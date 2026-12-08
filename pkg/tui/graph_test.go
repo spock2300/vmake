@@ -196,16 +196,20 @@ func TestWorkbench_ThreeZonesTraversalAndLivePreview(t *testing.T) {
 	m := NewModel(Input{
 		WorkDir: "/home/spock/git/hl-demo-clean",
 		Workbench: &config.Workbench{
-			Packages:         mkSources("hl-demo-clean", "firmware", "target-app", "board", "board-py32f539-evb", "lvgl-demos", "common"),
-			Deps:             base.deps,
-			Options:          base.ed().Options,
-			Values:           map[string]map[string]any{"lvgl-demos": {"opt": false}},
-			FocusActive:      true,
-			InitialPreview:   initPrev,
-			Preview:          evalPreview,
-			CurrentToolchain: "arm-none-eabi",
-			GlobalOptions:    base.ed().GlobalOptions,
-			GlobalValues:     map[string]any{},
+			Packages:      mkSources("hl-demo-clean", "firmware", "target-app", "board", "board-py32f539-evb", "lvgl-demos", "common"),
+			Deps:          base.deps,
+			Options:       base.ed().Options,
+			GlobalOptions: base.ed().GlobalOptions,
+			Scopes: []config.WorkbenchScope{{
+				Name:             config.DefaultUnitName,
+				Install:          true,
+				Values:           map[string]map[string]any{"lvgl-demos": {"opt": false}},
+				FocusActive:      true,
+				InitialPreview:   initPrev,
+				Preview:          evalPreview,
+				CurrentToolchain: "arm-none-eabi",
+				GlobalValues:     map[string]any{},
+			}},
 		},
 	})
 	m.language = languageChinese
@@ -563,14 +567,18 @@ func TestTreeLayout_DistinguishesActiveNoOptAndInactiveEdges(t *testing.T) {
 	m := NewModel(Input{
 		WorkDir: "/home/spock/git/hl-demo-clean",
 		Workbench: &config.Workbench{
-			Packages:         mkSources("hl-demo-clean", "firmware", "target-app", "board", "board-py32f539-evb", "lvgl-demos", "common"),
-			Deps:             base.deps,
-			Options:          base.ed().Options,
-			FocusActive:      true,
-			InitialPreview:   initPrev,
-			CurrentToolchain: "arm-none-eabi",
-			GlobalOptions:    base.ed().GlobalOptions,
-			GlobalValues:     map[string]any{},
+			Packages:      mkSources("hl-demo-clean", "firmware", "target-app", "board", "board-py32f539-evb", "lvgl-demos", "common"),
+			Deps:          base.deps,
+			Options:       base.ed().Options,
+			GlobalOptions: base.ed().GlobalOptions,
+			Scopes: []config.WorkbenchScope{{
+				Name:             config.DefaultUnitName,
+				Install:          true,
+				FocusActive:      true,
+				InitialPreview:   initPrev,
+				CurrentToolchain: "arm-none-eabi",
+				GlobalValues:     map[string]any{},
+			}},
 		},
 	})
 	m.language = languageChinese
@@ -650,19 +658,23 @@ func TestWorkbench_ContainerGroupingSummaryAndNoFakeRoot(t *testing.T) {
 			"hl/hl-mcu-sdk/system/chip/puya/py32f539": "hl/hl-mcu-sdk",
 			"hl/hl-mcu-sdk/system/uniface":            "hl/hl-mcu-sdk",
 		},
-		Options:     opts,
-		FocusActive: true,
-		InitialPreview: config.Preview{
-			Roots: []string{"//firmware"},
-			ActivePackages: map[string]bool{
-				"//firmware": true,
-				"//board":    true,
-				"hl/hl-mcu-sdk/system/chip/puya/py32f539": true,
-				"hl/hl-mcu-sdk/system/uniface":            true,
-			},
-			ActiveDeps: deps,
-		},
+		Options:       opts,
 		GlobalOptions: map[string]*api.Option{"mode": mkOpt("mode", api.OptionChoice, "debug").SetValues("debug", "release")},
+		Scopes: []config.WorkbenchScope{{
+			Name:        config.DefaultUnitName,
+			Install:     true,
+			FocusActive: true,
+			InitialPreview: config.Preview{
+				Roots: []string{"//firmware"},
+				ActivePackages: map[string]bool{
+					"//firmware": true,
+					"//board":    true,
+					"hl/hl-mcu-sdk/system/chip/puya/py32f539": true,
+					"hl/hl-mcu-sdk/system/uniface":            true,
+				},
+				ActiveDeps: deps,
+			},
+		}},
 	}
 	m := NewModel(Input{Workbench: wb, WorkDir: "/project"})
 	m.language = languageChinese

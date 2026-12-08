@@ -68,7 +68,7 @@ func Main(p *api.Package) {
 	if len(result.PkgDirs) == 0 {
 		t.Fatal("build result carries no package dirs")
 	}
-	if ctx.Resolver == nil || ctx.Configuration().AllOptions == nil {
-		t.Fatalf("phase results missing: resolver=%v configuration=%+v", ctx.Resolver, ctx.Configuration())
+	if ctx.Resolver == nil || ctx.AllOptions() == nil {
+		t.Fatalf("phase results missing: resolver=%v options=%v", ctx.Resolver, ctx.AllOptions())
 	}
 }

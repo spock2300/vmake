@@ -34,14 +34,18 @@ func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
 				"verbose":                  mkOpt("verbose", api.OptionBool, false),
 			},
 		},
-		Values:           map[string]map[string]any{},
-		CurrentToolchain: "arm-gcc",
 		GlobalOptions: map[string]*api.Option{
 			api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "arm-gcc").SetValues("host", "arm-gcc"),
 			api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "stm32").SetValues("stm32", "nrf52"),
 			api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "0").SetValues("0", "2"),
 		},
-		GlobalValues: map[string]any{},
+		Scopes: []config.WorkbenchScope{{
+			Name:             config.DefaultUnitName,
+			Install:          true,
+			Values:           map[string]map[string]any{},
+			GlobalValues:     map[string]any{},
+			CurrentToolchain: "arm-gcc",
+		}},
 	}
 
 	m := NewModel(Input{Workbench: wb, WorkDir: "/work"})
@@ -125,9 +129,7 @@ func TestHostPackageTUI_NoOptionsStillShowsReadOnlyPlatformSummary(t *testing.T)
 		HostPackages:  map[string]bool{"//tool": true},
 		Deps:          map[string][]string{},
 		Options:       map[string]map[string]*api.Option{},
-		Values:        map[string]map[string]any{},
 		GlobalOptions: map[string]*api.Option{},
-		GlobalValues:  map[string]any{},
 	}
 
 	m := NewModel(Input{Workbench: wb, WorkDir: "/work"})
@@ -153,9 +155,7 @@ func TestHostPackageTUI_MouseClickAccountsForHostSummaryRow(t *testing.T) {
 				"verbose": mkOpt("verbose", api.OptionBool, false),
 			},
 		},
-		Values:        map[string]map[string]any{},
 		GlobalOptions: map[string]*api.Option{},
-		GlobalValues:  map[string]any{},
 	}
 
 	m := NewModel(Input{Workbench: wb, WorkDir: "/work"})

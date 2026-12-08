@@ -67,8 +67,8 @@ func TestLinkBinaryELFArgv(t *testing.T) {
 func TestPlanLinkBinaryArgv(t *testing.T) {
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary)
 	s, graph := newTestScheduler(t, makeTargets("p", target))
-	s.platform = api.Platform{OS: "linux"}
-	s.linker = &Linker{ccPath: "cc", arPath: "ar", run: func(string, string, ...string) ([]byte, error) { return nil, nil }}
+	s.defaultProfile.platform = api.Platform{OS: "linux"}
+	s.defaultProfile.linker = &Linker{ccPath: "cc", arPath: "ar", run: func(string, string, ...string) ([]byte, error) { return nil, nil }}
 	node, err := graph.GetNode("p:app")
 	if err != nil {
 		t.Fatal(err)

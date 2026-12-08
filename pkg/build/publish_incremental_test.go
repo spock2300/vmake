@@ -44,7 +44,7 @@ func TestPublishedHeadersPreserveMakeIncremental(t *testing.T) {
 				s := nativeTestScheduler(t, dir, target)
 				staging := filepath.Join(dir, "staging")
 				if route == "scheduler" {
-					s.pkgs["p"].InstallDir = staging
+					s.pkgInfo("p").InstallDir = staging
 				}
 				publish := func() {
 					t.Helper()
@@ -52,9 +52,10 @@ func TestPublishedHeadersPreserveMakeIncremental(t *testing.T) {
 						t.Fatal(err)
 					}
 					if route == "installer" {
-						installer := NewArtifactInstaller(s.graph, map[string]*api.PkgDirs{"p": &s.pkgs["p"].PkgDirs}, staging)
+						pInfo := s.pkgInfo("p")
+						installer := NewArtifactInstaller(s.graph, map[string]*api.PkgDirs{"p": &pInfo.PkgDirs}, staging)
 						installer.SetInstallType("sdk")
-						installer.SetPackageInfo("p", installInfoFor("p", s.graph, &s.pkgs["p"].PkgDirs, s.pkgs["p"].BuildKey, runtime.GOOS))
+						installer.SetPackageInfo("p", installInfoFor("p", s.graph, &pInfo.PkgDirs, pInfo.BuildKey, runtime.GOOS))
 						if err := installer.InstallAll(context.Background()); err != nil {
 							t.Fatal(err)
 						}
@@ -70,7 +71,7 @@ func TestPublishedHeadersPreserveMakeIncremental(t *testing.T) {
 				writeAssemblyFixture(t, dir, "Makefile", "consumer.o: consumer.c staging/include/value.h\n\t@echo compiled >> .make-compiles\n\t\"$(CC)\" -Istaging/include -c consumer.c -o consumer.o\n")
 				runMake := func(wantCompiles int) {
 					t.Helper()
-					cmd := exec.Command(makePath, "CC="+filepath.ToSlash(s.resolvedTools.CC), "consumer.o")
+					cmd := exec.Command(makePath, "CC="+filepath.ToSlash(s.defaultProfile.resolvedTools.CC), "consumer.o")
 					cmd.Dir = dir
 					output, err := cmd.CombinedOutput()
 					if err != nil {

@@ -191,7 +191,7 @@ func TestGlobalOptionSetExportDefineFalseSuppressesGlobalMacro(t *testing.T) {
 	rctx.DepGraph.Roots = []string{"//app"}
 	rctx.DepGraph.Packages = map[string]*resolver.PackageNode{"//app": root, "//lib": lib}
 	rctx.DepGraph.Order = []string{"//lib", "//app"}
-	if err := runConfigPhase(rctx); err != nil {
+	if err := Configure(rctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(rctx.globalMacroDefines) != 1 || rctx.globalMacroDefines[0] != "CONFIG_ABI_CAP=64" {
@@ -242,7 +242,7 @@ func TestOnConfigureDepsDerivationPrecedenceAndConflicts(t *testing.T) {
 		"//app":        app,
 	}
 	rctx.DepGraph.Order = []string{"sdk/mod/leaf", "//mid", "//app"}
-	if err := runConfigPhase(rctx); err != nil {
+	if err := Configure(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed := map[string]bool{"sdk/mod/leaf": true, "//mid": true, "//app": true}
@@ -343,7 +343,7 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	rctx.DepGraph = r.Graph()
 	rctx.Config.Entries["//firmware"] = &config.EntryConfig{Options: map[string]any{"enable_radio": true}}
 
-	if err := runConfigPhase(rctx); err != nil {
+	if err := Configure(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed, err := resolveNeeded(rctx, false, false)
@@ -360,7 +360,7 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	if err := r.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := runConfigPhase(rctx); err != nil {
+	if err := Configure(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed2, err := resolveNeeded(rctx, false, false)
@@ -423,7 +423,7 @@ func TestOnConfigureDepsHasOptionHeterogeneousBoard(t *testing.T) {
 	}
 	rctx.DepGraph.Order = []string{"//leaf", "//app"}
 
-	if err := runConfigPhase(rctx); err != nil {
+	if err := Configure(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed := map[string]bool{"//leaf": true, "//app": true}
@@ -477,7 +477,7 @@ func TestOnConfigureDepsIsExplicitDistinguishesDefaultFromExplicit(t *testing.T)
 		if explicitFalse {
 			rctx.Config.Entries["//sys"] = &config.EntryConfig{Options: map[string]any{"lvgl": false}}
 		}
-		if err := runConfigPhase(rctx); err != nil {
+		if err := Configure(rctx); err != nil {
 			t.Fatal(err)
 		}
 		needed := map[string]bool{"//sys": true, "//app": true}

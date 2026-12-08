@@ -134,6 +134,69 @@ func hasExplicitConfigKey(ctx *RuntimeContext, pkgName, optName string) (string,
 	return pkgName, false
 }
 
+func newConfigSessionForContext(ctx *RuntimeContext) *config.ConfigSession {
+	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
+	resolved := ctx.ResolvedConfig
+	if isMulti {
+		scopes := make([]config.WorkbenchScope, 0, len(resolved.Units))
+		for _, u := range resolved.Units {
+			scopes = append(scopes, config.WorkbenchScope{
+				Name:       u.Name,
+				Install:    u.Install,
+				Roots:      u.Roots,
+				Extends:    u.Extends,
+				Inherited:  u.Inherited,
+				LeafConfig: u.Leaf,
+			})
+		}
+		return config.NewSession(config.SessionInput{
+			MultiUnit:     true,
+			Resolved:      resolved,
+			BaseLeaf:      resolved.Leaf,
+			Description:   resolved.Leaf.Description,
+			Options:       ctx.allOptions,
+			GlobalOptions: ctx.globalOptions,
+			ChipProfiles:  ctx.chipProfiles,
+			Scopes:        scopes,
+		})
+	}
+	var scope config.WorkbenchScope
+	var baseLeaf *config.ConfigFile
+	if resolved != nil && len(resolved.Units) > 0 {
+		u := resolved.Units[0]
+		baseLeaf = resolved.Leaf
+		scope = config.WorkbenchScope{
+			Name:       config.DefaultUnitName,
+			Install:    true,
+			Roots:      u.Roots,
+			Extends:    u.Extends,
+			Inherited:  u.Inherited,
+			LeafConfig: u.Leaf,
+		}
+	} else {
+		baseLeaf = ctx.Config
+		scope = config.WorkbenchScope{
+			Name:       config.DefaultUnitName,
+			Install:    true,
+			LeafConfig: ctx.Config,
+		}
+	}
+	desc := ""
+	if baseLeaf != nil {
+		desc = baseLeaf.Description
+	}
+	return config.NewSession(config.SessionInput{
+		MultiUnit:     false,
+		Resolved:      resolved,
+		BaseLeaf:      baseLeaf,
+		Description:   desc,
+		Options:       ctx.allOptions,
+		GlobalOptions: ctx.globalOptions,
+		ChipProfiles:  ctx.chipProfiles,
+		Scopes:        []config.WorkbenchScope{scope},
+	})
+}
+
 func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, error) {
 	if ctx == nil || ctx.Config == nil {
 		return nil, fmt.Errorf("project configuration is not initialized")
@@ -144,31 +207,35 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	if resolved != nil && resolved.Leaf != nil {
 		leaf = resolved.Leaf
 	}
-	projectDir := ""
-	if ctx.Paths != nil {
-		projectDir = ctx.Paths.ProjectDir
+	var session *config.ConfigSession
+	if ctx.ws == nil || ctx.ws.root == ctx {
+		session = ctx.Workspace().ConfigSession()
+	} else {
+		session = newConfigSessionForContext(ctx)
 	}
 
-	validateUnit := func(unit string) error {
+	validateUnit := func(unit string) (*config.UnitSession, error) {
 		if unit == "" {
 			if isMulti {
-				return fmt.Errorf("multi-unit configuration requires an explicit @unit: prefix (available: %s)", strings.Join(resolved.UnitOrder, ", "))
+				return nil, fmt.Errorf("multi-unit configuration requires an explicit @unit: prefix (available: %s)", strings.Join(resolved.UnitOrder, ", "))
 			}
-			return nil
+			return session.Active(), nil
 		}
 		if !isMulti {
-			return fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", unit)
+			return nil, fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", unit)
 		}
-		if _, ok := resolved.UnitMap[unit]; !ok {
-			return fmt.Errorf("unknown build unit %q (available: %s)", unit, strings.Join(resolved.UnitOrder, ", "))
+		u := session.Scope(unit)
+		if u == nil {
+			return nil, fmt.Errorf("unknown build unit %q (available: %s)", unit, strings.Join(resolved.UnitOrder, ", "))
 		}
-		return nil
+		return u, nil
 	}
 
 	changes := make([]AppliedChange, 0, len(req.Unsets)+len(req.Sets))
 
 	for _, u := range req.Unsets {
-		if err := validateUnit(u.Unit); err != nil {
+		unitSess, err := validateUnit(u.Unit)
+		if err != nil {
 			return nil, err
 		}
 		resolvedPkg, _, err := ResolveSetPackageOption(ctx, u.Pkg, u.Opt)
@@ -177,28 +244,13 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 				resolvedPkg = existingPkg
 			} else if leaf.HasUnitExplicitOption(u.Unit, u.Pkg, u.Opt) {
 				resolvedPkg = u.Pkg
-			} else if resolved != nil && projectDir != "" {
-				if hasLower, _ := resolved.LowerLayerHasOption(projectDir, u.Unit, u.Pkg, u.Opt); hasLower {
-					resolvedPkg = u.Pkg
-				} else {
-					return nil, err
-				}
+			} else if unitSess.State(u.Pkg, u.Opt).HasInherited {
+				resolvedPkg = u.Pkg
 			} else {
 				return nil, err
 			}
 		}
-		writeNull := false
-		if resolved != nil && projectDir != "" {
-			hasLower, err := resolved.LowerLayerHasOption(projectDir, u.Unit, resolvedPkg, u.Opt)
-			if err != nil {
-				return nil, err
-			}
-			writeNull = hasLower
-		}
-		leaf.UnsetUnitOption(u.Unit, resolvedPkg, u.Opt, writeNull)
-		if !isMulti && leaf != ctx.Config {
-			ctx.Config.UnsetOption(resolvedPkg, u.Opt)
-		}
+		unitSess.Clear(resolvedPkg, u.Opt)
 		changes = append(changes, AppliedChange{
 			Kind: "unset",
 			Unit: u.Unit,
@@ -208,7 +260,8 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	}
 
 	for _, s := range req.Sets {
-		if err := validateUnit(s.Unit); err != nil {
+		unitSess, err := validateUnit(s.Unit)
+		if err != nil {
 			return nil, err
 		}
 		if s.Pkg != "" && s.Opt == api.ToolchainOptionName && isHostPackage(ctx, s.Pkg) {
@@ -236,10 +289,7 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 				return nil, err
 			}
 		}
-		leaf.SetUnitOption(s.Unit, resolvedPkg, s.Opt, value)
-		if !isMulti && leaf != ctx.Config {
-			ctx.Config.SetOption(resolvedPkg, s.Opt, value)
-		}
+		unitSess.Set(resolvedPkg, s.Opt, value)
 		changes = append(changes, AppliedChange{
 			Kind:  "set",
 			Unit:  s.Unit,
@@ -248,6 +298,28 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 			Raw:   s.Raw,
 			Value: value,
 		})
+	}
+
+	committed, err := session.Commit(nil)
+	if err != nil {
+		return nil, err
+	}
+	*leaf = *committed
+	if !isMulti {
+		merged := session.Active().MergedDraftConfig()
+		if leaf != ctx.Config {
+			*ctx.Config = *merged
+		}
+		if resolved != nil && len(resolved.Units) == 1 {
+			resolved.Units[0].Leaf = committed.Clone()
+			resolved.Units[0].Config = merged.Clone()
+		}
+	} else if resolved != nil {
+		for _, uSpec := range resolved.Units {
+			if uSess := session.Scope(uSpec.Name); uSess != nil {
+				uSpec.Config = uSess.MergedDraftConfig()
+			}
+		}
 	}
 
 	return changes, nil

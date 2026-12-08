@@ -139,34 +139,34 @@ func TestTargetOutputBuildAndDryRun(t *testing.T) {
 
 	// Same-package primary + named post-link + named void output (expanding $builddir)
 	wantLocal := filepath.Join(appBuild, api.TargetFilename(api.TargetBinary, "local_app", s.cfg.Platform.OSOrHost()))
-	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_app", ""); err != nil || got != wantLocal {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, ":local_app", ""); err != nil || got != wantLocal {
 		t.Fatalf("same-pkg :local_app = (%q, %v), want %q", got, err, wantLocal)
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, "local_app", ""); err != nil || got != wantLocal {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, "local_app", ""); err != nil || got != wantLocal {
 		t.Fatalf("same-pkg local_app = (%q, %v), want %q", got, err, wantLocal)
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_app", "bin"); err != nil || got != wantLocal+".bin" {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, ":local_app", "bin"); err != nil || got != wantLocal+".bin" {
 		t.Fatalf("same-pkg :local_app#bin = (%q, %v), want %q", got, err, wantLocal+".bin")
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_void", ""); err != nil || got != filepath.Join(appBuild, "cfg.json") {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, ":local_void", ""); err != nil || got != filepath.Join(appBuild, "cfg.json") {
 		t.Fatalf("same-pkg single-output void = (%q, %v)", got, err)
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, ":local_void", "cfg"); err != nil || got != filepath.Join(appBuild, "cfg.json") {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, ":local_void", "cfg"); err != nil || got != filepath.Join(appBuild, "cfg.json") {
 		t.Fatalf("same-pkg named void = (%q, %v)", got, err)
 	}
 
 	// Cross-package primary + named post-link + single/multi/zero void
 	wantDep := filepath.Join(depBuild, api.TargetFilename(api.TargetBinary, "fw", s.cfg.Platform.OSOrHost()))
-	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:fw", ""); err != nil || got != wantDep {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, "//dep:fw", ""); err != nil || got != wantDep {
 		t.Fatalf("cross-pkg //dep:fw = (%q, %v), want %q", got, err, wantDep)
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:fw", "hex"); err != nil || got != wantDep+".hex" {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, "//dep:fw", "hex"); err != nil || got != wantDep+".hex" {
 		t.Fatalf("cross-pkg //dep:fw#hex = (%q, %v), want %q", got, err, wantDep+".hex")
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:tool", ""); err != nil || got != filepath.Join(depBuild, "tool.bin") {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, "//dep:tool", ""); err != nil || got != filepath.Join(depBuild, "tool.bin") {
 		t.Fatalf("cross-pkg single void = (%q, %v)", got, err)
 	}
-	if got, err := s.resolveTargetOutput("//app", appCtx, "//dep:multi", "b"); err != nil || got != filepath.Join(depBuild, "b.out") {
+	if got, err := s.resolveTargetOutput("//app", appCtx, nil, "//dep:multi", "b"); err != nil || got != filepath.Join(depBuild, "b.out") {
 		t.Fatalf("cross-pkg named multi void = (%q, %v)", got, err)
 	}
 
@@ -183,7 +183,7 @@ func TestTargetOutputBuildAndDryRun(t *testing.T) {
 		{"undeclared same-pkg target", ":future", ""},
 		{"not directly required", "//other:t", ""},
 	} {
-		if got, err := s.resolveTargetOutput("//app", appCtx, tc.ref, tc.name); err == nil {
+		if got, err := s.resolveTargetOutput("//app", appCtx, nil, tc.ref, tc.name); err == nil {
 			t.Errorf("%s: got %q, want error", tc.desc, got)
 		}
 	}
@@ -236,8 +236,11 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 	for _, defines := range []bool{false, true} {
 		t.Run(map[bool]string{false: "header-only", true: "defines"}[defines], func(t *testing.T) {
 			node := resolver.NewPackageNode(tool, containerID, "tool", resolver.SourceKindNative, toolNode.Source, api.NewPackage().SetName(tool))
-			buildCtx := api.NewBuildContext(tool, nil)
-			api.BindSetPackage(buildCtx, node.Pkg)
+			res, err := api.BindEvalBuild(api.BindBuildInput{Package: node.Pkg, Name: tool})
+			if err != nil {
+				t.Fatalf("BindEvalBuild: %v", err)
+			}
+			buildCtx := res.Ctx
 			target := buildCtx.Target("app").SetKind(api.TargetStatic)
 			buildCtx.GenerateConfigHeader()
 			if defines {
@@ -379,7 +382,7 @@ func TestNeededContainersCollectsContainerWithoutRootPackage(t *testing.T) {
 	s.ctx.DepGraph.Roots = []string{"//app"}
 	s.ctx.DepGraph.Packages["//app"].Deps = []string{memberID}
 
-	needed, err := resolveNeeded(s.ctx, true, true)
+	needed, err := resolveNeeded(s.ctx, true, false)
 	if err != nil {
 		t.Fatalf("resolveNeeded failed for member without root package: %v", err)
 	}

@@ -1,32 +1,110 @@
 package build
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"path/filepath"
 	"sort"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
+type PackageSpec struct {
+	Pkg                     *api.Package
+	Layout                  *PackageLayout
+	Info                    *PkgInfo
+	BuildCtx                *api.BuildContext
+	SrcCodeDir              string
+	WorkspaceDir            string
+	Toolchain               *toolchain.Toolchain
+	Platform                api.Platform
+	Host                    bool
+	DefaultVisibilityHidden bool
+	LinkerScript            string
+}
+
+func (p PackageSpec) sourceDir() string {
+	if p.Info != nil {
+		return p.Info.SourceDir
+	}
+	return ""
+}
+
+func (p PackageSpec) publishSourceDir() string {
+	if p.SrcCodeDir != "" {
+		return p.SrcCodeDir
+	}
+	return p.sourceDir()
+}
+
+func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defaultPlatform api.Platform) PackageSpec {
+	if spec.Info == nil {
+		switch {
+		case spec.Layout != nil && (spec.Layout.Dirs.SourceDir != "" || spec.Layout.Ready || spec.Layout.BuildKey != ""):
+			spec.Info = spec.Layout.PkgInfo()
+		case spec.WorkspaceDir != "":
+			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.WorkspaceDir}}
+		case spec.BuildCtx != nil && spec.BuildCtx.RecipeDir() != "":
+			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.BuildCtx.RecipeDir()}}
+		case spec.BuildCtx != nil && spec.BuildCtx.SourceDir() != "":
+			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.BuildCtx.SourceDir()}}
+		case spec.Pkg != nil && spec.Pkg.RecipeDir() != "":
+			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.Pkg.RecipeDir()}}
+		}
+	}
+	if spec.SrcCodeDir == "" && spec.BuildCtx != nil {
+		if srcDir := spec.BuildCtx.SourceDir(); srcDir != "" && srcDir != spec.BuildCtx.RecipeDir() {
+			spec.SrcCodeDir = srcDir
+		}
+	}
+	if spec.Platform.OS == "" && spec.Platform.Triple == "" {
+		switch {
+		case spec.Layout != nil && (spec.Layout.Platform.OS != "" || spec.Layout.Platform.Triple != ""):
+			spec.Platform = spec.Layout.Platform
+		case spec.BuildCtx != nil && (spec.BuildCtx.TargetOS() != "" || spec.BuildCtx.TargetTriple() != ""):
+			spec.Platform = api.Platform{OS: spec.BuildCtx.TargetOS(), Triple: spec.BuildCtx.TargetTriple()}
+		default:
+			spec.Platform = defaultPlatform
+		}
+	}
+	if spec.Platform.OS == "" && defaultPlatform.OS != "" {
+		spec.Platform.OS = defaultPlatform.OS
+	}
+	if graph != nil && graph.PkgMeta != nil && graph.PkgMeta[name].Host {
+		spec.Host = true
+	}
+	if spec.LinkerScript == "" && spec.BuildCtx != nil {
+		spec.LinkerScript = api.BindBuildContextProvidedLinkerScript(spec.BuildCtx)
+	}
+	return spec
+}
+
+func normalizePackageSpecs(graph *BuildGraph, raw map[string]PackageSpec, defaultPlatform api.Platform) map[string]PackageSpec {
+	out := make(map[string]PackageSpec, len(raw))
+	for name, spec := range raw {
+		out[name] = normalizePackageSpec(name, spec, graph, defaultPlatform)
+	}
+	if graph != nil && graph.PkgMeta != nil {
+		for name, meta := range graph.PkgMeta {
+			if !meta.Host {
+				continue
+			}
+			if _, ok := out[name]; !ok {
+				out[name] = PackageSpec{Host: true, Platform: defaultPlatform}
+			}
+		}
+	}
+	return out
+}
+
 type BuildEnv struct {
-	Layouts          map[string]*PackageLayout
-	Packages         map[string]*api.Package
-	BuildCtxs        map[string]*api.BuildContext
-	PackageSrcDirs   map[string]string
-	PackagePlatforms map[string]api.Platform
-	VisibilityHidden map[string]bool
-	LinkerScripts    map[string]string
-	WorkspaceDirs    map[string]string
-	Toolchains       map[string]*toolchain.Toolchain
-	Options          map[string]map[string]any
-	GlobalFlags      [4][]string
-	HostGlobalFlags  [4][]string
-	Session          *Session
-	RootDir          string
-	Jobs             int
-	KeepGoing        bool
+	Packages        map[string]PackageSpec
+	GlobalFlags     [4][]string
+	HostGlobalFlags [4][]string
+	Session         *Session
+	RootDir         string
+	Jobs            int
+	KeepGoing       bool
 }
 
 type BuildJob struct {
@@ -39,48 +117,11 @@ type BuildJob struct {
 	Explain      bool
 }
 
-type buildGroupKey struct {
+type buildProfileKey struct {
 	Toolchain toolchain.Toolchain
 	Platform  api.Platform
 	Host      bool
 	VoidOnly  bool
-}
-
-func (j *BuildJob) newSchedulerFor(
-	env *BuildEnv,
-	session *Session,
-	tc *toolchain.Toolchain,
-	platform api.Platform,
-	axes api.BuildAxes,
-	globalFlags *[4][]string,
-	tools *ResolvedTools,
-	stats *BuildStats,
-) *Scheduler {
-	return newScheduler(schedulerConfig{
-		Graph:            j.Graph,
-		Toolchain:        tc,
-		Platform:         platform,
-		Layouts:          env.Layouts,
-		Axes:             axes,
-		Options:          env.Options,
-		Packages:         env.Packages,
-		BuildCtxs:        env.BuildCtxs,
-		PackageSrcDirs:   env.PackageSrcDirs,
-		PackagePlatforms: env.PackagePlatforms,
-		VisibilityHidden: env.VisibilityHidden,
-		LinkerScripts:    env.LinkerScripts,
-		WorkspaceDirs:    env.WorkspaceDirs,
-		Tools:            tools,
-		Context:          session.ctx,
-		RootDir:          env.RootDir,
-		IncludeTests:     j.IncludeTests,
-		NumWorkers:       env.Jobs,
-		KeepGoing:        env.KeepGoing,
-		Explain:          j.Explain,
-		GlobalFlags:      globalFlags,
-		Stats:            stats,
-		Session:          session,
-	})
 }
 
 func (j *BuildJob) Run() (*Scheduler, error) {
@@ -94,15 +135,6 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		return nil, fmt.Errorf("build job has no toolchain")
 	}
 	env := j.Env
-	if env.Layouts == nil {
-		env.Layouts = make(map[string]*PackageLayout)
-	}
-	if env.Packages == nil {
-		env.Packages = make(map[string]*api.Package)
-	}
-	if env.Options == nil {
-		env.Options = make(map[string]map[string]any)
-	}
 	session := env.Session
 	if session == nil {
 		session = NewSession(nil)
@@ -110,6 +142,8 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	}
 	defaultPlatform := j.Platform
 	defaultPlatform.OS = defaultPlatform.OSOrHost()
+	specs := normalizePackageSpecs(j.Graph, env.Packages, defaultPlatform)
+
 	graphPackages := make(map[string]bool)
 	pkgHasNonVoid := make(map[string]bool)
 	for _, node := range j.Graph.Nodes {
@@ -119,22 +153,20 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		}
 	}
 	for name := range graphPackages {
-		layout := env.Layouts[name]
-		if layout == nil || !layout.Ready {
+		spec := specs[name]
+		if spec.Layout == nil || !spec.Layout.Ready {
 			return nil, fmt.Errorf("package %s has no ready build layout", name)
 		}
-		if tc, ok := env.Toolchains[name]; ok && tc == nil {
-			return nil, fmt.Errorf("package %s has no toolchain", name)
-		}
 	}
+
 	baseIsVoidOnlyHost := len(graphPackages) > 0
 	for name := range graphPackages {
-		pkg := env.Packages[name]
-		if pkg == nil || !pkg.IsHostPackage() || pkgHasNonVoid[name] {
+		if !specs[name].Host || pkgHasNonVoid[name] {
 			baseIsVoidOnlyHost = false
 			break
 		}
 	}
+
 	var defaultTools *ResolvedTools
 	var err error
 	if baseIsVoidOnlyHost {
@@ -145,41 +177,34 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 			return nil, err
 		}
 	}
-	stats := session.Stats()
-	base := j.newSchedulerFor(env, session, j.Toolchain, defaultPlatform, j.Axes, &env.GlobalFlags, defaultTools, stats)
-	baseKey := buildGroupKey{Toolchain: *j.Toolchain, Platform: defaultPlatform, Host: false, VoidOnly: baseIsVoidOnlyHost}
-	groups := make(map[buildGroupKey]*Scheduler)
-	var additional []*Scheduler
-	runners := make(map[string]*Scheduler)
+
+	baseProfile := newToolProfile(session.ctx, j.Toolchain, defaultPlatform, j.Axes, env.GlobalFlags, defaultTools)
+	baseKey := buildProfileKey{Toolchain: *j.Toolchain, Platform: defaultPlatform, Host: false, VoidOnly: baseIsVoidOnlyHost}
+	profiles := map[buildProfileKey]*toolProfile{baseKey: baseProfile}
+	pkgProfiles := make(map[string]*toolProfile, len(graphPackages))
+
 	names := make([]string, 0, len(graphPackages))
 	for name := range graphPackages {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+
 	for _, name := range names {
-		tc := env.Toolchains[name]
+		spec := specs[name]
+		tc := spec.Toolchain
 		if tc == nil {
 			tc = j.Toolchain
 		}
-		pkg := env.Packages[name]
-		isHost := pkg != nil && pkg.IsHostPackage()
+		isHost := spec.Host
 		voidOnly := isHost && !pkgHasNonVoid[name]
-		platform := defaultPlatform
-		if p, ok := env.PackagePlatforms[name]; ok {
-			platform = p
-		} else if layout := env.Layouts[name]; layout != nil && (layout.Platform.OS != "" || layout.Platform.Triple != "") {
-			platform = layout.Platform
-		} else if bctx := env.BuildCtxs[name]; bctx != nil {
-			platform = api.Platform{OS: bctx.TargetOS(), Triple: bctx.TargetTriple()}
-		}
+		platform := spec.Platform
 		platform.OS = platform.OSOrHost()
-		key := buildGroupKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: voidOnly}
-		if key == baseKey {
-			runners[name] = base
-			continue
-		}
-		runner := groups[key]
-		if runner == nil {
+		spec.Platform = platform
+		specs[name] = spec
+
+		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: voidOnly}
+		prof := profiles[key]
+		if prof == nil {
 			var tools *ResolvedTools
 			if voidOnly {
 				tools = VoidHostTools()
@@ -190,44 +215,44 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 				}
 			}
 			axes := j.Axes
-			flags := &env.GlobalFlags
+			flags := env.GlobalFlags
 			if isHost {
 				axes = api.BindHostBuildAxes()
-				flags = &env.HostGlobalFlags
+				flags = env.HostGlobalFlags
 			}
-			runner = j.newSchedulerFor(env, session, tc, platform, axes, flags, tools, stats)
-			groups[key] = runner
-			additional = append(additional, runner)
+			prof = newToolProfile(session.ctx, tc, platform, axes, flags, tools)
+			profiles[key] = prof
 		}
-		runners[name] = runner
+		pkgProfiles[name] = prof
 	}
-	base.buildTargetFn = func(name string) error {
-		node := j.Graph.Nodes[name]
-		if node == nil {
-			return fmt.Errorf("target not found: %s", name)
-		}
-		runner := runners[node.PkgName]
-		if runner == nil {
-			runner = base
-		}
-		buildKey := ""
-		if layout := env.Layouts[node.PkgName]; layout != nil {
-			buildKey = layout.BuildKey
-		}
-		if runnerInfo, ok := runner.GetPkgInfo(node.PkgName); ok && runnerInfo.BuildKey != "" {
-			buildKey = runnerInfo.BuildKey
-		}
-		return session.ExecuteKeyed(buildKey, name, func() error {
-			return runner.Build(name)
-		})
+
+	runCtx := session.ctx
+	if runCtx == nil {
+		runCtx = context.Background()
 	}
-	err = base.BuildAll()
-	root := env.RootDir
-	if root == "" {
-		root = "."
+	stats := session.Stats()
+	if stats == nil {
+		stats = NewBuildStats()
 	}
-	for _, scheduler := range additional {
-		err = errors.Join(err, scheduler.ccWriter.Save(filepath.Join(root, "build", "compile_commands.json")))
+	scheduler := &Scheduler{
+		ctx:            runCtx,
+		graph:          j.Graph,
+		defaultProfile: baseProfile,
+		pkgProfiles:    pkgProfiles,
+		packages:       normalizePackageSpecs(j.Graph, specs, baseProfile.platform),
+		ccWriter:       NewCompileCommandsWriter(),
+		pkgGenerated:   make(map[string]bool),
+		rootDir:        env.RootDir,
+		includeTests:   j.IncludeTests,
+		numWorkers:     env.Jobs,
+		keepGoing:      env.KeepGoing,
+		explain:        j.Explain,
+		hashes:         newFileHashCache(),
+		stats:          stats,
+		session:        session,
+		canonCache:     newPathCanonCache(),
 	}
-	return base, err
+	scheduler.auditorFor()
+	err = scheduler.BuildAll()
+	return scheduler, err
 }

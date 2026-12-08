@@ -60,7 +60,7 @@ func TestBuildConfigBuildAxes(t *testing.T) {
 			tc := testToolchain()
 			tc.Name = "host"
 
-			cfg := makeBuildConfig(ctx, tc, tc.Name)
+			cfg := makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
 			if cfg.Axes != test.want {
 				t.Errorf("axes = %+v, want %+v", cfg.Axes, test.want)
 			}

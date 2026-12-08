@@ -1,23 +1,15 @@
 package build
 
-import (
-	"sync"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
+import "sync"
 
 // headerAuditEnv holds the inputs required for header and path boundary auditing.
 // It is deliberately smaller than a Scheduler so CheckExistingBuildBoundaries
 // does not have to construct a partially initialized scheduler.
 type headerAuditEnv struct {
-	Graph          *BuildGraph
-	Pkgs           map[string]*PkgInfo
-	Packages       map[string]*api.Package
-	BuildCtxs      map[string]*api.BuildContext
-	PackageSrcDirs map[string]string
-	WorkspaceDirs  map[string]string
-	RootDir        string
-	canonCache     *pathCanonCache
+	Graph      *BuildGraph
+	Packages   map[string]PackageSpec
+	RootDir    string
+	canonCache *pathCanonCache
 }
 
 // headerAuditor enforces cross-package header visibility and declared-path

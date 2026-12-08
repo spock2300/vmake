@@ -17,7 +17,7 @@ func TestTargetErrorStages(t *testing.T) {
 		writeAssemblyFixture(t, dir, "main.c", "int main(void) { return 0; }\n")
 		target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c")
 		s := nativeTestScheduler(t, dir, target)
-		s.compiler.run = func(string, string, ...string) ([]byte, error) {
+		s.defaultProfile.compiler.run = func(string, string, ...string) ([]byte, error) {
 			return nil, errors.New("compile boom")
 		}
 		err := s.Build("p:app")
@@ -53,7 +53,7 @@ func TestTargetErrorStages(t *testing.T) {
 		writeAssemblyFixture(t, dir, "main.c", "int main(void) { return 0; }\n")
 		target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c")
 		s := nativeTestScheduler(t, dir, target)
-		s.linker.run = func(string, string, ...string) ([]byte, error) {
+		s.defaultProfile.linker.run = func(string, string, ...string) ([]byte, error) {
 			return nil, errors.New("link boom")
 		}
 		err := s.Build("p:app")
@@ -75,7 +75,7 @@ func TestTargetErrorsDiscoverableInJoinedBuildFailures(t *testing.T) {
 	second := makeTargetWithDeps("second").SetKind(api.TargetBinary).AddFiles("b.c")
 	s := nativeTestScheduler(t, dir, first, second)
 	s.keepGoing = true
-	s.compiler.run = func(string, string, ...string) ([]byte, error) {
+	s.defaultProfile.compiler.run = func(string, string, ...string) ([]byte, error) {
 		return nil, errors.New("compile boom")
 	}
 	err := s.BuildAll()
@@ -102,7 +102,7 @@ func TestTargetErrorDoesNotWrapCancellation(t *testing.T) {
 	writeAssemblyFixture(t, dir, "main.c", "int main(void) { return 0; }\n")
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	s := nativeTestScheduler(t, dir, target)
-	s.compiler.run = func(string, string, ...string) ([]byte, error) {
+	s.defaultProfile.compiler.run = func(string, string, ...string) ([]byte, error) {
 		return nil, context.Canceled
 	}
 	err := s.Build("p:app")

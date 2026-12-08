@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -291,43 +290,30 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		return app.failInspect(envelope, code, err)
 	}
 
-	session, err := app.openInspection(inspectionRequest{project: projectOptions{execution: execution, root: root, overrides: overrides}, quiet: true, execQuiet: true, facts: true})
+	session, err := app.openInspection(inspectionRequest{
+		project:        projectOptions{execution: execution, root: root, overrides: overrides},
+		quiet:          true,
+		execQuiet:      true,
+		facts:          true,
+		units:          unitFlags,
+		includeAll:     true,
+		includeTargets: includeTargets,
+		includeGraph:   true,
+	})
 	if err != nil {
 		var overrideErr *optionOverrideError
 		if errors.As(err, &overrideErr) {
 			return fail("VMAKE_E_OPTION", overrideErr.err)
 		}
+		if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
+			return fail("VMAKE_E_OPTION", err)
+		}
 		return fail("VMAKE_E_INSPECT", err)
 	}
 	defer session.Close()
 
-	isMulti := session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit
-	if !isMulti && len(unitFlags) > 0 {
-		return fail("VMAKE_E_OPTION", fmt.Errorf("--unit is only valid for multi-unit configurations"))
-	}
-
-	var data *inspectData
-	var diagnostics []inspectDiagnostic
-	if isMulti {
-		ephem := make([]pipeline.EphemeralOverride, len(overrides))
-		for i, o := range overrides {
-			ephem[i] = pipeline.EphemeralOverride{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
-		}
-		muInsp, err := pipeline.InspectMultiUnit(session.ctx, unitFlags, ephem, pipeline.InspectOptions{
-			FilterDeps:  true,
-			Facts:       true,
-			BuildReport: session.inspection.BuildReport,
-			TestReport:  session.inspection.TestReport,
-			Overrides:   inspectOverrideValues(overrides),
-		}, includeTargets)
-		if err != nil {
-			return fail("VMAKE_E_INSPECT", err)
-		}
-		data, diagnostics = encodeMultiUnitInspect(session.inspection, muInsp, includeTargets)
-	} else {
-		restoreStderr()
-		data, diagnostics = buildInspectData(session.ctx, session.inspection, includeTargets)
-	}
+	restoreStderr()
+	data, diagnostics := encodeProjectInspect(session.project, includeTargets)
 	envelope.Data = data
 	envelope.Diagnostics = diagnostics
 	restoreStdout()
@@ -341,26 +327,28 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 	return nil
 }
 
-func encodeMultiUnitInspect(rootInsp *pipeline.Inspection, mu *pipeline.MultiUnitInspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {
-	data := &inspectData{
-		Root:                   rootInsp.Root,
-		ConfigFile:             rootInsp.ConfigFile,
-		ConfigSHA256:           rootInsp.ConfigSHA256,
-		Overrides:              rootInsp.Overrides,
-		CompileDatabase:        rootInsp.CompileDatabase,
-		CompileDatabasePresent: rootInsp.CompileDatabasePresent,
-		BuildReport:            rootInsp.BuildReport,
-		BuildReportPresent:     rootInsp.BuildReportPresent,
-		TestReport:             rootInsp.TestReport,
-		TestReportPresent:      rootInsp.TestReportPresent,
-		InstallPrefix:          rootInsp.InstallPrefix,
-		InstallManifest:        rootInsp.InstallManifest,
-		Units:                  make([]inspectUnit, 0, len(mu.Units)),
+func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {
+	if !proj.MultiUnit {
+		return encodeInspect(proj.Single().Inspection, includeTargets)
 	}
-	containers := rootInsp.Containers()
-	if len(containers) > 0 {
-		data.Containers = make([]inspectContainer, 0, len(containers))
-		for _, c := range containers {
+	data := &inspectData{
+		Root:                   proj.Root,
+		ConfigFile:             proj.ConfigFile,
+		ConfigSHA256:           proj.ConfigSHA256,
+		Overrides:              proj.Overrides,
+		CompileDatabase:        proj.CompileDatabase,
+		CompileDatabasePresent: proj.CompileDatabasePresent,
+		BuildReport:            proj.BuildReport,
+		BuildReportPresent:     proj.BuildReportPresent,
+		TestReport:             proj.TestReport,
+		TestReportPresent:      proj.TestReportPresent,
+		InstallPrefix:          proj.InstallPrefix,
+		InstallManifest:        proj.InstallManifest,
+		Units:                  make([]inspectUnit, 0, len(proj.Units)),
+	}
+	if len(proj.Containers) > 0 {
+		data.Containers = make([]inspectContainer, 0, len(proj.Containers))
+		for _, c := range proj.Containers {
 			data.Containers = append(data.Containers, inspectContainer{
 				ID:           c.ID,
 				Kind:         c.Kind,
@@ -377,7 +365,7 @@ func encodeMultiUnitInspect(rootInsp *pipeline.Inspection, mu *pipeline.MultiUni
 		}
 	}
 	diagnostics := make([]inspectDiagnostic, 0)
-	for _, u := range mu.Units {
+	for _, u := range proj.Units {
 		uData, uDiags := encodeInspect(u.Inspection, includeTargets)
 		for _, d := range uDiags {
 			d.Unit = u.Name
@@ -463,24 +451,6 @@ func inspectOverrideValues(overrides []inspectOverride) map[string]any {
 		values[override.key()] = override.value
 	}
 	return values
-}
-
-func attachInspectionGraph(ctx *RuntimeContext, inspection *pipeline.Inspection, includeTargets bool) {
-	attachInspectionGraphOptions(ctx, inspection, pipeline.GraphOptions{
-		IncludeAll:     true,
-		DeclareTargets: includeTargets,
-	})
-}
-
-func attachInspectionGraphOptions(ctx *RuntimeContext, inspection *pipeline.Inspection, opts pipeline.GraphOptions) *pipeline.UnifiedGraph {
-	graph, graphErr := pipeline.BuildUnifiedGraph(ctx, inspection, opts)
-	inspection.AttachGraph(ctx, graph, graphErr)
-	return graph
-}
-
-func buildInspectData(ctx *RuntimeContext, inspection *pipeline.Inspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {
-	attachInspectionGraph(ctx, inspection, includeTargets)
-	return encodeInspect(inspection, includeTargets)
 }
 
 func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {

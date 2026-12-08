@@ -117,7 +117,7 @@ func (m *Model) hasAnyDependencyEdges() bool {
 			return true
 		}
 	}
-	for _, list := range m.preview.ActiveDeps {
+	for _, list := range m.activePreview().ActiveDeps {
 		if len(list) > 0 {
 			return true
 		}

@@ -17,10 +17,6 @@ func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
 	return evalEffectiveConfig(ctx, nil).BuildGlobalValues()
 }
 
-func isTargetOption(name string) bool {
-	return name == api.TargetOSOptionName || name == api.TargetTripleOptionName
-}
-
 func platformFromValues(values map[string]any) api.Platform {
 	os, _ := values[api.TargetOSOptionName].(string)
 	triple, _ := values[api.TargetTripleOptionName].(string)
@@ -30,68 +26,40 @@ func platformFromValues(values map[string]any) api.Platform {
 	return api.Platform{OS: os, Triple: triple}
 }
 
-func toolchainTargetDefaults(name string) (string, string) {
+func lookupToolchainInfo(name string) config.ToolchainInfo {
 	if name == "" || name == "host" {
-		return "", ""
+		return config.ToolchainInfo{Available: true, HostCompatible: true}
 	}
 	tc, err := toolchain.GetManager().GetToolchain(name)
 	if err != nil || tc == nil {
-		return "", ""
+		return config.ToolchainInfo{Available: false, Err: err}
 	}
-	return tc.TargetOS, tc.TargetTriple
+	return config.ToolchainInfo{
+		Available:      true,
+		TargetOS:       tc.TargetOS,
+		TargetTriple:   tc.TargetTriple,
+		HostCompatible: IsHostCompatibleToolchain(tc),
+	}
 }
 
 func ToolchainTargetDefaults(name string) map[string]any {
-	os, triple := toolchainTargetDefaults(name)
+	info := lookupToolchainInfo(name)
 	defaults := make(map[string]any, 2)
-	if os != "" {
-		defaults[api.TargetOSOptionName] = os
+	if info.TargetOS != "" {
+		defaults[api.TargetOSOptionName] = info.TargetOS
 	}
-	if triple != "" {
-		defaults[api.TargetTripleOptionName] = triple
+	if info.TargetTriple != "" {
+		defaults[api.TargetTripleOptionName] = info.TargetTriple
 	}
 	return defaults
-}
-
-func fillTargetDefaults(values map[string]any, os, triple string) {
-	for name, def := range map[string]string{
-		api.TargetOSOptionName:     os,
-		api.TargetTripleOptionName: triple,
-	} {
-		if def == "" {
-			continue
-		}
-		if value, ok := values[name]; ok && value != nil && value != "" {
-			continue
-		}
-		values[name] = def
-	}
 }
 
 func ProjectPlatform(ctx *RuntimeContext) (api.Platform, error) {
 	return evalEffectiveConfig(ctx, nil).ProjectPlatform()
 }
 
-func checkedPlatform(values map[string]any, owner string) (api.Platform, error) {
-	for _, name := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if value := values[name]; value != nil {
-			if _, ok := value.(string); !ok {
-				return api.Platform{}, fmt.Errorf("%s option %s must be a string", owner, name)
-			}
-		}
-	}
-	return platformFromValues(values), nil
-}
-
 func PackagePlatform(ctx *RuntimeContext, name string) (api.Platform, error) {
 	return evalEffectiveConfig(ctx, nil).PackagePlatform(name)
-}
-
-func hostPlatformValues() map[string]any {
-	return map[string]any{
-		api.TargetOSOptionName:     runtime.GOOS,
-		api.TargetTripleOptionName: "",
-	}
 }
 
 func HostPlatform() api.Platform {
@@ -124,36 +92,4 @@ func validateHostToolchain(pkgName, tcName string) error {
 			pkgName, tcName, tc.TargetOS, tc.TargetTriple)
 	}
 	return nil
-}
-
-func packagePlatformValues(ctx *RuntimeContext, name string, base map[string]any) map[string]any {
-	if isHostPackage(ctx, name) {
-		return hostPlatformValues()
-	}
-	values := map[string]any{api.TargetOSOptionName: "", api.TargetTripleOptionName: ""}
-	opts := ctx.allOptions[name]
-	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if value := base[key]; value != nil && value != "" {
-			values[key] = value
-		}
-		if opt := opts[key]; opt != nil && !opt.IsGlobal() {
-			if def := opt.Default(); def != nil && def != "" {
-				values[key] = def
-			}
-		}
-		if value := config.GetEntry(ctx.Config, name).Options[key]; value != nil && value != "" {
-			values[key] = value
-		}
-	}
-	defaultTC := ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	if tc, ok := base[api.ToolchainOptionName].(string); ok && tc != "" {
-		defaultTC = tc
-	}
-	packageTC := resolvePkgToolchain(ctx, name, defaultTC)
-	if ctx.chipProfile.Name != "" && chipTargetsApply(ctx.chipProfile, packageTC) {
-		fillTargetDefaults(values, ctx.chipProfile.TargetOS, ctx.chipProfile.TargetTriple)
-	}
-	targetOS, triple := toolchainTargetDefaults(packageTC)
-	fillTargetDefaults(values, targetOS, triple)
-	return values
 }

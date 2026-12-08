@@ -1,43 +1,15 @@
 package pipeline
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/resolver"
 )
-
-func TestApplyConfigurationOwnsSnapshots(t *testing.T) {
-	ctx := &RuntimeContext{}
-	cfg := Configuration{
-		AllOptions:          map[string]map[string]*api.Option{"app": {"opt": (&api.Option{}).SetType(api.OptionString)}},
-		DerivedOptions:      map[string]map[string]any{"app": {"derived": 1}},
-		GlobalMacroDefines:  []string{"A=1"},
-		BufferedGlobalFlags: map[string]*packageGlobalFlags{"app": {cFlags: []string{"-DX"}}},
-	}
-	ctx.applyConfiguration(cfg)
-	got := ctx.Configuration()
-	if got.AllOptions["app"]["opt"] == nil || got.GlobalMacroDefines[0] != "A=1" {
-		t.Fatalf("configuration = %+v", got)
-	}
-	// Mutating the accessor copy must not mutate the facade or its owned maps.
-	got.AllOptions["app"]["opt"] = nil
-	got.GlobalMacroDefines[0] = "B=2"
-	got.BufferedGlobalFlags["app"].cFlags[0] = "-DY"
-	if ctx.allOptions["app"]["opt"] == nil {
-		t.Fatal("accessor mutation changed AllOptions")
-	}
-	if ctx.globalMacroDefines[0] != "A=1" {
-		t.Fatal("accessor mutation changed GlobalMacroDefines")
-	}
-	if ctx.bufferedGlobalFlags["app"].cFlags[0] != "-DX" {
-		t.Fatal("accessor mutation changed BufferedGlobalFlags")
-	}
-}
 
 func TestRequireAppliesResolution(t *testing.T) {
 	root := t.TempDir()
@@ -67,70 +39,199 @@ func Main(p *api.Package) {}
 	}
 }
 
-// Configuration() is derived on read, so a field change is visible without any
-// snapshot refresh and the returned copy still cannot mutate the context.
-func TestConfigurationViewIsDerivedOnRead(t *testing.T) {
-	ctx := &RuntimeContext{}
-	ctx.chipProfile = api.ChipProfile{Name: "chip-a"}
-
-	if got := ctx.Configuration().ChipProfile.Name; got != "chip-a" {
-		t.Fatalf("Configuration() = %q, want the live field", got)
-	}
-	view := ctx.Configuration()
-	view.ChipProfile = api.ChipProfile{Name: "mutated"}
-	view.GlobalMacroDefines = append(view.GlobalMacroDefines, "B=2")
-	if got := ctx.Configuration().ChipProfile.Name; got != "chip-a" {
-		t.Fatal("mutating the view changed the context")
-	}
-	if len(ctx.globalMacroDefines) != 0 {
-		t.Fatal("mutating the view appended to the context")
-	}
-}
-
-func TestConfigureRollbackOnFailure(t *testing.T) {
+func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 	root := t.TempDir()
-	buildGo := `package main
+	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
 
-import "github.com/spock2300/vmake/pkg/api"
-
-func Main(p *api.Package) {
-	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.Option("option").SetType(api.OptionString).SetDefault("default")
-	})
-}
-`
-	if err := os.WriteFile(filepath.Join(root, "build.go"), []byte(buildGo), 0644); err != nil {
-		t.Fatal(err)
+	appDir := filepath.Join(root, "app")
+	featADir := filepath.Join(root, "feat_a")
+	featBDir := filepath.Join(root, "feat_b")
+	for _, d := range []string{appDir, featADir, featBDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	app := localNode("//app", "//feat_a", "//feat_b")
+	app.Source.Dir = appDir
+	featA := localNode("//feat_a")
+	featA.Source.Dir = featADir
+	featB := localNode("//feat_b")
+	featB.Source.Dir = featBDir
+
+	onConfigCalls := 0
+	seedCalls := 0
+	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		onConfigCalls++
+		ctx.Option("variant").SetType(api.OptionChoice).SetValues("a", "b").SetDefault("a")
+		ctx.KConfig("app").AddPreset("tiny").AddPreset("full").SetDefaultPreset("tiny").SetSeed(func() string {
+			seedCalls++
+			return "CONFIG_SEED=y\n"
+		})
+	})
+	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
+		if ctx.When("variant", "a") {
+			ctx.AddRequires("//feat_a")
+		}
+		if ctx.When("variant", "b") {
+			ctx.AddRequires("//feat_b")
+		}
+	})
+
+	g := r.Graph()
+	g.Packages["//app"] = app
+	g.Packages["//feat_a"] = featA
+	g.Packages["//feat_b"] = featB
+	g.Order = []string{"//feat_a", "//feat_b", "//app"}
+	g.Roots = []string{"//app"}
+
+	cfgA := emptyConfig()
+	config.SetEntry(cfgA, "//app", &config.EntryConfig{Options: map[string]any{"variant": "a"}, SelectedPreset: "tiny"})
+	cfgB := emptyConfig()
+	config.SetEntry(cfgB, "//app", &config.EntryConfig{Options: map[string]any{"variant": "b"}, SelectedPreset: "full"})
+
+	unitA := &config.ResolvedUnit{Name: "unit_a", Roots: []string{"//app"}, Install: true, Config: cfgA}
+	unitB := &config.ResolvedUnit{Name: "unit_b", Roots: []string{"//app"}, Install: true, Config: cfgB}
+	resolved := &config.ResolvedProjectConfig{
+		MultiUnit: true,
+		Leaf:      emptyConfig(),
+		Units:     []*config.ResolvedUnit{unitA, unitB},
+		UnitMap:   map[string]*config.ResolvedUnit{"unit_a": unitA, "unit_b": unitB},
+		UnitOrder: []string{"unit_a", "unit_b"},
+	}
+
 	ctx := &RuntimeContext{
-		WorkDir: root,
-		Config: &config.ConfigFile{
-			Global:  &config.GlobalConfig{Options: map[string]any{}},
-			Entries: map[string]*config.EntryConfig{},
-		},
+		WorkDir:        root,
+		Config:         emptyConfig(),
+		ResolvedConfig: resolved,
+		Resolver:       r,
+		DepGraph:       g,
 		Paths: &Paths{
 			ProjectDir: root,
 			DepsDir:    filepath.Join(root, ".vmake_deps"),
 			CacheDir:   filepath.Join(root, "cache"),
-			ReposDir:   filepath.Join(root, "repos"),
 		},
 	}
-	if err := Require(ctx); err != nil {
-		t.Fatal(err)
+
+	if err := CollectStaticConfig(ctx); err != nil {
+		t.Fatalf("CollectStaticConfig: %v", err)
 	}
-	beforeConfiguration := ctx.Configuration()
-	beforeConfig := ctx.Config.Clone()
-	ctx.OnOptionsCollected = func(c *RuntimeContext) error {
-		c.Config.Global.Options["injected"] = "value"
-		return errors.New("reject configuration")
+	ws := ctx.Workspace()
+	ws.Close()
+	if sess := ws.ConfigSession(); sess == nil || len(sess.Scopes()) != 2 {
+		t.Fatalf("ConfigSession scopes = %v, want 2", sess)
 	}
-	if err := Configure(ctx); err == nil {
-		t.Fatal("Configure succeeded despite the rejected callback")
+
+	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{
+		Overrides: []EphemeralOverride{{Unit: "unit_b", Pkg: "//app", Opt: "variant", Raw: "b"}},
+	})
+	if err != nil {
+		t.Fatalf("BuildMultiUnitPlan: %v", err)
 	}
-	if got := ctx.Configuration(); !reflect.DeepEqual(got, beforeConfiguration) {
-		t.Fatalf("failed Configure committed configuration: %+v", got)
+
+	if onConfigCalls != 1 {
+		t.Fatalf("OnConfig called %d times, want exactly 1 across workspace + multi-unit plan + overrides", onConfigCalls)
 	}
-	if !reflect.DeepEqual(ctx.Config, beforeConfig) {
-		t.Fatalf("failed Configure mutated Config: %+v", ctx.Config)
+	if seedCalls != 1 {
+		t.Fatalf("KConfig SetSeed called %d times, want 1 (ADR-0003)", seedCalls)
+	}
+	if !slices.Equal(app.Deps, []string{"//feat_a", "//feat_b"}) {
+		t.Fatalf("shared DepGraph app.Deps was mutated: %v", app.Deps)
+	}
+	if !plan.Units["unit_a"].Conf.needed["//feat_a"] || plan.Units["unit_a"].Conf.needed["//feat_b"] {
+		t.Fatalf("unit_a needed = %v, want //feat_a only", plan.Units["unit_a"].Conf.needed)
+	}
+	if !plan.Units["unit_b"].Conf.needed["//feat_b"] || plan.Units["unit_b"].Conf.needed["//feat_a"] {
+		t.Fatalf("unit_b needed = %v, want //feat_b only", plan.Units["unit_b"].Conf.needed)
+	}
+	if gotA := plan.Units["unit_a"].Ctx.kconfigPresetFor("//app"); gotA != "tiny" {
+		t.Fatalf("unit_a preset = %q, want tiny", gotA)
+	}
+	if gotB := plan.Units["unit_b"].Ctx.kconfigPresetFor("//app"); gotB != "full" {
+		t.Fatalf("unit_b preset = %q, want full", gotB)
+	}
+	if sharedPreset := ws.PkgKConfigs["//app"][0].SelectedPreset(); sharedPreset != "" {
+		t.Fatalf("shared KConfigEntry.SelectedPreset was mutated to %q, want empty", sharedPreset)
+	}
+}
+
+func TestFilteredActiveNeededPreservesChipPlatformInMultiChipWorkspace(t *testing.T) {
+	root := t.TempDir()
+	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
+
+	appDir := filepath.Join(root, "app")
+	chipADir := filepath.Join(root, "chip_a")
+	chipBDir := filepath.Join(root, "chip_b")
+	for _, d := range []string{appDir, chipADir, chipBDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app := localNode("//app", "//chip_a", "//chip_b")
+	app.Source.Dir = appDir
+	chipA := localNode("//chip_a")
+	chipA.Source.Dir = chipADir
+	chipB := localNode("//chip_b")
+	chipB.Source.Dir = chipBDir
+
+	chipA.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{
+			Name:               "chip_a",
+			PreferredToolchain: "host",
+			TargetOS:           "none",
+			TargetTriple:       "arm-none-eabi",
+		})
+	})
+	chipB.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{
+			Name:               "chip_b",
+			PreferredToolchain: "host",
+			TargetOS:           "none",
+			TargetTriple:       "riscv32-unknown-elf",
+		})
+	})
+	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("board").SetType(api.OptionChoice).SetValues("a", "b").SetDefault("a")
+	})
+	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
+		if ctx.When("board", "a") {
+			ctx.AddRequires("//chip_a")
+		}
+		if ctx.When("board", "b") {
+			ctx.AddRequires("//chip_b")
+		}
+	})
+
+	g := r.Graph()
+	g.Packages["//app"] = app
+	g.Packages["//chip_a"] = chipA
+	g.Packages["//chip_b"] = chipB
+	g.Order = []string{"//chip_a", "//chip_b", "//app"}
+	g.Roots = []string{"//app"}
+
+	ctx := &RuntimeContext{
+		WorkDir:  root,
+		Config:   emptyConfig(),
+		Resolver: r,
+		DepGraph: g,
+		Paths: &Paths{
+			ProjectDir: root,
+			DepsDir:    filepath.Join(root, ".vmake_deps"),
+			CacheDir:   filepath.Join(root, "cache"),
+		},
+	}
+	if err := ApplyConfigured(ctx); err != nil {
+		t.Fatalf("ApplyConfigured: %v", err)
+	}
+	if _, err := prepareBuildUnit(ctx, false); err != nil {
+		t.Fatalf("prepareBuildUnit: %v", err)
+	}
+	plat, err := PackagePlatform(ctx, "//app")
+	if err != nil {
+		t.Fatalf("PackagePlatform: %v", err)
+	}
+	if plat.OS != "none" || plat.Triple != "arm-none-eabi" {
+		t.Fatalf("PackagePlatform(//app) = %+v, want {OS:none Triple:arm-none-eabi}", plat)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,8 +39,8 @@ type depsWhyEnvelope struct {
 	Paths         [][]string            `json:"paths,omitempty"`
 	Steps         [][]pipeline.WhyStep  `json:"steps,omitempty"`
 	Reason        string                `json:"reason,omitempty"`
-	Issues        []pipeline.GraphIssue `json:"issues,omitempty"`
-	Units         []depsWhyUnit         `json:"units,omitempty"`
+	Issues        []pipeline.GraphIssue    `json:"issues,omitempty"`
+	Units         []pipeline.UnitWhyResult `json:"units,omitempty"`
 }
 
 type depsCheckEnvelope struct {
@@ -59,7 +60,7 @@ type depsCheckEnvelope struct {
 // is opened and returns the session with the function that restores them.
 // Callers restore before writing their output; project-root errors stay with
 // the caller, which owns their per-command reporting.
-func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, jsonOut, locked, offline bool) (*inspectionSession, func(), error) {
+func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, units []string, includeAll, includeTargets, includeGraph, jsonOut, locked, offline bool) (*inspectionSession, func(), error) {
 	restoreStdout := quietpkg.SilenceStdout()
 	restoreStderr := func() {}
 	if jsonOut {
@@ -68,9 +69,14 @@ func (app *cliApp) openDepsInspection(execution context.Context, root string, ov
 	policy := lockPolicyFor(true, locked, offline)
 	quiet := jsonOut || (!app.verbose && !app.veryVerbose)
 	session, err := app.openInspection(inspectionRequest{
-		project:   projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true},
-		quiet:     quiet,
-		execQuiet: quiet,
+		project:        projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true},
+		quiet:          quiet,
+		execQuiet:      quiet,
+		facts:          true,
+		units:          units,
+		includeAll:     includeAll,
+		includeTargets: includeTargets,
+		includeGraph:   includeGraph,
 	})
 	if err != nil {
 		restoreStdout()
@@ -84,17 +90,7 @@ func (app *cliApp) openDepsInspection(execution context.Context, root string, ov
 	return session, restore, nil
 }
 
-type depsInspection struct {
-	Ctx        *RuntimeContext
-	Inspection *pipeline.Inspection
-	Graph      *pipeline.UnifiedGraph
-	Multi      *pipeline.MultiUnitInspection
-}
-
-// runDepsInspection opens the shared preamble and hands the built graph to
-// render with the process streams restored. Multi-unit projects build one
-// inspection per selected unit; single-unit projects keep the shared graph.
-func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*depsInspection) error) error {
+func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*pipeline.ProjectInspection) error) error {
 	root, err := resolveProjectRoot()
 	if err != nil {
 		if errors.Is(err, errNotInProject) {
@@ -102,29 +98,13 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 		}
 		return err
 	}
-	session, restore, err := app.openDepsInspection(execution, root, overrides, jsonOut, locked, offline)
+	session, restore, err := app.openDepsInspection(execution, root, overrides, units, includeAll, true, true, jsonOut, locked, offline)
 	if err != nil {
 		return unwrapDepsOpenErr(err)
 	}
 	defer session.Close()
-	if session.ctx.ResolvedConfig != nil && session.ctx.ResolvedConfig.MultiUnit {
-		mu, muErr := pipeline.InspectMultiUnit(session.ctx, units, inspectOverridesToEphemeral(overrides), pipeline.InspectOptions{FilterDeps: true, Facts: true, IncludeAll: includeAll}, true)
-		restore()
-		if muErr != nil {
-			return muErr
-		}
-		return render(&depsInspection{Ctx: session.ctx, Inspection: session.inspection, Multi: mu})
-	}
-	if len(units) > 0 {
-		restore()
-		return &usageError{err: errors.New("--unit is only valid for multi-unit configurations")}
-	}
-	graph := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: includeAll, DeclareTargets: true})
 	restore()
-	if err := session.inspection.GraphError(); err != nil {
-		return err
-	}
-	return render(&depsInspection{Ctx: session.ctx, Inspection: session.inspection, Graph: graph})
+	return render(session.project)
 }
 
 func (app *cliApp) newDepsGraphCmd() *cobra.Command {
@@ -167,8 +147,8 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 			if err != nil {
 				return &usageError{err: err}
 			}
-			return app.runDepsInspection(cmd.Context(), overrides, units, includeAll, jsonOut, locked, offline, func(view *depsInspection) error {
-				facts, err := depsGraphFacts(view)
+			return app.runDepsInspection(cmd.Context(), overrides, units, includeAll, jsonOut, locked, offline, func(proj *pipeline.ProjectInspection) error {
+				facts, err := proj.GraphFacts()
 				if err != nil {
 					return err
 				}
@@ -183,16 +163,12 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 						TargetEdges:   nonNilTargetEdges(facts.TargetEdges),
 						Issues:        facts.Issues,
 					}
-					if view.Multi != nil {
-						env.Units = multiUnitNames(view.Multi)
+					if proj.MultiUnit {
+						env.Units = proj.UnitNames()
 					}
 					return writeDepsJSON(cmd.OutOrStdout(), env)
 				}
-				if view.Multi != nil {
-					warnMultiUnitTargetDeclareIssues(cmd.ErrOrStderr(), view.Multi)
-				} else {
-					warnTargetDeclareIssues(cmd.ErrOrStderr(), facts)
-				}
+				warnProjectTargetDeclareIssues(cmd.ErrOrStderr(), proj)
 				renderDepsGraph(cmd.OutOrStdout(), facts, targetLevel, format)
 				return nil
 			})
@@ -246,47 +222,72 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 				return &usageError{err: queryErr}
 			}
 			if unitQuery != "" {
-				if len(units) > 0 && !containsString(units, unitQuery) {
+				if len(units) > 0 && !slices.Contains(units, unitQuery) {
 					return &usageError{err: fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))}
 				}
 				units = []string{unitQuery}
 			}
-			return app.runDepsInspection(cmd.Context(), overrides, units, false, jsonOut, locked, offline, func(view *depsInspection) error {
-				if view.Multi != nil {
-					results, err := multiUnitWhy(view.Multi, query, allPaths)
-					if err != nil {
-						return err
-					}
-					return renderMultiUnitWhy(cmd.OutOrStdout(), cmd.ErrOrStderr(), jsonOut, view.Multi, results, query)
+			return app.runDepsInspection(cmd.Context(), overrides, units, false, jsonOut, locked, offline, func(proj *pipeline.ProjectInspection) error {
+				res, err := proj.WhyQuery(query, allPaths)
+				if err != nil {
+					return err
 				}
-				res := pipeline.WhyQuery(view.Ctx, view.Graph, query, allPaths)
-				facts := view.Inspection.GraphFacts()
 				if jsonOut {
-					if err := writeDepsJSON(cmd.OutOrStdout(), &depsWhyEnvelope{
+					env := &depsWhyEnvelope{
 						SchemaVersion: 1,
 						Command:       "deps why",
-						Query:         res.Query,
-						Kind:          res.Kind,
-						Exists:        res.Exists,
-						Needed:        res.Needed,
-						IsRoot:        res.IsRoot,
-						Paths:         res.Paths,
-						Steps:         res.Steps,
-						Reason:        res.Reason,
-						Issues:        facts.Issues,
-					}); err != nil {
+						Query:         res.Merged.Query,
+						Kind:          res.Merged.Kind,
+						Exists:        res.Merged.Exists,
+						Needed:        res.Merged.Needed,
+						IsRoot:        res.Merged.IsRoot,
+						Paths:         res.Merged.Paths,
+						Steps:         res.Merged.Steps,
+						Reason:        res.Merged.Reason,
+						Issues:        res.Issues,
+					}
+					if res.MultiUnit {
+						env.Units = res.Units
+					}
+					if err := writeDepsJSON(cmd.OutOrStdout(), env); err != nil {
 						return err
 					}
-					if !res.Exists {
-						return errors.New(res.Reason)
+					if !res.Merged.Exists {
+						return errors.New(res.Merged.Reason)
 					}
 					return nil
 				}
-				warnTargetDeclareIssues(cmd.ErrOrStderr(), facts)
-				if !res.Exists {
-					return errors.New(res.Reason)
+				warnProjectTargetDeclareIssues(cmd.ErrOrStderr(), proj)
+				if !res.MultiUnit {
+					if !res.Merged.Exists {
+						return errors.New(res.Merged.Reason)
+					}
+					renderDepsWhy(cmd.OutOrStdout(), &res.Merged)
+					return nil
 				}
-				renderDepsWhy(cmd.OutOrStdout(), res)
+				var chosen []int
+				for i := range res.Units {
+					if res.Units[i].Needed || res.Units[i].IsRoot {
+						chosen = append(chosen, i)
+					}
+				}
+				if len(chosen) == 0 {
+					for i := range res.Units {
+						if res.Units[i].Exists {
+							chosen = append(chosen, i)
+							break
+						}
+					}
+				}
+				if len(chosen) == 0 {
+					return errors.New(res.Merged.Reason)
+				}
+				for i, idx := range chosen {
+					if i > 0 {
+						fmt.Fprintln(cmd.OutOrStdout())
+					}
+					renderDepsWhy(cmd.OutOrStdout(), &res.Units[idx].WhyResult)
+				}
 				return nil
 			})
 		},
@@ -337,7 +338,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				return errNotInProject
 			}
 
-			session, restore, err := app.openDepsInspection(cmd.Context(), root, overrides, jsonOut, locked, offline)
+			session, restore, err := app.openDepsInspection(cmd.Context(), root, overrides, nil, false, true, true, jsonOut, locked, offline)
 			if err != nil {
 				var overrideErr *optionOverrideError
 				if errors.As(err, &overrideErr) {
@@ -349,7 +350,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				})
 			}
 			defer session.Close()
-			report, err := pipeline.CheckProjectDeps(session.ctx, session.inspection)
+			report, err := pipeline.CheckProjectDeps(session.ctx, session.project)
 			restore()
 			if err != nil {
 				issue := pipeline.IssueFor(err)
@@ -372,21 +373,32 @@ func unwrapDepsOpenErr(err error) error {
 	if errors.As(err, &overrideErr) {
 		return &usageError{err: overrideErr.err}
 	}
+	if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
+		return &usageError{err: err}
+	}
 	return err
 }
 
-// warnTargetDeclareIssues reports declaration failures for the active package
-// set. --all declares every resolved package, and a package outside the active
-// roots is allowed to reject the current configuration.
-func warnTargetDeclareIssues(w io.Writer, facts pipeline.GraphFacts) {
+func warnTargetDeclareIssues(w io.Writer, unit string, facts pipeline.GraphFacts) {
 	for _, iss := range facts.Issues {
-		if iss.Kind != "target-declare" {
+		if iss.Kind != "target-declare" || !facts.Needed.Has(iss.Package) {
 			continue
 		}
-		if !facts.Needed.Has(iss.Package) {
-			continue
+		if unit != "" {
+			fmt.Fprintf(w, "Warning: unit %s: %s\n", unit, iss.Message)
+		} else {
+			fmt.Fprintf(w, "Warning: %s\n", iss.Message)
 		}
-		fmt.Fprintf(w, "Warning: %s\n", iss.Message)
+	}
+}
+
+func warnProjectTargetDeclareIssues(w io.Writer, proj *pipeline.ProjectInspection) {
+	for _, u := range proj.Units {
+		unit := ""
+		if proj.MultiUnit {
+			unit = u.Name
+		}
+		warnTargetDeclareIssues(w, unit, u.Inspection.GraphFacts())
 	}
 }
 
@@ -551,7 +563,8 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 		sort.Strings(refs)
 		return refs, cobra.ShellCompDirectiveNoFileComp
 	}
-	session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, true, false, true)
+	wantTargets := strings.Contains(toComplete, ":")
+	session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, nil, true, wantTargets, wantTargets, true, false, true)
 	if err != nil {
 		sort.Strings(refs)
 		return refs, cobra.ShellCompDirectiveNoFileComp
@@ -565,10 +578,9 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 			add(id)
 		}
 	}
-	if strings.Contains(toComplete, ":") {
-		g := attachInspectionGraphOptions(session.ctx, session.inspection, pipeline.GraphOptions{IncludeAll: true, DeclareTargets: true})
-		if g != nil {
-			for _, target := range g.Facts().Targets {
+	if wantTargets {
+		if facts, err := session.project.GraphFacts(); err == nil {
+			for _, target := range facts.Targets {
 				add(target)
 			}
 		}

@@ -28,13 +28,18 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 		})
 	})
 
-	ctx := BindSetPackage(NewBuildContext("demo", nil), p)
-	BindBuildContextRuntime(ctx, BindRuntimeConfig{
-		Dirs: PkgDirs{SourceDir: srcDir, BuildDir: buildDir},
+	res, err := BindEvalBuild(BindBuildInput{
+		Package: p,
+		Name:    "demo",
+		WorkDir: srcDir,
+		Runtime: BindRuntimeConfig{
+			Dirs: PkgDirs{SourceDir: srcDir, BuildDir: buildDir},
+		},
 	})
-	BindBuildContextBeginDeclare(ctx)
-	BindPackageExecBuildFuncs(p, srcDir, func(fn BuildFunc) { fn(ctx) })
-	BindBuildContextEndDeclare(ctx)
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	ctx := res.Ctx
 
 	if genCalls != 0 {
 		t.Fatalf("OnBuild executed %d generator callbacks during declaration, want 0", genCalls)
@@ -102,16 +107,24 @@ func TestWriteBuildFileRejectsEscapingPath(t *testing.T) {
 }
 
 func TestMultipleOnBuildCallbacksKeepEveryGenerator(t *testing.T) {
-	ctx := NewBuildContext("pkg", nil)
-	BindBuildContextRuntime(ctx, BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}})
-
-	BindBuildContextBeginDeclare(ctx)
-	ctx.WriteBuildFile("first.txt", "one")
-	BindBuildContextEndDeclare(ctx)
-	BindBuildContextBeginDeclare(ctx)
-	ctx.WriteBuildFile("second.txt", "two")
-	ctx.SetProvidedLinkerScript("pkg.ld")
-	BindBuildContextEndDeclare(ctx)
+	p := NewPackage().SetName("pkg")
+	p.OnBuild(func(ctx *BuildContext) {
+		ctx.WriteBuildFile("first.txt", "one")
+	})
+	p.OnBuild(func(ctx *BuildContext) {
+		ctx.WriteBuildFile("second.txt", "two")
+		ctx.SetProvidedLinkerScript("pkg.ld")
+	})
+	res, err := BindEvalBuild(BindBuildInput{
+		Package: p,
+		Name:    "pkg",
+		WorkDir: t.TempDir(),
+		Runtime: BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}},
+	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	ctx := res.Ctx
 
 	files := ctx.hostGeneratedFiles()
 	if len(files) != 2 {

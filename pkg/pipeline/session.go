@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"runtime"
@@ -13,7 +12,6 @@ import (
 )
 
 type packageBinding struct {
-	signature string
 	values    map[string]any
 	toolchain *toolchain.Toolchain
 }
@@ -38,61 +36,19 @@ func (s *declareStage) packageBindingValues(name string, base map[string]any) (m
 	if baseTC == "" {
 		baseTC = s.rc.cfg.TcName
 	}
-	tcName := resolvePkgToolchain(&ctx, name, baseTC)
+	var needed NeededSet
+	if s.source != nil && s.source.conf != nil {
+		needed = s.source.conf.needed
+	}
+	tcName := evalEffectiveConfig(&ctx, needed).PackageToolchainWithDefault(name, baseTC)
 	values[api.ToolchainOptionName] = tcName
 	return values, nil
 }
 
-func (s *declareStage) packageBindingSignature(name string, values map[string]any, tc *toolchain.Toolchain) (string, error) {
-	flags, _ := packageGlobalFlagsFor(s.rc, s.rc.ctx.DepGraph.Packages[name])
-	encoded, err := json.Marshal(struct {
-		Values    map[string]any
-		Toolchain *toolchain.Toolchain
-		Flags     [4][]string
-	}{values, tc, flags})
-	if err != nil {
-		return "", fmt.Errorf("package %s configuration: %w", name, err)
-	}
-	return string(encoded), nil
-}
-
-func (s *declareStage) matchingPackageBinding(name string, values map[string]any) (*packageBinding, error) {
-	bound := s.bindings[name]
-	if bound == nil {
-		return nil, nil
-	}
-	tcName, _ := values[api.ToolchainOptionName].(string)
-	incompatible := func() error {
-		return fmt.Errorf("package %s was already bound to an incompatible build configuration (toolchain %s requested as %s)", name, bound.toolchain.Name, tcName)
-	}
-	if bound.values[api.ToolchainOptionName] != tcName {
-		return nil, incompatible()
-	}
-	tc := s.rc.cfg.Tc
-	if tcName != s.rc.cfg.TcName {
-		var err error
-		tc, err = toolchain.GetManager().GetToolchain(tcName)
-		if err != nil {
-			return nil, err
-		}
-	}
-	signature, err := s.packageBindingSignature(name, values, tc)
-	if err != nil {
-		return nil, err
-	}
-	if bound.signature != signature {
-		return nil, incompatible()
-	}
-	return bound, nil
-}
-
 func (s *declareStage) bindPackage(name string) (*packageBinding, error) {
-	values, err := s.packageBindingValues(name, s.scopeValues)
+	values, err := s.packageBindingValues(name, nil)
 	if err != nil {
 		return nil, err
-	}
-	if bound, err := s.matchingPackageBinding(name, values); bound != nil || err != nil {
-		return bound, err
 	}
 	tcName, _ := values[api.ToolchainOptionName].(string)
 	isHost := isHostPackage(s.rc.ctx, name)
@@ -108,12 +64,8 @@ func (s *declareStage) bindPackage(name string) (*packageBinding, error) {
 			return nil, err
 		}
 	}
-	signature, err := s.packageBindingSignature(name, values, tc)
-	if err != nil {
-		return nil, err
-	}
 	copyTC := *tc
-	bound := &packageBinding{signature: signature, values: maps.Clone(values), toolchain: &copyTC}
+	bound := &packageBinding{values: maps.Clone(values), toolchain: &copyTC}
 	s.bindings[name] = bound
 	platform := platformFromValues(values)
 	var tools *build.ResolvedTools

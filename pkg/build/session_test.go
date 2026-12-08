@@ -27,7 +27,7 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 			library := makeTargetWithDeps("library").SetKind(api.TargetStatic).AddFiles("lib.c")
 			app := makeTargetWithDeps("app", "//p:library").SetKind(api.TargetBinary).AddFiles("main.c")
 			native := nativeTestScheduler(t, dir, library)
-			alternate := *native.toolchain
+			alternate := *native.defaultProfile.toolchain
 			if !sameName {
 				alternate.Name += "-alternate"
 			}
@@ -42,8 +42,8 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			dirs := map[string]*api.PkgDirs{"//p": {SourceDir: dir}, "//q": {SourceDir: dir}}
-			env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": native.toolchain, "//q": &alternate}, NewSession(nil), dir)
-			job := testBuildJob(graph, native.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
+			env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": native.defaultProfile.toolchain, "//q": &alternate}, NewSession(nil), dir)
+			job := testBuildJob(graph, native.defaultProfile.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 			scheduler, err := job.Run()
 			if err != nil {
 				t.Fatal(err)
@@ -62,7 +62,7 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 					t.Fatalf("cross-toolchain status for %s = %+v", fullName, statuses)
 				}
 			}
-			output := resolveWorkPath(dir, PlacementFor(graph.Nodes["//q:app"].Target, scheduler.pkgs[graph.Nodes["//q:app"].PkgName], scheduler.targetOS(graph.Nodes["//q:app"].PkgName)).OutputPath)
+			output := resolveWorkPath(dir, PlacementFor(graph.Nodes["//q:app"].Target, scheduler.pkgInfo(graph.Nodes["//q:app"].PkgName), scheduler.targetOS(graph.Nodes["//q:app"].PkgName)).OutputPath)
 			result, err := exec.Command(output).CombinedOutput()
 			if err != nil || strings.TrimSpace(string(result)) != "42" {
 				t.Fatalf("package compiler result %q: %v", result, err)

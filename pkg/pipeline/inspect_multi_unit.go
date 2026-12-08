@@ -1,7 +1,10 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
+	"maps"
+	"path/filepath"
 	"sort"
 
 	"github.com/spock2300/vmake/pkg/config"
@@ -18,48 +21,310 @@ type UnitInspection struct {
 	GraphErr   error
 }
 
-type MultiUnitInspection struct {
-	RootCtx   *RuntimeContext
-	Resolved  *config.ResolvedProjectConfig
-	MultiUnit bool
-	Units     []*UnitInspection
-	UnitMap   map[string]*UnitInspection
+type ProjectInspectOptions struct {
+	Units          []string
+	Overrides      []EphemeralOverride
+	Inspect        InspectOptions
+	IncludeTargets bool
+	IncludeGraph   bool
 }
 
-func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []EphemeralOverride, opts InspectOptions, includeTargets bool) (*MultiUnitInspection, error) {
+type ProjectInspection struct {
+	RootCtx                *RuntimeContext
+	Resolved               *config.ResolvedProjectConfig
+	MultiUnit              bool
+	Root                   string
+	ConfigFile             string
+	ConfigSHA256           string
+	Overrides              map[string]any
+	Containers             []ContainerFacts
+	CompileDatabase        string
+	CompileDatabasePresent bool
+	BuildReport            string
+	BuildReportPresent     bool
+	TestReport             string
+	TestReportPresent      bool
+	InstallPrefix          string
+	InstallManifest        string
+	Units                  []*UnitInspection
+	UnitMap                map[string]*UnitInspection
+
+	plan       *MultiUnitPlan
+	declarator *unitDeclarator
+}
+
+func (p *ProjectInspection) Single() *UnitInspection {
+	if p == nil || len(p.Units) == 0 {
+		return nil
+	}
+	return p.Units[0]
+}
+
+func (p *ProjectInspection) UnitNames() []string {
+	if p == nil {
+		return nil
+	}
+	names := make([]string, 0, len(p.Units))
+	for _, u := range p.Units {
+		names = append(names, u.Name)
+	}
+	return names
+}
+
+func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
+	if p == nil || len(p.Units) == 0 {
+		return GraphFacts{}, nil
+	}
+	if !p.MultiUnit {
+		u := p.Units[0]
+		if u.GraphErr != nil {
+			return GraphFacts{}, u.GraphErr
+		}
+		return u.Inspection.GraphFacts(), nil
+	}
+	facts := GraphFacts{Needed: NeededSet{}}
+	for _, u := range p.Units {
+		if u.GraphErr != nil {
+			return facts, u.GraphErr
+		}
+		if u.Graph == nil {
+			continue
+		}
+		f := u.Graph.Facts()
+		prefix := "@" + u.Name + ":"
+		for _, n := range f.Roots {
+			facts.Roots = append(facts.Roots, prefix+n)
+		}
+		for _, n := range f.Packages {
+			facts.Packages = append(facts.Packages, prefix+n)
+			if f.Needed[n] {
+				facts.Needed[prefix+n] = true
+			}
+		}
+		for _, e := range f.PackageEdges {
+			facts.PackageEdges = append(facts.PackageEdges, PackageEdge{
+				From: prefix + e.From, To: prefix + e.To, Kinds: e.Kinds, Via: e.Via,
+			})
+		}
+		for _, n := range f.Targets {
+			facts.Targets = append(facts.Targets, prefix+n)
+		}
+		for _, e := range f.TargetEdges {
+			facts.TargetEdges = append(facts.TargetEdges, TargetEdge{From: prefix + e.From, To: prefix + e.To})
+		}
+		for _, iss := range f.Issues {
+			if iss.Package != "" {
+				iss.Package = prefix + iss.Package
+			}
+			if iss.Target != "" {
+				iss.Target = prefix + iss.Target
+			}
+			facts.Issues = append(facts.Issues, iss)
+		}
+	}
+	sort.Strings(facts.Roots)
+	sort.Strings(facts.Packages)
+	sort.Strings(facts.Targets)
+	sort.Slice(facts.PackageEdges, func(i, j int) bool {
+		if facts.PackageEdges[i].From != facts.PackageEdges[j].From {
+			return facts.PackageEdges[i].From < facts.PackageEdges[j].From
+		}
+		return facts.PackageEdges[i].To < facts.PackageEdges[j].To
+	})
+	sort.Slice(facts.TargetEdges, func(i, j int) bool {
+		if facts.TargetEdges[i].From != facts.TargetEdges[j].From {
+			return facts.TargetEdges[i].From < facts.TargetEdges[j].From
+		}
+		return facts.TargetEdges[i].To < facts.TargetEdges[j].To
+	})
+	sort.SliceStable(facts.Issues, func(i, j int) bool {
+		return facts.Issues[i].Message < facts.Issues[j].Message
+	})
+	return facts, nil
+}
+
+type UnitWhyResult struct {
+	Name string `json:"name"`
+	WhyResult
+}
+
+type ProjectWhyResult struct {
+	MultiUnit bool
+	Merged    WhyResult
+	Issues    []GraphIssue
+	Units     []UnitWhyResult
+}
+
+func (p *ProjectInspection) WhyQuery(query string, allPaths bool) (*ProjectWhyResult, error) {
+	if p == nil || len(p.Units) == 0 {
+		return nil, fmt.Errorf("no build units inspected")
+	}
+	if !p.MultiUnit {
+		u := p.Units[0]
+		if u.GraphErr != nil {
+			return nil, u.GraphErr
+		}
+		res := WhyQuery(u.Ctx, u.Graph, query, allPaths)
+		return &ProjectWhyResult{
+			MultiUnit: false,
+			Merged:    *res,
+			Issues:    u.Inspection.GraphFacts().Issues,
+		}, nil
+	}
+	out := &ProjectWhyResult{
+		MultiUnit: true,
+		Merged:    WhyResult{Query: query},
+		Units:     make([]UnitWhyResult, 0, len(p.Units)),
+	}
+	for _, u := range p.Units {
+		if u.GraphErr != nil {
+			return nil, u.GraphErr
+		}
+		res := WhyQuery(u.Ctx, u.Graph, query, allPaths)
+		prefixed := prefixWhyResult(*res, u.Name)
+		out.Units = append(out.Units, UnitWhyResult{Name: u.Name, WhyResult: prefixed})
+		out.Issues = append(out.Issues, u.Inspection.GraphFacts().Issues...)
+		out.Merged.Exists = out.Merged.Exists || prefixed.Exists
+		out.Merged.Needed = out.Merged.Needed || prefixed.Needed
+		out.Merged.IsRoot = out.Merged.IsRoot || prefixed.IsRoot
+		out.Merged.Paths = append(out.Merged.Paths, prefixed.Paths...)
+		out.Merged.Steps = append(out.Merged.Steps, prefixed.Steps...)
+		if out.Merged.Kind == "" {
+			out.Merged.Kind = prefixed.Kind
+		}
+	}
+	if !out.Merged.Exists {
+		out.Merged.Reason = fmt.Sprintf("%s was not found in any active build unit", query)
+	}
+	return out, nil
+}
+
+func prefixWhyResult(res WhyResult, unit string) WhyResult {
+	prefix := "@" + unit + ":"
+	res.Query = prefix + res.Query
+	paths := make([][]string, len(res.Paths))
+	for i, path := range res.Paths {
+		paths[i] = make([]string, len(path))
+		for j, node := range path {
+			paths[i][j] = prefix + node
+		}
+	}
+	res.Paths = paths
+	steps := make([][]WhyStep, len(res.Steps))
+	for i, step := range res.Steps {
+		steps[i] = make([]WhyStep, len(step))
+		for j, s := range step {
+			steps[i][j] = WhyStep{From: prefix + s.From, To: prefix + s.To, Via: s.Via}
+		}
+	}
+	res.Steps = steps
+	return res
+}
+
+func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectInspection, error) {
+	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
+		return nil, fmt.Errorf("project dependency graph is not initialized")
+	}
+	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
+	if !isMulti {
+		if len(opts.Units) > 0 {
+			return nil, ErrUnitFilterSingleUnit
+		}
+		insp, err := InspectWithOptions(ctx, opts.Inspect)
+		if err != nil {
+			return nil, err
+		}
+		var g *UnifiedGraph
+		var gErr error
+		if opts.IncludeGraph {
+			g, gErr = BuildUnifiedGraph(ctx, insp, GraphOptions{
+				IncludeAll:     opts.Inspect.IncludeAll,
+				DeclareTargets: opts.IncludeTargets,
+			})
+			insp.AttachGraph(ctx, g, gErr)
+		}
+		ui := &UnitInspection{
+			Name:       config.DefaultUnitName,
+			Install:    true,
+			Roots:      insp.GraphRoots(),
+			Ctx:        ctx,
+			Inspection: insp,
+			Graph:      g,
+			GraphErr:   gErr,
+		}
+		return &ProjectInspection{
+			RootCtx:                ctx,
+			Resolved:               ctx.ResolvedConfig,
+			MultiUnit:              false,
+			Root:                   insp.Root,
+			ConfigFile:             insp.ConfigFile,
+			ConfigSHA256:           insp.ConfigSHA256,
+			Overrides:              maps.Clone(insp.Overrides),
+			Containers:             insp.Containers(),
+			CompileDatabase:        insp.CompileDatabase,
+			CompileDatabasePresent: insp.CompileDatabasePresent,
+			BuildReport:            insp.BuildReport,
+			BuildReportPresent:     insp.BuildReportPresent,
+			TestReport:             insp.TestReport,
+			TestReportPresent:      insp.TestReportPresent,
+			InstallPrefix:          insp.InstallPrefix,
+			InstallManifest:        insp.InstallManifest,
+			Units:                  []*UnitInspection{ui},
+			UnitMap:                map[string]*UnitInspection{config.DefaultUnitName: ui},
+		}, nil
+	}
+
 	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{
-		Units:     unitsFilter,
-		Overrides: overrides,
+		Units:     opts.Units,
+		Overrides: opts.Overrides,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	if len(unitsFilter) > 0 {
-		closure, err := plan.computeUnitClosure(unitsFilter)
-		if err != nil {
-			return nil, err
+	unitInsps := make(map[string]*Inspection, len(plan.Units))
+	inspectUnit := func(u *BuildUnitState) (*Inspection, error) {
+		if existing := unitInsps[u.Name]; existing != nil {
+			return existing, nil
 		}
-		plan.Active = closure
+		uInsp, err := InspectWithOptions(u.Ctx, opts.Inspect)
+		if err != nil {
+			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
+		}
+		unitInsps[u.Name] = uInsp
+		return uInsp, nil
 	}
 
 	unitDeps := make(map[string][]string, len(plan.Active))
-	var declCache *unitDeclCache
-	if includeTargets {
-		cache, err := plan.declareAllUnits(plan.Active, false)
-		if err != nil {
-			return nil, err
+	var decl *unitDeclarator
+	if opts.IncludeTargets || len(opts.Units) > 0 {
+		decl = plan.newDeclarator(declaratorOptions{
+			includeAll:       opts.Inspect.IncludeAll,
+			collectAllErrors: true,
+			inspectUnit:      inspectUnit,
+		})
+		if len(opts.Units) > 0 {
+			closure, err := decl.computeClosure(opts.Units)
+			if err != nil {
+				return nil, err
+			}
+			plan.Active = closure
+		} else {
+			if err := decl.declareUnits(plan.Active); err != nil {
+				return nil, err
+			}
 		}
-		declCache = cache
 		for _, uName := range plan.Active {
-			decl := cache.units[uName]
-			if decl == nil {
+			d := decl.units[uName]
+			if d == nil {
 				continue
 			}
-			if len(decl.errs) > 0 {
-				return nil, decl.errs[0]
+			for _, decErr := range d.errs {
+				if errors.Is(decErr, errCircularUnitDependency) {
+					return nil, decErr
+				}
 			}
-			unitDeps[uName] = decl.depUnits
+			unitDeps[uName] = d.depUnits
 		}
 	}
 
@@ -69,31 +334,58 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 	}
 	plan.Active = ordered
 
-	res := &MultiUnitInspection{
-		RootCtx:   ctx,
-		Resolved:  plan.Resolved,
-		MultiUnit: plan.MultiUnit,
-		Units:     make([]*UnitInspection, 0, len(plan.Active)),
-		UnitMap:   make(map[string]*UnitInspection, len(plan.Active)),
+	root := ctx.WorkDir
+	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
+		root = ctx.Paths.ProjectDir
+	}
+	installPrefix := filepath.Join(root, "install")
+	compileDB := filepath.Join(root, "build", "compile_commands.json")
+
+	unionNeeded := make(NeededSet)
+	res := &ProjectInspection{
+		RootCtx:                ctx,
+		Resolved:               plan.Resolved,
+		MultiUnit:              true,
+		Root:                   root,
+		ConfigFile:             configFileFor(root, ctx.ConfigPath),
+		ConfigSHA256:           ctx.ConfigDigest,
+		Overrides:              maps.Clone(opts.Inspect.Overrides),
+		CompileDatabase:        compileDB,
+		CompileDatabasePresent: pathExists(compileDB),
+		BuildReport:            opts.Inspect.BuildReport,
+		BuildReportPresent:     pathExists(opts.Inspect.BuildReport),
+		TestReport:             opts.Inspect.TestReport,
+		TestReportPresent:      pathExists(opts.Inspect.TestReport),
+		InstallPrefix:          installPrefix,
+		InstallManifest:        filepath.Join(installPrefix, "manifest.json"),
+		Units:                  make([]*UnitInspection, 0, len(plan.Active)),
+		UnitMap:                make(map[string]*UnitInspection, len(plan.Active)),
+		plan:                   plan,
+		declarator:             decl,
 	}
 
 	for _, uName := range plan.Active {
 		u := plan.Units[uName]
-		uInsp, err := InspectWithOptions(u.Ctx, opts)
+		uInsp, err := inspectUnit(u)
 		if err != nil {
-			return nil, fmt.Errorf("unit %q: %w", uName, err)
+			return nil, err
 		}
-		graphOpts := GraphOptions{
-			IncludeAll:     opts.IncludeAll,
-			DeclareTargets: includeTargets,
+		for pkg := range u.Conf.needed {
+			unionNeeded[pkg] = true
 		}
-		if declCache != nil {
-			graphOpts.crossUnitOutputResolver = declCache.crossUnitOutputResolverFor(u, nil)
-			graphOpts.crossUnitMetaResolver = declCache.crossUnitMetaResolverFor(u, nil)
+		var uGraph *UnifiedGraph
+		var uGraphErr error
+		if opts.IncludeGraph {
+			graphOpts := GraphOptions{
+				IncludeAll:     opts.Inspect.IncludeAll,
+				DeclareTargets: opts.IncludeTargets,
+			}
+			if decl != nil && opts.IncludeTargets {
+				graphOpts.predeclared = decl.units[uName]
+			}
+			uGraph, uGraphErr = BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
+			uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
 		}
-		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
-		uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
-
 		deps := append([]string(nil), unitDeps[uName]...)
 		sort.Strings(deps)
 		ui := &UnitInspection{
@@ -110,5 +402,6 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 		res.UnitMap[uName] = ui
 	}
 
+	res.Containers = collectContainerFacts(ctx, unionNeeded)
 	return res, nil
 }

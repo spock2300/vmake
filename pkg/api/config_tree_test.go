@@ -19,7 +19,7 @@ func TestKConfigTreeBuildAndBind(t *testing.T) {
 		OnRender(func(values map[string]string) RenderResult { return RenderResult{Text: "CONFIG_NET=y\n"} }).
 		OnLoad(func(text string) LoadResult { return LoadResult{Values: map[string]string{"NET": "y"}} })
 
-	b := BindKConfigTree(entry)
+	b := BindKConfigHooks(entry)
 	if b.Tree != tree || b.Eval == nil || b.Render == nil || b.Load == nil {
 		t.Fatalf("binding did not expose tree and callbacks: %+v", b)
 	}
@@ -56,8 +56,8 @@ func TestKConfigNodeChildrenReturnsCopy(t *testing.T) {
 	}
 }
 
-func TestBindKConfigTreeNilEntry(t *testing.T) {
-	if b := BindKConfigTree(nil); b.Tree != nil || b.Eval != nil {
+func TestBindKConfigHooksNilEntry(t *testing.T) {
+	if b := BindKConfigHooks(nil); b.Tree != nil || b.Eval != nil {
 		t.Fatalf("nil entry binding = %+v", b)
 	}
 }

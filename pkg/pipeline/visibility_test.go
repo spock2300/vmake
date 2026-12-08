@@ -52,7 +52,7 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 			}
 			ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
 			_, _, globalHash := aggregateGlobalFlags(ctx, map[string]bool{"//app": true})
-			if err := runConfigPhase(ctx); err != nil {
+			if err := Configure(ctx); err != nil {
 				t.Fatal(err)
 			}
 			if packageVisibilityHidden(ctx, "//app") != test.value {
@@ -61,9 +61,14 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 			if packageVisibilityHidden(ctx, "//dependency") {
 				t.Error("application policy changed dependency visibility")
 			}
-			for name, flags := range ctx.bufferedGlobalFlags {
-				if !reflect.DeepEqual(flags, &packageGlobalFlags{}) {
-					t.Errorf("%s leaked visibility into global flags: %+v", name, flags)
+			for name, flags := range ctx.Workspace().ConfigGlobalFlags {
+				if !reflect.DeepEqual(flags, api.BindGlobalFlags{}) {
+					t.Errorf("%s leaked visibility into static global flags: %+v", name, flags)
+				}
+			}
+			for name, flags := range ctx.applyGlobalFlags {
+				if !reflect.DeepEqual(flags, api.BindGlobalFlags{}) {
+					t.Errorf("%s leaked visibility into apply global flags: %+v", name, flags)
 				}
 			}
 			if _, _, got := aggregateGlobalFlags(ctx, map[string]bool{"//app": true}); got != globalHash {
@@ -196,7 +201,7 @@ func TestPackageVisibilityBuildAndInspectKeys(t *testing.T) {
 		Paths: &Paths{DepsDir: filepath.Join(root, "deps"), CacheDir: filepath.Join(root, "cache")},
 	}
 	s := newBuildPhaseState(ctx, BuildOptions{})
-	s.cfg = makeBuildConfig(ctx, tc, "host")
+	s.cfg = makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, "host")
 	s.needed = map[string]bool{"//app": true, "//dependency": true}
 	s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 	s.computeDirsAndOptions(t)

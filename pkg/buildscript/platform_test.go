@@ -30,8 +30,8 @@ func Main(p *api.Package) { p.SetName(hostName()) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if api.BindPackageName(pkg) != "host" {
-		t.Fatalf("loaded name = %s", api.BindPackageName(pkg))
+	if api.BindPackageInfo(pkg).Name != "host" {
+		t.Fatalf("loaded name = %s", api.BindPackageInfo(pkg).Name)
 	}
 	files, err := ListGoFiles(dir)
 	if err != nil {

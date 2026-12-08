@@ -765,7 +765,7 @@ func TestWarnTargetDeclareIssuesFollowsActiveSet(t *testing.T) {
 		},
 	}
 	var buf bytes.Buffer
-	warnTargetDeclareIssues(&buf, facts)
+	warnTargetDeclareIssues(&buf, "", facts)
 	got := buf.String()
 	if !strings.Contains(got, "boom-needed") {
 		t.Fatalf("needed package failure not reported: %q", got)

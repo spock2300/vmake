@@ -59,15 +59,16 @@ type PackageFacts struct {
 
 // TargetFacts is one declared target plus the values the graph computes.
 type TargetFacts struct {
-	Target       *api.Target
-	Output       string
-	OutputPath   string
-	InstallPath  string
-	InstallPaths []string
-	Deps         []string
-	CFlags       []string
-	CxxFlags     []string
-	LdFlags      []string
+	Target            *api.Target
+	Output            string
+	OutputPath        string
+	VersionScriptPath string
+	InstallPath       string
+	InstallPaths      []string
+	Deps              []string
+	CFlags            []string
+	CxxFlags          []string
+	LdFlags           []string
 }
 
 func (in *Inspection) Facts(name string) (PackageFacts, bool) {
@@ -258,6 +259,11 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 			InstallPath:  installPathOf(placement),
 			InstallPaths: installPathsOf(placement),
 		}
+		if vs := target.VersionScript(); vs != "" {
+			if !strings.HasPrefix(filepath.ToSlash(vs), api.BindBuildDirToken()) || pkgInfo.BuildDir != "" || pkgInfo.BuildKey != "" {
+				facts.VersionScriptPath = pkgInfo.ResolvePath(vs)
+			}
+		}
 		if target.Kind() != api.TargetVoid {
 			facts.Output = api.TargetFilename(target.Kind(), target.Name(), targetOS)
 		}
@@ -288,12 +294,13 @@ func targetDepsOf(ctx *RuntimeContext, fromPkg string, target *api.Target, node 
 	for i, dep := range rawDeps {
 		deps[i] = canonicalDepRef(ctx, fromPkg, dep)
 	}
-	if !target.UsesRequires() || node == nil || len(node.Deps) == 0 {
+	pkgDeps := ctx.packageDeps(fromPkg)
+	if !target.UsesRequires() || node == nil || len(pkgDeps) == 0 {
 		return deps
 	}
-	seen := make(map[string]bool, len(node.Deps)+len(deps))
-	out := make([]string, 0, len(node.Deps)+len(deps))
-	for _, depPkg := range node.Deps {
+	seen := make(map[string]bool, len(pkgDeps)+len(deps))
+	out := make([]string, 0, len(pkgDeps)+len(deps))
+	for _, depPkg := range pkgDeps {
 		item := depPkg + ":*"
 		if !seen[item] {
 			seen[item] = true

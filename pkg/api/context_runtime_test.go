@@ -39,9 +39,9 @@ func newTestRuntimeFixture(t *testing.T) (*Package, BindRuntimeConfig, string, s
 	pkg := NewPackage().
 		SetName("demo").
 		SetScriptDir(recipeDir)
-	BindScriptModules(pkg, map[string]BindScriptModule{
+	_ = BindInitScriptPackage(pkg, "", "", "", map[string]BindScriptModule{
 		"example.com/sdk": {ContainerID: "official/sdk", Dir: filepath.Join(tmp, "sdk")},
-	})
+	}, nil)
 	cfg := BindRuntimeConfig{
 		Dirs:        PkgDirs{SourceDir: recipeDir, BuildDir: buildDir, InstallDir: installDir},
 		SrcCodeDir:  srcDir,
@@ -73,8 +73,8 @@ func TestPackageAndConfigContextRecipeDir(t *testing.T) {
 
 func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 	pkg, cfg, recipeDir, srcDir, buildDir, installDir := newTestRuntimeFixture(t)
-	ctx := BindSetPackage(NewBuildContext("demo", nil), pkg)
-	BindBuildContextRuntime(ctx, cfg)
+	ctx := NewBuildContext("demo", nil).setPackage(pkg)
+	testBindBuildRuntime(ctx, cfg)
 
 	if got := ctx.RecipeDir(); got != recipeDir {
 		t.Errorf("RecipeDir() = %q, want %q", got, recipeDir)
@@ -166,8 +166,8 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 
 	// SourceDir falls back to RecipeDir when SrcDir is not set.
 	inPlacePkg := NewPackage().SetName("inplace").SetScriptDir(recipeDir)
-	inPlaceCtx := BindSetPackage(NewBuildContext("inplace", nil), inPlacePkg)
-	BindBuildContextRuntime(inPlaceCtx, BindRuntimeConfig{Dirs: PkgDirs{SourceDir: recipeDir}})
+	inPlaceCtx := NewBuildContext("inplace", nil).setPackage(inPlacePkg)
+	testBindBuildRuntime(inPlaceCtx, BindRuntimeConfig{Dirs: PkgDirs{SourceDir: recipeDir}})
 	if got := inPlaceCtx.SourceDir(); got != recipeDir {
 		t.Errorf("in-place SourceDir() = %q, want %q", got, recipeDir)
 	}
@@ -175,8 +175,8 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 
 func TestInstallContextRuntimeMethods(t *testing.T) {
 	pkg, cfg, recipeDir, srcDir, buildDir, installDir := newTestRuntimeFixture(t)
-	ctx := BindSetInstallPackage(NewInstallContext("demo", nil), pkg)
-	BindInstallContextRuntime(ctx, cfg)
+	ctx := NewInstallContext("demo", nil).setPackage(pkg)
+	testBindInstallRuntime(ctx, cfg)
 
 	if got := ctx.RecipeDir(); got != recipeDir {
 		t.Errorf("RecipeDir() = %q, want %q", got, recipeDir)
@@ -209,8 +209,8 @@ func TestInstallContextRuntimeMethods(t *testing.T) {
 
 func TestCleanContextRuntimeMethods(t *testing.T) {
 	pkg, cfg, recipeDir, srcDir, buildDir, installDir := newTestRuntimeFixture(t)
-	ctx := BindSetCleanPackage(NewCleanContext("demo", nil), pkg)
-	BindCleanContextRuntime(ctx, cfg)
+	ctx := NewCleanContext("demo", nil).setPackage(pkg)
+	testBindCleanRuntime(ctx, cfg)
 
 	if got := ctx.RecipeDir(); got != recipeDir {
 		t.Errorf("RecipeDir() = %q, want %q", got, recipeDir)
@@ -243,8 +243,8 @@ func TestCleanContextRuntimeMethods(t *testing.T) {
 
 func TestDepConfigContextRuntimeMethods(t *testing.T) {
 	pkg, cfg, recipeDir, srcDir, _, _ := newTestRuntimeFixture(t)
-	ctx := BindSetDepConfigPackage(NewDepConfigContext("demo", recipeDir, nil, nil), pkg)
-	BindDepConfigContextRuntime(ctx, cfg)
+	ctx := NewDepConfigContext("demo", recipeDir, nil, nil).setPackage(pkg)
+	testBindDepConfigRuntime(ctx, cfg)
 
 	if got := ctx.RecipeDir(); got != recipeDir {
 		t.Errorf("RecipeDir() = %q, want %q", got, recipeDir)

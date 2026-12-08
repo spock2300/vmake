@@ -247,7 +247,7 @@ func nativeMemberFixture(t *testing.T, member string, setGit bool) (*buildPhaseS
 	s.ctx.DepGraph.Roots = []string{"//app"}
 	s.ctx.DepGraph.Packages["//app"].Deps = []string{name}
 	s.needed = map[string]bool{"//app": true, name: true}
-	s.cfg = makeBuildConfig(s.ctx, host, "host")
+	s.cfg = makeBuildConfig(evalEffectiveConfig(s.ctx, nil), host, "host")
 	aggregateGlobalFlags(s.ctx, s.needed)
 	s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 	s.computeDirsAndOptions(t)

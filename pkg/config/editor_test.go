@@ -10,7 +10,7 @@ func mkOpt(name string, t api.OptionType, def any) *api.Option {
 	return (&api.Option{}).SetType(t).SetDefault(def)
 }
 
-func TestHeadlessEditorSparseCommitAndChipCascade(t *testing.T) {
+func TestHeadlessSessionSparseCommitAndChipCascade(t *testing.T) {
 	globalOpts := map[string]*api.Option{
 		api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a", "chip-b"),
 		api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a", "tc-b"),
@@ -31,37 +31,39 @@ func TestHeadlessEditorSparseCommitAndChipCascade(t *testing.T) {
 		"chip-b": {Name: "chip-b", PreferredToolchain: "tc-b", TargetOS: "none", TargetTriple: "triple-b"},
 	}
 
-	e := NewEditor(EditorInput{
+	base := newConfigFile()
+	base.SetOption("app", "demo", "music")
+	base.Description = "init"
+
+	s := NewSingleSession(SingleSessionInput{
 		Options:        pkgOpts,
-		Values:         map[string]map[string]any{"app": {"demo": "music"}},
+		BaseLeaf:       base,
 		DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
 		GlobalOptions:  globalOpts,
-		GlobalValues:   map[string]any{},
 		ChipProfiles:   profiles,
 		Description:    "init",
 	})
+	u := s.Active()
 
-	if e.HasChanges() {
-		t.Fatal("initial editor should not report changes")
+	if s.HasChanges() {
+		t.Fatal("initial session should not report changes")
 	}
-	if got := e.Get("", api.ToolchainOptionName); got != "tc-a" {
+	if got := u.Get("", api.ToolchainOptionName); got != "tc-a" {
 		t.Fatalf("derived toolchain = %v, want tc-a", got)
 	}
-	if got := e.Get("board", "graphics"); got != true {
+	if got := u.Get("board", "graphics"); got != true {
 		t.Fatalf("derived board/graphics = %v, want true", got)
 	}
 
-	e.Set("", api.ChipOptionName, "chip-b")
-	if got := e.Get("", api.ToolchainOptionName); got != "tc-b" {
+	u.Set("", api.ChipOptionName, "chip-b")
+	if got := u.Get("", api.ToolchainOptionName); got != "tc-b" {
 		t.Fatalf("cascaded toolchain = %v, want tc-b", got)
 	}
-	if !e.IsDerivedGlobal(api.ToolchainOptionName) {
+	if !u.IsDerivedGlobal(api.ToolchainOptionName) {
 		t.Fatal("cascaded toolchain should remain derived")
 	}
 
-	base := newConfigFile()
-	base.SetOption("app", "demo", "music")
-	committed, err := e.Commit(base, nil)
+	committed, err := s.Commit(nil)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -125,40 +127,41 @@ func TestApplyDerivedOptionsPreservesOrigBaselineAcrossCascadeAndRevert(t *testi
 		"firmware": {"graphics_accel": mkOpt("graphics_accel", api.OptionBool, true)},
 		"board":    {"gpu": mkOpt("gpu", api.OptionBool, false)},
 	}
-	e := NewEditor(EditorInput{
+	s := NewSingleSession(SingleSessionInput{
 		Options:        pkgOpts,
 		Values:         map[string]map[string]any{},
 		DerivedOptions: map[string]map[string]any{"board": {"gpu": true}},
 	})
-	if e.HasChanges() || e.IsModified("board", "gpu") || !e.HasDerivedDefault("board", "gpu") {
+	u := s.Active()
+	if s.HasChanges() || u.IsModified("board", "gpu") || !u.HasDerivedDefault("board", "gpu") {
 		t.Fatal("initial derived option should not be modified")
 	}
 
-	e.Set("firmware", "graphics_accel", false)
-	e.ApplyDerivedOptions(nil)
-	if got := e.Get("board", "gpu"); got != false {
+	u.Set("firmware", "graphics_accel", false)
+	u.ApplyDerivedOptions(nil)
+	if got := u.Get("board", "gpu"); got != false {
 		t.Fatalf("cascaded board/gpu = %v, want false", got)
 	}
-	if e.IsModified("board", "gpu") {
+	if u.IsModified("board", "gpu") {
 		t.Fatal("cascaded non-explicit board/gpu must not be marked modified")
 	}
 
-	e.Set("board", "gpu", true)
-	if !e.IsModified("board", "gpu") || !e.IsExplicit("board", "gpu") {
+	u.Set("board", "gpu", true)
+	if !u.IsModified("board", "gpu") || !u.IsExplicit("board", "gpu") {
 		t.Fatal("manual edit on board/gpu after cascade must be explicit and modified")
 	}
 
-	e.Reset("firmware", "graphics_accel")
-	e.ApplyDerivedOptions(map[string]map[string]any{"board": {"gpu": true}})
-	if got := e.Orig("board", "gpu"); got != true {
+	u.Reset("firmware", "graphics_accel")
+	u.ApplyDerivedOptions(map[string]map[string]any{"board": {"gpu": true}})
+	if got := u.Orig("board", "gpu"); got != true {
 		t.Fatalf("Orig(board/gpu) corrupted to %v, want true", got)
 	}
-	if !e.IsModified("board", "gpu") {
+	if !u.IsModified("board", "gpu") {
 		t.Fatal("explicit board/gpu override should still report modified until reset")
 	}
 
-	e.Reset("board", "gpu")
-	if e.IsModified("board", "gpu") || e.HasChanges() || !e.HasDerivedDefault("board", "gpu") {
-		t.Fatalf("after resetting board/gpu, editor should be clean and derived again (modified=%v changes=%v)", e.IsModified("board", "gpu"), e.HasChanges())
+	u.Reset("board", "gpu")
+	if u.IsModified("board", "gpu") || s.HasChanges() || !u.HasDerivedDefault("board", "gpu") {
+		t.Fatalf("after resetting board/gpu, session should be clean and derived again (modified=%v changes=%v)", u.IsModified("board", "gpu"), s.HasChanges())
 	}
 }

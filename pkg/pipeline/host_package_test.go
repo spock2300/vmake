@@ -32,6 +32,7 @@ func newHostPackageContext(t *testing.T, pkgName string, setup func(*api.ConfigC
 		DepGraph:      r.Graph(),
 		allOptions:    map[string]map[string]*api.Option{pkgName: cfgCtx.GetOptions()},
 		globalOptions: map[string]*api.Option{},
+		pkgHostFlags:  map[string]bool{pkgName: true},
 		Paths:         &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 	}
 	return ctx, node
@@ -56,8 +57,8 @@ func TestHostPackagePlatformAndToolchainIsolation(t *testing.T) {
 		TargetTriple:       "arm-none-eabi",
 	}
 
-	if got := resolvePkgToolchain(ctx, "//tool", crossTC); got != "host" {
-		t.Fatalf("resolvePkgToolchain = %q, want host", got)
+	if got := evalEffectiveConfig(ctx, nil).PackageToolchain("//tool"); got != "host" {
+		t.Fatalf("PackageToolchain = %q, want host", got)
 	}
 	platform, err := PackagePlatform(ctx, "//tool")
 	if err != nil {
@@ -78,8 +79,8 @@ func TestHostPackagePlatformAndToolchainIsolation(t *testing.T) {
 	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil {
 		t.Fatalf("ValidateConfigValues host-compatible override: %v", err)
 	}
-	if got := resolvePkgToolchain(ctx, "//tool", crossTC); got != hostCompatTC {
-		t.Fatalf("resolvePkgToolchain override = %q, want %q", got, hostCompatTC)
+	if got := evalEffectiveConfig(ctx, nil).PackageToolchain("//tool"); got != hostCompatTC {
+		t.Fatalf("PackageToolchain override = %q, want %q", got, hostCompatTC)
 	}
 
 	// Foreign target_os toolchain is rejected.
@@ -158,12 +159,12 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 		"board_rev":                "revB",
 		"secret_global":            "s2",
 	}
-	ctx.bufferedGlobalFlags = map[string]*packageGlobalFlags{
+	ctx.Workspace().ConfigGlobalFlags = map[string]api.BindGlobalFlags{
 		"//app": {
-			cFlags:   []string{"-mcpu=cortex-m7"},
-			cxxFlags: []string{"-mcpu=cortex-m7"},
-			ldFlags:  []string{"-Tstm32.ld"},
-			links:    []string{"nosys"},
+			CFlags:   []string{"-mcpu=cortex-m7"},
+			CxxFlags: []string{"-mcpu=cortex-m7"},
+			LdFlags:  []string{"-Tstm32.ld"},
+			Links:    []string{"nosys"},
 		},
 	}
 	if err := updateGlobalMacroDefines(ctx); err != nil {
@@ -171,10 +172,10 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 	}
 
 	// Host package should see NO global options (neither export-define nor non-export-define).
-	if vis := visibleGlobalOptionsFor(node, ctx.allOptions["//tool"], ctx.globalOptions); len(vis) != 0 {
+	if vis := visibleGlobalOptionsFor(ctx, node, ctx.allOptions["//tool"], ctx.globalOptions); len(vis) != 0 {
 		t.Fatalf("visibleGlobalOptionsFor(host) = %v, want empty", vis)
 	}
-	if vis := visibleGlobalValuesFor(node, ctx.allOptions["//tool"], ctx.globalOptions, ProjectGlobalValues(ctx)); len(vis) != 0 {
+	if vis := visibleGlobalValuesFor(ctx, node, ctx.allOptions["//tool"], ctx.globalOptions, ProjectGlobalValues(ctx)); len(vis) != 0 {
 		t.Fatalf("visibleGlobalValuesFor(host) = %v, want empty", vis)
 	}
 

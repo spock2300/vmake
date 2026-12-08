@@ -345,3 +345,54 @@ func TestLoadPackageSource(t *testing.T) {
 		t.Fatalf("remote sub = %+v, err=%v", remoteSub, err)
 	}
 }
+
+func TestManifestValidateScriptExports(t *testing.T) {
+	dir := t.TempDir()
+	okDir := filepath.Join(dir, "lib", "ok")
+	testOnlyDir := filepath.Join(dir, "lib", "onlytest")
+	filePath := filepath.Join(dir, "lib", "notadir")
+	if err := os.MkdirAll(okDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(testOnlyDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(okDir, "helper.go"), []byte("package ok\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(testOnlyDir, "helper_test.go"), []byte("package onlytest\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filePath, []byte("plain"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := &Manifest{
+		Script: &ScriptSection{
+			Module:  "acme/sdk",
+			Root:    "lib",
+			Exports: []string{"ok", "missing", "notadir", "onlytest"},
+		},
+	}
+	issues := m.ValidateScriptExports(dir)
+	if len(issues) != 3 {
+		t.Fatalf("issues = %+v, want 3 (missing, notadir, onlytest)", issues)
+	}
+	for _, iss := range issues {
+		if iss.Category != "scriptExports" {
+			t.Errorf("issue category = %q, want scriptExports: %+v", iss.Category, iss)
+		}
+	}
+
+	escape := &Manifest{
+		Script: &ScriptSection{
+			Module:  "acme/sdk",
+			Root:    "../outside",
+			Exports: []string{"."},
+		},
+	}
+	escIssues := escape.ValidateScriptExports(dir)
+	if len(escIssues) != 1 || escIssues[0].Category != "manifest" {
+		t.Fatalf("escape issues = %+v, want single manifest issue", escIssues)
+	}
+}

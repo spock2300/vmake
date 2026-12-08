@@ -49,7 +49,6 @@ type declareStage struct {
 	bindings          map[string]*packageBinding
 	declarations      map[string]uint8
 	declarationPath   []string
-	scopeValues       map[string]any
 	allTargets        map[string]map[string]*api.Target
 	pkgMetaMap        map[string]build.PkgBuildMeta
 	buildCtxs         map[string]*api.BuildContext

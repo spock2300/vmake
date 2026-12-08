@@ -6,32 +6,11 @@ import (
 	"github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func snapshotEagerDeps(graph *resolver.Graph) map[string][]string {
-	eagerDeps := make(map[string][]string, len(graph.Packages))
-	for name, node := range graph.Packages {
-		if node != nil {
-			eagerDeps[name] = slices.Clone(node.Deps)
-		}
-	}
-	return eagerDeps
-}
-
-func restoreEagerDeps(graph *resolver.Graph, r *resolver.Resolver, eagerDeps map[string][]string) {
-	for name, deps := range eagerDeps {
-		if node := graph.Packages[name]; node != nil {
-			node.Deps = slices.Clone(deps)
-		}
-	}
-	_ = r.UpdateOrder()
-}
-
-func evalPreviewOnce(base *RuntimeContext, eagerDeps map[string][]string, draft *config.ConfigFile) (_ config.Preview, ok bool) {
+func evalPreviewEffectiveConfig(base *RuntimeContext, draft *config.ConfigFile) (_ *config.EffectiveConfig, ok bool) {
 	var recErr error
 	defer func() {
-		restoreEagerDeps(base.DepGraph, base.Resolver, eagerDeps)
 		if recErr != nil {
 			ok = false
 		}
@@ -41,8 +20,10 @@ func evalPreviewOnce(base *RuntimeContext, eagerDeps map[string][]string, draft 
 	restoreScope := quiet.ProbeScope(true, true)
 	defer restoreScope()
 
-	restoreEagerDeps(base.DepGraph, base.Resolver, eagerDeps)
 	work := *base
+	work.activeDeps = nil
+	work.activeOrder = nil
+	work.depsFiltered = false
 	if draft != nil {
 		work.Config = draft.Clone()
 	} else if base.Config != nil {
@@ -52,21 +33,53 @@ func evalPreviewOnce(base *RuntimeContext, eagerDeps map[string][]string, draft 
 	}
 
 	rootOverrides := configRootOverrides(&work)
-	ec, err := evalTopologicalConfig(&work, rootOverrides, false)
+	ec, _, _, err := evalTopologicalConfigPure(&work, rootOverrides, false)
+	if err != nil || ec == nil {
+		return nil, false
+	}
+	return ec, true
+}
+
+func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (_ config.Preview, ok bool) {
+	var recErr error
+	defer func() {
+		if recErr != nil {
+			ok = false
+		}
+	}()
+	defer scriptcall.Recover(&recErr)
+
+	restoreScope := quiet.ProbeScope(true, true)
+	defer restoreScope()
+
+	work := *base
+	work.activeDeps = nil
+	work.activeOrder = nil
+	work.depsFiltered = false
+	if draft != nil {
+		work.Config = draft.Clone()
+	} else if base.Config != nil {
+		work.Config = base.Config.Clone()
+	} else {
+		work.Config = &config.ConfigFile{}
+	}
+
+	rootOverrides := configRootOverrides(&work)
+	ec, activeDeps, _, err := evalTopologicalConfigPure(&work, rootOverrides, false)
 	if err != nil {
 		return config.Preview{}, false
 	}
-	needed, err := computeNeededGraph(work.DepGraph, rootOverrides)
+	needed, err := computeNeededForDeps(work.DepGraph, activeDeps, rootOverrides)
 	if err != nil {
 		return config.Preview{}, false
 	}
 
-	activeDeps := make(map[string][]string, len(work.DepGraph.Packages))
+	visDeps := make(map[string][]string, len(work.DepGraph.Packages))
 	for name, node := range work.DepGraph.Packages {
 		if node == nil || checkPackageVisibility(&work, "@local", name) != nil {
 			continue
 		}
-		activeDeps[name] = filterVisibleDeps(&work, node.Deps)
+		visDeps[name] = filterVisibleDeps(&work, depsForNode(work.DepGraph, activeDeps, name))
 	}
 	activePackages := make(map[string]bool, len(needed.Set))
 	for name, active := range needed.Set {
@@ -79,16 +92,17 @@ func evalPreviewOnce(base *RuntimeContext, eagerDeps map[string][]string, draft 
 
 	var activeChip config.ActiveChipState
 	if len(needed.Roots) > 0 {
-		activeChip = activeChipStateForNeeded(&work, needed.Set)
+		activeChip = ec.ActiveChipState()
 	}
 
 	return config.Preview{
 		Roots:          slices.Clone(needed.Roots),
 		ActivePackages: activePackages,
-		ActiveDeps:     activeDeps,
+		ActiveDeps:     visDeps,
 		DerivedOptions: derivedOpts,
 		DerivedOwners:  derivedOwners,
 		ActiveChip:     activeChip,
+		Toolchain:      ec.Toolchain,
 	}, true
 }
 
@@ -97,9 +111,7 @@ func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Pr
 		return nil
 	}
 	base := *ctx
-	eagerDeps := snapshotEagerDeps(base.DepGraph)
-
 	return func(draft *config.ConfigFile) (config.Preview, bool) {
-		return evalPreviewOnce(&base, eagerDeps, draft)
+		return evalPreviewOnce(&base, draft)
 	}
 }

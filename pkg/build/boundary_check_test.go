@@ -79,11 +79,11 @@ func makeTestSchedulerForRoot(
 			},
 		}
 	}
-	return newScheduler(schedulerConfig{
+	return makeTestScheduler(testSchedulerSpec{
 		Graph:      graph,
 		Toolchain:  tc,
 		Platform:   api.Platform{OS: runtime.GOOS},
-		Layouts:    layouts,
+		Packages:   testPackageSpecsFromLayouts(layouts),
 		Tools:      tools,
 		RootDir:    root,
 		NumWorkers: 2,
@@ -283,13 +283,13 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s1 := newScheduler(schedulerConfig{
+	s1 := makeTestScheduler(testSchedulerSpec{
 		Graph:     g1,
 		Toolchain: tc,
 		Platform:  api.Platform{OS: runtime.GOOS},
-		Layouts: map[string]*PackageLayout{
-			"//dep":       {BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "dep"), BuildDir: filepath.Join(root, "dep", "build")}},
-			"//app_empty": {BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "app_empty"), BuildDir: filepath.Join(root, "app_empty", "build")}},
+		Packages: map[string]PackageSpec{
+			"//dep":       {Layout: &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "dep"), BuildDir: filepath.Join(root, "dep", "build")}}},
+			"//app_empty": {Layout: &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "app_empty"), BuildDir: filepath.Join(root, "app_empty", "build")}}},
 		},
 		Tools:      tools,
 		RootDir:    root,
@@ -308,16 +308,18 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2 := newScheduler(schedulerConfig{
+	s2 := makeTestScheduler(testSchedulerSpec{
 		Graph:     g2,
 		Toolchain: tc,
 		Platform:  api.Platform{OS: runtime.GOOS},
-		Layouts: map[string]*PackageLayout{
-			"app_ws": {BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "app_ws"), BuildDir: filepath.Join(root, "app_ws", "build")}},
-		},
-		WorkspaceDirs: map[string]string{
-			"app_ws": filepath.Join(root, "app_ws"),
-			"secret": filepath.Join(root, "sdk", "internal", "secret"),
+		Packages: map[string]PackageSpec{
+			"app_ws": {
+				Layout:       &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "app_ws"), BuildDir: filepath.Join(root, "app_ws", "build")}},
+				WorkspaceDir: filepath.Join(root, "app_ws"),
+			},
+			"secret": {
+				WorkspaceDir: filepath.Join(root, "sdk", "internal", "secret"),
+			},
 		},
 		Tools:      tools,
 		RootDir:    root,
@@ -417,7 +419,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			violations := CheckExistingBuildBoundaries(graph, nil, nil, pkgDirs, root)
+			violations := CheckExistingBuildBoundaries(graph, testPackageSpecsFromDirs(pkgDirs), root)
 			matched := false
 			for _, v := range violations {
 				if strings.Contains(v.Message, tc.wantSub) {
@@ -552,7 +554,7 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coldViolations := CheckExistingBuildBoundaries(coldGraph, nil, nil, pkgDirs, root)
+	coldViolations := CheckExistingBuildBoundaries(coldGraph, testPackageSpecsFromDirs(pkgDirs), root)
 	foundCold := false
 	for _, v := range coldViolations {
 		if strings.Contains(v.Message, "transitive header inclusion") && strings.Contains(v.Message, `"//leaf"`) {
@@ -730,7 +732,7 @@ func TestColdStaticScanCatchesUndeclaredAndPrivateRelativeIncludes(t *testing.T)
 		t.Fatal(err)
 	}
 
-	violations := CheckExistingBuildBoundaries(graph, nil, nil, pkgDirs, root)
+	violations := CheckExistingBuildBoundaries(graph, testPackageSpecsFromDirs(pkgDirs), root)
 	var sawUndecl, sawPriv bool
 	for _, v := range violations {
 		if v.Package == "//app_undecl" && strings.Contains(v.Message, "undeclared header dependency") {

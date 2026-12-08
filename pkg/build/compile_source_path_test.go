@@ -99,10 +99,10 @@ func TestExternalCompileSourceDepfile(t *testing.T) {
 	}
 	dirs := api.PkgDirs{SourceDir: work, BuildDir: filepath.Join(work, "build")}
 	tc := &toolchain.Toolchain{Name: "test", Tools: toolchain.Tools{CC: tool, AR: ar}}
-	s := newScheduler(schedulerConfig{
+	s := makeTestScheduler(testSchedulerSpec{
 		Graph: graph, Toolchain: tc, Tools: &ResolvedTools{CC: tool, AR: ar, env: tc.CommandEnv()},
-		Layouts: map[string]*PackageLayout{"p": {Dirs: dirs, BuildKey: "fixture", Ready: true}},
-		RootDir: work,
+		Packages: map[string]PackageSpec{"p": {Layout: &PackageLayout{Dirs: dirs, BuildKey: "fixture", Ready: true}}},
+		RootDir:  work,
 	})
 	build := func(wantCompiles int) {
 		t.Helper()

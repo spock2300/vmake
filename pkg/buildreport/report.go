@@ -293,7 +293,8 @@ func (r *Report) Partial(ctx *pipeline.RuntimeContext, result *pipeline.BuildRes
 	}
 	r.setCompileDatabase()
 	for name, buildContext := range result.BuildCtxs {
-		r.Packages[name] = maps.Clone(api.BindCfgVals(&buildContext.ConfigAccessor))
+		_, vals := api.BindBuildContextConfig(buildContext)
+		r.Packages[name] = maps.Clone(vals)
 	}
 	r.Summary = NewSummary(result, 0)
 	r.Summary.TargetsFailed = failedTargetCount(err)
@@ -380,7 +381,8 @@ func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildRe
 		for _, u := range result.Units {
 			uPkgs := make(map[string]map[string]any, len(u.BuildCtxs))
 			for name, bc := range u.BuildCtxs {
-				uPkgs[name] = maps.Clone(api.BindCfgVals(&bc.ConfigAccessor))
+				_, vals := api.BindBuildContextConfig(bc)
+				uPkgs[name] = maps.Clone(vals)
 			}
 			r.Units = append(r.Units, UnitReport{
 				Name:         u.Name,
@@ -398,7 +400,8 @@ func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildRe
 		}
 	} else {
 		for name, buildContext := range result.BuildCtxs {
-			r.Packages[name] = maps.Clone(api.BindCfgVals(&buildContext.ConfigAccessor))
+			_, vals := api.BindBuildContextConfig(buildContext)
+			r.Packages[name] = maps.Clone(vals)
 		}
 	}
 

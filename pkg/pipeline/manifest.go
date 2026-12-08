@@ -638,20 +638,6 @@ func detectLocalManagedGit(projectDir, name, sourceDir, scriptPath string) ([]st
 	if pkg == nil {
 		return nil, false, fmt.Errorf("load build.go: empty package")
 	}
-	if fn := api.BindPackageGetPackageFunc(pkg); fn != nil {
-		var panicErr error
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					panicErr = fmt.Errorf("OnPackage panic: %v", r)
-				}
-			}()
-			fn(pkg)
-		}()
-		if panicErr != nil && len(pkg.GitURLs()) == 0 {
-			return nil, false, panicErr
-		}
-	}
 	return pkg.GitURLs(), pkg.Submodules(), nil
 }
 

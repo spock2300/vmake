@@ -108,7 +108,7 @@ func TestCMakeDirectoriesAndConfiguration(t *testing.T) {
 				wantInstall = dirs.InstallDir
 			}
 			p := NewBuildContext("demo", nil)
-			BindBuildContextRuntime(p, BindRuntimeConfig{
+			testBindBuildRuntime(p, BindRuntimeConfig{
 				Dirs:      dirs,
 				Toolchain: &toolchain.Toolchain{},
 			})
@@ -186,7 +186,7 @@ func assertCMakePhases(t *testing.T, p *BuildContext, config string) {
 
 func TestCMakeRejectsConflictingManagedArguments(t *testing.T) {
 	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{Toolchain: &toolchain.Toolchain{}})
+	testBindBuildRuntime(p, BindRuntimeConfig{Toolchain: &toolchain.Toolchain{}})
 	for _, test := range []struct {
 		args []string
 		want string
@@ -331,7 +331,7 @@ func TestCMakeConfigureLanguageAwareCompilerInjection(t *testing.T) {
 				}
 			}
 			p := NewBuildContext("demo", nil)
-			BindBuildContextRuntime(p, BindRuntimeConfig{
+			testBindBuildRuntime(p, BindRuntimeConfig{
 				Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
 				Platform:  Platform{OS: "linux", Triple: "arm-none-eabi"},
 				Toolchain: toolchainStub(t),
@@ -383,7 +383,7 @@ func TestCMakeConfigureCOnlyOmitsUnusedCompilerWarning(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := NewBuildContext("demo", nil)
-			BindBuildContextRuntime(p, BindRuntimeConfig{
+			testBindBuildRuntime(p, BindRuntimeConfig{
 				Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
 				Toolchain: tc,
 			})
@@ -426,7 +426,7 @@ func TestCMakeConfigureCXXOnlyOmitsUnusedCompilerWarningAndBuilds(t *testing.T) 
 		t.Fatal(err)
 	}
 	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindRuntimeConfig{
 		Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
 		Toolchain: tc,
 	})
@@ -467,7 +467,7 @@ func TestCMakeCapturedStagesCreateMissingBuildDirectory(t *testing.T) {
 	}
 	p := fakeCMakePackage(t, fakeDir)
 	buildDir := filepath.Join(p.BuildDir(), "not", "yet", "created")
-	BindBuildContextDirs(p, PkgDirs{SourceDir: p.SourceDir(), BuildDir: buildDir}, "")
+	testBindBuildDirs(p, PkgDirs{SourceDir: p.SourceDir(), BuildDir: buildDir}, "")
 	vlog.SetLevel(vlog.Quiet)
 	defer vlog.SetLevel(vlog.Normal)
 	var scriptErr *BuildScriptError
@@ -500,7 +500,7 @@ func TestCMakeBuildAndInstallOverrides(t *testing.T) {
 		}
 	}
 	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindRuntimeConfig{
 		Dirs:   PkgDirs{BuildDir: t.TempDir()},
 		Budget: &buildruntime.Budget{Jobs: 4},
 	})
@@ -539,7 +539,7 @@ func TestCMakeBuildAndInstallOverrides(t *testing.T) {
 
 func TestCMakeBuildRejectsPresetsThatOverrideManagedDirectory(t *testing.T) {
 	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}})
+	testBindBuildRuntime(p, BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}})
 	for _, extra := range [][]string{{"--preset", "other"}, {"--preset=other"}} {
 		_, err := cmakeBuildPlanArgs(&p.env, extra...)
 		if err == nil || !strings.Contains(err.Error(), "CMakeConfigure") || !strings.Contains(err.Error(), "--target or --config") {
@@ -555,7 +555,7 @@ func TestCMakeBuildRejectsPresetsThatOverrideManagedDirectory(t *testing.T) {
 
 func TestCMakeInheritsOnlyGlobalFlagsAndAllowsOverrides(t *testing.T) {
 	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindRuntimeConfig{
 		Toolchain:   toolchain.GetBuiltinHost(),
 		GlobalFlags: [4][]string{{"-DGLOBAL_C", "-mcpu=cortex-m4"}, {"-DGLOBAL_CXX"}, {"-Wl,--gc-sections"}, nil},
 	})
@@ -592,13 +592,13 @@ func TestCMakePackageVisibilityAndOverrides(t *testing.T) {
 	cflags := []string{"-DGLOBAL_C"}
 	cxxflags := []string{"-DGLOBAL_CXX"}
 	app := NewBuildContext("app", nil)
-	BindBuildContextRuntime(app, BindRuntimeConfig{
+	testBindBuildRuntime(app, BindRuntimeConfig{
 		Toolchain:               &toolchain.Toolchain{},
 		GlobalFlags:             [4][]string{cflags, cxxflags, nil, nil},
 		DefaultVisibilityHidden: true,
 	})
 	dep := NewBuildContext("dep", nil)
-	BindBuildContextRuntime(dep, BindRuntimeConfig{
+	testBindBuildRuntime(dep, BindRuntimeConfig{
 		Toolchain:   &toolchain.Toolchain{},
 		GlobalFlags: [4][]string{cflags, cxxflags, nil, nil},
 	})
@@ -657,7 +657,7 @@ func TestCMakeMissingConfiguredBinutilsFails(t *testing.T) {
 		{"CMAKE_CXX_COMPILER", toolchain.Tools{CXX: "missing-cxx"}},
 	} {
 		p := NewBuildContext("demo", nil)
-		BindBuildContextRuntime(p, BindRuntimeConfig{
+		testBindBuildRuntime(p, BindRuntimeConfig{
 			Toolchain: &toolchain.Toolchain{InstallPath: root, Tools: test.tools},
 		})
 		_, err := cmakeConfigureArgsForHost(&p.env, runtime.GOOS)
@@ -715,7 +715,7 @@ func fakeCMakePackage(t *testing.T, fakeDir string) *BuildContext {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("VMAKE_TEST_CMAKE_FAKE_DIR", fakeDir)
 	p := NewBuildContext("cmake-fixture", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindRuntimeConfig{
 		Dirs:      PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()},
 		Toolchain: &toolchain.Toolchain{},
 	})
@@ -1289,7 +1289,7 @@ func TestCMakeExecutedHelperStageCount(t *testing.T) {
 
 func TestCMakeConfigureGlobalFlagsQuotePerHost(t *testing.T) {
 	p := NewBuildContext("demo", nil)
-	BindBuildContextRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindRuntimeConfig{
 		Toolchain: &toolchain.Toolchain{},
 		GlobalFlags: [4][]string{
 			{`-DPARTITION_PATH=C:\demo space\part.csv`, `-DCONFIG_LABEL="board a"`},
@@ -1417,7 +1417,7 @@ extern "C" int check_cxx(const char *part, const char *atlas, const char *label)
 				`-DCONFIG_DEMO_LABEL="` + labelVal + `"`,
 			}
 			p := NewBuildContext("demo", nil)
-			BindBuildContextRuntime(p, BindRuntimeConfig{
+			testBindBuildRuntime(p, BindRuntimeConfig{
 				Dirs:        PkgDirs{SourceDir: source, BuildDir: filepath.Join(root, "build")},
 				Toolchain:   tc,
 				GlobalFlags: [4][]string{cflags, cflags, nil, nil},

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,10 +63,10 @@ func TestDepsGraphMultiUnit(t *testing.T) {
 			t.Fatalf("deps graph package %q lacks a unit prefix", pkg)
 		}
 	}
-	if !containsString(env.Packages, "@a://sdk") || !containsString(env.Packages, "@b://sdk") {
+	if !slices.Contains(env.Packages, "@a://sdk") || !slices.Contains(env.Packages, "@b://sdk") {
 		t.Fatalf("deps graph packages = %v, want @a://sdk and @b://sdk", env.Packages)
 	}
-	if !containsString(env.Targets, "@a://sdk:sdk") || !containsString(env.Targets, "@b://sdk:sdk") {
+	if !slices.Contains(env.Targets, "@a://sdk:sdk") || !slices.Contains(env.Targets, "@b://sdk:sdk") {
 		t.Fatalf("deps graph targets = %v, want per-unit sdk targets", env.Targets)
 	}
 	for _, e := range env.PackageEdges {

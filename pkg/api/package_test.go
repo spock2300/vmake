@@ -44,10 +44,10 @@ func TestPackageCallbackRegistration(t *testing.T) {
 		OnClean(func(ctx *CleanContext) {}).
 		OnPackage(func(p *Package) {})
 
-	if len(BindPackageGetRequireFuncs(p)) != 1 {
-		t.Errorf("requireFuncs = %d", len(BindPackageGetRequireFuncs(p)))
+	if !BindPackageInfo(p).HasRequires {
+		t.Errorf("expected HasRequires=true")
 	}
-	if BindPackageGetPackageFunc(p) == nil {
+	if p.hostGetPackageFunc() == nil {
 		t.Error("packageFunc should be set")
 	}
 }
@@ -75,7 +75,7 @@ func TestPackageOnPackageSingle(t *testing.T) {
 	p := NewPackage()
 	first := func(p *Package) {}
 	p.OnPackage(first)
-	gotPtr := reflect.ValueOf(BindPackageGetPackageFunc(p)).Pointer()
+	gotPtr := reflect.ValueOf(p.hostGetPackageFunc()).Pointer()
 	wantPtr := reflect.ValueOf(first).Pointer()
 	if gotPtr != wantPtr {
 		t.Error("OnPackage should store the callback")
@@ -89,7 +89,9 @@ func TestPackageExecConfigFuncsInOrder(t *testing.T) {
 	p.OnConfig(func(ctx *ConfigContext) { order = append(order, "second") })
 	p.OnConfig(func(ctx *ConfigContext) { order = append(order, "third") })
 
-	BindPackageExecConfigFuncs(p, ".", func(fn ConfigFunc) { fn(nil) })
+	if _, err := BindEvalConfig(p, "demo", "."); err != nil {
+		t.Fatalf("BindEvalConfig: %v", err)
+	}
 
 	want := []string{"first", "second", "third"}
 	if !reflect.DeepEqual(order, want) {
@@ -103,7 +105,9 @@ func TestPackageExecBuildFuncsInOrder(t *testing.T) {
 	p.OnBuild(func(ctx *BuildContext) { order = append(order, "b1") })
 	p.OnBuild(func(ctx *BuildContext) { order = append(order, "b2") })
 
-	BindPackageExecBuildFuncs(p, ".", func(fn BuildFunc) { fn(nil) })
+	if _, err := BindEvalBuild(BindBuildInput{Package: p, Name: "demo", WorkDir: "."}); err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
 
 	if !reflect.DeepEqual(order, []string{"b1", "b2"}) {
 		t.Errorf("build order = %v", order)
@@ -119,7 +123,9 @@ func TestPackageExecFuncsChdir(t *testing.T) {
 	})
 
 	tmpDir := t.TempDir()
-	BindPackageExecConfigFuncs(p, tmpDir, func(fn ConfigFunc) { fn(nil) })
+	if _, err := BindEvalConfig(p, "demo", tmpDir); err != nil {
+		t.Fatalf("BindEvalConfig: %v", err)
+	}
 
 	select {
 	case f := <-observed:
@@ -226,21 +232,24 @@ func TestPackageSelectVersionMultiConflict(t *testing.T) {
 	}
 }
 
-func TestPackageChipProfile(t *testing.T) {
-	p := NewPackage()
-	if _, ok := p.ChipProfile(); ok {
-		t.Fatal("empty package should have no chip profile")
-	}
-	p.SetChipProfile(ChipProfile{
-		Name:               " chip-a ",
-		PreferredToolchain: " tc-a ",
-		TargetOS:           " none ",
-		TargetTriple:       " triple-a ",
+func TestConfigContextChipProfile(t *testing.T) {
+	p := NewPackage().SetName("//chip")
+	p.OnConfig(func(ctx *ConfigContext) {
+		ctx.SetChipProfile(ChipProfile{
+			Name:               " chip-a ",
+			PreferredToolchain: " tc-a ",
+			TargetOS:           " none ",
+			TargetTriple:       " triple-a ",
+		})
 	})
-	profile, ok := p.ChipProfile()
-	if !ok {
+	res, err := BindEvalConfig(p, "//chip", ".")
+	if err != nil {
+		t.Fatalf("BindEvalConfig: %v", err)
+	}
+	if !res.HasChipProfile {
 		t.Fatal("chip profile missing")
 	}
+	profile := res.ChipProfile
 	if profile.Name != "chip-a" || profile.PreferredToolchain != "tc-a" ||
 		profile.TargetOS != "none" || profile.TargetTriple != "triple-a" {
 		t.Fatalf("profile = %+v", profile)
@@ -273,7 +282,7 @@ func TestKConfigEntryPreset(t *testing.T) {
 
 func TestBuildContextGlobalFlagsMerge(t *testing.T) {
 	ctx := NewBuildContext("demo", nil)
-	BindBuildContextGlobalFlags(ctx,
+	testBindBuildGlobalFlags(ctx,
 		[]string{"-O0"},
 		[]string{"-std=c++17"},
 		[]string{"-lm"},
@@ -292,7 +301,7 @@ func TestBuildContextGlobalFlagsMerge(t *testing.T) {
 
 func TestBuildContextCMakeGlobalFlagsArgs(t *testing.T) {
 	ctx := NewBuildContext("demo", nil)
-	BindBuildContextGlobalFlags(ctx,
+	testBindBuildGlobalFlags(ctx,
 		[]string{"-O0"},
 		[]string{"-std=c++17"},
 		[]string{"-lm"},
@@ -340,16 +349,22 @@ func TestPackageAddRequiresAndEvalRequires(t *testing.T) {
 		}
 	})
 
-	got := BindPackageEvalRequires(p, map[string]any{"extra": false}, map[string]*Option{
+	got, err := BindEvalRequires(p, map[string]any{"extra": false}, map[string]*Option{
 		"extra": (&Option{name: "extra"}).SetDefault(false),
 	})
+	if err != nil {
+		t.Fatalf("BindEvalRequires(false): %v", err)
+	}
 	want := []RequireInfo{{Name: "//chip"}, {Name: "//board"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("filtered requires = %v, want %v", got, want)
 	}
-	gotTrue := BindPackageEvalRequires(p, map[string]any{"extra": true}, map[string]*Option{
+	gotTrue, err := BindEvalRequires(p, map[string]any{"extra": true}, map[string]*Option{
 		"extra": (&Option{name: "extra"}).SetDefault(false),
 	})
+	if err != nil {
+		t.Fatalf("BindEvalRequires(true): %v", err)
+	}
 	wantTrue := []RequireInfo{{Name: "//chip"}, {Name: "//board"}, {Name: "//rtos"}}
 	if !reflect.DeepEqual(gotTrue, wantTrue) {
 		t.Fatalf("filtered requires (extra=true) = %v, want %v", gotTrue, wantTrue)
@@ -364,15 +379,15 @@ func TestBuildContextProvidedLinkerScriptPerInvocation(t *testing.T) {
 	p.OnBuild(func(ctx *BuildContext) {
 		ctx.SetProvidedLinkerScript("build.ld")
 	})
-	ctx1 := BindSetPackage(NewBuildContext("chip", nil), p)
-	BindBuildContextBeginDeclare(ctx1)
-	BindPackageExecBuildFuncs(p, ".", func(fn BuildFunc) { fn(ctx1) })
-	BindBuildContextEndDeclare(ctx1)
-	if BindBuildContextProvidedLinkerScript(ctx1) != "build.ld" {
-		t.Fatalf("build linker script = %q, want build.ld", BindBuildContextProvidedLinkerScript(ctx1))
+	res1, err := BindEvalBuild(BindBuildInput{Package: p, Name: "chip", WorkDir: "."})
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	if res1.ProvidedLinkerScript != "build.ld" {
+		t.Fatalf("build linker script = %q, want build.ld", res1.ProvidedLinkerScript)
 	}
 
-	ctx2 := BindSetPackage(NewBuildContext("chip", nil), p)
+	ctx2 := NewBuildContext("chip", nil).setPackage(p)
 	if BindBuildContextProvidedLinkerScript(ctx2) != "" {
 		t.Fatalf("fresh context should have empty linker script, got %q", BindBuildContextProvidedLinkerScript(ctx2))
 	}
@@ -380,7 +395,7 @@ func TestBuildContextProvidedLinkerScriptPerInvocation(t *testing.T) {
 
 func TestContextScriptModuleDirAndPackage(t *testing.T) {
 	p := NewPackage().SetName("strictpkg")
-	BindScriptModules(p, map[string]BindScriptModule{
+	_ = BindInitScriptPackage(p, "", "", "", map[string]BindScriptModule{
 		"localmod": {
 			ContainerID: LocalContainerID,
 			Dir:         "/workspace/local",
@@ -389,8 +404,8 @@ func TestContextScriptModuleDirAndPackage(t *testing.T) {
 			ContainerID: "acme/hl-mcu-sdk",
 			Dir:         "/workspace/.vmake_deps/acme/hl-mcu-sdk/src",
 		},
-	})
-	ctx := BindSetPackage(NewBuildContext("strictpkg", nil), p)
+	}, nil)
+	ctx := NewBuildContext("strictpkg", nil).setPackage(p)
 
 	if got := ctx.ScriptModuleDir("localmod"); got != "/workspace/local" {
 		t.Fatalf("ScriptModuleDir(localmod) = %q, want /workspace/local", got)

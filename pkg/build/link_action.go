@@ -8,24 +8,12 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-func (s *Scheduler) toolIdentity() string {
-	if s.resolvedTools == nil {
-		return ""
-	}
-	return s.resolvedTools.CCKey()
-}
-
 func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedAction, error) {
 	target := resolved.Node.Target
-	info := s.pkgs[resolved.Node.PkgName]
+	info := s.pkgInfo(resolved.Node.PkgName)
+	prof := s.profileFor(resolved.Node.PkgName)
 	workDir := info.SourceDir
-	var overrides map[string]string
-	if s.resolvedTools != nil {
-		overrides = s.resolvedTools.env
-	} else if s.toolchain != nil {
-		overrides = s.toolchain.CommandEnv()
-	}
-	env := actionEnvironment(overrides)
+	env := actionEnvironment(prof.commandEnv())
 	policy := LinkPolicy{
 		TargetOS:      s.targetOS(resolved.Node.PkgName),
 		VersionScript: resolved.VersionScript,
@@ -38,7 +26,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		Target:     resolved.Node.FullName,
 		WorkDir:    workDir,
 		TargetOS:   policy.TargetOS,
-		Tools:      s.toolIdentity(),
+		Tools:      prof.toolIdentity(),
 		RecordPath: resolveWorkPath(workDir, info.OutputPath(filepath.Join("state", pathKey(target.Name())+".link.json"))),
 		Inputs:     append([]string{}, buildInputs...),
 		StatInputs: buildInputs,
@@ -69,7 +57,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		allObjs := append(append([]string{}, objs...), resolved.DepArtifacts...)
 		switch target.Kind() {
 		case api.TargetBinary:
-			linkCommand, err = s.linker.binaryCommand(binaryLinkInput{
+			linkCommand, err = prof.linker.binaryCommand(binaryLinkInput{
 				objs:         allObjs,
 				libs:         resolved.AllLinks,
 				ldflags:      resolved.AllLdFlags,
@@ -83,18 +71,18 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 					objects = append(objects, path)
 				}
 			}
-			linkCommand = s.linker.staticCommand(objects, resolved.OutputPath, workDir)
+			linkCommand = prof.linker.staticCommand(objects, resolved.OutputPath, workDir)
 		case api.TargetShared:
 			flags := append([]string{}, resolved.AllLdFlags...)
 			for _, link := range resolved.AllLinks {
 				flags = append(flags, "-l"+link)
 			}
-			linkCommand, err = s.linker.sharedCommand(allObjs, flags, resolved.OutputPath, policy, workDir)
+			linkCommand, err = prof.linker.sharedCommand(allObjs, flags, resolved.OutputPath, policy, workDir)
 		case api.TargetObject:
 			if len(objs) == 0 {
 				return nil, fmt.Errorf("object target requires at least one source file")
 			}
-			linkCommand = s.linker.objectCommand(objs, resolved.OutputPath, workDir)
+			linkCommand = prof.linker.objectCommand(objs, resolved.OutputPath, workDir)
 		default:
 			return nil, fmt.Errorf("target %s has unknown kind %q", resolved.Node.FullName, target.Kind())
 		}
@@ -118,7 +106,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		action.Inputs = append(action.Inputs, expandBuildDirToken(info.EffectiveBuildDir(), dep))
 	}
 	action.Outputs = append(action.Outputs, postLinkOutputPaths(target, workDir, resolved.OutputPath)...)
-	postCommands, err := s.postLinkCommands(target, workDir, resolved.OutputPath)
+	postCommands, err := s.postLinkCommands(prof, target, workDir, resolved.OutputPath)
 	if err != nil {
 		return nil, err
 	}

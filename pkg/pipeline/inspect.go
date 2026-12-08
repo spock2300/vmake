@@ -89,6 +89,7 @@ type InspectOptions struct {
 	FreezeDeps  bool
 	Facts       bool
 	IncludeAll  bool
+	ConfigOnly  bool
 	BuildReport string
 	TestReport  string
 	// Overrides echoes the effective --set values in the model.
@@ -101,14 +102,7 @@ func Inspect(ctx *RuntimeContext) (*Inspection, error) {
 
 func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection, err error) {
 	defer scriptcall.Recover(&err)
-	pre, err := prepareBuild(ctx, preludeOptions{
-		filterDeps:        opts.FilterDeps,
-		freezeDeps:        opts.FreezeDeps,
-		resolveChip:       true,
-		resolveConfig:     true,
-		validateToolchain: true,
-		resolveTools:      true,
-	})
+	pre, err := prepareInspectUnit(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +134,9 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 		filterNeeded = pre.needed
 	}
 	allPkgOptions := collectAllPkgOptions(ctx, filterNeeded)
+	inspectEC := evalEffectiveConfig(ctx, filterNeeded)
 
-	for _, name := range ctx.Resolver.GetOrder() {
+	for _, name := range ctx.packageOrder() {
 		node := ctx.DepGraph.Packages[name]
 		if node == nil || node.Source == nil {
 			continue
@@ -157,7 +152,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 				PackageDir:    packageRecipeDir(ctx, name, node),
 				SrcDir:        packageSourceTree(ctx, name, node),
 				SourcePresent: IsPackageSourcePresent(ctx, name, node),
-				Deps:          dedupeStrings(node.Deps),
+				Deps:          dedupeStrings(ctx.packageDeps(name)),
 			}
 			if node.IsLocal() && node.Source.Dir != "" {
 				if rel, err := filepath.Rel(root, node.Source.Dir); err == nil {
@@ -171,8 +166,8 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			}
 			if node.Pkg != nil {
 				facts.Description = node.Pkg.Description()
-				facts.Host = node.Pkg.IsHostPackage()
 			}
+			facts.Host = isHostPackage(ctx, name)
 			packageFacts[name] = facts
 			if pre.needed[name] && !facts.SourcePresent {
 				url, version := sourceReference(ctx, name, node, facts)
@@ -185,15 +180,20 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			}
 		}
 		if len(ctx.allOptions[name]) > 0 {
-			packageValues[name] = DisplayPackageValues(ctx, name, pre.cfg.GlobalValues)
+			packageValues[name] = inspectEC.DisplayPackageValuesWithBase(name, pre.cfg.GlobalValues)
 		}
-		packagePlatforms[name] = platformFromValues(packagePlatformValues(ctx, name, pre.cfg.GlobalValues))
+		if plat, pErr := inspectEC.PackagePlatformWithBase(name, pre.cfg.GlobalValues); pErr == nil {
+			packagePlatforms[name] = plat
+		}
 		if opts.FilterDeps && !pre.needed[name] {
 			delete(pkgDirs, name)
 			continue
 		}
-		tcName := resolvePkgToolchain(ctx, name, pre.cfg.TcName)
-		isHost := isHostPackageNode(node)
+		if opts.ConfigOnly {
+			continue
+		}
+		tcName := inspectEC.PackageToolchainWithDefault(name, pre.cfg.TcName)
+		isHost := isHostPackage(ctx, name)
 		skippable := opts.SkipUnresolvedPackages && tcName != pre.cfg.TcName
 		tc, err := toolchain.GetManager().GetToolchain(tcName)
 		if err != nil {
@@ -208,7 +208,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 		if isHost {
 			packageToolchains[name] = tc
 			if errs := toolchain.ValidateToolchain(tc); len(errs) == 0 {
-				if resolved, rErr := resolvePackageTools(ctx, name, tc, toolCache); rErr == nil {
+				if resolved, rErr := resolvePackageTools(name, tc, packagePlatforms[name], toolCache); rErr == nil {
 					tools = resolved
 				}
 			}
@@ -225,7 +225,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 				return nil, fmt.Errorf("package %s has invalid toolchain %q: %w; run 'vmake build --toolchain %s' first", name, tcName, errors.Join(errs...), tcName)
 			}
 			packageToolchains[name] = tc
-			tools, err = resolvePackageTools(ctx, name, tc, toolCache)
+			tools, err = resolvePackageTools(name, tc, packagePlatforms[name], toolCache)
 			if err != nil {
 				if skippable {
 					delete(pkgDirs, name)
@@ -250,7 +250,7 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			layouts[name] = &layout
 		}
 		axesKey := pre.cfg.axesKey()
-		if isHostPackageNode(node) {
+		if isHostPackage(ctx, name) {
 			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
 		}
 		spec := packageSourceSpec(ctx, name, node)

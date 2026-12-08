@@ -44,7 +44,7 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	workbench := pipeline.NewConfigWorkbench(ctx)
+	workbench := ctx.Workspace().Workbench()
 	if workbench == nil || (len(workbench.Options) == 0 && len(workbench.GlobalOptions) == 0 && len(workbench.KConfigs) == 0) {
 		vlog.Info("No configuration options found")
 		return
@@ -65,7 +65,7 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 }
 
 func saveConfigResult(ctx *RuntimeContext, result *tui.ConfigResult) error {
-	committed, err := result.Commit(ctx.Config, ctx.KConfigs(), func(pkg string, k *api.KConfigEntry) (string, error) {
+	committed, err := result.Commit(func(pkg string, k *api.KConfigEntry) (string, error) {
 		configPath := filepath.Join(k.SrcDir(), k.ConfigPath())
 		data, err := os.ReadFile(configPath)
 		if err != nil {

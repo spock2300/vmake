@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	"maps"
 	"sort"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -29,6 +27,7 @@ type Paths struct {
 }
 
 type RuntimeContext struct {
+	ws                    *LoadedWorkspace
 	Context               context.Context
 	Locks                 *storage.Session
 	WorkDir               string
@@ -52,69 +51,24 @@ type RuntimeContext struct {
 	globalOptions         map[string]*api.Option
 	derivedOptions        map[string]map[string]any
 	derivedOwners         map[string]map[string]string
-	effectiveConfig       *config.EffectiveConfig
 	Resolver              *resolver.Resolver
-	bufferedGlobalFlags   map[string]*packageGlobalFlags
+	applyGlobalFlags      map[string]api.BindGlobalFlags
 	globalMacroDefines    []string
+	unitRoots             []string
+	activeDeps            map[string][]string
+	activeOrder           []string
+	activeNeeded          NeededSet
+	depsFiltered          bool
+	kconfigPresets        map[string]string
 	Lock                  *lockfile.Lock
 	LockPath              string
 	LockPolicy            resolver.LockPolicy
 	Pins                  map[string]string
 	SourceLinks           map[string]string
 
-	Paths              *Paths
-	TrustChecker       buildscript.ScriptTrustChecker
-	ToolchainOverride  string
-	OnOptionsCollected func(*RuntimeContext) error
-}
-
-type packageGlobalFlags struct {
-	cFlags        []string
-	cxxFlags      []string
-	ldFlags       []string
-	links         []string
-	applyCFlags   []string
-	applyCxxFlags []string
-	applyLdFlags  []string
-	applyLinks    []string
-}
-
-func (f *packageGlobalFlags) resetApply() {
-	if f == nil {
-		return
-	}
-	f.applyCFlags = nil
-	f.applyCxxFlags = nil
-	f.applyLdFlags = nil
-	f.applyLinks = nil
-}
-
-func (f *packageGlobalFlags) allCFlags() []string {
-	if f == nil {
-		return nil
-	}
-	return append(append([]string(nil), f.cFlags...), f.applyCFlags...)
-}
-
-func (f *packageGlobalFlags) allCxxFlags() []string {
-	if f == nil {
-		return nil
-	}
-	return append(append([]string(nil), f.cxxFlags...), f.applyCxxFlags...)
-}
-
-func (f *packageGlobalFlags) allLdFlags() []string {
-	if f == nil {
-		return nil
-	}
-	return append(append([]string(nil), f.ldFlags...), f.applyLdFlags...)
-}
-
-func (f *packageGlobalFlags) allLinks() []string {
-	if f == nil {
-		return nil
-	}
-	return append(append([]string(nil), f.links...), f.applyLinks...)
+	Paths             *Paths
+	TrustChecker      buildscript.ScriptTrustChecker
+	ToolchainOverride string
 }
 
 type ResolveParams struct {
@@ -214,11 +168,11 @@ func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath st
 		Origin:         node.Source.Origin,
 		Container:      node.Container,
 		Linked:         node.Source.Link != nil,
-		Deps:           append([]string(nil), node.Deps...),
+		Deps:           append([]string(nil), ctx.packageDeps(node.ID)...),
 		VisPath:        visPath,
 		Unmaterialized: unmaterialized,
 		Exported:       node.Exported,
-		Host:           isHostPackageNode(node),
+		Host:           isHostPackage(ctx, node.ID),
 	}
 	if ctx != nil && ctx.DepGraph != nil && node.Container != "" {
 		if c := ctx.DepGraph.Containers[node.Container]; c != nil && !c.IsLocal() && c.Manifest != nil && c.Manifest.HasExports() {
@@ -229,8 +183,8 @@ func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath st
 	return meta
 }
 
-func visibleGlobalOptionsFor(node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option) map[string]*api.Option {
-	if len(globalOptions) == 0 || isHostPackageNode(node) {
+func visibleGlobalOptionsFor(ctx *RuntimeContext, node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option) map[string]*api.Option {
+	if len(globalOptions) == 0 || (node != nil && isHostPackage(ctx, node.ID)) {
 		return nil
 	}
 	isLocal := node != nil && node.IsLocal()
@@ -246,8 +200,8 @@ func visibleGlobalOptionsFor(node *resolver.PackageNode, pkgOpts, globalOptions 
 	return visible
 }
 
-func visibleGlobalValuesFor(node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option, globalValues map[string]any) map[string]any {
-	if len(globalValues) == 0 || isHostPackageNode(node) {
+func visibleGlobalValuesFor(ctx *RuntimeContext, node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option, globalValues map[string]any) map[string]any {
+	if len(globalValues) == 0 || (node != nil && isHostPackage(ctx, node.ID)) {
 		return nil
 	}
 	isLocal := node != nil && node.IsLocal()
@@ -259,34 +213,6 @@ func visibleGlobalValuesFor(node *resolver.PackageNode, pkgOpts, globalOptions m
 		}
 	}
 	return visible
-}
-
-func newBuildContext(ctx *RuntimeContext, name string, globalValues map[string]any) (*api.BuildContext, error) {
-	values, err := PackageConfigValues(ctx, name, globalValues)
-	if err != nil {
-		return nil, err
-	}
-	var node *resolver.PackageNode
-	if ctx.DepGraph != nil {
-		node = ctx.DepGraph.Packages[name]
-	}
-	buildCtx := api.NewBuildContext(name, values)
-	pkgOpts := ctx.allOptions[name]
-	if pkgOpts != nil {
-		buildCtx.SetOptions(maps.Clone(pkgOpts))
-	}
-	buildCtx.MergeGlobals(
-		visibleGlobalOptionsFor(node, pkgOpts, ctx.globalOptions),
-		visibleGlobalValuesFor(node, pkgOpts, ctx.globalOptions, globalValues),
-	)
-	savedKConfig := ""
-	if ctx.Config != nil {
-		savedKConfig = config.GetEntry(ctx.Config, name).KConfig
-	}
-	if err := kconfig.AttachBuiltin(name, ctx.allKConfigs[name], savedKConfig, buildCtx); err != nil {
-		return nil, err
-	}
-	return buildCtx, nil
 }
 
 func newConfigLookup(ctx *RuntimeContext, currentPkg string, base map[string]any, bound func(string) (map[string]any, bool)) func(string, string) (any, *api.Option, error) {
@@ -405,7 +331,7 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 		resolvedImports = append(resolvedImports, resolved)
 	}
 	if len(resolvedImports) > 0 {
-		api.BindBuildContextSetImportConfigs(buildCtx, resolvedImports)
+		api.BindSetBuildContextImports(buildCtx, resolvedImports)
 	}
 	if buildCtx.GenConfigDefines() {
 		sets := make([]api.BindImportedOptionSet, 0, len(resolvedImports))
@@ -416,15 +342,17 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 				continue
 			}
 			crossContainer := depNode != nil && node != nil && depNode.Container != node.Container
+			depOpts, depVals := api.BindBuildContextConfig(depCtx)
 			sets = append(sets, api.BindImportedOptionSet{
-				Options:        api.BindOptions(&depCtx.ConfigAccessor),
-				Values:         api.BindCfgVals(&depCtx.ConfigAccessor),
+				Options:        depOpts,
+				Values:         depVals,
 				CrossContainer: crossContainer,
 			})
 		}
+		localOpts, localVals := api.BindBuildContextConfig(buildCtx)
 		mergedOpts, mergedVals := api.BindMergeImportedOptionSets(
-			api.BindOptions(&buildCtx.ConfigAccessor),
-			api.BindCfgVals(&buildCtx.ConfigAccessor),
+			localOpts,
+			localVals,
 			sets,
 		)
 		defines := api.ConfigToDefines(mergedOpts, mergedVals)
@@ -439,7 +367,11 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 }
 
 func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any) (_ *api.BuildContext, err error) {
-	return declareTargetsWithKnown(ctx, name, dirs, tc, globalValues, nil)
+	return declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
+		dirs:         dirs,
+		tc:           tc,
+		globalValues: globalValues,
+	})
 }
 
 type targetDeclarationSpec struct {
@@ -449,15 +381,6 @@ type targetDeclarationSpec struct {
 	knownTargets    map[string]map[string]*api.Target
 	crossUnitOutput func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
 	crossUnitMeta   func(callerPkg, ref, key string) (any, bool, error)
-}
-
-func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any, knownTargets map[string]map[string]*api.Target) (_ *api.BuildContext, err error) {
-	return declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
-		dirs:         dirs,
-		tc:           tc,
-		globalValues: globalValues,
-		knownTargets: knownTargets,
-	})
 }
 
 func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclarationSpec) (_ *api.BuildContext, err error) {
@@ -473,22 +396,22 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 	}
 	return ActivatePackage(ctx, name, *spec.dirs, spec.tc, spec.globalValues, ActivationOptions{
 		SrcCodeDir: srcCodeDir,
-		Configure: func(buildCtx *api.BuildContext) {
-			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, spec.globalValues, nil))
-			api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })
-			api.BindSetDepBuildDirFunc(buildCtx, func(string) string { return "" })
-			api.BindSetDepSrcDirFunc(buildCtx, func(string) string { return "" })
-			api.BindSetDepPackageDirFunc(buildCtx, func(depRef string) string {
+		Callbacks: api.BindBuildCallbacks{
+			Lookup:      newConfigLookup(ctx, name, spec.globalValues, nil),
+			DepOutput:   func(*api.BuildContext, string) string { return "" },
+			DepBuildDir: func(*api.BuildContext, string) string { return "" },
+			DepSrcDir:   func(string) string { return "" },
+			DepPackageDir: func(depRef string) string {
 				validateDirectDepPackageRef(ctx, name, depRef)
 				return ""
-			})
-			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
+			},
+			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
 				if strings.HasPrefix(ref, "@") && spec.crossUnitOutput != nil {
-					return spec.crossUnitOutput(name, api.BindActiveUseTargetOutputTarget(buildCtx), ref, outName)
+					return spec.crossUnitOutput(name, caller, ref, outName)
 				}
 				return resolveDeclaredTargetOutput(ctx, name, buildCtx, spec.knownTargets, ref, outName)
-			})
-			api.BindTargetMetaResolver(buildCtx, func(ref, key string) (any, bool, error) {
+			},
+			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
 				if strings.HasPrefix(ref, "@") {
 					if spec.crossUnitMeta != nil {
 						return spec.crossUnitMeta(name, ref, key)
@@ -496,7 +419,7 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 					return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
 				}
 				return resolveDeclaredTargetMeta(ctx, name, buildCtx, spec.knownTargets, ref, key)
-			})
+			},
 		},
 	})
 }

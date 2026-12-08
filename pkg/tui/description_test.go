@@ -10,20 +10,35 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func descriptionModel() Model {
+func descriptionModelWith(desc string) Model {
 	opts := map[string]map[string]*api.Option{
 		"app": {"debug": mkOpt("debug", api.OptionBool, false)},
 	}
-	m := testModel(mkSources("app"), nil, opts, map[string]map[string]any{}, "/w", "host", nil, nil, nil)
+	m := NewModel(Input{
+		WorkDir: "/w",
+		Workbench: &config.Workbench{
+			Packages:    mkSources("app"),
+			Options:     opts,
+			Description: desc,
+			Scopes: []config.WorkbenchScope{{
+				Name:             config.DefaultUnitName,
+				Install:          true,
+				Values:           map[string]map[string]any{},
+				CurrentToolchain: "host",
+			}},
+		},
+	})
 	m.language = languageEnglish
 	m.width = 100
 	m.height = 20
 	m.focusArea = 1
 	m.selectedPkg = "app"
 	m.buildOptionItems()
-	m.ed().Desc = "old"
-	m.ed().OrigDesc = "old"
 	return m
+}
+
+func descriptionModel() Model {
+	return descriptionModelWith("old")
 }
 
 func TestDescriptionDisplayAndEdit(t *testing.T) {
@@ -47,8 +62,8 @@ func TestDescriptionDisplayAndEdit(t *testing.T) {
 		t.Fatalf("input = %q, want %q", m.descInput, "old new")
 	}
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.descEditing || m.ed().Desc != "old new" || !m.ed().HasChanges() || m.modifiedCount() != 1 {
-		t.Fatalf("after edit: editing=%t description=%q changes=%t count=%d", m.descEditing, m.ed().Desc, m.ed().HasChanges(), m.modifiedCount())
+	if m.descEditing || m.sess().Description() != "old new" || !m.sess().HasChanges() || m.modifiedCount() != 1 {
+		t.Fatalf("after edit: editing=%t description=%q changes=%t count=%d", m.descEditing, m.sess().Description(), m.sess().HasChanges(), m.modifiedCount())
 	}
 	if view := stripAnsi(m.View()); !strings.Contains(view, "Config Description: old new") {
 		t.Fatalf("edited description not rendered:\n%s", view)
@@ -56,12 +71,10 @@ func TestDescriptionDisplayAndEdit(t *testing.T) {
 }
 
 func TestDescriptionShowsConfigFileAndEditsFromTreeFocus(t *testing.T) {
-	m := descriptionModel()
+	m := descriptionModelWith("无线诊断固件")
 	m.focusArea = 0
 	m.configFile = "configs/py32f539/evb/wifi-ble.json"
 	m.language = languageChinese
-	m.ed().Desc = "无线诊断固件"
-	m.ed().OrigDesc = m.ed().Desc
 
 	view := stripAnsi(m.View())
 	want := "配置说明 [configs/py32f539/evb/wifi-ble.json]: 无线诊断固件"
@@ -95,14 +108,14 @@ func TestDescriptionEditCancelAndClear(t *testing.T) {
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")})
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
-	if m.descEditing || m.ed().Desc != "old" || m.ed().HasChanges() {
-		t.Fatalf("esc: editing=%t description=%q changes=%t", m.descEditing, m.ed().Desc, m.ed().HasChanges())
+	if m.descEditing || m.sess().Description() != "old" || m.sess().HasChanges() {
+		t.Fatalf("esc: editing=%t description=%q changes=%t", m.descEditing, m.sess().Description(), m.sess().HasChanges())
 	}
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")})
 	m.handleKey(tea.KeyMsg{Type: tea.KeyCtrlU})
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.descEditing || m.ed().Desc != "" || !m.ed().HasChanges() || m.modifiedCount() != 1 {
-		t.Fatalf("clear: editing=%t description=%q changes=%t count=%d", m.descEditing, m.ed().Desc, m.ed().HasChanges(), m.modifiedCount())
+	if m.descEditing || m.sess().Description() != "" || !m.sess().HasChanges() || m.modifiedCount() != 1 {
+		t.Fatalf("clear: editing=%t description=%q changes=%t count=%d", m.descEditing, m.sess().Description(), m.sess().HasChanges(), m.modifiedCount())
 	}
 }
 
@@ -173,9 +186,7 @@ func TestDescriptionRowClickStartsEditing(t *testing.T) {
 }
 
 func TestDescriptionLoadedMultilineIsSanitized(t *testing.T) {
-	m := descriptionModel()
-	m.ed().Desc = "short\nsecond"
-	m.ed().OrigDesc = m.ed().Desc
+	m := descriptionModelWith("short\nsecond")
 	header := stripAnsi(m.renderHeader())
 	if !strings.Contains(header, "Config Description: short second") {
 		t.Fatalf("multiline description not collapsed for display:\n%s", header)
@@ -189,36 +200,32 @@ func TestDescriptionLoadedMultilineIsSanitized(t *testing.T) {
 	}
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" x")})
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.ed().Desc != "short second x" || !m.ed().HasChanges() {
-		t.Fatalf("edit lost: description=%q changes=%t", m.ed().Desc, m.ed().HasChanges())
+	if m.sess().Description() != "short second x" || !m.sess().HasChanges() {
+		t.Fatalf("edit lost: description=%q changes=%t", m.sess().Description(), m.sess().HasChanges())
 	}
 }
 
 func TestDescriptionNoopEditKeepsLoadedLineBreaks(t *testing.T) {
-	m := descriptionModel()
-	m.ed().Desc = "first\nsecond"
-	m.ed().OrigDesc = m.ed().Desc
+	m := descriptionModelWith("first\nsecond")
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")})
 	if m.descInput != "first second" {
 		t.Fatalf("edit seed = %q, want %q", m.descInput, "first second")
 	}
 	// 打开编辑后直接回车（没改内容）：不能把多行原文覆盖成单行。
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.ed().Desc != "first\nsecond" || m.ed().HasChanges() {
-		t.Fatalf("no-op edit flattened: description=%q changes=%t", m.ed().Desc, m.ed().HasChanges())
+	if m.sess().Description() != "first\nsecond" || m.sess().HasChanges() {
+		t.Fatalf("no-op edit flattened: description=%q changes=%t", m.sess().Description(), m.sess().HasChanges())
 	}
 }
 
 func TestDescriptionLoadedOverlongIsTruncated(t *testing.T) {
-	m := descriptionModel()
-	m.ed().Desc = strings.Repeat("x", int(config.MaxDescriptionLength)+50)
-	m.ed().OrigDesc = m.ed().Desc
+	m := descriptionModelWith(strings.Repeat("x", int(config.MaxDescriptionLength)+50))
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")})
 	if got := len([]rune(m.descInput)); got != int(config.MaxDescriptionLength) {
 		t.Fatalf("edit seed length = %d, want %d", got, config.MaxDescriptionLength)
 	}
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if got := len([]rune(m.ed().Desc)); got != int(config.MaxDescriptionLength) {
+	if got := len([]rune(m.sess().Description())); got != int(config.MaxDescriptionLength) {
 		t.Fatalf("saved length = %d, want %d", got, config.MaxDescriptionLength)
 	}
 }

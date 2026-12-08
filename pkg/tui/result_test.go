@@ -14,23 +14,27 @@ func TestNewModelDescriptionAndDisplayDefaults(t *testing.T) {
 	m := NewModel(Input{
 		WorkDir: "/w",
 		Workbench: &config.Workbench{
-			Packages:     mkSources("app"),
-			Values:       values,
-			GlobalValues: globals,
-			Description:  "desc",
+			Packages:    mkSources("app"),
+			Description: "desc",
 			DisplayDefaults: func(name string) map[string]any {
 				called = name
 				return map[string]any{"x": "y"}
 			},
+			Scopes: []config.WorkbenchScope{{
+				Name:         config.DefaultUnitName,
+				Install:      true,
+				Values:       values,
+				GlobalValues: globals,
+			}},
 		},
 	})
-	if m.ed().Desc != "desc" || m.ed().OrigDesc != "desc" {
-		t.Fatalf("description = %q / %q, want desc/desc", m.ed().Desc, m.ed().OrigDesc)
+	if m.sess().Description() != "desc" || m.sess().OrigDescription() != "desc" {
+		t.Fatalf("description = %q / %q, want desc/desc", m.sess().Description(), m.sess().OrigDescription())
 	}
-	if m.ed().HasChanges() {
+	if m.sess().HasChanges() {
 		t.Error("construction should not report changes")
 	}
-	if got := m.result().Description; got != "desc" {
+	if got := m.result().Session.Description(); got != "desc" {
 		t.Errorf("result description = %q, want desc", got)
 	}
 	if got := m.displayFallback("x"); got != "y" {
@@ -44,22 +48,23 @@ func TestNewModelDescriptionAndDisplayDefaults(t *testing.T) {
 func TestModelResult(t *testing.T) {
 	m := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", "gcc", nil, nil, nil)
 	m.saved = true
-	m.ed().Desc = "desc"
-	m.ed().MenuconfigRan["app"] = true
-	m.ed().PresetValues["app"] = "default"
+	m.sess().SetDescription("desc")
+	m.ed().MarkMenuconfigRan("app")
+	m.ed().SelectPreset("app", "default")
 
 	result := m.result()
-	if !result.Saved || result.Description != "desc" {
+	if !result.Saved || result.Session.Description() != "desc" {
 		t.Fatalf("unexpected result metadata: %+v", result)
 	}
-	if result.Toolchain != "gcc" {
-		t.Errorf("Toolchain = %q, want gcc", result.Toolchain)
+	active := result.Session.Active()
+	if active.SelectedToolchain() != "gcc" {
+		t.Errorf("Toolchain = %q, want gcc", active.SelectedToolchain())
 	}
-	if result.Values == nil || result.GlobalValues == nil {
+	if active.SparseValues() == nil || active.SparseGlobalValues() == nil {
 		t.Fatal("result should expose the model maps")
 	}
-	if !result.MenuconfigRan["app"] || result.PresetValues["app"] != "default" {
-		t.Errorf("unexpected kconfig result: %+v", result)
+	if !active.MenuconfigRan["app"] || active.PresetValues["app"] != "default" {
+		t.Errorf("unexpected kconfig result: menuconfig=%v preset=%v", active.MenuconfigRan, active.PresetValues)
 	}
 }
 
@@ -80,13 +85,17 @@ func TestModelResultSparseExplicitAndDerivedDefaults(t *testing.T) {
 	m := NewModel(Input{
 		WorkDir: "/w",
 		Workbench: &config.Workbench{
-			Packages:       mkSources("app", "board"),
-			Deps:           map[string][]string{"app": {"board"}},
-			Options:        opts,
-			Values:         map[string]map[string]any{"app": {"demo": "music"}},
-			DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
-			GlobalOptions:  globalOpts,
-			GlobalValues:   map[string]any{},
+			Packages:      mkSources("app", "board"),
+			Deps:          map[string][]string{"app": {"board"}},
+			Options:       opts,
+			GlobalOptions: globalOpts,
+			Scopes: []config.WorkbenchScope{{
+				Name:           config.DefaultUnitName,
+				Install:        true,
+				Values:         map[string]map[string]any{"app": {"demo": "music"}},
+				DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
+				GlobalValues:   map[string]any{},
+			}},
 		},
 	})
 
@@ -100,36 +109,37 @@ func TestModelResultSparseExplicitAndDerivedDefaults(t *testing.T) {
 	}
 
 	res := m.result()
-	if len(res.Values) != 1 || res.Values["app"]["demo"] != "music" {
-		t.Fatalf("initial sparse result should only contain explicit app/demo, got %v", res.Values)
+	vals := res.Session.Active().SparseValues()
+	if len(vals) != 1 || vals["app"]["demo"] != "music" {
+		t.Fatalf("initial sparse result should only contain explicit app/demo, got %v", vals)
 	}
-	if _, ok := res.Values["board"]; ok {
-		t.Fatalf("untouched derived/default board options must not be saved, got %v", res.Values)
+	if _, ok := vals["board"]; ok {
+		t.Fatalf("untouched derived/default board options must not be saved, got %v", vals)
 	}
-	if len(res.GlobalValues) != 0 {
-		t.Fatalf("untouched global defaults must not be saved, got %v", res.GlobalValues)
+	if gvals := res.Session.Active().SparseGlobalValues(); len(gvals) != 0 {
+		t.Fatalf("untouched global defaults must not be saved, got %v", gvals)
 	}
 
 	m.setValue("sdcard", true)
-	res = m.result()
-	if res.Values["board"]["sdcard"] != true {
-		t.Fatalf("edited board/sdcard should become explicit, got %v", res.Values)
+	vals = m.result().Session.Active().SparseValues()
+	if vals["board"]["sdcard"] != true {
+		t.Fatalf("edited board/sdcard should become explicit, got %v", vals)
 	}
 
 	m.selectedPkg = "app"
 	m.buildOptionItems()
 	m.resetOptionToDefault("demo")
 	if !m.ed().HasChanges() || !m.isOptionModified("demo") {
-		t.Fatal("resetting explicit option to default must mark model as modified")
+		t.Fatal("resetting explicit app/demo to default should mark it modified")
 	}
-	res = m.result()
-	if _, ok := res.Values["app"]; ok {
-		t.Fatalf("reset-to-default should drop explicit app/demo from sparse result, got %v", res.Values)
+	vals = m.result().Session.Active().SparseValues()
+	if _, ok := vals["app"]["demo"]; ok {
+		t.Fatalf("resetting explicit app/demo should remove it from sparse values, got %v", vals)
 	}
 
 	m.resetOption("demo")
-	res = m.result()
-	if res.Values["app"]["demo"] != "music" {
-		t.Fatalf("resetOption should restore explicit app/demo=music, got %v", res.Values)
+	vals = m.result().Session.Active().SparseValues()
+	if vals["app"]["demo"] != "music" {
+		t.Fatalf("restoring app/demo should keep original explicit override, got %v", vals)
 	}
 }

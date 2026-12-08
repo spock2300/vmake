@@ -1,53 +1,94 @@
 package pipeline
 
 import (
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 )
 
-func CheckProjectDeps(ctx *RuntimeContext, inspection *Inspection) (*DepsCheckReport, error) {
-	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
-		return checkMultiUnitProjectDeps(ctx)
-	}
-	var err error
-	if inspection == nil {
-		inspection, err = InspectWithOptions(ctx, InspectOptions{FilterDeps: true})
+func CheckProjectDeps(ctx *RuntimeContext, proj *ProjectInspection) (*DepsCheckReport, error) {
+	if proj == nil {
+		var err error
+		proj, err = InspectProject(ctx, ProjectInspectOptions{
+			Inspect:        InspectOptions{FilterDeps: true, Facts: true},
+			IncludeTargets: true,
+			IncludeGraph:   true,
+		})
 		if err != nil {
 			return nil, err
 		}
 	}
-	g, err := BuildUnifiedGraph(ctx, inspection, GraphOptions{DeclareTargets: true})
-	if err != nil {
-		return nil, err
-	}
 
-	report := &DepsCheckReport{
-		Roots:            g.Roots,
-		PackageCount:     len(g.Packages),
-		TargetCount:      len(g.Targets),
-		PackageEdgeCount: len(g.PackageEdges),
-		TargetEdgeCount:  len(g.TargetEdges),
-		Issues:           append([]GraphIssue{}, g.Issues...),
-	}
-
-	if len(report.Issues) == 0 && len(g.declaredTargets) > 0 && g.buildGraph != nil {
-		packages := make(map[string]*api.Package, len(ctx.DepGraph.Packages))
-		for name, node := range ctx.DepGraph.Packages {
-			if node != nil && node.Pkg != nil {
-				packages[name] = node.Pkg
+	report := &DepsCheckReport{}
+	rootSeen := make(map[string]bool)
+	for _, u := range proj.Units {
+		g, gErr := u.Graph, u.GraphErr
+		if g != nil {
+			for _, r := range g.Roots {
+				if !rootSeen[r] {
+					rootSeen[r] = true
+					report.Roots = append(report.Roots, r)
+				}
+			}
+			report.PackageCount += len(g.Packages)
+			report.TargetCount += len(g.Targets)
+			report.PackageEdgeCount += len(g.PackageEdges)
+			report.TargetEdgeCount += len(g.TargetEdges)
+			for _, iss := range g.Issues {
+				if proj.MultiUnit {
+					iss.Message = "[" + u.Name + "] " + iss.Message
+				}
+				report.Issues = append(report.Issues, iss)
+			}
+			if len(g.Issues) == 0 && len(g.declaredTargets) > 0 && g.buildGraph != nil {
+				unitCtx := u.Ctx
+				if unitCtx == nil {
+					unitCtx = ctx
+				}
+				rootDir := unitCtx.WorkDir
+				if unitCtx.Paths != nil && unitCtx.Paths.ProjectDir != "" {
+					rootDir = unitCtx.Paths.ProjectDir
+				}
+				specs := auditPackageSpecs(unitCtx, u.Inspection.layouts)
+				for _, v := range build.CheckExistingBuildBoundaries(g.buildGraph, specs, rootDir) {
+					msg := v.Message
+					if proj.MultiUnit {
+						msg = "[" + u.Name + "] " + msg
+					}
+					report.Issues = append(report.Issues, GraphIssue{
+						Severity: "error",
+						Kind:     v.Kind,
+						Package:  v.Package,
+						Target:   v.Target,
+						Message:  msg,
+					})
+				}
+			}
+		} else if len(u.Roots) > 0 {
+			for _, r := range u.Roots {
+				if !rootSeen[r] {
+					rootSeen[r] = true
+					report.Roots = append(report.Roots, r)
+				}
 			}
 		}
-		rootDir := ctx.WorkDir
-		if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
-			rootDir = ctx.Paths.ProjectDir
-		}
-		for _, v := range build.CheckExistingBuildBoundaries(g.buildGraph, inspection.layouts, packages, workspacePackageDirs(ctx), rootDir) {
+		if gErr != nil {
+			msg := gErr.Error()
+			if proj.MultiUnit {
+				msg = "[" + u.Name + "] " + msg
+			}
 			report.Issues = append(report.Issues, GraphIssue{
 				Severity: "error",
-				Kind:     v.Kind,
-				Package:  v.Package,
-				Target:   v.Target,
-				Message:  v.Message,
+				Kind:     "graph",
+				Message:  msg,
+			})
+		}
+	}
+
+	if proj.MultiUnit && proj.plan != nil {
+		for _, msg := range validateMultiUnitPlanStrict(proj.plan, proj.declarator) {
+			report.Issues = append(report.Issues, GraphIssue{
+				Severity: "error",
+				Kind:     "multi-unit",
+				Message:  msg,
 			})
 		}
 	}
@@ -55,50 +96,27 @@ func CheckProjectDeps(ctx *RuntimeContext, inspection *Inspection) (*DepsCheckRe
 	return report, nil
 }
 
-func checkMultiUnitProjectDeps(ctx *RuntimeContext) (*DepsCheckReport, error) {
-	mu, err := InspectMultiUnit(ctx, nil, nil, InspectOptions{FilterDeps: true, Facts: true}, true)
-	if err != nil {
-		return nil, err
+func auditPackageSpecs(ctx *RuntimeContext, layouts map[string]*build.PackageLayout) map[string]build.PackageSpec {
+	wsDirs := workspacePackageDirs(ctx)
+	specs := make(map[string]build.PackageSpec, len(ctx.DepGraph.Packages)+len(layouts))
+	for name, node := range ctx.DepGraph.Packages {
+		spec := build.PackageSpec{
+			Layout:       layouts[name],
+			WorkspaceDir: wsDirs[name],
+			Host:         isHostPackage(ctx, name),
+		}
+		if node != nil {
+			spec.Pkg = node.Pkg
+		}
+		specs[name] = spec
 	}
-	report := &DepsCheckReport{}
-	rootSeen := make(map[string]bool)
-	for _, u := range mu.Units {
-		for _, r := range u.Roots {
-			if !rootSeen[r] {
-				rootSeen[r] = true
-				report.Roots = append(report.Roots, r)
+	for name, layout := range layouts {
+		if _, ok := specs[name]; !ok {
+			specs[name] = build.PackageSpec{
+				Layout:       layout,
+				WorkspaceDir: wsDirs[name],
 			}
 		}
-		g, gErr := u.Graph, u.GraphErr
-		if g != nil {
-			report.PackageCount += len(g.Packages)
-			report.TargetCount += len(g.Targets)
-			report.PackageEdgeCount += len(g.PackageEdges)
-			report.TargetEdgeCount += len(g.TargetEdges)
-			for _, iss := range g.Issues {
-				iss.Message = "[" + u.Name + "] " + iss.Message
-				report.Issues = append(report.Issues, iss)
-			}
-		}
-		if gErr != nil {
-			report.Issues = append(report.Issues, GraphIssue{
-				Severity: "error",
-				Kind:     "graph",
-				Message:  "[" + u.Name + "] " + gErr.Error(),
-			})
-		}
 	}
-	// Run full multi-unit static validation (dead shared keys, cycles, visibility, host directionality, shared source conflicts).
-	strictIssues, err := ValidateConfigStrict(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, msg := range strictIssues {
-		report.Issues = append(report.Issues, GraphIssue{
-			Severity: "error",
-			Kind:     "multi-unit",
-			Message:  msg,
-		})
-	}
-	return report, nil
+	return specs
 }

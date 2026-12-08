@@ -52,16 +52,16 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	}
 
 	optDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0")
-	makeWB := func(cfg *config.ConfigFile, pkgName string) *config.Workbench {
-		return &config.Workbench{
-			Packages:      []buildscript.Source{{Name: pkgName, Path: filepath.Join(root, "build.go"), Dir: root}},
-			GlobalOptions: map[string]*api.Option{"optimization": optDef},
-			GlobalValues:  config.BuildGlobalValues(cfg),
-			Options:       map[string]map[string]*api.Option{pkgName: {}},
-			Values:        map[string]map[string]any{pkgName: {}},
-			BaseConfig:    cfg.Clone(),
-			ConfigFile:    "configs/child.json",
-			FocusActive:   true,
+	makeScope := func(name string, pkgName string) config.WorkbenchScope {
+		u := resolved.UnitMap[name]
+		return config.WorkbenchScope{
+			Name:        name,
+			Install:     u.Install,
+			Roots:       u.Roots,
+			Extends:     u.Extends,
+			Inherited:   u.Inherited,
+			LeafConfig:  u.Leaf,
+			FocusActive: true,
 			InitialPreview: config.Preview{
 				Roots:          []string{pkgName},
 				ActivePackages: map[string]bool{pkgName: true},
@@ -69,25 +69,20 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 		}
 	}
 
-	rootWB := makeWB(leaf, "//app")
-	rootWB.MultiUnit = true
-	rootWB.Resolved = resolved
-	rootWB.Units = []*config.WorkbenchUnit{
-		{
-			Name:       "boot",
-			Install:    false,
-			Roots:      []string{"//boot"},
-			Inherited:  resolved.UnitMap["boot"].Inherited,
-			Workbench:  makeWB(resolved.UnitMap["boot"].Config, "//boot"),
-			Provenance: resolved.UnitMap["boot"].Provenance,
+	rootWB := &config.Workbench{
+		Packages: []buildscript.Source{
+			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
+			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
 		},
-		{
-			Name:       "app",
-			Install:    true,
-			Roots:      []string{"//app"},
-			Inherited:  resolved.UnitMap["app"].Inherited,
-			Workbench:  makeWB(resolved.UnitMap["app"].Config, "//app"),
-			Provenance: resolved.UnitMap["app"].Provenance,
+		GlobalOptions: map[string]*api.Option{"optimization": optDef},
+		Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}},
+		ConfigFile:    "configs/child.json",
+		MultiUnit:     true,
+		Resolved:      resolved,
+		LeafConfig:    leaf.Clone(),
+		Scopes: []config.WorkbenchScope{
+			makeScope("boot", "//boot"),
+			makeScope("app", "//app"),
 		},
 	}
 
@@ -99,7 +94,7 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 }
 
 func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
-	m, leaf := buildMultiUnitTestModel(t)
+	m, _ := buildMultiUnitTestModel(t)
 
 	if m.MultiUnitScopeCount() != 2 {
 		t.Fatalf("MultiUnitScopeCount = %d, want 2 ([boot], [app])", m.MultiUnitScopeCount())
@@ -186,7 +181,7 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 		t.Fatalf("totalModifiedCount with description edit = %d, want 2", got)
 	}
 	m.saved = true
-	committed, err := m.result().Commit(leaf, nil, nil)
+	committed, err := m.result().Commit(nil)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -297,81 +292,54 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		}, true
 	}
 
-	appCfg := resolved.UnitMap["app"].Config
-	appInitPrev, _ := appPreview(appCfg)
-	appWB := &config.Workbench{
+	appUnit := resolved.UnitMap["app"]
+	appInitPrev, _ := appPreview(appUnit.Config)
+	bootUnit := resolved.UnitMap["boot"]
+	bootInitPrev, _ := bootPreview(bootUnit.Config)
+
+	rootWB := &config.Workbench{
 		Packages: []buildscript.Source{
 			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
+			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
 			{Name: "//board/evb", Path: filepath.Join(root, "board", "evb", "build.go"), Dir: filepath.Join(root, "board", "evb")},
 			{Name: "//board/k137", Path: filepath.Join(root, "board", "k137", "build.go"), Dir: filepath.Join(root, "board", "k137")},
 			{Name: "//demos/lvgl", Path: filepath.Join(root, "demos", "lvgl", "build.go"), Dir: filepath.Join(root, "demos", "lvgl")},
 		},
 		Deps: map[string][]string{
-			"//app": {"//board/evb", "//board/k137", "//demos/lvgl"},
-		},
-		Options: map[string]map[string]*api.Option{
-			"//app":        {"board": boardOpt, "demo": demoOpt},
-			"//demos/lvgl": {"fps": fpsOpt},
-		},
-		Values: map[string]map[string]any{
-			"//app":        config.GetEntry(appCfg, "//app").Options,
-			"//demos/lvgl": {},
-		},
-		GlobalOptions:  map[string]*api.Option{},
-		GlobalValues:   map[string]any{},
-		BaseConfig:     appCfg.Clone(),
-		FocusActive:    true,
-		InitialPreview: appInitPrev,
-		Preview:        appPreview,
-	}
-
-	bootCfg := resolved.UnitMap["boot"].Config
-	bootInitPrev, _ := bootPreview(bootCfg)
-	bootWB := &config.Workbench{
-		Packages: []buildscript.Source{
-			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
-			{Name: "//board/evb", Path: filepath.Join(root, "board", "evb", "build.go"), Dir: filepath.Join(root, "board", "evb")},
-			{Name: "//board/k137", Path: filepath.Join(root, "board", "k137", "build.go"), Dir: filepath.Join(root, "board", "k137")},
-		},
-		Deps: map[string][]string{
+			"//app":  {"//board/evb", "//board/k137", "//demos/lvgl"},
 			"//boot": {"//board/evb", "//board/k137"},
 		},
 		Options: map[string]map[string]*api.Option{
-			"//boot": {"board": boardOpt},
+			"//app":        {"board": boardOpt, "demo": demoOpt},
+			"//boot":       {"board": boardOpt},
+			"//demos/lvgl": {"fps": fpsOpt},
 		},
-		Values: map[string]map[string]any{
-			"//boot": config.GetEntry(bootCfg, "//boot").Options,
-		},
-		GlobalOptions:  map[string]*api.Option{},
-		GlobalValues:   map[string]any{},
-		BaseConfig:     bootCfg.Clone(),
-		FocusActive:    true,
-		InitialPreview: bootInitPrev,
-		Preview:        bootPreview,
-	}
-
-	rootWB := &config.Workbench{
-		BaseConfig: leaf.Clone(),
-		ConfigFile: "configs/product.json",
-		MultiUnit:  true,
-		Resolved:   resolved,
-		Units: []*config.WorkbenchUnit{
+		GlobalOptions: map[string]*api.Option{},
+		LeafConfig:    leaf.Clone(),
+		ConfigFile:    "configs/product.json",
+		MultiUnit:     true,
+		Resolved:      resolved,
+		Scopes: []config.WorkbenchScope{
 			{
-				Name:       "app",
-				Install:    false,
-				Roots:      []string{"//app"},
-				Extends:    "sku-k137",
-				Inherited:  resolved.UnitMap["app"].Inherited,
-				Workbench:  appWB,
-				Provenance: resolved.UnitMap["app"].Provenance,
+				Name:           "app",
+				Install:        false,
+				Roots:          []string{"//app"},
+				Extends:        "sku-k137",
+				Inherited:      appUnit.Inherited,
+				LeafConfig:     appUnit.Leaf,
+				FocusActive:    true,
+				InitialPreview: appInitPrev,
+				Preview:        appPreview,
 			},
 			{
-				Name:       "boot",
-				Install:    true,
-				Roots:      []string{"//boot"},
-				Inherited:  resolved.UnitMap["boot"].Inherited,
-				Workbench:  bootWB,
-				Provenance: resolved.UnitMap["boot"].Provenance,
+				Name:           "boot",
+				Install:        true,
+				Roots:          []string{"//boot"},
+				Inherited:      bootUnit.Inherited,
+				LeafConfig:     bootUnit.Leaf,
+				FocusActive:    true,
+				InitialPreview: bootInitPrev,
+				Preview:        bootPreview,
 			},
 		},
 	}
@@ -406,15 +374,15 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		return ""
 	}
 
-	if !m.preview.ActivePackages["//board/k137"] || m.preview.ActivePackages["//board/evb"] {
-		t.Fatalf("app initial active boards = %v, want //board/k137 active and //board/evb inactive", m.preview.ActivePackages)
+	if !m.activePreview().ActivePackages["//board/k137"] || m.activePreview().ActivePackages["//board/evb"] {
+		t.Fatalf("app initial active boards = %v, want //board/k137 active and //board/evb inactive", m.activePreview().ActivePackages)
 	}
-	if !m.preview.ActivePackages["//demos/lvgl"] {
-		t.Fatalf("app initial active packages missing inherited //demos/lvgl: %v", m.preview.ActivePackages)
+	if !m.activePreview().ActivePackages["//demos/lvgl"] {
+		t.Fatalf("app initial active packages missing inherited //demos/lvgl: %v", m.activePreview().ActivePackages)
 	}
-	appDeps := strings.Join(m.preview.ActiveDeps["//app"], ",")
+	appDeps := strings.Join(m.activePreview().ActiveDeps["//app"], ",")
 	if !strings.Contains(appDeps, "//board/k137") || !strings.Contains(appDeps, "//demos/lvgl") {
-		t.Fatalf("app initial active deps = %v, want //board/k137 and //demos/lvgl", m.preview.ActiveDeps["//app"])
+		t.Fatalf("app initial active deps = %v, want //board/k137 and //demos/lvgl", m.activePreview().ActiveDeps["//app"])
 	}
 	if g := findGroup("//board/k137"); g != LocalGroupPkgName {
 		t.Fatalf("//board/k137 tree group = %q, want %q", g, LocalGroupPkgName)
@@ -428,8 +396,8 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 
 	m.selectedPkg = "//app"
 	m.setValue("board", "evb")
-	if !m.preview.ActivePackages["//board/evb"] || m.preview.ActivePackages["//board/k137"] {
-		t.Fatalf("app active boards after choice toggle = %v, want //board/evb active", m.preview.ActivePackages)
+	if !m.activePreview().ActivePackages["//board/evb"] || m.activePreview().ActivePackages["//board/k137"] {
+		t.Fatalf("app active boards after choice toggle = %v, want //board/evb active", m.activePreview().ActivePackages)
 	}
 	if g := findGroup("//board/evb"); g != LocalGroupPkgName {
 		t.Fatalf("//board/evb tree group after toggle = %q, want %q", g, LocalGroupPkgName)
@@ -438,23 +406,23 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		t.Fatalf("//board/k137 tree group after toggle = %q, want %q", g, InactiveGroupPkgName)
 	}
 	m.setValue("demo", false)
-	if m.preview.ActivePackages["//demos/lvgl"] {
-		t.Fatalf("app active packages after demo=false should deactivate //demos/lvgl: %v", m.preview.ActivePackages)
+	if m.activePreview().ActivePackages["//demos/lvgl"] {
+		t.Fatalf("app active packages after demo=false should deactivate //demos/lvgl: %v", m.activePreview().ActivePackages)
 	}
 	if g := findGroup("//demos/lvgl"); g != InactiveGroupPkgName {
 		t.Fatalf("//demos/lvgl tree group after demo=false = %q, want %q", g, InactiveGroupPkgName)
 	}
-	if strings.Contains(strings.Join(m.preview.ActiveDeps["//app"], ","), "//demos/lvgl") {
-		t.Fatalf("app active deps after demo=false still has //demos/lvgl: %v", m.preview.ActiveDeps["//app"])
+	if strings.Contains(strings.Join(m.activePreview().ActiveDeps["//app"], ","), "//demos/lvgl") {
+		t.Fatalf("app active deps after demo=false still has //demos/lvgl: %v", m.activePreview().ActiveDeps["//app"])
 	}
 
 	m.SwitchScope(1)
-	if !m.preview.ActivePackages["//board/k137"] || m.preview.ActivePackages["//board/evb"] {
-		t.Fatalf("boot active boards were polluted by app edits: %v", m.preview.ActivePackages)
+	if !m.activePreview().ActivePackages["//board/k137"] || m.activePreview().ActivePackages["//board/evb"] {
+		t.Fatalf("boot active boards were polluted by app edits: %v", m.activePreview().ActivePackages)
 	}
 
 	m.saved = true
-	committed, err := m.result().Commit(leaf, nil, nil)
+	committed, err := m.result().Commit(nil)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -495,45 +463,44 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	makeWB := func(cfg *config.ConfigFile, pkgName string) *config.Workbench {
-		return &config.Workbench{
-			Packages:      []buildscript.Source{{Name: pkgName, Path: filepath.Join(root, "build.go"), Dir: root}},
-			GlobalOptions: map[string]*api.Option{},
-			GlobalValues:  map[string]any{},
-			Options:       map[string]map[string]*api.Option{pkgName: {}},
-			Values:        map[string]map[string]any{pkgName: {}},
-			BaseConfig:    cfg.Clone(),
-			ConfigFile:    "configs/product.json",
-			FocusActive:   true,
-			InitialPreview: config.Preview{
-				Roots:          []string{pkgName},
-				ActivePackages: map[string]bool{pkgName: true},
+	rootWB := &config.Workbench{
+		Packages: []buildscript.Source{
+			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
+			{Name: "//orphan", Path: filepath.Join(root, "orphan", "build.go"), Dir: filepath.Join(root, "orphan")},
+			{Name: "//firmware", Path: filepath.Join(root, "firmware", "build.go"), Dir: filepath.Join(root, "firmware")},
+		},
+		GlobalOptions: map[string]*api.Option{},
+		Options:       map[string]map[string]*api.Option{"//app": {}, "//orphan": {}, "//firmware": {}},
+		ConfigFile:    "configs/product.json",
+		MultiUnit:     true,
+		Resolved:      resolved,
+		LeafConfig:    leaf.Clone(),
+		Scopes: []config.WorkbenchScope{
+			{
+				Name:           "app",
+				Install:        false,
+				Roots:          []string{"//app"},
+				Consumers:      []string{"firmware"},
+				LeafConfig:     resolved.UnitMap["app"].Leaf,
+				FocusActive:    true,
+				InitialPreview: config.Preview{Roots: []string{"//app"}, ActivePackages: map[string]bool{"//app": true}},
 			},
-		}
-	}
-
-	rootWB := makeWB(leaf, "//firmware")
-	rootWB.MultiUnit = true
-	rootWB.Resolved = resolved
-	rootWB.Units = []*config.WorkbenchUnit{
-		{
-			Name:      "app",
-			Install:   false,
-			Roots:     []string{"//app"},
-			Consumers: []string{"firmware"},
-			Workbench: makeWB(resolved.UnitMap["app"].Config, "//app"),
-		},
-		{
-			Name:      "orphan",
-			Install:   false,
-			Roots:     []string{"//orphan"},
-			Workbench: makeWB(resolved.UnitMap["orphan"].Config, "//orphan"),
-		},
-		{
-			Name:      "firmware",
-			Install:   true,
-			Roots:     []string{"//firmware"},
-			Workbench: makeWB(resolved.UnitMap["firmware"].Config, "//firmware"),
+			{
+				Name:           "orphan",
+				Install:        false,
+				Roots:          []string{"//orphan"},
+				LeafConfig:     resolved.UnitMap["orphan"].Leaf,
+				FocusActive:    true,
+				InitialPreview: config.Preview{Roots: []string{"//orphan"}, ActivePackages: map[string]bool{"//orphan": true}},
+			},
+			{
+				Name:           "firmware",
+				Install:        true,
+				Roots:          []string{"//firmware"},
+				LeafConfig:     resolved.UnitMap["firmware"].Leaf,
+				FocusActive:    true,
+				InitialPreview: config.Preview{Roots: []string{"//firmware"}, ActivePackages: map[string]bool{"//firmware": true}},
+			},
 		},
 	}
 
@@ -608,52 +575,39 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none")
-	makeWB := func(cfg *config.ConfigFile, pkgName string) *config.Workbench {
-		vals := map[string]any{"algo": "none"}
-		if e := cfg.Entries["//common"]; e != nil {
-			if v, ok := e.Options["algo"]; ok {
-				vals["algo"] = v
-			}
-		}
-		return &config.Workbench{
-			Packages: []buildscript.Source{
-				{Name: pkgName, Path: filepath.Join(root, "build.go"), Dir: root},
-				{Name: "//common", Path: filepath.Join(root, "common", "build.go"), Dir: filepath.Join(root, "common")},
-			},
-			GlobalOptions: map[string]*api.Option{},
-			GlobalValues:  config.BuildGlobalValues(cfg),
-			Options:       map[string]map[string]*api.Option{pkgName: {}, "//common": {"algo": algoDef}},
-			Values:        map[string]map[string]any{pkgName: {}, "//common": vals},
-			BaseConfig:    cfg.Clone(),
-			ConfigFile:    "configs/prod.json",
-			FocusActive:   true,
-			InitialPreview: config.Preview{
-				Roots:          []string{pkgName},
-				ActivePackages: map[string]bool{pkgName: true, "//common": true},
-			},
-		}
-	}
-	rootWB := makeWB(leaf, "//app")
-	rootWB.MultiUnit = true
-	rootWB.Resolved = resolved
-	rootWB.Units = []*config.WorkbenchUnit{
-		{
-			Name:                "boot",
-			Install:             false,
-			Roots:               []string{"//boot"},
-			Inherited:           resolved.UnitMap["boot"].Inherited,
-			InheritedProvenance: resolved.UnitMap["boot"].InheritedProvenance,
-			Workbench:           makeWB(resolved.UnitMap["boot"].Config, "//boot"),
-			Provenance:          resolved.UnitMap["boot"].Provenance,
+	bootU := resolved.UnitMap["boot"]
+	appU := resolved.UnitMap["app"]
+	rootWB := &config.Workbench{
+		Packages: []buildscript.Source{
+			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
+			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
+			{Name: "//common", Path: filepath.Join(root, "common", "build.go"), Dir: filepath.Join(root, "common")},
 		},
-		{
-			Name:                "app",
-			Install:             true,
-			Roots:               []string{"//app"},
-			Inherited:           resolved.UnitMap["app"].Inherited,
-			InheritedProvenance: resolved.UnitMap["app"].InheritedProvenance,
-			Workbench:           makeWB(resolved.UnitMap["app"].Config, "//app"),
-			Provenance:          resolved.UnitMap["app"].Provenance,
+		GlobalOptions: map[string]*api.Option{},
+		Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}, "//common": {"algo": algoDef}},
+		ConfigFile:    "configs/prod.json",
+		MultiUnit:     true,
+		Resolved:      resolved,
+		LeafConfig:    leaf.Clone(),
+		Scopes: []config.WorkbenchScope{
+			{
+				Name:           "boot",
+				Install:        false,
+				Roots:          []string{"//boot"},
+				Inherited:      bootU.Inherited,
+				LeafConfig:     bootU.Leaf,
+				FocusActive:    true,
+				InitialPreview: config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true, "//common": true}},
+			},
+			{
+				Name:           "app",
+				Install:        true,
+				Roots:          []string{"//app"},
+				Inherited:      appU.Inherited,
+				LeafConfig:     appU.Leaf,
+				FocusActive:    true,
+				InitialPreview: config.Preview{Roots: []string{"//app"}, ActivePackages: map[string]bool{"//app": true, "//common": true}},
+			},
 		},
 	}
 
@@ -682,7 +636,7 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 		t.Fatalf("reverted //common:algo provenance = %q, want [shared]", badge)
 	}
 	m.saved = true
-	committed, err := m.result().Commit(leaf, nil, nil)
+	committed, err := m.result().Commit(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

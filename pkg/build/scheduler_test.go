@@ -22,9 +22,10 @@ func TestCollectDepArtifactsMissingNonVoidArtifact(t *testing.T) {
 		t.Fatalf("NewBuildGraph: %v", err)
 	}
 
-	s := &Scheduler{ctx: context.Background(),
-		graph: graph,
-		pkgs:  map[string]*PkgInfo{"p": {PkgDirs: api.PkgDirs{SourceDir: t.TempDir()}}},
+	s := &Scheduler{
+		ctx:      context.Background(),
+		graph:    graph,
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: t.TempDir()}}}},
 	}
 
 	appNode, err := graph.GetNode("p:app")
@@ -67,26 +68,26 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 	leafDir := t.TempDir()
 	midDir := t.TempDir()
 	appDir := t.TempDir()
-	s := newScheduler(schedulerConfig{
+	s := makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
-		Layouts: map[string]*PackageLayout{
-			"//leaf": {Dirs: api.PkgDirs{SourceDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true},
-			"//mid":  {Dirs: api.PkgDirs{SourceDir: midDir, BuildDir: midDir}, BuildKey: "k", Ready: true},
-			"//app":  {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+		Packages: map[string]PackageSpec{
+			"//leaf": {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true}},
+			"//mid":  {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: midDir, BuildDir: midDir}, BuildKey: "k", Ready: true}},
+			"//app":  {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true}},
 		},
 		GlobalFlags: &[4][]string{},
 	})
 
-	wantMid := PlacementFor(mid, s.pkgs["//mid"], s.targetOS("//mid")).OutputPath
+	wantMid := PlacementFor(mid, s.pkgInfo("//mid"), s.targetOS("//mid")).OutputPath
 	if err := os.MkdirAll(filepath.Dir(wantMid), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(wantMid, []byte("arch"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	wantLeaf := PlacementFor(leaf, s.pkgs["//leaf"], s.targetOS("//leaf")).OutputPath
+	wantLeaf := PlacementFor(leaf, s.pkgInfo("//leaf"), s.targetOS("//leaf")).OutputPath
 	if err := os.MkdirAll(filepath.Dir(wantLeaf), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -155,14 +156,13 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 	}
 	pkg := api.NewPackage().SetName("p")
 	runOnce := func() error {
-		s := newScheduler(schedulerConfig{
+		s := makeTestScheduler(testSchedulerSpec{
 			Graph:     graph,
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
-			Layouts: map[string]*PackageLayout{
-				"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			Packages: map[string]PackageSpec{
+				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
-			Packages:    map[string]*api.Package{"p": pkg},
 			GlobalFlags: &[4][]string{},
 		})
 		return s.Build("p:gen")
@@ -240,14 +240,13 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 	}
 	pkg := api.NewPackage().SetName("//p")
 	runAll := func() error {
-		s := newScheduler(schedulerConfig{
+		s := makeTestScheduler(testSchedulerSpec{
 			Graph:     graph,
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
-			Layouts: map[string]*PackageLayout{
-				"//p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			Packages: map[string]PackageSpec{
+				"//p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
-			Packages:    map[string]*api.Package{"//p": pkg},
 			GlobalFlags: &[4][]string{},
 		})
 		return s.BuildAll()
@@ -303,17 +302,16 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := api.NewPackage().SetName("p")
-	api.BindScriptDigest(pkg, "digest-1")
+	_ = api.BindInitScriptPackage(pkg, "", "", "digest-1", nil, nil)
 
 	runOnce := func() error {
-		s := newScheduler(schedulerConfig{
+		s := makeTestScheduler(testSchedulerSpec{
 			Graph:     graph,
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
-			Layouts: map[string]*PackageLayout{
-				"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			Packages: map[string]PackageSpec{
+				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
-			Packages:    map[string]*api.Package{"p": pkg},
 			GlobalFlags: &[4][]string{},
 		})
 		return s.Build("p:gen")
@@ -331,7 +329,7 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 	if runs != 1 {
 		t.Fatalf("runs after same digest = %d, want 1", runs)
 	}
-	api.BindScriptDigest(pkg, "digest-2")
+	_ = api.BindInitScriptPackage(pkg, "", "", "digest-2", nil, nil)
 	if err := runOnce(); err != nil {
 		t.Fatalf("third run after script digest change: %v", err)
 	}
@@ -365,21 +363,20 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 	}
 
 	pkg := api.NewPackage().SetName("p")
-	api.BindScriptDigest(pkg, "digest-1")
+	_ = api.BindInitScriptPackage(pkg, "", "", "digest-1", nil, nil)
 
 	runOnce := func(ver string) error {
 		graph, err := NewBuildGraph(makeTargets("p", makeGen(ver)), nil)
 		if err != nil {
 			return err
 		}
-		s := newScheduler(schedulerConfig{
+		s := makeTestScheduler(testSchedulerSpec{
 			Graph:     graph,
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
-			Layouts: map[string]*PackageLayout{
-				"p": {Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true},
+			Packages: map[string]PackageSpec{
+				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
-			Packages:    map[string]*api.Package{"p": pkg},
 			GlobalFlags: &[4][]string{},
 		})
 		return s.Build("p:gen")
@@ -485,9 +482,9 @@ func TestCollectDepArtifactsVoidTargetWithoutProvidedLibs(t *testing.T) {
 	s := &Scheduler{
 		ctx:   context.Background(),
 		graph: graph,
-		pkgs: map[string]*PkgInfo{
-			"//dep":     {PkgDirs: api.PkgDirs{InstallDir: installDir}},
-			"//wrapper": {PkgDirs: api.PkgDirs{InstallDir: wrapperDir}},
+		packages: map[string]PackageSpec{
+			"//dep":     {Info: &PkgInfo{PkgDirs: api.PkgDirs{InstallDir: installDir}}},
+			"//wrapper": {Info: &PkgInfo{PkgDirs: api.PkgDirs{InstallDir: wrapperDir}}},
 		},
 	}
 	appNode, err := graph.GetNode("//app:app")
@@ -577,11 +574,11 @@ func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
 	runnerDir := t.TempDir()
 	appDir := t.TempDir()
 
-	s := newScheduler(schedulerConfig{
+	s := makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
-		Layouts: map[string]*PackageLayout{
+		Packages: testPackageSpecsFromLayouts(map[string]*PackageLayout{
 			"//leaf":        {Dirs: api.PkgDirs{SourceDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true},
 			"//impl_a":      {Dirs: api.PkgDirs{SourceDir: implADir, BuildDir: implADir}, BuildKey: "k", Ready: true},
 			"//impl_b":      {Dirs: api.PkgDirs{SourceDir: implBDir, BuildDir: implBDir}, BuildKey: "k", Ready: true},
@@ -593,13 +590,13 @@ func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
 			"//app":         {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
 			"//app_blocked": {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
 			"//app_runner":  {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
-		},
+		}),
 		GlobalFlags: &[4][]string{},
 	})
 
-	wantLeaf := PlacementFor(leaf, s.pkgs["//leaf"], s.targetOS("//leaf")).OutputPath
-	wantImplA := PlacementFor(implA, s.pkgs["//impl_a"], s.targetOS("//impl_a")).OutputPath
-	wantImplB := PlacementFor(implB, s.pkgs["//impl_b"], s.targetOS("//impl_b")).OutputPath
+	wantLeaf := PlacementFor(leaf, s.pkgInfo("//leaf"), s.targetOS("//leaf")).OutputPath
+	wantImplA := PlacementFor(implA, s.pkgInfo("//impl_a"), s.targetOS("//impl_a")).OutputPath
+	wantImplB := PlacementFor(implB, s.pkgInfo("//impl_b"), s.targetOS("//impl_b")).OutputPath
 	for _, p := range []string{wantLeaf, wantImplA, wantImplB} {
 		if err := os.WriteFile(p, []byte("archive"), 0644); err != nil {
 			t.Fatal(err)
@@ -708,11 +705,11 @@ func TestCollectDepArtifactsGroupingVoidRespectsHostBoundaryAndCXXLink(t *testin
 		t.Fatalf("NewBuildGraph: %v", err)
 	}
 
-	s := newScheduler(schedulerConfig{
+	s := makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
-		Layouts: map[string]*PackageLayout{
+		Packages: testPackageSpecsFromLayouts(map[string]*PackageLayout{
 			"//cxxlib":      {Dirs: api.PkgDirs{SourceDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
 			"//hostlib":     {Dirs: api.PkgDirs{SourceDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
 			"//hgroup":      {Dirs: api.PkgDirs{SourceDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
@@ -720,12 +717,12 @@ func TestCollectDepArtifactsGroupingVoidRespectsHostBoundaryAndCXXLink(t *testin
 			"//bgroup":      {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
 			"//app":         {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
 			"//app_blocked": {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
-		},
+		}),
 		GlobalFlags: &[4][]string{},
 	})
 
-	wantCXX := PlacementFor(cxxLib, s.pkgs["//cxxlib"], s.targetOS("//cxxlib")).OutputPath
-	wantHost := PlacementFor(hostLib, s.pkgs["//hostlib"], s.targetOS("//hostlib")).OutputPath
+	wantCXX := PlacementFor(cxxLib, s.pkgInfo("//cxxlib"), s.targetOS("//cxxlib")).OutputPath
+	wantHost := PlacementFor(hostLib, s.pkgInfo("//hostlib"), s.targetOS("//hostlib")).OutputPath
 	for _, p := range []string{wantCXX, wantHost} {
 		if err := os.WriteFile(p, []byte("archive"), 0644); err != nil {
 			t.Fatal(err)
@@ -796,16 +793,16 @@ func TestNeedsCXXLinkGroupingVoidVisitedUnderStaticBeforeBinary(t *testing.T) {
 		t.Fatalf("NewBuildGraph: %v", err)
 	}
 
-	s := newScheduler(schedulerConfig{
+	s := makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
-		Layouts: map[string]*PackageLayout{
+		Packages: testPackageSpecsFromLayouts(map[string]*PackageLayout{
 			"//cxxlib": {Dirs: api.PkgDirs{SourceDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
 			"//grp":    {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
 			"//mid":    {Dirs: api.PkgDirs{SourceDir: cLibDir, BuildDir: cLibDir}, BuildKey: "k", Ready: true},
 			"//app":    {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
-		},
+		}),
 		GlobalFlags: &[4][]string{},
 	})
 

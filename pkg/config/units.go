@@ -336,57 +336,49 @@ func unmarshalEntriesMap(raw json.RawMessage, strict bool) (map[string]*EntryCon
 	return entries, nil
 }
 
-type ValueSource string
-
-const (
-	ValueSourceDefault ValueSource = "default"
-	ValueSourceShared  ValueSource = "shared"
-	ValueSourceExtends ValueSource = "extends"
-	ValueSourceUnit    ValueSource = "unit"
-	ValueSourceCleared ValueSource = "cleared"
-)
-
-type OptionProvenance struct {
-	Global   map[string]ValueSource
-	EntryOpt map[string]map[string]ValueSource
-	Entry    map[string]ValueSource
+type tierSourceMap struct {
+	global   map[string]Provenance
+	entryOpt map[string]map[string]Provenance
+	entry    map[string]Provenance
 }
 
-func NewOptionProvenance() OptionProvenance {
-	return OptionProvenance{
-		Global:   make(map[string]ValueSource),
-		EntryOpt: make(map[string]map[string]ValueSource),
-		Entry:    make(map[string]ValueSource),
+func newTierSourceMap() tierSourceMap {
+	return tierSourceMap{
+		global:   make(map[string]Provenance),
+		entryOpt: make(map[string]map[string]Provenance),
+		entry:    make(map[string]Provenance),
 	}
-}
-
-func (p OptionProvenance) Clone() OptionProvenance {
-	out := NewOptionProvenance()
-	for k, v := range p.Global {
-		out.Global[k] = v
-	}
-	for pkg, opts := range p.EntryOpt {
-		cp := make(map[string]ValueSource, len(opts))
-		for k, v := range opts {
-			cp[k] = v
-		}
-		out.EntryOpt[pkg] = cp
-	}
-	for k, v := range p.Entry {
-		out.Entry[k] = v
-	}
-	return out
 }
 
 type ResolvedUnit struct {
-	Name                string
-	Roots               []string
-	Install             bool
-	Config              *ConfigFile
-	Inherited           *ConfigFile
-	InheritedProvenance OptionProvenance
-	Extends             string
-	Provenance          OptionProvenance
+	Name      string
+	Roots     []string
+	Install   bool
+	Config    *ConfigFile
+	Inherited []ConfigTier
+	Leaf      *ConfigFile
+	Tiers     []ConfigTier
+	Extends   string
+}
+
+func (u *ResolvedUnit) EntryOnlyFromShared(pkgName string) bool {
+	if u == nil {
+		return false
+	}
+	hasShared := false
+	for _, tier := range u.Tiers {
+		if tier.Config == nil {
+			continue
+		}
+		if e := tier.Config.Entries[pkgName]; e != nil && len(e.Options) > 0 {
+			if tier.Source == ProvenanceShared {
+				hasShared = true
+			} else {
+				return false
+			}
+		}
+	}
+	return hasShared
 }
 
 type ResolvedProjectConfig struct {
@@ -404,70 +396,6 @@ func (r *ResolvedProjectConfig) UnitNames() []string {
 		return nil
 	}
 	return append([]string(nil), r.UnitOrder...)
-}
-
-func (r *ResolvedProjectConfig) LowerLayerHasOption(projectDir, unitName, pkg, opt string) (bool, error) {
-	if r == nil || r.Leaf == nil {
-		return false, nil
-	}
-	if !r.MultiUnit {
-		if r.Leaf.Extends == "" {
-			return false, nil
-		}
-		parent, err := resolveSingleFileChain(projectDir, r.Leaf.Extends, 1, map[string]bool{r.Selector: true})
-		if err != nil {
-			return false, err
-		}
-		return parent.HasExplicitOption(pkg, opt), nil
-	}
-
-	if unitName == "" {
-		return false, nil
-	}
-
-	lowerCfg, err := r.resolveUnitWithoutLeafLocal(projectDir, unitName)
-	if err != nil {
-		return false, err
-	}
-	return lowerCfg.HasExplicitOption(pkg, opt), nil
-}
-
-func (r *ResolvedProjectConfig) resolveUnitWithoutLeafLocal(projectDir, unitName string) (*ConfigFile, error) {
-	chain, err := loadMultiChain(projectDir, r.Selector, r.Leaf, 0, map[string]bool{})
-	if err != nil {
-		return nil, err
-	}
-	eff := newConfigFile()
-	prov := NewOptionProvenance()
-	applyChainShared(eff, chain, &prov)
-
-	unitExtends := ""
-	for _, f := range chain.files {
-		if u, ok := f.cfg.Units[unitName]; ok {
-			if u == nil {
-				unitExtends = ""
-				continue
-			}
-			if u.ClearedFields["extends"] {
-				unitExtends = ""
-			} else if u.Extends != "" {
-				unitExtends = u.Extends
-			}
-		}
-	}
-	if unitExtends != "" {
-		extCfg, err := resolveSingleFileChain(projectDir, unitExtends, 1, map[string]bool{r.Selector: true})
-		if err != nil {
-			return nil, err
-		}
-		applyLayerData(eff, configLayerData(extCfg), ValueSourceExtends, &prov)
-	}
-	for i := 0; i < len(chain.files)-1; i++ {
-		if u, ok := chain.files[i].cfg.Units[unitName]; ok && u != nil {
-			applyLayerData(eff, unitLayerData(u), ValueSourceExtends, &prov)
-		}
-	}
-	return eff, nil
 }
 
 type loadedChainFile struct {
@@ -494,16 +422,9 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 		if leaf.HasUnitsField {
 			return nil, fmt.Errorf("config %s: units map must not be empty", sel)
 		}
-		resolvedCfg, err := resolveSingleFromLeaf(projectDir, sel, leaf)
+		unit, err := resolveSingleUnit(projectDir, sel, leaf)
 		if err != nil {
 			return nil, err
-		}
-		unit := &ResolvedUnit{
-			Name:       DefaultUnitName,
-			Roots:      resolvedCfg.RootOverrides(),
-			Install:    true,
-			Config:     resolvedCfg,
-			Provenance: NewOptionProvenance(),
 		}
 		return &ResolvedProjectConfig{
 			MultiUnit: false,
@@ -603,22 +524,35 @@ func detectConfigKind(sel string, leaf *ConfigFile) (bool, error) {
 	return false, nil
 }
 
-func resolveSingleFromLeaf(projectDir, sel string, leaf *ConfigFile) (*ConfigFile, error) {
-	if leaf.Extends == "" {
-		eff := newConfigFile()
-		eff.Description = leaf.Description
-		applyLayerData(eff, configLayerData(leaf), ValueSourceUnit, nil)
-		return eff, nil
+func resolveSingleUnit(projectDir, sel string, leaf *ConfigFile) (*ResolvedUnit, error) {
+	var inheritedTiers []ConfigTier
+	if leaf.Extends != "" {
+		visited := map[string]bool{sel: true}
+		parent, err := resolveSingleFileChain(projectDir, leaf.Extends, 1, visited)
+		if err != nil {
+			return nil, err
+		}
+		inheritedTiers = append(inheritedTiers, ConfigTier{
+			Source: ProvenanceExtends,
+			Config: parent,
+		})
 	}
-	visited := map[string]bool{sel: true}
-	parent, err := resolveSingleFileChain(projectDir, leaf.Extends, 1, visited)
-	if err != nil {
-		return nil, err
-	}
-	eff := parent.Clone()
+	leafCopy := leaf.Clone()
+	tiers := make([]ConfigTier, 0, len(inheritedTiers)+1)
+	tiers = append(tiers, inheritedTiers...)
+	tiers = append(tiers, ConfigTier{Source: ProvenanceUnit, Config: leafCopy})
+	eff, _ := foldEvalTiers(tiers, nil)
 	eff.Description = leaf.Description
-	applyLayerData(eff, configLayerData(leaf), ValueSourceUnit, nil)
-	return eff, nil
+	return &ResolvedUnit{
+		Name:      DefaultUnitName,
+		Roots:     eff.RootOverrides(),
+		Install:   true,
+		Config:    eff,
+		Inherited: inheritedTiers,
+		Leaf:      leafCopy,
+		Tiers:     tiers,
+		Extends:   leaf.Extends,
+	}, nil
 }
 
 func resolveSingleFileChain(projectDir, ref string, depth int, visited map[string]bool) (*ConfigFile, error) {
@@ -643,7 +577,7 @@ func resolveSingleFileChain(projectDir, ref string, depth int, visited map[strin
 	nextVisited[sel] = true
 	if cfg.Extends == "" {
 		eff := newConfigFile()
-		applyLayerData(eff, configLayerData(cfg), ValueSourceExtends, nil)
+		applyLayerData(eff, configLayerData(cfg), ProvenanceExtends, nil)
 		return eff, nil
 	}
 	parent, err := resolveSingleFileChain(projectDir, cfg.Extends, depth+1, nextVisited)
@@ -651,7 +585,7 @@ func resolveSingleFileChain(projectDir, ref string, depth int, visited map[strin
 		return nil, err
 	}
 	eff := parent.Clone()
-	applyLayerData(eff, configLayerData(cfg), ValueSourceExtends, nil)
+	applyLayerData(eff, configLayerData(cfg), ProvenanceExtends, nil)
 	return eff, nil
 }
 
@@ -707,10 +641,41 @@ func loadMultiChain(projectDir, sel string, leaf *ConfigFile, depth int, visited
 	}, nil
 }
 
+func unitToConfigFile(u *UnitConfig) *ConfigFile {
+	if u == nil {
+		return nil
+	}
+	cf := newConfigFile()
+	cf.Root = u.Root
+	if u.Roots != nil {
+		cf.Roots = append([]string(nil), u.Roots...)
+	}
+	if u.Global != nil {
+		cf.Global = u.Global.Clone()
+	}
+	if u.Entries != nil {
+		cf.Entries = make(map[string]*EntryConfig, len(u.Entries))
+		for k, e := range u.Entries {
+			cf.Entries[k] = e.Clone()
+		}
+	}
+	if u.ClearedFields != nil {
+		cf.ClearedFields = maps.Clone(u.ClearedFields)
+	}
+	return cf
+}
+
 func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*ResolvedUnit, error) {
-	eff := newConfigFile()
-	prov := NewOptionProvenance()
-	applyChainShared(eff, chain, &prov)
+	var inheritedTiers []ConfigTier
+
+	sharedEff := newConfigFile()
+	applyChainShared(sharedEff, chain)
+	if (sharedEff.Global != nil && !sharedEff.Global.IsEmpty()) || len(sharedEff.Entries) > 0 {
+		inheritedTiers = append(inheritedTiers, ConfigTier{
+			Source: ProvenanceShared,
+			Config: sharedEff,
+		})
+	}
 
 	unitExtends := ""
 	unitExtendsFromSelector := ""
@@ -742,7 +707,10 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 		if err != nil {
 			return nil, fmt.Errorf("config %s: unit %q: %w", unitExtendsFromSelector, unitName, err)
 		}
-		applyLayerData(eff, configLayerData(extCfg), ValueSourceExtends, &prov)
+		inheritedTiers = append(inheritedTiers, ConfigTier{
+			Source: ProvenanceExtends,
+			Config: extCfg,
+		})
 	}
 
 	install := true
@@ -753,33 +721,38 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 			startIdx = i + 1
 		}
 	}
-	var inherited *ConfigFile
-	var inheritedProv OptionProvenance
+
+	var leafTier ConfigTier
 	for i := startIdx; i < len(chain.files); i++ {
 		f := chain.files[i]
 		u, ok := f.cfg.Units[unitName]
 		if !ok || u == nil {
 			continue
 		}
-		if i == leafIdx {
-			inherited = eff.Clone()
-			inheritedProv = prov.Clone()
-		}
-		src := ValueSourceExtends
-		if i == leafIdx {
-			src = ValueSourceUnit
-		}
 		if u.ClearedFields["install"] {
 			install = true
 		} else if u.Install != nil {
 			install = *u.Install
 		}
-		applyLayerData(eff, unitLayerData(u), src, &prov)
+		if i == leafIdx {
+			leafTier = ConfigTier{
+				Source: ProvenanceUnit,
+				Config: unitToConfigFile(u),
+			}
+		} else {
+			inheritedTiers = append(inheritedTiers, ConfigTier{
+				Source: ProvenanceExtends,
+				Config: unitToConfigFile(u),
+			})
+		}
 	}
-	if inherited == nil {
-		inherited = eff.Clone()
-		inheritedProv = prov.Clone()
+
+	tiers := make([]ConfigTier, 0, len(inheritedTiers)+1)
+	tiers = append(tiers, inheritedTiers...)
+	if leafTier.Config != nil {
+		tiers = append(tiers, leafTier)
 	}
+	eff, _ := foldEvalTiers(tiers, nil)
 
 	roots := eff.RootOverrides()
 	if len(roots) == 0 {
@@ -788,14 +761,14 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 	}
 
 	return &ResolvedUnit{
-		Name:                unitName,
-		Roots:               roots,
-		Install:             install,
-		Config:              eff,
-		Inherited:           inherited,
-		InheritedProvenance: inheritedProv,
-		Extends:             unitExtends,
-		Provenance:          prov,
+		Name:      unitName,
+		Roots:     roots,
+		Install:   install,
+		Config:    eff,
+		Inherited: inheritedTiers,
+		Leaf:      leafTier.Config,
+		Tiers:     tiers,
+		Extends:   unitExtends,
 	}, nil
 }
 
@@ -831,7 +804,7 @@ func sharedLayerData(s *SharedConfig) layerFields {
 	}
 }
 
-func applyChainShared(dst *ConfigFile, chain *multiChain, prov *OptionProvenance) {
+func applyChainShared(dst *ConfigFile, chain *multiChain) {
 	if chain == nil {
 		return
 	}
@@ -842,31 +815,15 @@ func applyChainShared(dst *ConfigFile, chain *multiChain, prov *OptionProvenance
 		if f.cfg.ClearedFields["shared"] {
 			dst.Global = &GlobalConfig{Options: make(map[string]any)}
 			dst.Entries = make(map[string]*EntryConfig)
-			if prov != nil {
-				*prov = NewOptionProvenance()
-			}
 			continue
 		}
 		if f.cfg.Shared != nil {
-			applyLayerData(dst, sharedLayerData(f.cfg.Shared), ValueSourceShared, prov)
+			applyLayerData(dst, sharedLayerData(f.cfg.Shared), ProvenanceShared, nil)
 		}
 	}
 }
 
-func unitLayerData(u *UnitConfig) layerFields {
-	if u == nil {
-		return layerFields{}
-	}
-	return layerFields{
-		root:    u.Root,
-		roots:   u.Roots,
-		global:  u.Global,
-		entries: u.Entries,
-		cleared: u.ClearedFields,
-	}
-}
-
-func applyLayerData(dst *ConfigFile, layer layerFields, src ValueSource, prov *OptionProvenance) {
+func applyLayerData(dst *ConfigFile, layer layerFields, src Provenance, prov *tierSourceMap) {
 	if layer.cleared["root"] {
 		dst.Root = ""
 	}
@@ -884,8 +841,8 @@ func applyLayerData(dst *ConfigFile, layer layerFields, src ValueSource, prov *O
 	if layer.cleared["global"] {
 		dst.Global = &GlobalConfig{Options: make(map[string]any)}
 		if prov != nil {
-			for k := range prov.Global {
-				prov.Global[k] = ValueSourceCleared
+			for k := range prov.global {
+				prov.global[k] = ProvenanceCleared
 			}
 		}
 	} else if layer.global != nil {
@@ -894,12 +851,12 @@ func applyLayerData(dst *ConfigFile, layer layerFields, src ValueSource, prov *O
 	if layer.cleared["entries"] {
 		dst.Entries = make(map[string]*EntryConfig)
 		if prov != nil {
-			for pkg := range prov.Entry {
-				prov.Entry[pkg] = ValueSourceCleared
+			for pkg := range prov.entry {
+				prov.entry[pkg] = ProvenanceCleared
 			}
-			for pkg := range prov.EntryOpt {
-				for opt := range prov.EntryOpt[pkg] {
-					prov.EntryOpt[pkg][opt] = ValueSourceCleared
+			for pkg := range prov.entryOpt {
+				for opt := range prov.entryOpt[pkg] {
+					prov.entryOpt[pkg][opt] = ProvenanceCleared
 				}
 			}
 		}
@@ -908,7 +865,7 @@ func applyLayerData(dst *ConfigFile, layer layerFields, src ValueSource, prov *O
 	}
 }
 
-func applyGlobalLayer(dst *ConfigFile, g *GlobalConfig, src ValueSource, prov *OptionProvenance) {
+func applyGlobalLayer(dst *ConfigFile, g *GlobalConfig, src Provenance, prov *tierSourceMap) {
 	if dst.Global == nil {
 		dst.Global = &GlobalConfig{Options: make(map[string]any)}
 	}
@@ -918,19 +875,19 @@ func applyGlobalLayer(dst *ConfigFile, g *GlobalConfig, src ValueSource, prov *O
 	if g.ClearedFields["toolchain"] {
 		dst.Global.Toolchain = ""
 		if prov != nil {
-			prov.Global[api.ToolchainOptionName] = ValueSourceCleared
+			prov.global[api.ToolchainOptionName] = ProvenanceCleared
 		}
 	} else if g.Toolchain != "" {
 		dst.Global.Toolchain = g.Toolchain
 		if prov != nil {
-			prov.Global[api.ToolchainOptionName] = src
+			prov.global[api.ToolchainOptionName] = src
 		}
 	}
 	if g.ClearedFields["options"] {
 		for k := range dst.Global.Options {
 			delete(dst.Global.Options, k)
 			if prov != nil {
-				prov.Global[k] = ValueSourceCleared
+				prov.global[k] = ProvenanceCleared
 			}
 		}
 	}
@@ -938,18 +895,18 @@ func applyGlobalLayer(dst *ConfigFile, g *GlobalConfig, src ValueSource, prov *O
 		if v == nil {
 			delete(dst.Global.Options, k)
 			if prov != nil {
-				prov.Global[k] = ValueSourceCleared
+				prov.global[k] = ProvenanceCleared
 			}
 			continue
 		}
 		dst.Global.Options[k] = v
 		if prov != nil {
-			prov.Global[k] = src
+			prov.global[k] = src
 		}
 	}
 }
 
-func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src ValueSource, prov *OptionProvenance) {
+func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Provenance, prov *tierSourceMap) {
 	if dst.Entries == nil {
 		dst.Entries = make(map[string]*EntryConfig)
 	}
@@ -957,10 +914,10 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Val
 		if entry == nil {
 			delete(dst.Entries, pkg)
 			if prov != nil {
-				prov.Entry[pkg] = ValueSourceCleared
-				if prov.EntryOpt[pkg] != nil {
-					for opt := range prov.EntryOpt[pkg] {
-						prov.EntryOpt[pkg][opt] = ValueSourceCleared
+				prov.entry[pkg] = ProvenanceCleared
+				if prov.entryOpt[pkg] != nil {
+					for opt := range prov.entryOpt[pkg] {
+						prov.entryOpt[pkg][opt] = ProvenanceCleared
 					}
 				}
 			}
@@ -975,7 +932,7 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Val
 			dstEntry.Options = make(map[string]any)
 		}
 		if prov != nil {
-			prov.Entry[pkg] = src
+			prov.entry[pkg] = src
 		}
 		if entry.ClearedFields["kconfig"] {
 			dstEntry.KConfig = ""
@@ -991,10 +948,10 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Val
 			for k := range dstEntry.Options {
 				delete(dstEntry.Options, k)
 				if prov != nil {
-					if prov.EntryOpt[pkg] == nil {
-						prov.EntryOpt[pkg] = make(map[string]ValueSource)
+					if prov.entryOpt[pkg] == nil {
+						prov.entryOpt[pkg] = make(map[string]Provenance)
 					}
-					prov.EntryOpt[pkg][k] = ValueSourceCleared
+					prov.entryOpt[pkg][k] = ProvenanceCleared
 				}
 			}
 		}
@@ -1002,19 +959,19 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Val
 			if v == nil {
 				delete(dstEntry.Options, k)
 				if prov != nil {
-					if prov.EntryOpt[pkg] == nil {
-						prov.EntryOpt[pkg] = make(map[string]ValueSource)
+					if prov.entryOpt[pkg] == nil {
+						prov.entryOpt[pkg] = make(map[string]Provenance)
 					}
-					prov.EntryOpt[pkg][k] = ValueSourceCleared
+					prov.entryOpt[pkg][k] = ProvenanceCleared
 				}
 				continue
 			}
 			dstEntry.Options[k] = v
 			if prov != nil {
-				if prov.EntryOpt[pkg] == nil {
-					prov.EntryOpt[pkg] = make(map[string]ValueSource)
+				if prov.entryOpt[pkg] == nil {
+					prov.entryOpt[pkg] = make(map[string]Provenance)
 				}
-				prov.EntryOpt[pkg][k] = src
+				prov.entryOpt[pkg][k] = src
 			}
 		}
 	}
@@ -1337,61 +1294,4 @@ func (c *ConfigFile) HasUnitExplicitOption(unitName, pkg, name string) bool {
 
 func (c *ConfigFile) IsMultiUnit() bool {
 	return c != nil && (c.HasUnitsField || len(c.Units) > 0)
-}
-
-type MultiUnitCommitScope struct {
-	Name         string
-	Editor       *Editor
-	RevertGlobal map[string]bool
-	RevertEntry  map[string]map[string]bool
-}
-
-func CommitMultiUnitLeaf(base *ConfigFile, resolved *ResolvedProjectConfig, scopes []MultiUnitCommitScope) (*ConfigFile, error) {
-	if resolved == nil || resolved.Leaf == nil {
-		return base.Clone(), nil
-	}
-	leaf := resolved.Leaf.Clone()
-	if len(scopes) > 0 && scopes[0].Editor != nil {
-		leaf.Description = scopes[0].Editor.Desc
-	}
-
-	for _, sc := range scopes {
-		ed := sc.Editor
-		if ed == nil || sc.Name == "" {
-			continue
-		}
-		for k := range sc.RevertGlobal {
-			leaf.UnsetUnitOption(sc.Name, "", k, false)
-		}
-		for _, d := range ed.Diff() {
-			if d.Package == "" || d.Package == GlobalScope {
-				if sc.RevertGlobal[d.Option] {
-					continue
-				}
-				if !d.NewExplicit {
-					leaf.UnsetUnitOption(sc.Name, "", d.Option, false)
-					continue
-				}
-				leaf.SetUnitOption(sc.Name, "", d.Option, d.New)
-				continue
-			}
-			if sc.RevertEntry[d.Package] != nil && sc.RevertEntry[d.Package][d.Option] {
-				continue
-			}
-			if !d.NewExplicit {
-				leaf.UnsetUnitOption(sc.Name, d.Package, d.Option, false)
-				continue
-			}
-			leaf.SetUnitOption(sc.Name, d.Package, d.Option, d.New)
-		}
-
-		for pkg, opts := range sc.RevertEntry {
-			for k := range opts {
-				leaf.UnsetUnitOption(sc.Name, pkg, k, false)
-			}
-		}
-	}
-
-	PruneEmptyEntries(leaf)
-	return leaf, nil
 }

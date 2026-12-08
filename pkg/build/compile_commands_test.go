@@ -11,13 +11,12 @@ import (
 func TestCompileCommandsMergePreservesTargetOutputs(t *testing.T) {
 	dir := t.TempDir()
 	output := filepath.Join(dir, "compile_commands.json")
-	tools := &ResolvedTools{CC: "cc", CXX: "c++"}
-	first := NewCompileCommandsWriter(tools)
+	first := NewCompileCommandsWriter()
 	first.AddSpec(dir, "shared.c", plannedCCSpec("one.o", "shared.c", "-DFIRST=1"))
 	if err := first.Save(output); err != nil {
 		t.Fatal(err)
 	}
-	second := NewCompileCommandsWriter(tools)
+	second := NewCompileCommandsWriter()
 	second.AddSpec(dir, "shared.c", plannedCCSpec("two.o", "shared.c"))
 	if err := second.Save(output); err != nil {
 		t.Fatal(err)
@@ -52,7 +51,7 @@ func plannedCCSpec(objPath, src string, extra ...string) commandSpec {
 func TestCompileCommandsAddSpecUsesPlannedCommand(t *testing.T) {
 	dir := t.TempDir()
 	output := filepath.Join(dir, "compile_commands.json")
-	writer := NewCompileCommandsWriter(&ResolvedTools{CC: "cc", CXX: "c++"})
+	writer := NewCompileCommandsWriter()
 	writer.AddSpec(dir, "start.S", commandSpec{Program: "clang", Args: []string{"-c", "-x", "assembler-with-cpp", "-o", "obj/start.o", "start.S"}})
 	if err := writer.Save(output); err != nil {
 		t.Fatal(err)

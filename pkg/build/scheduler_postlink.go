@@ -12,11 +12,11 @@ import (
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-func (s *Scheduler) postLinkCommands(target *api.Target, workDir, outputPath string) ([]commandSpec, error) {
+func (s *Scheduler) postLinkCommands(prof *toolProfile, target *api.Target, workDir, outputPath string) ([]commandSpec, error) {
 	steps := target.PostLinkSteps()
 	commands := make([]commandSpec, 0, len(steps))
 	for _, step := range steps {
-		tool := s.resolvePostLinkTool(step.Tool)
+		tool := resolvePostLinkTool(prof, step.Tool)
 		if tool == "" {
 			return nil, fmt.Errorf("post-link tool not found: %s", step.Tool)
 		}
@@ -26,19 +26,20 @@ func (s *Scheduler) postLinkCommands(target *api.Target, workDir, outputPath str
 }
 
 func (s *Scheduler) postLink(resolved *ResolvedTarget) error {
-	workDir := s.pkgs[resolved.Node.PkgName].SourceDir
-	commands, err := s.postLinkCommands(resolved.Node.Target, workDir, resolved.OutputPath)
+	workDir := s.pkgInfo(resolved.Node.PkgName).SourceDir
+	prof := s.profileFor(resolved.Node.PkgName)
+	commands, err := s.postLinkCommands(prof, resolved.Node.Target, workDir, resolved.OutputPath)
 	if err != nil {
 		return err
 	}
-	return s.runPostLinkCommands(s.ctx, commands, resolved)
+	return s.runPostLinkCommands(s.ctx, prof, commands, resolved)
 }
 
-func (s *Scheduler) runPostLinkCommands(ctx context.Context, commands []commandSpec, resolved *ResolvedTarget) error {
-	workDir := s.pkgs[resolved.Node.PkgName].SourceDir
+func (s *Scheduler) runPostLinkCommands(ctx context.Context, prof *toolProfile, commands []commandSpec, resolved *ResolvedTarget) error {
+	workDir := s.pkgInfo(resolved.Node.PkgName).SourceDir
 	for _, command := range commands {
 		vlog.Info("  %s %s", filepath.Base(command.Program), strings.Join(command.Args, " "))
-		out, err := iexec.RunWithOptions(command.Program, command.Args, iexec.RunOptions{Dir: workDir, Env: s.toolchain.CommandEnv(), Context: ctx, CaptureStderr: true})
+		out, err := iexec.RunWithOptions(command.Program, command.Args, iexec.RunOptions{Dir: workDir, Env: prof.toolchainEnv(), Context: ctx, CaptureStderr: true})
 		if err != nil {
 			return err
 		}
@@ -84,18 +85,21 @@ func parseBerkeleySize(output string) *TargetSize {
 	return nil
 }
 
-func (s *Scheduler) resolvePostLinkTool(name string) string {
+func resolvePostLinkTool(prof *toolProfile, name string) string {
+	if prof == nil || prof.resolvedTools == nil {
+		return ""
+	}
 	switch name {
 	case "objcopy":
-		return s.resolvedTools.OBJCOPY
+		return prof.resolvedTools.OBJCOPY
 	case "size":
-		return s.resolvedTools.SIZE
+		return prof.resolvedTools.SIZE
 	case "objdump":
-		return s.resolvedTools.OBJDUMP
+		return prof.resolvedTools.OBJDUMP
 	case "nm":
-		return s.resolvedTools.NM
+		return prof.resolvedTools.NM
 	case "strip":
-		return s.resolvedTools.STRIP
+		return prof.resolvedTools.STRIP
 	}
 	return ""
 }

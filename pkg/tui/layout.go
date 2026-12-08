@@ -348,7 +348,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 
 		count := 0
 		if isGroupBadgeNode(node) {
-			if m.focusActive || node.ContainerID != "" {
+			if m.focusActive() || node.ContainerID != "" {
 				count = subtreePackageCount(node)
 			}
 		} else if !node.IsGroup && node.PkgName != "" {

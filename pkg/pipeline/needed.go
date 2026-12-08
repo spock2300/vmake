@@ -45,8 +45,8 @@ type Needed struct {
 	Rationale string
 }
 
-func computeNeededGraph(graph *resolver.Graph, rootOverrides []string) (Needed, error) {
-	roots, err := computeRootSeeds(graph, rootOverrides)
+func computeNeededForDeps(graph *resolver.Graph, activeDeps map[string][]string, rootOverrides []string) (Needed, error) {
+	roots, err := computeRootSeedsForDeps(graph, activeDeps, rootOverrides)
 	if err != nil {
 		return Needed{}, err
 	}
@@ -58,8 +58,8 @@ func computeNeededGraph(graph *resolver.Graph, rootOverrides []string) (Needed, 
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
-		if node, ok := graph.Packages[name]; ok {
-			for _, dep := range node.Deps {
+		if _, ok := graph.Packages[name]; ok {
+			for _, dep := range depsForNode(graph, activeDeps, name) {
 				if !set[dep] {
 					set[dep] = true
 					queue = append(queue, dep)
@@ -100,11 +100,11 @@ func ComputeNeeded(ctx *RuntimeContext) (Needed, error) {
 	if ctx == nil || ctx.DepGraph == nil {
 		return Needed{}, fmt.Errorf("project dependency graph is not initialized")
 	}
-	return computeNeededGraph(ctx.DepGraph, configRootOverrides(ctx))
+	return computeNeededForDeps(ctx.DepGraph, ctx.activeDeps, configRootOverrides(ctx))
 }
 
 // RootsFromEdges reports the graph roots for a package/edge view. Build
-// reachability uses computeNeededGraph (AddRequires/Deps); this helper serves
+// reachability uses computeNeededForDeps (AddRequires/Deps); this helper serves
 // the reported deps/inspect graph, whose edges also include target-level
 // AddDeps/UseRequires. Both consumers share it instead of sorting edges twice.
 func RootsFromEdges(ctx *RuntimeContext, pkgs []string, edges []PackageEdge, needed NeededSet) []string {

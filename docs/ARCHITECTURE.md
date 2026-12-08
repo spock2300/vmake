@@ -10,16 +10,16 @@ vmake build 执行三个阶段：
 Phase 1: OnRequire
     加载模块清单 vmake.json → 从根构建包（roots / "//"）按路径懒加载 build.go → 收集依赖
     │
-Phase 2: 配置准备 (pipeline.Configure → runConfigPhase)
+Phase 2: 配置准备 (pipeline.CollectStaticConfig + pipeline.ApplyConfigured)
     ├── UpdateOrder — 更新拓扑排序
-    └── OnConfig — 执行 OnConfig 回调 → 收集 Option 定义 → 运行 OnApply 回调
-        → 合并全局选项 (api.MergeGlobalOptions)
+    └── OnConfig（每工程仅一次，写入不可变 LoadedWorkspace）→ 收集 Option/KConfig/ChipProfile 定义
+        → 合并全局选项 (api.MergeGlobalOptions) → per-unit ApplyConfigured 运行 OnApply 回调
     │
 Phase 3: OnBuild (pipeline.RunBuild)
-    ├── prepareBuild — 统一准备 prelude：resolveNeeded（用已解析的包级配置重新执行 OnRequire，
-    │   Resolver.FilterDeps 替换节点.Deps → UpdateOrder → 从入口根 BFS 收集 needed）
+    ├── prepareBuildUnit — 统一准备 prelude：resolveNeeded（通过纯 Resolver.FilterPackageDeps +
+    │   DepGraph.OrderWithDeps 计算单元依赖与拓扑序，不修改共享 DepGraph → 从入口根 BFS 收集 needed）
     │   → resolveActiveChip → resolveBuildConfig → 聚合 global flags（raw/effective/hash）
-    │   inspect 复用同一 prelude（严格 toolchain 校验 + tools 解析由策略位开启）
+    │   inspect 通过 prepareInspectUnit 复用同一 prelude
     ├── prepareConfig — 收集包选项；使用 prelude 的 needed/effective flags（deps 窄路径可为 nil）
     ├── newSourceStage — 解析各包 SourceDir
     ├── prepareAllPackages — 物化外部模块容器与 SetGit 独立上游源码（--locked 时先校验 vmake.lock v2）
@@ -28,7 +28,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
     ├── restoreKConfigs — 恢复 KConfig 配置
     ├── executeOnBuild — 执行 OnBuild 回调 → 生成 Target
     ├── NewBuildGraph — 构建依赖图 → 拓扑排序
-    ├── BuildJob.Run — 统一编排调度器
+    ├── BuildJob.Run — 单 Scheduler 按 (toolchain, platform, host, voidOnly) 缓存 toolProfile
     │   └── newScheduler → scheduler.BuildAll()
     │       └── ForEachDefault:
     │           ├── resolveTarget（解析 include/define/flag/dep/genrule）
@@ -38,7 +38,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
     │           ├── link（finalizeTarget：prebuilt symlink/复制、链接、void BuildFunc）
     │           ├── postLink（objcopy/size/strip 等后处理）
     │           └── publishTarget（发布产物到 InstallDir）
-    ├── 生成 compile_commands.json
+    ├── 一次性写入 compile_commands.json
     │
     [构建完成后：vmake test 以 IncludeTests=true 构建，再执行测试二进制]
     │
@@ -57,15 +57,15 @@ Phase 3: OnBuild (pipeline.RunBuild)
 - 解析决策：`pkg/resolver.LockQuery`（`PinFor`/`IgnoredFor`/`LockEntry`/`Decide`）是 target/float/pin/lock/native 优先级的唯一实现；`pkg/pipeline.lockDecisions`/`projectLock` 是锁文件投影与 `--locked` 比较的唯一入口。
 - 增量动作：`pkg/build.plannedAction` + `runPlannedAction` 统一 compile/link/void 的签名、执行与记录（`actionRecordVersion = 5`）；输入按内容哈希，构建链产物（link 的 object、依赖产物、prebuilt 源，`plannedAction.StatInputs`）与输出按 size/mtime/mode 校验；增量 `TargetVoid` 独立记录去注释规范化 `ScriptDigest` 与 `AddActionInput` 摘要，使 `--explain` 明确区分脚本/辅助包变更与动作输入变更；`Compiler.planCompile` 是编译命令的唯一推导，`compile_commands.json` 使用同一计划的 display 命令。
 - 包激活：`pkg/pipeline.ActivatePackage` 是唯一激活路径，没有激活模式；每个调用方提供一个 `Configure` 回调（`DeclareTargets`/`declareUnitDryRun` 装 stub 依赖回调，`executeOnePackage` 装真实回调）。
-- 脚本方法面：`pkg/api/script_methods.go` 的 allowlist/pending 清单 + `TestScriptMethodManifestMatchesVisibleSurface` 反射注册类型（含提升方法），新增/删除导出方法必须显式分类；DD-27 阶段 2 已把宿主接线移到 `pkg/api/bind.go` 的 `api.Bind*`（`Bind` 前缀不注册进 yaegi），pending 已清空；阶段 3 已落地：`ConfigAccessor`/`PackageMeta` 的导出字段改为非导出并通过 `Bind*` 访问，`TargetRegistry`/`InstallItemHolder` 只提升 allowlist 方法。
+- 脚本方法面与阶段求值：`pkg/api/script_methods.go` 的 allowlist/pending 清单 + `TestScriptMethodManifestMatchesVisibleSurface` 反射注册类型（含提升方法），新增/删除导出方法必须显式分类；宿主阶段执行统一经 `pkg/api/bind.go` 的类型化 `api.BindEval*` 求值器（`BindEvalRequire`/`BindEvalConfig`/`BindEvalApply`/`BindEvalBuild`/`BindEvalInstall`/`BindEvalClean`/`BindEvalConfigureDeps`），`*api.Package` 仅持有不可变包定义。
 - 根/needed：`pkg/pipeline.ComputeNeeded` 是构建 needed 的唯一计算；`RootsFromEdges` 是 deps/inspect 报告图的唯一根计算。
 - 全局 flags：`toolchain.Manager.ToolchainGlobalFlags` 只保存 toolchain/extension globals；项目 flags 由 `pipeline.aggregateGlobalFlags` 显式合并，`build.HashGlobalFlags` 哈希显式值。
-- 有效配置值：`pkg/pipeline` 是唯一实现，并按用途暴露显式投影——`PackageConfigValues`（构建值）、`DisplayPackageValues`（inspect/query 的声明选项投影，经 `Inspection` 的包视图 `PackageView.Values`/`PackageView.Platform` 携带）、`collectAllPkgOptions`（构建键材料）、`applyGlobalValues`（OnApply 值，含解析后的 toolchain/target 默认值）、`ProjectGlobalValues`（项目全局值）。cmd 渲染层只消费，不再推导。
+- 配置求值与编辑：`pkg/config.ConfigEngine` 是唯一求值引擎（单遍拓扑求值 `[]ConfigTier`、9 值 `Provenance`、活动 `ChipProfile`、toolchain/platform/build axes 与非致命 `Diagnostics`/`BlockingError()`）；1..N 单元编辑与持久化统一走 `pkg/config.ConfigSession`（`Set`/`Revert`/`Clear`/`Reset`/`Commit`）与扁平 `config.Workbench` + `[]WorkbenchScope`，`pkg/tui` 不维护影子 provenance。`pkg/pipeline/config_engine.go` 提供只读投影（`PackageConfigValues`/`DisplayPackageValues`/`collectAllPkgOptions`/`applyGlobalValues`/`ProjectGlobalValues`）。
 - 源物化：`repo.SourceStore` 是唯一边界——`WouldMaterialize(SourceSpec)` 与 `Materialize(SourceSpec)` 共用同一复用判定，`SourceHandle{Dir, Commit}` 是唯一返回；版本/ref/commit/补丁策略由 `pipeline.sourceSpecFor` 一次投影（横幅与 fetch 消费同一 `SourceSpec`）。resolver 探测与 manifest restore 保留显式简化请求（`ResolveOnly`、仅 ref）。
-- 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`inspect`/`check-symbols`/`test` 复用同一构造器。
-- 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/subgraph/`pkg/pipeline` 边投影/命令层共用；`build.BuildTargetGraph`（单一入口：`Strict: true` 严格构建图、`Strict: false` 无错审计图，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用，见 ADR-0009）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
-- 阶段写模型：`Require` 直接设置 `Resolver`/`DepGraph`，`prepareBuild` 用返回值传递 needed/effective flags，`applyConfiguration` 把 `Configure` 结果字段拷回上下文；`RuntimeContext.Configuration()` 是读取时派生的视图（每次调用克隆容器 map/slice），不再维护快照，`Resolution`/`Preparation` 两个零生产读者的镜像类型已删除。`Configure` 在上下文浅拷贝上执行、成功才提交配置结果。
-- 检查命令会话：`cmd/vmake/inspect_session.go:openInspection` 统一根解析（`resolveProjectRoot`，无进程缓存）、quiet 作用域、`openProject`、`InspectWithOptions(FilterDeps)` 与 resolver 关闭；`quiet.ProbeScope` 统一 log/exec 静音并恢复。inspect/query/query targets/check-symbols/deps graph|why|check 只保留输出 schema、诊断文案与错误映射。
+- 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`TargetFacts` 同时携带解析后的 `VersionScriptPath`，`inspect`/`check-symbols`/`test` 复用同一构造器；ELF/`nm` 符号审计收归 `pkg/symcheck`（`Audit` + `ReadExportsFunc`），`vmake.json` `script.exports` 校验收归 `pkg/buildscript.Manifest.ValidateScriptExports`。
+- 依赖字符串：`build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）是 `target`/`pkg:target`/`pkg/sub:target`/`pkg:*` 的唯一解析，graph/`pkg/pipeline` 边投影/命令层共用；`build.BuildTargetGraph`（单一入口：`Strict: true` 严格构建图、`Strict: false` 无错审计图，供 `pipeline.BuildUnifiedGraph` 与 `CheckProjectDeps` 共用，见 ADR-0009）共享 `pkg/build/graph.go` 的单遍展开引擎 `resolveDepSpec`，统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断（DD-22、DD-36）。
+- 阶段写模型与不可变工作区：`LoadedWorkspace`（`pkg/pipeline/loaded_workspace.go`）持有不可变 `Resolver`/`DepGraph` 与全工程单次 `OnConfig` 结果（不修改共享 `*api.KConfigEntry` 或 `DepGraph.Packages[*].Deps`）；各 unit 独立保存过滤后的 `activeDeps`/`activeOrder`/`kconfigPresets`/`applyGlobalFlags`，不再有 `Configuration` 回滚镜像、`CloneForUnit` 或 `snapshotEagerDeps`/`restoreEagerDeps`。
+- 检查命令会话与统一 1..N 声明：`cmd/vmake/inspect_session.go:openInspection` 统一根解析、`quiet.ProbeScope`、`openProject` 与 1..N `pipeline.InspectProject`（经缓存型 `unitDeclarator` 保证每 unit 最多执行一次 `OnBuild`）。inspect/query/query targets/check-symbols/deps graph|why|check 均不区分单/多 unit 分支，只保留输出 schema、诊断文案与错误映射。
 
 
 ### Clean Pipeline
@@ -252,16 +252,13 @@ CLI 子命令（不触发编译、不改写 `.gitignore`）：
 **BuildEnv / BuildJob**（`pkg/build/job.go`）：
 ```
 BuildEnv
-├── Layouts       map[string]*PackageLayout
-├── Packages      map[string]*api.Package
-├── WorkspaceDirs map[string]string
-├── Toolchains    map[string]*toolchain.Toolchain
-├── Options       map[string]map[string]any
-├── GlobalFlags   [4][]string
-├── Session       *Session
-├── RootDir       string
-├── Jobs          int
-└── KeepGoing     bool
+├── Packages        map[string]PackageSpec (Pkg/Layout/Info/BuildCtx/SrcCodeDir/WorkspaceDir/Toolchain/Platform/Host/DefaultVisibilityHidden/LinkerScript)
+├── GlobalFlags     [4][]string
+├── HostGlobalFlags [4][]string
+├── Session         *Session
+├── RootDir         string
+├── Jobs            int
+└── KeepGoing       bool
 
 BuildJob
 ├── Env          *BuildEnv
@@ -272,7 +269,7 @@ BuildJob
 └── IncludeTests bool
 ```
 
-`BuildJob.Run()` 按 `(toolchain, platform)` 分组调度；所有 scheduler 共享同一份 `BuildEnv` 布局，`BuildJob.Run` 只初始化缺失的容器并复用共享 `Session`。持有 `Session` 的 target 首次成功结束时，`Scheduler.Build` 向共享 `Session` 写入一个 `targetOutcome`（`TargetResult` + `ArtifactPlacement`）；`BuildResult.Targets`/`TargetPlacements` 按完整 target 名读取该记录，只包含成功 target，placement 只暴露非 void target，因此额外 scheduler 与多 unit 构建不需要再单独合并 placement。
+`BuildJob.Run()` 构造单个 `Scheduler`，按 `(toolchain, platform, host, voidOnly)` 缓存 `toolProfile`，在所有包之间共享一份 `pkgGenerated`、`fileHashCache`、`pathCanonCache`、`headerAuditor` 与 `CompileCommandsWriter`（构建结束一次性写入 `compile_commands.json`）。`CheckExistingBuildBoundaries` 直接消费 `map[string]PackageSpec`。持有 `Session` 的 target 首次成功结束时，`Scheduler.Build` 向共享 `Session` 写入一个 `targetOutcome`（`TargetResult` + `ArtifactPlacement`）；`BuildResult.Targets`/`TargetPlacements` 按完整 target 名读取该记录，只包含成功 target，因此多 profile 与多 unit 构建不需要再单独合并 placement。
 
 源码：`pkg/build/scheduler.go`（及 `scheduler_*.go`）, `pkg/build/graph.go`, `pkg/build/job.go`, `pkg/build/layout.go`, `pkg/build/signature.go`, `pkg/build/session.go`
 

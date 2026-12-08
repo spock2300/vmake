@@ -11,36 +11,35 @@ import (
 
 func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	ctx := &RuntimeContext{
-		ConfigPath: path,
-		Config: &config.ConfigFile{
-			Version: config.ConfigVersion,
-			Global: &config.GlobalConfig{
-				Toolchain: "old-toolchain",
-				Options: map[string]any{
-					api.TargetOSOptionName:     "old-os",
-					api.TargetTripleOptionName: "old-triple",
-					api.ChipOptionName:         "old-chip",
-				},
+	base := &config.ConfigFile{
+		Version: config.ConfigVersion,
+		Global: &config.GlobalConfig{
+			Toolchain: "old-toolchain",
+			Options: map[string]any{
+				api.TargetOSOptionName:     "old-os",
+				api.TargetTripleOptionName: "old-triple",
+				api.ChipOptionName:         "old-chip",
 			},
 		},
 	}
-	result := &tui.ConfigResult{
-		Saved:     true,
-		Toolchain: "chip-toolchain",
-		GlobalValues: map[string]any{
-			api.OptimizationOptionName: "2",
-			api.ChipOptionName:         "chip-b",
-			api.ToolchainOptionName:    "chip-toolchain",
-			api.TargetOSOptionName:     "none",
-			api.TargetTripleOptionName: "chip-triple",
-		},
-		DerivedGlobals: map[string]bool{
-			api.ToolchainOptionName:    true,
-			api.TargetOSOptionName:     true,
-			api.TargetTripleOptionName: true,
-		},
+	ctx := &RuntimeContext{
+		ConfigPath: path,
+		Config:     base.Clone(),
 	}
+	sess := config.NewSingleSession(config.SingleSessionInput{
+		BaseLeaf: base,
+		ChipProfiles: map[string]api.ChipProfile{
+			"chip-b": {Name: "chip-b", PreferredToolchain: "chip-toolchain", TargetOS: "none", TargetTriple: "chip-triple"},
+		},
+	})
+	u := sess.Active()
+	u.Set("", api.OptimizationOptionName, "2")
+	u.Set("", api.ChipOptionName, "chip-b")
+	u.Revert("", api.ToolchainOptionName)
+	u.Revert("", api.TargetOSOptionName)
+	u.Revert("", api.TargetTripleOptionName)
+
+	result := &tui.ConfigResult{Saved: true, Session: sess}
 	if err := saveConfigResult(ctx, result); err != nil {
 		t.Fatal(err)
 	}
@@ -64,21 +63,21 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 
 func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
+	base := &config.ConfigFile{
+		Version: config.ConfigVersion,
+		Global:  &config.GlobalConfig{Options: map[string]any{}},
+	}
 	ctx := &RuntimeContext{
 		ConfigPath: path,
-		Config: &config.ConfigFile{
-			Version: config.ConfigVersion,
-			Global:  &config.GlobalConfig{Options: map[string]any{}},
-		},
+		Config:     base.Clone(),
 	}
-	result := &tui.ConfigResult{
-		Saved: true,
-		GlobalValues: map[string]any{
-			api.ChipOptionName:         "chip-a",
-			api.TargetOSOptionName:     "none",
-			api.TargetTripleOptionName: "riscv32-unknown-elf",
-		},
-	}
+	sess := config.NewSingleSession(config.SingleSessionInput{BaseLeaf: base})
+	u := sess.Active()
+	u.Set("", api.ChipOptionName, "chip-a")
+	u.Set("", api.TargetOSOptionName, "none")
+	u.Set("", api.TargetTripleOptionName, "riscv32-unknown-elf")
+
+	result := &tui.ConfigResult{Saved: true, Session: sess}
 	if err := saveConfigResult(ctx, result); err != nil {
 		t.Fatal(err)
 	}
@@ -96,21 +95,20 @@ func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 
 func TestSaveConfigResultWritesExplicitToolchain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
+	base := &config.ConfigFile{
+		Version: config.ConfigVersion,
+		Global:  &config.GlobalConfig{Options: map[string]any{}},
+	}
 	ctx := &RuntimeContext{
 		ConfigPath: path,
-		Config: &config.ConfigFile{
-			Version: config.ConfigVersion,
-			Global:  &config.GlobalConfig{Options: map[string]any{}},
-		},
+		Config:     base.Clone(),
 	}
-	result := &tui.ConfigResult{
-		Saved:     true,
-		Toolchain: "explicit-toolchain",
-		GlobalValues: map[string]any{
-			api.ToolchainOptionName: "explicit-toolchain",
-			api.ChipOptionName:      "chip-a",
-		},
-	}
+	sess := config.NewSingleSession(config.SingleSessionInput{BaseLeaf: base})
+	u := sess.Active()
+	u.Set("", api.ToolchainOptionName, "explicit-toolchain")
+	u.Set("", api.ChipOptionName, "chip-a")
+
+	result := &tui.ConfigResult{Saved: true, Session: sess}
 	if err := saveConfigResult(ctx, result); err != nil {
 		t.Fatal(err)
 	}

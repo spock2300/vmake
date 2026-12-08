@@ -102,8 +102,8 @@ func TestResolveNativeContainerWithoutRootBuildGoLazily(t *testing.T) {
 	if !strings.HasSuffix(subA.Source.Dir, filepath.Join("testnative", "mother", "src", "sub_a")) {
 		t.Fatalf("sub_a source dir = %s", subA.Source.Dir)
 	}
-	if api.BindPackageName(subA.Pkg) != "testnative/mother/sub_a" {
-		t.Fatalf("package name = %q, want canonical ID", api.BindPackageName(subA.Pkg))
+	if api.BindPackageInfo(subA.Pkg).Name != "testnative/mother/sub_a" {
+		t.Fatalf("package name = %q, want canonical ID", api.BindPackageInfo(subA.Pkg).Name)
 	}
 	if len(subA.Deps) != 1 || subA.Deps[0] != "testnative/mother/sub_b" {
 		t.Fatalf("sub_a deps = %v, want [testnative/mother/sub_b]", subA.Deps)
@@ -166,8 +166,8 @@ func TestContainerExportsWhitelistAndSingleIdentity(t *testing.T) {
 	if gfx == nil || gfx.RelPath != "sdk/graphics" || !gfx.Exported {
 		t.Fatalf("graphics node = %+v", gfx)
 	}
-	if api.BindPackageName(gfx.Pkg) != "testnative/mother/graphics" {
-		t.Fatalf("graphics pkg name = %q, want testnative/mother/graphics", api.BindPackageName(gfx.Pkg))
+	if api.BindPackageInfo(gfx.Pkg).Name != "testnative/mother/graphics" {
+		t.Fatalf("graphics pkg name = %q, want testnative/mother/graphics", api.BindPackageInfo(gfx.Pkg).Name)
 	}
 	core := r.Graph().Packages["testnative/mother/core"]
 	if core == nil || core.RelPath != "system/core" || !core.Exported {

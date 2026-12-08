@@ -1,8 +1,6 @@
 package pipeline
 
 import (
-	"maps"
-
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 )
@@ -39,50 +37,55 @@ func workspacePackageDirs(ctx *RuntimeContext) map[string]string {
 	return dirs
 }
 
-func buildEnvironment(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage) *build.BuildEnv {
-	packages := make(map[string]*api.Package)
-	packagePlatforms := make(map[string]api.Platform)
-	visibilityHidden := make(map[string]bool)
-	linkerScripts := make(map[string]string)
-	for _, name := range rc.ctx.Resolver.GetOrder() {
-		node := rc.ctx.DepGraph.Packages[name]
-		if node != nil && node.Pkg != nil {
-			packages[name] = node.Pkg
-		}
-		if bctx := decl.buildCtxs[name]; bctx != nil {
-			packagePlatforms[name] = api.Platform{OS: bctx.TargetOS(), Triple: bctx.TargetTriple()}
-			if ld := api.BindBuildContextProvidedLinkerScript(bctx); ld != "" {
-				linkerScripts[name] = ld
-			}
-		} else if layout := src.layouts[name]; layout != nil && (layout.Platform.OS != "" || layout.Platform.Triple != "") {
-			packagePlatforms[name] = layout.Platform
-		}
-		if packageVisibilityHidden(rc.ctx, name) {
-			visibilityHidden[name] = true
-		}
-		if linkerScripts[name] == "" {
-			if ld := packageLinkerScript(rc.ctx, name); ld != "" {
-				linkerScripts[name] = ld
-			}
-		}
+func buildEnvironment(rc *runContext, src *sourceStage, decl *declareStage) *build.BuildEnv {
+	wsDirs := workspacePackageDirs(rc.ctx)
+	toolchains := decl.packageToolchains()
+
+	names := make(map[string]bool, len(rc.ctx.DepGraph.Packages)+len(src.layouts)+len(decl.buildCtxs))
+	for name := range rc.ctx.DepGraph.Packages {
+		names[name] = true
 	}
+	for name := range src.layouts {
+		names[name] = true
+	}
+	for name := range decl.buildCtxs {
+		names[name] = true
+	}
+
+	specs := make(map[string]build.PackageSpec, len(names))
+	for name := range names {
+		spec := build.PackageSpec{
+			Layout:                  src.layouts[name],
+			BuildCtx:                decl.buildCtxs[name],
+			SrcCodeDir:              src.srcCodeDirs[name],
+			WorkspaceDir:            wsDirs[name],
+			Toolchain:               toolchains[name],
+			Host:                    isHostPackage(rc.ctx, name),
+			DefaultVisibilityHidden: packageVisibilityHidden(rc.ctx, name),
+		}
+		if node := rc.ctx.DepGraph.Packages[name]; node != nil {
+			spec.Pkg = node.Pkg
+		}
+		if spec.BuildCtx != nil {
+			spec.Platform = api.Platform{OS: spec.BuildCtx.TargetOS(), Triple: spec.BuildCtx.TargetTriple()}
+			spec.LinkerScript = api.BindBuildContextProvidedLinkerScript(spec.BuildCtx)
+		} else if spec.Layout != nil && (spec.Layout.Platform.OS != "" || spec.Layout.Platform.Triple != "") {
+			spec.Platform = spec.Layout.Platform
+		}
+		if spec.LinkerScript == "" {
+			spec.LinkerScript = packageLinkerScript(rc.ctx, name)
+		}
+		specs[name] = spec
+	}
+
 	hostFlags, _ := hostGlobalFlags()
 	return &build.BuildEnv{
-		Layouts:          src.layouts,
-		Packages:         packages,
-		BuildCtxs:        decl.buildCtxs,
-		PackageSrcDirs:   maps.Clone(src.srcCodeDirs),
-		PackagePlatforms: packagePlatforms,
-		VisibilityHidden: visibilityHidden,
-		LinkerScripts:    linkerScripts,
-		WorkspaceDirs:    workspacePackageDirs(rc.ctx),
-		Toolchains:       decl.packageToolchains(),
-		Options:          cfg.allPkgOptions,
-		GlobalFlags:      rc.globalFlags,
-		HostGlobalFlags:  hostFlags,
-		Session:          rc.session,
-		RootDir:          rc.ctx.Paths.ProjectDir,
-		Jobs:             rc.opts.Jobs,
-		KeepGoing:        rc.opts.KeepGoing,
+		Packages:        specs,
+		GlobalFlags:     rc.globalFlags,
+		HostGlobalFlags: hostFlags,
+		Session:         rc.session,
+		RootDir:         rc.ctx.Paths.ProjectDir,
+		Jobs:            rc.opts.Jobs,
+		KeepGoing:       rc.opts.KeepGoing,
 	}
 }

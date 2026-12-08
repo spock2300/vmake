@@ -140,7 +140,6 @@ type Graph struct {
 	Roots             []string
 	Order             []string
 	SourceConstraints map[string][]string
-	frozen            bool
 }
 
 // CanonicalPackageRef resolves a raw package reference written inside
@@ -201,12 +200,19 @@ func NewGraph() *Graph {
 	}
 }
 
-func (g *Graph) Freeze() {
-	g.frozen = true
-}
-
-func (g *Graph) IsFrozen() bool {
-	return g.frozen
+func (g *Graph) OrderWithDeps(depsByPkg map[string][]string) ([]string, error) {
+	if g == nil {
+		return nil, nil
+	}
+	if len(depsByPkg) == 0 {
+		return topologicalSort(g.Packages)
+	}
+	return toposort.TopologicalSort(g.Packages, func(n *PackageNode) []string {
+		if deps, ok := depsByPkg[n.ID]; ok {
+			return deps
+		}
+		return n.Deps
+	})
 }
 
 func (g *Graph) ContainerOf(pkgID string) *ContainerNode {
@@ -356,47 +362,6 @@ func (r *Resolver) sourceLink(id string) (string, bool) {
 	return path, ok && path != ""
 }
 
-func (r *Resolver) CloneForUnit() *Resolver {
-	if r == nil {
-		return nil
-	}
-	cp := *r
-	cp.repoLocks = nil
-	cp.dryRunDir = ""
-	cp.graph = r.graph.CloneForUnit()
-	return &cp
-}
-
-func (g *Graph) CloneForUnit() *Graph {
-	if g == nil {
-		return nil
-	}
-	cp := &Graph{
-		Containers:        g.Containers,
-		Packages:          make(map[string]*PackageNode, len(g.Packages)),
-		Roots:             append([]string(nil), g.Roots...),
-		Order:             append([]string(nil), g.Order...),
-		SourceConstraints: make(map[string][]string, len(g.SourceConstraints)),
-		frozen:            false,
-	}
-	for k, cs := range g.SourceConstraints {
-		cp.SourceConstraints[k] = append([]string(nil), cs...)
-	}
-	for id, node := range g.Packages {
-		if node == nil {
-			continue
-		}
-		nc := *node
-		nc.Deps = append([]string(nil), node.Deps...)
-		nc.Constraints = append([]string(nil), node.Constraints...)
-		nc.ScriptContainers = append([]string(nil), node.ScriptContainers...)
-		// Share the immutable *api.Package directly across units.
-		nc.Pkg = node.Pkg
-		cp.Packages[id] = &nc
-	}
-	return cp
-}
-
 func (r *Resolver) Graph() *Graph {
 	return r.graph
 }
@@ -406,9 +371,6 @@ func (r *Resolver) GetOrder() []string {
 }
 
 func (r *Resolver) UpdateOrder() error {
-	if r.graph.frozen {
-		return fmt.Errorf("UpdateOrder: graph is frozen (post-filter mutations forbidden)")
-	}
 	order, err := topologicalSort(r.graph.Packages)
 	if err != nil {
 		return fmt.Errorf("dependency cycle detected: %w", err)
@@ -540,41 +502,34 @@ func (r *Resolver) resolveRootsPass(localContainer *ContainerNode, roots []strin
 	return nil, nil
 }
 
-func (r *Resolver) FilterDeps(id string, cfgVals map[string]any, options map[string]*api.Option) error {
-	if r.graph.frozen {
-		return fmt.Errorf("FilterDeps: graph is frozen (post-filter mutations forbidden)")
-	}
+func (r *Resolver) FilterPackageDeps(id string, cfgVals map[string]any, options map[string]*api.Option) ([]string, error) {
 	node, exists := r.graph.Packages[id]
 	if !exists {
-		return fmt.Errorf("package %s not in graph", id)
+		return nil, fmt.Errorf("package %s not in graph", id)
 	}
-	if node.Pkg == nil {
-		return nil
-	}
-
-	pkg := node.Pkg
-	requireFuncs := api.BindPackageGetRequireFuncs(pkg)
-	if len(requireFuncs) == 0 {
-		return nil
+	if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasRequires {
+		return append([]string(nil), node.Deps...), nil
 	}
 
-	deps := api.BindPackageEvalRequires(pkg, cfgVals, options)
+	deps, err := api.BindEvalRequires(node.Pkg, cfgVals, options)
+	if err != nil {
+		return nil, err
+	}
 	newDeps := make([]string, 0, len(deps))
 	for _, req := range deps {
 		resolved := r.graph.CanonicalPackageRef(node.Container, req.Name)
 		if _, ok := r.graph.Packages[resolved]; !ok {
-			return fmt.Errorf("dependency %q (required by %s) not found in dependency graph; declare it unconditionally in OnRequire (use ctx.When() for config-conditional requires)", req.Name, id)
+			return nil, fmt.Errorf("dependency %q (required by %s) not found in dependency graph; declare it unconditionally in OnRequire (use ctx.When() for config-conditional requires)", req.Name, id)
 		}
 		if err := pkgvis.CheckInternal(id, r.VisibilityPath(id), resolved, r.VisibilityPath(resolved)); err != nil {
-			return err
+			return nil, err
 		}
 		if err := r.graph.CheckExportVisibility(id, resolved); err != nil {
-			return err
+			return nil, err
 		}
 		newDeps = append(newDeps, resolved)
 	}
-	node.Deps = newDeps
-	return nil
+	return newDeps, nil
 }
 
 func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPath string, path []string, knownConstraints map[string][]string) (*PackageNode, *constraintRestart, error) {

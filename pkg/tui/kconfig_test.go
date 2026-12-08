@@ -20,9 +20,13 @@ func kconfigTestModel(t *testing.T, entry *api.KConfigEntry, base *config.Config
 		Workbench: &config.Workbench{
 			Packages:   []buildscript.Source{{Name: "linux"}},
 			Options:    map[string]map[string]*api.Option{"linux": {}},
-			Values:     map[string]map[string]any{"linux": {}},
 			KConfigs:   map[string][]*api.KConfigEntry{"linux": {entry}},
-			BaseConfig: base,
+			LeafConfig: base,
+			Scopes: []config.WorkbenchScope{{
+				Name:       config.DefaultUnitName,
+				Install:    true,
+				LeafConfig: base,
+			}},
 		},
 	})
 	m.selectedPkg = "linux"
@@ -148,7 +152,7 @@ func TestKConfigToggleAndSave(t *testing.T) {
 		t.Fatal("DEBUG row should appear after NET=y")
 	}
 	m.closeKConfig(true)
-	text := m.kconfigTexts["linux"]
+	text := m.ed().KConfigText["linux"]
 	if !strings.Contains(text, "CONFIG_NET=y") || !strings.Contains(text, "CONFIG_DEBUG=n") {
 		t.Fatalf("rendered text = %q", text)
 	}
@@ -181,8 +185,8 @@ func TestKConfigStringEdit(t *testing.T) {
 		t.Fatalf("LOCALVERSION = %q", st.values["LOCALVERSION"])
 	}
 	m.closeKConfig(true)
-	if !strings.Contains(m.kconfigTexts["linux"], `CONFIG_LOCALVERSION="custom"`) {
-		t.Fatalf("rendered text = %q", m.kconfigTexts["linux"])
+	if !strings.Contains(m.ed().KConfigText["linux"], `CONFIG_LOCALVERSION="custom"`) {
+		t.Fatalf("rendered text = %q", m.ed().KConfigText["linux"])
 	}
 }
 
@@ -211,7 +215,7 @@ func TestKConfigResultIncludesText(t *testing.T) {
 	}
 	m.closeKConfig(true)
 	res := m.result()
-	if res.KConfigText["linux"] == "" {
+	if res.Session.Active().KConfigText["linux"] == "" {
 		t.Fatal("result KConfigText is empty")
 	}
 }
@@ -248,13 +252,12 @@ func TestKConfigEditsMarkEditorDirty(t *testing.T) {
 
 func TestPresetChangeClearsKConfigText(t *testing.T) {
 	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
-	m.kconfigTexts["linux"] = "CONFIG_NET=y\n"
-	m.ed().KConfigChanged = true
+	m.ed().SetKConfigText("linux", "CONFIG_NET=y\n")
 	m.selectPreset("other")
-	if _, ok := m.kconfigTexts["linux"]; ok {
+	if _, ok := m.ed().KConfigText["linux"]; ok {
 		t.Fatal("preset change should drop the edited tree text")
 	}
-	if m.ed().KConfigChanged {
+	if m.ed().KConfigModified("linux") {
 		t.Fatal("preset change should clear the kconfig dirty flag")
 	}
 }
