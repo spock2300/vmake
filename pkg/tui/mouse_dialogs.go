@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 type dialogRect struct {
@@ -193,12 +194,20 @@ func (m *Model) detailDialogContent() string {
 	cur := m.getValue(m.choiceOpt)
 	def := m.defaultFor(m.choiceOpt)
 
+	isConflict := m.isToolchainConflict(m.choiceOpt)
+	curText := formatValue(cur)
+	defText := formatValue(def)
+	if isConflict {
+		curText = conflictValueStyle.Render(m.text(textConflictValue))
+		defText = m.text(textConflictValue)
+	}
+
 	type kv struct{ k, v string }
 	rows := []kv{
 		{m.text(textName), m.choiceOpt},
 		{m.text(textType), opt.Type().String()},
-		{m.text(textDefault), formatValue(def)},
-		{m.text(textCurrent), formatValue(cur)},
+		{m.text(textDefault), defText},
+		{m.text(textCurrent), curText},
 	}
 	modified := m.isOptionModified(m.choiceOpt)
 	status := m.text(textNo)
@@ -206,9 +215,18 @@ func (m *Model) detailDialogContent() string {
 		status = modifiedMarkStyle.Render(m.text(textYes))
 	}
 	rows = append(rows, kv{m.text(textModifiedLabel), status})
-	if m.multiUnit {
+	var globalDetail string
+	var hasGlobalDerived bool
+	if m.selectedPkg == GlobalPkgName {
+		_, globalDetail, hasGlobalDerived = m.globalOptionDerivedInfo(m.choiceOpt)
+	}
+	if isConflict {
+		rows = append(rows, kv{m.text(textSource), conflictValueStyle.Render(m.ed().ChipConflict())})
+	} else if m.multiUnit {
 		srcDetail, resetHint := m.optionProvenanceDetail(m.selectedPkg, m.choiceOpt)
-		if srcDetail != "" {
+		if hasGlobalDerived && globalDetail != "" && m.effectiveProvenance(m.currentScope(), m.selectedPkg, m.choiceOpt) == config.ValueSourceDefault {
+			rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
+		} else if srcDetail != "" {
 			rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(srcDetail)})
 		}
 		if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
@@ -219,6 +237,8 @@ func (m *Model) detailDialogContent() string {
 		}
 	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
 		rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(m.text(textExplicitSource))})
+	} else if hasGlobalDerived && globalDetail != "" {
+		rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
 	} else if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
 		rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
 	}

@@ -24,12 +24,16 @@ command.
    `vmake config --set toolchain=<name>`.
 4. The `PreferredToolchain` of the active chip profile. A chip package declares
    it with `ctx.SetChipProfile(api.ChipProfile{...})`; only chip packages in the
-   `FilterDeps` needed set participate. Duplicate declarations of the same chip
-   name must match exactly or configuration fails. The root package declares the
-   global `chip` choice, and vmake appends profile names to it (it does not
-   create the option); `OnRequire` can branch on `api.ChipOptionName` via
-   `ctx.When`/`ctx.Select` to select chip-specific packages. The TUI uses `chip`
-   to switch the toolchain/target preview. Explicit `--toolchain` or
+   `FilterDeps` needed set participate across builds, `vmake config` (including
+   per-unit TUI previews), and `vmake doctor`. Duplicate declarations of the
+   same chip name must match exactly or configuration fails. Projects may select
+   chip packages via an optional global `chip` choice (vmake appends discovered
+   profile names to it without creating the option) or via package options such
+   as `board` with `OnRequire` `ctx.When`/`ctx.Select`; the TUI derives and
+   updates the toolchain/target preview from the active packages without
+   persisting derived defaults. Conflicting chip profiles in the active set fail
+   builds, show a conflict state in the TUI and an error in `vmake doctor`
+   instead of falling back to `host`; explicit `--toolchain` or
    `global.toolchain` bypasses chip-profile conflict checks.
 5. The built-in `host` toolchain.
 
@@ -38,7 +42,8 @@ still uses the chip's `target_os`/`target_triple`; a host or different-architect
 toolchain override does not.
 
 `vmake toolchain list` marks `host` as the built-in fallback. The active
-project/chip default may differ; `vmake config` shows it. `vmake build`
+project/chip default may differ; `vmake config` shows it (with derived
+chip/toolchain provenance). `vmake build`
 auto-installs a registered manifest toolchain on first use, while `inspect` and
 `clean` never install: they resolve installed tools (PATH fallback for relative
 names) and fingerprint them, failing when a required tool cannot be resolved or
@@ -48,9 +53,12 @@ are validated but not probed or hashed. `clean --all` bypasses inspection and
 toolchain resolution entirely.
 `deps update` does not resolve the toolchain; `deps graph`, `deps why`, and
 `deps check` resolve it like `inspect`. `vmake doctor`
-resolves the active chip profile's `PreferredToolchain` when `toolchain` is
-unset and dependencies are available offline; pass `--toolchain <name>` to
-override or diagnose an uncached chip toolchain.
+resolves the active chip profile's `PreferredToolchain` from filtered active
+packages across all build units when `toolchain` is unset and dependencies are
+available offline (reporting unit attribution when units use different
+toolchains, and reporting an error rather than falling back to `host` on active
+chip conflicts); pass `--toolchain <name>` to override or diagnose a single
+toolchain.
 
 The top-level `vmake inspect` `toolchainInfo` and `build/vmake-build.json`
 `toolchain` report the project selection; per-package names appear in

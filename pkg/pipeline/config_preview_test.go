@@ -278,3 +278,163 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatalf("firmware Consumers = %v, want empty", fwUnit)
 	}
 }
+
+func TestNewConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *testing.T) {
+	s := sessionFixture(t)
+	root := s.ctx.Paths.ProjectDir
+	s.ctx.WorkDir = root
+
+	addLocal := func(name string) *resolver.PackageNode {
+		rel := name[2:]
+		dir := filepath.Join(root, rel)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte("package main\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		node := localNode(name)
+		node.RelPath = rel
+		node.Source.Dir = dir
+		node.Source.Path = filepath.Join(dir, "build.go")
+		s.ctx.DepGraph.Packages[name] = node
+		return node
+	}
+
+	app := s.ctx.DepGraph.Packages["//app"]
+	boot := addLocal("//boot")
+	_ = addLocal("//firmware")
+	boardF539 := addLocal("//board/f539")
+	boardRV := addLocal("//board/rv")
+	boardConflict := addLocal("//board/conflict")
+	chipF539 := addLocal("//chip/py32f539")
+	chipRV := addLocal("//chip/rv32")
+
+	chipF539.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{
+			Name:               "py32f539",
+			PreferredToolchain: "arm-none-eabi",
+			TargetOS:           "none",
+			TargetTriple:       "arm-none-eabi",
+		})
+	})
+	chipRV.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{
+			Name:               "rv32",
+			PreferredToolchain: "riscv-gcc",
+			TargetOS:           "none",
+			TargetTriple:       "riscv32-unknown-elf",
+		})
+	})
+	boardF539.Pkg.AddRequires("//chip/py32f539")
+	boardF539.Deps = []string{"//chip/py32f539"}
+	boardRV.Pkg.AddRequires("//chip/rv32")
+	boardRV.Deps = []string{"//chip/rv32"}
+	boardConflict.Pkg.AddRequires("//chip/py32f539", "//chip/rv32")
+	boardConflict.Deps = []string{"//chip/py32f539", "//chip/rv32"}
+
+	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("board").SetType(api.OptionChoice).SetValues("f539", "rv", "conflict").SetDefault("f539")
+	})
+	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
+		ctx.AddRequires(ctx.Select("board", map[string]string{
+			"f539":     "//board/f539",
+			"rv":       "//board/rv",
+			"conflict": "//board/conflict",
+		}))
+	})
+	boot.Pkg.AddRequires("//board/f539")
+
+	app.Deps = []string{"//board/f539", "//board/rv", "//board/conflict"}
+	boot.Deps = []string{"//board/f539"}
+	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgDir := filepath.Join(root, "configs")
+	if err := os.MkdirAll(cfgDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	prodPath := filepath.Join(cfgDir, "prod.json")
+	prodJSON := `{
+  "version": "1",
+  "units": {
+    "app": { "root": "//app" },
+    "boot": { "root": "//boot" },
+    "firmware": { "root": "//firmware" }
+  }
+}`
+	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := config.Load(prodPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := config.ResolveProjectConfig(root, prodPath, leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ctx.Config = leaf
+	s.ctx.ConfigPath = prodPath
+	s.ctx.ResolvedConfig = resolved
+	if err := Configure(s.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	wb := NewConfigWorkbench(s.ctx)
+	if wb == nil || !wb.MultiUnit {
+		t.Fatalf("expected multi-unit workbench, got %+v", wb)
+	}
+	byName := make(map[string]*config.WorkbenchUnit, len(wb.Units))
+	for _, u := range wb.Units {
+		byName[u.Name] = u
+	}
+
+	appWb := byName["app"].Workbench
+	if appWb.CurrentToolchain != "arm-none-eabi" {
+		t.Fatalf("app CurrentToolchain = %q, want arm-none-eabi", appWb.CurrentToolchain)
+	}
+	if !appWb.InitialPreview.ActiveChip.Known || appWb.InitialPreview.ActiveChip.Profile.Name != "py32f539" || appWb.InitialPreview.ActiveChip.Owner != "//chip/py32f539" || appWb.InitialPreview.ActiveChip.Conflict != "" {
+		t.Fatalf("app InitialPreview.ActiveChip = %+v", appWb.InitialPreview.ActiveChip)
+	}
+
+	fwWb := byName["firmware"].Workbench
+	if fwWb.CurrentToolchain != "host" {
+		t.Fatalf("firmware CurrentToolchain = %q, want host", fwWb.CurrentToolchain)
+	}
+	if !fwWb.InitialPreview.ActiveChip.Known || fwWb.InitialPreview.ActiveChip.Profile.Name != "" || fwWb.InitialPreview.ActiveChip.Conflict != "" {
+		t.Fatalf("firmware InitialPreview.ActiveChip = %+v, want known empty", fwWb.InitialPreview.ActiveChip)
+	}
+
+	rvDraft := appWb.BaseConfig.Clone()
+	config.SetEntry(rvDraft, "//app", &config.EntryConfig{Options: map[string]any{"board": "rv"}})
+	rvPrev, ok := appWb.Preview(rvDraft)
+	if !ok {
+		t.Fatal("rv preview failed")
+	}
+	if !rvPrev.ActiveChip.Known || rvPrev.ActiveChip.Profile.Name != "rv32" || rvPrev.ActiveChip.Profile.PreferredToolchain != "riscv-gcc" || rvPrev.ActiveChip.Owner != "//chip/rv32" {
+		t.Fatalf("rv ActiveChip = %+v", rvPrev.ActiveChip)
+	}
+
+	conflictDraft := appWb.BaseConfig.Clone()
+	config.SetEntry(conflictDraft, "//app", &config.EntryConfig{Options: map[string]any{"board": "conflict"}})
+	conflictPrev, ok := appWb.Preview(conflictDraft)
+	if !ok {
+		t.Fatal("conflict preview failed")
+	}
+	if !conflictPrev.ActiveChip.Known || conflictPrev.ActiveChip.Conflict == "" || conflictPrev.ActiveChip.Profile.Name != "" {
+		t.Fatalf("conflict ActiveChip = %+v, want conflict with empty profile", conflictPrev.ActiveChip)
+	}
+
+	targets := ResolveDoctorToolchains(s.ctx)
+	if len(targets) != 2 {
+		t.Fatalf("ResolveDoctorToolchains = %+v, want 2 targets", targets)
+	}
+	if targets[0].Name != "arm-none-eabi" || !slices.Equal(targets[0].Units, []string{"app", "boot"}) || targets[0].Conflict != "" {
+		t.Fatalf("targets[0] = %+v", targets[0])
+	}
+	if targets[1].Name != "host" || !slices.Equal(targets[1].Units, []string{"firmware"}) || targets[1].Conflict != "" {
+		t.Fatalf("targets[1] = %+v", targets[1])
+	}
+}

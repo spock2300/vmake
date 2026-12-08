@@ -86,7 +86,7 @@ func (p *Package) SetSubmodules(v bool) *Package
 func (p *Package) SetRepo(repo string) *Package          // 仓库名
 func (p *Package) SetName(name string) *Package          // 包名
 func (p *Package) SetScriptDir(dir string) *Package      // 构建脚本目录
-func (p *Package) SetChipProfile(profile ChipProfile) *Package  // 声明芯片平台 profile
+func (p *Package) SetChipProfile(profile ChipProfile) *Package  // 声明芯片画像
 func (p *Package) ChipProfile() (ChipProfile, bool)
 func (p *Package) IsHostPackage() bool                          // 本包是否在 OnConfig 声明为宿主工具包
 func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 OnRequire 与声明阶段）
@@ -349,7 +349,7 @@ func (ctx *ConfigContext) AddGlobalLdFlags(flags ...any)
 func (ctx *ConfigContext) AddGlobalLinks(links ...any)    // 添加全局链接库（原生链接；CMakeConfigure 不自动传递）
 func (ctx *ConfigContext) AddGlobalDefines(defines ...any) // 同时向全局 C 和 C++ 标志追加 -D<define>
 func (ctx *ConfigContext) SetDefaultVisibilityHidden() *ConfigContext  // 仅本包加 -fvisibility=hidden（C++ 另加 -fvisibility-inlines-hidden）
-func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext  // 声明芯片平台 profile（通常写在芯片包 OnConfig）
+func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext  // 声明芯片画像（通常写在芯片包 OnConfig）
 func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext               // 声明为宿主工具包（与 SetChipProfile 互斥；固定宿主平台/宿主工具链，隔离目标全局标志、CONFIG_*、目标构建轴与 GlobalOption）
 
 // 依赖 Linker Script
@@ -982,7 +982,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 声明这两个选项用于在 TUI/`vmake config --set` 中可见和可覆盖，值本身可以留空：工具链 `toolchain.json` 中的 `target_os` / `target_triple` 默认值会填补未设置的值。`target_os` 决定产物命名、链接策略和 CMake 的 `CMAKE_SYSTEM_NAME`（`target_os=none` 映射为 `Generic`），空值取运行 vmake 的主机系统；`target_triple` 提供 `Configure` 的 `--host=` 与 `CMAKE_*_COMPILER_TARGET`。用户配置（`configs/` 当前生效配置文件的 `global.options` 或包级配置，默认文件为 `configs/default.json`）与项目声明的非空默认值均优先于工具链默认值。包内通过 `ctx.Option` 声明的非全局 `target_os`/`target_triple` 默认值优先于全局值（包级配置值仍最优先）；配置中的空字符串视为未设置，会落到下一级默认值，最终落到工具链默认值。当前芯片 profile 的 `TargetOS`/`TargetTriple` 位于项目全局值与工具链默认值之间。
 
-### 芯片平台 profile
+### 芯片画像（ChipProfile）
 
 芯片包用 `ChipProfile` 同时声明芯片名称、首选工具链和平台默认值：
 
@@ -1011,13 +1011,13 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 })
 ```
 
-- 收集所有已解析包（本地、native 与 registry）的 profile；同一芯片 `Name` 的重复声明必须完全一致，否则在配置阶段报错，即使其中一个包未进入最终 needed 集合。
-- root 包应声明全局 `chip` choice（例如 `ctx.GlobalOption(api.ChipOptionName).SetDefault("py32f539").SetValues("py32f539")`）；vmake 会把 profile 的 `Name` 追加到已声明 choice 的 `Values()`，但不会自动创建 `chip` 选项。TUI 用 `chip` 切换芯片/SoC。
-- 构建在 `FilterDeps` 后按实际需要的芯片包选择 profile；不同 `Name` 的未使用芯片包不参与冲突。
-- 多个 needed 芯片 package 声明不同 profile 时报错；显式 `--toolchain`/`global.toolchain` 存在时，若无法从 needed 集合唯一确定 profile 则跳过 profile 选择，否则仍保留已确定芯片的平台默认值。
-- 当前活动芯片的 `PreferredToolchain` 位于活动配置之后、`host` 之前；其 `TargetOS`/`TargetTriple` 位于项目全局值与工具链默认值之间。选择显式不同的工具链时，工具链的 target 优先；同一 target triple 的替代工具链仍使用芯片平台默认值。
-- TUI 切换 `chip` 时会把工具链/平台预览切到对应 profile；保存时推导出的工具链和 target 值不会写入配置，显式配置的值始终保留。
-- `FilterDeps` 阶段能读取本包声明为全局选项的配置值（包括 `chip`），因此 root 的 `OnRequire` 可以用 `ctx.When(api.ChipOptionName, ...)` / `ctx.Select(api.ChipOptionName, ...)` 选择板级/芯片依赖。
+- 收集所有已解析包（本地、native 与 registry）的芯片画像；同一芯片 `Name` 的重复声明必须完全一致，否则在配置阶段报错，即使其中一个包未进入最终 needed 集合。
+- 构建、`vmake config` 配置工作台（含多单元各构建单元的实时预览）与 `vmake doctor` 统一在 `FilterDeps` 过滤后的生效包集合（`needed`）中唯一确定生效芯片画像，无论项目是通过全局 `chip` 选项还是通过 `board` 等包级选项的 `OnRequire`（`ctx.When`/`ctx.Select`）选板/选芯；不同 `Name` 的未生效芯片包不参与冲突，不含芯片包的构建单元（如纯固件打包单元）保持回退 `host`。
+- 若项目需要显式芯片选择器，可在 root 包声明全局 `chip` choice（例如 `ctx.GlobalOption(api.ChipOptionName).SetDefault("py32f539").SetValues("py32f539")`）；vmake 会把已发现芯片画像的 `Name` 追加到已声明 choice 的 `Values()`，但不会自动创建 `chip` 选项，也不再强制依赖全局 `chip` 才能在 TUI 中联动。
+- 多个生效芯片包声明不同芯片画像时视为非法冲突：构建直接报错，TUI 在未显式配置 `toolchain` 时展示 `<冲突>` / `<conflict>` 与底部诊断告警（不回退 `host`），`vmake doctor` 输出错误诊断（不对该单元回退检查 `host`）。显式 `--toolchain`/`global.toolchain` 存在时绕过冲突校验；若仍能从生效包唯一确定芯片画像，则保留其平台默认值。
+- 当前生效芯片画像的 `PreferredToolchain` 位于活动配置之后、`host` 之前；其 `TargetOS`/`TargetTriple` 位于项目全局值与工具链默认值之间。选择显式不同的工具链时，工具链的 target 优先；同一 target triple 的替代工具链仍使用芯片画像的平台默认值。
+- TUI 在编辑 `chip` 或 `board` 等影响依赖图的选项时，会按最新生效包集合实时刷新全局 `toolchain`/`target_os`/`target_triple` 预览并标注派生来源（`[← chip:<name>]` / `[← tc:<name>]`）；保存时推导出的值保持非显式、不会写入配置，显式配置的值始终保留。
+- `FilterDeps` 阶段能读取本包声明为全局选项的配置值（包括 `chip`）及本包选项值，因此 root 的 `OnRequire` 可以用 `ctx.When` / `ctx.Select` 按 `chip` 或 `board` 选择板级/芯片依赖。
 
 构建模式是三个互相独立的内置全局选项，没有单独的 `mode` 选项，也没有 `--mode` 标志：
 

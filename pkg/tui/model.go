@@ -209,11 +209,19 @@ func (m *Model) toolchainDiagnostics() string {
 	if errs := mgr.ToolchainErrors(); len(errs) > 0 {
 		messages = append(messages, m.textf(textToolchainErrors, len(errs)))
 	}
+	if conflict := m.ed().ChipConflict(); conflict != "" {
+		messages = append(messages, conflictValueStyle.Render(m.textf(textChipConflict, conflict)))
+		return strings.Join(messages, "\n")
+	}
 	name := m.ed().SelectedToolchain()
 	if _, err := mgr.GetToolchain(name); err != nil {
 		messages = append(messages, m.textf(textSelectedToolchain, name, err))
 	}
 	return strings.Join(messages, "\n")
+}
+
+func (m *Model) isToolchainConflict(optName string) bool {
+	return m.selectedPkg == GlobalPkgName && optName == api.ToolchainOptionName && m.ed().ChipConflict() != ""
 }
 
 func isHiddenHostOption(name string) bool {
@@ -855,7 +863,7 @@ func (m *Model) refreshPreview() {
 		return
 	}
 	m.preview = prev
-	m.ed().ApplyDerivedOptions(prev.DerivedOptions)
+	m.ed().ApplyPreview(prev)
 	if m.focusActive && m.filterInput == "" {
 		curPkg := m.selectedPkg
 		curGroup := ""

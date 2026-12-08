@@ -8,6 +8,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 type gutterRole uint8
@@ -327,11 +328,62 @@ func (m *Model) optionDerivedBy(pkgName, optName string) (string, bool) {
 	return owner, true
 }
 
+func (m *Model) globalOptionDerivedInfo(optName string) (tag, detail string, ok bool) {
+	ed := m.ed()
+	if ed.IsExplicit(GlobalPkgName, optName) || m.isToolchainConflict(optName) {
+		return "", "", false
+	}
+	res, resolved := ed.Resolved(GlobalPkgName, optName)
+	if !resolved || res.Value == nil || res.Value == "" {
+		return "", "", false
+	}
+	switch res.Provenance {
+	case config.ProvenanceChip:
+		chipName := ed.ActiveChipName()
+		if chipName == "" {
+			chipName = res.Owner
+		}
+		if chipName != "" {
+			tag = "[← chip:" + chipName + "]"
+		}
+		if res.Owner != "" {
+			detail = m.textf(textProvDetailChipOwned, chipName, res.Owner)
+		} else if chipName != "" {
+			detail = m.textf(textProvDetailChip, chipName)
+		}
+		return tag, detail, true
+	case config.ProvenanceToolchain:
+		tcName := res.Owner
+		if tcName == "" {
+			tcName = ed.SelectedToolchain()
+		}
+		if tcName != "" {
+			tag = "[← tc:" + tcName + "]"
+			detail = m.textf(textProvDetailToolchain, tcName)
+		}
+		return tag, detail, true
+	default:
+		return "", "", false
+	}
+}
+
 func (m *Model) pkgDerivedCount(pkgName string) int {
+	ed := m.ed()
+	if pkgName == GlobalPkgName {
+		n := 0
+		for name, opt := range ed.GlobalOptions {
+			if opt == nil || !ed.Visible(GlobalPkgName, opt) {
+				continue
+			}
+			if _, _, ok := m.globalOptionDerivedInfo(name); ok {
+				n++
+			}
+		}
+		return n
+	}
 	if !isRealPackage(pkgName) {
 		return 0
 	}
-	ed := m.ed()
 	n := 0
 	for name, opt := range ed.Options[pkgName] {
 		if opt == nil || opt.IsGlobal() || !ed.Visible(pkgName, opt) {

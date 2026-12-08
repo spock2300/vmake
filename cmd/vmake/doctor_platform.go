@@ -15,7 +15,7 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func checkPlatform(tc *toolchain.Toolchain) []doctorFinding {
+func checkHostPlatform() []doctorFinding {
 	var findings []doctorFinding
 
 	if fs.SymlinksSupported() {
@@ -48,44 +48,46 @@ func checkPlatform(tc *toolchain.Toolchain) []doctorFinding {
 		}
 	}
 
-	if tc == nil {
-		return findings
-	}
-	findings = append(findings, checkToolchain(tc)...)
 	return findings
 }
 
-func checkToolchain(tc *toolchain.Toolchain) []doctorFinding {
+func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[string]bool) []doctorFinding {
 	var findings []doctorFinding
 	makeInstallPath := ""
 	if tc.Tools.MAKE != "" {
 		makeInstallPath = tc.InstallPath
 	}
-	if path, err := toolchain.ResolveToolPath(tc.MakeTool(), makeInstallPath); err == nil {
-		findings = append(findings, doctorFinding{
-			Severity: "ok",
-			Category: "make",
-			Message:  "make found at " + path,
-		})
-		if runtime.GOOS == "darwin" {
-			if major, minor, ok := gnuMakeVersion(path); ok && (major < 3 || major == 3 && minor < 82) {
-				findings = append(findings, doctorFinding{
-					Severity: "warn",
-					Category: "make",
-					Message:  fmt.Sprintf("make at %s is GNU Make %d.%d; Kconfig/kernel/U-Boot builds need GNU Make 3.82+ (install with 'brew install make' and point the toolchain's make at gmake)", path, major, minor),
-				})
-			}
+	makeKey := tc.MakeTool() + "\x00" + makeInstallPath
+	if checkedMake == nil || !checkedMake[makeKey] {
+		if checkedMake != nil {
+			checkedMake[makeKey] = true
 		}
-	} else {
-		findings = append(findings, doctorFinding{
-			Severity: "warn",
-			Category: "make",
-			Message:  fmt.Sprintf("make %q: %v; p.Make(), preset generation and default make menuconfig require this tool%s", tc.MakeTool(), err, toolHint()),
-		})
+		if path, err := toolchain.ResolveToolPath(tc.MakeTool(), makeInstallPath); err == nil {
+			findings = append(findings, doctorFinding{
+				Severity: "ok",
+				Category: "make",
+				Message:  "make found at " + path,
+			})
+			if runtime.GOOS == "darwin" {
+				if major, minor, ok := gnuMakeVersion(path); ok && (major < 3 || major == 3 && minor < 82) {
+					findings = append(findings, doctorFinding{
+						Severity: "warn",
+						Category: "make",
+						Message:  fmt.Sprintf("make at %s is GNU Make %d.%d; Kconfig/kernel/U-Boot builds need GNU Make 3.82+ (install with 'brew install make' and point the toolchain's make at gmake)", path, major, minor),
+					})
+				}
+			}
+		} else {
+			findings = append(findings, doctorFinding{
+				Severity: "warn",
+				Category: "make",
+				Message:  fmt.Sprintf("make %q: %v; p.Make(), preset generation and default make menuconfig require this tool%s", tc.MakeTool(), err, toolHint()),
+			})
+		}
 	}
 
 	if errs := toolchain.ValidateToolchain(tc); len(errs) == 0 {
-		message := fmt.Sprintf("selected toolchain %q: all configured tools found", tc.Name)
+		message := fmt.Sprintf("selected toolchain %q%s: all configured tools found", tc.Name, unitSuffix)
 		if summary := resolvedToolSummary(tc); summary != "" {
 			message += " (" + summary + ")"
 		}
@@ -99,7 +101,7 @@ func checkToolchain(tc *toolchain.Toolchain) []doctorFinding {
 			findings = append(findings, doctorFinding{
 				Severity: "error",
 				Category: "binutils",
-				Message:  fmt.Sprintf("selected toolchain %q: %v", tc.Name, err),
+				Message:  fmt.Sprintf("selected toolchain %q%s: %v", tc.Name, unitSuffix, err),
 			})
 		}
 	}

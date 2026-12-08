@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -160,5 +161,207 @@ func TestChipTargetDefaultsFollowToolchainTarget(t *testing.T) {
 	}
 	if got := m.displayFallback(api.TargetTripleOptionName); got != "other-triple" {
 		t.Fatalf("displayed triple = %v, want other-triple", got)
+	}
+}
+
+func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
+	globalOptions := map[string]*api.Option{
+		api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "arm-none-eabi").SetValues("arm-none-eabi", "host", "riscv-gcc"),
+		api.TargetOSOptionName:     mkOpt(api.TargetOSOptionName, api.OptionString, ""),
+		api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
+	}
+	pkgOptions := map[string]map[string]*api.Option{
+		"//app": {
+			"board": mkOpt("board", api.OptionChoice, "f539").SetValues("f539", "rv", "conflict"),
+		},
+	}
+	py32 := api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"}
+	rv := api.ChipProfile{Name: "rv32", PreferredToolchain: "riscv-gcc", TargetOS: "none", TargetTriple: "riscv32-unknown-elf"}
+	conflictMsg := `active chip profile conflict: //chip/a declares "py32f539", //chip/b declares "rv32"`
+
+	previewFn := func(cfg *config.ConfigFile) (config.Preview, bool) {
+		board := "f539"
+		if cfg != nil && cfg.Entries["//app"] != nil {
+			if b, ok := cfg.Entries["//app"].Options["board"].(string); ok && b != "" {
+				board = b
+			}
+		}
+		switch board {
+		case "rv":
+			return config.Preview{
+				ActivePackages: map[string]bool{"//app": true, "//chip/rv32": true},
+				ActiveChip:     config.ActiveChipState{Known: true, Profile: rv, Owner: "//chip/rv32"},
+			}, true
+		case "conflict":
+			return config.Preview{
+				ActivePackages: map[string]bool{"//app": true, "//chip/a": true, "//chip/b": true},
+				ActiveChip:     config.ActiveChipState{Known: true, Conflict: conflictMsg},
+			}, true
+		default:
+			return config.Preview{
+				ActivePackages: map[string]bool{"//app": true, "hl/hl-soc-sdk/chip/py32f539": true},
+				ActiveChip:     config.ActiveChipState{Known: true, Profile: py32, Owner: "hl/hl-soc-sdk/chip/py32f539"},
+			}, true
+		}
+	}
+
+	initPrev, _ := previewFn(nil)
+	m := NewModel(Input{Workbench: &config.Workbench{
+		Packages:         mkSources("//app"),
+		Options:          pkgOptions,
+		Values:           map[string]map[string]any{"//app": {}},
+		FocusActive:      true,
+		InitialPreview:   initPrev,
+		Preview:          previewFn,
+		CurrentToolchain: "arm-none-eabi",
+		GlobalOptions:    globalOptions,
+		GlobalValues:     map[string]any{},
+		DisplayDefaults: func(name string) map[string]any {
+			if name == "arm-none-eabi" {
+				return map[string]any{api.TargetOSOptionName: "none", api.TargetTripleOptionName: "arm-none-eabi"}
+			}
+			return nil
+		},
+	}})
+	m.language = languageEnglish
+	m.width = 120
+	m.height = 36
+	m.selectedPkg = GlobalPkgName
+	m.buildOptionItems()
+
+	if got := m.getValue(api.ToolchainOptionName); got != "arm-none-eabi" {
+		t.Fatalf("initial toolchain = %v, want arm-none-eabi", got)
+	}
+	if dc := m.pkgDerivedCount(GlobalPkgName); dc != 3 {
+		t.Fatalf("global derived count = %d, want 3 (toolchain, target_os, target_triple)", dc)
+	}
+	view := m.View()
+	if !strings.Contains(view, "[← chip:py32f539]") {
+		t.Fatalf("expected [← chip:py32f539] tag in view:\n%s", view)
+	}
+	if !strings.Contains(view, "← 3 derived") {
+		t.Fatalf("expected '← 3 derived' header badge in view:\n%s", view)
+	}
+
+	m.choiceOpt = api.ToolchainOptionName
+	detail := m.detailDialogContent()
+	if !strings.Contains(detail, "chip profile py32f539 (hl/hl-soc-sdk/chip/py32f539)") {
+		t.Fatalf("detail dialog missing chip source:\n%s", detail)
+	}
+
+	m.selectedPkg = "//app"
+	m.buildOptionItems()
+	m.setValue("board", "rv")
+	m.selectedPkg = GlobalPkgName
+	m.buildOptionItems()
+	if got := m.getValue(api.ToolchainOptionName); got != "riscv-gcc" {
+		t.Fatalf("after board=rv, toolchain = %v, want riscv-gcc", got)
+	}
+	if m.isOptionModified(api.ToolchainOptionName) || m.isOptionModified(api.TargetTripleOptionName) {
+		t.Fatalf("cascaded chip globals must stay derived rather than modified (tc=%v, triple=%v)",
+			m.isOptionModified(api.ToolchainOptionName), m.isOptionModified(api.TargetTripleOptionName))
+	}
+	if got := m.modifiedCount(); got != 1 {
+		t.Fatalf("modifiedCount after board=rv = %d, want 1", got)
+	}
+	rvView := m.View()
+	if !strings.Contains(rvView, "[← chip:rv32]") {
+		t.Fatalf("expected [← chip:rv32] after board switch:\n%s", rvView)
+	}
+
+	m.selectedPkg = "//app"
+	m.buildOptionItems()
+	m.setValue("board", "conflict")
+	m.selectedPkg = GlobalPkgName
+	m.buildOptionItems()
+	if m.isOptionModified(api.TargetOSOptionName) || m.isOptionModified(api.TargetTripleOptionName) {
+		t.Fatalf("empty globals under conflict must not be marked modified")
+	}
+	conflictView := m.View()
+	if !strings.Contains(conflictView, "<conflict>") {
+		t.Fatalf("expected <conflict> in view:\n%s", conflictView)
+	}
+	if diag := m.toolchainDiagnostics(); !strings.Contains(diag, conflictMsg) {
+		t.Fatalf("toolchainDiagnostics = %q, want conflict message", diag)
+	}
+
+	m.setValue(api.ToolchainOptionName, "arm-none-eabi")
+	if diag := m.toolchainDiagnostics(); strings.Contains(diag, conflictMsg) {
+		t.Fatalf("explicit toolchain should bypass chip conflict diagnostic: %q", diag)
+	}
+	if m.isOptionModified(api.TargetTripleOptionName) {
+		t.Fatal("toolchain-derived target_triple must stay derived rather than modified")
+	}
+	tcView := m.View()
+	if !strings.Contains(tcView, "[← tc:arm-none-eabi]") {
+		t.Fatalf("expected [← tc:arm-none-eabi] for toolchain-derived targets:\n%s", tcView)
+	}
+}
+
+func TestTUIMultiUnitChipScopeSwitchingAndChineseDetail(t *testing.T) {
+	globalOptions := map[string]*api.Option{
+		api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "arm-none-eabi").SetValues("arm-none-eabi", "host"),
+		api.TargetOSOptionName:     mkOpt(api.TargetOSOptionName, api.OptionString, ""),
+		api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
+	}
+	py32 := api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"}
+
+	appWb := &config.Workbench{
+		Packages:         mkSources("//app"),
+		Options:          map[string]map[string]*api.Option{"//app": {}},
+		Values:           map[string]map[string]any{"//app": {}},
+		FocusActive:      true,
+		InitialPreview:   config.Preview{ActivePackages: map[string]bool{"//app": true}, ActiveChip: config.ActiveChipState{Known: true, Profile: py32, Owner: "hl/hl-soc-sdk/chip/py32f539"}},
+		CurrentToolchain: "arm-none-eabi",
+		GlobalOptions:    globalOptions,
+		GlobalValues:     map[string]any{},
+	}
+	fwWb := &config.Workbench{
+		Packages:         mkSources("//firmware"),
+		Options:          map[string]map[string]*api.Option{"//firmware": {}},
+		Values:           map[string]map[string]any{"//firmware": {}},
+		FocusActive:      true,
+		InitialPreview:   config.Preview{ActivePackages: map[string]bool{"//firmware": true}, ActiveChip: config.ActiveChipState{Known: true}},
+		CurrentToolchain: "host",
+		GlobalOptions:    globalOptions,
+		GlobalValues:     map[string]any{},
+	}
+
+	rootWb := &config.Workbench{
+		MultiUnit:     true,
+		GlobalOptions: globalOptions,
+		Units: []*config.WorkbenchUnit{
+			{Name: "app", Workbench: appWb},
+			{Name: "firmware", Workbench: fwWb},
+		},
+	}
+
+	m := NewModel(Input{Workbench: rootWb})
+	m.language = languageChinese
+	m.width = 120
+	m.height = 36
+
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("active scope = %q, want app", m.ActiveScopeName())
+	}
+	m.selectedPkg = GlobalPkgName
+	m.buildOptionItems()
+	if got := m.getValue(api.ToolchainOptionName); got != "arm-none-eabi" {
+		t.Fatalf("app toolchain = %v, want arm-none-eabi", got)
+	}
+	m.choiceOpt = api.ToolchainOptionName
+	detail := m.detailDialogContent()
+	if !strings.Contains(detail, "芯片画像 py32f539 (hl/hl-soc-sdk/chip/py32f539)") {
+		t.Fatalf("multi-unit app detail missing Chinese chip source:\n%s", detail)
+	}
+
+	m.SwitchScope(1)
+	m.selectedPkg = GlobalPkgName
+	m.buildOptionItems()
+	if got := m.getValue(api.ToolchainOptionName); got != "host" {
+		t.Fatalf("firmware toolchain = %v, want host", got)
+	}
+	if dc := m.pkgDerivedCount(GlobalPkgName); dc != 0 {
+		t.Fatalf("firmware global derived count = %d, want 0", dc)
 	}
 }

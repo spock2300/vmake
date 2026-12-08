@@ -203,6 +203,15 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 	if ctx.ConfigPath != "" {
 		configFile = configFileFor(ctx.WorkDir, ctx.ConfigPath)
 	}
+	var initialPreview config.Preview
+	hasInitialPreview := false
+	previewer := NewConfigPreviewer(ctx)
+	if previewer != nil {
+		if preview, ok := previewer(ctx.Config); ok {
+			initialPreview = preview
+			hasInitialPreview = true
+		}
+	}
 	workbench := &config.Workbench{
 		Packages:         packages,
 		HostPackages:     hostPackages,
@@ -213,7 +222,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		Values:           values,
 		DerivedOptions:   derived,
 		BaseConfig:       ctx.Config.Clone(),
-		CurrentToolchain: ResolveToolchainName(ctx.Config, "", ctx.PreferredToolchain),
+		CurrentToolchain: workbenchToolchain(ctx.Config, ctx.PreferredToolchain, initialPreview, hasInitialPreview),
 		GlobalOptions:    ctx.GlobalOptions(),
 		GlobalValues:     config.BuildGlobalValues(ctx.Config),
 		ChipProfiles:     ctx.ChipProfiles(),
@@ -222,11 +231,11 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		Description:      ctx.Config.Description,
 		DisplayDefaults:  ToolchainTargetDefaults,
 	}
-	if previewer := NewConfigPreviewer(ctx); previewer != nil {
+	if previewer != nil {
 		workbench.Preview = previewer
-		if preview, ok := previewer(ctx.Config); ok {
+		if hasInitialPreview {
 			workbench.FocusActive = true
-			workbench.InitialPreview = preview
+			workbench.InitialPreview = initialPreview
 		}
 	}
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
@@ -242,6 +251,7 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 			if err := Configure(uCtx); err != nil {
 				continue
 			}
+			ResolveActiveChipForDisplay(uCtx)
 			uWb := NewConfigWorkbench(uCtx)
 			if uWb == nil {
 				continue
@@ -261,4 +271,13 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		}
 	}
 	return workbench
+}
+
+func workbenchToolchain(cfg *config.ConfigFile, preferred string, preview config.Preview, hasPreview bool) string {
+	var state config.ActiveChipState
+	if hasPreview {
+		state = preview.ActiveChip
+	}
+	tcName, _ := resolveToolchainFromChipState(cfg, "", preferred, state)
+	return tcName
 }

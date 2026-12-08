@@ -47,6 +47,7 @@ type RuntimeContext struct {
 	applyVisibilityHidden map[string]bool
 	applyLinkerScripts    map[string]string
 	chipProfile           api.ChipProfile
+	chipOwner             string
 	PreferredToolchain    string
 	globalOptions         map[string]*api.Option
 	derivedOptions        map[string]map[string]any
@@ -441,22 +442,27 @@ func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *too
 	return declareTargetsWithKnown(ctx, name, dirs, tc, globalValues, nil)
 }
 
-func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any, knownTargets map[string]map[string]*api.Target) (_ *api.BuildContext, err error) {
-	return declareTargetsWithResolvers(ctx, name, dirs, tc, globalValues, knownTargets, nil, nil)
+type targetDeclarationSpec struct {
+	dirs            *api.PkgDirs
+	tc              *toolchain.Toolchain
+	globalValues    map[string]any
+	knownTargets    map[string]map[string]*api.Target
+	crossUnitOutput func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
+	crossUnitMeta   func(callerPkg, ref, key string) (any, bool, error)
 }
 
-func declareTargetsWithResolvers(
-	ctx *RuntimeContext,
-	name string,
-	dirs *api.PkgDirs,
-	tc *toolchain.Toolchain,
-	globalValues map[string]any,
-	knownTargets map[string]map[string]*api.Target,
-	crossUnitOutput func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error),
-	crossUnitMeta func(callerPkg, ref, key string) (any, bool, error),
-) (_ *api.BuildContext, err error) {
+func declareTargetsWithKnown(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any, knownTargets map[string]map[string]*api.Target) (_ *api.BuildContext, err error) {
+	return declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
+		dirs:         dirs,
+		tc:           tc,
+		globalValues: globalValues,
+		knownTargets: knownTargets,
+	})
+}
+
+func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclarationSpec) (_ *api.BuildContext, err error) {
 	defer scriptcall.Recover(&err)
-	if dirs == nil {
+	if spec.dirs == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
 	srcCodeDir := ""
@@ -465,10 +471,10 @@ func declareTargetsWithResolvers(
 			srcCodeDir = packageSourceTree(ctx, name, node)
 		}
 	}
-	return ActivatePackage(ctx, name, *dirs, tc, globalValues, ActivationOptions{
+	return ActivatePackage(ctx, name, *spec.dirs, spec.tc, spec.globalValues, ActivationOptions{
 		SrcCodeDir: srcCodeDir,
 		Configure: func(buildCtx *api.BuildContext) {
-			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, globalValues, nil))
+			api.BindSetConfigLookup(&buildCtx.ConfigAccessor, newConfigLookup(ctx, name, spec.globalValues, nil))
 			api.BindSetDepOutputFunc(buildCtx, func(string) string { return "" })
 			api.BindSetDepBuildDirFunc(buildCtx, func(string) string { return "" })
 			api.BindSetDepSrcDirFunc(buildCtx, func(string) string { return "" })
@@ -477,19 +483,19 @@ func declareTargetsWithResolvers(
 				return ""
 			})
 			api.BindTargetOutputResolver(buildCtx, func(ref, outName string) (string, error) {
-				if strings.HasPrefix(ref, "@") && crossUnitOutput != nil {
-					return crossUnitOutput(name, api.BindActiveUseTargetOutputTarget(buildCtx), ref, outName)
+				if strings.HasPrefix(ref, "@") && spec.crossUnitOutput != nil {
+					return spec.crossUnitOutput(name, api.BindActiveUseTargetOutputTarget(buildCtx), ref, outName)
 				}
-				return resolveDeclaredTargetOutput(ctx, name, buildCtx, knownTargets, ref, outName)
+				return resolveDeclaredTargetOutput(ctx, name, buildCtx, spec.knownTargets, ref, outName)
 			})
 			api.BindTargetMetaResolver(buildCtx, func(ref, key string) (any, bool, error) {
 				if strings.HasPrefix(ref, "@") {
-					if crossUnitMeta != nil {
-						return crossUnitMeta(name, ref, key)
+					if spec.crossUnitMeta != nil {
+						return spec.crossUnitMeta(name, ref, key)
 					}
 					return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
 				}
-				return resolveDeclaredTargetMeta(ctx, name, buildCtx, knownTargets, ref, key)
+				return resolveDeclaredTargetMeta(ctx, name, buildCtx, spec.knownTargets, ref, key)
 			})
 		},
 	})

@@ -80,15 +80,37 @@ func (app *cliApp) runDoctor() {
 	for _, entry := range entries {
 		sources = append(sources, *buildscript.NewSource(entry.Name, filepath.Join(entry.Dir, "build.go"), entry.Dir, api.SourceLocal))
 	}
-	fallbackTC := ""
-	if toolchainFlag == "" && (cfg.Global == nil || cfg.Global.Toolchain == "") && len(nested) == 0 && len(sources) > 0 {
-		fallbackTC = app.resolveDoctorPreferredToolchain(workDir, cfg)
-	}
-	tcName := pipeline.ResolveToolchainName(cfg, toolchainFlag, fallbackTC)
-	tc, tcErr := toolchain.GetManager().GetToolchain(tcName)
-	findings := checkPlatform(tc)
-	if tcErr != nil {
-		findings = append(findings, doctorFinding{Severity: "error", Category: "toolchain", Message: tcErr.Error()})
+	targets := app.resolveDoctorToolchains(workDir, cfg, resolvedCfg, nested, sources)
+	findings := checkHostPlatform()
+	checkedMake := make(map[string]bool)
+	showUnits := len(targets) > 1
+	for _, target := range targets {
+		unitSuffix := ""
+		if showUnits && len(target.Units) > 0 {
+			unitSuffix = " (units: " + strings.Join(target.Units, ", ") + ")"
+		}
+		if target.Err != nil {
+			msg := target.Err.Error()
+			if len(target.Units) > 0 {
+				msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), msg)
+			}
+			findings = append(findings, doctorFinding{Severity: "error", Category: "config", Message: msg})
+			continue
+		}
+		if target.Conflict != "" {
+			msg := target.Conflict
+			if len(target.Units) > 0 {
+				msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), target.Conflict)
+			}
+			findings = append(findings, doctorFinding{Severity: "error", Category: "toolchain", Message: msg})
+			continue
+		}
+		tc, tcErr := toolchain.GetManager().GetToolchain(target.Name)
+		if tcErr != nil {
+			findings = append(findings, doctorFinding{Severity: "error", Category: "toolchain", Message: tcErr.Error() + unitSuffix})
+			continue
+		}
+		findings = append(findings, checkToolchain(tc, unitSuffix, checkedMake)...)
 	}
 	findings = append(findings, checkInstalledSkill(getSkillPath())...)
 	findings = append(findings, nested...)
@@ -282,7 +304,23 @@ func checkAutoWire(src buildscript.Source) []doctorFinding {
 	}}
 }
 
-func (app *cliApp) resolveDoctorPreferredToolchain(workDir string, _ *config.ConfigFile) string {
+func (app *cliApp) resolveDoctorToolchains(workDir string, cfg *config.ConfigFile, resolvedCfg *config.ResolvedProjectConfig, nested []doctorFinding, sources []buildscript.Source) []pipeline.DoctorToolchainTarget {
+	if toolchainFlag != "" {
+		return []pipeline.DoctorToolchainTarget{{Name: toolchainFlag}}
+	}
+	isMultiUnit := resolvedCfg != nil && resolvedCfg.MultiUnit
+	if !isMultiUnit && cfg != nil && cfg.Global != nil && cfg.Global.Toolchain != "" {
+		return []pipeline.DoctorToolchainTarget{{Name: cfg.Global.Toolchain}}
+	}
+	if len(nested) == 0 && len(sources) > 0 {
+		if targets, ok := app.resolveDoctorTargetsReadOnly(workDir); ok && len(targets) > 0 {
+			return targets
+		}
+	}
+	return pipeline.ResolveDoctorToolchainsFromConfig(resolvedCfg, cfg)
+}
+
+func (app *cliApp) resolveDoctorTargetsReadOnly(workDir string) ([]pipeline.DoctorToolchainTarget, bool) {
 	defer quietpkg.Enter(quietpkg.ProbeSilent)()
 
 	ctx, err := app.openProject(projectOptions{
@@ -292,10 +330,10 @@ func (app *cliApp) resolveDoctorPreferredToolchain(workDir string, _ *config.Con
 		noStorageLocks: true,
 	})
 	if err != nil {
-		return ""
+		return nil, false
 	}
 	defer closeProject(ctx)
-	return ctx.PreferredToolchain
+	return pipeline.ResolveDoctorToolchains(ctx), true
 }
 
 func packageSourceContains(src buildscript.Source, needle string) bool {

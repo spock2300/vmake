@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/buildscript"
-	"github.com/spock2300/vmake/pkg/config"
 )
 
 func TestCheckAutoWireNoRequires(t *testing.T) {
@@ -198,10 +197,9 @@ func Main(p *api.Package) {
 		})
 	})
 }`)
-	cfg := &config.ConfigFile{Version: config.ConfigVersion}
-	got := testApp(t).resolveDoctorPreferredToolchain(dir, cfg)
-	if got != "arm-none-eabi" {
-		t.Fatalf("preferred toolchain = %q, want arm-none-eabi", got)
+	targets, ok := testApp(t).resolveDoctorTargetsReadOnly(dir)
+	if !ok || len(targets) != 1 || targets[0].Name != "arm-none-eabi" {
+		t.Fatalf("doctor targets = %+v (ok=%v), want [arm-none-eabi]", targets, ok)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".vmake")); !os.IsNotExist(err) {
 		t.Fatalf("doctor fallback created .vmake: %v", err)
@@ -279,6 +277,187 @@ func TestDummy(t *testing.T) {}
 		}
 		if !strings.Contains(stdout+stderr, "internal/secret") {
 			t.Fatalf("expected manifest error mentioning internal/secret, got:\nstdout=%s\nstderr=%s", stdout, stderr)
+		}
+	})
+}
+
+func TestDoctorFilteredChipMultiUnitAndConflict(t *testing.T) {
+	chipF539 := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{
+			Name:               "py32f539",
+			PreferredToolchain: "missing-f539-tc",
+			TargetOS:           "none",
+			TargetTriple:       "arm-none-eabi",
+		})
+	})
+}`
+	chipF537 := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetChipProfile(api.ChipProfile{
+			Name:               "py32f537",
+			PreferredToolchain: "missing-f537-tc",
+			TargetOS:           "none",
+			TargetTriple:       "arm-none-eabi",
+		})
+	})
+}`
+	appScript := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("board").SetType(api.OptionChoice).SetValues("f539", "both").SetDefault("f539")
+	})
+	p.OnRequire(func(ctx *api.RequireContext) {
+		if ctx.When("board", "f539") {
+			ctx.AddRequires("//chip/py32f539")
+		}
+		if ctx.When("board", "both") {
+			ctx.AddRequires("//chip/py32f539", "//chip/py32f537")
+		}
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid).UseRequires()
+	})
+}`
+	bootScript := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//chip/py32f539")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("boot").SetKind(api.TargetVoid).UseRequires()
+	})
+}`
+	fwScript := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("firmware").SetKind(api.TargetVoid)
+	})
+}`
+
+	t.Run("single-unit board selection in multi-chip workspace diagnoses active chip toolchain", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json":              `{"roots": ["//app"]}`,
+			"app/build.go":            appScript,
+			"chip/py32f539/build.go":  chipF539,
+			"chip/py32f537/build.go":  chipF537,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		combined := stdout + stderr
+		if code == 0 {
+			t.Fatalf("expected error for missing chip toolchain, got code=0:\n%s", combined)
+		}
+		if !strings.Contains(combined, "missing-f539-tc") {
+			t.Fatalf("expected doctor to diagnose missing-f539-tc, got:\n%s", combined)
+		}
+		if strings.Contains(combined, `selected toolchain "host"`) {
+			t.Fatalf("doctor must not fall back to host:\n%s", combined)
+		}
+	})
+
+	t.Run("multi-unit diagnoses each unique unit toolchain with unit attribution and --toolchain overrides", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json":             `{"roots": ["//firmware"]}`,
+			"app/build.go":           appScript,
+			"boot/build.go":          bootScript,
+			"firmware/build.go":      fwScript,
+			"chip/py32f539/build.go": chipF539,
+			"chip/py32f537/build.go": chipF537,
+			"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "app": { "root": "//app" },
+    "boot": { "root": "//boot" },
+    "firmware": { "root": "//firmware" }
+  }
+}`,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		combined := stdout + stderr
+		if code == 0 {
+			t.Fatalf("expected error for missing-f539-tc on app/boot units, got code=0:\n%s", combined)
+		}
+		if !strings.Contains(combined, "missing-f539-tc") || !strings.Contains(combined, "app, boot") {
+			t.Fatalf("expected missing-f539-tc attributed to app, boot:\n%s", combined)
+		}
+		if !strings.Contains(combined, `selected toolchain "host" (units: firmware)`) {
+			t.Fatalf("expected host toolchain attributed to firmware unit:\n%s", combined)
+		}
+
+		ovOut, ovErr, _ := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor", "--toolchain", "host")
+		ovCombined := ovOut + ovErr
+		if strings.Contains(ovCombined, "missing-f539-tc") {
+			t.Fatalf("--toolchain host should override multi-unit chip resolution:\n%s", ovCombined)
+		}
+		if !strings.Contains(ovCombined, `selected toolchain "host"`) {
+			t.Fatalf("--toolchain host should diagnose host:\n%s", ovCombined)
+		}
+	})
+
+	t.Run("active chip conflict reports error without falling back to host", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json":             `{"roots": ["//app"]}`,
+			"app/build.go":           appScript,
+			"chip/py32f539/build.go": chipF539,
+			"chip/py32f537/build.go": chipF537,
+			"configs/default.json": `{
+  "version": "1",
+  "entries": {
+    "//app": { "options": { "board": "both" } }
+  }
+}`,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		combined := stdout + stderr
+		if code == 0 {
+			t.Fatalf("expected doctor error on chip conflict, got code=0:\n%s", combined)
+		}
+		if !strings.Contains(combined, "active chip profile conflict") {
+			t.Fatalf("expected chip conflict error, got:\n%s", combined)
+		}
+		if strings.Contains(combined, `selected toolchain "host"`) {
+			t.Fatalf("chip conflict must not fall back to checking host:\n%s", combined)
+		}
+	})
+
+	t.Run("multi-unit offline fallback preserves per-unit explicit toolchains", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{"roots": ["//firmware"], "modules": {"missing/mod": "1.0.0"}}`,
+			"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) { p.AddRequires("missing/mod") }`,
+			"firmware/build.go": fwScript,
+			"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "app": { "root": "//app", "global": { "toolchain": "missing-offline-tc" } },
+    "firmware": { "root": "//firmware" }
+  }
+}`,
+		})
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		combined := stdout + stderr
+		if code == 0 {
+			t.Fatalf("expected doctor error for missing-offline-tc, got code=0:\n%s", combined)
+		}
+		if !strings.Contains(combined, "missing-offline-tc") || !strings.Contains(combined, "(units: app)") {
+			t.Fatalf("expected missing-offline-tc attributed to app unit:\n%s", combined)
+		}
+		if !strings.Contains(combined, `selected toolchain "host" (units: firmware)`) {
+			t.Fatalf("expected host attributed to firmware unit:\n%s", combined)
 		}
 	})
 }

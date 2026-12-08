@@ -24,6 +24,7 @@ type Configuration struct {
 	ApplyVisibilityHidden map[string]bool
 	ApplyLinkerScripts    map[string]string
 	ChipProfile           api.ChipProfile
+	ChipOwner             string
 	GlobalOptions         map[string]*api.Option
 	DerivedOptions        map[string]map[string]any
 	DerivedOwners         map[string]map[string]string
@@ -44,6 +45,7 @@ func (ctx *RuntimeContext) currentConfiguration() Configuration {
 		ApplyVisibilityHidden: ctx.applyVisibilityHidden,
 		ApplyLinkerScripts:    ctx.applyLinkerScripts,
 		ChipProfile:           ctx.chipProfile,
+		ChipOwner:             ctx.chipOwner,
 		GlobalOptions:         ctx.globalOptions,
 		DerivedOptions:        ctx.derivedOptions,
 		DerivedOwners:         ctx.derivedOwners,
@@ -64,6 +66,7 @@ func (ctx *RuntimeContext) applyConfiguration(result Configuration) {
 	ctx.applyVisibilityHidden = result.ApplyVisibilityHidden
 	ctx.applyLinkerScripts = result.ApplyLinkerScripts
 	ctx.chipProfile = result.ChipProfile
+	ctx.chipOwner = result.ChipOwner
 	ctx.globalOptions = result.GlobalOptions
 	ctx.derivedOptions = result.DerivedOptions
 	ctx.derivedOwners = result.DerivedOwners

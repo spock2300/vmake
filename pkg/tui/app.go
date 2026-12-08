@@ -1197,9 +1197,18 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		return s
 	}
 
-	derivedOwner, isDerived := m.optionDerivedBy(m.selectedPkg, item.Name)
+	isConflict := m.isToolchainConflict(item.Name)
+	var derivedOwner, globalDerivedTag string
+	var isDerived bool
+	if m.selectedPkg == GlobalPkgName {
+		globalDerivedTag, _, isDerived = m.globalOptionDerivedInfo(item.Name)
+	} else {
+		derivedOwner, isDerived = m.optionDerivedBy(m.selectedPkg, item.Name)
+	}
 	marker := space(1)
-	if m.isOptionModified(item.Name) {
+	if isConflict {
+		marker = bg(conflictValueStyle).Render("!")
+	} else if m.isOptionModified(item.Name) {
 		marker = bg(modifiedMarkStyle).Render("*")
 	} else if m.ed().IsExplicit(m.selectedPkg, item.Name) {
 		marker = bg(explicitMarkStyle).Render("•")
@@ -1216,6 +1225,10 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 			valPlainCols = lipgloss.Width(ef)
 			val = bg(inputStyle).Render(ef)
 		}
+	} else if isConflict {
+		cv := m.text(textConflictValue)
+		valPlainCols = lipgloss.Width(cv)
+		val = bg(conflictValueStyle).Render(cv)
 	} else {
 		switch item.Opt.Type() {
 		case api.OptionBool:
@@ -1265,7 +1278,10 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 				tagRenderedParts = append(tagRenderedParts, bg(explicitMarkStyle).Render(provPlain))
 			}
 		}
-		if isDerived && derivedOwner != "" {
+		if isDerived && globalDerivedTag != "" {
+			tagPlainParts = append(tagPlainParts, globalDerivedTag)
+			tagRenderedParts = append(tagRenderedParts, bg(derivedFromStyle).Render(globalDerivedTag))
+		} else if isDerived && derivedOwner != "" {
 			ownerPlain := "[← " + shortPkgDisplayName(derivedOwner, m.localPkgSet) + "]"
 			tagPlainParts = append(tagPlainParts, ownerPlain)
 			tagRenderedParts = append(tagRenderedParts, bg(derivedFromStyle).Render(ownerPlain))

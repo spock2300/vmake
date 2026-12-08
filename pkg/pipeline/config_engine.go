@@ -26,6 +26,7 @@ func buildConfigEvalInput(ctx *RuntimeContext, needed NeededSet, roots []string)
 	in.ToolchainOverride = ctx.ToolchainOverride
 	in.PreferredToolchain = ctx.PreferredToolchain
 	in.ChipProfile = ctx.chipProfile
+	in.ChipOwner = ctx.chipOwner
 	in.DerivedOptions = ctx.derivedOptions
 	in.DerivedOwners = ctx.derivedOwners
 

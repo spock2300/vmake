@@ -13,12 +13,20 @@ type WorkbenchContainer struct {
 	LinkPath string
 }
 
+type ActiveChipState struct {
+	Known    bool
+	Profile  api.ChipProfile
+	Owner    string
+	Conflict string
+}
+
 type Preview struct {
 	Roots          []string
 	ActivePackages map[string]bool
 	ActiveDeps     map[string][]string
 	DerivedOptions map[string]map[string]any
 	DerivedOwners  map[string]map[string]string
+	ActiveChip     ActiveChipState
 }
 
 type WorkbenchUnit struct {

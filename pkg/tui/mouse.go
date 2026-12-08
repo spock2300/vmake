@@ -84,9 +84,14 @@ func (m *Model) optionRows() ([]optionRow, int, int) {
 		if w := lipgloss.Width(item.Name); w > nameWidth {
 			nameWidth = w
 		}
-		vw := lipgloss.Width(formatValue(m.getValue(item.Name)))
-		if item.Opt.Type() == api.OptionChoice {
-			vw += 4
+		var vw int
+		if m.isToolchainConflict(item.Name) {
+			vw = lipgloss.Width(m.text(textConflictValue))
+		} else {
+			vw = lipgloss.Width(formatValue(m.getValue(item.Name)))
+			if item.Opt.Type() == api.OptionChoice {
+				vw += 4
+			}
 		}
 		if vw > valWidth {
 			valWidth = vw

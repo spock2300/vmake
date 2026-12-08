@@ -31,6 +31,7 @@ type SessionInput struct {
 	GlobalOptions    map[string]*api.Option
 	GlobalValues     map[string]any
 	ChipProfiles     map[string]api.ChipProfile
+	ActiveChip       ActiveChipState
 	KConfigs         map[string][]*api.KConfigEntry
 	Description      string
 	DisplayDefaults  func(toolchain string) map[string]any
@@ -55,6 +56,8 @@ type ConfigSession struct {
 	derivedOwners  map[string]map[string]string
 	origDerived    map[string]map[string]any
 	origDerivedOwn map[string]map[string]string
+	origActiveChip ActiveChipState
+	activeChip     ActiveChipState
 	currentTC      string
 
 	Desc            string
@@ -88,14 +91,16 @@ func NewSession(in SessionInput) *ConfigSession {
 		derivedOwners:   cloneNestedString(in.DerivedOwners),
 		origDerived:     cloneNestedAny(in.DerivedOptions),
 		origDerivedOwn:  cloneNestedString(in.DerivedOwners),
+		origActiveChip:  in.ActiveChip,
+		activeChip:      in.ActiveChip,
 		currentTC:       in.CurrentToolchain,
 		Desc:            in.Description,
 		OrigDesc:        in.Description,
 		MenuconfigRan:   make(map[string]bool),
 		PresetValues:    make(map[string]string),
 	}
-	s.origEC = s.evalConfig(s.origCfg, s.origDerived, s.origDerivedOwn)
-	s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners)
+	s.origEC = s.evalConfig(s.origCfg, s.origDerived, s.origDerivedOwn, s.origActiveChip)
+	s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners, s.activeChip)
 	return s
 }
 
@@ -153,10 +158,10 @@ func (s *ConfigSession) ensureInit() {
 		s.PresetValues = make(map[string]string)
 	}
 	if s.origEC == nil {
-		s.origEC = s.evalConfig(s.origCfg, s.origDerived, s.origDerivedOwn)
+		s.origEC = s.evalConfig(s.origCfg, s.origDerived, s.origDerivedOwn, s.origActiveChip)
 	}
 	if s.curEC == nil {
-		s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners)
+		s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners, s.activeChip)
 	}
 }
 
@@ -164,6 +169,7 @@ func (s *ConfigSession) evalConfig(
 	cfg *ConfigFile,
 	derived map[string]map[string]any,
 	derivedOwners map[string]map[string]string,
+	chipState ActiveChipState,
 ) *EffectiveConfig {
 	pkgs := make(map[string]PackageSchema, len(s.Options))
 	for pkgName, opts := range s.Options {
@@ -172,20 +178,32 @@ func (s *ConfigSession) evalConfig(
 			Options: opts,
 		}
 	}
-	chipName := s.chipForConfig(cfg)
-	profile := s.ChipProfiles[chipName]
-	preferredTC := profile.PreferredToolchain
+	var profile api.ChipProfile
+	var chipOwner string
+	var chipConflict string
 	defaultTC := ""
-	if preferredTC == "" && s.currentTC != "" {
-		defaultTC = s.currentTC
-	}
-	if defaultTC == "" {
-		if opt := s.GlobalOptions[api.ToolchainOptionName]; opt != nil {
-			if def, ok := opt.Default().(string); ok {
-				defaultTC = def
+	if chipState.Known {
+		profile = chipState.Profile
+		chipOwner = chipState.Owner
+		chipConflict = chipState.Conflict
+		if chipConflict == "" {
+			defaultTC = "host"
+		}
+	} else {
+		chipName := s.chipForConfig(cfg)
+		profile = s.ChipProfiles[chipName]
+		if profile.PreferredToolchain == "" && s.currentTC != "" {
+			defaultTC = s.currentTC
+		}
+		if defaultTC == "" {
+			if opt := s.GlobalOptions[api.ToolchainOptionName]; opt != nil {
+				if def, ok := opt.Default().(string); ok {
+					defaultTC = def
+				}
 			}
 		}
 	}
+	preferredTC := profile.PreferredToolchain
 	var tcDefaults func(string) (string, string)
 	if s.DisplayDefaults != nil {
 		tcDefaults = func(tcName string) (string, string) {
@@ -208,6 +226,8 @@ func (s *ConfigSession) evalConfig(
 		PreferredToolchain:      preferredTC,
 		DefaultToolchain:        defaultTC,
 		ChipProfile:             profile,
+		ChipOwner:               chipOwner,
+		ChipConflict:            chipConflict,
 		ChipTargetsApply:        s.ChipTargetsApply,
 		ToolchainTargetDefaults: tcDefaults,
 		DerivedOptions:          derived,
@@ -218,7 +238,7 @@ func (s *ConfigSession) evalConfig(
 
 func (s *ConfigSession) reeval() {
 	s.ensureInit()
-	s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners)
+	s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners, s.activeChip)
 	s.CheckChanges()
 }
 
@@ -319,7 +339,11 @@ func (s *ConfigSession) DeclaredDefault(pkg, name string) any {
 		}
 		return nil
 	}
-	if profile, ok := s.CurrentChipProfile(); ok {
+	ec := s.curEC
+	if ec.ChipConflict() != "" && isChipGlobal(name) {
+		return ""
+	}
+	if profile := ec.ActiveChipProfile(); profile.Name != "" {
 		switch name {
 		case api.ToolchainOptionName:
 			if profile.PreferredToolchain != "" {
@@ -336,6 +360,9 @@ func (s *ConfigSession) DeclaredDefault(pkg, name string) any {
 				}
 			}
 		}
+	}
+	if name == api.ToolchainOptionName && s.activeChip.Known {
+		return "host"
 	}
 	if opt, ok := s.GlobalOptions[name]; ok && opt != nil {
 		return opt.Default()
@@ -359,6 +386,9 @@ func (s *ConfigSession) DisplayFallback(name string) any {
 }
 
 func (s *ConfigSession) displayFallbackForConfig(cfg *ConfigFile, ec *EffectiveConfig, name string) any {
+	if ec != nil && ec.ChipConflict() != "" {
+		return nil
+	}
 	tcName := ""
 	if cfg != nil && cfg.HasExplicitOption("", api.ToolchainOptionName) {
 		tcName, _ = explicitGlobalValue(cfg, api.ToolchainOptionName).(string)
@@ -366,15 +396,13 @@ func (s *ConfigSession) displayFallbackForConfig(cfg *ConfigFile, ec *EffectiveC
 	if tcName == "" && ec != nil {
 		tcName = ec.Toolchain
 	}
-	if name == api.TargetOSOptionName || name == api.TargetTripleOptionName {
-		if profile, ok := s.ChipProfiles[s.chipForConfig(cfg)]; ok {
-			if s.ChipTargetsApply(profile, tcName) {
-				if name == api.TargetOSOptionName && profile.TargetOS != "" {
-					return profile.TargetOS
-				}
-				if name == api.TargetTripleOptionName && profile.TargetTriple != "" {
-					return profile.TargetTriple
-				}
+	if ec != nil && (name == api.TargetOSOptionName || name == api.TargetTripleOptionName) {
+		if profile := ec.ActiveChipProfile(); profile.Name != "" && s.ChipTargetsApply(profile, tcName) {
+			if name == api.TargetOSOptionName && profile.TargetOS != "" {
+				return profile.TargetOS
+			}
+			if name == api.TargetTripleOptionName && profile.TargetTriple != "" {
+				return profile.TargetTriple
 			}
 		}
 	}
@@ -452,12 +480,24 @@ func (s *ConfigSession) ClearGlobalValue(name string) {
 
 func (s *ConfigSession) CurrentChipProfile() (api.ChipProfile, bool) {
 	s.ensureInit()
-	chip := s.chipForConfig(s.draftCfg)
-	if chip == "" {
+	profile := s.curEC.ActiveChipProfile()
+	if profile.Name == "" || s.curEC.ChipConflict() != "" {
 		return api.ChipProfile{}, false
 	}
-	profile, ok := s.ChipProfiles[chip]
-	return profile, ok
+	return profile, true
+}
+
+func (s *ConfigSession) ActiveChipName() string {
+	profile, ok := s.CurrentChipProfile()
+	if !ok {
+		return ""
+	}
+	return profile.Name
+}
+
+func (s *ConfigSession) ChipConflict() string {
+	s.ensureInit()
+	return s.curEC.ChipConflict()
 }
 
 // ApplyChipProfile re-derives the chip-owned globals (toolchain, target OS and
@@ -582,11 +622,6 @@ func (s *ConfigSession) IsOptionModifiedGlobal(name string) bool {
 		return true
 	}
 	if !curExp {
-		if isChipGlobal(name) {
-			// Cascaded chip/toolchain defaults track the active chip without marking
-			// the derived global itself as an explicit modification when unset.
-			return !SameValue(s.Get("", name), s.Orig("", name))
-		}
 		return false
 	}
 	return !SameValue(s.Get("", name), s.Orig("", name))
@@ -817,6 +852,9 @@ func (s *ConfigSession) SetDescription(desc string) {
 
 func (s *ConfigSession) SelectedToolchain() string {
 	s.ensureInit()
+	if s.ChipConflict() != "" {
+		return ""
+	}
 	if v, ok := s.Get("", api.ToolchainOptionName).(string); ok && v != "" {
 		return v
 	}
@@ -865,15 +903,31 @@ func (s *ConfigSession) ApplyDerivedOptions(derived map[string]map[string]any) {
 	s.ApplyDerived(derived, nil)
 }
 
+func (s *ConfigSession) setDerivedState(derived map[string]map[string]any, owners map[string]map[string]string, replaceOwners bool) {
+	s.derived = cloneNestedAny(derived)
+	if owners != nil {
+		s.derivedOwners = cloneNestedString(owners)
+	} else if replaceOwners {
+		s.derivedOwners = make(map[string]map[string]string)
+	}
+}
+
 func (s *ConfigSession) ApplyDerived(derived map[string]map[string]any, owners map[string]map[string]string) {
 	if s == nil {
 		return
 	}
 	s.ensureInit()
-	s.derived = cloneNestedAny(derived)
-	if owners != nil {
-		s.derivedOwners = cloneNestedString(owners)
+	s.setDerivedState(derived, owners, false)
+	s.reeval()
+}
+
+func (s *ConfigSession) ApplyPreview(p Preview) {
+	if s == nil {
+		return
 	}
+	s.ensureInit()
+	s.setDerivedState(p.DerivedOptions, p.DerivedOwners, true)
+	s.activeChip = p.ActiveChip
 	s.reeval()
 }
 
@@ -883,8 +937,8 @@ func (s *ConfigSession) RefreshDisplayDefaults() {
 		return
 	}
 	s.ensureInit()
-	s.origEC = s.evalConfig(s.origCfg, s.origDerived, s.origDerivedOwn)
-	s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners)
+	s.origEC = s.evalConfig(s.origCfg, s.origDerived, s.origDerivedOwn, s.origActiveChip)
+	s.curEC = s.evalConfig(s.draftCfg, s.derived, s.derivedOwners, s.activeChip)
 	s.CheckChanges()
 }
 

@@ -119,6 +119,10 @@ var (
 				Foreground(colorAccent).
 				Bold(true)
 
+	conflictValueStyle = lipgloss.NewStyle().
+				Foreground(colorDanger).
+				Bold(true)
+
 	egoSubheaderStyle = lipgloss.NewStyle().
 				Foreground(colorMuted)
 

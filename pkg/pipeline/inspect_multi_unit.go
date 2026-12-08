@@ -88,8 +88,8 @@ func InspectMultiUnit(ctx *RuntimeContext, unitsFilter []string, overrides []Eph
 			DeclareTargets: includeTargets,
 		}
 		if declCache != nil {
-			graphOpts.crossUnitOutputResolver = declCache.crossUnitOutputResolverFor(u)
-			graphOpts.crossUnitMetaResolver = declCache.crossUnitMetaResolverFor(u)
+			graphOpts.crossUnitOutputResolver = declCache.crossUnitOutputResolverFor(u, nil)
+			graphOpts.crossUnitMetaResolver = declCache.crossUnitMetaResolverFor(u, nil)
 		}
 		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
 		uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)

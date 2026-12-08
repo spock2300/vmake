@@ -76,7 +76,14 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 			if dirs == nil {
 				dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 			}
-			buildCtx, declErr := declareTargetsWithResolvers(ctx, name, dirs, inspection.packageToolchains[name], inspection.GlobalValues, g.declaredTargets, opts.crossUnitOutputResolver, opts.crossUnitMetaResolver)
+			buildCtx, declErr := declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
+				dirs:            dirs,
+				tc:              inspection.packageToolchains[name],
+				globalValues:    inspection.GlobalValues,
+				knownTargets:    g.declaredTargets,
+				crossUnitOutput: opts.crossUnitOutputResolver,
+				crossUnitMeta:   opts.crossUnitMetaResolver,
+			})
 			if declErr != nil {
 				g.Issues = append(g.Issues, GraphIssue{
 					Severity: "error",

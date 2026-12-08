@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -283,6 +284,58 @@ func TestResolveActiveChipForDisplayUsesSelectedProfile(t *testing.T) {
 	}
 	if got := ctx.Configuration().ChipProfile.Name; got != "chip-a" {
 		t.Fatalf("Configuration() does not expose the display profile: %q", got)
+	}
+}
+
+func TestResolveActiveChipForDisplayFiltersBoardSelectionAndConflict(t *testing.T) {
+	dir := t.TempDir()
+	app := localNode("//app")
+	chipA := localNode("//chip/py32f539")
+	chipB := localNode("//chip/py32f537")
+	app.Source.Dir = dir
+	chipA.Source.Dir = dir
+	chipB.Source.Dir = dir
+	chipA.Pkg.SetChipProfile(api.ChipProfile{
+		Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi",
+	})
+	chipB.Pkg.SetChipProfile(api.ChipProfile{
+		Name: "py32f537", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi",
+	})
+	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("board").SetType(api.OptionChoice).SetValues("f539", "both").SetDefault("f539")
+	})
+	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
+		if ctx.When("board", "f539") {
+			ctx.AddRequires("//chip/py32f539")
+		}
+		if ctx.When("board", "both") {
+			ctx.AddRequires("//chip/py32f539", "//chip/py32f537")
+		}
+	})
+	app.Deps = []string{"//chip/py32f539", "//chip/py32f537"}
+
+	ctx := chipTestContext(t, chipA, chipB, app)
+	ctx.DepGraph.Roots = []string{"//app"}
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	ResolveActiveChipForDisplay(ctx)
+	if ctx.PreferredToolchain != "arm-none-eabi" || ctx.chipProfile.Name != "py32f539" {
+		t.Fatalf("display chip = (%+v, tc=%q), want py32f539 / arm-none-eabi", ctx.chipProfile, ctx.PreferredToolchain)
+	}
+	if len(app.Deps) != 2 {
+		t.Fatalf("eager app.Deps mutated: %v", app.Deps)
+	}
+
+	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{Options: map[string]any{"board": "both"}})
+	ResolveActiveChipForDisplay(ctx)
+	if ctx.PreferredToolchain != "" || ctx.chipProfile.Name != "" {
+		t.Fatalf("conflict display chip = (%+v, tc=%q), want empty", ctx.chipProfile, ctx.PreferredToolchain)
+	}
+	targets := ResolveDoctorToolchains(ctx)
+	if len(targets) != 1 || targets[0].Conflict == "" || targets[0].Name != "" {
+		t.Fatalf("conflict doctor targets = %+v, want single conflict without host fallback", targets)
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 func TestDoctorReportsSymbolicLinksAsOptional(t *testing.T) {
-	for _, finding := range checkPlatform(nil) {
+	for _, finding := range checkHostPlatform() {
 		if finding.Category != "symlink" {
 			continue
 		}
@@ -36,14 +36,14 @@ func TestDoctorChecksSelectedToolsWithoutNativeGCC(t *testing.T) {
 		Name:  "arm",
 		Tools: toolchain.Tools{CC: program, CXX: program, AR: program, LD: program, MAKE: program},
 	}
-	findings := checkToolchain(tc)
+	findings := checkToolchain(tc, "", nil)
 	for _, finding := range findings {
 		if finding.Severity != "ok" {
 			t.Fatalf("unexpected native tool requirement: %+v", finding)
 		}
 	}
 	tc.Tools.CC = filepath.Join(t.TempDir(), "missing-arm-gcc")
-	findings = checkToolchain(tc)
+	findings = checkToolchain(tc, "", nil)
 	for _, finding := range findings {
 		if finding.Severity == "error" && strings.Contains(finding.Message, "missing-arm-gcc") {
 			return

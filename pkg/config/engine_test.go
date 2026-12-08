@@ -294,3 +294,92 @@ func TestConfigEngineToolchainTargetDefaultsProvenance(t *testing.T) {
 		t.Fatalf("ProjectPlatform = %+v", plat)
 	}
 }
+
+func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
+	globalOpts, err := api.MergeGlobalOptions(nil, []string{"host", "arm-none-eabi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcDefaults := func(tc string) (string, string) {
+		if tc == "arm-none-eabi" {
+			return "none", "arm-none-eabi"
+		}
+		return "", ""
+	}
+
+	ec, err := NewConfigEngine().Eval(EvalInput{
+		GlobalOptions:           globalOpts,
+		PreferredToolchain:      "arm-none-eabi",
+		DefaultToolchain:        "host",
+		ChipProfile:             api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"},
+		ChipOwner:               "hl/hl-soc-sdk/chip/py32f539",
+		ToolchainTargetDefaults: tcDefaults,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ec.ActiveChipProfile().Name != "py32f539" || ec.ActiveChipOwner() != "hl/hl-soc-sdk/chip/py32f539" || ec.ChipConflict() != "" {
+		t.Fatalf("chip state = (%+v, owner=%q, conflict=%q)", ec.ActiveChipProfile(), ec.ActiveChipOwner(), ec.ChipConflict())
+	}
+	if got, ok := ec.GlobalOption(api.ToolchainOptionName); !ok || got.Value != "arm-none-eabi" || got.Provenance != ProvenanceChip || got.Owner != "hl/hl-soc-sdk/chip/py32f539" || got.Explicit {
+		t.Fatalf("toolchain = %+v, ok=%v", got, ok)
+	}
+	if got, ok := ec.GlobalOption(api.TargetOSOptionName); !ok || got.Value != "none" || got.Provenance != ProvenanceChip || got.Owner != "hl/hl-soc-sdk/chip/py32f539" {
+		t.Fatalf("target_os = %+v, ok=%v", got, ok)
+	}
+
+	tcEC, err := NewConfigEngine().Eval(EvalInput{
+		Config: &ConfigFile{
+			Version: ConfigVersion,
+			Global:  &GlobalConfig{Toolchain: "arm-none-eabi", Options: map[string]any{}},
+			Entries: map[string]*EntryConfig{},
+		},
+		GlobalOptions:           globalOpts,
+		DefaultToolchain:        "host",
+		ToolchainTargetDefaults: tcDefaults,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := tcEC.GlobalOption(api.TargetTripleOptionName); !ok || got.Value != "arm-none-eabi" || got.Provenance != ProvenanceToolchain || got.Owner != "arm-none-eabi" {
+		t.Fatalf("toolchain target_triple = %+v, ok=%v", got, ok)
+	}
+
+	conflictMsg := `active chip profile conflict: //chip-a declares "a", //chip-b declares "b"`
+	conflictEC, err := NewConfigEngine().Eval(EvalInput{
+		GlobalOptions:           globalOpts,
+		DefaultToolchain:        "host",
+		ChipConflict:            conflictMsg,
+		ToolchainTargetDefaults: tcDefaults,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflictEC.Toolchain != "" {
+		t.Fatalf("conflict Toolchain = %q, want empty (must not fall back to host)", conflictEC.Toolchain)
+	}
+	if conflictEC.ChipConflict() != conflictMsg {
+		t.Fatalf("ChipConflict() = %q, want %q", conflictEC.ChipConflict(), conflictMsg)
+	}
+	if got, ok := conflictEC.GlobalOption(api.ToolchainOptionName); !ok || got.Value != "" || got.Explicit {
+		t.Fatalf("conflict global toolchain = %+v, ok=%v, want empty non-explicit", got, ok)
+	}
+
+	overrideEC, err := NewConfigEngine().Eval(EvalInput{
+		Config: &ConfigFile{
+			Version: ConfigVersion,
+			Global:  &GlobalConfig{Toolchain: "arm-none-eabi", Options: map[string]any{}},
+			Entries: map[string]*EntryConfig{},
+		},
+		GlobalOptions:           globalOpts,
+		DefaultToolchain:        "host",
+		ChipConflict:            conflictMsg,
+		ToolchainTargetDefaults: tcDefaults,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overrideEC.Toolchain != "arm-none-eabi" || overrideEC.ChipConflict() != "" {
+		t.Fatalf("explicit toolchain over conflict = (%q, conflict=%q)", overrideEC.Toolchain, overrideEC.ChipConflict())
+	}
+}

@@ -152,6 +152,7 @@ func neededChipProfile(ctx *RuntimeContext, needed NeededSet) (api.ChipProfile, 
 
 func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 	ctx.chipProfile = api.ChipProfile{}
+	ctx.chipOwner = ""
 	ctx.PreferredToolchain = ""
 	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil || len(ctx.chipProfiles) == 0 {
 		return nil
@@ -177,6 +178,7 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 	if configured != "" && configured != profile.Name {
 		if explicit {
 			ctx.chipProfile = profile
+			ctx.chipOwner = owner
 			ctx.PreferredToolchain = profile.PreferredToolchain
 			return nil
 		}
@@ -184,6 +186,7 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 			configured, profile.Name, owner)
 	}
 	ctx.chipProfile = profile
+	ctx.chipOwner = owner
 	ctx.PreferredToolchain = profile.PreferredToolchain
 	if ctx.PreferredToolchain == "" || explicit {
 		return nil
@@ -195,42 +198,107 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 	return nil
 }
 
-// displayChipProfile derives the chip profile shown for the active build: the
-// configured profile when it is known, otherwise the single profile declared by
-// the reachable packages. It does not mutate the context.
-func displayChipProfile(ctx *RuntimeContext) (api.ChipProfile, string) {
+func activeChipStateForNeeded(ctx *RuntimeContext, needed NeededSet) config.ActiveChipState {
+	profile, owner, err := neededChipProfile(ctx, needed)
+	if err != nil {
+		return config.ActiveChipState{
+			Known:    true,
+			Conflict: err.Error(),
+		}
+	}
+	return config.ActiveChipState{
+		Known:   true,
+		Profile: profile,
+		Owner:   owner,
+	}
+}
+
+func resolveDisplayChipState(ctx *RuntimeContext) config.ActiveChipState {
 	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil {
-		return api.ChipProfile{}, ""
+		return config.ActiveChipState{}
+	}
+	if prev, ok := evalPreviewOnce(ctx, snapshotEagerDeps(ctx.DepGraph), ctx.Config); ok && prev.ActiveChip.Known {
+		return prev.ActiveChip
 	}
 	if profile, ok := selectedChipProfile(ctx); ok {
-		return profile, profile.PreferredToolchain
+		return config.ActiveChipState{
+			Profile: profile,
+			Owner:   chipProfileOwner(ctx, profile.Name),
+		}
 	}
-	unique := make(map[api.ChipProfile]bool)
+	unique := make(map[api.ChipProfile]string)
 	for _, name := range ctx.Resolver.GetOrder() {
 		node := ctx.DepGraph.Packages[name]
-		if node == nil || node.Pkg == nil {
+		if node == nil || node.Pkg == nil || isHostPackage(ctx, name) {
 			continue
 		}
 		if profile, ok := packageChipProfileFor(ctx, name, node); ok {
-			unique[profile] = true
+			if _, exists := unique[profile]; !exists {
+				unique[profile] = name
+			}
 		}
 	}
 	if len(unique) != 1 {
-		return api.ChipProfile{}, ""
+		return config.ActiveChipState{}
 	}
-	for profile := range unique {
-		return profile, profile.PreferredToolchain
+	for profile, owner := range unique {
+		return config.ActiveChipState{
+			Profile: profile,
+			Owner:   owner,
+		}
 	}
-	return api.ChipProfile{}, ""
+	return config.ActiveChipState{}
+}
+
+func chipProfileOwner(ctx *RuntimeContext, chipName string) string {
+	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil || chipName == "" {
+		return ""
+	}
+	for _, name := range ctx.Resolver.GetOrder() {
+		node := ctx.DepGraph.Packages[name]
+		if node == nil || node.Pkg == nil || isHostPackage(ctx, name) {
+			continue
+		}
+		if profile, ok := packageChipProfileFor(ctx, name, node); ok && profile.Name == chipName {
+			return name
+		}
+	}
+	return ""
+}
+
+func resolveToolchainFromChipState(cfg *config.ConfigFile, override, fallback string, state config.ActiveChipState) (string, string) {
+	if override != "" {
+		return override, ""
+	}
+	if cfg != nil && cfg.Global != nil && cfg.Global.Toolchain != "" {
+		return cfg.Global.Toolchain, ""
+	}
+	if state.Conflict != "" {
+		return "", state.Conflict
+	}
+	if state.Profile.PreferredToolchain != "" {
+		return state.Profile.PreferredToolchain, ""
+	}
+	if state.Known {
+		return toolchain.GetManager().GetDefaultToolchain(), ""
+	}
+	return ResolveToolchainName(cfg, "", fallback), ""
 }
 
 func ResolveActiveChipForDisplay(ctx *RuntimeContext) {
-	profile, tc := displayChipProfile(ctx)
 	if ctx == nil {
 		return
 	}
-	ctx.chipProfile = profile
-	ctx.PreferredToolchain = tc
+	state := resolveDisplayChipState(ctx)
+	if state.Conflict != "" && !explicitToolchain(ctx) {
+		ctx.chipProfile = api.ChipProfile{}
+		ctx.chipOwner = ""
+		ctx.PreferredToolchain = ""
+		return
+	}
+	ctx.chipProfile = state.Profile
+	ctx.chipOwner = state.Owner
+	ctx.PreferredToolchain = state.Profile.PreferredToolchain
 }
 
 func chipTargetsApply(profile api.ChipProfile, tcName string) bool {

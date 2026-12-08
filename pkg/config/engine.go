@@ -70,6 +70,8 @@ type EvalInput struct {
 	PreferredToolchain      string
 	DefaultToolchain        string
 	ChipProfile             api.ChipProfile
+	ChipOwner               string
+	ChipConflict            string
 	ChipTargetsApply        func(profile api.ChipProfile, tcName string) bool
 	ToolchainTargetDefaults func(tcName string) (targetOS, targetTriple string)
 
@@ -96,7 +98,7 @@ type EffectiveConfig struct {
 	schemas                 map[string]PackageSchema
 	globalDefs              map[string]*api.Option
 	order                   []string
-	chipProfile             api.ChipProfile
+	activeChip              ActiveChipState
 	chipTargetsApply        func(api.ChipProfile, string) bool
 	toolchainTargetDefaults func(string) (string, string)
 	projectGlobals          map[string]any
@@ -116,7 +118,7 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		schemas:                 make(map[string]PackageSchema, len(in.Packages)),
 		globalDefs:              maps.Clone(in.GlobalOptions),
 		order:                   append([]string(nil), in.Order...),
-		chipProfile:             in.ChipProfile,
+		activeChip:              ActiveChipState{Profile: in.ChipProfile, Owner: in.ChipOwner},
 		chipTargetsApply:        in.ChipTargetsApply,
 		toolchainTargetDefaults: in.ToolchainTargetDefaults,
 		derived:                 cloneNestedAny(in.DerivedOptions),
@@ -218,21 +220,37 @@ func (ec *EffectiveConfig) resolveGlobals(in EvalInput) {
 	ec.projectGlobals = projectGlobals
 
 	tcName, tcProv, tcExplicit := resolveToolchain(in)
+	if !tcExplicit && in.ChipConflict != "" {
+		ec.activeChip = ActiveChipState{Conflict: in.ChipConflict}
+		ec.Toolchain = ""
+		delete(ec.projectGlobals, api.ToolchainOptionName)
+		ec.Globals[api.ToolchainOptionName] = ResolvedOption{
+			Value:      "",
+			Provenance: ProvenanceChip,
+			Explicit:   false,
+		}
+		return
+	}
 	ec.Toolchain = tcName
 	if tcName != "" {
+		owner := ""
+		if tcProv == ProvenanceChip {
+			owner = in.ChipOwner
+		}
 		ec.Globals[api.ToolchainOptionName] = ResolvedOption{
 			Value:      tcName,
 			Provenance: tcProv,
+			Owner:      owner,
 			Explicit:   tcExplicit,
 		}
 	}
 
 	if in.ChipProfile.Name != "" && ec.chipTargetsApplyFor(in.ChipProfile, tcName) {
-		ec.fillGlobalTargetDefaults(in.ChipProfile.TargetOS, in.ChipProfile.TargetTriple, ProvenanceChip)
+		ec.fillGlobalTargetDefaults(in.ChipProfile.TargetOS, in.ChipProfile.TargetTriple, ProvenanceChip, in.ChipOwner)
 	}
-	if ec.toolchainTargetDefaults != nil {
+	if ec.toolchainTargetDefaults != nil && tcName != "" {
 		os, triple := ec.toolchainTargetDefaults(tcName)
-		ec.fillGlobalTargetDefaults(os, triple, ProvenanceToolchain)
+		ec.fillGlobalTargetDefaults(os, triple, ProvenanceToolchain, tcName)
 	}
 }
 
@@ -249,7 +267,7 @@ func resolveToolchain(in EvalInput) (string, Provenance, bool) {
 	return in.DefaultToolchain, ProvenanceDefault, false
 }
 
-func (ec *EffectiveConfig) fillGlobalTargetDefaults(os, triple string, prov Provenance) {
+func (ec *EffectiveConfig) fillGlobalTargetDefaults(os, triple string, prov Provenance, owner string) {
 	for name, def := range map[string]string{
 		api.TargetOSOptionName:     os,
 		api.TargetTripleOptionName: triple,
@@ -263,6 +281,7 @@ func (ec *EffectiveConfig) fillGlobalTargetDefaults(os, triple string, prov Prov
 		ec.Globals[name] = ResolvedOption{
 			Value:      def,
 			Provenance: prov,
+			Owner:      owner,
 		}
 	}
 }
@@ -534,8 +553,8 @@ func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals
 		defaultTC = tc
 	}
 	pkgTC := ec.packageToolchainWithDefault(pkg, defaultTC)
-	if ec.chipProfile.Name != "" && ec.chipTargetsApplyFor(ec.chipProfile, pkgTC) {
-		fillResolvedTargetDefaults(out, ec.chipProfile.TargetOS, ec.chipProfile.TargetTriple, ProvenanceChip)
+	if ec.activeChip.Profile.Name != "" && ec.chipTargetsApplyFor(ec.activeChip.Profile, pkgTC) {
+		fillResolvedTargetDefaults(out, ec.activeChip.Profile.TargetOS, ec.activeChip.Profile.TargetTriple, ProvenanceChip)
 	}
 	if ec.toolchainTargetDefaults != nil {
 		os, triple := ec.toolchainTargetDefaults(pkgTC)
@@ -578,6 +597,27 @@ func (ec *EffectiveConfig) GlobalOption(name string) (ResolvedOption, bool) {
 	}
 	res, ok := ec.Globals[name]
 	return res, ok
+}
+
+func (ec *EffectiveConfig) ActiveChipProfile() api.ChipProfile {
+	if ec == nil {
+		return api.ChipProfile{}
+	}
+	return ec.activeChip.Profile
+}
+
+func (ec *EffectiveConfig) ActiveChipOwner() string {
+	if ec == nil {
+		return ""
+	}
+	return ec.activeChip.Owner
+}
+
+func (ec *EffectiveConfig) ChipConflict() string {
+	if ec == nil {
+		return ""
+	}
+	return ec.activeChip.Conflict
 }
 
 func (ec *EffectiveConfig) PackageOption(pkg, name string) (ResolvedOption, bool) {
