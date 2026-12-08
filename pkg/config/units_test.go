@@ -350,3 +350,94 @@ func TestParseUnitSetAndUnsetFlags(t *testing.T) {
 		t.Fatal("ParseUnsetFlag should reject @default:")
 	}
 }
+
+func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
+	root := t.TempDir()
+	singleBad := writeJSON(t, root, "configs/single_bad.json", `{
+  "version": "1",
+  "shared": {"entries": {"//app": {"options": {"a": true}}}},
+  "entries": {}
+}`)
+	if _, err := Load(singleBad); err == nil || !strings.Contains(err.Error(), "shared") {
+		t.Fatalf("expected single-unit shared error, got %v", err)
+	}
+
+	writeJSON(t, root, "configs/base.json", `{
+  "version": "1",
+  "root": "//app",
+  "global": {"toolchain": "gcc"},
+  "entries": {
+    "//app": {"options": {"from_ext": "ext", "from_unit": "ext"}}
+  }
+}`)
+	prodPath := writeJSON(t, root, "configs/prod.json", `{
+  "version": "1",
+  "shared": {
+    "global": {"options": {"optimization": "2"}},
+    "entries": {
+      "//app": {"options": {"from_shared": "shared", "from_ext": "shared", "from_unit": "shared"}},
+      "//boot": {"options": {"boot_opt": 42}}
+    }
+  },
+  "units": {
+    "app": {
+      "extends": "base",
+      "entries": {
+        "//app": {"options": {"from_unit": "unit"}}
+      }
+    },
+    "boot": {
+      "root": "//boot",
+      "global": {"toolchain": "gcc"}
+    }
+  }
+}`)
+
+	cfg, err := Load(prodPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Shared == nil || len(cfg.Shared.Entries) != 2 {
+		t.Fatalf("expected shared entries to load, got %+v", cfg.Shared)
+	}
+	res, err := ResolveProjectConfig(root, prodPath, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := res.UnitMap["app"]
+	if v := app.Config.Entries["//app"].Options["from_shared"]; v != "shared" {
+		t.Fatalf("expected from_shared=shared, got %v", v)
+	}
+	if v := app.Config.Entries["//app"].Options["from_ext"]; v != "ext" {
+		t.Fatalf("expected from_ext=ext, got %v", v)
+	}
+	if v := app.Config.Entries["//app"].Options["from_unit"]; v != "unit" {
+		t.Fatalf("expected from_unit=unit, got %v", v)
+	}
+	if app.Config.Global.Options["optimization"] != "2" {
+		t.Fatalf("expected shared global optimization=2, got %v", app.Config.Global.Options["optimization"])
+	}
+	if app.Provenance.EntryOpt["//app"]["from_shared"] != ValueSourceShared {
+		t.Fatalf("expected from_shared provenance=shared, got %q", app.Provenance.EntryOpt["//app"]["from_shared"])
+	}
+	if app.Provenance.Global["optimization"] != ValueSourceShared {
+		t.Fatalf("expected optimization provenance=shared, got %q", app.Provenance.Global["optimization"])
+	}
+	hasLower, err := res.LowerLayerHasOption(root, "app", "//app", "from_shared")
+	if err != nil || !hasLower {
+		t.Fatalf("expected LowerLayerHasOption=true for shared option, got %v (err=%v)", hasLower, err)
+	}
+
+	// Save and reload round-trip preserves shared.
+	roundTrip := filepath.Join(root, "configs", "roundtrip.json")
+	if err := Save(roundTrip, cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(roundTrip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Shared == nil || reloaded.Shared.Entries["//boot"].Options["boot_opt"] != float64(42) {
+		t.Fatalf("shared did not survive save/load round-trip: %+v", reloaded.Shared)
+	}
+}
