@@ -91,7 +91,6 @@ func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[
 				})
 			}
 		}
-
 	}
 	if len(errs) == 0 {
 		message := fmt.Sprintf("selected toolchain %q%s: all configured tools found", tc.Name, unitSuffix)

@@ -47,6 +47,35 @@ func TestFormatToolchainTarget(t *testing.T) {
 	}
 }
 
+func TestScriptToolLookupRejectsRelativePATH(t *testing.T) {
+	project := canonicalTempDir(t)
+	writeFakeTool(t, filepath.Join(project, "tools", fakeToolName("relativecc")))
+	t.Setenv("PATH", "tools")
+	writeCLIFiles(t, project, map[string]string{"build.go": `package main
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/toolchain"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) { c.SetHostPackage(true) })
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("check").SetKind(api.TargetVoid).SetBuildFunc(func(_ *api.Package) error {
+			path, err := toolchain.ResolveToolPath("relativecc", "")
+			_, refErr := exec.LookPath("relativecc")
+			if path != "" || err == nil || !errors.Is(err, errors.Unwrap(refErr)) { return fmt.Errorf("unexpected lookup: %q, %v", path, err) }
+			return nil
+		})
+	})
+}`})
+	if out, err, code := runCLI(t, project, t.TempDir(), nil, "build"); code != 0 {
+		t.Fatalf("build: %s\n%s", out, err)
+	}
+}
+
 func TestShowAndDoctorToolPaths(t *testing.T) {
 	for _, origin := range []string{"absolute", "PATH", "install"} {
 		t.Run(origin, func(t *testing.T) {

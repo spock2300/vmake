@@ -199,7 +199,8 @@ func (p *toolProfile) incrementalVoidIdentity() (string, error) {
 		return p.voidIdentity, nil
 	}
 	tc := p.toolchain
-	var files [][3]string
+	type toolFile struct{ Name, Path, Hash string }
+	var files []toolFile
 	for _, tool := range []struct{ name, configured string }{{"LD", tc.Tools.LD}, {"RANLIB", tc.Tools.RANLIB}, {"MAKE", tc.Tools.MAKE}} {
 		if tool.configured == "" {
 			continue
@@ -212,11 +213,11 @@ func (p *toolProfile) incrementalVoidIdentity() (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("fingerprint %s %s: %w", tool.name, path, err)
 		}
-		files = append(files, [3]string{tool.name, path, hash})
+		files = append(files, toolFile{Name: tool.name, Path: path, Hash: hash})
 	}
 	identity, err := digestValue(struct {
 		Compiler string
-		Files    [][3]string
+		Files    []toolFile
 	}{p.toolIdentity(), files})
 	if err == nil {
 		p.voidIdentity = identity

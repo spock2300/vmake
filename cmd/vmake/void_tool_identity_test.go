@@ -31,19 +31,45 @@ func TestIncrementalVoidTracksConfiguredTools(t *testing.T) {
 			if err := toolchain.GetManager().RegisterToolchain(tc.Name, tc); err != nil {
 				t.Fatal(err)
 			}
-			writeCLIFiles(t, root, map[string]string{"part.c": "int part(void) { return 1; }\n", "build.go": fmt.Sprintf(`package main
-import ("os";"os/exec";"github.com/spock2300/vmake/pkg/api")
-func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){
- c.Target("part").SetKind(api.TargetStatic).AddFiles("part.c")
- out:=c.BuildPath("tool.txt");c.Target("probe").SetKind(api.TargetVoid).AddDeps("part").AddInputs("build.go").AddOutputs(out).SetInstall(true).SetBuildFunc(func(_ *api.Package)error{b,err:=exec.Command(c.Env()[%q],"--emit").Output();if err!=nil{return err};return os.WriteFile(out,b,0644)})
- untouched:=c.BuildPath("opaque.txt");c.Target("opaque").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(untouched).SetBuildFunc(func(_ *api.Package)error{return os.WriteFile(untouched,[]byte("opaque"),0644)})
- })}`, name)})
+			writeCLIFiles(t, root, map[string]string{
+				"part.c": "int part(void);\nint part(void) { return 1; }\n",
+				"build.go": fmt.Sprintf(`package main
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("part").SetKind(api.TargetStatic).AddFiles("part.c")
+		out := c.BuildPath("tool.txt")
+		c.Target("probe").SetKind(api.TargetVoid).AddDeps("part").AddInputs("build.go").AddOutputs(out).SetInstall(true).
+			SetBuildFunc(func(_ *api.Package) error {
+				f, err := os.OpenFile(filepath.Join(c.RecipeDir(), "runs"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+				if err != nil { return err }
+				defer f.Close()
+				if _, err := f.WriteString("x"); err != nil { return err }
+				data, err := exec.Command(c.Env()[%q], "--emit").Output()
+				if err != nil { return err }
+				return os.WriteFile(out, data, 0644)
+			})
+		untouched := c.BuildPath("opaque.txt")
+		c.Target("opaque").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(untouched).
+			SetBuildFunc(func(_ *api.Package) error { return os.WriteFile(untouched, []byte("opaque"), 0644) })
+	})
+}`, name),
+			})
 			var nativePath string
-			check := func(marker, status string) {
+			check := func(marker, status, runs string) {
 				t.Helper()
 				stdout, stderr, code := runCLI(t, root, state, nil, "build", "--install", "--toolchain", tc.Name)
 				if code != 0 {
 					t.Fatalf("%s\n%s", stdout, stderr)
+				}
+				if got := string(demandFile(t, filepath.Join(root, "runs"))); got != runs {
+					t.Fatalf("callback executions: got %d, want %d", len(got), len(runs))
 				}
 				report := loadBuildReport(t, root)
 				if len(report.Targets) != 3 {
@@ -66,10 +92,10 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){
 					t.Fatalf("installed %q, want %q", got, marker)
 				}
 			}
-			check("A", "built")
-			check("A", "up-to-date")
+			check("A", "built", "x")
+			check("A", "up-to-date", "x")
 			writeCompilerProbe(t, bin, "probe", "B")
-			check("B", "built")
+			check("B", "built", "xx")
 		})
 	}
 }

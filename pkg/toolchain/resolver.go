@@ -23,6 +23,9 @@ func lookupTool(tool, installPath string) ToolPath {
 		result.Candidate = filepath.Join(installPath, "bin", tool)
 	}
 	result.Path, result.Err = iexec.LookPath(result.Candidate)
+	if result.Err != nil && result.Source == "PATH" {
+		result.Path = ""
+	}
 	return result
 }
 
@@ -31,11 +34,16 @@ func ResolveToolPath(tool string, installPath string) (string, error) {
 	return item.Path, item.Err
 }
 
-func InspectToolPaths(tc *Toolchain) ([]ToolPath, []error) { return inspectToolPaths(tc, true) }
+func InspectToolPaths(tc *Toolchain) ([]ToolPath, []error) {
+	return inspectToolPaths(tc, true)
+}
 
-func ValidateToolchain(tc *Toolchain) []error { _, errs := inspectToolPaths(tc, false); return errs }
+func ValidateToolchain(tc *Toolchain) []error {
+	_, errs := inspectToolPaths(tc, false)
+	return errs
+}
 
-func inspectToolPaths(tc *Toolchain, includeDefaultMake bool) ([]ToolPath, []error) {
+func inspectToolPaths(tc *Toolchain, diagnostics bool) ([]ToolPath, []error) {
 	if tc == nil {
 		return nil, []error{errors.New("toolchain is nil")}
 	}
@@ -51,10 +59,10 @@ func inspectToolPaths(tc *Toolchain, includeDefaultMake bool) ([]ToolPath, []err
 			}
 		case entry.Required:
 			errs = append(errs, errors.New(strings.ToLower(entry.Name)+" is not configured"))
-		case includeDefaultMake && entry.Name == "MAKE":
+		case diagnostics && entry.Name == "MAKE":
 			item = lookupTool(tc.MakeTool(), "")
 		}
-		if includeDefaultMake {
+		if diagnostics {
 			item.Name = entry.Name
 			paths = append(paths, item)
 		}
