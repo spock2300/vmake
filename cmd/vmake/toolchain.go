@@ -99,26 +99,15 @@ func formatToolchainTarget(tc *toolchain.Toolchain) string {
 	}
 }
 
-func formatToolchainTool(tc *toolchain.Toolchain, name, configured string) string {
-	label := name + ":"
-	if configured == "" {
+func formatToolchainTool(tool toolchain.ToolPath) string {
+	label := tool.Name + ":"
+	if tool.Program == "" {
 		return fmt.Sprintf("%-8s (not configured)", label)
 	}
-	installPath := tc.InstallPath
-	if name == "MAKE" && tc.Tools.MAKE == "" {
-		installPath = ""
+	if tool.Err != nil {
+		return fmt.Sprintf("%-8s %s (not found: %v)", label, tool.Program, tool.Err)
 	}
-	resolved, err := toolchain.ResolveToolPath(configured, installPath)
-	if err != nil {
-		return fmt.Sprintf("%-8s %s (not found: %v)", label, configured, err)
-	}
-	source := "PATH"
-	if filepath.IsAbs(configured) {
-		source = "absolute"
-	} else if installPath != "" {
-		source = "install"
-	}
-	return fmt.Sprintf("%-8s %s -> %s [%s]", label, configured, filepath.ToSlash(resolved), source)
+	return fmt.Sprintf("%-8s %s -> %s [%s]", label, tool.Program, filepath.ToSlash(tool.Path), tool.Source)
 }
 
 func runToolchainShow(cmd *cobra.Command, args []string) {
@@ -148,23 +137,9 @@ func runToolchainShow(cmd *cobra.Command, args []string) {
 		vlog.Info("Prefix: %s", tc.Prefix)
 	}
 	vlog.Info("Tools:")
-	for _, item := range []struct {
-		name  string
-		value string
-	}{
-		{"CC", tc.Tools.CC},
-		{"CXX", tc.Tools.CXX},
-		{"AR", tc.Tools.AR},
-		{"LD", tc.Tools.LD},
-		{"STRIP", tc.Tools.STRIP},
-		{"RANLIB", tc.Tools.RANLIB},
-		{"OBJCOPY", tc.Tools.OBJCOPY},
-		{"SIZE", tc.Tools.SIZE},
-		{"OBJDUMP", tc.Tools.OBJDUMP},
-		{"NM", tc.Tools.NM},
-		{"MAKE", tc.MakeTool()},
-	} {
-		vlog.Info("  %s", formatToolchainTool(tc, item.name, item.value))
+	paths, errs := toolchain.InspectToolPaths(tc)
+	for _, item := range paths {
+		vlog.Info("  %s", formatToolchainTool(item))
 	}
 	vlog.Info("")
 
@@ -175,7 +150,6 @@ func runToolchainShow(cmd *cobra.Command, args []string) {
 
 	vlog.Info("")
 	vlog.Info("Validation:")
-	errs := toolchain.ValidateToolchain(tc)
 	if len(errs) == 0 {
 		vlog.Info("  All tools found")
 	} else {

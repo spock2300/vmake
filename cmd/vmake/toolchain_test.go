@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spock2300/vmake/internal/storage"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -46,59 +47,65 @@ func TestFormatToolchainTarget(t *testing.T) {
 	}
 }
 
-func TestFormatToolchainTool(t *testing.T) {
-	binDir := t.TempDir()
-	t.Setenv("PATH", binDir)
-	for _, name := range []string{"gcc", "make"} {
-		writeFakeTool(t, filepath.Join(binDir, fakeToolName(name)))
-	}
-
-	tc := &toolchain.Toolchain{Name: "host", Tools: toolchain.Tools{CC: "gcc"}}
-	got := formatToolchainTool(tc, "CC", tc.Tools.CC)
-	if !strings.Contains(got, "gcc -> ") || !strings.Contains(got, "[PATH]") {
-		t.Fatalf("PATH tool = %q", got)
-	}
-	if !strings.Contains(got, filepath.ToSlash(filepath.Join(binDir, fakeToolName("gcc")))) {
-		t.Fatalf("PATH tool missing resolved path: %q", got)
-	}
-
-	installDir := t.TempDir()
-	writeFakeTool(t, filepath.Join(installDir, "bin", fakeToolName("mycc")))
-	tc = &toolchain.Toolchain{
-		Name:        "cross",
-		InstallPath: installDir,
-		Tools:       toolchain.Tools{CC: "mycc"},
-	}
-	got = formatToolchainTool(tc, "CC", tc.Tools.CC)
-	if !strings.Contains(got, "[install]") {
-		t.Fatalf("installed tool = %q", got)
-	}
-	if !strings.Contains(got, filepath.ToSlash(filepath.Join(installDir, "bin", fakeToolName("mycc")))) {
-		t.Fatalf("installed tool missing resolved path: %q", got)
-	}
-
-	absDir := t.TempDir()
-	absTool := filepath.Join(absDir, fakeToolName("abscc"))
-	writeFakeTool(t, absTool)
-	tc = &toolchain.Toolchain{Name: "abs", Tools: toolchain.Tools{CC: absTool}}
-	got = formatToolchainTool(tc, "CC", tc.Tools.CC)
-	if !strings.Contains(got, "[absolute]") {
-		t.Fatalf("absolute tool = %q", got)
-	}
-
-	got = formatToolchainTool(tc, "CXX", "")
-	if !strings.Contains(got, "(not configured)") {
-		t.Fatalf("unconfigured tool = %q", got)
-	}
-
-	got = formatToolchainTool(tc, "CXX", "missing-vmake-tool")
-	if !strings.Contains(got, "(not found:") {
-		t.Fatalf("missing tool = %q", got)
-	}
-
-	tc = &toolchain.Toolchain{Name: "cross", InstallPath: installDir}
-	got = formatToolchainTool(tc, "MAKE", tc.MakeTool())
-	if !strings.Contains(got, "[PATH]") {
-		t.Fatalf("default make should resolve from PATH, got %q", got)
+func TestShowAndDoctorToolPaths(t *testing.T) {
+	for _, origin := range []string{"absolute", "PATH", "install"} {
+		t.Run(origin, func(t *testing.T) {
+			project, state, bin := canonicalTempDir(t), t.TempDir(), t.TempDir()
+			t.Setenv("PATH", bin)
+			t.Setenv("HOME", state)
+			t.Setenv("USERPROFILE", state)
+			writeCLIFiles(t, project, map[string]string{"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package){}`})
+			tc := &toolchain.Toolchain{Name: "lookup-" + storage.OwnerKey(project)[:12]}
+			tool := fakeToolName("crosscc")
+			path := filepath.Join(bin, tool)
+			if origin == "install" {
+				tc.InstallPath = t.TempDir()
+				path = filepath.Join(tc.InstallPath, "bin", tool)
+			}
+			writeFakeTool(t, path)
+			if origin == "absolute" {
+				tool = path
+			}
+			tc.Tools = toolchain.Tools{CC: tool, CXX: tool, LD: tool, AR: tool}
+			if err := toolchain.GetManager().RegisterToolchain(tc.Name, tc); err != nil {
+				t.Fatal(err)
+			}
+			run := func(code int, args ...string) string {
+				t.Helper()
+				out, err, got := runCLI(t, project, state, nil, args...)
+				if got != code {
+					t.Fatalf("%v: exit %d want %d\n%s%s", args, got, code, out, err)
+				}
+				return out + err
+			}
+			show := run(0, "toolchain", "show", tc.Name)
+			if !strings.Contains(show, filepath.ToSlash(path)+" ["+origin+"]") || !strings.Contains(show, "(not configured)") || !strings.Contains(show, "All tools found") {
+				t.Fatal(show)
+			}
+			doctor := run(0, "doctor", "--toolchain", tc.Name)
+			if !strings.Contains(doctor, "CC="+filepath.ToSlash(path)) || !strings.Contains(doctor, `[warn] make "make"`) {
+				t.Fatal(doctor)
+			}
+			if origin == "install" {
+				writeFakeTool(t, filepath.Join(bin, fakeToolName("make")))
+				if got := run(0, "toolchain", "show", tc.Name); !strings.Contains(got, filepath.ToSlash(filepath.Join(bin, fakeToolName("make")))+" [PATH]") {
+					t.Fatal(got)
+				}
+				explicit := *tc
+				explicit.Name += "-make"
+				explicit.Tools.MAKE = "make"
+				if err := toolchain.GetManager().RegisterToolchain(explicit.Name, &explicit); err != nil {
+					t.Fatal(err)
+				}
+				if got := run(0, "toolchain", "show", explicit.Name); !strings.Contains(got, "make (not found:") || strings.Contains(got, "All tools found") {
+					t.Fatal(got)
+				}
+				if got := run(1, "doctor", "--toolchain", explicit.Name); !strings.Contains(got, `[error] selected toolchain`) || !strings.Contains(got, `make "make"`) {
+					t.Fatal(got)
+				}
+			}
+		})
 	}
 }
