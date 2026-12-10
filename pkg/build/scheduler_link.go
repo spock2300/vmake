@@ -255,12 +255,19 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
+	tools := prof.toolIdentity()
+	if !s.packages[resolved.Node.PkgName].Host && target.BuildFunc() != nil {
+		tools, err = prof.incrementalVoidIdentity()
+		if err != nil {
+			return false, err
+		}
+	}
 	action := &plannedAction{
 		Kind:               "void",
 		Target:             resolved.Node.FullName,
 		WorkDir:            pkgInfo.SourceDir,
 		TargetOS:           s.targetOS(resolved.Node.PkgName),
-		Tools:              prof.toolIdentity(),
+		Tools:              tools,
 		Environment:        env,
 		ScriptDigest:       scriptDigest,
 		ActionInputsDigest: actionInputsDigest,

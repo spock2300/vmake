@@ -87,6 +87,7 @@ func (pi *PkgInfo) RspDir() string {
 }
 
 type toolProfile struct {
+	voidIdentity  string
 	toolchain     *toolchain.Toolchain
 	platform      api.Platform
 	resolvedTools *ResolvedTools

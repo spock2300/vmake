@@ -49,7 +49,7 @@ auto-installs a registered manifest toolchain on first use, while `inspect` and
 names) and fingerprint them, failing when a required tool cannot be resolved or
 fingerprinted. Only `cc`/`cxx` are version-probed; the file hash covers `cc`,
 `cxx`, `ar`, `objcopy`, `size`, `objdump`, `nm`, and `strip`, while `ld`/`ranlib`
-are validated but not probed or hashed. `clean --all` bypasses inspection and
+are validated but not hashed into the package build key. An ordinary (non-host-package) incremental `TargetVoid` callback additionally fingerprints the contents of configured `ld`, `ranlib`, and `make` for its own action signature. Replacing one reruns the callback without moving the package build directory. An unset `make` is not looked up for this signature. `clean --all` bypasses inspection and
 toolchain resolution entirely.
 `deps update` does not resolve the toolchain; `deps graph`, `deps why`, and
 `deps check` resolve it like `inspect`. `vmake doctor`

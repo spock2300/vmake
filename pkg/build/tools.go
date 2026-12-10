@@ -191,6 +191,39 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 	return resolved, nil
 }
 
+func (p *toolProfile) incrementalVoidIdentity() (string, error) {
+	if p.toolchain == nil {
+		return p.toolIdentity(), nil
+	}
+	if p.voidIdentity != "" {
+		return p.voidIdentity, nil
+	}
+	tc := p.toolchain
+	var files [][3]string
+	for _, tool := range []struct{ name, configured string }{{"LD", tc.Tools.LD}, {"RANLIB", tc.Tools.RANLIB}, {"MAKE", tc.Tools.MAKE}} {
+		if tool.configured == "" {
+			continue
+		}
+		path, err := toolchain.ResolveToolPath(tool.configured, tc.InstallPath)
+		if err != nil {
+			return "", fmt.Errorf("resolve %s: %w", tool.name, err)
+		}
+		hash, err := FileHash(path)
+		if err != nil {
+			return "", fmt.Errorf("fingerprint %s %s: %w", tool.name, path, err)
+		}
+		files = append(files, [3]string{tool.name, path, hash})
+	}
+	identity, err := digestValue(struct {
+		Compiler string
+		Files    [][3]string
+	}{p.toolIdentity(), files})
+	if err == nil {
+		p.voidIdentity = identity
+	}
+	return identity, err
+}
+
 func resolveRequired(mgr *toolchain.Manager, tc *toolchain.Toolchain, tool, name string) (string, error) {
 	path, err := mgr.ResolveToolPath(tc, tool)
 	if err != nil {
