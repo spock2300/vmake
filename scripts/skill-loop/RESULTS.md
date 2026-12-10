@@ -1,10 +1,12 @@
 # Skill loop results
 
-Pass-rate time series for `scripts/skill-loop/run.sh`. Append one section per
-recorded run, newest last. Each section records the score tuple
-(`passes/total`, PATH/source-repo violations, skill words) and the environment
-it was measured in, because the score is only comparable across similar hosts
-and models.
+See [README.md](README.md) for the direct workflow. For each measured comparison,
+record the task list, candidate, host, harness, model, evidence source, stop reason
+and score (`passes/total`, flagged tasks, skill words). Label single-task probes
+separately; don't treat a self-reported zero as an observed zero.
+
+References to `run.sh`, `loop.sh` and their settings below describe historical
+experiments, not requirements for new runs.
 
 `docs/GOALS.md` M0 asks for the first row: `compiler`, `multi`, and
 `inspect-report` from a clean home with only the installed skill.
@@ -298,3 +300,40 @@ Findings that survived verification were fixed against the code:
 (`SetTree`/`OnEval`/`OnRender`/`OnLoad`), the built-in resolver (`SetRoot` and
 friends), and `KConfigResult` have API signatures in `references/api.md` but no
 behavior task; `COVERAGE.md` now marks that section `partial` and lists the gap.
+
+## 2026-12-10 — Four-command protocol compatibility probes (no completed score)
+
+Deepin 25 / Linux x86_64, Go 1.27.1 on host. Requested `compiler onrequire
+factcheck-skill`, baseline only, `self-reported`, separate disposable checkouts.
+
+| Controller / role model | Observed result |
+| --- | --- |
+| Pi 1.9.0 nested worker | No fresh-child dispatch tool exposed; stopped before `start`. |
+| Top-level Pi / `openai/gpt-6.2-astra` | The fresh compiler solver used the pinned CLI, ran hello and reported the run-specific gcc path. Its required command file was absent, so `compiler` failed. A harness verification hook submitted an already consumed job ID and stopped on `no matching outstanding job`. `finish` cleaned up the incomplete round. |
+| Codex CLI 0.154.0 writer profile / no role model exercised | `start` reported `missing go` inside the profile; no run or child created. |
+
+Neither probe qualifies this harness/profile combination for full-loop compatibility. No partial score or synthetic gate test enters the pass-rate series.
+
+### Direct `multi` follow-up (not a scored round)
+
+On the same host, a top-level Pi session dispatched the same `multi` task to fresh Pi `delegate` and Codex `codex-exec-writer` sessions. Each received a clean copy of `test_data/03_multi_target`, the same prebuilt binary and an explicit path to its installed skill (digest `c7ce4a3aab054a1687bb930e73206276ae948a6fe219a99831956a8f8b32eef3`). Neither needed Go or the loop controller to solve the task.
+
+| Solver | Native build report | Native test report |
+| --- | --- | --- |
+| Pi `delegate` | `succeeded`, 2 targets built | `//:tests` passed, exit 0 |
+| Codex `codex-exec-writer` | `succeeded`, 2 targets built | `//:tests` passed, exit 0 |
+
+The parent checked both pairs of schema-v2 reports. This tests executing one supplied-skill task, not native skill discovery, command-policy compliance or either harness's ability to drive a full scored loop.
+
+## 2026-12-10 — Internal M2 rehearsal: integrate libwave (one session, unscored)
+
+A fresh Pi `delegate` (`openai/gpt-6.2-astra`, Linux, host toolchain, CMake 3.31.4) received [brglng/libwave at `8d285a7`](https://github.com/brglng/libwave/tree/8d285a7cc45dc782a147bbb9e2a4530839ecc8d7), vmake `v1.1.10+dirty` (`3f245f2d`) and the explicitly supplied private skill install (same digest as the `multi` probe). The checkout had CMake and a `write-f32` test program, no `build.go` and no CTest registration. The brief specified outcomes, not VMake commands or APIs.
+
+| Outcome | What the parent verified |
+| --- | --- |
+| Integrate and build | The solver's `build.go` uses upstream CMake. The initial log shows `src/wave.c` and `tests/write_f32/main.c` compiled and both the archive and executable linked. |
+| Run the upstream test | VMake ran the CMake-built `//:write-f32` as a native test (1/1, exit 0). Its `out.wav` is 1,764,044 bytes with a mono 44,100 Hz IEEE-float WAVE header. |
+| Install an SDK | Both `install/lib/libwave.a` and `install/include/wave.h` match the install report's SHA-256 values and source artifacts. The package manifest records `//` at the upstream revision; it is not the file hash list. |
+| Explain an unchanged build | The solver correctly distinguished `wave` being up to date from the invocation being a no-op. Configure was cached; one callback still ran two external stages, with no compile or link (`noOp: false`). |
+
+No operator help or failed build/test/install step. The only snag observed was a tracked `.gitignore` change made by VMake; the solver found the behavior in the installed `references/inspect.md`, restored the line and left no upstream tracked diff. The visible tool calls show reads of the installed skill, libwave and the reports, not the VMake checkout. This is tool-record evidence, not filesystem isolation. This one successful integration does not establish native skill discovery, other projects/models, or external-adopter M2 acceptance.

@@ -6,6 +6,6 @@ Check every method name and signature, type, constant, constructor/utility funct
 
 For each discrepancy, quote the claim, give the actual code symbol/signature or behavior (no line numbers), and classify wrong/stale/missing/ambiguous. Do not report style issues. Do not use outside knowledge.
 
-End with exactly one of:
+Start the first line with exactly one of:
 - `PASS: no discrepancies found`
 - `FAIL: <N> discrepancies` followed by the numbered list.

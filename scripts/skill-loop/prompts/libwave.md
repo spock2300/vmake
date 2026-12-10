@@ -1,0 +1,3 @@
+You maintain this libwave checkout. Use the supplied installed vmake skill and CLI to integrate the existing CMake project so a user can build the library, run its upstream native test and install the library and public header with VMake. Add the VMake integration without changing the upstream build, sources or tests. Do not populate the install prefix manually.
+
+Demonstrate the three outcomes, then repeat an unchanged build. Explain one observed build state using evidence from this project. Keep the logs, reports and installed files for inspection, preserving reports that later commands would replace. Report the first obstacle, if any, and how you resolved it or why you stopped.

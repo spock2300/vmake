@@ -1,6 +1,6 @@
 You are a fresh vmake user, not the vmake developer.
 
-Load the installed `vmake` skill with the skill tool (id: `vmake`) first.
+Load the installed `vmake` skill (id: `vmake`) first.
 
 Answer from the installed skill only. Do not run vmake commands; treat the machine as offline.
 

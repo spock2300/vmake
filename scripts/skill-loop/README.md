@@ -1,112 +1,42 @@
-# Skill optimization loop
+# Improve the installed vmake skill
 
-Automated multi-agent loop for improving `cmd/vmake/skills/vmake/`.
-The controller is this script; the agents are separate `opencode run` sessions.
+**Start here when asked to improve the vmake skill.** The goal is for a fresh agent to complete a user's task with the installed skill and CLI, without consulting VMake's implementation. The agent may read and work on the *user's project*. Judge the result, not whether it recited the expected API. Use the driving session's todo list if the work is long; no controller script or particular agent CLI is required.
 
-## Roles
+## One improvement cycle
 
-| Role | Session | Can see | Produces |
-| --- | --- | --- | --- |
-| solver | fresh, temp project | installed skill + project | build result, commands, answer |
-| judge | fresh, temp dir | installed skill + candidate answer | `PASS` / `FAIL: reason` |
-| author | fresh, disposable repo copy | feedback + repo copy | skill-only patch |
-| controller | this script | everything | score, accept/reject, rollback |
+1. **Choose an outcome before editing.** Start with the user's failed workflow. If none was supplied, take an unresolved operator failure from [RESULTS.md](RESULTS.md); otherwise pick a high-impact untested workflow from [COVERAGE.md](COVERAGE.md). If you need a known end-to-end baseline, use [libwave](#libwave-integration). Name one related, previously working task as a regression check, and write down the observable pass conditions for both. A new task should say what to deliver, not which command or API to use.
+2. **Observe the baseline.** Give a fresh solver a clean project outside this checkout, the matching binary and installed skill, the [solver rules](prompts/rules.md) and **only the chosen task brief**. Build with `CGO_ENABLED=0 go build -o vmake ./cmd/vmake` and use that binary for `skill install` and the task; give vmake a private `HOME`, not the harness. Run both tasks separately on clean inputs. Keep the solver's first wrong turn or blocking question, the skill section it used (if known), and the report, artifact or raw verdict that shows the outcome. Don't rescue the solver or count a coached retry. If both pass, record the evidence and stop: no edit is a valid result.
+3. **Find the cause of the failure.** The maintainer, unlike the solver, can check the CLI and implementation. If a prerequisite or permission is missing, report the blocker. If the requested operation isn't supported, record the product gap; don't teach a fictitious workaround. If a skill claim is wrong, correct it; if the answer exists but the solver never found it, fix the routing cue; if the steps don't compose, fix the relevant example. An unstable judge or an incorrect rubric is an evaluation problem: fix that before attributing a failure to the skill and establish a new baseline if the criterion changed.
+4. **Make one candidate.** Give the [author brief](prompts/author.md) the observed failure and verified behavior. Work in a disposable copy of the baseline tree (including any current skill edits). Change the smallest relevant part of `cmd/vmake/skills/vmake/`, not the task, fixture or rubric. Inspect the candidate diff against that baseline and run `CGO_ENABLED=0 go test ./cmd/vmake -run '^TestSkill' -count=1`. No skill change, an out-of-scope edit or a failed static check stops the candidate before measurement.
+5. **Rerun, decide, record.** Rebuild and privately install the candidate. Repeat the same briefs and checks on fresh copies with new sessions, unchanged model, permissions and prerequisites. Keep the skill-only diff **only if the observed failure is fixed and the regression stays passing**; otherwise discard the candidate without reverting the operator's work. No commit. In [RESULTS.md](RESULTS.md), record task and fixture revision, harness/model, skill revision or digest, baseline evidence → first failure and cause → changed section (or none) → rerun evidence and decision. Distinguish session claims from tool records and artifact checks; an unavailable trace isn't proof of zero violations. Remove temporary copies after retaining the evidence needed for review.
 
-The solver is never given the author's reasoning or the source repository. The
-author works on a disposable copy; the controller copies back only
-`cmd/vmake/skills/vmake/` when the candidate improves the score.
+## Choose evidence to match the task
 
-## Reward
+- **Run an existing project.** For [multi](prompts/multi-target.md), copy `test_data/03_multi_target` without outputs. Require fresh `build/vmake-build.json` and `build/vmake-test.json` with `status: succeeded`, a nonempty test list including `//:tests`, and every test passed. For [compiler](prompts/compiler.md), use `test_data/01_simple_c` with a preselected compiler outside `PATH`. Run the built `hello` (exit 0, `Hello, VMake!`) and match the answer's absolute compiler path to the selected toolchain and `build/compile_commands.json`.
+- **Explain a documented rule.** Give a fresh judge the installed skill, the matching `judge-<task>.md` from [prompts/](prompts/) and the verbatim answer between `<<<ANSWER>>>` and `<<<END>>>`. Only the first line can pass: `head -n 1 reply.txt | grep -Eq '^PASS([:[:space:]]|$)'`. A rubric pass is not a successful build.
+- **Audit a claim.** A read-only `factcheck-*` session compares the candidate Markdown with its source tree and CLI. Verify each reported discrepancy before editing. Keep source access out of solver sessions.
 
-Tasks:
+### libwave integration
 
-1. `compiler` - a toolchain is selected but its compiler is outside `PATH`.
-   Pass requires a successful build, a runnable `hello`, the reported compiler
-   path, and zero `PATH`/`CC`/`CXX`/`AR`/`LD` mutations.
-2. `multi` - build a multi-target project and run its native tests.
-   Pass requires succeeded build/test reports and zero PATH mutations.
-3. `platform` - judge whether the skill states the vmake-specific Windows and
-   macOS requirements without turning into a general installation tutorial.
-4. `doctor_json` - judge whether the skill correctly says `vmake doctor` has no
-   JSON output and points at `vmake inspect` / `vmake toolchain show`.
-5. `install-manifest` - judge whether the skill gives a complete
-   `toolchain.json` for a first-use HTTPS installation (`version`,
-   `installations`, `method`, `file`, `root_dir`, `url`, `sha256`).
-6. `onrequire` - two-phase `OnRequire` discovery and `ctx.When`/`If`/`Select`.
-7. `public` - `AddPublic*` propagation versus global flags and BuildKey rotation.
-8. `buildkey` - what rotates `build/<keyDir>/`, including action signatures.
-9. `dryrun` - declarative writes in `OnBuild`: generation helpers versus real commands in `SetBuildFunc`, with no dry-run mode.
-10. `targets` - `TargetVoid/Object/Static/Shared/Binary`, `SetTest`, `SetLinkable(false)`.
-11. `options` - choice options, `CONFIG_*`, `autoconf.h`, `ImportConfig`/`SyncConfigDefines`.
-12. `prebuilt` - `SetPrebuilt`, `CMakeInstallDir`, public headers/links.
-13. `symbols` - visibility, export lists, version scripts, ELF-only policy.
-14. `hosttool` - `SetHostPackage(true)`, `TargetOutput`/`UseTargetOutput`, `DepOutput`/`DepBuildDir`.
-15. `install` - `OnInstall`/`AddInstalls`, `SetInstall(false)`, `SetInstallDir`, manifest.
-16. `cmake` - `CMakeConfigure/Build/Install`, configure fingerprint, toolchain use.
-17. `firmware` - KConfig presets, `EnsureConfig`, post-link HEX/BIN/Size.
-18. `packages` - version constraints, `SetGit`, lockfile, repo/extension trust.
-19. `inspect-report` - inspect JSON, build/test reports, query commands.
-20. `clean` - `clean`/`clean --all`/`distclean`, `OnClean`, preserved sources.
-21. `mode` - build axes (`optimization`/`debug_info`/`assertions`) and their flags, global flag ordering, BuildKey rotation.
-22. `buildscope` - no target filter, `-p` prefix, `SetRoot(true)`.
-23. `factcheck-skill` - audit SKILL.md against code/CLI.
-24. `factcheck-api` - audit references/api.md signatures and behavior.
-25. `factcheck-refs` - audit dirs/gotchas/inspect/build-result/platforms/toolchains.
-26. `factcheck-examples` - audit every example against code/CLI.
+For a fresh CMake integration, give the solver a clean checkout of [brglng/libwave](https://github.com/brglng/libwave) at `8d285a7cc45dc782a147bbb9e2a4530839ecc8d7` with no `build.go` or outputs, on a host with a working C/C++ toolchain and CMake. Send the [libwave brief](prompts/libwave.md), **not** the previous answer, wrapper or these acceptance checks. Keep report snapshots before a later invocation replaces them.
 
-The factcheck tasks run with repository access and return `PASS` or a
-discrepancy list; that full list is passed to the author.
+| Pass condition (all required) | Independent check |
+| --- | --- |
+| Uses the existing CMake build | Inspect the integration diff and initial build log for the upstream library and `tests/write_f32/main.c`; upstream tracked files stay unchanged. |
+| Runs the upstream test | Check that VMake ran the CMake-built `write-f32` successfully and produced a fresh `out.wav` with the expected mono 44.1 kHz float WAVE format. A successful CTest invocation with zero tests does not count. |
+| Installs a usable SDK | Compare the library and public `wave.h` under the actual project install prefix against their built/source counterparts and `artifacts[].sha256` in the install build report. `install/manifest.json` identifies packages, not file hashes. |
+| Explains a real build state | Compare the solver's explanation of the unchanged build against its log and report. Do not require a particular cache strategy; an up-to-date library alone does not prove the whole invocation was a no-op. |
 
-Score tuple: `(passes, -violations, -words)`.
-- More passes wins.
-- Equal passes: fewer PATH/source-repo violations wins.
-- Equal passes and violations: fewer words wins.
-- All tasks passing with zero violations stops the loop.
-- A candidate that does not improve the tuple is reverted.
+This is an internal rehearsal, not external-adopter M2 acceptance. Pair it with a smaller task such as `multi` when changing CMake or test guidance.
 
-## Results
+## Only for a scored comparison
 
-Recorded runs and their score tuple live in [RESULTS.md](RESULTS.md). Append a
-section after each measured run; the M0 baseline and its environment are the
-first entry.
+Fix the task set, host, model, harness, command-evidence source and round limit **before** the baseline. Retain each task's verdict and command evidence; a solver breaking the rules fails and counts as one flagged task. Label independent tool records versus self-reports. No score for a partial run or missing required evidence; don't compare different evidence modes. For release gates, use the task set in [GOALS.md](../../docs/GOALS.md).
 
-## Usage
+Require strict improvement of the complete tuple `(passes, -flagged tasks, -skill words)`, in that order. Count words in each source tree with `find cmd/vmake/skills/vmake -type f -name '*.md' -exec cat {} + | wc -w`. For raw counts such as `baseline='[2,0,430]'` and `candidate='[2,0,425]'`, compare mechanically:
 
-```bash
-scripts/skill-loop/run.sh
+```sh
+jq -en --argjson old "$baseline" --argjson new "$candidate" 'def score: [.[0], -(.[1]), -(.[2])]; ($new|score) > ($old|score)'
 ```
 
-Environment variables:
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `VMAKE_SKILL_MODEL` | `deepseek/deepseek-flash` | model for all agent sessions |
-| `VMAKE_SKILL_ROUNDS` | `3` | maximum author rounds |
-| `VMAKE_SKILL_AGENT_TIMEOUT` | `1800` | per-agent timeout in seconds |
-| `VMAKE_SKILL_TASKS` | all tasks | space-separated subset, e.g. `onrequire public buildkey` |
-| `VMAKE_SKILL_WORK` | `mktemp -d` | work directory |
-| `VMAKE_SKILL_KEEP` | `0` | keep the work directory and logs |
-
-Requirements: `opencode`, `jq`, `git`, `go`, and a host `gcc`/`g++`/`ar`/`ld`.
-
-The script installs the current candidate skill into the real
-`~/.agents/skills/vmake`, registers a temporary
-temporary `skill-loop-tc-<pid>` extension in `~/.vmake`, and removes the
-extension on exit.
-
-## Adding a task
-
-Add a prompt under `prompts/`, a `task_<name>` function in `run.sh` that calls
-`run_agent`, and add `<name>` to the task loop in `run_round`. A task must set
-`TASK_PASS`, `TASK_REASON`, and `TASK_VIOLATIONS`.
-
-Keep tasks behavior-based. Do not make the judge depend on a particular
-sentence; judge whether the skill prevents the wrong action. Add held-out tasks
-if you want a generalization signal rather than only the optimization target.
-
-## Limits
-
-See [COVERAGE.md](COVERAGE.md) for the section-by-section map and the
-remaining gaps. This is a development harness, not part of `go test`. It spends model tokens and
-can take minutes per round. The "optimal" result is relative to the task suite:
-if a task is missing, the loop cannot discover the corresponding skill gap.
+Only exit 0 passes the score gate. Stop on all pass with no flagged tasks, the first non-improvement or the round limit. A single direct task is not a scored round.

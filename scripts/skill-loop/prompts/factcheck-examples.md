@@ -6,6 +6,6 @@ Check every factual claim and code block: API names/signatures, target kinds, pa
 
 For each discrepancy, quote the file and claim, give the actual code/CLI behavior with the symbol/command (no line numbers), and classify wrong/stale/missing/ambiguous. Do not report style issues. Do not use outside knowledge.
 
-End with exactly one of:
+Start the first line with exactly one of:
 - `PASS: no discrepancies found`
 - `FAIL: <N> discrepancies` followed by the numbered list.

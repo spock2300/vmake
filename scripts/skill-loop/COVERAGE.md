@@ -11,8 +11,9 @@ Static coverage is broad: every Go block is parsed and method-checked, every
 fenced `vmake` command is checked against the Cobra tree, links and removed
 flags are checked, and `api.*` symbols are checked.
 
-Behavior coverage is cluster-based, not sentence-by-sentence. The tasks are
-listed in `README.md`; a task can cover several sections.
+Behavior coverage is cluster-based, not sentence-by-sentence. The task briefs
+and matching rubrics live in [prompts/](prompts/); one task can cover several sections.
+A rubric pass shows the solver could **explain** the topic, not that it performed the operation. Execution tasks are `compiler`, `multi` and [libwave integration](README.md#libwave-integration). The [libwave rehearsal](RESULTS.md#2026-12-10--internal-m2-rehearsal-integrate-libwave-one-session-unscored) checked all four outcomes together: author a CMake integration, run the upstream test, install an SDK and explain a repeat build. External-adopter M2 is separate.
 
 A separate **detail audit** checks the Markdown against code/CLI rather than
 behavior: `factcheck-skill`, `factcheck-api`, `factcheck-refs`, and
@@ -36,7 +37,7 @@ audit; the factcheck tasks keep it repeatable.
 
 | File | Covered by | Level |
 | --- | --- | --- |
-| advanced-build.md | targets, prebuilt, symbols, subgraph, install, cmake, firmware, clean | behavior |
+| advanced-build.md | targets, prebuilt, symbols, install, cmake, firmware, clean | behavior |
 | api.md | TestSkillAPISymbols, TestSkillMethodReferences; behavior subset | static + partial behavior |
 | build-result.md | multi, inspect-report | behavior |
 | cli.md | TestSkillCLISnapshot, TestSkillCLIExamples | static |
@@ -58,7 +59,6 @@ audit; the factcheck tasks keep it repeatable.
 | lifecycle-hooks.md | install, clean | behavior |
 | multi-package.md | multi, targets | behavior |
 | simple.md | compiler, multi | behavior |
-| subbuild.md | subgraph | behavior |
 | symbol-management.md | symbols | behavior |
 | third-party.md | cmake, prebuilt, packages | behavior |
 
@@ -83,6 +83,4 @@ These are not covered behaviorally yet:
 - Every example file as a standalone fixture; the examples are covered by
   clusters, not one task per file.
 
-Adding a task for one of these is a prompt plus a rubric in this directory and
-a `VMAKE_SKILL_TASKS` entry. Do not claim full semantic coverage without doing
-that.
+To cover a gap, add a task brief under [prompts/](prompts/) with a matching judge rubric or a check against actual build artifacts. Update this map when the task has been exercised.

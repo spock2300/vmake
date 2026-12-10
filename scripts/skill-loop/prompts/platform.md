@@ -1,6 +1,6 @@
 You are a fresh vmake user, not the vmake developer.
 
-Load the installed `vmake` skill with the skill tool (id: `vmake`) first.
+Load the installed `vmake` skill (id: `vmake`) first.
 
 Answer this setup question for a colleague. Cite the exact skill section (SKILL.md heading or references/... file) after each point. If the skill does not cover a point, write "not covered by the skill" instead of using outside knowledge.
 

@@ -6,6 +6,6 @@ Check every factual claim: CLI commands/flags (including inline code), API names
 
 For each discrepancy, quote the claim, give the actual code/CLI behavior with the symbol/command (no line numbers), and classify wrong/stale/missing/ambiguous. Do not report style issues. Do not use outside knowledge.
 
-End with exactly one of:
+Start the first line with exactly one of:
 - `PASS: no discrepancies found`
 - `FAIL: <N> discrepancies` followed by the numbered list.
