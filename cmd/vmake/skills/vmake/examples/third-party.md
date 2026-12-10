@@ -51,7 +51,11 @@ For a **registry** wrapper that installs directly into `InstallDir()`, `TargetVo
 ```go
 package main
 
-import "github.com/spock2300/vmake/pkg/api"
+import (
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
 
 func Main(p *api.Package) {
 	p.OnPackage(func(p *api.Package) {
@@ -60,11 +64,12 @@ func Main(p *api.Package) {
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		// Local SetGit downloads into SourceDir()/src; registry wrappers resolve from checkout root
+		// A local SetGit checkout is ctx.SourceDir(); target paths resolve from RecipeDir(),
+		// so point at the checkout explicitly.
 		ctx.Target("tinyexpr").
 			SetKind(api.TargetStatic).
-			AddFiles("src/tinyexpr.c").
-			AddPublicIncludes("src", "@tinyexpr.h")
+			AddFiles(filepath.Join(ctx.SourceDir(), "tinyexpr.c")).
+			AddPublicIncludes(ctx.SourceDir(), "@tinyexpr.h")
 	})
 }
 ```
@@ -115,7 +120,7 @@ vmake pkg unlink official/zlib               # Restore vmake.lock resolution
 
 - **CMake helpers**: `CMakeConfigure`/`CMakeBuild`/`CMakeInstall` manage toolchain paths, build axes, global flags, and jobs automatically, and cache configure in `<CMakeBuildDir>/.vmake_configure.json`.
 - **In-source Makefiles**: Call `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), "all")`.
-- **Path prefixes**: Local `SetGit` packages prefix `AddFiles`/`AddPublicIncludes` with `src/`; registry packages resolve from the checkout root without `src/`.
+- **Path prefixes**: `AddFiles`/`AddPublicIncludes` relative paths resolve from the package build source root (`RecipeDir()` for local/native packages, `SourceDir()` for registry packages). For a local/native `SetGit` checkout, use absolute `filepath.Join(ctx.SourceDir(), ...)` paths; there is no extra `src/` level.
 - **Constraints live in `vmake.json`**: `AddRequires` accepts pure package IDs only; version constraints belong in `vmake.json` `modules`/`sources`, and pins in `.vmake/project.json` via `vmake deps pin`.
 
 ## See Also

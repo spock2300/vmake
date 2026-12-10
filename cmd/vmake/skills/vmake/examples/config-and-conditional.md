@@ -86,6 +86,19 @@ func Main(p *api.Package) {
 }
 ```
 
+## Project manifest (`vmake.json`)
+
+```json
+{
+  "roots": ["//app"],
+  "modules": {
+    "official": "*"
+  }
+}
+```
+
+The `official` registry must be registered and trusted (`vmake repo add official <url>` then `vmake repo trust official`). Discovery evaluates `When(...)` as true, so `official/mbedtls` must be resolvable even when `enable_tls` is false; `FilterDeps` prunes the edge afterwards.
+
 ## Commands
 
 ```bash

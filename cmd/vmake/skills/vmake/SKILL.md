@@ -13,7 +13,7 @@ Five rules prevent the expensive misunderstandings:
 
 1. **Compilers are resolved, never inherited.** Do not `export PATH`, `CC`, `CXX`, `AR`, or `LD` to make a build pass. VMake invokes the resolved toolchain by absolute path (including in CMake stages); the built-in `host` still reads `PATH`. Missing compiler → `vmake toolchain list`, a `toolchain.json`, or an extension. See [references/toolchains.md](references/toolchains.md).
 2. **Flag order is private target → build axes → global → public.** Build mode is three independent built-in global options — `optimization` (`0`–`3`, `s`), `debug_info` (`on`/`off`), and `assertions` (`on`/`off` → `NDEBUG`) — with no `mode` preset and no `--mode` flag. Global flags are buffered per package and applied only to packages surviving `FilterDeps`. See [references/options-and-flags.md](references/options-and-flags.md).
-3. **Only some changes rotate the BuildKey.** Global flags (including `SetDefaultVisibilityHidden`), mode axes, toolchain, package options, local `SetGit` commit, active `pkg link` path, and remote version/commit/patch rotate `BuildDir()`. Target flags/defines/files are action signatures and rebuild in place; normal `build.go` edits do not need `vmake distclean`. `install/` keeps old artifacts until `vmake build -i`. See [references/dirs.md](references/dirs.md).
+3. **Only some changes rotate the BuildKey.** For ordinary packages, global flags (including `SetDefaultVisibilityHidden`), mode axes, toolchain, package options, local `SetGit` commit, active `pkg link` path, and remote version/commit/patch rotate `BuildDir()`. Host packages (`SetHostPackage(true)`) use the host default axes and the toolchain-global-flags hash, so project global flags and mode axes do not rotate their `BuildDir()`. For the tool identity, `SetCompilerIndependent(true)` takes precedence; otherwise a void-only host package uses `host:<GOOS>/<GOARCH>` and a host package with non-void targets uses its resolved host-compatible toolchain. `SetDefaultVisibilityHidden` still rotates a host package's key. Target flags/defines/files are action signatures and rebuild in place; normal `build.go` edits do not need `vmake distclean`. `install/` keeps old artifacts until `vmake build -i`. See [references/dirs.md](references/dirs.md).
 4. **`-g` is host-side data.** DWARF grows the ELF, not the flashed image; source-level debugging needs `-g`, and a `.map` file holds addresses only (no lines or variables). Rebuilt images still differ if embedded `__FILE__` paths change.
 5. **Model the project as a dependency graph and extend through hooks.** VMake executes a two-level DAG — package graph (`AddRequires` / `OnRequire`) then target DAG (`AddDeps` / `UseRequires` / `UseTargetOutput`). Place every custom step in its matching lifecycle or declarative hook so VMake orders and caches it instead of wrapping builds in external shell scripts or imperative `OnBuild` glue.
 
@@ -23,9 +23,9 @@ During script loading, each package runs `Main`, then `OnPackage`, then `OnRequi
 
 | Phase | Graph Layer | Hooks & Declarative Primitives | What Belongs Here |
 | --- | --- | --- | --- |
-| 1 | Package graph | `OnPackage` | Upstream git URL (`SetGit`), versions, patches (`AddPatches`), Kconfig metadata |
+| 1 | Package graph | `OnPackage` | Upstream git URL (`SetGit`), versions, patches (`AddPatches`) |
 | 2 | Package graph | `OnRequire` (Discovery) | Conditional package edges using discovery-safe `When`/`WhenNot`/`WhenAny`/`If`/`Select` (direct `Bool`/`String`/`Int` reads are fatal) |
-| 3 | Package graph | `OnConfig`, `SetOnApply` | Options (`SetDefault`/`SetValues` infer type), `SetChipProfile`, `SetHostPackage`, workspace `AddGlobal*` flags |
+| 3 | Package graph | `OnConfig`, `SetOnApply` | Options (`SetDefault`/`SetValues` infer type), `KConfig` entries/presets/seed, `SetChipProfile`, `SetHostPackage`, workspace `AddGlobal*` flags |
 | 4 | Package graph | `FilterDeps`, `OnConfigureDeps` | Re-runs `OnRequire` with resolved options to prune unreachable deps; `OnConfigureDeps` propagates defaults top-down (runs in `OnConfig` preview and again here); `SetOnApply` re-runs for needed packages |
 | 5 | Source prep | Lockfile & patches | Fetch/checkout git sources, apply patches, write/verify `.vmake/vmake.lock` (v2), restore Kconfig `.config` |
 | 6 | Target DAG | `OnBuild`, `WriteBuildFile`, `GenerateFile`, `Generate`, `TargetVoid` + `SetBuildFunc`, `AddPostLink*` | Compile/link targets (`AddDeps`/`UseRequires`/`UseTargetOutput`), declarative codegen into `BuildDir()`, custom/CMake/Make nodes (`AddInputs` + `AddOutputs` for caching), post-link binary transforms; targets execute serially in topological order with parallel C/C++ compilation per target |
@@ -94,6 +94,8 @@ myproject/
 └── install/        # Staging: bin/, lib/, include/, manifest.json
 ```
 
+Local/root packages (including local `SetGit`) write `build/<keyDir>/`; remote registry and native packages write their per-package build and install output under `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`.
+
 ## Core Invariants
 
 - **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). There is **no package/target filter flag** (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). `SetRoot(true)` was removed in VMake 2.0.
@@ -101,7 +103,7 @@ myproject/
 - **High-Frequency Script Pitfalls**:
   - Pass `[]string` directly to `...any` setters (`t.AddCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
   - Use `ctx.When`/`WhenNot`/`WhenAny`/`If`/`Select` in `OnRequire`; direct `ctx.Bool`/`String`/`Int` reads fail in discovery.
-  - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every package's `BuildDir`).
+  - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every non-host package's `BuildDir`).
   - Declare options only in `OnConfig`; in `OnBuild`, use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` instead of `os.WriteFile`, and put real commands in `SetBuildFunc`.
   - For in-source Makefiles, pass `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), ...)`.
   - While `pkg link` is active, edit and run `vmake build` directly — no commit, tag, version bump, or `deps update` is needed. Put version pins in `.vmake/project.json` via `vmake deps pin`, never in `configs/*.json`.

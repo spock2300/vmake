@@ -30,6 +30,7 @@ func Main(p *api.Package) {
 		ctx.Target("codegen_tool").
 			SetKind(api.TargetBinary).
 			SetInstall(false).
+			SetLinkable(false).
 			AddFiles("tools/codegen.c")
 
 		// Plugin installed into a custom subdirectory
@@ -67,7 +68,7 @@ vmake distclean                            # Also removes install/ (--purge-sour
 
 - **`OnInstall`**: Runs only with `--install`/`-i` after targets finish; declaration-only (`AddInstalls`, `SetPrefix`, `SetInstallFilter`), reusing the build's `BuildContext`s without replaying `OnBuild`.
 - **Install defaults**: `TargetBinary` → `bin/`, `TargetShared` → `lib/`, `TargetStatic` → `--install-type sdk` only; `TargetVoid` and host targets default to not installing (`t.SetInstall(true)` opts a `TargetVoid` in).
-- **Custom `--prefix`**: Must be outside the project root and receives a `.vmake-install` marker (per-package `ctx.SetPrefix` is not validated or cleared).
+- **Custom `--prefix`**: The default `<project>/install` and its subdirectories need no marker; any other prefix must be outside the project root, and a non-empty existing custom prefix is reused only when it carries `.vmake-install` (vmake writes it on install; per-package `ctx.SetPrefix` is not validated or cleared).
 - **`OnClean`**: VMake already removes `BuildDir()`, `build/compile_commands.json`, `build/vmake-build.json`, and `build/vmake-test.json`. Use `OnClean` only for side effects outside `BuildDir()`. `CleanContext` also exposes `Run`, `RunIn`, `RunEnv`, and `Make`.
 
 ## See Also

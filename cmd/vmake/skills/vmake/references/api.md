@@ -30,7 +30,7 @@ Go-based C/C++ build system. Build instructions are written in Go (`build.go`) u
 
 `If` (if bool then values), `Select` (map option value), `When` (matches any of the supplied values, returns bool), `WhenNot` (discovery-safe inverse compare; returns `true` during discovery when config is nil), `WhenAny` (alias for `When` with multiple values).
 
-All setter methods return the receiver for chaining (exceptions: `SetDefaultFlags` returns nothing; `ConfigContext.AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalDefines`/`AddGlobalLdFlags`/`AddGlobalLinks` return nothing). Use `filepath.Join()` for filesystem paths. Package IDs use `/` (e.g., `official/zlib`), target IDs use `:` (e.g., `lib:utils`). `SetBuildFunc` callback receives `*Package`, returns `error`.
+All setter methods return the receiver for chaining (exceptions: `SetDefaultFlags` returns nothing; `ConfigContext.AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalDefines`/`AddGlobalLdFlags`/`AddGlobalLinks` return nothing; `ConfigAccessor.MergeGlobals`, `Requires.Add`/`AddInfos`/`Reset`, and `RequireContext.ResetRequires` also return nothing). Use `filepath.Join()` for filesystem paths. Package IDs use `/` (e.g., `official/zlib`), target IDs use `:` (e.g., `lib:utils`). `SetBuildFunc` callback receives `*Package`, returns `error`.
 
 # API Reference
 
@@ -98,7 +98,7 @@ The following helpers return **nothing** and raise a script error on failure; th
 | `GenerateFile` | `(relPath string, fn func() ([]byte, error)) string` | Declaratively register a generated file callback under `ctx.BuildDir()` during `OnBuild` and return its `BuildPath` |
 | `Generate` | `(fn func() error) *BuildContext` | Declaratively register a multi-file generator callback during `OnBuild` (runs before target resolution/compilation during `build`) |
 
-`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and command helpers (`Run`/`Make`/`CMake*`) execute immediately when called. Keep real commands in `SetBuildFunc`; `inspect`/`query`/`check-symbols` run `OnBuild` for real. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept `RecipeDir`-relative paths, absolute paths, and `BuildPath` paths directly.
+`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and command helpers (`Run`/`Make`/`CMake*`) execute immediately when called. Keep real commands in `SetBuildFunc`; `inspect`/`query`/`check-symbols` run `OnBuild` for real. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept paths relative to the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry), absolute paths, and `BuildPath` paths directly; a local/native `SetGit` checkout needs an absolute `ctx.SourceDir()` path.
 
 ```go
 ctx.Target("zlib").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
@@ -243,13 +243,13 @@ All setters are fluent (return `*Target`).
 | `AddLdFlags` | `(flags ...any)` | Linker flags |
 | `AddPublicLdFlags` | `(flags ...any)` | Linker flags applied to this target and propagated to dependents along `AddDeps` |
 | `SetBuildFunc` | `(fn func(p *Package) error)` | Custom build logic; executed only for `TargetVoid` (ignored for other kinds); scheduler auto-creates parent directories for declared `Outputs` before invocation |
-| `AddInputs` | `(paths ...any)` | Incremental inputs for `TargetVoid`: supports relative globs confined to `SourceDir()` (e.g. `"**/*.go"`, rejects `..` escapes and empty matches) and wildcard-free literal absolute paths (e.g. from `ScriptModuleDir` or `TargetOutput`). Both `AddInputs` and `AddOutputs` are required for incremental skip; skip decision covers signature, `ScriptDigest`, `ActionInputs`, input hashes, and output stats |
+| `AddInputs` | `(paths ...any)` | Incremental inputs for `TargetVoid`: supports relative globs confined to the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry; e.g. `"**/*.go"`; rejects `..` escapes and empty matches) and wildcard-free literal absolute paths (e.g. from `ScriptModuleDir` or `TargetOutput`). Both `AddInputs` and `AddOutputs` are required for incremental skip; skip decision covers signature, `ScriptDigest`, `ActionInputs`, input hashes, and output stats |
 | `AddOutputs` | `(paths ...any)` | Literal output files for opt-in incremental `TargetVoid` (no glob expansion) |
 | `AddNamedOutput` | `(name, path string)` | Register a named output and append `path` to `Outputs` (empty or duplicate name is a build error) |
 | `AddNamedPostLinkOutput` | `(name, path string)` | Register a named post-link output and append `path` to `PostLinkOutputs` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`) |
 | `UseTargetOutput` | `(ref string, name ...string) string` | One-step `AddDeps` + `AddInputs` + `TargetOutput` for same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) targets (returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
 | `UseOptionalTargetOutput` | `(ref string, name ...string) string` | Like `UseTargetOutput`, but returns `""` without adding a dependency or input when the requested named output (or sole `TargetVoid` output) is absent; unknown units/packages/targets, visibility, host direction, and cycle errors still fail |
-| `SetMeta` | `(key string, value any)` | Attach declarative target metadata (`string`, `bool`, or `int`; empty key or unsupported type is a build error); exposed in `inspect --json` as `targets[].meta` and queried via `ctx.TargetMeta*` |
+| `SetMeta` | `(key string, value any)` | Attach declarative target metadata (`string`, `bool`, or `int`; empty key or unsupported type is a build error); exposed in `vmake inspect` as `targets[].meta` and queried via `ctx.TargetMeta*` |
 | `AddActionInput` | `(key string, value any)` | Record a typed parameter (`string`, `bool`, ints, floats, `[]string`) in the incremental action signature and `--explain` diagnostics |
 | `SetPrebuilt` | `(path string)` | Pre-compiled artifact — skip compilation; output is a copy on Windows hosts or when post-link steps exist, otherwise a symlink to the source (fatal on double-set; ignored for `TargetVoid`) |
 | `SetInstallDir` | `(dir string)` | Install subdirectory (defaults to `bin`/`lib` for C/C++ targets, install prefix root for opted-in `TargetVoid`) |
@@ -262,17 +262,17 @@ All setters are fluent (return `*Target`).
 | `SetKeepGlobalSymbols` | `(path string)` | Post-link `objcopy --keep-global-symbols=<path> {output}` and auto-registers `path` in `AddPostLinkDeps` (fatal on double-set) |
 | `UseDependencyLinkerScript` | `()` | Auto-inherit linker script from dependency (`TargetBinary` only) |
 | `AddPostLink` | `(tool string, args ...string)` | Post-link step; only the toolchain tools objcopy/size/objdump/nm/strip resolve (other names fail with "post-link tool not found"). Supports the `{output}` placeholder |
-| `AddPostLinkOutputs` | `(paths ...string)` | Explicit extra outputs for missing-output rebuilds and automatic installation; supports `{output}`, SourceDir-relative paths and absolute paths. Hex/Bin/Strip helpers declare their outputs automatically; command arguments never imply outputs |
+| `AddPostLinkOutputs` | `(paths ...string)` | Explicit extra outputs for missing-output rebuilds and automatic installation; supports `{output}`, build-source-root-relative paths and absolute paths. Hex/Bin/Strip helpers declare their outputs automatically; command arguments never imply outputs |
 | `AddPostLinkHex` | `()` | `objcopy -O ihex {output} {output}.hex` |
 | `AddPostLinkBin` | `()` | `objcopy -O binary {output} {output}.bin` |
 | `AddPostLinkSize` | `()` | `size {output}` |
 | `AddPostLinkStrip` | `()` | `strip -o {output}.stripped {output}` |
-| `AddPostLinkDeps` | `(files ...string)` | Extra input files for post-link steps (SourceDir-relative); any content or permission change (a bare `touch` does not count) or a missing input → relink + re-run all post-link steps. Prebuilt targets with post-link steps are copied before modification and still relink when these inputs change |
+| `AddPostLinkDeps` | `(files ...string)` | Extra input files for post-link steps (build-source-root-relative); any content or permission change (a bare `touch` does not count) or a missing input → relink + re-run all post-link steps. Prebuilt targets with post-link steps are copied before modification and still relink when these inputs change |
 | `AddBinHeader` | `(inputs ...any)` | Binary files → `.h` headers; output to `BuildDir()/generated/`; regenerates when the declared input path or file contents change |
 
 `AddDeps` ref grammar (`pkg/api/depref.go`): a ref without `:` and `/` is a target of the declaring package only. Cross-package refs always use a canonical package ID: `<pkg>:<target>` selects one target, and `<pkg>:*` or a package path (for example `"//shell"` or `"official/zlib"`) expands to all targets of that package plus its transitive package deps (flat closure, deduplicated). The text before `:` is the package ID; there is no literal `pkg:` marker. `t.UseRequires()` wires all active required packages of the declaring package (post-`FilterDeps`) as `<pkg>:*` deps automatically. Validation is fatal at declaration time for whitespace, multiple `:`, empty segments, and invalid package references; an exactly empty entry is silently ignored. Unknown targets (`dependency not found`), unknown packages (`package not found in build graph`) and cycles fail at build-graph time.
 
-`AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` apply to the target itself and propagate transitively along `AddDeps` edges to dependents. Prefer these over `AddGlobal*` when flags/defines belong to a module or library rather than every package in the workspace (global flag changes rotate every package's `BuildDir`).
+`AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` apply to the target itself and propagate transitively along `AddDeps` edges to dependents. Prefer these over `AddGlobal*` when flags/defines belong to a module or library rather than every package in the workspace (global flag changes rotate every non-host package's `BuildDir`).
 
 Source language is auto-detected from file extension (`.c` → C, `.cc/.cpp/.cxx/.C` → C++).
 
@@ -375,7 +375,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `DepSrcDir(depRef) string` | Get upstream source directory (`SourceDir()`) of dependency package; returns `""` when the dependency source is not resolvable |
 | `DepPackageDir(depRef) string` | Get `SourceDir()` of a directly required (`AddRequires`) dependency package (build error if not a direct dependency); returns `""` when the dependency source is not resolvable without validating the dependency |
 | `RecipeDir() string` | Directory containing `build.go` |
-| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
+| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, the link path while linked, else `RecipeDir()`) |
 | `BuildDir() string` | Build output directory |
 | `InstallDir() string` | Remote package installation prefix (empty for local packages) |
 | `Toolchain() *toolchain.Toolchain` | Selected toolchain for this package |
@@ -394,7 +394,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `GenerateFile(relPath, fn) string` | Register a single-file generator callback deferred until build execution; returns `BuildPath(relPath)` |
 | `Generate(fn) *BuildContext` | Register a generator callback deferred until build execution |
 | `Exec(name, args...)` | Run command with logging (script error on failure) |
-| `GenerateConfigHeader()` | Set `genConfigHeader = true`; propagated to `Package.SetGenConfigHeader(true)` — generates `autoconf.h` during scheduler build |
+| `GenerateConfigHeader()` | Set `genConfigHeader = true`; the scheduler writes `generated/autoconf.h` through `api.WriteConfigHeader` |
 | `GenerateConfigDefines()` | Set `genConfigDefines = true`; on processing, reads `ImportConfigs()`, merges local + imported options, adds `-DCONFIG_*` defines to all targets |
 | `ImportConfig(names...)` | Append package names to `importConfigs` list (merge + `-D` injection happens inside `GenerateConfigDefines`/`GenerateConfigHeader` processing) |
 | `ImportConfigs() []string` | Get imported config package names |
@@ -410,7 +410,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | Method | Description |
 |--------|-------------|
 | `RecipeDir() string` | Directory containing `build.go` |
-| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
+| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, the link path while linked, else `RecipeDir()`) |
 | `BuildDir() string` | Build output directory |
 | `InstallDir() string` | Remote package installation prefix (empty for local packages) |
 | `Toolchain() *toolchain.Toolchain` | Selected toolchain for this package |
@@ -432,7 +432,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | Method | Description |
 |--------|-------------|
 | `RecipeDir() string` | Directory containing `build.go` |
-| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, else `RecipeDir()`) |
+| `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, the link path while linked, else `RecipeDir()`) |
 | `BuildDir() string` | Build output directory |
 | `InstallDir() string` | Remote package installation prefix (empty for local packages) |
 | `Toolchain() *toolchain.Toolchain` | Selected toolchain for this package |
@@ -476,7 +476,7 @@ In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildCo
 | `When` | `(option string, values ...any) bool` | True when the option matches any supplied value (numerics across int/float64); requires at least one value; falls back to declared default when unset; returns `true` when config is nil (discovery) |
 | `WhenNot` | `(option string, values ...any) bool` | Discovery-safe inverse compare; requires at least one value; returns `true` when config is nil (discovery), otherwise `!When(option, values...)` |
 | `WhenAny` | `(option string, values ...any) bool` | Discovery-safe multi-value compare: returns `true` when config is nil (discovery), otherwise `true` if the option matches any of `values` |
-| `Option` | `(name string) *Option` | Get or create option. Intended for `OnConfig`: `BuildContext`, `InstallContext`, and `CleanContext` reject declaration after the config phase (build error). `ConfigContext`, `RequireContext`, and `*Package` do not enforce this, but a late declaration never participates in value resolution — reads fall back to its default/zero value. Names containing `/` are rejected; cross-package reads are read-only |
+| `Option` | `(name string) *Option` | Get or create option. Intended for `OnConfig`: `BuildContext`, `InstallContext`, and `CleanContext` reject declaration after the config phase (build error). `ConfigContext` and `RequireContext` do not enforce this, but a late declaration never participates in value resolution — reads fall back to its default/zero value. Names containing `/` are rejected; cross-package reads are read-only |
 
 ---
 
@@ -570,7 +570,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 
 	type DefaultFlags struct { CFlags, CxxFlags, LdFlags []string }
 
-	type DepRef struct { Raw, Pkg, Target string; Wildcard, Qualified bool }
+	type DepRef struct { Raw, Unit, Pkg, Target string; Wildcard, Qualified bool }
 
 	type BuildScriptError struct { Package, Op string; Err error }
 	func (e *BuildScriptError) Error() string
@@ -736,6 +736,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func NewInstallContext(pkgName string, cfgVals map[string]any) *InstallContext
 	func NewCleanContext(pkgName string, cfgVals map[string]any) *CleanContext
 	func NewConfigAccessor(cfgVals map[string]any, options map[string]*Option) ConfigAccessor
+	func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, options map[string]*Option) *DepConfigContext
 	func NewTargetRegistry() *TargetRegistry
 	func NewRequireContextForConfig(pkgName string, cfgVals map[string]any, options map[string]*Option, funcs []RequireFunc) *RequireContext
 
@@ -779,6 +780,8 @@ Available as `api.CopyFile`, `api.CopyDir`, etc. — useful in `SetBuildFunc` fo
 
 	func NormalizeOptionValue(opt *Option, val any) any
 	func ValidateOption(o *Option) error
+	func ValidateOptionValue(opt *Option, val any) error // nil option accepted; checks type/choice membership
+	func ValuesEqual(a, b any) bool // numeric-aware comparison used by When/WhenAny
 	func ParseDepRef(ref string) (*DepRef, error)
 
 ### Config Export & Merge

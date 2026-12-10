@@ -75,12 +75,13 @@ Native compilation, `ctx.MergedCFlags()`/`ctx.MergedCxxFlags()`, and
 `ctx.CMakeConfigure()` share these defaults. The defaults precede global and
 explicit extra flags; explicit CMake flags replace the automatic value. Use
 `ctx.MergedCFlags(extra...)` or `ctx.MergedCxxFlags(extra...)` to retain it in an
-override. `p.DefaultVisibilityHidden()` and `p.VisibilityFlags()` expose the
-policy, and changing it changes only this package's build key.
+override. There is no script getter for the visibility policy; it appears in
+this package's compile flags and build key marker, and changing it changes only
+this package's build key.
 
 `AddGlobalCFlags("-fvisibility=hidden")` and
-`AddGlobalCxxFlags("-fvisibility=hidden")` still apply to all packages when that
-behavior is explicitly required.
+`AddGlobalCxxFlags("-fvisibility=hidden")` still apply to all non-host packages
+when that behavior is explicitly required.
 
 Then annotate exported symbols in source:
 
@@ -94,10 +95,11 @@ FOO_EXPORT int foo_api(int x);
 ```c
 /* foo_api.c */
 #include "foo.h"
-int foo_api(int x) { return helper(x) + 1; }   /* exported */
 
 /* helper stays internal — not annotated, hidden by default */
 static int helper(int x) { return x * 2; }
+
+int foo_api(int x) { return helper(x) + 1; }   /* exported */
 ```
 
 MSVC is out of scope for VMake — it targets GNU-compatible toolchains, where the
@@ -158,14 +160,15 @@ compared literally, so `global: foo_*;` reports `foo_api` as a violation.
 
 ### Version Script Path Resolution
 
-`SetVersionScript` relative paths resolve against the package's `SourceDir()` at
-build time; absolute paths are used as-is. `vmake check-symbols` looks for the
-same literal in `SourceDir()` first, then the current working directory, then
-the built artifact's directory. If the audit cannot open the file it emits a
-warn-level `version-script-violation` with `could not parse <path>` in every
-run; `--strict` only changes the exit status. Keep one consistent
-SourceDir-relative path (e.g. `"linker/export.map"`) and run the audit from the
-project root, or from the directory where that path resolves.
+`SetVersionScript` relative paths resolve against the package build source root
+(`RecipeDir()` for local/native, `SourceDir()` for registry) at build time (a
+`$builddir` token resolves against `BuildDir()`); a local/native `SetGit`
+checkout needs an absolute path, and absolute paths are used as-is. `vmake check-symbols` reads exactly that resolved path; it has
+no current-working-directory or artifact-directory fallback. If the audit
+cannot open the file it emits a warn-level `version-script-violation` with
+`could not parse <path>` in every run; `--strict` only changes the exit status.
+Keep one consistent build-source-root-relative path (e.g. `"linker/export.map"`);
+the invocation directory does not affect resolution.
 
 ## Layer 3: Link Policy
 

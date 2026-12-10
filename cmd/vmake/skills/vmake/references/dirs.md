@@ -5,7 +5,7 @@
 | Property | What it returns | When to use |
 |----------|-----------------|-------------|
 | `ctx.RecipeDir()` | Directory containing `build.go` (for local/native packages the package root; for registry packages the wrapper directory) | Package metadata files, overlay dirs, patches |
-| `ctx.SourceDir()` | Actual source tree (for `SetGit` packages the downloaded checkout; for in-place packages same as `ctx.RecipeDir()`) | Source files for firmware/third-party builds |
+| `ctx.SourceDir()` | Actual source tree (downloaded checkout for `SetGit`; link path for linked packages; same as `ctx.RecipeDir()` for plain in-place packages) | Source files for firmware/third-party builds |
 | `ctx.BuildDir()` | Scratch dir for intermediate artifacts | Build outputs and action success records |
 | `ctx.InstallDir()` | Remote package installation prefix; empty for local packages | Remote package publication |
 | `ctx.CMakeBuildDir()` | `ctx.BuildDir()/cmake`, unless explicitly set | CMake cache and intermediate artifacts |
@@ -19,25 +19,25 @@ The `build/` directory is named by the **first 16 hex characters of the SHA-256 
 build/69970c4f511b8711/
 ```
 
-The full 64-character build key remains the identity reported by `vmake inspect`; only the directory name is shortened. Remote output roots use `<memberDir>` for the member (`root` for the owner package itself, otherwise the member path with separators replaced and a 16-hex suffix) and `<keyDir>` for the same 16-hex projection.
+The full 64-character build key remains the identity reported by `vmake inspect`; only the directory name is shortened. Remote output roots are `SourceStore.OutputDir(package)` (the canonical source key, e.g. `official/zlib` or `<repo>/<module>__<member-slug>`) plus `<keyDir>`, the same 16-hex projection.
 
 BuildDir path by package origin:
 - **Local packages**: `<RecipeDir>/build/<keyDir>/`
 - **Remote packages**: `.vmake_deps/out/<canonical-key>/<keyDir>/build/` — the sibling `install/` holds published headers/libs. The package's single working tree lives at `.vmake_deps/src/<canonical-key>/src`, and switching configurations only changes the `out/<canonical-key>/<keyDir>` directory
 
-The BuildKey hashes the format version and `(toolchain identity, build_axes = opt=<0-3|s>;dbg=<on|off>;assert=<on|off>, options)` plus extra material: the **global-flags hash** for every package, extended with a `default-visibility=hidden` marker when `SetDefaultVisibilityHidden()` is active; local `SetGit` packages additionally contribute the resolved **source commit** and, while `pkg link` is active, the **linked source path**; remote packages contribute **source version, commit, patch-set hash, and the linked source path while `pkg link` is active**. Buildscript text is action-level: commands, includes/defines and file lists are captured by action signatures, so a comment-only build.go edit does not rotate `BuildDir`. `AddBinHeader` rules additionally record a hash of the declared input path and file contents in the generated header's first line so switching the input or modifying its bytes regenerates the header even without a key rotation or timestamp change. Artifacts written into `BuildDir()` by the script outside declared actions are not tracked. Version switches, global flag changes and remote patch edits produce a fresh key instead of silently reusing stale artifacts. A local `SetGit` patch-only change is restored into the existing tree but does not rotate its `BuildDir`. The BuildKey is deterministic — same inputs always produce the same hash. `compile_commands.json` is rebuilt for the current session and merged across schedulers by `(source file, object output)` at `<project root>/build/compile_commands.json`. `AddBinHeader` output goes to `BuildDir()/generated/`.
+The BuildKey hashes the format version and `(toolchain identity, build_axes = opt=<0-3|s>;dbg=<on|off>;assert=<on|off>, options)` plus extra material: the **global-flags hash**, extended with a `default-visibility=hidden` marker when `SetDefaultVisibilityHidden()` is active. Host packages (`SetHostPackage(true)`) use the host default axes (`opt=2;dbg=off;assert=on`) and the toolchain-global-flags hash instead of project global flags, so project global flags and mode axes do not rotate their key. `SetCompilerIndependent(true)` selects a `no-compiler:` identity that includes the toolchain name and platform, even for a host package. Otherwise, a void-only host package uses `host:<GOOS>/<GOARCH>` and a host package with non-void targets keys on its resolved host-compatible toolchain. The visibility marker still applies to host packages. Local `SetGit` packages additionally contribute the resolved **source commit** and, while `pkg link` is active, the **linked source path**; remote packages contribute **source version, commit, patch-set hash, and the linked source path while `pkg link` is active**. Buildscript text is action-level: commands, includes/defines and file lists are captured by action signatures, so a comment-only build.go edit does not rotate `BuildDir`. `AddBinHeader` rules additionally record a hash of the declared input path and file contents in the generated header's first line so switching the input or modifying its bytes regenerates the header even without a key rotation or timestamp change. Artifacts written into `BuildDir()` by the script outside declared actions are not tracked. Version switches, global flag changes and remote patch edits produce a fresh key instead of silently reusing stale artifacts. A local `SetGit` patch-only change is restored into the existing tree but does not rotate its `BuildDir`. The BuildKey is deterministic — same inputs always produce the same hash. `compile_commands.json` is rebuilt for the current session and merged across schedulers by `(source file, object output)` at `<project root>/build/compile_commands.json`. `AddBinHeader` output goes to `BuildDir()/generated/`.
 
 ## RecipeDir vs SourceDir
 
 Every package has two orthogonal directory concepts: `ctx.RecipeDir()` (the directory containing `build.go`, wrapper files, and patches) and `ctx.SourceDir()` (the actual upstream source tree to compile).
 
-For local `SetGit`, `ctx.RecipeDir()` stays at the package root and `ctx.SourceDir()` points directly at the materialized working tree under `.vmake_deps/src/local/<memberDir>/src` (or at the link path while `pkg link` is active). VMake no longer creates a synthetic `src` symlink inside local package directories.
+For local `SetGit`, `ctx.RecipeDir()` stays at the package root and `ctx.SourceDir()` points directly at the materialized working tree under `.vmake_deps/src/local/<segment>/src` (or at the link path while `pkg link` is active). VMake no longer creates a synthetic `src` symlink inside local package directories.
 
-Remote registry and native packages materialize into `.vmake_deps/src/<canonical-key>/src` with sibling `state.json`. Native container members without their own `SetGit` share the container tree at `.vmake_deps/src/<repo>/<module>/src/<member>`; members with their own `SetGit` materialize into `.vmake_deps/src/<repo>/<module>__<memberDir>/src`. Patches apply to `ctx.SourceDir()` in place (a changed patch set resets the tree to its pinned commit first). Build outputs live in `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`; do not treat the working tree as immutable — it is the shared writable source for every configuration of the project.
+Remote registry and native packages materialize into `.vmake_deps/src/<canonical-key>/src` with sibling `state.json`. Native container members without their own `SetGit` share the container tree at `.vmake_deps/src/<repo>/<module>/src/<member>`; members with their own `SetGit` materialize into `.vmake_deps/src/<repo>/<module>__<segment>/src`. Patches apply to `ctx.SourceDir()` in place (a changed patch set resets the tree to its pinned commit first). Build outputs live in `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`; do not treat the working tree as immutable — it is the shared writable source for every configuration of the project.
 
-`pkg link` resolves the target as an `InPlace` source without changing where outputs live. A linked local `SetGit` package keeps `ctx.RecipeDir()` at its package root and points `ctx.SourceDir()` at the link path, with `ctx.BuildDir()` under the package root; a linked native container or registry package points `ctx.SourceDir()` at the link path while its `ctx.BuildDir()`/`ctx.InstallDir()` stay under `.vmake_deps/out/<canonical-key>/<keyDir>/`. A native sub-package with its own `SetGit` source keeps `ctx.RecipeDir()` in the container tree (or linked container tree) and points `ctx.SourceDir()` at `.vmake_deps/src/<repo>/<module>__<memberDir>/src`, or at the link path when that member itself is linked. Link packages build the linked worktree directly: lock/project-pin versions, tags and constraints are ignored while linked. Linking removes any existing materialized `src` and `state.json` for that target while keeping `out/` and sibling sources; `pkg unlink` restores lock-based resolution on the next build.
+`pkg link` resolves the target as an `InPlace` source without changing where outputs live. A linked local `SetGit` package keeps `ctx.RecipeDir()` at its package root and points `ctx.SourceDir()` at the link path, with `ctx.BuildDir()` under the package root; a linked native container or registry package points `ctx.SourceDir()` at the link path while its `ctx.BuildDir()`/`ctx.InstallDir()` stay under `.vmake_deps/out/<canonical-key>/<keyDir>/`. A native sub-package with its own `SetGit` source keeps `ctx.RecipeDir()` in the container tree (or linked container tree) and points `ctx.SourceDir()` at `.vmake_deps/src/<repo>/<module>__<segment>/src`, or at the link path when that member itself is linked. Link packages build the linked worktree directly: lock/project-pin versions, tags and constraints are ignored while linked. Linking removes any existing materialized `src` and `state.json` for that target while keeping `out/` and sibling sources; `pkg unlink` restores lock-based resolution on the next build.
 
-For local packages without SetGit, `ctx.SourceDir()` equals `ctx.RecipeDir()`. Once OnBuild exposes paths for a package, the session retains those paths through installation. Path getters are bound after the package's source preparation; do not rely on `SourceDir()`/`BuildDir()` before the build phase (they may still be empty in `OnPackage`/`OnConfig` and are populated for `OnBuild`).
+For local packages without SetGit, `ctx.SourceDir()` equals `ctx.RecipeDir()`. Once OnBuild exposes paths for a package, the session retains those paths through installation. `OnPackage` and `OnConfig` do not expose `SourceDir()`/`BuildDir()`; those getters are bound for `OnBuild`/`OnInstall`/`OnClean` after the package's source preparation.
 
 Inspection commands (`vmake inspect` without `--no-targets`, `vmake query`, `query targets`, `check-symbols`) declare targets by running `OnBuild`, which therefore must stay pure — declare actions instead of writing files or running commands. `vmake inspect --no-targets` skips `OnBuild` declaration entirely. The declaration step does not materialize sources, but native remote resolution during `Require` may materialize a tree. Needed packages whose layout is ready carry their computed `BuildDir()` during `inspect`; a local `SetGit` package or remote package whose expected tree is absent, and a remote package whose version/commit cannot be resolved (no lock/pin/native decision, or an empty commit), omit `buildDir` and `buildKey` even when `sourcePresent` is true; a native member with its own repository also requires its nested source tree to exist and expose a commit, unless it is linked directly (`pkg link`), where the link commit supplies the key; otherwise both fields are omitted. Use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` (and `SetBuildFunc` for real commands) instead of direct file I/O in `OnBuild`.
 
@@ -49,7 +49,7 @@ Inspection commands (`vmake inspect` without `--no-targets`, `vmake query`, `que
 | `ctx.Run(...)` / `ctx.RunIn(dir, ...)` | `ctx.BuildDir()` by default | `RunIn` selects the directory explicitly |
 | `ctx.Configure(...)` | configures `ctx.SourceDir()` out-of-source into `ctx.BuildDir()` | install prefix from `ctx.InstallDir()`; empty for local packages |
 | `ctx.CMakeConfigure` / `ctx.CMakeBuild` / `ctx.CMakeInstall` | `ctx.BuildDir()` (configure with `--preset` uses `ctx.SourceDir()`) | `ctx.CMakeBuildDir()`/`ctx.CMakeInstallDir()` are passed as `-B`/`--build`/`--install`/`--prefix` arguments; see CMake Directories |
-| `SetPrebuilt(path)` source | existing file at `path` (absolute or `RecipeDir()`-relative) | output published at `BuildDir()/<TargetFilename>` (copy on Windows hosts or with post-link steps, otherwise a symlink) |
+| `SetPrebuilt(path)` source | existing file at `path` (absolute or relative to the package build source root: `RecipeDir()` for local/native, `SourceDir()` for registry) | output published at `BuildDir()/<TargetFilename>` (copy on Windows hosts or with post-link steps, otherwise a symlink) |
 | Install / publish | remote `ctx.InstallDir()`; local `--prefix` (default `./install/`) | `ctx.InstallDir()` is empty for local packages |
 
 Within `SetBuildFunc`, built-in helpers (`ctx.CMakeConfigure`, `ctx.CMakeBuild`, `ctx.CMakeInstall`) automatically use the correct directories. If you need to read or patch source files manually, use `ctx.SourceDir()` to locate the downloaded source tree.
@@ -61,7 +61,7 @@ All three use `CMakeBuildDir()`; configure reads `SourceDir()` and install write
 `CMakeInstallDir()`. Use the getters when referring to generated files, installed
 headers, or `SetPrebuilt` artifacts.
 
-`SetCMakeBuildDir(dir)` and `SetCMakeInstallDir(dir)` return `*Package`. Relative
+`SetCMakeBuildDir(dir)` and `SetCMakeInstallDir(dir)` return `*BuildContext`. Relative
 paths resolve against `BuildDir()`; absolute paths remain absolute. These settings
 do not change `PkgDirs` or the once-per-session execution of void targets.
 If a remote wrapper chooses a custom CMake install directory, it must publish its
@@ -89,17 +89,17 @@ before the first build after migration.
 
 ## Target Source Paths
 
-Relative `AddFiles` paths are `SourceDir()`-relative (the checkout root for `SetGit`, so use `"tasks.c"` not `"src/tasks.c"`); absolute paths are used as-is. Relative `AddPublicIncludes` propagated to dependents resolves from `SourceDir()` through `PkgInfo.ResolvePath`; absolute paths are preserved.
+Relative `AddFiles`/`AddIncludes` paths resolve against the package's **build source root**: `RecipeDir()` for local and native packages, and the materialized or linked checkout (`SourceDir()`) for registry packages. For a local or native `SetGit` package the checkout is `ctx.SourceDir()`, which differs from `RecipeDir()`; pass an absolute `filepath.Join(ctx.SourceDir(), ...)` path for files in that checkout. Absolute paths are used as-is. Relative `AddPublicIncludes` propagated to dependents resolves from the same build source root through `PkgInfo.ResolvePath`; absolute paths are preserved.
 
 ## Path Resolution for Packages Using SetGit
 
-`ctx.SourceDir()` is always the tree that gets compiled: the materialized checkout root for `SetGit` packages (`.vmake_deps/src/<canonical-key>/src`) and the package directory for in-place packages. `ctx.RecipeDir()` is where `build.go` lives. There is no `src/` nesting and no `SrcDir()` method.
+`ctx.SourceDir()` is the upstream source tree: the materialized checkout for `SetGit` packages (`.vmake_deps/src/<canonical-key>/src`) and the package directory for in-place packages. It is the tree to read or patch, not always the target-path root (see [Target Source Paths](#target-source-paths)). `ctx.RecipeDir()` is where `build.go` lives. There is no `src/` nesting and no `SrcDir()` method.
 
-- **`AddFiles`** relative paths resolve from `SourceDir()`. Use `"tasks.c"`, NOT `"src/tasks.c"`; the checkout root is already the source root. Absolute paths are used as-is.
-- **`AddIncludes`** paths resolve from `SourceDir()`. Use `"include"` to reach downloaded headers.
-- **`AddPublicIncludes`** relative paths propagate to dependents resolved from `SourceDir()` through `PkgInfo.ResolvePath`; absolute paths are preserved. Use `"include"` to reach headers from the checkout root. The target itself gets `AddPublicIncludes` paths as raw `-I` entries, resolved relative to CWD (which the scheduler sets to `SourceDir()` before compilation).
-- **Relative parent paths** (`"../include"`) in `AddPublicIncludes` resolve to the parent of `SourceDir()` (`filepath.Join(SourceDir, "../include")`), i.e. outside the package; prefer paths inside the tree.
-- **Absolute paths** in `AddFiles` (and in `AddPublicIncludes` when propagated to dependents) are used as-is; they do not get `SourceDir()` prepended. Prefer relative paths for portability.
+- **`AddFiles`** relative paths resolve from the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry). For a local or native `SetGit` checkout, use an absolute `filepath.Join(ctx.SourceDir(), ...)` path; do not add a `src/` prefix. Absolute paths are used as-is.
+- **`AddIncludes`** paths follow the same root. For a local or native `SetGit` checkout, prefer absolute paths under `ctx.SourceDir()`.
+- **`AddPublicIncludes`** relative paths propagate to dependents resolved from the same build source root through `PkgInfo.ResolvePath`; absolute paths are preserved. The target's own `-I` entries are relative to the compile working directory, which is that same root (not a separate `SourceDir()` CWD).
+- **Relative parent paths** (`"../include"`) in `AddPublicIncludes` resolve to the parent of the build source root, i.e. outside the package; prefer paths inside the tree.
+- **Absolute paths** in `AddFiles` (and in `AddPublicIncludes` when propagated to dependents) are used as-is; they do not get the build source root prepended. Prefer absolute `ctx.SourceDir()` paths for local/native `SetGit` checkouts.
 
 ```go
 // Correct pattern for a local package wrapping a SetGit download:
@@ -108,14 +108,15 @@ p.OnPackage(func(p *api.Package) {
     p.AddVersion("11.3.0", "V11.3.0")
 })
 p.OnBuild(func(ctx *api.BuildContext) {
+    src := ctx.SourceDir()
     ctx.Target("freertos").SetKind(api.TargetStatic).
         AddFiles(
-            "tasks.c",                          // SourceDir()-relative
-            "portable/GCC/ARM_CM4F/port.c",
+            filepath.Join(src, "tasks.c"),
+            filepath.Join(src, "portable/GCC/ARM_CM4F/port.c"),
         ).
         AddPublicIncludes(
-            "include",                          // SourceDir()-relative (self + propagation)
-            "portable/GCC/ARM_CM4F",
+            filepath.Join(src, "include"),
+            filepath.Join(src, "portable/GCC/ARM_CM4F"),
         )
 })
 ```

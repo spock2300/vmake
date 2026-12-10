@@ -32,7 +32,8 @@ func Main(p *api.Package) {
                 if err := os.MkdirAll(filepath.Dir(genHeader), 0755); err != nil {
                     return err
                 }
-                return ctx.Run(ctx.TargetOutput("//tools:codegen"), genHeader)
+                ctx.Run(ctx.TargetOutput("//tools:codegen"), genHeader)
+                return nil
             })
         gen.UseTargetOutput("//tools:codegen")
 

@@ -13,7 +13,7 @@ flags are checked, and `api.*` symbols are checked.
 
 Behavior coverage is cluster-based, not sentence-by-sentence. The task briefs
 and matching rubrics live in [prompts/](prompts/); one task can cover several sections.
-A rubric pass shows the solver could **explain** the topic, not that it performed the operation. Execution tasks are `compiler`, `multi` and [libwave integration](README.md#libwave-integration). The [libwave rehearsal](RESULTS.md#2026-12-10--internal-m2-rehearsal-integrate-libwave-one-session-unscored) checked all four outcomes together: author a CMake integration, run the upstream test, install an SDK and explain a repeat build. External-adopter M2 is separate.
+A rubric pass shows the solver could **explain** the topic, not that it performed the operation. Execution tasks are `compiler`, `configs`, `multi` and [libwave integration](README.md#libwave-integration). The [libwave rehearsal](RESULTS.md#2026-12-10--internal-m2-rehearsal-integrate-libwave-one-session-unscored) checked all four outcomes together: author a CMake integration, run the upstream test, install an SDK and explain a repeat build. External-adopter M2 is separate.
 
 A separate **detail audit** checks the Markdown against code/CLI rather than
 behavior: `factcheck-skill`, `factcheck-api`, `factcheck-refs`, and
@@ -28,7 +28,7 @@ audit; the factcheck tasks keep it repeatable.
 | 0. Before You Run vmake | compiler, public, buildkey, dryrun | behavior |
 | Lifecycle & Dependency-Graph Model | onrequire, options, install, clean | partial |
 | Minimal `build.go` | TestSkillGoBlocksParse, TestSkillMethodReferences, TestSkillAPISymbols | static |
-| Quick Commands | TestSkillCLIExamples, TestSkillRemovedCLIFlags, TestSkillCLISnapshot, inspect-report | behavior |
+| Quick Commands | TestSkillCLIExamples, TestSkillRemovedCLIFlags, TestSkillCLISnapshot, inspect-report, configs | behavior |
 | Directory Layout | buildkey | behavior |
 | Core Invariants | buildscope, compiler, onrequire, public, dryrun | behavior |
 | Task Routing (References & Examples) | TestSkillCrossReferences; all behavior tasks | static + behavior |
@@ -45,7 +45,7 @@ audit; the factcheck tasks keep it repeatable.
 | dirs.md | buildkey; path accessors partial | partial |
 | gotchas.md | onrequire, public, dryrun; patching and `[]string` gaps | partial |
 | inspect.md | inspect-report | behavior |
-| options-and-flags.md | options, mode, buildkey | behavior |
+| options-and-flags.md | options, mode, configs, buildkey | behavior |
 | platforms.md | platform | behavior |
 | toolchains.md | compiler, install-manifest, platform | behavior |
 
@@ -66,8 +66,6 @@ audit; the factcheck tasks keep it repeatable.
 
 These are not covered behaviorally yet:
 
-- Multiple tracked configurations (`configs/*.json`, `config copy/use/check`, `-c`, `.vmake/project.json`, `.vmake/local.json`) and
-  per-configuration build keys.
 - Multi-module workspace roots, local package dependency graphs, and `vmake.json` `exports`/`dev_roots`.
 - `AddPatches`/`SetPatches` source patching, including the `[]string` spread
   gotcha.

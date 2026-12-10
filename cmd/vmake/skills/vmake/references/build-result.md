@@ -14,20 +14,21 @@ the installation manifest (`install/manifest.json`). `clean`, `distclean`, and
 |-------|---------|
 | `schemaVersion`, `buildId`, `root` | Report schema (2), unique invocation ID, absolute project root |
 | `command` | `build` for a build, `rebuild` for `vmake rebuild`, `test` for `vmake test` (the test report lives in `build/vmake-test.json`) |
-| `status` | `running`, `succeeded`, `failed`, or `cancelled`; for test, `succeeded` when every executed test passed or when no runnable test target exists (none declared, or none is a default binary test target) |
+| `status` | `running`, `succeeded`, `failed`, or `cancelled`; for test, `succeeded` after a successful preflight (when applicable) and build if all default binary test targets passed or none exist |
 | `started`, `finished`, `durationMs` | UTC timestamps and wall-clock duration; `durationMs` is 0 while running |
 | `error` | Concise one-line failure summary (about 300 characters at most); empty on success |
-| `diagnostics` | Always an array. Empty on success; failure entries are parsed errors. Each has `severity`, `code`, `message`, and optional `file`, `line`, `column`, `package`, `target`. Codes: `VMAKE_E_COMPILE`, `VMAKE_E_LINK`, `VMAKE_E_BUILD`, `VMAKE_E_SCRIPT`, `VMAKE_E_TEST` |
+| `diagnostics` | Always an array. Empty on success; failure entries are parsed errors. Each has `severity`, `code`, `message`, and optional `file`, `line`, `column`, `package`, `target`, `unit`. Codes: `VMAKE_E_COMPILE`, `VMAKE_E_LINK`, `VMAKE_E_BUILD`, `VMAKE_E_SCRIPT`, `VMAKE_E_TEST` |
 | `summary` | Per-invocation counts (see below); present on success, on a failure whose scheduler produced a partial result, and for a test failure after the build phase. Omitted whenever `complete`/`partial` did not run: before the scheduler produced results, or when a later step after a successful build (installation, report finalization) fails |
 | `configFile`, `configSha256` | Active configuration path relative to project root (for example `configs/default.json`) and SHA-256 of the exact configuration bytes used |
-| `global`, `packages` | Effective global values and per-package values for the packages that participated |
-| `toolchain` | Effective main build toolchain |
-| `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), whether `-g` was emitted, and whether `NDEBUG` was left undefined |
+| `global`, `packages` | Effective global and per-package values for a single-unit build; omitted on multi-unit builds, where each `units[]` entry carries its own `global`/`packages` |
+| `toolchain` | Effective main build toolchain; omitted on multi-unit builds (per unit) |
+| `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), whether `-g` was emitted, and whether `NDEBUG` was left undefined; omitted on multi-unit builds (per unit) |
+| `units` | Present only for multi-unit builds: topologically ordered `{name, install, roots?, dependsOn?, toolchain, optimization, debugInfo, assertions, global?, packages?, targets}` entries. `dependsOn` is omitted when empty |
 | `vmakeVersion`, `vmakeCommit` | Version and abbreviated VCS commit embedded in the running vmake binary (`dev`/`unknown` when unavailable); captured when the report begins and preserved by finish/partial writes |
 | `compileDatabase` | Absolute path to the compilation database, or empty |
-| `targets` | Executed default targets: `package`, `target`, `kind`, `outputs` (including declared post-link outputs and declared `TargetVoid` `Outputs`), `status`, `durationMs`, optional `size` (`text`/`data`/`bss`/`total` from `AddPostLinkSize`). On failure the failing/partial target is omitted; with `--keep-going`, later independent targets that completed may still be listed. A failure outside target execution (for example a package-level `OnBuild` CMake configure failure) has no target attribution: `diagnostics[].target` stays empty and `targets[]` may stay empty. A failure after the build phase (for example installing) returns before the report is completed, so the file can have no `summary` and empty `targets`/`packages` even though targets were built |
-| `tests` | Always an array. For `vmake test`, one entry per test target that passed validation and started; targets not reached (for example after an interruption) are omitted: `name`, `package`, `target`, `passed`, `elapsedMs`, `exitCode`, optional `signal` (set when a signal terminated the process), `output`, and on interruption `notRun`/`skipReason` (for example `skipReason: "interrupted"`) |
-| `artifacts` | Files installed by this invocation only: `package`, `target`, `buildPath`, `installPath`, `size`, `sha256` |
+| `targets` | Executed default targets: `package`, `target`, `kind`, `outputs` (including declared post-link outputs and declared `TargetVoid` `Outputs`), `status`, `durationMs`, optional `size` (`text`/`data`/`bss`/`total` from `AddPostLinkSize`), and `unit` on multi-unit builds. On failure the failing/partial target is omitted; with `--keep-going`, later independent targets that completed may still be listed. A failure outside target execution (for example a package-level `OnBuild` CMake configure failure) has no target attribution: `diagnostics[].target` stays empty and `targets[]` may stay empty. A failure after the build phase (for example installing) returns before the report is completed, so the file can have no `summary` and empty `targets`/`packages` even though targets were built |
+| `tests` | Always an array. For `vmake test`, one entry per test target that passed validation and started; targets not reached (for example after an interruption) are omitted: `name`, `package`, `target`, `passed`, `elapsedMs`, `exitCode`, optional `signal` (set when a signal terminated the process), `output`, `unit` on multi-unit builds, and on interruption `notRun`/`skipReason` (for example `skipReason: "interrupted"`) |
+| `artifacts` | Files installed by this invocation only: `package`, `target`, `buildPath`, `installPath`, `size`, `sha256`, and `unit` on multi-unit builds |
 
 A target's `status` is `built` when it compiled or linked something in this
 invocation or executed a `void` action. A plain void target runs once per invocation.
@@ -120,8 +121,7 @@ test targets, then runs every target that is `IsTest()`, `IsDefault()`, and
 report from an earlier `vmake build` is left byte-for-byte intact for every test
 outcome.
 
-- `status` is `succeeded` when every executed test passed; a host project with
-  no runnable test target also succeeds.
+- Single-unit preflight requires a host-runnable root (or project platform if there are no roots). Multi-unit builds skip project preflight. In both cases each default binary test target must be host-runnable; if the build succeeds with none, the test count is zero and `status` is `succeeded`.
 - Each `tests[]` entry carries `exitCode` (0 on success, the process exit code
   on failure, -1 when a signal terminated it, 1 when unavailable), `signal`
   (omitted unless a signal terminated the process; platform wording such as
@@ -140,10 +140,10 @@ outcome.
   non-zero exit; the report keeps `summary` test counts because the build phase
   completed. A test-stage failure with no build diagnostic (failed test or
   preflight refusal) also records one `VMAKE_E_TEST` error diagnostic.
-- Before building, preflight checks the effective root platform. If it
+- In a single-unit project, before building, preflight checks the effective root platform. If it
   cannot execute tests (`target_os` is `none`, differs from the host, or
   `target_triple` is non-empty), the run exits 1 with the
-  `cannot run tests for project target ... use 'vmake build --tests'` message,
+  `cannot run tests for project target ... use 'vmake build --tests'` message;
   writes a failed test report, and does not compile anything or create the
   compilation database. `vmake build --tests` is still a build: zero test
   targets are not an error there and test counts stay 0.

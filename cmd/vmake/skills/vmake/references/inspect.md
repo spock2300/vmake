@@ -15,7 +15,9 @@ strings without merged globals or action signatures. Project-wide
 `AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalLdFlags`/`AddGlobalLinks`
 declarations from needed packages and auto-exported global-option macros are
 reported once at the top level in `globalCFlags`/`globalCxxFlags`/
-`globalLdFlags`/`globalLinks`/`globalDefines`. Inspect also warns about needed
+`globalLdFlags`/`globalLinks`/`globalDefines`; on a multi-unit configuration
+they are instead reported per unit (`units[].globalCFlags` etc.) and the
+top-level copies are omitted. Inspect also warns about needed
 packages whose source tree is not on disk; the missing-source check itself does
 not fetch or materialize it, but native remote resolution may materialize a
 tree. `DeclareTargets` does not populate `ctx.GlobalCFlags()`/`ctx.GlobalCxxFlags()`
@@ -116,19 +118,19 @@ Failure (no `data`, exit 1):
 |-------|---------|
 | `root` | Absolute project root (the directory containing `.vmake/`) |
 | `configFile`, `configSha256` | Active config file path relative to project root (e.g. `configs/default.json`) and SHA-256; hash of empty content when absent |
-| `toolchain` | Effective project toolchain name |
-| `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), `-g` emission, and whether `assert()` stays enabled |
-| `toolchainInfo` | `{name, targetOs?, targetTriple?, installPath?, cc?, cxx?, ar?, ld?}` |
-| `global` | Effective global option values, including the mode axes and `toolchain` |
-| `globalOptionDefs` | Object keyed by option name; each value is `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global` |
-| `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | Global `AddGlobal*` declarations from needed packages in package/declaration order; duplicates preserved; omitted when empty |
-| `globalDefines` | Auto-exported global-option macros as `NAME=value`, sorted, without `-D`; omitted when empty |
-| `overrides` | Typed `--set` values keyed `[package:]option`; omitted when unused |
-| `roots` | Active configuration `"root"`/`"roots"` when set, else `vmake.json` `"roots"` (or `"dev_roots"` when local and `roots` is omitted, or `"//"` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
+| `toolchain` | Effective project toolchain name; on multi-unit configurations the top-level value is empty and the real value is per unit in `units[]` |
+| `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), `-g` emission, and whether `assert()` stays enabled; on multi-unit configurations the top-level values are empty/false and the real values are per unit |
+| `toolchainInfo` | `{name, targetOs?, targetTriple?, installPath?, cc?, cxx?, ar?, ld?}`; omitted on multi-unit configurations (per unit) |
+| `global` | Effective global option values, including the mode axes and `toolchain`; on multi-unit configurations global values are per unit and the top-level field is omitted |
+| `globalOptionDefs` | Object keyed by option name; each value is `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global`. On multi-unit configurations the definitions are per unit (`units[].globalOptionDefs`) and the top-level field is omitted |
+| `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | Global `AddGlobal*` declarations from needed packages in package/declaration order; duplicates preserved; omitted when empty. On multi-unit configurations these arrays are per unit |
+| `globalDefines` | Auto-exported global-option macros as `NAME=value`, sorted, without `-D`; omitted when empty. On multi-unit configurations this array is per unit |
+| `overrides` | Typed `--set` values keyed `[package:]option`; omitted when unused. On multi-unit configurations keys are `[@unit:][package:]option` (the `@unit:` prefix is present only when the flag carried one) and values are JSON `null`, because the ephemeral override is not folded back into the typed single-unit config |
+| `roots` | Omitted on multi-unit configurations (per unit); active configuration `"root"`/`"roots"` when set, else `vmake.json` `"roots"` (or `"dev_roots"` when local and `roots` is omitted, or `"//"` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
 | `containers` | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` |
-| `packages` | Resolved package entries, sorted by name (each carries `container` identifying its owning container) |
-| `graph` | Package dependency edges `{from, to}`, sorted (merges `OnRequire` and cross-package target `AddDeps`/`UseRequires` edges; `--no-targets` reports `OnRequire` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
-| `units` | Present only on multi-unit configs: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, packages, graph}` entries (each target may carry `unitDeps`) |
+| `packages` | Resolved package entries, sorted by name (each carries `container` identifying its owning container); on multi-unit configurations packages are per unit and the top-level field is omitted |
+| `graph` | On multi-unit configurations the top-level value is `null` and each unit carries its own graph. Package dependency edges `{from, to}`, sorted (merges `OnRequire` and cross-package target `AddDeps`/`UseRequires` edges; `--no-targets` reports `OnRequire` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
+| `units` | Present only on multi-unit configs: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, globalOptionDefs?, globalCFlags?, globalCxxFlags?, globalLdFlags?, globalLinks?, globalDefines?, packages, graph}` entries (`dependsOn` omitted when empty; each target may carry `unitDeps`) |
 | `compileDatabase` | `<root>/build/compile_commands.json` (expected path, even before a build) |
 | `compileDatabasePresent` | Whether that file currently exists (presence only) |
 | `buildReport` | `<root>/build/vmake-build.json` (expected path, even before a build) |
@@ -160,8 +162,12 @@ define.
 Each `packages` entry has `name`, `kind` (`local`/`native`/`registry`; a `local`
 package is spelled `git` under `vmake deps status --json`),
 `needed`, optional `host` (true for `SetHostPackage(true)` host packages), `sourcePresent`, `deps`, optional remote
-`repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir`,
-`packageDir` (`RecipeDir()`: directory containing `build.go` for local/native packages, `.vmake_deps/src/<repo>/<pkg>/src` for registry packages, or the link path for a linked registry package), `srcDir` (the materialized or linked source tree `ctx.SourceDir()`),
+`repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir` (the
+inspected source root: the layout checkout for materialized registry/native
+packages, the link path for linked packages, and the package/wrapper directory
+only when the expected tree is missing), `packageDir` (the layout package root: `RecipeDir()` for local/native
+packages, the materialized or linked checkout for registry packages), `srcDir`
+(the materialized or linked source tree `ctx.SourceDir()`),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
 `0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), `optionDefs`
 (object keyed by option name with `{type, default?, description?,
@@ -187,15 +193,17 @@ Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `publicCFlags`/`publicCxxFlags`/`publicLdFlags`/`links`/`publicLinks`/
 `linkerScript`/`keepGlobalSymbols`/`deps`/`inputs`/`outputs`/`namedOutputs`/
 `meta`/`actionInputs`/`postLinkOutputs`,
-`output` (artifact name; empty for `void`), `installDir`, `noInstall`,
-`installs`, `installPath`, and `installPaths` (predicted install paths for
-opted-in `TargetVoid` targets). `UseTargetOutput` edges appear in
+`output` (artifact name; absent for `void` and when empty), `installDir`,
+`noInstall`, `installs`, `installPath`, and `installPaths` (predicted install
+paths for opted-in `TargetVoid` targets); every optional target field uses
+`omitempty`, so an empty string, false boolean, or empty list is absent rather
+than emitted as an empty value. `UseTargetOutput` edges appear in
 `inputs` as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens.
 
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
 declared by `OnBuild`; every target of that package carries the
 same entries, because the API does not associate extra install items with a
-target. `source` is as declared (usually relative to `SourceDir()`) and `dest`
+target. `source` is as declared (usually relative to the package build source root; use an absolute `ctx.SourceDir()` path for a local/native `SetGit` checkout) and `dest`
 is relative to the install prefix. `OnInstall` does not run during inspection,
 so entries declared there are absent.
 

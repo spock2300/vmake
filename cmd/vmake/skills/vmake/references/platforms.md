@@ -23,11 +23,13 @@ for resolution order and [dirs.md](dirs.md) for storage paths.
 
 ## Windows
 
-- A local package that uses `SetGit` needs a real symbolic link from its `src`
-  directory to the managed checkout. A build script may also request a symbolic
-  link explicitly. If Windows reports that the current account lacks the
-  privilege to create that link, vmake includes Developer Mode in the error
-  guidance. A symlink warning from `vmake doctor` alone allows setup to proceed.
+- A local package that uses `SetGit` materializes its checkout under
+  `.vmake_deps/src/local/<...>/src` and exposes it as `ctx.SourceDir()`; vmake
+  does not create a `src` symbolic link in the package directory. A build
+  script may request a symbolic link explicitly. If Windows reports that the
+  current account lacks the privilege to create that link, vmake includes
+  Developer Mode in the error guidance. A symlink warning from `vmake doctor`
+  alone allows setup to proceed.
 - vmake locates the full Git for Windows userland and prepends it to its own
   process `PATH`. MinGit does not include that userland.
 - Git for Windows supplies neither a C compiler nor make. Use MinGW-w64 for

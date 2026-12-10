@@ -11,6 +11,7 @@ myproject/
 ├── lib/
 │   ├── build.go        # Static library + unit test ("//lib")
 │   ├── include/utils.h
+│   ├── src/common.c
 │   ├── src/utils.c
 │   └── tests/utils_test.c
 └── app/
@@ -106,7 +107,7 @@ vmake deps check                           # Audits cycles, internal/, and heade
 
 - **Lazy loading from roots**: Only packages listed in `vmake.json` `"roots"` (or active config `"root"`/`"roots"`) and reachable via `AddRequires` are loaded. Unreferenced directories with `build.go` are ignored.
 - **Canonical IDs**: Local packages are `"//"` or `"//<rel/path>"`. Same-package target deps use bare names (`"utils"`); cross-package deps use `"//lib:utils"` or `"//lib:*"`.
-- **Target defaults & tests**: `ctx.Target(name)` defaults to `api.TargetBinary` and `IsDefault() == true`. `SetTest(true)` skips normal builds and installation; combining `SetTest(true)` with `SetDefault(false)` excludes a test from `vmake test` and `--tests`. If no runnable test exists, `vmake test` exits 0.
+- **Target defaults & tests**: `ctx.Target(name)` defaults to `api.TargetBinary` and `IsDefault() == true`. `SetTest(true)` skips normal builds and installation; combining `SetTest(true)` with `SetDefault(false)` excludes a test from `vmake test` and `--tests`. In a single-unit build, `vmake test` fails preflight if no effective root is host-runnable. Multi-unit builds skip that preflight and check the platform of each default binary test target before running it. If preflight and build succeed and there are no such targets, `vmake test` exits 0 (`Tests succeeded: no test targets`), even for all-cross multi-unit builds. Use `vmake build --tests` to build tests without executing them.
 - **`AddPublicIncludes` implies `AddIncludes`** and propagates transitively along `AddDeps`.
 
 ## See Also
