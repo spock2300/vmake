@@ -22,11 +22,13 @@ import (
 )
 
 type buildConfig struct {
-	Axes         api.BuildAxes
-	TcName       string
-	Tc           *toolchain.Toolchain
-	Platform     api.Platform
-	GlobalValues map[string]any
+	toolDemand           build.ToolDemand
+	defaultCompilerLimit build.ToolDemand
+	Axes                 api.BuildAxes
+	TcName               string
+	Tc                   *toolchain.Toolchain
+	Platform             api.Platform
+	GlobalValues         map[string]any
 }
 
 // axesKey is the build-key material for the resolved mode axes.

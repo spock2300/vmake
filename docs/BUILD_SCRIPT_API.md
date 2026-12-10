@@ -346,11 +346,14 @@ func (ctx *ConfigContext) AddGlobalLinks(links ...any)    // 添加全局链接�
 func (ctx *ConfigContext) AddGlobalDefines(defines ...any) // 同时向全局 C 和 C++ 标志追加 -D<define>
 func (ctx *ConfigContext) SetDefaultVisibilityHidden() *ConfigContext  // 仅本包加 -fvisibility=hidden（C++ 另加 -fvisibility-inlines-hidden）
 func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext  // 声明芯片画像（通常写在芯片包 OnConfig）
+func (ctx *ConfigContext) SetCompilerIndependent(v bool) *ConfigContext
 func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext               // 声明为宿主工具包（与 SetChipProfile 互斥；固定宿主平台/宿主工具链，隔离目标全局标志、CONFIG_*、目标构建轴与 GlobalOption）
 
 // 依赖 Linker Script
 func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext
 ```
+
+仅在 `OnConfig` 中使用 `ctx.SetCompilerIndependent(true)` 声明**整个包**不使用 C/C++ 工具链，例如仅通过 `UseTargetOutput` 读取上游 ELF 的固件装配包。它不改变目标平台、构建轴或宿主隔离规则。工具链定义必须存在，但 `inspect`（含 `--no-targets`）、`build` 和 `clean` 不查找编译器，使用同一包目录。已声明的包只能定义无编译源、无工具链后链接步骤的 `TargetVoid`；请求 `CC`、`Toolchain`、`Env`、Make/CMake 等工具链 API 是配方错误。也不能绕过上下文直接调用 `toolchain.GetManager` 选择工具链。非编译器步骤可以使用外部程序，须将实际解析到的签名器、脚本及其他文件列入 `AddInputs`。增量装配按文件内容判断，重写相同的 ELF 或改变编译器搜索路径不会使装配失效；时间戳控制变量 `SOURCE_DATE_EPOCH`、`ZERO_AR_DATE` 和 `VMAKE_ENV_EXTRA` 显式指定的环境变量仍参与判断。VMake 不分析任意子进程；若回调直接运行编译器或让 CMake 代为编译，**不要声明**。未声明的包沿用原规则。
 
 `SetDefaultVisibilityHidden()` 在 `OnConfig` 或选项 `OnApply` 中启用本包所有目标的默认符号隐藏，重复调用幂等；无关联包时报告 `BuildScriptError`。本地、远程、Registry 和 Native 包采用相同语义，依赖包保留自身的导出规则，不会被注入 `-fvisibility=default`。多个自有包需要隐藏时，分别在各自的 `OnConfig` 中声明。显式 `AddGlobalCFlags`／`AddGlobalCxxFlags` 仍影响所有包，包括显式传入的 hidden 标志。 When 宏或标志仅面向特定库的下游目标时，优先在目标上使用 `AddPublicDefines`／`AddPublicCFlags`／`AddPublicCxxFlags`／`AddPublicLdFlags`／`AddPublicLinks`，避免修改全局标志导致全工程 `BuildDir` 旋转。
 

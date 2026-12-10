@@ -101,6 +101,10 @@ func environmentSignature(overrides map[string]string) (string, error) {
 }
 
 func actionEnvironment(overrides map[string]string) map[string]string {
+	return filteredActionEnvironment(overrides, envsig.Allowed)
+}
+
+func filteredActionEnvironment(overrides map[string]string, allowed func(string) bool) map[string]string {
 	env := make(map[string]string)
 	keyOf := func(key string) string {
 		if runtime.GOOS == "windows" {
@@ -114,7 +118,7 @@ func actionEnvironment(overrides map[string]string) map[string]string {
 	// VMAKE_ENV_EXTRA is an additive escape hatch for unusual toolchains.
 	for _, item := range os.Environ() {
 		key, value, ok := strings.Cut(item, "=")
-		if ok && envsig.Allowed(keyOf(key)) {
+		if ok && allowed(keyOf(key)) {
 			env[keyOf(key)] = value
 		}
 	}

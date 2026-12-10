@@ -29,6 +29,10 @@ func Allowed(key string) bool {
 	return Extra(key)
 }
 
+func AssemblyAllowed(key string) bool {
+	return strings.EqualFold(key, "SOURCE_DATE_EPOCH") || strings.EqualFold(key, "ZERO_AR_DATE") || Extra(key)
+}
+
 // Extra reports whether key was added through VMAKE_ENV_EXTRA.
 func Extra(key string) bool {
 	for _, extra := range strings.Split(os.Getenv("VMAKE_ENV_EXTRA"), ",") {

@@ -13,16 +13,28 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func allNeededAreHostPackages(ctx *RuntimeContext, needed NeededSet) bool {
-	if ctx == nil || ctx.DepGraph == nil || len(needed) == 0 {
-		return false
+func packageToolDemand(ctx *RuntimeContext, name string) build.ToolDemand {
+	return build.PackageToolDemand(isHostPackage(ctx, name), isCompilerIndependent(ctx, name))
+}
+
+func unitToolDemand(ctx *RuntimeContext, needed NeededSet, ec *config.EffectiveConfig, defaultTC string) (binding, graphLimit build.ToolDemand) {
+	if len(needed) == 0 {
+		return build.CompilerTools, build.CompilerTools
 	}
+	allPackages, defaultToolchainPackages := build.NoCompilerTools, build.NoCompilerTools
+	var hasIndependent bool
 	for name := range needed {
-		if !isHostPackage(ctx, name) {
-			return false
+		demand := packageToolDemand(ctx, name)
+		hasIndependent = hasIndependent || demand == build.NoCompilerTools
+		allPackages = allPackages.Including(demand)
+		if ec.PackageToolchainWithDefault(name, defaultTC) == defaultTC {
+			defaultToolchainPackages = defaultToolchainPackages.Including(demand)
 		}
 	}
-	return true
+	if hasIndependent {
+		return defaultToolchainPackages, defaultToolchainPackages
+	}
+	return allPackages, build.CompilerTools
 }
 
 func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
@@ -34,7 +46,7 @@ func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access t
 	if tcName == "" {
 		tcName = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
 	}
-	demand := build.PackageToolDemand(allNeededAreHostPackages(ctx, needed), nil)
+	demand, graphLimit := unitToolDemand(ctx, needed, ec, tcName)
 	tc, err := access.bind(tcName, demand)
 	if err != nil {
 		if access == installedTools {
@@ -42,7 +54,9 @@ func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access t
 		}
 		return nil, err
 	}
-	return makeBuildConfig(ec, tc, tcName), nil
+	cfg := makeBuildConfig(ec, tc, tcName)
+	cfg.toolDemand, cfg.defaultCompilerLimit = demand, graphLimit
+	return cfg, nil
 }
 
 func makeBuildConfig(ec *config.EffectiveConfig, tc *toolchain.Toolchain, tcName string) *buildConfig {

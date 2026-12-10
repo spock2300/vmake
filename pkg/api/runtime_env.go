@@ -29,6 +29,7 @@ type runtimeEnv struct {
 	globalLinks             []string
 	defaultVisibilityHidden bool
 	hostPackage             bool
+	compilerIndependent     bool
 	buildRuntime            *buildruntime.Budget
 	buildContext            context.Context
 	executedHelperStages    int
@@ -90,7 +91,19 @@ func (r *runtimeEnv) visibilityFlags() (cflags, cxxflags []string) {
 	return []string{"-fvisibility=hidden"}, []string{"-fvisibility=hidden", "-fvisibility-inlines-hidden"}
 }
 
+func requireCompilerAccess(pkg, op string, independent bool) {
+	if independent {
+		fatalScript(pkg, op, "compiler-independent package cannot request the C/C++ toolchain")
+	}
+}
+
+func (r *runtimeEnv) toolchainFor(op string) *toolchain.Toolchain {
+	requireCompilerAccess(r.pkgName, op, r.compilerIndependent)
+	return r.tc
+}
+
 func (r *runtimeEnv) validateHostCToolchain(op string) {
+	r.toolchainFor(op)
 	if !r.hostPackage {
 		return
 	}
@@ -117,18 +130,18 @@ func (r *runtimeEnv) ar() string {
 	return r.tc.Tools.AR
 }
 
-func (r *runtimeEnv) prefix() string { return r.tc.Prefix }
+func (r *runtimeEnv) prefix() string { return r.toolchainFor("Prefix").Prefix }
 
 func (r *runtimeEnv) cflags() string {
-	return strings.Join(DefaultBuildFlags(r.tc.Name, r.targetOS()).CFlags, " ")
+	return strings.Join(DefaultBuildFlags(r.toolchainFor("CFlags").Name, r.targetOS()).CFlags, " ")
 }
 
 func (r *runtimeEnv) cxxflags() string {
-	return strings.Join(DefaultBuildFlags(r.tc.Name, r.targetOS()).CxxFlags, " ")
+	return strings.Join(DefaultBuildFlags(r.toolchainFor("CXXFlags").Name, r.targetOS()).CxxFlags, " ")
 }
 
 func (r *runtimeEnv) ldflags() string {
-	return strings.Join(DefaultBuildFlags(r.tc.Name, r.targetOS()).LdFlags, " ")
+	return strings.Join(DefaultBuildFlags(r.toolchainFor("LDFlags").Name, r.targetOS()).LdFlags, " ")
 }
 
 func (r *runtimeEnv) objcopy() string {
@@ -206,6 +219,7 @@ func (r *runtimeEnv) env() map[string]string {
 }
 
 func (r *runtimeEnv) makeTool() string {
+	r.toolchainFor("Make")
 	if r.tc == nil || r.tc.Tools.MAKE == "" {
 		return toolchain.MakeToolOf(r.tc)
 	}
@@ -267,6 +281,7 @@ func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args .
 }
 
 func (r *runtimeEnv) configure(pkg *Package, extraArgs ...string) error {
+	r.toolchainFor("Configure")
 	name, args := configureCommand(r.sourceDir(pkg))
 	args = append(args, "--prefix="+filepath.ToSlash(r.dirs.InstallDir))
 	if r.targetTriple() != "" {
@@ -302,7 +317,10 @@ func (r *runtimeEnv) runEnv(env map[string]string, name string, args ...string) 
 }
 
 func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, args ...string) error {
-	env := r.tc.CommandEnv()
+	env := make(map[string]string)
+	if !r.compilerIndependent {
+		env = r.tc.CommandEnv()
+	}
 	for key, value := range extra {
 		if runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
 			key = "PATH"
@@ -313,6 +331,7 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 		for _, tool := range r.tc.Tools.Entries() {
 			configured := *tool.Value
 			if configured != "" && name == configured {
+				r.toolchainFor("Run " + name)
 				path, err := toolchain.ResolveToolPath(configured, r.tc.InstallPath)
 				if err != nil {
 					return err
@@ -326,6 +345,7 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 }
 
 func (r *runtimeEnv) ensureConfig(srcDir string) bool {
+	r.toolchainFor("EnsureConfig")
 	if r.ensureConfigFn == nil {
 		return false
 	}
@@ -423,6 +443,7 @@ func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
 }
 
 func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
+	r.toolchainFor("CMakeBuild")
 	extra, err := r.executionBudget().CMakeBuildArgs(extraArgs, parallelEnvironment())
 	if err != nil {
 		fatalScript(r.pkgName, "CMakeBuild", "%v", err)
@@ -435,6 +456,7 @@ func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
 }
 
 func (r *runtimeEnv) cmakeInstall(pkg *Package, extraArgs ...string) {
+	r.toolchainFor("CMakeInstall")
 	extra, err := r.executionBudget().CMakeInstallArgs(extraArgs, parallelEnvironment())
 	if err != nil {
 		fatalScript(r.pkgName, "CMakeInstall", "%v", err)

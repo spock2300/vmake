@@ -36,6 +36,7 @@ type ConfigContext struct {
 	chipProfileSet          bool
 	hostPackage             bool
 	hostPackageSet          bool
+	compilerIndependent     *bool
 	providedLinkerScript    string
 	kconfigEntries          []*KConfigEntry
 }
@@ -154,6 +155,14 @@ func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext {
 	}
 	ctx.chipProfile = profile
 	ctx.chipProfileSet = true
+	return ctx
+}
+
+func (ctx *ConfigContext) SetCompilerIndependent(v bool) *ConfigContext {
+	if ctx.compilerIndependent == nil {
+		fatalScript(ctx.PackageName(), "SetCompilerIndependent", "declare compiler independence in OnConfig only")
+	}
+	*ctx.compilerIndependent = v
 	return ctx
 }
 
@@ -325,7 +334,7 @@ func (ctx *DepConfigContext) SourceDir() string {
 }
 
 func (ctx *DepConfigContext) Toolchain() *toolchain.Toolchain {
-	return ctx.env.tc
+	return ctx.env.toolchainFor("Toolchain")
 }
 
 func (ctx *DepConfigContext) TargetOS() string {
@@ -494,7 +503,7 @@ func (ctx *BuildContext) InstallDir() string {
 }
 
 func (ctx *BuildContext) Toolchain() *toolchain.Toolchain {
-	return ctx.env.tc
+	return ctx.env.toolchainFor("Toolchain")
 }
 
 func (ctx *BuildContext) TargetOS() string {
@@ -991,7 +1000,7 @@ func (ctx *InstallContext) InstallDir() string {
 }
 
 func (ctx *InstallContext) Toolchain() *toolchain.Toolchain {
-	return ctx.env.tc
+	return ctx.env.toolchainFor("Toolchain")
 }
 
 func (ctx *InstallContext) TargetOS() string {
@@ -1045,7 +1054,7 @@ func (ctx *CleanContext) BuildDir() string   { return ctx.env.dirs.BuildDir }
 func (ctx *CleanContext) InstallDir() string { return ctx.env.dirs.InstallDir }
 
 func (ctx *CleanContext) Toolchain() *toolchain.Toolchain {
-	return ctx.env.tc
+	return ctx.env.toolchainFor("Toolchain")
 }
 
 func (ctx *CleanContext) TargetOS() string {

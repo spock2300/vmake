@@ -197,6 +197,7 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 	ctx.allOptions = make(map[string]map[string]*api.Option)
 	ctx.allKConfigs = make(map[string][]*api.KConfigEntry)
 	ws.ConfigGlobalFlags = make(map[string]api.BindGlobalFlags)
+	ws.compilerIndependent = make(map[string]bool)
 	ctx.pkgChipProfiles = make(map[string]api.ChipProfile)
 	ctx.pkgHostFlags = make(map[string]bool)
 	ctx.pkgVisibilityHidden = make(map[string]bool)
@@ -224,6 +225,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			}
 			if res.HasChipProfile {
 				ctx.pkgChipProfiles[name] = res.ChipProfile
+			}
+			if res.CompilerIndependent {
+				ws.compilerIndependent[name] = true
 			}
 			if res.HostPackage {
 				ctx.pkgHostFlags[name] = true
@@ -467,6 +471,10 @@ func packageChipProfileFor(ctx *RuntimeContext, pkgName string, _ *resolver.Pack
 		}
 	}
 	return api.ChipProfile{}, false
+}
+
+func isCompilerIndependent(ctx *RuntimeContext, name string) bool {
+	return ctx != nil && ctx.ws != nil && ctx.ws.compilerIndependent[name]
 }
 
 func isHostPackage(ctx *RuntimeContext, pkgName string) bool {

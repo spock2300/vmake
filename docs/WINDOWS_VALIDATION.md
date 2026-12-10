@@ -121,20 +121,36 @@ Windows GCC 编译工作目录以外的源文件时，vmake 将向上跨目录�
 
 Wine 未覆盖宿主 MinGW 工具链的 `01_simple_c` 与 CMake 路径；原生 Windows CI 仍是最终验收，`bench_build.py` 的 Windows 数字也需在真机复测。
 
-## 无宿主 GCC 的跨 unit 装配：尚未通过
+## 无宿主 GCC 的跨 unit 装配：Windows 真机发布门槛
 
-在隔离的 `deepin-wine11-stable` 11.0 环境（Windows x64 版 `vmake.exe`、ARM GNU 15.3.rel1、无宿主 GCC）中，从 `cmd/vmake/testdata/toolchain-demand` 的临时副本运行：
+**引入显式声明前的基线**：在隔离的 `deepin-wine11-stable` 11.0 环境（Windows x64 版 `vmake.exe`、ARM GNU 15.3.rel1、无宿主 GCC）中，从 `cmd/vmake/testdata/toolchain-demand` 的临时副本运行：
 
 ```text
 vmake.exe inspect --unit firmware
 vmake.exe build --unit firmware --install
 ```
 
-`app` 显式用 ARM 工具链，`firmware:bundle` 只用 `UseTargetOutput("@app://app:app")` 读取 ELF。两条命令仍因 `unit "firmware"` 缺少 `gcc` 而失败。仅作为诊断对照，在后一个命令追加 `-s @firmware:toolchain=arm-none-eabi` 后，安装的 `bundle.img` 是 ARM ELF。首次、无修改重复、修改 `app/main.c` 中的标记再构建，装配回调执行次数分别为 **1 / 0 / 1**，最后一次安装内容包含新标记。这不是产品配置建议。
+`app` 显式用 ARM 工具链，`firmware:bundle` 只用 `UseTargetOutput("@app://app:app")` 读取 ELF。旧配方的两条命令均因 `unit "firmware"` 缺少 `gcc` 而失败。仅作为诊断对照，在后一个命令追加 `-s @firmware:toolchain=arm-none-eabi` 后，安装的 `bundle.img` 是 ARM ELF。首次、无修改重复、修改 `app/main.c` 中的标记再构建，装配回调执行次数分别为 **1 / 0 / 1**，最后一次安装内容包含新标记。这不是产品配置建议。
 
-在 `hl-demo-clean` 与 SDK 的隔离副本上，`hlt53-k137` 的 `ai-companion` 和 `ota-minimal` 均在同一宿主 GCC 检查处失败，未生成可验收的直刷或 OTA 交付物。Wine 复现不能代替 Windows 真机验收。
+使用旧配方时，Wine 中的隔离 demo 与 SDK 在 `hlt53-k137` 的 `ai-companion` 和 `ota-minimal` 上均停在该宿主 GCC 检查，未生成交付物。
 
-不能仅按 `TargetVoid` 或是否观察到 `ctx.Env()` 判定可复用：回调可以直接执行 `exec.Command("gcc", ...)`，不触及任何 VMake 工具访问器。实验原型在同路径将 A 替换为 B 后仍安装了 A 的输出，甚至删除编译器也返回成功。`TestIncrementalVoidRequiresCurrentCompiler` 对这一路径、执行期 `CC`/`Env` 及声明期捕获的 `Env` 均要求 A → B → 缺失分别产出 A、产出 B、失败。当前保留普通包的编译器绑定；未更改 action record 或脚本接口。
+不能仅按 `TargetVoid` 或是否观察到 `ctx.Env()` 判定可复用：回调可以直接执行 `exec.Command("gcc", ...)`，不触及任何 VMake 工具访问器。实验原型在同路径将 A 替换为 B 后仍安装了 A 的输出，甚至删除编译器也返回成功。`TestIncrementalVoidRequiresCurrentCompiler` 对这一路径、执行期 `CC`/`Env` 及声明期捕获的 `Env` 均要求 A → B → 缺失分别产出 A、产出 B、失败。未声明的普通包保留原有编译器绑定。只有在 `OnConfig` 显式调用 `SetCompilerIndependent(true)` 的装配或策略包才跳过工具绑定，动作仍使用原有的增量记录。
+
+同一隔离 Wine 环境使用新声明重跑 `cmd/vmake/testdata/toolchain-demand`：未给 `firmware` 传工具链覆盖，`inspect` 成功，三次 `build -i` 安装的 `bundle.img` 均为 ARM ELF；回调执行 **1 / 0 / 1** 次，最后一次含改后的上游标记。
+
+在隐藏宿主 GCC 的 Linux 隔离副本中，对这两个真实产品执行 `inspect` 和 `build --unit firmware -i`，均未覆盖消费端工具链。装配目标三次状态都是 `built / up-to-date / built`；两次未改输入的 HEX 哈希一致，改上游 ELF 后哈希变化，OTA 产品也安装了 bootloader 和 OTA 包。另在外部签名配置中，同路径替换签名器内容会重包；删去签名器后，即使已有成功记录，构建仍明确报告缺少该签名器。
+
+**待真机验证**：先在工作台和 CI 部署支持该方法的 VMake，再发布使用它的 SDK tag。在仅具备 ARM 工具链及产品所需非编译器工具的 Windows 机器上，无宿主 GCC、不传工具链覆盖，从 demo 根目录分别运行（PowerShell）：
+
+```powershell
+foreach ($sku in 'ai-companion', 'ota-minimal') {
+    $cfg = "products/puya/py32f539/hl/hlt53-k137/$sku"
+    vmake inspect -c $cfg --unit firmware
+    vmake build -c $cfg --unit firmware -i
+}
+```
+
+每个配置核对 `install/bin` 的 HEX、分区 BIN 与烧录清单；OTA 还须有 bootloader 和升级包。逐配置验证冷构建、原样重跑和上游 ELF 字节变化时，装配执行 **1 / 0 / 1** 次，构建报告的产物哈希与实际安装文件一致。Windows 交叉编译、Linux 回归和 Wine 均不计入该发布门槛。
 
 ## Header path case-folding (pending)
 

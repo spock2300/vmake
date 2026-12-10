@@ -34,16 +34,29 @@ func ResolveToolPath(tool string, installPath string) (string, error) {
 	return item.Path, item.Err
 }
 
+type toolCheck int
+
+const (
+	checkDefinition toolCheck = iota
+	checkExecutables
+	inspectExecutables
+)
+
+func ValidateToolchainDefinition(tc *Toolchain) error {
+	_, errs := inspectToolPaths(tc, checkDefinition)
+	return errors.Join(errs...)
+}
+
 func InspectToolPaths(tc *Toolchain) ([]ToolPath, []error) {
-	return inspectToolPaths(tc, true)
+	return inspectToolPaths(tc, inspectExecutables)
 }
 
 func ValidateToolchain(tc *Toolchain) []error {
-	_, errs := inspectToolPaths(tc, false)
+	_, errs := inspectToolPaths(tc, checkExecutables)
 	return errs
 }
 
-func inspectToolPaths(tc *Toolchain, diagnostics bool) ([]ToolPath, []error) {
+func inspectToolPaths(tc *Toolchain, check toolCheck) ([]ToolPath, []error) {
 	if tc == nil {
 		return nil, []error{errors.New("toolchain is nil")}
 	}
@@ -53,16 +66,19 @@ func inspectToolPaths(tc *Toolchain, diagnostics bool) ([]ToolPath, []error) {
 		var item ToolPath
 		switch {
 		case *entry.Value != "":
+			if check == checkDefinition {
+				continue
+			}
 			item = lookupTool(*entry.Value, tc.InstallPath)
 			if item.Err != nil {
 				errs = append(errs, fmt.Errorf("%s %q: %w", strings.ToLower(entry.Name), item.Program, item.Err))
 			}
 		case entry.Required:
 			errs = append(errs, errors.New(strings.ToLower(entry.Name)+" is not configured"))
-		case diagnostics && entry.Name == "MAKE":
+		case check == inspectExecutables && entry.Name == "MAKE":
 			item = lookupTool(tc.MakeTool(), "")
 		}
-		if diagnostics {
+		if check == inspectExecutables {
 			item.Name = entry.Name
 			paths = append(paths, item)
 		}

@@ -32,8 +32,9 @@ type LoadedWorkspace struct {
 	ChipProfiles        map[string]api.ChipProfile
 	StaticGlobalOptions map[string]*api.Option
 
-	staticCollected bool
-	kconfigSeeded   map[string]bool
+	compilerIndependent map[string]bool
+	staticCollected     bool
+	kconfigSeeded       map[string]bool
 }
 
 type EvaluateOptions struct {

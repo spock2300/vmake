@@ -19,6 +19,7 @@ type PackageSpec struct {
 	Toolchain               *toolchain.Toolchain
 	Platform                api.Platform
 	Host                    bool
+	CompilerIndependent     bool
 	DefaultVisibilityHidden bool
 	LinkerScript            string
 }
@@ -108,20 +109,21 @@ type BuildEnv struct {
 }
 
 type BuildJob struct {
-	Env          *BuildEnv
-	Graph        *BuildGraph
-	Toolchain    *toolchain.Toolchain
-	Platform     api.Platform
-	Axes         api.BuildAxes
-	IncludeTests bool
-	Explain      bool
+	Env              *BuildEnv
+	Graph            *BuildGraph
+	Toolchain        *toolchain.Toolchain
+	DefaultToolLimit ToolDemand
+	Platform         api.Platform
+	Axes             api.BuildAxes
+	IncludeTests     bool
+	Explain          bool
 }
 
 type buildProfileKey struct {
 	Toolchain toolchain.Toolchain
 	Platform  api.Platform
 	Host      bool
-	VoidOnly  bool
+	Demand    ToolDemand
 }
 
 func (j *BuildJob) Run() (*Scheduler, error) {
@@ -148,32 +150,44 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	for _, node := range j.Graph.Nodes {
 		demand, ok := demands[node.PkgName]
 		if !ok {
-			demand = PackageToolDemand(specs[node.PkgName].Host, nil)
+			spec := specs[node.PkgName]
+			demand = PackageToolDemand(spec.Host, spec.CompilerIndependent)
 		}
 		demands[node.PkgName] = demand.withTarget(node.Target)
 	}
-	baseDemand := HostCompilerOptional
-	if len(demands) == 0 {
-		baseDemand = CompilerTools
-	}
-	for name, demand := range demands {
-		if demand == CompilerTools {
-			baseDemand = CompilerTools
+	baseDemand := j.DefaultToolLimit
+	if len(demands) > 0 {
+		graphDemand := NoCompilerTools
+		for _, demand := range demands {
+			graphDemand = graphDemand.Including(demand)
 		}
-		spec := specs[name]
-		if spec.Layout == nil || !spec.Layout.Ready {
-			return nil, fmt.Errorf("package %s has no ready build layout", name)
-		}
+		baseDemand = graphDemand.limitedTo(j.DefaultToolLimit)
 	}
-
-	defaultTools, err := baseDemand.Resolve(session, j.Toolchain, defaultPlatform)
+	profiles := make(map[buildProfileKey]*toolProfile)
+	profileFor := func(tc *toolchain.Toolchain, platform api.Platform, host bool, demand ToolDemand) (*toolProfile, error) {
+		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: host, Demand: demand}
+		if prof := profiles[key]; prof != nil {
+			return prof, nil
+		}
+		tools, err := demand.Resolve(session, tc, platform)
+		if err != nil {
+			return nil, err
+		}
+		axes, flags := j.Axes, env.GlobalFlags
+		if host {
+			axes, flags = api.BindHostBuildAxes(), env.HostGlobalFlags
+		}
+		if demand == NoCompilerTools {
+			tc = nil
+		}
+		prof := newToolProfile(session.ctx, tc, platform, axes, flags, tools)
+		profiles[key] = prof
+		return prof, nil
+	}
+	baseProfile, err := profileFor(j.Toolchain, defaultPlatform, false, baseDemand)
 	if err != nil {
 		return nil, err
 	}
-
-	baseProfile := newToolProfile(session.ctx, j.Toolchain, defaultPlatform, j.Axes, env.GlobalFlags, defaultTools)
-	baseKey := buildProfileKey{Toolchain: *j.Toolchain, Platform: defaultPlatform, VoidOnly: baseDemand == HostCompilerOptional}
-	profiles := map[buildProfileKey]*toolProfile{baseKey: baseProfile}
 	pkgProfiles := make(map[string]*toolProfile, len(demands))
 
 	names := make([]string, 0, len(demands))
@@ -184,32 +198,21 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 
 	for _, name := range names {
 		spec := specs[name]
+		if spec.Layout == nil || !spec.Layout.Ready {
+			return nil, fmt.Errorf("package %s has no ready build layout", name)
+		}
 		tc := spec.Toolchain
 		if tc == nil {
 			tc = j.Toolchain
 		}
-		isHost := spec.Host
-		demand := demands[name]
 		platform := spec.Platform
 		platform.OS = platform.OSOrHost()
 		spec.Platform = platform
 		specs[name] = spec
 
-		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: demand == HostCompilerOptional}
-		prof := profiles[key]
-		if prof == nil {
-			tools, err := demand.Resolve(session, tc, platform)
-			if err != nil {
-				return nil, err
-			}
-			axes := j.Axes
-			flags := env.GlobalFlags
-			if isHost {
-				axes = api.BindHostBuildAxes()
-				flags = env.HostGlobalFlags
-			}
-			prof = newToolProfile(session.ctx, tc, platform, axes, flags, tools)
-			profiles[key] = prof
+		prof, err := profileFor(tc, platform, spec.Host, demands[name])
+		if err != nil {
+			return nil, err
 		}
 		pkgProfiles[name] = prof
 	}
@@ -227,7 +230,7 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		graph:          j.Graph,
 		defaultProfile: baseProfile,
 		pkgProfiles:    pkgProfiles,
-		packages:       normalizePackageSpecs(j.Graph, specs, baseProfile.platform),
+		packages:       specs,
 		ccWriter:       NewCompileCommandsWriter(),
 		pkgGenerated:   make(map[string]bool),
 		rootDir:        env.RootDir,

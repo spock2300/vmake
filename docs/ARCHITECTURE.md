@@ -28,7 +28,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
     ├── restoreKConfigs — 恢复 KConfig 配置
     ├── executeOnBuild — 执行 OnBuild 回调 → 生成 Target
     ├── NewBuildGraph — 构建依赖图 → 拓扑排序
-    ├── BuildJob.Run — 单 Scheduler 按 (toolchain, platform, host, voidOnly) 缓存 toolProfile
+    ├── BuildJob.Run — 单 Scheduler 按 (toolchain, platform, host, tool demand) 缓存 toolProfile
     │   └── newScheduler → scheduler.BuildAll()
     │       └── ForEachDefault:
     │           ├── resolveTarget（解析 include/define/flag/dep/genrule）
@@ -209,7 +209,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 `RunBuild` 包含多个子步骤：
 
 1. **prepareBuild / resolveNeeded** — 用已解析的包级配置（以及本包声明为全局选项的配置值）重新执行 OnRequire（`Resolver.FilterDeps` 替换节点.Deps）→ `UpdateOrder` → 从入口根 BFS 遍历收集 `needed`：优先使用当前配置文件的 `Root`/`Roots`，否则使用 `vmake.json` 的 `roots`（若无 `vmake.json` 且存在根 `build.go`，则默认 `["//"]`）；构建包仅从可达入口懒加载，不再隐式扫描未引用目录
-2. **prepareBuild / resolveActiveChip + resolveBuildConfig** — 从 needed 中的芯片包（本地或远程）选择 `ChipProfile`，得到首选工具链和平台默认值；显式 `--toolchain`/`global.toolchain` 仍优先。随后解析构建轴（optimization/debug_info/assertions）和工具链；inspect 走严格校验与 tools 解析，build 保持现有路径
+2. **prepareBuild / resolveActiveChip + resolveBuildConfig** — 从 needed 中的芯片包（本地或远程）选择 `ChipProfile`，得到首选工具链和平台默认值；显式 `--toolchain`/`global.toolchain` 仍优先。随后解析构建轴（optimization/debug_info/assertions）和工具链。`OnConfig` 收集的 `SetCompilerIndependent(true)` 只改变包的工具需求，不改变其平台；构建、检查与清理都在首次确定布局前采用该声明，验证定义但不解析编译器可执行文件。普通回调仍使用现有编译器绑定
 3. **prepareConfig / newSourceStage** — 收集包选项，使用 prelude 的 needed/effective flags/hash，并解析各包 SourceDir（BuildDir/InstallDir 随后在 prepareAllPackages 的 `setPackageLayout` 中按构建键生成）
 4. **prepareAllPackages** — 物化外部模块容器与 `SetGit` 独立上游源码工作树（`--locked` 模式下先通过 `verifyLockBeforePrepare` 校验锁文件）
 5. **applyPatchesToNeeded** — 在各容器/源码唯一的工作树上就地应用补丁（已应用则跳过；同一 commit 已锁定时，补丁集变化先 `checkout --force --detach` + `clean -fdx` 恢复）
@@ -269,7 +269,7 @@ BuildJob
 └── IncludeTests bool
 ```
 
-`BuildJob.Run()` 构造单个 `Scheduler`，按 `(toolchain, platform, host, voidOnly)` 缓存 `toolProfile`，在所有包之间共享一份 `pkgGenerated`、`fileHashCache`、`pathCanonCache`、`headerAuditor` 与 `CompileCommandsWriter`（构建结束一次性写入 `compile_commands.json`）。`CheckExistingBuildBoundaries` 直接消费 `map[string]PackageSpec`。持有 `Session` 的 target 首次成功结束时，`Scheduler.Build` 向共享 `Session` 写入一个 `targetOutcome`（`TargetResult` + `ArtifactPlacement`）；`BuildResult.Targets`/`TargetPlacements` 按完整 target 名读取该记录，只包含成功 target，因此多 profile 与多 unit 构建不需要再单独合并 placement。
+`BuildJob.Run()` 构造单个 `Scheduler`，按 `(toolchain, platform, host, tool demand)` 缓存 `toolProfile`，在所有包之间共享一份 `pkgGenerated`、`fileHashCache`、`pathCanonCache`、`headerAuditor` 与 `CompileCommandsWriter`（构建结束一次性写入 `compile_commands.json`）。`CheckExistingBuildBoundaries` 直接消费 `map[string]PackageSpec`。持有 `Session` 的 target 首次成功结束时，`Scheduler.Build` 向共享 `Session` 写入一个 `targetOutcome`（`TargetResult` + `ArtifactPlacement`）；`BuildResult.Targets`/`TargetPlacements` 按完整 target 名读取该记录，只包含成功 target，因此多 profile 与多 unit 构建不需要再单独合并 placement。
 
 源码：`pkg/build/scheduler.go`（及 `scheduler_*.go`）, `pkg/build/graph.go`, `pkg/build/job.go`, `pkg/build/layout.go`, `pkg/build/signature.go`, `pkg/build/session.go`
 

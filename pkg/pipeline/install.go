@@ -180,11 +180,12 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		Values:         values,
 		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.globalOptions, unit.GlobalValues),
 		Runtime: api.BindRuntimeConfig{
-			Dirs:        pkgDirs,
-			SrcCodeDir:  buildCtx.SourceDir(),
-			Platform:    api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
-			HostPackage: isHostPackage(ctx, name),
-			Context:     ctx.Context,
+			Dirs:                pkgDirs,
+			SrcCodeDir:          buildCtx.SourceDir(),
+			Platform:            api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
+			HostPackage:         isHostPackage(ctx, name),
+			CompilerIndependent: isCompilerIndependent(ctx, name),
+			Context:             ctx.Context,
 		},
 	})
 	if err != nil {

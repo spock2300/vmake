@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"sync"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -31,6 +32,7 @@ type BindRuntimeConfig struct {
 	GlobalFlags             [4][]string
 	DefaultVisibilityHidden bool
 	HostPackage             bool
+	CompilerIndependent     bool
 	EnsureConfig            func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 	Budget                  *buildruntime.Budget
 	Context                 context.Context
@@ -47,6 +49,7 @@ func applyRuntimeConfig(env *runtimeEnv, cfg BindRuntimeConfig) {
 	env.globalLinks = cfg.GlobalFlags[3]
 	env.defaultVisibilityHidden = cfg.DefaultVisibilityHidden
 	env.hostPackage = cfg.HostPackage
+	env.compilerIndependent = cfg.CompilerIndependent
 	env.ensureConfigFn = cfg.EnsureConfig
 	if cfg.Budget != nil && cfg.Budget.Jobs >= 1 {
 		snapshot := *cfg.Budget
@@ -160,6 +163,7 @@ type BindConfigResult struct {
 	ChipProfile             ChipProfile
 	HasChipProfile          bool
 	HostPackage             bool
+	CompilerIndependent     bool
 	DefaultVisibilityHidden bool
 	ProvidedLinkerScript    string
 }
@@ -178,6 +182,27 @@ func resolvePhaseWorkDir(workDir string, dirs PkgDirs) string {
 	return dirs.SourceDir
 }
 
+func BindScriptToolAccess(pkgName string) (func(string), ConfigFunc) {
+	var mu sync.Mutex
+	var independent bool
+	var firstUse string
+	return func(op string) {
+			mu.Lock()
+			defer mu.Unlock()
+			requireCompilerAccess(pkgName, op, independent)
+			if firstUse == "" {
+				firstUse = op
+			}
+		}, func(ctx *ConfigContext) {
+			mu.Lock()
+			defer mu.Unlock()
+			independent = *ctx.compilerIndependent
+			if firstUse != "" {
+				requireCompilerAccess(pkgName, firstUse, independent)
+			}
+		}
+}
+
 func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult, err error) {
 	if pkg == nil {
 		return BindConfigResult{}, nil
@@ -191,6 +216,8 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	defer recoverScriptError(name, &err)
 
 	cfgCtx := NewConfigContextWithPackage(name, pkg)
+	cfgCtx.compilerIndependent = &res.CompilerIndependent
+	defer func() { cfgCtx.compilerIndependent = nil }()
 	bindConfigGlobalFlags(cfgCtx, &res.Flags)
 
 	pkg.hostExecConfigFuncs(recipeDir, func(fn ConfigFunc) {
@@ -304,15 +331,16 @@ func BindEvalRequires(pkg *Package, cfgVals map[string]any, options map[string]*
 }
 
 type BindConfigureDepsInput struct {
-	Package        *Package
-	Name           string
-	RecipeDir      string
-	SourceDir      string
-	Options        map[string]*Option
-	Values         map[string]any
-	Lookup         func(pkg, name string) (any, *Option, error)
-	OptionExists   func(depPkg, option string) (bool, error)
-	OptionExplicit func(depPkg, option string) (bool, error)
+	CompilerIndependent bool
+	Package             *Package
+	Name                string
+	RecipeDir           string
+	SourceDir           string
+	Options             map[string]*Option
+	Values              map[string]any
+	Lookup              func(pkg, name string) (any, *Option, error)
+	OptionExists        func(depPkg, option string) (bool, error)
+	OptionExplicit      func(depPkg, option string) (bool, error)
 }
 
 func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, err error) {
@@ -335,6 +363,7 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 
 	depCtx := NewDepConfigContext(name, srcDir, in.Values, in.Options)
 	depCtx.setPackage(in.Package)
+	depCtx.env.compilerIndependent = in.CompilerIndependent
 	if in.Lookup != nil {
 		depCtx.setConfigLookup(in.Lookup)
 	}
@@ -448,6 +477,16 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 
 	targets := make(map[string]*Target, len(buildCtx.GetTargets()))
 	for targetName, target := range buildCtx.GetTargets() {
+		if in.Runtime.CompilerIndependent {
+			switch {
+			case target.Kind() != TargetVoid:
+				fatalScript(name, "OnBuild", "compiler-independent target %q must be void, got %s", targetName, target.Kind())
+			case len(target.Files()) != 0:
+				fatalScript(name, "OnBuild", "compiler-independent target %q cannot compile source files", targetName)
+			case len(target.PostLinkSteps()) != 0:
+				fatalScript(name, "OnBuild", "compiler-independent target %q cannot request post-link tool %q", targetName, target.PostLinkSteps()[0].Tool)
+			}
+		}
 		targets[targetName] = SnapshotTarget(target)
 	}
 	res = BindBuildResult{

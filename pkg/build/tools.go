@@ -40,13 +40,25 @@ type ToolDemand uint8
 const (
 	CompilerTools ToolDemand = iota
 	HostCompilerOptional
+	NoCompilerTools
 )
 
-func PackageToolDemand(host bool, targets map[string]*api.Target) ToolDemand {
-	if !host {
+func PackageToolDemand(host, independent bool) ToolDemand {
+	switch {
+	case independent:
+		return NoCompilerTools
+	case host:
+		return HostCompilerOptional
+	default:
 		return CompilerTools
 	}
-	d := HostCompilerOptional
+}
+
+func (d ToolDemand) Including(other ToolDemand) ToolDemand { return min(d, other) }
+
+func (d ToolDemand) limitedTo(limit ToolDemand) ToolDemand { return max(d, limit) }
+
+func (d ToolDemand) WithTargets(targets map[string]*api.Target) ToolDemand {
 	for _, target := range targets {
 		d = d.withTarget(target)
 	}
@@ -54,14 +66,20 @@ func PackageToolDemand(host bool, targets map[string]*api.Target) ToolDemand {
 }
 
 func (d ToolDemand) withTarget(target *api.Target) ToolDemand {
-	if target != nil && target.Kind() != api.TargetVoid {
+	if d == HostCompilerOptional && target != nil && target.Kind() != api.TargetVoid {
 		return CompilerTools
 	}
 	return d
 }
 
 func (d ToolDemand) Resolve(s *Session, tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
-	if d == HostCompilerOptional {
+	switch d {
+	case NoCompilerTools:
+		return &ResolvedTools{
+			targetOS: platform.OSOrHost(),
+			identity: fmt.Sprintf("no-compiler:%s/%s:%q:%q:%q", runtime.GOOS, runtime.GOARCH, tc.Name, platform.OSOrHost(), platform.Triple),
+		}, nil
+	case HostCompilerOptional:
 		return VoidHostTools(), nil
 	}
 	return s.ResolveTools(tc, platform)

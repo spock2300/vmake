@@ -2,16 +2,19 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spock2300/vmake/internal/storage"
+	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -24,11 +27,8 @@ func demandFile(t *testing.T, path string) []byte {
 	return data
 }
 
-func TestAssemblyConsumesUpstreamImage(t *testing.T) {
-	project, state := canonicalTempDir(t), t.TempDir()
-	if err := os.CopyFS(project, os.DirFS("testdata/toolchain-demand")); err != nil {
-		t.Fatal(err)
-	}
+func registerImageCompiler(t *testing.T, project string) string {
+	t.Helper()
 	producer := toolchain.GetBuiltinHost()
 	producer.Name = "test-producer-" + storage.OwnerKey(project)[:12]
 	for _, tool := range producer.Tools.Entries() {
@@ -43,7 +43,19 @@ func TestAssemblyConsumesUpstreamImage(t *testing.T) {
 	if err := toolchain.GetManager().RegisterToolchain(producer.Name, producer); err != nil {
 		t.Fatal(err)
 	}
-	selection := []string{"--unit", "firmware", "-s", "@app:toolchain=" + producer.Name}
+	return producer.Name
+}
+
+func TestAssemblyConsumesUpstreamImage(t *testing.T) {
+	project, state := canonicalTempDir(t), t.TempDir()
+	if err := os.CopyFS(project, os.DirFS("testdata/toolchain-demand")); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(project, "configs", "default.json")
+	writeProjectFile(t, configPath, strings.Replace(string(demandFile(t, configPath)), "arm-none-eabi", registerImageCompiler(t, project), 1))
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	selection := []string{"--unit", "firmware"}
 	run := func(args ...string) string {
 		t.Helper()
 		stdout, stderr, code := runCLI(t, project, state, nil, append(args, selection...)...)
@@ -71,6 +83,20 @@ func TestAssemblyConsumesUpstreamImage(t *testing.T) {
 	if !filepath.IsAbs(out) {
 		t.Fatalf("inspect did not report an absolute assembly directory: %q", out)
 	}
+	inspectDir := func(args ...string) string {
+		t.Helper()
+		doc := decodeInspectEnvelope(t, run(append([]string{"inspect", "--no-targets"}, args...)...))
+		for _, u := range doc.Data.Units {
+			if u.Name == "firmware" {
+				return inspectPackageNamed(t, &inspectData{Packages: u.Packages}, "//firmware").BuildDir
+			}
+		}
+		t.Fatal("firmware unit not inspected")
+		return ""
+	}
+	if dir := inspectDir(); dir != filepath.Dir(out) {
+		t.Fatalf("inspect --no-targets buildDir = %s, bundle = %s", dir, out)
+	}
 	runs := filepath.Join(project, "firmware", "runs")
 	if _, err := os.Stat(runs); !os.IsNotExist(err) {
 		t.Fatalf("assembly ran during inspect: %v", err)
@@ -78,9 +104,14 @@ func TestAssemblyConsumesUpstreamImage(t *testing.T) {
 	check := func(marker string, count int) {
 		t.Helper()
 		run("build", "--install")
-		got := demandFile(t, filepath.Join(project, "install", "bundle.img"))
+		installed := filepath.Join(project, "install", "bundle.img")
+		got := demandFile(t, installed)
+		report := loadBuildReport(t, project)
+		if a := report.Artifacts; len(a) != 1 || a[0].Unit != "firmware" || a[0].Package != "//firmware" || a[0].BuildPath != out || a[0].InstallPath != installed || a[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256(got)) {
+			t.Fatalf("artifacts do not describe installed bundle: %+v", a)
+		}
 		var image []byte
-		for _, target := range loadBuildReport(t, project).Targets {
+		for _, target := range report.Targets {
 			if target.Unit == "app" && target.Package == "//app" && target.Target == "app" && len(target.Outputs) == 1 {
 				image = demandFile(t, target.Outputs[0])
 			}
@@ -94,16 +125,100 @@ func TestAssemblyConsumesUpstreamImage(t *testing.T) {
 	}
 	check("assembly-input-A", 1)
 	check("assembly-input-A", 1)
+	ccName := toolchain.GetBuiltinHost().Tools.CC
+	for _, marker := range []string{"A", "B"} {
+		writeCompilerProbe(t, bin, ccName, marker)
+		check("assembly-input-A", 1)
+	}
+	cc, err := exec.LookPath(ccName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cc); err != nil {
+		t.Fatal(err)
+	}
+	check("assembly-input-A", 1)
 	source := filepath.Join(project, "app", "main.c")
 	writeProjectFile(t, source, strings.Replace(string(demandFile(t, source)), "assembly-input-A", "assembly-input-B", 1))
 	check("assembly-input-B", 2)
 
+	mf, err := pipeline.LoadInstallManifest(filepath.Join(project, "install", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(mf.Packages, func(p pipeline.InstallManifestEntry) bool {
+		return p.Name == "//firmware" && slices.Equal(p.Units, []string{"firmware"})
+	}) {
+		t.Fatalf("manifest missing installed firmware: %+v", mf.Packages)
+	}
+	other := []string{"-s", "@firmware:optimization=s"}
+	otherOut := filepath.Join(inspectDir(other...), "bundle.img")
+	if otherOut == out {
+		t.Fatal("optimization did not affect assembly layout")
+	}
+	run(append([]string{"build"}, other...)...)
+	run("clean")
+	if _, err := os.Stat(filepath.Dir(out)); !os.IsNotExist(err) {
+		t.Fatalf("clean left assembly directory: %v", err)
+	}
+	demandFile(t, otherOut)
+	stdout, stderr, code := runCLI(t, project, state, nil, "build", "--unit", "firmware", "-s", "@firmware:toolchain=no-such-fw-toolchain")
+	if code == 0 || !strings.Contains(stdout+stderr, "no-such-fw-toolchain") {
+		t.Fatalf("unknown consumer toolchain: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runCLI(t, project, state, nil, "build", "--unit", "firmware", "-i", "-s", "@app:toolchain=host")
+	if code == 0 || !strings.Contains(stdout+stderr, `unit "app"`) || !strings.Contains(stdout+stderr, ccName) {
+		t.Fatalf("missing producer compiler: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
+func TestIndependentPackageWithCompilerBoundSibling(t *testing.T) {
+	project, state := canonicalTempDir(t), t.TempDir()
+	producer := registerImageCompiler(t, project)
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json": `{"roots":["//","//image"]}`,
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("policy").SetKind(api.TargetVoid) })
+}`,
+		"image/build.go": fmt.Sprintf(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.ToolchainOption().SetDefault(%q) })
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("image").SetKind(api.TargetBinary).AddFiles("main.c") })
+}`, producer),
+		"image/main.c": "int main(void) { return 0; }\n",
+	})
 	t.Setenv("PATH", t.TempDir())
-	for _, args := range [][]string{{"inspect"}, {"build", "--install"}} {
-		stdout, stderr, code := runCLI(t, project, state, nil, append(args, selection...)...)
-		if code == 0 || !strings.Contains(stderr, `unit "firmware"`) || !strings.Contains(stderr, toolchain.GetBuiltinHost().Tools.CC) {
-			t.Fatalf("%v without a consumer compiler: exit %d\n%s\n%s", args, code, stdout, stderr)
+	for _, cmd := range []string{"inspect", "build"} {
+		if stdout, stderr, code := runCLI(t, project, state, nil, cmd); code != 0 {
+			t.Fatalf("%s required the unused default compiler: %s\n%s", cmd, stdout, stderr)
 		}
+	}
+}
+
+func TestUndeclaredHostBuildKeepsDefaultCompilerCheck(t *testing.T) {
+	project := canonicalTempDir(t)
+	tc := toolchain.GetBuiltinHost()
+	tc.Name = "default-" + storage.OwnerKey(project)[:12]
+	tc.Tools.CC = filepath.Join(project, "missing-default-cc")
+	if err := toolchain.GetManager().RegisterToolchain(tc.Name, tc); err != nil {
+		t.Fatal(err)
+	}
+	writeCLIFiles(t, project, map[string]string{
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetHostPackage(true) })
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("tool").SetKind(api.TargetBinary).AddFiles("main.c") })
+}`,
+		"main.c": "int main(void) { return 0; }\n",
+	})
+	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build", "-s", "toolchain="+tc.Name)
+	if code == 0 || !strings.Contains(stdout+stderr, "missing-default-cc") {
+		t.Fatalf("legacy default compiler check: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
 
@@ -142,6 +257,182 @@ func Main(p *api.Package) {
 	stdout, stderr, code = runCLI(t, project, state, nil, "build", "--install")
 	if code == 0 || !strings.Contains(stdout+stderr, toolchain.GetBuiltinHost().Tools.CC) {
 		t.Fatalf("mixed build without compiler: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
+func TestCompilerIndependentUsesImageBytes(t *testing.T) {
+	project, state := canonicalTempDir(t), t.TempDir()
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) {
+		in, out := ctx.BuildPath("upstream.bin"), ctx.BuildPath("bundle.bin")
+		ctx.Target("pack").SetKind(api.TargetVoid).AddInputs(in).AddOutputs(out).SetInstall(true).
+			SetBuildFunc(func(p *api.Package) error {
+				data, err := os.ReadFile(in); if err != nil { return err }; return os.WriteFile(out, data, 0644)
+			})
+	})
+}`)
+	stdout, stderr, code := runCLI(t, project, state, nil, "inspect", "--no-targets")
+	if code != 0 {
+		t.Fatalf("inspect: %s\n%s", stdout, stderr)
+	}
+	dir := inspectPackageNamed(t, decodeInspectEnvelope(t, stdout).Data, "//").BuildDir
+	in := filepath.Join(dir, "upstream.bin")
+	for i, test := range []struct {
+		bytes, status string
+		stamp         int64
+	}{
+		{"A", "built", 1000}, {"A", "up-to-date", 1001}, {"B", "built", 1001},
+	} {
+		if i == 1 {
+			bin := t.TempDir()
+			writeCompilerProbe(t, bin, toolchain.GetBuiltinHost().Tools.CC, "unused")
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+		writeProjectFile(t, in, test.bytes)
+		stamp := time.Unix(test.stamp, 0)
+		if err := os.Chtimes(in, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code := runCLI(t, project, state, nil, "build", "-i")
+		if code != 0 {
+			t.Fatalf("build: %s\n%s", stdout, stderr)
+		}
+		if targets := loadBuildReport(t, project).Targets; len(targets) != 1 || targets[0].Status != test.status || string(demandFile(t, filepath.Join(project, "install", "bundle.bin"))) != test.bytes {
+			t.Fatalf("input %s at %v: targets %+v, want %s and matching bytes", test.bytes, stamp, targets, test.status)
+		}
+	}
+}
+
+func TestCompilerIndependentRecipeErrors(t *testing.T) {
+	for _, tc := range []struct{ name, body, problem string }{
+		{"mixed", `ctx.Target("part").SetKind(api.TargetStatic)`, "part"},
+		{"default-binary", `ctx.Target("binary")`, "binary"},
+		{"post-link", `t.AddPostLinkHex()`, "objcopy"},
+		{"sources", `t.AddFiles("part.c")`, "pack"},
+		{"declaration", `_ = ctx.Env()`, "Env"},
+		{"callback", `t.SetBuildFunc(func(p *api.Package) error { _ = ctx.CC(); return nil })`, "CC"},
+		{"make", `t.SetBuildFunc(func(p *api.Package) error { return ctx.Make() })`, "Make"},
+		{"cmake", `t.SetBuildFunc(func(p *api.Package) error { ctx.CMakeBuild(); return nil })`, "CMakeBuild"},
+		{"missing-signer", `t.SetBuildFunc(func(p *api.Package) error { ctx.Run("no-such-firmware-signer"); return nil })`, "no-such-firmware-signer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project, state := canonicalTempDir(t), t.TempDir()
+			writeProjectFile(t, filepath.Join(project, "build.go"), fmt.Sprintf(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) {
+		t := ctx.Target("pack").SetKind(api.TargetVoid)
+		_ = t
+		%s
+	})
+}`, tc.body))
+			t.Setenv("PATH", t.TempDir())
+			if tc.name == "declaration" {
+				if stdout, stderr, code := runCLI(t, project, state, nil, "inspect", "--no-targets"); code != 0 {
+					t.Fatalf("--no-targets executed OnBuild: %s\n%s", stdout, stderr)
+				}
+			}
+			stdout, stderr, code := runCLI(t, project, state, nil, "build")
+			if code == 0 || !strings.Contains(stderr, tc.problem) || !strings.Contains(stderr, "//") || (tc.name != "missing-signer" && !strings.Contains(stderr, "compiler-independent")) {
+				t.Fatalf("%s: exit %d\n%s\n%s", tc.name, code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestCompilerIndependentChecksDefinition(t *testing.T) {
+	project := canonicalTempDir(t)
+	tc := toolchain.GetBuiltinHost()
+	tc.Name = "invalid-packer-" + storage.OwnerKey(project)[:12]
+	tc.Tools.CC = ""
+	if err := toolchain.GetManager().RegisterToolchain(tc.Name, tc); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+}`)
+	for _, cmd := range []string{"inspect", "build"} {
+		stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, cmd, "-s", "toolchain="+tc.Name)
+		if code == 0 || !strings.Contains(stdout+stderr, tc.Name) || !strings.Contains(strings.ToLower(stdout+stderr), "cc is not configured") {
+			t.Fatalf("%s accepted an invalid definition or reported the wrong cause: %s\n%s", cmd, stdout, stderr)
+		}
+	}
+}
+
+func TestCompilerIndependentToolchainImport(t *testing.T) {
+	project := canonicalTempDir(t)
+	script := `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/toolchain"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(%t) })
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("pack").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			_, err := toolchain.GetManager().SelectToolchain("host"); return err
+		})
+	})
+}`
+	for _, independent := range []bool{false, true} {
+		writeProjectFile(t, filepath.Join(project, "build.go"), fmt.Sprintf(script, independent))
+		stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build")
+		if (code != 0) != independent || independent && (!strings.Contains(stderr, "compiler-independent") || !strings.Contains(stderr, "toolchain.GetManager")) {
+			t.Fatalf("direct tool access (independent=%v): exit %d\n%s\n%s", independent, code, stdout, stderr)
+		}
+	}
+}
+
+func TestCompilerIndependentConfigureDepsToolchain(t *testing.T) {
+	project := canonicalTempDir(t)
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) { _ = ctx.Toolchain() })
+}`)
+	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build")
+	if code == 0 || !strings.Contains(stderr, "compiler-independent") || !strings.Contains(stderr, "Toolchain") {
+		t.Fatalf("OnConfigureDeps: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
+func TestCompilerIndependentRejectsCapturedConfig(t *testing.T) {
+	project := canonicalTempDir(t)
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	var captured *api.ConfigContext
+	p.OnConfig(func(ctx *api.ConfigContext) { captured = ctx })
+	p.OnBuild(func(ctx *api.BuildContext) { captured.SetCompilerIndependent(true) })
+}`)
+	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build")
+	if code == 0 || !strings.Contains(stderr, "SetCompilerIndependent") || !strings.Contains(stderr, "OnConfig") {
+		t.Fatalf("late declaration on captured context: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+}
+
+func TestCompilerIndependentRequiresStaticDeclaration(t *testing.T) {
+	project := canonicalTempDir(t)
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("pure").SetDefault(true).SetOnApply(func(ctx *api.ConfigContext, v any) { ctx.SetCompilerIndependent(true) })
+	})
+}`)
+	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "inspect", "--no-targets")
+	if code == 0 || !strings.Contains(stderr, "SetCompilerIndependent") || !strings.Contains(stderr, "OnConfig") {
+		t.Fatalf("declaration in OnApply: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
 

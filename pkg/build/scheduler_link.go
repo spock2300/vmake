@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/spock2300/vmake/internal/envsig"
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/glob"
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -226,10 +227,16 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		inputs = append(inputs, expandBuildDirToken(buildDir, dep))
 	}
 	inputs = unique(inputs)
+	spec := s.packages[resolved.Node.PkgName]
 	var statInputs []string
-	for _, in := range inputs {
-		if s.isAnyBuildProductPath(pkgInfo.SourceDir, in) {
-			statInputs = append(statInputs, in)
+	envKeys := envsig.Allowed
+	if spec.CompilerIndependent {
+		envKeys = envsig.AssemblyAllowed
+	} else {
+		for _, in := range inputs {
+			if s.isAnyBuildProductPath(pkgInfo.SourceDir, in) {
+				statInputs = append(statInputs, in)
+			}
 		}
 	}
 	var outputs []string
@@ -243,12 +250,12 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
-	env, err := environmentSignature(prof.toolchainEnv())
+	env, err := digestValue(filteredActionEnvironment(prof.toolchainEnv(), envKeys))
 	if err != nil {
 		return false, err
 	}
 	var scriptDigest string
-	if pkg := s.packages[resolved.Node.PkgName].Pkg; pkg != nil {
+	if pkg := spec.Pkg; pkg != nil {
 		scriptDigest = api.BindPackageInfo(pkg).ScriptDigest
 	}
 	actionInputsDigest, err := canonicalActionInputsDigest(target.ActionInputs())
@@ -256,7 +263,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		return false, err
 	}
 	tools := prof.toolIdentity()
-	if !s.packages[resolved.Node.PkgName].Host && target.BuildFunc() != nil {
+	if !spec.Host && !spec.CompilerIndependent && target.BuildFunc() != nil {
 		tools, err = prof.incrementalVoidIdentity()
 		if err != nil {
 			return false, err

@@ -23,19 +23,25 @@ func (access toolchainAccess) bind(name string, demand build.ToolDemand) (*toolc
 		return mgr.SelectToolchain(name)
 	}
 	tc, err := mgr.GetToolchain(name)
-	if err != nil || access != installedTools || demand == build.HostCompilerOptional {
-		return tc, err
+	if err != nil {
+		return nil, err
 	}
-	if err := errors.Join(toolchain.ValidateToolchain(tc)...); err != nil {
+	switch {
+	case demand == build.NoCompilerTools:
+		err = toolchain.ValidateToolchainDefinition(tc)
+	case access == installedTools && demand == build.CompilerTools:
+		err = errors.Join(toolchain.ValidateToolchain(tc)...)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("invalid toolchain %q: %w", name, err)
 	}
 	return tc, nil
 }
 
 func (r *runContext) bindPackageTools(name, tcName string, platform api.Platform) (*toolchain.Toolchain, *build.ResolvedTools, error) {
-	demand := build.PackageToolDemand(isHostPackage(r.ctx, name), nil)
+	demand := packageToolDemand(r.ctx, name)
 	tc := r.cfg.Tc
-	if demand == build.HostCompilerOptional || tcName != r.cfg.TcName {
+	if demand != r.cfg.toolDemand || tcName != r.cfg.TcName {
 		var err error
 		tc, err = buildTools.bind(tcName, demand)
 		if err != nil {
@@ -47,7 +53,7 @@ func (r *runContext) bindPackageTools(name, tcName string, platform api.Platform
 }
 
 func (opts InspectOptions) probeInspectionTools(session *build.Session, tc *toolchain.Toolchain, platform api.Platform, demand build.ToolDemand) (*build.ResolvedTools, error) {
-	if opts.deferHostCompiler {
+	if opts.deferHostCompiler || demand == build.NoCompilerTools {
 		return demand.Resolve(session, tc, platform)
 	}
 	tools, err := session.ResolveTools(tc, platform)
@@ -107,7 +113,7 @@ func (in *Inspection) declareWithHostLayout(name string, dirs *api.PkgDirs, decl
 	if err != nil || bc == nil {
 		return bc, err
 	}
-	demand := build.PackageToolDemand(true, bc.GetTargets())
+	demand := build.HostCompilerOptional.WithTargets(bc.GetTargets())
 	if demand == build.HostCompilerOptional {
 		return bc, nil
 	}

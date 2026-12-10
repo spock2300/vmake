@@ -114,6 +114,14 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 	if err != nil {
 		return nil, err
 	}
+	var layoutsFor NeededSet
+	if opts.FilterDeps {
+		layoutsFor = pre.needed
+	}
+	return inspectPreparedUnit(ctx, pre, opts, session, layoutsFor)
+}
+
+func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOptions, session *build.Session, layoutsFor NeededSet) (*Inspection, error) {
 	globalCFlags := pre.rawGlobalFlags[0]
 	globalCxxFlags := pre.rawGlobalFlags[1]
 	globalLdFlags := pre.rawGlobalFlags[2]
@@ -192,14 +200,14 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 		if plat, pErr := inspectEC.PackagePlatformWithBase(name, pre.cfg.GlobalValues); pErr == nil {
 			packagePlatforms[name] = plat
 		}
-		if opts.FilterDeps && !pre.needed[name] {
+		if layoutsFor != nil && !layoutsFor[name] {
 			delete(pkgDirs, name)
 			continue
 		}
 		tcName := inspectEC.PackageToolchainWithDefault(name, pre.cfg.TcName)
-		isHost := isHostPackage(ctx, name)
+		demand := packageToolDemand(ctx, name)
 		skippable := opts.SkipUnresolvedPackages && tcName != pre.cfg.TcName
-		tc, tools, err := opts.inspectPackageTools(session, name, tcName, packagePlatforms[name], build.PackageToolDemand(isHost, nil))
+		tc, tools, err := opts.inspectPackageTools(session, name, tcName, packagePlatforms[name], demand)
 		if err != nil {
 			if skippable {
 				delete(pkgDirs, name)
@@ -222,7 +230,7 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 			if dirs := pkgDirs[name]; dirs != nil {
 				sourceDir = dirs.SourceDir
 			}
-			if isHost {
+			if demand == build.HostCompilerOptional {
 				hostLayoutInputs[name] = layoutInput{SourceDir: sourceDir, Platform: packagePlatforms[name]}
 			}
 			layout := build.PackageLayout{Dirs: api.PkgDirs{SourceDir: sourceDir}, Platform: packagePlatforms[name], Ready: false}
@@ -265,7 +273,7 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 			if err != nil {
 				return nil, err
 			}
-			if isHost {
+			if demand == build.HostCompilerOptional {
 				hostLayoutInputs[name] = in
 			}
 			pkgDirs[name] = &layout.Dirs
@@ -349,7 +357,7 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 		if err != nil {
 			return nil, err
 		}
-		if isHost {
+		if demand == build.HostCompilerOptional {
 			hostLayoutInputs[name] = in
 		}
 		pkgDirs[name] = &layout.Dirs

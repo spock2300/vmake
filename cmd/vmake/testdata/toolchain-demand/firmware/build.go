@@ -8,9 +8,14 @@ import (
 )
 
 func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//policy") })
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("bundle.img")
-		t := ctx.Target("bundle").SetKind(api.TargetVoid).AddOutputs(out).SetInstall(true)
+		if !filepath.IsAbs(out) {
+			panic("firmware declaration has no build directory: " + out)
+		}
+		t := ctx.Target("bundle").SetKind(api.TargetVoid).UseRequires().AddOutputs(out).SetInstall(true)
 		image := t.UseTargetOutput("@app://app:app")
 		t.SetBuildFunc(func(p *api.Package) error {
 			data, err := os.ReadFile(image)

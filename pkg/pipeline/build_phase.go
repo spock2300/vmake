@@ -128,13 +128,14 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 
 	env := buildEnvironment(rc, src, decl)
 	job := &build.BuildJob{
-		Env:          env,
-		Graph:        graph,
-		Toolchain:    rc.cfg.Tc,
-		Platform:     rc.cfg.Platform,
-		Axes:         rc.cfg.Axes,
-		IncludeTests: rc.opts.IncludeTests,
-		Explain:      rc.opts.Explain,
+		Env:              env,
+		Graph:            graph,
+		Toolchain:        rc.cfg.Tc,
+		DefaultToolLimit: rc.cfg.defaultCompilerLimit,
+		Platform:         rc.cfg.Platform,
+		Axes:             rc.cfg.Axes,
+		IncludeTests:     rc.opts.IncludeTests,
+		Explain:          rc.opts.Explain,
 	}
 
 	vlog.Info("")

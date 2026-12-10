@@ -61,6 +61,7 @@ func buildEnvironment(rc *runContext, src *sourceStage, decl *declareStage) *bui
 			WorkspaceDir:            wsDirs[name],
 			Toolchain:               toolchains[name],
 			Host:                    isHostPackage(rc.ctx, name),
+			CompilerIndependent:     isCompilerIndependent(rc.ctx, name),
 			DefaultVisibilityHidden: packageVisibilityHidden(rc.ctx, name),
 		}
 		if node := rc.ctx.DepGraph.Packages[name]; node != nil {

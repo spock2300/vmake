@@ -346,6 +346,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `KConfig(name) *KConfigEntry` | Create KConfig entry (single slot — a second call is a build error) |
 | `SetProvidedLinkerScript(path) *ConfigContext` | Declare linker script for consumers |
 | `SetChipProfile(profile ChipProfile) *ConfigContext` | Declare the chip profile on this package (usually a chip package's OnConfig) |
+| `SetCompilerIndependent(v bool) *ConfigContext` | `OnConfig` only, default false. Declare that the entire package uses no C/C++ toolchain (e.g. a Void firmware packer). Does not select the host platform. |
 | `SetHostPackage(v bool) *ConfigContext` | Declare this package as a host tool package (mutually exclusive with `SetChipProfile`; binds host platform/toolchain and isolates from target globals, axes, and `GlobalOption`) |
 | `AddGlobalCFlags(flags ...any)` | Add global C flags (`string`, `[]string` such as `ctx.If`/`ctx.Select`; effective in OnConfig and OnApply; only applied for packages that survive FilterDeps) |
 | `AddGlobalCxxFlags(flags ...any)` | Add global C++ flags (same) |

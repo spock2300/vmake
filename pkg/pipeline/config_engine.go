@@ -145,13 +145,14 @@ func collectNodeConfigureDeps(
 		return targetPkg, ctx.allOptions[targetPkg], nil
 	}
 	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
-		Package:   node.Pkg,
-		Name:      name,
-		RecipeDir: srcDir,
-		SourceDir: srcDir,
-		Values:    vals,
-		Options:   opts,
-		Lookup:    newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
+		CompilerIndependent: isCompilerIndependent(ctx, name),
+		Package:             node.Pkg,
+		Name:                name,
+		RecipeDir:           srcDir,
+		SourceDir:           srcDir,
+		Values:              vals,
+		Options:             opts,
+		Lookup:              newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
 		OptionExists: func(depPkg, option string) (bool, error) {
 			targetPkg, targetOpts, err := resolveTarget(depPkg)
 			if err != nil {

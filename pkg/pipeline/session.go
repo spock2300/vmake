@@ -79,7 +79,7 @@ func (s *declareStage) finalizeHostPackageBinding(name string) error {
 	if bound == nil || bound.toolchain == nil {
 		return nil
 	}
-	demand := build.PackageToolDemand(true, s.allTargets[name])
+	demand := build.HostCompilerOptional.WithTargets(s.allTargets[name])
 	if demand == build.HostCompilerOptional {
 		return nil
 	}

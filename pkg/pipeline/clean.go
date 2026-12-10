@@ -455,12 +455,13 @@ func evalPackageCleanHook(ctx *RuntimeContext, name string, node *resolver.Packa
 		Values:         values,
 		GlobalValues:   visibleGlobalValuesFor(ctx, node, pkgOpts, ctx.globalOptions, globalValues),
 		Runtime: api.BindRuntimeConfig{
-			Dirs:        *view.Dirs,
-			SrcCodeDir:  srcDir,
-			Toolchain:   view.Toolchain,
-			Platform:    platform,
-			HostPackage: isHostPackage(ctx, name),
-			Context:     ctx.Context,
+			Dirs:                *view.Dirs,
+			SrcCodeDir:          srcDir,
+			Toolchain:           view.Toolchain,
+			Platform:            platform,
+			HostPackage:         isHostPackage(ctx, name),
+			CompilerIndependent: isCompilerIndependent(ctx, name),
+			Context:             ctx.Context,
 		},
 	})
 }

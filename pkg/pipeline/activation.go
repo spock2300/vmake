@@ -83,6 +83,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 			GlobalFlags:             opts.GlobalFlags,
 			DefaultVisibilityHidden: packageVisibilityHidden(ctx, name),
 			HostPackage:             isHostPackage(ctx, name),
+			CompilerIndependent:     isCompilerIndependent(ctx, name),
 			EnsureConfig:            ensureConfig,
 			Budget:                  opts.Budget,
 			Context:                 ctx.Context,

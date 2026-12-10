@@ -197,12 +197,22 @@ func orderedWorkspacePackages(ctx *RuntimeContext) []string {
 
 func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 	var insp *Inspection
+	var err error
 	if c.inspectUnit != nil {
-		var err error
 		insp, err = c.inspectUnit(u)
-		if err != nil {
-			return nil, err
+	} else {
+		independent := make(NeededSet)
+		for name := range u.Conf.needed {
+			if isCompilerIndependent(u.Ctx, name) {
+				independent[name] = true
+			}
 		}
+		if len(independent) != 0 {
+			insp, err = inspectPreparedUnit(u.Ctx, u.Prelude, InspectOptions{FilterDeps: true}, c.plan.Session, independent)
+		}
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	pkgDirs := packageSourceDirs(u.Ctx)
@@ -256,7 +266,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(u.Ctx, pkgName, node)}
 		}
 		tc := u.Prelude.cfg.Tc
-		if insp != nil {
+		if insp != nil && insp.packageToolchains[pkgName] != nil {
 			tc = insp.packageToolchains[pkgName]
 		}
 

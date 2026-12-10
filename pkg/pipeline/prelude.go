@@ -32,8 +32,7 @@ func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build
 	if err != nil || opts.ConfigOnly {
 		return pre, err
 	}
-	demand := build.PackageToolDemand(allNeededAreHostPackages(ctx, pre.needed), nil)
-	pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, demand)
+	pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, pre.cfg.toolDemand)
 	return pre, err
 }
 

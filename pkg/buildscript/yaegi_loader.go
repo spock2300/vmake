@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"reflect"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -18,10 +19,18 @@ import (
 
 var ErrNoEntryPoint = errors.New("build script has no Main function")
 
-func yaegiExports() interp.Exports {
+func yaegiExports(checkToolAccess func(string)) interp.Exports {
+	tools := toolchain.YaegiSymbols()
+	for _, name := range []string{"GetManager", "GetBuiltinHost", "Install", "ResolveToolPath", "ValidateToolchain"} {
+		fn := tools[name]
+		tools[name] = reflect.MakeFunc(fn.Type(), func(args []reflect.Value) []reflect.Value {
+			checkToolAccess("toolchain." + name)
+			return fn.Call(args)
+		})
+	}
 	return interp.Exports{
 		"github.com/spock2300/vmake/pkg/api/api":             api.YaegiSymbols(),
-		"github.com/spock2300/vmake/pkg/toolchain/toolchain": toolchain.YaegiSymbols(),
+		"github.com/spock2300/vmake/pkg/toolchain/toolchain": tools,
 	}
 }
 
@@ -86,7 +95,8 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 		interpOpts.GoPath = goPath
 		interpOpts.SourcecodeFilesystem = newWhitelistModuleFS(goPath, allowedPkgs)
 	}
-	i, err := yaegibase.NewWithOptions(interpOpts, yaegiExports())
+	checkToolAccess, bindToolAccess := api.BindScriptToolAccess(src.Name)
+	i, err := yaegibase.NewWithOptions(interpOpts, yaegiExports(checkToolAccess))
 	if err != nil {
 		return nil, err
 	}
@@ -127,5 +137,6 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 		return nil, err
 	}
 
+	pkg.OnConfig(bindToolAccess)
 	return pkg, nil
 }
