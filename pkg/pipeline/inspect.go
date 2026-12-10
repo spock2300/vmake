@@ -32,6 +32,7 @@ type Inspection struct {
 	pkgDirs            map[string]*api.PkgDirs
 	layouts            map[string]*build.PackageLayout
 	hostLayoutInputs   map[string]layoutInput
+	session            *build.Session
 	packageToolchains  map[string]*toolchain.Toolchain
 	packageValues      map[string]map[string]any
 	packagePlatforms   map[string]api.Platform
@@ -80,6 +81,7 @@ func IsPackageSourcePresent(ctx *RuntimeContext, name string, node *resolver.Pac
 }
 
 type InspectOptions struct {
+	deferHostCompiler      bool
 	SkipUnresolvedPackages bool
 	FilterDeps             bool
 	// FreezeDeps seals the filtered graph for the rest of this invocation.
@@ -219,6 +221,9 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 			sourceDir := ""
 			if dirs := pkgDirs[name]; dirs != nil {
 				sourceDir = dirs.SourceDir
+			}
+			if isHost {
+				hostLayoutInputs[name] = layoutInput{SourceDir: sourceDir, Platform: packagePlatforms[name]}
 			}
 			layout := build.PackageLayout{Dirs: api.PkgDirs{SourceDir: sourceDir}, Platform: packagePlatforms[name], Ready: false}
 			pkgDirs[name] = &layout.Dirs
@@ -405,6 +410,7 @@ func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build
 		pkgDirs:            pkgDirs,
 		layouts:            layouts,
 		hostLayoutInputs:   hostLayoutInputs,
+		session:            session,
 		packageToolchains:  packageToolchains,
 		packageValues:      packageValues,
 		packagePlatforms:   packagePlatforms,

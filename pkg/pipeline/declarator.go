@@ -260,17 +260,25 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			tc = insp.packageToolchains[pkgName]
 		}
 
-		buildCtx, err := declareTargetsWithSpec(u.Ctx, pkgName, targetDeclarationSpec{
-			dirs:            dirs,
-			tc:              tc,
-			globalValues:    globalVals,
-			knownTargets:    targets,
-			crossUnitOutput: crossUnitOut,
-			crossUnitMeta:   crossUnitMeta,
+		previousDepCount := len(depUnits)
+		buildCtx, err := insp.declareWithHostLayout(pkgName, dirs, func(dirs *api.PkgDirs) (*api.BuildContext, error) {
+			depUnits = depUnits[:previousDepCount]
+			return declareTargetsWithSpec(u.Ctx, pkgName, targetDeclarationSpec{
+				dirs:            dirs,
+				tc:              tc,
+				globalValues:    globalVals,
+				knownTargets:    targets,
+				crossUnitOutput: crossUnitOut,
+				crossUnitMeta:   crossUnitMeta,
+			})
 		})
 		if err != nil {
+			depUnits = depUnits[:previousDepCount]
 			if errors.Is(err, errCircularUnitDependency) {
 				return nil, err
+			}
+			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) {
+				return nil, fmt.Errorf("unit %q: %w", u.Name, err)
 			}
 			pkgErrs[pkgName] = err
 			wrapped := fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)

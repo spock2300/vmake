@@ -34,7 +34,8 @@ around this in two unsustainable ways:
      single implicit `default` unit.
    - **Implementation note (2026-12-08):** build execution, project inspection
      (`InspectProject` + `ProjectInspection`), cached target declaration
-     (`unitDeclarator`, 1× `OnBuild` per build unit), strict validation
+     (`unitDeclarator`, one finalized declaration per package per build unit;
+     a host package is redeclared once if its non-void targets require a different compiler-bound layout), strict validation
      (`validateUnitOptionsStrict` + `validateMultiUnitPlanStrict`), dependency
      checking (`CheckProjectDeps` with `-s` overrides and per-unit header
      boundary checks), `clean` (`RunCleanUnits`), and `install`
@@ -53,7 +54,9 @@ around this in two unsustainable ways:
      slot.
    - Packages cannot introspect which unit they belong to (no `UnitName()` or
      `HasUnit()` APIs); behavior varies strictly through explicit options and
-     build axes.
+     build axes. `build --unit` discovers upstream units before materializing
+     the selected sources: choose cross-unit dependencies from configuration,
+     not from a concrete build directory or how often `OnBuild` has run.
    - `BuildKey` remains purely content-addressed without `UnitID` (and includes
      cross-package options read by the package). `build.Session` deduplicates
      target execution by `(BuildKey, PkgName, TargetName)`, so standalone and

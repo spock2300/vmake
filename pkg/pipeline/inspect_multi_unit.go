@@ -225,6 +225,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
 		return nil, fmt.Errorf("project dependency graph is not initialized")
 	}
+	opts.Inspect.deferHostCompiler = opts.IncludeTargets
 	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
 	if !isMulti {
 		if len(opts.Units) > 0 {
@@ -241,6 +242,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 				IncludeAll:     opts.Inspect.IncludeAll,
 				DeclareTargets: opts.IncludeTargets,
 			})
+			if errors.Is(gErr, errInspectHostBinding) {
+				return nil, gErr
+			}
 			insp.AttachGraph(ctx, g, gErr)
 		}
 		ui := &UnitInspection{

@@ -178,35 +178,9 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 		if !ok {
 			continue
 		}
-		if in.alignPureVoidHostLayout(name, buildCtx) {
-			view, _ = in.Package(name)
-		}
 		in.packageTargets[name] = targetFactsOf(ctx, name, view, buildCtx)
 		in.packageInstalls[name] = append([]api.InstallItem(nil), buildCtx.GetInstallItems()...)
 	}
-}
-
-func (in *Inspection) alignPureVoidHostLayout(name string, buildCtx *api.BuildContext) bool {
-	base, ok := in.hostLayoutInputs[name]
-	if !ok {
-		return false
-	}
-	voidKey := build.VoidHostTools().CCKey()
-	if base.CCKey == voidKey {
-		return false
-	}
-	if build.PackageToolDemand(true, buildCtx.GetTargets()) != build.HostCompilerOptional {
-		return false
-	}
-	base.CCKey = voidKey
-	layout, err := layoutFor(base)
-	if err != nil {
-		return false
-	}
-	in.layouts[name] = &layout
-	in.pkgDirs[name] = &layout.Dirs
-	in.hostLayoutInputs[name] = base
-	return true
 }
 
 func (in *Inspection) sourcePresent(ctx *RuntimeContext, name string) bool {

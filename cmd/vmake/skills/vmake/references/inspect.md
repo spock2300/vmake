@@ -8,7 +8,7 @@ target declaration is skipped entirely. Resolution may still extend
 `.gitignore` with `.vmake_deps/`. Because `OnBuild` runs for real, it must stay
 pure: declare targets and deferred actions (`ctx.WriteBuildFile`,
 `ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`) instead of writing files or
-running commands directly. The model is a
+running commands directly. A host package with non-void targets can have its `OnBuild` called twice: once with the compiler-independent layout, then with the installed compiler's layout if the directory changes. Use the reported named outputs; they come from the final declaration. Neither pass executes `SetBuildFunc`. The model is a
 declaration-time view, not a build plan: the target `files` field keeps the
 declared patterns, and `cFlags`/`cxxFlags`/`ldFlags` keep the declared flag
 strings without merged globals or action signatures. Project-wide

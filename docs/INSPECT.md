@@ -7,6 +7,9 @@ links, installs, or writes `build/`, `install/`, or `configs/*.json` itself.
 With `--no-targets`, `OnBuild` target declaration is skipped entirely,
 so the package, option, graph, source-presence and directory model is available
 without executing build callbacks.
+
+When inspecting targets, a host package first declares them with its compiler-independent build directory. If it declares a non-void target and binding the installed compiler changes that directory, inspect declares that package again with the final layout. Only the final targets and their named outputs are reported. Neither pass executes `SetBuildFunc`.
+
 `OnBuild` callbacks run for real, so they must stay pure: declare targets and
 deferred actions instead of writing files or running commands; a callback that
 writes or executes has those effects. It also reports needed packages whose source tree is not on disk

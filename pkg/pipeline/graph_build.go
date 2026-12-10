@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 
@@ -14,7 +15,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 	}
 	var err error
 	if inspection == nil {
-		inspection, err = InspectWithOptions(ctx, InspectOptions{FilterDeps: true})
+		inspection, err = InspectWithOptions(ctx, InspectOptions{FilterDeps: true, deferHostCompiler: opts.DeclareTargets})
 		if err != nil {
 			return nil, err
 		}
@@ -76,12 +77,17 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 			if dirs == nil {
 				dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
 			}
-			buildCtx, declErr := declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
-				dirs:         dirs,
-				tc:           inspection.packageToolchains[name],
-				globalValues: inspection.GlobalValues,
-				knownTargets: g.declaredTargets,
+			buildCtx, declErr := inspection.declareWithHostLayout(name, dirs, func(dirs *api.PkgDirs) (*api.BuildContext, error) {
+				return declareTargetsWithSpec(ctx, name, targetDeclarationSpec{
+					dirs:         dirs,
+					tc:           inspection.packageToolchains[name],
+					globalValues: inspection.GlobalValues,
+					knownTargets: g.declaredTargets,
+				})
 			})
+			if errors.Is(declErr, errInspectHostBinding) {
+				return nil, declErr
+			}
 			if declErr != nil {
 				g.Issues = append(g.Issues, GraphIssue{
 					Severity: "error",
