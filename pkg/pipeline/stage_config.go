@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 
@@ -26,7 +25,7 @@ func allNeededAreHostPackages(ctx *RuntimeContext, needed NeededSet) bool {
 	return true
 }
 
-func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, validate bool) (*buildConfig, error) {
+func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
 	ec := evalEffectiveConfig(ctx, needed)
 	if _, err := ec.ProjectPlatform(); err != nil {
 		return nil, err
@@ -35,29 +34,13 @@ func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, validate
 	if tcName == "" {
 		tcName = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
 	}
-	if allNeededAreHostPackages(ctx, needed) {
-		tc, err := toolchain.GetManager().GetToolchain(tcName)
-		if err != nil {
-			if validate {
-				return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName)
-			}
-			return nil, err
-		}
-		return makeBuildConfig(ec, tc, tcName), nil
-	}
-	if !validate {
-		tc, err := toolchain.GetManager().SelectToolchain(tcName)
-		if err != nil {
-			return nil, err
-		}
-		return makeBuildConfig(ec, tc, tcName), nil
-	}
-	tc, err := toolchain.GetManager().GetToolchain(tcName)
+	demand := build.PackageToolDemand(allNeededAreHostPackages(ctx, needed), nil)
+	tc, err := access.bind(tcName, demand)
 	if err != nil {
-		return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName)
-	}
-	if errs := toolchain.ValidateToolchain(tc); len(errs) > 0 {
-		return nil, fmt.Errorf("invalid toolchain %q: %w; run 'vmake build --toolchain %s' first", tcName, errors.Join(errs...), tcName)
+		if access == installedTools {
+			return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName)
+		}
+		return nil, err
 	}
 	return makeBuildConfig(ec, tc, tcName), nil
 }
@@ -194,24 +177,13 @@ func (r *runContext) toolsForPackage(name string) (*build.ResolvedTools, error) 
 	if r.cfg == nil {
 		return nil, nil
 	}
-	if isHostPackage(r.ctx, name) {
-		return build.VoidHostTools(), nil
-	}
 	ec := evalEffectiveConfig(r.ctx, nil)
-	tcName := ec.PackageToolchainWithDefault(name, r.cfg.TcName)
-	tc := r.cfg.Tc
-	if tcName != r.cfg.TcName {
-		var err error
-		tc, err = toolchain.GetManager().SelectToolchain(tcName)
-		if err != nil {
-			return nil, err
-		}
-	}
 	platform, err := ec.PackagePlatform(name)
 	if err != nil {
 		return nil, err
 	}
-	return r.session.ResolveTools(tc, platform)
+	_, tools, err := r.bindPackageTools(name, ec.PackageToolchainWithDefault(name, r.cfg.TcName), platform)
+	return tools, err
 }
 
 func canReachDependency(graph *resolver.Graph, activeDeps map[string][]string, from, target string) bool {

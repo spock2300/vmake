@@ -220,7 +220,7 @@ func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		wb.LeafConfig = resolved.Leaf.Clone()
 		wb.Description = resolved.Leaf.Description
 
-		plan, err := BuildMultiUnitPlan(ctx, BuildOptions{})
+		plan, err := buildMultiUnitPlan(ctx, BuildOptions{}, definitionOnly)
 		consumers := map[string][]string{}
 		if err == nil && plan != nil {
 			consumers = collectPlanConsumers(plan)

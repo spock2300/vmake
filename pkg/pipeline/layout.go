@@ -71,7 +71,11 @@ func (s *sourceStage) setLayout(name string, layout build.PackageLayout) {
 	s.pkgDirs[name] = &value.Dirs
 }
 
-func (s *sourceStage) setPackageLayout(name string, tools *build.ResolvedTools) error {
+func (s *sourceStage) setPackageLayout(name string) error {
+	tools, err := s.rc.toolsForPackage(name)
+	if err != nil {
+		return err
+	}
 	layout, err := s.makeLayout(name, tools)
 	if err != nil {
 		return err

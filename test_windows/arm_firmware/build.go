@@ -7,7 +7,6 @@ import (
 )
 
 func Main(p *api.Package) {
-	p.SetRoot(true)
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString)
 		ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)

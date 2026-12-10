@@ -35,6 +35,38 @@ func (t *ResolvedTools) isClangCC() bool {
 	return strings.Contains(strings.ToLower(t.CCVersion), "clang version")
 }
 
+type ToolDemand uint8
+
+const (
+	CompilerTools ToolDemand = iota
+	HostCompilerOptional
+)
+
+func PackageToolDemand(host bool, targets map[string]*api.Target) ToolDemand {
+	if !host {
+		return CompilerTools
+	}
+	d := HostCompilerOptional
+	for _, target := range targets {
+		d = d.withTarget(target)
+	}
+	return d
+}
+
+func (d ToolDemand) withTarget(target *api.Target) ToolDemand {
+	if target != nil && target.Kind() != api.TargetVoid {
+		return CompilerTools
+	}
+	return d
+}
+
+func (d ToolDemand) Resolve(s *Session, tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
+	if d == HostCompilerOptional {
+		return VoidHostTools(), nil
+	}
+	return s.ResolveTools(tc, platform)
+}
+
 func VoidHostTools() *ResolvedTools {
 	return &ResolvedTools{
 		targetOS: runtime.GOOS,

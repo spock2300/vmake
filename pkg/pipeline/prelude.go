@@ -16,15 +16,28 @@ type buildPrelude struct {
 	globalFlagsHash string
 }
 
-func prepareBuildUnit(ctx *RuntimeContext, logFilter bool) (*buildPrelude, error) {
-	return evalUnitPrelude(ctx, true, logFilter, true, false, false)
+func prepareBuildUnit(ctx *RuntimeContext, logFilter bool, access toolchainAccess) (*buildPrelude, error) {
+	return evalUnitPrelude(ctx, true, logFilter, true, access)
 }
 
-func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions) (*buildPrelude, error) {
-	return evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, !opts.ConfigOnly, !opts.ConfigOnly)
+func (opts InspectOptions) toolchainAccess() toolchainAccess {
+	if opts.ConfigOnly {
+		return definitionOnly
+	}
+	return installedTools
 }
 
-func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps, validateToolchain, resolveTools bool) (*buildPrelude, error) {
+func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (*buildPrelude, error) {
+	pre, err := evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess())
+	if err != nil || opts.ConfigOnly {
+		return pre, err
+	}
+	demand := build.PackageToolDemand(allNeededAreHostPackages(ctx, pre.needed), nil)
+	pre.tools, err = probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, demand)
+	return pre, err
+}
+
+func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, access toolchainAccess) (*buildPrelude, error) {
 	var needed NeededSet
 	var err error
 	if filterDeps {
@@ -61,26 +74,11 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps, valid
 		ResolveActiveChipForDisplay(ctx)
 	}
 
-	cfg, err := resolveBuildConfigForNeeded(ctx, needed, validateToolchain)
+	cfg, err := resolveBuildConfigForNeeded(ctx, needed, access)
 	if err != nil {
 		return nil, err
 	}
 	pre.cfg = cfg
-	if resolveTools {
-		if allNeededAreHostPackages(ctx, needed) {
-			if tools, err := build.ResolveTools(cfg.Tc, cfg.Platform); err == nil {
-				pre.tools = tools
-			} else {
-				pre.tools = build.VoidHostTools()
-			}
-		} else {
-			tools, err := build.ResolveTools(cfg.Tc, cfg.Platform)
-			if err != nil {
-				return nil, err
-			}
-			pre.tools = tools
-		}
-	}
 	pre.rawGlobalFlags, pre.effectiveFlags, pre.globalFlagsHash = aggregateGlobalFlags(ctx, needed)
 	return pre, nil
 }

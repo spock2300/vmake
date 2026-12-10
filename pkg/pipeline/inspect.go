@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -100,9 +99,16 @@ func Inspect(ctx *RuntimeContext) (*Inspection, error) {
 	return InspectWithOptions(ctx, InspectOptions{})
 }
 
-func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection, err error) {
+func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (*Inspection, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("project dependency graph is not initialized")
+	}
+	return inspectWithSession(ctx, opts, build.NewSession(ctx.Context))
+}
+
+func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (_ *Inspection, err error) {
 	defer scriptcall.Recover(&err)
-	pre, err := prepareInspectUnit(ctx, opts)
+	pre, err := prepareInspectUnit(ctx, opts, session)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +127,6 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 	nameSet := make(map[string]bool, len(ctx.DepGraph.Packages))
 	layouts := make(map[string]*build.PackageLayout)
 	hostLayoutInputs := make(map[string]layoutInput)
-	toolCache := make(map[string]*build.ResolvedTools)
 	packageToolchains := make(map[string]*toolchain.Toolchain)
 	packageValues := make(map[string]map[string]any)
 	packagePlatforms := make(map[string]api.Platform)
@@ -189,52 +194,22 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (_ *Inspection
 			delete(pkgDirs, name)
 			continue
 		}
-		if opts.ConfigOnly {
-			continue
-		}
 		tcName := inspectEC.PackageToolchainWithDefault(name, pre.cfg.TcName)
 		isHost := isHostPackage(ctx, name)
 		skippable := opts.SkipUnresolvedPackages && tcName != pre.cfg.TcName
-		tc, err := toolchain.GetManager().GetToolchain(tcName)
+		tc, tools, err := opts.inspectPackageTools(session, name, tcName, packagePlatforms[name], build.PackageToolDemand(isHost, nil))
 		if err != nil {
 			if skippable {
 				delete(pkgDirs, name)
-				vlog.Info("  %s: %v; skipping package", name, err)
+				vlog.Info("  %v; skipping package", err)
 				continue
 			}
-			return nil, fmt.Errorf("package %s: %w; run 'vmake build --toolchain %s' first", name, err, tcName)
+			return nil, err
 		}
-		var tools *build.ResolvedTools
-		if isHost {
-			packageToolchains[name] = tc
-			if errs := toolchain.ValidateToolchain(tc); len(errs) == 0 {
-				if resolved, rErr := resolvePackageTools(name, tc, packagePlatforms[name], toolCache); rErr == nil {
-					tools = resolved
-				}
-			}
-			if tools == nil {
-				tools = build.VoidHostTools()
-			}
-		} else {
-			if errs := toolchain.ValidateToolchain(tc); len(errs) > 0 {
-				if skippable {
-					delete(pkgDirs, name)
-					vlog.Info("  %s: invalid toolchain %q: %v; skipping package", name, tcName, errors.Join(errs...))
-					continue
-				}
-				return nil, fmt.Errorf("package %s has invalid toolchain %q: %w; run 'vmake build --toolchain %s' first", name, tcName, errors.Join(errs...), tcName)
-			}
-			packageToolchains[name] = tc
-			tools, err = resolvePackageTools(name, tc, packagePlatforms[name], toolCache)
-			if err != nil {
-				if skippable {
-					delete(pkgDirs, name)
-					vlog.Info("  %s: %v; skipping package", name, err)
-					continue
-				}
-				return nil, err
-			}
+		if opts.ConfigOnly {
+			continue
 		}
+		packageToolchains[name] = tc
 		pkgOptions := allPkgOptions[name]
 		flagsHash := packageFlagsHash(ctx, pre.globalFlagsHash, name, node)
 		// markNotReady records the package's layout as "exists but is not

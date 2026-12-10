@@ -195,10 +195,8 @@ func (in *Inspection) alignPureVoidHostLayout(name string, buildCtx *api.BuildCo
 	if base.CCKey == voidKey {
 		return false
 	}
-	for _, target := range buildCtx.GetTargets() {
-		if target != nil && target.Kind() != api.TargetVoid {
-			return false
-		}
+	if build.PackageToolDemand(true, buildCtx.GetTargets()) != build.HostCompilerOptional {
+		return false
 	}
 	base.CCKey = voidKey
 	layout, err := layoutFor(base)

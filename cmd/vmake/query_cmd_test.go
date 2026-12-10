@@ -115,27 +115,51 @@ func Main(ctx *plugin.Context) {
 }
 `, "__TOOLS__", test.tools))
 			project := filepath.Join(dir, "project")
-			writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"pending"},"entries":{}}`)
 			writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
+    p.OnConfig(func(ctx *api.ConfigContext) { ctx.Option("board").SetType(api.OptionString).SetDefault("test-board") })
     p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("ready").SetKind(api.TargetVoid) })
 }
 `)
-			for _, args := range [][]string{{"query"}, {"query", "targets"}} {
-				out, err := extensionCommand(t, state, project, args...)
-				if test.missing == "" {
-					if err != nil || !strings.Contains(out, "ready (void)") {
-						t.Errorf("%v: %v\n%s", args, err, out)
+			for _, cfg := range []string{
+				`{"version":"1","global":{"toolchain":"pending"}}`,
+				`{"version":"1","units":{"firmware":{"root":"//","global":{"toolchain":"pending"}}}}`,
+			} {
+				writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), cfg)
+				if out, err := extensionCommand(t, state, project, "query", "config", "//"); err != nil || !strings.Contains(out, "board=test-board") {
+					t.Errorf("query config did not read the definition: %v\n%s", err, out)
+				}
+				for _, args := range [][]string{{"query"}, {"query", "targets"}} {
+					out, err := extensionCommand(t, state, project, args...)
+					if test.missing == "" {
+						if err != nil || !strings.Contains(out, "ready (void)") {
+							t.Errorf("%v: %v\n%s", args, err, out)
+						}
+					} else if err == nil || !strings.Contains(out, test.missing) || !strings.Contains(out, `invalid toolchain "pending"`) {
+						t.Errorf("%v did not report unavailable selected tool %q: %v\n%s", args, test.missing, err, out)
 					}
-				} else if err == nil || !strings.Contains(out, test.missing) || !strings.Contains(out, `invalid toolchain "pending"`) {
-					t.Errorf("%v did not report unavailable selected tool %q: %v\n%s", args, test.missing, err, out)
 				}
 				if _, err := os.Stat(filepath.Join(state, "installer-called")); !os.IsNotExist(err) {
-					t.Errorf("%v invoked toolchain installer: %v", args, err)
+					t.Fatalf("query invoked toolchain installer for %s: %v", cfg, err)
 				}
 			}
 		})
+	}
+}
+
+func TestQueryConfigRejectsUnknownPackageToolchainWithoutCompiler(t *testing.T) {
+	project := canonicalTempDir(t)
+	writeCLIFiles(t, project, map[string]string{
+		"configs/default.json": `{"entries":{"//":{"options":{"toolchain":"missing-toolchain-definition"}}}}`,
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {}`,
+	})
+	t.Setenv("PATH", t.TempDir())
+	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "query", "config", "//")
+	if code == 0 || !strings.Contains(stderr, "missing-toolchain-definition") {
+		t.Fatalf("query config with unknown toolchain: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
 

@@ -177,10 +177,6 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 		if !s.conf.needed[name] || node == nil || node.Source == nil {
 			continue
 		}
-		resolvedTools, err := s.rc.toolsForPackage(name)
-		if err != nil {
-			return err
-		}
 		patchHash, err := patchHashForNode(name, node)
 		if err != nil {
 			return err
@@ -215,7 +211,7 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 		}
 
 		if !s.skipLayout {
-			if err := s.setPackageLayout(name, resolvedTools); err != nil {
+			if err := s.setPackageLayout(name); err != nil {
 				return err
 			}
 			if err := s.preparePackageWorkspace(name); err != nil {

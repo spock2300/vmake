@@ -648,6 +648,40 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestUnitSelectionWithoutTargetDeclaration(t *testing.T) {
+	project, state := canonicalTempDir(t), t.TempDir()
+	writeCLIFiles(t, project, map[string]string{
+		"configs/default.json": `{"units":{
+			"app":{"root":"//","entries":{"//":{"options":{"other":"firmware"}}}},
+			"firmware":{"root":"//","entries":{"//":{"options":{"other":"app"}}}}
+		}}`,
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.Option("other").SetType(api.OptionString) })
+	p.OnBuild(func(ctx *api.BuildContext) {
+		t := ctx.Target("image").SetKind(api.TargetBinary)
+		t.UseTargetOutput("@" + ctx.String("other") + "://:image")
+	})
+}`,
+	})
+	stdout, stderr, code := runCLI(t, project, state, nil, "inspect", "--unit", "firmware")
+	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") {
+		t.Fatalf("inspect with declarations did not detect the cycle: %d\n%s\n%s", code, stdout, stderr)
+	}
+	for _, args := range [][]string{{"inspect", "--no-targets", "--unit", "firmware"}, {"query", "config", "@firmware://"}} {
+		stdout, stderr, code := runCLI(t, project, state, nil, args...)
+		if code != 0 {
+			t.Errorf("%v followed a target edge: exit %d\n%s\n%s", args, code, stdout, stderr)
+		}
+		if code == 0 && args[0] == "inspect" {
+			if units := decodeInspectEnvelope(t, stdout).Data.Units; len(units) != 1 || units[0].Name != "firmware" {
+				t.Errorf("%v: expected only firmware", args)
+			}
+		}
+	}
+}
+
 func TestMultiUnitQueryConfigAndDepsCheckWithOverrides(t *testing.T) {
 	dir := canonicalTempDir(t)
 	state := canonicalTempDir(t)

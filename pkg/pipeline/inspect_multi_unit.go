@@ -274,10 +274,10 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		}, nil
 	}
 
-	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{
+	plan, err := buildMultiUnitPlan(ctx, BuildOptions{
 		Units:     opts.Units,
 		Overrides: opts.Overrides,
-	})
+	}, opts.Inspect.toolchainAccess())
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if existing := unitInsps[u.Name]; existing != nil {
 			return existing, nil
 		}
-		uInsp, err := InspectWithOptions(u.Ctx, opts.Inspect)
+		uInsp, err := inspectWithSession(u.Ctx, opts.Inspect, plan.Session)
 		if err != nil {
 			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
 		}
@@ -297,7 +297,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 
 	unitDeps := make(map[string][]string, len(plan.Active))
 	var decl *unitDeclarator
-	if opts.IncludeTargets || len(opts.Units) > 0 {
+	if opts.IncludeTargets {
 		decl = plan.newDeclarator(declaratorOptions{
 			includeAll:       opts.Inspect.IncludeAll,
 			collectAllErrors: true,
@@ -326,6 +326,8 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			}
 			unitDeps[uName] = d.depUnits
 		}
+	} else if len(opts.Units) > 0 {
+		plan.Active = dedupeStrings(opts.Units)
 	}
 
 	ordered, err := topoSortUnits(plan.Active, unitDeps)

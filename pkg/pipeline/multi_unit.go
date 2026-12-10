@@ -91,6 +91,10 @@ func (e *OverrideError) Error() string { return e.Err.Error() }
 func (e *OverrideError) Unwrap() error { return e.Err }
 
 func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan, error) {
+	return buildMultiUnitPlan(ctx, opts, buildTools)
+}
+
+func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchainAccess) (*MultiUnitPlan, error) {
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
 		return nil, fmt.Errorf("project dependency graph is not initialized")
 	}
@@ -142,11 +146,11 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 		UnitDeps:  make(map[string][]string),
 	}
 
-	evaluated, err := ctx.Workspace().Evaluate(EvaluateOptions{
+	evaluated, err := ctx.Workspace().evaluate(EvaluateOptions{
 		Resolved:  resolved,
 		Overrides: opts.Overrides,
 		LogFilter: !plan.MultiUnit,
-	})
+	}, access)
 	if err != nil {
 		return nil, err
 	}
@@ -378,11 +382,7 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 			if raw := sharedSrc.srcCodeDirs[name]; raw != "" {
 				uSrc.srcCodeDirs[name] = raw
 			}
-			tools, err := u.RC.toolsForPackage(name)
-			if err != nil {
-				return p.unitError(uName, err)
-			}
-			if err := uSrc.setPackageLayout(name, tools); err != nil {
+			if err := uSrc.setPackageLayout(name); err != nil {
 				return p.unitError(uName, err)
 			}
 			if err := uSrc.preparePackageWorkspace(name); err != nil {

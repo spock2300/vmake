@@ -121,6 +121,21 @@ Windows GCC 编译工作目录以外的源文件时，vmake 将向上跨目录�
 
 Wine 未覆盖宿主 MinGW 工具链的 `01_simple_c` 与 CMake 路径；原生 Windows CI 仍是最终验收，`bench_build.py` 的 Windows 数字也需在真机复测。
 
+## 无宿主 GCC 的跨 unit 装配：尚未通过
+
+在隔离的 `deepin-wine11-stable` 11.0 环境（Windows x64 版 `vmake.exe`、ARM GNU 15.3.rel1、无宿主 GCC）中，从 `cmd/vmake/testdata/toolchain-demand` 的临时副本运行：
+
+```text
+vmake.exe inspect --unit firmware
+vmake.exe build --unit firmware --install
+```
+
+`app` 显式用 ARM 工具链，`firmware:bundle` 只用 `UseTargetOutput("@app://app:app")` 读取 ELF。两条命令仍因 `unit "firmware"` 缺少 `gcc` 而失败。仅作为诊断对照，在后一个命令追加 `-s @firmware:toolchain=arm-none-eabi` 后，安装的 `bundle.img` 是 ARM ELF。首次、无修改重复、修改 `app/main.c` 中的标记再构建，装配回调执行次数分别为 **1 / 0 / 1**，最后一次安装内容包含新标记。这不是产品配置建议。
+
+在 `hl-demo-clean` 与 SDK 的隔离副本上，`hlt53-k137` 的 `ai-companion` 和 `ota-minimal` 均在同一宿主 GCC 检查处失败，未生成可验收的直刷或 OTA 交付物。Wine 复现不能代替 Windows 真机验收。
+
+不能仅按 `TargetVoid` 或是否观察到 `ctx.Env()` 判定可复用：回调可以直接执行 `exec.Command("gcc", ...)`，不触及任何 VMake 工具访问器。实验原型在同路径将 A 替换为 B 后仍安装了 A 的输出，甚至删除编译器也返回成功。`TestIncrementalVoidRequiresCurrentCompiler` 对这一路径、执行期 `CC`/`Env` 及声明期捕获的 `Env` 均要求 A → B → 缺失分别产出 A、产出 B、失败。当前保留普通包的编译器绑定；未更改 action record 或脚本接口。
+
 ## Header path case-folding (pending)
 
 `pkg/build/header_check.go` 的 `pathCanonCache` 在 ADR-0008/HeaderAuditor 重写后只缓存目录与真实路径，不再做大小写不敏感的基名规范化。Windows 上 `#include "Foo.h"` 命中磁盘 `foo.h` 的工程需要真机验证：在 Windows 复制一个大小写不匹配的包含用例（本地包与远程包各一），确认 header audit 不误报/漏报；若确实回归，恢复 `canonPath` 的 case-fold 并加 `//go:build windows` 测试。Linux CI 无法覆盖该行为。

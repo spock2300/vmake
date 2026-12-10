@@ -144,47 +144,40 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	defaultPlatform.OS = defaultPlatform.OSOrHost()
 	specs := normalizePackageSpecs(j.Graph, env.Packages, defaultPlatform)
 
-	graphPackages := make(map[string]bool)
-	pkgHasNonVoid := make(map[string]bool)
+	demands := make(map[string]ToolDemand)
 	for _, node := range j.Graph.Nodes {
-		graphPackages[node.PkgName] = true
-		if node.Target != nil && node.Target.Kind() != api.TargetVoid {
-			pkgHasNonVoid[node.PkgName] = true
+		demand, ok := demands[node.PkgName]
+		if !ok {
+			demand = PackageToolDemand(specs[node.PkgName].Host, nil)
 		}
+		demands[node.PkgName] = demand.withTarget(node.Target)
 	}
-	for name := range graphPackages {
+	baseDemand := HostCompilerOptional
+	if len(demands) == 0 {
+		baseDemand = CompilerTools
+	}
+	for name, demand := range demands {
+		if demand == CompilerTools {
+			baseDemand = CompilerTools
+		}
 		spec := specs[name]
 		if spec.Layout == nil || !spec.Layout.Ready {
 			return nil, fmt.Errorf("package %s has no ready build layout", name)
 		}
 	}
 
-	baseIsVoidOnlyHost := len(graphPackages) > 0
-	for name := range graphPackages {
-		if !specs[name].Host || pkgHasNonVoid[name] {
-			baseIsVoidOnlyHost = false
-			break
-		}
-	}
-
-	var defaultTools *ResolvedTools
-	var err error
-	if baseIsVoidOnlyHost {
-		defaultTools = VoidHostTools()
-	} else {
-		defaultTools, err = session.ResolveTools(j.Toolchain, defaultPlatform)
-		if err != nil {
-			return nil, err
-		}
+	defaultTools, err := baseDemand.Resolve(session, j.Toolchain, defaultPlatform)
+	if err != nil {
+		return nil, err
 	}
 
 	baseProfile := newToolProfile(session.ctx, j.Toolchain, defaultPlatform, j.Axes, env.GlobalFlags, defaultTools)
-	baseKey := buildProfileKey{Toolchain: *j.Toolchain, Platform: defaultPlatform, Host: false, VoidOnly: baseIsVoidOnlyHost}
+	baseKey := buildProfileKey{Toolchain: *j.Toolchain, Platform: defaultPlatform, VoidOnly: baseDemand == HostCompilerOptional}
 	profiles := map[buildProfileKey]*toolProfile{baseKey: baseProfile}
-	pkgProfiles := make(map[string]*toolProfile, len(graphPackages))
+	pkgProfiles := make(map[string]*toolProfile, len(demands))
 
-	names := make([]string, 0, len(graphPackages))
-	for name := range graphPackages {
+	names := make([]string, 0, len(demands))
+	for name := range demands {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -196,23 +189,18 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 			tc = j.Toolchain
 		}
 		isHost := spec.Host
-		voidOnly := isHost && !pkgHasNonVoid[name]
+		demand := demands[name]
 		platform := spec.Platform
 		platform.OS = platform.OSOrHost()
 		spec.Platform = platform
 		specs[name] = spec
 
-		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: voidOnly}
+		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: isHost, VoidOnly: demand == HostCompilerOptional}
 		prof := profiles[key]
 		if prof == nil {
-			var tools *ResolvedTools
-			if voidOnly {
-				tools = VoidHostTools()
-			} else {
-				tools, err = session.ResolveTools(tc, platform)
-				if err != nil {
-					return nil, err
-				}
+			tools, err := demand.Resolve(session, tc, platform)
+			if err != nil {
+				return nil, err
 			}
 			axes := j.Axes
 			flags := env.GlobalFlags

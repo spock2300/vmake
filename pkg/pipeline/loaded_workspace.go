@@ -100,6 +100,10 @@ func (ws *LoadedWorkspace) Workbench() *config.Workbench {
 }
 
 func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, error) {
+	return ws.evaluate(opts, buildTools)
+}
+
+func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess) ([]*EvaluatedUnit, error) {
 	if ws == nil || ws.root == nil {
 		return nil, fmt.Errorf("workspace is not initialized")
 	}
@@ -153,7 +157,7 @@ func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, err
 		if err := ApplyConfigured(uCtx); err != nil {
 			return nil, unitErr(uName, err)
 		}
-		pre, err := prepareBuildUnit(uCtx, opts.LogFilter)
+		pre, err := prepareBuildUnit(uCtx, opts.LogFilter, access)
 		if err != nil {
 			return nil, unitErr(uName, err)
 		}

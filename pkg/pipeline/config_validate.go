@@ -326,7 +326,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			}
 			if err := updateGlobalMacroDefines(ctx); err != nil {
 				issues = append(issues, err.Error())
-			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, true); cfgErr != nil {
+			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, installedTools); cfgErr != nil {
 				issues = append(issues, cfgErr.Error())
 			} else {
 				singleUnit := &BuildUnitState{

@@ -37,19 +37,6 @@ func (c *buildConfig) axesKey() string {
 	return api.BuildAxesKeySignature(c.Axes)
 }
 
-func resolvePackageTools(name string, tc *toolchain.Toolchain, platform api.Platform, cache map[string]*build.ResolvedTools) (*build.ResolvedTools, error) {
-	key := fmt.Sprintf("%s:%s:%s", tc.Name, platform.OS, platform.Triple)
-	if tools := cache[key]; tools != nil {
-		return tools, nil
-	}
-	tools, err := build.ResolveTools(tc, platform)
-	if err != nil {
-		return nil, fmt.Errorf("resolve tools for %s: %w", name, err)
-	}
-	cache[key] = tools
-	return tools, nil
-}
-
 func patchHashForNode(name string, node *resolver.PackageNode) (string, error) {
 	if node == nil || node.Pkg == nil || len(node.Pkg.GetPatches()) == 0 {
 		return "", nil

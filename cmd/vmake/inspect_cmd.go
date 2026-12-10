@@ -250,7 +250,8 @@ options, wrong value types and invalid choice values are rejected.
 With --no-targets, OnBuild target declaration is skipped for every package, so
 data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
 diagnostics are produced. Package, option, graph, source-presence and directory
-data are still reported. This mode does not execute OnBuild.
+data are still reported. With --unit, this mode reports just the named units:
+upstream artifact edges are only known after target declaration.
 
 On success the envelope has status "ok". On failure it has status "error" with
 diagnostics, vmake exits 1, and stderr carries one human-readable error line.`,
@@ -258,7 +259,7 @@ diagnostics, vmake exits 1, and stderr carries one human-readable error line.`,
 	}
 	addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
-	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
+	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies when targets are declared)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "skip OnBuild target declaration")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)

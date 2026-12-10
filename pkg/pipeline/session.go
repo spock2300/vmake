@@ -51,37 +51,13 @@ func (s *declareStage) bindPackage(name string) (*packageBinding, error) {
 		return nil, err
 	}
 	tcName, _ := values[api.ToolchainOptionName].(string)
-	isHost := isHostPackage(s.rc.ctx, name)
-	tc := s.rc.cfg.Tc
-	if isHost {
-		tc, err = toolchain.GetManager().GetToolchain(tcName)
-		if err != nil {
-			return nil, err
-		}
-	} else if tcName != s.rc.cfg.TcName {
-		tc, err = toolchain.GetManager().SelectToolchain(tcName)
-		if err != nil {
-			return nil, err
-		}
+	tc, tools, err := s.rc.bindPackageTools(name, tcName, platformFromValues(values))
+	if err != nil {
+		return nil, err
 	}
 	copyTC := *tc
 	bound := &packageBinding{values: maps.Clone(values), toolchain: &copyTC}
 	s.bindings[name] = bound
-	platform := platformFromValues(values)
-	var tools *build.ResolvedTools
-	// Always start host packages with VoidHostTools() before OnBuild so that
-	// pure TargetVoid host packages get stable BuildDir = host:<GOOS>/<GOARCH>
-	// even when a host C compiler is installed on the machine.
-	// finalizeHostPackageBinding upgrades to real host C tools if any non-void
-	// target is declared.
-	if isHost {
-		tools = build.VoidHostTools()
-	} else {
-		tools, err = s.rc.session.ResolveTools(&copyTC, platform)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if s.source.layouts[name] == nil && s.source.pkgDirs[name] == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
@@ -103,42 +79,28 @@ func (s *declareStage) finalizeHostPackageBinding(name string) error {
 	if bound == nil || bound.toolchain == nil {
 		return nil
 	}
-	hasNonVoid := false
-	for _, target := range s.allTargets[name] {
-		if target != nil && target.Kind() != api.TargetVoid {
-			hasNonVoid = true
-			break
-		}
+	demand := build.PackageToolDemand(true, s.allTargets[name])
+	if demand == build.HostCompilerOptional {
+		return nil
 	}
-	platform := platformFromValues(bound.values)
-	var tools *build.ResolvedTools
-	if hasNonVoid {
-		tc, err := toolchain.GetManager().SelectToolchain(bound.toolchain.Name)
-		if err != nil {
-			return fmt.Errorf("host package %s: %w", name, err)
-		}
-		copyTC := *tc
-		bound.toolchain = &copyTC
-		tools, err = s.rc.session.ResolveTools(&copyTC, platform)
-		if err != nil {
-			return fmt.Errorf("host package %s: %w", name, err)
-		}
-		layout, err := s.source.makeLayout(name, tools)
-		if err != nil {
-			return err
-		}
-		if err := s.source.rebindLayout(name, layout); err != nil {
-			return err
-		}
-		// Re-run OnBuild with the upgraded host C toolchain BuildDir if the
-		// BuildDir rotated from VoidHostTools to the real host C compiler key,
-		// so ctx.BuildPath(...) captured in target declarations/closures matches
-		// layout.Dirs.BuildDir.
-		if err := s.redeclareHostPackage(name, bound); err != nil {
-			return err
-		}
+	tc, err := buildTools.bind(bound.toolchain.Name, demand)
+	if err != nil {
+		return fmt.Errorf("host package %s: %w", name, err)
 	}
-	return nil
+	copyTC := *tc
+	bound.toolchain = &copyTC
+	tools, err := demand.Resolve(s.rc.session, &copyTC, platformFromValues(bound.values))
+	if err != nil {
+		return fmt.Errorf("host package %s: %w", name, err)
+	}
+	layout, err := s.source.makeLayout(name, tools)
+	if err != nil {
+		return err
+	}
+	if err := s.source.rebindLayout(name, layout); err != nil {
+		return err
+	}
+	return s.redeclareHostPackage(name, bound)
 }
 
 func (s *declareStage) redeclareHostPackage(name string, bound *packageBinding) error {

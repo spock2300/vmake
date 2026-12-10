@@ -205,6 +205,29 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestSharedSourcePreparationDoesNotBindHostPackageDefault(t *testing.T) {
+	root := canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{
+		"configs/default.json": `{"units":{
+			"a":{"root":"//","entries":{"//":{"options":{"toolchain":"host"}}}},
+			"b":{"root":"//","entries":{"//":{"options":{"toolchain":"host"}}}}
+		}}`,
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetHostPackage(true)
+		ctx.ToolchainOption().SetValues("host", "unregistered-sdk-host").SetDefault("unregistered-sdk-host")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("pack").SetKind(api.TargetVoid) })
+}`,
+	})
+	t.Setenv("PATH", t.TempDir())
+	if stdout, stderr, code := runCLI(t, root, t.TempDir(), nil, "build"); code != 0 {
+		t.Fatalf("build with both units overriding the package default: %s\n%s", stdout, stderr)
+	}
+}
+
 func TestHostPackagePureTargetVoidWithoutHostCC(t *testing.T) {
 	root := t.TempDir()
 	vmakeDir := t.TempDir()

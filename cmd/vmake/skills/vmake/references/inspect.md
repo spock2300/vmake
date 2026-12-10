@@ -30,7 +30,7 @@ build directory; they do not verify action or output freshness.
 vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
 ```
 
-`--no-targets` skips `OnBuild` target declaration for every package.
+`--no-targets` skips `OnBuild` target declaration for every package. With `--unit`, only the named units are reported; omit `--no-targets` to include upstream artifact producers.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
