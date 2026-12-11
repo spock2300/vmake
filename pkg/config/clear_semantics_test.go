@@ -137,3 +137,36 @@ func TestReevalSkipsUnchangedInputs(t *testing.T) {
 		t.Fatal("a real change reused the cached evaluation")
 	}
 }
+
+func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
+	appCtx := api.NewConfigContext("//app")
+	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
+	leaf := newConfigFile()
+	var sawLeaf *ConfigFile
+	var sawScope ScopeInput
+	session := NewSession(SessionInput{
+		BaseLeaf: leaf,
+		Options:  map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
+		Eval: func(l *ConfigFile, scope ScopeInput) (*EffectiveConfig, error) {
+			sawLeaf = l
+			sawScope = scope
+			ec := &EffectiveConfig{Globals: map[string]ResolvedOption{}}
+			return ec, nil
+		},
+		Scopes: []WorkbenchScope{{Name: "custom", Install: true, LeafConfig: leaf}},
+	})
+	unit := session.Active()
+	if unit == nil {
+		t.Fatal("no active scope")
+	}
+	if sawLeaf == nil {
+		t.Fatal("injected Eval was not called for the initial evaluation")
+	}
+	if sawScope.Name != "custom" || sawScope.Leaf == nil {
+		t.Fatalf("scope input = %+v, want name custom and the draft leaf", sawScope)
+	}
+	unit.Set("//app", "algo", "ecdsa")
+	if !SameValue(sawLeaf, unit.draftLeaf) {
+		t.Fatal("injected Eval did not receive the draft leaf after a mutation")
+	}
+}

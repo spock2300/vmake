@@ -21,6 +21,27 @@ const (
 	ClearDeletes
 )
 
+// ScopeInput is the leaf-side projection an evaluator receives: the scope name,
+// the draft leaf, its inherited tiers, and the session state that participates
+// in evaluation.
+type ScopeInput struct {
+	Name             string
+	Leaf             *ConfigFile
+	Inherited        []ConfigTier
+	Derived          map[string]map[string]any
+	DerivedOwners    map[string]map[string]string
+	ActiveChip       ActiveChipState
+	Options          map[string]map[string]*api.Option
+	GlobalOptions    map[string]*api.Option
+	ChipProfiles     map[string]api.ChipProfile
+	DisplayDefaults  func(toolchain string) map[string]any
+	CurrentToolchain string
+}
+
+// EvalFunc turns a draft leaf into its effective configuration. The built-in
+// evaluation is the default adapter; a host may inject its own.
+type EvalFunc func(leaf *ConfigFile, scope ScopeInput) (*EffectiveConfig, error)
+
 type OptionDiff struct {
 	Unit          string
 	Package       string
@@ -61,6 +82,7 @@ type SessionInput struct {
 	ChipProfiles    map[string]api.ChipProfile
 	KConfigs        map[string][]*api.KConfigEntry
 	DisplayDefaults func(toolchain string) map[string]any
+	Eval            EvalFunc
 	Clear           ClearPolicy
 	Scopes          []WorkbenchScope
 }
@@ -76,6 +98,7 @@ type ConfigSession struct {
 	chipProfiles    map[string]api.ChipProfile
 	kconfigs        map[string][]*api.KConfigEntry
 	displayDefaults func(toolchain string) map[string]any
+	evalFn          EvalFunc
 	clearPolicy     ClearPolicy
 
 	scopes    []*ScopeSession
@@ -115,6 +138,7 @@ type ScopeSession struct {
 	origActiveChip ActiveChipState
 	activeChip     ActiveChipState
 	clearPolicy    ClearPolicy
+	evalFn         EvalFunc
 	lastEvalKey    string
 	currentTC      string
 
@@ -205,6 +229,7 @@ func NewSession(in SessionInput) *ConfigSession {
 		chipProfiles:    chipProfiles,
 		kconfigs:        kconfigs,
 		displayDefaults: in.DisplayDefaults,
+		evalFn:          in.Eval,
 		clearPolicy:     in.Clear,
 		scopeMap:        make(map[string]*ScopeSession, max(1, len(in.Scopes))),
 	}
@@ -297,6 +322,7 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		origActiveChip:     in.InitialPreview.ActiveChip,
 		activeChip:         in.InitialPreview.ActiveChip,
 		clearPolicy:        clearPolicy,
+		evalFn:             s.evalFn,
 		currentTC:          in.CurrentToolchain,
 		initialPresets:     initPresets,
 		initialKConfigText: initKCText,
@@ -683,6 +709,26 @@ func (u *ScopeSession) evalConfig(
 	derivedOwners map[string]map[string]string,
 	chipState ActiveChipState,
 ) *EffectiveConfig {
+	if u.evalFn != nil {
+		ec, err := u.evalFn(leafCfg, ScopeInput{
+			Name:             u.name,
+			Leaf:             leafCfg,
+			Inherited:        u.inheritedTiers,
+			Derived:          derived,
+			DerivedOwners:    derivedOwners,
+			ActiveChip:       chipState,
+			Options:          u.Options,
+			GlobalOptions:    u.GlobalOptions,
+			ChipProfiles:     u.ChipProfiles,
+			DisplayDefaults:  u.DisplayDefaults,
+			CurrentToolchain: u.currentTC,
+		})
+		if ec == nil {
+			ec = &EffectiveConfig{}
+		}
+		ec.RecordEvalError(err)
+		return ec
+	}
 	pkgs := make(map[string]PackageSchema, len(u.Options))
 	for pkgName, opts := range u.Options {
 		pkgs[pkgName] = PackageSchema{
