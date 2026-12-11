@@ -82,7 +82,11 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, er
 		if errors.As(err, &ovErr) {
 			return nil, &optionOverrideError{err: ovErr.Err}
 		}
-		return nil, &inspectionStageError{err: err}
+		return nil, &inspectionStageError{err: &pipeline.InspectionFailure{
+			Kind:  pipeline.Classify(err),
+			Stage: "open",
+			Cause: err,
+		}}
 	}
 	return &inspectionSession{ctx: ctx, project: proj, restore: restore}, nil
 }

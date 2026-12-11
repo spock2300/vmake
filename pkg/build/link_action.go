@@ -97,7 +97,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 			}
 		}
 		linkCommand = linkCommandForHost(runtime.GOOS, workDir, resolveWorkPath(workDir, info.RspDir()), linkCommand)
-		if importLibrary := importLibraryPath(resolved.OutputPath, policy.TargetOS, target.Kind()); importLibrary != "" {
+		if importLibrary := resolved.Placement.ImportLib; importLibrary != "" {
 			action.Outputs = append(action.Outputs, importLibrary)
 		}
 	}

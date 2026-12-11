@@ -110,6 +110,16 @@ func (ctx *RuntimeContext) PackageValues(pkg string) (map[string]any, error) {
 	return ctx.Values().PackageValues(pkg)
 }
 
+// ResolveTopology evaluates the configuration with the dependency filter and
+// configure-deps callbacks, which may fail. Values answers from the settled
+// result afterwards.
+func (ctx *RuntimeContext) ResolveTopology() (*config.EffectiveConfig, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("project configuration is not initialized")
+	}
+	return evalTopologicalConfig(ctx, configRootOverrides(ctx), false)
+}
+
 type ResolveParams struct {
 	WorkDir           string
 	ConfigPath        string

@@ -457,6 +457,25 @@
 - 验证: `TestDepsGraphMultiUnit`、`TestDepsWhyMultiUnit`、`TestDepsGraphRejectsUnitOnSingleUnitConfig`；hl-demo `configs/test/ota-test.json` 上 `deps graph` 无 leaf warning、`deps why` 显示 `@app:`/`@bootloader:` 分段。
 - 涉及代码: `cmd/vmake/deps_graph_cmd.go`, `cmd/vmake/deps_graph_units.go`, `pkg/pipeline/inspect_multi_unit.go`.
 
+## DD-46: 第三轮架构深化——阶段运行时、项目模型、求值脊柱、放置值、失败分类、报告事实
+
+- 状态: accepted
+- 背景: DD-39/DD-40 之后仍有七处"同一事实两个出处"：脚本阶段的运行期事实是 11 字段的可选袋（`OnInstall` 的 `ctx.Toolchain()` 实测返回 nil）；项目模型同时持活图与冻结快照，why 探针的结论写进没人读的那一份；配置求值有 21 个调用点、两套投影优先级、每次单包取值重跑整个引擎（实测 42.8 µs，其中 34.9 µs 是固定开销）；放置值被同一目标算两次，空构建目录会静默回退到相对路径；五个依赖走查器各自内联边规则；一次巡检失败的分类由六条命令各自再判一遍，同一个用户错误因命令不同而退出 1 或 2；构建报告持有编排器的指针（覆盖率 29.5%）。
+- 决策:
+  1. **阶段运行时是事实值**：`BindPhaseFacts` → `BindNewPhaseState`（校验后不可变）或 `*BindPhaseError{Phase,Package,Fact}`；`runtimeEnv` 按值嵌入状态。必需集合按阶段收窄：所有阶段要 Package/Name/SourceDir/Platform，install 另要 BuildDir/Toolchain；`OnBuild` 在布局前声明目标（nil 工具链、空 BuildDir 是 DD-39 保留的合法状态），`OnClean` 必须能在没有编译器时工作，`InstallDir` 对本地包本来就是空。install 的工具链取自跑过 `OnBuild` 的 `BuildContext`；configure-deps 传项目平台而不是宿主 GOOS。
+  2. **项目模型拥有声明结论**：`Inspection.declarations` 持冻结事实、声明目标、声明期 issue 与边界审计；why 探针写回模型（`deps why --json` 的 `issues[]` 因此能看到 `target-declare`）；`CheckProjectDeps` 改为 `(*ProjectInspection).CheckDeps`，删 `UnitInspection.Graph` 与 `ProjectInspectOptions.IncludeGraph`。
+  3. **求值脊柱**：`EffectiveConfig.Value(Ref)` 是一个键型答案，`DisplayPackageValuesWithBase` 降为它的投影；`Values()` 只在 prelude 结算后缓存，五个 mutation 点显式失效，上下文副本必须直接求值。`BuildKeyOptions` 不合并——它是同一解析上的另一套选择，改写会动构建 key。
+  4. **放置值构造期绝对化**：`PlacementFor` 返回错误并拒绝相对目录；空构建目录仍报布局占位符（巡检对未构建的远端包就这么描述），但 `resolveTarget` 拒绝非绝对输出路径。每目标只算一次；`publishTarget` 用 `InstallName`。
+  5. **依赖走查按意图划分、规则只有一份**：`cxxLinkSourceRule`/`linkArtifactRule` 命名并测试；三个走查器不合并——它们的访问键、展开方式、错误契约各不相同，共享队列需要四参数泛型访问器，正是被否的方案。
+  6. **失败分类一处**：`FailureKind`/`InspectionFailure`/`Classify`；`exitCodeFor` 的判据是 `isUsageFailure`。**具名例外 1**（DD-34）：`inspect --unit` 与 `check-symbols --unit` 从 1 改为 2（用法错误统一为 2）；`--set` 的退出码不在授权范围内，保持各命令原值。
+  7. **报告取事实**：`buildreport.Facts`/`UnitFacts`/`TestFacts` 只用 `build`/`api`/`config` 类型，`pkg/buildreport` 不再导入 `pkg/pipeline`；投影在 `cmd/vmake/build_report.go`。
+  8. **配置会话一条构造路径**：`buildConfigWorkbench` 增加无解析图时的 `minimalWorkbench`，删除 `newConfigSessionForContext`，`--set`/`--unset`、`LoadedWorkspace` 与 TUI 都走 `NewSessionFromWorkbench(NewConfigWorkbench(ctx))`。
+- 具名例外 2（DD-34 精神）: 清除语义原计划改动，实现前发现**代码已经按语义判断**（`UnitSession.Clear` 只在继承层提供值时才写 `null`；`Revert` 是另一个意图），因此本轮不改行为，只补夹具（`pkg/config/clear_semantics_test.go`）。
+- 理由: 七处都是"同一事实两个出处"；每一处都有一个廉价的正解和一个看起来更整洁但会造出假接口的方案（单一 policy 走查器、`Export()` 别名、`UnitBuildResult.Toolchains` 通道、把 `phaseRuntime` 嵌进 context），本轮一律选前者。
+- 验证: 每张卡一份验收（scoped build/vet/test + `test_data/_snapshot` + `TestSkill*`）；快照全程只有 `11_with_tinyexpr`/`13_with_prefix_repo`/`25_subpackage` 三个既有环境漂移，改动前后同集；`deps why --json` 的 `target-declare`、`inspect`/`check-symbols --unit` 的退出码、清除语义三条夹具；求值基准 `Values()` 34.9 µs → 4.2 ns、`PackageValues` 42.8 µs → 5.0 µs；`buildreport` 覆盖率 29.5% → 36.4%。
+- 未达成（明确记录）: 03b 的 `NewSingleSession` 删除（11 处测试夹具）与 TUI 记忆化未做；06 的五种渲染器未统一收口（会连带改动 `--set` 退出码，超出授权）；07 的覆盖率未到 60%。
+- 涉及代码: `pkg/api/{phase_state,runtime_env,bind,context}.go`, `pkg/pipeline/{inspect_model,inspect_multi_unit,graph_declarations,graph_query,graph_check,failure,config_engine,config_workbench,config_mutate,loaded_workspace,pipeline,prelude}.go`, `pkg/config/{engine,session}.go`, `pkg/build/{artifact,scheduler_resolve,scheduler_publish,link_inputs,dep_rules}.go`, `pkg/buildreport/{report,facts_test}.go`, `cmd/vmake/{app,inspect_cmd,deps_graph_cmd,build_report,exit_code_test}.go`, `GLOSSARY.md`。
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

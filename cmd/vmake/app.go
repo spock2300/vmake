@@ -167,6 +167,10 @@ func exitCodeFor(err error) int {
 	if errors.As(err, &interrupted) {
 		return interrupted.code
 	}
+	return exitCodeForFailure(err)
+}
+
+func exitCodeForFailure(err error) int {
 	if isUsageFailure(err) {
 		return 2
 	}

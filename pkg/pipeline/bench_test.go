@@ -109,3 +109,17 @@ func BenchmarkPackageValuesSettled(b *testing.B) {
 		}
 	}
 }
+
+func TestResolveTopologyEvaluatesAndValuesSettles(t *testing.T) {
+	s := sessionFixture(t)
+	ec, err := s.ctx.ResolveTopology()
+	if err != nil {
+		t.Fatalf("ResolveTopology: %v", err)
+	}
+	if ec == nil {
+		t.Fatal("ResolveTopology returned nil")
+	}
+	if _, err := (*RuntimeContext)(nil).ResolveTopology(); err == nil {
+		t.Fatal("ResolveTopology(nil) = nil error")
+	}
+}

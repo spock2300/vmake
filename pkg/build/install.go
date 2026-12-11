@@ -420,5 +420,5 @@ func (i *ArtifactInstaller) getOutputPath(pkgName string, placement ArtifactPlac
 }
 
 func (i *ArtifactInstaller) getInstallPath(prefix string, placement ArtifactPlacement) string {
-	return filepath.Join(prefix, placement.InstallSubdir, placement.InstallName)
+	return placement.InstallPath(prefix)
 }
