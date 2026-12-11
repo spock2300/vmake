@@ -103,8 +103,11 @@ func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 }
 
 func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
-	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil || ctx.Config == nil {
+	if ctx == nil || ctx.Config == nil {
 		return nil
+	}
+	if ctx.Resolver == nil || ctx.DepGraph == nil {
+		return minimalWorkbench(ctx)
 	}
 	rawOptions := ctx.AllOptions()
 	options := make(map[string]map[string]*api.Option, len(rawOptions))
@@ -307,4 +310,34 @@ func buildWorkbenchScope(
 		Preview:          previewer,
 		InitialPresets:   uCtx.kconfigPresets,
 	}
+}
+
+// minimalWorkbench is the shape a session gets when the context has no resolved
+// dependency graph yet: same fields, no visibility filtering and no consumers.
+func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
+	wb := &config.Workbench{
+		Options:       ctx.AllOptions(),
+		GlobalOptions: ctx.GlobalOptions(),
+		ChipProfiles:  ctx.ChipProfiles(),
+		Description:   ctx.Config.Description,
+		LeafConfig:    ctx.Config.Clone(),
+	}
+	leafCfg := ctx.Config.Clone()
+	var inherited []config.ConfigTier
+	var extends string
+	var roots []string
+	if ctx.ResolvedConfig != nil && len(ctx.ResolvedConfig.Units) > 0 {
+		u := ctx.ResolvedConfig.Units[0]
+		wb.Resolved = ctx.ResolvedConfig
+		wb.LeafConfig = ctx.ResolvedConfig.Leaf.Clone()
+		wb.Description = ctx.ResolvedConfig.Leaf.Description
+		inherited = u.Inherited
+		leafCfg = u.Leaf.Clone()
+		extends = u.Extends
+		roots = append([]string(nil), u.Roots...)
+	}
+	wb.Scopes = []config.WorkbenchScope{
+		buildWorkbenchScope(ctx, wb.Options, config.DefaultUnitName, true, roots, extends, nil, inherited, leafCfg),
+	}
+	return wb
 }

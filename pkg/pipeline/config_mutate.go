@@ -134,69 +134,6 @@ func hasExplicitConfigKey(ctx *RuntimeContext, pkgName, optName string) (string,
 	return pkgName, false
 }
 
-func newConfigSessionForContext(ctx *RuntimeContext) *config.ConfigSession {
-	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
-	resolved := ctx.ResolvedConfig
-	if isMulti {
-		scopes := make([]config.WorkbenchScope, 0, len(resolved.Units))
-		for _, u := range resolved.Units {
-			scopes = append(scopes, config.WorkbenchScope{
-				Name:       u.Name,
-				Install:    u.Install,
-				Roots:      u.Roots,
-				Extends:    u.Extends,
-				Inherited:  u.Inherited,
-				LeafConfig: u.Leaf,
-			})
-		}
-		return config.NewSession(config.SessionInput{
-			MultiUnit:     true,
-			Resolved:      resolved,
-			BaseLeaf:      resolved.Leaf,
-			Description:   resolved.Leaf.Description,
-			Options:       ctx.allOptions,
-			GlobalOptions: ctx.globalOptions,
-			ChipProfiles:  ctx.chipProfiles,
-			Scopes:        scopes,
-		})
-	}
-	var scope config.WorkbenchScope
-	var baseLeaf *config.ConfigFile
-	if resolved != nil && len(resolved.Units) > 0 {
-		u := resolved.Units[0]
-		baseLeaf = resolved.Leaf
-		scope = config.WorkbenchScope{
-			Name:       config.DefaultUnitName,
-			Install:    true,
-			Roots:      u.Roots,
-			Extends:    u.Extends,
-			Inherited:  u.Inherited,
-			LeafConfig: u.Leaf,
-		}
-	} else {
-		baseLeaf = ctx.Config
-		scope = config.WorkbenchScope{
-			Name:       config.DefaultUnitName,
-			Install:    true,
-			LeafConfig: ctx.Config,
-		}
-	}
-	desc := ""
-	if baseLeaf != nil {
-		desc = baseLeaf.Description
-	}
-	return config.NewSession(config.SessionInput{
-		MultiUnit:     false,
-		Resolved:      resolved,
-		BaseLeaf:      baseLeaf,
-		Description:   desc,
-		Options:       ctx.allOptions,
-		GlobalOptions: ctx.globalOptions,
-		ChipProfiles:  ctx.chipProfiles,
-		Scopes:        []config.WorkbenchScope{scope},
-	})
-}
-
 func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, error) {
 	if ctx == nil || ctx.Config == nil {
 		return nil, fmt.Errorf("project configuration is not initialized")
@@ -207,12 +144,7 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	if resolved != nil && resolved.Leaf != nil {
 		leaf = resolved.Leaf
 	}
-	var session *config.ConfigSession
-	if ctx.ws == nil || ctx.ws.root == ctx {
-		session = ctx.Workspace().ConfigSession()
-	} else {
-		session = newConfigSessionForContext(ctx)
-	}
+	session := config.NewSessionFromWorkbench(NewConfigWorkbench(ctx))
 
 	validateUnit := func(unit string) (*config.UnitSession, error) {
 		if unit == "" {
