@@ -47,10 +47,7 @@ func (s *Scheduler) needsCXXLinkVisited(node, consumer *BuildNode, sources []str
 			continue
 		}
 		kind := dep.Target.Kind()
-		if !dep.Target.IsLinkable() || dep.Target.Prebuilt() != "" || (kind != api.TargetStatic && kind != api.TargetObject) {
-			continue
-		}
-		if consumerKind == api.TargetObject || (consumerKind == api.TargetStatic && kind != api.TargetObject) {
+		if !cxxLinkSourceRule(consumerKind, kind, dep.Target) {
 			continue
 		}
 		visited[visitKey] = true
