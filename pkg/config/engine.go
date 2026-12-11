@@ -1222,15 +1222,26 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 			continue
 		}
 		opts := make(map[string]any)
+		resolved := ec.resolvePackageOptions(name, globalVals)
+		value := func(key string) (any, bool) {
+			res, ok := resolved[key]
+			if !ok {
+				return nil, false
+			}
+			return res.Value, true
+		}
 		if ec.foldedCfg != nil {
-			entry := GetEntry(ec.foldedCfg, name)
-			for k, v := range entry.Options {
-				opts[k] = v
+			for k := range GetEntry(ec.foldedCfg, name).Options {
+				if v, ok := value(k); ok {
+					opts[k] = v
+				}
 			}
 		}
 		if overrides := ec.pkgOverrides[name]; overrides != nil {
-			for k, v := range overrides {
-				opts[k] = v
+			for k := range overrides {
+				if v, ok := value(k); ok {
+					opts[k] = v
+				}
 			}
 		}
 		pkgDefs := ec.schemas[name].Options
@@ -1242,7 +1253,9 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 				if opt := pkgDefs[optName]; opt != nil && api.ValuesEqual(val, opt.Default()) {
 					continue
 				}
-				opts[optName] = val
+				if v, ok := value(optName); ok {
+					opts[optName] = v
+				}
 			}
 		}
 		for optName, opt := range ec.VisibleGlobalOptions(name) {

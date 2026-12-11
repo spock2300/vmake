@@ -141,3 +141,26 @@ func TestEvalKeepsTheTopologyErrorOnTheValue(t *testing.T) {
 		t.Fatalf("diagnostics = %+v, want one blocking evaluation diagnostic", diags)
 	}
 }
+
+func TestBuildKeyOptionsAgreesWithValue(t *testing.T) {
+	ec, err := NewConfigEngine().Eval(benchEvalInput())
+	if err != nil {
+		t.Fatalf("Eval: %v", err)
+	}
+	needed := map[string]bool{"//app": true, "//mid": true, "//leaf": true}
+	for pkg, opts := range ec.BuildKeyOptions(needed) {
+		for name, got := range opts {
+			want := ec.Value(Ref{Pkg: pkg, Option: name}).Value
+			if !SameValue(got, want) {
+				t.Fatalf("BuildKeyOptions[%s][%s] = %v, Value() = %v", pkg, name, got, want)
+			}
+			exported := ec.Export(pkg, ec.BuildGlobalValues())[name]
+			if !SameValue(got, exported) {
+				t.Fatalf("BuildKeyOptions[%s][%s] = %v, Export() = %v", pkg, name, got, exported)
+			}
+		}
+	}
+	if _, ok := ec.BuildKeyOptions(needed)["//util"]; ok {
+		t.Fatal("BuildKeyOptions included a package outside the needed set")
+	}
+}
