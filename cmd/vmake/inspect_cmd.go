@@ -302,6 +302,9 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		includeGraph:   true,
 	})
 	if err != nil {
+		if inner := optionFailure(err); inner != nil {
+			return fail("VMAKE_E_OPTION", inner)
+		}
 		if isUsageFailure(err) {
 			failErr := fail("VMAKE_E_OPTION", err)
 			if pipelineUsageFailure(err) {

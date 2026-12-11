@@ -343,7 +343,7 @@ func installPathsOf(placement build.ArtifactPlacement) []string {
 		if base == "" || base == "." || base == string(filepath.Separator) {
 			continue
 		}
-		dest := filepath.ToSlash(placement.InstallDirPath(".")) + "/" + base
+		dest := filepath.ToSlash(filepath.Join(".", placement.InstallSubdir, base))
 		if !seen[dest] {
 			seen[dest] = true
 			raw = append(raw, dest)

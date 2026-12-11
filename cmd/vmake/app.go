@@ -186,10 +186,6 @@ func isUsageFailure(err error) bool {
 	if errors.As(err, &usage) {
 		return true
 	}
-	var override *optionOverrideError
-	if errors.As(err, &override) {
-		return true
-	}
 	return pipeline.Classify(err) == pipeline.FailureUsage
 }
 

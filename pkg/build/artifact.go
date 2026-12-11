@@ -102,7 +102,7 @@ func (p ArtifactPlacement) RelInstallPath() string {
 	if p.InstallName == "" {
 		return ""
 	}
-	return filepath.ToSlash(p.InstallDirPath(".")) + "/" + p.InstallName
+	return filepath.ToSlash(filepath.Join(".", p.InstallSubdir, p.InstallName))
 }
 
 func (p ArtifactPlacement) InstallPath(prefix string) string {

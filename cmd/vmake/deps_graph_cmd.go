@@ -101,11 +101,24 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 	}
 	session, restore, err := app.openDepsInspection(execution, root, overrides, units, includeAll, true, true, jsonOut, locked, offline)
 	if err != nil {
-		return err
+		return depsOpenError(err)
 	}
 	defer session.Close()
 	restore()
 	return render(session.project)
+}
+
+// depsOpenError keeps the pre-existing per-command exit codes for the two
+// usage-shaped failures that reach a deps command: flag/override parse errors
+// and the single-unit --unit rejection.
+func depsOpenError(err error) error {
+	if inner := optionFailure(err); inner != nil {
+		return &usageError{err: inner}
+	}
+	if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
+		return &usageError{err: err}
+	}
+	return err
 }
 
 func (app *cliApp) newDepsGraphCmd() *cobra.Command {
@@ -341,8 +354,8 @@ Exits 0 when clean and 1 when any violation is detected.`,
 
 			session, restore, err := app.openDepsInspection(cmd.Context(), root, overrides, nil, false, true, true, jsonOut, locked, offline)
 			if err != nil {
-				if isUsageFailure(err) {
-					return &usageError{err: err}
+				if wrapped := depsOpenError(err); wrapped != err {
+					return wrapped
 				}
 				issue := pipeline.IssueFor(err)
 				return finishDepsCheck(cmd.OutOrStdout(), jsonOut, &pipeline.DepsCheckReport{

@@ -141,6 +141,9 @@ func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
 		configOnly: true,
 	})
 	if err != nil {
+		if inner := optionFailure(err); inner != nil {
+			fatalUsage("%v", inner)
+		}
 		if isUsageFailure(err) {
 			fatalUsage("%v", err)
 		}

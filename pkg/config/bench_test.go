@@ -164,3 +164,14 @@ func TestBuildKeyOptionsAgreesWithValue(t *testing.T) {
 		t.Fatal("BuildKeyOptions included a package outside the needed set")
 	}
 }
+
+func BenchmarkSessionSetSameValue(b *testing.B) {
+	session, _ := benchSession(b)
+	unit := session.Active()
+	unit.Set("//app", "level", "high")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		unit.Set("//app", "level", "high")
+	}
+}

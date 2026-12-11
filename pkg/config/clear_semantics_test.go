@@ -116,3 +116,24 @@ func TestRevertUsesTheSameRuleAsClear(t *testing.T) {
 		t.Fatalf("reverted inherited option = %v (exists %v), want an explicit null mask", value, exists)
 	}
 }
+
+func TestReevalSkipsUnchangedInputs(t *testing.T) {
+	inherited := newConfigFile()
+	inherited.SetOption("//app", "algo", "ecdsa")
+	session, _ := newClearSession(t, inherited)
+	unit := session.Active()
+
+	unit.Set("//app", "algo", "rsa")
+	first := unit.curEC
+	if first == nil {
+		t.Fatal("no effective config after Set")
+	}
+	unit.Set("//app", "algo", "rsa")
+	if got := unit.curEC; got != first {
+		t.Fatal("a mutation that leaves the draft unchanged re-ran the evaluation")
+	}
+	unit.Set("//app", "algo", "ed25519")
+	if got := unit.curEC; got == first {
+		t.Fatal("a real change reused the cached evaluation")
+	}
+}

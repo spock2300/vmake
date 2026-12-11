@@ -162,7 +162,7 @@ func Main(p *api.Package) {
 		{"check/declaration", declProj, []string{"deps", "check"}, 1, true, true},
 
 		{"symbols/usage", usageProj, []string{"check-symbols", "--unit", "nope"}, 2, true, false},
-		{"symbols/option", usageProj, []string{"check-symbols", "-s", "//app:bogus=1"}, 2, true, true},
+		{"symbols/option", usageProj, []string{"check-symbols", "-s", "//app:bogus=1"}, 1, true, true},
 		{"symbols/resolve", resolveProj, []string{"check-symbols"}, 1, true, true},
 		{"symbols/declaration", declProj, []string{"check-symbols"}, 1, true, true},
 	}

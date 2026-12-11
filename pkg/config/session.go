@@ -1,6 +1,9 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -112,6 +115,7 @@ type ScopeSession struct {
 	origActiveChip ActiveChipState
 	activeChip     ActiveChipState
 	clearPolicy    ClearPolicy
+	lastEvalKey    string
 	currentTC      string
 
 	initialPresets     map[string]string
@@ -742,7 +746,26 @@ func (u *ScopeSession) evalConfig(
 }
 
 func (u *ScopeSession) reeval() {
+	key := u.evalDigest()
+	if u.curEC != nil && key == u.lastEvalKey {
+		return
+	}
+	u.lastEvalKey = key
 	u.curEC = u.evalConfig(u.draftLeaf, u.derived, u.derivedOwners, u.activeChip)
+}
+
+// evalDigest identifies the inputs of one evaluation, so a mutation that leaves
+// the draft leaf, derived values and active chip unchanged does not re-run it.
+func (u *ScopeSession) evalDigest() string {
+	h := sha256.New()
+	leaf, _ := json.Marshal(u.draftLeaf)
+	h.Write(leaf)
+	derived, _ := json.Marshal(u.derived)
+	h.Write(derived)
+	owners, _ := json.Marshal(u.derivedOwners)
+	h.Write(owners)
+	fmt.Fprintf(h, "%+v", u.activeChip)
+	return string(h.Sum(nil))
 }
 
 func (u *ScopeSession) chipForConfig(cfg *ConfigFile) string {
