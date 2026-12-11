@@ -61,8 +61,8 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	if err != nil {
 		var inspectErr *inspectionStageError
 		if errors.As(err, &inspectErr) {
-			if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
-				fatalErr(inspectErr.err)
+			if pipelineUsageFailure(err) {
+				fatalUsage("%v", inspectErr.err)
 			}
 			vlog.Error("inspect: %v", inspectErr.err)
 			exitWithCode(1)

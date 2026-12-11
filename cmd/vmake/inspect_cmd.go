@@ -302,15 +302,12 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		includeGraph:   true,
 	})
 	if err != nil {
-		var overrideErr *optionOverrideError
-		if errors.As(err, &overrideErr) {
-			return fail("VMAKE_E_OPTION", overrideErr.err)
-		}
-		if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
-			if failErr := fail("VMAKE_E_OPTION", err); failErr != nil {
+		if isUsageFailure(err) {
+			failErr := fail("VMAKE_E_OPTION", err)
+			if pipelineUsageFailure(err) {
 				return &usageError{err: failErr}
 			}
-			return &usageError{err: err}
+			return failErr
 		}
 		return fail("VMAKE_E_INSPECT", err)
 	}

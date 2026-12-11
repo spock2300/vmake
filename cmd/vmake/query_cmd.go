@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -142,11 +141,7 @@ func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
 		configOnly: true,
 	})
 	if err != nil {
-		var overrideErr *optionOverrideError
-		if errors.As(err, &overrideErr) {
-			fatalUsage("%v", overrideErr.err)
-		}
-		if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
+		if isUsageFailure(err) {
 			fatalUsage("%v", err)
 		}
 		fatalErr(err)

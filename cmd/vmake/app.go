@@ -170,6 +170,10 @@ func exitCodeFor(err error) int {
 	return exitCodeForFailure(err)
 }
 
+func pipelineUsageFailure(err error) bool {
+	return pipeline.Classify(err) == pipeline.FailureUsage
+}
+
 func exitCodeForFailure(err error) int {
 	if isUsageFailure(err) {
 		return 2

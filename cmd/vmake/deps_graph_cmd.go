@@ -101,7 +101,7 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 	}
 	session, restore, err := app.openDepsInspection(execution, root, overrides, units, includeAll, true, true, jsonOut, locked, offline)
 	if err != nil {
-		return unwrapDepsOpenErr(err)
+		return err
 	}
 	defer session.Close()
 	restore()
@@ -341,9 +341,8 @@ Exits 0 when clean and 1 when any violation is detected.`,
 
 			session, restore, err := app.openDepsInspection(cmd.Context(), root, overrides, nil, false, true, true, jsonOut, locked, offline)
 			if err != nil {
-				var overrideErr *optionOverrideError
-				if errors.As(err, &overrideErr) {
-					return &usageError{err: overrideErr.err}
+				if isUsageFailure(err) {
+					return &usageError{err: err}
 				}
 				issue := pipeline.IssueFor(err)
 				return finishDepsCheck(cmd.OutOrStdout(), jsonOut, &pipeline.DepsCheckReport{
@@ -363,16 +362,6 @@ Exits 0 when clean and 1 when any violation is detected.`,
 	return cmd
 }
 
-func unwrapDepsOpenErr(err error) error {
-	var overrideErr *optionOverrideError
-	if errors.As(err, &overrideErr) {
-		return &usageError{err: overrideErr.err}
-	}
-	if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
-		return &usageError{err: err}
-	}
-	return err
-}
 
 func warnTargetDeclareIssues(w io.Writer, unit string, facts pipeline.GraphFacts) {
 	for _, iss := range facts.Issues {
