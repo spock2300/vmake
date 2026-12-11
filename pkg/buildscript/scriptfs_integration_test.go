@@ -49,6 +49,11 @@ func Main(p *api.Package) {
 // resolution is in effect. Safe to call from non-test goroutines: failures
 // are reported via t.Errorf and the bool sentinel stops further work.
 func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
+	// BindEvalBuild runs the callbacks in the package directory, which is a
+	// process-wide chdir; two concurrent packages would race it and leave the
+	// process in a temp dir that cleanup removes.
+	buildCallbackMu.Lock()
+	defer buildCallbackMu.Unlock()
 	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Origin: api.SourceLocal}
 	pkg, err := LoadBuildScript(src)
 	if err != nil {
@@ -61,6 +66,8 @@ func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
 	}
 	return true
 }
+
+var buildCallbackMu sync.Mutex
 
 func TestScriptRelativeFileIOInCallbacks(t *testing.T) {
 	dir := writeScriptPackage(t, "pkgA")
