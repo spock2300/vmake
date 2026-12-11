@@ -73,19 +73,17 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		result.links = append(result.links, depNode.Target.PublicLinks()...)
 	}
 
+	walk := &depWalk{s: s, seen: visitedLink, key: nameKey}
 	var collectLinkDep func(depName string) error
 	collectLinkDep = func(depName string) error {
-		if visitedLink[depName] {
-			return nil
-		}
-		visitedLink[depName] = true
-		depNode, err := s.graph.GetNode(depName)
+		step, err := walk.step(depName, node.PkgName, node.Target.Kind())
 		if err != nil {
 			return fmt.Errorf("dependency not found: %s", depName)
 		}
-		if s.isCrossTargetToHostEdge(node.PkgName, depNode.PkgName) {
+		if step.Skip {
 			return nil
 		}
+		depNode := step.Dep
 
 		if !visitedPublic[depName] {
 			visitedPublic[depName] = true
@@ -98,7 +96,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			}
 		}
 
-		if isGroupingVoidTarget(depNode.Target) && len(depNode.Deps) > 0 {
+		if step.Grouping {
 			if !depNode.Target.IsLinkable() {
 				return nil
 			}

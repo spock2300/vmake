@@ -14,10 +14,11 @@ type cxxVisitKey struct {
 }
 
 func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
-	return s.needsCXXLinkVisited(node, node, sources, make(map[cxxVisitKey]bool))
+	walk := &depWalk{s: s, seen: make(map[string]bool), key: nameKindKey}
+	return s.needsCXXLinkWalk(walk, node, node, sources)
 }
 
-func (s *Scheduler) needsCXXLinkVisited(node, consumer *BuildNode, sources []string, visited map[cxxVisitKey]bool) (bool, error) {
+func (s *Scheduler) needsCXXLinkWalk(walk *depWalk, node, consumer *BuildNode, sources []string) (bool, error) {
 	for _, source := range sources {
 		if sourceLanguage(source) == "cxx" {
 			return true, nil
@@ -25,23 +26,19 @@ func (s *Scheduler) needsCXXLinkVisited(node, consumer *BuildNode, sources []str
 	}
 	consumerKind := consumer.Target.Kind()
 	for _, name := range node.Deps {
-		dep, err := s.graph.GetNode(name)
+		step, err := walk.step(name, consumer.PkgName, consumerKind)
 		if err != nil {
 			return false, err
 		}
-		if s.isCrossTargetToHostEdge(consumer.PkgName, dep.PkgName) {
+		if step.Skip {
 			continue
 		}
-		visitKey := cxxVisitKey{name: name, kind: consumerKind}
-		if visited[visitKey] {
-			continue
-		}
-		if isGroupingVoidTarget(dep.Target) {
+		dep := step.Dep
+		if step.Grouping {
 			if !dep.Target.IsLinkable() {
 				continue
 			}
-			visited[visitKey] = true
-			if needsCXX, err := s.needsCXXLinkVisited(dep, consumer, nil, visited); needsCXX || err != nil {
+			if needsCXX, err := s.needsCXXLinkWalk(walk, dep, consumer, nil); needsCXX || err != nil {
 				return needsCXX, err
 			}
 			continue
@@ -50,7 +47,6 @@ func (s *Scheduler) needsCXXLinkVisited(node, consumer *BuildNode, sources []str
 		if !cxxLinkSourceRule(consumerKind, kind, dep.Target) {
 			continue
 		}
-		visited[visitKey] = true
 		info, err := s.pkgInfoOf(dep.PkgName)
 		if err != nil {
 			return false, err
@@ -59,7 +55,7 @@ func (s *Scheduler) needsCXXLinkVisited(node, consumer *BuildNode, sources []str
 		if err != nil {
 			return false, err
 		}
-		if needsCXX, err := s.needsCXXLinkVisited(dep, dep, files, visited); needsCXX || err != nil {
+		if needsCXX, err := s.needsCXXLinkWalk(walk, dep, dep, files); needsCXX || err != nil {
 			return needsCXX, err
 		}
 	}
