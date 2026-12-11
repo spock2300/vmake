@@ -182,11 +182,7 @@ func isUsageFailure(err error) bool {
 	if errors.As(err, &override) {
 		return true
 	}
-	var resolvedOverride *pipeline.OverrideError
-	if errors.As(err, &resolvedOverride) {
-		return true
-	}
-	return errors.Is(err, pipeline.ErrUnitFilterSingleUnit)
+	return pipeline.Classify(err) == pipeline.FailureUsage
 }
 
 // resetProcessState clears the remaining package-level state that is not yet
