@@ -112,8 +112,11 @@ func TestArtifactPlacementStagedPathsDeriveFromInstallName(t *testing.T) {
 	if want := filepath.Join("/stage", "lib", "libapp.dll"); placement.StagedLibPath() != want {
 		t.Fatalf("StagedLibPath = %q, want %q", placement.StagedLibPath(), want)
 	}
-	if want := filepath.Join("/stage", "lib", "libapp.dll"); placement.StagedLibPath() != want {
-		t.Fatalf("StagedLibPath = %q, want %q", placement.StagedLibPath(), want)
+	if want := filepath.Join("/stage", "lib", "libapp.dll.a"); placement.StagedImportLibPath() != want {
+		t.Fatalf("StagedImportLibPath = %q, want %q", placement.StagedImportLibPath(), want)
+	}
+	if want := filepath.Join("/stage", "include"); placement.StagedIncludeDir() != want {
+		t.Fatalf("StagedIncludeDir = %q, want %q", placement.StagedIncludeDir(), want)
 	}
 	if want := filepath.Join("/prefix", "lib", "libapp.dll"); placement.InstallPath("/prefix") != want {
 		t.Fatalf("InstallPath = %q, want %q", placement.InstallPath("/prefix"), want)
