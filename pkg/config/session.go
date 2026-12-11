@@ -944,17 +944,23 @@ func (u *ScopeSession) Set(pkg, name string, val any) {
 }
 
 func (u *ScopeSession) Revert(pkg, name string) {
-	cfgPkg := normalizeScopePkg(pkg)
-	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, false)
+	u.unsetKey(normalizeScopePkg(pkg), name)
 	u.reeval()
 }
 
 func (u *ScopeSession) Clear(pkg, name string) {
-	cfgPkg := normalizeScopePkg(pkg)
+	u.unsetKey(normalizeScopePkg(pkg), name)
+	u.reeval()
+}
+
+// unsetKey is the single rule for removing a local edit, shared by `--unset`
+// (Clear) and the TUI revert: a value an inherited or global layer would
+// supply is cleared with an explicit null mask, unless the session asked for
+// plain deletion.
+func (u *ScopeSession) unsetKey(cfgPkg, name string) {
 	_, hasInh, _ := u.inheritedValue(cfgPkg, name)
 	mask := hasInh && u.clearPolicy != ClearDeletes
 	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, mask)
-	u.reeval()
 }
 
 func (u *ScopeSession) Reset(pkg, name string) {

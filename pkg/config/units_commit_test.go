@@ -85,7 +85,7 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		}
 	})
 
-	t.Run("Revert restores inherited extends and shared values and drops leaf overrides", func(t *testing.T) {
+	t.Run("Revert masks inherited extends and shared values like Clear", func(t *testing.T) {
 		s := newMultiSession()
 		app := s.Scope("app")
 
@@ -96,13 +96,13 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 
 		app.Revert(GlobalScope, api.OptimizationOptionName)
 		st = app.State(GlobalScope, api.OptimizationOptionName)
-		if st.Value != "2" || st.Provenance != ProvenanceExtends || !st.Modified || st.LeafExplicit {
+		if st.Value != "0" || st.Provenance != ProvenanceDefault || !st.Modified || st.LeafExplicit || !st.LeafCleared {
 			t.Fatalf("after Revert optimization state = %+v", st)
 		}
 
 		app.Revert("common", "algo")
 		stAlgo := app.State("common", "algo")
-		if stAlgo.Value != "ecdsa" || stAlgo.Provenance != ProvenanceShared || !stAlgo.Modified || stAlgo.LeafExplicit {
+		if stAlgo.Value != "none" || stAlgo.Provenance != ProvenanceDefault || !stAlgo.Modified || stAlgo.LeafExplicit || !stAlgo.LeafCleared {
 			t.Fatalf("after Revert algo state = %+v", stAlgo)
 		}
 
@@ -110,13 +110,15 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if g := out.Units["app"].Global; g != nil {
-			if _, exists := g.Options[api.OptimizationOptionName]; exists {
-				t.Fatalf("reverted optimization survived in leaf: %+v", g.Options)
-			}
+		if g := out.Units["app"].Global; g == nil {
+			t.Fatal("expected the reverted optimization to be masked in the leaf")
+		} else if v, exists := g.Options[api.OptimizationOptionName]; !exists || v != nil {
+			t.Fatalf("reverted optimization = %v (exists %v), want an explicit null mask", v, exists)
 		}
-		if e := out.Units["app"].Entries["common"]; e != nil {
-			t.Fatalf("reverted common entry survived in leaf: %+v", e)
+		if e := out.Units["app"].Entries["common"]; e == nil {
+			t.Fatal("expected the reverted common option to be masked in the leaf")
+		} else if v, exists := e.Options["algo"]; !exists || v != nil {
+			t.Fatalf("reverted algo = %v (exists %v), want an explicit null mask", v, exists)
 		}
 	})
 
@@ -127,12 +129,6 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		st := boot.State("common", "algo")
 		if st.Value != "ecdsa" || st.Provenance != ProvenanceShared || st.LeafExplicit {
 			t.Fatalf("initial boot algo state = %+v", st)
-		}
-
-		// Revert on a purely inherited option is a no-op.
-		boot.Revert("common", "algo")
-		if boot.IsModified("common", "algo") || boot.Get("common", "algo") != "ecdsa" {
-			t.Fatalf("Revert on inherited option should be no-op")
 		}
 
 		// Clear writes a null mask so the default ("none") takes effect.

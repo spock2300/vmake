@@ -14,8 +14,8 @@ type depWalk struct {
 	skipHost bool
 }
 
-func (s *Scheduler) depWalk(seen map[string]bool, key func(string, api.TargetKind) string, skipHost bool) *depWalk {
-	return &depWalk{graph: s.graph, isHost: s.isHostPkg, seen: seen, key: key, skipHost: skipHost}
+func (s *Scheduler) policyWalk(p depWalkPolicy, seen map[string]bool) *depWalk {
+	return &depWalk{graph: s.graph, isHost: s.isHostPkg, seen: seen, key: p.key, skipHost: p.skipHost}
 }
 
 type depWalkStep struct {
@@ -42,6 +42,21 @@ func (w *depWalk) step(name, consumerPkg string, consumerKind api.TargetKind) (d
 		Grouping: isGroupingVoidTarget(dep.Target) && len(dep.Deps) > 0,
 	}, nil
 }
+
+// depWalkPolicy is the data form of a walk's rules: which key dedupes visits,
+// whether host edges are skipped, and the gate a dependency must pass.
+type depWalkPolicy struct {
+	name     string
+	key      func(name string, consumerKind api.TargetKind) string
+	skipHost bool
+	gate     func(consumerKind, depKind api.TargetKind, dep *api.Target) bool
+}
+
+var (
+	artifactWalkPolicy = depWalkPolicy{name: "artifact", key: nameKey, skipHost: true, gate: func(_, _ api.TargetKind, dep *api.Target) bool { return linkArtifactRule(dep) }}
+	cxxLinkWalkPolicy  = depWalkPolicy{name: "cxx-link", key: nameKindKey, skipHost: true, gate: cxxLinkSourceRule}
+	includeWalkPolicy  = depWalkPolicy{name: "include", key: nameKey, skipHost: false}
+)
 
 func nameKey(name string, _ api.TargetKind) string { return name }
 

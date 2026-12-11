@@ -95,3 +95,24 @@ func TestClearPolicyDeletesInsteadOfMasking(t *testing.T) {
 		}
 	}
 }
+
+func TestRevertUsesTheSameRuleAsClear(t *testing.T) {
+	inherited := newConfigFile()
+	inherited.SetOption("//app", "algo", "ecdsa")
+
+	session, _ := newClearSession(t, inherited)
+	unit := session.Active()
+	unit.Revert("//app", "algo")
+
+	out, err := session.Commit(nil)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	entry, ok := out.Entries["//app"]
+	if !ok {
+		t.Fatal("Revert of an inherited option left no entry, want an explicit null mask")
+	}
+	if value, exists := entry.Options["algo"]; !exists || value != nil {
+		t.Fatalf("reverted inherited option = %v (exists %v), want an explicit null mask", value, exists)
+	}
+}

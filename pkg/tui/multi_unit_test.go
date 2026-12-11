@@ -121,11 +121,11 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 
 	m.selectedPkg = GlobalPkgName
 	m.resetOptionToDefault("optimization")
-	if got := m.getValue("optimization"); got != "s" {
-		t.Fatalf("single-stage R on inherited option must be no-op, got %v", got)
+	if got := m.getValue("optimization"); got != "0" {
+		t.Fatalf("single-stage R on inherited option = %v, want the default 0 (masked)", got)
 	}
-	if m.hasAnyMultiUnitChanges() {
-		t.Fatalf("single-stage R on inherited option must not mark modified")
+	if !m.hasAnyMultiUnitChanges() {
+		t.Fatalf("single-stage R on inherited option must mark the unit modified")
 	}
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'>'}})
@@ -156,14 +156,11 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 
 	m.selectedPkg = GlobalPkgName
 	m.resetOptionToDefault("optimization")
-	if got := m.getValue("optimization"); got != "2" {
-		t.Fatalf("R on unit override optimization = %v, want inherited '2'", got)
+	if got := m.getValue("optimization"); got != "0" {
+		t.Fatalf("R on unit override optimization = %v, want the default 0 (masked)", got)
 	}
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" {
-		t.Fatalf("after R, badge = %q, want [extends]", badge)
-	}
-	if got := m.totalModifiedCount(); got != 1 {
-		t.Fatalf("totalModifiedCount = %d, want 1", got)
+	if got := m.totalModifiedCount(); got != 2 {
+		t.Fatalf("totalModifiedCount = %d, want 2", got)
 	}
 
 	m.SwitchScope(0)
@@ -177,8 +174,8 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	m.confirmQuit = false
 	m.SwitchScope(1)
 	m.setDescription("updated multi-unit desc")
-	if got := m.totalModifiedCount(); got != 2 {
-		t.Fatalf("totalModifiedCount with description edit = %d, want 2", got)
+	if got := m.totalModifiedCount(); got != 3 {
+		t.Fatalf("totalModifiedCount with description edit = %d, want 3", got)
 	}
 	m.saved = true
 	committed, err := m.result().Commit(nil)
@@ -188,10 +185,10 @@ func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	if committed.Description != "updated multi-unit desc" {
 		t.Fatalf("committed Description = %q, want updated multi-unit desc", committed.Description)
 	}
-	if appUnit := committed.Units["app"]; appUnit != nil && appUnit.Global != nil {
-		if _, exists := appUnit.Global.Options["optimization"]; exists {
-			t.Fatalf("reverted unit override must be removed from leaf app unit, got %+v", appUnit.Global.Options)
-		}
+	if appUnit := committed.Units["app"]; appUnit == nil || appUnit.Global == nil {
+		t.Fatal("expected the reverted unit override to be masked in the leaf app unit")
+	} else if v, exists := appUnit.Global.Options["optimization"]; !exists || v != nil {
+		t.Fatalf("reverted optimization = %v (exists %v), want an explicit null mask", v, exists)
 	}
 }
 
@@ -629,11 +626,8 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	}
 	m.selectedPkg = "//common"
 	m.resetOptionToDefault("algo")
-	if got := m.getValue("algo"); got != "ecdsa" {
-		t.Fatalf("reverted algo = %v, want shared ecdsa", got)
-	}
-	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
-		t.Fatalf("reverted //common:algo provenance = %q, want [shared]", badge)
+	if got := m.getValue("algo"); got != "none" {
+		t.Fatalf("reverted algo = %v, want the default none (masked)", got)
 	}
 	m.saved = true
 	committed, err := m.result().Commit(nil)
@@ -643,7 +637,9 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	if committed.Shared == nil || committed.Shared.Entries["//common"].Options["algo"] != "ecdsa" {
 		t.Fatalf("expected shared section preserved, got %+v", committed.Shared)
 	}
-	if appUnit := committed.Units["app"]; appUnit != nil && appUnit.Entries["//common"] != nil {
-		t.Fatalf("expected reverted unit override removed from app leaf, got %+v", appUnit.Entries["//common"])
+	if appUnit := committed.Units["app"]; appUnit == nil || appUnit.Entries["//common"] == nil {
+		t.Fatal("expected the reverted option to be masked in the app leaf")
+	} else if v, exists := appUnit.Entries["//common"].Options["algo"]; !exists || v != nil {
+		t.Fatalf("reverted algo = %v (exists %v), want an explicit null mask", v, exists)
 	}
 }

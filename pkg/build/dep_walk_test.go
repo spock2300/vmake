@@ -48,7 +48,7 @@ func depWalkFixture(t *testing.T) (*Scheduler, *BuildNode, *BuildNode, *BuildNod
 
 func TestDepWalkStepSharedRules(t *testing.T) {
 	s, _, _, _ := depWalkFixture(t)
-	walk := s.depWalk(make(map[string]bool), nameKey, true)
+	walk := s.policyWalk(artifactWalkPolicy, make(map[string]bool))
 
 	step, err := walk.step("//lib:static", "//app", api.TargetBinary)
 	if err != nil || step.Skip || step.Grouping {
@@ -80,4 +80,70 @@ func TestDepWalkKeysSeparateConsumerKindsOnlyWhereNeeded(t *testing.T) {
 	if nameKindKey("//p:t", api.TargetBinary) == nameKindKey("//p:t", api.TargetStatic) {
 		t.Fatal("nameKindKey must separate consumer kinds")
 	}
+}
+
+func TestDepWalkPoliciesAreData(t *testing.T) {
+	s, node, _, _ := depWalkFixture(t)
+	graph := s.graph
+	nodes := []string{node.FullName, "//lib:static", "//lib:leaf", "//group:group", "//host:host"}
+
+	visited := func(p depWalkPolicy) []string {
+		walk := s.policyWalk(p, map[string]bool{})
+		var seen []string
+		for _, name := range nodes {
+			step, err := walk.step(name, node.PkgName, api.TargetBinary)
+			if err != nil {
+				t.Fatalf("%s step(%s): %v", p.name, name, err)
+			}
+			if !step.Skip {
+				seen = append(seen, name)
+			}
+		}
+		if graph == nil {
+			t.Fatal("nil graph")
+		}
+		return seen
+	}
+
+	artifact := visited(artifactWalkPolicy)
+	includes := visited(includeWalkPolicy)
+	if contains(includes, "//host:host") == false {
+		t.Fatalf("include policy skipped the host edge: %v", includes)
+	}
+	if contains(artifact, "//host:host") {
+		t.Fatalf("artifact policy followed the host edge: %v", artifact)
+	}
+
+	same := visited(artifactWalkPolicy)
+	if len(same) != len(artifact) || !sameSet(same, artifact) {
+		t.Fatalf("same policy visited %v then %v", artifact, same)
+	}
+	if cxx := visited(cxxLinkWalkPolicy); contains(cxx, "//host:host") {
+		t.Fatalf("cxx policy followed the host edge: %v", cxx)
+	}
+}
+
+func contains(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+func sameSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := make(map[string]bool, len(a))
+	for _, item := range a {
+		seen[item] = true
+	}
+	for _, item := range b {
+		if !seen[item] {
+			return false
+		}
+	}
+	return true
 }
