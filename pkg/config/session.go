@@ -9,6 +9,15 @@ import (
 
 const GlobalScope = "__global__"
 
+// ClearPolicy decides what clearing an option writes: an explicit null mask that
+// keeps an inherited value cleared, or a plain removal that lets it resurface.
+type ClearPolicy uint8
+
+const (
+	ClearMasksInherited ClearPolicy = iota
+	ClearDeletes
+)
+
 type OptionDiff struct {
 	Unit          string
 	Package       string
@@ -49,6 +58,7 @@ type SessionInput struct {
 	ChipProfiles    map[string]api.ChipProfile
 	KConfigs        map[string][]*api.KConfigEntry
 	DisplayDefaults func(toolchain string) map[string]any
+	Clear           ClearPolicy
 	Scopes          []WorkbenchScope
 }
 
@@ -63,13 +73,14 @@ type ConfigSession struct {
 	chipProfiles    map[string]api.ChipProfile
 	kconfigs        map[string][]*api.KConfigEntry
 	displayDefaults func(toolchain string) map[string]any
+	clearPolicy     ClearPolicy
 
-	scopes    []*UnitSession
-	scopeMap  map[string]*UnitSession
+	scopes    []*ScopeSession
+	scopeMap  map[string]*ScopeSession
 	activeIdx int
 }
 
-type UnitSession struct {
+type ScopeSession struct {
 	parent          *ConfigSession
 	Options         map[string]map[string]*api.Option
 	GlobalOptions   map[string]*api.Option
@@ -100,6 +111,7 @@ type UnitSession struct {
 	origDerivedOwn map[string]map[string]string
 	origActiveChip ActiveChipState
 	activeChip     ActiveChipState
+	clearPolicy    ClearPolicy
 	currentTC      string
 
 	initialPresets     map[string]string
@@ -186,7 +198,8 @@ func NewSession(in SessionInput) *ConfigSession {
 		chipProfiles:    chipProfiles,
 		kconfigs:        kconfigs,
 		displayDefaults: in.DisplayDefaults,
-		scopeMap:        make(map[string]*UnitSession, max(1, len(in.Scopes))),
+		clearPolicy:     in.Clear,
+		scopeMap:        make(map[string]*ScopeSession, max(1, len(in.Scopes))),
 	}
 
 	scopeInputs := in.Scopes
@@ -198,18 +211,19 @@ func NewSession(in SessionInput) *ConfigSession {
 		}}
 	}
 	for _, scIn := range scopeInputs {
-		u := s.newUnitSession(scIn)
+		u := s.newScopeSession(scIn)
 		s.scopes = append(s.scopes, u)
 		s.scopeMap[u.name] = u
 	}
 	return s
 }
 
-func (s *ConfigSession) newUnitSession(in WorkbenchScope) *UnitSession {
+func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 	name := in.Name
 	if name == "" {
 		name = DefaultUnitName
 	}
+	clearPolicy := s.clearPolicy
 	inheritedTiers := cloneConfigTiers(in.Inherited)
 	inheritedCfg, inheritedProv := foldEvalTiers(inheritedTiers, nil)
 
@@ -249,7 +263,7 @@ func (s *ConfigSession) newUnitSession(in WorkbenchScope) *UnitSession {
 		}
 	}
 
-	u := &UnitSession{
+	u := &ScopeSession{
 		parent:             s,
 		Options:            s.options,
 		GlobalOptions:      s.globalOptions,
@@ -275,6 +289,7 @@ func (s *ConfigSession) newUnitSession(in WorkbenchScope) *UnitSession {
 		origDerivedOwn:     cloneNestedString(in.DerivedOwners),
 		origActiveChip:     in.InitialPreview.ActiveChip,
 		activeChip:         in.InitialPreview.ActiveChip,
+		clearPolicy:        clearPolicy,
 		currentTC:          in.CurrentToolchain,
 		initialPresets:     initPresets,
 		initialKConfigText: initKCText,
@@ -353,7 +368,7 @@ func buildSparseConfig(
 
 func (s *ConfigSession) MultiUnit() bool                  { return s != nil && s.multiUnit }
 func (s *ConfigSession) Resolved() *ResolvedProjectConfig { return s.resolved }
-func (s *ConfigSession) Scopes() []*UnitSession           { return s.scopes }
+func (s *ConfigSession) Scopes() []*ScopeSession           { return s.scopes }
 func (s *ConfigSession) ActiveIndex() int                 { return s.activeIdx }
 func (s *ConfigSession) Description() string              { return s.desc }
 func (s *ConfigSession) OrigDescription() string          { return s.origDesc }
@@ -365,7 +380,7 @@ func (s *ConfigSession) SetDescription(desc string) {
 	s.desc = desc
 }
 
-func (s *ConfigSession) Scope(unit string) *UnitSession {
+func (s *ConfigSession) Scope(unit string) *ScopeSession {
 	if s == nil {
 		return nil
 	}
@@ -375,7 +390,7 @@ func (s *ConfigSession) Scope(unit string) *UnitSession {
 	return s.scopeMap[unit]
 }
 
-func (s *ConfigSession) Active() *UnitSession {
+func (s *ConfigSession) Active() *ScopeSession {
 	if s == nil || len(s.scopes) == 0 {
 		return nil
 	}
@@ -564,14 +579,13 @@ func setTargetEntry(cfg *ConfigFile, unitName, pkg string, entry *EntryConfig) {
 	ensureUnitEntries(cfg, unitName)[pkg] = entry
 }
 
-func (u *UnitSession) Name() string        { return u.name }
-func (u *UnitSession) Install() bool       { return u.install }
-func (u *UnitSession) Roots() []string     { return u.roots }
-func (u *UnitSession) Extends() string     { return u.extends }
-func (u *UnitSession) Consumers() []string { return u.consumers }
-func (u *UnitSession) FocusActive() bool   { return u.focusActive }
-func (u *UnitSession) Preview() Preview    { return u.preview }
-func (u *UnitSession) HasPreview() bool    { return u.previewFn != nil }
+func (u *ScopeSession) Name() string        { return u.name }
+func (u *ScopeSession) Install() bool       { return u.install }
+func (u *ScopeSession) Roots() []string     { return u.roots }
+func (u *ScopeSession) Extends() string     { return u.extends }
+func (u *ScopeSession) Consumers() []string { return u.consumers }
+func (u *ScopeSession) FocusActive() bool   { return u.focusActive }
+func (u *ScopeSession) Preview() Preview    { return u.preview }
 
 func normalizeScopePkg(pkg string) string {
 	if pkg == GlobalScope {
@@ -625,7 +639,7 @@ func leafKeyState(cfg *ConfigFile, cfgPkg, name string) (val any, explicit bool,
 	return nil, false, false
 }
 
-func (u *UnitSession) inheritedValue(cfgPkg, name string) (any, bool, Provenance) {
+func (u *ScopeSession) inheritedValue(cfgPkg, name string) (any, bool, Provenance) {
 	if u.inheritedCfg == nil {
 		return nil, false, ""
 	}
@@ -647,7 +661,7 @@ func (u *UnitSession) inheritedValue(cfgPkg, name string) (any, bool, Provenance
 	return val, true, ProvenanceExtends
 }
 
-func (u *UnitSession) tiersFor(leafCfg *ConfigFile) []ConfigTier {
+func (u *ScopeSession) tiersFor(leafCfg *ConfigFile) []ConfigTier {
 	tiers := make([]ConfigTier, 0, len(u.inheritedTiers)+1)
 	tiers = append(tiers, u.inheritedTiers...)
 	if leafCfg != nil {
@@ -656,7 +670,7 @@ func (u *UnitSession) tiersFor(leafCfg *ConfigFile) []ConfigTier {
 	return tiers
 }
 
-func (u *UnitSession) evalConfig(
+func (u *ScopeSession) evalConfig(
 	leafCfg *ConfigFile,
 	derived map[string]map[string]any,
 	derivedOwners map[string]map[string]string,
@@ -727,11 +741,11 @@ func (u *UnitSession) evalConfig(
 	return ec
 }
 
-func (u *UnitSession) reeval() {
+func (u *ScopeSession) reeval() {
 	u.curEC = u.evalConfig(u.draftLeaf, u.derived, u.derivedOwners, u.activeChip)
 }
 
-func (u *UnitSession) chipForConfig(cfg *ConfigFile) string {
+func (u *ScopeSession) chipForConfig(cfg *ConfigFile) string {
 	if cfg != nil && cfg.Global != nil {
 		if v, ok := cfg.Global.Options[api.ChipOptionName].(string); ok && v != "" {
 			return v
@@ -745,17 +759,24 @@ func (u *UnitSession) chipForConfig(cfg *ConfigFile) string {
 	return ""
 }
 
-func (u *UnitSession) Effective() *EffectiveConfig { return u.curEC }
-func (u *UnitSession) Baseline() *EffectiveConfig  { return u.origEC }
+func (u *ScopeSession) Baseline() *EffectiveConfig  { return u.origEC }
 
-func (u *UnitSession) Resolved(pkg, name string) (ResolvedOption, bool) {
-	if isGlobalScope(pkg) {
-		return u.curEC.GlobalOption(name)
+func (u *ScopeSession) Value(ref Ref) ResolvedOption {
+	if u == nil {
+		return ResolvedOption{}
 	}
-	return u.curEC.PackageOption(pkg, name)
+	return u.curEC.Value(ref)
 }
 
-func (u *UnitSession) State(pkg, name string) OptionState {
+func (u *ScopeSession) Resolved(pkg, name string) (ResolvedOption, bool) {
+	res := u.Value(Ref{Pkg: normalizeScopePkg(pkg), Option: name})
+	if res.Value == nil && res.Provenance == "" {
+		return res, false
+	}
+	return res, true
+}
+
+func (u *ScopeSession) State(pkg, name string) OptionState {
 	cfgPkg := normalizeScopePkg(pkg)
 	inhVal, hasInh, inhProv := u.inheritedValue(cfgPkg, name)
 	_, origExp, origCleared := leafKeyState(u.origLeaf, cfgPkg, name)
@@ -795,15 +816,15 @@ func (u *UnitSession) State(pkg, name string) OptionState {
 	}
 }
 
-func (u *UnitSession) Get(pkg, name string) any {
+func (u *ScopeSession) Get(pkg, name string) any {
 	return u.valueFrom(u.curEC, pkg, name)
 }
 
-func (u *UnitSession) Orig(pkg, name string) any {
+func (u *ScopeSession) Orig(pkg, name string) any {
 	return u.valueFrom(u.origEC, pkg, name)
 }
 
-func (u *UnitSession) valueFrom(ec *EffectiveConfig, pkg, name string) any {
+func (u *ScopeSession) valueFrom(ec *EffectiveConfig, pkg, name string) any {
 	if isGlobalScope(pkg) {
 		if res, ok := ec.GlobalOption(name); ok && res.Value != nil && res.Value != "" {
 			return res.Value
@@ -816,7 +837,7 @@ func (u *UnitSession) valueFrom(ec *EffectiveConfig, pkg, name string) any {
 	return nil
 }
 
-func (u *UnitSession) Default(pkg, name string) any {
+func (u *ScopeSession) Default(pkg, name string) any {
 	if def := u.DeclaredDefault(pkg, name); def != nil && def != "" {
 		return def
 	}
@@ -828,7 +849,7 @@ func (u *UnitSession) Default(pkg, name string) any {
 	return u.DeclaredDefault(pkg, name)
 }
 
-func (u *UnitSession) DeclaredDefault(pkg, name string) any {
+func (u *ScopeSession) DeclaredDefault(pkg, name string) any {
 	if !isGlobalScope(pkg) {
 		if derivedPkg := u.derived[pkg]; derivedPkg != nil {
 			if dv, ok := derivedPkg[name]; ok && dv != nil {
@@ -871,7 +892,7 @@ func (u *UnitSession) DeclaredDefault(pkg, name string) any {
 	return nil
 }
 
-func (u *UnitSession) ChipTargetsApply(profile api.ChipProfile, toolchainName string) bool {
+func (u *ScopeSession) ChipTargetsApply(profile api.ChipProfile, toolchainName string) bool {
 	return ChipTargetsApply(profile, toolchainName, func(name string) string {
 		if u.DisplayDefaults == nil {
 			return ""
@@ -881,11 +902,11 @@ func (u *UnitSession) ChipTargetsApply(profile api.ChipProfile, toolchainName st
 	})
 }
 
-func (u *UnitSession) DisplayFallback(name string) any {
+func (u *ScopeSession) DisplayFallback(name string) any {
 	return u.displayFallbackFor(u.curEC, name)
 }
 
-func (u *UnitSession) displayFallbackFor(ec *EffectiveConfig, name string) any {
+func (u *ScopeSession) displayFallbackFor(ec *EffectiveConfig, name string) any {
 	if ec != nil && ec.ChipConflict() != "" {
 		return nil
 	}
@@ -916,26 +937,27 @@ func (u *UnitSession) displayFallbackFor(ec *EffectiveConfig, name string) any {
 	return defaults[name]
 }
 
-func (u *UnitSession) Set(pkg, name string, val any) {
+func (u *ScopeSession) Set(pkg, name string, val any) {
 	cfgPkg := normalizeScopePkg(pkg)
 	u.draftLeaf.SetOption(cfgPkg, name, val)
 	u.reeval()
 }
 
-func (u *UnitSession) Revert(pkg, name string) {
+func (u *ScopeSession) Revert(pkg, name string) {
 	cfgPkg := normalizeScopePkg(pkg)
 	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, false)
 	u.reeval()
 }
 
-func (u *UnitSession) Clear(pkg, name string) {
+func (u *ScopeSession) Clear(pkg, name string) {
 	cfgPkg := normalizeScopePkg(pkg)
 	_, hasInh, _ := u.inheritedValue(cfgPkg, name)
-	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, hasInh)
+	mask := hasInh && u.clearPolicy != ClearDeletes
+	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, mask)
 	u.reeval()
 }
 
-func (u *UnitSession) Reset(pkg, name string) {
+func (u *ScopeSession) Reset(pkg, name string) {
 	cfgPkg := normalizeScopePkg(pkg)
 	origVal, origExp, origCleared := leafKeyState(u.origLeaf, cfgPkg, name)
 	switch {
@@ -949,7 +971,7 @@ func (u *UnitSession) Reset(pkg, name string) {
 	u.reeval()
 }
 
-func (u *UnitSession) CurrentChipProfile() (api.ChipProfile, bool) {
+func (u *ScopeSession) CurrentChipProfile() (api.ChipProfile, bool) {
 	profile := u.curEC.ActiveChipProfile()
 	if profile.Name == "" || u.curEC.ChipConflict() != "" {
 		return api.ChipProfile{}, false
@@ -957,7 +979,7 @@ func (u *UnitSession) CurrentChipProfile() (api.ChipProfile, bool) {
 	return profile, true
 }
 
-func (u *UnitSession) ActiveChipName() string {
+func (u *ScopeSession) ActiveChipName() string {
 	profile, ok := u.CurrentChipProfile()
 	if !ok {
 		return ""
@@ -965,13 +987,13 @@ func (u *UnitSession) ActiveChipName() string {
 	return profile.Name
 }
 
-func (u *UnitSession) ChipConflict() string {
+func (u *ScopeSession) ChipConflict() string {
 	return u.curEC.ChipConflict()
 }
 
 // ApplyChipProfile re-derives the chip-owned globals (toolchain, target OS and
 // triple) unless the user set them explicitly.
-func (u *UnitSession) ApplyChipProfile(chip string) {
+func (u *ScopeSession) ApplyChipProfile(chip string) {
 	derived := u.DerivedGlobalsMap()
 	profile, ok := u.ChipProfiles[chip]
 	if !ok {
@@ -996,7 +1018,7 @@ func (u *UnitSession) ApplyChipProfile(chip string) {
 	}
 }
 
-func (u *UnitSession) Visible(pkg string, opt *api.Option) bool {
+func (u *ScopeSession) Visible(pkg string, opt *api.Option) bool {
 	if opt == nil {
 		return false
 	}
@@ -1024,7 +1046,7 @@ func (u *UnitSession) Visible(pkg string, opt *api.Option) bool {
 	return err != nil || visible
 }
 
-func (u *UnitSession) IsExplicit(pkg, name string) bool {
+func (u *ScopeSession) IsExplicit(pkg, name string) bool {
 	if !isGlobalScope(pkg) {
 		if opt := u.Options[pkg][name]; opt != nil && opt.IsGlobal() {
 			return false
@@ -1034,16 +1056,11 @@ func (u *UnitSession) IsExplicit(pkg, name string) bool {
 	return ok && res.Explicit
 }
 
-func (u *UnitSession) IsLeafExplicit(pkg, name string) bool {
-	_, exp, _ := leafKeyState(u.draftLeaf, normalizeScopePkg(pkg), name)
-	return exp
-}
-
-func (u *UnitSession) IsDerivedGlobal(name string) bool {
+func (u *ScopeSession) IsDerivedGlobal(name string) bool {
 	return isChipGlobal(name) && !u.IsExplicit("", name)
 }
 
-func (u *UnitSession) DerivedGlobalsMap() map[string]bool {
+func (u *ScopeSession) DerivedGlobalsMap() map[string]bool {
 	out := make(map[string]bool, 3)
 	for _, name := range []string{api.ToolchainOptionName, api.TargetOSOptionName, api.TargetTripleOptionName} {
 		if !u.IsExplicit("", name) {
@@ -1053,7 +1070,7 @@ func (u *UnitSession) DerivedGlobalsMap() map[string]bool {
 	return out
 }
 
-func (u *UnitSession) HasDerivedDefault(pkg, name string) bool {
+func (u *ScopeSession) HasDerivedDefault(pkg, name string) bool {
 	if isGlobalScope(pkg) || u.IsExplicit(pkg, name) {
 		return false
 	}
@@ -1065,7 +1082,7 @@ func (u *UnitSession) HasDerivedDefault(pkg, name string) bool {
 	return ok && dv != nil
 }
 
-func (u *UnitSession) DerivedOwner(pkg, name string) string {
+func (u *ScopeSession) DerivedOwner(pkg, name string) string {
 	if isGlobalScope(pkg) || u.IsExplicit(pkg, name) {
 		return ""
 	}
@@ -1075,7 +1092,7 @@ func (u *UnitSession) DerivedOwner(pkg, name string) string {
 	return u.derivedOwners[pkg][name]
 }
 
-func (u *UnitSession) IsModified(pkg, name string) bool {
+func (u *ScopeSession) IsModified(pkg, name string) bool {
 	cfgPkg := normalizeScopePkg(pkg)
 	origVal, origExp, origCleared := leafKeyState(u.origLeaf, cfgPkg, name)
 	curVal, curExp, curCleared := leafKeyState(u.draftLeaf, cfgPkg, name)
@@ -1088,7 +1105,7 @@ func (u *UnitSession) IsModified(pkg, name string) bool {
 	return false
 }
 
-func (u *UnitSession) allLeafGlobalKeys() []string {
+func (u *ScopeSession) allLeafGlobalKeys() []string {
 	keys := make(map[string]bool, len(u.GlobalOptions))
 	for name := range u.GlobalOptions {
 		keys[name] = true
@@ -1109,7 +1126,7 @@ func (u *UnitSession) allLeafGlobalKeys() []string {
 	return slices.Sorted(maps.Keys(keys))
 }
 
-func (u *UnitSession) allLeafPackages() []string {
+func (u *ScopeSession) allLeafPackages() []string {
 	pkgs := make(map[string]bool, len(u.Options))
 	for pkg := range u.Options {
 		pkgs[pkg] = true
@@ -1127,7 +1144,7 @@ func (u *UnitSession) allLeafPackages() []string {
 	return slices.Sorted(maps.Keys(pkgs))
 }
 
-func (u *UnitSession) allLeafPkgKeys(pkg string) []string {
+func (u *ScopeSession) allLeafPkgKeys(pkg string) []string {
 	keys := make(map[string]bool)
 	for name, opt := range u.Options[pkg] {
 		if opt != nil && !opt.IsGlobal() {
@@ -1147,7 +1164,7 @@ func (u *UnitSession) allLeafPkgKeys(pkg string) []string {
 	return slices.Sorted(maps.Keys(keys))
 }
 
-func (u *UnitSession) Diff() []OptionDiff {
+func (u *ScopeSession) Diff() []OptionDiff {
 	var diffs []OptionDiff
 	unitName := ""
 	if u.parent != nil && u.parent.multiUnit {
@@ -1199,7 +1216,7 @@ func (u *UnitSession) Diff() []OptionDiff {
 	return diffs
 }
 
-func (u *UnitSession) PkgHasModified(pkgName string) bool {
+func (u *ScopeSession) PkgHasModified(pkgName string) bool {
 	if isGlobalScope(pkgName) {
 		for _, name := range u.allLeafGlobalKeys() {
 			if u.IsModified("", name) {
@@ -1219,7 +1236,7 @@ func (u *UnitSession) PkgHasModified(pkgName string) bool {
 	return u.MenuconfigRan[pkgName] || u.KConfigModified(pkgName)
 }
 
-func (u *UnitSession) PkgModifiedCount(pkgName string) int {
+func (u *ScopeSession) PkgModifiedCount(pkgName string) int {
 	n := 0
 	if isGlobalScope(pkgName) {
 		for _, name := range u.allLeafGlobalKeys() {
@@ -1237,7 +1254,7 @@ func (u *UnitSession) PkgModifiedCount(pkgName string) int {
 	return n
 }
 
-func (u *UnitSession) HasChanges() bool {
+func (u *ScopeSession) HasChanges() bool {
 	if u.forceChanged || len(u.Diff()) > 0 || u.ModifiedPresetCount() > 0 {
 		return true
 	}
@@ -1254,11 +1271,11 @@ func (u *UnitSession) HasChanges() bool {
 	return false
 }
 
-func (u *UnitSession) SetHasChanges(v bool) {
+func (u *ScopeSession) SetHasChanges(v bool) {
 	u.forceChanged = v
 }
 
-func (u *UnitSession) ModifiedCount() int {
+func (u *ScopeSession) ModifiedCount() int {
 	n := len(u.Diff()) + u.ModifiedPresetCount()
 	kcSeen := make(map[string]bool)
 	for pkg, ran := range u.MenuconfigRan {
@@ -1275,7 +1292,7 @@ func (u *UnitSession) ModifiedCount() int {
 	return n
 }
 
-func (u *UnitSession) baselinePreset(pkg string) string {
+func (u *ScopeSession) baselinePreset(pkg string) string {
 	if v, ok := u.initialPresets[pkg]; ok && v != "" {
 		return v
 	}
@@ -1285,14 +1302,14 @@ func (u *UnitSession) baselinePreset(pkg string) string {
 	return ""
 }
 
-func (u *UnitSession) CurrentPreset(pkg string) string {
+func (u *ScopeSession) CurrentPreset(pkg string) string {
 	if v, ok := u.PresetValues[pkg]; ok {
 		return v
 	}
 	return u.baselinePreset(pkg)
 }
 
-func (u *UnitSession) SelectPreset(pkg, name string) {
+func (u *ScopeSession) SelectPreset(pkg, name string) {
 	if u.PresetValues == nil {
 		u.PresetValues = make(map[string]string)
 	}
@@ -1304,7 +1321,7 @@ func (u *UnitSession) SelectPreset(pkg, name string) {
 	delete(u.KConfigText, pkg)
 }
 
-func (u *UnitSession) ModifiedPresetCount() int {
+func (u *ScopeSession) ModifiedPresetCount() int {
 	n := 0
 	for pkg, preset := range u.PresetValues {
 		if preset != u.baselinePreset(pkg) {
@@ -1314,21 +1331,21 @@ func (u *UnitSession) ModifiedPresetCount() int {
 	return n
 }
 
-func (u *UnitSession) KConfigTextFor(pkg string) string {
+func (u *ScopeSession) KConfigTextFor(pkg string) string {
 	if text, ok := u.KConfigText[pkg]; ok {
 		return text
 	}
 	return u.initialKConfigText[pkg]
 }
 
-func (u *UnitSession) SetKConfigText(pkg, text string) {
+func (u *ScopeSession) SetKConfigText(pkg, text string) {
 	if u.KConfigText == nil {
 		u.KConfigText = make(map[string]string)
 	}
 	u.KConfigText[pkg] = text
 }
 
-func (u *UnitSession) KConfigModified(pkg string) bool {
+func (u *ScopeSession) KConfigModified(pkg string) bool {
 	text, ok := u.KConfigText[pkg]
 	if !ok {
 		return false
@@ -1336,14 +1353,14 @@ func (u *UnitSession) KConfigModified(pkg string) bool {
 	return text != u.initialKConfigText[pkg]
 }
 
-func (u *UnitSession) MarkMenuconfigRan(pkg string) {
+func (u *ScopeSession) MarkMenuconfigRan(pkg string) {
 	if u.MenuconfigRan == nil {
 		u.MenuconfigRan = make(map[string]bool)
 	}
 	u.MenuconfigRan[pkg] = true
 }
 
-func (u *UnitSession) SelectedToolchain() string {
+func (u *ScopeSession) SelectedToolchain() string {
 	if u.ChipConflict() != "" {
 		return ""
 	}
@@ -1353,7 +1370,7 @@ func (u *UnitSession) SelectedToolchain() string {
 	return "host"
 }
 
-func (u *UnitSession) SparseValues() map[string]map[string]any {
+func (u *ScopeSession) SparseValues() map[string]map[string]any {
 	out := make(map[string]map[string]any)
 	if u.draftLeaf == nil {
 		return out
@@ -1375,7 +1392,7 @@ func (u *UnitSession) SparseValues() map[string]map[string]any {
 	return out
 }
 
-func (u *UnitSession) SparseGlobalValues() map[string]any {
+func (u *ScopeSession) SparseGlobalValues() map[string]any {
 	out := make(map[string]any)
 	if u.draftLeaf == nil || u.draftLeaf.Global == nil {
 		return out
@@ -1392,7 +1409,7 @@ func (u *UnitSession) SparseGlobalValues() map[string]any {
 	return out
 }
 
-func (u *UnitSession) MergedDraftConfig() *ConfigFile {
+func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
 	merged, _ := foldEvalTiers(u.tiersFor(u.draftLeaf), nil)
 	if u.parent != nil {
 		merged.Description = u.parent.desc
@@ -1414,11 +1431,11 @@ func (u *UnitSession) MergedDraftConfig() *ConfigFile {
 	return merged
 }
 
-func (u *UnitSession) ApplyDerivedOptions(derived map[string]map[string]any) {
+func (u *ScopeSession) ApplyDerivedOptions(derived map[string]map[string]any) {
 	u.ApplyDerived(derived, nil)
 }
 
-func (u *UnitSession) setDerivedState(derived map[string]map[string]any, owners map[string]map[string]string, replaceOwners bool) {
+func (u *ScopeSession) setDerivedState(derived map[string]map[string]any, owners map[string]map[string]string, replaceOwners bool) {
 	u.derived = cloneNestedAny(derived)
 	if owners != nil {
 		u.derivedOwners = cloneNestedString(owners)
@@ -1427,7 +1444,7 @@ func (u *UnitSession) setDerivedState(derived map[string]map[string]any, owners 
 	}
 }
 
-func (u *UnitSession) ApplyDerived(derived map[string]map[string]any, owners map[string]map[string]string) {
+func (u *ScopeSession) ApplyDerived(derived map[string]map[string]any, owners map[string]map[string]string) {
 	if u == nil {
 		return
 	}
@@ -1435,7 +1452,7 @@ func (u *UnitSession) ApplyDerived(derived map[string]map[string]any, owners map
 	u.reeval()
 }
 
-func (u *UnitSession) ApplyPreview(p Preview) {
+func (u *ScopeSession) ApplyPreview(p Preview) {
 	if u == nil {
 		return
 	}
@@ -1445,7 +1462,7 @@ func (u *UnitSession) ApplyPreview(p Preview) {
 	u.reeval()
 }
 
-func (u *UnitSession) RefreshPreview() (Preview, bool) {
+func (u *ScopeSession) RefreshPreview() (Preview, bool) {
 	if u == nil || u.previewFn == nil {
 		return Preview{}, false
 	}
@@ -1455,14 +1472,6 @@ func (u *UnitSession) RefreshPreview() (Preview, bool) {
 	}
 	u.ApplyPreview(prev)
 	return prev, true
-}
-
-func (u *UnitSession) RefreshDisplayDefaults() {
-	if u == nil {
-		return
-	}
-	u.origEC = u.evalConfig(u.origLeaf, u.origDerived, u.origDerivedOwn, u.origActiveChip)
-	u.curEC = u.evalConfig(u.draftLeaf, u.derived, u.derivedOwners, u.activeChip)
 }
 
 func isChipGlobal(name string) bool {

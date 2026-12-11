@@ -180,7 +180,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 			}
 		}
 		sort.Strings(graphPkgs)
-		hostEC := evalEffectiveConfig(ctx, needed)
+		hostEC := evaluateForPackages(ctx, needed)
 		for _, pkgName := range graphPkgs {
 			tcName := hostEC.PackageToolchain(pkgName)
 			if err := validateHostToolchain(pkgName, tcName); err != nil {

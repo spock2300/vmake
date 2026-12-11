@@ -87,7 +87,7 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 	return in
 }
 
-func evalEffectiveConfig(ctx *RuntimeContext, needed NeededSet) *config.EffectiveConfig {
+func evaluateForPackages(ctx *RuntimeContext, needed NeededSet) *config.EffectiveConfig {
 	in := buildConfigEvalInput(ctx, needed, nil)
 	ec, err := config.NewConfigEngine().Eval(in)
 	if ec == nil {
@@ -99,7 +99,7 @@ func evalEffectiveConfig(ctx *RuntimeContext, needed NeededSet) *config.Effectiv
 
 func evalDisplayEffectiveConfig(ctx *RuntimeContext) *config.EffectiveConfig {
 	if ctx == nil {
-		return evalEffectiveConfig(nil, nil)
+		return evaluateForPackages(nil, nil)
 	}
 	if ctx.Resolver != nil && ctx.DepGraph != nil {
 		if ec, ok := evalPreviewEffectiveConfig(ctx, ctx.Config); ok {

@@ -196,7 +196,7 @@ func computeRootSeedsForDeps(graph *resolver.Graph, activeDeps map[string][]stri
 }
 
 func collectAllPkgOptions(ctx *RuntimeContext, needed NeededSet) map[string]map[string]any {
-	return evalEffectiveConfig(ctx, needed).BuildKeyOptions(needed)
+	return evaluateForPackages(ctx, needed).BuildKeyOptions(needed)
 }
 
 func packageFlagsHash(ctx *RuntimeContext, globalFlagsHash, pkgName string, node *resolver.PackageNode) string {

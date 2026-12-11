@@ -1182,7 +1182,9 @@ func (ec *EffectiveConfig) DisplayPackageValues(pkg string) map[string]any {
 	return ec.DisplayPackageValuesWithBase(pkg, ec.BuildGlobalValues())
 }
 
-func (ec *EffectiveConfig) DisplayPackageValuesWithBase(pkg string, globalValues map[string]any) map[string]any {
+// Export projects one package's settled values with the global values that
+// apply to it. Inspection and query read it; nothing else re-derives it.
+func (ec *EffectiveConfig) Export(pkg string, globalValues map[string]any) map[string]any {
 	values := make(map[string]any)
 	if ec == nil {
 		return values
@@ -1195,6 +1197,10 @@ func (ec *EffectiveConfig) DisplayPackageValuesWithBase(pkg string, globalValues
 		values[optName] = res.Value
 	}
 	return values
+}
+
+func (ec *EffectiveConfig) DisplayPackageValuesWithBase(pkg string, globalValues map[string]any) map[string]any {
+	return ec.Export(pkg, globalValues)
 }
 
 func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]map[string]any {

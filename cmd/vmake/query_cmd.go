@@ -201,7 +201,7 @@ func (app *cliApp) printPackageConfig(ctx *RuntimeContext, name string) error {
 	maps.Copy(opts, ctx.PackageOptions(name))
 
 	globalValues := pipeline.ProjectGlobalValues(ctx)
-	vals := pipeline.DisplayPackageValues(ctx, name, globalValues)
+	vals := ctx.Values().Export(name, globalValues)
 
 	if s := formatOptions(ctx, name, globalValues); s != "" {
 		app.println(s)
@@ -448,7 +448,7 @@ func (app *cliApp) printInspectionDiagnostics(inspection *pipeline.Inspection) {
 
 func formatOptions(ctx *RuntimeContext, name string, globalValues map[string]any) string {
 	return formatOptionValues(pipeline.OptionProjection{
-		Values:       pipeline.DisplayPackageValues(ctx, name, globalValues),
+		Values:       ctx.Values().Export(name, globalValues),
 		Defs:         ctx.PackageOptions(name),
 		GlobalDefs:   ctx.GlobalOptions(),
 		GlobalValues: globalValues,

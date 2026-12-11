@@ -79,12 +79,12 @@ type RuntimeContext struct {
 // answers from one cached evaluation.
 func (ctx *RuntimeContext) Values() *config.EffectiveConfig {
 	if ctx == nil {
-		return evalEffectiveConfig(nil, nil)
+		return evaluateForPackages(nil, nil)
 	}
 	if ctx.configSettled && ctx.settledConfig != nil {
 		return ctx.settledConfig
 	}
-	ec := evalEffectiveConfig(ctx, nil)
+	ec := evaluateForPackages(ctx, nil)
 	if ctx.configSettled {
 		ctx.settledConfig = ec
 	}

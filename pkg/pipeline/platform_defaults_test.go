@@ -177,7 +177,7 @@ func TestPackageToolchainOptionDefaultRespectedWhenUnset(t *testing.T) {
 	}
 	ctx.Config.Global.Toolchain = projectTC
 
-	if got := evalEffectiveConfig(ctx, nil).PackageToolchain("app"); got != packageTC {
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != packageTC {
 		t.Fatalf("PackageToolchain = %q, want %q", got, packageTC)
 	}
 	platform, err := PackagePlatform(ctx, "app")
@@ -190,7 +190,7 @@ func TestPackageToolchainOptionDefaultRespectedWhenUnset(t *testing.T) {
 
 	// Explicit config entry overrides package default.
 	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: "host"}})
-	if got := evalEffectiveConfig(ctx, nil).PackageToolchain("app"); got != "host" {
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != "host" {
 		t.Fatalf("explicit override PackageToolchain = %q, want host", got)
 	}
 }

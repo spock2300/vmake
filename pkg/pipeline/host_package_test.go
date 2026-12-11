@@ -57,7 +57,7 @@ func TestHostPackagePlatformAndToolchainIsolation(t *testing.T) {
 		TargetTriple:       "arm-none-eabi",
 	}
 
-	if got := evalEffectiveConfig(ctx, nil).PackageToolchain("//tool"); got != "host" {
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("//tool"); got != "host" {
 		t.Fatalf("PackageToolchain = %q, want host", got)
 	}
 	platform, err := PackagePlatform(ctx, "//tool")
@@ -79,7 +79,7 @@ func TestHostPackagePlatformAndToolchainIsolation(t *testing.T) {
 	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil {
 		t.Fatalf("ValidateConfigValues host-compatible override: %v", err)
 	}
-	if got := evalEffectiveConfig(ctx, nil).PackageToolchain("//tool"); got != hostCompatTC {
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("//tool"); got != hostCompatTC {
 		t.Fatalf("PackageToolchain override = %q, want %q", got, hostCompatTC)
 	}
 
@@ -395,7 +395,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 	})
 }
 
-func TestNewConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T) {
+func TestBuildConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T) {
 	hostCompatTC := registerTargetDefaultsToolchain(t, "t19-wb-host", "", "")
 	crossTC := registerTargetDefaultsToolchain(t, "t19-wb-cross", "none", "arm-none-eabi")
 
@@ -434,9 +434,9 @@ func TestNewConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T) {
 		t.Fatalf("Configure: %v", err)
 	}
 
-	wb := NewConfigWorkbench(ctx)
+	wb := buildConfigWorkbench(ctx)
 	if wb == nil {
-		t.Fatal("NewConfigWorkbench returned nil")
+		t.Fatal("buildConfigWorkbench returned nil")
 	}
 	if !wb.HostPackages["//tool"] {
 		t.Fatalf("wb.HostPackages[//tool] = %v, want true", wb.HostPackages["//tool"])

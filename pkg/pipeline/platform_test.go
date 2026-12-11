@@ -60,7 +60,7 @@ func TestBuildConfigEffectiveAxesAndToolchain(t *testing.T) {
 			}
 			tc := testToolchain()
 			tc.Name = test.toolchainName
-			cfg := makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
+			cfg := makeBuildConfig(evaluateForPackages(ctx, nil), tc, tc.Name)
 			if cfg.Axes != test.wantAxes {
 				t.Errorf("build axes = %+v, want %+v", cfg.Axes, test.wantAxes)
 			}
@@ -126,7 +126,7 @@ func TestProjectPlatformDefaultsAndOverrides(t *testing.T) {
 				t.Errorf("project platform = %+v, want %+v", platform, want)
 			}
 			tc := testToolchain()
-			cfg := makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
+			cfg := makeBuildConfig(evaluateForPackages(ctx, nil), tc, tc.Name)
 			node.Pkg.OnBuild(func(buildCtx *api.BuildContext) {
 				if got := buildCtx.TargetOS(); got != test.wantOS {
 					t.Errorf("BuildContext.TargetOS = %q, want %q", got, test.wantOS)

@@ -90,7 +90,7 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 	if ctx.Resolver == nil || ctx.DepGraph == nil || len(ctx.chipProfiles) == 0 {
 		return nil
 	}
-	ec := evalEffectiveConfig(ctx, needed)
+	ec := evaluateForPackages(ctx, needed)
 	if err := ec.BlockingError(); err != nil {
 		return err
 	}

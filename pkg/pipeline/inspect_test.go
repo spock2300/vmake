@@ -37,7 +37,7 @@ func TestInspectMatchesBuildStageToolchainDirsAndLayout(t *testing.T) {
 	config.SetEntry(s.ctx.Config, "//dep", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: name}})
 	s.ctx.DepGraph.Roots = []string{"//app"}
 	s.ctx.DepGraph.Packages["//app"].Deps = []string{"//dep"}
-	s.cfg = makeBuildConfig(evalEffectiveConfig(s.ctx, nil), host, "host")
+	s.cfg = makeBuildConfig(evaluateForPackages(s.ctx, nil), host, "host")
 	s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 	s.computeDirsAndOptions(t)
 	if err := s.prepareAllPackages(); err != nil {

@@ -40,7 +40,7 @@ func (s *declareStage) packageBindingValues(name string, base map[string]any) (m
 	if s.source != nil && s.source.conf != nil {
 		needed = s.source.conf.needed
 	}
-	tcName := evalEffectiveConfig(&ctx, needed).PackageToolchainWithDefault(name, baseTC)
+	tcName := evaluateForPackages(&ctx, needed).PackageToolchainWithDefault(name, baseTC)
 	values[api.ToolchainOptionName] = tcName
 	return values, nil
 }

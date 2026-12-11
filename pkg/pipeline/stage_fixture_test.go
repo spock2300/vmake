@@ -68,7 +68,7 @@ func newStageFixture(t *testing.T, names ...string) *stageFixture {
 		},
 	}
 	tc := testToolchain()
-	cfg := makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
+	cfg := makeBuildConfig(evaluateForPackages(ctx, nil), tc, tc.Name)
 	return &stageFixture{
 		ctx:    ctx,
 		rc:     newRunContext(ctx, BuildOptions{Jobs: 2}, cfg),

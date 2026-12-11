@@ -201,7 +201,7 @@ func TestPackageVisibilityBuildAndInspectKeys(t *testing.T) {
 		Paths: &Paths{DepsDir: filepath.Join(root, "deps"), CacheDir: filepath.Join(root, "cache")},
 	}
 	s := newBuildPhaseState(ctx, BuildOptions{})
-	s.cfg = makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, "host")
+	s.cfg = makeBuildConfig(evaluateForPackages(ctx, nil), tc, "host")
 	s.needed = map[string]bool{"//app": true, "//dependency": true}
 	s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 	s.computeDirsAndOptions(t)

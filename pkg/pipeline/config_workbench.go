@@ -92,16 +92,6 @@ func collectPlanConsumers(plan *MultiUnitPlan) map[string][]string {
 	return consumers
 }
 
-func NewConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
-	if ctx == nil {
-		return nil
-	}
-	if ctx.ws == nil || ctx.ws.root == ctx {
-		return ctx.Workspace().Workbench()
-	}
-	return buildConfigWorkbench(ctx)
-}
-
 func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 	if ctx == nil || ctx.Config == nil {
 		return nil

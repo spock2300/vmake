@@ -283,7 +283,7 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 	ctx.applyVisibilityHidden = make(map[string]bool)
 	ctx.applyLinkerScripts = make(map[string]string)
 	ctx.invalidateConfigValues()
-	applyEC := evalEffectiveConfig(ctx, needed)
+	applyEC := evaluateForPackages(ctx, needed)
 	globalVals := applyEC.ApplyGlobalValues()
 	for _, name := range ctx.packageOrder() {
 		node := ctx.DepGraph.Packages[name]

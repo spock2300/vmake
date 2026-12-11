@@ -38,7 +38,7 @@ func unitToolDemand(ctx *RuntimeContext, needed NeededSet, ec *config.EffectiveC
 }
 
 func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
-	ec := evalEffectiveConfig(ctx, needed)
+	ec := evaluateForPackages(ctx, needed)
 	if _, err := ec.ProjectPlatform(); err != nil {
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func evalTopologicalConfigPure(ctx *RuntimeContext, rootOverrides []string, log 
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("dependency cycle: %w", err)
 		}
-		return evalEffectiveConfig(ctx, nil), nil, order, nil
+		return evaluateForPackages(ctx, nil), nil, order, nil
 	}
 
 	pkgDirs := packageSourceDirs(ctx)

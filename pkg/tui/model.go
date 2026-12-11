@@ -174,7 +174,7 @@ func (m *Model) sess() *config.ConfigSession {
 	return m.session
 }
 
-func (m *Model) ed() *config.UnitSession {
+func (m *Model) ed() *config.ScopeSession {
 	return m.sess().Active()
 }
 

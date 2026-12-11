@@ -62,7 +62,7 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 				config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: test.explicit})
 				tc := testToolchain()
 				tc.Name = "host"
-				cfg := makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
+				cfg := makeBuildConfig(evaluateForPackages(ctx, nil), tc, tc.Name)
 				node.Pkg.OnBuild(func(buildCtx *api.BuildContext) {
 					if buildCtx.TargetOS() != test.wantOS || buildCtx.TargetTriple() != test.wantTriple {
 						t.Errorf("BuildContext platform = %s/%s, want %s/%s", buildCtx.TargetOS(), buildCtx.TargetTriple(), test.wantOS, test.wantTriple)
@@ -163,7 +163,7 @@ func TestPackagePlatformBuildAndInspectKeys(t *testing.T) {
 	for _, targetOS := range []string{"none", "windows"} {
 		localOS.SetDefault(targetOS)
 		s := newBuildPhaseState(ctx, BuildOptions{})
-		s.cfg = makeBuildConfig(evalEffectiveConfig(ctx, nil), tc, tc.Name)
+		s.cfg = makeBuildConfig(evaluateForPackages(ctx, nil), tc, tc.Name)
 		s.needed = map[string]bool{"//app": true}
 		s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 		s.computeDirsAndOptions(t)

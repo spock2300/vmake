@@ -36,7 +36,7 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 	ctx.globalOptions = globalOptions
 	ctx.derivedOptions = map[string]map[string]any{"app": {"derived": "yes"}}
 
-	values := DisplayPackageValues(ctx, "app", ProjectGlobalValues(ctx))
+	values := ctx.Values().Export("app", ProjectGlobalValues(ctx))
 	for name, want := range map[string]any{
 		"count": 3,
 		"label": "explicit",
@@ -58,7 +58,7 @@ func TestApplyGlobalValuesUsesChipTargetDefaults(t *testing.T) {
 		Config:          emptyConfig(),
 		pkgChipProfiles: map[string]api.ChipProfile{"//chip": {Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
 	}
-	values := evalEffectiveConfig(ctx, nil).ApplyGlobalValues()
+	values := evaluateForPackages(ctx, nil).ApplyGlobalValues()
 	if got := values[api.TargetOSOptionName]; got != "none" {
 		t.Errorf("target_os = %v, want none", got)
 	}

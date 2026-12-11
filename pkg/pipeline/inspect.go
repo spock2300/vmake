@@ -149,7 +149,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		filterNeeded = pre.needed
 	}
 	allPkgOptions := collectAllPkgOptions(ctx, filterNeeded)
-	inspectEC := evalEffectiveConfig(ctx, filterNeeded)
+	inspectEC := evaluateForPackages(ctx, filterNeeded)
 
 	for _, name := range ctx.packageOrder() {
 		node := ctx.DepGraph.Packages[name]

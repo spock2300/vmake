@@ -6,7 +6,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-func TestMultiUnitSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
+func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 	opts := map[string]map[string]*api.Option{
 		"app":    {"debug": mkOpt("debug", api.OptionBool, false)},
 		"common": {"algo": mkOpt("algo", api.OptionChoice, "none").SetValues("none", "ecdsa", "ed25519")},

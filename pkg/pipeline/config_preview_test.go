@@ -52,8 +52,8 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 	}
 
 	s.ctx.ConfigPath = filepath.Join(s.ctx.WorkDir, "configs", "wifi-ble.json")
-	if wb := NewConfigWorkbench(s.ctx); wb == nil || wb.ConfigFile != "configs/wifi-ble.json" {
-		t.Fatalf("NewConfigWorkbench ConfigFile = %v, want configs/wifi-ble.json", wb)
+	if wb := buildConfigWorkbench(s.ctx); wb == nil || wb.ConfigFile != "configs/wifi-ble.json" {
+		t.Fatalf("buildConfigWorkbench ConfigFile = %v, want configs/wifi-ble.json", wb)
 	}
 
 	preview := NewConfigPreviewer(s.ctx)
@@ -91,7 +91,7 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 	}
 }
 
-func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
+func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	s := sessionFixture(t)
 	root := s.ctx.Paths.ProjectDir
 	s.ctx.WorkDir = root
@@ -221,7 +221,7 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wb := NewConfigWorkbench(s.ctx)
+	wb := buildConfigWorkbench(s.ctx)
 	if wb == nil || !wb.MultiUnit {
 		t.Fatalf("expected multi-unit workbench, got %+v", wb)
 	}
@@ -275,7 +275,7 @@ func TestNewConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	}
 }
 
-func TestNewConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *testing.T) {
+func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *testing.T) {
 	s := sessionFixture(t)
 	root := s.ctx.Paths.ProjectDir
 	s.ctx.WorkDir = root
@@ -378,7 +378,7 @@ func TestNewConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *testi
 		t.Fatal(err)
 	}
 
-	wb := NewConfigWorkbench(s.ctx)
+	wb := buildConfigWorkbench(s.ctx)
 	if wb == nil || !wb.MultiUnit {
 		t.Fatalf("expected multi-unit workbench, got %+v", wb)
 	}

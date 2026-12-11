@@ -20,7 +20,7 @@ func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	}
 	ctx.allOptions["//app"] = optCtx.GetOptions()
 
-	fromSession := config.NewSessionFromWorkbench(NewConfigWorkbench(ctx))
+	fromSession := config.NewSessionFromWorkbench(buildConfigWorkbench(ctx))
 	fromSession.Active().Set("//app", "mode", "fast")
 	committed, err := fromSession.Commit(nil)
 	if err != nil {

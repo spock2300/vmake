@@ -64,3 +64,34 @@ func TestClearWithoutInheritanceLeavesNoEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestClearPolicyDeletesInsteadOfMasking(t *testing.T) {
+	inherited := newConfigFile()
+	inherited.SetOption("//app", "algo", "ecdsa")
+
+	appCtx := api.NewConfigContext("//app")
+	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
+	leaf := newConfigFile()
+	session := NewSession(SessionInput{
+		BaseLeaf: leaf,
+		Options:  map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
+		Clear:    ClearDeletes,
+		Scopes: []WorkbenchScope{{
+			Name:       DefaultUnitName,
+			Install:    true,
+			Inherited:  []ConfigTier{{Source: ProvenanceExtends, Config: inherited}},
+			LeafConfig: leaf,
+		}},
+	})
+	session.Active().Clear("//app", "algo")
+
+	out, err := session.Commit(nil)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if entry, ok := out.Entries["//app"]; ok {
+		if _, exists := entry.Options["algo"]; exists {
+			t.Fatalf("ClearDeletes wrote %v, want the key removed", entry.Options["algo"])
+		}
+	}
+}

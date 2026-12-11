@@ -144,9 +144,9 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	if resolved != nil && resolved.Leaf != nil {
 		leaf = resolved.Leaf
 	}
-	session := config.NewSessionFromWorkbench(NewConfigWorkbench(ctx))
+	session := config.NewSessionFromWorkbench(buildConfigWorkbench(ctx))
 
-	validateUnit := func(unit string) (*config.UnitSession, error) {
+	validateUnit := func(unit string) (*config.ScopeSession, error) {
 		if unit == "" {
 			if isMulti {
 				return nil, fmt.Errorf("multi-unit configuration requires an explicit @unit: prefix (available: %s)", strings.Join(resolved.UnitOrder, ", "))

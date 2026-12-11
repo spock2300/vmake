@@ -65,7 +65,7 @@ func BenchmarkEffectiveConfig(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = evalEffectiveConfig(ctx, nil)
+		_ = evaluateForPackages(ctx, nil)
 	}
 }
 
@@ -74,7 +74,7 @@ func BenchmarkPipelinePackageValues(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := evalEffectiveConfig(ctx, nil).PackageValues("//app"); err != nil {
+		if _, err := evaluateForPackages(ctx, nil).PackageValues("//app"); err != nil {
 			b.Fatal(err)
 		}
 	}
