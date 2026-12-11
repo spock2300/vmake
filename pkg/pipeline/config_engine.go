@@ -89,7 +89,11 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 
 func evalEffectiveConfig(ctx *RuntimeContext, needed NeededSet) *config.EffectiveConfig {
 	in := buildConfigEvalInput(ctx, needed, nil)
-	ec, _ := config.NewConfigEngine().Eval(in)
+	ec, err := config.NewConfigEngine().Eval(in)
+	if ec == nil {
+		ec = &config.EffectiveConfig{}
+	}
+	ec.RecordEvalError(err)
 	return ec
 }
 

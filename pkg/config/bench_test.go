@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -116,5 +118,26 @@ func BenchmarkSessionCommit(b *testing.B) {
 		if _, err := session.Commit(nil); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestEvalKeepsTheTopologyErrorOnTheValue(t *testing.T) {
+	in := benchEvalInput()
+	in.ConfigureDeps = func(string, *EffectiveConfig, map[string]bool) ([]DerivedWrite, error) {
+		return nil, errors.New("configure-deps exploded")
+	}
+	ec, err := NewConfigEngine().Eval(in)
+	if err == nil {
+		t.Fatal("Eval = nil error, want the callback failure")
+	}
+	if ec == nil {
+		t.Fatal("Eval returned no configuration alongside the error")
+	}
+	if got := ec.BlockingError(); got == nil || !strings.Contains(got.Error(), "configure-deps exploded") {
+		t.Fatalf("BlockingError = %v, want the callback failure", got)
+	}
+	diags := ec.Diagnostics()
+	if len(diags) != 1 || diags[0].Kind != DiagEvaluation || !diags[0].Blocking {
+		t.Fatalf("diagnostics = %+v, want one blocking evaluation diagnostic", diags)
 	}
 }

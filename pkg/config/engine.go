@@ -51,6 +51,7 @@ const (
 	DiagChipUnknown
 	DiagToolchainMissing
 	DiagInvalidPlatform
+	DiagEvaluation
 )
 
 type Diagnostic struct {
@@ -144,6 +145,7 @@ type EffectiveConfig struct {
 	projectGlobals  map[string]any
 	derived         map[string]map[string]any
 	derivedOwners   map[string]map[string]string
+	evalErr         error
 	active          map[string]bool
 	activeDeps      map[string][]string
 	roots           []string
@@ -187,7 +189,8 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 
 	if in.FilterDeps != nil || in.ConfigureDeps != nil {
 		if err := ec.runTopologicalPass(in); err != nil {
-			return nil, err
+			ec.evalErr = err
+			return ec, err
 		}
 	} else if in.Active != nil {
 		ec.active = maps.Clone(in.Active)
@@ -926,12 +929,19 @@ func (ec *EffectiveConfig) Diagnostics() []Diagnostic {
 	if ec == nil {
 		return nil
 	}
-	return slices.Clone(ec.diagnostics)
+	out := slices.Clone(ec.diagnostics)
+	if ec.evalErr != nil {
+		out = append(out, Diagnostic{Kind: DiagEvaluation, Blocking: true, Message: ec.evalErr.Error()})
+	}
+	return out
 }
 
 func (ec *EffectiveConfig) BlockingError() error {
 	if ec == nil {
 		return nil
+	}
+	if ec.evalErr != nil {
+		return ec.evalErr
 	}
 	for _, d := range ec.diagnostics {
 		if d.Blocking {
@@ -939,6 +949,12 @@ func (ec *EffectiveConfig) BlockingError() error {
 		}
 	}
 	return nil
+}
+
+func (ec *EffectiveConfig) RecordEvalError(err error) {
+	if ec != nil && err != nil {
+		ec.evalErr = err
+	}
 }
 
 func (ec *EffectiveConfig) ActiveChipState() ActiveChipState {
