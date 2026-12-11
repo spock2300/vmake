@@ -37,7 +37,7 @@ func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
 	return app.withReport(buildreport.CommandTest, func(report *buildreport.Report) error {
 		execution := &RuntimeContext{}
 		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			if err := report.Bind(ctx); err != nil {
+			if err := report.Bind(reportFacts(ctx, nil)); err != nil {
 				return err
 			}
 			if err := pipeline.ValidateTestProject(ctx); err != nil {
@@ -57,15 +57,15 @@ func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
 			})
 			if err != nil {
 				if result != nil {
-					report.Partial(ctx, result, err)
+					report.Partial(reportFacts(ctx, result), err)
 				}
 				return err
 			}
-			if err := report.Complete(ctx, result); err != nil {
+			if err := report.Complete(reportFacts(ctx, result)); err != nil {
 				return err
 			}
 			tests, err := pipeline.RunAllTests(ctx.Context, result)
-			report.SetTestResults(tests)
+			report.SetTestResults(reportTestFacts(tests))
 			if errors.Is(err, pipeline.ErrNoTestTargets) {
 				return nil
 			}

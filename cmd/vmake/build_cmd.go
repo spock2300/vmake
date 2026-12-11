@@ -75,7 +75,7 @@ func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*Runt
 }
 
 func runReportedBuild(ctx *RuntimeContext, report *buildreport.Report, opts BuildOptions) (*BuildResult, error) {
-	if err := report.Bind(ctx); err != nil {
+	if err := report.Bind(reportFacts(ctx, nil)); err != nil {
 		return nil, err
 	}
 	if installFlag {
@@ -94,7 +94,7 @@ func runReportedBuild(ctx *RuntimeContext, report *buildreport.Report, opts Buil
 	result, err := pipeline.RunBuild(ctx, opts)
 	if err != nil {
 		if result != nil {
-			report.Partial(ctx, result, err)
+			report.Partial(reportFacts(ctx, result), err)
 		}
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func runReportedBuild(ctx *RuntimeContext, report *buildreport.Report, opts Buil
 			return nil, err
 		}
 	}
-	if err := report.Complete(ctx, result); err != nil {
+	if err := report.Complete(reportFacts(ctx, result)); err != nil {
 		return nil, err
 	}
 	return result, nil

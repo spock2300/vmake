@@ -19,7 +19,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/version"
 )
 
@@ -272,10 +271,53 @@ func reportConfigFile(root, configPath string) string {
 	return filepath.Base(configPath)
 }
 
-func (r *Report) Bind(ctx *pipeline.RuntimeContext) error {
-	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, ctx.ConfigPath), ctx.ConfigDigest
-	r.Toolchain = pipeline.ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	r.Global = pipeline.ReportGlobalValues(ctx)
+type TestFacts struct {
+	Unit        string
+	FullName    string
+	PackageName string
+	TargetName  string
+	Passed      bool
+	NotRun      bool
+	SkipReason  string
+	ElapsedMs   int64
+	ExitCode    int
+	Signal      string
+	Output      string
+}
+
+type UnitFacts struct {
+	Name      string
+	Install   bool
+	Roots     []string
+	DependsOn []string
+	Toolchain string
+	Axes      api.BuildAxes
+	Global    map[string]any
+	Packages  map[string]map[string]any
+	Targets   []build.TargetResult
+}
+
+// Facts is everything a report renders: the command layer projects the build
+// result and runtime context into it, so rendering never imports the orchestrator.
+type Facts struct {
+	ConfigPath     string
+	ConfigDigest   string
+	Toolchain      string
+	Global         map[string]any
+	Axes           api.BuildAxes
+	Packages       map[string]map[string]any
+	MultiUnit      bool
+	Units          []UnitFacts
+	Targets        []build.TargetResult
+	Stats          build.StatsSnapshot
+	ExternalStages int
+	InstallFiles   []build.InstalledFile
+}
+
+func (r *Report) Bind(facts Facts) error {
+	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
+	r.Toolchain = facts.Toolchain
+	r.Global = facts.Global
 	r.setBuildAxes(api.ResolveBuildAxes(r.Global))
 	return jsonio.Save(r.ReportPath(), r)
 }
@@ -284,19 +326,13 @@ func (r *Report) setBuildAxes(axes api.BuildAxes) {
 	r.Optimization, r.DebugInfo, r.Assertions = axes.Optimization, axes.DebugInfo, axes.Assertions
 }
 
-func (r *Report) Partial(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult, err error) {
-	r.Global, r.Targets = result.GlobalValues, result.Targets
-	r.Toolchain = result.TcName
-	r.setBuildAxes(result.Axes)
-	if r.Global == nil {
-		r.Global = pipeline.ReportGlobalValues(ctx)
-	}
+func (r *Report) Partial(facts Facts, err error) {
+	r.Global, r.Targets = facts.Global, facts.Targets
+	r.Toolchain = facts.Toolchain
+	r.setBuildAxes(facts.Axes)
 	r.setCompileDatabase()
-	for name, buildContext := range result.BuildCtxs {
-		_, vals := api.BindBuildContextConfig(buildContext)
-		r.Packages[name] = maps.Clone(vals)
-	}
-	r.Summary = NewSummary(result, 0)
+	r.Packages = maps.Clone(facts.Packages)
+	r.Summary = NewSummary(facts, 0)
 	r.Summary.TargetsFailed = failedTargetCount(err)
 	r.Summary.NoOp = false
 }
@@ -319,7 +355,7 @@ func failedTargetCount(err error) int {
 	return 0
 }
 
-func (r *Report) SetTestResults(tests []pipeline.TestResult) {
+func (r *Report) SetTestResults(tests []TestFacts) {
 	r.Tests = make([]TestResult, len(tests))
 	passed, failed := 0, 0
 	for i, test := range tests {
@@ -331,7 +367,7 @@ func (r *Report) SetTestResults(tests []pipeline.TestResult) {
 			Passed:     test.Passed,
 			NotRun:     test.NotRun,
 			SkipReason: test.SkipReason,
-			ElapsedMs:  test.Elapsed.Milliseconds(),
+			ElapsedMs:  test.ElapsedMs,
 			ExitCode:   test.ExitCode,
 			Signal:     test.Signal,
 			Output:     test.Output,
@@ -352,61 +388,53 @@ func (r *Report) SetTestResults(tests []pipeline.TestResult) {
 	}
 }
 
-func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) error {
-	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, ctx.ConfigPath), ctx.ConfigDigest
+func (r *Report) Complete(facts Facts) error {
+	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
 	_, path, digest, err := config.LoadProjectSnapshotWithOverride(r.Root, r.configSelector)
 	if err != nil {
 		return err
 	}
-	if path != ctx.ConfigPath || digest != ctx.ConfigDigest {
+	if path != facts.ConfigPath || digest != facts.ConfigDigest {
 		return fmt.Errorf("configuration changed during build")
 	}
-	r.Global, r.Targets = result.GlobalValues, result.Targets
-	r.Toolchain = result.TcName
-	r.setBuildAxes(result.Axes)
+	r.Global, r.Targets = facts.Global, facts.Targets
+	r.Toolchain = facts.Toolchain
+	r.setBuildAxes(facts.Axes)
 	r.CompileDatabase = filepath.Join(r.Root, "build", "compile_commands.json")
 	if _, err := os.Stat(r.CompileDatabase); os.IsNotExist(err) {
 		r.CompileDatabase = ""
 	} else if err != nil {
 		return err
 	}
-	if result.MultiUnit {
+	if facts.MultiUnit {
 		r.Global = nil
 		r.Packages = nil
 		r.Toolchain = ""
 		r.Optimization = ""
 		r.DebugInfo = false
 		r.Assertions = false
-		r.Units = make([]UnitReport, 0, len(result.Units))
-		for _, u := range result.Units {
-			uPkgs := make(map[string]map[string]any, len(u.BuildCtxs))
-			for name, bc := range u.BuildCtxs {
-				_, vals := api.BindBuildContextConfig(bc)
-				uPkgs[name] = maps.Clone(vals)
-			}
+		r.Units = make([]UnitReport, 0, len(facts.Units))
+		for _, u := range facts.Units {
 			r.Units = append(r.Units, UnitReport{
 				Name:         u.Name,
 				Install:      u.Install,
 				Roots:        append([]string(nil), u.Roots...),
 				DependsOn:    append([]string(nil), u.DependsOn...),
-				Toolchain:    u.TcName,
+				Toolchain:    u.Toolchain,
 				Optimization: u.Axes.Optimization,
 				DebugInfo:    u.Axes.DebugInfo,
 				Assertions:   u.Axes.Assertions,
-				Global:       maps.Clone(u.GlobalValues),
-				Packages:     uPkgs,
+				Global:       maps.Clone(u.Global),
+				Packages:     maps.Clone(u.Packages),
 				Targets:      append([]build.TargetResult(nil), u.Targets...),
 			})
 		}
 	} else {
-		for name, buildContext := range result.BuildCtxs {
-			_, vals := api.BindBuildContextConfig(buildContext)
-			r.Packages[name] = maps.Clone(vals)
-		}
+		r.Packages = maps.Clone(facts.Packages)
 	}
 
 	seen := map[string]bool{}
-	for _, file := range result.InstallFiles {
+	for _, file := range facts.InstallFiles {
 		source, err := filepath.Abs(file.Source)
 		if err != nil {
 			return err
@@ -447,26 +475,26 @@ func (r *Report) Complete(ctx *pipeline.RuntimeContext, result *pipeline.BuildRe
 		}
 		return strings.Compare(a.InstallPath, b.InstallPath)
 	})
-	r.Summary = NewSummary(result, len(r.Artifacts))
+	r.Summary = NewSummary(facts, len(r.Artifacts))
 	r.Completed = true
 	return nil
 }
 
-func NewSummary(result *pipeline.BuildResult, artifacts int) *Summary {
-	changedFiles := result.Stats.CompiledFiles
+func NewSummary(facts Facts, artifacts int) *Summary {
+	changedFiles := facts.Stats.CompiledFiles
 	if changedFiles == nil {
 		changedFiles = []string{}
 	}
 	summary := &Summary{
-		FilesCompiled:      result.Stats.Compiled,
-		FilesLinked:        result.Stats.Linked,
-		Callbacks:          result.Stats.Callbacks,
-		ActivitiesUpToDate: result.Stats.UpToDate,
+		FilesCompiled:      facts.Stats.Compiled,
+		FilesLinked:        facts.Stats.Linked,
+		Callbacks:          facts.Stats.Callbacks,
+		ActivitiesUpToDate: facts.Stats.UpToDate,
 		ArtifactsInstalled: artifacts,
 		ChangedFiles:       changedFiles,
-		ExternalStages:     result.ExternalStages(),
+		ExternalStages:     facts.ExternalStages,
 	}
-	for _, target := range result.Targets {
+	for _, target := range facts.Targets {
 		if target.Reused {
 			continue
 		}

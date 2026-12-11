@@ -804,7 +804,7 @@ func TestBuildReportPartialFailureNeverNoOp(t *testing.T) {
 		Stage:  "link",
 		Err:    &api.BuildScriptError{Package: "cmake-cfail", Op: "CMakeConfigure", Err: errors.New("configure exploded: missing foo dependency")},
 	}
-	report.Partial(&RuntimeContext{}, result, failure)
+	report.Partial(reportFacts(&RuntimeContext{}, result), failure)
 	if report.Summary == nil {
 		t.Fatal("partial failure lost its summary")
 	}
