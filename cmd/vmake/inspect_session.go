@@ -74,7 +74,6 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, er
 			Overrides:   inspectOverrideValues(overrides),
 		},
 		IncludeTargets: req.includeTargets,
-		IncludeGraph:   req.includeGraph,
 	})
 	if err != nil {
 		closeProject(ctx)

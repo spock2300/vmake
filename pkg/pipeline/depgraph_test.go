@@ -1,10 +1,12 @@
 package pipeline
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -161,5 +163,42 @@ func TestProjectGraphFactsMergesPackageAndTargetDeps(t *testing.T) {
 	}
 	if !facts.Needed.Has("@app://app") || !facts.Needed.Has("@boot://boot") {
 		t.Fatalf("Needed = %v, want both prefixed units", facts.Needed)
+	}
+}
+
+func TestProjectInspectionCheckDepsReadsTheModelAlone(t *testing.T) {
+	proj := &ProjectInspection{
+		Units: []*UnitInspection{{
+			Name:  config.DefaultUnitName,
+			Roots: []string{"//app"},
+			Inspection: &Inspection{declarations: &declarationSet{
+				facts: GraphFacts{
+					Needed:       NeededSet{"//app": true},
+					Roots:        []string{"//app"},
+					Packages:     []string{"//app", "//lib"},
+					Targets:      []string{"//app:app"},
+					PackageEdges: []PackageEdge{{From: "//app", To: "//lib"}},
+					TargetEdges:  []TargetEdge{{From: "//app:app", To: "//lib:lib"}},
+					PackageDeps:  map[string][]string{"//app": {"//lib"}},
+					TargetDeps:   map[string][]string{"//app:app": {"//lib:lib"}},
+					Issues:       []GraphIssue{{Kind: "target-declare", Package: "//app", Message: "boom"}},
+				},
+				issues: []GraphIssue{{Kind: "target-declare", Package: "//app", Message: "boom"}},
+				audit:  []GraphIssue{{Kind: "header-inclusion", Package: "//app", Message: "audit"}},
+			}},
+		}},
+	}
+	report := proj.CheckDeps()
+	if !reflect.DeepEqual(report.Roots, []string{"//app"}) {
+		t.Fatalf("roots = %v, want [//app]", report.Roots)
+	}
+	if report.PackageCount != 2 || report.TargetCount != 1 || report.PackageEdgeCount != 1 || report.TargetEdgeCount != 1 {
+		t.Fatalf("counts = %+v, want packages=2 targets=1 packageEdges=1 targetEdges=1", report)
+	}
+	if len(report.Issues) != 2 {
+		t.Fatalf("issues = %+v, want the declaration issue and the audit issue", report.Issues)
+	}
+	if report.Issues[0].Message != "boom" || report.Issues[1].Message != "audit" {
+		t.Fatalf("issue order = %+v, want declaration issues before the audit", report.Issues)
 	}
 }

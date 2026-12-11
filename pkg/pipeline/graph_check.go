@@ -61,21 +61,6 @@ func (p *ProjectInspection) CheckDeps() *DepsCheckReport {
 	return report
 }
 
-func CheckProjectDeps(ctx *RuntimeContext, proj *ProjectInspection) (*DepsCheckReport, error) {
-	if proj == nil {
-		var err error
-		proj, err = InspectProject(ctx, ProjectInspectOptions{
-			Inspect:        InspectOptions{FilterDeps: true, Facts: true},
-			IncludeTargets: true,
-			IncludeGraph:   true,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	return proj.CheckDeps(), nil
-}
-
 func auditPackageSpecs(ctx *RuntimeContext, layouts map[string]*build.PackageLayout) map[string]build.PackageSpec {
 	wsDirs := workspacePackageDirs(ctx)
 	specs := make(map[string]build.PackageSpec, len(ctx.DepGraph.Packages)+len(layouts))

@@ -350,14 +350,8 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				})
 			}
 			defer session.Close()
-			report, err := pipeline.CheckProjectDeps(session.ctx, session.project)
+			report := session.project.CheckDeps()
 			restore()
-			if err != nil {
-				issue := pipeline.IssueFor(err)
-				return finishDepsCheck(cmd.OutOrStdout(), jsonOut, &pipeline.DepsCheckReport{
-					Issues: []pipeline.GraphIssue{issue},
-				})
-			}
 			return finishDepsCheck(cmd.OutOrStdout(), jsonOut, report)
 		},
 	}

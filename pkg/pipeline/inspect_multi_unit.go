@@ -24,7 +24,6 @@ type ProjectInspectOptions struct {
 	Overrides      []EphemeralOverride
 	Inspect        InspectOptions
 	IncludeTargets bool
-	IncludeGraph   bool
 }
 
 type ProjectInspection struct {
@@ -247,18 +246,14 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if err != nil {
 			return nil, err
 		}
-		var g *UnifiedGraph
-		var gErr error
-		if opts.IncludeGraph {
-			g, gErr = BuildUnifiedGraph(ctx, insp, GraphOptions{
-				IncludeAll:     opts.Inspect.IncludeAll,
-				DeclareTargets: opts.IncludeTargets,
-			})
-			if errors.Is(gErr, errInspectHostBinding) {
-				return nil, gErr
-			}
-			insp.AttachGraph(ctx, g, gErr)
+		g, gErr := BuildUnifiedGraph(ctx, insp, GraphOptions{
+			IncludeAll:     opts.Inspect.IncludeAll,
+			DeclareTargets: opts.IncludeTargets,
+		})
+		if errors.Is(gErr, errInspectHostBinding) {
+			return nil, gErr
 		}
+		insp.AttachGraph(ctx, g, gErr)
 		ui := &UnitInspection{
 			Name:       config.DefaultUnitName,
 			Install:    true,
@@ -389,17 +384,15 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		for pkg := range u.Conf.needed {
 			unionNeeded[pkg] = true
 		}
-		if opts.IncludeGraph {
-			graphOpts := GraphOptions{
-				IncludeAll:     opts.Inspect.IncludeAll,
-				DeclareTargets: opts.IncludeTargets,
-			}
-			if decl != nil && opts.IncludeTargets {
-				graphOpts.predeclared = decl.units[uName]
-			}
-			uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
-			uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
+		graphOpts := GraphOptions{
+			IncludeAll:     opts.Inspect.IncludeAll,
+			DeclareTargets: opts.IncludeTargets,
 		}
+		if decl != nil && opts.IncludeTargets {
+			graphOpts.predeclared = decl.units[uName]
+		}
+		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
+		uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
 		deps := append([]string(nil), unitDeps[uName]...)
 		sort.Strings(deps)
 		ui := &UnitInspection{

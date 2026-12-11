@@ -213,7 +213,6 @@ func TestInspectProjectDeclaresEachUnitOnce(t *testing.T) {
 		Units:          []string{"app"},
 		Inspect:        InspectOptions{FilterDeps: true, Facts: true},
 		IncludeTargets: true,
-		IncludeGraph:   true,
 	})
 	if err != nil {
 		t.Fatalf("InspectProject: %v", err)

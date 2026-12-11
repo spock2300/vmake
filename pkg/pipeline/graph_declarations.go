@@ -9,10 +9,6 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-// declarationSet is the project model's declaration answer: the frozen graph
-// facts, the targets each package declared, and the issues produced while
-// declaring them. The why probe appends its outcome here instead of to a live
-// graph, so every reader sees one conclusion.
 type declarationSet struct {
 	facts      GraphFacts
 	targets    map[string]map[string]*api.Target
@@ -54,7 +50,7 @@ func (d *declarationSet) snapshot() GraphFacts {
 	facts.Targets = append([]string(nil), facts.Targets...)
 	facts.PackageEdges = append([]PackageEdge(nil), facts.PackageEdges...)
 	facts.TargetEdges = append([]TargetEdge(nil), facts.TargetEdges...)
-	facts.Issues = append([]GraphIssue(nil), facts.Issues...)
+	facts.Issues = append([]GraphIssue(nil), d.issues...)
 	facts.PackageDeps = make(map[string][]string, len(d.facts.PackageDeps))
 	for k, v := range d.facts.PackageDeps {
 		facts.PackageDeps[k] = append([]string(nil), v...)
@@ -86,8 +82,6 @@ func (d *declarationSet) hasDeclaredPackage(pkgName string) bool {
 	return ok
 }
 
-// declareProbe declares the targets of a package the graph did not need, using
-// the inspection's already resolved layout and toolchain when it has them.
 func (d *declarationSet) declareProbe(ctx *RuntimeContext, pkgName string) (*api.BuildContext, error) {
 	node := ctx.DepGraph.Packages[pkgName]
 	dirs := &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, pkgName, node)}
