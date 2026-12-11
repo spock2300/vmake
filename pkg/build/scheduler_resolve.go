@@ -129,13 +129,18 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 				appendUnique(&result.artifacts, seenArtifacts, artifact)
 			}
 		} else if depNode.Target.Kind() != api.TargetVoid {
-			depPlacement := PlacementFor(depNode.Target, depPkg, s.targetOS(depNode.PkgName))
+			depPlacement, err := PlacementFor(depNode.Target, depPkg, s.targetOS(depNode.PkgName))
+			if err != nil {
+				return err
+			}
 			depOutput := depPlacement.OutputPath
 			if depPkg.InstallDir != "" && depPkg.BuildDir == "" {
-				depOutput = filepath.Join(depPlacement.StageLibDir, depPlacement.InstallName)
-			}
-			if depPlacement.ImportLib != "" {
-				depOutput = importLibraryPath(depOutput, s.targetOS(depNode.PkgName), depNode.Target.Kind())
+				depOutput = depPlacement.StagedLibPath()
+				if depPlacement.ImportLib != "" {
+					depOutput = depPlacement.StagedImportLibPath()
+				}
+			} else if depPlacement.ImportLib != "" {
+				depOutput = depPlacement.ImportLibPath()
 			}
 			if !fs.FileExists(depOutput) {
 				return fmt.Errorf("dependency artifact missing: %s (was the dependency target %s built?)", depOutput, depName)
@@ -261,7 +266,14 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 		return nil, err
 	}
 
-	resolved.OutputPath = PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName)).OutputPath
+	placement, err := PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName))
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(placement.OutputPath) {
+		return nil, fmt.Errorf("%s: target %s has no absolute build directory (%q)", node.FullName, node.Target.Name(), pkgInfo.BuildDir)
+	}
+	resolved.OutputPath = placement.OutputPath
 
 	genRules := node.Target.GenRules()
 	needGenerated := len(genRules) > 0 || (bctx != nil && bctx.GenConfigHeader())
@@ -310,7 +322,7 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	resolved.SymbolBinding = node.Target.SymbolBinding()
 
 	resolved.AllIncludes = unique(resolved.AllIncludes)
-	resolved.Placement = s.placementFor(resolved, pkgInfo)
+	resolved.Placement = placement
 
 	return resolved, nil
 }

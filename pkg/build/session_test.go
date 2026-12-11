@@ -41,7 +41,10 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dirs := map[string]*api.PkgDirs{"//p": {SourceDir: dir}, "//q": {SourceDir: dir}}
+			dirs := map[string]*api.PkgDirs{
+				"//p": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-p")},
+				"//q": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-q")},
+			}
 			env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": native.defaultProfile.toolchain, "//q": &alternate}, NewSession(nil), dir)
 			job := testBuildJob(graph, native.defaultProfile.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 			scheduler, err := job.Run()
@@ -62,7 +65,7 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 					t.Fatalf("cross-toolchain status for %s = %+v", fullName, statuses)
 				}
 			}
-			output := resolveWorkPath(dir, PlacementFor(graph.Nodes["//q:app"].Target, scheduler.pkgInfo(graph.Nodes["//q:app"].PkgName), scheduler.targetOS(graph.Nodes["//q:app"].PkgName)).OutputPath)
+			output := resolveWorkPath(dir, placementOutput(t, graph.Nodes["//q:app"].Target, scheduler.pkgInfo(graph.Nodes["//q:app"].PkgName), scheduler.targetOS(graph.Nodes["//q:app"].PkgName)))
 			result, err := exec.Command(output).CombinedOutput()
 			if err != nil || strings.TrimSpace(string(result)) != "42" {
 				t.Fatalf("package compiler result %q: %v", result, err)

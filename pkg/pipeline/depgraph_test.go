@@ -105,7 +105,9 @@ func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspection.AttachGraph(s.ctx, g, nil)
+	if err := inspection.AttachGraph(s.ctx, g, nil); err != nil {
+		t.Fatal(err)
+	}
 	res := inspection.Why(s.ctx, "//dep:dep", false)
 	if res.Exists {
 		t.Fatalf("Why(Exists) = true, reason %q", res.Reason)

@@ -10,7 +10,8 @@ import (
 
 // installInfoFor builds the PkgInstallInfo a build session produces: one
 // placement per target, computed by PlacementFor rather than re-derived.
-func installInfoFor(pkgName string, graph *BuildGraph, dirs *api.PkgDirs, buildKey, targetOS string) *PkgInstallInfo {
+func installInfoFor(t *testing.T, pkgName string, graph *BuildGraph, dirs *api.PkgDirs, buildKey, targetOS string) *PkgInstallInfo {
+	t.Helper()
 	pkgInfo := &PkgInfo{PkgDirs: *dirs, BuildKey: buildKey}
 	info := &PkgInstallInfo{
 		BuildDir:   dirs.BuildDir,
@@ -21,7 +22,11 @@ func installInfoFor(pkgName string, graph *BuildGraph, dirs *api.PkgDirs, buildK
 		if node.PkgName != pkgName || node.Target == nil {
 			continue
 		}
-		info.Placements[node.Target.Name()] = PlacementFor(node.Target, pkgInfo, targetOS)
+		placement, err := PlacementFor(node.Target, pkgInfo, targetOS)
+		if err != nil {
+			t.Fatalf("PlacementFor %s: %v", node.Target.Name(), err)
+		}
+		info.Placements[node.Target.Name()] = placement
 	}
 	return info
 }
@@ -159,7 +164,7 @@ func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) 
 	dirs := &api.PkgDirs{SourceDir: source, BuildDir: buildDir}
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
-	installer.SetPackageInfo("p", installInfoFor("p", graph, dirs, "k", "linux"))
+	installer.SetPackageInfo("p", installInfoFor(t, "p", graph, dirs, "k", "linux"))
 
 	if err := installer.InstallAll(nil); err != nil {
 		t.Fatal(err)

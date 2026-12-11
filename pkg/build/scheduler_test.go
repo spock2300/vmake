@@ -25,7 +25,7 @@ func TestCollectDepArtifactsMissingNonVoidArtifact(t *testing.T) {
 	s := &Scheduler{
 		ctx:      context.Background(),
 		graph:    graph,
-		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: t.TempDir()}}}},
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()}}}},
 	}
 
 	appNode, err := graph.GetNode("p:app")
@@ -80,14 +80,14 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 		GlobalFlags: &[4][]string{},
 	})
 
-	wantMid := PlacementFor(mid, s.pkgInfo("//mid"), s.targetOS("//mid")).OutputPath
+	wantMid := placementOutput(t, mid, s.pkgInfo("//mid"), s.targetOS("//mid"))
 	if err := os.MkdirAll(filepath.Dir(wantMid), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(wantMid, []byte("arch"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	wantLeaf := PlacementFor(leaf, s.pkgInfo("//leaf"), s.targetOS("//leaf")).OutputPath
+	wantLeaf := placementOutput(t, leaf, s.pkgInfo("//leaf"), s.targetOS("//leaf"))
 	if err := os.MkdirAll(filepath.Dir(wantLeaf), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -594,9 +594,9 @@ func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
 		GlobalFlags: &[4][]string{},
 	})
 
-	wantLeaf := PlacementFor(leaf, s.pkgInfo("//leaf"), s.targetOS("//leaf")).OutputPath
-	wantImplA := PlacementFor(implA, s.pkgInfo("//impl_a"), s.targetOS("//impl_a")).OutputPath
-	wantImplB := PlacementFor(implB, s.pkgInfo("//impl_b"), s.targetOS("//impl_b")).OutputPath
+	wantLeaf := placementOutput(t, leaf, s.pkgInfo("//leaf"), s.targetOS("//leaf"))
+	wantImplA := placementOutput(t, implA, s.pkgInfo("//impl_a"), s.targetOS("//impl_a"))
+	wantImplB := placementOutput(t, implB, s.pkgInfo("//impl_b"), s.targetOS("//impl_b"))
 	for _, p := range []string{wantLeaf, wantImplA, wantImplB} {
 		if err := os.WriteFile(p, []byte("archive"), 0644); err != nil {
 			t.Fatal(err)
@@ -721,8 +721,8 @@ func TestCollectDepArtifactsGroupingVoidRespectsHostBoundaryAndCXXLink(t *testin
 		GlobalFlags: &[4][]string{},
 	})
 
-	wantCXX := PlacementFor(cxxLib, s.pkgInfo("//cxxlib"), s.targetOS("//cxxlib")).OutputPath
-	wantHost := PlacementFor(hostLib, s.pkgInfo("//hostlib"), s.targetOS("//hostlib")).OutputPath
+	wantCXX := placementOutput(t, cxxLib, s.pkgInfo("//cxxlib"), s.targetOS("//cxxlib"))
+	wantHost := placementOutput(t, hostLib, s.pkgInfo("//hostlib"), s.targetOS("//hostlib"))
 	for _, p := range []string{wantCXX, wantHost} {
 		if err := os.WriteFile(p, []byte("archive"), 0644); err != nil {
 			t.Fatal(err)

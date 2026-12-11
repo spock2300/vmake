@@ -173,13 +173,13 @@ func (in *Inspection) Installs(name string) []api.InstallItem {
 
 // AttachGraph records the graph the command layer built, so the model can
 // report its facts, targets and diagnostics.
-func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err error) {
+func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err error) error {
 	if in == nil {
-		return
+		return nil
 	}
 	in.graphErr = err
 	if err != nil || graph == nil {
-		return
+		return nil
 	}
 	in.declarations = newDeclarationSet(ctx, graph, in)
 	facts := in.declarations.facts
@@ -199,9 +199,14 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 		if !ok {
 			continue
 		}
-		in.packageTargets[name] = targetFactsOf(ctx, name, view, buildCtx)
+		facts, factsErr := targetFactsOf(ctx, name, view, buildCtx)
+		if factsErr != nil {
+			return factsErr
+		}
+		in.packageTargets[name] = facts
 		in.packageInstalls[name] = append([]api.InstallItem(nil), buildCtx.GetInstallItems()...)
 	}
+	return nil
 }
 
 func (in *Inspection) sourcePresent(ctx *RuntimeContext, name string) bool {
@@ -218,10 +223,10 @@ func (in *Inspection) sourcePresent(ctx *RuntimeContext, name string) bool {
 	return IsPackageSourcePresent(ctx, name, node)
 }
 
-func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx *api.BuildContext) []TargetFacts {
+func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx *api.BuildContext) ([]TargetFacts, error) {
 	registered := buildCtx.GetTargets()
 	if len(registered) == 0 {
-		return nil
+		return nil, nil
 	}
 	var node *resolver.PackageNode
 	if ctx != nil && ctx.DepGraph != nil {
@@ -241,7 +246,10 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 	pkgInfo := view.PkgInfo()
 	out := make([]TargetFacts, 0, len(registered))
 	for _, target := range registered {
-		placement := build.PlacementFor(target, pkgInfo, targetOS)
+		placement, placeErr := build.PlacementFor(target, pkgInfo, targetOS)
+		if placeErr != nil {
+			return nil, fmt.Errorf("package %s: %w", name, placeErr)
+		}
 		facts := TargetFacts{
 			Target:       target,
 			OutputPath:   placement.OutputPath,
@@ -263,7 +271,7 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 		out = append(out, facts)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Target.Name() < out[j].Target.Name() })
-	return out
+	return out, nil
 }
 
 func canonicalDepRef(ctx *RuntimeContext, fromPkg, raw string) string {

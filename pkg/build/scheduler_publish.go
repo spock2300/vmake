@@ -23,7 +23,7 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 
 	if placement.OutputPath != "" {
 		srcPath := resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)
-		dest := filepath.Join(libDir, filepath.Base(placement.OutputPath))
+		dest := filepath.Join(libDir, placement.InstallName)
 		// An up-to-date action leaves an existing staged copy current without hashing.
 		if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() &&
 			(!rebuilt || sameFileContent(srcPath, dest)) && !implibMissingAt(placement.ImportLib, libDir) {
@@ -39,7 +39,7 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 	if placement.OutputPath != "" && !published {
 		srcPath := resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)
 		if _, err := os.Stat(srcPath); err == nil {
-			if err := copyArtifact(srcPath, filepath.Join(libDir, filepath.Base(placement.OutputPath)), nil); err != nil {
+			if err := copyArtifact(srcPath, filepath.Join(libDir, placement.InstallName), nil); err != nil {
 				return fmt.Errorf("install library failed: %w", err)
 			}
 		}

@@ -9,7 +9,7 @@ import (
 
 func TestEncodeInspectGraphError(t *testing.T) {
 	inspection := &pipeline.Inspection{}
-	inspection.AttachGraph(nil, nil, errors.New("graph exploded"))
+	_ = inspection.AttachGraph(nil, nil, errors.New("graph exploded"))
 
 	data, diagnostics := encodeInspect(inspection, false)
 	if data != nil {

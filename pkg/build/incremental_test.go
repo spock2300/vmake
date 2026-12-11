@@ -63,7 +63,7 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 
 func readNativeValue(t *testing.T, scheduler *Scheduler, target string) string {
 	t.Helper()
-	output := PlacementFor(scheduler.graph.Nodes["p:"+target].Target, scheduler.pkgInfo(scheduler.graph.Nodes["p:"+target].PkgName), scheduler.targetOS(scheduler.graph.Nodes["p:"+target].PkgName)).OutputPath
+	output := placementOutput(t, scheduler.graph.Nodes["p:"+target].Target, scheduler.pkgInfo(scheduler.graph.Nodes["p:"+target].PkgName), scheduler.targetOS(scheduler.graph.Nodes["p:"+target].PkgName))
 	data, err := exec.Command(output).CombinedOutput()
 	if err != nil {
 		t.Fatalf("run %s: %s: %v", output, data, err)
@@ -220,7 +220,7 @@ func TestNativeLinkSignatureTracksSourceRemovalAndFlags(t *testing.T) {
 	if err := s.Build("p:library"); err != nil {
 		t.Fatal(err)
 	}
-	archive := PlacementFor(s.graph.Nodes["p:library"].Target, s.pkgInfo(s.graph.Nodes["p:library"].PkgName), s.targetOS(s.graph.Nodes["p:library"].PkgName)).OutputPath
+	archive := placementOutput(t, s.graph.Nodes["p:library"].Target, s.pkgInfo(s.graph.Nodes["p:library"].PkgName), s.targetOS(s.graph.Nodes["p:library"].PkgName))
 	out, err := exec.Command(s.defaultProfile.resolvedTools.AR, "t", archive).CombinedOutput()
 	if err != nil {
 		t.Fatalf("archive members: %s: %v", out, err)
@@ -353,7 +353,7 @@ func TestPrebuiltPostLinkFailurePreservesInputAndRetries(t *testing.T) {
 	if err != nil || string(original) != "original" {
 		t.Fatalf("prebuilt source mutated: %q: %v", original, err)
 	}
-	output := PlacementFor(s.graph.Nodes["p:app"].Target, s.pkgInfo(s.graph.Nodes["p:app"].PkgName), s.targetOS(s.graph.Nodes["p:app"].PkgName)).OutputPath
+	output := placementOutput(t, s.graph.Nodes["p:app"].Target, s.pkgInfo(s.graph.Nodes["p:app"].PkgName), s.targetOS(s.graph.Nodes["p:app"].PkgName))
 	data, err := os.ReadFile(output)
 	if err != nil || string(data) != "original:changed" {
 		t.Fatalf("post-link retry reused partial output: %q: %v", data, err)
@@ -373,7 +373,7 @@ func TestPrebuiltPublication(t *testing.T) {
 	pkg := s.pkgInfo("p")
 	src := pkg.ResolvePath(target.Prebuilt())
 	writeAssemblyFixture(t, pkg.SourceDir, target.Prebuilt(), "first")
-	output := PlacementFor(target, pkg, s.targetOS("p")).OutputPath
+	output := placementOutput(t, target, pkg, s.targetOS("p"))
 	build := func() {
 		t.Helper()
 		if err := s.Build("p:prebuilt"); err != nil {
@@ -490,7 +490,7 @@ func TestPublishedHeadersRefreshWhenLibraryIsUnchanged(t *testing.T) {
 	if err := s.Build("p:library"); err != nil {
 		t.Fatal(err)
 	}
-	output := PlacementFor(s.graph.Nodes["p:library"].Target, s.pkgInfo(s.graph.Nodes["p:library"].PkgName), s.targetOS(s.graph.Nodes["p:library"].PkgName)).OutputPath
+	output := placementOutput(t, s.graph.Nodes["p:library"].Target, s.pkgInfo(s.graph.Nodes["p:library"].PkgName), s.targetOS(s.graph.Nodes["p:library"].PkgName))
 	before, err := FileHash(output)
 	if err != nil {
 		t.Fatal(err)

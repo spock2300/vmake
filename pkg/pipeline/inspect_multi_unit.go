@@ -253,7 +253,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if errors.Is(gErr, errInspectHostBinding) {
 			return nil, gErr
 		}
-		insp.AttachGraph(ctx, g, gErr)
+		if attachErr := insp.AttachGraph(ctx, g, gErr); attachErr != nil {
+			return nil, attachErr
+		}
 		ui := &UnitInspection{
 			Name:       config.DefaultUnitName,
 			Install:    true,
@@ -392,7 +394,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			graphOpts.predeclared = decl.units[uName]
 		}
 		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
-		uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
+		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr); attachErr != nil {
+			return nil, attachErr
+		}
 		deps := append([]string(nil), unitDeps[uName]...)
 		sort.Strings(deps)
 		ui := &UnitInspection{

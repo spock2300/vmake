@@ -55,7 +55,7 @@ func TestPublishedHeadersPreserveMakeIncremental(t *testing.T) {
 						pInfo := s.pkgInfo("p")
 						installer := NewArtifactInstaller(s.graph, map[string]*api.PkgDirs{"p": &pInfo.PkgDirs}, staging)
 						installer.SetInstallType("sdk")
-						installer.SetPackageInfo("p", installInfoFor("p", s.graph, &pInfo.PkgDirs, pInfo.BuildKey, runtime.GOOS))
+						installer.SetPackageInfo("p", installInfoFor(t, "p", s.graph, &pInfo.PkgDirs, pInfo.BuildKey, runtime.GOOS))
 						if err := installer.InstallAll(context.Background()); err != nil {
 							t.Fatal(err)
 						}

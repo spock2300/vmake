@@ -1,6 +1,7 @@
 package build
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -27,7 +28,7 @@ func NewPkgInfo(dirs api.PkgDirs, buildKey string) *PkgInfo {
 	return &PkgInfo{PkgDirs: dirs, BuildKey: buildKey}
 }
 
-func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) ArtifactPlacement {
+func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (ArtifactPlacement, error) {
 	kind := target.Kind()
 	placement := ArtifactPlacement{
 		Kind:        kind,
@@ -35,8 +36,19 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) Artifac
 		IsTest:      target.IsTest(),
 		InstallName: targetFilename(kind, target.Name(), targetOS),
 	}
-	placement.OutputPath = pkgInfo.OutputPath(placement.InstallName)
-	placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.SourceDir, placement.OutputPath)
+	if pkgInfo == nil {
+		return placement, fmt.Errorf("target %s: no package build information", target.Name())
+	}
+	if pkgInfo.BuildDir != "" && !filepath.IsAbs(pkgInfo.BuildDir) {
+		return placement, fmt.Errorf("target %s: build directory %q is not absolute", target.Name(), pkgInfo.BuildDir)
+	}
+	if pkgInfo.OutputPath(placement.InstallName) != "" {
+		placement.OutputPath = pkgInfo.OutputPath(placement.InstallName)
+		placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.SourceDir, placement.OutputPath)
+		if target.Prebuilt() == "" {
+			placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind)
+		}
+	}
 	if kind == api.TargetVoid {
 		for _, rawOut := range target.Outputs() {
 			resolved := filepath.Clean(pkgInfo.ResolvePath(rawOut))
@@ -46,20 +58,46 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) Artifac
 		}
 		placement.VoidOutputs = unique(placement.VoidOutputs)
 	}
-	if placement.OutputPath != "" && target.Prebuilt() == "" {
-		placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind)
-	}
 	if pkgInfo.InstallDir != "" {
+		if !filepath.IsAbs(pkgInfo.InstallDir) {
+			return placement, fmt.Errorf("target %s: install directory %q is not absolute", target.Name(), pkgInfo.InstallDir)
+		}
 		placement.StageLibDir = filepath.Join(pkgInfo.InstallDir, "lib")
 		placement.StageIncludeDir = filepath.Join(pkgInfo.InstallDir, "include")
+	}
+	if placement.ImportLib == "" && placement.StageLibDir != "" && target.Prebuilt() == "" {
+		placement.ImportLib = importLibraryPath(placement.StagedLibPath(), targetOS, kind)
 	}
 	placement.InstallSubdir = target.InstallDir()
 	if placement.InstallSubdir == "" {
 		placement.InstallSubdir = kind.InstallDir()
 	}
-	return placement
+	return placement, nil
 }
 
-func (s *Scheduler) placementFor(resolved *ResolvedTarget, pkgInfo *PkgInfo) ArtifactPlacement {
+func (p ArtifactPlacement) ImportLibPath() string { return p.ImportLib }
+
+func (p ArtifactPlacement) StagedLibPath() string {
+	if p.StageLibDir == "" {
+		return ""
+	}
+	return filepath.Join(p.StageLibDir, p.InstallName)
+}
+
+func (p ArtifactPlacement) StagedImportLibPath() string {
+	if p.StageLibDir == "" || p.ImportLib == "" {
+		return ""
+	}
+	return filepath.Join(p.StageLibDir, filepath.Base(p.ImportLib))
+}
+
+func (p ArtifactPlacement) InstallPath(prefix string) string {
+	if prefix == "" || p.InstallSubdir == "" {
+		return ""
+	}
+	return filepath.Join(prefix, p.InstallSubdir, p.InstallName)
+}
+
+func (s *Scheduler) placementFor(resolved *ResolvedTarget, pkgInfo *PkgInfo) (ArtifactPlacement, error) {
 	return PlacementFor(resolved.Node.Target, pkgInfo, s.targetOS(resolved.Node.PkgName))
 }
