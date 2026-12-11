@@ -290,7 +290,7 @@ func TestBuildContextSetPackage(t *testing.T) {
 func TestCleanContextPackageDelegation(t *testing.T) {
 	pkg := NewPackage()
 	ctx := NewCleanContext("app", nil).setPackage(pkg)
-	testBindCleanRuntime(ctx, BindRuntimeConfig{
+	testBindCleanRuntime(ctx, BindPhaseFacts{
 		Dirs:       PkgDirs{SourceDir: "/src", BuildDir: "/build"},
 		SrcCodeDir: "/src/actual",
 	})
@@ -534,7 +534,7 @@ func TestEnsureConfigMissingTriggersMake(t *testing.T) {
 	}
 	dir := t.TempDir()
 	ctx := NewBuildContext("linux", nil)
-	testBindBuildRuntime(ctx, BindRuntimeConfig{
+	testBindBuildRuntime(ctx, BindPhaseFacts{
 		EnsureConfig: func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
 			if err := runMake(srcDir, nil, "defconfig"); err != nil {
 				return false, err

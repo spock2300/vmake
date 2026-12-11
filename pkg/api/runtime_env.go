@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,26 +17,19 @@ import (
 )
 
 type runtimeEnv struct {
-	pkgName                 string
-	dirs                    PkgDirs
-	srcCodeDir              string
-	tc                      *toolchain.Toolchain
-	platform                Platform
-	globalCFlags            []string
-	globalCxxFlags          []string
-	globalLdFlags           []string
-	globalLinks             []string
-	defaultVisibilityHidden bool
-	hostPackage             bool
-	compilerIndependent     bool
-	buildRuntime            *buildruntime.Budget
-	buildContext            context.Context
-	executedHelperStages    int
-	ensureConfigFn          func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
-	cfgVals                 map[string]any
-	cmakeBuildDir           string
-	cmakeInstallDir         string
-	cmakeConfig             string
+	BindPhaseState
+	executedHelperStages int
+	cfgVals              map[string]any
+	cmakeBuildDir        string
+	cmakeInstallDir      string
+	cmakeConfig          string
+}
+
+func newRuntimeEnv(pkgName string, cfgVals map[string]any) runtimeEnv {
+	return runtimeEnv{
+		BindPhaseState: BindPhaseState{pkgName: pkgName},
+		cfgVals:        cfgVals,
+	}
 }
 
 func (r *runtimeEnv) targetOS() string {
@@ -99,6 +91,9 @@ func requireCompilerAccess(pkg, op string, independent bool) {
 
 func (r *runtimeEnv) toolchainFor(op string) *toolchain.Toolchain {
 	requireCompilerAccess(r.pkgName, op, r.compilerIndependent)
+	if r.tc == nil {
+		fatalScript(r.pkgName, op, "no toolchain is bound in %s", r.phase)
+	}
 	return r.tc
 }
 
@@ -219,7 +214,7 @@ func (r *runtimeEnv) env() map[string]string {
 }
 
 func (r *runtimeEnv) makeTool() string {
-	r.toolchainFor("Make")
+	requireCompilerAccess(r.pkgName, "Make", r.compilerIndependent)
 	if r.tc == nil || r.tc.Tools.MAKE == "" {
 		return toolchain.MakeToolOf(r.tc)
 	}
@@ -345,7 +340,7 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 }
 
 func (r *runtimeEnv) ensureConfig(srcDir string) bool {
-	r.toolchainFor("EnsureConfig")
+	requireCompilerAccess(r.pkgName, "EnsureConfig", r.compilerIndependent)
 	if r.ensureConfigFn == nil {
 		return false
 	}
@@ -509,14 +504,4 @@ func (r *runtimeEnv) runCMakeCaptured(phase, dir, executable string, args []stri
 		return string(output), err
 	}
 	return string(output), nil
-}
-
-func (r *runtimeEnv) setBuildRuntime(budget *buildruntime.Budget, ctx context.Context) error {
-	if budget == nil || budget.Jobs < 1 {
-		return fmt.Errorf("a positive build jobs budget is required")
-	}
-	snapshot := *budget
-	r.buildRuntime = &snapshot
-	r.buildContext = ctx
-	return nil
 }

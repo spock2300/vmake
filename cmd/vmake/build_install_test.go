@@ -27,7 +27,7 @@ func TestInstallReusesBuildDeclaration(t *testing.T) {
 		ctx.AddInstalls("data.txt", "share/data.txt")
 	})
 	pkg.OnInstall(func(*api.InstallContext) { installs++ })
-	buildRes, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "app", WorkDir: root})
+	buildRes, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: root, Facts: testBuildFacts(t, pkg, "app", root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestInstallPrefixPriority(t *testing.T) {
 			})
 			pkg.OnInstall(func(ctx *api.InstallContext) { ctx.SetPrefix(custom) })
 
-			buildRes, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "app", WorkDir: root})
+			buildRes, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: root, Facts: testBuildFacts(t, pkg, "app", root)})
 			if err != nil {
 				t.Fatal(err)
 			}

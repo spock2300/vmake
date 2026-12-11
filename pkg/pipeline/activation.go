@@ -66,8 +66,6 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	}
 
 	res, err := api.BindEvalBuild(api.BindBuildInput{
-		Package:        pkg,
-		Name:           name,
 		WorkDir:        dirs.SourceDir,
 		Options:        pkgOpts,
 		VisibleGlobals: visGlobalOpts,
@@ -75,18 +73,21 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		GlobalValues:   visGlobalVals,
 		KConfigs:       kconfigResults,
 		Callbacks:      opts.Callbacks,
-		Runtime: api.BindRuntimeConfig{
-			Dirs:                    dirs,
-			SrcCodeDir:              opts.SrcCodeDir,
-			Toolchain:               tc,
-			Platform:                platform,
-			GlobalFlags:             opts.GlobalFlags,
-			DefaultVisibilityHidden: packageVisibilityHidden(ctx, name),
-			HostPackage:             isHostPackage(ctx, name),
-			CompilerIndependent:     isCompilerIndependent(ctx, name),
-			EnsureConfig:            ensureConfig,
-			Budget:                  opts.Budget,
-			Context:                 ctx.Context,
+		Facts: api.BindPhaseFacts{
+			Phase:               api.BindPhaseBuild,
+			Name:                name,
+			Package:             pkg,
+			Dirs:                dirs,
+			SrcCodeDir:          opts.SrcCodeDir,
+			Toolchain:           tc,
+			Platform:            platform,
+			GlobalFlags:         opts.GlobalFlags,
+			VisibilityHidden:    packageVisibilityHidden(ctx, name),
+			HostPackage:         isHostPackage(ctx, name),
+			CompilerIndependent: isCompilerIndependent(ctx, name),
+			EnsureConfig:        ensureConfig,
+			Budget:              opts.Budget,
+			Context:             ctx.Context,
 		},
 	})
 	if err != nil {

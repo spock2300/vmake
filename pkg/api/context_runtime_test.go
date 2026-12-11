@@ -9,7 +9,7 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func newTestRuntimeFixture(t *testing.T) (*Package, BindRuntimeConfig, string, string, string, string) {
+func newTestRuntimeFixture(t *testing.T) (*Package, BindPhaseFacts, string, string, string, string) {
 	t.Helper()
 	tmp := t.TempDir()
 	recipeDir := filepath.Join(tmp, "recipe")
@@ -42,7 +42,7 @@ func newTestRuntimeFixture(t *testing.T) (*Package, BindRuntimeConfig, string, s
 	_ = BindInitScriptPackage(pkg, "", "", "", map[string]BindScriptModule{
 		"example.com/sdk": {ContainerID: "official/sdk", Dir: filepath.Join(tmp, "sdk")},
 	}, nil)
-	cfg := BindRuntimeConfig{
+	cfg := BindPhaseFacts{
 		Dirs:        PkgDirs{SourceDir: recipeDir, BuildDir: buildDir, InstallDir: installDir},
 		SrcCodeDir:  srcDir,
 		Toolchain:   tc,
@@ -167,7 +167,7 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 	// SourceDir falls back to RecipeDir when SrcDir is not set.
 	inPlacePkg := NewPackage().SetName("inplace").SetScriptDir(recipeDir)
 	inPlaceCtx := NewBuildContext("inplace", nil).setPackage(inPlacePkg)
-	testBindBuildRuntime(inPlaceCtx, BindRuntimeConfig{Dirs: PkgDirs{SourceDir: recipeDir}})
+	testBindBuildRuntime(inPlaceCtx, BindPhaseFacts{Dirs: PkgDirs{SourceDir: recipeDir}})
 	if got := inPlaceCtx.SourceDir(); got != recipeDir {
 		t.Errorf("in-place SourceDir() = %q, want %q", got, recipeDir)
 	}

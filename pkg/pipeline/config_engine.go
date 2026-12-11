@@ -144,12 +144,17 @@ func collectNodeConfigureDeps(
 		}
 		return targetPkg, ctx.allOptions[targetPkg], nil
 	}
+	platform, _ := ec.PackagePlatformWithBase(name, globalValues)
 	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
-		CompilerIndependent: isCompilerIndependent(ctx, name),
-		Package:             node.Pkg,
-		Name:                name,
+		Facts: api.BindPhaseFacts{
+			Phase:               api.BindPhaseConfigureDeps,
+			Name:                name,
+			Package:             node.Pkg,
+			Dirs:                api.PkgDirs{SourceDir: srcDir},
+			Platform:            platform,
+			CompilerIndependent: isCompilerIndependent(ctx, name),
+		},
 		RecipeDir:           srcDir,
-		SourceDir:           srcDir,
 		Values:              vals,
 		Options:             opts,
 		Lookup:              newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),

@@ -568,7 +568,7 @@ func TestTargetTriStateInstall(t *testing.T) {
 	// Host package targets (binary and void) default to NoInstall=true unless SetInstall(true).
 	hostPkg := NewPackage().SetName("//tools/gen")
 	hostCtx := NewBuildContext("//tools/gen", nil).setPackage(hostPkg)
-	testBindBuildRuntime(hostCtx, BindRuntimeConfig{HostPackage: true})
+	testBindBuildRuntime(hostCtx, BindPhaseFacts{HostPackage: true})
 
 	hostBin := hostCtx.Target("gen").SetKind(TargetBinary)
 	if state := BindTargetInstallState(hostBin); state != BindTargetInstallUnset {

@@ -29,12 +29,8 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 	})
 
 	res, err := BindEvalBuild(BindBuildInput{
-		Package: p,
-		Name:    "demo",
 		WorkDir: srcDir,
-		Runtime: BindRuntimeConfig{
-			Dirs: PkgDirs{SourceDir: srcDir, BuildDir: buildDir},
-		},
+		Facts:   testBuildFacts(p, "demo", srcDir, buildDir),
 	})
 	if err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
@@ -116,10 +112,8 @@ func TestMultipleOnBuildCallbacksKeepEveryGenerator(t *testing.T) {
 		ctx.SetProvidedLinkerScript("pkg.ld")
 	})
 	res, err := BindEvalBuild(BindBuildInput{
-		Package: p,
-		Name:    "pkg",
 		WorkDir: t.TempDir(),
-		Runtime: BindRuntimeConfig{Dirs: PkgDirs{BuildDir: t.TempDir()}},
+		Facts:   testBuildFacts(p, "pkg", t.TempDir(), t.TempDir()),
 	})
 	if err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)

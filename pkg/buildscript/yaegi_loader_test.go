@@ -31,9 +31,8 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 	t.Logf("hasRequires: %v", info.HasRequires)
 
 	res, err := api.BindEvalBuild(api.BindBuildInput{
-		Package: pkg,
-		Name:    "01_simple_c",
 		WorkDir: dir,
+		Facts:   testBuildFacts(t, pkg, "01_simple_c", dir),
 	})
 	if err != nil {
 		t.Fatalf("BindEvalBuild failed: %v", err)
@@ -117,7 +116,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "native/sample", WorkDir: workspace}); err != nil {
+	if _, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: workspace, Facts: testBuildFacts(t, pkg, "native/sample", workspace)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(seed, "generated.txt")); !os.IsNotExist(err) {
@@ -173,9 +172,8 @@ func getFlags() []string {
 	}
 
 	res, err := api.BindEvalBuild(api.BindBuildInput{
-		Package: pkg,
-		Name:    "multifile_test",
 		WorkDir: dir,
+		Facts:   testBuildFacts(t, pkg, "multifile_test", dir),
 	})
 	if err != nil {
 		t.Fatalf("BindEvalBuild failed: %v", err)
@@ -226,9 +224,8 @@ func TestLoadBuildScript_CompleteAPI(t *testing.T) {
 	}
 
 	buildRes, err := api.BindEvalBuild(api.BindBuildInput{
-		Package: pkg,
-		Name:    "06_complete_api",
 		WorkDir: dir,
+		Facts:   testBuildFacts(t, pkg, "06_complete_api", dir),
 		Options: opts,
 	})
 	if err != nil {

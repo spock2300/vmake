@@ -34,7 +34,7 @@ func captureStderr(t *testing.T, fn func()) string {
 	return string(data)
 }
 
-func runScratchScript(t *testing.T, script string, run func(*api.Package, string) error) (string, error, string) {
+func runScratchScript(t *testing.T, script string, run func(*testing.T, *api.Package, string) error) (string, error, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "build.go")
@@ -49,13 +49,14 @@ func runScratchScript(t *testing.T, script string, run func(*api.Package, string
 			runErr = err
 			return
 		}
-		runErr = run(pkg, dir)
+		runErr = run(t, pkg, dir)
 	})
 	return dir, runErr, stderr
 }
 
-func execBuildCallback(pkg *api.Package, dir string) error {
-	_, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "panicky", WorkDir: dir})
+func execBuildCallback(t *testing.T, pkg *api.Package, dir string) error {
+	t.Helper()
+	_, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: dir, Facts: testBuildFacts(t, pkg, "panicky", dir)})
 	return err
 }
 
@@ -67,14 +68,14 @@ import "github.com/spock2300/vmake/pkg/api"
 `
 	scripts := map[string]struct {
 		script string
-		run    func(*api.Package, string) error
+		run    func(*testing.T, *api.Package, string) error
 	}{
 		"main": {
 			script: prelude + `func Main(p *api.Package) {
 	panic("boom")
 }
 `,
-			run: func(*api.Package, string) error { return nil },
+			run: func(*testing.T, *api.Package, string) error { return nil },
 		},
 		"config": {
 			script: prelude + `func Main(p *api.Package) {
@@ -83,7 +84,7 @@ import "github.com/spock2300/vmake/pkg/api"
 	})
 }
 `,
-			run: func(pkg *api.Package, dir string) error {
+			run: func(_ *testing.T, pkg *api.Package, dir string) error {
 				_, err := api.BindEvalConfig(pkg, "panicky", dir)
 				return err
 			},

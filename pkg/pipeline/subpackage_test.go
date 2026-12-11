@@ -236,7 +236,7 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 	for _, defines := range []bool{false, true} {
 		t.Run(map[bool]string{false: "header-only", true: "defines"}[defines], func(t *testing.T) {
 			node := resolver.NewPackageNode(tool, containerID, "tool", resolver.SourceKindNative, toolNode.Source, api.NewPackage().SetName(tool))
-			res, err := api.BindEvalBuild(api.BindBuildInput{Package: node.Pkg, Name: tool})
+			res, err := api.BindEvalBuild(api.BindBuildInput{Facts: testBuildFacts(t, node.Pkg, tool, "")})
 			if err != nil {
 				t.Fatalf("BindEvalBuild: %v", err)
 			}

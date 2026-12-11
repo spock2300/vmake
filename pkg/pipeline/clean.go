@@ -447,14 +447,15 @@ func evalPackageCleanHook(ctx *RuntimeContext, name string, node *resolver.Packa
 	}
 	pkgOpts := ctx.allOptions[name]
 	return api.BindEvalClean(api.BindLifecycleInput{
-		Package:        node.Pkg,
-		Name:           name,
 		WorkDir:        view.Dirs.SourceDir,
 		Options:        pkgOpts,
 		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, pkgOpts, ctx.globalOptions),
 		Values:         values,
 		GlobalValues:   visibleGlobalValuesFor(ctx, node, pkgOpts, ctx.globalOptions, globalValues),
-		Runtime: api.BindRuntimeConfig{
+		Facts: api.BindPhaseFacts{
+			Phase:               api.BindPhaseClean,
+			Name:                name,
+			Package:             node.Pkg,
 			Dirs:                *view.Dirs,
 			SrcCodeDir:          srcDir,
 			Toolchain:           view.Toolchain,

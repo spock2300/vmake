@@ -1,14 +1,12 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"sort"
 	"sync"
 
-	"github.com/spock2300/vmake/internal/buildruntime"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -22,42 +20,6 @@ type BindGlobalFlags struct {
 
 func (f BindGlobalFlags) ToArray() [4][]string {
 	return [4][]string{f.CFlags, f.CxxFlags, f.LdFlags, f.Links}
-}
-
-type BindRuntimeConfig struct {
-	Dirs                    PkgDirs
-	SrcCodeDir              string
-	Toolchain               *toolchain.Toolchain
-	Platform                Platform
-	GlobalFlags             [4][]string
-	DefaultVisibilityHidden bool
-	HostPackage             bool
-	CompilerIndependent     bool
-	EnsureConfig            func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
-	Budget                  *buildruntime.Budget
-	Context                 context.Context
-}
-
-func applyRuntimeConfig(env *runtimeEnv, cfg BindRuntimeConfig) {
-	env.dirs = cfg.Dirs
-	env.srcCodeDir = cfg.SrcCodeDir
-	env.tc = cfg.Toolchain
-	env.platform = cfg.Platform
-	env.globalCFlags = cfg.GlobalFlags[0]
-	env.globalCxxFlags = cfg.GlobalFlags[1]
-	env.globalLdFlags = cfg.GlobalFlags[2]
-	env.globalLinks = cfg.GlobalFlags[3]
-	env.defaultVisibilityHidden = cfg.DefaultVisibilityHidden
-	env.hostPackage = cfg.HostPackage
-	env.compilerIndependent = cfg.CompilerIndependent
-	env.ensureConfigFn = cfg.EnsureConfig
-	if cfg.Budget != nil && cfg.Budget.Jobs >= 1 {
-		snapshot := *cfg.Budget
-		env.buildRuntime = &snapshot
-	}
-	if cfg.Context != nil {
-		env.buildContext = cfg.Context
-	}
 }
 
 func recoverScriptError(pkgName string, errp *error) {
@@ -331,39 +293,34 @@ func BindEvalRequires(pkg *Package, cfgVals map[string]any, options map[string]*
 }
 
 type BindConfigureDepsInput struct {
-	CompilerIndependent bool
-	Package             *Package
-	Name                string
-	RecipeDir           string
-	SourceDir           string
-	Options             map[string]*Option
-	Values              map[string]any
-	Lookup              func(pkg, name string) (any, *Option, error)
-	OptionExists        func(depPkg, option string) (bool, error)
-	OptionExplicit      func(depPkg, option string) (bool, error)
+	Facts        BindPhaseFacts
+	RecipeDir    string
+	Options      map[string]*Option
+	Values       map[string]any
+	Lookup       func(pkg, name string) (any, *Option, error)
+	OptionExists func(depPkg, option string) (bool, error)
+	OptionExplicit func(depPkg, option string) (bool, error)
 }
 
 func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, err error) {
-	if in.Package == nil || !in.Package.hostHasConfigureDepsFuncs() {
+	if in.Facts.Package == nil || !in.Facts.Package.hostHasConfigureDepsFuncs() {
 		return nil, nil
 	}
-	name := in.Name
-	if name == "" {
-		name = in.Package.FullName()
-	}
+	facts := bindPhaseFactsName(in.Facts)
+	name := facts.Name
 	recipeDir := in.RecipeDir
 	if recipeDir == "" {
-		recipeDir = in.Package.RecipeDir()
+		recipeDir = facts.Package.RecipeDir()
 	}
-	srcDir := in.SourceDir
-	if srcDir == "" {
-		srcDir = recipeDir
+	state, err := BindNewPhaseState(facts)
+	if err != nil {
+		return nil, err
 	}
 	defer recoverScriptError(name, &err)
 
-	depCtx := NewDepConfigContext(name, srcDir, in.Values, in.Options)
-	depCtx.setPackage(in.Package)
-	depCtx.env.compilerIndependent = in.CompilerIndependent
+	depCtx := NewDepConfigContext(name, facts.Dirs.SourceDir, in.Values, in.Options)
+	depCtx.env.BindPhaseState = state
+	depCtx.setPackage(facts.Package)
 	if in.Lookup != nil {
 		depCtx.setConfigLookup(in.Lookup)
 	}
@@ -373,7 +330,7 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 	if in.OptionExplicit != nil {
 		depCtx.setOptionExplicit(in.OptionExplicit)
 	}
-	in.Package.hostExecConfigureDepsFuncs(recipeDir, func(fn ConfigureDepsFunc) {
+	facts.Package.hostExecConfigureDepsFuncs(recipeDir, func(fn ConfigureDepsFunc) {
 		fn(depCtx)
 	})
 	return depCtx.Defaults(), nil
@@ -390,10 +347,8 @@ type BindBuildCallbacks struct {
 }
 
 type BindBuildInput struct {
-	Package        *Package
-	Name           string
 	WorkDir        string
-	Runtime        BindRuntimeConfig
+	Facts          BindPhaseFacts
 	Options        map[string]*Option
 	VisibleGlobals map[string]*Option
 	Values         map[string]any
@@ -413,27 +368,27 @@ type BindBuildResult struct {
 }
 
 func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
-	name := in.Name
-	if name == "" && in.Package != nil {
-		name = in.Package.FullName()
+	facts := bindPhaseFactsName(in.Facts)
+	state, err := BindNewPhaseState(facts)
+	if err != nil {
+		return BindBuildResult{}, err
 	}
+	name := facts.Name
 	defer recoverScriptError(name, &err)
 
 	buildCtx := NewBuildContext(name, in.Values)
+	buildCtx.env.BindPhaseState = state
 	if in.Options != nil {
 		buildCtx.SetOptions(maps.Clone(in.Options))
 	}
 	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 {
 		buildCtx.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
 	}
-	if in.Package != nil {
-		buildCtx.setPackage(in.Package)
-	}
-	if in.Runtime.Toolchain != nil {
-		flags := DefaultBuildFlags(in.Runtime.Toolchain.Name, in.Runtime.Platform.OSOrHost())
+	buildCtx.setPackage(facts.Package)
+	if facts.Toolchain != nil {
+		flags := DefaultBuildFlags(facts.Toolchain.Name, facts.Platform.OSOrHost())
 		buildCtx.SetDefaultFlags(flags.CFlags, flags.CxxFlags, flags.LdFlags)
 	}
-	applyRuntimeConfig(&buildCtx.env, in.Runtime)
 	buildCtx.env.cfgVals = buildCtx.cfgVals
 	for k, v := range in.KConfigs {
 		buildCtx.kconfigs[k] = v
@@ -466,9 +421,9 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 		})
 	}
 
-	if in.Package != nil {
-		workDir := resolvePhaseWorkDir(in.WorkDir, in.Runtime.Dirs)
-		in.Package.hostExecBuildFuncs(workDir, func(fn BuildFunc) {
+	if facts.Package != nil {
+		workDir := resolvePhaseWorkDir(in.WorkDir, facts.Dirs)
+		facts.Package.hostExecBuildFuncs(workDir, func(fn BuildFunc) {
 			buildCtx.declaringBuild = true
 			defer func() { buildCtx.declaringBuild = false }()
 			fn(buildCtx)
@@ -477,7 +432,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 
 	targets := make(map[string]*Target, len(buildCtx.GetTargets()))
 	for targetName, target := range buildCtx.GetTargets() {
-		if in.Runtime.CompilerIndependent {
+		if facts.CompilerIndependent {
 			switch {
 			case target.Kind() != TargetVoid:
 				fatalScript(name, "OnBuild", "compiler-independent target %q must be void, got %s", targetName, target.Kind())
@@ -502,10 +457,8 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 }
 
 type BindLifecycleInput struct {
-	Package        *Package
-	Name           string
 	WorkDir        string
-	Runtime        BindRuntimeConfig
+	Facts          BindPhaseFacts
 	Options        map[string]*Option
 	VisibleGlobals map[string]*Option
 	Values         map[string]any
@@ -526,25 +479,24 @@ func bindLifecycleBase(acc *ConfigAccessor, env *runtimeEnv, in BindLifecycleInp
 	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 {
 		acc.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
 	}
-	applyRuntimeConfig(env, in.Runtime)
 	env.cfgVals = acc.cfgVals
-	return resolvePhaseWorkDir(in.WorkDir, in.Runtime.Dirs)
+	return resolvePhaseWorkDir(in.WorkDir, env.dirs)
 }
 
 func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
-	if in.Package == nil {
-		return BindInstallResult{}, nil
+	facts := bindPhaseFactsName(in.Facts)
+	state, err := BindNewPhaseState(facts)
+	if err != nil {
+		return BindInstallResult{}, err
 	}
-	name := in.Name
-	if name == "" {
-		name = in.Package.FullName()
-	}
+	name := facts.Name
 	defer recoverScriptError(name, &err)
 
 	installCtx := NewInstallContext(name, in.Values)
-	installCtx.setPackage(in.Package)
+	installCtx.env.BindPhaseState = state
+	installCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&installCtx.ConfigAccessor, &installCtx.env, in)
-	in.Package.hostExecInstallFuncs(workDir, func(fn InstallFunc) {
+	facts.Package.hostExecInstallFuncs(workDir, func(fn InstallFunc) {
 		fn(installCtx)
 	})
 	return BindInstallResult{
@@ -556,22 +508,32 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 }
 
 func BindEvalClean(in BindLifecycleInput) (err error) {
-	if in.Package == nil || !in.Package.hostHasCleanFuncs() {
+	facts := bindPhaseFactsName(in.Facts)
+	if facts.Package == nil || !facts.Package.hostHasCleanFuncs() {
 		return nil
 	}
-	name := in.Name
-	if name == "" {
-		name = in.Package.FullName()
+	state, err := BindNewPhaseState(facts)
+	if err != nil {
+		return err
 	}
+	name := facts.Name
 	defer recoverScriptError(name, &err)
 
 	cleanCtx := NewCleanContext(name, in.Values)
-	cleanCtx.setPackage(in.Package)
+	cleanCtx.env.BindPhaseState = state
+	cleanCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&cleanCtx.ConfigAccessor, &cleanCtx.env, in)
-	in.Package.hostExecCleanFuncs(workDir, func(fn CleanFunc) {
+	facts.Package.hostExecCleanFuncs(workDir, func(fn CleanFunc) {
 		fn(cleanCtx)
 	})
 	return nil
+}
+
+func BindBuildContextToolchain(ctx *BuildContext) *toolchain.Toolchain {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.env.tc
 }
 
 func BindBuildContextHasGenerators(ctx *BuildContext) bool {

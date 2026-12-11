@@ -105,7 +105,7 @@ func TestPackageExecBuildFuncsInOrder(t *testing.T) {
 	p.OnBuild(func(ctx *BuildContext) { order = append(order, "b1") })
 	p.OnBuild(func(ctx *BuildContext) { order = append(order, "b2") })
 
-	if _, err := BindEvalBuild(BindBuildInput{Package: p, Name: "demo", WorkDir: "."}); err != nil {
+	if _, err := BindEvalBuild(BindBuildInput{WorkDir: ".", Facts: testBuildFacts(p, "demo", ".", t.TempDir())}); err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
 	}
 
@@ -379,7 +379,7 @@ func TestBuildContextProvidedLinkerScriptPerInvocation(t *testing.T) {
 	p.OnBuild(func(ctx *BuildContext) {
 		ctx.SetProvidedLinkerScript("build.ld")
 	})
-	res1, err := BindEvalBuild(BindBuildInput{Package: p, Name: "chip", WorkDir: "."})
+	res1, err := BindEvalBuild(BindBuildInput{WorkDir: ".", Facts: testBuildFacts(p, "chip", ".", t.TempDir())})
 	if err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
 	}

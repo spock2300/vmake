@@ -9,7 +9,7 @@ func TestEnsureConfigDelegatesToRuntimeCallback(t *testing.T) {
 	}
 
 	calledDir := ""
-	testBindBuildRuntime(ctx, BindRuntimeConfig{
+	testBindBuildRuntime(ctx, BindPhaseFacts{
 		EnsureConfig: func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
 			calledDir = srcDir
 			return true, nil

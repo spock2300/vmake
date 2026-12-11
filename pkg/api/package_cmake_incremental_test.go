@@ -23,7 +23,7 @@ func newCMakeStampFixture(t *testing.T) (*BuildContext, string, string) {
 	writeFakeCMake(t, bin, "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	p := NewBuildContext("demo", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Dirs:      PkgDirs{SourceDir: source, BuildDir: filepath.Join(source, "build", "key")},
 		Toolchain: &toolchain.Toolchain{},
 	})

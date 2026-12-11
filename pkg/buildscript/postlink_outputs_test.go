@@ -31,7 +31,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "postlink-test", WorkDir: dir})
+	res, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: dir, Facts: testBuildFacts(t, pkg, "postlink-test", dir)})
 	if err != nil {
 		t.Fatal(err)
 	}

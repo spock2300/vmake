@@ -56,6 +56,10 @@ _Avoid_: 自带 git 子包, own-Git 子包, 第三方子包
 `pkg/config` 内承载单构建单元与多构建单元选项编辑、继承来源展示、差异比较、KConfig 持久化与稀疏写回的模块；它直接读取 `ConfigEngine` 求出的 `EffectiveConfig`，不再维护镜像表。
 _Avoid_: 编辑器镜像表, 平行投影, 配置快照, Editor, EditorInput
 
+**阶段运行时** (phase runtime):
+`pkg/api` 内承载某个生命周期阶段（`OnConfig` / `OnConfigureDeps` / `OnBuild` / `OnInstall` / `OnClean`）所需事实的不可变值：输入为 `BindPhaseFacts`，校验后为 `BindPhaseState`，缺失必需事实在声明期返回 `*BindPhaseError`，绝不把 nil 交给脚本；同一事实只实现一次，五个上下文只留一语句转发。
+_Avoid_: runtimeEnv, 上下文状态, 可选字段袋, BindRuntimeConfig
+
 **源码存储** (`SourceStore` / source store):
 `pkg/repo` 内唯一负责外部与独立 Git 源码物化、共享对象缓存、树级锁、`state.json` 身份校验、清理与 `.vmake_deps/{src,out}/<canonical-key>/` 布局的深模块；对外仅暴露 `Materialize(SourceSpec)`、`WouldMaterialize(SourceSpec)` 与 `Release(key, mode)`，将本地包、本地路径模块与 `pkg link` 统一建模为 `InPlace` 来源（详见 ADR-0008）。
 _Avoid_: SourceWorkspace, SourceDisposition, packageLocation, third_party 子目录, 本地 src 软链

@@ -9,23 +9,55 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func testBindBuildRuntime(ctx *BuildContext, cfg BindRuntimeConfig) {
-	applyRuntimeConfig(&ctx.env, cfg)
+func testPhaseState(env *runtimeEnv, f BindPhaseFacts) BindPhaseState {
+	s := BindPhaseState{
+		phase:                   f.Phase,
+		pkgName:                 f.Name,
+		pkg:                     f.Package,
+		dirs:                    f.Dirs,
+		srcCodeDir:              f.SrcCodeDir,
+		tc:                      f.Toolchain,
+		platform:                f.Platform,
+		globalCFlags:            f.GlobalFlags[0],
+		globalCxxFlags:          f.GlobalFlags[1],
+		globalLdFlags:           f.GlobalFlags[2],
+		globalLinks:             f.GlobalFlags[3],
+		defaultVisibilityHidden: f.VisibilityHidden,
+		hostPackage:             f.HostPackage,
+		compilerIndependent:     f.CompilerIndependent,
+		ensureConfigFn:          f.EnsureConfig,
+		buildContext:            f.Context,
+	}
+	if f.Budget != nil && f.Budget.Jobs >= 1 {
+		budget := *f.Budget
+		s.buildRuntime = &budget
+	}
+	if s.pkgName == "" {
+		s.pkgName = env.pkgName
+	}
+	if s.pkg == nil {
+		s.pkg = env.pkg
+	}
+	return s
+}
+
+func testBindBuildRuntime(ctx *BuildContext, f BindPhaseFacts) {
+	ctx.env.BindPhaseState = testPhaseState(&ctx.env, f)
 	ctx.env.cfgVals = ctx.cfgVals
 }
 
-func testBindInstallRuntime(ctx *InstallContext, cfg BindRuntimeConfig) {
-	applyRuntimeConfig(&ctx.env, cfg)
+func testBindInstallRuntime(ctx *InstallContext, f BindPhaseFacts) {
+	ctx.env.BindPhaseState = testPhaseState(&ctx.env, f)
 	ctx.env.cfgVals = ctx.cfgVals
 }
 
-func testBindCleanRuntime(ctx *CleanContext, cfg BindRuntimeConfig) {
-	applyRuntimeConfig(&ctx.env, cfg)
+func testBindCleanRuntime(ctx *CleanContext, f BindPhaseFacts) {
+	ctx.env.BindPhaseState = testPhaseState(&ctx.env, f)
 	ctx.env.cfgVals = ctx.cfgVals
 }
 
-func testBindDepConfigRuntime(ctx *DepConfigContext, cfg BindRuntimeConfig) {
-	applyRuntimeConfig(&ctx.env, cfg)
+func testBindDepConfigRuntime(ctx *DepConfigContext, f BindPhaseFacts) {
+	ctx.env.BindPhaseState = testPhaseState(&ctx.env, f)
 	ctx.env.cfgVals = ctx.cfgVals
 }
 
@@ -33,7 +65,13 @@ func testBindBuildRuntimeBudget(ctx *BuildContext, budget *buildruntime.Budget, 
 	if ctx == nil {
 		return &BuildScriptError{Op: "Budget", Err: context.Canceled}
 	}
-	return ctx.env.setBuildRuntime(budget, goCtx)
+	if budget == nil || budget.Jobs < 1 {
+		return context.Canceled
+	}
+	snapshot := *budget
+	ctx.env.buildRuntime = &snapshot
+	ctx.env.buildContext = goCtx
+	return nil
 }
 
 func testBindBuildGlobalFlags(ctx *BuildContext, cflags, cxxflags, ldflags, links []string) {
@@ -125,9 +163,8 @@ func TestBindEvalBuildPassesCallerTargetToTargetOutput(t *testing.T) {
 
 	var callers []string
 	res, err := BindEvalBuild(BindBuildInput{
-		Package: pkg,
-		Name:    "//app",
 		WorkDir: t.TempDir(),
+		Facts:   testBuildFacts(pkg, "//app", t.TempDir(), t.TempDir()),
 		Callbacks: BindBuildCallbacks{
 			DepOutput:   func(*BuildContext, string) string { return "" },
 			DepBuildDir: func(*BuildContext, string) string { return "" },

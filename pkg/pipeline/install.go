@@ -172,16 +172,18 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		targetOS = unit.TargetOS
 	}
 	installRes, err := api.BindEvalInstall(api.BindLifecycleInput{
-		Package:        node.Pkg,
-		Name:           name,
-		WorkDir:        unit.PkgDirs[name].SourceDir,
+		WorkDir:        pkgDirs.SourceDir,
 		Options:        options,
 		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, options, ctx.globalOptions),
 		Values:         values,
 		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.globalOptions, unit.GlobalValues),
-		Runtime: api.BindRuntimeConfig{
+		Facts: api.BindPhaseFacts{
+			Phase:               api.BindPhaseInstall,
+			Name:                name,
+			Package:             node.Pkg,
 			Dirs:                pkgDirs,
 			SrcCodeDir:          buildCtx.SourceDir(),
+			Toolchain:           api.BindBuildContextToolchain(buildCtx),
 			Platform:            api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
 			HostPackage:         isHostPackage(ctx, name),
 			CompilerIndependent: isCompilerIndependent(ctx, name),

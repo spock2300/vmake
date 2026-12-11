@@ -55,7 +55,7 @@ func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
 		t.Errorf("LoadBuildScript %s: %v", dir, err)
 		return false
 	}
-	if _, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "p", WorkDir: ""}); err != nil {
+	if _, err := api.BindEvalBuild(api.BindBuildInput{Facts: testBuildFacts(t, pkg, "p", "")}); err != nil {
 		t.Errorf("BindEvalBuild %s: %v", dir, err)
 		return false
 	}
@@ -163,7 +163,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
-	if _, err := api.BindEvalBuild(api.BindBuildInput{Package: pkg, Name: "p", WorkDir: ""}); err != nil {
+	if _, err := api.BindEvalBuild(api.BindBuildInput{Facts: testBuildFacts(t, pkg, "p", "")}); err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "chdir-ok")); err == nil {

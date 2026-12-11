@@ -46,7 +46,7 @@ func TestMakeExecutesWithBoundBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := NewBuildContext("demo", nil)
-	testBindBuildRuntime(ctx, BindRuntimeConfig{
+	testBindBuildRuntime(ctx, BindPhaseFacts{
 		Dirs:   PkgDirs{BuildDir: dir},
 		Budget: &buildruntime.Budget{Jobs: 3},
 	})

@@ -16,16 +16,31 @@ import (
 
 type pkgBase struct {
 	pkgName string
+	pkg     *Package
 }
 
 func (b *pkgBase) PackageName() string {
 	return b.pkgName
 }
 
+func (b *pkgBase) packageFor(op string) *Package {
+	if b.pkg == nil {
+		fatalScript(b.pkgName, op, "no package associated with context")
+	}
+	return b.pkg
+}
+
+func (b *pkgBase) ScriptModuleDir(modulePath string) string {
+	return b.packageFor("ScriptModuleDir").ScriptModuleDir(modulePath)
+}
+
+func (b *pkgBase) ScriptModulePackage(modulePath, relPkg string) string {
+	return b.packageFor("ScriptModulePackage").ScriptModulePackage(modulePath, relPkg)
+}
+
 type ConfigContext struct {
 	ConfigAccessor
 	pkgBase
-	pkg                     *Package
 	addGlobalCFlags         func(...string)
 	addGlobalCxxFlags       func(...string)
 	addGlobalLdFlags        func(...string)
@@ -53,8 +68,7 @@ func NewConfigContext(pkgName string) *ConfigContext {
 func NewConfigContextWithPackage(pkgName string, pkg *Package) *ConfigContext {
 	ctx := &ConfigContext{
 		ConfigAccessor: NewConfigAccessor(nil, nil),
-		pkgBase:        pkgBase{pkgName: pkgName},
-		pkg:            pkg,
+		pkgBase:        pkgBase{pkgName: pkgName, pkg: pkg},
 	}
 	ctx.setStrictOwner(pkgName)
 	return ctx
@@ -258,20 +272,6 @@ func (ctx *ConfigContext) RecipeDir() string {
 	return ctx.pkg.RecipeDir()
 }
 
-func (ctx *ConfigContext) ScriptModuleDir(modulePath string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModuleDir(modulePath)
-}
-
-func (ctx *ConfigContext) ScriptModulePackage(modulePath, relPkg string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
-}
-
 type DepOptionDefault struct {
 	Dep    string
 	Option string
@@ -281,9 +281,7 @@ type DepOptionDefault struct {
 type DepConfigContext struct {
 	ConfigAccessor
 	pkgBase
-	pkg            *Package
 	env            runtimeEnv
-	sourceDir      string
 	defaults       []DepOptionDefault
 	optionExists   func(depPkg, option string) (bool, error)
 	optionExplicit func(depPkg, option string) (bool, error)
@@ -293,9 +291,9 @@ func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, opti
 	ctx := &DepConfigContext{
 		ConfigAccessor: NewConfigAccessor(cfgVals, options),
 		pkgBase:        pkgBase{pkgName: pkgName},
-		env:            runtimeEnv{pkgName: pkgName, dirs: PkgDirs{SourceDir: sourceDir}},
-		sourceDir:      sourceDir,
+		env:            newRuntimeEnv(pkgName, nil),
 	}
+	ctx.env.dirs = PkgDirs{SourceDir: sourceDir}
 	ctx.setStrictOwner(pkgName)
 	ctx.lockOptionDeclaration()
 	return ctx
@@ -317,19 +315,10 @@ func (ctx *DepConfigContext) setOptionExplicit(fn func(depPkg, option string) (b
 }
 
 func (ctx *DepConfigContext) RecipeDir() string {
-	if dir := ctx.env.recipeDir(ctx.pkg); dir != "" {
-		return dir
-	}
-	return ctx.sourceDir
+	return ctx.env.recipeDir(ctx.pkg)
 }
 
 func (ctx *DepConfigContext) SourceDir() string {
-	if ctx.env.srcCodeDir != "" {
-		return ctx.env.srcCodeDir
-	}
-	if ctx.sourceDir != "" {
-		return ctx.sourceDir
-	}
 	return ctx.env.sourceDir(ctx.pkg)
 }
 
@@ -338,28 +327,11 @@ func (ctx *DepConfigContext) Toolchain() *toolchain.Toolchain {
 }
 
 func (ctx *DepConfigContext) TargetOS() string {
-	if ctx.env.platform.OS == "" && ctx.env.tc == nil && ctx.pkg == nil {
-		return ""
-	}
 	return ctx.env.targetOS()
 }
 
 func (ctx *DepConfigContext) TargetTriple() string {
 	return ctx.env.targetTriple()
-}
-
-func (ctx *DepConfigContext) ScriptModuleDir(modulePath string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModuleDir(modulePath)
-}
-
-func (ctx *DepConfigContext) ScriptModulePackage(modulePath, relPkg string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
 }
 
 func (ctx *DepConfigContext) HasOption(depPkg, option string) bool {
@@ -429,7 +401,6 @@ type BuildContext struct {
 	*TargetRegistry
 	*InstallItemHolder
 	pkgBase
-	pkg                  *Package
 	env                  runtimeEnv
 	genConfigHeader      bool
 	genConfigDefines     bool
@@ -454,7 +425,7 @@ func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
 		TargetRegistry:    newOwnedTargetRegistry(pkgName),
 		InstallItemHolder: &InstallItemHolder{},
 		pkgBase:           pkgBase{pkgName: pkgName},
-		env:               runtimeEnv{pkgName: pkgName, cfgVals: cfgVals},
+		env:               newRuntimeEnv(pkgName, cfgVals),
 	}
 	ctx.TargetRegistry.ownerCtx = ctx
 	ctx.setStrictOwner(pkgName)
@@ -477,13 +448,6 @@ func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {
 		ctx.warnings = append(ctx.warnings, msg)
 	}
 	return ctx
-}
-
-func (ctx *BuildContext) requirePkg(op string) *Package {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), op, "no package associated with context")
-	}
-	return ctx.pkg
 }
 
 func (ctx *BuildContext) RecipeDir() string {
@@ -607,10 +571,10 @@ func (ctx *BuildContext) CMakeInstall(extraArgs ...string) {
 }
 
 func (ctx *BuildContext) ScriptModuleDir(modulePath string) string {
-	return ctx.requirePkg("ScriptModuleDir").ScriptModuleDir(modulePath)
+	return ctx.packageFor("ScriptModuleDir").ScriptModuleDir(modulePath)
 }
 func (ctx *BuildContext) ScriptModulePackage(modulePath, relPkg string) string {
-	return ctx.requirePkg("ScriptModulePackage").ScriptModulePackage(modulePath, relPkg)
+	return ctx.packageFor("ScriptModulePackage").ScriptModulePackage(modulePath, relPkg)
 }
 
 func (ctx *BuildContext) setPackage(pkg *Package) *BuildContext {
@@ -951,7 +915,6 @@ type InstallContext struct {
 	ConfigAccessor
 	*InstallItemHolder
 	pkgBase
-	pkg       *Package
 	env       runtimeEnv
 	prefix    string
 	prefixSet bool
@@ -962,7 +925,7 @@ func NewInstallContext(pkgName string, cfgVals map[string]any) *InstallContext {
 		ConfigAccessor:    NewConfigAccessor(cfgVals, nil),
 		InstallItemHolder: &InstallItemHolder{},
 		pkgBase:           pkgBase{pkgName: pkgName},
-		env:               runtimeEnv{pkgName: pkgName, cfgVals: cfgVals},
+		env:               newRuntimeEnv(pkgName, cfgVals),
 	}
 	ctx.setStrictOwner(pkgName)
 	ctx.ConfigAccessor.lockOptionDeclaration()
@@ -1011,24 +974,9 @@ func (ctx *InstallContext) TargetTriple() string {
 	return ctx.env.targetTriple()
 }
 
-func (ctx *InstallContext) ScriptModuleDir(modulePath string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModuleDir(modulePath)
-}
-
-func (ctx *InstallContext) ScriptModulePackage(modulePath, relPkg string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
-}
-
 type CleanContext struct {
 	ConfigAccessor
 	pkgBase
-	pkg *Package
 	env runtimeEnv
 }
 
@@ -1036,7 +984,7 @@ func NewCleanContext(pkgName string, cfgVals map[string]any) *CleanContext {
 	ctx := &CleanContext{
 		ConfigAccessor: NewConfigAccessor(cfgVals, nil),
 		pkgBase:        pkgBase{pkgName: pkgName},
-		env:            runtimeEnv{pkgName: pkgName, cfgVals: cfgVals},
+		env:            newRuntimeEnv(pkgName, cfgVals),
 	}
 	ctx.setStrictOwner(pkgName)
 	ctx.ConfigAccessor.lockOptionDeclaration()
@@ -1063,20 +1011,6 @@ func (ctx *CleanContext) TargetOS() string {
 
 func (ctx *CleanContext) TargetTriple() string {
 	return ctx.env.targetTriple()
-}
-
-func (ctx *CleanContext) ScriptModuleDir(modulePath string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModuleDir", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModuleDir(modulePath)
-}
-
-func (ctx *CleanContext) ScriptModulePackage(modulePath, relPkg string) string {
-	if ctx.pkg == nil {
-		fatalScript(ctx.PackageName(), "ScriptModulePackage", "no package associated with context")
-	}
-	return ctx.pkg.ScriptModulePackage(modulePath, relPkg)
 }
 
 func (ctx *CleanContext) Run(name string, args ...string) {

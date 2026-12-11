@@ -60,9 +60,8 @@ func loadTargetFlags(t *testing.T, src Source) []string {
 		t.Fatal(err)
 	}
 	res, err := api.BindEvalBuild(api.BindBuildInput{
-		Package: pkg,
-		Name:    src.Name,
 		WorkDir: src.Dir,
+		Facts:   testBuildFacts(t, pkg, src.Name, src.Dir),
 	})
 	if err != nil {
 		t.Fatal(err)

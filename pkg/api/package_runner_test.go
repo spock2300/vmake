@@ -36,7 +36,7 @@ func TestRunEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := NewBuildContext("demo", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Toolchain: &toolchain.Toolchain{InstallPath: root},
 		Dirs:      PkgDirs{BuildDir: root},
 	})
@@ -82,7 +82,7 @@ func TestCMakeBareMetalUsesConfiguredTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := NewBuildContext("demo", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Platform: Platform{OS: "none", Triple: "arm-none-eabi"},
 		Toolchain: &toolchain.Toolchain{
 			InstallPath: root, Prefix: "arm-none-eabi-",
@@ -151,7 +151,7 @@ func TestCMakeTargetSystemAndGenerator(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := NewBuildContext("demo", nil)
-			testBindBuildRuntime(p, BindRuntimeConfig{
+			testBindBuildRuntime(p, BindPhaseFacts{
 				Platform:  Platform{OS: test.targetOS},
 				Toolchain: &toolchain.Toolchain{},
 			})
@@ -172,7 +172,7 @@ func TestCMakeTargetSystemAndGenerator(t *testing.T) {
 	}
 	t.Setenv("CMAKE_GENERATOR", "Unix Makefiles")
 	p := NewBuildContext("demo", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Platform:  Platform{OS: "none"},
 		Toolchain: &toolchain.Toolchain{},
 	})
@@ -184,7 +184,7 @@ func TestCMakeTargetSystemAndGenerator(t *testing.T) {
 
 func TestCMakeMissingConfiguredCompilerFails(t *testing.T) {
 	p := NewBuildContext("demo", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Platform:  Platform{OS: "none"},
 		Toolchain: &toolchain.Toolchain{Tools: toolchain.Tools{CC: filepath.Join(t.TempDir(), "missing compiler")}},
 	})
@@ -267,7 +267,7 @@ func TestMakeAndConfigurePreserveSpacedToolPaths(t *testing.T) {
 	}
 	dirs := PkgDirs{SourceDir: dir, BuildDir: dir, InstallDir: filepath.Join(dir, "install")}
 	p := NewBuildContext("firmware", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Toolchain: tc,
 		Dirs:      dirs,
 		EnsureConfig: func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
@@ -282,7 +282,7 @@ func TestMakeAndConfigurePreserveSpacedToolPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleanCtx := NewCleanContext("firmware", nil)
-	testBindCleanRuntime(cleanCtx, BindRuntimeConfig{
+	testBindCleanRuntime(cleanCtx, BindPhaseFacts{
 		Toolchain: tc,
 		Dirs:      dirs,
 	})
@@ -316,7 +316,7 @@ func TestMakeExecutedHelperStageCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := NewBuildContext("demo", nil)
-	testBindBuildRuntime(p, BindRuntimeConfig{
+	testBindBuildRuntime(p, BindPhaseFacts{
 		Toolchain: &toolchain.Toolchain{Tools: toolchain.Tools{MAKE: makePath}},
 		Dirs:      PkgDirs{SourceDir: dir, BuildDir: dir},
 	})
