@@ -286,7 +286,7 @@ func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := &RuntimeContext{Config: cfg, ConfigPath: path}
-	sess := config.NewSingleSession(config.SingleSessionInput{BaseLeaf: cfg})
+	sess := testSingleSession(singleSessionInput{BaseLeaf: cfg})
 	sess.SetDescription("Board A 调试配置")
 	u := sess.Active()
 	u.Set("", "optimization", "0")

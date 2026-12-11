@@ -35,7 +35,7 @@ func TestHeadlessSessionSparseCommitAndChipCascade(t *testing.T) {
 	base.SetOption("app", "demo", "music")
 	base.Description = "init"
 
-	s := NewSingleSession(SingleSessionInput{
+	s := testSingleSession(singleSessionInput{
 		Options:        pkgOpts,
 		BaseLeaf:       base,
 		DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
@@ -127,7 +127,7 @@ func TestApplyDerivedOptionsPreservesOrigBaselineAcrossCascadeAndRevert(t *testi
 		"firmware": {"graphics_accel": mkOpt("graphics_accel", api.OptionBool, true)},
 		"board":    {"gpu": mkOpt("gpu", api.OptionBool, false)},
 	}
-	s := NewSingleSession(SingleSessionInput{
+	s := testSingleSession(singleSessionInput{
 		Options:        pkgOpts,
 		Values:         map[string]map[string]any{},
 		DerivedOptions: map[string]map[string]any{"board": {"gpu": true}},

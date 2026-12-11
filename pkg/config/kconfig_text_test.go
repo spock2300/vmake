@@ -4,7 +4,7 @@ import "testing"
 
 func TestSessionCommitAppliesKConfigText(t *testing.T) {
 	base := newConfigFile()
-	s := NewSingleSession(SingleSessionInput{BaseLeaf: base})
+	s := testSingleSession(singleSessionInput{BaseLeaf: base})
 	s.Active().SetKConfigText("linux", "CONFIG_NET=y\n")
 	cfg, err := s.Commit(nil)
 	if err != nil {
@@ -19,7 +19,7 @@ func TestSessionCommitAppliesKConfigText(t *testing.T) {
 func TestSessionCommitKConfigTextWinsOverPresetChange(t *testing.T) {
 	base := newConfigFile()
 	SetEntry(base, "linux", &EntryConfig{KConfig: "OLD=y\n", SelectedPreset: "old"})
-	s := NewSingleSession(SingleSessionInput{BaseLeaf: base})
+	s := testSingleSession(singleSessionInput{BaseLeaf: base})
 	u := s.Active()
 	u.SelectPreset("linux", "new")
 	u.SetKConfigText("linux", "CONFIG_NEW=y\n")

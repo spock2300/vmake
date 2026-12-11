@@ -26,7 +26,7 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 		ConfigPath: path,
 		Config:     base.Clone(),
 	}
-	sess := config.NewSingleSession(config.SingleSessionInput{
+	sess := testSingleSession(singleSessionInput{
 		BaseLeaf: base,
 		ChipProfiles: map[string]api.ChipProfile{
 			"chip-b": {Name: "chip-b", PreferredToolchain: "chip-toolchain", TargetOS: "none", TargetTriple: "chip-triple"},
@@ -71,7 +71,7 @@ func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 		ConfigPath: path,
 		Config:     base.Clone(),
 	}
-	sess := config.NewSingleSession(config.SingleSessionInput{BaseLeaf: base})
+	sess := testSingleSession(singleSessionInput{BaseLeaf: base})
 	u := sess.Active()
 	u.Set("", api.ChipOptionName, "chip-a")
 	u.Set("", api.TargetOSOptionName, "none")
@@ -103,7 +103,7 @@ func TestSaveConfigResultWritesExplicitToolchain(t *testing.T) {
 		ConfigPath: path,
 		Config:     base.Clone(),
 	}
-	sess := config.NewSingleSession(config.SingleSessionInput{BaseLeaf: base})
+	sess := testSingleSession(singleSessionInput{BaseLeaf: base})
 	u := sess.Active()
 	u.Set("", api.ToolchainOptionName, "explicit-toolchain")
 	u.Set("", api.ChipOptionName, "chip-a")

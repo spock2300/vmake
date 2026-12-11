@@ -32,7 +32,7 @@ func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	base.SetOption("app", "demo", "music")
 	base.Description = "init"
 
-	s := NewSingleSession(SingleSessionInput{
+	s := testSingleSession(singleSessionInput{
 		Options:        pkgOpts,
 		BaseLeaf:       base,
 		DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
@@ -139,7 +139,7 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		}
 	}
 
-	s := NewSingleSession(SingleSessionInput{
+	s := testSingleSession(singleSessionInput{
 		Options:          pkgOpts,
 		Values:           map[string]map[string]any{"//app": {}},
 		CurrentToolchain: "arm-none-eabi",
@@ -232,7 +232,7 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		api.TargetOSOptionName:     mkOpt(api.TargetOSOptionName, api.OptionString, ""),
 		api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
 	}
-	fw := NewSingleSession(SingleSessionInput{
+	fw := testSingleSession(singleSessionInput{
 		Options:          map[string]map[string]*api.Option{},
 		CurrentToolchain: "host",
 		GlobalOptions:    fwOpts,
@@ -248,3 +248,59 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		t.Fatal("no-chip unit should not report an active chip profile")
 	}
 }
+
+// testSingleSession keeps the old single-scope mapping available to tests only;
+// production goes through NewSessionFromWorkbench -> NewSession.
+type singleSessionInput struct {
+	Options          map[string]map[string]*api.Option
+	Values           map[string]map[string]any
+	DerivedOptions   map[string]map[string]any
+	DerivedOwners    map[string]map[string]string
+	CurrentToolchain string
+	GlobalOptions    map[string]*api.Option
+	GlobalValues     map[string]any
+	ChipProfiles     map[string]api.ChipProfile
+	ActiveChip       ActiveChipState
+	KConfigs         map[string][]*api.KConfigEntry
+	Description      string
+	DisplayDefaults  func(toolchain string) map[string]any
+	BaseLeaf         *ConfigFile
+	Inherited        []ConfigTier
+	InitialPreview   Preview
+	FocusActive      bool
+	Preview          func(cfg *ConfigFile) (Preview, bool)
+}
+
+
+func testSingleSession(in singleSessionInput) *ConfigSession {
+	preview := in.InitialPreview
+	if in.ActiveChip.Known && !preview.ActiveChip.Known {
+		preview.ActiveChip = in.ActiveChip
+	}
+	scope := WorkbenchScope{
+		Name:             DefaultUnitName,
+		Install:          true,
+		Inherited:        in.Inherited,
+		LeafConfig:       in.BaseLeaf,
+		Values:           in.Values,
+		GlobalValues:     in.GlobalValues,
+		DerivedOptions:   in.DerivedOptions,
+		DerivedOwners:    in.DerivedOwners,
+		CurrentToolchain: in.CurrentToolchain,
+		InitialPreview:   preview,
+		FocusActive:      in.FocusActive,
+		Preview:          in.Preview,
+	}
+	return NewSession(SessionInput{
+		MultiUnit:       false,
+		BaseLeaf:        in.BaseLeaf,
+		Description:     in.Description,
+		Options:         in.Options,
+		GlobalOptions:   in.GlobalOptions,
+		ChipProfiles:    in.ChipProfiles,
+		KConfigs:        in.KConfigs,
+		DisplayDefaults: in.DisplayDefaults,
+		Scopes:          []WorkbenchScope{scope},
+	})
+}
+
