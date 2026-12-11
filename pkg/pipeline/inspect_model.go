@@ -17,10 +17,13 @@ import (
 type Diagnostic struct {
 	Severity string
 	Code     string
+	Kind     string
 	Message  string
 	Fix      string
 	Package  string
 }
+
+const CodeTargetDeclare = "VMAKE_W_TARGET_DECLARE"
 
 // ContainerFacts describes one resolved module container.
 type ContainerFacts struct {
@@ -343,7 +346,7 @@ func installPathsOf(placement build.ArtifactPlacement) []string {
 		if base == "" || base == "." || base == string(filepath.Separator) {
 			continue
 		}
-		dest := filepath.ToSlash(filepath.Join(".", placement.InstallSubdir, base))
+		dest := filepath.ToSlash(filepath.Join(placement.InstallDirPath("."), base))
 		if !seen[dest] {
 			seen[dest] = true
 			raw = append(raw, dest)
@@ -359,7 +362,8 @@ func installPathsOf(placement build.ArtifactPlacement) []string {
 func graphDiagnostic(issue GraphIssue) Diagnostic {
 	return Diagnostic{
 		Severity: "warning",
-		Code:     "VMAKE_W_TARGET_DECLARE",
+		Code:     CodeTargetDeclare,
+		Kind:     issue.Kind,
 		Message:  issue.Message,
 		Fix:      "Fix the package OnBuild callback, then rerun vmake inspect.",
 		Package:  issue.Package,

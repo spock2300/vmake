@@ -132,7 +132,7 @@ func NewModel(in Input) Model {
 	if wb == nil {
 		wb = &config.Workbench{}
 	}
-	sess := config.NewSessionFromWorkbench(wb)
+	sess := config.NewSession(wb.SessionInput())
 	localOrder, localSet := extractLocalPackages(wb.Packages)
 	m := Model{
 		session:       sess,

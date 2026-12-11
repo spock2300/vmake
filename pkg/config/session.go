@@ -126,9 +126,12 @@ type ScopeSession struct {
 	forceChanged       bool
 }
 
-func NewSessionFromWorkbench(wb *Workbench) *ConfigSession {
+// SessionInput projects the workbench onto the constructor input: preview
+// derived values win over the stored ones, and a workbench without scopes gets
+// the default unit scope.
+func (wb *Workbench) SessionInput() SessionInput {
 	if wb == nil {
-		return NewSession(SessionInput{})
+		return SessionInput{}
 	}
 	scopes := make([]WorkbenchScope, 0, max(1, len(wb.Scopes)))
 	if len(wb.Scopes) == 0 {
@@ -152,7 +155,7 @@ func NewSessionFromWorkbench(wb *Workbench) *ConfigSession {
 	if baseLeaf == nil && wb.Resolved != nil {
 		baseLeaf = wb.Resolved.Leaf
 	}
-	return NewSession(SessionInput{
+	return SessionInput{
 		MultiUnit:       wb.MultiUnit,
 		Resolved:        wb.Resolved,
 		BaseLeaf:        baseLeaf,
@@ -163,7 +166,7 @@ func NewSessionFromWorkbench(wb *Workbench) *ConfigSession {
 		KConfigs:        wb.KConfigs,
 		DisplayDefaults: wb.DisplayDefaults,
 		Scopes:          scopes,
-	})
+	}
 }
 
 func NewSession(in SessionInput) *ConfigSession {

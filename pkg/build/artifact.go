@@ -92,24 +92,27 @@ func (p ArtifactPlacement) StagedImportLibPath() string {
 }
 
 func (p ArtifactPlacement) InstallDirPath(prefix string) string {
-	if p.InstallSubdir == "" {
+	subdir := p.InstallSubdir
+	if subdir == "" {
 		return prefix
 	}
-	return filepath.Join(prefix, p.InstallSubdir)
+	return filepath.Join(prefix, subdir)
 }
+
+func (p ArtifactPlacement) StagedIncludeDir() string { return p.StageIncludeDir }
 
 func (p ArtifactPlacement) RelInstallPath() string {
 	if p.InstallName == "" {
 		return ""
 	}
-	return filepath.ToSlash(filepath.Join(".", p.InstallSubdir, p.InstallName))
+	return filepath.ToSlash(filepath.Join(p.InstallDirPath("."), p.InstallName))
 }
 
 func (p ArtifactPlacement) InstallPath(prefix string) string {
 	if prefix == "" || p.InstallSubdir == "" {
 		return ""
 	}
-	return filepath.Join(prefix, p.InstallSubdir, p.InstallName)
+	return filepath.Join(p.InstallDirPath(prefix), p.InstallName)
 }
 
 func (s *Scheduler) placementFor(resolved *ResolvedTarget, pkgInfo *PkgInfo) (ArtifactPlacement, error) {

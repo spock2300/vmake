@@ -250,7 +250,7 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 }
 
 // testSingleSession keeps the old single-scope mapping available to tests only;
-// production goes through NewSessionFromWorkbench -> NewSession.
+// production goes through (*Workbench).SessionInput -> NewSession.
 type singleSessionInput struct {
 	Options          map[string]map[string]*api.Option
 	Values           map[string]map[string]any

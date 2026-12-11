@@ -90,7 +90,7 @@ func (ws *LoadedWorkspace) ConfigSession() *config.ConfigSession {
 	if ws == nil || ws.root == nil {
 		return nil
 	}
-	return config.NewSessionFromWorkbench(ws.Workbench())
+	return config.NewSession(ws.Workbench().SessionInput())
 }
 
 func (ws *LoadedWorkspace) Workbench() *config.Workbench {

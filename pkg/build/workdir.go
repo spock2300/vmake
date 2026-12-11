@@ -62,7 +62,11 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 		if buildDir == "" {
 			return "", fmt.Errorf("build directory is not available for target %q", target.Name())
 		}
-		primaryPath = resolveWorkPath(sourceDir, filepath.Join(buildDir, targetFilename(target.Kind(), target.Name(), targetOS)))
+		placement, err := PlacementFor(target, &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: sourceDir, BuildDir: buildDir}}, targetOS)
+		if err != nil {
+			return "", err
+		}
+		primaryPath = placement.OutputPath
 	}
 	if outputName != "" {
 		named := target.NamedOutputs()

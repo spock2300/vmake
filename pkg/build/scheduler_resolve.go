@@ -63,8 +63,8 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			for _, pubInc := range depNode.Target.PublicIncludes() {
 				result.includes = append(result.includes, depPkg.ResolvePath(pubInc))
 			}
-		} else if depPkg.InstallDir != "" {
-			result.includes = append(result.includes, filepath.Join(depPkg.InstallDir, "include"))
+		} else if placement, err := PlacementFor(depNode.Target, depPkg, s.targetOS(depNode.PkgName)); err == nil && placement.StagedIncludeDir() != "" {
+			result.includes = append(result.includes, placement.StagedIncludeDir())
 		}
 		result.defines = append(result.defines, depNode.Target.PublicDefines()...)
 		result.cflags = append(result.cflags, depNode.Target.PublicCFlags()...)

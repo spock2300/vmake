@@ -156,7 +156,7 @@ func Main(p *api.Package) {
 		{"why/resolve", resolveProj, []string{"deps", "why", "//app:app"}, 1, true, true},
 		{"why/declaration", declProj, []string{"deps", "why", "//app:app"}, 1, true, true},
 
-		{"check/usage", usageProj, []string{"deps", "check", "-s", "//app:bogus=1"}, 2, true, true},
+		{"check/usage", usageProj, []string{"deps", "check", "--nope"}, 2, true, true},
 		{"check/option", usageProj, []string{"deps", "check", "-s", "//app:bogus=1"}, 2, true, true},
 		{"check/resolve", resolveProj, []string{"deps", "check"}, 1, true, true},
 		{"check/declaration", declProj, []string{"deps", "check"}, 1, true, true},

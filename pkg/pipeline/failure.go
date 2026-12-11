@@ -14,7 +14,6 @@ type FailureKind string
 const (
 	FailureUsage       FailureKind = "usage"
 	FailureResolve     FailureKind = "resolve"
-	FailureOption      FailureKind = "option"
 	FailureDeclaration FailureKind = "declaration"
 	FailureInternal    FailureKind = "internal"
 )

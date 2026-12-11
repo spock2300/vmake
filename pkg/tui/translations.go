@@ -31,7 +31,7 @@ var translations = map[language]map[textID]string{
 		textProvDetailChipOwned: "chip profile %s (%s)",
 		textProvDetailToolchain: "toolchain default (%s)",
 		textProvLeafSaveHint: "saving writes only the current config file; extended files are not modified",
-		textResetHintRevert:  "R: revert unit override to inherited value",
+		textResetHintRevert:  "R: clear this unit override (masks inherited values)",
 		textResetHintDefault: "R: reset to default",
 	},
 	languageChinese: {
@@ -64,7 +64,7 @@ var translations = map[language]map[textID]string{
 		textProvDetailChipOwned: "芯片画像 %s (%s)",
 		textProvDetailToolchain: "工具链默认 (%s)",
 		textProvLeafSaveHint: "保存仅写入当前配置文件，不修改被继承文件",
-		textResetHintRevert:  "按 R 撤销本单元覆写，回到继承值",
+		textResetHintRevert:  "按 R 清除本单元覆写（以 null 遮断继承值）",
 		textResetHintDefault: "按 R 恢复默认值",
 	},
 }

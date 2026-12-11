@@ -7,13 +7,17 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func TestNewSessionFromWorkbenchDerivesChipToolchainAndDefaults(t *testing.T) {
+func newSessionFromWorkbench(wb *config.Workbench) *config.ConfigSession {
+	return config.NewSession(wb.SessionInput())
+}
+
+func TestWorkbenchSessionInputDerivesChipToolchainAndDefaults(t *testing.T) {
 	options := map[string]*api.Option{
 		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ChipOptionName:      mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
 	}
-	state := config.NewSessionFromWorkbench(&config.Workbench{
+	state := newSessionFromWorkbench(&config.Workbench{
 		Options:       map[string]map[string]*api.Option{"app": options},
 		GlobalOptions: options,
 		ChipProfiles: map[string]api.ChipProfile{
@@ -38,7 +42,7 @@ func TestNewSessionFromWorkbenchDerivesChipToolchainAndDefaults(t *testing.T) {
 	}
 }
 
-func TestNewSessionFromWorkbenchPreservesExplicitToolchainAndInputMaps(t *testing.T) {
+func TestWorkbenchSessionInputPreservesExplicitToolchainAndInputMaps(t *testing.T) {
 	globalOptions := map[string]*api.Option{
 		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
@@ -51,7 +55,7 @@ func TestNewSessionFromWorkbenchPreservesExplicitToolchainAndInputMaps(t *testin
 	}
 	globalValues := map[string]any{api.ToolchainOptionName: "explicit"}
 	values := map[string]map[string]any{"app": {api.ToolchainOptionName: "stale"}}
-	state := config.NewSessionFromWorkbench(&config.Workbench{
+	state := newSessionFromWorkbench(&config.Workbench{
 		Options:       packageOptions,
 		GlobalOptions: globalOptions,
 		Scopes: []config.WorkbenchScope{{
@@ -78,15 +82,15 @@ func TestNewSessionFromWorkbenchPreservesExplicitToolchainAndInputMaps(t *testin
 	}
 
 	if got := len(globalValues); got != 1 {
-		t.Fatalf("NewSessionFromWorkbench mutated caller global values: %v", globalValues)
+		t.Fatalf("SessionInput mutated caller global values: %v", globalValues)
 	}
 	if got := globalValues[api.ToolchainOptionName]; got != "explicit" {
 		t.Fatalf("caller toolchain = %v, want explicit", got)
 	}
 	if _, ok := values["app"][api.ToolchainOptionName]; !ok {
-		t.Fatal("NewSessionFromWorkbench mutated caller package values")
+		t.Fatal("SessionInput mutated caller package values")
 	}
 	if got := len(values["app"]); got != 1 {
-		t.Fatalf("NewSessionFromWorkbench mutated caller package values: %v", values["app"])
+		t.Fatalf("SessionInput mutated caller package values: %v", values["app"])
 	}
 }

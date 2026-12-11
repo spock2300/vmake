@@ -144,7 +144,7 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	if resolved != nil && resolved.Leaf != nil {
 		leaf = resolved.Leaf
 	}
-	session := config.NewSessionFromWorkbench(buildConfigWorkbench(ctx))
+	session := config.NewSession(buildConfigWorkbench(ctx).SessionInput())
 
 	validateUnit := func(unit string) (*config.ScopeSession, error) {
 		if unit == "" {

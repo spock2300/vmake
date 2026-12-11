@@ -20,7 +20,7 @@ func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	}
 	ctx.allOptions["//app"] = optCtx.GetOptions()
 
-	fromSession := config.NewSessionFromWorkbench(buildConfigWorkbench(ctx))
+	fromSession := testSessionFromWorkbench(buildConfigWorkbench(ctx))
 	fromSession.Active().Set("//app", "mode", "fast")
 	committed, err := fromSession.Commit(nil)
 	if err != nil {
@@ -47,7 +47,7 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	}
 	ctx.allOptions["//app"] = optCtx.GetOptions()
 
-	session := config.NewSessionFromWorkbench(buildConfigWorkbench(ctx))
+	session := testSessionFromWorkbench(buildConfigWorkbench(ctx))
 	session.Active().Set("//app", "mode", "fast")
 	tuiState := session.Active().State("//app", "mode")
 	tuiDiff := session.Active().Diff()
@@ -61,7 +61,7 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	if _, err := MutateConfig(ctx, ConfigMutation{Sets: []SetItem{{Pkg: "//app", Opt: "mode", Raw: "fast"}}}); err != nil {
 		t.Fatalf("MutateConfig: %v", err)
 	}
-	after := config.NewSessionFromWorkbench(buildConfigWorkbench(ctx))
+	after := testSessionFromWorkbench(buildConfigWorkbench(ctx))
 	setState := after.Active().State("//app", "mode")
 	if setState.Value != tuiState.Value || setState.Explicit != tuiState.Explicit {
 		t.Fatalf("--set state = %+v, session state = %+v", setState, tuiState)

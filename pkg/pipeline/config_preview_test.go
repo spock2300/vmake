@@ -245,7 +245,7 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatalf("app initial derived //demos/lvgl:fps = %v, want 60", initPrev.DerivedOptions["//demos/lvgl"]["fps"])
 	}
 
-	sess := config.NewSessionFromWorkbench(wb)
+	sess := testSessionFromWorkbench(wb)
 	sess.Scope("app").Set("//app", "board", "evb")
 	sess.Scope("app").Set("//app", "demo", false)
 	updatedPrev, ok := sess.Scope("app").RefreshPreview()
@@ -403,7 +403,7 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 		t.Fatalf("firmware InitialPreview.ActiveChip = %+v, want known empty", fwSc.InitialPreview.ActiveChip)
 	}
 
-	sess := config.NewSessionFromWorkbench(wb)
+	sess := testSessionFromWorkbench(wb)
 	sess.Scope("app").Set("//app", "board", "rv")
 	rvPrev, ok := sess.Scope("app").RefreshPreview()
 	if !ok {

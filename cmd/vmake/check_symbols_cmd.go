@@ -10,6 +10,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	vlog "github.com/spock2300/vmake/pkg/log"
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/symcheck"
 )
@@ -102,7 +103,7 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 
 func declarationFailure(insp *pipeline.Inspection) error {
 	for _, diagnostic := range insp.Diagnostics() {
-		if diagnostic.Code == "VMAKE_W_TARGET_DECLARE" {
+		if diagnostic.Kind == build.IssueKindTargetDeclare {
 			return errors.New(diagnostic.Message)
 		}
 	}
