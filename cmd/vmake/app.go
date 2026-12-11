@@ -13,6 +13,7 @@ import (
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/storage"
 	vlog "github.com/spock2300/vmake/pkg/log"
+	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
 // runEnv selects the storage root and plugin loading of one invocation.
@@ -166,11 +167,26 @@ func exitCodeFor(err error) int {
 	if errors.As(err, &interrupted) {
 		return interrupted.code
 	}
-	var usage *usageError
-	if errors.As(err, &usage) {
+	if isUsageFailure(err) {
 		return 2
 	}
 	return 1
+}
+
+func isUsageFailure(err error) bool {
+	var usage *usageError
+	if errors.As(err, &usage) {
+		return true
+	}
+	var override *optionOverrideError
+	if errors.As(err, &override) {
+		return true
+	}
+	var resolvedOverride *pipeline.OverrideError
+	if errors.As(err, &resolvedOverride) {
+		return true
+	}
+	return errors.Is(err, pipeline.ErrUnitFilterSingleUnit)
 }
 
 // resetProcessState clears the remaining package-level state that is not yet

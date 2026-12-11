@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
@@ -375,7 +376,7 @@ func unwrapDepsOpenErr(err error) error {
 
 func warnTargetDeclareIssues(w io.Writer, unit string, facts pipeline.GraphFacts) {
 	for _, iss := range facts.Issues {
-		if iss.Kind != "target-declare" || !facts.Needed.Has(iss.Package) {
+		if iss.Kind != build.IssueKindTargetDeclare || !facts.Needed.Has(iss.Package) {
 			continue
 		}
 		if unit != "" {

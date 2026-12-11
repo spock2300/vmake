@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
 )
 
 func whyQuery(ctx *RuntimeContext, d *declarationSet, query string, allPaths bool) *WhyResult {
@@ -248,7 +249,7 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 				message := d.probeReason(pkgName, declErr)
 				d.addIssue(GraphIssue{
 					Severity: "error",
-					Kind:     "target-declare",
+					Kind:     build.IssueKindTargetDeclare,
 					Package:  pkgName,
 					Target:   targetFull,
 					Message:  message,

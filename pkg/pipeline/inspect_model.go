@@ -184,7 +184,7 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 	in.declarations = newDeclarationSet(ctx, graph, in)
 	facts := in.declarations.facts
 	for _, issue := range facts.Issues {
-		if issue.Kind == "target-declare" && facts.Needed.Has(issue.Package) {
+		if issue.Kind == build.IssueKindTargetDeclare && facts.Needed.Has(issue.Package) {
 			in.diagnostics = append(in.diagnostics, graphDiagnostic(issue))
 		}
 	}

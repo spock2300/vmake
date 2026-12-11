@@ -36,6 +36,7 @@ const (
 	IssueKindInternalVisibility = "internal-visibility"
 	IssueKindHostDependency     = "host-dependency"
 	IssueKindResolve            = "resolve"
+	IssueKindTargetDeclare      = "target-declare"
 )
 
 type ResolveError struct {

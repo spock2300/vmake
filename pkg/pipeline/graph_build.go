@@ -59,7 +59,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 				if declErr := opts.predeclared.pkgErrs[name]; declErr != nil {
 					g.Issues = append(g.Issues, GraphIssue{
 						Severity: "error",
-						Kind:     "target-declare",
+						Kind:     build.IssueKindTargetDeclare,
 						Package:  name,
 						Message:  fmt.Sprintf("cannot declare targets for %s: %v", name, declErr),
 					})
@@ -91,7 +91,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 			if declErr != nil {
 				g.Issues = append(g.Issues, GraphIssue{
 					Severity: "error",
-					Kind:     "target-declare",
+					Kind:     build.IssueKindTargetDeclare,
 					Package:  name,
 					Message:  fmt.Sprintf("cannot declare targets for %s: %v", name, declErr),
 				})

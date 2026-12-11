@@ -307,7 +307,10 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 			return fail("VMAKE_E_OPTION", overrideErr.err)
 		}
 		if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
-			return fail("VMAKE_E_OPTION", err)
+			if failErr := fail("VMAKE_E_OPTION", err); failErr != nil {
+				return &usageError{err: failErr}
+			}
+			return &usageError{err: err}
 		}
 		return fail("VMAKE_E_INSPECT", err)
 	}
