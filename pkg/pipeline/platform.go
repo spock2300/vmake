@@ -10,11 +10,11 @@ import (
 )
 
 func ProjectGlobalValues(ctx *RuntimeContext) map[string]any {
-	return evalEffectiveConfig(ctx, nil).GlobalValues()
+	return ctx.Values().GlobalValues()
 }
 
 func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
-	return evalEffectiveConfig(ctx, nil).BuildGlobalValues()
+	return ctx.Values().BuildGlobalValues()
 }
 
 func platformFromValues(values map[string]any) api.Platform {
@@ -55,11 +55,11 @@ func ToolchainTargetDefaults(name string) map[string]any {
 }
 
 func ProjectPlatform(ctx *RuntimeContext) (api.Platform, error) {
-	return evalEffectiveConfig(ctx, nil).ProjectPlatform()
+	return ctx.Values().ProjectPlatform()
 }
 
 func PackagePlatform(ctx *RuntimeContext, name string) (api.Platform, error) {
-	return evalEffectiveConfig(ctx, nil).PackagePlatform(name)
+	return ctx.Values().PackagePlatform(name)
 }
 
 func HostPlatform() api.Platform {

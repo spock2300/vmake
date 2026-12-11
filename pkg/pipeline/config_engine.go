@@ -102,11 +102,11 @@ func evalDisplayEffectiveConfig(ctx *RuntimeContext) *config.EffectiveConfig {
 			return ec
 		}
 	}
-	return evalEffectiveConfig(ctx, nil)
+	return ctx.Values()
 }
 
 func (ctx *RuntimeContext) EffectiveConfig() *config.EffectiveConfig {
-	return evalEffectiveConfig(ctx, nil)
+	return ctx.Values()
 }
 
 func collectNodeConfigureDeps(

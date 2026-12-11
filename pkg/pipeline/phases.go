@@ -282,6 +282,7 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 	ctx.applyGlobalFlags = make(map[string]api.BindGlobalFlags)
 	ctx.applyVisibilityHidden = make(map[string]bool)
 	ctx.applyLinkerScripts = make(map[string]string)
+	ctx.invalidateConfigValues()
 	applyEC := evalEffectiveConfig(ctx, needed)
 	globalVals := applyEC.ApplyGlobalValues()
 	for _, name := range ctx.packageOrder() {
@@ -406,11 +407,12 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 	if err != nil {
 		return fmt.Errorf("global options error: %w", err)
 	}
+	ctx.invalidateConfigValues()
 	return nil
 }
 
 func updateGlobalMacroDefines(ctx *RuntimeContext) error {
-	values := evalEffectiveConfig(ctx, nil).BuildGlobalValues()
+	values := ctx.Values().BuildGlobalValues()
 	defines, err := collectGlobalMacroDefines(ctx.globalOptions, values)
 	if err != nil {
 		return fmt.Errorf("global option macro export: %w", err)

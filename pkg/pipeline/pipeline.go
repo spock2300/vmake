@@ -69,6 +69,45 @@ type RuntimeContext struct {
 	Paths             *Paths
 	TrustChecker      buildscript.ScriptTrustChecker
 	ToolchainOverride string
+
+	settledConfig *config.EffectiveConfig
+	configSettled bool
+}
+
+// Values returns the evaluated configuration for this context's package set.
+// Before the prelude settles the topology it evaluates eagerly; after that it
+// answers from one cached evaluation.
+func (ctx *RuntimeContext) Values() *config.EffectiveConfig {
+	if ctx == nil {
+		return evalEffectiveConfig(nil, nil)
+	}
+	if ctx.configSettled && ctx.settledConfig != nil {
+		return ctx.settledConfig
+	}
+	ec := evalEffectiveConfig(ctx, nil)
+	if ctx.configSettled {
+		ctx.settledConfig = ec
+	}
+	return ec
+}
+
+func (ctx *RuntimeContext) markConfigSettled() {
+	if ctx == nil {
+		return
+	}
+	ctx.configSettled = true
+	ctx.settledConfig = nil
+}
+
+func (ctx *RuntimeContext) invalidateConfigValues() {
+	if ctx == nil {
+		return
+	}
+	ctx.settledConfig = nil
+}
+
+func (ctx *RuntimeContext) PackageValues(pkg string) (map[string]any, error) {
+	return ctx.Values().PackageValues(pkg)
 }
 
 type ResolveParams struct {
@@ -316,7 +355,7 @@ func implicitPlatformOption(name string) *api.Option {
 }
 
 func PackageConfigValues(ctx *RuntimeContext, name string, globalValues map[string]any) (map[string]any, error) {
-	return evalEffectiveConfig(ctx, nil).PackageValuesWithBase(name, globalValues)
+	return ctx.Values().PackageValuesWithBase(name, globalValues)
 }
 
 func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext) {

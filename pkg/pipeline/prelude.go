@@ -79,6 +79,7 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 	}
 	pre.cfg = cfg
 	pre.rawGlobalFlags, pre.effectiveFlags, pre.globalFlagsHash = aggregateGlobalFlags(ctx, needed)
+	ctx.markConfigSettled()
 	return pre, nil
 }
 

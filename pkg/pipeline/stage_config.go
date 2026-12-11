@@ -111,6 +111,7 @@ func evalTopologicalConfig(ctx *RuntimeContext, rootOverrides []string, log bool
 		ctx.derivedOptions, ctx.derivedOwners = cloneEffectiveDerived(ec)
 		ctx.activeDeps = activeDeps
 		ctx.activeOrder = order
+		ctx.invalidateConfigValues()
 	}
 	return ec, nil
 }
@@ -191,7 +192,7 @@ func (r *runContext) toolsForPackage(name string) (*build.ResolvedTools, error) 
 	if r.cfg == nil {
 		return nil, nil
 	}
-	ec := evalEffectiveConfig(r.ctx, nil)
+	ec := r.ctx.Values()
 	platform, err := ec.PackagePlatform(name)
 	if err != nil {
 		return nil, err
@@ -243,6 +244,7 @@ func resolveDerivedOptions(ctx *RuntimeContext, needed NeededSet) (err error) {
 		return err
 	}
 	ctx.derivedOptions, ctx.derivedOwners = cloneEffectiveDerived(ec)
+	ctx.invalidateConfigValues()
 	return nil
 }
 

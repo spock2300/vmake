@@ -305,6 +305,7 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 		return nil, err
 	}
 	*leaf = *committed
+	ctx.invalidateConfigValues()
 	if !isMulti {
 		merged := session.Active().MergedDraftConfig()
 		if leaf != ctx.Config {

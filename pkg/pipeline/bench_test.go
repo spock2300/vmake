@@ -10,7 +10,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func benchRuntimeContext(b *testing.B) *RuntimeContext {
+func benchRuntimeContext(b testing.TB) *RuntimeContext {
 	b.Helper()
 	root := b.TempDir()
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
@@ -75,6 +75,36 @@ func BenchmarkPipelinePackageValues(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := evalEffectiveConfig(ctx, nil).PackageValues("//app"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkValuesSettled(b *testing.B) {
+	ctx := benchRuntimeContext(b)
+	ctx.markConfigSettled()
+	if got := ctx.Values(); got == nil {
+		b.Fatal("Values() = nil")
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if ctx.Values() == nil {
+			b.Fatal("Values() = nil")
+		}
+	}
+}
+
+func BenchmarkPackageValuesSettled(b *testing.B) {
+	ctx := benchRuntimeContext(b)
+	ctx.markConfigSettled()
+	if _, err := ctx.PackageValues("//app"); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := ctx.PackageValues("//app"); err != nil {
 			b.Fatal(err)
 		}
 	}

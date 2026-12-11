@@ -41,7 +41,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	if node != nil && node.Pkg != nil {
 		pkg = node.Pkg
 		if tc != nil {
-			tcName := evalEffectiveConfig(ctx, nil).PackageToolchainWithDefault(name, tc.Name)
+			tcName := ctx.Values().PackageToolchainWithDefault(name, tc.Name)
 			if tcName != tc.Name {
 				tc, err = toolchain.GetManager().GetToolchain(tcName)
 				if err != nil {

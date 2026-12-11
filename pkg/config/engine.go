@@ -991,6 +991,23 @@ func (ec *EffectiveConfig) ChipConflict() string {
 	return ec.activeChip.Conflict
 }
 
+type Ref struct {
+	Pkg    string
+	Option string
+}
+
+func (ec *EffectiveConfig) Value(ref Ref) ResolvedOption {
+	if ec == nil {
+		return ResolvedOption{}
+	}
+	if ref.Pkg == "" {
+		res, _ := ec.GlobalOption(ref.Option)
+		return res
+	}
+	res, _ := ec.PackageOption(ref.Pkg, ref.Option)
+	return res
+}
+
 func (ec *EffectiveConfig) PackageOption(pkg, name string) (ResolvedOption, bool) {
 	if ec == nil {
 		return ResolvedOption{}, false
@@ -1150,61 +1167,16 @@ func (ec *EffectiveConfig) DisplayPackageValues(pkg string) map[string]any {
 }
 
 func (ec *EffectiveConfig) DisplayPackageValuesWithBase(pkg string, globalValues map[string]any) map[string]any {
+	values := make(map[string]any)
 	if ec == nil {
-		return map[string]any{}
+		return values
 	}
 	opts := ec.schemas[pkg].Options
-	var values map[string]any
-	if ec.foldedCfg != nil {
-		values = maps.Clone(GetEntry(ec.foldedCfg, pkg).Options)
-	}
-	if values == nil {
-		values = make(map[string]any)
-	}
-	if overrides := ec.pkgOverrides[pkg]; overrides != nil {
-		for k, v := range overrides {
-			values[k] = v
-		}
-	}
-	for optName, value := range values {
-		opt, declared := opts[optName]
-		if !declared || opt == nil || !opt.IsGlobal() {
+	for optName, res := range ec.resolvePackageOptions(pkg, globalValues) {
+		if opt, declared := opts[optName]; !declared || opt == nil {
 			continue
 		}
-		if _, resolved := globalValues[optName]; !resolved {
-			continue
-		}
-		if api.NormalizeOptionValue(opt, value) == api.NormalizeOptionValue(opt, opt.Default()) {
-			delete(values, optName)
-		}
-	}
-	if ec.derived != nil {
-		for optName, value := range ec.derived[pkg] {
-			if _, exists := values[optName]; !exists && value != nil {
-				values[optName] = value
-			}
-		}
-	}
-	for optName, opt := range opts {
-		if opt == nil {
-			continue
-		}
-		if _, resolved := globalValues[optName]; resolved && opt.IsGlobal() {
-			continue
-		}
-		if _, exists := values[optName]; !exists && opt.Default() != nil {
-			values[optName] = opt.Default()
-		}
-	}
-	for optName, value := range globalValues {
-		if _, exists := values[optName]; !exists {
-			values[optName] = value
-		}
-	}
-	for optName := range values {
-		if _, declared := opts[optName]; !declared {
-			delete(values, optName)
-		}
+		values[optName] = res.Value
 	}
 	return values
 }

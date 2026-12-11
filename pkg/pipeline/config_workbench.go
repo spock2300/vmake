@@ -290,7 +290,7 @@ func buildWorkbenchScope(
 	}
 	currentTC := initialPreview.Toolchain
 	if !hasPreview {
-		currentTC = evalEffectiveConfig(uCtx, nil).Toolchain
+		currentTC = uCtx.Values().Toolchain
 	}
 	return config.WorkbenchScope{
 		Name:             name,
