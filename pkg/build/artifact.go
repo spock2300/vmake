@@ -91,6 +91,20 @@ func (p ArtifactPlacement) StagedImportLibPath() string {
 	return filepath.Join(p.StageLibDir, filepath.Base(p.ImportLib))
 }
 
+func (p ArtifactPlacement) InstallDirPath(prefix string) string {
+	if p.InstallSubdir == "" {
+		return prefix
+	}
+	return filepath.Join(prefix, p.InstallSubdir)
+}
+
+func (p ArtifactPlacement) RelInstallPath() string {
+	if p.InstallName == "" {
+		return ""
+	}
+	return filepath.ToSlash(p.InstallDirPath(".")) + "/" + p.InstallName
+}
+
 func (p ArtifactPlacement) InstallPath(prefix string) string {
 	if prefix == "" || p.InstallSubdir == "" {
 		return ""

@@ -329,7 +329,7 @@ func installPathOf(placement build.ArtifactPlacement) string {
 		placement.Kind == api.TargetVoid || placement.Kind == api.TargetObject {
 		return ""
 	}
-	return filepath.ToSlash(filepath.Join(".", placement.InstallSubdir, placement.InstallName))
+	return placement.RelInstallPath()
 }
 
 func installPathsOf(placement build.ArtifactPlacement) []string {
@@ -343,7 +343,7 @@ func installPathsOf(placement build.ArtifactPlacement) []string {
 		if base == "" || base == "." || base == string(filepath.Separator) {
 			continue
 		}
-		dest := filepath.ToSlash(filepath.Join(".", placement.InstallSubdir, base))
+		dest := filepath.ToSlash(placement.InstallDirPath(".")) + "/" + base
 		if !seen[dest] {
 			seen[dest] = true
 			raw = append(raw, dest)

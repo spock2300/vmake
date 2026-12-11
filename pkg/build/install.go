@@ -241,10 +241,7 @@ func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target
 		return nil
 	}
 	prefix := i.getEffectivePrefix(pkgInfo)
-	destDir := prefix
-	if placement.InstallSubdir != "" {
-		destDir = filepath.Join(prefix, placement.InstallSubdir)
-	}
+	destDir := placement.InstallDirPath(prefix)
 	record := func(source, destination string) {
 		i.recordFile(pkgName, target.Name(), source, destination)
 	}
