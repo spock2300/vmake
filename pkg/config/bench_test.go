@@ -1,0 +1,84 @@
+package config
+
+import (
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+func benchEvalInput() EvalInput {
+	schemas := map[string]PackageSchema{}
+	order := []string{"//app", "//mid", "//leaf", "//util"}
+	for _, name := range order {
+		cfgCtx := api.NewConfigContext(name)
+		for _, optName := range []string{"feature_a", "feature_b", "level", "flavor"} {
+			cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base")
+		}
+		cfgCtx.Option("enabled").SetType(api.OptionBool).SetDefault(false)
+		schemas[name] = PackageSchema{Name: name, Local: true, Options: cfgCtx.GetOptions()}
+	}
+	cfg := &ConfigFile{
+		Version: ConfigVersion,
+		Global:  &GlobalConfig{Options: map[string]any{"jobs": 8}},
+		Entries: map[string]*EntryConfig{
+			"//app":  {Options: map[string]any{"feature_a": "app-a", "level": "app"}},
+			"//mid":  {Options: map[string]any{"feature_b": "mid-b"}},
+			"//leaf": {Options: map[string]any{"level": "leaf"}},
+		},
+	}
+	return EvalInput{
+		Tiers: []ConfigTier{
+			{Source: ProvenanceShared, Config: &ConfigFile{Version: ConfigVersion, Entries: map[string]*EntryConfig{
+				"//mid": {Options: map[string]any{"level": "shared"}},
+			}}},
+			{Source: ProvenanceUnit, Config: cfg},
+		},
+		Config:           cfg,
+		GlobalOverrides:  map[string]any{"jobs": 12},
+		PackageOverrides: map[string]map[string]any{"//app": {"flavor": "override"}},
+		Packages:         schemas,
+		GlobalOptions:    map[string]*api.Option{"jobs": api.NewConfigContext("//").GlobalOption("jobs").SetType(api.OptionInt).SetDefault(4)},
+		Roots:            []string{"//app"},
+		Active:           map[string]bool{"//app": true, "//mid": true, "//leaf": true, "//util": true},
+		Order:            order,
+	}
+}
+
+func BenchmarkEval(b *testing.B) {
+	in := benchEvalInput()
+	engine := NewConfigEngine()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := engine.Eval(in); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkPackageValues(b *testing.B) {
+	ec, err := NewConfigEngine().Eval(benchEvalInput())
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := ec.PackageValues("//app"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkBuildKeyOptions(b *testing.B) {
+	ec, err := NewConfigEngine().Eval(benchEvalInput())
+	if err != nil {
+		b.Fatal(err)
+	}
+	needed := map[string]bool{"//app": true, "//mid": true, "//leaf": true}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = ec.BuildKeyOptions(needed)
+	}
+}
