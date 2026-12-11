@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -610,4 +611,82 @@ func TestSkillGoBlocksParse(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSkillFrontmatter(t *testing.T) {
+	dir := t.TempDir()
+	if err := testApp(t).installSkillTargets([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read installed SKILL.md: %v", err)
+	}
+	embedded, err := skillFS.ReadFile("skills/vmake/SKILL.md")
+	if err != nil {
+		t.Fatalf("read embedded SKILL.md: %v", err)
+	}
+	if string(installed) != string(embedded) {
+		t.Fatal("installed SKILL.md differs from embedded copy")
+	}
+
+	meta, err := parseSkillFrontmatter(string(installed))
+	if err != nil {
+		t.Fatalf("installed SKILL.md frontmatter is invalid YAML: %v", err)
+	}
+	if meta.Name != "vmake" {
+		t.Errorf("frontmatter name = %q, want %q", meta.Name, "vmake")
+	}
+	if meta.Description == "" {
+		t.Fatal("frontmatter description is empty")
+	}
+	if strings.ContainsAny(meta.Description, "\r\n") {
+		t.Errorf("frontmatter description contains unexpected newline: %q", meta.Description)
+	}
+	for _, want := range []string{
+		"VMake C/C++ build system with Go build.go scripts interpreted by yaegi.",
+		"Authoritative over guesses: model projects as a two-level dependency graph extended through lifecycle hooks,",
+		"and let vmake resolve toolchains internally instead of exporting PATH/CC/CFLAGS.",
+	} {
+		if !strings.Contains(meta.Description, want) {
+			t.Errorf("frontmatter description missing %q; got %q", want, meta.Description)
+		}
+	}
+
+	broken := "---\nname: vmake\n" +
+		"description: VMake build system. Authoritative over guesses: model projects.\n" +
+		"---\n# Body\n"
+	if _, err := parseSkillFrontmatter(broken); err == nil {
+		t.Fatal("expected unquoted ': ' in description to fail YAML parsing")
+	}
+}
+
+type skillFrontmatter struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+}
+
+func parseSkillFrontmatter(doc string) (skillFrontmatter, error) {
+	doc = strings.ReplaceAll(doc, "\r\n", "\n")
+	if !strings.HasPrefix(doc, "---\n") {
+		return skillFrontmatter{}, fmt.Errorf("missing opening --- delimiter on line 1")
+	}
+	rest := doc[len("---\n"):]
+	lines := strings.Split(rest, "\n")
+	closeIdx := -1
+	for i, line := range lines {
+		if line == "---" || line == "..." {
+			closeIdx = i
+			break
+		}
+	}
+	if closeIdx < 0 {
+		return skillFrontmatter{}, fmt.Errorf("missing closing --- delimiter")
+	}
+
+	var meta skillFrontmatter
+	if err := yaml.Unmarshal([]byte(strings.Join(lines[:closeIdx], "\n")), &meta); err != nil {
+		return skillFrontmatter{}, err
+	}
+	return meta, nil
 }

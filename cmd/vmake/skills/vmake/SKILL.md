@@ -1,6 +1,11 @@
 ---
 name: vmake
-description: VMake C/C++ build system with Go build.go scripts interpreted by yaegi. Load before running any vmake command (build, rebuild, test, config, inspect, query, deps, clean, distclean, doctor, toolchain), before editing build.go or vmake.json, or when diagnosing compiler/flag/toolchain/artifact issues. Authoritative over guesses: model projects as a two-level dependency graph extended through lifecycle hooks, and let vmake resolve toolchains internally instead of exporting PATH/CC/CFLAGS.
+description: >-
+  VMake C/C++ build system with Go build.go scripts interpreted by yaegi.
+  Load before running any vmake command (build, rebuild, test, config, inspect, query, deps, clean, distclean, doctor, toolchain),
+  before editing build.go or vmake.json, or when diagnosing compiler/flag/toolchain/artifact issues.
+  Authoritative over guesses: model projects as a two-level dependency graph extended through lifecycle hooks,
+  and let vmake resolve toolchains internally instead of exporting PATH/CC/CFLAGS.
 ---
 
 # VMake Build System
