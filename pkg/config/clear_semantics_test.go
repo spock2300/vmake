@@ -1,0 +1,66 @@
+package config
+
+import (
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+func newClearSession(t *testing.T, inherited *ConfigFile) (*ConfigSession, *api.ConfigContext) {
+	t.Helper()
+	appCtx := api.NewConfigContext("//app")
+	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
+	appCtx.Option("level").SetType(api.OptionString).SetDefault("low")
+	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
+	leaf := newConfigFile()
+	scope := WorkbenchScope{Name: DefaultUnitName, Install: true, LeafConfig: leaf}
+	if inherited != nil {
+		scope.Inherited = []ConfigTier{{Source: ProvenanceExtends, Config: inherited}}
+	}
+	session := NewSession(SessionInput{
+		BaseLeaf: leaf,
+		Options:  opts,
+		Scopes:   []WorkbenchScope{scope},
+	})
+	return session, appCtx
+}
+
+func TestClearWritesNullOnlyWhenAnInheritedLayerProvidesTheValue(t *testing.T) {
+	inherited := newConfigFile()
+	inherited.SetOption("//app", "algo", "ecdsa")
+
+	session, _ := newClearSession(t, inherited)
+	unit := session.Active()
+	unit.Set("//app", "level", "high")
+	unit.Clear("//app", "algo")
+	unit.Clear("//app", "level")
+
+	out, err := session.Commit(nil)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	entry := GetEntry(out, "//app")
+	if value, exists := entry.Options["algo"]; !exists || value != nil {
+		t.Fatalf("cleared inherited option = %v (exists %v), want an explicit null mask", value, exists)
+	}
+	if _, exists := entry.Options["level"]; exists {
+		t.Fatalf("cleared local option survived as %v, want the key removed", entry.Options["level"])
+	}
+}
+
+func TestClearWithoutInheritanceLeavesNoEntry(t *testing.T) {
+	session, _ := newClearSession(t, nil)
+	unit := session.Active()
+	unit.Set("//app", "algo", "ecdsa")
+	unit.Clear("//app", "algo")
+
+	out, err := session.Commit(nil)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if entry, ok := out.Entries["//app"]; ok {
+		if _, exists := entry.Options["algo"]; exists {
+			t.Fatalf("cleared option survived: %+v", entry.Options)
+		}
+	}
+}

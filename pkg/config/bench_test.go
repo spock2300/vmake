@@ -82,3 +82,39 @@ func BenchmarkBuildKeyOptions(b *testing.B) {
 		_ = ec.BuildKeyOptions(needed)
 	}
 }
+
+func benchSession(b *testing.B) (*ConfigSession, *api.Option) {
+	appCtx := api.NewConfigContext("//app")
+	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
+	appCtx.Option("level").SetType(api.OptionString).SetDefault("low")
+	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
+	leaf := newConfigFile()
+	session := NewSession(SessionInput{
+		BaseLeaf: leaf,
+		Options:  opts,
+		Scopes:   []WorkbenchScope{{Name: DefaultUnitName, Install: true, LeafConfig: leaf}},
+	})
+	return session, appCtx.GetOptions()["level"]
+}
+
+func BenchmarkSessionSet(b *testing.B) {
+	session, _ := benchSession(b)
+	unit := session.Active()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		unit.Set("//app", "level", "high")
+	}
+}
+
+func BenchmarkSessionCommit(b *testing.B) {
+	session, _ := benchSession(b)
+	session.Active().Set("//app", "level", "high")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := session.Commit(nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
