@@ -7,9 +7,15 @@ import "github.com/spock2300/vmake/pkg/api"
 // classification. A walk supplies only its own key and gate; the queue rules
 // live here so both intents skip and descend the same way.
 type depWalk struct {
-	s    *Scheduler
-	seen map[string]bool
-	key  func(name string, consumerKind api.TargetKind) string
+	graph    *BuildGraph
+	isHost   func(pkg string) bool
+	seen     map[string]bool
+	key      func(name string, consumerKind api.TargetKind) string
+	skipHost bool
+}
+
+func (s *Scheduler) depWalk(seen map[string]bool, key func(string, api.TargetKind) string, skipHost bool) *depWalk {
+	return &depWalk{graph: s.graph, isHost: s.isHostPkg, seen: seen, key: key, skipHost: skipHost}
 }
 
 type depWalkStep struct {
@@ -24,11 +30,11 @@ func (w *depWalk) step(name, consumerPkg string, consumerKind api.TargetKind) (d
 		return depWalkStep{Skip: true}, nil
 	}
 	w.seen[key] = true
-	dep, err := w.s.graph.GetNode(name)
+	dep, err := w.graph.GetNode(name)
 	if err != nil {
 		return depWalkStep{}, err
 	}
-	if w.s.isCrossTargetToHostEdge(consumerPkg, dep.PkgName) {
+	if w.skipHost && w.isHost != nil && !w.isHost(consumerPkg) && w.isHost(dep.PkgName) {
 		return depWalkStep{Skip: true}, nil
 	}
 	return depWalkStep{

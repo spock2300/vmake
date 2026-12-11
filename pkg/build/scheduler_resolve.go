@@ -73,7 +73,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		result.links = append(result.links, depNode.Target.PublicLinks()...)
 	}
 
-	walk := &depWalk{s: s, seen: visitedLink, key: nameKey}
+	walk := s.depWalk(visitedLink, nameKey, true)
 	var collectLinkDep func(depName string) error
 	collectLinkDep = func(depName string) error {
 		step, err := walk.step(depName, node.PkgName, node.Target.Kind())

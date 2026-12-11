@@ -370,18 +370,14 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 	}
 
 	walkDeps := func(seeds []string, pkgSet map[string]bool, emit func(string, []string), expand func(*BuildNode) []string) {
-		visited := map[string]bool{node.FullName: true}
+		walk := &depWalk{graph: a.env.Graph, seen: map[string]bool{node.FullName: true}, key: nameKey}
 		queue := append([]string{}, seeds...)
 		for i := 0; i < len(queue); i++ {
-			depName := queue[i]
-			if visited[depName] {
+			step, err := walk.step(queue[i], node.PkgName, node.Target.Kind())
+			if err != nil || step.Skip {
 				continue
 			}
-			visited[depName] = true
-			depNode := a.env.Graph.Nodes[depName]
-			if depNode == nil {
-				continue
-			}
+			depNode := step.Dep
 			if depNode.PkgName != node.PkgName {
 				pkgSet[depNode.PkgName] = true
 			}

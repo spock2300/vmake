@@ -48,7 +48,7 @@ func depWalkFixture(t *testing.T) (*Scheduler, *BuildNode, *BuildNode, *BuildNod
 
 func TestDepWalkStepSharedRules(t *testing.T) {
 	s, _, _, _ := depWalkFixture(t)
-	walk := &depWalk{s: s, seen: map[string]bool{}, key: nameKey}
+	walk := s.depWalk(make(map[string]bool), nameKey, true)
 
 	step, err := walk.step("//lib:static", "//app", api.TargetBinary)
 	if err != nil || step.Skip || step.Grouping {

@@ -14,7 +14,7 @@ type cxxVisitKey struct {
 }
 
 func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
-	walk := &depWalk{s: s, seen: make(map[string]bool), key: nameKindKey}
+	walk := s.depWalk(make(map[string]bool), nameKindKey, true)
 	return s.needsCXXLinkWalk(walk, node, node, sources)
 }
 
