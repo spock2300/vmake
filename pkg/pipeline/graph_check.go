@@ -4,6 +4,63 @@ import (
 	"github.com/spock2300/vmake/pkg/build"
 )
 
+func (p *ProjectInspection) CheckDeps() *DepsCheckReport {
+	report := &DepsCheckReport{}
+	rootSeen := make(map[string]bool)
+	addRoot := func(root string) {
+		if !rootSeen[root] {
+			rootSeen[root] = true
+			report.Roots = append(report.Roots, root)
+		}
+	}
+	for _, u := range p.Units {
+		graphErr := u.Inspection.GraphError()
+		facts := u.Inspection.GraphFacts()
+		if u.Inspection.declarations != nil {
+			for _, r := range facts.Roots {
+				addRoot(r)
+			}
+			report.PackageCount += len(facts.Packages)
+			report.TargetCount += len(facts.Targets)
+			report.PackageEdgeCount += len(facts.PackageEdges)
+			report.TargetEdgeCount += len(facts.TargetEdges)
+			for _, iss := range append(u.Inspection.Issues(), u.Inspection.AuditIssues()...) {
+				if p.MultiUnit {
+					iss.Message = "[" + u.Name + "] " + iss.Message
+				}
+				report.Issues = append(report.Issues, iss)
+			}
+		} else if len(u.Roots) > 0 {
+			for _, r := range u.Roots {
+				addRoot(r)
+			}
+		}
+		if graphErr != nil {
+			msg := graphErr.Error()
+			if p.MultiUnit {
+				msg = "[" + u.Name + "] " + msg
+			}
+			report.Issues = append(report.Issues, GraphIssue{
+				Severity: "error",
+				Kind:     "graph",
+				Message:  msg,
+			})
+		}
+	}
+
+	if p.MultiUnit && p.plan != nil {
+		for _, msg := range validateMultiUnitPlanStrict(p.plan, p.declarator) {
+			report.Issues = append(report.Issues, GraphIssue{
+				Severity: "error",
+				Kind:     "multi-unit",
+				Message:  msg,
+			})
+		}
+	}
+
+	return report
+}
+
 func CheckProjectDeps(ctx *RuntimeContext, proj *ProjectInspection) (*DepsCheckReport, error) {
 	if proj == nil {
 		var err error
@@ -16,84 +73,7 @@ func CheckProjectDeps(ctx *RuntimeContext, proj *ProjectInspection) (*DepsCheckR
 			return nil, err
 		}
 	}
-
-	report := &DepsCheckReport{}
-	rootSeen := make(map[string]bool)
-	for _, u := range proj.Units {
-		g, gErr := u.Graph, u.GraphErr
-		if g != nil {
-			for _, r := range g.Roots {
-				if !rootSeen[r] {
-					rootSeen[r] = true
-					report.Roots = append(report.Roots, r)
-				}
-			}
-			report.PackageCount += len(g.Packages)
-			report.TargetCount += len(g.Targets)
-			report.PackageEdgeCount += len(g.PackageEdges)
-			report.TargetEdgeCount += len(g.TargetEdges)
-			for _, iss := range g.Issues {
-				if proj.MultiUnit {
-					iss.Message = "[" + u.Name + "] " + iss.Message
-				}
-				report.Issues = append(report.Issues, iss)
-			}
-			if len(g.Issues) == 0 && len(g.declaredTargets) > 0 && g.buildGraph != nil {
-				unitCtx := u.Ctx
-				if unitCtx == nil {
-					unitCtx = ctx
-				}
-				rootDir := unitCtx.WorkDir
-				if unitCtx.Paths != nil && unitCtx.Paths.ProjectDir != "" {
-					rootDir = unitCtx.Paths.ProjectDir
-				}
-				specs := auditPackageSpecs(unitCtx, u.Inspection.layouts)
-				for _, v := range build.CheckExistingBuildBoundaries(g.buildGraph, specs, rootDir) {
-					msg := v.Message
-					if proj.MultiUnit {
-						msg = "[" + u.Name + "] " + msg
-					}
-					report.Issues = append(report.Issues, GraphIssue{
-						Severity: "error",
-						Kind:     v.Kind,
-						Package:  v.Package,
-						Target:   v.Target,
-						Message:  msg,
-					})
-				}
-			}
-		} else if len(u.Roots) > 0 {
-			for _, r := range u.Roots {
-				if !rootSeen[r] {
-					rootSeen[r] = true
-					report.Roots = append(report.Roots, r)
-				}
-			}
-		}
-		if gErr != nil {
-			msg := gErr.Error()
-			if proj.MultiUnit {
-				msg = "[" + u.Name + "] " + msg
-			}
-			report.Issues = append(report.Issues, GraphIssue{
-				Severity: "error",
-				Kind:     "graph",
-				Message:  msg,
-			})
-		}
-	}
-
-	if proj.MultiUnit && proj.plan != nil {
-		for _, msg := range validateMultiUnitPlanStrict(proj.plan, proj.declarator) {
-			report.Issues = append(report.Issues, GraphIssue{
-				Severity: "error",
-				Kind:     "multi-unit",
-				Message:  msg,
-			})
-		}
-	}
-
-	return report, nil
+	return proj.CheckDeps(), nil
 }
 
 func auditPackageSpecs(ctx *RuntimeContext, layouts map[string]*build.PackageLayout) map[string]build.PackageSpec {

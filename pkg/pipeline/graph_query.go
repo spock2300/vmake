@@ -7,22 +7,21 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func WhyQuery(ctx *RuntimeContext, g *UnifiedGraph, query string, allPaths bool) *WhyResult {
+func whyQuery(ctx *RuntimeContext, d *declarationSet, query string, allPaths bool) *WhyResult {
 	if strings.Contains(query, ":") {
-		return WhyTarget(ctx, g, query, allPaths)
+		return d.whyTarget(ctx, query, allPaths)
 	}
 	if ctx != nil && ctx.DepGraph != nil && ctx.DepGraph.Packages[query] == nil {
 		if c := ctx.DepGraph.Containers[query]; c != nil && !c.IsLocal() {
-			return WhyContainer(ctx, g, query, allPaths)
+			return whyContainer(ctx, d.facts, query, allPaths)
 		}
 	}
-	return WhyPackage(ctx, g, query, allPaths)
+	return whyPackage(ctx, d.facts, query, allPaths)
 }
 
-func WhyContainer(ctx *RuntimeContext, g *UnifiedGraph, containerID string, allPaths bool) *WhyResult {
+func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPaths bool) *WhyResult {
 	res := &WhyResult{
 		Query: containerID,
 		Kind:  "container",
@@ -167,7 +166,7 @@ func WhyContainer(ctx *RuntimeContext, g *UnifiedGraph, containerID string, allP
 	return res
 }
 
-func WhyPackage(ctx *RuntimeContext, g *UnifiedGraph, targetPkg string, allPaths bool) *WhyResult {
+func whyPackage(ctx *RuntimeContext, g GraphFacts, targetPkg string, allPaths bool) *WhyResult {
 	res := &WhyResult{
 		Query: targetPkg,
 		Kind:  "package",
@@ -215,7 +214,8 @@ func WhyPackage(ctx *RuntimeContext, g *UnifiedGraph, targetPkg string, allPaths
 	return res
 }
 
-func WhyTarget(ctx *RuntimeContext, g *UnifiedGraph, targetFull string, allPaths bool) *WhyResult {
+func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPaths bool) *WhyResult {
+	g := d.facts
 	res := &WhyResult{
 		Query: targetFull,
 		Kind:  "target",
@@ -232,8 +232,8 @@ func WhyTarget(ctx *RuntimeContext, g *UnifiedGraph, targetFull string, allPaths
 	node := ctx.DepGraph.Packages[pkgName]
 	present := IsPackageSourcePresent(ctx, pkgName, node)
 	if !g.Needed[pkgName] {
-		if tMap, hasDecl := g.declaredTargets[pkgName]; hasDecl {
-			if tMap[targetName] == nil {
+		if d.hasDeclaredPackage(pkgName) {
+			if d.declaredTarget(pkgName, targetName) == nil {
 				res.Reason = fmt.Sprintf("target %q not found in package %q", targetFull, pkgName)
 				return res
 			}
@@ -243,20 +243,10 @@ func WhyTarget(ctx *RuntimeContext, g *UnifiedGraph, targetFull string, allPaths
 			// graph did not declare it. The inspection does not resolve toolchains
 			// for filtered packages, so the probe may run with a nil toolchain; the
 			// declared targets are still the ones the package would report.
-			dirs := &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, pkgName, node)}
-			var globalVals map[string]any
-			var tc *toolchain.Toolchain
-			if g.inspection != nil {
-				if view, ok := g.inspection.Package(pkgName); ok && !view.Skipped {
-					dirs = view.Dirs
-					tc = view.Toolchain
-				}
-				globalVals = g.inspection.GlobalValues
-			}
-			buildCtx, declErr := DeclareTargets(ctx, pkgName, dirs, tc, globalVals)
+			buildCtx, declErr := d.declareProbe(ctx, pkgName)
 			if declErr != nil {
-				message := fmt.Sprintf("cannot declare targets for %s: %v", pkgName, declErr)
-				g.Issues = append(g.Issues, GraphIssue{
+				message := d.probeReason(pkgName, declErr)
+				d.addIssue(GraphIssue{
 					Severity: "error",
 					Kind:     "target-declare",
 					Package:  pkgName,
@@ -297,7 +287,7 @@ func WhyTarget(ctx *RuntimeContext, g *UnifiedGraph, targetFull string, allPaths
 		if !ok {
 			return nil
 		}
-		return g.declaredTargets[owner][tName]
+		return d.declaredTarget(owner, tName)
 	}
 	isDefaultTarget := func(full string) bool {
 		t := targetOf(full)

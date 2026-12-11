@@ -995,3 +995,61 @@ func Main(p *api.Package) {
 		t.Fatalf("deps why acme/sdkb = %+v, want kind=container exists=true needed=true", whyDualEnv)
 	}
 }
+
+// The why probe declares a package the graph did not need. Its failure is a
+// project-model conclusion, so `--json` must report it instead of leaving it in
+// a graph nobody reads after the query.
+func TestDepsWhyJSONReportsProbeDeclarationIssue(t *testing.T) {
+	proj := filepath.Join(t.TempDir(), "ws")
+	writeExtensionFile(t, filepath.Join(proj, "vmake.json"), `{"roots":["//app"]}`)
+	writeExtensionFile(t, filepath.Join(proj, "app", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("use_fast").SetType(api.OptionBool).SetDefault(false)
+	})
+	p.OnRequire(func(ctx *api.RequireContext) {
+		if ctx.When("use_fast", true) {
+			ctx.AddRequires("//fast")
+		}
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}
+`)
+	writeExtensionFile(t, filepath.Join(proj, "fast", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		panic("fast exploded")
+	})
+}
+`)
+
+	stdout, _, code := runInspectCommand(t, proj, "deps", "why", "//fast:f", "--json")
+	if code == 0 {
+		t.Fatalf("deps why //fast:f exit = 0, want a failure")
+	}
+	var env depsWhyEnvelope
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("decode deps why json: %v\n%s", err, stdout)
+	}
+	if env.Exists {
+		t.Fatalf("query exists = true, want false: %+v", env)
+	}
+	if len(env.Issues) != 1 {
+		t.Fatalf("issues = %+v, want the probe declaration issue", env.Issues)
+	}
+	issue := env.Issues[0]
+	if issue.Kind != "target-declare" || issue.Package != "//fast" || issue.Target != "//fast:f" {
+		t.Fatalf("issue = %+v, want target-declare for //fast:f", issue)
+	}
+	if !strings.Contains(issue.Message, "fast exploded") {
+		t.Fatalf("issue message = %q, want the script error", issue.Message)
+	}
+}

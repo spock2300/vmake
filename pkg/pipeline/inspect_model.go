@@ -101,39 +101,60 @@ func (in *Inspection) GraphError() error {
 }
 
 func (in *Inspection) GraphFacts() GraphFacts {
-	if in == nil {
+	if in == nil || in.declarations == nil {
 		return GraphFacts{}
 	}
-	facts := in.graphFacts
-	facts.Packages = append([]string(nil), facts.Packages...)
-	facts.Roots = append([]string(nil), facts.Roots...)
-	facts.Targets = append([]string(nil), facts.Targets...)
-	facts.PackageEdges = append([]PackageEdge(nil), facts.PackageEdges...)
-	facts.TargetEdges = append([]TargetEdge(nil), facts.TargetEdges...)
-	facts.Issues = append([]GraphIssue(nil), facts.Issues...)
-	facts.PackageDeps = make(map[string][]string, len(in.graphFacts.PackageDeps))
-	for k, v := range in.graphFacts.PackageDeps {
-		facts.PackageDeps[k] = append([]string(nil), v...)
-	}
-	return facts
+	return in.declarations.snapshot()
 }
 
 func (in *Inspection) GraphRoots() []string {
-	return append([]string(nil), in.graphFacts.Roots...)
+	if in == nil || in.declarations == nil {
+		return nil
+	}
+	return append([]string(nil), in.declarations.facts.Roots...)
 }
 
 func (in *Inspection) GraphEdges() []PackageEdge {
-	return append([]PackageEdge(nil), in.graphFacts.PackageEdges...)
+	if in == nil || in.declarations == nil {
+		return nil
+	}
+	return append([]PackageEdge(nil), in.declarations.facts.PackageEdges...)
 }
 
 func (in *Inspection) PackageDeps(name string) []string {
-	if in == nil {
+	if in == nil || in.declarations == nil {
 		return nil
 	}
-	if deps, ok := in.graphFacts.PackageDeps[name]; ok {
+	if deps, ok := in.declarations.facts.PackageDeps[name]; ok {
 		return append([]string(nil), deps...)
 	}
 	return nil
+}
+
+// Issues reports the declaration conclusions, including the ones the why probe
+// produced after the graph was frozen.
+func (in *Inspection) Issues() []GraphIssue {
+	if in == nil || in.declarations == nil {
+		return nil
+	}
+	return append([]GraphIssue(nil), in.declarations.issues...)
+}
+
+// AuditIssues reports the build-boundary audit the model ran when it froze the
+// declarations; it is what `deps check` adds on top of Issues().
+func (in *Inspection) AuditIssues() []GraphIssue {
+	if in == nil || in.declarations == nil {
+		return nil
+	}
+	return append([]GraphIssue(nil), in.declarations.audit...)
+}
+
+// Why answers a package, container or target query from the declaration set.
+func (in *Inspection) Why(ctx *RuntimeContext, query string, allPaths bool) *WhyResult {
+	if in == nil || in.declarations == nil {
+		return &WhyResult{Query: query, Reason: "no declared graph is available for this package set"}
+	}
+	return whyQuery(ctx, in.declarations, query, allPaths)
 }
 
 func (in *Inspection) Targets(name string) []TargetFacts {
@@ -160,8 +181,8 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 	if err != nil || graph == nil {
 		return
 	}
-	facts := graph.Facts()
-	in.graphFacts = facts
+	in.declarations = newDeclarationSet(ctx, graph, in)
+	facts := in.declarations.facts
 	for _, issue := range facts.Issues {
 		if issue.Kind == "target-declare" && facts.Needed.Has(issue.Package) {
 			in.diagnostics = append(in.diagnostics, graphDiagnostic(issue))

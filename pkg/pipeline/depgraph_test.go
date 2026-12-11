@@ -103,9 +103,10 @@ func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := WhyTarget(s.ctx, g, "//dep:dep", false)
+	inspection.AttachGraph(s.ctx, g, nil)
+	res := inspection.Why(s.ctx, "//dep:dep", false)
 	if res.Exists {
-		t.Fatalf("WhyTarget(Exists) = true, reason %q", res.Reason)
+		t.Fatalf("Why(Exists) = true, reason %q", res.Reason)
 	}
 	if !strings.Contains(res.Reason, "cannot declare targets for //dep") {
 		t.Fatalf("reason = %q, want the declaration failure", res.Reason)
@@ -113,13 +114,52 @@ func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
 	if !strings.Contains(res.Reason, "exploded") {
 		t.Fatalf("reason = %q, want the buildscript error", res.Reason)
 	}
-	declared := false
-	for _, issue := range g.Issues {
-		if issue.Kind == "target-declare" && issue.Package == "//dep" && issue.Target == "//dep:dep" {
-			declared = true
-		}
+	issues := inspection.Issues()
+	if len(issues) != 1 {
+		t.Fatalf("issues = %+v, want the probe issue to land in the model", issues)
 	}
-	if !declared {
-		t.Fatalf("issues = %+v, want a target-declare issue for //dep", g.Issues)
+	if issues[0].Kind != "target-declare" || issues[0].Package != "//dep" || issues[0].Target != "//dep:dep" {
+		t.Fatalf("issues = %+v, want a target-declare issue for //dep:dep", issues)
+	}
+	if len(g.Issues) != 0 {
+		t.Fatalf("live graph issues = %+v, want none: the probe writes to the model", g.Issues)
+	}
+}
+
+func TestProjectGraphFactsMergesPackageAndTargetDeps(t *testing.T) {
+	proj := &ProjectInspection{
+		MultiUnit: true,
+		Units: []*UnitInspection{
+			{Name: "app", Inspection: &Inspection{declarations: &declarationSet{facts: GraphFacts{
+				Needed:      NeededSet{"//app": true},
+				Roots:       []string{"//app"},
+				Packages:    []string{"//app", "//lib"},
+				PackageDeps: map[string][]string{"//app": {"//lib"}},
+				TargetDeps:  map[string][]string{"//app:app": {"//lib:lib"}},
+			}}}},
+			{Name: "boot", Inspection: &Inspection{declarations: &declarationSet{facts: GraphFacts{
+				Needed:      NeededSet{"//boot": true},
+				Roots:       []string{"//boot"},
+				Packages:    []string{"//boot"},
+				PackageDeps: map[string][]string{"//boot": {"//drv"}},
+				TargetDeps:  map[string][]string{"//boot:boot": {"//drv:drv"}},
+			}}}},
+		},
+	}
+	facts, err := proj.GraphFacts()
+	if err != nil {
+		t.Fatalf("GraphFacts: %v", err)
+	}
+	if got := facts.PackageDeps["@app://app"]; len(got) != 1 || got[0] != "@app://lib" {
+		t.Fatalf("PackageDeps[@app://app] = %v, want [@app://lib]", got)
+	}
+	if got := facts.PackageDeps["@boot://boot"]; len(got) != 1 || got[0] != "@boot://drv" {
+		t.Fatalf("PackageDeps[@boot://boot] = %v, want [@boot://drv]", got)
+	}
+	if got := facts.TargetDeps["@app://app:app"]; len(got) != 1 || got[0] != "@app://lib:lib" {
+		t.Fatalf("TargetDeps[@app://app:app] = %v, want [@app://lib:lib]", got)
+	}
+	if !facts.Needed.Has("@app://app") || !facts.Needed.Has("@boot://boot") {
+		t.Fatalf("Needed = %v, want both prefixed units", facts.Needed)
 	}
 }

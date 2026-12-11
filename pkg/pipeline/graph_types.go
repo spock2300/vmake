@@ -107,6 +107,7 @@ type GraphFacts struct {
 	PackageEdges []PackageEdge
 	TargetEdges  []TargetEdge
 	PackageDeps  map[string][]string
+	TargetDeps   map[string][]string
 	Issues       []GraphIssue
 }
 
@@ -120,6 +121,10 @@ func (g *UnifiedGraph) Facts() GraphFacts {
 	for name, list := range g.PackageDeps {
 		deps[name] = append([]string(nil), list...)
 	}
+	targetDeps := make(map[string][]string, len(g.TargetDeps))
+	for name, list := range g.TargetDeps {
+		targetDeps[name] = append([]string(nil), list...)
+	}
 	return GraphFacts{
 		Packages:     append([]string(nil), g.Packages...),
 		Needed:       g.Needed.Clone(),
@@ -128,6 +133,7 @@ func (g *UnifiedGraph) Facts() GraphFacts {
 		PackageEdges: append([]PackageEdge(nil), g.PackageEdges...),
 		TargetEdges:  append([]TargetEdge(nil), g.TargetEdges...),
 		PackageDeps:  deps,
+		TargetDeps:   targetDeps,
 		Issues:       append([]GraphIssue(nil), g.Issues...),
 	}
 }

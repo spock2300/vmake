@@ -44,7 +44,7 @@ type Inspection struct {
 	packageTargets     map[string][]TargetFacts
 	packageInstalls    map[string][]api.InstallItem
 	diagnostics        []Diagnostic
-	graphFacts         GraphFacts
+	declarations       *declarationSet
 	graphErr           error
 
 	Root                   string

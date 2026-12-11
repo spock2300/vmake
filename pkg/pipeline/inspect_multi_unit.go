@@ -17,8 +17,6 @@ type UnitInspection struct {
 	DependsOn  []string
 	Ctx        *RuntimeContext
 	Inspection *Inspection
-	Graph      *UnifiedGraph
-	GraphErr   error
 }
 
 type ProjectInspectOptions struct {
@@ -77,20 +75,20 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 	}
 	if !p.MultiUnit {
 		u := p.Units[0]
-		if u.GraphErr != nil {
-			return GraphFacts{}, u.GraphErr
+		if err := u.Inspection.GraphError(); err != nil {
+			return GraphFacts{}, err
 		}
 		return u.Inspection.GraphFacts(), nil
 	}
-	facts := GraphFacts{Needed: NeededSet{}}
+	facts := GraphFacts{Needed: NeededSet{}, PackageDeps: make(map[string][]string), TargetDeps: make(map[string][]string)}
 	for _, u := range p.Units {
-		if u.GraphErr != nil {
-			return facts, u.GraphErr
+		if err := u.Inspection.GraphError(); err != nil {
+			return facts, err
 		}
-		if u.Graph == nil {
+		if u.Inspection.declarations == nil {
 			continue
 		}
-		f := u.Graph.Facts()
+		f := u.Inspection.declarations.facts
 		prefix := "@" + u.Name + ":"
 		for _, n := range f.Roots {
 			facts.Roots = append(facts.Roots, prefix+n)
@@ -108,6 +106,20 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 		}
 		for _, n := range f.Targets {
 			facts.Targets = append(facts.Targets, prefix+n)
+		}
+		for from, deps := range f.PackageDeps {
+			prefixed := make([]string, len(deps))
+			for i, dep := range deps {
+				prefixed[i] = prefix + dep
+			}
+			facts.PackageDeps[prefix+from] = prefixed
+		}
+		for from, deps := range f.TargetDeps {
+			prefixed := make([]string, len(deps))
+			for i, dep := range deps {
+				prefixed[i] = prefix + dep
+			}
+			facts.TargetDeps[prefix+from] = prefixed
 		}
 		for _, e := range f.TargetEdges {
 			facts.TargetEdges = append(facts.TargetEdges, TargetEdge{From: prefix + e.From, To: prefix + e.To})
@@ -161,14 +173,14 @@ func (p *ProjectInspection) WhyQuery(query string, allPaths bool) (*ProjectWhyRe
 	}
 	if !p.MultiUnit {
 		u := p.Units[0]
-		if u.GraphErr != nil {
-			return nil, u.GraphErr
+		if err := u.Inspection.GraphError(); err != nil {
+			return nil, err
 		}
-		res := WhyQuery(u.Ctx, u.Graph, query, allPaths)
+		res := u.Inspection.Why(u.Ctx, query, allPaths)
 		return &ProjectWhyResult{
 			MultiUnit: false,
 			Merged:    *res,
-			Issues:    u.Inspection.GraphFacts().Issues,
+			Issues:    u.Inspection.Issues(),
 		}, nil
 	}
 	out := &ProjectWhyResult{
@@ -177,13 +189,13 @@ func (p *ProjectInspection) WhyQuery(query string, allPaths bool) (*ProjectWhyRe
 		Units:     make([]UnitWhyResult, 0, len(p.Units)),
 	}
 	for _, u := range p.Units {
-		if u.GraphErr != nil {
-			return nil, u.GraphErr
+		if err := u.Inspection.GraphError(); err != nil {
+			return nil, err
 		}
-		res := WhyQuery(u.Ctx, u.Graph, query, allPaths)
+		res := u.Inspection.Why(u.Ctx, query, allPaths)
 		prefixed := prefixWhyResult(*res, u.Name)
 		out.Units = append(out.Units, UnitWhyResult{Name: u.Name, WhyResult: prefixed})
-		out.Issues = append(out.Issues, u.Inspection.GraphFacts().Issues...)
+		out.Issues = append(out.Issues, u.Inspection.Issues()...)
 		out.Merged.Exists = out.Merged.Exists || prefixed.Exists
 		out.Merged.Needed = out.Merged.Needed || prefixed.Needed
 		out.Merged.IsRoot = out.Merged.IsRoot || prefixed.IsRoot
@@ -253,8 +265,6 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			Roots:      insp.GraphRoots(),
 			Ctx:        ctx,
 			Inspection: insp,
-			Graph:      g,
-			GraphErr:   gErr,
 		}
 		return &ProjectInspection{
 			RootCtx:                ctx,
@@ -379,8 +389,6 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		for pkg := range u.Conf.needed {
 			unionNeeded[pkg] = true
 		}
-		var uGraph *UnifiedGraph
-		var uGraphErr error
 		if opts.IncludeGraph {
 			graphOpts := GraphOptions{
 				IncludeAll:     opts.Inspect.IncludeAll,
@@ -389,7 +397,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			if decl != nil && opts.IncludeTargets {
 				graphOpts.predeclared = decl.units[uName]
 			}
-			uGraph, uGraphErr = BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
+			uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
 			uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr)
 		}
 		deps := append([]string(nil), unitDeps[uName]...)
@@ -401,8 +409,6 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			DependsOn:  deps,
 			Ctx:        u.Ctx,
 			Inspection: uInsp,
-			Graph:      uGraph,
-			GraphErr:   uGraphErr,
 		}
 		res.Units = append(res.Units, ui)
 		res.UnitMap[uName] = ui
