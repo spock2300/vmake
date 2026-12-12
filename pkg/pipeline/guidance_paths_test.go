@@ -103,6 +103,34 @@ func TestGuidanceRechecksReachabilityAfterChangingGate(t *testing.T) {
 	}
 }
 
+func TestGuidanceCompoundProjectsGlobalAtSource(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const owner, source, target = "org/sdk/a", "org/sdk/b", "org/sdk/feature"
+	guidanceSDK(t, ctx, owner, source, target)
+	app, a, b := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[source]
+	platform := func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }
+	app.Deps = []string{owner, source}
+	app.Pkg.OnConfig(platform).AddRequiresIf(api.Ne("target_os", "linux"), owner).AddRequires(source)
+	a.Deps = []string{source}
+	a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
+	b.Deps = []string{target}
+	b.Pkg.OnConfig(platform).OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.All(api.Eq("target_os", "none"), api.Not(api.Enabled("secret"))), "//feature")
+	ctx.Config.SetOption(source, "target_os", "none")
+	ctx.Config.SetOption("", "target_os", "darwin")
+	u := guidanceSession(t, ctx).Active()
+	a1, err := u.Analyze(t.Context(), target, true)
+	if err != nil || a1.Status != "suggestions" || len(a1.Suggestions[0].Edits) != 1 {
+		t.Fatal(err, a1)
+	}
+	p, err := u.CheckSuggestion(t.Context(), a1.Suggestions[0])
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
+	if err := u.ApplySuggestion(p); err != nil || u.Get("", "target_os") != "linux" || u.Get(source, "target_os") != "none" {
+		t.Fatal(err, p.Edits)
+	}
+}
+
 func TestGuidanceSharedGlobalWithMaskedSource(t *testing.T) {
 	for _, masked := range []string{"//app", "//mid"} {
 		t.Run(masked[2:], func(t *testing.T) {

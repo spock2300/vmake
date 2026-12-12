@@ -17,6 +17,10 @@ import (
 
 func guidanceSession(t *testing.T, ctx *RuntimeContext) *config.ConfigSession {
 	t.Helper()
+	return config.NewSession(guidanceWorkbench(t, ctx).SessionInput())
+}
+func guidanceWorkbench(t *testing.T, ctx *RuntimeContext) *config.Workbench {
+	t.Helper()
 	ctx.WorkDir = ctx.Paths.ProjectDir
 	if ctx.Config.Global != nil && !ctx.Config.HasUnitsField {
 		ctx.Config.Global.Toolchain = "host"
@@ -36,7 +40,7 @@ func guidanceSession(t *testing.T, ctx *RuntimeContext) *config.ConfigSession {
 	if err = Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return config.NewSession(ctx.Workspace().Workbench().SessionInput())
+	return ctx.Workspace().Workbench()
 }
 
 func TestGuidanceSeed(t *testing.T) {
@@ -435,14 +439,87 @@ func TestGuidanceMandatoryPrivateOwner(t *testing.T) {
 		src.Deps = []string{target}
 		src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
 	}
-	u := guidanceSession(t, ctx).Active()
+	wb := guidanceWorkbench(t, ctx)
+	preview := wb.Scopes[0].Preview
+	var active []bool
+	wb.Scopes[0].Preview = func(c *config.ConfigFile) (config.Preview, bool) {
+		p, ok := preview(c)
+		active = append(active, p.ActivePackages[target])
+		return p, ok
+	}
+	u := config.NewSession(wb.SessionInput()).Active()
+	active = nil
 	a, err := u.Analyze(t.Context(), target, false)
-	if err != nil || a.Status != "suggestions" || !a.Complete || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
-		t.Fatalf("mandatory owner: %+v %v", a, err)
+	if err != nil || a.Status != "suggestions" || a.Complete || a.Trials != 8 || len(active) != a.Trials || active[0] || len(a.Suggestions[0].Edits) != 4 {
+		t.Fatalf("mandatory owner: previews=%v %+v %v", active, a, err)
 	}
 	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
 	if err != nil || p.Check != "passed" {
 		t.Fatal(err, p.Blocked)
+	}
+}
+
+func TestGuidanceDerivedAlternatives(t *testing.T) {
+	for _, scenario := range []string{"switches", "fallback", "choice"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			const common, first, second, target = "org/sdk/common", "org/sdk/a", "org/sdk/b", "org/sdk/feature"
+			guidanceSDK(t, ctx, common, first, second, target)
+			app, owner := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[common]
+			app.Deps = []string{common}
+			app.Pkg.AddRequires(common)
+			owner.Deps = []string{first, second}
+			for _, id := range owner.Deps {
+				src := ctx.DepGraph.Packages[id]
+				src.Deps = []string{target}
+				src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+			}
+			want := map[any]bool{false: true}
+			if scenario == "choice" {
+				want = map[any]bool{"a": true, "b": true}
+				owner.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("mode").SetValues("a", "b", "both").SetDefault("both") }).AddRequiresIf(api.Ne("mode", "a"), "//b").AddRequiresIf(api.Ne("mode", "b"), "//a").OnConfigureDeps(func(c *api.DepConfigContext) {
+					if c.String("mode") == "both" {
+						c.SetDefault("//a", "secret", true)
+						c.SetDefault("//b", "secret", true)
+					}
+				})
+			} else {
+				ctx.Config.SetOption(common, "keep", true)
+				owner.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(true); c.Option("keep").SetDefault(true) }).AddRequiresIf(api.Enabled("enable"), "//b").AddRequiresIf(api.Enabled("keep"), "//a").OnConfigureDeps(func(c *api.DepConfigContext) {
+					if c.Bool("enable") {
+						c.SetDefault("//b", "secret", true)
+						if c.Bool("keep") {
+							c.SetDefault("//a", "secret", true)
+						}
+					}
+				})
+				if scenario == "fallback" {
+					owner.Deps = append(owner.Deps, target)
+					owner.Pkg.AddRequiresIf(api.Not(api.Enabled("keep")), "//feature")
+				}
+			}
+			u := guidanceSession(t, ctx).Active()
+			a, err := u.Analyze(t.Context(), target, false)
+			if err != nil || a.Status != "suggestions" {
+				t.Fatal(err, a)
+			}
+			for _, p := range a.Suggestions {
+				if p.Blocked != "" {
+					continue
+				}
+				if len(p.Edits) != 1 || p.Edits[0].Option == "keep" || !want[p.Edits[0].Value] {
+					t.Fatalf("unexpected edits: %+v", p.Edits)
+				}
+				checked, err := u.CheckSuggestion(t.Context(), p)
+				if err != nil || checked.Check != "passed" {
+					t.Fatal(err, checked.Blocked)
+				}
+				delete(want, p.Edits[0].Value)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v: %+v", want, a)
+			}
+		})
 	}
 }
 

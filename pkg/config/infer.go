@@ -94,7 +94,24 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	}
 	return out
 }
-func (s *search) possible(c ConditionReason, want bool, p plan) bool {
+func (s *search) projectedValues(source string, p plan) map[string]any {
+	ec := s.scope.filterConfig()
+	globals := ec.GlobalValues()
+	for _, e := range p {
+		if e.Package == "" {
+			globals[e.Option] = e.Value
+		}
+	}
+	vals := optionValues(ec.resolvePackageOptions(source, globals))
+	for _, e := range p {
+		if e.Package == source {
+			vals[e.Option] = e.Value
+		}
+	}
+	return vals
+}
+
+func (s *search) possible(c ConditionReason, want bool, vals map[string]any) bool {
 	if !s.step() {
 		return false
 	}
@@ -104,23 +121,21 @@ func (s *search) possible(c ConditionReason, want bool, p plan) bool {
 	case "private":
 		return c.mayChange || c.privateMatch == want
 	case "not":
-		return s.possible(c.Children[0], !want, p)
+		return s.possible(c.Children[0], !want, vals)
 	case "all", "any":
 		all := (c.Op == "all") == want
 		for _, child := range c.Children {
-			if s.possible(child, want, p) != all {
+			if s.possible(child, want, vals) != all {
 				return !all
 			}
 		}
 		return all
 	}
-	for _, e := range p {
-		if e.Package == c.Package && e.Option == c.Option {
-			_, _, _, _, hit, err := api.BindCondition(c.condition, map[string]any{e.Option: e.Value}, nil)
-			return err == nil && hit == want
-		}
+	if _, ok := vals[c.Option]; !ok {
+		return c.Matched == want
 	}
-	return c.Matched == want
+	_, _, _, _, hit, err := api.BindCondition(c.condition, vals, nil)
+	return err == nil && hit == want
 }
 
 func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
@@ -161,7 +176,7 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 				break
 			}
 		}
-		return slices.DeleteFunc(out, func(p plan) bool { return !s.possible(c, want, p) })
+		return slices.DeleteFunc(out, func(p plan) bool { return !s.possible(c, want, s.projectedValues(c.source, p)) })
 	}
 	if c.Matched == want {
 		return []plan{{}}
@@ -176,15 +191,11 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 		if SameValue(v, c.Current.Value) || api.ValidateOptionValue(opt, v) != nil {
 			return
 		}
-		if c.Package == "" {
-			ec := s.scope.filterConfig()
-			globals := ec.GlobalValues()
-			globals[c.Option] = v
-			if !SameValue(ec.resolvePackageOptions(c.source, globals)[c.Option].Value, v) {
-				return
-			}
+		p := plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}}
+		if c.Package == "" && !SameValue(s.projectedValues(c.source, p)[c.Option], v) {
+			return
 		}
-		out = s.collect(out, plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}})
+		out = s.collect(out, p)
 	}
 	if want != (c.Op == "ne" || c.Op == "notIn") {
 		for _, v := range c.Values {
@@ -231,7 +242,7 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		return nil
 	}
 	path = append(path, pkg)
-	var plans, derivedCuts []plan
+	var plans []plan
 	if !active {
 		plans = []plan{{}}
 	}
@@ -267,23 +278,18 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		} else {
 			edge = s.combine([]plan{{}}, edge, false)
 		}
-		if !active && r.Matched && len(edge) > 1 && slices.ContainsFunc(edge, func(p plan) bool { return len(p) == 0 }) {
-			if derivedCuts == nil {
-				derivedCuts = []plan{{}}
+		if !active && r.Matched && len(edge) > 1 {
+			if i := slices.IndexFunc(edge, func(p plan) bool { return len(p) == 0 }); i >= 0 {
+				edge = append(slices.Delete(edge, i, i+1), plan{})
 			}
-			cuts := slices.DeleteFunc(edge, func(p plan) bool { return len(p) == 0 })
-			derivedCuts = s.combine(derivedCuts, cuts, true)
-			continue
+		}
+		if !active && len(plans)*len(edge) > maxPlans {
+			rankCandidates(plans, false)
 		}
 		plans = s.combine(plans, edge, !active)
 		if !active && len(plans) == 0 {
 			break
 		}
-	}
-	if len(derivedCuts) != 0 {
-		full := s.combine(plans, derivedCuts, true)
-		plans = slices.DeleteFunc(plans, func(p plan) bool { return len(p) == 0 })
-		plans = s.combine(plans, full, false)
 	}
 	return plans
 }
@@ -315,9 +321,15 @@ func (p plan) cost() int {
 	}
 	return n
 }
+func rankCandidates(plans []plan, active bool) {
+	if !active && len(plans) > 1 {
+		plans = plans[1:]
+	}
+	slices.SortStableFunc(plans, func(a, b plan) int { return cmp.Compare(a.cost(), b.cost()) })
+}
 func (s *search) candidates(pkg string, active bool) []plan {
 	plans := s.paths(pkg, active, nil)
 	plans = slices.DeleteFunc(plans, func(p plan) bool { return len(p) == 0 })
-	slices.SortStableFunc(plans, func(a, b plan) int { return cmp.Compare(a.cost(), b.cost()) })
+	rankCandidates(plans, active)
 	return plans
 }
