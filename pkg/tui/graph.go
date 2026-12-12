@@ -263,11 +263,15 @@ func (m *Model) allKnownPackages() []string {
 	return out
 }
 
+func (m *Model) activityKnown() bool {
+	return !m.guide.enabled || m.ed().PreviewAvailable()
+}
+
 func (m *Model) isActivePkg(name string) bool {
 	if name == GlobalPkgName {
 		return true
 	}
-	if !isRealPackage(name) {
+	if !isRealPackage(name) || !m.activityKnown() {
 		return false
 	}
 	prev := m.activePreview()
@@ -278,7 +282,7 @@ func (m *Model) isActivePkg(name string) bool {
 }
 
 func (m *Model) isInactivePkg(name string) bool {
-	return (!m.guide.enabled || m.activePreview().ActivePackages != nil) && !m.isActivePkg(name)
+	return m.activityKnown() && !m.isActivePkg(name)
 }
 
 func (m *Model) isRootPkg(name string) bool {
@@ -860,6 +864,9 @@ func (m *Model) isEdgeActive(fromPkg, toPkg string) bool {
 }
 
 func (m *Model) egoGraphData() egoGraphView {
+	if !m.activityKnown() {
+		return egoGraphView{}
+	}
 	if cur := m.currentTreeNode(); cur != nil && cur.IsGroup {
 		return egoGraphView{
 			FocalPkg:         cur.PkgName,

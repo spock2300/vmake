@@ -11,6 +11,7 @@ import (
 
 type screen struct {
 	guideHits []guideHit
+	guideRows int
 	tooSmall  bool
 
 	headerH  int
@@ -347,6 +348,9 @@ func (m *Model) syncScroll() {
 		return
 	}
 	s := m.layout()
+	if s.guideRows > 0 {
+		m.guide.cursor = clamp(m.guide.cursor, 0, s.guideRows-1)
+	}
 	switch {
 	case m.confirmQuit:
 	case m.overlay.scrollable():
@@ -714,7 +718,11 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 			configCount++
 		}
 	}
-	b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textGroupPackages)), m.textf(textGroupSummaryCount, activeCount, len(pkgs), configCount)))
+	summary := m.localized("Preview unavailable", "预览不可用")
+	if m.activityKnown() {
+		summary = m.textf(textGroupSummaryCount, activeCount, len(pkgs), configCount)
+	}
+	b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textGroupPackages)), summary))
 	b.WriteString("\n  " + optionDescStyle.Render(m.text(textGroupHint)))
 
 	return optionLayout{content: b.String()}
@@ -723,7 +731,7 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 func (m *Model) gutterRoles() []gutterRole {
 	roles := make([]gutterRole, len(m.flat))
 	focal := m.selectedPkg
-	if len(m.flat) == 0 || !isRealPackage(focal) {
+	if len(m.flat) == 0 || !isRealPackage(focal) || !m.activityKnown() {
 		return roles
 	}
 	for i, node := range m.flat {

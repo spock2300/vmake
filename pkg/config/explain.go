@@ -74,8 +74,12 @@ type ConditionReason struct {
 	Matched      bool              `json:"matched"`
 }
 
+func (u *ScopeSession) PreviewAvailable() bool {
+	return u != nil && u.disabledReason == "" && u.preview.ActivePackages != nil && u.previewFailure == nil && u.previewEC == u.curEC
+}
+
 func (u *ScopeSession) explanationIndex() *DependencyIndex {
-	if u == nil || u.disabledReason != "" || u.parent.dependencies == nil || u.preview.ActivePackages == nil || u.previewEC != u.curEC {
+	if !u.PreviewAvailable() || u.parent.dependencies == nil {
 		return nil
 	}
 	return u.parent.dependencies()
@@ -129,7 +133,7 @@ func (u *ScopeSession) explain(pkg string, idx *DependencyIndex, reason func(*de
 		e.Path = p.activePath(pkg)
 	}
 	for _, other := range u.parent.scopes {
-		if other != u && other.previewEC == other.curEC && other.preview.ActivePackages[pkg] {
+		if other != u && other.PreviewAvailable() && other.preview.ActivePackages[pkg] {
 			e.OtherUnits = append(e.OtherUnits, other.name)
 		}
 	}

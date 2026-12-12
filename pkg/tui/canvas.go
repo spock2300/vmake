@@ -130,6 +130,8 @@ func (m *Model) egoGraphInnerHeight(contentH int) int {
 		return 0
 	}
 	switch {
+	case !m.activityKnown():
+		return 2
 	case contentH < 20:
 		return 6
 	case contentH < 28:
@@ -175,6 +177,9 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 		return "", nil
 	}
 
+	if !m.activityKnown() {
+		return panelTitleStyle.Render(m.text(textDependencies)) + "\n" + m.localized("Preview unavailable", "预览不可用"), nil
+	}
 	var boxes []egoNodeHitbox
 	ego := m.egoGraphData()
 	var out strings.Builder

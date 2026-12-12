@@ -193,6 +193,52 @@ func TestGuideMissingPreviewIsUnknown(t *testing.T) {
 	}
 }
 
+func TestGuideUnknownGraph(t *testing.T) {
+	in := guideInput(t)
+	s := &in.Workbench.Scopes[0]
+	s.InitialPreview, s.FocusActive = config.Preview{}, false
+	m := guideModel(t, in)
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
+	m.Update(keyRunes("i"))
+	m.Update(keyRunes("v"))
+	m.Update(keyRunes("v"))
+	for _, pkg := range []string{"//can", "//app", GlobalPkgName} {
+		if !m.jumpToMatch(pkg, "") {
+			t.Fatal(pkg)
+		}
+		if pkg != GlobalPkgName {
+			m.setGuidePage(guideOptions)
+		}
+		view := stripAnsi(m.View())
+		if !strings.Contains(view, "Preview unavailable") || strings.Contains(view, "◌ inactive") || strings.Contains(view, "active packages") {
+			t.Errorf("%s: %s", pkg, view)
+		}
+	}
+}
+
+func TestGuideResizeSelection(t *testing.T) {
+	in := guideInput(t)
+	s := &in.Workbench.Scopes[0]
+	s.LeafConfig = s.LeafConfig.Clone()
+	s.LeafConfig.SetOption("//app", "bus", true)
+	s.InitialPreview, _ = s.Preview(s.LeafConfig)
+	m := guideModel(t, in)
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.Update(keyRunes("i"))
+	m.Update(keyRunes("v"))
+	m.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	m.Update(keyRunes("?"))
+	if m.guide.trial == nil {
+		t.Fatal("no focused row after resize")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.selectedPkg != "//app" {
+		t.Fatal(m.View())
+	}
+}
+
 func TestGuideFailedPreviewImpact(t *testing.T) {
 	in := guideInput(t)
 	in.Workbench.Scopes[0].Preview = func(*config.ConfigFile) (config.Preview, bool) {

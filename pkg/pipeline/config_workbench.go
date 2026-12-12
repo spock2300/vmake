@@ -103,6 +103,9 @@ func (ctx *RuntimeContext) editSession() *config.ConfigSession {
 }
 
 func mentionsPrivate(message, key string, public map[string][]string) bool {
+	if key == "" {
+		return true
+	}
 	for {
 		before, rest, found := strings.Cut(message, key)
 		if !found {

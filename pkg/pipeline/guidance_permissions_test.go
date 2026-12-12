@@ -690,6 +690,9 @@ func TestGuidanceHiddenDefaultSource(t *testing.T) {
 }
 
 func TestPrivateReferenceBoundary(t *testing.T) {
+	if !mentionsPrivate("invalid public board choice", "", nil) {
+		t.Fatal("empty private key must fail closed")
+	}
 	if mentionsPrivate("invalid public board choice", "id", nil) || !mentionsPrivate("org/sdk:foo:id=3", "id", nil) {
 		t.Fatal("private option name must match a whole identifier")
 	}

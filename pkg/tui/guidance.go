@@ -297,7 +297,8 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 	cap := max(1, height-1)
 	idx := 0
 	if focused {
-		idx = m.guide.cursor
+		s.guideRows = len(rows)
+		idx = clamp(m.guide.cursor, 0, max(0, len(rows)-1))
 	}
 	start := choiceScrollOffset(0, idx, len(rows), cap)
 	w := max(1, width-2)
