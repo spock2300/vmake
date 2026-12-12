@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/spock2300/vmake/pkg/api"
 )
 
 type ChangeKind uint8
@@ -233,7 +235,7 @@ func (u *ScopeSession) expandMask(out *ConfigFile, c Change) {
 				(*global).ClearedFields["toolchain"] = true
 			}
 		}
-		if g := *global; g != nil && g.ClearedFields["options"] {
+		if g := *global; c.Option != api.ToolchainOptionName && g != nil && g.ClearedFields["options"] {
 			g.Options = maskedKeys(parent.Options)
 			delete(g.ClearedFields, "options")
 		}

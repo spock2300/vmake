@@ -59,6 +59,28 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 	}
 }
 
+func TestToolchainEditPreservesGlobalOptionsMask(t *testing.T) {
+	base := newConfigFile()
+	base.HasUnitsField = true
+	base.Shared = &SharedConfig{Global: &GlobalConfig{Toolchain: "host"}}
+	base.Units = map[string]*UnitConfig{"app": {Root: "//", Global: &GlobalConfig{ClearedFields: map[string]bool{"options": true}}}}
+	r, err := ResolveProjectConfig(t.TempDir(), "", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := r.UnitMap["app"]
+	s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+	s.Active().Set("", "toolchain", "arm")
+	out, err := s.Commit(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := out.Units["app"].Global
+	if g.Toolchain != "arm" || !g.ClearedFields["options"] {
+		t.Fatalf("toolchain-only edit removed options mask: %+v", g)
+	}
+}
+
 func TestMaskedGlobalSiblingSurvivesFirstEdit(t *testing.T) {
 	for _, whole := range []bool{false, true} {
 		base := newConfigFile()
