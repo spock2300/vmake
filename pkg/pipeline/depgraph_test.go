@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -105,7 +107,7 @@ func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := inspection.AttachGraph(s.ctx, g, nil); err != nil {
+	if err := inspection.AttachGraph(s.ctx, g, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	res := inspection.Why(s.ctx, "//dep:dep", false)
@@ -127,6 +129,11 @@ func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
 	}
 	if len(g.Issues) != 0 {
 		t.Fatalf("live graph issues = %+v, want none: the probe writes to the model", g.Issues)
+	}
+	project := ProjectInspection{MultiUnit: true, Units: []*UnitInspection{{Name: "app", Inspection: inspection}}}
+	merged, err := project.GraphFacts()
+	if err != nil || len(merged.Issues) != 1 || merged.Issues[0].Package != "@app://dep" || merged.Issues[0].Target != "@app://dep:dep" {
+		t.Fatalf("merged probe issues = %+v, err = %v", merged.Issues, err)
 	}
 }
 
@@ -168,6 +175,28 @@ func TestProjectGraphFactsMergesPackageAndTargetDeps(t *testing.T) {
 	}
 }
 
+func TestProjectInspectionAuditsBoundariesOnlyWhenRequested(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.WorkDir = ctx.Paths.ProjectDir
+	app := ctx.DepGraph.Packages["//app"]
+	app.Pkg.OnBuild(func(b *api.BuildContext) { b.Target("app").SetKind(api.TargetBinary).AddFiles("main.c") })
+	for name, text := range map[string]string{"app/main.c": "#include \"../dep/private.h\"\n", "dep/private.h": ""} {
+		if err := os.WriteFile(filepath.Join(ctx.WorkDir, name), []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, audit := range []bool{false, true} {
+		proj, err := InspectProject(ctx, ProjectInspectOptions{IncludeTargets: true, AuditBoundaries: audit, Inspect: InspectOptions{Facts: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		issues := proj.CheckDeps().Issues
+		if audit && (len(issues) != 1 || issues[0].Kind != "header-boundary") || !audit && len(issues) != 0 {
+			t.Fatalf("audit=%v: issues = %v", audit, issues)
+		}
+	}
+}
+
 func TestProjectInspectionCheckDepsReadsTheModelAlone(t *testing.T) {
 	proj := &ProjectInspection{
 		Units: []*UnitInspection{{
@@ -185,8 +214,7 @@ func TestProjectInspectionCheckDepsReadsTheModelAlone(t *testing.T) {
 					TargetDeps:   map[string][]string{"//app:app": {"//lib:lib"}},
 					Issues:       []GraphIssue{{Kind: "target-declare", Package: "//app", Message: "boom"}},
 				},
-				issues: []GraphIssue{{Kind: "target-declare", Package: "//app", Message: "boom"}},
-				audit:  []GraphIssue{{Kind: "header-inclusion", Package: "//app", Message: "audit"}},
+				audit: []GraphIssue{{Kind: "header-inclusion", Package: "//app", Message: "audit"}},
 			}},
 		}},
 	}

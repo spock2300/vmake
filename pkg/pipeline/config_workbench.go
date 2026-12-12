@@ -92,7 +92,7 @@ func collectPlanConsumers(plan *MultiUnitPlan) map[string][]string {
 	return consumers
 }
 
-func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
+func buildConfigWorkbench(ctx *RuntimeContext, withUnitPlan bool) *config.Workbench {
 	if ctx == nil || ctx.Config == nil {
 		return nil
 	}
@@ -204,6 +204,7 @@ func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		ConfigFile:       configFile,
 		Description:      ctx.Config.Description,
 		DisplayDefaults:  ToolchainTargetDefaults,
+		Eval:             workbenchEvaluator(ctx, options),
 	}
 
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
@@ -213,25 +214,33 @@ func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 		wb.LeafConfig = resolved.Leaf.Clone()
 		wb.Description = resolved.Leaf.Description
 
-		plan, err := buildMultiUnitPlan(ctx, BuildOptions{}, definitionOnly)
-		consumers := map[string][]string{}
-		if err == nil && plan != nil {
+		var plan *MultiUnitPlan
+		var consumers map[string][]string
+		if withUnitPlan {
+			plan, _ = buildMultiUnitPlan(ctx, BuildOptions{}, definitionOnly)
 			consumers = collectPlanConsumers(plan)
 		}
-
 		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units))
 		for _, u := range resolved.Units {
 			var uCtx *RuntimeContext
-			if plan != nil && plan.Units[u.Name] != nil {
+			if plan != nil {
 				uCtx = plan.Units[u.Name].Ctx
 			} else {
 				uCtx = newUnitRuntimeContext(ctx, u)
-				if err := ApplyConfigured(uCtx); err != nil {
-					continue
+				if withUnitPlan {
+					if err := ApplyConfigured(uCtx); err != nil {
+						continue
+					}
+				} else {
+					computeUnitKConfigPresets(uCtx)
 				}
 			}
-			ResolveActiveChipForDisplay(uCtx)
-			wb.Scopes = append(wb.Scopes, buildWorkbenchScope(uCtx, rawOptions, u.Name, u.Install, u.Roots, u.Extends, consumers[u.Name], u.Inherited, u.Leaf.Clone()))
+			if withUnitPlan {
+				ResolveActiveChipForDisplay(uCtx)
+			}
+			scope := buildWorkbenchScope(uCtx, rawOptions, u.Name, u.Install, u.Roots, u.Extends, u.Inherited, u.Leaf.Clone())
+			scope.Consumers = consumers[u.Name]
+			wb.Scopes = append(wb.Scopes, scope)
 		}
 		return wb
 	}
@@ -256,9 +265,25 @@ func buildConfigWorkbench(ctx *RuntimeContext) *config.Workbench {
 	}
 
 	wb.Scopes = []config.WorkbenchScope{
-		buildWorkbenchScope(ctx, rawOptions, config.DefaultUnitName, true, roots, extends, nil, inherited, leafCfg),
+		buildWorkbenchScope(ctx, rawOptions, config.DefaultUnitName, true, roots, extends, inherited, leafCfg),
 	}
 	return wb
+}
+
+func workbenchEvaluator(ctx *RuntimeContext, options map[string]map[string]*api.Option) config.EvalFunc {
+	base := buildConfigEvalInput(ctx, nil, nil)
+	for name, schema := range base.Packages {
+		if checkPackageVisibility(ctx, "@local", name) != nil {
+			delete(base.Packages, name)
+			continue
+		}
+		schema.Options = options[name]
+		base.Packages[name] = schema
+	}
+	input := config.EvalInput{Packages: base.Packages, LookupToolchain: base.LookupToolchain, DefaultToolchain: base.DefaultToolchain, ToolchainOverride: base.ToolchainOverride}
+	return func(leaf *config.ConfigFile, scope config.ScopeInput) (*config.EffectiveConfig, error) {
+		return scope.Evaluate(leaf, input)
+	}
 }
 
 func buildWorkbenchScope(
@@ -268,7 +293,6 @@ func buildWorkbenchScope(
 	install bool,
 	roots []string,
 	extends string,
-	consumers []string,
 	inherited []config.ConfigTier,
 	leafCfg *config.ConfigFile,
 ) config.WorkbenchScope {
@@ -290,7 +314,6 @@ func buildWorkbenchScope(
 		Install:          install,
 		Roots:            append([]string(nil), roots...),
 		Extends:          extends,
-		Consumers:        append([]string(nil), consumers...),
 		Inherited:        inherited,
 		LeafConfig:       leafCfg,
 		DerivedOptions:   filterVisibleOptionMap(uCtx, rawOptions, uCtx.DerivedOptions()),
@@ -307,6 +330,7 @@ func buildWorkbenchScope(
 func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 	wb := &config.Workbench{
 		Options:       ctx.AllOptions(),
+		Eval:          workbenchEvaluator(ctx, ctx.AllOptions()),
 		GlobalOptions: ctx.GlobalOptions(),
 		ChipProfiles:  ctx.ChipProfiles(),
 		Description:   ctx.Config.Description,
@@ -327,7 +351,7 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 		roots = append([]string(nil), u.Roots...)
 	}
 	wb.Scopes = []config.WorkbenchScope{
-		buildWorkbenchScope(ctx, wb.Options, config.DefaultUnitName, true, roots, extends, nil, inherited, leafCfg),
+		buildWorkbenchScope(ctx, wb.Options, config.DefaultUnitName, true, roots, extends, inherited, leafCfg),
 	}
 	return wb
 }

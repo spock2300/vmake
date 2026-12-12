@@ -2,14 +2,31 @@ package pipeline
 
 import (
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-// `--set` (MutateConfig) and the TUI edit the same session shape, so the same
-// edit must commit the same leaf.
+func TestWorkbenchEvaluatorPreservesHostPackagePlatform(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.pkgHostFlags = map[string]bool{"//dep": true}
+	d := api.NewConfigContext("//dep")
+	d.Option("flag").SetDefault(false)
+	ctx.allOptions = map[string]map[string]*api.Option{"//dep": d.GetOptions()}
+	ctx.Config.Global = &config.GlobalConfig{Options: map[string]any{"target_os": "none"}}
+	in := ctx.Workspace().Workbench().SessionInput()
+	if in.Eval == nil {
+		t.Fatal("workspace did not bind a draft evaluator")
+	}
+	scope := config.NewSession(in).Active()
+	scope.Set("//dep", "flag", true)
+	if got := scope.Value(config.Ref{Pkg: "//dep", Option: "target_os"}).Value; got != runtime.GOOS {
+		t.Fatalf("host package platform = %v, want %s", got, runtime.GOOS)
+	}
+}
+
 func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	s := sessionFixture(t)
 	ctx := s.ctx
@@ -20,7 +37,7 @@ func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	}
 	ctx.allOptions["//app"] = optCtx.GetOptions()
 
-	fromSession := testSessionFromWorkbench(buildConfigWorkbench(ctx))
+	fromSession := testSessionFromWorkbench(ctx.Workspace().Workbench())
 	fromSession.Active().Set("//app", "mode", "fast")
 	committed, err := fromSession.Commit(nil)
 	if err != nil {
@@ -47,7 +64,7 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	}
 	ctx.allOptions["//app"] = optCtx.GetOptions()
 
-	session := testSessionFromWorkbench(buildConfigWorkbench(ctx))
+	session := testSessionFromWorkbench(ctx.Workspace().Workbench())
 	session.Active().Set("//app", "mode", "fast")
 	tuiState := session.Active().State("//app", "mode")
 	tuiDiff := session.Active().Diff()
@@ -61,7 +78,7 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	if _, err := MutateConfig(ctx, ConfigMutation{Sets: []SetItem{{Pkg: "//app", Opt: "mode", Raw: "fast"}}}); err != nil {
 		t.Fatalf("MutateConfig: %v", err)
 	}
-	after := testSessionFromWorkbench(buildConfigWorkbench(ctx))
+	after := ctx.Workspace().ConfigSession()
 	setState := after.Active().State("//app", "mode")
 	if setState.Value != tuiState.Value || setState.Explicit != tuiState.Explicit {
 		t.Fatalf("--set state = %+v, session state = %+v", setState, tuiState)

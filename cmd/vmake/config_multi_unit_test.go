@@ -110,7 +110,7 @@ func Main(p *api.Package) {
 		t.Fatalf("expected multi-unit unprefixed --unset rejection, code=%d stderr=%s", code, stderr)
 	}
 
-	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state},
 		"config", "-c", "child",
 		"--set", "@app:assertions=off",
 		"--set", "@boot://boot:boot_mode=full",
@@ -119,6 +119,10 @@ func Main(p *api.Package) {
 	)
 	if code != 0 {
 		t.Fatalf("config modify failed (code=%d): %s", code, stderr)
+	}
+
+	if n := strings.Count(stdout, "Applying configuration..."); n != 1 {
+		t.Fatalf("config edit applied configuration %d times, want once: %s", n, stdout)
 	}
 
 	baseAfter, err := os.ReadFile(filepath.Join(dir, "configs/base.json"))
@@ -168,7 +172,7 @@ func Main(p *api.Package) {
 	}
 
 	// 3. Doctor passes on valid multi-unit configs and fails on broken one
-	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 	if code != 0 {
 		t.Fatalf("doctor failed on valid multi-unit configs (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
 	}

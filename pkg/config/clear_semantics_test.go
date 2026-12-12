@@ -144,10 +144,12 @@ func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
 	leaf := newConfigFile()
 	var sawLeaf *ConfigFile
 	var sawScope ScopeInput
+	calls := 0
 	session := NewSession(SessionInput{
 		BaseLeaf: leaf,
 		Options:  map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
 		Eval: func(l *ConfigFile, scope ScopeInput) (*EffectiveConfig, error) {
+			calls++
 			sawLeaf = l
 			sawScope = scope
 			ec := &EffectiveConfig{Globals: map[string]ResolvedOption{}}
@@ -165,8 +167,9 @@ func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
 	if sawScope.Name != "custom" || sawScope.Leaf == nil {
 		t.Fatalf("scope input = %+v, want name custom and the draft leaf", sawScope)
 	}
+	before := calls
 	unit.Set("//app", "algo", "ecdsa")
-	if !SameValue(sawLeaf, unit.draftLeaf) {
+	if calls != before+1 || GetEntry(sawLeaf, "//app").Options["algo"] != "ecdsa" {
 		t.Fatal("injected Eval did not receive the draft leaf after a mutation")
 	}
 }

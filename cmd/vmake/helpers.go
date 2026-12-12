@@ -12,16 +12,6 @@ import (
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-// optionFailure unwraps a command-level option override error so renderers can
-// choose its envelope code without running their own errors.As chain.
-func optionFailure(err error) error {
-	var overrideErr *optionOverrideError
-	if errors.As(err, &overrideErr) {
-		return overrideErr.err
-	}
-	return nil
-}
-
 type usageError struct{ err error }
 
 func (e *usageError) Error() string { return e.err.Error() }

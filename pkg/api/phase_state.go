@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -85,7 +86,11 @@ func (e *BindPhaseError) Error() string {
 		msg += ": package " + e.Package
 	}
 	if e.Fact != "" {
-		msg += ": missing " + e.Fact
+		if e.Err == nil {
+			msg += ": missing " + e.Fact
+		} else {
+			msg += ": " + e.Fact
+		}
 	}
 	if e.Err != nil {
 		msg += ": " + e.Err.Error()
@@ -96,38 +101,32 @@ func (e *BindPhaseError) Error() string {
 func (e *BindPhaseError) Unwrap() error { return e.Err }
 
 type bindPhaseNeeds struct {
-	pkg       bool
 	sourceDir bool
 	buildDir  bool
 	platform  bool
 	toolchain bool
 }
 
-func (p BindPhase) needs() bindPhaseNeeds {
-	switch p {
-	case BindPhaseConfigureDeps:
-		return bindPhaseNeeds{pkg: true}
-	case BindPhaseBuild:
-		return bindPhaseNeeds{pkg: true, sourceDir: true, platform: true}
-	case BindPhaseInstall:
-		return bindPhaseNeeds{pkg: true, sourceDir: true, buildDir: true, platform: true, toolchain: true}
-	case BindPhaseClean:
-		return bindPhaseNeeds{pkg: true, sourceDir: true, buildDir: true, platform: true}
-	}
-	return bindPhaseNeeds{}
+var phaseNeeds = map[BindPhase]bindPhaseNeeds{
+	BindPhaseConfigureDeps: {},
+	BindPhaseBuild:         {sourceDir: true, platform: true},
+	BindPhaseInstall:       {sourceDir: true, buildDir: true, platform: true, toolchain: true},
+	BindPhaseClean:         {sourceDir: true, buildDir: true, platform: true},
 }
 
 func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
-	needs := f.Phase.needs()
+	needs, known := phaseNeeds[f.Phase]
 	fail := func(fact string) (BindPhaseState, error) {
 		return BindPhaseState{}, &BindPhaseError{Phase: f.Phase, Package: f.Name, Fact: fact}
 	}
 	switch {
 	case f.Phase == 0:
 		return fail("Phase")
+	case !known:
+		return BindPhaseState{}, &BindPhaseError{Phase: f.Phase, Package: f.Name, Fact: "Phase", Err: fmt.Errorf("invalid phase %d", f.Phase)}
 	case f.Name == "":
 		return fail("Name")
-	case needs.pkg && f.Package == nil:
+	case f.Package == nil:
 		return fail("Package")
 	case needs.sourceDir && f.Dirs.SourceDir == "":
 		return fail("Dirs.SourceDir")
@@ -162,6 +161,13 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 		s.buildRuntime = &budget
 	}
 	return s, nil
+}
+
+func (f BindPhaseFacts) stateFor(phase BindPhase) (BindPhaseState, error) {
+	if f.Phase != phase {
+		return BindPhaseState{}, &BindPhaseError{Phase: phase, Package: f.Name, Fact: "Phase", Err: fmt.Errorf("got %s, want %s", f.Phase, phase)}
+	}
+	return BindNewPhaseState(f)
 }
 
 func bindPhaseFactsName(f BindPhaseFacts) BindPhaseFacts {

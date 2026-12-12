@@ -422,6 +422,32 @@ func Main(p *api.Package) {
 	return project
 }
 
+func TestBuildReportPartialMultiUnitKeepsPackageValues(t *testing.T) {
+	project := canonicalTempDir(t)
+	writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"roots":["//a","//b"]}`)
+	writeExtensionFile(t, filepath.Join(project, "configs/default.json"), `{"units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`)
+	for _, name := range []string{"a", "b"} {
+		writeExtensionFile(t, filepath.Join(project, name, "build.go"), fmt.Sprintf(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+ p.OnConfig(func(c *api.ConfigContext) { c.Option("label").SetDefault(%q) })
+ p.OnBuild(func(c *api.BuildContext) { c.Target("app").SetKind(api.TargetBinary).AddFiles("main.c") })
+}`, name))
+	}
+	writeExtensionFile(t, filepath.Join(project, "a/main.c"), "int main(void) {return 0;}\n")
+	writeExtensionFile(t, filepath.Join(project, "b/main.c"), "#error partial_build_test\n")
+	_, stderr, code := runBuildCommand(t, project, "build")
+	if code != 1 || !strings.Contains(stderr, "partial_build_test") {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	packages := loadBuildReport(t, project).Packages
+	for _, name := range []string{"a", "b"} {
+		if got := packages[name+"://"+name]["label"]; got != name {
+			t.Errorf("%s package label = %v, want %s", name, got, name)
+		}
+	}
+}
+
 func TestBuildReportPartialFailureKeepsCompletedTargets(t *testing.T) {
 	project := writeTwoTargetBuildReportProject(t,
 		"int main(void) { return 0; }\n",

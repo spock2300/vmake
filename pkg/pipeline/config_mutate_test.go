@@ -121,9 +121,9 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 	if _, _, err := ResolveSetPackageOption(ctx, localLeaf, "secret"); err != nil {
 		t.Fatalf("local internal option should be allowed inside local container, got %v", err)
 	}
-	wb := buildConfigWorkbench(ctx)
+	wb := ctx.Workspace().Workbench()
 	if wb == nil {
-		t.Fatal("buildConfigWorkbench returned nil")
+		t.Fatal("Workbench returned nil")
 	}
 	if _, exists := wb.Options[extLeaf]["mem_size"]; exists {
 		t.Fatal("external internal option must be hidden from TUI workbench")
@@ -209,7 +209,7 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	if _, _, err := ResolveSetPackageOption(ctx, extFacade, "fps"); err != nil {
 		t.Fatalf("ResolveSetPackageOption(exported) = %v", err)
 	}
-	wb := buildConfigWorkbench(ctx)
+	wb := ctx.Workspace().Workbench()
 	if _, ok := wb.Options[extHidden]; ok {
 		t.Fatal("non-exported package options must be hidden from TUI workbench")
 	}

@@ -102,7 +102,7 @@ func evalDisplayEffectiveConfig(ctx *RuntimeContext) *config.EffectiveConfig {
 		return evaluateForPackages(nil, nil)
 	}
 	if ctx.Resolver != nil && ctx.DepGraph != nil {
-		if ec, ok := evalPreviewEffectiveConfig(ctx, ctx.Config); ok {
+		if ec, ok := evalPreviewEffectiveConfig(*ctx); ok {
 			return ec
 		}
 	}
@@ -158,10 +158,10 @@ func collectNodeConfigureDeps(
 			Platform:            platform,
 			CompilerIndependent: isCompilerIndependent(ctx, name),
 		},
-		RecipeDir:           srcDir,
-		Values:              vals,
-		Options:             opts,
-		Lookup:              newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
+		RecipeDir: srcDir,
+		Values:    vals,
+		Options:   opts,
+		Lookup:    newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
 		OptionExists: func(depPkg, option string) (bool, error) {
 			targetPkg, targetOpts, err := resolveTarget(depPkg)
 			if err != nil {

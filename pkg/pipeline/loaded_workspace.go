@@ -90,14 +90,14 @@ func (ws *LoadedWorkspace) ConfigSession() *config.ConfigSession {
 	if ws == nil || ws.root == nil {
 		return nil
 	}
-	return config.NewSession(ws.Workbench().SessionInput())
+	return config.NewSession(buildConfigWorkbench(ws.root, false).SessionInput())
 }
 
 func (ws *LoadedWorkspace) Workbench() *config.Workbench {
 	if ws == nil || ws.root == nil {
 		return nil
 	}
-	return buildConfigWorkbench(ws.root)
+	return buildConfigWorkbench(ws.root, true)
 }
 
 func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, error) {

@@ -140,11 +140,10 @@ func (in *Inspection) Issues() []GraphIssue {
 	if in == nil || in.declarations == nil {
 		return nil
 	}
-	return append([]GraphIssue(nil), in.declarations.issues...)
+	return append([]GraphIssue(nil), in.declarations.facts.Issues...)
 }
 
-// AuditIssues reports the build-boundary audit the model ran when it froze the
-// declarations; it is what `deps check` adds on top of Issues().
+// AuditIssues reports the build-boundary audit if requested by deps check.
 func (in *Inspection) AuditIssues() []GraphIssue {
 	if in == nil || in.declarations == nil {
 		return nil
@@ -176,7 +175,7 @@ func (in *Inspection) Installs(name string) []api.InstallItem {
 
 // AttachGraph records the graph the command layer built, so the model can
 // report its facts, targets and diagnostics.
-func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err error) error {
+func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err error, auditBoundaries bool) error {
 	if in == nil {
 		return nil
 	}
@@ -184,7 +183,7 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 	if err != nil || graph == nil {
 		return nil
 	}
-	in.declarations = newDeclarationSet(ctx, graph, in)
+	in.declarations = newDeclarationSet(ctx, graph, in, auditBoundaries)
 	facts := in.declarations.facts
 	for _, issue := range facts.Issues {
 		if issue.Kind == build.IssueKindTargetDeclare && facts.Needed.Has(issue.Package) {

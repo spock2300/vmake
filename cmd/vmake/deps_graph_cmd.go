@@ -30,16 +30,16 @@ type depsGraphEnvelope struct {
 }
 
 type depsWhyEnvelope struct {
-	SchemaVersion int                   `json:"schemaVersion"`
-	Command       string                `json:"command"`
-	Query         string                `json:"query"`
-	Kind          string                `json:"kind"`
-	Exists        bool                  `json:"exists"`
-	Needed        bool                  `json:"needed"`
-	IsRoot        bool                  `json:"isRoot"`
-	Paths         [][]string            `json:"paths,omitempty"`
-	Steps         [][]pipeline.WhyStep  `json:"steps,omitempty"`
-	Reason        string                `json:"reason,omitempty"`
+	SchemaVersion int                      `json:"schemaVersion"`
+	Command       string                   `json:"command"`
+	Query         string                   `json:"query"`
+	Kind          string                   `json:"kind"`
+	Exists        bool                     `json:"exists"`
+	Needed        bool                     `json:"needed"`
+	IsRoot        bool                     `json:"isRoot"`
+	Paths         [][]string               `json:"paths,omitempty"`
+	Steps         [][]pipeline.WhyStep     `json:"steps,omitempty"`
+	Reason        string                   `json:"reason,omitempty"`
 	Issues        []pipeline.GraphIssue    `json:"issues,omitempty"`
 	Units         []pipeline.UnitWhyResult `json:"units,omitempty"`
 }
@@ -61,24 +61,18 @@ type depsCheckEnvelope struct {
 // is opened and returns the session with the function that restores them.
 // Callers restore before writing their output; project-root errors stay with
 // the caller, which owns their per-command reporting.
-func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, units []string, includeAll, includeTargets, includeGraph, jsonOut, locked, offline bool) (*inspectionSession, func(), error) {
+func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, req inspectionRequest, jsonOut, locked, offline bool) (*inspectionSession, func(), *pipeline.InspectionFailure) {
 	restoreStdout := quietpkg.SilenceStdout()
 	restoreStderr := func() {}
 	if jsonOut {
 		restoreStderr = quietpkg.SilenceStderr()
 	}
 	policy := lockPolicyFor(true, locked, offline)
-	quiet := jsonOut || (!app.verbose && !app.veryVerbose)
-	session, err := app.openInspection(inspectionRequest{
-		project:        projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true},
-		quiet:          quiet,
-		execQuiet:      quiet,
-		facts:          true,
-		units:          units,
-		includeAll:     includeAll,
-		includeTargets: includeTargets,
-		includeGraph:   includeGraph,
-	})
+	req.project = projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true}
+	req.quiet = jsonOut || (!app.verbose && !app.veryVerbose)
+	req.execQuiet = req.quiet
+	req.facts = true
+	session, err := app.openInspection(req)
 	if err != nil {
 		restoreStdout()
 		restoreStderr()
@@ -99,26 +93,16 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 		}
 		return err
 	}
-	session, restore, err := app.openDepsInspection(execution, root, overrides, units, includeAll, true, true, jsonOut, locked, offline)
-	if err != nil {
-		return depsOpenError(err)
+	session, restore, failure := app.openDepsInspection(execution, root, overrides, inspectionRequest{units: units, includeAll: includeAll, includeTargets: true}, jsonOut, locked, offline)
+	if failure != nil {
+		if failure.Kind == pipeline.FailureUsage {
+			return &usageError{err: failure}
+		}
+		return failure
 	}
 	defer session.Close()
 	restore()
 	return render(session.project)
-}
-
-// depsOpenError keeps the pre-existing per-command exit codes for the two
-// usage-shaped failures that reach a deps command: flag/override parse errors
-// and the single-unit --unit rejection.
-func depsOpenError(err error) error {
-	if inner := optionFailure(err); inner != nil {
-		return &usageError{err: inner}
-	}
-	if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
-		return &usageError{err: err}
-	}
-	return err
 }
 
 func (app *cliApp) newDepsGraphCmd() *cobra.Command {
@@ -352,12 +336,12 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				return errNotInProject
 			}
 
-			session, restore, err := app.openDepsInspection(cmd.Context(), root, overrides, nil, false, true, true, jsonOut, locked, offline)
-			if err != nil {
-				if wrapped := depsOpenError(err); wrapped != err {
-					return wrapped
+			session, restore, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, jsonOut, locked, offline)
+			if failure != nil {
+				if failure.Kind == pipeline.FailureUsage {
+					return &usageError{err: failure}
 				}
-				issue := pipeline.IssueFor(err)
+				issue := pipeline.IssueFor(failure)
 				return finishDepsCheck(cmd.OutOrStdout(), jsonOut, &pipeline.DepsCheckReport{
 					Issues: []pipeline.GraphIssue{issue},
 				})
@@ -374,7 +358,6 @@ Exits 0 when clean and 1 when any violation is detected.`,
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [pkg:]option=value)")
 	return cmd
 }
-
 
 func warnTargetDeclareIssues(w io.Writer, unit string, facts pipeline.GraphFacts) {
 	for _, iss := range facts.Issues {
@@ -561,7 +544,7 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 		return refs, cobra.ShellCompDirectiveNoFileComp
 	}
 	wantTargets := strings.Contains(toComplete, ":")
-	session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, nil, true, wantTargets, wantTargets, true, false, true)
+	session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, inspectionRequest{includeAll: true, includeTargets: wantTargets}, true, false, true)
 	if err != nil {
 		sort.Strings(refs)
 		return refs, cobra.ShellCompDirectiveNoFileComp

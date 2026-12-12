@@ -7,20 +7,29 @@ import "github.com/spock2300/vmake/pkg/api"
 // classification. A walk supplies only its own key and gate; the queue rules
 // live here so both intents skip and descend the same way.
 type depWalk struct {
+	depWalkPolicy
 	graph    *BuildGraph
-	isHost   func(pkg string) bool
-	seen     map[string]bool
-	key      func(name string, consumerKind api.TargetKind) string
-	skipHost bool
+	hostEdge func(from, to string) bool
+	seen     map[depVisitKey]bool
 }
 
-func (s *Scheduler) policyWalk(p depWalkPolicy, seen map[string]bool) *depWalk {
-	return &depWalk{graph: s.graph, isHost: s.isHostPkg, seen: seen, key: p.key, skipHost: p.skipHost}
+type depVisitKey struct {
+	name string
+	kind api.TargetKind
+}
+
+func (p depWalkPolicy) walk(graph *BuildGraph, hostEdge func(string, string) bool, root *BuildNode) *depWalk {
+	w := &depWalk{depWalkPolicy: p, graph: graph, hostEdge: hostEdge, seen: make(map[depVisitKey]bool)}
+	if root != nil {
+		w.seen[p.key(root.FullName, root.Target.Kind())] = true
+	}
+	return w
 }
 
 type depWalkStep struct {
 	Dep      *BuildNode
 	Grouping bool
+	Eligible bool
 	Skip     bool
 }
 
@@ -34,12 +43,13 @@ func (w *depWalk) step(name, consumerPkg string, consumerKind api.TargetKind) (d
 	if err != nil {
 		return depWalkStep{}, err
 	}
-	if w.skipHost && w.isHost != nil && !w.isHost(consumerPkg) && w.isHost(dep.PkgName) {
+	if w.skipHost && w.hostEdge(consumerPkg, dep.PkgName) {
 		return depWalkStep{Skip: true}, nil
 	}
 	return depWalkStep{
 		Dep:      dep,
 		Grouping: isGroupingVoidTarget(dep.Target) && len(dep.Deps) > 0,
+		Eligible: w.gate == nil || w.gate(consumerKind, dep.Target.Kind(), dep.Target),
 	}, nil
 }
 
@@ -47,7 +57,7 @@ func (w *depWalk) step(name, consumerPkg string, consumerKind api.TargetKind) (d
 // whether host edges are skipped, and the gate a dependency must pass.
 type depWalkPolicy struct {
 	name     string
-	key      func(name string, consumerKind api.TargetKind) string
+	key      func(name string, consumerKind api.TargetKind) depVisitKey
 	skipHost bool
 	gate     func(consumerKind, depKind api.TargetKind, dep *api.Target) bool
 }
@@ -58,8 +68,8 @@ var (
 	includeWalkPolicy  = depWalkPolicy{name: "include", key: nameKey, skipHost: false}
 )
 
-func nameKey(name string, _ api.TargetKind) string { return name }
+func nameKey(name string, _ api.TargetKind) depVisitKey { return depVisitKey{name: name} }
 
-func nameKindKey(name string, kind api.TargetKind) string {
-	return name + "\x00" + string(kind)
+func nameKindKey(name string, kind api.TargetKind) depVisitKey {
+	return depVisitKey{name: name, kind: kind}
 }

@@ -4,17 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/spock2300/vmake/pkg/api"
 )
 
-type cxxVisitKey struct {
-	name string
-	kind api.TargetKind
-}
-
 func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
-	walk := s.policyWalk(cxxLinkWalkPolicy, make(map[string]bool))
+	walk := cxxLinkWalkPolicy.walk(s.graph, s.isCrossTargetToHostEdge, nil)
 	return s.needsCXXLinkWalk(walk, node, node, sources)
 }
 
@@ -43,8 +36,7 @@ func (s *Scheduler) needsCXXLinkWalk(walk *depWalk, node, consumer *BuildNode, s
 			}
 			continue
 		}
-		kind := dep.Target.Kind()
-		if !cxxLinkSourceRule(consumerKind, kind, dep.Target) {
+		if !step.Eligible {
 			continue
 		}
 		info, err := s.pkgInfoOf(dep.PkgName)

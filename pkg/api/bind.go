@@ -293,28 +293,28 @@ func BindEvalRequires(pkg *Package, cfgVals map[string]any, options map[string]*
 }
 
 type BindConfigureDepsInput struct {
-	Facts        BindPhaseFacts
-	RecipeDir    string
-	Options      map[string]*Option
-	Values       map[string]any
-	Lookup       func(pkg, name string) (any, *Option, error)
-	OptionExists func(depPkg, option string) (bool, error)
+	Facts          BindPhaseFacts
+	RecipeDir      string
+	Options        map[string]*Option
+	Values         map[string]any
+	Lookup         func(pkg, name string) (any, *Option, error)
+	OptionExists   func(depPkg, option string) (bool, error)
 	OptionExplicit func(depPkg, option string) (bool, error)
 }
 
 func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, err error) {
-	if in.Facts.Package == nil || !in.Facts.Package.hostHasConfigureDepsFuncs() {
+	facts := bindPhaseFactsName(in.Facts)
+	state, err := facts.stateFor(BindPhaseConfigureDeps)
+	if err != nil {
+		return nil, err
+	}
+	if !facts.Package.hostHasConfigureDepsFuncs() {
 		return nil, nil
 	}
-	facts := bindPhaseFactsName(in.Facts)
 	name := facts.Name
 	recipeDir := in.RecipeDir
 	if recipeDir == "" {
 		recipeDir = facts.Package.RecipeDir()
-	}
-	state, err := BindNewPhaseState(facts)
-	if err != nil {
-		return nil, err
 	}
 	defer recoverScriptError(name, &err)
 
@@ -369,7 +369,7 @@ type BindBuildResult struct {
 
 func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	facts := bindPhaseFactsName(in.Facts)
-	state, err := BindNewPhaseState(facts)
+	state, err := facts.stateFor(BindPhaseBuild)
 	if err != nil {
 		return BindBuildResult{}, err
 	}
@@ -485,7 +485,7 @@ func bindLifecycleBase(acc *ConfigAccessor, env *runtimeEnv, in BindLifecycleInp
 
 func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 	facts := bindPhaseFactsName(in.Facts)
-	state, err := BindNewPhaseState(facts)
+	state, err := facts.stateFor(BindPhaseInstall)
 	if err != nil {
 		return BindInstallResult{}, err
 	}
@@ -509,12 +509,12 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 
 func BindEvalClean(in BindLifecycleInput) (err error) {
 	facts := bindPhaseFactsName(in.Facts)
-	if facts.Package == nil || !facts.Package.hostHasCleanFuncs() {
-		return nil
-	}
-	state, err := BindNewPhaseState(facts)
+	state, err := facts.stateFor(BindPhaseClean)
 	if err != nil {
 		return err
+	}
+	if !facts.Package.hostHasCleanFuncs() {
+		return nil
 	}
 	name := facts.Name
 	defer recoverScriptError(name, &err)

@@ -124,8 +124,8 @@ Failure (no `data`; one human-readable line is written to stderr):
 ```
 
 `diagnostics` is always an array, never `null`. Exit status is 0 for a model
-that could be produced (including models carrying warnings) and 1 when the
-model cannot be produced.
+that could be produced (including models carrying warnings), 1 for inspection
+failures, and 2 when `--unit` is used on a single-unit configuration.
 
 A package whose `OnBuild` callback fails while targets are being declared does
 not abort the model. That package's targets are omitted, the command exits 0,
@@ -343,6 +343,7 @@ follow Go's `encoding/json` ordering. Consecutive runs are byte-identical.
 | Model produced with warnings | `status: "ok"` envelope with warning diagnostics | 0 | one `Warning: ...` line per warning |
 | `Require`/`Configure`/inspection failure | `status: "error"`, no `data` | 1 | one `Error: ...` line |
 | Invalid `--set` | `status: "error"`, `code: VMAKE_E_OPTION` | 1 | one `Error: ...` line |
+| `--unit` on a single-unit configuration | `status: "error"`, `code: VMAKE_E_OPTION` | 2 | one `Error: ...` line |
 
 Warnings cover target-declaration failures (`VMAKE_W_TARGET_DECLARE`) and
 missing source trees (`VMAKE_W_SOURCE_MISSING`). Buildscript stdout is always discarded, including on

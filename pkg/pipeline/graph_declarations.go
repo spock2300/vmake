@@ -12,20 +12,18 @@ import (
 type declarationSet struct {
 	facts      GraphFacts
 	targets    map[string]map[string]*api.Target
-	issues     []GraphIssue
 	audit      []GraphIssue
 	inspection *Inspection
 }
 
-func newDeclarationSet(ctx *RuntimeContext, graph *UnifiedGraph, in *Inspection) *declarationSet {
+func newDeclarationSet(ctx *RuntimeContext, graph *UnifiedGraph, in *Inspection, audit bool) *declarationSet {
 	facts := graph.Facts()
 	d := &declarationSet{
 		facts:      facts,
 		targets:    maps.Clone(graph.declaredTargets),
-		issues:     append([]GraphIssue(nil), facts.Issues...),
 		inspection: in,
 	}
-	if len(facts.Issues) == 0 && len(graph.declaredTargets) > 0 && graph.buildGraph != nil {
+	if audit && len(facts.Issues) == 0 && len(graph.declaredTargets) > 0 && graph.buildGraph != nil {
 		rootDir := ctx.WorkDir
 		if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
 			rootDir = ctx.Paths.ProjectDir
@@ -50,7 +48,8 @@ func (d *declarationSet) snapshot() GraphFacts {
 	facts.Targets = append([]string(nil), facts.Targets...)
 	facts.PackageEdges = append([]PackageEdge(nil), facts.PackageEdges...)
 	facts.TargetEdges = append([]TargetEdge(nil), facts.TargetEdges...)
-	facts.Issues = append([]GraphIssue(nil), d.issues...)
+	facts.Issues = append([]GraphIssue(nil), facts.Issues...)
+	facts.Needed = facts.Needed.Clone()
 	facts.PackageDeps = make(map[string][]string, len(d.facts.PackageDeps))
 	for k, v := range d.facts.PackageDeps {
 		facts.PackageDeps[k] = append([]string(nil), v...)
@@ -67,7 +66,7 @@ func auditBoundaries(ctx *RuntimeContext, in *Inspection, graph *UnifiedGraph, r
 }
 
 func (d *declarationSet) addIssue(issue GraphIssue) {
-	d.issues = append(d.issues, issue)
+	d.facts.Issues = append(d.facts.Issues, issue)
 }
 
 func (d *declarationSet) declaredTarget(pkgName, targetName string) *api.Target {

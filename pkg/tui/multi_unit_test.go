@@ -93,6 +93,22 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	return m, leaf
 }
 
+func TestRepeatedRevertKeyDoesNotRepeatPreview(t *testing.T) {
+	calls := 0
+	m := NewModel(Input{Workbench: &config.Workbench{
+		GlobalOptions: map[string]*api.Option{"flag": mkOpt("flag", api.OptionBool, false)},
+		Scopes:        []config.WorkbenchScope{{GlobalValues: map[string]any{"flag": true}, Preview: func(*config.ConfigFile) (config.Preview, bool) { calls++; return config.Preview{}, true }}},
+	}})
+	m.selectedPkg, m.focusArea = GlobalPkgName, 1
+	m.buildOptionItems()
+	for range 2 {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'R'}})
+	}
+	if calls != 1 || m.ed().Get("", "flag") != false {
+		t.Fatalf("2 revert keys: preview calls=%d, flag=%v", calls, m.ed().Get("", "flag"))
+	}
+}
+
 func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	m, _ := buildMultiUnitTestModel(t)
 

@@ -143,6 +143,48 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 	}
 }
 
+func TestExportRespectsHostGlobalIsolation(t *testing.T) {
+	defs := api.NewConfigContext("//tool")
+	defs.Option("board").SetType(api.OptionString)
+	ec, err := NewConfigEngine().Eval(EvalInput{Packages: map[string]PackageSchema{"//tool": {Name: "//tool", Host: true, Options: defs.GetOptions()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := ec.Export("//tool", map[string]any{"board": "evb"})["board"]; ok {
+		t.Fatalf("host inherited board: %v", v)
+	}
+}
+
+func TestPlatformFactsDoNotBecomeDeclaredOptionValues(t *testing.T) {
+	defs := api.NewConfigContext("//app")
+	defs.Option("target_os").SetType(api.OptionString)
+	defs.Option("target_triple").SetType(api.OptionString)
+	ec, err := NewConfigEngine().Eval(EvalInput{
+		Config: &ConfigFile{Global: &GlobalConfig{Options: map[string]any{"target_os": "linux"}}, Entries: map[string]*EntryConfig{
+			"//app": {Options: map[string]any{"target_os": ""}},
+		}},
+		Packages:        map[string]PackageSchema{"//app": {Name: "//app", Local: true, Options: defs.GetOptions()}},
+		Order:           []string{"//app"},
+		LookupToolchain: func(string) ToolchainInfo { return ToolchainInfo{Available: true, TargetTriple: "arm-none-eabi"} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	display := ec.Export("//app", map[string]any{"target_os": "linux"})
+	if got := display["target_os"]; got != "" {
+		t.Errorf("display target_os = %#v, want explicit empty string", got)
+	}
+	if _, ok := display["target_triple"]; ok {
+		t.Errorf("synthesized target_triple in display: %v", display)
+	}
+	if got := ec.BuildKeyOptions(nil)["//app"]["target_os"]; got != "" {
+		t.Errorf("build key target_os = %#v, want explicit empty string", got)
+	}
+	if got := ec.Value(Ref{Pkg: "//app", Option: "target_os"}).Value; got != "linux" {
+		t.Errorf("runtime target_os = %#v, want linux", got)
+	}
+}
+
 func TestConfigEngineSinglePassTopologicalFilterAndConfigureDeps(t *testing.T) {
 	fwCfg := api.NewConfigContext("//firmware")
 	fwCfg.Option("enable_radio").SetDefault(false)

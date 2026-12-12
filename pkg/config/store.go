@@ -613,6 +613,7 @@ func (c *ConfigFile) SetOption(pkg, name string, val any) {
 			if c.Global.Options == nil {
 				c.Global.Options = make(map[string]any)
 			}
+			delete(c.Global.ClearedFields, "options")
 			c.Global.Options[name] = val
 		}
 		return
@@ -621,6 +622,7 @@ func (c *ConfigFile) SetOption(pkg, name string, val any) {
 		delete(c.ClearedFields, "entries")
 	}
 	entry := GetEntry(c, pkg)
+	delete(entry.ClearedFields, "options")
 	entry.Options[name] = val
 	SetEntry(c, pkg, entry)
 }

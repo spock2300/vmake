@@ -16,15 +16,15 @@ import (
 // preamble should be. Project fields live in projectOptions so the request can
 // express everything openProject accepts.
 type inspectionRequest struct {
-	project        projectOptions
-	quiet          bool
-	execQuiet      bool
-	facts          bool
-	units          []string
-	includeAll     bool
-	includeTargets bool
-	includeGraph   bool
-	configOnly     bool
+	project         projectOptions
+	quiet           bool
+	execQuiet       bool
+	facts           bool
+	units           []string
+	includeAll      bool
+	includeTargets  bool
+	auditBoundaries bool
+	configOnly      bool
 }
 
 type inspectionSession struct {
@@ -33,14 +33,29 @@ type inspectionSession struct {
 	restore func()
 }
 
-type inspectionStageError struct {
-	err error
+const (
+	stageOverride = "override"
+	stageOpen     = "open"
+	stageInspect  = "inspect"
+)
+
+func openFailure(stage string, err error) *pipeline.InspectionFailure {
+	var local *optionOverrideError
+	var override *pipeline.OverrideError
+	switch {
+	case errors.As(err, &local):
+		stage, err = stageOverride, local.err
+	case errors.As(err, &override):
+		stage, err = stageOverride, override.Err
+	}
+	kind := pipeline.Classify(err)
+	if stage == stageOverride {
+		kind = pipeline.FailureUsage
+	}
+	return &pipeline.InspectionFailure{Kind: kind, Stage: stage, Cause: err}
 }
 
-func (e *inspectionStageError) Error() string { return e.err.Error() }
-func (e *inspectionStageError) Unwrap() error { return e.err }
-
-func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, error) {
+func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *pipeline.InspectionFailure) {
 	restore := quietpkg.ProbeScope(req.quiet, req.execQuiet)
 	overrides := req.project.overrides
 	if overrides == nil {
@@ -48,14 +63,14 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, er
 		overrides, err = parseInspectOverrides(app.currentCommandSession().setFlags)
 		if err != nil {
 			restore()
-			return nil, &optionOverrideError{err: err}
+			return nil, openFailure(stageOverride, err)
 		}
 		req.project.overrides = overrides
 	}
 	ctx, err := app.openProject(req.project)
 	if err != nil {
 		restore()
-		return nil, err
+		return nil, openFailure(stageOpen, err)
 	}
 	root := ""
 	if ctx.Paths != nil {
@@ -73,20 +88,13 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, er
 			TestReport:  buildreport.TestReportPath(root),
 			Overrides:   inspectOverrideValues(overrides),
 		},
-		IncludeTargets: req.includeTargets,
+		IncludeTargets:  req.includeTargets,
+		AuditBoundaries: req.auditBoundaries,
 	})
 	if err != nil {
 		closeProject(ctx)
 		restore()
-		var ovErr *pipeline.OverrideError
-		if errors.As(err, &ovErr) {
-			return nil, &optionOverrideError{err: ovErr.Err}
-		}
-		return nil, &inspectionStageError{err: &pipeline.InspectionFailure{
-			Kind:  pipeline.Classify(err),
-			Stage: "open",
-			Cause: err,
-		}}
+		return nil, openFailure(stageInspect, err)
 	}
 	return &inspectionSession{ctx: ctx, project: proj, restore: restore}, nil
 }

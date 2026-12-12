@@ -91,7 +91,7 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 			if ws != nil {
 				failedCtx = ws.RootContext()
 			}
-			return nil, &projectResolveError{ctx: failedCtx, err: resolveErr.Err}
+			return nil, &projectResolveError{ctx: failedCtx, err: resolveErr}
 		}
 		return nil, err
 	}

@@ -2,6 +2,20 @@ package pipeline
 
 import "testing"
 
+func TestResolveNeededInvalidatesSettledValues(t *testing.T) {
+	ctx := benchRuntimeContext(t)
+	ctx.activeNeeded = NeededSet{"//util": true}
+	ctx.markConfigSettled()
+	before := ctx.Values()
+	needed, err := resolveNeeded(ctx, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := ctx.Values(); before == after || !after.ActivePackages()["//app"] || !needed["//app"] {
+		t.Fatalf("Values() after resolveNeeded does not reflect the new package set: %v", after.ActivePackages())
+	}
+}
+
 func TestValuesAreCachedOnlyAfterTheTopologySettles(t *testing.T) {
 	ctx := benchRuntimeContext(t)
 	eager := ctx.Values()

@@ -251,7 +251,8 @@ vmake inspect --set //dep:dep_mode=slow    # choice validated
 ## Exit status and determinism
 
 Exit 0 means a model was produced (including models with warning diagnostics);
-exit 1 means it was not. Output is deterministic for the same project,
+an inspection failure (including an invalid `--set`) exits 1. Passing `--unit`
+to a single-unit configuration is a usage error and exits 2. Output is deterministic for the same project,
 configuration, overrides, and source trees: consecutive runs are byte-identical,
 `globalDefines` is sorted, and `cFlags`/`cxxFlags`/`ldFlags` keep the
 buildscript's declaration order while `globalCFlags`/`globalCxxFlags`/

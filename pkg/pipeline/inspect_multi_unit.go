@@ -20,10 +20,11 @@ type UnitInspection struct {
 }
 
 type ProjectInspectOptions struct {
-	Units          []string
-	Overrides      []EphemeralOverride
-	Inspect        InspectOptions
-	IncludeTargets bool
+	Units           []string
+	Overrides       []EphemeralOverride
+	Inspect         InspectOptions
+	IncludeTargets  bool
+	AuditBoundaries bool
 }
 
 type ProjectInspection struct {
@@ -253,7 +254,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if errors.Is(gErr, errInspectHostBinding) {
 			return nil, gErr
 		}
-		if attachErr := insp.AttachGraph(ctx, g, gErr); attachErr != nil {
+		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
 		ui := &UnitInspection{
@@ -394,7 +395,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			graphOpts.predeclared = decl.units[uName]
 		}
 		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
-		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr); attachErr != nil {
+		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
 		deps := append([]string(nil), unitDeps[uName]...)

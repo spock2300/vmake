@@ -1145,6 +1145,7 @@ func (c *ConfigFile) SetUnitOption(unitName, pkg, name string, val any) {
 		if u.Global.Options == nil {
 			u.Global.Options = make(map[string]any)
 		}
+		delete(u.Global.ClearedFields, "options")
 		u.Global.Options[name] = val
 		return
 	}
@@ -1162,6 +1163,7 @@ func (c *ConfigFile) SetUnitOption(unitName, pkg, name string, val any) {
 	if entry.Options == nil {
 		entry.Options = make(map[string]any)
 	}
+	delete(entry.ClearedFields, "options")
 	entry.Options[name] = val
 }
 

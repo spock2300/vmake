@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -127,20 +128,17 @@ type ScopeSession struct {
 	inheritedCfg   *ConfigFile
 	inheritedProv  tierSourceMap
 
-	origLeaf       *ConfigFile
-	draftLeaf      *ConfigFile
-	origEC         *EffectiveConfig
-	curEC          *EffectiveConfig
-	derived        map[string]map[string]any
-	derivedOwners  map[string]map[string]string
-	origDerived    map[string]map[string]any
-	origDerivedOwn map[string]map[string]string
-	origActiveChip ActiveChipState
-	activeChip     ActiveChipState
-	clearPolicy    ClearPolicy
-	evalFn         EvalFunc
-	lastEvalKey    string
-	currentTC      string
+	origLeaf         *ConfigFile
+	draftLeaf        *ConfigFile
+	origEC           *EffectiveConfig
+	curEC            *EffectiveConfig
+	derived          map[string]map[string]any
+	derivedOwners    map[string]map[string]string
+	activeChip       ActiveChipState
+	clearPolicy      ClearPolicy
+	lastPreviewInput *ConfigFile
+	lastEvalKey      string
+	currentTC        string
 
 	initialPresets     map[string]string
 	initialKConfigText map[string]string
@@ -189,11 +187,17 @@ func (wb *Workbench) SessionInput() SessionInput {
 		ChipProfiles:    wb.ChipProfiles,
 		KConfigs:        wb.KConfigs,
 		DisplayDefaults: wb.DisplayDefaults,
+		Eval:            wb.Eval,
 		Scopes:          scopes,
 	}
 }
 
 func NewSession(in SessionInput) *ConfigSession {
+	if in.Eval == nil {
+		in.Eval = func(leaf *ConfigFile, scope ScopeInput) (*EffectiveConfig, error) {
+			return scope.Evaluate(leaf, EvalInput{})
+		}
+	}
 	opts := in.Options
 	if opts == nil {
 		opts = make(map[string]map[string]*api.Option)
@@ -317,12 +321,8 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		draftLeaf:          leaf,
 		derived:            cloneNestedAny(in.DerivedOptions),
 		derivedOwners:      cloneNestedString(in.DerivedOwners),
-		origDerived:        cloneNestedAny(in.DerivedOptions),
-		origDerivedOwn:     cloneNestedString(in.DerivedOwners),
-		origActiveChip:     in.InitialPreview.ActiveChip,
 		activeChip:         in.InitialPreview.ActiveChip,
 		clearPolicy:        clearPolicy,
-		evalFn:             s.evalFn,
 		currentTC:          in.CurrentToolchain,
 		initialPresets:     initPresets,
 		initialKConfigText: initKCText,
@@ -330,8 +330,8 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		PresetValues:       make(map[string]string),
 		KConfigText:        make(map[string]string),
 	}
-	u.origEC = u.evalConfig(u.origLeaf, u.origDerived, u.origDerivedOwn, u.origActiveChip)
-	u.curEC = u.evalConfig(u.draftLeaf, u.derived, u.derivedOwners, u.activeChip)
+	u.reeval()
+	u.origEC = u.curEC
 	return u
 }
 
@@ -401,7 +401,7 @@ func buildSparseConfig(
 
 func (s *ConfigSession) MultiUnit() bool                  { return s != nil && s.multiUnit }
 func (s *ConfigSession) Resolved() *ResolvedProjectConfig { return s.resolved }
-func (s *ConfigSession) Scopes() []*ScopeSession           { return s.scopes }
+func (s *ConfigSession) Scopes() []*ScopeSession          { return s.scopes }
 func (s *ConfigSession) ActiveIndex() int                 { return s.activeIdx }
 func (s *ConfigSession) Description() string              { return s.desc }
 func (s *ConfigSession) OrigDescription() string          { return s.origDesc }
@@ -694,80 +694,48 @@ func (u *ScopeSession) inheritedValue(cfgPkg, name string) (any, bool, Provenanc
 	return val, true, ProvenanceExtends
 }
 
-func (u *ScopeSession) tiersFor(leafCfg *ConfigFile) []ConfigTier {
-	tiers := make([]ConfigTier, 0, len(u.inheritedTiers)+1)
-	tiers = append(tiers, u.inheritedTiers...)
+func leafTiers(inherited []ConfigTier, leafCfg *ConfigFile) []ConfigTier {
+	tiers := make([]ConfigTier, 0, len(inherited)+1)
+	tiers = append(tiers, inherited...)
 	if leafCfg != nil {
 		tiers = append(tiers, ConfigTier{Source: ProvenanceUnit, Config: leafCfg})
 	}
 	return tiers
 }
 
-func (u *ScopeSession) evalConfig(
-	leafCfg *ConfigFile,
-	derived map[string]map[string]any,
-	derivedOwners map[string]map[string]string,
-	chipState ActiveChipState,
-) *EffectiveConfig {
-	if u.evalFn != nil {
-		ec, err := u.evalFn(leafCfg, ScopeInput{
-			Name:             u.name,
-			Leaf:             leafCfg,
-			Inherited:        u.inheritedTiers,
-			Derived:          derived,
-			DerivedOwners:    derivedOwners,
-			ActiveChip:       chipState,
-			Options:          u.Options,
-			GlobalOptions:    u.GlobalOptions,
-			ChipProfiles:     u.ChipProfiles,
-			DisplayDefaults:  u.DisplayDefaults,
-			CurrentToolchain: u.currentTC,
-		})
-		if ec == nil {
-			ec = &EffectiveConfig{}
-		}
-		ec.RecordEvalError(err)
-		return ec
-	}
-	pkgs := make(map[string]PackageSchema, len(u.Options))
-	for pkgName, opts := range u.Options {
-		pkgs[pkgName] = PackageSchema{
-			Name:    pkgName,
-			Options: opts,
+func (s ScopeInput) Evaluate(leaf *ConfigFile, in EvalInput) (*EffectiveConfig, error) {
+	in.Tiers = leafTiers(s.Inherited, leaf)
+	in.GlobalOptions, in.ChipProfiles = s.GlobalOptions, s.ChipProfiles
+	in.DerivedOptions, in.DerivedOwners = s.Derived, s.DerivedOwners
+	if in.Packages == nil {
+		in.Packages = make(map[string]PackageSchema, len(s.Options))
+		for name, opts := range s.Options {
+			in.Packages[name] = PackageSchema{Name: name, Options: opts}
 		}
 	}
-	tiers := u.tiersFor(leafCfg)
-	folded, _ := foldEvalTiers(tiers, nil)
-
-	defaultTC := ""
-	var activeChip *ActiveChipState
-	if chipState.Known {
-		cs := chipState
-		activeChip = &cs
-		if chipState.Conflict == "" {
-			defaultTC = "host"
+	if s.ActiveChip.Known {
+		in.ActiveChip = &s.ActiveChip
+		if s.ActiveChip.Conflict == "" && in.DefaultToolchain == "" {
+			in.DefaultToolchain = "host"
 		}
 	} else {
-		chipName := u.chipForConfig(folded)
-		profile := u.ChipProfiles[chipName]
-		if profile.PreferredToolchain == "" && u.currentTC != "" {
-			defaultTC = u.currentTC
+		folded, _ := foldEvalTiers(in.Tiers, nil)
+		profile := s.ChipProfiles[s.chipForConfig(folded)]
+		if profile.PreferredToolchain == "" && s.CurrentToolchain != "" {
+			in.DefaultToolchain = s.CurrentToolchain
 		}
-		if defaultTC == "" {
-			if opt := u.GlobalOptions[api.ToolchainOptionName]; opt != nil {
-				if def, ok := opt.Default().(string); ok {
-					defaultTC = def
-				}
+		if in.DefaultToolchain == "" {
+			if opt := s.GlobalOptions[api.ToolchainOptionName]; opt != nil {
+				in.DefaultToolchain, _ = opt.Default().(string)
 			}
 		}
 	}
-	var lookupTC func(string) ToolchainInfo
-	if u.DisplayDefaults != nil {
-		lookupTC = func(tcName string) ToolchainInfo {
+	if in.LookupToolchain == nil && s.DisplayDefaults != nil {
+		in.LookupToolchain = func(tcName string) ToolchainInfo {
 			if tcName == "" {
 				tcName = "host"
 			}
-			m := u.DisplayDefaults(tcName)
+			m := s.DisplayDefaults(tcName)
 			if m == nil {
 				return ToolchainInfo{Available: true}
 			}
@@ -780,18 +748,7 @@ func (u *ScopeSession) evalConfig(
 			}
 		}
 	}
-	ec, _ := NewConfigEngine().Eval(EvalInput{
-		Tiers:            tiers,
-		Packages:         pkgs,
-		GlobalOptions:    u.GlobalOptions,
-		DefaultToolchain: defaultTC,
-		LookupToolchain:  lookupTC,
-		ChipProfiles:     u.ChipProfiles,
-		ActiveChip:       activeChip,
-		DerivedOptions:   derived,
-		DerivedOwners:    derivedOwners,
-	})
-	return ec
+	return NewConfigEngine().Eval(in)
 }
 
 func (u *ScopeSession) reeval() {
@@ -800,7 +757,17 @@ func (u *ScopeSession) reeval() {
 		return
 	}
 	u.lastEvalKey = key
-	u.curEC = u.evalConfig(u.draftLeaf, u.derived, u.derivedOwners, u.activeChip)
+	ec, err := u.parent.evalFn(u.draftLeaf, ScopeInput{
+		Name: u.name, Leaf: u.draftLeaf, Inherited: u.inheritedTiers,
+		Derived: u.derived, DerivedOwners: u.derivedOwners, ActiveChip: u.activeChip,
+		Options: u.Options, GlobalOptions: u.GlobalOptions, ChipProfiles: u.ChipProfiles,
+		DisplayDefaults: u.DisplayDefaults, CurrentToolchain: u.currentTC,
+	})
+	if ec == nil {
+		ec = &EffectiveConfig{}
+	}
+	ec.RecordEvalError(err)
+	u.curEC = ec
 }
 
 // evalDigest identifies the inputs of one evaluation, so a mutation that leaves
@@ -817,7 +784,7 @@ func (u *ScopeSession) evalDigest() string {
 	return string(h.Sum(nil))
 }
 
-func (u *ScopeSession) chipForConfig(cfg *ConfigFile) string {
+func (u ScopeInput) chipForConfig(cfg *ConfigFile) string {
 	if cfg != nil && cfg.Global != nil {
 		if v, ok := cfg.Global.Options[api.ChipOptionName].(string); ok && v != "" {
 			return v
@@ -831,7 +798,7 @@ func (u *ScopeSession) chipForConfig(cfg *ConfigFile) string {
 	return ""
 }
 
-func (u *ScopeSession) Baseline() *EffectiveConfig  { return u.origEC }
+func (u *ScopeSession) Baseline() *EffectiveConfig { return u.origEC }
 
 func (u *ScopeSession) Value(ref Ref) ResolvedOption {
 	if u == nil {
@@ -1488,7 +1455,7 @@ func (u *ScopeSession) SparseGlobalValues() map[string]any {
 }
 
 func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
-	merged, _ := foldEvalTiers(u.tiersFor(u.draftLeaf), nil)
+	merged, _ := foldEvalTiers(leafTiers(u.inheritedTiers, u.draftLeaf), nil)
 	if u.parent != nil {
 		merged.Description = u.parent.desc
 	}
@@ -1514,6 +1481,7 @@ func (u *ScopeSession) ApplyDerivedOptions(derived map[string]map[string]any) {
 }
 
 func (u *ScopeSession) setDerivedState(derived map[string]map[string]any, owners map[string]map[string]string, replaceOwners bool) {
+	u.lastPreviewInput = nil
 	u.derived = cloneNestedAny(derived)
 	if owners != nil {
 		u.derivedOwners = cloneNestedString(owners)
@@ -1544,11 +1512,16 @@ func (u *ScopeSession) RefreshPreview() (Preview, bool) {
 	if u == nil || u.previewFn == nil {
 		return Preview{}, false
 	}
-	prev, ok := u.previewFn(u.MergedDraftConfig())
+	draft := u.MergedDraftConfig()
+	if reflect.DeepEqual(u.lastPreviewInput, draft) {
+		return u.preview, true
+	}
+	prev, ok := u.previewFn(draft)
 	if !ok {
 		return Preview{}, false
 	}
 	u.ApplyPreview(prev)
+	u.lastPreviewInput = draft
 	return prev, true
 }
 

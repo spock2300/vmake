@@ -434,7 +434,7 @@ func TestBuildConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T)
 		t.Fatalf("Configure: %v", err)
 	}
 
-	wb := buildConfigWorkbench(ctx)
+	wb := ctx.Workspace().Workbench()
 	if wb == nil {
 		t.Fatal("buildConfigWorkbench returned nil")
 	}

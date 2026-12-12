@@ -8,7 +8,7 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func evalPreviewEffectiveConfig(base *RuntimeContext, draft *config.ConfigFile) (_ *config.EffectiveConfig, ok bool) {
+func evalPreviewEffectiveConfig(work RuntimeContext) (_ *config.EffectiveConfig, ok bool) {
 	var recErr error
 	defer func() {
 		if recErr != nil {
@@ -20,17 +20,9 @@ func evalPreviewEffectiveConfig(base *RuntimeContext, draft *config.ConfigFile) 
 	restoreScope := quiet.ProbeScope(true, true)
 	defer restoreScope()
 
-	work := *base
-	work.activeDeps = nil
-	work.activeOrder = nil
-	work.depsFiltered = false
-	if draft != nil {
-		work.Config = draft.Clone()
-	} else if base.Config != nil {
-		work.Config = base.Config.Clone()
-	} else {
-		work.Config = &config.ConfigFile{}
-	}
+	work.activeDeps, work.activeOrder, work.activeNeeded = nil, nil, nil
+	work.configSettled, work.settledConfig, work.depsFiltered = false, nil, false
+	work.Config = work.Config.Clone()
 
 	rootOverrides := configRootOverrides(&work)
 	ec, _, _, err := evalTopologicalConfigPure(&work, rootOverrides, false)
@@ -40,35 +32,17 @@ func evalPreviewEffectiveConfig(base *RuntimeContext, draft *config.ConfigFile) 
 	return ec, true
 }
 
-func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (_ config.Preview, ok bool) {
-	var recErr error
-	defer func() {
-		if recErr != nil {
-			ok = false
-		}
-	}()
-	defer scriptcall.Recover(&recErr)
-
-	restoreScope := quiet.ProbeScope(true, true)
-	defer restoreScope()
-
+func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Preview, bool) {
 	work := *base
-	work.activeDeps = nil
-	work.activeOrder = nil
-	work.depsFiltered = false
 	if draft != nil {
-		work.Config = draft.Clone()
-	} else if base.Config != nil {
-		work.Config = base.Config.Clone()
-	} else {
-		work.Config = &config.ConfigFile{}
+		work.Config = draft
 	}
-
 	rootOverrides := configRootOverrides(&work)
-	ec, activeDeps, _, err := evalTopologicalConfigPure(&work, rootOverrides, false)
-	if err != nil {
+	ec, ok := evalPreviewEffectiveConfig(work)
+	if !ok {
 		return config.Preview{}, false
 	}
+	activeDeps := ec.ActiveDeps()
 	needed, err := computeNeededForDeps(work.DepGraph, activeDeps, rootOverrides)
 	if err != nil {
 		return config.Preview{}, false

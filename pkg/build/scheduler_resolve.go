@@ -52,18 +52,27 @@ func appendUnique(dst *[]string, seen map[string]bool, value string) {
 
 func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, error) {
 	result := &depResolveResult{}
-	visitedPublic := map[string]bool{node.FullName: true}
-	visitedLink := map[string]bool{node.FullName: true}
 	seenArtifacts := make(map[string]bool)
 	seenVoidLdFlags := make(map[string]bool)
 	var transQueue []string
 
-	collectPublicAttrs := func(depNode *BuildNode, depPkg *PkgInfo) {
+	collectPublicAttrs := func(depNode *BuildNode, depPkg *PkgInfo) (ArtifactPlacement, error) {
+		transQueue = append(transQueue, depNode.Deps...)
+		if depPkg == nil {
+			return ArtifactPlacement{}, nil
+		}
+		if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
+			return ArtifactPlacement{}, err
+		}
+		placement, err := s.placementFor(depNode, depPkg)
+		if err != nil {
+			return ArtifactPlacement{}, err
+		}
 		if len(depNode.Target.PublicIncludes()) > 0 {
 			for _, pubInc := range depNode.Target.PublicIncludes() {
 				result.includes = append(result.includes, depPkg.ResolvePath(pubInc))
 			}
-		} else if placement, err := PlacementFor(depNode.Target, depPkg, s.targetOS(depNode.PkgName)); err == nil && placement.StagedIncludeDir() != "" {
+		} else if placement.StagedIncludeDir() != "" {
 			result.includes = append(result.includes, placement.StagedIncludeDir())
 		}
 		result.defines = append(result.defines, depNode.Target.PublicDefines()...)
@@ -71,9 +80,10 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		result.cxxflags = append(result.cxxflags, depNode.Target.PublicCxxFlags()...)
 		result.ldflags = append(result.ldflags, depNode.Target.PublicLdFlags()...)
 		result.links = append(result.links, depNode.Target.PublicLinks()...)
+		return placement, nil
 	}
 
-	walk := s.policyWalk(artifactWalkPolicy, visitedLink)
+	walk := artifactWalkPolicy.walk(s.graph, s.isCrossTargetToHostEdge, node)
 	var collectLinkDep func(depName string) error
 	collectLinkDep = func(depName string) error {
 		step, err := walk.step(depName, node.PkgName, node.Target.Kind())
@@ -85,19 +95,14 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		}
 		depNode := step.Dep
 
-		if !visitedPublic[depName] {
-			visitedPublic[depName] = true
-			transQueue = append(transQueue, depNode.Deps...)
-			if depPkg := s.pkgInfo(depNode.PkgName); depPkg != nil {
-				if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
-					return err
-				}
-				collectPublicAttrs(depNode, depPkg)
-			}
+		depPkg := s.pkgInfo(depNode.PkgName)
+		depPlacement, err := collectPublicAttrs(depNode, depPkg)
+		if err != nil {
+			return err
 		}
 
 		if step.Grouping {
-			if !depNode.Target.IsLinkable() {
+			if !step.Eligible {
 				return nil
 			}
 			for _, child := range depNode.Deps {
@@ -108,7 +113,6 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			return nil
 		}
 
-		depPkg := s.pkgInfo(depNode.PkgName)
 		if depPkg == nil {
 			return nil
 		}
@@ -127,10 +131,6 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 				appendUnique(&result.artifacts, seenArtifacts, artifact)
 			}
 		} else if depNode.Target.Kind() != api.TargetVoid {
-			depPlacement, err := PlacementFor(depNode.Target, depPkg, s.targetOS(depNode.PkgName))
-			if err != nil {
-				return err
-			}
 			depOutput := depPlacement.OutputPath
 			if depPkg.InstallDir != "" && depPkg.BuildDir == "" {
 				depOutput = depPlacement.StagedLibPath()
@@ -143,7 +143,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			if !fs.FileExists(depOutput) {
 				return fmt.Errorf("dependency artifact missing: %s (was the dependency target %s built?)", depOutput, depName)
 			}
-			if depNode.Target.IsLinkable() {
+			if step.Eligible {
 				appendUnique(&result.artifacts, seenArtifacts, depOutput)
 
 				for _, lib := range depNode.Target.ProvidedLibs() {
@@ -170,26 +170,16 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 
 	for i := 0; i < len(transQueue); i++ {
 		transName := transQueue[i]
-		if visitedPublic[transName] {
-			continue
-		}
-		visitedPublic[transName] = true
-		transNode, err := s.graph.GetNode(transName)
+		step, err := walk.step(transName, node.PkgName, node.Target.Kind())
 		if err != nil {
 			return nil, fmt.Errorf("dependency not found: %s", transName)
 		}
-		if s.isCrossTargetToHostEdge(node.PkgName, transNode.PkgName) {
+		if step.Skip {
 			continue
 		}
-		transQueue = append(transQueue, transNode.Deps...)
-		transPkg := s.pkgInfo(transNode.PkgName)
-		if transPkg == nil {
-			continue
-		}
-		if err := s.ensurePackageGenerated(transNode.PkgName); err != nil {
+		if _, err := collectPublicAttrs(step.Dep, s.pkgInfo(step.Dep.PkgName)); err != nil {
 			return nil, err
 		}
-		collectPublicAttrs(transNode, transPkg)
 	}
 
 	return result, nil
@@ -264,7 +254,7 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 		return nil, err
 	}
 
-	placement, err := PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName))
+	placement, err := s.placementFor(node, pkgInfo)
 	if err != nil {
 		return nil, err
 	}

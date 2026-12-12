@@ -138,6 +138,7 @@ func ApplyConfigured(ctx *RuntimeContext) (err error) {
 	ctx.activeOrder = nil
 	ctx.activeNeeded = nil
 	ctx.depsFiltered = false
+	ctx.invalidateConfigValues()
 	computeUnitKConfigPresets(ctx)
 	if err := validateConfigVisibility(ctx); err != nil {
 		return err

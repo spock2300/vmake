@@ -253,8 +253,9 @@ diagnostics are produced. Package, option, graph, source-presence and directory
 data are still reported. With --unit, this mode reports just the named units:
 upstream artifact edges are only known after target declaration.
 
-On success the envelope has status "ok". On failure it has status "error" with
-diagnostics, vmake exits 1, and stderr carries one human-readable error line.`,
+On success the envelope has status "ok". Inspection failures have status "error"
+with diagnostics and a human-readable error on stderr. A bad --set exits 1;
+using --unit in a single-unit configuration exits 2.`,
 		Args: cobra.NoArgs,
 	}
 	addConfigFlag(cmd)
@@ -291,7 +292,7 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		return app.failInspect(envelope, code, err)
 	}
 
-	session, err := app.openInspection(inspectionRequest{
+	session, failure := app.openInspection(inspectionRequest{
 		project:        projectOptions{execution: execution, root: root, overrides: overrides},
 		quiet:          true,
 		execQuiet:      true,
@@ -299,20 +300,16 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		units:          unitFlags,
 		includeAll:     true,
 		includeTargets: includeTargets,
-		includeGraph:   true,
 	})
-	if err != nil {
-		if inner := optionFailure(err); inner != nil {
-			return fail("VMAKE_E_OPTION", inner)
-		}
-		if isUsageFailure(err) {
-			failErr := fail("VMAKE_E_OPTION", err)
-			if pipelineUsageFailure(err) {
-				return &usageError{err: failErr}
+	if failure != nil {
+		if failure.Kind == pipeline.FailureUsage {
+			err := fail("VMAKE_E_OPTION", failure)
+			if failure.Stage != stageOverride {
+				return &usageError{err: err}
 			}
-			return failErr
+			return err
 		}
-		return fail("VMAKE_E_INSPECT", err)
+		return fail("VMAKE_E_INSPECT", failure)
 	}
 	defer session.Close()
 

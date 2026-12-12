@@ -6,9 +6,17 @@ import (
 	"testing"
 )
 
-// Usage failures are one category: every inspection command must report them
-// with exit code 2, and none may diverge on which flag produced them.
-func TestUsageFailuresExitWithTwoEverywhere(t *testing.T) {
+func TestSingleUnitFilterKeepsExistingExitOne(t *testing.T) {
+	proj := writeRootedGraphProject(t, t.TempDir())
+	for _, args := range [][]string{{"build"}, {"rebuild"}, {"test"}, {"clean"}, {"query"}, {"query", "targets"}} {
+		_, stderr, code := runInspectCommand(t, proj, append(args, "--unit", "x")...)
+		if code != 1 || !strings.Contains(stderr, "--unit is only valid for multi-unit") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+	}
+}
+
+func TestInspectionUsageFailuresExitWithTwo(t *testing.T) {
 	proj := writeRootedGraphProject(t, t.TempDir())
 	unit := []string{"--unit", "nope"}
 	option := []string{"-s", "//app:bogus=1"}

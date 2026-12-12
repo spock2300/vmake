@@ -57,8 +57,9 @@ func Classify(err error) FailureKind {
 	if errors.Is(err, ErrUnitFilterSingleUnit) {
 		return FailureUsage
 	}
+	var workspaceErr *ResolveError
 	var resolveErr *build.ResolveError
-	if errors.As(err, &resolveErr) {
+	if errors.As(err, &workspaceErr) || errors.As(err, &resolveErr) {
 		return FailureResolve
 	}
 	if errors.Is(err, issue.ErrCircularDependency) {

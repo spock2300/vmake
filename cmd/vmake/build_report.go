@@ -66,9 +66,10 @@ func reportFacts(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) bui
 	facts.Stats = result.Stats
 	facts.ExternalStages = result.ExternalStages()
 	facts.InstallFiles = result.InstallFiles
+	facts.Packages = reportPackageValues(result.BuildCtxs)
 	if result.MultiUnit {
 		for _, u := range result.Units {
-			unit := buildreport.UnitFacts{
+			facts.Units = append(facts.Units, buildreport.UnitFacts{
 				Name:      u.Name,
 				Install:   u.Install,
 				Roots:     append([]string(nil), u.Roots...),
@@ -77,22 +78,19 @@ func reportFacts(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) bui
 				Axes:      u.Axes,
 				Global:    u.GlobalValues,
 				Targets:   append([]build.TargetResult(nil), u.Targets...),
-				Packages:  make(map[string]map[string]any, len(u.BuildCtxs)),
-			}
-			for name, bc := range u.BuildCtxs {
-				_, vals := api.BindBuildContextConfig(bc)
-				unit.Packages[name] = vals
-			}
-			facts.Units = append(facts.Units, unit)
+				Packages:  reportPackageValues(u.BuildCtxs),
+			})
 		}
-		return facts
-	}
-	facts.Packages = make(map[string]map[string]any, len(result.BuildCtxs))
-	for name, bc := range result.BuildCtxs {
-		_, vals := api.BindBuildContextConfig(bc)
-		facts.Packages[name] = vals
 	}
 	return facts
+}
+
+func reportPackageValues(contexts map[string]*api.BuildContext) map[string]map[string]any {
+	values := make(map[string]map[string]any, len(contexts))
+	for name, bc := range contexts {
+		_, values[name] = api.BindBuildContextConfig(bc)
+	}
+	return values
 }
 
 func reportTestFacts(tests []pipeline.TestResult) []buildreport.TestFacts {

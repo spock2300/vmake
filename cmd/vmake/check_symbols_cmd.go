@@ -9,8 +9,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spock2300/vmake/pkg/api"
-	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/build"
+	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/symcheck"
 )
@@ -50,25 +50,23 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	if err != nil {
 		fatalResolveRoot(err)
 	}
-	session, err := app.openInspection(inspectionRequest{
+	session, failure := app.openInspection(inspectionRequest{
 		project:        projectOptions{execution: execution, root: root},
 		quiet:          true,
 		execQuiet:      true,
 		facts:          true,
 		units:          app.currentCommandSession().units,
 		includeTargets: true,
-		includeGraph:   true,
 	})
-	if err != nil {
-		var inspectErr *inspectionStageError
-		if errors.As(err, &inspectErr) {
-			if errors.Is(err, pipeline.ErrUnitFilterSingleUnit) {
-				fatalErr(inspectErr.err)
+	if failure != nil {
+		if failure.Stage == stageInspect {
+			if failure.Kind == pipeline.FailureUsage {
+				fatalErr(&usageError{err: failure})
 			}
-			vlog.Error("inspect: %v", inspectErr.err)
+			vlog.Error("inspect: %v", failure)
 			exitWithCode(1)
 		}
-		fatalErr(err)
+		fatalErr(failure)
 	}
 	defer session.Close()
 

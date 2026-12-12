@@ -6,6 +6,20 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
+func TestFirstEditOfClearedOptions(t *testing.T) {
+	leaf := newConfigFile()
+	leaf.Global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
+	s := NewSession(SessionInput{BaseLeaf: leaf, GlobalOptions: map[string]*api.Option{"debug_info": mkOpt("debug_info", api.OptionBool, true)}})
+	s.Active().Set("", "debug_info", false)
+	if got := s.Active().Get("", "debug_info"); got != false {
+		t.Fatalf("first edit = %v", got)
+	}
+	out, err := s.Commit(nil)
+	if err != nil || out.Global.ClearedFields["options"] || out.Global.Options["debug_info"] != false {
+		t.Fatalf("committed %#v, %v", out.Global, err)
+	}
+}
+
 func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	globalOpts := map[string]*api.Option{
 		api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a", "chip-b"),
@@ -112,6 +126,27 @@ func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	}
 	if committed.Entries["app"] == nil || committed.Entries["app"].Options["demo"] != "music" {
 		t.Fatalf("explicit app/demo lost: %+v", committed.Entries["app"])
+	}
+}
+
+func TestSessionCachesSuccessfulPreviewOfUnchangedDraft(t *testing.T) {
+	d := api.NewConfigContext("//app")
+	d.Option("flag").SetDefault(false)
+	calls := 0
+	u := NewSession(SessionInput{Options: map[string]map[string]*api.Option{"//app": d.GetOptions()}, Scopes: []WorkbenchScope{{
+		Preview: func(*ConfigFile) (Preview, bool) { calls++; return Preview{}, true },
+	}}}).Active()
+	for i := 0; i < 2; i++ {
+		u.Revert("//app", "flag")
+		u.RefreshPreview()
+	}
+	if calls != 1 {
+		t.Fatalf("unchanged draft ran preview %d times", calls)
+	}
+	u.Set("//app", "flag", true)
+	u.RefreshPreview()
+	if calls != 2 {
+		t.Fatalf("changed draft did not run preview; calls=%d", calls)
 	}
 }
 
@@ -271,7 +306,6 @@ type singleSessionInput struct {
 	Preview          func(cfg *ConfigFile) (Preview, bool)
 }
 
-
 func testSingleSession(in singleSessionInput) *ConfigSession {
 	preview := in.InitialPreview
 	if in.ActiveChip.Known && !preview.ActiveChip.Known {
@@ -303,4 +337,3 @@ func testSingleSession(in singleSessionInput) *ConfigSession {
 		Scopes:          []WorkbenchScope{scope},
 	})
 }
-

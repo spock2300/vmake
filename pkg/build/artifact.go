@@ -115,6 +115,11 @@ func (p ArtifactPlacement) InstallPath(prefix string) string {
 	return filepath.Join(p.InstallDirPath(prefix), p.InstallName)
 }
 
-func (s *Scheduler) placementFor(resolved *ResolvedTarget, pkgInfo *PkgInfo) (ArtifactPlacement, error) {
-	return PlacementFor(resolved.Node.Target, pkgInfo, s.targetOS(resolved.Node.PkgName))
+func (s *Scheduler) placementFor(node *BuildNode, pkgInfo *PkgInfo) (ArtifactPlacement, error) {
+	if s.session != nil {
+		if outcome, ok := s.session.outcomes[node.FullName]; ok && outcome.BuildKey == pkgInfo.BuildKey {
+			return outcome.Placement, nil
+		}
+	}
+	return PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName))
 }

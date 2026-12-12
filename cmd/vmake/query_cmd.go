@@ -76,7 +76,7 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 		fatalResolveRoot(err)
 		return nil
 	}
-	session, err := app.openInspection(inspectionRequest{
+	session, failure := app.openInspection(inspectionRequest{
 		project:        projectOptions{execution: execution, root: root},
 		quiet:          true,
 		execQuiet:      true,
@@ -84,10 +84,9 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 		units:          app.currentCommandSession().units,
 		includeAll:     true,
 		includeTargets: true,
-		includeGraph:   true,
 	})
-	if err != nil {
-		return err
+	if failure != nil {
+		return failure
 	}
 	defer session.Close()
 
@@ -134,20 +133,17 @@ func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
 		fatalResolveRoot(err)
 		return
 	}
-	session, err := app.openInspection(inspectionRequest{
+	session, failure := app.openInspection(inspectionRequest{
 		project:    projectOptions{execution: cmd.Context(), root: root},
 		quiet:      true,
 		units:      units,
 		configOnly: true,
 	})
-	if err != nil {
-		if inner := optionFailure(err); inner != nil {
-			fatalUsage("%v", inner)
+	if failure != nil {
+		if failure.Kind == pipeline.FailureUsage {
+			fatalUsage("%v", failure)
 		}
-		if isUsageFailure(err) {
-			fatalUsage("%v", err)
-		}
-		fatalErr(err)
+		fatalErr(failure)
 	}
 	defer session.Close()
 
@@ -219,7 +215,7 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 		fatalResolveRoot(err)
 		return nil
 	}
-	session, err := app.openInspection(inspectionRequest{
+	session, failure := app.openInspection(inspectionRequest{
 		project:        projectOptions{execution: cmd.Context(), root: root},
 		quiet:          true,
 		execQuiet:      true,
@@ -227,10 +223,9 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 		units:          app.currentCommandSession().units,
 		includeAll:     true,
 		includeTargets: true,
-		includeGraph:   true,
 	})
-	if err != nil {
-		return err
+	if failure != nil {
+		return failure
 	}
 	defer session.Close()
 

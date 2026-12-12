@@ -80,13 +80,9 @@ func resolveNeeded(ctx *RuntimeContext, logFilter, seal bool) (map[string]bool, 
 	}
 	rootOverrides := configRootOverrides(ctx)
 	if ctx != nil && ctx.DepGraph != nil && ctx.Resolver != nil && !ctx.depsFiltered {
-		ec, activeDeps, order, err := evalTopologicalConfigPure(ctx, rootOverrides, logFilter)
-		if err != nil {
+		if _, err := evalTopologicalConfig(ctx, rootOverrides, logFilter); err != nil {
 			return nil, err
 		}
-		ctx.derivedOptions, ctx.derivedOwners = cloneEffectiveDerived(ec)
-		ctx.activeDeps = activeDeps
-		ctx.activeOrder = order
 		if seal {
 			ctx.depsFiltered = true
 		}
@@ -98,6 +94,7 @@ func resolveNeeded(ctx *RuntimeContext, logFilter, seal bool) (map[string]bool, 
 	}
 	if ctx != nil {
 		ctx.activeNeeded = neededSet.Set
+		ctx.invalidateConfigValues()
 	}
 	return neededSet.Set, nil
 }
@@ -233,6 +230,7 @@ func resolveDerivedOptions(ctx *RuntimeContext, needed NeededSet) (err error) {
 	}
 	ctx.derivedOptions = make(map[string]map[string]any)
 	ctx.derivedOwners = make(map[string]map[string]string)
+	ctx.invalidateConfigValues()
 
 	pkgDirs := packageSourceDirs(ctx)
 	in := buildConfigEvalInput(ctx, needed, nil)

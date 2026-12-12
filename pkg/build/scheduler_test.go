@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,6 +39,30 @@ func TestCollectDepArtifactsMissingNonVoidArtifact(t *testing.T) {
 	}
 }
 
+func TestDependencyUsesPublishedPlacement(t *testing.T) {
+	lib := makeTargetWithDeps("lib").SetKind(api.TargetStatic)
+	app := makeTargetWithDeps("app", "lib").SetKind(api.TargetBinary)
+	g, err := NewBuildGraph(makeTargets("p", app, lib), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "published.a")
+	if err := os.WriteFile(path, []byte("archive"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := &Scheduler{graph: g, ctx: context.Background(), session: NewSession(context.Background()), packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir, BuildDir: dir}}}}}
+	s.session.recordTarget(targetOutcome{FullName: "p:lib", Placement: ArtifactPlacement{OutputPath: path}})
+	node, err := g.GetNode("p:app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps, err := s.collectDepArtifacts(node)
+	if err != nil || len(deps.artifacts) != 1 || deps.artifacts[0] != path {
+		t.Fatalf("dependency = %+v, %v", deps, err)
+	}
+}
+
 func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 	leaf := makeTargetWithDeps("leaf").
 		SetKind(api.TargetStatic).
@@ -50,6 +75,7 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 		AddPublicLinks("m")
 	mid := makeTargetWithDeps("mid", "//leaf:leaf").
 		SetKind(api.TargetStatic).
+		AddPublicIncludes("include").
 		AddPublicDefines("MID_DEF=1")
 	app := makeTargetWithDeps("app", "//mid:mid", "//leaf:leaf").
 		SetKind(api.TargetBinary).
@@ -102,6 +128,14 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 	resolved, err := s.resolveTarget(appNode)
 	if err != nil {
 		t.Fatalf("resolveTarget: %v", err)
+	}
+	var allowed []string
+	for _, inc := range resolved.AllowedPublicIncludes {
+		allowed = append(allowed, inc.path)
+	}
+	wantIncludes := []string{filepath.Join(midDir, "include"), filepath.Join(leafDir, "include")}
+	if !slices.Equal(resolved.AllIncludes, wantIncludes) || !slices.Equal(allowed, wantIncludes) {
+		t.Fatalf("compile includes %v, audited includes %v, want %v", resolved.AllIncludes, allowed, wantIncludes)
 	}
 	if !reflect.DeepEqual(resolved.DepArtifacts, []string{wantMid}) {
 		t.Fatalf("DepArtifacts = %v, want [%s] (leaf is SetLinkable(false))", resolved.DepArtifacts, wantMid)
@@ -822,9 +856,9 @@ func TestNeedsCXXLinkGroupingVoidVisitedUnderStaticBeforeBinary(t *testing.T) {
 func TestBuildAllLinksThroughGroupingVoidTarget(t *testing.T) {
 	root := t.TempDir()
 	writeTestFiles(t, root, map[string]string{
-		"impl/impl.c":              "int impl_value(void) { return 42; }\n",
-		"iface/include/iface.h":    "int impl_value(void);\n",
-		"app/main.c":               "#include \"iface.h\"\nint main(void) { return impl_value() == 42 ? 0 : 1; }\n",
+		"impl/impl.c":           "int impl_value(void) { return 42; }\n",
+		"iface/include/iface.h": "int impl_value(void);\n",
+		"app/main.c":            "#include \"iface.h\"\nint main(void) { return impl_value() == 42 ? 0 : 1; }\n",
 	})
 
 	pkgDirs := map[string]string{

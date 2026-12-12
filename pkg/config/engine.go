@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"runtime"
 	"slices"
@@ -762,10 +763,35 @@ func bfsReachable(roots []string, deps map[string][]string) map[string]bool {
 	return set
 }
 
+func (ec *EffectiveConfig) explicitPackageOptions(pkg string) iter.Seq2[string, ResolvedOption] {
+	return func(yield func(string, ResolvedOption) bool) {
+		overrides := ec.pkgOverrides[pkg]
+		if ec.foldedCfg != nil {
+			for k, v := range GetEntry(ec.foldedCfg, pkg).Options {
+				if _, overridden := overrides[k]; overridden {
+					continue
+				}
+				if !yield(k, ResolvedOption{Value: v, Provenance: tierProvOrUnit(ec.tierProv.entryOpt[pkg][k]), Explicit: true}) {
+					return
+				}
+			}
+		}
+		for k, v := range overrides {
+			if !yield(k, ResolvedOption{Value: v, Provenance: ProvenanceOverride, Explicit: true}) {
+				return
+			}
+		}
+	}
+}
+
 func (ec *EffectiveConfig) resolvePackageOptions(pkg string, baseGlobals map[string]any) map[string]ResolvedOption {
-	schema := ec.schemas[pkg]
-	pkgOpts := schema.Options
-	visGlobals := ec.visibleGlobalValuesFor(pkg, baseGlobals)
+	resolved := ec.declaredOptions(pkg, ec.visibleGlobalValuesFor(pkg, baseGlobals), false)
+	maps.Copy(resolved, ec.resolvePackagePlatformOptions(pkg, baseGlobals))
+	return resolved
+}
+
+func (ec *EffectiveConfig) declaredOptions(pkg string, visGlobals map[string]any, display bool) map[string]ResolvedOption {
+	pkgOpts := ec.schemas[pkg].Options
 	resolved := make(map[string]ResolvedOption)
 
 	for optName, opt := range pkgOpts {
@@ -785,7 +811,7 @@ func (ec *EffectiveConfig) resolvePackageOptions(pkg string, baseGlobals map[str
 
 	if derived := ec.derived[pkg]; derived != nil {
 		for k, v := range derived {
-			if opt, declared := pkgOpts[k]; declared && opt != nil && opt.IsGlobal() {
+			if opt := pkgOpts[k]; (!display && opt != nil && opt.IsGlobal()) || (display && v == nil) {
 				continue
 			}
 			resolved[k] = ResolvedOption{
@@ -796,31 +822,13 @@ func (ec *EffectiveConfig) resolvePackageOptions(pkg string, baseGlobals map[str
 		}
 	}
 
-	if ec.foldedCfg != nil {
-		entryOpts := GetEntry(ec.foldedCfg, pkg).Options
-		optProv := ec.tierProv.entryOpt[pkg]
-		for k, v := range entryOpts {
-			if opt, declared := pkgOpts[k]; declared && opt != nil && opt.IsGlobal() {
-				if _, hasGlobal := visGlobals[k]; hasGlobal && api.NormalizeOptionValue(opt, v) == api.NormalizeOptionValue(opt, opt.Default()) {
-					continue
-				}
-			}
-			resolved[k] = ResolvedOption{
-				Value:      v,
-				Provenance: tierProvOrUnit(optProv[k]),
-				Explicit:   true,
+	for k, v := range ec.explicitPackageOptions(pkg) {
+		if opt := pkgOpts[k]; opt != nil && opt.IsGlobal() && (display || v.Provenance != ProvenanceOverride) {
+			if _, hasGlobal := visGlobals[k]; hasGlobal && api.ValuesEqual(api.NormalizeOptionValue(opt, v.Value), api.NormalizeOptionValue(opt, opt.Default())) {
+				continue
 			}
 		}
-	}
-
-	if overrides := ec.pkgOverrides[pkg]; overrides != nil {
-		for k, v := range overrides {
-			resolved[k] = ResolvedOption{
-				Value:      v,
-				Provenance: ProvenanceOverride,
-				Explicit:   true,
-			}
-		}
+		resolved[k] = v
 	}
 
 	for k, v := range visGlobals {
@@ -837,10 +845,6 @@ func (ec *EffectiveConfig) resolvePackageOptions(pkg string, baseGlobals map[str
 				Explicit:   explicit,
 			}
 		}
-	}
-
-	for k, res := range ec.resolvePackagePlatformOptions(pkg, baseGlobals) {
-		resolved[k] = res
 	}
 
 	return resolved
@@ -1190,7 +1194,7 @@ func (ec *EffectiveConfig) Export(pkg string, globalValues map[string]any) map[s
 		return values
 	}
 	opts := ec.schemas[pkg].Options
-	for optName, res := range ec.resolvePackageOptions(pkg, globalValues) {
+	for optName, res := range ec.declaredOptions(pkg, ec.visibleGlobalValuesFor(pkg, globalValues), true) {
 		if opt, declared := opts[optName]; !declared || opt == nil {
 			continue
 		}
@@ -1222,27 +1226,8 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 			continue
 		}
 		opts := make(map[string]any)
-		resolved := ec.resolvePackageOptions(name, globalVals)
-		value := func(key string) (any, bool) {
-			res, ok := resolved[key]
-			if !ok {
-				return nil, false
-			}
-			return res.Value, true
-		}
-		if ec.foldedCfg != nil {
-			for k := range GetEntry(ec.foldedCfg, name).Options {
-				if v, ok := value(k); ok {
-					opts[k] = v
-				}
-			}
-		}
-		if overrides := ec.pkgOverrides[name]; overrides != nil {
-			for k := range overrides {
-				if v, ok := value(k); ok {
-					opts[k] = v
-				}
-			}
+		for k, v := range ec.explicitPackageOptions(name) {
+			opts[k] = v.Value
 		}
 		pkgDefs := ec.schemas[name].Options
 		if ec.derived != nil {
@@ -1253,9 +1238,7 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 				if opt := pkgDefs[optName]; opt != nil && api.ValuesEqual(val, opt.Default()) {
 					continue
 				}
-				if v, ok := value(optName); ok {
-					opts[optName] = v
-				}
+				opts[optName] = val
 			}
 		}
 		for optName, opt := range ec.VisibleGlobalOptions(name) {

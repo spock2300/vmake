@@ -62,6 +62,7 @@ type Workbench struct {
 	KConfigs         map[string][]*api.KConfigEntry
 	ConfigFile       string
 	Description      string
+	Eval             EvalFunc
 	DisplayDefaults  func(toolchain string) map[string]any
 
 	MultiUnit  bool

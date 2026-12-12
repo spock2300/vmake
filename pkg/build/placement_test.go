@@ -45,13 +45,10 @@ func TestLinkActionRecordsThePlacementImportLibrary(t *testing.T) {
 		BuildDir:   filepath.Join(dir, "build"),
 		InstallDir: filepath.Join(dir, "stage"),
 	}}
-	tc := toolchain.GetBuiltinHost()
-	env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": tc}, NewSession(nil), dir)
-	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: "windows"}, false)
-	sched, err := job.Run()
-	if err != nil {
-		t.Fatalf("BuildJob.Run: %v", err)
-	}
+	sched := makeTestScheduler(testSchedulerSpec{Graph: graph, RootDir: dir,
+		Packages: map[string]PackageSpec{"//p": {Info: NewPkgInfo(*dirs["//p"], "k")}},
+		Platform: api.Platform{OS: "windows"}, Toolchain: toolchain.GetBuiltinHost(), Tools: &ResolvedTools{},
+	})
 	node, err := graph.GetNode("//p:lib")
 	if err != nil {
 		t.Fatal(err)

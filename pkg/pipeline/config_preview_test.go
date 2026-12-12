@@ -52,7 +52,7 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 	}
 
 	s.ctx.ConfigPath = filepath.Join(s.ctx.WorkDir, "configs", "wifi-ble.json")
-	if wb := buildConfigWorkbench(s.ctx); wb == nil || wb.ConfigFile != "configs/wifi-ble.json" {
+	if wb := s.ctx.Workspace().Workbench(); wb == nil || wb.ConfigFile != "configs/wifi-ble.json" {
 		t.Fatalf("buildConfigWorkbench ConfigFile = %v, want configs/wifi-ble.json", wb)
 	}
 
@@ -163,7 +163,9 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	boot.Pkg.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("boot").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("boot.out"))
 	})
+	declarations := 0
 	firmware.Pkg.OnBuild(func(ctx *api.BuildContext) {
+		declarations++
 		t := ctx.Target("bundle").SetKind(api.TargetVoid)
 		t.UseTargetOutput("@app://app:app")
 		t.UseTargetOutput("@boot://boot:boot")
@@ -221,7 +223,7 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wb := buildConfigWorkbench(s.ctx)
+	wb := s.ctx.Workspace().Workbench()
 	if wb == nil || !wb.MultiUnit {
 		t.Fatalf("expected multi-unit workbench, got %+v", wb)
 	}
@@ -272,6 +274,40 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	}
 	if fwUnit := byName["firmware"]; fwUnit == nil || len(fwUnit.Consumers) != 0 {
 		t.Fatalf("firmware Consumers = %v, want empty", fwUnit)
+	}
+	before := declarations
+	if _, err := MutateConfig(s.ctx, ConfigMutation{Sets: []SetItem{{Unit: "app", Pkg: "//app", Opt: "board", Raw: "evb"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if declarations != before || before == 0 {
+		t.Fatalf("OnBuild calls: TUI=%d, additional headless=%d", before, declarations-before)
+	}
+}
+
+func TestWorkbenchOmitsInvalidUnitButUnsetCanRepairIt(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.WorkDir = ctx.Paths.ProjectDir
+	ctx.ConfigPath = filepath.Join(ctx.WorkDir, "configs", "default.json")
+	ctx.Config.Units = map[string]*config.UnitConfig{"good": {Root: "//app"}, "broken": {Root: "//app"}}
+	const private = "vendor/sdk/internal/driver"
+	ctx.Config.SetUnitOption("broken", private, "flag", true)
+	resolved, err := config.ResolveProjectConfig(ctx.WorkDir, ctx.ConfigPath, ctx.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx.ResolvedConfig = resolved
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wb := ctx.Workspace().Workbench()
+	if wb.ScopeByName("good") == nil || wb.ScopeByName("broken") != nil {
+		t.Fatal("interactive workbench should only show the configurable unit")
+	}
+	if _, err := MutateConfig(ctx, ConfigMutation{Unsets: []UnsetItem{{Unit: "broken", Pkg: private, Opt: "flag"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Config.HasUnitExplicitOption("broken", private, "flag") {
+		t.Fatal("unset did not remove the invalid entry")
 	}
 }
 
@@ -378,7 +414,7 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 		t.Fatal(err)
 	}
 
-	wb := buildConfigWorkbench(s.ctx)
+	wb := s.ctx.Workspace().Workbench()
 	if wb == nil || !wb.MultiUnit {
 		t.Fatalf("expected multi-unit workbench, got %+v", wb)
 	}

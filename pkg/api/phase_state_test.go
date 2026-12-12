@@ -36,6 +36,7 @@ func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
 		fact  string
 	}{
 		{"build/phase", BindPhaseBuild, func(f *BindPhaseFacts) { f.Phase = 0 }, "Phase"},
+		{"unknown phase", BindPhase(255), func(*BindPhaseFacts) {}, "Phase"},
 		{"build/name", BindPhaseBuild, func(f *BindPhaseFacts) { f.Name = "" }, "Name"},
 		{"build/package", BindPhaseBuild, func(f *BindPhaseFacts) { f.Package = nil }, "Package"},
 		{"build/source", BindPhaseBuild, func(f *BindPhaseFacts) { f.Dirs.SourceDir = "" }, "Dirs.SourceDir"},
@@ -97,6 +98,27 @@ func TestBindNewPhaseStateDefaultsBudgetAndGlobals(t *testing.T) {
 	}
 	if state.globalCFlags != nil || state.globalLinks != nil {
 		t.Fatalf("global flags = %v/%v, want nil", state.globalCFlags, state.globalLinks)
+	}
+}
+
+func TestEmptyCallbacksStillRequireMatchingPhase(t *testing.T) {
+	facts := testBuildFacts(NewPackage().SetName("//app"), "//app", t.TempDir(), t.TempDir())
+	if err := BindEvalClean(BindLifecycleInput{Facts: facts}); err == nil {
+		t.Error("clean accepted build facts")
+	}
+	if _, err := BindEvalConfigureDeps(BindConfigureDepsInput{Facts: facts}); err == nil {
+		t.Error("configure-deps accepted build facts")
+	}
+}
+
+func TestBindEvalInstallRejectsBuildPhaseFacts(t *testing.T) {
+	pkg := NewPackage().SetName("//app")
+	pkg.OnInstall(func(*InstallContext) { t.Error("OnInstall ran with build-phase facts") })
+	facts := testBuildFacts(pkg, "//app", t.TempDir(), "")
+	facts.Toolchain = nil
+	_, err := BindEvalInstall(BindLifecycleInput{Facts: facts})
+	if e, ok := err.(*BindPhaseError); !ok || e.Phase != BindPhaseInstall || e.Fact != "Phase" {
+		t.Fatalf("wrong-phase error = %#v", err)
 	}
 }
 

@@ -24,7 +24,7 @@ func (p *ProjectInspection) CheckDeps() *DepsCheckReport {
 			report.TargetCount += len(facts.Targets)
 			report.PackageEdgeCount += len(facts.PackageEdges)
 			report.TargetEdgeCount += len(facts.TargetEdges)
-			for _, iss := range append(u.Inspection.Issues(), u.Inspection.AuditIssues()...) {
+			for _, iss := range append(facts.Issues, u.Inspection.AuditIssues()...) {
 				if p.MultiUnit {
 					iss.Message = "[" + u.Name + "] " + iss.Message
 				}

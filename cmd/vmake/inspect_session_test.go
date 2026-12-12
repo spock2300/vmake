@@ -3,6 +3,8 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
 func writeSessionProject(t *testing.T, dir string, withMarker bool) {
@@ -19,6 +21,15 @@ func Main(p *api.Package) {
 `)
 }
 
+func TestInspectionMissingPackageIsResolutionFailure(t *testing.T) {
+	dir := canonicalTempDir(t)
+	writeCLIFiles(t, dir, map[string]string{"vmake.json": `{"roots":["//missing"]}`})
+	_, failure := testApp(t).openInspection(inspectionRequest{project: projectOptions{root: dir}})
+	if failure == nil || failure.Kind != pipeline.FailureResolve {
+		t.Fatalf("failure = %#v", failure)
+	}
+}
+
 func TestInspectionSessionRootsAreIndependent(t *testing.T) {
 	t.Setenv("VMAKE_CACHE", t.TempDir())
 	for _, name := range []string{"project-a", "project-b"} {
@@ -31,9 +42,9 @@ func TestInspectionSessionRootsAreIndependent(t *testing.T) {
 		if root != dir {
 			t.Fatalf("%s: root = %q, want %q", name, root, dir)
 		}
-		session, err := testApp(t).openInspection(inspectionRequest{project: projectOptions{root: root}})
-		if err != nil {
-			t.Fatalf("%s: openInspection: %v", name, err)
+		session, failure := testApp(t).openInspection(inspectionRequest{project: projectOptions{root: root}})
+		if failure != nil {
+			t.Fatalf("%s: openInspection: %v", name, failure)
 		}
 		if session.ctx.WorkDir != dir {
 			t.Errorf("%s: WorkDir = %q, want %q", name, session.ctx.WorkDir, dir)
