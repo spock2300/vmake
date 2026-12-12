@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,63 +278,102 @@ func guidanceSDK(t *testing.T, ctx *RuntimeContext, ids ...string) {
 }
 
 func TestGuidancePrivateReplacementIdentifiesPublicEdge(t *testing.T) {
-	ctx := sessionFixture(t).ctx
-	const owner, src, target = "org/sdk/a", "org/sdk/b", "org/sdk/feature"
-	guidanceSDK(t, ctx, owner, src, target)
-	app, a, b := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src]
-	define := func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(false) }
-	gate := api.Enabled("gate")
-	app.Deps = []string{owner, src}
-	app.Pkg.OnConfig(define).AddRequiresIf(api.Not(gate), owner).AddRequires(src)
-	a.Deps = []string{src, target}
-	a.Pkg.OnConfig(define).AddRequires("//b").AddRequiresIf(gate, "//feature").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", false) })
-	b.Deps = []string{target}
-	b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(true) }).AddRequiresIf(api.Enabled("secret"), "//feature")
-	u := guidanceSession(t, ctx).Active()
-	analysis, err := u.Analyze(t.Context(), target, true)
-	data, _ := json.Marshal(analysis)
-	if err != nil || analysis.Status != "suggestions" || analysis.Trials != 1 || len(analysis.Suggestions[0].Edits) != 1 || strings.Contains(string(data), "secret") {
-		t.Fatalf("analysis: %s %v", data, err)
-	}
-	p, err := u.CheckSuggestion(t.Context(), analysis.Suggestions[0])
-	if err != nil || p.Check != "passed" || p.Edits[0].Reason != src {
-		t.Fatal(err, p)
-	}
-	if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
-		t.Fatal(err, p.Edits)
+	for _, distance := range []int{0, 1, 10} {
+		t.Run(fmt.Sprint(distance), func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			const owner, src, target = "org/sdk/a", "org/sdk/b", "org/sdk/feature"
+			guidanceSDK(t, ctx, owner, src, target)
+			app, a, b := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src]
+			define := func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(false) }
+			gate := api.Enabled("gate")
+			app.Deps = []string{owner, src}
+			app.Pkg.OnConfig(define).AddRequiresIf(api.Not(gate), owner).AddRequires(src)
+			to := src
+			for i := distance; i > 0; i-- {
+				via := localNode(fmt.Sprintf("//via%d", i), to)
+				via.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, via.RelPath)
+				via.Source.Path = guidanceSource(t, via.Source.Dir)
+				ctx.DepGraph.Packages[via.ID] = via
+				if i == 1 {
+					via.Pkg.OnConfig(define).AddRequiresIf(api.Any(gate, api.Not(gate)), to)
+				} else {
+					via.Pkg.AddRequires(to)
+				}
+				to = via.ID
+			}
+			if distance != 0 {
+				app.Deps = append(app.Deps, to)
+				app.Pkg.AddRequires(to)
+			}
+			a.Deps = []string{src, target}
+			a.Pkg.OnConfig(define).AddRequires("//b").AddRequiresIf(gate, "//feature").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", false) })
+			b.Deps = []string{target}
+			b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(true) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+			u := guidanceSession(t, ctx).Active()
+			analysis, err := u.Analyze(t.Context(), target, true)
+			data, _ := json.Marshal(analysis)
+			if err != nil || analysis.Status != "suggestions" || analysis.Trials != 1 || len(analysis.Suggestions[0].Edits) != 1 || strings.Contains(string(data), "secret") {
+				t.Fatalf("analysis: %s %v", data, err)
+			}
+			p, err := u.CheckSuggestion(t.Context(), analysis.Suggestions[0])
+			if err != nil || p.Check != "passed" || p.Edits[0].Reason != src {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
+				t.Fatal(err, p.Edits)
+			}
+		})
 	}
 }
 
 func TestGuidanceKeepsDerivedControllerReason(t *testing.T) {
-	ctx := sessionFixture(t).ctx
-	const owner, src, bridge, target = "org/sdk/a", "org/sdk/b", "org/sdk/bridge", "org/sdk/feature"
-	guidanceSDK(t, ctx, owner, src, bridge, target)
-	app := ctx.DepGraph.Packages["//app"]
-	ctrl := localNode("//controller", owner)
-	ctrl.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, "controller")
-	ctrl.Source.Path = guidanceSource(t, ctrl.Source.Dir)
-	ctx.DepGraph.Packages[ctrl.ID] = ctrl
-	app.Deps = []string{ctrl.ID, src}
-	app.Pkg.AddRequires(ctrl.ID, src)
-	ctrl.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(true) }).AddRequiresIf(api.Enabled("enable"), owner)
-	a, b, via := ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src], ctx.DepGraph.Packages[bridge]
-	a.Deps = []string{src}
-	a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
-	b.Deps = []string{bridge}
-	b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Not(api.Enabled("secret")), "//bridge")
-	via.Deps = []string{target}
-	via.Pkg.AddRequires("//feature")
-	u := guidanceSession(t, ctx).Active()
-	r, err := u.Analyze(t.Context(), target, true)
-	if err != nil || r.Status != "suggestions" || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 {
-		t.Fatal(err, r)
-	}
-	checked, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
-	if err != nil || checked.Check != "passed" || checked.Edits[0].Reason != ctrl.ID {
-		t.Fatal(err, checked)
-	}
-	if err := u.ApplySuggestion(checked); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
-		t.Fatal(err, checked.Edits)
+	for _, kind := range []string{"unconditional", "masked", "unrelated-ne"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			const owner, src, bridge, target = "org/sdk/a", "org/sdk/b", "org/sdk/bridge", "org/sdk/feature"
+			guidanceSDK(t, ctx, owner, src, bridge, target)
+			app := ctx.DepGraph.Packages["//app"]
+			ctrl := localNode("//controller", owner)
+			ctrl.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, "controller")
+			ctrl.Source.Path = guidanceSource(t, ctrl.Source.Dir)
+			ctx.DepGraph.Packages[ctrl.ID] = ctrl
+			app.Deps = []string{ctrl.ID, src}
+			app.Pkg.AddRequires(ctrl.ID, src)
+			platform := func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }
+			if kind == "unconditional" {
+				ctrl.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(true) }).AddRequiresIf(api.Enabled("enable"), owner)
+			} else {
+				ctrl.Pkg.OnConfig(platform).AddRequiresIf(api.Ne("target_os", "linux"), owner)
+				ctx.Config.SetOption(bridge, "target_os", "none")
+				ctx.Config.SetOption("", "target_os", "darwin")
+			}
+			a, b, via := ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src], ctx.DepGraph.Packages[bridge]
+			a.Deps = []string{src}
+			a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
+			b.Deps = []string{bridge}
+			b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Not(api.Enabled("secret")), "//bridge")
+			via.Deps = []string{target}
+			switch kind {
+			case "unconditional":
+				via.Pkg.AddRequires("//feature")
+			case "masked":
+				via.Pkg.OnConfig(platform).AddRequiresIf(api.Eq("target_os", "none"), "//feature")
+			case "unrelated-ne":
+				via.Pkg.OnConfig(platform).AddRequiresIf(api.Ne("target_os", "windows"), "//feature")
+			}
+			u := guidanceSession(t, ctx).Active()
+			r, err := u.Analyze(t.Context(), target, true)
+			if err != nil || r.Status != "suggestions" || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, r)
+			}
+			checked, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
+			if err != nil || checked.Check != "passed" || checked.Edits[0].Reason != ctrl.ID {
+				t.Fatal(err, checked)
+			}
+			if err := u.ApplySuggestion(checked); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
+				t.Fatal(err, checked.Edits)
+			}
+		})
 	}
 }
 

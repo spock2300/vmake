@@ -128,75 +128,64 @@ func (p Preview) activePath(pkg string) []string {
 	return nil
 }
 
-func (c ConditionReason) uses(e Edit) bool {
-	if c.Option == e.Option && c.Package == e.Package {
-		return true
-	}
-	for _, child := range c.Children {
-		if c.Op != "not" && child.Matched != c.Matched {
-			continue
-		}
-		if child.uses(e) {
-			return true
-		}
-	}
-	return false
-}
-
-func (u *ScopeSession) supportsActivation(pkg string, e Edit) bool {
-	p := u.preview
-	if !p.ActivePackages[e.Reason] {
+func (u *ScopeSession) edgeDependsOn(d *dependency, e Edit, before *ScopeSession) bool {
+	opt := u.Options[d.from][e.Option]
+	if opt == nil || opt.IsGlobal() != (e.Package == "") || e.Package != "" && e.Package != d.from {
 		return false
 	}
-	for _, d := range u.parent.dependencies().outgoing[e.Reason] {
-		if !slices.Contains(p.ActiveDeps[d.from], d.to) {
-			continue
-		}
-		for _, c := range u.reason(d).Conditions {
-			if c.Matched && c.uses(e) {
-				p.Roots = []string{d.to}
-				if len(p.activePath(pkg)) != 0 {
-					return true
-				}
-				break
-			}
+	current, opts := u.conditionInputs(d.from)
+	old, _ := before.conditionInputs(d.from)
+	if SameValue(current[e.Option].Value, old[e.Option].Value) {
+		return false
+	}
+	vals := optionValues(current)
+	if prior, ok := old[e.Option]; ok {
+		vals[e.Option] = prior.Value
+	} else {
+		delete(vals, e.Option)
+	}
+	for _, alt := range d.alternatives {
+		_, _, _, _, match, err := api.BindCondition(alt.condition, vals, opts)
+		if err != nil || match {
+			return false
 		}
 	}
-	return false
+	return len(d.alternatives) > 0
 }
 
-func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit) bool {
+func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit, depth int) bool {
 	owner := c.privateOwner
 	if c.Current != nil && c.Current.Provenance == ProvenanceDerived {
 		owner = c.Current.Owner
 	}
-	if owner != "" && !after.preview.ActivePackages[owner] && before.supportsActivation(owner, e) {
-		return true
+	if owner != "" && !after.preview.ActivePackages[owner] {
+		if source, direct := before.changedSource(owner, e, after, depth, false); direct && source == e.Reason {
+			return true
+		}
 	}
-	return slices.ContainsFunc(c.Children, func(child ConditionReason) bool { return child.lostOwner(before, after, e) })
+	return slices.ContainsFunc(c.Children, func(child ConditionReason) bool { return child.lostOwner(before, after, e, depth) })
 }
 
-func (u *ScopeSession) activationSource(pkg string, e Edit, before *ScopeSession) string {
-	if u.supportsActivation(pkg, e) {
-		return e.Reason
-	}
+func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, depth int, traceOwner bool) (string, bool) {
 	idx := u.parent.dependencies()
 	queue := []string{pkg}
-	seen := map[string]bool{pkg: true}
+	remaining := map[string]int{pkg: depth}
 	fallback := ""
 	for i := 0; i < len(queue); i++ {
+		left := remaining[queue[i]]
+		if left <= 0 {
+			break
+		}
 		for _, d := range idx.incoming[queue[i]] {
 			if !u.preview.ActivePackages[d.from] || !slices.Contains(u.preview.ActiveDeps[d.from], d.to) {
 				continue
 			}
-			if !seen[d.from] {
-				seen[d.from] = true
-				queue = append(queue, d.from)
+			if u.edgeDependsOn(d, e, before) {
+				return d.from, true
 			}
-			for _, c := range u.reason(d).Conditions {
-				if c.Matched && c.uses(e) {
-					return d.from
-				}
+			if _, seen := remaining[d.from]; !seen && left > 1 {
+				remaining[d.from] = left - 1
+				queue = append(queue, d.from)
 			}
 			if !before.preview.ActivePackages[d.from] || slices.Contains(before.preview.ActiveDeps[d.from], d.to) {
 				continue
@@ -204,16 +193,16 @@ func (u *ScopeSession) activationSource(pkg string, e Edit, before *ScopeSession
 			if fallback == "" {
 				fallback = d.from
 			}
-			if u.preview.ActivePackages[e.Reason] {
+			if traceOwner && u.preview.ActivePackages[e.Reason] {
 				for _, c := range before.reason(d).Conditions {
-					if c.lostOwner(before, u, e) {
-						return e.Reason
+					if c.lostOwner(before, u, e, left-1) {
+						return e.Reason, false
 					}
 				}
 			}
 		}
 	}
-	return fallback
+	return fallback, false
 }
 
 func (u *ScopeSession) filterConfig() *EffectiveConfig {

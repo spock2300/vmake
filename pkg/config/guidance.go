@@ -85,7 +85,7 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 			return Analysis{}, err
 		}
 		a.Trials++
-		result, trial := u.trial(pkg, active, p)
+		result, trial, indirect := u.trial(pkg, active, p)
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
 		}
@@ -96,9 +96,9 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 				continue
 			}
 		}
-		if active && result.Blocked == "" && len(p) > 1 && slices.ContainsFunc(p, func(e Edit) bool { return !trial.supportsActivation(pkg, e) }) {
+		if len(indirect) > 0 && len(p) > 1 {
 			var covered bool
-			plans, covered = solver.reduce(plans, p)
+			plans, covered = solver.reduce(plans, p, indirect)
 			if !covered {
 				continue
 			}
@@ -145,14 +145,14 @@ func (p Suggestion) cost() int {
 }
 func (p Suggestion) digest() [32]byte { b, _ := json.Marshal(p); return sha256.Sum256(b) }
 
-func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *ScopeSession) {
+func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *ScopeSession, []int) {
 	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: slices.Clone(p), revision: u.parent.revision, checked: new(atomic.Bool), Check: "unchecked"}
 	v := u.parent.Snapshot().Scope(u.name)
 	for _, e := range p {
 		if validate := v.parent.validateEdit; validate != nil {
 			if err := validate(e.Package, e.Option, e.Value); err != nil {
 				result.Blocked = v.parent.diagnostic(err.Error())
-				return result, nil
+				return result, nil, nil
 			}
 		}
 		v.draftLeaf.SetOption(e.Package, e.Option, e.Value)
@@ -161,32 +161,37 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 	result.Impact = v.impactFrom(u)
 	if err != nil {
 		result.Blocked = v.parent.diagnostic(err.Error())
-		return result, nil
+		return result, nil, nil
 	}
 	for _, d := range result.Impact.After.Diagnostics {
 		if d.Blocking {
 			result.Blocked = d.Message
-			return result, nil
+			return result, nil, nil
 		}
 	}
 	for _, e := range p {
 		visible, err := v.visibility(e.Package, v.option(e.Package, e.Option))
 		if err != nil || !visible || !SameValue(v.Get(e.Package, e.Option), e.Value) {
 			result.Blocked = fmt.Sprintf("option %s:%s is not editable in this configuration", e.Package, e.Option)
-			return result, nil
+			return result, nil, nil
 		}
 	}
 	if v.preview.ActivePackages[pkg] != active {
 		result.Blocked = "preview did not reach the requested package state"
-		return result, v
+		return result, v, nil
 	}
+	var indirect []int
 	if active {
 		for i, e := range p {
-			result.Edits[i].Reason = v.activationSource(pkg, e, u)
+			reason, direct := v.changedSource(pkg, e, u, maxDepth, true)
+			result.Edits[i].Reason = reason
+			if !direct || reason != e.Reason {
+				indirect = append(indirect, i)
+			}
 		}
 	}
 	result.proof = result.digest()
-	return result, v
+	return result, v, indirect
 }
 func (u *ScopeSession) evaluateTrial() error {
 	if err := u.parent.CaptureError(); err != nil {
@@ -206,7 +211,7 @@ func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
 	if p.revision != u.parent.revision || u.name != p.Unit || p.Blocked != "" || p.proof != p.digest() {
 		return nil, fmt.Errorf("stale or blocked suggestion; analyze again")
 	}
-	fresh, v := u.trial(p.Package, p.Active, p.Edits)
+	fresh, v, _ := u.trial(p.Package, p.Active, p.Edits)
 	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(p.Edits, fresh.Edits) || !reflect.DeepEqual(p.Impact, fresh.Impact) {
 		return nil, fmt.Errorf("configuration impact changed; analyze and confirm again")
 	}
