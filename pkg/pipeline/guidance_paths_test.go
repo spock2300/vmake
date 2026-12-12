@@ -7,6 +7,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestGuidanceChangingSharedGate(t *testing.T) {
@@ -220,6 +221,65 @@ func TestGuidanceRefinementDoesNotCarryUnrelatedChanges(t *testing.T) {
 						t.Fatalf("global edit reports package value: %+v", e)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestGuidanceReevaluatesPlatformAfterToolchainChange(t *testing.T) {
+	old := registerTargetDefaultsToolchain(t, "zz-projection", "linux", "")
+	tc, err := toolchain.GetManager().GetToolchain(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc.Tools = toolchain.GetBuiltinHost().Tools
+	for _, scenario := range []string{"replace-default", "local-binding"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			app := ctx.DepGraph.Packages["//app"]
+			app.Pkg.OnConfig(func(c *api.ConfigContext) {
+				tools := c.Toolchains()
+				c.GlobalOption("toolchain").SetType(api.OptionChoice).SetDefault(tools[0]).SetValues(tools...)
+			})
+			target, want := "//dep", 2
+			if scenario == "replace-default" {
+				app.Deps = []string{target}
+				app.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }).AddRequiresIf(api.All(api.Eq("toolchain", "host"), api.Eq("target_os", "linux")), target)
+			} else {
+				const owner, source = "org/sdk/a", "org/sdk/b"
+				target, want = "org/sdk/feature", 1
+				guidanceSDK(t, ctx, owner, source, target)
+				a, b := ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[source]
+				app.Deps = []string{owner, source}
+				app.Pkg.AddRequiresIf(api.Ne("toolchain", "host"), owner).AddRequires(source).OnConfigureDeps(func(c *api.DepConfigContext) {
+					if c.String("toolchain") == "host" {
+						c.SetDefault(source, "toolchain", old)
+					}
+				})
+				a.Deps = []string{source}
+				a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
+				b.Deps = []string{target}
+				b.Pkg.OnConfig(func(c *api.ConfigContext) {
+					c.Option("toolchain").SetDefault("")
+					c.GlobalOption("target_os").SetDefault("")
+					c.Option("secret").SetDefault(false).SetInternal(true)
+				}).AddRequiresIf(api.All(api.Eq("target_os", "linux"), api.Not(api.Enabled("secret"))), "//feature")
+			}
+			u := guidanceSession(t, ctx).Active()
+			u.Set("", "toolchain", old)
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages[target] {
+				t.Fatal(p.Err)
+			}
+			a, err := u.Analyze(t.Context(), target, true)
+			if err != nil || a.Status != "suggestions" || a.Trials != want || len(a.Suggestions[0].Edits) != want {
+				t.Fatalf("analysis: %+v %v", a, err)
+			}
+			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != "host" || !u.Preview().ActivePackages[target] {
+				t.Fatal(err, p.Edits)
 			}
 		})
 	}

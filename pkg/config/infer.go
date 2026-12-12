@@ -94,15 +94,26 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	}
 	return out
 }
-func (s *search) projectedValues(source string, p plan) map[string]any {
+func (s *search) projectedEdits(source string, p plan) map[string]any {
+	vals := make(map[string]any, len(p))
 	ec := s.scope.filterConfig()
-	globals := ec.GlobalValues()
+	var globals map[string]any
 	for _, e := range p {
 		if e.Package == "" {
+			if globals == nil {
+				globals = ec.GlobalValues()
+			}
 			globals[e.Option] = e.Value
 		}
 	}
-	vals := optionValues(ec.resolvePackageOptions(source, globals))
+	if globals != nil {
+		resolved := ec.resolvePackageOptions(source, globals)
+		for _, e := range p {
+			if e.Package == "" {
+				vals[e.Option] = resolved[e.Option].Value
+			}
+		}
+	}
 	for _, e := range p {
 		if e.Package == source {
 			vals[e.Option] = e.Value
@@ -176,7 +187,7 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 				break
 			}
 		}
-		return slices.DeleteFunc(out, func(p plan) bool { return !s.possible(c, want, s.projectedValues(c.source, p)) })
+		return slices.DeleteFunc(out, func(p plan) bool { return !s.possible(c, want, s.projectedEdits(c.source, p)) })
 	}
 	if c.Matched == want {
 		return []plan{{}}
@@ -192,7 +203,7 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 			return
 		}
 		p := plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}}
-		if c.Package == "" && !SameValue(s.projectedValues(c.source, p)[c.Option], v) {
+		if c.Package == "" && !SameValue(s.projectedEdits(c.source, p)[c.Option], v) {
 			return
 		}
 		out = s.collect(out, p)
