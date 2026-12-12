@@ -28,7 +28,7 @@ Go-based C/C++ build system. Build instructions are written in Go (`build.go`) u
 
 ## Conditional API
 
-`If` (if bool then values), `Select` (map option value), `When` (matches any of the supplied values, returns bool), `WhenNot` (discovery-safe inverse compare; returns `true` during discovery when config is nil), `WhenAny` (alias for `When` with multiple values).
+`If` (if bool then values), `Select` (map option value), `When` (matches any of the supplied values, returns bool), `WhenNot` (inverse compare against `values`), `WhenAny` (alias for `When` with multiple values). Conditional package dependencies use `AddRequiresIf` and `AddRequiresBy` instead.
 
 All setter methods return the receiver for chaining (exceptions: `SetDefaultFlags` returns nothing; `ConfigContext.AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalDefines`/`AddGlobalLdFlags`/`AddGlobalLinks` return nothing; `ConfigAccessor.MergeGlobals`, `Requires.Add`/`AddInfos`/`Reset` also return nothing). Use `filepath.Join()` for filesystem paths. Package IDs use `/` (e.g., `official/zlib`), target IDs use `:` (e.g., `lib:utils`). `SetBuildFunc` callback receives `*Package`, returns `error`.
 
@@ -466,11 +466,11 @@ In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildCo
 | `SetCfgVals` | `(vals map[string]any) *ConfigAccessor` | Replace the raw configuration values |
 | `SetOptions` | `(options map[string]*Option) *ConfigAccessor` | Replace the option map |
 | `MergeGlobals` | `(globalOptions map[string]*Option, globalVals map[string]any)` | Merge global options/values into this accessor |
-| `If` | `(option string, then ...string) []string` | `then` values if the bool option is true; returns `nil` when false. When config is nil (discovery) returns `then` unconditionally; when unset, falls back to the declared default. Bool options only — other types are a build error |
-| `Select` | `(option string, mapping map[string]string) []string` | Map option value to `[]string{mapped}` (or `nil` when unmapped/empty); when config is nil (discovery), returns all unique non-empty values in `mapping` sorted. In strict mode on `OptionChoice`, keys not in `SetValues` are a build error |
-| `When` | `(option string, values ...any) bool` | True when the option matches any supplied value (numerics across int/float64); requires at least one value; falls back to declared default when unset; returns `true` when config is nil (discovery) |
-| `WhenNot` | `(option string, values ...any) bool` | Discovery-safe inverse compare; requires at least one value; returns `true` when config is nil (discovery), otherwise `!When(option, values...)` |
-| `WhenAny` | `(option string, values ...any) bool` | Discovery-safe multi-value compare: returns `true` when config is nil (discovery), otherwise `true` if the option matches any of `values` |
+| `If` | `(option string, then ...string) []string` | `then` values if the bool option is true; returns `nil` when false. When unset, falls back to the declared default; if no config is attached, returns `then`. Bool options only — other types are a build error |
+| `Select` | `(option string, mapping map[string]string) []string` | Map option value to `[]string{mapped}` (or `nil` when unmapped/empty); if no config is attached, returns all unique non-empty values in `mapping` sorted. In strict mode on `OptionChoice`, keys not in `SetValues` are a build error |
+| `When` | `(option string, values ...any) bool` | True when the option matches any supplied value (numerics across int/float64); requires at least one value; falls back to declared default when unset; if no config is attached, returns `true` |
+| `WhenNot` | `(option string, values ...any) bool` | Inverse compare against `values`; requires at least one value; if no config is attached, returns `true`, otherwise `!When(option, values...)` |
+| `WhenAny` | `(option string, values ...any) bool` | Multi-value compare: returns `true` if the option matches any of `values` (or if no config is attached) |
 | `Option` | `(name string) *Option` | Get or create option. Intended for `OnConfig`: `BuildContext`, `InstallContext`, and `CleanContext` reject declaration after the config phase (build error). `ConfigContext` does not enforce this, but a late declaration never participates in value resolution — reads fall back to its default/zero value. Names containing `/` are rejected; cross-package reads are read-only |
 
 ---

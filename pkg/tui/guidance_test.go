@@ -466,6 +466,36 @@ func TestGuideCancelDuringCheck(t *testing.T) {
 	}
 }
 
+func TestGuideFooterPreservesStatusAndShortcuts(t *testing.T) {
+	m := guideModel(t, guideInput(t))
+	m.ed().Set("//can", "canopen", true)
+	m.refreshPreview()
+	for _, size := range [][2]int{{160, 45}, {80, 24}, {60, 8}, {50, 8}} {
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		v := m.View()
+		plain := stripAnsi(v)
+		if lipgloss.Width(v) > size[0] || lipgloss.Height(v) > size[1] {
+			t.Fatalf("%v overflow %dx%d:\n%s", size, lipgloss.Width(v), lipgloss.Height(v), plain)
+		}
+		for _, want := range []string{"i conditions", "v view", "e analyze", "Tab", "Ctrl+S", "F1"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%v missing %q:\n%s", size, want, plain)
+			}
+		}
+		if size[1] >= 12 && (!strings.Contains(plain, "1 modified") || !strings.Contains(plain, "Ctrl+D")) {
+			t.Fatalf("%v missing modified badge or Ctrl+D:\n%s", size, plain)
+		}
+		if size[1] < 12 && !strings.Contains(plain, "*1") {
+			t.Fatalf("%v missing compact modified count:\n%s", size, plain)
+		}
+	}
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	mouseTestClickText(t, m, "v view")
+	if m.guidePage() != guideOptions {
+		t.Fatalf("click on guide bar did not switch page: %v", m.guidePage())
+	}
+}
+
 func TestGuideNavigate(t *testing.T) {
 	m := guideModel(t, guideInput(t))
 	view := stripAnsi(m.View())

@@ -58,13 +58,28 @@ type DependencyReason struct {
 	Matched      bool              `json:"matched"`
 	Conditions   []ConditionReason `json:"conditions,omitempty"`
 }
+type ConditionOp string
+
+const (
+	OpAlways  ConditionOp = "always"
+	OpEq      ConditionOp = "eq"
+	OpNe      ConditionOp = "ne"
+	OpIn      ConditionOp = "in"
+	OpNotIn   ConditionOp = "notIn"
+	OpAll     ConditionOp = "all"
+	OpAny     ConditionOp = "any"
+	OpNot     ConditionOp = "not"
+	OpPrivate ConditionOp = "private"
+	OpUnknown ConditionOp = "unknown"
+)
+
 type ConditionReason struct {
 	privateMatch bool
 	privateOwner string
 	mayChange    bool
 	condition    api.Condition
 	source       string
-	Op           string            `json:"op"`
+	Op           ConditionOp       `json:"op"`
 	Branch       string            `json:"branch,omitempty"`
 	Package      string            `json:"package,omitempty"`
 	Option       string            `json:"option,omitempty"`
@@ -72,6 +87,10 @@ type ConditionReason struct {
 	Values       []any             `json:"values,omitempty"`
 	Children     []ConditionReason `json:"children,omitempty"`
 	Matched      bool              `json:"matched"`
+}
+
+func (c ConditionReason) HasTruth() bool {
+	return c.Op != OpPrivate && c.Op != OpUnknown
 }
 
 func (u *ScopeSession) PreviewAvailable() bool {
@@ -190,8 +209,8 @@ func (u *ScopeSession) edgeDependsOn(d *dependency, e Edit, before *ScopeSession
 		delete(vals, e.Option)
 	}
 	for _, alt := range d.alternatives {
-		_, _, _, _, match, err := api.BindCondition(alt.condition, vals, opts)
-		if err != nil || match {
+		res, err := api.BindCondition(alt.condition, vals, opts)
+		if err != nil || res.Matched {
 			return false
 		}
 	}
@@ -284,28 +303,29 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 	vals := optionValues(resolved)
 	var describe func(api.Condition) ConditionReason
 	describe = func(c api.Condition) ConditionReason {
-		op, name, vs, children, hit, err := api.BindCondition(c, vals, opts)
+		res, err := api.BindCondition(c, vals, opts)
 		if err != nil {
-			return ConditionReason{Op: "unknown"}
+			return ConditionReason{Op: OpUnknown}
 		}
+		op := ConditionOp(res.Op)
 		if op == "" {
-			op = "always"
+			op = OpAlways
 		}
-		fact := ConditionReason{Op: op, Values: vs, Matched: hit, condition: c, source: d.from}
-		if name != "" {
-			def := u.Options[d.from][name]
+		fact := ConditionReason{Op: op, Values: res.Values, Matched: res.Matched, condition: c, source: d.from}
+		if res.Option != "" {
+			def := u.Options[d.from][res.Option]
 			if def == nil {
-				value := u.visibleOwner(resolved[name])
-				return ConditionReason{Op: "private", privateMatch: hit, privateOwner: value.Owner, mayChange: !r.SourceActive || value.Provenance == ProvenanceDerived}
+				value := u.visibleOwner(resolved[res.Option])
+				return ConditionReason{Op: OpPrivate, privateMatch: res.Matched, privateOwner: value.Owner, mayChange: !r.SourceActive || value.Provenance == ProvenanceDerived}
 			}
-			fact.Package, fact.Option = d.from, name
+			fact.Package, fact.Option = d.from, res.Option
 			if def.IsGlobal() {
 				fact.Package = ""
 			}
-			current := u.conditionValue(d.from, name, resolved[name])
+			current := u.conditionValue(d.from, res.Option, resolved[res.Option])
 			fact.Current = &current
 		}
-		for _, child := range children {
+		for _, child := range res.Children {
 			fact.Children = append(fact.Children, describe(child))
 		}
 		return fact

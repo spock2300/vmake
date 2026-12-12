@@ -219,30 +219,30 @@ func (m *Model) conditionRows(rows []guideRow, c config.ConditionReason, key str
 	prefix := strings.Repeat(" ", min(depth, 8))
 	if c.Matched {
 		prefix += "✓ "
-	} else if c.Op != "private" && c.Op != "unknown" {
+	} else if c.HasTruth() {
 		prefix += "· "
 	}
-	op := c.Op
-	switch op {
-	case "any":
+	op := string(c.Op)
+	switch c.Op {
+	case config.OpAny:
 		op = m.localized("Any of", "任一满足")
-	case "all":
+	case config.OpAll:
 		op = m.localized("All of", "全部满足")
-	case "not":
+	case config.OpNot:
 		op = m.localized("Not", "不满足")
-	case "always":
+	case config.OpAlways:
 		op = m.localized("Always", "无条件")
-	case "private":
+	case config.OpPrivate:
 		op = m.localized("Private condition", "内部条件")
-	case "unknown":
+	case config.OpUnknown:
 		op = m.localized("Unknown", "未知")
-	case "eq":
+	case config.OpEq:
 		op = "="
-	case "ne":
+	case config.OpNe:
 		op = "≠"
-	case "in":
+	case config.OpIn:
 		op = m.localized("in", "属于")
-	case "notIn":
+	case config.OpNotIn:
 		op = m.localized("not in", "不属于")
 	}
 	if len(c.Children) > 0 {
@@ -316,8 +316,11 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 	}
 	return strings.Join(lines, "\n")
 }
+func (m *Model) hasGuideBar() bool {
+	return m.guideAvailable() && !m.editing && !m.descEditing && !m.runningMenuconfig
+}
 func (m *Model) guideBar(s *screen, ch chromeLayout) string {
-	if !m.guideAvailable() || m.editing || m.descEditing || m.runningMenuconfig {
+	if !m.hasGuideBar() {
 		return ch.footer
 	}
 	var bar string
@@ -326,6 +329,26 @@ func (m *Model) guideBar(s *screen, ch chromeLayout) string {
 		items = append(items, helpEntry{"?", m.localized("detail", "详情")})
 	}
 	items = append(items, helpEntry{"^K", m.localized("check draft", "校验草稿")}, helpEntry{"esc", m.localized("back", "返回")})
+	if m.height < 12 {
+		tail := "Tab Ctrl+S F1"
+		if m.hasAnyMultiUnitChanges() {
+			tail = fmt.Sprintf("*%d %s", m.totalModifiedCount(), tail)
+		}
+		limit := m.width - lipgloss.Width(tail) - 2
+		for _, item := range items {
+			x := lipgloss.Width(bar)
+			label := item.key + " " + item.act
+			if x+lipgloss.Width(label) > limit {
+				break
+			}
+			s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: s.headerH + s.mainH, width: lipgloss.Width(label), height: 1}, action: item.key})
+			bar += label + "  "
+		}
+		if bar == "" {
+			return truncateDisplay(tail, m.width)
+		}
+		return bar + tail
+	}
 	for _, item := range items {
 		x := lipgloss.Width(bar)
 		label := item.key + " " + item.act
@@ -335,11 +358,7 @@ func (m *Model) guideBar(s *screen, ch chromeLayout) string {
 		s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: s.headerH + s.mainH, width: lipgloss.Width(label), height: 1}, action: item.key})
 		bar += label + "  "
 	}
-	_, rest, ok := strings.Cut(ch.footer, "\n")
-	if ok {
-		return strings.TrimSpace(bar) + "\n" + rest
-	}
-	return strings.TrimSpace(bar)
+	return strings.TrimSpace(bar) + "\n" + ch.footer
 }
 func (m *Model) guideMouse(msg tea.MouseMsg, s screen) (bool, tea.Cmd) {
 	for _, h := range s.guideHits {

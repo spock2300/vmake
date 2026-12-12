@@ -199,7 +199,7 @@ func (app *cliApp) printCondition(c config.ConditionReason, indent string) {
 	if c.Current != nil {
 		app.printf(" %s %v (current: %v, %s)", pipeline.AppliedChange{Pkg: c.Package, Opt: c.Option}.Key(), c.Values, c.Current.Value, c.Current.Provenance)
 	}
-	if c.Op != "private" && c.Op != "unknown" {
+	if c.HasTruth() {
 		app.printf(" = %t", c.Matched)
 	}
 	app.println()

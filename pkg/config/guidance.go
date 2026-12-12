@@ -13,23 +13,45 @@ import (
 	"sync/atomic"
 )
 
+type CheckStatus string
+
+const (
+	CheckUnchecked CheckStatus = "unchecked"
+	CheckPassed    CheckStatus = "passed"
+	CheckFailed    CheckStatus = "failed"
+)
+
+type AnalysisStatus string
+
+const (
+	StatusSatisfied    AnalysisStatus = "satisfied"
+	StatusSuggestions  AnalysisStatus = "suggestions"
+	StatusBlocked      AnalysisStatus = "blocked"
+	StatusManual       AnalysisStatus = "manual"
+	StatusNoSuggestion AnalysisStatus = "no-suggestion"
+)
+
+var draftRevisionSeq atomic.Uint64
+
+func nextDraftRevision() uint64 { return draftRevisionSeq.Add(1) }
+
 type Suggestion struct {
-	Unit     string `json:"unit"`
-	Package  string `json:"package"`
-	Active   bool   `json:"active"`
-	Edits    []Edit `json:"edits"`
-	Impact   Impact `json:"impact"`
-	Check    string `json:"check"`
-	Blocked  string `json:"blocked,omitempty"`
-	revision *byte
+	Unit     string      `json:"unit"`
+	Package  string      `json:"package"`
+	Active   bool        `json:"active"`
+	Edits    []Edit      `json:"edits"`
+	Impact   Impact      `json:"impact"`
+	Check    CheckStatus `json:"check"`
+	Blocked  string      `json:"blocked,omitempty"`
+	revision uint64
 	checked  *atomic.Bool
 	proof    [32]byte
 }
 type Analysis struct {
-	Status      string       `json:"status"`
-	Complete    bool         `json:"complete"`
-	Trials      int          `json:"trials"`
-	Suggestions []Suggestion `json:"suggestions,omitempty"`
+	Status      AnalysisStatus `json:"status"`
+	Complete    bool           `json:"complete"`
+	Trials      int            `json:"trials"`
+	Suggestions []Suggestion   `json:"suggestions,omitempty"`
 }
 type guidedEdit struct {
 	before *ConfigFile
@@ -67,13 +89,13 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 	if err != nil {
 		return Analysis{}, err
 	}
-	a := Analysis{Complete: true, Status: "no-suggestion"}
+	a := Analysis{Complete: true, Status: StatusNoSuggestion}
 	if e.Active == active {
-		a.Status = "satisfied"
+		a.Status = StatusSatisfied
 		return a, nil
 	}
 	if e.Root {
-		a.Status = "manual"
+		a.Status = StatusManual
 		return a, nil
 	}
 	solver := search{scope: u}
@@ -142,24 +164,24 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 		a.Complete = false
 	}
 	if len(a.Suggestions) != 0 {
-		a.Status = "suggestions"
+		a.Status = StatusSuggestions
 		if a.Suggestions[0].Blocked != "" {
-			a.Status = "blocked"
+			a.Status = StatusBlocked
 		}
 	}
 	return a, nil
 }
-func (p Suggestion) cost() int {
-	cost := plan(p.Edits).cost() + len(p.Impact.Added) + len(p.Impact.Removed)
-	if p.Impact.Before.Chip != p.Impact.After.Chip || p.Impact.Before.Toolchain != p.Impact.After.Toolchain {
+func (sug Suggestion) cost() int {
+	cost := plan(sug.Edits).cost() + len(sug.Impact.Added) + len(sug.Impact.Removed)
+	if sug.Impact.Before.Chip != sug.Impact.After.Chip || sug.Impact.Before.Toolchain != sug.Impact.After.Toolchain {
 		cost += 20
 	}
 	return cost
 }
-func (p Suggestion) digest() [32]byte { b, _ := json.Marshal(p); return sha256.Sum256(b) }
+func (sug Suggestion) digest() [32]byte { b, _ := json.Marshal(sug); return sha256.Sum256(b) }
 
 func (u *ScopeSession) trial(pkg string, active bool, p plan, evidence *attribution) (Suggestion, *ScopeSession) {
-	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: slices.Clone(p), revision: u.parent.revision, checked: new(atomic.Bool), Check: "unchecked"}
+	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: slices.Clone(p), revision: u.parent.revision, checked: new(atomic.Bool), Check: CheckUnchecked}
 	v := u.parent.Snapshot().Scope(u.name)
 	for _, e := range p {
 		if validate := v.parent.validateEdit; validate != nil {
@@ -218,12 +240,12 @@ func (u *ScopeSession) evaluateTrial() error {
 	}
 	return nil
 }
-func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
-	if p.revision != u.parent.revision || u.name != p.Unit || p.Blocked != "" || p.proof != p.digest() {
+func (u *ScopeSession) revalidate(sug Suggestion) (*ScopeSession, error) {
+	if sug.revision != u.parent.revision || u.name != sug.Unit || sug.Blocked != "" || sug.proof != sug.digest() {
 		return nil, fmt.Errorf("stale or blocked suggestion; analyze again")
 	}
-	fresh, v := u.trial(p.Package, p.Active, p.Edits, &attribution{})
-	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(p.Edits, fresh.Edits) || !reflect.DeepEqual(p.Impact, fresh.Impact) {
+	fresh, v := u.trial(sug.Package, sug.Active, sug.Edits, &attribution{})
+	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(sug.Edits, fresh.Edits) || !reflect.DeepEqual(sug.Impact, fresh.Impact) {
 		return nil, fmt.Errorf("configuration impact changed; analyze and confirm again")
 	}
 	return v, nil
@@ -231,7 +253,7 @@ func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
 func (u *ScopeSession) publishTrial(v *ScopeSession) {
 	v.parent = u.parent
 	*u = *v
-	u.parent.revision = new(byte)
+	u.parent.revision = nextDraftRevision()
 }
 func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err error) {
 	defer func() {
@@ -276,54 +298,54 @@ func (u *ScopeSession) CheckAnalysis(ctx context.Context, a *Analysis) error {
 		return nil
 	}
 	checked := slices.Clone(a.Suggestions)
-	for i, p := range checked {
-		if p.Blocked != "" {
+	for i, sug := range checked {
+		if sug.Blocked != "" {
 			continue
 		}
-		result, err := u.CheckSuggestion(ctx, p)
+		result, err := u.CheckSuggestion(ctx, sug)
 		if err != nil {
 			return err
 		}
 		checked[i] = result
 	}
 	a.Suggestions = checked
-	if !slices.ContainsFunc(checked, func(p Suggestion) bool { return p.Blocked == "" }) {
-		a.Status = "blocked"
+	if !slices.ContainsFunc(checked, func(sug Suggestion) bool { return sug.Blocked == "" }) {
+		a.Status = StatusBlocked
 	}
 	return nil
 }
 
-func (u *ScopeSession) CheckSuggestion(ctx context.Context, p Suggestion) (Suggestion, error) {
+func (u *ScopeSession) CheckSuggestion(ctx context.Context, sug Suggestion) (Suggestion, error) {
 	if err := ctx.Err(); err != nil {
 		return Suggestion{}, err
 	}
-	v, err := u.revalidate(p)
+	v, err := u.revalidate(sug)
 	if err != nil {
 		return Suggestion{}, err
 	}
-	p.checked.Store(true)
+	sug.checked.Store(true)
 	issues, err := v.parent.CheckDraft(ctx)
 	if err != nil {
 		return Suggestion{}, err
 	}
-	p.Check = "passed"
+	sug.Check = CheckPassed
 	if len(issues) > 0 {
-		p.Check = "failed"
-		p.Blocked = strings.Join(issues, "; ")
+		sug.Check = CheckFailed
+		sug.Blocked = strings.Join(issues, "; ")
 	}
-	p.proof = p.digest()
-	return p, nil
+	sug.proof = sug.digest()
+	return sug, nil
 }
 
-func (u *ScopeSession) ApplySuggestion(p Suggestion) error {
-	v, err := u.revalidate(p)
+func (u *ScopeSession) ApplySuggestion(sug Suggestion) error {
+	v, err := u.revalidate(sug)
 	if err != nil {
 		return err
 	}
-	if p.Check == "unchecked" && p.checked.Load() {
+	if sug.Check == CheckUnchecked && sug.checked.Load() {
 		return fmt.Errorf("use the strict check result or analyze again")
 	}
-	if p.Check == "passed" {
+	if sug.Check == CheckPassed {
 		issues, err := v.parent.CheckDraft(context.Background())
 		if err != nil {
 			return err
@@ -332,7 +354,7 @@ func (u *ScopeSession) ApplySuggestion(p Suggestion) error {
 			return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; "))
 		}
 	}
-	v.undo = &guidedEdit{before: u.draftLeaf, edits: slices.Clone(p.Edits)}
+	v.undo = &guidedEdit{before: u.draftLeaf, edits: slices.Clone(sug.Edits)}
 	u.publishTrial(v)
 	return nil
 }

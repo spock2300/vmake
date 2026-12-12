@@ -267,11 +267,11 @@ func (m *Model) trialContent() (string, []string) {
 	}
 	p := v.selected()
 	if p == nil {
-		reason := a.Status
+		reason := string(a.Status)
 		switch a.Status {
-		case "manual":
+		case config.StatusManual:
 			reason = m.localized("Build root: change the configuration roots manually.", "构建入口：需手动调整配置根。")
-		case "no-suggestion":
+		case config.StatusNoSuggestion:
 			reason = m.localized("No verified suggestion found.", "未找到已验证的建议。")
 		}
 		return title, []string{m.selectedPkg, reason}
@@ -282,12 +282,12 @@ func (m *Model) trialContent() (string, []string) {
 	}
 	title += fmt.Sprintf("  %d/%d · %s · %s", v.index+1, len(a.Suggestions), goal, p.Check)
 	if v.confirm {
-		title = m.localized("Apply to draft only?", "仅应用到草稿？") + " · " + p.Check
+		title = m.localized("Apply to draft only?", "仅应用到草稿？") + " · " + string(p.Check)
 	}
 	lines := []string{"@" + p.Unit + ":" + p.Package}
 	if p.Blocked != "" {
 		lines = append(lines, m.localized("Blocked: ", "阻塞：")+p.Blocked)
-	} else if p.Check == "unchecked" {
+	} else if p.Check == config.CheckUnchecked {
 		lines = append(lines, m.localized("Preview only · not strictly checked or built", "仅预览 · 未严格校验或构建"))
 	} else {
 		lines = append(lines, m.localized("Checked · not built", "已校验 · 未构建"))

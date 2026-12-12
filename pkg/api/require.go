@@ -71,9 +71,23 @@ func BindVisitRequires(p *Package, visit func(string, Condition, string)) {
 	}
 }
 
-func BindCondition(c Condition, values map[string]any, opts map[string]*Option) (string, string, []any, []Condition, bool, error) {
+type BindConditionResult struct {
+	Op       string
+	Option   string
+	Values   []any
+	Children []Condition
+	Matched  bool
+}
+
+func BindCondition(c Condition, values map[string]any, opts map[string]*Option) (BindConditionResult, error) {
 	hit, err := c.matches(values, opts)
-	return c.op, c.option, slices.Clone(c.values), slices.Clone(c.children), hit, err
+	return BindConditionResult{
+		Op:       string(c.op),
+		Option:   c.option,
+		Values:   slices.Clone(c.values),
+		Children: slices.Clone(c.children),
+		Matched:  hit,
+	}, err
 }
 
 func BindActiveRequires(p *Package, values map[string]any, opts map[string]*Option) ([]RequireInfo, error) {

@@ -139,14 +139,14 @@ func (s *search) possible(c ConditionReason, want bool, vals map[string]any) boo
 		return false
 	}
 	switch c.Op {
-	case "unknown":
+	case OpUnknown:
 		return false
-	case "private":
+	case OpPrivate:
 		return c.mayChange || c.privateMatch == want
-	case "not":
+	case OpNot:
 		return s.possible(c.Children[0], !want, vals)
-	case "all", "any":
-		all := (c.Op == "all") == want
+	case OpAll, OpAny:
+		all := (c.Op == OpAll) == want
 		for _, child := range c.Children {
 			if s.possible(child, want, vals) != all {
 				return !all
@@ -157,8 +157,8 @@ func (s *search) possible(c ConditionReason, want bool, vals map[string]any) boo
 	if _, ok := vals[c.Option]; !ok {
 		return c.Matched == want
 	}
-	_, _, _, _, hit, err := api.BindCondition(c.condition, vals, nil)
-	return err == nil && hit == want
+	res, err := api.BindCondition(c.condition, vals, nil)
+	return err == nil && res.Matched == want
 }
 
 func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
@@ -166,9 +166,9 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 		return nil
 	}
 	switch c.Op {
-	case "unknown":
+	case OpUnknown:
 		return nil
-	case "private":
+	case OpPrivate:
 		if c.privateMatch != want {
 			if !c.mayChange {
 				return nil
@@ -180,15 +180,15 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 			}
 		}
 		return []plan{{}}
-	case "always":
+	case OpAlways:
 		if want {
 			return []plan{{}}
 		}
 		return nil
-	case "not":
+	case OpNot:
 		return s.condition(c.Children[0], !want, path)
-	case "all", "any":
-		all := (c.Op == "all") == want
+	case OpAll, OpAny:
+		all := (c.Op == OpAll) == want
 		var out []plan
 		if all {
 			out = []plan{{}}
@@ -226,7 +226,7 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 		}
 		out = s.collect(out, p)
 	}
-	if want != (c.Op == "ne" || c.Op == "notIn") {
+	if want != (c.Op == OpNe || c.Op == OpNotIn) {
 		for _, v := range c.Values {
 			if !s.step() {
 				break

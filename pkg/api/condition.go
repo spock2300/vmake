@@ -7,42 +7,54 @@ import (
 	"strings"
 )
 
+type conditionOp string
+
+const (
+	opEq    conditionOp = "eq"
+	opNe    conditionOp = "ne"
+	opIn    conditionOp = "in"
+	opNotIn conditionOp = "notIn"
+	opAll   conditionOp = "all"
+	opAny   conditionOp = "any"
+	opNot   conditionOp = "not"
+)
+
 type Condition struct {
-	op       string
+	op       conditionOp
 	option   string
 	values   []any
 	children []Condition
 }
 
 func Enabled(option string) Condition         { return Eq(option, true) }
-func Eq(option string, v any) Condition       { return predicate("eq", option, []any{v}) }
-func Ne(option string, v any) Condition       { return predicate("ne", option, []any{v}) }
-func In(option string, v ...any) Condition    { return predicate("in", option, v) }
-func NotIn(option string, v ...any) Condition { return predicate("notIn", option, v) }
-func All(cs ...Condition) Condition           { return combination("all", cs) }
-func Any(cs ...Condition) Condition           { return combination("any", cs) }
-func Not(c Condition) Condition               { return combination("not", []Condition{c}) }
+func Eq(option string, v any) Condition       { return predicate(opEq, option, []any{v}) }
+func Ne(option string, v any) Condition       { return predicate(opNe, option, []any{v}) }
+func In(option string, v ...any) Condition    { return predicate(opIn, option, v) }
+func NotIn(option string, v ...any) Condition { return predicate(opNotIn, option, v) }
+func All(cs ...Condition) Condition           { return combination(opAll, cs) }
+func Any(cs ...Condition) Condition           { return combination(opAny, cs) }
+func Not(c Condition) Condition               { return combination(opNot, []Condition{c}) }
 
-func predicate(op, option string, values []any) Condition {
+func predicate(op conditionOp, option string, values []any) Condition {
 	if strings.TrimSpace(option) == "" || strings.Contains(option, ":") || len(values) == 0 {
-		fatalScript("", op, "expected a local or declared global option and at least one value, got %q", option)
+		fatalScript("", string(op), "expected a local or declared global option and at least one value, got %q", option)
 	}
 	for _, v := range values {
 		switch v.(type) {
 		case int, string, bool:
 		default:
-			fatalScript("", op, "invalid condition value for %q: %T", option, v)
+			fatalScript("", string(op), "invalid condition value for %q: %T", option, v)
 		}
 	}
 	return Condition{op: op, option: option, values: slices.Clone(values)}
 }
-func combination(op string, cs []Condition) Condition {
+func combination(op conditionOp, cs []Condition) Condition {
 	if len(cs) == 0 {
-		fatalScript("", op, "empty combination")
+		fatalScript("", string(op), "empty combination")
 	}
 	for _, c := range cs {
 		if c.op == "" {
-			fatalScript("", op, "uninitialized condition")
+			fatalScript("", string(op), "uninitialized condition")
 		}
 	}
 	return Condition{op: op, children: slices.Clone(cs)}
@@ -70,11 +82,11 @@ func (c Condition) matches(values map[string]any, opts map[string]*Option) (bool
 	switch c.op {
 	case "":
 		return true, nil
-	case "not":
+	case opNot:
 		hit, err := c.children[0].matches(values, opts)
 		return !hit, err
-	case "all", "any":
-		all := c.op == "all"
+	case opAll, opAny:
+		all := c.op == opAll
 		for _, child := range c.children {
 			hit, err := child.matches(values, opts)
 			if err != nil || hit != all {
@@ -97,7 +109,7 @@ func (c Condition) matches(values map[string]any, opts map[string]*Option) (bool
 		}
 	}
 	hit := slices.ContainsFunc(c.values, func(w any) bool { return valuesEqual(v, w) })
-	return hit != (c.op == "ne" || c.op == "notIn"), nil
+	return hit != (c.op == opNe || c.op == opNotIn), nil
 }
 
 func (c Condition) unsetChoice(opt *Option, value any) bool {

@@ -257,6 +257,10 @@ func (m *Model) fillOverlay(s *screen) {
 func (m *Model) chrome() chromeLayout {
 	header, descRow, scopeTabs := m.renderHeaderWithDesc(0, true)
 	footer := m.renderFooterWithin(0)
+	guideH := 0
+	if m.hasGuideBar() {
+		guideH = 1
+	}
 	treeStyle := treePanelStyle(m.focusArea == 0, m.treePanelWidth())
 	optionStyle := optionsPanelStyle(m.focusArea == 1, m.optionsPanelWidth())
 	minTreeHeight := 2 + treeStyle.GetVerticalFrameSize()
@@ -264,20 +268,21 @@ func (m *Model) chrome() chromeLayout {
 		minTreeHeight++
 	}
 	minMainHeight := max(minTreeHeight, 2+optionStyle.GetVerticalFrameSize())
-	if lipgloss.Height(header)+lipgloss.Height(footer)+max(minMainHeight, 3) > m.height {
+	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+max(minMainHeight, 3) > m.height {
 		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
 	}
-	if lipgloss.Height(header)+lipgloss.Height(footer)+minMainHeight > m.height {
-		minFooterHeight := 1 + footerBorderStyle().GetVerticalFrameSize()
+	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+minMainHeight > m.height {
+		minFooterHeight := 1 + footerBorderStyle().GetVerticalFrameSize() + guideH
 		header, descRow, scopeTabs = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
-		footer = m.renderFooterWithin(m.height - minMainHeight - lipgloss.Height(header))
+		footer = m.renderFooterWithin(m.height - minMainHeight - lipgloss.Height(header) - guideH)
 	}
 	if m.height < 12 {
 		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
 		footer = "Tab · / · F1 · Ctrl+S · Esc"
+		guideH = 0
 	}
 	headerH := lipgloss.Height(header)
-	footerH := lipgloss.Height(footer)
+	footerH := lipgloss.Height(footer) + guideH
 	return chromeLayout{
 		header:    header,
 		footer:    footer,

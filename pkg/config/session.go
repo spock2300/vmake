@@ -98,7 +98,7 @@ type ConfigSession struct {
 	validateEdit     func(string, string, any) error
 	publicDiagnostic func(string) string
 	check            DraftChecker
-	revision         *byte
+	revision         uint64
 	dependencies     func() *DependencyIndex
 	multiUnit        bool
 	resolved         *ResolvedProjectConfig
@@ -234,7 +234,7 @@ func NewSession(in SessionInput) *ConfigSession {
 	s := &ConfigSession{
 		validateEdit: in.ValidateEdit, publicDiagnostic: in.PublicDiagnostic,
 		check:           in.Check,
-		revision:        new(byte),
+		revision:        nextDraftRevision(),
 		dependencies:    in.Dependencies,
 		multiUnit:       in.MultiUnit,
 		resolved:        in.Resolved,
@@ -420,7 +420,7 @@ func (s *ConfigSession) SetDescription(desc string) {
 		return
 	}
 	if s.desc != desc {
-		s.revision = new(byte)
+		s.revision = nextDraftRevision()
 	}
 	s.desc = desc
 }
