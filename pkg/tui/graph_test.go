@@ -217,7 +217,7 @@ func TestWorkbench_ThreeZonesTraversalAndLivePreview(t *testing.T) {
 	m.height = 30
 
 	treeTxt := stripAnsi(m.layout().treeContent)
-	for _, want := range []string{"全局 (8)", "本地 (5)", "firmware (12)", "board-py32f539-evb (16)", "lvgl-demos (2)", "hl/hl-mcu-sdk (4)", "py32f539 (3)", "未启用 (3)"} {
+	for _, want := range []string{"全局 (8)", "本地 (5)", "firmware (12)", "board-py32f539-evb (16)", "lvgl-demos (2)", "hl/hl-mcu-sdk (4)", "py32f539 (3)", "未生效 (3)"} {
 		if !strings.Contains(treeTxt, want) {
 			t.Fatalf("expected %q in active workbench tree:\n%s", want, treeTxt)
 		}
@@ -690,7 +690,7 @@ func TestWorkbench_ContainerGroupingSummaryAndNoFakeRoot(t *testing.T) {
 	if strings.Contains(treeTxt, "hl/hl-mcu-sdk/system") {
 		t.Fatalf("container header must not absorb child directory segment:\n%s", treeTxt)
 	}
-	if strings.Contains(treeTxt, "未启用") {
+	if strings.Contains(treeTxt, "未生效") {
 		t.Fatalf("active 0-option packages must not create an Inactive group:\n%s", treeTxt)
 	}
 

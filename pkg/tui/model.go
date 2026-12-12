@@ -98,6 +98,7 @@ type Model struct {
 	choiceValues []string
 	detailOff    int
 
+	guide        guideState
 	positions    map[string]navigation
 	searchOrigin *navigation
 	filterActive bool
@@ -153,6 +154,7 @@ func NewModel(in Input) Model {
 	m := Model{
 		save: in.Save, reload: in.Reload,
 		session:       sess,
+		guide:         guideState{enabled: wb.Dependencies != nil},
 		treeCursor:    0,
 		optCursor:     0,
 		focusArea:     0,
@@ -440,6 +442,9 @@ func (m *Model) jumpToMatch(pkgName, optName string) bool {
 	m.treeCursor = idx
 	m.selectCurrentNode()
 	if optName != "" {
+		if m.guideAvailable() {
+			m.setGuidePage(guideOptions)
+		}
 		visible := m.visibleOptions()
 		found := false
 		for i, item := range visible {

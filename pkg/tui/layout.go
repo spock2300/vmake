@@ -10,7 +10,8 @@ import (
 )
 
 type screen struct {
-	tooSmall bool
+	guideHits []guideHit
+	tooSmall  bool
 
 	headerH  int
 	footerH  int
@@ -173,11 +174,16 @@ func (m *Model) fillNormal(s *screen) {
 	optionStyle := optionsPanelStyle(m.focusArea == 1, m.optionsPanelWidth())
 	s.optionsW = m.optionsPanelWidth()
 	s.optionsContentW = m.optionsContentWidth()
-	s.optionsLeft = s.treeW + optionStyle.GetBorderLeftSize()
+	links := m.linkWidth()
+	s.optionsLeft = s.treeW + links + optionStyle.GetBorderLeftSize()
 	s.advancedToggle, s.languageSelector = m.headerControlRects()
 	var rightCol string
 	var opt optionLayout
-	if egoInner := m.egoGraphInnerHeight(s.contentH); egoInner > 0 {
+	if page := m.guidePage(); page != guideOptions && (!m.singleColumn() || m.focusArea == 1) {
+		s.optionsTopY = s.headerH
+		s.optionContent = m.guidePanel(s, page, s.optionsLeft, s.optionsW, s.contentH, m.focusArea == 1)
+		rightCol = optionStyle.MaxHeight(s.contentH).Render(s.optionContent)
+	} else if egoInner := m.egoGraphInnerHeight(s.contentH); egoInner > 0 {
 		graphStyle := egoGraphPanelStyle(m.focusArea == 0, s.optionsW)
 		graphContent, boxes := m.egoGraphBody(s.contentH)
 		graphPanel := graphStyle.MaxHeight(egoInner + 1).Render(graphContent)
@@ -212,6 +218,11 @@ func (m *Model) fillNormal(s *screen) {
 	for i := range s.optionRows {
 		s.optionRows[i].y += s.optionsTopY
 	}
+	if links > 0 {
+		body := m.guidePanel(s, guideLinks, s.treeW+1, links-1, s.contentH, false)
+		center := optionsPanelStyle(false, links-1).MaxHeight(s.contentH).Render(body)
+		rightCol = lipgloss.JoinHorizontal(lipgloss.Top, center, rightCol)
+	}
 	main := lipgloss.JoinHorizontal(lipgloss.Top, treePanel, rightCol)
 	if m.singleColumn() {
 		if m.focusArea == 0 {
@@ -227,7 +238,7 @@ func (m *Model) fillNormal(s *screen) {
 		}
 	}
 	s.mainH = lipgloss.Height(main)
-	s.view = lipgloss.JoinVertical(lipgloss.Left, ch.header, main, ch.footer)
+	s.view = lipgloss.JoinVertical(lipgloss.Left, ch.header, main, m.guideBar(s, ch))
 }
 
 func (m *Model) fillOverlay(s *screen) {

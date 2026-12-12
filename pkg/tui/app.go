@@ -158,6 +158,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if m.guideKeyAction(msg.String()) {
+		return m, nil
+	}
 	switch msg.String() {
 	case "f1":
 		m.overlay = overlayHelp
@@ -349,6 +352,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	}
+	if handled, cmd := m.guideMouse(msg, s); handled {
+		return m, cmd
 	}
 	if m.ed().DisabledReason() == "" && mouseLeftPress(msg) && s.advancedToggle.contains(mx, my) {
 		m.toggleAdvanced()
@@ -655,6 +661,7 @@ func (m *Model) isGroupSelected() bool {
 }
 
 func (m *Model) selectCurrentNode() {
+	m.guide.cursor = 0
 	cur := m.currentTreeNode()
 	if cur != nil && cur.PkgName != "" && !cur.IsGroup {
 		m.selectedPkg = cur.PkgName

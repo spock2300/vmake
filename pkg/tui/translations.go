@@ -44,7 +44,7 @@ var translations = map[language]map[textID]string{
 		textTerminalTooSmall: "终端窗口太小，请至少调整到 50x8。", textToolchainErrors: "%d 个工具链定义不可用；运行 vmake toolchain list 查看详情", textSelectedToolchain: "当前工具链 %q：%v", textChipConflict: "芯片画像冲突：%s", textConflictValue: "<冲突>",
 		textDescription: "配置说明", textDescriptionNotSet: "（未设置）", textDescriptionEdit: "编辑说明",
 		textDependencies: "依赖关系", textUpstream: "上游 (本包依赖)", textCurrentPkg: "当前选中包", textDownstream: "下游 (依赖本包)",
-		textInactiveGroup: "未启用 / 无选项", textInactiveOnlyGroup: "未启用", textInactiveBadge: "未启用", textRootEntry: "构建入口 (Root)",
+		textInactiveGroup: "未生效 / 无选项", textInactiveOnlyGroup: "未生效", textInactiveBadge: "未生效", textRootEntry: "构建入口 (Root)",
 		textNoUpstream: "（无上游依赖）", textNoDownstream: "（无下游依赖）", textGlobalScope: "作用于 %d 个生效包",
 		textDerivedFrom: "派生来源", textDerivedBadge: "← 派生 %d 项", textExplicitBadge: "• 显式 %d 项", textExplicitSource: "配置文件显式设置", textSource: "值来源",
 		textStepDeps: "跳上下游", textCycleEdges: "切换邻边", textMoreItems: "+%d 项",

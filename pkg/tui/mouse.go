@@ -35,7 +35,7 @@ func (m *Model) optionsPanelWidth() int {
 	if m.singleColumn() {
 		return m.width - 2
 	}
-	return max(1, m.width-m.treePanelWidth()-5)
+	return max(1, m.width-m.treePanelWidth()-m.linkWidth()-5)
 }
 
 func (m *Model) optionsContentWidth() int {

@@ -34,6 +34,7 @@ func (m *Model) SwitchScope(idx int) {
 	if sess.ActiveIndex() == prevIdx {
 		return
 	}
+	m.guide.back = nil
 	if m.ed().DisabledReason() != "" {
 		m.focusArea = 0
 		return
