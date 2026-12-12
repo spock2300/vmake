@@ -168,6 +168,9 @@ func (m *Model) guideRows(page guidePage) []guideRow {
 	if e.Root {
 		add(m.localized("Build root", "构建入口"), "")
 	}
+	for _, unit := range e.OtherUnits {
+		rows = append(rows, guideRow{label: m.localized("Active in @", "生效于 @") + unit, unit: unit})
+	}
 	for _, edges := range [][]config.DependencyReason{e.Incoming, e.Outgoing} {
 		for _, d := range edges {
 			pkg, arrow := d.From, "← "
@@ -188,9 +191,6 @@ func (m *Model) guideRows(page guidePage) []guideRow {
 				}
 			}
 		}
-	}
-	for _, unit := range e.OtherUnits {
-		rows = append(rows, guideRow{label: m.localized("Active in @", "生效于 @") + unit, unit: unit})
 	}
 	return rows
 }
@@ -266,8 +266,13 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 	if page == guideLinks {
 		title = m.text(textDependencies)
 	} else if !m.isActivePkg(m.selectedPkg) {
-		title += " · " + m.localized("Not in this build", "未参与当前构建")
+		if lipgloss.Width(title+m.selectedPkg)+24 <= width {
+			title += " · " + m.localized("Not in this build", "未参与当前构建")
+		} else {
+			title += " · " + m.text(textInactiveBadge)
+		}
 	}
+	title += " · " + m.selectedPkg
 	rows := m.guideRows(page)
 	cap := max(1, height-1)
 	idx := 0

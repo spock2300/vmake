@@ -1444,6 +1444,8 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"←→", m.text(textMoveCursor)}, {"Home/End", m.text(textJump)}, {"Backspace", m.text(textDelete)},
 			{"Enter", m.text(textConfirm)}, {"Esc", m.text(textCancel)},
 		})
+	} else if m.focusArea == 1 && m.guidePage() != guideOptions {
+		helpText = m.localized("↑↓ select · Enter fold / locate · ? details · Tab packages · Ctrl+S save", "↑↓ 选择 · Enter 折叠或定位 · ? 详情 · Tab 构建包 · Ctrl+S 保存")
 	} else if m.focusArea == 0 {
 		entries := []helpEntry{
 			{"↑↓", m.text(textNavigate)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},

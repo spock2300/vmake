@@ -513,13 +513,17 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	out := optionLayout{off: m.optOff}
 	contentW := m.optionsContentWidth()
 	title := m.text(textOptions)
+	preconfig := m.guideAvailable() && !m.isActivePkg(m.selectedPkg)
+	if preconfig {
+		title += " · " + m.text(textInactiveBadge)
+	}
 	if m.selectedPkg != "" {
 		title += " · " + m.packageLabel(m.selectedPkg)
 	}
 	titleLine := panelTitleStyle.Render(title)
 	if m.selectedPkg != "" && !isSyntheticGroupPkg(m.selectedPkg) {
 		var badges []string
-		if !m.isActivePkg(m.selectedPkg) {
+		if !preconfig && !m.isActivePkg(m.selectedPkg) {
 			badges = append(badges, inactivePkgStyle.Render("◌ "+m.text(textInactiveBadge)))
 		}
 		if mc := m.pkgModifiedCount(m.selectedPkg); mc > 0 {

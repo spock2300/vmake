@@ -259,11 +259,15 @@ func TestGuideNavigate(t *testing.T) {
 	if m.ed().Get("//can", "canopen") != true || m.isActivePkg("//can") {
 		t.Fatal("preconfiguration")
 	}
+	m.Update(tea.WindowSizeMsg{Width: 50, Height: 8})
+	if !strings.Contains(stripAnsi(m.View()), "inactive") {
+		t.Fatal(m.View())
+	}
 	m.Update(keyRunes("i"))
 	for _, size := range [][2]int{{120, 32}, {100, 30}, {80, 24}, {60, 8}, {50, 8}} {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		v := m.View()
-		if lipgloss.Width(v) > m.width || lipgloss.Height(v) > m.height || !strings.Contains(stripAnsi(v), "bus") {
+		if lipgloss.Width(v) > m.width || lipgloss.Height(v) > m.height || !strings.Contains(stripAnsi(v), "bus") || !strings.Contains(stripAnsi(v), "//can") {
 			t.Fatalf("%v:\n%s", size, v)
 		}
 	}
