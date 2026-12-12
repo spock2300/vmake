@@ -610,13 +610,15 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 | config.json 状态 | 动作 |
 |------------------|------|
 | 没有该包的条目 | 跳过，不删除磁盘 `.config` |
-| 有条目但 `kconfig` 为空（preset 切换） | 删除磁盘 `.config` |
+| 只有普通选项 | 不要求文件内容，不写入也不删除 |
+| 仅有 `selected_preset` | 恢复阶段不生成；首次 `EnsureConfig` 负责生成，不复用来源不明的旧内容 |
 | `kconfig` 与磁盘内容相同 | 跳过（保持 mtime，避免增量构建失效） |
 | `kconfig` 与磁盘不同 | 写入 `.config`，再应用补丁 |
 
 ### 8.3 TUI（`vmake config`）
 
-- 选择 preset → 保存时更新 `selected_preset` 并清空 `kconfig`，下次构建删除旧 `.config`。
+- 选择 preset → 保存时更新 `selected_preset` 并清空 `kconfig`，必要时用 `null` 遮断继承的文本。
+- 同一实际文件按单元和包合并要求。无要求不参与冲突；都指定预设时名称须相同，都指定文本时内容须相同，补丁也须一致。预设与文本互斥；同一条目两者都有时以文本为准。磁盘残留不影响检查。
 - 运行 menuconfig → 未设置 `SetMenuconfigCmd` 时执行所选工具链的 `make menuconfig`，完成后把 `.config` 全文写入配置文件的 `kconfig` 字段。
 - preset 不是 option，不能用 `vmake config --set` 设置。
 

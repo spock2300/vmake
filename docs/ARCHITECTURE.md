@@ -721,12 +721,12 @@ type KConfigEntry struct {
 
 `Package.EnsureConfig(srcDir) bool` 是 KConfig 构建的核心抽象：
 
-1. 检查 KConfig 配置（`ConfigPath()`，默认 `.config`）在 `srcDir` 下是否存在且大小 > 0 → 如果有效，返回 `false`（无需重新生成）
+1. 先看同一配置文件的合并意图：已有保存文本时使用恢复结果；仅指定预设时本次构建第一次 `EnsureConfig` 调用生成它，不因残留文件跳过。无显式要求时才复用已有非空配置。
 2. 配置缺失或为空时，以 `KCONFIG_CONFIG` 指向该文件执行 `make <selectedPreset>`（默认路径不设置该变量）
 3. 应用 `SetKConfigPatches` 中定义的 post-defconfig 补丁（按行前缀匹配替换）
 4. 返回 `true`（已重新生成配置）
 
-需要生成但未选择 preset、make 失败或补丁失败时，通过 `fatalScript` 中止脚本执行，不返回 error；配置已存在且非空时直接返回 `false`。
+需要生成但未选择 preset、make 失败或补丁失败时，通过 `fatalScript` 中止脚本执行，不返回 error；未生成时返回 `false`。
 
 ### ApplyKConfigPatches
 
@@ -743,7 +743,7 @@ type KConfigEntry struct {
 `restoreKConfigFiles` 从 `config.json` 恢复 KConfig 配置，遵循以下规则：
 
 - `config.json` 中没有该包的 entry → 跳过（不删除 `.config`）
-- `config.json` 中有 entry 但 kconfig 为空（preset 切换） → 删除 `.config`
+- 仅普通选项不要求文件内容，不删除 `.config`；显式预设交给 `EnsureConfig`。按解析后的路径比较各单元要求，恢复前复核，冲突时不写。
 - `config.json` 中有 kconfig 内容 → 仅在内容变化时写回（保留未变化配置的 mtime，避免外部构建系统误判失效）
 - KConfig 内容为空 → 不写入
 

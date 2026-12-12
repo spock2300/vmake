@@ -1,0 +1,111 @@
+package pipeline
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
+)
+
+func TestKConfigConflictBlocksPublicationWithoutLosingEitherEdit(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.Config.HasUnitsField = true
+	ctx.Config.Units = map[string]*config.UnitConfig{"a": {Root: "//app"}, "b": {Root: "//app"}}
+	r, err := config.ResolveProjectConfig(ctx.Paths.ProjectDir, "", ctx.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx.ResolvedConfig = r
+	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir())}}
+	s := ctx.editSession()
+	s.Scope("a").SetKConfigText("//app", "A=y\n")
+	s.Scope("b").SetKConfigText("//app", "B=y\n")
+	called := false
+	if err := CommitConfig(ctx, s, func(*config.ResolvedProjectConfig) error { called = true; return nil }); err == nil || called || s.TotalModifiedCount() != 2 || s.Scope("a").KConfigTextFor("//app") != "A=y\n" || s.Scope("b").KConfigTextFor("//app") != "B=y\n" {
+		t.Fatalf("published=%v err=%v changes=%v", called, err, s.Changes())
+	}
+}
+
+func TestKConfigPlanIntentMatrix(t *testing.T) {
+	dir := t.TempDir()
+	k := (&api.KConfigEntry{}).SetSrcDir(dir)
+	path := kconfigPath(k, "")
+	values := []*config.EntryConfig{nil, {Options: map[string]any{"flag": true}}, {SelectedPreset: "one"}, {SelectedPreset: "two"}, {KConfig: "one"}, {KConfig: "two"}, {KConfig: "one", SelectedPreset: "two"}}
+	groups := []string{"", "", "p1", "p2", "t1", "t2", "t1"}
+	for i, a := range values {
+		for j, b := range values {
+			plan := make(kconfigPlan)
+			if err := plan.add(path, "a", "//left", k, a); err != nil {
+				t.Fatal(err)
+			}
+			if err := plan.add(path, "neutral", "//sdk", k, nil); err != nil {
+				t.Fatal(err)
+			}
+			err := plan.add(path, "b", "//right", k, b)
+			conflict := groups[i] != "" && groups[j] != "" && groups[i] != groups[j]
+			if (err != nil) != conflict {
+				t.Errorf("%d/%d: conflict=%v err=%v", i, j, conflict, err)
+			}
+			if err != nil && (!strings.Contains(err.Error(), "//left") || !strings.Contains(err.Error(), "//right")) {
+				t.Error(err)
+			}
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("checking created a file")
+	}
+}
+
+func TestKConfigPlanAliasesAndPatches(t *testing.T) {
+	dir := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Skip(err)
+	}
+	a := (&api.KConfigEntry{}).SetSrcDir(dir)
+	b := (&api.KConfigEntry{}).SetSrcDir(alias).SetKConfigPatches(map[string]string{"CONFIG_A": "CONFIG_A=y"})
+	entry := &config.EntryConfig{KConfig: "CONFIG_A=n\n"}
+	plan := make(kconfigPlan)
+	if err := plan.add(kconfigPath(a, ""), "a", "//left", a, entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.add(kconfigPath(b, ""), "b", "//right", b, entry); err == nil {
+		t.Fatal("different patches accepted on alias")
+	}
+	b.SetConfigPath(".other")
+	if err := plan.add(kconfigPath(b, ""), "b", "//right", b, entry); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExplicitPresetOverridesResidualFileOnce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".config")
+	if err := os.WriteFile(path, []byte("old"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	k := (&api.KConfigEntry{}).SetSrcDir(dir)
+	plan := make(kconfigPlan)
+	if err := plan.add(path, "a", "//sdk", k, &config.EntryConfig{SelectedPreset: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	makePreset := func(d string, _ map[string]string, args ...string) error {
+		calls++
+		if d != dir || args[0] != "new" {
+			t.Fatal(d, args)
+		}
+		return os.WriteFile(path, []byte("new"), 0644)
+	}
+	for i := range 2 {
+		if generated, err := plan[path].ensure(dir, makePreset); err != nil || generated != (i == 0) {
+			t.Fatal(generated, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatal(calls)
+	}
+}

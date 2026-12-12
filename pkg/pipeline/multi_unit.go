@@ -15,7 +15,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -390,26 +389,30 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 			}
 		}
 
-		if err := uSrc.restoreKConfigs(); err != nil {
-			return p.unitError(uName, err)
-		}
 		u.Source = uSrc
 	}
-	return nil
+	plan, err := p.planKConfigs(true)
+	if err != nil {
+		return err
+	}
+	for _, name := range p.Active {
+		p.Units[name].Ctx.kconfigPlan = plan
+	}
+	return plan.restore()
 }
 
 func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
+	if _, err := p.planKConfigs(false); err != nil {
+		return err
+	}
 	if len(p.Active) <= 1 {
 		return nil
 	}
 	type pkgClaim struct {
-		unit           string
-		version        string
-		commit         string
-		patchHash      string
-		hasKConfig     bool
-		kconfigTargets string
-		kconfig        string
+		unit      string
+		version   string
+		commit    string
+		patchHash string
 	}
 	claims := make(map[string]pkgClaim)
 	for _, uName := range p.Active {
@@ -434,25 +437,6 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 			} else if node.IsRegistry() {
 				ver, commit, _ = sourceVersionKey(u.Ctx, pkgName, node)
 			}
-			kconfigs := u.Ctx.allKConfigs[pkgName]
-			hasKC := len(kconfigs) > 0
-			kcContent := ""
-			kcTarget := ""
-			if hasKC {
-				entry := config.GetEntry(u.Ctx.Config, pkgName)
-				kcContent = entry.KConfig
-				if kcContent == "" && entry.SelectedPreset != "" {
-					kcContent = "preset:" + entry.SelectedPreset
-				}
-				if kconfigs[0] != nil {
-					kcTarget = filepath.Clean(filepath.Join(kconfigs[0].SrcDir(), kconfigs[0].ConfigPath()))
-					if kcContent == "" {
-						if txt, ok := kconfig.ReadFile(kconfigs[0], ""); ok {
-							kcContent = txt
-						}
-					}
-				}
-			}
 			if prev, exists := claims[pkgName]; exists {
 				if prev.version != ver || prev.commit != commit {
 					return fmt.Errorf("shared package %s resolves to conflicting source version/commit between unit %q (%s@%s) and unit %q (%s@%s)",
@@ -462,19 +446,12 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 					return fmt.Errorf("shared package %s has conflicting patch sets between unit %q (%s) and unit %q (%s)",
 						pkgName, prev.unit, prev.patchHash, uName, pHash)
 				}
-				if hasKC && prev.hasKConfig && prev.kconfigTargets == kcTarget && prev.kconfig != kcContent {
-					return fmt.Errorf("shared package %s has conflicting Kconfig .config content between unit %q and unit %q",
-						pkgName, prev.unit, uName)
-				}
 			} else {
 				claims[pkgName] = pkgClaim{
-					unit:           uName,
-					version:        ver,
-					commit:         commit,
-					patchHash:      pHash,
-					hasKConfig:     hasKC,
-					kconfigTargets: kcTarget,
-					kconfig:        kcContent,
+					unit:      uName,
+					version:   ver,
+					commit:    commit,
+					patchHash: pHash,
 				}
 			}
 		}

@@ -482,10 +482,6 @@ func (s *sourceStage) applyPatchesToNeeded() error {
 	return nil
 }
 
-func (s *sourceStage) restoreKConfigs() error {
-	return restoreKConfigFiles(s.rc.ctx, s.pkgDirs, s.conf.needed)
-}
-
 func (s *sourceStage) installedPkgs() map[string]*api.InstalledPackage {
 	if len(s.pkgDirs) == 0 {
 		return nil

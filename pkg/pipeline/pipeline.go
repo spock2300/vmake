@@ -59,6 +59,7 @@ type RuntimeContext struct {
 	activeOrder           []string
 	activeNeeded          NeededSet
 	depsFiltered          bool
+	kconfigPlan           kconfigPlan
 	kconfigPresets        map[string]string
 	Lock                  *lockfile.Lock
 	LockPath              string

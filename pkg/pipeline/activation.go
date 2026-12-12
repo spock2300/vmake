@@ -59,6 +59,10 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		if ctx.Config != nil {
 			savedKConfig = config.GetEntry(ctx.Config, name).KConfig
 		}
+		if claim := ctx.kconfigPlan[kconfigPath(entries[0], dirs.SourceDir)]; claim != nil {
+			savedKConfig = claim.intent.text
+			ensureConfig = claim.ensure
+		}
 		kconfigResults, err = kconfig.AttachBuiltin(name, entries, savedKConfig)
 		if err != nil {
 			return nil, err

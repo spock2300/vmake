@@ -147,7 +147,7 @@ p.OnBuild(func(ctx *api.BuildContext) {
 |------|------|
 | OnConfig 之后、OnBuild 之前 | config.json kconfig → 源码目录 `.config` |
 | menuconfig 后 | 源码目录 `.config` → config.json kconfig |
-| 切换 preset | TUI 保存时更新 `selected_preset` 并清空 kconfig；下次构建删除旧 `.config`，由 `make <presetName>` 重新生成（不回写 config.json） |
+| 切换 preset | TUI 保存时更新 `selected_preset` 并清空 kconfig；下次构建调用 `EnsureConfig` 时由 `make <presetName>` 重新生成（不回写 config.json） |
 
 ---
 
@@ -252,7 +252,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 func (p *Package) EnsureConfig(srcDir string) bool
 ```
 
-`EnsureConfig` 检查 KConfig 配置（`ConfigPath()`，默认 `.config`）是否存在且非空，若缺失则自动生成：
+`EnsureConfig` 优先使用共享文件的合并意图。仅要求预设时首次调用生成它，无显式要求时才检查已有配置（`ConfigPath()`，默认 `.config`）是否存在且非空，若缺失则自动生成：
 
 1. 检查 `srcDir/<ConfigPath>` 是否存在且 `size > 0`
 2. 若缺失或为空，以 `KCONFIG_CONFIG` 指向该文件执行 `make <selectedPreset>` 生成配置（默认路径不设置该变量）
@@ -288,10 +288,10 @@ SetKConfigPatches(map[string]string{
 
 补丁是 post-defconfig 生成步骤的一部分，只在以下条件生效：
 - **EnsureConfig**：仅在 `.config` 缺失/为空、刚执行 preset 生成后应用
-- **restoreKConfigFiles**：仅在 config.json 的 kconfig 内容与磁盘 `.config` 不同、写入后应用；内容已一致时直接跳过，因此只修改 `SetKConfigPatches` 不会让已有配置重新应用补丁
+- **恢复阶段**：在临时文件上应用补丁，再比较结果；相同内容保留原文件时间。
 - **TUI ensureConfigCmd**：仅在 `.config` 不存在/为空时生成后应用；已有非空 `.config` 会直接进入 menuconfig，不重新应用补丁
 
-已有配置需要删除 `.config`，或清空 config.json 中该包的 kconfig（preset 切换路径）后重新生成，才会采用新的补丁值。底层实现为 `api.ApplyKConfigPatches(configPath, patches)`，对 `.config` 文件做字符串替换。
+保存的配置文本会在下次恢复时应用新的补丁值。底层实现为 `api.ApplyKConfigPatches(configPath, patches)`，对 `.config` 文件做字符串替换。
 
 ---
 
@@ -331,7 +331,7 @@ VMake Configuration
 
 1. 更新 config.json 中的 `selected_preset`
 2. 若该包未运行过 menuconfig，保存时将 kconfig 清空（preset 已变更，旧配置不再有效）
-3. 旧 `.config` 文件的删除延迟到下次构建：restoreKConfigFiles 检测到「有条目但 kconfig 为空」时删除 `.config`，随后由 EnsureConfig 以新 preset 重新生成
+3. 不删除旧 `.config`。当共享文件要求新 preset 时，首次 `EnsureConfig` 以它重新生成。
 
 ### 4.3 Run menuconfig 流程
 
@@ -730,7 +730,7 @@ vmake build
 ├── Phase 2.5: 恢复 .config（FilterDeps 之后、OnBuild 之前）
 │   └── 对每个有 kconfig 的包，按拓扑序调用 restoreKConfigFiles：
 │       ├── config.json 无该包条目 → 跳过（不删除 .config）
-│       ├── config.json 有条目但 kconfig 为空（preset 切换）→ 删除 .config
+│       ├── 仅普通选项 → 无要求；仅 preset → 由 EnsureConfig 生成
 │       ├── config.json 有 kconfig 内容但与磁盘一致 → 跳过（避免 mtime 变化导致缓存失效）
 │       └── config.json 有 kconfig 内容且与磁盘不同 → 写入 .config + ApplyKConfigPatches
 │

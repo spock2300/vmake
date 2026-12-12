@@ -191,6 +191,17 @@ func EnsurePreset(
 	if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
 		return false, nil
 	}
+	return GeneratePreset(entry, selectedPreset, srcDir, requirePreset, runMake)
+}
+
+func GeneratePreset(entry *api.KConfigEntry, selectedPreset, srcDir string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+	configName := ".config"
+	if entry != nil && entry.ConfigPath() != "" {
+		configName = entry.ConfigPath()
+	}
+	configPath := filepath.Join(srcDir, configName)
+	previous, statErr := os.Stat(configPath)
+	old, readErr := os.ReadFile(configPath)
 	preset := selectedPreset
 	if preset == "" && entry != nil {
 		if entry.SelectedPreset() != "" {
@@ -215,6 +226,13 @@ func EnsurePreset(
 	if entry != nil {
 		if err := api.ApplyKConfigPatches(configPath, entry.Patches()); err != nil {
 			return false, fmt.Errorf("apply kconfig patches: %w", err)
+		}
+	}
+	if statErr == nil && readErr == nil {
+		if data, err := os.ReadFile(configPath); err == nil && string(data) == string(old) {
+			if err := os.Chtimes(configPath, previous.ModTime(), previous.ModTime()); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, nil

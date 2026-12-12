@@ -5,16 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
-	"github.com/spock2300/vmake/pkg/config"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -318,6 +316,18 @@ func rebaseKConfigSourceDirs(ctx *RuntimeContext, name, oldRoot, newRoot string)
 			seedRoot = node.Source.Dir
 		}
 	}
+	entries := ctx.allKConfigs[name]
+	if len(entries) == 0 {
+		return nil
+	}
+	if ctx.ws != nil && len(ctx.ws.PkgKConfigs[name]) != 0 && entries[0] == ctx.ws.PkgKConfigs[name][0] {
+		ctx.allKConfigs = maps.Clone(ctx.allKConfigs)
+		ctx.allKConfigs[name] = make([]*api.KConfigEntry, len(entries))
+		for i, entry := range entries {
+			k := *entry
+			ctx.allKConfigs[name][i] = &k
+		}
+	}
 	for _, k := range ctx.allKConfigs[name] {
 		if srcDir := k.SrcDir(); srcDir != "" {
 			rebased, err := rebaseSourcePath(srcDir, oldRoot, newRoot, member, seedRoot)
@@ -326,77 +336,6 @@ func rebaseKConfigSourceDirs(ctx *RuntimeContext, name, oldRoot, newRoot string)
 			}
 			k.SetSrcDir(rebased)
 		}
-	}
-	return nil
-}
-
-func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, needed NeededSet) error {
-	for _, name := range ctx.Resolver.GetOrder() {
-		if !needed[name] {
-			continue
-		}
-		kconfigs := ctx.allKConfigs[name]
-		if len(kconfigs) == 0 {
-			continue
-		}
-
-		entry := config.GetEntry(ctx.Config, name)
-		kconfigContent := entry.KConfig
-		hasEntry := ctx.Config.Entries != nil && ctx.Config.Entries[name] != nil
-
-		k := kconfigs[0]
-		srcDir := k.SrcDir()
-		if srcDir == "" {
-			srcDir = pkgDirs[name].SourceDir
-		} else if ctx.DepGraph != nil {
-			if node := ctx.DepGraph.Packages[name]; node != nil && !node.IsLocal() && node.Source != nil {
-				if err := rebaseKConfigSourceDirs(ctx, name, node.Source.Dir, pkgDirs[name].SourceDir); err != nil {
-					return err
-				}
-				srcDir = k.SrcDir()
-			}
-		}
-		configPath := filepath.Join(srcDir, k.ConfigPath())
-
-		if hasEntry && kconfigContent == "" {
-			fs.RemoveIfExists(configPath)
-			continue
-		}
-
-		if kconfigContent == "" {
-			continue
-		}
-
-		existing, err := os.ReadFile(configPath)
-		if err == nil && string(existing) == kconfigContent {
-			continue
-		}
-
-		if err := fs.EnsureParentDir(configPath); err != nil {
-			return fmt.Errorf("restore kconfig %s: %w", name, err)
-		}
-		targetPath := configPath
-		if resolved, err := filepath.EvalSymlinks(configPath); err == nil {
-			targetPath = resolved
-		}
-		tmpPath := targetPath + ".tmp"
-		if err := os.WriteFile(tmpPath, []byte(kconfigContent), 0644); err != nil {
-			return fmt.Errorf("restore kconfig %s: %w", name, err)
-		}
-		if err := api.ApplyKConfigPatches(tmpPath, k.Patches()); err != nil {
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("restore kconfig %s: %w", name, err)
-		}
-		patched, readErr := os.ReadFile(tmpPath)
-		if readErr == nil && string(existing) == string(patched) {
-			_ = os.Remove(tmpPath)
-			continue
-		}
-		if err := fs.RenameRetry(tmpPath, targetPath); err != nil {
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("restore kconfig %s: %w", name, err)
-		}
-		vlog.Info("Restored .config for %s (%d bytes)", name, len(kconfigContent))
 	}
 	return nil
 }

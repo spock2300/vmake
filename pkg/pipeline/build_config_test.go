@@ -214,7 +214,7 @@ func TestRestoreKConfigFilesNoEntrySkips(t *testing.T) {
 	}
 }
 
-func TestRestoreKConfigFilesEmptyKConfigDeletes(t *testing.T) {
+func TestRestoreKConfigFilesEmptyKConfigIsNeutral(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, ".config")
 	_ = os.WriteFile(configPath, []byte("preexisting"), 0644)
@@ -229,8 +229,8 @@ func TestRestoreKConfigFilesEmptyKConfigDeletes(t *testing.T) {
 		t.Fatalf("restoreKConfigFiles: %v", err)
 	}
 
-	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
-		t.Errorf(".config should be deleted when entry exists with empty kconfig: %v", err)
+	if data, err := os.ReadFile(configPath); err != nil || string(data) != "preexisting" {
+		t.Errorf("neutral entry changed .config: %q %v", data, err)
 	}
 }
 

@@ -248,6 +248,15 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 }
 
 func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish func(*config.ResolvedProjectConfig) error) error {
+	if publish != nil && len(ctx.allKConfigs) != 0 {
+		write := publish
+		publish = func(next *config.ResolvedProjectConfig) error {
+			if err := checkDraftKConfigs(ctx, session, next); err != nil {
+				return err
+			}
+			return write(next)
+		}
+	}
 	leaf, err := session.Commit(publish)
 	if err != nil {
 		return err
