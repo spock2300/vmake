@@ -284,7 +284,7 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	}
 }
 
-func TestWorkbenchOmitsInvalidUnitButUnsetCanRepairIt(t *testing.T) {
+func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.WorkDir = ctx.Paths.ProjectDir
 	ctx.ConfigPath = filepath.Join(ctx.WorkDir, "configs", "default.json")
@@ -300,14 +300,37 @@ func TestWorkbenchOmitsInvalidUnitButUnsetCanRepairIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	wb := ctx.Workspace().Workbench()
-	if wb.ScopeByName("good") == nil || wb.ScopeByName("broken") != nil {
-		t.Fatal("interactive workbench should only show the configurable unit")
+	if wb.ScopeByName("good") == nil || wb.ScopeByName("broken") == nil || wb.ScopeByName("broken").DisabledReason == "" || wb.ScopeByName("good").DisabledReason != "" {
+		t.Fatal("workbench lost a real unit or its diagnostic")
+	}
+	mixed := config.NewSession(wb.SessionInput())
+	mixed.Scope("broken").Clear(private, "flag")
+	mixed.Scope("good").Set("", api.OptimizationOptionName, "2")
+	out, err := mixed.Commit(nil)
+	if err != nil || !out.HasUnitExplicitOption("broken", private, "flag") || !out.HasUnitExplicitOption("good", "", api.OptimizationOptionName) {
+		t.Fatalf("independent edit: %v, %v", out, err)
+	}
+	ctx.Config.SetUnitOption("good", private, "flag", true)
+	ctx.ResolvedConfig, err = config.ResolveProjectConfig(ctx.WorkDir, ctx.ConfigPath, ctx.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := config.NewSession(ctx.Workspace().Workbench().SessionInput())
+	if all.Scope("default") != nil || len(all.Scopes()) != 2 {
+		t.Errorf("all invalid: %v", all.Scopes())
+	}
+	all.SetDescription("not allowed")
+	if _, err := all.Commit(nil); err == nil || all.HasChanges() {
+		t.Error("all invalid accepted edits")
 	}
 	if _, err := MutateConfig(ctx, ConfigMutation{Unsets: []UnsetItem{{Unit: "broken", Pkg: private, Opt: "flag"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if ctx.Config.HasUnitExplicitOption("broken", private, "flag") {
 		t.Fatal("unset did not remove the invalid entry")
+	}
+	if repaired := ctx.Workspace().Workbench().ScopeByName("broken"); repaired == nil || repaired.DisabledReason != "" {
+		t.Fatal("repaired unit missing")
 	}
 }
 

@@ -28,6 +28,10 @@ func (m *Model) SwitchScope(idx int) {
 	if sess.ActiveIndex() == prevIdx {
 		return
 	}
+	if m.ed().DisabledReason() != "" {
+		m.focusArea = 0
+		return
+	}
 	if m.focusActive() {
 		m.tree = m.buildWorkbenchTree()
 	} else {
@@ -41,7 +45,6 @@ func (m *Model) SwitchScope(idx int) {
 	if len(m.flat) > 0 {
 		m.selectFirstPkg()
 	}
-	m.refreshPreview()
 }
 
 func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeTabHitbox) {
@@ -65,7 +68,9 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 			col++
 		}
 		star := ""
-		if sc.HasChanges() {
+		if sc.DisabledReason() != "" {
+			star = "!"
+		} else if sc.HasChanges() {
 			star = "*"
 		}
 		tag := fmt.Sprintf("[%d:%s%s]", i+1, sc.Name(), star)

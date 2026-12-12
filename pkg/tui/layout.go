@@ -113,6 +113,20 @@ func (m *Model) layout() screen {
 			return s
 		}
 	}
+	if reason := m.ed().DisabledReason(); reason != "" {
+		bar, tabs := m.renderScopeBar(m.width, 0, 0)
+		s.scopeTabs = tabs
+		unit := ""
+		if m.ed() != nil {
+			unit = m.ed().Name()
+		}
+		label, hint := "Read-only", "Repair the configuration or use config --unset.  < > switch units · Esc exit"
+		if m.language == languageChinese {
+			label, hint = "只读", "请修复配置或使用 config --unset。< > 切换单元 · Esc 退出"
+		}
+		s.view = lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Render(fmt.Sprintf("%s\n%s %s: %s\n%s", bar, label, unit, reason, hint))
+		return s
+	}
 	m.fillNormal(&s)
 	if s.tooSmall {
 		s.view = m.tooSmallView()

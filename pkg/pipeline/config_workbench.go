@@ -92,11 +92,15 @@ func collectPlanConsumers(plan *MultiUnitPlan) map[string][]string {
 	return consumers
 }
 
-func buildConfigWorkbench(ctx *RuntimeContext, withUnitPlan bool) *config.Workbench {
+func (ctx *RuntimeContext) editSession() *config.ConfigSession {
+	return config.NewSession(buildConfigWorkbench(ctx, false).SessionInput())
+}
+
+func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workbench {
 	if ctx == nil || ctx.Config == nil {
 		return nil
 	}
-	if ctx.Resolver == nil || ctx.DepGraph == nil {
+	if !interactive || ctx.Resolver == nil || ctx.DepGraph == nil {
 		return minimalWorkbench(ctx)
 	}
 	rawOptions := ctx.AllOptions()
@@ -214,12 +218,8 @@ func buildConfigWorkbench(ctx *RuntimeContext, withUnitPlan bool) *config.Workbe
 		wb.LeafConfig = resolved.Leaf.Clone()
 		wb.Description = resolved.Leaf.Description
 
-		var plan *MultiUnitPlan
-		var consumers map[string][]string
-		if withUnitPlan {
-			plan, _ = buildMultiUnitPlan(ctx, BuildOptions{}, definitionOnly)
-			consumers = collectPlanConsumers(plan)
-		}
+		plan, _ := buildMultiUnitPlan(ctx, BuildOptions{}, definitionOnly)
+		consumers := collectPlanConsumers(plan)
 		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units))
 		for _, u := range resolved.Units {
 			var uCtx *RuntimeContext
@@ -227,17 +227,12 @@ func buildConfigWorkbench(ctx *RuntimeContext, withUnitPlan bool) *config.Workbe
 				uCtx = plan.Units[u.Name].Ctx
 			} else {
 				uCtx = newUnitRuntimeContext(ctx, u)
-				if withUnitPlan {
-					if err := ApplyConfigured(uCtx); err != nil {
-						continue
-					}
-				} else {
-					computeUnitKConfigPresets(uCtx)
+				if err := ApplyConfigured(uCtx); err != nil {
+					wb.Scopes = append(wb.Scopes, config.WorkbenchScope{Name: u.Name, Install: u.Install, Roots: u.Roots, Extends: u.Extends, Inherited: u.Inherited, LeafConfig: u.Leaf, DisabledReason: err.Error()})
+					continue
 				}
 			}
-			if withUnitPlan {
-				ResolveActiveChipForDisplay(uCtx)
-			}
+			ResolveActiveChipForDisplay(uCtx)
 			scope := buildWorkbenchScope(uCtx, rawOptions, u.Name, u.Install, u.Roots, u.Extends, u.Inherited, u.Leaf.Clone())
 			scope.Consumers = consumers[u.Name]
 			wb.Scopes = append(wb.Scopes, scope)
@@ -325,8 +320,6 @@ func buildWorkbenchScope(
 	}
 }
 
-// minimalWorkbench is the shape a session gets when the context has no resolved
-// dependency graph yet: same fields, no visibility filtering and no consumers.
 func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 	wb := &config.Workbench{
 		Options:       ctx.AllOptions(),
@@ -336,22 +329,18 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 		Description:   ctx.Config.Description,
 		LeafConfig:    ctx.Config.Clone(),
 	}
-	leafCfg := ctx.Config.Clone()
-	var inherited []config.ConfigTier
-	var extends string
-	var roots []string
-	if ctx.ResolvedConfig != nil && len(ctx.ResolvedConfig.Units) > 0 {
-		u := ctx.ResolvedConfig.Units[0]
-		wb.Resolved = ctx.ResolvedConfig
-		wb.LeafConfig = ctx.ResolvedConfig.Leaf.Clone()
-		wb.Description = ctx.ResolvedConfig.Leaf.Description
-		inherited = u.Inherited
-		leafCfg = u.Leaf.Clone()
-		extends = u.Extends
-		roots = append([]string(nil), u.Roots...)
-	}
-	wb.Scopes = []config.WorkbenchScope{
-		buildWorkbenchScope(ctx, wb.Options, config.DefaultUnitName, true, roots, extends, inherited, leafCfg),
+	wb.DisplayDefaults = ToolchainTargetDefaults
+	if r := ctx.ResolvedConfig; r != nil {
+		wb.Resolved, wb.MultiUnit, wb.LeafConfig, wb.Description = r, r.MultiUnit, r.Leaf, r.Leaf.Description
+		for _, u := range r.Units {
+			scope := config.WorkbenchScope{Name: u.Name, Install: u.Install, Roots: u.Roots, Extends: u.Extends, Inherited: u.Inherited, LeafConfig: u.Leaf}
+			if !r.MultiUnit {
+				scope.DerivedOptions = ctx.DerivedOptions()
+			}
+			wb.Scopes = append(wb.Scopes, scope)
+		}
+	} else {
+		wb.Scopes = []config.WorkbenchScope{{Name: config.DefaultUnitName, Install: true, LeafConfig: ctx.Config, DerivedOptions: ctx.DerivedOptions()}}
 	}
 	return wb
 }

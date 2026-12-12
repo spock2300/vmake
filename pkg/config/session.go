@@ -117,14 +117,15 @@ type ScopeSession struct {
 	KConfigs        map[string][]*api.KConfigEntry
 	DisplayDefaults func(toolchain string) map[string]any
 
-	name        string
-	install     bool
-	roots       []string
-	extends     string
-	consumers   []string
-	focusActive bool
-	preview     Preview
-	previewFn   func(cfg *ConfigFile) (Preview, bool)
+	name           string
+	disabledReason string
+	install        bool
+	roots          []string
+	extends        string
+	consumers      []string
+	focusActive    bool
+	preview        Preview
+	previewFn      func(cfg *ConfigFile) (Preview, bool)
 
 	inheritedTiers []ConfigTier
 	inheritedCfg   *ConfigFile
@@ -150,29 +151,20 @@ type ScopeSession struct {
 }
 
 // SessionInput projects the workbench onto the constructor input: preview
-// derived values win over the stored ones, and a workbench without scopes gets
-// the default unit scope.
+// derived values win over the stored ones.
 func (wb *Workbench) SessionInput() SessionInput {
 	if wb == nil {
 		return SessionInput{}
 	}
 	scopes := make([]WorkbenchScope, 0, max(1, len(wb.Scopes)))
-	if len(wb.Scopes) == 0 {
-		scopes = append(scopes, WorkbenchScope{
-			Name:       DefaultUnitName,
-			Install:    true,
-			LeafConfig: wb.LeafConfig,
-		})
-	} else {
-		for _, sc := range wb.Scopes {
-			if sc.InitialPreview.DerivedOptions != nil {
-				sc.DerivedOptions = sc.InitialPreview.DerivedOptions
-			}
-			if sc.InitialPreview.DerivedOwners != nil {
-				sc.DerivedOwners = sc.InitialPreview.DerivedOwners
-			}
-			scopes = append(scopes, sc)
+	for _, sc := range wb.Scopes {
+		if sc.InitialPreview.DerivedOptions != nil {
+			sc.DerivedOptions = sc.InitialPreview.DerivedOptions
 		}
+		if sc.InitialPreview.DerivedOwners != nil {
+			sc.DerivedOwners = sc.InitialPreview.DerivedOwners
+		}
+		scopes = append(scopes, sc)
 	}
 	baseLeaf := wb.LeafConfig
 	if baseLeaf == nil && wb.Resolved != nil {
@@ -240,7 +232,7 @@ func NewSession(in SessionInput) *ConfigSession {
 	}
 
 	scopeInputs := in.Scopes
-	if len(scopeInputs) == 0 {
+	if len(scopeInputs) == 0 && !in.MultiUnit {
 		scopeInputs = []WorkbenchScope{{
 			Name:       DefaultUnitName,
 			Install:    true,
@@ -248,6 +240,9 @@ func NewSession(in SessionInput) *ConfigSession {
 		}}
 	}
 	for _, scIn := range scopeInputs {
+		if in.MultiUnit && (scIn.Name == "" || scIn.Name == DefaultUnitName) {
+			continue
+		}
 		u := s.newScopeSession(scIn)
 		s.scopes = append(s.scopes, u)
 		s.scopeMap[u.name] = u
@@ -308,6 +303,7 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		KConfigs:           s.kconfigs,
 		DisplayDefaults:    s.displayDefaults,
 		name:               name,
+		disabledReason:     in.DisabledReason,
 		install:            in.Install,
 		roots:              append([]string(nil), in.Roots...),
 		extends:            in.Extends,
@@ -406,8 +402,19 @@ func (s *ConfigSession) ActiveIndex() int                 { return s.activeIdx }
 func (s *ConfigSession) Description() string              { return s.desc }
 func (s *ConfigSession) OrigDescription() string          { return s.origDesc }
 
+func (u *ScopeSession) DisabledReason() string {
+	if u == nil {
+		return "no configuration scopes"
+	}
+	return u.disabledReason
+}
+
+func (s *ConfigSession) CanEdit() bool {
+	return slices.ContainsFunc(s.scopes, func(u *ScopeSession) bool { return u.DisabledReason() == "" })
+}
+
 func (s *ConfigSession) SetDescription(desc string) {
-	if s == nil {
+	if s == nil || !s.CanEdit() {
 		return
 	}
 	s.desc = desc
@@ -859,17 +866,22 @@ func (u *ScopeSession) displayFallbackFor(ec *EffectiveConfig, name string) any 
 }
 
 func (u *ScopeSession) Set(pkg, name string, val any) {
+	if u.DisabledReason() != "" {
+		return
+	}
 	cfgPkg := normalizeScopePkg(pkg)
 	u.draftLeaf.SetOption(cfgPkg, name, val)
 	u.reeval()
 }
 
 func (u *ScopeSession) Revert(pkg, name string) {
-	u.unsetKey(normalizeScopePkg(pkg), name)
-	u.reeval()
+	u.Clear(pkg, name)
 }
 
 func (u *ScopeSession) Clear(pkg, name string) {
+	if u.DisabledReason() != "" {
+		return
+	}
 	u.unsetKey(normalizeScopePkg(pkg), name)
 	u.reeval()
 }
@@ -885,6 +897,9 @@ func (u *ScopeSession) unsetKey(cfgPkg, name string) {
 }
 
 func (u *ScopeSession) Reset(pkg, name string) {
+	if u.DisabledReason() != "" {
+		return
+	}
 	cfgPkg := normalizeScopePkg(pkg)
 	origVal, origExp, origCleared := leafKeyState(u.origLeaf, cfgPkg, name)
 	switch {

@@ -31,6 +31,7 @@ type Preview struct {
 }
 
 type WorkbenchScope struct {
+	DisabledReason     string
 	Name               string
 	Install            bool
 	Roots              []string

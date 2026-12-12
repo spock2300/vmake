@@ -93,6 +93,27 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	return m, leaf
 }
 
+func TestDisabledScopeShowsReasonAndBlocksInput(t *testing.T) {
+	for _, scopes := range [][]config.WorkbenchScope{nil, {{Name: "broken", DisabledReason: "private option"}}, {{Name: "broken", DisabledReason: "private option"}, {Name: "ok"}}} {
+		m := NewModel(Input{Workbench: &config.Workbench{MultiUnit: true, Scopes: scopes}})
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+		if len(m.sess().Scopes()) != len(scopes) || strings.Contains(m.View(), "[1:default]") || len(scopes) > 0 && !strings.Contains(m.View(), "private option") {
+			t.Fatalf("disabled: %s", m.View())
+		}
+		for _, key := range []tea.KeyMsg{{Type: tea.KeySpace}, {Type: tea.KeyEnter}, {Type: tea.KeyRunes, Runes: []rune{'D'}}, {Type: tea.KeyCtrlS}} {
+			if _, cmd := m.Update(key); cmd != nil || m.saved || m.runningMenuconfig || m.sess().HasChanges() || m.descEditing {
+				t.Fatalf("disabled handled %v", key)
+			}
+		}
+		if len(scopes) > 1 {
+			m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+			if m.ed().Name() != "ok" {
+				t.Fatal("cannot leave disabled scope")
+			}
+		}
+	}
+}
+
 func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
 	m, _ := buildMultiUnitTestModel(t)
 	dir := t.TempDir()

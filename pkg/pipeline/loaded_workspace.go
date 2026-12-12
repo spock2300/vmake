@@ -90,7 +90,7 @@ func (ws *LoadedWorkspace) ConfigSession() *config.ConfigSession {
 	if ws == nil || ws.root == nil {
 		return nil
 	}
-	return config.NewSession(buildConfigWorkbench(ws.root, false).SessionInput())
+	return ws.root.editSession()
 }
 
 func (ws *LoadedWorkspace) Workbench() *config.Workbench {
@@ -175,6 +175,18 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 }
 
 func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string]*RuntimeContext, overrides []EphemeralOverride) error {
+	sessions := make(map[string]*config.ConfigSession)
+	apply := func(name string, o EphemeralOverride) error {
+		ctx := units[name]
+		if sessions[name] == nil {
+			sessions[name] = ctx.editSession()
+		}
+		_, err := editConfig(ctx, sessions[name], ConfigMutation{Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}}})
+		if err != nil {
+			return fmt.Errorf("unit %q: %w", name, err)
+		}
+		return nil
+	}
 	for _, o := range overrides {
 		if o.Unit != "" {
 			if !resolved.MultiUnit {
@@ -184,10 +196,8 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 			if uCtx == nil {
 				return fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(resolved.UnitOrder, ", "))
 			}
-			if _, err := MutateConfig(uCtx, ConfigMutation{
-				Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}},
-			}); err != nil {
-				return fmt.Errorf("unit %q: %w", o.Unit, err)
+			if err := apply(o.Unit, o); err != nil {
+				return err
 			}
 			continue
 		}
@@ -199,10 +209,8 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 				lastErr = err
 				continue
 			}
-			if _, err := MutateConfig(uCtx, ConfigMutation{
-				Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}},
-			}); err != nil {
-				return fmt.Errorf("unit %q: %w", uName, err)
+			if err := apply(uName, o); err != nil {
+				return err
 			}
 			matched++
 		}
@@ -215,6 +223,13 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 				key = o.Pkg + ":" + o.Opt
 			}
 			return fmt.Errorf("option %q not found in any active build unit", key)
+		}
+	}
+	for _, name := range resolved.UnitOrder {
+		if session := sessions[name]; session != nil {
+			if err := CommitConfig(units[name], session, nil); err != nil {
+				return fmt.Errorf("unit %q: %w", name, err)
+			}
 		}
 	}
 	return nil

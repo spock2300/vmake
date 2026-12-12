@@ -139,13 +139,24 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	if ctx == nil || ctx.Config == nil {
 		return nil, fmt.Errorf("project configuration is not initialized")
 	}
+	session := ctx.editSession()
+	changes, err := editConfig(ctx, session, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := CommitConfig(ctx, session, req.Publish); err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
+
+func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMutation) ([]AppliedChange, error) {
 	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
 	resolved := ctx.ResolvedConfig
 	leaf := ctx.Config
 	if resolved != nil && resolved.Leaf != nil {
 		leaf = resolved.Leaf
 	}
-	session := config.NewSession(buildConfigWorkbench(ctx, false).SessionInput())
 
 	validateUnit := func(unit string) (*config.ScopeSession, error) {
 		if unit == "" {
@@ -233,9 +244,6 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 		})
 	}
 
-	if err := CommitConfig(ctx, session, req.Publish); err != nil {
-		return nil, err
-	}
 	return changes, nil
 }
 

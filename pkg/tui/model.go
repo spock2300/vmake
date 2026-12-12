@@ -151,6 +151,9 @@ func NewModel(in Input) Model {
 		localPkgOrder: localOrder,
 		localPkgSet:   localSet,
 	}
+	if m.ed().DisabledReason() != "" {
+		return m
+	}
 	if m.focusActive() {
 		m.tree = m.buildWorkbenchTree()
 	} else {
@@ -160,9 +163,6 @@ func NewModel(in Input) Model {
 
 	if len(m.flat) > 0 {
 		m.selectFirstPkg()
-	}
-	if m.isMultiUnit() {
-		m.refreshPreview()
 	}
 	return m
 }

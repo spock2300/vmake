@@ -131,7 +131,7 @@ func (u *ScopeSession) kconfigValue(pkg string) kconfigValue {
 func (u *ScopeSession) CurrentPreset(pkg string) string  { return u.kconfigValue(pkg).preset }
 func (u *ScopeSession) KConfigTextFor(pkg string) string { return u.kconfigValue(pkg).text }
 func (u *ScopeSession) SelectPreset(pkg, name string) {
-	if name == u.CurrentPreset(pkg) {
+	if u.DisabledReason() != "" || name == u.CurrentPreset(pkg) {
 		return
 	}
 	if name == u.baselinePreset(pkg) {
@@ -143,6 +143,9 @@ func (u *ScopeSession) SelectPreset(pkg, name string) {
 }
 
 func (u *ScopeSession) SetKConfigText(pkg, text string) {
+	if u.DisabledReason() != "" {
+		return
+	}
 	delete(u.captureErrors, pkg)
 	v := kconfigValue{u.CurrentPreset(pkg), text}
 	if v.preset == u.baselinePreset(pkg) && text == u.initialKConfigText[pkg] {
@@ -192,6 +195,9 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 	if s == nil {
 		return newConfigFile(), nil
 	}
+	if !s.CanEdit() {
+		return nil, fmt.Errorf("no editable configuration scopes")
+	}
 	if err := s.CaptureError(); err != nil {
 		return nil, err
 	}
@@ -223,6 +229,13 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		}
 	}
 	PruneEmptyEntries(out)
+	for _, u := range s.scopes {
+		if u.disabledReason != "" && s.multiUnit && s.baseLeaf != nil {
+			if original, ok := s.baseLeaf.Units[u.name]; ok {
+				out.Units[u.name] = original.Clone()
+			}
+		}
+	}
 	next := s.resolved
 	if next != nil {
 		basis := configBasis{}

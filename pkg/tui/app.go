@@ -170,7 +170,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.descEditing && (tooSmallSize(m.width, m.height) || m.layout().descRow.height == 0) {
 			m.descEditing = false
 		}
-		m.ensureTreeCursorVisible()
+		if m.ed().DisabledReason() == "" {
+			m.ensureTreeCursorVisible()
+		}
 		return m, nil
 	}
 	return m, nil
@@ -205,6 +207,13 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleFilterKey(msg)
 	}
 
+	if m.ed().DisabledReason() != "" {
+		switch msg.String() {
+		case "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "esc", "ctrl+c":
+		default:
+			return m, nil
+		}
+	}
 	switch msg.String() {
 	case "<":
 		if m.isMultiUnit() {
@@ -410,7 +419,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	if my < s.headerH || my >= s.headerH+s.mainH {
+	if m.ed().DisabledReason() != "" || my < s.headerH || my >= s.headerH+s.mainH {
 		return m, nil
 	}
 	inTree := mx < s.treeW
@@ -499,6 +508,9 @@ func (m *Model) moveOptionCursor(delta int) {
 
 func (m *Model) requestSave() (tea.Model, tea.Cmd) {
 	m.confirmQuit = false
+	if !m.sess().CanEdit() {
+		return m, nil
+	}
 	if err := m.sess().CaptureError(); err != nil {
 		m.menuconfigErr = err
 		return m, nil
