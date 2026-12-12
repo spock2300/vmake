@@ -274,6 +274,41 @@ func TestConfigDoctorUsesProjectSelection(t *testing.T) {
 	}
 }
 
+func TestConfigSaveRejectsChangedBasis(t *testing.T) {
+	for _, name := range []string{"default", "base", "board", "local"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := func(n string) string { return filepath.Join(root, "configs", n+".json") }
+			writeExtensionFile(t, path("board"), `{"global":{"options":{"optimization":"s"}}}`)
+			writeExtensionFile(t, path("base"), `{"units":{"app":{"root":"//app","extends":"board"}}}`)
+			writeExtensionFile(t, path("default"), `{"extends":"base","units":{"app":{}}}`)
+			r, leaf, err := config.LoadResolvedProjectWithOverride(root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := &RuntimeContext{Config: r.Leaf, ResolvedConfig: r, WorkDir: root, ConfigPath: leaf}
+			s := config.NewSession(config.SessionInput{MultiUnit: true, Resolved: r, Scopes: []config.WorkbenchScope{{Name: "app", LeafConfig: r.UnitMap["app"].Leaf}}})
+			s.SetDescription("draft")
+			if name == "local" {
+				writeExtensionFile(t, config.LocalPath(root), `{"config":"board"}`)
+			} else {
+				writeExtensionFile(t, path(name), `{"description":"external"}`)
+			}
+			old, err := os.ReadFile(leaf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = saveConfigResult(ctx, &tui.ConfigResult{Saved: true, Session: s})
+			if err == nil || !strings.Contains(err.Error(), name) || !s.HasChanges() {
+				t.Fatalf("save after %s change: %v dirty=%v", name, err, s.HasChanges())
+			}
+			if now, err := os.ReadFile(leaf); err != nil || string(old) != string(now) {
+				t.Errorf("overwrote leaf: %s, %v", now, err)
+			}
+		})
+	}
+}
+
 func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 	project := t.TempDir()
 	original := `{"version":"1"}`
@@ -281,12 +316,12 @@ func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), original)
 	writeExtensionFile(t, filepath.Join(project, "configs", "board.json"), selected)
 	writeExtensionFile(t, filepath.Join(project, ".vmake", "local.json"), `{"config":"configs/board.json"}`)
-	cfg, path, err := config.LoadProject(project)
+	r, path, err := config.LoadResolvedProjectWithOverride(project, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := &RuntimeContext{Config: cfg, ConfigPath: path}
-	sess := testSingleSession(singleSessionInput{BaseLeaf: cfg})
+	ctx := &RuntimeContext{Config: r.Units[0].Config, ConfigPath: path, ResolvedConfig: r}
+	sess := config.NewSession(config.SessionInput{Resolved: r})
 	sess.SetDescription("Board A 调试配置")
 	u := sess.Active()
 	u.Set("", "optimization", "0")

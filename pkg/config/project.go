@@ -1,7 +1,6 @@
 package config
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -386,26 +385,8 @@ func LoadProjectSnapshot(projectDir string) (*ConfigFile, string, string, error)
 }
 
 func LoadProjectSnapshotWithOverride(projectDir, overrideRef string) (*ConfigFile, string, string, error) {
-	if strings.TrimSpace(overrideRef) != "" {
-		_, path, err := ResolveConfigReference(projectDir, overrideRef)
-		if err != nil {
-			return nil, "", "", err
-		}
-		cfg, data, err := readProjectConfig(projectDir, path, false)
-		if err != nil {
-			return nil, path, "", err
-		}
-		return cfg, path, fmt.Sprintf("%x", sha256.Sum256(data)), nil
-	}
-	sel, err := resolveActiveSelection(projectDir)
-	if err != nil {
-		return nil, "", "", err
-	}
-	cfg, data, err := readProjectConfig(projectDir, sel.path, !sel.explicit)
-	if err != nil && sel.explicit && sel.sourceFile != "" {
-		return nil, sel.path, "", fmt.Errorf("config selection %s: %w", sel.sourceFile, err)
-	}
-	return cfg, sel.path, fmt.Sprintf("%x", sha256.Sum256(data)), err
+	cfg, b, err := loadConfigBasis(projectDir, overrideRef)
+	return cfg, b.selection.path, b.leaf.digest, err
 }
 
 func UseProjectConfig(projectDir, ref string) (string, error) {

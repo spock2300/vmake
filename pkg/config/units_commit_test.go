@@ -163,10 +163,10 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 			}
 		}
 
-		// Reset restores baseline leaf state.
+		boot.Set("common", "algo", "ecdsa")
 		boot.Reset("common", "algo")
-		if boot.IsModified("common", "algo") || boot.Get("common", "algo") != "ecdsa" {
-			t.Fatalf("Reset did not restore baseline shared value")
+		if s.HasChanges() || boot.Get("common", "algo") != "none" || !boot.State("common", "algo").LeafCleared {
+			t.Fatalf("Reset did not restore committed null mask")
 		}
 	})
 

@@ -11,8 +11,9 @@ import (
 )
 
 type ConfigMutation struct {
-	Sets   []SetItem
-	Unsets []UnsetItem
+	Publish func(*config.ResolvedProjectConfig) error
+	Sets    []SetItem
+	Unsets  []UnsetItem
 }
 
 type SetItem struct {
@@ -232,30 +233,29 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 		})
 	}
 
-	committed, err := session.Commit(nil)
-	if err != nil {
+	if err := CommitConfig(ctx, session, req.Publish); err != nil {
 		return nil, err
 	}
-	*leaf = *committed
-	ctx.invalidateConfigValues()
-	if !isMulti {
-		merged := session.Active().MergedDraftConfig()
-		if leaf != ctx.Config {
-			*ctx.Config = *merged
+	return changes, nil
+}
+
+func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish func(*config.ResolvedProjectConfig) error) error {
+	leaf, err := session.Commit(publish)
+	if err != nil {
+		return err
+	}
+	ctx.ResolvedConfig = session.Resolved()
+	ctx.Config = leaf
+	if r := ctx.ResolvedConfig; r != nil {
+		if !r.MultiUnit {
+			ctx.Config = r.Units[0].Config
 		}
-		if resolved != nil && len(resolved.Units) == 1 {
-			resolved.Units[0].Leaf = committed.Clone()
-			resolved.Units[0].Config = merged.Clone()
-		}
-	} else if resolved != nil {
-		for _, uSpec := range resolved.Units {
-			if uSess := session.Scope(uSpec.Name); uSess != nil {
-				uSpec.Config = uSess.MergedDraftConfig()
-			}
+		if publish != nil {
+			ctx.ConfigDigest = r.Digest()
 		}
 	}
-
-	return changes, nil
+	ctx.invalidateConfigValues()
+	return nil
 }
 
 func sortedOptionNames(opts map[string]*api.Option) []string {

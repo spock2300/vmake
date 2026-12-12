@@ -61,18 +61,11 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 }
 
 func saveConfigResult(ctx *RuntimeContext, result *tui.ConfigResult) error {
-	committed, err := result.Commit(func(candidate *config.ConfigFile) error {
-		return config.Save(ctx.ConfigPath, candidate)
-	})
-	if err != nil {
-		return err
-	}
-	*ctx.Config = *committed
-	return nil
+	return pipeline.CommitConfig(ctx, result.Session, config.PublishFile)
 }
 
 func runModifyConfig(ctx *RuntimeContext, sets []string, unsets []string) {
-	var req pipeline.ConfigMutation
+	req := pipeline.ConfigMutation{Publish: config.PublishFile}
 	for _, f := range sets {
 		unitName, pkgName, optName, rawVal, err := config.ParseUnitSetFlag(f)
 		if err != nil {
@@ -91,15 +84,6 @@ func runModifyConfig(ctx *RuntimeContext, sets []string, unsets []string) {
 	changes, err := pipeline.MutateConfig(ctx, req)
 	if err != nil {
 		fatalErr(err)
-	}
-
-	saveTarget := ctx.Config
-	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.Leaf != nil {
-		saveTarget = ctx.ResolvedConfig.Leaf
-	}
-	config.PruneEmptyEntries(saveTarget)
-	if err := config.Save(ctx.ConfigPath, saveTarget); err != nil {
-		fatalMsg("Failed to save config: %v", err)
 	}
 
 	for _, ch := range changes {

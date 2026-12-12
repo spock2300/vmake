@@ -188,7 +188,7 @@ func (u *ScopeSession) applyKConfig(out *ConfigFile, c Change) {
 	setTargetEntry(out, c.Unit, pkg, entry)
 }
 
-func (s *ConfigSession) Commit(publish func(*ConfigFile) error) (*ConfigFile, error) {
+func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*ConfigFile, error) {
 	if s == nil {
 		return newConfigFile(), nil
 	}
@@ -223,10 +223,47 @@ func (s *ConfigSession) Commit(publish func(*ConfigFile) error) (*ConfigFile, er
 		}
 	}
 	PruneEmptyEntries(out)
-	if publish != nil {
-		if err := publish(out); err != nil {
+	next := s.resolved
+	if next != nil {
+		basis := configBasis{}
+		if next.basis != nil {
+			basis = *next.basis
+		}
+		var err error
+		next, err = basis.resolve(next.Path, out)
+		if err != nil {
 			return nil, err
 		}
+	}
+	if publish != nil {
+		if next == nil {
+			return nil, fmt.Errorf("cannot publish without a resolved project")
+		}
+		if err := publish(next); err != nil {
+			return nil, err
+		}
+	}
+	s.resolved, s.baseLeaf, s.origDesc = next, out.Clone(), s.desc
+	for _, u := range s.scopes {
+		for pkg, v := range u.kconfigDraft {
+			u.initialPresets[pkg], u.initialKConfigText[pkg] = v.preset, v.text
+		}
+		clear(u.kconfigDraft)
+		if next != nil {
+			unit := next.UnitMap[u.name]
+			u.draftLeaf = unit.Leaf.Clone()
+			if u.draftLeaf == nil {
+				u.draftLeaf = newConfigFile()
+			}
+			stripGlobalOptionsFromEntries(u.draftLeaf, s.options)
+		} else {
+			for _, c := range u.changes {
+				if c.Kind == ChangeKConfig {
+					SetEntry(u.draftLeaf, c.Package, getOrCreateTargetEntry(out, c.Unit, c.Package).Clone())
+				}
+			}
+		}
+		u.origLeaf, u.origEC, u.changes = u.draftLeaf.Clone(), u.curEC, nil
 	}
 	return out, nil
 }

@@ -382,6 +382,7 @@ func (u *ResolvedUnit) EntryOnlyFromShared(pkgName string) bool {
 }
 
 type ResolvedProjectConfig struct {
+	basis     *configBasis
 	MultiUnit bool
 	Path      string
 	Selector  string
@@ -409,10 +410,14 @@ type multiChain struct {
 }
 
 func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*ResolvedProjectConfig, error) {
+	return (&configBasis{root: projectDir}).resolve(configPath, leaf)
+}
+
+func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedProjectConfig, error) {
 	if leaf == nil {
 		leaf = newConfigFile()
 	}
-	sel := selectorFromPath(projectDir, configPath)
+	sel := selectorFromPath(b.root, configPath)
 	isMulti, err := detectConfigKind(sel, leaf)
 	if err != nil {
 		return nil, err
@@ -422,11 +427,12 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 		if leaf.HasUnitsField {
 			return nil, fmt.Errorf("config %s: units map must not be empty", sel)
 		}
-		unit, err := resolveSingleUnit(projectDir, sel, leaf)
+		unit, err := b.resolveSingleUnit(sel, leaf)
 		if err != nil {
 			return nil, err
 		}
 		return &ResolvedProjectConfig{
+			basis:     b,
 			MultiUnit: false,
 			Path:      configPath,
 			Selector:  sel,
@@ -437,7 +443,7 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 		}, nil
 	}
 
-	chain, err := loadMultiChain(projectDir, sel, leaf, 0, map[string]bool{})
+	chain, err := b.loadMultiChain(sel, leaf, 0, map[string]bool{})
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +472,7 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 	sort.Strings(unitNames)
 
 	res := &ResolvedProjectConfig{
+		basis:     b,
 		MultiUnit: true,
 		Path:      configPath,
 		Selector:  sel,
@@ -476,7 +483,7 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 	}
 
 	for _, name := range unitNames {
-		unit, err := resolveOneUnit(projectDir, chain, name)
+		unit, err := b.resolveOneUnit(chain, name)
 		if err != nil {
 			return nil, err
 		}
@@ -524,11 +531,11 @@ func detectConfigKind(sel string, leaf *ConfigFile) (bool, error) {
 	return false, nil
 }
 
-func resolveSingleUnit(projectDir, sel string, leaf *ConfigFile) (*ResolvedUnit, error) {
+func (b *configBasis) resolveSingleUnit(sel string, leaf *ConfigFile) (*ResolvedUnit, error) {
 	var inheritedTiers []ConfigTier
 	if leaf.Extends != "" {
 		visited := map[string]bool{sel: true}
-		parent, err := resolveSingleFileChain(projectDir, leaf.Extends, 1, visited)
+		parent, err := b.resolveSingleFileChain(leaf.Extends, 1, visited)
 		if err != nil {
 			return nil, err
 		}
@@ -555,20 +562,10 @@ func resolveSingleUnit(projectDir, sel string, leaf *ConfigFile) (*ResolvedUnit,
 	}, nil
 }
 
-func resolveSingleFileChain(projectDir, ref string, depth int, visited map[string]bool) (*ConfigFile, error) {
-	if depth > MaxExtendsDepth {
-		return nil, fmt.Errorf("config extends chain exceeds maximum depth of %d", MaxExtendsDepth)
-	}
-	sel, path, err := ResolveConfigReference(projectDir, ref)
+func (b *configBasis) resolveSingleFileChain(ref string, depth int, visited map[string]bool) (*ConfigFile, error) {
+	sel, cfg, err := b.parent(ref, depth, visited)
 	if err != nil {
-		return nil, fmt.Errorf("extends %q: %w", ref, err)
-	}
-	if visited[sel] {
-		return nil, fmt.Errorf("circular config extends detected involving %s", sel)
-	}
-	cfg, _, err := readProjectConfig(projectDir, path, false)
-	if err != nil {
-		return nil, fmt.Errorf("extends %q: %w", ref, err)
+		return nil, err
 	}
 	if cfg.HasUnitsField {
 		return nil, fmt.Errorf("extends %q: single-unit configuration cannot extend multi-unit configuration %s", ref, sel)
@@ -580,7 +577,7 @@ func resolveSingleFileChain(projectDir, ref string, depth int, visited map[strin
 		applyLayerData(eff, configLayerData(cfg), ProvenanceExtends, nil)
 		return eff, nil
 	}
-	parent, err := resolveSingleFileChain(projectDir, cfg.Extends, depth+1, nextVisited)
+	parent, err := b.resolveSingleFileChain(cfg.Extends, depth+1, nextVisited)
 	if err != nil {
 		return nil, err
 	}
@@ -589,20 +586,10 @@ func resolveSingleFileChain(projectDir, ref string, depth int, visited map[strin
 	return eff, nil
 }
 
-func resolveMultiFileChain(projectDir, ref string, depth int, visited map[string]bool) (*multiChain, error) {
-	if depth > MaxExtendsDepth {
-		return nil, fmt.Errorf("config extends chain exceeds maximum depth of %d", MaxExtendsDepth)
-	}
-	sel, path, err := ResolveConfigReference(projectDir, ref)
+func (b *configBasis) resolveMultiFileChain(ref string, depth int, visited map[string]bool) (*multiChain, error) {
+	sel, cfg, err := b.parent(ref, depth, visited)
 	if err != nil {
-		return nil, fmt.Errorf("extends %q: %w", ref, err)
-	}
-	if visited[sel] {
-		return nil, fmt.Errorf("circular config extends detected involving %s", sel)
-	}
-	cfg, _, err := readProjectConfig(projectDir, path, false)
-	if err != nil {
-		return nil, fmt.Errorf("extends %q: %w", ref, err)
+		return nil, err
 	}
 	if !cfg.HasUnitsField {
 		return nil, fmt.Errorf("extends %q: multi-unit configuration cannot extend single-unit configuration %s", ref, sel)
@@ -610,10 +597,10 @@ func resolveMultiFileChain(projectDir, ref string, depth int, visited map[string
 	if err := validateMultiUnitTopLevel(sel, cfg); err != nil {
 		return nil, err
 	}
-	return loadMultiChain(projectDir, sel, cfg, depth, visited)
+	return b.loadMultiChain(sel, cfg, depth, visited)
 }
 
-func loadMultiChain(projectDir, sel string, leaf *ConfigFile, depth int, visited map[string]bool) (*multiChain, error) {
+func (b *configBasis) loadMultiChain(sel string, leaf *ConfigFile, depth int, visited map[string]bool) (*multiChain, error) {
 	if depth > MaxExtendsDepth {
 		return nil, fmt.Errorf("config extends chain exceeds maximum depth of %d", MaxExtendsDepth)
 	}
@@ -625,7 +612,7 @@ func loadMultiChain(projectDir, sel string, leaf *ConfigFile, depth int, visited
 
 	var files []loadedChainFile
 	if leaf.Extends != "" {
-		parent, err := resolveMultiFileChain(projectDir, leaf.Extends, depth+1, nextVisited)
+		parent, err := b.resolveMultiFileChain(leaf.Extends, depth+1, nextVisited)
 		if err != nil {
 			return nil, err
 		}
@@ -665,7 +652,7 @@ func unitToConfigFile(u *UnitConfig) *ConfigFile {
 	return cf
 }
 
-func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*ResolvedUnit, error) {
+func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*ResolvedUnit, error) {
 	var inheritedTiers []ConfigTier
 
 	sharedEff := newConfigFile()
@@ -703,7 +690,7 @@ func resolveOneUnit(projectDir string, chain *multiChain, unitName string) (*Res
 		for _, f := range chain.files {
 			visited[f.selector] = true
 		}
-		extCfg, err := resolveSingleFileChain(projectDir, unitExtends, 1, visited)
+		extCfg, err := b.resolveSingleFileChain(unitExtends, 1, visited)
 		if err != nil {
 			return nil, fmt.Errorf("config %s: unit %q: %w", unitExtendsFromSelector, unitName, err)
 		}
@@ -1046,11 +1033,12 @@ func parsePkgOptKey(keyPart, flagKind, fullFlag string) (pkgName, optName string
 }
 
 func LoadResolvedProjectWithOverride(projectDir, overrideRef string) (*ResolvedProjectConfig, string, error) {
-	cfg, path, _, err := LoadProjectSnapshotWithOverride(projectDir, overrideRef)
+	cfg, b, err := loadConfigBasis(projectDir, overrideRef)
+	path := b.selection.path
 	if err != nil {
 		return nil, path, err
 	}
-	resolved, err := ResolveProjectConfig(projectDir, path, cfg)
+	resolved, err := b.resolve(path, cfg)
 	if err != nil {
 		return nil, path, err
 	}

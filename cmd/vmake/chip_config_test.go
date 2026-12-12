@@ -9,8 +9,20 @@ import (
 	"github.com/spock2300/vmake/pkg/tui"
 )
 
+func chipSaveProject(t *testing.T, base *config.ConfigFile) *RuntimeContext {
+	t.Helper()
+	root := t.TempDir()
+	if err := config.Save(filepath.Join(root, "configs", "default.json"), base); err != nil {
+		t.Fatal(err)
+	}
+	r, path, err := config.LoadResolvedProjectWithOverride(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &RuntimeContext{WorkDir: root, Config: r.Units[0].Config, ConfigPath: path, ResolvedConfig: r}
+}
+
 func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
 	base := &config.ConfigFile{
 		Version: config.ConfigVersion,
 		Global: &config.GlobalConfig{
@@ -22,12 +34,10 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 			},
 		},
 	}
-	ctx := &RuntimeContext{
-		ConfigPath: path,
-		Config:     base.Clone(),
-	}
-	sess := testSingleSession(singleSessionInput{
-		BaseLeaf: base,
+	ctx := chipSaveProject(t, base)
+	path := ctx.ConfigPath
+	sess := config.NewSession(config.SessionInput{
+		Resolved: ctx.ResolvedConfig,
 		ChipProfiles: map[string]api.ChipProfile{
 			"chip-b": {Name: "chip-b", PreferredToolchain: "chip-toolchain", TargetOS: "none", TargetTriple: "chip-triple"},
 		},
@@ -62,16 +72,9 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 }
 
 func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	base := &config.ConfigFile{
-		Version: config.ConfigVersion,
-		Global:  &config.GlobalConfig{Options: map[string]any{}},
-	}
-	ctx := &RuntimeContext{
-		ConfigPath: path,
-		Config:     base.Clone(),
-	}
-	sess := testSingleSession(singleSessionInput{BaseLeaf: base})
+	ctx := chipSaveProject(t, &config.ConfigFile{Version: config.ConfigVersion})
+	path := ctx.ConfigPath
+	sess := config.NewSession(config.SessionInput{Resolved: ctx.ResolvedConfig})
 	u := sess.Active()
 	u.Set("", api.ChipOptionName, "chip-a")
 	u.Set("", api.TargetOSOptionName, "none")
@@ -94,16 +97,9 @@ func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 }
 
 func TestSaveConfigResultWritesExplicitToolchain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
-	base := &config.ConfigFile{
-		Version: config.ConfigVersion,
-		Global:  &config.GlobalConfig{Options: map[string]any{}},
-	}
-	ctx := &RuntimeContext{
-		ConfigPath: path,
-		Config:     base.Clone(),
-	}
-	sess := testSingleSession(singleSessionInput{BaseLeaf: base})
+	ctx := chipSaveProject(t, &config.ConfigFile{Version: config.ConfigVersion})
+	path := ctx.ConfigPath
+	sess := config.NewSession(config.SessionInput{Resolved: ctx.ResolvedConfig})
 	u := sess.Active()
 	u.Set("", api.ToolchainOptionName, "explicit-toolchain")
 	u.Set("", api.ChipOptionName, "chip-a")

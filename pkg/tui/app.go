@@ -21,7 +21,7 @@ type ConfigResult struct {
 	Session *config.ConfigSession
 }
 
-func (r *ConfigResult) Commit(publish func(*config.ConfigFile) error) (*config.ConfigFile, error) {
+func (r *ConfigResult) Commit(publish func(*config.ResolvedProjectConfig) error) (*config.ConfigFile, error) {
 	if r == nil || r.Session == nil {
 		return nil, nil
 	}

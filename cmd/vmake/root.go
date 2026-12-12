@@ -180,15 +180,11 @@ func pipelinePathsAt(workDir string) *pipeline.Paths {
 }
 
 func (app *cliApp) loadResolveParamsAt(workDir string, ignoreLock bool, softGitignore bool, skipGitignore bool, configOverride string) (pipeline.ResolveParams, error) {
-	cfg, configPath, digest, err := config.LoadProjectSnapshotWithOverride(workDir, configOverride)
+	resolvedCfg, configPath, err := config.LoadResolvedProjectWithOverride(workDir, configOverride)
 	if err != nil {
 		return pipeline.ResolveParams{}, err
 	}
-	resolvedCfg, err := config.ResolveProjectConfig(workDir, configPath, cfg)
-	if err != nil {
-		return pipeline.ResolveParams{}, err
-	}
-	effectiveCfg := cfg
+	effectiveCfg := resolvedCfg.Leaf
 	if !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
 		effectiveCfg = resolvedCfg.Units[0].Config
 	}
@@ -216,7 +212,7 @@ func (app *cliApp) loadResolveParamsAt(workDir string, ignoreLock bool, softGiti
 	return pipeline.ResolveParams{
 		WorkDir:           workDir,
 		ConfigPath:        configPath,
-		ConfigDigest:      digest,
+		ConfigDigest:      resolvedCfg.Digest(),
 		Config:            effectiveCfg,
 		ResolvedConfig:    resolvedCfg,
 		Lock:              lock,

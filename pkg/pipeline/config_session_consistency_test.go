@@ -1,13 +1,50 @@
 package pipeline
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 )
+
+func TestMutateConfigReopensCommittedUnit(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.WorkDir = ctx.Paths.ProjectDir
+	path := filepath.Join(ctx.WorkDir, "configs", "default.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"units":{"app":{"root":"//app","entries":{"//app":{"options":{"flag":false}}}},"other":{"root":"//dep"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := config.LoadResolvedProjectWithOverride(ctx.WorkDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx.Config, ctx.ResolvedConfig, ctx.ConfigPath = r.Leaf, r, path
+	ctx.allOptions = map[string]map[string]*api.Option{"//app": {"flag": testBoolOption()}}
+	ws := ctx.Workspace()
+	for _, want := range []bool{true, false} {
+		if _, err := MutateConfig(ctx, ConfigMutation{Sets: []SetItem{{Unit: "app", Pkg: "//app", Opt: "flag", Raw: strconv.FormatBool(want)}}}); err != nil {
+			t.Fatal(err)
+		}
+		after := ws.ConfigSession()
+		u := ctx.ResolvedConfig.UnitMap["app"]
+		for name, got := range map[string]any{"project": ctx.Config.Units["app"].Entries["//app"].Options["flag"], "leaf": u.Leaf.Entries["//app"].Options["flag"], "merged": u.Config.Entries["//app"].Options["flag"], "reopened": after.Scope("app").Get("//app", "flag")} {
+			if got != want {
+				t.Errorf("%s = %v, want %v", name, got, want)
+			}
+		}
+		if after.HasChanges() {
+			t.Error("reopened dirty")
+		}
+	}
+}
 
 func TestWorkbenchEvaluatorPreservesHostPackagePlatform(t *testing.T) {
 	ctx := sessionFixture(t).ctx
