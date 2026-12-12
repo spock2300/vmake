@@ -9,6 +9,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 type Suggestion struct {
@@ -177,10 +178,70 @@ func (u *ScopeSession) publishTrial(v *ScopeSession) {
 	*u = *v
 	u.parent.revision = new(byte)
 }
+func (s *ConfigSession) CheckDraft(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.check == nil {
+		return nil, fmt.Errorf("strict configuration check unavailable")
+	}
+	for _, u := range s.scopes {
+		if u.disabledReason != "" {
+			return nil, fmt.Errorf("%s: %s", u.name, u.disabledReason)
+		}
+	}
+	snapshot := s.Snapshot()
+	leaf, err := snapshot.Commit(nil)
+	if err != nil {
+		return nil, err
+	}
+	next := snapshot.resolved
+	if next == nil {
+		if snapshot.multiUnit {
+			return nil, fmt.Errorf("missing resolved units")
+		}
+		next = &ResolvedProjectConfig{Leaf: leaf, Units: []*ResolvedUnit{{Name: DefaultUnitName, Install: true, Config: snapshot.Active().MergedDraftConfig()}}}
+	}
+	issues, err := s.check(ctx, next)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return issues, err
+}
+func (u *ScopeSession) CheckSuggestion(ctx context.Context, p Suggestion) (Suggestion, error) {
+	if err := ctx.Err(); err != nil {
+		return Suggestion{}, err
+	}
+	v, err := u.revalidate(p)
+	if err != nil {
+		return Suggestion{}, err
+	}
+	issues, err := v.parent.CheckDraft(ctx)
+	if err != nil {
+		return Suggestion{}, err
+	}
+	p.Check = "passed"
+	if len(issues) > 0 {
+		p.Check = "failed"
+		p.Blocked = strings.Join(issues, "; ")
+	}
+	p.proof = p.digest()
+	return p, nil
+}
+
 func (u *ScopeSession) ApplySuggestion(p Suggestion) error {
 	v, err := u.revalidate(p)
 	if err != nil {
 		return err
+	}
+	if p.Check == "passed" {
+		issues, err := v.parent.CheckDraft(context.Background())
+		if err != nil {
+			return err
+		}
+		if len(issues) != 0 {
+			return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; "))
+		}
 	}
 	u.parent.undo = &guidedEdit{unit: u.name, before: u.draftLeaf, edits: slices.Clone(p.Edits)}
 	u.publishTrial(v)

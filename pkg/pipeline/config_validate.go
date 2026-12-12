@@ -302,7 +302,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 		return nil, fmt.Errorf("project context is not initialized")
 	}
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
-		return validateMultiUnitConfigStrict(ctx)
+		return validateMultiUnitConfigStrict(ctx, buildTools)
 	}
 	needed, err := resolveNeeded(ctx, false, false)
 	if err != nil {

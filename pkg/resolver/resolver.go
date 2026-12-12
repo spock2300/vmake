@@ -366,6 +366,10 @@ func (r *Resolver) Graph() *Graph {
 	return r.graph
 }
 
+func (r *Resolver) EvaluationView() *Resolver {
+	return &Resolver{graph: r.graph, sources: r.sources, projectRoot: r.effectiveProjectRoot()}
+}
+
 func (r *Resolver) GetOrder() []string {
 	return r.graph.Order
 }

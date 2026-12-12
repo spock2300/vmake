@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -143,6 +144,50 @@ func TestGuidanceAcrossInactiveAncestor(t *testing.T) {
 	}
 	if !slices.Equal(u.DraftImpact().Added, []string{"//dep", "//leaf"}) {
 		t.Fatalf("draft: %+v", u.DraftImpact())
+	}
+}
+
+func TestGuidanceStrictChecksUnsavedDraft(t *testing.T) {
+	declarations := 0
+	s := guidanceFixture(t, func(app, dep *api.Package) {
+		alternatives(app, dep)
+		dep.OnBuild(func(c *api.BuildContext) {
+			declarations++
+			if c.Bool("log") {
+				panic("log needs storage")
+			}
+			c.Target("sink").SetKind(api.TargetVoid)
+		})
+	})
+	u := s.Active()
+	u.Set("//dep", "log", true)
+	u.RefreshPreview()
+	a, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil || len(a.Suggestions) != 2 || declarations != 0 {
+		t.Fatalf("analysis unexpectedly ran declaration: %d %v", declarations, err)
+	}
+	checked, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+	if err != nil || checked.Check != "failed" || !strings.Contains(checked.Blocked, "log needs storage") {
+		t.Fatalf("strict: %+v %v", checked, err)
+	}
+	if u.ApplySuggestion(checked) == nil || u.Preview().ActivePackages["//dep"] || len(s.Changes()) != 1 {
+		t.Fatal("blocked trial was applied")
+	}
+	u.Set("//dep", "log", false)
+	u.RefreshPreview()
+	a, err = u.Analyze(t.Context(), "//dep", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err = u.CheckSuggestion(t.Context(), a.Suggestions[0])
+	if err != nil || checked.Check != "passed" {
+		t.Fatalf("repaired: %+v %v", checked, err)
+	}
+	if err := u.ApplySuggestion(checked); err != nil {
+		t.Fatal(err)
+	}
+	if issues, err := s.CheckDraft(t.Context()); err != nil || len(issues) != 0 {
+		t.Fatalf("draft: %v %v", issues, err)
 	}
 }
 

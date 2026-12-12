@@ -7,8 +7,8 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func validateMultiUnitConfigStrict(ctx *RuntimeContext) ([]string, error) {
-	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{})
+func validateMultiUnitConfigStrict(ctx *RuntimeContext, access toolchainAccess) ([]string, error) {
+	plan, err := buildMultiUnitPlan(ctx, BuildOptions{}, access)
 	if err != nil {
 		return []string{err.Error()}, nil
 	}

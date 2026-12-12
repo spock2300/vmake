@@ -1,10 +1,14 @@
 package pipeline
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"sort"
 	"sync"
 
+	"github.com/spock2300/vmake/internal/quiet"
+	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
@@ -198,6 +202,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 
 	graph := ctx.DepGraph
 	wb := &config.Workbench{
+		Check: draftChecker(ctx),
 		Dependencies: sync.OnceValue(func() *config.DependencyIndex {
 			return config.NewDependencyIndex(deps, func(name string, add func(string, api.Condition, string)) {
 				node := graph.Packages[name]
@@ -327,6 +332,40 @@ func buildWorkbenchScope(
 		FocusActive:      hasPreview,
 		Preview:          previewer,
 		InitialPresets:   uCtx.kconfigPresets,
+	}
+}
+
+func draftChecker(root *RuntimeContext) config.DraftChecker {
+	template := newUnitRuntimeContext(root, &config.ResolvedUnit{})
+	template.Resolver = root.Resolver.EvaluationView()
+	static := *template.ws
+	static.root = nil
+	template.ws = &static
+	return func(ctx context.Context, next *config.ResolvedProjectConfig) (_ []string, err error) {
+		defer scriptcall.Recover(&err)
+		defer quiet.ProbeScope(true, true)()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if next == nil || len(next.Units) == 0 {
+			return nil, fmt.Errorf("no units to validate")
+		}
+		spec := next.Units[0]
+		if next.MultiUnit {
+			spec = &config.ResolvedUnit{Config: next.Leaf}
+		}
+		work := newUnitRuntimeContext(template, spec)
+		ws := static
+		ws.root = work
+		work.ws = &ws
+		work.Context, work.ResolvedConfig = ctx, next
+		if err := ApplyConfigured(work); err != nil {
+			return nil, err
+		}
+		if next.MultiUnit {
+			return validateMultiUnitConfigStrict(work, installedTools)
+		}
+		return ValidateConfigStrict(work)
 	}
 }
 

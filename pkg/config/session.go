@@ -76,6 +76,7 @@ type OptionState struct {
 }
 
 type SessionInput struct {
+	Check           DraftChecker
 	Dependencies    func() *DependencyIndex
 	MultiUnit       bool
 	Resolved        *ResolvedProjectConfig
@@ -92,6 +93,7 @@ type SessionInput struct {
 }
 
 type ConfigSession struct {
+	check           DraftChecker
 	revision        *byte
 	undo            *guidedEdit
 	dependencies    func() *DependencyIndex
@@ -177,6 +179,7 @@ func (wb *Workbench) SessionInput() SessionInput {
 		baseLeaf = wb.Resolved.Leaf
 	}
 	return SessionInput{
+		Check:           wb.Check,
 		Dependencies:    wb.Dependencies,
 		MultiUnit:       wb.MultiUnit,
 		Resolved:        wb.Resolved,
@@ -223,6 +226,7 @@ func NewSession(in SessionInput) *ConfigSession {
 		desc = baseLeaf.Description
 	}
 	s := &ConfigSession{
+		check:           in.Check,
 		revision:        new(byte),
 		dependencies:    in.Dependencies,
 		multiUnit:       in.MultiUnit,

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"context"
+
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 )
@@ -53,7 +55,10 @@ type WorkbenchScope struct {
 	InitialKConfigText map[string]string
 }
 
+type DraftChecker func(context.Context, *ResolvedProjectConfig) ([]string, error)
+
 type Workbench struct {
+	Check            DraftChecker
 	Dependencies     func() *DependencyIndex
 	Packages         []buildscript.Source
 	HostPackages     map[string]bool
