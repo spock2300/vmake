@@ -21,6 +21,8 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 ## Multiple Project Configurations
 
+In the interactive `vmake config` editor, use `F1` for help, `u` for all units, `/` to search (`Esc` restores the prior position), `?` for option details, `r` to reset and `R` to clear or mask. `Ctrl+D` shows draft changes; Enter locates a change. `Ctrl+S` exits only after saving succeeds. A changed configuration or parent file blocks saving. Return with Esc, or explicitly confirm reload (`l`, then `y`) to discard the draft; `q` cancels without saving. Read-only units show their repair reason; use headless `--unset` to remove an invalid override.
+
 Tracked configurations live under `configs/**/*.json` (default `configs/default.json`) and share `.vmake/vmake.lock` and `.vmake/project.json` (`default_config` and `pins`). Per-config `entries.<pkg>.version` has been removed and is ignored — use `vmake deps pin` or `vmake deps update` instead.
 
 ```bash

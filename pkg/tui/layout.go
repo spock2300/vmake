@@ -232,9 +232,9 @@ func (m *Model) fillNormal(s *screen) {
 
 func (m *Model) fillOverlay(s *screen) {
 	switch m.overlay {
-	case overlayChoice, overlayLanguage, overlayScopes:
+	case overlayChoice, overlayLanguage, overlayScopes, overlayChanges:
 		s.overlay, s.choiceOff = m.choiceDialogLayout()
-	case overlayDetail:
+	case overlayDetail, overlayFailure, overlayHelp:
 		s.overlay, s.detailRows, s.detailTotal, s.detailOff = m.detailDialogLayout()
 	}
 }
@@ -335,9 +335,9 @@ func (m *Model) syncScroll() {
 	s := m.layout()
 	switch {
 	case m.confirmQuit:
-	case m.overlay == overlayChoice || m.overlay == overlayLanguage || m.overlay == overlayScopes:
+	case m.overlay == overlayChoice || m.overlay == overlayLanguage || m.overlay == overlayScopes || m.overlay == overlayChanges:
 		m.choiceOff = s.choiceOff
-	case m.overlay == overlayDetail:
+	case m.overlay == overlayDetail || m.overlay == overlayHelp || m.overlay == overlayFailure:
 		m.detailOff = s.detailOff
 	default:
 		if s.optionViewport {

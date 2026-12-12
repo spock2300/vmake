@@ -134,6 +134,10 @@ type KConfigInput struct {
 	ForcePreset  bool
 }
 
+func (u *ScopeSession) KConfigDiff(pkg string) (KConfigInput, KConfigInput) {
+	return KConfigInput{Preset: u.baselinePreset(pkg), Text: u.initialKConfigText[pkg]}, u.KConfigInput(pkg)
+}
+
 func (u *ScopeSession) KConfigInput(pkg string) KConfigInput {
 	v := u.kconfigValue(pkg)
 	explicit := v.preset != u.baselinePreset(pkg)

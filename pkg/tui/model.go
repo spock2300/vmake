@@ -48,9 +48,13 @@ func dirGroupPkgName(containerID, rel string) string {
 }
 
 type Model struct {
-	session *config.ConfigSession
-	tree    []*TreeNode
-	flat    []*TreeNode
+	save          func(*ConfigResult) error
+	reload        func() (Input, error)
+	saveError     error
+	confirmReload bool
+	session       *config.ConfigSession
+	tree          []*TreeNode
+	flat          []*TreeNode
 
 	selectedPkg string
 	focusArea   int
@@ -123,9 +127,14 @@ const (
 	overlayDetail
 	overlayLanguage
 	overlayScopes
+	overlayChanges
+	overlayHelp
+	overlayFailure
 )
 
 type Input struct {
+	Save      func(*ConfigResult) error
+	Reload    func() (Input, error)
 	Workbench *config.Workbench
 	WorkDir   string
 }
@@ -138,6 +147,7 @@ func NewModel(in Input) Model {
 	sess := config.NewSession(wb.SessionInput())
 	localOrder, localSet := extractLocalPackages(wb.Packages)
 	m := Model{
+		save: in.Save, reload: in.Reload,
 		session:       sess,
 		treeCursor:    0,
 		optCursor:     0,

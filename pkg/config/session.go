@@ -929,6 +929,8 @@ func (u *ScopeSession) ActiveChipName() string {
 	return profile.Name
 }
 
+func (u *ScopeSession) Diagnostics() []Diagnostic { return u.curEC.Diagnostics() }
+
 func (u *ScopeSession) ChipConflict() string {
 	return u.curEC.ChipConflict()
 }

@@ -66,7 +66,10 @@ func centerDialogLines(lines []string, width int) string {
 
 func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	titleText := m.choiceOpt
-	current := formatValue(m.getValue(m.choiceOpt))
+	current := ""
+	if m.overlay == overlayChoice {
+		current = formatValue(m.getValue(m.choiceOpt))
+	}
 	description := ""
 	if m.overlay == overlayScopes {
 		titleText = m.text(textUnitsLabel)
@@ -74,6 +77,8 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	} else if m.overlay == overlayLanguage {
 		titleText = m.text(textLanguage)
 		current = m.languageLabel()
+	} else if m.overlay == overlayChanges {
+		current = ""
 	} else if opt := m.detailOption(); opt != nil {
 		description = opt.Description()
 	}
@@ -285,7 +290,12 @@ func (m *Model) detailDialogLayout() (dialogLayout, int, int, int) {
 	if m.height > 0 && m.height < 12 {
 		style = style.Padding(0, 2)
 	}
-	content := m.detailDialogContent()
+	var content string
+	if m.overlay == overlayFailure || m.overlay == overlayHelp {
+		content = m.messageContent()
+	} else {
+		content = m.detailDialogContent()
+	}
 	closeHint := confirmMsgStyle.Render(m.text(textCloseDetails))
 	width := m.dialogContentWidth(style, content, closeHint)
 	lines := dialogLines(strings.TrimRight(content, "\n"), width)

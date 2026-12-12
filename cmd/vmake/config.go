@@ -19,9 +19,10 @@ func (app *cliApp) newConfigCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Edit the active build configuration or manage configuration files",
-		Long:  `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.`,
-		Args:  cobra.NoArgs,
-		Run:   app.runConfig,
+		Long: `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.
+In the editor use F1 for help, u to list units, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.`,
+		Args: cobra.NoArgs,
+		Run:  app.runConfig,
 	}
 	addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil,
@@ -43,14 +44,14 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 	}
 
 	workbench := ctx.Workspace().Workbench()
-	if workbench == nil || (len(workbench.Options) == 0 && len(workbench.GlobalOptions) == 0 && len(workbench.KConfigs) == 0) {
+	if workbench == nil || (len(workbench.Options) == 0 && len(workbench.GlobalOptions) == 0 && len(workbench.KConfigs) == 0 && !workbench.MultiUnit) {
 		vlog.Info("No configuration options found")
 		return
 	}
-	workDir := ctx.WorkDir
+	input := app.editorInput(ctx, workbench)
 	closeProject(ctx)
 
-	result, err := tui.Run(tui.Input{Workbench: workbench, WorkDir: workDir})
+	result, err := tui.Run(input)
 	fatalErr(err)
 
 	if !result.Saved {
@@ -58,8 +59,21 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	fatalErr(saveConfigResult(ctx, result))
-	vlog.Info("Configuration saved to %s", ctx.ConfigPath)
+	vlog.Info("Configuration saved to %s", result.Session.Resolved().Path)
+}
+
+func (app *cliApp) editorInput(ctx *RuntimeContext, wb *config.Workbench) tui.Input {
+	return tui.Input{Workbench: wb, WorkDir: ctx.WorkDir, Save: func(result *tui.ConfigResult) error { return saveConfigResult(ctx, result) }, Reload: func() (tui.Input, error) {
+		fresh, err := app.openProject(projectOptions{root: ctx.WorkDir})
+		if err != nil {
+			return tui.Input{}, err
+		}
+		defer closeProject(fresh)
+		if err := kconfig.CheckRecovery(fresh.WorkDir); err != nil {
+			return tui.Input{}, err
+		}
+		return app.editorInput(fresh, fresh.Workspace().Workbench()), nil
+	}}
 }
 
 func saveConfigResult(ctx *RuntimeContext, result *tui.ConfigResult) error {

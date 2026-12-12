@@ -27,6 +27,9 @@ func (r *ConfigResult) Commit(publish func(*config.ResolvedProjectConfig) error)
 }
 
 func Run(in Input) (*ConfigResult, error) {
+	if in.Save == nil {
+		return nil, fmt.Errorf("configuration editor requires a save callback")
+	}
 	m := NewModel(in)
 	p := tea.NewProgram(&m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := p.Run(); err != nil {
@@ -156,6 +159,13 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch msg.String() {
+	case "f1":
+		m.overlay = overlayHelp
+		m.detailOff = 0
+		return m, nil
+	case "ctrl+d":
+		m.showChanges()
+		return m, nil
 	case "u":
 		if m.isMultiUnit() && len(m.sess().Scopes()) > 0 {
 			m.overlay = overlayScopes
@@ -453,7 +463,25 @@ func (m *Model) requestSave() (tea.Model, tea.Cmd) {
 	}
 	if err := m.sess().CaptureError(); err != nil {
 		m.menuconfigErr = err
+		m.showFailure(err)
 		return m, nil
+	}
+	for _, scope := range m.sess().Scopes() {
+		if !scope.HasChanges() || scope.DisabledReason() != "" {
+			continue
+		}
+		for _, d := range scope.Diagnostics() {
+			if d.Blocking {
+				m.showFailure(fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message))
+				return m, nil
+			}
+		}
+	}
+	if m.save != nil {
+		if err := m.save(m.result()); err != nil {
+			m.showFailure(err)
+			return m, nil
+		}
 	}
 	m.saved = true
 	return m, tea.Quit
@@ -494,7 +522,16 @@ func (m *Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
-	if m.overlay == overlayDetail {
+	if m.overlay == overlayFailure {
+		switch action {
+		case "l", "q", "y":
+			return m.failureAction(action)
+		case "ctrl+d":
+			m.showChanges()
+			return m, nil
+		}
+	}
+	if m.overlay == overlayDetail || m.overlay == overlayFailure || m.overlay == overlayHelp {
 		switch action {
 		case "up", "k", "down", "j", "pgup", "pgdown", "home", "g", "end", "G":
 			m.scrollDetail(action)
@@ -525,6 +562,10 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			m.choiceCursor = len(m.choiceValues) - 1
 		}
 	case "enter":
+		if m.overlay == overlayChanges {
+			m.locateChange()
+			return m, nil
+		}
 		if m.overlay == overlayScopes {
 			m.SwitchScope(m.choiceCursor)
 		} else if m.overlay == overlayChoice && m.choiceCursor < len(m.choiceValues) {
@@ -1408,6 +1449,12 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 		n := m.totalModifiedCount()
 		badge := m.textf(textModified, n)
 		helpText += "  " + modifiedBadgeStyle.Render(badge)
+	}
+	if !m.editing && !m.descEditing && !m.filterActive && m.filterInput == "" {
+		helpText += "  F1 · Ctrl+D"
+		if m.isMultiUnit() {
+			helpText += " · u"
+		}
 	}
 	if m.menuconfigErr != nil {
 		helpText += "\n" + m.menuconfigErr.Error() + " · Enter retry / Ctrl+X discard failed edit"
