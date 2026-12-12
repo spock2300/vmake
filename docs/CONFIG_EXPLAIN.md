@@ -30,6 +30,6 @@ vmake config explain //webclient --unit app -s @app://app:http=true
 
 指定目标才有顶层 `goal` 和单元内 `analysis`。其 `status` 为 `satisfied`、`suggestions`、`blocked`、`manual` 或 `no-suggestion`。`trials` 是搜索预览次数；`complete=false` 表示结果不完整，可能仍有可用建议。当前上限为逆向 8 层、每组 8 项、32 个候选、8 次预览、展示 3 组。即使完整，也只覆盖生成的候选，不承诺穷举或全局最优。
 
-`suggestions[]` 包含 `edits`、`impact`、`check` 和可选的 `blocked`。`edits[].package` 为空表示全局项。检查状态为 `unchecked`、`passed` 或 `failed`；先看 `blocked`，不要把 `unchecked` 当成通过。检查当前草稿时看顶层 `draftCheck` 和 `issues`。
+`suggestions[]` 包含 `edits`、`impact`、`check` 和可选的 `blocked`。预览失败时 `impact.after.unavailable=true`，此时只看诊断，不要把空值当作平台或构建设置的变化。一个方案因配置校验失败而阻塞，不影响其他方案的检查。`edits[].package` 为空表示全局项。检查状态为 `unchecked`、`passed` 或 `failed`；先看 `blocked`，不要把 `unchecked` 当成通过。检查当前草稿时看顶层 `draftCheck` 和 `issues`。
 
 命令成功给出分析结果时返回 0，包括阻塞、没有建议、结果不完整或检查发现问题。无法分析、未知包或不存在的多单元名称返回 1。错误参数、冲突选择、单单元指定 `--unit` 等用法错误返回 2。

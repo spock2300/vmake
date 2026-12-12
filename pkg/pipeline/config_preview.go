@@ -55,6 +55,13 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 	}
 	derivedOpts := filterVisibleOptionMap(&work, work.allOptions, ec.DerivedOptions())
 	derivedOwners := filterVisibleOptionMap(&work, work.allOptions, ec.DerivedOwners())
+	for _, owners := range derivedOwners {
+		for key, owner := range owners {
+			if _, visible := visDeps[owner]; !visible {
+				delete(owners, key)
+			}
+		}
+	}
 
 	var activeChip config.ActiveChipState
 	if len(needed.Roots) > 0 {

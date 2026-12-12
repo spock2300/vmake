@@ -224,6 +224,12 @@ func (m *Model) impactLines(d config.Impact) []string {
 		lines = append(lines, "− "+p)
 	}
 	a, b := d.Before, d.After
+	if b.Unavailable {
+		for _, diag := range b.Diagnostics {
+			lines = append(lines, "! "+diag.Message)
+		}
+		return lines
+	}
 	change := func(name string, x, y any) {
 		if !reflect.DeepEqual(x, y) {
 			lines = append(lines, fmt.Sprintf("! %s: %+v → %+v", name, x, y))

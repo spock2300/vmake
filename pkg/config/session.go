@@ -99,7 +99,6 @@ type ConfigSession struct {
 	publicDiagnostic func(string) string
 	check            DraftChecker
 	revision         *byte
-	undo             *guidedEdit
 	dependencies     func() *DependencyIndex
 	multiUnit        bool
 	resolved         *ResolvedProjectConfig
@@ -120,6 +119,7 @@ type ConfigSession struct {
 }
 
 type ScopeSession struct {
+	undo            *guidedEdit
 	parent          *ConfigSession
 	Options         map[string]map[string]*api.Option
 	GlobalOptions   map[string]*api.Option
@@ -1216,8 +1216,8 @@ func (u *ScopeSession) ApplyDerived(derived map[string]map[string]any, owners ma
 }
 
 func (u *ScopeSession) invalidateUndo(pkg, name string) {
-	if undo := u.parent.undo; undo != nil && undo.unit == u.name && slices.ContainsFunc(undo.edits, func(e Edit) bool { return e.Package == pkg && e.Option == name }) {
-		u.parent.undo = nil
+	if undo := u.undo; undo != nil && slices.ContainsFunc(undo.edits, func(e Edit) bool { return e.Package == pkg && e.Option == name }) {
+		u.undo = nil
 	}
 }
 

@@ -407,7 +407,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 
 		isSelected := i == m.treeCursor
 		isFocused := m.focusArea == 0
-		isInactive := node.PkgName == InactiveGroupPkgName || (!node.IsGroup && !m.isActivePkg(node.PkgName))
+		isInactive := node.PkgName == InactiveGroupPkgName || (!node.IsGroup && m.isInactivePkg(node.PkgName))
 		isActiveNoOpt := !node.IsGroup && node.PkgName != GlobalPkgName && m.isActivePkg(node.PkgName) && !m.hasPkgConfig(node.PkgName)
 
 		icon, iconStyle := treeRowIconAndStyle(node, role, isSelected, isInactive, isActiveNoOpt)
@@ -513,7 +513,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	out := optionLayout{off: m.optOff}
 	contentW := m.optionsContentWidth()
 	title := m.text(textOptions)
-	preconfig := m.guideAvailable() && !m.isActivePkg(m.selectedPkg)
+	preconfig := m.guideAvailable() && m.isInactivePkg(m.selectedPkg)
 	if preconfig {
 		title += " · " + m.text(textInactiveBadge)
 	}
@@ -523,7 +523,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	titleLine := panelTitleStyle.Render(title)
 	if m.selectedPkg != "" && !isSyntheticGroupPkg(m.selectedPkg) {
 		var badges []string
-		if !preconfig && !m.isActivePkg(m.selectedPkg) {
+		if !preconfig && m.isInactivePkg(m.selectedPkg) {
 			badges = append(badges, inactivePkgStyle.Render("◌ "+m.text(textInactiveBadge)))
 		}
 		if mc := m.pkgModifiedCount(m.selectedPkg); mc > 0 {

@@ -669,7 +669,30 @@ func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
 	}
 }
 
+func TestGuidanceHiddenDefaultSource(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const src, hidden, dst = "org/sdk/pub", "org/sdk/hidden", "org/sdk/target"
+	guidanceSDK(t, ctx, src, hidden, dst)
+	delete(ctx.DepGraph.Containers["org/sdk"].Manifest.Exports, "hidden")
+	pkg := ctx.DepGraph.Packages
+	pkg[hidden].Exported = false
+	pkg["//app"].Deps = []string{src, dst}
+	pkg["//app"].Pkg.AddRequires(src, dst)
+	pkg[src].Deps = []string{hidden}
+	pkg[src].Pkg.AddRequires("//hidden")
+	pkg[hidden].Deps = []string{dst}
+	pkg[hidden].Pkg.AddRequires("//target").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//target", "test", true) })
+	pkg[dst].Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("test").SetDefault(false) })
+	u := guidanceSession(t, ctx).Active()
+	if u.Get(dst, "test") != true || u.DerivedOwner(dst, "test") != "" || u.Preview().DerivedOwners[dst]["test"] != "" {
+		t.Fatal(u.Get(dst, "test"), u.DerivedOwner(dst, "test"), u.Preview().DerivedOwners)
+	}
+}
+
 func TestPrivateReferenceBoundary(t *testing.T) {
+	if mentionsPrivate("invalid public board choice", "id", nil) || !mentionsPrivate("org/sdk:foo:id=3", "id", nil) {
+		t.Fatal("private option name must match a whole identifier")
+	}
 	for _, key := range []string{"//a", "org/sdk/a"} {
 		for _, suffix := range []string{"pp", "/ui", ".v2", "pi"} {
 			message := "package " + key + suffix + ": missing clock"

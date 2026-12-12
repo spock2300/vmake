@@ -271,10 +271,14 @@ func (m *Model) isActivePkg(name string) bool {
 		return false
 	}
 	prev := m.activePreview()
-	if len(prev.ActivePackages) == 0 {
+	if len(prev.ActivePackages) == 0 && !m.guide.enabled {
 		return true
 	}
 	return prev.ActivePackages[name]
+}
+
+func (m *Model) isInactivePkg(name string) bool {
+	return (!m.guide.enabled || m.activePreview().ActivePackages != nil) && !m.isActivePkg(name)
 }
 
 func (m *Model) isRootPkg(name string) bool {
@@ -650,7 +654,7 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 
 	var localChildren []*TreeNode
 	for _, name := range sortedLocals {
-		if !m.isActivePkg(name) {
+		if m.isInactivePkg(name) {
 			markInactive(name)
 			continue
 		}
@@ -682,7 +686,7 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 		if m.localPkgSet[name] {
 			continue
 		}
-		if !m.isActivePkg(name) {
+		if m.isInactivePkg(name) {
 			markInactive(name)
 			continue
 		}

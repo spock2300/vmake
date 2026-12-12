@@ -269,6 +269,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.focusArea == 0 {
 		return m.handleTreeKey(msg)
 	}
+	if m.guidePage() != guideOptions {
+		return m, nil
+	}
 	return m.handleOptionsKey(msg)
 }
 

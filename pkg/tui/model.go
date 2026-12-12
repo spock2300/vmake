@@ -450,9 +450,6 @@ func (m *Model) jumpToMatch(pkgName, optName string) bool {
 	m.treeCursor = idx
 	m.selectCurrentNode()
 	if optName != "" {
-		if m.guideAvailable() {
-			m.setGuidePage(guideOptions)
-		}
 		visible := m.visibleOptions()
 		found := false
 		for i, item := range visible {
@@ -469,12 +466,16 @@ func (m *Model) jumpToMatch(pkgName, optName string) bool {
 					for i, v := range m.visibleOptions() {
 						if v.Name == optName {
 							m.optCursor = i
+							found = true
 							break
 						}
 					}
 					break
 				}
 			}
+		}
+		if found && m.guideAvailable() {
+			m.setGuidePage(guideOptions)
 		}
 	}
 	m.focusArea = 0

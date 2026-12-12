@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
@@ -93,6 +95,117 @@ func TestGuideNavigationUsesPreparedConditions(t *testing.T) {
 	}
 	if calls != 0 {
 		t.Fatalf("navigation reopened dependency declarations %d times", calls)
+	}
+}
+
+func TestGuidePageIsolation(t *testing.T) {
+	for _, width := range []int{50, 80, 160} {
+		m := guideModel(t, guideInput(t))
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		m.Update(keyRunes("i"))
+		m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		m.Update(tea.KeyMsg{Type: tea.KeyRight})
+		if m.sess().HasChanges() {
+			t.Errorf("%d columns: edited hidden option: %v", width, m.sess().Changes())
+		}
+		if width < 120 {
+			m.Update(keyRunes("v"))
+			if m.guidePage() != guideLinks {
+				t.Fatal("missing links page")
+			}
+			m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
+			if view := stripAnsi(m.View()); strings.Count(view, "Dependencies · //can") != 1 || !strings.Contains(view, "bus") {
+				t.Fatal(view)
+			}
+		}
+	}
+}
+
+func TestGuideReturn(t *testing.T) {
+	m := guideModel(t, guideInput(t))
+	m.jumpToMatch("//app", "")
+	m.Update(keyRunes("i"))
+	for i, row := range m.guideRows(guideConditions) {
+		if row.option != "bus" {
+			continue
+		}
+		for range i {
+			m.Update(tea.KeyMsg{Type: tea.KeyDown})
+		}
+		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		if m.selectedOptionName() != "bus" || m.guidePage() != guideOptions {
+			t.Fatal(m.View())
+		}
+		m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		if m.guidePage() != guideConditions || m.guide.cursor != i {
+			t.Fatal(m.View())
+		}
+		return
+	}
+	t.Fatal("missing bus condition")
+}
+
+func TestGuideOtherUnitReturn(t *testing.T) {
+	in := guideInput(t)
+	wb := in.Workbench
+	a, b := wb.Scopes[0], wb.Scopes[0]
+	a.Name, b.Name = "one", "two"
+	b.LeafConfig = b.LeafConfig.Clone()
+	b.LeafConfig.SetOption("//app", "bus", true)
+	b.InitialPreview, _ = b.Preview(b.LeafConfig)
+	wb.MultiUnit, wb.Scopes = true, []config.WorkbenchScope{a, b}
+	m := guideModel(t, in)
+	m.Update(keyRunes("i"))
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.ed().Name() != "two" {
+		t.Fatal(m.View())
+	}
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if cmd != nil || m.ed().Name() != "one" || m.selectedPkg != "//can" || m.guidePage() != guideConditions {
+		t.Fatal(m.View())
+	}
+}
+
+func TestGuideHiddenController(t *testing.T) {
+	in := guideInput(t)
+	in.Workbench.Options["//app"]["bus"].SetShowIf(func(*api.ConfigContext) bool { return false })
+	m := guideModel(t, in)
+	m.Update(keyRunes("i"))
+	m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.selectedPkg != "//can" || m.guidePage() != guideConditions {
+		t.Error("lost position for hidden controller")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.sess().HasChanges() {
+		t.Fatal(m.sess().Changes())
+	}
+}
+
+func TestGuideMissingPreviewIsUnknown(t *testing.T) {
+	in := guideInput(t)
+	s := &in.Workbench.Scopes[0]
+	s.InitialPreview, s.FocusActive = config.Preview{}, false
+	m := guideModel(t, in)
+	m.Update(keyRunes("i"))
+	if view := stripAnsi(m.View()); m.isActivePkg("//can") || strings.Contains(view, "Not in this build") || !strings.Contains(view, "Preview unavailable") {
+		t.Fatal(view)
+	}
+}
+
+func TestGuideFailedPreviewImpact(t *testing.T) {
+	in := guideInput(t)
+	in.Workbench.Scopes[0].Preview = func(*config.ConfigFile) (config.Preview, bool) {
+		return config.Preview{Err: errors.New("bus conflict")}, false
+	}
+	m := guideModel(t, in)
+	m.jumpToMatch("//app", "bus")
+	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+	view := stripAnsi(m.View())
+	if !strings.Contains(view, "bus conflict") || !strings.Contains(view, "//app:bus") || strings.Contains(view, "! Toolchain:") || strings.Contains(view, "! Build axes:") {
+		t.Fatal(view)
 	}
 }
 

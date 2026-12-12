@@ -27,7 +27,12 @@ type guideState struct {
 	pages   map[guideKey]guidePage
 	cursor  int
 	folded  map[string]bool
-	back    []navigation
+	back    []guideOrigin
+}
+type guideOrigin struct {
+	position navigation
+	scope    int
+	page     guidePage
 }
 type guideRow struct {
 	label, pkg, option, fold, unit, detail string
@@ -48,6 +53,9 @@ func (m *Model) guidePage() guidePage {
 		return guideOptions
 	}
 	if page, ok := m.guide.pages[m.guideID()]; ok {
+		if page == guideLinks && m.linkWidth() != 0 {
+			return guideConditions
+		}
 		return page
 	}
 	if !m.isActivePkg(m.selectedPkg) {
@@ -69,12 +77,21 @@ func (m *Model) linkWidth() int {
 	}
 	return min(44, (m.width-m.treePanelWidth())/3)
 }
+func (m *Model) returnToGuide() {
+	i := len(m.guide.back) - 1
+	origin, back := m.guide.back[i], m.guide.back[:i]
+	if origin.scope != m.sess().ActiveIndex() {
+		m.SwitchScope(origin.scope)
+	}
+	m.guide.back = back
+	m.restorePosition(origin.position)
+	m.setGuidePage(origin.page)
+	m.focusArea, m.guide.cursor = origin.position.focus, origin.position.guideCursor
+}
+
 func (m *Model) guideKeyAction(key string) bool {
 	if key == "esc" && len(m.guide.back) > 0 {
-		i := len(m.guide.back) - 1
-		n := m.guide.back[i]
-		m.guide.back = m.guide.back[:i]
-		m.restorePosition(n)
+		m.returnToGuide()
 		return true
 	}
 	if !m.guideAvailable() {
@@ -132,26 +149,28 @@ func (m *Model) activateGuideRow(row guideRow) {
 		m.guide.folded[row.fold] = !m.guide.folded[row.fold]
 		return
 	}
+	origin := guideOrigin{m.position(), m.sess().ActiveIndex(), m.guidePage()}
+	back := m.guide.back
 	if row.unit != "" {
-		pkg := m.selectedPkg
 		for i, u := range m.sess().Scopes() {
 			if u.Name() == row.unit && u.DisabledReason() == "" {
+				row.pkg = m.selectedPkg
 				m.SwitchScope(i)
-				m.jumpToMatch(pkg, "")
-				return
+				break
 			}
 		}
-		return
 	}
 	if row.pkg == "" {
 		return
 	}
-	n := m.position()
-	if m.jumpToMatch(row.pkg, row.option) {
-		m.guide.back = append(m.guide.back, n)
-		if row.option != "" {
-			m.setGuidePage(guideOptions)
-		}
+	m.guide.back = append(back, origin)
+	if !m.jumpToMatch(row.pkg, row.option) || row.option != "" && m.selectedOptionName() != row.option {
+		m.returnToGuide()
+		m.guide.trial = &trialView{message: m.localized("Controller unavailable", "当前无法定位控制项")}
+		return
+	}
+	if row.option != "" {
+		m.setGuidePage(guideOptions)
 	}
 }
 func (m *Model) guideRows(page guidePage) []guideRow {
@@ -266,7 +285,7 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 	title := m.localized("Conditions", "条件")
 	if page == guideLinks {
 		title = m.text(textDependencies)
-	} else if !m.isActivePkg(m.selectedPkg) {
+	} else if m.isInactivePkg(m.selectedPkg) {
 		if lipgloss.Width(title+m.selectedPkg)+24 <= width {
 			title += " · " + m.localized("Not in this build", "未参与当前构建")
 		} else {

@@ -385,7 +385,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 			return nil, err
 		}
 	}
-	s.revision, s.undo = new(byte), nil
+	s.revision = new(byte)
 	s.resolved, s.baseLeaf, s.origDesc = next, out.Clone(), s.desc
 	for _, u := range s.scopes {
 		for pkg, v := range u.kconfigDraft {
@@ -406,6 +406,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 				}
 			}
 		}
+		u.undo = nil
 		u.origPreview = u.preview
 		u.origLeaf, u.origEC, u.changes = u.draftLeaf.Clone(), u.curEC, nil
 	}

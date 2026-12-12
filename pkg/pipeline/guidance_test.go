@@ -84,6 +84,30 @@ func TestGuidanceTrialsAndUndo(t *testing.T) {
 	}
 }
 
+func TestGuidanceUndoPerUnit(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	app := ctx.DepGraph.Packages["//app"]
+	app.Deps = []string{"//dep"}
+	alternatives(app.Pkg, ctx.DepGraph.Packages["//dep"].Pkg)
+	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Root: "//app"}, "two": {Root: "//app"}}}
+	s := guidanceSession(t, ctx)
+	for _, u := range s.Scopes() {
+		a, err := u.Analyze(t.Context(), "//dep", true)
+		if err != nil || len(a.Suggestions) != 2 {
+			t.Fatal(a, err)
+		}
+		if err := u.ApplySuggestion(a.Suggestions[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Scope("one").UndoSuggestion(); err != nil || s.Scope("one").Preview().ActivePackages["//dep"] || !s.Scope("two").Preview().ActivePackages["//dep"] {
+		t.Fatal(err, s.Changes())
+	}
+	if err := s.Scope("two").UndoSuggestion(); err != nil || s.HasChanges() {
+		t.Fatal(err, s.Changes())
+	}
+}
+
 func TestGuidanceBudgetAndCancellation(t *testing.T) {
 	s := guidanceFixture(t, func(app, dep *api.Package) {
 		app.OnConfig(func(c *api.ConfigContext) {

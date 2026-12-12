@@ -104,12 +104,17 @@ func (ctx *RuntimeContext) editSession() *config.ConfigSession {
 
 func mentionsPrivate(message, key string, public map[string][]string) bool {
 	for {
-		_, rest, found := strings.Cut(message, key)
+		before, rest, found := strings.Cut(message, key)
 		if !found {
 			return false
 		}
 		if !strings.Contains(key, "/") {
-			return true
+			const ident = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+			if (before == "" || strings.IndexByte(ident, before[len(before)-1]) < 0) && (rest == "" || strings.IndexByte(ident, rest[0]) < 0) {
+				return true
+			}
+			message = rest
+			continue
 		}
 		suffix := rest
 		if n := strings.IndexAny(rest, " \t\r\n:,;()[]{}'\"="); n >= 0 {
@@ -434,7 +439,7 @@ func draftChecker(root *RuntimeContext) config.DraftChecker {
 		bindDraftWorkspace(work)
 		work.Context, work.ResolvedConfig = ctx, next
 		if err := ApplyConfigured(work); err != nil {
-			return nil, err
+			return []string{err.Error()}, nil
 		}
 		if next.MultiUnit {
 			return validateMultiUnitConfigStrict(work, installedTools)

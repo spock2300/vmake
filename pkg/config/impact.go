@@ -15,6 +15,7 @@ type OptionImpact struct {
 	After   ResolvedOption `json:"after"`
 }
 type BuildSettings struct {
+	Unavailable bool          `json:"unavailable,omitempty"`
 	Chip        string        `json:"chip"`
 	Toolchain   string        `json:"toolchain"`
 	Platform    api.Platform  `json:"platform"`
@@ -37,7 +38,7 @@ func (s *ConfigSession) diagnostic(message string) string {
 }
 func (u *ScopeSession) settings() BuildSettings {
 	if u.previewFailure != nil {
-		return BuildSettings{Diagnostics: []Diagnostic{{Kind: DiagEvaluation, Blocking: true, Message: u.parent.diagnostic(u.previewFailure.Error())}}}
+		return BuildSettings{Unavailable: true, Diagnostics: []Diagnostic{{Kind: DiagEvaluation, Blocking: true, Message: u.parent.diagnostic(u.previewFailure.Error())}}}
 	}
 	platform, _ := u.curEC.ProjectPlatform()
 	ds := slices.Clone(u.Diagnostics())

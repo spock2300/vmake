@@ -10,6 +10,35 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
+func TestConfigExplainChecksAlternativesIndependently(t *testing.T) {
+	dir, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json":           `{"roots":["//app"]}`,
+		"configs/default.json": `{"version":"1","root":"//app"}`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package){
+ p.OnConfig(func(c *api.ConfigContext){
+  c.Option("wifi").SetDefault(false).SetOnApply(func(ctx *api.ConfigContext,v any){if v==true {panic("wifi unavailable")}})
+  c.Option("lan").SetDefault(false)
+ })
+ p.AddRequiresIf(api.Enabled("wifi"),"//dep").AddRequiresIf(api.Enabled("lan"),"//dep")
+}`,
+		"dep/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package){}`,
+	})
+	out, stderr, code := runCLI(t, dir, state, nil, "config", "explain", "//dep", "--goal", "active", "--check", "--json")
+	var doc explainDocument
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != 0 || len(doc.Units) != 1 {
+		t.Fatalf("%d: %v %s %s", code, err, stderr, out)
+	}
+	a := doc.Units[0].Analysis
+	if a == nil || a.Status != "suggestions" || len(a.Suggestions) != 2 || a.Suggestions[0].Check != "failed" || !strings.Contains(a.Suggestions[0].Blocked, "wifi unavailable") || a.Suggestions[1].Check != "passed" {
+		t.Fatal(out)
+	}
+}
+
 func TestConfigExplain(t *testing.T) {
 	dir, state := canonicalTempDir(t), canonicalTempDir(t)
 	files := map[string]string{

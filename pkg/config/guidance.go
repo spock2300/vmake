@@ -32,19 +32,18 @@ type Analysis struct {
 	Suggestions []Suggestion `json:"suggestions,omitempty"`
 }
 type guidedEdit struct {
-	unit   string
 	before *ConfigFile
 	edits  []Edit
 }
 
 func (s *ConfigSession) Snapshot() *ConfigSession {
 	copy := *s
-	copy.undo = nil
 	copy.scopes = nil
 	copy.scopeMap = make(map[string]*ScopeSession, len(s.scopes))
 	for _, u := range s.scopes {
 		v := *u
 		v.parent = &copy
+		v.undo = nil
 		v.draftLeaf = u.draftLeaf.Clone()
 		v.initialPresets = maps.Clone(u.initialPresets)
 		v.initialKConfigText = maps.Clone(u.initialKConfigText)
@@ -333,13 +332,13 @@ func (u *ScopeSession) ApplySuggestion(p Suggestion) error {
 			return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; "))
 		}
 	}
-	u.parent.undo = &guidedEdit{unit: u.name, before: u.draftLeaf, edits: slices.Clone(p.Edits)}
+	v.undo = &guidedEdit{before: u.draftLeaf, edits: slices.Clone(p.Edits)}
 	u.publishTrial(v)
 	return nil
 }
 func (u *ScopeSession) UndoSuggestion() error {
-	undo := u.parent.undo
-	if undo == nil || undo.unit != u.name {
+	undo := u.undo
+	if undo == nil {
 		return fmt.Errorf("no guided edit to undo in this unit")
 	}
 	v := u.parent.Snapshot().Scope(u.name)
@@ -354,6 +353,5 @@ func (u *ScopeSession) UndoSuggestion() error {
 		return fmt.Errorf("%s", u.parent.diagnostic(err.Error()))
 	}
 	u.publishTrial(v)
-	u.parent.undo = nil
 	return nil
 }
