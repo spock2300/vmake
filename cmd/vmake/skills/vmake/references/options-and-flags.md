@@ -32,6 +32,20 @@ vmake build -c release_o3          # Build statelessly without changing .vmake/l
 vmake config check --all           # Validate all tracked configurations
 ```
 
+## Explaining inactive packages
+
+An inactive package can be preconfigured. Its own settings do not make it reachable. Inspect the incoming edges and controlling options first. In a multi-unit project:
+
+```bash
+vmake config explain //lib
+vmake config explain @app://lib --goal active --check --json
+vmake config explain //lib --unit app --goal inactive -s @app://app:feature=true
+```
+
+Without a goal there is no search. A goal needs one unit; overrides still need their unit prefix. Inspect `units[].analysis`: exit 0 includes blocked and incomplete results. Never apply a blocked group, assume an unchecked group passed, or treat `complete` as an exhaustive proof. A strict check covers all units but is not a build. The command never saves edits. Present alternatives and impact before changing configuration.
+
+In the editor use `i` for conditions, `v` to switch views, `Enter` to expand or locate, `e` to analyze, `Ctrl+K` to check the draft or selected suggestion, and `Esc` to return. Review the impact against the draft and explicitly confirm. `U` undoes the latest guided group; `Ctrl+D` compares the draft with its baseline. Save separately.
+
 ## Generated Defines (`CONFIG_` Prefix) & Dual Choice Macros
 
 - **Package options**: Become C macros only when `ctx.GenerateConfigDefines()` (`-D` flags) or `ctx.GenerateConfigHeader()` (`generated/autoconf.h`) is called in `OnBuild`. By default, `"enable_dma"` emits `CONFIG_ENABLE_DMA=1` (bool `false` is omitted in `-D` and `/* #undef */` in headers).

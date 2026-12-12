@@ -396,6 +396,7 @@ vmake (cliApp.root)
 ├── distclean      # 深度清理（删除构建产物、install/；保留 .vmake_deps/ 工作树，--purge-sources 才删除）
 ├── doctor         # 检测平台前置条件与 build.go 文本级问题（如仅有 AddRequires 而无 AddDeps）
 ├── config         # TUI 配置界面（--set/--unset 编辑配置；list/use/copy/describe/check 管理 configs/）
+│   └── explain    # 只读解释包可达性，按需试改和校验
 ├── update [ver]   # 自我更新（go install）
 ├── version        # 版本信息
 ├── toolchain      # 工具链管理
@@ -460,6 +461,8 @@ vmake (cliApp.root)
 源码：`cmd/vmake/`（`distclean.go`, `completion.go`）
 
 ## 统一依赖系统
+
+[条件依赖决策](adr/0010-conditional-package-reachability.md)与[配置引导及 JSON](CONFIG_EXPLAIN.md)：`LoadedWorkspace.Workbench` 提供可见声明的惰性索引和隔离严格检查。`ScopeSession.Explain` 读取当前预览，`Analyze` 只在显式请求时逆向推导并试改。CLI 和 TUI 不自行解释脚本，`ApplySuggestion` 只发布到草稿，保存仍由配置会话提交。
 
 VMake 使用 `AddDeps` 统一管理所有依赖类型：
 

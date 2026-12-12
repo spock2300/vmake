@@ -331,6 +331,8 @@ subset (`--toolchain`, `--set`, `--manifest`, `--tests`, `--jobs`, `--keep-going
 ```bash
 vmake config [--set <[pkg/]option=value>]             # Interactive TUI, or apply options non-interactively
 vmake config list                                     # List configuration files and the active selection
+vmake config explain //lib                            # Show dependency conditions and reachability
+vmake config explain //lib --goal active --check      # Preview and validate suggestions without saving
 vmake config use <file.json>                          # Select an existing configuration
 vmake config copy <file.json>                         # Copy the active configuration without switching
 vmake config describe [text]                          # Print or set the active configuration's description

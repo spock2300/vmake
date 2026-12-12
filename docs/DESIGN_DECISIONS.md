@@ -486,6 +486,10 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
 
 跨单元可选引用只忽略已验证的具名产物缺失。未指定名称的零输出 `TargetVoid` 与其他选择错误一样报错（本次明确的具名限定，纠正旧技能说明）。声明和实际路径共用 `build.SelectTargetOutput`；筛选闭包只在本计划内保留缺名事实。共享意图变化时重新声明，不能稳定确定闭包时拒绝继续。不为探测被排除单元而执行构建。
 
+## DD-48: 条件依赖与配置引导
+
+[ADR-0010](adr/0010-conditional-package-reachability.md) 记录第五轮的 DD-34 特例：包依赖直接从命令式 `OnRequire` 迁移到声明式 `AddRequires`、`AddRequiresIf`、`AddRequiresBy`，不保留双轨执行；其他生命周期不受影响。生效只由当前单元入口和过滤后的依赖决定。建议是有界、隔离且可复验的配置试改，不是单独的启用位。参见[操作与结果契约](CONFIG_EXPLAIN.md)。
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

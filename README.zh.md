@@ -311,6 +311,8 @@ vmake rebuild [构建/安装选项]
 ```bash
 vmake config [--set <[pkg/]option=value>]             # 交互式 TUI，或非交互地设置选项
 vmake config list                                     # 列出配置文件及当前选择
+vmake config explain //lib                            # 查看依赖条件与可达路径
+vmake config explain //lib --goal active --check      # 试改并校验启用建议，不写入配置
 vmake config use <file.json>                          # 选择已有配置
 vmake config copy <file.json>                         # 复制当前配置但不切换
 vmake config describe [text]                          # 打印或设置当前配置的描述
