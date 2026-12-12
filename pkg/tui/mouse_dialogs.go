@@ -68,7 +68,10 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	titleText := m.choiceOpt
 	current := formatValue(m.getValue(m.choiceOpt))
 	description := ""
-	if m.overlay == overlayLanguage {
+	if m.overlay == overlayScopes {
+		titleText = m.text(textUnitsLabel)
+		current = m.choiceValues[m.sess().ActiveIndex()]
+	} else if m.overlay == overlayLanguage {
 		titleText = m.text(textLanguage)
 		current = m.languageLabel()
 	} else if opt := m.detailOption(); opt != nil {
@@ -214,6 +217,14 @@ func (m *Model) detailDialogContent() string {
 		status = modifiedMarkStyle.Render(m.text(textYes))
 	}
 	rows = append(rows, kv{m.text(textModifiedLabel), status})
+	state := m.ed().State(m.selectedPkg, m.choiceOpt)
+	if state.LeafCleared {
+		label := "Mask"
+		if m.language == languageChinese {
+			label = "遮断"
+		}
+		rows = append(rows, kv{label, "null"})
+	}
 	var globalDetail string
 	var hasGlobalDerived bool
 	if m.selectedPkg == GlobalPkgName {
@@ -241,6 +252,8 @@ func (m *Model) detailDialogContent() string {
 		rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
 	} else if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
 		rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
+	} else if state.Provenance != "" {
+		rows = append(rows, kv{m.text(textSource), string(state.Provenance)})
 	}
 
 	keyW := 0

@@ -87,6 +87,10 @@ func tooSmallSize(width, height int) bool {
 	return width < 50 || height < 8
 }
 
+func (m *Model) singleColumn() bool {
+	return m.width > 0 && (m.width < 76 || m.height > 0 && m.height < 12)
+}
+
 func (m *Model) layout() screen {
 	var s screen
 	if m.width == 0 || m.height == 0 {
@@ -97,7 +101,7 @@ func (m *Model) layout() screen {
 		s.view = m.kconfigView()
 		return s
 	}
-	if s.tooSmall && m.width < 50 {
+	if s.tooSmall {
 		s.view = m.tooSmallView()
 		return s
 	}
@@ -105,11 +109,11 @@ func (m *Model) layout() screen {
 		switch {
 		case m.confirmQuit:
 			s.confirm = m.confirmDialogLayout()
-			s.view = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, s.confirm.view)
+			m.placeDialog(&s, s.confirm)
 			return s
 		case m.overlay != overlayNone:
 			m.fillOverlay(&s)
-			s.view = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, s.overlay.view)
+			m.placeDialog(&s, s.overlay)
 			return s
 		}
 	}
@@ -128,14 +132,28 @@ func (m *Model) layout() screen {
 		return s
 	}
 	m.fillNormal(&s)
+	if m.descEditing && s.descRow.height == 0 {
+		s.tooSmall = true
+	}
 	if s.tooSmall {
 		s.view = m.tooSmallView()
 	}
 	return s
 }
 
+func (m *Model) placeDialog(s *screen, dialog dialogLayout) {
+	if dialog.bounds.width > m.width || dialog.bounds.height > m.height {
+		s.tooSmall = true
+		s.view = m.tooSmallView()
+		s.overlay = dialogLayout{}
+		s.confirm = dialogLayout{}
+		return
+	}
+	s.view = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, dialog.view)
+}
+
 func (m *Model) tooSmallView() string {
-	return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(m.text(textTerminalTooSmall))
+	return lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Render(m.text(textTerminalTooSmall))
 }
 
 func (m *Model) fillNormal(s *screen) {
@@ -147,6 +165,11 @@ func (m *Model) fillNormal(s *screen) {
 	treeStyle := treePanelStyle(m.focusArea == 0, m.treePanelWidth())
 	treePanel := treeStyle.MaxHeight(s.contentH).Render(s.treeContent)
 	s.treeW = lipgloss.Width(treePanel)
+	if m.singleColumn() && m.focusArea == 1 {
+		s.treeW = 0
+		s.treeRows = nil
+		s.treeContent = ""
+	}
 	optionStyle := optionsPanelStyle(m.focusArea == 1, m.optionsPanelWidth())
 	s.optionsW = m.optionsPanelWidth()
 	s.optionsContentW = m.optionsContentWidth()
@@ -190,13 +213,26 @@ func (m *Model) fillNormal(s *screen) {
 		s.optionRows[i].y += s.optionsTopY
 	}
 	main := lipgloss.JoinHorizontal(lipgloss.Top, treePanel, rightCol)
+	if m.singleColumn() {
+		if m.focusArea == 0 {
+			main = treePanel
+			s.treeW = m.width
+			s.optionRows = nil
+			s.optionsW = 0
+			s.optionViewport = false
+			s.optAdvancedToggle = dialogRect{}
+			s.optionContent = ""
+		} else {
+			main = rightCol
+		}
+	}
 	s.mainH = lipgloss.Height(main)
 	s.view = lipgloss.JoinVertical(lipgloss.Left, ch.header, main, ch.footer)
 }
 
 func (m *Model) fillOverlay(s *screen) {
 	switch m.overlay {
-	case overlayChoice, overlayLanguage:
+	case overlayChoice, overlayLanguage, overlayScopes:
 		s.overlay, s.choiceOff = m.choiceDialogLayout()
 	case overlayDetail:
 		s.overlay, s.detailRows, s.detailTotal, s.detailOff = m.detailDialogLayout()
@@ -220,6 +256,10 @@ func (m *Model) chrome() chromeLayout {
 		minFooterHeight := 1 + footerBorderStyle().GetVerticalFrameSize()
 		header, descRow, scopeTabs = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
 		footer = m.renderFooterWithin(m.height - minMainHeight - lipgloss.Height(header))
+	}
+	if m.height < 12 {
+		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
+		footer = "Tab · / · F1 · Ctrl+S · Esc"
 	}
 	headerH := lipgloss.Height(header)
 	footerH := lipgloss.Height(footer)
@@ -295,7 +335,7 @@ func (m *Model) syncScroll() {
 	s := m.layout()
 	switch {
 	case m.confirmQuit:
-	case m.overlay == overlayChoice || m.overlay == overlayLanguage:
+	case m.overlay == overlayChoice || m.overlay == overlayLanguage || m.overlay == overlayScopes:
 		m.choiceOff = s.choiceOff
 	case m.overlay == overlayDetail:
 		m.detailOff = s.detailOff

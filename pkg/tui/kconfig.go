@@ -349,6 +349,9 @@ func (st *kconfigState) clearChoiceSiblings(row kconfigRow) {
 
 func (m *Model) kconfigBodyHeight() int {
 	height := m.height - 3
+	if m.kconfig != nil && m.kconfig.editing {
+		height--
+	}
 	if m.kconfig != nil && m.kconfig.showHelp {
 		height -= 4
 	}
@@ -456,6 +459,9 @@ func (m *Model) kconfigView() string {
 		return m.tooSmallView()
 	}
 	header := fmt.Sprintf("%s · %s", m.text(textKconfigTitle), st.pkg)
+	if m.isMultiUnit() {
+		header = m.ed().Name() + " · " + header
+	}
 	bodyH := m.kconfigBodyHeight()
 	lines := make([]string, 0, bodyH+4)
 	for i := st.off; i < len(st.rows) && len(lines) < bodyH; i++ {
@@ -478,7 +484,7 @@ func (m *Model) kconfigView() string {
 	} else if len(st.diagnostics) > 0 {
 		parts = append(parts, optionDescStyle.Render(st.diagnostics[0].Message))
 	}
-	return strings.Join(parts, "\n")
+	return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(strings.Join(parts, "\n"))
 }
 
 func (m *Model) kconfigHelpLines(st *kconfigState) []string {

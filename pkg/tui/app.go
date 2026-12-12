@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -73,8 +74,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.menuconfigErr = m.sess().CaptureError()
 		return m, nil
 	case tea.KeyMsg:
+		if m.inputRestricted() {
+			if msg.Type == tea.KeyCtrlC && !m.sess().HasChanges() && !m.descEditing && !m.editing && m.kconfig == nil && !m.runningMenuconfig {
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		return m.handleKey(msg)
 	case tea.MouseMsg:
+		if m.inputRestricted() || m.kconfig != nil {
+			return m, nil
+		}
 		return m.handleMouse(msg)
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -82,15 +92,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.kconfig != nil {
 			m.kconfig.clampScroll(m.kconfigBodyHeight())
 		}
-		if m.descEditing && (tooSmallSize(m.width, m.height) || m.layout().descRow.height == 0) {
-			m.descEditing = false
-		}
-		if m.ed().DisabledReason() == "" {
+		if !tooSmallSize(m.width, m.height) && m.ed().DisabledReason() == "" {
 			m.ensureTreeCursorVisible()
 		}
 		return m, nil
 	}
 	return m, nil
+}
+
+func (m *Model) inputRestricted() bool {
+	return tooSmallSize(m.width, m.height) || (m.descEditing || m.overlay != overlayNone || m.confirmQuit) && m.layout().tooSmall
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -139,12 +150,23 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.ed().DisabledReason() != "" {
 		switch msg.String() {
-		case "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "esc", "ctrl+c":
+		case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "esc", "ctrl+c":
 		default:
 			return m, nil
 		}
 	}
 	switch msg.String() {
+	case "u":
+		if m.isMultiUnit() && len(m.sess().Scopes()) > 0 {
+			m.overlay = overlayScopes
+			m.choiceCursor = m.sess().ActiveIndex()
+			m.choiceOff = 0
+			m.choiceValues = nil
+			for i, scope := range m.sess().Scopes() {
+				m.choiceValues = append(m.choiceValues, fmt.Sprintf("%d: %s", i+1, scope.Name()))
+			}
+		}
+		return m, nil
 	case "<":
 		if m.isMultiUnit() {
 			m.SwitchScope(m.sess().ActiveIndex() - 1)
@@ -489,23 +511,23 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "up", "k":
-		if (m.overlay == overlayChoice || m.overlay == overlayLanguage) && m.choiceCursor > 0 {
+		if m.choiceCursor > 0 {
 			m.choiceCursor--
 		}
 	case "down", "j":
-		if (m.overlay == overlayChoice || m.overlay == overlayLanguage) && m.choiceCursor < len(m.choiceValues)-1 {
+		if m.choiceCursor < len(m.choiceValues)-1 {
 			m.choiceCursor++
 		}
 	case "home", "g":
-		if m.overlay == overlayChoice || m.overlay == overlayLanguage {
-			m.choiceCursor = 0
-		}
+		m.choiceCursor = 0
 	case "end", "G":
-		if (m.overlay == overlayChoice || m.overlay == overlayLanguage) && len(m.choiceValues) > 0 {
+		if len(m.choiceValues) > 0 {
 			m.choiceCursor = len(m.choiceValues) - 1
 		}
 	case "enter":
-		if m.overlay == overlayChoice && m.choiceCursor < len(m.choiceValues) {
+		if m.overlay == overlayScopes {
+			m.SwitchScope(m.choiceCursor)
+		} else if m.overlay == overlayChoice && m.choiceCursor < len(m.choiceValues) {
 			m.setValue(m.choiceOpt, m.choiceValues[m.choiceCursor])
 		} else if m.overlay == overlayLanguage && m.choiceCursor < len(m.choiceValues) {
 			if m.choiceCursor == 0 {
@@ -951,8 +973,8 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	title := titleStyle.Padding(0).Render("◆ " + m.text(textVMakeConfiguration))
 
 	var rightParts []string
-	if m.workDir != "" {
-		rightParts = append(rightParts, titlePathStyle.Render(m.workDir))
+	if m.configFile != "" {
+		rightParts = append(rightParts, titlePathStyle.Render(filepath.Base(m.configFile)))
 	}
 	if m.hasAnyMultiUnitChanges() {
 		n := m.totalModifiedCount()
@@ -962,12 +984,16 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	rightPart := strings.Join(rightParts, "  ")
 
 	leftContent := title
-	if rightPart != "" {
-		if lipgloss.Width(title)+2+lipgloss.Width(rightPart) <= hm.leftW {
-			leftContent += lipgloss.PlaceHorizontal(hm.leftW-lipgloss.Width(title), lipgloss.Right, rightPart)
-		} else {
-			leftContent += "\n" + rightPart
-		}
+	if rightPart != "" && lipgloss.Width(title)+2+lipgloss.Width(rightPart) <= hm.leftW {
+		leftContent += lipgloss.PlaceHorizontal(hm.leftW-lipgloss.Width(title), lipgloss.Right, rightPart)
+	} else if rightPart != "" {
+		leftContent = rightPart
+	}
+	if m.workDir != "" && lipgloss.Width(leftContent)+2+lipgloss.Width(m.workDir) <= hm.leftW {
+		leftContent += "  " + titlePathStyle.Render(m.workDir)
+	}
+	if lipgloss.Width(leftContent) > hm.leftW {
+		leftContent = ansi.Truncate(leftContent, hm.leftW, "…")
 	}
 	leftStyle := lipgloss.NewStyle().Width(hm.leftW)
 	if maxHeight > 0 {
@@ -1126,7 +1152,12 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		}
 	}
 
-	namePad := fmt.Sprintf("%-*s", nameW, name)
+	name = truncateDisplay(name, nameW)
+	namePad := name + strings.Repeat(" ", max(0, nameW-lipgloss.Width(name)))
+	if !m.editing && valPlainCols > valW && valW > 0 {
+		val = ansi.Truncate(val, valW, "…")
+		valPlainCols = lipgloss.Width(val)
+	}
 	valPadCols := max(0, valW-valPlainCols)
 	valRendered := val + space(valPadCols)
 
@@ -1192,7 +1223,11 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		nameRendered = optionNameStyle.Render(namePad)
 	}
 
-	line := marker + space(1) + nameRendered + space(2) + valRendered + space(2) + descRendered
+	pointer := space(1)
+	if selected {
+		pointer = ">"
+	}
+	line := marker + pointer + nameRendered + space(2) + valRendered + space(2) + descRendered
 	if selected {
 		tail := m.optionsContentWidth() - (prefixCols + descCols)
 		if tail > 0 {

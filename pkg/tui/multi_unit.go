@@ -56,19 +56,34 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	col += lipgloss.Width(m.text(textUnitsLabel)) + 1
 
 	activeIdx := sess.ActiveIndex()
+	tags := make([]string, len(scopes))
 	for i, sc := range scopes {
-		if i > 0 {
-			b.WriteString(" ")
-			col++
-		}
 		star := ""
 		if sc.DisabledReason() != "" {
 			star = "!"
 		} else if sc.HasChanges() {
 			star = "*"
 		}
-		tag := fmt.Sprintf("[%d:%s%s]", i+1, sc.Name(), star)
+		tags[i] = fmt.Sprintf("[%d:%s%s]", i+1, sc.Name(), star)
+	}
+	tags[activeIdx] = ">" + tags[activeIdx]
+	start := activeIdx
+	available := max(1, contentWidth-col)
+	used := lipgloss.Width(tags[start])
+	for start > 0 && used+1+lipgloss.Width(tags[start-1]) <= available {
+		start--
+		used += 1 + lipgloss.Width(tags[start])
+	}
+	for i := start; i < len(tags); i++ {
+		tag := truncateDisplay(tags[i], available)
 		w := lipgloss.Width(tag)
+		if i > start {
+			if col+1+w > contentWidth {
+				break
+			}
+			b.WriteString(" ")
+			col++
+		}
 		hitboxes = append(hitboxes, scopeTabHitbox{
 			idx: i,
 			rect: dialogRect{
@@ -86,6 +101,9 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		col += w
 	}
 
+	if len(hitboxes) < len(scopes) && col+4 <= contentWidth {
+		b.WriteString("  u…")
+	}
 	if sc := sess.Active(); sc != nil {
 		var metaParts []string
 		if !sc.Install() {
@@ -150,6 +168,10 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 			return m.text(textProvDetailUnit), m.text(textResetHintRevert)
 		}
 		return m.text(textProvDetailUnit), m.text(textResetHintDefault)
+	case config.ProvenanceOverride:
+		return m.text(textExplicitSource), ""
+	case config.ProvenanceCleared, config.ProvenanceChip, config.ProvenanceDerived, config.ProvenanceToolchain:
+		return string(st.Provenance), ""
 	default:
 		return m.text(textProvDefault), ""
 	}

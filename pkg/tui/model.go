@@ -122,6 +122,7 @@ const (
 	overlayChoice
 	overlayDetail
 	overlayLanguage
+	overlayScopes
 )
 
 type Input struct {

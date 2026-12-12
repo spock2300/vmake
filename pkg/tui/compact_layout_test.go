@@ -65,8 +65,8 @@ func TestCompactLayoutFitsTerminal(t *testing.T) {
 								if idx, ok := m.layout().optionRowAt(x, y); !ok || idx != 0 {
 									t.Fatalf("visible option does not match its mouse target: index=%d ok=%t", idx, ok)
 								}
-								if !strings.Contains(stripAnsi(view), m.text(textPackages)) || !strings.Contains(stripAnsi(view), m.text(textOptions)) {
-									t.Fatalf("panel title is missing:\n%s", stripAnsi(view))
+								if strings.Contains(stripAnsi(view), m.text(textPackages)) || !strings.Contains(stripAnsi(view), m.text(textOptions)) || len(m.layout().treeRows) > 0 {
+									t.Fatalf("expected only the focused options panel:\n%s", stripAnsi(view))
 								}
 								if frame == 0 {
 									m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})

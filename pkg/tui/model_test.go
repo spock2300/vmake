@@ -225,6 +225,7 @@ func TestVisibleOptions_HidesAdvancedUntilToggledOrExplicit(t *testing.T) {
 		"app": {"adv_expl": 128},
 	}
 	m := testModel(mkSources("app"), map[string][]string{}, opts, explicit, "/work", "", nil, nil, nil)
+	m.width, m.height = 100, 25
 	m.selectedPkg = "app"
 	m.buildOptionItems()
 
@@ -1144,7 +1145,7 @@ func TestRenderTree_PreservesCountBadgeWithinContentWidth(t *testing.T) {
 
 	m.width = 50
 	narrowOut := stripAnsi(m.layout().treeContent)
-	for _, want := range []string{"… (15)", "… (1)"} {
+	for _, want := range []string{"cherryusb (15)", "lvgl-resources (1)"} {
 		if !strings.Contains(narrowOut, want) {
 			t.Errorf("width=50: expected %q to preserve badge without clipping:\n%s", want, narrowOut)
 		}

@@ -150,15 +150,23 @@ func TestDescriptionRowHiddenOnTinyLayout(t *testing.T) {
 	}
 }
 
-func TestDescriptionEditCancelsWhenResizeHidesRow(t *testing.T) {
+func TestDescriptionEditPausesWhenResizeHidesRow(t *testing.T) {
 	m := descriptionModel()
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")})
 	if !m.descEditing {
 		t.Fatal("D did not start description editing")
 	}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 8})
-	if m.descEditing {
-		t.Fatal("shrinking terminal to hide description row must exit descEditing")
+	before := m.descInput
+	m.Update(keyRunes("hidden"))
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.descEditing || m.descInput != before || !m.layout().tooSmall {
+		t.Fatal("invisible description was modified")
+	}
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.Update(keyRunes("visible"))
+	if m.descInput == before {
+		t.Fatal("description did not resume")
 	}
 }
 

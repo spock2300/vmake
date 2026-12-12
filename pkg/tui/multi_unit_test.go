@@ -172,6 +172,7 @@ func TestRepeatedRevertKeyDoesNotRepeatPreview(t *testing.T) {
 		GlobalOptions: map[string]*api.Option{"flag": mkOpt("flag", api.OptionBool, false)},
 		Scopes:        []config.WorkbenchScope{{GlobalValues: map[string]any{"flag": true}, Preview: func(*config.ConfigFile) (config.Preview, bool) { calls++; return config.Preview{}, true }}},
 	}})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 25})
 	m.selectedPkg, m.focusArea = GlobalPkgName, 1
 	m.buildOptionItems()
 	for range 2 {

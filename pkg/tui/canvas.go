@@ -126,7 +126,7 @@ func (m *Model) hasAnyDependencyEdges() bool {
 }
 
 func (m *Model) egoGraphInnerHeight(contentH int) int {
-	if contentH < 14 || m.optionsContentWidth() < 46 || !m.hasAnyDependencyEdges() {
+	if m.singleColumn() || contentH < 14 || m.optionsContentWidth() < 46 || !m.hasAnyDependencyEdges() {
 		return 0
 	}
 	switch {

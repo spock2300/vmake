@@ -25,10 +25,16 @@ func (m *Model) treePanelWidth() int {
 	if m.width <= 0 {
 		return m.treeWidth
 	}
+	if m.singleColumn() {
+		return m.width - 1
+	}
 	return min(m.treeWidth, max(10, m.width/2-1))
 }
 
 func (m *Model) optionsPanelWidth() int {
+	if m.singleColumn() {
+		return m.width - 2
+	}
 	return max(1, m.width-m.treePanelWidth()-5)
 }
 
