@@ -64,6 +64,50 @@ printf %s "$1" > selected.config`, "menu", name)
 	}
 }
 
+func TestExternalMenuconfigRejectsFailedOrMissingResults(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	for _, tc := range []struct {
+		name, script string
+		unchanged    bool
+	}{
+		{"nonzero", `echo partial > "$KCONFIG_CONFIG"; exit 7`, false},
+		{"interrupted", `echo partial > "$KCONFIG_CONFIG"; kill -INT $$`, false},
+		{"removed", `rm "$KCONFIG_CONFIG"`, false},
+		{"ignored", `echo ignored > .config`, false},
+		{"unchanged", `test -s "$KCONFIG_CONFIG"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "custom.config")
+			if tc.name != "ignored" {
+				if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			entry := (&api.KConfigEntry{}).SetSrcDir(root).SetConfigPath("custom.config").SetMenuconfigCmd("sh", "-c", tc.script)
+			cmd, err := menuconfigProcess(entry, root, fixedMake("unused"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := menuconfigEdit{entry: entry, root: root, process: cmd}
+			err = e.Run()
+			if (err == nil) != tc.unchanged || e.result.text != "" {
+				t.Fatalf("result %q error %v", e.result.text, err)
+			}
+			data, err := os.ReadFile(path)
+			if tc.name == "ignored" {
+				if !os.IsNotExist(err) {
+					t.Fatal("created missing file")
+				}
+			} else if err != nil || string(data) != "original" {
+				t.Fatal(string(data), err)
+			}
+		})
+	}
+}
+
 func TestMenuconfigProcessPreservesCommandAndArguments(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "source directory")
 	program := filepath.Join(t.TempDir(), "tool directory", "menuconfig.exe")

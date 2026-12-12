@@ -476,6 +476,16 @@
 - 未达成（明确记录）: 无功能性欠账。值得记下的边界：07 覆盖率 66.0%（超过卡里 60% 目标）；`pkg/config` 4 个全仓零引用的导出方法已删除，其余只被 `pkg/tui`/`cmd` 调用的方法由那些套件覆盖；TUI 记忆化按草稿叶/派生/芯片摘要实现（`ScopeSession.evalDigest`），只对"输入未变"的重复求值生效（`TestReevalSkipsUnchangedInputs`、`BenchmarkSessionSetSameValue`）。预览另以合并后的草稿为输入，只复用成功的结果；`TestRepeatedRevertKeyDoesNotRepeatPreview` 覆盖实际 R 键路径。
 - 涉及代码: `pkg/api/{phase_state,runtime_env,bind,context}.go`, `pkg/pipeline/{inspect_model,inspect_multi_unit,graph_declarations,graph_query,graph_check,failure,config_engine,config_workbench,config_mutate,loaded_workspace,pipeline,prelude}.go`, `pkg/config/{engine,session}.go`, `pkg/build/{artifact,scheduler_resolve,scheduler_publish,link_inputs,dep_rules}.go`, `pkg/buildreport/{report,facts_test}.go`, `cmd/vmake/{app,inspect_cmd,deps_graph_cmd,build_report,exit_code_test}.go`, `GLOSSARY.md`。
 
+## DD-47: 第四轮架构深化——配置作用域、配置差异和 Kconfig 意图
+
+配置会话以打开时的解析结果为基准，按作用域维护草稿。缺席、显式值和 `null` 含义不同。计数、差异视图和稀疏提交来自 `ConfigSession.Changes()`；说明计一次，同一作用域同包的预设与文本合计一次，失败的外部编辑不是修改。提交先解析候选，持久化再核对选择依据与继承链，发布成功后才推进基准。无头批次不运行展示预览；只有需要判定共享要求时才计算相关单元的可达包。
+
+TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜索取消恢复原位。纯 `layout()` 决定可见行与命中区，放不下时先收起图与次要信息，再切换为焦点单栏或暂停输入。错误单元保留名称和只读诊断。保存和重载能力由命令提供；失败留在界面，不在退出后补写。
+
+共享 Kconfig 以实际文件为界。无要求不读盘推断、不删除；显式预设在生成入口处理，文本在恢复前应用补丁并比较最终内容。外部编辑只保护声明文件，不假设工具遵循环境变量；中断后不根据磁盘记录自动覆盖。参见 [恢复步骤](VMAKE_HOME.md)。
+
+跨单元可选引用只忽略已验证的具名产物缺失。未指定名称的零输出 `TargetVoid` 与其他选择错误一样报错（本次明确的具名限定，纠正旧技能说明）。声明和实际路径共用 `build.SelectTargetOutput`；筛选闭包只在本计划内保留缺名事实。共享意图变化时重新声明，不能稳定确定闭包时拒绝继续。不为探测被排除单元而执行构建。
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,6 +22,70 @@ func TestRestrictedFrameCannotEditOrConfirm(t *testing.T) {
 	}
 	if m.saved || m.sess().HasChanges() || m.confirmQuit {
 		t.Fatalf("invisible action: saved %v count %d confirm %v", m.saved, m.modifiedCount(), m.confirmQuit)
+	}
+}
+
+func TestRenderedUnitSelectionSavesOnlyClickedScope(t *testing.T) {
+	for _, mouse := range []bool{true, false} {
+		t.Run(fmt.Sprint(mouse), func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "configs")
+			if err := os.Mkdir(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			var units []string
+			for i := 1; i <= 12; i++ {
+				units = append(units, fmt.Sprintf(`"processor_controller_%02d":{"root":"//"}`, i))
+			}
+			if err := os.WriteFile(filepath.Join(dir, "default.json"), []byte(`{"units":{`+strings.Join(units, ",")+`}}`), 0644); err != nil {
+				t.Fatal(err)
+			}
+			r, _, err := config.LoadResolvedProjectWithOverride(root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wb := &config.Workbench{Resolved: r, LeafConfig: r.Leaf, MultiUnit: true, GlobalOptions: map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)}}
+			for _, unit := range r.Units {
+				wb.Scopes = append(wb.Scopes, config.WorkbenchScope{Name: unit.Name, LeafConfig: unit.Leaf, Inherited: unit.Inherited})
+			}
+			m := NewModel(Input{Workbench: wb, WorkDir: root, Save: func(res *ConfigResult) error { _, err := res.Commit(config.PublishFile); return err }})
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+			m.Update(keyRunes("u"))
+			m.Update(tea.KeyMsg{Type: tea.KeyEnd})
+			m.Update(tea.KeyMsg{Type: tea.KeyUp})
+			m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			if m.ActiveScopeName() != "processor_controller_11" {
+				t.Fatal(m.View())
+			}
+			if mouse {
+				x, y := mouseTestPosition(t, m.View(), "enabled")
+				m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+			} else {
+				m.Update(tea.KeyMsg{Type: tea.KeyTab})
+				m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			}
+			m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+			m.Update(tea.WindowSizeMsg{Width: 40, Height: 6})
+			m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			if !m.confirmQuit || m.saved {
+				t.Fatal("hidden confirmation")
+			}
+			m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			if !m.saved {
+				t.Fatal(m.View())
+			}
+			next, _, err := config.LoadResolvedProjectWithOverride(root, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, u := range next.Units {
+				got := u.Config.Global != nil && u.Config.Global.Options["enabled"] == true
+				if got != (u.Name == "processor_controller_11") {
+					t.Errorf("unit %s got %v", u.Name, got)
+				}
+			}
+		})
 	}
 }
 
