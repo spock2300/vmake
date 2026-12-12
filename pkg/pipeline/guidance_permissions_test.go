@@ -276,6 +276,39 @@ func guidanceSDK(t *testing.T, ctx *RuntimeContext, ids ...string) {
 	}
 }
 
+func TestGuidanceKeepsDerivedControllerReason(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const owner, src, bridge, target = "org/sdk/a", "org/sdk/b", "org/sdk/bridge", "org/sdk/feature"
+	guidanceSDK(t, ctx, owner, src, bridge, target)
+	app := ctx.DepGraph.Packages["//app"]
+	ctrl := localNode("//controller", owner)
+	ctrl.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, "controller")
+	ctrl.Source.Path = guidanceSource(t, ctrl.Source.Dir)
+	ctx.DepGraph.Packages[ctrl.ID] = ctrl
+	app.Deps = []string{ctrl.ID, src}
+	app.Pkg.AddRequires(ctrl.ID, src)
+	ctrl.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(true) }).AddRequiresIf(api.Enabled("enable"), owner)
+	a, b, via := ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src], ctx.DepGraph.Packages[bridge]
+	a.Deps = []string{src}
+	a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
+	b.Deps = []string{bridge}
+	b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Not(api.Enabled("secret")), "//bridge")
+	via.Deps = []string{target}
+	via.Pkg.AddRequires("//feature")
+	u := guidanceSession(t, ctx).Active()
+	r, err := u.Analyze(t.Context(), target, true)
+	if err != nil || r.Status != "suggestions" || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 {
+		t.Fatal(err, r)
+	}
+	checked, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
+	if err != nil || checked.Check != "passed" || checked.Edits[0].Reason != ctrl.ID {
+		t.Fatal(err, checked)
+	}
+	if err := u.ApplySuggestion(checked); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
+		t.Fatal(err, checked.Edits)
+	}
+}
+
 func TestGuidanceDerivedInternal(t *testing.T) {
 	for _, scenario := range []string{"activate", "deactivate", "compound"} {
 		t.Run(scenario, func(t *testing.T) {

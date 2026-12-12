@@ -227,9 +227,10 @@ func TestGuidanceRefinementDoesNotCarryUnrelatedChanges(t *testing.T) {
 	}
 }
 
-func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
-	old := registerTargetDefaultsToolchain(t, "zz-old-source", "linux", "")
-	next := registerTargetDefaultsToolchain(t, "zz-new-source", "none", "")
+func guidanceToolchains(t *testing.T) (string, string) {
+	t.Helper()
+	old := registerTargetDefaultsToolchain(t, "zz-from", "linux", "")
+	next := registerTargetDefaultsToolchain(t, "zz-to", "none", "")
 	for _, name := range []string{old, next} {
 		tc, err := toolchain.GetManager().GetToolchain(name)
 		if err != nil {
@@ -237,7 +238,12 @@ func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
 		}
 		tc.Tools = toolchain.GetBuiltinHost().Tools
 	}
-	for _, scenario := range []string{"same-edit", "alternative", "derived-only"} {
+	return old, next
+}
+
+func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
+	old, next := guidanceToolchains(t)
+	for _, scenario := range []string{"same-edit", "alternative", "derived-only", "lost-edge", "lost-edge-alternative"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := sessionFixture(t).ctx
 			alt := localNode("//a", "//dep")
@@ -258,14 +264,25 @@ func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
 				via = api.All(via, api.Enabled("feature"))
 				root = api.Eq("target_os", "none")
 			}
-			if scenario == "derived-only" {
+			if scenario == "derived-only" || scenario == "lost-edge" {
 				root = api.Ne("target_os", "linux")
 			}
-			app.Pkg.OnConfig(defs).AddRequiresIf(api.Eq("toolchain", old), "//a").AddRequiresIf(root, "//dep")
-			alt.Pkg.OnConfig(defs).AddRequiresIf(via, "//dep")
+			binding := ""
+			if strings.HasPrefix(scenario, "lost-edge") {
+				binding = "//app"
+				app.Pkg.OnConfig(func(c *api.ConfigContext) {
+					c.ToolchainOption().SetDefault(old)
+					c.GlobalOption("target_os").SetDefault("")
+					c.GlobalOption("feature").SetDefault(false)
+				}).AddRequiresIf(via, "//a").AddRequiresIf(root, "//dep")
+				alt.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("feature").SetDefault(false) }).AddRequiresIf(api.Not(api.Enabled("feature")), "//dep")
+			} else {
+				app.Pkg.OnConfig(defs).AddRequiresIf(api.Eq("toolchain", old), "//a").AddRequiresIf(root, "//dep")
+				alt.Pkg.OnConfig(defs).AddRequiresIf(via, "//dep")
+			}
 			u := guidanceSession(t, ctx).Active()
-			u.Set("", "toolchain", old)
-			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] || !p.ActivePackages["//a"] {
+			u.Set(binding, "toolchain", old)
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] || p.ActivePackages["//a"] != (binding == "") {
 				t.Fatal(p.Err)
 			}
 			a, err := u.Analyze(t.Context(), "//dep", true)
@@ -300,15 +317,7 @@ func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
 }
 
 func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
-	old := registerTargetDefaultsToolchain(t, "zz-from", "linux", "")
-	next := registerTargetDefaultsToolchain(t, "zz-to", "none", "")
-	for _, name := range []string{old, next} {
-		tc, err := toolchain.GetManager().GetToolchain(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tc.Tools = toolchain.GetBuiltinHost().Tools
-	}
+	old, next := guidanceToolchains(t)
 	for _, scenario := range []string{"activate", "deactivate", "avoid-override", "local-active", "local-inactive", "local-eq"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := sessionFixture(t).ctx

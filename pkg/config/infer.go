@@ -322,10 +322,7 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 	}
 	return plans
 }
-func (s *search) reduce(plans []plan, current plan, verified []Edit) ([]plan, bool) {
-	if slices.EqualFunc(current, verified, func(a, b Edit) bool { return a.Reason == b.Reason }) {
-		return plans, true
-	}
+func (s *search) reduce(plans []plan, current plan) ([]plan, bool) {
 	covered := true
 	for i := range current {
 		smaller := slices.Delete(slices.Clone(current), i, i+1)

@@ -128,6 +128,67 @@ func (p Preview) activePath(pkg string) []string {
 	return nil
 }
 
+func (c ConditionReason) uses(e Edit) bool {
+	if c.Option == e.Option && c.Package == e.Package {
+		return true
+	}
+	for _, child := range c.Children {
+		if c.Op != "not" && child.Matched != c.Matched {
+			continue
+		}
+		if child.uses(e) {
+			return true
+		}
+	}
+	return false
+}
+
+func (u *ScopeSession) supportsActivation(pkg string, e Edit) bool {
+	p := u.preview
+	if !p.ActivePackages[e.Reason] {
+		return false
+	}
+	for _, d := range u.parent.dependencies().outgoing[e.Reason] {
+		if !slices.Contains(p.ActiveDeps[d.from], d.to) {
+			continue
+		}
+		for _, c := range u.reason(d).Conditions {
+			if c.Matched && c.uses(e) {
+				p.Roots = []string{d.to}
+				if len(p.activePath(pkg)) != 0 {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
+func (u *ScopeSession) activationSource(pkg string, e Edit, before Preview) string {
+	path := u.preview.activePath(pkg)
+	fallback := ""
+	for i := len(path) - 2; i >= 0; i-- {
+		for _, d := range u.parent.dependencies().outgoing[path[i]] {
+			if d.to != path[i+1] {
+				continue
+			}
+			for _, c := range u.reason(d).Conditions {
+				if !c.Matched || c.Op == "always" {
+					continue
+				}
+				if c.uses(e) {
+					return d.from
+				}
+				if fallback == "" && before.ActivePackages[d.from] && !slices.Contains(before.ActiveDeps[d.from], d.to) {
+					fallback = d.from
+				}
+			}
+		}
+	}
+	return fallback
+}
+
 func (u *ScopeSession) filterConfig() *EffectiveConfig {
 	if u.preview.filter != nil {
 		return u.preview.filter

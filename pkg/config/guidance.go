@@ -96,9 +96,9 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 				continue
 			}
 		}
-		if active && result.Blocked == "" && len(p) > 1 {
+		if active && result.Blocked == "" && len(p) > 1 && slices.ContainsFunc(p, func(e Edit) bool { return !trial.supportsActivation(pkg, e) }) {
 			var covered bool
-			plans, covered = solver.reduce(plans, p, result.Edits)
+			plans, covered = solver.reduce(plans, p)
 			if !covered {
 				continue
 			}
@@ -181,21 +181,9 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 		return result, v
 	}
 	if active {
-		path := v.preview.activePath(pkg)
 		for i, e := range p {
-			if slices.Contains(path, e.Reason) {
-				continue
-			}
-			if v.preview.ActivePackages[e.Reason] {
-				from := v.preview
-				from.Roots = []string{e.Reason}
-				if len(from.activePath(pkg)) > 1 {
-					continue
-				}
-			}
-			result.Edits[i].Reason = ""
-			if len(path) > 1 {
-				result.Edits[i].Reason = path[len(path)-2]
+			if !v.preview.ActivePackages[e.Reason] {
+				result.Edits[i].Reason = v.activationSource(pkg, e, u.preview)
 			}
 		}
 	}
