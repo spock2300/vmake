@@ -80,6 +80,7 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 	solver := search{scope: u}
 	plans := solver.candidates(pkg, active)
 	var deletionProbe [maxTrials]bool
+	var verified []plan
 	for a.Trials < len(plans) && a.Trials < maxTrials {
 		p := plans[a.Trials]
 		if err := ctx.Err(); err != nil {
@@ -101,6 +102,9 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 			if len(plans) > previous && a.Trials < maxTrials {
 				continue
 			}
+		}
+		if result.Blocked == "" {
+			verified = append(verified, p)
 		}
 		if evidence.indirect && len(p) > 1 {
 			var covered bool
@@ -127,8 +131,8 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 	})
 	var minimal []Suggestion
 	for _, candidate := range a.Suggestions {
-		if !slices.ContainsFunc(a.Suggestions, func(other Suggestion) bool {
-			return other.Blocked == "" && len(other.Edits) < len(candidate.Edits) && plan(candidate.Edits).includes(other.Edits)
+		if !slices.ContainsFunc(verified, func(other plan) bool {
+			return len(other) < len(candidate.Edits) && plan(candidate.Edits).includes(other)
 		}) {
 			minimal = append(minimal, candidate)
 		}

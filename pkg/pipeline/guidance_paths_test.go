@@ -328,6 +328,68 @@ func TestGuidanceMixedGroupKeepsExplicitSetting(t *testing.T) {
 	}
 }
 
+func TestGuidanceVerifiedSubsetAtBudget(t *testing.T) {
+	old, next := guidanceToolchains(t)
+	for _, count := range []int{2, 3} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			app := ctx.DepGraph.Packages["//app"]
+			mid := guidanceLocal(t, ctx, "//mid", "//dep")
+			alt := guidanceLocal(t, ctx, "//alt", mid.ID)
+			app.Deps = []string{alt.ID, mid.ID}
+			defs := func(c *api.ConfigContext) { guidanceGlobalPlatform(c); c.GlobalOption("extra").SetDefault(false) }
+			app.Pkg.OnConfig(defs).AddRequiresIf(api.Eq("toolchain", old), alt.ID).AddRequiresIf(api.Ne("target_os", "linux"), mid.ID)
+			alt.Pkg.OnConfig(defs).AddRequiresIf(api.All(api.Eq("toolchain", next), api.Enabled("extra")), mid.ID)
+			keys := []string{"a", "b", "c"}[:count]
+			var conditions []api.Condition
+			for _, key := range keys {
+				conditions = append(conditions, api.Enabled(key))
+			}
+			mid.Pkg.OnConfig(func(c *api.ConfigContext) {
+				for _, key := range keys {
+					c.Option(key).SetDefault(false)
+				}
+			}).AddRequiresIf(api.All(conditions...), "//dep")
+			in := guidanceWorkbench(t, ctx).SessionInput()
+			preview := in.Scopes[0].Preview
+			smallerReached := false
+			in.Scopes[0].Preview = func(cfg *config.ConfigFile) (config.Preview, bool) {
+				p, ok := preview(cfg)
+				if ok && p.ActivePackages["//dep"] && cfg.Global.Options["extra"] == false {
+					smallerReached = true
+				}
+				return p, ok
+			}
+			u := config.NewSession(in).Active()
+			u.Set("", "toolchain", old)
+			u.Set("", "extra", false)
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+				t.Fatal(p.Err)
+			}
+			r, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || !smallerReached || r.Trials != 8 || r.Complete != (count == 2) || u.Get("", "extra") != false {
+				t.Fatalf("verified subset=%v analysis=%+v err=%v", smallerReached, r, err)
+			}
+			if count == 3 {
+				if len(r.Suggestions) != 0 {
+					t.Fatalf("published a redundant or unchecked group: %+v", r)
+				}
+				return
+			}
+			if len(r.Suggestions) != 1 || len(r.Suggestions[0].Edits) != 3 {
+				t.Fatal(r)
+			}
+			p, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Get("", "extra") != false || !u.Preview().ActivePackages["//dep"] {
+				t.Fatal(err, p.Edits)
+			}
+		})
+	}
+}
+
 func TestGuidanceReplacementDepth(t *testing.T) {
 	old, next := guidanceToolchains(t)
 	for _, depth := range []int{8, 9, 10} {
