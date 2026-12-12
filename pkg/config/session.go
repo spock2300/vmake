@@ -51,6 +51,8 @@ type OptionDiff struct {
 	New           any
 	OldExplicit   bool
 	NewExplicit   bool
+	OldCleared    bool
+	NewCleared    bool
 	OldProvenance Provenance
 	NewProvenance Provenance
 	DerivedOwner  string
@@ -142,10 +144,9 @@ type ScopeSession struct {
 
 	initialPresets     map[string]string
 	initialKConfigText map[string]string
-	MenuconfigRan      map[string]bool
-	PresetValues       map[string]string
-	KConfigText        map[string]string
-	forceChanged       bool
+	kconfigDraft       map[string]kconfigValue
+	changes            []Change
+	captureErrors      map[string]error
 }
 
 // SessionInput projects the workbench onto the constructor input: preview
@@ -326,9 +327,8 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		currentTC:          in.CurrentToolchain,
 		initialPresets:     initPresets,
 		initialKConfigText: initKCText,
-		MenuconfigRan:      make(map[string]bool),
-		PresetValues:       make(map[string]string),
-		KConfigText:        make(map[string]string),
+		kconfigDraft:       make(map[string]kconfigValue),
+		captureErrors:      make(map[string]error),
 	}
 	u.reeval()
 	u.origEC = u.curEC
@@ -444,127 +444,6 @@ func (s *ConfigSession) SelectScope(idx int) bool {
 	}
 	s.activeIdx = idx
 	return true
-}
-
-func (s *ConfigSession) HasChanges() bool {
-	if s == nil {
-		return false
-	}
-	if s.desc != s.origDesc {
-		return true
-	}
-	for _, u := range s.scopes {
-		if u.HasChanges() {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *ConfigSession) TotalModifiedCount() int {
-	if s == nil {
-		return 0
-	}
-	total := 0
-	if s.desc != s.origDesc {
-		total++
-	}
-	for _, u := range s.scopes {
-		total += u.ModifiedCount()
-	}
-	return total
-}
-
-func (s *ConfigSession) AllDiffs() []OptionDiff {
-	if s == nil {
-		return nil
-	}
-	var all []OptionDiff
-	for _, u := range s.scopes {
-		all = append(all, u.Diff()...)
-	}
-	return all
-}
-
-func (s *ConfigSession) Commit(readKConfig func(pkg string, entry *api.KConfigEntry) (string, error)) (*ConfigFile, error) {
-	if s == nil {
-		return newConfigFile(), nil
-	}
-	var out *ConfigFile
-	switch {
-	case s.baseLeaf != nil:
-		out = s.baseLeaf.Clone()
-	case s.resolved != nil && s.resolved.Leaf != nil:
-		out = s.resolved.Leaf.Clone()
-	case !s.multiUnit && len(s.scopes) == 1:
-		out = s.scopes[0].origLeaf.Clone()
-	default:
-		out = newConfigFile()
-	}
-	if s.multiUnit {
-		out.HasUnitsField = true
-		if out.Units == nil {
-			out.Units = make(map[string]*UnitConfig)
-		}
-	}
-	out.Description = s.desc
-
-	for _, u := range s.scopes {
-		unitTarget := ""
-		if s.multiUnit {
-			unitTarget = u.name
-		}
-
-		for _, opt := range u.allLeafGlobalKeys() {
-			if u.IsModified("", opt) {
-				applyDraftLeafKey(out, unitTarget, u.draftLeaf, "", opt)
-			}
-		}
-
-		for _, pkg := range u.allLeafPackages() {
-			for _, opt := range u.allLeafPkgKeys(pkg) {
-				if u.IsModified(pkg, opt) {
-					applyDraftLeafKey(out, unitTarget, u.draftLeaf, pkg, opt)
-				}
-			}
-		}
-
-		kcPkgs := make(map[string]bool)
-		for pkg := range u.PresetValues {
-			kcPkgs[pkg] = true
-		}
-		for pkg, ran := range u.MenuconfigRan {
-			if ran {
-				kcPkgs[pkg] = true
-			}
-		}
-		for pkg := range u.KConfigText {
-			kcPkgs[pkg] = true
-		}
-		for _, pkg := range slices.Sorted(maps.Keys(kcPkgs)) {
-			entry := getOrCreateTargetEntry(out, unitTarget, pkg)
-			preset, presetChanged := u.PresetValues[pkg]
-			if presetChanged {
-				entry.SelectedPreset = preset
-			}
-			if u.MenuconfigRan[pkg] {
-				if entries := u.KConfigs[pkg]; len(entries) > 0 && readKConfig != nil {
-					if content, err := readKConfig(pkg, entries[0]); err == nil {
-						entry.KConfig = content
-					}
-				}
-			} else if presetChanged {
-				entry.KConfig = ""
-			}
-			if text, ok := u.KConfigText[pkg]; ok {
-				entry.KConfig = text
-			}
-			setTargetEntry(out, unitTarget, pkg, entry)
-		}
-	}
-
-	PruneEmptyEntries(out)
-	return out, nil
 }
 
 func applyDraftLeafKey(out *ConfigFile, unitTarget string, draftLeaf *ConfigFile, pkg, opt string) {
@@ -755,6 +634,9 @@ func (u *ScopeSession) reeval() {
 	key := u.evalDigest()
 	if u.curEC != nil && key == u.lastEvalKey {
 		return
+	}
+	if u.curEC != nil {
+		u.refreshChanges()
 	}
 	u.lastEvalKey = key
 	ec, err := u.parent.evalFn(u.draftLeaf, ScopeInput{
@@ -1151,10 +1033,7 @@ func (u *ScopeSession) IsModified(pkg, name string) bool {
 }
 
 func (u *ScopeSession) allLeafGlobalKeys() []string {
-	keys := make(map[string]bool, len(u.GlobalOptions))
-	for name := range u.GlobalOptions {
-		keys[name] = true
-	}
+	keys := make(map[string]bool)
 	addFrom := func(cfg *ConfigFile) {
 		if cfg == nil || cfg.Global == nil {
 			return
@@ -1172,8 +1051,8 @@ func (u *ScopeSession) allLeafGlobalKeys() []string {
 }
 
 func (u *ScopeSession) allLeafPackages() []string {
-	pkgs := make(map[string]bool, len(u.Options))
-	for pkg := range u.Options {
+	pkgs := make(map[string]bool, len(u.kconfigDraft))
+	for pkg := range u.kconfigDraft {
 		pkgs[pkg] = true
 	}
 	if u.origLeaf != nil {
@@ -1191,11 +1070,6 @@ func (u *ScopeSession) allLeafPackages() []string {
 
 func (u *ScopeSession) allLeafPkgKeys(pkg string) []string {
 	keys := make(map[string]bool)
-	for name, opt := range u.Options[pkg] {
-		if opt != nil && !opt.IsGlobal() {
-			keys[name] = true
-		}
-	}
 	if u.origLeaf != nil && u.origLeaf.Entries[pkg] != nil {
 		for name := range u.origLeaf.Entries[pkg].Options {
 			keys[name] = true
@@ -1209,134 +1083,6 @@ func (u *ScopeSession) allLeafPkgKeys(pkg string) []string {
 	return slices.Sorted(maps.Keys(keys))
 }
 
-func (u *ScopeSession) Diff() []OptionDiff {
-	var diffs []OptionDiff
-	unitName := ""
-	if u.parent != nil && u.parent.multiUnit {
-		unitName = u.name
-	}
-	for _, name := range u.allLeafGlobalKeys() {
-		if !u.IsModified("", name) {
-			continue
-		}
-		oldRes, _ := u.origEC.GlobalOption(name)
-		newRes, _ := u.curEC.GlobalOption(name)
-		_, oldLeafExp, _ := leafKeyState(u.origLeaf, "", name)
-		_, newLeafExp, _ := leafKeyState(u.draftLeaf, "", name)
-		diffs = append(diffs, OptionDiff{
-			Unit:          unitName,
-			Package:       "",
-			Option:        name,
-			Old:           u.Orig("", name),
-			New:           u.Get("", name),
-			OldExplicit:   oldLeafExp,
-			NewExplicit:   newLeafExp,
-			OldProvenance: oldRes.Provenance,
-			NewProvenance: newRes.Provenance,
-		})
-	}
-	for _, pkg := range u.allLeafPackages() {
-		for _, name := range u.allLeafPkgKeys(pkg) {
-			if !u.IsModified(pkg, name) {
-				continue
-			}
-			oldRes, _ := u.origEC.PackageOption(pkg, name)
-			newRes, _ := u.curEC.PackageOption(pkg, name)
-			_, oldLeafExp, _ := leafKeyState(u.origLeaf, pkg, name)
-			_, newLeafExp, _ := leafKeyState(u.draftLeaf, pkg, name)
-			diffs = append(diffs, OptionDiff{
-				Unit:          unitName,
-				Package:       pkg,
-				Option:        name,
-				Old:           u.Orig(pkg, name),
-				New:           u.Get(pkg, name),
-				OldExplicit:   oldLeafExp,
-				NewExplicit:   newLeafExp,
-				OldProvenance: oldRes.Provenance,
-				NewProvenance: newRes.Provenance,
-				DerivedOwner:  u.derivedOwners[pkg][name],
-			})
-		}
-	}
-	return diffs
-}
-
-func (u *ScopeSession) PkgHasModified(pkgName string) bool {
-	if isGlobalScope(pkgName) {
-		for _, name := range u.allLeafGlobalKeys() {
-			if u.IsModified("", name) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, name := range u.allLeafPkgKeys(pkgName) {
-		if u.IsModified(pkgName, name) {
-			return true
-		}
-	}
-	if preset, ok := u.PresetValues[pkgName]; ok && preset != u.baselinePreset(pkgName) {
-		return true
-	}
-	return u.MenuconfigRan[pkgName] || u.KConfigModified(pkgName)
-}
-
-func (u *ScopeSession) PkgModifiedCount(pkgName string) int {
-	n := 0
-	if isGlobalScope(pkgName) {
-		for _, name := range u.allLeafGlobalKeys() {
-			if u.IsModified("", name) {
-				n++
-			}
-		}
-		return n
-	}
-	for _, name := range u.allLeafPkgKeys(pkgName) {
-		if u.IsModified(pkgName, name) {
-			n++
-		}
-	}
-	return n
-}
-
-func (u *ScopeSession) HasChanges() bool {
-	if u.forceChanged || len(u.Diff()) > 0 || u.ModifiedPresetCount() > 0 {
-		return true
-	}
-	for _, ran := range u.MenuconfigRan {
-		if ran {
-			return true
-		}
-	}
-	for pkg := range u.KConfigText {
-		if u.KConfigModified(pkg) {
-			return true
-		}
-	}
-	return false
-}
-
-func (u *ScopeSession) SetHasChanges(v bool) {
-	u.forceChanged = v
-}
-
-func (u *ScopeSession) ModifiedCount() int {
-	n := len(u.Diff()) + u.ModifiedPresetCount()
-	kcSeen := make(map[string]bool)
-	for pkg, ran := range u.MenuconfigRan {
-		if ran {
-			kcSeen[pkg] = true
-		}
-	}
-	for pkg := range u.KConfigText {
-		if u.KConfigModified(pkg) {
-			kcSeen[pkg] = true
-		}
-	}
-	n += len(kcSeen)
-	return n
-}
-
 func (u *ScopeSession) baselinePreset(pkg string) string {
 	if v, ok := u.initialPresets[pkg]; ok && v != "" {
 		return v
@@ -1345,64 +1091,6 @@ func (u *ScopeSession) baselinePreset(pkg string) string {
 		return entries[0].SelectedPreset()
 	}
 	return ""
-}
-
-func (u *ScopeSession) CurrentPreset(pkg string) string {
-	if v, ok := u.PresetValues[pkg]; ok {
-		return v
-	}
-	return u.baselinePreset(pkg)
-}
-
-func (u *ScopeSession) SelectPreset(pkg, name string) {
-	if u.PresetValues == nil {
-		u.PresetValues = make(map[string]string)
-	}
-	if name == u.baselinePreset(pkg) {
-		delete(u.PresetValues, pkg)
-	} else {
-		u.PresetValues[pkg] = name
-	}
-	delete(u.KConfigText, pkg)
-}
-
-func (u *ScopeSession) ModifiedPresetCount() int {
-	n := 0
-	for pkg, preset := range u.PresetValues {
-		if preset != u.baselinePreset(pkg) {
-			n++
-		}
-	}
-	return n
-}
-
-func (u *ScopeSession) KConfigTextFor(pkg string) string {
-	if text, ok := u.KConfigText[pkg]; ok {
-		return text
-	}
-	return u.initialKConfigText[pkg]
-}
-
-func (u *ScopeSession) SetKConfigText(pkg, text string) {
-	if u.KConfigText == nil {
-		u.KConfigText = make(map[string]string)
-	}
-	u.KConfigText[pkg] = text
-}
-
-func (u *ScopeSession) KConfigModified(pkg string) bool {
-	text, ok := u.KConfigText[pkg]
-	if !ok {
-		return false
-	}
-	return text != u.initialKConfigText[pkg]
-}
-
-func (u *ScopeSession) MarkMenuconfigRan(pkg string) {
-	if u.MenuconfigRan == nil {
-		u.MenuconfigRan = make(map[string]bool)
-	}
-	u.MenuconfigRan[pkg] = true
 }
 
 func (u *ScopeSession) SelectedToolchain() string {
@@ -1459,17 +1147,9 @@ func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
 	if u.parent != nil {
 		merged.Description = u.parent.desc
 	}
-	for pkg, preset := range u.PresetValues {
+	for pkg, value := range u.kconfigDraft {
 		entry := GetEntry(merged, pkg)
-		entry.SelectedPreset = preset
-		if !u.MenuconfigRan[pkg] {
-			entry.KConfig = ""
-		}
-		SetEntry(merged, pkg, entry)
-	}
-	for pkg, text := range u.KConfigText {
-		entry := GetEntry(merged, pkg)
-		entry.KConfig = text
+		entry.SelectedPreset, entry.KConfig = value.preset, value.text
 		SetEntry(merged, pkg, entry)
 	}
 	PruneEmptyEntries(merged)

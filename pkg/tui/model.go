@@ -989,10 +989,6 @@ func (m *Model) selectPreset(name string) {
 	m.refreshPreview()
 }
 
-func (m *Model) modifiedPresetCount() int {
-	return m.ed().ModifiedPresetCount()
-}
-
 func (m *Model) presetOptions() []string {
 	entries, ok := m.ed().KConfigs[m.selectedPkg]
 	if !ok || len(entries) == 0 {

@@ -152,7 +152,7 @@ func TestKConfigToggleAndSave(t *testing.T) {
 		t.Fatal("DEBUG row should appear after NET=y")
 	}
 	m.closeKConfig(true)
-	text := m.ed().KConfigText["linux"]
+	text := m.ed().KConfigTextFor("linux")
 	if !strings.Contains(text, "CONFIG_NET=y") || !strings.Contains(text, "CONFIG_DEBUG=n") {
 		t.Fatalf("rendered text = %q", text)
 	}
@@ -185,8 +185,8 @@ func TestKConfigStringEdit(t *testing.T) {
 		t.Fatalf("LOCALVERSION = %q", st.values["LOCALVERSION"])
 	}
 	m.closeKConfig(true)
-	if !strings.Contains(m.ed().KConfigText["linux"], `CONFIG_LOCALVERSION="custom"`) {
-		t.Fatalf("rendered text = %q", m.ed().KConfigText["linux"])
+	if !strings.Contains(m.ed().KConfigTextFor("linux"), `CONFIG_LOCALVERSION="custom"`) {
+		t.Fatalf("rendered text = %q", m.ed().KConfigTextFor("linux"))
 	}
 }
 
@@ -215,7 +215,7 @@ func TestKConfigResultIncludesText(t *testing.T) {
 	}
 	m.closeKConfig(true)
 	res := m.result()
-	if res.Session.Active().KConfigText["linux"] == "" {
+	if res.Session.Active().KConfigTextFor("linux") == "" {
 		t.Fatal("result KConfigText is empty")
 	}
 }
@@ -254,10 +254,10 @@ func TestPresetChangeClearsKConfigText(t *testing.T) {
 	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
 	m.ed().SetKConfigText("linux", "CONFIG_NET=y\n")
 	m.selectPreset("other")
-	if _, ok := m.ed().KConfigText["linux"]; ok {
+	if m.ed().KConfigTextFor("linux") != "" {
 		t.Fatal("preset change should drop the edited tree text")
 	}
-	if m.ed().KConfigModified("linux") {
+	if m.ed().PkgModifiedCount("linux") != 1 {
 		t.Fatal("preset change should clear the kconfig dirty flag")
 	}
 }

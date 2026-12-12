@@ -49,8 +49,8 @@ func TestModelResult(t *testing.T) {
 	m := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", "gcc", nil, nil, nil)
 	m.saved = true
 	m.sess().SetDescription("desc")
-	m.ed().MarkMenuconfigRan("app")
 	m.ed().SelectPreset("app", "default")
+	m.ed().SetKConfigText("app", "CONFIG_NET=y\n")
 
 	result := m.result()
 	if !result.Saved || result.Session.Description() != "desc" {
@@ -63,8 +63,8 @@ func TestModelResult(t *testing.T) {
 	if active.SparseValues() == nil || active.SparseGlobalValues() == nil {
 		t.Fatal("result should expose the model maps")
 	}
-	if !active.MenuconfigRan["app"] || active.PresetValues["app"] != "default" {
-		t.Errorf("unexpected kconfig result: menuconfig=%v preset=%v", active.MenuconfigRan, active.PresetValues)
+	if active.KConfigTextFor("app") != "CONFIG_NET=y\n" || active.CurrentPreset("app") != "default" {
+		t.Errorf("unexpected kconfig result: text=%q preset=%v", active.KConfigTextFor("app"), active.CurrentPreset("app"))
 	}
 }
 

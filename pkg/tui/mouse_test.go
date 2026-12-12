@@ -170,7 +170,7 @@ func TestMousePresetAndMenuconfigActions(t *testing.T) {
 			entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SelectPreset("first_defconfig")
 			m.ed().KConfigs = map[string][]*api.KConfigEntry{"app": {entry}}
 			mouseTestClickText(t, &m, "first_defconfig")
-			if m.currentPreset() != "second_defconfig" || m.ed().PresetValues["app"] != "second_defconfig" || m.focusArea != 1 || !m.ed().HasChanges() {
+			if m.currentPreset() != "second_defconfig" || m.ed().PkgModifiedCount("app") != 1 || m.focusArea != 1 || !m.ed().HasChanges() {
 				t.Fatalf("preset click did not cycle and mark changes: preset=%q focus=%d changes=%t", m.currentPreset(), m.focusArea, m.ed().HasChanges())
 			}
 			cmd := mouseTestClickText(t, &m, "menuconfig")

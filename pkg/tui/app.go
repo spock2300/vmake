@@ -21,11 +21,11 @@ type ConfigResult struct {
 	Session *config.ConfigSession
 }
 
-func (r *ConfigResult) Commit(readKConfig func(pkg string, entry *api.KConfigEntry) (string, error)) (*config.ConfigFile, error) {
+func (r *ConfigResult) Commit(publish func(*config.ConfigFile) error) (*config.ConfigFile, error) {
 	if r == nil || r.Session == nil {
 		return nil, nil
 	}
-	return r.Session.Commit(readKConfig)
+	return r.Session.Commit(publish)
 }
 
 func Run(in Input) (*ConfigResult, error) {
@@ -52,6 +52,7 @@ func getToolchainValue(globalValues map[string]any) string {
 }
 
 type menuconfigDone struct {
+	unit    string
 	pkgName string
 	err     error
 	ensured bool
@@ -59,10 +60,10 @@ type menuconfigDone struct {
 
 type makeResolver func() (string, error)
 
-func ensureConfigCmdWithPreset(pkgName, preset string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
+func ensureConfigCmdWithPreset(unit, pkgName, preset string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
 	return func() tea.Msg {
 		if len(entries) == 0 {
-			return menuconfigDone{pkgName: pkgName}
+			return menuconfigDone{unit: unit, pkgName: pkgName}
 		}
 		e := entries[0]
 		srcDir := e.SrcDir()
@@ -78,27 +79,24 @@ func ensureConfigCmdWithPreset(pkgName, preset string, entries []*api.KConfigEnt
 			_, err = iexec.RunWithOptions(makeTool, makeArgs, iexec.RunOptions{Quiet: true, Env: extraEnv})
 			return err
 		})
-		return menuconfigDone{pkgName: pkgName, ensured: true, err: err}
+		return menuconfigDone{unit: unit, pkgName: pkgName, ensured: true, err: err}
 	}
 }
 
 func ensureConfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
-	return ensureConfigCmdWithPreset(pkgName, "", entries, workDir, resolveMake)
+	return ensureConfigCmdWithPreset("", pkgName, "", entries, workDir, resolveMake)
 }
 
-func runMenuconfigCmd(pkgName string, entries []*api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
-	if len(entries) == 0 {
-		return func() tea.Msg { return menuconfigDone{pkgName: pkgName} }
-	}
-	cmd, err := menuconfigProcess(entries[0], workDir, resolveMake)
+func runMenuconfigCmd(unit, pkgName string, entry *api.KConfigEntry, workDir string, resolveMake makeResolver) tea.Cmd {
+	cmd, err := menuconfigProcess(entry, workDir, resolveMake)
 	if err != nil {
-		return func() tea.Msg { return menuconfigDone{pkgName: pkgName, err: err} }
+		return func() tea.Msg { return menuconfigDone{unit: unit, pkgName: pkgName, err: err} }
 	}
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		if err != nil {
 			err = fmt.Errorf("%s: %w", iexec.FormatCommandLine(cmd.Path, cmd.Args[1:]), err)
 		}
-		return menuconfigDone{pkgName: pkgName, err: err}
+		return menuconfigDone{unit: unit, pkgName: pkgName, err: err}
 	})
 }
 
@@ -133,23 +131,31 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.syncScroll()
 	switch msg := msg.(type) {
 	case menuconfigDone:
-		ed := m.ed()
-		m.menuconfigErr = msg.err
-		if msg.ensured {
-			if msg.err != nil {
-				m.runningMenuconfig = false
-				ed.SetHasChanges(true)
-				return m, nil
-			}
-			entries := ed.KConfigs[msg.pkgName]
-			return m, runMenuconfigCmd(msg.pkgName, entries, m.workDir, m.resolveMake())
+		ed := m.sess().Scope(msg.unit)
+		if ed == nil {
+			m.runningMenuconfig = false
+			m.menuconfigErr = fmt.Errorf("unknown Kconfig unit %q", msg.unit)
+			return m, nil
+		}
+		entries := ed.KConfigs[msg.pkgName]
+		if msg.err == nil && len(entries) == 0 {
+			msg.err = fmt.Errorf("missing Kconfig entry for %s", msg.pkgName)
+		}
+		if msg.ensured && msg.err == nil {
+			return m, runMenuconfigCmd(msg.unit, msg.pkgName, entries[0], m.workDir, m.resolveMake())
 		}
 		m.runningMenuconfig = false
-		if msg.err != nil {
-			ed.SetHasChanges(true)
-		} else {
-			ed.MarkMenuconfigRan(msg.pkgName)
+		if msg.err == nil {
+			var text string
+			text, msg.err = kconfig.ReadResult(entries[0], m.workDir)
+			if msg.err == nil {
+				ed.SetKConfigText(msg.pkgName, text)
+			}
 		}
+		if msg.err != nil {
+			ed.RecordKConfigError(msg.pkgName, msg.err)
+		}
+		m.menuconfigErr = m.sess().CaptureError()
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -227,8 +233,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.saved = false
 		return m, tea.Quit
 	case "ctrl+s":
-		m.saved = true
-		return m, tea.Quit
+		return m.requestSave()
 	case "/":
 		m.filterActive = true
 		m.rebuildFlat()
@@ -492,11 +497,20 @@ func (m *Model) moveOptionCursor(delta int) {
 	m.optCursor = clamp(m.optCursor+delta, 0, max(0, m.totalOptRows()-1))
 }
 
+func (m *Model) requestSave() (tea.Model, tea.Cmd) {
+	m.confirmQuit = false
+	if err := m.sess().CaptureError(); err != nil {
+		m.menuconfigErr = err
+		return m, nil
+	}
+	m.saved = true
+	return m, tea.Quit
+}
+
 func (m *Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y":
-		m.saved = true
-		return m, tea.Quit
+		return m.requestSave()
 	case "n", "N":
 		m.saved = false
 		return m, tea.Quit
@@ -508,10 +522,9 @@ func (m *Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		if m.confirmBtn == 0 {
-			m.saved = true
-		} else {
-			m.saved = false
+			return m.requestSave()
 		}
+		m.saved = false
 		return m, tea.Quit
 	case "esc":
 		m.confirmQuit = false
@@ -695,7 +708,7 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.menuconfigErr = nil
 		m.runningMenuconfig = true
 		m.saved = false
-		return m, ensureConfigCmdWithPreset(m.selectedPkg, m.ed().CurrentPreset(m.selectedPkg), entries, m.workDir, m.resolveMake())
+		return m, ensureConfigCmdWithPreset(m.ed().Name(), m.selectedPkg, m.ed().CurrentPreset(m.selectedPkg), entries, m.workDir, m.resolveMake())
 	}
 
 	if msg.String() == "enter" && m.optCursor < len(visible) {

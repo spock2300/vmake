@@ -93,6 +93,58 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	return m, leaf
 }
 
+func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
+	m, _ := buildMultiUnitTestModel(t)
+	dir := t.TempDir()
+	for i, text := range []string{"CONFIG_BOOT=y\n", "CONFIG_APP=y\n"} {
+		m.sess().SelectScope(i)
+		m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config")}}
+		if err := os.WriteFile(filepath.Join(dir, ".config"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		origin := m.ed()
+		m.sess().SelectScope(1 - i)
+		m.Update(menuconfigDone{unit: origin.Name(), pkgName: "//sdk"})
+		if got := origin.KConfigTextFor("//sdk"); got != text {
+			t.Errorf("%s received %q", origin.Name(), got)
+		}
+	}
+	out, err := m.result().Commit(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for unit, want := range map[string]string{"boot": "CONFIG_BOOT=y\n", "app": "CONFIG_APP=y\n"} {
+		if e := out.Units[unit].Entries["//sdk"]; e == nil || e.KConfig != want {
+			t.Errorf("%s committed %+v", unit, e)
+		}
+	}
+}
+
+func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
+	m, _ := buildMultiUnitTestModel(t)
+	m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir()).SetConfigPath(".config")}}
+	for _, err := range []error{os.ErrPermission, nil} {
+		m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk", err: err})
+		if m.menuconfigErr == nil || m.sess().HasChanges() || m.totalModifiedCount() != 0 {
+			t.Errorf("error=%v modified=%d dirty=%v", m.menuconfigErr, m.totalModifiedCount(), m.sess().HasChanges())
+		}
+		if _, err := m.result().Commit(nil); err == nil {
+			t.Error("unresolved failure allowed save")
+		}
+		if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); cmd != nil || m.saved {
+			t.Fatal("failed read exited the editor")
+		}
+	}
+	path := filepath.Join(m.ed().KConfigs["//sdk"][0].SrcDir(), ".config")
+	if err := os.WriteFile(path, []byte("CONFIG_RETRY=y\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk"})
+	if m.menuconfigErr != nil || m.totalModifiedCount() != 1 {
+		t.Fatalf("retry: %v, %d", m.menuconfigErr, m.totalModifiedCount())
+	}
+}
+
 func TestRepeatedRevertKeyDoesNotRepeatPreview(t *testing.T) {
 	calls := 0
 	m := NewModel(Input{Workbench: &config.Workbench{

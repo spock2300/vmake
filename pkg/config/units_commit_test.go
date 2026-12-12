@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -169,19 +170,44 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		}
 	})
 
+	t.Run("same effective value and mask are different leaf edits", func(t *testing.T) {
+		s := newMultiSession()
+		u := s.Scope("bootloader")
+		u.Set("common", "algo", "ecdsa")
+		if diff := u.Diff(); len(diff) != 1 || !diff[0].NewExplicit || diff[0].NewCleared || diff[0].Old != diff[0].New {
+			t.Fatalf("override: %+v", diff)
+		}
+		u.Revert("common", "algo")
+		if diff := u.Diff(); len(diff) != 1 || diff[0].NewExplicit || !diff[0].NewCleared {
+			t.Fatalf("mask: %+v", diff)
+		}
+		u.Reset("common", "algo")
+		s.SetDescription("new")
+		u.SetKConfigText("kernel", "K=y\n")
+		s.Scope("app").Clear("app", "debug")
+		want := []Change{{Kind: ChangeDescription}, {ChangeOption, "app", "app", "debug"}, {ChangeKConfig, "bootloader", "kernel", ""}}
+		if got := s.Changes(); !slices.Equal(got, want) || s.TotalModifiedCount() != len(want) {
+			t.Fatalf("changes = %+v", got)
+		}
+		u.SetKConfigText("kernel", "")
+		s.Scope("app").Reset("app", "debug")
+		s.SetDescription("leaf")
+		if s.HasChanges() || len(s.Changes()) != 0 {
+			t.Fatalf("undo = %+v", s.Changes())
+		}
+	})
+
 	t.Run("multi-unit KConfig edits persist independently per unit", func(t *testing.T) {
 		s := newMultiSession()
 		s.Scope("app").SelectPreset("kernel", "full")
 		s.Scope("app").SetKConfigText("kernel", "CONFIG_FULL=y\n")
-		s.Scope("bootloader").MarkMenuconfigRan("kernel")
+		s.Scope("bootloader").SetKConfigText("kernel", "CONFIG_BOOT=y\n")
 
-		if !s.HasChanges() || s.TotalModifiedCount() != 3 {
-			t.Fatalf("HasChanges=%v TotalModifiedCount=%d, want true, 3 (app preset + app kconfig + boot menuconfig)", s.HasChanges(), s.TotalModifiedCount())
+		if !s.HasChanges() || s.TotalModifiedCount() != 2 || s.Scope("app").PkgModifiedCount("kernel") != 1 {
+			t.Fatalf("want one persistent Kconfig edit per scope, got total=%d app=%d", s.TotalModifiedCount(), s.Scope("app").PkgModifiedCount("kernel"))
 		}
 
-		out, err := s.Commit(func(pkg string, _ *api.KConfigEntry) (string, error) {
-			return "CONFIG_BOOT=y\n", nil
-		})
+		out, err := s.Commit(nil)
 		if err != nil {
 			t.Fatal(err)
 		}

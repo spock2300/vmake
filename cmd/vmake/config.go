@@ -1,12 +1,8 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
-
 	"github.com/spf13/cobra"
 
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
@@ -65,22 +61,14 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 }
 
 func saveConfigResult(ctx *RuntimeContext, result *tui.ConfigResult) error {
-	committed, err := result.Commit(func(pkg string, k *api.KConfigEntry) (string, error) {
-		configPath := filepath.Join(k.SrcDir(), k.ConfigPath())
-		data, err := os.ReadFile(configPath)
-		if err != nil {
-			if k.ConfigPath() != "" && k.ConfigPath() != ".config" {
-				vlog.Error("menuconfig did not write %s; a custom MenuconfigCmd must honor KCONFIG_CONFIG", configPath)
-			}
-			return "", err
-		}
-		return string(data), nil
+	committed, err := result.Commit(func(candidate *config.ConfigFile) error {
+		return config.Save(ctx.ConfigPath, candidate)
 	})
 	if err != nil {
 		return err
 	}
 	*ctx.Config = *committed
-	return config.Save(ctx.ConfigPath, ctx.Config)
+	return nil
 }
 
 func runModifyConfig(ctx *RuntimeContext, sets []string, unsets []string) {

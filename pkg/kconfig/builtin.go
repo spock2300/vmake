@@ -146,22 +146,27 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 }
 
 func ReadFile(entry *api.KConfigEntry, fallbackSrcDir string) (string, bool) {
+	text, err := ReadResult(entry, fallbackSrcDir)
+	return text, err == nil
+}
+
+func ReadResult(entry *api.KConfigEntry, fallbackSrcDir string) (string, error) {
 	srcDir := fallbackSrcDir
 	if entry != nil && entry.SrcDir() != "" {
 		srcDir = entry.SrcDir()
 	}
 	if srcDir == "" {
-		return "", false
+		return "", fmt.Errorf("missing Kconfig source directory")
 	}
 	name := ".config"
 	if entry != nil && entry.ConfigPath() != "" {
 		name = entry.ConfigPath()
 	}
 	data, err := os.ReadFile(filepath.Join(srcDir, name))
-	if err != nil {
-		return "", false
+	if err != nil && name != ".config" {
+		return "", fmt.Errorf("a custom MenuconfigCmd must honor KCONFIG_CONFIG: %w", err)
 	}
-	return string(data), true
+	return string(data), err
 }
 
 func EnsurePreset(
