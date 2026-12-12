@@ -132,6 +132,10 @@ const (
 	overlayFailure
 )
 
+func (kind overlayKind) scrollable() bool {
+	return kind == overlayDetail || kind == overlayFailure || kind == overlayHelp
+}
+
 type Input struct {
 	Save      func(*ConfigResult) error
 	Reload    func() (Input, error)
@@ -855,7 +859,10 @@ func (m *Model) setValue(name string, val any) {
 }
 
 func (m *Model) refreshPreview() {
-	if _, ok := m.ed().RefreshPreview(); !ok {
+	if p, ok := m.ed().RefreshPreview(); !ok {
+		if p.Err != nil {
+			m.showFailure(p.Err)
+		}
 		return
 	}
 	if m.focusActive() && m.filterInput == "" {

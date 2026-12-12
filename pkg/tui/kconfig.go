@@ -102,8 +102,22 @@ func (m *Model) openKConfig(pkg string) bool {
 	})
 	input := m.ed().KConfigInput(pkg)
 	text := input.Text
-	if text == "" && !input.ForcePreset {
-		text, _ = kconfig.ReadFile(m.ed().KConfigs[pkg][0], "")
+	entry := m.ed().KConfigs[pkg][0]
+	if input.ForcePreset {
+		dir := entry.SrcDir()
+		if dir == "" {
+			dir = m.workDir
+		}
+		var err error
+		text, err = kconfig.Edit(m.workDir, menuconfigPath(entry, dir), func() error { return prepareMenuconfig(entry, dir, input, m.resolveMake()) })
+		m.ed().RecordKConfigError(pkg, err)
+		m.menuconfigErr = m.sess().CaptureError()
+		if err != nil {
+			m.showFailure(err)
+			return true
+		}
+	} else if text == "" {
+		text, _ = kconfig.ReadFile(entry, m.workDir)
 	}
 	if b.Load != nil && text != "" {
 		res := b.Load(text)

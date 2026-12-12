@@ -105,6 +105,46 @@ func (c *unitDeclarator) declareUnits(units []string) error {
 }
 
 func (c *unitDeclarator) computeClosure(selected []string) ([]string, error) {
+	claims := make(kconfigPlan)
+	active := dedupeStrings(selected)
+	for pass := 0; ; pass++ {
+		count := len(claims)
+		for _, name := range active {
+			u := c.plan.Units[name]
+			if u != nil && len(u.Ctx.allKConfigs) > 0 {
+				if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if pass > 0 && count == len(claims) {
+			return active, nil
+		}
+		if len(claims) > 0 {
+			for _, u := range c.plan.Units {
+				u.Ctx.kconfigPlan = claims
+			}
+			clear(c.plan.absentOutputs)
+			clear(c.units)
+			clear(c.state)
+		}
+		closure, err := c.walkClosure(selected)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range active {
+			if !slices.Contains(closure, name) {
+				return nil, fmt.Errorf("shared Kconfig changed the dependency closure of unit %q", name)
+			}
+		}
+		if len(closure) == len(active) {
+			return closure, nil
+		}
+		active = closure
+	}
+}
+
+func (c *unitDeclarator) walkClosure(selected []string) ([]string, error) {
 	state := make(map[string]visitState, len(selected))
 	var stack []string
 	var order []string

@@ -146,27 +146,19 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 }
 
 func ReadFile(entry *api.KConfigEntry, fallbackSrcDir string) (string, bool) {
-	text, err := ReadResult(entry, fallbackSrcDir)
-	return text, err == nil
-}
-
-func ReadResult(entry *api.KConfigEntry, fallbackSrcDir string) (string, error) {
 	srcDir := fallbackSrcDir
 	if entry != nil && entry.SrcDir() != "" {
 		srcDir = entry.SrcDir()
 	}
 	if srcDir == "" {
-		return "", fmt.Errorf("missing Kconfig source directory")
+		return "", false
 	}
 	name := ".config"
 	if entry != nil && entry.ConfigPath() != "" {
 		name = entry.ConfigPath()
 	}
 	data, err := os.ReadFile(filepath.Join(srcDir, name))
-	if err != nil && name != ".config" {
-		return "", fmt.Errorf("a custom MenuconfigCmd must honor KCONFIG_CONFIG: %w", err)
-	}
-	return string(data), err
+	return string(data), err == nil
 }
 
 func EnsurePreset(
@@ -245,11 +237,11 @@ func EnsurePresetFunc(entry *api.KConfigEntry, selectedPreset string, requirePre
 }
 
 func resolveBuiltinText(e *api.KConfigEntry, savedText string) string {
+	if savedText != "" {
+		return api.BindPatchedKConfig(savedText, e.Patches())
+	}
 	if text, ok := ReadFile(e, ""); ok {
 		return text
-	}
-	if savedText != "" {
-		return savedText
 	}
 	return e.SeedText()
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/buildreport"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
@@ -36,6 +37,7 @@ to purge individual packages.`,
 
 func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
 	app.commandStorageLocks()
+	fatalErr(kconfig.CheckRecovery(findProjectDir()))
 	fatalErr(buildreport.InvalidateReports(findProjectDir()))
 	ctx, ok := app.openProjectBestEffort(projectOptions{softGitignore: true})
 	defer closeProject(ctx)

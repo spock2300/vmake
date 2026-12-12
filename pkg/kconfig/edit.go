@@ -126,12 +126,49 @@ func (b editBackup) verifyTarget() error {
 	return nil
 }
 
-func (b editBackup) restore(record []byte) error {
+type editResult struct {
+	info os.FileInfo
+	data []byte
+}
+
+func (b editBackup) capture() (editResult, error) {
+	if err := b.verifyTarget(); err != nil {
+		return editResult{}, err
+	}
+	info, err := os.Lstat(b.Target)
+	if os.IsNotExist(err) {
+		return editResult{}, nil
+	}
+	if err != nil {
+		return editResult{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return editResult{}, fmt.Errorf("not a regular file: %s", b.Target)
+	}
+	data, err := os.ReadFile(b.Target)
+	return editResult{info, data}, err
+}
+
+func (b editBackup) checkResult(expected editResult) error {
+	now, err := b.capture()
+	if err != nil {
+		return err
+	}
+	if now.info == nil && expected.info == nil {
+		return nil
+	}
+	if now.info == nil || expected.info == nil || !os.SameFile(now.info, expected.info) || now.info.Mode() != expected.info.Mode() || !now.info.ModTime().Equal(expected.info.ModTime()) || !bytes.Equal(now.data, expected.data) {
+		return fmt.Errorf("Kconfig changed after capture: %s", b.Path)
+	}
+	return nil
+}
+
+func (b editBackup) restore(record []byte, expected editResult) error {
 	name := editRecord(b.Project)
 	if disk, err := os.ReadFile(name); err != nil || !bytes.Equal(disk, record) {
 		return fmt.Errorf("recovery record changed: %s", name)
 	}
-	if err := b.verifyTarget(); err != nil {
+	if err := b.checkResult(expected); err != nil {
 		return err
 	}
 	if !b.Exists {
@@ -139,11 +176,7 @@ func (b editBackup) restore(record []byte) error {
 			return err
 		}
 	} else {
-		current, err := os.ReadFile(b.Target)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err != nil || !bytes.Equal(current, b.Original) {
+		if expected.info == nil || !bytes.Equal(expected.data, b.Original) {
 			f, err := os.CreateTemp(filepath.Dir(b.Target), ".vmake-restore-*")
 			if err != nil {
 				return err
@@ -156,6 +189,9 @@ func (b editBackup) restore(record []byte) error {
 				err = closeErr
 			}
 			if err != nil {
+				return err
+			}
+			if err := b.checkResult(expected); err != nil {
 				return err
 			}
 			if err := fs.RenameRetry(f.Name(), b.Target); err != nil {
@@ -187,23 +223,22 @@ func Edit(root, path string, run func() error) (text string, err error) {
 		return "", err
 	}
 	defer func() {
-		if restoreErr := b.restore(record); restoreErr != nil {
-			text = ""
-			err = errors.Join(err, fmt.Errorf("restore %s: %w; inspect recovery record %s", path, restoreErr, editRecord(root)))
+		result, restoreErr := b.capture()
+		if restoreErr == nil {
+			restoreErr = b.restore(record, result)
 		}
+		if restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("restore %s: %w; inspect recovery record %s", path, restoreErr, editRecord(root)))
+			return
+		}
+		if err != nil {
+			return
+		}
+		if len(result.data) == 0 {
+			err = fmt.Errorf("menuconfig produced no nonempty file at %s (check KCONFIG_CONFIG)", path)
+			return
+		}
+		text = string(result.data)
 	}()
-	if err := run(); err != nil {
-		return "", err
-	}
-	if err := b.verifyTarget(); err != nil {
-		return "", err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("menuconfig did not produce the declared file (check KCONFIG_CONFIG): %w", err)
-	}
-	if len(data) == 0 {
-		return "", fmt.Errorf("menuconfig produced an empty file: %s", path)
-	}
-	return string(data), nil
+	return "", run()
 }

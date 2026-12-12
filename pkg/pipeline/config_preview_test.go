@@ -56,6 +56,19 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 		t.Fatalf("buildConfigWorkbench ConfigFile = %v, want configs/wifi-ble.json", wb)
 	}
 
+	edits := s.ctx.editSession()
+	edits.Active().Set("//app", "diag", false)
+	if err := CommitConfig(s.ctx, edits, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ctx.editSession().Active().Get("//dep", "shell"); got != false {
+		t.Errorf("reopened derived shell=%v", got)
+	}
+	edits = s.ctx.editSession()
+	edits.Active().Set("//app", "diag", true)
+	if err := CommitConfig(s.ctx, edits, nil); err != nil {
+		t.Fatal(err)
+	}
 	preview := NewConfigPreviewer(s.ctx)
 	s.ctx.Resolver.Close()
 	s.ctx.Resolver = nil

@@ -111,7 +111,7 @@ func (plan kconfigPlan) addUnit(unit string, ctx *RuntimeContext, dirs map[strin
 		if d := dirs[pkg]; d != nil {
 			fallback = d.SourceDir
 			if ctx.DepGraph != nil {
-				if node := ctx.DepGraph.Packages[pkg]; node != nil && !node.IsLocal() && node.Source != nil && fallback != "" {
+				if node := ctx.DepGraph.Packages[pkg]; node != nil && node.Source != nil && fallback != "" && (!node.IsLocal() || node.HasOwnGit()) {
 					if err := rebaseKConfigSourceDirs(ctx, pkg, node.Source.Dir, fallback); err != nil {
 						return err
 					}
@@ -130,12 +130,34 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 	plan := make(kconfigPlan)
 	for _, unit := range next.Units {
 		scope := s.Scope(unit.Name)
+		var active NeededSet
+		if scope != nil && scope.FocusActive() {
+			active = scope.Preview().ActivePackages
+		}
 		for _, pkg := range slices.Sorted(maps.Keys(unit.Config.Entries)) {
 			entries := ctx.allKConfigs[pkg]
 			if len(entries) == 0 {
 				continue
 			}
-			if scope != nil && scope.FocusActive() && !scope.Preview().ActivePackages[pkg] {
+			if requestedKConfig(unit.Config.Entries[pkg]) == (kconfigIntent{}) {
+				continue
+			}
+			if active == nil && ctx.DepGraph != nil && ctx.Resolver != nil {
+				work := *ctx
+				work.Config = unit.Config
+				work.unitRoots = unit.Roots
+				roots := configRootOverrides(&work)
+				_, deps, _, err := evalTopologicalConfigPure(&work, roots, false)
+				if err != nil {
+					return fmt.Errorf("unit %s: %w", unit.Name, err)
+				}
+				needed, err := computeNeededForDeps(work.DepGraph, deps, roots)
+				if err != nil {
+					return err
+				}
+				active = needed.Set
+			}
+			if active != nil && !active[pkg] {
 				continue
 			}
 			k := entries[0]

@@ -122,6 +122,35 @@ func TestInterruptedKConfigEdit(t *testing.T) {
 	}
 }
 
+func TestChangedAfterCaptureKeepsBothFiles(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".config")
+	b, err := readOriginal(root, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := b.save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("editor"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := b.capture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("external"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.restore(record, result); err == nil || CheckRecovery(root) == nil {
+		t.Fatal("lost recovery record")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "external" {
+		t.Fatal(string(data), err)
+	}
+}
+
 func TestProtectedEditKeepsRecordOnRestoreFailure(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".config")

@@ -12,6 +12,31 @@ import (
 	"github.com/spock2300/vmake/pkg/tui"
 )
 
+func TestSingleUnitCheckRejectsSharedKconfigConflict(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	const script = `package main
+ import "github.com/spock2300/vmake/pkg/api"
+ func Main(p *api.Package){p.OnConfig(func(c *api.ConfigContext){c.KConfig("cfg").SetSrcDir("../shared")})}`
+	writeCLIFiles(t, root, map[string]string{"vmake.json": `{"roots":["//left","//right"]}`, "left/build.go": script, "right/build.go": script, "configs/default.json": `{"entries":{"//left":{"kconfig":"left"},"//right":{"kconfig":"right"}}}`})
+	for _, args := range [][]string{{"config", "check"}, {"build"}} {
+		out, stderr, code := runCLI(t, root, state, nil, args...)
+		if code == 0 || !strings.Contains(out+stderr, "conflicting Kconfig") {
+			t.Errorf("%v: %d %s%s", args, code, out, stderr)
+		}
+	}
+}
+
+func TestInterruptedEditorBlocksSourceCleanup(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{"build.go": "package main\n", ".vmake/_kconfig/edit.json": "incomplete"})
+	for _, args := range [][]string{{"distclean", "--purge-sources"}, {"pkg", "clean", "-a", "official/tinyexpr"}, {"clean", "--all"}} {
+		out, stderr, code := runCLI(t, root, state, nil, args...)
+		if code == 0 || !strings.Contains(out+stderr, "unfinished Kconfig edit") {
+			t.Errorf("%v: %d %s%s", args, code, out, stderr)
+		}
+	}
+}
+
 func TestEditorReloadAndSaveUnderCommandLock(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	t.Setenv("HOME", state)

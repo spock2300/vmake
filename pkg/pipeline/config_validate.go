@@ -342,6 +342,9 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 					Units:     map[string]*BuildUnitState{config.DefaultUnitName: singleUnit},
 					Active:    []string{config.DefaultUnitName},
 				}
+				if _, err := singlePlan.planKConfigs(false); err != nil {
+					issues = append(issues, err.Error())
+				}
 				issues = append(issues, validateMultiUnitDeclarations(singlePlan, nil)...)
 			}
 		}

@@ -8,14 +8,8 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func evalPreviewEffectiveConfig(work RuntimeContext) (_ *config.EffectiveConfig, ok bool) {
-	var recErr error
-	defer func() {
-		if recErr != nil {
-			ok = false
-		}
-	}()
-	defer scriptcall.Recover(&recErr)
+func evalPreviewEffectiveConfig(work RuntimeContext) (_ *config.EffectiveConfig, err error) {
+	defer scriptcall.Recover(&err)
 
 	restoreScope := quiet.ProbeScope(true, true)
 	defer restoreScope()
@@ -26,10 +20,7 @@ func evalPreviewEffectiveConfig(work RuntimeContext) (_ *config.EffectiveConfig,
 
 	rootOverrides := configRootOverrides(&work)
 	ec, _, _, err := evalTopologicalConfigPure(&work, rootOverrides, false)
-	if err != nil || ec == nil {
-		return nil, false
-	}
-	return ec, true
+	return ec, err
 }
 
 func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Preview, bool) {
@@ -38,14 +29,14 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 		work.Config = draft
 	}
 	rootOverrides := configRootOverrides(&work)
-	ec, ok := evalPreviewEffectiveConfig(work)
-	if !ok {
-		return config.Preview{}, false
+	ec, err := evalPreviewEffectiveConfig(work)
+	if err != nil || ec == nil {
+		return config.Preview{Err: err}, false
 	}
 	activeDeps := ec.ActiveDeps()
 	needed, err := computeNeededForDeps(work.DepGraph, activeDeps, rootOverrides)
 	if err != nil {
-		return config.Preview{}, false
+		return config.Preview{Err: err}, false
 	}
 
 	visDeps := make(map[string][]string, len(work.DepGraph.Packages))

@@ -15,6 +15,7 @@ import (
 	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/repo"
 )
@@ -178,6 +179,7 @@ func (app *cliApp) newPkgCleanCmd() *cobra.Command {
 			if strings.Contains(pkgName, "/") {
 				fatalMsg("Error: sub-packages are cleaned through their parent package: %s", pkgRef)
 			}
+			fatalErr(kconfig.CheckRecovery(findProjectDir()))
 			fatalErr(buildreport.InvalidateReports(findProjectDir()))
 
 			fatalErr(pipeline.CleanPackage(findProjectDir(), getDepsDir(), pkgRef, pkgCleanAll))

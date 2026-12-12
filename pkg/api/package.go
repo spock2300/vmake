@@ -554,7 +554,17 @@ func ApplyKConfigPatches(configPath string, patches map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", configPath, err)
 	}
-	lines := strings.Split(string(data), "\n")
+	if err := os.WriteFile(configPath, []byte(BindPatchedKConfig(string(data), patches)), 0644); err != nil {
+		return fmt.Errorf("write %s: %w", configPath, err)
+	}
+	return nil
+}
+
+func BindPatchedKConfig(text string, patches map[string]string) string {
+	if len(patches) == 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
 	keys := make([]string, 0, len(patches))
 	for k := range patches {
 		keys = append(keys, k)
@@ -568,10 +578,7 @@ func ApplyKConfigPatches(configPath string, patches map[string]string) error {
 			}
 		}
 	}
-	if err := os.WriteFile(configPath, []byte(strings.Join(lines, "\n")), 0644); err != nil {
-		return fmt.Errorf("write %s: %w", configPath, err)
-	}
-	return nil
+	return strings.Join(lines, "\n")
 }
 
 func patchLineMatches(line, key string) bool {

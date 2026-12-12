@@ -629,6 +629,42 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestFilteredOptionalOutputUsesSharedKConfig(t *testing.T) {
+	dir, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, dir, map[string]string{
+		"build.go": `package main
+import ("github.com/spock2300/vmake/pkg/api";"os";"path/filepath")
+func Main(p *api.Package){
+ p.OnConfig(func(c *api.ConfigContext){ c.Option("producer").SetDefault(false); c.KConfig("features").SetRoot(".") })
+ p.OnBuild(func(c *api.BuildContext){
+  t:=c.Target("image").SetKind(api.TargetVoid)
+  if c.Bool("producer") {
+   k,ok:=c.KConfigResult("features");if ok&&k.Values["OUTPUT"]=="y" {
+    path:=filepath.Join(c.SourceDir(),"ran");t.AddInputs(filepath.Join(c.SourceDir(),"Kconfig")).AddNamedOutput("artifact",path).SetBuildFunc(func(p *api.Package)error{return os.WriteFile(path,[]byte("built"),0644)})
+   }
+  } else if t.UseOptionalTargetOutput("@prod://:image","artifact")!="" {path:=filepath.Join(c.SourceDir(),"consumed");t.AddOutputs(path).SetBuildFunc(func(p *api.Package)error{return os.WriteFile(path,[]byte("used"),0644)})}
+ })
+}`,
+		"Kconfig":              "config OUTPUT\n    bool \"Output\"\n    default n\n",
+		".config":              "# CONFIG_OUTPUT is not set\n",
+		"configs/default.json": `{"units":{"prod":{"root":"//","entries":{"//":{"options":{"producer":true}}}},"cons":{"root":"//","entries":{"//":{"kconfig":"CONFIG_OUTPUT=y\n"}}}}}`})
+	for _, cmd := range []string{"inspect", "build"} {
+		out, stderr, code := runCLI(t, dir, state, nil, cmd, "--unit", "cons")
+		if code != 0 {
+			t.Fatalf("%s %d: %s %s", cmd, code, stderr, out)
+		}
+		if cmd == "inspect" {
+			if len(decodeInspectEnvelope(t, out).Data.Units) != 2 {
+				t.Error("stale disk hid producer")
+			}
+			continue
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || string(data) != "built" {
+			t.Fatalf("missing producer: %q %v", data, err)
+		}
+	}
+}
+
 func TestFilteredOptionalOutputErrors(t *testing.T) {
 	for _, tc := range []struct{ name, ref, producer, consumer, want string }{
 		{"unit", "@unknown://prod:p", "", "", "unknown build unit"},

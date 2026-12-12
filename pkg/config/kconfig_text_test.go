@@ -1,6 +1,36 @@
 package config
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestKConfigClearedEntriesRoundTrip(t *testing.T) {
+	base := newConfigFile()
+	base.HasUnitsField = true
+	base.Units = map[string]*UnitConfig{"app": {ClearedFields: map[string]bool{"entries": true}}}
+	s := NewSession(SessionInput{MultiUnit: true, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app"}}})
+	s.Active().SetKConfigText("linux", "CONFIG_NEW=y")
+	out, err := s.Commit(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(out)
+	if err != nil || !strings.Contains(string(data), "CONFIG_NEW=y") {
+		t.Fatalf("lost Kconfig %s: %v", data, err)
+	}
+}
+
+func TestClearedPresetDoesNotForceInheritedChoice(t *testing.T) {
+	u := testSingleSession(singleSessionInput{BaseLeaf: newConfigFile()}).Active()
+	u.initialPresets["linux"] = "default"
+	u.inheritedCfg.Entries["linux"] = &EntryConfig{SelectedPreset: "inherited"}
+	u.origLeaf.Entries["linux"] = &EntryConfig{ClearedFields: map[string]bool{"selected_preset": true}}
+	if u.KConfigInput("linux").ForcePreset {
+		t.Fatal("cleared inherited preset forced generation")
+	}
+}
 
 func TestSessionCommitAppliesKConfigText(t *testing.T) {
 	base := newConfigFile()

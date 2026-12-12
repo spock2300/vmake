@@ -141,11 +141,12 @@ func (u *ScopeSession) KConfigDiff(pkg string) (KConfigInput, KConfigInput) {
 func (u *ScopeSession) KConfigInput(pkg string) KConfigInput {
 	v := u.kconfigValue(pkg)
 	explicit := v.preset != u.baselinePreset(pkg)
-	if e := u.origLeaf.Entries[pkg]; e != nil && e.SelectedPreset != "" {
-		explicit = true
-	}
-	if e := u.inheritedCfg.Entries[pkg]; e != nil && e.SelectedPreset != "" {
-		explicit = true
+	if !explicit {
+		e, ok := u.origLeaf.Entries[pkg]
+		if !u.origLeaf.ClearedFields["entries"] && (!ok || e != nil && e.SelectedPreset == "" && !e.ClearedFields["selected_preset"]) {
+			e = u.inheritedCfg.Entries[pkg]
+		}
+		explicit = e != nil && e.SelectedPreset != ""
 	}
 	return KConfigInput{Preset: v.preset, Text: v.text, ForcePreset: v.text == "" && v.preset != "" && explicit}
 }
@@ -271,6 +272,16 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		}
 	}
 	if publish != nil {
+		for _, scope := range s.scopes {
+			if scope.HasChanges() && scope.previewFn != nil && scope.DisabledReason() == "" {
+				if preview, ok := scope.RefreshPreview(); !ok {
+					if preview.Err != nil {
+						return nil, fmt.Errorf("%s: %w", scope.Name(), preview.Err)
+					}
+					return nil, fmt.Errorf("%s: cannot evaluate configuration draft; check dependencies and derived options", scope.Name())
+				}
+			}
+		}
 		if next == nil {
 			return nil, fmt.Errorf("cannot publish without a resolved project")
 		}

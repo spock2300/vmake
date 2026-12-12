@@ -29,12 +29,12 @@ func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, n
 }
 
 func restoreKConfig(path string, claim *kconfigClaim) error {
-	text := claim.intent.text
+	text := api.BindPatchedKConfig(claim.intent.text, claim.entry.Patches())
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if len(claim.entry.Patches()) == 0 && string(existing) == text {
+	if string(existing) == text {
 		return nil
 	}
 	if err := fs.EnsureParentDir(path); err != nil {
@@ -53,16 +53,6 @@ func restoreKConfig(path string, claim *kconfigClaim) error {
 	}
 	if err != nil {
 		return err
-	}
-	if err := api.ApplyKConfigPatches(f.Name(), claim.entry.Patches()); err != nil {
-		return err
-	}
-	patched, err := os.ReadFile(f.Name())
-	if err != nil {
-		return err
-	}
-	if string(patched) == string(existing) {
-		return nil
 	}
 	if err := fs.RenameRetry(f.Name(), path); err != nil {
 		return err

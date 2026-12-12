@@ -129,6 +129,26 @@ func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	}
 }
 
+func TestFailedPreviewBlocksPublicationAndCanRetry(t *testing.T) {
+	leaf := newConfigFile()
+	r, err := ResolveProjectConfig(t.TempDir(), "", leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := false
+	calls := 0
+	s := NewSession(SessionInput{Resolved: r, Scopes: []WorkbenchScope{{Name: DefaultUnitName, Preview: func(*ConfigFile) (Preview, bool) { return Preview{}, ok }}}})
+	s.Active().Set("//app", "flag", true)
+	write := func(*ResolvedProjectConfig) error { calls++; return nil }
+	if _, err := s.Commit(write); err == nil || !s.HasChanges() || calls != 0 {
+		t.Fatalf("failed preview published: %v %d", err, calls)
+	}
+	ok = true
+	if _, err := s.Commit(write); err != nil || s.HasChanges() || calls != 1 {
+		t.Fatalf("retry: %v %d", err, calls)
+	}
+}
+
 func TestSessionCachesSuccessfulPreviewOfUnchangedDraft(t *testing.T) {
 	d := api.NewConfigContext("//app")
 	d.Option("flag").SetDefault(false)

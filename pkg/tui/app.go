@@ -531,7 +531,7 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.overlay == overlayDetail || m.overlay == overlayFailure || m.overlay == overlayHelp {
+	if m.overlay.scrollable() {
 		switch action {
 		case "up", "k", "down", "j", "pgup", "pgdown", "home", "g", "end", "G":
 			m.scrollDetail(action)
@@ -569,7 +569,10 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 		if m.overlay == overlayScopes {
 			m.SwitchScope(m.choiceCursor)
 		} else if m.overlay == overlayChoice && m.choiceCursor < len(m.choiceValues) {
-			m.setValue(m.choiceOpt, m.choiceValues[m.choiceCursor])
+			name, value := m.choiceOpt, m.choiceValues[m.choiceCursor]
+			m.closeOverlay()
+			m.setValue(name, value)
+			return m, nil
 		} else if m.overlay == overlayLanguage && m.choiceCursor < len(m.choiceValues) {
 			if m.choiceCursor == 0 {
 				m.language = languageEnglish

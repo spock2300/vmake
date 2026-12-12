@@ -278,6 +278,10 @@ func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish fu
 		}
 	}
 	ctx.invalidateConfigValues()
+	if !session.MultiUnit() && ctx.Workspace().staticCollected {
+		resolvePreviewDerivedOptions(ctx)
+		computeUnitKConfigPresets(ctx)
+	}
 	return nil
 }
 

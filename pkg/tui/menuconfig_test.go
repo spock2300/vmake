@@ -84,6 +84,30 @@ func TestMenuconfigProcessPreservesCommandAndArguments(t *testing.T) {
 	}
 }
 
+func TestBuiltinSwitchedPresetUsesProtectedGeneration(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX make fixture")
+	}
+	dir := t.TempDir()
+	entry := kconfigTestEntry().SetSrcDir(dir).AddPreset("new")
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("new:\n\t@echo CONFIG_NET=n > .config\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ".config")
+	if err := os.WriteFile(path, []byte("CONFIG_NET=y\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m := kconfigTestModel(t, entry, &config.ConfigFile{})
+	m.workDir = dir
+	m.selectPreset("new")
+	if !m.openKConfig("linux") || m.kconfig == nil || m.kconfig.values["NET"] != "n" {
+		t.Fatalf("preset did not load: %v", m.menuconfigErr)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "CONFIG_NET=y\n" {
+		t.Fatal(string(data), err)
+	}
+}
+
 func TestSwitchedPresetDoesNotReuseOldDisk(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fixture")

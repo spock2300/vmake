@@ -492,10 +492,12 @@ func getOrCreateTargetEntry(cfg *ConfigFile, unitName, pkg string) *EntryConfig 
 
 func setTargetEntry(cfg *ConfigFile, unitName, pkg string, entry *EntryConfig) {
 	if unitName == "" {
+		delete(cfg.ClearedFields, "entries")
 		SetEntry(cfg, pkg, entry)
 		return
 	}
 	ensureUnitEntries(cfg, unitName)[pkg] = entry
+	delete(cfg.Units[unitName].ClearedFields, "entries")
 }
 
 func (u *ScopeSession) Name() string        { return u.name }
@@ -1215,7 +1217,7 @@ func (u *ScopeSession) RefreshPreview() (Preview, bool) {
 	}
 	prev, ok := u.previewFn(draft)
 	if !ok {
-		return Preview{}, false
+		return prev, false
 	}
 	u.ApplyPreview(prev)
 	u.lastPreviewInput = draft

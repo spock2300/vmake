@@ -29,6 +29,52 @@ func TestKConfigConflictBlocksPublicationWithoutLosingEitherEdit(t *testing.T) {
 	}
 }
 
+func TestInactiveUnitKConfigDoesNotBlockSave(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.Config.HasUnitsField = true
+	ctx.Config.Units = map[string]*config.UnitConfig{"a": {Root: "//app"}, "b": {Root: "//dep"}}
+	r, err := config.ResolveProjectConfig(ctx.Paths.ProjectDir, "", ctx.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx.ResolvedConfig = r
+	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir())}}
+	s := ctx.editSession()
+	s.Scope("a").SetKConfigText("//app", "A=y\n")
+	s.Scope("b").SetKConfigText("//app", "B=y\n")
+	if err := CommitConfig(ctx, s, func(*config.ResolvedProjectConfig) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLocalGitPresetRunsInMaterializedSource(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	node := ctx.DepGraph.Packages["//app"]
+	node.Pkg.SetGit("https://example.invalid/app.git")
+	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(node.Source.Dir)}}
+	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{SelectedPreset: "board"})
+	dir := t.TempDir()
+	plan := make(kconfigPlan)
+	if err := plan.addUnit("app", ctx, map[string]*api.PkgDirs{"//app": {SourceDir: dir}}, NeededSet{"//app": true}); err != nil {
+		t.Fatal(err)
+	}
+	claim := plan[filepath.Join(dir, ".config")]
+	if claim == nil {
+		t.Fatalf("wrong target: %v", plan)
+	}
+	called := false
+	_, err := claim.ensure(dir, func(got string, _ map[string]string, args ...string) error {
+		called = true
+		if got != dir {
+			t.Errorf("preset ran in %s", got)
+		}
+		return nil
+	})
+	if err != nil || !called {
+		t.Fatal(err)
+	}
+}
+
 func TestKConfigPlanIntentMatrix(t *testing.T) {
 	dir := t.TempDir()
 	k := (&api.KConfigEntry{}).SetSrcDir(dir)
