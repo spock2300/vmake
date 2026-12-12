@@ -247,6 +247,13 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if err != nil {
 			return nil, err
 		}
+		if opts.IncludeTargets && len(ctx.allKConfigs) > 0 {
+			claims := make(kconfigPlan)
+			if err := claims.addUnit(config.DefaultUnitName, ctx, nil, insp.Needed()); err != nil {
+				return nil, err
+			}
+			ctx.kconfigPlan = claims
+		}
 		g, gErr := BuildUnifiedGraph(ctx, insp, GraphOptions{
 			IncludeAll:     opts.Inspect.IncludeAll,
 			DeclareTargets: opts.IncludeTargets,

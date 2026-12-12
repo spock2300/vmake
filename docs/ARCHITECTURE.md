@@ -736,7 +736,7 @@ type KConfigEntry struct {
 - 对每一行，按 `patchValues` 中各 key 做行前缀匹配（key 含 `=` 时直接前缀匹配，否则按 `key=` 匹配），命中则整行替换为对应的 value
 - 写回 `.config` 文件
 
-被 `EnsureConfig` 和 `restoreKConfigFiles` 共同调用。
+`EnsureConfig` 生成预设后调用该函数；恢复保存文本及内置解析共用相同的 `api.BindPatchedKConfig` 文本转换，按共享要求的补丁表处理。
 
 ### restoreKConfigFiles 跳转规则
 

@@ -33,12 +33,21 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 	}
 	u := r.UnitMap["app"]
 	s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+	s.Active().Set("aaa", "added", true)
+	s.Active().Set("linux", "added", true)
 	s.Active().SetKConfigText("linux", "new")
+	if s.TotalModifiedCount() != 3 {
+		t.Fatal(s.Changes())
+	}
+	draft := s.Active().MergedDraftConfig()
+	if draft.Entries["sibling"] != nil || len(draft.Entries["linux"].Options) != 1 {
+		t.Errorf("preview leaked masked entries: %+v", draft.Entries["linux"])
+	}
 	if _, err := s.Commit(nil); err != nil {
 		t.Fatal(err)
 	}
 	after := s.Resolved().UnitMap["app"].Config.Entries
-	if after["sibling"] != nil || after["linux"].SelectedPreset != "" || len(after["linux"].Options) != 0 || after["linux"].KConfig != "new" {
+	if after["sibling"] != nil || after["linux"].SelectedPreset != "" || len(after["linux"].Options) != 1 || after["linux"].Options["added"] != true || after["linux"].KConfig != "new" {
 		t.Fatalf("mask leaked: %+v %+v", after["linux"], after["sibling"])
 	}
 }

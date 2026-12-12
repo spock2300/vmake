@@ -544,10 +544,10 @@ func leafKeyState(cfg *ConfigFile, cfgPkg, name string) (val any, explicit bool,
 		}
 		return nil, false, false
 	}
-	if cfg.Entries == nil {
-		return nil, false, false
+	entry, exists := cfg.Entries[cfgPkg]
+	if cfg.ClearedFields["entries"] || exists && entry == nil || entry != nil && entry.ClearedFields["options"] {
+		return nil, false, true
 	}
-	entry := cfg.Entries[cfgPkg]
 	if entry == nil || entry.Options == nil {
 		return nil, false, false
 	}
@@ -872,6 +872,7 @@ func (u *ScopeSession) Set(pkg, name string, val any) {
 		return
 	}
 	cfgPkg := normalizeScopePkg(pkg)
+	u.expandEntryMask(u.draftLeaf, Change{Package: cfgPkg, Kind: ChangeOption})
 	u.draftLeaf.SetOption(cfgPkg, name, val)
 	u.reeval()
 }
@@ -884,7 +885,9 @@ func (u *ScopeSession) Clear(pkg, name string) {
 	if u.DisabledReason() != "" {
 		return
 	}
-	u.unsetKey(normalizeScopePkg(pkg), name)
+	cfgPkg := normalizeScopePkg(pkg)
+	u.expandEntryMask(u.draftLeaf, Change{Package: cfgPkg, Kind: ChangeOption})
+	u.unsetKey(cfgPkg, name)
 	u.reeval()
 }
 
@@ -903,6 +906,9 @@ func (u *ScopeSession) Reset(pkg, name string) {
 		return
 	}
 	cfgPkg := normalizeScopePkg(pkg)
+	if !u.IsModified(pkg, name) {
+		return
+	}
 	origVal, origExp, origCleared := leafKeyState(u.origLeaf, cfgPkg, name)
 	switch {
 	case origExp:

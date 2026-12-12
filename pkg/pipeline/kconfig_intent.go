@@ -3,6 +3,7 @@ package pipeline
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -59,6 +60,16 @@ func kconfigPath(entry *api.KConfigEntry, fallback string) string {
 		name = ".config"
 	}
 	path := filepath.Join(dir, name)
+	for range 40 {
+		link, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(path), link)
+		}
+		path = link
+	}
 	for p := path; ; p = filepath.Dir(p) {
 		if real, err := filepath.EvalSymlinks(p); err == nil {
 			rel, err := filepath.Rel(p, path)

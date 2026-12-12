@@ -3,6 +3,7 @@ package pipeline
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -83,6 +84,14 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 	defer func() {
 		c.stack = c.stack[:len(c.stack)-1]
 	}()
+	if len(u.Ctx.allKConfigs) > 0 {
+		claims := make(kconfigPlan)
+		maps.Copy(claims, u.Ctx.kconfigPlan)
+		if err := claims.addUnit(unitName, u.Ctx, nil, u.Conf.needed); err != nil {
+			return nil, err
+		}
+		u.Ctx.kconfigPlan = claims
+	}
 	decl, err := c.declareUnit(u)
 	if err != nil {
 		c.state[unitName] = visitFailed

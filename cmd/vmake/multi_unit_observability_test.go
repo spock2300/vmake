@@ -630,6 +630,16 @@ func Main(p *api.Package) {
 }
 
 func TestFilteredOptionalOutputUsesSharedKConfig(t *testing.T) {
+	for name, cfg := range map[string]string{
+		"consumer":        `{"units":{"prod":{"root":"//","entries":{"//":{"options":{"producer":true}}}},"cons":{"root":"//","entries":{"//":{"kconfig":"CONFIG_OUTPUT=y\n"}}}}}`,
+		"producerSibling": `{"units":{"prod":{"roots":["//","//flags"],"entries":{"//":{"options":{"producer":true}},"//flags":{"kconfig":"CONFIG_OUTPUT=y\n"}}},"cons":{"root":"//"}}}`,
+		"patchedSibling":  `{"units":{"prod":{"roots":["//","//flags"],"entries":{"//":{"options":{"producer":true}},"//flags":{"kconfig":"CONFIG_OUTPUT=n\n"}}},"cons":{"root":"//"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) { verifySharedOutput(t, cfg) })
+	}
+}
+
+func verifySharedOutput(t *testing.T, cfg string) {
 	dir, state := canonicalTempDir(t), canonicalTempDir(t)
 	writeCLIFiles(t, dir, map[string]string{
 		"build.go": `package main
@@ -647,7 +657,9 @@ func Main(p *api.Package){
 }`,
 		"Kconfig":              "config OUTPUT\n    bool \"Output\"\n    default n\n",
 		".config":              "# CONFIG_OUTPUT is not set\n",
-		"configs/default.json": `{"units":{"prod":{"root":"//","entries":{"//":{"options":{"producer":true}}}},"cons":{"root":"//","entries":{"//":{"kconfig":"CONFIG_OUTPUT=y\n"}}}}}`})
+		"configs/default.json": cfg, "flags/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package){p.OnConfig(func(c *api.ConfigContext){c.KConfig("flags").SetSrcDir("..").SetKConfigPatches(map[string]string{"CONFIG_OUTPUT":"CONFIG_OUTPUT=y"})})}`})
 	for _, args := range [][]string{{"inspect"}, {"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}} {
 		cmd := args[0]
 		out, stderr, code := runCLI(t, dir, state, nil, args...)

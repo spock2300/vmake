@@ -18,7 +18,7 @@ func TestSingleUnitCheckRejectsSharedKconfigConflict(t *testing.T) {
  import "github.com/spock2300/vmake/pkg/api"
  func Main(p *api.Package){p.OnConfig(func(c *api.ConfigContext){c.KConfig("cfg").SetSrcDir("../shared")})}`
 	writeCLIFiles(t, root, map[string]string{"vmake.json": `{"roots":["//left","//right"]}`, "left/build.go": script, "right/build.go": script, "configs/default.json": `{"entries":{"//left":{"kconfig":"left"},"//right":{"kconfig":"right"}}}`})
-	for _, args := range [][]string{{"config", "check"}, {"build"}} {
+	for _, args := range [][]string{{"config", "check"}, {"inspect"}, {"build"}} {
 		out, stderr, code := runCLI(t, root, state, nil, args...)
 		if code == 0 || !strings.Contains(out+stderr, "conflicting Kconfig") {
 			t.Errorf("%v: %d %s%s", args, code, out, stderr)
@@ -31,7 +31,7 @@ func TestInterruptedEditorBlocksSourceCleanup(t *testing.T) {
 	writeCLIFiles(t, root, map[string]string{"build.go": `package main
 import ("os";"github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package){p.OnClean(func(c *api.CleanContext){os.WriteFile("cleaned",[]byte("bad"),0644)})}`, "build/keep": "keep", ".vmake/_kconfig/edit.json": "incomplete"})
-	for _, args := range [][]string{{"rebuild"}, {"distclean", "--purge-sources"}, {"pkg", "clean", "-a", "official/tinyexpr"}, {"clean", "--all"}} {
+	for _, args := range [][]string{{"pkg", "link", "//app", root}, {"rebuild"}, {"distclean", "--purge-sources"}, {"pkg", "clean", "-a", "official/tinyexpr"}, {"clean", "--all"}} {
 		out, stderr, code := runCLI(t, root, state, nil, args...)
 		if _, err := os.Stat(filepath.Join(root, "cleaned")); !os.IsNotExist(err) {
 			t.Fatalf("%s ran OnClean", args)

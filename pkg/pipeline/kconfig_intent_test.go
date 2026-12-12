@@ -134,6 +134,25 @@ func TestKConfigPlanIntentMatrix(t *testing.T) {
 	}
 }
 
+func TestDanglingKConfigAlias(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".config")
+	if err := os.Symlink("shared", path); err != nil {
+		t.Skip(err)
+	}
+	k := (&api.KConfigEntry{}).SetSrcDir(dir)
+	p := kconfigPath(k, "")
+	if p != filepath.Join(dir, "shared") {
+		t.Fatalf("alias target %s", p)
+	}
+	if err := restoreKConfig(p, &kconfigClaim{entry: k, intent: kconfigIntent{text: "text"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Readlink(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestKConfigPlanAliasesAndPatches(t *testing.T) {
 	dir := t.TempDir()
 	alias := filepath.Join(t.TempDir(), "link")

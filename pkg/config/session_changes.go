@@ -195,9 +195,11 @@ func (s *ConfigSession) CaptureError() error {
 	return nil
 }
 
-func (u *ScopeSession) applyKConfig(out *ConfigFile, c Change) {
+func (u *ScopeSession) expandEntryMask(out *ConfigFile, c Change) {
 	pkg := c.Package
-	value := u.kconfigDraft[pkg]
+	if pkg == "" {
+		return
+	}
 	entries, cleared := out.Entries, out.ClearedFields
 	if c.Unit != "" {
 		entries = ensureUnitEntries(out, c.Unit)
@@ -211,19 +213,40 @@ func (u *ScopeSession) applyKConfig(out *ConfigFile, c Change) {
 		for name := range u.inheritedCfg.Entries {
 			entries[name] = nil
 		}
+		delete(cleared, "entries")
 	}
-	entry := getOrCreateTargetEntry(out, c.Unit, pkg)
-	if original, ok := entries[pkg]; ok && original == nil {
-		if inherited := u.inheritedCfg.Entries[pkg]; inherited != nil {
-			entry.ClearedFields = map[string]bool{}
-			if len(inherited.Options) > 0 {
-				entry.ClearedFields["options"] = true
-			}
-			if inherited.SelectedPreset != "" {
-				entry.ClearedFields["selected_preset"] = true
-			}
+	inherited := u.inheritedCfg.Entries[pkg]
+	entry, ok := entries[pkg]
+	if inherited == nil || !ok {
+		return
+	}
+	if entry == nil {
+		entry = newEntryConfig()
+		entries[pkg] = entry
+		entry.ClearedFields = map[string]bool{}
+		if inherited.SelectedPreset != "" {
+			entry.ClearedFields["selected_preset"] = true
+		}
+		if inherited.KConfig != "" {
+			entry.ClearedFields["kconfig"] = true
+		}
+		if len(inherited.Options) > 0 {
+			entry.ClearedFields["options"] = true
 		}
 	}
+	if c.Kind == ChangeOption && entry.ClearedFields["options"] {
+		entry.Options = make(map[string]any)
+		for key := range inherited.Options {
+			entry.Options[key] = nil
+		}
+		delete(entry.ClearedFields, "options")
+	}
+}
+
+func (u *ScopeSession) applyKConfig(out *ConfigFile, c Change) {
+	pkg := c.Package
+	value := u.kconfigDraft[pkg]
+	entry := getOrCreateTargetEntry(out, c.Unit, pkg)
 	if value.preset != u.baselinePreset(pkg) {
 		entry.SelectedPreset = value.preset
 		delete(entry.ClearedFields, "selected_preset")
@@ -267,6 +290,9 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		}
 	}
 	for _, c := range s.Changes() {
+		if c.Package != "" {
+			s.Scope(c.Unit).expandEntryMask(out, c)
+		}
 		switch c.Kind {
 		case ChangeDescription:
 			out.Description = s.desc

@@ -179,6 +179,7 @@ func (app *cliApp) newPkgCleanCmd() *cobra.Command {
 			if strings.Contains(pkgName, "/") {
 				fatalMsg("Error: sub-packages are cleaned through their parent package: %s", pkgRef)
 			}
+			app.commandStorageLocks()
 			fatalErr(kconfig.CheckRecovery(findProjectDir()))
 			fatalErr(buildreport.InvalidateReports(findProjectDir()))
 
@@ -216,6 +217,7 @@ After unlink, the next build uses the existing lock entry when present.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			app.commandStorageLocks()
 			projectDir := findProjectDir()
+			fatalErr(kconfig.CheckRecovery(projectDir))
 			name, path := args[0], args[1]
 			abs, err := pipeline.ValidateSourceLink(commandContext(), projectDir, getDepsDir(), getReposDir(), name, path)
 			fatalErr(err)
