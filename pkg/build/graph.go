@@ -419,7 +419,7 @@ func auditBuildGraph(
 			Kind:     "missing-dependency",
 			Package:  fromPkg,
 			Target:   targetFull,
-			Message: fmt.Sprintf("package %s references %q (%s) in OnBuild without declaring AddRequires(%q) in OnRequire",
+			Message: fmt.Sprintf("package %s references %q (%s) in OnBuild without declaring AddRequires(%q) in Main",
 				fromPkg, toPkg, refDesc, toPkg),
 		})
 		return false

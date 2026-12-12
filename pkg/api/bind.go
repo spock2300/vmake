@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"sync"
 
@@ -42,17 +43,32 @@ type BindPackageCapabilities struct {
 	ScriptDigest     string
 }
 
+func BindPackageSnapshot(pkg *Package) *Package {
+	snapshot := *pkg
+	snapshot.requires.declarations = slices.Clone(pkg.requires.declarations)
+	snapshot.gitURLs = slices.Clone(pkg.gitURLs)
+	snapshot.versions = maps.Clone(pkg.versions)
+	snapshot.patches = slices.Clone(pkg.patches)
+	snapshot.configFuncs = slices.Clone(pkg.configFuncs)
+	snapshot.configureDepsFuncs = slices.Clone(pkg.configureDepsFuncs)
+	snapshot.buildFuncs = slices.Clone(pkg.buildFuncs)
+	snapshot.installFuncs = slices.Clone(pkg.installFuncs)
+	snapshot.cleanFuncs = slices.Clone(pkg.cleanFuncs)
+	return &snapshot
+}
+
 func BindInitScriptPackage(
-	pkg *Package,
+	host *Package,
 	name string,
 	scriptDir string,
 	digest string,
 	modules map[string]BindScriptModule,
 	mainFn func(*Package),
 ) (err error) {
-	if pkg == nil {
+	if host == nil {
 		return nil
 	}
+	pkg := BindPackageSnapshot(host)
 	if name != "" {
 		pkg.SetName(name)
 	}
@@ -90,15 +106,8 @@ func BindInitScriptPackage(
 			fn(pkg)
 		})
 	}
-	if reqFuncs := pkg.hostGetRequireFuncs(); len(reqFuncs) > 0 {
-		ctx := NewRequireContextForConfig(pkgName, nil, nil, reqFuncs)
-		for _, fn := range reqFuncs {
-			RunScriptSafe(pkgName, func() {
-				fn(ctx)
-			})
-		}
-		pkg.GetRequires().AddInfos(ctx.GetRequires()...)
-	}
+	pkg.requires.sealed = true
+	*host = *BindPackageSnapshot(pkg)
 	return nil
 }
 
@@ -112,7 +121,7 @@ func BindPackageInfo(pkg *Package) BindPackageCapabilities {
 		HasBuild:         pkg.hostHasBuildFuncs(),
 		HasClean:         pkg.hostHasCleanFuncs(),
 		HasConfigureDeps: pkg.hostHasConfigureDepsFuncs(),
-		HasRequires:      len(pkg.hostGetRequireFuncs()) > 0,
+		HasRequires:      len(pkg.requires.declarations) > 0,
 		ScriptDigest:     pkg.scriptDigest,
 	}
 }
@@ -281,14 +290,6 @@ func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options 
 	cfgCtx.SetCfgVals(values)
 	cfgCtx.SetOptions(options)
 	return opt.ShowIf()(cfgCtx), nil
-}
-
-func BindEvalRequires(pkg *Package, cfgVals map[string]any, options map[string]*Option) (reqs []RequireInfo, err error) {
-	if pkg == nil {
-		return nil, nil
-	}
-	defer recoverScriptError(pkg.FullName(), &err)
-	return pkg.hostEvalRequires(cfgVals, options), nil
 }
 
 type BindConfigureDepsInput struct {

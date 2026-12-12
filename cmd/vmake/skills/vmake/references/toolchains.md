@@ -29,7 +29,7 @@ command.
    same chip name must match exactly or configuration fails. Projects may select
    chip packages via an optional global `chip` choice (vmake appends discovered
    profile names to it without creating the option) or via package options such
-   as `board` with `OnRequire` `ctx.When`/`ctx.Select`; the TUI derives and
+   as `board` with `AddRequiresIf`/`AddRequiresBy`; the TUI derives and
    updates the toolchain/target preview from the active packages without
    persisting derived defaults. Conflicting chip profiles in the active set fail
    builds, show a conflict state in the TUI and an error in `vmake doctor`

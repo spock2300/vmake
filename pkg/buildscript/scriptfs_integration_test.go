@@ -131,7 +131,6 @@ func Main(p *api.Package) {
 		panic(err)
 	}
 	MainPayload = string(data)
-	p.OnRequire(func(ctx *api.RequireContext) {})
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte(script), 0644); err != nil {

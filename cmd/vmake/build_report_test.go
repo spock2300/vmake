@@ -1585,9 +1585,7 @@ import (
 )
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//tools/gen")
-	})
+	p.AddRequires("//tools/gen")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		rawTag, err := os.ReadFile("tag.txt")
 		if err != nil {

@@ -158,6 +158,28 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 	}
 }
 
+func TestBuildCallbackCannotReplacePackageDefinition(t *testing.T) {
+	pkg := api.NewPackage().SetName("p").AddRequires("//a")
+	gen := makeTargetWithDeps("gen").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		if p.FullName() != "p" {
+			t.Fatalf("missing callback package: %s", p.FullName())
+		}
+		*p = *api.NewPackage().AddRequires("//b")
+		return nil
+	})
+	graph, err := NewBuildGraph(makeTargets("p", gen), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := makeTestScheduler(testSchedulerSpec{Graph: graph, Toolchain: &toolchain.Toolchain{}, Tools: &ResolvedTools{}, Packages: map[string]PackageSpec{"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()}, Ready: true}}}, GlobalFlags: &[4][]string{}})
+	if err := s.Build("p:gen"); err != nil {
+		t.Fatal(err)
+	}
+	if got := pkg.GetRequires().Get(); len(got) != 1 || got[0].Name != "//a" {
+		t.Fatal(got)
+	}
+}
+
 func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 	dir := t.TempDir()
 	buildDir := filepath.Join(dir, "build")

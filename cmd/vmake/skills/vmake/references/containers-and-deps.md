@@ -39,7 +39,7 @@ Multi-package workspaces and projects with external dependencies declare a root 
 
 ## Dependencies: `AddRequires` vs `AddDeps`
 
-Declare static package dependencies with `p.AddRequires(...)` or conditional ones in `OnRequire` (`ctx.AddRequires(...)`), and wire target build edges in `OnBuild`. `AddRequires` accepts **pure package IDs only** (no inline version constraints — put constraints in `vmake.json` `modules`/`sources`):
+Declare static package dependencies with `p.AddRequires(...)` or conditional ones with `p.AddRequiresIf(...)` or `p.AddRequiresBy(...)`, and wire target build edges in `OnBuild`. `AddRequires` accepts **pure package IDs only** (no inline version constraints — put constraints in `vmake.json` `modules`/`sources`):
 
 ```go
 p.AddRequires("//shell", "//wifi", "official/cjson")
@@ -54,17 +54,14 @@ p.OnBuild(func(ctx *api.BuildContext) {
 - **Package edge vs target edge**: `AddRequires` resolves and fetches the package into the graph, creating no target build edge; `AddDeps`/`UseRequires()` creates the ordering, linking, and public-propagation edge.
 - **Patches**: `AddPatches`/`SetPatches` apply to remote packages and local `SetGit` trees; ordinary local sources reject patches.
 
-## `OnRequire` Two-Phase Execution
+## Conditional dependencies
 
-`OnRequire` runs **twice**:
+```go
+p.AddRequiresIf(api.Any(api.Enabled("http"), api.Enabled("websocket")), "//webclient")
+p.AddRequiresBy("board", api.Case("evb", "//board/evb"), api.Case("virtual"), api.Default("//board/common"))
+```
 
-1. **Discovery (Phase 1)**: Config values do not exist yet. Direct reads (`ctx.Bool`, `ctx.String`, `ctx.Int`) are **fatal**. Use discovery-safe helpers:
-   - `ctx.When(opt, val)` — equals `val` (returns `true` during discovery)
-   - `ctx.WhenNot(opt, val)` — does not equal `val` (returns `true` during discovery)
-   - `ctx.WhenAny(opt, val1, val2, ...)` — equals any of `vals` (returns `true` during discovery)
-   - `ctx.If(opt, then...)` — returns `then` during discovery, or when bool `opt` is true
-   - `ctx.Select(opt, map)` — returns all mapped values during discovery, or the active choice's mapped value in `FilterDeps`/`OnBuild` (pass directly to `AddRequires` / `AddDeps` / `AddCFlags`)
-2. **`FilterDeps` (Phase 2)**: Runs after `OnConfig`/`SetOnApply` with this package's resolved entry option values (and configured values of its declared global options) so unselected branches are pruned before source materialization and build. Pass-2 requires **replace** this package's dependency edges; adding a dep in pass 2 is accepted only if that package is already in the resolved graph (otherwise `FilterDeps` fails with `dependency ... not found in dependency graph`).
+Declare options in `OnConfig`. Declare dependency rules in `Main`, not in callbacks. VMake discovers every referenced package, validates every branch against the option schema, then filters per build unit. Only packages reachable from selected roots through matching edges participate. Editing an unreachable package does not itself make the package reachable.
 
 ## Enforced Go-Style Architecture Boundaries
 

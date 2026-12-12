@@ -180,8 +180,6 @@ type Package struct {
 	versions           map[string]string
 	submodules         bool
 	requires           Requires
-	baseRequires       []RequireInfo
-	requireFuncs       []RequireFunc
 	configFuncs        []ConfigFunc
 	configureDepsFuncs []ConfigureDepsFunc
 	buildFuncs         []BuildFunc
@@ -197,20 +195,11 @@ type Package struct {
 func NewPackage() *Package {
 	return &Package{
 		versions: make(map[string]string),
-		requires: Requires{},
 	}
 }
 
 func (p *Package) AddRequires(deps ...any) *Package {
-	var added Requires
-	added.addStrict(p.FullName(), "AddRequires", deps...)
-	p.requires.AddInfos(added.Get()...)
-	p.baseRequires = append(p.baseRequires, added.Get()...)
-	return p
-}
-
-func (p *Package) OnRequire(fn RequireFunc) *Package {
-	p.requireFuncs = append(p.requireFuncs, fn)
+	p.GetRequires().declare(p.FullName(), "AddRequires", Condition{}, "", deps...)
 	return p
 }
 
@@ -379,21 +368,26 @@ func matchesAll(v Version, constraints []Constraint) bool {
 	return true
 }
 
-func (p *Package) GitURLs() []string                  { return p.gitURLs }
-func (p *Package) Homepage() string                   { return p.homepage }
-func (p *Package) Description() string                { return p.description }
-func (p *Package) License() string                    { return p.license }
-func (p *Package) Versions() map[string]string        { return p.versions }
-func (p *Package) Submodules() bool                   { return p.submodules }
-func (p *Package) GetRequires() *Requires             { return &p.requires }
-func (p *Package) GetRef(version string) string       { return p.versions[version] }
-func (p *Package) GetPatches() []string               { return p.patches }
-func (p *Package) RecipeDir() string                  { return p.scriptDir }
-func (p *Package) hostGetRequireFuncs() []RequireFunc { return p.requireFuncs }
-func (p *Package) hostHasConfigureDepsFuncs() bool    { return len(p.configureDepsFuncs) > 0 }
-func (p *Package) hostHasCleanFuncs() bool            { return len(p.cleanFuncs) > 0 }
-func (p *Package) hostHasBuildFuncs() bool            { return len(p.buildFuncs) > 0 }
-func (p *Package) hostGetPackageFunc() PackageFunc    { return p.packageFunc }
+func (p *Package) GitURLs() []string           { return p.gitURLs }
+func (p *Package) Homepage() string            { return p.homepage }
+func (p *Package) Description() string         { return p.description }
+func (p *Package) License() string             { return p.license }
+func (p *Package) Versions() map[string]string { return p.versions }
+func (p *Package) Submodules() bool            { return p.submodules }
+func (p *Package) GetRequires() *Requires {
+	if p.requires.sealed {
+		snapshot := p.requires
+		return &snapshot
+	}
+	return &p.requires
+}
+func (p *Package) GetRef(version string) string    { return p.versions[version] }
+func (p *Package) GetPatches() []string            { return p.patches }
+func (p *Package) RecipeDir() string               { return p.scriptDir }
+func (p *Package) hostHasConfigureDepsFuncs() bool { return len(p.configureDepsFuncs) > 0 }
+func (p *Package) hostHasCleanFuncs() bool         { return len(p.cleanFuncs) > 0 }
+func (p *Package) hostHasBuildFuncs() bool         { return len(p.buildFuncs) > 0 }
+func (p *Package) hostGetPackageFunc() PackageFunc { return p.packageFunc }
 
 func normalizeScriptPanic(pkgName string, r any) *BuildScriptError {
 	if existing, ok := r.(*BuildScriptError); ok {
@@ -445,20 +439,6 @@ func (p *Package) hostExecInstallFuncs(dir string, fn func(InstallFunc)) {
 
 func (p *Package) hostExecCleanFuncs(dir string, fn func(CleanFunc)) {
 	execFuncs(p.name, dir, p.cleanFuncs, fn)
-}
-
-func (p *Package) hostEvalRequires(cfgVals map[string]any, options map[string]*Option) []RequireInfo {
-	if len(p.requireFuncs) == 0 && len(p.baseRequires) == 0 {
-		return p.requires.Get()
-	}
-	ctx := NewRequireContextForConfig(p.name, cfgVals, options, nil)
-	ctx.Requires.AddInfos(p.baseRequires...)
-	RunScriptSafe(p.name, func() {
-		for _, fn := range p.requireFuncs {
-			fn(ctx)
-		}
-	})
-	return ctx.GetRequires()
 }
 
 func (p *Package) ScriptModuleDir(modulePath string) string {

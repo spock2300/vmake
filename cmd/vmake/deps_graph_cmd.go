@@ -118,7 +118,7 @@ func (app *cliApp) newDepsGraphCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "graph",
 		Short: "Print the unified package or target dependency graph",
-		Long: `Print the unified dependency graph combining OnRequire and OnBuild (AddDeps and
+		Long: `Print the unified dependency graph combining package declarations and OnBuild (AddDeps and
 UseRequires) edges without building or fetching sources.
 
 By default, each line prints "<from> <to>" at package granularity (matching
@@ -198,7 +198,7 @@ func (app *cliApp) newDepsWhyCmd() *cobra.Command {
 		Use:   "why <pkg|pkg:target>",
 		Short: "Explain why a package or target is needed by the root build",
 		Long: `Show the dependency chain from active root package(s) or target(s) to the
-queried package or <pkg>:<target>, including the OnRequire or OnBuild target
+queried package or <pkg>:<target>, including the package declaration or OnBuild target
 edge that introduced each hop.
 
 On a multi-unit configuration pass --unit to select a unit closure or query a

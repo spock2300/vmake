@@ -2,103 +2,82 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/issue"
 )
 
-type RequireFunc func(ctx *RequireContext)
+type RequireInfo struct{ Name string }
 
-type RequireInfo struct {
-	Name string
+type requirement struct {
+	condition Condition
+	branch    string
+	deps      []RequireInfo
 }
-
 type Requires struct {
-	requires []RequireInfo
+	declarations []requirement
+	sealed       bool
 }
 
-func (r *Requires) Add(deps ...any) {
+func (r *Requires) prepareWrite(op string) {
+	if r.sealed {
+		fatalScript("", op, "declare package dependencies in Main or OnPackage, before discovery")
+	}
+	r.declarations = slices.Clip(r.declarations)
+}
+
+func (r *Requires) Add(deps ...any) { r.declare("", "", Condition{}, "", deps...) }
+func (r *Requires) declare(owner, op string, c Condition, branch string, deps ...any) {
+	r.prepareWrite(op)
+	d := requirement{condition: c, branch: branch}
 	for _, dep := range flattenAny(deps) {
 		if dep == "" {
 			continue
 		}
-		r.requires = append(r.requires, RequireInfo{Name: dep})
-	}
-}
-
-func (r *Requires) addStrict(owner, op string, deps ...any) {
-	for _, dep := range flattenAny(deps) {
-		if dep == "" {
-			continue
+		if op != "" {
+			if err := ValidatePackageRef(dep); err != nil {
+				fatalScript(owner, op, "%v", err)
+			}
 		}
-		if err := ValidatePackageRef(dep); err != nil {
-			fatalScript(owner, op, "%v", err)
-		}
-		r.requires = append(r.requires, RequireInfo{Name: dep})
+		d.deps = append(d.deps, RequireInfo{Name: dep})
 	}
+	r.declarations = append(r.declarations, d)
 }
-
 func (r *Requires) Get() []RequireInfo {
-	return r.requires
+	var deps []RequireInfo
+	for _, d := range r.declarations {
+		deps = append(deps, d.deps...)
+	}
+	return deps
 }
-
 func (r *Requires) AddInfos(infos ...RequireInfo) {
-	r.requires = append(r.requires, infos...)
+	r.prepareWrite("AddInfos")
+	r.declarations = append(r.declarations, requirement{deps: slices.Clone(infos)})
 }
-
 func (r *Requires) Reset() {
-	r.requires = make([]RequireInfo, 0)
+	r.prepareWrite("Reset")
+	r.declarations = nil
 }
 
-type RequireContext struct {
-	ConfigAccessor
-	Requires
-	requireFuncs []RequireFunc
-}
-
-func NewRequireContextForConfig(pkgName string, cfgVals map[string]any, options map[string]*Option, funcs []RequireFunc) *RequireContext {
-	if options == nil {
-		options = make(map[string]*Option)
+func BindActiveRequires(p *Package, values map[string]any, opts map[string]*Option) ([]RequireInfo, error) {
+	var deps []RequireInfo
+	for _, d := range p.requires.declarations {
+		hit, err := d.condition.matches(values, opts)
+		if err != nil {
+			return nil, err
+		}
+		if hit {
+			deps = append(deps, d.deps...)
+		}
 	}
-	accessor := ConfigAccessor{cfgVals: cfgVals, options: options}
-	if pkgName != "" {
-		accessor.setStrictOwner(pkgName)
-		accessor.discover = cfgVals == nil
-	}
-	return &RequireContext{
-		ConfigAccessor: accessor,
-		requireFuncs:   funcs,
-	}
-}
-
-func (ctx *RequireContext) AddRequires(deps ...any) *RequireContext {
-	ctx.Requires.addStrict(ctx.owner, "AddRequires", deps...)
-	return ctx
-}
-
-func (ctx *RequireContext) GetRequires() []RequireInfo {
-	return ctx.Requires.Get()
-}
-
-func (ctx *RequireContext) ResetRequires() {
-	ctx.Requires.Reset()
-}
-
-func (ctx *RequireContext) getRequireFuncs() []RequireFunc {
-	return ctx.requireFuncs
-}
-
-func (ctx *RequireContext) RunFuncs() {
-	for _, fn := range ctx.requireFuncs {
-		fn(ctx)
-	}
+	return deps, nil
 }
 
 func CheckCycle(path []string, current string) error {
 	for i, p := range path {
 		if p == current {
-			return fmt.Errorf("%w: %s -> %s",
-				issue.ErrCircularDependency, strings.Join(path[i:], " -> "), current)
+			return fmt.Errorf("%w: %s -> %s", issue.ErrCircularDependency, strings.Join(path[i:], " -> "), current)
 		}
 	}
 	return nil

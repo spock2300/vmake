@@ -105,13 +105,9 @@ const SDKModule = "hl-mcu-sdk"
 func ToolPkg(p *api.Package) string { return p.ScriptModulePackage(SDKModule, "tools/mcubootpack") }
 func BootPkg(p *api.Package) string { return p.ScriptModulePackage(SDKModule, "bootloader") }
 
-func Require(p *api.Package, ctx *api.RequireContext, bootOpt string) {
-	ctx.AddRequires(ToolPkg(p))
-	if bootOpt != "" {
-		if ctx.When(bootOpt, true) {
-			ctx.AddRequires(BootPkg(p))
-		}
-	}
+func Require(p *api.Package, bootOpt string) {
+ p.AddRequires(ToolPkg(p))
+ if bootOpt != "" { p.AddRequiresIf(api.Enabled(bootOpt), BootPkg(p)) }
 }
 
 type FirmwareSpec struct {
@@ -342,10 +338,8 @@ func Main(p *api.Package) {
 			SetDefault("")
 	})
 
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("acme/hl-mcu-sdk/hal")
-		pack.Require(p, ctx, "enable_bootloader")
-	})
+	p.AddRequires("acme/hl-mcu-sdk/hal")
+		pack.Require(p, "enable_bootloader")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("sensor_app").

@@ -28,7 +28,7 @@ func (app *cliApp) newDoctorCmd() *cobra.Command {
 and the selected C toolchain. Scans build.go files in the current project for patterns that currently work
 but may become errors in future vmake versions:
 
-  - [autoWire] Package uses OnRequire/AddRequires but its targets don't call
+  - [autoWire] Package declares dependencies but its targets don't call
     AddDeps or UseRequires. AddRequires only resolves and fetches the package;
     it does not create target build edges. Add explicit AddDeps("pkg:target")
     or UseRequires() to each target that links the dependency.

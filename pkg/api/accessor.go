@@ -9,11 +9,10 @@ import (
 )
 
 type ConfigAccessor struct {
-	cfgVals  map[string]any
-	options  map[string]*Option
-	owner    string
-	strict   bool
-	discover bool
+	cfgVals map[string]any
+	options map[string]*Option
+	owner   string
+	strict  bool
 
 	lookup        func(pkg, name string) (any, *Option, error)
 	lenientCross  bool
@@ -60,9 +59,6 @@ func configRef(name string) (pkg, opt string, cross bool, err error) {
 }
 
 func (a *ConfigAccessor) crossUnavailable(op, name string) {
-	if a.discover {
-		fatalScript(a.owner, op, "cross-package option %q is not available during dependency discovery; use a global option or move the read to OnBuild", name)
-	}
 	fatalScript(a.owner, op, "cross-package option %q is only available in OnBuild; declare a GlobalOption or read it in the owning package", name)
 }
 
@@ -124,9 +120,6 @@ func (a *ConfigAccessor) resolvedValue(name, op string, checkAccessor bool) (any
 func (a *ConfigAccessor) valueRead(name, op string) {
 	if !a.strict || a.owner == "" {
 		return
-	}
-	if a.discover {
-		fatalScript(a.owner, op, "option values are unavailable during dependency discovery; use ctx.When(%q, v) or ctx.If(%q, ...) for discover-aware reads", name, name)
 	}
 	val, hasVal := a.cfgVals[name]
 	opt, hasOpt := a.options[name]
@@ -270,21 +263,10 @@ func (a *ConfigAccessor) ifCond(cond bool, then ...string) []string {
 }
 
 func (a *ConfigAccessor) If(option string, then ...string) []string {
-	if a.discover {
-		if _, _, cross, _ := configRef(option); cross {
-			a.crossUnavailable("If", option)
-		}
-		return a.ifCond(a.boolQuiet(option), then...)
-	}
 	return a.ifCond(a.Bool(option), then...)
 }
 
 func (a *ConfigAccessor) Select(option string, mapping map[string]string) []string {
-	if a.discover {
-		if _, _, cross, _ := configRef(option); cross {
-			a.crossUnavailable("Select", option)
-		}
-	}
 	if a.cfgVals == nil {
 		seen := make(map[string]bool, len(mapping))
 		vals := make([]string, 0, len(mapping))
@@ -338,12 +320,6 @@ func (a *ConfigAccessor) matchOptionValues(option, method string, values []any) 
 		fatalScript(a.owner, method, "option %q requires at least one comparison value", option)
 	}
 	_, _, cross, _ := configRef(option)
-	if a.discover {
-		if cross {
-			a.crossUnavailable(method, option)
-		}
-		return true
-	}
 	if !cross && a.cfgVals == nil {
 		return true
 	}

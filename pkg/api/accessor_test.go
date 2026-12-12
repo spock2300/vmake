@@ -70,22 +70,6 @@ func TestStrictAccessorIntAcceptsFloat64(t *testing.T) {
 	}
 }
 
-func TestStrictAccessorDiscoverModeDirectReadFatals(t *testing.T) {
-	a := ConfigAccessor{options: map[string]*Option{}}
-	a.setStrictOwner("strictpkg")
-	a.discover = true
-	expectBuildScriptError(t, func() { a.Bool("anything") }, "Bool")
-}
-
-func TestStrictAccessorDiscoverModeWhenAllowed(t *testing.T) {
-	a := ConfigAccessor{options: map[string]*Option{}}
-	a.setStrictOwner("strictpkg")
-	a.discover = true
-	if !a.When("opt", "x") {
-		t.Error("When in discover mode should return true")
-	}
-}
-
 func TestStrictAccessorWhenUnknownOption(t *testing.T) {
 	a := newStrictAccessor()
 	a.cfgVals["known"] = "v"
@@ -173,16 +157,6 @@ func TestOptionTypeInference(t *testing.T) {
 }
 
 func TestAccessorWhenNotAndWhenAny(t *testing.T) {
-	disc := ConfigAccessor{options: map[string]*Option{}}
-	disc.setStrictOwner("strictpkg")
-	disc.discover = true
-	if !disc.WhenNot("mode", "size", "debug") {
-		t.Error("WhenNot in discover mode should return true")
-	}
-	if !disc.WhenAny("chip", "a", "b") {
-		t.Error("WhenAny in discover mode should return true")
-	}
-
 	a := newStrictAccessor()
 	a.Option("chip").SetValues("a", "b", "c").SetDefault("b")
 	a.cfgVals["chip"] = "b"
@@ -232,32 +206,12 @@ func TestOptionLockedOutsideConfigPhase(t *testing.T) {
 	ctx.Option("late_option")
 }
 
-func TestAccessorSelectDiscoveryAndResolved(t *testing.T) {
+func TestAccessorSelectResolved(t *testing.T) {
 	mapping := map[string]string{
 		"mbedtls": "official/mbedtls",
 		"openssl": "official/openssl",
 		"wolfssl": "official/wolfssl",
 		"none":    "",
-	}
-
-	disc := ConfigAccessor{options: map[string]*Option{}}
-	disc.setStrictOwner("strictpkg")
-	disc.discover = true
-	gotDisc := disc.Select("ssl", mapping)
-	wantDisc := []string{"official/mbedtls", "official/openssl", "official/wolfssl"}
-	if !reflect.DeepEqual(gotDisc, wantDisc) {
-		t.Errorf("Select in discover mode = %v, want %v", gotDisc, wantDisc)
-	}
-
-	reqCtx := NewRequireContextForConfig("strictpkg", nil, nil, nil)
-	reqCtx.AddRequires("official/zlib", reqCtx.Select("ssl", mapping))
-	var reqNames []string
-	for _, r := range reqCtx.GetRequires() {
-		reqNames = append(reqNames, r.Name)
-	}
-	wantReq := []string{"official/zlib", "official/mbedtls", "official/openssl", "official/wolfssl"}
-	if !reflect.DeepEqual(reqNames, wantReq) {
-		t.Errorf("AddRequires with Select in discover mode = %v, want %v", reqNames, wantReq)
 	}
 
 	a := newStrictAccessor()

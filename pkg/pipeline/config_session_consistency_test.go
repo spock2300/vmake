@@ -16,17 +16,17 @@ import (
 func TestBroadcastOverridesSkipPresentation(t *testing.T) {
 	root := sessionFixture(t).ctx
 	calls := 0
-	root.DepGraph.Packages["//app"].Pkg.OnRequire(func(*api.RequireContext) { calls++ })
+	root.DepGraph.Packages["//app"].Pkg.OnConfigureDeps(func(*api.DepConfigContext) { calls++ })
 	root.DepGraph.Packages["//app"].Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("flag").SetDefault(false) })
 	if err := CollectStaticConfig(root); err != nil {
 		t.Fatal(err)
 	}
-	calls = 0
 	r := &config.ResolvedProjectConfig{MultiUnit: true, UnitOrder: []string{"a", "b"}}
 	units := map[string]*RuntimeContext{}
 	for _, name := range r.UnitOrder {
 		units[name] = newUnitRuntimeContext(root, &config.ResolvedUnit{Name: name, Config: emptyConfig(), Roots: []string{"//app"}})
 	}
+	calls = 0
 	flag := func(raw string) EphemeralOverride { return EphemeralOverride{Pkg: "//app", Opt: "flag", Raw: raw} }
 	if err := applyUnitOverrides(r, units, []EphemeralOverride{flag("true"), flag("false"), flag("true")}); err != nil {
 		t.Fatal(err)
@@ -36,8 +36,8 @@ func TestBroadcastOverridesSkipPresentation(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	if calls != 0 {
-		t.Errorf("2 units x 3 broadcasts ran OnRequire %d times", calls)
+	if calls != len(units) {
+		t.Errorf("2 units x 3 broadcasts ran OnConfigureDeps %d times, want once per unit", calls)
 	}
 	if err := applyUnitOverrides(r, units, []EphemeralOverride{flag("bad-bool"), {Unit: "absent"}}); err == nil || !strings.Contains(err.Error(), `unit "a"`) {
 		t.Fatalf("first error: %v", err)

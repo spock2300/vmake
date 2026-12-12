@@ -30,14 +30,14 @@ func TestFilterDepsMissingNode(t *testing.T) {
 	}
 }
 
-func TestFilterDepsNoRequireFuncs(t *testing.T) {
+func TestFilterDepsNoDeclarations(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
 	pkg := api.NewPackage()
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Pkg: pkg, Deps: []string{"//old-dep"}}
 
 	deps, err := r.FilterPackageDeps("//foo", nil, nil)
 	if err != nil {
-		t.Errorf("FilterPackageDeps with no requireFuncs should be no-op: %v", err)
+		t.Errorf("FilterPackageDeps with no declarations should be no-op: %v", err)
 	}
 	if len(deps) != 1 || deps[0] != "//old-dep" {
 		t.Errorf("deps = %v, want [//old-dep]", deps)
@@ -47,11 +47,7 @@ func TestFilterDepsNoRequireFuncs(t *testing.T) {
 func TestFilterDepsReturnsFilteredWithoutMutatingGraph(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
 	pkg := api.NewPackage()
-	called := 0
-	pkg.OnRequire(func(ctx *api.RequireContext) {
-		called++
-		ctx.AddRequires("//real-dep-1", "//real-dep-2")
-	})
+	pkg.AddRequires("//real-dep-1", "//real-dep-2")
 
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Kind: SourceKindLocal, Pkg: pkg, Deps: []string{"//old-dep"}}
 	r.graph.Packages["//real-dep-1"] = &PackageNode{ID: "//real-dep-1", Container: "//", Kind: SourceKindLocal}
@@ -60,9 +56,6 @@ func TestFilterDepsReturnsFilteredWithoutMutatingGraph(t *testing.T) {
 	deps, err := r.FilterPackageDeps("//foo", nil, nil)
 	if err != nil {
 		t.Fatalf("FilterPackageDeps: %v", err)
-	}
-	if called == 0 {
-		t.Error("FilterPackageDeps should re-run OnRequire")
 	}
 	if len(deps) != 2 || deps[0] != "//real-dep-1" || deps[1] != "//real-dep-2" {
 		t.Errorf("Deps = %v, want [//real-dep-1 //real-dep-2]", deps)
@@ -75,9 +68,7 @@ func TestFilterDepsReturnsFilteredWithoutMutatingGraph(t *testing.T) {
 func TestFilterDepsCanonicalizesContainerRelativeRef(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
 	pkg := api.NewPackage()
-	pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//sub_b")
-	})
+	pkg.AddRequires("//sub_b")
 
 	r.graph.Packages["hl/sdk/sub_a"] = &PackageNode{ID: "hl/sdk/sub_a", Container: "hl/sdk", Kind: SourceKindNative, Pkg: pkg}
 	r.graph.Packages["hl/sdk/sub_b"] = &PackageNode{ID: "hl/sdk/sub_b", Container: "hl/sdk", Kind: SourceKindNative}
@@ -94,9 +85,7 @@ func TestFilterDepsCanonicalizesContainerRelativeRef(t *testing.T) {
 func TestFilterDepsUnknownDepErrors(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
 	pkg := api.NewPackage()
-	pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//ghost-dep")
-	})
+	pkg.AddRequires("//ghost-dep")
 
 	r.graph.Packages["//foo"] = &PackageNode{ID: "//foo", Container: "//", Kind: SourceKindLocal, Pkg: pkg, Deps: []string{}}
 

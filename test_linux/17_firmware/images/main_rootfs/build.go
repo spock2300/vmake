@@ -8,9 +8,7 @@ import (
 )
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//busybox", "//libs/libcore", "//libs/libnet", "//apps/webapp", "//apps/sensordaemon", "//apps/controlpanel", "//configs")
-	})
+	p.AddRequires("//busybox", "//libs/libcore", "//libs/libnet", "//apps/webapp", "//apps/sensordaemon", "//apps/controlpanel", "//configs")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		busyboxBuildDir := ctx.DepBuildDir("//busybox:busybox")

@@ -191,7 +191,7 @@ func TestManifestPathModuleRoundTrip(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"modules":{"fixture/math":{"path":"modules/math"}}}`)
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package){p.OnRequire(func(c *api.RequireContext){c.AddRequires("fixture/math")});p.OnBuild(func(c *api.BuildContext){c.Target("job").SetKind(api.TargetVoid).UseRequires()})}`)
+func Main(p *api.Package){p.AddRequires("fixture/math");p.OnBuild(func(c *api.BuildContext){c.Target("job").SetKind(api.TargetVoid).UseRequires()})}`)
 	writeExtensionFile(t, filepath.Join(project, "modules/math/build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("calc").SetKind(api.TargetStatic).SetPrebuilt("lib.a")})}`)

@@ -450,7 +450,7 @@ func TestSkillMethodReferences(t *testing.T) {
 		"t":      info.allMethods("Target"),
 		"target": info.allMethods("Target"),
 	}
-	for _, ctxType := range []string{"BuildContext", "ConfigContext", "RequireContext", "DepConfigContext", "InstallContext", "CleanContext"} {
+	for _, ctxType := range []string{"BuildContext", "ConfigContext", "DepConfigContext", "InstallContext", "CleanContext"} {
 		for method := range info.allMethods(ctxType) {
 			allowed["ctx"][method] = true
 		}

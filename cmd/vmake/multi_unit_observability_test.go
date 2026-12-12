@@ -220,23 +220,25 @@ func Main(p *api.Package) {
 		"board_default/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select(api.ChipOptionName, map[string]string{
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.GlobalOption(api.ChipOptionName).SetDefault("chip_a").SetValues("chip_a", "chip_b")
+	})
+	p.AddRequiresBy(api.ChipOptionName, api.Cases(map[string]string{
 			"chip_a": "//chip_a",
 			"chip_b": "//chip_b",
-		}))
-	})
+		})...)
 }
 `,
 		"board_unit/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select(api.ChipOptionName, map[string]string{
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.GlobalOption(api.ChipOptionName).SetDefault("chip_a").SetValues("chip_a", "chip_b")
+	})
+	p.AddRequiresBy(api.ChipOptionName, api.Cases(map[string]string{
 			"chip_a": "//chip_a",
 			"chip_b": "//chip_b",
-		}))
-	})
+		})...)
 }
 `,
 		"boot/build.go": `package main
@@ -246,12 +248,10 @@ func Main(p *api.Package) {
 		ctx.GlobalOption(api.ChipOptionName).SetDefault("chip_a").SetValues("chip_a", "chip_b")
 		ctx.Option("board").SetDefault("board_default").SetValues("board_default", "board_unit")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select("board", map[string]string{
+	p.AddRequiresBy("board", api.Cases(map[string]string{
 			"board_default": "//board_default",
 			"board_unit":    "//board_unit",
-		}))
-	})
+		})...)
 }
 `,
 		"app/build.go": `package main
@@ -261,12 +261,10 @@ func Main(p *api.Package) {
 		ctx.GlobalOption(api.ChipOptionName).SetDefault("chip_a").SetValues("chip_a", "chip_b")
 		ctx.Option("board").SetDefault("board_default").SetValues("board_default", "board_unit")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select("board", map[string]string{
+	p.AddRequiresBy("board", api.Cases(map[string]string{
 			"board_default": "//board_default",
 			"board_unit":    "//board_unit",
-		}))
-	})
+		})...)
 }
 `,
 		"configs/default.json": `{
@@ -315,7 +313,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//common") })
+	p.AddRequires("//common")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("boot_only").SetType(api.OptionInt).SetDefault(1)
 	})
@@ -343,7 +341,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//common") })
+	p.AddRequires("//common")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("with_romfs").SetType(api.OptionBool).SetDefault(false)
 		ctx.Option("diagnostics").SetType(api.OptionBool).SetDefault(false)

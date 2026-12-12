@@ -112,7 +112,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 `
 	if len(quoted) > 0 {
-		body += fmt.Sprintf("\tp.OnRequire(func(ctx *api.RequireContext) {\n\t\tctx.AddRequires(%s)\n\t})\n", strings.Join(quoted, ", "))
+		body += fmt.Sprintf("\tp.AddRequires(%s)\n", strings.Join(quoted, ", "))
 	}
 	body += "}\n"
 	if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte(body), 0644); err != nil {

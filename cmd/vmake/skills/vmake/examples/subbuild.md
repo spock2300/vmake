@@ -4,7 +4,7 @@ Demonstrates building a host code generator with `SetHostPackage(true)` and invo
 
 ## Prerequisites
 
-- Declare `p.AddRequires("//tools")` (or `ctx.AddRequires("//tools")` in `OnRequire`) so the lazy loader loads `tools/build.go`.
+- Declare `p.AddRequires("//tools")` so the lazy loader loads `tools/build.go`.
 - Mark the tool package as a host package in `tools/build.go` with `ctx.SetHostPackage(true)` in `OnConfig` so it builds with the host toolchain even when the main target cross-compiles.
 
 ## build.go

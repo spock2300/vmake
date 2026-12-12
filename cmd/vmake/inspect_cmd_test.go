@@ -85,11 +85,7 @@ func Main(p *api.Package) {
 			SetType(api.OptionString).
 			SetDefault("default")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("with_dep", true) {
-			ctx.AddRequires("//dep")
-		}
-	})
+	p.AddRequiresIf(api.Enabled("with_dep"), "//dep")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		target := ctx.Target("app").
 			SetKind(api.TargetBinary).
@@ -198,7 +194,7 @@ func TestInspectLocalOptionShadowsGlobalName(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib") })
+	p.AddRequires("//lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
 	})
@@ -512,12 +508,8 @@ func Main(p *api.Package) {
 		ctx.AddGlobalLdFlags("-Wl,--gc-sections")
 		ctx.AddGlobalLinks("-lm")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//dep")
-		if ctx.When("with_extra", true) {
-			ctx.AddRequires("//extra")
-		}
-	})
+	p.AddRequires("//dep")
+	p.AddRequiresIf(api.Enabled("with_extra"), "//extra")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).
 			AddFiles("src/main.c").
@@ -785,9 +777,7 @@ func Main(p *api.Package) {
 		fmt.Println("INSPECT_ONCONFIG_STDOUT")
 		ctx.Option("gate").SetType(api.OptionBool).SetDefault(true)
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		fmt.Println("INSPECT_ONREQUIRE_STDOUT")
-	})
+	fmt.Println("INSPECT_ONREQUIRE_STDOUT")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		fmt.Println("INSPECT_ONBUILD_STDOUT")
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/*.c")
@@ -1221,7 +1211,7 @@ func TestInspectTargetDeclarationWarning(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//broken") })
+	p.AddRequires("//broken")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid).AddDeps("//broken:*")
 	})
@@ -1267,7 +1257,7 @@ func TestInspectSourceMissingWarning(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib") })
+	p.AddRequires("//lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary)
 	})
@@ -1369,7 +1359,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("official/demo") })
+	p.AddRequires("official/demo")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("official/demo:*")
 	})
@@ -1606,7 +1596,7 @@ func TestInspectSkipsTargetDeclarationForMissingSource(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib") })
+	p.AddRequires("//lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
 	})
@@ -1701,9 +1691,7 @@ func TestInspectTargetFieldsUseRequiresAndOptionDefs(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//dep_a", "//dep_b")
-	})
+	p.AddRequires("//dep_a", "//dep_b")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("board").SetValues("evb", "mini").SetDefault("evb").SetDescription("Target board")
 		ctx.Option("baud").SetType(api.OptionInt).SetDefault(115200).SetDescription("UART baudrate").SetGroup("UART")
@@ -1909,9 +1897,7 @@ import (
 	"dualmod/helper"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//tool", "acme/dualmod/core")
-	})
+	p.AddRequires("//tool", "acme/dualmod/core")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("fw").
 			SetKind(api.TargetBinary).

@@ -1,6 +1,6 @@
 # Example: Options, Conditional Dependencies & Config Propagation
 
-Demonstrates declaring typed options in `OnConfig`, conditional package edges in `OnRequire`, generating `CONFIG_*` defines or `autoconf.h`, cross-package `ImportConfig`/`SyncConfigDefines`, and downward default derivation via `OnConfigureDeps`.
+Demonstrates declaring typed options in `OnConfig`, conditional package edges via `AddRequiresIf`, generating `CONFIG_*` defines or `autoconf.h`, cross-package `ImportConfig`/`SyncConfigDefines`, and downward default derivation via `OnConfigureDeps`.
 
 ## Provider Package (`chip/build.go`)
 
@@ -48,12 +48,7 @@ func Main(p *api.Package) {
 		ctx.Option("tick_hz").SetDefault(1000)
 	})
 
-	// Two-phase OnRequire: always use discovery-safe When/WhenNot/WhenAny/If/Select
-	p.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("enable_tls", true) {
-			ctx.AddRequires("official/mbedtls")
-		}
-	})
+	p.AddRequiresIf(api.Enabled("enable_tls"), "official/mbedtls")
 
 	// Top-down default derivation along dependency edges
 	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
@@ -112,7 +107,7 @@ vmake config check --all
 
 ## Key Points
 
-- **`OnRequire` runs twice**: Phase 1 (discovery, nil config) evaluates `When`/`WhenNot`/`WhenAny` as `true`, `If` as its values, and `Select` as all mapped values; direct `ctx.Bool`/`String`/`Int` reads fail. Phase 2 (`FilterDeps`) prunes unselected branches.
+- **Package dependencies**: declare every branch once; VMake selects matching edges from resolved options.
 - **Four macro mechanisms**: `GenerateConfigDefines()` (`-DCONFIG_*`), `GenerateConfigHeader()` (package-local `generated/autoconf.h` — never include from public headers), manual `AddDefines`, and `GlobalOption` auto-export (`CONFIG_*` unless `SetExportDefine(false)`).
 - **`OptionChoice` dual macros**: Emits both `CONFIG_X="val"` and `CONFIG_X_VAL=1`.
 - **No per-target `-O*` flags**: Build axes (`optimization`, `debug_info`, `assertions`) are appended after private target flags; control optimization via `--set optimization=2` or a tracked `configs/*.json` profile.
@@ -121,5 +116,5 @@ vmake config check --all
 ## See Also
 
 - `references/options-and-flags.md` — Option rules, build axes, `GlobalOption` consistency, and cross-package reads
-- `references/containers-and-deps.md` — `OnRequire` two-phase execution
+- `references/containers-and-deps.md` — conditional package edges
 - `references/api.md` — `Option`, `ConfigAccessor`, `DepConfigContext`

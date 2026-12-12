@@ -100,12 +100,8 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("use_fast").SetType(api.OptionBool).SetDefault(false)
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//mid")
-		if ctx.When("use_fast", true) {
-			ctx.AddRequires("//fast")
-		}
-	})
+	p.AddRequires("//mid")
+	p.AddRequiresIf(api.Enabled("use_fast"), "//fast")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		t := ctx.Target("app").
 			SetKind(api.TargetBinary).
@@ -126,9 +122,7 @@ int main(void) { return mid_val(); }
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//leaf")
-	})
+	p.AddRequires("//leaf")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("core").
 			SetKind(api.TargetStatic).
@@ -149,9 +143,7 @@ int mid_val(void) { return leaf_val(); }
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//leaf")
-	})
+	p.AddRequires("//leaf")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("accel").
 			SetKind(api.TargetStatic).
@@ -353,19 +345,19 @@ func TestDepsCheckAndBuildEnforceGoRules(t *testing.T) {
 		writeExtensionFile(t, filepath.Join(proj, "root", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//a") })
+	p.AddRequires("//a")
 }
 `)
 		writeExtensionFile(t, filepath.Join(proj, "a", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//b") })
+	p.AddRequires("//b")
 }
 `)
 		writeExtensionFile(t, filepath.Join(proj, "b", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//a") })
+	p.AddRequires("//a")
 }
 `)
 		stdout, _, code := runInspectCommand(t, proj, "deps", "check", "--json")
@@ -491,10 +483,8 @@ import (
 
 func Main(p *api.Package) {
 	fmt.Println("NOISY_MAIN")
-	p.OnRequire(func(ctx *api.RequireContext) {
-		fmt.Println("NOISY_REQUIRE")
-		ctx.AddRequires("//mid")
-	})
+	fmt.Println("NOISY_REQUIRE")
+		p.AddRequires("//mid")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		fmt.Println("NOISY_BUILD")
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//mid")
@@ -554,9 +544,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//sdk")
-	})
+	p.AddRequires("//sdk")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//sdk")
 	})
@@ -568,9 +556,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//sdk/internal/secret")
-	})
+	p.AddRequires("//sdk/internal/secret")
 }
 `)
 		writeExtensionFile(t, filepath.Join(proj, "sdk", "internal", "secret", "build.go"), `package main
@@ -605,9 +591,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//ext")
-	})
+	p.AddRequires("//ext")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//ext:extlib")
 	})
@@ -697,9 +681,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//mid")
-	})
+	p.AddRequires("//mid")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c").UseRequires()
 	})
@@ -711,9 +693,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//leaf")
-	})
+	p.AddRequires("//leaf")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("mid").SetKind(api.TargetStatic).AddFiles("mid.c")
 	})
@@ -873,9 +853,7 @@ import (
 	"sdkb/pub"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("acme/sdkb/lib")
-	})
+	p.AddRequires("acme/sdkb/lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
@@ -1010,11 +988,7 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("use_fast").SetType(api.OptionBool).SetDefault(false)
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("use_fast", true) {
-			ctx.AddRequires("//fast")
-		}
-	})
+	p.AddRequiresIf(api.Enabled("use_fast"), "//fast")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid)
 	})

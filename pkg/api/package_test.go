@@ -37,7 +37,7 @@ func TestPackageNewPackageInit(t *testing.T) {
 
 func TestPackageCallbackRegistration(t *testing.T) {
 	p := NewPackage()
-	p.OnRequire(func(ctx *RequireContext) {}).
+	p.AddRequires("//dep").
 		OnConfig(func(ctx *ConfigContext) {}).
 		OnBuild(func(ctx *BuildContext) {}).
 		OnInstall(func(ctx *InstallContext) {}).
@@ -343,27 +343,23 @@ func TestSplitPackageRef(t *testing.T) {
 func TestPackageAddRequiresAndEvalRequires(t *testing.T) {
 	p := NewPackage().SetName("strictpkg")
 	p.AddRequires("//chip", "//board")
-	p.OnRequire(func(ctx *RequireContext) {
-		if ctx.When("extra", true) {
-			ctx.AddRequires("//rtos")
-		}
-	})
+	p.AddRequiresIf(Enabled("extra"), "//rtos")
 
-	got, err := BindEvalRequires(p, map[string]any{"extra": false}, map[string]*Option{
+	got, err := BindActiveRequires(p, map[string]any{"extra": false}, map[string]*Option{
 		"extra": (&Option{name: "extra"}).SetDefault(false),
 	})
 	if err != nil {
-		t.Fatalf("BindEvalRequires(false): %v", err)
+		t.Fatal(err)
 	}
 	want := []RequireInfo{{Name: "//chip"}, {Name: "//board"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("filtered requires = %v, want %v", got, want)
 	}
-	gotTrue, err := BindEvalRequires(p, map[string]any{"extra": true}, map[string]*Option{
+	gotTrue, err := BindActiveRequires(p, map[string]any{"extra": true}, map[string]*Option{
 		"extra": (&Option{name: "extra"}).SetDefault(false),
 	})
 	if err != nil {
-		t.Fatalf("BindEvalRequires(true): %v", err)
+		t.Fatal(err)
 	}
 	wantTrue := []RequireInfo{{Name: "//chip"}, {Name: "//board"}, {Name: "//rtos"}}
 	if !reflect.DeepEqual(gotTrue, wantTrue) {

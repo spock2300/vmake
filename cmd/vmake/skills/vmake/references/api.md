@@ -16,9 +16,9 @@ Go-based C/C++ build system. Build instructions are written in Go (`build.go`) u
 
 | Phase | Hook / Step | Purpose |
 |-------|-------------|---------|
-| 1 | `OnRequire` | Declare deps (runs with nil config; top-level packages resolved eagerly, native sub-packages lazily) |
+| 1 | Package discovery | Load every declared package dependency |
 | 2 | `OnConfig` | Define build options, resolve values, run `OnApply` callbacks |
-| 3 | `FilterDeps` | Re-runs `OnRequire` with this package's entry option values; recomputes deps; BFS needed packages |
+| 3 | `FilterDeps` | Evaluates declared conditions with resolved option values; BFS needed packages |
 | 4 | `OnBuild` | Generate build targets |
 | 5 | Compile & Link | Scheduler compiles sources and links targets |
 | 6* | Install | Optional install (only with `--install` flag) |
@@ -30,7 +30,7 @@ Go-based C/C++ build system. Build instructions are written in Go (`build.go`) u
 
 `If` (if bool then values), `Select` (map option value), `When` (matches any of the supplied values, returns bool), `WhenNot` (discovery-safe inverse compare; returns `true` during discovery when config is nil), `WhenAny` (alias for `When` with multiple values).
 
-All setter methods return the receiver for chaining (exceptions: `SetDefaultFlags` returns nothing; `ConfigContext.AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalDefines`/`AddGlobalLdFlags`/`AddGlobalLinks` return nothing; `ConfigAccessor.MergeGlobals`, `Requires.Add`/`AddInfos`/`Reset`, and `RequireContext.ResetRequires` also return nothing). Use `filepath.Join()` for filesystem paths. Package IDs use `/` (e.g., `official/zlib`), target IDs use `:` (e.g., `lib:utils`). `SetBuildFunc` callback receives `*Package`, returns `error`.
+All setter methods return the receiver for chaining (exceptions: `SetDefaultFlags` returns nothing; `ConfigContext.AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalDefines`/`AddGlobalLdFlags`/`AddGlobalLinks` return nothing; `ConfigAccessor.MergeGlobals`, `Requires.Add`/`AddInfos`/`Reset` also return nothing). Use `filepath.Join()` for filesystem paths. Package IDs use `/` (e.g., `official/zlib`), target IDs use `:` (e.g., `lib:utils`). `SetBuildFunc` callback receives `*Package`, returns `error`.
 
 # API Reference
 
@@ -42,7 +42,6 @@ Import: `github.com/spock2300/vmake/pkg/api`
 
 | Method | Callback Type |
 |--------|---------------|
-| `OnRequire(fn RequireFunc)` | `func(ctx *RequireContext)` |
 | `OnConfig(fn ConfigFunc)` | `func(ctx *ConfigContext)` |
 | `OnConfigureDeps(fn ConfigureDepsFunc)` | `func(ctx *DepConfigContext)` — downward default option derivation (`ctx.HasOption(depPkg, option)`, `ctx.IsExplicit(depPkg, option)`, `ctx.SetDefault(depPkg, option, val)`, `ctx.SourceDir()`) |
 | `OnBuild(fn BuildFunc)` | `func(ctx *BuildContext)` |
@@ -66,18 +65,20 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `AddPatches` | `(paths ...string)` | Git patches to apply |
 | `SetPatches` | `(paths ...string)` | Set git patches |
 | `SetScriptDir` | `(dir string)` | Build script directory |
-| `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `OnRequire` and all later phases, including declaration) |
+| `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted script module (available in `Main` and all later phases, including declaration) |
 | `ScriptModulePackage` | `(modulePath, relPkg string) string` | Canonical package ID for `relPkg` inside a mounted script module's container (`"//<rel>"` locally or `"<container>/<rel>"` externally) |
 
 ### Targets & Dependencies
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `AddRequires` | `(deps ...any) *Package` | Declare unconditional package dependencies (`string`, `[]string`) directly in `Main(p)` or `OnPackage` without a separate `OnRequire` callback |
+| `AddRequires` | `(deps ...any) *Package` | Declare unconditional package dependencies (`string`, `[]string`) directly in `Main(p)` or `OnPackage` |
+| `AddRequiresIf` | `(condition Condition, deps ...any) *Package` | Declare a conditional dependency |
+| `AddRequiresBy` | `(option string, cases ...RequireCase) *Package` | Dispatch by string or choice |
 
 ### Build Helpers (methods on `ctx *api.BuildContext`)
 
-The following helpers return **nothing** and raise a script error on failure; the execution boundary catches it and releases resources: `Run`, `RunIn`, `CMakeConfigure`, `CMakeBuild`, `CMakeInstall` (plus the `CleanContext` `Run`/`RunIn` wrappers). Real-error helpers: `RunEnv`, `Make`, `Configure`. Never `return` a void-return helper — call it as a statement. Call them on `ctx` in `OnBuild` (and inside `SetBuildFunc` closures that capture `ctx`). `OnPackage`, `OnConfig`, and `OnRequire` run before toolchain/directory binding, so toolchain getters (`CC`, `Env`, ...) and command helpers must not be used there. `BuildContext` also offers `Exec` for one-off commands; `CleanContext` has its own `Run`/`RunIn`/`RunEnv`/`Make` wrappers.
+The following helpers return **nothing** and raise a script error on failure; the execution boundary catches it and releases resources: `Run`, `RunIn`, `CMakeConfigure`, `CMakeBuild`, `CMakeInstall` (plus the `CleanContext` `Run`/`RunIn` wrappers). Real-error helpers: `RunEnv`, `Make`, `Configure`. Never `return` a void-return helper — call it as a statement. Call them on `ctx` in `OnBuild` (and inside `SetBuildFunc` closures that capture `ctx`). `OnPackage` and `OnConfig` run before toolchain/directory binding, so toolchain getters (`CC`, `Env`, ...) and command helpers must not be used there. `BuildContext` also offers `Exec` for one-off commands; `CleanContext` has its own `Run`/`RunIn`/`RunEnv`/`Make` wrappers.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -446,21 +447,15 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `Make(args...) error` | Run make in BuildDir with `ctx.Env()` (**returns real error**) |
 | `PackageName() string` | Package name |
 
-### RequireContext
+### Conditional package dependencies
 
-Unconditional package dependencies can be declared directly via `p.AddRequires(deps...)` in `Main(p)`. `OnRequire` callbacks execute twice: first during graph discovery with nil config values (Phase 1), then again during FilterDeps with this package's `entries.<pkg>.options` values (Phase 3). Configured global option values are merged into this pass as well (every global value for local packages; exported or own-declared globals for remote packages), and unset reads fall back to declared defaults. This enables option-conditional dependencies. During discovery, direct value reads (`ctx.Bool/String/Int`) are build errors — use `ctx.When`/`ctx.WhenNot`/`ctx.WhenAny`/`ctx.If`/`ctx.Select`. Pass-2 requires **replace** this package's dependency edges: a dep whose guard is false in pass 2 is dropped. Adding a dep in pass 2 is accepted only when that package is already in the resolved graph; otherwise `FilterDeps` fails with `dependency ... not found in dependency graph`. Declare each dependency where pass 1 can see it — either unconditionally or behind a discovery-aware guard (`ctx.When`/`ctx.WhenNot`/`ctx.WhenAny`/`ctx.If`/`ctx.Select`); pass 1 evaluates `When`/`WhenNot`/`WhenAny` as true, `If` as its then-values, and `Select` as all mapped values, so guarded deps are still discovered.
-
-| Method | Description |
-|--------|-------------|
-| `AddRequires(deps ...any)` | Add dependency (`"official/zlib"`, `ctx.If(...)`, `ctx.Select(...)`, `[]string`); pure package IDs only, constraints live in `vmake.json` |
-| `GetRequires() []RequireInfo` | All requires |
-| `ResetRequires()` | Clear requires |
+Use `p.AddRequiresIf(condition, deps...)` for predicates and `p.AddRequiresBy(option, cases...)` for dispatch. `api.Enabled("tls")` is `api.Eq("tls", true)`. Compose `api.Eq`, `api.Ne`, `api.In`, `api.NotIn` with `api.All`, `api.Any`, `api.Not`. Use only options declared by this package, including its own `GlobalOption` declarations. Use `api.Case`, `api.Default` or `api.Cases(mapping)...` for string/choice dispatch. An explicit empty case suppresses the default. All branches are discovered and validated; selected dependencies keep first matching declaration order. Declare target edges separately.
 
 ### ConfigAccessor (embedded by all context types)
 
-Strict in script contexts (`OnConfig`/`OnBuild`/`OnInstall`/`OnClean`/`OnRequire`): reading an unknown option name, or using an accessor that mismatches the option's `SetType`, is a **build error** (not a silent zero value). During `OnRequire` discovery, direct reads (`Bool`/`String`/`Int`) are also build errors — use the discovery-aware `If`/`Select`/`When`/`WhenNot`/`WhenAny`. TUI/CLI read paths stay lenient.
+Strict in script contexts (`OnConfig`/`OnBuild`/`OnInstall`/`OnClean`): reading an unknown option name, or using an accessor that mismatches the option's `SetType`, is a **build error** (not a silent zero value). TUI/CLI read paths stay lenient.
 
-In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildContext`), the value accessors also accept `<pkg>:<option>`: the package is the canonical package ID before `:`, and the option is the name after `:`. The value is the owner package's resolved configuration (entry override, then `OnConfigureDeps`-derived defaults, then declared default, then global fallback), not a value derived in the owner's `SetOnApply`/`OnBuild`; a package-qualified global option therefore includes that package's `entries` override and can differ from the bare-name read in the reader. `target_os`/`target_triple` resolve even when no package declares them. The same accessors resolve package-qualified values in `OnConfigureDeps`; cross-package reads are not available in `OnConfig`, `OnRequire`, `OnInstall`, or `OnClean`. Unknown packages/options, type mismatches, and malformed references are build errors. `Option` is declaration-only and rejects names containing `/` or `:`.
+In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildContext`), the value accessors also accept `<pkg>:<option>`: the package is the canonical package ID before `:`, and the option is the name after `:`. The value is the owner package's resolved configuration (entry override, then `OnConfigureDeps`-derived defaults, then declared default, then global fallback), not a value derived in the owner's `SetOnApply`/`OnBuild`; a package-qualified global option therefore includes that package's `entries` override and can differ from the bare-name read in the reader. `target_os`/`target_triple` resolve even when no package declares them. The same accessors resolve package-qualified values in `OnConfigureDeps`; cross-package reads are not available in `OnConfig`, `OnInstall`, or `OnClean`. Unknown packages/options, type mismatches, and malformed references are build errors. `Option` is declaration-only and rejects names containing `/` or `:`.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -472,11 +467,11 @@ In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildCo
 | `SetOptions` | `(options map[string]*Option) *ConfigAccessor` | Replace the option map |
 | `MergeGlobals` | `(globalOptions map[string]*Option, globalVals map[string]any)` | Merge global options/values into this accessor |
 | `If` | `(option string, then ...string) []string` | `then` values if the bool option is true; returns `nil` when false. When config is nil (discovery) returns `then` unconditionally; when unset, falls back to the declared default. Bool options only — other types are a build error |
-| `Select` | `(option string, mapping map[string]string) []string` | Map option value to `[]string{mapped}` (or `nil` when unmapped/empty); when config is nil (discovery), returns all unique non-empty values in `mapping` sorted so `AddRequires(ctx.Select(...))` discovers every branch. In strict mode on `OptionChoice`, keys not in `SetValues` are a build error |
+| `Select` | `(option string, mapping map[string]string) []string` | Map option value to `[]string{mapped}` (or `nil` when unmapped/empty); when config is nil (discovery), returns all unique non-empty values in `mapping` sorted. In strict mode on `OptionChoice`, keys not in `SetValues` are a build error |
 | `When` | `(option string, values ...any) bool` | True when the option matches any supplied value (numerics across int/float64); requires at least one value; falls back to declared default when unset; returns `true` when config is nil (discovery) |
 | `WhenNot` | `(option string, values ...any) bool` | Discovery-safe inverse compare; requires at least one value; returns `true` when config is nil (discovery), otherwise `!When(option, values...)` |
 | `WhenAny` | `(option string, values ...any) bool` | Discovery-safe multi-value compare: returns `true` when config is nil (discovery), otherwise `true` if the option matches any of `values` |
-| `Option` | `(name string) *Option` | Get or create option. Intended for `OnConfig`: `BuildContext`, `InstallContext`, and `CleanContext` reject declaration after the config phase (build error). `ConfigContext` and `RequireContext` do not enforce this, but a late declaration never participates in value resolution — reads fall back to its default/zero value. Names containing `/` are rejected; cross-package reads are read-only |
+| `Option` | `(name string) *Option` | Get or create option. Intended for `OnConfig`: `BuildContext`, `InstallContext`, and `CleanContext` reject declaration after the config phase (build error). `ConfigContext` does not enforce this, but a late declaration never participates in value resolution — reads fall back to its default/zero value. Names containing `/` are rejected; cross-package reads are read-only |
 
 ---
 
@@ -494,7 +489,7 @@ All setters are fluent (return `*Option`).
 | `SetOnApply` | `(fn func(ctx *ConfigContext, val any))` | Callback after option values resolved, in sorted option-name order. It runs during the config phase for every package with declared options and again for needed packages after `FilterDeps` resolves derived options, so a callback can execute twice per invocation — keep it idempotent. `val` is normalized for `OptionInt` only (JSON `float64`/`int64` converted to `int`); other types are passed through unchanged. The callback's context carries real option values, so reading other options works |
 | `SetGroup` | `(group string)` | Display group; `GroupGlobal` also makes the option global (`IsGlobal()` is `group == GroupGlobal`) |
 | `SetMacroName` | `(name string)` | Override the generated `CONFIG_<NAME>` macro name on both package options (`GenerateConfigDefines`/`GenerateConfigHeader`) and global options (auto-exported); a `%s`/`%v` in the name renders the option value (`PY32F539xx%s` + `M` → `PY32F539xxM=1`) |
-| `SetExportDefine` | `(export bool)` | Enable/disable automatic global `-DCONFIG_<NAME>` export on a `GlobalOption` (`true` by default; `SetExportDefine(false)` keeps the option readable across `OnRequire`/`OnBuild` without broadcasting a global compiler define) |
+| `SetExportDefine` | `(export bool)` | Enable/disable automatic global `-DCONFIG_<NAME>` export on a `GlobalOption` (`true` by default; `SetExportDefine(false)` keeps the option readable across dependency filtering and `OnBuild` without broadcasting a global compiler define) |
 | `SetInternal` | `(internal bool)` | Restrict a package option to its owning container; cannot be set or read across container seams or shown in external TUI workbenches (`GlobalOption` cannot be internal) |
 | `SetAdvanced` | `(advanced bool)` | Mark an option as advanced (UI-only tiering): collapsed by default in the TUI (toggle via clickable header/title/in-list controls or `a`; explicitly overridden values remain visible), tagged `advanced: true` in `inspect`, and always overridable externally via `--set`/`configs/*.json` |
 
@@ -738,7 +733,6 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func NewConfigAccessor(cfgVals map[string]any, options map[string]*Option) ConfigAccessor
 	func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, options map[string]*Option) *DepConfigContext
 	func NewTargetRegistry() *TargetRegistry
-	func NewRequireContextForConfig(pkgName string, cfgVals map[string]any, options map[string]*Option, funcs []RequireFunc) *RequireContext
 
 ---
 

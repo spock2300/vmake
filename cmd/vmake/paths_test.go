@@ -254,9 +254,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//system")
-	})
+	p.AddRequires("//system")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//system:system").AddFiles("src/*.c")
 	})
@@ -512,9 +510,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//system")
-	})
+	p.AddRequires("//system")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//system:system")
 	})

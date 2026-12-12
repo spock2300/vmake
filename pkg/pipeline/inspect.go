@@ -86,7 +86,7 @@ type InspectOptions struct {
 	FilterDeps             bool
 	// FreezeDeps seals the filtered graph for the rest of this invocation.
 	// Commands that inspect before cleaning/building should set it so repeated
-	// inspection does not execute OnRequire again or observe a different set.
+	// inspection does not re-filter dependencies or observe a different set.
 	FreezeDeps  bool
 	Facts       bool
 	IncludeAll  bool

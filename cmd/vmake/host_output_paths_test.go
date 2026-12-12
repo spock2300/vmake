@@ -82,7 +82,7 @@ func TestHostNamedOutputConsumedAtInspectedPath(t *testing.T) {
 			if tc.missing {
 				t.Setenv("PATH", t.TempDir())
 			}
-			requireProducer := `p.OnRequire(func(c *api.RequireContext) { c.AddRequires("//producer") })`
+			requireProducer := `p.AddRequires("//producer")`
 			producerRef, localDep := "//producer:pack", `.AddDeps("//producer:pack")`
 			if tc.crossUnit {
 				producerRef, localDep, requireProducer = "@tools://producer:pack", "", ""

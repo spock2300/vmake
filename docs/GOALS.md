@@ -64,7 +64,7 @@ registry 是格式不是服务：采用者自带 wrapper（BYO）。三个以上
 ## 限制处置
 
 - 修（已完成）：本地 `build.go` 重名从静默丢弃改为硬错误（DD-33）
-- 接受并文档化：registry 命名歧义、父包不能在自己的 `OnRequire` 中引用子包、子包扫描复用 `skipDirs`
+- 接受并文档化：registry 命名歧义、父包不能在自己的 `AddRequires` 中引用子包、子包扫描复用 `skipDirs`
 
 ## 内部约定（不对外发布）
 

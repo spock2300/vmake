@@ -221,9 +221,9 @@ func TestHelperGoBuildFilteringAndPackageMainRejection(t *testing.T) {
 		writeFiles(t, sdk, map[string]string{
 			"lib/ok.go": "//go:build " + runtime.GOOS + "\n\npackage lib\nfunc Value() string { return \"HOST_OK\" }\n",
 			// Would fail to compile if yaegi saw it because it declares duplicate Value() and syntax/type error.
-			"lib/other.go": "//go:build " + otherOS + "\n\npackage lib\nfunc Value() string { return \"OTHER\" }\n",
+			"lib/other.go":   "//go:build " + otherOS + "\n\npackage lib\nfunc Value() string { return \"OTHER\" }\n",
 			"lib/ok_test.go": "package lib\nimport \"testing\"\nfunc TestX(t *testing.T) {}\n",
-			"lib/cgo.go": "package lib\nimport \"C\"\nfunc CgoFunc() {}\n",
+			"lib/cgo.go":     "package lib\nimport \"C\"\nfunc CgoFunc() {}\n",
 		})
 		writeFiles(t, app, map[string]string{
 			"build.go": `package main
@@ -248,7 +248,7 @@ func Main(p *api.Package) {
 				ProjectDir: app,
 				ContainerModules: map[string]ScriptModuleInfo{
 					api.LocalContainerID: makeContainerModule(api.LocalContainerID, "", app, nil, []string{"acme/sdk"}),
-					"acme/sdk":          makeContainerModule("acme/sdk", "sdk", sdk, []string{"lib"}, nil),
+					"acme/sdk":           makeContainerModule("acme/sdk", "sdk", sdk, []string{"lib"}, nil),
 				},
 			},
 		}
@@ -284,7 +284,7 @@ func Main(p *api.Package) {}
 				ProjectDir: app,
 				ContainerModules: map[string]ScriptModuleInfo{
 					api.LocalContainerID: makeContainerModule(api.LocalContainerID, "", app, nil, []string{"acme/sdk"}),
-					"acme/sdk":          makeContainerModule("acme/sdk", "sdk", sdk, []string{"cmd"}, nil),
+					"acme/sdk":           makeContainerModule("acme/sdk", "sdk", sdk, []string{"cmd"}, nil),
 				},
 			},
 		}
@@ -473,9 +473,7 @@ import (
 	"hl-mcu-sdk/buildlib/helper"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(helper.ToolPkg(p))
-	})
+	p.AddRequires(helper.ToolPkg(p))
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
@@ -510,7 +508,7 @@ func Main(p *api.Package) {
 
 	reqs := pkg.GetRequires().Get()
 	if len(reqs) != 1 || reqs[0].Name != "acme/hl-mcu-sdk/tools/pack" {
-		t.Fatalf("OnRequire requires = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs)
+		t.Fatalf("package requirements = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs)
 	}
 	if got := pkg.ScriptModuleDir("myapp"); got != appDir {
 		t.Fatalf("ScriptModuleDir(myapp) = %q, want %q", got, appDir)

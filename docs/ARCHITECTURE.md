@@ -7,7 +7,7 @@ vmake build 执行三个阶段：
 ```
 [--manifest: ImportManifestIntoLock 将清单版本锁定写入 vmake.lock v2]
     │
-Phase 1: OnRequire
+Phase 1: AddRequires
     加载模块清单 vmake.json → 从根构建包（roots / "//"）按路径懒加载 build.go → 收集依赖
     │
 Phase 2: 配置准备 (pipeline.CollectStaticConfig + pipeline.ApplyConfigured)
@@ -73,7 +73,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
 ```
 vmake clean
 │
-├── Phase 1-2: 同 build（OnRequire → OnConfig）
+├── Phase 1-2: 同 build（AddRequires → OnConfig）
 │
 ├── Phase 3: OnClean
 │   └── 对声明了 OnClean 的包执行回调（自定义清理逻辑，如 make clean）
@@ -173,7 +173,7 @@ vmake.json (roots/modules/sources)  LoadBuildScript          Resolve
 
 1. 解析根模块清单 `vmake.json`（可选；有根 `build.go` 且无 `vmake.json` 时默认 `roots: ["//"]`），按需通过 `containerAdapter`（`local` / `native` / `registry`）按路径加载构建包 `build.go`，不再递归扫描未引用目录
 2. `buildscript.LoadBuildScript(src)` 用 yaegi 解释器加载包目录内的 `.go` 文件（`MergeGoSources` 源码合并 → `Eval` → 查找 `Main` → 调用 `Main(*api.Package)`)
-3. `resolver.Resolver` 递归解析 `OnRequire` 声明的纯包 ID（无内联版本约束；版本约束集中声明在各模块的 `vmake.json` `modules` / `sources`），生成双层 `Graph`（`Containers` 模块容器表 + `Packages` 构建包图与拓扑排序）
+3. `resolver.Resolver` 递归解析 `AddRequires` 声明的纯包 ID（无内联版本约束；版本约束集中声明在各模块的 `vmake.json` `modules` / `sources`），生成双层 `Graph`（`Containers` 模块容器表 + `Packages` 构建包图与拓扑排序）
 4. `Resolver.ResolveAll` 在 Phase 1 内完成全部容器与构建包解析：原生模块容器（`<repo>/<module>`）在 Phase 1 选定版本并通过 `EnsureSource`（ResolveOnly）物化浅工作树以按路径加载其 `build.go`；registry 包与 `SetGit` 独立上游源码的下载物化延迟到 Phase 3 `prepareAllPackages`（`EnsureSource`）
 
 源码准备后、OnBuild 前自动应用补丁：补丁仅就地应用到 vmake 托管的工作树（统一位于 `.vmake_deps/src/<canonical-key>/src`：原生容器/registry 为 `<repo>/<owner>`、own-Git 成员为 `<repo>/<mod>__<memberDir>`、本地 `SetGit` 为 `local/<memberDir>`），普通本地源码（无 `SetGit`）、`vmake pkg link` 与 `0.0.0-path` 本地路径模块均视为用户自管并拒绝打补丁；同一 commit 已锁定时，补丁集变化先 `checkout --force --detach` + `clean -fdx` 恢复，不重新抓取对象，整套补丁完成后在 `state.json` 记录 `patchesApplied` 以跳过后续重复应用。补丁内容按声明顺序进入远程构建键与工作树身份；本地 `SetGit` 构建包的工作树身份也包含补丁集，但本地 `BuildDir` 不随补丁集变化轮换。
@@ -208,7 +208,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 
 `RunBuild` 包含多个子步骤：
 
-1. **prepareBuild / resolveNeeded** — 用已解析的包级配置（以及本包声明为全局选项的配置值）重新执行 OnRequire（`Resolver.FilterDeps` 替换节点.Deps）→ `UpdateOrder` → 从入口根 BFS 遍历收集 `needed`：优先使用当前配置文件的 `Root`/`Roots`，否则使用 `vmake.json` 的 `roots`（若无 `vmake.json` 且存在根 `build.go`，则默认 `["//"]`）；构建包仅从可达入口懒加载，不再隐式扫描未引用目录
+1. **prepareBuild / resolveNeeded** — 用已解析的包级配置（以及本包声明为全局选项的配置值）求值条件依赖（`Resolver.FilterPackageDeps` 返回单元依赖，不修改发现图）→ `OrderWithDeps` → 从入口根 BFS 遍历收集 `needed`：优先使用当前配置文件的 `Root`/`Roots`，否则使用 `vmake.json` 的 `roots`（若无 `vmake.json` 且存在根 `build.go`，则默认 `["//"]`）；构建包仅从可达入口懒加载，不再隐式扫描未引用目录
 2. **prepareBuild / resolveActiveChip + resolveBuildConfig** — 从 needed 中的芯片包（本地或远程）选择 `ChipProfile`，得到首选工具链和平台默认值；显式 `--toolchain`/`global.toolchain` 仍优先。随后解析构建轴（optimization/debug_info/assertions）和工具链。`OnConfig` 收集的 `SetCompilerIndependent(true)` 只改变包的工具需求，不改变其平台；构建、检查与清理都在首次确定布局前采用该声明，验证定义但不解析编译器可执行文件。普通回调仍使用现有编译器绑定
 3. **prepareConfig / newSourceStage** — 收集包选项，使用 prelude 的 needed/effective flags/hash，并解析各包 SourceDir（BuildDir/InstallDir 随后在 prepareAllPackages 的 `setPackageLayout` 中按构建键生成）
 4. **prepareAllPackages** — 物化外部模块容器与 `SetGit` 独立上游源码工作树（`--locked` 模式下先通过 `verifyLockBeforePrepare` 校验锁文件）
@@ -216,7 +216,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 6. **verifyLocked / writeLockfile** — 补丁验证通过后，校验（`--locked`）或写入 `.vmake/vmake.lock` v2（分别锁定 `containers` 与 `sources` 的版本与 commit）
 7. **restoreKConfigs** — 从 config.json 恢复 KConfig 配置（详见 KConfig 章节）
 8. **executeOnBuild** — 执行所有 `OnBuild` 回调，生成 `map[string]*Target`
-9. **build.BuildTargetGraph** — 构建依赖图，`BuildGraph` 展开包级依赖为 target 级传递闭包，同时强校验双层 DAG（target 级无环 + 合并 `OnRequire`/`AddDeps`/`UseRequires` 的包级无环，拦截跨包反向 target 环）与 Go 风格 `internal/` 目录可见性
+9. **build.BuildTargetGraph** — 构建依赖图，`BuildGraph` 展开包级依赖为 target 级传递闭包，同时强校验双层 DAG（target 级无环 + 合并 `AddRequires`/`AddDeps`/`UseRequires` 的包级无环，拦截跨包反向 target 环）与 Go 风格 `internal/` 目录可见性
 10. **build.BuildEnv / BuildJob** — `BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 的瞬时快照
 11. **BuildJob.Run()** → 按 toolchain + platform 分组 → `newScheduler(...)` → `BuildAll()`:
     - `ForEachDefault(includeTests, fn)` 按拓扑顺序构建每个默认 Target
@@ -228,8 +228,8 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 
 VMake 将 Go 工程的模块化与有向无环图（DAG）规则落地到 C/C++ 构建全链路（`pkg/pipeline/depgraph.go`、`internal/toposort`、`internal/pkgvis`、`pkg/build/header_check.go`）：
 
-1. **双层严格 DAG（禁止环形依赖）**：`OnRequire`、`OnBuild`（`AddDeps` / `UseRequires`）统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
-2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `OnRequire`、`AddDeps` 均报错。
+1. **双层严格 DAG（禁止环形依赖）**：`AddRequires`、`OnBuild`（`AddDeps` / `UseRequires`）统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
+2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `AddRequires`、`AddDeps` 均报错。
 3. **包路径自包含与头文件边界（`AddPublicIncludes` + 直接依赖校验）**：禁止跨包 `../` 访问其他包源码/预编译产物/私有目录；编译产生或增量复用的 `.d` 依赖文件（以及未编译冷树上的直接 `#include` 扫描）要求跨包头文件必须来自已声明依赖的 `AddPublicIncludes` 或 `InstallDir/include`，且源文件直接 `#include` 的头文件所属包必须是本 Target 的直接依赖（不蹭传递依赖）。
 
 CLI 子命令（不触发编译、不改写 `.gitignore`）：
@@ -276,7 +276,7 @@ BuildJob
 ## 第三方包流程
 
 ```
-OnRequire          Resolver            SourceManager       Scheduler
+AddRequires          Resolver            SourceManager       Scheduler
 声明依赖           解析依赖树           物化工作树          构建安装
     │                 │                    │                  │
     ▼                 ▼                    ▼                  ▼
@@ -287,7 +287,7 @@ AddRequires      Graph                git ls-remote        TargetVoid.BuildFunc(
                                       .vmake_deps/src/<canonical-key>/src
 ```
 
-1. `OnRequire` 回调调用 `AddRequires("official/zlib")`（纯包 ID；版本约束声明在模块清单 `vmake.json` 的 `sources` / `modules` 中）
+1. 在 `Main` 中调用 `AddRequires("official/zlib")`（纯包 ID；版本约束声明在模块清单 `vmake.json` 的 `sources` / `modules` 中）
 2. `Resolver` 通过容器适配器（`registryContainerAdapter` / `nativeContainerAdapter`）解析依赖容器与构建包；未复用已锁定工作树时，原生模块容器的 tag 列表来自一次 `git ls-remote`（不下载对象）
 3. `SourceManager.EnsureSource` 优先从共享内容寻址缓存 `<cacheDir>/git/<urlhash>.git` 取出所选 commit 的对象（锚定 `refs/vmake/<commit>`）；已锁定 commit 命中缓存且 checkout 成功时不访问上游。ref 解析（`ls-remote`）、HEAD 物化、缓存未命中，以及服务端拒绝按 SHA 抓取时的回退仍会访问上游。对象就绪后从缓存 `git fetch --depth 1 file://...` 物化出工作树（统一位于 `.vmake_deps/src/<canonical-key>/src`，同级 `state.json` 记录身份）；commit 变化时整树重建，同一 commit 的补丁变化就地恢复，产物写在该容器的 `out/<memberDir>/<keyDir>/{build,install}`
 4. 构建、测试、查询、清理、更新等解析工程的命令持有独占工程锁（`.vmake/_locks/project.lock`），同工程构建串行；每棵树用独立的 `tree_<hash>.lock` 串行物化，每个缓存 bare 仓库用 `cache_<urlhash 前16位>.lock` 串行写入与 checkout
@@ -302,7 +302,7 @@ AddRequires      Graph                git ls-remote        TargetVoid.BuildFunc(
 Native 仓库是 VMake 原生的模块容器生态系统，用于跨项目共享构建包集合。每个模块容器（`<repo>/<module>`）是一个独立的 Git 仓库，根目录下可包含可选的 `vmake.json` 与任意路径下的 `build.go`（根 `build.go` 可选，不再要求所有容器必有根构建包）。
 
 ```
-OnRequire            nativeContainerAdapter           Phase 1               Scheduler
+AddRequires            nativeContainerAdapter           Phase 1               Scheduler
 声明纯包 ID          解析原生模块容器                  按路径加载 build.go   构建
     │                      │                                  │                  │
     ▼                      ▼                                  ▼                  ▼
@@ -500,7 +500,7 @@ Target.AddDeps("official/zlib")        Target.AddDeps("official/curl:*")
 
 | 阶段 | API | 职责 |
 |------|-----|------|
-| Phase 1 (OnRequire) | `RequireContext.AddRequires()` | 声明包级别需求，触发依赖解析（native 包在 Phase 1 物化浅工作树；registry 包源码在 Phase 3 下载），构建 `resolver.Graph` |
+| Phase 1 (AddRequires) | `Package.AddRequires()` | 声明包级别需求，触发依赖解析（native 包在 Phase 1 物化浅工作树；registry 包源码在 Phase 3 下载），构建 `resolver.Graph` |
 | Phase 3 (OnBuild) | `Target.AddDeps()` | 将包引用关联到具体 target，`BuildGraph` 展开为 target 级依赖 |
 
 `resolver.Graph` 仍负责包级别的源码获取和版本管理，`BuildGraph` 负责统一的构建排序和依赖注入。

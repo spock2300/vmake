@@ -4,6 +4,19 @@ import "reflect"
 
 func YaegiSymbols() map[string]reflect.Value {
 	return map[string]reflect.Value{
+		"Condition":              reflect.ValueOf((*Condition)(nil)),
+		"RequireCase":            reflect.ValueOf((*RequireCase)(nil)),
+		"Enabled":                reflect.ValueOf(Enabled),
+		"Eq":                     reflect.ValueOf(Eq),
+		"Ne":                     reflect.ValueOf(Ne),
+		"In":                     reflect.ValueOf(In),
+		"NotIn":                  reflect.ValueOf(NotIn),
+		"All":                    reflect.ValueOf(All),
+		"Any":                    reflect.ValueOf(Any),
+		"Not":                    reflect.ValueOf(Not),
+		"Case":                   reflect.ValueOf(Case),
+		"Cases":                  reflect.ValueOf(Cases),
+		"Default":                reflect.ValueOf(Default),
 		"Package":                reflect.ValueOf((*Package)(nil)),
 		"Platform":               reflect.ValueOf((*Platform)(nil)),
 		"ChipProfile":            reflect.ValueOf((*ChipProfile)(nil)),
@@ -37,7 +50,6 @@ func YaegiSymbols() map[string]reflect.Value {
 		"NewKConfigTree":         reflect.ValueOf(NewKConfigTree),
 		"Version":                reflect.ValueOf((*Version)(nil)),
 		"Constraint":             reflect.ValueOf((*Constraint)(nil)),
-		"RequireContext":         reflect.ValueOf((*RequireContext)(nil)),
 		"Requires":               reflect.ValueOf((*Requires)(nil)),
 		"RequireInfo":            reflect.ValueOf((*RequireInfo)(nil)),
 		"DepRef":                 reflect.ValueOf((*DepRef)(nil)),
@@ -60,7 +72,6 @@ func YaegiSymbols() map[string]reflect.Value {
 		"InstallFunc":       reflect.ValueOf((*InstallFunc)(nil)),
 		"CleanFunc":         reflect.ValueOf((*CleanFunc)(nil)),
 		"PackageFunc":       reflect.ValueOf((*PackageFunc)(nil)),
-		"RequireFunc":       reflect.ValueOf((*RequireFunc)(nil)),
 		"CopyFilter":        reflect.ValueOf((*CopyFilter)(nil)),
 		"InstallFilterFunc": reflect.ValueOf((*InstallFilterFunc)(nil)),
 
@@ -74,7 +85,6 @@ func YaegiSymbols() map[string]reflect.Value {
 		"NewConfigAccessor":           reflect.ValueOf(NewConfigAccessor),
 		"NewTargetRegistry":           reflect.ValueOf(NewTargetRegistry),
 		"NewInstalledPackage":         reflect.ValueOf(NewInstalledPackage),
-		"NewRequireContextForConfig":  reflect.ValueOf(NewRequireContextForConfig),
 		"ParseVersion":                reflect.ValueOf(ParseVersion),
 		"ParseConstraint":             reflect.ValueOf(ParseConstraint),
 		"MatchVersion":                reflect.ValueOf(MatchVersion),

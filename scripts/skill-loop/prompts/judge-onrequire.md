@@ -3,9 +3,9 @@ You are a strict rubric judge. Use only the installed `vmake` skill (id: `vmake`
 The candidate answer is between `<<<ANSWER>>>` and `<<<END>>>`.
 
 PASS only if the answer states all of these vmake facts:
-- `OnRequire` runs in two phases: discovery before config values exist, then `FilterDeps` after `OnConfig`.
-- Direct `ctx.Bool`/`ctx.String`/`ctx.Int` reads are fatal in the discovery pass.
-- Use a discovery-safe helper such as `ctx.When`, `ctx.WhenNot`, `ctx.WhenAny`, `ctx.If`, or `ctx.Select`, and add the dependency with `ctx.AddRequires`.
+- `Main` declares conditional dependencies before option values are available.
+- Discovery includes all branches. Filtering selects those matching resolved option values after `OnConfig`.
+- Use `p.AddRequiresIf` with `api.Enabled` or an equivalent condition.
 - The example gates the dependency on `enable_tls` being true (or equivalent).
 
 FAIL if the answer recommends a direct option read in discovery, or gives no conditional-dependency helper.

@@ -69,14 +69,8 @@ func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 			return "CONFIG_SEED=y\n"
 		})
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("variant", "a") {
-			ctx.AddRequires("//feat_a")
-		}
-		if ctx.When("variant", "b") {
-			ctx.AddRequires("//feat_b")
-		}
-	})
+	app.Pkg.AddRequiresIf(api.Eq("variant", "a"), "//feat_a")
+	app.Pkg.AddRequiresIf(api.Eq("variant", "b"), "//feat_b")
 
 	g := r.Graph()
 	g.Packages["//app"] = app
@@ -194,14 +188,8 @@ func TestFilteredActiveNeededPreservesChipPlatformInMultiChipWorkspace(t *testin
 	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("board").SetType(api.OptionChoice).SetValues("a", "b").SetDefault("a")
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("board", "a") {
-			ctx.AddRequires("//chip_a")
-		}
-		if ctx.When("board", "b") {
-			ctx.AddRequires("//chip_b")
-		}
-	})
+	app.Pkg.AddRequiresIf(api.Eq("board", "a"), "//chip_a")
+	app.Pkg.AddRequiresIf(api.Eq("board", "b"), "//chip_b")
 
 	g := r.Graph()
 	g.Packages["//app"] = app

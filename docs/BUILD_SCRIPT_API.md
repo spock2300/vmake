@@ -14,7 +14,7 @@ package main
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ... })  // 声明依赖
+    p.AddRequires("//lib")
     p.OnConfig(func(ctx *api.ConfigContext) { ... })     // 定义配置选项
     p.OnBuild(func(ctx *api.BuildContext) { ... })       // 定义构建目标
     p.OnInstall(func(ctx *api.InstallContext) { ... })   // 定义安装规则
@@ -64,7 +64,8 @@ type Package struct {
 ### 生命周期方法（注册回调）
 
 ```go
-func (p *Package) OnRequire(fn RequireFunc) *Package            // 声明第三方依赖
+func (p *Package) AddRequiresIf(condition Condition, deps ...any) *Package
+func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package
 func (p *Package) OnConfig(fn ConfigFunc) *Package              // 定义配置选项
 func (p *Package) OnConfigureDeps(fn ConfigureDepsFunc) *Package // 沿 DAG 向下层依赖包设置默认选项（ctx.HasOption(depPkg, opt) / ctx.IsExplicit(depPkg, opt) / ctx.SetDefault(depPkg, opt, val)）
 func (p *Package) OnBuild(fn BuildFunc) *Package                // 定义构建目标
@@ -86,7 +87,7 @@ func (p *Package) SetSubmodules(v bool) *Package
 func (p *Package) SetRepo(repo string) *Package          // 仓库名
 func (p *Package) SetName(name string) *Package          // 包名
 func (p *Package) SetScriptDir(dir string) *Package      // 构建脚本目录
-func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 OnRequire 与声明阶段）
+func (p *Package) ScriptModuleDir(modulePath string) string     // 返回已挂载脚本模块根的绝对路径（全阶段可用，含 AddRequires 与声明阶段）
 func (p *Package) ScriptModulePackage(modulePath, relPkg string) string // 返回已挂载脚本模块容器内构建包的规范 ID（本地 "//<rel>" 或外部 "<container>/<rel>"）
 ```
 
@@ -105,7 +106,7 @@ Patch 路径相对 `RecipeDir()`（`build.go` 所在目录）。`AddPatches` / `
 ### 包依赖
 
 ```go
-func (p *Package) AddRequires(deps ...any) *Package // 直接在 Main(p) 中声明固定包依赖（支持 string、[]string，无需单独写 OnRequire）
+func (p *Package) AddRequires(deps ...any) *Package // 直接在 Main(p) 中声明固定包依赖（支持 string、[]string）
 ```
 
 依赖的运行期查询在 `ctx *BuildContext` 上：`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir`（见 [BuildContext](#buildcontext)）。没有 `Package.Deps()` 映射。
@@ -283,11 +284,11 @@ func (p *Package) SelectVersionMulti(constraints []string) (string, error)  // �
 
 ## ConfigAccessor（条件表达式与值读取）
 
-`ConfigAccessor` 被嵌入到 `ConfigContext`、`BuildContext`、`InstallContext`、`CleanContext`、`RequireContext`、`DepConfigContext` 中，提供选项值读取和条件表达式。`*Package` 不再嵌入它（ADR-0007）。
+`ConfigAccessor` 被嵌入到 `ConfigContext`、`BuildContext`、`InstallContext`、`CleanContext`、`DepConfigContext` 中，提供选项值读取和条件表达式。`*Package` 不再嵌入它（ADR-0007）。
 
-脚本上下文（Config/Build/Install/Clean/Require）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。`OnRequire` 的首次发现阶段选项值尚不可用，直接读取（`Bool()` 等）同样 fatal——请使用发现感知的 `ctx.When` / `ctx.WhenNot` / `ctx.WhenAny` / `ctx.If` / `ctx.Select`；`FilterDeps` 阶段的第二次 `OnRequire` 可以读取本包声明的选项、`entries.<pkg>.options` 中的包级值，以及本包声明为全局选项的 `global.options` 配置值。
+脚本上下文（Config/Build/Install/Clean）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。
 
-`OnBuild` 中的值访问器还接受 `<pkg>/<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。包名取最后一个 `/` 之前的部分（支持 `official/zlib` 这类远程 ID），option 取之后的部分；值取 owner 包的解析结果（entry override → 默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。跨包读取只在 `OnBuild`（以及捕获 `BuildContext` 的 `SetBuildFunc` 闭包）中可用，`OnConfig`/`OnRequire`/`OnInstall`/`OnClean` 会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 会被拒绝；跨包读取是只读的。
+`OnBuild` 中的值访问器还接受 `<pkg>/<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。包名取最后一个 `/` 之前的部分（支持 `official/zlib` 这类远程 ID），option 取之后的部分；值取 owner 包的解析结果（entry override → 默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。跨包读取只在 `OnBuild`（以及捕获 `BuildContext` 的 `SetBuildFunc` 闭包）中可用，`OnConfig`/`AddRequires`/`OnInstall`/`OnClean` 会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 会被拒绝；跨包读取是只读的。
 
 ```go
 // 值读取（优先配置值，其次默认值）
@@ -310,7 +311,7 @@ func (a *ConfigAccessor) SetCfgVals(vals map[string]any) *ConfigAccessor
 func (a *ConfigAccessor) MergeGlobals(globalOptions map[string]*Option, globalVals map[string]any)
 ```
 
-只有 `OnConfig` 中通过 `ctx.Option`/`ctx.GlobalOption` 声明的选项会经过正常的选项收集、校验和值解析。`BuildContext`/`InstallContext`/`CleanContext` 上的 `Option()` 因声明已锁定而 fatal；`RequireContext` 和 `Package` 上的 `Option()` 不会立即报错，但不会经过 OnConfig 的收集与校验，不应作为声明配置项的方式。
+只有 `OnConfig` 中通过 `ctx.Option`/`ctx.GlobalOption` 声明的选项会经过正常的选项收集、校验和值解析。`BuildContext`/`InstallContext`/`CleanContext` 上的 `Option()` 因声明已锁定而 fatal；`Package` 上的 `Option()` 不会立即报错，但不会经过 OnConfig 的收集与校验，不应作为声明配置项的方式。
 
 ## ConfigContext
 
@@ -734,26 +735,22 @@ cmd := exec.Command("git", "status")
 
 限制：
 - `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
-- 未包装的长尾 API 仍按进程 cwd 解析：`OnBuild`/`OnInstall`/`OnClean` 期间是 `SourceDir()`，`OnConfig` 是加载的 build.go 目录，`OnRequire`/`OnPackage`（加载阶段）以及 `SetBuildFunc` 等边界外代码则是 vmake 进程 cwd。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`；请用绝对路径或 `filepath.Join(ctx.SourceDir(), ...)` 显式锚定
+- 未包装的长尾 API 仍按进程 cwd 解析：`OnBuild`/`OnInstall`/`OnClean` 期间是 `SourceDir()`，`OnConfig` 是加载的 build.go 目录，`OnPackage`（加载阶段）以及 `SetBuildFunc` 等边界外代码则是 vmake 进程 cwd。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`；请用绝对路径或 `filepath.Join(ctx.SourceDir(), ...)` 显式锚定
 - 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）
 
-## RequireContext（依赖声明）
-
-RequireContext 嵌入了 `ConfigAccessor`，因此 `Bool()`、`String()`、`If()`、`When()` 等方法均可使用（`OnRequire` 发现阶段的直接读取限制见上文）。
+## 条件依赖
 
 ```go
-// 项目依赖声明
-func (ctx *RequireContext) AddRequires(deps ...any) *RequireContext   // "official/zlib >=1.2", ctx.If(...), ctx.Select(...)
-func (ctx *RequireContext) GetRequires() []RequireInfo
-func (ctx *RequireContext) ResetRequires()
-func (ctx *RequireContext) RunFuncs()
+p.AddRequiresIf(api.All(api.Enabled("wifi"), api.Not(api.Enabled("offline"))), "//net")
+p.AddRequiresBy("board", api.Case("evb", "//board/evb"), api.Case("virtual"), api.Default("//board/common"))
 ```
+
+在 `Main` 中声明，在 `OnConfig` 中定义本包选项或全局选项。谓词为 `api.Eq`、`api.Ne`、`api.In`、`api.NotIn`；`api.Enabled` 等价于与 `true` 比较。用 `api.All`、`api.Any`、`api.Not` 组合。禁止跨包选项、无效枚举值和空组合。`api.Cases(mapping)...` 按键排序展开。显式空分支不回退到默认分支。所有分支都参与发现和校验；过滤后按实际命中顺序对规范包 ID 去重。包依赖不替代目标依赖。
 
 ## 关键类型
 
 ```go
 // 回调类型别名
-type RequireFunc func(ctx *RequireContext)
 type ConfigFunc func(ctx *ConfigContext)
 type BuildFunc func(ctx *BuildContext)
 type InstallFunc func(ctx *InstallContext)
@@ -1010,12 +1007,12 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 ```
 
 - 收集所有已解析包（本地、native 与 registry）的芯片画像；同一芯片 `Name` 的重复声明必须完全一致，否则在配置阶段报错，即使其中一个包未进入最终 needed 集合。
-- 构建、`vmake config` 配置工作台（含多单元各构建单元的实时预览）与 `vmake doctor` 统一在 `FilterDeps` 过滤后的生效包集合（`needed`）中唯一确定生效芯片画像，无论项目是通过全局 `chip` 选项还是通过 `board` 等包级选项的 `OnRequire`（`ctx.When`/`ctx.Select`）选板/选芯；不同 `Name` 的未生效芯片包不参与冲突，不含芯片包的构建单元（如纯固件打包单元）保持回退 `host`。
+- 构建、`vmake config` 配置工作台（含多单元各构建单元的实时预览）与 `vmake doctor` 统一在 `FilterDeps` 过滤后的生效包集合（`needed`）中唯一确定生效芯片画像，无论项目是通过全局 `chip` 选项还是通过 `board` 等包级选项的 `AddRequiresBy`选板/选芯；不同 `Name` 的未生效芯片包不参与冲突，不含芯片包的构建单元（如纯固件打包单元）保持回退 `host`。
 - 若项目需要显式芯片选择器，可在 root 包声明全局 `chip` choice（例如 `ctx.GlobalOption(api.ChipOptionName).SetDefault("py32f539").SetValues("py32f539")`）；vmake 会把已发现芯片画像的 `Name` 追加到已声明 choice 的 `Values()`，但不会自动创建 `chip` 选项，也不再强制依赖全局 `chip` 才能在 TUI 中联动。
 - 多个生效芯片包声明不同芯片画像时视为非法冲突：构建直接报错，TUI 在未显式配置 `toolchain` 时展示 `<冲突>` / `<conflict>` 与底部诊断告警（不回退 `host`），`vmake doctor` 输出错误诊断（不对该单元回退检查 `host`）。显式 `--toolchain`/`global.toolchain` 存在时绕过冲突校验；若仍能从生效包唯一确定芯片画像，则保留其平台默认值。
 - 当前生效芯片画像的 `PreferredToolchain` 位于活动配置之后、`host` 之前；其 `TargetOS`/`TargetTriple` 位于项目全局值与工具链默认值之间。选择显式不同的工具链时，工具链的 target 优先；同一 target triple 的替代工具链仍使用芯片画像的平台默认值。
 - TUI 在编辑 `chip` 或 `board` 等影响依赖图的选项时，会按最新生效包集合实时刷新全局 `toolchain`/`target_os`/`target_triple` 预览并标注派生来源（`[← chip:<name>]` / `[← tc:<name>]`）；保存时推导出的值保持非显式、不会写入配置，显式配置的值始终保留。
-- `FilterDeps` 阶段能读取本包声明为全局选项的配置值（包括 `chip`）及本包选项值，因此 root 的 `OnRequire` 可以用 `ctx.When` / `ctx.Select` 按 `chip` 或 `board` 选择板级/芯片依赖。
+- `AddRequiresBy` 可根据所声明的 `chip` 或 `board` 选项选择板级和芯片依赖。
 
 构建模式是三个互相独立的内置全局选项，没有单独的 `mode` 选项，也没有 `--mode` 标志：
 
@@ -1611,9 +1608,7 @@ func Main(p *api.Package) {
 
 ```go
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) {
-        ctx.AddRequires("official/zlib >=1.2")
-    })
+    p.AddRequires("official/zlib")
 
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("zlib_test").
@@ -1710,9 +1705,7 @@ vmake repo add --native myorg "https://git.example.com/{name}.git"
 在消费方项目中声明依赖：
 
 ```go
-p.OnRequire(func(ctx *api.RequireContext) {
-    ctx.AddRequires("myorg/mylib >=1.0")
-})
+p.AddRequires("myorg/mylib")
 
 p.OnBuild(func(ctx *api.BuildContext) {
     ctx.Target("app").

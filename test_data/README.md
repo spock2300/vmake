@@ -185,7 +185,7 @@ test_data/
 使用第三方包依赖（zlib）。
 
 **验证要点：**
-- OnRequire + AddRequires 声明依赖
+- 在 Main 中用 AddRequires 声明依赖
 - AddDeps 链接第三方包
 - 版本约束
 
@@ -193,7 +193,7 @@ test_data/
 远程包依赖示例，使用 curl 库（依赖 mbedtls SSL 后端）。
 
 **验证要点：**
-- 远程包依赖声明 (OnRequire + AddRequires)
+- 远程包依赖声明 (AddRequires)
 - 版本约束 (>=8.5)
 - 传递依赖解析 (curl -> mbedtls)
 - CMake 包构建

@@ -94,9 +94,7 @@ func Main(p *api.Package) {
 		ctx.GlobalOption("sku_name").SetType(api.OptionString).SetDefault("sku_a")
 		ctx.AddGlobalDefines("TARGET_ONLY_MACRO=1")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//tool")
-	})
+	p.AddRequires("//tool")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
@@ -617,9 +615,7 @@ int main(void) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("local/sdk/tools/cgen", "local/sdk/tools/voidtool")
-	})
+	p.AddRequires("local/sdk/tools/cgen", "local/sdk/tools/voidtool")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
@@ -707,9 +703,7 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.SetHostPackage(true)
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//targetlib")
-	})
+	p.AddRequires("//targetlib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("tool").SetKind(api.TargetBinary).SetDefault(true).AddFiles("tool.c").AddDeps("//targetlib:lib")
 	})

@@ -10,7 +10,7 @@ VMake 是一个 agent-first 的 C/C++ 构建系统，用 Go 语言开发。构�
 - **灵活的选项系统**：支持布尔、字符串、整数和枚举类型的配置选项
 - **条件构建支持**：通过 `If`、`When` 等方法实现条件编译
 - **多模块支持**：原生支持多模块项目的构建管理
-- **第三方包管理**：支持 Registry（包装 CMake/Autotools）和 Native（vmake 原生包）两种仓库类型，通过 OnRequire 声明依赖，自动下载、版本匹配和构建。CMake 工程优先使用 `CMakeConfigure`／`CMakeBuild`／`CMakeInstall`，由 API 管理工具链、目录、全局标志和并行规则。
+- **第三方包管理**：支持 Registry（包装 CMake/Autotools）和 Native（vmake 原生包）两种仓库类型，通过 AddRequires 声明依赖，自动下载、版本匹配和构建。CMake 工程优先使用 `CMakeConfigure`／`CMakeBuild`／`CMakeInstall`，由 API 管理工具链、目录、全局标志和并行规则。
 - **扩展插件系统**：CLI 命令扩展和交叉编译工具链管理
 - **增量构建**：以动作成功记录校验有序命令、工具、环境及输入输出内容，对象文件按 target 和源文件隔离。target 串行执行，`-j` 限制 target 内部编译及 Make/CMake helper 并行度；外部构建回调每会话执行一次，由外部构建系统负责增量判断
 - **TUI 配置界面**：提供交互式终端用户界面，方便配置项目选项
@@ -213,9 +213,7 @@ vmake repo add --native myorg https://git.example.com/{name}.git   # Native
 2. 在 `build.go` 中声明依赖：
 
 ```go
-p.OnRequire(func(ctx *api.RequireContext) {
-    ctx.AddRequires("official/zlib >=1.2")
-})
+p.AddRequires("official/zlib")
 ```
 
 3. 在 Target 中使用：

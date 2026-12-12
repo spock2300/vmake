@@ -56,7 +56,7 @@ Native 是 VMake 的原生包类型，专为**跨项目代码分享**而设计�
 vmake repo add --native my-libs "https://gitee.com/my-org/{name}.git"
 
 # 在 build.go 中直接引用，VMake 自动 clone、解析版本、编译
-ctx.AddRequires("my-libs/utils >=1.2.0")
+p.AddRequires("my-libs/utils")
 ```
 
 #### 双引擎协同：完整的代码分享链路
@@ -68,7 +68,7 @@ Registry 和 Native 不是孤立的，它们共同构成了一个完整的代码
 | 使用 zlib/curl 等开源库 | Registry | 编写 wrapper，零侵入原始代码 |
 | 团队内部工具库跨项目复用 | Native | 独立 Git 仓库，tag 即版本 |
 | 开源自己的库给社区 | Native | 任何人 `vmake repo add` 即可使用 |
-| 混合使用第三方库和自有库 | 两者并存 | 统一的 `ctx.AddRequires()` API |
+| 混合使用第三方库和自有库 | 两者并存 | 统一的 `p.AddRequires()` API |
 
 这种设计的精妙之处在于：**Registry 解决了"如何优雅地消费生态"的问题，Native 解决了"如何高效地分享代码"的问题。** 两者通过同一个依赖解析引擎工作，开发者不需要在两套工具之间切换。
 
@@ -78,9 +78,7 @@ Registry 和 Native 不是孤立的，它们共同构成了一个完整的代码
 
 ```go
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) {
-        // 声明依赖
-    })
+    p.AddRequires("//lib")
     p.OnConfig(func(ctx *api.ConfigContext) {
         // 配置选项
     })
@@ -136,11 +134,11 @@ ctx.Target("app").
 VMake 的运行时执行流程分为清晰的三个阶段：
 
 ```
-Phase 1: OnRequire  →  扫描 build.go → 解释构建脚本 → 解析依赖（远程包在此阶段一并解析）
+Phase 1: AddRequires  →  扫描 build.go → 解释构建脚本 → 解析依赖（远程包在此阶段一并解析）
     ↓
 Phase 2a: OnConfig  →  执行配置回调 → 收集 Options → 运行 OnApply 回调 → 合并全局配置
     ↓
-Phase 2b: FilterDeps  →  用已解析的包级配置重跑 OnRequire → 更新拓扑排序 → BFS 收集 needed 包
+Phase 2b: FilterDeps  →  用已解析的包级配置求值条件依赖 → 更新拓扑排序 → BFS 收集 needed 包
     ↓
 Phase 3: OnBuild  →  执行构建回调 → 生成 Targets → 拓扑排序编译/链接
     ↓
@@ -225,7 +223,7 @@ Registry 和 Native 的双源设计对 AI 有着独特的价值：
 
 - **模式清晰**：Registry 用于包装第三方，Native 用于分享自有代码——AI 能根据上下文自动选择正确的包类型
 - **版本可推理**：Native 包的版本来自 Git Tag，AI 可以通过 `git tag` 命令直接获取可用版本列表，无需查阅外部文档
-- **依赖图可理解**：`ctx.AddRequires()` 的声明式语法让 AI 能完整理解项目的依赖拓扑，从而给出准确的依赖升级建议和冲突解决方案
+- **依赖图可理解**：`p.AddRequires()` 的声明式语法让 AI 能完整理解项目的依赖拓扑，从而给出准确的依赖升级建议和冲突解决方案
 
 ### 6. 插件扩展 = AI 可参与的工作流定制
 
@@ -241,7 +239,7 @@ VMake 的插件系统允许扩展 CLI 命令、全局编译选项和编译器分
 
 传统的 AI 辅助开发停留在"帮我写一段代码"的层面。VMake 的设计让 AI 能够：
 
-- **理解整个项目的依赖拓扑**——通过 OnRequire 阶段的声明式依赖
+- **理解整个项目的依赖拓扑**——通过 AddRequires 阶段的声明式依赖
 - **自主配置编译选项**——通过结构化的 Option 系统
 - **生成完整的构建脚本**——通过流式 API 和 Go 标准库
 - **处理交叉编译和嵌入式场景**——通过 Toolchain 抽象层

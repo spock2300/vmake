@@ -9,7 +9,7 @@ import (
 
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//policy") })
+	p.AddRequires("//policy")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("bundle.img")
 		if !filepath.IsAbs(out) {

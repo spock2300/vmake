@@ -128,7 +128,7 @@ func TestCollectNeededExcludesUnreachable(t *testing.T) {
 
 func TestCollectNeededLibraryOnlyStillPulledInViaBFS(t *testing.T) {
 	consumer := localNode("//app", "//lib")
-	consumer.Pkg.OnRequire(func(ctx *api.RequireContext) {})
+
 	libraryOnly := localNode("//lib")
 	graph := &resolver.Graph{
 		Packages: map[string]*resolver.PackageNode{

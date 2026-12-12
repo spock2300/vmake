@@ -249,9 +249,7 @@ import (
 	"hl-mcu-sdk/buildlib/fw"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(fw.ToolPkg(p))
-	})
+	p.AddRequires(fw.ToolPkg(p))
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("schema_tag").SetType(api.OptionString).SetDefault(fw.SchemaContent(p))
 	})
@@ -337,9 +335,7 @@ import (
 	"hl-mcu-sdk/buildlib/fw"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(fw.ToolPkg(p))
-	})
+	p.AddRequires(fw.ToolPkg(p))
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("schema_tag").SetType(api.OptionString).SetDefault(fw.SchemaContent(p))
 	})
@@ -429,9 +425,7 @@ func Main(p *api.Package) {
 			"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		_ = p.ScriptModuleDir("not-mounted")
-	})
+	_ = p.ScriptModuleDir("not-mounted")
 }
 `,
 		})
@@ -449,9 +443,7 @@ func Main(p *api.Package) {
 			"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		_ = p.ScriptModulePackage("badrel", "../escape")
-	})
+	_ = p.ScriptModulePackage("badrel", "../escape")
 }
 `,
 		})

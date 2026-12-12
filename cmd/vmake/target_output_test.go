@@ -82,9 +82,7 @@ import (
 )
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//dep")
-	})
+	p.AddRequires("//dep")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").

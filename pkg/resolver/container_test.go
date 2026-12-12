@@ -30,9 +30,7 @@ func requirePackageMain(deps ...string) string {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(%s)
-	})
+	p.AddRequires(%s)
 }
 `, strings.Join(quoted, ", "))
 }
@@ -115,8 +113,8 @@ func TestResolveNativeContainerWithoutRootBuildGoLazily(t *testing.T) {
 
 func TestDevRootsUsedLocallyAndIgnoredExternally(t *testing.T) {
 	sdkFiles := map[string]string{
-		"vmake.json":           `{"dev_roots": ["//tests/runner"]}`,
-		"lib/build.go":         emptyPackageMain,
+		"vmake.json":            `{"dev_roots": ["//tests/runner"]}`,
+		"lib/build.go":          emptyPackageMain,
 		"tests/runner/build.go": requirePackageMain("//lib"),
 	}
 	localSDK := canonicalTempDir(t)
@@ -152,8 +150,8 @@ func TestContainerExportsWhitelistAndSingleIdentity(t *testing.T) {
 				"graphics": "//sdk/graphics"
 			}
 		}`,
-		"sdk/graphics/build.go": requirePackageMain("//system/freertos/lvgl", "//system/core"),
-		"system/core/build.go":  emptyPackageMain,
+		"sdk/graphics/build.go":         requirePackageMain("//system/freertos/lvgl", "//system/core"),
+		"system/core/build.go":          emptyPackageMain,
 		"system/freertos/lvgl/build.go": emptyPackageMain,
 	})
 
@@ -228,9 +226,9 @@ func TestLocalPathAndSelfContainedManifestRepos(t *testing.T) {
 				"vendor/sdk": {"path": "./third_party/sdk"}
 			}
 		}`,
-		"app/build.go":                            requirePackageMain("vendor/sdk/core"),
-		"third_party/sdk/vmake.json":              `{"exports": {"core": "//internal/core"}}`,
-		"third_party/sdk/internal/core/build.go":  emptyPackageMain,
+		"app/build.go":                           requirePackageMain("vendor/sdk/core"),
+		"third_party/sdk/vmake.json":             `{"exports": {"core": "//internal/core"}}`,
+		"third_party/sdk/internal/core/build.go": emptyPackageMain,
 	})
 	rPath := newTrustedTestResolver(repo.NewRepoManager(canonicalTempDir(t)), canonicalTempDir(t))
 	defer rPath.Close()
@@ -248,8 +246,8 @@ func TestLocalPathAndSelfContainedManifestRepos(t *testing.T) {
 
 	linkedSDK := canonicalTempDir(t)
 	writeProjectFiles(t, linkedSDK, map[string]string{
-		"vmake.json":               `{"exports": {"core": "//linked_core"}}`,
-		"linked_core/build.go":     emptyPackageMain,
+		"vmake.json":           `{"exports": {"core": "//linked_core"}}`,
+		"linked_core/build.go": emptyPackageMain,
 	})
 	gitCmd(t, linkedSDK, "init", "-q", "-b", "master")
 	gitCmd(t, linkedSDK, "config", "user.email", "test@example.com")
@@ -275,11 +273,11 @@ func TestLocalPathAndSelfContainedManifestRepos(t *testing.T) {
 				"vendor/sdk": {"path": "./sdk_a"}
 			}
 		}`,
-		"app/build.go":        requirePackageMain("vendor/sdk/lib", "vendor/sub/user"),
-		"sdk_a/lib/build.go":  emptyPackageMain,
-		"sdk_b/lib/build.go":  emptyPackageMain,
-		"sub/vmake.json":      `{"modules": {"vendor/sdk": {"path": "../sdk_b"}}}`,
-		"sub/user/build.go":   requirePackageMain("vendor/sdk/lib"),
+		"app/build.go":       requirePackageMain("vendor/sdk/lib", "vendor/sub/user"),
+		"sdk_a/lib/build.go": emptyPackageMain,
+		"sdk_b/lib/build.go": emptyPackageMain,
+		"sub/vmake.json":     `{"modules": {"vendor/sdk": {"path": "../sdk_b"}}}`,
+		"sub/user/build.go":  requirePackageMain("vendor/sdk/lib"),
 	})
 	rConf := newTrustedTestResolver(repo.NewRepoManager(canonicalTempDir(t)), canonicalTempDir(t))
 	defer rConf.Close()

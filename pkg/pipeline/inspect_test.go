@@ -255,11 +255,7 @@ func TestInspectFilterDepsMatchesConditionalBuildGraph(t *testing.T) {
 	s := sessionFixture(t)
 	app := s.ctx.DepGraph.Packages["//app"]
 	s.ctx.DepGraph.Roots = []string{"//app"}
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.Bool("use_dep") {
-			ctx.AddRequires("//dep")
-		}
-	})
+	app.Pkg.AddRequiresIf(api.Enabled("use_dep"), "//dep")
 	options := api.NewConfigContext("//app")
 	options.Option("use_dep").SetType(api.OptionBool).SetDefault(false)
 	if s.ctx.allOptions == nil {
@@ -357,7 +353,7 @@ func TestInspectFilterDepsSkipsUnneededToolchain(t *testing.T) {
 	}
 }
 
-func TestInspectFreezeDepsPreventsRepeatedOnRequire(t *testing.T) {
+func TestInspectFreezeDepsPreservesFirstClosure(t *testing.T) {
 	host, err := toolchain.GetManager().GetToolchain("host")
 	if err != nil {
 		t.Fatal(err)
@@ -368,15 +364,21 @@ func TestInspectFreezeDepsPreventsRepeatedOnRequire(t *testing.T) {
 	s := sessionFixture(t)
 	app := s.ctx.DepGraph.Packages["//app"]
 	s.ctx.DepGraph.Roots = []string{"//app"}
-	calls := 0
-	app.Pkg.OnRequire(func(*api.RequireContext) { calls++ })
-	for i := 0; i < 2; i++ {
-		if _, err := InspectWithOptions(s.ctx, InspectOptions{FilterDeps: true, FreezeDeps: true}); err != nil {
+	app.Deps = []string{"//dep"}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("use_dep").SetDefault(false) })
+	app.Pkg.AddRequiresIf(api.Enabled("use_dep"), "//dep")
+	if err := CollectStaticConfig(s.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		config.SetEntry(s.ctx.Config, "//app", &config.EntryConfig{Options: map[string]any{"use_dep": enabled}})
+		in, err := InspectWithOptions(s.ctx, InspectOptions{FilterDeps: true, FreezeDeps: true})
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if calls != 1 {
-		t.Fatalf("OnRequire ran %d times, want 1 after FreezeDeps", calls)
+		if in.Needed().Has("//dep") {
+			t.Fatal("frozen dependency set changed")
+		}
 	}
 }
 

@@ -1,0 +1,180 @@
+package api
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+type Condition struct {
+	op       string
+	option   string
+	values   []any
+	children []Condition
+}
+
+func Enabled(option string) Condition         { return Eq(option, true) }
+func Eq(option string, v any) Condition       { return predicate("eq", option, []any{v}) }
+func Ne(option string, v any) Condition       { return predicate("ne", option, []any{v}) }
+func In(option string, v ...any) Condition    { return predicate("in", option, v) }
+func NotIn(option string, v ...any) Condition { return predicate("notIn", option, v) }
+func All(cs ...Condition) Condition           { return combination("all", cs) }
+func Any(cs ...Condition) Condition           { return combination("any", cs) }
+func Not(c Condition) Condition               { return combination("not", []Condition{c}) }
+
+func predicate(op, option string, values []any) Condition {
+	if strings.TrimSpace(option) == "" || strings.Contains(option, ":") || len(values) == 0 {
+		fatalScript("", op, "expected a local or declared global option and at least one value, got %q", option)
+	}
+	for _, v := range values {
+		switch v.(type) {
+		case int, string, bool:
+		default:
+			fatalScript("", op, "invalid condition value for %q: %T", option, v)
+		}
+	}
+	return Condition{op: op, option: option, values: slices.Clone(values)}
+}
+func combination(op string, cs []Condition) Condition {
+	if len(cs) == 0 {
+		fatalScript("", op, "empty combination")
+	}
+	for _, c := range cs {
+		if c.op == "" {
+			fatalScript("", op, "uninitialized condition")
+		}
+	}
+	return Condition{op: op, children: slices.Clone(cs)}
+}
+func (c Condition) validate(opts map[string]*Option) error {
+	if c.option != "" {
+		opt := opts[c.option]
+		if opt == nil {
+			return fmt.Errorf("unknown option %q in conditional dependency", c.option)
+		}
+		for _, v := range c.values {
+			if err := ValidateOptionValue(opt, v); err != nil {
+				return err
+			}
+		}
+	}
+	for _, child := range c.children {
+		if err := child.validate(opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (c Condition) matches(values map[string]any, opts map[string]*Option) (bool, error) {
+	switch c.op {
+	case "":
+		return true, nil
+	case "not":
+		hit, err := c.children[0].matches(values, opts)
+		return !hit, err
+	case "all", "any":
+		all := c.op == "all"
+		for _, child := range c.children {
+			hit, err := child.matches(values, opts)
+			if err != nil || hit != all {
+				return hit, err
+			}
+		}
+		return all, nil
+	}
+	v, ok := values[c.option]
+	if opt := opts[c.option]; opt != nil {
+		if !ok {
+			v = opt.Default()
+			if opt.Type() == OptionString || opt.Type() == OptionChoice {
+				v = stringDefault(opt)
+			}
+		} else if !c.unsetChoice(opt, v) {
+			if err := ValidateOptionValue(opt, v); err != nil {
+				return false, fmt.Errorf("dependency condition %q: %w", c.option, err)
+			}
+		}
+	}
+	hit := slices.ContainsFunc(c.values, func(w any) bool { return valuesEqual(v, w) })
+	return hit != (c.op == "ne" || c.op == "notIn"), nil
+}
+
+func (c Condition) unsetChoice(opt *Option, value any) bool {
+	return opt.Type() == OptionChoice && value == "" && (opt.Default() == "" || c.option == TargetOSOptionName || c.option == TargetTripleOptionName)
+}
+
+type RequireCase struct {
+	key      *string
+	fallback bool
+	deps     []string
+}
+
+func Case(key string, deps ...any) RequireCase {
+	return RequireCase{key: &key, deps: slices.Clone(flattenAny(deps))}
+}
+func Default(deps ...any) RequireCase {
+	return RequireCase{fallback: true, deps: slices.Clone(flattenAny(deps))}
+}
+func Cases(mapping map[string]string) []RequireCase {
+	var cases []RequireCase
+	for _, key := range slices.Sorted(maps.Keys(mapping)) {
+		cases = append(cases, Case(key, mapping[key]))
+	}
+	return cases
+}
+func (p *Package) AddRequiresIf(c Condition, deps ...any) *Package {
+	if c.op == "" {
+		fatalScript(p.FullName(), "AddRequiresIf", "uninitialized condition")
+	}
+	p.GetRequires().declare(p.FullName(), "AddRequiresIf", c, "", deps...)
+	return p
+}
+func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package {
+	if len(cases) == 0 || strings.TrimSpace(option) == "" || strings.Contains(option, ":") {
+		fatalScript(p.FullName(), "AddRequiresBy", "expected an option and at least one branch")
+	}
+	var keys []any
+	fallback := false
+	for _, b := range cases {
+		if b.fallback {
+			if fallback {
+				fatalScript(p.FullName(), "AddRequiresBy", "duplicate default for %q", option)
+			}
+			fallback = true
+			continue
+		}
+		if b.key == nil {
+			fatalScript(p.FullName(), "AddRequiresBy", "uninitialized case for %q", option)
+		}
+		if slices.Contains(keys, any(*b.key)) {
+			fatalScript(p.FullName(), "AddRequiresBy", "duplicate key %q for %q", *b.key, option)
+		}
+		keys = append(keys, *b.key)
+	}
+	for _, b := range cases {
+		var c Condition
+		if !b.fallback {
+			c = Eq(option, *b.key)
+		} else if len(keys) > 0 {
+			c = NotIn(option, keys...)
+		}
+		p.GetRequires().declare(p.FullName(), "AddRequiresBy", c, option, b.deps)
+	}
+	return p
+}
+
+func BindValidateRequires(p *Package, opts map[string]*Option) error {
+	for _, d := range p.requires.declarations {
+		if d.branch != "" {
+			o := opts[d.branch]
+			if o == nil || (o.Type() != OptionChoice && o.Type() != OptionString) {
+				return fmt.Errorf("AddRequiresBy: expected string or choice option %q", d.branch)
+			}
+		}
+		if err := d.condition.validate(opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}

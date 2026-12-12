@@ -402,11 +402,7 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 	if s.stats != nil {
 		s.stats.RecordCallback()
 	}
-	if err := fn(pkg); err != nil {
-		return err
-	}
-
-	return nil
+	return fn(api.BindPackageSnapshot(pkg))
 }
 
 func sameFileContent(a, b string) bool {

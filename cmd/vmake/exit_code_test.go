@@ -44,9 +44,7 @@ func TestResolutionFailuresKeepExitCodeOne(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//missing")
-	})
+	p.AddRequires("//missing")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid)
 	})
@@ -116,7 +114,7 @@ func TestExitCodeTableAcrossCommandsAndFailures(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//missing") })
+	p.AddRequires("//missing")
 	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
 }
 `)

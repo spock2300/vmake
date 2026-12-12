@@ -311,11 +311,7 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	board.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("radio").SetDefault(false)
 	})
-	board.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("radio", true) {
-			ctx.AddRequires("sdk/mod/radio")
-		}
-	})
+	board.Pkg.AddRequiresIf(api.Enabled("radio"), "sdk/mod/radio")
 
 	fw := makeNode("//firmware", "//", resolver.SourceKindLocal, "//board")
 	fw.Pkg.OnConfig(func(ctx *api.ConfigContext) {

@@ -511,15 +511,15 @@ func (r *Resolver) FilterPackageDeps(id string, cfgVals map[string]any, options 
 		return append([]string(nil), node.Deps...), nil
 	}
 
-	deps, err := api.BindEvalRequires(node.Pkg, cfgVals, options)
+	deps, err := api.BindActiveRequires(node.Pkg, cfgVals, options)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", id, err)
 	}
 	newDeps := make([]string, 0, len(deps))
 	for _, req := range deps {
 		resolved := r.graph.CanonicalPackageRef(node.Container, req.Name)
 		if _, ok := r.graph.Packages[resolved]; !ok {
-			return nil, fmt.Errorf("dependency %q (required by %s) not found in dependency graph; declare it unconditionally in OnRequire (use ctx.When() for config-conditional requires)", req.Name, id)
+			return nil, fmt.Errorf("dependency %q (required by %s) not found in dependency graph", req.Name, id)
 		}
 		if err := pkgvis.CheckInternal(id, r.VisibilityPath(id), resolved, r.VisibilityPath(resolved)); err != nil {
 			return nil, err
@@ -527,7 +527,9 @@ func (r *Resolver) FilterPackageDeps(id string, cfgVals map[string]any, options 
 		if err := r.graph.CheckExportVisibility(id, resolved); err != nil {
 			return nil, err
 		}
-		newDeps = append(newDeps, resolved)
+		if !slices.Contains(newDeps, resolved) {
+			newDeps = append(newDeps, resolved)
+		}
 	}
 	return newDeps, nil
 }
@@ -630,7 +632,9 @@ func (r *Resolver) recurseDeps(node *PackageNode, container *ContainerNode, path
 		if err := pkgvis.CheckInternal(node.ID, r.VisibilityPath(node.ID), depNode.ID, r.VisibilityPath(depNode.ID)); err != nil {
 			return nil, err
 		}
-		node.Deps = append(node.Deps, depNode.ID)
+		if !slices.Contains(node.Deps, depNode.ID) {
+			node.Deps = append(node.Deps, depNode.ID)
+		}
 	}
 	return nil, nil
 }

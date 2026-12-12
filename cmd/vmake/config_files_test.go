@@ -365,7 +365,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//board") })
+	p.AddRequires("//board")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("ui").SetType(api.OptionChoice).SetValues("widgets", "cafe").SetDefault("widgets")
 	})
@@ -400,7 +400,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//board") })
+	p.AddRequires("//board")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("suite").SetType(api.OptionChoice).SetValues("gfx", "sd").SetDefault("gfx")
 	})
@@ -479,9 +479,7 @@ func Main(p *api.Package) {
 			"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//tool")
-	})
+	p.AddRequires("//tool")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid).AddDeps("//tool:tool")
 	})
@@ -535,9 +533,7 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.SetHostPackage(true)
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//targetlib")
-	})
+	p.AddRequires("//targetlib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("htool").SetKind(api.TargetVoid).AddDeps("//targetlib:tlib")
 	})
@@ -546,9 +542,7 @@ func Main(p *api.Package) {
 			"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//hosttool")
-	})
+	p.AddRequires("//hosttool")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid).AddDeps("//hosttool:htool")
 	})
@@ -658,9 +652,7 @@ func Main(p *api.Package) {
 			"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//dep")
-	})
+	p.AddRequires("//dep")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		t := ctx.Target("pack").SetKind(api.TargetVoid)
 		_ = t.UseTargetOutput("//dep:gen", "nonexistent")

@@ -22,10 +22,10 @@ func TestRequiresReset(t *testing.T) {
 	}
 }
 
-func TestRequiresAddViaContext(t *testing.T) {
-	ctx := NewRequireContextForConfig("strictpkg", nil, nil, nil)
+func TestPackageRequires(t *testing.T) {
+	ctx := NewPackage().SetName("strictpkg")
 	ctx.AddRequires("//foo", "hl/sdk/bar")
-	got := ctx.GetRequires()
+	got := ctx.GetRequires().Get()
 	want := []RequireInfo{
 		{Name: "//foo"},
 		{Name: "hl/sdk/bar"},
@@ -35,32 +35,4 @@ func TestRequiresAddViaContext(t *testing.T) {
 	}
 	expectBuildScriptError(t, func() { ctx.AddRequires("hl/sdk/bar >=1.0") }, "AddRequires")
 	expectBuildScriptError(t, func() { ctx.AddRequires("bare") }, "AddRequires")
-}
-
-func TestRequiresResetViaContext(t *testing.T) {
-	ctx := NewRequireContextForConfig("//app", nil, nil, nil)
-	ctx.AddRequires("//foo")
-	if len(ctx.GetRequires()) != 1 {
-		t.Fatal("expected 1 require")
-	}
-	ctx.ResetRequires()
-	if len(ctx.GetRequires()) != 0 {
-		t.Errorf("after ResetRequires, got %d", len(ctx.GetRequires()))
-	}
-}
-
-func TestRequireContextRunFuncs(t *testing.T) {
-	called := 0
-	fn := func(ctx *RequireContext) {
-		called++
-		ctx.AddRequires("//triggered")
-	}
-	ctx := NewRequireContextForConfig("//app", nil, nil, []RequireFunc{fn, fn})
-	ctx.RunFuncs()
-	if called != 2 {
-		t.Errorf("RunFuncs called %d times, want 2", called)
-	}
-	if len(ctx.GetRequires()) != 2 {
-		t.Errorf("expected 2 requires after RunFuncs, got %d", len(ctx.GetRequires()))
-	}
 }

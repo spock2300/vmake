@@ -66,7 +66,7 @@ func TestScriptMethodManifestMatchesVisibleSurface(t *testing.T) {
 
 func TestScriptTypesDoNotPromoteExportedFields(t *testing.T) {
 	symbols := YaegiSymbols()
-	for _, name := range []string{"Package", "BuildContext", "ConfigContext", "DepConfigContext", "InstallContext", "CleanContext", "RequireContext", "ConfigAccessor", "PackageMeta", "TargetRegistry", "InstallItemHolder"} {
+	for _, name := range []string{"Package", "BuildContext", "ConfigContext", "DepConfigContext", "InstallContext", "CleanContext", "Condition", "RequireCase", "ConfigAccessor", "PackageMeta", "TargetRegistry", "InstallItemHolder"} {
 		value, ok := symbols[name]
 		if !ok {
 			t.Fatalf("%s is not registered", name)

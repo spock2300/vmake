@@ -6,7 +6,7 @@
 
 **核心原则：一切皆包，一切皆依赖。**
 
-uboot、kernel、busybox、app、分区、firmware 都是包。它们遵循完全相同的四阶段生命周期（OnRequire → OnConfig → OnBuild → OnInstall），只是每个阶段的实现不同。另有 `OnPackage` 单槽回调，在 `Main` 返回后、本包 `OnRequire` 执行前运行一次；`OnClean` 在清理时执行。vmake 通过依赖图自动确定拓扑序，从最底层的工具链组件到最终的固件镜像，逐层构建。
+uboot、kernel、busybox、app、分区、firmware 都是包。它们在 `Main` 中声明依赖并注册回调。`OnPackage` 在 `Main` 返回后执行一次，随后 VMake 冻结声明、发现依赖，再执行配置、构建与安装；`OnClean` 在清理时执行。vmake 通过依赖图自动确定拓扑序，从最底层的工具链组件到最终的固件镜像，逐层构建。
 
 **设计思路：**
 1. **KConfig 管理** — `vmake config` 嵌套管理 U-Boot/Kernel/Busybox 的 `.config`，统一的预设和 menuconfig 流程
@@ -23,10 +23,10 @@ uboot、kernel、busybox、app、分区、firmware 都是包。它们遵循完�
 每个包都遵循相同的四阶段生命周期：
 
 ```
-OnRequire → OnConfig → OnBuild → OnInstall
+Main → OnPackage → 依赖发现 → OnConfig → OnBuild → OnInstall
 ```
 
-`OnPackage` 不是第五个构建阶段：它是在 `Main` 返回后、本包 `OnRequire` 发现依赖之前执行一次的单槽回调（每包只能注册一个），用于设置 `SetGit`、`SetKConfig` 等包级元数据。
+`OnPackage` 不是第五个构建阶段：它是在 `Main` 返回后、本包依赖发现之前执行一次的单槽回调（每包只能注册一个），用于设置 `SetGit`、`SetKConfig` 等包级元数据。
 
 可选的清理阶段：
 
@@ -37,7 +37,7 @@ OnClean（vmake clean 时执行，用于自定义清理逻辑如 make clean）
 | 阶段 | 职责 | 常见操作 |
 |------|------|----------|
 | **OnPackage** | 包级元数据 | `SetGit(...)`、`SetKConfig(...)` |
-| **OnRequire** | 声明依赖 | `AddRequires("busybox", "myapp")` |
+| **AddRequires** | 声明依赖 | `p.AddRequires("//busybox", "//myapp")` |
 | **OnConfig** | 声明配置项 | `Option("debug")`、`KConfig("busybox")` |
 | **OnBuild** | 定义构建目标 | `Target("xxx").SetKind(...)` + `SetBuildFunc(...)` |
 | **OnInstall** | 声明安装项 | `AddInstalls("_install/bin", "bin")` |
@@ -47,7 +47,7 @@ OnClean（vmake clean 时执行，用于自定义清理逻辑如 make clean）
 
 所有包都遵循同一个模式，差异仅在于每个阶段的具体实现：
 
-| 包 | OnRequire | OnConfig | OnBuild | BuildFunc 做什么 |
+| 包 | AddRequires | OnConfig | OnBuild | BuildFunc 做什么 |
 |----|-----------|----------|---------|-----------------|
 | **uboot** | — | `KConfig("u-boot")` | TargetVoid | `EnsureConfig && make && make install` |
 | **kernel** | — | `KConfig("linux")` | TargetVoid | `EnsureConfig && make && make install` |
@@ -557,9 +557,7 @@ import (
 )
 
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) {
-        ctx.AddRequires("busybox", "myapp")
-    })
+    p.AddRequires("//busybox", "//myapp")
 
     p.OnBuild(func(ctx *api.BuildContext) {
         appOutput := ctx.DepOutput("myapp:myapp")
@@ -628,9 +626,7 @@ import (
 )
 
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) {
-        ctx.AddRequires("uboot", "linux", "rootfs", "app")
-    })
+    p.AddRequires("//uboot", "//linux", "//rootfs", "//app")
 
     p.OnBuild(func(ctx *api.BuildContext) {
         ubootBuildDir := ctx.DepBuildDir("uboot:uboot")
@@ -703,7 +699,7 @@ vmake build
 ├── Phase 0: 加载配置
 │   └── 读取 config.json（含 kconfig 字符串）
 │
-├── Phase 1: OnRequire → 解析依赖图
+├── Phase 1: AddRequires → 解析依赖图
 │   │
 │   │   myapp ──┐
 │   │   busybox ─┤
@@ -716,7 +712,7 @@ vmake build
 ├── Phase 2a: OnConfig → 收集 Options + KConfig 条目 → 运行 OnApply 回调
 │   └── KConfig 条目注册完毕，但尚未恢复 .config
 │
-├── Phase 2b: FilterDeps → 使用已解析的包级配置重新执行 OnRequire，替换节点依赖，
+├── Phase 2b: FilterDeps → 使用已解析的包级配置求值条件依赖，保留原始发现图，
 │              BFS 收集实际需要的包（移除未选中的条件依赖）
 │
 ├── FilterDeps 之后：物化远程包源码 → 写入 .vmake/vmake.lock → 应用补丁
@@ -746,7 +742,7 @@ vmake build
 
 > **v2 中已移除 `autoWireRequireDeps`**（违反了"无降级"原则）。
 
-`OnRequire`/`AddRequires` 仅声明依赖关系，**不会**自动创建构建图的边。目标必须通过 `AddDeps` 显式声明构建依赖（支持 `"pkg:target"` 指定 target、`"pkg:*"` 通配所有 target），否则拓扑排序不会产生正确的构建顺序。
+`AddRequires` 仅声明依赖关系，**不会**自动创建构建图的边。目标必须通过 `AddDeps` 显式声明构建依赖（支持 `"pkg:target"` 指定 target、`"pkg:*"` 通配所有 target），否则拓扑排序不会产生正确的构建顺序。
 
 v1 中曾提供 `autoWireRequireDeps()` 自动将 `AddRequires` 声明的依赖补全到未显式 `AddDeps` 的目标上。该机制在 v2 中被移除，每个目标必须显式声明构建图边。
 

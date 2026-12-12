@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"reflect"
+	"regexp"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -71,6 +72,8 @@ func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) 
 	return loadBuildScript(src, trustChecker)
 }
 
+var removedRequireSymbol = regexp.MustCompile(`undefined selector:? (?:OnRequire|(?:github\.com/spock2300/vmake/pkg/api\.)?(?:RequireContext|RequireFunc|NewRequireContextForConfig))\b`)
+
 func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
 	allowedPkgs, importedContainers, boundModules, err := checkScriptImports(*src, trustChecker)
@@ -114,6 +117,9 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 	}
 
 	if _, err := i.Eval(merged); err != nil {
+		if removedRequireSymbol.MatchString(err.Error()) {
+			return nil, fmt.Errorf("yaegi eval %s: OnRequire was removed; declare dependencies in Main with AddRequires, AddRequiresIf or AddRequiresBy: %w", src.Name, err)
+		}
 		return nil, fmt.Errorf("yaegi eval %s: %w", src.Name, err)
 	}
 

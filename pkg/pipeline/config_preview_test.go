@@ -25,11 +25,7 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 		ctx.Option("usb").SetDefault(false)
 		ctx.Option("diag").SetDefault(true)
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("usb", true) {
-			ctx.AddRequires("//usb-stack")
-		}
-	})
+	app.Pkg.AddRequiresIf(api.Enabled("usb"), "//usb-stack")
 	app.Pkg.OnConfigureDeps(func(ctx *api.DepConfigContext) {
 		ctx.SetDefault("//dep", "shell", ctx.Bool("diag"))
 		if ctx.Bool("usb") {
@@ -138,15 +134,11 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		ctx.Option("board").SetType(api.OptionChoice).SetValues("evb", "k137").SetDefault("evb")
 		ctx.Option("demo").SetDefault(false)
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select("board", map[string]string{
-			"evb":  "//board/evb",
-			"k137": "//board/k137",
-		}))
-		if ctx.When("demo", true) {
-			ctx.AddRequires("//demos/lvgl")
-		}
-	})
+	app.Pkg.AddRequiresBy("board", api.Cases(map[string]string{
+		"evb":  "//board/evb",
+		"k137": "//board/k137",
+	})...)
+	app.Pkg.AddRequiresIf(api.Enabled("demo"), "//demos/lvgl")
 	app.Pkg.OnConfigureDeps(func(ctx *api.DepConfigContext) {
 		if ctx.Bool("demo") {
 			ctx.SetDefault("//demos/lvgl", "fps", 60)
@@ -167,12 +159,10 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	boot.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("board").SetType(api.OptionChoice).SetValues("evb", "k137").SetDefault("evb")
 	})
-	boot.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select("board", map[string]string{
-			"evb":  "//board/evb",
-			"k137": "//board/k137",
-		}))
-	})
+	boot.Pkg.AddRequiresBy("board", api.Cases(map[string]string{
+		"evb":  "//board/evb",
+		"k137": "//board/k137",
+	})...)
 	boot.Pkg.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("boot").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("boot.out"))
 	})
@@ -404,13 +394,11 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("board").SetType(api.OptionChoice).SetValues("f539", "rv", "conflict").SetDefault("f539")
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires(ctx.Select("board", map[string]string{
-			"f539":     "//board/f539",
-			"rv":       "//board/rv",
-			"conflict": "//board/conflict",
-		}))
-	})
+	app.Pkg.AddRequiresBy("board", api.Cases(map[string]string{
+		"f539":     "//board/f539",
+		"rv":       "//board/rv",
+		"conflict": "//board/conflict",
+	})...)
 	boot.Pkg.AddRequires("//board/f539")
 
 	app.Deps = []string{"//board/f539", "//board/rv", "//board/conflict"}

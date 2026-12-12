@@ -31,7 +31,7 @@ func TestQueryCMakeTargetDirectories(t *testing.T) {
 			writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//libc") })
+    p.AddRequires("//libc")
     p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//libc:libc") })
 }
 `)
@@ -174,7 +174,7 @@ func TestQuerySkipsUnmaterializedLocalGitSources(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib") })
+    p.AddRequires("//lib")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
     })
@@ -249,7 +249,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("official/demo") })
+	p.AddRequires("official/demo")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("official/demo:*")
 	})
@@ -400,7 +400,7 @@ func writeQueryMissingSourceProject(t *testing.T) string {
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib") })
+    p.AddRequires("//lib")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
     })
@@ -442,10 +442,8 @@ func TestQueryCompactTreeRendering(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) {
-        ctx.AddRequires("//kernel", "//lib", "//multi")
-        ctx.AddRequires("//kernel")
-    })
+    p.AddRequires("//kernel", "//lib", "//multi")
+        p.AddRequires("//kernel")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("app").SetKind(api.TargetBinary)
     })
@@ -462,7 +460,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "lib", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//kernel", "//crypto") })
+    p.AddRequires("//kernel", "//crypto")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("helper").SetKind(api.TargetVoid)
         ctx.Target("lib").SetKind(api.TargetStatic)
@@ -472,7 +470,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "multi", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//kernel", "//crypto") })
+    p.AddRequires("//kernel", "//crypto")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("multi").SetKind(api.TargetVoid)
     })
@@ -576,7 +574,7 @@ func writeQueryPanickingSourceProject(t *testing.T, materialize bool) string {
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-    p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//lib") })
+    p.AddRequires("//lib")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
     })

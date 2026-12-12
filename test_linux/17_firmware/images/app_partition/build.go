@@ -8,9 +8,7 @@ import (
 )
 
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//libs/libcore", "//libs/libnet", "//apps/webapp", "//apps/sensordaemon", "//apps/controlpanel")
-	})
+	p.AddRequires("//libs/libcore", "//libs/libnet", "//apps/webapp", "//apps/sensordaemon", "//apps/controlpanel")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		webappOut := ctx.DepOutput("//apps/webapp:webapp")

@@ -115,16 +115,6 @@ func TestCrossPackageReadErrors(t *testing.T) {
 	})
 }
 
-func TestCrossPackageDiscoveryRejected(t *testing.T) {
-	a := ConfigAccessor{options: map[string]*Option{}}
-	a.setStrictOwner("strictpkg")
-	a.discover = true
-
-	expectBuildScriptError(t, func() { a.When("//firmware:x", true) }, "When")
-	expectBuildScriptError(t, func() { a.If("//firmware:x", "v") }, "If")
-	expectBuildScriptError(t, func() { a.Select("//firmware:x", map[string]string{"a": "b"}) }, "Select")
-}
-
 func TestCrossPackageLenientContext(t *testing.T) {
 	ctx := NewConfigContext("strictpkg").setLenient()
 	if ctx.Bool("//firmware:graphics_accel") {

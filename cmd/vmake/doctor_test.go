@@ -29,9 +29,9 @@ func TestCheckAutoWireWithAddDeps(t *testing.T) {
 	src := makeBuildGoInDir(dir, "explicit", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("lib") })
+	p.AddRequires("//lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("lib:lib")
+		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
 	})
 }`)
 	findings := checkAutoWire(src)
@@ -45,7 +45,7 @@ func TestCheckAutoWireWithUseRequires(t *testing.T) {
 	src := makeBuildGoInDir(dir, "use-requires", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("lib") })
+	p.AddRequires("//lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).UseRequires()
 	})
@@ -61,7 +61,7 @@ func TestCheckAutoWireMissingAddDeps(t *testing.T) {
 	src := makeBuildGoInDir(dir, "implicit", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("lib") })
+	p.AddRequires("//lib")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("*.c")
 	})
@@ -78,20 +78,20 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestCheckAutoWireOnRequireWithoutAddRequires(t *testing.T) {
+func TestCheckAutoWireConditionalDependency(t *testing.T) {
 	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "empty-require", `package main
+	src := makeBuildGoInDir(dir, "conditional-require", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) {})
+	p.AddRequiresIf(api.Enabled("feature"), "//lib")
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.Option("feature").SetDefault(false) })
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary)
 	})
 }`)
 	findings := checkAutoWire(src)
-	// OnRequire present but no AddRequires — should not warn (no deps to wire)
-	if len(findings) != 0 {
-		t.Errorf("OnRequire without AddRequires → no findings, got %v", findings)
+	if len(findings) != 1 {
+		t.Errorf("expected unwired conditional dependency, got %v", findings)
 	}
 }
 
@@ -148,7 +148,7 @@ func TestCheckAutoWireAddDepsInSiblingFile(t *testing.T) {
 	src := makeBuildGoInDir(dir, "split", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("lib") })
+	p.AddRequires("//lib")
 }`)
 	if err := os.WriteFile(filepath.Join(dir, "targets.go"), []byte("package main\nfunc targets() string { return \"AddDeps\" }\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestResolveDoctorPreferredToolchainReadOnly(t *testing.T) {
 	makeBuildGoInDir(dir, "//", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnRequire(func(ctx *api.RequireContext) { ctx.AddRequires("//chip") })
+	p.AddRequires("//chip")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("chip").SetType(api.OptionChoice).SetValues("demo-chip").SetDefault("demo-chip")
 	})
@@ -312,14 +312,8 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("board").SetType(api.OptionChoice).SetValues("f539", "both").SetDefault("f539")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("board", "f539") {
-			ctx.AddRequires("//chip/py32f539")
-		}
-		if ctx.When("board", "both") {
-			ctx.AddRequires("//chip/py32f539", "//chip/py32f537")
-		}
-	})
+	p.AddRequiresIf(api.Eq("board", "f539"), "//chip/py32f539")
+	p.AddRequiresIf(api.Eq("board", "both"), "//chip/py32f539", "//chip/py32f537")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid).UseRequires()
 	})
@@ -344,10 +338,10 @@ func Main(p *api.Package) {
 		dir := canonicalTempDir(t)
 		state := canonicalTempDir(t)
 		writeCLIFiles(t, dir, map[string]string{
-			"vmake.json":              `{"roots": ["//app"]}`,
-			"app/build.go":            appScript,
-			"chip/py32f539/build.go":  chipF539,
-			"chip/py32f537/build.go":  chipF537,
+			"vmake.json":             `{"roots": ["//app"]}`,
+			"app/build.go":           appScript,
+			"chip/py32f539/build.go": chipF539,
+			"chip/py32f537/build.go": chipF537,
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 		combined := stdout + stderr

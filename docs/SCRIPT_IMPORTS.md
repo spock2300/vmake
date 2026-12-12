@@ -78,7 +78,7 @@ container-level `vmake pkg link`, `install/manifest.json`, `vmake deps why
 
 Because imported helpers execute inside the consumer's `scriptfs` (whose
 relative base is the consumer package's `SourceDir()`), `*api.Package` provides
-two phase-wide helpers (available in `OnRequire` and all later phases,
+two phase-wide helpers (available in `Main` and all later phases,
 including declaration):
 
 - `p.ScriptModuleDir(modulePath)` — absolute root directory of a mounted script

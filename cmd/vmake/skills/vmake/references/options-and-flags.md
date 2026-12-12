@@ -74,7 +74,7 @@ Build mode is three independent built-in global options (no `mode` preset, no `-
 
 ## Cross-Package Option Reads
 
-In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`) and `OnConfigureDeps`, `ctx.Bool/String/Int`, `ctx.If`, `ctx.Select`, and `ctx.When*` accept `<pkg>:<option>` (canonical package ID before `:`, option name after `:`). Cross-package reads are not available in `OnConfig`, `OnRequire`, `OnInstall`, or `OnClean`.
+In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`) and `OnConfigureDeps`, `ctx.Bool/String/Int`, `ctx.If`, `ctx.Select`, and `ctx.When*` accept `<pkg>:<option>` (canonical package ID before `:`, option name after `:`). Cross-package reads are not available in `OnConfig`, `OnInstall`, or `OnClean`.
 
 - **Value precedence**: owner's entry override → `OnConfigureDeps`-derived default → declared default → global fallback (not a value derived inside the owner's `SetOnApply`/`OnBuild`).
 - A package-qualified read of a global option (e.g. `"//firmware:chip"`) includes the owner's `entries.<pkg>.options` override and can differ from a bare-name read. `target_os`/`target_triple` resolve even when no package declares them.

@@ -103,7 +103,21 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 		return err
 	}
 	extendChipChoice(ctx, nil)
-
+	for _, name := range ctx.DepGraph.Order {
+		node := ctx.DepGraph.Packages[name]
+		if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasRequires {
+			continue
+		}
+		declared := maps.Clone(ctx.allOptions[name])
+		for key, opt := range declared {
+			if opt.IsGlobal() {
+				declared[key] = ctx.globalOptions[key]
+			}
+		}
+		if err := api.BindValidateRequires(node.Pkg, declared); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
 	ws.PkgOptions = ctx.allOptions
 	ws.PkgKConfigs = ctx.allKConfigs
 	ws.PkgChipProfiles = ctx.pkgChipProfiles

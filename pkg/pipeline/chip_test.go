@@ -318,14 +318,8 @@ func TestResolveActiveChipForDisplayFiltersBoardSelectionAndConflict(t *testing.
 	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("board").SetType(api.OptionChoice).SetValues("f539", "both").SetDefault("f539")
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("board", "f539") {
-			ctx.AddRequires("//chip/py32f539")
-		}
-		if ctx.When("board", "both") {
-			ctx.AddRequires("//chip/py32f539", "//chip/py32f537")
-		}
-	})
+	app.Pkg.AddRequiresIf(api.Eq("board", "f539"), "//chip/py32f539")
+	app.Pkg.AddRequiresIf(api.Eq("board", "both"), "//chip/py32f539", "//chip/py32f537")
 	app.Deps = []string{"//chip/py32f539", "//chip/py32f537"}
 
 	ctx := chipTestContext(t, chipA, chipB, app)

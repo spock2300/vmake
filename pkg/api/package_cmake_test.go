@@ -593,8 +593,8 @@ func TestCMakePackageVisibilityAndOverrides(t *testing.T) {
 	cxxflags := []string{"-DGLOBAL_CXX"}
 	app := NewBuildContext("app", nil)
 	testBindBuildRuntime(app, BindPhaseFacts{
-		Toolchain:               &toolchain.Toolchain{},
-		GlobalFlags:             [4][]string{cflags, cxxflags, nil, nil},
+		Toolchain:        &toolchain.Toolchain{},
+		GlobalFlags:      [4][]string{cflags, cxxflags, nil, nil},
 		VisibilityHidden: true,
 	})
 	dep := NewBuildContext("dep", nil)

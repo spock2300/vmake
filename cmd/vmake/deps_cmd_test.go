@@ -487,14 +487,8 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("sku").SetType(api.OptionChoice).SetValues("a", "b").SetDefault("a")
 	})
-	p.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("sku", "a") {
-			ctx.AddRequires("testnative/liba")
-		}
-		if ctx.When("sku", "b") {
-			ctx.AddRequires("testnative/libb")
-		}
-	})
+	p.AddRequiresIf(api.Eq("sku", "a"), "testnative/liba")
+	p.AddRequiresIf(api.Eq("sku", "b"), "testnative/libb")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid).UseRequires()
 	})

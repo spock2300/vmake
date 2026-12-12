@@ -7,6 +7,42 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
+func TestDependencyDispatchImplicitPlatform(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		host bool
+	}{{api.TargetOSOptionName, false}, {api.TargetTripleOptionName, false}, {api.TargetTripleOptionName, true}} {
+		name := tc.name
+		label := name
+		if tc.host {
+			label = "host_" + name
+		}
+		t.Run(label, func(t *testing.T) {
+			s := sessionFixture(t)
+			s.ctx.Config.Global.Toolchain = "host"
+			app := s.ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//dep"}
+			app.Pkg.OnConfig(func(c *api.ConfigContext) {
+				opt := c.Option(name).SetValues("other")
+				if tc.host {
+					c.SetHostPackage(true)
+					opt.SetDefault("other")
+				}
+			})
+			app.Pkg.AddRequiresBy(name, api.Case("other"), api.Default("//dep"))
+			if err := Configure(s.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := evalTopologicalConfig(s.ctx, []string{"//app"}, false); err != nil {
+				t.Fatal(err)
+			}
+			if !containsString(s.ctx.packageDeps("//app"), "//dep") {
+				t.Fatal("implicit platform did not select default branch")
+			}
+		})
+	}
+}
+
 func TestFilterDependenciesSeesPackageGlobalOption(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -26,11 +62,7 @@ func TestFilterDependenciesSeesPackageGlobalOption(t *testing.T) {
 				ctx.GlobalOption(api.ChipOptionName).SetType(api.OptionChoice).
 					SetDefault("chip-a").SetValues("chip-a", "chip-b")
 			})
-			app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-				if ctx.When(api.ChipOptionName, "chip-b") {
-					ctx.AddRequires("//dep")
-				}
-			})
+			app.Pkg.AddRequiresIf(api.Eq(api.ChipOptionName, "chip-b"), "//dep")
 			if err := Configure(s.ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +84,7 @@ func TestFilterDependenciesSeesPackageGlobalOption(t *testing.T) {
 	}
 }
 
-func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
+func TestFilterDependenciesSeesSharedDeclaredGlobalOption(t *testing.T) {
 	s := sessionFixture(t)
 	app := s.ctx.DepGraph.Packages["//app"]
 	dep := s.ctx.DepGraph.Packages["//dep"]
@@ -63,15 +95,10 @@ func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
 	app.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("sdcard").SetDefault(false)
 	})
-	app.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//dep")
-	})
+	app.Pkg.AddRequires("//dep")
 	dep.Deps = []string{"//leaf"}
-	dep.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("sdcard", true) {
-			ctx.AddRequires("//leaf")
-		}
-	})
+	dep.Pkg.OnConfig(func(ctx *api.ConfigContext) { ctx.GlobalOption("sdcard").SetDefault(false) })
+	dep.Pkg.AddRequiresIf(api.Enabled("sdcard"), "//leaf")
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
@@ -98,15 +125,10 @@ func TestFilterDependenciesSeesProjectGlobalOptionDeclaredByRoot(t *testing.T) {
 	app2.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("sdcard").SetDefault(false)
 	})
-	app2.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		ctx.AddRequires("//dep")
-	})
+	app2.Pkg.AddRequires("//dep")
 	dep2.Deps = []string{"//leaf"}
-	dep2.Pkg.OnRequire(func(ctx *api.RequireContext) {
-		if ctx.When("sdcard", true) {
-			ctx.AddRequires("//leaf")
-		}
-	})
+	dep2.Pkg.OnConfig(func(ctx *api.ConfigContext) { ctx.GlobalOption("sdcard").SetDefault(false) })
+	dep2.Pkg.AddRequiresIf(api.Enabled("sdcard"), "//leaf")
 	if err := s2.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
