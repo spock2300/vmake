@@ -226,6 +226,58 @@ func TestGuidanceRefinementDoesNotCarryUnrelatedChanges(t *testing.T) {
 	}
 }
 
+func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
+	old := registerTargetDefaultsToolchain(t, "zz-from", "linux", "")
+	next := registerTargetDefaultsToolchain(t, "zz-to", "none", "")
+	for _, name := range []string{old, next} {
+		tc, err := toolchain.GetManager().GetToolchain(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc.Tools = toolchain.GetBuiltinHost().Tools
+	}
+	for _, scenario := range []string{"activate", "deactivate", "avoid-override"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			app := ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//dep"}
+			platform := api.Ne("target_os", "linux")
+			if scenario == "avoid-override" {
+				platform = api.Eq("target_os", "none")
+			}
+			gate := api.All(api.Eq("toolchain", next), api.Any(api.Eq("toolchain", old), platform))
+			want := scenario != "deactivate"
+			if !want {
+				gate = api.Not(gate)
+			}
+			app.Pkg.OnConfig(func(c *api.ConfigContext) {
+				tools := c.Toolchains()
+				c.GlobalOption("toolchain").SetType(api.OptionChoice).SetDefault(tools[0]).SetValues(tools...)
+				c.GlobalOption("target_os").SetDefault("")
+			}).AddRequiresIf(gate, "//dep")
+			u := guidanceSession(t, ctx).Active()
+			u.Set("", "toolchain", old)
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] == want {
+				t.Fatal(p.Err)
+			}
+			a, err := u.Analyze(t.Context(), "//dep", want)
+			if err != nil || a.Status != "suggestions" || !a.Complete || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != 1 {
+				t.Fatalf("analysis: %+v %v", a, err)
+			}
+			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != next || u.Preview().ActivePackages["//dep"] != want {
+				t.Fatal(err, p.Edits)
+			}
+			if v := u.Value(config.Ref{Option: "target_os"}); v.Explicit || v.Value != "none" {
+				t.Fatalf("platform not derived: %+v", v)
+			}
+		})
+	}
+}
+
 func TestGuidanceReevaluatesPlatformAfterToolchainChange(t *testing.T) {
 	old := registerTargetDefaultsToolchain(t, "zz-projection", "linux", "")
 	tc, err := toolchain.GetManager().GetToolchain(old)

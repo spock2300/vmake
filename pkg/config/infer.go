@@ -94,8 +94,8 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	}
 	return out
 }
-func (s *search) projectedEdits(source string, p plan) map[string]any {
-	vals := make(map[string]any, len(p))
+func (s *search) projectedEdits(source string, p plan) (direct, projected map[string]any) {
+	direct = make(map[string]any, len(p))
 	ec := s.scope.filterConfig()
 	var globals map[string]any
 	for _, e := range p {
@@ -107,19 +107,22 @@ func (s *search) projectedEdits(source string, p plan) map[string]any {
 		}
 	}
 	if globals != nil {
-		resolved := ec.resolvePackageOptions(source, globals)
+		projected = optionValues(ec.resolvePackageOptions(source, globals))
 		for _, e := range p {
 			if e.Package == "" {
-				vals[e.Option] = resolved[e.Option].Value
+				direct[e.Option] = projected[e.Option]
 			}
 		}
 	}
 	for _, e := range p {
 		if e.Package == source {
-			vals[e.Option] = e.Value
+			direct[e.Option] = e.Value
+			if projected != nil {
+				projected[e.Option] = e.Value
+			}
 		}
 	}
-	return vals
+	return direct, projected
 }
 
 func (s *search) possible(c ConditionReason, want bool, vals map[string]any) bool {
@@ -187,7 +190,10 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 				break
 			}
 		}
-		return slices.DeleteFunc(out, func(p plan) bool { return !s.possible(c, want, s.projectedEdits(c.source, p)) })
+		return slices.DeleteFunc(out, func(p plan) bool {
+			direct, projected := s.projectedEdits(c.source, p)
+			return !s.possible(c, want, direct) && (projected == nil || !s.possible(c, want, projected))
+		})
 	}
 	if c.Matched == want {
 		return []plan{{}}
@@ -203,8 +209,11 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 			return
 		}
 		p := plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}}
-		if c.Package == "" && !SameValue(s.projectedEdits(c.source, p)[c.Option], v) {
-			return
+		if c.Package == "" {
+			direct, _ := s.projectedEdits(c.source, p)
+			if !SameValue(direct[c.Option], v) {
+				return
+			}
 		}
 		out = s.collect(out, p)
 	}
