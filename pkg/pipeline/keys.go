@@ -330,6 +330,9 @@ func rebaseKConfigSourceDirs(ctx *RuntimeContext, name, oldRoot, newRoot string)
 	}
 	for _, k := range ctx.allKConfigs[name] {
 		if srcDir := k.SrcDir(); srcDir != "" {
+			if rel, err := filepath.Rel(newRoot, srcDir); err == nil && filepath.IsLocal(rel) {
+				continue
+			}
 			rebased, err := rebaseSourcePath(srcDir, oldRoot, newRoot, member, seedRoot)
 			if err != nil {
 				return fmt.Errorf("rebase kconfig %s: %w", name, err)

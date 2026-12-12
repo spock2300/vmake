@@ -61,6 +61,7 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 	}
 
 	return config.Preview{
+		Diagnostics:    ec.Diagnostics(),
 		Roots:          slices.Clone(needed.Roots),
 		ActivePackages: activePackages,
 		ActiveDeps:     visDeps,

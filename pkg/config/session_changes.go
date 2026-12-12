@@ -198,7 +198,32 @@ func (s *ConfigSession) CaptureError() error {
 func (u *ScopeSession) applyKConfig(out *ConfigFile, c Change) {
 	pkg := c.Package
 	value := u.kconfigDraft[pkg]
+	entries, cleared := out.Entries, out.ClearedFields
+	if c.Unit != "" {
+		entries = ensureUnitEntries(out, c.Unit)
+		cleared = out.Units[c.Unit].ClearedFields
+	}
+	if cleared["entries"] {
+		if entries == nil {
+			entries = make(map[string]*EntryConfig)
+			out.Entries = entries
+		}
+		for name := range u.inheritedCfg.Entries {
+			entries[name] = nil
+		}
+	}
 	entry := getOrCreateTargetEntry(out, c.Unit, pkg)
+	if original, ok := entries[pkg]; ok && original == nil {
+		if inherited := u.inheritedCfg.Entries[pkg]; inherited != nil {
+			entry.ClearedFields = map[string]bool{}
+			if len(inherited.Options) > 0 {
+				entry.ClearedFields["options"] = true
+			}
+			if inherited.SelectedPreset != "" {
+				entry.ClearedFields["selected_preset"] = true
+			}
+		}
+	}
 	if value.preset != u.baselinePreset(pkg) {
 		entry.SelectedPreset = value.preset
 		delete(entry.ClearedFields, "selected_preset")
@@ -279,6 +304,11 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 						return nil, fmt.Errorf("%s: %w", scope.Name(), preview.Err)
 					}
 					return nil, fmt.Errorf("%s: cannot evaluate configuration draft; check dependencies and derived options", scope.Name())
+				}
+				for _, d := range scope.Diagnostics() {
+					if d.Blocking {
+						return nil, fmt.Errorf("%s: %s", scope.Name(), d.Message)
+					}
 				}
 			}
 		}

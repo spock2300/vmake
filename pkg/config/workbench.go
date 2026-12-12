@@ -21,6 +21,7 @@ type ActiveChipState struct {
 }
 
 type Preview struct {
+	Diagnostics    []Diagnostic
 	Err            error
 	Roots          []string
 	ActivePackages map[string]bool

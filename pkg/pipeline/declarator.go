@@ -96,10 +96,34 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 func (c *unitDeclarator) declareUnits(units []string) error {
 	sorted := append([]string(nil), units...)
 	sort.Strings(sorted)
+	if err := c.bindClaims(make(kconfigPlan), sorted); err != nil {
+		return err
+	}
 	for _, uName := range sorted {
 		if _, err := c.ensureUnit(uName); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
+	count := len(claims)
+	for _, name := range active {
+		u := c.plan.Units[name]
+		if u != nil && len(u.Ctx.allKConfigs) > 0 {
+			if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
+				return err
+			}
+		}
+	}
+	if len(claims) > count {
+		for _, u := range c.plan.Units {
+			u.Ctx.kconfigPlan = claims
+		}
+		clear(c.plan.absentOutputs)
+		clear(c.units)
+		clear(c.state)
 	}
 	return nil
 }
@@ -109,24 +133,11 @@ func (c *unitDeclarator) computeClosure(selected []string) ([]string, error) {
 	active := dedupeStrings(selected)
 	for pass := 0; ; pass++ {
 		count := len(claims)
-		for _, name := range active {
-			u := c.plan.Units[name]
-			if u != nil && len(u.Ctx.allKConfigs) > 0 {
-				if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
-					return nil, err
-				}
-			}
+		if err := c.bindClaims(claims, active); err != nil {
+			return nil, err
 		}
 		if pass > 0 && count == len(claims) {
 			return active, nil
-		}
-		if len(claims) > 0 {
-			for _, u := range c.plan.Units {
-				u.Ctx.kconfigPlan = claims
-			}
-			clear(c.plan.absentOutputs)
-			clear(c.units)
-			clear(c.state)
 		}
 		closure, err := c.walkClosure(selected)
 		if err != nil {

@@ -22,6 +22,27 @@ func TestKConfigClearedEntriesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
+	base := newConfigFile()
+	base.HasUnitsField = true
+	base.Shared = &SharedConfig{Entries: map[string]*EntryConfig{"linux": {SelectedPreset: "base", Options: map[string]any{"enabled": true}}, "sibling": {KConfig: "hidden"}}}
+	base.Units = map[string]*UnitConfig{"app": {Root: "//", ClearedFields: map[string]bool{"entries": true}}}
+	r, err := ResolveProjectConfig(t.TempDir(), "", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := r.UnitMap["app"]
+	s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+	s.Active().SetKConfigText("linux", "new")
+	if _, err := s.Commit(nil); err != nil {
+		t.Fatal(err)
+	}
+	after := s.Resolved().UnitMap["app"].Config.Entries
+	if after["sibling"] != nil || after["linux"].SelectedPreset != "" || len(after["linux"].Options) != 0 || after["linux"].KConfig != "new" {
+		t.Fatalf("mask leaked: %+v %+v", after["linux"], after["sibling"])
+	}
+}
+
 func TestClearedPresetDoesNotForceInheritedChoice(t *testing.T) {
 	u := testSingleSession(singleSessionInput{BaseLeaf: newConfigFile()}).Active()
 	u.initialPresets["linux"] = "default"

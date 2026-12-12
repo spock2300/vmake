@@ -72,6 +72,9 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 	}
 	generate := kconfig.EnsurePreset
 	if input.ForcePreset {
+		if err := os.Truncate(path, 0); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		generate = kconfig.GeneratePreset
 	}
 	_, err := generate(entry, input.Preset, dir, false, func(dir string, env map[string]string, args ...string) error {
@@ -85,6 +88,11 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 		env["KCONFIG_CONFIG"] = filepath.ToSlash(path)
 		makeArgs := append([]string{"-C", filepath.ToSlash(dir)}, args...)
 		_, err = iexec.RunWithOptions(makeTool, makeArgs, iexec.RunOptions{Quiet: true, Env: env})
+		if err == nil && input.ForcePreset {
+			if info, statErr := os.Stat(path); statErr != nil || info.Size() == 0 {
+				return fmt.Errorf("preset %s produced no nonempty file at %s (check KCONFIG_CONFIG)", input.Preset, path)
+			}
+		}
 		return err
 	})
 	return err

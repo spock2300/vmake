@@ -1,11 +1,12 @@
 package main
 
 import (
+	"github.com/spf13/cobra"
+
 	"github.com/spock2300/vmake/pkg/buildreport"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
-
-	"github.com/spf13/cobra"
 )
 
 func (app *cliApp) newRebuildCmd() *cobra.Command {
@@ -22,6 +23,7 @@ func (app *cliApp) newRebuildCmd() *cobra.Command {
 
 func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 	app.commandStorageLocks()
+	fatalErr(kconfig.CheckRecovery(findProjectDir()))
 	return app.withBuildReport(func(report *buildreport.Report) error {
 		report.Command = buildreport.CommandRebuild
 		execution := &RuntimeContext{}

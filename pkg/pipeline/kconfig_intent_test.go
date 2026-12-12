@@ -47,6 +47,35 @@ func TestInactiveUnitKConfigDoesNotBlockSave(t *testing.T) {
 	}
 }
 
+func TestRebaseKeepsAlreadyBoundKConfig(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	old := ctx.DepGraph.Packages["//app"].Source.Dir
+	next := filepath.Join(old, "checkout")
+	want := filepath.Join(next, "sub")
+	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(want)}}
+	if err := rebaseKConfigSourceDirs(ctx, "//app", old, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := ctx.allKConfigs["//app"][0].SrcDir(); got != want {
+		t.Fatal(got)
+	}
+}
+
+func TestLocalGitEditorUsesSourceTree(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	node := ctx.DepGraph.Packages["//app"]
+	node.Pkg.SetGit("https://example.invalid/app.git")
+	node.Pkg.OnConfig(func(c *api.ConfigContext) { c.KConfig("cfg").SetSrcDir("sub") })
+	if err := CollectStaticConfig(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wb := buildConfigWorkbench(ctx, true)
+	want := filepath.Join(ExpectedPackageSourceDir(ctx, "//app", node), "sub")
+	if got := wb.KConfigs["//app"][0].SrcDir(); got != want || got == filepath.Join(node.Source.Dir, "sub") {
+		t.Fatalf("editor directory %s want %s", got, want)
+	}
+}
+
 func TestLocalGitPresetRunsInMaterializedSource(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	node := ctx.DepGraph.Packages["//app"]

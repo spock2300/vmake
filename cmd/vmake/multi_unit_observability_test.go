@@ -648,14 +648,21 @@ func Main(p *api.Package){
 		"Kconfig":              "config OUTPUT\n    bool \"Output\"\n    default n\n",
 		".config":              "# CONFIG_OUTPUT is not set\n",
 		"configs/default.json": `{"units":{"prod":{"root":"//","entries":{"//":{"options":{"producer":true}}}},"cons":{"root":"//","entries":{"//":{"kconfig":"CONFIG_OUTPUT=y\n"}}}}}`})
-	for _, cmd := range []string{"inspect", "build"} {
-		out, stderr, code := runCLI(t, dir, state, nil, cmd, "--unit", "cons")
+	for _, args := range [][]string{{"inspect"}, {"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}} {
+		cmd := args[0]
+		out, stderr, code := runCLI(t, dir, state, nil, args...)
 		if code != 0 {
 			t.Fatalf("%s %d: %s %s", cmd, code, stderr, out)
 		}
 		if cmd == "inspect" {
-			if len(decodeInspectEnvelope(t, out).Data.Units) != 2 {
+			units := decodeInspectEnvelope(t, out).Data.Units
+			if len(units) != 2 {
 				t.Error("stale disk hid producer")
+			}
+			for _, u := range units {
+				if u.Name == "cons" && strings.Join(u.DependsOn, ",") != "prod" {
+					t.Errorf("%v: missing edge to prod", args)
+				}
 			}
 			continue
 		}

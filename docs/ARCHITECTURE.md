@@ -707,7 +707,7 @@ type KConfigEntry struct {
 
 ### 内置解析
 
-`SetRoot` 后，TUI 按作用域和包缓存 `kconfig.BindEditor` 的树与回调；载入 profile 用 `Reset`+`Apply`，改值走增量 `Apply`。构建侧在 `ActivatePackage` 中、`OnBuild` 之前调用 `kconfig.AttachBuiltin`，按 restore 后的 `<SrcDir>/<ConfigPath>` → profile 文本 → seed 的优先级取文本，填充 `api.KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本通过 `ctx.KConfigResult(name)` 读取。
+`SetRoot` 后，TUI 按作用域和包缓存 `kconfig.BindEditor` 的树与回调；载入 profile 用 `Reset`+`Apply`，改值走增量 `Apply`。构建侧在 `ActivatePackage` 中、`OnBuild` 之前调用 `kconfig.AttachBuiltin`，按共享意图或 profile 文本 → `<SrcDir>/<ConfigPath>` → seed 的优先级取文本，填充 `api.KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本通过 `ctx.KConfigResult(name)` 读取。
 
 `OnRenderText` 在保存和构建两条路径上都组合默认文本：保存时收到编辑后的 values 与默认渲染；构建时收到文本中解析出的 values 与该文本。`SetForcedValues` 在解析后应用，构建策略符号因此不会因为上游 `if` 隐藏而失效。
 

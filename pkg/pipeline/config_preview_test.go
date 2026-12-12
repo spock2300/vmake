@@ -475,6 +475,12 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 		t.Fatalf("firmware InitialPreview.ActiveChip = %+v, want known empty", fwSc.InitialPreview.ActiveChip)
 	}
 
+	mismatch := testSessionFromWorkbench(wb)
+	mismatch.Scope("app").Set("", api.ChipOptionName, "rv32")
+	called := false
+	if _, err := mismatch.Commit(func(*config.ResolvedProjectConfig) error { called = true; return nil }); err == nil || called {
+		t.Errorf("published conflicting chip: %v", err)
+	}
 	sess := testSessionFromWorkbench(wb)
 	sess.Scope("app").Set("//app", "board", "rv")
 	rvPrev, ok := sess.Scope("app").RefreshPreview()

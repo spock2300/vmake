@@ -247,15 +247,19 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
 				return fmt.Errorf("linked package %s declares KConfig; linked sources do not support KConfig", name)
 			}
+			sourceDir := pkgDirs[name].SourceDir
+			if node.IsLocal() && node.HasOwnGit() {
+				sourceDir = ExpectedPackageSourceDir(ctx, name, node)
+			}
 			needsSeed := anyUnitMissingKConfigText(ctx, name) && !ws.kconfigSeeded[name]
 			for _, e := range entries {
 				if e.ConfigPath() == "" {
 					e.SetConfigPath(".config")
 				}
 				if e.SrcDir() == "" {
-					e.SetSrcDir(pkgDirs[name].SourceDir)
+					e.SetSrcDir(sourceDir)
 				} else if !filepath.IsAbs(e.SrcDir()) {
-					e.SetSrcDir(filepath.Join(pkgDirs[name].SourceDir, e.SrcDir()))
+					e.SetSrcDir(filepath.Join(sourceDir, e.SrcDir()))
 				}
 				if needsSeed {
 					e.SeedText()

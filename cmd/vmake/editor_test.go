@@ -28,9 +28,17 @@ func TestSingleUnitCheckRejectsSharedKconfigConflict(t *testing.T) {
 
 func TestInterruptedEditorBlocksSourceCleanup(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
-	writeCLIFiles(t, root, map[string]string{"build.go": "package main\n", ".vmake/_kconfig/edit.json": "incomplete"})
-	for _, args := range [][]string{{"distclean", "--purge-sources"}, {"pkg", "clean", "-a", "official/tinyexpr"}, {"clean", "--all"}} {
+	writeCLIFiles(t, root, map[string]string{"build.go": `package main
+import ("os";"github.com/spock2300/vmake/pkg/api")
+func Main(p *api.Package){p.OnClean(func(c *api.CleanContext){os.WriteFile("cleaned",[]byte("bad"),0644)})}`, "build/keep": "keep", ".vmake/_kconfig/edit.json": "incomplete"})
+	for _, args := range [][]string{{"rebuild"}, {"distclean", "--purge-sources"}, {"pkg", "clean", "-a", "official/tinyexpr"}, {"clean", "--all"}} {
 		out, stderr, code := runCLI(t, root, state, nil, args...)
+		if _, err := os.Stat(filepath.Join(root, "cleaned")); !os.IsNotExist(err) {
+			t.Fatalf("%s ran OnClean", args)
+		}
+		if _, err := os.Stat(filepath.Join(root, "build", "keep")); err != nil {
+			t.Fatalf("%s deleted output: %v", args, err)
+		}
 		if code == 0 || !strings.Contains(out+stderr, "unfinished Kconfig edit") {
 			t.Errorf("%v: %d %s%s", args, code, out, stderr)
 		}
