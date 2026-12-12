@@ -328,22 +328,21 @@ func (m *Model) scrollDetail(key string) {
 func (m *Model) handleOverlayMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.Cmd) {
 	delta := mouseWheel(msg)
 	if delta != 0 {
-		key := tea.KeyDown
 		if delta < 0 {
-			key = tea.KeyUp
+			return m.overlayAction("up")
 		}
-		return m.handleOverlayKey(tea.KeyMsg{Type: key})
+		return m.overlayAction("down")
 	}
 	if !mouseLeftPress(msg) {
 		return m, nil
 	}
 	if !s.overlay.bounds.contains(msg.X, msg.Y) {
-		return m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyEsc})
+		return m.overlayAction("esc")
 	}
 	for _, target := range s.overlay.targets {
 		if target.bounds.contains(msg.X, msg.Y) {
 			m.choiceCursor = target.index
-			return m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyEnter})
+			return m.overlayAction("enter")
 		}
 	}
 	return m, nil
@@ -354,12 +353,12 @@ func (m *Model) handleConfirmMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.C
 		return m, nil
 	}
 	if !s.confirm.bounds.contains(msg.X, msg.Y) {
-		return m.handleConfirmKey(tea.KeyMsg{Type: tea.KeyEsc})
+		return m.confirmAction("esc")
 	}
 	for _, target := range s.confirm.targets {
 		if target.bounds.contains(msg.X, msg.Y) {
 			m.confirmBtn = target.index
-			return m.handleConfirmKey(tea.KeyMsg{Type: tea.KeyEnter})
+			return m.confirmAction("enter")
 		}
 	}
 	return m, nil

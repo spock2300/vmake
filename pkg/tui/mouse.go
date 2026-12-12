@@ -61,7 +61,7 @@ func (m *Model) handleEditingMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.C
 	}
 	index, ok := s.optionRowAt(msg.X, msg.Y)
 	if !ok || index != m.optCursor {
-		return m.handleEditKey(tea.KeyMsg{Type: tea.KeyEsc})
+		m.editing = false
 	}
 	return m, nil
 }
@@ -131,7 +131,7 @@ func (m *Model) handleMouseOptionClick(msg tea.MouseMsg, s screen) (tea.Model, t
 		return m, nil
 	}
 	m.optCursor = index
-	return m.handleOptionsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	return m.activateOption()
 }
 
 func (m *Model) optionLines() []optionLine {

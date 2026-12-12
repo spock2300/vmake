@@ -121,6 +121,21 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.filterActive {
 		return m.handleFilterKey(msg)
 	}
+	if m.filterInput != "" {
+		switch msg.String() {
+		case "esc":
+			m.endSearch()
+		case "enter":
+			m.chooseSearchResult()
+		case "down", "j":
+			m.moveTreeCursor(1)
+		case "up", "k":
+			m.moveTreeCursor(-1)
+		case "/":
+			m.filterActive = true
+		}
+		return m, nil
+	}
 
 	if m.ed().DisabledReason() != "" {
 		switch msg.String() {
@@ -159,22 +174,13 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+s":
 		return m.requestSave()
 	case "/":
+		origin := m.position()
+		m.searchOrigin = &origin
+		m.focusArea = 0
 		m.filterActive = true
 		m.rebuildFlat()
 		return m, nil
 	case "esc":
-		if m.filterInput != "" && !m.filterActive {
-			m.filterInput = ""
-			m.rebuildFlat()
-			if len(m.flat) > 0 {
-				if m.treeCursor >= len(m.flat) {
-					m.treeCursor = max(0, len(m.flat)-1)
-				}
-				m.selectCurrentNode()
-			}
-			m.ensureTreeCursorVisible()
-			return m, nil
-		}
 		if m.focusArea == 0 {
 			if m.hasAnyMultiUnitChanges() {
 				m.confirmQuit = true
@@ -209,23 +215,13 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) toggleAdvanced() {
-	curOpt := ""
-	if vis := m.visibleOptions(); m.optCursor >= 0 && m.optCursor < len(vis) {
-		curOpt = vis[m.optCursor].Name
-	}
+	curOpt := m.selectedOptionName()
+	toggle := m.optionRowIndices().advToggleIdx == m.optCursor
 	m.showAdvanced = !m.showAdvanced
-	if curOpt != "" {
-		for i, item := range m.visibleOptions() {
-			if item.Name == curOpt {
-				m.optCursor = i
-				break
-			}
-		}
-	}
-	if total := m.totalOptRows(); total == 0 {
-		m.optCursor = 0
-	} else if m.optCursor >= total {
-		m.optCursor = total - 1
+	if toggle {
+		m.optCursor = m.optionRowIndices().advToggleIdx
+	} else {
+		m.locateOption(curOpt, m.optCursor)
 	}
 	m.syncScroll()
 }
@@ -233,25 +229,21 @@ func (m *Model) toggleAdvanced() {
 func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
-		m.filterActive = false
-		m.filterInput = ""
-		m.rebuildFlat()
-		if len(m.flat) > 0 {
-			m.selectFirstPkg()
-		}
+		m.endSearch()
 		return m, nil
 	case "enter":
 		query := m.filterInput
 		if m.filteredMatchCount() <= 1 {
-			m.filterActive = false
-			m.filterInput = ""
-			m.rebuildFlat()
-			if query != "" {
-				pkg, opt := m.findFirstMatch(query)
-				m.jumpToMatch(pkg, opt)
-			} else if len(m.flat) > 0 {
-				m.selectFirstPkg()
+			if query == "" {
+				m.endSearch()
+				return m, nil
 			}
+			pkg, opt := m.findFirstMatch(query)
+			if pkg == "" {
+				return m, nil
+			}
+			m.endSearch()
+			m.jumpToMatch(pkg, opt)
 		} else {
 			m.filterActive = false
 			m.focusArea = 0
@@ -314,7 +306,19 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	mx, my := msg.X, msg.Y
-	if mouseLeftPress(msg) && s.advancedToggle.contains(mx, my) {
+	if m.filterInput != "" {
+		if mx < s.treeW && mouseLeftPress(msg) {
+			for _, row := range s.treeRows {
+				if my >= row.y && my < row.y+row.height {
+					m.treeCursor = row.index
+					m.chooseSearchResult()
+					break
+				}
+			}
+		}
+		return m, nil
+	}
+	if m.ed().DisabledReason() == "" && mouseLeftPress(msg) && s.advancedToggle.contains(mx, my) {
 		m.toggleAdvanced()
 		return m, nil
 	}
@@ -322,7 +326,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.openLanguageSelector()
 		return m, nil
 	}
-	if mouseLeftPress(msg) && s.descRow.contains(mx, my) {
+	if m.ed().DisabledReason() == "" && mouseLeftPress(msg) && s.descRow.contains(mx, my) {
 		m.startDescriptionEdit()
 		return m, nil
 	}
@@ -352,8 +356,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				m.treeCursor = idx
 				m.selectCurrentNode()
 				if len(m.flat[idx].Children) > 0 {
-					m.flat[idx].Expanded = !m.flat[idx].Expanded
-					m.rebuildFlat()
+					m.activateTree()
 				}
 				m.ensureTreeCursorVisible()
 				break
@@ -435,7 +438,11 @@ func (m *Model) requestSave() (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	return m.confirmAction(msg.String())
+}
+
+func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
+	switch action {
 	case "y", "Y":
 		return m.requestSave()
 	case "n", "N":
@@ -461,14 +468,18 @@ func (m *Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	return m.overlayAction(msg.String())
+}
+
+func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 	if m.overlay == overlayDetail {
-		switch msg.String() {
+		switch action {
 		case "up", "k", "down", "j", "pgup", "pgdown", "home", "g", "end", "G":
-			m.scrollDetail(msg.String())
+			m.scrollDetail(action)
 			return m, nil
 		}
 	}
-	switch msg.String() {
+	switch action {
 	case "esc", "ctrl+c":
 		m.closeOverlay()
 		return m, nil
@@ -509,23 +520,6 @@ func (m *Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	browsing := m.filterInput != "" && !m.filterActive
-
-	if browsing && msg.String() == "enter" {
-		pkg := ""
-		if cur := m.currentTreeNode(); cur != nil && !cur.IsGroup {
-			pkg = cur.PkgName
-		}
-		query := m.filterInput
-		m.filterInput = ""
-		m.rebuildFlat()
-		if pkg == "" {
-			return m, nil
-		}
-		m.jumpToMatch(pkg, m.matchedOptionIn(pkg, query))
-		return m, nil
-	}
-
 	switch msg.String() {
 	case "up", "k":
 		m.moveTreeCursor(-1)
@@ -565,13 +559,7 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.downEdgeIdx++
 		}
 	case "enter", " ":
-		if cur := m.currentTreeNode(); cur != nil && len(cur.Children) > 0 {
-			cur.Expanded = !cur.Expanded
-			m.rebuildFlat()
-			m.ensureTreeCursorVisible()
-		} else if !m.isGroupSelected() {
-			m.focusArea = 1
-		}
+		m.activateTree()
 	case "z":
 		m.collapseAll()
 	case "Z":
@@ -632,23 +620,8 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.menuconfigErr = m.sess().CaptureError()
 		return m, nil
 	}
-	if menuconfigIdx >= 0 && m.optCursor == menuconfigIdx && msg.String() == "enter" {
-		if m.hasKConfigTree() && m.openKConfig(m.selectedPkg) {
-			return m, nil
-		}
-		entries := m.ed().KConfigs[m.selectedPkg]
-		m.menuconfigErr = nil
-		m.runningMenuconfig = true
-		m.saved = false
-		return m, m.runMenuconfig(entries[0])
-	}
-
-	if msg.String() == "enter" && m.optCursor < len(visible) {
-		item := visible[m.optCursor]
-		if item.Opt.Type() == api.OptionChoice && len(item.Opt.Values()) > 1 {
-			m.openChoiceOverlay(item.Name, item.Opt.Values())
-			return m, nil
-		}
+	if msg.String() == "enter" {
+		return m.activateOption()
 	}
 
 	switch msg.String() {
@@ -668,7 +641,7 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.optCursor < len(visible) {
 			m.openDetailOverlay(visible[m.optCursor])
 		}
-	case " ", "enter", "right", "l":
+	case " ", "right", "l":
 		m.handleOptionAction(visible, presetIdx, false, msg.String())
 	case "left", "h":
 		m.handleOptionAction(visible, presetIdx, true, msg.String())

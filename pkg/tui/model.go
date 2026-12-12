@@ -94,6 +94,8 @@ type Model struct {
 	choiceValues []string
 	detailOff    int
 
+	positions    map[string]navigation
+	searchOrigin *navigation
 	filterActive bool
 	filterInput  string
 
@@ -736,6 +738,7 @@ func flattenTree(nodes []*TreeNode) []*TreeNode {
 
 func (m *Model) selectFirstPkg() {
 	if len(m.flat) > 0 && !m.flat[0].IsGroup && m.flat[0].PkgName == GlobalPkgName {
+		m.treeCursor = 0
 		m.selectedPkg = GlobalPkgName
 		m.buildOptionItems()
 		return
@@ -827,6 +830,7 @@ func (m *Model) getValue(name string) any {
 }
 
 func (m *Model) setValue(name string, val any) {
+	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	ed := m.ed()
 	st := ed.State(m.selectedPkg, name)
 	isGlobal := m.selectedPkg == GlobalPkgName || m.selectedPkg == ""
@@ -1078,11 +1082,13 @@ func (m *Model) isOptionModified(name string) bool {
 }
 
 func (m *Model) resetOption(name string) {
+	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	m.ed().Reset(m.selectedPkg, name)
 	m.refreshPreview()
 }
 
 func (m *Model) resetOptionToDefault(name string) {
+	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	m.ed().Revert(m.selectedPkg, name)
 	m.refreshPreview()
 }

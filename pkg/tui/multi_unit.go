@@ -24,6 +24,12 @@ func (m *Model) SwitchScope(idx int) {
 		return
 	}
 	prevIdx := sess.ActiveIndex()
+	if m.positions == nil {
+		m.positions = map[string]navigation{}
+	}
+	if m.ed().DisabledReason() == "" {
+		m.positions[m.ed().Name()] = m.position()
+	}
 	sess.SelectScope(idx)
 	if sess.ActiveIndex() == prevIdx {
 		return
@@ -32,19 +38,7 @@ func (m *Model) SwitchScope(idx int) {
 		m.focusArea = 0
 		return
 	}
-	if m.focusActive() {
-		m.tree = m.buildWorkbenchTree()
-	} else {
-		m.tree = buildDepGraph(m.packages, m.deps)
-	}
-	m.treeCursor = 0
-	m.optCursor = 0
-	m.treeOff = 0
-	m.optOff = 0
-	m.rebuildFlat()
-	if len(m.flat) > 0 {
-		m.selectFirstPkg()
-	}
+	m.restorePosition(m.positions[m.ed().Name()])
 }
 
 func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeTabHitbox) {
