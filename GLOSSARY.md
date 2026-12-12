@@ -56,6 +56,18 @@ _Avoid_: 自带 git 子包, own-Git 子包, 第三方子包
 `pkg/config` 内承载单构建单元与多构建单元选项编辑、继承来源展示、差异比较、KConfig 持久化与稀疏写回的模块；它直接读取 `ConfigEngine` 求出的 `EffectiveConfig`，不再维护镜像表。
 _Avoid_: 编辑器镜像表, 平行投影, 配置快照, Editor, EditorInput
 
+**配置作用域** (configuration scope):
+配置会话中归属于一个构建单元的编辑范围，包含该单元的继承来源、编辑基准与待提交的修改。构建单元存在不代表其配置作用域当前可编辑。
+_Avoid_: 单元标签页, 编辑副本
+
+**配置差异** (configuration change set):
+配置会话中相对编辑基准、需要写回工程配置的变化。即使有效值不变，新增显式覆写或遮断继承也属于配置差异；撤销到原状的操作不属于配置差异。
+_Avoid_: 操作次数, 有效值差异
+
+**Kconfig 意图** (Kconfig intent):
+一个构建单元对某个构建包的 Kconfig 内容所提出的要求：不指定内容、指定预设或指定配置文本。预设与保存的文本并存时，以文本为准，预设标明来源；普通构建包选项和源码目录中残留的 `.config` 本身不构成内容要求。
+_Avoid_: 磁盘现状, 上次生成结果
+
 **阶段运行时** (phase runtime):
 `pkg/api` 内承载某个生命周期阶段（`OnConfig` / `OnConfigureDeps` / `OnBuild` / `OnInstall` / `OnClean`）所需事实的不可变值：输入为 `BindPhaseFacts`，校验后为 `BindPhaseState`，缺失必需事实在声明期返回 `*BindPhaseError`，绝不把 nil 交给脚本；同一事实只实现一次，五个上下文只留一语句转发。
 _Avoid_: runtimeEnv, 上下文状态, 可选字段袋, BindRuntimeConfig
