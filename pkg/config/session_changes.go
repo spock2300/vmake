@@ -398,7 +398,6 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 			if u.draftLeaf == nil {
 				u.draftLeaf = newConfigFile()
 			}
-			stripGlobalOptionsFromEntries(u.draftLeaf, s.options)
 			u.expandDraftMasks()
 		} else {
 			for _, c := range u.changes {

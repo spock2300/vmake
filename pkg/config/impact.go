@@ -50,7 +50,9 @@ func (u *ScopeSession) settings() BuildSettings {
 	return BuildSettings{Chip: u.preview.ActiveChip.Profile.Name, Toolchain: u.preview.Toolchain, Platform: platform, Axes: u.curEC.BuildAxes(), Diagnostics: ds}
 }
 func (u *ScopeSession) publicValue(pkg, name string) ResolvedOption {
-	v := u.Value(Ref{Pkg: pkg, Option: name})
+	return u.visibleOwner(u.Value(Ref{Pkg: pkg, Option: name}))
+}
+func (u *ScopeSession) visibleOwner(v ResolvedOption) ResolvedOption {
 	if v.Owner != "" && u.parent.dependencies != nil {
 		if _, ok := u.parent.dependencies().outgoing[v.Owner]; !ok {
 			v.Owner = ""

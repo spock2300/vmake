@@ -28,6 +28,7 @@ type declaredUnit struct {
 }
 
 type declaratorOptions struct {
+	strictDraft      bool
 	includeAll       bool
 	collectAllErrors bool
 	inspectUnit      func(u *BuildUnitState) (*Inspection, error)
@@ -48,6 +49,7 @@ func formatUnitCycleError(stack []string, unitName string) error {
 }
 
 type unitDeclarator struct {
+	strictDraft      bool
 	plan             *MultiUnitPlan
 	includeAll       bool
 	collectAllErrors bool
@@ -60,6 +62,7 @@ type unitDeclarator struct {
 func (p *MultiUnitPlan) newDeclarator(opts declaratorOptions) *unitDeclarator {
 	return &unitDeclarator{
 		plan:             p,
+		strictDraft:      opts.strictDraft,
 		includeAll:       opts.includeAll,
 		collectAllErrors: opts.collectAllErrors,
 		inspectUnit:      opts.inspectUnit,
@@ -314,8 +317,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		}
 		present := IsPackageSourcePresent(u.Ctx, pkgName, node)
 		pkgMeta[pkgName] = pkgBuildMetaFor(u.Ctx, node, visPath, !present)
-		checking := u.Ctx.ws != nil && u.Ctx.ws.draftCheck
-		if checking && included && (!present || node.Pkg == nil) {
+		if c.strictDraft && included && (!present || node.Pkg == nil) {
 			errs = append(errs, fmt.Errorf("unit %q package %s: cannot check without a materialized source tree", u.Name, pkgName))
 		}
 		if !included || node.Pkg == nil || !present {
@@ -337,7 +339,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			tc = insp.packageToolchains[pkgName]
 		}
 
-		if checking && tc != nil {
+		if c.strictDraft && tc != nil {
 			name := u.Ctx.Values().PackageToolchainWithDefault(pkgName, tc.Name)
 			if name != tc.Name {
 				bound, err := installedTools.bind(name, packageToolDemand(u.Ctx, pkgName))
@@ -359,6 +361,12 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 				crossUnitMeta:   crossUnitMeta,
 			})
 		})
+		if c.strictDraft && err == nil && buildCtx != nil && tc != nil {
+			demand := packageToolDemand(u.Ctx, pkgName)
+			if final := demand.WithTargets(buildCtx.GetTargets()); final != demand {
+				_, err = installedTools.bind(tc.Name, final)
+			}
+		}
 		if err != nil {
 			depUnits = depUnits[:previousDepCount]
 			if errors.Is(err, errCircularUnitDependency) {

@@ -283,7 +283,7 @@ func (u *ScopeSession) UndoSuggestion() error {
 		applyDraftLeafKey(v.draftLeaf, "", undo.before, e.Package, e.Option)
 	}
 	if err := v.evaluateTrial(); err != nil {
-		return err
+		return fmt.Errorf("%s", u.parent.diagnostic(err.Error()))
 	}
 	u.publishTrial(v)
 	u.parent.undo = nil

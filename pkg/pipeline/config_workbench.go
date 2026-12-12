@@ -203,9 +203,12 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 
 	graph := ctx.DepGraph
 	var private []string
-	for pkg := range graph.Packages {
+	for pkg, node := range graph.Packages {
 		if _, ok := deps[pkg]; !ok {
 			private = append(private, pkg)
+			if node != nil && node.RelPath != "" {
+				private = append(private, "//"+node.RelPath)
+			}
 			continue
 		}
 		for key, opt := range rawOptions[pkg] {

@@ -2,7 +2,6 @@ package config
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -115,10 +114,7 @@ func (s *search) condition(c ConditionReason, want bool) []plan {
 		}
 		return slices.DeleteFunc(out, func(p plan) bool {
 			base, opts := s.scope.conditionInputs(c.source)
-			vals := maps.Clone(base)
-			if vals == nil {
-				vals = make(map[string]any)
-			}
+			vals := optionValues(base)
 			for _, e := range p {
 				vals[e.Option] = e.Value
 			}
@@ -192,20 +188,22 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		if !s.step() {
 			break
 		}
-		if !active && (!u.preview.ActivePackages[d.from] || !slices.Contains(u.preview.ActiveDeps[d.from], pkg)) {
+		if !active && !u.preview.ActivePackages[d.from] {
 			continue
 		}
 		r := u.reason(d)
 		var edge []plan
-		if r.Matched == active {
-			edge = []plan{{}}
+		if len(r.Conditions) == 0 {
+			if r.Matched == active {
+				edge = []plan{{}}
+			}
 		} else {
-			if !active && len(r.Conditions) > 0 {
+			if !active {
 				edge = []plan{{}}
 			}
 			for _, c := range r.Conditions {
 				edge = s.combine(edge, s.condition(c, active), !active)
-				if s.steps > maxSteps {
+				if s.steps > maxSteps || (!active && len(edge) == 0) {
 					break
 				}
 			}
@@ -213,8 +211,10 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		if active && len(edge) == 0 {
 			continue
 		}
-		via := s.paths(d.from, active, path)
-		plans = s.combine(plans, s.combine(edge, via, active), !active)
+		if active || r.Matched {
+			edge = s.combine(edge, s.paths(d.from, active, path), active)
+		}
+		plans = s.combine(plans, edge, !active)
 		if !active && len(plans) == 0 {
 			break
 		}

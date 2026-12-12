@@ -1,0 +1,110 @@
+package pipeline
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
+)
+
+func TestGuidanceChangingSharedGate(t *testing.T) {
+	for _, scenario := range []string{"alternate-source", "two-gates", "inactive-chip"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			mid := localNode("//mid", "//dep")
+			mid.Source.Dir = t.TempDir()
+			ctx.DepGraph.Packages["//mid"] = mid
+			app := ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//mid"}
+			want := scenario != "alternate-source"
+			gate, b := api.Enabled("gate"), api.Enabled("b")
+			app.Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.GlobalOption("gate").SetDefault(!want)
+				if scenario == "inactive-chip" {
+					c.SetChipProfile(api.ChipProfile{Name: "x", TargetOS: "none"})
+				}
+			})
+			mid.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(!want); c.Option("b").SetDefault(!want) })
+			if want {
+				app.Pkg.AddRequiresIf(gate, "//mid")
+			} else {
+				app.Deps = append(app.Deps, "//dep")
+				app.Pkg.AddRequires("//mid").AddRequiresIf(gate, "//dep")
+			}
+			switch scenario {
+			case "alternate-source":
+				mid.Pkg.AddRequiresIf(api.All(api.Not(gate), b), "//dep")
+			case "two-gates":
+				mid.Pkg.AddRequiresIf(api.Any(api.Not(gate), b), "//dep")
+			case "inactive-chip":
+				mid.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }).AddRequiresIf(api.Eq("target_os", "none"), "//dep")
+			}
+			u := guidanceSession(t, ctx).Active()
+			a, err := u.Analyze(t.Context(), "//dep", want)
+			if err != nil || a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 2 {
+				t.Fatalf("analysis: %+v %v", a, err)
+			}
+			if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] != want {
+				t.Fatalf("apply: %v", err)
+			}
+		})
+	}
+}
+
+func TestGuidancePackagePlatform(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	app := ctx.DepGraph.Packages["//app"]
+	app.Deps = []string{"//dep"}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }).AddRequiresIf(api.Eq("target_os", "linux"), "//dep")
+	ctx.Config.SetOption("//app", "target_os", "none")
+	s := guidanceSession(t, ctx)
+	u := s.Active()
+	for range 2 {
+		a, err := u.Analyze(t.Context(), "//dep", true)
+		if err != nil || a.Status == "suggestions" {
+			t.Fatalf("global edit bypasses package override: %+v %v", a, err)
+		}
+		if _, err := s.Commit(nil); err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+			t.Fatal(p)
+		}
+	}
+}
+
+func TestGuidanceToolchainProvenance(t *testing.T) {
+	project := registerTargetDefaultsToolchain(t, "zz-project", "linux", "x86-linux-gnu")
+	member := registerTargetDefaultsToolchain(t, "zz-member", "none", "arm-none-eabi")
+	u := guidanceFixture(t, func(app, dep *api.Package) {
+		app.OnConfig(func(c *api.ConfigContext) {
+			c.GlobalOption("target_os").SetDefault("")
+			c.ToolchainOption().SetDefault(member)
+		}).AddRequiresIf(api.Eq("target_os", "none"), "//dep")
+	}).Active()
+	u.Set("", "toolchain", project)
+	if p, ok := u.RefreshPreview(); !ok {
+		t.Fatal(p.Err)
+	}
+	e, err := u.Explain("//dep")
+	if err != nil || !e.Active {
+		t.Fatal(e, err)
+	}
+	if v := e.Incoming[0].Conditions[0].Current; v.Value != "none" || v.Provenance != config.ProvenanceToolchain {
+		t.Fatal(v)
+	}
+}
+
+func TestGuidanceConsumerDiscoveryUsesDefinitions(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	bad := missingGuidanceCompiler(t)
+	ctx.DepGraph.Roots = []string{"//app", "//dep"}
+	ctx.DepGraph.Packages["//app"].Pkg.OnBuild(func(c *api.BuildContext) { c.Target("bundle").SetKind(api.TargetVoid).UseTargetOutput("@up://dep:lib") })
+	ctx.DepGraph.Packages["//dep"].Pkg.OnConfig(func(c *api.ConfigContext) { c.ToolchainOption().SetDefault(bad) }).OnBuild(func(c *api.BuildContext) { c.Target("lib").SetKind(api.TargetStatic) })
+	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"up": {Root: "//dep", Global: &config.GlobalConfig{Toolchain: "host"}}, "down": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}}
+	s := guidanceSession(t, ctx)
+	if got := s.Scope("up").Consumers(); !slices.Equal(got, []string{"down"}) {
+		t.Fatalf("consumers=%v", got)
+	}
+}

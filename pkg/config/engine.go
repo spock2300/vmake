@@ -200,6 +200,12 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		ec.active = bfsReachable(in.Roots, ec.activeDeps)
 	}
 
+	if in.Preview != nil {
+		filter := *ec
+		filter.Globals = maps.Clone(ec.Globals)
+		filter.projectGlobals = maps.Clone(ec.projectGlobals)
+		in.Preview.filter = &filter
+	}
 	ec.resolveActiveChipAndToolchain(in)
 	ec.computePlatformAndAxes()
 
@@ -681,12 +687,6 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 				schema := ec.schemas[name]
 				vals := ec.packageValuesWithBase(name, ec.projectGlobals)
 				opts := mergePackageAndGlobalOptions(schema.Options, ec.VisibleGlobalOptions(name))
-				if p := in.Preview; p != nil {
-					if p.filterInputs == nil {
-						p.filterInputs = make(map[string]map[string]any)
-					}
-					p.filterInputs[name] = vals
-				}
 				newDeps, err := in.FilterDeps(name, vals, opts)
 				if err != nil {
 					return err
@@ -1178,7 +1178,9 @@ func (ec *EffectiveConfig) PackageValuesWithBase(pkg string, base map[string]any
 }
 
 func (ec *EffectiveConfig) packageValuesWithBase(pkg string, base map[string]any) map[string]any {
-	resolved := ec.resolvePackageOptions(pkg, base)
+	return optionValues(ec.resolvePackageOptions(pkg, base))
+}
+func optionValues(resolved map[string]ResolvedOption) map[string]any {
 	out := make(map[string]any, len(resolved))
 	for k, res := range resolved {
 		out[k] = res.Value

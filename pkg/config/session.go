@@ -282,7 +282,6 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 	var leaf *ConfigFile
 	if in.LeafConfig != nil {
 		leaf = in.LeafConfig.Clone()
-		stripGlobalOptionsFromEntries(leaf, s.options)
 	} else {
 		leaf = buildSparseConfig(s.options, in.Values, in.GlobalValues, s.desc)
 	}
@@ -363,26 +362,6 @@ func cloneConfigTiers(tiers []ConfigTier) []ConfigTier {
 		out[i] = ConfigTier{Source: t.Source, Config: t.Config.Clone()}
 	}
 	return out
-}
-
-func stripGlobalOptionsFromEntries(cfg *ConfigFile, options map[string]map[string]*api.Option) {
-	if cfg == nil || len(cfg.Entries) == 0 || len(options) == 0 {
-		return
-	}
-	for pkgName, entry := range cfg.Entries {
-		if entry == nil || len(entry.Options) == 0 {
-			continue
-		}
-		pkgOpts := options[pkgName]
-		if len(pkgOpts) == 0 {
-			continue
-		}
-		for k := range entry.Options {
-			if opt := pkgOpts[k]; opt != nil && opt.IsGlobal() {
-				delete(entry.Options, k)
-			}
-		}
-	}
 }
 
 func buildSparseConfig(

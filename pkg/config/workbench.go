@@ -23,7 +23,7 @@ type ActiveChipState struct {
 }
 
 type Preview struct {
-	filterInputs   map[string]map[string]any
+	filter         *EffectiveConfig
 	Diagnostics    []Diagnostic
 	Err            error
 	Roots          []string

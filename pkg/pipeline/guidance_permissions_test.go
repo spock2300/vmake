@@ -141,7 +141,8 @@ func TestGuidanceHostPermission(t *testing.T) {
 	}
 }
 
-func TestGuidanceToolBinding(t *testing.T) {
+func missingGuidanceCompiler(t *testing.T) string {
+	t.Helper()
 	bad := registerTargetDefaultsToolchain(t, "zz-uninstalled", "", "")
 	tc, err := toolchain.GetManager().GetToolchain(bad)
 	if err != nil {
@@ -153,72 +154,93 @@ func TestGuidanceToolBinding(t *testing.T) {
 	if err == nil {
 		t.Fatal("fake tool valid")
 	}
-	t.Log(err)
+	return bad
+}
+
+func TestGuidanceToolBinding(t *testing.T) {
+	bad := missingGuidanceCompiler(t)
 	for _, multi := range []bool{false, true} {
-		ctx := sessionFixture(t).ctx
-		app, dep := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages["//dep"]
-		app.Deps = []string{"//dep"}
-		app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("switch").SetDefault(false) }).AddRequiresIf(api.Enabled("switch"), "//dep")
-		dep.Pkg.OnConfig(func(c *api.ConfigContext) { c.ToolchainOption().SetDefault(bad) })
-		var declared string
-		dep.Pkg.OnBuild(func(c *api.BuildContext) { declared = c.CC(); c.Target("dep").SetKind(api.TargetStatic) })
-		if multi {
-			ctx.Config.HasUnitsField = true
-			ctx.Config.Units = map[string]*config.UnitConfig{"main": {Root: "//app"}}
-		}
-		s := guidanceSession(t, ctx)
-		u := s.Active()
-		a, err := u.Analyze(t.Context(), "//dep", true)
-		if err != nil || len(a.Suggestions) == 0 {
-			t.Fatalf("no plan %v %+v", err, a)
-		}
-		c, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.Check != "failed" || declared != "" || !strings.Contains(c.Blocked, bad) {
-			t.Errorf("multi=%t, strict=%s, declared CC=%s, missing package-specific CC ignored", multi, c.Check, declared)
+		for _, kind := range []string{"native", "host-library", "host-void"} {
+			host := kind != "native"
+			ctx := sessionFixture(t).ctx
+			app, dep := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages["//dep"]
+			app.Deps = []string{"//dep"}
+			app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("switch").SetDefault(false) }).AddRequiresIf(api.Enabled("switch"), "//dep")
+			dep.Pkg.OnConfig(func(c *api.ConfigContext) { c.SetHostPackage(host); c.ToolchainOption().SetDefault(bad) })
+			declared := false
+			dep.Pkg.OnBuild(func(c *api.BuildContext) {
+				declared = true
+				if kind == "host-void" {
+					c.Target("dep").SetKind(api.TargetVoid)
+				} else {
+					c.Target("dep").SetKind(api.TargetStatic)
+				}
+			})
+			if multi {
+				ctx.Config.HasUnitsField = true
+				ctx.Config.Units = map[string]*config.UnitConfig{"main": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}
+			}
+			s := guidanceSession(t, ctx)
+			u := s.Active()
+			a, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || len(a.Suggestions) == 0 {
+				t.Fatalf("no plan %v %+v", err, a)
+			}
+			c, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if declared != host || (c.Check == "passed") != (kind == "host-void") || (kind != "host-void" && !strings.Contains(c.Blocked, bad)) {
+				t.Errorf("multi=%t kind=%s declared=%v strict=%s error=%s", multi, kind, declared, c.Check, c.Blocked)
+			}
 		}
 	}
 }
 
 func TestGuidancePrivateDiagnostic(t *testing.T) {
-	ctx := sessionFixture(t).ctx
-	ctx.Config.Global.Toolchain = "host"
-	app := ctx.DepGraph.Packages["//app"]
-	const pub = "org/sdk/api"
-	const priv = "org/sdk/hidden"
-	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"api": "//api"}}, Dir: t.TempDir(), LocalPath: true}
-	for _, id := range []string{pub, priv} {
-		dir := t.TempDir()
-		src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
-		src.Container = "org/sdk"
-		src.RelPath = strings.TrimPrefix(id, "org/sdk/")
-		n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.NewPackage().SetName(id))
-		n.Exported = id == pub
-		ctx.DepGraph.Packages[id] = n
-	}
-	app.Deps = []string{pub}
-	app.Pkg.OnConfig(func(c *api.ConfigContext) {
-		c.Option("switch").SetDefault(false)
-		c.SetChipProfile(api.ChipProfile{Name: "A"})
-	}).AddRequiresIf(api.Enabled("switch"), pub)
-	pubnode := ctx.DepGraph.Packages[pub]
-	pubnode.Deps = []string{priv}
-	pubnode.Pkg.AddRequires("//hidden")
-	setChipProfile(ctx.DepGraph.Packages[priv], api.ChipProfile{Name: "B"})
-	s := guidanceSession(t, ctx)
-	u := s.Active()
-	if _, err := u.Explain(priv); err == nil {
-		t.Fatal("private package visible")
-	}
-	a, err := u.Analyze(t.Context(), pub, true)
-	if err != nil || len(a.Suggestions) == 0 {
-		t.Fatalf("no plan %v %+v", err, a)
-	}
-	js, _ := json.Marshal(a)
-	if strings.Contains(string(js), priv) {
-		t.Errorf("hidden package exposed by analysis: %+v %s", a.Suggestions[0].Impact.After.Diagnostics, a.Suggestions[0].Blocked)
+	for _, relative := range []bool{false, true} {
+		ctx := sessionFixture(t).ctx
+		ctx.Config.Global.Toolchain = "host"
+		app := ctx.DepGraph.Packages["//app"]
+		const pub = "org/sdk/api"
+		const priv = "org/sdk/hidden"
+		ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"api": "//api"}}, Dir: t.TempDir(), LocalPath: true}
+		for _, id := range []string{pub, priv} {
+			dir := t.TempDir()
+			src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+			src.Container = "org/sdk"
+			src.RelPath = strings.TrimPrefix(id, "org/sdk/")
+			n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.NewPackage().SetName(id))
+			n.Exported = id == pub
+			ctx.DepGraph.Packages[id] = n
+		}
+		app.Deps = []string{pub}
+		app.Pkg.OnConfig(func(c *api.ConfigContext) {
+			c.Option("switch").SetDefault(false)
+			c.SetChipProfile(api.ChipProfile{Name: "A"})
+		}).AddRequiresIf(api.Enabled("switch"), pub)
+		pubnode := ctx.DepGraph.Packages[pub]
+		pubnode.Deps = []string{priv}
+		if relative {
+			pubnode.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("fork").SetDefault(false) }).AddRequiresIf(api.Enabled("fork"), "//hidden").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//hidden", "mode", true) })
+			ctx.DepGraph.Packages[priv].Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("mode").SetInternal(true).SetDefault(false) })
+		} else {
+			pubnode.Pkg.AddRequires("//hidden")
+			setChipProfile(ctx.DepGraph.Packages[priv], api.ChipProfile{Name: "B"})
+		}
+		s := guidanceSession(t, ctx)
+		u := s.Active()
+		if _, err := u.Explain(priv); err == nil {
+			t.Fatal("private package visible")
+		}
+		a, err := u.Analyze(t.Context(), pub, true)
+		if err != nil || len(a.Suggestions) == 0 {
+			t.Fatalf("no plan %v %+v", err, a)
+		}
+		js, _ := json.Marshal(a)
+		if relative && a.Status != "blocked" || !relative && len(a.Suggestions[0].Impact.After.Diagnostics) == 0 || strings.Contains(string(js), "hidden") {
+			t.Errorf("relative=%v: %s", relative, js)
+		}
 	}
 }
 
@@ -239,8 +261,8 @@ func TestGuidancePrivateOption(t *testing.T) {
 		n.Exported = true
 		ctx.DepGraph.Packages[id] = n
 	}
-	app.Deps = []string{B, A}
-	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("switch").SetDefault(false) }).AddRequires(B).AddRequiresIf(api.Enabled("switch"), A)
+	app.Deps = []string{B, A, "//dep"}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("switch").SetDefault(false); c.Option("gate").SetDefault(false) }).AddRequires(B).AddRequiresIf(api.All(api.Enabled("switch"), api.Not(api.Enabled("gate"))), A).AddRequiresIf(api.Enabled("gate"), "//dep")
 	for _, id := range []string{A, B} {
 		p := ctx.DepGraph.Packages[id]
 		p.Deps = []string{C}
@@ -260,7 +282,21 @@ func TestGuidancePrivateOption(t *testing.T) {
 		t.Fatalf("no plan %v %+v", err, a)
 	}
 	js, _ := json.Marshal(a)
-	if strings.Contains(string(js), "secret") {
-		t.Errorf("hidden option exposed by analysis: %s", a.Suggestions[0].Blocked)
+	if strings.Contains(string(js), "secret") || a.Status != "blocked" {
+		t.Fatalf("private analysis: %s", js)
+	}
+	activate, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil || activate.Status != "suggestions" {
+		t.Fatal(activate, err)
+	}
+	if err := u.ApplySuggestion(activate.Suggestions[0]); err != nil {
+		t.Fatal(err)
+	}
+	u.Set("//app", "switch", true)
+	if p, ok := u.RefreshPreview(); !ok {
+		t.Fatal(p.Err)
+	}
+	if err := u.UndoSuggestion(); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("private undo: %v", err)
 	}
 }

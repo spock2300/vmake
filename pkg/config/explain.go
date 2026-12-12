@@ -125,12 +125,12 @@ func (p Preview) activePath(pkg string) []string {
 	return nil
 }
 
-func (u *ScopeSession) conditionInputs(pkg string) (map[string]any, map[string]*api.Option) {
-	values, ok := u.preview.filterInputs[pkg]
-	if !ok {
-		values = u.curEC.packageValuesWithBase(pkg, u.curEC.projectGlobals)
+func (u *ScopeSession) conditionInputs(pkg string) (map[string]ResolvedOption, map[string]*api.Option) {
+	ec := u.preview.filter
+	if ec == nil {
+		ec = u.curEC
 	}
-	return values, mergePackageAndGlobalOptions(u.Options[pkg], u.curEC.VisibleGlobalOptions(pkg))
+	return ec.resolvePackageOptions(pkg, ec.projectGlobals), mergePackageAndGlobalOptions(u.Options[pkg], ec.VisibleGlobalOptions(pkg))
 }
 
 func (u *ScopeSession) reason(d *dependency) DependencyReason {
@@ -138,7 +138,8 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 	if len(d.alternatives) == 0 {
 		return r
 	}
-	vals, opts := u.conditionInputs(d.from)
+	resolved, opts := u.conditionInputs(d.from)
+	vals := optionValues(resolved)
 	var describe func(api.Condition) ConditionReason
 	describe = func(c api.Condition) ConditionReason {
 		op, name, vs, children, hit, err := api.BindCondition(c, vals, opts)
@@ -158,12 +159,11 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			if def.IsGlobal() {
 				fact.Package = ""
 			}
-			current := u.publicValue(fact.Package, name)
-			if value, ok := vals[name]; ok {
-				if !SameValue(current.Value, value) {
-					current = ResolvedOption{Value: value, Provenance: ProvenanceDefault}
-				}
+			current := resolved[name]
+			if visible := u.publicValue(d.from, name); SameValue(visible.Value, current.Value) && visible.Explicit == current.Explicit && (current.Explicit || visible.Provenance == current.Provenance) {
+				current = visible
 			}
+			current = u.visibleOwner(current)
 			fact.Current = &current
 		}
 		for _, child := range children {

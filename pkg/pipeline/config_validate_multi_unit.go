@@ -41,7 +41,8 @@ func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator) []st
 func validateMultiUnitDeclarations(plan *MultiUnitPlan, decl *unitDeclarator) []string {
 	var issues []string
 	if decl == nil {
-		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true})
+		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.draftCheck
+		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true, strictDraft: strictDraft})
 		if err := decl.declareUnits(plan.Active); err != nil {
 			issues = append(issues, err.Error())
 		}
