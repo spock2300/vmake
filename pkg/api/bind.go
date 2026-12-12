@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -619,27 +618,22 @@ func BindVisibilityFlags(hidden bool) (cflags, cxxflags []string) {
 	return []string{"-fvisibility=hidden"}, []string{"-fvisibility=hidden", "-fvisibility-inlines-hidden"}
 }
 
-var errNamedOutputNotFound = errors.New("named output not found")
-
 type namedOutputNotFoundError struct {
 	msg string
 }
 
 func (e namedOutputNotFoundError) Error() string { return e.msg }
 
-func (e namedOutputNotFoundError) Is(target error) bool {
-	return target == errNamedOutputNotFound
-}
-
 func BindNamedOutputNotFoundError(targetName, outputName string) error {
 	if outputName == "" {
-		return namedOutputNotFoundError{msg: fmt.Sprintf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", targetName)}
+		return fmt.Errorf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", targetName)
 	}
 	return namedOutputNotFoundError{msg: fmt.Sprintf("target %q has no named output %q", targetName, outputName)}
 }
 
 func BindIsNamedOutputNotFound(err error) bool {
-	return errors.Is(err, errNamedOutputNotFound)
+	_, ok := err.(namedOutputNotFoundError)
+	return ok
 }
 
 type BindTargetInstallMode uint8

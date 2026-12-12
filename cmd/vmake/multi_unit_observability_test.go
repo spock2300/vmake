@@ -557,19 +557,22 @@ func TestMultiUnitOptionalOutputMissingDoesNotLeakUnitDep(t *testing.T) {
 	writeCLIFiles(t, dir, map[string]string{
 		"vmake.json": `{"roots":["//prod","//cons"]}`,
 		"prod/build.go": `package main
-import "github.com/spock2300/vmake/pkg/api"
+import ("os";"path/filepath";"github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("prod").SetKind(api.TargetVoid)
+		ctx.Target("prod").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			return os.WriteFile(filepath.Join(ctx.SourceDir(),"ran"),[]byte("prod"),0644)
+		})
 	})
 }
 `,
 		"cons/build.go": `package main
-import "github.com/spock2300/vmake/pkg/api"
+import ("os";"path/filepath";"github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		c := ctx.Target("cons").SetKind(api.TargetVoid)
-		_ = c.UseOptionalTargetOutput("@prod://prod:prod", "missing")
+		if c.UseOptionalTargetOutput("@prod://prod:prod", "missing")!="" || len(c.Inputs())!=0 {panic("optional output leaked")}
+		c.SetBuildFunc(func(p *api.Package)error{return os.WriteFile(filepath.Join(ctx.SourceDir(),"ran"),[]byte("cons"),0644)})
 	})
 }
 `,
@@ -595,6 +598,67 @@ func Main(p *api.Package) {
 		if u.Name == "cons" && len(u.DependsOn) != 0 {
 			t.Fatalf("expected no unit dependency when optional output is absent, got %v", u.DependsOn)
 		}
+	}
+	for _, args := range [][]string{{"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}, {"build"}} {
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
+		if code != 0 {
+			t.Errorf("%v exit %d: %s", args, code, stderr)
+			continue
+		}
+		if args[0] == "inspect" {
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil || len(env.Data.Units) != 1 || env.Data.Units[0].Name != "cons" || len(env.Data.Units[0].DependsOn) != 0 {
+				t.Fatal(stdout, err)
+			}
+			continue
+		}
+		for _, pkg := range []string{"prod", "cons"} {
+			path := filepath.Join(dir, pkg, "ran")
+			data, err := os.ReadFile(path)
+			if pkg == "prod" && len(args) > 1 {
+				if !os.IsNotExist(err) {
+					t.Errorf("excluded producer ran: %v %s", err, data)
+				}
+				continue
+			}
+			if err != nil || string(data) != pkg {
+				t.Errorf("%v: %s %q %v", args, pkg, data, err)
+			} else {
+				os.Remove(path)
+			}
+		}
+	}
+}
+
+func TestFilteredOptionalOutputErrors(t *testing.T) {
+	for _, tc := range []struct{ name, ref, producer, consumer, want string }{
+		{"unit", "@unknown://prod:p", "", "", "unknown build unit"},
+		{"package", "@prod://other:p", "", "", "is not active"},
+		{"target", "@prod://prod:unknown", "", "", "not found"},
+		{"direction", "@prod://prod:p", "", `p.OnConfig(func(c *api.ConfigContext){c.SetHostPackage(true)})`, "cannot depend on non-host"},
+		{"test", "@prod://prod:p", `t.SetTest(true)`, "", "cannot reference test target"},
+		{"cycle", "@prod://prod:p", `t.UseOptionalTargetOutput("@cons://cons:c","missing")`, "", "circular build unit dependency"},
+		{"declaration", "@prod://prod:p", `t.UseTargetOutput(":p","invalid")`, "", "invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, state := canonicalTempDir(t), canonicalTempDir(t)
+			const pre = `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package){
+`
+			writeCLIFiles(t, dir, map[string]string{
+				"vmake.json":           `{"roots":["//prod","//cons"]}`,
+				"configs/default.json": `{"units":{"prod":{"root":"//prod"},"cons":{"root":"//cons"}}}`,
+				"prod/build.go":        pre + `p.OnBuild(func(c *api.BuildContext){t:=c.Target("p").SetKind(api.TargetVoid);_ = t;` + tc.producer + `})}`,
+				"cons/build.go": pre + tc.consumer + `
+p.OnBuild(func(c *api.BuildContext){c.Target("c").SetKind(api.TargetVoid).UseOptionalTargetOutput("` + tc.ref + `","missing")})}`,
+			})
+			for _, cmd := range []string{"inspect", "build"} {
+				out, stderr, code := runCLI(t, dir, state, nil, cmd, "--unit", "cons")
+				if cmd == "build" && code == 0 || !strings.Contains(out+stderr, tc.want) {
+					t.Errorf("%s exit %d: %s", cmd, code, out+stderr)
+				}
+			}
+		})
 	}
 }
 

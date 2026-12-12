@@ -216,32 +216,11 @@ func resolveDeclaredTargetOutput(ctx *RuntimeContext, currentPkg string, current
 		return "", err
 	}
 	if target != nil {
-		if err := validateTargetOutputSelection(target, outputName); err != nil {
+		if _, err := build.SelectTargetOutput(target, outputName); err != nil {
 			return "", err
 		}
 	}
 	return formatTargetOutputToken(pkgName, targetName, outputName), nil
-}
-
-func validateTargetOutputSelection(target *api.Target, outputName string) error {
-	if outputName != "" {
-		named := target.NamedOutputs()
-		if _, ok := named[outputName]; !ok {
-			return api.BindNamedOutputNotFoundError(target.Name(), outputName)
-		}
-		return nil
-	}
-	if target.Kind() != api.TargetVoid {
-		return nil
-	}
-	outs := target.Outputs()
-	if len(outs) == 0 {
-		return api.BindNamedOutputNotFoundError(target.Name(), "")
-	}
-	if len(outs) > 1 {
-		return fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", target.Name(), len(outs))
-	}
-	return nil
 }
 
 func (s *declareStage) resolveTargetMeta(currentPkg string, currentCtx *api.BuildContext, rawRef, key string) (any, bool, error) {

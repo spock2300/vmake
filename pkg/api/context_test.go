@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -437,6 +438,21 @@ func TestUseOptionalTargetOutputWhenMissingReturnsEmpty(t *testing.T) {
 	}
 	if len(fw.Inputs()) != 0 {
 		t.Fatalf("expected no inputs when optional output missing, got %v", fw.Inputs())
+	}
+}
+
+func TestOptionalOutputDoesNotHideDeclarationErrors(t *testing.T) {
+	for _, cause := range []error{BindNamedOutputNotFoundError("app", ""), fmt.Errorf("declare producer: %w", BindNamedOutputNotFoundError("other", "unknown")), errors.New("named output not found")} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			ctx := NewBuildContext("//firmware", nil)
+			ctx.setTargetOutputResolver(func(*Target, string, string) (string, error) { return "", cause })
+			defer func() {
+				if _, ok := recover().(*BuildScriptError); !ok {
+					t.Fatalf("suppressed %v", cause)
+				}
+			}()
+			ctx.Target("fw").UseOptionalTargetOutput("@app://app:app", "romfs")
+		})
 	}
 }
 

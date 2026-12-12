@@ -36,15 +36,16 @@ type BuildUnitState struct {
 }
 
 type MultiUnitPlan struct {
-	RootCtx   *RuntimeContext
-	Resolved  *config.ResolvedProjectConfig
-	MultiUnit bool
-	Session   *build.Session
-	Budget    *buildruntime.Budget
-	Opts      BuildOptions
-	Units     map[string]*BuildUnitState
-	Active    []string
-	UnitDeps  map[string][]string
+	RootCtx       *RuntimeContext
+	Resolved      *config.ResolvedProjectConfig
+	MultiUnit     bool
+	Session       *build.Session
+	Budget        *buildruntime.Budget
+	Opts          BuildOptions
+	Units         map[string]*BuildUnitState
+	Active        []string
+	UnitDeps      map[string][]string
+	absentOutputs map[outputProbe]error
 }
 
 // unitError keeps single-unit errors unwrapped so BuildRun's messages stay
@@ -245,6 +246,19 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	}
 
 	return plan.executeActiveUnits()
+}
+
+type outputProbe struct {
+	unit, pkg, target, ref, name string
+	test                         bool
+}
+
+func probeFor(unit, pkg string, caller *api.Target, ref, name string) outputProbe {
+	probe := outputProbe{unit: unit, pkg: pkg, ref: ref, name: name}
+	if caller != nil {
+		probe.target, probe.test = caller.Name(), caller.IsTest()
+	}
+	return probe
 }
 
 type resolvedCrossUnitTarget struct {
@@ -504,7 +518,15 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			declarations: make(map[string]uint8),
 			unitName:     unitName,
 			crossUnitResolver: func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error) {
-				return p.resolveCrossUnitOutput(unitName, callerPkg, callerTarget, ref, outName, declareUnit)
+				load := p.loadLiveUnitTargets(declareUnit)
+				return p.resolveCrossUnitOutput(unitName, callerPkg, callerTarget, ref, outName, func(upstream string) (map[string]map[string]*api.Target, error) {
+					if !activeSet[upstream] {
+						if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, ref, outName)]; missing != nil {
+							return nil, missing
+						}
+					}
+					return load(upstream)
+				})
 			},
 			crossUnitMetaResolver: func(callerPkg, ref, key string) (any, bool, error) {
 				return p.resolveCrossUnitMeta(unitName, callerPkg, ref, key, declareUnit)
@@ -563,7 +585,7 @@ func (p *MultiUnitPlan) resolveCrossUnitOutput(
 	callerUnit, callerPkg string,
 	callerTarget *api.Target,
 	rawRef, outName string,
-	ensureDeclared func(string) error,
+	loadTargets func(string) (map[string]map[string]*api.Target, error),
 ) (string, error) {
 	if !p.MultiUnit {
 		return "", fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
@@ -575,7 +597,7 @@ func (p *MultiUnitPlan) resolveCrossUnitOutput(
 		callerTarget:  callerTarget,
 		rawRef:        rawRef,
 		requireTarget: true,
-		loadTargets:   p.loadLiveUnitTargets(ensureDeclared),
+		loadTargets:   loadTargets,
 	})
 	if err != nil {
 		return "", err

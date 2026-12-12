@@ -164,6 +164,9 @@ func (c *unitDeclarator) loadUnitTargets(unitName string) (map[string]map[string
 	if upDecl == nil {
 		return nil, nil
 	}
+	if !c.collectAllErrors && len(upDecl.errs) > 0 {
+		return nil, upDecl.errs[0]
+	}
 	return upDecl.targets, nil
 }
 
@@ -349,7 +352,13 @@ func (c *unitDeclarator) crossUnitOutputResolverFor(u *BuildUnitState, onDepUnit
 			return "", err
 		}
 		if res.target != nil {
-			if err := validateTargetOutputSelection(res.target, outName); err != nil {
+			if _, err := build.SelectTargetOutput(res.target, outName); err != nil {
+				if api.BindIsNamedOutputNotFound(err) && len(c.plan.Opts.Units) > 0 {
+					if c.plan.absentOutputs == nil {
+						c.plan.absentOutputs = make(map[outputProbe]error)
+					}
+					c.plan.absentOutputs[probeFor(u.Name, callerPkg, callerTarget, ref, outName)] = err
+				}
 				return "", err
 			}
 		}

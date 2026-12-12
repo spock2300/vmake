@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -205,18 +204,22 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 	if len(name) == 1 {
 		outName = name[0]
 	}
+	var parsed *DepRef
+	var err error
 	if strings.HasPrefix(ref, "@") {
-		parsed, err := ParseCrossUnitOutputRef(ref)
+		parsed, err = ParseCrossUnitOutputRef(ref)
 		if err != nil {
 			fatalScript(t.pkgName, op, "%w", err)
 		}
-		pathOrToken, err := t.ownerCtx.targetOutputResolver(t, ref, outName)
-		if err != nil {
-			if optional && errors.Is(err, errNamedOutputNotFound) {
-				return ""
-			}
-			fatalScript(t.pkgName, op, "%w", err)
+	}
+	pathOrToken, err := t.ownerCtx.targetOutputResolver(t, ref, outName)
+	if err != nil {
+		if optional && outName != "" && BindIsNamedOutputNotFound(err) {
+			return ""
 		}
+		fatalScript(t.pkgName, op, "%w", err)
+	}
+	if parsed != nil {
 		edge := CrossUnitOutputEdge{
 			Unit:       parsed.Unit,
 			Package:    parsed.Pkg,
@@ -234,17 +237,7 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 		if !exists {
 			t.unitDeps = append(t.unitDeps, edge)
 		}
-		t.AddInputs(pathOrToken)
-		return pathOrToken
-	}
-	pathOrToken, err := t.ownerCtx.targetOutputResolver(t, ref, outName)
-	if err != nil {
-		if optional && errors.Is(err, errNamedOutputNotFound) {
-			return ""
-		}
-		fatalScript(t.pkgName, op, "%w", err)
-	}
-	if !t.HasDep(ref) {
+	} else if !t.HasDep(ref) {
 		t.AddDeps(ref)
 	}
 	t.AddInputs(pathOrToken)

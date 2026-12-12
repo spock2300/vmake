@@ -53,6 +53,28 @@ func parseTargetOutputToken(token string) (pkgName, targetName, outputName strin
 	return ref.Package, ref.Target, outName, true
 }
 
+func SelectTargetOutput(target *api.Target, outputName string) (string, error) {
+	if outputName != "" {
+		path, ok := target.NamedOutputs()[outputName]
+		if !ok {
+			return "", api.BindNamedOutputNotFoundError(target.Name(), outputName)
+		}
+		return path, nil
+	}
+	if target.Kind() != api.TargetVoid {
+		return "", nil
+	}
+	outs := target.Outputs()
+	switch len(outs) {
+	case 0:
+		return "", api.BindNamedOutputNotFoundError(target.Name(), "")
+	case 1:
+		return outs[0], nil
+	default:
+		return "", fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", target.Name(), len(outs))
+	}
+}
+
 func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir, targetOS string) (string, error) {
 	if target == nil {
 		return "", fmt.Errorf("target is nil")
@@ -68,26 +90,15 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 		}
 		primaryPath = placement.OutputPath
 	}
-	if outputName != "" {
-		named := target.NamedOutputs()
-		rawPath, ok := named[outputName]
-		if !ok {
-			return "", api.BindNamedOutputNotFoundError(target.Name(), outputName)
+	rawPath, err := SelectTargetOutput(target, outputName)
+	if err != nil {
+		return "", err
+	}
+	if primaryPath != "" {
+		if outputName == "" {
+			return filepath.Clean(primaryPath), nil
 		}
-		if primaryPath != "" {
-			rawPath = strings.ReplaceAll(rawPath, "{output}", primaryPath)
-		}
-		return filepath.Clean(resolvePkgPath(sourceDir, buildDir, rawPath)), nil
+		rawPath = strings.ReplaceAll(rawPath, "{output}", primaryPath)
 	}
-	if target.Kind() != api.TargetVoid {
-		return filepath.Clean(primaryPath), nil
-	}
-	outs := target.Outputs()
-	if len(outs) == 0 {
-		return "", api.BindNamedOutputNotFoundError(target.Name(), "")
-	}
-	if len(outs) > 1 {
-		return "", fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", target.Name(), len(outs))
-	}
-	return filepath.Clean(resolvePkgPath(sourceDir, buildDir, outs[0])), nil
+	return filepath.Clean(resolvePkgPath(sourceDir, buildDir, rawPath)), nil
 }
