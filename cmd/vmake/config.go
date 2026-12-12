@@ -29,7 +29,7 @@ In the editor use F1 for help, u to list units, Ctrl+D to review changes and Ctr
 		"Set option value non-interactively (format: [pkg:]option=value)")
 	cmd.Flags().StringArrayVarP(&unsetFlags, "unset", "u", nil,
 		"Remove explicit option override and revert to default (format: [pkg:]option)")
-	cmd.AddCommand(app.newConfigListCmd(), app.newConfigUseCmd(), app.newConfigCopyCmd(), app.newConfigDescribeCmd(), app.newConfigCheckCmd())
+	cmd.AddCommand(app.newConfigListCmd(), app.newConfigUseCmd(), app.newConfigCopyCmd(), app.newConfigDescribeCmd(), app.newConfigCheckCmd(), app.newConfigExplainCmd())
 	return cmd
 }
 

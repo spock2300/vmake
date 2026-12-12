@@ -258,7 +258,9 @@ var removedSkillCLIFlags = []string{
 }
 
 func TestSkillRemovedCLIFlags(t *testing.T) {
+	explainCheck := regexp.MustCompile("\\bvmake config explain [^`;|&\\n]*?--check\\b")
 	for rel, content := range skillMarkdownFiles(t) {
+		content = explainCheck.ReplaceAllStringFunc(content, func(command string) string { return strings.TrimSuffix(command, "--check") })
 		for _, flag := range removedSkillCLIFlags {
 			pattern := regexp.MustCompile(regexp.QuoteMeta(flag) + `\b`)
 			if pattern.MatchString(content) {

@@ -272,6 +272,28 @@ func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err er
 	}
 	return issues, err
 }
+func (u *ScopeSession) CheckAnalysis(ctx context.Context, a *Analysis) error {
+	if len(a.Suggestions) == 0 {
+		return nil
+	}
+	checked := slices.Clone(a.Suggestions)
+	for i, p := range checked {
+		if p.Blocked != "" {
+			continue
+		}
+		result, err := u.CheckSuggestion(ctx, p)
+		if err != nil {
+			return err
+		}
+		checked[i] = result
+	}
+	a.Suggestions = checked
+	if !slices.ContainsFunc(checked, func(p Suggestion) bool { return p.Blocked == "" }) {
+		a.Status = "blocked"
+	}
+	return nil
+}
+
 func (u *ScopeSession) CheckSuggestion(ctx context.Context, p Suggestion) (Suggestion, error) {
 	if err := ctx.Err(); err != nil {
 		return Suggestion{}, err

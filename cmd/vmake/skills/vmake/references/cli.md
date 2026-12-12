@@ -17,6 +17,7 @@ extension plugin commands appear here too. For plugin details, run
     `vmake config check [--all --config <value> -c]` - Validate configuration files against declared package options and build rules
     `vmake config copy <dest> [--config <value> -c]` - Copy a configuration to a new file under configs/ without switching
     `vmake config describe [text] [--config <value> -c]` - Print or set the description of a configuration
+    `vmake config explain <pkg> [--check --config <value> -c --goal <value> --json --set <value> -s --unit <value>]` - Explain package reachability and optionally suggest configuration edits without saving
     `vmake config list` - List project configuration files and the active selection
     `vmake config use <profile>` - Select an existing configuration in .vmake/local.json
   `vmake deps [--config <value> -c]` - Manage project dependencies, graph, pins, working trees and .vmake/vmake.lock
