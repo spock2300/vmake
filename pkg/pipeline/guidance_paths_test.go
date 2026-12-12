@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -280,6 +281,93 @@ func TestGuidanceReasonRequiresSurvivingPath(t *testing.T) {
 	}
 }
 
+func guidanceLocal(t *testing.T, ctx *RuntimeContext, id string, deps ...string) *resolver.PackageNode {
+	t.Helper()
+	n := localNode(id, deps...)
+	n.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, n.RelPath)
+	n.Source.Path = guidanceSource(t, n.Source.Dir)
+	ctx.DepGraph.Packages[id] = n
+	return n
+}
+
+func guidanceGlobalPlatform(c *api.ConfigContext) {
+	tools := c.Toolchains()
+	c.GlobalOption("toolchain").SetType(api.OptionChoice).SetDefault(tools[0]).SetValues(tools...)
+	c.GlobalOption("target_os").SetDefault("")
+}
+
+func TestGuidanceMixedGroupKeepsExplicitSetting(t *testing.T) {
+	old, next := guidanceToolchains(t)
+	ctx := sessionFixture(t).ctx
+	app := ctx.DepGraph.Packages["//app"]
+	mid := guidanceLocal(t, ctx, "//mid", "//dep")
+	alt := guidanceLocal(t, ctx, "//a", mid.ID)
+	app.Deps = []string{alt.ID, mid.ID, "//dep"}
+	app.Pkg.OnConfig(guidanceGlobalPlatform).AddRequiresIf(api.Eq("toolchain", old), alt.ID).AddRequiresIf(api.Ne("target_os", "linux"), mid.ID, "//dep")
+	alt.Pkg.OnConfig(guidanceGlobalPlatform).AddRequiresIf(api.Eq("toolchain", next), mid.ID)
+	mid.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("feature").SetDefault(false) }).AddRequiresIf(api.Enabled("feature"), "//dep")
+	u := guidanceSession(t, ctx).Active()
+	u.Set("", "toolchain", old)
+	u.Set(mid.ID, "feature", false)
+	if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+		t.Fatal(p.Err)
+	}
+	r, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil || r.Status != "suggestions" || !r.Complete || r.Trials != 3 || len(r.Suggestions) != 1 || len(r.Suggestions[0].Edits) != 1 {
+		t.Fatal(err, r)
+	}
+	p, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
+	if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != next || !u.Preview().ActivePackages["//dep"] {
+		t.Fatal(err, p.Edits)
+	}
+	if v := u.Value(config.Ref{Pkg: mid.ID, Option: "feature"}); v.Value != false || !v.Explicit {
+		t.Fatalf("changed explicit setting: %+v", v)
+	}
+}
+
+func TestGuidanceReplacementDepth(t *testing.T) {
+	old, next := guidanceToolchains(t)
+	for _, depth := range []int{8, 9, 10} {
+		t.Run(fmt.Sprint(depth), func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			app := ctx.DepGraph.Packages["//app"]
+			alt := guidanceLocal(t, ctx, "//a", "//dep")
+			alt.Pkg.OnConfig(guidanceGlobalPlatform).AddRequiresIf(api.Eq("toolchain", next), "//dep")
+			to := "//dep"
+			for i := 1; i < depth; i++ {
+				via := guidanceLocal(t, ctx, fmt.Sprintf("//via%d", i), to)
+				if i == 1 {
+					via.Pkg.OnConfig(guidanceGlobalPlatform).AddRequiresIf(api.Ne("target_os", "linux"), to)
+				} else {
+					via.Pkg.AddRequires(to)
+				}
+				to = via.ID
+			}
+			app.Deps = []string{alt.ID, to}
+			app.Pkg.OnConfig(guidanceGlobalPlatform).AddRequiresIf(api.Eq("toolchain", old), alt.ID).AddRequiresIf(api.Eq("toolchain", next), to)
+			u := guidanceSession(t, ctx).Active()
+			u.Set("", "toolchain", old)
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+				t.Fatal(p.Err)
+			}
+			r, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || r.Status != "suggestions" || r.Complete != (depth == 8) || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, r)
+			}
+			p, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
+			if err != nil || p.Check != "passed" || depth == 8 && p.Edits[0].Reason != app.ID {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil || !u.Preview().ActivePackages["//dep"] {
+				t.Fatal(err, p.Edits)
+			}
+		})
+	}
+}
+
 func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
 	old, next := guidanceToolchains(t)
 	for _, scenario := range []string{"same-edit", "alternative", "derived-only", "lost-edge", "lost-edge-alternative"} {
@@ -452,7 +540,11 @@ func TestGuidanceReevaluatesPlatformAfterToolchainChange(t *testing.T) {
 				t.Fatal(p.Err)
 			}
 			a, err := u.Analyze(t.Context(), target, true)
-			if err != nil || a.Status != "suggestions" || a.Trials != want || len(a.Suggestions[0].Edits) != want {
+			trials := 1
+			if scenario == "replace-default" {
+				trials = 3
+			}
+			if err != nil || a.Status != "suggestions" || a.Trials != trials || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != want {
 				t.Fatalf("analysis: %+v %v", a, err)
 			}
 			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])

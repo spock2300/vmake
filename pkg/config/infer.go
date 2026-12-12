@@ -322,9 +322,9 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 	}
 	return plans
 }
-func (s *search) reduce(plans []plan, current plan, indirect []int) ([]plan, bool) {
+func (s *search) reduce(plans []plan, current plan) ([]plan, bool) {
 	covered := true
-	for _, i := range indirect {
+	for i := range current {
 		smaller := slices.Delete(slices.Clone(current), i, i+1)
 		plans = s.collect(plans, smaller)
 		if !slices.ContainsFunc(plans[:min(len(plans), maxTrials)], func(other plan) bool { return len(other) == len(smaller) && other.includes(smaller) }) {

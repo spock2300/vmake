@@ -153,20 +153,25 @@ func (u *ScopeSession) edgeDependsOn(d *dependency, e Edit, before *ScopeSession
 	return len(d.alternatives) > 0
 }
 
-func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit, depth int) bool {
+type attribution struct {
+	indirect  bool
+	truncated bool
+}
+
+func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit, depth int, evidence *attribution) bool {
 	owner := c.privateOwner
 	if c.Current != nil && c.Current.Provenance == ProvenanceDerived {
 		owner = c.Current.Owner
 	}
 	if owner != "" && !after.preview.ActivePackages[owner] {
-		if source, direct := before.changedSource(owner, e, after, depth, false); direct && source == e.Reason {
+		if source, direct := before.changedSource(owner, e, after, depth, false, evidence); direct && source == e.Reason {
 			return true
 		}
 	}
-	return slices.ContainsFunc(c.Children, func(child ConditionReason) bool { return child.lostOwner(before, after, e, depth) })
+	return slices.ContainsFunc(c.Children, func(child ConditionReason) bool { return child.lostOwner(before, after, e, depth, evidence) })
 }
 
-func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, depth int, traceOwner bool) (string, bool) {
+func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, depth int, traceOwner bool, evidence *attribution) (string, bool) {
 	idx := u.parent.dependencies()
 	queue := []string{pkg}
 	remaining := map[string]int{pkg: depth}
@@ -174,6 +179,7 @@ func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, d
 	for i := 0; i < len(queue); i++ {
 		left := remaining[queue[i]]
 		if left <= 0 {
+			evidence.truncated = true
 			break
 		}
 		for _, d := range idx.incoming[queue[i]] {
@@ -183,7 +189,7 @@ func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, d
 			if u.edgeDependsOn(d, e, before) {
 				return d.from, true
 			}
-			if _, seen := remaining[d.from]; !seen && left > 1 {
+			if _, seen := remaining[d.from]; !seen && len(idx.incoming[d.from]) != 0 {
 				remaining[d.from] = left - 1
 				queue = append(queue, d.from)
 			}
@@ -195,7 +201,7 @@ func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, d
 			}
 			if traceOwner && u.preview.ActivePackages[e.Reason] {
 				for _, c := range before.reason(d).Conditions {
-					if c.lostOwner(before, u, e, left-1) {
+					if c.lostOwner(before, u, e, left-1, evidence) {
 						return e.Reason, false
 					}
 				}
