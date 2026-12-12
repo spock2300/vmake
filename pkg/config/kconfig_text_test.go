@@ -33,9 +33,16 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 	}
 	u := r.UnitMap["app"]
 	s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+	s.Active().Clear("linux", "extra")
+	if s.Active().IsModified("linux", "extra") || s.HasChanges() {
+		t.Error("clearing absent option marked it modified")
+	}
 	s.Active().Set("aaa", "added", true)
 	s.Active().Set("linux", "added", true)
 	s.Active().SetKConfigText("linux", "new")
+	if s.Active().IsModified("linux", "extra") {
+		t.Error("unrelated option marked modified")
+	}
 	if s.TotalModifiedCount() != 3 {
 		t.Fatal(s.Changes())
 	}
@@ -49,6 +56,38 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 	after := s.Resolved().UnitMap["app"].Config.Entries
 	if after["sibling"] != nil || after["linux"].SelectedPreset != "" || len(after["linux"].Options) != 1 || after["linux"].Options["added"] != true || after["linux"].KConfig != "new" {
 		t.Fatalf("mask leaked: %+v %+v", after["linux"], after["sibling"])
+	}
+}
+
+func TestMaskedGlobalSiblingSurvivesFirstEdit(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		base := newConfigFile()
+		base.HasUnitsField = true
+		base.Shared = &SharedConfig{Global: &GlobalConfig{Toolchain: "hidden", Options: map[string]any{"assertions": "off"}}}
+		app := &UnitConfig{Root: "//"}
+		base.Units = map[string]*UnitConfig{"app": app}
+		if whole {
+			app.ClearedFields = map[string]bool{"global": true}
+		} else {
+			app.Global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
+		}
+		r, err := ResolveProjectConfig(t.TempDir(), "", base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := r.UnitMap["app"]
+		s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+		s.Active().Set("", "debug_info", true)
+		if s.TotalModifiedCount() != 1 || s.Active().IsModified("", "assertions") {
+			t.Fatal(s.Changes())
+		}
+		if _, err := s.Commit(nil); err != nil {
+			t.Fatal(err)
+		}
+		g := s.Resolved().UnitMap["app"].Config.Global
+		if g.Options["assertions"] != nil || g.Options["debug_info"] != true || (g.Toolchain == "hidden") == whole {
+			t.Errorf("whole=%v global=%+v", whole, g)
+		}
 	}
 }
 

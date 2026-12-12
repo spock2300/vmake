@@ -314,7 +314,6 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		inheritedTiers:     inheritedTiers,
 		inheritedCfg:       inheritedCfg,
 		inheritedProv:      inheritedProv,
-		origLeaf:           leaf.Clone(),
 		draftLeaf:          leaf,
 		derived:            cloneNestedAny(in.DerivedOptions),
 		derivedOwners:      cloneNestedString(in.DerivedOwners),
@@ -326,6 +325,8 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 		kconfigDraft:       make(map[string]kconfigValue),
 		captureErrors:      make(map[string]error),
 	}
+	u.expandDraftMasks()
+	u.origLeaf = leaf.Clone()
 	u.reeval()
 	u.origEC = u.curEC
 	return u
@@ -544,10 +545,7 @@ func leafKeyState(cfg *ConfigFile, cfgPkg, name string) (val any, explicit bool,
 		}
 		return nil, false, false
 	}
-	entry, exists := cfg.Entries[cfgPkg]
-	if cfg.ClearedFields["entries"] || exists && entry == nil || entry != nil && entry.ClearedFields["options"] {
-		return nil, false, true
-	}
+	entry := cfg.Entries[cfgPkg]
 	if entry == nil || entry.Options == nil {
 		return nil, false, false
 	}
@@ -872,7 +870,6 @@ func (u *ScopeSession) Set(pkg, name string, val any) {
 		return
 	}
 	cfgPkg := normalizeScopePkg(pkg)
-	u.expandEntryMask(u.draftLeaf, Change{Package: cfgPkg, Kind: ChangeOption})
 	u.draftLeaf.SetOption(cfgPkg, name, val)
 	u.reeval()
 }
@@ -885,9 +882,7 @@ func (u *ScopeSession) Clear(pkg, name string) {
 	if u.DisabledReason() != "" {
 		return
 	}
-	cfgPkg := normalizeScopePkg(pkg)
-	u.expandEntryMask(u.draftLeaf, Change{Package: cfgPkg, Kind: ChangeOption})
-	u.unsetKey(cfgPkg, name)
+	u.unsetKey(normalizeScopePkg(pkg), name)
 	u.reeval()
 }
 

@@ -195,9 +195,48 @@ func (s *ConfigSession) CaptureError() error {
 	return nil
 }
 
-func (u *ScopeSession) expandEntryMask(out *ConfigFile, c Change) {
+func (u *ScopeSession) expandDraftMasks() {
+	leaf := u.draftLeaf
+	u.expandMask(leaf, Change{Kind: ChangeOption})
+	for pkg := range u.inheritedCfg.Entries {
+		u.expandMask(leaf, Change{Kind: ChangeOption, Package: pkg})
+	}
+}
+
+func maskedKeys(inherited map[string]any) map[string]any {
+	options := make(map[string]any, len(inherited))
+	for key := range inherited {
+		options[key] = nil
+	}
+	return options
+}
+
+func (u *ScopeSession) expandMask(out *ConfigFile, c Change) {
 	pkg := c.Package
 	if pkg == "" {
+		parent := u.inheritedCfg.Global
+		if parent == nil {
+			return
+		}
+		global, cleared := &out.Global, out.ClearedFields
+		if c.Unit != "" {
+			unit := out.Units[c.Unit]
+			if unit == nil {
+				return
+			}
+			global, cleared = &unit.Global, unit.ClearedFields
+		}
+		if cleared["global"] {
+			delete(cleared, "global")
+			*global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
+			if parent.Toolchain != "" {
+				(*global).ClearedFields["toolchain"] = true
+			}
+		}
+		if g := *global; g != nil && g.ClearedFields["options"] {
+			g.Options = maskedKeys(parent.Options)
+			delete(g.ClearedFields, "options")
+		}
 		return
 	}
 	entries, cleared := out.Entries, out.ClearedFields
@@ -235,10 +274,7 @@ func (u *ScopeSession) expandEntryMask(out *ConfigFile, c Change) {
 		}
 	}
 	if c.Kind == ChangeOption && entry.ClearedFields["options"] {
-		entry.Options = make(map[string]any)
-		for key := range inherited.Options {
-			entry.Options[key] = nil
-		}
+		entry.Options = maskedKeys(inherited.Options)
 		delete(entry.ClearedFields, "options")
 	}
 }
@@ -290,8 +326,8 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		}
 	}
 	for _, c := range s.Changes() {
-		if c.Package != "" {
-			s.Scope(c.Unit).expandEntryMask(out, c)
+		if c.Kind != ChangeDescription {
+			s.Scope(c.Unit).expandMask(out, c)
 		}
 		switch c.Kind {
 		case ChangeDescription:
@@ -358,6 +394,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 				u.draftLeaf = newConfigFile()
 			}
 			stripGlobalOptionsFromEntries(u.draftLeaf, s.options)
+			u.expandDraftMasks()
 		} else {
 			for _, c := range u.changes {
 				if c.Kind == ChangeKConfig {

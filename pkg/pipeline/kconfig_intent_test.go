@@ -134,6 +134,38 @@ func TestKConfigPlanIntentMatrix(t *testing.T) {
 	}
 }
 
+func TestRelativeKConfigLinkUnderDirectoryAlias(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "real", "sub")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Symlink("../shared", filepath.Join(dir, ".config")); err != nil {
+		t.Skip(err)
+	}
+	sentinel := filepath.Join(root, "shared")
+	if err := os.WriteFile(sentinel, []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	k := (&api.KConfigEntry{}).SetSrcDir(alias)
+	for _, text := range []string{"first", "second"} {
+		path := kconfigPath(k, "")
+		if err := restoreKConfig(path, &kconfigClaim{entry: k, intent: kconfigIntent{text: text}}); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(sentinel); err != nil || string(b) != "keep" {
+			t.Fatalf("overwrote sentinel via %s", path)
+		}
+		if b, err := os.ReadFile(filepath.Join(alias, ".config")); err != nil || string(b) != text {
+			t.Fatal(string(b), err)
+		}
+	}
+}
+
 func TestDanglingKConfigAlias(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".config")

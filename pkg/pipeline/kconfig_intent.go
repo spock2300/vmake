@@ -61,16 +61,27 @@ func kconfigPath(entry *api.KConfigEntry, fallback string) string {
 	}
 	path := filepath.Join(dir, name)
 	for range 40 {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			return real
+		}
 		link, err := os.Readlink(path)
 		if err != nil {
 			break
 		}
 		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(path), link)
+			parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				break
+			}
+			link = parent + string(filepath.Separator) + link
+		}
+		dir, base := filepath.Split(link)
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			link = filepath.Join(real, base)
 		}
 		path = link
 	}
-	for p := path; ; p = filepath.Dir(p) {
+	for p := filepath.Dir(path); ; p = filepath.Dir(p) {
 		if real, err := filepath.EvalSymlinks(p); err == nil {
 			rel, err := filepath.Rel(p, path)
 			if err == nil {
