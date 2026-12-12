@@ -23,6 +23,7 @@ type ActiveChipState struct {
 }
 
 type Preview struct {
+	filterInputs   map[string]map[string]any
 	Diagnostics    []Diagnostic
 	Err            error
 	Roots          []string
@@ -58,6 +59,8 @@ type WorkbenchScope struct {
 type DraftChecker func(context.Context, *ResolvedProjectConfig) ([]string, error)
 
 type Workbench struct {
+	ValidateEdit     func(string, string, any) error
+	PublicDiagnostic func(string) string
 	Check            DraftChecker
 	Dependencies     func() *DependencyIndex
 	Packages         []buildscript.Source

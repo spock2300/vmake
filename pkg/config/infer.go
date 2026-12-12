@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -92,11 +93,11 @@ func (s *search) condition(c ConditionReason, want bool) []plan {
 	if !s.step() || c.Op == "private" || c.Op == "unknown" {
 		return nil
 	}
-	if c.Matched == want {
-		return []plan{{}}
-	}
 	switch c.Op {
 	case "always":
+		if want {
+			return []plan{{}}
+		}
 		return nil
 	case "not":
 		return s.condition(c.Children[0], !want)
@@ -113,13 +114,20 @@ func (s *search) condition(c ConditionReason, want bool) []plan {
 			}
 		}
 		return slices.DeleteFunc(out, func(p plan) bool {
-			vals := s.scope.curEC.packageValuesWithBase(c.source, s.scope.curEC.projectGlobals)
+			base, opts := s.scope.conditionInputs(c.source)
+			vals := maps.Clone(base)
+			if vals == nil {
+				vals = make(map[string]any)
+			}
 			for _, e := range p {
 				vals[e.Option] = e.Value
 			}
-			_, _, _, _, hit, err := api.BindCondition(c.condition, vals, nil)
+			_, _, _, _, hit, err := api.BindCondition(c.condition, vals, opts)
 			return err != nil || hit != want
 		})
+	}
+	if c.Matched == want {
+		return []plan{{}}
 	}
 	opt := s.scope.option(c.Package, c.Option)
 	if opt == nil || c.Current == nil {
@@ -219,7 +227,7 @@ func (p plan) cost() int {
 		if e.Before.Explicit {
 			n++
 		}
-		if e.Package == "" || e.Option == "board" {
+		if e.Package == "" {
 			n += 5
 		}
 	}

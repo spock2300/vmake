@@ -76,39 +76,43 @@ type OptionState struct {
 }
 
 type SessionInput struct {
-	Check           DraftChecker
-	Dependencies    func() *DependencyIndex
-	MultiUnit       bool
-	Resolved        *ResolvedProjectConfig
-	BaseLeaf        *ConfigFile
-	Description     string
-	Options         map[string]map[string]*api.Option
-	GlobalOptions   map[string]*api.Option
-	ChipProfiles    map[string]api.ChipProfile
-	KConfigs        map[string][]*api.KConfigEntry
-	DisplayDefaults func(toolchain string) map[string]any
-	Eval            EvalFunc
-	Clear           ClearPolicy
-	Scopes          []WorkbenchScope
+	ValidateEdit     func(string, string, any) error
+	PublicDiagnostic func(string) string
+	Check            DraftChecker
+	Dependencies     func() *DependencyIndex
+	MultiUnit        bool
+	Resolved         *ResolvedProjectConfig
+	BaseLeaf         *ConfigFile
+	Description      string
+	Options          map[string]map[string]*api.Option
+	GlobalOptions    map[string]*api.Option
+	ChipProfiles     map[string]api.ChipProfile
+	KConfigs         map[string][]*api.KConfigEntry
+	DisplayDefaults  func(toolchain string) map[string]any
+	Eval             EvalFunc
+	Clear            ClearPolicy
+	Scopes           []WorkbenchScope
 }
 
 type ConfigSession struct {
-	check           DraftChecker
-	revision        *byte
-	undo            *guidedEdit
-	dependencies    func() *DependencyIndex
-	multiUnit       bool
-	resolved        *ResolvedProjectConfig
-	baseLeaf        *ConfigFile
-	desc            string
-	origDesc        string
-	options         map[string]map[string]*api.Option
-	globalOptions   map[string]*api.Option
-	chipProfiles    map[string]api.ChipProfile
-	kconfigs        map[string][]*api.KConfigEntry
-	displayDefaults func(toolchain string) map[string]any
-	evalFn          EvalFunc
-	clearPolicy     ClearPolicy
+	validateEdit     func(string, string, any) error
+	publicDiagnostic func(string) string
+	check            DraftChecker
+	revision         *byte
+	undo             *guidedEdit
+	dependencies     func() *DependencyIndex
+	multiUnit        bool
+	resolved         *ResolvedProjectConfig
+	baseLeaf         *ConfigFile
+	desc             string
+	origDesc         string
+	options          map[string]map[string]*api.Option
+	globalOptions    map[string]*api.Option
+	chipProfiles     map[string]api.ChipProfile
+	kconfigs         map[string][]*api.KConfigEntry
+	displayDefaults  func(toolchain string) map[string]any
+	evalFn           EvalFunc
+	clearPolicy      ClearPolicy
 
 	scopes    []*ScopeSession
 	scopeMap  map[string]*ScopeSession
@@ -132,6 +136,7 @@ type ScopeSession struct {
 	focusActive    bool
 	preview        Preview
 	previewFn      func(cfg *ConfigFile) (Preview, bool)
+	previewFailure error
 
 	inheritedTiers []ConfigTier
 	inheritedCfg   *ConfigFile
@@ -179,6 +184,7 @@ func (wb *Workbench) SessionInput() SessionInput {
 		baseLeaf = wb.Resolved.Leaf
 	}
 	return SessionInput{
+		ValidateEdit: wb.ValidateEdit, PublicDiagnostic: wb.PublicDiagnostic,
 		Check:           wb.Check,
 		Dependencies:    wb.Dependencies,
 		MultiUnit:       wb.MultiUnit,
@@ -226,6 +232,7 @@ func NewSession(in SessionInput) *ConfigSession {
 		desc = baseLeaf.Description
 	}
 	s := &ConfigSession{
+		validateEdit: in.ValidateEdit, publicDiagnostic: in.PublicDiagnostic,
 		check:           in.Check,
 		revision:        new(byte),
 		dependencies:    in.Dependencies,
@@ -888,6 +895,7 @@ func (u *ScopeSession) Set(pkg, name string, val any) {
 		return
 	}
 	cfgPkg := normalizeScopePkg(pkg)
+	u.invalidateUndo(cfgPkg, name)
 	u.draftLeaf.SetOption(cfgPkg, name, val)
 	u.reeval()
 }
@@ -900,6 +908,7 @@ func (u *ScopeSession) Clear(pkg, name string) {
 	if u.DisabledReason() != "" {
 		return
 	}
+	u.invalidateUndo(normalizeScopePkg(pkg), name)
 	u.unsetKey(normalizeScopePkg(pkg), name)
 	u.reeval()
 }
@@ -922,6 +931,7 @@ func (u *ScopeSession) Reset(pkg, name string) {
 	if !u.IsModified(pkg, name) {
 		return
 	}
+	u.invalidateUndo(cfgPkg, name)
 	origVal, origExp, origCleared := leafKeyState(u.origLeaf, cfgPkg, name)
 	switch {
 	case origExp:
@@ -1226,10 +1236,17 @@ func (u *ScopeSession) ApplyDerived(derived map[string]map[string]any, owners ma
 	u.reeval()
 }
 
+func (u *ScopeSession) invalidateUndo(pkg, name string) {
+	if undo := u.parent.undo; undo != nil && undo.unit == u.name && slices.ContainsFunc(undo.edits, func(e Edit) bool { return e.Package == pkg && e.Option == name }) {
+		u.parent.undo = nil
+	}
+}
+
 func (u *ScopeSession) ApplyPreview(p Preview) {
 	if u == nil {
 		return
 	}
+	u.previewFailure = nil
 	u.preview = p
 	u.setDerivedState(p.DerivedOptions, p.DerivedOwners, true)
 	u.activeChip = p.ActiveChip
@@ -1243,11 +1260,17 @@ func (u *ScopeSession) RefreshPreview() (Preview, bool) {
 	}
 	draft := u.MergedDraftConfig()
 	if reflect.DeepEqual(u.lastPreviewInput, draft) {
+		u.previewFailure = nil
 		u.previewEC = u.curEC
 		return u.preview, true
 	}
 	prev, ok := u.previewFn(draft)
 	if !ok {
+		u.previewEC = nil
+		u.previewFailure = prev.Err
+		if u.previewFailure == nil {
+			u.previewFailure = fmt.Errorf("configuration preview unavailable")
+		}
 		return prev, false
 	}
 	u.ApplyPreview(prev)
@@ -1262,7 +1285,7 @@ func isChipGlobal(name string) bool {
 }
 
 func SameValue(a, b any) bool {
-	if a == b {
+	if reflect.DeepEqual(a, b) {
 		return true
 	}
 	if af, ok := toFloat(a); ok {

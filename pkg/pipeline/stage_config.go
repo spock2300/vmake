@@ -113,7 +113,10 @@ func evalTopologicalConfig(ctx *RuntimeContext, rootOverrides []string, log bool
 	return ec, nil
 }
 
-func evalTopologicalConfigPure(ctx *RuntimeContext, rootOverrides []string, log bool) (_ *config.EffectiveConfig, _ map[string][]string, _ []string, err error) {
+func evalTopologicalConfigPure(ctx *RuntimeContext, rootOverrides []string, log bool) (*config.EffectiveConfig, map[string][]string, []string, error) {
+	return evaluateTopology(ctx, rootOverrides, log, nil)
+}
+func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, preview *config.Preview) (_ *config.EffectiveConfig, _ map[string][]string, _ []string, err error) {
 	defer scriptcall.Recover(&err)
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
 		return nil, nil, nil, nil
@@ -133,6 +136,7 @@ func evalTopologicalConfigPure(ctx *RuntimeContext, rootOverrides []string, log 
 
 	pkgDirs := packageSourceDirs(ctx)
 	in := buildConfigEvalInputFor(ctx, nil, initial.Roots, true)
+	in.Preview = preview
 	in.DerivedOptions = nil
 	in.DerivedOwners = nil
 	in.FilterDeps = func(name string, values map[string]any, opts map[string]*api.Option) ([]string, error) {

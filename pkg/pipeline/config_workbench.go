@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/spock2300/vmake/internal/quiet"
@@ -201,7 +202,41 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	}
 
 	graph := ctx.DepGraph
+	var private []string
+	for pkg := range graph.Packages {
+		if _, ok := deps[pkg]; !ok {
+			private = append(private, pkg)
+			continue
+		}
+		for key, opt := range rawOptions[pkg] {
+			if isExternalInternalOption(ctx, pkg, opt) {
+				private = append(private, key)
+			}
+		}
+	}
 	wb := &config.Workbench{
+		PublicDiagnostic: func(message string) string {
+			for _, key := range private {
+				if strings.Contains(message, key) {
+					if strings.HasSuffix(message, ": cannot check without a materialized source tree") {
+						return "cannot check a private package without a materialized source tree"
+					}
+					if target, _, ok := strings.Cut(message, ": "); ok && strings.HasPrefix(target, "conflicting OnConfigureDeps default for ") {
+						if !slices.ContainsFunc(private, func(k string) bool { return strings.Contains(target, k) }) {
+							return target + ": private dependency involved"
+						}
+					}
+					return "configuration issue in a private package or option"
+				}
+			}
+			return message
+		},
+		ValidateEdit: func(pkg, key string, value any) error {
+			if hostPackages[pkg] {
+				return checkHostOption(pkg, key, value)
+			}
+			return nil
+		},
 		Check: draftChecker(ctx),
 		Dependencies: sync.OnceValue(func() *config.DependencyIndex {
 			return config.NewDependencyIndex(deps, func(name string, add func(string, api.Condition, string)) {
@@ -233,7 +268,9 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		wb.LeafConfig = resolved.Leaf.Clone()
 		wb.Description = resolved.Leaf.Description
 
-		plan, _ := buildMultiUnitPlan(ctx, BuildOptions{}, definitionOnly)
+		work := *ctx
+		bindDraftWorkspace(&work)
+		plan, _ := buildMultiUnitPlan(&work, BuildOptions{}, definitionOnly)
 		consumers := collectPlanConsumers(plan)
 		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units))
 		for _, u := range resolved.Units {
@@ -335,6 +372,22 @@ func buildWorkbenchScope(
 	}
 }
 
+func bindDraftWorkspace(work *RuntimeContext) {
+	static := work.Workspace()
+	ws := *static
+	ws.draftCheck = true
+	ws.PkgKConfigs = make(map[string][]*api.KConfigEntry, len(static.PkgKConfigs))
+	for pkg, entries := range static.PkgKConfigs {
+		for _, entry := range entries {
+			copy := *entry
+			ws.PkgKConfigs[pkg] = append(ws.PkgKConfigs[pkg], &copy)
+		}
+	}
+	ws.root = work
+	work.ws = &ws
+	bindWorkspaceStaticFields(work, &ws)
+}
+
 func draftChecker(root *RuntimeContext) config.DraftChecker {
 	template := newUnitRuntimeContext(root, &config.ResolvedUnit{})
 	template.Resolver = root.Resolver.EvaluationView()
@@ -355,9 +408,7 @@ func draftChecker(root *RuntimeContext) config.DraftChecker {
 			spec = &config.ResolvedUnit{Config: next.Leaf}
 		}
 		work := newUnitRuntimeContext(template, spec)
-		ws := static
-		ws.root = work
-		work.ws = &ws
+		bindDraftWorkspace(work)
 		work.Context, work.ResolvedConfig = ctx, next
 		if err := ApplyConfigured(work); err != nil {
 			return nil, err

@@ -56,6 +56,9 @@ func validateHostPackageOption(ctx *RuntimeContext, pkgName, optName string, val
 	if !isHostPackage(ctx, pkgName) {
 		return nil
 	}
+	return checkHostOption(pkgName, optName, val)
+}
+func checkHostOption(pkgName, optName string, val any) error {
 	switch optName {
 	case api.TargetOSOptionName, api.TargetTripleOptionName:
 		return fmt.Errorf("host package %s cannot override %s (fixed to host platform %s)", pkgName, optName, runtime.GOOS)

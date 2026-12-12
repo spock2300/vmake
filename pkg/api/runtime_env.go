@@ -17,6 +17,7 @@ import (
 )
 
 type runtimeEnv struct {
+	draftCheck bool
 	BindPhaseState
 	executedHelperStages int
 	cfgVals              map[string]any
@@ -256,11 +257,18 @@ func (r *runtimeEnv) executionBudget() buildruntime.Budget {
 	return buildruntime.Budget{Jobs: runtime.NumCPU()}
 }
 
+func (r *runtimeEnv) requireExecution(op string) {
+	if r.draftCheck {
+		fatalScript(r.pkgName, op, "cannot execute commands during a read-only configuration check")
+	}
+}
+
 func (r *runtimeEnv) runMakeIn(dir string, args ...string) error {
 	return r.runMakeInEnv(dir, nil, args...)
 }
 
 func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args ...string) error {
+	r.requireExecution("Make")
 	program := r.makeTool()
 	args, err := r.executionBudget().MakeArgs(args, parallelEnvironment())
 	if err != nil {
@@ -312,6 +320,7 @@ func (r *runtimeEnv) runEnv(env map[string]string, name string, args ...string) 
 }
 
 func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, args ...string) error {
+	r.requireExecution("Run")
 	env := make(map[string]string)
 	if !r.compilerIndependent {
 		env = r.tc.CommandEnv()
@@ -340,6 +349,7 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 }
 
 func (r *runtimeEnv) ensureConfig(srcDir string) bool {
+	r.requireExecution("EnsureConfig")
 	requireCompilerAccess(r.pkgName, "EnsureConfig", r.compilerIndependent)
 	if r.ensureConfigFn == nil {
 		return false
@@ -418,6 +428,7 @@ func (r *runtimeEnv) cmakeSettingsForHost(pkg *Package, hostOS string) cmake.Set
 }
 
 func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
+	r.requireExecution("CMakeConfigure")
 	r.validateHostCToolchain("CMakeConfigure")
 	engine := cmake.NewEngine(r.cmakeSettingsForHost(pkg, runtime.GOOS))
 	plan, err := engine.PlanConfigure(extraArgs)
@@ -438,6 +449,7 @@ func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
 }
 
 func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
+	r.requireExecution("CMakeBuild")
 	r.toolchainFor("CMakeBuild")
 	extra, err := r.executionBudget().CMakeBuildArgs(extraArgs, parallelEnvironment())
 	if err != nil {
@@ -451,6 +463,7 @@ func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
 }
 
 func (r *runtimeEnv) cmakeInstall(pkg *Package, extraArgs ...string) {
+	r.requireExecution("CMakeInstall")
 	r.toolchainFor("CMakeInstall")
 	extra, err := r.executionBudget().CMakeInstallArgs(extraArgs, parallelEnvironment())
 	if err != nil {

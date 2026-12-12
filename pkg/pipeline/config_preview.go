@@ -8,7 +8,7 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func evalPreviewEffectiveConfig(work RuntimeContext) (_ *config.EffectiveConfig, err error) {
+func evalPreviewEffectiveConfig(work RuntimeContext, preview *config.Preview) (_ *config.EffectiveConfig, err error) {
 	defer scriptcall.Recover(&err)
 
 	restoreScope := quiet.ProbeScope(true, true)
@@ -19,7 +19,7 @@ func evalPreviewEffectiveConfig(work RuntimeContext) (_ *config.EffectiveConfig,
 	work.Config = work.Config.Clone()
 
 	rootOverrides := configRootOverrides(&work)
-	ec, _, _, err := evalTopologicalConfigPure(&work, rootOverrides, false)
+	ec, _, _, err := evaluateTopology(&work, rootOverrides, false, preview)
 	return ec, err
 }
 
@@ -29,7 +29,8 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 		work.Config = draft
 	}
 	rootOverrides := configRootOverrides(&work)
-	ec, err := evalPreviewEffectiveConfig(work)
+	var result config.Preview
+	ec, err := evalPreviewEffectiveConfig(work, &result)
 	if err != nil || ec == nil {
 		return config.Preview{Err: err}, false
 	}
@@ -60,16 +61,15 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 		activeChip = ec.ActiveChipState()
 	}
 
-	return config.Preview{
-		Diagnostics:    ec.Diagnostics(),
-		Roots:          slices.Clone(needed.Roots),
-		ActivePackages: activePackages,
-		ActiveDeps:     visDeps,
-		DerivedOptions: derivedOpts,
-		DerivedOwners:  derivedOwners,
-		ActiveChip:     activeChip,
-		Toolchain:      ec.Toolchain,
-	}, true
+	result.Diagnostics = ec.Diagnostics()
+	result.Roots = slices.Clone(needed.Roots)
+	result.ActivePackages = activePackages
+	result.ActiveDeps = visDeps
+	result.DerivedOptions = derivedOpts
+	result.DerivedOwners = derivedOwners
+	result.ActiveChip = activeChip
+	result.Toolchain = ec.Toolchain
+	return result, true
 }
 
 func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Preview, bool) {
@@ -77,6 +77,10 @@ func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Pr
 		return nil
 	}
 	base := *ctx
+	base.Resolver = ctx.Resolver.EvaluationView()
+	if ctx.ws != nil && ctx.ws.staticCollected {
+		bindWorkspaceStaticFields(&base, ctx.ws)
+	}
 	return func(draft *config.ConfigFile) (config.Preview, bool) {
 		return evalPreviewOnce(&base, draft)
 	}

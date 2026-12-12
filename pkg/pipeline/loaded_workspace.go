@@ -20,7 +20,8 @@ func (e *ResolveError) Error() string { return e.Err.Error() }
 func (e *ResolveError) Unwrap() error { return e.Err }
 
 type LoadedWorkspace struct {
-	root *RuntimeContext
+	draftCheck bool
+	root       *RuntimeContext
 
 	PkgOptions          map[string]map[string]*api.Option
 	PkgKConfigs         map[string][]*api.KConfigEntry

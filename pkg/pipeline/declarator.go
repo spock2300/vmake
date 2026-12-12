@@ -314,6 +314,10 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		}
 		present := IsPackageSourcePresent(u.Ctx, pkgName, node)
 		pkgMeta[pkgName] = pkgBuildMetaFor(u.Ctx, node, visPath, !present)
+		checking := u.Ctx.ws != nil && u.Ctx.ws.draftCheck
+		if checking && included && (!present || node.Pkg == nil) {
+			errs = append(errs, fmt.Errorf("unit %q package %s: cannot check without a materialized source tree", u.Name, pkgName))
+		}
 		if !included || node.Pkg == nil || !present {
 			continue
 		}
@@ -333,6 +337,16 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			tc = insp.packageToolchains[pkgName]
 		}
 
+		if checking && tc != nil {
+			name := u.Ctx.Values().PackageToolchainWithDefault(pkgName, tc.Name)
+			if name != tc.Name {
+				bound, err := installedTools.bind(name, packageToolDemand(u.Ctx, pkgName))
+				if err != nil {
+					return nil, fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
+				}
+				tc = bound
+			}
+		}
 		previousDepCount := len(depUnits)
 		buildCtx, err := insp.declareWithHostLayout(pkgName, dirs, func(dirs *api.PkgDirs) (*api.BuildContext, error) {
 			depUnits = depUnits[:previousDepCount]

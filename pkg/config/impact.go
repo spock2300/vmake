@@ -2,6 +2,7 @@ package config
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -28,9 +29,25 @@ type Impact struct {
 	After   BuildSettings  `json:"after"`
 }
 
+func (s *ConfigSession) diagnostic(message string) string {
+	if s.publicDiagnostic != nil {
+		return s.publicDiagnostic(message)
+	}
+	return message
+}
 func (u *ScopeSession) settings() BuildSettings {
+	if u.previewFailure != nil {
+		return BuildSettings{Diagnostics: []Diagnostic{{Kind: DiagEvaluation, Blocking: true, Message: u.parent.diagnostic(u.previewFailure.Error())}}}
+	}
 	platform, _ := u.curEC.ProjectPlatform()
-	return BuildSettings{Chip: u.preview.ActiveChip.Profile.Name, Toolchain: u.preview.Toolchain, Platform: platform, Axes: u.curEC.BuildAxes(), Diagnostics: u.Diagnostics()}
+	ds := slices.Clone(u.Diagnostics())
+	for i, d := range ds {
+		msg := u.parent.diagnostic(d.Message)
+		if msg != d.Message || u.parent.diagnostic(d.Package) != d.Package {
+			ds[i] = Diagnostic{Kind: d.Kind, Blocking: d.Blocking, Message: "configuration issue in a private package or option"}
+		}
+	}
+	return BuildSettings{Chip: u.preview.ActiveChip.Profile.Name, Toolchain: u.preview.Toolchain, Platform: platform, Axes: u.curEC.BuildAxes(), Diagnostics: ds}
 }
 func (u *ScopeSession) publicValue(pkg, name string) ResolvedOption {
 	v := u.Value(Ref{Pkg: pkg, Option: name})
@@ -43,6 +60,9 @@ func (u *ScopeSession) publicValue(pkg, name string) ResolvedOption {
 }
 func (u *ScopeSession) impactFrom(base *ScopeSession) Impact {
 	impact := Impact{Before: base.settings(), After: u.settings()}
+	if u.previewFailure != nil {
+		return impact
+	}
 	for pkg, on := range u.preview.ActivePackages {
 		if on && !base.preview.ActivePackages[pkg] {
 			impact.Added = append(impact.Added, pkg)
@@ -61,7 +81,7 @@ func (u *ScopeSession) impactFrom(base *ScopeSession) Impact {
 				continue
 			}
 			a, b := base.publicValue(pkg, key), u.publicValue(pkg, key)
-			if a != b {
+			if !reflect.DeepEqual(a, b) {
 				impact.Options = append(impact.Options, OptionImpact{pkg, key, a, b})
 			}
 		}
@@ -74,6 +94,6 @@ func (u *ScopeSession) impactFrom(base *ScopeSession) Impact {
 }
 func (u *ScopeSession) DraftImpact() Impact {
 	base := *u
-	base.preview, base.curEC = u.origPreview, u.origEC
+	base.preview, base.curEC, base.previewFailure = u.origPreview, u.origEC, nil
 	return u.impactFrom(&base)
 }

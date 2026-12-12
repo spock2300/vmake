@@ -347,6 +347,7 @@ type BindBuildCallbacks struct {
 }
 
 type BindBuildInput struct {
+	DraftCheck     bool
 	WorkDir        string
 	Facts          BindPhaseFacts
 	Options        map[string]*Option
@@ -378,6 +379,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 
 	buildCtx := NewBuildContext(name, in.Values)
 	buildCtx.env.BindPhaseState = state
+	buildCtx.env.draftCheck = in.DraftCheck
 	if in.Options != nil {
 		buildCtx.SetOptions(maps.Clone(in.Options))
 	}

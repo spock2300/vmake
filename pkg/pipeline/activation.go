@@ -74,6 +74,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	}
 
 	res, err := api.BindEvalBuild(api.BindBuildInput{
+		DraftCheck:     ctx.ws != nil && ctx.ws.draftCheck,
 		WorkDir:        dirs.SourceDir,
 		Options:        pkgOpts,
 		VisibleGlobals: visGlobalOpts,

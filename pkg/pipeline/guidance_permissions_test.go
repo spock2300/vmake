@@ -1,0 +1,266 @@
+package pipeline
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/buildscript"
+	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/resolver"
+	"github.com/spock2300/vmake/pkg/toolchain"
+)
+
+func guidanceSession(t *testing.T, ctx *RuntimeContext) *config.ConfigSession {
+	t.Helper()
+	ctx.WorkDir = ctx.Paths.ProjectDir
+	if ctx.Config.Global != nil && !ctx.Config.HasUnitsField {
+		ctx.Config.Global.Toolchain = "host"
+	}
+	ctx.ConfigPath = filepath.Join(ctx.WorkDir, "configs", "default.json")
+	var err error
+	if err = ctx.Resolver.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
+	ctx.ResolvedConfig, err = config.ResolveProjectConfig(ctx.WorkDir, ctx.ConfigPath, ctx.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ctx.ResolvedConfig.MultiUnit {
+		ctx.Config = ctx.ResolvedConfig.Units[0].Config
+	}
+	if err = Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return config.NewSession(ctx.Workspace().Workbench().SessionInput())
+}
+
+func TestGuidanceSeed(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	app := ctx.DepGraph.Packages["//app"]
+	ctx.Config.Entries["//app"] = &config.EntryConfig{KConfig: "CONFIG_A=y\n"}
+	if err := os.WriteFile(filepath.Join(app.Source.Dir, "Kconfig"), []byte("config A\n  bool \"A\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	seed := "CONFIG_A=y\n"
+	calls := 0
+	app.Pkg.OnConfig(func(c *api.ConfigContext) {
+		c.KConfig("app").SetRoot(".").SetSeed(func() string { calls++; return seed })
+	})
+	s := guidanceSession(t, ctx)
+	entry := ctx.Workspace().PkgKConfigs["//app"][0]
+	before := *entry
+	if calls != 0 {
+		t.Fatalf("already seeded %d", calls)
+	}
+	s.Active().SetKConfigText("//app", "")
+	issues, err := s.CheckDraft(t.Context())
+	if err != nil || len(issues) > 0 {
+		t.Fatalf("strict: %v %v", issues, err)
+	}
+	seed = "CONFIG_A=n\n"
+	got, want := entry.SeedText(), before.SeedText()
+	if got != want {
+		t.Errorf("CheckDraft changed shared KConfigEntry; live seed=%q, untouched copy=%q", got, want)
+	}
+}
+
+func TestGuidanceExplainChip(t *testing.T) {
+	s := guidanceFixture(t, func(app, dep *api.Package) {
+		app.OnConfig(func(c *api.ConfigContext) {
+			c.GlobalOption("target_os").SetDefault("")
+			c.SetChipProfile(api.ChipProfile{Name: "chip", TargetOS: "none"})
+		})
+		app.AddRequiresIf(api.Eq("target_os", "none"), "//dep")
+	})
+	u := s.Active()
+	e, err := u.Explain("//dep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Set("", "target_os", "none")
+	p, ok := u.RefreshPreview()
+	if !ok || !p.ActivePackages["//dep"] {
+		t.Fatal(p)
+	}
+	if a.Status != "suggestions" || e.Incoming[0].Matched != e.Incoming[0].Conditions[0].Matched {
+		t.Errorf("inactive=%v, edge=%v, only condition=%v, current=%+v; analysis=%+v; manually setting target_os=none activates //dep", !e.Active, e.Incoming[0].Matched, e.Incoming[0].Conditions[0].Matched, *e.Incoming[0].Conditions[0].Current, a)
+	}
+}
+
+func TestGuidanceCompoundUnset(t *testing.T) {
+	s := guidanceFixture(t, func(app, dep *api.Package) {
+		app.OnConfig(func(c *api.ConfigContext) {
+			c.Option("name").SetType(api.OptionString)
+			c.Option("flag").SetDefault(false)
+		})
+		app.AddRequiresIf(api.All(api.Eq("name", ""), api.Enabled("flag")), "//dep")
+	})
+	u := s.Active()
+	e, err := u.Explain("//dep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Set("//app", "flag", true)
+	p, ok := u.RefreshPreview()
+	if !ok || !p.ActivePackages["//dep"] {
+		t.Fatal(p)
+	}
+	if a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 1 {
+		t.Errorf("unset string matched=%v, analysis=%+v; manually setting flag activates //dep", e.Incoming[0].Conditions[0].Children[0].Matched, a)
+	}
+}
+
+func TestGuidanceHostPermission(t *testing.T) {
+	bad := registerTargetDefaultsToolchain(t, "zz-foreign", "none", "arm-none-eabi")
+	ctx := sessionFixture(t).ctx
+	app, dep := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages["//dep"]
+	app.Deps = []string{"//dep"}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.SetHostPackage(true); c.Option("toolchain").SetDefault("host") }).AddRequiresIf(api.Eq("toolchain", bad), "//dep")
+	dep.Pkg.OnConfig(func(c *api.ConfigContext) { c.SetHostPackage(true) })
+	s := guidanceSession(t, ctx)
+	u := s.Active()
+	a, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Status != "blocked" || u.ApplySuggestion(a.Suggestions[0]) == nil || s.HasChanges() {
+		t.Fatalf("foreign toolchain accepted for host: %+v", a)
+	}
+}
+
+func TestGuidanceToolBinding(t *testing.T) {
+	bad := registerTargetDefaultsToolchain(t, "zz-uninstalled", "", "")
+	tc, err := toolchain.GetManager().GetToolchain(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc.Tools = toolchain.GetBuiltinHost().Tools
+	tc.Tools.CC = filepath.Join(t.TempDir(), "absent")
+	_, err = installedTools.bind(bad, build.CompilerTools)
+	if err == nil {
+		t.Fatal("fake tool valid")
+	}
+	t.Log(err)
+	for _, multi := range []bool{false, true} {
+		ctx := sessionFixture(t).ctx
+		app, dep := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages["//dep"]
+		app.Deps = []string{"//dep"}
+		app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("switch").SetDefault(false) }).AddRequiresIf(api.Enabled("switch"), "//dep")
+		dep.Pkg.OnConfig(func(c *api.ConfigContext) { c.ToolchainOption().SetDefault(bad) })
+		var declared string
+		dep.Pkg.OnBuild(func(c *api.BuildContext) { declared = c.CC(); c.Target("dep").SetKind(api.TargetStatic) })
+		if multi {
+			ctx.Config.HasUnitsField = true
+			ctx.Config.Units = map[string]*config.UnitConfig{"main": {Root: "//app"}}
+		}
+		s := guidanceSession(t, ctx)
+		u := s.Active()
+		a, err := u.Analyze(t.Context(), "//dep", true)
+		if err != nil || len(a.Suggestions) == 0 {
+			t.Fatalf("no plan %v %+v", err, a)
+		}
+		c, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Check != "failed" || declared != "" || !strings.Contains(c.Blocked, bad) {
+			t.Errorf("multi=%t, strict=%s, declared CC=%s, missing package-specific CC ignored", multi, c.Check, declared)
+		}
+	}
+}
+
+func TestGuidancePrivateDiagnostic(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.Config.Global.Toolchain = "host"
+	app := ctx.DepGraph.Packages["//app"]
+	const pub = "org/sdk/api"
+	const priv = "org/sdk/hidden"
+	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"api": "//api"}}, Dir: t.TempDir(), LocalPath: true}
+	for _, id := range []string{pub, priv} {
+		dir := t.TempDir()
+		src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+		src.Container = "org/sdk"
+		src.RelPath = strings.TrimPrefix(id, "org/sdk/")
+		n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.NewPackage().SetName(id))
+		n.Exported = id == pub
+		ctx.DepGraph.Packages[id] = n
+	}
+	app.Deps = []string{pub}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) {
+		c.Option("switch").SetDefault(false)
+		c.SetChipProfile(api.ChipProfile{Name: "A"})
+	}).AddRequiresIf(api.Enabled("switch"), pub)
+	pubnode := ctx.DepGraph.Packages[pub]
+	pubnode.Deps = []string{priv}
+	pubnode.Pkg.AddRequires("//hidden")
+	setChipProfile(ctx.DepGraph.Packages[priv], api.ChipProfile{Name: "B"})
+	s := guidanceSession(t, ctx)
+	u := s.Active()
+	if _, err := u.Explain(priv); err == nil {
+		t.Fatal("private package visible")
+	}
+	a, err := u.Analyze(t.Context(), pub, true)
+	if err != nil || len(a.Suggestions) == 0 {
+		t.Fatalf("no plan %v %+v", err, a)
+	}
+	js, _ := json.Marshal(a)
+	if strings.Contains(string(js), priv) {
+		t.Errorf("hidden package exposed by analysis: %+v %s", a.Suggestions[0].Impact.After.Diagnostics, a.Suggestions[0].Blocked)
+	}
+}
+
+func TestGuidancePrivateOption(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.Config.Global.Toolchain = "host"
+	app := ctx.DepGraph.Packages["//app"]
+	const A = "org/sdk/a"
+	const B = "org/sdk/b"
+	const C = "org/sdk/c"
+	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"a": "//a", "b": "//b", "c": "//c"}}, Dir: t.TempDir(), LocalPath: true}
+	for _, id := range []string{A, B, C} {
+		dir := t.TempDir()
+		src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+		src.Container = "org/sdk"
+		src.RelPath = strings.TrimPrefix(id, "org/sdk/")
+		n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.NewPackage().SetName(id))
+		n.Exported = true
+		ctx.DepGraph.Packages[id] = n
+	}
+	app.Deps = []string{B, A}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("switch").SetDefault(false) }).AddRequires(B).AddRequiresIf(api.Enabled("switch"), A)
+	for _, id := range []string{A, B} {
+		p := ctx.DepGraph.Packages[id]
+		p.Deps = []string{C}
+		p.Pkg.AddRequires("//c").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//c", "secret", id == A) })
+	}
+	ctx.DepGraph.Packages[C].Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) })
+	if err := ctx.Resolver.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
+	s := guidanceSession(t, ctx)
+	u := s.Active()
+	if u.Options[C]["secret"] != nil {
+		t.Fatal("not filtered")
+	}
+	a, err := u.Analyze(t.Context(), A, true)
+	if err != nil || len(a.Suggestions) == 0 {
+		t.Fatalf("no plan %v %+v", err, a)
+	}
+	js, _ := json.Marshal(a)
+	if strings.Contains(string(js), "secret") {
+		t.Errorf("hidden option exposed by analysis: %s", a.Suggestions[0].Blocked)
+	}
+}

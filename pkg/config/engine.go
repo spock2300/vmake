@@ -120,6 +120,7 @@ type EvalInput struct {
 	DerivedOptions map[string]map[string]any
 	DerivedOwners  map[string]map[string]string
 
+	Preview       *Preview
 	FilterDeps    func(pkg string, values map[string]any, opts map[string]*api.Option) ([]string, error)
 	ConfigureDeps func(pkg string, ec *EffectiveConfig, active map[string]bool) ([]DerivedWrite, error)
 }
@@ -680,6 +681,12 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 				schema := ec.schemas[name]
 				vals := ec.packageValuesWithBase(name, ec.projectGlobals)
 				opts := mergePackageAndGlobalOptions(schema.Options, ec.VisibleGlobalOptions(name))
+				if p := in.Preview; p != nil {
+					if p.filterInputs == nil {
+						p.filterInputs = make(map[string]map[string]any)
+					}
+					p.filterInputs[name] = vals
+				}
 				newDeps, err := in.FilterDeps(name, vals, opts)
 				if err != nil {
 					return err

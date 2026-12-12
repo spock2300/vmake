@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 type Suggestion struct {
@@ -21,6 +22,7 @@ type Suggestion struct {
 	Check    string `json:"check"`
 	Blocked  string `json:"blocked,omitempty"`
 	revision *byte
+	checked  *atomic.Bool
 	proof    [32]byte
 }
 type Analysis struct {
@@ -120,16 +122,29 @@ func (p Suggestion) cost() int {
 func (p Suggestion) digest() [32]byte { b, _ := json.Marshal(p); return sha256.Sum256(b) }
 
 func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *ScopeSession) {
-	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: p, revision: u.parent.revision, Check: "unchecked"}
+	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: p, revision: u.parent.revision, checked: new(atomic.Bool), Check: "unchecked"}
 	v := u.parent.Snapshot().Scope(u.name)
 	for _, e := range p {
+		if validate := v.parent.validateEdit; validate != nil {
+			if err := validate(e.Package, e.Option, e.Value); err != nil {
+				result.Blocked = v.parent.diagnostic(err.Error())
+				return result, nil
+			}
+		}
 		v.draftLeaf.SetOption(e.Package, e.Option, e.Value)
 	}
-	if err := v.evaluateTrial(); err != nil {
-		result.Blocked = err.Error()
+	err := v.evaluateTrial()
+	result.Impact = v.impactFrom(u)
+	if err != nil {
+		result.Blocked = v.parent.diagnostic(err.Error())
 		return result, nil
 	}
-	result.Impact = v.impactFrom(u)
+	for _, d := range result.Impact.After.Diagnostics {
+		if d.Blocking {
+			result.Blocked = d.Message
+			return result, nil
+		}
+	}
 	for _, e := range p {
 		visible, err := v.visibility(e.Package, v.option(e.Package, e.Option))
 		if err != nil || !visible || !SameValue(v.Get(e.Package, e.Option), e.Value) {
@@ -156,11 +171,6 @@ func (u *ScopeSession) evaluateTrial() error {
 		}
 		return fmt.Errorf("configuration preview unavailable")
 	}
-	for _, d := range u.Diagnostics() {
-		if d.Blocking {
-			return fmt.Errorf("%s", d.Message)
-		}
-	}
 	return nil
 }
 func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
@@ -178,7 +188,15 @@ func (u *ScopeSession) publishTrial(v *ScopeSession) {
 	*u = *v
 	u.parent.revision = new(byte)
 }
-func (s *ConfigSession) CheckDraft(ctx context.Context) ([]string, error) {
+func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err error) {
+	defer func() {
+		for i, msg := range issues {
+			issues[i] = s.diagnostic(msg)
+		}
+		if err != nil && s.diagnostic(err.Error()) != err.Error() {
+			err = fmt.Errorf("%s", s.diagnostic(err.Error()))
+		}
+	}()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -202,7 +220,7 @@ func (s *ConfigSession) CheckDraft(ctx context.Context) ([]string, error) {
 		}
 		next = &ResolvedProjectConfig{Leaf: leaf, Units: []*ResolvedUnit{{Name: DefaultUnitName, Install: true, Config: snapshot.Active().MergedDraftConfig()}}}
 	}
-	issues, err := s.check(ctx, next)
+	issues, err = s.check(ctx, next)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -216,6 +234,7 @@ func (u *ScopeSession) CheckSuggestion(ctx context.Context, p Suggestion) (Sugge
 	if err != nil {
 		return Suggestion{}, err
 	}
+	p.checked.Store(true)
 	issues, err := v.parent.CheckDraft(ctx)
 	if err != nil {
 		return Suggestion{}, err
@@ -233,6 +252,9 @@ func (u *ScopeSession) ApplySuggestion(p Suggestion) error {
 	v, err := u.revalidate(p)
 	if err != nil {
 		return err
+	}
+	if p.Check == "unchecked" && p.checked.Load() {
+		return fmt.Errorf("use the strict check result or analyze again")
 	}
 	if p.Check == "passed" {
 		issues, err := v.parent.CheckDraft(context.Background())

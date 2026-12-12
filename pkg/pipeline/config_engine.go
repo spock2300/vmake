@@ -102,7 +102,7 @@ func evalDisplayEffectiveConfig(ctx *RuntimeContext) *config.EffectiveConfig {
 		return evaluateForPackages(nil, nil)
 	}
 	if ctx.Resolver != nil && ctx.DepGraph != nil {
-		if ec, err := evalPreviewEffectiveConfig(*ctx); err == nil && ec != nil {
+		if ec, err := evalPreviewEffectiveConfig(*ctx, nil); err == nil && ec != nil {
 			return ec
 		}
 	}
