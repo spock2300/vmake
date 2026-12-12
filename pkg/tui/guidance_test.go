@@ -239,6 +239,52 @@ func TestGuideResizeSelection(t *testing.T) {
 	}
 }
 
+func TestGuideFailedPreviewTreeSelection(t *testing.T) {
+	in := guideInput(t)
+	scope := &in.Workbench.Scopes[0]
+	preview := scope.Preview
+	scope.Preview = func(draft *config.ConfigFile) (config.Preview, bool) {
+		if entry := draft.Entries["//app"]; entry != nil && entry.Options["bus"] == true {
+			return config.Preview{Err: errors.New("bus conflict")}, false
+		}
+		return preview(draft)
+	}
+	m := guideModel(t, in)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 24})
+	key := func(k tea.KeyType) { m.Update(tea.KeyMsg{Type: k}) }
+	if !m.jumpToMatch("//app", "bus") {
+		t.Fatal("missing controller")
+	}
+	key(tea.KeyTab)
+	key(tea.KeyEnter)
+	if m.saveError == nil {
+		t.Fatal("expected failed preview")
+	}
+	key(tea.KeyEsc)
+	key(tea.KeyTab)
+	if strings.Contains(stripAnsi(m.View()), "Inactive (2)") {
+		t.Error("stale inactive group")
+	}
+	for _, name := range []string{"//can", "//web"} {
+		for i := 0; i < len(m.flat) && m.selectedPkg != name; i++ {
+			key(tea.KeyDown)
+		}
+		m.Update(keyRunes("Z"))
+		if cur := m.currentTreeNode(); cur == nil || cur.PkgName != name || m.selectedPkg != name {
+			t.Fatalf("want %s, selected %s, cursor %+v", name, m.selectedPkg, cur)
+		}
+	}
+	if !m.jumpToMatch("//app", "bus") {
+		t.Fatal("missing controller after failure")
+	}
+	key(tea.KeyTab)
+	key(tea.KeyEnter)
+	key(tea.KeyTab)
+	if !m.ed().PreviewAvailable() || m.selectedPkg != "//app" || m.currentTreeNode().PkgName != "//app" || !strings.Contains(stripAnsi(m.View()), "Inactive (2)") {
+		t.Fatal(m.View())
+	}
+}
+
 func TestGuideFailedPreviewImpact(t *testing.T) {
 	in := guideInput(t)
 	in.Workbench.Scopes[0].Preview = func(*config.ConfigFile) (config.Preview, bool) {

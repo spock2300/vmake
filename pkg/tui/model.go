@@ -873,13 +873,11 @@ func (m *Model) setValue(name string, val any) {
 }
 
 func (m *Model) refreshPreview() {
-	if p, ok := m.ed().RefreshPreview(); !ok {
-		if p.Err != nil {
-			m.showFailure(p.Err)
-		}
-		return
+	if p, ok := m.ed().RefreshPreview(); ok {
+		m.refreshConditions()
+	} else if p.Err != nil {
+		m.showFailure(p.Err)
 	}
-	m.refreshConditions()
 	if m.focusActive() && m.filterInput == "" {
 		curPkg := m.selectedPkg
 		curGroup := ""
