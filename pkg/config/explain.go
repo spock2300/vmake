@@ -85,24 +85,35 @@ func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
 	return u.explain(pkg, u.explanationIndex(), u.reason)
 }
 
-type ExplanationView func(string) (Explanation, error)
+type ExplanationView struct {
+	scope   *ScopeSession
+	ec      *EffectiveConfig
+	index   *DependencyIndex
+	reasons map[*dependency]DependencyReason
+}
 
-func (u *ScopeSession) PrepareExplanations() ExplanationView {
-	idx, ec := u.explanationIndex(), u.previewEC
-	reasons := make(map[*dependency]DependencyReason)
-	if idx != nil {
-		for _, edges := range idx.outgoing {
-			for _, d := range edges {
-				reasons[d] = u.reason(d)
-			}
+func (v *ExplanationView) Refresh(u *ScopeSession) {
+	if v.scope == u && v.ec == u.previewEC {
+		return
+	}
+	*v = ExplanationView{scope: u, ec: u.previewEC, index: u.explanationIndex()}
+	if v.index == nil {
+		return
+	}
+	v.reasons = make(map[*dependency]DependencyReason)
+	for _, edges := range v.index.outgoing {
+		for _, d := range edges {
+			v.reasons[d] = u.reason(d)
 		}
 	}
-	return func(pkg string) (Explanation, error) {
-		if ec != u.previewEC || ec != u.curEC {
-			return Explanation{}, fmt.Errorf("configuration preview unavailable")
-		}
-		return u.explain(pkg, idx, func(d *dependency) DependencyReason { return reasons[d] })
+}
+
+func (v *ExplanationView) Explain(pkg string) (Explanation, error) {
+	u := v.scope
+	if u == nil || v.ec != u.previewEC || v.ec != u.curEC {
+		return Explanation{}, fmt.Errorf("configuration preview unavailable")
 	}
+	return u.explain(pkg, v.index, func(d *dependency) DependencyReason { return v.reasons[d] })
 }
 
 func (u *ScopeSession) explain(pkg string, idx *DependencyIndex, reason func(*dependency) DependencyReason) (Explanation, error) {

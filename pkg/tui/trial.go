@@ -106,7 +106,7 @@ func (m *Model) finishGuide(done guideDone) {
 }
 func (m *Model) refreshConditions() {
 	if m.guide.enabled {
-		m.guide.explain[m.ed().Name()] = m.ed().PrepareExplanations()
+		m.guide.explain[m.ed().Name()].Refresh(m.ed())
 	}
 }
 

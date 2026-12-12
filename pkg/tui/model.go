@@ -171,9 +171,11 @@ func NewModel(in Input) Model {
 		localPkgSet:   localSet,
 	}
 	if m.guide.enabled {
-		m.guide.explain = make(map[string]config.ExplanationView)
+		m.guide.explain = make(map[string]*config.ExplanationView)
 		for _, scope := range sess.Scopes() {
-			m.guide.explain[scope.Name()] = scope.PrepareExplanations()
+			view := new(config.ExplanationView)
+			view.Refresh(scope)
+			m.guide.explain[scope.Name()] = view
 		}
 	}
 	if m.ed().DisabledReason() != "" {
