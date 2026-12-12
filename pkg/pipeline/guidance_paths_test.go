@@ -124,6 +124,45 @@ func TestGuidancePackagePlatform(t *testing.T) {
 	}
 }
 
+func TestGuidanceRefinementDoesNotCarryUnrelatedChanges(t *testing.T) {
+	for _, scenario := range []string{"opposite-conditions", "masked-global"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			app := ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//dep"}
+			app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("direct").SetDefault(false) }).AddRequiresIf(api.Enabled("direct"), "//dep")
+			if scenario == "masked-global" {
+				app.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }).AddRequiresIf(api.Eq("target_os", "linux"), "//dep")
+				ctx.Config.SetOption("//app", "target_os", "none")
+				ctx.Config.SetOption("", "target_os", "darwin")
+			} else {
+				mid := localNode("//mid", "//dep")
+				mid.Source.Dir = t.TempDir()
+				ctx.DepGraph.Packages["//mid"] = mid
+				app.Deps = append(app.Deps, "//mid")
+				define := func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(false) }
+				app.Pkg.OnConfig(define).AddRequiresIf(api.Enabled("gate"), "//mid")
+				mid.Pkg.OnConfig(define).AddRequiresIf(api.Not(api.Enabled("gate")), "//dep")
+			}
+			u := guidanceSession(t, ctx).Active()
+			a, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || a.Status != "suggestions" {
+				t.Fatal(err, a)
+			}
+			for _, p := range a.Suggestions {
+				if p.Blocked == "" && (len(p.Edits) != 1 || p.Edits[0].Option != "direct") {
+					t.Fatalf("unrelated edits: %+v", p.Edits)
+				}
+				for _, e := range p.Edits {
+					if e.Option == "target_os" && e.Before.Value != "darwin" {
+						t.Fatalf("global edit reports package value: %+v", e)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestGuidanceToolchainProvenance(t *testing.T) {
 	project := registerTargetDefaultsToolchain(t, "zz-project", "linux", "x86-linux-gnu")
 	member := registerTargetDefaultsToolchain(t, "zz-member", "none", "arm-none-eabi")

@@ -244,11 +244,11 @@ func TestGuidancePrivateDiagnostic(t *testing.T) {
 	}
 }
 
-func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
-	ctx := sessionFixture(t).ctx
-	const src, dst = "org/sdk/api", "org/sdk/feature"
-	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"api": "//api", "feature": "//feature"}}, Dir: t.TempDir(), LocalPath: true}
-	for _, id := range []string{src, dst} {
+func guidanceSDK(t *testing.T, ctx *RuntimeContext, ids ...string) {
+	t.Helper()
+	exports := map[string]string{}
+	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: exports}, Dir: t.TempDir(), LocalPath: true}
+	for _, id := range ids {
 		dir := t.TempDir()
 		source := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
 		source.Container = "org/sdk"
@@ -256,7 +256,39 @@ func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
 		node := resolver.NewPackageNode(id, "org/sdk", source.RelPath, resolver.SourceKindNative, source, api.NewPackage().SetName(id))
 		node.Exported = true
 		ctx.DepGraph.Packages[id] = node
+		exports[source.RelPath] = "//" + source.RelPath
 	}
+}
+
+func TestGuidanceMatchedPrivateSources(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const target = "org/sdk/feature"
+	sources := []string{"org/sdk/a", "org/sdk/b", "org/sdk/c", "org/sdk/d"}
+	guidanceSDK(t, ctx, append(sources, target)...)
+	app := ctx.DepGraph.Packages["//app"]
+	app.Deps = sources
+	for _, id := range sources {
+		src := ctx.DepGraph.Packages[id]
+		key := src.Source.RelPath
+		app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option(key).SetDefault(true) }).AddRequiresIf(api.Enabled(key), id)
+		src.Deps = []string{target}
+		src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(true) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+	}
+	u := guidanceSession(t, ctx).Active()
+	a, err := u.Analyze(t.Context(), target, false)
+	if err != nil || a.Status != "suggestions" || !a.Complete || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
+		t.Fatalf("incomplete cut: %+v %v", a, err)
+	}
+	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
+}
+
+func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const src, dst = "org/sdk/api", "org/sdk/feature"
+	guidanceSDK(t, ctx, src, dst)
 	app, m := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[src]
 	app.Deps = []string{src, dst}
 	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("public").SetDefault(true) }).AddRequires(src).AddRequiresIf(api.Enabled("public"), dst)
@@ -274,8 +306,14 @@ func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
 }
 
 func TestPrivateReferenceBoundary(t *testing.T) {
-	if mentionsPrivate("package //app: missing clock", "//a") || !mentionsPrivate("package //app: requires //a:mode", "//a") {
-		t.Fatal("private reference matched as a prefix")
+	for _, key := range []string{"//a", "org/sdk/a"} {
+		for _, suffix := range []string{"pp", "/ui", ".v2", "pi"} {
+			message := "package " + key + suffix + ": missing clock"
+			visible := map[string][]string{key + suffix: nil}
+			if mentionsPrivate(message, key, visible) || !mentionsPrivate(message+" requires "+key+":mode", key, visible) || !mentionsPrivate(key+"/build.go", key, visible) {
+				t.Errorf("private reference %s in %s", key, message)
+			}
+		}
 	}
 }
 

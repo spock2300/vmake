@@ -102,17 +102,20 @@ func (ctx *RuntimeContext) editSession() *config.ConfigSession {
 	return config.NewSession(buildConfigWorkbench(ctx, false).SessionInput())
 }
 
-func mentionsPrivate(message, key string) bool {
+func mentionsPrivate(message, key string, public map[string][]string) bool {
 	for {
 		_, rest, found := strings.Cut(message, key)
 		if !found {
 			return false
 		}
-		if !strings.HasPrefix(key, "//") || len(rest) == 0 {
+		if !strings.Contains(key, "/") {
 			return true
 		}
-		c := rest[0]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+		suffix := rest
+		if n := strings.IndexAny(rest, " \t\r\n:,;()[]{}'\"="); n >= 0 {
+			suffix = rest[:n]
+		}
+		if _, ok := public[key+suffix]; suffix == "" || !ok {
 			return true
 		}
 		message = rest
@@ -237,12 +240,12 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	wb := &config.Workbench{
 		PublicDiagnostic: func(message string) string {
 			for _, key := range private {
-				if mentionsPrivate(message, key) {
+				if mentionsPrivate(message, key, deps) {
 					if strings.HasSuffix(message, ": cannot check without a materialized source tree") {
 						return "cannot check a private package without a materialized source tree"
 					}
 					if target, _, ok := strings.Cut(message, ": "); ok && strings.HasPrefix(target, "conflicting OnConfigureDeps default for ") {
-						if !slices.ContainsFunc(private, func(k string) bool { return mentionsPrivate(target, k) }) {
+						if !slices.ContainsFunc(private, func(k string) bool { return mentionsPrivate(target, k, deps) }) {
 							return target + ": private dependency involved"
 						}
 					}

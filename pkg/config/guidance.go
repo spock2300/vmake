@@ -108,6 +108,15 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 		}
 		return cmp.Compare(x.cost(), y.cost())
 	})
+	var minimal []Suggestion
+	for _, candidate := range a.Suggestions {
+		if !slices.ContainsFunc(a.Suggestions, func(other Suggestion) bool {
+			return other.Blocked == "" && len(other.Edits) < len(candidate.Edits) && plan(candidate.Edits).includes(other.Edits)
+		}) {
+			minimal = append(minimal, candidate)
+		}
+	}
+	a.Suggestions = minimal
 	if len(a.Suggestions) > maxResults {
 		a.Suggestions = a.Suggestions[:maxResults]
 		a.Complete = false
@@ -154,6 +163,13 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 		}
 	}
 	for _, e := range p {
+		if e.Package == "" {
+			inputs, _ := v.conditionInputs(e.Reason)
+			if !SameValue(inputs[e.Option].Value, e.Value) {
+				result.Blocked = fmt.Sprintf("global option %s does not control %s in this configuration", e.Option, e.Reason)
+				return result, nil
+			}
+		}
 		visible, err := v.visibility(e.Package, v.option(e.Package, e.Option))
 		if err != nil || !visible || !SameValue(v.Get(e.Package, e.Option), e.Value) {
 			result.Blocked = fmt.Sprintf("option %s:%s is not editable in this configuration", e.Package, e.Option)

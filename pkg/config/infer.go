@@ -38,13 +38,19 @@ func (s *search) step() bool {
 	}
 	return true
 }
+func (p plan) includes(other plan) bool {
+	for _, e := range other {
+		if !slices.ContainsFunc(p, func(x Edit) bool {
+			return x.Package == e.Package && x.Option == e.Option && SameValue(x.Value, e.Value)
+		}) {
+			return false
+		}
+	}
+	return true
+}
 func (s *search) collect(out []plan, p plan) []plan {
 	for _, other := range out {
-		if len(p) == len(other) && !slices.ContainsFunc(p, func(e Edit) bool {
-			return !slices.ContainsFunc(other, func(x Edit) bool {
-				return x.Package == e.Package && x.Option == e.Option && SameValue(e.Value, x.Value)
-			})
-		}) {
+		if len(p) == len(other) && p.includes(other) {
 			return out
 		}
 	}
@@ -89,10 +95,10 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	return out
 }
 func (s *search) condition(c ConditionReason, want bool) []plan {
-	if !s.step() {
+	if !s.step() || c.Op == "unknown" || c.Op == "private" && c.privateMatch != want {
 		return nil
 	}
-	if c.Op == "private" || c.Op == "unknown" {
+	if c.Op == "private" {
 		return []plan{{}}
 	}
 	switch c.Op {
@@ -132,10 +138,11 @@ func (s *search) condition(c ConditionReason, want bool) []plan {
 	if opt == nil || c.Current == nil {
 		return nil
 	}
+	before := s.scope.publicValue(c.Package, c.Option)
 	var out []plan
 	add := func(v any) {
 		if !SameValue(v, c.Current.Value) && api.ValidateOptionValue(opt, v) == nil {
-			out = s.collect(out, plan{{Package: c.Package, Option: c.Option, Value: v, Before: *c.Current, Reason: c.source}})
+			out = s.collect(out, plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}})
 		}
 	}
 	if want != (c.Op == "ne" || c.Op == "notIn") {
@@ -233,8 +240,7 @@ func (s *search) refine(plans []plan, current plan, trial *ScopeSession, pkg str
 	s.scope = base
 	for _, p := range more {
 		for i, e := range p {
-			resolved, _ := base.conditionInputs(e.Reason)
-			p[i].Before = base.conditionValue(e.Reason, e.Option, resolved[e.Option])
+			p[i].Before = base.publicValue(e.Package, e.Option)
 		}
 	}
 	for _, p := range s.combine([]plan{current}, more, true) {

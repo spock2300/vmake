@@ -59,16 +59,17 @@ type DependencyReason struct {
 	Conditions   []ConditionReason `json:"conditions,omitempty"`
 }
 type ConditionReason struct {
-	condition api.Condition
-	source    string
-	Op        string            `json:"op"`
-	Branch    string            `json:"branch,omitempty"`
-	Package   string            `json:"package,omitempty"`
-	Option    string            `json:"option,omitempty"`
-	Current   *ResolvedOption   `json:"current,omitempty"`
-	Values    []any             `json:"values,omitempty"`
-	Children  []ConditionReason `json:"children,omitempty"`
-	Matched   bool              `json:"matched"`
+	privateMatch bool
+	condition    api.Condition
+	source       string
+	Op           string            `json:"op"`
+	Branch       string            `json:"branch,omitempty"`
+	Package      string            `json:"package,omitempty"`
+	Option       string            `json:"option,omitempty"`
+	Current      *ResolvedOption   `json:"current,omitempty"`
+	Values       []any             `json:"values,omitempty"`
+	Children     []ConditionReason `json:"children,omitempty"`
+	Matched      bool              `json:"matched"`
 }
 
 func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
@@ -130,7 +131,7 @@ func (u *ScopeSession) conditionInputs(pkg string) (map[string]ResolvedOption, m
 	if ec == nil {
 		ec = u.curEC
 	}
-	return ec.resolvePackageOptions(pkg, ec.projectGlobals), mergePackageAndGlobalOptions(u.Options[pkg], ec.VisibleGlobalOptions(pkg))
+	return ec.resolvePackageOptions(pkg, ec.projectGlobals), mergePackageAndGlobalOptions(ec.schemas[pkg].Options, ec.VisibleGlobalOptions(pkg))
 }
 
 func (u *ScopeSession) conditionValue(pkg, name string, current ResolvedOption) ResolvedOption {
@@ -160,7 +161,7 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 		if name != "" {
 			def := u.Options[d.from][name]
 			if def == nil {
-				return ConditionReason{Op: "private"}
+				return ConditionReason{Op: "private", privateMatch: hit}
 			}
 			fact.Package, fact.Option = d.from, name
 			if def.IsGlobal() {
