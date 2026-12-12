@@ -20,15 +20,16 @@ const (
 
 type guideKey struct{ unit, pkg string }
 type guideState struct {
-	enabled    bool
-	pages      map[guideKey]guidePage
-	cursor     int
-	folded     map[string]bool
-	expression bool
-	back       []navigation
+	enabled bool
+	job     *guideJob
+	trial   *trialView
+	pages   map[guideKey]guidePage
+	cursor  int
+	folded  map[string]bool
+	back    []navigation
 }
 type guideRow struct {
-	label, pkg, option, fold string
+	label, pkg, option, fold, unit, detail string
 }
 type guideHit struct {
 	rect   dialogRect
@@ -107,7 +108,10 @@ func (m *Model) guideKeyAction(key string) bool {
 	case "end":
 		m.guide.cursor = max(0, len(rows)-1)
 	case "?":
-		m.guide.expression = !m.guide.expression
+		if m.guide.cursor < len(rows) {
+			r := rows[m.guide.cursor]
+			m.guide.trial = &trialView{message: strings.TrimSpace(r.label + "\n" + r.detail)}
+		}
 	case "enter", " ":
 		if m.guide.cursor < len(rows) {
 			m.activateGuideRow(rows[m.guide.cursor])
@@ -125,6 +129,17 @@ func (m *Model) activateGuideRow(row guideRow) {
 			m.guide.folded = map[string]bool{}
 		}
 		m.guide.folded[row.fold] = !m.guide.folded[row.fold]
+		return
+	}
+	if row.unit != "" {
+		pkg := m.selectedPkg
+		for i, u := range m.sess().Scopes() {
+			if u.Name() == row.unit && u.DisabledReason() == "" {
+				m.SwitchScope(i)
+				m.jumpToMatch(pkg, "")
+				return
+			}
+		}
 		return
 	}
 	if row.pkg == "" {
@@ -175,7 +190,7 @@ func (m *Model) guideRows(page guidePage) []guideRow {
 		}
 	}
 	for _, unit := range e.OtherUnits {
-		add(m.localized("Active in @", "生效于 @")+unit, "")
+		rows = append(rows, guideRow{label: m.localized("Active in @", "生效于 @") + unit, unit: unit})
 	}
 	return rows
 }
@@ -188,29 +203,27 @@ func (m *Model) conditionRows(rows []guideRow, c config.ConditionReason, key str
 		prefix += "· "
 	}
 	op := c.Op
-	if !m.guide.expression {
-		switch op {
-		case "any":
-			op = m.localized("Any of", "任一满足")
-		case "all":
-			op = m.localized("All of", "全部满足")
-		case "not":
-			op = m.localized("Not", "不满足")
-		case "always":
-			op = m.localized("Always", "无条件")
-		case "private":
-			op = m.localized("Private condition", "内部条件")
-		case "unknown":
-			op = m.localized("Unknown", "未知")
-		case "eq":
-			op = "="
-		case "ne":
-			op = "≠"
-		case "in":
-			op = m.localized("in", "属于")
-		case "notIn":
-			op = m.localized("not in", "不属于")
-		}
+	switch op {
+	case "any":
+		op = m.localized("Any of", "任一满足")
+	case "all":
+		op = m.localized("All of", "全部满足")
+	case "not":
+		op = m.localized("Not", "不满足")
+	case "always":
+		op = m.localized("Always", "无条件")
+	case "private":
+		op = m.localized("Private condition", "内部条件")
+	case "unknown":
+		op = m.localized("Unknown", "未知")
+	case "eq":
+		op = "="
+	case "ne":
+		op = "≠"
+	case "in":
+		op = m.localized("in", "属于")
+	case "notIn":
+		op = m.localized("not in", "不属于")
 	}
 	if len(c.Children) > 0 {
 		r.fold = key
@@ -235,8 +248,9 @@ func (m *Model) conditionRows(rows []guideRow, c config.ConditionReason, key str
 			expected = fmt.Sprintf("%#v", c.Values[0])
 		}
 		r.label = fmt.Sprintf("%s%s %s %s · %v [%s]", prefix, name, op, expected, c.Current.Value, c.Current.Provenance)
-		if m.guide.expression {
-			r.label = fmt.Sprintf("%s%s(%s, %s)", prefix, op, name, expected)
+		r.detail = fmt.Sprintf("%s(%s, %s)", c.Op, name, expected)
+		if c.Current.Owner != "" {
+			r.detail += "\n← " + c.Current.Owner
 		}
 	}
 	rows = append(rows, r)
@@ -277,17 +291,22 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 	return strings.Join(lines, "\n")
 }
 func (m *Model) guideBar(s *screen, ch chromeLayout) string {
-	if !m.guideAvailable() || m.editing || m.descEditing {
+	if !m.guideAvailable() || m.editing || m.descEditing || m.runningMenuconfig {
 		return ch.footer
 	}
 	var bar string
-	for _, item := range []helpEntry{{"i", m.localized("conditions", "条件")}, {"v", m.localized("view", "视图")}, {"?", m.localized("detail", "详情")}, {"Esc", m.localized("back", "返回")}} {
+	items := []helpEntry{{"i", m.localized("conditions", "条件")}, {"v", m.localized("view", "视图")}, {"e", m.localized("analyze", "分析")}, {"U", m.localized("undo", "撤销")}}
+	if m.focusArea == 1 {
+		items = append(items, helpEntry{"?", m.localized("detail", "详情")})
+	}
+	items = append(items, helpEntry{"^K", m.localized("check draft", "校验草稿")}, helpEntry{"esc", m.localized("back", "返回")})
+	for _, item := range items {
 		x := lipgloss.Width(bar)
 		label := item.key + " " + item.act
 		if x+lipgloss.Width(label) > m.width {
 			break
 		}
-		s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: s.headerH + s.mainH, width: lipgloss.Width(label), height: 1}, action: strings.ToLower(item.key)})
+		s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: s.headerH + s.mainH, width: lipgloss.Width(label), height: 1}, action: item.key})
 		bar += label + "  "
 	}
 	_, rest, ok := strings.Cut(ch.footer, "\n")
@@ -307,6 +326,10 @@ func (m *Model) guideMouse(msg tea.MouseMsg, s screen) (bool, tea.Cmd) {
 				m.focusArea = 1
 				m.activateGuideRow(h.row)
 				return true, nil
+			}
+			if h.action == "^K" {
+				_, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyCtrlK})
+				return true, cmd
 			}
 			if h.action == "esc" {
 				_, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEsc})

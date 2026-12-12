@@ -106,6 +106,10 @@ func (m *Model) layout() screen {
 		s.view = m.tooSmallView()
 		return s
 	}
+	if m.guide.job != nil || m.guide.trial != nil {
+		m.trialLayout(&s)
+		return s
+	}
 	if !s.tooSmall {
 		switch {
 		case m.confirmQuit:

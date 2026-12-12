@@ -59,6 +59,9 @@ func (m *Model) messageContent() string {
 		if m.focusArea == 1 {
 			mode = m.text(textOptions) + m.localized(" · ? details · r reset · R clear or mask", " · ? 详情 · r 恢复基准 · R 清除或遮断")
 		}
+		if m.guide.enabled {
+			mode += m.localized("\ni conditions · v view · e analyze · U undo\nCtrl+K strict check · Enter review / apply", "\ni 条件 · v 切换视图 · e 分析 · U 撤销引导\nCtrl+K 严格校验 · Enter 确认 / 应用")
+		}
 		return mode + "\n" + m.localized("Tab switch panel · / search · a advanced\nu units · < > previous/next · D description\nCtrl+D changes · Ctrl+S save and exit · Esc back", "Tab 切换栏 · / 搜索 · a 高级选项\nu 单元列表 · < > 上下单元 · D 说明\nCtrl+D 差异 · Ctrl+S 保存退出 · Esc 返回")
 	}
 	var conflict *config.ConfigConflict
@@ -108,6 +111,16 @@ func (m *Model) showChanges() {
 			line = fmt.Sprintf("%s:%s  %s → %s", c.Package, c.Option, intent(d.Old, d.OldExplicit, d.OldCleared, d.OldProvenance), intent(d.New, d.NewExplicit, d.NewCleared, d.NewProvenance))
 		}
 		m.choiceValues = append(m.choiceValues, prefix+strings.ReplaceAll(line, "\n", "↵"))
+	}
+	if m.guide.enabled {
+		for _, u := range m.sess().Scopes() {
+			if !u.HasChanges() || u.DisabledReason() != "" {
+				continue
+			}
+			for _, line := range m.impactLines(u.DraftImpact()) {
+				m.choiceValues = append(m.choiceValues, "@"+u.Name()+" "+strings.ReplaceAll(line, "\n", "↵"))
+			}
+		}
 	}
 	if len(m.choiceValues) == 0 {
 		m.choiceValues = []string{m.localized("No changes", "没有修改")}

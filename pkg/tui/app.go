@@ -31,6 +31,7 @@ func Run(in Input) (*ConfigResult, error) {
 		return nil, fmt.Errorf("configuration editor requires a save callback")
 	}
 	m := NewModel(in)
+	defer m.stopGuideJob()
 	p := tea.NewProgram(&m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := p.Run(); err != nil {
 		return nil, err
@@ -59,6 +60,9 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.syncScroll()
 	switch msg := msg.(type) {
+	case guideDone:
+		m.finishGuide(msg)
+		return m, nil
 	case menuconfigDone:
 		ed := m.sess().Scope(msg.unit)
 		if ed == nil {
@@ -83,10 +87,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.guide.job != nil || m.guide.trial != nil {
+			return m, m.trialAction(msg.String())
+		}
 		return m.handleKey(msg)
 	case tea.MouseMsg:
 		if m.inputRestricted() || m.kconfig != nil {
 			return m, nil
+		}
+		if m.guide.job != nil || m.guide.trial != nil {
+			return m, m.trialMouse(msg)
 		}
 		return m.handleMouse(msg)
 	case tea.WindowSizeMsg:
@@ -155,6 +165,19 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "esc", "ctrl+c":
 		default:
+			return m, nil
+		}
+	}
+	if m.guide.enabled && m.ed().DisabledReason() == "" {
+		switch msg.String() {
+		case "e":
+			if m.guideAvailable() {
+				return m, m.startGuide(false)
+			}
+		case "ctrl+k":
+			return m, m.startGuide(true)
+		case "U":
+			m.publishGuide(true)
 			return m, nil
 		}
 	}

@@ -14,6 +14,7 @@ type navigation struct {
 	history                      []string
 	up, down                     int
 	downSelected                 bool
+	guideCursor                  int
 }
 
 func (m *Model) position() navigation {
@@ -22,6 +23,7 @@ func (m *Model) position() navigation {
 		n.node = cur.PkgName
 	}
 	n.option = m.selectedOptionName()
+	n.guideCursor = m.guide.cursor
 	return n
 }
 
@@ -43,6 +45,10 @@ func (m *Model) restorePosition(n navigation) {
 	m.selectCurrentNode()
 	m.focusArea, m.treeOff, m.optOff = n.focus, n.treeOff, n.optOff
 	m.locateOption(n.option, n.near)
+	m.guide.cursor = n.guideCursor
+	if m.guidePage() != guideOptions {
+		m.focusArea = n.focus
+	}
 }
 
 func (m *Model) locateOption(name string, near int) {

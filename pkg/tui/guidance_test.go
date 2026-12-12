@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +72,171 @@ func guideModel(t *testing.T, in Input) *Model {
 	}
 	return &m
 }
+func TestGuideTrial(t *testing.T) {
+	in := guideInput(t)
+	m := guideModel(t, in)
+	key := func(k tea.KeyType) tea.Cmd { _, cmd := m.Update(tea.KeyMsg{Type: k}); return cmd }
+	_, cmd := m.Update(keyRunes("e"))
+	if cmd == nil {
+		t.Fatal("expected analysis command")
+	}
+	m.Update(cmd())
+	if view := stripAnsi(m.View()); !strings.Contains(view, "//app:bus") || !strings.Contains(view, "unchecked") || m.sess().HasChanges() {
+		t.Fatal(view)
+	}
+	cmd = key(tea.KeyCtrlK)
+	if cmd == nil {
+		t.Fatal("expected strict check")
+	}
+	m.Update(cmd())
+	if !strings.Contains(stripAnsi(m.View()), "passed") {
+		t.Fatal(m.View())
+	}
+	key(tea.KeyEnter)
+	if m.sess().HasChanges() {
+		t.Fatal("missing confirmation")
+	}
+	key(tea.KeyEnter)
+	if !m.isActivePkg("//can") || m.selectedPkg != "//can" || !m.sess().HasChanges() {
+		t.Fatal(m.View())
+	}
+	key(tea.KeyCtrlD)
+	if !strings.Contains(stripAnsi(m.View()), "+ //can") {
+		t.Fatal(m.View())
+	}
+	key(tea.KeyEsc)
+	m.Update(keyRunes("U"))
+	if m.isActivePkg("//can") || m.selectedPkg != "//can" || m.sess().HasChanges() {
+		t.Fatal(m.View())
+	}
+	cmd = mouseTestClickText(t, m, "e analyze")
+	if cmd == nil {
+		t.Fatal("mouse analysis")
+	}
+	m.Update(cmd())
+	mouseTestClickText(t, m, "Review")
+	mouseTestClickText(t, m, "Enter Apply")
+	if !m.isActivePkg("//can") {
+		t.Fatal(m.View())
+	}
+	key(tea.KeyCtrlS)
+	if !m.saved {
+		t.Fatal(m.View())
+	}
+	r, _, err := config.LoadResolvedProjectWithOverride(in.WorkDir, "")
+	if err != nil || r.Units[0].Config.Entries["//app"].Options["bus"] != true {
+		t.Fatal(err, r)
+	}
+}
+
+func TestGuideCancelAndStale(t *testing.T) {
+	m := guideModel(t, guideInput(t))
+	_, cmd := m.Update(keyRunes("e"))
+	if cmd == nil {
+		t.Fatal("analysis unavailable")
+	}
+	late := cmd()
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m.Update(late)
+	if strings.Contains(stripAnsi(m.View()), "unchecked") || m.sess().HasChanges() {
+		t.Fatal(m.View())
+	}
+	_, cmd = m.Update(keyRunes("e"))
+	late = cmd()
+	m.ed().Set("//can", "canopen", true)
+	m.Update(late)
+	if strings.Contains(stripAnsi(m.View()), "unchecked") || m.isActivePkg("//can") {
+		t.Fatal(m.View())
+	}
+}
+
+func TestGuideAlternativesAndBlocked(t *testing.T) {
+	in := guideInput(t)
+	in.Workbench.Check = func(context.Context, *config.ResolvedProjectConfig) ([]string, error) {
+		return []string{"bus busy"}, nil
+	}
+	m := guideModel(t, in)
+	if !m.jumpToMatch("//web", "") {
+		t.Fatal("missing web")
+	}
+	m.Update(keyRunes("i"))
+	m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if strings.Contains(stripAnsi(m.View()), "//app:http") {
+		t.Fatal("did not collapse")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(stripAnsi(m.View()), "//app:http") {
+		t.Fatal("did not expand")
+	}
+	_, cmd := m.Update(keyRunes("e"))
+	m.Update(cmd())
+	if len(m.guide.trial.analysis.Suggestions) != 2 {
+		t.Fatal(m.View())
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if m.guide.trial.index != 1 {
+		t.Fatal("lost alternative")
+	}
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	m.Update(cmd())
+	if !strings.Contains(stripAnsi(m.View()), "bus busy") {
+		t.Fatal(m.View())
+	}
+	for range 3 {
+		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	if m.sess().HasChanges() || m.guide.trial.confirm {
+		t.Fatal("blocked candidate applicable")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	m.Update(tea.WindowSizeMsg{Width: 50, Height: 8})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.guide.trial.confirm {
+		t.Fatal("confirmed before reviewing impact")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.guide.trial.confirm {
+		t.Fatal(m.View())
+	}
+	m.Update(tea.WindowSizeMsg{Width: 49, Height: 15})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.sess().HasChanges() {
+		t.Fatal("invisible apply")
+	}
+}
+
+func TestGuideCancelDuringCheck(t *testing.T) {
+	in := guideInput(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	in.Workbench.Check = func(ctx context.Context, _ *config.ResolvedProjectConfig) ([]string, error) {
+		close(started)
+		<-ctx.Done()
+		<-release
+		return nil, ctx.Err()
+	}
+	m := guideModel(t, in)
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	<-started
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if _, cmd := m.Update(keyRunes("e")); cmd != nil {
+		t.Error("overlapping callback")
+	}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(stripAnsi(m.View()), "Cancelled") {
+		t.Error(m.View())
+	}
+	close(release)
+	m.Update(<-done)
+	if m.guide.job != nil || m.guide.trial != nil || m.sess().HasChanges() {
+		t.Fatal(m.View())
+	}
+}
+
 func TestGuideNavigate(t *testing.T) {
 	m := guideModel(t, guideInput(t))
 	view := stripAnsi(m.View())
