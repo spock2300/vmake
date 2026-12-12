@@ -3,6 +3,7 @@ package pipeline
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -226,6 +227,78 @@ func TestGuidanceRefinementDoesNotCarryUnrelatedChanges(t *testing.T) {
 	}
 }
 
+func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
+	old := registerTargetDefaultsToolchain(t, "zz-old-source", "linux", "")
+	next := registerTargetDefaultsToolchain(t, "zz-new-source", "none", "")
+	for _, name := range []string{old, next} {
+		tc, err := toolchain.GetManager().GetToolchain(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc.Tools = toolchain.GetBuiltinHost().Tools
+	}
+	for _, scenario := range []string{"same-edit", "alternative", "derived-only"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			alt := localNode("//a", "//dep")
+			alt.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, "a")
+			alt.Source.Path = guidanceSource(t, alt.Source.Dir)
+			ctx.DepGraph.Packages["//a"] = alt
+			app := ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//a", "//dep"}
+			defs := func(c *api.ConfigContext) {
+				tools := c.Toolchains()
+				c.GlobalOption("toolchain").SetType(api.OptionChoice).SetDefault(tools[0]).SetValues(tools...)
+				c.GlobalOption("target_os").SetDefault("")
+				c.GlobalOption("feature").SetDefault(false)
+			}
+			root := api.Eq("toolchain", next)
+			via := api.All(root, api.Any(api.Eq("toolchain", old), api.Ne("target_os", "linux")))
+			if scenario != "same-edit" {
+				via = api.All(via, api.Enabled("feature"))
+				root = api.Eq("target_os", "none")
+			}
+			if scenario == "derived-only" {
+				root = api.Ne("target_os", "linux")
+			}
+			app.Pkg.OnConfig(defs).AddRequiresIf(api.Eq("toolchain", old), "//a").AddRequiresIf(root, "//dep")
+			alt.Pkg.OnConfig(defs).AddRequiresIf(via, "//dep")
+			u := guidanceSession(t, ctx).Active()
+			u.Set("", "toolchain", old)
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] || !p.ActivePackages["//a"] {
+				t.Fatal(p.Err)
+			}
+			a, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || a.Status != "suggestions" {
+				t.Fatal(err, a)
+			}
+			found := false
+			for _, p := range a.Suggestions {
+				if p.Blocked != "" {
+					continue
+				}
+				if len(p.Edits) != 1 || p.Edits[0].Reason != "//app" || p.Edits[0].Option == "feature" {
+					t.Fatalf("obsolete source: %+v", p.Edits)
+				}
+				if p.Edits[0].Option != "toolchain" {
+					continue
+				}
+				found = true
+				checked, err := u.CheckSuggestion(t.Context(), p)
+				if err != nil || checked.Check != "passed" {
+					t.Fatal(err, checked.Blocked)
+				}
+				if err := u.ApplySuggestion(checked); err != nil || u.Get("", "feature") != false || u.Preview().ActivePackages["//a"] || !u.Preview().ActivePackages["//dep"] {
+					t.Fatal(err, checked.Edits)
+				}
+			}
+			if !found {
+				t.Fatal("missing switch-only suggestion")
+			}
+		})
+	}
+}
+
 func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
 	old := registerTargetDefaultsToolchain(t, "zz-from", "linux", "")
 	next := registerTargetDefaultsToolchain(t, "zz-to", "none", "")
@@ -236,27 +309,35 @@ func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
 		}
 		tc.Tools = toolchain.GetBuiltinHost().Tools
 	}
-	for _, scenario := range []string{"activate", "deactivate", "avoid-override"} {
+	for _, scenario := range []string{"activate", "deactivate", "avoid-override", "local-active", "local-inactive", "local-eq"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := sessionFixture(t).ctx
 			app := ctx.DepGraph.Packages["//app"]
 			app.Deps = []string{"//dep"}
 			platform := api.Ne("target_os", "linux")
-			if scenario == "avoid-override" {
+			if scenario == "avoid-override" || scenario == "local-eq" {
 				platform = api.Eq("target_os", "none")
 			}
 			gate := api.All(api.Eq("toolchain", next), api.Any(api.Eq("toolchain", old), platform))
-			want := scenario != "deactivate"
+			want := scenario != "deactivate" && scenario != "local-inactive"
 			if !want {
 				gate = api.Not(gate)
 			}
+			binding := ""
+			if strings.HasPrefix(scenario, "local-") {
+				binding = "//app"
+			}
 			app.Pkg.OnConfig(func(c *api.ConfigContext) {
-				tools := c.Toolchains()
-				c.GlobalOption("toolchain").SetType(api.OptionChoice).SetDefault(tools[0]).SetValues(tools...)
+				if binding == "" {
+					tools := c.Toolchains()
+					c.GlobalOption("toolchain").SetType(api.OptionChoice).SetDefault(tools[0]).SetValues(tools...)
+				} else {
+					c.ToolchainOption().SetDefault(old)
+				}
 				c.GlobalOption("target_os").SetDefault("")
 			}).AddRequiresIf(gate, "//dep")
 			u := guidanceSession(t, ctx).Active()
-			u.Set("", "toolchain", old)
+			u.Set(binding, "toolchain", old)
 			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] == want {
 				t.Fatal(p.Err)
 			}
@@ -268,10 +349,10 @@ func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
 			if err != nil || p.Check != "passed" {
 				t.Fatal(err, p.Blocked)
 			}
-			if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != next || u.Preview().ActivePackages["//dep"] != want {
+			if err := u.ApplySuggestion(p); err != nil || u.Get(binding, "toolchain") != next || u.Preview().ActivePackages["//dep"] != want {
 				t.Fatal(err, p.Edits)
 			}
-			if v := u.Value(config.Ref{Option: "target_os"}); v.Explicit || v.Value != "none" {
+			if v := u.Value(config.Ref{Pkg: binding, Option: "target_os"}); v.Explicit || v.Value != "none" {
 				t.Fatalf("platform not derived: %+v", v)
 			}
 		})

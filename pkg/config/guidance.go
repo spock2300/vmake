@@ -96,6 +96,13 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 				continue
 			}
 		}
+		if active && result.Blocked == "" && len(p) > 1 {
+			var covered bool
+			plans, covered = solver.reduce(plans, p, result.Edits)
+			if !covered {
+				continue
+			}
+		}
 		a.Suggestions = append(a.Suggestions, result)
 	}
 	a.Complete = !solver.truncated && a.Trials == len(plans)
@@ -139,7 +146,7 @@ func (p Suggestion) cost() int {
 func (p Suggestion) digest() [32]byte { b, _ := json.Marshal(p); return sha256.Sum256(b) }
 
 func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *ScopeSession) {
-	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: p, revision: u.parent.revision, checked: new(atomic.Bool), Check: "unchecked"}
+	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: slices.Clone(p), revision: u.parent.revision, checked: new(atomic.Bool), Check: "unchecked"}
 	v := u.parent.Snapshot().Scope(u.name)
 	for _, e := range p {
 		if validate := v.parent.validateEdit; validate != nil {
@@ -173,6 +180,25 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 		result.Blocked = "preview did not reach the requested package state"
 		return result, v
 	}
+	if active {
+		path := v.preview.activePath(pkg)
+		for i, e := range p {
+			if slices.Contains(path, e.Reason) {
+				continue
+			}
+			if v.preview.ActivePackages[e.Reason] {
+				from := v.preview
+				from.Roots = []string{e.Reason}
+				if len(from.activePath(pkg)) > 1 {
+					continue
+				}
+			}
+			result.Edits[i].Reason = ""
+			if len(path) > 1 {
+				result.Edits[i].Reason = path[len(path)-2]
+			}
+		}
+	}
 	result.proof = result.digest()
 	return result, v
 }
@@ -195,7 +221,7 @@ func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
 		return nil, fmt.Errorf("stale or blocked suggestion; analyze again")
 	}
 	fresh, v := u.trial(p.Package, p.Active, p.Edits)
-	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(p.Impact, fresh.Impact) {
+	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(p.Edits, fresh.Edits) || !reflect.DeepEqual(p.Impact, fresh.Impact) {
 		return nil, fmt.Errorf("configuration impact changed; analyze and confirm again")
 	}
 	return v, nil

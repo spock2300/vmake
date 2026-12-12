@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -96,18 +97,26 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 }
 func (s *search) projectedEdits(source string, p plan) (direct, projected map[string]any) {
 	direct = make(map[string]any, len(p))
-	ec := s.scope.filterConfig()
+	ec := *s.scope.filterConfig()
 	var globals map[string]any
 	for _, e := range p {
+		if e.Package == source && e.Option == api.ToolchainOptionName {
+			local := map[string]any{}
+			maps.Copy(local, ec.pkgOverrides[source])
+			local[e.Option] = e.Value
+			ec.pkgOverrides = map[string]map[string]any{source: local}
+		} else if e.Package != "" {
+			continue
+		}
+		if globals == nil {
+			globals = ec.GlobalValues()
+		}
 		if e.Package == "" {
-			if globals == nil {
-				globals = ec.GlobalValues()
-			}
 			globals[e.Option] = e.Value
 		}
 	}
 	if globals != nil {
-		projected = optionValues(ec.resolvePackageOptions(source, globals))
+		projected = ec.packageValuesWithBase(source, globals)
 		for _, e := range p {
 			if e.Package == "" {
 				direct[e.Option] = projected[e.Option]
@@ -313,6 +322,21 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 	}
 	return plans
 }
+func (s *search) reduce(plans []plan, current plan, verified []Edit) ([]plan, bool) {
+	if slices.EqualFunc(current, verified, func(a, b Edit) bool { return a.Reason == b.Reason }) {
+		return plans, true
+	}
+	covered := true
+	for i := range current {
+		smaller := slices.Delete(slices.Clone(current), i, i+1)
+		plans = s.collect(plans, smaller)
+		if !slices.ContainsFunc(plans[:min(len(plans), maxTrials)], func(other plan) bool { return len(other) == len(smaller) && other.includes(smaller) }) {
+			covered = false
+		}
+	}
+	return plans, covered
+}
+
 func (s *search) refine(plans []plan, current plan, trial *ScopeSession, pkg string, active bool) []plan {
 	base := s.scope
 	s.scope = trial
