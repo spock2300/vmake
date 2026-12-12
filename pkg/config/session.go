@@ -76,6 +76,7 @@ type OptionState struct {
 }
 
 type SessionInput struct {
+	Dependencies    func() *DependencyIndex
 	MultiUnit       bool
 	Resolved        *ResolvedProjectConfig
 	BaseLeaf        *ConfigFile
@@ -91,6 +92,7 @@ type SessionInput struct {
 }
 
 type ConfigSession struct {
+	dependencies    func() *DependencyIndex
 	multiUnit       bool
 	resolved        *ResolvedProjectConfig
 	baseLeaf        *ConfigFile
@@ -133,6 +135,7 @@ type ScopeSession struct {
 
 	origLeaf         *ConfigFile
 	draftLeaf        *ConfigFile
+	previewEC        *EffectiveConfig
 	origEC           *EffectiveConfig
 	curEC            *EffectiveConfig
 	derived          map[string]map[string]any
@@ -171,6 +174,7 @@ func (wb *Workbench) SessionInput() SessionInput {
 		baseLeaf = wb.Resolved.Leaf
 	}
 	return SessionInput{
+		Dependencies:    wb.Dependencies,
 		MultiUnit:       wb.MultiUnit,
 		Resolved:        wb.Resolved,
 		BaseLeaf:        baseLeaf,
@@ -216,6 +220,7 @@ func NewSession(in SessionInput) *ConfigSession {
 		desc = baseLeaf.Description
 	}
 	s := &ConfigSession{
+		dependencies:    in.Dependencies,
 		multiUnit:       in.MultiUnit,
 		resolved:        in.Resolved,
 		baseLeaf:        baseLeaf,
@@ -329,6 +334,7 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 	u.origLeaf = leaf.Clone()
 	u.reeval()
 	u.origEC = u.curEC
+	u.previewEC = u.curEC
 	return u
 }
 
@@ -1214,6 +1220,7 @@ func (u *ScopeSession) ApplyPreview(p Preview) {
 	u.setDerivedState(p.DerivedOptions, p.DerivedOwners, true)
 	u.activeChip = p.ActiveChip
 	u.reeval()
+	u.previewEC = u.curEC
 }
 
 func (u *ScopeSession) RefreshPreview() (Preview, bool) {

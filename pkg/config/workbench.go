@@ -54,6 +54,7 @@ type WorkbenchScope struct {
 }
 
 type Workbench struct {
+	Dependencies     func() *DependencyIndex
 	Packages         []buildscript.Source
 	HostPackages     map[string]bool
 	Containers       map[string]WorkbenchContainer

@@ -1,0 +1,174 @@
+package config
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+type declaration struct {
+	condition api.Condition
+	branch    string
+}
+type dependency struct {
+	from, to     string
+	alternatives []declaration
+}
+type DependencyIndex struct{ incoming, outgoing map[string][]*dependency }
+
+func NewDependencyIndex(deps map[string][]string, visit func(string, func(string, api.Condition, string))) *DependencyIndex {
+	idx := &DependencyIndex{incoming: make(map[string][]*dependency), outgoing: make(map[string][]*dependency)}
+	for _, from := range slices.Sorted(maps.Keys(deps)) {
+		idx.outgoing[from] = nil
+		byTarget := make(map[string]*dependency)
+		for _, to := range deps[from] {
+			if _, ok := deps[to]; !ok || byTarget[to] != nil {
+				continue
+			}
+			d := &dependency{from: from, to: to}
+			byTarget[to] = d
+			idx.incoming[to] = append(idx.incoming[to], d)
+			idx.outgoing[from] = append(idx.outgoing[from], d)
+		}
+		visit(from, func(to string, c api.Condition, branch string) {
+			if d := byTarget[to]; d != nil {
+				d.alternatives = append(d.alternatives, declaration{c, branch})
+			}
+		})
+	}
+	return idx
+}
+
+type Explanation struct {
+	Unit       string             `json:"unit"`
+	Package    string             `json:"package"`
+	Active     bool               `json:"active"`
+	Root       bool               `json:"root"`
+	Path       []string           `json:"path,omitempty"`
+	OtherUnits []string           `json:"otherUnits,omitempty"`
+	Incoming   []DependencyReason `json:"incoming,omitempty"`
+	Outgoing   []DependencyReason `json:"outgoing,omitempty"`
+}
+type DependencyReason struct {
+	From         string            `json:"from"`
+	To           string            `json:"to"`
+	SourceActive bool              `json:"sourceActive"`
+	Matched      bool              `json:"matched"`
+	Conditions   []ConditionReason `json:"conditions,omitempty"`
+}
+type ConditionReason struct {
+	Op       string            `json:"op"`
+	Branch   string            `json:"branch,omitempty"`
+	Package  string            `json:"package,omitempty"`
+	Option   string            `json:"option,omitempty"`
+	Current  *ResolvedOption   `json:"current,omitempty"`
+	Values   []any             `json:"values,omitempty"`
+	Children []ConditionReason `json:"children,omitempty"`
+	Matched  bool              `json:"matched"`
+}
+
+func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
+	if u == nil || u.disabledReason != "" || u.parent.dependencies == nil || u.preview.ActivePackages == nil || u.previewEC != u.curEC {
+		return Explanation{}, fmt.Errorf("configuration preview unavailable")
+	}
+	idx := u.parent.dependencies()
+	if _, ok := idx.outgoing[pkg]; !ok {
+		return Explanation{}, fmt.Errorf("unknown package %q", pkg)
+	}
+	p := u.preview
+	e := Explanation{Unit: u.name, Package: pkg, Active: p.ActivePackages[pkg], Root: slices.Contains(p.Roots, pkg)}
+	if e.Active {
+		e.Path = p.activePath(pkg)
+	}
+	for _, other := range u.parent.scopes {
+		if other != u && other.previewEC == other.curEC && other.preview.ActivePackages[pkg] {
+			e.OtherUnits = append(e.OtherUnits, other.name)
+		}
+	}
+	for _, d := range idx.incoming[pkg] {
+		e.Incoming = append(e.Incoming, u.reason(d))
+	}
+	for _, d := range idx.outgoing[pkg] {
+		e.Outgoing = append(e.Outgoing, u.reason(d))
+	}
+	return e, nil
+}
+
+func (p Preview) activePath(pkg string) []string {
+	queue := slices.Clone(p.Roots)
+	prev := map[string]string{}
+	for _, root := range queue {
+		prev[root] = ""
+	}
+	for i := 0; i < len(queue); i++ {
+		name := queue[i]
+		if name == pkg {
+			var path []string
+			for name != "" {
+				path = append(path, name)
+				name = prev[name]
+			}
+			slices.Reverse(path)
+			return path
+		}
+		for _, to := range p.ActiveDeps[name] {
+			if _, seen := prev[to]; !seen && p.ActivePackages[to] {
+				prev[to] = name
+				queue = append(queue, to)
+			}
+		}
+	}
+	return nil
+}
+
+func (u *ScopeSession) reason(d *dependency) DependencyReason {
+	r := DependencyReason{From: d.from, To: d.to, SourceActive: u.preview.ActivePackages[d.from], Matched: slices.Contains(u.preview.ActiveDeps[d.from], d.to)}
+	if len(d.alternatives) == 0 {
+		return r
+	}
+	vals := u.curEC.packageValuesWithBase(d.from, u.curEC.projectGlobals)
+	opts := mergePackageAndGlobalOptions(u.Options[d.from], u.curEC.VisibleGlobalOptions(d.from))
+	var describe func(api.Condition) ConditionReason
+	describe = func(c api.Condition) ConditionReason {
+		op, name, vs, children, hit, err := api.BindCondition(c, vals, opts)
+		if err != nil {
+			return ConditionReason{Op: "unknown"}
+		}
+		if op == "" {
+			op = "always"
+		}
+		fact := ConditionReason{Op: op, Values: vs, Matched: hit}
+		if name != "" {
+			def := u.Options[d.from][name]
+			if def == nil {
+				return ConditionReason{Op: "private"}
+			}
+			fact.Package, fact.Option = d.from, name
+			if def.IsGlobal() {
+				fact.Package = ""
+			}
+			current := u.Value(Ref{Pkg: fact.Package, Option: name})
+			if value, ok := vals[name]; ok {
+				current.Value = value
+			}
+			if _, ok := u.parent.dependencies().outgoing[current.Owner]; !ok {
+				current.Owner = ""
+			}
+			fact.Current = &current
+		}
+		for _, child := range children {
+			fact.Children = append(fact.Children, describe(child))
+		}
+		return fact
+	}
+	for _, alt := range d.alternatives {
+		fact := describe(alt.condition)
+		if alt.branch != "" && u.Options[d.from][alt.branch] != nil {
+			fact.Branch = alt.branch
+		}
+		r.Conditions = append(r.Conditions, fact)
+	}
+	return r
+}

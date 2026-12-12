@@ -60,6 +60,22 @@ func (r *Requires) Reset() {
 	r.declarations = nil
 }
 
+func BindVisitRequires(p *Package, visit func(string, Condition, string)) {
+	if p == nil {
+		return
+	}
+	for _, d := range p.requires.declarations {
+		for _, dep := range d.deps {
+			visit(dep.Name, d.condition, d.branch)
+		}
+	}
+}
+
+func BindCondition(c Condition, values map[string]any, opts map[string]*Option) (string, string, []any, []Condition, bool, error) {
+	hit, err := c.matches(values, opts)
+	return c.op, c.option, slices.Clone(c.values), slices.Clone(c.children), hit, err
+}
+
 func BindActiveRequires(p *Package, values map[string]any, opts map[string]*Option) ([]RequireInfo, error) {
 	var deps []RequireInfo
 	for _, d := range p.requires.declarations {

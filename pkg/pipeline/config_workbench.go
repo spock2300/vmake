@@ -3,6 +3,7 @@ package pipeline
 import (
 	"slices"
 	"sort"
+	"sync"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
@@ -195,7 +196,16 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		configFile = configFileFor(ctx.WorkDir, ctx.ConfigPath)
 	}
 
+	graph := ctx.DepGraph
 	wb := &config.Workbench{
+		Dependencies: sync.OnceValue(func() *config.DependencyIndex {
+			return config.NewDependencyIndex(deps, func(name string, add func(string, api.Condition, string)) {
+				node := graph.Packages[name]
+				api.BindVisitRequires(node.Pkg, func(ref string, c api.Condition, branch string) {
+					add(graph.CanonicalPackageRef(node.Container, ref), c, branch)
+				})
+			})
+		}),
 		Packages:         packages,
 		HostPackages:     hostPackages,
 		Deps:             deps,
