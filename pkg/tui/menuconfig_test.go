@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,8 +14,55 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
+
+func TestExternalMenuconfigCapturesAndRestores(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture")
+	}
+	m, _ := buildMultiUnitTestModel(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "selected.config")
+	if err := os.WriteFile(path, []byte("original"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"boot", "app"} {
+		m.sess().SelectScope(i)
+		u := m.ed()
+		u.SetKConfigText("//sdk", "draft")
+		entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath("selected.config").SetMenuconfigCmd("sh", "-c", `set -eu
+[ "$KCONFIG_CONFIG" = "$PWD/selected.config" ]
+[ "$(cat selected.config)" = draft ]
+read input
+printf %s "$input" >&2
+printf %s "$1"
+printf %s "$1" > selected.config`, "menu", name)
+		cmd, err := menuconfigProcess(entry, m.workDir, fixedMake("unused"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &menuconfigEdit{root: m.workDir, process: cmd, entry: entry, result: menuconfigDone{unit: name, pkgName: "//sdk", input: u.KConfigInput("//sdk")}}
+		var stdout, stderr bytes.Buffer
+		e.SetStdin(strings.NewReader("terminal\n"))
+		e.SetStderr(&stderr)
+		e.SetStdout(&stdout)
+		if err := e.Run(); err != nil || stdout.String() != name || stderr.String() != "terminal" {
+			t.Fatalf("run: %v %q %q", err, stdout.String(), stderr.String())
+		}
+		m.sess().SelectScope(1 - i)
+		m.Update(e.result)
+		if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+			t.Fatalf("disk: %q %v", data, err)
+		}
+	}
+	for _, name := range []string{"boot", "app"} {
+		if got := m.sess().Scope(name).KConfigTextFor("//sdk"); got != name {
+			t.Errorf("%s got %q", name, got)
+		}
+	}
+}
 
 func TestMenuconfigProcessPreservesCommandAndArguments(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "source directory")
@@ -36,6 +84,22 @@ func TestMenuconfigProcessPreservesCommandAndArguments(t *testing.T) {
 	}
 }
 
+func TestSwitchedPresetDoesNotReuseOldDisk(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fixture")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".config")
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config")
+	err := prepareMenuconfig(entry, dir, config.KConfigInput{Preset: "new", ForcePreset: true}, fixedMake(filepath.Join(dir, "absent")))
+	if err == nil {
+		t.Fatal("old disk skipped generation of switched preset")
+	}
+}
+
 func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX test executable")
@@ -54,9 +118,8 @@ func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SelectPreset("selected_defconfig").SetMenuconfigCmd("not-the-make-program", "menuconfig").SetKConfigPatches(map[string]string{"CONFIG_TEST=n": "CONFIG_TEST=y"})
-	msg := ensureConfigCmd("firmware", []*api.KConfigEntry{entry}, "unused", fixedMake(makePath))().(menuconfigDone)
-	if msg.err != nil || !msg.ensured {
-		t.Fatalf("ensure config: %+v", msg)
+	if err := prepareMenuconfig(entry, dir, config.KConfigInput{}, fixedMake(makePath)); err != nil {
+		t.Fatalf("ensure config: %+v", err)
 	}
 	data, err := os.ReadFile(configPath)
 	if err != nil || string(data) != "CONFIG_TEST=y\n" {
@@ -67,9 +130,9 @@ func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 func TestEnsureConfigFailureIncludesCommand(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "missing make")
 	entry := (&api.KConfigEntry{}).SetConfigPath(".config").SelectPreset("project_defconfig")
-	msg := ensureConfigCmd("firmware", []*api.KConfigEntry{entry}, t.TempDir(), fixedMake(program))().(menuconfigDone)
-	if msg.err == nil || !strings.Contains(msg.err.Error(), "missing make") || !strings.Contains(msg.err.Error(), "project_defconfig") {
-		t.Fatalf("error = %v", msg.err)
+	err := prepareMenuconfig(entry, t.TempDir(), config.KConfigInput{}, fixedMake(program))
+	if err == nil || !strings.Contains(err.Error(), "missing make") || !strings.Contains(err.Error(), "project_defconfig") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -103,9 +166,9 @@ func TestMakeIsResolvedOnlyForPresetOrDefaultMenuconfig(t *testing.T) {
 			calls := 0
 			missingMake := errors.New("selected make unavailable")
 			resolve := func() (string, error) { calls++; return "", missingMake }
-			msg := ensureConfigCmd("firmware", []*api.KConfigEntry{entry}, dir, resolve)().(menuconfigDone)
-			if !msg.ensured || errors.Is(msg.err, missingMake) != test.ensureNeedsMake || (calls > 0) != test.ensureNeedsMake {
-				t.Fatalf("ensure = %+v, make lookups = %d", msg, calls)
+			err := prepareMenuconfig(entry, dir, config.KConfigInput{}, resolve)
+			if errors.Is(err, missingMake) != test.ensureNeedsMake || (calls > 0) != test.ensureNeedsMake {
+				t.Fatalf("ensure = %+v, make lookups = %d", err, calls)
 			}
 			calls = 0
 			cmd, err := menuconfigProcess(entry, dir, resolve)
@@ -139,14 +202,6 @@ func TestCustomMenuconfigStartsWithoutMake(t *testing.T) {
 	_, ensure := m.handleOptionsKey(tea.KeyMsg{Type: tea.KeyEnter})
 	if ensure == nil || !m.runningMenuconfig || m.menuconfigErr != nil {
 		t.Fatalf("menuconfig did not start: %v", m.menuconfigErr)
-	}
-	msg := ensure().(menuconfigDone)
-	if msg.err != nil || !msg.ensured {
-		t.Fatalf("ensure = %+v", msg)
-	}
-	_, run := m.Update(msg)
-	if run == nil || m.menuconfigErr != nil {
-		t.Fatalf("custom menuconfig was blocked: %v", m.menuconfigErr)
 	}
 	cmd, err := menuconfigProcess(entry, dir, m.resolveMake())
 	if err != nil {

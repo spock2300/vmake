@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/tui"
@@ -34,6 +35,7 @@ func (app *cliApp) newConfigCmd() *cobra.Command {
 func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 	ctx := app.mustOpenProject(projectOptions{})
 	defer closeProject(ctx)
+	fatalErr(kconfig.CheckRecovery(ctx.WorkDir))
 
 	if len(setFlags) > 0 || len(unsetFlags) > 0 {
 		runModifyConfig(ctx, setFlags, unsetFlags)

@@ -125,7 +125,7 @@ func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
 		}
 		origin := m.ed()
 		m.sess().SelectScope(1 - i)
-		m.Update(menuconfigDone{unit: origin.Name(), pkgName: "//sdk"})
+		m.Update(menuconfigDone{unit: origin.Name(), pkgName: "//sdk", text: text})
 		if got := origin.KConfigTextFor("//sdk"); got != text {
 			t.Errorf("%s received %q", origin.Name(), got)
 		}
@@ -144,7 +144,7 @@ func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
 func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 	m, _ := buildMultiUnitTestModel(t)
 	m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir()).SetConfigPath(".config")}}
-	for _, err := range []error{os.ErrPermission, nil} {
+	for _, err := range []error{os.ErrPermission, os.ErrNotExist} {
 		m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk", err: err})
 		if m.menuconfigErr == nil || m.sess().HasChanges() || m.totalModifiedCount() != 0 {
 			t.Errorf("error=%v modified=%d dirty=%v", m.menuconfigErr, m.totalModifiedCount(), m.sess().HasChanges())
@@ -160,7 +160,7 @@ func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 	if err := os.WriteFile(path, []byte("CONFIG_RETRY=y\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk"})
+	m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk", text: "CONFIG_RETRY=y\n"})
 	if m.menuconfigErr != nil || m.totalModifiedCount() != 1 {
 		t.Fatalf("retry: %v, %d", m.menuconfigErr, m.totalModifiedCount())
 	}

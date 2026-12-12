@@ -1292,7 +1292,7 @@ func (n *KConfigNode) SetDefault(value string) *KConfigNode
 
 `SetMenuconfigCmd` 分别接收可执行程序和参数，例如 `SetMenuconfigCmd("C:/Program Files/Kconfig/menu.exe", "--config", "project config")`。命令在 `SrcDir` 下执行，参数不经过 shell 拆分。未设置时运行所选工具链的 `make menuconfig`；生成 preset 始终使用所选工具链的 make，与自定义 menuconfig 命令无关。当 `ConfigPath` 非默认（`.config`）时，vmake 通过 `KCONFIG_CONFIG` 环境变量把目标配置文件位置传给预设生成、menuconfig 与 `EnsureConfig`；自定义 menuconfig 命令需要遵循该变量，否则修改不会写回目标文件。
 
-TUI 仅在需要生成 preset 或运行默认 menuconfig 时解析 make。已有非空配置，或没有需要生成的 preset 时，自定义 menuconfig 程序无需安装 make。普通 C/C++ 构建也不要求默认 make；工具链中显式配置的 MAKE 仍会严格校验。
+TUI 仅在需要生成 preset 或运行默认 menuconfig 时解析 make。没有需要生成的 preset 时，自定义 menuconfig 程序无需安装 make。明确选择新预设后，即使旧 `.config` 非空也会生成。TUI 在程序返回时读取结果，恢复声明的配置文件后才更新启动单元的草稿；`.config.old` 和生成头等其他副作用不在保护范围内。普通 C/C++ 构建也不要求默认 make；工具链中显式配置的 MAKE 仍会严格校验。
 
 ### 工具函数
 

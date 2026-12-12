@@ -8,6 +8,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
 type ConfigMutation struct {
@@ -248,6 +249,11 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 }
 
 func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish func(*config.ResolvedProjectConfig) error) error {
+	if publish != nil {
+		if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil {
+			return err
+		}
+	}
 	if publish != nil && len(ctx.allKConfigs) != 0 {
 		write := publish
 		publish = func(next *config.ResolvedProjectConfig) error {

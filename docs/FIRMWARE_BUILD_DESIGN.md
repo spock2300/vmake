@@ -146,7 +146,7 @@ p.OnBuild(func(ctx *api.BuildContext) {
 | 时机 | 操作 |
 |------|------|
 | OnConfig 之后、OnBuild 之前 | config.json kconfig → 源码目录 `.config` |
-| menuconfig 后 | 源码目录 `.config` → config.json kconfig |
+| menuconfig 后 | 即时读取结果，恢复声明文件，修改归属启动单元的草稿 |
 | 切换 preset | TUI 保存时更新 `selected_preset` 并清空 kconfig；下次构建调用 `EnsureConfig` 时由 `make <presetName>` 重新生成（不回写 config.json） |
 
 ---
@@ -289,7 +289,7 @@ SetKConfigPatches(map[string]string{
 补丁是 post-defconfig 生成步骤的一部分，只在以下条件生效：
 - **EnsureConfig**：仅在 `.config` 缺失/为空、刚执行 preset 生成后应用
 - **恢复阶段**：在临时文件上应用补丁，再比较结果；相同内容保留原文件时间。
-- **TUI ensureConfigCmd**：仅在 `.config` 不存在/为空时生成后应用；已有非空 `.config` 会直接进入 menuconfig，不重新应用补丁
+- **TUI 外部编辑**：新生成的预设会应用补丁；已有草稿文本优先。
 
 保存的配置文本会在下次恢复时应用新的补丁值。底层实现为 `api.ApplyKConfigPatches(configPath, patches)`，对 `.config` 文件做字符串替换。
 
@@ -330,22 +330,16 @@ VMake Configuration
 使用左右箭头键循环切换预设。切换 preset 时仅在 TUI 内记录新选择，保存时写入 config.json：
 
 1. 更新 config.json 中的 `selected_preset`
-2. 若该包未运行过 menuconfig，保存时将 kconfig 清空（preset 已变更，旧配置不再有效）
+2. 换预设清除旧文本；有继承文本时用 `null` 遮断。随后新编辑的文本优先。
 3. 不删除旧 `.config`。当共享文件要求新 preset 时，首次 `EnsureConfig` 以它重新生成。
 
 ### 4.3 Run menuconfig 流程
 
-menuconfig 采用两步执行：
+`tea.Exec` 在一次终端交接中运行受保护的编辑：
 
-**Step 1: ensureConfigCmd**
-1. 检查 `.config` 是否存在且非空
-2. 若不存在或为空，使用所选工具链的 make 执行 `<preset>` 生成初始配置
-3. 若刚生成配置且有 `SetKConfigPatches`，应用补丁；已有非空 `.config` 直接跳过本步骤
-
-**Step 2: runMenuconfigCmd**
-1. 在源码目录执行 `MenuconfigCmd()` 程序与 `MenuconfigArgs()` 参数（默认使用所选工具链的 `make menuconfig`），不拆分包含空格的程序路径或参数
-2. 用户退出后读取修改后的 `.config`
-3. 编码为 JSON 字符串 → 更新 config.json
+1. 在 `.vmake/_kconfig/edit.json` 持久化原件或缺失状态。先用草稿或保存文本，切换预设后强制生成，不能误用旧文件。
+2. 在源码目录执行 `MenuconfigCmd()` 程序与 `MenuconfigArgs()` 参数（默认所选工具链的 `make menuconfig`），不拆分含空格的路径或参数。
+3. 即时读取结果，恢复声明文件后交还原单元草稿；保存时不再读源码树。中断及保护范围见 [VMAKE_HOME](VMAKE_HOME.md)。
 
 ---
 

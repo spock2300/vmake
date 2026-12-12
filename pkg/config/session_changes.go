@@ -128,6 +128,24 @@ func (u *ScopeSession) kconfigValue(pkg string) kconfigValue {
 	}
 	return kconfigValue{u.baselinePreset(pkg), u.initialKConfigText[pkg]}
 }
+
+type KConfigInput struct {
+	Preset, Text string
+	ForcePreset  bool
+}
+
+func (u *ScopeSession) KConfigInput(pkg string) KConfigInput {
+	v := u.kconfigValue(pkg)
+	explicit := v.preset != u.baselinePreset(pkg)
+	if e := u.origLeaf.Entries[pkg]; e != nil && e.SelectedPreset != "" {
+		explicit = true
+	}
+	if e := u.inheritedCfg.Entries[pkg]; e != nil && e.SelectedPreset != "" {
+		explicit = true
+	}
+	return KConfigInput{Preset: v.preset, Text: v.text, ForcePreset: v.text == "" && v.preset != "" && explicit}
+}
+
 func (u *ScopeSession) CurrentPreset(pkg string) string  { return u.kconfigValue(pkg).preset }
 func (u *ScopeSession) KConfigTextFor(pkg string) string { return u.kconfigValue(pkg).text }
 func (u *ScopeSession) SelectPreset(pkg, name string) {

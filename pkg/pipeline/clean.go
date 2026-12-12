@@ -12,6 +12,7 @@ import (
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -24,6 +25,11 @@ type PkgCleanEntry struct {
 // RunCleanUnits runs clean with optional --unit filtering (non-expanding: cleans
 // only the explicitly named units without expanding upstream DAG dependencies).
 func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []string) error {
+	if ctx != nil {
+		if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil {
+			return err
+		}
+	}
 	if !projectOpened && !cleanAll {
 		return fmt.Errorf("project configuration is unavailable; run 'vmake clean --all' or 'vmake distclean' to remove every build directory")
 	}

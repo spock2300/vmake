@@ -15,6 +15,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -215,6 +216,9 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 }
 
 func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error) {
+	if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil {
+		return nil, err
+	}
 	defer scriptcall.Recover(&err)
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return nil, ctx.Context.Err()

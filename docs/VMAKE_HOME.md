@@ -215,6 +215,7 @@ project/
 │   ├── vmake.lock                 # 锁文件 v2：containers（模块容器）与 sources（独立上游源码）的版本、commit、来源
 │   ├── local.json                 # 机器本地的当前配置游标 config 与源码 link（不提交）
 │   ├── _install/                  # 工程内安装前缀替换期间的瞬态恢复目录（提交或回滚后移除，distclean 清理）
+│   ├── _kconfig/edit.json         # 外部编辑期间的私有恢复记录，成功恢复后删除
 │   └── _locks/                    # project.lock（工程独占锁）与 install-*.lock（工程内安装前缀锁）
 ├── .vmake_deps/                   # SourceStore 统一管理的第三方源码工作树与远程产物（自动生成，已 gitignore）
 │   ├── src/<canonical-key>/       # 统一源码工作树（src/ 与 state.json）
@@ -246,6 +247,8 @@ project/
   }
 }
 ```
+
+外部 menuconfig 在工程锁内先写入 `.vmake/_kconfig/edit.json`（原字节 `Original` 以 Base64 表示，`Digest` 为 SHA-256，另含工程、声明路径、实际路径、链接、权限、时间与存在性），再准备输入。正常完成或可处理的错误会恢复声明文件；不保护 `.config.old`、生成头或其他命令副作用。记录含私有配置，不要提交。若强制终止、记录损坏或恢复失败，后续配置编辑、构建或清理会拒绝继续，不根据记录自动覆盖。先停止仍在运行的编辑程序，另存当前文件和记录，独立核实工程、路径和链接，检查原件摘要后按需手动恢复内容、权限和时间或缺失状态；确认后再移走记录。无法验证时保留双方，交由维护者处理。
 
 配置解析优先级为：命令行 `-c / --config`（无状态覆盖）→ `.vmake/local.json` 的 `config` → `.vmake/project.json` 的 `default_config` → `configs/default.json`。配置文件必须位于 `configs/` 下并以 `.json` 结尾；CLI 支持简写（如 `sku-a`、`test/gfx` 自动规范化为 `configs/sku-a.json`、`configs/test/gfx.json`）。显式指定或配置选择指向的文件缺失或 JSON 无法解析时会严格报错，不静默退回默认配置。
 

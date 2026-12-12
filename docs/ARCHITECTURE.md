@@ -711,7 +711,7 @@ type KConfigEntry struct {
 
 `OnRenderText` 在保存和构建两条路径上都组合默认文本：保存时收到编辑后的 values 与默认渲染；构建时收到文本中解析出的 values 与该文本。`SetForcedValues` 在解析后应用，构建策略符号因此不会因为上游 `if` 隐藏而失效。
 
-外部 preset/menuconfig 路径仍由下面的 `EnsureConfig` 负责。
+构建期预设生成由 `EnsureConfig` 负责。交互外部编辑由 `tea.Exec` 在工程锁内调用 `kconfig.Edit`，在 `.vmake/_kconfig/edit.json` 保存原件后准备输入，运行一次，采集结果并恢复声明文件，最后交给启动作用域。中断恢复见 [VMAKE_HOME](VMAKE_HOME.md)。
 
 ### 声明与配置
 

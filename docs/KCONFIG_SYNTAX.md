@@ -601,7 +601,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 5. 返回 true（表示刚生成）
 ```
 
-已有非空配置时**不会**重新应用补丁；这是 "改了 patch 但没生效" 的原因。
+无显式要求时可复用非空文件；有明确预设时首次生成不复用旧内容。保存的文本恢复时先应用补丁，再比较最终内容。
 
 ### 8.2 `restoreKConfigFiles`（构建前）
 
@@ -619,7 +619,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 - 选择 preset → 保存时更新 `selected_preset` 并清空 `kconfig`，必要时用 `null` 遮断继承的文本。
 - 同一实际文件按单元和包合并要求。无要求不参与冲突；都指定预设时名称须相同，都指定文本时内容须相同，补丁也须一致。预设与文本互斥；同一条目两者都有时以文本为准。磁盘残留不影响检查。
-- 运行 menuconfig → 未设置 `SetMenuconfigCmd` 时执行所选工具链的 `make menuconfig`，完成后把 `.config` 全文写入配置文件的 `kconfig` 字段。
+- 运行 menuconfig → 未设置 `SetMenuconfigCmd` 时执行所选工具链的 `make menuconfig`。只保护声明文件；即时读取结果并恢复原件后，交回启动单元草稿。失败在该入口 Enter 重试或 Ctrl+X 放弃失败的编辑，不丢弃之前的草稿。强杀留下 `.vmake/_kconfig/edit.json` 时按 [恢复步骤](VMAKE_HOME.md) 核实，切勿直接覆盖。
 - preset 不是 option，不能用 `vmake config --set` 设置。
 
 ### 8.4 `SetKConfigPatches` 的匹配规则

@@ -100,8 +100,9 @@ func (m *Model) openKConfig(pkg string) bool {
 			}
 		}
 	})
-	text := m.ed().KConfigTextFor(pkg)
-	if text == "" {
+	input := m.ed().KConfigInput(pkg)
+	text := input.Text
+	if text == "" && !input.ForcePreset {
 		text, _ = kconfig.ReadFile(m.ed().KConfigs[pkg][0], "")
 	}
 	if b.Load != nil && text != "" {
