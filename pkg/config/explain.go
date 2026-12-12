@@ -60,6 +60,8 @@ type DependencyReason struct {
 }
 type ConditionReason struct {
 	privateMatch bool
+	privateOwner string
+	mayChange    bool
 	condition    api.Condition
 	source       string
 	Op           string            `json:"op"`
@@ -126,11 +128,15 @@ func (p Preview) activePath(pkg string) []string {
 	return nil
 }
 
-func (u *ScopeSession) conditionInputs(pkg string) (map[string]ResolvedOption, map[string]*api.Option) {
-	ec := u.preview.filter
-	if ec == nil {
-		ec = u.curEC
+func (u *ScopeSession) filterConfig() *EffectiveConfig {
+	if u.preview.filter != nil {
+		return u.preview.filter
 	}
+	return u.curEC
+}
+
+func (u *ScopeSession) conditionInputs(pkg string) (map[string]ResolvedOption, map[string]*api.Option) {
+	ec := u.filterConfig()
 	return ec.resolvePackageOptions(pkg, ec.projectGlobals), mergePackageAndGlobalOptions(ec.schemas[pkg].Options, ec.VisibleGlobalOptions(pkg))
 }
 
@@ -161,7 +167,8 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 		if name != "" {
 			def := u.Options[d.from][name]
 			if def == nil {
-				return ConditionReason{Op: "private", privateMatch: hit}
+				value := u.visibleOwner(resolved[name])
+				return ConditionReason{Op: "private", privateMatch: hit, privateOwner: value.Owner, mayChange: !r.SourceActive || value.Provenance == ProvenanceDerived}
 			}
 			fact.Package, fact.Option = d.from, name
 			if def.IsGlobal() {
@@ -171,7 +178,9 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			fact.Current = &current
 		}
 		for _, child := range children {
-			fact.Children = append(fact.Children, describe(child))
+			part := describe(child)
+			fact.mayChange = fact.mayChange || part.mayChange
+			fact.Children = append(fact.Children, part)
 		}
 		return fact
 	}

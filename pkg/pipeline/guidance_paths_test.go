@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -97,6 +98,39 @@ func TestGuidanceRechecksReachabilityAfterChangingGate(t *testing.T) {
 			}
 			if err := u.UndoSuggestion(); err != nil || s.HasChanges() {
 				t.Fatalf("undo: %v", err)
+			}
+		})
+	}
+}
+
+func TestGuidanceSharedGlobalWithMaskedSource(t *testing.T) {
+	for _, masked := range []string{"//app", "//mid"} {
+		t.Run(masked[2:], func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			mid := localNode("//mid", "//dep")
+			mid.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, "mid")
+			mid.Source.Path = guidanceSource(t, mid.Source.Dir)
+			ctx.DepGraph.Packages["//mid"] = mid
+			app := ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//mid", "//dep"}
+			app.Pkg.AddRequires("//mid")
+			for _, pkg := range []*api.Package{app.Pkg, mid.Pkg} {
+				pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("target_os").SetDefault("") }).AddRequiresIf(api.Eq("target_os", "linux"), "//dep")
+			}
+			ctx.Config.SetOption(masked, "target_os", "none")
+			ctx.Config.SetOption("", "target_os", "darwin")
+			u := guidanceSession(t, ctx).Active()
+			a, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, a)
+			}
+			edit := a.Suggestions[0].Edits[0]
+			if edit.Reason == masked || edit.Before.Value != "darwin" || edit.Package != "" || edit.Value != "linux" {
+				t.Fatalf("wrong global edit: %+v", edit)
+			}
+			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
 			}
 		})
 	}

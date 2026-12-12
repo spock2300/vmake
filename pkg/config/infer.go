@@ -94,21 +94,32 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	}
 	return out
 }
-func (s *search) condition(c ConditionReason, want bool) []plan {
-	if !s.step() || c.Op == "unknown" || c.Op == "private" && c.privateMatch != want {
+func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
+	if !s.step() {
 		return nil
 	}
-	if c.Op == "private" {
-		return []plan{{}}
-	}
 	switch c.Op {
+	case "unknown":
+		return nil
+	case "private":
+		if c.privateMatch != want {
+			if !c.mayChange {
+				return nil
+			}
+			if c.privateOwner != "" {
+				if cuts := s.paths(c.privateOwner, false, path); len(cuts) != 0 {
+					return cuts
+				}
+			}
+		}
+		return []plan{{}}
 	case "always":
 		if want {
 			return []plan{{}}
 		}
 		return nil
 	case "not":
-		return s.condition(c.Children[0], !want)
+		return s.condition(c.Children[0], !want, path)
 	case "all", "any":
 		all := (c.Op == "all") == want
 		var out []plan
@@ -116,10 +127,13 @@ func (s *search) condition(c ConditionReason, want bool) []plan {
 			out = []plan{{}}
 		}
 		for _, child := range c.Children {
-			out = s.combine(out, s.condition(child, want), all)
+			out = s.combine(out, s.condition(child, want, path), all)
 			if all && len(out) == 0 || s.steps > maxSteps {
 				break
 			}
+		}
+		if c.mayChange {
+			return out
 		}
 		return slices.DeleteFunc(out, func(p plan) bool {
 			base, opts := s.scope.conditionInputs(c.source)
@@ -141,9 +155,18 @@ func (s *search) condition(c ConditionReason, want bool) []plan {
 	before := s.scope.publicValue(c.Package, c.Option)
 	var out []plan
 	add := func(v any) {
-		if !SameValue(v, c.Current.Value) && api.ValidateOptionValue(opt, v) == nil {
-			out = s.collect(out, plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}})
+		if SameValue(v, c.Current.Value) || api.ValidateOptionValue(opt, v) != nil {
+			return
 		}
+		if c.Package == "" {
+			ec := s.scope.filterConfig()
+			globals := ec.GlobalValues()
+			globals[c.Option] = v
+			if !SameValue(ec.resolvePackageOptions(c.source, globals)[c.Option].Value, v) {
+				return
+			}
+		}
+		out = s.collect(out, plan{{Package: c.Package, Option: c.Option, Value: v, Before: before, Reason: c.source}})
 	}
 	if want != (c.Op == "ne" || c.Op == "notIn") {
 		for _, v := range c.Values {
@@ -212,7 +235,7 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 				edge = []plan{{}}
 			}
 			for _, c := range r.Conditions {
-				edge = s.combine(edge, s.condition(c, active), !active)
+				edge = s.combine(edge, s.condition(c, active, path), !active)
 				if s.steps > maxSteps || (!active && len(edge) == 0) {
 					break
 				}

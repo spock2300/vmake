@@ -163,13 +163,6 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 		}
 	}
 	for _, e := range p {
-		if e.Package == "" {
-			inputs, _ := v.conditionInputs(e.Reason)
-			if !SameValue(inputs[e.Option].Value, e.Value) {
-				result.Blocked = fmt.Sprintf("global option %s does not control %s in this configuration", e.Option, e.Reason)
-				return result, nil
-			}
-		}
 		visible, err := v.visibility(e.Package, v.option(e.Package, e.Option))
 		if err != nil || !visible || !SameValue(v.Get(e.Package, e.Option), e.Value) {
 			result.Blocked = fmt.Sprintf("option %s:%s is not editable in this configuration", e.Package, e.Option)

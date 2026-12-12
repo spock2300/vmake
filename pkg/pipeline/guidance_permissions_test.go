@@ -244,19 +244,107 @@ func TestGuidancePrivateDiagnostic(t *testing.T) {
 	}
 }
 
+func guidanceSource(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "build.go")
+	if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func guidanceSDK(t *testing.T, ctx *RuntimeContext, ids ...string) {
 	t.Helper()
 	exports := map[string]string{}
 	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: exports}, Dir: t.TempDir(), LocalPath: true}
 	for _, id := range ids {
-		dir := t.TempDir()
-		source := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+		dir := filepath.Join(ctx.DepGraph.Containers["org/sdk"].Dir, strings.TrimPrefix(id, "org/sdk/"))
+		source := buildscript.NewSource(id, guidanceSource(t, dir), dir, api.SourceRemote)
 		source.Container = "org/sdk"
 		source.RelPath = strings.TrimPrefix(id, "org/sdk/")
 		node := resolver.NewPackageNode(id, "org/sdk", source.RelPath, resolver.SourceKindNative, source, api.NewPackage().SetName(id))
 		node.Exported = true
 		ctx.DepGraph.Packages[id] = node
 		exports[source.RelPath] = "//" + source.RelPath
+	}
+}
+
+func TestGuidanceDerivedInternal(t *testing.T) {
+	for _, scenario := range []string{"activate", "deactivate", "compound"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			const owner, src, target = "org/sdk/a", "org/sdk/b", "org/sdk/feature"
+			guidanceSDK(t, ctx, owner, src, target)
+			app, a, b := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src]
+			want := scenario != "deactivate"
+			app.Deps = []string{owner}
+			app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(!want) }).AddRequiresIf(api.Enabled("enable"), owner)
+			a.Deps = []string{src}
+			a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
+			if !want {
+				app.Deps = append(app.Deps, src)
+				app.Pkg.AddRequires(src)
+				a.Deps = append(a.Deps, target)
+				a.Pkg.AddRequires("//feature")
+			}
+			condition := api.Enabled("secret")
+			if scenario == "compound" {
+				condition = api.All(condition, api.Enabled("ready"))
+			}
+			b.Deps = []string{target}
+			b.Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.Option("secret").SetInternal(true).SetDefault(false)
+				c.Option("ready").SetDefault(true)
+			}).AddRequiresIf(condition, "//feature")
+			s := guidanceSession(t, ctx)
+			u := s.Active()
+			analysis, err := u.Analyze(t.Context(), target, want)
+			data, _ := json.Marshal(analysis)
+			if err != nil || analysis.Status != "suggestions" || analysis.Trials != 1 || strings.Contains(string(data), "secret") {
+				t.Fatalf("analysis: %s %v", data, err)
+			}
+			p, err := u.CheckSuggestion(t.Context(), analysis.Suggestions[0])
+			if err != nil || p.Check != "passed" || len(p.Edits) != 1 || p.Edits[0].Option != "enable" || s.HasChanges() {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[target] != want {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestGuidanceMultipleDerivedOwners(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const target = "org/sdk/feature"
+	app := ctx.DepGraph.Packages["//app"]
+	var members []string
+	for _, name := range []string{"a", "b", "c", "d"} {
+		members = append(members, "org/sdk/"+name, "org/sdk/"+name+"-sub")
+	}
+	guidanceSDK(t, ctx, append(members, target)...)
+	app.Deps = members
+	for i := 0; i < len(members); i += 2 {
+		owner, src := ctx.DepGraph.Packages[members[i]], ctx.DepGraph.Packages[members[i+1]]
+		key := owner.RelPath
+		ref := "//" + src.RelPath
+		app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option(key).SetDefault(true) }).AddRequiresIf(api.Enabled(key), owner.ID).AddRequires(src.ID)
+		owner.Deps = []string{src.ID}
+		owner.Pkg.AddRequires(ref).OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault(ref, "secret", true) })
+		src.Deps = []string{target}
+		src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+	}
+	u := guidanceSession(t, ctx).Active()
+	a, err := u.Analyze(t.Context(), target, false)
+	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
+		t.Fatalf("derived cut: %s %d %v", a.Status, a.Trials, err)
+	}
+	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
 	}
 }
 
