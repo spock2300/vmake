@@ -89,8 +89,11 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	return out
 }
 func (s *search) condition(c ConditionReason, want bool) []plan {
-	if !s.step() || c.Op == "private" || c.Op == "unknown" {
+	if !s.step() {
 		return nil
+	}
+	if c.Op == "private" || c.Op == "unknown" {
+		return []plan{{}}
 	}
 	switch c.Op {
 	case "always":
@@ -213,6 +216,8 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		}
 		if active || r.Matched {
 			edge = s.combine(edge, s.paths(d.from, active, path), active)
+		} else {
+			edge = s.combine([]plan{{}}, edge, false)
 		}
 		plans = s.combine(plans, edge, !active)
 		if !active && len(plans) == 0 {
@@ -221,6 +226,23 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 	}
 	return plans
 }
+func (s *search) refine(plans []plan, current plan, trial *ScopeSession, pkg string, active bool) []plan {
+	base := s.scope
+	s.scope = trial
+	more := s.candidates(pkg, active)
+	s.scope = base
+	for _, p := range more {
+		for i, e := range p {
+			resolved, _ := base.conditionInputs(e.Reason)
+			p[i].Before = base.conditionValue(e.Reason, e.Option, resolved[e.Option])
+		}
+	}
+	for _, p := range s.combine([]plan{current}, more, true) {
+		plans = s.collect(plans, p)
+	}
+	return plans
+}
+
 func (p plan) cost() int {
 	n := len(p) * 10
 	for _, e := range p {

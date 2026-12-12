@@ -133,6 +133,13 @@ func (u *ScopeSession) conditionInputs(pkg string) (map[string]ResolvedOption, m
 	return ec.resolvePackageOptions(pkg, ec.projectGlobals), mergePackageAndGlobalOptions(u.Options[pkg], ec.VisibleGlobalOptions(pkg))
 }
 
+func (u *ScopeSession) conditionValue(pkg, name string, current ResolvedOption) ResolvedOption {
+	if visible := u.Value(Ref{Pkg: pkg, Option: name}); SameValue(visible.Value, current.Value) && visible.Explicit == current.Explicit && (current.Explicit || visible.Provenance == current.Provenance) {
+		current = visible
+	}
+	return u.visibleOwner(current)
+}
+
 func (u *ScopeSession) reason(d *dependency) DependencyReason {
 	r := DependencyReason{From: d.from, To: d.to, SourceActive: u.preview.ActivePackages[d.from], Matched: slices.Contains(u.preview.ActiveDeps[d.from], d.to)}
 	if len(d.alternatives) == 0 {
@@ -159,11 +166,7 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			if def.IsGlobal() {
 				fact.Package = ""
 			}
-			current := resolved[name]
-			if visible := u.publicValue(d.from, name); SameValue(visible.Value, current.Value) && visible.Explicit == current.Explicit && (current.Explicit || visible.Provenance == current.Provenance) {
-				current = visible
-			}
-			current = u.visibleOwner(current)
+			current := u.conditionValue(d.from, name, resolved[name])
 			fact.Current = &current
 		}
 		for _, child := range children {

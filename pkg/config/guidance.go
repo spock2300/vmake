@@ -79,18 +79,26 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 	}
 	solver := search{scope: u}
 	plans := solver.candidates(pkg, active)
-	a.Complete = !solver.truncated && len(plans) <= maxTrials
-	for _, p := range plans[:min(len(plans), maxTrials)] {
+	for a.Trials < len(plans) && a.Trials < maxTrials {
+		p := plans[a.Trials]
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
 		}
 		a.Trials++
-		result, _ := u.trial(pkg, active, p)
+		result, trial := u.trial(pkg, active, p)
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
 		}
+		if trial != nil && trial.preview.ActivePackages[pkg] != active {
+			previous := len(plans)
+			plans = solver.refine(plans, p, trial, pkg, active)
+			if len(plans) > previous && a.Trials < maxTrials {
+				continue
+			}
+		}
 		a.Suggestions = append(a.Suggestions, result)
 	}
+	a.Complete = !solver.truncated && a.Trials == len(plans)
 	slices.SortStableFunc(a.Suggestions, func(x, y Suggestion) int {
 		if (x.Blocked == "") != (y.Blocked == "") {
 			if x.Blocked == "" {
@@ -154,7 +162,7 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 	}
 	if v.preview.ActivePackages[pkg] != active {
 		result.Blocked = "preview did not reach the requested package state"
-		return result, nil
+		return result, v
 	}
 	result.proof = result.digest()
 	return result, v
@@ -178,7 +186,7 @@ func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
 		return nil, fmt.Errorf("stale or blocked suggestion; analyze again")
 	}
 	fresh, v := u.trial(p.Package, p.Active, p.Edits)
-	if v == nil || !reflect.DeepEqual(p.Impact, fresh.Impact) {
+	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(p.Impact, fresh.Impact) {
 		return nil, fmt.Errorf("configuration impact changed; analyze and confirm again")
 	}
 	return v, nil

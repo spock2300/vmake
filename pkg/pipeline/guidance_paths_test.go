@@ -52,6 +52,56 @@ func TestGuidanceChangingSharedGate(t *testing.T) {
 	}
 }
 
+func TestGuidanceRechecksReachabilityAfterChangingGate(t *testing.T) {
+	for _, scenario := range []string{"cut-ancestor", "new-source", "keep-ancestor"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			mid := localNode("//mid", "//dep")
+			mid.Source.Dir = t.TempDir()
+			ctx.DepGraph.Packages["//mid"] = mid
+			app := ctx.DepGraph.Packages["//app"]
+			app.Deps = []string{"//mid"}
+			want := scenario == "keep-ancestor"
+			g, h := api.Enabled("gate"), api.Enabled("other")
+			app.Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.GlobalOption("gate").SetDefault(true)
+				c.Option("other").SetDefault(!want)
+			})
+			mid.Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.GlobalOption("gate").SetDefault(true)
+				c.Option("switch").SetDefault(true)
+			})
+			if !want {
+				app.Deps = append(app.Deps, "//dep")
+				app.Pkg.AddRequiresIf(g, "//dep")
+			}
+			switch scenario {
+			case "cut-ancestor":
+				app.Pkg.AddRequiresIf(h, "//mid")
+				mid.Pkg.AddRequiresIf(api.Not(g), "//dep")
+			case "new-source":
+				app.Pkg.AddRequiresIf(api.Not(g), "//mid")
+				mid.Pkg.AddRequiresIf(api.Enabled("switch"), "//dep")
+			case "keep-ancestor":
+				app.Pkg.AddRequiresIf(api.Any(g, h), "//mid")
+				mid.Pkg.AddRequiresIf(api.Not(g), "//dep")
+			}
+			s := guidanceSession(t, ctx)
+			u := s.Active()
+			a, err := u.Analyze(t.Context(), "//dep", want)
+			if err != nil || a.Status != "suggestions" || a.Trials != 2 || len(a.Suggestions[0].Edits) != 2 || s.HasChanges() {
+				t.Fatalf("refinement: %+v %v", a, err)
+			}
+			if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] != want {
+				t.Fatalf("apply: %v", err)
+			}
+			if err := u.UndoSuggestion(); err != nil || s.HasChanges() {
+				t.Fatalf("undo: %v", err)
+			}
+		})
+	}
+}
+
 func TestGuidancePackagePlatform(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	app := ctx.DepGraph.Packages["//app"]

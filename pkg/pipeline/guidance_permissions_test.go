@@ -244,6 +244,41 @@ func TestGuidancePrivateDiagnostic(t *testing.T) {
 	}
 }
 
+func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const src, dst = "org/sdk/api", "org/sdk/feature"
+	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"api": "//api", "feature": "//feature"}}, Dir: t.TempDir(), LocalPath: true}
+	for _, id := range []string{src, dst} {
+		dir := t.TempDir()
+		source := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+		source.Container = "org/sdk"
+		source.RelPath = strings.TrimPrefix(id, "org/sdk/")
+		node := resolver.NewPackageNode(id, "org/sdk", source.RelPath, resolver.SourceKindNative, source, api.NewPackage().SetName(id))
+		node.Exported = true
+		ctx.DepGraph.Packages[id] = node
+	}
+	app, m := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[src]
+	app.Deps = []string{src, dst}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("public").SetDefault(true) }).AddRequires(src).AddRequiresIf(api.Enabled("public"), dst)
+	m.Deps = []string{dst}
+	m.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+	u := guidanceSession(t, ctx).Active()
+	a, err := u.Analyze(t.Context(), dst, false)
+	data, _ := json.Marshal(a)
+	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 || strings.Contains(string(data), "secret") {
+		t.Fatalf("analysis: %s %v", data, err)
+	}
+	if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages[dst] {
+		t.Fatalf("apply: %v", err)
+	}
+}
+
+func TestPrivateReferenceBoundary(t *testing.T) {
+	if mentionsPrivate("package //app: missing clock", "//a") || !mentionsPrivate("package //app: requires //a:mode", "//a") {
+		t.Fatal("private reference matched as a prefix")
+	}
+}
+
 func TestGuidancePrivateOption(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.Config.Global.Toolchain = "host"
