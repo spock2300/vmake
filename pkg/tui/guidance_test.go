@@ -72,6 +72,29 @@ func guideModel(t *testing.T, in Input) *Model {
 	}
 	return &m
 }
+func TestGuideNavigationUsesPreparedConditions(t *testing.T) {
+	in := guideInput(t)
+	index := in.Workbench.Dependencies
+	calls := 0
+	in.Workbench.Dependencies = func() *config.DependencyIndex {
+		calls++
+		return index()
+	}
+	m := guideModel(t, in)
+	calls = 0
+	for _, width := range []int{120, 80, 160} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 32})
+		m.Update(keyRunes("i"))
+		if view := stripAnsi(m.View()); !strings.Contains(view, "bus") {
+			t.Fatal(view)
+		}
+		m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	}
+	if calls != 0 {
+		t.Fatalf("navigation reopened dependency declarations %d times", calls)
+	}
+}
+
 func TestGuideTrial(t *testing.T) {
 	in := guideInput(t)
 	m := guideModel(t, in)

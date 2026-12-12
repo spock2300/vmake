@@ -170,6 +170,12 @@ func NewModel(in Input) Model {
 		localPkgOrder: localOrder,
 		localPkgSet:   localSet,
 	}
+	if m.guide.enabled {
+		m.guide.explain = make(map[string]config.ExplanationView)
+		for _, scope := range sess.Scopes() {
+			m.guide.explain[scope.Name()] = scope.PrepareExplanations()
+		}
+	}
 	if m.ed().DisabledReason() != "" {
 		return m
 	}
@@ -870,6 +876,7 @@ func (m *Model) refreshPreview() {
 		}
 		return
 	}
+	m.refreshConditions()
 	if m.focusActive() && m.filterInput == "" {
 		curPkg := m.selectedPkg
 		curGroup := ""

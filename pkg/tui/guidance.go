@@ -21,6 +21,7 @@ const (
 type guideKey struct{ unit, pkg string }
 type guideState struct {
 	enabled bool
+	explain map[string]config.ExplanationView
 	job     *guideJob
 	trial   *trialView
 	pages   map[guideKey]guidePage
@@ -154,7 +155,7 @@ func (m *Model) activateGuideRow(row guideRow) {
 	}
 }
 func (m *Model) guideRows(page guidePage) []guideRow {
-	e, err := m.ed().Explain(m.selectedPkg)
+	e, err := m.guide.explain[m.ed().Name()](m.selectedPkg)
 	if err != nil {
 		return []guideRow{{label: m.localized("Preview unavailable", "预览不可用")}}
 	}

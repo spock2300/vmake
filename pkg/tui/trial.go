@@ -104,6 +104,12 @@ func (m *Model) finishGuide(done guideDone) {
 	}
 	m.guide.trial = &done.result
 }
+func (m *Model) refreshConditions() {
+	if m.guide.enabled {
+		m.guide.explain[m.ed().Name()] = m.ed().PrepareExplanations()
+	}
+}
+
 func (m *Model) publishGuide(undo bool) {
 	pkg := m.selectedPkg
 	var err error
@@ -121,6 +127,7 @@ func (m *Model) publishGuide(undo bool) {
 		m.guide.trial = &trialView{message: err.Error()}
 		return
 	}
+	m.refreshConditions()
 	m.guide.trial = nil
 	m.guide.back = nil
 	m.saved = false

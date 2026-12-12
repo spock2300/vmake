@@ -74,11 +74,41 @@ type ConditionReason struct {
 	Matched      bool              `json:"matched"`
 }
 
-func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
+func (u *ScopeSession) explanationIndex() *DependencyIndex {
 	if u == nil || u.disabledReason != "" || u.parent.dependencies == nil || u.preview.ActivePackages == nil || u.previewEC != u.curEC {
+		return nil
+	}
+	return u.parent.dependencies()
+}
+
+func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
+	return u.explain(pkg, u.explanationIndex(), u.reason)
+}
+
+type ExplanationView func(string) (Explanation, error)
+
+func (u *ScopeSession) PrepareExplanations() ExplanationView {
+	idx, ec := u.explanationIndex(), u.previewEC
+	reasons := make(map[*dependency]DependencyReason)
+	if idx != nil {
+		for _, edges := range idx.outgoing {
+			for _, d := range edges {
+				reasons[d] = u.reason(d)
+			}
+		}
+	}
+	return func(pkg string) (Explanation, error) {
+		if ec != u.previewEC || ec != u.curEC {
+			return Explanation{}, fmt.Errorf("configuration preview unavailable")
+		}
+		return u.explain(pkg, idx, func(d *dependency) DependencyReason { return reasons[d] })
+	}
+}
+
+func (u *ScopeSession) explain(pkg string, idx *DependencyIndex, reason func(*dependency) DependencyReason) (Explanation, error) {
+	if idx == nil {
 		return Explanation{}, fmt.Errorf("configuration preview unavailable")
 	}
-	idx := u.parent.dependencies()
 	if _, ok := idx.outgoing[pkg]; !ok {
 		return Explanation{}, fmt.Errorf("unknown package %q", pkg)
 	}
@@ -93,10 +123,10 @@ func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
 		}
 	}
 	for _, d := range idx.incoming[pkg] {
-		e.Incoming = append(e.Incoming, u.reason(d))
+		e.Incoming = append(e.Incoming, reason(d))
 	}
 	for _, d := range idx.outgoing[pkg] {
-		e.Outgoing = append(e.Outgoing, u.reason(d))
+		e.Outgoing = append(e.Outgoing, reason(d))
 	}
 	return e, nil
 }
