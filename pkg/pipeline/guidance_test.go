@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -29,6 +31,119 @@ func alternatives(app, dep *api.Package) {
 	app.OnConfig(func(c *api.ConfigContext) { c.Option("wifi").SetDefault(false); c.Option("lan").SetDefault(false) })
 	app.AddRequiresIf(api.Enabled("wifi"), "//dep").AddRequiresIf(api.Enabled("lan"), "//dep")
 	dep.OnConfig(func(c *api.ConfigContext) { c.Option("log").SetDefault(false) })
+}
+
+func TestGuidanceTrialsAndUndo(t *testing.T) {
+	s := guidanceFixture(t, alternatives)
+	u := s.Active()
+	u.Set("//dep", "log", true)
+	u.RefreshPreview()
+	a, err := u.Analyze(t.Context(), "//dep", true)
+	if err != nil || len(a.Suggestions) != 2 || a.Trials != 2 || !a.Complete {
+		t.Fatalf("choices: %+v %v", a, err)
+	}
+	if len(s.Changes()) != 1 || u.Preview().ActivePackages["//dep"] {
+		t.Fatal("trial leaked into draft")
+	}
+	p := a.Suggestions[0]
+	if !slices.Equal(p.Impact.Added, []string{"//dep"}) || len(p.Edits) != 1 {
+		t.Fatalf("impact: %+v", p)
+	}
+	if err := u.ApplySuggestion(p); err != nil {
+		t.Fatal(err)
+	}
+	if !u.Preview().ActivePackages["//dep"] || len(s.Changes()) != 2 {
+		t.Fatal("apply missing")
+	}
+	if err := u.ApplySuggestion(a.Suggestions[1]); err == nil {
+		t.Fatal("accepted stale suggestion")
+	}
+	u.Set("//app", "lan", true)
+	u.RefreshPreview()
+	if err := u.UndoSuggestion(); err != nil {
+		t.Fatal(err)
+	}
+	if u.Get("//app", "wifi") != false || u.Get("//app", "lan") != true || u.Get("//dep", "log") != true {
+		t.Fatal("undo lost unrelated edits")
+	}
+	u.Set("//app", "wifi", true)
+	u.RefreshPreview()
+	off, err := u.Analyze(t.Context(), "//dep", false)
+	if err != nil || len(off.Suggestions) != 1 || len(off.Suggestions[0].Edits) != 2 {
+		t.Fatalf("all sources: %+v %v", off, err)
+	}
+	if err := u.ApplySuggestion(off.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] {
+		t.Fatalf("group: %v", err)
+	}
+	if _, err := s.Commit(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.UndoSuggestion(); err == nil {
+		t.Fatal("undo survived commit")
+	}
+}
+
+func TestGuidanceBudgetAndCancellation(t *testing.T) {
+	s := guidanceFixture(t, func(app, dep *api.Package) {
+		app.OnConfig(func(c *api.ConfigContext) {
+			for i := range 45 {
+				c.Option(fmt.Sprintf("o%d", i)).SetDefault(false)
+			}
+		})
+		for i := range 45 {
+			app.AddRequiresIf(api.Enabled(fmt.Sprintf("o%d", i)), "//dep")
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.Active().Analyze(ctx, "//dep", true); err != context.Canceled {
+		t.Fatalf("cancel: %v", err)
+	}
+	snapshot := s.Snapshot()
+	a, err := snapshot.Active().Analyze(t.Context(), "//dep", true)
+	if err != nil || a.Complete || a.Trials != 8 || len(a.Suggestions) != 3 {
+		t.Fatalf("budget: %+v %v", a, err)
+	}
+	p := a.Suggestions[0]
+	p.Edits[0].Option = "other"
+	if err := s.Active().ApplySuggestion(p); err == nil {
+		t.Fatal("accepted modified suggestion")
+	}
+	s.Active().SetKConfigText("//app", "CONFIG_OLD=y")
+	if s.SameDraft(snapshot) || s.Active().ApplySuggestion(a.Suggestions[1]) == nil {
+		t.Fatal("accepted stale snapshot")
+	}
+}
+
+func TestGuidanceAcrossInactiveAncestor(t *testing.T) {
+	s := sessionFixture(t)
+	s.ctx.Config.Global.Toolchain = "host"
+	graph := s.ctx.DepGraph.Packages
+	leaf := localNode("//leaf")
+	leaf.Source.Dir = t.TempDir()
+	graph["//leaf"] = leaf
+	app, dep := graph["//app"], graph["//dep"]
+	app.Deps = []string{"//dep"}
+	dep.Deps = []string{"//leaf"}
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("model").SetValues("a", "b").SetDefault("a") }).AddRequiresBy("model", api.Case("a"), api.Default("//dep"))
+	dep.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("display").SetDefault(false) }).AddRequiresIf(api.Enabled("display"), "//leaf")
+	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Configure(s.ctx); err != nil {
+		t.Fatal(err)
+	}
+	u := config.NewSession(s.ctx.Workspace().Workbench().SessionInput()).Active()
+	a, err := u.Analyze(t.Context(), "//leaf", true)
+	if err != nil || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != 2 || len(a.Suggestions[0].Impact.Added) != 2 {
+		t.Fatalf("multilevel: %+v %v", a, err)
+	}
+	if err := u.ApplySuggestion(a.Suggestions[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(u.DraftImpact().Added, []string{"//dep", "//leaf"}) {
+		t.Fatalf("draft: %+v", u.DraftImpact())
+	}
 }
 
 func TestExplainFilteredPackage(t *testing.T) {

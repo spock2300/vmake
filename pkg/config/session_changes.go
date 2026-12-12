@@ -25,6 +25,7 @@ type Change struct {
 type kconfigValue struct{ preset, text string }
 
 func (u *ScopeSession) refreshChanges() {
+	u.parent.revision = new(byte)
 	unit := ""
 	if u.parent.multiUnit {
 		unit = u.name
@@ -182,6 +183,7 @@ func (u *ScopeSession) SetKConfigText(pkg, text string) {
 }
 
 func (u *ScopeSession) RecordKConfigError(pkg string, err error) {
+	u.parent.revision = new(byte)
 	if err == nil {
 		delete(u.captureErrors, pkg)
 	} else {
@@ -383,6 +385,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 			return nil, err
 		}
 	}
+	s.revision, s.undo = new(byte), nil
 	s.resolved, s.baseLeaf, s.origDesc = next, out.Clone(), s.desc
 	for _, u := range s.scopes {
 		for pkg, v := range u.kconfigDraft {
@@ -404,6 +407,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 				}
 			}
 		}
+		u.origPreview = u.preview
 		u.origLeaf, u.origEC, u.changes = u.draftLeaf.Clone(), u.curEC, nil
 	}
 	return out, nil

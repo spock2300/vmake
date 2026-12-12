@@ -1,0 +1,208 @@
+package config
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+)
+
+type Suggestion struct {
+	Unit     string `json:"unit"`
+	Package  string `json:"package"`
+	Active   bool   `json:"active"`
+	Edits    []Edit `json:"edits"`
+	Impact   Impact `json:"impact"`
+	Check    string `json:"check"`
+	Blocked  string `json:"blocked,omitempty"`
+	revision *byte
+	proof    [32]byte
+}
+type Analysis struct {
+	Status      string       `json:"status"`
+	Complete    bool         `json:"complete"`
+	Trials      int          `json:"trials"`
+	Suggestions []Suggestion `json:"suggestions,omitempty"`
+}
+type guidedEdit struct {
+	unit   string
+	before *ConfigFile
+	edits  []Edit
+}
+
+func (s *ConfigSession) Snapshot() *ConfigSession {
+	copy := *s
+	copy.undo = nil
+	copy.scopes = nil
+	copy.scopeMap = make(map[string]*ScopeSession, len(s.scopes))
+	for _, u := range s.scopes {
+		v := *u
+		v.parent = &copy
+		v.draftLeaf = u.draftLeaf.Clone()
+		v.initialPresets = maps.Clone(u.initialPresets)
+		v.initialKConfigText = maps.Clone(u.initialKConfigText)
+		v.kconfigDraft = maps.Clone(u.kconfigDraft)
+		v.captureErrors = maps.Clone(u.captureErrors)
+		v.changes = slices.Clone(u.changes)
+		copy.scopes = append(copy.scopes, &v)
+		copy.scopeMap[u.name] = &v
+	}
+	return &copy
+}
+func (s *ConfigSession) SameDraft(snapshot *ConfigSession) bool {
+	return snapshot != nil && s.revision == snapshot.revision
+}
+
+func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (Analysis, error) {
+	if err := ctx.Err(); err != nil {
+		return Analysis{}, err
+	}
+	e, err := u.Explain(pkg)
+	if err != nil {
+		return Analysis{}, err
+	}
+	a := Analysis{Complete: true, Status: "no-suggestion"}
+	if e.Active == active {
+		a.Status = "satisfied"
+		return a, nil
+	}
+	if e.Root {
+		a.Status = "manual"
+		return a, nil
+	}
+	solver := search{scope: u}
+	plans := solver.candidates(pkg, active)
+	a.Complete = !solver.truncated && len(plans) <= maxTrials
+	for _, p := range plans[:min(len(plans), maxTrials)] {
+		if err := ctx.Err(); err != nil {
+			return Analysis{}, err
+		}
+		a.Trials++
+		result, _ := u.trial(pkg, active, p)
+		if err := ctx.Err(); err != nil {
+			return Analysis{}, err
+		}
+		a.Suggestions = append(a.Suggestions, result)
+	}
+	slices.SortStableFunc(a.Suggestions, func(x, y Suggestion) int {
+		if (x.Blocked == "") != (y.Blocked == "") {
+			if x.Blocked == "" {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(x.cost(), y.cost())
+	})
+	if len(a.Suggestions) > maxResults {
+		a.Suggestions = a.Suggestions[:maxResults]
+		a.Complete = false
+	}
+	if len(a.Suggestions) != 0 {
+		a.Status = "suggestions"
+		if a.Suggestions[0].Blocked != "" {
+			a.Status = "blocked"
+		}
+	}
+	return a, nil
+}
+func (p Suggestion) cost() int {
+	cost := plan(p.Edits).cost() + len(p.Impact.Added) + len(p.Impact.Removed)
+	if p.Impact.Before.Chip != p.Impact.After.Chip || p.Impact.Before.Toolchain != p.Impact.After.Toolchain {
+		cost += 20
+	}
+	return cost
+}
+func (p Suggestion) digest() [32]byte { b, _ := json.Marshal(p); return sha256.Sum256(b) }
+
+func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *ScopeSession) {
+	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: p, revision: u.parent.revision, Check: "unchecked"}
+	v := u.parent.Snapshot().Scope(u.name)
+	for _, e := range p {
+		v.draftLeaf.SetOption(e.Package, e.Option, e.Value)
+	}
+	if err := v.evaluateTrial(); err != nil {
+		result.Blocked = err.Error()
+		return result, nil
+	}
+	result.Impact = v.impactFrom(u)
+	for _, e := range p {
+		visible, err := v.visibility(e.Package, v.option(e.Package, e.Option))
+		if err != nil || !visible || !SameValue(v.Get(e.Package, e.Option), e.Value) {
+			result.Blocked = fmt.Sprintf("option %s:%s is not editable in this configuration", e.Package, e.Option)
+			return result, nil
+		}
+	}
+	if v.preview.ActivePackages[pkg] != active {
+		result.Blocked = "preview did not reach the requested package state"
+		return result, nil
+	}
+	result.proof = result.digest()
+	return result, v
+}
+func (u *ScopeSession) evaluateTrial() error {
+	if err := u.parent.CaptureError(); err != nil {
+		return err
+	}
+	u.lastPreviewInput = nil
+	prev, ok := u.RefreshPreview()
+	if !ok || prev.ActivePackages == nil {
+		if prev.Err != nil {
+			return prev.Err
+		}
+		return fmt.Errorf("configuration preview unavailable")
+	}
+	for _, d := range u.Diagnostics() {
+		if d.Blocking {
+			return fmt.Errorf("%s", d.Message)
+		}
+	}
+	return nil
+}
+func (u *ScopeSession) revalidate(p Suggestion) (*ScopeSession, error) {
+	if p.revision != u.parent.revision || u.name != p.Unit || p.Blocked != "" || p.proof != p.digest() {
+		return nil, fmt.Errorf("stale or blocked suggestion; analyze again")
+	}
+	fresh, v := u.trial(p.Package, p.Active, p.Edits)
+	if v == nil || !reflect.DeepEqual(p.Impact, fresh.Impact) {
+		return nil, fmt.Errorf("configuration impact changed; analyze and confirm again")
+	}
+	return v, nil
+}
+func (u *ScopeSession) publishTrial(v *ScopeSession) {
+	v.parent = u.parent
+	*u = *v
+	u.parent.revision = new(byte)
+}
+func (u *ScopeSession) ApplySuggestion(p Suggestion) error {
+	v, err := u.revalidate(p)
+	if err != nil {
+		return err
+	}
+	u.parent.undo = &guidedEdit{unit: u.name, before: u.draftLeaf, edits: slices.Clone(p.Edits)}
+	u.publishTrial(v)
+	return nil
+}
+func (u *ScopeSession) UndoSuggestion() error {
+	undo := u.parent.undo
+	if undo == nil || undo.unit != u.name {
+		return fmt.Errorf("no guided edit to undo in this unit")
+	}
+	v := u.parent.Snapshot().Scope(u.name)
+	for _, e := range undo.edits {
+		value, explicit, _ := leafKeyState(v.draftLeaf, e.Package, e.Option)
+		if !explicit || !SameValue(value, e.Value) {
+			return fmt.Errorf("cannot undo: %s:%s has changed", e.Package, e.Option)
+		}
+		applyDraftLeafKey(v.draftLeaf, "", undo.before, e.Package, e.Option)
+	}
+	if err := v.evaluateTrial(); err != nil {
+		return err
+	}
+	u.publishTrial(v)
+	u.parent.undo = nil
+	return nil
+}

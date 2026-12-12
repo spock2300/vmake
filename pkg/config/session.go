@@ -92,6 +92,8 @@ type SessionInput struct {
 }
 
 type ConfigSession struct {
+	revision        *byte
+	undo            *guidedEdit
 	dependencies    func() *DependencyIndex
 	multiUnit       bool
 	resolved        *ResolvedProjectConfig
@@ -135,6 +137,7 @@ type ScopeSession struct {
 
 	origLeaf         *ConfigFile
 	draftLeaf        *ConfigFile
+	origPreview      Preview
 	previewEC        *EffectiveConfig
 	origEC           *EffectiveConfig
 	curEC            *EffectiveConfig
@@ -220,6 +223,7 @@ func NewSession(in SessionInput) *ConfigSession {
 		desc = baseLeaf.Description
 	}
 	s := &ConfigSession{
+		revision:        new(byte),
 		dependencies:    in.Dependencies,
 		multiUnit:       in.MultiUnit,
 		resolved:        in.Resolved,
@@ -334,6 +338,7 @@ func (s *ConfigSession) newScopeSession(in WorkbenchScope) *ScopeSession {
 	u.origLeaf = leaf.Clone()
 	u.reeval()
 	u.origEC = u.curEC
+	u.origPreview = u.preview
 	u.previewEC = u.curEC
 	return u
 }
@@ -423,6 +428,9 @@ func (s *ConfigSession) CanEdit() bool {
 func (s *ConfigSession) SetDescription(desc string) {
 	if s == nil || !s.CanEdit() {
 		return
+	}
+	if s.desc != desc {
+		s.revision = new(byte)
 	}
 	s.desc = desc
 }
@@ -980,11 +988,15 @@ func (u *ScopeSession) ApplyChipProfile(chip string) {
 }
 
 func (u *ScopeSession) Visible(pkg string, opt *api.Option) bool {
+	visible, err := u.visibility(pkg, opt)
+	return err != nil || visible
+}
+func (u *ScopeSession) visibility(pkg string, opt *api.Option) (bool, error) {
 	if opt == nil {
-		return false
+		return false, nil
 	}
 	if opt.ShowIf() == nil {
-		return true
+		return true, nil
 	}
 	if isGlobalScope(pkg) {
 		vals := make(map[string]any, len(u.GlobalOptions))
@@ -993,8 +1005,7 @@ func (u *ScopeSession) Visible(pkg string, opt *api.Option) bool {
 				vals[name] = v
 			}
 		}
-		visible, err := api.BindEvalShowIf(GlobalScope, opt, vals, u.GlobalOptions)
-		return err != nil || visible
+		return api.BindEvalShowIf(GlobalScope, opt, vals, u.GlobalOptions)
 	}
 	opts := u.Options[pkg]
 	vals := make(map[string]any, len(opts))
@@ -1003,8 +1014,7 @@ func (u *ScopeSession) Visible(pkg string, opt *api.Option) bool {
 			vals[name] = v
 		}
 	}
-	visible, err := api.BindEvalShowIf(pkg, opt, vals, opts)
-	return err != nil || visible
+	return api.BindEvalShowIf(pkg, opt, vals, opts)
 }
 
 func (u *ScopeSession) IsExplicit(pkg, name string) bool {
@@ -1229,6 +1239,7 @@ func (u *ScopeSession) RefreshPreview() (Preview, bool) {
 	}
 	draft := u.MergedDraftConfig()
 	if reflect.DeepEqual(u.lastPreviewInput, draft) {
+		u.previewEC = u.curEC
 		return u.preview, true
 	}
 	prev, ok := u.previewFn(draft)

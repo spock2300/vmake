@@ -151,14 +151,9 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			if def.IsGlobal() {
 				fact.Package = ""
 			}
-			current := u.Value(Ref{Pkg: fact.Package, Option: name})
+			current := u.publicValue(fact.Package, name)
 			if value, ok := vals[name]; ok {
 				current.Value = value
-			}
-			if current.Owner != "" && u.parent.dependencies != nil {
-				if _, ok := u.parent.dependencies().outgoing[current.Owner]; !ok {
-					current.Owner = ""
-				}
 			}
 			fact.Current = &current
 		}
@@ -173,6 +168,9 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			fact.Branch = alt.branch
 		}
 		r.Conditions = append(r.Conditions, fact)
+	}
+	if !r.SourceActive {
+		r.Matched = slices.ContainsFunc(r.Conditions, func(c ConditionReason) bool { return c.Matched })
 	}
 	return r
 }
