@@ -276,6 +276,34 @@ func guidanceSDK(t *testing.T, ctx *RuntimeContext, ids ...string) {
 	}
 }
 
+func TestGuidancePrivateReplacementIdentifiesPublicEdge(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const owner, src, target = "org/sdk/a", "org/sdk/b", "org/sdk/feature"
+	guidanceSDK(t, ctx, owner, src, target)
+	app, a, b := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[src]
+	define := func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(false) }
+	gate := api.Enabled("gate")
+	app.Deps = []string{owner, src}
+	app.Pkg.OnConfig(define).AddRequiresIf(api.Not(gate), owner).AddRequires(src)
+	a.Deps = []string{src, target}
+	a.Pkg.OnConfig(define).AddRequires("//b").AddRequiresIf(gate, "//feature").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", false) })
+	b.Deps = []string{target}
+	b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(true) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+	u := guidanceSession(t, ctx).Active()
+	analysis, err := u.Analyze(t.Context(), target, true)
+	data, _ := json.Marshal(analysis)
+	if err != nil || analysis.Status != "suggestions" || analysis.Trials != 1 || len(analysis.Suggestions[0].Edits) != 1 || strings.Contains(string(data), "secret") {
+		t.Fatalf("analysis: %s %v", data, err)
+	}
+	p, err := u.CheckSuggestion(t.Context(), analysis.Suggestions[0])
+	if err != nil || p.Check != "passed" || p.Edits[0].Reason != src {
+		t.Fatal(err, p)
+	}
+	if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
+		t.Fatal(err, p.Edits)
+	}
+}
+
 func TestGuidanceKeepsDerivedControllerReason(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	const owner, src, bridge, target = "org/sdk/a", "org/sdk/b", "org/sdk/bridge", "org/sdk/feature"

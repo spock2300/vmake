@@ -165,23 +165,50 @@ func (u *ScopeSession) supportsActivation(pkg string, e Edit) bool {
 	return false
 }
 
-func (u *ScopeSession) activationSource(pkg string, e Edit, before Preview) string {
-	path := u.preview.activePath(pkg)
+func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit) bool {
+	owner := c.privateOwner
+	if c.Current != nil && c.Current.Provenance == ProvenanceDerived {
+		owner = c.Current.Owner
+	}
+	if owner != "" && !after.preview.ActivePackages[owner] && before.supportsActivation(owner, e) {
+		return true
+	}
+	return slices.ContainsFunc(c.Children, func(child ConditionReason) bool { return child.lostOwner(before, after, e) })
+}
+
+func (u *ScopeSession) activationSource(pkg string, e Edit, before *ScopeSession) string {
+	if u.supportsActivation(pkg, e) {
+		return e.Reason
+	}
+	idx := u.parent.dependencies()
+	queue := []string{pkg}
+	seen := map[string]bool{pkg: true}
 	fallback := ""
-	for i := len(path) - 2; i >= 0; i-- {
-		for _, d := range u.parent.dependencies().outgoing[path[i]] {
-			if d.to != path[i+1] {
+	for i := 0; i < len(queue); i++ {
+		for _, d := range idx.incoming[queue[i]] {
+			if !u.preview.ActivePackages[d.from] || !slices.Contains(u.preview.ActiveDeps[d.from], d.to) {
 				continue
 			}
+			if !seen[d.from] {
+				seen[d.from] = true
+				queue = append(queue, d.from)
+			}
 			for _, c := range u.reason(d).Conditions {
-				if !c.Matched || c.Op == "always" {
-					continue
-				}
-				if c.uses(e) {
+				if c.Matched && c.uses(e) {
 					return d.from
 				}
-				if fallback == "" && before.ActivePackages[d.from] && !slices.Contains(before.ActiveDeps[d.from], d.to) {
-					fallback = d.from
+			}
+			if !before.preview.ActivePackages[d.from] || slices.Contains(before.preview.ActiveDeps[d.from], d.to) {
+				continue
+			}
+			if fallback == "" {
+				fallback = d.from
+			}
+			if u.preview.ActivePackages[e.Reason] {
+				for _, c := range before.reason(d).Conditions {
+					if c.lostOwner(before, u, e) {
+						return e.Reason
+					}
 				}
 			}
 		}

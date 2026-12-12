@@ -182,9 +182,7 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan) (Suggestion, *Scop
 	}
 	if active {
 		for i, e := range p {
-			if !v.preview.ActivePackages[e.Reason] {
-				result.Edits[i].Reason = v.activationSource(pkg, e, u.preview)
-			}
+			result.Edits[i].Reason = v.activationSource(pkg, e, u)
 		}
 	}
 	result.proof = result.digest()

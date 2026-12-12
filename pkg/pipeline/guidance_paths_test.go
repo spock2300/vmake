@@ -8,6 +8,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -239,6 +240,44 @@ func guidanceToolchains(t *testing.T) (string, string) {
 		tc.Tools = toolchain.GetBuiltinHost().Tools
 	}
 	return old, next
+}
+
+func TestGuidanceReasonRequiresSurvivingPath(t *testing.T) {
+	for _, right := range []string{"//b", "//z"} {
+		t.Run(right[2:], func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			app := ctx.DepGraph.Packages["//app"]
+			left, mid, live := localNode("//a", "//mid"), localNode("//mid", "//dep"), localNode(right, "//dep")
+			for _, node := range []*resolver.PackageNode{left, mid, live} {
+				node.Source.Dir = filepath.Join(ctx.Paths.ProjectDir, node.RelPath)
+				node.Source.Path = guidanceSource(t, node.Source.Dir)
+				ctx.DepGraph.Packages[node.ID] = node
+			}
+			app.Deps = []string{left.ID, live.ID}
+			app.Pkg.AddRequires(left.ID, live.ID)
+			define := func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(false) }
+			gate := api.Enabled("gate")
+			left.Pkg.OnConfig(define).AddRequiresIf(gate, mid.ID)
+			mid.Pkg.OnConfig(define).AddRequiresIf(api.Not(gate), "//dep")
+			live.Pkg.OnConfig(define).AddRequiresIf(gate, "//dep")
+			u := guidanceSession(t, ctx).Active()
+			a, err := u.Analyze(t.Context(), "//dep", true)
+			if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, a)
+			}
+			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+			if err != nil || p.Check != "passed" || p.Edits[0].Reason != right {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil {
+				t.Fatal(err)
+			}
+			e, err := u.Explain("//dep")
+			if err != nil || !slices.Equal(e.Path, []string{app.ID, right, "//dep"}) || !u.Preview().ActivePackages[mid.ID] {
+				t.Fatal(err, e)
+			}
+		})
+	}
 }
 
 func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
