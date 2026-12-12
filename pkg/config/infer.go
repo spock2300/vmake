@@ -1,0 +1,233 @@
+package config
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/spock2300/vmake/pkg/api"
+)
+
+const (
+	maxPlans   = 32
+	maxEdits   = 8
+	maxDepth   = 8
+	maxTrials  = 8
+	maxResults = 3
+	maxSteps   = 4096
+)
+
+type Edit struct {
+	Package string         `json:"package"`
+	Option  string         `json:"option"`
+	Before  ResolvedOption `json:"before"`
+	Value   any            `json:"value"`
+	Reason  string         `json:"reason"`
+}
+type plan []Edit
+type search struct {
+	scope     *ScopeSession
+	steps     int
+	truncated bool
+}
+
+func (s *search) step() bool {
+	s.steps++
+	if s.steps > maxSteps {
+		s.truncated = true
+		return false
+	}
+	return true
+}
+func (s *search) collect(out []plan, p plan) []plan {
+	for _, other := range out {
+		if len(p) == len(other) && !slices.ContainsFunc(p, func(e Edit) bool {
+			return !slices.ContainsFunc(other, func(x Edit) bool {
+				return x.Package == e.Package && x.Option == e.Option && SameValue(e.Value, x.Value)
+			})
+		}) {
+			return out
+		}
+	}
+	if len(out) >= maxPlans {
+		s.truncated = true
+		return out
+	}
+	return append(out, p)
+}
+func (s *search) combine(a, b []plan, all bool) []plan {
+	if !all {
+		for _, p := range b {
+			a = s.collect(a, p)
+		}
+		return a
+	}
+	var out []plan
+	for _, x := range a {
+	next:
+		for _, y := range b {
+			if !s.step() {
+				return out
+			}
+			p := slices.Clone(x)
+			for _, e := range y {
+				i := slices.IndexFunc(x, func(o Edit) bool { return e.Package == o.Package && e.Option == o.Option })
+				if i >= 0 {
+					if !SameValue(e.Value, x[i].Value) {
+						continue next
+					}
+					continue
+				}
+				if len(p) >= maxEdits {
+					s.truncated = true
+					continue next
+				}
+				p = append(p, e)
+			}
+			out = s.collect(out, p)
+		}
+	}
+	return out
+}
+func (s *search) condition(c ConditionReason, want bool) []plan {
+	if !s.step() || c.Op == "private" || c.Op == "unknown" {
+		return nil
+	}
+	if c.Matched == want {
+		return []plan{{}}
+	}
+	switch c.Op {
+	case "always":
+		return nil
+	case "not":
+		return s.condition(c.Children[0], !want)
+	case "all", "any":
+		all := (c.Op == "all") == want
+		var out []plan
+		if all {
+			out = []plan{{}}
+		}
+		for _, child := range c.Children {
+			out = s.combine(out, s.condition(child, want), all)
+			if all && len(out) == 0 || s.steps > maxSteps {
+				break
+			}
+		}
+		return slices.DeleteFunc(out, func(p plan) bool {
+			vals := s.scope.curEC.packageValuesWithBase(c.source, s.scope.curEC.projectGlobals)
+			for _, e := range p {
+				vals[e.Option] = e.Value
+			}
+			_, _, _, _, hit, err := api.BindCondition(c.condition, vals, nil)
+			return err != nil || hit != want
+		})
+	}
+	opt := s.scope.option(c.Package, c.Option)
+	if opt == nil || c.Current == nil {
+		return nil
+	}
+	var out []plan
+	add := func(v any) {
+		if !SameValue(v, c.Current.Value) && api.ValidateOptionValue(opt, v) == nil {
+			out = s.collect(out, plan{{Package: c.Package, Option: c.Option, Value: v, Before: *c.Current, Reason: c.source}})
+		}
+	}
+	if want != (c.Op == "ne" || c.Op == "notIn") {
+		for _, v := range c.Values {
+			if !s.step() {
+				break
+			}
+			add(v)
+		}
+	} else if opt.Type() == api.OptionBool {
+		for _, v := range []bool{false, true} {
+			if !slices.Contains(c.Values, any(v)) {
+				add(v)
+			}
+		}
+	} else {
+		for _, v := range opt.Values() {
+			if !s.step() {
+				break
+			}
+			if !slices.Contains(c.Values, any(v)) {
+				add(v)
+			}
+		}
+	}
+	return out
+}
+func (u *ScopeSession) option(pkg, name string) *api.Option {
+	if pkg == "" {
+		return u.GlobalOptions[name]
+	}
+	return u.Options[pkg][name]
+}
+
+func (s *search) paths(pkg string, active bool, path []string) []plan {
+	u := s.scope
+	if u.preview.ActivePackages[pkg] == active {
+		return []plan{{}}
+	}
+	if slices.Contains(u.preview.Roots, pkg) || slices.Contains(path, pkg) {
+		return nil
+	}
+	if len(path) >= maxDepth || !s.step() {
+		s.truncated = true
+		return nil
+	}
+	path = append(path, pkg)
+	var plans []plan
+	if !active {
+		plans = []plan{{}}
+	}
+	for _, d := range u.parent.dependencies().incoming[pkg] {
+		if !s.step() {
+			break
+		}
+		if !active && (!u.preview.ActivePackages[d.from] || !slices.Contains(u.preview.ActiveDeps[d.from], pkg)) {
+			continue
+		}
+		r := u.reason(d)
+		var edge []plan
+		if r.Matched == active {
+			edge = []plan{{}}
+		} else {
+			if !active && len(r.Conditions) > 0 {
+				edge = []plan{{}}
+			}
+			for _, c := range r.Conditions {
+				edge = s.combine(edge, s.condition(c, active), !active)
+				if s.steps > maxSteps {
+					break
+				}
+			}
+		}
+		if active && len(edge) == 0 {
+			continue
+		}
+		via := s.paths(d.from, active, path)
+		plans = s.combine(plans, s.combine(edge, via, active), !active)
+		if !active && len(plans) == 0 {
+			break
+		}
+	}
+	return plans
+}
+func (p plan) cost() int {
+	n := len(p) * 10
+	for _, e := range p {
+		if e.Before.Explicit {
+			n++
+		}
+		if e.Package == "" || e.Option == "board" {
+			n += 5
+		}
+	}
+	return n
+}
+func (s *search) candidates(pkg string, active bool) []plan {
+	plans := s.paths(pkg, active, nil)
+	plans = slices.DeleteFunc(plans, func(p plan) bool { return len(p) == 0 })
+	slices.SortStableFunc(plans, func(a, b plan) int { return cmp.Compare(a.cost(), b.cost()) })
+	return plans
+}

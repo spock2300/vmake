@@ -59,14 +59,16 @@ type DependencyReason struct {
 	Conditions   []ConditionReason `json:"conditions,omitempty"`
 }
 type ConditionReason struct {
-	Op       string            `json:"op"`
-	Branch   string            `json:"branch,omitempty"`
-	Package  string            `json:"package,omitempty"`
-	Option   string            `json:"option,omitempty"`
-	Current  *ResolvedOption   `json:"current,omitempty"`
-	Values   []any             `json:"values,omitempty"`
-	Children []ConditionReason `json:"children,omitempty"`
-	Matched  bool              `json:"matched"`
+	condition api.Condition
+	source    string
+	Op        string            `json:"op"`
+	Branch    string            `json:"branch,omitempty"`
+	Package   string            `json:"package,omitempty"`
+	Option    string            `json:"option,omitempty"`
+	Current   *ResolvedOption   `json:"current,omitempty"`
+	Values    []any             `json:"values,omitempty"`
+	Children  []ConditionReason `json:"children,omitempty"`
+	Matched   bool              `json:"matched"`
 }
 
 func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
@@ -139,7 +141,7 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 		if op == "" {
 			op = "always"
 		}
-		fact := ConditionReason{Op: op, Values: vs, Matched: hit}
+		fact := ConditionReason{Op: op, Values: vs, Matched: hit, condition: c, source: d.from}
 		if name != "" {
 			def := u.Options[d.from][name]
 			if def == nil {
@@ -153,8 +155,10 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			if value, ok := vals[name]; ok {
 				current.Value = value
 			}
-			if _, ok := u.parent.dependencies().outgoing[current.Owner]; !ok {
-				current.Owner = ""
+			if current.Owner != "" && u.parent.dependencies != nil {
+				if _, ok := u.parent.dependencies().outgoing[current.Owner]; !ok {
+					current.Owner = ""
+				}
 			}
 			fact.Current = &current
 		}
