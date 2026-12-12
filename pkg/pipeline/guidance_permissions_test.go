@@ -317,6 +317,51 @@ func TestGuidanceDerivedInternal(t *testing.T) {
 	}
 }
 
+func TestGuidancePrivateSiblingKeepsPublicContradiction(t *testing.T) {
+	for _, kind := range []string{"all", "not-any"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			const src, other, target = "org/sdk/a", "org/sdk/b", "org/sdk/feature"
+			guidanceSDK(t, ctx, src, other, target)
+			app, a, b := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[src], ctx.DepGraph.Packages[other]
+			app.Deps = []string{src, other}
+			app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(false) }).AddRequiresIf(api.Enabled("enable"), src).AddRequires(other)
+			secret, ready := api.Enabled("secret"), api.Enabled("ready")
+			condition := api.All(secret, ready, api.Not(ready))
+			if kind == "not-any" {
+				condition = api.Not(api.Any(api.Not(secret), ready, api.Not(ready)))
+			}
+			a.Deps = []string{target, other}
+			a.Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.Option("secret").SetInternal(true).SetDefault(true)
+				c.Option("ready").SetDefault(false)
+			}).AddRequiresIf(condition, "//feature").AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "derived", true) })
+			b.Deps = []string{target}
+			b.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("derived").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("derived"), "//feature")
+			s := guidanceSession(t, ctx)
+			u := s.Active()
+			analysis, err := u.Analyze(t.Context(), target, true)
+			if err != nil || s.HasChanges() {
+				t.Fatal(err, analysis)
+			}
+			for _, p := range analysis.Suggestions {
+				for _, edit := range p.Edits {
+					if edit.Option == "ready" {
+						t.Fatalf("contradictory public branch: %+v", p.Edits)
+					}
+				}
+			}
+			u.Set("//app", "enable", true)
+			if p, ok := u.RefreshPreview(); !ok || !p.ActivePackages[target] || u.Get(src, "ready") != false {
+				t.Fatal(p.Err)
+			}
+			if issues, err := s.CheckDraft(t.Context()); err != nil || len(issues) != 0 {
+				t.Fatal(err, issues)
+			}
+		})
+	}
+}
+
 func TestGuidanceMultipleDerivedOwners(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	const target = "org/sdk/feature"
@@ -341,6 +386,59 @@ func TestGuidanceMultipleDerivedOwners(t *testing.T) {
 	a, err := u.Analyze(t.Context(), target, false)
 	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
 		t.Fatalf("derived cut: %s %d %v", a.Status, a.Trials, err)
+	}
+	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
+}
+
+func TestGuidanceCutAlsoClearsDerivedDefault(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const common, source, target = "org/sdk/common", "org/sdk/a", "org/sdk/feature"
+	guidanceSDK(t, ctx, common, source, target)
+	app, owner, src := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[common], ctx.DepGraph.Packages[source]
+	app.Deps = []string{common}
+	app.Pkg.AddRequires(common)
+	owner.Deps = []string{source, target}
+	owner.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("keep").SetDefault(true); c.Option("enable").SetDefault(true) }).AddRequiresIf(api.Enabled("keep"), "//a").AddRequiresIf(api.Enabled("enable"), "//feature").OnConfigureDeps(func(c *api.DepConfigContext) {
+		if c.Bool("enable") && c.Bool("keep") {
+			c.SetDefault("//a", "secret", true)
+		}
+	})
+	src.Deps = []string{target}
+	src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+	u := guidanceSession(t, ctx).Active()
+	a, err := u.Analyze(t.Context(), target, false)
+	if err != nil || a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 1 || a.Suggestions[0].Edits[0].Option != "enable" {
+		t.Fatalf("unnecessary cut: %+v %v", a, err)
+	}
+}
+
+func TestGuidanceMandatoryPrivateOwner(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	const common, target = "org/sdk/common", "org/sdk/feature"
+	sources := []string{"org/sdk/a", "org/sdk/b", "org/sdk/c", "org/sdk/d"}
+	guidanceSDK(t, ctx, append(sources, common, target)...)
+	app, owner := ctx.DepGraph.Packages["//app"], ctx.DepGraph.Packages[common]
+	app.Deps = []string{common}
+	app.Pkg.AddRequires(common)
+	owner.Deps = sources
+	for _, id := range sources {
+		src := ctx.DepGraph.Packages[id]
+		key, ref := src.RelPath, "//"+src.RelPath
+		owner.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option(key).SetDefault(true) }).AddRequiresIf(api.Enabled(key), ref).OnConfigureDeps(func(c *api.DepConfigContext) {
+			if c.Bool(key) {
+				c.SetDefault(ref, "secret", true)
+			}
+		})
+		src.Deps = []string{target}
+		src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
+	}
+	u := guidanceSession(t, ctx).Active()
+	a, err := u.Analyze(t.Context(), target, false)
+	if err != nil || a.Status != "suggestions" || !a.Complete || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
+		t.Fatalf("mandatory owner: %+v %v", a, err)
 	}
 	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
 	if err != nil || p.Check != "passed" {

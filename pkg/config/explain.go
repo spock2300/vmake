@@ -178,9 +178,7 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 			fact.Current = &current
 		}
 		for _, child := range children {
-			part := describe(child)
-			fact.mayChange = fact.mayChange || part.mayChange
-			fact.Children = append(fact.Children, part)
+			fact.Children = append(fact.Children, describe(child))
 		}
 		return fact
 	}

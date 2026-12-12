@@ -94,6 +94,35 @@ func (s *search) combine(a, b []plan, all bool) []plan {
 	}
 	return out
 }
+func (s *search) possible(c ConditionReason, want bool, p plan) bool {
+	if !s.step() {
+		return false
+	}
+	switch c.Op {
+	case "unknown":
+		return false
+	case "private":
+		return c.mayChange || c.privateMatch == want
+	case "not":
+		return s.possible(c.Children[0], !want, p)
+	case "all", "any":
+		all := (c.Op == "all") == want
+		for _, child := range c.Children {
+			if s.possible(child, want, p) != all {
+				return !all
+			}
+		}
+		return all
+	}
+	for _, e := range p {
+		if e.Package == c.Package && e.Option == c.Option {
+			_, _, _, _, hit, err := api.BindCondition(c.condition, map[string]any{e.Option: e.Value}, nil)
+			return err == nil && hit == want
+		}
+	}
+	return c.Matched == want
+}
+
 func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 	if !s.step() {
 		return nil
@@ -132,18 +161,7 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 				break
 			}
 		}
-		if c.mayChange {
-			return out
-		}
-		return slices.DeleteFunc(out, func(p plan) bool {
-			base, opts := s.scope.conditionInputs(c.source)
-			vals := optionValues(base)
-			for _, e := range p {
-				vals[e.Option] = e.Value
-			}
-			_, _, _, _, hit, err := api.BindCondition(c.condition, vals, opts)
-			return err != nil || hit != want
-		})
+		return slices.DeleteFunc(out, func(p plan) bool { return !s.possible(c, want, p) })
 	}
 	if c.Matched == want {
 		return []plan{{}}
@@ -213,7 +231,7 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		return nil
 	}
 	path = append(path, pkg)
-	var plans []plan
+	var plans, derivedCuts []plan
 	if !active {
 		plans = []plan{{}}
 	}
@@ -249,10 +267,23 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 		} else {
 			edge = s.combine([]plan{{}}, edge, false)
 		}
+		if !active && r.Matched && len(edge) > 1 && slices.ContainsFunc(edge, func(p plan) bool { return len(p) == 0 }) {
+			if derivedCuts == nil {
+				derivedCuts = []plan{{}}
+			}
+			cuts := slices.DeleteFunc(edge, func(p plan) bool { return len(p) == 0 })
+			derivedCuts = s.combine(derivedCuts, cuts, true)
+			continue
+		}
 		plans = s.combine(plans, edge, !active)
 		if !active && len(plans) == 0 {
 			break
 		}
+	}
+	if len(derivedCuts) != 0 {
+		full := s.combine(plans, derivedCuts, true)
+		plans = slices.DeleteFunc(plans, func(p plan) bool { return len(p) == 0 })
+		plans = s.combine(plans, full, false)
 	}
 	return plans
 }
