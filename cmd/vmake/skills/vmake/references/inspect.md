@@ -129,7 +129,7 @@ Failure (no `data`, exit 1):
 | `roots` | Omitted on multi-unit configurations (per unit); active configuration `"root"`/`"roots"` when set, else `vmake.json` `"roots"` (or `"dev_roots"` when local and `roots` is omitted, or `"//"` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
 | `containers` | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` |
 | `packages` | Resolved package entries, sorted by name (each carries `container` identifying its owning container); on multi-unit configurations packages are per unit and the top-level field is omitted |
-| `graph` | On multi-unit configurations the top-level value is `null` and each unit carries its own graph. Package dependency edges `{from, to}`, sorted (merges `AddRequires` and cross-package target `AddDeps`/`UseRequires` edges; `--no-targets` reports `AddRequires` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
+| `graph` | On multi-unit configurations the top-level value is `null` and each unit carries its own graph. Package dependency edges `{from, to}`, sorted (merges `AddRequires` and cross-package target `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` edges; `--no-targets` reports `AddRequires` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
 | `units` | Present only on multi-unit configs: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, globalOptionDefs?, globalCFlags?, globalCxxFlags?, globalLdFlags?, globalLinks?, globalDefines?, packages, graph}` entries (`dependsOn` omitted when empty; each target may carry `unitDeps`) |
 | `compileDatabase` | `<root>/build/compile_commands.json` (expected path, even before a build) |
 | `compileDatabasePresent` | Whether that file currently exists (presence only) |
@@ -191,14 +191,14 @@ Each `targets` entry has `name`, `kind` (`binary`/`static`/`shared`/`object`/
 `void`), `default`, `test`, declared `files`/`excludedFiles`/`includes`/
 `publicIncludes`/`defines`/`publicDefines`/`cFlags`/`cxxFlags`/`ldFlags`/
 `publicCFlags`/`publicCxxFlags`/`publicLdFlags`/`links`/`publicLinks`/
-`linkerScript`/`keepGlobalSymbols`/`deps`/`inputs`/`outputs`/`namedOutputs`/
+`linkerScript`/`keepGlobalSymbols`/`deps`/`privateDeps`/`objectInputs`/`unitDeps`/`inputs`/`outputs`/`namedOutputs`/
 `meta`/`actionInputs`/`postLinkOutputs`,
 `output` (artifact name; absent for `void` and when empty), `installDir`,
 `noInstall`, `installs`, `installPath`, and `installPaths` (predicted install
 paths for opted-in `TargetVoid` targets); every optional target field uses
 `omitempty`, so an empty string, false boolean, or empty list is absent rather
-than emitted as an empty value. `UseTargetOutput` edges appear in
-`inputs` as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens.
+than emitted as an empty value. Intra-unit `UseTargetOutput` edges appear in
+`privateDeps` and `inputs` (as `$target_output(<canonical_pkg>:<target>[#<name>])` tokens); cross-unit `UseTargetOutput` edges appear in `unitDeps`.
 
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
 declared by `OnBuild`; every target of that package carries the

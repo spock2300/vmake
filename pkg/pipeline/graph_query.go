@@ -272,8 +272,8 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 		res.Reason = fmt.Sprintf("package %q is not reachable from active root(s): %s", pkgName, strings.Join(g.Roots, ", "))
 		return res
 	}
-	res.Needed = true
 	if !present {
+		res.Needed = true
 		res.Reason = fmt.Sprintf("source tree for needed package %q is not materialized yet; cannot inspect target %q", pkgName, targetFull)
 		return res
 	}
@@ -282,6 +282,28 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 		return res
 	}
 	res.Exists = true
+
+	edgeVia := make(map[[2]string][]string, len(g.TargetEdges))
+	for _, e := range g.TargetEdges {
+		if len(e.Kinds) > 0 {
+			edgeVia[[2]string{e.From, e.To}] = append([]string(nil), e.Kinds...)
+		}
+	}
+	buildSteps := func(paths [][]string) [][]WhyStep {
+		out := make([][]WhyStep, 0, len(paths))
+		for _, p := range paths {
+			steps := make([]WhyStep, 0, len(p)-1)
+			for i := 0; i+1 < len(p); i++ {
+				steps = append(steps, WhyStep{
+					From: p[i],
+					To:   p[i+1],
+					Via:  edgeVia[[2]string{p[i], p[i+1]}],
+				})
+			}
+			out = append(out, steps)
+		}
+		return out
+	}
 
 	targetOf := func(full string) *api.Target {
 		owner, tName, ok := strings.Cut(full, ":")
@@ -303,6 +325,70 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			defaultInDeg[e.To]++
 		}
 	}
+
+	hasClosure := d.activeClosure.Active != nil
+	selectRoots := func(closure build.TargetClosure, match func(string, build.ActivationKind) bool) []string {
+		var roots []string
+		for _, tFull := range closure.Roots {
+			if match(tFull, closure.Activation[tFull]) {
+				roots = append(roots, tFull)
+			}
+		}
+		sort.Strings(roots)
+		return roots
+	}
+	tryPaths := func(roots []string, reason string) bool {
+		paths := findGraphPaths(roots, targetFull, g.TargetDeps, allPaths)
+		if len(paths) == 0 {
+			return false
+		}
+		res.Paths = paths
+		res.Steps = buildSteps(paths)
+		if reason != "" {
+			res.Reason = reason
+		}
+		return true
+	}
+
+	if hasClosure && !d.activeClosure.Has(targetFull) {
+		if d.testClosure.Has(targetFull) {
+			res.Needed = true
+			testStarts := selectRoots(d.testClosure, func(_ string, kind build.ActivationKind) bool {
+				return kind == build.ActivationTestRoot
+			})
+			if slices.Contains(testStarts, targetFull) && allInDeg[targetFull] == 0 {
+				res.Paths = [][]string{{targetFull}}
+				res.Reason = "test target (built by 'vmake test' or 'vmake build --tests')"
+				return res
+			}
+			if tryPaths(testStarts, "reachable from test target (built by 'vmake test' or 'vmake build --tests')") {
+				return res
+			}
+			cuTestStarts := selectRoots(d.testClosure, func(tFull string, kind build.ActivationKind) bool {
+				return kind == build.ActivationCrossUnit && !d.activeClosure.Has(tFull)
+			})
+			if slices.Contains(cuTestStarts, targetFull) {
+				res.Paths = [][]string{{targetFull}}
+				res.Reason = "on-demand target activated by cross-unit test reference (built by 'vmake test' or 'vmake build --tests')"
+				return res
+			}
+			if tryPaths(cuTestStarts, "reachable from cross-unit test reference (built by 'vmake test' or 'vmake build --tests')") {
+				return res
+			}
+			res.Paths = [][]string{{targetFull}}
+			res.Reason = "test target (built by 'vmake test' or 'vmake build --tests')"
+			return res
+		}
+		if t := targetOf(targetFull); t != nil && !t.IsDefault() {
+			res.Reason = fmt.Sprintf("on-demand target %q (SetDefault(false)) is not referenced by any active target", targetFull)
+			return res
+		}
+		res.Reason = "declared target in needed package (not referenced by any active target)"
+		return res
+	}
+
+	res.Needed = true
+
 	rootSet := make(map[string]bool, len(g.Roots))
 	for _, r := range g.Roots {
 		rootSet[r] = true
@@ -331,7 +417,7 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			}
 		}
 	}
-	if len(startTargets) == 0 {
+	if len(startTargets) == 0 && !hasClosure {
 		for _, tFull := range g.Targets {
 			owner, _, _ := strings.Cut(tFull, ":")
 			if (rootSet[owner] || g.Needed[owner]) && allInDeg[tFull] == 0 {
@@ -339,7 +425,7 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			}
 		}
 	}
-	if len(startTargets) == 0 {
+	if len(startTargets) == 0 && !hasClosure {
 		for _, tFull := range g.Targets {
 			owner, _, _ := strings.Cut(tFull, ":")
 			if rootSet[owner] || g.Needed[owner] {
@@ -356,46 +442,35 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 		return res
 	}
 
-	paths := findGraphPaths(startTargets, targetFull, g.TargetDeps, allPaths)
-	if len(paths) == 0 {
-		var testStarts []string
-		for _, tFull := range g.Targets {
-			owner, _, _ := strings.Cut(tFull, ":")
-			t := targetOf(tFull)
-			if g.Needed[owner] && t != nil && t.IsTest() && allInDeg[tFull] == 0 {
-				testStarts = append(testStarts, tFull)
-			}
-		}
-		sort.Strings(testStarts)
-		if slices.Contains(testStarts, targetFull) {
-			res.Paths = [][]string{{targetFull}}
-			res.Reason = "test target (built by 'vmake test' or 'vmake build --tests')"
-			return res
-		}
-		if testPaths := findGraphPaths(testStarts, targetFull, g.TargetDeps, allPaths); len(testPaths) > 0 {
-			res.Paths = testPaths
-			res.Reason = "reachable from test target (built by 'vmake test' or 'vmake build --tests')"
-			for _, p := range testPaths {
-				steps := make([]WhyStep, 0, len(p)-1)
-				for i := 0; i+1 < len(p); i++ {
-					steps = append(steps, WhyStep{From: p[i], To: p[i+1]})
-				}
-				res.Steps = append(res.Steps, steps)
-			}
-			return res
-		}
-		res.Paths = [][]string{{targetFull}}
-		res.Reason = "declared target in needed package (not referenced by root target)"
+	if tryPaths(startTargets, "") {
 		return res
 	}
-	res.Paths = paths
-	for _, p := range paths {
-		steps := make([]WhyStep, 0, len(p)-1)
-		for i := 0; i+1 < len(p); i++ {
-			steps = append(steps, WhyStep{From: p[i], To: p[i+1]})
+	if hasClosure {
+		crossUnitStarts := selectRoots(d.activeClosure, func(_ string, kind build.ActivationKind) bool {
+			return kind == build.ActivationCrossUnit
+		})
+		if slices.Contains(crossUnitStarts, targetFull) {
+			res.Paths = [][]string{{targetFull}}
+			res.Reason = "on-demand target activated by cross-unit reference"
+			return res
 		}
-		res.Steps = append(res.Steps, steps)
+		if tryPaths(crossUnitStarts, "") {
+			return res
+		}
+		if rootPaths := findGraphPaths(d.activeClosure.Roots, targetFull, g.TargetDeps, allPaths); len(rootPaths) > 0 {
+			if len(rootPaths) == 1 && len(rootPaths[0]) == 1 {
+				res.IsRoot = true
+				res.Paths = rootPaths
+				res.Reason = "root target"
+				return res
+			}
+			res.Paths = rootPaths
+			res.Steps = buildSteps(rootPaths)
+			return res
+		}
 	}
+	res.Paths = [][]string{{targetFull}}
+	res.Reason = "declared target in needed package (not referenced by root target)"
 	return res
 }
 

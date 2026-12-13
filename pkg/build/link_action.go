@@ -20,7 +20,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		ExcludeLibs:   resolved.ExcludeLibs,
 		SymbolBinding: resolved.SymbolBinding,
 	}
-	buildInputs := append(append([]string{}, objs...), resolved.DepArtifacts...)
+	buildInputs := append(append(append([]string{}, objs...), resolved.DepArtifacts...), resolved.ObjectInputs...)
 	action := &plannedAction{
 		Kind:       "link",
 		Target:     resolved.Node.FullName,
@@ -65,12 +65,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 				linkerScript: resolved.LinkerScript,
 			}, policy, workDir)
 		case api.TargetStatic:
-			var objects []string
-			for _, path := range allObjs {
-				if !isLibraryArtifact(path) {
-					objects = append(objects, path)
-				}
-			}
+			objects := selectStaticArchiveInputs(objs, resolved.ObjectInputs, resolved.DepArtifacts)
 			linkCommand = prof.linker.staticCommand(objects, resolved.OutputPath, workDir)
 		case api.TargetShared:
 			flags := append([]string{}, resolved.AllLdFlags...)
@@ -79,10 +74,11 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 			}
 			linkCommand, err = prof.linker.sharedCommand(allObjs, flags, resolved.OutputPath, policy, workDir)
 		case api.TargetObject:
-			if len(objs) == 0 {
-				return nil, fmt.Errorf("object target requires at least one source file")
+			inputs, inErr := selectObjectLinkInputs(objs, resolved.ObjectInputs)
+			if inErr != nil {
+				return nil, inErr
 			}
-			linkCommand = prof.linker.objectCommand(objs, resolved.OutputPath, workDir)
+			linkCommand = prof.linker.objectCommand(inputs, resolved.AllCFlags, resolved.AllLdFlags, resolved.OutputPath, workDir)
 		default:
 			return nil, fmt.Errorf("target %s has unknown kind %q", resolved.Node.FullName, target.Kind())
 		}

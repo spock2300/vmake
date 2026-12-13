@@ -14,8 +14,7 @@ import (
 )
 
 func TestCollectDepArtifactsMissingNonVoidArtifact(t *testing.T) {
-	lib := makeTargetWithDeps("lib")
-	lib.SetTest(true)
+	lib := makeTargetWithDeps("lib").SetKind(api.TargetStatic)
 	app := makeTargetWithDeps("app", "lib")
 
 	graph, err := NewBuildGraph(makeTargets("p", app, lib), nil)

@@ -283,10 +283,6 @@ func (idx *headerOwnerIndex) ownerOfFor(absPath, currentPkg string) string {
 	return firstOwner
 }
 
-func isGroupingUmbrellaTarget(t *api.Target) bool {
-	return isGroupingVoidTarget(t) && len(t.PublicIncludes()) == 0
-}
-
 func (a *headerAuditor) isFirstPartyPkg(pkgName string) bool {
 	if a.env.Graph != nil && a.env.Graph.PkgMeta != nil {
 		if meta, ok := a.env.Graph.PkgMeta[pkgName]; ok {
@@ -300,6 +296,11 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 	resolved.DeclaredDepPkgs = make(map[string]bool)
 	resolved.DirectDepPkgs = make(map[string]bool)
 	if a.env.Graph == nil || node == nil {
+		return
+	}
+
+	surf, err := a.env.Graph.compileSurface(node.FullName)
+	if err != nil {
 		return
 	}
 
@@ -323,20 +324,17 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 		return ""
 	}
 
-	for _, depPkgName := range node.DeclaredDepPkgs {
-		if depPkgName == "" || depPkgName == node.PkgName {
-			continue
-		}
+	for _, depPkgName := range surf.DeclaredPkgs {
 		resolved.DeclaredDepPkgs[depPkgName] = true
-		unmaterialized := a.env.Graph.PkgMeta[depPkgName].Unmaterialized
-		if unmaterialized {
-			resolved.DirectDepPkgs[depPkgName] = true
-		}
 		if depPkg := a.env.Packages[depPkgName].Info; depPkg != nil && depPkg.InstallDir != "" {
-			incDir := filepath.Join(depPkg.InstallDir, "include")
-			appendAllowed(incDir, nil)
-			if unmaterialized {
-				appendDirectAllowed(incDir, nil)
+			appendAllowed(filepath.Join(depPkg.InstallDir, "include"), nil)
+		}
+	}
+	for _, depPkgName := range surf.DirectPkgs {
+		resolved.DirectDepPkgs[depPkgName] = true
+		if a.env.Graph.PkgMeta != nil && a.env.Graph.PkgMeta[depPkgName].Unmaterialized {
+			if depPkg := a.env.Packages[depPkgName].Info; depPkg != nil && depPkg.InstallDir != "" {
+				appendDirectAllowed(filepath.Join(depPkg.InstallDir, "include"), nil)
 			}
 		}
 	}
@@ -369,32 +367,12 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 		}
 	}
 
-	walkDeps := func(seeds []string, pkgSet map[string]bool, emit func(string, []string), expand func(*BuildNode) []string) {
-		walk := includeWalkPolicy.walk(a.env.Graph, nil, node)
-		queue := append([]string{}, seeds...)
-		for i := 0; i < len(queue); i++ {
-			step, err := walk.step(queue[i], node.PkgName, node.Target.Kind())
-			if err != nil || step.Skip {
-				continue
-			}
-			depNode := step.Dep
-			if depNode.PkgName != node.PkgName {
-				pkgSet[depNode.PkgName] = true
-			}
-			collectNodeIncludes(depNode, emit)
-			queue = append(queue, expand(depNode)...)
-		}
+	for _, depNode := range surf.Transitive {
+		collectNodeIncludes(depNode, appendAllowed)
 	}
-
-	walkDeps(node.Deps, resolved.DeclaredDepPkgs, appendAllowed, func(depNode *BuildNode) []string {
-		return depNode.Deps
-	})
-	walkDeps(node.DirectDeps, resolved.DirectDepPkgs, appendDirectAllowed, func(depNode *BuildNode) []string {
-		if depNode.PkgName == node.PkgName || isGroupingUmbrellaTarget(depNode.Target) {
-			return depNode.DirectDeps
-		}
-		return nil
-	})
+	for _, depNode := range surf.Direct {
+		collectNodeIncludes(depNode, appendDirectAllowed)
+	}
 }
 
 func (r *ResolvedTarget) allowsHeader(absHeader, realHeader string) bool {
@@ -501,6 +479,15 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 
 	for _, raw := range t.Files() {
 		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
+			continue
+		}
+		if ownerPkg, crossUnit, ok := parseTargetOutputOwner(raw); ok {
+			if crossUnit || ownerPkg != node.PkgName {
+				return fmt.Errorf(
+					"cross-package source path: target %s AddFiles(%q) references package %q (use TargetObject + AddObjectInputs or same-package code generation)",
+					node.FullName, raw, ownerPkg,
+				)
+			}
 			continue
 		}
 		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, stripGlobBase(raw)))

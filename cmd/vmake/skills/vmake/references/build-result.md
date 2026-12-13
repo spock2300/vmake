@@ -26,7 +26,7 @@ the installation manifest (`install/manifest.json`). `clean`, `distclean`, and
 | `units` | Present only for multi-unit builds: topologically ordered `{name, install, roots?, dependsOn?, toolchain, optimization, debugInfo, assertions, global?, packages?, targets}` entries. `dependsOn` is omitted when empty |
 | `vmakeVersion`, `vmakeCommit` | Version and abbreviated VCS commit embedded in the running vmake binary (`dev`/`unknown` when unavailable); captured when the report begins and preserved by finish/partial writes |
 | `compileDatabase` | Absolute path to the compilation database, or empty |
-| `targets` | Executed default targets: `package`, `target`, `kind`, `outputs` (including declared post-link outputs and declared `TargetVoid` `Outputs`), `status`, `durationMs`, optional `size` (`text`/`data`/`bss`/`total` from `AddPostLinkSize`), and `unit` on multi-unit builds. On failure the failing/partial target is omitted; with `--keep-going`, later independent targets that completed may still be listed. A failure outside target execution (for example a package-level `OnBuild` CMake configure failure) has no target attribution: `diagnostics[].target` stays empty and `targets[]` may stay empty. A failure after the build phase (for example installing) returns before the report is completed, so the file can have no `summary` and empty `targets`/`packages` even though targets were built |
+| `targets` | Executed active targets: `package`, `target`, `kind`, `outputs` (including declared post-link outputs and declared `TargetVoid` `Outputs`), `status`, `durationMs`, optional `size` (`text`/`data`/`bss`/`total` from `AddPostLinkSize`), and `unit` on multi-unit builds. On failure the failing/partial target is omitted; with `--keep-going`, later independent targets that completed may still be listed. A failure outside target execution (for example a package-level `OnBuild` CMake configure failure) has no target attribution: `diagnostics[].target` stays empty and `targets[]` may stay empty. A failure after the build phase (for example installing) returns before the report is completed, so the file can have no `summary` and empty `targets`/`packages` even though targets were built |
 | `tests` | Always an array. For `vmake test`, one entry per test target that passed validation and started; targets not reached (for example after an interruption) are omitted: `name`, `package`, `target`, `passed`, `elapsedMs`, `exitCode`, optional `signal` (set when a signal terminated the process), `output`, `unit` on multi-unit builds, and on interruption `notRun`/`skipReason` (for example `skipReason: "interrupted"`) |
 | `artifacts` | Files installed by this invocation only: `package`, `target`, `buildPath`, `installPath`, `size`, `sha256`, and `unit` on multi-unit builds |
 
@@ -34,8 +34,11 @@ A target's `status` is `built` when it compiled or linked something in this
 invocation or executed a `void` action. A plain void target runs once per invocation.
 An incremental void target with unchanged declared inputs and outputs reports
 `up-to-date` when its action is skipped. `durationMs` is nonnegative and 0 when too fast to
-measure. Non-default targets are never executed or recorded. Test targets appear
-for `vmake build --tests`, `vmake rebuild --tests`, and `vmake test`.
+measure. On-demand targets (`SetDefault(false)`) execute and appear here only when
+explicitly referenced by an active target (intra-unit or cross-unit); unreferenced
+on-demand targets are never executed or recorded. Test targets (and test-only on-demand
+helpers) appear for `vmake build --tests`, `vmake rebuild --tests`, and `vmake test`,
+and are never installed.
 
 ## Summary counts
 

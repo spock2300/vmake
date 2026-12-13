@@ -205,7 +205,7 @@ dependency tree labels those same packages by their primary target.
 | `containers` | array? | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` (omitted when empty) |
 | `packages` | array | One entry per resolved package, sorted by name (each entry carries `container` identifying its owning container); omitted for multi-unit configs, where each unit carries its own `packages` |
 | `units` | array? | Multi-unit configs only: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, packages, graph}` entries. Omitted for single-unit configs |
-| `graph` | array | Package dependency edges `{from, to}`, sorted by `from` then `to` (merges `AddRequires` and target `AddDeps`/`UseRequires` edges; `--no-targets` reports `AddRequires` edges only). Each edge also carries optional `kinds` (`require`, `target`) and `via` (the declaring call sites), the same attribution `vmake deps graph --json` reports |
+| `graph` | array | Package dependency edges `{from, to}`, sorted by `from` then `to` (merges `AddRequires` and target `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` edges; `--no-targets` reports `AddRequires` edges only). Each edge also carries optional `kinds` (`require`, `target`) and `via` (the declaring call sites), the same attribution `vmake deps graph --json` reports |
 | `compileDatabase` | string | `<root>/build/compile_commands.json` (the expected path, even before a build) |
 | `compileDatabasePresent` | bool | Whether `<root>/build/compile_commands.json` currently exists; presence only, not freshness |
 | `buildReport` | string | `<root>/build/vmake-build.json` (see `docs/BUILD_RESULT.md`) |
@@ -291,7 +291,10 @@ flag arrays keep the order the buildscript declared.
 | `links`, `publicLinks` | array? | Declared link libraries (`-l`) and public exported link libraries |
 | `linkerScript` | string? | Declared linker script path (`SetLinkerScript`); omitted when empty |
 | `keepGlobalSymbols` | string? | Symbols preserved by `AddKeepGlobalSymbols`; omitted when empty |
-| `deps` | array? | Declared target dependencies (`pkg:target` or `:target`) |
+| `deps` | array? | Declared public target dependencies (`AddDeps` / `UseRequires`, as `pkg:target`, `pkg:*`, or bare same-package name) |
+| `privateDeps` | array? | Declared private target dependencies (`AddPrivateDeps` and intra-unit `UseTargetOutput`); omitted when empty |
+| `objectInputs` | array? | Declared relocatable object inputs (`AddObjectInputs` on `TargetObject`/`TargetStatic`); omitted when empty |
+| `unitDeps` | array? | Cross-unit target output edges (`UseTargetOutput("@<unit>:<pkg>:<target>")`); omitted when empty |
 | `inputs`, `outputs` | array? | Declared action inputs (including symbolic `$target_output(...)` references from `UseTargetOutput`) and outputs |
 | `namedOutputs` | object? | Declared logical output names mapped to paths (from `AddNamedOutput`, `AddNamedPostLinkOutput`, and auto-registered `"bin"`/`"hex"` from `AddPostLinkBin`/`AddPostLinkHex`); omitted when empty |
 | `meta` | object? | Declared typed target metadata (`string`/`bool`/`int`) from `Target.SetMeta`; omitted when empty |

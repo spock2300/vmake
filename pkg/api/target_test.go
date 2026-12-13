@@ -229,6 +229,60 @@ func TestTargetHasDep(t *testing.T) {
 	}
 }
 
+func TestTargetPrivateDepsAndObjectInputs(t *testing.T) {
+	tr := newOwnedTargetRegistry("//app")
+	tgt := tr.Target("lib").SetKind(TargetObject).
+		AddPrivateDeps("//priv:a", "", []string{"//priv:b", ":local"}).
+		AddObjectInputs("sub_a", "", []string{"//other:obj_b"})
+
+	if !reflect.DeepEqual(tgt.PrivateDeps(), []string{"//priv:a", "//priv:b", ":local"}) {
+		t.Fatalf("PrivateDeps = %v", tgt.PrivateDeps())
+	}
+	if !tgt.HasPrivateDep("//priv:b") || tgt.HasPrivateDep("//priv:missing") {
+		t.Fatalf("HasPrivateDep unexpected result")
+	}
+	if !reflect.DeepEqual(tgt.ObjectInputs(), []string{"sub_a", "//other:obj_b"}) {
+		t.Fatalf("ObjectInputs = %v", tgt.ObjectInputs())
+	}
+
+	snap := SnapshotTarget(tgt)
+	tgt.RemovePrivateDeps("//priv:b").RemoveObjectInputs("sub_a")
+	if !reflect.DeepEqual(tgt.PrivateDeps(), []string{"//priv:a", ":local"}) {
+		t.Fatalf("PrivateDeps after remove = %v", tgt.PrivateDeps())
+	}
+	if !reflect.DeepEqual(tgt.ObjectInputs(), []string{"//other:obj_b"}) {
+		t.Fatalf("ObjectInputs after remove = %v", tgt.ObjectInputs())
+	}
+	if !reflect.DeepEqual(snap.PrivateDeps(), []string{"//priv:a", "//priv:b", ":local"}) {
+		t.Fatalf("SnapshotTarget mutated PrivateDeps: %v", snap.PrivateDeps())
+	}
+	if !reflect.DeepEqual(snap.ObjectInputs(), []string{"sub_a", "//other:obj_b"}) {
+		t.Fatalf("SnapshotTarget mutated ObjectInputs: %v", snap.ObjectInputs())
+	}
+}
+
+func TestTargetPrivateDepsAndObjectInputsRejectCrossUnit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fn   func(*Target)
+	}{
+		{"AddPrivateDeps cross-unit", func(tgt *Target) { tgt.AddPrivateDeps("@boot://boot:boot") }},
+		{"AddObjectInputs cross-unit", func(tgt *Target) { tgt.AddObjectInputs("@boot://boot:boot") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if _, ok := r.(*BuildScriptError); !ok {
+					t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
+				}
+			}()
+			tgt := newOwnedTargetRegistry("//app").Target("lib").SetKind(TargetObject)
+			tc.fn(tgt)
+			t.Fatal("expected *BuildScriptError")
+		})
+	}
+}
+
 func TestTargetAddPublicIncludesPlain(t *testing.T) {
 	tr := NewTargetRegistry()
 	tgt := tr.Target("t").AddPublicIncludes("include", "third_party/foo/include")

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
@@ -122,7 +123,11 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 			facts.TargetDeps[prefix+from] = prefixed
 		}
 		for _, e := range f.TargetEdges {
-			facts.TargetEdges = append(facts.TargetEdges, TargetEdge{From: prefix + e.From, To: prefix + e.To})
+			facts.TargetEdges = append(facts.TargetEdges, TargetEdge{
+				From:  prefix + e.From,
+				To:    prefix + e.To,
+				Kinds: append([]string(nil), e.Kinds...),
+			})
 		}
 		for _, iss := range f.Issues {
 			if iss.Package != "" {
@@ -385,6 +390,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		declarator:             decl,
 	}
 
+	unitGraphs := make(map[string]*build.BuildGraph, len(plan.Active))
 	for _, uName := range plan.Active {
 		u := plan.Units[uName]
 		uInsp, err := inspectUnit(u)
@@ -405,6 +411,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
+		if uGraphErr == nil && uGraph != nil && uGraph.buildGraph != nil {
+			unitGraphs[uName] = uGraph.buildGraph
+		}
 		deps := append([]string(nil), unitDeps[uName]...)
 		sort.Strings(deps)
 		ui := &UnitInspection{
@@ -417,6 +426,16 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		}
 		res.Units = append(res.Units, ui)
 		res.UnitMap[uName] = ui
+	}
+
+	if opts.IncludeTargets && len(unitGraphs) > 0 {
+		defaultClosures := resolveUnitClosures(plan.Active, unitGraphs, false)
+		testClosures := resolveUnitClosures(plan.Active, unitGraphs, true)
+		for _, ui := range res.Units {
+			if unitGraphs[ui.Name] != nil {
+				ui.Inspection.applyActiveClosures(defaultClosures[ui.Name], testClosures[ui.Name])
+			}
+		}
 	}
 
 	res.Containers = collectContainerFacts(ctx, unionNeeded)

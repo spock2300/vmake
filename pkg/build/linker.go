@@ -343,8 +343,75 @@ func (l *Linker) sharedCommand(objs, ldflags []string, outputPath string, policy
 	return commandSpec{Program: l.driverPath(policy.CXX), Args: args}, nil
 }
 
-func (l *Linker) objectCommand(objs []string, outputPath, workDir string) commandSpec {
-	args := []string{"-r", "-o", commandPath(workDir, outputPath)}
+func relocatableLinkFlags(flagGroups ...[]string) []string {
+	var out []string
+	seenSingle := make(map[string]bool)
+	seenPair := make(map[[2]string]bool)
+
+	addSingle := func(flag string) {
+		if flag == "" || seenSingle[flag] {
+			return
+		}
+		seenSingle[flag] = true
+		out = append(out, flag)
+	}
+	addPair := func(flag, val string) {
+		key := [2]string{flag, val}
+		if seenPair[key] {
+			return
+		}
+		seenPair[key] = true
+		out = append(out, flag, val)
+	}
+
+	for _, flags := range flagGroups {
+		for i := 0; i < len(flags); i++ {
+			flag := flags[i]
+			switch flag {
+			case "--target", "-target", "-B", "-fuse-ld", "--ld-path", "--sysroot", "-isysroot", "--gcc-toolchain":
+				if i+1 < len(flags) {
+					addPair(flag, flags[i+1])
+					i++
+				}
+				continue
+			case "-T", "--script", "-o", "-Map", "-install_name", "-dylib_install_name",
+				"-soname", "--soname", "-h", "-rpath", "--rpath", "-rpath-link", "--rpath-link",
+				"-framework", "-weak_framework", "-reexport_framework", "-lazy_framework",
+				"-L", "-l", "--library", "--library-path", "-Xlinker", "-u", "--undefined",
+				"-e", "--entry", "-z", "--out-implib", "-specs", "--specs",
+				"-I", "-isystem", "-iquote", "-include", "-D", "-U", "-MF", "-MT", "-MQ":
+				if i+1 < len(flags) {
+					i++
+				}
+				continue
+			case "-m32", "-m64", "-mthumb", "-marm", "-EB", "-EL", "-mbig-endian", "-mlittle-endian":
+				addSingle(flag)
+				continue
+			}
+
+			switch {
+			case strings.HasPrefix(flag, "--target="),
+				strings.HasPrefix(flag, "-B") && len(flag) > 2,
+				strings.HasPrefix(flag, "-fuse-ld="),
+				strings.HasPrefix(flag, "--ld-path="),
+				strings.HasPrefix(flag, "--sysroot="),
+				strings.HasPrefix(flag, "-isysroot") && len(flag) > len("-isysroot"),
+				strings.HasPrefix(flag, "--gcc-toolchain="),
+				strings.HasPrefix(flag, "-march="),
+				strings.HasPrefix(flag, "-mabi="),
+				strings.HasPrefix(flag, "-mcpu="):
+				addSingle(flag)
+			}
+		}
+	}
+	return out
+}
+
+func (l *Linker) objectCommand(objs, cflags, ldflags []string, outputPath, workDir string) commandSpec {
+	args := []string{"-r", "-nostdlib"}
+	driverFlags := commandFlags(workDir, relocatableLinkFlags(cflags, ldflags))
+	args = append(args, driverFlags...)
+	args = append(args, "-o", commandPath(workDir, outputPath))
 	return commandSpec{Program: l.ccPath, Args: append(args, commandPaths(workDir, objs)...)}
 }
 

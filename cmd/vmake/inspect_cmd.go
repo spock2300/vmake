@@ -178,6 +178,8 @@ type inspectTarget struct {
 	Links             []string                  `json:"links,omitempty"`
 	PublicLinks       []string                  `json:"publicLinks,omitempty"`
 	Deps              []string                  `json:"deps,omitempty"`
+	PrivateDeps       []string                  `json:"privateDeps,omitempty"`
+	ObjectInputs      []string                  `json:"objectInputs,omitempty"`
 	UnitDeps          []api.CrossUnitOutputEdge `json:"unitDeps,omitempty"`
 	LinkerScript      string                    `json:"linkerScript,omitempty"`
 	KeepGlobalSymbols string                    `json:"keepGlobalSymbols,omitempty"`
@@ -612,6 +614,8 @@ func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem)
 			LinkerScript:      target.LinkerScript(),
 			KeepGlobalSymbols: target.KeepGlobalSymbols(),
 			Deps:              fact.Deps,
+			PrivateDeps:       fact.PrivateDeps,
+			ObjectInputs:      fact.ObjectInputs,
 			UnitDeps:          api.BindTargetUnitDeps(target),
 			Inputs:            append([]string{}, target.Inputs()...),
 			Outputs:           append([]string{}, target.Outputs()...),

@@ -159,28 +159,28 @@ func TestBuildGraphGetNodeMissing(t *testing.T) {
 	}
 }
 
-func TestBuildGraphForEachDefaultSkipsNonDefault(t *testing.T) {
+func TestBuildGraphActiveClosureSkipsUnreferencedOnDemand(t *testing.T) {
 	defaultT := makeTargetWithDeps("default")
-	nonDefault := makeTargetWithDeps("hidden").SetDefault(false)
+	onDemand := makeTargetWithDeps("hidden").SetDefault(false)
 
-	graph, err := NewBuildGraph(makeTargets("//p", defaultT, nonDefault), nil)
+	graph, err := NewBuildGraph(makeTargets("//p", defaultT, onDemand), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	visited := []string{}
-	err = graph.ForEachDefault(false, func(n *BuildNode) error {
+	closure := graph.ActiveClosure(ClosureOptions{})
+	if err := closure.ForEach(graph, func(n *BuildNode) error {
 		visited = append(visited, n.FullName)
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(visited) != 1 || visited[0] != "//p:default" {
-		t.Errorf("ForEachDefault visited = %v, want [//p:default]", visited)
+		t.Errorf("ActiveClosure visited = %v, want [//p:default]", visited)
 	}
 }
 
-func TestBuildGraphForEachDefaultSkipsTestsUnlessIncluded(t *testing.T) {
+func TestBuildGraphActiveClosureSkipsTestsUnlessIncluded(t *testing.T) {
 	defaultT := makeTargetWithDeps("default")
 	testT := makeTargetWithDeps("tester").SetTest(true)
 
@@ -189,25 +189,25 @@ func TestBuildGraphForEachDefaultSkipsTestsUnlessIncluded(t *testing.T) {
 		t.Fatal(err)
 	}
 	visited := []string{}
-	if err := graph.ForEachDefault(false, func(n *BuildNode) error {
+	if err := graph.ActiveClosure(ClosureOptions{}).ForEach(graph, func(n *BuildNode) error {
 		visited = append(visited, n.FullName)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(visited) != 1 || visited[0] != "//p:default" {
-		t.Errorf("ForEachDefault(false) visited = %v, want [//p:default]", visited)
+		t.Errorf("ActiveClosure(false) visited = %v, want [//p:default]", visited)
 	}
 
 	visited = []string{}
-	if err := graph.ForEachDefault(true, func(n *BuildNode) error {
+	if err := graph.ActiveClosure(ClosureOptions{IncludeTests: true}).ForEach(graph, func(n *BuildNode) error {
 		visited = append(visited, n.FullName)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(visited) != 2 {
-		t.Errorf("ForEachDefault(true) visited = %v, want 2 entries", visited)
+		t.Errorf("ActiveClosure(true) visited = %v, want 2 entries", visited)
 	}
 }
 
@@ -527,15 +527,16 @@ func TestBuildGraphZeroTargetPublicUmbrellaWrappingInternalPackage(t *testing.T)
 }
 
 func TestDependencyResolversValidateTargetExistenceUniformly(t *testing.T) {
-	nodes := map[string]*BuildNode{
-		"//p:app": {FullName: "//p:app", PkgName: "//p", Target: makeTargetWithDeps("app")},
+	targets := map[string]map[string]*api.Target{
+		"//p": {"app": makeTargetWithDeps("app", "//q:ghost")},
 	}
-	d := newDepResolver(nodes, map[string]PkgBuildMeta{"//p": {Container: "//"}, "//q": {Container: "//"}})
-	if _, err := d.resolveDep("//q:ghost", "//p", []string{"//p:app"}); err == nil {
-		t.Fatal("resolveDep accepted an unknown target")
+	meta := map[string]PkgBuildMeta{"//p": {Container: "//"}, "//q": {Container: "//"}}
+	if _, err := NewBuildGraph(targets, meta); err == nil {
+		t.Fatal("NewBuildGraph accepted an unknown target")
 	}
-	if _, err := d.resolveDirectDep("//q:ghost", "//p", []string{"//p:app"}); err == nil {
-		t.Fatal("resolveDirectDep accepted an unknown target")
+	audit := AuditBuildGraph(targets, meta, GraphAuditOptions{})
+	if len(audit.Issues) == 0 || audit.Issues[0].Kind != IssueKindMissingDependency {
+		t.Fatalf("AuditBuildGraph issues = %+v, want %s", audit.Issues, IssueKindMissingDependency)
 	}
 }
 

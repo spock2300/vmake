@@ -31,7 +31,7 @@ func TestTargetListLinesSorted(t *testing.T) {
 	}
 	want := []string{
 		"  - alpha:app (binary)",
-		"  - alpha:docs (void) [disabled]",
+		"  - alpha:docs (void) [on-demand]",
 		"  - beta:check (void) [test]",
 		"  - zeta:alpha (void)",
 		"  - zeta:zlib (static)",

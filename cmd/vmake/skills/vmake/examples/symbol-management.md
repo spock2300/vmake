@@ -253,8 +253,10 @@ Scope and platform rules:
 - The command runs on any host but analyzes **ELF only**. PE/COFF artifacts and
   ELF files without a dynamic symbol table (`SHT_DYNSYM`) are reported as
   `not-applicable` with `info` severity and never fail `--strict`.
-- Only local packages are scanned; remote packages are skipped. Targets with
-  `SetDefault(false)` are excluded.
+- Only local packages are scanned; remote packages are skipped. Only targets in
+  the active non-test build closure (default targets plus explicitly referenced
+  on-demand targets, including cross-unit activations) are scanned; unreferenced
+  `SetDefault(false)` targets are excluded.
 - A declared target whose built artifact is missing is a `missing-artifact`
   `error` and fails `--strict`. Run `vmake build` first.
 - `--strict` exits non-zero when any `warn` or `error` finding exists; without

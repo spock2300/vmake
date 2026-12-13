@@ -20,7 +20,7 @@ func (app *cliApp) newCheckSymbolsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check-symbols",
 		Short: "Audit exported symbols of shared libraries and binaries via nm",
-		Long: `Scan the built default TargetShared and TargetBinary outputs of local
+		Long: `Scan the built active TargetShared and TargetBinary outputs of local
 packages using 'nm -D' and report issues automatically — no per-target
 declaration required.
 
@@ -129,7 +129,7 @@ func discoverSymbolArtifacts(inspection *pipeline.Inspection, unit string) []sym
 			if kind != api.TargetShared && kind != api.TargetBinary {
 				continue
 			}
-			if !target.IsDefault() {
+			if !fact.Active {
 				continue
 			}
 			outputPath := ""

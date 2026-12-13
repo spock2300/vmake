@@ -18,12 +18,49 @@ t := ctx.Target("mylib").
     AddDeps("//math", "official/zlib")          // Target & package dependencies
 ```
 
-- **Public propagation (`AddPublic*`)**: `AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` (plus `RemovePublic*` / `Public*`) propagate transitively along `AddDeps` edges. Prefer `AddPublic*` over `AddGlobal*` whenever flags/defines belong to a library's consumers rather than the whole workspace (global flags rotate every non-host package's `BuildDir`).
-- **Non-linkable objects/archives (`SetLinkable(false)`)**: Compiles a `TargetObject` or `TargetStatic` and exposes its output via `ctx.DepOutput(...)` without automatically linking its `.o`/`.a` into downstream `TargetBinary`/`TargetShared` targets.
-- **Grouping `TargetVoid` targets (link forwarding)**: A `TargetVoid` with no `SetBuildFunc`, no `AddOutputs`, and no `AddProvidedLibs` acts as a grouping target: it forwards its dependencies' link artifacts (and C++ linker detection) to downstream consumers, recursively through nested grouping `TargetVoid` targets and stopping at concrete targets. It may still declare `AddPublicIncludes`/`AddPublicDefines`/`AddPublic*` to act as an abstract interface facade (header direct-include transparency still requires no own `PublicIncludes`). Call `SetLinkable(false)` on a grouping `TargetVoid` to suppress link forwarding while keeping ordering and `AddPublic*` propagation.
+- **Public vs private propagation (`AddDeps` vs `AddPrivateDeps`)**: `AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` (plus `RemovePublic*` / `Public*`) propagate transitively along public `AddDeps` edges. Use `AddPrivateDeps` when a target needs a dependency's headers/defines/flags for its own compilation without leaking them to upstream consumers: Hop-2+ compile-time `Public*` and `headerAuditor` access are cut off (public wins on diamonds; unauthorized `#include` fails with `undeclared header dependency`), while link-time `PublicLdFlags`/`PublicLinks` and C++ linker detection still propagate. Concrete `.a`/`.o` linking stays non-transitive on both `AddDeps` and `AddPrivateDeps`. Prefer `AddPublic*` over `AddGlobal*` whenever flags/defines belong to a library's consumers rather than the whole workspace (global flags rotate every non-host package's `BuildDir`).
+- **On-demand targets (`SetDefault(false)`) & `pkg:*` boundary**: `SetDefault(false)` excludes a target from default build roots and from `pkg:*` / `UseRequires()` (along with `SetTest(true)`), but builds it automatically whenever an active target references it explicitly (`AddDeps`, `AddPrivateDeps`, `AddObjectInputs`, `UseTargetOutput`, or cross-unit `@unit:pkg:target`). Non-test targets cannot explicitly depend on `SetTest(true)` targets. Non-test on-demand helpers referenced only by test targets build under `vmake test` / `vmake build --tests` and are excluded from the install closure (never installed by `vmake build --tests -i`, intra-unit or cross-unit).
+- **Declarative `.o` composition (`AddObjectInputs`)**: Instead of a `TargetVoid` callback running `ld -r` / `objcopy`, declare internal `TargetObject`s with `SetDefault(false).SetLinkable(false)` (isolated warnings/flags per component) and absorb them into a `TargetObject` (relocatable `cc -r -nostdlib` link with curated driver/ABI flags, combinable with `SetKeepGlobalSymbols`/`SetSymbolPrefix`) or `TargetStatic` (`ar rcs`) via `AddObjectInputs(...)`. Zero own source files are valid; cross-package object inputs require direct `AddRequires`, `internal/` visibility, and matching host/target nature (`from.Host == to.Host`). Object inputs never propagate compile-time `Public*` or header permissions.
+
+```go
+ctx.Target("upstream_obj").SetKind(api.TargetObject).
+    SetDefault(false).SetLinkable(false).
+    AddFiles("upstream/*.c").
+    AddCFlags("-Wno-unused-parameter").
+    AddPrivateDeps("//priv:iface")
+
+ctx.Target("port_obj").SetKind(api.TargetObject).
+    SetDefault(false).SetLinkable(false).
+    AddFiles("port/*.c")
+
+ctx.Target("component").SetKind(api.TargetObject).
+    AddObjectInputs("upstream_obj", "port_obj").
+    SetKeepGlobalSymbols("include/public.sym").
+    AddPublicIncludes("include")
+```
+
+- **Declarative ABI probes**: For compile-time ABI/layout checks (e.g. `_Static_assert` on struct offsets or extracting constants), emit the probe source with `ctx.WriteBuildFile`, compile it as an on-demand `TargetObject` with `AddPrivateDeps(...)`, and consume its output via `UseTargetOutput(...)` instead of invoking `cc` directly inside a `TargetVoid` callback.
+
+```go
+probeSrc := ctx.WriteBuildFile("abi_probe.c", "#include \"sdk.h\"\n_Static_assert(sizeof(sdk_hdr_t) == 16, \"abi\");\n")
+ctx.Target("abi_probe").SetKind(api.TargetObject).
+    SetDefault(false).SetLinkable(false).
+    AddFiles(probeSrc).
+    AddPrivateDeps("//sdk:sdk")
+
+gen := ctx.Target("gen_offsets").SetKind(api.TargetVoid)
+probeObj := gen.UseTargetOutput("abi_probe")
+gen.AddOutputs(ctx.BuildPath("offsets.h")).
+    SetBuildFunc(func(p *api.Package) error {
+        _ = probeObj
+        return nil
+    })
+```
+- **Non-linkable objects/archives (`SetLinkable(false)`)**: Compiles a `TargetObject` or `TargetStatic` and exposes its output via `ctx.DepOutput(...)` or `AddObjectInputs(...)` without automatically linking its `.o`/`.a` into downstream `TargetBinary`/`TargetShared` targets.
+- **Grouping `TargetVoid` targets (link forwarding)**: A `TargetVoid` with no `SetBuildFunc`, no `AddOutputs`, and no `AddProvidedLibs` acts as a grouping target: it forwards its dependencies' link artifacts (and C++ linker detection) to downstream consumers, recursively through nested grouping `TargetVoid` targets and stopping at concrete targets. It may still declare `AddPublicIncludes`/`AddPublicDefines`/`AddPublic*` to act as an abstract interface facade (header direct-include transparency still requires no own `PublicIncludes`), or use `AddPrivateDeps` as a link-only facade that hides members' headers/compile flags while forwarding link artifacts and link flags. Call `SetLinkable(false)` on a grouping `TargetVoid` to suppress link forwarding while keeping ordering and `AddPublic*` propagation.
 - **Opt-in incremental `TargetVoid` (`AddInputs` / `AddOutputs`)**: By default, a reachable `TargetVoid` runs its `SetBuildFunc` once per invocation. Declaring **both** `t.AddInputs(...)` and `t.AddOutputs(...)` enables VMake-managed incremental stamp checking — the callback is skipped only when the action record matches, declared input contents and output size/mtime are unchanged, and no declared post-link command changed. The scheduler auto-creates parent directories for declared `Outputs`.
 - **Structured action inputs & tri-state install**: Use `t.AddActionInput(key, value)` for typed parameters (`string`, `bool`, ints, floats, `[]string`) instead of writing scratch files. `TargetVoid` and all host-package targets default to not installing; call `t.SetInstall(true)` on a `TargetVoid` (with optional `SetInstallDir`) to install its declared `Outputs` and record them in `build/vmake-build.json`.
-- **Named outputs, optional outputs & target metadata**: Register logical output names with `t.AddNamedOutput(name, path)` / `t.AddNamedPostLinkOutput(name, path)` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`). Consume same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) outputs with `ctx.TargetOutput(ref, name...)` or one-step `t.UseTargetOutput(ref, name...)` (wires `AddDeps` + `AddInputs` + path resolution; the path resolves at layout time, and an unresolvable output yields a symbolic `$target_output(...)` reference internally). When an output may be conditionally absent (for example an app that only produces a resource image for GUI builds), use `t.UseOptionalTargetOutput(ref, name...)`: it returns `""` and adds no dependency/input when the named output is missing, while real errors (unknown unit/package/target, visibility, host direction, cycles) still fail. Publish declarative build facts with `t.SetMeta(key, value)` (`string`/`bool`/`int`) and read upstream facts with `ctx.TargetMeta(ref, key)`, `TargetMetaBool/String/Int` — metadata is exposed in `vmake inspect` as `targets[].meta` and is the sanctioned way for a downstream unit to learn an upstream fact (diagnostics mode, runtime profile, produced artifacts) without mirroring it as a user option.
+- **Named outputs, optional outputs & target metadata**: Register logical output names with `t.AddNamedOutput(name, path)` / `t.AddNamedPostLinkOutput(name, path)` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`). Consume same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) outputs with `ctx.TargetOutput(ref, name...)` or one-step `t.UseTargetOutput(ref, name...)` (wires `AddPrivateDeps` — or cross-unit `unitDep` — plus `AddInputs` + path resolution so artifact edges do not leak upstream `Public*` compile attributes; the path resolves at layout time, and an unresolvable output yields a symbolic `$target_output(...)` reference internally; same-package `AddFiles(t.UseTargetOutput(...))` passes cold-tree boundary checks while cross-package `AddFiles` is rejected). When an output may be conditionally absent (for example an app that only produces a resource image for GUI builds), use `t.UseOptionalTargetOutput(ref, name...)`: it returns `""` and adds no dependency/input when the named output is missing, while real errors (unknown unit/package/target, visibility, host direction, cycles) still fail. Publish declarative build facts with `t.SetMeta(key, value)` (`string`/`bool`/`int`) and read upstream facts with `ctx.TargetMeta(ref, key)`, `TargetMetaBool/String/Int` — metadata is exposed in `vmake inspect` as `targets[].meta` and is the sanctioned way for a downstream unit to learn an upstream fact (diagnostics mode, runtime profile, produced artifacts) without mirroring it as a user option.
 
 ## Prebuilt & Third-Party Wrappers
 

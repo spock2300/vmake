@@ -30,7 +30,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
     ├── NewBuildGraph — 构建依赖图 → 拓扑排序
     ├── BuildJob.Run — 单 Scheduler 按 (toolchain, platform, host, tool demand) 缓存 toolProfile
     │   └── newScheduler → scheduler.BuildAll()
-    │       └── ForEachDefault:
+    │       └── closure.ForEach (BuildGraph.ActiveClosure):
     │           ├── resolveTarget（解析 include/define/flag/dep/genrule）
     │           ├── runGenRules（二进制头文件生成等）
     │           ├── generateConfigHeader（可选配置头文件）
@@ -216,10 +216,10 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 6. **verifyLocked / writeLockfile** — 补丁验证通过后，校验（`--locked`）或写入 `.vmake/vmake.lock` v2（分别锁定 `containers` 与 `sources` 的版本与 commit）
 7. **restoreKConfigs** — 从 config.json 恢复 KConfig 配置（详见 KConfig 章节）
 8. **executeOnBuild** — 执行所有 `OnBuild` 回调，生成 `map[string]*Target`
-9. **build.BuildTargetGraph** — 构建依赖图，`BuildGraph` 展开包级依赖为 target 级传递闭包，同时强校验双层 DAG（target 级无环 + 合并 `AddRequires`/`AddDeps`/`UseRequires` 的包级无环，拦截跨包反向 target 环）与 Go 风格 `internal/` 目录可见性
-10. **build.BuildEnv / BuildJob** — `BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 的瞬时快照
+9. **build.BuildTargetGraph** — 统一 `graphBuilder` 构建依赖图，将包级通配（`pkg:*` / `UseRequires()`）展开为默认非测试目标闭包，并强校验双层 DAG（target 级无环 + 合并 `AddRequires`/`AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` 的包级无环，拦截跨包反向 target 环）、Go 风格 `internal/` 可见性、非测试→测试显式依赖及 `AddObjectInputs` 约束
+10. **build.BuildEnv / BuildJob** — `BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 与活动闭包（`TargetClosure`）的瞬时快照
 11. **BuildJob.Run()** → 按 toolchain + platform 分组 → `newScheduler(...)` → `BuildAll()`:
-    - `ForEachDefault(includeTests, fn)` 按拓扑顺序构建每个默认 Target
+    - `closure.ForEach(graph, fn)`（由 `BuildGraph.ActiveClosure` 计算，多单元经 `resolveUnitClosures` 反向传播跨单元根）按拓扑顺序构建每个活动目标（默认目标 + 被显式引用的按需目标）
     - 每个原生 Target: resolveTarget → prepareTarget → compileAll（含基于 `.d` 依赖文件的跨包头文件边界校验：拦截未声明依赖头文件、传递包含与非 `PublicIncludes` 私有头文件，命中增量缓存时同样校验）→ finalizeTarget（执行链接/prebuilt、postLink、提交成功记录）→ publishTarget；TargetVoid 在 finalizeTarget 调用 BuildFunc
     - 并行编译源文件（`compileAll` 工作池，`--jobs` 控制编译作业数）
 12. **生成 compile_commands.json**（通过 `CompileCommandsWriter`）
@@ -228,14 +228,14 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 
 VMake 将 Go 工程的模块化与有向无环图（DAG）规则落地到 C/C++ 构建全链路（`pkg/pipeline/depgraph.go`、`internal/toposort`、`internal/pkgvis`、`pkg/build/header_check.go`）：
 
-1. **双层严格 DAG（禁止环形依赖）**：`AddRequires`、`OnBuild`（`AddDeps` / `UseRequires`）统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
-2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `AddRequires`、`AddDeps` 均报错。
-3. **包路径自包含与头文件边界（`AddPublicIncludes` + 直接依赖校验）**：禁止跨包 `../` 访问其他包源码/预编译产物/私有目录；编译产生或增量复用的 `.d` 依赖文件（以及未编译冷树上的直接 `#include` 扫描）要求跨包头文件必须来自已声明依赖的 `AddPublicIncludes` 或 `InstallDir/include`，且源文件直接 `#include` 的头文件所属包必须是本 Target 的直接依赖（不蹭传递依赖）。
+1. **双层严格 DAG（禁止环形依赖）**：`AddRequires`、`OnBuild`（`AddDeps` / `AddPrivateDeps` / `AddObjectInputs` / `UseRequires`）统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
+2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `AddRequires`、`AddDeps`/`AddPrivateDeps`/`AddObjectInputs` 均报错。
+3. **包路径自包含与头文件边界（`AddPublicIncludes` + `AddPrivateDeps` + 直接依赖校验）**：禁止跨包 `../` 访问其他包源码/预编译产物/私有目录（同包 `AddFiles(UseTargetOutput(...))` 除外）；编译产生或增量复用的 `.d` 依赖文件（以及未编译冷树上的直接 `#include` 扫描）要求跨包头文件必须来自编译面可达依赖的 `AddPublicIncludes` 或 `InstallDir/include`（`AddPrivateDeps` 在二跳截断、`AddObjectInputs` 不授予头文件权限），且源文件直接 `#include` 的头文件所属包必须是本 Target 的直接编译依赖（不蹭传递依赖）。
 
 CLI 子命令（不触发编译、不改写 `.gitignore`）：
-- `vmake deps graph [--targets] [--format text|dot|mermaid] [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 输出包级或 Target 级统一依赖图；多 unit 配置按 active unit 投影，节点/边带 `@<unit>:` 前缀，JSON 额外输出 `units[]`
-- `vmake deps why <pkg|pkg:target|@<unit>:<pkg|pkg:target>> [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 追踪从根包/根 Target 到目标的最短或全部依赖链路及触发边；多 unit 时按 unit 分段输出
-- `vmake deps check [--json] [--locked] [--offline] [-s ...]` — 静态审计双层 DAG、`internal/` 可见性、悬空依赖、跨包路径越界及头文件边界违规
+- `vmake deps graph [--targets] [--format text|dot|mermaid] [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 输出包级或 Target 级统一依赖图；Target 边在 JSON 携带 `kinds`（`public`/`private`/`object-input`），在 text/dot/mermaid 中标注非公开边；多 unit 配置按 active unit 投影，节点/边带 `@<unit>:` 前缀，JSON 额外输出 `units[]`
+- `vmake deps why <pkg|pkg:target|@<unit>:<pkg|pkg:target>> [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 追踪从根包/根 Target 到目标的最短或全部依赖链路及触发边类型（区分未被引用的按需目标与跨单元激活）；多 unit 时按 unit 分段输出
+- `vmake deps check [--json] [--locked] [--offline] [-s ...]` — 静态审计双层 DAG、`internal/` 可见性、悬空依赖、非法 `AddObjectInputs`、非测试→测试依赖、跨包路径越界及头文件边界违规
 
 **BuildContext 方法**（`pkg/api/context.go`）：
 - `Exec(name, args...)` — 构建阶段执行命令；失败中止脚本，由执行边界回收并返回错误
@@ -571,7 +571,7 @@ BuildNode
 
 `BuildGraph` 提供辅助方法：
 - `GetNode(name) (*BuildNode, error)` — 按 `pkg:target` 全名查找节点
-- `ForEachDefault(includeTests bool, fn func(node *BuildNode) error) error` — 遍历所有默认目标（`includeTests` 控制 `SetTest` 目标是否包含）
+- `ActiveClosure(opts ClosureOptions) TargetClosure` — 计算活动目标闭包（默认目标 + `IncludeTests` 测试根 + `ExtraRoots` 跨单元根及其传递引用，并收集活动目标的 `CrossUnitDeps`）；构建、安装、`check-symbols` 与 `deps why` 共用此单一真源
 
 ### PkgBuildMeta (`pkg/build/graph.go`)
 

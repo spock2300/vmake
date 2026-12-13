@@ -40,17 +40,41 @@ func resolvePkgPath(sourceDir, buildDir, path string) string {
 	return resolveWorkPath(sourceDir, expandBuildDirToken(buildDir, path))
 }
 
-func parseTargetOutputToken(token string) (pkgName, targetName, outputName string, ok bool) {
+func splitTargetOutputToken(token string) (targetRef, outName string, ok bool) {
 	if !strings.HasPrefix(token, api.BindTargetOutputTokenPrefix()) || !strings.HasSuffix(token, ")") {
-		return "", "", "", false
+		return "", "", false
 	}
 	inner := token[len(api.BindTargetOutputTokenPrefix()) : len(token)-1]
-	targetRef, outName, _ := strings.Cut(inner, "#")
+	targetRef, outName, _ = strings.Cut(inner, "#")
+	return targetRef, outName, true
+}
+
+func parseTargetOutputToken(token string) (pkgName, targetName, outputName string, ok bool) {
+	targetRef, outName, valid := splitTargetOutputToken(token)
+	if !valid || strings.HasPrefix(targetRef, "@") {
+		return "", "", "", false
+	}
 	ref := ParseDependencyRef(targetRef)
 	if !ref.HasTarget || ref.Package == "" || ref.Target == "" {
 		return "", "", "", false
 	}
 	return ref.Package, ref.Target, outName, true
+}
+
+func parseTargetOutputOwner(raw string) (pkgName string, crossUnit bool, ok bool) {
+	targetRef, _, valid := splitTargetOutputToken(raw)
+	if !valid {
+		return "", false, false
+	}
+	if strings.HasPrefix(targetRef, "@") {
+		parsed, err := api.ParseCrossUnitOutputRef(targetRef)
+		if err != nil || parsed == nil {
+			return "", true, true
+		}
+		return parsed.Pkg, true, true
+	}
+	pkg, _, _, ok := parseTargetOutputToken(raw)
+	return pkg, false, ok
 }
 
 func SelectTargetOutput(target *api.Target, outputName string) (string, error) {

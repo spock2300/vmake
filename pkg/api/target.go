@@ -29,6 +29,8 @@ type Target struct {
 	publicLinks        []string
 	providedLibs       []string
 	deps               []string
+	privateDeps        []string
+	objectInputs       []string
 	unitDeps           []CrossUnitOutputEdge
 	useRequires        bool
 	noLink             bool
@@ -164,17 +166,32 @@ func (t *Target) AddProvidedLibs(libs ...any) *Target {
 	return t
 }
 
-func (t *Target) AddDeps(targets ...any) *Target {
+func (t *Target) appendDepRefs(dst *[]string, op string, rejectCrossUnit bool, crossUnitSuffix string, targets ...any) *Target {
 	for _, d := range flattenAny(targets) {
 		if d == "" {
 			continue
 		}
-		if _, err := ParseDepRef(d); err != nil {
-			fatalScript(t.pkgName, "AddDeps", "%v", err)
+		if rejectCrossUnit && strings.HasPrefix(d, "@") {
+			fatalScript(t.pkgName, op, "cross-unit reference %q is not allowed in %s%s", d, op, crossUnitSuffix)
 		}
-		t.deps = append(t.deps, d)
+		if _, err := ParseDepRef(d); err != nil {
+			fatalScript(t.pkgName, op, "%v", err)
+		}
+		*dst = append(*dst, d)
 	}
 	return t
+}
+
+func (t *Target) AddDeps(targets ...any) *Target {
+	return t.appendDepRefs(&t.deps, "AddDeps", false, "", targets...)
+}
+
+func (t *Target) AddPrivateDeps(targets ...any) *Target {
+	return t.appendDepRefs(&t.privateDeps, "AddPrivateDeps", true, "; use UseTargetOutput instead", targets...)
+}
+
+func (t *Target) AddObjectInputs(targets ...any) *Target {
+	return t.appendDepRefs(&t.objectInputs, "AddObjectInputs", true, "", targets...)
 }
 
 type CrossUnitOutputEdge struct {
@@ -237,8 +254,8 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 		if !exists {
 			t.unitDeps = append(t.unitDeps, edge)
 		}
-	} else if !t.HasDep(ref) {
-		t.AddDeps(ref)
+	} else if !t.HasDep(ref) && !t.HasPrivateDep(ref) {
+		t.AddPrivateDeps(ref)
 	}
 	t.AddInputs(pathOrToken)
 	return pathOrToken
@@ -566,10 +583,21 @@ func (t *Target) PublicDefines() []string  { return t.publicDefines }
 func (t *Target) Links() []string          { return t.links }
 func (t *Target) PublicLinks() []string    { return t.publicLinks }
 func (t *Target) ProvidedLibs() []string   { return t.providedLibs }
-func (t *Target) Deps() []string           { return t.deps }
+func (t *Target) Deps() []string         { return t.deps }
+func (t *Target) PrivateDeps() []string  { return t.privateDeps }
+func (t *Target) ObjectInputs() []string { return t.objectInputs }
 
 func (t *Target) HasDep(depRef string) bool {
 	for _, d := range t.deps {
+		if d == depRef {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *Target) HasPrivateDep(depRef string) bool {
+	for _, d := range t.privateDeps {
 		if d == depRef {
 			return true
 		}
@@ -696,6 +724,16 @@ func (t *Target) RemoveProvidedLibs(libs ...any) *Target {
 
 func (t *Target) RemoveDeps(targets ...any) *Target {
 	t.deps = removeStrings(t.deps, flattenAny(targets)...)
+	return t
+}
+
+func (t *Target) RemovePrivateDeps(targets ...any) *Target {
+	t.privateDeps = removeStrings(t.privateDeps, flattenAny(targets)...)
+	return t
+}
+
+func (t *Target) RemoveObjectInputs(targets ...any) *Target {
+	t.objectInputs = removeStrings(t.objectInputs, flattenAny(targets)...)
 	return t
 }
 

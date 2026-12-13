@@ -536,9 +536,9 @@ p.OnClean(func(ctx *api.CleanContext) {
 ```go
 // 类型设置
 func (t *Target) SetKind(kind TargetKind) *Target
-func (t *Target) SetDefault(isDefault bool) *Target
-func (t *Target) SetTest(v bool) *Target              // 标记为测试目标（不改变 isDefault；默认 target 在普通 build 及安装中跳过，--tests/vmake test 才构建）
-func (t *Target) SetLinkable(v bool) *Target          // 默认为 true；设为 false 时 TargetObject/TargetStatic 仍正常编译并暴露给 DepOutput 但不会自动链接进下游目标，聚合 TargetVoid 则阻断链接产物转发与 C++ 链接器穿透（仍保留顺序与 AddPublic* 传播）
+func (t *Target) SetDefault(isDefault bool) *Target   // 默认 true；设为 false 声明为按需目标（不作为默认根，不参与 pkg:* / UseRequires()，仅在被活动目标显式引用时进入构建闭包）
+func (t *Target) SetTest(v bool) *Target              // 标记为测试目标（不改变 isDefault；普通 build/安装与 pkg:* 跳过，--tests/vmake test 才构建；非测试目标显式依赖测试目标报错）
+func (t *Target) SetLinkable(v bool) *Target          // 默认为 true；设为 false 时 TargetObject/TargetStatic 仍正常编译并暴露给 DepOutput/AddObjectInputs 但不会自动链接进下游目标，聚合 TargetVoid 则阻断链接产物转发与 C++ 链接器穿透（仍保留顺序与 AddPublic* 传播）
 
 // 源文件与头文件
 func (t *Target) AddFiles(files ...any) *Target
@@ -553,8 +553,10 @@ func (t *Target) AddPublicDefines(defines ...any) *Target  // 沿 AddDeps 传播
 func (t *Target) AddLinks(libs ...any) *Target
 func (t *Target) AddPublicLinks(libs ...any) *Target       // 沿 AddDeps 传播给直接及传递依赖方
 func (t *Target) AddProvidedLibs(libs ...string) *Target
-func (t *Target) AddDeps(targets ...any) *Target           // 支持 string、[]string（如 ctx.If/ctx.Select）；支持同包 target、"pkg:target"、"pkg:*"，以及已声明在 AddRequires 中的裸包名（无同名本地 target 时自动按 "pkg:*" 解析）
-func (t *Target) UseRequires() *Target                     // 自动将本包当前生效的所有 AddRequires 包作为 "pkg:*" 依赖加入本 target
+func (t *Target) AddDeps(targets ...any) *Target           // 公开目标依赖：支持 string、[]string（如 ctx.If/ctx.Select）；支持同包 target、"pkg:target"、"pkg:*"，以及规范包路径（按 "pkg:*" 展开为该包默认非测试目标）。沿公开边传递编译期与链接期 Public* 属性
+func (t *Target) AddPrivateDeps(targets ...any) *Target    // 私有目标依赖：同 AddDeps 引用语法；本 target 可见一跳 Public* 与直接链接输入，但向上游消费方截断编译期 PublicIncludes/PublicDefines/PublicCFlags/PublicCxxFlags 与头文件边界权限（仍保留链接期 PublicLdFlags/PublicLinks 与 C++ 链接器检测）
+func (t *Target) AddObjectInputs(targets ...any) *Target   // 声明式对象吸收（仅 TargetObject / TargetStatic）：吸收具体 TargetObject 的 .o（允许 SetLinkable(false)/SetDefault(false)/SetPrebuilt，允许零自有源文件；跨包须直接 AddRequires、符合 internal/ 可见性且 host 属性一致）；仅传递排序、.o 合并/归档、C++ 链接器检测与 PublicLdFlags/PublicLinks，不传播编译期 Public*
+func (t *Target) UseRequires() *Target                     // 自动将本包当前生效的所有 AddRequires 包作为 "pkg:*"（仅默认非测试目标）依赖加入本 target
 
 // 编译/链接选项
 func (t *Target) AddCFlags(flags ...any) *Target
@@ -570,7 +572,8 @@ func (t *Target) AddInputs(files ...any) *Target                         // 增�
 func (t *Target) AddOutputs(files ...any) *Target                        // TargetVoid 增量输出文件（相对路径未以 BuildDir 开头时基于 BuildDir 解析）
 func (t *Target) AddNamedOutput(name, path string) *Target               // 注册具名输出并加入 Outputs（空名或同目标重名报 BuildScriptError）
 func (t *Target) AddNamedPostLinkOutput(name, path string) *Target       // 注册具名 post-link 输出并加入 PostLinkOutputs（AddPostLinkBin/Hex 自动注册 "bin"/"hex"）
-func (t *Target) UseTargetOutput(ref string, name ...string) string      // 一步绑定 AddDeps + AddInputs + TargetOutput，返回产物绝对路径或符号引用
+func (t *Target) UseTargetOutput(ref string, name ...string) string      // 一步绑定 AddPrivateDeps（跨单元为 unitDep）+ AddInputs + TargetOutput，返回产物绝对路径或符号引用
+func (t *Target) UseOptionalTargetOutput(ref string, name ...string) string // 同 UseTargetOutput，但仅当请求的具名输出在合法目标上缺失时返回 "" 且不加边/输入
 func (t *Target) AddActionInput(key string, value any) *Target           // 将结构化参数（string/bool/整型/浮点/[]string）纳入增量动作签名与 --explain 诊断（空键/重键/非法类型报 BuildScriptError）
 func (t *Target) SetPrebuilt(path string) *Target                        // 预编译目标，跳过编译（Windows 宿主或有后链接步骤时复制到输出路径，其余情况使用符号链接；TargetVoid 忽略；重复调用 fatal）
 
@@ -610,6 +613,8 @@ func (t *Target) RemoveLinks(libs ...string) *Target
 func (t *Target) RemovePublicLinks(libs ...string) *Target
 func (t *Target) RemoveProvidedLibs(libs ...string) *Target
 func (t *Target) RemoveDeps(targets ...any) *Target
+func (t *Target) RemovePrivateDeps(targets ...any) *Target
+func (t *Target) RemoveObjectInputs(targets ...any) *Target
 func (t *Target) RemoveInputs(files ...any) *Target
 func (t *Target) RemoveOutputs(files ...string) *Target
 func (t *Target) RemoveFiles(files ...any) *Target   // 从 AddFiles 扩展结果中排除文件（模式匹配）
@@ -627,10 +632,13 @@ func (t *Target) Defines() []string
 func (t *Target) PublicDefines() []string
 func (t *Target) IncludeRule(dir string) []string
 func (t *Target) HasDep(depRef string) bool
+func (t *Target) HasPrivateDep(depRef string) bool
 func (t *Target) Links() []string
 func (t *Target) PublicLinks() []string
 func (t *Target) ProvidedLibs() []string
 func (t *Target) Deps() []string
+func (t *Target) PrivateDeps() []string
+func (t *Target) ObjectInputs() []string
 func (t *Target) UsesRequires() bool
 func (t *Target) CFlags() []string
 func (t *Target) PublicCFlags() []string
@@ -659,7 +667,7 @@ func (t *Target) PostLinkDeps() []string
 func (t *Target) ExcludedFiles() []string
 func (t *Target) GenRules() []GenRule
 ```
-`...any` 方法（`AddFiles`/`AddIncludes`/`AddPublicIncludes`/`AddDefines`/`AddPublicDefines`/`AddLinks`/`AddPublicLinks`/`AddCFlags`/`AddPublicCFlags`/`AddCxxFlags`/`AddPublicCxxFlags`/`AddLdFlags`/`AddPublicLdFlags`/`AddDeps`/`AddRequires`/`AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalLdFlags`/`AddGlobalLinks`/`AddGlobalDefines`/`AddInputs`/`AddOutputs`/`RemoveFiles`/`AddBinHeader`）接受 `string`、`[]string` 或 `[]any`。注意 yaegi 限制：不能对 `...any` 参数使用 `[]string...` 展开，直接传 `[]string` 即可（方法内部会展开）。`...string` 方法（`AddProvidedLibs`、`AddExcludeLibs`、`Remove*` 标量移除方法、`AddPostLink` 的参数、`AddPostLinkDeps`/`AddPostLinkOutputs`）可以 `[]string...` 展开，但不能传 `[]any`。
+`...any` 方法（`AddFiles`/`AddIncludes`/`AddPublicIncludes`/`AddDefines`/`AddPublicDefines`/`AddLinks`/`AddPublicLinks`/`AddCFlags`/`AddPublicCFlags`/`AddCxxFlags`/`AddPublicCxxFlags`/`AddLdFlags`/`AddPublicLdFlags`/`AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`AddRequires`/`AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalLdFlags`/`AddGlobalLinks`/`AddGlobalDefines`/`AddInputs`/`AddOutputs`/`RemoveFiles`/`RemoveDeps`/`RemovePrivateDeps`/`RemoveObjectInputs`/`AddBinHeader`）接受 `string`、`[]string` 或 `[]any`。注意 yaegi 限制：不能对 `...any` 参数使用 `[]string...` 展开，直接传 `[]string` 即可（方法内部会展开）。`...string` 方法（`AddProvidedLibs`、`AddExcludeLibs`、`Remove*` 标量移除方法、`AddPostLink` 的参数、`AddPostLinkDeps`/`AddPostLinkOutputs`）可以 `[]string...` 展开，但不能传 `[]any`。
 
 `AddPostLinkOutputs` 显式声明整个目标的后链接产物，支持 `{output}` 占位符；相对路径基于包的 SourceDir，绝对路径保持不变，主产物不会重复计入。非 Void 目标的任一声明产物缺失会触发重新链接并运行全部后链接步骤；`TargetVoid` 没有链接记录，后链接步骤每次构建都会执行，声明的产物缺失会直接报错。安装阶段只自动安装声明的额外产物，且主产物不存在时不会继续安装这些产物。`AddPostLinkHex/Bin/Strip` 自动声明各自产物，`AddPostLinkSize` 和 `SetSymbolPrefix` 不产生额外产物。
 
@@ -693,15 +701,16 @@ ctx.Target("mylib").AddPublicIncludes("include", "src", "@foo*.h")
 |------|------|------|
 | 同包 target（不含 `:` 和 `/`） | `AddDeps("utils")` | 声明包自己的 `utils` target |
 | 跨包 target | `AddDeps("//lib:utils")`、`AddDeps("official/zlib:z")` | 指定包的指定 target（构建顺序 + 链接 + PublicIncludes 传播） |
-| 通配依赖 | `AddDeps("//lib:*")`、`AddDeps("official/zlib:*")` | 该包所有 target + 传递依赖 |
-| 规范包路径（以 `//` 开头或含 `/` 且不含 `:`） | `AddDeps("//lib")`、`AddDeps("official/zlib")` | 该包所有 target + 传递依赖闭包 |
+| 通配依赖 | `AddDeps("//lib:*")`、`AddDeps("official/zlib:*")` | 该包默认非测试目标（`IsDefault() && !IsTest()`）+ 传递包依赖 |
+| 规范包路径（以 `//` 开头或含 `/` 且不含 `:`） | `AddDeps("//lib")`、`AddDeps("official/zlib")` | 该包默认非测试目标 + 传递包依赖闭包 |
 
 规则：
 
-- **声明时校验**（fatal `*BuildScriptError`）：含空白字符、多个 `:`、`:` 前后任一段为空，以及畸形包路径。空字符串参数被 `AddDeps` 静默跳过，重复引用在图构建时去重。
+- **声明时校验**（fatal `*BuildScriptError`）：含空白字符、多个 `:`、`:` 前后任一段为空，以及畸形包路径。空字符串参数被 `AddDeps`/`AddPrivateDeps`/`AddObjectInputs` 静默跳过，重复引用在图构建时去重。
+- **按需目标与 `pkg:*` 边界**：`SetDefault(false)` 声明按需目标，与 `SetTest(true)` 一同排除在 `pkg:*` / `UseRequires()` 展开之外；被活动目标显式引用（`<pkg>:<target>`、同包裸名或跨单元 `@<unit>:<pkg>:<target>`）时自动进入活动构建闭包。非测试目标显式依赖 `SetTest(true)` 目标在图构建和 `deps check` 均报错。
 - **容器内 `//` 相对路径**：在 native 模块容器（如 `subtest/mother`）内部，`"//sub_b"` / `"//sub_b:utils_b"` 自动解析为同容器内的 `subtest/mother/sub_b`；在本地工作区内部，`"//"` 表示根包，`"//lib"` 表示 `<workDir>/lib`。跨包引用一律使用规范包 ID，不再有裸名或短名猜测。
-- **图构建时报错**：target 不存在 → `dependency not found`；包不在构建图中 → `package not found in build graph`；循环依赖 → 错误（包引用递归由 `api.CheckCycle` 报告，target 级环由拓扑排序报告）。
-- 依赖边同时决定：链接输入（依赖 target 的产物路径）、PublicIncludes 传播、拓扑排序顺序。`TargetStatic`/`TargetObject` 不会把依赖的库合并进产物（`TargetStatic` 仍会归档依赖的可重定位 `.o`，`TargetObject` 不合并依赖），库依赖只提供排序和包含路径传播，构建时会打印相应 NOTE。
+- **图构建时报错**：target 不存在或跨包 `AddObjectInputs` 缺少直接 `AddRequires` → `missing-dependency`；包不在构建图中 → `package not found in build graph`；循环依赖 → 错误（包引用递归由 `api.CheckCycle` 报告，target 级环由拓扑排序报告）；`AddObjectInputs` 跨 host/target 边界 → `host-dependency`；非法对象输入（非 `TargetObject`、通配/裸包引用、声明在非 `TargetObject`/`TargetStatic` 目标上）→ `invalid-object-input`。
+- **传播与对象合成**：`AddDeps` 传递编译期与链接期 `Public*`；`AddPrivateDeps` 仅对声明者一跳生效，向上游截断编译期 `Public*` 与头文件边界（菱形并集公开优先），保留链接期 `PublicLdFlags`/`PublicLinks` 与 C++ 链接器检测。`TargetStatic`/`TargetObject` 仍不合并依赖的静态库，但可通过 `AddObjectInputs` 显式吸收具体 `TargetObject` 的 `.o` 产物（`TargetObject` 使用 `cc -r -nostdlib` 合并，`TargetStatic` 归档进 `.a`，零自有源文件合法）。
 
 `api.ParseDepRef(ref string) (*api.DepRef, error)` 可单独解析引用，返回的 `api.DepRef` 含 `Raw`、`Pkg`、`Target`、`Wildcard`、`Qualified`；格式非法时返回 `error`，`AddDeps` 会把它转成 `*BuildScriptError`。
 

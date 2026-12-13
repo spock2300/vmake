@@ -43,6 +43,9 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 		}
 		installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, uStage)
 		installer.SetInstallType(opts.InstallType)
+		if u.InstallClosure.Active != nil {
+			installer.SetClosure(u.InstallClosure)
+		}
 		if err := installUnitPackages(ctx, u, installer, uStage); err != nil {
 			return fmt.Errorf("unit %q: %w", u.Name, err)
 		}

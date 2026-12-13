@@ -105,7 +105,10 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				}
 			}
 			consumer := graph.Nodes["linux:app"]
-			consumer.Deps = []string{"windows:lib"}
+			consumer.edges = nil
+			consumer.Deps = nil
+			consumer.DirectDeps = nil
+			consumer.addEdge("windows:lib", edgePublic, true)
 			s.pkgInfo("windows").BuildDir = ""
 			deps, err := s.collectDepArtifacts(consumer)
 			if err != nil {

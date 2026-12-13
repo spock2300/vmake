@@ -490,6 +490,15 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
 
 [ADR-0010](adr/0010-conditional-package-reachability.md) 记录第五轮的 DD-34 特例：包依赖直接从命令式 `OnRequire` 迁移到声明式 `AddRequires`、`AddRequiresIf`、`AddRequiresBy`，不保留双轨执行；其他生命周期不受影响。生效只由当前单元入口和过滤后的依赖决定。建议是有界、隔离且可复验的配置试改，不是单独的启用位。参见[操作与结果契约](CONFIG_EXPLAIN.md)。
 
+## DD-49: 目标封装、按需目标激活与声明式对象合成
+
+[ADR-0011](adr/0011-target-encapsulation-and-object-composition.md) 记录三项采用者显式授权的 DD-34 行为调整，并深化 `pkg/build` 图核心：
+
+1. **按需目标与 `pkg:*` 边界**：`SetDefault(false)` 从“完全禁用”升级为按需目标——不进入默认根且不参与 `pkg:*` / `UseRequires()` 展开（与 `SetTest(true)` 一同排除），但被活动目标显式引用（同单元 `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseTargetOutput` 或跨单元 `UseTargetOutput("@unit:pkg:target")`）时自动进入活动闭包。非测试目标显式依赖 `SetTest(true)` 目标在图构建和 `deps check` 均报错（`test-dependency`）。构建闭包（`IncludeTests`）与安装闭包（固定 `IncludeTests: false`）分离，确保 `vmake build --tests -i` 绝不安装仅被测试拉起的按需辅助目标。
+2. **声明式对象合成（`AddObjectInputs`）**：`TargetObject`/`TargetStatic` 可通过 `AddObjectInputs` 显式吸收具体 `TargetObject`（允许 `SetLinkable(false)`、`SetDefault(false)`、`SetPrebuilt`，允许零自有源文件；跨包须直接 `AddRequires`、受 `internal/` 可见性约束且要求 `from.Host == to.Host`），仅传递排序、`.o` 合并/归档、`needsCXXLink` 与链接期 `PublicLdFlags`/`PublicLinks`，阻断编译期 `Public*` 与头文件权限。`Linker.objectCommand` 使用 `cc -r -nostdlib` 并仅转发白名单驱动/目标/链接器/ABI 标志（`relocatableLinkFlags`）。
+3. **私有目标依赖（`AddPrivateDeps`）与 `UseTargetOutput` 私有化**：`AddPrivateDeps` 对声明者一跳可见，对上游消费方二跳截断编译期 `PublicIncludes`/`PublicDefines`/`PublicCFlags`/`PublicCxxFlags` 与 `headerAuditor` 权限（菱形并集公开优先，跨私有边 `#include` 报 `undeclared header dependency`），保留链接期 `PublicLdFlags`/`PublicLinks` 与 `needsCXXLink`；具体 `.a`/`.o` 仍保持非传递链接。`UseTargetOutput`/`UseOptionalTargetOutput` 的同单元依赖边改为 `AddPrivateDeps`；`checkTargetDeclaredPaths` 放行同包冷树 `$target_output(...)` 源码并继续拦截跨包 `AddFiles`。
+4. **深模块收口**：`pkg/build` 内 `graphBuilder` 统一严格与审计图构建（共享有向边类型掩码与校验规则），`BuildGraph.ActiveClosure` 为构建、安装、`check-symbols` 与 `deps why` 提供唯一活动闭包（跨单元传播留在 `pkg/pipeline/multi_unit.go:resolveUnitClosures`，不把多单元状态泄漏进 `pkg/build`），`compileSurface`/`linkSurface` 取代旧 `dep_walk.go`/`dep_rules.go` 为调度器与 `headerAuditor` 提供共享纯计算核心。`inspect` 增量输出 `targets[].privateDeps`/`objectInputs`，`deps graph` 输出 `targetEdges[].kinds`。
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

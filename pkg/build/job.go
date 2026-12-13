@@ -111,6 +111,7 @@ type BuildEnv struct {
 type BuildJob struct {
 	Env              *BuildEnv
 	Graph            *BuildGraph
+	Closure          *TargetClosure
 	Toolchain        *toolchain.Toolchain
 	DefaultToolLimit ToolDemand
 	Platform         api.Platform
@@ -225,9 +226,14 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	if stats == nil {
 		stats = NewBuildStats()
 	}
+	closure := j.Graph.ActiveClosure(ClosureOptions{IncludeTests: j.IncludeTests})
+	if j.Closure != nil {
+		closure = *j.Closure
+	}
 	scheduler := &Scheduler{
 		ctx:            runCtx,
 		graph:          j.Graph,
+		closure:        closure,
 		defaultProfile: baseProfile,
 		pkgProfiles:    pkgProfiles,
 		packages:       specs,

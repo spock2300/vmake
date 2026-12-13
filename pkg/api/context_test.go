@@ -92,8 +92,11 @@ func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
 	if got2 != "/abs/out///lib:foo#bin" {
 		t.Errorf("UseTargetOutput(//lib:foo, bin) = %q", got2)
 	}
-	if !reflect.DeepEqual(pack.Deps(), []string{":app", "//lib:foo"}) {
-		t.Errorf("Deps = %v, want [:app //lib:foo]", pack.Deps())
+	if len(pack.Deps()) != 0 {
+		t.Errorf("Deps = %v, want empty (UseTargetOutput records private deps)", pack.Deps())
+	}
+	if !reflect.DeepEqual(pack.PrivateDeps(), []string{":app", "//lib:foo"}) {
+		t.Errorf("PrivateDeps = %v, want [:app //lib:foo]", pack.PrivateDeps())
 	}
 	if !reflect.DeepEqual(pack.Inputs(), []string{"/abs/out/:app", "/abs/out/:app#bin", "/abs/out///lib:foo#bin"}) {
 		t.Errorf("Inputs = %v", pack.Inputs())

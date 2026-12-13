@@ -69,6 +69,9 @@ type TargetFacts struct {
 	InstallPath       string
 	InstallPaths      []string
 	Deps              []string
+	PrivateDeps       []string
+	ObjectInputs      []string
+	Active            bool
 	CFlags            []string
 	CxxFlags          []string
 	LdFlags           []string
@@ -201,7 +204,7 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 		if !ok {
 			continue
 		}
-		facts, factsErr := targetFactsOf(ctx, name, view, buildCtx)
+		facts, factsErr := targetFactsOf(ctx, name, view, buildCtx, in.declarations.activeClosure)
 		if factsErr != nil {
 			return factsErr
 		}
@@ -209,6 +212,22 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 		in.packageInstalls[name] = append([]api.InstallItem(nil), buildCtx.GetInstallItems()...)
 	}
 	return nil
+}
+
+func (in *Inspection) applyActiveClosures(activeClosure, testClosure build.TargetClosure) {
+	if in == nil {
+		return
+	}
+	if in.declarations != nil {
+		in.declarations.activeClosure = activeClosure
+		in.declarations.testClosure = testClosure
+	}
+	for pkgName, list := range in.packageTargets {
+		for i := range list {
+			list[i].Active = activeClosure.Has(pkgName + ":" + list[i].Target.Name())
+		}
+		in.packageTargets[pkgName] = list
+	}
 }
 
 func (in *Inspection) sourcePresent(ctx *RuntimeContext, name string) bool {
@@ -225,7 +244,7 @@ func (in *Inspection) sourcePresent(ctx *RuntimeContext, name string) bool {
 	return IsPackageSourcePresent(ctx, name, node)
 }
 
-func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx *api.BuildContext) ([]TargetFacts, error) {
+func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx *api.BuildContext, activeClosure build.TargetClosure) ([]TargetFacts, error) {
 	registered := buildCtx.GetTargets()
 	if len(registered) == 0 {
 		return nil, nil
@@ -252,10 +271,17 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 		if placeErr != nil {
 			return nil, fmt.Errorf("package %s: %w", name, placeErr)
 		}
+		active := target.IsDefault() && !target.IsTest()
+		if activeClosure.Active != nil {
+			active = activeClosure.Has(name + ":" + target.Name())
+		}
 		facts := TargetFacts{
 			Target:       target,
 			OutputPath:   placement.OutputPath,
 			Deps:         targetDepsOf(ctx, name, target, node),
+			PrivateDeps:  targetRefListOf(ctx, name, target.PrivateDeps()),
+			ObjectInputs: targetRefListOf(ctx, name, target.ObjectInputs()),
+			Active:       active,
 			CFlags:       declaredFlags(target.CFlags(), defaults.CFlags),
 			CxxFlags:     declaredFlags(target.CxxFlags(), defaults.CxxFlags),
 			LdFlags:      declaredFlags(target.LdFlags(), defaults.LdFlags),
@@ -289,6 +315,17 @@ func canonicalDepRef(ctx *RuntimeContext, fromPkg, raw string) string {
 		return canonicalPkgRef(ctx, fromPkg, ref.Package)
 	}
 	return raw
+}
+
+func targetRefListOf(ctx *RuntimeContext, fromPkg string, raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, len(raw))
+	for i, dep := range raw {
+		out[i] = canonicalDepRef(ctx, fromPkg, dep)
+	}
+	return out
 }
 
 func targetDepsOf(ctx *RuntimeContext, fromPkg string, target *api.Target, node *resolver.PackageNode) []string {

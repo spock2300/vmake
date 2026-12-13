@@ -86,14 +86,15 @@ feed:
 }
 
 type depResolveResult struct {
-	includes    []string
-	defines     []string
-	cflags      []string
-	cxxflags    []string
-	ldflags     []string
-	links       []string
-	voidLdFlags []string
-	artifacts   []string
+	includes     []string
+	defines      []string
+	cflags       []string
+	cxxflags     []string
+	ldflags      []string
+	links        []string
+	voidLdFlags  []string
+	artifacts    []string
+	objectInputs []string
 }
 
 func (s *Scheduler) compileSource(resolved *ResolvedTarget, src string) (string, []string, error) {

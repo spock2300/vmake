@@ -119,7 +119,10 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 	if err != nil {
 		return nil, err
 	}
+	return planBuildWithGraph(rc, cfg, src, decl, graph, nil), nil
+}
 
+func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage, graph *build.BuildGraph, closure *build.TargetClosure) *planStage {
 	vlog.Verbose("")
 	vlog.Verbose("Build order:")
 	for _, fullName := range graph.Order {
@@ -130,6 +133,7 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 	job := &build.BuildJob{
 		Env:              env,
 		Graph:            graph,
+		Closure:          closure,
 		Toolchain:        rc.cfg.Tc,
 		DefaultToolLimit: rc.cfg.defaultCompilerLimit,
 		Platform:         rc.cfg.Platform,
@@ -144,7 +148,7 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 	return &planStage{
 		graph: graph,
 		job:   job,
-	}, nil
+	}
 }
 
 func emitBuildWarnings(rc *runContext, decl *declareStage) {

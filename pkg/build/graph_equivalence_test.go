@@ -16,21 +16,30 @@ func TestStrictAndAuditAgreeOnNodes(t *testing.T) {
 	}
 	voids := target("voids", api.TargetVoid, "//c:lib")
 	voids.UseRequires()
+	subObj := target("sub_obj", api.TargetObject).SetDefault(false).SetLinkable(false)
+	mergedObj := target("merged", api.TargetObject).AddObjectInputs("sub_obj").AddPrivateDeps("//priv:iface")
+	privIface := target("iface", api.TargetVoid).SetDefault(false)
+	testT := target("unit_test", api.TargetBinary).SetTest(true)
 	targets := map[string]map[string]*api.Target{
 		"//a": {
-			"lib":   target("lib", api.TargetStatic, "voids"),
-			"app":   target("app", api.TargetBinary, ":lib", "//b:lib", "//c:*", "//hosttool:tool"),
-			"voids": voids,
+			"lib":       target("lib", api.TargetStatic, "voids").AddPrivateDeps("//b:lib"),
+			"app":       target("app", api.TargetBinary, ":lib", ":merged", "//b:lib", "//c:*", "//hosttool:tool"),
+			"voids":     voids,
+			"sub_obj":   subObj,
+			"merged":    mergedObj,
+			"unit_test": testT,
 		},
 		"//b":        {"lib": target("lib", api.TargetStatic)},
-		"//c":        {"lib": target("lib", api.TargetStatic)},
+		"//c":        {"lib": target("lib", api.TargetStatic), "opt": target("opt", api.TargetObject).SetDefault(false)},
+		"//priv":     {"iface": privIface},
 		"//hosttool": {"tool": target("tool", api.TargetBinary, "//hostlib:lib")},
 		"//hostlib":  {"lib": target("lib", api.TargetStatic)},
 	}
 	meta := map[string]PkgBuildMeta{
-		"//a":        {Container: "//", Deps: []string{"//b", "//hosttool"}},
+		"//a":        {Container: "//", Deps: []string{"//b", "//priv", "//hosttool"}},
 		"//b":        {Container: "//"},
 		"//c":        {Container: "//"},
+		"//priv":     {Container: "//"},
 		"//hosttool": {Container: "//", Deps: []string{"//hostlib"}, Host: true},
 		"//hostlib":  {Container: "//", Host: true},
 	}

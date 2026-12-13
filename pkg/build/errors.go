@@ -35,8 +35,16 @@ const (
 	IssueKindTargetCycle        = "target-cycle"
 	IssueKindInternalVisibility = "internal-visibility"
 	IssueKindHostDependency     = "host-dependency"
+	IssueKindTestDependency     = "test-dependency"
+	IssueKindInvalidObjectInput = "invalid-object-input"
 	IssueKindResolve            = "resolve"
 	IssueKindTargetDeclare      = "target-declare"
+)
+
+const (
+	EdgeKindPublic      = "public"
+	EdgeKindPrivate     = "private"
+	EdgeKindObjectInput = "object-input"
 )
 
 type ResolveError struct {

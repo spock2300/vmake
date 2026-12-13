@@ -223,9 +223,9 @@ All setters are fluent (return `*Target`).
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `SetKind` | `(kind TargetKind)` | Binary/Static/Shared/Object/Void |
-| `SetDefault` | `(isDefault bool)` | Include in default build |
-| `SetTest` | `(v bool)` | Mark as test target (does NOT touch isDefault — scheduler decides inclusion; `vmake build` skips tests, `--tests`/`vmake test` include them, but a target with `SetDefault(false)` stays excluded everywhere) |
-| `SetLinkable` | `(linkable bool)` | Default `true`; when `false` on `TargetObject`/`TargetStatic`, compiles/archives and orders via `AddDeps`, but skips auto-linking its output into dependent binaries/libraries (query path via `DepOutput`); on a grouping `TargetVoid`, blocks link-artifact forwarding and C++ linker penetration while preserving ordering and `AddPublic*` propagation |
+| `SetDefault` | `(isDefault bool)` | Default `true`; `false` declares an **on-demand target**: excluded from default roots and from `pkg:*` / `UseRequires()`, built automatically only when explicitly referenced by an active target (`pkg:target`, bare name, or cross-unit `@unit:pkg:target`) |
+| `SetTest` | `(v bool)` | Mark as test target (does NOT touch `isDefault`; skipped by normal `vmake build`, installation, and `pkg:*` / `UseRequires()`; `--tests` / `vmake test` include default test targets, while `SetTest(true).SetDefault(false)` stays excluded from top-level test runs; non-test explicit deps on test targets fail graph validation) |
+| `SetLinkable` | `(linkable bool)` | Default `true`; when `false` on `TargetObject`/`TargetStatic`, compiles/archives and orders via `AddDeps`/`AddPrivateDeps`, skips auto-linking its output into dependent binaries/libraries (still usable via `DepOutput` or `AddObjectInputs`); on a grouping `TargetVoid`, blocks link-artifact forwarding and C++ linker penetration while preserving ordering and `AddPublic*` propagation |
 | `AddFiles` | `(files ...any)` | Source files (globs, strings, []string) |
 | `RemoveFiles` | `(files ...any)` | Exclude files from AddFiles glob expansion (pattern matching) |
 | `AddIncludes` | `(dirs ...any)` | Include directories |
@@ -235,8 +235,10 @@ All setters are fluent (return `*Target`).
 | `AddLinks` | `(libs ...any)` | Libraries to link (`-l`) |
 | `AddPublicLinks` | `(libs ...any)` | Link libraries (`-l`) applied to this target and propagated to dependents along `AddDeps` |
 | `AddProvidedLibs` | `(libs ...any)` | Libraries this target provides to consumers (e.g. `"ssl"`, `"crypto"`; accepts slices via `flattenAny`). A void target without declared libs only auto-links the installed same-name static archive `lib<name>.a` |
-| `AddDeps` | `(targets ...any)` | Dependencies (`string`, `[]string` such as `ctx.If`/`ctx.Select`): same-package target (`"utils"`), cross package (`"<pkg>:<target>"`), wildcard (`"<pkg>:*"`), or package path (`"//shell"`, `"official/zlib"`). A bare name is always a same-package target, never a package. Empty entries are ignored; whitespace, multiple `:`, empty segments, and invalid package references are declaration-time build errors |
-| `UseRequires` | `()` | Wire all active required packages of this package (post-`FilterDeps`) as `<pkg>:*` dependencies on this target |
+| `AddDeps` | `(targets ...any)` | Public dependencies (`string`, `[]string` such as `ctx.If`/`ctx.Select`): same-package target (`"utils"`), cross-package (`"<pkg>:<target>"`), wildcard (`"<pkg>:*"`), or package path (`"//shell"`, `"official/zlib"`). Package/wildcard forms expand to default non-test targets (`IsDefault() && !IsTest()`) only. Propagates compile-time and link-time `Public*` attributes |
+| `AddPrivateDeps` | `(targets ...any)` | Private dependencies (same ref grammar as `AddDeps`): Hop-1 `Public*` attributes and direct link inputs apply to the declaring target, but compile-time `PublicIncludes`/`PublicDefines`/`PublicCFlags`/`PublicCxxFlags` and header-boundary permissions stop at the declaring target (link-time `PublicLdFlags`/`PublicLinks` and C++ linker detection still propagate; public wins on diamonds) |
+| `AddObjectInputs` | `(targets ...any)` | Declarative `.o` absorption on `TargetObject` and `TargetStatic` only: absorbs concrete `TargetObject` outputs (including `SetLinkable(false)`, `SetDefault(false)`, `SetPrebuilt`; 0 own source files allowed; cross-package requires direct `AddRequires`, `internal/` visibility, and `from.Host == to.Host`). Propagates ordering, `.o` merging (`cc -r -nostdlib`) / archiving (`ar`), C++ linker detection, and `PublicLdFlags`/`PublicLinks`; blocks compile-time `Public*` and headers |
+| `UseRequires` | `()` | Wire all active required packages of this package (post-`FilterDeps`) as `<pkg>:*` (default non-test targets only) public dependencies on this target |
 | `AddCFlags` | `(flags ...any)` | C compiler flags |
 | `AddPublicCFlags` | `(flags ...any)` | C compiler flags applied to this target and propagated to dependents along `AddDeps` |
 | `AddCxxFlags` | `(flags ...any)` | C++ compiler flags |
@@ -248,7 +250,7 @@ All setters are fluent (return `*Target`).
 | `AddOutputs` | `(paths ...any)` | Literal output files for opt-in incremental `TargetVoid` (no glob expansion) |
 | `AddNamedOutput` | `(name, path string)` | Register a named output and append `path` to `Outputs` (empty or duplicate name is a build error) |
 | `AddNamedPostLinkOutput` | `(name, path string)` | Register a named post-link output and append `path` to `PostLinkOutputs` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`) |
-| `UseTargetOutput` | `(ref string, name ...string) string` | One-step `AddDeps` + `AddInputs` + `TargetOutput` for same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) targets (returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
+| `UseTargetOutput` | `(ref string, name ...string) string` | One-step `AddPrivateDeps` (or cross-unit `unitDep`) + `AddInputs` + `TargetOutput` for same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) targets (returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
 | `UseOptionalTargetOutput` | `(ref string, name ...string) string` | Like `UseTargetOutput`, but returns `""` without adding a dependency or input only when the requested named output is absent on an eligible target (an unnamed request for a zero-output `TargetVoid` fails); unknown units/packages/targets, visibility, host direction, and cycle errors still fail |
 | `SetMeta` | `(key string, value any)` | Attach declarative target metadata (`string`, `bool`, or `int`; empty key or unsupported type is a build error); exposed in `vmake inspect` as `targets[].meta` and queried via `ctx.TargetMeta*` |
 | `AddActionInput` | `(key string, value any)` | Record a typed parameter (`string`, `bool`, ints, floats, `[]string`) in the incremental action signature and `--explain` diagnostics |
@@ -271,9 +273,9 @@ All setters are fluent (return `*Target`).
 | `AddPostLinkDeps` | `(files ...string)` | Extra input files for post-link steps (build-source-root-relative); any content or permission change (a bare `touch` does not count) or a missing input → relink + re-run all post-link steps. Prebuilt targets with post-link steps are copied before modification and still relink when these inputs change |
 | `AddBinHeader` | `(inputs ...any)` | Binary files → `.h` headers; output to `BuildDir()/generated/`; regenerates when the declared input path or file contents change |
 
-`AddDeps` ref grammar (`pkg/api/depref.go`): a ref without `:` and `/` is a target of the declaring package only. Cross-package refs always use a canonical package ID: `<pkg>:<target>` selects one target, and `<pkg>:*` or a package path (for example `"//shell"` or `"official/zlib"`) expands to all targets of that package plus its transitive package deps (flat closure, deduplicated). The text before `:` is the package ID; there is no literal `pkg:` marker. `t.UseRequires()` wires all active required packages of the declaring package (post-`FilterDeps`) as `<pkg>:*` deps automatically. Validation is fatal at declaration time for whitespace, multiple `:`, empty segments, and invalid package references; an exactly empty entry is silently ignored. Unknown targets (`dependency not found`), unknown packages (`package not found in build graph`) and cycles fail at build-graph time.
+`AddDeps` / `AddPrivateDeps` ref grammar (`pkg/api/depref.go`): a ref without `:` and `/` is a target of the declaring package only. Cross-package refs always use a canonical package ID: `<pkg>:<target>` selects one target, and `<pkg>:*` or a package path (for example `"//shell"` or `"official/zlib"`) expands to default non-test targets (`IsDefault() && !IsTest()`) of that package plus its transitive package deps (flat closure, deduplicated; packages with no default targets contribute an empty set without error). The text before `:` is the package ID; there is no literal `pkg:` marker. `t.UseRequires()` wires all active required packages of the declaring package (post-`FilterDeps`) as `<pkg>:*` deps automatically. `AddObjectInputs` accepts only explicit same-package or directly required `<pkg>:<target>` refs to concrete `TargetObject`s (no wildcards, bare packages, or `@unit:`). Validation is fatal at declaration time for whitespace, multiple `:`, empty segments, and invalid package references; an exactly empty entry is silently ignored. Unknown targets (`dependency not found`), unknown packages (`package not found in build graph`), non-test→test edges (`test-dependency`), invalid object inputs (`invalid-object-input`), and cycles fail at build-graph time and in `vmake deps check`.
 
-`AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` apply to the target itself and propagate transitively along `AddDeps` edges to dependents. Prefer these over `AddGlobal*` when flags/defines belong to a module or library rather than every package in the workspace (global flag changes rotate every non-host package's `BuildDir`).
+`AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` apply to the target itself and propagate transitively along public `AddDeps` edges; `AddPrivateDeps` cuts off compile-time `Public*` propagation and header permissions beyond Hop-1 while keeping link-time `PublicLdFlags`/`PublicLinks` and C++ linker detection. Prefer `AddPublic*` over `AddGlobal*` when flags/defines belong to a module or library rather than every package in the workspace (global flag changes rotate every non-host package's `BuildDir`).
 
 Source language is auto-detected from file extension (`.c` → C, `.cc/.cpp/.cxx/.C` → C++).
 
@@ -281,7 +283,7 @@ Sub-packages: a nested `build.go` in a native module container (`<repo>/<module>
 
 ### Removers
 
-`RemoveCFlags`, `RemovePublicCFlags`, `RemoveCxxFlags`, `RemovePublicCxxFlags`, `RemoveLdFlags`, `RemovePublicLdFlags`, `RemoveDefines`, `RemovePublicDefines`, `RemoveIncludes`, `RemovePublicIncludes`, `RemoveLinks`, `RemovePublicLinks`, `RemoveDeps`, `RemoveProvidedLibs`, `RemoveInputs`, `RemoveOutputs` — each takes variadic `...any` (slices accepted via `flattenAny`), returns `*Target`. These perform immediate exact-match deletion from internal slices.
+`RemoveCFlags`, `RemovePublicCFlags`, `RemoveCxxFlags`, `RemovePublicCxxFlags`, `RemoveLdFlags`, `RemovePublicLdFlags`, `RemoveDefines`, `RemovePublicDefines`, `RemoveIncludes`, `RemovePublicIncludes`, `RemoveLinks`, `RemovePublicLinks`, `RemoveDeps`, `RemovePrivateDeps`, `RemoveObjectInputs`, `RemoveProvidedLibs`, `RemoveInputs`, `RemoveOutputs` — each takes variadic `...any` (slices accepted via `flattenAny`), returns `*Target`. These perform immediate exact-match deletion from internal slices.
 
 `RemoveFiles` takes variadic `...any` (like `AddFiles`) but uses **deferred pattern matching** — patterns are matched against glob-expanded paths at build time, not removed from the rule list. This lets you exclude files like `RemoveFiles("src/test_*.c")` after a broad `AddFiles("src/*.c")`.
 
@@ -300,7 +302,7 @@ Sub-packages: a nested `build.go` in a native module container (`<repo>/<module>
 | `Includes()` / `PublicIncludes()` | `[]string` |
 | `Defines()` / `PublicDefines()` | `[]string` |
 | `Links()` / `PublicLinks()` | `[]string` |
-| `Deps()` | `[]string` |
+| `Deps()` / `PrivateDeps()` / `ObjectInputs()` | `[]string` |
 | `CFlags()` / `PublicCFlags()` | `[]string` |
 | `CxxFlags()` / `PublicCxxFlags()` | `[]string` |
 | `LdFlags()` / `PublicLdFlags()` | `[]string` |
@@ -324,7 +326,7 @@ Sub-packages: a nested `build.go` in a native module container (`<repo>/<module>
 | `PostLinkOutputs()` | `[]string` |
 | `PostLinkDeps()` | `[]string` |
 | `GenRules()` | `[]GenRule` |
-| `HasDep(depRef)` | `bool` |
+| `HasDep(depRef)` / `HasPrivateDep(depRef)` | `bool` |
 | `IncludeRule(dir)` | `[]string` |
 
 ---

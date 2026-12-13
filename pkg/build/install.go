@@ -26,6 +26,7 @@ type PkgInstallInfo struct {
 type ArtifactInstaller struct {
 	ctx           context.Context
 	graph         *BuildGraph
+	closure       TargetClosure
 	pkgDirs       map[string]*api.PkgDirs
 	pkgInfo       map[string]*PkgInstallInfo
 	defaultPrefix string
@@ -94,6 +95,10 @@ func NewArtifactInstaller(graph *BuildGraph, pkgDirs map[string]*api.PkgDirs, de
 	}
 }
 
+func (i *ArtifactInstaller) SetClosure(closure TargetClosure) {
+	i.closure = closure
+}
+
 func (i *ArtifactInstaller) SetInstallType(t string) {
 	i.installType = t
 }
@@ -118,7 +123,11 @@ func (i *ArtifactInstaller) InstallAll(ctx context.Context) error {
 		ctx = context.Background()
 	}
 	i.ctx = ctx
-	err := i.graph.ForEachDefault(true, func(node *BuildNode) error {
+	closure := i.closure
+	if closure.Active == nil {
+		closure = i.graph.ActiveClosure(ClosureOptions{IncludeTests: false})
+	}
+	err := closure.ForEach(i.graph, func(node *BuildNode) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

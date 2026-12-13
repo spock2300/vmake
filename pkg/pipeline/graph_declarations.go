@@ -10,10 +10,12 @@ import (
 )
 
 type declarationSet struct {
-	facts      GraphFacts
-	targets    map[string]map[string]*api.Target
-	audit      []GraphIssue
-	inspection *Inspection
+	facts         GraphFacts
+	targets       map[string]map[string]*api.Target
+	audit         []GraphIssue
+	inspection    *Inspection
+	activeClosure build.TargetClosure
+	testClosure   build.TargetClosure
 }
 
 func newDeclarationSet(ctx *RuntimeContext, graph *UnifiedGraph, in *Inspection, audit bool) *declarationSet {
@@ -22,6 +24,10 @@ func newDeclarationSet(ctx *RuntimeContext, graph *UnifiedGraph, in *Inspection,
 		facts:      facts,
 		targets:    maps.Clone(graph.declaredTargets),
 		inspection: in,
+	}
+	if graph.buildGraph != nil {
+		d.activeClosure = graph.buildGraph.ActiveClosure(build.ClosureOptions{IncludeTests: false})
+		d.testClosure = graph.buildGraph.ActiveClosure(build.ClosureOptions{IncludeTests: true})
 	}
 	if audit && len(facts.Issues) == 0 && len(graph.declaredTargets) > 0 && graph.buildGraph != nil {
 		rootDir := ctx.WorkDir

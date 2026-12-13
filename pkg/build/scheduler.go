@@ -29,6 +29,7 @@ type ResolvedTarget struct {
 	AllLdFlags                  []string
 	AllLinks                    []string
 	DepArtifacts                []string
+	ObjectInputs                []string
 	OutputPath                  string
 	VersionScript               string
 	LinkerScript                string
@@ -164,6 +165,7 @@ func (p *toolProfile) toolchainEnv() map[string]string {
 type Scheduler struct {
 	ctx            context.Context
 	graph          *BuildGraph
+	closure        TargetClosure
 	defaultProfile *toolProfile
 	pkgProfiles    map[string]*toolProfile
 	packages       map[string]PackageSpec
@@ -260,10 +262,19 @@ func (s *Scheduler) pkgInfoOf(pkgName string) (*PkgInfo, error) {
 	return info, nil
 }
 
+func (s *Scheduler) activeClosure() TargetClosure {
+	if s.closure.Active != nil {
+		return s.closure
+	}
+	return s.graph.ActiveClosure(ClosureOptions{IncludeTests: s.includeTests})
+}
+
 func (s *Scheduler) BuildAll() error {
 	var errs []error
 	failedTargets := make(map[string]bool)
-	err := s.graph.ForEachDefault(s.includeTests, func(node *BuildNode) error {
+	closure := s.activeClosure()
+	s.closure = closure
+	err := closure.ForEach(s.graph, func(node *BuildNode) error {
 		if err := s.ctx.Err(); err != nil {
 			return err
 		}
@@ -343,10 +354,7 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 		return nil, err
 	}
 
-	if !node.Target.IsDefault() {
-		return nil, nil
-	}
-	if node.Target.IsTest() && !s.includeTests {
+	if !s.activeClosure().Has(fullName) {
 		return nil, nil
 	}
 

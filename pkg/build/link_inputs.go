@@ -7,36 +7,23 @@ import (
 )
 
 func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
-	walk := cxxLinkWalkPolicy.walk(s.graph, s.isCrossTargetToHostEdge, nil)
-	return s.needsCXXLinkWalk(walk, node, node, sources)
-}
-
-func (s *Scheduler) needsCXXLinkWalk(walk *depWalk, node, consumer *BuildNode, sources []string) (bool, error) {
 	for _, source := range sources {
 		if sourceLanguage(source) == "cxx" {
 			return true, nil
 		}
 	}
-	consumerKind := consumer.Target.Kind()
-	for _, name := range node.Deps {
-		step, err := walk.step(name, consumer.PkgName, consumerKind)
-		if err != nil {
-			return false, err
-		}
-		if step.Skip {
+	if s.graph == nil || node == nil {
+		return false, nil
+	}
+	linkSurf, err := s.graph.linkSurface(node.FullName)
+	if err != nil {
+		return false, err
+	}
+	for _, dep := range linkSurf.CXXContributors {
+		if dep.FullName == node.FullName {
 			continue
 		}
-		dep := step.Dep
-		if step.Grouping {
-			if !dep.Target.IsLinkable() {
-				continue
-			}
-			if needsCXX, err := s.needsCXXLinkWalk(walk, dep, consumer, nil); needsCXX || err != nil {
-				return needsCXX, err
-			}
-			continue
-		}
-		if !step.Eligible {
+		if s.isCrossTargetToHostEdge(node.PkgName, dep.PkgName) {
 			continue
 		}
 		info, err := s.pkgInfoOf(dep.PkgName)
@@ -47,8 +34,10 @@ func (s *Scheduler) needsCXXLinkWalk(walk *depWalk, node, consumer *BuildNode, s
 		if err != nil {
 			return false, err
 		}
-		if needsCXX, err := s.needsCXXLinkWalk(walk, dep, dep, files); needsCXX || err != nil {
-			return needsCXX, err
+		for _, source := range files {
+			if sourceLanguage(source) == "cxx" {
+				return true, nil
+			}
 		}
 	}
 	return false, nil

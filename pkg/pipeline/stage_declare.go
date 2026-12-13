@@ -220,7 +220,7 @@ func targetListLines(allTargets map[string]map[string]*api.Target) []string {
 			defaultMark := ""
 			testMark := ""
 			if !t.IsDefault() {
-				defaultMark = " [disabled]"
+				defaultMark = " [on-demand]"
 			}
 			if t.IsTest() {
 				testMark = " [test]"

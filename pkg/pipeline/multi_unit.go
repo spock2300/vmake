@@ -69,6 +69,7 @@ type UnitBuildResult struct {
 	Targets          []build.TargetResult
 	AllTargets       map[string]map[string]*api.Target
 	Graph            *build.BuildGraph
+	InstallClosure   build.TargetClosure
 	PkgDirs          map[string]*api.PkgDirs
 	Layouts          map[string]*build.PackageLayout
 	InstalledPkgs    map[string]*api.InstalledPackage
@@ -665,6 +666,18 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		Units:            make([]UnitBuildResult, 0, len(p.Active)),
 	}
 
+	unitGraphs := make(map[string]*build.BuildGraph, len(p.Active))
+	for _, uName := range p.Active {
+		u := p.Units[uName]
+		g, err := build.NewBuildGraph(u.Decl.allTargets, u.Decl.pkgMetaMap)
+		if err != nil {
+			return combined, fmt.Errorf("unit %q: %w", u.Name, err)
+		}
+		unitGraphs[uName] = g
+	}
+	buildClosures := resolveUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests)
+	installClosures := resolveUnitClosures(p.Active, unitGraphs, false)
+
 	for _, uName := range p.Active {
 		u := p.Units[uName]
 		vlog.Info("")
@@ -672,10 +685,8 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 			u.Name, u.RC.cfg.TcName, u.RC.cfg.Axes.Optimization, u.RC.cfg.Axes.DebugInfo, u.RC.cfg.Axes.Assertions)
 
 		p.Session.ResetUnitOutcomes()
-		plan, err := planBuild(u.RC, u.Conf, u.Source, u.Decl)
-		if err != nil {
-			return combined, fmt.Errorf("unit %q: %w", u.Name, err)
-		}
+		bc := buildClosures[uName]
+		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, unitGraphs[uName], &bc)
 		u.Plan = plan
 		res, err := executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 		if res != nil {
@@ -697,6 +708,7 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 				Targets:          unitTargets,
 				AllTargets:       res.AllTargets,
 				Graph:            res.Graph,
+				InstallClosure:   installClosures[uName],
 				PkgDirs:          res.PkgDirs,
 				Layouts:          res.Layouts,
 				InstalledPkgs:    res.InstalledPkgs,
@@ -727,6 +739,29 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	}
 
 	return combined, nil
+}
+
+func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph, includeTests bool) map[string]build.TargetClosure {
+	closures := make(map[string]build.TargetClosure, len(unitOrder))
+	extraRoots := make(map[string][]string, len(unitOrder))
+	for i := len(unitOrder) - 1; i >= 0; i-- {
+		uName := unitOrder[i]
+		g := graphs[uName]
+		if g == nil {
+			continue
+		}
+		extras := dedupeStrings(extraRoots[uName])
+		sort.Strings(extras)
+		c := g.ActiveClosure(build.ClosureOptions{
+			IncludeTests: includeTests,
+			ExtraRoots:   extras,
+		})
+		closures[uName] = c
+		for _, cu := range c.CrossUnitDeps {
+			extraRoots[cu.Unit] = append(extraRoots[cu.Unit], cu.Package+":"+cu.Target)
+		}
+	}
+	return closures
 }
 
 func formatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {

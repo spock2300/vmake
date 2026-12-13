@@ -147,7 +147,7 @@ func Main(p *api.Package) {
 				SetKind(api.TargetBinary).
 				AddFiles("src/debug.cpp").
 				AddDefines("VERBOSE_MODE").
-				SetDefault(false) // [disabled]: skipped by vmake build and vmake test
+				SetDefault(false) // [on-demand]: skipped unless explicitly referenced by an active target
 		}
 	})
 }
@@ -223,7 +223,7 @@ vmake test
 - Flags are ordered private target → axes → global → public target/propagated public, so per-target private `-O*` flags lose to the `optimization` axis, and public flags can override the global flag — set the axis instead (`--set optimization=0`); see `references/options-and-flags.md`
 - The builtin `host` toolchain already injects `-Wall -Wextra` and `-fPIC` when compiling and `-Wl,--as-needed` when linking (ELF targets), so the targets don't repeat them; see `references/options-and-flags.md`
 - Global options may be declared by multiple packages, but each declaration must use the same `Type` and `SetExportDefine`; `Default`s must match, except `chip` may leave one unset (the other fills it) and unions declared values; for other non-builtin options `SetValues` must match. Non-empty `SetMacroName` values must agree; merging is deterministic — sorted package names, first definition wins. Only global options are cross-validated; see `references/options-and-flags.md`
-- `benchmark` uses `SetTest(true)`, so `vmake test` builds and runs it; `debug_info` keeps `SetDefault(false)` and is never built automatically (listed as `[disabled]`)
+- `benchmark` uses `SetTest(true)`, so `vmake test` builds and runs it; `debug_info` keeps `SetDefault(false)` (listed as `[on-demand]`) and is built only if an active target references it explicitly
 
 ## See Also
 

@@ -118,12 +118,15 @@ func (app *cliApp) newDepsGraphCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "graph",
 		Short: "Print the unified package or target dependency graph",
-		Long: `Print the unified dependency graph combining package declarations and OnBuild (AddDeps and
-UseRequires) edges without building or fetching sources.
+		Long: `Print the unified dependency graph combining package declarations and OnBuild
+(AddDeps, AddPrivateDeps, AddObjectInputs, and UseRequires) edges without
+building or fetching sources.
 
 By default, each line prints "<from> <to>" at package granularity (matching
 'go mod graph'). Pass --targets for "<pkg>:<target>" granularity, or --format
-dot|mermaid to render Graphviz DOT or Mermaid flowcharts.
+dot|mermaid to render Graphviz DOT or Mermaid flowcharts. Non-public target
+edges (private, object-input) are annotated in text/dot/mermaid and reported
+via targetEdges[].kinds in --json.
 
 On a multi-unit configuration each active build unit is projected separately:
 nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
@@ -423,27 +426,40 @@ func finishDepsCheck(w io.Writer, jsonOut bool, report *pipeline.DepsCheckReport
 	return fmt.Errorf("found %d dependency architecture issue(s)", len(issues))
 }
 
+func isPublicOnlyKinds(kinds []string) bool {
+	return len(kinds) == 0 || (len(kinds) == 1 && kinds[0] == build.EdgeKindPublic)
+}
+
 func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, format string) {
+	type graphEdge struct {
+		from  string
+		to    string
+		kinds []string
+	}
 	var nodes []string
-	var edges [][2]string
+	var edges []graphEdge
 	if targetLevel {
 		nodes = facts.Targets
-		edges = make([][2]string, 0, len(facts.TargetEdges))
+		edges = make([]graphEdge, 0, len(facts.TargetEdges))
 		for _, te := range facts.TargetEdges {
-			edges = append(edges, [2]string{te.From, te.To})
+			edges = append(edges, graphEdge{from: te.From, to: te.To, kinds: te.Kinds})
 		}
 	} else {
 		nodes = facts.Packages
-		edges = make([][2]string, 0, len(facts.PackageEdges))
+		edges = make([]graphEdge, 0, len(facts.PackageEdges))
 		for _, pe := range facts.PackageEdges {
-			edges = append(edges, [2]string{pe.From, pe.To})
+			edges = append(edges, graphEdge{from: pe.From, to: pe.To})
 		}
 	}
 
 	switch format {
 	case "text":
 		for _, e := range edges {
-			fmt.Fprintf(w, "%s %s\n", e[0], e[1])
+			if targetLevel && !isPublicOnlyKinds(e.kinds) {
+				fmt.Fprintf(w, "%s %s [%s]\n", e.from, e.to, strings.Join(e.kinds, ","))
+			} else {
+				fmt.Fprintf(w, "%s %s\n", e.from, e.to)
+			}
 		}
 	case "dot":
 		fmt.Fprintln(w, "digraph vmake_deps {")
@@ -452,7 +468,17 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 			fmt.Fprintf(w, "  %s;\n", strconv.Quote(n))
 		}
 		for _, e := range edges {
-			fmt.Fprintf(w, "  %s -> %s;\n", strconv.Quote(e[0]), strconv.Quote(e[1]))
+			if targetLevel && !isPublicOnlyKinds(e.kinds) {
+				style := "dashed"
+				if len(e.kinds) == 1 && e.kinds[0] == build.EdgeKindObjectInput {
+					style = "dotted"
+				}
+				fmt.Fprintf(w, "  %s -> %s [label=%s, style=%s];\n",
+					strconv.Quote(e.from), strconv.Quote(e.to),
+					strconv.Quote(strings.Join(e.kinds, ",")), style)
+			} else {
+				fmt.Fprintf(w, "  %s -> %s;\n", strconv.Quote(e.from), strconv.Quote(e.to))
+			}
 		}
 		fmt.Fprintln(w, "}")
 	case "mermaid":
@@ -475,9 +501,13 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 			return id
 		}
 		for _, e := range edges {
-			fromID := ensureID(e[0])
-			toID := ensureID(e[1])
-			fmt.Fprintf(w, "  %s --> %s\n", fromID, toID)
+			fromID := ensureID(e.from)
+			toID := ensureID(e.to)
+			if targetLevel && !isPublicOnlyKinds(e.kinds) {
+				fmt.Fprintf(w, "  %s -. %s .-> %s\n", fromID, strconv.Quote(strings.Join(e.kinds, ",")), toID)
+			} else {
+				fmt.Fprintf(w, "  %s --> %s\n", fromID, toID)
+			}
 		}
 	}
 }
