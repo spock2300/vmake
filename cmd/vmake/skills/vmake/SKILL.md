@@ -106,9 +106,10 @@ Local/root packages (including local `SetGit`) write `build/<keyDir>/`; remote r
 - **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). There is **no package/target filter flag** (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). `SetRoot(true)` was removed in VMake 2.0.
 - **Toolchain Resolution Order**: (1) `entries.<pkg>.options.toolchain` → (2) `--toolchain <name>` → (3) project `toolchain` option → (4) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (5) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `ctx.Env()["CC"]` is the resolved absolute path.
 - **High-Frequency Script Pitfalls**:
-  - Pass `[]string` directly to `...any` setters (`t.AddCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
+  - Pass `[]string` directly to `...any` setters/removers (`t.AddCFlags(flags)`, `t.RemoveCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
   - Use `p.AddRequiresIf(api.Enabled("tls"), "//tls")` or `p.AddRequiresBy` for conditional dependencies in `Main`.
   - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every non-host package's `BuildDir`).
+  - Strip default (e.g. `host`) or previously added target flags by exact match with `t.RemoveCFlags` / `t.RemoveCxxFlags` / `t.RemoveLdFlags` (and `t.RemovePublic*Flags` for own public flags); they cannot remove build-axis, global (`AddGlobal*`), or dependency-propagated `AddPublic*` flags (there is no `RemoveGlobal*` API).
   - Declare options only in `OnConfig`; in `OnBuild`, use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` instead of `os.WriteFile`, and put real commands in `SetBuildFunc`.
   - For in-source Makefiles, pass `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), ...)`.
   - While `pkg link` is active, edit and run `vmake build` directly — no commit, tag, version bump, or `deps update` is needed. Put version pins in `.vmake/project.json` via `vmake deps pin`, never in `configs/*.json`.
@@ -120,7 +121,7 @@ Read the matching reference before acting on that area:
 | Task / Area | Reference | Example |
 | --- | --- | --- |
 | Package containers, `vmake.json`, `AddRequires`, `vmake.lock` v2, `pkg link`, `internal/` & header boundaries, repo/ext trust | [references/containers-and-deps.md](references/containers-and-deps.md) | [examples/multi-package.md](examples/multi-package.md), [examples/third-party.md](examples/third-party.md) |
-| Options, `configs/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes & default flags | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
+| Options, `configs/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes, default flags & `Remove*Flags` | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
 | Target kinds, `AddPublic*`, incremental `TargetVoid`, `UseTargetOutput`, host packages, CMake/prebuilt, symbols, RTOS/KConfig, `OnInstall`/`OnClean`, `script.module` | [references/advanced-build.md](references/advanced-build.md) | [examples/embedded-firmware.md](examples/embedded-firmware.md), [examples/lifecycle-hooks.md](examples/lifecycle-hooks.md), [examples/subbuild.md](examples/subbuild.md), [examples/symbol-management.md](examples/symbol-management.md) |
 | Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |

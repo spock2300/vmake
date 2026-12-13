@@ -12,6 +12,7 @@ t := ctx.Target("mylib").
     AddDefines("VERSION=2", "DEBUG").           // Private defines (-D)
     AddPublicDefines("MYLIB_API_V2=1").         // Propagated to dependents along AddDeps
     AddCFlags("-Wall", "-O2").                  // Private C flags (also AddPublicCFlags)
+    RemoveCFlags("-Werror").                    // Exact-match remove from own private C flags (also RemoveCxxFlags/RemoveLdFlags/RemovePublic*Flags)
     AddCxxFlags("-std=c++17").                  // Private C++ flags (also AddPublicCxxFlags)
     AddLdFlags("-Wl,--gc-sections").            // Private linker flags (also AddPublicLdFlags)
     AddLinks("m", "pthread").                   // Private -l libs (also AddPublicLinks)

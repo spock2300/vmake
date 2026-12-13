@@ -95,12 +95,24 @@ In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`)
 - Unknown packages/options, type mismatches, and malformed references are build errors.
 - A composite condition is not a single option: read every participating option or publish a derived value from the owner. Do not infer options from `ctx.GlobalCFlags()` or generated `-D` flags.
 
-## Default Build Flags
+## Default Build Flags & Removing Flags
 
-The built-in `host` toolchain applies `api.DefaultBuildFlags("host", target_os)`:
+The built-in `host` toolchain seeds `SetDefaultFlags` with `api.DefaultBuildFlags("host", target_os)`:
 
 - **C**: `-Wall -Wextra -Werror`, `-Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations -Wold-style-definition -Wundef -Werror-implicit-function-declaration`, `-Wformat=2 -Wshadow`, `-ffunction-sections -fdata-sections`, `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2` (not Windows/macOS), `-fno-strict-aliasing -fno-common -fPIC`.
 - **C++**: same base plus `-Wnon-virtual-dtor -Woverloaded-virtual -Wundef` instead of the C-only prototype warnings.
 - **LD**: ELF `-pie -Wl,--as-needed -Wl,--gc-sections -Wl,-z,relro,-z,now`; Windows `-Wl,--gc-sections`; macOS `-Wl,-dead_strip`.
 
-VMake also adds `-MMD -MP` for header dependency tracking; do not duplicate it. Override defaults with `SetDefaultFlags` or target `AddCFlags`/`AddLdFlags`.
+VMake also adds `-MMD -MP` for header dependency tracking; do not duplicate it. Each new `ctx.Target(name)` copies the current `SetDefaultFlags` into its own private `CFlags`/`CxxFlags`/`LdFlags` slices.
+
+- **Package-wide replacement**: call `ctx.SetDefaultFlags(cflags, cxxflags, ldflags)` before creating targets to replace the defaults copied into targets created afterwards.
+- **Per-target removal (`Remove*Flags`)**: strip specific default or previously added flags from one target without wiping all defaults using `t.RemoveCFlags(...)`, `t.RemoveCxxFlags(...)`, `t.RemoveLdFlags(...)` (private slices) or `t.RemovePublicCFlags(...)`, `t.RemovePublicCxxFlags(...)`, `t.RemovePublicLdFlags(...)` (that target's own public slices). Each takes variadic `...any` (strings or `[]string`, e.g. `ctx.If(...)`), performs immediate **exact-match** deletion, and returns `*Target` (or append a later flag with `AddCFlags`/`AddCxxFlags`/`AddLdFlags`, e.g. `-Wno-shadow`):
+
+```go
+t := ctx.Target("legacy").SetKind(api.TargetBinary).
+    AddFiles("vendor/*.c")
+t.RemoveCFlags("-Werror", "-Wmissing-prototypes").
+    RemoveLdFlags("-pie")
+```
+
+- **Scope limits**: `Remove*Flags` only mutates that target's own private or public flag slice. It cannot remove build-axis flags (`optimization`/`debug_info`/`assertions`), `SetDefaultVisibilityHidden` flags, global flags (`AddGlobal*` or toolchain globals), or `AddPublic*Flags` propagated from dependencies — those are appended by the scheduler during build resolution. `ConfigContext` has no `RemoveGlobal*` API; gate global flags inside `SetOnApply` or move target-specific flags to `AddPublic*` / target flags instead.

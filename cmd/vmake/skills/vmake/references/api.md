@@ -283,9 +283,14 @@ Sub-packages: a nested `build.go` in a native module container (`<repo>/<module>
 
 ### Removers
 
-`RemoveCFlags`, `RemovePublicCFlags`, `RemoveCxxFlags`, `RemovePublicCxxFlags`, `RemoveLdFlags`, `RemovePublicLdFlags`, `RemoveDefines`, `RemovePublicDefines`, `RemoveIncludes`, `RemovePublicIncludes`, `RemoveLinks`, `RemovePublicLinks`, `RemoveDeps`, `RemovePrivateDeps`, `RemoveObjectInputs`, `RemoveProvidedLibs`, `RemoveInputs`, `RemoveOutputs` — each takes variadic `...any` (slices accepted via `flattenAny`), returns `*Target`. These perform immediate exact-match deletion from internal slices.
+All removers take variadic `...any` (strings or `[]string` via `flattenAny`, e.g. `ctx.If(...)`) and return `*Target` for chaining.
 
-`RemoveFiles` takes variadic `...any` (like `AddFiles`) but uses **deferred pattern matching** — patterns are matched against glob-expanded paths at build time, not removed from the rule list. This lets you exclude files like `RemoveFiles("src/test_*.c")` after a broad `AddFiles("src/*.c")`.
+| Method | Scope & Behavior |
+|--------|------------------|
+| `RemoveCFlags`, `RemoveCxxFlags`, `RemoveLdFlags` | Immediate exact-match deletion from this target's own private flag slice (seeded from `SetDefaultFlags` / `host` defaults at `ctx.Target` creation, plus prior `Add*Flags`). Does **not** remove build-axis flags, `SetDefaultVisibilityHidden`, global (`AddGlobal*`/toolchain) flags, or dependency-propagated `AddPublic*Flags` |
+| `RemovePublicCFlags`, `RemovePublicCxxFlags`, `RemovePublicLdFlags` | Immediate exact-match deletion from this target's own `Public*Flags` slice (cannot remove a dependency's propagated `Public*Flags`) |
+| `RemoveDefines`, `RemovePublicDefines`, `RemoveIncludes`, `RemovePublicIncludes`, `RemoveLinks`, `RemovePublicLinks`, `RemoveDeps`, `RemovePrivateDeps`, `RemoveObjectInputs`, `RemoveProvidedLibs`, `RemoveInputs`, `RemoveOutputs` | Immediate exact-match deletion from this target's corresponding own slice (`RemovePublicIncludes` also clears matching `@` install rules for those dirs) |
+| `RemoveFiles` | **Deferred pattern matching** against glob-expanded `AddFiles` paths at build time (e.g. `RemoveFiles("src/test_*.c")` after `AddFiles("src/*.c")`) |
 
 ### Key Getters
 
@@ -358,13 +363,15 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `AddGlobalLinks(links ...any)` | Add global link libraries (same) |
 | `SetDefaultVisibilityHidden() *ConfigContext` | Add `-fvisibility=hidden` to this package (C+C++) and `-fvisibility-inlines-hidden` (C++ only); idempotent in OnConfig/OnApply, BuildScriptError without a package |
 
+`ConfigContext` has no `RemoveGlobal*` methods; global flags are additive only (gate them inside `SetOnApply`, or use target `Add*Flags`/`Remove*Flags`).
+
 ### BuildContext
 
 | Method | Description |
 |--------|-------------|
 | `Target(name) *Target` | Get or create target |
 | `GetTargets() map[string]*Target` | All targets |
-| `SetDefaultFlags(cflags, cxxflags, ldflags []string)` | Set default compile/link flags for targets created afterwards |
+| `SetDefaultFlags(cflags, cxxflags, ldflags []string)` | Set default private compile/link flags copied into targets created afterwards (strip individual flags per target with `RemoveCFlags`/`RemoveCxxFlags`/`RemoveLdFlags`) |
 | `PackageName() string` | Package name |
 | `AddInstalls(src, dest)` | Install entry |
 | `SetInstallFilter(filter)` | Install file filter |
