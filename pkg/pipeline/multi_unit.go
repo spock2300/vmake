@@ -262,65 +262,6 @@ func probeFor(unit, pkg string, caller *api.Target, ref, name string) outputProb
 	return probe
 }
 
-type resolvedCrossUnitTarget struct {
-	parsed     *api.DepRef
-	targetUnit *BuildUnitState
-	target     *api.Target
-}
-
-type crossUnitTargetLookup struct {
-	callerCtx     *RuntimeContext
-	callerUnit    string
-	callerPkg     string
-	callerTarget  *api.Target
-	rawRef        string
-	requireTarget bool
-	loadTargets   func(unitName string) (map[string]map[string]*api.Target, error)
-}
-
-func (p *MultiUnitPlan) resolveCrossUnitTarget(req crossUnitTargetLookup) (resolvedCrossUnitTarget, error) {
-	parsed, err := api.ParseCrossUnitOutputRef(req.rawRef)
-	if err != nil {
-		return resolvedCrossUnitTarget{}, err
-	}
-	if parsed.Unit == req.callerUnit {
-		return resolvedCrossUnitTarget{}, fmt.Errorf("unit %q cannot reference itself via %q; use an intra-unit reference instead", req.callerUnit, req.rawRef)
-	}
-	targetUnit := p.Units[parsed.Unit]
-	if targetUnit == nil {
-		return resolvedCrossUnitTarget{}, fmt.Errorf("unknown build unit %q referenced by %s (%q)", parsed.Unit, req.callerPkg, req.rawRef)
-	}
-	upTargets, err := req.loadTargets(parsed.Unit)
-	if err != nil {
-		return resolvedCrossUnitTarget{}, err
-	}
-	if !targetUnit.Conf.needed[parsed.Pkg] {
-		return resolvedCrossUnitTarget{}, fmt.Errorf("package %q is not active in build unit %q (referenced by unit %q %s via %q)", parsed.Pkg, parsed.Unit, req.callerUnit, req.callerPkg, req.rawRef)
-	}
-	if err := checkPackageVisibility(targetUnit.Ctx, req.callerPkg, parsed.Pkg); err != nil {
-		return resolvedCrossUnitTarget{}, err
-	}
-	if isHostPackage(req.callerCtx, req.callerPkg) && !isHostPackage(targetUnit.Ctx, parsed.Pkg) {
-		return resolvedCrossUnitTarget{}, fmt.Errorf("host package %q in unit %q cannot depend on non-host target %q in unit %q", req.callerPkg, req.callerUnit, parsed.Pkg+":"+parsed.Target, parsed.Unit)
-	}
-	var upTarget *api.Target
-	if upTargets != nil {
-		if upPkgTargets := upTargets[parsed.Pkg]; upPkgTargets != nil {
-			upTarget = upPkgTargets[parsed.Target]
-			if upTarget == nil {
-				return resolvedCrossUnitTarget{}, fmt.Errorf("target %q not found in package %q of build unit %q", parsed.Target, parsed.Pkg, parsed.Unit)
-			}
-			if upTarget.IsTest() && (req.callerTarget == nil || !req.callerTarget.IsTest()) {
-				return resolvedCrossUnitTarget{}, fmt.Errorf("non-test target in unit %q (%s) cannot reference test target %q in unit %q", req.callerUnit, req.callerPkg, parsed.Pkg+":"+parsed.Target, parsed.Unit)
-			}
-		}
-	}
-	if req.requireTarget && upTarget == nil {
-		return resolvedCrossUnitTarget{}, fmt.Errorf("target %q not found in package %q of build unit %q", parsed.Target, parsed.Pkg, parsed.Unit)
-	}
-	return resolvedCrossUnitTarget{parsed: parsed, targetUnit: targetUnit, target: upTarget}, nil
-}
-
 func (p *MultiUnitPlan) prepareSharedSources() error {
 	if err := p.checkSharedSourceConsistency(); err != nil {
 		return err
@@ -511,6 +452,7 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			stack = stack[:len(stack)-1]
 		}()
 
+		loadTargets := p.loadLiveUnitTargets(declareUnit)
 		decl := &declareStage{
 			rc:           u.RC,
 			conf:         u.Conf,
@@ -518,19 +460,43 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			bindings:     make(map[string]*packageBinding),
 			declarations: make(map[string]uint8),
 			unitName:     unitName,
-			crossUnitResolver: func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error) {
-				load := p.loadLiveUnitTargets(declareUnit)
-				return p.resolveCrossUnitOutput(unitName, callerPkg, callerTarget, ref, outName, func(upstream string) (map[string]map[string]*api.Target, error) {
-					if !activeSet[upstream] {
-						if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, ref, outName)]; missing != nil {
+			cross: &targetCrossEnv{
+				multiUnit: p.MultiUnit,
+				unitExists: func(name string) bool {
+					return p.Units[name] != nil
+				},
+				unitActive: func(name, pkg string) bool {
+					unit := p.Units[name]
+					return unit != nil && unit.Conf.needed[pkg]
+				},
+				unitCtx: func(name string) *RuntimeContext {
+					if unit := p.Units[name]; unit != nil {
+						return unit.Ctx
+					}
+					return nil
+				},
+				loadTargets: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, upstream string) (map[string]map[string]*api.Target, error) {
+					if output && !activeSet[upstream] {
+						if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, rawRef, outName)]; missing != nil {
 							return nil, missing
 						}
 					}
-					return load(upstream)
-				})
-			},
-			crossUnitMetaResolver: func(callerPkg, ref, key string) (any, bool, error) {
-				return p.resolveCrossUnitMeta(unitName, callerPkg, ref, key, declareUnit)
+					return loadTargets(upstream)
+				},
+				dirs: func(unitName, pkg string) (*api.PkgDirs, string) {
+					unit := p.Units[unitName]
+					if unit == nil || unit.Source == nil {
+						return nil, ""
+					}
+					pd := unit.Source.pkgDirs[pkg]
+					targetOS := targetOSForPackage(unit.RC.cfg.Platform, unit.Decl.buildCtxs[pkg], unit.Source.layouts[pkg])
+					return pd, targetOS
+				},
+				onDepUnit: func(callerPkg, targetUnit string) {
+					if !slices.Contains(p.UnitDeps[unitName], targetUnit) {
+						p.UnitDeps[unitName] = append(p.UnitDeps[unitName], targetUnit)
+					}
+				},
 			},
 		}
 		u.Decl = decl
@@ -580,67 +546,6 @@ func (p *MultiUnitPlan) loadLiveUnitTargets(ensureDeclared func(string) error) f
 		}
 		return p.Units[unitName].Decl.allTargets, nil
 	}
-}
-
-func (p *MultiUnitPlan) resolveCrossUnitOutput(
-	callerUnit, callerPkg string,
-	callerTarget *api.Target,
-	rawRef, outName string,
-	loadTargets func(string) (map[string]map[string]*api.Target, error),
-) (string, error) {
-	if !p.MultiUnit {
-		return "", fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
-	}
-	res, err := p.resolveCrossUnitTarget(crossUnitTargetLookup{
-		callerCtx:     p.Units[callerUnit].Ctx,
-		callerUnit:    callerUnit,
-		callerPkg:     callerPkg,
-		callerTarget:  callerTarget,
-		rawRef:        rawRef,
-		requireTarget: true,
-		loadTargets:   loadTargets,
-	})
-	if err != nil {
-		return "", err
-	}
-	pd := res.targetUnit.Source.pkgDirs[res.parsed.Pkg]
-	if pd == nil {
-		return "", fmt.Errorf("build directories not available for package %q in unit %q", res.parsed.Pkg, res.parsed.Unit)
-	}
-	targetOS := targetOSForPackage(res.targetUnit.RC.cfg.Platform, res.targetUnit.Decl.buildCtxs[res.parsed.Pkg], res.targetUnit.Source.layouts[res.parsed.Pkg])
-	outPath, err := build.ResolveTargetOutputPath(res.target, outName, pd.SourceDir, pd.BuildDir, targetOS)
-	if err != nil {
-		return "", err
-	}
-	if !slices.Contains(p.UnitDeps[callerUnit], res.parsed.Unit) {
-		p.UnitDeps[callerUnit] = append(p.UnitDeps[callerUnit], res.parsed.Unit)
-	}
-	return outPath, nil
-}
-
-func (p *MultiUnitPlan) resolveCrossUnitMeta(
-	callerUnit, callerPkg, rawRef, key string,
-	ensureDeclared func(string) error,
-) (any, bool, error) {
-	if !p.MultiUnit {
-		return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
-	}
-	res, err := p.resolveCrossUnitTarget(crossUnitTargetLookup{
-		callerCtx:     p.Units[callerUnit].Ctx,
-		callerUnit:    callerUnit,
-		callerPkg:     callerPkg,
-		rawRef:        rawRef,
-		requireTarget: true,
-		loadTargets:   p.loadLiveUnitTargets(ensureDeclared),
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	if !slices.Contains(p.UnitDeps[callerUnit], res.parsed.Unit) {
-		p.UnitDeps[callerUnit] = append(p.UnitDeps[callerUnit], res.parsed.Unit)
-	}
-	val, ok := res.target.Meta()[key]
-	return val, ok, nil
 }
 
 func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
@@ -787,13 +692,6 @@ func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph
 		}
 	}
 	return closures
-}
-
-func formatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {
-	if outputName != "" {
-		return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
-	}
-	return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
 }
 
 func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {

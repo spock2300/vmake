@@ -448,12 +448,11 @@ func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *too
 }
 
 type targetDeclarationSpec struct {
-	dirs            *api.PkgDirs
-	tc              *toolchain.Toolchain
-	globalValues    map[string]any
-	knownTargets    map[string]map[string]*api.Target
-	crossUnitOutput func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
-	crossUnitMeta   func(callerPkg, ref, key string) (any, bool, error)
+	dirs         *api.PkgDirs
+	tc           *toolchain.Toolchain
+	globalValues map[string]any
+	knownTargets map[string]map[string]*api.Target
+	cross        *targetCrossEnv
 }
 
 func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclarationSpec) (_ *api.BuildContext, err error) {
@@ -479,19 +478,41 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 				return ""
 			},
 			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
-				if strings.HasPrefix(ref, "@") && spec.crossUnitOutput != nil {
-					return spec.crossUnitOutput(name, caller, ref, outName)
+				res, err := resolveTargetReference(targetRefInput{
+					Mode:         targetRefDeclaration,
+					Op:           targetRefOpOutput,
+					Ctx:          ctx,
+					CallerUnit:   ctx.kconfigUnit(),
+					CallerPkg:    name,
+					CallerCtx:    buildCtx,
+					CallerTarget: caller,
+					RawRef:       ref,
+					OutputName:   outName,
+					KnownTargets: spec.knownTargets,
+					Cross:        spec.cross,
+				})
+				if err != nil {
+					return "", err
 				}
-				return resolveDeclaredTargetOutput(ctx, name, buildCtx, caller, spec.knownTargets, ref, outName)
+				return res.Token, nil
 			},
 			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
-				if strings.HasPrefix(ref, "@") {
-					if spec.crossUnitMeta != nil {
-						return spec.crossUnitMeta(name, ref, key)
-					}
-					return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
+				res, err := resolveTargetReference(targetRefInput{
+					Mode:         targetRefDeclaration,
+					Op:           targetRefOpMeta,
+					Ctx:          ctx,
+					CallerUnit:   ctx.kconfigUnit(),
+					CallerPkg:    name,
+					CallerCtx:    buildCtx,
+					RawRef:       ref,
+					MetaKey:      key,
+					KnownTargets: spec.knownTargets,
+					Cross:        spec.cross,
+				})
+				if err != nil {
+					return nil, false, err
 				}
-				return resolveDeclaredTargetMeta(ctx, name, buildCtx, spec.knownTargets, ref, key)
+				return res.MetaValue, res.MetaFound, nil
 			},
 		},
 	})

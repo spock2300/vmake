@@ -1,276 +1,88 @@
 package pipeline
 
 import (
-	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 )
 
-func formatTargetOutputToken(canonicalPkg, targetName, outputName string) string {
-	if outputName != "" {
-		return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + "#" + outputName + ")"
+func (s *declareStage) targetResolverInput(mode targetRefMode, op targetRefOp, currentPkg string, currentCtx *api.BuildContext, callerTarget *api.Target, rawRef string) targetRefInput {
+	return targetRefInput{
+		Mode:         mode,
+		Op:           op,
+		Ctx:          s.rc.ctx,
+		CallerUnit:   s.unitName,
+		CallerPkg:    currentPkg,
+		CallerCtx:    currentCtx,
+		CallerTarget: callerTarget,
+		RawRef:       rawRef,
+		KnownTargets: s.resolveDepTargets(),
+		PkgDirs:      func(pkg string) *api.PkgDirs { return s.source.pkgDirs[pkg] },
+		TargetOS: func(pkg string) string {
+			return targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkg], s.source.layouts[pkg])
+		},
+		Cross: s.cross,
 	}
-	return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + ")"
 }
 
-func parseTargetOutputRef(ctx *RuntimeContext, currentPkg, rawRef string) (pkgName string, targetName string, samePkg bool, err error) {
-	parsed, err := api.ParseDepRef(rawRef)
+func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, callerTarget *api.Target, rawRef, outputName string) (string, error) {
+	in := s.targetResolverInput(targetRefStrict, targetRefOpOutput, currentPkg, currentCtx, callerTarget, rawRef)
+	in.OutputName = outputName
+	res, err := resolveTargetReference(in)
 	if err != nil {
-		return "", "", false, err
+		return "", err
 	}
-	if parsed.Wildcard {
-		return "", "", false, fmt.Errorf("wildcard target reference %q is not supported", rawRef)
-	}
-	if parsed.Qualified {
-		if parsed.Pkg == "" {
-			return currentPkg, parsed.Target, true, nil
-		}
-		resolvedPkg := canonicalPkgRef(ctx, currentPkg, parsed.Pkg)
-		return resolvedPkg, parsed.Target, resolvedPkg == currentPkg, nil
-	}
-	if api.IsLocalPackageID(parsed.Pkg) || strings.Contains(parsed.Pkg, "/") {
-		return "", "", false, fmt.Errorf("target reference %q must include ':target'", rawRef)
-	}
-	return currentPkg, parsed.Pkg, true, nil
+	return res.OutputPath, nil
 }
 
-func (s *declareStage) resolveDepTargetFor(currentPkg string, currentCtx *api.BuildContext, depRef, op string) (pkgName string, target *api.Target, pd *api.PkgDirs) {
-	ref := build.ParseDependencyRef(depRef)
-	var targetName string
-	var samePkg bool
-	if ref.HasTarget {
-		if ref.Package == "" {
-			pkgName = currentPkg
-			targetName = ref.Target
-			samePkg = true
-		} else {
-			pkgName = canonicalPkgRef(s.rc.ctx, currentPkg, ref.Package)
-			targetName = ref.Target
-			samePkg = pkgName == currentPkg
-		}
-	} else if ref.IsPackagePath() {
-		pkgName = canonicalPkgRef(s.rc.ctx, currentPkg, ref.Package)
-		samePkg = pkgName == currentPkg
-	} else {
-		pkgName = currentPkg
-		targetName = ref.Package
-		samePkg = true
+func (s *declareStage) resolveTargetMeta(currentPkg string, currentCtx *api.BuildContext, rawRef, key string) (any, bool, error) {
+	in := s.targetResolverInput(targetRefStrict, targetRefOpMeta, currentPkg, currentCtx, nil, rawRef)
+	in.MetaKey = key
+	res, err := resolveTargetReference(in)
+	if err != nil {
+		return nil, false, err
 	}
-	if pkgName == "" {
-		return "", nil, nil
-	}
-	pd = s.source.pkgDirs[pkgName]
-	if pd == nil {
-		return "", nil, nil
-	}
-	if currentPkg != "" && !samePkg {
-		if err := checkPackageVisibility(s.rc.ctx, currentPkg, pkgName); err != nil {
-			panic(&api.BuildScriptError{Package: currentPkg, Op: op, Err: err})
-		}
-	}
-	var pkgTargets map[string]*api.Target
-	if samePkg && currentCtx != nil {
-		pkgTargets = currentCtx.GetTargets()
-	} else {
-		pkgTargets = s.resolveDepTargets()[pkgName]
-	}
-	if targetName == "" && len(pkgTargets) == 1 {
-		for name := range pkgTargets {
-			targetName = name
-		}
-	}
-	if targetName == "" {
-		return "", nil, nil
-	}
-	return pkgName, pkgTargets[targetName], pd
+	return res.MetaValue, res.MetaFound, nil
 }
 
 func (s *declareStage) computeDepBuildDirFor(currentPkg string, currentCtx *api.BuildContext, depRef string) string {
-	_, target, pd := s.resolveDepTargetFor(currentPkg, currentCtx, depRef, "DepBuildDir")
-	if target == nil || pd == nil {
+	res, err := resolveTargetReference(s.targetResolverInput(targetRefStrict, targetRefOpTarget, currentPkg, currentCtx, nil, depRef))
+	if err != nil {
+		panic(&api.BuildScriptError{Package: currentPkg, Op: "DepBuildDir", Err: err})
+	}
+	if !res.Found || res.Target == nil {
 		return ""
 	}
-	return pd.BuildDir
+	if pd := s.source.pkgDirs[res.Package]; pd != nil {
+		return pd.BuildDir
+	}
+	return ""
 }
 
 func (s *declareStage) computeDepOutputFor(currentPkg string, currentCtx *api.BuildContext, depRef string) string {
-	pkgName, target, pd := s.resolveDepTargetFor(currentPkg, currentCtx, depRef, "DepOutput")
-	if target == nil || pd == nil {
+	res, err := resolveTargetReference(s.targetResolverInput(targetRefStrict, targetRefOpTarget, currentPkg, currentCtx, nil, depRef))
+	if err != nil {
+		panic(&api.BuildScriptError{Package: currentPkg, Op: "DepOutput", Err: err})
+	}
+	if !res.Found || res.Target == nil {
 		return ""
 	}
-	targetOS := targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkgName], s.source.layouts[pkgName])
-	if target.Kind() == api.TargetVoid {
-		out, err := build.ResolveTargetOutputPath(target, "", pd.SourceDir, pd.BuildDir, targetOS)
+	pd := s.source.pkgDirs[res.Package]
+	if pd == nil {
+		return ""
+	}
+	targetOS := targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[res.Package], s.source.layouts[res.Package])
+	if res.Target.Kind() == api.TargetVoid {
+		out, err := build.ResolveTargetOutputPath(res.Target, "", pd.SourceDir, pd.BuildDir, targetOS)
 		if err != nil {
 			return ""
 		}
 		return out
 	}
 	if pd.BuildDir != "" {
-		filename := api.TargetFilename(target.Kind(), target.Name(), targetOS)
+		filename := api.TargetFilename(res.Target.Kind(), res.Target.Name(), targetOS)
 		return filepath.Join(pd.BuildDir, filename)
 	}
 	return ""
-}
-
-func resolveIntraUnitTarget(
-	ctx *RuntimeContext,
-	currentPkg string,
-	currentCtx *api.BuildContext,
-	depTargets map[string]map[string]*api.Target,
-	rawRef string,
-	allowMissingDepPkg bool,
-) (pkgName, targetName string, target *api.Target, err error) {
-	pkgName, targetName, samePkg, err := parseTargetOutputRef(ctx, currentPkg, rawRef)
-	if err != nil {
-		return "", "", nil, err
-	}
-	if !samePkg {
-		if !hasDirectNodeDep(ctx, currentPkg, pkgName) {
-			return "", "", nil, fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q))", pkgName, currentPkg, pkgName)
-		}
-		if err := checkPackageVisibility(ctx, currentPkg, pkgName); err != nil {
-			return "", "", nil, err
-		}
-	}
-	if samePkg {
-		if currentCtx != nil {
-			target = currentCtx.GetTargets()[targetName]
-		}
-		if target == nil {
-			return "", "", nil, fmt.Errorf("target %q not declared yet in package %q (declare it before referencing)", targetName, currentPkg)
-		}
-		return pkgName, targetName, target, nil
-	}
-	if allowMissingDepPkg {
-		node := ctx.DepGraph.Packages[pkgName]
-		if node == nil || node.Pkg == nil || !IsPackageSourcePresent(ctx, pkgName, node) {
-			return pkgName, targetName, nil, nil
-		}
-		if depTargets == nil {
-			return pkgName, targetName, nil, nil
-		}
-		pkgTargets, ok := depTargets[pkgName]
-		if !ok {
-			return pkgName, targetName, nil, nil
-		}
-		target = pkgTargets[targetName]
-		if target == nil {
-			return "", "", nil, fmt.Errorf("target %q not found in package %q", targetName, pkgName)
-		}
-		return pkgName, targetName, target, nil
-	}
-	if depTargets != nil {
-		if pkgTargets := depTargets[pkgName]; pkgTargets != nil {
-			target = pkgTargets[targetName]
-		}
-	}
-	if target == nil {
-		return "", "", nil, fmt.Errorf("target %q not found in package %q", targetName, pkgName)
-	}
-	return pkgName, targetName, target, nil
-}
-
-func validateMetaAccess(ctx *RuntimeContext, currentPkg, targetPkg string, target *api.Target) error {
-	if currentPkg != targetPkg && isHostPackage(ctx, currentPkg) && !isHostPackage(ctx, targetPkg) {
-		return fmt.Errorf("host package %q cannot read metadata of non-host target %q", currentPkg, targetPkg+":"+target.Name())
-	}
-	if target != nil && target.IsTest() {
-		return fmt.Errorf("non-test context in %s cannot read metadata of test target %q", currentPkg, targetPkg+":"+target.Name())
-	}
-	return nil
-}
-
-func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, callerTarget *api.Target, rawRef, outputName string) (string, error) {
-	if strings.HasPrefix(rawRef, "@") {
-		if s.crossUnitResolver == nil {
-			return "", fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
-		}
-		return s.crossUnitResolver(currentPkg, callerTarget, rawRef, outputName)
-	}
-	pkgName, _, target, err := resolveIntraUnitTarget(s.rc.ctx, currentPkg, currentCtx, s.resolveDepTargets(), rawRef, false)
-	if err != nil {
-		return "", err
-	}
-	pd := s.source.pkgDirs[pkgName]
-	if pd == nil {
-		return "", fmt.Errorf("build directories not available for package %q", pkgName)
-	}
-	targetOS := targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkgName], s.source.layouts[pkgName])
-	if pkgName == currentPkg && callerTarget != nil {
-		return bindLocalOutput(currentCtx, callerTarget, target, outputName, pd.SourceDir, pd.BuildDir, targetOS)
-	}
-	return build.ResolveTargetOutputPath(target, outputName, pd.SourceDir, pd.BuildDir, targetOS)
-}
-
-func bindLocalOutput(ctx *api.BuildContext, caller, target *api.Target, name, sourceDir, buildDir, targetOS string) (string, error) {
-	resolve := func(t *api.Target) (string, error) {
-		return build.ResolveTargetOutputPath(t, name, sourceDir, buildDir, targetOS)
-	}
-	path, err := resolve(target)
-	if err == nil {
-		api.BindRecordTargetOutput(ctx, caller, target, name, path, resolve)
-	}
-	return path, err
-}
-
-func resolveDeclaredTargetOutput(ctx *RuntimeContext, currentPkg string, currentCtx *api.BuildContext, caller *api.Target, knownTargets map[string]map[string]*api.Target, rawRef, outputName string) (string, error) {
-	if strings.HasPrefix(rawRef, "@") {
-		parsed, err := api.ParseCrossUnitOutputRef(rawRef)
-		if err != nil {
-			return "", err
-		}
-		return formatCrossUnitTargetOutputToken(parsed.Unit, parsed.Pkg, parsed.Target, outputName), nil
-	}
-	pkgName, targetName, target, err := resolveIntraUnitTarget(ctx, currentPkg, currentCtx, knownTargets, rawRef, true)
-	if err != nil {
-		return "", err
-	}
-	if target != nil {
-		if pkgName == currentPkg && caller != nil {
-			_, err = bindLocalOutput(currentCtx, caller, target, outputName, currentCtx.SourceDir(), currentCtx.BuildPath(), currentCtx.TargetOS())
-		} else {
-			_, err = build.SelectTargetOutput(target, outputName)
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	return formatTargetOutputToken(pkgName, targetName, outputName), nil
-}
-
-func (s *declareStage) resolveTargetMeta(currentPkg string, currentCtx *api.BuildContext, rawRef, key string) (any, bool, error) {
-	if strings.HasPrefix(rawRef, "@") {
-		if s.crossUnitMetaResolver == nil {
-			return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", rawRef)
-		}
-		return s.crossUnitMetaResolver(currentPkg, rawRef, key)
-	}
-	pkgName, _, target, err := resolveIntraUnitTarget(s.rc.ctx, currentPkg, currentCtx, s.resolveDepTargets(), rawRef, false)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := validateMetaAccess(s.rc.ctx, currentPkg, pkgName, target); err != nil {
-		return nil, false, err
-	}
-	val, ok := target.Meta()[key]
-	return val, ok, nil
-}
-
-func resolveDeclaredTargetMeta(ctx *RuntimeContext, currentPkg string, currentCtx *api.BuildContext, knownTargets map[string]map[string]*api.Target, rawRef, key string) (any, bool, error) {
-	pkgName, _, target, err := resolveIntraUnitTarget(ctx, currentPkg, currentCtx, knownTargets, rawRef, true)
-	if err != nil {
-		return nil, false, err
-	}
-	if target == nil {
-		return nil, false, nil
-	}
-	if err := validateMetaAccess(ctx, currentPkg, pkgName, target); err != nil {
-		return nil, false, err
-	}
-	val, ok := target.Meta()[key]
-	return val, ok, nil
 }

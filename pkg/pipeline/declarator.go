@@ -297,8 +297,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			depUnits = append(depUnits, unitName)
 		}
 	}
-	crossUnitOut := c.crossUnitOutputResolverFor(u, recordDepUnit)
-	crossUnitMeta := c.crossUnitMetaResolverFor(u, recordDepUnit)
+	crossEnv := c.crossUnitEnvFor(u, recordDepUnit)
 
 	globalVals := u.Prelude.cfg.GlobalValues
 	if insp != nil && insp.GlobalValues != nil {
@@ -353,12 +352,11 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		buildCtx, err := insp.declareWithHostLayout(pkgName, dirs, func(dirs *api.PkgDirs) (*api.BuildContext, error) {
 			depUnits = depUnits[:previousDepCount]
 			return declareTargetsWithSpec(u.Ctx, pkgName, targetDeclarationSpec{
-				dirs:            dirs,
-				tc:              tc,
-				globalValues:    globalVals,
-				knownTargets:    targets,
-				crossUnitOutput: crossUnitOut,
-				crossUnitMeta:   crossUnitMeta,
+				dirs:         dirs,
+				tc:           tc,
+				globalValues: globalVals,
+				knownTargets: targets,
+				cross:        crossEnv,
 			})
 		})
 		if c.strictDraft && err == nil && buildCtx != nil && tc != nil {
@@ -417,61 +415,39 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 	}, nil
 }
 
-func (c *unitDeclarator) crossUnitOutputResolverFor(u *BuildUnitState, onDepUnit func(callerPkg, unitName string)) func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error) {
-	return func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error) {
-		if !c.plan.MultiUnit {
-			return "", fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
-		}
-		res, err := c.plan.resolveCrossUnitTarget(crossUnitTargetLookup{
-			callerCtx:    u.Ctx,
-			callerUnit:   u.Name,
-			callerPkg:    callerPkg,
-			callerTarget: callerTarget,
-			rawRef:       ref,
-			loadTargets:  c.loadUnitTargets,
-		})
-		if err != nil {
-			return "", err
-		}
-		if res.target != nil {
-			if _, err := build.SelectTargetOutput(res.target, outName); err != nil {
-				if api.BindIsNamedOutputNotFound(err) && len(c.plan.Opts.Units) > 0 {
-					if c.plan.absentOutputs == nil {
-						c.plan.absentOutputs = make(map[outputProbe]error)
-					}
-					c.plan.absentOutputs[probeFor(u.Name, callerPkg, callerTarget, ref, outName)] = err
-				}
-				return "", err
+func (c *unitDeclarator) crossUnitEnvFor(u *BuildUnitState, onDepUnit func(callerPkg, unitName string)) *targetCrossEnv {
+	return &targetCrossEnv{
+		multiUnit: c.plan.MultiUnit,
+		unitExists: func(name string) bool {
+			return c.plan.Units[name] != nil
+		},
+		unitActive: func(name, pkg string) bool {
+			unit := c.plan.Units[name]
+			return unit != nil && unit.Conf.needed[pkg]
+		},
+		unitCtx: func(name string) *RuntimeContext {
+			if unit := c.plan.Units[name]; unit != nil {
+				return unit.Ctx
 			}
-		}
-		if onDepUnit != nil {
-			onDepUnit(callerPkg, res.parsed.Unit)
-		}
-		return formatCrossUnitTargetOutputToken(res.parsed.Unit, res.parsed.Pkg, res.parsed.Target, outName), nil
-	}
-}
-
-func (c *unitDeclarator) crossUnitMetaResolverFor(u *BuildUnitState, onDepUnit func(callerPkg, unitName string)) func(callerPkg, ref, key string) (any, bool, error) {
-	return func(callerPkg, ref, key string) (any, bool, error) {
-		if !c.plan.MultiUnit {
-			return nil, false, fmt.Errorf("cross-unit reference %q is not valid in a single-unit configuration", ref)
-		}
-		res, err := c.plan.resolveCrossUnitTarget(crossUnitTargetLookup{
-			callerCtx:     u.Ctx,
-			callerUnit:    u.Name,
-			callerPkg:     callerPkg,
-			rawRef:        ref,
-			requireTarget: true,
-			loadTargets:   c.loadUnitTargets,
-		})
-		if err != nil {
-			return nil, false, err
-		}
-		if onDepUnit != nil {
-			onDepUnit(callerPkg, res.parsed.Unit)
-		}
-		val, ok := res.target.Meta()[key]
-		return val, ok, nil
+			return nil
+		},
+		loadTargets: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, unit string) (map[string]map[string]*api.Target, error) {
+			return c.loadUnitTargets(unit)
+		},
+		absentOutput: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, err error) {
+			if len(c.plan.Opts.Units) == 0 {
+				return
+			}
+			if c.plan.absentOutputs == nil {
+				c.plan.absentOutputs = make(map[outputProbe]error)
+			}
+			c.plan.absentOutputs[probeFor(u.Name, callerPkg, callerTarget, rawRef, outName)] = err
+		},
+		onDepUnit: func(callerPkg, unitName string) {
+			if onDepUnit != nil {
+				onDepUnit(callerPkg, unitName)
+			}
+		},
 	}
 }
 
