@@ -28,13 +28,17 @@ func NewPkgInfo(dirs api.PkgDirs, buildKey string) *PkgInfo {
 	return &PkgInfo{PkgDirs: dirs, BuildKey: buildKey}
 }
 
+func primaryPlacement(target *api.Target, pkgInfo *PkgInfo, targetOS string) (name, path string) {
+	name = targetFilename(target.Kind(), target.Name(), targetOS)
+	return name, pkgInfo.OutputPath(name)
+}
+
 func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (ArtifactPlacement, error) {
 	kind := target.Kind()
 	placement := ArtifactPlacement{
-		Kind:        kind,
-		NoInstall:   target.NoInstall(),
-		IsTest:      target.IsTest(),
-		InstallName: targetFilename(kind, target.Name(), targetOS),
+		Kind:      kind,
+		NoInstall: target.NoInstall(),
+		IsTest:    target.IsTest(),
 	}
 	if pkgInfo == nil {
 		return placement, fmt.Errorf("target %s: no package build information", target.Name())
@@ -42,8 +46,8 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 	if pkgInfo.BuildDir != "" && !filepath.IsAbs(pkgInfo.BuildDir) {
 		return placement, fmt.Errorf("target %s: build directory %q is not absolute", target.Name(), pkgInfo.BuildDir)
 	}
-	if pkgInfo.OutputPath(placement.InstallName) != "" {
-		placement.OutputPath = pkgInfo.OutputPath(placement.InstallName)
+	placement.InstallName, placement.OutputPath = primaryPlacement(target, pkgInfo, targetOS)
+	if placement.OutputPath != "" {
 		placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.SourceDir, placement.OutputPath)
 		if target.Prebuilt() == "" {
 			placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind)

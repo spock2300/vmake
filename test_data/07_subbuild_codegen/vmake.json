@@ -1,3 +1,5 @@
 {
-  "roots": ["//"]
+  "sources": {
+    "//tools/tinyexpr": "1.0.0"
+  }
 }

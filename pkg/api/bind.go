@@ -645,25 +645,20 @@ func BindSelectTargetOutput(t *Target, name string) (path string, postLink bool,
 
 type outputBinding struct {
 	consumer, producer, name, path string
-	kind                           TargetKind
-	target                         *Target
+	resolve                        func(*Target) (string, error)
 }
 
-func BindRecordTargetOutput(ctx *BuildContext, caller, producer *Target, name string) {
-	if caller == nil || caller.ownerCtx != ctx || !ctx.env.declaringBuild {
+func BindRecordTargetOutput(ctx *BuildContext, caller, producer *Target, name, path string, resolve func(*Target) (string, error)) {
+	if caller == nil || !ctx.env.declaringBuild {
 		return
 	}
-	path, _, err := BindSelectTargetOutput(producer, name)
-	if err != nil {
-		fatalScript(ctx.PackageName(), "UseTargetOutput", "%w", err)
-	}
-	ctx.outputBindings = append(ctx.outputBindings, outputBinding{consumer: caller.name, producer: producer.name, name: name, path: path, kind: producer.kind, target: producer})
+	ctx.outputBindings = append(ctx.outputBindings, outputBinding{consumer: caller.name, producer: producer.name, name: name, path: path, resolve: resolve})
 }
 
 func (ctx *BuildContext) validateOutputBindings() {
 	for _, binding := range ctx.outputBindings {
-		if t := binding.target; t != nil {
-			if path, _, err := BindSelectTargetOutput(t, binding.name); err == nil && path == binding.path && t.kind == binding.kind {
+		if t := ctx.GetTargets()[binding.producer]; t != nil {
+			if path, err := binding.resolve(t); err == nil && path == binding.path {
 				continue
 			}
 		}

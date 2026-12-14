@@ -147,6 +147,13 @@ func TestDeclareTargetsDryRunTargetOutputTokens(t *testing.T) {
 	if len(pack.Inputs()) != 4 {
 		t.Errorf("pack inputs = %v, want 4 tokens", pack.Inputs())
 	}
+	dirs.BuildDir = ""
+	if _, err := DeclareTargets(ctx, "//app", dirs, nil, nil); err != nil {
+		t.Fatalf("declaration before layout: %v", err)
+	}
+	if gotSameNamed != "$target_output(//app:app#bin)" {
+		t.Errorf("named output before layout = %q", gotSameNamed)
+	}
 }
 
 func TestInspectProjectDeclaresEachUnitOnce(t *testing.T) {

@@ -736,7 +736,9 @@ ScriptFS 包装的相对路径在 `pkg.SourceDir()` 已设置时以它为基准�
 
 `vmake pkg link <target> <path>` 是例外：目标成为 `InPlace` 来源，`ctx.SourceDir()` 指向本地 git 工作树，`BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/out/<canonical-key>/<keyDir>/`；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包仍物化到 `.vmake_deps/src/<canonical-key>/src`。link 会删除目标已有的物化工作树和 `state.json`，保留输出与同级其他源码树；`vmake pkg unlink` 后下一次构建重新物化。
 
-```go
+以下为路径解析示意（伪代码；写入和外部命令放在执行回调中）：
+
+```text
 data, err := os.ReadFile("configs/app.conf")
 os.WriteFile("generated.c", src, 0644)
 wd, _ := os.Getwd()

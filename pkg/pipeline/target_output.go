@@ -200,9 +200,19 @@ func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.Bu
 		return "", fmt.Errorf("build directories not available for package %q", pkgName)
 	}
 	targetOS := targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkgName], s.source.layouts[pkgName])
-	path, err := build.ResolveTargetOutputPath(target, outputName, pd.SourceDir, pd.BuildDir, targetOS)
-	if err == nil && pkgName == currentPkg {
-		api.BindRecordTargetOutput(currentCtx, callerTarget, target, outputName)
+	if pkgName == currentPkg && callerTarget != nil {
+		return bindLocalOutput(currentCtx, callerTarget, target, outputName, pd.SourceDir, pd.BuildDir, targetOS)
+	}
+	return build.ResolveTargetOutputPath(target, outputName, pd.SourceDir, pd.BuildDir, targetOS)
+}
+
+func bindLocalOutput(ctx *api.BuildContext, caller, target *api.Target, name, sourceDir, buildDir, targetOS string) (string, error) {
+	resolve := func(t *api.Target) (string, error) {
+		return build.ResolveTargetOutputPath(t, name, sourceDir, buildDir, targetOS)
+	}
+	path, err := resolve(target)
+	if err == nil {
+		api.BindRecordTargetOutput(ctx, caller, target, name, path, resolve)
 	}
 	return path, err
 }
@@ -220,11 +230,13 @@ func resolveDeclaredTargetOutput(ctx *RuntimeContext, currentPkg string, current
 		return "", err
 	}
 	if target != nil {
-		if _, err := build.SelectTargetOutput(target, outputName); err != nil {
-			return "", err
+		if pkgName == currentPkg && caller != nil {
+			_, err = bindLocalOutput(currentCtx, caller, target, outputName, currentCtx.SourceDir(), currentCtx.BuildPath(), currentCtx.TargetOS())
+		} else {
+			_, err = build.SelectTargetOutput(target, outputName)
 		}
-		if pkgName == currentPkg {
-			api.BindRecordTargetOutput(currentCtx, caller, target, outputName)
+		if err != nil {
+			return "", err
 		}
 	}
 	return formatTargetOutputToken(pkgName, targetName, outputName), nil

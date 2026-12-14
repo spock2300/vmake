@@ -94,16 +94,18 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 		if buildDir == "" {
 			return "", fmt.Errorf("build directory is not available for target %q", target.Name())
 		}
-		placement, err := PlacementFor(target, &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: sourceDir, BuildDir: buildDir}}, targetOS)
-		if err != nil {
-			return "", err
+		if buildDir != api.BindBuildDirToken() && !filepath.IsAbs(buildDir) {
+			return "", fmt.Errorf("target %s: build directory %q is not absolute", target.Name(), buildDir)
 		}
-		if outputName == "" && target.Kind() != api.TargetVoid {
-			return filepath.Clean(placement.OutputPath), nil
+		info := PkgInfo{PkgDirs: api.PkgDirs{SourceDir: sourceDir, BuildDir: buildDir}}
+		_, primary := primaryPlacement(target, &info, targetOS)
+		if outputName == "" {
+			return primary, nil
 		}
-		if postLink || target.Kind() != api.TargetVoid && strings.Contains(rawPath, "{output}") {
-			rawPath = expandPostLinkArgs([]string{rawPath}, sourceDir, placement.OutputPath)[0]
-		}
+		rawPath = expandPostLinkArgs([]string{rawPath}, sourceDir, primary)[0]
+	}
+	if buildDir == api.BindBuildDirToken() && strings.HasPrefix(filepath.ToSlash(rawPath), buildDir+"/") {
+		return filepath.Clean(rawPath), nil
 	}
 	return filepath.Clean(resolvePkgPath(sourceDir, buildDir, rawPath)), nil
 }

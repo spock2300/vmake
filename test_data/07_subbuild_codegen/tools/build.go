@@ -7,6 +7,8 @@ import (
 )
 
 func Main(p *api.Package) {
+	p.AddRequires("//tools/tinyexpr")
+
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.SetHostPackage(true)
 
@@ -20,6 +22,7 @@ func Main(p *api.Package) {
 		ctx.Target("codegen").
 			SetKind(api.TargetBinary).
 			AddFiles("*.c").
-			AddCFlags(fmt.Sprintf("-DMAGIC=%s", magic))
+			AddCFlags(fmt.Sprintf("-DMAGIC=%s", magic)).
+			UseRequires()
 	})
 }
