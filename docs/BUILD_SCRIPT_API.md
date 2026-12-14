@@ -1176,7 +1176,7 @@ KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目�
 
 ### KConfig 入口
 
-KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `OnBuild` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
+KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `OnBuild` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在配置收集时报错。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，而各单元的 `BuildConfigPath` 产物彼此独立。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
 
 ```go
 func (ctx *ConfigContext) KConfig(name string) *KConfigEntry
@@ -1196,6 +1196,7 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry  // 创建 KConfigE
 func (k *KConfigEntry) Name() string
 func (k *KConfigEntry) Description() string
 func (k *KConfigEntry) ConfigPath() string     // 默认 ".config"；TUI、恢复与 EnsureConfig 均使用该路径
+func (k *KConfigEntry) BuildConfigPath() string // 构建产物内相对路径；为空时使用源码树 ConfigPath
 func (k *KConfigEntry) SrcDir() string
 func (k *KConfigEntry) Presets() []string
 func (k *KConfigEntry) DefaultPreset() string
@@ -1213,6 +1214,7 @@ func (k *KConfigEntry) ForcedValues() map[string]string
 // 设置方法（链式调用）
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
 func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry
+func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry // 仅接受位于 BuildDir() 内的相对路径；拒绝绝对路径与 ".." 逃逸
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry
 func (k *KConfigEntry) SetMenuconfigCmd(program string, args ...string) *KConfigEntry
 func (k *KConfigEntry) AddPreset(name string) *KConfigEntry

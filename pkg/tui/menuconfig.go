@@ -38,11 +38,7 @@ func (e *menuconfigEdit) SetStdout(out io.Writer) { e.process.Stdout = out }
 func (e *menuconfigEdit) SetStderr(out io.Writer) { e.process.Stderr = out }
 
 func menuconfigPath(entry *api.KConfigEntry, dir string) string {
-	name := entry.ConfigPath()
-	if name == "" {
-		name = ".config"
-	}
-	return filepath.Join(dir, name)
+	return kconfig.SourceConfigPath(entry, dir)
 }
 
 func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeResolver) (*exec.Cmd, error) {
@@ -70,30 +66,35 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 	if input.Text != "" {
 		return os.WriteFile(path, []byte(input.Text), 0600)
 	}
-	generate := kconfig.EnsurePreset
 	if input.ForcePreset {
 		if err := os.Truncate(path, 0); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		generate = kconfig.GeneratePreset
 	}
-	_, err := generate(entry, input.Preset, dir, false, func(dir string, env map[string]string, args ...string) error {
-		makeTool, err := resolve()
-		if err != nil {
-			return fmt.Errorf("generate preset %s: %w", strings.Join(args, " "), err)
-		}
-		if env == nil {
-			env = map[string]string{}
-		}
-		env["KCONFIG_CONFIG"] = filepath.ToSlash(path)
-		makeArgs := append([]string{"-C", filepath.ToSlash(dir)}, args...)
-		_, err = iexec.RunWithOptions(makeTool, makeArgs, iexec.RunOptions{Quiet: true, Env: env})
-		if err == nil && input.ForcePreset {
-			if info, statErr := os.Stat(path); statErr != nil || info.Size() == 0 {
-				return fmt.Errorf("preset %s produced no nonempty file at %s (check KCONFIG_CONFIG)", input.Preset, path)
+	_, err := kconfig.GeneratePreset(kconfig.PresetRequest{
+		Entry:          entry,
+		SelectedPreset: input.Preset,
+		SourceDir:      dir,
+		ConfigPath:     path,
+		SkipExisting:   !input.ForcePreset,
+		RunMake: func(dir string, env map[string]string, args ...string) error {
+			makeTool, err := resolve()
+			if err != nil {
+				return fmt.Errorf("generate preset %s: %w", strings.Join(args, " "), err)
 			}
-		}
-		return err
+			if env == nil {
+				env = map[string]string{}
+			}
+			env["KCONFIG_CONFIG"] = filepath.ToSlash(path)
+			makeArgs := append([]string{"-C", filepath.ToSlash(dir)}, args...)
+			_, err = iexec.RunWithOptions(makeTool, makeArgs, iexec.RunOptions{Quiet: true, Env: env})
+			if err == nil && input.ForcePreset {
+				if info, statErr := os.Stat(path); statErr != nil || info.Size() == 0 {
+					return fmt.Errorf("preset %s produced no nonempty file at %s (check KCONFIG_CONFIG)", input.Preset, path)
+				}
+			}
+			return err
+		},
 	})
 	return err
 }

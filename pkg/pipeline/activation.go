@@ -1,8 +1,6 @@
 package pipeline
 
 import (
-	"os"
-
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -43,27 +41,30 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	var ensureConfig func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 	var kconfigResults map[string]*api.KConfigResult
 	if entries := ctx.facts().kconfigs[name]; len(entries) > 0 {
-		configPath := kconfigArtifactPath(entries[0], dirs.BuildDir, dirs.SourceDir)
-		ensureConfig = kconfig.EnsurePresetFunc(entries[0], ctx.kconfigPresetFor(name), true)
-		if entries[0].BuildConfigPath() != "" {
-			ensureConfig = kconfig.EnsurePresetAtFunc(entries[0], ctx.kconfigPresetFor(name), configPath, true)
+		claim, claimErr := newKConfigClaim(ctx.kconfigUnit(), ctx, name, entries[0], dirs.SourceDir, dirs.BuildDir)
+		if claimErr != nil {
+			return nil, claimErr
 		}
 		savedKConfig := ""
 		if ctx.Config != nil {
 			savedKConfig = config.GetEntry(ctx.Config, name).KConfig
 		}
-		if claim := ctx.kconfigPlan[configPath]; claim != nil {
-			savedKConfig = claim.intent.text
-			if savedKConfig != "" && claim.entry != entries[0] {
+		ensureClaim := claim
+		if planned := ctx.kconfigPlan[claim.Identity()]; planned != nil {
+			savedKConfig = planned.Intent().Text
+			if savedKConfig != "" && planned.Entry() != entries[0] {
 				binding := *entries[0]
-				entries = []*api.KConfigEntry{binding.SetKConfigPatches(claim.entry.Patches())}
+				entries = []*api.KConfigEntry{binding.SetKConfigPatches(planned.Entry().Patches())}
 			}
-			ensureConfig = claim.ensure
+			ensureClaim = planned
 		}
 		if savedKConfig == "" && entries[0].BuildConfigPath() != "" {
-			if data, readErr := os.ReadFile(configPath); readErr == nil {
-				savedKConfig = string(data)
+			if data, ok := claim.ReadText(); ok {
+				savedKConfig = data
 			}
+		}
+		ensureConfig = func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+			return ensureClaim.Ensure(srcDir, ctx.kconfigPresetFor(name), true, runMake)
 		}
 		kconfigResults, err = kconfig.AttachBuiltin(name, entries, savedKConfig)
 		if err != nil {

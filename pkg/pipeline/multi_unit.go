@@ -198,6 +198,7 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		ConfigPath:        root.ConfigPath,
 		ConfigDigest:      root.ConfigDigest,
 		ProfileName:       root.ProfileName,
+		unitName:          uSpec.Name,
 		staticFacts:       ws.staticFacts,
 		Config:            cfg,
 		ResolvedConfig:    nil,

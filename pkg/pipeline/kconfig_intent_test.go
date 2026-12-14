@@ -8,7 +8,22 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
+
+func testKConfigClaim(t *testing.T, unit, pkg string, k *api.KConfigEntry, entry *config.EntryConfig) *kconfig.Claim {
+	t.Helper()
+	claim, err := kconfig.NewClaim(kconfig.ClaimOptions{
+		Entry:   k,
+		Unit:    unit,
+		Package: pkg,
+		Intent:  kconfig.RequestedIntent(entry),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return claim
+}
 
 func TestKConfigConflictBlocksPublicationWithoutLosingEitherEdit(t *testing.T) {
 	ctx := sessionFixture(t).ctx
@@ -87,12 +102,15 @@ func TestLocalGitPresetRunsInMaterializedSource(t *testing.T) {
 	if err := plan.addUnit("app", ctx, map[string]*api.PkgDirs{"//app": {SourceDir: dir}}, NeededSet{"//app": true}); err != nil {
 		t.Fatal(err)
 	}
-	claim := plan[filepath.Join(dir, ".config")]
-	if claim == nil {
+	var claim *kconfig.Claim
+	for _, c := range plan {
+		claim = c
+	}
+	if claim == nil || claim.Path() != filepath.Join(dir, ".config") {
 		t.Fatalf("wrong target: %v", plan)
 	}
 	called := false
-	_, err := claim.ensure(dir, func(got string, _ map[string]string, args ...string) error {
+	_, err := claim.Ensure(dir, "", true, func(got string, _ map[string]string, args ...string) error {
 		called = true
 		if got != dir {
 			t.Errorf("preset ran in %s", got)
@@ -107,19 +125,19 @@ func TestLocalGitPresetRunsInMaterializedSource(t *testing.T) {
 func TestKConfigPlanIntentMatrix(t *testing.T) {
 	dir := t.TempDir()
 	k := (&api.KConfigEntry{}).SetSrcDir(dir)
-	path := kconfigPath(k, "")
+	path := kconfig.SourceConfigPath(k, "")
 	values := []*config.EntryConfig{nil, {Options: map[string]any{"flag": true}}, {SelectedPreset: "one"}, {SelectedPreset: "two"}, {KConfig: "one"}, {KConfig: "two"}, {KConfig: "one", SelectedPreset: "two"}}
 	groups := []string{"", "", "p1", "p2", "t1", "t2", "t1"}
 	for i, a := range values {
 		for j, b := range values {
 			plan := make(kconfigPlan)
-			if err := plan.add(path, "a", "//left", k, a); err != nil {
+			if err := plan.add(testKConfigClaim(t, "a", "//left", k, a)); err != nil {
 				t.Fatal(err)
 			}
-			if err := plan.add(path, "neutral", "//sdk", k, nil); err != nil {
+			if err := plan.add(testKConfigClaim(t, "neutral", "//sdk", k, nil)); err != nil {
 				t.Fatal(err)
 			}
-			err := plan.add(path, "b", "//right", k, b)
+			err := plan.add(testKConfigClaim(t, "b", "//right", k, b))
 			conflict := groups[i] != "" && groups[j] != "" && groups[i] != groups[j]
 			if (err != nil) != conflict {
 				t.Errorf("%d/%d: conflict=%v err=%v", i, j, conflict, err)
@@ -153,8 +171,9 @@ func TestRelativeKConfigLinkUnderDirectoryAlias(t *testing.T) {
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(alias)
 	for _, text := range []string{"first", "second"} {
-		path := kconfigPath(k, "")
-		if err := restoreKConfig(path, &kconfigClaim{entry: k, intent: kconfigIntent{text: text}}); err != nil {
+		claim := testKConfigClaim(t, "a", "//app", k, &config.EntryConfig{KConfig: text})
+		path := claim.Path()
+		if err := restoreKConfig(path, claim); err != nil {
 			t.Fatal(err)
 		}
 		if b, err := os.ReadFile(sentinel); err != nil || string(b) != "keep" {
@@ -173,11 +192,12 @@ func TestDanglingKConfigAlias(t *testing.T) {
 		t.Skip(err)
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(dir)
-	p := kconfigPath(k, "")
+	claim := testKConfigClaim(t, "a", "//app", k, &config.EntryConfig{KConfig: "text"})
+	p := claim.Path()
 	if p != filepath.Join(dir, "shared") {
 		t.Fatalf("alias target %s", p)
 	}
-	if err := restoreKConfig(p, &kconfigClaim{entry: k, intent: kconfigIntent{text: "text"}}); err != nil {
+	if err := restoreKConfig(p, claim); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Readlink(path); err != nil {
@@ -195,14 +215,14 @@ func TestKConfigPlanAliasesAndPatches(t *testing.T) {
 	b := (&api.KConfigEntry{}).SetSrcDir(alias).SetKConfigPatches(map[string]string{"CONFIG_A": "CONFIG_A=y"})
 	entry := &config.EntryConfig{KConfig: "CONFIG_A=n\n"}
 	plan := make(kconfigPlan)
-	if err := plan.add(kconfigPath(a, ""), "a", "//left", a, entry); err != nil {
+	if err := plan.add(testKConfigClaim(t, "a", "//left", a, entry)); err != nil {
 		t.Fatal(err)
 	}
-	if err := plan.add(kconfigPath(b, ""), "b", "//right", b, entry); err == nil {
+	if err := plan.add(testKConfigClaim(t, "b", "//right", b, entry)); err == nil {
 		t.Fatal("different patches accepted on alias")
 	}
 	b.SetConfigPath(".other")
-	if err := plan.add(kconfigPath(b, ""), "b", "//right", b, entry); err != nil {
+	if err := plan.add(testKConfigClaim(t, "b", "//right", b, entry)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -215,8 +235,12 @@ func TestExplicitPresetOverridesResidualFileOnce(t *testing.T) {
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(dir)
 	plan := make(kconfigPlan)
-	if err := plan.add(path, "a", "//sdk", k, &config.EntryConfig{SelectedPreset: "new"}); err != nil {
+	if err := plan.add(testKConfigClaim(t, "a", "//sdk", k, &config.EntryConfig{SelectedPreset: "new"})); err != nil {
 		t.Fatal(err)
+	}
+	var claim *kconfig.Claim
+	for _, c := range plan {
+		claim = c
 	}
 	calls := 0
 	makePreset := func(d string, _ map[string]string, args ...string) error {
@@ -227,7 +251,7 @@ func TestExplicitPresetOverridesResidualFileOnce(t *testing.T) {
 		return os.WriteFile(path, []byte("new"), 0644)
 	}
 	for i := range 2 {
-		if generated, err := plan[path].ensure(dir, makePreset); err != nil || generated != (i == 0) {
+		if generated, err := claim.Ensure(dir, "", true, makePreset); err != nil || generated != (i == 0) {
 			t.Fatal(generated, err)
 		}
 	}

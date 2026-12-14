@@ -629,6 +629,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) Name() string
 	func (k *KConfigEntry) Description() string
 	func (k *KConfigEntry) ConfigPath() string
+	func (k *KConfigEntry) BuildConfigPath() string
 	func (k *KConfigEntry) SrcDir() string
 	func (k *KConfigEntry) Presets() []string
 	func (k *KConfigEntry) DefaultPreset() string
@@ -638,6 +639,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) Patches() map[string]string
 	func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
 	func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry
+	func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry // relative path inside BuildDir(); rejects absolute paths and ".." escapes
 	func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry
 	func (k *KConfigEntry) SetMenuconfigCmd(program string, args ...string) *KConfigEntry
 	func (k *KConfigEntry) AddPreset(name string) *KConfigEntry

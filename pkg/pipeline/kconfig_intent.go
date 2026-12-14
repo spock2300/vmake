@@ -3,8 +3,6 @@ package pipeline
 import (
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -12,111 +10,38 @@ import (
 	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
-type kconfigIntent struct{ preset, text string }
+type kconfigPlan map[string]*kconfig.Claim
 
-func requestedKConfig(entry *config.EntryConfig) kconfigIntent {
-	if entry == nil {
-		return kconfigIntent{}
+func newKConfigClaim(unit string, ctx *RuntimeContext, pkg string, k *api.KConfigEntry, sourceDir, buildDir string) (*kconfig.Claim, error) {
+	intent := kconfig.Intent{}
+	if ctx != nil && ctx.Config != nil {
+		intent = kconfig.RequestedIntent(ctx.Config.Entries[pkg])
 	}
-	if entry.KConfig != "" {
-		return kconfigIntent{text: entry.KConfig}
+	claim, err := kconfig.NewClaim(kconfig.ClaimOptions{
+		Entry:     k,
+		Unit:      unit,
+		Package:   pkg,
+		Intent:    intent,
+		SourceDir: sourceDir,
+		BuildDir:  buildDir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("package %s: %w", pkg, err)
 	}
-	return kconfigIntent{preset: entry.SelectedPreset}
+	return claim, nil
 }
 
-type kconfigClaim struct {
-	unit, pkg string
-	intent    kconfigIntent
-	entry     *api.KConfigEntry
-	generated bool
-}
-
-func (c *kconfigClaim) ensure(srcDir string, runMake func(string, map[string]string, ...string) error) (bool, error) {
-	if c.intent.text != "" || c.generated {
-		return false, nil
-	}
-	if c.entry.SrcDir() != "" {
-		srcDir = c.entry.SrcDir()
-	}
-	generated, err := kconfig.GeneratePreset(c.entry, c.intent.preset, srcDir, true, runMake)
-	if err == nil {
-		c.generated = generated
-	}
-	return generated, err
-}
-
-type kconfigPlan map[string]*kconfigClaim
-
-func kconfigPath(entry *api.KConfigEntry, fallback string) string {
-	dir := entry.SrcDir()
-	if dir == "" {
-		dir = fallback
-	}
-	if dir == "" {
-		return ""
-	}
-	name := entry.ConfigPath()
-	if name == "" {
-		name = ".config"
-	}
-	path := filepath.Join(dir, name)
-	for range 40 {
-		if real, err := filepath.EvalSymlinks(path); err == nil {
-			return real
-		}
-		link, err := os.Readlink(path)
-		if err != nil {
-			break
-		}
-		if !filepath.IsAbs(link) {
-			parent, err := filepath.EvalSymlinks(filepath.Dir(path))
-			if err != nil {
-				break
-			}
-			link = parent + string(filepath.Separator) + link
-		}
-		dir, base := filepath.Split(link)
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			link = filepath.Join(real, base)
-		}
-		path = link
-	}
-	for p := filepath.Dir(path); ; p = filepath.Dir(p) {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			rel, err := filepath.Rel(p, path)
-			if err == nil {
-				return filepath.Join(real, rel)
-			}
-		}
-		if filepath.Dir(p) == p {
-			return path
-		}
-	}
-}
-
-func kconfigArtifactPath(entry *api.KConfigEntry, buildDir, fallback string) string {
-	if entry != nil && entry.BuildConfigPath() != "" && buildDir != "" {
-		path := entry.BuildConfigPath()
-		if filepath.IsAbs(path) {
-			return filepath.Clean(path)
-		}
-		return filepath.Join(buildDir, filepath.FromSlash(path))
-	}
-	return kconfigPath(entry, fallback)
-}
-
-func (plan kconfigPlan) add(path, unit, pkg string, k *api.KConfigEntry, entry *config.EntryConfig) error {
-	intent := requestedKConfig(entry)
-	if intent == (kconfigIntent{}) || path == "" {
+func (plan kconfigPlan) add(claim *kconfig.Claim) error {
+	if claim == nil || claim.Identity() == "" || claim.Intent().Empty() {
 		return nil
 	}
-	if prev := plan[path]; prev != nil {
-		if prev.intent != intent || !maps.Equal(prev.entry.Patches(), k.Patches()) {
-			return fmt.Errorf("shared package %s has conflicting Kconfig .config content between unit %q and unit %q (%s, %s)", prev.pkg, prev.unit, unit, pkg, path)
+	if prev := plan[claim.Identity()]; prev != nil {
+		if prev.Conflicts(claim) {
+			return fmt.Errorf("shared package %s has conflicting Kconfig .config content between unit %q and unit %q (%s, %s)", prev.Package(), prev.Unit(), claim.Unit(), claim.Package(), prev.DisplayPath())
 		}
 		return nil
 	}
-	plan[path] = &kconfigClaim{unit: unit, pkg: pkg, entry: k, intent: intent}
+	plan[claim.Identity()] = claim
 	return nil
 }
 
@@ -154,11 +79,11 @@ func (plan kconfigPlan) addUnit(unit string, ctx *RuntimeContext, dirs map[strin
 			}
 		}
 		k := ctx.facts().kconfigs[pkg][0]
-		path := kconfigArtifactPath(k, buildDir, fallback)
-		if k.BuildConfigPath() != "" && buildDir == "" {
-			path = "@artifact:" + unit + ":" + filepath.ToSlash(k.BuildConfigPath())
+		claim, err := newKConfigClaim(unit, ctx, pkg, k, fallback, buildDir)
+		if err != nil {
+			return err
 		}
-		if err := plan.add(path, unit, pkg, k, ctx.Config.Entries[pkg]); err != nil {
+		if err := plan.add(claim); err != nil {
 			return err
 		}
 	}
@@ -178,7 +103,7 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 			if len(entries) == 0 {
 				continue
 			}
-			if requestedKConfig(unit.Config.Entries[pkg]) == (kconfigIntent{}) {
+			if kconfig.RequestedIntent(unit.Config.Entries[pkg]).Empty() {
 				continue
 			}
 			if active == nil && ctx.DepGraph != nil && ctx.Resolver != nil {
@@ -200,11 +125,16 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 				continue
 			}
 			k := entries[0]
-			path := kconfigPath(k, "")
-			if k.BuildConfigPath() != "" {
-				path = "@unit:" + unit.Name + ":" + k.BuildConfigPath()
+			claim, err := kconfig.NewClaim(kconfig.ClaimOptions{
+				Entry:   k,
+				Unit:    unit.Name,
+				Package: pkg,
+				Intent:  kconfig.RequestedIntent(unit.Config.Entries[pkg]),
+			})
+			if err != nil {
+				return fmt.Errorf("unit %s package %s: %w", unit.Name, pkg, err)
 			}
-			if err := plan.add(path, unit.Name, pkg, k, unit.Config.Entries[pkg]); err != nil {
+			if err := plan.add(claim); err != nil {
 				return err
 			}
 		}
@@ -213,13 +143,13 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 }
 
 func (p kconfigPlan) restore() error {
-	for _, path := range slices.Sorted(maps.Keys(p)) {
-		claim := p[path]
-		if claim.intent.text == "" {
+	for _, key := range slices.Sorted(maps.Keys(p)) {
+		claim := p[key]
+		if claim.Intent().Text == "" || claim.Path() == "" {
 			continue
 		}
-		if err := restoreKConfig(path, claim); err != nil {
-			return fmt.Errorf("restore kconfig %s: %w", claim.pkg, err)
+		if err := restoreKConfig(claim.Path(), claim); err != nil {
+			return fmt.Errorf("restore kconfig %s: %w", claim.Package(), err)
 		}
 	}
 	return nil

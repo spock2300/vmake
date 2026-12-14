@@ -35,6 +35,7 @@ type RuntimeContext struct {
 	ConfigPath            string
 	ConfigDigest          string
 	ProfileName           string
+	unitName              string
 	Config                *config.ConfigFile
 	ResolvedConfig        *config.ResolvedProjectConfig
 	DepGraph              *resolver.Graph
@@ -166,6 +167,13 @@ func profileNameFromConfigPath(path string) string {
 		return config.DefaultUnitName
 	}
 	return base
+}
+
+func (ctx *RuntimeContext) kconfigUnit() string {
+	if ctx == nil || ctx.unitName == "" {
+		return config.DefaultUnitName
+	}
+	return ctx.unitName
 }
 
 func (ctx *RuntimeContext) effectiveLockPolicy() resolver.LockPolicy {

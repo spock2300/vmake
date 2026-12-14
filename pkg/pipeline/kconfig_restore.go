@@ -1,11 +1,14 @@
 package pipeline
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -15,12 +18,12 @@ func (s *sourceStage) restoreKConfigs() error {
 
 func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, needed NeededSet) error {
 	plan := make(kconfigPlan)
-	if err := plan.addUnit("", ctx, pkgDirs, needed); err != nil {
+	if err := plan.addUnit(ctx.kconfigUnit(), ctx, pkgDirs, needed); err != nil {
 		return err
 	}
 	if ctx.kconfigPlan != nil {
-		for path, c := range plan {
-			if err := ctx.kconfigPlan.add(path, c.unit, c.pkg, c.entry, ctx.Config.Entries[c.pkg]); err != nil {
+		for _, key := range slices.Sorted(maps.Keys(plan)) {
+			if err := ctx.kconfigPlan.add(plan[key]); err != nil {
 				return err
 			}
 		}
@@ -28,8 +31,8 @@ func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, n
 	return plan.restore()
 }
 
-func restoreKConfig(path string, claim *kconfigClaim) error {
-	text := api.BindPatchedKConfig(claim.intent.text, claim.entry.Patches())
+func restoreKConfig(path string, claim *kconfig.Claim) error {
+	text := api.BindPatchedKConfig(claim.Intent().Text, claim.Entry().Patches())
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -57,6 +60,6 @@ func restoreKConfig(path string, claim *kconfigClaim) error {
 	if err := fs.RenameRetry(f.Name(), path); err != nil {
 		return err
 	}
-	vlog.Info("Restored .config for %s (%d bytes)", claim.pkg, len(text))
+	vlog.Info("Restored .config for %s (%d bytes)", claim.Package(), len(text))
 	return nil
 }

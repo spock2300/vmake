@@ -146,120 +146,12 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 }
 
 func ReadFile(entry *api.KConfigEntry, fallbackSrcDir string) (string, bool) {
-	srcDir := fallbackSrcDir
-	if entry != nil && entry.SrcDir() != "" {
-		srcDir = entry.SrcDir()
-	}
-	if srcDir == "" {
+	location := SourceConfigPath(entry, fallbackSrcDir)
+	if location == "" {
 		return "", false
 	}
-	name := ".config"
-	if entry != nil && entry.ConfigPath() != "" {
-		name = entry.ConfigPath()
-	}
-	data, err := os.ReadFile(filepath.Join(srcDir, name))
+	data, err := os.ReadFile(location)
 	return string(data), err == nil
-}
-
-func EnsurePreset(
-	entry *api.KConfigEntry,
-	selectedPreset string,
-	fallbackSrcDir string,
-	requirePreset bool,
-	runMake func(dir string, extraEnv map[string]string, args ...string) error,
-) (bool, error) {
-	srcDir := fallbackSrcDir
-	if srcDir == "" && entry != nil {
-		srcDir = entry.SrcDir()
-	}
-	if srcDir == "" {
-		return false, nil
-	}
-	configName := ".config"
-	if entry != nil && entry.ConfigPath() != "" {
-		configName = entry.ConfigPath()
-	}
-	configPath := filepath.Join(srcDir, configName)
-	if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
-		return false, nil
-	}
-	return GeneratePreset(entry, selectedPreset, srcDir, requirePreset, runMake)
-}
-
-func GeneratePreset(entry *api.KConfigEntry, selectedPreset, srcDir string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	configName := ".config"
-	if entry != nil && entry.ConfigPath() != "" {
-		configName = entry.ConfigPath()
-	}
-	return generatePresetAt(entry, selectedPreset, srcDir, configName, filepath.Join(srcDir, configName), requirePreset, runMake)
-}
-
-func EnsurePresetAt(entry *api.KConfigEntry, selectedPreset, srcDir, configPath string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	if configPath == "" {
-		return false, nil
-	}
-	if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
-		return false, nil
-	}
-	return generatePresetAt(entry, selectedPreset, srcDir, filepath.Base(configPath), configPath, requirePreset, runMake)
-}
-
-func GeneratePresetAt(entry *api.KConfigEntry, selectedPreset, srcDir, configPath string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	if configPath == "" {
-		return false, nil
-	}
-	return generatePresetAt(entry, selectedPreset, srcDir, filepath.Base(configPath), configPath, requirePreset, runMake)
-}
-
-func generatePresetAt(entry *api.KConfigEntry, selectedPreset, srcDir, configName, configPath string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	previous, statErr := os.Stat(configPath)
-	old, readErr := os.ReadFile(configPath)
-	preset := selectedPreset
-	if preset == "" && entry != nil {
-		if entry.SelectedPreset() != "" {
-			preset = entry.SelectedPreset()
-		} else {
-			preset = entry.DefaultPreset()
-		}
-	}
-	if preset == "" {
-		if requirePreset {
-			return false, fmt.Errorf("no kconfig preset selected; configure one via AddKConfig().SetDefaultPreset(...) or vmake config")
-		}
-		return false, nil
-	}
-	var extraEnv map[string]string
-	if configName != ".config" {
-		extraEnv = map[string]string{"KCONFIG_CONFIG": filepath.ToSlash(configPath)}
-	}
-	if err := runMake(srcDir, extraEnv, preset); err != nil {
-		return false, err
-	}
-	if entry != nil {
-		if err := api.ApplyKConfigPatches(configPath, entry.Patches()); err != nil {
-			return false, fmt.Errorf("apply kconfig patches: %w", err)
-		}
-	}
-	if statErr == nil && readErr == nil {
-		if data, err := os.ReadFile(configPath); err == nil && string(data) == string(old) {
-			if err := os.Chtimes(configPath, previous.ModTime(), previous.ModTime()); err != nil {
-				return false, err
-			}
-		}
-	}
-	return true, nil
-}
-
-func EnsurePresetFunc(entry *api.KConfigEntry, selectedPreset string, requirePreset bool) func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	return func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-		return EnsurePreset(entry, selectedPreset, srcDir, requirePreset, runMake)
-	}
-}
-
-func EnsurePresetAtFunc(entry *api.KConfigEntry, selectedPreset, configPath string, requirePreset bool) func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	return func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-		return EnsurePresetAt(entry, selectedPreset, srcDir, configPath, requirePreset, runMake)
-	}
 }
 
 func resolveBuiltinText(e *api.KConfigEntry, savedText string) string {
