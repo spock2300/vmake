@@ -27,6 +27,8 @@ type BuildResult struct {
 	InstalledPkgs    map[string]*api.InstalledPackage
 	BuildCtxs        map[string]*api.BuildContext
 	TargetPlacements map[string]build.ArtifactPlacement
+	BuildClosure     build.TargetClosure
+	InstallClosure   build.TargetClosure
 }
 
 func (r *BuildResult) ExternalStages() int {
@@ -121,10 +123,18 @@ func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declare
 	if err != nil {
 		return nil, err
 	}
-	return planBuildWithGraph(rc, cfg, src, decl, graph, nil), nil
+	unitKey := rc.ctx.unitName
+	if unitKey == "" {
+		unitKey = "default"
+	}
+	closures, err := selectUnitClosures([]string{unitKey}, map[string]*build.BuildGraph{unitKey: graph}, rc.opts.IncludeTests, targetFilterForOptions(rc.opts))
+	if err != nil {
+		return nil, err
+	}
+	return planBuildWithGraph(rc, cfg, src, decl, graph, closures[unitKey]), nil
 }
 
-func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage, graph *build.BuildGraph, closure *build.TargetClosure) *planStage {
+func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage, graph *build.BuildGraph, closures unitClosures) *planStage {
 	vlog.Verbose("")
 	vlog.Verbose("Build order:")
 	for _, fullName := range graph.Order {
@@ -132,10 +142,14 @@ func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl
 	}
 
 	env := buildEnvironment(rc, src, decl)
-	job := &build.BuildJob{
+	plan := &planStage{
+		graph:    graph,
+		closures: closures,
+	}
+	plan.job = &build.BuildJob{
 		Env:              env,
 		Graph:            graph,
-		Closure:          closure,
+		Closure:          &plan.closures.Build,
 		Toolchain:        rc.cfg.Tc,
 		DefaultToolLimit: rc.cfg.defaultCompilerLimit,
 		Platform:         rc.cfg.Platform,
@@ -147,10 +161,7 @@ func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl
 	vlog.Info("")
 	vlog.Info("Building...")
 
-	return &planStage{
-		graph: graph,
-		job:   job,
-	}
+	return plan
 }
 
 func emitBuildWarnings(rc *runContext, decl *declareStage) {
@@ -190,5 +201,7 @@ func executePlan(rc *runContext, cfg *configStage, src *sourceStage, decl *decla
 		InstalledPkgs:    src.installedPkgs(),
 		BuildCtxs:        decl.buildCtxs,
 		TargetPlacements: rc.session.TargetPlacements(),
+		BuildClosure:     plan.closures.Build,
+		InstallClosure:   plan.closures.Install,
 	}, err
 }

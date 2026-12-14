@@ -132,11 +132,20 @@ func (g *BuildGraph) ActiveClosure(opts ClosureOptions) TargetClosure {
 		}
 	}
 
+	out.CrossUnitDeps = collectCrossUnitDeps(g, out.Order)
+	return out
+}
+
+func collectCrossUnitDeps(g *BuildGraph, order []string) []api.CrossUnitOutputEdge {
+	if g == nil {
+		return nil
+	}
 	type cuKey struct {
 		unit, pkg, target, output string
 	}
 	seenCU := make(map[cuKey]bool)
-	for _, fullName := range out.Order {
+	var edges []api.CrossUnitOutputEdge
+	for _, fullName := range order {
 		node := g.Nodes[fullName]
 		if node == nil || node.Target == nil {
 			continue
@@ -147,11 +156,11 @@ func (g *BuildGraph) ActiveClosure(opts ClosureOptions) TargetClosure {
 				continue
 			}
 			seenCU[k] = true
-			out.CrossUnitDeps = append(out.CrossUnitDeps, edge)
+			edges = append(edges, edge)
 		}
 	}
-	sort.Slice(out.CrossUnitDeps, func(i, j int) bool {
-		a, b := out.CrossUnitDeps[i], out.CrossUnitDeps[j]
+	sort.Slice(edges, func(i, j int) bool {
+		a, b := edges[i], edges[j]
 		if a.Unit != b.Unit {
 			return a.Unit < b.Unit
 		}
@@ -163,6 +172,5 @@ func (g *BuildGraph) ActiveClosure(opts ClosureOptions) TargetClosure {
 		}
 		return a.OutputName < b.OutputName
 	})
-
-	return out
+	return edges
 }

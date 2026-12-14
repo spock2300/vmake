@@ -69,6 +69,7 @@ type UnitBuildResult struct {
 	Targets          []build.TargetResult
 	AllTargets       map[string]map[string]*api.Target
 	Graph            *build.BuildGraph
+	BuildClosure     build.TargetClosure
 	InstallClosure   build.TargetClosure
 	PkgDirs          map[string]*api.PkgDirs
 	Layouts          map[string]*build.PackageLayout
@@ -555,12 +556,12 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		closure := graph.ActiveClosure(build.ClosureOptions{IncludeTests: p.Opts.IncludeTests})
-		closure, err = build.FilterClosure(graph, closure, p.targetFilter())
+		unitKey := p.Active[0]
+		closures, err := selectUnitClosures(p.Active[:1], map[string]*build.BuildGraph{unitKey: graph}, p.Opts.IncludeTests, p.targetFilter())
 		if err != nil {
 			return nil, err
 		}
-		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, graph, &closure)
+		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, graph, closures[unitKey])
 		u.Plan = plan
 		return executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 	}
@@ -586,33 +587,23 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		}
 		unitGraphs[uName] = g
 	}
-	buildClosures := resolveUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests)
-	installClosures := resolveUnitClosures(p.Active, unitGraphs, false)
-	if !p.targetFilter().Empty() {
-		for _, uName := range p.Active {
-			filtered, err := build.FilterClosure(unitGraphs[uName], buildClosures[uName], p.targetFilter())
-			if err != nil {
-				return combined, fmt.Errorf("unit %q: %w", uName, err)
-			}
-			buildClosures[uName] = filtered
-			installFiltered, installErr := build.FilterClosure(unitGraphs[uName], installClosures[uName], p.targetFilter())
-			if installErr == nil {
-				installClosures[uName] = installFiltered
-			} else {
-				installClosures[uName] = build.TargetClosure{Active: map[string]bool{}}
-			}
-		}
+	selectedClosures, err := selectUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests, p.targetFilter())
+	if err != nil {
+		return combined, err
 	}
 
 	for _, uName := range p.Active {
 		u := p.Units[uName]
+		closures := selectedClosures[uName]
+		if !p.targetFilter().Empty() && len(closures.Build.Order) == 0 {
+			continue
+		}
 		vlog.Info("")
 		vlog.Info("==> Building unit %s (toolchain=%s, optimization=%s, debug_info=%v, assertions=%v)",
 			u.Name, u.RC.cfg.TcName, u.RC.cfg.Axes.Optimization, u.RC.cfg.Axes.DebugInfo, u.RC.cfg.Axes.Assertions)
 
 		p.Session.ResetUnitOutcomes()
-		bc := buildClosures[uName]
-		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, unitGraphs[uName], &bc)
+		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, unitGraphs[uName], closures)
 		u.Plan = plan
 		res, err := executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 		if res != nil {
@@ -634,12 +625,13 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 				Targets:          unitTargets,
 				AllTargets:       res.AllTargets,
 				Graph:            res.Graph,
-				InstallClosure:   installClosures[uName],
 				PkgDirs:          res.PkgDirs,
 				Layouts:          res.Layouts,
 				InstalledPkgs:    res.InstalledPkgs,
 				BuildCtxs:        res.BuildCtxs,
 				TargetPlacements: res.TargetPlacements,
+				BuildClosure:     closures.Build,
+				InstallClosure:   closures.Install,
 				Ctx:              u.Ctx,
 			}
 			combined.Units = append(combined.Units, uRes)

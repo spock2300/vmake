@@ -91,10 +91,15 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		TargetOS:         result.TargetOS,
 		BuildCtxs:        result.BuildCtxs,
 		TargetPlacements: result.TargetPlacements,
+		BuildClosure:     result.BuildClosure,
+		InstallClosure:   result.InstallClosure,
 		Ctx:              ctx,
 	}
 	installer := build.NewArtifactInstaller(result.Graph, result.PkgDirs, effectivePrefix)
 	installer.SetInstallType(opts.InstallType)
+	if result.InstallClosure.Active != nil {
+		installer.SetClosure(result.InstallClosure)
+	}
 	if err := installUnitPackages(ctx, singleUnit, installer, opts.Prefix); err != nil {
 		return err
 	}

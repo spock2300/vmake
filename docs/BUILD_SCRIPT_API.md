@@ -963,6 +963,8 @@ func MatchVersion(available []string, constraint string) (string, bool)
 | `--install-type` | | `runtime`（默认）或 `sdk` |
 | `--manifest` | | 从清单文件固定版本 |
 | `--tests` | | 包含测试目标 |
+| `--package` | | 仅构建/安装匹配包的活跃目标及其依赖；可重复，跨请求单元全局选择，每个条目必须至少匹配一个活跃目标，未匹配单元跳过但保留所需跨单元目标依赖 |
+| `--target` | | 仅构建/安装匹配 `<package>:<target>` 的活跃目标及其依赖；可重复，校验与跨单元语义同 `--package`；安装复用同一过滤后的闭包 |
 | `--jobs` | `-j` | 目标、target 内部编译及 Make/CMake helper 的共享并行上限（0 = CPU 数，1 = 串行）；独立 target 按依赖 DAG 并行 |
 | `--keep-going` | `-k` | 某目标失败后继续构建其他独立目标 |
 | `--explain` | | 输出编译/链接目标重建原因 |

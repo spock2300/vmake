@@ -57,6 +57,7 @@ type declareStage struct {
 }
 
 type planStage struct {
-	graph *build.BuildGraph
-	job   *build.BuildJob
+	graph    *build.BuildGraph
+	job      *build.BuildJob
+	closures unitClosures
 }

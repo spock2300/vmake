@@ -217,7 +217,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 7. **restoreKConfigs** — 从 config.json 恢复 KConfig 配置（详见 KConfig 章节）
 8. **executeOnBuild** — 执行所有 `OnBuild` 回调，生成 `map[string]*Target`
 9. **build.BuildTargetGraph** — 统一 `graphBuilder` 构建依赖图，将包级通配（`pkg:*` / `UseRequires()`）展开为默认非测试目标闭包，并强校验双层 DAG（target 级无环 + 合并 `AddRequires`/`AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` 的包级无环，拦截跨包反向 target 环）、Go 风格 `internal/` 可见性、非测试→测试显式依赖及 `AddObjectInputs` 约束
-10. **build.BuildEnv / BuildJob** — `BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 与活动闭包（`TargetClosure`）的瞬时快照
+10. **计划内目标选择 / build.BuildEnv / BuildJob** — `pipeline.selectUnitClosures` 一次计算 1..N 单元的 build+install 闭包对并携带到结果；`--package`/`--target` 跨单元全局校验每个条目、跳过无匹配单元并保留所需跨单元依赖，安装器消费同一 install 闭包。`BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 与活动闭包（`TargetClosure`）的瞬时快照
 11. **BuildJob.Run()** → 按 toolchain + platform 分组 → `newScheduler(...)` → `BuildAll()`:
     - `runClosure`（由 `BuildGraph.ActiveClosure` 计算，多单元经 `resolveUnitClosures` 反向传播跨单元根）按依赖 DAG 执行活动目标：依赖成功后才就绪，独立目标最多并行 `-j` 个；默认首次失败停止派发、等待在途完成，`-k` 继续独立目标，错误按闭包顺序聚合（ADR-0013）
     - 每个原生 Target: resolveTarget → prepareTarget → compileAll（含基于 `.d` 依赖文件的跨包头文件边界校验：拦截未声明依赖头文件、传递包含与非 `PublicIncludes` 私有头文件，命中增量缓存时同样校验）→ finalizeTarget（执行链接/prebuilt、postLink、提交成功记录）→ publishTarget；TargetVoid 在 finalizeTarget 调用 BuildFunc

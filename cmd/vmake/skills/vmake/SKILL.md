@@ -103,7 +103,7 @@ Local/root packages (including local `SetGit`) write `build/<keyDir>/`; remote r
 
 ## Core Invariants
 
-- **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). There is **no package/target filter flag** (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). `SetRoot(true)` was removed in VMake 2.0.
+- **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). `vmake build`/`rebuild` support repeatable `--package <pkg>` and `--target <package>:<target>` filters (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). Filters select globally across requested units, validate every entry against active targets, skip units with no match while retaining required cross-unit target dependencies, and install consumes the same filtered closure; `vmake test` does not apply target filters. `SetRoot(true)` was removed in VMake 2.0.
 - **Toolchain Resolution Order**: (1) `entries.<pkg>.options.toolchain` → (2) `--toolchain <name>` → (3) project `toolchain` option → (4) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (5) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `ctx.Env()["CC"]` is the resolved absolute path.
 - **High-Frequency Script Pitfalls**:
   - Pass `[]string` directly to `...any` setters/removers (`t.AddCFlags(flags)`, `t.RemoveCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
