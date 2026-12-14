@@ -30,7 +30,7 @@ type pkgCleanEntry = pipeline.PkgCleanEntry
 
 func (app *cliApp) runClean(cmd *cobra.Command, args []string) {
 	app.commandStorageLocks()
-	ctx, ok := app.openProjectBestEffort(projectOptions{softGitignore: true})
+	ctx, ok := app.openCleanProject(cleanAllFlag)
 	if ok {
 		defer closeProject(ctx)
 	}

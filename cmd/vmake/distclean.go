@@ -39,7 +39,7 @@ func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
 	app.commandStorageLocks()
 	fatalErr(kconfig.CheckRecovery(findProjectDir()))
 	fatalErr(buildreport.InvalidateReports(findProjectDir()))
-	ctx, ok := app.openProjectBestEffort(projectOptions{softGitignore: true})
+	ctx, ok := app.openCleanProject(true)
 	defer closeProject(ctx)
 	if ok {
 		vlog.Info("")

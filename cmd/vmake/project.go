@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/spock2300/vmake/internal/storage"
+	"github.com/spock2300/vmake/pkg/lockfile"
+	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -111,9 +113,14 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	return ctx, nil
 }
 
-func (app *cliApp) openProjectBestEffort(opts projectOptions) (*RuntimeContext, bool) {
-	ctx, err := app.openProject(opts)
+func (app *cliApp) openCleanProject(all bool) (*RuntimeContext, bool) {
+	ctx, err := app.openProject(projectOptions{softGitignore: true})
 	if err != nil {
+		if all && errors.Is(err, lockfile.ErrUnsupportedVersion) {
+			vlog.Info("Skipping OnClean: %v", err)
+			root := findProjectDir()
+			return newRuntimeContext(pipeline.ResolveParams{WorkDir: root, Paths: pipelinePathsAt(root)}, app.commandStorageLocks()), false
+		}
 		var resolveErr *projectResolveError
 		if errors.As(err, &resolveErr) {
 			return resolveErr.ctx, false

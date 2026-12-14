@@ -1,6 +1,7 @@
 package lockfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -12,6 +13,8 @@ const (
 	LockVersion  = 2
 	LockfileName = "vmake.lock"
 )
+
+var ErrUnsupportedVersion = errors.New("unsupported lockfileVersion")
 
 type LockedContainer struct {
 	Version string `json:"version,omitempty"`
@@ -45,7 +48,7 @@ func Load(path string) (*Lock, error) {
 		return nil, err
 	}
 	if l.LockVersion != LockVersion {
-		return nil, fmt.Errorf("unsupported lockfileVersion %d (expected %d); regenerate with 'vmake deps sync' or remove %s", l.LockVersion, LockVersion, path)
+		return nil, fmt.Errorf("%w %d (expected %d) in %s; to re-resolve dependencies, move the lockfile aside, then run 'vmake deps sync'", ErrUnsupportedVersion, l.LockVersion, LockVersion, path)
 	}
 	if l.Containers == nil {
 		l.Containers = make(map[string]*LockedContainer)
@@ -61,6 +64,9 @@ func LoadOrCreate(path string) (*Lock, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			return New(), nil
+		}
+		if errors.Is(err, ErrUnsupportedVersion) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("lockfile %s is corrupt: %w", path, err)
 	}
