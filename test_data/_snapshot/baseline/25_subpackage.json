@@ -6,7 +6,9 @@
   ],
   "manifest": {
     "toolchain": "host",
-    "mode": "debug",
+    "optimization": "0",
+    "debugInfo": true,
+    "assertions": true,
     "packages": [
       {
         "name": "subtest/mother",
@@ -25,16 +27,16 @@
   "install_files": [
     {
       "path": "bin/app",
-      "size": 18831,
-      "hash": "df6494ab9d5a5090bdbbea86117698f49b5ae186e8cab483c2e73155db0676f5"
+      "size": 18855,
+      "hash": "74e662852f869fec193bbf079ad49205ca3d639d95727735ff9a2163484c9728"
     }
   ],
   "build_files": [
     {
       "path": "compile_commands.json",
-      "size": 6137,
-      "hash": "746529db698eedab98dcb037868f49fef7aded0979f5587e3022840568345a8f"
+      "size": 6187,
+      "hash": "477fd9ee4cc40d420bf0c967ba4302f10c3a62584d37a429ee202617ea67118a"
     }
   ],
-  "install_tree_hash": "0205c65ab8e64d1b82465f11ffda9b391c7ba2c5ea5b0265623e263ddcafde16"
+  "install_tree_hash": "1d8087d62ea6486d384c44fb3d327e28dc02406ae90229c38e3580a5c102bd4c"
 }

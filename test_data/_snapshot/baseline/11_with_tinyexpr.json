@@ -21,6 +21,12 @@
         "name": "//",
         "source": "local",
         "path": "."
+      },
+      {
+        "name": "official",
+        "source": "registry",
+        "url": "git@github.com:spock2300/vmake_repo.git",
+        "ref": "775c6ed35715365a1d19137e8ff688949234550d"
       }
     ]
   },
@@ -28,15 +34,15 @@
     {
       "path": "bin/tinyexpr_test",
       "size": 37906,
-      "hash": "c1675f13341f0df110399a2779659de69cab37d0d02974bc9f226b5e137858f1"
+      "hash": "3347901c23f44b131f19da6a4dfe7b1fa9790f05031194240b703616f4621b8b"
     }
   ],
   "build_files": [
     {
       "path": "compile_commands.json",
-      "size": 2569,
-      "hash": "1eea0a9ac1322da99c47019e3e13d869d06cd422bcd33ac7f1d15f7bcd38e397"
+      "size": 2575,
+      "hash": "0c590afcfca3546f11417acf074ae2badba5896c4c648004475afcfa7f6f1a60"
     }
   ],
-  "install_tree_hash": "29206ea9815037f3fd1cbe0cd94fa66d3e2db8f2d8f8942aae49b086812cc0dd"
+  "install_tree_hash": "9bda72532af7dd21e9bf8b8663dcf19dab6b7577f4962fe5cae254ffc2607a5c"
 }
