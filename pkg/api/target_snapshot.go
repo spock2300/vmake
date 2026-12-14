@@ -3,6 +3,8 @@ package api
 import (
 	"maps"
 	"slices"
+
+	"github.com/spock2300/vmake/pkg/externalplan"
 )
 
 func SnapshotTarget(target *Target) *Target {
@@ -32,6 +34,7 @@ func SnapshotTarget(target *Target) *Target {
 	copy.inputs = slices.Clone(target.inputs)
 	copy.outputs = slices.Clone(target.outputs)
 	copy.genRules = slices.Clone(target.genRules)
+	copy.externalActions = cloneExternalActions(target.externalActions)
 	copy.postLinks = slices.Clone(target.postLinks)
 	for i := range copy.postLinks {
 		copy.postLinks[i].Args = slices.Clone(copy.postLinks[i].Args)
@@ -57,4 +60,23 @@ func SnapshotTarget(target *Target) *Target {
 		}
 	}
 	return &copy
+}
+
+func cloneExternalActions(actions []externalplan.Action) []externalplan.Action {
+	if len(actions) == 0 {
+		return nil
+	}
+	out := make([]externalplan.Action, len(actions))
+	for i, action := range actions {
+		out[i] = action
+		out[i].Command = slices.Clone(action.Command)
+		out[i].Env = maps.Clone(action.Env)
+		out[i].Inputs = slices.Clone(action.Inputs)
+		out[i].Outputs = slices.Clone(action.Outputs)
+		if action.Cacheable != nil {
+			value := *action.Cacheable
+			out[i].Cacheable = &value
+		}
+	}
+	return out
 }

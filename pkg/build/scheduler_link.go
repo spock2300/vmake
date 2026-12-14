@@ -24,6 +24,9 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 		return false, err
 	}
 	target := resolved.Node.Target
+	if actions := api.BindTargetExternalActions(target); len(actions) > 0 {
+		return s.finalizeExternalActions(resolved, pkgInfo, actions)
+	}
 	if len(target.PostLinkDeps()) > 0 && len(target.PostLinkSteps()) == 0 {
 		return false, fmt.Errorf("target %s: AddPostLinkDeps requires at least one post-link step (use AddInputs/AddOutputs for TargetVoid incremental tracking)", resolved.Node.FullName)
 	}
