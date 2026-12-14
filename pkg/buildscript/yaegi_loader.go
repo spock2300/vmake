@@ -134,7 +134,7 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 
 	pkg := api.NewPackage()
 	scriptFS.SetBaseFunc(func() string {
-		if dir := api.BindActiveExecDir(); dir != "" {
+		if dir := api.BindActiveExecDir(src.Name); dir != "" {
 			return dir
 		}
 		return src.Dir

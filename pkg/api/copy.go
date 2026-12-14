@@ -22,27 +22,34 @@ func CopyFile(src, dest string) error {
 	if err != nil {
 		return err
 	}
-	destFile, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE, 0666)
-	if err != nil {
-		return err
-	}
-	defer destFile.Close()
-
-	destInfo, err := destFile.Stat()
-	if err != nil {
-		return err
-	}
-	if os.SameFile(srcInfo, destInfo) {
+	if destInfo, err := os.Stat(dest); err == nil && os.SameFile(srcInfo, destInfo) {
 		return fmt.Errorf("copy file %s -> %s: source and destination are the same file", src, dest)
 	}
-	if err := destFile.Truncate(0); err != nil {
+	target := dest
+	if info, err := os.Lstat(dest); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if resolved, err := filepath.EvalSymlinks(dest); err == nil {
+			target = resolved
+		}
+	}
+	staged, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".vmake-copy-*")
+	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(destFile, srcFile); err != nil {
-		return err
+	name := staged.Name()
+	defer os.Remove(name)
+	_, copyErr := io.Copy(staged, srcFile)
+	chmodErr := staged.Chmod(srcInfo.Mode())
+	closeErr := staged.Close()
+	if copyErr != nil {
+		return copyErr
 	}
-
-	return destFile.Chmod(srcInfo.Mode())
+	if chmodErr != nil {
+		return chmodErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return fs.ReplaceFile(name, target)
 }
 
 type CopyFilter func(path string, isDir bool) bool

@@ -171,7 +171,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 `ctx.Prefix()` 原样返回工具链配置的前缀，例如 `arm-none-eabi-`，包含末尾的 `-`，不补充安装目录。拼接工具名时直接使用 `ctx.Prefix() + "gcc"`，不能再添加 `-`。迁移旧脚本时，应检查 `ctx.Prefix() + "-gcc"` 和传给外部工具链文件的前缀参数；要求目标三元组的参数使用 `ctx.TargetTriple()`。
 
-`ctx.Env()` 返回已解析的工具路径，并把工具链的 `InstallPath/bin` 和绝对路径编译器 `CC`／`CXX` 所在目录前置到 `PATH`。`ctx.Run`、`ctx.RunIn`、`ctx.RunEnv`、`ctx.Exec` 及 CMake／Make 辅助方法也自动传递这个 `PATH`，外部程序启动的子进程会继承它；vmake 不修改进程级环境。`ctx.RunEnv` 显式提供的 `PATH` 优先，可以替换自动生成的路径。工具链声明安装目录时，`CROSS_COMPILE` 包含该目录下的 `bin` 路径和完整前缀，例如 `/path/to/toolchain/bin/arm-none-eabi-`，同样不能再添加 `-`。`CFLAGS`／`CXXFLAGS`／`LDFLAGS` 来自本包的默认与全局选项。CMake 工程优先使用 `ctx.CMakeConfigure()`，它会自动传递已解析的工具。仅在 API 无法表达的特殊操作中手动调用 CMake，并使用 `ctx.Env()["CC"]`、`ctx.Env()["CXX"]`、`ctx.Env()["AR"]` 等路径，避免从前缀重建工具名并依赖 PATH。
+`ctx.Env()` 返回已解析的工具路径，并把工具链的 `InstallPath/bin` 和绝对路径编译器 `CC`／`CXX` 所在目录前置到 `PATH`。`ctx.Run`、`ctx.RunIn`、`ctx.RunEnv`、`ctx.Exec` 及 CMake／Make 辅助方法也自动传递这个 `PATH`，外部程序启动的子进程会继承它；vmake 不修改进程级环境。`ctx.Exec` 在包的 `SourceDir()` 中执行命令。`ctx.RunEnv` 显式提供的 `PATH` 优先，可以替换自动生成的路径。工具链声明安装目录时，`CROSS_COMPILE` 包含该目录下的 `bin` 路径和完整前缀，例如 `/path/to/toolchain/bin/arm-none-eabi-`，同样不能再添加 `-`。`CFLAGS`／`CXXFLAGS`／`LDFLAGS` 来自本包的默认与全局选项。CMake 工程优先使用 `ctx.CMakeConfigure()`，它会自动传递已解析的工具。仅在 API 无法表达的特殊操作中手动调用 CMake，并使用 `ctx.Env()["CC"]`、`ctx.Env()["CXX"]`、`ctx.Env()["AR"]` 等路径，避免从前缀重建工具名并依赖 PATH。
 
 ### RTOS 工具访问器（`ctx *BuildContext`）
 
@@ -209,7 +209,7 @@ func (ctx *BuildContext) RunEnv(env map[string]string, name string, args ...stri
 
 在 VMake 中构建 CMake 工程时，优先使用 `CMakeConfigure`、`CMakeBuild`、`CMakeInstall`。工具链解析、跨平台路径、构建目录、安装前缀、构建配置和并行规则由 API 管理；build.go 只声明项目选项及专用步骤。仅在 API 无法表达的特殊操作中直接调用 cmake。
 
-三阶段共用 `CMakeBuildDir()`，默认是 `BuildDir()/cmake`。源码默认取 `SourceDir()`。`CMakeInstallDir()` 默认返回远程包的 `InstallDir()`，本地包则使用 `BuildDir()/staging`。通过目录 setter 修改时，相对路径基于 `BuildDir()`，绝对路径保持不变。这些设置不改变 `PkgDirs` 或远程包发布机制；远程包使用自定义安装目录时，需要将产物发布到原有 `InstallDir()` 或显式声明产物。
+三阶段共用 `CMakeBuildDir()`，默认是 `BuildDir()/cmake`。源码默认取 `SourceDir()`。`CMakeInstallDir()` 默认返回远程包的 `InstallDir()`，本地包则使用 `BuildDir()/staging`。通过目录 setter 修改时，相对路径基于 `BuildDir()`，绝对路径保持不变。这些设置不改变 `PkgDirs` 或远程包发布机制；远程包使用自定义安装目录时，需要将产物发布到原有 `InstallDir()` 或显式声明产物。同一包的 CMake 辅助调用会串行执行，但独立目标不应共享同一个 CMake 构建树并交错 configure/build；请把同一构建树的 CMake 工作放在一个目标内，或用 `AddDeps` 建立顺序。
 
 默认构建配置按 `optimization`/`debug_info` 轴选择 Debug／RelWithDebInfo／Release／MinSizeRel，`SetCMakeBuildType("MinSizeRel")` 等设置对 configure、build、install 均生效。Build、Install 的显式 `--config` 覆盖本次调用的配置。通过 setter 管理构建目录、安装前缀和默认构建类型；原生目录覆盖参数、`--prefix`、`-DCMAKE_INSTALL_PREFIX`、`-DCMAKE_BUILD_TYPE` 会报错并提示对应 setter，其他项目参数继续透传。
 
@@ -740,7 +740,7 @@ VMake 2.0 将**模块容器**（git 仓库/分发与版本单元，由 `vmake.js
 
 ## 文件 IO 与工作目录（ScriptFS）
 
-ScriptFS 包装的相对路径在 `pkg.SourceDir()` 已设置时以它为基准，否则以 **build.go 所在目录** 为基准（加载/发现阶段，以及本地 SetGit 源码尚未绑定到 `SourceDir` 时）。`OnBuild`/`OnInstall`/`OnClean` 回调执行期间，进程 cwd 是绑定后的 `SourceDir()`；`OnConfig` 在源码绑定前运行，cwd 是加载的 build.go 目录（registry 包为 wrapper checkout，native/local 通常与 `SourceDir()` 相同）。`TargetVoid` 的 `SetBuildFunc` 由调度器稍后调用，不经过这层 cwd 切换。远程包绑定到项目内该包唯一的工作树（`.vmake_deps/`），所有配置共享；补丁与配置会就地修改这棵树，不会写回上游。
+ScriptFS 包装的相对路径以当前包的活动脚本目录为基准：`OnBuild`/`OnInstall`/`OnClean` 及延迟生成器回调期间为绑定后的 `SourceDir()`（未绑定源码时回退到 **build.go 所在目录**）；`OnConfig` 期间为加载的 build.go 目录（registry 包为 wrapper checkout，native/local 通常与 `SourceDir()` 相同）；`OnPackage` 以及 `TargetVoid` 的 `SetBuildFunc` 回退到 build.go 所在目录。`os.Getwd()` 返回这个 ScriptFS 基准目录。为避免并行目标回调竞争，进程 cwd 在所有回调（包括 `OnBuild`/`OnInstall`/`OnClean` 和生成器回调）期间保持为 vmake 启动目录，不执行进程级 chdir。远程包绑定到项目内该包唯一的工作树（`.vmake_deps/`），所有配置共享；补丁与配置会就地修改这棵树，不会写回上游。
 
 `vmake pkg link <target> <path>` 是例外：目标成为 `InPlace` 来源，`ctx.SourceDir()` 指向本地 git 工作树，`BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/out/<canonical-key>/<keyDir>/`；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包仍物化到 `.vmake_deps/src/<canonical-key>/src`。link 会删除目标已有的物化工作树和 `state.json`，保留输出与同级其他源码树；`vmake pkg unlink` 后下一次构建重新物化。
 
@@ -757,7 +757,7 @@ cmd := exec.Command("git", "status")
 
 限制：
 - `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
-- 未包装的长尾 API 仍按进程 cwd 解析：`OnBuild`/`OnInstall`/`OnClean` 期间是 `SourceDir()`，`OnConfig` 是加载的 build.go 目录，`OnPackage`（加载阶段）以及 `SetBuildFunc` 等边界外代码则是 vmake 进程 cwd。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`；请用绝对路径或 `filepath.Join(ctx.SourceDir(), ...)` 显式锚定
+- 未包装的长尾 API 按进程 cwd 解析，而进程 cwd 在所有回调期间都是 vmake 启动目录，不随 ScriptFS 基准切换。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`、`filepath.Abs`；请用绝对路径或 `filepath.Join(ctx.SourceDir(), ...)` 显式锚定。`ctx.Exec` 在 `ctx.SourceDir()` 中运行
 - 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）
 
 ## 条件依赖
@@ -963,7 +963,7 @@ func MatchVersion(available []string, constraint string) (string, bool)
 | `--install-type` | | `runtime`（默认）或 `sdk` |
 | `--manifest` | | 从清单文件固定版本 |
 | `--tests` | | 包含测试目标 |
-| `--jobs` | `-j` | 当前 target 的编译并行上限，同时约束 Make/CMake helper（0 = CPU 数，1 = 串行）；target 之间始终串行 |
+| `--jobs` | `-j` | 目标、target 内部编译及 Make/CMake helper 的共享并行上限（0 = CPU 数，1 = 串行）；独立 target 按依赖 DAG 并行 |
 | `--keep-going` | `-k` | 某目标失败后继续构建其他独立目标 |
 | `--explain` | | 输出编译/链接目标重建原因 |
 

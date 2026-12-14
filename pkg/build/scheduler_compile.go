@@ -150,6 +150,11 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 		ForceReason:  "depfile missing or unreadable",
 	}
 	upToDate, postInputs, err := s.runPlannedAction(ctx, action, func(ctx context.Context) ([]string, error) {
+		release, err := s.acquireExecutionSlot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		if s.stats != nil {
 			s.stats.RecordCompile(resolved.Node.FullName, src)
 		}

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -89,14 +91,15 @@ func (pi *PkgInfo) RspDir() string {
 }
 
 type toolProfile struct {
-	voidIdentity  string
-	toolchain     *toolchain.Toolchain
-	platform      api.Platform
-	resolvedTools *ResolvedTools
-	compiler      *Compiler
-	linker        *Linker
-	axes          api.BuildAxes
-	globalFlags   [4][]string
+	voidIdentityMu sync.Mutex
+	voidIdentity   string
+	toolchain      *toolchain.Toolchain
+	platform       api.Platform
+	resolvedTools  *ResolvedTools
+	compiler       *Compiler
+	linker         *Linker
+	axes           api.BuildAxes
+	globalFlags    [4][]string
 }
 
 func newToolProfile(
@@ -163,6 +166,11 @@ func (p *toolProfile) toolchainEnv() map[string]string {
 	return p.toolchain.CommandEnv()
 }
 
+type packageGeneration struct {
+	done chan struct{}
+	err  error
+}
+
 type Scheduler struct {
 	ctx            context.Context
 	graph          *BuildGraph
@@ -182,20 +190,63 @@ type Scheduler struct {
 	session        *Session
 	canonCache     *pathCanonCache
 
-	auditor   *headerAuditor
-	auditorMu sync.Mutex
-	genMu     sync.Mutex
-	genErr    map[string]error
+	auditor         *headerAuditor
+	auditorMu       sync.Mutex
+	genMu           sync.Mutex
+	genRuleMu       sync.Mutex
+	publishMu       sync.Mutex
+	genErr          map[string]error
+	generation      map[string]*packageGeneration
+	genOutputs      map[string]string
+	publishLocks    map[string]*sync.Mutex
+	fallbackProfile toolProfile
+	gate            *buildruntime.Gate
+	gateOnce        sync.Once
+}
+
+func (s *Scheduler) publishLock(pkgName string) *sync.Mutex {
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
+	if s.publishLocks == nil {
+		s.publishLocks = make(map[string]*sync.Mutex)
+	}
+	lock := s.publishLocks[pkgName]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		s.publishLocks[pkgName] = lock
+	}
+	return lock
+}
+
+func (s *Scheduler) executionGate() *buildruntime.Gate {
+	s.gateOnce.Do(func() {
+		if s.gate != nil {
+			return
+		}
+		capacity := s.numWorkers
+		if capacity < 1 {
+			capacity = runtime.NumCPU()
+		}
+		if capacity < 1 {
+			capacity = 1
+		}
+		s.gate = buildruntime.NewGate(capacity)
+	})
+	return s.gate
+}
+
+func (s *Scheduler) acquireExecutionSlot(ctx context.Context) (func(), error) {
+	return s.executionGate().Reserve(ctx, 1)
 }
 
 func (s *Scheduler) profileFor(pkgName string) *toolProfile {
 	if p := s.pkgProfiles[pkgName]; p != nil {
 		return p
 	}
-	if s.defaultProfile == nil {
-		s.defaultProfile = &toolProfile{}
+	if s.defaultProfile != nil {
+		return s.defaultProfile
 	}
-	return s.defaultProfile
+	return &s.fallbackProfile
 }
 
 func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved *ResolvedTarget, actionRan bool) *targetOutcome {
@@ -273,54 +324,9 @@ func (s *Scheduler) activeClosure() TargetClosure {
 }
 
 func (s *Scheduler) BuildAll() error {
-	var errs []error
-	failedTargets := make(map[string]bool)
 	closure := s.activeClosure()
 	s.closure = closure
-	if s.numWorkers > 1 && len(closure.Order) > 1 {
-		errs = s.buildAllParallel(closure)
-		root := s.rootDir
-		if root == "" {
-			root = "."
-		}
-		if err := s.ccWriter.Save(filepath.Join(root, "build", "compile_commands.json")); err != nil {
-			errs = append(errs, err)
-		}
-		return errors.Join(errs...)
-	}
-	err := closure.ForEach(s.graph, func(node *BuildNode) error {
-		if err := s.ctx.Err(); err != nil {
-			return err
-		}
-		if s.depsFailed(node, failedTargets) {
-			vlog.Info("[skip] %s (dependency failed)", node.FullName)
-			failedTargets[node.FullName] = true
-			return nil
-		}
-		var buildErr error
-		if s.session != nil {
-			buildKey := ""
-			if info := s.pkgInfo(node.PkgName); info != nil {
-				buildKey = info.BuildKey
-			}
-			buildErr = s.session.ExecuteKeyed(buildKey, node.FullName, func() error {
-				return s.Build(node.FullName)
-			})
-		} else {
-			buildErr = s.Build(node.FullName)
-		}
-		if buildErr != nil {
-			failedTargets[node.FullName] = true
-			errs = append(errs, buildErr)
-			if !s.keepGoing || s.ctx.Err() != nil {
-				return buildErr
-			}
-		}
-		return nil
-	})
-	if err != nil && len(errs) == 0 {
-		errs = append(errs, err)
-	}
+	errs := s.runClosure(closure)
 	root := s.rootDir
 	if root == "" {
 		root = "."
@@ -336,7 +342,7 @@ type targetRunResult struct {
 	err  error
 }
 
-func (s *Scheduler) buildAllParallel(closure TargetClosure) []error {
+func (s *Scheduler) runClosure(closure TargetClosure) []error {
 	orderIndex := make(map[string]int, len(closure.Order))
 	for i, name := range closure.Order {
 		orderIndex[name] = i
@@ -372,56 +378,77 @@ func (s *Scheduler) buildAllParallel(closure TargetClosure) []error {
 		}
 	}
 	sortByName(ready)
+	workers := s.numWorkers
+	if workers < 1 {
+		workers = 1
+	}
 	completed := make(chan targetRunResult, len(closure.Order))
-	var errs []error
 	inFlight := 0
 	remaining := len(closure.Order)
 	stop := false
-	var markDone func(string, bool)
-	markDone = func(name string, failed bool) {
-		remaining--
-		for _, dep := range dependents[name] {
-			indegree[dep]--
-			if failed {
-				failedDeps[dep]++
-			}
-			if indegree[dep] == 0 {
+	failures := make(map[string]error)
+	var ctxErr error
+	type doneNode struct {
+		name   string
+		failed bool
+	}
+	markDone := func(name string, failed bool) {
+		queue := []doneNode{{name: name, failed: failed}}
+		for len(queue) > 0 {
+			current := queue[0]
+			queue = queue[1:]
+			remaining--
+			for _, dep := range dependents[current.name] {
+				indegree[dep]--
+				if current.failed {
+					failedDeps[dep]++
+				}
+				if indegree[dep] != 0 {
+					continue
+				}
 				if failedDeps[dep] > 0 {
 					vlog.Info("[skip] %s (dependency failed)", dep)
-					markDone(dep, true)
+					queue = append(queue, doneNode{name: dep, failed: true})
 				} else {
 					ready = append(ready, dep)
 				}
 			}
 		}
 	}
+	runTarget := func(name string) error {
+		node := s.graph.Nodes[name]
+		buildKey := ""
+		if node != nil {
+			if info := s.pkgInfo(node.PkgName); info != nil {
+				buildKey = info.BuildKey
+			}
+		}
+		if s.session != nil {
+			return s.session.ExecuteKeyed(buildKey, name, func() error { return s.Build(name) })
+		}
+		return s.Build(name)
+	}
+	gate := s.executionGate()
 	for remaining > 0 {
-		for !stop && inFlight < s.numWorkers && len(ready) > 0 {
+		var batch []string
+		for !stop && inFlight+len(batch) < workers && len(ready) > 0 {
 			if err := s.ctx.Err(); err != nil {
+				ctxErr = err
 				stop = true
-				errs = append(errs, err)
 				break
 			}
 			sortByName(ready)
-			name := ready[0]
+			batch = append(batch, ready[0])
 			ready = ready[1:]
-			inFlight++
-			go func(name string) {
-				node := s.graph.Nodes[name]
-				buildKey := ""
-				if node != nil {
-					if info := s.pkgInfo(node.PkgName); info != nil {
-						buildKey = info.BuildKey
-					}
-				}
-				var err error
-				if s.session != nil {
-					err = s.session.ExecuteKeyed(buildKey, name, func() error { return s.Build(name) })
-				} else {
-					err = s.Build(name)
-				}
-				completed <- targetRunResult{name: name, err: err}
-			}(name)
+		}
+		if len(batch) > 0 && !stop {
+			gate.AddActive(len(batch))
+			inFlight += len(batch)
+			for _, name := range batch {
+				go func(name string) {
+					completed <- targetRunResult{name: name, err: runTarget(name)}
+				}(name)
+			}
 		}
 		if inFlight == 0 {
 			if stop || (len(ready) == 0 && remaining > 0) {
@@ -431,26 +458,34 @@ func (s *Scheduler) buildAllParallel(closure TargetClosure) []error {
 		}
 		res := <-completed
 		inFlight--
+		gate.AddActive(-1)
 		if res.err != nil {
-			errs = append(errs, res.err)
+			failures[res.name] = res.err
 			if !s.keepGoing || s.ctx.Err() != nil {
 				stop = true
 			}
-			markDone(res.name, true)
-		} else {
-			markDone(res.name, false)
+		}
+		markDone(res.name, res.err != nil)
+	}
+	var errs []error
+	for _, name := range closure.Order {
+		if err, ok := failures[name]; ok {
+			errs = append(errs, err)
+		}
+	}
+	if ctxErr != nil {
+		duplicate := false
+		for _, err := range errs {
+			if errors.Is(err, ctxErr) {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			errs = append(errs, ctxErr)
 		}
 	}
 	return errs
-}
-
-func (s *Scheduler) depsFailed(node *BuildNode, failedTargets map[string]bool) bool {
-	for _, dep := range node.Deps {
-		if failedTargets[dep] {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Scheduler) Build(fullName string) error {
@@ -533,10 +568,27 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 
 func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 	s.genMu.Lock()
-	defer s.genMu.Unlock()
 	if s.pkgGenerated[pkgName] {
-		return s.genErr[pkgName]
+		err := s.genErr[pkgName]
+		s.genMu.Unlock()
+		return err
 	}
+	if s.generation == nil {
+		s.generation = make(map[string]*packageGeneration)
+	}
+	if entry := s.generation[pkgName]; entry != nil {
+		s.genMu.Unlock()
+		<-entry.done
+		return entry.err
+	}
+	entry := &packageGeneration{done: make(chan struct{})}
+	s.generation[pkgName] = entry
+	s.genMu.Unlock()
+
+	err := s.preparePackageGenerated(pkgName)
+
+	s.genMu.Lock()
+	entry.err = err
 	if s.pkgGenerated == nil {
 		s.pkgGenerated = make(map[string]bool)
 	}
@@ -544,9 +596,16 @@ func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 		s.genErr = make(map[string]error)
 	}
 	s.pkgGenerated[pkgName] = true
+	s.genErr[pkgName] = err
+	close(entry.done)
+	s.genMu.Unlock()
+	return err
+}
+
+func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 	spec := s.packages[pkgName]
 	bctx := spec.BuildCtx
-	if bctx == nil || !api.BindBuildContextHasGenerators(bctx) {
+	if bctx == nil {
 		return nil
 	}
 	pkgInfo := spec.Info
@@ -554,13 +613,20 @@ func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 		return nil
 	}
 	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
-	err := api.BindBuildContextRunGenerators(bctx, pkgInfo.SourceDir, buildDir, func(outPath string) {
+	if bctx.GenConfigHeader() {
+		generatedDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.GeneratedDir())
+		if err := s.generateConfigHeader(pkgName, bctx, generatedDir); err != nil {
+			return err
+		}
+	}
+	if !api.BindBuildContextHasGenerators(bctx) {
+		return nil
+	}
+	return api.BindBuildContextRunGenerators(bctx, pkgInfo.SourceDir, buildDir, func(outPath string) {
 		if s.hashes != nil {
 			s.hashes.evict(pkgInfo.SourceDir, []string{outPath})
 		}
 	})
-	s.genErr[pkgName] = err
-	return err
 }
 
 func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, workDir string) error {
@@ -568,16 +634,8 @@ func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, wo
 
 	genRules := node.Target.GenRules()
 	if len(genRules) > 0 {
-		generatedDir := pkgInfo.GeneratedDir()
-		if err := runGenRulesContext(s.ctx, genRules, resolveWorkPath(workDir, generatedDir), workDir); err != nil {
-			return err
-		}
-	}
-
-	bctx := s.packages[node.PkgName].BuildCtx
-	if bctx != nil && bctx.GenConfigHeader() {
-		generatedDir := pkgInfo.GeneratedDir()
-		if err := s.generateConfigHeader(node.PkgName, bctx, resolveWorkPath(workDir, generatedDir)); err != nil {
+		generatedDir := resolveWorkPath(workDir, pkgInfo.GeneratedDir())
+		if err := s.runTargetGenRules(resolved, genRules, generatedDir, workDir); err != nil {
 			return err
 		}
 	}
@@ -586,6 +644,41 @@ func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, wo
 		return fmt.Errorf("create build directory: %w", err)
 	}
 	return nil
+}
+
+func (s *Scheduler) runTargetGenRules(resolved *ResolvedTarget, rules []api.GenRule, generatedDir, workDir string) error {
+	s.genRuleMu.Lock()
+	defer s.genRuleMu.Unlock()
+	if s.genOutputs == nil {
+		s.genOutputs = make(map[string]string)
+	}
+	type claim struct {
+		path  string
+		owner string
+		fresh bool
+	}
+	claims := make([]claim, 0, len(rules))
+	for _, rule := range rules {
+		output := filepath.Join(generatedDir, rule.OutputStem()+".h")
+		owner := resolved.Node.FullName + ":" + rule.Input()
+		if prev, ok := s.genOutputs[output]; ok {
+			if prev != owner {
+				return fmt.Errorf("duplicate gen rule output %s from %s and %s", output, prev, owner)
+			}
+			continue
+		}
+		s.genOutputs[output] = owner
+		claims = append(claims, claim{path: output, owner: owner, fresh: true})
+	}
+	err := runGenRulesContext(s.ctx, rules, generatedDir, workDir)
+	if err != nil {
+		for _, c := range claims {
+			if c.fresh && s.genOutputs[c.path] == c.owner {
+				delete(s.genOutputs, c.path)
+			}
+		}
+	}
+	return err
 }
 
 func unique(s []string) []string {

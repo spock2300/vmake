@@ -297,7 +297,7 @@ SetKConfigPatches(map[string]string{
 
 ## 3.7 外部增量构建
 
-默认情况下，本地和远程包的 `TargetVoid` 回调在每个构建会话执行一次（若同时通过 `AddInputs` 和 `AddOutputs` 声明了输入与输出，则在产物完整且输入未变化时跳过回调）。同步子图与主图共享会话，已完成 target 不重复执行。回调内的 Make/CMake 负责读取配置、检查依赖及增量执行；失败后下一次构建仍进入回调。所有 VMake target 串行，`-j` 作为 target 内部编译及 Make/CMake helper 的并行上限。
+默认情况下，本地和远程包的 `TargetVoid` 回调在每个构建会话执行一次（若同时通过 `AddInputs` 和 `AddOutputs` 声明了输入与输出，则在产物完整且输入未变化时跳过回调）。同步子图与主图共享会话，已完成 target 不重复执行。回调内的 Make/CMake 负责读取配置、检查依赖及增量执行；失败后下一次构建仍进入回调。VMake target 按依赖 DAG 顺序执行，独立目标可并行，`-j` 作为目标、target 内部编译及 Make/CMake helper 的共享并行上限（ADR-0013）。
 
 ---
 

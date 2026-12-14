@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/spock2300/vmake/internal/exec"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -412,6 +413,7 @@ type BuildContext struct {
 	depSrcDirFunc        func(depRef string) string
 	depPackageDirFunc    func(depRef string) string
 	kconfigs             map[string]*KConfigResult
+	warnMu               sync.Mutex
 	warnings             []string
 	outputBindings       []outputBinding
 	generators           []buildGenerator
@@ -456,7 +458,9 @@ func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {
 		msg = fmt.Sprintf(format, args...)
 	}
 	if msg != "" {
+		ctx.warnMu.Lock()
 		ctx.warnings = append(ctx.warnings, msg)
+		ctx.warnMu.Unlock()
 	}
 	return ctx
 }
@@ -501,10 +505,26 @@ func (ctx *BuildContext) CFlags() string   { return ctx.env.cflags() }
 func (ctx *BuildContext) CXXFlags() string { return ctx.env.cxxflags() }
 func (ctx *BuildContext) LDFlags() string  { return ctx.env.ldflags() }
 
-func (ctx *BuildContext) GlobalCFlags() []string   { return ctx.env.globalCFlags }
-func (ctx *BuildContext) GlobalCxxFlags() []string { return ctx.env.globalCxxFlags }
-func (ctx *BuildContext) GlobalLdFlags() []string  { return ctx.env.globalLdFlags }
-func (ctx *BuildContext) GlobalLinks() []string    { return ctx.env.globalLinks }
+func (ctx *BuildContext) GlobalCFlags() []string {
+	ctx.env.flagsMu.RLock()
+	defer ctx.env.flagsMu.RUnlock()
+	return append([]string(nil), ctx.env.globalCFlags...)
+}
+func (ctx *BuildContext) GlobalCxxFlags() []string {
+	ctx.env.flagsMu.RLock()
+	defer ctx.env.flagsMu.RUnlock()
+	return append([]string(nil), ctx.env.globalCxxFlags...)
+}
+func (ctx *BuildContext) GlobalLdFlags() []string {
+	ctx.env.flagsMu.RLock()
+	defer ctx.env.flagsMu.RUnlock()
+	return append([]string(nil), ctx.env.globalLdFlags...)
+}
+func (ctx *BuildContext) GlobalLinks() []string {
+	ctx.env.flagsMu.RLock()
+	defer ctx.env.flagsMu.RUnlock()
+	return append([]string(nil), ctx.env.globalLinks...)
+}
 
 func (ctx *BuildContext) MergedCFlags(extra ...string) string {
 	return ctx.env.mergedCFlags(runtime.GOOS, extra...)
@@ -542,21 +562,27 @@ func (ctx *BuildContext) SetCMakeBuildDir(dir string) *BuildContext {
 	if dir == "" {
 		fatalScript(ctx.PackageName(), "SetCMakeBuildDir", "directory must not be empty")
 	}
+	ctx.env.flagsMu.Lock()
 	ctx.env.cmakeBuildDir = dir
+	ctx.env.flagsMu.Unlock()
 	return ctx
 }
 func (ctx *BuildContext) SetCMakeInstallDir(dir string) *BuildContext {
 	if dir == "" {
 		fatalScript(ctx.PackageName(), "SetCMakeInstallDir", "directory must not be empty")
 	}
+	ctx.env.flagsMu.Lock()
 	ctx.env.cmakeInstallDir = dir
+	ctx.env.flagsMu.Unlock()
 	return ctx
 }
 func (ctx *BuildContext) SetCMakeBuildType(config string) *BuildContext {
 	if strings.TrimSpace(config) == "" {
 		fatalScript(ctx.PackageName(), "SetCMakeBuildType", "build type must not be empty")
 	}
+	ctx.env.flagsMu.Lock()
 	ctx.env.cmakeConfig = config
+	ctx.env.flagsMu.Unlock()
 	return ctx
 }
 func (ctx *BuildContext) CMakeBuildDir() string {
@@ -569,15 +595,12 @@ func (ctx *BuildContext) CMakeGlobalFlagsArgs() []string {
 	return ctx.env.cmakeGlobalFlagsArgs(runtime.GOOS)
 }
 func (ctx *BuildContext) CMakeConfigure(extraArgs ...string) {
-	ctx.env.cfgVals = ctx.cfgVals
 	ctx.env.cmakeConfigure(ctx.pkg, extraArgs...)
 }
 func (ctx *BuildContext) CMakeBuild(extraArgs ...string) {
-	ctx.env.cfgVals = ctx.cfgVals
 	ctx.env.cmakeBuild(ctx.pkg, extraArgs...)
 }
 func (ctx *BuildContext) CMakeInstall(extraArgs ...string) {
-	ctx.env.cfgVals = ctx.cfgVals
 	ctx.env.cmakeInstall(ctx.pkg, extraArgs...)
 }
 
@@ -605,7 +628,7 @@ func (ctx *BuildContext) SetProvidedLinkerScript(path string) *BuildContext {
 }
 
 func (ctx *BuildContext) hostExecutedHelperStages() int {
-	return ctx.env.executedHelperStages
+	return ctx.env.executedHelperStagesCount()
 }
 
 func (ctx *BuildContext) setDepOutputFunc(fn func(string) string) *BuildContext {
@@ -758,13 +781,19 @@ func (ctx *BuildContext) ImportConfigs() []string { return ctx.importConfigs }
 func (ctx *BuildContext) Exec(name string, args ...string) {
 	ctx.env.requireExecution("Exec")
 	vlog.Info("  %s %s", name, strings.Join(args, " "))
+	dir := ctx.env.sourceDir(ctx.pkg)
 	if ctx.env.tc != nil || ctx.env.buildContext != nil {
-		if err := ctx.env.runIn("", nil, name, args...); err != nil {
+		if err := ctx.env.runIn(dir, nil, name, args...); err != nil {
 			fatalScript(ctx.PackageName(), "Exec", "%v", err)
 		}
 		return
 	}
-	if err := exec.RunToStdout("", name, args...); err != nil {
+	release, err := ctx.env.executionBudget().Reserve(ctx.env.executionContext(), 1)
+	if err == nil {
+		defer release()
+		err = exec.RunToStdout(dir, name, args...)
+	}
+	if err != nil {
 		fatalScript(ctx.PackageName(), "Exec", "%v", err)
 	}
 }
@@ -872,7 +901,7 @@ func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite f
 			err = normalizeScriptPanic(ctx.PackageName(), r)
 		}
 	}()
-	execInDir(sourceDir, func() {
+	execInDir(ctx.PackageName(), sourceDir, func() {
 		for _, g := range ctx.generators {
 			if g.exec != nil {
 				if runErr := g.exec(); runErr != nil {

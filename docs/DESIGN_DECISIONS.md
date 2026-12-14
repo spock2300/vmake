@@ -56,8 +56,8 @@
 
 ## DD-4: target 串行，外部回调交由原生工具增量
 
-- 状态: accepted
-- 决策: 所有 target 按依赖拓扑串行执行，只有当前 target 内部的源文件编译并行。Make/CMake helper 使用同一个 jobs 上限。多 unit 构建共享 `build.Session`、执行记录和预算；已完成的 target 不重复执行。
+- 状态: 执行顺序部分由 [ADR-0013](adr/0013-target-parallelism.md) 取代（独立 target 按 DAG 并行；外部回调语义不变）
+- 决策: ~~所有 target 按依赖拓扑串行执行~~（现由 ADR-0013 规定为依赖拓扑顺序、独立目标并行），只有当前 target 内部的源文件编译并行。Make/CMake helper 与目标共享同一个 jobs 上限。多 unit 构建共享 `build.Session`、执行记录和预算；已完成的 target 不重复执行。
 - 决策: Void 构建回调每次构建调用一次，不使用安装目录或包级 stamp 判断是否跳过。Make/CMake 继续负责自身增量，任意自定义生成和打包可能重复执行。
 - 理由: 保持脚本 API 简洁，不新增通用动作、输入输出声明和跨运行回调缓存协议。安装复用已有声明，不重跑 OnBuild。
 

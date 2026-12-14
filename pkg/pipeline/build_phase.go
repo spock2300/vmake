@@ -51,7 +51,7 @@ type BuildOptions struct {
 func newRunContext(ctx *RuntimeContext, opts BuildOptions, cfg *buildConfig) *runContext {
 	var budget *buildruntime.Budget
 	if opts.Jobs > 0 {
-		budget = &buildruntime.Budget{Jobs: opts.Jobs}
+		budget = buildruntime.NewBudget(opts.Jobs)
 	}
 	return &runContext{
 		ctx:     ctx,

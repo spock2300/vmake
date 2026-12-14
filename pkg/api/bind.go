@@ -569,7 +569,12 @@ func BindBuildContextProvidedLinkerScript(ctx *BuildContext) string {
 }
 
 func BindBuildContextWarnings(ctx *BuildContext) []string {
-	if ctx == nil || len(ctx.warnings) == 0 {
+	if ctx == nil {
+		return nil
+	}
+	ctx.warnMu.Lock()
+	defer ctx.warnMu.Unlock()
+	if len(ctx.warnings) == 0 {
 		return nil
 	}
 	return append([]string(nil), ctx.warnings...)
@@ -579,10 +584,12 @@ func BindBuildContextSyncFlags(ctx *BuildContext, flags [4][]string) {
 	if ctx == nil {
 		return
 	}
+	ctx.env.flagsMu.Lock()
 	ctx.env.globalCFlags = flags[0]
 	ctx.env.globalCxxFlags = flags[1]
 	ctx.env.globalLdFlags = flags[2]
 	ctx.env.globalLinks = flags[3]
+	ctx.env.flagsMu.Unlock()
 }
 
 func BindBuildContextExecutedHelperStages(ctx *BuildContext) int {

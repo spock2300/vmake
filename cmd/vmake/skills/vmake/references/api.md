@@ -407,7 +407,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `ImportExternalBuildPlan(path string) *BuildContext` | Read a schemaVersion 1 external build plan JSON in `OnBuild` and declare its targets/actions on the existing target graph (field-scoped `{source}`/`{build}`/`{plan}` plus action `{input:N}`/`{output}`/`{output:N}` tokens, unknown-token rejection, read-only declaration, signed per-action incremental records, `cacheable:false` always runs, metadata/provenance cache-neutral) |
 | `GenerateFile(relPath, fn) string` | Register a single-file generator callback deferred until build execution; returns `BuildPath(relPath)` |
 | `Generate(fn) *BuildContext` | Register a generator callback deferred until build execution |
-| `Exec(name, args...)` | Run command with logging (script error on failure) |
+| `Exec(name, args...)` | Run command in `ctx.SourceDir()` with logging (script error on failure) |
 | `GenerateConfigHeader()` | Set `genConfigHeader = true`; the scheduler writes `generated/autoconf.h` through `api.WriteConfigHeader` |
 | `GenerateConfigDefines()` | Set `genConfigDefines = true`; on processing, reads `ImportConfigs()`, merges local + imported options, adds `-DCONFIG_*` defines to all targets |
 | `ImportConfig(names...)` | Append package names to `importConfigs` list (merge + `-D` injection happens inside `GenerateConfigDefines`/`GenerateConfigHeader` processing) |

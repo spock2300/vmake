@@ -2,7 +2,6 @@ package build
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sync"
 
@@ -24,10 +23,10 @@ type sessionTargetKey struct {
 type Session struct {
 	ctx      context.Context
 	mu       sync.Mutex
+	toolsMu  sync.Mutex
 	results  map[string]targetResult
 	running  map[string]chan struct{}
 	tools    map[string]*ResolvedTools
-	active   string
 	outcomes map[string]targetOutcome
 	byKey    map[sessionTargetKey]targetOutcome
 	stats    *BuildStats
@@ -133,6 +132,8 @@ func (s *Session) ResetUnitOutcomes() {
 }
 
 func (s *Session) Stats() *BuildStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.stats == nil {
 		s.stats = NewBuildStats()
 	}
@@ -154,6 +155,8 @@ func NewSession(ctx context.Context) *Session {
 }
 
 func (s *Session) ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
+	s.toolsMu.Lock()
+	defer s.toolsMu.Unlock()
 	if s.ctx != nil {
 		if err := s.ctx.Err(); err != nil {
 			return nil, err
@@ -184,10 +187,6 @@ func (s *Session) ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (
 	}
 	s.tools[key] = tools
 	return tools, nil
-}
-
-func (s *Session) ActiveTarget() string {
-	return s.active
 }
 
 func (s *Session) ExecuteKeyed(buildKey, fullName string, run func() error) error {
@@ -252,31 +251,4 @@ func (s *Session) targetOutcomeForPlacement(fullName, buildKey string) (Artifact
 		return ArtifactPlacement{}, false
 	}
 	return outcome.Placement, true
-}
-
-func (s *Session) Execute(name string, run func() error) error {
-	if err := s.ctx.Err(); err != nil {
-		return err
-	}
-	if s.active != "" {
-		return fmt.Errorf("cannot build target %s while target %s is running", name, s.active)
-	}
-	if result, ok := s.results[name]; ok {
-		if result.done {
-			return result.err
-		}
-		return fmt.Errorf("recursive target build: %s", name)
-	}
-	s.results[name] = targetResult{}
-	s.active = name
-	defer func() { s.active = "" }()
-	var result error
-	if err := scriptcall.Run(func() { result = run() }); err != nil {
-		result = err
-	}
-	if s.ctx.Err() != nil {
-		result = s.ctx.Err()
-	}
-	s.results[name] = targetResult{done: true, err: result}
-	return result
 }

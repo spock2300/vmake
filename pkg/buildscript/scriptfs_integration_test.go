@@ -176,3 +176,46 @@ func Main(p *api.Package) {
 		t.Error("os.Chdir must be rejected in interpreted scripts")
 	}
 }
+
+func TestScriptRelativeFileIOParallelDistinctPackages(t *testing.T) {
+	dirA := writeScriptPackage(t, "pkgA")
+	dirB := writeScriptPackage(t, "pkgB")
+	load := func(name, dir string) *api.Package {
+		pkg, err := LoadBuildScript(Source{Name: name, Path: filepath.Join(dir, "build.go"), Dir: dir, Origin: api.SourceLocal})
+		if err != nil {
+			t.Fatalf("LoadBuildScript %s: %v", dir, err)
+		}
+		return pkg
+	}
+	pkgA, pkgB := load("pA", dirA), load("pB", dirB)
+	factsA := testBuildFacts(t, pkgA, "pA", "")
+	factsB := testBuildFacts(t, pkgB, "pB", "")
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, facts := range []*api.BindPhaseFacts{&factsA, &factsB} {
+		wg.Add(1)
+		go func(facts *api.BindPhaseFacts) {
+			defer wg.Done()
+			<-start
+			if _, err := api.BindEvalBuild(api.BindBuildInput{Facts: *facts}); err != nil {
+				errs <- err
+			}
+		}(facts)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("BindEvalBuild: %v", err)
+	}
+	for dir, want := range map[string]string{dirA: "pkgA", dirB: "pkgB"} {
+		got, err := os.ReadFile(filepath.Join(dir, "seen.txt"))
+		if err != nil {
+			t.Fatalf("%s: %v", dir, err)
+		}
+		if string(got) != want+"|"+dir {
+			t.Errorf("%s: seen.txt = %q, want %q", dir, got, want+"|"+dir)
+		}
+	}
+}

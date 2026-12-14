@@ -49,6 +49,11 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 			return false, err
 		}
 		upToDate, _, err := s.runPlannedAction(s.ctx, planned, func(ctx context.Context) ([]string, error) {
+			release, err := s.acquireExecutionSlot(ctx)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
 			if s.stats != nil {
 				s.stats.RecordCallback()
 			}

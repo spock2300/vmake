@@ -414,7 +414,7 @@ func execFuncs[T any](pkgName, dir string, funcs []T, fn func(T)) {
 			panic(normalizeScriptPanic(pkgName, r))
 		}
 	}()
-	execInDir(dir, func() {
+	execInDir(pkgName, dir, func() {
 		for _, f := range funcs {
 			fn(f)
 		}

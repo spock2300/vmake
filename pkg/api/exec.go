@@ -1,44 +1,49 @@
 package api
 
-import (
-	"os"
-	"sync"
-)
+import "sync"
 
-var (
-	activeExecDirMu sync.RWMutex
-	activeExecDir   string
-)
-
-func BindActiveExecDir() string {
-	activeExecDirMu.RLock()
-	defer activeExecDirMu.RUnlock()
-	return activeExecDir
+type activeExecDirEntry struct {
+	dirs []string
 }
 
-func execInDir(dir string, fn func()) {
+var (
+	activeExecDirMu    sync.RWMutex
+	activeExecDirByPkg = make(map[string]*activeExecDirEntry)
+)
+
+func BindActiveExecDir(pkgName string) string {
+	activeExecDirMu.RLock()
+	defer activeExecDirMu.RUnlock()
+	entry := activeExecDirByPkg[pkgName]
+	if entry == nil || len(entry.dirs) == 0 {
+		return ""
+	}
+	return entry.dirs[len(entry.dirs)-1]
+}
+
+func execInDir(pkgName, dir string, fn func()) {
 	if dir == "" {
 		fn()
 		return
 	}
-	origDir, err := os.Getwd()
-	if err != nil {
-		fatalScript("", "working directory", "%v", err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		fatalScript("", "working directory", "%v", err)
-	}
 	activeExecDirMu.Lock()
-	prevExecDir := activeExecDir
-	activeExecDir = dir
+	entry := activeExecDirByPkg[pkgName]
+	if entry == nil {
+		entry = &activeExecDirEntry{}
+		activeExecDirByPkg[pkgName] = entry
+	}
+	entry.dirs = append(entry.dirs, dir)
 	activeExecDirMu.Unlock()
 	defer func() {
 		activeExecDirMu.Lock()
-		activeExecDir = prevExecDir
-		activeExecDirMu.Unlock()
-		if err := os.Chdir(origDir); err != nil {
-			fatalScript("", "restore working directory", "%v", err)
+		entry := activeExecDirByPkg[pkgName]
+		if entry != nil && len(entry.dirs) > 0 {
+			entry.dirs = entry.dirs[:len(entry.dirs)-1]
+			if len(entry.dirs) == 0 {
+				delete(activeExecDirByPkg, pkgName)
+			}
 		}
+		activeExecDirMu.Unlock()
 	}()
 	fn()
 }

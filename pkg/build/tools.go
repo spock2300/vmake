@@ -210,6 +210,8 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 }
 
 func (p *toolProfile) incrementalVoidIdentity() (string, error) {
+	p.voidIdentityMu.Lock()
+	defer p.voidIdentityMu.Unlock()
 	if p.toolchain == nil {
 		return p.toolIdentity(), nil
 	}

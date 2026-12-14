@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 )
 
 type Level int
@@ -16,6 +17,7 @@ const (
 )
 
 var (
+	mu     sync.Mutex
 	level  Level = Normal
 	stdout io.Writer
 	stderr io.Writer
@@ -61,9 +63,15 @@ func IsQuiet() bool {
 	return level <= Quiet
 }
 
+func writeLine(w io.Writer, format string, args ...any) {
+	mu.Lock()
+	defer mu.Unlock()
+	fmt.Fprintf(w, format+"\n", args...)
+}
+
 func Debug(format string, args ...any) {
 	if level >= VeryVerbose {
-		fmt.Fprintf(outWriter(), format+"\n", args...)
+		writeLine(outWriter(), format, args...)
 	}
 }
 
@@ -71,21 +79,21 @@ func Debug(format string, args ...any) {
 // progress view.
 func Verbose(format string, args ...any) {
 	if level >= VerboseLevel {
-		fmt.Fprintf(outWriter(), format+"\n", args...)
+		writeLine(outWriter(), format, args...)
 	}
 }
 
 func Info(format string, args ...any) {
 	if level >= Normal {
-		fmt.Fprintf(outWriter(), format+"\n", args...)
+		writeLine(outWriter(), format, args...)
 	}
 }
 
 func Error(format string, args ...any) {
-	fmt.Fprintf(errWriter(), format+"\n", args...)
+	writeLine(errWriter(), format, args...)
 }
 
 func Fatal(format string, args ...any) {
-	fmt.Fprintf(errWriter(), format+"\n", args...)
+	writeLine(errWriter(), format, args...)
 	os.Exit(1)
 }

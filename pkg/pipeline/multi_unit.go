@@ -141,7 +141,7 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 		Resolved:  resolved,
 		MultiUnit: resolved.MultiUnit,
 		Session:   build.NewSession(ctx.Context),
-		Budget:    &buildruntime.Budget{Jobs: jobs},
+		Budget:    buildruntime.NewBudget(jobs),
 		Opts:      opts,
 		Units:     make(map[string]*BuildUnitState, len(resolved.Units)),
 		Active:    append([]string(nil), resolved.UnitOrder...),

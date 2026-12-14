@@ -81,21 +81,41 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 	}
 }
 
-func TestSessionRetainsFailuresAndRejectsNestedTargetExecution(t *testing.T) {
+func TestSessionRetainsFailuresAndDeduplicatesExecution(t *testing.T) {
 	session := NewSession(nil)
 	want := errors.New("external build failed")
-	if err := session.Execute("p:failure", func() error { return want }); !errors.Is(err, want) {
+	if err := session.ExecuteKeyed("key", "p:failure", func() error { return want }); !errors.Is(err, want) {
 		t.Fatalf("first failure = %v", err)
 	}
-	if err := session.Execute("p:failure", func() error { t.Fatal("failed target reran"); return nil }); !errors.Is(err, want) {
+	if err := session.ExecuteKeyed("key", "p:failure", func() error { t.Fatal("failed target reran"); return nil }); !errors.Is(err, want) {
 		t.Fatalf("cached failure = %v", err)
 	}
-	if err := session.Execute("p:outer", func() error {
-		return session.Execute("q:inner", func() error { t.Fatal("nested target ran"); return nil })
-	}); err == nil || !strings.Contains(err.Error(), "while target p:outer is running") {
-		t.Fatalf("nested execution = %v", err)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- session.ExecuteKeyed("other", "p:shared", func() error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+	ran := false
+	go func() {
+		done <- session.ExecuteKeyed("other", "p:shared", func() error {
+			ran = true
+			return nil
+		})
+	}()
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("first shared run: %v", err)
 	}
-	if session.ActiveTarget() != "" {
-		t.Fatal("failed target retained active state")
+	if err := <-done; err != nil {
+		t.Fatalf("second shared run: %v", err)
+	}
+	if ran {
+		t.Fatal("deduplicated caller reran target")
 	}
 }

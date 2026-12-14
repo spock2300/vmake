@@ -69,7 +69,7 @@ func (s *declareStage) bindPackage(name string) (*packageBinding, error) {
 		return nil, err
 	}
 	if s.rc.budget == nil {
-		s.rc.budget = &buildruntime.Budget{Jobs: runtime.NumCPU()}
+		s.rc.budget = buildruntime.NewBudget(runtime.NumCPU())
 	}
 	return bound, nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -106,6 +107,7 @@ type BuildEnv struct {
 	RootDir         string
 	Jobs            int
 	KeepGoing       bool
+	Budget          *buildruntime.Budget
 }
 
 type BuildJob struct {
@@ -248,6 +250,10 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		stats:          stats,
 		session:        session,
 		canonCache:     newPathCanonCache(),
+		generation:     make(map[string]*packageGeneration),
+	}
+	if env.Budget != nil && env.Budget.Gate != nil {
+		scheduler.gate = env.Budget.Gate
 	}
 	scheduler.auditorFor()
 	err = scheduler.BuildAll()
