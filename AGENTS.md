@@ -16,7 +16,7 @@ CGO_ENABLED=0 go test ./cmd/vmake/... ./pkg/... ./internal/...
 - Focus a package/test with, for example, `CGO_ENABLED=0 go test ./pkg/api -run '^TestYaegiSymbolsComplete$' -count=1`.
 - Rebuild `vmake` (`CGO_ENABLED=0 go build -o vmake ./cmd/vmake`) after changing exported symbols in `pkg/api`, `pkg/toolchain`, or `pkg/plugin`. Build scripts and plugins are interpreted against the symbol tables compiled into the running binary, so a stale `./vmake` ignores those changes.
 - Run each integration project from its own directory: `(cd test_data/01_simple_c && ../../vmake build)`. Do not invoke a build from the `test_data/` parent.
-- Firmware fixture 17 is in `test_linux/17_firmware`, not `test_data/`.
+- **Before every commit, verify the final change against both `test_data/` and `test_linux/` on Linux**, even when no fixture files changed. Follow the full procedure below. If any case fails, is skipped, lacks prerequisites, or has no confirmed result, report it and leave the change uncommitted.
 - Windows cross-build: `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o vmake.exe ./cmd/vmake`.
 - The Windows workflow (`.github/workflows/windows.yml`) runs only on manual `workflow_dispatch`, not on push or pull_request; it runs the scoped vet/test commands above with `-skip '(?i)TestDeclarePackageTargetsDeclarativeWiring'` and leaves snapshots disabled. Run Linux/macOS verification locally.
 - `build`/`rebuild` publish `build/vmake-build.json` and `test` publishes `build/vmake-test.json` (schemaVersion 2: command, status, duration, concise error, parsed diagnostics, success summary/counts, per-target status/duration/size, test results and hashed installed artifacts); `clean`/`distclean`/`pkg clean` remove both, and `clean` also removes the stale `build/compile_commands.json` and notes remaining other-configuration build keys. Reports are separate from `install/manifest.json`; see `docs/BUILD_RESULT.md`. The install manifest keeps one entry per package and records a sorted `units[]` attribution for every unit that installed a file from it (from `InstalledFile.Units`); do not duplicate package entries per unit.
@@ -33,17 +33,23 @@ CGO_ENABLED=0 go test ./cmd/vmake/... ./pkg/... ./internal/...
 
 ### Build-behavior snapshots
 
-`test_data/_snapshot` is a separate Go module. Rebuild the root `vmake` binary first; the tests execute it rather than compiling it themselves:
+`test_data/_snapshot` is a separate Go module that executes the root `vmake` binary. Check the prerequisites and protect any local fixture state before running this from the repository root:
 
 ```bash
+set -e
 CGO_ENABLED=0 go build -o vmake ./cmd/vmake
-(cd test_data/_snapshot && go test)
-(cd test_data/_snapshot && go test -run '^TestSnapshotsTestData/01_simple_c$')
+sh test_data/25_subpackage/setup.sh
+(cd test_data/_snapshot && CGO_ENABLED=0 go test -count=1 -v)
+for project in 07_subbuild_codegen 08_with_package 09_with_curl 10_local_repo; do
+  (cd "test_data/$project" && ../../vmake deps sync && ../../vmake build -i && ../../vmake build --locked --offline -i)
+done
 ```
+
+Confirm `TestSnapshotsTestData` and `TestSnapshotsTestLinux/17_firmware` both ran and passed. Check the installed outputs and incremental rebuilds for 07–10. Record the results for both suites and the four standalone projects. A focused run or baseline update is diagnostic only; after any fix or intentional baseline change, rerun the full procedure without `-update`.
 
 - Snapshots compare installed artifacts, a redacted manifest, and `build/compile_commands.json`. Use them for compilation/linking/install behavior changes.
 - The harness deletes fixture-local build/install/dependency directories and `.vmake` configuration before and after each test. It sets an isolated `VMAKE_CACHE` and `VMAKE_TRUST_ALL=1`.
-- Discovery is automatic for any top-level `test_data/*` directory containing a `build.go` at any depth. `skipProjects` excludes 07–10 and `skipProjectsDarwin` excludes ELF-only 12/22–24 on darwin; `TestSnapshotsTestLinux` adds firmware 17 when present.
+- Discovery is automatic for any top-level `test_data/*` directory containing a `build.go` at any depth. `skipProjects` excludes 07–10 and `skipProjectsDarwin` excludes ELF-only 12/22–24 on darwin; `TestSnapshotsTestLinux` adds `test_linux/17_firmware` when present.
 - Prerequisites: 06 uses C++; 11 needs `official/tinyexpr`; 13 needs the `test_build` native repo; 25 requires `sh test_data/25_subpackage/setup.sh` after building vmake. That setup registers/trusts the local `subtest` repo in `~/.vmake`.
 - For intentional drift, run `go test -update` inside `test_data/_snapshot` (optionally with `-run`). Only `baseline/` is committed; the code uses `baseline-windows/` or `baseline-darwin/` on those hosts, so create that directory before updating. Investigate drift before updating.
 - CMake integration: `python3 test_windows/verify_cmake.py ./vmake` exercises real CMake/Ninja builds; `--arm` also requires the ARM toolchain. Windows ARM setup and verification commands live in that workflow.
