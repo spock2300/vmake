@@ -392,6 +392,22 @@ func TestTargetNamedOutputs(t *testing.T) {
 	}
 }
 
+func TestRemoveOutputsReleasesOnlyMatchingOrdinaryNames(t *testing.T) {
+	tgt := NewTargetRegistry().Target("rom").SetKind(TargetVoid).
+		AddNamedOutput("first", "app.bin").AddNamedOutput("second", "app.bin").
+		AddNamedOutput("other", "./app.bin").AddNamedPostLinkOutput("post", "app.bin").
+		RemoveOutputs("app.bin")
+	want := map[string]string{"other": "./app.bin", "post": "app.bin"}
+	if !reflect.DeepEqual(tgt.NamedOutputs(), want) || !reflect.DeepEqual(tgt.Outputs(), []string{"./app.bin"}) {
+		t.Fatalf("remaining names %v, outputs %v", tgt.NamedOutputs(), tgt.Outputs())
+	}
+	snapshot := SnapshotTarget(tgt)
+	tgt.AddNamedOutput("first", "new.bin")
+	if tgt.NamedOutputs()["first"] != "new.bin" || !reflect.DeepEqual(snapshot.NamedOutputs(), want) {
+		t.Fatalf("unexpected name reuse: %v, snapshot %v", tgt.NamedOutputs(), snapshot.NamedOutputs())
+	}
+}
+
 func TestTargetNamedOutputsValidationErrors(t *testing.T) {
 	cases := []struct {
 		name string

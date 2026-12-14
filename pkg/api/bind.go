@@ -426,12 +426,13 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	if facts.Package != nil {
 		workDir := resolvePhaseWorkDir(in.WorkDir, facts.Dirs)
 		facts.Package.hostExecBuildFuncs(workDir, func(fn BuildFunc) {
-			buildCtx.declaringBuild = true
-			defer func() { buildCtx.declaringBuild = false }()
+			buildCtx.env.declaringBuild = true
+			defer func() { buildCtx.env.declaringBuild = false }()
 			fn(buildCtx)
 		})
 	}
 
+	buildCtx.validateOutputBindings()
 	targets := make(map[string]*Target, len(buildCtx.GetTargets()))
 	for targetName, target := range buildCtx.GetTargets() {
 		if facts.CompilerIndependent {
@@ -619,6 +620,56 @@ func BindVisibilityFlags(hidden bool) (cflags, cxxflags []string) {
 		return nil, nil
 	}
 	return []string{"-fvisibility=hidden"}, []string{"-fvisibility=hidden", "-fvisibility-inlines-hidden"}
+}
+
+func BindSelectTargetOutput(t *Target, name string) (path string, postLink bool, err error) {
+	if name != "" {
+		out, ok := t.namedOutputs[name]
+		if !ok {
+			return "", false, BindNamedOutputNotFoundError(t.name, name)
+		}
+		return out.path, out.postLink, nil
+	}
+	if t.kind != TargetVoid {
+		return "", false, nil
+	}
+	switch len(t.outputs) {
+	case 0:
+		return "", false, BindNamedOutputNotFoundError(t.name, "")
+	case 1:
+		return t.outputs[0], false, nil
+	default:
+		return "", false, fmt.Errorf("TargetVoid %q declares %d outputs; pass an explicit output name", t.name, len(t.outputs))
+	}
+}
+
+type outputBinding struct {
+	consumer, producer, name, path string
+	kind                           TargetKind
+	target                         *Target
+}
+
+func BindRecordTargetOutput(ctx *BuildContext, caller, producer *Target, name string) {
+	if caller == nil || caller.ownerCtx != ctx || !ctx.env.declaringBuild {
+		return
+	}
+	path, _, err := BindSelectTargetOutput(producer, name)
+	if err != nil {
+		fatalScript(ctx.PackageName(), "UseTargetOutput", "%w", err)
+	}
+	ctx.outputBindings = append(ctx.outputBindings, outputBinding{consumer: caller.name, producer: producer.name, name: name, path: path, kind: producer.kind, target: producer})
+}
+
+func (ctx *BuildContext) validateOutputBindings() {
+	for _, binding := range ctx.outputBindings {
+		if t := binding.target; t != nil {
+			if path, _, err := BindSelectTargetOutput(t, binding.name); err == nil && path == binding.path && t.kind == binding.kind {
+				continue
+			}
+		}
+		fatalScript(ctx.PackageName(), "OnBuild", "target %q: binding to %q output %q is no longer valid; finalize outputs before consuming them", binding.consumer, binding.producer, binding.name)
+	}
+	ctx.outputBindings = nil
 }
 
 type namedOutputNotFoundError struct {

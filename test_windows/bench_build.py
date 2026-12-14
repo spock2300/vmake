@@ -76,7 +76,7 @@ def gen_cmake_project(root, name, stages):
     install_config(project)
     write(project / "CMakeLists.txt", CMAKE_LISTS)
     write(project / "source/bench.c", "int vmake_bench(void) { return 1; }\n")
-    calls = "\n".join(f"            pkg.{stage}()" for stage in stages)
+    calls = "\n".join(f"            ctx.{stage}()" for stage in stages)
     write(project / "build.go", """package main
 
 import (
@@ -92,12 +92,12 @@ func Main(p *api.Package) {
         ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
 @CALLS@
             data, err := json.Marshal(map[string]string{
-                "build": pkg.CMakeBuildDir(), "install": pkg.CMakeInstallDir(),
+                "build": ctx.CMakeBuildDir(), "install": ctx.CMakeInstallDir(),
             })
             if err != nil {
                 return err
             }
-            return os.WriteFile(filepath.Join(pkg.SourceDir(), "paths.json"), data, 0644)
+            return os.WriteFile(filepath.Join(ctx.SourceDir(), "paths.json"), data, 0644)
         })
     })
 }

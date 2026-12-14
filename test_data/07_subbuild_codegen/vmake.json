@@ -1,8 +1,3 @@
 {
-  "modules": {
-    "official": "*"
-  },
-  "sources": {
-    "official/tinyexpr": ">=1.0.0"
-  }
+  "roots": ["//"]
 }

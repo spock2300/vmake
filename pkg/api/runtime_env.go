@@ -17,7 +17,8 @@ import (
 )
 
 type runtimeEnv struct {
-	draftCheck bool
+	draftCheck     bool
+	declaringBuild bool
 	BindPhaseState
 	executedHelperStages int
 	cfgVals              map[string]any
@@ -259,7 +260,10 @@ func (r *runtimeEnv) executionBudget() buildruntime.Budget {
 
 func (r *runtimeEnv) requireExecution(op string) {
 	if r.draftCheck {
-		fatalScript(r.pkgName, op, "cannot execute commands during a read-only configuration check")
+		fatalScript(r.pkgName, op, "cannot execute commands during a read-only configuration check; move the command into SetBuildFunc or a deferred generator")
+	}
+	if r.declaringBuild {
+		fatalScript(r.pkgName, op, "cannot execute commands during OnBuild declaration; move the command into SetBuildFunc or a deferred generator")
 	}
 }
 
@@ -284,6 +288,7 @@ func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args .
 }
 
 func (r *runtimeEnv) configure(pkg *Package, extraArgs ...string) error {
+	r.requireExecution("Configure")
 	r.toolchainFor("Configure")
 	name, args := configureCommand(r.sourceDir(pkg))
 	args = append(args, "--prefix="+filepath.ToSlash(r.dirs.InstallDir))
@@ -301,6 +306,7 @@ func (r *runtimeEnv) make(args ...string) error {
 }
 
 func (r *runtimeEnv) run(name string, args ...string) {
+	r.requireExecution("Run")
 	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	if err := r.runIn(r.dirs.BuildDir, nil, name, args...); err != nil {
 		fatalScript(r.pkgName, "Run", "%v", err)
@@ -308,6 +314,7 @@ func (r *runtimeEnv) run(name string, args ...string) {
 }
 
 func (r *runtimeEnv) runInDir(dir, name string, args ...string) {
+	r.requireExecution("RunIn")
 	vlog.Info("  cd %s && %s %s", dir, name, strings.Join(args, " "))
 	if err := r.runIn(dir, nil, name, args...); err != nil {
 		fatalScript(r.pkgName, "RunIn", "%v", err)
@@ -315,12 +322,12 @@ func (r *runtimeEnv) runInDir(dir, name string, args ...string) {
 }
 
 func (r *runtimeEnv) runEnv(env map[string]string, name string, args ...string) error {
+	r.requireExecution("RunEnv")
 	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	return r.runIn(r.dirs.BuildDir, env, name, args...)
 }
 
 func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, args ...string) error {
-	r.requireExecution("Run")
 	env := make(map[string]string)
 	if !r.compilerIndependent {
 		env = r.tc.CommandEnv()

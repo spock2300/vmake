@@ -62,7 +62,7 @@ Registry packages sometimes need source modifications before building (e.g., ena
 Raw writes persist in the shared working tree and are not part of the BuildKey. A local `SetGit` patch-only change is restored and re-applied but also does not rotate the key; changed source content still invalidates compile actions. Remote patch content is part of the remote key. Prefer `AddPatches` for reproducible changes:
 
 ```go
-SetBuildFunc(func(p *api.Package) error {
+ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
     configPath := filepath.Join(ctx.SourceDir(), "include", "config.h")
     raw, _ := os.ReadFile(configPath)
     raw = []byte(strings.Replace(string(raw),
@@ -105,7 +105,7 @@ Parameters typed `...string` (`AddPostLinkDeps`, `AddPostLinkOutputs`, `AddPatch
 ```go
 flags := []string{"-O2", "-Wall"}
 target.AddCFlags(flags)    // correct: ...any flattens the slice
-target.AddCFlags(flags...) // does not compile: []string is not []any
+
 deps := []string{"//utils", "official/zlib"}
 target.AddDeps(deps)       // correct: AddDeps also takes ...any and flattens []string
 ```

@@ -15,10 +15,13 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
     p.AddRequires("//lib")
-    p.OnConfig(func(ctx *api.ConfigContext) { ... })     // 定义配置选项
-    p.OnBuild(func(ctx *api.BuildContext) { ... })       // 定义构建目标
-    p.OnInstall(func(ctx *api.InstallContext) { ... })   // 定义安装规则
-    p.OnClean(func(ctx *api.CleanContext) { ... })       // 定义清理规则
+    p.OnConfig(func(ctx *api.ConfigContext) {
+        ctx.Option("trace").SetDefault(false)
+    })
+    p.OnBuild(func(ctx *api.BuildContext) {
+        ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c").
+            AddDefines(ctx.If("trace", "TRACE")).UseRequires()
+    })
 }
 ```
 
@@ -35,15 +38,13 @@ func Main(p *api.Package) {
             AddVersion("1.0.0", "v1.0.0")
     })
 
-    p.OnConfig(func(ctx *api.ConfigContext) { ... })
-
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("lib").
             SetKind(api.TargetVoid).
             SetBuildFunc(func(pkg *api.Package) error {
-                pkg.CMakeConfigure()
-                pkg.CMakeBuild()
-                pkg.CMakeInstall()
+                ctx.CMakeConfigure()
+                ctx.CMakeBuild()
+                ctx.CMakeInstall()
                 return nil
             })
     })
@@ -271,7 +272,7 @@ func (p *Package) GetPatches() []string
 
 ### OnBuild 是纯声明阶段
 
-`OnBuild` 只登记目标、编译/链接属性、依赖、延迟动作（`ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate`/`t.SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`，由调度器在真正的构建中运行。没有 dry-run 模式：`vmake inspect`（未带 `--no-targets` 时）、`vmake query`、`query targets`、`deps graph|why|check` 与 `check-symbols` 会真实运行 `OnBuild`，因此在 `OnBuild` 中直接 `os.WriteFile` 或执行命令会产生真实副作用。这类场景不会物化源码（前面的依赖解析仍可能拉取远程包）：本地 SetGit 包的工作树尚未物化时其 `BuildDir()` 为空，源码已存在时是已解析的活动构建键目录，因此 `OnBuild` 不能假定 `SourceDir()` 下的源码存在。`vmake inspect --no-targets` 不执行 `OnBuild`，只解析配置和包集合。`vmake inspect`/`query`/`query targets`/`check-symbols` 与非 `--all` 的 `clean` 使用 `InspectWithOptions(... FilterDeps: true)`，在声明前按当前配置过滤依赖，因此与 `RunBuild` 的包集合一致；`clean --all` 扫描所有配置与包，不经过该过滤。直接调用 `Inspect` 仍保留 eager 图。`query config` 直接读取配置，不经过 `Inspect`。
+`OnBuild` 只登记目标、编译/链接属性、依赖、延迟动作（`ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate`/`t.SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`，由调度器在真正的构建中运行。没有 dry-run 模式：`vmake inspect`（未带 `--no-targets` 时）、`vmake query`、`query targets`、`deps graph|why|check` 与 `check-symbols` 会真实运行 `OnBuild`，因此在 `OnBuild` 中直接调用 `Run`、`RunIn`、`RunEnv`、`Exec`、`Make`、`Configure`、`EnsureConfig`、`CMakeConfigure`、`CMakeBuild` 或 `CMakeInstall` 会在启动命令前报 `BuildScriptError`。纯 CMake 工程也要显式声明 `TargetVoid` 并使用 `SetBuildFunc`。`Generate` 和 `GenerateFile` 登记的回调在实际执行时可以调用工具。只读配置检查禁止执行这些命令。VMake 不隔离任意 Go 代码，直接调用 `os.WriteFile` 仍会写盘。这类场景不会物化源码（前面的依赖解析仍可能拉取远程包）：本地 SetGit 包的工作树尚未物化时其 `BuildDir()` 为空，源码已存在时是已解析的活动构建键目录，因此 `OnBuild` 不能假定 `SourceDir()` 下的源码存在。`vmake inspect --no-targets` 不执行 `OnBuild`，只解析配置和包集合。`vmake inspect`/`query`/`query targets`/`check-symbols` 与非 `--all` 的 `clean` 使用 `InspectWithOptions(... FilterDeps: true)`，在声明前按当前配置过滤依赖，因此与 `RunBuild` 的包集合一致；`clean --all` 扫描所有配置与包，不经过该过滤。直接调用 `Inspect` 仍保留 eager 图。`query config` 直接读取配置，不经过 `Inspect`。
 
 ### 版本选择
 
@@ -288,7 +289,7 @@ func (p *Package) SelectVersionMulti(constraints []string) (string, error)  // �
 
 脚本上下文（Config/Build/Install/Clean）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。
 
-`OnBuild` 中的值访问器还接受 `<pkg>/<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。包名取最后一个 `/` 之前的部分（支持 `official/zlib` 这类远程 ID），option 取之后的部分；值取 owner 包的解析结果（entry override → 默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。跨包读取只在 `OnBuild`（以及捕获 `BuildContext` 的 `SetBuildFunc` 闭包）中可用，`OnConfig`/`AddRequires`/`OnInstall`/`OnClean` 会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 会被拒绝；跨包读取是只读的。
+`OnBuild` 中的值访问器还接受 `<pkg>:<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的解析结果（entry override → 默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。跨包读取只在 `OnBuild`（以及捕获 `BuildContext` 的 `SetBuildFunc` 闭包）中可用，`OnConfig`/`AddRequires`/`OnInstall`/`OnClean` 会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 会被拒绝；跨包读取是只读的。
 
 ```go
 // 值读取（优先配置值，其次默认值）
@@ -467,7 +468,9 @@ func (ctx *BuildContext) PackageName() string
 func (ctx *BuildContext) Exec(name string, args ...string)
 ```
 
-`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）、已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）以及跨构建单元目标（`"@<unit>:<pkg>:<target>"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；当目标产物路径尚未能解析时返回确定性的符号引用 `$target_output(<canonical_pkg>:<target>[#<name>])`，由布局/调度阶段落到真实路径（该前缀不导出给脚本）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（自动完成 `AddDeps` + `AddInputs` + `TargetOutput`）；当具名输出可能条件性缺省时使用 `t.UseOptionalTargetOutput(ref, name...)`，缺失具名输出时返回空串且不添加依赖/输入，其余错误（未知单元、包、目标、不可见、host 方向违规、循环依赖等）仍触发 `BuildScriptError`。
+`TargetOutput(ref, name...)` 是统一、严格的同包与跨包目标产物查询原语（最多接受 1 个具名输出 `name`）：支持同包目标（先声明后引用，如 `":app"`）、已在 `AddRequires` 直接声明且可见的跨包目标（如 `"acme/sdk/tools/pack:mcubootpack"`）以及跨构建单元目标（`"@<unit>:<pkg>:<target>"`）。不传 `name` 时普通 C/C++ 目标返回主产物，单输出 `TargetVoid` 返回该唯一输出，0 输出或多输出 `TargetVoid`、缺失目标/具名输出、未直接 `AddRequires` 或不可见包均触发 `BuildScriptError`；当目标产物路径尚未能解析时返回确定性的符号引用 `$target_output(<canonical_pkg>:<target>[#<name>])`，由布局/调度阶段落到真实路径（该前缀不导出给脚本）。优先在目标上使用一步绑定原语 `t.UseTargetOutput(ref, name...)`（登记输入，同单元默认增加私有目标依赖，已有公开依赖保持公开，跨单元仅传递文件）；当具名输出可能条件性缺省时使用 `t.UseOptionalTargetOutput(ref, name...)`，缺失具名输出时返回空串且不添加依赖/输入，其余错误（未知单元、包、目标、不可见、host 方向违规、循环依赖等）仍触发 `BuildScriptError`。
+
+`RemoveOutputs` 按声明原串精确匹配，撤销全部匹配的普通产物及其所有名称，保留独立声明的后链接产物。释放的名称可以重新登记。所有 `OnBuild` 回调结束时，`UseTargetOutput` 与 `UseOptionalTargetOutput` 已成功绑定的产物必须仍可选取且路径不变，期间撤销再原样恢复是允许的。单纯查询 `TargetOutput` 不建立绑定。`TargetVoid` 的 `bin` 和 `hex` 按实际后链接位置解析，不计入匿名选择的普通输出数量。
 
 `TargetMeta` / `TargetMetaBool` / `TargetMetaString` / `TargetMetaInt` 查询同包、直接 `AddRequires` 依赖或跨单元目标上通过 `Target.SetMeta(key, value)` 声明的结构化元数据（`string`/`bool`/`int`）；键不存在时返回 `(nil, false)` 或零值，类型不匹配或目标/可见性/host/test 校验失败时触发 `BuildScriptError`。
 
@@ -1229,18 +1232,23 @@ ctx.KConfig("linux").
     SetRoot(".").
     SetConfigPath(".config").
     SetPrefix("CONFIG_").
-    SetSeed(func() string { return readFile("arch/x86/configs/x86_64_defconfig") }).
+    SetSeed(func() string { return "CONFIG_DEBUG_VERSION=y\n" }).
     SetEnv(map[string]string{"ARCH": "x86_64", "SRCARCH": "x86"}).
     SetHiddenSymbols("COMPILE_DEBUG").
     SetForcedValues(map[string]string{"COMPILE_DEBUG": "y", "DEBUG_VERSION": "y"})
 
-// OnBuild: the resolved configuration is plain data.
+```
+
+在 `OnBuild` 中读取结果并登记延迟生成：
+
+```go
+ctx.Target("linux").SetKind(api.TargetVoid)
 result, ok := ctx.KConfigResult("linux")
 if !ok {
-    // the tree could not be resolved; fail the build
+    panic("linux configuration unavailable")
 }
-os.WriteFile("config.h", []byte(result.Autoconf), 0o644)
-os.WriteFile("config.gni", []byte(result.Config), 0o644)
+ctx.WriteBuildFile("config.h", result.Autoconf)
+ctx.WriteBuildFile("config.gni", result.Config)
 ```
 
 - `KConfigResult{Values, Types, Config, Autoconf, Warnings}`：符号名不带前缀；`Values`/`Types` 永不为 nil。
@@ -1254,7 +1262,9 @@ os.WriteFile("config.gni", []byte(result.Config), 0o644)
 
 显式声明配置树后，`vmake config` 的 package 页面出现 `kconfig` 入口（替代 `menuconfig`），TUI 渲染这棵树并把结果写回配置文件的 `kconfig` 字段；构建前仍由 `restoreKConfigFiles` 写入 `.config`，补丁照常应用。
 
-```go
+回调体省略，以下为伪代码：
+
+```text
 tree := api.NewKConfigTree()
 drivers := tree.AddMenu("Device Drivers")
 drivers.AddConfig("NET").SetType(api.KConfigBool).SetDefault("y").SetPrompt("Networking support")
@@ -1569,11 +1579,12 @@ func Main(p *api.Package) {
 **app/build.go**:
 ```go
 func Main(p *api.Package) {
+    p.AddRequires("//lib")
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("app").
             SetKind(api.TargetBinary).
             AddFiles("*.c").
-            AddDeps("lib:*")     // 通配依赖：链接 lib 包下所有 target
+            AddDeps("//lib:*")   // 只展开默认的非测试目标
     })
 }
 ```
@@ -1679,11 +1690,11 @@ func Main(p *api.Package) {
             SetKind(api.TargetVoid).
             AddProvidedLibs("z").
             SetBuildFunc(func(pkg *api.Package) error {
-                pkg.CMakeConfigure(
-                    "-DBUILD_SHARED_LIBS=" + pkg.BoolStr("shared"),
+                ctx.CMakeConfigure(
+                    "-DBUILD_SHARED_LIBS=" + ctx.BoolStr("shared"),
                 )
-                pkg.CMakeBuild()
-                pkg.CMakeInstall()
+                ctx.CMakeBuild()
+                ctx.CMakeInstall()
                 return nil
             })
     })

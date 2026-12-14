@@ -2,6 +2,6 @@
 #include "output/generated.h"
 
 int main(void) {
-	printf("magic=%d, tinyexpr=%.6f\n", GENERATED_MAGIC, TINYEXPR_RESULT);
+	printf("magic=%d\n", GENERATED_MAGIC);
 	return 0;
 }

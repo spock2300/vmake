@@ -975,8 +975,11 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.CMakeConfigure("-G", "Ninja")
-		ctx.CMakeBuild()
+		ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
+			ctx.CMakeConfigure("-G", "Ninja")
+			ctx.CMakeBuild()
+			return nil
+		})
 	})
 }
 `)
@@ -991,15 +994,22 @@ add_custom_target(work ALL COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR
 	if strings.Contains(humanOut, "no compilation") {
 		t.Fatalf("CMake-only build claimed no compilation:\n%s", humanOut)
 	}
-	if !strings.Contains(humanOut, "0 targets (0 built, 0 up to date)") || !strings.Contains(humanOut, ", 2 external stages in ") {
-		t.Fatalf("CMake-only summary = %q, want zero targets and two external stages", humanOut)
+	if !strings.Contains(humanOut, "1 targets (1 built, 0 up to date)") || !strings.Contains(humanOut, ", 2 external stages in ") {
+		t.Fatalf("CMake-only summary = %q, want one target and two external stages", humanOut)
 	}
 	report := loadBuildReport(t, project)
 	if report.Summary == nil || report.Summary.NoOp || report.Summary.ExternalStages != 2 {
 		t.Fatalf("CMake-only summary = %+v, want noOp false and two external stages", report.Summary)
 	}
-	if report.Summary.TargetsTotal != 0 || len(report.Targets) != 0 {
-		t.Fatalf("CMake-only build fabricated targets: %+v", report.Targets)
+	if report.Summary.TargetsTotal != 1 || report.Summary.Callbacks != 1 || len(report.Targets) != 1 {
+		t.Fatalf("CMake-only build lost callback: %+v", report.Summary)
+	}
+	if out, stderr, code := runBuildCommand(t, project, "-q", "build"); code != 0 {
+		t.Fatalf("second build: %s %s", out, stderr)
+	}
+	report = loadBuildReport(t, project)
+	if report.Summary == nil || report.Summary.NoOp || report.Summary.Callbacks != 1 || report.Summary.ExternalStages != 1 {
+		t.Fatalf("expected cached configure and executed build: %+v", report.Summary)
 	}
 }
 

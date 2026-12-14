@@ -1,6 +1,9 @@
 package api
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 func SnapshotTarget(target *Target) *Target {
 	copy := *target
@@ -33,12 +36,7 @@ func SnapshotTarget(target *Target) *Target {
 	for i := range copy.postLinks {
 		copy.postLinks[i].Args = slices.Clone(copy.postLinks[i].Args)
 	}
-	if target.namedOutputs != nil {
-		copy.namedOutputs = make(map[string]string, len(target.namedOutputs))
-		for name, path := range target.namedOutputs {
-			copy.namedOutputs[name] = path
-		}
-	}
+	copy.namedOutputs = maps.Clone(target.namedOutputs)
 	if target.meta != nil {
 		copy.meta = make(map[string]any, len(target.meta))
 		for key, val := range target.meta {

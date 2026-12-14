@@ -413,7 +413,7 @@ type BuildContext struct {
 	depPackageDirFunc    func(depRef string) string
 	kconfigs             map[string]*KConfigResult
 	warnings             []string
-	declaringBuild       bool
+	outputBindings       []outputBinding
 	generators           []buildGenerator
 	onGenWrite           func(string)
 	providedLinkerScript string
@@ -745,6 +745,7 @@ func (ctx *BuildContext) GenConfigDefines() bool  { return ctx.genConfigDefines 
 func (ctx *BuildContext) ImportConfigs() []string { return ctx.importConfigs }
 
 func (ctx *BuildContext) Exec(name string, args ...string) {
+	ctx.env.requireExecution("Exec")
 	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	if ctx.env.tc != nil || ctx.env.buildContext != nil {
 		if err := ctx.env.runIn("", nil, name, args...); err != nil {
@@ -785,7 +786,7 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 	if fn == nil {
 		fatalScript(ctx.PackageName(), op, "generator callback must not be nil")
 	}
-	if ctx.declaringBuild {
+	if ctx.env.declaringBuild {
 		ctx.generators = append(ctx.generators, buildGenerator{
 			relPath: cleaned,
 			run:     fn,
@@ -810,7 +811,7 @@ func (ctx *BuildContext) Generate(fn func() error) *BuildContext {
 	if fn == nil {
 		fatalScript(ctx.PackageName(), "Generate", "generator callback must not be nil")
 	}
-	if ctx.declaringBuild {
+	if ctx.env.declaringBuild {
 		ctx.generators = append(ctx.generators, buildGenerator{
 			exec: fn,
 		})

@@ -3,6 +3,7 @@ package api
 import (
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -56,7 +57,7 @@ type Target struct {
 	postLinkOutputs    []string
 	inputs             []string
 	outputs            []string
-	namedOutputs       map[string]string
+	namedOutputs       map[string]namedOutput
 	meta               map[string]any
 	actionInputs       map[string]any
 	genRules           []GenRule
@@ -405,7 +406,12 @@ func (t *Target) AddPostLinkOutputs(paths ...string) *Target {
 	return t
 }
 
-func (t *Target) registerNamedOutput(op, name, path string) {
+type namedOutput struct {
+	path     string
+	postLink bool
+}
+
+func (t *Target) registerNamedOutput(op, name, path string, postLink bool) {
 	trimmedName := strings.TrimSpace(name)
 	if trimmedName == "" {
 		fatalScript(t.pkgName, op, "target %q: output name must not be empty", t.name)
@@ -414,21 +420,21 @@ func (t *Target) registerNamedOutput(op, name, path string) {
 		fatalScript(t.pkgName, op, "target %q: output path for %q must not be empty", t.name, trimmedName)
 	}
 	if t.namedOutputs == nil {
-		t.namedOutputs = make(map[string]string)
+		t.namedOutputs = make(map[string]namedOutput)
 	}
 	if prev, exists := t.namedOutputs[trimmedName]; exists {
-		fatalScript(t.pkgName, op, "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev)
+		fatalScript(t.pkgName, op, "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev.path)
 	}
-	t.namedOutputs[trimmedName] = path
+	t.namedOutputs[trimmedName] = namedOutput{path: path, postLink: postLink}
 }
 
 func (t *Target) AddNamedOutput(name, path string) *Target {
-	t.registerNamedOutput("AddNamedOutput", name, path)
+	t.registerNamedOutput("AddNamedOutput", name, path, false)
 	return t.AddOutputs(path)
 }
 
 func (t *Target) AddNamedPostLinkOutput(name, path string) *Target {
-	t.registerNamedOutput("AddNamedPostLinkOutput", name, path)
+	t.registerNamedOutput("AddNamedPostLinkOutput", name, path, true)
 	return t.AddPostLinkOutputs(path)
 }
 
@@ -438,7 +444,7 @@ func (t *Target) NamedOutputs() map[string]string {
 	}
 	out := make(map[string]string, len(t.namedOutputs))
 	for k, v := range t.namedOutputs {
-		out[k] = v
+		out[k] = v.path
 	}
 	return out
 }
@@ -530,7 +536,11 @@ func (t *Target) AddOutputs(files ...any) *Target {
 }
 
 func (t *Target) RemoveOutputs(files ...any) *Target {
-	t.outputs = removeStrings(t.outputs, flattenAny(files)...)
+	removed := flattenAny(files)
+	t.outputs = removeStrings(t.outputs, removed...)
+	maps.DeleteFunc(t.namedOutputs, func(_ string, output namedOutput) bool {
+		return !output.postLink && slices.Contains(removed, output.path)
+	})
 	return t
 }
 
@@ -583,9 +593,9 @@ func (t *Target) PublicDefines() []string  { return t.publicDefines }
 func (t *Target) Links() []string          { return t.links }
 func (t *Target) PublicLinks() []string    { return t.publicLinks }
 func (t *Target) ProvidedLibs() []string   { return t.providedLibs }
-func (t *Target) Deps() []string         { return t.deps }
-func (t *Target) PrivateDeps() []string  { return t.privateDeps }
-func (t *Target) ObjectInputs() []string { return t.objectInputs }
+func (t *Target) Deps() []string           { return t.deps }
+func (t *Target) PrivateDeps() []string    { return t.privateDeps }
+func (t *Target) ObjectInputs() []string   { return t.objectInputs }
 
 func (t *Target) HasDep(depRef string) bool {
 	for _, d := range t.deps {

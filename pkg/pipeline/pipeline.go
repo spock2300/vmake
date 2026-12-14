@@ -459,7 +459,7 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 				if strings.HasPrefix(ref, "@") && spec.crossUnitOutput != nil {
 					return spec.crossUnitOutput(name, caller, ref, outName)
 				}
-				return resolveDeclaredTargetOutput(ctx, name, buildCtx, spec.knownTargets, ref, outName)
+				return resolveDeclaredTargetOutput(ctx, name, buildCtx, caller, spec.knownTargets, ref, outName)
 			},
 			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
 				if strings.HasPrefix(ref, "@") {
