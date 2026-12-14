@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -33,6 +34,8 @@ type RuntimeContext struct {
 	WorkDir               string
 	ConfigPath            string
 	ConfigDigest          string
+	ProfileName           string
+	UnitName              string
 	Config                *config.ConfigFile
 	ResolvedConfig        *config.ResolvedProjectConfig
 	DepGraph              *resolver.Graph
@@ -143,6 +146,7 @@ func NewContext(p ResolveParams) *RuntimeContext {
 		WorkDir:           p.WorkDir,
 		ConfigPath:        p.ConfigPath,
 		ConfigDigest:      p.ConfigDigest,
+		ProfileName:       profileNameFromConfigPath(p.ConfigPath),
 		Config:            p.Config,
 		ResolvedConfig:    p.ResolvedConfig,
 		Lock:              p.Lock,
@@ -158,6 +162,18 @@ func NewContext(p ResolveParams) *RuntimeContext {
 		ctx.LockPolicy.IgnoreAll = true
 	}
 	return ctx
+}
+
+func profileNameFromConfigPath(path string) string {
+	if path == "" {
+		return config.DefaultUnitName
+	}
+	base := filepath.Base(path)
+	base = strings.TrimSuffix(base, filepath.Ext(base))
+	if base == "" {
+		return config.DefaultUnitName
+	}
+	return base
 }
 
 func (ctx *RuntimeContext) effectiveLockPolicy() resolver.LockPolicy {

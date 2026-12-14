@@ -1,29 +1,30 @@
 package api
 
 type KConfigEntry struct {
-	name           string
-	description    string
-	configPath     string
-	srcDir         string
-	menuconfigCmd  string
-	menuconfigArgs []string
-	presets        []string
-	defaultPreset  string
-	selectedPreset string
-	patchValues    map[string]string
-	tree           *KConfigTree
-	evalFn         func(map[string]string) EvalResult
-	renderFn       func(map[string]string) RenderResult
-	loadFn         func(string) LoadResult
-	rootDir        string
-	prefix         string
-	seedFn         func() string
-	seedText       string
-	seedResolved   bool
-	env            map[string]string
-	hidden         []string
-	forced         map[string]string
-	renderTextFn   func(map[string]string, string) RenderResult
+	name            string
+	description     string
+	configPath      string
+	buildConfigPath string
+	srcDir          string
+	menuconfigCmd   string
+	menuconfigArgs  []string
+	presets         []string
+	defaultPreset   string
+	selectedPreset  string
+	patchValues     map[string]string
+	tree            *KConfigTree
+	evalFn          func(map[string]string) EvalResult
+	renderFn        func(map[string]string) RenderResult
+	loadFn          func(string) LoadResult
+	rootDir         string
+	prefix          string
+	seedFn          func() string
+	seedText        string
+	seedResolved    bool
+	env             map[string]string
+	hidden          []string
+	forced          map[string]string
+	renderTextFn    func(map[string]string, string) RenderResult
 }
 
 func (k *KConfigEntry) Name() string             { return k.name }
@@ -45,6 +46,13 @@ func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry {
 	k.configPath = path
 	return k
 }
+
+func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry {
+	k.buildConfigPath = path
+	return k
+}
+
+func (k *KConfigEntry) BuildConfigPath() string { return k.buildConfigPath }
 
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry {
 	k.srcDir = dir

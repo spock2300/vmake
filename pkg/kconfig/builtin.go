@@ -191,7 +191,27 @@ func GeneratePreset(entry *api.KConfigEntry, selectedPreset, srcDir string, requ
 	if entry != nil && entry.ConfigPath() != "" {
 		configName = entry.ConfigPath()
 	}
-	configPath := filepath.Join(srcDir, configName)
+	return generatePresetAt(entry, selectedPreset, srcDir, configName, filepath.Join(srcDir, configName), requirePreset, runMake)
+}
+
+func EnsurePresetAt(entry *api.KConfigEntry, selectedPreset, srcDir, configPath string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+	if configPath == "" {
+		return false, nil
+	}
+	if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
+		return false, nil
+	}
+	return generatePresetAt(entry, selectedPreset, srcDir, filepath.Base(configPath), configPath, requirePreset, runMake)
+}
+
+func GeneratePresetAt(entry *api.KConfigEntry, selectedPreset, srcDir, configPath string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+	if configPath == "" {
+		return false, nil
+	}
+	return generatePresetAt(entry, selectedPreset, srcDir, filepath.Base(configPath), configPath, requirePreset, runMake)
+}
+
+func generatePresetAt(entry *api.KConfigEntry, selectedPreset, srcDir, configName, configPath string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
 	previous, statErr := os.Stat(configPath)
 	old, readErr := os.ReadFile(configPath)
 	preset := selectedPreset
@@ -236,12 +256,20 @@ func EnsurePresetFunc(entry *api.KConfigEntry, selectedPreset string, requirePre
 	}
 }
 
+func EnsurePresetAtFunc(entry *api.KConfigEntry, selectedPreset, configPath string, requirePreset bool) func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+	return func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
+		return EnsurePresetAt(entry, selectedPreset, srcDir, configPath, requirePreset, runMake)
+	}
+}
+
 func resolveBuiltinText(e *api.KConfigEntry, savedText string) string {
 	if savedText != "" {
 		return api.BindPatchedKConfig(savedText, e.Patches())
 	}
-	if text, ok := ReadFile(e, ""); ok {
-		return text
+	if e.BuildConfigPath() == "" {
+		if text, ok := ReadFile(e, ""); ok {
+			return text
+		}
 	}
 	return e.SeedText()
 }

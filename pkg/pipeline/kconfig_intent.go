@@ -94,6 +94,17 @@ func kconfigPath(entry *api.KConfigEntry, fallback string) string {
 	}
 }
 
+func kconfigArtifactPath(entry *api.KConfigEntry, buildDir, fallback string) string {
+	if entry != nil && entry.BuildConfigPath() != "" && buildDir != "" {
+		path := entry.BuildConfigPath()
+		if filepath.IsAbs(path) {
+			return filepath.Clean(path)
+		}
+		return filepath.Join(buildDir, filepath.FromSlash(path))
+	}
+	return kconfigPath(entry, fallback)
+}
+
 func (plan kconfigPlan) add(path, unit, pkg string, k *api.KConfigEntry, entry *config.EntryConfig) error {
 	intent := requestedKConfig(entry)
 	if intent == (kconfigIntent{}) || path == "" {
@@ -130,8 +141,10 @@ func (plan kconfigPlan) addUnit(unit string, ctx *RuntimeContext, dirs map[strin
 			continue
 		}
 		fallback := ""
+		buildDir := ""
 		if d := dirs[pkg]; d != nil {
 			fallback = d.SourceDir
+			buildDir = d.BuildDir
 			if ctx.DepGraph != nil {
 				if node := ctx.DepGraph.Packages[pkg]; node != nil && node.Source != nil && fallback != "" && (!node.IsLocal() || node.HasOwnGit()) {
 					if err := rebaseKConfigSourceDirs(ctx, pkg, node.Source.Dir, fallback); err != nil {
@@ -141,7 +154,11 @@ func (plan kconfigPlan) addUnit(unit string, ctx *RuntimeContext, dirs map[strin
 			}
 		}
 		k := ctx.allKConfigs[pkg][0]
-		if err := plan.add(kconfigPath(k, fallback), unit, pkg, k, ctx.Config.Entries[pkg]); err != nil {
+		path := kconfigArtifactPath(k, buildDir, fallback)
+		if k.BuildConfigPath() != "" && buildDir == "" {
+			path = "@artifact:" + unit + ":" + filepath.ToSlash(k.BuildConfigPath())
+		}
+		if err := plan.add(path, unit, pkg, k, ctx.Config.Entries[pkg]); err != nil {
 			return err
 		}
 	}
@@ -183,7 +200,11 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 				continue
 			}
 			k := entries[0]
-			if err := plan.add(kconfigPath(k, ""), unit.Name, pkg, k, unit.Config.Entries[pkg]); err != nil {
+			path := kconfigPath(k, "")
+			if k.BuildConfigPath() != "" {
+				path = "@unit:" + unit.Name + ":" + k.BuildConfigPath()
+			}
+			if err := plan.add(path, unit.Name, pkg, k, unit.Config.Entries[pkg]); err != nil {
 				return err
 			}
 		}

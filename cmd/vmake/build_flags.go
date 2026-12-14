@@ -8,6 +8,8 @@ var (
 	toolchainFlag   string
 	manifestFlag    string
 	testsFlag       bool
+	packageFilter   []string
+	targetFilter    []string
 	jobsFlag        int
 	keepGoingFlag   bool
 	explainFlag     bool

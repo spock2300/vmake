@@ -121,8 +121,8 @@ func (p ArtifactPlacement) InstallPath(prefix string) string {
 
 func (s *Scheduler) placementFor(node *BuildNode, pkgInfo *PkgInfo) (ArtifactPlacement, error) {
 	if s.session != nil {
-		if outcome, ok := s.session.outcomes[node.FullName]; ok && outcome.BuildKey == pkgInfo.BuildKey {
-			return outcome.Placement, nil
+		if placement, ok := s.session.targetOutcomeForPlacement(node.FullName, pkgInfo.BuildKey); ok {
+			return placement, nil
 		}
 	}
 	return PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName))

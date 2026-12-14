@@ -1,6 +1,9 @@
 package pipeline
 
 import (
+	"os"
+	"strings"
+
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -14,6 +17,51 @@ type ActivationOptions struct {
 	SrcCodeDir  string
 	GlobalFlags [4][]string
 	Budget      *buildruntime.Budget
+}
+
+func projectRootFor(ctx *RuntimeContext) string {
+	if ctx == nil {
+		return ""
+	}
+	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
+		return ctx.Paths.ProjectDir
+	}
+	return ctx.WorkDir
+}
+
+func optionSourceFor(ctx *RuntimeContext, pkg string) func(string) string {
+	return func(raw string) string {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			return ""
+		}
+		ec := ctx.Values()
+		if ref, opt, ok := strings.Cut(name, ":"); ok {
+			target := canonicalPkgRef(ctx, pkg, ref)
+			if resolved, found := ec.PackageOption(target, opt); found {
+				return formatOptionSource(resolved, pkg)
+			}
+			if resolved, found := ec.GlobalOption(opt); found {
+				return formatOptionSource(resolved, pkg)
+			}
+			return ""
+		}
+		if resolved, found := ec.PackageOption(pkg, name); found {
+			return formatOptionSource(resolved, pkg)
+		}
+		if resolved, found := ec.GlobalOption(name); found {
+			return formatOptionSource(resolved, pkg)
+		}
+		return ""
+	}
+}
+
+func formatOptionSource(resolved config.ResolvedOption, pkg string) string {
+	source := string(resolved.Provenance)
+	if resolved.Owner != "" && resolved.Owner != pkg {
+		return source + ":" + resolved.Owner
+	}
+	return source
 }
 
 func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *toolchain.Toolchain, values map[string]any, opts ActivationOptions) (*api.BuildContext, error) {
@@ -54,18 +102,27 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	var ensureConfig func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 	var kconfigResults map[string]*api.KConfigResult
 	if entries := ctx.allKConfigs[name]; len(entries) > 0 {
+		configPath := kconfigArtifactPath(entries[0], dirs.BuildDir, dirs.SourceDir)
 		ensureConfig = kconfig.EnsurePresetFunc(entries[0], ctx.kconfigPresetFor(name), true)
+		if entries[0].BuildConfigPath() != "" {
+			ensureConfig = kconfig.EnsurePresetAtFunc(entries[0], ctx.kconfigPresetFor(name), configPath, true)
+		}
 		savedKConfig := ""
 		if ctx.Config != nil {
 			savedKConfig = config.GetEntry(ctx.Config, name).KConfig
 		}
-		if claim := ctx.kconfigPlan[kconfigPath(entries[0], dirs.SourceDir)]; claim != nil {
+		if claim := ctx.kconfigPlan[configPath]; claim != nil {
 			savedKConfig = claim.intent.text
 			if savedKConfig != "" && claim.entry != entries[0] {
 				binding := *entries[0]
 				entries = []*api.KConfigEntry{binding.SetKConfigPatches(claim.entry.Patches())}
 			}
 			ensureConfig = claim.ensure
+		}
+		if savedKConfig == "" && entries[0].BuildConfigPath() != "" {
+			if data, readErr := os.ReadFile(configPath); readErr == nil {
+				savedKConfig = string(data)
+			}
 		}
 		kconfigResults, err = kconfig.AttachBuiltin(name, entries, savedKConfig)
 		if err != nil {
@@ -81,6 +138,10 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		Values:         pkgVals,
 		GlobalValues:   visGlobalVals,
 		KConfigs:       kconfigResults,
+		ProfileName:    ctx.ProfileName,
+		UnitName:       ctx.UnitName,
+		ProjectRoot:    projectRootFor(ctx),
+		OptionSource:   optionSourceFor(ctx, name),
 		Callbacks:      opts.Callbacks,
 		Facts: api.BindPhaseFacts{
 			Phase:               api.BindPhaseBuild,

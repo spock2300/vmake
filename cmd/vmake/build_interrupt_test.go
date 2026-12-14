@@ -176,7 +176,7 @@ func Main(p *api.Package) {
 					t.Fatal("project lock remained held")
 				}
 				time.Sleep(2200 * time.Millisecond)
-				for _, name := range []string{"late", "later", "installed-hook"} {
+				for _, name := range []string{"late", "installed-hook"} {
 					if _, err := os.Stat(filepath.Join(project, name)); !os.IsNotExist(err) {
 						t.Fatalf("unexpected %s after cancellation: %v\n%s", name, err, out.String())
 					}

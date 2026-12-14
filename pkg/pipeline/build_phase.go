@@ -44,6 +44,8 @@ type BuildOptions struct {
 	Explain      bool
 	Units        []string
 	Overrides    []EphemeralOverride
+	Packages     []string
+	Targets      []string
 }
 
 func newRunContext(ctx *RuntimeContext, opts BuildOptions, cfg *buildConfig) *runContext {

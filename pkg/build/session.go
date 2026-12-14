@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
@@ -22,7 +23,9 @@ type sessionTargetKey struct {
 
 type Session struct {
 	ctx      context.Context
+	mu       sync.Mutex
 	results  map[string]targetResult
+	running  map[string]chan struct{}
 	tools    map[string]*ResolvedTools
 	active   string
 	outcomes map[string]targetOutcome
@@ -58,6 +61,8 @@ func (s *Session) TargetResults() []TargetResult {
 	if s == nil {
 		return []TargetResult{}
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	keys := make([]string, 0, len(s.outcomes))
 	for key := range s.outcomes {
 		keys = append(keys, key)
@@ -81,6 +86,8 @@ func (s *Session) TargetPlacements() map[string]ArtifactPlacement {
 	if s == nil {
 		return out
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for name, outcome := range s.outcomes {
 		if outcome.Placement.Kind == api.TargetVoid {
 			if outcome.Placement.NoInstall || (len(outcome.Placement.VoidOutputs) == 0 && len(outcome.Placement.PostLinkOutputs) == 0) {
@@ -99,6 +106,8 @@ func (s *Session) recordTarget(outcome targetOutcome) {
 	if s == nil || outcome.FullName == "" {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.outcomes == nil {
 		s.outcomes = make(map[string]targetOutcome)
 	}
@@ -118,6 +127,8 @@ func (s *Session) ResetUnitOutcomes() {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.outcomes = make(map[string]targetOutcome)
 }
 
@@ -135,6 +146,7 @@ func NewSession(ctx context.Context) *Session {
 	return &Session{
 		ctx:      ctx,
 		results:  make(map[string]targetResult),
+		running:  make(map[string]chan struct{}),
 		outcomes: make(map[string]targetOutcome),
 		byKey:    make(map[sessionTargetKey]targetOutcome),
 		stats:    NewBuildStats(),
@@ -142,8 +154,10 @@ func NewSession(ctx context.Context) *Session {
 }
 
 func (s *Session) ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
-	if err := s.ctx.Err(); err != nil {
-		return nil, err
+	if s.ctx != nil {
+		if err := s.ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	platform.OS = platform.OSOrHost()
 	env, err := environmentSignature(tc.CommandEnv())
@@ -182,20 +196,62 @@ func (s *Session) ExecuteKeyed(buildKey, fullName string, run func() error) erro
 	if buildKey != "" {
 		dedupKey = buildKey + "\x00" + fullName
 	}
-	if res, ok := s.results[dedupKey]; ok && res.done {
-		if res.err == nil && s.byKey != nil {
-			if prev, found := s.byKey[key]; found {
-				reused := prev
-				reused.Result.Reused = true
-				if s.outcomes == nil {
-					s.outcomes = make(map[string]targetOutcome)
-				}
-				s.outcomes[fullName] = reused
-			}
+	for {
+		s.mu.Lock()
+		if s.running == nil {
+			s.running = make(map[string]chan struct{})
 		}
-		return res.err
+		if ch, ok := s.running[dedupKey]; ok {
+			s.mu.Unlock()
+			<-ch
+			continue
+		}
+		if res, ok := s.results[dedupKey]; ok && res.done {
+			if res.err == nil && s.byKey != nil {
+				if prev, found := s.byKey[key]; found {
+					reused := prev
+					reused.Result.Reused = true
+					if s.outcomes == nil {
+						s.outcomes = make(map[string]targetOutcome)
+					}
+					s.outcomes[fullName] = reused
+				}
+			}
+			s.mu.Unlock()
+			return res.err
+		}
+		ch := make(chan struct{})
+		s.running[dedupKey] = ch
+		s.mu.Unlock()
+
+		var result error
+		if err := scriptcall.Run(func() { result = run() }); err != nil {
+			result = err
+		}
+		if s.ctx != nil && s.ctx.Err() != nil {
+			result = s.ctx.Err()
+		}
+
+		s.mu.Lock()
+		s.results[dedupKey] = targetResult{done: true, err: result}
+		delete(s.running, dedupKey)
+		close(ch)
+		s.mu.Unlock()
+		return result
 	}
-	return s.Execute(dedupKey, run)
+}
+
+func (s *Session) targetOutcomeForPlacement(fullName, buildKey string) (ArtifactPlacement, bool) {
+	if s == nil {
+		return ArtifactPlacement{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	outcome, ok := s.outcomes[fullName]
+	if !ok || outcome.BuildKey != buildKey {
+		return ArtifactPlacement{}, false
+	}
+	return outcome.Placement, true
 }
 
 func (s *Session) Execute(name string, run func() error) error {

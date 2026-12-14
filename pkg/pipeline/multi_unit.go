@@ -197,6 +197,8 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		WorkDir:           root.WorkDir,
 		ConfigPath:        root.ConfigPath,
 		ConfigDigest:      root.ConfigDigest,
+		ProfileName:       root.ProfileName,
+		UnitName:          uSpec.Name,
 		Config:            cfg,
 		ResolvedConfig:    nil,
 		Resolver:          root.Resolver,
@@ -646,10 +648,16 @@ func (p *MultiUnitPlan) resolveCrossUnitMeta(
 func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	if !p.MultiUnit {
 		u := p.Units[p.Active[0]]
-		plan, err := planBuild(u.RC, u.Conf, u.Source, u.Decl)
+		graph, err := build.NewBuildGraph(u.Decl.allTargets, u.Decl.pkgMetaMap)
 		if err != nil {
 			return nil, err
 		}
+		closure := graph.ActiveClosure(build.ClosureOptions{IncludeTests: p.Opts.IncludeTests})
+		closure, err = build.FilterClosure(graph, closure, p.targetFilter())
+		if err != nil {
+			return nil, err
+		}
+		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, graph, &closure)
 		u.Plan = plan
 		return executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 	}
@@ -677,6 +685,21 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	}
 	buildClosures := resolveUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests)
 	installClosures := resolveUnitClosures(p.Active, unitGraphs, false)
+	if !p.targetFilter().Empty() {
+		for _, uName := range p.Active {
+			filtered, err := build.FilterClosure(unitGraphs[uName], buildClosures[uName], p.targetFilter())
+			if err != nil {
+				return combined, fmt.Errorf("unit %q: %w", uName, err)
+			}
+			buildClosures[uName] = filtered
+			installFiltered, installErr := build.FilterClosure(unitGraphs[uName], installClosures[uName], p.targetFilter())
+			if installErr == nil {
+				installClosures[uName] = installFiltered
+			} else {
+				installClosures[uName] = build.TargetClosure{Active: map[string]bool{}}
+			}
+		}
+	}
 
 	for _, uName := range p.Active {
 		u := p.Units[uName]
@@ -739,6 +762,10 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	}
 
 	return combined, nil
+}
+
+func (p *MultiUnitPlan) targetFilter() build.TargetFilter {
+	return build.TargetFilter{Packages: p.Opts.Packages, Targets: p.Opts.Targets}
 }
 
 func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph, includeTests bool) map[string]build.TargetClosure {
