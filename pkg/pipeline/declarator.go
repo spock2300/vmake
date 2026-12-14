@@ -87,7 +87,7 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 	defer func() {
 		c.stack = c.stack[:len(c.stack)-1]
 	}()
-	if len(u.Ctx.allKConfigs) > 0 {
+	if len(u.Ctx.facts().kconfigs) > 0 {
 		claims := make(kconfigPlan)
 		maps.Copy(claims, u.Ctx.kconfigPlan)
 		if err := claims.addUnit(unitName, u.Ctx, nil, u.Conf.needed); err != nil {
@@ -123,7 +123,7 @@ func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
 	count := len(claims)
 	for _, name := range active {
 		u := c.plan.Units[name]
-		if u != nil && len(u.Ctx.allKConfigs) > 0 {
+		if u != nil && len(u.Ctx.facts().kconfigs) > 0 {
 			if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
 				return err
 			}

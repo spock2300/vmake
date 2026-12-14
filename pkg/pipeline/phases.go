@@ -83,7 +83,6 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 	}
 	ws := ctx.Workspace()
 	if ws.staticCollected {
-		bindWorkspaceStaticFields(ctx, ws)
 		return nil
 	}
 	if err := ctx.Resolver.UpdateOrder(); err != nil {
@@ -108,39 +107,18 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 		if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasRequires {
 			continue
 		}
-		declared := maps.Clone(ctx.allOptions[name])
+		declared := maps.Clone(ctx.facts().options[name])
 		for key, opt := range declared {
 			if opt.IsGlobal() {
-				declared[key] = ctx.globalOptions[key]
+				declared[key] = ctx.facts().globalOptions[key]
 			}
 		}
 		if err := api.BindValidateRequires(node.Pkg, declared); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	ws.PkgOptions = ctx.allOptions
-	ws.PkgKConfigs = ctx.allKConfigs
-	ws.PkgChipProfiles = ctx.pkgChipProfiles
-	ws.PkgHostFlags = ctx.pkgHostFlags
-	ws.PkgVisibilityHidden = ctx.pkgVisibilityHidden
-	ws.PkgLinkerScripts = ctx.pkgLinkerScripts
-	ws.ChipProfiles = ctx.chipProfiles
-	ws.StaticGlobalOptions = maps.Clone(ctx.globalOptions)
 	ws.staticCollected = true
 	return nil
-}
-
-func bindWorkspaceStaticFields(ctx *RuntimeContext, ws *LoadedWorkspace) {
-	ctx.allOptions = ws.PkgOptions
-	ctx.allKConfigs = ws.PkgKConfigs
-	ctx.pkgChipProfiles = ws.PkgChipProfiles
-	ctx.pkgHostFlags = ws.PkgHostFlags
-	ctx.pkgVisibilityHidden = ws.PkgVisibilityHidden
-	ctx.pkgLinkerScripts = ws.PkgLinkerScripts
-	ctx.chipProfiles = ws.ChipProfiles
-	if ws.StaticGlobalOptions != nil {
-		ctx.globalOptions = maps.Clone(ws.StaticGlobalOptions)
-	}
 }
 
 func ApplyConfigured(ctx *RuntimeContext) (err error) {
@@ -169,11 +147,11 @@ func Configure(ctx *RuntimeContext) error {
 }
 
 func computeUnitKConfigPresets(ctx *RuntimeContext) {
-	if ctx == nil || len(ctx.allKConfigs) == 0 {
+	if ctx == nil || len(ctx.facts().kconfigs) == 0 {
 		return
 	}
-	ctx.kconfigPresets = make(map[string]string, len(ctx.allKConfigs))
-	for name, entries := range ctx.allKConfigs {
+	ctx.kconfigPresets = make(map[string]string, len(ctx.facts().kconfigs))
+	for name, entries := range ctx.facts().kconfigs {
 		if len(entries) == 0 {
 			continue
 		}
@@ -209,14 +187,9 @@ func anyUnitMissingKConfigText(ctx *RuntimeContext, pkgName string) bool {
 }
 
 func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) error {
-	ctx.allOptions = make(map[string]map[string]*api.Option)
-	ctx.allKConfigs = make(map[string][]*api.KConfigEntry)
-	ws.ConfigGlobalFlags = make(map[string]api.BindGlobalFlags)
-	ws.compilerIndependent = make(map[string]bool)
-	ctx.pkgChipProfiles = make(map[string]api.ChipProfile)
-	ctx.pkgHostFlags = make(map[string]bool)
-	ctx.pkgVisibilityHidden = make(map[string]bool)
-	ctx.pkgLinkerScripts = make(map[string]string)
+	facts := newStaticPackageFacts()
+	ctx.staticFacts = facts
+	ws.staticFacts = facts
 	ctx.applyVisibilityHidden = make(map[string]bool)
 	ctx.applyLinkerScripts = make(map[string]string)
 	ctx.applyGlobalFlags = make(map[string]api.BindGlobalFlags)
@@ -232,28 +205,28 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			if err != nil {
 				return err
 			}
-			ws.ConfigGlobalFlags[name] = res.Flags
+			ctx.facts().configGlobalFlags[name] = res.Flags
 			opts = res.Options
 			entries = res.KConfigs
 			if res.DefaultVisibilityHidden {
-				ctx.pkgVisibilityHidden[name] = true
+				ctx.facts().visibilityHidden[name] = true
 			}
 			if res.HasChipProfile {
-				ctx.pkgChipProfiles[name] = res.ChipProfile
+				ctx.facts().pkgChipProfiles[name] = res.ChipProfile
 			}
 			if res.CompilerIndependent {
-				ws.compilerIndependent[name] = true
+				ctx.facts().compilerIndependent[name] = true
 			}
 			if res.HostPackage {
-				ctx.pkgHostFlags[name] = true
+				ctx.facts().hostFlags[name] = true
 			}
 			if res.ProvidedLinkerScript != "" {
-				ctx.pkgLinkerScripts[name] = res.ProvidedLinkerScript
+				ctx.facts().linkerScripts[name] = res.ProvidedLinkerScript
 			}
 		}
 
 		if len(opts) > 0 {
-			ctx.allOptions[name] = opts
+			ctx.facts().options[name] = opts
 			vlog.Verbose("  %s: %d option(s)", name, len(opts))
 		}
 
@@ -282,7 +255,7 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			if needsSeed {
 				ws.kconfigSeeded[name] = true
 			}
-			ctx.allKConfigs[name] = entries
+			ctx.facts().kconfigs[name] = entries
 			vlog.Verbose("  %s: %d kconfig(s)", name, len(entries))
 		}
 	}
@@ -312,7 +285,7 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 		if node == nil || node.Pkg == nil {
 			continue
 		}
-		opts := ctx.allOptions[name]
+		opts := ctx.facts().options[name]
 		if len(opts) == 0 {
 			continue
 		}
@@ -411,10 +384,10 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 		sort.Strings(tcList)
 	}
 
-	allDefs := ctx.allOptions
+	allDefs := ctx.facts().options
 	if needed != nil {
 		allDefs = make(map[string]map[string]*api.Option, len(needed))
-		for pkgName, opts := range ctx.allOptions {
+		for pkgName, opts := range ctx.facts().options {
 			if needed[pkgName] {
 				allDefs[pkgName] = opts
 			}
@@ -422,7 +395,8 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 	}
 
 	var err error
-	ctx.globalOptions, err = api.MergeGlobalOptions(allDefs, tcList)
+	facts := ctx.detachFacts()
+	facts.globalOptions, err = api.MergeGlobalOptions(allDefs, tcList)
 	if err != nil {
 		return fmt.Errorf("global options error: %w", err)
 	}
@@ -432,7 +406,7 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 
 func updateGlobalMacroDefines(ctx *RuntimeContext) error {
 	values := ctx.Values().BuildGlobalValues()
-	defines, err := collectGlobalMacroDefines(ctx.globalOptions, values)
+	defines, err := collectGlobalMacroDefines(ctx.facts().globalOptions, values)
 	if err != nil {
 		return fmt.Errorf("global option macro export: %w", err)
 	}
@@ -465,14 +439,14 @@ func packageOptionDefsFor(ctx *RuntimeContext, pkgName string) map[string]*api.O
 	if ctx == nil {
 		return nil
 	}
-	return ctx.allOptions[pkgName]
+	return ctx.facts().options[pkgName]
 }
 
 func packageVisibilityHidden(ctx *RuntimeContext, pkgName string) bool {
 	if ctx == nil {
 		return false
 	}
-	return ctx.pkgVisibilityHidden[pkgName] || ctx.applyVisibilityHidden[pkgName]
+	return ctx.facts().visibilityHidden[pkgName] || ctx.applyVisibilityHidden[pkgName]
 }
 
 func packageLinkerScript(ctx *RuntimeContext, pkgName string) string {
@@ -482,12 +456,12 @@ func packageLinkerScript(ctx *RuntimeContext, pkgName string) string {
 	if ld := ctx.applyLinkerScripts[pkgName]; ld != "" {
 		return ld
 	}
-	return ctx.pkgLinkerScripts[pkgName]
+	return ctx.facts().linkerScripts[pkgName]
 }
 
 func packageChipProfileFor(ctx *RuntimeContext, pkgName string, _ *resolver.PackageNode) (api.ChipProfile, bool) {
-	if ctx != nil && ctx.pkgChipProfiles != nil {
-		if p, ok := ctx.pkgChipProfiles[pkgName]; ok && p.Name != "" {
+	if ctx != nil && ctx.facts().pkgChipProfiles != nil {
+		if p, ok := ctx.facts().pkgChipProfiles[pkgName]; ok && p.Name != "" {
 			return p, true
 		}
 	}
@@ -495,12 +469,12 @@ func packageChipProfileFor(ctx *RuntimeContext, pkgName string, _ *resolver.Pack
 }
 
 func isCompilerIndependent(ctx *RuntimeContext, name string) bool {
-	return ctx != nil && ctx.ws != nil && ctx.ws.compilerIndependent[name]
+	return ctx != nil && ctx.ws != nil && ctx.facts().compilerIndependent[name]
 }
 
 func isHostPackage(ctx *RuntimeContext, pkgName string) bool {
-	if ctx != nil && ctx.pkgHostFlags != nil {
-		return ctx.pkgHostFlags[pkgName]
+	if ctx != nil && ctx.facts().hostFlags != nil {
+		return ctx.facts().hostFlags[pkgName]
 	}
 	return false
 }

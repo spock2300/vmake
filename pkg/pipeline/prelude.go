@@ -86,7 +86,7 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 func neededGlobalFlags(ctx *RuntimeContext, needed NeededSet) (cflags, cxxflags, ldflags, links []string) {
 	var staticFlags map[string]api.BindGlobalFlags
 	if ctx != nil && ctx.ws != nil {
-		staticFlags = ctx.ws.ConfigGlobalFlags
+		staticFlags = ctx.facts().configGlobalFlags
 	}
 	for _, name := range ctx.packageOrder() {
 		if !needed[name] {

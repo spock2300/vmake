@@ -17,18 +17,14 @@ func testBoolOption() *api.Option {
 
 func TestResolveSetPackageOptionCanonicalIDAndMutateConfig(t *testing.T) {
 	name := "vendor/sdk/kernel"
-	ctx := &RuntimeContext{
-		Config: &config.ConfigFile{
-			Global:  &config.GlobalConfig{Options: map[string]any{}},
-			Entries: map[string]*config.EntryConfig{"stale/pkg": {Options: map[string]any{"old": true}}},
-		},
-		allOptions: map[string]map[string]*api.Option{
-			name: {"debug": testBoolOption()},
-		},
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			name: {ID: name},
-		}},
-	}
+	ctx := &RuntimeContext{Config: &config.ConfigFile{
+		Global:  &config.GlobalConfig{Options: map[string]any{}},
+		Entries: map[string]*config.EntryConfig{"stale/pkg": {Options: map[string]any{"old": true}}},
+	}, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		name: {ID: name},
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{
+		name: {"debug": testBoolOption()},
+	}}}
 	resolved, opt, err := ResolveSetPackageOption(ctx, name, "debug")
 	if err != nil || resolved != name || opt == nil || opt.Type() != api.OptionBool {
 		t.Fatalf("resolved = %q, opt = %+v, err = %v", resolved, opt, err)
@@ -97,20 +93,14 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 
 	internalInt := (&api.Option{}).SetDefault(4096).SetInternal(true)
 	publicBool := (&api.Option{}).SetDefault(true)
-	ctx := &RuntimeContext{
-		Resolver: r,
-		DepGraph: r.Graph(),
-		Paths:    &Paths{ProjectDir: tmp, DepsDir: tmp},
-		Config: &config.ConfigFile{
-			Global:  &config.GlobalConfig{Options: map[string]any{}},
-			Entries: map[string]*config.EntryConfig{},
-		},
-		allOptions: map[string]map[string]*api.Option{
-			extFacade: {"enabled": publicBool},
-			extLeaf:   {"mem_size": internalInt, "public_flag": publicBool},
-			localLeaf: {"secret": internalInt},
-		},
-	}
+	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: tmp, DepsDir: tmp}, Config: &config.ConfigFile{
+		Global:  &config.GlobalConfig{Options: map[string]any{}},
+		Entries: map[string]*config.EntryConfig{},
+	}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{
+		extFacade: {"enabled": publicBool},
+		extLeaf:   {"mem_size": internalInt, "public_flag": publicBool},
+		localLeaf: {"secret": internalInt},
+	}}}
 
 	if _, _, err := ResolveSetPackageOption(ctx, extLeaf, "mem_size"); err == nil || !strings.Contains(err.Error(), "internal") {
 		t.Fatalf("external internal option should be rejected in ResolveSetPackageOption, got %v", err)
@@ -182,26 +172,18 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	r.Graph().Roots = []string{localApp}
 	r.Graph().Order = []string{extHidden, extFacade, localApp}
 
-	ctx := &RuntimeContext{
-		Resolver: r,
-		DepGraph: r.Graph(),
-		Paths:    &Paths{ProjectDir: tmp, DepsDir: tmp},
-		Config: &config.ConfigFile{
-			Global:  &config.GlobalConfig{Options: map[string]any{}},
-			Entries: map[string]*config.EntryConfig{},
-		},
-		allOptions: map[string]map[string]*api.Option{
-			extFacade: {"fps": testBoolOption(), "secret_knob": testBoolOption().SetInternal(true)},
-			extHidden: {"raw_knob": testBoolOption()},
-		},
-		allKConfigs: map[string][]*api.KConfigEntry{
-			extHidden: {api.NewConfigContextWithPackage(extHidden, hiddenPkg).KConfig("hidden_kcfg")},
-		},
-		derivedOptions: map[string]map[string]any{
-			extFacade: {"fps": true, "secret_knob": true},
-			extHidden: {"raw_knob": true},
-		},
-	}
+	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: tmp, DepsDir: tmp}, Config: &config.ConfigFile{
+		Global:  &config.GlobalConfig{Options: map[string]any{}},
+		Entries: map[string]*config.EntryConfig{},
+	}, derivedOptions: map[string]map[string]any{
+		extFacade: {"fps": true, "secret_knob": true},
+		extHidden: {"raw_knob": true},
+	}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{
+		extFacade: {"fps": testBoolOption(), "secret_knob": testBoolOption().SetInternal(true)},
+		extHidden: {"raw_knob": testBoolOption()},
+	}, kconfigs: map[string][]*api.KConfigEntry{
+		extHidden: {api.NewConfigContextWithPackage(extHidden, hiddenPkg).KConfig("hidden_kcfg")},
+	}}}
 
 	if _, _, err := ResolveSetPackageOption(ctx, extHidden, "raw_knob"); err == nil || !strings.Contains(err.Error(), "not exported") {
 		t.Fatalf("ResolveSetPackageOption(non-exported) = %v, want not exported error", err)
@@ -245,7 +227,7 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	ctx.Config.UnsetOption(extFacade, "secret_knob")
 
 	bctxFacadeImport := api.NewBuildContext(extFacade, map[string]any{"fps": true, "secret_knob": true})
-	bctxFacadeImport.SetOptions(ctx.allOptions[extFacade])
+	bctxFacadeImport.SetOptions(ctx.facts().options[extFacade])
 	bctxImport := api.NewBuildContext(localApp, map[string]any{})
 	bctxImport.SetOptions(map[string]*api.Option{})
 	bctxImport.ImportConfig(extFacade)

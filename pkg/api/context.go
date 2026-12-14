@@ -417,10 +417,6 @@ type BuildContext struct {
 	generators           []buildGenerator
 	onGenWrite           func(string)
 	providedLinkerScript string
-	activeProfile        string
-	buildUnit            string
-	projectRoot          string
-	optionSource         func(string) string
 }
 
 func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
@@ -443,17 +439,15 @@ func (ctx *BuildContext) KConfigResult(name string) (*KConfigResult, bool) {
 	return result, ok
 }
 
-func (ctx *BuildContext) ActiveProfile() string { return ctx.activeProfile }
+func (ctx *BuildContext) ActiveProfile() string { return ctx.env.activeProfile }
 
-func (ctx *BuildContext) BuildUnit() string { return ctx.buildUnit }
-
-func (ctx *BuildContext) ProjectRoot() string { return ctx.projectRoot }
+func (ctx *BuildContext) ProjectRoot() string { return ctx.env.projectRoot }
 
 func (ctx *BuildContext) OptionSource(name string) string {
-	if ctx.optionSource == nil {
+	if ctx.env.optionSource == nil {
 		return ""
 	}
-	return ctx.optionSource(strings.TrimSpace(name))
+	return ctx.env.optionSource(strings.TrimSpace(name))
 }
 
 func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {

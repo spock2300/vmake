@@ -41,7 +41,7 @@ func Main(p *api.Package) {
 			if result, ok := ctx.KConfigResult("cfg"); ok {
 				mode = result.Values["MODE"]
 			}
-			body := fmt.Sprintf("profile=%%s\nunit=%%s\nsource=%%s\ncompiler=%%s\nflavor=%%s\nflavor_source=%%s\nmode=%%s\n", ctx.ActiveProfile(), ctx.BuildUnit(), ctx.SourceDir(), ctx.CC(), ctx.String("flavor"), ctx.OptionSource("flavor"), mode)
+			body := fmt.Sprintf("profile=%%s\nroot=%%s\nsource=%%s\ncompiler=%%s\nflavor=%%s\nflavor_source=%%s\nmode=%%s\n", ctx.ActiveProfile(), ctx.ProjectRoot(), ctx.SourceDir(), ctx.CC(), ctx.String("flavor"), ctx.OptionSource("flavor"), mode)
 			return os.WriteFile(out, []byte(body), 0644)
 		})
 	})
@@ -64,7 +64,7 @@ func Main(p *api.Package) {
 			t.Fatal(err)
 		}
 		text := string(report)
-		for _, want := range []string{"profile=default", "unit=" + unit, "flavor=" + unit + "_flavor", "flavor_source=unit", "mode=" + unit} {
+		for _, want := range []string{"profile=default", "root=" + root, "flavor=" + unit + "_flavor", "flavor_source=unit", "mode=" + unit} {
 			if !containsLine(text, want) {
 				t.Fatalf("%s report missing %q:\n%s", unit, want, text)
 			}

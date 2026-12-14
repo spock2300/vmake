@@ -99,8 +99,12 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 				}
 				return binding.values, true
 			}),
-			DepOutput:   func(buildCtx *api.BuildContext, depRef string) string { return s.computeDepOutputFor(name, buildCtx, depRef) },
-			DepBuildDir: func(buildCtx *api.BuildContext, depRef string) string { return s.computeDepBuildDirFor(name, buildCtx, depRef) },
+			DepOutput: func(buildCtx *api.BuildContext, depRef string) string {
+				return s.computeDepOutputFor(name, buildCtx, depRef)
+			},
+			DepBuildDir: func(buildCtx *api.BuildContext, depRef string) string {
+				return s.computeDepBuildDirFor(name, buildCtx, depRef)
+			},
 			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
 				return s.resolveTargetOutput(name, buildCtx, caller, ref, outName)
 			},

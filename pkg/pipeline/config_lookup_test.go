@@ -28,14 +28,10 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	})
 
 	cfg := emptyConfig()
-	ctx := &RuntimeContext{
-		Config: cfg,
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			"//owner":  owner,
-			"//reader": reader,
-		}},
-		allOptions: map[string]map[string]*api.Option{"//owner": ownerOpts},
-	}
+	ctx := &RuntimeContext{Config: cfg, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		"//owner":  owner,
+		"//reader": reader,
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"//owner": ownerOpts}}}
 	srcDir := t.TempDir()
 	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key")}
 
@@ -64,13 +60,9 @@ func TestConfigLookupUsesBoundValuesAndReportsMissing(t *testing.T) {
 		"feature": ownerAccessor.Option("feature").SetDefault(true),
 	}
 
-	ctx := &RuntimeContext{
-		Config: emptyConfig(),
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			"owner": owner,
-		}},
-		allOptions: map[string]map[string]*api.Option{"owner": ownerOpts},
-	}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		"owner": owner,
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"owner": ownerOpts}}}
 	lookup := newConfigLookup(ctx, "", nil, func(pkg string) (map[string]any, bool) {
 		if pkg != "owner" {
 			return nil, false
@@ -96,14 +88,9 @@ func TestConfigLookupGlobalOption(t *testing.T) {
 	reader := localNode("reader")
 	globalAccessor := api.NewConfigAccessor(nil, nil)
 	globalOpt := globalAccessor.Option("chip").SetDefault("py32f539").SetGroup(api.GroupGlobal)
-	ctx := &RuntimeContext{
-		Config: emptyConfig(),
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			"reader": reader,
-		}},
-		allOptions:    map[string]map[string]*api.Option{},
-		globalOptions: map[string]*api.Option{"chip": globalOpt},
-	}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		"reader": reader,
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{"chip": globalOpt}}}
 	lookup := newConfigLookup(ctx, "reader", map[string]any{"chip": "py32f537"}, nil)
 	value, opt, err := lookup("reader", "chip")
 	if err != nil {
@@ -120,14 +107,9 @@ func TestConfigLookupGlobalOptionUsesPackageOverride(t *testing.T) {
 	globalOpt := globalAccessor.Option("chip").SetDefault("py32f539").SetGroup(api.GroupGlobal)
 	cfg := emptyConfig()
 	cfg.Entries["reader"] = &config.EntryConfig{Options: map[string]any{"chip": "py32f537"}}
-	ctx := &RuntimeContext{
-		Config: cfg,
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			"reader": reader,
-		}},
-		allOptions:    map[string]map[string]*api.Option{},
-		globalOptions: map[string]*api.Option{"chip": globalOpt},
-	}
+	ctx := &RuntimeContext{Config: cfg, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		"reader": reader,
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{"chip": globalOpt}}}
 	lookup := newConfigLookup(ctx, "reader", map[string]any{"chip": "py32f539"}, nil)
 	value, opt, err := lookup("reader", "chip")
 	if err != nil {
@@ -140,14 +122,9 @@ func TestConfigLookupGlobalOptionUsesPackageOverride(t *testing.T) {
 
 func TestConfigLookupImplicitPlatformOption(t *testing.T) {
 	reader := localNode("reader")
-	ctx := &RuntimeContext{
-		Config: emptyConfig(),
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			"reader": reader,
-		}},
-		allOptions:    map[string]map[string]*api.Option{},
-		globalOptions: map[string]*api.Option{},
-	}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		"reader": reader,
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{}}}
 	lookup := newConfigLookup(ctx, "reader", map[string]any{}, nil)
 	value, opt, err := lookup("reader", api.TargetOSOptionName)
 	if err != nil {
@@ -513,17 +490,12 @@ func TestConfigLookupHidesInternalOptionsInErrorHintAcrossContainers(t *testing.
 		"secret_opt": extAccessor.Option("secret_opt").SetDefault(false).SetInternal(true),
 	}
 
-	ctx := &RuntimeContext{
-		Config: emptyConfig(),
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
-			"//app":        reader,
-			"org/sdk/core": ext,
-		}},
-		allOptions: map[string]map[string]*api.Option{
-			"org/sdk/core": extOpts,
-		},
-		globalOptions: map[string]*api.Option{},
-	}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
+		"//app":        reader,
+		"org/sdk/core": ext,
+	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{
+		"org/sdk/core": extOpts,
+	}, globalOptions: map[string]*api.Option{}}}
 
 	lookup := newConfigLookup(ctx, "//app", nil, nil)
 	_, _, err := lookup("org/sdk/core", "nonexistent")

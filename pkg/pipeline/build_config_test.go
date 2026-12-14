@@ -181,11 +181,7 @@ func setupKConfigTest(t *testing.T, dir string) (*RuntimeContext, map[string]*ap
 	r.Graph().Order = []string{"p"}
 	r.Graph().Packages["p"] = &resolver.PackageNode{ID: "p"}
 
-	ctx := &RuntimeContext{
-		Resolver:    r,
-		Config:      emptyConfig(),
-		allKConfigs: map[string][]*api.KConfigEntry{},
-	}
+	ctx := &RuntimeContext{Resolver: r, Config: emptyConfig(), staticFacts: &staticPackageFacts{kconfigs: map[string][]*api.KConfigEntry{}}}
 	pkgDirs := map[string]*api.PkgDirs{"p": {SourceDir: dir}}
 	needed := map[string]bool{"p": true}
 	return ctx, pkgDirs, needed
@@ -197,7 +193,7 @@ func TestRestoreKConfigFilesNoEntrySkips(t *testing.T) {
 	_ = os.WriteFile(configPath, []byte("preexisting"), 0644)
 
 	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
-	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+	ctx.facts().kconfigs["p"] = []*api.KConfigEntry{
 		(&api.KConfigEntry{}).SetConfigPath(".config").SetSrcDir(dir),
 	}
 
@@ -220,7 +216,7 @@ func TestRestoreKConfigFilesEmptyKConfigIsNeutral(t *testing.T) {
 	_ = os.WriteFile(configPath, []byte("preexisting"), 0644)
 
 	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
-	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+	ctx.facts().kconfigs["p"] = []*api.KConfigEntry{
 		(&api.KConfigEntry{}).SetConfigPath(".config").SetSrcDir(dir),
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: ""})
@@ -239,7 +235,7 @@ func TestRestoreKConfigFilesWritesWhenChanged(t *testing.T) {
 	configPath := filepath.Join(dir, ".config")
 
 	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
-	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+	ctx.facts().kconfigs["p"] = []*api.KConfigEntry{
 		(&api.KConfigEntry{}).SetConfigPath(".config").SetSrcDir(dir),
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_NEW=y\n"})
@@ -262,7 +258,7 @@ func TestRestoreKConfigFilesSkipsWhenContentMatches(t *testing.T) {
 	origMtime := info.ModTime()
 
 	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
-	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+	ctx.facts().kconfigs["p"] = []*api.KConfigEntry{
 		(&api.KConfigEntry{}).SetConfigPath(".config").SetSrcDir(dir),
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_SAME=y\n"})
@@ -282,7 +278,7 @@ func TestRestoreKConfigFilesAppliesPatches(t *testing.T) {
 	configPath := filepath.Join(dir, ".config")
 
 	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
-	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+	ctx.facts().kconfigs["p"] = []*api.KConfigEntry{
 		(&api.KConfigEntry{}).
 			SetConfigPath(".config").
 			SetSrcDir(dir).
@@ -451,7 +447,7 @@ func TestRestoreKConfigFilesKeepsPatchedMtime(t *testing.T) {
 	configPath := filepath.Join(dir, ".config")
 
 	ctx, pkgDirs, needed := setupKConfigTest(t, dir)
-	ctx.allKConfigs["p"] = []*api.KConfigEntry{
+	ctx.facts().kconfigs["p"] = []*api.KConfigEntry{
 		(&api.KConfigEntry{}).
 			SetConfigPath(".config").
 			SetSrcDir(dir).

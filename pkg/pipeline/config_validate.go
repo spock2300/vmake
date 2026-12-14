@@ -34,7 +34,7 @@ func validateConfigVisibility(ctx *RuntimeContext) error {
 		if err := checkPackageVisibility(ctx, "@local", pkgName); err != nil {
 			return fmt.Errorf("entries.%s: %w", pkgName, err)
 		}
-		pkgOpts := ctx.allOptions[pkgName]
+		pkgOpts := ctx.facts().options[pkgName]
 		if len(entry.Options) == 0 || len(pkgOpts) == 0 {
 			continue
 		}
@@ -105,7 +105,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 				}
 				continue
 			}
-			if opt := ctx.globalOptions[k]; opt != nil {
+			if opt := ctx.facts().globalOptions[k]; opt != nil {
 				norm := api.NormalizeOptionValue(opt, val)
 				if err := api.ValidateOptionValue(opt, norm); err != nil {
 					return fmt.Errorf("global.options.%s: %w", k, err)
@@ -128,7 +128,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 			continue
 		}
 		isHost := isHostPackage(ctx, pkgName)
-		pkgOpts := ctx.allOptions[pkgName]
+		pkgOpts := ctx.facts().options[pkgName]
 		optNames := make([]string, 0, len(entry.Options))
 		for k := range entry.Options {
 			optNames = append(optNames, k)
@@ -214,8 +214,8 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 				issues = append(issues, fmt.Sprintf("global.options.%s: set global.%s at the global object level rather than inside global.options", k, k))
 				continue
 			}
-			if ctx.globalOptions[k] == nil {
-				avail := sortedOptMapKeys(ctx.globalOptions)
+			if ctx.facts().globalOptions[k] == nil {
+				avail := sortedOptMapKeys(ctx.facts().globalOptions)
 				issues = append(issues, fmt.Sprintf("global.options.%s: unknown global option (available: %s)", k, strings.Join(avail, ", ")))
 			}
 		}
@@ -263,7 +263,7 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 			issues = append(issues, fmt.Sprintf("entries.%s: %v", pkgName, err))
 			continue
 		}
-		pkgOpts := ctx.allOptions[pkgName]
+		pkgOpts := ctx.facts().options[pkgName]
 		optNames := make([]string, 0, len(entry.Options))
 		for k := range entry.Options {
 			optNames = append(optNames, k)
@@ -275,7 +275,7 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 			}
 			opt := pkgOpts[k]
 			if opt == nil {
-				if gOpt := ctx.globalOptions[k]; gOpt != nil {
+				if gOpt := ctx.facts().globalOptions[k]; gOpt != nil {
 					issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is global; set it under global instead", pkgName, k))
 					continue
 				}
@@ -293,7 +293,7 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is internal to container %q and cannot be set externally", pkgName, k, packageContainerID(ctx, pkgName)))
 			}
 		}
-		if (entry.KConfig != "" || entry.SelectedPreset != "") && len(ctx.allKConfigs[pkgName]) == 0 {
+		if (entry.KConfig != "" || entry.SelectedPreset != "") && len(ctx.facts().kconfigs[pkgName]) == 0 {
 			issues = append(issues, fmt.Sprintf("entries.%s: kconfig/selected_preset configured, but package declares no KConfig", pkgName))
 		}
 	}

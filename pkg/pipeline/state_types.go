@@ -9,17 +9,17 @@ import (
 type Invocation = ResolveParams
 
 func (ctx *RuntimeContext) AllOptions() map[string]map[string]*api.Option {
-	if ctx == nil || ctx.allOptions == nil {
+	if ctx == nil || ctx.facts().options == nil {
 		return nil
 	}
-	return cloneOptionMap(ctx.allOptions)
+	return cloneOptionMap(ctx.facts().options)
 }
 
 func (ctx *RuntimeContext) PackageOptions(pkg string) map[string]*api.Option {
-	if ctx == nil || ctx.allOptions == nil {
+	if ctx == nil || ctx.facts().options == nil {
 		return nil
 	}
-	opts := ctx.allOptions[pkg]
+	opts := ctx.facts().options[pkg]
 	if opts == nil {
 		return nil
 	}
@@ -37,10 +37,10 @@ func (ctx *RuntimeContext) GlobalDefines() []string {
 // GlobalOptions returns the project's global option definitions. Option
 // values are shared read-only; the map itself is a copy.
 func (ctx *RuntimeContext) GlobalOptions() map[string]*api.Option {
-	if ctx == nil || ctx.globalOptions == nil {
+	if ctx == nil || ctx.facts().globalOptions == nil {
 		return nil
 	}
-	return maps.Clone(ctx.globalOptions)
+	return maps.Clone(ctx.facts().globalOptions)
 }
 
 func (ctx *RuntimeContext) DerivedOptions() map[string]map[string]any {
@@ -52,19 +52,19 @@ func (ctx *RuntimeContext) DerivedOptions() map[string]map[string]any {
 
 // ChipProfiles returns the discovered chip profiles.
 func (ctx *RuntimeContext) ChipProfiles() map[string]api.ChipProfile {
-	if ctx == nil || ctx.chipProfiles == nil {
+	if ctx == nil || ctx.facts().chipProfiles == nil {
 		return nil
 	}
-	return maps.Clone(ctx.chipProfiles)
+	return maps.Clone(ctx.facts().chipProfiles)
 }
 
 // KConfigs returns the configuration's per-package Kconfig entries.
 func (ctx *RuntimeContext) KConfigs() map[string][]*api.KConfigEntry {
-	if ctx == nil || ctx.allKConfigs == nil {
+	if ctx == nil || ctx.facts().kconfigs == nil {
 		return nil
 	}
-	out := make(map[string][]*api.KConfigEntry, len(ctx.allKConfigs))
-	for name, entries := range ctx.allKConfigs {
+	out := make(map[string][]*api.KConfigEntry, len(ctx.facts().kconfigs))
+	for name, entries := range ctx.facts().kconfigs {
 		out[name] = append([]*api.KConfigEntry(nil), entries...)
 	}
 	return out

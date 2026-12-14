@@ -59,7 +59,7 @@ func TestMutateConfigReopensCommittedUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx.Config, ctx.ResolvedConfig, ctx.ConfigPath = r.Leaf, r, path
-	ctx.allOptions = map[string]map[string]*api.Option{"//app": {"flag": testBoolOption()}}
+	ctx.facts().options = map[string]map[string]*api.Option{"//app": {"flag": testBoolOption()}}
 	ws := ctx.Workspace()
 	for _, want := range []bool{true, false} {
 		if _, err := MutateConfig(ctx, ConfigMutation{Sets: []SetItem{{Unit: "app", Pkg: "//app", Opt: "flag", Raw: strconv.FormatBool(want)}}}); err != nil {
@@ -80,10 +80,10 @@ func TestMutateConfigReopensCommittedUnit(t *testing.T) {
 
 func TestWorkbenchEvaluatorPreservesHostPackagePlatform(t *testing.T) {
 	ctx := sessionFixture(t).ctx
-	ctx.pkgHostFlags = map[string]bool{"//dep": true}
+	ctx.facts().hostFlags = map[string]bool{"//dep": true}
 	d := api.NewConfigContext("//dep")
 	d.Option("flag").SetDefault(false)
-	ctx.allOptions = map[string]map[string]*api.Option{"//dep": d.GetOptions()}
+	ctx.facts().options = map[string]map[string]*api.Option{"//dep": d.GetOptions()}
 	ctx.Config.Global = &config.GlobalConfig{Options: map[string]any{"target_os": "none"}}
 	in := ctx.Workspace().Workbench().SessionInput()
 	if in.Eval == nil {
@@ -101,10 +101,10 @@ func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	ctx := s.ctx
 	optCtx := api.NewConfigContext("//app")
 	optCtx.Option("mode").SetType(api.OptionString).SetDefault("slow")
-	if ctx.allOptions == nil {
-		ctx.allOptions = map[string]map[string]*api.Option{}
+	if ctx.facts().options == nil {
+		ctx.facts().options = map[string]map[string]*api.Option{}
 	}
-	ctx.allOptions["//app"] = optCtx.GetOptions()
+	ctx.facts().options["//app"] = optCtx.GetOptions()
 
 	fromSession := testSessionFromWorkbench(ctx.Workspace().Workbench())
 	fromSession.Active().Set("//app", "mode", "fast")
@@ -128,10 +128,10 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	ctx := s.ctx
 	optCtx := api.NewConfigContext("//app")
 	optCtx.Option("mode").SetType(api.OptionString).SetDefault("slow")
-	if ctx.allOptions == nil {
-		ctx.allOptions = map[string]map[string]*api.Option{}
+	if ctx.facts().options == nil {
+		ctx.facts().options = map[string]map[string]*api.Option{}
 	}
-	ctx.allOptions["//app"] = optCtx.GetOptions()
+	ctx.facts().options["//app"] = optCtx.GetOptions()
 
 	session := testSessionFromWorkbench(ctx.Workspace().Workbench())
 	session.Active().Set("//app", "mode", "fast")

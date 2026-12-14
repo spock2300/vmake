@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -316,19 +315,21 @@ func rebaseKConfigSourceDirs(ctx *RuntimeContext, name, oldRoot, newRoot string)
 			seedRoot = node.Source.Dir
 		}
 	}
-	entries := ctx.allKConfigs[name]
+	entries := ctx.facts().kconfigs[name]
 	if len(entries) == 0 {
 		return nil
 	}
-	if ctx.ws != nil && len(ctx.ws.PkgKConfigs[name]) != 0 && entries[0] == ctx.ws.PkgKConfigs[name][0] {
-		ctx.allKConfigs = maps.Clone(ctx.allKConfigs)
-		ctx.allKConfigs[name] = make([]*api.KConfigEntry, len(entries))
+	if ctx.ws != nil && ctx.ws.staticFacts != nil && len(ctx.ws.staticFacts.kconfigs[name]) != 0 && entries[0] == ctx.ws.staticFacts.kconfigs[name][0] {
+		ctx.cloneKConfigFacts()
+		entries = ctx.facts().kconfigs[name]
+		cloned := make([]*api.KConfigEntry, len(entries))
 		for i, entry := range entries {
 			k := *entry
-			ctx.allKConfigs[name][i] = &k
+			cloned[i] = &k
 		}
+		ctx.facts().kconfigs[name] = cloned
 	}
-	for _, k := range ctx.allKConfigs[name] {
+	for _, k := range ctx.facts().kconfigs[name] {
 		if srcDir := k.SrcDir(); srcDir != "" {
 			if rel, err := filepath.Rel(newRoot, srcDir); err == nil && filepath.IsLocal(rel) {
 				continue

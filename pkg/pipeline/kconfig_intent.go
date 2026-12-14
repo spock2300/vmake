@@ -137,7 +137,7 @@ func (p *MultiUnitPlan) planKConfigs(materialized bool) (kconfigPlan, error) {
 
 func (plan kconfigPlan) addUnit(unit string, ctx *RuntimeContext, dirs map[string]*api.PkgDirs, needed NeededSet) error {
 	for _, pkg := range ctx.Resolver.GetOrder() {
-		if !needed[pkg] || len(ctx.allKConfigs[pkg]) == 0 {
+		if !needed[pkg] || len(ctx.facts().kconfigs[pkg]) == 0 {
 			continue
 		}
 		fallback := ""
@@ -153,7 +153,7 @@ func (plan kconfigPlan) addUnit(unit string, ctx *RuntimeContext, dirs map[strin
 				}
 			}
 		}
-		k := ctx.allKConfigs[pkg][0]
+		k := ctx.facts().kconfigs[pkg][0]
 		path := kconfigArtifactPath(k, buildDir, fallback)
 		if k.BuildConfigPath() != "" && buildDir == "" {
 			path = "@artifact:" + unit + ":" + filepath.ToSlash(k.BuildConfigPath())
@@ -174,7 +174,7 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 			active = scope.Preview().ActivePackages
 		}
 		for _, pkg := range slices.Sorted(maps.Keys(unit.Config.Entries)) {
-			entries := ctx.allKConfigs[pkg]
+			entries := ctx.facts().kconfigs[pkg]
 			if len(entries) == 0 {
 				continue
 			}

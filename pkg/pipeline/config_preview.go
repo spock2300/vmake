@@ -53,8 +53,8 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 			activePackages[name] = true
 		}
 	}
-	derivedOpts := filterVisibleOptionMap(&work, work.allOptions, ec.DerivedOptions())
-	derivedOwners := filterVisibleOptionMap(&work, work.allOptions, ec.DerivedOwners())
+	derivedOpts := filterVisibleOptionMap(&work, work.facts().options, ec.DerivedOptions())
+	derivedOwners := filterVisibleOptionMap(&work, work.facts().options, ec.DerivedOwners())
 	for _, owners := range derivedOwners {
 		for key, owner := range owners {
 			if _, visible := visDeps[owner]; !visible {
@@ -85,9 +85,7 @@ func NewConfigPreviewer(ctx *RuntimeContext) func(*config.ConfigFile) (config.Pr
 	}
 	base := *ctx
 	base.Resolver = ctx.Resolver.EvaluationView()
-	if ctx.ws != nil && ctx.ws.staticCollected {
-		bindWorkspaceStaticFields(&base, ctx.ws)
-	}
+	base.staticFacts = ctx.Workspace().staticFacts
 	return func(draft *config.ConfigFile) (config.Preview, bool) {
 		return evalPreviewOnce(&base, draft)
 	}

@@ -26,15 +26,7 @@ func newHostPackageContext(t *testing.T, pkgName string, setup func(*api.ConfigC
 	if setup != nil {
 		setup(cfgCtx)
 	}
-	ctx := &RuntimeContext{
-		Config:        emptyConfig(),
-		Resolver:      r,
-		DepGraph:      r.Graph(),
-		allOptions:    map[string]map[string]*api.Option{pkgName: cfgCtx.GetOptions()},
-		globalOptions: map[string]*api.Option{},
-		pkgHostFlags:  map[string]bool{pkgName: true},
-		Paths:         &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
-	}
+	ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{pkgName: cfgCtx.GetOptions()}, globalOptions: map[string]*api.Option{}, hostFlags: map[string]bool{pkgName: true}}}
 	return ctx, node
 }
 
@@ -145,10 +137,10 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 	appCfg := api.NewConfigContextWithPackage("//app", appNode.Pkg)
 	appCfg.GlobalOption("board_rev").SetType(api.OptionString).SetDefault("revA")
 	appCfg.GlobalOption("secret_global").SetType(api.OptionString).SetDefault("s1").SetExportDefine(false)
-	ctx.allOptions["//app"] = appCfg.GetOptions()
+	ctx.facts().options["//app"] = appCfg.GetOptions()
 
 	var err error
-	ctx.globalOptions, err = api.MergeGlobalOptions(ctx.allOptions, []string{"host"})
+	ctx.facts().globalOptions, err = api.MergeGlobalOptions(ctx.facts().options, []string{"host"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +151,7 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 		"board_rev":                "revB",
 		"secret_global":            "s2",
 	}
-	ctx.Workspace().ConfigGlobalFlags = map[string]api.BindGlobalFlags{
+	ctx.Workspace().staticFacts.configGlobalFlags = map[string]api.BindGlobalFlags{
 		"//app": {
 			CFlags:   []string{"-mcpu=cortex-m7"},
 			CxxFlags: []string{"-mcpu=cortex-m7"},
@@ -172,10 +164,10 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 	}
 
 	// Host package should see NO global options (neither export-define nor non-export-define).
-	if vis := visibleGlobalOptionsFor(ctx, node, ctx.allOptions["//tool"], ctx.globalOptions); len(vis) != 0 {
+	if vis := visibleGlobalOptionsFor(ctx, node, ctx.facts().options["//tool"], ctx.facts().globalOptions); len(vis) != 0 {
 		t.Fatalf("visibleGlobalOptionsFor(host) = %v, want empty", vis)
 	}
-	if vis := visibleGlobalValuesFor(ctx, node, ctx.allOptions["//tool"], ctx.globalOptions, ProjectGlobalValues(ctx)); len(vis) != 0 {
+	if vis := visibleGlobalValuesFor(ctx, node, ctx.facts().options["//tool"], ctx.facts().globalOptions, ProjectGlobalValues(ctx)); len(vis) != 0 {
 		t.Fatalf("visibleGlobalValuesFor(host) = %v, want empty", vis)
 	}
 

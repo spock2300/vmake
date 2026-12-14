@@ -35,23 +35,15 @@ type RuntimeContext struct {
 	ConfigPath            string
 	ConfigDigest          string
 	ProfileName           string
-	UnitName              string
 	Config                *config.ConfigFile
 	ResolvedConfig        *config.ResolvedProjectConfig
 	DepGraph              *resolver.Graph
-	allOptions            map[string]map[string]*api.Option
-	allKConfigs           map[string][]*api.KConfigEntry
-	chipProfiles          map[string]api.ChipProfile
-	pkgChipProfiles       map[string]api.ChipProfile
-	pkgHostFlags          map[string]bool
-	pkgVisibilityHidden   map[string]bool
-	pkgLinkerScripts      map[string]string
+	staticFacts           *staticPackageFacts
 	applyVisibilityHidden map[string]bool
 	applyLinkerScripts    map[string]string
 	chipProfile           api.ChipProfile
 	chipOwner             string
 	PreferredToolchain    string
-	globalOptions         map[string]*api.Option
 	derivedOptions        map[string]map[string]any
 	derivedOwners         map[string]map[string]string
 	Resolver              *resolver.Resolver
@@ -195,15 +187,22 @@ func (ctx *RuntimeContext) isLockIgnoredFor(name string) bool {
 }
 
 func canonicalPkgRef(ctx *RuntimeContext, fromPkg, rawRef string) string {
+	if ctx == nil {
+		return canonicalPkgRefInGraph(nil, fromPkg, rawRef)
+	}
+	return canonicalPkgRefInGraph(ctx.DepGraph, fromPkg, rawRef)
+}
+
+func canonicalPkgRefInGraph(graph *resolver.Graph, fromPkg, rawRef string) string {
 	if rawRef == "" {
 		return ""
 	}
 	container := api.LocalContainerID
-	if ctx != nil && ctx.DepGraph != nil {
-		if node := ctx.DepGraph.Packages[fromPkg]; node != nil && node.Container != "" {
+	if graph != nil {
+		if node := graph.Packages[fromPkg]; node != nil && node.Container != "" {
 			container = node.Container
 		}
-		return ctx.DepGraph.CanonicalPackageRef(container, rawRef)
+		return graph.CanonicalPackageRef(container, rawRef)
 	}
 	return api.CanonicalizePackageRef(container, rawRef)
 }
@@ -309,13 +308,13 @@ func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfi
 				return nil, nil, err
 			}
 		}
-		opts := ctx.allOptions[pkg]
+		opts := ctx.facts().options[pkg]
 		opt := opts[name]
 		if opt != nil && opt.IsInternal() && currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg) {
 			return nil, nil, fmt.Errorf("option %q in package %q is internal to container %q and cannot be read from %q", name, pkg, packageContainerID(ctx, pkg), currentPkg)
 		}
 		if opt == nil {
-			if gOpt := ctx.globalOptions[name]; gOpt != nil && gOpt.ExportDefine() {
+			if gOpt := ctx.facts().globalOptions[name]; gOpt != nil && gOpt.ExportDefine() {
 				opt = gOpt
 			}
 		}
@@ -324,14 +323,14 @@ func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfi
 		}
 		if opt == nil {
 			crossContainer := currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg)
-			names := make([]string, 0, len(opts)+len(ctx.globalOptions))
+			names := make([]string, 0, len(opts)+len(ctx.facts().globalOptions))
 			for optionName, candidate := range opts {
 				if crossContainer && candidate != nil && candidate.IsInternal() {
 					continue
 				}
 				names = append(names, optionName)
 			}
-			for optionName, gOpt := range ctx.globalOptions {
+			for optionName, gOpt := range ctx.facts().globalOptions {
 				if gOpt != nil && !gOpt.ExportDefine() {
 					continue
 				}

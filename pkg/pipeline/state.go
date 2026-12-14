@@ -43,15 +43,15 @@ type sourceStage struct {
 }
 
 type declareStage struct {
-	rc                *runContext
-	conf              *configStage
-	source            *sourceStage
-	bindings          map[string]*packageBinding
-	declarations      map[string]uint8
-	declarationPath   []string
-	allTargets        map[string]map[string]*api.Target
-	pkgMetaMap        map[string]build.PkgBuildMeta
-	buildCtxs         map[string]*api.BuildContext
+	rc                    *runContext
+	conf                  *configStage
+	source                *sourceStage
+	bindings              map[string]*packageBinding
+	declarations          map[string]uint8
+	declarationPath       []string
+	allTargets            map[string]map[string]*api.Target
+	pkgMetaMap            map[string]build.PkgBuildMeta
+	buildCtxs             map[string]*api.BuildContext
 	unitName              string
 	crossUnitResolver     func(callerPkg string, callerTarget *api.Target, ref, outName string) (string, error)
 	crossUnitMetaResolver func(callerPkg, ref, key string) (any, bool, error)

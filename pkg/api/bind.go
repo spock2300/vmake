@@ -356,10 +356,6 @@ type BindBuildInput struct {
 	Values         map[string]any
 	GlobalValues   map[string]any
 	KConfigs       map[string]*KConfigResult
-	ProfileName    string
-	UnitName       string
-	ProjectRoot    string
-	OptionSource   func(string) string
 	Callbacks      BindBuildCallbacks
 }
 
@@ -392,10 +388,6 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 		buildCtx.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
 	}
 	buildCtx.setPackage(facts.Package)
-	buildCtx.activeProfile = in.ProfileName
-	buildCtx.buildUnit = in.UnitName
-	buildCtx.projectRoot = in.ProjectRoot
-	buildCtx.optionSource = in.OptionSource
 	if facts.Toolchain != nil {
 		flags := DefaultBuildFlags(facts.Toolchain.Name, facts.Platform.OSOrHost())
 		buildCtx.SetDefaultFlags(flags.CFlags, flags.CxxFlags, flags.LdFlags)

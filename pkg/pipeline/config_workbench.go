@@ -407,16 +407,18 @@ func bindDraftWorkspace(work *RuntimeContext) {
 	static := work.Workspace()
 	ws := *static
 	ws.draftCheck = true
-	ws.PkgKConfigs = make(map[string][]*api.KConfigEntry, len(static.PkgKConfigs))
-	for pkg, entries := range static.PkgKConfigs {
+	facts := cloneStaticFacts(static.staticFacts)
+	facts.kconfigs = make(map[string][]*api.KConfigEntry, len(static.staticFacts.kconfigs))
+	for pkg, entries := range static.staticFacts.kconfigs {
 		for _, entry := range entries {
 			copy := *entry
-			ws.PkgKConfigs[pkg] = append(ws.PkgKConfigs[pkg], &copy)
+			facts.kconfigs[pkg] = append(facts.kconfigs[pkg], &copy)
 		}
 	}
+	ws.staticFacts = facts
 	ws.root = work
 	work.ws = &ws
-	bindWorkspaceStaticFields(work, &ws)
+	work.staticFacts = facts
 }
 
 func draftChecker(root *RuntimeContext) config.DraftChecker {

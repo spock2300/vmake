@@ -49,15 +49,7 @@ func benchRuntimeContext(b testing.TB) *RuntimeContext {
 			"//leaf": {Options: map[string]any{"level": "leaf"}},
 		},
 	}
-	return &RuntimeContext{
-		Config:        cfg,
-		Resolver:      r,
-		DepGraph:      r.Graph(),
-		globalOptions: globalOptions,
-		allOptions:    allOptions,
-		Paths:         &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
-		activeNeeded:  NeededSet{"//app": true, "//mid": true, "//leaf": true, "//util": true},
-	}
+	return &RuntimeContext{Config: cfg, Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}, activeNeeded: NeededSet{"//app": true, "//mid": true, "//leaf": true, "//util": true}, staticFacts: &staticPackageFacts{globalOptions: globalOptions, options: allOptions}}
 }
 
 func BenchmarkEffectiveConfig(b *testing.B) {

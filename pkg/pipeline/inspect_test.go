@@ -258,10 +258,10 @@ func TestInspectFilterDepsMatchesConditionalBuildGraph(t *testing.T) {
 	app.Pkg.AddRequiresIf(api.Enabled("use_dep"), "//dep")
 	options := api.NewConfigContext("//app")
 	options.Option("use_dep").SetType(api.OptionBool).SetDefault(false)
-	if s.ctx.allOptions == nil {
-		s.ctx.allOptions = map[string]map[string]*api.Option{}
+	if s.ctx.facts().options == nil {
+		s.ctx.facts().options = map[string]map[string]*api.Option{}
 	}
-	s.ctx.allOptions["//app"] = options.GetOptions()
+	s.ctx.facts().options["//app"] = options.GetOptions()
 
 	config.SetEntry(s.ctx.Config, "//app", &config.EntryConfig{Options: map[string]any{"use_dep": true}})
 	enabled, err := InspectWithOptions(s.ctx, InspectOptions{FilterDeps: true})

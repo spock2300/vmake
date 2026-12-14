@@ -3,11 +3,9 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	"maps"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/storage"
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -20,22 +18,12 @@ func (e *ResolveError) Error() string { return e.Err.Error() }
 func (e *ResolveError) Unwrap() error { return e.Err }
 
 type LoadedWorkspace struct {
-	draftCheck bool
-	root       *RuntimeContext
+	draftCheck  bool
+	root        *RuntimeContext
+	staticFacts *staticPackageFacts
 
-	PkgOptions          map[string]map[string]*api.Option
-	PkgKConfigs         map[string][]*api.KConfigEntry
-	PkgChipProfiles     map[string]api.ChipProfile
-	PkgHostFlags        map[string]bool
-	PkgVisibilityHidden map[string]bool
-	PkgLinkerScripts    map[string]string
-	ConfigGlobalFlags   map[string]api.BindGlobalFlags
-	ChipProfiles        map[string]api.ChipProfile
-	StaticGlobalOptions map[string]*api.Option
-
-	compilerIndependent map[string]bool
-	staticCollected     bool
-	kconfigSeeded       map[string]bool
+	staticCollected bool
+	kconfigSeeded   map[string]bool
 }
 
 type EvaluateOptions struct {
@@ -241,19 +229,23 @@ func (ctx *RuntimeContext) Workspace() *LoadedWorkspace {
 		return nil
 	}
 	if ctx.ws == nil {
-		ctx.ws = &LoadedWorkspace{
-			root:                ctx,
-			PkgOptions:          ctx.allOptions,
-			PkgKConfigs:         ctx.allKConfigs,
-			PkgChipProfiles:     ctx.pkgChipProfiles,
-			PkgHostFlags:        ctx.pkgHostFlags,
-			PkgVisibilityHidden: ctx.pkgVisibilityHidden,
-			PkgLinkerScripts:    ctx.pkgLinkerScripts,
-			ChipProfiles:        ctx.chipProfiles,
-			StaticGlobalOptions: maps.Clone(ctx.globalOptions),
-			ConfigGlobalFlags:   make(map[string]api.BindGlobalFlags),
-			kconfigSeeded:       make(map[string]bool),
+		if ctx.staticFacts == nil {
+			ctx.staticFacts = newStaticPackageFacts()
 		}
+		ctx.ws = &LoadedWorkspace{
+			root:          ctx,
+			staticFacts:   ctx.staticFacts,
+			kconfigSeeded: make(map[string]bool),
+		}
+	}
+	if ctx.ws.staticFacts == nil {
+		if ctx.staticFacts == nil {
+			ctx.staticFacts = newStaticPackageFacts()
+		}
+		ctx.ws.staticFacts = ctx.staticFacts
+	}
+	if ctx.staticFacts == nil {
+		ctx.staticFacts = ctx.ws.staticFacts
 	}
 	return ctx.ws
 }
@@ -308,7 +300,7 @@ func (ctx *RuntimeContext) kconfigPresetFor(pkgName string) string {
 			return preset
 		}
 	}
-	if entries := ctx.allKConfigs[pkgName]; len(entries) > 0 {
+	if entries := ctx.facts().kconfigs[pkgName]; len(entries) > 0 {
 		if preset := entries[0].SelectedPreset(); preset != "" {
 			return preset
 		}

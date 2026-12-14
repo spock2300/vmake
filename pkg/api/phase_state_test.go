@@ -240,3 +240,34 @@ func TestBindEvalConfigureDepsSuppliesPlatform(t *testing.T) {
 		t.Fatalf("DepConfigContext.SourceDir() = %q, want %q", gotSourceDir, srcDir)
 	}
 }
+
+func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
+	pkg := NewPackage().SetName("//app")
+	calls := 0
+	res, err := BindEvalBuild(BindBuildInput{
+		Facts: BindPhaseFacts{
+			Phase:    BindPhaseBuild,
+			Name:     "//app",
+			Package:  pkg,
+			Dirs:     PkgDirs{SourceDir: t.TempDir()},
+			Platform: Platform{OS: "linux"},
+			Host: BindHostFacts{
+				ActiveProfile: "default",
+				ProjectRoot:   "/project",
+				OptionSource: func(name string) string {
+					calls++
+					return "shared:" + name
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	if res.Ctx.ActiveProfile() != "default" || res.Ctx.ProjectRoot() != "/project" {
+		t.Fatalf("host facts = profile %q root %q", res.Ctx.ActiveProfile(), res.Ctx.ProjectRoot())
+	}
+	if got := res.Ctx.OptionSource(" flavor "); got != "shared:flavor" || calls != 1 {
+		t.Fatalf("OptionSource = %q calls=%d", got, calls)
+	}
+}

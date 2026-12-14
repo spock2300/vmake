@@ -107,7 +107,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		configRoot = filepath.Join(s.sourceSeeds[pkgID], "nested")
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(configRoot).SetConfigPath(".config")
-	s.ctx.allKConfigs = map[string][]*api.KConfigEntry{pkgID: {k}}
+	s.ctx.facts().kconfigs = map[string][]*api.KConfigEntry{pkgID: {k}}
 	config.SetEntry(s.ctx.Config, pkgID, &config.EntryConfig{KConfig: "CONFIG_READY=y\n"})
 	if err := s.preparePackageWorkspace(pkgID); err != nil {
 		t.Fatal(err)
@@ -336,7 +336,7 @@ func nativeSiblingBindingFixture(t *testing.T, configSource string) (*buildPhase
 		configRoot = t.TempDir()
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(configRoot).SetConfigPath(".config")
-	s.ctx.allKConfigs = map[string][]*api.KConfigEntry{name: {k}}
+	s.ctx.facts().kconfigs = map[string][]*api.KConfigEntry{name: {k}}
 	config.SetEntry(s.ctx.Config, name, &config.EntryConfig{KConfig: "CONFIG_READY=y\n"})
 	if err := s.preparePackageWorkspace(name); err != nil {
 		t.Fatal(err)

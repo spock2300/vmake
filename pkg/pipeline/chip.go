@@ -12,7 +12,7 @@ func collectChipProfiles(ctx *RuntimeContext) error {
 	profiles := make(map[string]api.ChipProfile)
 	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil {
 		if ctx != nil {
-			ctx.chipProfiles = profiles
+			ctx.facts().chipProfiles = profiles
 		}
 		return nil
 	}
@@ -36,15 +36,16 @@ func collectChipProfiles(ctx *RuntimeContext) error {
 		profiles[profile.Name] = profile
 		owners[profile.Name] = name
 	}
-	ctx.chipProfiles = profiles
+	ctx.facts().chipProfiles = profiles
 	return nil
 }
 
 func extendChipChoice(ctx *RuntimeContext, needed NeededSet) {
-	if ctx == nil || ctx.globalOptions == nil {
+	if ctx == nil || ctx.facts().globalOptions == nil {
 		return
 	}
-	gOpt := ctx.globalOptions[api.ChipOptionName]
+	facts := ctx.detachFacts()
+	gOpt := facts.globalOptions[api.ChipOptionName]
 	if gOpt == nil || gOpt.Type() != api.OptionChoice {
 		return
 	}
@@ -63,8 +64,8 @@ func extendChipChoice(ctx *RuntimeContext, needed NeededSet) {
 			}
 		}
 	} else {
-		profileCount = len(ctx.chipProfiles)
-		for chip := range ctx.chipProfiles {
+		profileCount = len(ctx.facts().chipProfiles)
+		for chip := range ctx.facts().chipProfiles {
 			if !slices.Contains(values, chip) {
 				values = append(values, chip)
 			}
@@ -76,7 +77,7 @@ func extendChipChoice(ctx *RuntimeContext, needed NeededSet) {
 	if len(values) > 0 && !slices.Equal(values, gOpt.Values()) {
 		clone := *gOpt
 		clone.SetValues(values...)
-		ctx.globalOptions[api.ChipOptionName] = &clone
+		facts.globalOptions[api.ChipOptionName] = &clone
 	}
 }
 
@@ -87,7 +88,7 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 	ctx.chipProfile = api.ChipProfile{}
 	ctx.chipOwner = ""
 	ctx.PreferredToolchain = ""
-	if ctx.Resolver == nil || ctx.DepGraph == nil || len(ctx.chipProfiles) == 0 {
+	if ctx.Resolver == nil || ctx.DepGraph == nil || len(ctx.facts().chipProfiles) == 0 {
 		return nil
 	}
 	ec := evaluateForPackages(ctx, needed)

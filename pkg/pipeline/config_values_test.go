@@ -24,16 +24,12 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 		"label": "explicit",
 		"board": "evb",
 	}})
-	ctx := &RuntimeContext{
-		Config:     cfg,
-		DepGraph:   &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}},
-		allOptions: allOptions,
-	}
+	ctx := &RuntimeContext{Config: cfg, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: allOptions}}
 	globalOptions, err := api.MergeGlobalOptions(allOptions, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx.globalOptions = globalOptions
+	ctx.facts().globalOptions = globalOptions
 	ctx.derivedOptions = map[string]map[string]any{"app": {"derived": "yes"}}
 
 	values := ctx.Values().Export("app", ProjectGlobalValues(ctx))
@@ -54,10 +50,7 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 }
 
 func TestApplyGlobalValuesUsesChipTargetDefaults(t *testing.T) {
-	ctx := &RuntimeContext{
-		Config:          emptyConfig(),
-		pkgChipProfiles: map[string]api.ChipProfile{"//chip": {Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
-	}
+	ctx := &RuntimeContext{Config: emptyConfig(), staticFacts: &staticPackageFacts{pkgChipProfiles: map[string]api.ChipProfile{"//chip": {Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"}}}}
 	values := evaluateForPackages(ctx, nil).ApplyGlobalValues()
 	if got := values[api.TargetOSOptionName]; got != "none" {
 		t.Errorf("target_os = %v, want none", got)

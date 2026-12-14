@@ -198,7 +198,7 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		ConfigPath:        root.ConfigPath,
 		ConfigDigest:      root.ConfigDigest,
 		ProfileName:       root.ProfileName,
-		UnitName:          uSpec.Name,
+		staticFacts:       ws.staticFacts,
 		Config:            cfg,
 		ResolvedConfig:    nil,
 		Resolver:          root.Resolver,
@@ -212,9 +212,6 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		Paths:             root.Paths,
 		TrustChecker:      root.TrustChecker,
 		ToolchainOverride: root.ToolchainOverride,
-	}
-	if ws.staticCollected {
-		bindWorkspaceStaticFields(unitCtx, ws)
 	}
 	return unitCtx
 }

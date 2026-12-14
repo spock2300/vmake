@@ -127,7 +127,7 @@ func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *
 		if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil {
 			continue
 		}
-		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.allOptions[name], prefixOverride); err != nil {
+		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.facts().options[name], prefixOverride); err != nil {
 			return err
 		}
 	}
@@ -161,7 +161,7 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 	}
 
 	if options == nil && ctx != nil {
-		options = ctx.allOptions[name]
+		options = ctx.facts().options[name]
 	}
 	pkgDirs := api.PkgDirs{}
 	if d := unit.PkgDirs[name]; d != nil {
@@ -171,24 +171,26 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 	if targetOS == "" {
 		targetOS = unit.TargetOS
 	}
+	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
+		Phase:      api.BindPhaseInstall,
+		Name:       name,
+		Node:       node,
+		Dirs:       pkgDirs,
+		SrcCodeDir: buildCtx.SourceDir(),
+		Toolchain:  api.BindBuildContextToolchain(buildCtx),
+		Platform:   api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
+		Context:    ctx.Context,
+	})
+	if err != nil {
+		return err
+	}
 	installRes, err := api.BindEvalInstall(api.BindLifecycleInput{
 		WorkDir:        pkgDirs.SourceDir,
 		Options:        options,
-		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, options, ctx.globalOptions),
+		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, options, ctx.facts().globalOptions),
 		Values:         values,
-		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.globalOptions, unit.GlobalValues),
-		Facts: api.BindPhaseFacts{
-			Phase:               api.BindPhaseInstall,
-			Name:                name,
-			Package:             node.Pkg,
-			Dirs:                pkgDirs,
-			SrcCodeDir:          buildCtx.SourceDir(),
-			Toolchain:           api.BindBuildContextToolchain(buildCtx),
-			Platform:            api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
-			HostPackage:         isHostPackage(ctx, name),
-			CompilerIndependent: isCompilerIndependent(ctx, name),
-			Context:             ctx.Context,
-		},
+		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.facts().globalOptions, unit.GlobalValues),
+		Facts:          phaseFacts,
 	})
 	if err != nil {
 		return err

@@ -436,12 +436,6 @@ func evalPackageCleanHook(ctx *RuntimeContext, name string, node *resolver.Packa
 	var platform api.Platform
 	if view.Platform != nil {
 		platform = *view.Platform
-	} else {
-		var err error
-		platform, err = PackagePlatform(ctx, name)
-		if err != nil {
-			return err
-		}
 	}
 	values, err := PackageConfigValues(ctx, name, globalValues)
 	if err != nil {
@@ -451,25 +445,28 @@ func evalPackageCleanHook(ctx *RuntimeContext, name string, node *resolver.Packa
 	if srcDir == "" {
 		srcDir = packageSourceTree(ctx, name, node)
 	}
-	pkgOpts := ctx.allOptions[name]
+	pkgOpts := ctx.facts().options[name]
+	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
+		Phase:        api.BindPhaseClean,
+		Name:         name,
+		Node:         node,
+		Dirs:         *view.Dirs,
+		SrcCodeDir:   srcDir,
+		Toolchain:    view.Toolchain,
+		Platform:     platform,
+		PlatformBase: globalValues,
+		Context:      ctx.Context,
+	})
+	if err != nil {
+		return err
+	}
 	return api.BindEvalClean(api.BindLifecycleInput{
 		WorkDir:        view.Dirs.SourceDir,
 		Options:        pkgOpts,
-		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, pkgOpts, ctx.globalOptions),
+		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, pkgOpts, ctx.facts().globalOptions),
 		Values:         values,
-		GlobalValues:   visibleGlobalValuesFor(ctx, node, pkgOpts, ctx.globalOptions, globalValues),
-		Facts: api.BindPhaseFacts{
-			Phase:               api.BindPhaseClean,
-			Name:                name,
-			Package:             node.Pkg,
-			Dirs:                *view.Dirs,
-			SrcCodeDir:          srcDir,
-			Toolchain:           view.Toolchain,
-			Platform:            platform,
-			HostPackage:         isHostPackage(ctx, name),
-			CompilerIndependent: isCompilerIndependent(ctx, name),
-			Context:             ctx.Context,
-		},
+		GlobalValues:   visibleGlobalValuesFor(ctx, node, pkgOpts, ctx.facts().globalOptions, globalValues),
+		Facts:          phaseFacts,
 	})
 }
 

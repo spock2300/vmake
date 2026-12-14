@@ -194,7 +194,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 				}
 			}
 		}
-		if len(ctx.allOptions[name]) > 0 {
+		if len(ctx.facts().options[name]) > 0 {
 			packageValues[name] = inspectEC.DisplayPackageValuesWithBase(name, pre.cfg.GlobalValues)
 		}
 		if plat, pErr := inspectEC.PackagePlatformWithBase(name, pre.cfg.GlobalValues); pErr == nil {

@@ -126,6 +126,9 @@ func (ctx *BuildContext) InstallDir() string
 func (ctx *BuildContext) CMakeBuildDir() string
 func (ctx *BuildContext) CMakeInstallDir() string
 func (ctx *BuildContext) ImportExternalBuildPlan(path string) *BuildContext
+func (ctx *BuildContext) ActiveProfile() string
+func (ctx *BuildContext) ProjectRoot() string
+func (ctx *BuildContext) OptionSource(name string) string
 ```
 
 `BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当源码树尚未物化（`inspect`/`query` 声明阶段）且 `BuildDir()` 为空时，返回内部占位路径，待布局解析时再落到真实构建目录（占位前缀不导出给脚本）。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if ctx.BuildDir() == "" { return }` 或 `filepath.Rel(ctx.SourceDir(), ctx.BuildDir())`。
@@ -135,6 +138,7 @@ func (ctx *BuildContext) ImportExternalBuildPlan(path string) *BuildContext
 - 在真正的 `vmake build` 调度阶段，调度器会在解析/编译该包目标（以及消费其 `PublicIncludes` 或 `ProvidedLinkerScript` 的依赖目标）之前自动执行这些生成步骤；`WriteBuildFile` 与 `GenerateFile` 仅在内容实际变化时覆写文件（保持未变文件的 mtime 并自动使哈希缓存失效）。
 
 
+`ActiveProfile()` 返回当前配置文件名派生的 profile 名；`ProjectRoot()` 返回工程根目录；`OptionSource(name)` 查询 `option` 或 `pkg:option` 的配置来源标签（如 `unit`、`shared`、`default:owner`），三者在声明期作为不可变主机事实快照传入，不再回读运行期配置求值。
 `ImportExternalBuildPlan(path)` 在 `OnBuild` 中读取一份外部构建计划 JSON（schemaVersion 1）并把其中的目标与主机侧动作声明到当前构建包。`pkg/externalplan` 负责字段级令牌语法：路径字段（`sources`、`includes`、`publicIncludes`、目标与动作的 `inputs`/`outputs`）支持 `{source}`、`{build}`、`{plan}`，动作的 `command`/`env` 与路径字段另支持 `{output}`、`{output:N}`、`{input:N}`；`defines`/flags/links 按字面量保留。未知令牌、放错字段的令牌与越界索引在导入时报错。相对输入以计划文件目录为基准，相对输出以 `ctx.BuildPath()` 为基准；动作声明保持只读，真实执行由调度器按每个动作独立的增量动作记录完成，命令、显式环境、工作目录、输入输出与 `ActionInputs` 都参与签名；`cacheable:false` 的动作每次构建都会执行，而 `producer.version`/`digest`、`provenance` 与 `metadata` 不改变签名。每个动作拥有自己的输出，目标输出取其并集用于放置、校验与安装；`ImportExternalBuildPlan` 不新增脚本动作 DSL。
 
 ### 编译器信息（代理 Toolchain，`ctx *BuildContext`）

@@ -401,6 +401,9 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `SetProvidedLinkerScript(path string) *BuildContext` | Declare the linker script for consumers (fatal on double-set) |
 | `BuildPath(elem...) string` | Join path elements under `BuildDir()` (resolved at layout time when `BuildDir()` is not yet known) |
 | `WriteBuildFile(relPath, content) string` | Register a build-dir file write (`string` or `[]byte`) deferred until build execution; returns `BuildPath(relPath)` |
+| `ActiveProfile() string` | Config-profile name derived from the active config file |
+| `ProjectRoot() string` | Project root directory |
+| `OptionSource(name string) string` | Provenance label for `option` or `pkg:option` from the immutable host-facts snapshot |
 | `ImportExternalBuildPlan(path string) *BuildContext` | Read a schemaVersion 1 external build plan JSON in `OnBuild` and declare its targets/actions on the existing target graph (field-scoped `{source}`/`{build}`/`{plan}` plus action `{input:N}`/`{output}`/`{output:N}` tokens, unknown-token rejection, read-only declaration, signed per-action incremental records, `cacheable:false` always runs, metadata/provenance cache-neutral) |
 | `GenerateFile(relPath, fn) string` | Register a single-file generator callback deferred until build execution; returns `BuildPath(relPath)` |
 | `Generate(fn) *BuildContext` | Register a generator callback deferred until build execution |

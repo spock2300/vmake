@@ -33,6 +33,12 @@ func (p BindPhase) String() string {
 
 type BindEnsureConfigFunc func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 
+type BindHostFacts struct {
+	ActiveProfile string
+	ProjectRoot   string
+	OptionSource  func(string) string
+}
+
 type BindPhaseFacts struct {
 	Phase               BindPhase
 	Name                string
@@ -45,6 +51,7 @@ type BindPhaseFacts struct {
 	VisibilityHidden    bool
 	HostPackage         bool
 	CompilerIndependent bool
+	Host                BindHostFacts
 	EnsureConfig        BindEnsureConfigFunc
 	Budget              *buildruntime.Budget
 	Context             context.Context
@@ -68,6 +75,9 @@ type BindPhaseState struct {
 	ensureConfigFn          BindEnsureConfigFunc
 	buildRuntime            *buildruntime.Budget
 	buildContext            context.Context
+	activeProfile           string
+	projectRoot             string
+	optionSource            func(string) string
 }
 
 type BindPhaseError struct {
@@ -155,6 +165,9 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 		compilerIndependent:     f.CompilerIndependent,
 		ensureConfigFn:          f.EnsureConfig,
 		buildContext:            f.Context,
+		activeProfile:           f.Host.ActiveProfile,
+		projectRoot:             f.Host.ProjectRoot,
+		optionSource:            f.Host.OptionSource,
 	}
 	if f.Budget != nil && f.Budget.Jobs >= 1 {
 		budget := *f.Budget

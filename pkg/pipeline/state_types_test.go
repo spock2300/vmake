@@ -144,7 +144,7 @@ func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 	if gotB := plan.Units["unit_b"].Ctx.kconfigPresetFor("//app"); gotB != "full" {
 		t.Fatalf("unit_b preset = %q, want full", gotB)
 	}
-	if sharedPreset := ws.PkgKConfigs["//app"][0].SelectedPreset(); sharedPreset != "" {
+	if sharedPreset := ws.staticFacts.kconfigs["//app"][0].SelectedPreset(); sharedPreset != "" {
 		t.Fatalf("shared KConfigEntry.SelectedPreset was mutated to %q, want empty", sharedPreset)
 	}
 }

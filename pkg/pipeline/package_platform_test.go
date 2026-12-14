@@ -56,7 +56,7 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 				for key, value := range test.local {
 					locals.Option(key).SetType(api.OptionString).SetDefault(value)
 				}
-				ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), globalOptions: globals.GetOptions(), allOptions: map[string]map[string]*api.Option{"app": locals.GetOptions()}}
+				ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), staticFacts: &staticPackageFacts{globalOptions: globals.GetOptions(), options: map[string]map[string]*api.Option{"app": locals.GetOptions()}}}
 				ctx.Paths = &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}
 				ctx.Config.Global.Options = test.global
 				config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: test.explicit})
@@ -154,11 +154,7 @@ func TestPackagePlatformBuildAndInspectKeys(t *testing.T) {
 	r.Graph().Order = []string{"//app"}
 	options := api.NewConfigContext("//app")
 	localOS := options.Option(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
-	ctx := &RuntimeContext{
-		Resolver: r, DepGraph: r.Graph(), Config: emptyConfig(),
-		allOptions: map[string]map[string]*api.Option{"//app": options.GetOptions()},
-		Paths:      &Paths{DepsDir: filepath.Join(root, "deps"), CacheDir: filepath.Join(root, "cache")},
-	}
+	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: emptyConfig(), Paths: &Paths{DepsDir: filepath.Join(root, "deps"), CacheDir: filepath.Join(root, "cache")}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"//app": options.GetOptions()}}}
 	var previousDir string
 	for _, targetOS := range []string{"none", "windows"} {
 		localOS.SetDefault(targetOS)
@@ -213,9 +209,7 @@ func TestInspectUsesUnreachablePackagePlatform(t *testing.T) {
 	options := api.NewConfigContext("//unused")
 	options.Option(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
 	options.Option(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("arm-none-eabi")
-	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: emptyConfig(),
-		allOptions: map[string]map[string]*api.Option{"//unused": options.GetOptions()},
-	}
+	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: emptyConfig(), staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"//unused": options.GetOptions()}}}
 	inspection, err := Inspect(ctx)
 	if err != nil {
 		t.Fatal(err)

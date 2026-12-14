@@ -57,7 +57,7 @@ func TestGuidanceSeed(t *testing.T) {
 		c.KConfig("app").SetRoot(".").SetSeed(func() string { calls++; return seed })
 	})
 	s := guidanceSession(t, ctx)
-	entry := ctx.Workspace().PkgKConfigs["//app"][0]
+	entry := ctx.Workspace().staticFacts.kconfigs["//app"][0]
 	before := *entry
 	if calls != 0 {
 		t.Fatalf("already seeded %d", calls)

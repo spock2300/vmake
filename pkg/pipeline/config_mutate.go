@@ -73,7 +73,7 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 	if pkgName == "" {
 		var globals map[string]*api.Option
 		if ctx != nil {
-			globals = ctx.globalOptions
+			globals = ctx.facts().globalOptions
 		}
 		opt, ok := globals[optName]
 		if !ok {
@@ -90,13 +90,13 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 	var pkgOpts map[string]*api.Option
 	var hasOpts bool
 	if ctx != nil {
-		pkgOpts, hasOpts = ctx.allOptions[resolvedPkg]
+		pkgOpts, hasOpts = ctx.facts().options[resolvedPkg]
 	}
 	inGraph := ctx != nil && ctx.DepGraph != nil && ctx.DepGraph.Packages[resolvedPkg] != nil
 	if !hasOpts && !inGraph {
 		var allOpts map[string]map[string]*api.Option
 		if ctx != nil {
-			allOpts = ctx.allOptions
+			allOpts = ctx.facts().options
 		}
 		available := sortedVisiblePackageNames(ctx, allOpts)
 		if len(available) == 0 {
@@ -254,7 +254,7 @@ func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish fu
 			return err
 		}
 	}
-	if publish != nil && len(ctx.allKConfigs) != 0 {
+	if publish != nil && len(ctx.facts().kconfigs) != 0 {
 		write := publish
 		publish = func(next *config.ResolvedProjectConfig) error {
 			if err := checkDraftKConfigs(ctx, session, next); err != nil {

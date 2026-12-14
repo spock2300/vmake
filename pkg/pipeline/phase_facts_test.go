@@ -28,3 +28,30 @@ func testBuildFacts(t *testing.T, pkg *api.Package, name, srcDir string) api.Bin
 		Toolchain: &toolchain.Toolchain{Name: "test"},
 	}
 }
+
+func TestHostFactsCaptureImmutableOptionSourceSnapshot(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	app := ctx.DepGraph.Packages["//app"]
+	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("flavor").SetDefault("plain") })
+	ctx.Config = emptyConfig()
+	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{Options: map[string]any{"flavor": "explicit"}})
+	if err := Configure(ctx); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+	facts := hostFactsFor(ctx, "//app")
+	before := facts.OptionSource("flavor")
+	if before == "" {
+		t.Fatal("OptionSource(flavor) was empty")
+	}
+	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{})
+	ctx.invalidateConfigValues()
+	live := ctx.Values().OptionSource("//app", "flavor", func(ref string) string {
+		return canonicalPkgRef(ctx, "//app", ref)
+	})
+	if before == live {
+		t.Fatalf("test did not change live provenance: %q", before)
+	}
+	if got := facts.OptionSource("flavor"); got != before {
+		t.Fatalf("captured OptionSource changed from %q to %q after live config changed", before, got)
+	}
+}

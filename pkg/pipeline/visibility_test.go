@@ -61,7 +61,7 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 			if packageVisibilityHidden(ctx, "//dependency") {
 				t.Error("application policy changed dependency visibility")
 			}
-			for name, flags := range ctx.Workspace().ConfigGlobalFlags {
+			for name, flags := range ctx.Workspace().staticFacts.configGlobalFlags {
 				if !reflect.DeepEqual(flags, api.BindGlobalFlags{}) {
 					t.Errorf("%s leaked visibility into static global flags: %+v", name, flags)
 				}
@@ -131,7 +131,7 @@ func TestPackageVisibilityCacheIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.ctx.pkgVisibilityHidden = map[string]bool{"//app": true}
+			s.ctx.facts().visibilityHidden = map[string]bool{"//app": true}
 			after, err := s.buildPkgKeyExtra()
 			if err != nil {
 				t.Fatal(err)
@@ -145,7 +145,7 @@ func TestPackageVisibilityCacheIsolation(t *testing.T) {
 			if got := packageFlagsHash(s.ctx, s.globalFlagsHash, depID, dependency); got != s.globalFlagsHash {
 				t.Errorf("package without hidden changed existing flags hash: %q", got)
 			}
-			s.ctx.pkgVisibilityHidden[depID] = true
+			s.ctx.facts().visibilityHidden[depID] = true
 			ownPolicy, err := s.buildPkgKeyExtra()
 			if err != nil {
 				t.Fatal(err)

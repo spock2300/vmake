@@ -27,9 +27,9 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 		return in
 	}
 	in.Config = ctx.Config
-	in.GlobalOptions = ctx.globalOptions
+	in.GlobalOptions = ctx.facts().globalOptions
 	in.ToolchainOverride = ctx.ToolchainOverride
-	in.ChipProfiles = ctx.chipProfiles
+	in.ChipProfiles = ctx.facts().chipProfiles
 	in.DerivedOptions = ctx.derivedOptions
 	in.DerivedOwners = ctx.derivedOwners
 
@@ -39,10 +39,10 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 			pkgNames[name] = true
 		}
 	}
-	for name := range ctx.allOptions {
+	for name := range ctx.facts().options {
 		pkgNames[name] = true
 	}
-	for name := range ctx.pkgChipProfiles {
+	for name := range ctx.facts().pkgChipProfiles {
 		pkgNames[name] = true
 	}
 	if ctx.Config != nil {
@@ -59,8 +59,8 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 		schema := config.PackageSchema{
 			Name:        name,
 			Host:        isHostPackage(ctx, name),
-			Options:     ctx.allOptions[name],
-			ChipProfile: ctx.pkgChipProfiles[name],
+			Options:     ctx.facts().options[name],
+			ChipProfile: ctx.facts().pkgChipProfiles[name],
 		}
 		if ctx.DepGraph != nil {
 			if node := ctx.DepGraph.Packages[name]; node != nil {
@@ -129,7 +129,7 @@ func collectNodeConfigureDeps(
 	if err != nil {
 		return nil, err
 	}
-	pkgOpts := ctx.allOptions[name]
+	pkgOpts := ctx.facts().options[name]
 	opts := mergedPackageAndGlobalOptions(pkgOpts, ec.VisibleGlobalOptions(name))
 	srcDir := ""
 	if d := pkgDirs[name]; d != nil {
@@ -146,18 +146,21 @@ func collectNodeConfigureDeps(
 		if err := checkPackageVisibility(ctx, name, targetPkg); err != nil {
 			return "", nil, err
 		}
-		return targetPkg, ctx.allOptions[targetPkg], nil
+		return targetPkg, ctx.facts().options[targetPkg], nil
 	}
 	platform, _ := ec.PackagePlatformWithBase(name, globalValues)
+	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
+		Phase:    api.BindPhaseConfigureDeps,
+		Name:     name,
+		Node:     node,
+		Dirs:     api.PkgDirs{SourceDir: srcDir},
+		Platform: platform,
+	})
+	if err != nil {
+		return nil, err
+	}
 	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
-		Facts: api.BindPhaseFacts{
-			Phase:               api.BindPhaseConfigureDeps,
-			Name:                name,
-			Package:             node.Pkg,
-			Dirs:                api.PkgDirs{SourceDir: srcDir},
-			Platform:            platform,
-			CompilerIndependent: isCompilerIndependent(ctx, name),
-		},
+		Facts:     phaseFacts,
 		RecipeDir: srcDir,
 		Values:    vals,
 		Options:   opts,

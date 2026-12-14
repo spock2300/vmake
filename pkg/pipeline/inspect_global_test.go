@@ -14,7 +14,7 @@ func TestNeededGlobalFlags(t *testing.T) {
 	ctx := &RuntimeContext{
 		Resolver: r,
 	}
-	ctx.Workspace().ConfigGlobalFlags = map[string]api.BindGlobalFlags{
+	ctx.Workspace().staticFacts.configGlobalFlags = map[string]api.BindGlobalFlags{
 		"dep": {
 			CFlags:  []string{"-DDEP"},
 			LdFlags: []string{"-ldep"},

@@ -53,7 +53,7 @@ func TestBuildConfigBuildAxes(t *testing.T) {
 				ctx.Config.Global.Options[name] = value
 			}
 			var err error
-			ctx.globalOptions, err = api.MergeGlobalOptions(nil, []string{"host"})
+			ctx.facts().globalOptions, err = api.MergeGlobalOptions(nil, []string{"host"})
 			if err != nil {
 				t.Fatal(err)
 			}

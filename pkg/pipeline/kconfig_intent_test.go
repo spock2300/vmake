@@ -19,7 +19,7 @@ func TestKConfigConflictBlocksPublicationWithoutLosingEitherEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx.ResolvedConfig = r
-	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir())}}
+	ctx.facts().kconfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir())}}
 	s := ctx.editSession()
 	s.Scope("a").SetKConfigText("//app", "A=y\n")
 	s.Scope("b").SetKConfigText("//app", "B=y\n")
@@ -38,7 +38,7 @@ func TestInactiveUnitKConfigDoesNotBlockSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx.ResolvedConfig = r
-	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir())}}
+	ctx.facts().kconfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir())}}
 	s := ctx.editSession()
 	s.Scope("a").SetKConfigText("//app", "A=y\n")
 	s.Scope("b").SetKConfigText("//app", "B=y\n")
@@ -52,11 +52,11 @@ func TestRebaseKeepsAlreadyBoundKConfig(t *testing.T) {
 	old := ctx.DepGraph.Packages["//app"].Source.Dir
 	next := filepath.Join(old, "checkout")
 	want := filepath.Join(next, "sub")
-	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(want)}}
+	ctx.facts().kconfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(want)}}
 	if err := rebaseKConfigSourceDirs(ctx, "//app", old, next); err != nil {
 		t.Fatal(err)
 	}
-	if got := ctx.allKConfigs["//app"][0].SrcDir(); got != want {
+	if got := ctx.facts().kconfigs["//app"][0].SrcDir(); got != want {
 		t.Fatal(got)
 	}
 }
@@ -80,7 +80,7 @@ func TestLocalGitPresetRunsInMaterializedSource(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	node := ctx.DepGraph.Packages["//app"]
 	node.Pkg.SetGit("https://example.invalid/app.git")
-	ctx.allKConfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(node.Source.Dir)}}
+	ctx.facts().kconfigs = map[string][]*api.KConfigEntry{"//app": {(&api.KConfigEntry{}).SetSrcDir(node.Source.Dir)}}
 	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{SelectedPreset: "board"})
 	dir := t.TempDir()
 	plan := make(kconfigPlan)
