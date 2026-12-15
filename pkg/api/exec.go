@@ -1,49 +1,36 @@
 package api
 
-import "sync"
-
-type activeExecDirEntry struct {
-	dirs []string
-}
-
-var (
-	activeExecDirMu    sync.RWMutex
-	activeExecDirByPkg = make(map[string]*activeExecDirEntry)
-)
-
-func BindActiveExecDir(pkgName string) string {
-	activeExecDirMu.RLock()
-	defer activeExecDirMu.RUnlock()
-	entry := activeExecDirByPkg[pkgName]
-	if entry == nil || len(entry.dirs) == 0 {
-		return ""
-	}
-	return entry.dirs[len(entry.dirs)-1]
-}
+import "os"
 
 func execInDir(pkgName, dir string, fn func()) {
 	if dir == "" {
 		fn()
 		return
 	}
-	activeExecDirMu.Lock()
-	entry := activeExecDirByPkg[pkgName]
-	if entry == nil {
-		entry = &activeExecDirEntry{}
-		activeExecDirByPkg[pkgName] = entry
+	previous, err := os.Getwd()
+	if err != nil {
+		fatalScript(pkgName, "working directory", "%v", err)
 	}
-	entry.dirs = append(entry.dirs, dir)
-	activeExecDirMu.Unlock()
+	if err := os.Chdir(dir); err != nil {
+		fatalScript(pkgName, "working directory", "%v", err)
+	}
 	defer func() {
-		activeExecDirMu.Lock()
-		entry := activeExecDirByPkg[pkgName]
-		if entry != nil && len(entry.dirs) > 0 {
-			entry.dirs = entry.dirs[:len(entry.dirs)-1]
-			if len(entry.dirs) == 0 {
-				delete(activeExecDirByPkg, pkgName)
+		actual, err := os.Getwd()
+		if restoreErr := os.Chdir(previous); restoreErr != nil {
+			fatalScript(pkgName, "restore working directory", "%v", restoreErr)
+		}
+		if err != nil || actual != dir {
+			want, statErr := os.Stat(dir)
+			got, actualErr := os.Stat(actual)
+			if err != nil || statErr != nil || actualErr != nil || !os.SameFile(want, got) {
+				fatalScript(pkgName, "working directory", "script changed working directory from %q to %q", dir, actual)
 			}
 		}
-		activeExecDirMu.Unlock()
 	}()
 	fn()
+}
+
+func BindRunTargetCallback(pkg *Package, dir string, fn func(*Package) error) (err error) {
+	execInDir(pkg.FullName(), dir, func() { err = fn(BindPackageSnapshot(pkg)) })
+	return err
 }

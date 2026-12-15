@@ -594,14 +594,16 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 ### 8.1 `EnsureConfig(srcDir)`
 
 ```
-1. 文件 <srcDir>/<ConfigPath> 存在且非空 → 返回 false，什么都不做
-2. 否则取 SelectedPreset，缺省用 DefaultPreset；两者都没有 → fatal
-3. 执行 make <preset>（ConfigPath 非默认时带 KCONFIG_CONFIG）
+1. 已恢复保存文本或本次已为同一文件生成配置 → 返回 false
+2. 没有预设要求时才复用非空文件；需要生成却无可用预设 → fatal
+3. 在条目指定的源码目录执行 make <preset>（自定义路径或构建目录内的配置传 KCONFIG_CONFIG）
 4. 按 SetKConfigPatches 打补丁
 5. 返回 true（表示刚生成）
 ```
 
-无显式要求时可复用非空文件；有明确预设时首次生成不复用旧内容。保存的文本恢复时先应用补丁，再比较最终内容。
+`SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。`SetGit` 包的 `SourceDir()` 已是 checkout 根，不要为 checkout 本身再追加 `src`。保存的文本恢复时先应用补丁，再比较最终内容。
+
+预设选择顺序为单元配置的 `selected_preset`、脚本的 `SelectPreset`、`SetDefaultPreset`。`SetBuildConfigPath` 指定的产物路径、`SetSrcDir` 声明、配置意图和生成参数也参与有效依赖该包的消费者构建键。`SetSeed` 在配方目录求值；构建目录内遗留的配置不覆盖 seed 或已保存的文本。
 
 ### 8.2 `restoreKConfigFiles`（构建前）
 

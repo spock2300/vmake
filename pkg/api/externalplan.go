@@ -48,55 +48,55 @@ func (ctx *BuildContext) declareExternalTarget(producer externalplan.Producer, t
 	t := ctx.Target(target.Name)
 	t.SetKind(TargetKind(target.Kind))
 	if len(target.Sources) > 0 {
-		t.AddFiles(anyStrings(target.Sources))
+		t.AddFiles(target.Sources)
 	}
 	if len(target.Includes) > 0 {
-		t.AddIncludes(anyStrings(target.Includes))
+		t.AddIncludes(target.Includes)
 	}
 	if len(target.PublicIncludes) > 0 {
-		t.AddPublicIncludes(anyStrings(target.PublicIncludes))
+		t.AddPublicIncludes(target.PublicIncludes)
 	}
 	if len(target.Defines) > 0 {
-		t.AddDefines(anyStrings(target.Defines))
+		t.AddDefines(target.Defines)
 	}
 	if len(target.PublicDefines) > 0 {
-		t.AddPublicDefines(anyStrings(target.PublicDefines))
+		t.AddPublicDefines(target.PublicDefines)
 	}
 	if len(target.CFlags) > 0 {
-		t.AddCFlags(anyStrings(target.CFlags))
+		t.AddCFlags(target.CFlags)
 	}
 	if len(target.PublicCFlags) > 0 {
-		t.AddPublicCFlags(anyStrings(target.PublicCFlags))
+		t.AddPublicCFlags(target.PublicCFlags)
 	}
 	if len(target.CxxFlags) > 0 {
-		t.AddCxxFlags(anyStrings(target.CxxFlags))
+		t.AddCxxFlags(target.CxxFlags)
 	}
 	if len(target.PublicCxxFlags) > 0 {
-		t.AddPublicCxxFlags(anyStrings(target.PublicCxxFlags))
+		t.AddPublicCxxFlags(target.PublicCxxFlags)
 	}
 	if len(target.LdFlags) > 0 {
-		t.AddLdFlags(anyStrings(target.LdFlags))
+		t.AddLdFlags(target.LdFlags)
 	}
 	if len(target.PublicLdFlags) > 0 {
-		t.AddPublicLdFlags(anyStrings(target.PublicLdFlags))
+		t.AddPublicLdFlags(target.PublicLdFlags)
 	}
 	if len(target.Links) > 0 {
-		t.AddLinks(anyStrings(target.Links))
+		t.AddLinks(target.Links)
 	}
 	if len(target.PublicLinks) > 0 {
-		t.AddPublicLinks(anyStrings(target.PublicLinks))
+		t.AddPublicLinks(target.PublicLinks)
 	}
 	if len(target.Deps) > 0 {
-		t.AddDeps(anyStrings(target.Deps))
+		t.AddDeps(target.Deps)
 	}
 	if len(target.PrivateDeps) > 0 {
-		t.AddPrivateDeps(anyStrings(target.PrivateDeps))
+		t.AddPrivateDeps(target.PrivateDeps)
 	}
 	if len(target.Inputs) > 0 {
-		t.AddInputs(anyStrings(target.Inputs))
+		t.AddInputs(target.Inputs)
 	}
 	if len(target.Outputs) > 0 {
-		t.AddOutputs(anyStrings(target.Outputs))
+		t.AddOutputs(target.Outputs)
 	}
 	if target.Install {
 		t.SetInstall(true)
@@ -125,12 +125,4 @@ func (ctx *BuildContext) declareExternalTarget(producer externalplan.Producer, t
 			t.SetMeta("external.metadata."+key, value)
 		}
 	}
-}
-
-func anyStrings(values []string) []any {
-	out := make([]any, len(values))
-	for i, value := range values {
-		out[i] = value
-	}
-	return out
 }

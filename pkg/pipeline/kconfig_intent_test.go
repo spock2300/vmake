@@ -76,6 +76,41 @@ func TestRebaseKeepsAlreadyBoundKConfig(t *testing.T) {
 	}
 }
 
+func TestKConfigPresetSourceAndIdentity(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.DepGraph.Packages["//app"].Pkg.OnConfig(func(c *api.ConfigContext) {
+		c.KConfig("cfg").SetBuildConfigPath(".config").SetDefaultPreset("A").SelectPreset("B")
+	})
+	if err := CollectStaticConfig(ctx); err != nil {
+		t.Fatal(err)
+	}
+	computeUnitKConfigPresets(ctx)
+	e := ctx.facts().kconfigs["//app"][0]
+	fallback := filepath.Join(e.SrcDir(), "subdir")
+	claim, err := newKConfigClaim("u", ctx, "//app", e, e.SrcDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated, err := claim.Ensure(fallback, "", true, func(dir string, _ map[string]string, args ...string) error {
+		if dir != fallback || args[0] != "B" {
+			t.Errorf("preset in %q %v, want %q B", dir, args, fallback)
+		}
+		return nil
+	})
+	if err != nil || !generated {
+		t.Fatal(generated, err)
+	}
+	before, err := packageKConfigHash(ctx, "//app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.SetSrcDir("other")
+	after, err := packageKConfigHash(ctx, "//app")
+	if err != nil || before == after {
+		t.Fatalf("source change did not rotate key: %s, %v", after, err)
+	}
+}
+
 func TestLocalGitEditorUsesSourceTree(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	node := ctx.DepGraph.Packages["//app"]
@@ -224,6 +259,28 @@ func TestKConfigPlanAliasesAndPatches(t *testing.T) {
 	b.SetConfigPath(".other")
 	if err := plan.add(testKConfigClaim(t, "b", "//right", b, entry)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSharedArtifactPresetGeneratedOnce(t *testing.T) {
+	dir := t.TempDir()
+	plan := make(kconfigPlan)
+	calls := 0
+	for _, unit := range []string{"a", "b"} {
+		claim, err := kconfig.NewClaim(kconfig.ClaimOptions{Entry: (&api.KConfigEntry{}).SetBuildConfigPath(".config"), BuildDir: dir, Unit: unit, Package: "//lib", Intent: kconfig.Intent{Preset: "defconfig"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.add(claim); err != nil {
+			t.Fatal(err)
+		}
+		_, err = plan[claimKey(claim)].Ensure(dir, "", true, func(string, map[string]string, ...string) error { calls++; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("same artifact generated %d times", calls)
 	}
 }
 

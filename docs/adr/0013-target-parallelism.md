@@ -1,6 +1,6 @@
 # ADR-0013: 目标级 DAG 并行执行
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0015](0015-serial-targets.md)
 - **Date:** 2026-12-14
 - **Related:** [ADR-0006](0006-multi-unit-builds.md)、[ADR-0011](0011-target-encapsulation-and-object-composition.md)、[DD-4](../DESIGN_DECISIONS.md#dd-4-target-串行外部回调交由原生工具增量)
 

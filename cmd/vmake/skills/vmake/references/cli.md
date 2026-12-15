@@ -70,7 +70,7 @@ extension plugin commands appear here too. For plugin details, run
     `vmake skill install [--project <value> -p]` - Install VMake skill for AI assistants
     `vmake skill path` - Show skill installation paths
     `vmake skill uninstall` - Uninstall VMake skill
-  `vmake test [--config <value> -c --explain --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --package <value> --set <value> -s --target <value> --toolchain <value> --unit <value>]` - Build and run test targets
+  `vmake test [--config <value> -c --explain --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --set <value> -s --toolchain <value> --unit <value>]` - Build and run test targets
   `vmake toolchain` - Show toolchain information
     `vmake toolchain list` - List available toolchains
     `vmake toolchain show [name]` - Show toolchain details

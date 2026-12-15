@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -86,6 +88,32 @@ func testBindBuildDirs(ctx *BuildContext, dirs PkgDirs, srcCodeDir string) {
 	ctx.env.dirs = dirs
 	if srcCodeDir != "" {
 		ctx.env.srcCodeDir = srcCodeDir
+	}
+}
+
+func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "options.json"), []byte("yes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := NewPackage().SetName("//sub")
+	check := func(ctx *ConfigContext) bool {
+		data, err := os.ReadFile("options.json")
+		return err == nil && string(data) == "yes" && ctx.RecipeDir() == dir
+	}
+	applied := false
+	pkg.OnConfig(func(c *ConfigContext) {
+		c.Option("enabled").SetDefault(true).SetShowIf(check).SetOnApply(func(c *ConfigContext, _ any) { applied = check(c) })
+	})
+	res, err := BindEvalConfig(pkg, "//sub", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BindEvalApply(BindApplyInput{Package: pkg, Options: res.Options}); err != nil || !applied {
+		t.Errorf("OnApply: applied=%t err=%v", applied, err)
+	}
+	if visible, err := BindEvalShowIf("//sub", res.Options["enabled"], nil, res.Options); err != nil || !visible {
+		t.Errorf("ShowIf: visible=%t err=%v", visible, err)
 	}
 }
 

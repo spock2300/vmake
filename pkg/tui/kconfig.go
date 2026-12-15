@@ -109,7 +109,7 @@ func (m *Model) openKConfig(pkg string) bool {
 			dir = m.workDir
 		}
 		var err error
-		text, err = kconfig.Edit(m.workDir, menuconfigPath(entry, dir), func() error { return prepareMenuconfig(entry, dir, input, m.resolveMake()) })
+		text, err = kconfig.Edit(m.workDir, kconfig.SourceConfigPath(entry, dir), func() error { return prepareMenuconfig(entry, dir, input, m.resolveMake()) })
 		m.ed().RecordKConfigError(pkg, err)
 		m.menuconfigErr = m.sess().CaptureError()
 		if err != nil {

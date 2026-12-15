@@ -14,7 +14,6 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.KConfig("busybox").
 			SetDescription("BusyBox applet configuration").
-			SetSrcDir("src").
 			AddPreset("defconfig").
 			SetDefaultPreset("defconfig").
 			SetKConfigPatches(map[string]string{

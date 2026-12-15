@@ -19,19 +19,14 @@ func selectUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph,
 	if filter.Empty() {
 		buildClosures := resolveUnitClosures(unitOrder, graphs, includeTests)
 		installClosures := resolveUnitClosures(unitOrder, graphs, false)
-		out := make(map[string]unitClosures, len(unitOrder))
-		for _, unit := range unitOrder {
-			out[unit] = unitClosures{Build: buildClosures[unit], Install: installClosures[unit]}
-		}
-		return out, nil
+		return pairClosures(unitOrder, buildClosures, installClosures), nil
 	}
-	entries, err := filter.Parse()
+	selection, err := filter.Selection()
 	if err != nil {
 		return nil, err
 	}
 	baseBuild := resolveUnitClosures(unitOrder, graphs, includeTests)
 	baseInstall := resolveUnitClosures(unitOrder, graphs, false)
-	matched := make([]bool, len(entries))
 	buildRoots := make(map[string][]string, len(unitOrder))
 	installRoots := make(map[string][]string, len(unitOrder))
 	for _, unit := range unitOrder {
@@ -40,34 +35,15 @@ func selectUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph,
 		if graph == nil {
 			continue
 		}
-		for _, fullName := range base.Order {
-			if !base.Active[fullName] {
-				continue
-			}
-			node := graph.Nodes[fullName]
-			if node == nil {
-				continue
-			}
-			for idx, entry := range entries {
-				if !entry.Matches(fullName, node.PkgName) {
-					continue
-				}
-				matched[idx] = true
-				buildRoots[unit] = appendUniqueString(buildRoots[unit], fullName)
-				if baseInstall[unit].Active[fullName] {
-					installRoots[unit] = appendUniqueString(installRoots[unit], fullName)
-				}
+		buildRoots[unit] = selection.Match(graph, base)
+		for _, fullName := range buildRoots[unit] {
+			if baseInstall[unit].Active[fullName] {
+				installRoots[unit] = append(installRoots[unit], fullName)
 			}
 		}
 	}
-	for idx, entry := range entries {
-		if matched[idx] {
-			continue
-		}
-		if entry.IsTarget {
-			return nil, fmt.Errorf("target filter %q matched no active targets", entry.Raw)
-		}
-		return nil, fmt.Errorf("package filter %q matched no active targets", entry.Raw)
+	if err := selection.Validate(); err != nil {
+		return nil, err
 	}
 	buildClosures, err := filteredUnitClosures(unitOrder, graphs, baseBuild, buildRoots)
 	if err != nil {
@@ -77,11 +53,15 @@ func selectUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph,
 	if err != nil {
 		return nil, err
 	}
+	return pairClosures(unitOrder, buildClosures, installClosures), nil
+}
+
+func pairClosures(unitOrder []string, buildClosures, installClosures map[string]build.TargetClosure) map[string]unitClosures {
 	out := make(map[string]unitClosures, len(unitOrder))
 	for _, unit := range unitOrder {
 		out[unit] = unitClosures{Build: buildClosures[unit], Install: installClosures[unit]}
 	}
-	return out, nil
+	return out
 }
 
 func filteredUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph, base map[string]build.TargetClosure, selected map[string][]string) (map[string]build.TargetClosure, error) {

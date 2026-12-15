@@ -96,6 +96,10 @@ _Avoid_: 配置差异, 构建结果
 一个构建单元对某个构建包的 Kconfig 内容所提出的要求：不指定内容、指定预设或指定配置文本。预设与保存的文本并存时，以文本为准，预设标明来源；普通构建包选项和源码目录中残留的 `.config` 本身不构成内容要求。
 _Avoid_: 磁盘现状, 上次生成结果
 
+**构建键** (BuildKey):
+决定同一构建包的产物目录及目标结果能否跨构建单元复用的标识。使用 `SetBuildConfigPath` 时，产物相对路径、有效 Kconfig 意图和生成参数参与构建键；构建单元名和磁盘上残留的配置文件不参与。构建键相同不代表输入文件未变，增量构建仍需检查动作记录。
+_Avoid_: 构建单元名, 动作签名
+
 **阶段运行时** (phase runtime):
 `pkg/api` 内承载某个生命周期阶段（`OnConfig` / `OnConfigureDeps` / `OnBuild` / `OnInstall` / `OnClean`）所需事实的不可变值：输入为 `BindPhaseFacts`，校验后为 `BindPhaseState`，缺失必需事实在声明期返回 `*BindPhaseError`，绝不把 nil 交给脚本；同一事实只实现一次，五个上下文只留一语句转发。
 _Avoid_: runtimeEnv, 上下文状态, 可选字段袋, BindRuntimeConfig

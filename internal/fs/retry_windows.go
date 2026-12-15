@@ -38,15 +38,6 @@ func ReplaceFile(oldpath, newpath string) error {
 	if err != nil {
 		return err
 	}
-	err = retryTransient(func() error {
-		return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
-	})
-	if err == nil {
-		return nil
-	}
-	if removeErr := os.Remove(newpath); removeErr != nil && !os.IsNotExist(removeErr) {
-		return err
-	}
 	return retryTransient(func() error {
 		return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
 	})

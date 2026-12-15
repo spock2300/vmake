@@ -169,7 +169,7 @@ func profileNameFromConfigPath(path string) string {
 	return base
 }
 
-func (ctx *RuntimeContext) kconfigUnit() string {
+func (ctx *RuntimeContext) effectiveUnitName() string {
 	if ctx == nil || ctx.unitName == "" {
 		return config.DefaultUnitName
 	}
@@ -288,6 +288,20 @@ func visibleGlobalValuesFor(ctx *RuntimeContext, node *resolver.PackageNode, pkg
 	return visible
 }
 
+func checkOptionAccess(ctx *RuntimeContext, currentPkg, pkg, name string) error {
+	if ctx.DepGraph == nil || ctx.DepGraph.Packages[pkg] == nil {
+		return fmt.Errorf("package %q is not in the resolved dependency graph", pkg)
+	}
+	if err := checkPackageVisibility(ctx, currentPkg, pkg); err != nil {
+		return err
+	}
+	opt := ctx.facts().options[pkg][name]
+	if opt != nil && opt.IsInternal() && currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg) {
+		return fmt.Errorf("option %q in package %q is internal to container %q and cannot be read from %q", name, pkg, packageContainerID(ctx, pkg), currentPkg)
+	}
+	return nil
+}
+
 func newConfigLookup(ctx *RuntimeContext, currentPkg string, base map[string]any, bound func(string) (map[string]any, bool)) func(string, string) (any, *api.Option, error) {
 	return newConfigLookupWithEffective(ctx, nil, currentPkg, base, bound)
 }
@@ -308,19 +322,11 @@ func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfi
 		if currentPkg != "" {
 			pkg = canonicalPkgRef(ctx, currentPkg, pkg)
 		}
-		if ctx.DepGraph.Packages[pkg] == nil {
-			return nil, nil, fmt.Errorf("package %q is not in the resolved dependency graph", pkg)
-		}
-		if currentPkg != "" {
-			if err := checkPackageVisibility(ctx, currentPkg, pkg); err != nil {
-				return nil, nil, err
-			}
+		if err := checkOptionAccess(ctx, currentPkg, pkg, name); err != nil {
+			return nil, nil, err
 		}
 		opts := ctx.facts().options[pkg]
 		opt := opts[name]
-		if opt != nil && opt.IsInternal() && currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg) {
-			return nil, nil, fmt.Errorf("option %q in package %q is internal to container %q and cannot be read from %q", name, pkg, packageContainerID(ctx, pkg), currentPkg)
-		}
 		if opt == nil {
 			if gOpt := ctx.facts().globalOptions[name]; gOpt != nil && gOpt.ExportDefine() {
 				opt = gOpt
@@ -462,7 +468,7 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 	}
 	srcCodeDir := ""
 	if ctx != nil && ctx.DepGraph != nil {
-		if node := ctx.DepGraph.Packages[name]; node != nil {
+		if node := ctx.DepGraph.Packages[name]; node != nil && (!node.IsLocal() || node.HasOwnGit()) {
 			srcCodeDir = packageSourceTree(ctx, name, node)
 		}
 	}
@@ -482,7 +488,7 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 					Mode:         targetRefDeclaration,
 					Op:           targetRefOpOutput,
 					Ctx:          ctx,
-					CallerUnit:   ctx.kconfigUnit(),
+					CallerUnit:   ctx.effectiveUnitName(),
 					CallerPkg:    name,
 					CallerCtx:    buildCtx,
 					CallerTarget: caller,
@@ -501,7 +507,7 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 					Mode:         targetRefDeclaration,
 					Op:           targetRefOpMeta,
 					Ctx:          ctx,
-					CallerUnit:   ctx.kconfigUnit(),
+					CallerUnit:   ctx.effectiveUnitName(),
 					CallerPkg:    name,
 					CallerCtx:    buildCtx,
 					RawRef:       ref,

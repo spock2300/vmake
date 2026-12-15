@@ -1,8 +1,5 @@
 // Package scriptfs gives interpreted build.go/plugin code script-relative
-// file IO semantics. The process working directory stays untouched — instead
-// the os/os-exec/filepath symbols an interpreter sees are wrapped so relative
-// paths resolve against the script's own directory. This is safe under
-// vmake's package-parallel scheduler, where a process-wide chdir would race.
+// file IO semantics.
 package scriptfs
 
 import (
@@ -118,7 +115,7 @@ func (s *ScriptFS) readDir(name string) ([]os.DirEntry, error) { return os.ReadD
 func (s *ScriptFS) getwd() (string, error) { return s.Base(), nil }
 
 func (s *ScriptFS) chdir(string) error {
-	return fmt.Errorf("os.Chdir is not allowed in interpreted scripts (breaks parallel builds); use absolute paths or p.RunIn(dir, ...)")
+	return fmt.Errorf("os.Chdir is not allowed in interpreted scripts; use absolute paths or ctx.RunIn(dir, ...)")
 }
 
 func (s *ScriptFS) tempDir() string { return os.TempDir() }

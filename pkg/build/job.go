@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -107,13 +106,13 @@ type BuildEnv struct {
 	RootDir         string
 	Jobs            int
 	KeepGoing       bool
-	Budget          *buildruntime.Budget
 }
 
 type BuildJob struct {
 	Env              *BuildEnv
 	Graph            *BuildGraph
 	Closure          *TargetClosure
+	BlockedTargets   map[string]bool
 	Toolchain        *toolchain.Toolchain
 	DefaultToolLimit ToolDemand
 	Platform         api.Platform
@@ -236,6 +235,7 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		ctx:            runCtx,
 		graph:          j.Graph,
 		closure:        closure,
+		blockedTargets: j.BlockedTargets,
 		defaultProfile: baseProfile,
 		pkgProfiles:    pkgProfiles,
 		packages:       specs,
@@ -250,10 +250,6 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 		stats:          stats,
 		session:        session,
 		canonCache:     newPathCanonCache(),
-		generation:     make(map[string]*packageGeneration),
-	}
-	if env.Budget != nil && env.Budget.Gate != nil {
-		scheduler.gate = env.Budget.Gate
 	}
 	scheduler.auditorFor()
 	err = scheduler.BuildAll()

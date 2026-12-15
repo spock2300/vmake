@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"sort"
 	"sync"
@@ -98,14 +99,10 @@ func BindInitScriptPackage(
 	}
 	defer recoverScriptError(pkgName, &err)
 	if mainFn != nil {
-		RunScriptSafe(pkgName, func() {
-			mainFn(pkg)
-		})
+		execInDir(pkgName, scriptDir, func() { mainFn(pkg) })
 	}
 	if fn := pkg.hostGetPackageFunc(); fn != nil {
-		RunScriptSafe(pkgName, func() {
-			fn(pkg)
-		})
+		execInDir(pkgName, scriptDir, func() { fn(pkg) })
 	}
 	pkg.requires.sealed = true
 	*host = *BindPackageSnapshot(pkg)
@@ -146,11 +143,19 @@ func bindConfigGlobalFlags(cfgCtx *ConfigContext, dst *BindGlobalFlags) {
 	cfgCtx.setGlobalLinksFunc(func(l ...string) { dst.Links = append(dst.Links, l...) })
 }
 
-func resolvePhaseWorkDir(workDir string, dirs PkgDirs) string {
-	if workDir != "" {
-		return workDir
+func resolvePhaseWorkDir(workDir string, facts BindPhaseFacts) string {
+	if facts.SrcCodeDir != "" {
+		workDir = facts.SrcCodeDir
 	}
-	return dirs.SourceDir
+	if workDir == "" {
+		workDir = facts.Dirs.SourceDir
+	}
+	if facts.Phase == BindPhaseBuild && facts.Dirs.BuildDir == "" && facts.Package != nil {
+		if _, err := os.Stat(workDir); os.IsNotExist(err) {
+			return facts.Package.RecipeDir()
+		}
+	}
+	return workDir
 }
 
 func BindScriptToolAccess(pkgName string) (func(string), ConfigFunc) {
@@ -187,6 +192,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	defer recoverScriptError(name, &err)
 
 	cfgCtx := NewConfigContextWithPackage(name, pkg)
+	cfgCtx.recipeDir = recipeDir
 	cfgCtx.compilerIndependent = &res.CompilerIndependent
 	defer func() { cfgCtx.compilerIndependent = nil }()
 	bindConfigGlobalFlags(cfgCtx, &res.Flags)
@@ -197,6 +203,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 
 	opts := cfgCtx.GetOptions()
 	for _, opt := range opts {
+		opt.recipeDir = recipeDir
 		if valErr := ValidateOption(opt); valErr != nil {
 			return BindConfigResult{}, fmt.Errorf("package %s: %w", name, valErr)
 		}
@@ -273,7 +280,8 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 		}
 		val = NormalizeOptionValue(opt, val)
 		vlog.Debug("  %s/%s = %v", name, optName, val)
-		RunScriptSafe(name, func() { opt.OnApply()(applyCtx, val) })
+		applyCtx.recipeDir = opt.recipeDir
+		execInDir(name, applyCtx.RecipeDir(), func() { opt.OnApply()(applyCtx, val) })
 	}
 
 	res.DefaultVisibilityHidden = applyCtx.defaultVisibilityHidden
@@ -290,7 +298,9 @@ func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options 
 	cfgCtx.setLenient()
 	cfgCtx.SetCfgVals(values)
 	cfgCtx.SetOptions(options)
-	return opt.ShowIf()(cfgCtx), nil
+	cfgCtx.recipeDir = opt.recipeDir
+	execInDir(pkgName, opt.recipeDir, func() { visible = opt.ShowIf()(cfgCtx) })
+	return visible, nil
 }
 
 type BindConfigureDepsInput struct {
@@ -425,7 +435,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	}
 
 	if facts.Package != nil {
-		workDir := resolvePhaseWorkDir(in.WorkDir, facts.Dirs)
+		workDir := resolvePhaseWorkDir(in.WorkDir, facts)
 		facts.Package.hostExecBuildFuncs(workDir, func(fn BuildFunc) {
 			buildCtx.env.declaringBuild = true
 			defer func() { buildCtx.env.declaringBuild = false }()
@@ -484,7 +494,7 @@ func bindLifecycleBase(acc *ConfigAccessor, env *runtimeEnv, in BindLifecycleInp
 		acc.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
 	}
 	env.cfgVals = acc.cfgVals
-	return resolvePhaseWorkDir(in.WorkDir, env.dirs)
+	return resolvePhaseWorkDir(in.WorkDir, in.Facts)
 }
 
 func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
@@ -569,12 +579,7 @@ func BindBuildContextProvidedLinkerScript(ctx *BuildContext) string {
 }
 
 func BindBuildContextWarnings(ctx *BuildContext) []string {
-	if ctx == nil {
-		return nil
-	}
-	ctx.warnMu.Lock()
-	defer ctx.warnMu.Unlock()
-	if len(ctx.warnings) == 0 {
+	if ctx == nil || len(ctx.warnings) == 0 {
 		return nil
 	}
 	return append([]string(nil), ctx.warnings...)
@@ -584,12 +589,10 @@ func BindBuildContextSyncFlags(ctx *BuildContext, flags [4][]string) {
 	if ctx == nil {
 		return
 	}
-	ctx.env.flagsMu.Lock()
 	ctx.env.globalCFlags = flags[0]
 	ctx.env.globalCxxFlags = flags[1]
 	ctx.env.globalLdFlags = flags[2]
 	ctx.env.globalLinks = flags[3]
-	ctx.env.flagsMu.Unlock()
 }
 
 func BindBuildContextExecutedHelperStages(ctx *BuildContext) int {

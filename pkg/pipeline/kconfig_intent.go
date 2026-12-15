@@ -17,6 +17,9 @@ func newKConfigClaim(unit string, ctx *RuntimeContext, pkg string, k *api.KConfi
 	if ctx != nil && ctx.Config != nil {
 		intent = kconfig.RequestedIntent(ctx.Config.Entries[pkg])
 	}
+	if ctx != nil && k.BuildConfigPath() != "" && intent.Text == "" {
+		intent.Preset = ctx.kconfigPresetFor(pkg)
+	}
 	claim, err := kconfig.NewClaim(kconfig.ClaimOptions{
 		Entry:     k,
 		Unit:      unit,
@@ -31,17 +34,25 @@ func newKConfigClaim(unit string, ctx *RuntimeContext, pkg string, k *api.KConfi
 	return claim, nil
 }
 
+func claimKey(claim *kconfig.Claim) string {
+	if claim.Artifact() && claim.Path() != "" {
+		return "artifact-path\x00" + claim.Path()
+	}
+	return claim.Identity()
+}
+
 func (plan kconfigPlan) add(claim *kconfig.Claim) error {
 	if claim == nil || claim.Identity() == "" || claim.Intent().Empty() {
 		return nil
 	}
-	if prev := plan[claim.Identity()]; prev != nil {
-		if prev.Conflicts(claim) {
+	key := claimKey(claim)
+	if prev := plan[key]; prev != nil {
+		if !prev.SameContent(claim) {
 			return fmt.Errorf("shared package %s has conflicting Kconfig .config content between unit %q and unit %q (%s, %s)", prev.Package(), prev.Unit(), claim.Unit(), claim.Package(), prev.DisplayPath())
 		}
 		return nil
 	}
-	plan[claim.Identity()] = claim
+	plan[key] = claim
 	return nil
 }
 

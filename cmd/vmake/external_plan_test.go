@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,11 @@ func Main(p *api.Package) {
 	if code != 0 {
 		t.Fatalf("build failed code=%d stderr=%s stdout=%s", code, stderr, out)
 	}
-	matches, err := filepath.Glob(filepath.Join(root, "build", "*", "hello"))
+	binary := "hello"
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	matches, err := filepath.Glob(filepath.Join(root, "build", "*", binary))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("built plan artifact matches=%v err=%v", matches, err)
 	}
@@ -131,6 +136,91 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestExternalPlanPostLinkRecreatesMissingProduct(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires GNU objcopy")
+	}
+	if _, err := exec.LookPath("objcopy"); err != nil {
+		t.Skip(err)
+	}
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{
+		"vmake.json": `{"roots":["//"]}`,
+		"payload":    "test input",
+		"plan.json":  `{"schemaVersion":1,"producer":{"id":"fixture"},"targets":[{"name":"copy","kind":"void","opaque":true,"actions":[{"name":"write","command":["sh","-c","echo run >> calls && cp \"$1\" \"$2\"","sh","{input:0}","{output}"],"inputs":["payload"],"outputs":["copy"]}]}]}`,
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
+ c.ImportExternalBuildPlan("plan.json")
+ c.GetTargets()["copy"].AddPostLink("objcopy", "-I", "binary", "-O", "binary", "{output}", "{output}.bin").AddPostLinkOutputs("{output}.bin")
+}) }`,
+	})
+	for i := 0; i < 3; i++ {
+		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 {
+			t.Fatal(out, stderr)
+		}
+		files, err := filepath.Glob(filepath.Join(root, "build", "*", "copy.bin"))
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		if data, err := os.ReadFile(files[0]); err != nil || string(data) != "test input" {
+			t.Fatalf("post-link output = %q: %v", data, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), "calls")); err != nil || string(data) != "run\n" {
+			t.Fatalf("action count = %q: %v", data, err)
+		}
+		if i == 1 {
+			if err := os.Remove(files[0]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestExternalPlanTargetContract(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{
+		"vmake.json": `{"roots":["//"]}`,
+		"extra":      "one",
+		"plan.json":  `{"schemaVersion":1,"producer":{"id":"fixture"},"targets":[{"name":"copy","kind":"void","opaque":true,"actions":[{"name":"write","workDir":"source","command":["sh","-c","cp extra \"$1\"","sh","{output}"],"inputs":["build.go"],"outputs":["out"]}]}]}`,
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package){ p.OnBuild(func(c *api.BuildContext){
+ c.ImportExternalBuildPlan("plan.json")
+ t:=c.GetTargets()["copy"]
+ t.AddInputs("extra")
+}) }`,
+	})
+	for _, value := range []string{"one", "two"} {
+		writeCLIFiles(t, root, map[string]string{"extra": value})
+		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 {
+			t.Fatal(out, stderr)
+		}
+		paths, err := filepath.Glob(filepath.Join(root, "build", "*", "out"))
+		if err != nil || len(paths) != 1 {
+			t.Fatal(paths, err)
+		}
+		for _, path := range paths {
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != value {
+				t.Errorf("%s=%q err=%v", path, data, err)
+			}
+		}
+	}
+	script, err := os.ReadFile(filepath.Join(root, "build.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCLIFiles(t, root, map[string]string{"build.go": strings.Replace(string(script), `t.AddInputs("extra")`, `t.AddOutputs(c.BuildPath("missing.bin")).AddInputs("extra")`, 1)})
+	if out, stderr, code := runCLI(t, root, state, nil, "build"); code == 0 || !strings.Contains(out+stderr, "missing.bin") {
+		t.Fatalf("missing target output: code=%d %s%s", code, out, stderr)
+	}
+	writeCLIFiles(t, root, map[string]string{"build.go": strings.Replace(string(script), `t.AddInputs("extra")`, `t.AddPostLink("invalid-tool")`, 1)})
+	if out, stderr, code := runCLI(t, root, state, nil, "build"); code == 0 || !strings.Contains(out+stderr, "invalid-tool") {
+		t.Fatalf("post-link validation: code=%d %s%s", code, out, stderr)
+	}
+}
+
 func TestExternalBuildPlanRejectsInvalidPlan(t *testing.T) {
 	root := canonicalTempDir(t)
 	state := canonicalTempDir(t)
@@ -148,6 +238,19 @@ func Main(p *api.Package) {
 	out, stderr, code := runCLI(t, root, state, nil, "build")
 	if code == 0 || !strings.Contains(out+stderr, "unsupported schemaVersion") {
 		t.Fatalf("invalid plan accepted: code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+}
+
+func TestTestCommandRejectsBuildOnlyFilters(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{"vmake.json": `{"roots":["//"]}`, "build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {}`})
+	for _, flag := range []string{"--package", "--target"} {
+		out, stderr, code := runCLI(t, root, state, nil, "test", flag, "//app:one")
+		if code == 0 || !strings.Contains(out+stderr, "unknown flag: "+flag) {
+			t.Fatalf("%s: %d %s%s", flag, code, out, stderr)
+		}
 	}
 }
 
@@ -210,6 +313,15 @@ func Main(p *api.Package) {
 	}
 	if len(report.Targets) != 1 || report.Targets[0].Package != "//a" || report.Targets[0].Target != "one" {
 		t.Fatalf("filtered build report targets = %+v", report.Targets)
+	}
+
+	if out, stderr, code := runCLI(t, root, state, nil, []string{}...); code != 0 {
+		t.Fatalf("default build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	for _, name := range []string{"a-two-ran", "b-ran"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("default build missed %s after filtered build: %v", name, err)
+		}
 	}
 
 	out, stderr, code := runCLI(t, root, state, nil, "build", "--target", "//a:missing")

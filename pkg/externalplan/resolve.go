@@ -15,14 +15,14 @@ type Paths struct {
 	BuildDirReady bool
 }
 
-type tokenKind uint8
+type tokenKind string
 
 const (
-	tokenSource tokenKind = iota + 1
-	tokenBuild
-	tokenPlan
-	tokenInput
-	tokenOutput
+	tokenSource tokenKind = "source"
+	tokenBuild  tokenKind = "build"
+	tokenPlan   tokenKind = "plan"
+	tokenInput  tokenKind = "input"
+	tokenOutput tokenKind = "output"
 )
 
 type tokenScope uint8
@@ -48,6 +48,9 @@ type resolvedToken struct {
 const tokenNameChars = "abcdefghijklmnopqrstuvwxyz0123456789_:"
 
 func looksLikeToken(name string) bool {
+	if strings.HasPrefix(name, "input:") || strings.HasPrefix(name, "output:") {
+		return true
+	}
 	if name == "" || name[0] < 'a' || name[0] > 'z' {
 		return false
 	}
@@ -66,8 +69,7 @@ func parseTokenName(name string) (resolvedToken, error) {
 		if indexed {
 			return resolvedToken{}, fmt.Errorf("unknown token {%s}", name)
 		}
-		kind := map[string]tokenKind{"source": tokenSource, "build": tokenBuild, "plan": tokenPlan}[base]
-		return resolvedToken{kind: kind}, nil
+		return resolvedToken{kind: tokenKind(base)}, nil
 	case "output":
 		if !indexed {
 			return resolvedToken{kind: tokenOutput, index: -1}, nil
@@ -121,23 +123,10 @@ func tokenAllowed(tok resolvedToken, scope tokenScope) bool {
 }
 
 func tokenDisplay(tok resolvedToken) string {
-	switch tok.kind {
-	case tokenSource:
-		return "source"
-	case tokenBuild:
-		return "build"
-	case tokenPlan:
-		return "plan"
-	case tokenInput:
-		return "input:" + strconv.Itoa(tok.index)
-	case tokenOutput:
-		if tok.index < 0 {
-			return "output"
-		}
-		return "output:" + strconv.Itoa(tok.index)
-	default:
-		return "unknown"
+	if tok.index >= 0 && (tok.kind == tokenInput || tok.kind == tokenOutput) {
+		return string(tok.kind) + ":" + strconv.Itoa(tok.index)
 	}
+	return string(tok.kind)
 }
 
 func checkTokenRange(field string, tok resolvedToken, counts tokenCounts) error {
@@ -225,50 +214,30 @@ func expandTemplate(field, value string, resolve tokenResolver) (string, error) 
 	return out.String(), nil
 }
 
-func pathTokenValues(paths Paths) map[tokenKind]string {
-	return map[tokenKind]string{
-		tokenSource: paths.SourceDir,
-		tokenBuild:  paths.BuildDir,
-		tokenPlan:   paths.PlanDir,
-	}
-}
-
-func pathTokenLookup(paths Paths, tok resolvedToken) (string, error) {
+func (paths Paths) lookup(tok resolvedToken) (string, error) {
+	var dir string
 	switch tok.kind {
 	case tokenSource:
-		if paths.SourceDir == "" {
-			return "", fmt.Errorf("token {source} requires a source directory")
-		}
-		return paths.SourceDir, nil
+		dir = paths.SourceDir
 	case tokenBuild:
-		if paths.BuildDir == "" {
-			return "", fmt.Errorf("token {build} requires a build directory")
-		}
-		return paths.BuildDir, nil
+		dir = paths.BuildDir
 	case tokenPlan:
-		if paths.PlanDir == "" {
-			return "", fmt.Errorf("token {plan} requires a plan directory")
-		}
-		return paths.PlanDir, nil
+		dir = paths.PlanDir
 	default:
 		return "", fmt.Errorf("token {%s} is not a path token", tokenDisplay(tok))
 	}
+	if dir == "" {
+		return "", fmt.Errorf("token {%s} requires a %s directory", tok.kind, tok.kind)
+	}
+	return dir, nil
 }
 
-func resolvePathTemplate(field, raw, base string, paths Paths, resolveDynamic tokenResolver) (string, error) {
+func resolvePathTemplate(field, raw, base string, resolve tokenResolver) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
 	}
 	leadingToken := strings.HasPrefix(raw, "{") && strings.IndexByte(raw, '}') > 0
-	resolve := func(tok resolvedToken) (string, error) {
-		switch tok.kind {
-		case tokenSource, tokenBuild, tokenPlan:
-			return pathTokenLookup(paths, tok)
-		default:
-			return resolveDynamic(tok)
-		}
-	}
 	expanded, err := expandTemplate(field, raw, resolve)
 	if err != nil {
 		return "", err
@@ -283,6 +252,9 @@ func resolvePathTemplate(field, raw, base string, paths Paths, resolveDynamic to
 		return filepath.Clean(expanded), nil
 	}
 	if base == "" {
+		if field == "outputs" {
+			return "", fmt.Errorf("relative output %q requires a build directory", raw)
+		}
 		return filepath.Clean(filepath.FromSlash(expanded)), nil
 	}
 	return filepath.Clean(filepath.Join(base, filepath.FromSlash(expanded))), nil
@@ -297,10 +269,20 @@ func (p *Plan) Resolve(paths Paths) (*Plan, error) {
 		Producer:      p.Producer,
 		Targets:       make([]Target, len(p.Targets)),
 	}
+	owners := make(map[string]string)
 	for i, target := range p.Targets {
 		resolved, err := resolveTarget(target, paths)
 		if err != nil {
 			return nil, fmt.Errorf("target[%d] %q: %w", i, target.Name, err)
+		}
+		for j, action := range resolved.Actions {
+			owner := fmt.Sprintf("%s action[%d]", target.Name, j)
+			for _, path := range action.Outputs {
+				if prev, ok := owners[path]; ok && prev != owner {
+					return nil, fmt.Errorf("duplicate action output %q: %s and %s", path, prev, owner)
+				}
+				owners[path] = owner
+			}
 		}
 		out.Targets[i] = resolved
 	}
@@ -361,14 +343,10 @@ func resolveTarget(t Target, paths Paths) (Target, error) {
 	rt.Provenance = cloneMap(t.Provenance)
 	rt.Metadata = cloneMap(t.Metadata)
 
-	outputBase := paths.BuildDir
-	if outputBase == "" {
-		outputBase = paths.PlanDir
-	}
 	resolveList := func(field string, values []string, base string) ([]string, error) {
 		out := make([]string, len(values))
 		for i, raw := range values {
-			resolved, err := resolvePathTemplate(field, raw, base, paths, nil)
+			resolved, err := resolvePathTemplate(field, raw, base, paths.lookup)
 			if err != nil {
 				return nil, err
 			}
@@ -390,7 +368,7 @@ func resolveTarget(t Target, paths Paths) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
-	targetOutputs, err := resolveList("outputs", t.Outputs, outputBase)
+	targetOutputs, err := resolveList("outputs", t.Outputs, paths.BuildDir)
 	if err != nil {
 		return Target{}, err
 	}
@@ -411,108 +389,69 @@ func resolveTarget(t Target, paths Paths) (Target, error) {
 }
 
 type actionResolver struct {
-	paths       Paths
-	rawInputs   []string
-	rawOutputs  []string
-	inputs      []string
-	outputs     []string
-	inputState  []uint8
-	outputState []uint8
-	inputErr    []error
-	outputErr   []error
-	counts      tokenCounts
+	paths           Paths
+	inputs, outputs actionPaths
+}
+
+type actionPaths struct {
+	kind, base  string
+	raw, values []string
+	visiting    []bool
+}
+
+func newActionPaths(kind, base string, raw []string) actionPaths {
+	return actionPaths{kind: kind, base: base, raw: raw, values: make([]string, len(raw)), visiting: make([]bool, len(raw))}
 }
 
 func (r *actionResolver) lookup(tok resolvedToken) (string, error) {
 	switch tok.kind {
-	case tokenSource, tokenBuild, tokenPlan:
-		return pathTokenLookup(r.paths, tok)
 	case tokenInput:
-		return r.input(tok.index)
+		return r.inputs.resolve(tok.index, r)
 	case tokenOutput:
 		index := tok.index
 		if index < 0 {
 			index = 0
 		}
-		return r.output(index)
+		return r.outputs.resolve(index, r)
 	default:
-		return "", fmt.Errorf("unknown token {%s}", tokenDisplay(tok))
+		return r.paths.lookup(tok)
 	}
 }
 
-func (r *actionResolver) input(index int) (string, error) {
-	if index < 0 || index >= len(r.rawInputs) {
-		return "", fmt.Errorf("input index %d out of range", index)
+func (p *actionPaths) resolve(index int, r *actionResolver) (string, error) {
+	if index < 0 || index >= len(p.raw) {
+		return "", fmt.Errorf("%s index %d out of range", p.kind, index)
 	}
-	if r.inputState[index] == 2 {
-		return r.inputs[index], r.inputErr[index]
+	if p.values[index] != "" {
+		return p.values[index], nil
 	}
-	if r.inputState[index] == 1 {
-		return "", fmt.Errorf("circular token reference involving input %d", index)
+	if p.visiting[index] {
+		return "", fmt.Errorf("circular token reference involving %s %d", p.kind, index)
 	}
-	r.inputState[index] = 1
-	resolved, err := resolvePathTemplate("inputs", r.rawInputs[index], r.paths.PlanDir, r.paths, r.lookup)
+	p.visiting[index] = true
+	resolved, err := resolvePathTemplate(p.kind+"s", p.raw[index], p.base, r.lookup)
+	p.visiting[index] = false
 	if err != nil {
-		err = fmt.Errorf("input[%d]: %w", index, err)
+		return "", fmt.Errorf("%s[%d]: %w", p.kind, index, err)
 	}
-	r.inputs[index], r.inputErr[index], r.inputState[index] = resolved, err, 2
-	return resolved, err
-}
-
-func (r *actionResolver) output(index int) (string, error) {
-	if index < 0 || index >= len(r.rawOutputs) {
-		return "", fmt.Errorf("output index %d out of range", index)
-	}
-	if r.outputState[index] == 2 {
-		return r.outputs[index], r.outputErr[index]
-	}
-	if r.outputState[index] == 1 {
-		return "", fmt.Errorf("circular token reference involving output %d", index)
-	}
-	r.outputState[index] = 1
-	outputBase := r.paths.BuildDir
-	if outputBase == "" {
-		outputBase = r.paths.PlanDir
-	}
-	resolved, err := resolvePathTemplate("outputs", r.rawOutputs[index], outputBase, r.paths, r.lookup)
-	if err != nil {
-		err = fmt.Errorf("output[%d]: %w", index, err)
-	}
-	r.outputs[index], r.outputErr[index], r.outputState[index] = resolved, err, 2
-	return resolved, err
+	p.values[index] = resolved
+	return resolved, nil
 }
 
 func resolveAction(action Action, paths Paths) (Action, error) {
 	ra := action
 	ra.Command = cloneStrings(action.Command)
 	ra.Env = cloneMap(action.Env)
-	ra.Inputs = cloneStrings(action.Inputs)
-	ra.Outputs = cloneStrings(action.Outputs)
-	counts := tokenCounts{inputs: len(action.Inputs), outputs: len(action.Outputs)}
-	resolver := &actionResolver{
-		paths:       paths,
-		rawInputs:   action.Inputs,
-		rawOutputs:  action.Outputs,
-		inputs:      make([]string, len(action.Inputs)),
-		outputs:     make([]string, len(action.Outputs)),
-		inputState:  make([]uint8, len(action.Inputs)),
-		outputState: make([]uint8, len(action.Outputs)),
-		inputErr:    make([]error, len(action.Inputs)),
-		outputErr:   make([]error, len(action.Outputs)),
-		counts:      counts,
-	}
-	for i := range action.Inputs {
-		if _, err := resolver.input(i); err != nil {
-			return Action{}, err
+	resolver := &actionResolver{paths: paths, inputs: newActionPaths("input", paths.PlanDir, action.Inputs), outputs: newActionPaths("output", paths.BuildDir, action.Outputs)}
+	for _, group := range []*actionPaths{&resolver.inputs, &resolver.outputs} {
+		for i := range group.raw {
+			if _, err := group.resolve(i, resolver); err != nil {
+				return Action{}, err
+			}
 		}
 	}
-	for i := range action.Outputs {
-		if _, err := resolver.output(i); err != nil {
-			return Action{}, err
-		}
-	}
-	ra.Inputs = cloneStrings(resolver.inputs)
-	ra.Outputs = cloneStrings(resolver.outputs)
+	ra.Inputs = resolver.inputs.values
+	ra.Outputs = resolver.outputs.values
 	for i, value := range action.Command {
 		expanded, err := expandTemplate("command", value, resolver.lookup)
 		if err != nil {

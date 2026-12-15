@@ -37,10 +37,6 @@ func (e *menuconfigEdit) SetStdin(in io.Reader)   { e.process.Stdin = in }
 func (e *menuconfigEdit) SetStdout(out io.Writer) { e.process.Stdout = out }
 func (e *menuconfigEdit) SetStderr(out io.Writer) { e.process.Stderr = out }
 
-func menuconfigPath(entry *api.KConfigEntry, dir string) string {
-	return kconfig.SourceConfigPath(entry, dir)
-}
-
 func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeResolver) (*exec.Cmd, error) {
 	dir := entry.SrcDir()
 	if dir == "" {
@@ -57,12 +53,12 @@ func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeReso
 	}
 	cmd := exec.Command(program, args...)
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "KCONFIG_CONFIG="+filepath.ToSlash(menuconfigPath(entry, dir)))
+	cmd.Env = append(cmd.Environ(), "KCONFIG_CONFIG="+filepath.ToSlash(kconfig.SourceConfigPath(entry, dir)))
 	return cmd, nil
 }
 
 func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfigInput, resolve makeResolver) error {
-	path := menuconfigPath(entry, dir)
+	path := kconfig.SourceConfigPath(entry, dir)
 	if input.Text != "" {
 		return os.WriteFile(path, []byte(input.Text), 0600)
 	}
@@ -101,7 +97,7 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 
 func (e *menuconfigEdit) Run() error {
 	cmd := e.process
-	path := menuconfigPath(e.entry, cmd.Dir)
+	path := kconfig.SourceConfigPath(e.entry, cmd.Dir)
 	var before []byte
 	text, err := kconfig.Edit(e.root, path, func() error {
 		if err := prepareMenuconfig(e.entry, cmd.Dir, e.result.input, e.resolve); err != nil {

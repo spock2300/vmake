@@ -164,7 +164,7 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
 
 ## 项目本地目录（.vmake_deps/）
 
-`.vmake_deps/` 为外部模块容器（native / registry）与声明了独立上游源码（`SetGit`）的构建包保存各自唯一的工作树：所有构建配置共享同一份源码，补丁、Kconfig `.config` 和脚本内的源码改动都作用在它上面。普通本地构建包（未 `SetGit`）不在其中，vmake 既不复制也不重置其源码，补丁直接作用在包目录上。构建产物按构建键分开存放，不复制源码。
+`.vmake_deps/` 为外部模块容器（native / registry）与声明了独立上游源码（`SetGit`）的构建包保存各自唯一的工作树：所有构建配置共享同一份源码，补丁、默认的 Kconfig `.config` 和脚本内的源码改动都作用在它上面。使用 `SetBuildConfigPath` 后，配置改存到构建键对应的 `BuildDir()` 下，随构建产物清理。普通本地构建包（未 `SetGit`）不在其中，vmake 既不复制也不重置其源码，补丁直接作用在包目录上。构建产物按构建键分开存放，不复制源码。
 
 `vmake pkg link <target> <path>` 可将原生模块容器（`<repo>/<module>`）或带独立上游源码的构建包（如 `<repo>/<pkg>`、`<repo>/<module>/<subpkg>`、`//<pkg>`）指向一个本地 git 工作树，记录在 `.vmake/local.json` 的 `links` 字段（机器本地，不进入 lock/config；同文件还保存 `vmake config use` 的本地激活配置游标 `config`）。link 时通过 `SourceStore` 删除目标已有的物化工作树与 `state.json`，避免旧版本源码继续造成误解；`out/` 与其他包的独立上游源码保留。link 期间该目标作为 `InPlace` 来源不物化到 `.vmake_deps/src/`，版本、tag 和 `vmake.json` 的版本约束都不参与；构建/安装输出仍写在 `.vmake_deps/out/<canonical-key>/<keyDir>/`。link 原生模块容器时，容器内的构建包按路径从 link 树按需加载，其中带 `SetGit` 独立上游源码的构建包把第三方源码统一物化到 `.vmake_deps/src/<canonical-key>/src`，避免写入链接仓库。被 link 的目标声明 patch 或 KConfig 时拒绝（被 link 容器内未 link 的独立上游源码补丁除外）。`vmake pkg unlink <target>` 删除记录，下一次构建使用 lock 中的版本（无 lock 条目时重新解析并写入）。需要更新依赖版本或同步工作树时使用 `vmake deps update` / `vmake deps sync` / `vmake deps pin`。
 
@@ -183,12 +183,14 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
 └── out/
     └── <canonical-key>/<keyDir>/
         ├── build/                 # 对象、库、可执行文件
+        │   ├── <BuildConfigPath>  # 可选，构建键隔离的 Kconfig 配置
+        │   └── state/<hash>.json  # 外部计划动作的增量记录
         └── install/               # 该构建包对外安装的 include/lib
 ```
 
 `owner` 对原生模块容器是 `<module>`，对 registry 包是 `<pkg>`；`member` 是容器内构建包的相对路径（根包为空字符串）。`<canonical-key>` 由 `repo.CanonicalSourceKey` 统一映射（例如原生容器 `<repo>/<module>`、原生子包 `<repo>/<module>__<memberDir>`、本地 `SetGit` 包 `local/<memberDir>`），`<keyDir>` 取完整 `buildKey` 的前 16 位（64 bit），构建目录内的 `object/<objDir>`（隔离 target 与源码路径）、`state/<name>.link.json` 和 `state/rsp/rsp-<sha256[:16]>.rsp`（Windows GNU 命令的内容寻址参数文件：编译按 options 集合共享、链接/归档按命令复用，复用时不写临时文件，随构建目录清理）的文件名同样只取摘要前 16 位。完整构建键仍是 `PackageLayout.BuildKey` 并在 `vmake inspect` 中输出；目录名保持紧凑以适应 Windows 的 `MAX_PATH` 预算。
 
-`buildKey` 由格式版本、工具链身份（含工具内容）、构建轴、选项组合、有序全局 flags 与 commit 共同生成（`pkg/build/key.go` `BuildKey`）。远程包的键还包含版本号与补丁集哈希；本地包的键不包含版本和补丁集。build.go 文本不进入构建键，命令、include/define、文件列表等实际构建输入由 action 签名捕获，因此只改注释不会切换构建目录。远程包的版本或补丁集变化时会重建或恢复工作树（同一 commit 的补丁变化走 `checkout --force --detach` + `clean -fdx`，不触网）；本地 `SetGit` 包的补丁变化也会重置工作树，但沿用同一构建目录，已有对象是否重编由增量规则决定。切换工具链/选项只更换 `.vmake_deps/out/<canonical-key>/<keyDir>`（远程包）或包内 `build/<keyDir>`（本地包）。
+`buildKey` 由格式版本、工具链身份（含工具内容）、构建轴、选项组合、有序全局 flags 与 commit 共同生成（`pkg/build/key.go` `BuildKey`）。使用 `SetBuildConfigPath` 时，产物相对路径、声明的 `SetSrcDir` 和有效配置输入也参与该包与依赖它的消费者的构建键。远程包的键还包含版本号与补丁集哈希；本地包的键不包含版本和补丁集。build.go 文本不进入构建键，命令、include/define、文件列表等实际构建输入由 action 签名捕获，因此只改注释不会切换构建目录。远程包的版本或补丁集变化时会重建或恢复工作树（同一 commit 的补丁变化走 `checkout --force --detach` + `clean -fdx`，不触网）；本地 `SetGit` 包的补丁变化也会重置工作树，但沿用同一构建目录，已有对象是否重编由增量规则决定。切换工具链/选项只更换 `.vmake_deps/out/<canonical-key>/<keyDir>`（远程包）或包内 `build/<keyDir>`（本地包）。
 
 本地 `SetGit` 构建包不再在 `<包目录>` 下创建 `src` 符号链接，而是直接将 `ctx.SourceDir()` 指向 `.vmake_deps/src/local/<memberDir>/src`（配方目录保持为 `ctx.RecipeDir()`），彻底消除工作树污染与 Windows 符号链接依赖。vmake 在项目根把 `.vmake_deps/` 写入 `.gitignore`；`vmake pkg link` 与 `vmake config use` 在需要时把 `.vmake/local.json` 也加入，若该文件已被 git 跟踪则拒绝写入。
 
@@ -228,7 +230,8 @@ project/
     └── <keyDir>/                  # buildKey 前 16 位十六进制
         ├── object/<objDir>/foo.o  # objDir 取摘要前 16 位，隔离 target 与源码路径
         ├── generated/             # GenerateConfigHeader/Generate/AddBinHeader 产物
-        ├── state/                 # action 记录与 Windows 参数缓存
+        ├── <BuildConfigPath>      # 可选，构建键隔离的 Kconfig 配置
+        ├── state/                 # 含外部计划的 <hash>.json 动作记录与 Windows 参数缓存
         │   ├── <name>.link.json   # 链接动作记录
         │   ├── rsp.lock           # 各进程首次发布或修复参数文件的排他锁
         │   └── rsp/rsp-<hash>.rsp # 内容寻址的 GNU 参数文件（编译按 options 集合共享，链接/归档按命令复用）

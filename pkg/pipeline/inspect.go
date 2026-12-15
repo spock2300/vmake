@@ -222,6 +222,10 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		packageToolchains[name] = tc
 		pkgOptions := allPkgOptions[name]
 		flagsHash := packageFlagsHash(ctx, pre.globalFlagsHash, name, node)
+		configHash, err := packageKConfigHash(ctx, name)
+		if err != nil {
+			return nil, err
+		}
 		// markNotReady records the package's layout as "exists but is not
 		// materialized yet", which is the only state that can express an
 		// unknown build key without inventing one.
@@ -265,7 +269,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 				CCKey:     tools.CCKey(),
 				AxesKey:   axesKey,
 				Options:   pkgOptions,
-				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash},
+				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash, KConfigHash: configHash},
 				Platform:  packagePlatforms[name],
 				Ready:     true,
 			}
@@ -349,7 +353,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			CCKey:      tools.CCKey(),
 			AxesKey:    axesKey,
 			Options:    pkgOptions,
-			Facts:      LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink},
+			Facts:      LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink, KConfigHash: configHash},
 			Platform:   packagePlatforms[name],
 			Ready:      true,
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -134,7 +135,7 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 
 	pkg := api.NewPackage()
 	scriptFS.SetBaseFunc(func() string {
-		if dir := api.BindActiveExecDir(src.Name); dir != "" {
+		if dir, err := os.Getwd(); err == nil {
 			return dir
 		}
 		return src.Dir

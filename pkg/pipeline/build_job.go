@@ -88,6 +88,5 @@ func buildEnvironment(rc *runContext, src *sourceStage, decl *declareStage) *bui
 		RootDir:         rc.ctx.Paths.ProjectDir,
 		Jobs:            rc.opts.Jobs,
 		KeepGoing:       rc.opts.KeepGoing,
-		Budget:          rc.budget,
 	}
 }

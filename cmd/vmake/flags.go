@@ -31,10 +31,8 @@ func addCommonBuildFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&toolchainFlag, "toolchain", "", "override toolchain")
 	cmd.Flags().StringArrayVarP(&ephemeralSetFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	cmd.Flags().StringArrayVar(&unitFilterFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
-	cmd.Flags().StringArrayVar(&packageFilter, "package", nil, "build only selected package(s) and their dependencies (repeatable)")
-	cmd.Flags().StringArrayVar(&targetFilter, "target", nil, "build only selected target(s) in <package>:<target> form (repeatable)")
 	cmd.Flags().StringVar(&manifestFlag, "manifest", "", "pin versions from manifest file")
-	cmd.Flags().IntVarP(&jobsFlag, "jobs", "j", 0, "parallel compile and independent target jobs, plus Make/CMake ceiling (0 = number of CPUs, 1 = sequential)")
+	cmd.Flags().IntVarP(&jobsFlag, "jobs", "j", 0, "compile jobs within the active target and Make/CMake ceiling; targets run serially (0 = number of CPUs, 1 = sequential)")
 	cmd.Flags().BoolVarP(&keepGoingFlag, "keep-going", "k", false, "keep building independent targets after a failure")
 	cmd.Flags().BoolVar(&explainFlag, "explain", false, "print why each compile/link action was rebuilt")
 	cmd.Flags().BoolVar(&lockedFlag, "locked", false, "require .vmake/vmake.lock to be up-to-date and forbid lockfile changes")
@@ -44,6 +42,8 @@ func addCommonBuildFlags(cmd *cobra.Command) {
 
 func addBuildFlags(cmd *cobra.Command) {
 	addCommonBuildFlags(cmd)
+	cmd.Flags().StringArray("package", nil, "build only selected package(s) and their dependencies (repeatable)")
+	cmd.Flags().StringArray("target", nil, "build only selected target(s) in <package>:<target> form (repeatable)")
 	cmd.Flags().BoolVar(&testsFlag, "tests", false, "build test targets")
 }
 

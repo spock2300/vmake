@@ -286,6 +286,17 @@ func RunWithEnvContext(ctx context.Context, dir string, env map[string]string, n
 	return nil
 }
 
+func ResolveProgram(dir string, env map[string]string, name string) (string, error) {
+	cmd := buildCmd(nil, name, nil, dir, env)
+	if cmd.Err != nil {
+		return "", cmd.Err
+	}
+	if !filepath.IsAbs(cmd.Path) && filepath.Base(name) != name {
+		return filepath.Join(dir, cmd.Path), nil
+	}
+	return cmd.Path, nil
+}
+
 func LookPath(name string) (string, error) {
 	return exec.LookPath(name)
 }

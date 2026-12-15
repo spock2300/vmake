@@ -136,6 +136,12 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 	if got := ctx.derivedOptions[extLeaf]["mem_size"]; got != 8192 {
 		t.Fatalf("derived mem_size = %v, want 8192", got)
 	}
+	if got := hostFactsFor(ctx, localApp).OptionSource(extLeaf + ":mem_size"); got != "" {
+		t.Fatalf("internal option provenance exposed: %s", got)
+	}
+	if got := hostFactsFor(ctx, extFacade).OptionSource("//lvgl:mem_size"); got == "" {
+		t.Fatal("same-container option provenance hidden")
+	}
 	appPkg.OnConfigureDeps(func(dctx *api.DepConfigContext) {
 		if dctx.HasOption(extLeaf, "mem_size") {
 			panic("cross-container HasOption must not see internal option")

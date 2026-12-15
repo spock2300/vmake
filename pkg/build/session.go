@@ -10,26 +10,21 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-type targetResult struct {
-	done bool
-	err  error
-}
-
 type sessionTargetKey struct {
 	buildKey string
 	fullName string
 }
 
 type Session struct {
-	ctx      context.Context
-	mu       sync.Mutex
-	toolsMu  sync.Mutex
-	results  map[string]targetResult
-	running  map[string]chan struct{}
-	tools    map[string]*ResolvedTools
-	outcomes map[string]targetOutcome
-	byKey    map[sessionTargetKey]targetOutcome
-	stats    *BuildStats
+	ctx       context.Context
+	mu        sync.Mutex
+	toolsMu   sync.Mutex
+	execution sync.Mutex
+	results   map[sessionTargetKey]error
+	tools     map[string]*ResolvedTools
+	outcomes  map[string]targetOutcome
+	byKey     map[sessionTargetKey]targetOutcome
+	stats     *BuildStats
 }
 
 type targetOutcome struct {
@@ -146,8 +141,7 @@ func NewSession(ctx context.Context) *Session {
 	}
 	return &Session{
 		ctx:      ctx,
-		results:  make(map[string]targetResult),
-		running:  make(map[string]chan struct{}),
+		results:  make(map[sessionTargetKey]error),
 		outcomes: make(map[string]targetOutcome),
 		byKey:    make(map[sessionTargetKey]targetOutcome),
 		stats:    NewBuildStats(),
@@ -190,54 +184,27 @@ func (s *Session) ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (
 }
 
 func (s *Session) ExecuteKeyed(buildKey, fullName string, run func() error) error {
+	s.execution.Lock()
+	defer s.execution.Unlock()
 	key := sessionTargetKey{buildKey: buildKey, fullName: fullName}
-	dedupKey := fullName
-	if buildKey != "" {
-		dedupKey = buildKey + "\x00" + fullName
-	}
-	for {
+	if err, done := s.results[key]; done {
 		s.mu.Lock()
-		if s.running == nil {
-			s.running = make(map[string]chan struct{})
+		if prev, found := s.byKey[key]; found && err == nil {
+			prev.Result.Reused = true
+			s.outcomes[fullName] = prev
 		}
-		if ch, ok := s.running[dedupKey]; ok {
-			s.mu.Unlock()
-			<-ch
-			continue
-		}
-		if res, ok := s.results[dedupKey]; ok && res.done {
-			if res.err == nil && s.byKey != nil {
-				if prev, found := s.byKey[key]; found {
-					reused := prev
-					reused.Result.Reused = true
-					if s.outcomes == nil {
-						s.outcomes = make(map[string]targetOutcome)
-					}
-					s.outcomes[fullName] = reused
-				}
-			}
-			s.mu.Unlock()
-			return res.err
-		}
-		ch := make(chan struct{})
-		s.running[dedupKey] = ch
 		s.mu.Unlock()
-
-		var result error
-		if err := scriptcall.Run(func() { result = run() }); err != nil {
-			result = err
-		}
-		if s.ctx != nil && s.ctx.Err() != nil {
-			result = s.ctx.Err()
-		}
-
-		s.mu.Lock()
-		s.results[dedupKey] = targetResult{done: true, err: result}
-		delete(s.running, dedupKey)
-		close(ch)
-		s.mu.Unlock()
-		return result
+		return err
 	}
+	var result error
+	if err := scriptcall.Run(func() { result = run() }); err != nil {
+		result = err
+	}
+	if s.ctx != nil && s.ctx.Err() != nil {
+		result = s.ctx.Err()
+	}
+	s.results[key] = result
+	return result
 }
 
 func (s *Session) targetOutcomeForPlacement(fullName, buildKey string) (ArtifactPlacement, bool) {

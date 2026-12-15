@@ -24,29 +24,21 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 		return false, err
 	}
 	target := resolved.Node.Target
-	if actions := api.BindTargetExternalActions(target); len(actions) > 0 {
-		return s.finalizeExternalActions(resolved, pkgInfo, actions)
-	}
 	if len(target.PostLinkDeps()) > 0 && len(target.PostLinkSteps()) == 0 {
 		return false, fmt.Errorf("target %s: AddPostLinkDeps requires at least one post-link step (use AddInputs/AddOutputs for TargetVoid incremental tracking)", resolved.Node.FullName)
 	}
+	if actions := api.BindTargetExternalActions(target); len(actions) > 0 {
+		return s.finalizeExternalActions(resolved, pkgInfo, actions)
+	}
 	if target.Kind() == api.TargetVoid {
 		if len(target.Inputs()) > 0 || len(target.Outputs()) > 0 {
-			return s.finalizeIncrementalVoid(resolved, pkgInfo)
+			return s.finalizeIncrementalVoid(resolved, pkgInfo, nil)
 		}
 		if err := s.buildVoidTarget(resolved); err != nil {
 			return false, err
 		}
-		if len(target.PostLinkSteps()) > 0 {
-			release, err := s.acquireExecutionSlot(s.ctx)
-			if err != nil {
-				return false, err
-			}
-			err = s.postLink(resolved)
-			release()
-			if err != nil {
-				return false, err
-			}
+		if err := s.postLink(resolved); err != nil {
+			return false, err
 		}
 		if err := s.ctx.Err(); err != nil {
 			return false, err
@@ -68,11 +60,6 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 		s.hashes.evict(action.WorkDir, action.Commands[0].Args[:1])
 	}
 	upToDate, _, err := s.runPlannedAction(s.ctx, action, func(ctx context.Context) ([]string, error) {
-		release, err := s.acquireExecutionSlot(ctx)
-		if err != nil {
-			return nil, err
-		}
-		defer release()
 		if s.stats != nil {
 			s.stats.RecordLink(resolved.Node.FullName)
 		}
@@ -221,9 +208,9 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 	return unique(inputs), nil
 }
 
-func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo) (bool, error) {
+func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo, externalOutputs []string) (bool, error) {
 	target := resolved.Node.Target
-	if len(target.Inputs()) == 0 || len(target.Outputs()) == 0 {
+	if externalOutputs == nil && (len(target.Inputs()) == 0 || len(target.Outputs()) == 0) {
 		return false, fmt.Errorf("target %s: TargetVoid incremental tracking requires both AddInputs and AddOutputs", resolved.Node.FullName)
 	}
 	buildDir := pkgInfo.EffectiveBuildDir()
@@ -231,6 +218,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
+	inputs = append(inputs, externalOutputs...)
 	for _, dep := range target.PostLinkDeps() {
 		if strings.HasPrefix(dep, api.BindTargetOutputTokenPrefix()) {
 			resolvedDep, err := s.resolveTargetOutputTokenPath(dep)
@@ -305,16 +293,8 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		if err := s.buildVoidTarget(resolved); err != nil {
 			return nil, err
 		}
-		if len(postCommands) > 0 {
-			release, err := s.acquireExecutionSlot(ctx)
-			if err != nil {
-				return nil, err
-			}
-			err = s.runPostLinkCommands(ctx, prof, postCommands, resolved)
-			release()
-			if err != nil {
-				return nil, err
-			}
+		if err := s.runPostLinkCommands(ctx, prof, postCommands, resolved); err != nil {
+			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -426,7 +406,7 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 	if s.stats != nil {
 		s.stats.RecordCallback()
 	}
-	return fn(api.BindPackageSnapshot(pkg))
+	return api.BindRunTargetCallback(pkg, spec.publishSourceDir(), fn)
 }
 
 func sameFileContent(a, b string) bool {

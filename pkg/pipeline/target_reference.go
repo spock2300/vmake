@@ -153,12 +153,12 @@ func parseIntraTargetRef(ctx *RuntimeContext, currentPkg, rawRef string, allowPa
 		resolved := canonicalPkgRef(ctx, currentPkg, parsed.Pkg)
 		return resolved, parsed.Target, resolved == currentPkg, nil
 	}
-	if allowPackagePath && (api.IsLocalPackageID(parsed.Pkg) || strings.Contains(parsed.Pkg, "/")) {
+	if build.ParseDependencyRef(rawRef).IsPackagePath() {
+		if !allowPackagePath {
+			return "", "", false, fmt.Errorf("target reference %q must include ':target'", rawRef)
+		}
 		resolved := canonicalPkgRef(ctx, currentPkg, parsed.Pkg)
 		return resolved, "", resolved == currentPkg, nil
-	}
-	if api.IsLocalPackageID(parsed.Pkg) || strings.Contains(parsed.Pkg, "/") {
-		return "", "", false, fmt.Errorf("target reference %q must include ':target'", rawRef)
 	}
 	return currentPkg, parsed.Pkg, true, nil
 }

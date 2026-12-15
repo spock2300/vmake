@@ -5,15 +5,68 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/printer"
 	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 
 	"github.com/spock2300/vmake/internal/gosrc"
 )
+
+func checkDirectoryChanges(fset *token.FileSet, file *ast.File) error {
+	osName := ""
+	for _, imp := range file.Imports {
+		if path, _ := strconv.Unquote(imp.Path.Value); path == "os" {
+			osName = "os"
+			if imp.Name != nil {
+				osName = imp.Name.Name
+			}
+		}
+	}
+	var err error
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Chdir" {
+			return err == nil
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || id.Obj == nil {
+			return true
+		}
+		assign, ok := id.Obj.Decl.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 {
+			return true
+		}
+		lhs, ok := assign.Lhs[0].(*ast.Ident)
+		if !ok || lhs.Obj != id.Obj {
+			return true
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		open, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		pkg, ok := open.X.(*ast.Ident)
+		if !ok || pkg.Name != osName || pkg.Obj != nil {
+			return true
+		}
+		switch open.Sel.Name {
+		case "Open", "OpenFile", "NewFile", "Create", "CreateTemp":
+		default:
+			return true
+		}
+		err = fmt.Errorf("%s: os.File.Chdir is not allowed in build scripts; use ctx.RunIn or absolute paths", fset.Position(sel.Pos()))
+		return false
+	})
+	return err
+}
 
 type scriptDigestEntry struct {
 	pkgPath  string
@@ -89,6 +142,9 @@ func computeScriptDigest(src Source, allowedPkgs map[string]allowedScriptPkg) (s
 		parsed, err := parser.ParseFile(fset, e.relFile, srcBytes, 0)
 		if err != nil {
 			return "", fmt.Errorf("parse %s for script digest: %w", e.fullPath, err)
+		}
+		if err := checkDirectoryChanges(fset, parsed); err != nil {
+			return "", err
 		}
 		parsed.Comments = nil
 		buf.Reset()

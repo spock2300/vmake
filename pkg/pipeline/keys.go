@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -208,15 +210,73 @@ func packageFlagsHash(ctx *RuntimeContext, globalFlagsHash, pkgName string, node
 	return hex.EncodeToString(hash[:])[:16]
 }
 
+func packageKConfigHash(ctx *RuntimeContext, name string) (string, error) {
+	entries := ctx.facts().kconfigs
+	if len(entries) == 0 {
+		return "", nil
+	}
+	inputs := make(map[string]artifactConfig)
+	seen := make(map[string]bool)
+	pending := []string{name}
+	for len(pending) > 0 {
+		pkg := pending[0]
+		pending = pending[1:]
+		if seen[pkg] {
+			continue
+		}
+		seen[pkg] = true
+		pending = append(pending, ctx.packageDeps(pkg)...)
+		if list := entries[pkg]; len(list) > 0 && list[0].BuildConfigPath() != "" {
+			inputs[pkg] = artifactConfigFor(ctx, pkg, list[0])
+		}
+	}
+	if len(inputs) == 0 {
+		return "", nil
+	}
+	data, err := json.Marshal(inputs)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:]), nil
+}
+
+type artifactConfig struct {
+	Path, Prefix, Seed, Source string
+	Intent                     kconfig.Intent
+	Patches, Env, Forced       map[string]string
+}
+
+func artifactConfigFor(ctx *RuntimeContext, name string, e *api.KConfigEntry) artifactConfig {
+	var intent kconfig.Intent
+	if ctx.Config != nil {
+		intent = kconfig.RequestedIntent(ctx.Config.Entries[name])
+	}
+	var seed string
+	if intent.Text == "" {
+		intent.Preset = ctx.kconfigPresetFor(name)
+		seed = e.SeedText()
+	}
+	return artifactConfig{Path: e.BuildConfigPath(), Prefix: e.Prefix(), Seed: seed, Source: filepath.ToSlash(filepath.Clean(api.BindKConfigDeclaredSource(e))), Intent: intent, Patches: e.Patches(), Env: e.Env(), Forced: e.ForcedValues()}
+}
+
 // LayoutFacts is the key material for a package layout. The build stage derives
 // it from live source state and the inspection from the lock; for the same
 // package both adapters must produce this same value.
 type LayoutFacts struct {
-	Version    string
-	Commit     string
-	PatchHash  string
-	SourceLink string
-	FlagsHash  string
+	Version     string
+	Commit      string
+	PatchHash   string
+	SourceLink  string
+	FlagsHash   string
+	KConfigHash string
+}
+
+func (m LayoutFacts) withArtifactConfig(extra string) string {
+	if m.KConfigHash != "" {
+		extra += "kconfig=" + m.KConfigHash + "\x00"
+	}
+	return extra
 }
 
 func (m LayoutFacts) localExtra() string {
@@ -228,7 +288,7 @@ func (m LayoutFacts) localExtra() string {
 	if m.SourceLink != "" {
 		extra += m.SourceLink + "\x00"
 	}
-	return extra
+	return m.withArtifactConfig(extra)
 }
 
 func (m LayoutFacts) remoteExtra() string {
@@ -238,7 +298,7 @@ func (m LayoutFacts) remoteExtra() string {
 	if m.SourceLink != "" {
 		extra += m.SourceLink + "\x00"
 	}
-	return extra
+	return m.withArtifactConfig(extra)
 }
 
 type pkgKey struct {
@@ -338,7 +398,7 @@ func rebaseKConfigSourceDirs(ctx *RuntimeContext, name, oldRoot, newRoot string)
 			if err != nil {
 				return fmt.Errorf("rebase kconfig %s: %w", name, err)
 			}
-			k.SetSrcDir(rebased)
+			api.BindKConfigSource(k, rebased)
 		}
 	}
 	return nil

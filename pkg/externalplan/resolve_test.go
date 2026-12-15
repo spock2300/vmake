@@ -153,6 +153,26 @@ func TestResolveRejectsCircularActionTokens(t *testing.T) {
 	}
 }
 
+func TestResolveRejectsInvalidActionPaths(t *testing.T) {
+	for _, tc := range []struct{ name, arg, build, second, want string }{
+		{"negative input", "{input:-1}", "/build", "", "input:-1"},
+		{"negative output", "{output:-1}", "/build", "", "output:-1"},
+		{"relative output without build", "x", "", "", "build directory"},
+		{"overlap", "x", "/build", "{build}/a/../out", "duplicate action output"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actions := []Action{{Command: []string{"tool", tc.arg}, Outputs: []string{"out"}}}
+			if tc.second != "" {
+				actions = append(actions, Action{Command: []string{"other"}, Outputs: []string{tc.second}})
+			}
+			p := Plan{SchemaVersion: SchemaVersion, Producer: Producer{ID: "p"}, Targets: []Target{{Name: "t", Kind: "void", Actions: actions}}}
+			if _, err := p.Resolve(Paths{PlanDir: "/plan", BuildDir: tc.build}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestResolveActionWorkDir(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

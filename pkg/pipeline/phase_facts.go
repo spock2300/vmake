@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
@@ -86,6 +87,11 @@ func hostFactsFor(ctx *RuntimeContext, name string) api.BindHostFacts {
 		ActiveProfile: ctx.ProfileName,
 		ProjectRoot:   projectRootFor(ctx),
 		OptionSource: func(raw string) string {
+			if ref, opt, qualified := strings.Cut(strings.TrimSpace(raw), ":"); qualified {
+				if err := checkOptionAccess(ctx, name, canonical(ref), opt); err != nil {
+					return ""
+				}
+			}
 			return ec.OptionSource(name, raw, canonical)
 		},
 	}

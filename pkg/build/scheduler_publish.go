@@ -10,9 +10,6 @@ import (
 )
 
 func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, placement ArtifactPlacement, rebuilt bool) error {
-	lock := s.publishLock(resolved.Node.PkgName)
-	lock.Lock()
-	defer lock.Unlock()
 	t := resolved.Node.Target
 	kind := placement.Kind
 

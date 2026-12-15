@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -552,16 +553,10 @@ func (p *MultiUnitPlan) loadLiveUnitTargets(ensureDeclared func(string) error) f
 func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	if !p.MultiUnit {
 		u := p.Units[p.Active[0]]
-		graph, err := build.NewBuildGraph(u.Decl.allTargets, u.Decl.pkgMetaMap)
+		plan, err := planBuild(u.RC, u.Conf, u.Source, u.Decl)
 		if err != nil {
 			return nil, err
 		}
-		unitKey := p.Active[0]
-		closures, err := selectUnitClosures(p.Active[:1], map[string]*build.BuildGraph{unitKey: graph}, p.Opts.IncludeTests, p.targetFilter())
-		if err != nil {
-			return nil, err
-		}
-		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, graph, closures[unitKey])
 		u.Plan = plan
 		return executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 	}
@@ -587,15 +582,18 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		}
 		unitGraphs[uName] = g
 	}
-	selectedClosures, err := selectUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests, p.targetFilter())
+	filter := targetFilterForOptions(p.Opts)
+	selectedClosures, err := selectUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests, filter)
 	if err != nil {
 		return combined, err
 	}
 
+	var failures []error
+	unavailable := make(map[string]map[string]bool)
 	for _, uName := range p.Active {
 		u := p.Units[uName]
 		closures := selectedClosures[uName]
-		if !p.targetFilter().Empty() && len(closures.Build.Order) == 0 {
+		if !filter.Empty() && len(closures.Build.Order) == 0 {
 			continue
 		}
 		vlog.Info("")
@@ -605,10 +603,17 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		p.Session.ResetUnitOutcomes()
 		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, unitGraphs[uName], closures)
 		u.Plan = plan
+		if len(unavailable) != 0 {
+			plan.job.BlockedTargets = blockedConsumers(unitGraphs[uName], closures.Build, unavailable)
+		}
 		res, err := executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
+		if err != nil || len(plan.job.BlockedTargets) != 0 {
+			unavailable[uName] = maps.Clone(closures.Build.Active)
+		}
 		if res != nil {
 			unitTargets := make([]build.TargetResult, len(res.Targets))
 			for i, tr := range res.Targets {
+				delete(unavailable[uName], tr.Package+":"+tr.Target)
 				tr.Unit = u.Name
 				unitTargets[i] = tr
 				combined.Targets = append(combined.Targets, tr)
@@ -652,15 +657,27 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 			combined.Stats = p.Session.Stats().Snapshot()
 		}
 		if err != nil {
-			return combined, fmt.Errorf("unit %q: %w", u.Name, err)
+			failures = append(failures, p.unitError(uName, err))
+			if !p.Opts.KeepGoing || (u.Ctx.Context != nil && u.Ctx.Context.Err() != nil) {
+				break
+			}
 		}
 	}
 
-	return combined, nil
+	return combined, errors.Join(failures...)
 }
 
-func (p *MultiUnitPlan) targetFilter() build.TargetFilter {
-	return build.TargetFilter{Packages: p.Opts.Packages, Targets: p.Opts.Targets}
+func blockedConsumers(graph *build.BuildGraph, closure build.TargetClosure, unavailable map[string]map[string]bool) map[string]bool {
+	blocked := make(map[string]bool)
+	for _, name := range closure.Order {
+		for _, edge := range api.BindTargetUnitDeps(graph.Nodes[name].Target) {
+			if unavailable[edge.Unit][edge.Package+":"+edge.Target] {
+				blocked[name] = true
+				break
+			}
+		}
+	}
+	return blocked
 }
 
 func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph, includeTests bool) map[string]build.TargetClosure {

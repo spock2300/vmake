@@ -1,109 +1,14 @@
 package buildruntime
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 )
-
-type Gate struct {
-	capacity int
-	slots    chan struct{}
-	active   atomic.Int64
-}
-
-func NewGate(capacity int) *Gate {
-	if capacity < 1 {
-		capacity = 1
-	}
-	return &Gate{capacity: capacity, slots: make(chan struct{}, capacity)}
-}
-
-func (g *Gate) Capacity() int {
-	if g == nil {
-		return 0
-	}
-	return g.capacity
-}
-
-func (g *Gate) SetActive(n int) {
-	if g == nil {
-		return
-	}
-	if n < 0 {
-		n = 0
-	}
-	g.active.Store(int64(n))
-}
-
-func (g *Gate) AddActive(delta int) {
-	if g == nil {
-		return
-	}
-	value := g.active.Add(int64(delta))
-	if value < 0 {
-		g.active.Store(0)
-	}
-}
-
-func (g *Gate) Reserve(ctx context.Context, slots int) (func(), error) {
-	if g == nil || slots <= 0 {
-		return func() {}, nil
-	}
-	if slots > g.capacity {
-		slots = g.capacity
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	acquired := 0
-	for acquired < slots {
-		select {
-		case g.slots <- struct{}{}:
-			acquired++
-		case <-ctx.Done():
-			for i := 0; i < acquired; i++ {
-				<-g.slots
-			}
-			return nil, ctx.Err()
-		}
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			for i := 0; i < acquired; i++ {
-				<-g.slots
-			}
-		})
-	}, nil
-}
-
-func (g *Gate) ReserveHelper(ctx context.Context) (int, func(), error) {
-	if g == nil {
-		return 0, func() {}, nil
-	}
-	active := int(g.active.Load())
-	if active < 1 {
-		active = 1
-	}
-	jobs := g.capacity / active
-	if jobs < 1 {
-		jobs = 1
-	}
-	if jobs > g.capacity {
-		jobs = g.capacity
-	}
-	release, err := g.Reserve(ctx, jobs)
-	return jobs, release, err
-}
 
 type Budget struct {
 	Jobs int
-	Gate *Gate
 }
 
 func NewBudget(jobs int) *Budget {
@@ -113,7 +18,7 @@ func NewBudget(jobs int) *Budget {
 	if jobs < 1 {
 		jobs = 1
 	}
-	return &Budget{Jobs: jobs, Gate: NewGate(jobs)}
+	return &Budget{Jobs: jobs}
 }
 
 func (b Budget) jobs() int {
@@ -124,25 +29,6 @@ func (b Budget) jobs() int {
 		return 1
 	}
 	return b.Jobs
-}
-
-func (b Budget) Reserve(ctx context.Context, slots int) (func(), error) {
-	if b.Gate == nil {
-		return func() {}, nil
-	}
-	return b.Gate.Reserve(ctx, slots)
-}
-
-func (b Budget) ReserveHelper(ctx context.Context) (Budget, func(), error) {
-	if b.Gate == nil {
-		return b, func() {}, nil
-	}
-	jobs, release, err := b.Gate.ReserveHelper(ctx)
-	if err != nil {
-		return b, nil, err
-	}
-	b.Jobs = jobs
-	return b, release, nil
 }
 
 func (b Budget) MakeArgs(args []string, env map[string]string) ([]string, error) {

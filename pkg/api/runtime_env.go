@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
@@ -22,9 +20,7 @@ type runtimeEnv struct {
 	draftCheck     bool
 	declaringBuild bool
 	BindPhaseState
-	executedHelperStages *atomic.Int64
-	flagsMu              sync.RWMutex
-	cmakeMu              sync.Mutex
+	executedHelperStages int
 	cfgVals              map[string]any
 	cmakeBuildDir        string
 	cmakeInstallDir      string
@@ -33,9 +29,8 @@ type runtimeEnv struct {
 
 func newRuntimeEnv(pkgName string, cfgVals map[string]any) runtimeEnv {
 	return runtimeEnv{
-		BindPhaseState:       BindPhaseState{pkgName: pkgName},
-		executedHelperStages: new(atomic.Int64),
-		cfgVals:              cfgVals,
+		BindPhaseState: BindPhaseState{pkgName: pkgName},
+		cfgVals:        cfgVals,
 	}
 }
 
@@ -168,26 +163,20 @@ func (r *runtimeEnv) nm() string {
 
 func (r *runtimeEnv) mergedCFlags(hostOS string, extra ...string) string {
 	all, _ := r.visibilityFlags()
-	r.flagsMu.RLock()
 	all = append(all, r.globalCFlags...)
-	r.flagsMu.RUnlock()
 	all = append(all, extra...)
 	return cmake.JoinFlags(hostOS, all)
 }
 
 func (r *runtimeEnv) mergedCxxFlags(hostOS string, extra ...string) string {
 	_, all := r.visibilityFlags()
-	r.flagsMu.RLock()
 	all = append(all, r.globalCxxFlags...)
-	r.flagsMu.RUnlock()
 	all = append(all, extra...)
 	return cmake.JoinFlags(hostOS, all)
 }
 
 func (r *runtimeEnv) mergedLdFlags(hostOS string, extra ...string) string {
-	r.flagsMu.RLock()
 	all := append(append([]string{}, r.globalLdFlags...), extra...)
-	r.flagsMu.RUnlock()
 	return cmake.JoinFlags(hostOS, all)
 }
 
@@ -285,23 +274,17 @@ func (r *runtimeEnv) runMakeIn(dir string, args ...string) error {
 func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args ...string) error {
 	r.requireExecution("Make")
 	program := r.makeTool()
-	ctx := r.executionContext()
-	budget, release, err := r.executionBudget().ReserveHelper(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	args, err = budget.MakeArgs(args, parallelEnvironment())
+	args, err := r.executionBudget().MakeArgs(args, parallelEnvironment())
 	if err != nil {
 		return err
 	}
 	vlog.Info("  %s %s", program, strings.Join(args, " "))
-	r.recordHelperStage()
+	r.executedHelperStages++
 	env := r.shellEnv(true)
 	for key, value := range extraEnv {
 		env[key] = value
 	}
-	return exec.RunWithEnvContext(ctx, dir, env, program, args...)
+	return exec.RunWithEnvContext(r.executionContext(), dir, env, program, args...)
 }
 
 func (r *runtimeEnv) configure(pkg *Package, extraArgs ...string) error {
@@ -345,12 +328,6 @@ func (r *runtimeEnv) runEnv(env map[string]string, name string, args ...string) 
 }
 
 func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, args ...string) error {
-	ctx := r.executionContext()
-	release, err := r.executionBudget().Reserve(ctx, 1)
-	if err != nil {
-		return err
-	}
-	defer release()
 	env := make(map[string]string)
 	if !r.compilerIndependent {
 		env = r.tc.CommandEnv()
@@ -375,7 +352,7 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 			}
 		}
 	}
-	return exec.RunWithEnvContext(ctx, dir, env, name, args...)
+	return exec.RunWithEnvContext(r.executionContext(), dir, env, name, args...)
 }
 
 func (r *runtimeEnv) ensureConfig(srcDir string) bool {
@@ -401,21 +378,15 @@ func (r *runtimeEnv) cmakeDir(dir string) string {
 }
 
 func (r *runtimeEnv) cmakeBuildDirPath() string {
-	r.flagsMu.RLock()
-	dir := r.cmakeBuildDir
-	r.flagsMu.RUnlock()
-	if dir == "" {
+	if r.cmakeBuildDir == "" {
 		return r.buildPath("cmake")
 	}
-	return r.cmakeDir(dir)
+	return r.cmakeDir(r.cmakeBuildDir)
 }
 
 func (r *runtimeEnv) cmakeInstallDirPath() string {
-	r.flagsMu.RLock()
-	dir := r.cmakeInstallDir
-	r.flagsMu.RUnlock()
-	if dir != "" {
-		return r.cmakeDir(dir)
+	if r.cmakeInstallDir != "" {
+		return r.cmakeDir(r.cmakeInstallDir)
 	}
 	if r.dirs.InstallDir != "" {
 		return r.dirs.InstallDir
@@ -424,11 +395,8 @@ func (r *runtimeEnv) cmakeInstallDirPath() string {
 }
 
 func (r *runtimeEnv) cmakeBuildType() string {
-	r.flagsMu.RLock()
-	config := r.cmakeConfig
-	r.flagsMu.RUnlock()
-	if config != "" {
-		return config
+	if r.cmakeConfig != "" {
+		return r.cmakeConfig
 	}
 	return BuildAxesCMakeBuildType(ResolveBuildAxes(r.cfgVals))
 }
@@ -469,14 +437,6 @@ func (r *runtimeEnv) cmakeSettingsForHost(pkg *Package, hostOS string) cmake.Set
 func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
 	r.requireExecution("CMakeConfigure")
 	r.validateHostCToolchain("CMakeConfigure")
-	r.cmakeMu.Lock()
-	defer r.cmakeMu.Unlock()
-	ctx := r.executionContext()
-	release, err := r.executionBudget().Reserve(ctx, 1)
-	if err != nil {
-		fatalScript(r.pkgName, "CMakeConfigure", "%v", err)
-	}
-	defer release()
 	engine := cmake.NewEngine(r.cmakeSettingsForHost(pkg, runtime.GOOS))
 	plan, err := engine.PlanConfigure(extraArgs)
 	if err != nil {
@@ -498,15 +458,7 @@ func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
 func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
 	r.requireExecution("CMakeBuild")
 	r.toolchainFor("CMakeBuild")
-	r.cmakeMu.Lock()
-	defer r.cmakeMu.Unlock()
-	ctx := r.executionContext()
-	budget, release, err := r.executionBudget().ReserveHelper(ctx)
-	if err != nil {
-		fatalScript(r.pkgName, "CMakeBuild", "%v", err)
-	}
-	defer release()
-	extra, err := budget.CMakeBuildArgs(extraArgs, parallelEnvironment())
+	extra, err := r.executionBudget().CMakeBuildArgs(extraArgs, parallelEnvironment())
 	if err != nil {
 		fatalScript(r.pkgName, "CMakeBuild", "%v", err)
 	}
@@ -520,14 +472,6 @@ func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
 func (r *runtimeEnv) cmakeInstall(pkg *Package, extraArgs ...string) {
 	r.requireExecution("CMakeInstall")
 	r.toolchainFor("CMakeInstall")
-	r.cmakeMu.Lock()
-	defer r.cmakeMu.Unlock()
-	ctx := r.executionContext()
-	release, err := r.executionBudget().Reserve(ctx, 1)
-	if err != nil {
-		fatalScript(r.pkgName, "CMakeInstall", "%v", err)
-	}
-	defer release()
 	extra, err := r.executionBudget().CMakeInstallArgs(extraArgs, parallelEnvironment())
 	if err != nil {
 		fatalScript(r.pkgName, "CMakeInstall", "%v", err)
@@ -539,21 +483,8 @@ func (r *runtimeEnv) cmakeInstall(pkg *Package, extraArgs ...string) {
 	r.runCapturedCMake("CMakeInstall", "install", plan)
 }
 
-func (r *runtimeEnv) recordHelperStage() {
-	if r.executedHelperStages != nil {
-		r.executedHelperStages.Add(1)
-	}
-}
-
-func (r *runtimeEnv) executedHelperStagesCount() int {
-	if r.executedHelperStages == nil {
-		return 0
-	}
-	return int(r.executedHelperStages.Load())
-}
-
 func (r *runtimeEnv) runCapturedCMake(op, phase string, plan cmake.Plan) {
-	r.recordHelperStage()
+	r.executedHelperStages++
 	if err := os.MkdirAll(plan.Dir, 0755); err != nil {
 		fatalScript(r.pkgName, op, "create cmake %s directory %q: %v", phase, plan.Dir, err)
 	}

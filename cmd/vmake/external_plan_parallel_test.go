@@ -92,39 +92,54 @@ func containsLine(text, line string) bool {
 	return false
 }
 
-func TestIndependentTargetsBuildInParallel(t *testing.T) {
+func TestTargetsUsePackageWorkingDirectory(t *testing.T) {
 	root := canonicalTempDir(t)
 	state := canonicalTempDir(t)
 	writeCLIFiles(t, root, map[string]string{
-		"vmake.json":           `{"roots":["//"]}`,
-		"configs/default.json": `{"version":"1","entries":{}}`,
-		"build.go": fmt.Sprintf(`package main
+		"vmake.json":   `{"roots":["//lib"]}`,
+		"who":          "root",
+		"lib/who":      "lib",
+		"lib/logo.bin": "logo",
+		"lib/build.go": `package main
 import (
 	"fmt"
-	"os"
 	"path/filepath"
-	"time"
 	"github.com/spock2300/vmake/pkg/api"
 )
-func waitFor(ctx *api.BuildContext, mine, other string) error {
-	if err := os.WriteFile(filepath.Join(%q, mine), []byte("started"), 0644); err != nil { return err }
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(filepath.Join(%q, other)); err == nil { return nil }
-		time.Sleep(10 * time.Millisecond)
-	}
-	return fmt.Errorf("independent target %%s did not start in parallel", mine)
+func check(want string) {
+	actual, err := filepath.Abs(".")
+	if err != nil || actual != want { panic(fmt.Sprintf("cwd=%s, want %s: %v", actual, want, err)) }
 }
 func Main(p *api.Package) {
+	check(p.RecipeDir())
+	p.OnPackage(func(pkg *api.Package) { check(pkg.RecipeDir()) })
+	p.OnConfig(func(c *api.ConfigContext) { check(c.RecipeDir()) })
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("a").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return waitFor(ctx, "a.started", "b.started") })
-		ctx.Target("b").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return waitFor(ctx, "b.started", "a.started") })
+		check(ctx.SourceDir())
+		ctx.Generate(func() error { return api.CopyFile("who", ctx.BuildPath("generated.txt")) })
+		ctx.Target("shared").SetKind(api.TargetVoid).AddBinHeader("logo.bin")
+		ctx.Target("a").SetKind(api.TargetVoid).AddBinHeader("logo.bin").SetBuildFunc(func(pkg *api.Package) error {
+			return api.CopyFile("who",ctx.BuildPath("first"))
+		})
+		ctx.Target("b").SetKind(api.TargetVoid).AddDeps("a").SetBuildFunc(func(pkg *api.Package) error {
+			check(ctx.SourceDir())
+			return api.CopyFile(ctx.BuildPath("first"),ctx.BuildPath("second"))
+		})
 	})
 }
-`, state, state),
+`,
 	})
 	out, stderr, code := runCLI(t, root, state, nil, "build", "-j", "2")
 	if code != 0 {
-		t.Fatalf("parallel build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+		t.Fatalf("build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	for _, name := range []string{"generated.txt", "second"} {
+		paths, err := filepath.Glob(filepath.Join(root, "lib", "build", "*", name))
+		if err != nil || len(paths) != 1 {
+			t.Fatalf("%s: paths=%v err=%v", name, paths, err)
+		}
+		if data, err := os.ReadFile(paths[0]); err != nil || string(data) != "lib" {
+			t.Fatalf("%s = %q: %v", name, data, err)
+		}
 	}
 }

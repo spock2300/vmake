@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
-	"strings"
+	"sync"
 
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 )
@@ -30,22 +30,7 @@ func RequestedIntent(entry *config.EntryConfig) Intent {
 func (i Intent) Empty() bool { return i.Preset == "" && i.Text == "" }
 
 func ValidateBuildConfigPath(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	if filepath.IsAbs(trimmed) || filepath.VolumeName(trimmed) != "" || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") {
-		return "", fmt.Errorf("build config path %q must be relative to BuildDir()", raw)
-	}
-	slashed := strings.ReplaceAll(trimmed, "\\", "/")
-	cleaned := path.Clean(slashed)
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains("/"+cleaned+"/", "/../") {
-		return "", fmt.Errorf("build config path %q must stay inside BuildDir()", raw)
-	}
-	if !filepath.IsLocal(filepath.FromSlash(cleaned)) {
-		return "", fmt.Errorf("build config path %q must stay inside BuildDir()", raw)
-	}
-	return cleaned, nil
+	return api.BindBuildConfigPath(raw)
 }
 
 type ClaimOptions struct {
@@ -67,6 +52,7 @@ type Claim struct {
 	path      string
 	buildRel  string
 	sourceDir string
+	ensureMu  sync.Mutex
 	generated bool
 }
 
@@ -135,14 +121,6 @@ func (c *Claim) Conflicts(other *Claim) bool {
 	return !c.SameContent(other)
 }
 
-func (c *Claim) ReadText() (string, bool) {
-	if c == nil || c.path == "" {
-		return "", false
-	}
-	data, err := os.ReadFile(c.path)
-	return string(data), err == nil
-}
-
 type PresetRequest struct {
 	Entry          *api.KConfigEntry
 	SelectedPreset string
@@ -169,11 +147,6 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 			return false, nil
 		}
 		configPath = filepath.Join(srcDir, configName)
-	} else {
-		configName = filepath.Base(configPath)
-		if srcDir == "" && entry != nil {
-			srcDir = entry.SrcDir()
-		}
 	}
 	if req.SkipExisting {
 		if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
@@ -197,7 +170,10 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 		return false, nil
 	}
 	var extraEnv map[string]string
-	if configName != ".config" {
+	if req.ConfigPath != "" || configName != ".config" {
+		if err := fs.EnsureParentDir(configPath); err != nil {
+			return false, fmt.Errorf("create preset directory: %w", err)
+		}
 		extraEnv = map[string]string{"KCONFIG_CONFIG": filepath.ToSlash(configPath)}
 	}
 	if err := req.RunMake(srcDir, extraEnv, preset); err != nil {
@@ -219,14 +195,16 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 }
 
 func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-	if c == nil || c.intent.Text != "" || c.generated {
+	if c == nil || c.intent.Text != "" || c.path == "" {
 		return false, nil
 	}
-	if c.path == "" {
+	c.ensureMu.Lock()
+	defer c.ensureMu.Unlock()
+	if c.generated {
 		return false, nil
 	}
 	srcDir := fallbackSrcDir
-	if srcDir == "" && c.entry != nil {
+	if c.entry != nil && (api.BindKConfigDeclaredSource(c.entry) != "" || srcDir == "") {
 		srcDir = c.entry.SrcDir()
 	}
 	if srcDir == "" {

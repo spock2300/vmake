@@ -1,6 +1,7 @@
 package kconfig
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,10 +97,36 @@ func TestClaimConflictPredicate(t *testing.T) {
 	}
 }
 
-func TestClaimRejectsEscapingBuildConfigPath(t *testing.T) {
-	entry := (&api.KConfigEntry{}).SetSrcDir(t.TempDir()).SetBuildConfigPath("../outside.config")
-	_, err := NewClaim(ClaimOptions{Entry: entry, Unit: "a", Package: "//app", Intent: Intent{Text: "A=y\n"}})
-	if err == nil || !strings.Contains(err.Error(), "BuildDir") {
-		t.Fatalf("NewClaim error = %v, want BuildDir containment", err)
+func TestArtifactPresetOutput(t *testing.T) {
+	for _, rel := range []string{".config", "kconfig/.config", "kconfig/config.txt"} {
+		src, build := t.TempDir(), t.TempDir()
+		entry := (&api.KConfigEntry{}).SetSrcDir(src).SetBuildConfigPath(rel)
+		claim, err := NewClaim(ClaimOptions{Entry: entry, SourceDir: src, BuildDir: build, Intent: Intent{Preset: "defconfig"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		for i := 0; i < 2; i++ {
+			generated, err := claim.Ensure(filepath.Dir(src), "", true, func(dir string, env map[string]string, args ...string) error {
+				calls++
+				path := env["KCONFIG_CONFIG"]
+				if dir != src || path != filepath.ToSlash(filepath.Join(build, rel)) {
+					t.Fatalf("dir=%s KCONFIG_CONFIG=%q", dir, path)
+				}
+				return os.WriteFile(path, []byte("CONFIG_TEST=y\n"), 0644)
+			})
+			if err != nil || generated != (i == 0) || calls != 1 {
+				t.Fatalf("%s: generated=%t calls=%d err=%v", rel, generated, calls, err)
+			}
+		}
+	}
+}
+
+func TestScriptRejectsEscapingBuildConfigPath(t *testing.T) {
+	pkg := api.NewPackage().SetName("//app")
+	pkg.OnConfig(func(c *api.ConfigContext) { c.KConfig("cfg").SetBuildConfigPath("../outside.config") })
+	_, err := api.BindEvalConfig(pkg, "//app", t.TempDir())
+	if _, ok := err.(*api.BuildScriptError); !ok || !strings.Contains(err.Error(), "BuildDir") {
+		t.Fatalf("error = %T %v, want script error about BuildDir containment", err, err)
 	}
 }

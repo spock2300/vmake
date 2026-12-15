@@ -10,7 +10,6 @@ import (
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -161,6 +160,9 @@ func computeUnitKConfigPresets(ctx *RuntimeContext) {
 			preset = config.GetEntry(ctx.Config, name).SelectedPreset
 		}
 		if preset == "" {
+			preset = entries[0].SelectedPreset()
+		}
+		if preset == "" {
 			preset = entries[0].DefaultPreset()
 		}
 		if preset != "" {
@@ -244,17 +246,8 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 				if e.ConfigPath() == "" {
 					e.SetConfigPath(".config")
 				}
-				if e.SrcDir() == "" {
-					e.SetSrcDir(sourceDir)
-				} else if !filepath.IsAbs(e.SrcDir()) {
-					e.SetSrcDir(filepath.Join(sourceDir, e.SrcDir()))
-				}
-				if e.BuildConfigPath() != "" {
-					normalized, err := kconfig.ValidateBuildConfigPath(e.BuildConfigPath())
-					if err != nil {
-						return fmt.Errorf("package %s kconfig %s: %w", name, e.Name(), err)
-					}
-					e.SetBuildConfigPath(normalized)
+				if !filepath.IsAbs(e.SrcDir()) {
+					api.BindKConfigSource(e, filepath.Join(sourceDir, e.SrcDir()))
 				}
 				if needsSeed {
 					e.SeedText()

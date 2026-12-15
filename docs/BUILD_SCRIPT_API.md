@@ -139,7 +139,7 @@ func (ctx *BuildContext) OptionSource(name string) string
 
 
 `ActiveProfile()` 返回当前配置文件名派生的 profile 名；`ProjectRoot()` 返回工程根目录；`OptionSource(name)` 查询 `option` 或 `pkg:option` 的配置来源标签（如 `unit`、`shared`、`default:owner`），三者在声明期作为不可变主机事实快照传入，不再回读运行期配置求值。
-`ImportExternalBuildPlan(path)` 在 `OnBuild` 中读取一份外部构建计划 JSON（schemaVersion 1）并把其中的目标与主机侧动作声明到当前构建包。`pkg/externalplan` 负责字段级令牌语法：路径字段（`sources`、`includes`、`publicIncludes`、目标与动作的 `inputs`/`outputs`）支持 `{source}`、`{build}`、`{plan}`，动作的 `command`/`env` 与路径字段另支持 `{output}`、`{output:N}`、`{input:N}`；`defines`/flags/links 按字面量保留。未知令牌、放错字段的令牌与越界索引在导入时报错。相对输入以计划文件目录为基准，相对输出以 `ctx.BuildPath()` 为基准；动作声明保持只读，真实执行由调度器按每个动作独立的增量动作记录完成，命令、显式环境、工作目录、输入输出与 `ActionInputs` 都参与签名；`cacheable:false` 的动作每次构建都会执行，而 `producer.version`/`digest`、`provenance` 与 `metadata` 不改变签名。每个动作拥有自己的输出，目标输出取其并集用于放置、校验与安装；`ImportExternalBuildPlan` 不新增脚本动作 DSL。
+`ImportExternalBuildPlan(path)` 在 `OnBuild` 中读取一份外部构建计划 JSON（schemaVersion 1）并把其中的目标与主机侧动作声明到当前构建包。`pkg/externalplan` 负责字段级令牌语法：路径字段（`sources`、`includes`、`publicIncludes`、目标与动作的 `inputs`/`outputs`）支持 `{source}`、`{build}`、`{plan}`，动作的 `command`/`env` 与路径字段另支持 `{output}`、`{output:N}`、`{input:N}`；`defines`/flags/links 按字面量保留。未知令牌、放错字段的令牌与越界索引在导入时报错。相对输入以计划文件目录为基准，相对输出以 `ctx.BuildPath()` 为基准。缺少构建目录时不把相对输出写到计划目录；同一计划内不同动作不能声明相同的输出路径。动作声明保持只读，真实执行由调度器按每个动作独立的增量动作记录完成，实际解析的可执行文件路径、命令参数、显式环境、工作目录、输入输出与 `ActionInputs` 都参与签名；`cacheable:false` 的动作每次构建都会执行，而 `producer.version`/`digest`、`provenance` 与 `metadata` 不改变签名。每个动作拥有自己的输出，目标输出取其并集用于放置、校验与安装；`ImportExternalBuildPlan` 不新增脚本动作 DSL。
 
 ### 编译器信息（代理 Toolchain，`ctx *BuildContext`）
 
@@ -740,7 +740,13 @@ VMake 2.0 将**模块容器**（git 仓库/分发与版本单元，由 `vmake.js
 
 ## 文件 IO 与工作目录（ScriptFS）
 
-ScriptFS 包装的相对路径以当前包的活动脚本目录为基准：`OnBuild`/`OnInstall`/`OnClean` 及延迟生成器回调期间为绑定后的 `SourceDir()`（未绑定源码时回退到 **build.go 所在目录**）；`OnConfig` 期间为加载的 build.go 目录（registry 包为 wrapper checkout，native/local 通常与 `SourceDir()` 相同）；`OnPackage` 以及 `TargetVoid` 的 `SetBuildFunc` 回退到 build.go 所在目录。`os.Getwd()` 返回这个 ScriptFS 基准目录。为避免并行目标回调竞争，进程 cwd 在所有回调（包括 `OnBuild`/`OnInstall`/`OnClean` 和生成器回调）期间保持为 vmake 启动目录，不执行进程级 chdir。远程包绑定到项目内该包唯一的工作树（`.vmake_deps/`），所有配置共享；补丁与配置会就地修改这棵树，不会写回上游。
+目标按拓扑顺序串行执行。VMake 在以下回调期间切换进程工作目录，退出时恢复上一层目录；`os.Getwd()`、`filepath.Abs` 和 `api.CopyFile` 使用相同基准。
+
+- `Main`、`OnPackage`、`OnConfig`、`OnConfigureDeps`、选项的 `OnApply` 和 `ShowIf`：声明它们的配方目录 `RecipeDir()`。
+- `OnBuild`、`Generate`、`GenerateFile`、`SetBuildFunc`、`OnInstall`、`OnClean`：源码目录 `SourceDir()`。声明时源码尚未物化则回退到配方目录。
+- 迁移 `SetGit` 脚本时，访问 wrapper 中的文件请显式使用 `filepath.Join(ctx.RecipeDir(), ...)`。`AddFiles` 等声明式路径的解析规则不变。
+
+远程包绑定到项目内该包唯一的工作树（`.vmake_deps/`），所有配置共享；补丁与配置会就地修改这棵树，不会写回上游。
 
 `vmake pkg link <target> <path>` 是例外：目标成为 `InPlace` 来源，`ctx.SourceDir()` 指向本地 git 工作树，`BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/out/<canonical-key>/<keyDir>/`；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包仍物化到 `.vmake_deps/src/<canonical-key>/src`。link 会删除目标已有的物化工作树和 `state.json`，保留输出与同级其他源码树；`vmake pkg unlink` 后下一次构建重新物化。
 
@@ -757,7 +763,7 @@ cmd := exec.Command("git", "status")
 
 限制：
 - `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
-- 未包装的长尾 API 按进程 cwd 解析，而进程 cwd 在所有回调期间都是 vmake 启动目录，不随 ScriptFS 基准切换。例如 `exec.CommandContext`（仅 `exec.Command` 被包装）、`text/template.ParseFiles`、`io/ioutil`、`filepath.Abs`；请用绝对路径或 `filepath.Join(ctx.SourceDir(), ...)` 显式锚定。`ctx.Exec` 在 `ctx.SourceDir()` 中运行
+- 禁止自行切换进程目录（包括 `File.Chdir`）。回调返回前须等待依赖该目录的后台工作结束。`ctx.Exec` 在 `SourceDir()` 中运行；`ctx.RunIn` 的相对目录以回调目录为基准。`ctx.Run`、`ctx.RunEnv` 和 `ctx.Make` 默认在 `BuildDir()` 中运行。
 - 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）
 
 ## 条件依赖
@@ -965,8 +971,8 @@ func MatchVersion(available []string, constraint string) (string, bool)
 | `--tests` | | 包含测试目标 |
 | `--package` | | 仅构建/安装匹配包的活跃目标及其依赖；可重复，跨请求单元全局选择，每个条目必须至少匹配一个活跃目标，未匹配单元跳过但保留所需跨单元目标依赖 |
 | `--target` | | 仅构建/安装匹配 `<package>:<target>` 的活跃目标及其依赖；可重复，校验与跨单元语义同 `--package`；安装复用同一过滤后的闭包 |
-| `--jobs` | `-j` | 目标、target 内部编译及 Make/CMake helper 的共享并行上限（0 = CPU 数，1 = 串行）；独立 target 按依赖 DAG 并行 |
-| `--keep-going` | `-k` | 某目标失败后继续构建其他独立目标 |
+| `--jobs` | `-j` | 当前目标内部编译及 Make/CMake helper 的并行度（0 = CPU 数，1 = 串行）；目标按拓扑顺序串行执行 |
+| `--keep-going` | `-k` | 某目标失败后继续构建当前及后续构建单元的独立目标，跳过依赖失败产物的目标，最终返回失败 |
 | `--explain` | | 输出编译/链接目标重建原因 |
 
 ## 全局选项
@@ -1129,7 +1135,7 @@ type CopyFilter func(path string, isDir bool) bool
 
 `CopyDir` 自动跳过 `.git` 目录。`CopyDirWithFilter` 通过 filter 回调控制复制行为。
 
-`CopyFile` 拒绝把文件复制到自身，包括软链接和硬链接指向同一文件的情况；报错时保留原内容。`CopyDir` 拒绝源目录链接进入目标目录或其子目录。过滤器可以明确排除断链；未被排除的断链仍会报错。
+`CopyFile` 拒绝把文件复制到自身，包括软链接和硬链接指向同一文件的情况；此时保留原内容。复制到已有硬链接时原地写入，复制到软链接时写入链接指向的文件（不存在则创建）。`CopyDir` 拒绝源目录链接进入目标目录或其子目录。过滤器可以明确排除断链；未被排除的断链仍会报错。
 
 ### 包引用与宿主工具命名
 
@@ -1178,7 +1184,7 @@ KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目�
 
 ### KConfig 入口
 
-KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `OnBuild` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在配置收集时报错。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，而各单元的 `BuildConfigPath` 产物彼此独立。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
+KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `SetBuildFunc` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在调用 `SetBuildConfigPath` 时报告脚本错误。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，设置 `BuildConfigPath` 后，产物相对路径、配置文本或有效预设、补丁等输入参与 BuildKey，单元名和磁盘残留文件不参与。不同配置写入不同目录；有效依赖该包的消费者也会切换构建键，避免复用链接了另一配置的产物。相同 BuildKey 可跨单元复用。`SetSeed` 在配方目录求值。`SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。生成预设前会创建父目录并传入 `KCONFIG_CONFIG`，包括文件名为 `.config` 的情况。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
 
 ```go
 func (ctx *ConfigContext) KConfig(name string) *KConfigEntry

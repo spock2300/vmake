@@ -49,6 +49,45 @@ func TestSessionRecordsTargetOutcome(t *testing.T) {
 	}
 }
 
+func TestSessionReusesPlacementByBuildKey(t *testing.T) {
+	session := NewSession(nil)
+	root := t.TempDir()
+	calls := 0
+	for i, key := range []string{"a", "b", "a"} {
+		session.ResetUnitOutcomes()
+		dir := filepath.Join(root, key)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, "build", "report")
+		target := makeTargetWithDeps("gen").SetKind(api.TargetVoid).SetInstall(true).
+			AddInputs("input").AddOutputs(out).SetBuildFunc(func(*api.Package) error {
+			calls++
+			return os.WriteFile(out, []byte(key), 0644)
+		})
+		writeAssemblyFixture(t, dir, "input", key)
+		scheduler := nativeTestSchedulerWithSession(t, dir, session, target)
+		info, ok := scheduler.GetPkgInfo("p")
+		if !ok {
+			t.Fatal("missing package")
+		}
+		info.BuildKey = key
+		if err := scheduler.BuildAll(); err != nil {
+			t.Fatal(err)
+		}
+		results := session.TargetResults()
+		if len(results) != 1 || results[0].Reused != (i == 2) || len(results[0].Outputs) != 1 || results[0].Outputs[0] != out {
+			t.Fatalf("unit %d: %+v", i, results)
+		}
+		if paths := session.TargetPlacements()["p:gen"].VoidOutputs; len(paths) != 1 || paths[0] != out {
+			t.Fatalf("unit %d: placement %v", i, paths)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("callbacks = %d, want 2", calls)
+	}
+}
+
 func TestFailedTargetDoesNotRecordOutcome(t *testing.T) {
 	dir := t.TempDir()
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("missing.c")

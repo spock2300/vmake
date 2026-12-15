@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -69,9 +70,13 @@ func NewApp(stdout, stderr io.Writer, env runEnv) *cliApp {
 	return app
 }
 
+var invocationMu sync.Mutex
+
 // run is the command seam: it builds an app for the invocation, executes argv
 // and maps the result onto a process exit code.
 func run(argv []string, stdout, stderr io.Writer, env runEnv) int {
+	invocationMu.Lock()
+	defer invocationMu.Unlock()
 	app := NewApp(stdout, stderr, env)
 	err := app.execute(argv)
 	if closeErr := app.close(); err == nil {

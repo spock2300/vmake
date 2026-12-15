@@ -30,7 +30,7 @@ Phase 3: OnBuild (pipeline.RunBuild)
     ├── NewBuildGraph — 构建依赖图 → 拓扑排序
     ├── BuildJob.Run — 单 Scheduler 按 (toolchain, platform, host, tool demand) 缓存 toolProfile
     │   └── newScheduler → scheduler.BuildAll()
-    │       └── runClosure（BuildGraph.ActiveClosure DAG，workers = -j；独立目标并行）:
+    │       └── BuildAll（按所选 TargetClosure 拓扑顺序串行执行）:
     │           ├── resolveTarget（解析 include/define/flag/dep/genrule）
     │           ├── runGenRules（二进制头文件生成等）
     │           ├── generateConfigHeader（可选配置头文件）
@@ -100,7 +100,7 @@ vmake clean
 | `--install-type` | | 安装类型: `runtime`（默认）或 `sdk` |
 | `--manifest` | | 从 manifest 文件锁定版本 |
 | `--tests` | | 包含测试目标 |
-| `--jobs` | `-j` | target、target 内部编译及 Make/CMake helper 的共享并行上限；独立 target 按依赖 DAG 并行（0 = NumCPU，1 = 串行，负数报错，ADR-0013） |
+| `--jobs` | `-j` | 当前 target 内编译与 Make/CMake helper 的并行上限；target 之间串行（0 = NumCPU，1 = 串行，负数报错，ADR-0015） |
 | `--keep-going` | `-k` | 某个 target 失败后继续构建其余独立 target |
 | `--explain` | | 输出每个编译/链接动作被重建的原因 |
 | `--locked` | | 强制所有版本化或 SetGit 包命中 `vmake.lock` 且满足约束/pin，且禁止改写 `vmake.lock` |
@@ -219,7 +219,7 @@ OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 9. **build.BuildTargetGraph** — 统一 `graphBuilder` 构建依赖图，将包级通配（`pkg:*` / `UseRequires()`）展开为默认非测试目标闭包，并强校验双层 DAG（target 级无环 + 合并 `AddRequires`/`AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` 的包级无环，拦截跨包反向 target 环）、Go 风格 `internal/` 可见性、非测试→测试显式依赖及 `AddObjectInputs` 约束
 10. **计划内目标选择 / build.BuildEnv / BuildJob** — `pipeline.selectUnitClosures` 一次计算 1..N 单元的 build+install 闭包对并携带到结果；`--package`/`--target` 跨单元全局校验每个条目、跳过无匹配单元并保留所需跨单元依赖，安装器消费同一 install 闭包。`BuildEnv` 持有共享的包布局、包对象、toolchain、选项、flags 与 session；`BuildJob` 是某个 graph 与活动闭包（`TargetClosure`）的瞬时快照
 11. **BuildJob.Run()** → 按 toolchain + platform 分组 → `newScheduler(...)` → `BuildAll()`:
-    - `runClosure`（由 `BuildGraph.ActiveClosure` 计算，多单元经 `resolveUnitClosures` 反向传播跨单元根）按依赖 DAG 执行活动目标：依赖成功后才就绪，独立目标最多并行 `-j` 个；默认首次失败停止派发、等待在途完成，`-k` 继续独立目标，错误按闭包顺序聚合（ADR-0013）
+    - `BuildAll` 通过 `TargetClosure.ForEach` 按拓扑顺序串行执行活动目标；默认首次失败停止，`-k` 继续独立目标并跳过失败目标的下游，错误按闭包顺序聚合（ADR-0015）
     - 每个原生 Target: resolveTarget → prepareTarget → compileAll（含基于 `.d` 依赖文件的跨包头文件边界校验：拦截未声明依赖头文件、传递包含与非 `PublicIncludes` 私有头文件，命中增量缓存时同样校验）→ finalizeTarget（执行链接/prebuilt、postLink、提交成功记录）→ publishTarget；TargetVoid 在 finalizeTarget 调用 BuildFunc
     - 并行编译源文件（`compileAll` 工作池，`--jobs` 控制编译作业数）
 12. **生成 compile_commands.json**（通过 `CompileCommandsWriter`）
@@ -291,7 +291,7 @@ AddRequires      Graph                git ls-remote        TargetVoid.BuildFunc(
 2. `Resolver` 通过容器适配器（`registryContainerAdapter` / `nativeContainerAdapter`）解析依赖容器与构建包；未复用已锁定工作树时，原生模块容器的 tag 列表来自一次 `git ls-remote`（不下载对象）
 3. `SourceManager.EnsureSource` 优先从共享内容寻址缓存 `<cacheDir>/git/<urlhash>.git` 取出所选 commit 的对象（锚定 `refs/vmake/<commit>`）；已锁定 commit 命中缓存且 checkout 成功时不访问上游。ref 解析（`ls-remote`）、HEAD 物化、缓存未命中，以及服务端拒绝按 SHA 抓取时的回退仍会访问上游。对象就绪后从缓存 `git fetch --depth 1 file://...` 物化出工作树（统一位于 `.vmake_deps/src/<canonical-key>/src`，同级 `state.json` 记录身份）；commit 变化时整树重建，同一 commit 的补丁变化就地恢复，产物写在该容器的 `out/<memberDir>/<keyDir>/{build,install}`
 4. 构建、测试、查询、清理、更新等解析工程的命令持有独占工程锁（`.vmake/_locks/project.lock`），同工程构建串行；每棵树用独立的 `tree_<hash>.lock` 串行物化，每个缓存 bare 仓库用 `cache_<urlhash 前16位>.lock` 串行写入与 checkout
-5. `Scheduler` 按依赖 DAG 执行所有目标，包括 `TargetVoid` 目标；依赖成功后才就绪，独立目标共享 `-j` 并行上限（ADR-0013）
+5. `Scheduler` 按依赖 DAG 拓扑顺序串行执行所选目标，包括 `TargetVoid`；目标内部并行编译（ADR-0015）
 
 对于 `TargetVoid` 类型的目标（第三方包），Scheduler 调用 `Target.BuildFunc()` 并传入 `*api.Package`，执行 CMake/Autotools 等构建命令。
 
@@ -757,7 +757,7 @@ type KConfigEntry struct {
 
 对象路径包含 target 名称和源路径各自的完整哈希，避免多个 target 编译同一源文件或不同源路径被压平后互相覆盖。编译失败会取消并回收同 target 的其他编译进程，之后才允许继续执行无关 target。
 
-所有 target 按依赖图执行，独立目标可并行（ADR-0013）。多 unit 构建共享一个 `Session`，同一 target 本会话只执行一次；配置、工具链和已发布路径不能在之后的声明中发生冲突。安装复用本会话声明的目标。
+所有 target 按依赖图串行执行（ADR-0015）。多 unit 构建共享一个 `Session`，同一 target 在相同 BuildKey 下本会话只执行一次；配置、工具链和已发布路径不能在之后的声明中发生冲突。安装复用本会话声明的目标。
 
 默认情况下，`TargetVoid` 的 `BuildFunc` 每个构建会话执行一次，由 Make/CMake 自己决定增量工作（`CMakeConfigure` 通过 `<CMakeBuildDir>/.vmake_configure.json` 指纹跳过无变更配置）；若同时显式声明了 `AddInputs` 与 `AddOutputs`，VMake 会在全部输出存在且输入与动作签名均未变化时跳过 `BuildFunc`。
 

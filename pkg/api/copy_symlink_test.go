@@ -228,6 +228,36 @@ func TestCopyFileRejectsSameFile(t *testing.T) {
 	}
 }
 
+func TestCopyFilePreservesDestinationLinks(t *testing.T) {
+	for _, kind := range []string{"dangling symlink", "hard link"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, "src")
+			dest := filepath.Join(dir, "dest")
+			other := filepath.Join(dir, "other")
+			if err := os.WriteFile(src, []byte("new"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "hard link" {
+				if err := os.WriteFile(other, []byte("old longer"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Link(other, dest); err != nil {
+					t.Skip(err)
+				}
+			} else if err := os.Symlink("other", dest); err != nil {
+				t.Skip(err)
+			}
+			if err := CopyFile(src, dest); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(other); err != nil || string(data) != "new" {
+				t.Fatalf("linked data = %q, %v", data, err)
+			}
+		})
+	}
+}
+
 func TestCopyFileTruncatesExistingDestination(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "source")

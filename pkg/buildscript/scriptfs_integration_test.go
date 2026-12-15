@@ -43,11 +43,6 @@ func Main(p *api.Package) {
 	return dir
 }
 
-// runBuildCallbackFromForeignCwd executes the package's build callback
-// without any process chdir: the test binary's cwd (the package source dir)
-// is foreign to the script dir, so relative IO only succeeds if the ScriptFS
-// resolution is in effect. Safe to call from non-test goroutines: failures
-// are reported via t.Errorf and the bool sentinel stops further work.
 func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
 	// BindEvalBuild runs the callbacks in the package directory, which is a
 	// process-wide chdir; two concurrent packages would race it and leave the
@@ -143,6 +138,23 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestChdirFieldAndCustomMethodAllowed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "build.go")
+	script := `package main
+import "github.com/spock2300/vmake/pkg/api"
+type Options struct{ Chdir string }
+type Custom struct{}
+func (c Custom) Chdir() string { return "sub" }
+func Main(p *api.Package){ opts:=Options{Chdir:"sub"}; c:=Custom{}; if opts.Chdir!=c.Chdir(){panic("unexpected value")} }`
+	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBuildScript(Source{Name: "p", Path: path, Dir: dir, Origin: api.SourceLocal}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestChdirRejectedInScript(t *testing.T) {
 	dir := t.TempDir()
 	script := `package main
@@ -177,7 +189,7 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestScriptRelativeFileIOParallelDistinctPackages(t *testing.T) {
+func TestScriptRelativeFileIONestedPackages(t *testing.T) {
 	dirA := writeScriptPackage(t, "pkgA")
 	dirB := writeScriptPackage(t, "pkgB")
 	load := func(name, dir string) *api.Package {
@@ -190,24 +202,24 @@ func TestScriptRelativeFileIOParallelDistinctPackages(t *testing.T) {
 	pkgA, pkgB := load("pA", dirA), load("pB", dirB)
 	factsA := testBuildFacts(t, pkgA, "pA", "")
 	factsB := testBuildFacts(t, pkgB, "pB", "")
-	start := make(chan struct{})
-	errs := make(chan error, 2)
-	var wg sync.WaitGroup
-	for _, facts := range []*api.BindPhaseFacts{&factsA, &factsB} {
-		wg.Add(1)
-		go func(facts *api.BindPhaseFacts) {
-			defer wg.Done()
-			<-start
-			if _, err := api.BindEvalBuild(api.BindBuildInput{Facts: *facts}); err != nil {
-				errs <- err
-			}
-		}(facts)
+	before, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
 	}
-	close(start)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Errorf("BindEvalBuild: %v", err)
+	pkgA.OnBuild(func(*api.BuildContext) {
+		if _, err := api.BindEvalBuild(api.BindBuildInput{Facts: factsB}); err != nil {
+			panic(err)
+		}
+		if wd, err := os.Getwd(); err != nil || wd != dirA {
+			t.Errorf("outer callback cwd=%q: %v", wd, err)
+		}
+		panic("stop")
+	})
+	if _, err := api.BindEvalBuild(api.BindBuildInput{Facts: factsA}); err == nil {
+		t.Fatal("missing callback error")
+	}
+	if wd, err := os.Getwd(); err != nil || wd != before {
+		t.Fatalf("after panic cwd=%q: %v", wd, err)
 	}
 	for dir, want := range map[string]string{dirA: "pkgA", dirB: "pkgB"} {
 		got, err := os.ReadFile(filepath.Join(dir, "seen.txt"))

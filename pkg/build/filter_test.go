@@ -22,8 +22,12 @@ func TestFilterClosureSelectsPackageAndTargetDeps(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := graph.ActiveClosure(ClosureOptions{})
-	filtered, err := FilterClosure(graph, base, TargetFilter{Targets: []string{"//app:app"}})
+	selection, err := (TargetFilter{Targets: []string{"//app:app"}}).Selection()
 	if err != nil {
+		t.Fatal(err)
+	}
+	filtered := SelectClosure(graph, base, selection.Match(graph, base))
+	if err := selection.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if len(filtered.Order) != 2 || filtered.Order[0] != "//lib:lib" || filtered.Order[1] != "//app:app" {
@@ -32,8 +36,12 @@ func TestFilterClosureSelectsPackageAndTargetDeps(t *testing.T) {
 	if filtered.Has("//app:other") {
 		t.Fatal("filtered closure retained unselected target")
 	}
-	byPkg, err := FilterClosure(graph, base, TargetFilter{Packages: []string{"//app"}})
+	selection, err = (TargetFilter{Packages: []string{"//app"}}).Selection()
 	if err != nil {
+		t.Fatal(err)
+	}
+	byPkg := SelectClosure(graph, base, selection.Match(graph, base))
+	if err := selection.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if !byPkg.Has("//app:app") || !byPkg.Has("//lib:lib") {
@@ -50,10 +58,15 @@ func TestFilterClosureRejectsUnknownTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := graph.ActiveClosure(ClosureOptions{})
-	if _, err := FilterClosure(graph, base, TargetFilter{Targets: []string{"//app:missing"}}); err == nil || !strings.Contains(err.Error(), "matched no active targets") {
+	selection, err := (TargetFilter{Targets: []string{"//app:missing"}}).Selection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection.Match(graph, base)
+	if err := selection.Validate(); err == nil || !strings.Contains(err.Error(), "matched no active targets") {
 		t.Fatalf("FilterClosure error = %v", err)
 	}
-	if _, err := FilterClosure(graph, base, TargetFilter{Targets: []string{"app"}}); err == nil || !strings.Contains(err.Error(), "package>:<target") {
+	if _, err := (TargetFilter{Targets: []string{"app"}}).Selection(); err == nil || !strings.Contains(err.Error(), "package>:<target") {
 		t.Fatalf("FilterClosure error = %v", err)
 	}
 }

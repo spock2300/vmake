@@ -195,6 +195,10 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 		if err != nil {
 			return build.PackageLayout{}, err
 		}
+		material.KConfigHash, err = packageKConfigHash(s.rc.ctx, name)
+		if err != nil {
+			return build.PackageLayout{}, err
+		}
 		ccKey = tools.CCKey()
 		if isHostPackage(s.rc.ctx, name) {
 			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())

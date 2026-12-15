@@ -67,6 +67,44 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestKeepGoingAcrossUnits(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{
+		"vmake.json":           `{"roots":["//a","//b","//c"]}`,
+		"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"},"c":{"root":"//c"}}}`,
+		"a/build.go": `package main
+import ("errors"; "github.com/spock2300/vmake/pkg/api")
+func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
+ c.Target("fail").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(c.BuildPath("out")).SetBuildFunc(func(pkg *api.Package) error {return errors.New("failed upstream")})
+}) }`,
+		"b/build.go": `package main
+import ("os"; "github.com/spock2300/vmake/pkg/api")
+func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
+ t:=c.Target("consumer").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {return os.WriteFile("bad",[]byte("ran"),0644)})
+ t.UseTargetOutput("@a://a:fail")
+ c.Target("independent").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {return os.WriteFile("ok",[]byte("ran"),0644)})
+}) }`,
+		"c/build.go": `package main
+import ("os"; "github.com/spock2300/vmake/pkg/api")
+func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
+ c.Target("independent").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {return os.WriteFile("ok",[]byte("ran"),0644)})
+}) }`,
+	})
+	for _, args := range [][]string{{"build"}, {"build", "-k"}} {
+		out, stderr, code := runCLI(t, root, state, nil, args...)
+		if code == 0 || !strings.Contains(out+stderr, "failed upstream") {
+			t.Fatalf("%v: %s %s", args, out, stderr)
+		}
+		for _, name := range []string{"b/bad", "b/ok", "c/ok"} {
+			_, err := os.Stat(filepath.Join(root, name))
+			want := len(args) > 1 && name != "b/bad"
+			if (err == nil) != want {
+				t.Errorf("%v: %s exists=%t, want %t", args, name, err == nil, want)
+			}
+		}
+	}
+}
+
 func TestFilteredMultiUnitBuildRetainsCrossUnitDependencyAndSkipsUnmatchedUnit(t *testing.T) {
 	root := canonicalTempDir(t)
 	state := canonicalTempDir(t)

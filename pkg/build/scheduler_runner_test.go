@@ -2,83 +2,33 @@ package build
 
 import (
 	"errors"
-	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-func TestRunnerAggregatesErrorsInClosureOrder(t *testing.T) {
-	errA := errors.New("err-a")
-	errB := errors.New("err-b")
-	bDone := make(chan struct{})
-	targets := makeTargets("p",
-		makeTargetWithDeps("a").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
-			<-bDone
-			time.Sleep(30 * time.Millisecond)
-			return errA
-		}),
-		makeTargetWithDeps("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
-			close(bDone)
-			return errB
-		}),
-	)
-	s, _ := newTestScheduler(t, targets)
-	s.numWorkers = 2
-	err := s.BuildAll()
-	if err == nil || !errors.Is(err, errA) || !errors.Is(err, errB) {
-		t.Fatalf("BuildAll error = %v", err)
-	}
-	text := err.Error()
-	if strings.Index(text, "err-a") > strings.Index(text, "err-b") {
-		t.Fatalf("errors are not in closure order: %q", text)
-	}
-}
-
-func TestRunnerStopsLaunchingButLetsInflightFinish(t *testing.T) {
-	bStarted := make(chan struct{})
-	releaseB := make(chan struct{})
-	var mu sync.Mutex
-	var ran []string
-	rec := func(name string, fn func()) func(*api.Package) error {
-		return func(*api.Package) error {
-			mu.Lock()
-			ran = append(ran, name)
-			mu.Unlock()
-			fn()
-			return nil
+func TestRunnerFailureWithMultipleCompileWorkers(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		errA := errors.New("err-a")
+		errB := errors.New("err-b")
+		var startedB atomic.Bool
+		s, _ := newTestScheduler(t, makeTargets("p",
+			makeTargetWithDeps("a").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return errA }),
+			makeTargetWithDeps("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
+				startedB.Store(true)
+				return errB
+			}),
+		))
+		s.numWorkers = 2
+		s.keepGoing = keep
+		err := s.BuildAll()
+		if !errors.Is(err, errA) || errors.Is(err, errB) != keep || startedB.Load() != keep {
+			t.Fatalf("keepGoing=%v, b started=%v, error=%v", keep, startedB.Load(), err)
 		}
-	}
-	targets := makeTargets("p",
-		makeTargetWithDeps("a").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
-			<-bStarted
-			time.Sleep(20 * time.Millisecond)
-			return errors.New("fail a")
-		}),
-		makeTargetWithDeps("b").SetKind(api.TargetVoid).SetBuildFunc(rec("b", func() {
-			close(bStarted)
-			<-releaseB
-		})),
-		makeTargetWithDeps("c").SetKind(api.TargetVoid).SetBuildFunc(rec("c", func() {})),
-	)
-	s, _ := newTestScheduler(t, targets)
-	s.numWorkers = 2
-	done := make(chan error, 1)
-	go func() { done <- s.BuildAll() }()
-	<-bStarted
-	time.Sleep(60 * time.Millisecond)
-	close(releaseB)
-	err := <-done
-	if err == nil || !strings.Contains(err.Error(), "fail a") {
-		t.Fatalf("BuildAll error = %v", err)
-	}
-	mu.Lock()
-	got := append([]string(nil), ran...)
-	mu.Unlock()
-	if !slices.Contains(got, "b") || slices.Contains(got, "c") {
-		t.Fatalf("ran %v, want b finished and c not launched", got)
+		if keep && strings.Index(err.Error(), "err-a") > strings.Index(err.Error(), "err-b") {
+			t.Fatalf("errors are not in closure order: %v", err)
+		}
 	}
 }

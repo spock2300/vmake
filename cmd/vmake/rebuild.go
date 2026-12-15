@@ -34,16 +34,7 @@ func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				return err
 			}
-			_, err = runReportedBuild(ctx, report, BuildOptions{
-				IncludeTests: testsFlag,
-				Jobs:         jobsFlag,
-				KeepGoing:    keepGoingFlag,
-				Explain:      explainFlag,
-				Units:        append([]string(nil), app.currentCommandSession().units...),
-				Overrides:    overrides,
-				Packages:     append([]string(nil), packageFilter...),
-				Targets:      append([]string(nil), targetFilter...),
-			})
+			_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
 			return err
 		})
 	})

@@ -18,7 +18,7 @@ func (s *sourceStage) restoreKConfigs() error {
 
 func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, needed NeededSet) error {
 	plan := make(kconfigPlan)
-	if err := plan.addUnit(ctx.kconfigUnit(), ctx, pkgDirs, needed); err != nil {
+	if err := plan.addUnit(ctx.effectiveUnitName(), ctx, pkgDirs, needed); err != nil {
 		return err
 	}
 	if ctx.kconfigPlan != nil {

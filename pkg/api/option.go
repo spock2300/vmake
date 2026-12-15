@@ -3,6 +3,7 @@ package api
 const GroupGlobal = "Global"
 
 type Option struct {
+	recipeDir       string
 	name            string
 	optType         OptionType
 	typeSet         bool

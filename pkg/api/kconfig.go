@@ -1,11 +1,20 @@
 package api
 
+import (
+	"fmt"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
 type KConfigEntry struct {
 	name            string
 	description     string
 	configPath      string
 	buildConfigPath string
 	srcDir          string
+	declaredSrcDir  string
+	owner           string
 	menuconfigCmd   string
 	menuconfigArgs  []string
 	presets         []string
@@ -18,6 +27,7 @@ type KConfigEntry struct {
 	loadFn          func(string) LoadResult
 	rootDir         string
 	prefix          string
+	recipeDir       string
 	seedFn          func() string
 	seedText        string
 	seedResolved    bool
@@ -47,14 +57,39 @@ func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry {
 	return k
 }
 
+func BindBuildConfigPath(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	slashed := strings.ReplaceAll(trimmed, "\\", "/")
+	if filepath.IsAbs(trimmed) || filepath.VolumeName(trimmed) != "" || strings.HasPrefix(slashed, "/") || (len(slashed) >= 2 && slashed[1] == ':') {
+		return "", fmt.Errorf("build config path %q must be relative to BuildDir()", raw)
+	}
+	cleaned := path.Clean(slashed)
+	if cleaned == "." || !filepath.IsLocal(filepath.FromSlash(cleaned)) {
+		return "", fmt.Errorf("build config path %q must stay inside BuildDir()", raw)
+	}
+	return cleaned, nil
+}
+
 func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry {
-	k.buildConfigPath = path
+	normalized, err := BindBuildConfigPath(path)
+	if err != nil {
+		fatalScript(k.owner, "SetBuildConfigPath", "%v", err)
+	}
+	k.buildConfigPath = normalized
 	return k
 }
 
 func (k *KConfigEntry) BuildConfigPath() string { return k.buildConfigPath }
 
+func BindKConfigSource(k *KConfigEntry, dir string) { k.srcDir = dir }
+
+func BindKConfigDeclaredSource(k *KConfigEntry) string { return k.declaredSrcDir }
+
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry {
+	k.declaredSrcDir = dir
 	k.srcDir = dir
 	return k
 }
@@ -112,7 +147,7 @@ func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry {
 
 func (k *KConfigEntry) SeedText() string {
 	if !k.seedResolved && k.seedFn != nil {
-		k.seedText = k.seedFn()
+		execInDir(k.name, k.recipeDir, func() { k.seedText = k.seedFn() })
 		k.seedResolved = true
 	}
 	return k.seedText

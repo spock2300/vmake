@@ -36,8 +36,9 @@ func (f TargetFilter) Parse() ([]TargetFilterEntry, error) {
 		if ref == "" {
 			return nil, fmt.Errorf("target filter must not be empty")
 		}
-		pkg, target, ok := strings.Cut(ref, ":")
-		if !ok || strings.TrimSpace(pkg) == "" || strings.TrimSpace(target) == "" || strings.Contains(target, ":") {
+		parsed := ParseDependencyRef(ref)
+		pkg, target := parsed.Package, parsed.Target
+		if !parsed.HasTarget || strings.TrimSpace(pkg) == "" || strings.TrimSpace(target) == "" || strings.Contains(target, ":") {
 			return nil, fmt.Errorf("target filter %q must use <package>:<target>", ref)
 		}
 		entries = append(entries, TargetFilterEntry{Package: pkg, Target: target, Raw: ref, IsTarget: true})
@@ -127,18 +128,23 @@ func graphOrderIndex(g *BuildGraph, name string) int {
 	return len(g.Order)
 }
 
-func FilterClosure(g *BuildGraph, base TargetClosure, filter TargetFilter) (TargetClosure, error) {
-	if filter.Empty() {
-		return base, nil
-	}
-	if g == nil {
-		return TargetClosure{}, fmt.Errorf("cannot filter targets without a build graph")
-	}
-	entries, err := filter.Parse()
+type TargetSelection struct {
+	entries []TargetFilterEntry
+	matched []bool
+}
+
+func (f TargetFilter) Selection() (*TargetSelection, error) {
+	entries, err := f.Parse()
 	if err != nil {
-		return TargetClosure{}, err
+		return nil, err
 	}
-	matched := make([]bool, len(entries))
+	return &TargetSelection{entries: entries}, nil
+}
+
+func (s *TargetSelection) Match(g *BuildGraph, base TargetClosure) []string {
+	if s.matched == nil {
+		s.matched = make([]bool, len(s.entries))
+	}
 	var roots []string
 	for _, fullName := range base.Order {
 		if !base.Active[fullName] {
@@ -148,24 +154,29 @@ func FilterClosure(g *BuildGraph, base TargetClosure, filter TargetFilter) (Targ
 		if node == nil {
 			continue
 		}
-		for idx, entry := range entries {
+		match := false
+		for idx, entry := range s.entries {
 			if entry.Matches(fullName, node.PkgName) {
-				matched[idx] = true
-				roots = append(roots, fullName)
+				s.matched[idx] = true
+				match = true
 			}
 		}
+		if match {
+			roots = append(roots, fullName)
+		}
 	}
-	for idx, entry := range entries {
-		if matched[idx] {
+	return roots
+}
+
+func (s *TargetSelection) Validate() error {
+	for idx, entry := range s.entries {
+		if s.matched != nil && s.matched[idx] {
 			continue
 		}
 		if entry.IsTarget {
-			return TargetClosure{}, fmt.Errorf("target filter %q matched no active targets", entry.Raw)
+			return fmt.Errorf("target filter %q matched no active targets", entry.Raw)
 		}
-		return TargetClosure{}, fmt.Errorf("package filter %q matched no active targets", entry.Raw)
+		return fmt.Errorf("package filter %q matched no active targets", entry.Raw)
 	}
-	if len(roots) == 0 {
-		return TargetClosure{}, fmt.Errorf("target filter matched no active targets (packages: %s; targets: %s)", strings.Join(filter.Packages, ", "), strings.Join(filter.Targets, ", "))
-	}
-	return SelectClosure(g, base, roots), nil
+	return nil
 }

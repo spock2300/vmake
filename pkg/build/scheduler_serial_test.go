@@ -43,10 +43,9 @@ func newTestScheduler(t *testing.T, targets map[string]map[string]*api.Target) (
 			compiler: NewCompiler(tools),
 			linker:   NewLinker(tools),
 		},
-		packages:   specs,
-		ccWriter:   NewCompileCommandsWriter(),
-		rootDir:    root,
-		numWorkers: 1,
+		packages: specs,
+		ccWriter: NewCompileCommandsWriter(),
+		rootDir:  root,
 	}
 	return s, graph
 }

@@ -227,7 +227,6 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 p.OnConfig(func(ctx *api.ConfigContext) {
     ctx.KConfig("busybox").
         SetDescription("BusyBox applet configuration").
-        SetSrcDir("src").
         AddPreset("defconfig").
         SetDefaultPreset("defconfig").
         SetKConfigPatches(map[string]string{
@@ -249,7 +248,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 ### EnsureConfig
 
 ```go
-func (p *Package) EnsureConfig(srcDir string) bool
+func (ctx *BuildContext) EnsureConfig(srcDir string) bool
 ```
 
 `EnsureConfig` 优先使用共享文件的合并意图。仅要求预设时首次调用生成它，无显式要求时才检查已有配置（`ConfigPath()`，默认 `.config`）是否存在且非空，若缺失则自动生成：
@@ -297,7 +296,7 @@ SetKConfigPatches(map[string]string{
 
 ## 3.7 外部增量构建
 
-默认情况下，本地和远程包的 `TargetVoid` 回调在每个构建会话执行一次（若同时通过 `AddInputs` 和 `AddOutputs` 声明了输入与输出，则在产物完整且输入未变化时跳过回调）。同步子图与主图共享会话，已完成 target 不重复执行。回调内的 Make/CMake 负责读取配置、检查依赖及增量执行；失败后下一次构建仍进入回调。VMake target 按依赖 DAG 顺序执行，独立目标可并行，`-j` 作为目标、target 内部编译及 Make/CMake helper 的共享并行上限（ADR-0013）。
+默认情况下，本地和远程包的 `TargetVoid` 回调在每个构建会话执行一次（若同时通过 `AddInputs` 和 `AddOutputs` 声明了输入与输出，则在产物完整且输入未变化时跳过回调）。同步子图与主图共享会话，已完成 target 不重复执行。回调内的 Make/CMake 负责读取配置、检查依赖及增量执行；失败后下一次构建仍进入回调。VMake target 按依赖 DAG 拓扑顺序串行执行，`-j` 控制当前 target 内部编译及 Make/CMake helper 的并行度（ADR-0015）。
 
 ---
 
@@ -482,7 +481,6 @@ func Main(p *api.Package) {
     p.OnConfig(func(ctx *api.ConfigContext) {
         ctx.KConfig("busybox").
             SetDescription("BusyBox applet configuration").
-            SetSrcDir("src").
             AddPreset("defconfig").
             SetDefaultPreset("defconfig").
             SetKConfigPatches(map[string]string{
@@ -492,20 +490,20 @@ func Main(p *api.Package) {
 
     p.OnBuild(func(ctx *api.BuildContext) {
         ctx.Target("busybox").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-            srcDir := pkg.SrcDir()
-            pkg.EnsureConfig(srcDir)
+            srcDir := ctx.SourceDir()
+            ctx.EnsureConfig(srcDir)
             const ownFlags = "ifndef VMAKE_FIRMWARE_FLAGS_RESET\nundefine CFLAGS\nundefine CXXFLAGS\nundefine LDFLAGS\nexport VMAKE_FIRMWARE_FLAGS_RESET := 1\nendif"
-            if err := pkg.Make("-C", filepath.ToSlash(srcDir), "--eval", ownFlags); err != nil {
+            if err := ctx.Make("-C", filepath.ToSlash(srcDir), "--eval", ownFlags); err != nil {
                 return err
             }
-            installDir := filepath.Join(pkg.BuildDir(), "_install")
-            return pkg.Make("-C", filepath.ToSlash(srcDir), "--eval", ownFlags, "CONFIG_PREFIX="+filepath.ToSlash(installDir), "install")
+            installDir := filepath.Join(ctx.BuildDir(), "_install")
+            return ctx.Make("-C", filepath.ToSlash(srcDir), "--eval", ownFlags, "CONFIG_PREFIX="+filepath.ToSlash(installDir), "install")
         })
     })
 }
 ```
 
-Busybox 使用 `SetSrcDir("src")` 指定源码子目录，`SetKConfigPatches` 在 defconfig 生成后覆盖特定选项。`make CONFIG_PREFIX=<dir> install` 在 BuildDir 下生成 `_install` 目录：
+BusyBox 的 Makefile 就在 `SetGit` 物化的源码根目录，无需调用 `SetSrcDir`。`SetKConfigPatches` 在 defconfig 生成后覆盖特定选项。`make CONFIG_PREFIX=<dir> install` 在 BuildDir 下生成 `_install` 目录：
 
 ```
 <BuildDir>/_install/

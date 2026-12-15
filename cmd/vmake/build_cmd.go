@@ -22,6 +22,23 @@ func (app *cliApp) newBuildCmd() *cobra.Command {
 	return cmd
 }
 
+func (app *cliApp) buildOptions(cmd *cobra.Command, overrides []pipeline.EphemeralOverride) BuildOptions {
+	opts := BuildOptions{
+		IncludeTests: testsFlag, Jobs: jobsFlag, KeepGoing: keepGoingFlag, Explain: explainFlag,
+		Units:     append([]string(nil), app.currentCommandSession().units...),
+		Overrides: overrides,
+	}
+	if cmd == app.root {
+		return opts
+	}
+	var err error
+	opts.Packages, err = cmd.Flags().GetStringArray("package")
+	fatalErr(err)
+	opts.Targets, err = cmd.Flags().GetStringArray("target")
+	fatalErr(err)
+	return opts
+}
+
 func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
 	app.commandStorageLocks()
 	return app.withBuildReport(func(report *buildreport.Report) error {
@@ -31,16 +48,7 @@ func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				return err
 			}
-			_, err = runReportedBuild(ctx, report, BuildOptions{
-				IncludeTests: testsFlag,
-				Jobs:         jobsFlag,
-				KeepGoing:    keepGoingFlag,
-				Explain:      explainFlag,
-				Units:        append([]string(nil), app.currentCommandSession().units...),
-				Overrides:    overrides,
-				Packages:     append([]string(nil), packageFilter...),
-				Targets:      append([]string(nil), targetFilter...),
-			})
+			_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
 			return err
 		})
 	})

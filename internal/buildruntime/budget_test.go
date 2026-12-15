@@ -1,10 +1,8 @@
 package buildruntime
 
 import (
-	"context"
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestMakeBudget(t *testing.T) {
@@ -63,32 +61,4 @@ func TestCMakeBudget(t *testing.T) {
 	if got, err := budget.CMakeInstallArgs([]string{"--component", "Runtime"}, nil); err != nil || !slices.Equal(got, []string{"--component", "Runtime"}) {
 		t.Fatalf("CMakeInstallArgs = %q, %v", got, err)
 	}
-}
-
-func TestGateSharesSlotsWithHelpersAndHonorsCancellation(t *testing.T) {
-	gate := NewGate(4)
-	if gate.Capacity() != 4 {
-		t.Fatalf("capacity = %d, want 4", gate.Capacity())
-	}
-	gate.SetActive(2)
-	jobs, release1, err := gate.ReserveHelper(t.Context())
-	if err != nil || jobs != 2 {
-		t.Fatalf("first helper = (%d, %v), want (2, nil)", jobs, err)
-	}
-	jobs, release2, err := gate.ReserveHelper(t.Context())
-	if err != nil || jobs != 2 {
-		t.Fatalf("second helper = (%d, %v), want (2, nil)", jobs, err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	if _, _, err := gate.ReserveHelper(ctx); err == nil {
-		t.Fatal("third helper acquired slots beyond the shared ceiling")
-	}
-	release1()
-	release2()
-	jobs, release3, err := gate.ReserveHelper(t.Context())
-	if err != nil || jobs != 2 {
-		t.Fatalf("helper after release = (%d, %v), want (2, nil)", jobs, err)
-	}
-	release3()
 }

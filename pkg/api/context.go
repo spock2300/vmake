@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/spock2300/vmake/internal/exec"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -41,6 +40,7 @@ func (b *pkgBase) ScriptModulePackage(modulePath, relPkg string) string {
 
 type ConfigContext struct {
 	ConfigAccessor
+	recipeDir string
 	pkgBase
 	addGlobalCFlags         func(...string)
 	addGlobalCxxFlags       func(...string)
@@ -219,7 +219,7 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry {
 	if len(ctx.kconfigEntries) > 0 {
 		fatalScript(ctx.PackageName(), "AddKConfig", "only one kconfig entry per package is supported (existing: %q)", ctx.kconfigEntries[0].name)
 	}
-	k := &KConfigEntry{name: name}
+	k := &KConfigEntry{name: name, owner: ctx.PackageName(), recipeDir: ctx.RecipeDir()}
 	ctx.kconfigEntries = append(ctx.kconfigEntries, k)
 	return k
 }
@@ -267,6 +267,9 @@ func (ctx *ConfigContext) ToolchainOption() *Option {
 }
 
 func (ctx *ConfigContext) RecipeDir() string {
+	if ctx.recipeDir != "" {
+		return ctx.recipeDir
+	}
 	if ctx.pkg == nil {
 		return ""
 	}
@@ -413,7 +416,6 @@ type BuildContext struct {
 	depSrcDirFunc        func(depRef string) string
 	depPackageDirFunc    func(depRef string) string
 	kconfigs             map[string]*KConfigResult
-	warnMu               sync.Mutex
 	warnings             []string
 	outputBindings       []outputBinding
 	generators           []buildGenerator
@@ -458,9 +460,7 @@ func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {
 		msg = fmt.Sprintf(format, args...)
 	}
 	if msg != "" {
-		ctx.warnMu.Lock()
 		ctx.warnings = append(ctx.warnings, msg)
-		ctx.warnMu.Unlock()
 	}
 	return ctx
 }
@@ -506,23 +506,15 @@ func (ctx *BuildContext) CXXFlags() string { return ctx.env.cxxflags() }
 func (ctx *BuildContext) LDFlags() string  { return ctx.env.ldflags() }
 
 func (ctx *BuildContext) GlobalCFlags() []string {
-	ctx.env.flagsMu.RLock()
-	defer ctx.env.flagsMu.RUnlock()
 	return append([]string(nil), ctx.env.globalCFlags...)
 }
 func (ctx *BuildContext) GlobalCxxFlags() []string {
-	ctx.env.flagsMu.RLock()
-	defer ctx.env.flagsMu.RUnlock()
 	return append([]string(nil), ctx.env.globalCxxFlags...)
 }
 func (ctx *BuildContext) GlobalLdFlags() []string {
-	ctx.env.flagsMu.RLock()
-	defer ctx.env.flagsMu.RUnlock()
 	return append([]string(nil), ctx.env.globalLdFlags...)
 }
 func (ctx *BuildContext) GlobalLinks() []string {
-	ctx.env.flagsMu.RLock()
-	defer ctx.env.flagsMu.RUnlock()
 	return append([]string(nil), ctx.env.globalLinks...)
 }
 
@@ -562,27 +554,21 @@ func (ctx *BuildContext) SetCMakeBuildDir(dir string) *BuildContext {
 	if dir == "" {
 		fatalScript(ctx.PackageName(), "SetCMakeBuildDir", "directory must not be empty")
 	}
-	ctx.env.flagsMu.Lock()
 	ctx.env.cmakeBuildDir = dir
-	ctx.env.flagsMu.Unlock()
 	return ctx
 }
 func (ctx *BuildContext) SetCMakeInstallDir(dir string) *BuildContext {
 	if dir == "" {
 		fatalScript(ctx.PackageName(), "SetCMakeInstallDir", "directory must not be empty")
 	}
-	ctx.env.flagsMu.Lock()
 	ctx.env.cmakeInstallDir = dir
-	ctx.env.flagsMu.Unlock()
 	return ctx
 }
 func (ctx *BuildContext) SetCMakeBuildType(config string) *BuildContext {
 	if strings.TrimSpace(config) == "" {
 		fatalScript(ctx.PackageName(), "SetCMakeBuildType", "build type must not be empty")
 	}
-	ctx.env.flagsMu.Lock()
 	ctx.env.cmakeConfig = config
-	ctx.env.flagsMu.Unlock()
 	return ctx
 }
 func (ctx *BuildContext) CMakeBuildDir() string {
@@ -628,7 +614,7 @@ func (ctx *BuildContext) SetProvidedLinkerScript(path string) *BuildContext {
 }
 
 func (ctx *BuildContext) hostExecutedHelperStages() int {
-	return ctx.env.executedHelperStagesCount()
+	return ctx.env.executedHelperStages
 }
 
 func (ctx *BuildContext) setDepOutputFunc(fn func(string) string) *BuildContext {
@@ -788,12 +774,7 @@ func (ctx *BuildContext) Exec(name string, args ...string) {
 		}
 		return
 	}
-	release, err := ctx.env.executionBudget().Reserve(ctx.env.executionContext(), 1)
-	if err == nil {
-		defer release()
-		err = exec.RunToStdout(dir, name, args...)
-	}
-	if err != nil {
+	if err := exec.RunToStdout(dir, name, args...); err != nil {
 		fatalScript(ctx.PackageName(), "Exec", "%v", err)
 	}
 }
