@@ -56,6 +56,16 @@ func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api
 }
 
 func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
+	return loadWithTrust(src, trustChecker, false)
+}
+
+// InspectBuildScript preserves source identity and trust checks while restricting
+// the interpreter bindings used during configuration.
+func InspectBuildScript(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
+	return loadWithTrust(src, trustChecker, true)
+}
+
+func loadWithTrust(src *Source, trustChecker ScriptTrustChecker, readOnly bool) (*api.Package, error) {
 	if src == nil {
 		return nil, fmt.Errorf("buildscript source is nil")
 	}
@@ -70,12 +80,12 @@ func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) 
 			return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err)
 		}
 	}
-	return loadBuildScript(src, trustChecker)
+	return loadBuildScript(src, trustChecker, readOnly)
 }
 
 var removedRequireSymbol = regexp.MustCompile(`undefined selector:? (?:OnRequire|(?:github\.com/spock2300/vmake/pkg/api\.)?(?:RequireContext|RequireFunc|NewRequireContextForConfig))\b`)
 
-func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Package, err error) {
+func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
 	allowedPkgs, importedContainers, boundModules, err := checkScriptImports(*src, trustChecker)
 	if err != nil {
@@ -100,13 +110,18 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker) (_ *api.Packa
 		interpOpts.SourcecodeFilesystem = newWhitelistModuleFS(goPath, allowedPkgs)
 	}
 	checkToolAccess, bindToolAccess := api.BindScriptToolAccess(src.Name)
-	i, err := yaegibase.NewWithOptions(interpOpts, yaegiExports(checkToolAccess))
+	scriptFS := scriptfs.New(src.Dir)
+	var i *interp.Interpreter
+	if readOnly {
+		i, err = yaegibase.NewReadOnly(interpOpts, yaegiExports(checkToolAccess), scriptFS.Exports())
+	} else {
+		i, err = yaegibase.NewWithOptions(interpOpts, yaegiExports(checkToolAccess))
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	scriptFS := scriptfs.New(src.Dir)
-	if src.Dir != "" {
+	if !readOnly && src.Dir != "" {
 		if err := i.Use(scriptFS.Exports()); err != nil {
 			return nil, fmt.Errorf("use script fs %s: %w", src.Dir, err)
 		}

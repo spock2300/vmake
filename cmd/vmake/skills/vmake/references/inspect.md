@@ -4,7 +4,14 @@
 (schemaVersion 1) on stdout. It runs dependency resolution, `OnConfig`, and
 `OnBuild` target declaration only: it never compiles, links, installs, or writes
 `build/`, `install/`, or `configs/*.json` itself. With `--no-targets`, `OnBuild`
-target declaration is skipped entirely. Resolution may still extend
+target declaration is skipped entirely. This mode reads trusted local definitions,
+matching checkouts and explicit links. It restricts script I/O, skips extension
+code and loads only trusted static toolchain definitions.
+It acquires a shared lock on an existing project lock file, creates no lock
+files and skips the shared cache. A required dependency
+without a matching local source yields `VMAKE_E_SOURCE_REQUIRED`. Prepare it
+separately. Use trusted projects, as these restrictions do not provide OS
+isolation. With target declaration enabled, resolution may still extend
 `.gitignore` with `.vmake_deps/`. Because `OnBuild` runs for real, it must stay
 pure: declare targets and deferred actions (`ctx.WriteBuildFile`,
 `ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`) instead of writing files or
@@ -19,14 +26,14 @@ reported once at the top level in `globalCFlags`/`globalCxxFlags`/
 they are instead reported per unit (`units[].globalCFlags` etc.) and the
 top-level copies are omitted. Inspect also warns about needed
 packages whose source tree is not on disk; the missing-source check itself does
-not fetch or materialize it, but native remote resolution may materialize a
+not fetch or materialize it, but with targets enabled native remote resolution may materialize a
 tree. `DeclareTargets` does not populate `ctx.GlobalCFlags()`/`ctx.GlobalCxxFlags()`
 during declaration, but cross-package option reads (`ctx.Bool("//pkg:option")`) do
 resolve from the config stage; target kinds and files therefore reflect the
 configured options. It reports the install plan declared by `OnBuild` without
 reading or creating `install/`. Presence fields report whether the compile database, build report
 and test report currently exist, and each needed package carries its active
-build directory; they do not verify action or output freshness.
+build directory when known; they do not verify action or output freshness.
 
 ```
 vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
@@ -82,6 +89,8 @@ Failure (no `data`, exit 1):
 
 `diagnostics` is always an array. Error codes:
 
+- `VMAKE_E_SOURCE_REQUIRED` — a required dependency has no matching local
+  definition or checkout for read-only inspection. Resolve it separately.
 - `VMAKE_E_INSPECT` — the model could not be produced (load, `Require`,
   `Configure`, or inspection failure).
 - `VMAKE_E_OPTION` — invalid `--set` key, unknown package/option, wrong value
@@ -98,7 +107,7 @@ Failure (no `data`, exit 1):
   when known (a native member with its own repository reports its own repository
   URL/version); `package` carries the package name. `status` stays `"ok"` and exit
   is 0. Inspect checks the tree without fetching, linking, or writing
-  `.vmake_deps`, though native remote resolution during `Require` may still
+  `.vmake_deps`, though with targets enabled native resolution may still
   materialize a tree. All materialized Git sources (local `SetGit`, registry,
   native containers, and native `SetGit` members) live under
   `.vmake_deps/src/<canonical-key>/src`; linked packages use their link path;
@@ -176,7 +185,12 @@ omitted for every package with `--no-targets`). `sourcePresent` is false when
 the expected source tree is missing or empty; that package also gets a
 `VMAKE_W_SOURCE_MISSING` warning when it is needed.
 
-Needed packages also carry `buildDir`, the absolute build-key directory from
+With `--no-targets`, expect `buildDir` and `buildKey` only for packages declaring
+`SetCompilerIndependent(true)` with known layout inputs. A skipped enabled
+plugin may add global flags, so both fields are then omitted for all packages.
+Use plain `vmake inspect` when you need the complete layout.
+
+Needed packages with a known layout carry `buildDir`, the absolute build-key directory from
 the same layout the next build would use, and `buildKey`, the resolved layout
 build key (both local and remote packages); `buildDir` may not exist yet (before
 a first build or after `clean`). Both fields are omitted when the layout cannot be computed: a local `SetGit` or

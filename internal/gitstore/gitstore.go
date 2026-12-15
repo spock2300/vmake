@@ -1,10 +1,13 @@
 package gitstore
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
 )
 
@@ -19,6 +22,15 @@ func New(baseDir string) *Store {
 }
 
 func (s *Store) BaseDir() string { return s.baseDir }
+
+// Lock takes a named repository lock outside the tree it protects.
+func (s *Store) Lock(kind, name string, acquire func(string) (*flock.FileLock, error)) (*flock.FileLock, error) {
+	if err := ValidateName(name); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(name))
+	return acquire(filepath.Join(filepath.Dir(s.baseDir), "_locks", kind+"_"+hex.EncodeToString(sum[:8])+".lock"))
+}
 
 // ValidateName rejects names that are not a single filesystem component.
 // Repository names come from CLI arguments and are joined below the store

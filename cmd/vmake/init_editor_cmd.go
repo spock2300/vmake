@@ -12,8 +12,10 @@ import (
 )
 
 var (
-	initEditorLocal  string
-	initEditorRemove bool
+	// Distributors may link the public API version used by editor tooling.
+	editorModuleVersion string
+	initEditorLocal     string
+	initEditorRemove    bool
 )
 
 func (app *cliApp) newInitEditorCmd() *cobra.Command {
@@ -61,7 +63,10 @@ func (app *cliApp) runInitEditor(cmd *cobra.Command, args []string) {
 		}
 	}
 
-	v := version.Version
+	v := editorModuleVersion
+	if v == "" {
+		v = version.Version
+	}
 	if v == "" || v == "dev" {
 		v = "v0.0.0"
 	}

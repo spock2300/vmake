@@ -20,7 +20,7 @@ func TestConfigHelpExplainsPersistentUnitEdits(t *testing.T) {
 		"write to the selected configuration file",
 		"top-level units", "even with one entry",
 		"@unit:[pkg:]option=value", "@unit:[pkg:]option)",
-		"vmake query config <pkg>", "vmake inspect --no-targets", "vmake build -s",
+		"vmake query config <pkg>", "vmake inspect --no-targets", "build -i -s",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("config --help is missing %q", want)

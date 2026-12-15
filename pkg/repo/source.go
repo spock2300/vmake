@@ -324,6 +324,9 @@ func (m *SourceManager) WouldMaterialize(req SourceRequest) bool {
 		}
 	}
 	srcDir := filepath.Join(root, "src")
+	if m.validateManagedPath(srcDir) != nil {
+		return true
+	}
 	state, err := m.ReadState(root)
 	if err != nil || !m.reusableState(req, state, srcDir) {
 		return true

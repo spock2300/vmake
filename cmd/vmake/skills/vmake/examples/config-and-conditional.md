@@ -98,12 +98,15 @@ The `official` registry must be registered and trusted (`vmake repo add official
 
 ```bash
 vmake config --set //app:enable_tls=true --set //chip:mcu=stm32f407
-vmake query config //app
+vmake inspect --no-targets
 vmake config copy release_o2
 vmake config use release_o2
-vmake build --set optimization=2 --set assertions=off
+vmake config --set optimization=2 --set assertions=off
+vmake build -i
 vmake config check --all
 ```
+
+To override one build only, use `vmake build -i -s optimization=2 -s assertions=off` in place of the last edit and build. This example has no top-level `units` field.
 
 ## Key Points
 

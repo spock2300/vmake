@@ -2,6 +2,7 @@ package buildscript
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -491,6 +492,8 @@ func (m *Manifest) MatchModule(ref string) (containerID, relPath string, spec Mo
 	return containerID, relPath, spec, ok
 }
 
+var ErrMissingBuildScript = errors.New("build.go not found")
+
 func LoadPackageSource(rootDir, containerID, relPath string, origin api.SourceOrigin) (*Source, error) {
 	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
 	dir := rootDir
@@ -500,7 +503,7 @@ func LoadPackageSource(rootDir, containerID, relPath string, origin api.SourceOr
 	buildGo := filepath.Join(dir, "build.go")
 	if _, err := os.Stat(buildGo); err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("build.go not found in %s", dir)
+			return nil, fmt.Errorf("%w in %s", ErrMissingBuildScript, dir)
 		}
 		return nil, fmt.Errorf("stat %s: %w", buildGo, err)
 	}

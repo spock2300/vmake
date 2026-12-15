@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -85,7 +86,7 @@ func (registryContainerAdapter) loadPackageSource(r *Resolver, container *Contai
 	}
 	buildGo, err := r.repoMgr.FindPackageGo(container.Repo, relPath)
 	if err != nil {
-		return nil, fmt.Errorf("find %s: %w", pkgID, err)
+		return nil, r.missingSource(fmt.Errorf("find %s: %w", pkgID, err))
 	}
 	dir := filepath.Dir(buildGo)
 	scriptOpts, err := buildscript.DetectScriptOptions(dir, container.Dir)
@@ -133,18 +134,18 @@ func (nativeContainerAdapter) resolveContainer(r *Resolver, caller *ContainerNod
 	if r.repoMgr == nil {
 		return nil, fmt.Errorf("resolve container %s: no repository manager configured", containerID)
 	}
-	return nil, fmt.Errorf("repository '%s' not found (for container %s); register it with 'vmake repo add --native %s <url>' or declare it under \"repos\" in vmake.json", repoName, containerID, repoName)
+	return nil, r.missingSource(fmt.Errorf("repository '%s' not found (for container %s); register it with 'vmake repo add --native %s <url>' or declare it under \"repos\" in vmake.json", repoName, containerID, repoName))
 }
 
-func (nativeContainerAdapter) loadPackageSource(_ *Resolver, container *ContainerNode, pkgID, relPath string) (*buildscript.Source, error) {
+func (nativeContainerAdapter) loadPackageSource(r *Resolver, container *ContainerNode, pkgID, relPath string) (*buildscript.Source, error) {
 	origin := api.SourceRemote
 	if container.IsLocalPath() && !container.DeclaredByRemote {
 		origin = api.SourceLocal
 	}
 	src, err := buildscript.LoadPackageSource(container.Dir, container.ID, relPath, origin)
 	if err != nil {
-		if relPath == "" {
-			return nil, fmt.Errorf("container %s has no root build.go (in %s); require a concrete package path like %s/<path>", container.ID, container.Dir, container.ID)
+		if relPath == "" && errors.Is(err, buildscript.ErrMissingBuildScript) {
+			return nil, r.missingSource(fmt.Errorf("container %s has no root build.go (in %s); require a concrete package path like %s/<path>", container.ID, container.Dir, container.ID))
 		}
 		return nil, fmt.Errorf("find %s in container %s: %w", pkgID, container.ID, err)
 	}

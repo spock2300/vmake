@@ -47,10 +47,19 @@ func Open(path string) (*Store, error) {
 }
 
 func (s *Store) Verify(kind, name, url string) (bool, error) {
+	return s.verify(kind, name, url, flock.AcquireShared)
+}
+
+// VerifyExisting checks the same identity without initializing store files.
+func VerifyExisting(path, kind, name, url string) (bool, error) {
+	return (&Store{path: path}).verify(kind, name, url, flock.AcquireSharedExisting)
+}
+
+func (s *Store) verify(kind, name, url string, acquire func(string) (*flock.FileLock, error)) (bool, error) {
 	if err := validateKey(kind, name); err != nil {
 		return false, err
 	}
-	lock, err := flock.AcquireShared(s.lockPath())
+	lock, err := acquire(s.lockPath())
 	if err != nil {
 		return false, err
 	}

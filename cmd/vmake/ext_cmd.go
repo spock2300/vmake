@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spock2300/vmake/internal/assets"
+	"github.com/spock2300/vmake/internal/flock"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -275,21 +276,27 @@ func updateExtensionRepo(mgr *plugin.Manager, name string) error {
 // tree.
 var loadedPluginCommands []*cobra.Command
 
-func loadPlugins(app *cliApp) {
+func loadPlugins(app *cliApp, definitionsOnly bool) {
 	if pluginsLoaded {
 		return
 	}
-	pluginsLoaded = true
+	pluginsLoaded = !definitionsOnly
 	mgr := plugin.NewManager(vmakeDir)
 	tcMgr := toolchain.GetManager()
 	trusted := make(map[string]bool)
 	for _, repo := range mgr.ListRepos() {
-		lock, err := mgr.LockRepo(repo.Name, false)
+		var lock *flock.FileLock
+		var err error
+		if definitionsOnly {
+			lock, err = mgr.LockExisting(repo.Name)
+		} else {
+			lock, err = mgr.LockRepo(repo.Name, false)
+		}
 		if err != nil {
 			vlog.Error("lock extension repository %s: %v", repo.Name, err)
 			continue
 		}
-		ok, err := extensionTrusted(repo.Name)
+		ok, err := verifyExtension(repo.Name, definitionsOnly)
 		if err != nil {
 			_ = lock.Release()
 			vlog.Error("extension repository %s: %v", repo.Name, err)
@@ -300,9 +307,20 @@ func loadPlugins(app *cliApp) {
 			vlog.Error("extension repository '%s' is not trusted; plugins and toolchains were not loaded (run 'vmake ext trust %s')", repo.Name, repo.Name)
 			continue
 		}
+		tcMgr.RegisterRepo(repo.Path, getToolchainsDir())
+		if definitionsOnly {
+			if !app.pluginFlagsUnknown {
+				plugins, err := repo.DiscoverPlugins()
+				app.pluginFlagsUnknown = err != nil || len(plugins) > 0
+			}
+			_ = lock.Release()
+			continue
+		}
 		heldExtensionLocks = append(heldExtensionLocks, lock)
 		trusted[repo.Name] = true
-		tcMgr.RegisterRepo(repo.Path, getToolchainsDir())
+	}
+	if definitionsOnly {
+		return
 	}
 	plugins, err := mgr.DiscoverPlugins()
 	if err != nil {

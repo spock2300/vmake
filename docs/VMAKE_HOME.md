@@ -53,11 +53,13 @@ CLI：`vmake repo add|remove|list|update|trust|untrust`
 - `_locks/` — 生命周期锁、owner 锁、per-tree 物化锁与 per-cache-repo 锁（`cache_<urlhash 前16位>.lock`）；锁文件位于工作树与缓存仓库之外，清理时不删除
 - 缓存命名空间必须带 `vmake-cache.json` 标记；缺失且非空的目录视为外部数据，vmake 不会删除它（缓存未命中时回退到直接抓取上游）。空目录、只有标记但缺少 `HEAD`/`config`/`objects` 的半初始化目录会在锁内重建；标记存在但元数据损坏的目录可通过 `vmake cache remove <url>` 删除。
 
-包仓库与扩展仓库的锁在 `~/.vmake/_locks/`（`repo_<hash>.lock`、`ext_<hash>.lock`），把仓库身份/信任检查与 buildscript/插件加载串行化；扩展仓库的共享锁保留到进程退出，因此构建期工具链安装与插件执行期间 `ext update/trust/remove` 会等待。`flock` 不可重入，信任判定不能回调会加独占锁的命令。
+包仓库与扩展仓库的锁在 `~/.vmake/_locks/`（`repo_<hash>.lock`、`ext_<hash>.lock`），把仓库身份/信任检查与 buildscript/插件加载串行化；执行插件时，扩展仓库的共享锁保留到进程退出，因此构建期工具链安装与插件执行期间 `ext update/trust/remove` 会等待。`flock` 不可重入，信任判定不能回调会加独占锁的命令。
 
 工作树存放在项目内（见下节），物化时按需 `git ls-remote` 解析版本、把所选 ref/commit 的对象按 depth=1 抓进 `cache/git/` 并锚定，再从缓存本地 fetch 出工作树。命中缓存后不触网只适用于 **commit 已固定且对象已缓存** 的请求；需要解析版本/ref 的请求仍可能先访问上游（失败时可用缓存记录的 ref→commit 或现有树离线兜底），默认分支 HEAD 物化直接 clone 上游，缓存未命中或服务器拒绝按 SHA fetch 时回退到上游/full clone。缓存缺失/损坏或 URL 变化会在锁内重建；上游不可达且无缓存兜底时构建会失败。
 
-需要加载项目解析输入的命令先取得 `project/.vmake/_locks/project.lock`（独占）：任何会解析依赖的命令都可能物化源码树或创建源码链接，因此同工程命令串行（`doctor`、`pkg list`、`pkg search`、`pkg show`、`manifest show` 等不经过 `loadResolveParams` 的命令除外）。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
+`inspect --no-targets` 只对已存在的工程、仓库、扩展和信任文件锁加共享锁，不创建锁文件，不访问共享缓存，也不更新 `.gitignore` 或信任记录。它读取受信任扩展的静态定义后即释放扩展锁，不执行插件。依赖缺失时的处理见 [INSPECT.md](INSPECT.md#--no-targets)。
+
+其他需要加载项目解析输入的命令先取得 `project/.vmake/_locks/project.lock`（独占）：解析依赖时可能物化源码树或创建源码链接，因此同工程命令串行（`doctor`、`pkg list`、`pkg search`、`pkg show`、`manifest show` 等不经过 `loadResolveParams` 的命令除外）。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
 
 网络 git 操作默认超时 30 分钟；clone/fetch 在传输阶段把 git 进度实时透传到终端，而 `git ls-remote` 本身没有进度输出。解析依赖或物化包源码的命令（如 `build`/`rebuild`/`deps sync`/`deps update`/`deps pin`/`deps fetch`）会在解析 ref、列举 native 版本或尝试每个源 URL 前先打印一行状态（包名/树键、已知的目标 ref/commit、源 URL），便于判断当前步骤；缓存命中时这行也可能出现，但通常不触网。这些状态行与 git 进度都在 `-q` 下静默，`query`/`check-symbols` 固定静默。状态行不是心跳：`git ls-remote`、建立连接和服务端枚举对象期间 git 自身没有输出，可能一直静默到操作完成或触发 `VMAKE_GIT_TIMEOUT`。网络较慢时可提高上限：
 
@@ -218,7 +220,7 @@ project/
 │   ├── local.json                 # 机器本地的当前配置游标 config 与源码 link（不提交）
 │   ├── _install/                  # 工程内安装前缀替换期间的瞬态恢复目录（提交或回滚后移除，distclean 清理）
 │   ├── _kconfig/edit.json         # 外部编辑期间的私有恢复记录，成功恢复后删除
-│   └── _locks/                    # project.lock（工程独占锁）与 install-*.lock（工程内安装前缀锁）
+│   └── _locks/                    # project.lock（工程锁，inspect --no-targets 只共享已有锁）与 install-*.lock（工程内安装前缀锁）
 ├── .vmake_deps/                   # SourceStore 统一管理的第三方源码工作树与远程产物（自动生成，已 gitignore）
 │   ├── src/<canonical-key>/       # 统一源码工作树（src/ 与 state.json）
 │   └── out/<canonical-key>/<keyDir>/ # 远程构建输出与暂存安装目录

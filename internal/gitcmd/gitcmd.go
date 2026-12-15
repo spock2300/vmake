@@ -24,6 +24,14 @@ func Args(args ...string) []string {
 		"-c", "core.eol=lf",
 		"-c", "core.longpaths=true",
 	)
+	// Metadata queries never check out files. On Windows probing symlink
+	// support itself creates a temporary directory and link.
+	if len(args) != 0 {
+		switch args[0] {
+		case "--exec-path", "config", "rev-parse", "describe":
+			return append(out, args...)
+		}
+	}
 	if fs.SymlinksSupported() {
 		out = append(out, "-c", "core.symlinks=true")
 	}

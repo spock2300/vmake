@@ -21,7 +21,8 @@ func commandNeedsPlugins(root *cobra.Command, args []string) bool {
 	if err == nil {
 		for current := cmd; current != nil; current = current.Parent() {
 			switch current.Name() {
-			case "ext", "cache":
+			case "ext", "cache", "inspect":
+				// inspect decides after Cobra has parsed --no-targets.
 				return false
 			}
 		}

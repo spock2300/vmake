@@ -69,11 +69,11 @@ vmake rebuild                          # Clean + build
 vmake test                             # Build & run native test targets (cross: vmake build --tests)
 vmake config --set //:opt=val          # Save in a file without a top-level units field
 vmake config --set @app://lib:opt=val  # Files with units require @unit: even for one entry
-vmake build -s @app://lib:opt=val      # Override for this build only
+vmake config --unset @app://lib:opt    # Clear the override and mask inherited values
+vmake build -i -s @app://lib:opt=val   # Override for this build only
 vmake config check --all               # Validate all tracked profiles under configs/
 vmake config explain //lib             # Why is a package active or inactive?
 vmake config explain //lib --goal active --check --json  # Read-only suggestions for a single unit
-vmake query config @app://lib          # Effective values and defines for a known package
 vmake inspect --no-targets             # Discover packages, option keys and choices without OnBuild
 vmake query targets                    # Declared targets without building (vmake query = tree)
 vmake deps status                      # Dependency versions, pins, working trees, cache state
@@ -86,7 +86,7 @@ vmake toolchain show <name>            # Show resolved absolute compiler/binutil
 ```
 
 - **Reports**: `build`/`rebuild` write `build/vmake-build.json` and `test` writes `build/vmake-test.json` (schemaVersion 2: status, diagnostics, target timings, test results, SHA-256 installed artifacts); `clean`/`distclean`/`pkg clean` remove both. See [references/build-result.md](references/build-result.md).
-- **Inspection**: `inspect`, `query`, `query targets`, `deps graph|why|check`, and `check-symbols` declare targets by running `OnBuild`, so `OnBuild` must stay pure — declare targets/actions, never write files or run commands there (use `SetBuildFunc`). `inspect --no-targets` skips `OnBuild`, and `query config <pkg>` prints effective option values and generated defines without running `OnBuild`. Missing-source checks do not fetch, though native remote resolution during `Require` may still materialize a tree. See [references/inspect.md](references/inspect.md).
+- **Inspection**: Use `vmake inspect --no-targets` to read effective options and choices from local sources. It skips `OnBuild`. If a required dependency is unavailable, prepare it separately before inspecting again. Other queries can resolve remote sources or declare targets. Keep `OnBuild` pure and defer file writes and commands to `SetBuildFunc`. See [references/inspect.md](references/inspect.md).
 - **Stale Skill**: If a command fails with an unknown flag or subcommand, run `vmake version` and `vmake skill install`. Full CLI reference: [references/cli.md](references/cli.md).
 
 ## Directory Layout

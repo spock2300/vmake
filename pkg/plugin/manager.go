@@ -1,8 +1,6 @@
 package plugin
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -17,13 +15,11 @@ import (
 
 type Manager struct {
 	*gitstore.Store
-	vmakeDir string
 }
 
 func NewManager(vmakeDir string) *Manager {
 	return &Manager{
-		Store:    gitstore.New(filepath.Join(vmakeDir, "extensions")),
-		vmakeDir: vmakeDir,
+		Store: gitstore.New(filepath.Join(vmakeDir, "extensions")),
 	}
 }
 
@@ -57,15 +53,14 @@ func cloneExtensionRepo(gitURL, dir string) error {
 // lock from the trust check through plugin loading; update/trust acquire the
 // exclusive lock so the trusted worktree cannot change underneath the loader.
 func (m *Manager) LockRepo(name string, exclusive bool) (*flock.FileLock, error) {
-	if err := gitstore.ValidateName(name); err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256([]byte(name))
-	lockPath := filepath.Join(m.vmakeDir, "_locks", "ext_"+hex.EncodeToString(sum[:])[:16]+".lock")
 	if exclusive {
-		return flock.Acquire(lockPath)
+		return m.Store.Lock("ext", name, flock.Acquire)
 	}
-	return flock.AcquireShared(lockPath)
+	return m.Store.Lock("ext", name, flock.AcquireShared)
+}
+
+func (m *Manager) LockExisting(name string) (*flock.FileLock, error) {
+	return m.Store.Lock("ext", name, flock.AcquireSharedExisting)
 }
 
 func (m *Manager) UpdateRepo(name string) error {
@@ -164,30 +159,34 @@ func (m *Manager) DiscoverPlugins() ([]DiscoveredPlugin, error) {
 	var plugins []DiscoveredPlugin
 	var failures []error
 
-	repos := m.ListRepos()
-	for _, r := range repos {
-		names, err := fs.ListDirs(r.Path)
+	for _, r := range m.ListRepos() {
+		found, err := r.DiscoverPlugins()
+		plugins = append(plugins, found...)
 		if err != nil {
 			failures = append(failures, err)
+		}
+	}
+	return plugins, errors.Join(failures...)
+}
+
+func (r ExtensionRepo) DiscoverPlugins() ([]DiscoveredPlugin, error) {
+	names, err := fs.ListDirs(r.Path)
+	if err != nil {
+		return nil, err
+	}
+	var plugins []DiscoveredPlugin
+	var failures []error
+	for _, name := range names {
+		pluginDir := filepath.Join(r.Path, name)
+		if !PluginInfoExists(pluginDir) {
 			continue
 		}
-
-		for _, name := range names {
-			pluginDir := filepath.Join(r.Path, name)
-			if !PluginInfoExists(pluginDir) {
-				continue
-			}
-
-			info, err := LoadPluginInfo(pluginDir)
-			if err != nil {
-				failures = append(failures, fmt.Errorf("plugin %s: %w", pluginDir, err))
-				continue
-			}
-
-			if !info.Enabled {
-				continue
-			}
-
+		info, err := LoadPluginInfo(pluginDir)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("plugin %s: %w", pluginDir, err))
+			continue
+		}
+		if info.Enabled {
 			plugins = append(plugins, DiscoveredPlugin{
 				RepoName:   r.Name,
 				PluginName: info.Name,

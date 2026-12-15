@@ -25,6 +25,19 @@ func AcquireShared(lockFile string) (*FileLock, error) {
 	return AcquireSharedContext(context.Background(), lockFile)
 }
 
+// AcquireSharedExisting coordinates with writers without creating a lock file
+// or its parents. A fresh workspace has no existing lock to hold.
+func AcquireSharedExisting(lockFile string) (*FileLock, error) {
+	f, err := os.Open(lockFile)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return acquireFile(context.Background(), f, true)
+}
+
 func AcquireContext(ctx context.Context, lockFile string) (*FileLock, error) {
 	return acquire(ctx, lockFile, false)
 }
@@ -47,6 +60,10 @@ func acquire(ctx context.Context, lockFile string, shared bool) (*FileLock, erro
 	if err != nil {
 		return nil, err
 	}
+	return acquireFile(ctx, f, shared)
+}
+
+func acquireFile(ctx context.Context, f *os.File, shared bool) (*FileLock, error) {
 	for {
 		state, err := lockFileMode(f, shared, ctx.Done() != nil)
 		if err == nil {
@@ -77,6 +94,9 @@ func acquire(ctx context.Context, lockFile string, shared bool) (*FileLock, erro
 }
 
 func (l *FileLock) Release() error {
+	if l == nil {
+		return nil
+	}
 	unlockFile(l.file, l.state)
 	return l.file.Close()
 }

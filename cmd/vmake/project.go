@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/spock2300/vmake/internal/storage"
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
@@ -53,7 +54,15 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 		root = findProjectDir()
 	}
 	var locks *storage.Session
-	if !opts.noStorageLocks {
+	readOnly := opts.policy != nil && opts.policy.ReadOnly
+	if readOnly {
+		var err error
+		locks, err = storage.Inspect(root)
+		if err != nil {
+			return nil, err
+		}
+		sess.storage, sess.storageRoot = locks, root
+	} else if !opts.noStorageLocks {
 		locks = sess.storageLocksAt(root)
 	}
 	ignoreLock := opts.policy != nil && opts.policy.IgnoreAll
@@ -61,7 +70,7 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	if selector == "" {
 		selector = sess.configSelector
 	}
-	params, err := app.loadResolveParamsAt(root, ignoreLock, opts.softGitignore, opts.skipGitignore, selector)
+	params, err := app.loadResolveParamsAt(root, ignoreLock, opts.softGitignore, readOnly || opts.skipGitignore, selector)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +79,11 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	}
 	if opts.policy != nil {
 		params.LockPolicy = *opts.policy
+	}
+	if readOnly {
+		params.TrustChecker = func(src buildscript.Source) error {
+			return app.checkScriptTrust(src, true)
+		}
 	}
 	if ignoreLock {
 		params.LockPolicy.IgnoreAll = true

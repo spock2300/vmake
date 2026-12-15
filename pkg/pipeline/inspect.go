@@ -87,12 +87,14 @@ type InspectOptions struct {
 	// FreezeDeps seals the filtered graph for the rest of this invocation.
 	// Commands that inspect before cleaning/building should set it so repeated
 	// inspection does not re-filter dependencies or observe a different set.
-	FreezeDeps  bool
-	Facts       bool
-	IncludeAll  bool
-	ConfigOnly  bool
-	BuildReport string
-	TestReport  string
+	FreezeDeps         bool
+	Facts              bool
+	IncludeAll         bool
+	ConfigOnly         bool
+	ReadOnly           bool
+	PluginFlagsUnknown bool
+	BuildReport        string
+	TestReport         string
 	// Overrides echoes the effective --set values in the model.
 	Overrides map[string]any
 }
@@ -220,6 +222,12 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			continue
 		}
 		packageToolchains[name] = tc
+		if tools == nil || opts.PluginFlagsUnknown {
+			if facts := packageFacts[name]; facts.SourcePresent {
+				packageSourceDirs[name] = facts.SrcDir
+			}
+			continue
+		}
 		pkgOptions := allPkgOptions[name]
 		flagsHash := packageFlagsHash(ctx, pre.globalFlagsHash, name, node)
 		configHash, err := packageKConfigHash(ctx, name)

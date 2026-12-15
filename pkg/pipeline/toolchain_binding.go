@@ -68,7 +68,7 @@ func (opts InspectOptions) inspectPackageTools(session *build.Session, name, tcN
 	if err != nil {
 		return nil, nil, fmt.Errorf("package %s: %w; run 'vmake build --toolchain %s' first", name, err, tcName)
 	}
-	if opts.ConfigOnly {
+	if opts.ConfigOnly || (opts.ReadOnly && demand != build.NoCompilerTools) {
 		return tc, nil, nil
 	}
 	if !opts.deferHostCompiler && demand == build.HostCompilerOptional && len(toolchain.ValidateToolchain(tc)) != 0 {

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/repo"
+	"github.com/spock2300/vmake/pkg/resolver"
 )
 
 // ValidateSourceLink canonicalizes and validates one local source link.
@@ -98,6 +100,9 @@ func ValidateSourceLinks(ctx *RuntimeContext) (map[string]string, error) {
 	for name, path := range ctx.SourceLinks {
 		abs, err := ValidateSourceLink(ctx.Context, ctx.Paths.ProjectDir, ctx.Paths.DepsDir, ctx.Paths.ReposDir, name, path)
 		if err != nil {
+			if ctx.LockPolicy.ReadOnly && errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("%w: %w", resolver.ErrSourceRequired, err)
+			}
 			return nil, err
 		}
 		links[name] = abs

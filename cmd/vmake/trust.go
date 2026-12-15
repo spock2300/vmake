@@ -45,6 +45,10 @@ func repoTrustURL(name string) (string, error) {
 }
 
 func (app *cliApp) remoteScriptTrustChecker(src buildscript.Source) error {
+	return app.checkScriptTrust(src, false)
+}
+
+func (app *cliApp) checkScriptTrust(src buildscript.Source, readOnly bool) error {
 	if trustAllEnabled() {
 		return nil
 	}
@@ -57,11 +61,16 @@ func (app *cliApp) remoteScriptTrustChecker(src buildscript.Source) error {
 		repoURL = src.RepoURL
 		fromManifest = true
 	}
-	store, err := openTrustStore()
-	if err != nil {
-		return err
+	var store *truststore.Store
+	var trusted bool
+	if readOnly {
+		trusted, err = truststore.VerifyExisting(trustStorePath(), trustKindRepo, src.Repo, repoURL)
+	} else {
+		store, err = openTrustStore()
+		if err == nil {
+			trusted, err = store.Verify(trustKindRepo, src.Repo, repoURL)
+		}
 	}
-	trusted, err := store.Verify(trustKindRepo, src.Repo, repoURL)
 	if err != nil {
 		return err
 	}
@@ -72,7 +81,7 @@ func (app *cliApp) remoteScriptTrustChecker(src buildscript.Source) error {
 	if fromManifest && repoURL != "" {
 		subject = fmt.Sprintf("The repository %q (%s) provides build.go scripts that vmake will execute (full system access). Trusting it also trusts all future updates.", src.Repo, repoURL)
 	}
-	if !app.confirmTrust(subject) {
+	if readOnly || !app.confirmTrust(subject) {
 		if fromManifest && repoURL != "" {
 			return fmt.Errorf("its build.go scripts are not trusted; run 'vmake repo trust %s --url %q' after reviewing the repository", src.Repo, repoURL)
 		}
@@ -174,12 +183,19 @@ func revokeRepoTrustBestEffort(name string) {
 }
 
 func extensionTrusted(name string) (bool, error) {
+	return verifyExtension(name, false)
+}
+
+func verifyExtension(name string, readOnly bool) (bool, error) {
 	if trustAllEnabled() {
 		return true, nil
 	}
 	mgr := plugin.NewManager(vmakeDir)
 	if !mgr.Exists(name) {
 		return false, nil
+	}
+	if readOnly {
+		return truststore.VerifyExisting(trustStorePath(), trustKindExtension, name, mgr.URL(name))
 	}
 	store, err := openTrustStore()
 	if err != nil {

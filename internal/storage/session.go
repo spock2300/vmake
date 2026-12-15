@@ -30,6 +30,20 @@ func Acquire(projectDir, cacheDir string, exclusive bool) (*Session, error) {
 	return AcquireContext(context.Background(), projectDir, cacheDir, exclusive)
 }
 
+func projectLockPath(projectDir string) string {
+	return filepath.Join(projectDir, ".vmake", "_locks", "project.lock")
+}
+
+// Inspect protects an existing materialized workspace without creating locks
+// or granting access to the shared cache.
+func Inspect(projectDir string) (*Session, error) {
+	lock, err := flock.AcquireSharedExisting(projectLockPath(projectDir))
+	if err != nil {
+		return nil, err
+	}
+	return &Session{locks: []*flock.FileLock{lock}, sealed: true}, nil
+}
+
 func AcquireContext(ctx context.Context, projectDir, cacheDir string, exclusive bool) (*Session, error) {
 	cacheDir, err := filepath.Abs(cacheDir)
 	if err != nil {
@@ -41,7 +55,7 @@ func AcquireContext(ctx context.Context, projectDir, cacheDir string, exclusive 
 		// project may materialize source trees or create source links, and the
 		// per-tree locks are released before compilation starts. The cache
 		// lifecycle lock below is shared for reads and exclusive for cleanup.
-		lock, err := flock.AcquireContext(ctx, filepath.Join(projectDir, ".vmake", "_locks", "project.lock"))
+		lock, err := flock.AcquireContext(ctx, projectLockPath(projectDir))
 		if err != nil {
 			return nil, err
 		}

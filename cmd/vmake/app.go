@@ -31,7 +31,8 @@ type cliApp struct {
 	stderr io.Writer
 	root   *cobra.Command
 
-	loadPlugins bool
+	loadPlugins        bool
+	pluginFlagsUnknown bool
 
 	// session holds the flags and storage lifecycle of the running command.
 	// It is lazily created so helpers that only read flags still work when no
@@ -125,7 +126,7 @@ func (app *cliApp) close() error {
 // skip loading so a broken extension can still be removed or updated.
 func (app *cliApp) preparePlugins(argv []string) {
 	if commandNeedsPlugins(app.root, argv) {
-		loadPlugins(app)
+		loadPlugins(app, false)
 	}
 	for _, pluginCmd := range loadedPluginCommands {
 		app.root.AddCommand(pluginCmd)

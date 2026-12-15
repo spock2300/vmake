@@ -1,0 +1,132 @@
+package yaegibase
+
+import (
+	"fmt"
+	"io"
+	"path"
+	"reflect"
+	"strings"
+	"sync"
+
+	"github.com/traefik/yaegi/interp"
+	"github.com/traefik/yaegi/stdlib"
+	"github.com/traefik/yaegi/stdlib/unrestricted"
+)
+
+// NewReadOnly limits configuration callbacks to data processing and reads.
+// Keep the signatures of deferred build operations so their declarations can
+// still be interpreted. This is not an OS sandbox. Repository trust is required
+// before any remote code runs, including imported script packages.
+func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp.Interpreter, error) {
+	opts.Stdin, opts.Stdout, opts.Stderr = strings.NewReader(""), io.Discard, io.Discard
+	i := interp.New(opts)
+	bindings := inspectionBindings(filesystem)
+	bindings["os/exec/exec"] = inspectionExecBindings()
+	bindings["net/http/http"] = map[string]reflect.Value{
+		"Client":        reflect.ValueOf((*inspectionClient)(nil)),
+		"DefaultClient": reflect.ValueOf(&inspectionClient{}),
+	}
+	for _, exports := range []interp.Exports{inspectionStdlib(), inspectionBindings(extra), bindings} {
+		if err := i.Use(exports); err != nil {
+			return nil, fmt.Errorf("yaegi read-only bindings: %w", err)
+		}
+	}
+	return i, nil
+}
+
+var inspectionStdlib = sync.OnceValue(func() interp.Exports {
+	exports := inspectionBindings(stdlib.Symbols)
+	// Deferred actions can reference exec.Command. Never load unrestricted
+	// process control, raw syscalls, or the interpreter's symbol tables.
+	const execKey = "os/exec/exec"
+	exports[execKey] = inspectionBindings(interp.Exports{execKey: unrestricted.Symbols[execKey]})[execKey]
+	return exports
+})
+
+func inspectionDenied(name string) error {
+	return fmt.Errorf("%s is unavailable during read-only inspection", name)
+}
+
+func inspectionBindings(src interp.Exports) interp.Exports {
+	out := make(interp.Exports)
+	for key, symbols := range src {
+		pkg := path.Dir(key)
+		if strings.HasPrefix(pkg, "github.com/traefik/yaegi/") {
+			continue
+		}
+		bindings := make(map[string]reflect.Value, len(symbols))
+		for name, symbol := range symbols {
+			if pkg == "os/exec" && name == "Cmd" {
+				continue
+			}
+			if symbol.Kind() != reflect.Func && (pkg == "crypto/tls" || pkg == "net" || strings.HasPrefix(pkg, "net/") && pkg != "net/url") {
+				if pkg != "net/http" || !inspectionHTTPData(name) {
+					continue
+				}
+			}
+			if pkg == "os" {
+				switch name {
+				case "Stdin":
+					symbol = reflect.ValueOf(strings.NewReader(""))
+				case "Stdout", "Stderr":
+					symbol = reflect.ValueOf(io.Discard)
+				}
+			}
+			if symbol.Kind() == reflect.Func && !inspectionCallAllowed(pkg, name) {
+				symbol = reflect.MakeFunc(symbol.Type(), func([]reflect.Value) []reflect.Value {
+					panic(inspectionDenied(pkg + "." + name))
+				})
+			}
+			bindings[name] = symbol
+		}
+		out[key] = bindings
+	}
+	return out
+}
+
+func inspectionHTTPData(name string) bool {
+	switch name {
+	case "Request", "Response", "Header", "Cookie", "RoundTripper", "CookieJar":
+		return true
+	}
+	return strings.HasPrefix(name, "Method") || strings.HasPrefix(name, "Status")
+}
+
+func inspectionCallAllowed(pkg, name string) bool {
+	switch pkg {
+	case "os":
+		switch name {
+		case "ReadFile", "ReadDir", "Readlink", "Stat", "Lstat", "Getwd", "TempDir",
+			"IsExist", "IsNotExist", "IsPathSeparator", "IsPermission", "IsTimeout", "SameFile",
+			"Getenv", "LookupEnv", "Expand", "ExpandEnv", "Environ", "Executable",
+			"UserHomeDir", "UserConfigDir", "UserCacheDir":
+			return true
+		}
+	case "os/exec":
+		return name == "LookPath"
+	case "io/ioutil":
+		return name == "ReadAll" || name == "ReadFile" || name == "ReadDir" || name == "NopCloser"
+	case "github.com/spock2300/vmake/pkg/api":
+		switch name {
+		case "CopyDir", "CopyDirIfExists", "CopyDirWithFilter", "CopyFile", "WriteConfigHeader",
+			"ApplyKConfigPatches", "NewBuildContext", "NewCleanContext", "YaegiSymbols":
+			return false
+		}
+		return true
+	case "github.com/spock2300/vmake/pkg/toolchain":
+		return name != "Install" && name != "GetManager"
+	case "runtime":
+		return name == "NumCPU" || name == "Version" || name == "Caller" || name == "FuncForPC"
+	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs", "log", "maps",
+		"net/url", "path", "path/filepath", "reflect", "regexp", "slices", "sort", "strconv",
+		"strings", "sync", "sync/atomic", "text/template", "time", "unicode", "unicode/utf8", "unicode/utf16":
+		return true
+	}
+	switch strings.SplitN(pkg, "/", 2)[0] {
+	case "compress", "container", "encoding", "hash", "math", "image":
+		return true
+	case "crypto":
+		return pkg != "crypto/tls"
+	}
+	return false
+}

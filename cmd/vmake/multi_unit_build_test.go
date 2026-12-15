@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,6 +190,7 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 	hasBootMain, hasAppMain := false, false
 	for _, e := range ccEntries {
 		f, _ := e["file"].(string)
+		f = filepath.ToSlash(f)
 		switch {
 		case strings.HasSuffix(f, "sdk/sdk.c"):
 			sdkCount++
@@ -231,22 +233,35 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 		t.Fatalf("build with @unit and broadcast --set failed (code=%d): %s\n%s", code, stdout, stderr)
 	}
 
-	// 5. check-symbols honors --unit: boot has no cross-unit dependents, so the
-	// filtered audit scans one artifact while the unfiltered one scans both.
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "check-symbols", "--unit", "boot")
-	if code != 0 {
-		t.Fatalf("check-symbols --unit boot failed (code=%d): %s\n%s", code, stdout, stderr)
+	// 5. Boot has no upstream unit. Filtering to boot must exclude app.
+	checkAudit := func(units []string, flags ...string) {
+		t.Helper()
+		args := append([]string{"check-symbols", "--strict"}, flags...)
+		out, errOut, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
+		if code != 0 {
+			t.Fatalf("%v failed (code=%d): %s\n%s", args, code, out, errOut)
+		}
+
+		// PE, Mach-O and ELF without dynamic symbols report one informational
+		// finding per binary. Check the selected targets on that path too.
+		count := len(units)
+		summary, details, _ := strings.Cut(strings.TrimSpace(out), "\n")
+		if summary == fmt.Sprintf("Symbol audit: OK (%d artifacts scanned, no discrepancies)", count) && details == "" {
+			return
+		}
+		if summary != fmt.Sprintf("Symbol audit: %d finding(s) across %d artifacts", count, count) ||
+			!strings.Contains(details, fmt.Sprintf("[not-applicable] (info, %d)", count)) {
+			t.Fatalf("%v: expected %d artifacts, got:\n%s", args, count, out)
+		}
+		for _, unit := range units {
+			subject := fmt.Sprintf("@%s://%s:%s: ", unit, unit, unit)
+			if strings.Count(details, subject) != 1 {
+				t.Fatalf("%v: expected exactly one result for %s, got:\n%s", args, unit, out)
+			}
+		}
 	}
-	if !strings.Contains(stdout, "1 artifacts scanned") {
-		t.Fatalf("check-symbols --unit boot did not restrict the audit to one unit:\n%s", stdout)
-	}
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "check-symbols")
-	if code != 0 {
-		t.Fatalf("check-symbols failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	if !strings.Contains(stdout, "2 artifacts scanned") {
-		t.Fatalf("check-symbols audited the wrong artifact count:\n%s", stdout)
-	}
+	checkAudit([]string{"boot"}, "--unit", "boot")
+	checkAudit([]string{"boot", "app"})
 }
 
 func TestMultiUnitSafetyRejections(t *testing.T) {

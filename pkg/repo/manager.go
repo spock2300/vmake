@@ -1,8 +1,6 @@
 package repo
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -67,15 +65,14 @@ func (m *RepoManager) ListInfo() []RepoInfo {
 // lock from the wrapper commit read through buildscript loading; update and
 // trust commands take the exclusive lock.
 func (m *RepoManager) Lock(name string, exclusive bool) (*flock.FileLock, error) {
-	if err := gitstore.ValidateName(name); err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256([]byte(name))
-	lockPath := filepath.Join(filepath.Dir(m.BaseDir()), "_locks", "repo_"+hex.EncodeToString(sum[:])[:16]+".lock")
 	if exclusive {
-		return flock.Acquire(lockPath)
+		return m.Store.Lock("repo", name, flock.Acquire)
 	}
-	return flock.AcquireShared(lockPath)
+	return m.Store.Lock("repo", name, flock.AcquireShared)
+}
+
+func (m *RepoManager) LockExisting(name string) (*flock.FileLock, error) {
+	return m.Store.Lock("repo", name, flock.AcquireSharedExisting)
 }
 
 func (m *RepoManager) Update(name string) error {

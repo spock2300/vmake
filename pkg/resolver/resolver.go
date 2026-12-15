@@ -2,6 +2,7 @@ package resolver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -226,6 +227,8 @@ func (g *Graph) ContainerOf(pkgID string) *ContainerNode {
 	return g.Containers[node.Container]
 }
 
+var ErrSourceRequired = errors.New("read-only inspection requires a local dependency")
+
 type LockPolicy struct {
 	IgnoreAll     bool
 	Float         map[string]bool
@@ -234,6 +237,7 @@ type LockPolicy struct {
 	Locked        bool
 	Offline       bool
 	DryRun        bool
+	ReadOnly      bool // Only reuse existing project trees, never materialize from cache.
 }
 
 type Resolver struct {
@@ -597,7 +601,11 @@ func (r *Resolver) loadPackageSource(container *ContainerNode, pkgID, relPath st
 	if adapter == nil {
 		return nil, fmt.Errorf("unsupported container kind %q for %s", container.Kind, container.ID)
 	}
-	return adapter.loadPackageSource(r, container, pkgID, relPath)
+	src, err := adapter.loadPackageSource(r, container, pkgID, relPath)
+	if errors.Is(err, buildscript.ErrMissingBuildScript) {
+		return nil, r.missingSource(err)
+	}
+	return src, err
 }
 
 func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, src *buildscript.Source, pkg *api.Package) error {
@@ -609,6 +617,9 @@ func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, s
 }
 
 func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error) {
+	if r.lockPolicy.ReadOnly {
+		return buildscript.InspectBuildScript(src, r.trustChecker)
+	}
 	return buildscript.LoadBuildScriptWithTrustMeta(src, r.trustChecker)
 }
 
@@ -733,7 +744,7 @@ func (r *Resolver) ensureLocalPathContainer(callerContainer *ContainerNode, cont
 	rawAbs := filepath.Clean(filepath.Join(callerContainer.Dir, filepath.FromSlash(relDir)))
 	absPath, escaped, err := resolveContainedDir(callerContainer.Dir, rawAbs)
 	if err != nil {
-		return nil, fmt.Errorf("local path container %s directory %s not found", containerID, rawAbs)
+		return nil, r.missingSource(fmt.Errorf("local path container %s directory %s not found", containerID, rawAbs))
 	}
 	declaredByRemote := !callerContainer.IsLocal() && (!callerContainer.IsLocalPath() || callerContainer.DeclaredByRemote)
 	if declaredByRemote && escaped {
@@ -828,7 +839,13 @@ func (r *Resolver) lockRepo(repoName string) error {
 	if _, ok := r.repoLocks[repoName]; ok {
 		return nil
 	}
-	lock, err := r.repoMgr.Lock(repoName, false)
+	var lock *flock.FileLock
+	var err error
+	if r.lockPolicy.ReadOnly {
+		lock, err = r.repoMgr.LockExisting(repoName)
+	} else {
+		lock, err = r.repoMgr.Lock(repoName, false)
+	}
 	if err != nil {
 		return err
 	}
@@ -841,7 +858,7 @@ func (r *Resolver) resolveRegistryContainer(repoName string) (*ContainerNode, er
 		return nil, err
 	}
 	if !r.repoMgr.Exists(repoName) {
-		return nil, fmt.Errorf("repository '%s' not found", repoName)
+		return nil, r.missingSource(fmt.Errorf("repository '%s' not found", repoName))
 	}
 	if r.repoMgr.IsNative(repoName) {
 		return nil, fmt.Errorf("native repository %q requires '<repo>/<module>' in vmake.json \"modules\"", repoName)
@@ -923,7 +940,7 @@ func (r *Resolver) resolveNativeContainerWithURL(containerID, repoName, modName,
 	key := repo.PackageTreeKey(repoName, modName)
 	urls := []string{gitURL}
 
-	if hasPin && pinCommit != "" && (r.sourceMgr.HasTreeCommitFromURLs(key, pinCommit, urls) || r.sourceMgr.HasCachedCommit(urls, pinCommit) || r.lockPolicy.Offline) {
+	if hasPin && pinCommit != "" && (r.lockPolicy.ReadOnly || r.sourceMgr.HasTreeCommitFromURLs(key, pinCommit, urls) || r.sourceMgr.HasCachedCommit(urls, pinCommit) || r.lockPolicy.Offline) {
 		if !hasExplicitPin {
 			if pinVersion != "" {
 				if err := r.checkConstraints(containerID, pinVersion, semverConstraints); err != nil {
@@ -965,6 +982,9 @@ func (r *Resolver) resolveNativeContainerWithURL(containerID, repoName, modName,
 		}
 		vlog.Verbose("  %s@%s", containerID, repo.ShortCommit(res.Commit))
 	} else {
+		if r.lockPolicy.ReadOnly {
+			return nil, r.missingSource(fmt.Errorf("no resolved commit for %s; run 'vmake deps sync' before inspecting", containerID))
+		}
 		if r.lockPolicy.Offline {
 			return nil, fmt.Errorf("offline mode: cannot list tags for %s without network", containerID)
 		}
@@ -1097,20 +1117,30 @@ func (r *Resolver) applyContainerConstraint(c *ContainerNode, incoming, requirer
 		c.ID, c.Version, strings.Join(c.Constraints, ", "), requirer, incoming)
 }
 
+func (r *Resolver) missingSource(err error) error {
+	if r.lockPolicy.ReadOnly {
+		return fmt.Errorf("%w: %w", ErrSourceRequired, err)
+	}
+	return err
+}
+
 func (r *Resolver) ensureNativeSource(key string, req repo.SourceRequest) (*repo.SourceResult, error) {
 	if r.lockPolicy.Offline {
 		req.Offline = true
 	}
-	if !r.lockPolicy.DryRun {
+	if !r.lockPolicy.ReadOnly && !r.lockPolicy.DryRun {
 		return r.sourceMgr.EnsureSource(req)
 	}
-	if req.Commit != "" && r.sourceMgr.HasTreeCommitFromURLs(key, req.Commit, req.URLs) {
+	if req.Commit != "" && !r.sourceMgr.WouldMaterialize(req) {
 		root := r.sourceMgr.TreeDir(key)
 		url := ""
 		if len(req.URLs) > 0 {
 			url = req.URLs[0]
 		}
 		return &repo.SourceResult{Root: root, SrcDir: filepath.Join(root, "src"), URL: url, Commit: req.Commit}, nil
+	}
+	if r.lockPolicy.ReadOnly {
+		return nil, r.missingSource(fmt.Errorf("no matching checkout for %s at %s; run 'vmake deps sync' before inspecting", key, repo.ShortCommit(req.Commit)))
 	}
 	if r.dryRunMgr == nil {
 		dir, err := os.MkdirTemp("", "vmake-dryrun-*")

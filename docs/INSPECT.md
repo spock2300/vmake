@@ -26,13 +26,13 @@ with auto-exported global-option macros in `globalDefines` (see
 
 The model also reports whether `build/compile_commands.json` and the last
 `build/vmake-build.json` and `build/vmake-test.json` currently exist, along with
-each needed package's active build-key directory. Inspect still does not verify
+each needed package's active build-key directory when known. Inspect still does not verify
 that actions or outputs are fresh, does not read action records, and does not
 predict which targets are up to date. It never writes the compile database or
 either report.
 
 ```
-vmake inspect [-c <profile>] [--no-targets] [--set [package/]option=value ...] [-C <dir>]
+vmake inspect [-c <profile>] [--no-targets] [--set [@unit:][package:]option=value ...] [-C <dir>]
 ```
 
 `-C`/`--project` is the global project-root override: it resolves against the
@@ -74,10 +74,24 @@ produce a `VMAKE_E_OPTION` diagnostic and exit status 1.
 `--no-targets` skips `OnBuild` target declaration for every package. Combined with `--unit`, it reports only the named units: discovering upstream artifact edges requires target declaration.
 `data.packages[].targets` is omitted, and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced. `vmake check-symbols` shares the declaration step but
-treats a declaration failure as fatal. Source-presence warnings, package metadata, options,
-the dependency graph, build directories and report presence are still reported.
-This mode does not execute `OnBuild` at all and is intended for machine consumers
-that only need the package/dependency model.
+treats a declaration failure as fatal. Package metadata, options, dependency edges,
+source presence and report presence remain available.
+
+This mode reads trusted local definitions, matching checkouts and explicit source
+links. It does not fetch, consult the shared cache, change `.gitignore`, update
+trust records or create locks. It takes shared locks only where lock files already
+exist. Missing definitions or required checkouts produce `VMAKE_E_SOURCE_REQUIRED`;
+prepare those dependencies separately. A missing tree needed only for compilation
+still yields `VMAKE_W_SOURCE_MISSING` and a successful model.
+
+Only static toolchain definitions from trusted extensions are loaded. Compiler
+probes and plugin execution are skipped. `buildDir` and `buildKey` are omitted
+unless a package declares `SetCompilerIndependent(true)` and all layout inputs
+are known. A skipped enabled plugin can contribute global flags, so its presence
+makes these fields unavailable even for compiler-independent packages.
+
+Configuration callbacks still run. The interpreter restricts writes, process
+execution and network calls, but is not an OS sandbox. Inspect only trusted projects.
 
 ## Output isolation
 
@@ -345,6 +359,7 @@ follow Go's `encoding/json` ordering. Consecutive runs are byte-identical.
 | Model produced | `status: "ok"` envelope | 0 | empty |
 | Model produced with warnings | `status: "ok"` envelope with warning diagnostics | 0 | one `Warning: ...` line per warning |
 | `Require`/`Configure`/inspection failure | `status: "error"`, no `data` | 1 | one `Error: ...` line |
+| Required local dependency missing with `--no-targets` | `status: "error"`, `code: VMAKE_E_SOURCE_REQUIRED` | 1 | one `Error: ...` line |
 | Invalid `--set` | `status: "error"`, `code: VMAKE_E_OPTION` | 1 | one `Error: ...` line |
 | `--unit` on a single-unit configuration | `status: "error"`, `code: VMAKE_E_OPTION` | 2 | one `Error: ...` line |
 
@@ -354,8 +369,8 @@ failure; stdout contains one JSON document in every row.
 
 ## Side effects
 
-`inspect` acquires the project lock and performs dependency resolution like
-`query`. The missing-source check only reads directories: it does not run git,
+With targets enabled, `inspect` acquires the exclusive project lock and performs
+dependency resolution like `query`. The missing-source check only reads directories: it does not run git,
 touch the network, create `src` symlinks, or write `.vmake_deps`.
 Resolution of native remote packages still follows its normal rules and may
 materialize that package's tree, except packages linked through
@@ -370,5 +385,5 @@ It never writes, updates, or deletes the compile database, reports, or sources
 through vmake's own file operations, and it does not inspect action records or
 outputs. `OnBuild` runs for real during target declaration, so a script that
 writes files or runs commands there has those effects; keep `OnBuild`
-declarative. It does not modify the active configuration. The lock/state files it may create under `.vmake/` are the same
-ones every read-only command creates.
+declarative. It does not modify the active configuration. Only inspection with
+targets enabled may create lock/state files under `.vmake/`.

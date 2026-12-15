@@ -21,7 +21,7 @@ func prepareBuildUnit(ctx *RuntimeContext, logFilter bool, access toolchainAcces
 }
 
 func (opts InspectOptions) toolchainAccess() toolchainAccess {
-	if opts.ConfigOnly {
+	if opts.ConfigOnly || opts.ReadOnly {
 		return definitionOnly
 	}
 	return installedTools
@@ -29,7 +29,7 @@ func (opts InspectOptions) toolchainAccess() toolchainAccess {
 
 func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (*buildPrelude, error) {
 	pre, err := evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess())
-	if err != nil || opts.ConfigOnly {
+	if err != nil || opts.ConfigOnly || opts.ReadOnly {
 		return pre, err
 	}
 	pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, pre.cfg.toolDemand)

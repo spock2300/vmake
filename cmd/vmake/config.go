@@ -26,9 +26,12 @@ In the editor use F1 for help, u to list units, Ctrl+D to review changes and Ctr
 With a top-level units field, prefix each edit with @unit: even with one entry.
 Omit the prefix in files without that field.
 
-Use vmake query config <pkg> to see effective values and defines for a package.
-Use vmake inspect --no-targets to find option keys and choices.
-Use vmake build -s for a one-time override.`,
+Use vmake inspect --no-targets to read local option keys, choices and values.
+Use vmake query config <pkg> for package values and defines (may resolve remote sources).
+
+vmake build -i -s @app://lib:level=info   Override for one build and install
+vmake config --set @app://lib:level=info  Save the override
+vmake config --unset @app://lib:level     Clear it and mask inherited values`,
 		Args: cobra.NoArgs,
 		Run:  app.runConfig,
 	}

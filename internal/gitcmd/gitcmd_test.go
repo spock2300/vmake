@@ -34,3 +34,11 @@ func TestArgsSymlinksFollowsCapability(t *testing.T) {
 		t.Errorf("core.symlinks=%v but SymlinksSupported()=%v", hasSymlinks, fs.SymlinksSupported())
 	}
 }
+
+func TestMetadataQueriesSkipSymlinkProbe(t *testing.T) {
+	for _, arg := range []string{"--exec-path", "config", "rev-parse", "describe"} {
+		if strings.Contains(strings.Join(Args(arg), " "), "core.symlinks=") {
+			t.Errorf("metadata query %s should skip the checkout capability probe", arg)
+		}
+	}
+}

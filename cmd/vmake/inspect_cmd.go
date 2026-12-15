@@ -14,6 +14,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/pipeline"
+	"github.com/spock2300/vmake/pkg/resolver"
 )
 
 const inspectSchemaVersion = 1
@@ -229,7 +230,7 @@ func (app *cliApp) newInspectCmd() *cobra.Command {
 The document reports the project root, active configuration, build mode,
 toolchain, effective global values, roots, packages, targets, package
 dependency graph, the compile-database and build/test-report paths and
-presence, and each needed package's active build directory. Every target reports
+presence, and each needed package's active build directory when known. Every target reports
 its declared file patterns and its own declared cFlags, cxxFlags and ldFlags
 when non-empty, in declaration order: raw AddCFlags, AddCxxFlags and AddLdFlags
 values without package/global flags, toolchain defaults or action signatures.
@@ -252,7 +253,12 @@ options, wrong value types and invalid choice values are rejected.
 With --no-targets, OnBuild target declaration is skipped for every package, so
 data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
 diagnostics are produced. Package, option, graph, source-presence and directory
-data are still reported. With --unit, this mode reports just the named units:
+data are still reported. This mode reads existing trusted sources only. It does
+not fetch, update project state, run extension plugins or probe compilers.
+Build directories and keys are reported only for compiler-independent packages
+with known inputs. Skipped plugins can supply global flags, making keys unknown.
+Missing required local dependencies yield VMAKE_E_SOURCE_REQUIRED.
+With --unit, this mode reports just the named units:
 upstream artifact edges are only known after target declaration.
 
 On success the envelope has status "ok". Inspection failures have status "error"
@@ -263,8 +269,11 @@ using --unit in a single-unit configuration exits 2.`,
 	addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies when targets are declared)")
-	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "skip OnBuild target declaration")
+	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "read existing configuration without writes or OnBuild")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if app.loadPlugins {
+			loadPlugins(app, noTargets)
+		}
 		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
 	}
 	return cmd
@@ -295,7 +304,7 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 	}
 
 	session, failure := app.openInspection(inspectionRequest{
-		project:        projectOptions{execution: execution, root: root, overrides: overrides},
+		project:        projectOptions{execution: execution, root: root, overrides: overrides, policy: &resolver.LockPolicy{ReadOnly: !includeTargets}},
 		quiet:          true,
 		execQuiet:      true,
 		facts:          true,
@@ -304,6 +313,9 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		includeTargets: includeTargets,
 	})
 	if failure != nil {
+		if errors.Is(failure, resolver.ErrSourceRequired) {
+			return fail("VMAKE_E_SOURCE_REQUIRED", failure)
+		}
 		if failure.Kind == pipeline.FailureUsage {
 			err := fail("VMAKE_E_OPTION", failure)
 			if failure.Stage != stageOverride {
