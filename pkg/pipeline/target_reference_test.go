@@ -54,7 +54,6 @@ func TestTargetReferenceResolverRecordsCrossUnitOnlyOnSuccess(t *testing.T) {
 	if err != nil || res.Token != "$target_output(@up://lib:fw)" || len(depUnits) != 1 || depUnits[0] != "//app->up" {
 		t.Fatalf("declaration token res=%+v err=%v depUnits=%v", res, err, depUnits)
 	}
-	// A missing named output is a failure and must not record the dependency.
 	depUnits = nil
 	input.OutputName = "missing"
 	called := false
@@ -68,7 +67,6 @@ func TestTargetReferenceResolverDeclarationVsStrictIntra(t *testing.T) {
 	appCtx := &RuntimeContext{DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"//app": {ID: "//app"}}}}
 	buildCtx := api.NewBuildContext("//app", nil)
 	buildCtx.Target("app").SetKind(api.TargetBinary)
-	// Missing dependency package is represented as a symbolic token during declaration.
 	input := targetRefInput{
 		Mode:         targetRefDeclaration,
 		Op:           targetRefOpOutput,
@@ -79,10 +77,8 @@ func TestTargetReferenceResolverDeclarationVsStrictIntra(t *testing.T) {
 		KnownTargets: map[string]map[string]*api.Target{},
 		RawRef:       "//dep:fw",
 	}
-	// //dep must be a direct dependency before missing-package allowance applies.
 	_ = input
 	input.Mode = targetRefDeclaration
-	// Same-package target is declared before reference and resolves to a token.
 	input.RawRef = ":app"
 	res, err := resolveTargetReference(input)
 	if err != nil || res.Token != "$target_output(//app:app)" {

@@ -2,8 +2,6 @@ package config
 
 import "strings"
 
-// FormatOptionSource renders the public provenance label for one resolved
-// option, appending the owning package when it differs from the reader.
 func FormatOptionSource(resolved ResolvedOption, pkg string) string {
 	source := string(resolved.Provenance)
 	if resolved.Owner != "" && resolved.Owner != pkg {
@@ -12,9 +10,6 @@ func FormatOptionSource(resolved ResolvedOption, pkg string) string {
 	return source
 }
 
-// OptionSource looks up the provenance label for a bare or package:option
-// reference using this immutable effective configuration snapshot. canonical
-// maps a package reference written relative to pkg into its canonical ID.
 func (ec *EffectiveConfig) OptionSource(pkg, raw string, canonical func(string) string) string {
 	name := strings.TrimSpace(raw)
 	if name == "" || ec == nil {

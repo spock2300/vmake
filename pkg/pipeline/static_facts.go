@@ -6,9 +6,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-// staticPackageFacts is the immutable package-definition fact set collected
-// once per workspace from OnConfig. Unit contexts read this single value
-// instead of keeping parallel copied maps.
 type staticPackageFacts struct {
 	options             map[string]map[string]*api.Option
 	kconfigs            map[string][]*api.KConfigEntry
@@ -61,8 +58,6 @@ func (ctx *RuntimeContext) facts() *staticPackageFacts {
 	return ctx.staticFacts
 }
 
-// detachFacts gives this context a private copy of the mutable derived
-// global-options map while keeping the other static maps shared read-only.
 func (ctx *RuntimeContext) detachFacts() *staticPackageFacts {
 	if ctx == nil {
 		return nil
@@ -76,8 +71,6 @@ func (ctx *RuntimeContext) detachFacts() *staticPackageFacts {
 	return clone
 }
 
-// cloneKConfigFacts isolates a context's Kconfig rebase from the canonical
-// workspace fact value and from other build units.
 func (ctx *RuntimeContext) cloneKConfigFacts() {
 	if ctx == nil {
 		return

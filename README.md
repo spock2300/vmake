@@ -172,6 +172,7 @@ vmake/
 │   ├── plugin/          # Extension plugin system (importable from plugins)
 │   ├── build/           # Compilation, linking, and cache management
 │   ├── buildscript/     # Build script scan, interpret, load
+│   ├── externalplan/    # External build plan schema, token lowering and action specs
 │   ├── pipeline/        # Phase orchestration (require/configure/build)
 │   ├── config/          # Configuration storage
 │   ├── kconfig/         # Kconfig preset handling for firmware builds

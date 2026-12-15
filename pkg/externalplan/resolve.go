@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// Paths supplies the three roots used by plan tokens. BuildDir may be the
-// internal build-dir placeholder when a plan is resolved for inspection, so
-// BuildDirReady records whether WorkDir can really resolve to a build tree.
 type Paths struct {
 	PlanDir       string
 	SourceDir     string
@@ -291,8 +288,6 @@ func resolvePathTemplate(field, raw, base string, paths Paths, resolveDynamic to
 	return filepath.Clean(filepath.Join(base, filepath.FromSlash(expanded))), nil
 }
 
-// Resolve validates p and returns a copy whose paths, action inputs/outputs,
-// commands and environment have all plan tokens expanded.
 func (p *Plan) Resolve(paths Paths) (*Plan, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err

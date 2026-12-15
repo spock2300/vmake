@@ -40,6 +40,20 @@ func resolvePkgPath(sourceDir, buildDir, path string) string {
 	return resolveWorkPath(sourceDir, expandBuildDirToken(buildDir, path))
 }
 
+func FormatTargetOutputToken(canonicalPkg, targetName, outputName string) string {
+	if outputName != "" {
+		return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + "#" + outputName + ")"
+	}
+	return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + ")"
+}
+
+func FormatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {
+	if outputName != "" {
+		return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
+	}
+	return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
+}
+
 func splitTargetOutputToken(token string) (targetRef, outName string, ok bool) {
 	if !strings.HasPrefix(token, api.BindTargetOutputTokenPrefix()) || !strings.HasSuffix(token, ")") {
 		return "", "", false

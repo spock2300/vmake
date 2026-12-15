@@ -112,8 +112,6 @@ func filteredUnitClosures(unitOrder []string, graphs map[string]*build.BuildGrap
 			extras[edge.Unit] = appendUniqueString(extras[edge.Unit], fullName)
 		}
 	}
-	// Ensure skipped units carry a non-nil active map so installation does not
-	// fall back to the graph's full active closure.
 	for _, unit := range unitOrder {
 		if closures[unit].Active == nil {
 			closures[unit] = build.TargetClosure{Active: map[string]bool{}, Activation: map[string]build.ActivationKind{}}

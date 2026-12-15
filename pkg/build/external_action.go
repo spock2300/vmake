@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/envsig"
@@ -43,8 +44,8 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 	prof := s.profileFor(resolved.Node.PkgName)
 	spec := s.packages[resolved.Node.PkgName]
 	actionRan := false
-	for index, action := range actions {
-		planned, prepared, err := s.planExternalAction(resolved, pkgInfo, prof, spec, index, action)
+	for _, action := range actions {
+		planned, prepared, err := s.planExternalAction(resolved, pkgInfo, prof, spec, action)
 		if err != nil {
 			return false, err
 		}
@@ -74,7 +75,6 @@ func (s *Scheduler) planExternalAction(
 	pkgInfo *PkgInfo,
 	prof *toolProfile,
 	spec PackageSpec,
-	index int,
 	action externalplan.Action,
 ) (*plannedAction, *preparedExternalAction, error) {
 	buildDir := pkgInfo.EffectiveBuildDir()
@@ -111,7 +111,9 @@ func (s *Scheduler) planExternalAction(
 	if err != nil {
 		return nil, nil, err
 	}
-	recordKey := fmt.Sprintf("%s:external:%d", resolved.Node.Target.Name(), index)
+	outputs := append([]string(nil), prepared.outputs...)
+	sort.Strings(outputs)
+	recordKey := fmt.Sprintf("%s:external:%s", resolved.Node.Target.Name(), pathKey(strings.Join(outputs, "\x00")))
 	planned := &plannedAction{
 		Kind:               "external-plan",
 		Target:             resolved.Node.FullName,

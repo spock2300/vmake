@@ -60,9 +60,7 @@ func (ctx *RuntimeContext) packagePhaseFacts(in packagePhaseFactsInput) (api.Bin
 		EnsureConfig:        in.EnsureConfig,
 		Budget:              in.Budget,
 		Context:             in.Context,
-	}
-	if in.Phase == api.BindPhaseBuild {
-		facts.Host = hostFactsFor(ctx, in.Name)
+		Host:                hostFactsFor(ctx, in.Name),
 	}
 	return facts, nil
 }

@@ -125,7 +125,7 @@ func validateTarget(t *Target) error {
 	if strings.TrimSpace(t.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if strings.ContainsAny(t.Name, " \t\r\n/:") {
+	if strings.ContainsAny(t.Name, " \t\r\n/:#") {
 		return fmt.Errorf("invalid target name %q", t.Name)
 	}
 	switch t.Kind {
@@ -219,7 +219,6 @@ func validateAction(a Action) error {
 	return nil
 }
 
-// IsCacheable reports whether the action may reuse its incremental record.
 func (a Action) IsCacheable() bool {
 	return a.Cacheable == nil || *a.Cacheable
 }

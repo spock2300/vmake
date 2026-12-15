@@ -12,9 +12,6 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-// Intent is the configuration-declared Kconfig content request for one
-// package. Plain build options and source-tree .config files do not create an
-// intent.
 type Intent struct {
 	Preset string
 	Text   string
@@ -32,8 +29,6 @@ func RequestedIntent(entry *config.EntryConfig) Intent {
 
 func (i Intent) Empty() bool { return i.Preset == "" && i.Text == "" }
 
-// ValidateBuildConfigPath enforces a normalized relative path contained by
-// the package build directory.
 func ValidateBuildConfigPath(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -53,9 +48,6 @@ func ValidateBuildConfigPath(raw string) (string, error) {
 	return cleaned, nil
 }
 
-// ClaimOptions describes one package's Kconfig content location and intent.
-// BuildDir may be empty while a tree is unmaterialized; artifact identity is
-// still stable through Package, Unit and BuildRel.
 type ClaimOptions struct {
 	Entry     *api.KConfigEntry
 	Unit      string
@@ -65,9 +57,6 @@ type ClaimOptions struct {
 	BuildDir  string
 }
 
-// Claim is the single identity for one Kconfig content target. Shared source
-// .config claims with different content conflict; per-unit build artifacts
-// have distinct identities.
 type Claim struct {
 	unit      string
 	pkg       string
@@ -154,9 +143,6 @@ func (c *Claim) ReadText() (string, bool) {
 	return string(data), err == nil
 }
 
-// PresetRequest is the single preset-generation entry point. It covers source
-// .config files, per-unit build artifacts, and the editor's explicit force
-// regeneration mode.
 type PresetRequest struct {
 	Entry          *api.KConfigEntry
 	SelectedPreset string
@@ -232,8 +218,6 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 	return true, nil
 }
 
-// Ensure applies the claim's generation guard: explicit text never generates;
-// explicit preset claims generate once; default claims skip a nonempty file.
 func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
 	if c == nil || c.intent.Text != "" || c.generated {
 		return false, nil

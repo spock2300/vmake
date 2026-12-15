@@ -55,3 +55,24 @@ func TestHostFactsCaptureImmutableOptionSourceSnapshot(t *testing.T) {
 		t.Fatalf("captured OptionSource changed from %q to %q after live config changed", before, got)
 	}
 }
+
+func TestPackagePhaseFactsIncludesHostFactsForAllPhases(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	ctx.ProfileName = "profile-x"
+	app := ctx.DepGraph.Packages["//app"]
+	for _, phase := range []api.BindPhase{api.BindPhaseConfigureDeps, api.BindPhaseBuild, api.BindPhaseInstall, api.BindPhaseClean} {
+		facts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
+			Phase:    phase,
+			Name:     "//app",
+			Node:     app,
+			Dirs:     api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()},
+			Platform: api.Platform{OS: "none"},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", phase, err)
+		}
+		if facts.Host.ActiveProfile != "profile-x" || facts.Host.ProjectRoot == "" || facts.Host.OptionSource == nil {
+			t.Fatalf("%s host facts = %+v", phase, facts.Host)
+		}
+	}
+}

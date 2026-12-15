@@ -32,7 +32,7 @@ func Main(p *api.Package) {
 }
 `,
 	})
-	writePlan := func(producerDigest, tag, envTag string, metadata bool, cacheable *bool) {
+	writePlan := func(producerDigest, tag, envTag, actionName string, metadata bool, cacheable *bool) {
 		meta := ""
 		if metadata {
 			meta = `,"provenance":{"source":"gn"},"metadata":{"variant":"b"}`
@@ -49,14 +49,14 @@ func Main(p *api.Package) {
 				"kind": "void",
 				"install": true%s,
 				"actions": [{
-					"name": "copy",
+					"name": %q,
 					"command": ["sh", "{source}/build.sh", %q, "{output}", %q],
 					"env": {"TAG": %q},
 					"inputs": ["input.txt"],
 					"outputs": ["artifact.txt"]%s
 				}]
 			}]
-		}`, producerDigest, meta, counter, tag, envTag, cache)
+		}`, producerDigest, meta, actionName, counter, tag, envTag, cache)
 		if err := os.WriteFile(filepath.Join(root, "plan.json"), []byte(plan), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +86,7 @@ func Main(p *api.Package) {
 		return string(data)
 	}
 
-	writePlan("digest-a", "v1", "one", false, nil)
+	writePlan("digest-a", "v1", "one", "copy", false, nil)
 	build("initial build")
 	if got := runCount(); got != 1 {
 		t.Fatalf("initial run count = %d, want 1", got)
@@ -95,7 +95,7 @@ func Main(p *api.Package) {
 		t.Fatalf("initial artifact = %q", got)
 	}
 
-	writePlan("digest-a", "v2", "one", false, nil)
+	writePlan("digest-a", "v2", "one", "copy", false, nil)
 	build("command change build")
 	if got := runCount(); got != 2 {
 		t.Fatalf("command change run count = %d, want 2", got)
@@ -104,7 +104,7 @@ func Main(p *api.Package) {
 		t.Fatalf("command change artifact = %q", got)
 	}
 
-	writePlan("digest-a", "v2", "two", false, nil)
+	writePlan("digest-a", "v2", "two", "copy", false, nil)
 	build("env change build")
 	if got := runCount(); got != 3 {
 		t.Fatalf("env change run count = %d, want 3", got)
@@ -113,14 +113,20 @@ func Main(p *api.Package) {
 		t.Fatalf("env change artifact = %q", got)
 	}
 
-	writePlan("digest-b", "v2", "two", true, nil)
+	writePlan("digest-b", "v2", "two", "copy", true, nil)
 	build("metadata-only build")
 	if got := runCount(); got != 3 {
 		t.Fatalf("metadata-only build reran: run count = %d, want 3", got)
 	}
 
+	writePlan("digest-b", "v2", "two", "renamed", true, nil)
+	build("action rename build")
+	if got := runCount(); got != 3 {
+		t.Fatalf("action rename reran: run count = %d, want 3", got)
+	}
+
 	falseValue := false
-	writePlan("digest-b", "v2", "two", true, &falseValue)
+	writePlan("digest-b", "v2", "two", "copy", true, &falseValue)
 	build("uncacheable build")
 	if got := runCount(); got != 4 {
 		t.Fatalf("uncacheable build run count = %d, want 4", got)

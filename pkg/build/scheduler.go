@@ -379,8 +379,11 @@ func (s *Scheduler) runClosure(closure TargetClosure) []error {
 	}
 	sortByName(ready)
 	workers := s.numWorkers
-	if workers < 1 {
-		workers = 1
+	if workers <= 0 {
+		workers = runtime.NumCPU()
+		if workers < 1 {
+			workers = 1
+		}
 	}
 	completed := make(chan targetRunResult, len(closure.Order))
 	inFlight := 0

@@ -64,20 +64,6 @@ type targetReference struct {
 	MetaFound  bool
 }
 
-func formatTargetOutputToken(canonicalPkg, targetName, outputName string) string {
-	if outputName != "" {
-		return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + "#" + outputName + ")"
-	}
-	return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + ")"
-}
-
-func formatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {
-	if outputName != "" {
-		return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
-	}
-	return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
-}
-
 func resolveTargetReference(in targetRefInput) (targetReference, error) {
 	if in.Op == targetRefOpTarget && strings.HasPrefix(in.RawRef, "@") {
 		return targetReference{}, nil
@@ -284,12 +270,12 @@ func applyTargetOperation(in targetRefInput, res targetReference) (targetReferen
 				}
 			}
 			if res.CrossUnit {
-				res.Token = formatCrossUnitTargetOutputToken(res.Unit, res.Package, res.TargetName, in.OutputName)
+				res.Token = build.FormatCrossUnitTargetOutputToken(res.Unit, res.Package, res.TargetName, in.OutputName)
 				if in.Cross != nil && in.Cross.onDepUnit != nil {
 					in.Cross.onDepUnit(in.CallerPkg, res.Unit)
 				}
 			} else {
-				res.Token = formatTargetOutputToken(res.Package, res.TargetName, in.OutputName)
+				res.Token = build.FormatTargetOutputToken(res.Package, res.TargetName, in.OutputName)
 			}
 			return res, nil
 		}

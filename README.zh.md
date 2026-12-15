@@ -154,6 +154,7 @@ vmake/
 │   ├── plugin/          # 扩展插件系统（插件可导入）
 │   ├── build/           # 编译、链接、缓存管理
 │   ├── buildscript/     # 构建脚本扫描、解释、加载
+│   ├── externalplan/    # 外部构建计划 schema、令牌降级与动作规格
 │   ├── pipeline/        # 阶段编排（require/configure/build）
 │   ├── config/          # 配置存储
 │   ├── kconfig/         # 固件构建的 Kconfig 预设处理

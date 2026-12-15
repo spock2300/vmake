@@ -29,7 +29,6 @@ func RenameRetry(oldpath, newpath string) error {
 	return retryTransient(func() error { return os.Rename(oldpath, newpath) })
 }
 
-// ReplaceFile atomically replaces newpath with oldpath.
 func ReplaceFile(oldpath, newpath string) error {
 	from, err := windows.UTF16PtrFromString(oldpath)
 	if err != nil {

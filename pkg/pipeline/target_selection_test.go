@@ -85,8 +85,6 @@ func TestSelectUnitClosuresRetainsCrossUnitDependencyAndSkipsUnmatchedUnit(t *te
 		t.Fatalf("install closures lost selected target or cross-unit dep: app=%v fw=%v", app.Install.Order, fw.Install.Order)
 	}
 
-	// A unit filter that matches only the upstream unit must skip the unrelated
-	// downstream unit without failing.
 	closures, err = selectUnitClosures(order, graphs, false, build.TargetFilter{Targets: []string{"//lib:helper"}})
 	if err != nil {
 		t.Fatal(err)

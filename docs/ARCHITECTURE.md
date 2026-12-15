@@ -631,6 +631,7 @@ EntryConfig
 | API 定义 | `pkg/api/` | 公共 API，构建脚本可导入 |
 | 插件系统 | `pkg/plugin/` | 扩展插件管理、解释、加载 |
 | 构建脚本系统 | `pkg/buildscript/` | 扫描、解释、加载构建脚本 |
+| 外部构建计划 | `pkg/externalplan/` | 计划 JSON 结构校验、字段级令牌解析/降级与动作规格 |
 | 依赖解析 | `pkg/resolver/` | 依赖图解析、拓扑排序 |
 | 构建系统 | `pkg/build/` | 编译、链接、调度、安装、统一图展开（`BuildTargetGraph`） |
 | 构建报告 | `pkg/buildreport/` | `vmake-build.json`/`vmake-test.json`（schemaVersion 2）与 GNU/脚本诊断提取 |
