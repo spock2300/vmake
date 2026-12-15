@@ -10,6 +10,24 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
+func TestConfigHelpExplainsPersistentUnitEdits(t *testing.T) {
+	state := canonicalTempDir(t)
+	stdout, stderr, code := runCLI(t, state, state, []string{"HOME=" + state}, "config", "--help")
+	if code != 0 {
+		t.Fatalf("config --help failed (code=%d): %s", code, stderr)
+	}
+	for _, want := range []string{
+		"write to the selected configuration file",
+		"top-level units", "even with one entry",
+		"@unit:[pkg:]option=value", "@unit:[pkg:]option)",
+		"vmake query config <pkg>", "vmake inspect --no-targets", "vmake build -s",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("config --help is missing %q", want)
+		}
+	}
+}
+
 func TestConfigLeafSafeMultiUnitSetUnsetAndDoctor(t *testing.T) {
 	dir := canonicalTempDir(t)
 	state := canonicalTempDir(t)

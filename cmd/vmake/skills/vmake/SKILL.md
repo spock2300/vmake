@@ -67,11 +67,14 @@ vmake                                  # Build all default targets in needed pac
 vmake build -j 8 -i                    # Parallel compile (-j0 = CPU count) + install to install/
 vmake rebuild                          # Clean + build
 vmake test                             # Build & run native test targets (cross: vmake build --tests)
-vmake config --set //:opt=val          # Set option override ([pkg:]opt=val); --unset to revert
+vmake config --set //:opt=val          # Save in a file without a top-level units field
+vmake config --set @app://lib:opt=val  # Files with units require @unit: even for one entry
+vmake build -s @app://lib:opt=val      # Override for this build only
 vmake config check --all               # Validate all tracked profiles under configs/
 vmake config explain //lib             # Why is a package active or inactive?
 vmake config explain //lib --goal active --check --json  # Read-only suggestions for a single unit
-vmake inspect                          # JSON project model (--no-targets skips OnBuild)
+vmake query config @app://lib          # Effective values and defines for a known package
+vmake inspect --no-targets             # Discover packages, option keys and choices without OnBuild
 vmake query targets                    # Declared targets without building (vmake query = tree)
 vmake deps status                      # Dependency versions, pins, working trees, cache state
 vmake deps check                       # Audit cycles, internal/ visibility, and header boundaries
@@ -121,7 +124,7 @@ Read the matching reference before acting on that area:
 | Task / Area | Reference | Example |
 | --- | --- | --- |
 | Package containers, `vmake.json`, `AddRequires`, `vmake.lock` v2, `pkg link`, `internal/` & header boundaries, repo/ext trust | [references/containers-and-deps.md](references/containers-and-deps.md) | [examples/multi-package.md](examples/multi-package.md), [examples/third-party.md](examples/third-party.md) |
-| Options, `configs/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes, default flags & `Remove*Flags` | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
+| Option lookup, saved and temporary overrides, `configs/**/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes, default flags & `Remove*Flags` | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
 | Target kinds, `AddPublic*`, incremental `TargetVoid`, `UseTargetOutput`, host packages, CMake/prebuilt, symbols, RTOS/KConfig, `OnInstall`/`OnClean`, `script.module` | [references/advanced-build.md](references/advanced-build.md) | [examples/embedded-firmware.md](examples/embedded-firmware.md), [examples/lifecycle-hooks.md](examples/lifecycle-hooks.md), [examples/subbuild.md](examples/subbuild.md), [examples/symbol-management.md](examples/symbol-management.md) |
 | Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |

@@ -20,15 +20,23 @@ func (app *cliApp) newConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Edit the active build configuration or manage configuration files",
 		Long: `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.
-In the editor use F1 for help, u to list units, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.`,
+In the editor use F1 for help, u to list units, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.
+
+--set and --unset write to the selected configuration file (active or chosen with -c).
+With a top-level units field, prefix each edit with @unit: even with one entry.
+Omit the prefix in files without that field.
+
+Use vmake query config <pkg> to see effective values and defines for a package.
+Use vmake inspect --no-targets to find option keys and choices.
+Use vmake build -s for a one-time override.`,
 		Args: cobra.NoArgs,
 		Run:  app.runConfig,
 	}
 	addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil,
-		"Set option value non-interactively (format: [pkg:]option=value)")
+		"Set an option ([pkg:]option=value or @unit:[pkg:]option=value)")
 	cmd.Flags().StringArrayVarP(&unsetFlags, "unset", "u", nil,
-		"Remove explicit option override and revert to default (format: [pkg:]option)")
+		"Clear an override and mask any inherited value ([pkg:]option or @unit:[pkg:]option)")
 	cmd.AddCommand(app.newConfigListCmd(), app.newConfigUseCmd(), app.newConfigCopyCmd(), app.newConfigDescribeCmd(), app.newConfigCheckCmd(), app.newConfigExplainCmd())
 	return cmd
 }

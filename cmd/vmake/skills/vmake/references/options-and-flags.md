@@ -32,6 +32,28 @@ vmake build -c release_o3          # Build statelessly without changing .vmake/l
 vmake config check --all           # Validate all tracked configurations
 ```
 
+## Finding and changing an option
+
+For a known package, `vmake query config //lib` prints effective values and defines. In a multi-unit configuration, qualify the package or use `--unit`. The query skips packages that are inactive in that unit.
+
+```bash
+vmake query config @app://lib
+vmake inspect --no-targets --unit app
+```
+
+When the package, key or allowed values are unknown, use `vmake inspect --no-targets`. Omit `--unit` to discover all units. In `data` (or each `data.units[]`), match `packages[]` by `name` and check `needed`. Read `options[key]` for the effective value and `optionDefs[key].values` for choices when present. For global options use `global` and `globalOptionDefs`. See [references/inspect.md](inspect.md).
+
+Choose the command for the intended scope. These examples are alternatives.
+
+```bash
+vmake build -s @app://lib:level=info                # This build only
+vmake config --set @app://lib:level=info           # Save in the active file
+vmake config -c release --set @app://lib:level=info # Save in release without switching
+vmake config --unset @app://lib:level              # Clear in the active file
+```
+
+Files without a top-level `units` field use `[pkg:]option=value`. With a top-level `units` field, every `config --set` or `--unset` requires `@unit:` even if `units` has only one entry. Omit `=value` for `--unset`, which masks inherited values in the selected file and leaves parents unchanged. An unqualified `build -s` applies to every matching unit. To verify a saved edit, query the same configuration without `-s`.
+
 ## Explaining inactive packages
 
 An inactive package can be preconfigured. Its own settings do not make it reachable. Inspect the incoming edges and controlling options first. In a multi-unit project:
