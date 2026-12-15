@@ -11,6 +11,7 @@ import (
 )
 
 type BuildResult struct {
+	filteredPlan     *MultiUnitPlan
 	MultiUnit        bool
 	Units            []UnitBuildResult
 	Targets          []build.TargetResult

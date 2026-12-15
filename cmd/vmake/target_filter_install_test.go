@@ -12,7 +12,9 @@ func TestFilteredSingleUnitBuildInstallsOnlySelectedTarget(t *testing.T) {
 	root := canonicalTempDir(t)
 	state := canonicalTempDir(t)
 	writeCLIFiles(t, root, map[string]string{
-		"vmake.json": `{"roots":["//app"]}`,
+		"app/two.txt":  "old",
+		"app/data.txt": "static",
+		"vmake.json":   `{"roots":["//app"]}`,
 		"app/build.go": `package main
 import (
 	"os"
@@ -25,12 +27,24 @@ func writeTarget(p *api.Package, file string, data string) error {
 }
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		one := ctx.BuildPath("one.bin")
+		one := ctx.BuildPath("outputs", "one.bin")
 		ctx.Target("one").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(one).SetInstall(true).
 			SetBuildFunc(func(p *api.Package) error { return writeTarget(p, one, "ONE") })
-		two := ctx.BuildPath("two.bin")
-		ctx.Target("two").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(two).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error { return writeTarget(p, two, "TWO") })
+		two := ctx.BuildPath("outputs", "two.bin")
+		ctx.Target("two").SetKind(api.TargetVoid).AddInputs("two.txt").AddOutputs(two).SetInstall(true).
+			SetBuildFunc(func(p *api.Package) error {
+				data, err := os.ReadFile("two.txt")
+				if err != nil { return err }
+				return writeTarget(p, two, string(data))
+			})
+		ctx.AddInstalls(two, "two-copy.bin")
+		ctx.AddInstalls(filepath.Join(filepath.Dir(two), "TWO.bin"), "case-alias.bin")
+		ctx.AddInstalls(filepath.Dir(two), "copies")
+		ctx.AddInstalls("data.txt", "data.txt")
+		check := ctx.BuildPath("test-only.bin")
+		ctx.Target("check").SetKind(api.TargetVoid).SetTest(true).AddInputs("build.go").AddOutputs(check).
+			SetBuildFunc(func(p *api.Package) error { return writeTarget(p, check, "TEST") })
+		ctx.AddInstalls(check, "test-copy.bin")
 	})
 }
 `,
@@ -61,9 +75,66 @@ func Main(p *api.Package) {
 		t.Fatalf("filtered build targets = %+v", report.Targets)
 	}
 
+	build := func(args ...string) {
+		t.Helper()
+		if out, stderr, code := runCLI(t, root, state, nil, append([]string{"build", "-i"}, args...)...); code != 0 {
+			t.Fatalf("build %v: %s %s", args, out, stderr)
+		}
+	}
+	check := func(name, want string) {
+		t.Helper()
+		if data, err := os.ReadFile(filepath.Join(root, "install", name)); err != nil || string(data) != want {
+			t.Errorf("installed %s = %q, %v, want %q", name, data, err, want)
+		}
+	}
+	build()
+	check("two-copy.bin", "old")
+	check("copies/two.bin", "old")
+	writeCLIFiles(t, root, map[string]string{"app/two.txt": "changed"})
+	build("--target", "//app:one")
+	check("copies/one.bin", "ONE")
+	check("data.txt", "static")
+	for _, name := range []string{"two.bin", "two-copy.bin", "copies/two.bin", "case-alias.bin"} {
+		if _, err := os.Stat(filepath.Join(root, "install", name)); !os.IsNotExist(err) {
+			t.Errorf("filtered output still installed: %s", name)
+		}
+	}
+	reportBytes, err = os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
+	if err != nil || strings.Contains(string(reportBytes), "two.bin") || strings.Contains(string(reportBytes), "two-copy.bin") {
+		t.Errorf("filtered output in report or unreadable report: %v", err)
+	}
+	build("--tests", "--package", "//app")
+	check("two-copy.bin", "changed")
+	check("copies/two.bin", "changed")
+	if _, err := os.Stat(filepath.Join(root, "install", "test-copy.bin")); !os.IsNotExist(err) {
+		t.Errorf("test-only output installed: %v", err)
+	}
+
 	out, stderr, code = runCLI(t, root, state, []string{"HOME=" + state}, "build", "--target", "//app:one", "--target", "//app:missing")
 	if code == 0 || !strings.Contains(out+stderr, "matched no active targets") || !strings.Contains(out+stderr, "//app:missing") {
 		t.Fatalf("partially unmatched filter accepted: code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+}
+
+func TestFilteredBuildDoesNotRequireUnselectedOutputDirectory(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{
+		"blocked": "file, not a directory",
+		"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("one").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		ctx.Target("two").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs("blocked/other.bin").
+			SetBuildFunc(func(*api.Package) error { return nil })
+	})
+}`,
+	})
+	for _, args := range [][]string{{"build", "--target", "//:one"}, {"build", "-i", "--target", "//:one"}} {
+		out, stderr, code := runCLI(t, root, state, []string{"HOME=" + state}, args...)
+		if code != 0 {
+			t.Fatalf("filtered build %v: %s %s", args, out, stderr)
+		}
 	}
 }
 
@@ -140,6 +211,8 @@ import (
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		bootBin := ctx.TargetOutput("@boot://boot:boot")
+		ctx.AddInstalls(bootBin, "boot-copy.bin")
+		ctx.AddInstalls(filepath.Join(filepath.Dir(bootBin), "extra.bin"), "extra-copy.bin")
 		out := ctx.BuildPath("app.bin")
 		t := ctx.Target("app").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true)
 		t.SetBuildFunc(func(p *api.Package) error {
@@ -179,7 +252,14 @@ func Main(p *api.Package) {
 }
 `,
 	})
-	out, stderr, code := runCLI(t, root, state, []string{"HOME=" + state}, "build", "-i", "--target", "//app:app")
+	out, stderr, code := runCLI(t, root, state, []string{"HOME=" + state}, "build", "-i")
+	if code != 0 {
+		t.Fatalf("full build failed: %s %s", out, stderr)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "install", "extra-copy.bin")); err != nil || string(got) != "EXTRA" {
+		t.Fatalf("extra install output = %q, %v", got, err)
+	}
+	out, stderr, code = runCLI(t, root, state, nil, "build", "-i", "--target", "//app:app")
 	if code != 0 {
 		t.Fatalf("filtered multi-unit build failed (code=%d): stdout=%s stderr=%s", code, out, stderr)
 	}
@@ -189,7 +269,10 @@ func Main(p *api.Package) {
 	if got, err := os.ReadFile(filepath.Join(root, "install", "boot.bin")); err != nil || string(got) != "BOOT" {
 		t.Fatalf("cross-unit dependency was not retained/installed: %q, %v", got, err)
 	}
-	for _, name := range []string{"extra.bin", "other.bin"} {
+	if got, err := os.ReadFile(filepath.Join(root, "install", "boot-copy.bin")); err != nil || string(got) != "BOOT" {
+		t.Fatalf("cross-unit extra install output = %q, %v", got, err)
+	}
+	for _, name := range []string{"extra.bin", "extra-copy.bin", "other.bin"} {
 		if _, err := os.Stat(filepath.Join(root, "install", name)); !os.IsNotExist(err) {
 			t.Fatalf("unselected %s was installed: %v", name, err)
 		}

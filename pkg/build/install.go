@@ -2,9 +2,11 @@ package build
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
@@ -24,6 +26,7 @@ type PkgInstallInfo struct {
 }
 
 type ArtifactInstaller struct {
+	Outputs       InstallOutputs
 	ctx           context.Context
 	graph         *BuildGraph
 	closure       TargetClosure
@@ -33,6 +36,47 @@ type ArtifactInstaller struct {
 	installType   string
 	installed     map[string]bool
 	files         []InstalledFile
+}
+
+// Only declared outputs can be excluded. Extra installs may also contain
+// static resources, or refer to the same file via a link or different casing.
+// Size only narrows the search; file identity decides ownership.
+type InstallOutputs map[int64][]installOutput
+
+type installOutput struct {
+	info     os.FileInfo
+	selected bool
+}
+
+func (s InstallOutputs) Record(p ArtifactPlacement, sourceDir string, selected bool) error {
+	files := p.outputFiles(sourceDir)
+	if p.ImportLib != "" {
+		files = append(files, p.ImportLib)
+	}
+	for _, file := range files {
+		info, err := os.Stat(file)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		s[info.Size()] = append(s[info.Size()], installOutput{info, selected})
+	}
+	return nil
+}
+
+func (s InstallOutputs) excludes(info os.FileInfo) bool {
+	declared := false
+	for _, output := range s[info.Size()] {
+		if os.SameFile(info, output.info) {
+			if output.selected {
+				return false
+			}
+			declared = true
+		}
+	}
+	return declared
 }
 
 type InstalledFile struct {
@@ -245,7 +289,7 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 }
 
 func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target, pkgInfo *PkgInstallInfo, placement ArtifactPlacement) error {
-	outputs := unique(append(append([]string{}, placement.VoidOutputs...), placement.PostLinkOutputs...))
+	outputs := placement.outputFiles(i.pkgDirs[pkgName].SourceDir)
 	if len(outputs) == 0 {
 		return nil
 	}
@@ -400,12 +444,29 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 			return fmt.Errorf("failed to stat %s: %w", srcPath, err)
 		}
 
+		if i.Outputs.excludes(info) {
+			continue
+		}
 		if info.IsDir() {
 			vlog.Info("  INSTALL DIR %s -> %s", item.Src, destPath)
-			if err := copyDirWithFilter(srcPath, destPath, CopyFilter(pkgInfo.InstallFilter), func(source, destination string) { i.recordFile(pkgName, "", source, destination) }); err != nil {
+			var statErr error
+			filter := func(path string, isDir bool) bool {
+				if statErr != nil || (pkgInfo.InstallFilter != nil && !pkgInfo.InstallFilter(path, isDir)) {
+					return false
+				}
+				if len(i.Outputs) == 0 || isDir {
+					return true
+				}
+				var file os.FileInfo
+				file, statErr = os.Stat(path)
+				return statErr == nil && !i.Outputs.excludes(file)
+			}
+			if err := copyDirWithFilter(srcPath, destPath, filter, func(source, destination string) { i.recordFile(pkgName, "", source, destination) }); err != nil {
 				return err
 			}
-
+			if statErr != nil {
+				return statErr
+			}
 		} else {
 			vlog.Info("  INSTALL %s -> %s", item.Src, destPath)
 			if err := fs.EnsureDir(filepath.Dir(destPath)); err != nil {

@@ -13,7 +13,7 @@ import (
 	"github.com/spock2300/vmake/pkg/build"
 )
 
-func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOptions, effectivePrefix string) error {
+func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOptions, effectivePrefix string, outputs build.InstallOutputs) error {
 	stageBase, err := os.MkdirTemp(filepath.Dir(effectivePrefix), ".vmake-unit-install-*")
 	if err != nil {
 		return fmt.Errorf("create multi-unit install staging dir: %w", err)
@@ -42,6 +42,7 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 			return err
 		}
 		installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, uStage)
+		installer.Outputs = outputs
 		installer.SetInstallType(opts.InstallType)
 		if u.InstallClosure.Active != nil {
 			installer.SetClosure(u.InstallClosure)

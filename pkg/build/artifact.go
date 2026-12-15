@@ -81,6 +81,18 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 
 func (p ArtifactPlacement) ImportLibPath() string { return p.ImportLib }
 
+// Use the same output paths for reporting and filtered install ownership.
+func (p ArtifactPlacement) outputFiles(sourceDir string) []string {
+	if p.Kind == api.TargetVoid {
+		return unique(append(append([]string{}, p.VoidOutputs...), p.PostLinkOutputs...))
+	}
+	outputs := []string{}
+	if p.Kind != api.TargetObject {
+		outputs = append(outputs, resolveWorkPath(sourceDir, p.OutputPath))
+	}
+	return append(outputs, p.PostLinkOutputs...)
+}
+
 func (p ArtifactPlacement) StagedLibPath() string {
 	if p.StageLibDir == "" {
 		return ""

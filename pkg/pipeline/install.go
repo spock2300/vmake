@@ -71,8 +71,15 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		}
 	}
 
+	var outputs build.InstallOutputs
+	if result.filteredPlan != nil {
+		outputs, err = result.filteredPlan.installOutputs()
+		if err != nil {
+			return err
+		}
+	}
 	if result.MultiUnit {
-		if err := installMultiUnitIntoPrefix(ctx, result, opts, effectivePrefix); err != nil {
+		if err := installMultiUnitIntoPrefix(ctx, result, opts, effectivePrefix, outputs); err != nil {
 			return err
 		}
 		if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
@@ -96,6 +103,7 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		Ctx:              ctx,
 	}
 	installer := build.NewArtifactInstaller(result.Graph, result.PkgDirs, effectivePrefix)
+	installer.Outputs = outputs
 	installer.SetInstallType(opts.InstallType)
 	if result.InstallClosure.Active != nil {
 		installer.SetClosure(result.InstallClosure)

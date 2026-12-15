@@ -248,7 +248,43 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 		return nil, err
 	}
 
-	return plan.executeActiveUnits()
+	result, err := plan.executeActiveUnits()
+	if err == nil && !targetFilterForOptions(opts).Empty() {
+		result.filteredPlan = plan
+	}
+	return result, err
+}
+
+// Extra installs can reference any package or unit. Include declarations
+// from skipped units and retain selected dependencies even when their own
+// unit does not publish directly.
+func (p *MultiUnitPlan) installOutputs() (build.InstallOutputs, error) {
+	outputs := make(build.InstallOutputs)
+	for _, name := range p.Active {
+		u := p.Units[name]
+		for pkg, targets := range u.Decl.allTargets {
+			if p.RootCtx.Context != nil && p.RootCtx.Context.Err() != nil {
+				return nil, p.RootCtx.Context.Err()
+			}
+			layout := u.Source.layouts[pkg]
+			if layout == nil {
+				return nil, fmt.Errorf("missing layout for %s in unit %q", pkg, name)
+			}
+			info := layout.PkgInfo()
+			targetOS := targetOSForPackage(u.RC.cfg.Platform, u.Decl.buildCtxs[pkg], layout)
+			for key, target := range targets {
+				placement, err := build.PlacementFor(target, info, targetOS)
+				if err != nil {
+					return nil, p.unitError(name, err)
+				}
+				selected := u.Plan != nil && u.Plan.closures.Install.Has(pkg+":"+key)
+				if err := outputs.Record(placement, info.SourceDir, selected); err != nil {
+					return nil, p.unitError(name, err)
+				}
+			}
+		}
+	}
+	return outputs, nil
 }
 
 type outputProbe struct {
