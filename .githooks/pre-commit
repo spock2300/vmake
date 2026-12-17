@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+staged_go=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(cmd|internal|pkg|test_data/_snapshot)/.*\.go$' || true)
+if [ -z "$staged_go" ]; then
+	exit 0
+fi
+
+tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT
+
+unformatted=""
+old_ifs=$IFS
+IFS='
+'
+for file in $staged_go; do
+	git show ":$file" > "$tmpdir/staged.go"
+	if ! gofmt "$tmpdir/staged.go" > "$tmpdir/formatted.go" 2>"$tmpdir/err.txt"; then
+		echo "pre-commit: gofmt failed on $file:" >&2
+		cat "$tmpdir/err.txt" >&2
+		exit 1
+	fi
+	if ! cmp -s "$tmpdir/staged.go" "$tmpdir/formatted.go"; then
+		unformatted="$unformatted
+  $file"
+	fi
+done
+IFS=$old_ifs
+
+if [ -n "$unformatted" ]; then
+	echo "pre-commit: staged Go files are not gofmt-formatted:$unformatted" >&2
+	echo "Run \`gofmt -w\` on them before committing." >&2
+	exit 1
+fi
+
+if printf '%s\n' "$staged_go" | grep -qE '^(cmd/vmake|internal|pkg)/'; then
+	CGO_ENABLED=0 go vet ./cmd/vmake/... ./pkg/... ./internal/...
+fi

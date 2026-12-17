@@ -31,6 +31,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Format check
+        run: |
+          unformatted=$(gofmt -l cmd internal pkg test_data/_snapshot)
+          if [ -n "$unformatted" ]; then
+            echo "The following Go files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
       - name: Build
         run: go build -o vmake ./cmd/vmake
 

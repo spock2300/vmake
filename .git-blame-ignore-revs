@@ -1,0 +1,8 @@
+# Formatting-only bulk commits ignored by `git blame --ignore-revs-file .git-blame-ignore-revs`
+# and GitHub blame views.
+
+# refactor: compact Go source formatting without behavior changes
+655220e8c286d37f98744774053c1cd036c49f8d
+
+# revert: restore standard gofmt formatting
+f3a78cb8ca29ef618419bef392d386577c4d298f

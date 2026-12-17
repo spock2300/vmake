@@ -129,6 +129,7 @@ Confirm `TestSnapshotsTestData` and `TestSnapshotsTestLinux/17_firmware` both ra
 
 ## Repository conventions
 
+- Format all Go files with standard `gofmt` and keep idiomatic multi-line blocks; never compact control flow or multi-statement functions onto single lines, hand-edit generated files, or mass-reformat unrelated files. Enable the tracked pre-commit hook (`git config core.hooksPath .githooks`), which runs `gofmt` and `go vet` on staged Go files.
 - Do not add comments unless explicitly requested. Use function-type callbacks and composition instead of introducing interfaces.
 - API mutators are fluent: `SetX` sets a single value, `AddX` appends, `RemoveX` removes. Keep fields private where the surrounding API uses accessors.
 - Imports are grouped stdlib → external → local. Logging uses `vlog "github.com/spock2300/vmake/pkg/log"`; available methods are Debug/Info/Error/Fatal, not Warn.
