@@ -15,16 +15,22 @@ const SymlinkHint = "to create this symbolic link, enable Windows Developer Mode
 
 func probeSymlinks() bool {
 	dir, err := os.MkdirTemp("", "vmake-symlink-probe")
-	if err != nil { return false }
+	if err != nil {
+		return false
+	}
 	defer os.RemoveAll(dir)
 
 	target := filepath.Join(dir, "target")
-	if err := os.Mkdir(target, 0755); err != nil { return false }
+	if err := os.Mkdir(target, 0755); err != nil {
+		return false
+	}
 	return os.Symlink(target, filepath.Join(dir, "link")) == nil
 }
 
 func symlinkError(err error) error {
-	if !errors.Is(err, syscall.ERROR_PRIVILEGE_NOT_HELD) { return err }
+	if !errors.Is(err, syscall.ERROR_PRIVILEGE_NOT_HELD) {
+		return err
+	}
 	return fmt.Errorf("%w (%s)", err, SymlinkHint)
 }
 

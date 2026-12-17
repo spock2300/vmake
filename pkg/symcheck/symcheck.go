@@ -27,7 +27,9 @@ type Artifact struct {
 }
 
 func (a Artifact) Subject() string {
-	if a.Unit != "" { return "@" + a.Unit + ":" + a.Package + ":" + a.Target }
+	if a.Unit != "" {
+		return "@" + a.Unit + ":" + a.Package + ":" + a.Target
+	}
 	return a.Package + ":" + a.Target
 }
 
@@ -84,7 +86,9 @@ type scannedArtifact struct {
 }
 
 func Audit(artifacts []Artifact, readExports ReadExportsFunc) []Finding {
-	if readExports == nil { readExports = ReadELFExports }
+	if readExports == nil {
+		readExports = ReadELFExports
+	}
 	var findings []Finding
 	var scanned []scannedArtifact
 
@@ -131,36 +135,62 @@ func Audit(artifacts []Artifact, readExports ReadExportsFunc) []Finding {
 }
 
 func HasStrictFindings(findings []Finding) bool {
-	for _, f := range findings { if f.Severity == "warn" || f.Severity == "error" { return true } }
+	for _, f := range findings {
+		if f.Severity == "warn" || f.Severity == "error" {
+			return true
+		}
+	}
 	return false
 }
 
 func ReadELFExports(a Artifact) ([]string, error) {
-	if _, err := os.Stat(a.OutputPath); err != nil { return nil, fmt.Errorf("%w: %s", ErrMissingArtifact, a.OutputPath) }
-	if err := checkDynamicSymbols(a.OutputPath); err != nil { return nil, err }
-	if a.Toolchain == nil { return nil, errors.New("package has no resolved toolchain") }
+	if _, err := os.Stat(a.OutputPath); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrMissingArtifact, a.OutputPath)
+	}
+	if err := checkDynamicSymbols(a.OutputPath); err != nil {
+		return nil, err
+	}
+	if a.Toolchain == nil {
+		return nil, errors.New("package has no resolved toolchain")
+	}
 	nm, err := toolchain.ResolveToolPath(a.Toolchain.Tools.NM, a.Toolchain.InstallPath)
-	if err != nil { return nil, fmt.Errorf("resolve nm %q: %w", a.Toolchain.Tools.NM, err) }
+	if err != nil {
+		return nil, fmt.Errorf("resolve nm %q: %w", a.Toolchain.Tools.NM, err)
+	}
 	return readNMExports(nm, a.OutputPath)
 }
 
 func readNMExports(nm, path string) ([]string, error) {
 	out, err := iexec.RunWithOptions(nm, []string{"-D", "--defined-only", path}, iexec.RunOptions{Quiet: true})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return parseNMExports(string(out)), nil
 }
 
 func checkDynamicSymbols(path string) error {
 	file, err := os.Open(path)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer file.Close()
 	var magic [4]byte
-	if _, err := io.ReadFull(file, magic[:]); err != nil { return fmt.Errorf("read artifact header %s: %w", path, err) }
-	if string(magic[:]) != elf.ELFMAG { return ErrNonELF }
+	if _, err := io.ReadFull(file, magic[:]); err != nil {
+		return fmt.Errorf("read artifact header %s: %w", path, err)
+	}
+	if string(magic[:]) != elf.ELFMAG {
+		return ErrNonELF
+	}
 	f, err := elf.NewFile(file)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer f.Close()
-	for _, section := range f.Sections { if section.Type == elf.SHT_DYNSYM && section.Size > 0 { return nil } }
+	for _, section := range f.Sections {
+		if section.Type == elf.SHT_DYNSYM && section.Size > 0 {
+			return nil
+		}
+	}
 	return ErrNoDynamicSymbols
 }
 
@@ -169,12 +199,20 @@ func parseNMExports(output string) []string {
 	var syms []string
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 { continue }
+		if len(fields) < 3 {
+			continue
+		}
 		typ := fields[1]
-		if typ == "A" || typ == "a" { continue }
+		if typ == "A" || typ == "a" {
+			continue
+		}
 		sym := fields[len(fields)-1]
-		if idx := strings.Index(sym, "@"); idx >= 0 { sym = sym[:idx] }
-		if sym == "" || seen[sym] || crtSymbols[sym] { continue }
+		if idx := strings.Index(sym, "@"); idx >= 0 {
+			sym = sym[:idx]
+		}
+		if sym == "" || seen[sym] || crtSymbols[sym] {
+			continue
+		}
 		seen[sym] = true
 		syms = append(syms, sym)
 	}
@@ -226,11 +264,17 @@ func detectVersionScriptViolations(artifacts []scannedArtifact) []Finding {
 	var findings []Finding
 	for i := range artifacts {
 		a := &artifacts[i]
-		if a.VersionScript == "" && a.VersionScriptPath == "" { continue }
+		if a.VersionScript == "" && a.VersionScriptPath == "" {
+			continue
+		}
 		scriptPath := a.VersionScriptPath
-		if scriptPath == "" { scriptPath = a.VersionScript }
+		if scriptPath == "" {
+			scriptPath = a.VersionScript
+		}
 		display := a.VersionScript
-		if display == "" { display = scriptPath }
+		if display == "" {
+			display = scriptPath
+		}
 		declared, err := ParseVersionScriptGlobals(scriptPath)
 		if err != nil {
 			findings = append(findings, Finding{
@@ -241,7 +285,9 @@ func detectVersionScriptViolations(artifacts []scannedArtifact) []Finding {
 			})
 			continue
 		}
-		if declared == nil { continue }
+		if declared == nil {
+			continue
+		}
 		for _, sym := range a.exports {
 			if !declared[sym] {
 				findings = append(findings, Finding{
@@ -277,10 +323,16 @@ func detectDuplicateExports(artifacts []scannedArtifact) []Finding {
 	owners := make(map[string][]string)
 	for i := range artifacts {
 		a := &artifacts[i]
-		for _, sym := range a.exports { owners[sym] = append(owners[sym], a.Subject()) }
+		for _, sym := range a.exports {
+			owners[sym] = append(owners[sym], a.Subject())
+		}
 	}
 	syms := make([]string, 0, len(owners))
-	for sym, list := range owners { if len(list) > 1 { syms = append(syms, sym) } }
+	for sym, list := range owners {
+		if len(list) > 1 {
+			syms = append(syms, sym)
+		}
+	}
 	sort.Strings(syms)
 	var findings []Finding
 	for _, sym := range syms {
@@ -298,13 +350,17 @@ func detectDuplicateExports(artifacts []scannedArtifact) []Finding {
 
 func ParseVersionScriptGlobals(path string) (map[string]bool, error) {
 	data, err := os.ReadFile(path)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	content := string(data)
 	inGlobal := false
 	result := make(map[string]bool)
 	for _, rawLine := range strings.Split(content, "\n") {
 		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "//") { continue }
+		if line == "" || strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "//") {
+			continue
+		}
 		if strings.HasPrefix(line, "global:") || strings.Contains(line, "global:") {
 			inGlobal = true
 			rest := strings.SplitN(line, "global:", 2)[1]
@@ -319,7 +375,9 @@ func ParseVersionScriptGlobals(path string) (map[string]bool, error) {
 			inGlobal = false
 			continue
 		}
-		if inGlobal { collectGlobalSymbols(line, result) }
+		if inGlobal {
+			collectGlobalSymbols(line, result)
+		}
 	}
 	return result, nil
 }
@@ -327,12 +385,16 @@ func ParseVersionScriptGlobals(path string) (map[string]bool, error) {
 func collectGlobalSymbols(line string, result map[string]bool) {
 	line = strings.TrimRight(line, ";")
 	line = strings.TrimSpace(line)
-	if line == "" || line == "*" { return }
+	if line == "" || line == "*" {
+		return
+	}
 	if strings.ContainsAny(line, " \t{};\"") {
 		for _, tok := range strings.FieldsFunc(line, func(r rune) bool {
 			return r == ' ' || r == '\t' || r == '{' || r == '}' || r == ';' || r == '"'
 		}) {
-			if tok != "" && tok != "*" { result[tok] = true }
+			if tok != "" && tok != "*" {
+				result[tok] = true
+			}
 		}
 		return
 	}

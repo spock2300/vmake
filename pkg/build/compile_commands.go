@@ -52,21 +52,35 @@ func (w *CompileCommandsWriter) Save(outputPath string) error {
 
 	var existing []CompileCommand
 	if _, err := os.Stat(outputPath); err == nil {
-		if err := jsonio.Load(outputPath, &existing); err != nil { return fmt.Errorf("merge existing %s: %w", outputPath, err) }
-	} else if !os.IsNotExist(err) { return err }
+		if err := jsonio.Load(outputPath, &existing); err != nil {
+			return fmt.Errorf("merge existing %s: %w", outputPath, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	byOutput := make(map[[2]string]CompileCommand, len(existing)+len(commands))
 	for _, c := range append(existing, commands...) {
 		output := ""
-		for i := 0; i+1 < len(c.Arguments); i++ { if c.Arguments[i] == "-o" { output = c.Arguments[i+1] } }
-		if output == "" { return fmt.Errorf("compile command for %s has no output argument", c.File) }
+		for i := 0; i+1 < len(c.Arguments); i++ {
+			if c.Arguments[i] == "-o" {
+				output = c.Arguments[i+1]
+			}
+		}
+		if output == "" {
+			return fmt.Errorf("compile command for %s has no output argument", c.File)
+		}
 		key := [2]string{filepath.Clean(resolveWorkPath(c.Directory, c.File)), filepath.Clean(resolveWorkPath(c.Directory, output))}
 		byOutput[key] = c
 	}
 	merged := make([]CompileCommand, 0, len(byOutput))
-	for _, c := range byOutput { merged = append(merged, c) }
+	for _, c := range byOutput {
+		merged = append(merged, c)
+	}
 
 	sort.Slice(merged, func(i, j int) bool {
-		if merged[i].File != merged[j].File { return merged[i].File < merged[j].File }
+		if merged[i].File != merged[j].File {
+			return merged[i].File < merged[j].File
+		}
 		return merged[i].Command < merged[j].Command
 	})
 	return jsonio.Save(outputPath, merged)

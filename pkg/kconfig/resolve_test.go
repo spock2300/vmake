@@ -10,14 +10,18 @@ import (
 func loadSynth(t *testing.T, seed string) *Model {
 	t.Helper()
 	m, err := Load(Inputs{Repo: filepath.Join("testdata", "synth"), Seed: []byte(seed)})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return m
 }
 
 func lineOf(t *testing.T, m *Model, name string) string {
 	t.Helper()
 	for _, line := range strings.Split(m.Config(), "\n") {
-		if strings.HasPrefix(line, configPrefix+name+"=") || line == "# "+configPrefix+name+" is not set" { return line }
+		if strings.HasPrefix(line, configPrefix+name+"=") || line == "# "+configPrefix+name+" is not set" {
+			return line
+		}
 	}
 	return ""
 }
@@ -44,12 +48,18 @@ func TestNumericValues(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := loadSynth(t, tc.seed)
-			if got := lineOf(t, m, symbolOfLine(tc.want)); got != tc.want { t.Errorf("Config() line = %q, want %q", got, tc.want) }
+			if got := lineOf(t, m, symbolOfLine(tc.want)); got != tc.want {
+				t.Errorf("Config() line = %q, want %q", got, tc.want)
+			}
 			name := symbolOfLine(tc.want)
-			if tc.warn != "" && countWarn(m, tc.warn) != 1 { t.Errorf("warnings %q mention %q %d times, want once", m.Warnings(), tc.warn, countWarn(m, tc.warn)) }
+			if tc.warn != "" && countWarn(m, tc.warn) != 1 {
+				t.Errorf("warnings %q mention %q %d times, want once", m.Warnings(), tc.warn, countWarn(m, tc.warn))
+			}
 			if tc.warn == "" {
 				for _, w := range m.Warnings() {
-					if strings.Contains(w, name+":") { t.Errorf("unexpected warning for %s: %q", name, w) }
+					if strings.Contains(w, name+":") {
+						t.Errorf("unexpected warning for %s: %q", name, w)
+					}
 				}
 			}
 		})
@@ -58,22 +68,32 @@ func TestNumericValues(t *testing.T) {
 
 func TestNumericDefaultClamps(t *testing.T) {
 	m := loadSynth(t, "")
-	if got := lineOf(t, m, "HEXY_DEFAULT_OUT"); got != "CONFIG_HEXY_DEFAULT_OUT=0x100" { t.Errorf("out-of-range default = %q, want it clamped to 0x100", got) }
-	if countWarn(m, "default value 0x80 is outside the range [0x100, 0x2000]; using 0x100") != 1 { t.Errorf("warnings %q do not mention the clamped default", m.Warnings()) }
-	if got, want := m.Autoconf(), "#define CONFIG_HEXY 0x1000\n#define CONFIG_HEXY_DEFAULT_OUT 0x100\n"; !strings.HasPrefix(got, want) { t.Errorf("Autoconf() = %q, want it to start with %q", got, want) }
+	if got := lineOf(t, m, "HEXY_DEFAULT_OUT"); got != "CONFIG_HEXY_DEFAULT_OUT=0x100" {
+		t.Errorf("out-of-range default = %q, want it clamped to 0x100", got)
+	}
+	if countWarn(m, "default value 0x80 is outside the range [0x100, 0x2000]; using 0x100") != 1 {
+		t.Errorf("warnings %q do not mention the clamped default", m.Warnings())
+	}
+	if got, want := m.Autoconf(), "#define CONFIG_HEXY 0x1000\n#define CONFIG_HEXY_DEFAULT_OUT 0x100\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("Autoconf() = %q, want it to start with %q", got, want)
+	}
 }
 
 func symbolOfLine(line string) string {
 	line = strings.TrimPrefix(line, configPrefix)
 	line = strings.TrimPrefix(line, "# ")
-	if i := strings.IndexAny(line, "="); i >= 0 { return line[:i] }
+	if i := strings.IndexAny(line, "="); i >= 0 {
+		return line[:i]
+	}
 	return strings.TrimSuffix(line, " is not set")
 }
 
 func countWarn(m *Model, sub string) int {
 	n := 0
 	for _, w := range m.Warnings() {
-		if strings.Contains(w, sub) { n++ }
+		if strings.Contains(w, sub) {
+			n++
+		}
 	}
 	return n
 }
@@ -98,12 +118,16 @@ func TestParseNum(t *testing.T) {
 	}
 	for _, tc := range cases {
 		n, ok := parseNum(tc.text, tc.typ)
-		if n != tc.n || ok != tc.ok { t.Errorf("parseNum(%q, %v) = %d/%v, want %d/%v", tc.text, tc.typ, n, ok, tc.n, tc.ok) }
+		if n != tc.n || ok != tc.ok {
+			t.Errorf("parseNum(%q, %v) = %d/%v, want %d/%v", tc.text, tc.typ, n, ok, tc.n, tc.ok)
+		}
 	}
 }
 
 func TestSynthTreeLoads(t *testing.T) {
-	if _, err := os.Stat(filepath.Join("testdata", "synth", "Kconfig")); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(filepath.Join("testdata", "synth", "Kconfig")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestExpressionDefaults(t *testing.T) {
@@ -133,8 +157,12 @@ func TestExpressionDefaults(t *testing.T) {
 			m := loadSynth(t, tc.seed)
 			for name, value := range tc.want {
 				want := configPrefix + name + "=" + value
-				if value == "n" { want = "# " + configPrefix + name + " is not set" }
-				if got := lineOf(t, m, name); got != want { t.Errorf("%s = %q, want %q", name, got, want) }
+				if value == "n" {
+					want = "# " + configPrefix + name + " is not set"
+				}
+				if got := lineOf(t, m, name); got != want {
+					t.Errorf("%s = %q, want %q", name, got, want)
+				}
 			}
 		})
 	}
@@ -142,15 +170,21 @@ func TestExpressionDefaults(t *testing.T) {
 
 func TestSingleQuotedStrings(t *testing.T) {
 	m := loadSynth(t, "")
-	if got, want := lineOf(t, m, "QUOTED_STR"), `CONFIG_QUOTED_STR="single \"quoted\" backslash \\ path"`; got != want { t.Errorf("quoted default = %q, want %q", got, want) }
+	if got, want := lineOf(t, m, "QUOTED_STR"), `CONFIG_QUOTED_STR="single \"quoted\" backslash \\ path"`; got != want {
+		t.Errorf("quoted default = %q, want %q", got, want)
+	}
 	var found bool
 	for _, item := range m.Items() {
 		if item.Name == "QUOTED_BOOL" {
 			found = true
-			if item.Prompt != "single-quoted prompt" { t.Errorf("prompt = %q, want %q", item.Prompt, "single-quoted prompt") }
+			if item.Prompt != "single-quoted prompt" {
+				t.Errorf("prompt = %q, want %q", item.Prompt, "single-quoted prompt")
+			}
 		}
 	}
-	if !found { t.Error("QUOTED_BOOL has no editor row") }
+	if !found {
+		t.Error("QUOTED_BOOL has no editor row")
+	}
 }
 
 func TestSplitIf(t *testing.T) {
@@ -164,47 +198,83 @@ func TestSplitIf(t *testing.T) {
 	}
 	for _, tc := range cases {
 		value, cond := splitIf(tc.in)
-		if value != tc.value || cond != tc.cond { t.Errorf("splitIf(%q) = (%q, %q), want (%q, %q)", tc.in, value, cond, tc.value, tc.cond) }
+		if value != tc.value || cond != tc.cond {
+			t.Errorf("splitIf(%q) = (%q, %q), want (%q, %q)", tc.in, value, cond, tc.value, tc.cond)
+		}
 	}
 }
 
 func TestQuotesInPromptsAndSources(t *testing.T) {
 	m := &Model{byName: map[string]int{}}
 	prompt, cond, err := m.parsePrompt(`'a # b' if X`)
-	if err != nil { t.Fatal(err) }
-	if prompt != "a # b" || cond == noExpr { t.Errorf("parsePrompt = %q/%d, want %q with a condition", prompt, cond, "a # b") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prompt != "a # b" || cond == noExpr {
+		t.Errorf("parsePrompt = %q/%d, want %q with a condition", prompt, cond, "a # b")
+	}
 	path, err := sourcePath("source", `'a b/Kconfig'`)
-	if err != nil || path != "a b/Kconfig" { t.Errorf("sourcePath = %q, %v", path, err) }
-	if got := stripComment(`'a # b' # tail`); got != `'a # b' ` { t.Errorf("stripComment = %q, want the quoted # kept", got) }
+	if err != nil || path != "a b/Kconfig" {
+		t.Errorf("sourcePath = %q, %v", path, err)
+	}
+	if got := stripComment(`'a # b' # tail`); got != `'a # b' ` {
+		t.Errorf("stripComment = %q, want the quoted # kept", got)
+	}
 }
 
 func TestRepeatedDefinitionsMerge(t *testing.T) {
 	m := loadSynth(t, "")
-	if got := lineOf(t, m, "DUP"); got != "CONFIG_DUP=y" { t.Errorf("DUP = %q, want y from the second definition's default", got) }
-	if !symOf(t, m, "DUP").visible { t.Error("DUP should stay visible through the first definition's prompt") }
+	if got := lineOf(t, m, "DUP"); got != "CONFIG_DUP=y" {
+		t.Errorf("DUP = %q, want y from the second definition's default", got)
+	}
+	if !symOf(t, m, "DUP").visible {
+		t.Error("DUP should stay visible through the first definition's prompt")
+	}
 	rows := 0
 	for _, item := range m.Items() {
-		if item.Name == "DUP" { rows++ }
-		if item.Name == "DUP" && item.Prompt != "duplicate definition" { t.Errorf("DUP prompt = %q, want the first definition's", item.Prompt) }
+		if item.Name == "DUP" {
+			rows++
+		}
+		if item.Name == "DUP" && item.Prompt != "duplicate definition" {
+			t.Errorf("DUP prompt = %q, want the first definition's", item.Prompt)
+		}
 	}
-	if rows != 1 { t.Errorf("DUP has %d editor rows, want 1", rows) }
+	if rows != 1 {
+		t.Errorf("DUP has %d editor rows, want 1", rows)
+	}
 
 	m = loadSynth(t, "CONFIG_QUOTED_OTHER=y\n")
-	if got := lineOf(t, m, "DUP"); got != "# CONFIG_DUP is not set" { t.Errorf("DUP = %q, want the conditional default to win", got) }
+	if got := lineOf(t, m, "DUP"); got != "# CONFIG_DUP is not set" {
+		t.Errorf("DUP = %q, want the conditional default to win", got)
+	}
 }
 
 func TestRepeatedDefinitionsWarn(t *testing.T) {
 	m := loadSynth(t, "")
-	if countWarn(m, "DUP_TYPE: defined with multiple types (int and bool); using bool") != 1 { t.Errorf("warnings %q do not report the type conflict", m.Warnings()) }
-	if symOf(t, m, "DUP_TYPE").typ != Bool { t.Error("the last type declaration should win, as kconfiglib does") }
-	if countWarn(m, "DUP_PROMPT") != 0 { t.Errorf("warnings %q should not complain about two prompts", m.Warnings()) }
-	if !symOf(t, m, "DUP_PROMPT").visible { t.Error("DUP_PROMPT should be visible through its second prompt") }
+	if countWarn(m, "DUP_TYPE: defined with multiple types (int and bool); using bool") != 1 {
+		t.Errorf("warnings %q do not report the type conflict", m.Warnings())
+	}
+	if symOf(t, m, "DUP_TYPE").typ != Bool {
+		t.Error("the last type declaration should win, as kconfiglib does")
+	}
+	if countWarn(m, "DUP_PROMPT") != 0 {
+		t.Errorf("warnings %q should not complain about two prompts", m.Warnings())
+	}
+	if !symOf(t, m, "DUP_PROMPT").visible {
+		t.Error("DUP_PROMPT should be visible through its second prompt")
+	}
 }
 
 func TestImplyRaisesTheDefault(t *testing.T) {
-	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER=y\nCONFIG_IMPLIED=n\n"), "IMPLIED"); got != "# CONFIG_IMPLIED is not set" { t.Errorf("IMPLIED = %q, want the user value to win", got) }
-	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER=y\n"), "IMPLIED"); got != "CONFIG_IMPLIED=y" { t.Errorf("IMPLIED = %q, want imply to raise it", got) }
-	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_GATED=y\n"), "IMPLIED_GATED"); got != "" { t.Errorf("IMPLIED_GATED = %q, want it absent while its dependency is false", got) }
+	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER=y\nCONFIG_IMPLIED=n\n"), "IMPLIED"); got != "# CONFIG_IMPLIED is not set" {
+		t.Errorf("IMPLIED = %q, want the user value to win", got)
+	}
+	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER=y\n"), "IMPLIED"); got != "CONFIG_IMPLIED=y" {
+		t.Errorf("IMPLIED = %q, want imply to raise it", got)
+	}
+	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_GATED=y\n"), "IMPLIED_GATED"); got != "" {
+		t.Errorf("IMPLIED_GATED = %q, want it absent while its dependency is false", got)
+	}
 	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_GATED=y\nCONFIG_QUOTED_OTHER=y\n"), "IMPLIED_GATED"); got != "CONFIG_IMPLIED_GATED=y" {
 		t.Errorf("IMPLIED_GATED = %q, want imply once the dependency holds", got)
 	}
@@ -213,25 +283,41 @@ func TestImplyRaisesTheDefault(t *testing.T) {
 func TestOptionalChoice(t *testing.T) {
 	m := loadSynth(t, "")
 	for _, name := range []string{"OPT_A", "OPT_B"} {
-		if got := lineOf(t, m, name); got != "" { t.Errorf("%s = %q, want an unselected optional choice to write nothing", name, got) }
+		if got := lineOf(t, m, name); got != "" {
+			t.Errorf("%s = %q, want an unselected optional choice to write nothing", name, got)
+		}
 	}
 	m = loadSynth(t, "CONFIG_OPT_A=y\n")
-	if got := lineOf(t, m, "OPT_A"); got != "CONFIG_OPT_A=y" { t.Errorf("OPT_A = %q, want the user selection", got) }
-	if got := lineOf(t, m, "OPT_B"); got != "# CONFIG_OPT_B is not set" { t.Errorf("OPT_B = %q, want it written as unselected", got) }
+	if got := lineOf(t, m, "OPT_A"); got != "CONFIG_OPT_A=y" {
+		t.Errorf("OPT_A = %q, want the user selection", got)
+	}
+	if got := lineOf(t, m, "OPT_B"); got != "# CONFIG_OPT_B is not set" {
+		t.Errorf("OPT_B = %q, want it written as unselected", got)
+	}
 }
 
 func TestVisibleIfHidesTheMenuOnly(t *testing.T) {
 	m := loadSynth(t, "")
 	row, ok := menuItem(m, "hidden menu")
-	if !ok { t.Fatal("hidden menu is missing from Items()") }
-	if row.Visible { t.Error("menu is visible although visible-if is false") }
-	if got := lineOf(t, m, "HIDDEN_VALUE"); got != "CONFIG_HIDDEN_VALUE=y" { t.Errorf("HIDDEN_VALUE = %q, want it written anyway", got) }
-	if row := menuItemOrFail(t, loadSynth(t, "CONFIG_QUOTED_BOOL=n\n"), "hidden menu"); !row.Visible { t.Error("menu stayed hidden although visible-if became true") }
+	if !ok {
+		t.Fatal("hidden menu is missing from Items()")
+	}
+	if row.Visible {
+		t.Error("menu is visible although visible-if is false")
+	}
+	if got := lineOf(t, m, "HIDDEN_VALUE"); got != "CONFIG_HIDDEN_VALUE=y" {
+		t.Errorf("HIDDEN_VALUE = %q, want it written anyway", got)
+	}
+	if row := menuItemOrFail(t, loadSynth(t, "CONFIG_QUOTED_BOOL=n\n"), "hidden menu"); !row.Visible {
+		t.Error("menu stayed hidden although visible-if became true")
+	}
 }
 
 func menuItem(m *Model, prompt string) (Item, bool) {
 	for _, item := range m.Items() {
-		if item.Kind == ItemMenu && item.Prompt == prompt { return item, true }
+		if item.Kind == ItemMenu && item.Prompt == prompt {
+			return item, true
+		}
 	}
 	return Item{}, false
 }
@@ -239,29 +325,45 @@ func menuItem(m *Model, prompt string) (Item, bool) {
 func menuItemOrFail(t *testing.T, m *Model, prompt string) Item {
 	t.Helper()
 	item, ok := menuItem(m, prompt)
-	if !ok { t.Fatalf("menu %q is missing from Items()", prompt) }
+	if !ok {
+		t.Fatalf("menu %q is missing from Items()", prompt)
+	}
 	return item
 }
 
 func TestOptionForms(t *testing.T) {
 	m := loadSynth(t, "")
-	if !symOf(t, m, "OPTION_LEGACY").allnoconfigY { t.Error("option allnoconfig_y was not recorded") }
+	if !symOf(t, m, "OPTION_LEGACY").allnoconfigY {
+		t.Error("option allnoconfig_y was not recorded")
+	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte("config X\n\tbool \"x\"\n\toption nonsense\n"), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte("config X\n\tbool \"x\"\n\toption nonsense\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	m, err := Load(Inputs{Repo: dir})
-	if err != nil { t.Fatal(err) }
-	if countWarn(m, "option nonsense is not modelled; ignoring it") != 1 { t.Errorf("warnings %q do not report the unknown option", m.Warnings()) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countWarn(m, "option nonsense is not modelled; ignoring it") != 1 {
+		t.Errorf("warnings %q do not report the unknown option", m.Warnings())
+	}
 }
 
 func TestModelledPropertiesRejectWrongBlocks(t *testing.T) {
 	dir := t.TempDir()
 	write := func(body string) error {
-		if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(body), 0o644); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		_, err := Load(Inputs{Repo: dir})
 		return err
 	}
-	if err := write("config X\n\tbool \"x\"\n\tvisible if Y\n"); err == nil || !strings.Contains(err.Error(), "visible if is only valid for menus") { t.Errorf("visible if under config: err = %v", err) }
-	if err := write("config X\n\tbool \"x\"\n\toptional\n"); err == nil || !strings.Contains(err.Error(), "optional is only valid for choices") { t.Errorf("optional under config: err = %v", err) }
+	if err := write("config X\n\tbool \"x\"\n\tvisible if Y\n"); err == nil || !strings.Contains(err.Error(), "visible if is only valid for menus") {
+		t.Errorf("visible if under config: err = %v", err)
+	}
+	if err := write("config X\n\tbool \"x\"\n\toptional\n"); err == nil || !strings.Contains(err.Error(), "optional is only valid for choices") {
+		t.Errorf("optional under config: err = %v", err)
+	}
 }
 
 func TestApplyIsDeterministic(t *testing.T) {
@@ -272,43 +374,69 @@ func TestApplyIsDeterministic(t *testing.T) {
 		m.Apply(values)
 		seen[lineOf(t, m, "PICK_A")+"|"+lineOf(t, m, "PICK_B")]++
 	}
-	if len(seen) != 1 { t.Fatalf("Apply() outcome depends on map iteration: %v", seen) }
+	if len(seen) != 1 {
+		t.Fatalf("Apply() outcome depends on map iteration: %v", seen)
+	}
 	m := loadSynth(t, "")
 	m.Apply(values)
-	if got := lineOf(t, m, "PICK_B"); got != "CONFIG_PICK_B=y" { t.Errorf("PICK_B = %q, want the last applied member", got) }
+	if got := lineOf(t, m, "PICK_B"); got != "CONFIG_PICK_B=y" {
+		t.Errorf("PICK_B = %q, want the last applied member", got)
+	}
 }
 
 func TestForceBypassesVisibility(t *testing.T) {
 	m := loadSynth(t, "")
-	if got := lineOf(t, m, "HIDDEN_FORCE"); got != configPrefix+"HIDDEN_FORCE=y" { t.Fatalf("HIDDEN_FORCE = %q, want its default", got) }
+	if got := lineOf(t, m, "HIDDEN_FORCE"); got != configPrefix+"HIDDEN_FORCE=y" {
+		t.Fatalf("HIDDEN_FORCE = %q, want its default", got)
+	}
 	m.Force(map[string]string{"HIDDEN_FORCE": "n"})
-	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" { t.Errorf("after Force, HIDDEN_FORCE = %q", got) }
-	if got := symOf(t, m, "FORCED_DEP").tri; got != triN { t.Errorf("FORCED_DEP = %d, want n after the forced dependency", got) }
+	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" {
+		t.Errorf("after Force, HIDDEN_FORCE = %q", got)
+	}
+	if got := symOf(t, m, "FORCED_DEP").tri; got != triN {
+		t.Errorf("FORCED_DEP = %d, want n after the forced dependency", got)
+	}
 	m.Reset()
-	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" { t.Errorf("Reset dropped the forced value: %q", got) }
+	if got := lineOf(t, m, "HIDDEN_FORCE"); got != "# "+configPrefix+"HIDDEN_FORCE is not set" {
+		t.Errorf("Reset dropped the forced value: %q", got)
+	}
 }
 
 func TestResetReturnsToTheDefaults(t *testing.T) {
 	m := loadSynth(t, "CONFIG_NUM=9\nCONFIG_PICK_B=y\n")
-	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=9" { t.Fatalf("NUM = %q before Reset", got) }
+	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=9" {
+		t.Fatalf("NUM = %q before Reset", got)
+	}
 	m.Reset()
-	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=3" { t.Errorf("NUM = %q after Reset, want the default 3", got) }
-	if got := lineOf(t, m, "PICK_A"); got != "CONFIG_PICK_A=y" { t.Errorf("PICK_A = %q after Reset, want the choice default", got) }
+	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=3" {
+		t.Errorf("NUM = %q after Reset, want the default 3", got)
+	}
+	if got := lineOf(t, m, "PICK_A"); got != "CONFIG_PICK_A=y" {
+		t.Errorf("PICK_A = %q after Reset, want the choice default", got)
+	}
 	m.Apply(map[string]string{"NUM": "11"})
-	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=11" { t.Errorf("NUM = %q after Apply, want 11", got) }
+	if got := lineOf(t, m, "NUM"); got != "CONFIG_NUM=11" {
+		t.Errorf("NUM = %q after Apply, want 11", got)
+	}
 }
 
 func TestUnsetClearsAChoiceSelection(t *testing.T) {
 	m := loadSynth(t, "CONFIG_PICK_B=y\n# CONFIG_PICK_B is not set\n")
-	if got := lineOf(t, m, "PICK_A"); got != "CONFIG_PICK_A=y" { t.Errorf("PICK_A = %q, want the default after the selection was cleared", got) }
+	if got := lineOf(t, m, "PICK_A"); got != "CONFIG_PICK_A=y" {
+		t.Errorf("PICK_A = %q, want the default after the selection was cleared", got)
+	}
 	m = loadSynth(t, "CONFIG_OPT_A=y\n# CONFIG_OPT_A is not set\n")
 	for _, name := range []string{"OPT_A", "OPT_B"} {
-		if got := lineOf(t, m, name); got != "" { t.Errorf("%s = %q, want no selection", name, got) }
+		if got := lineOf(t, m, name); got != "" {
+			t.Errorf("%s = %q, want no selection", name, got)
+		}
 	}
 }
 
 func TestImplyOnAPromptlessSymbol(t *testing.T) {
-	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_PLAIN=y\n"), "IMPLIED_PLAIN"); got != "" { t.Errorf("IMPLIED_PLAIN = %q, want no value while its dependency is false", got) }
+	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_PLAIN=y\n"), "IMPLIED_PLAIN"); got != "" {
+		t.Errorf("IMPLIED_PLAIN = %q, want no value while its dependency is false", got)
+	}
 	if got := lineOf(t, loadSynth(t, "CONFIG_IMPLIER_PLAIN=y\nCONFIG_QUOTED_OTHER=y\n"), "IMPLIED_PLAIN"); got != "CONFIG_IMPLIED_PLAIN=y" {
 		t.Errorf("IMPLIED_PLAIN = %q, want imply to fire once the dependency holds", got)
 	}
@@ -317,20 +445,30 @@ func TestImplyOnAPromptlessSymbol(t *testing.T) {
 func TestChoiceWithAConditionalPrompt(t *testing.T) {
 	m := loadSynth(t, "")
 	for _, name := range []string{"COND_A", "COND_B"} {
-		if got := lineOf(t, m, name); got != "" { t.Errorf("%s = %q, want no line while the choice prompt is hidden", name, got) }
+		if got := lineOf(t, m, name); got != "" {
+			t.Errorf("%s = %q, want no line while the choice prompt is hidden", name, got)
+		}
 	}
 	m = loadSynth(t, "CONFIG_COND=y\n")
-	if got := lineOf(t, m, "COND_A"); got != "CONFIG_COND_A=y" { t.Errorf("COND_A = %q, want it selected once the prompt is shown", got) }
-	if got := lineOf(t, m, "COND_B"); got != "# CONFIG_COND_B is not set" { t.Errorf("COND_B = %q, want it written as unselected", got) }
+	if got := lineOf(t, m, "COND_A"); got != "CONFIG_COND_A=y" {
+		t.Errorf("COND_A = %q, want it selected once the prompt is shown", got)
+	}
+	if got := lineOf(t, m, "COND_B"); got != "# CONFIG_COND_B is not set" {
+		t.Errorf("COND_B = %q, want it written as unselected", got)
+	}
 }
 
 func TestStringComparisonsAreLexicographic(t *testing.T) {
-	if got := lineOf(t, loadSynth(t, ""), "STR_CMP"); got != "CONFIG_STR_CMP=y" { t.Errorf("STR_CMP = %q, want the lexicographic comparison", got) }
+	if got := lineOf(t, loadSynth(t, ""), "STR_CMP"); got != "CONFIG_STR_CMP=y" {
+		t.Errorf("STR_CMP = %q, want the lexicographic comparison", got)
+	}
 }
 
 func TestUnexpectedConfigDataWarns(t *testing.T) {
 	m := loadSynth(t, "this is not a config line\n")
-	if countWarn(m, `unexpected data in the config: "this is not a config line"`) != 1 { t.Errorf("warnings %q do not report the stray line", m.Warnings()) }
+	if countWarn(m, `unexpected data in the config: "this is not a config line"`) != 1 {
+		t.Errorf("warnings %q do not report the stray line", m.Warnings())
+	}
 }
 
 func TestTristateAndModules(t *testing.T) {
@@ -342,22 +480,40 @@ func TestTristateAndModules(t *testing.T) {
 		"DEF_STR": `CONFIG_DEF_STR="from def_string"`,
 		"DEF_TRI": "",
 	} {
-		if got := lineOf(t, m, name); got != want { t.Errorf("%s = %q, want %q", name, got, want) }
+		if got := lineOf(t, m, name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
 	}
 	m = loadSynth(t, "CONFIG_TRI=m\n")
-	if got := lineOf(t, m, "TRI"); got != "CONFIG_TRI=y" { t.Errorf("TRI = %q, want the user's m promoted to y without MODULES", got) }
+	if got := lineOf(t, m, "TRI"); got != "CONFIG_TRI=y" {
+		t.Errorf("TRI = %q, want the user's m promoted to y without MODULES", got)
+	}
 	m = loadSynth(t, "CONFIG_DEFBOOL=m\n")
-	if got := lineOf(t, m, "DEFBOOL"); got != "CONFIG_DEFBOOL=y" { t.Errorf("DEFBOOL = %q, want the invalid assignment ignored", got) }
+	if got := lineOf(t, m, "DEFBOOL"); got != "CONFIG_DEFBOOL=y" {
+		t.Errorf("DEFBOOL = %q, want the invalid assignment ignored", got)
+	}
 
 	m = loadSynth(t, "CONFIG_MODULES=y\n")
-	if got := lineOf(t, m, "TRI"); got != "CONFIG_TRI=m" { t.Errorf("TRI = %q, want m with modules enabled", got) }
-	if got := lineOf(t, m, "DEF_TRI"); got != "CONFIG_DEF_TRI=m" { t.Errorf("DEF_TRI = %q, want m", got) }
-	if got := lineOf(t, m, "TRIBOOL"); got != "CONFIG_TRIBOOL=y" { t.Errorf("TRIBOOL = %q, want the m default promoted for a bool", got) }
-	if !strings.Contains(m.Autoconf(), "#define CONFIG_TRI_MODULE 1\n") { t.Errorf("Autoconf() = %q, want the _MODULE define", m.Autoconf()) }
+	if got := lineOf(t, m, "TRI"); got != "CONFIG_TRI=m" {
+		t.Errorf("TRI = %q, want m with modules enabled", got)
+	}
+	if got := lineOf(t, m, "DEF_TRI"); got != "CONFIG_DEF_TRI=m" {
+		t.Errorf("DEF_TRI = %q, want m", got)
+	}
+	if got := lineOf(t, m, "TRIBOOL"); got != "CONFIG_TRIBOOL=y" {
+		t.Errorf("TRIBOOL = %q, want the m default promoted for a bool", got)
+	}
+	if !strings.Contains(m.Autoconf(), "#define CONFIG_TRI_MODULE 1\n") {
+		t.Errorf("Autoconf() = %q, want the _MODULE define", m.Autoconf())
+	}
 	for _, item := range loadSynth(t, "").Items() {
-		if item.Name == "TRI" && item.Type != Bool { t.Errorf("TRI row type = %v without MODULES, want bool", item.Type) }
+		if item.Name == "TRI" && item.Type != Bool {
+			t.Errorf("TRI row type = %v without MODULES, want bool", item.Type)
+		}
 	}
 	for _, item := range m.Items() {
-		if item.Name == "TRI" && item.Type != Tristate { t.Errorf("TRI row type = %v with MODULES, want tristate", item.Type) }
+		if item.Name == "TRI" && item.Type != Tristate {
+			t.Errorf("TRI row type = %v with MODULES, want tristate", item.Type)
+		}
 	}
 }

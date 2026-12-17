@@ -84,7 +84,13 @@ type Workbench struct {
 }
 
 func (wb *Workbench) ScopeByName(name string) *WorkbenchScope {
-	if wb == nil { return nil }
-	for i := range wb.Scopes { if wb.Scopes[i].Name == name { return &wb.Scopes[i] } }
+	if wb == nil {
+		return nil
+	}
+	for i := range wb.Scopes {
+		if wb.Scopes[i].Name == name {
+			return &wb.Scopes[i]
+		}
+	}
 	return nil
 }

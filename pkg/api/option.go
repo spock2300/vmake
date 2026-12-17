@@ -20,7 +20,11 @@ type Option struct {
 	advanced        bool
 }
 
-func (o *Option) SetType(t OptionType) *Option { o.optType = t; o.typeSet = true; return o }
+func (o *Option) SetType(t OptionType) *Option {
+	o.optType = t
+	o.typeSet = true
+	return o
+}
 
 func (o *Option) SetDefault(v any) *Option {
 	o.defaultVal = v
@@ -37,21 +41,38 @@ func (o *Option) SetDefault(v any) *Option {
 	return o
 }
 
-func (o *Option) SetDescription(desc string) *Option { o.description = desc; return o }
-
-func (o *Option) SetValues(vals ...string) *Option {
-	o.values = vals
-	if !o.typeSet { o.optType = OptionChoice }
+func (o *Option) SetDescription(desc string) *Option {
+	o.description = desc
 	return o
 }
 
-func (o *Option) SetOnApply(fn func(ctx *ConfigContext, val any)) *Option { o.onApply = fn; return o }
+func (o *Option) SetValues(vals ...string) *Option {
+	o.values = vals
+	if !o.typeSet {
+		o.optType = OptionChoice
+	}
+	return o
+}
 
-func (o *Option) SetShowIf(fn func(ctx *ConfigContext) bool) *Option { o.showIf = fn; return o }
+func (o *Option) SetOnApply(fn func(ctx *ConfigContext, val any)) *Option {
+	o.onApply = fn
+	return o
+}
 
-func (o *Option) SetGroup(group string) *Option { o.group = group; return o }
+func (o *Option) SetShowIf(fn func(ctx *ConfigContext) bool) *Option {
+	o.showIf = fn
+	return o
+}
 
-func (o *Option) SetMacroName(name string) *Option { o.macroName = name; return o }
+func (o *Option) SetGroup(group string) *Option {
+	o.group = group
+	return o
+}
+
+func (o *Option) SetMacroName(name string) *Option {
+	o.macroName = name
+	return o
+}
 
 func (o *Option) SetExportDefine(export bool) *Option {
 	o.noExportDefine = !export
@@ -59,9 +80,15 @@ func (o *Option) SetExportDefine(export bool) *Option {
 	return o
 }
 
-func (o *Option) SetInternal(internal bool) *Option { o.internal = internal; return o }
+func (o *Option) SetInternal(internal bool) *Option {
+	o.internal = internal
+	return o
+}
 
-func (o *Option) SetAdvanced(advanced bool) *Option { o.advanced = advanced; return o }
+func (o *Option) SetAdvanced(advanced bool) *Option {
+	o.advanced = advanced
+	return o
+}
 
 func (o *Option) Name() string                               { return o.name }
 func (o *Option) Type() OptionType                           { return o.optType }

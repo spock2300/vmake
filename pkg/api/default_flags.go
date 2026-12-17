@@ -7,7 +7,9 @@ type DefaultFlags struct {
 }
 
 func DefaultBuildFlags(toolchainName, targetOS string) DefaultFlags {
-	if toolchainName != "host" { return DefaultFlags{} }
+	if toolchainName != "host" {
+		return DefaultFlags{}
+	}
 	return DefaultFlags{
 		CFlags:   cFlagsFor(targetOS),
 		CxxFlags: cxxFlagsFor(targetOS),
@@ -23,7 +25,9 @@ func baseFlags(targetOS string, languageFlags ...string) []string {
 		"-ffunction-sections", "-fdata-sections",
 		"-fstack-protector-strong",
 	)
-	if targetOS != "windows" && targetOS != "darwin" { flags = append(flags, "-D_FORTIFY_SOURCE=2") }
+	if targetOS != "windows" && targetOS != "darwin" {
+		flags = append(flags, "-D_FORTIFY_SOURCE=2")
+	}
 	return append(flags,
 		"-fno-strict-aliasing", "-fno-common", "-fPIC",
 	)

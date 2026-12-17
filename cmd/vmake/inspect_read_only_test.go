@@ -15,18 +15,26 @@ func inspectTree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		info, err := entry.Info()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		out[path] = fmt.Sprint(info.Mode(), info.ModTime())
 		if info.Mode().IsRegular() {
 			data, err := os.ReadFile(path)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			out[path] += fmt.Sprintf(" %x", sha256.Sum256(data))
 		}
 		return nil
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 
@@ -36,11 +44,17 @@ func inspectWithoutChanges(t *testing.T, root, wantCode string, args ...string) 
 	before := inspectTree(t, root)
 	env := []string{"VMAKE_CACHE=" + filepath.Join(root, "cache"), "VMAKE_TRUST_ALL=0"}
 	out, stderr, code := runCLI(t, project, state, env, append([]string{"inspect", "--no-targets"}, args...)...)
-	if after := inspectTree(t, root); !maps.Equal(before, after) { t.Fatalf("inspection mutated project or state: before %v, after %v", before, after) }
+	if after := inspectTree(t, root); !maps.Equal(before, after) {
+		t.Fatalf("inspection mutated project or state: before %v, after %v", before, after)
+	}
 	doc := decodeInspectEnvelope(t, out)
 	if wantCode == "" {
-		if code != 0 || doc.Data == nil || doc.Status != "ok" { t.Fatalf("exit %d: %s\n%s", code, stderr, out) }
-	} else if code != 1 || doc.Status != "error" || doc.Data != nil || len(doc.Diagnostics) != 1 || doc.Diagnostics[0].Code != wantCode { t.Fatalf("expected %s, exit %d: %s\n%s", wantCode, code, stderr, out) }
+		if code != 0 || doc.Data == nil || doc.Status != "ok" {
+			t.Fatalf("exit %d: %s\n%s", code, stderr, out)
+		}
+	} else if code != 1 || doc.Status != "error" || doc.Data != nil || len(doc.Diagnostics) != 1 || doc.Diagnostics[0].Code != wantCode {
+		t.Fatalf("expected %s, exit %d: %s\n%s", wantCode, code, stderr, out)
+	}
 	return doc
 }
 
@@ -50,9 +64,13 @@ func TestInspectWithTargetsKeepsLayout(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {}`)
 	out, stderr, code := runInspectCommand(t, project, "inspect")
-	if code != 0 { t.Fatal(stderr) }
+	if code != 0 {
+		t.Fatal(stderr)
+	}
 	pkg := inspectPackageNamed(t, decodeInspectEnvelope(t, out).Data, "//")
-	if pkg.BuildDir == "" || pkg.BuildKey == "" { t.Fatalf("ordinary inspection lost its layout: %+v", pkg) }
+	if pkg.BuildDir == "" || pkg.BuildKey == "" {
+		t.Fatalf("ordinary inspection lost its layout: %+v", pkg)
+	}
 }
 
 func TestInspectReadOnlyIndependentLayout(t *testing.T) {
@@ -63,7 +81,9 @@ func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
 }`)
 	pkg := inspectPackageNamed(t, inspectWithoutChanges(t, root, "").Data, "//")
-	if pkg.BuildDir == "" || pkg.BuildKey == "" || pkg.SourceDir == "" { t.Fatalf("unexpected read-only layout: %+v", pkg) }
+	if pkg.BuildDir == "" || pkg.BuildKey == "" || pkg.SourceDir == "" {
+		t.Fatalf("unexpected read-only layout: %+v", pkg)
+	}
 }
 
 func TestInspectReadOnlyDeferredTypes(t *testing.T) {
@@ -129,7 +149,9 @@ func Main(p *api.Package) {
 		}
 		doc := inspectWithoutChanges(t, root, "", args...)
 		pkg := inspectPackageNamed(t, doc.Data, "//")
-		if pkg.Options["model"] != value || pkg.Toolchain != "host" || pkg.BuildKey != "" || pkg.BuildDir != "" { t.Fatalf("unexpected configuration: %+v", pkg) }
+		if pkg.Options["model"] != value || pkg.Toolchain != "host" || pkg.BuildKey != "" || pkg.BuildDir != "" {
+			t.Fatalf("unexpected configuration: %+v", pkg)
+		}
 	}
 	inspectWithoutChanges(t, root, "VMAKE_E_OPTION", "--set", "unknown=value")
 }
@@ -156,7 +178,9 @@ import (
 )
 func Main(p *api.Package) { %s }`, test.imports, test.body))
 			doc := inspectWithoutChanges(t, root, "VMAKE_E_INSPECT")
-			if !strings.Contains(doc.Diagnostics[0].Message, "read-only inspection") { t.Fatalf("missing rejection reason: %+v", doc.Diagnostics) }
+			if !strings.Contains(doc.Diagnostics[0].Message, "read-only inspection") {
+				t.Fatalf("missing rejection reason: %+v", doc.Diagnostics)
+			}
 		})
 	}
 }
@@ -197,10 +221,16 @@ func Main(p *api.Package) { p.AddRequires("vendor/sdk") }`)
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) { p.SetDescription("existing native module") }`)
 	untrusted := inspectWithoutChanges(t, root, "VMAKE_E_INSPECT", "--yes")
-	if !strings.Contains(untrusted.Diagnostics[0].Message, "not trusted") { t.Fatal(untrusted.Diagnostics) }
-	if _, stderr, exit := runCLI(t, project, state, nil, "repo", "trust", "vendor", "--url", origin); exit != 0 { t.Fatal(stderr) }
+	if !strings.Contains(untrusted.Diagnostics[0].Message, "not trusted") {
+		t.Fatal(untrusted.Diagnostics)
+	}
+	if _, stderr, exit := runCLI(t, project, state, nil, "repo", "trust", "vendor", "--url", origin); exit != 0 {
+		t.Fatal(stderr)
+	}
 	doc := inspectWithoutChanges(t, root, "")
-	if pkg := inspectPackageNamed(t, doc.Data, "vendor/sdk"); pkg.Description != "existing native module" || pkg.Commit != head { t.Fatalf("materialized dependency not reported: %+v", pkg) }
+	if pkg := inspectPackageNamed(t, doc.Data, "vendor/sdk"); pkg.Description != "existing native module" || pkg.Commit != head {
+		t.Fatalf("materialized dependency not reported: %+v", pkg)
+	}
 }
 
 func TestInspectReadOnlyRegistry(t *testing.T) {
@@ -218,7 +248,9 @@ func Main(p *api.Package) { p.AddRequires("vendor/lib") }`)
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) { p.SetGit("https://example.invalid/lib.git") }`)
 	inspectWithoutChanges(t, root, "VMAKE_E_INSPECT", "--yes")
-	if _, stderr, exit := runCLI(t, project, state, nil, "repo", "trust", "vendor", "--url", "fixture"); exit != 0 { t.Fatal(stderr) }
+	if _, stderr, exit := runCLI(t, project, state, nil, "repo", "trust", "vendor", "--url", "fixture"); exit != 0 {
+		t.Fatal(stderr)
+	}
 	doc := inspectWithoutChanges(t, root, "")
 	if len(doc.Diagnostics) != 1 || doc.Diagnostics[0].Code != "VMAKE_W_SOURCE_MISSING" || doc.Diagnostics[0].Package != "vendor/lib" {
 		t.Fatalf("absent optional source should be a warning: %+v", doc.Diagnostics)
@@ -236,17 +268,29 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
 }`)
-	if _, stderr, exit := runCLI(t, project, state, nil, "ext", "trust", "fixture"); exit != 0 { t.Fatal(stderr) }
+	if _, stderr, exit := runCLI(t, project, state, nil, "ext", "trust", "fixture"); exit != 0 {
+		t.Fatal(stderr)
+	}
 	before := inspectTree(t, root)
 	stdout, stderr, code := runSubprocess(t, root, state, []string{"VMAKE_TRUST_ALL=0"},
 		"-C", project, "inspect", "-s", "toolchain=custom", "--no-targets=true")
-	if code != 0 || strings.Contains(stdout+stderr, "PLUGIN_EXECUTED") || !maps.Equal(before, inspectTree(t, root)) { t.Fatalf("read-only extension load: exit %d\n%s\n%s", code, stdout, stderr) }
+	if code != 0 || strings.Contains(stdout+stderr, "PLUGIN_EXECUTED") || !maps.Equal(before, inspectTree(t, root)) {
+		t.Fatalf("read-only extension load: exit %d\n%s\n%s", code, stdout, stderr)
+	}
 	doc := decodeInspectEnvelope(t, stdout)
-	if doc.Data == nil || doc.Data.Toolchain != "custom" { t.Fatalf("static toolchain not loaded: %+v", doc) }
-	if pkg := inspectPackageNamed(t, doc.Data, "//"); pkg.BuildKey != "" || pkg.BuildDir != "" || pkg.SourceDir == "" { t.Fatalf("layout depends on skipped plugin flags: %+v", pkg) }
+	if doc.Data == nil || doc.Data.Toolchain != "custom" {
+		t.Fatalf("static toolchain not loaded: %+v", doc)
+	}
+	if pkg := inspectPackageNamed(t, doc.Data, "//"); pkg.BuildKey != "" || pkg.BuildDir != "" || pkg.SourceDir == "" {
+		t.Fatalf("layout depends on skipped plugin flags: %+v", pkg)
+	}
 	writeExtensionFile(t, filepath.Join(repo, "loader", "plugin.json"), `{"name":"test-extension-loader","entry":"main.go","enabled":false}`)
 	stdout, stderr, code = runSubprocess(t, root, state, []string{"VMAKE_TRUST_ALL=0"},
 		"-C", project, "inspect", "-s", "toolchain=custom", "--no-targets")
-	if code != 0 { t.Fatal(stderr) }
-	if pkg := inspectPackageNamed(t, decodeInspectEnvelope(t, stdout).Data, "//"); pkg.BuildKey == "" || pkg.BuildDir == "" { t.Fatalf("disabled plugin should not hide a known layout: %+v", pkg) }
+	if code != 0 {
+		t.Fatal(stderr)
+	}
+	if pkg := inspectPackageNamed(t, decodeInspectEnvelope(t, stdout).Data, "//"); pkg.BuildKey == "" || pkg.BuildDir == "" {
+		t.Fatalf("disabled plugin should not hide a known layout: %+v", pkg)
+	}
 }

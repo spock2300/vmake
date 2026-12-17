@@ -76,7 +76,9 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 
 	// 1. vmake inspect reports units[] in topological order (boot, app) with unitDeps
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
-	if code != 0 { t.Fatalf("inspect failed (code=%d): stdout=%s stderr=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect failed (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
+	}
 	var env struct {
 		Status string `json:"status"`
 		Data   struct {
@@ -97,36 +99,60 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 			} `json:"units"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil { t.Fatalf("parse inspect JSON: %v\n%s", err, stdout) }
-	if env.Status != "ok" || len(env.Data.Units) != 2 || env.Data.Units[0].Name != "boot" || env.Data.Units[1].Name != "app" { t.Fatalf("unexpected inspect units: %+v", env.Data.Units) }
-	if len(env.Data.Units[1].DependsOn) != 1 || env.Data.Units[1].DependsOn[0] != "boot" { t.Fatalf("app dependsOn = %v, want [boot]", env.Data.Units[1].DependsOn) }
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("parse inspect JSON: %v\n%s", err, stdout)
+	}
+	if env.Status != "ok" || len(env.Data.Units) != 2 || env.Data.Units[0].Name != "boot" || env.Data.Units[1].Name != "app" {
+		t.Fatalf("unexpected inspect units: %+v", env.Data.Units)
+	}
+	if len(env.Data.Units[1].DependsOn) != 1 || env.Data.Units[1].DependsOn[0] != "boot" {
+		t.Fatalf("app dependsOn = %v, want [boot]", env.Data.Units[1].DependsOn)
+	}
 
 	// 2. inspect --unit boot filters to boot only
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--unit", "boot")
-	if code != 0 { t.Fatalf("inspect --unit boot failed: %s %s", stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect --unit boot failed: %s %s", stdout, stderr)
+	}
 	env.Data.Units = nil
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil { t.Fatal(err) }
-	if len(env.Data.Units) != 1 || env.Data.Units[0].Name != "boot" { t.Fatalf("inspect --unit boot units = %+v, want [boot]", env.Data.Units) }
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Data.Units) != 1 || env.Data.Units[0].Name != "boot" {
+		t.Fatalf("inspect --unit boot units = %+v, want [boot]", env.Data.Units)
+	}
 
 	// 3. query targets prefixes with @<unit>:
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "targets")
-	if code != 0 || !strings.Contains(stdout, "@boot://boot:boot") || !strings.Contains(stdout, "@app://app:app_test") { t.Fatalf("query targets unexpected: code=%d out=%s err=%s", code, stdout, stderr) }
+	if code != 0 || !strings.Contains(stdout, "@boot://boot:boot") || !strings.Contains(stdout, "@app://app:app_test") {
+		t.Fatalf("query targets unexpected: code=%d out=%s err=%s", code, stdout, stderr)
+	}
 
 	// 4. config check passes on default.json and rejects dead shared option on dead_shared.json
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "default")
-	if code != 0 { t.Fatalf("config check default failed: code=%d out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("config check default failed: code=%d out=%s err=%s", code, stdout, stderr)
+	}
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "dead_shared")
-	if code == 0 || !strings.Contains(stdout+stderr, "top-level global") { t.Fatalf("config check dead_shared should reject top-level global: code=%d out=%s err=%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "top-level global") {
+		t.Fatalf("config check dead_shared should reject top-level global: code=%d out=%s err=%s", code, stdout, stderr)
+	}
 
 	// 5. deps check passes on default.json
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check")
-	if code != 0 { t.Fatalf("deps check failed: code=%d out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("deps check failed: code=%d out=%s err=%s", code, stdout, stderr)
+	}
 
 	// 6. vmake test runs native test target in app unit and records unit in vmake-test.json
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "test")
-	if code != 0 { t.Fatalf("vmake test failed: code=%d out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("vmake test failed: code=%d out=%s err=%s", code, stdout, stderr)
+	}
 	testRepBytes, err := os.ReadFile(filepath.Join(dir, "build", "vmake-test.json"))
-	if err != nil { t.Fatalf("read vmake-test.json: %v", err) }
+	if err != nil {
+		t.Fatalf("read vmake-test.json: %v", err)
+	}
 	var testRep struct {
 		Status string `json:"status"`
 		Tests  []struct {
@@ -135,8 +161,12 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 			Passed bool   `json:"passed"`
 		} `json:"tests"`
 	}
-	if err := json.Unmarshal(testRepBytes, &testRep); err != nil { t.Fatalf("parse vmake-test.json: %v", err) }
-	if testRep.Status != "succeeded" || len(testRep.Tests) != 1 || testRep.Tests[0].Unit != "app" || !testRep.Tests[0].Passed { t.Fatalf("unexpected vmake-test.json: %+v", testRep) }
+	if err := json.Unmarshal(testRepBytes, &testRep); err != nil {
+		t.Fatalf("parse vmake-test.json: %v", err)
+	}
+	if testRep.Status != "succeeded" || len(testRep.Tests) != 1 || testRep.Tests[0].Unit != "app" || !testRep.Tests[0].Passed {
+		t.Fatalf("unexpected vmake-test.json: %+v", testRep)
+	}
 
 	writeCLIFiles(t, dir, map[string]string{
 		"c_a/build.go": `package main
@@ -160,7 +190,9 @@ func Main(p *api.Package) {
 		"configs/cycle.json": `{"version":"1","units":{"ua":{"root":"//c_a"},"ub":{"root":"//c_b"}}}`,
 	})
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "-c", "cycle")
-	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") { t.Fatalf("inspect should fail on cross-unit cycle, code=%d out=%s err=%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") {
+		t.Fatalf("inspect should fail on cross-unit cycle, code=%d out=%s err=%s", code, stdout, stderr)
+	}
 }
 
 func TestMultiUnitInspectAndDepsCheckPreserveUnfilteredTemplateGraph(t *testing.T) {
@@ -251,7 +283,9 @@ func Main(p *api.Package) {
 		{"query", "targets"},
 	} {
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
-		if code != 0 { t.Fatalf("vmake %s failed (code=%d): stdout=%s stderr=%s", strings.Join(args, " "), code, stdout, stderr) }
+		if code != 0 {
+			t.Fatalf("vmake %s failed (code=%d): stdout=%s stderr=%s", strings.Join(args, " "), code, stdout, stderr)
+		}
 	}
 }
 
@@ -418,13 +452,19 @@ func Main(p *api.Package) {
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check")
-	if code != 0 { t.Fatalf("config check failed (code=%d): out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("config check failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
 
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check")
-	if code != 0 { t.Fatalf("deps check failed (code=%d): out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("deps check failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
 
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
-	if code != 0 { t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
 	var env struct {
 		Status string `json:"status"`
 		Data   struct {
@@ -445,30 +485,50 @@ func Main(p *api.Package) {
 			} `json:"units"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil { t.Fatalf("parse inspect JSON: %v\n%s", err, stdout) }
-	if len(env.Data.Units) != 3 || env.Data.Units[2].Name != "aaa_fw" { t.Fatalf("expected aaa_fw last in topo order, got %+v", env.Data.Units) }
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("parse inspect JSON: %v\n%s", err, stdout)
+	}
+	if len(env.Data.Units) != 3 || env.Data.Units[2].Name != "aaa_fw" {
+		t.Fatalf("expected aaa_fw last in topo order, got %+v", env.Data.Units)
+	}
 	fwTarget := env.Data.Units[2].Packages[0].Targets[0]
-	if fwTarget.Meta["has_romfs"] != false || fwTarget.Meta["app_algo"] != "ext-algo" || fwTarget.Meta["boot_algo"] != "shared-algo" { t.Fatalf("unexpected fw meta: %+v", fwTarget.Meta) }
+	if fwTarget.Meta["has_romfs"] != false || fwTarget.Meta["app_algo"] != "ext-algo" || fwTarget.Meta["boot_algo"] != "shared-algo" {
+		t.Fatalf("unexpected fw meta: %+v", fwTarget.Meta)
+	}
 	for _, ud := range fwTarget.UnitDeps {
-		if ud.OutputName == "romfs" { t.Fatalf("expected no romfs unitDep when optional output absent, got %+v", fwTarget.UnitDeps) }
+		if ud.OutputName == "romfs" {
+			t.Fatalf("expected no romfs unitDep when optional output absent, got %+v", fwTarget.UnitDeps)
+		}
 	}
 
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i")
-	if code != 0 { t.Fatalf("build (no romfs) failed (code=%d): out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("build (no romfs) failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
 	fwBytes, err := os.ReadFile(filepath.Join(dir, "install", "fw.txt"))
-	if err != nil { t.Fatalf("read install/fw.txt: %v", err) }
+	if err != nil {
+		t.Fatalf("read install/fw.txt: %v", err)
+	}
 	want1 := "diag=true board=k137 slot=2 romfs=false appAlgo=ext-algo bootAlgo=shared-algo bootRTOS=false\n"
-	if string(fwBytes) != want1 { t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want1) }
+	if string(fwBytes) != want1 {
+		t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want1)
+	}
 
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i",
 		"-s", "@zzz_app://zzz_app:with_romfs=true",
 		"-s", "@boot://common:algo=cli-algo",
 	)
-	if code != 0 { t.Fatalf("build (with romfs + -s) failed (code=%d): out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("build (with romfs + -s) failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
 	fwBytes, err = os.ReadFile(filepath.Join(dir, "install", "fw.txt"))
-	if err != nil { t.Fatalf("read install/fw.txt: %v", err) }
+	if err != nil {
+		t.Fatalf("read install/fw.txt: %v", err)
+	}
 	want2 := "diag=true board=k137 slot=2 romfs=true appAlgo=ext-algo bootAlgo=cli-algo bootRTOS=false\n"
-	if string(fwBytes) != want2 { t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want2) }
+	if string(fwBytes) != want2 {
+		t.Fatalf("install/fw.txt = %q, want %q", string(fwBytes), want2)
+	}
 
 	writeCLIFiles(t, dir, map[string]string{
 		"bad_fw/build.go": `package main
@@ -483,7 +543,9 @@ func Main(p *api.Package) {
 		"configs/bad_meta.json": `{"version":"1","units":{"zzz_app":{"root":"//zzz_app"},"bad_fw":{"root":"//bad_fw"}}}`,
 	})
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "bad_meta")
-	if code == 0 || !strings.Contains(stdout+stderr, "does_not_exist") { t.Fatalf("expected config check failure for unknown target ref, code=%d out=%s err=%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "does_not_exist") {
+		t.Fatalf("expected config check failure for unknown target ref, code=%d out=%s err=%s", code, stdout, stderr)
+	}
 }
 
 func TestMultiUnitOptionalOutputMissingDoesNotLeakUnitDep(t *testing.T) {
@@ -516,7 +578,9 @@ func Main(p *api.Package) {
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
-	if code != 0 { t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect failed (code=%d): out=%s err=%s", code, stdout, stderr)
+	}
 	var env struct {
 		Data struct {
 			Units []struct {
@@ -525,9 +589,13 @@ func Main(p *api.Package) {
 			} `json:"units"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil { t.Fatalf("parse inspect JSON: %v\n%s", err, stdout) }
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("parse inspect JSON: %v\n%s", err, stdout)
+	}
 	for _, u := range env.Data.Units {
-		if u.Name == "cons" && len(u.DependsOn) != 0 { t.Fatalf("expected no unit dependency when optional output is absent, got %v", u.DependsOn) }
+		if u.Name == "cons" && len(u.DependsOn) != 0 {
+			t.Fatalf("expected no unit dependency when optional output is absent, got %v", u.DependsOn)
+		}
 	}
 	for _, args := range [][]string{{"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}, {"build"}} {
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
@@ -536,14 +604,18 @@ func Main(p *api.Package) {
 			continue
 		}
 		if args[0] == "inspect" {
-			if err := json.Unmarshal([]byte(stdout), &env); err != nil || len(env.Data.Units) != 1 || env.Data.Units[0].Name != "cons" || len(env.Data.Units[0].DependsOn) != 0 { t.Fatal(stdout, err) }
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil || len(env.Data.Units) != 1 || env.Data.Units[0].Name != "cons" || len(env.Data.Units[0].DependsOn) != 0 {
+				t.Fatal(stdout, err)
+			}
 			continue
 		}
 		for _, pkg := range []string{"prod", "cons"} {
 			path := filepath.Join(dir, pkg, "ran")
 			data, err := os.ReadFile(path)
 			if pkg == "prod" && len(args) > 1 {
-				if !os.IsNotExist(err) { t.Errorf("excluded producer ran: %v %s", err, data) }
+				if !os.IsNotExist(err) {
+					t.Errorf("excluded producer ran: %v %s", err, data)
+				}
 				continue
 			}
 			if err != nil || string(data) != pkg {
@@ -589,16 +661,24 @@ func Main(p *api.Package){p.OnConfig(func(c *api.ConfigContext){c.KConfig("flags
 	for _, args := range [][]string{{"inspect"}, {"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}} {
 		cmd := args[0]
 		out, stderr, code := runCLI(t, dir, state, nil, args...)
-		if code != 0 { t.Fatalf("%s %d: %s %s", cmd, code, stderr, out) }
+		if code != 0 {
+			t.Fatalf("%s %d: %s %s", cmd, code, stderr, out)
+		}
 		if cmd == "inspect" {
 			units := decodeInspectEnvelope(t, out).Data.Units
-			if len(units) != 2 { t.Error("stale disk hid producer") }
+			if len(units) != 2 {
+				t.Error("stale disk hid producer")
+			}
 			for _, u := range units {
-				if u.Name == "cons" && strings.Join(u.DependsOn, ",") != "prod" { t.Errorf("%v: missing edge to prod", args) }
+				if u.Name == "cons" && strings.Join(u.DependsOn, ",") != "prod" {
+					t.Errorf("%v: missing edge to prod", args)
+				}
 			}
 			continue
 		}
-		if data, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || string(data) != "built" { t.Fatalf("missing producer: %q %v", data, err) }
+		if data, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || string(data) != "built" {
+			t.Fatalf("missing producer: %q %v", data, err)
+		}
 	}
 }
 
@@ -627,7 +707,9 @@ p.OnBuild(func(c *api.BuildContext){c.Target("c").SetKind(api.TargetVoid).UseOpt
 			})
 			for _, cmd := range []string{"inspect", "build"} {
 				out, stderr, code := runCLI(t, dir, state, nil, cmd, "--unit", "cons")
-				if cmd == "build" && code == 0 || !strings.Contains(out+stderr, tc.want) { t.Errorf("%s exit %d: %s", cmd, code, out+stderr) }
+				if cmd == "build" && code == 0 || !strings.Contains(out+stderr, tc.want) {
+					t.Errorf("%s exit %d: %s", cmd, code, out+stderr)
+				}
 			}
 		})
 	}
@@ -674,9 +756,13 @@ func Main(p *api.Package) {
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "host_err")
-	if code == 0 || !strings.Contains(stdout+stderr, "cannot depend on non-host target") { t.Fatalf("expected host direction error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "cannot depend on non-host target") {
+		t.Fatalf("expected host direction error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
+	}
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "test_err")
-	if code == 0 || !strings.Contains(stdout+stderr, "cannot reference test target") { t.Fatalf("expected test target error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "cannot reference test target") {
+		t.Fatalf("expected test target error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
+	}
 }
 
 func TestUnitSelectionWithoutTargetDeclaration(t *testing.T) {
@@ -697,12 +783,18 @@ func Main(p *api.Package) {
 }`,
 	})
 	stdout, stderr, code := runCLI(t, project, state, nil, "inspect", "--unit", "firmware")
-	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") { t.Fatalf("inspect with declarations did not detect the cycle: %d\n%s\n%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") {
+		t.Fatalf("inspect with declarations did not detect the cycle: %d\n%s\n%s", code, stdout, stderr)
+	}
 	for _, args := range [][]string{{"inspect", "--no-targets", "--unit", "firmware"}, {"query", "config", "@firmware://"}} {
 		stdout, stderr, code := runCLI(t, project, state, nil, args...)
-		if code != 0 { t.Errorf("%v followed a target edge: exit %d\n%s\n%s", args, code, stdout, stderr) }
+		if code != 0 {
+			t.Errorf("%v followed a target edge: exit %d\n%s\n%s", args, code, stdout, stderr)
+		}
 		if code == 0 && args[0] == "inspect" {
-			if units := decodeInspectEnvelope(t, stdout).Data.Units; len(units) != 1 || units[0].Name != "firmware" { t.Errorf("%v: expected only firmware", args) }
+			if units := decodeInspectEnvelope(t, stdout).Data.Units; len(units) != 1 || units[0].Name != "firmware" {
+				t.Errorf("%v: expected only firmware", args)
+			}
 		}
 	}
 }
@@ -766,7 +858,9 @@ func Main(p *api.Package) {
 
 	// Multi-unit deps check honors -s overrides (invalid override rejected instead of ignored)
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check", "-s", "@app://app:mode=bogus")
-	if code == 0 || !strings.Contains(stderr, "bogus") { t.Fatalf("deps check should reject invalid -s override on multi-unit config: code=%d stderr=%q", code, stderr) }
+	if code == 0 || !strings.Contains(stderr, "bogus") {
+		t.Fatalf("deps check should reject invalid -s override on multi-unit config: code=%d stderr=%q", code, stderr)
+	}
 }
 
 func TestMultiUnitDepsStatusIsolatedUnitDefaults(t *testing.T) {
@@ -811,5 +905,7 @@ func Main(p *api.Package) {
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "status")
-	if code != 0 { t.Fatalf("deps status on multi-unit config with per-unit OnConfigureDeps defaults failed: code=%d stdout=%q stderr=%q", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("deps status on multi-unit config with per-unit OnConfigureDeps defaults failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
 }

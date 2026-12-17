@@ -20,19 +20,29 @@ type sourceDownloadLog struct {
 }
 
 func (l *sourceDownloadLog) print() {
-	if l == nil || l.printed { return }
+	if l == nil || l.printed {
+		return
+	}
 	l.printed = true
 	vlog.Info("")
 	vlog.Info("Downloading package sources...")
 }
 
 func (s *sourceStage) prepareAllPackages() error {
-	if s.locked { if err := s.verifyLockBeforePrepare(); err != nil { return err } }
+	if s.locked {
+		if err := s.verifyLockBeforePrepare(); err != nil {
+			return err
+		}
+	}
 	downloadLog := &sourceDownloadLog{}
 
-	if err := s.prepareContainers(downloadLog); err != nil { return err }
+	if err := s.prepareContainers(downloadLog); err != nil {
+		return err
+	}
 
-	if err := s.preparePackages(downloadLog); err != nil { return err }
+	if err := s.preparePackages(downloadLog); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -40,23 +50,33 @@ func (s *sourceStage) prepareAllPackages() error {
 func (s *sourceStage) prepareContainers(downloadLog *sourceDownloadLog) error {
 	neededContainers := NeededContainers(s.rc.ctx.DepGraph, s.conf.needed)
 	containerIDs := make([]string, 0, len(neededContainers))
-	for id := range neededContainers { containerIDs = append(containerIDs, id) }
+	for id := range neededContainers {
+		containerIDs = append(containerIDs, id)
+	}
 	sort.Strings(containerIDs)
 
 	for _, id := range containerIDs {
 		c := s.rc.ctx.DepGraph.Containers[id]
-		if c == nil || c.IsLocal() { continue }
+		if c == nil || c.IsLocal() {
+			continue
+		}
 		if c.IsRegistry() {
 			commit := c.Commit
 			if commit == "" {
 				var err error
 				commit, err = s.registryCommit(c.Repo)
-				if err != nil { return err }
+				if err != nil {
+					return err
+				}
 			}
 			s.containerCommits[id] = commit
 			continue
 		}
-		if c.IsNative() { if err := s.prepareNativeContainer(id, c, downloadLog); err != nil { return err } }
+		if c.IsNative() {
+			if err := s.prepareNativeContainer(id, c, downloadLog); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -85,25 +105,37 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 	fromTarget := decision.FromTarget
 	version := decision.Version
 	pinnedCommit := decision.Commit
-	if decision.Provenance == resolver.ProvenanceTargetCommit { version = "" }
+	if decision.Provenance == resolver.ProvenanceTargetCommit {
+		version = ""
+	}
 
 	if pinned && version != "" && len(c.Versions) > 0 {
 		if _, exists := c.Versions[version]; !exists {
-			if fromTarget { return fmt.Errorf("requested version %s for %s not found in declared versions", version, id) }
+			if fromTarget {
+				return fmt.Errorf("requested version %s for %s not found in declared versions", version, id)
+			}
 			return fmt.Errorf("config-pinned version %s for %s not found in declared versions", version, id)
 		}
 	}
 	if version == "" && pinnedCommit == "" && len(c.Versions) > 0 {
 		selected, _, err := repo.SelectNativeVersionMulti(c.Versions, c.Constraints)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		version = selected
 	}
 
 	expectedCommit := pinnedCommit
-	if expectedCommit == "" { if locked, ok := s.rc.ctx.lockQuery().Containers().LockEntry(id); ok && locked.Commit != "" && locked.Version == version { expectedCommit = locked.Commit } }
+	if expectedCommit == "" {
+		if locked, ok := s.rc.ctx.lockQuery().Containers().LockEntry(id); ok && locked.Commit != "" && locked.Version == version {
+			expectedCommit = locked.Commit
+		}
+	}
 
 	treePatchHash, submodules, err := s.containerTreeIdentity(id)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 
 	ref := ""
 	if version != "" {
@@ -125,9 +157,13 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 		Submodules: submodules,
 		Refresh:    expectedCommit == "" && s.rc.ctx.isLockIgnoredFor(id),
 	}
-	if s.sourceSpecNeedsMaterialization(spec) { downloadLog.print() }
+	if s.sourceSpecNeedsMaterialization(spec) {
+		downloadLog.print()
+	}
 	res, err := s.materializeSource(spec)
-	if err != nil { return fmt.Errorf("failed to download %s: %w", id, err) }
+	if err != nil {
+		return fmt.Errorf("failed to download %s: %w", id, err)
+	}
 	s.containerCommits[id] = res.Commit
 	s.containerTrees[id] = res.Dir
 	s.containerVersions[id] = version
@@ -138,9 +174,13 @@ func (s *sourceStage) prepareNativeContainer(id string, c *resolver.ContainerNod
 func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 	for _, name := range s.rc.ctx.Resolver.GetOrder() {
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if !s.conf.needed[name] || node == nil || node.Source == nil { continue }
+		if !s.conf.needed[name] || node == nil || node.Source == nil {
+			continue
+		}
 		patchHash, err := patchHashForNode(name, node)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		s.patchHashes[name] = patchHash
 
 		spec := packageSourceSpec(s.rc.ctx, name, node)
@@ -153,8 +193,12 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 				s.patchHashes[name] = ""
 				vlog.Verbose("  %s@%s (linked %s)", name, version, spec.InPlace)
 			} else {
-				if s.ownGitSourceNeedsMaterialization(name, node) { downloadLog.print() }
-				if err := s.selectPackageSourceRoot(name); err != nil { return fmt.Errorf("select source for %s: %w", name, err) }
+				if s.ownGitSourceNeedsMaterialization(name, node) {
+					downloadLog.print()
+				}
+				if err := s.selectPackageSourceRoot(name); err != nil {
+					return fmt.Errorf("select source for %s: %w", name, err)
+				}
 			}
 		} else if node.IsRegistry() {
 			if spec.Kind == repo.SourceSpecInPlace {
@@ -167,17 +211,29 @@ func (s *sourceStage) preparePackages(downloadLog *sourceDownloadLog) error {
 		}
 
 		if !s.skipLayout {
-			if err := s.setPackageLayout(name); err != nil { return err }
-			if err := s.preparePackageWorkspace(name); err != nil { return fmt.Errorf("prepare workspace for %s: %w", name, err) }
-		} else if !node.IsLocal() || node.HasOwnGit() { if err := s.preparePackageWorkspace(name); err != nil { return fmt.Errorf("prepare workspace for %s: %w", name, err) } }
+			if err := s.setPackageLayout(name); err != nil {
+				return err
+			}
+			if err := s.preparePackageWorkspace(name); err != nil {
+				return fmt.Errorf("prepare workspace for %s: %w", name, err)
+			}
+		} else if !node.IsLocal() || node.HasOwnGit() {
+			if err := s.preparePackageWorkspace(name); err != nil {
+				return fmt.Errorf("prepare workspace for %s: %w", name, err)
+			}
+		}
 	}
 	return nil
 }
 
 func (s *sourceStage) materializeSource(spec repo.SourceSpec) (repo.SourceHandle, error) {
-	if s.offline { spec.Offline = true }
+	if s.offline {
+		spec.Offline = true
+	}
 	store := s.sourceStore()
-	if !s.dryRun || !store.WouldMaterialize(spec) { return store.Materialize(spec) }
+	if !s.dryRun || !store.WouldMaterialize(spec) {
+		return store.Materialize(spec)
+	}
 	dryRunStore := repo.NewSourceStore(s.dryRunDepsDir, s.rc.ctx.Paths.CacheDir).
 		WithSession(s.rc.ctx.Locks).
 		WithContext(s.rc.ctx.Context)
@@ -185,11 +241,17 @@ func (s *sourceStage) materializeSource(spec repo.SourceSpec) (repo.SourceHandle
 }
 
 func (s *sourceStage) registryCommit(repoName string) (string, error) {
-	if repoName == "" || s.rc.ctx.Paths == nil || s.rc.ctx.Paths.ReposDir == "" { return "", nil }
+	if repoName == "" || s.rc.ctx.Paths == nil || s.rc.ctx.Paths.ReposDir == "" {
+		return "", nil
+	}
 	mgr := repo.NewRepoManager(s.rc.ctx.Paths.ReposDir)
-	if !mgr.Exists(repoName) { return "", nil }
+	if !mgr.Exists(repoName) {
+		return "", nil
+	}
 	commit, err := repo.GetCurrentCommitContext(s.rc.ctx.Context, mgr.Path(repoName))
-	if err != nil { return "", fmt.Errorf("read registry %s HEAD: %w", repoName, err) }
+	if err != nil {
+		return "", fmt.Errorf("read registry %s HEAD: %w", repoName, err)
+	}
 	return commit, nil
 }
 
@@ -197,19 +259,31 @@ func (s *sourceStage) verifyLockBeforePrepare() error {
 	// 1. Check needed external containers.
 	neededContainers := NeededContainers(s.rc.ctx.DepGraph, s.conf.needed)
 	containerIDs := make([]string, 0, len(neededContainers))
-	for id := range neededContainers { containerIDs = append(containerIDs, id) }
+	for id := range neededContainers {
+		containerIDs = append(containerIDs, id)
+	}
 	sort.Strings(containerIDs)
 	for _, id := range containerIDs {
 		c := s.rc.ctx.DepGraph.Containers[id]
-		if c == nil || c.IsLocal() || c.IsLinked() || c.IsLocalPath() { continue }
-		if s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty() { return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'") }
+		if c == nil || c.IsLocal() || c.IsLinked() || c.IsLocalPath() {
+			continue
+		}
+		if s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty() {
+			return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
+		}
 		query := s.rc.ctx.lockQuery().Containers()
-		if problem, bad := query.LockEntryProblem(id, true); bad { return problem.Error(id) }
-		if problem, mismatch := query.PinLockMismatch(id); mismatch { return problem.Error(id) }
+		if problem, bad := query.LockEntryProblem(id, true); bad {
+			return problem.Error(id)
+		}
+		if problem, mismatch := query.PinLockMismatch(id); mismatch {
+			return problem.Error(id)
+		}
 		if c.IsRegistry() {
 			locked, _ := s.rc.ctx.Lock.GetContainer(id)
 			head, err := s.registryCommit(c.Repo)
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			if head != "" && locked != nil && locked.Commit != "" && head != locked.Commit {
 				return fmt.Errorf("--locked: registry '%s' content changed since lock (commit %s expected, now %s); run 'vmake deps update' to re-resolve",
 					id, repo.ShortCommit(locked.Commit), repo.ShortCommit(head))
@@ -219,46 +293,82 @@ func (s *sourceStage) verifyLockBeforePrepare() error {
 
 	// 2. Check all needed SetGit sources (local, registry, and native members).
 	for _, name := range s.rc.ctx.Resolver.GetOrder() {
-		if !s.conf.needed[name] { continue }
+		if !s.conf.needed[name] {
+			continue
+		}
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if node == nil || !node.HasOwnGit() { continue }
-		if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource { continue }
-		if s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty() { return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'") }
+		if node == nil || !node.HasOwnGit() {
+			continue
+		}
+		if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
+			continue
+		}
+		if s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty() {
+			return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
+		}
 		query := s.rc.ctx.lockQuery().Sources()
-		if problem, bad := query.LockEntryProblem(name, true); bad { return problem.Error(name) }
-		if problem, mismatch := query.PinLockMismatch(name); mismatch { return problem.Error(name) }
+		if problem, bad := query.LockEntryProblem(name, true); bad {
+			return problem.Error(name)
+		}
+		if problem, mismatch := query.PinLockMismatch(name); mismatch {
+			return problem.Error(name)
+		}
 	}
 	return nil
 }
 
 func (s *sourceStage) buildLockfile() (*lockfile.Lock, error) {
 	decisions, err := s.lockDecisions()
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return projectLock(decisions, s.rc.ctx.Lock), nil
 }
 
 func (s *sourceStage) verifyLocked() error {
 	decisions, err := s.lockDecisions()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	return validateLockedProjection(decisions, s.rc.ctx.Lock)
 }
 
 func (s *sourceStage) writeLockfile() error {
-	if s.rc.ctx.LockPath == "" { return nil }
+	if s.rc.ctx.LockPath == "" {
+		return nil
+	}
 	updated, err := s.buildLockfile()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	return s.saveLockfile(updated)
 }
 
 func (s *sourceStage) saveLockfile(updated *lockfile.Lock) error {
-	if s.rc.ctx.LockPath == "" { return nil }
-	if s.rc.ctx.Lock != nil {
-		for _, name := range s.rc.ctx.Lock.SortedContainerNames() { if _, ok := updated.GetContainer(name); !ok { vlog.Verbose("  lock: dropped stale container %s", name) } }
-		for _, name := range s.rc.ctx.Lock.SortedSourceNames() { if _, ok := updated.GetSource(name); !ok { vlog.Verbose("  lock: dropped stale source %s", name) } }
+	if s.rc.ctx.LockPath == "" {
+		return nil
 	}
-	if updated.IsEmpty() && (s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty()) { return nil }
-	if s.rc.ctx.Lock != nil && s.rc.ctx.Lock.Equal(updated) { return nil }
-	if err := updated.Save(s.rc.ctx.LockPath); err != nil { return fmt.Errorf("write %s: %w", s.rc.ctx.LockPath, err) }
+	if s.rc.ctx.Lock != nil {
+		for _, name := range s.rc.ctx.Lock.SortedContainerNames() {
+			if _, ok := updated.GetContainer(name); !ok {
+				vlog.Verbose("  lock: dropped stale container %s", name)
+			}
+		}
+		for _, name := range s.rc.ctx.Lock.SortedSourceNames() {
+			if _, ok := updated.GetSource(name); !ok {
+				vlog.Verbose("  lock: dropped stale source %s", name)
+			}
+		}
+	}
+	if updated.IsEmpty() && (s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty()) {
+		return nil
+	}
+	if s.rc.ctx.Lock != nil && s.rc.ctx.Lock.Equal(updated) {
+		return nil
+	}
+	if err := updated.Save(s.rc.ctx.LockPath); err != nil {
+		return fmt.Errorf("write %s: %w", s.rc.ctx.LockPath, err)
+	}
 	s.rc.ctx.Lock = updated
 	vlog.Info("Wrote %s (%d container(s), %d source(s))", s.rc.ctx.LockPath, len(updated.Containers), len(updated.Sources))
 	return nil
@@ -271,17 +381,25 @@ func (s *sourceStage) containerTreeIdentity(containerID string) (string, bool, e
 	submodules := false
 	for _, name := range s.rc.ctx.Resolver.GetOrder() {
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if !s.conf.needed[name] || node == nil || node.Container != containerID { continue }
-		if node.HasOwnGit() { continue }
+		if !s.conf.needed[name] || node == nil || node.Container != containerID {
+			continue
+		}
+		if node.HasOwnGit() {
+			continue
+		}
 		names = append(names, name)
-		if node.Pkg != nil && node.Pkg.Submodules() { submodules = true }
+		if node.Pkg != nil && node.Pkg.Submodules() {
+			submodules = true
+		}
 	}
 	hashes := make(map[string]string, len(names))
 	nonEmptyCount := 0
 	singleHash := ""
 	for _, name := range names {
 		hash, err := patchHashForNode(name, s.rc.ctx.DepGraph.Packages[name])
-		if err != nil { return "", false, err }
+		if err != nil {
+			return "", false, err
+		}
 		s.patchHashes[name] = hash
 		hashes[name] = hash
 		if hash != "" {
@@ -289,10 +407,16 @@ func (s *sourceStage) containerTreeIdentity(containerID string) (string, bool, e
 			singleHash = hash
 		}
 	}
-	if nonEmptyCount == 0 { return "", submodules, nil }
-	if nonEmptyCount == 1 && len(names) == 1 { return singleHash, submodules, nil }
+	if nonEmptyCount == 0 {
+		return "", submodules, nil
+	}
+	if nonEmptyCount == 1 && len(names) == 1 {
+		return singleHash, submodules, nil
+	}
 	h := sha256.New()
-	for _, name := range names { fmt.Fprintf(h, "%s\x00%s\x00", name, hashes[name]) }
+	for _, name := range names {
+		fmt.Fprintf(h, "%s\x00%s\x00", name, hashes[name])
+	}
 	return hex.EncodeToString(h.Sum(nil))[:16], submodules, nil
 }
 
@@ -303,9 +427,13 @@ func (s *sourceStage) sourceSpecNeedsMaterialization(spec repo.SourceSpec) bool 
 }
 
 func (s *sourceStage) ownGitSourceNeedsMaterialization(name string, node *resolver.PackageNode) bool {
-	if !node.HasOwnGit() { return false }
+	if !node.HasOwnGit() {
+		return false
+	}
 	spec, err := s.sourceSpecFor(name, node)
-	if err != nil { return true }
+	if err != nil {
+		return true
+	}
 	return s.sourceSpecNeedsMaterialization(spec)
 }
 
@@ -314,51 +442,79 @@ func (s *sourceStage) applyPatchesToNeeded() error {
 	var keys []string
 	for _, name := range s.rc.ctx.Resolver.GetOrder() {
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if !s.conf.needed[name] || node == nil || node.Pkg == nil || node.Source == nil || len(node.Pkg.GetPatches()) == 0 { continue }
+		if !s.conf.needed[name] || node == nil || node.Pkg == nil || node.Source == nil || len(node.Pkg.GetPatches()) == 0 {
+			continue
+		}
 		treeKey := packageTreeKey(s.rc.ctx, name, node)
-		if treeKey == "" { return fmt.Errorf("apply patches for %s: source %s is user-managed", name, s.effectiveSrcDir(name)) }
-		if len(series[treeKey]) == 0 { keys = append(keys, treeKey) }
+		if treeKey == "" {
+			return fmt.Errorf("apply patches for %s: source %s is user-managed", name, s.effectiveSrcDir(name))
+		}
+		if len(series[treeKey]) == 0 {
+			keys = append(keys, treeKey)
+		}
 		series[treeKey] = append(series[treeKey], name)
 	}
 	store := s.sourceStore()
 	for _, treeKey := range keys {
 		state, err := store.ReadState(treeKey)
-		if err != nil { return err }
-		if state == nil || state.PatchHash == "" { return fmt.Errorf("apply patches for %s: materialized tree has no patch identity", series[treeKey][0]) }
+		if err != nil {
+			return err
+		}
+		if state == nil || state.PatchHash == "" {
+			return fmt.Errorf("apply patches for %s: materialized tree has no patch identity", series[treeKey][0])
+		}
 		if state.PatchesApplied {
-			for _, name := range series[treeKey] { vlog.Info("Applying patches for %s (already applied)", name) }
+			for _, name := range series[treeKey] {
+				vlog.Info("Applying patches for %s (already applied)", name)
+			}
 			continue
 		}
 		for _, name := range series[treeKey] {
 			pkg := s.rc.ctx.DepGraph.Packages[name].Pkg
-			if err := applyPatchesContext(s.rc.ctx.Context, pkg, s.effectiveSrcDir(name)); err != nil { return fmt.Errorf("apply patches for %s: %w", name, err) }
+			if err := applyPatchesContext(s.rc.ctx.Context, pkg, s.effectiveSrcDir(name)); err != nil {
+				return fmt.Errorf("apply patches for %s: %w", name, err)
+			}
 		}
-		if err := store.FinishPatchSet(treeKey, state.PatchHash); err != nil { return err }
+		if err := store.FinishPatchSet(treeKey, state.PatchHash); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func (s *sourceStage) installedPkgs() map[string]*api.InstalledPackage {
-	if len(s.pkgDirs) == 0 { return nil }
+	if len(s.pkgDirs) == 0 {
+		return nil
+	}
 	result := make(map[string]*api.InstalledPackage)
 	for name, d := range s.pkgDirs {
-		if d.InstallDir == "" { continue }
+		if d.InstallDir == "" {
+			continue
+		}
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if node == nil || node.IsLocal() { continue }
+		if node == nil || node.IsLocal() {
+			continue
+		}
 		version := s.sourceVersions[name]
-		if node.IsNative() { version = s.containerVersions[node.Container] }
+		if node.IsNative() {
+			version = s.containerVersions[node.Container]
+		}
 		result[name] = api.NewInstalledPackage(name, version, d.InstallDir, nil)
 	}
 	return result
 }
 
 func acquireStorageOwners(ctx *RuntimeContext, needed NeededSet) error {
-	if ctx.Locks == nil { return nil }
+	if ctx.Locks == nil {
+		return nil
+	}
 	seen := make(map[string]bool)
 	var owners []string
 	for name := range needed {
 		node := ctx.DepGraph.Packages[name]
-		if node == nil || node.IsLocal() { continue }
+		if node == nil || node.IsLocal() {
+			continue
+		}
 		owner := remoteOwnerName(ctx, name)
 		if owner != "" && !seen[owner] {
 			seen[owner] = true

@@ -52,8 +52,12 @@ type cliApp struct {
 
 // NewApp builds the command tree of one CLI invocation and binds its streams.
 func NewApp(stdout, stderr io.Writer, env runEnv) *cliApp {
-	if stdout == nil { stdout = os.Stdout }
-	if stderr == nil { stderr = os.Stderr }
+	if stdout == nil {
+		stdout = os.Stdout
+	}
+	if stderr == nil {
+		stderr = os.Stderr
+	}
 	app := &cliApp{stdout: stdout, stderr: stderr, loadPlugins: env.LoadPlugins}
 	resetProcessState(env)
 	vlog.SetOutput(stdout)
@@ -76,7 +80,9 @@ func run(argv []string, stdout, stderr io.Writer, env runEnv) int {
 	defer invocationMu.Unlock()
 	app := NewApp(stdout, stderr, env)
 	err := app.execute(argv)
-	if closeErr := app.close(); err == nil { err = closeErr }
+	if closeErr := app.close(); err == nil {
+		err = closeErr
+	}
 	return exitCodeFor(err)
 }
 
@@ -87,11 +93,15 @@ func (app *cliApp) execute(argv []string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			exit, ok := r.(*exitCodeError)
-			if !ok { panic(r) }
+			if !ok {
+				panic(r)
+			}
 			err = exit
 		}
 	}()
-	if app.loadPlugins { app.preparePlugins(argv) }
+	if app.loadPlugins {
+		app.preparePlugins(argv)
+	}
 	app.root.SetArgs(argv)
 	return app.root.Execute()
 }
@@ -105,7 +115,9 @@ var heldExtensionLocks []*flock.FileLock
 func (app *cliApp) close() error {
 	// Extension repository locks stay held until the process exits: a build-time
 	// toolchain install must read the same trusted worktree that was loaded.
-	if app.session == nil { return nil }
+	if app.session == nil {
+		return nil
+	}
 	return app.session.close()
 }
 
@@ -113,12 +125,18 @@ func (app *cliApp) close() error {
 // commands they registered to this app's tree. Extension and cache commands
 // skip loading so a broken extension can still be removed or updated.
 func (app *cliApp) preparePlugins(argv []string) {
-	if commandNeedsPlugins(app.root, argv) { loadPlugins(app, false) }
-	for _, pluginCmd := range loadedPluginCommands { app.root.AddCommand(pluginCmd) }
+	if commandNeedsPlugins(app.root, argv) {
+		loadPlugins(app, false)
+	}
+	for _, pluginCmd := range loadedPluginCommands {
+		app.root.AddCommand(pluginCmd)
+	}
 }
 
 func (app *cliApp) currentCommandSession() *commandSession {
-	if app.session == nil { app.session = newCommandSession() }
+	if app.session == nil {
+		app.session = newCommandSession()
+	}
 	return app.session
 }
 
@@ -126,26 +144,42 @@ func (app *cliApp) commandStorageLocks() *storage.Session {
 	return app.currentCommandSession().storageLocksAt(findProjectDir())
 }
 
-func (app *cliApp) printf(format string, args ...any) { fmt.Fprintf(app.stdout, format, args...) }
+func (app *cliApp) printf(format string, args ...any) {
+	fmt.Fprintf(app.stdout, format, args...)
+}
 
-func (app *cliApp) println(args ...any) { fmt.Fprintln(app.stdout, args...) }
+func (app *cliApp) println(args ...any) {
+	fmt.Fprintln(app.stdout, args...)
+}
 
-func (app *cliApp) print(values ...any) { fmt.Fprint(app.stdout, values...) }
+func (app *cliApp) print(values ...any) {
+	fmt.Fprint(app.stdout, values...)
+}
 
-func (app *cliApp) errorf(format string, args ...any) { fmt.Fprintf(app.stderr, format, args...) }
+func (app *cliApp) errorf(format string, args ...any) {
+	fmt.Fprintf(app.stderr, format, args...)
+}
 
 func exitCodeFor(err error) int {
-	if err == nil { return 0 }
+	if err == nil {
+		return 0
+	}
 	var exit *exitCodeError
-	if errors.As(err, &exit) { return exit.code }
+	if errors.As(err, &exit) {
+		return exit.code
+	}
 	var interrupted *buildInterrupted
-	if errors.As(err, &interrupted) { return interrupted.code }
+	if errors.As(err, &interrupted) {
+		return interrupted.code
+	}
 	return exitCodeForFailure(err)
 }
 
 func exitCodeForFailure(err error) int {
 	var usage *usageError
-	if errors.As(err, &usage) { return 2 }
+	if errors.As(err, &usage) {
+		return 2
+	}
 	return 1
 }
 

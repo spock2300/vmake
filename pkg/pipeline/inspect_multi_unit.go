@@ -53,49 +53,73 @@ type ProjectInspection struct {
 }
 
 func (p *ProjectInspection) Single() *UnitInspection {
-	if p == nil || len(p.Units) == 0 { return nil }
+	if p == nil || len(p.Units) == 0 {
+		return nil
+	}
 	return p.Units[0]
 }
 
 func (p *ProjectInspection) UnitNames() []string {
-	if p == nil { return nil }
+	if p == nil {
+		return nil
+	}
 	names := make([]string, 0, len(p.Units))
-	for _, u := range p.Units { names = append(names, u.Name) }
+	for _, u := range p.Units {
+		names = append(names, u.Name)
+	}
 	return names
 }
 
 func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
-	if p == nil || len(p.Units) == 0 { return GraphFacts{}, nil }
+	if p == nil || len(p.Units) == 0 {
+		return GraphFacts{}, nil
+	}
 	if !p.MultiUnit {
 		u := p.Units[0]
-		if err := u.Inspection.GraphError(); err != nil { return GraphFacts{}, err }
+		if err := u.Inspection.GraphError(); err != nil {
+			return GraphFacts{}, err
+		}
 		return u.Inspection.GraphFacts(), nil
 	}
 	facts := GraphFacts{Needed: NeededSet{}, PackageDeps: make(map[string][]string), TargetDeps: make(map[string][]string)}
 	for _, u := range p.Units {
-		if err := u.Inspection.GraphError(); err != nil { return facts, err }
-		if u.Inspection.declarations == nil { continue }
+		if err := u.Inspection.GraphError(); err != nil {
+			return facts, err
+		}
+		if u.Inspection.declarations == nil {
+			continue
+		}
 		f := u.Inspection.declarations.facts
 		prefix := "@" + u.Name + ":"
-		for _, n := range f.Roots { facts.Roots = append(facts.Roots, prefix+n) }
+		for _, n := range f.Roots {
+			facts.Roots = append(facts.Roots, prefix+n)
+		}
 		for _, n := range f.Packages {
 			facts.Packages = append(facts.Packages, prefix+n)
-			if f.Needed[n] { facts.Needed[prefix+n] = true }
+			if f.Needed[n] {
+				facts.Needed[prefix+n] = true
+			}
 		}
 		for _, e := range f.PackageEdges {
 			facts.PackageEdges = append(facts.PackageEdges, PackageEdge{
 				From: prefix + e.From, To: prefix + e.To, Kinds: e.Kinds, Via: e.Via,
 			})
 		}
-		for _, n := range f.Targets { facts.Targets = append(facts.Targets, prefix+n) }
+		for _, n := range f.Targets {
+			facts.Targets = append(facts.Targets, prefix+n)
+		}
 		for from, deps := range f.PackageDeps {
 			prefixed := make([]string, len(deps))
-			for i, dep := range deps { prefixed[i] = prefix + dep }
+			for i, dep := range deps {
+				prefixed[i] = prefix + dep
+			}
 			facts.PackageDeps[prefix+from] = prefixed
 		}
 		for from, deps := range f.TargetDeps {
 			prefixed := make([]string, len(deps))
-			for i, dep := range deps { prefixed[i] = prefix + dep }
+			for i, dep := range deps {
+				prefixed[i] = prefix + dep
+			}
 			facts.TargetDeps[prefix+from] = prefixed
 		}
 		for _, e := range f.TargetEdges {
@@ -106,8 +130,12 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 			})
 		}
 		for _, iss := range f.Issues {
-			if iss.Package != "" { iss.Package = prefix + iss.Package }
-			if iss.Target != "" { iss.Target = prefix + iss.Target }
+			if iss.Package != "" {
+				iss.Package = prefix + iss.Package
+			}
+			if iss.Target != "" {
+				iss.Target = prefix + iss.Target
+			}
 			facts.Issues = append(facts.Issues, iss)
 		}
 	}
@@ -115,11 +143,15 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 	sort.Strings(facts.Packages)
 	sort.Strings(facts.Targets)
 	sort.Slice(facts.PackageEdges, func(i, j int) bool {
-		if facts.PackageEdges[i].From != facts.PackageEdges[j].From { return facts.PackageEdges[i].From < facts.PackageEdges[j].From }
+		if facts.PackageEdges[i].From != facts.PackageEdges[j].From {
+			return facts.PackageEdges[i].From < facts.PackageEdges[j].From
+		}
 		return facts.PackageEdges[i].To < facts.PackageEdges[j].To
 	})
 	sort.Slice(facts.TargetEdges, func(i, j int) bool {
-		if facts.TargetEdges[i].From != facts.TargetEdges[j].From { return facts.TargetEdges[i].From < facts.TargetEdges[j].From }
+		if facts.TargetEdges[i].From != facts.TargetEdges[j].From {
+			return facts.TargetEdges[i].From < facts.TargetEdges[j].From
+		}
 		return facts.TargetEdges[i].To < facts.TargetEdges[j].To
 	})
 	sort.SliceStable(facts.Issues, func(i, j int) bool {
@@ -141,10 +173,14 @@ type ProjectWhyResult struct {
 }
 
 func (p *ProjectInspection) WhyQuery(query string, allPaths bool) (*ProjectWhyResult, error) {
-	if p == nil || len(p.Units) == 0 { return nil, fmt.Errorf("no build units inspected") }
+	if p == nil || len(p.Units) == 0 {
+		return nil, fmt.Errorf("no build units inspected")
+	}
 	if !p.MultiUnit {
 		u := p.Units[0]
-		if err := u.Inspection.GraphError(); err != nil { return nil, err }
+		if err := u.Inspection.GraphError(); err != nil {
+			return nil, err
+		}
 		res := u.Inspection.Why(u.Ctx, query, allPaths)
 		return &ProjectWhyResult{
 			MultiUnit: false,
@@ -158,7 +194,9 @@ func (p *ProjectInspection) WhyQuery(query string, allPaths bool) (*ProjectWhyRe
 		Units:     make([]UnitWhyResult, 0, len(p.Units)),
 	}
 	for _, u := range p.Units {
-		if err := u.Inspection.GraphError(); err != nil { return nil, err }
+		if err := u.Inspection.GraphError(); err != nil {
+			return nil, err
+		}
 		res := u.Inspection.Why(u.Ctx, query, allPaths)
 		prefixed := prefixWhyResult(*res, u.Name)
 		out.Units = append(out.Units, UnitWhyResult{Name: u.Name, WhyResult: prefixed})
@@ -168,9 +206,13 @@ func (p *ProjectInspection) WhyQuery(query string, allPaths bool) (*ProjectWhyRe
 		out.Merged.IsRoot = out.Merged.IsRoot || prefixed.IsRoot
 		out.Merged.Paths = append(out.Merged.Paths, prefixed.Paths...)
 		out.Merged.Steps = append(out.Merged.Steps, prefixed.Steps...)
-		if out.Merged.Kind == "" { out.Merged.Kind = prefixed.Kind }
+		if out.Merged.Kind == "" {
+			out.Merged.Kind = prefixed.Kind
+		}
 	}
-	if !out.Merged.Exists { out.Merged.Reason = fmt.Sprintf("%s was not found in any active build unit", query) }
+	if !out.Merged.Exists {
+		out.Merged.Reason = fmt.Sprintf("%s was not found in any active build unit", query)
+	}
 	return out, nil
 }
 
@@ -180,37 +222,53 @@ func prefixWhyResult(res WhyResult, unit string) WhyResult {
 	paths := make([][]string, len(res.Paths))
 	for i, path := range res.Paths {
 		paths[i] = make([]string, len(path))
-		for j, node := range path { paths[i][j] = prefix + node }
+		for j, node := range path {
+			paths[i][j] = prefix + node
+		}
 	}
 	res.Paths = paths
 	steps := make([][]WhyStep, len(res.Steps))
 	for i, step := range res.Steps {
 		steps[i] = make([]WhyStep, len(step))
-		for j, s := range step { steps[i][j] = WhyStep{From: prefix + s.From, To: prefix + s.To, Via: s.Via} }
+		for j, s := range step {
+			steps[i][j] = WhyStep{From: prefix + s.From, To: prefix + s.To, Via: s.Via}
+		}
 	}
 	res.Steps = steps
 	return res
 }
 
 func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectInspection, error) {
-	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil { return nil, fmt.Errorf("project dependency graph is not initialized") }
+	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
+		return nil, fmt.Errorf("project dependency graph is not initialized")
+	}
 	opts.Inspect.deferHostCompiler = opts.IncludeTargets
 	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
 	if !isMulti {
-		if len(opts.Units) > 0 { return nil, ErrUnitFilterSingleUnit }
+		if len(opts.Units) > 0 {
+			return nil, ErrUnitFilterSingleUnit
+		}
 		insp, err := InspectWithOptions(ctx, opts.Inspect)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		if opts.IncludeTargets && len(ctx.facts().kconfigs) > 0 {
 			claims := make(kconfigPlan)
-			if err := claims.addUnit(config.DefaultUnitName, ctx, nil, insp.Needed()); err != nil { return nil, err }
+			if err := claims.addUnit(config.DefaultUnitName, ctx, nil, insp.Needed()); err != nil {
+				return nil, err
+			}
 			ctx.kconfigPlan = claims
 		}
 		g, gErr := BuildUnifiedGraph(ctx, insp, GraphOptions{
 			IncludeAll:     opts.Inspect.IncludeAll,
 			DeclareTargets: opts.IncludeTargets,
 		})
-		if errors.Is(gErr, errInspectHostBinding) { return nil, gErr }
-		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil { return nil, attachErr }
+		if errors.Is(gErr, errInspectHostBinding) {
+			return nil, gErr
+		}
+		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil {
+			return nil, attachErr
+		}
 		ui := &UnitInspection{
 			Name:       config.DefaultUnitName,
 			Install:    true,
@@ -244,13 +302,19 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		Units:     opts.Units,
 		Overrides: opts.Overrides,
 	}, opts.Inspect.toolchainAccess())
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	unitInsps := make(map[string]*Inspection, len(plan.Units))
 	inspectUnit := func(u *BuildUnitState) (*Inspection, error) {
-		if existing := unitInsps[u.Name]; existing != nil { return existing, nil }
+		if existing := unitInsps[u.Name]; existing != nil {
+			return existing, nil
+		}
 		uInsp, err := inspectWithSession(u.Ctx, opts.Inspect, plan.Session)
-		if err != nil { return nil, fmt.Errorf("unit %q: %w", u.Name, err) }
+		if err != nil {
+			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
+		}
 		unitInsps[u.Name] = uInsp
 		return uInsp, nil
 	}
@@ -265,25 +329,41 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		})
 		if len(opts.Units) > 0 {
 			closure, err := decl.computeClosure(opts.Units)
-			if err != nil { return nil, err }
+			if err != nil {
+				return nil, err
+			}
 			plan.Active = closure
 		} else {
-			if err := decl.declareUnits(plan.Active); err != nil { return nil, err }
+			if err := decl.declareUnits(plan.Active); err != nil {
+				return nil, err
+			}
 		}
 		for _, uName := range plan.Active {
 			d := decl.units[uName]
-			if d == nil { continue }
-			for _, decErr := range d.errs { if errors.Is(decErr, errCircularUnitDependency) { return nil, decErr } }
+			if d == nil {
+				continue
+			}
+			for _, decErr := range d.errs {
+				if errors.Is(decErr, errCircularUnitDependency) {
+					return nil, decErr
+				}
+			}
 			unitDeps[uName] = d.depUnits
 		}
-	} else if len(opts.Units) > 0 { plan.Active = dedupeStrings(opts.Units) }
+	} else if len(opts.Units) > 0 {
+		plan.Active = dedupeStrings(opts.Units)
+	}
 
 	ordered, err := topoSortUnits(plan.Active, unitDeps)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	plan.Active = ordered
 
 	root := ctx.WorkDir
-	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" { root = ctx.Paths.ProjectDir }
+	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
+		root = ctx.Paths.ProjectDir
+	}
 	installPrefix := filepath.Join(root, "install")
 	compileDB := filepath.Join(root, "build", "compile_commands.json")
 
@@ -314,16 +394,26 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	for _, uName := range plan.Active {
 		u := plan.Units[uName]
 		uInsp, err := inspectUnit(u)
-		if err != nil { return nil, err }
-		for pkg := range u.Conf.needed { unionNeeded[pkg] = true }
+		if err != nil {
+			return nil, err
+		}
+		for pkg := range u.Conf.needed {
+			unionNeeded[pkg] = true
+		}
 		graphOpts := GraphOptions{
 			IncludeAll:     opts.Inspect.IncludeAll,
 			DeclareTargets: opts.IncludeTargets,
 		}
-		if decl != nil && opts.IncludeTargets { graphOpts.predeclared = decl.units[uName] }
+		if decl != nil && opts.IncludeTargets {
+			graphOpts.predeclared = decl.units[uName]
+		}
 		uGraph, uGraphErr := BuildUnifiedGraph(u.Ctx, uInsp, graphOpts)
-		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr, opts.AuditBoundaries); attachErr != nil { return nil, attachErr }
-		if uGraphErr == nil && uGraph != nil && uGraph.buildGraph != nil { unitGraphs[uName] = uGraph.buildGraph }
+		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr, opts.AuditBoundaries); attachErr != nil {
+			return nil, attachErr
+		}
+		if uGraphErr == nil && uGraph != nil && uGraph.buildGraph != nil {
+			unitGraphs[uName] = uGraph.buildGraph
+		}
 		deps := append([]string(nil), unitDeps[uName]...)
 		sort.Strings(deps)
 		ui := &UnitInspection{
@@ -341,7 +431,11 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	if opts.IncludeTargets && len(unitGraphs) > 0 {
 		defaultClosures := resolveUnitClosures(plan.Active, unitGraphs, false)
 		testClosures := resolveUnitClosures(plan.Active, unitGraphs, true)
-		for _, ui := range res.Units { if unitGraphs[ui.Name] != nil { ui.Inspection.applyActiveClosures(defaultClosures[ui.Name], testClosures[ui.Name]) } }
+		for _, ui := range res.Units {
+			if unitGraphs[ui.Name] != nil {
+				ui.Inspection.applyActiveClosures(defaultClosures[ui.Name], testClosures[ui.Name])
+			}
+		}
 	}
 
 	res.Containers = collectContainerFacts(ctx, unionNeeded)

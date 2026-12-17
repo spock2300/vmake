@@ -20,7 +20,13 @@ func TestReportFindingsGroupsInCategoryOrder(t *testing.T) {
 	toolError := strings.Index(output, "[tool-error]")
 	duplicate := strings.Index(output, "[duplicate-export]")
 	mangled := strings.Index(output, "[mangled-leak]")
-	if toolError < 0 || duplicate < 0 || mangled < 0 { t.Fatalf("report is missing a category group:\n%s", output) }
-	if !(toolError < duplicate && duplicate < mangled) { t.Fatalf("groups are out of order (tool-error=%d duplicate=%d mangled=%d):\n%s", toolError, duplicate, mangled, output) }
-	if !strings.Contains(output, "3 finding(s) across 1 artifacts") { t.Fatalf("summary missing:\n%s", output) }
+	if toolError < 0 || duplicate < 0 || mangled < 0 {
+		t.Fatalf("report is missing a category group:\n%s", output)
+	}
+	if !(toolError < duplicate && duplicate < mangled) {
+		t.Fatalf("groups are out of order (tool-error=%d duplicate=%d mangled=%d):\n%s", toolError, duplicate, mangled, output)
+	}
+	if !strings.Contains(output, "3 finding(s) across 1 artifacts") {
+		t.Fatalf("summary missing:\n%s", output)
+	}
 }

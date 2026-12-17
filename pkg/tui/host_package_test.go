@@ -54,7 +54,9 @@ func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
 
 	// 1. Tree view marks host package with [host] and not ordinary package.
 	initialView := m.View()
-	if !strings.Contains(initialView, "[host]") { t.Fatalf("tree view should mark host package with [host], got:\n%s", initialView) }
+	if !strings.Contains(initialView, "[host]") {
+		t.Fatalf("tree view should mark host package with [host], got:\n%s", initialView)
+	}
 
 	// 2. Navigate to //tool in the tree.
 	if !m.jumpToMatch("//tool", "") {
@@ -64,7 +66,9 @@ func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
 	// 3. Visible options for host package hide target_os, target_triple, chip, and target build axes.
 	vis := m.visibleOptions()
 	visNames := make(map[string]bool, len(vis))
-	for _, item := range vis { visNames[item.Name] = true }
+	for _, item := range vis {
+		visNames[item.Name] = true
+	}
 	for _, hidden := range []string{
 		api.TargetOSOptionName,
 		api.TargetTripleOptionName,
@@ -73,16 +77,24 @@ func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
 		api.DebugInfoOptionName,
 		api.AssertionsOptionName,
 	} {
-		if visNames[hidden] { t.Errorf("host package should hide %q from visible options, got %v", hidden, visNames) }
+		if visNames[hidden] {
+			t.Errorf("host package should hide %q from visible options, got %v", hidden, visNames)
+		}
 	}
-	if !visNames[api.ToolchainOptionName] || !visNames["verbose"] { t.Errorf("host package should keep toolchain and verbose options, got %v", visNames) }
+	if !visNames[api.ToolchainOptionName] || !visNames["verbose"] {
+		t.Errorf("host package should keep toolchain and verbose options, got %v", visNames)
+	}
 
 	// 4. Host package summary line shows read-only host platform: host (<GOOS>/<GOARCH>).
 	hostView := m.View()
 	wantPlatform := fmt.Sprintf("host (%s/%s)", runtime.GOOS, runtime.GOARCH)
-	if !strings.Contains(hostView, wantPlatform) { t.Fatalf("host package view should display read-only platform %q, got:\n%s", wantPlatform, hostView) }
+	if !strings.Contains(hostView, wantPlatform) {
+		t.Fatalf("host package view should display read-only platform %q, got:\n%s", wantPlatform, hostView)
+	}
 	for _, hidden := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if strings.Contains(hostView, hidden) { t.Errorf("host package view should not render editable %q, got:\n%s", hidden, hostView) }
+		if strings.Contains(hostView, hidden) {
+			t.Errorf("host package view should not render editable %q, got:\n%s", hidden, hostView)
+		}
 	}
 
 	// 5. Open toolchain choice overlay on host package and verify only host-compatible choices appear.
@@ -94,13 +106,21 @@ func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
 			break
 		}
 	}
-	if tcIdx < 0 { t.Fatal("toolchain option not found in visible options") }
+	if tcIdx < 0 {
+		t.Fatal("toolchain option not found in visible options")
+	}
 	m.optCursor = tcIdx
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.overlay != overlayChoice { t.Fatalf("expected overlayChoice when pressing Enter on toolchain, got %v", m.overlay) }
+	if m.overlay != overlayChoice {
+		t.Fatalf("expected overlayChoice when pressing Enter on toolchain, got %v", m.overlay)
+	}
 	overlayStr := overlayViewForTest(&m)
-	if !strings.Contains(overlayStr, "host") || !strings.Contains(overlayStr, "host-clang") { t.Fatalf("toolchain choice overlay missing host toolchains, got:\n%s", overlayStr) }
-	if strings.Contains(overlayStr, "arm-gcc") { t.Fatalf("toolchain choice overlay must not include cross toolchain arm-gcc, got:\n%s", overlayStr) }
+	if !strings.Contains(overlayStr, "host") || !strings.Contains(overlayStr, "host-clang") {
+		t.Fatalf("toolchain choice overlay missing host toolchains, got:\n%s", overlayStr)
+	}
+	if strings.Contains(overlayStr, "arm-gcc") {
+		t.Fatalf("toolchain choice overlay must not include cross toolchain arm-gcc, got:\n%s", overlayStr)
+	}
 }
 
 func TestHostPackageTUI_NoOptionsStillShowsReadOnlyPlatformSummary(t *testing.T) {
@@ -120,7 +140,9 @@ func TestHostPackageTUI_NoOptionsStillShowsReadOnlyPlatformSummary(t *testing.T)
 	}
 	view := m.View()
 	wantPlatform := fmt.Sprintf("host (%s/%s)", runtime.GOOS, runtime.GOARCH)
-	if !strings.Contains(view, wantPlatform) { t.Fatalf("host package with no options should still show %q, got:\n%s", wantPlatform, view) }
+	if !strings.Contains(view, wantPlatform) {
+		t.Fatalf("host package with no options should still show %q, got:\n%s", wantPlatform, view)
+	}
 }
 
 func TestHostPackageTUI_MouseClickAccountsForHostSummaryRow(t *testing.T) {
@@ -151,7 +173,9 @@ func TestHostPackageTUI_MouseClickAccountsForHostSummaryRow(t *testing.T) {
 			break
 		}
 	}
-	if optRow == nil { t.Fatalf("option row 0 not found in layout: %+v", s.optionRows) }
+	if optRow == nil {
+		t.Fatalf("option row 0 not found in layout: %+v", s.optionRows)
+	}
 
 	m.Update(tea.MouseMsg{
 		X:      s.optionsLeft + 4,
@@ -159,5 +183,7 @@ func TestHostPackageTUI_MouseClickAccountsForHostSummaryRow(t *testing.T) {
 		Button: tea.MouseButtonLeft,
 		Action: tea.MouseActionPress,
 	})
-	if got := m.ed().Get("//tool", "verbose"); got != true { t.Fatalf("clicking verbose row should toggle it to true, got %v", got) }
+	if got := m.ed().Get("//tool", "verbose"); got != true {
+		t.Fatalf("clicking verbose row should toggle it to true, got %v", got)
+	}
 }

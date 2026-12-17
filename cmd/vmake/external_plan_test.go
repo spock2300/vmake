@@ -32,19 +32,33 @@ func Main(p *api.Package) {
 	})
 
 	out, stderr, code := runCLI(t, root, state, nil, "inspect")
-	if code != 0 { t.Fatalf("inspect failed code=%d stderr=%s stdout=%s", code, stderr, out) }
-	if !strings.Contains(out, `"hello"`) || !strings.Contains(out, "fixture-gn") { t.Fatalf("inspect JSON missing imported target/provenance:\n%s", out) }
+	if code != 0 {
+		t.Fatalf("inspect failed code=%d stderr=%s stdout=%s", code, stderr, out)
+	}
+	if !strings.Contains(out, `"hello"`) || !strings.Contains(out, "fixture-gn") {
+		t.Fatalf("inspect JSON missing imported target/provenance:\n%s", out)
+	}
 
 	out, stderr, code = runCLI(t, root, state, nil, "build")
-	if code != 0 { t.Fatalf("build failed code=%d stderr=%s stdout=%s", code, stderr, out) }
+	if code != 0 {
+		t.Fatalf("build failed code=%d stderr=%s stdout=%s", code, stderr, out)
+	}
 	binary := "hello"
-	if runtime.GOOS == "windows" { binary += ".exe" }
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	matches, err := filepath.Glob(filepath.Join(root, "build", "*", binary))
-	if err != nil || len(matches) != 1 { t.Fatalf("built plan artifact matches=%v err=%v", matches, err) }
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("built plan artifact matches=%v err=%v", matches, err)
+	}
 	runOut, err := exec.Command(matches[0]).CombinedOutput()
-	if err != nil || !strings.Contains(string(runOut), "PLAN_OK") { t.Fatalf("built artifact output=%q err=%v", runOut, err) }
+	if err != nil || !strings.Contains(string(runOut), "PLAN_OK") {
+		t.Fatalf("built artifact output=%q err=%v", runOut, err)
+	}
 	compileDB, err := os.ReadFile(filepath.Join(root, "build", "compile_commands.json"))
-	if err != nil || !strings.Contains(string(compileDB), "main.c") { t.Fatalf("compile_commands missing plan source: %v\n%s", err, compileDB) }
+	if err != nil || !strings.Contains(string(compileDB), "main.c") {
+		t.Fatalf("compile_commands missing plan source: %v\n%s", err, compileDB)
+	}
 }
 
 func TestExternalBuildPlanOpaqueActionCachesAndInstalls(t *testing.T) {
@@ -91,22 +105,44 @@ func Main(p *api.Package) {
 `,
 	})
 
-	if out, stderr, code := runCLI(t, root, state, nil, "build", "-i"); code != 0 { t.Fatalf("first build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
-	if data, err := os.ReadFile(counter); err != nil || len(strings.Fields(string(data))) != 1 { t.Fatalf("first run count=%q err=%v", data, err) }
-	if data, err := os.ReadFile(filepath.Join(root, "install", "artifact.txt")); err != nil || string(data) != "first\n" { t.Fatalf("installed artifact=%q err=%v", data, err) }
+	if out, stderr, code := runCLI(t, root, state, nil, "build", "-i"); code != 0 {
+		t.Fatalf("first build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	if data, err := os.ReadFile(counter); err != nil || len(strings.Fields(string(data))) != 1 {
+		t.Fatalf("first run count=%q err=%v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "install", "artifact.txt")); err != nil || string(data) != "first\n" {
+		t.Fatalf("installed artifact=%q err=%v", data, err)
+	}
 
-	if out, stderr, code := runCLI(t, root, state, nil, "build", "-i"); code != 0 { t.Fatalf("cached build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
-	if data, err := os.ReadFile(counter); err != nil || len(strings.Fields(string(data))) != 1 { t.Fatalf("cached run count=%q err=%v", data, err) }
+	if out, stderr, code := runCLI(t, root, state, nil, "build", "-i"); code != 0 {
+		t.Fatalf("cached build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	if data, err := os.ReadFile(counter); err != nil || len(strings.Fields(string(data))) != 1 {
+		t.Fatalf("cached run count=%q err=%v", data, err)
+	}
 
-	if err := os.WriteFile(filepath.Join(root, "input.txt"), []byte("second\n"), 0644); err != nil { t.Fatal(err) }
-	if out, stderr, code := runCLI(t, root, state, nil, "build", "-i"); code != 0 { t.Fatalf("changed-input build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
-	if data, err := os.ReadFile(counter); err != nil || len(strings.Fields(string(data))) != 2 { t.Fatalf("changed-input run count=%q err=%v", data, err) }
-	if data, err := os.ReadFile(filepath.Join(root, "install", "artifact.txt")); err != nil || string(data) != "second\n" { t.Fatalf("reinstalled artifact=%q err=%v", data, err) }
+	if err := os.WriteFile(filepath.Join(root, "input.txt"), []byte("second\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, stderr, code := runCLI(t, root, state, nil, "build", "-i"); code != 0 {
+		t.Fatalf("changed-input build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	if data, err := os.ReadFile(counter); err != nil || len(strings.Fields(string(data))) != 2 {
+		t.Fatalf("changed-input run count=%q err=%v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "install", "artifact.txt")); err != nil || string(data) != "second\n" {
+		t.Fatalf("reinstalled artifact=%q err=%v", data, err)
+	}
 }
 
 func TestExternalPlanPostLinkRecreatesMissingProduct(t *testing.T) {
-	if runtime.GOOS != "linux" { t.Skip("requires GNU objcopy") }
-	if _, err := exec.LookPath("objcopy"); err != nil { t.Skip(err) }
+	if runtime.GOOS != "linux" {
+		t.Skip("requires GNU objcopy")
+	}
+	if _, err := exec.LookPath("objcopy"); err != nil {
+		t.Skip(err)
+	}
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	writeCLIFiles(t, root, map[string]string{
 		"vmake.json": `{"roots":["//"]}`,
@@ -120,13 +156,23 @@ func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
 }) }`,
 	})
 	for i := 0; i < 3; i++ {
-		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 { t.Fatal(out, stderr) }
+		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 {
+			t.Fatal(out, stderr)
+		}
 		files, err := filepath.Glob(filepath.Join(root, "build", "*", "copy.bin"))
-		if err != nil || len(files) != 1 { t.Fatal(files, err) }
-		if data, err := os.ReadFile(files[0]); err != nil || string(data) != "test input" { t.Fatalf("post-link output = %q: %v", data, err) }
-		if data, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), "calls")); err != nil || string(data) != "run\n" { t.Fatalf("action count = %q: %v", data, err) }
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		if data, err := os.ReadFile(files[0]); err != nil || string(data) != "test input" {
+			t.Fatalf("post-link output = %q: %v", data, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(filepath.Dir(files[0]), "calls")); err != nil || string(data) != "run\n" {
+			t.Fatalf("action count = %q: %v", data, err)
+		}
 		if i == 1 {
-			if err := os.Remove(files[0]); err != nil { t.Fatal(err) }
+			if err := os.Remove(files[0]); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -147,20 +193,32 @@ func Main(p *api.Package){ p.OnBuild(func(c *api.BuildContext){
 	})
 	for _, value := range []string{"one", "two"} {
 		writeCLIFiles(t, root, map[string]string{"extra": value})
-		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 { t.Fatal(out, stderr) }
+		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 {
+			t.Fatal(out, stderr)
+		}
 		paths, err := filepath.Glob(filepath.Join(root, "build", "*", "out"))
-		if err != nil || len(paths) != 1 { t.Fatal(paths, err) }
+		if err != nil || len(paths) != 1 {
+			t.Fatal(paths, err)
+		}
 		for _, path := range paths {
 			data, err := os.ReadFile(path)
-			if err != nil || string(data) != value { t.Errorf("%s=%q err=%v", path, data, err) }
+			if err != nil || string(data) != value {
+				t.Errorf("%s=%q err=%v", path, data, err)
+			}
 		}
 	}
 	script, err := os.ReadFile(filepath.Join(root, "build.go"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeCLIFiles(t, root, map[string]string{"build.go": strings.Replace(string(script), `t.AddInputs("extra")`, `t.AddOutputs(c.BuildPath("missing.bin")).AddInputs("extra")`, 1)})
-	if out, stderr, code := runCLI(t, root, state, nil, "build"); code == 0 || !strings.Contains(out+stderr, "missing.bin") { t.Fatalf("missing target output: code=%d %s%s", code, out, stderr) }
+	if out, stderr, code := runCLI(t, root, state, nil, "build"); code == 0 || !strings.Contains(out+stderr, "missing.bin") {
+		t.Fatalf("missing target output: code=%d %s%s", code, out, stderr)
+	}
 	writeCLIFiles(t, root, map[string]string{"build.go": strings.Replace(string(script), `t.AddInputs("extra")`, `t.AddPostLink("invalid-tool")`, 1)})
-	if out, stderr, code := runCLI(t, root, state, nil, "build"); code == 0 || !strings.Contains(out+stderr, "invalid-tool") { t.Fatalf("post-link validation: code=%d %s%s", code, out, stderr) }
+	if out, stderr, code := runCLI(t, root, state, nil, "build"); code == 0 || !strings.Contains(out+stderr, "invalid-tool") {
+		t.Fatalf("post-link validation: code=%d %s%s", code, out, stderr)
+	}
 }
 
 func TestExternalBuildPlanRejectsInvalidPlan(t *testing.T) {
@@ -178,7 +236,9 @@ func Main(p *api.Package) {
 `,
 	})
 	out, stderr, code := runCLI(t, root, state, nil, "build")
-	if code == 0 || !strings.Contains(out+stderr, "unsupported schemaVersion") { t.Fatalf("invalid plan accepted: code=%d stdout=%s stderr=%s", code, out, stderr) }
+	if code == 0 || !strings.Contains(out+stderr, "unsupported schemaVersion") {
+		t.Fatalf("invalid plan accepted: code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
 }
 
 func TestTestCommandRejectsBuildOnlyFilters(t *testing.T) {
@@ -188,7 +248,9 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {}`})
 	for _, flag := range []string{"--package", "--target"} {
 		out, stderr, code := runCLI(t, root, state, nil, "test", flag, "//app:one")
-		if code == 0 || !strings.Contains(out+stderr, "unknown flag: "+flag) { t.Fatalf("%s: %d %s%s", flag, code, out, stderr) }
+		if code == 0 || !strings.Contains(out+stderr, "unknown flag: "+flag) {
+			t.Fatalf("%s: %d %s%s", flag, code, out, stderr)
+		}
 	}
 }
 
@@ -223,12 +285,18 @@ func Main(p *api.Package) {
 `,
 	})
 
-	if out, stderr, code := runCLI(t, root, state, nil, "build", "--target", "//a:one"); code != 0 { t.Fatalf("filtered build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
+	if out, stderr, code := runCLI(t, root, state, nil, "build", "--target", "//a:one"); code != 0 {
+		t.Fatalf("filtered build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
 	for _, name := range []string{"a-ran", "a-two-ran", "b-ran"} {
 		_, err := os.Stat(filepath.Join(root, name))
 		if name == "a-ran" {
-			if err != nil { t.Fatalf("selected target did not run: %v", err) }
-		} else if !os.IsNotExist(err) { t.Fatalf("unselected %s ran or stat failed: %v", name, err) }
+			if err != nil {
+				t.Fatalf("selected target did not run: %v", err)
+			}
+		} else if !os.IsNotExist(err) {
+			t.Fatalf("unselected %s ran or stat failed: %v", name, err)
+		}
 	}
 	var report struct {
 		Targets []struct {
@@ -237,15 +305,27 @@ func Main(p *api.Package) {
 		} `json:"targets"`
 	}
 	data, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-	if err != nil { t.Fatal(err) }
-	if err := json.Unmarshal(data, &report); err != nil { t.Fatal(err) }
-	if len(report.Targets) != 1 || report.Targets[0].Package != "//a" || report.Targets[0].Target != "one" { t.Fatalf("filtered build report targets = %+v", report.Targets) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Targets) != 1 || report.Targets[0].Package != "//a" || report.Targets[0].Target != "one" {
+		t.Fatalf("filtered build report targets = %+v", report.Targets)
+	}
 
-	if out, stderr, code := runCLI(t, root, state, nil, []string{}...); code != 0 { t.Fatalf("default build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
+	if out, stderr, code := runCLI(t, root, state, nil, []string{}...); code != 0 {
+		t.Fatalf("default build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
 	for _, name := range []string{"a-two-ran", "b-ran"} {
-		if _, err := os.Stat(filepath.Join(root, name)); err != nil { t.Fatalf("default build missed %s after filtered build: %v", name, err) }
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("default build missed %s after filtered build: %v", name, err)
+		}
 	}
 
 	out, stderr, code := runCLI(t, root, state, nil, "build", "--target", "//a:missing")
-	if code == 0 || !strings.Contains(out+stderr, "matched no active targets") { t.Fatalf("unknown filter accepted: code=%d stdout=%s stderr=%s", code, out, stderr) }
+	if code == 0 || !strings.Contains(out+stderr, "matched no active targets") {
+		t.Fatalf("unknown filter accepted: code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
 }

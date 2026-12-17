@@ -11,4 +11,6 @@ func (vmakeLogger) Debug(format string, args ...any) { vlog.Debug(format, args..
 func (vmakeLogger) Error(format string, args ...any) { vlog.Error(format, args...) }
 func (vmakeLogger) Fatal(format string, args ...any) { fatalMsg(format, args...) }
 
-func init() { exec.SetLogger(vmakeLogger{}) }
+func init() {
+	exec.SetLogger(vmakeLogger{})
+}

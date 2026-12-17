@@ -79,14 +79,18 @@ type DepsCheckReport struct {
 
 // DeclaredTargets returns the targets declared for a package, if any.
 func (g *UnifiedGraph) DeclaredTargets(name string) map[string]*api.Target {
-	if g == nil { return nil }
+	if g == nil {
+		return nil
+	}
 	return g.declaredTargets[name]
 }
 
 // BuildContext returns the declaration context of a package, which carries the
 // install items and sub-graph registrations that targets alone do not.
 func (g *UnifiedGraph) BuildContext(name string) (*api.BuildContext, bool) {
-	if g == nil { return nil, false }
+	if g == nil {
+		return nil, false
+	}
 	bc, ok := g.declaredCtxs[name]
 	return bc, ok
 }
@@ -110,11 +114,17 @@ type GraphFacts struct {
 // Facts snapshots the graph. Slices and maps are copied so a renderer cannot
 // mutate the graph it reports on.
 func (g *UnifiedGraph) Facts() GraphFacts {
-	if g == nil { return GraphFacts{} }
+	if g == nil {
+		return GraphFacts{}
+	}
 	deps := make(map[string][]string, len(g.PackageDeps))
-	for name, list := range g.PackageDeps { deps[name] = append([]string(nil), list...) }
+	for name, list := range g.PackageDeps {
+		deps[name] = append([]string(nil), list...)
+	}
 	targetDeps := make(map[string][]string, len(g.TargetDeps))
-	for name, list := range g.TargetDeps { targetDeps[name] = append([]string(nil), list...) }
+	for name, list := range g.TargetDeps {
+		targetDeps[name] = append([]string(nil), list...)
+	}
 	return GraphFacts{
 		Packages:     append([]string(nil), g.Packages...),
 		Needed:       g.Needed.Clone(),

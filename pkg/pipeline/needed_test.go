@@ -35,11 +35,15 @@ func TestComputeNeededRootSelection(t *testing.T) {
 		lib := neededNode("//lib")
 		extra := neededNode("//extra")
 		needed, err := ComputeNeeded(neededContext([]string{"//app"}, app, lib, extra))
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !reflect.DeepEqual(needed.Roots, []string{"//app"}) {
 			t.Fatalf("roots = %v, want [//app]", needed.Roots)
 		}
-		if !needed.Set["//app"] || !needed.Set["//lib"] || needed.Set["//extra"] { t.Fatalf("needed = %v", needed.Set) }
+		if !needed.Set["//app"] || !needed.Set["//lib"] || needed.Set["//extra"] {
+			t.Fatalf("needed = %v", needed.Set)
+		}
 	})
 
 	t.Run("config root overrides manifest roots", func(t *testing.T) {
@@ -48,11 +52,15 @@ func TestComputeNeededRootSelection(t *testing.T) {
 		ctx := neededContext([]string{"//app"}, app, lib)
 		ctx.Config = &config.ConfigFile{Root: "//lib"}
 		needed, err := ComputeNeeded(ctx)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !reflect.DeepEqual(needed.Roots, []string{"//lib"}) {
 			t.Fatalf("roots = %v, want [//lib]", needed.Roots)
 		}
-		if needed.Set["//app"] || !needed.Set["//lib"] { t.Fatalf("needed = %v", needed.Set) }
+		if needed.Set["//app"] || !needed.Set["//lib"] {
+			t.Fatalf("needed = %v", needed.Set)
+		}
 	})
 
 	t.Run("config roots array overrides manifest roots", func(t *testing.T) {
@@ -62,7 +70,9 @@ func TestComputeNeededRootSelection(t *testing.T) {
 		ctx := neededContext([]string{"//a"}, a, b, c)
 		ctx.Config = &config.ConfigFile{Roots: []string{"//b", "//c"}}
 		needed, err := ComputeNeeded(ctx)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !reflect.DeepEqual(needed.Roots, []string{"//b", "//c"}) {
 			t.Fatalf("roots = %v, want [//b //c]", needed.Roots)
 		}
@@ -74,14 +84,18 @@ func TestComputeNeededRootSelection(t *testing.T) {
 			buildscript.NewSource("hl/sdk/sub", "/r/build.go", "/r", api.SourceRemote), api.NewPackage())
 		ctx := neededContext([]string{"//app"}, app, remote)
 		ctx.Config = &config.ConfigFile{Root: "hl/sdk/sub"}
-		if _, err := ComputeNeeded(ctx); err == nil { t.Fatal("remote config root was accepted") }
+		if _, err := ComputeNeeded(ctx); err == nil {
+			t.Fatal("remote config root was accepted")
+		}
 	})
 
 	t.Run("fallback without explicit roots uses unreferenced locals", func(t *testing.T) {
 		app := neededNode("//app", "//lib")
 		lib := neededNode("//lib")
 		needed, err := ComputeNeeded(neededContext(nil, app, lib))
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !reflect.DeepEqual(needed.Roots, []string{"//app"}) {
 			t.Fatalf("roots = %v, want [//app]", needed.Roots)
 		}
@@ -93,8 +107,14 @@ func TestNeededSetQueries(t *testing.T) {
 	if !set.Has("//app") || set.Has("//missing") {
 		t.Fatalf("Has = %v/%v", set.Has("//app"), set.Has("//missing"))
 	}
-	if set.Len() != 2 { t.Fatalf("Len = %d, want 2", set.Len()) }
-	if got := set.Names(); !reflect.DeepEqual(got, []string{"//app", "//lib"}) { t.Fatalf("Names = %v, want sorted names", got) }
+	if set.Len() != 2 {
+		t.Fatalf("Len = %d, want 2", set.Len())
+	}
+	if got := set.Names(); !reflect.DeepEqual(got, []string{"//app", "//lib"}) {
+		t.Fatalf("Names = %v, want sorted names", got)
+	}
 	var nilSet NeededSet
-	if nilSet.Has("//app") || nilSet.Len() != 0 || len(nilSet.Names()) != 0 { t.Fatal("nil NeededSet must behave as an empty set") }
+	if nilSet.Has("//app") || nilSet.Len() != 0 || len(nilSet.Names()) != 0 {
+		t.Fatal("nil NeededSet must behave as an empty set")
+	}
 }

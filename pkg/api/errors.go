@@ -10,10 +10,14 @@ type BuildScriptError struct {
 
 func (e *BuildScriptError) Error() string {
 	if e.Package == "" {
-		if e.Op == "" { return e.Err.Error() }
+		if e.Op == "" {
+			return e.Err.Error()
+		}
 		return fmt.Sprintf("%s: %v", e.Op, e.Err)
 	}
-	if e.Op == "" { return fmt.Sprintf("package %s: %v", e.Package, e.Err) }
+	if e.Op == "" {
+		return fmt.Sprintf("package %s: %v", e.Package, e.Err)
+	}
 	return fmt.Sprintf("package %s: %s: %v", e.Package, e.Op, e.Err)
 }
 

@@ -57,8 +57,12 @@ func Main(p *api.Package) {
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			stdout, stderr, code := runInspectCommand(t, project, args...)
-			if code != 1 { t.Fatalf("exit=%d, want 1 (stderr %q)", code, stderr) }
-			if !strings.Contains(stderr, "config exploded") { t.Fatalf("stderr = %q, want the config panic", stderr) }
+			if code != 1 {
+				t.Fatalf("exit=%d, want 1 (stderr %q)", code, stderr)
+			}
+			if !strings.Contains(stderr, "config exploded") {
+				t.Fatalf("stderr = %q, want the config panic", stderr)
+			}
 			if args[0] == "inspect" {
 				var envelope struct {
 					Status      string `json:"status"`
@@ -67,9 +71,15 @@ func Main(p *api.Package) {
 						Message string `json:"message"`
 					} `json:"diagnostics"`
 				}
-				if err := json.Unmarshal([]byte(stdout), &envelope); err != nil { t.Fatalf("inspect envelope is not JSON: %v\n%s", err, stdout) }
-				if envelope.Status != "error" || len(envelope.Diagnostics) == 0 { t.Fatalf("envelope = %+v, want status error with a diagnostic", envelope) }
-				if envelope.Diagnostics[0].Code != "VMAKE_E_INSPECT" { t.Fatalf("diagnostic code = %q", envelope.Diagnostics[0].Code) }
+				if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+					t.Fatalf("inspect envelope is not JSON: %v\n%s", err, stdout)
+				}
+				if envelope.Status != "error" || len(envelope.Diagnostics) == 0 {
+					t.Fatalf("envelope = %+v, want status error with a diagnostic", envelope)
+				}
+				if envelope.Diagnostics[0].Code != "VMAKE_E_INSPECT" {
+					t.Fatalf("diagnostic code = %q", envelope.Diagnostics[0].Code)
+				}
 			}
 		})
 	}

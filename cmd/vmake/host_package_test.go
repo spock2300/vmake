@@ -13,8 +13,12 @@ import (
 
 func writeProjectFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func registerFakeHostToolchain(t *testing.T, name, targetOS, targetTriple string) {
@@ -27,7 +31,9 @@ func registerFakeHostToolchain(t *testing.T, name, targetOS, targetTriple string
 		Tools:        hostTC.Tools,
 		InstallPath:  hostTC.InstallPath,
 	}
-	if err := toolchain.GetManager().RegisterToolchain(name, tc); err != nil { t.Fatalf("register toolchain %s: %v", name, err) }
+	if err := toolchain.GetManager().RegisterToolchain(name, tc); err != nil {
+		t.Fatalf("register toolchain %s: %v", name, err)
+	}
 }
 
 func TestHostPackageBuildKeyStableAcrossSKUsAndAxes(t *testing.T) {
@@ -123,7 +129,9 @@ func Main(p *api.Package) {
 	readBuildReport := func() map[string]string {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-		if err != nil { t.Fatalf("read vmake-build.json: %v", err) }
+		if err != nil {
+			t.Fatalf("read vmake-build.json: %v", err)
+		}
 		var report struct {
 			Targets []struct {
 				Package string `json:"package"`
@@ -131,16 +139,22 @@ func Main(p *api.Package) {
 				Status  string `json:"status"`
 			} `json:"targets"`
 		}
-		if err := json.Unmarshal(data, &report); err != nil { t.Fatalf("parse vmake-build.json: %v", err) }
+		if err := json.Unmarshal(data, &report); err != nil {
+			t.Fatalf("parse vmake-build.json: %v", err)
+		}
 		statuses := make(map[string]string)
-		for _, tgt := range report.Targets { statuses[tgt.Package+":"+tgt.Target] = tgt.Status }
+		for _, tgt := range report.Targets {
+			statuses[tgt.Package+":"+tgt.Target] = tgt.Status
+		}
 		return statuses
 	}
 
 	readToolBuildDir := func(cfgName string) string {
 		t.Helper()
 		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect", "-c", cfgName)
-		if code != 0 { t.Fatalf("inspect -c %s failed (code %d): %s", cfgName, code, stderr) }
+		if code != 0 {
+			t.Fatalf("inspect -c %s failed (code %d): %s", cfgName, code, stderr)
+		}
 		var doc struct {
 			Data struct {
 				Packages []struct {
@@ -149,9 +163,13 @@ func Main(p *api.Package) {
 				} `json:"packages"`
 			} `json:"data"`
 		}
-		if err := json.Unmarshal([]byte(stdout), &doc); err != nil { t.Fatalf("parse inspect json: %v", err) }
+		if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+			t.Fatalf("parse inspect json: %v", err)
+		}
 		for _, pkg := range doc.Data.Packages {
-			if pkg.Name == "//tool" { return pkg.BuildDir }
+			if pkg.Name == "//tool" {
+				return pkg.BuildDir
+			}
 		}
 		t.Fatalf("package //tool not found in inspect output")
 		return ""
@@ -165,7 +183,9 @@ func Main(p *api.Package) {
 
 	// First build under sku_a builds //tool:hosttool.
 	_, stderr, code := runCLI(t, root, vmakeDir, nil, "build", "-c", "sku_a")
-	if code != 0 { t.Fatalf("build -c sku_a failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("build -c sku_a failed (code %d): %s", code, stderr)
+	}
 	statusesA := readBuildReport()
 	if statusesA["//tool:hosttool"] != "built" {
 		t.Fatalf("sku_a //tool:hosttool status = %q, want built", statusesA["//tool:hosttool"])
@@ -174,7 +194,9 @@ func Main(p *api.Package) {
 	// Switching to sku_b (different toolchain, optimization, debug_info, assertions, GlobalOption)
 	// must keep //tool:hosttool up-to-date with zero rebuild.
 	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build", "-c", "sku_b")
-	if code != 0 { t.Fatalf("build -c sku_b failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("build -c sku_b failed (code %d): %s", code, stderr)
+	}
 	statusesB := readBuildReport()
 	if statusesB["//tool:hosttool"] != "up-to-date" {
 		t.Fatalf("sku_b //tool:hosttool status = %q, want up-to-date", statusesB["//tool:hosttool"])
@@ -199,7 +221,9 @@ func Main(p *api.Package) {
 }`,
 	})
 	t.Setenv("PATH", t.TempDir())
-	if stdout, stderr, code := runCLI(t, root, t.TempDir(), nil, "build"); code != 0 { t.Fatalf("build with both units overriding the package default: %s\n%s", stdout, stderr) }
+	if stdout, stderr, code := runCLI(t, root, t.TempDir(), nil, "build"); code != 0 {
+		t.Fatalf("build with both units overriding the package default: %s\n%s", stdout, stderr)
+	}
 }
 
 func TestHostPackagePureTargetVoidWithoutHostCC(t *testing.T) {
@@ -214,7 +238,9 @@ func TestHostPackagePureTargetVoidWithoutHostCC(t *testing.T) {
 			LD:  "nonexistent-t14-ld",
 		},
 	}
-	if err := toolchain.GetManager().RegisterToolchain(missingTC.Name, missingTC); err != nil { t.Fatalf("register missing toolchain: %v", err) }
+	if err := toolchain.GetManager().RegisterToolchain(missingTC.Name, missingTC); err != nil {
+		t.Fatalf("register missing toolchain: %v", err)
+	}
 
 	writeProjectFile(t, filepath.Join(root, "vmake.json"), `{"roots": ["//"]}`)
 	writeProjectFile(t, filepath.Join(root, "input.txt"), "hello\n")
@@ -254,13 +280,21 @@ func Main(p *api.Package) {
 }`)
 
 	_, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("pure TargetVoid host build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("pure TargetVoid host build failed (code %d): %s", code, stderr)
+	}
 	// Second run should be up-to-date.
 	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("second pure TargetVoid host build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("second pure TargetVoid host build failed (code %d): %s", code, stderr)
+	}
 	data, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-	if err != nil { t.Fatalf("read vmake-build.json: %v", err) }
-	if !strings.Contains(string(data), `"up-to-date"`) { t.Fatalf("expected second build to be up-to-date, got: %s", string(data)) }
+	if err != nil {
+		t.Fatalf("read vmake-build.json: %v", err)
+	}
+	if !strings.Contains(string(data), `"up-to-date"`) {
+		t.Fatalf("expected second build to be up-to-date, got: %s", string(data))
+	}
 	_ = runtime.GOOS
 }
 
@@ -295,7 +329,9 @@ func Main(p *api.Package) {
 }`)
 
 	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
-	if code != 0 { t.Fatalf("inspect failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect failed (code %d): %s", code, stderr)
+	}
 	var doc struct {
 		Data struct {
 			Packages []struct {
@@ -304,7 +340,9 @@ func Main(p *api.Package) {
 			} `json:"packages"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil { t.Fatalf("parse inspect json: %v", err) }
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("parse inspect json: %v", err)
+	}
 	for _, pkg := range doc.Data.Packages {
 		if pkg.Name == "//" {
 			if pkg.Toolchain != "t14-ordinary-pkg-default-tc" {
@@ -366,8 +404,12 @@ func Main(p *api.Package) {
 
 	for _, cfg := range []string{"bad_tc", "bad_os", "bad_triple"} {
 		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "check", "-c", cfg)
-		if code == 0 { t.Fatalf("config check -c %s succeeded, want failure", cfg) }
-		if !strings.Contains(stdout+stderr, "host package") { t.Fatalf("config check -c %s output = %q / %q, want mention of host package", cfg, stdout, stderr) }
+		if code == 0 {
+			t.Fatalf("config check -c %s succeeded, want failure", cfg)
+		}
+		if !strings.Contains(stdout+stderr, "host package") {
+			t.Fatalf("config check -c %s output = %q / %q, want mention of host package", cfg, stdout, stderr)
+		}
 	}
 }
 
@@ -406,15 +448,21 @@ func Main(p *api.Package) {
 		{"inspect", "--set", "//:toolchain=t19-cross-arm"},
 	} {
 		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, args...)
-		if code == 0 { t.Fatalf("%v succeeded, want failure", args) }
-		if !strings.Contains(stdout+stderr, "host package") { t.Fatalf("%v output = %q / %q, want mention of host package", args, stdout, stderr) }
+		if code == 0 {
+			t.Fatalf("%v succeeded, want failure", args)
+		}
+		if !strings.Contains(stdout+stderr, "host package") {
+			t.Fatalf("%v output = %q / %q, want mention of host package", args, stdout, stderr)
+		}
 	}
 
 	// Host-compatible toolchain override and regular package option should succeed.
 	if _, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "--set", "//:toolchain=t19-host-compat", "--set", "//:tool_opt=b"); code != 0 {
 		t.Fatalf("config --set host-compatible toolchain failed (code %d): %s", code, stderr)
 	}
-	if _, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "check"); code != 0 { t.Fatalf("config check after host-compatible --set failed (code %d): %s", code, stderr) }
+	if _, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "check"); code != 0 {
+		t.Fatalf("config check after host-compatible --set failed (code %d): %s", code, stderr)
+	}
 	// Host package without explicit ctx.ToolchainOption() should still reject
 	// cross toolchains via --set.
 	rootNoTC := t.TempDir()
@@ -435,7 +483,9 @@ func Main(p *api.Package) {
 	writeProjectFile(t, filepath.Join(rootNoTC, "configs", "default.json"), `{}`)
 	if stdout, stderr, code := runCLI(t, rootNoTC, vmakeDir, nil, "config", "--set", "//:toolchain=t19-cross-arm"); code == 0 {
 		t.Fatalf("config --set cross toolchain on host pkg without ToolchainOption succeeded, want failure")
-	} else if !strings.Contains(stdout+stderr, "host package") { t.Fatalf("output = %q / %q, want mention of host package", stdout, stderr) }
+	} else if !strings.Contains(stdout+stderr, "host package") {
+		t.Fatalf("output = %q / %q, want mention of host package", stdout, stderr)
+	}
 }
 
 func TestHostPackageDAGSchedulingIsolationAndCompileCommandsCLI(t *testing.T) {
@@ -577,26 +627,40 @@ func Main(p *api.Package) {
 `)
 
 	_, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, stderr)
+	}
 
 	// Verify compile_commands.json includes both target app.c and host cgen.c / hostlib.c.
 	ccData, err := os.ReadFile(filepath.Join(root, "build", "compile_commands.json"))
-	if err != nil { t.Fatalf("read compile_commands.json: %v", err) }
+	if err != nil {
+		t.Fatalf("read compile_commands.json: %v", err)
+	}
 	var ccEntries []struct {
 		File string `json:"file"`
 	}
-	if err := json.Unmarshal(ccData, &ccEntries); err != nil { t.Fatalf("parse compile_commands.json: %v", err) }
+	if err := json.Unmarshal(ccData, &ccEntries); err != nil {
+		t.Fatalf("parse compile_commands.json: %v", err)
+	}
 	seenFiles := make(map[string]bool)
-	for _, e := range ccEntries { seenFiles[filepath.Base(e.File)] = true }
+	for _, e := range ccEntries {
+		seenFiles[filepath.Base(e.File)] = true
+	}
 	for _, want := range []string{"app.c", "cgen.c", "hostlib.c"} {
-		if !seenFiles[want] { t.Errorf("compile_commands.json missing %q; entries=%+v", want, ccEntries) }
+		if !seenFiles[want] {
+			t.Errorf("compile_commands.json missing %q; entries=%+v", want, ccEntries)
+		}
 	}
 
 	// Verify second build is up-to-date (including voidtool with glob input).
 	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("second build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("second build failed (code %d): %s", code, stderr)
+	}
 	reportData, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-	if err != nil { t.Fatalf("read vmake-build.json: %v", err) }
+	if err != nil {
+		t.Fatalf("read vmake-build.json: %v", err)
+	}
 	var report struct {
 		Targets []struct {
 			Package string `json:"package"`
@@ -604,9 +668,13 @@ func Main(p *api.Package) {
 			Status  string `json:"status"`
 		} `json:"targets"`
 	}
-	if err := json.Unmarshal(reportData, &report); err != nil { t.Fatalf("parse vmake-build.json: %v", err) }
+	if err := json.Unmarshal(reportData, &report); err != nil {
+		t.Fatalf("parse vmake-build.json: %v", err)
+	}
 	for _, tgt := range report.Targets {
-		if tgt.Status != "up-to-date" { t.Errorf("second build target %s:%s status = %q, want up-to-date", tgt.Package, tgt.Target, tgt.Status) }
+		if tgt.Status != "up-to-date" {
+			t.Errorf("second build target %s:%s status = %q, want up-to-date", tgt.Package, tgt.Target, tgt.Status)
+		}
 	}
 }
 
@@ -644,13 +712,21 @@ func Main(p *api.Package) {
 
 	// build must fail
 	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
-	if code == 0 { t.Fatalf("build succeeded for host -> target reverse dependency, want failure") }
-	if !strings.Contains(stdout+stderr, "cannot depend on non-host package") { t.Fatalf("build output = %q / %q, want host-dependency error", stdout, stderr) }
+	if code == 0 {
+		t.Fatalf("build succeeded for host -> target reverse dependency, want failure")
+	}
+	if !strings.Contains(stdout+stderr, "cannot depend on non-host package") {
+		t.Fatalf("build output = %q / %q, want host-dependency error", stdout, stderr)
+	}
 
 	// deps check must report [host-dependency]
 	stdout, stderr, code = runCLI(t, root, vmakeDir, nil, "deps", "check")
-	if code == 0 { t.Fatalf("deps check succeeded for host -> target reverse dependency, want failure") }
-	if !strings.Contains(stdout+stderr, "host-dependency") { t.Fatalf("deps check output = %q / %q, want host-dependency", stdout, stderr) }
+	if code == 0 {
+		t.Fatalf("deps check succeeded for host -> target reverse dependency, want failure")
+	}
+	if !strings.Contains(stdout+stderr, "host-dependency") {
+		t.Fatalf("deps check output = %q / %q, want host-dependency", stdout, stderr)
+	}
 }
 
 func TestHostPackageNonVoidRedeclareTargetOutputAndDepOutputCLI(t *testing.T) {
@@ -716,11 +792,17 @@ func Main(p *api.Package) {
 `)
 
 	_, stderr, code := runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, stderr)
+	}
 	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("second build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("second build failed (code %d): %s", code, stderr)
+	}
 	reportData, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-	if err != nil { t.Fatalf("read vmake-build.json: %v", err) }
+	if err != nil {
+		t.Fatalf("read vmake-build.json: %v", err)
+	}
 	var report struct {
 		Targets []struct {
 			Package string `json:"package"`
@@ -728,9 +810,13 @@ func Main(p *api.Package) {
 			Status  string `json:"status"`
 		} `json:"targets"`
 	}
-	if err := json.Unmarshal(reportData, &report); err != nil { t.Fatalf("parse vmake-build.json: %v", err) }
+	if err := json.Unmarshal(reportData, &report); err != nil {
+		t.Fatalf("parse vmake-build.json: %v", err)
+	}
 	for _, tgt := range report.Targets {
-		if tgt.Status != "up-to-date" { t.Errorf("second build target %s:%s status = %q, want up-to-date", tgt.Package, tgt.Target, tgt.Status) }
+		if tgt.Status != "up-to-date" {
+			t.Errorf("second build target %s:%s status = %q, want up-to-date", tgt.Package, tgt.Target, tgt.Status)
+		}
 	}
 }
 
@@ -774,7 +860,9 @@ func Main(p *api.Package) {
 `)
 
 	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
-	if code != 0 { t.Fatalf("inspect failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect failed (code %d): %s", code, stderr)
+	}
 	var doc struct {
 		Data struct {
 			Packages []struct {
@@ -784,7 +872,9 @@ func Main(p *api.Package) {
 			} `json:"packages"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil { t.Fatalf("parse inspect json: %v", err) }
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("parse inspect json: %v", err)
+	}
 	var inspectDir, inspectKey string
 	for _, pkg := range doc.Data.Packages {
 		if pkg.Name == "//" {
@@ -798,12 +888,20 @@ func Main(p *api.Package) {
 	}
 
 	_, stderr, code = runCLI(t, root, vmakeDir, nil, "build")
-	if code != 0 { t.Fatalf("build failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, stderr)
+	}
 	actualDirBytes, err := os.ReadFile(filepath.Join(root, "actual_build_dir.txt"))
-	if err != nil { t.Fatalf("read actual_build_dir.txt: %v", err) }
+	if err != nil {
+		t.Fatalf("read actual_build_dir.txt: %v", err)
+	}
 	actualDir := strings.TrimSpace(string(actualDirBytes))
-	if inspectDir != actualDir { t.Fatalf("inspect buildDir %q != build BuildDir %q", inspectDir, actualDir) }
-	if filepath.Base(inspectDir) != inspectKey[:16] { t.Fatalf("inspect buildDir %q does not match buildKey %q", inspectDir, inspectKey) }
+	if inspectDir != actualDir {
+		t.Fatalf("inspect buildDir %q != build BuildDir %q", inspectDir, actualDir)
+	}
+	if filepath.Base(inspectDir) != inspectKey[:16] {
+		t.Fatalf("inspect buildDir %q does not match buildKey %q", inspectDir, inspectKey)
+	}
 }
 
 func TestInspectInstallPathsOmittedForNonVoidTargetsCLI(t *testing.T) {
@@ -827,7 +925,9 @@ func Main(p *api.Package) {
 `)
 
 	stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
-	if code != 0 { t.Fatalf("inspect failed (code %d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect failed (code %d): %s", code, stderr)
+	}
 	var doc struct {
 		Data struct {
 			Packages []struct {
@@ -840,13 +940,23 @@ func Main(p *api.Package) {
 			} `json:"packages"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil { t.Fatalf("parse inspect json: %v", err) }
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("parse inspect json: %v", err)
+	}
 	for _, pkg := range doc.Data.Packages {
-		if pkg.Name != "//" { continue }
+		if pkg.Name != "//" {
+			continue
+		}
 		for _, tgt := range pkg.Targets {
-			if tgt.Name != "app" { continue }
-			if tgt.InstallPath == "" { t.Fatalf("expected non-empty installPath for TargetBinary") }
-			if len(tgt.InstallPaths) != 0 { t.Fatalf("TargetBinary installPaths = %v, want omitted/empty", tgt.InstallPaths) }
+			if tgt.Name != "app" {
+				continue
+			}
+			if tgt.InstallPath == "" {
+				t.Fatalf("expected non-empty installPath for TargetBinary")
+			}
+			if len(tgt.InstallPaths) != 0 {
+				t.Fatalf("TargetBinary installPaths = %v, want omitted/empty", tgt.InstallPaths)
+			}
 			return
 		}
 	}

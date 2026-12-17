@@ -8,7 +8,9 @@ import (
 )
 
 func TestDifferentialSyntheticTree(t *testing.T) {
-	if _, err := exec.LookPath("genconfig"); err != nil { t.Skip("genconfig (kconfiglib) is not installed") }
+	if _, err := exec.LookPath("genconfig"); err != nil {
+		t.Skip("genconfig (kconfiglib) is not installed")
+	}
 	root := mustAbs(t, filepath.Join("testdata", "synth"))
 	cases := map[string]string{
 		"defaults":    "",
@@ -23,7 +25,9 @@ func TestDifferentialSyntheticTree(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			stage := t.TempDir()
 			cfg := filepath.Join(stage, "config")
-			if err := os.WriteFile(cfg, []byte(seed), 0o644); err != nil { t.Fatal(err) }
+			if err := os.WriteFile(cfg, []byte(seed), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			header := filepath.Join(stage, "config.h")
 			configOut := filepath.Join(stage, "config.gni")
 			cmd := exec.Command("genconfig", "--header-path", header, "--config-out", configOut,
@@ -33,10 +37,16 @@ func TestDifferentialSyntheticTree(t *testing.T) {
 				"CONFIG_="+configPrefix,
 				"KCONFIG_CONFIG="+cfg,
 			)
-			if out, err := cmd.CombinedOutput(); err != nil { t.Fatalf("genconfig: %v\n%s", err, out) }
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("genconfig: %v\n%s", err, out)
+			}
 			m := loadSynth(t, seed)
-			if got, want := m.Config(), readFile(t, configOut); got != want { t.Errorf("config.gni differs from kconfiglib: %s", firstDiff(got, want)) }
-			if got, want := m.Autoconf(), readFile(t, header); got != want { t.Errorf("config.h differs from kconfiglib: %s", firstDiff(got, want)) }
+			if got, want := m.Config(), readFile(t, configOut); got != want {
+				t.Errorf("config.gni differs from kconfiglib: %s", firstDiff(got, want))
+			}
+			if got, want := m.Autoconf(), readFile(t, header); got != want {
+				t.Errorf("config.h differs from kconfiglib: %s", firstDiff(got, want))
+			}
 		})
 	}
 }
@@ -44,6 +54,8 @@ func TestDifferentialSyntheticTree(t *testing.T) {
 func mustAbs(t *testing.T, path string) string {
 	t.Helper()
 	abs, err := filepath.Abs(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return abs
 }

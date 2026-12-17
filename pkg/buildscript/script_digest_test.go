@@ -23,9 +23,13 @@ func TestScriptDigestCommentAndFormattingStability(t *testing.T) {
 			Origin:    api.SourceLocal,
 			Container: api.LocalContainerID,
 		})
-		if err != nil { t.Fatalf("LoadBuildScript: %v", err) }
+		if err != nil {
+			t.Fatalf("LoadBuildScript: %v", err)
+		}
 		digest := api.BindPackageInfo(pkg).ScriptDigest
-		if digest == "" { t.Fatal("expected non-empty ScriptDigest") }
+		if digest == "" {
+			t.Fatal("expected non-empty ScriptDigest")
+		}
 		return digest
 	}
 
@@ -60,7 +64,9 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	if base != withCommentsAndBlanks { t.Fatalf("ScriptDigest changed on comment/blank-line/formatting edit: %q vs %q", base, withCommentsAndBlanks) }
+	if base != withCommentsAndBlanks {
+		t.Fatalf("ScriptDigest changed on comment/blank-line/formatting edit: %q vs %q", base, withCommentsAndBlanks)
+	}
 
 	logicChanged := loadDigest(t, `package main
 
@@ -73,7 +79,9 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	if base == logicChanged { t.Fatalf("ScriptDigest did not change on logic edit: both %q", base) }
+	if base == logicChanged {
+		t.Fatalf("ScriptDigest did not change on logic edit: both %q", base)
+	}
 }
 
 func TestScriptDigestIncludesTransitiveHelpersAndExcludesUnimported(t *testing.T) {
@@ -83,7 +91,9 @@ func TestScriptDigestIncludesTransitiveHelpersAndExcludesUnimported(t *testing.T
 	app := filepath.Join(base, "app")
 
 	otherOS := "windows"
-	if runtime.GOOS == "windows" { otherOS = "linux" }
+	if runtime.GOOS == "windows" {
+		otherOS = "linux"
+	}
 
 	writeFiles(t, sdkC, map[string]string{
 		"root.go":        "package sdkc\nfunc Tag() string { return \"C1\" }\n",
@@ -138,39 +148,69 @@ func Main(p *api.Package) {
 			},
 		}
 		pkg, err := LoadBuildScript(src)
-		if err != nil { t.Fatalf("LoadBuildScript: %v", err) }
+		if err != nil {
+			t.Fatalf("LoadBuildScript: %v", err)
+		}
 		return api.BindPackageInfo(pkg).ScriptDigest
 	}
 
 	d0 := load()
-	if d0 == "" { t.Fatal("expected non-empty digest") }
+	if d0 == "" {
+		t.Fatal("expected non-empty digest")
+	}
 
 	// Editing unimported helpers, test files, or non-host-platform files must not change ScriptDigest.
-	if err := os.WriteFile(filepath.Join(app, "localunused", "u.go"), []byte("package localunused\nfunc U() string { return \"LU2\" }\n"), 0644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(sdkB, "buildlib", "unused", "unused.go"), []byte("package unused\nfunc Unused() string { return \"U2\" }\n"), 0644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(sdkC, "unused_test.go"), []byte("package sdkc\nimport \"testing\"\nfunc TestY(t *testing.T) {}\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(app, "localunused", "u.go"), []byte("package localunused\nfunc U() string { return \"LU2\" }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sdkB, "buildlib", "unused", "unused.go"), []byte("package unused\nfunc Unused() string { return \"U2\" }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sdkC, "unused_test.go"), []byte("package sdkc\nimport \"testing\"\nfunc TestY(t *testing.T) {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(sdkB, "buildlib", "pub", "other_os.go"), []byte("//go:build "+otherOS+"\n\npackage pub\nfunc Other() string { return \"Y\" }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(app, "build_other_os.go"), []byte("//go:build "+otherOS+"\n\npackage main\nfunc Ignored2() {}\n"), 0644); err != nil { t.Fatal(err) }
-	if d := load(); d != d0 { t.Fatalf("digest changed on unimported/test/non-host edit: %q vs %q", d0, d) }
+	if err := os.WriteFile(filepath.Join(app, "build_other_os.go"), []byte("//go:build "+otherOS+"\n\npackage main\nfunc Ignored2() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if d := load(); d != d0 {
+		t.Fatalf("digest changed on unimported/test/non-host edit: %q vs %q", d0, d)
+	}
 
 	// Comment-only edit in transitive cross-container helper must not change ScriptDigest.
-	if err := os.WriteFile(filepath.Join(sdkC, "root.go"), []byte("// comment\npackage sdkc\n\nfunc Tag() string { return \"C1\" }\n"), 0644); err != nil { t.Fatal(err) }
-	if d := load(); d != d0 { t.Fatalf("digest changed on comment-only edit in transitive helper: %q vs %q", d0, d) }
+	if err := os.WriteFile(filepath.Join(sdkC, "root.go"), []byte("// comment\npackage sdkc\n\nfunc Tag() string { return \"C1\" }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if d := load(); d != d0 {
+		t.Fatalf("digest changed on comment-only edit in transitive helper: %q vs %q", d0, d)
+	}
 
 	// Logic edit in same-container helper must change ScriptDigest.
-	if err := os.WriteFile(filepath.Join(app, "localhelp", "h.go"), []byte("package localhelp\nfunc H() string { return \"L2\" }\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(app, "localhelp", "h.go"), []byte("package localhelp\nfunc H() string { return \"L2\" }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	d1 := load()
-	if d1 == d0 { t.Fatal("digest did not change on same-container helper logic edit") }
+	if d1 == d0 {
+		t.Fatal("digest did not change on same-container helper logic edit")
+	}
 
 	// Logic edit in transitive private helper inside external container must change ScriptDigest.
-	if err := os.WriteFile(filepath.Join(sdkB, "buildlib", "internal", "priv", "priv.go"), []byte("package priv\nfunc Secret() string { return \"P2\" }\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(sdkB, "buildlib", "internal", "priv", "priv.go"), []byte("package priv\nfunc Secret() string { return \"P2\" }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	d2 := load()
-	if d2 == d1 { t.Fatal("digest did not change on transitive private helper logic edit") }
+	if d2 == d1 {
+		t.Fatal("digest did not change on transitive private helper logic edit")
+	}
 
 	// Logic edit in transitive external container root helper must change ScriptDigest.
-	if err := os.WriteFile(filepath.Join(sdkC, "root.go"), []byte("package sdkc\nfunc Tag() string { return \"C2\" }\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(sdkC, "root.go"), []byte("package sdkc\nfunc Tag() string { return \"C2\" }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	d3 := load()
-	if d3 == d2 { t.Fatal("digest did not change on transitive external helper logic edit") }
+	if d3 == d2 {
+		t.Fatal("digest did not change on transitive external helper logic edit")
+	}
 }

@@ -11,14 +11,18 @@ import (
 
 func TestDetectScriptOptionsVmakeJSON(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "buildlib", "layout"), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(root, "buildlib", "layout"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "vmake.json"), []byte(`{
 		"script": {"module": "example.com/app", "root": "."}
 	}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	opts, err := DetectScriptOptions(filepath.Join(root, "buildlib"), root)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if opts.ProjectDir != root || opts.ModulePath != "example.com/app" ||
 		opts.ModuleRoot != root {
 		t.Fatalf("options = %+v", opts)
@@ -27,19 +31,27 @@ func TestDetectScriptOptionsVmakeJSON(t *testing.T) {
 
 func TestDetectScriptOptionsGoMod(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(
 		"module example.com/fromgomod\n\ngo 1.21\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	opts, err := DetectScriptOptions(root, root)
-	if err != nil { t.Fatal(err) }
-	if opts.ModulePath != "example.com/fromgomod" || opts.ModuleRoot != root { t.Fatalf("options = %+v", opts) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.ModulePath != "example.com/fromgomod" || opts.ModuleRoot != root {
+		t.Fatalf("options = %+v", opts)
+	}
 }
 
 func TestScanSubPackagesAttachesScriptOptions(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub"), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "vmake.json"), []byte(`{
 		"script": {"module": "example.com/app"}
 	}`), 0644); err != nil {
@@ -50,7 +62,9 @@ func TestScanSubPackagesAttachesScriptOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	src, err := LoadPackageSource(root, "repo/parent", "sub", api.SourceRemote)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if src.Script.ModulePath != "example.com/app" ||
 		src.Script.ModuleRoot != root {
 		t.Fatalf("script options = %+v", src.Script)
@@ -60,8 +74,12 @@ func TestScanSubPackagesAttachesScriptOptions(t *testing.T) {
 func TestDetectScriptOptionsNoConfig(t *testing.T) {
 	root := t.TempDir()
 	opts, err := DetectScriptOptions(root, root)
-	if err != nil { t.Fatal(err) }
-	if opts.ModulePath != "" || opts.ModuleRoot != "" { t.Fatalf("options = %+v", opts) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.ModulePath != "" || opts.ModuleRoot != "" {
+		t.Fatalf("options = %+v", opts)
+	}
 }
 
 func TestDetectScriptOptionsRejectsEscape(t *testing.T) {

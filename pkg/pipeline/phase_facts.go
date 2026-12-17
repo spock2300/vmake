@@ -34,12 +34,18 @@ func (ctx *RuntimeContext) packagePhaseFacts(in packagePhaseFactsInput) (api.Bin
 		} else {
 			platform, err = ctx.Values().PackagePlatform(in.Name)
 		}
-		if err != nil { return api.BindPhaseFacts{}, err }
+		if err != nil {
+			return api.BindPhaseFacts{}, err
+		}
 	}
 	node := in.Node
-	if node == nil && ctx != nil && ctx.DepGraph != nil { node = ctx.DepGraph.Packages[in.Name] }
+	if node == nil && ctx != nil && ctx.DepGraph != nil {
+		node = ctx.DepGraph.Packages[in.Name]
+	}
 	var pkg *api.Package
-	if node != nil { pkg = node.Pkg }
+	if node != nil {
+		pkg = node.Pkg
+	}
 	facts := api.BindPhaseFacts{
 		Phase:               in.Phase,
 		Name:                in.Name,
@@ -61,13 +67,19 @@ func (ctx *RuntimeContext) packagePhaseFacts(in packagePhaseFactsInput) (api.Bin
 }
 
 func projectRootFor(ctx *RuntimeContext) string {
-	if ctx == nil { return "" }
-	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" { return ctx.Paths.ProjectDir }
+	if ctx == nil {
+		return ""
+	}
+	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
+		return ctx.Paths.ProjectDir
+	}
 	return ctx.WorkDir
 }
 
 func hostFactsFor(ctx *RuntimeContext, name string) api.BindHostFacts {
-	if ctx == nil { return api.BindHostFacts{} }
+	if ctx == nil {
+		return api.BindHostFacts{}
+	}
 	ec := ctx.Values()
 	graph := ctx.DepGraph
 	canonical := func(ref string) string { return canonicalPkgRefInGraph(graph, name, ref) }
@@ -75,7 +87,11 @@ func hostFactsFor(ctx *RuntimeContext, name string) api.BindHostFacts {
 		ActiveProfile: ctx.ProfileName,
 		ProjectRoot:   projectRootFor(ctx),
 		OptionSource: func(raw string) string {
-			if ref, opt, qualified := strings.Cut(strings.TrimSpace(raw), ":"); qualified { if err := checkOptionAccess(ctx, name, canonical(ref), opt); err != nil { return "" } }
+			if ref, opt, qualified := strings.Cut(strings.TrimSpace(raw), ":"); qualified {
+				if err := checkOptionAccess(ctx, name, canonical(ref), opt); err != nil {
+					return ""
+				}
+			}
 			return ec.OptionSource(name, raw, canonical)
 		},
 	}

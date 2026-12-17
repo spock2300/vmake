@@ -20,18 +20,26 @@ type ScriptFS struct {
 	baseFunc func() string
 }
 
-func New(base string) *ScriptFS { return &ScriptFS{base: base} }
+func New(base string) *ScriptFS {
+	return &ScriptFS{base: base}
+}
 
 // Base returns the directory relative paths resolve against.
 func (s *ScriptFS) Base() string {
-	if s.baseFunc != nil { return s.baseFunc() }
+	if s.baseFunc != nil {
+		return s.baseFunc()
+	}
 	return s.base
 }
 
-func (s *ScriptFS) SetBaseFunc(fn func() string) { s.baseFunc = fn }
+func (s *ScriptFS) SetBaseFunc(fn func() string) {
+	s.baseFunc = fn
+}
 
 func (s *ScriptFS) resolve(p string) string {
-	if p == "" || filepath.IsAbs(p) { return p }
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
 	return filepath.Join(s.Base(), p)
 }
 
@@ -75,19 +83,27 @@ func (s *ScriptFS) open(name string) (*os.File, error) { return os.Open(s.resolv
 func (s *ScriptFS) openFile(name string, flag int, perm os.FileMode) (*os.File, error) {
 	return os.OpenFile(s.resolve(name), flag, perm)
 }
-func (s *ScriptFS) create(name string) (*os.File, error) { return os.Create(s.resolve(name)) }
+func (s *ScriptFS) create(name string) (*os.File, error) {
+	return os.Create(s.resolve(name))
+}
 func (s *ScriptFS) readFile(name string) ([]byte, error) { return os.ReadFile(s.resolve(name)) }
 func (s *ScriptFS) writeFile(name string, data []byte, perm os.FileMode) error {
 	return os.WriteFile(s.resolve(name), data, perm)
 }
-func (s *ScriptFS) stat(name string) (os.FileInfo, error)     { return os.Stat(s.resolve(name)) }
-func (s *ScriptFS) lstat(name string) (os.FileInfo, error)    { return os.Lstat(s.resolve(name)) }
-func (s *ScriptFS) mkdir(name string, perm os.FileMode) error { return os.Mkdir(s.resolve(name), perm) }
+func (s *ScriptFS) stat(name string) (os.FileInfo, error)  { return os.Stat(s.resolve(name)) }
+func (s *ScriptFS) lstat(name string) (os.FileInfo, error) { return os.Lstat(s.resolve(name)) }
+func (s *ScriptFS) mkdir(name string, perm os.FileMode) error {
+	return os.Mkdir(s.resolve(name), perm)
+}
 func (s *ScriptFS) mkdirAll(name string, perm os.FileMode) error {
 	return os.MkdirAll(s.resolve(name), perm)
 }
-func (s *ScriptFS) remove(name string) error    { return os.Remove(s.resolve(name)) }
-func (s *ScriptFS) removeAll(path string) error { return os.RemoveAll(s.resolve(path)) }
+func (s *ScriptFS) remove(name string) error {
+	return os.Remove(s.resolve(name))
+}
+func (s *ScriptFS) removeAll(path string) error {
+	return os.RemoveAll(s.resolve(path))
+}
 func (s *ScriptFS) rename(oldpath, newpath string) error {
 	return os.Rename(s.resolve(oldpath), s.resolve(newpath))
 }
@@ -114,7 +130,9 @@ func (s *ScriptFS) mkdirTemp(dir, pattern string) (string, error) {
 
 func (s *ScriptFS) command(name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
-	if cmd.Dir == "" { cmd.Dir = s.Base() }
+	if cmd.Dir == "" {
+		cmd.Dir = s.Base()
+	}
 	return cmd
 }
 

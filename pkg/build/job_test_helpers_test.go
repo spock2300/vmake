@@ -22,7 +22,9 @@ type testSchedulerSpec struct {
 
 func makeTestScheduler(spec testSchedulerSpec) *Scheduler {
 	var flags [4][]string
-	if spec.GlobalFlags != nil { flags = *spec.GlobalFlags }
+	if spec.GlobalFlags != nil {
+		flags = *spec.GlobalFlags
+	}
 	prof := newToolProfile(context.Background(), spec.Toolchain, spec.Platform, spec.Axes, flags, spec.Tools)
 	s := &Scheduler{
 		ctx:            context.Background(),
@@ -45,7 +47,9 @@ func makeTestScheduler(spec testSchedulerSpec) *Scheduler {
 func testBuildEnv(dirs map[string]*api.PkgDirs, packages map[string]*api.Package, toolchains map[string]*toolchain.Toolchain, session *Session, rootDir string) *BuildEnv {
 	specs := make(map[string]PackageSpec, len(dirs))
 	for name, d := range dirs {
-		if d == nil { continue }
+		if d == nil {
+			continue
+		}
 		specs[name] = PackageSpec{
 			Pkg: packages[name],
 			Layout: &PackageLayout{
@@ -77,19 +81,25 @@ func testBuildJob(graph *BuildGraph, tc *toolchain.Toolchain, env *BuildEnv, axe
 func testBuildPackages(dirs map[string]*api.PkgDirs) map[string]*api.Package {
 	packages := make(map[string]*api.Package, len(dirs))
 	for name, d := range dirs {
-		if d != nil { packages[name] = api.NewPackage() }
+		if d != nil {
+			packages[name] = api.NewPackage()
+		}
 	}
 	return packages
 }
 
 func testPackageSpecsFromDirs(dirs map[string]string) map[string]PackageSpec {
 	specs := make(map[string]PackageSpec, len(dirs))
-	for name, dir := range dirs { specs[name] = PackageSpec{WorkspaceDir: dir} }
+	for name, dir := range dirs {
+		specs[name] = PackageSpec{WorkspaceDir: dir}
+	}
 	return specs
 }
 
 func testPackageSpecsFromLayouts(layouts map[string]*PackageLayout) map[string]PackageSpec {
 	specs := make(map[string]PackageSpec, len(layouts))
-	for name, layout := range layouts { specs[name] = PackageSpec{Layout: layout} }
+	for name, layout := range layouts {
+		specs[name] = PackageSpec{Layout: layout}
+	}
 	return specs
 }

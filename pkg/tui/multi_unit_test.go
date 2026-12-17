@@ -18,7 +18,9 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	root := t.TempDir()
 	basePath := filepath.Join(root, "configs", "base.json")
 	childPath := filepath.Join(root, "configs", "child.json")
-	if err := os.MkdirAll(filepath.Dir(basePath), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(basePath), 0755); err != nil {
+		t.Fatal(err)
+	}
 	baseJSON := `{
   "version": "1",
   "units": {
@@ -34,12 +36,20 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
     "app":  { "global": { "options": { "optimization": "0" } } }
   }
 }`
-	if err := os.WriteFile(basePath, []byte(baseJSON), 0644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(childPath, []byte(childJSON), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(basePath, []byte(baseJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(childPath, []byte(childJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
 	leaf, err := config.Load(childPath)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolved, err := config.ResolveProjectConfig(root, childPath, leaf)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	optDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0")
 	makeScope := func(name string, pkgName string) config.WorkbenchScope {
@@ -87,13 +97,19 @@ func TestDisabledScopeShowsReasonAndBlocksInput(t *testing.T) {
 	for _, scopes := range [][]config.WorkbenchScope{nil, {{Name: "broken", DisabledReason: "private option"}}, {{Name: "broken", DisabledReason: "private option"}, {Name: "ok"}}} {
 		m := NewModel(Input{Workbench: &config.Workbench{MultiUnit: true, Scopes: scopes}})
 		m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
-		if len(m.sess().Scopes()) != len(scopes) || strings.Contains(m.View(), "[1:default]") || len(scopes) > 0 && !strings.Contains(m.View(), "private option") { t.Fatalf("disabled: %s", m.View()) }
+		if len(m.sess().Scopes()) != len(scopes) || strings.Contains(m.View(), "[1:default]") || len(scopes) > 0 && !strings.Contains(m.View(), "private option") {
+			t.Fatalf("disabled: %s", m.View())
+		}
 		for _, key := range []tea.KeyMsg{{Type: tea.KeySpace}, {Type: tea.KeyEnter}, {Type: tea.KeyRunes, Runes: []rune{'D'}}, {Type: tea.KeyCtrlS}} {
-			if _, cmd := m.Update(key); cmd != nil || m.saved || m.runningMenuconfig || m.sess().HasChanges() || m.descEditing { t.Fatalf("disabled handled %v", key) }
+			if _, cmd := m.Update(key); cmd != nil || m.saved || m.runningMenuconfig || m.sess().HasChanges() || m.descEditing {
+				t.Fatalf("disabled handled %v", key)
+			}
 		}
 		if len(scopes) > 1 {
 			m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-			if m.ed().Name() != "ok" { t.Fatal("cannot leave disabled scope") }
+			if m.ed().Name() != "ok" {
+				t.Fatal("cannot leave disabled scope")
+			}
 		}
 	}
 }
@@ -104,16 +120,24 @@ func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
 	for i, text := range []string{"CONFIG_BOOT=y\n", "CONFIG_APP=y\n"} {
 		m.sess().SelectScope(i)
 		m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config")}}
-		if err := os.WriteFile(filepath.Join(dir, ".config"), []byte(text), 0600); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(filepath.Join(dir, ".config"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
 		origin := m.ed()
 		m.sess().SelectScope(1 - i)
 		m.Update(menuconfigDone{unit: origin.Name(), pkgName: "//sdk", text: text})
-		if got := origin.KConfigTextFor("//sdk"); got != text { t.Errorf("%s received %q", origin.Name(), got) }
+		if got := origin.KConfigTextFor("//sdk"); got != text {
+			t.Errorf("%s received %q", origin.Name(), got)
+		}
 	}
 	out, err := m.result().Commit(nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	for unit, want := range map[string]string{"boot": "CONFIG_BOOT=y\n", "app": "CONFIG_APP=y\n"} {
-		if e := out.Units[unit].Entries["//sdk"]; e == nil || e.KConfig != want { t.Errorf("%s committed %+v", unit, e) }
+		if e := out.Units[unit].Entries["//sdk"]; e == nil || e.KConfig != want {
+			t.Errorf("%s committed %+v", unit, e)
+		}
 	}
 }
 
@@ -122,14 +146,24 @@ func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 	m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir()).SetConfigPath(".config")}}
 	for _, err := range []error{os.ErrPermission, os.ErrNotExist} {
 		m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk", err: err})
-		if m.menuconfigErr == nil || m.sess().HasChanges() || m.totalModifiedCount() != 0 { t.Errorf("error=%v modified=%d dirty=%v", m.menuconfigErr, m.totalModifiedCount(), m.sess().HasChanges()) }
-		if _, err := m.result().Commit(nil); err == nil { t.Error("unresolved failure allowed save") }
-		if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); cmd != nil || m.saved { t.Fatal("failed read exited the editor") }
+		if m.menuconfigErr == nil || m.sess().HasChanges() || m.totalModifiedCount() != 0 {
+			t.Errorf("error=%v modified=%d dirty=%v", m.menuconfigErr, m.totalModifiedCount(), m.sess().HasChanges())
+		}
+		if _, err := m.result().Commit(nil); err == nil {
+			t.Error("unresolved failure allowed save")
+		}
+		if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); cmd != nil || m.saved {
+			t.Fatal("failed read exited the editor")
+		}
 	}
 	path := filepath.Join(m.ed().KConfigs["//sdk"][0].SrcDir(), ".config")
-	if err := os.WriteFile(path, []byte("CONFIG_RETRY=y\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("CONFIG_RETRY=y\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk", text: "CONFIG_RETRY=y\n"})
-	if m.menuconfigErr != nil || m.totalModifiedCount() != 1 { t.Fatalf("retry: %v, %d", m.menuconfigErr, m.totalModifiedCount()) }
+	if m.menuconfigErr != nil || m.totalModifiedCount() != 1 {
+		t.Fatalf("retry: %v, %d", m.menuconfigErr, m.totalModifiedCount())
+	}
 }
 
 func TestRepeatedRevertKeyDoesNotRepeatPreview(t *testing.T) {
@@ -141,74 +175,120 @@ func TestRepeatedRevertKeyDoesNotRepeatPreview(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 25})
 	m.selectedPkg, m.focusArea = GlobalPkgName, 1
 	m.buildOptionItems()
-	for range 2 { m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'R'}}) }
-	if calls != 1 || m.ed().Get("", "flag") != false { t.Fatalf("2 revert keys: preview calls=%d, flag=%v", calls, m.ed().Get("", "flag")) }
+	for range 2 {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'R'}})
+	}
+	if calls != 1 || m.ed().Get("", "flag") != false {
+		t.Fatalf("2 revert keys: preview calls=%d, flag=%v", calls, m.ed().Get("", "flag"))
+	}
 }
 
 func TestMultiUnitTUIScopeSwitchingProvenanceAndLeafCommit(t *testing.T) {
 	m, _ := buildMultiUnitTestModel(t)
 
-	if m.MultiUnitScopeCount() != 2 { t.Fatalf("MultiUnitScopeCount = %d, want 2 ([boot], [app])", m.MultiUnitScopeCount()) }
-	if m.ActiveScopeName() != "boot" { t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName()) }
+	if m.MultiUnitScopeCount() != 2 {
+		t.Fatalf("MultiUnitScopeCount = %d, want 2 ([boot], [app])", m.MultiUnitScopeCount())
+	}
+	if m.ActiveScopeName() != "boot" {
+		t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName())
+	}
 	view0 := m.View()
-	if strings.Contains(view0, "Shared") { t.Fatalf("scope bar must not contain Shared tab:\n%s", view0) }
-	if !strings.Contains(view0, "[1:boot]") || !strings.Contains(view0, "[2:app]") { t.Fatalf("scope bar missing unit tabs in View:\n%s", view0) }
-	if !strings.Contains(view0, "<>/1-9") { t.Fatalf("footer missing scope switch hint:\n%s", view0) }
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" { t.Fatalf("boot optimization provenance = %q, want [extends]", badge) }
+	if strings.Contains(view0, "Shared") {
+		t.Fatalf("scope bar must not contain Shared tab:\n%s", view0)
+	}
+	if !strings.Contains(view0, "[1:boot]") || !strings.Contains(view0, "[2:app]") {
+		t.Fatalf("scope bar missing unit tabs in View:\n%s", view0)
+	}
+	if !strings.Contains(view0, "<>/1-9") {
+		t.Fatalf("footer missing scope switch hint:\n%s", view0)
+	}
+	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[extends]" {
+		t.Fatalf("boot optimization provenance = %q, want [extends]", badge)
+	}
 	if detail, hint := m.optionProvenanceDetail(GlobalPkgName, "optimization"); !strings.Contains(detail, "base") || hint != "" {
 		t.Fatalf("boot optimization detail = (%q, %q), want extends 'base' and empty reset hint", detail, hint)
 	}
 
 	m.selectedPkg = GlobalPkgName
 	m.resetOptionToDefault("optimization")
-	if got := m.getValue("optimization"); got != "0" { t.Fatalf("single-stage R on inherited option = %v, want the default 0 (masked)", got) }
-	if !m.hasAnyMultiUnitChanges() { t.Fatalf("single-stage R on inherited option must mark the unit modified") }
+	if got := m.getValue("optimization"); got != "0" {
+		t.Fatalf("single-stage R on inherited option = %v, want the default 0 (masked)", got)
+	}
+	if !m.hasAnyMultiUnitChanges() {
+		t.Fatalf("single-stage R on inherited option must mark the unit modified")
+	}
 
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'>'}})
 	m = *updated.(*Model)
-	if m.ActiveScopeName() != "app" { t.Fatalf("ActiveScopeName after '>' = %q, want app", m.ActiveScopeName()) }
-	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[unit]" { t.Fatalf("app optimization provenance = %q, want [unit]", badge) }
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("ActiveScopeName after '>' = %q, want app", m.ActiveScopeName())
+	}
+	if badge := m.optionProvenanceBadge(GlobalPkgName, "optimization"); badge != "[unit]" {
+		t.Fatalf("app optimization provenance = %q, want [unit]", badge)
+	}
 
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'<'}})
 	m = *updated.(*Model)
-	if m.ActiveScopeName() != "boot" { t.Fatalf("ActiveScopeName after '<' = %q, want boot", m.ActiveScopeName()) }
+	if m.ActiveScopeName() != "boot" {
+		t.Fatalf("ActiveScopeName after '<' = %q, want boot", m.ActiveScopeName())
+	}
 
 	s := m.layout()
-	if len(s.scopeTabs) != 2 { t.Fatalf("scopeTabs count = %d, want 2", len(s.scopeTabs)) }
+	if len(s.scopeTabs) != 2 {
+		t.Fatalf("scopeTabs count = %d, want 2", len(s.scopeTabs))
+	}
 	appTab := s.scopeTabs[1].rect
 	updated, _ = m.handleMouse(tea.MouseMsg{X: appTab.x + 1, Y: appTab.y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = *updated.(*Model)
-	if m.ActiveScopeName() != "app" { t.Fatalf("ActiveScopeName after mouse click = %q, want app", m.ActiveScopeName()) }
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("ActiveScopeName after mouse click = %q, want app", m.ActiveScopeName())
+	}
 
 	m.selectedPkg = GlobalPkgName
 	m.resetOptionToDefault("optimization")
-	if got := m.getValue("optimization"); got != "0" { t.Fatalf("R on unit override optimization = %v, want the default 0 (masked)", got) }
-	if got := m.totalModifiedCount(); got != 2 { t.Fatalf("totalModifiedCount = %d, want 2", got) }
+	if got := m.getValue("optimization"); got != "0" {
+		t.Fatalf("R on unit override optimization = %v, want the default 0 (masked)", got)
+	}
+	if got := m.totalModifiedCount(); got != 2 {
+		t.Fatalf("totalModifiedCount = %d, want 2", got)
+	}
 
 	m.SwitchScope(0)
 	m.focusArea = 0
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = *updated.(*Model)
-	if !m.confirmQuit { t.Fatalf("Esc on unmodified scope should prompt confirmQuit when another scope has changes") }
+	if !m.confirmQuit {
+		t.Fatalf("Esc on unmodified scope should prompt confirmQuit when another scope has changes")
+	}
 
 	m.confirmQuit = false
 	m.SwitchScope(1)
 	m.setDescription("updated multi-unit desc")
-	if got := m.totalModifiedCount(); got != 3 { t.Fatalf("totalModifiedCount with description edit = %d, want 3", got) }
+	if got := m.totalModifiedCount(); got != 3 {
+		t.Fatalf("totalModifiedCount with description edit = %d, want 3", got)
+	}
 	m.saved = true
 	committed, err := m.result().Commit(nil)
-	if err != nil { t.Fatalf("Commit: %v", err) }
-	if committed.Description != "updated multi-unit desc" { t.Fatalf("committed Description = %q, want updated multi-unit desc", committed.Description) }
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if committed.Description != "updated multi-unit desc" {
+		t.Fatalf("committed Description = %q, want updated multi-unit desc", committed.Description)
+	}
 	if appUnit := committed.Units["app"]; appUnit == nil || appUnit.Global == nil {
 		t.Fatal("expected the reverted unit override to be masked in the leaf app unit")
-	} else if v, exists := appUnit.Global.Options["optimization"]; !exists || v != nil { t.Fatalf("reverted optimization = %v (exists %v), want an explicit null mask", v, exists) }
+	} else if v, exists := appUnit.Global.Options["optimization"]; !exists || v != nil {
+		t.Fatalf("reverted optimization = %v (exists %v), want an explicit null mask", v, exists)
+	}
 }
 
 func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	root := t.TempDir()
 	skuPath := filepath.Join(root, "configs", "sku-k137.json")
 	prodPath := filepath.Join(root, "configs", "product.json")
-	if err := os.MkdirAll(filepath.Dir(skuPath), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(skuPath), 0755); err != nil {
+		t.Fatal(err)
+	}
 	skuJSON := `{
   "version": "1",
   "root": "//app",
@@ -223,12 +303,20 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
     "boot": { "root": "//boot", "install": true, "entries": { "//boot": { "options": { "board": "k137" } } } }
   }
 }`
-	if err := os.WriteFile(skuPath, []byte(skuJSON), 0644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(skuPath, []byte(skuJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
 	leaf, err := config.Load(prodPath)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolved, err := config.ResolveProjectConfig(root, prodPath, leaf)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	boardOpt := (&api.Option{}).SetType(api.OptionChoice).SetValues("evb", "k137").SetDefault("evb")
 	demoOpt := (&api.Option{}).SetDefault(false)
@@ -238,8 +326,12 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 		board := "evb"
 		demo := false
 		if entry := cfg.Entries["//app"]; entry != nil {
-			if v, ok := entry.Options["board"].(string); ok && v != "" { board = v }
-			if v, ok := entry.Options["demo"].(bool); ok { demo = v }
+			if v, ok := entry.Options["board"].(string); ok && v != "" {
+				board = v
+			}
+			if v, ok := entry.Options["demo"].(bool); ok {
+				demo = v
+			}
 		}
 		active := map[string]bool{"//app": true}
 		deps := []string{}
@@ -267,7 +359,9 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	bootPreview := func(cfg *config.ConfigFile) (config.Preview, bool) {
 		board := "evb"
 		if entry := cfg.Entries["//boot"]; entry != nil {
-			if v, ok := entry.Options["board"].(string); ok && v != "" { board = v }
+			if v, ok := entry.Options["board"].(string); ok && v != "" {
+				board = v
+			}
 		}
 		active := map[string]bool{"//boot": true}
 		deps := []string{}
@@ -342,19 +436,27 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	m.width = 120
 	m.height = 30
 
-	if m.ActiveScopeName() != "app" { t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName()) }
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName())
+	}
 
 	findGroup := func(pkg string) string {
 		for _, rootNode := range m.tree {
 			var walk func(n *TreeNode) bool
 			walk = func(n *TreeNode) bool {
-				if !n.IsGroup && n.PkgName == pkg { return true }
+				if !n.IsGroup && n.PkgName == pkg {
+					return true
+				}
 				for _, ch := range n.Children {
-					if walk(ch) { return true }
+					if walk(ch) {
+						return true
+					}
 				}
 				return false
 			}
-			if walk(rootNode) { return rootNode.PkgName }
+			if walk(rootNode) {
+				return rootNode.PkgName
+			}
 		}
 		return ""
 	}
@@ -408,16 +510,26 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 
 	m.saved = true
 	committed, err := m.result().Commit(nil)
-	if err != nil { t.Fatalf("Commit: %v", err) }
-	if !committed.IsMultiUnit() { t.Fatalf("committed config must remain multi-unit") }
-	if got := committed.Units["app"].Entries["//app"].Options["board"]; got != "evb" { t.Fatalf("committed app board = %v, want evb", got) }
-	if got := committed.Units["app"].Entries["//app"].Options["demo"]; got != false { t.Fatalf("committed app demo = %v, want false", got) }
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if !committed.IsMultiUnit() {
+		t.Fatalf("committed config must remain multi-unit")
+	}
+	if got := committed.Units["app"].Entries["//app"].Options["board"]; got != "evb" {
+		t.Fatalf("committed app board = %v, want evb", got)
+	}
+	if got := committed.Units["app"].Entries["//app"].Options["demo"]; got != false {
+		t.Fatalf("committed app demo = %v, want false", got)
+	}
 }
 
 func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 	root := t.TempDir()
 	prodPath := filepath.Join(root, "configs", "product.json")
-	if err := os.MkdirAll(filepath.Dir(prodPath), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(prodPath), 0755); err != nil {
+		t.Fatal(err)
+	}
 	prodJSON := `{
   "version": "1",
   "units": {
@@ -426,11 +538,17 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
     "firmware": { "root": "//firmware", "install": true }
   }
 }`
-	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
 	leaf, err := config.Load(prodPath)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolved, err := config.ResolveProjectConfig(root, prodPath, leaf)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	rootWB := &config.Workbench{
 		Packages: []buildscript.Source{
@@ -477,31 +595,49 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 	m.width = 120
 	m.height = 30
 
-	if m.ActiveScopeName() != "app" { t.Fatalf("initial ActiveScopeName = %q, want app (first unit, not last install:true firmware)", m.ActiveScopeName()) }
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("initial ActiveScopeName = %q, want app (first unit, not last install:true firmware)", m.ActiveScopeName())
+	}
 	m.language = languageEnglish
 	viewEN := m.View()
-	if !strings.Contains(viewEN, "upstream → firmware") { t.Fatalf("EN view missing upstream consumer badge:\n%s", viewEN) }
-	if strings.Contains(viewEN, "no-install") { t.Fatalf("EN view must not show no-install when referenced by downstream:\n%s", viewEN) }
+	if !strings.Contains(viewEN, "upstream → firmware") {
+		t.Fatalf("EN view missing upstream consumer badge:\n%s", viewEN)
+	}
+	if strings.Contains(viewEN, "no-install") {
+		t.Fatalf("EN view must not show no-install when referenced by downstream:\n%s", viewEN)
+	}
 	m.language = languageChinese
 	viewZH := m.View()
-	if !strings.Contains(viewZH, "上游单元 → firmware") { t.Fatalf("ZH view missing upstream consumer badge:\n%s", viewZH) }
-	if strings.Contains(viewZH, "不安装") { t.Fatalf("ZH view must not show 不安装 when referenced by downstream:\n%s", viewZH) }
+	if !strings.Contains(viewZH, "上游单元 → firmware") {
+		t.Fatalf("ZH view missing upstream consumer badge:\n%s", viewZH)
+	}
+	if strings.Contains(viewZH, "不安装") {
+		t.Fatalf("ZH view must not show 不安装 when referenced by downstream:\n%s", viewZH)
+	}
 
 	m.SwitchScope(1)
 	m.language = languageEnglish
-	if v := m.View(); !strings.Contains(v, "no-install") { t.Fatalf("EN view missing no-install for unreferenced unit:\n%s", v) }
+	if v := m.View(); !strings.Contains(v, "no-install") {
+		t.Fatalf("EN view missing no-install for unreferenced unit:\n%s", v)
+	}
 	m.language = languageChinese
-	if v := m.View(); !strings.Contains(v, "不安装") { t.Fatalf("ZH view missing 不安装 for unreferenced unit:\n%s", v) }
+	if v := m.View(); !strings.Contains(v, "不安装") {
+		t.Fatalf("ZH view missing 不安装 for unreferenced unit:\n%s", v)
+	}
 
 	m.SwitchScope(2)
 	m.language = languageEnglish
-	if v := m.View(); strings.Contains(v, "no-install") || strings.Contains(v, "upstream →") { t.Fatalf("EN view for install:true unit should not show non-install badge:\n%s", v) }
+	if v := m.View(); strings.Contains(v, "no-install") || strings.Contains(v, "upstream →") {
+		t.Fatalf("EN view for install:true unit should not show non-install badge:\n%s", v)
+	}
 }
 
 func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	root := t.TempDir()
 	cfgPath := filepath.Join(root, "configs", "prod.json")
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0755); err != nil {
+		t.Fatal(err)
+	}
 	cfgJSON := `{
   "version": "1",
   "shared": {
@@ -514,11 +650,17 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
     "app":  { "root": "//app", "entries": { "//common": { "options": { "algo": "ed25519" } } } }
   }
 }`
-	if err := os.WriteFile(cfgPath, []byte(cfgJSON), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(cfgPath, []byte(cfgJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
 	leaf, err := config.Load(cfgPath)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	resolved, err := config.ResolveProjectConfig(root, cfgPath, leaf)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none")
 	bootU := resolved.UnitMap["boot"]
 	appU := resolved.UnitMap["app"]
@@ -561,7 +703,9 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	m.width = 120
 	m.height = 30
 
-	if m.ActiveScopeName() != "boot" { t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName()) }
+	if m.ActiveScopeName() != "boot" {
+		t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName())
+	}
 	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
 		t.Fatalf("boot //common:algo provenance = %q, want [shared]", badge)
 	}
@@ -572,12 +716,20 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	}
 	m.selectedPkg = "//common"
 	m.resetOptionToDefault("algo")
-	if got := m.getValue("algo"); got != "none" { t.Fatalf("reverted algo = %v, want the default none (masked)", got) }
+	if got := m.getValue("algo"); got != "none" {
+		t.Fatalf("reverted algo = %v, want the default none (masked)", got)
+	}
 	m.saved = true
 	committed, err := m.result().Commit(nil)
-	if err != nil { t.Fatal(err) }
-	if committed.Shared == nil || committed.Shared.Entries["//common"].Options["algo"] != "ecdsa" { t.Fatalf("expected shared section preserved, got %+v", committed.Shared) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if committed.Shared == nil || committed.Shared.Entries["//common"].Options["algo"] != "ecdsa" {
+		t.Fatalf("expected shared section preserved, got %+v", committed.Shared)
+	}
 	if appUnit := committed.Units["app"]; appUnit == nil || appUnit.Entries["//common"] == nil {
 		t.Fatal("expected the reverted option to be masked in the app leaf")
-	} else if v, exists := appUnit.Entries["//common"].Options["algo"]; !exists || v != nil { t.Fatalf("reverted algo = %v (exists %v), want an explicit null mask", v, exists) }
+	} else if v, exists := appUnit.Entries["//common"].Options["algo"]; !exists || v != nil {
+		t.Fatalf("reverted algo = %v (exists %v), want an explicit null mask", v, exists)
+	}
 }

@@ -31,7 +31,9 @@ type ExtensionRepo struct {
 
 func (m *Manager) AddRepo(name, gitURL string) error {
 	lock, err := m.LockRepo(name, true)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer lock.Release()
 	return m.Store.Add(name, gitURL, cloneExtensionRepo)
 }
@@ -51,7 +53,9 @@ func cloneExtensionRepo(gitURL, dir string) error {
 // lock from the trust check through plugin loading; update/trust acquire the
 // exclusive lock so the trusted worktree cannot change underneath the loader.
 func (m *Manager) LockRepo(name string, exclusive bool) (*flock.FileLock, error) {
-	if exclusive { return m.Store.Lock("ext", name, flock.Acquire) }
+	if exclusive {
+		return m.Store.Lock("ext", name, flock.Acquire)
+	}
 	return m.Store.Lock("ext", name, flock.AcquireShared)
 }
 
@@ -61,7 +65,9 @@ func (m *Manager) LockExisting(name string) (*flock.FileLock, error) {
 
 func (m *Manager) UpdateRepo(name string) error {
 	lock, err := m.LockRepo(name, true)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer lock.Release()
 	return m.UpdateRepoLocked(name)
 }
@@ -70,24 +76,34 @@ func (m *Manager) UpdateRepo(name string) error {
 // exclusive LockRepo lock.
 func (m *Manager) UpdateRepoLocked(name string) error {
 	repoPath := m.Path(name)
-	if !m.Exists(name) { return fmt.Errorf("extension repo '%s' not found", name) }
+	if !m.Exists(name) {
+		return fmt.Errorf("extension repo '%s' not found", name)
+	}
 	_, err := iexec.RunWithOptions("git", gitcmd.Args("pull", "--ff-only"), iexec.RunOptions{
 		Dir: repoPath, Env: map[string]string{"GIT_LFS_SKIP_SMUDGE": "1"}, Timeout: 2 * time.Minute, Quiet: true,
 	})
-	if err != nil { return fmt.Errorf("git pull in %s: %w", repoPath, err) }
+	if err != nil {
+		return fmt.Errorf("git pull in %s: %w", repoPath, err)
+	}
 	return nil
 }
 
-func (m *Manager) RemoveRepo(name string) error { return m.Store.Remove(name) }
+func (m *Manager) RemoveRepo(name string) error {
+	return m.Store.Remove(name)
+}
 
 func (m *Manager) ListRepos() []ExtensionRepo {
 	var repos []ExtensionRepo
 
 	names, err := fs.ListDirs(m.BaseDir())
-	if err != nil { return repos }
+	if err != nil {
+		return repos
+	}
 
 	for _, name := range names {
-		if err := gitstore.ValidateName(name); err != nil { continue }
+		if err := gitstore.ValidateName(name); err != nil {
+			continue
+		}
 		repoPath := filepath.Join(m.BaseDir(), name)
 		url := m.getRepoURL(repoPath)
 		repos = append(repos, ExtensionRepo{
@@ -102,23 +118,33 @@ func (m *Manager) ListRepos() []ExtensionRepo {
 
 func (m *Manager) getRepoURL(repoPath string) string {
 	output, err := iexec.RunWithEnvCaptured(repoPath, nil, "git", gitcmd.Args("config", "--get", "remote.origin.url")...)
-	if err != nil { return "" }
+	if err != nil {
+		return ""
+	}
 	return iexec.TrimOutput(output)
 }
 
 // URL returns the configured origin URL for an extension repository.
 func (m *Manager) URL(name string) string {
-	if !m.Exists(name) { return "" }
+	if !m.Exists(name) {
+		return ""
+	}
 	return m.getRepoURL(m.Path(name))
 }
 
 // Commit returns the current HEAD of an extension repository.
 func (m *Manager) Commit(name string) (string, error) {
-	if !m.Exists(name) { return "", fmt.Errorf("extension repo '%s' not found", name) }
+	if !m.Exists(name) {
+		return "", fmt.Errorf("extension repo '%s' not found", name)
+	}
 	output, err := iexec.RunWithEnvCaptured(m.Path(name), nil, "git", gitcmd.Args("rev-parse", "HEAD")...)
-	if err != nil { return "", fmt.Errorf("git rev-parse HEAD in %s: %w", m.Path(name), err) }
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse HEAD in %s: %w", m.Path(name), err)
+	}
 	commit := iexec.TrimOutput(output)
-	if commit == "" { return "", fmt.Errorf("extension repo '%s' has no HEAD", name) }
+	if commit == "" {
+		return "", fmt.Errorf("extension repo '%s' has no HEAD", name)
+	}
 	return commit, nil
 }
 
@@ -136,19 +162,25 @@ func (m *Manager) DiscoverPlugins() ([]DiscoveredPlugin, error) {
 	for _, r := range m.ListRepos() {
 		found, err := r.DiscoverPlugins()
 		plugins = append(plugins, found...)
-		if err != nil { failures = append(failures, err) }
+		if err != nil {
+			failures = append(failures, err)
+		}
 	}
 	return plugins, errors.Join(failures...)
 }
 
 func (r ExtensionRepo) DiscoverPlugins() ([]DiscoveredPlugin, error) {
 	names, err := fs.ListDirs(r.Path)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	var plugins []DiscoveredPlugin
 	var failures []error
 	for _, name := range names {
 		pluginDir := filepath.Join(r.Path, name)
-		if !PluginInfoExists(pluginDir) { continue }
+		if !PluginInfoExists(pluginDir) {
+			continue
+		}
 		info, err := LoadPluginInfo(pluginDir)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("plugin %s: %w", pluginDir, err))

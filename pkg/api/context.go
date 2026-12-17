@@ -19,10 +19,14 @@ type pkgBase struct {
 	pkg     *Package
 }
 
-func (b *pkgBase) PackageName() string { return b.pkgName }
+func (b *pkgBase) PackageName() string {
+	return b.pkgName
+}
 
 func (b *pkgBase) packageFor(op string) *Package {
-	if b.pkg == nil { fatalScript(b.pkgName, op, "no package associated with context") }
+	if b.pkg == nil {
+		fatalScript(b.pkgName, op, "no package associated with context")
+	}
 	return b.pkg
 }
 
@@ -99,24 +103,34 @@ func (ctx *ConfigContext) setGlobalLinksFunc(fn func(...string)) *ConfigContext 
 }
 
 func (ctx *ConfigContext) AddGlobalCFlags(flags ...any) {
-	if strs := flattenAny(flags); len(strs) > 0 && ctx.addGlobalCFlags != nil { ctx.addGlobalCFlags(strs...) }
+	if strs := flattenAny(flags); len(strs) > 0 && ctx.addGlobalCFlags != nil {
+		ctx.addGlobalCFlags(strs...)
+	}
 }
 
 func (ctx *ConfigContext) AddGlobalCxxFlags(flags ...any) {
-	if strs := flattenAny(flags); len(strs) > 0 && ctx.addGlobalCxxFlags != nil { ctx.addGlobalCxxFlags(strs...) }
+	if strs := flattenAny(flags); len(strs) > 0 && ctx.addGlobalCxxFlags != nil {
+		ctx.addGlobalCxxFlags(strs...)
+	}
 }
 
 func (ctx *ConfigContext) AddGlobalLdFlags(flags ...any) {
-	if strs := flattenAny(flags); len(strs) > 0 && ctx.addGlobalLdFlags != nil { ctx.addGlobalLdFlags(strs...) }
+	if strs := flattenAny(flags); len(strs) > 0 && ctx.addGlobalLdFlags != nil {
+		ctx.addGlobalLdFlags(strs...)
+	}
 }
 
 func (ctx *ConfigContext) AddGlobalLinks(links ...any) {
-	if strs := flattenAny(links); len(strs) > 0 && ctx.addGlobalLinks != nil { ctx.addGlobalLinks(strs...) }
+	if strs := flattenAny(links); len(strs) > 0 && ctx.addGlobalLinks != nil {
+		ctx.addGlobalLinks(strs...)
+	}
 }
 
 func (ctx *ConfigContext) AddGlobalDefines(defines ...any) {
 	strs := flattenAny(defines)
-	if len(strs) == 0 { return }
+	if len(strs) == 0 {
+		return
+	}
 	flags := make([]string, len(strs))
 	for i, d := range strs {
 		if strings.HasPrefix(d, "-D") {
@@ -130,37 +144,59 @@ func (ctx *ConfigContext) AddGlobalDefines(defines ...any) {
 }
 
 func (ctx *ConfigContext) SetDefaultVisibilityHidden() *ConfigContext {
-	if ctx.pkg == nil { fatalScript(ctx.PackageName(), "SetDefaultVisibilityHidden", "no package associated with context") }
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "SetDefaultVisibilityHidden", "no package associated with context")
+	}
 	ctx.defaultVisibilityHidden = true
 	return ctx
 }
 
 func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext {
-	if ctx.pkg == nil { fatalScript(ctx.PackageName(), "SetChipProfile", "no package associated with context") }
-	if ctx.applyPhase { fatalScript(ctx.PackageName(), "SetChipProfile", "cannot call SetChipProfile inside OnApply; declare it in OnConfig") }
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "SetChipProfile", "no package associated with context")
+	}
+	if ctx.applyPhase {
+		fatalScript(ctx.PackageName(), "SetChipProfile", "cannot call SetChipProfile inside OnApply; declare it in OnConfig")
+	}
 	profile.Name = strings.TrimSpace(profile.Name)
 	profile.PreferredToolchain = strings.TrimSpace(profile.PreferredToolchain)
 	profile.TargetOS = strings.TrimSpace(profile.TargetOS)
 	profile.TargetTriple = strings.TrimSpace(profile.TargetTriple)
-	if profile.Name == "" { fatalScript(ctx.PackageName(), "SetChipProfile", "chip name must not be empty") }
-	if ctx.hostPackage { fatalScript(ctx.PackageName(), "SetChipProfile", "cannot call SetChipProfile on a host package") }
+	if profile.Name == "" {
+		fatalScript(ctx.PackageName(), "SetChipProfile", "chip name must not be empty")
+	}
+	if ctx.hostPackage {
+		fatalScript(ctx.PackageName(), "SetChipProfile", "cannot call SetChipProfile on a host package")
+	}
 	ctx.chipProfile = profile
 	ctx.chipProfileSet = true
 	return ctx
 }
 
 func (ctx *ConfigContext) SetCompilerIndependent(v bool) *ConfigContext {
-	if ctx.compilerIndependent == nil { fatalScript(ctx.PackageName(), "SetCompilerIndependent", "declare compiler independence in OnConfig only") }
+	if ctx.compilerIndependent == nil {
+		fatalScript(ctx.PackageName(), "SetCompilerIndependent", "declare compiler independence in OnConfig only")
+	}
 	*ctx.compilerIndependent = v
 	return ctx
 }
 
 func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
-	if ctx.pkg == nil { fatalScript(ctx.PackageName(), "SetHostPackage", "no package associated with context") }
-	if ctx.applyPhase { fatalScript(ctx.PackageName(), "SetHostPackage", "cannot call SetHostPackage inside OnApply; declare it in OnConfig") }
+	if ctx.pkg == nil {
+		fatalScript(ctx.PackageName(), "SetHostPackage", "no package associated with context")
+	}
+	if ctx.applyPhase {
+		fatalScript(ctx.PackageName(), "SetHostPackage", "cannot call SetHostPackage inside OnApply; declare it in OnConfig")
+	}
 	if v {
-		if ctx.chipProfile.Name != "" { fatalScript(ctx.PackageName(), "SetHostPackage", "cannot call SetHostPackage(true) on a package with SetChipProfile") }
-		for _, opt := range ctx.options { if opt != nil && opt.IsGlobal() { fatalScript(ctx.PackageName(), "SetHostPackage", "host package cannot declare GlobalOption %q", opt.Name()) } }
+		if ctx.chipProfile.Name != "" {
+			fatalScript(ctx.PackageName(), "SetHostPackage", "cannot call SetHostPackage(true) on a package with SetChipProfile")
+		}
+		for _, opt := range ctx.options {
+			if opt != nil && opt.IsGlobal() {
+				fatalScript(ctx.PackageName(), "SetHostPackage", "host package cannot declare GlobalOption %q", opt.Name())
+			}
+		}
 	}
 	ctx.hostPackage = v
 	ctx.hostPackageSet = true
@@ -168,7 +204,9 @@ func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
 }
 
 func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext {
-	if ctx.providedLinkerScript != "" { fatalScript(ctx.PackageName(), "SetProvidedLinkerScript", "linker script already set to %s", ctx.providedLinkerScript) }
+	if ctx.providedLinkerScript != "" {
+		fatalScript(ctx.PackageName(), "SetProvidedLinkerScript", "linker script already set to %s", ctx.providedLinkerScript)
+	}
 	ctx.providedLinkerScript = path
 	return ctx
 }
@@ -178,31 +216,43 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry {
 		fatalScript(ctx.PackageName(), "KConfig", "no package associated with context (name=%s)", name)
 		return nil
 	}
-	if len(ctx.kconfigEntries) > 0 { fatalScript(ctx.PackageName(), "AddKConfig", "only one kconfig entry per package is supported (existing: %q)", ctx.kconfigEntries[0].name) }
+	if len(ctx.kconfigEntries) > 0 {
+		fatalScript(ctx.PackageName(), "AddKConfig", "only one kconfig entry per package is supported (existing: %q)", ctx.kconfigEntries[0].name)
+	}
 	k := &KConfigEntry{name: name, owner: ctx.PackageName(), recipeDir: ctx.RecipeDir()}
 	ctx.kconfigEntries = append(ctx.kconfigEntries, k)
 	return k
 }
 
 func (ctx *ConfigContext) SetConfigValue(name string, val any) *ConfigContext {
-	if strings.ContainsAny(name, "/:") { fatalScript(ctx.PackageName(), "SetConfigValue", "config key %q must not contain '/' or ':'; cross-package writes are not supported", name) }
+	if strings.ContainsAny(name, "/:") {
+		fatalScript(ctx.PackageName(), "SetConfigValue", "config key %q must not contain '/' or ':'; cross-package writes are not supported", name)
+	}
 	ctx.cfgVals[name] = val
 	return ctx
 }
 
-func (ctx *ConfigContext) GetOptions() map[string]*Option { return ctx.options }
+func (ctx *ConfigContext) GetOptions() map[string]*Option {
+	return ctx.options
+}
 
 func (ctx *ConfigContext) Toolchains() []string {
 	tcs, err := toolchain.GetManager().ListToolchains()
-	if err != nil { fatalScript(ctx.PackageName(), "Toolchains", "%v", err) }
+	if err != nil {
+		fatalScript(ctx.PackageName(), "Toolchains", "%v", err)
+	}
 	names := make([]string, 0, len(tcs))
-	for name := range tcs { names = append(names, name) }
+	for name := range tcs {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 	return names
 }
 
 func (ctx *ConfigContext) GlobalOption(name string) *Option {
-	if ctx.hostPackage { fatalScript(ctx.PackageName(), "GlobalOption", "host package cannot declare GlobalOption %q", name) }
+	if ctx.hostPackage {
+		fatalScript(ctx.PackageName(), "GlobalOption", "host package cannot declare GlobalOption %q", name)
+	}
 	opt := ctx.Option(name)
 	opt.group = GroupGlobal
 	return opt
@@ -217,8 +267,12 @@ func (ctx *ConfigContext) ToolchainOption() *Option {
 }
 
 func (ctx *ConfigContext) RecipeDir() string {
-	if ctx.recipeDir != "" { return ctx.recipeDir }
-	if ctx.pkg == nil { return "" }
+	if ctx.recipeDir != "" {
+		return ctx.recipeDir
+	}
+	if ctx.pkg == nil {
+		return ""
+	}
 	return ctx.pkg.RecipeDir()
 }
 
@@ -249,7 +303,10 @@ func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, opti
 	return ctx
 }
 
-func (ctx *DepConfigContext) setPackage(pkg *Package) *DepConfigContext { ctx.pkg = pkg; return ctx }
+func (ctx *DepConfigContext) setPackage(pkg *Package) *DepConfigContext {
+	ctx.pkg = pkg
+	return ctx
+}
 
 func (ctx *DepConfigContext) setOptionExists(fn func(depPkg, option string) (bool, error)) *DepConfigContext {
 	ctx.optionExists = fn
@@ -261,46 +318,76 @@ func (ctx *DepConfigContext) setOptionExplicit(fn func(depPkg, option string) (b
 	return ctx
 }
 
-func (ctx *DepConfigContext) RecipeDir() string { return ctx.env.recipeDir(ctx.pkg) }
+func (ctx *DepConfigContext) RecipeDir() string {
+	return ctx.env.recipeDir(ctx.pkg)
+}
 
-func (ctx *DepConfigContext) SourceDir() string { return ctx.env.sourceDir(ctx.pkg) }
+func (ctx *DepConfigContext) SourceDir() string {
+	return ctx.env.sourceDir(ctx.pkg)
+}
 
 func (ctx *DepConfigContext) Toolchain() *toolchain.Toolchain {
 	return ctx.env.toolchainFor("Toolchain")
 }
 
-func (ctx *DepConfigContext) TargetOS() string { return ctx.env.targetOS() }
+func (ctx *DepConfigContext) TargetOS() string {
+	return ctx.env.targetOS()
+}
 
-func (ctx *DepConfigContext) TargetTriple() string { return ctx.env.targetTriple() }
+func (ctx *DepConfigContext) TargetTriple() string {
+	return ctx.env.targetTriple()
+}
 
 func (ctx *DepConfigContext) HasOption(depPkg, option string) bool {
 	depPkg = strings.TrimSpace(depPkg)
 	option = strings.TrimSpace(option)
-	if depPkg == "" { fatalScript(ctx.PackageName(), "HasOption", "dependency package name must not be empty") }
-	if option == "" || strings.Contains(option, "/") { fatalScript(ctx.PackageName(), "HasOption", "invalid dependency option name %q (must not be empty or contain '/')", option) }
-	if ctx.optionExists == nil { fatalScript(ctx.PackageName(), "HasOption", "dependency option lookup is not configured") }
+	if depPkg == "" {
+		fatalScript(ctx.PackageName(), "HasOption", "dependency package name must not be empty")
+	}
+	if option == "" || strings.Contains(option, "/") {
+		fatalScript(ctx.PackageName(), "HasOption", "invalid dependency option name %q (must not be empty or contain '/')", option)
+	}
+	if ctx.optionExists == nil {
+		fatalScript(ctx.PackageName(), "HasOption", "dependency option lookup is not configured")
+	}
 	exists, err := ctx.optionExists(depPkg, option)
-	if err != nil { fatalScript(ctx.PackageName(), "HasOption", "%v", err) }
+	if err != nil {
+		fatalScript(ctx.PackageName(), "HasOption", "%v", err)
+	}
 	return exists
 }
 
 func (ctx *DepConfigContext) IsExplicit(depPkg, option string) bool {
 	depPkg = strings.TrimSpace(depPkg)
 	option = strings.TrimSpace(option)
-	if depPkg == "" { fatalScript(ctx.PackageName(), "IsExplicit", "dependency package name must not be empty") }
-	if option == "" || strings.Contains(option, "/") { fatalScript(ctx.PackageName(), "IsExplicit", "invalid dependency option name %q (must not be empty or contain '/')", option) }
-	if ctx.optionExplicit == nil { fatalScript(ctx.PackageName(), "IsExplicit", "dependency option explicit lookup is not configured") }
+	if depPkg == "" {
+		fatalScript(ctx.PackageName(), "IsExplicit", "dependency package name must not be empty")
+	}
+	if option == "" || strings.Contains(option, "/") {
+		fatalScript(ctx.PackageName(), "IsExplicit", "invalid dependency option name %q (must not be empty or contain '/')", option)
+	}
+	if ctx.optionExplicit == nil {
+		fatalScript(ctx.PackageName(), "IsExplicit", "dependency option explicit lookup is not configured")
+	}
 	explicit, err := ctx.optionExplicit(depPkg, option)
-	if err != nil { fatalScript(ctx.PackageName(), "IsExplicit", "%v", err) }
+	if err != nil {
+		fatalScript(ctx.PackageName(), "IsExplicit", "%v", err)
+	}
 	return explicit
 }
 
 func (ctx *DepConfigContext) SetDefault(depPkg, option string, val any) *DepConfigContext {
 	depPkg = strings.TrimSpace(depPkg)
 	option = strings.TrimSpace(option)
-	if depPkg == "" { fatalScript(ctx.PackageName(), "SetDefault", "dependency package name must not be empty") }
-	if option == "" || strings.Contains(option, "/") { fatalScript(ctx.PackageName(), "SetDefault", "invalid dependency option name %q (must not be empty or contain '/')", option) }
-	if val == nil { fatalScript(ctx.PackageName(), "SetDefault", "default value for %s/%s must not be nil", depPkg, option) }
+	if depPkg == "" {
+		fatalScript(ctx.PackageName(), "SetDefault", "dependency package name must not be empty")
+	}
+	if option == "" || strings.Contains(option, "/") {
+		fatalScript(ctx.PackageName(), "SetDefault", "invalid dependency option name %q (must not be empty or contain '/')", option)
+	}
+	if val == nil {
+		fatalScript(ctx.PackageName(), "SetDefault", "default value for %s/%s must not be nil", depPkg, option)
+	}
 	ctx.defaults = append(ctx.defaults, DepOptionDefault{
 		Dep:    depPkg,
 		Option: option,
@@ -361,30 +448,50 @@ func (ctx *BuildContext) ActiveProfile() string { return ctx.env.activeProfile }
 func (ctx *BuildContext) ProjectRoot() string { return ctx.env.projectRoot }
 
 func (ctx *BuildContext) OptionSource(name string) string {
-	if ctx.env.optionSource == nil { return "" }
+	if ctx.env.optionSource == nil {
+		return ""
+	}
 	return ctx.env.optionSource(strings.TrimSpace(name))
 }
 
 func (ctx *BuildContext) Warn(format string, args ...any) *BuildContext {
 	msg := format
-	if len(args) > 0 { msg = fmt.Sprintf(format, args...) }
-	if msg != "" { ctx.warnings = append(ctx.warnings, msg) }
+	if len(args) > 0 {
+		msg = fmt.Sprintf(format, args...)
+	}
+	if msg != "" {
+		ctx.warnings = append(ctx.warnings, msg)
+	}
 	return ctx
 }
 
-func (ctx *BuildContext) RecipeDir() string { return ctx.env.recipeDir(ctx.pkg) }
+func (ctx *BuildContext) RecipeDir() string {
+	return ctx.env.recipeDir(ctx.pkg)
+}
 
-func (ctx *BuildContext) SourceDir() string { return ctx.env.sourceDir(ctx.pkg) }
+func (ctx *BuildContext) SourceDir() string {
+	return ctx.env.sourceDir(ctx.pkg)
+}
 
-func (ctx *BuildContext) BuildDir() string { return ctx.env.dirs.BuildDir }
+func (ctx *BuildContext) BuildDir() string {
+	return ctx.env.dirs.BuildDir
+}
 
-func (ctx *BuildContext) InstallDir() string { return ctx.env.dirs.InstallDir }
+func (ctx *BuildContext) InstallDir() string {
+	return ctx.env.dirs.InstallDir
+}
 
-func (ctx *BuildContext) Toolchain() *toolchain.Toolchain { return ctx.env.toolchainFor("Toolchain") }
+func (ctx *BuildContext) Toolchain() *toolchain.Toolchain {
+	return ctx.env.toolchainFor("Toolchain")
+}
 
-func (ctx *BuildContext) TargetOS() string { return ctx.env.targetOS() }
+func (ctx *BuildContext) TargetOS() string {
+	return ctx.env.targetOS()
+}
 
-func (ctx *BuildContext) TargetTriple() string { return ctx.env.targetTriple() }
+func (ctx *BuildContext) TargetTriple() string {
+	return ctx.env.targetTriple()
+}
 
 func (ctx *BuildContext) CC() string       { return ctx.env.cc() }
 func (ctx *BuildContext) CXX() string      { return ctx.env.cxx() }
@@ -407,7 +514,9 @@ func (ctx *BuildContext) GlobalCxxFlags() []string {
 func (ctx *BuildContext) GlobalLdFlags() []string {
 	return append([]string(nil), ctx.env.globalLdFlags...)
 }
-func (ctx *BuildContext) GlobalLinks() []string { return append([]string(nil), ctx.env.globalLinks...) }
+func (ctx *BuildContext) GlobalLinks() []string {
+	return append([]string(nil), ctx.env.globalLinks...)
+}
 
 func (ctx *BuildContext) MergedCFlags(extra ...string) string {
 	return ctx.env.mergedCFlags(runtime.GOOS, extra...)
@@ -419,44 +528,64 @@ func (ctx *BuildContext) MergedLdFlags(extra ...string) string {
 	return ctx.env.mergedLdFlags(runtime.GOOS, extra...)
 }
 
-func (ctx *BuildContext) Env() map[string]string          { return ctx.env.env() }
-func (ctx *BuildContext) Run(name string, args ...string) { ctx.env.run(name, args...) }
+func (ctx *BuildContext) Env() map[string]string {
+	return ctx.env.env()
+}
+func (ctx *BuildContext) Run(name string, args ...string) {
+	ctx.env.run(name, args...)
+}
 func (ctx *BuildContext) RunIn(dir, name string, args ...string) {
 	ctx.env.runInDir(dir, name, args...)
 }
 func (ctx *BuildContext) RunEnv(env map[string]string, name string, args ...string) error {
 	return ctx.env.runEnv(env, name, args...)
 }
-func (ctx *BuildContext) Make(args ...string) error { return ctx.env.make(args...) }
+func (ctx *BuildContext) Make(args ...string) error {
+	return ctx.env.make(args...)
+}
 func (ctx *BuildContext) Configure(extraArgs ...string) error {
 	return ctx.env.configure(ctx.pkg, extraArgs...)
 }
-func (ctx *BuildContext) EnsureConfig(srcDir string) bool { return ctx.env.ensureConfig(srcDir) }
+func (ctx *BuildContext) EnsureConfig(srcDir string) bool {
+	return ctx.env.ensureConfig(srcDir)
+}
 
 func (ctx *BuildContext) SetCMakeBuildDir(dir string) *BuildContext {
-	if dir == "" { fatalScript(ctx.PackageName(), "SetCMakeBuildDir", "directory must not be empty") }
+	if dir == "" {
+		fatalScript(ctx.PackageName(), "SetCMakeBuildDir", "directory must not be empty")
+	}
 	ctx.env.cmakeBuildDir = dir
 	return ctx
 }
 func (ctx *BuildContext) SetCMakeInstallDir(dir string) *BuildContext {
-	if dir == "" { fatalScript(ctx.PackageName(), "SetCMakeInstallDir", "directory must not be empty") }
+	if dir == "" {
+		fatalScript(ctx.PackageName(), "SetCMakeInstallDir", "directory must not be empty")
+	}
 	ctx.env.cmakeInstallDir = dir
 	return ctx
 }
 func (ctx *BuildContext) SetCMakeBuildType(config string) *BuildContext {
-	if strings.TrimSpace(config) == "" { fatalScript(ctx.PackageName(), "SetCMakeBuildType", "build type must not be empty") }
+	if strings.TrimSpace(config) == "" {
+		fatalScript(ctx.PackageName(), "SetCMakeBuildType", "build type must not be empty")
+	}
 	ctx.env.cmakeConfig = config
 	return ctx
 }
-func (ctx *BuildContext) CMakeBuildDir() string   { return ctx.env.cmakeBuildDirPath() }
-func (ctx *BuildContext) CMakeInstallDir() string { return ctx.env.cmakeInstallDirPath() }
+func (ctx *BuildContext) CMakeBuildDir() string {
+	return ctx.env.cmakeBuildDirPath()
+}
+func (ctx *BuildContext) CMakeInstallDir() string {
+	return ctx.env.cmakeInstallDirPath()
+}
 func (ctx *BuildContext) CMakeGlobalFlagsArgs() []string {
 	return ctx.env.cmakeGlobalFlagsArgs(runtime.GOOS)
 }
 func (ctx *BuildContext) CMakeConfigure(extraArgs ...string) {
 	ctx.env.cmakeConfigure(ctx.pkg, extraArgs...)
 }
-func (ctx *BuildContext) CMakeBuild(extraArgs ...string) { ctx.env.cmakeBuild(ctx.pkg, extraArgs...) }
+func (ctx *BuildContext) CMakeBuild(extraArgs ...string) {
+	ctx.env.cmakeBuild(ctx.pkg, extraArgs...)
+}
 func (ctx *BuildContext) CMakeInstall(extraArgs ...string) {
 	ctx.env.cmakeInstall(ctx.pkg, extraArgs...)
 }
@@ -470,17 +599,23 @@ func (ctx *BuildContext) ScriptModulePackage(modulePath, relPkg string) string {
 
 func (ctx *BuildContext) setPackage(pkg *Package) *BuildContext {
 	ctx.pkg = pkg
-	if pkg != nil && ctx.env.pkgName == "" { ctx.env.pkgName = pkg.FullName() }
+	if pkg != nil && ctx.env.pkgName == "" {
+		ctx.env.pkgName = pkg.FullName()
+	}
 	return ctx
 }
 
 func (ctx *BuildContext) SetProvidedLinkerScript(path string) *BuildContext {
-	if ctx.providedLinkerScript != "" { fatalScript(ctx.PackageName(), "SetProvidedLinkerScript", "linker script already set to %s", ctx.providedLinkerScript) }
+	if ctx.providedLinkerScript != "" {
+		fatalScript(ctx.PackageName(), "SetProvidedLinkerScript", "linker script already set to %s", ctx.providedLinkerScript)
+	}
 	ctx.providedLinkerScript = path
 	return ctx
 }
 
-func (ctx *BuildContext) hostExecutedHelperStages() int { return ctx.env.executedHelperStages }
+func (ctx *BuildContext) hostExecutedHelperStages() int {
+	return ctx.env.executedHelperStages
+}
 
 func (ctx *BuildContext) setDepOutputFunc(fn func(string) string) *BuildContext {
 	ctx.depOutputFunc = fn
@@ -508,69 +643,106 @@ func (ctx *BuildContext) setDepPackageDirFunc(fn func(string) string) *BuildCont
 }
 
 func (ctx *BuildContext) DepOutput(depRef string) string {
-	if ctx.depOutputFunc == nil { fatalScript(ctx.PackageName(), "DepOutput", "not available") }
+	if ctx.depOutputFunc == nil {
+		fatalScript(ctx.PackageName(), "DepOutput", "not available")
+	}
 	return ctx.depOutputFunc(depRef)
 }
 
 func (ctx *BuildContext) TargetOutput(ref string, name ...string) string {
-	if len(name) > 1 { fatalScript(ctx.PackageName(), "TargetOutput", "expected at most 1 output name, got %d", len(name)) }
+	if len(name) > 1 {
+		fatalScript(ctx.PackageName(), "TargetOutput", "expected at most 1 output name, got %d", len(name))
+	}
 	outName := ""
-	if len(name) == 1 { outName = name[0] }
-	if ctx.targetOutputResolver == nil { fatalScript(ctx.PackageName(), "TargetOutput", "not available") }
+	if len(name) == 1 {
+		outName = name[0]
+	}
+	if ctx.targetOutputResolver == nil {
+		fatalScript(ctx.PackageName(), "TargetOutput", "not available")
+	}
 	out, err := ctx.targetOutputResolver(nil, ref, outName)
-	if err != nil { fatalScript(ctx.PackageName(), "TargetOutput", "%w", err) }
+	if err != nil {
+		fatalScript(ctx.PackageName(), "TargetOutput", "%w", err)
+	}
 	return out
 }
 
 func (ctx *BuildContext) TargetMeta(ref, key string) (any, bool) {
-	if ctx.targetMetaResolver == nil { fatalScript(ctx.PackageName(), "TargetMeta", "not available") }
+	if ctx.targetMetaResolver == nil {
+		fatalScript(ctx.PackageName(), "TargetMeta", "not available")
+	}
 	val, ok, err := ctx.targetMetaResolver(ref, key)
-	if err != nil { fatalScript(ctx.PackageName(), "TargetMeta", "%w", err) }
+	if err != nil {
+		fatalScript(ctx.PackageName(), "TargetMeta", "%w", err)
+	}
 	return val, ok
 }
 
 func (ctx *BuildContext) TargetMetaBool(ref, key string) bool {
 	val, ok := ctx.TargetMeta(ref, key)
-	if !ok { return false }
+	if !ok {
+		return false
+	}
 	b, isBool := val.(bool)
-	if !isBool { fatalScript(ctx.PackageName(), "TargetMetaBool", "metadata key %q on %q is %T, expected bool", key, ref, val) }
+	if !isBool {
+		fatalScript(ctx.PackageName(), "TargetMetaBool", "metadata key %q on %q is %T, expected bool", key, ref, val)
+	}
 	return b
 }
 
 func (ctx *BuildContext) TargetMetaString(ref, key string) string {
 	val, ok := ctx.TargetMeta(ref, key)
-	if !ok { return "" }
+	if !ok {
+		return ""
+	}
 	s, isStr := val.(string)
-	if !isStr { fatalScript(ctx.PackageName(), "TargetMetaString", "metadata key %q on %q is %T, expected string", key, ref, val) }
+	if !isStr {
+		fatalScript(ctx.PackageName(), "TargetMetaString", "metadata key %q on %q is %T, expected string", key, ref, val)
+	}
 	return s
 }
 
 func (ctx *BuildContext) TargetMetaInt(ref, key string) int {
 	val, ok := ctx.TargetMeta(ref, key)
-	if !ok { return 0 }
+	if !ok {
+		return 0
+	}
 	i, isInt := val.(int)
-	if !isInt { fatalScript(ctx.PackageName(), "TargetMetaInt", "metadata key %q on %q is %T, expected int", key, ref, val) }
+	if !isInt {
+		fatalScript(ctx.PackageName(), "TargetMetaInt", "metadata key %q on %q is %T, expected int", key, ref, val)
+	}
 	return i
 }
 
 func (ctx *BuildContext) DepBuildDir(depRef string) string {
-	if ctx.depBuildDirFunc != nil { return ctx.depBuildDirFunc(depRef) }
+	if ctx.depBuildDirFunc != nil {
+		return ctx.depBuildDirFunc(depRef)
+	}
 	out := ctx.DepOutput(depRef)
-	if out == "" { return "" }
+	if out == "" {
+		return ""
+	}
 	return filepath.Dir(out)
 }
 
 func (ctx *BuildContext) DepSrcDir(depRef string) string {
-	if ctx.depSrcDirFunc == nil { fatalScript(ctx.PackageName(), "DepSrcDir", "not available") }
+	if ctx.depSrcDirFunc == nil {
+		fatalScript(ctx.PackageName(), "DepSrcDir", "not available")
+	}
 	return ctx.depSrcDirFunc(depRef)
 }
 
 func (ctx *BuildContext) DepPackageDir(depRef string) string {
-	if ctx.depPackageDirFunc == nil { fatalScript(ctx.PackageName(), "DepPackageDir", "not available") }
+	if ctx.depPackageDirFunc == nil {
+		fatalScript(ctx.PackageName(), "DepPackageDir", "not available")
+	}
 	return ctx.depPackageDirFunc(depRef)
 }
 
-func (ctx *BuildContext) GenerateConfigHeader() *BuildContext { ctx.genConfigHeader = true; return ctx }
+func (ctx *BuildContext) GenerateConfigHeader() *BuildContext {
+	ctx.genConfigHeader = true
+	return ctx
+}
 
 func (ctx *BuildContext) GenerateConfigDefines() *BuildContext {
 	ctx.genConfigDefines = true
@@ -597,13 +769,19 @@ func (ctx *BuildContext) Exec(name string, args ...string) {
 	vlog.Info("  %s %s", name, strings.Join(args, " "))
 	dir := ctx.env.sourceDir(ctx.pkg)
 	if ctx.env.tc != nil || ctx.env.buildContext != nil {
-		if err := ctx.env.runIn(dir, nil, name, args...); err != nil { fatalScript(ctx.PackageName(), "Exec", "%v", err) }
+		if err := ctx.env.runIn(dir, nil, name, args...); err != nil {
+			fatalScript(ctx.PackageName(), "Exec", "%v", err)
+		}
 		return
 	}
-	if err := exec.RunToStdout(dir, name, args...); err != nil { fatalScript(ctx.PackageName(), "Exec", "%v", err) }
+	if err := exec.RunToStdout(dir, name, args...); err != nil {
+		fatalScript(ctx.PackageName(), "Exec", "%v", err)
+	}
 }
 
-func (ctx *BuildContext) BuildPath(elem ...string) string { return ctx.env.buildPath(elem...) }
+func (ctx *BuildContext) BuildPath(elem ...string) string {
+	return ctx.env.buildPath(elem...)
+}
 
 func (ctx *BuildContext) WriteBuildFile(relPath string, content any) string {
 	var data []byte
@@ -626,7 +804,9 @@ func (ctx *BuildContext) GenerateFile(relPath string, fn func() ([]byte, error))
 
 func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, error)) string {
 	cleaned := cleanBuildRelPath(ctx.PackageName(), op, relPath)
-	if fn == nil { fatalScript(ctx.PackageName(), op, "generator callback must not be nil") }
+	if fn == nil {
+		fatalScript(ctx.PackageName(), op, "generator callback must not be nil")
+	}
 	if ctx.env.declaringBuild {
 		ctx.generators = append(ctx.generators, buildGenerator{
 			relPath: cleaned,
@@ -634,39 +814,63 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 		})
 		return ctx.BuildPath(cleaned)
 	}
-	if ctx.env.dirs.BuildDir == "" { fatalScript(ctx.PackageName(), op, "build directory is not set") }
+	if ctx.env.dirs.BuildDir == "" {
+		fatalScript(ctx.PackageName(), op, "build directory is not set")
+	}
 	data, err := fn()
-	if err != nil { fatalScript(ctx.PackageName(), op, "%v", err) }
+	if err != nil {
+		fatalScript(ctx.PackageName(), op, "%v", err)
+	}
 	outPath := filepath.Join(ctx.env.dirs.BuildDir, cleaned)
-	if err := writeFileIfChanged(outPath, data, ctx.onGenWrite); err != nil { fatalScript(ctx.PackageName(), op, "%v", err) }
+	if err := writeFileIfChanged(outPath, data, ctx.onGenWrite); err != nil {
+		fatalScript(ctx.PackageName(), op, "%v", err)
+	}
 	return outPath
 }
 
 func (ctx *BuildContext) Generate(fn func() error) *BuildContext {
-	if fn == nil { fatalScript(ctx.PackageName(), "Generate", "generator callback must not be nil") }
+	if fn == nil {
+		fatalScript(ctx.PackageName(), "Generate", "generator callback must not be nil")
+	}
 	if ctx.env.declaringBuild {
 		ctx.generators = append(ctx.generators, buildGenerator{
 			exec: fn,
 		})
 		return ctx
 	}
-	if err := fn(); err != nil { fatalScript(ctx.PackageName(), "Generate", "%v", err) }
+	if err := fn(); err != nil {
+		fatalScript(ctx.PackageName(), "Generate", "%v", err)
+	}
 	return ctx
 }
 
-func (ctx *BuildContext) hostHasGenerators() bool { return len(ctx.generators) > 0 }
+func (ctx *BuildContext) hostHasGenerators() bool {
+	return len(ctx.generators) > 0
+}
 
 func (ctx *BuildContext) hostGeneratedFiles() []string {
 	var files []string
-	for _, g := range ctx.generators { if g.relPath != "" { files = append(files, g.relPath) } }
+	for _, g := range ctx.generators {
+		if g.relPath != "" {
+			files = append(files, g.relPath)
+		}
+	}
 	return files
 }
 
 func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite func(string)) (err error) {
-	if len(ctx.generators) == 0 { return nil }
-	if buildDir == "" { buildDir = ctx.env.dirs.BuildDir }
-	if buildDir == "" { return fmt.Errorf("package %s: build directory is not set", ctx.PackageName()) }
-	if sourceDir == "" { sourceDir = ctx.env.dirs.SourceDir }
+	if len(ctx.generators) == 0 {
+		return nil
+	}
+	if buildDir == "" {
+		buildDir = ctx.env.dirs.BuildDir
+	}
+	if buildDir == "" {
+		return fmt.Errorf("package %s: build directory is not set", ctx.PackageName())
+	}
+	if sourceDir == "" {
+		sourceDir = ctx.env.dirs.SourceDir
+	}
 	prevBuildDir := ctx.env.dirs.BuildDir
 	prevOnWrite := ctx.onGenWrite
 	ctx.env.dirs.BuildDir = buildDir
@@ -674,36 +878,58 @@ func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite f
 	defer func() {
 		ctx.env.dirs.BuildDir = prevBuildDir
 		ctx.onGenWrite = prevOnWrite
-		if r := recover(); r != nil { err = normalizeScriptPanic(ctx.PackageName(), r) }
+		if r := recover(); r != nil {
+			err = normalizeScriptPanic(ctx.PackageName(), r)
+		}
 	}()
 	execInDir(ctx.PackageName(), sourceDir, func() {
 		for _, g := range ctx.generators {
 			if g.exec != nil {
-				if runErr := g.exec(); runErr != nil { fatalScript(ctx.PackageName(), "Generate", "%v", runErr) }
+				if runErr := g.exec(); runErr != nil {
+					fatalScript(ctx.PackageName(), "Generate", "%v", runErr)
+				}
 				continue
 			}
 			data, runErr := g.run()
-			if runErr != nil { fatalScript(ctx.PackageName(), "GenerateFile", "%v (%s)", runErr, g.relPath) }
+			if runErr != nil {
+				fatalScript(ctx.PackageName(), "GenerateFile", "%v (%s)", runErr, g.relPath)
+			}
 			outPath := filepath.Join(buildDir, g.relPath)
-			if writeErr := writeFileIfChanged(outPath, data, onWrite); writeErr != nil { fatalScript(ctx.PackageName(), "GenerateFile", "%v", writeErr) }
+			if writeErr := writeFileIfChanged(outPath, data, onWrite); writeErr != nil {
+				fatalScript(ctx.PackageName(), "GenerateFile", "%v", writeErr)
+			}
 		}
 	})
 	return err
 }
 
 func cleanBuildRelPath(pkgName, op, relPath string) string {
-	if strings.TrimSpace(relPath) == "" { fatalScript(pkgName, op, "relative path must not be empty") }
-	if filepath.IsAbs(relPath) { fatalScript(pkgName, op, "path must be relative to build directory: %s", relPath) }
+	if strings.TrimSpace(relPath) == "" {
+		fatalScript(pkgName, op, "relative path must not be empty")
+	}
+	if filepath.IsAbs(relPath) {
+		fatalScript(pkgName, op, "path must be relative to build directory: %s", relPath)
+	}
 	cleaned := filepath.Clean(filepath.FromSlash(relPath))
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) { fatalScript(pkgName, op, "path escapes build directory: %s", relPath) }
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		fatalScript(pkgName, op, "path escapes build directory: %s", relPath)
+	}
 	return cleaned
 }
 
 func writeFileIfChanged(outPath string, data []byte, onWrite func(string)) error {
-	if existing, err := os.ReadFile(outPath); err == nil && bytes.Equal(existing, data) { return nil }
-	if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil { return fmt.Errorf("create directory for %s: %w", outPath, err) }
-	if err := os.WriteFile(outPath, data, 0644); err != nil { return fmt.Errorf("write %s: %w", outPath, err) }
-	if onWrite != nil { onWrite(outPath) }
+	if existing, err := os.ReadFile(outPath); err == nil && bytes.Equal(existing, data) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
+		return fmt.Errorf("create directory for %s: %w", outPath, err)
+	}
+	if err := os.WriteFile(outPath, data, 0644); err != nil {
+		return fmt.Errorf("write %s: %w", outPath, err)
+	}
+	if onWrite != nil {
+		onWrite(outPath)
+	}
 	return nil
 }
 
@@ -728,7 +954,10 @@ func NewInstallContext(pkgName string, cfgVals map[string]any) *InstallContext {
 	return ctx
 }
 
-func (ctx *InstallContext) setPackage(pkg *Package) *InstallContext { ctx.pkg = pkg; return ctx }
+func (ctx *InstallContext) setPackage(pkg *Package) *InstallContext {
+	ctx.pkg = pkg
+	return ctx
+}
 
 func (ctx *InstallContext) Prefix() string  { return ctx.prefix }
 func (ctx *InstallContext) PrefixSet() bool { return ctx.prefixSet }
@@ -739,19 +968,33 @@ func (ctx *InstallContext) SetPrefix(prefix string) *InstallContext {
 	return ctx
 }
 
-func (ctx *InstallContext) RecipeDir() string { return ctx.env.recipeDir(ctx.pkg) }
+func (ctx *InstallContext) RecipeDir() string {
+	return ctx.env.recipeDir(ctx.pkg)
+}
 
-func (ctx *InstallContext) SourceDir() string { return ctx.env.sourceDir(ctx.pkg) }
+func (ctx *InstallContext) SourceDir() string {
+	return ctx.env.sourceDir(ctx.pkg)
+}
 
-func (ctx *InstallContext) BuildDir() string { return ctx.env.dirs.BuildDir }
+func (ctx *InstallContext) BuildDir() string {
+	return ctx.env.dirs.BuildDir
+}
 
-func (ctx *InstallContext) InstallDir() string { return ctx.env.dirs.InstallDir }
+func (ctx *InstallContext) InstallDir() string {
+	return ctx.env.dirs.InstallDir
+}
 
-func (ctx *InstallContext) Toolchain() *toolchain.Toolchain { return ctx.env.toolchainFor("Toolchain") }
+func (ctx *InstallContext) Toolchain() *toolchain.Toolchain {
+	return ctx.env.toolchainFor("Toolchain")
+}
 
-func (ctx *InstallContext) TargetOS() string { return ctx.env.targetOS() }
+func (ctx *InstallContext) TargetOS() string {
+	return ctx.env.targetOS()
+}
 
-func (ctx *InstallContext) TargetTriple() string { return ctx.env.targetTriple() }
+func (ctx *InstallContext) TargetTriple() string {
+	return ctx.env.targetTriple()
+}
 
 type CleanContext struct {
 	ConfigAccessor
@@ -770,20 +1013,31 @@ func NewCleanContext(pkgName string, cfgVals map[string]any) *CleanContext {
 	return ctx
 }
 
-func (ctx *CleanContext) setPackage(pkg *Package) *CleanContext { ctx.pkg = pkg; return ctx }
+func (ctx *CleanContext) setPackage(pkg *Package) *CleanContext {
+	ctx.pkg = pkg
+	return ctx
+}
 
 func (ctx *CleanContext) RecipeDir() string  { return ctx.env.recipeDir(ctx.pkg) }
 func (ctx *CleanContext) SourceDir() string  { return ctx.env.sourceDir(ctx.pkg) }
 func (ctx *CleanContext) BuildDir() string   { return ctx.env.dirs.BuildDir }
 func (ctx *CleanContext) InstallDir() string { return ctx.env.dirs.InstallDir }
 
-func (ctx *CleanContext) Toolchain() *toolchain.Toolchain { return ctx.env.toolchainFor("Toolchain") }
+func (ctx *CleanContext) Toolchain() *toolchain.Toolchain {
+	return ctx.env.toolchainFor("Toolchain")
+}
 
-func (ctx *CleanContext) TargetOS() string { return ctx.env.targetOS() }
+func (ctx *CleanContext) TargetOS() string {
+	return ctx.env.targetOS()
+}
 
-func (ctx *CleanContext) TargetTriple() string { return ctx.env.targetTriple() }
+func (ctx *CleanContext) TargetTriple() string {
+	return ctx.env.targetTriple()
+}
 
-func (ctx *CleanContext) Run(name string, args ...string) { ctx.env.run(name, args...) }
+func (ctx *CleanContext) Run(name string, args ...string) {
+	ctx.env.run(name, args...)
+}
 
 func (ctx *CleanContext) RunIn(dir, name string, args ...string) {
 	ctx.env.runInDir(dir, name, args...)
@@ -793,4 +1047,6 @@ func (ctx *CleanContext) RunEnv(env map[string]string, name string, args ...stri
 	return ctx.env.runEnv(env, name, args...)
 }
 
-func (ctx *CleanContext) Make(args ...string) error { return ctx.env.make(args...) }
+func (ctx *CleanContext) Make(args ...string) error {
+	return ctx.env.make(args...)
+}

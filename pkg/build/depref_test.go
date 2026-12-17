@@ -24,7 +24,11 @@ func TestParseDependencyRef(t *testing.T) {
 	}
 	for _, tc := range tests {
 		got := ParseDependencyRef(tc.in)
-		if got.Package != tc.pkg || got.Target != tc.target || got.HasTarget != tc.hasTarget { t.Errorf("parseDependencyRef(%q) = %+v", tc.in, got) }
-		if got.IsPackagePath() != tc.path { t.Errorf("parseDependencyRef(%q).packagePath = %v, want %v", tc.in, got.IsPackagePath(), tc.path) }
+		if got.Package != tc.pkg || got.Target != tc.target || got.HasTarget != tc.hasTarget {
+			t.Errorf("parseDependencyRef(%q) = %+v", tc.in, got)
+		}
+		if got.IsPackagePath() != tc.path {
+			t.Errorf("parseDependencyRef(%q).packagePath = %v, want %v", tc.in, got.IsPackagePath(), tc.path)
+		}
 	}
 }

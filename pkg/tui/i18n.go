@@ -133,11 +133,17 @@ const (
 )
 
 func (m *Model) text(id textID) string {
-	if table := translations[m.language]; table != nil { if value, ok := table[id]; ok { return value } }
+	if table := translations[m.language]; table != nil {
+		if value, ok := table[id]; ok {
+			return value
+		}
+	}
 	return translations[languageEnglish][id]
 }
 
-func (m *Model) textf(id textID, args ...any) string { return fmt.Sprintf(m.text(id), args...) }
+func (m *Model) textf(id textID, args ...any) string {
+	return fmt.Sprintf(m.text(id), args...)
+}
 
 func (m *Model) toggleLanguage() {
 	if m.language == languageChinese {
@@ -148,7 +154,9 @@ func (m *Model) toggleLanguage() {
 }
 
 func (m *Model) languageLabel() string {
-	if m.language == languageChinese { return m.text(textSwitchToChinese) }
+	if m.language == languageChinese {
+		return m.text(textSwitchToChinese)
+	}
 	return m.text(textSwitchToEnglish)
 }
 
@@ -163,15 +171,25 @@ func (m *Model) packageLabel(name string) string {
 	case InactiveGroupPkgName:
 		return m.text(textInactiveOnlyGroup)
 	}
-	if strings.HasPrefix(name, containerGroupPrefix) { return strings.TrimPrefix(name, containerGroupPrefix) }
-	if strings.HasPrefix(name, dirGroupPrefix) { return strings.TrimPrefix(name, dirGroupPrefix) }
+	if strings.HasPrefix(name, containerGroupPrefix) {
+		return strings.TrimPrefix(name, containerGroupPrefix)
+	}
+	if strings.HasPrefix(name, dirGroupPrefix) {
+		return strings.TrimPrefix(name, dirGroupPrefix)
+	}
 	return name
 }
 
 func (m *Model) treeNodeLabel(node *TreeNode) string {
-	if node == nil { return "" }
-	if node.PkgName == GlobalPkgName || node.PkgName == LocalGroupPkgName || node.PkgName == RemoteGroupPkgName || node.PkgName == InactiveGroupPkgName { return m.packageLabel(node.PkgName) }
-	if node.Name != "" { return node.Name }
+	if node == nil {
+		return ""
+	}
+	if node.PkgName == GlobalPkgName || node.PkgName == LocalGroupPkgName || node.PkgName == RemoteGroupPkgName || node.PkgName == InactiveGroupPkgName {
+		return m.packageLabel(node.PkgName)
+	}
+	if node.Name != "" {
+		return node.Name
+	}
 	return m.packageLabel(node.PkgName)
 }
 

@@ -51,27 +51,43 @@ func Main(p *api.Package) {
 	}
 
 	out, stderr, code := runCLI(t, root, state, nil, "build")
-	if code != 0 { t.Fatalf("multi-unit build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
+	if code != 0 {
+		t.Fatalf("multi-unit build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
 	for _, unit := range []string{"alpha", "beta"} {
 		reports, err := filepath.Glob(filepath.Join(root, unit, "build", "*", "report.txt"))
-		if err != nil || len(reports) != 1 { t.Fatalf("%s reports = %v err=%v", unit, reports, err) }
+		if err != nil || len(reports) != 1 {
+			t.Fatalf("%s reports = %v err=%v", unit, reports, err)
+		}
 		report, err := os.ReadFile(reports[0])
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		text := string(report)
 		for _, want := range []string{"profile=default", "root=" + root, "flavor=" + unit + "_flavor", "flavor_source=unit", "mode=" + unit} {
-			if !containsLine(text, want) { t.Fatalf("%s report missing %q:\n%s", unit, want, text) }
+			if !containsLine(text, want) {
+				t.Fatalf("%s report missing %q:\n%s", unit, want, text)
+			}
 		}
 		artifacts, err := filepath.Glob(filepath.Join(root, unit, "build", "*", "kconfig", "config.txt"))
-		if err != nil || len(artifacts) != 1 { t.Fatalf("%s kconfig artifacts = %v err=%v", unit, artifacts, err) }
+		if err != nil || len(artifacts) != 1 {
+			t.Fatalf("%s kconfig artifacts = %v err=%v", unit, artifacts, err)
+		}
 		content, err := os.ReadFile(artifacts[0])
-		if err != nil || !containsLine(string(content), fmt.Sprintf("CONFIG_MODE=\"%s\"", unit)) { t.Fatalf("%s kconfig artifact = %q err=%v", unit, content, err) }
-		if _, err := os.Stat(filepath.Join(root, unit, ".config")); !os.IsNotExist(err) { t.Fatalf("%s source checkout gained .config: %v", unit, err) }
+		if err != nil || !containsLine(string(content), fmt.Sprintf("CONFIG_MODE=\"%s\"", unit)) {
+			t.Fatalf("%s kconfig artifact = %q err=%v", unit, content, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, unit, ".config")); !os.IsNotExist(err) {
+			t.Fatalf("%s source checkout gained .config: %v", unit, err)
+		}
 	}
 }
 
 func containsLine(text, line string) bool {
 	for i := 0; i+len(line) <= len(text); i++ {
-		if text[i:i+len(line)] == line && (i == 0 || text[i-1] == '\n') && (i+len(line) == len(text) || text[i+len(line)] == '\n') { return true }
+		if text[i:i+len(line)] == line && (i == 0 || text[i-1] == '\n') && (i+len(line) == len(text) || text[i+len(line)] == '\n') {
+			return true
+		}
 	}
 	return false
 }
@@ -114,10 +130,16 @@ func Main(p *api.Package) {
 `,
 	})
 	out, stderr, code := runCLI(t, root, state, nil, "build", "-j", "2")
-	if code != 0 { t.Fatalf("build failed code=%d stdout=%s stderr=%s", code, out, stderr) }
+	if code != 0 {
+		t.Fatalf("build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
 	for _, name := range []string{"generated.txt", "second"} {
 		paths, err := filepath.Glob(filepath.Join(root, "lib", "build", "*", name))
-		if err != nil || len(paths) != 1 { t.Fatalf("%s: paths=%v err=%v", name, paths, err) }
-		if data, err := os.ReadFile(paths[0]); err != nil || string(data) != "lib" { t.Fatalf("%s = %q: %v", name, data, err) }
+		if err != nil || len(paths) != 1 {
+			t.Fatalf("%s: paths=%v err=%v", name, paths, err)
+		}
+		if data, err := os.ReadFile(paths[0]); err != nil || string(data) != "lib" {
+			t.Fatalf("%s = %q: %v", name, data, err)
+		}
 	}
 }

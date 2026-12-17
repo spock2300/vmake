@@ -21,8 +21,12 @@ import (
 
 func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 	git, err := exec.LookPath("git")
-	if err != nil { t.Skip(err) }
-	if out, err := exec.Command(git, "lfs", "version").CombinedOutput(); err != nil { t.Skipf("git lfs unavailable: %v\n%s", err, out) }
+	if err != nil {
+		t.Skip(err)
+	}
+	if out, err := exec.Command(git, "lfs", "version").CombinedOutput(); err != nil {
+		t.Skipf("git lfs unavailable: %v\n%s", err, out)
+	}
 	dir := t.TempDir()
 	gitConfig := filepath.Join(dir, "gitconfig")
 	writeExtensionFile(t, gitConfig, `[user]
@@ -45,7 +49,9 @@ func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(git, gitcmd.Args(args...)...)
 		cmd.Dir = workDir
-		if out, err := cmd.CombinedOutput(); err != nil { t.Fatalf("git %v: %v\n%s", args, err, out) }
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
 	}
 	upstream := filepath.Join(dir, "upstream with spaces")
 	writeExtensionFile(t, filepath.Join(upstream, ".gitattributes"), "assets/** filter=lfs diff=lfs merge=lfs -text\n")
@@ -56,16 +62,24 @@ func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
 		file, err := zw.Create("payload.txt")
-		if err != nil { t.Fatal(err) }
-		if _, err := file.Write([]byte(payload)); err != nil { t.Fatal(err) }
-		if err := zw.Close(); err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte(payload)); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
 		data := append([]byte(nil), buf.Bytes()...)
 		archives[name] = data
 		writeExtensionFile(t, filepath.Join(upstream, "assets", "toolchains", name), string(data))
 		return toolchain.InstallConfig{Method: "lfs", File: name, Format: "zip", RootDir: ".", Sha256: fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
 	executable, err := os.Executable()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	def := toolchain.ToolchainDef{
 		Name: "lazy", Version: "1",
 		Tools: toolchain.Tools{CC: executable, CXX: executable, AR: executable, LD: executable},
@@ -75,11 +89,15 @@ func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 		},
 	}
 	host := runtime.GOOS + "/" + runtime.GOARCH
-	if _, ok := def.Installations[host]; !ok { def.Installations[host] = writeArchive("host compiler.zip", "host version 1") }
+	if _, ok := def.Installations[host]; !ok {
+		def.Installations[host] = writeArchive("host compiler.zip", "host version 1")
+	}
 	writeDefinition := func(def toolchain.ToolchainDef) {
 		t.Helper()
 		data, err := json.Marshal(def)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		writeExtensionFile(t, filepath.Join(upstream, def.Name, "toolchain.json"), string(data))
 	}
 	writeDefinition(def)
@@ -92,12 +110,16 @@ func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 	runGit(upstream, "commit", "-m", "initial toolchains")
 	state := filepath.Join(dir, "state with spaces")
 	remotePath := filepath.ToSlash(upstream)
-	if !strings.HasPrefix(remotePath, "/") { remotePath = "/" + remotePath }
+	if !strings.HasPrefix(remotePath, "/") {
+		remotePath = "/" + remotePath
+	}
 	remote := (&url.URL{Scheme: "file", Path: remotePath}).String()
 	command := func(workDir string, args ...string) string {
 		t.Helper()
 		out, err := extensionCommand(t, state, workDir, args...)
-		if err != nil { t.Fatalf("vmake %v: %v\n%s", args, err, out) }
+		if err != nil {
+			t.Fatalf("vmake %v: %v\n%s", args, err, out)
+		}
 		return out
 	}
 	command(dir, "ext", "add", "fixture", remote)
@@ -106,23 +128,41 @@ func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 		t.Helper()
 		for name := range archives {
 			data, err := os.ReadFile(filepath.Join(clone, "assets", "toolchains", name))
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			pointer := bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/v1"))
 			if name == materialized {
-				if !bytes.Equal(data, archives[name]) { t.Errorf("selected archive %s was not materialized", name) }
-			} else if !pointer { t.Errorf("unused archive %s was materialized", name) }
+				if !bytes.Equal(data, archives[name]) {
+					t.Errorf("selected archive %s was not materialized", name)
+				}
+			} else if !pointer {
+				t.Errorf("unused archive %s was materialized", name)
+			}
 		}
 		data, err := os.ReadFile(filepath.Join(clone, "assets", "unrelated.dat"))
-		if err != nil || !bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/v1")) { t.Errorf("unrelated resource was materialized: %v", err) }
+		if err != nil || !bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/v1")) {
+			t.Errorf("unrelated resource was materialized: %v", err)
+		}
 		count := 0
 		err = filepath.WalkDir(filepath.Join(clone, ".git", "lfs", "objects"), func(path string, entry fs.DirEntry, err error) error {
-			if os.IsNotExist(err) { return nil }
-			if err != nil { return err }
-			if !entry.IsDir() { count++ }
+			if os.IsNotExist(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() {
+				count++
+			}
 			return nil
 		})
-		if err != nil || count != objectCount { t.Errorf("LFS cache has %d objects, want %d: %v", count, objectCount, err) }
-		if t.Failed() { t.FailNow() }
+		if err != nil || count != objectCount {
+			t.Errorf("LFS cache has %d objects, want %d: %v", count, objectCount, err)
+		}
+		if t.Failed() {
+			t.FailNow()
+		}
 	}
 	assertAssets("", 0)
 	command(dir, "ext", "list")
@@ -132,37 +172,61 @@ func TestExtensionLFSDownloadsOnFirstBuild(t *testing.T) {
 	t.Run("provision downloads only current host archives", func(t *testing.T) {
 		provisionState := filepath.Join(dir, "provision state")
 		out, err := extensionCommand(t, provisionState, dir, "ext", "add", "fixture", remote)
-		if err != nil { t.Fatalf("ext add: %v\n%s", err, out) }
+		if err != nil {
+			t.Fatalf("ext add: %v\n%s", err, out)
+		}
 		provisionClone := filepath.Join(provisionState, "extensions", "fixture")
 		countObjects := func() int {
 			t.Helper()
 			count := 0
 			err := filepath.WalkDir(filepath.Join(provisionClone, ".git", "lfs", "objects"), func(path string, entry fs.DirEntry, err error) error {
-				if os.IsNotExist(err) { return nil }
-				if err != nil { return err }
-				if !entry.IsDir() { count++ }
+				if os.IsNotExist(err) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if !entry.IsDir() {
+					count++
+				}
 				return nil
 			})
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			return count
 		}
-		if got := countObjects(); got != 0 { t.Fatalf("ext add downloaded %d LFS objects", got) }
+		if got := countObjects(); got != 0 {
+			t.Fatalf("ext add downloaded %d LFS objects", got)
+		}
 
 		out, err = extensionCommand(t, provisionState, dir, "ext", "provision", "fixture")
-		if err != nil { t.Fatalf("ext provision: %v\n%s", err, out) }
-		if got := countObjects(); got != 2 { t.Fatalf("ext provision downloaded %d LFS objects, want 2 current-host archives", got) }
+		if err != nil {
+			t.Fatalf("ext provision: %v\n%s", err, out)
+		}
+		if got := countObjects(); got != 2 {
+			t.Fatalf("ext provision downloaded %d LFS objects, want 2 current-host archives", got)
+		}
 		hostFile := def.Installations[host].File
 		for name := range archives {
 			data, err := os.ReadFile(filepath.Join(provisionClone, "assets", "toolchains", name))
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			switch name {
 			case hostFile, "unused.zip":
-				if !bytes.Equal(data, archives[name]) { t.Errorf("current-host archive %s was not materialized", name) }
+				if !bytes.Equal(data, archives[name]) {
+					t.Errorf("current-host archive %s was not materialized", name)
+				}
 			default:
-				if !bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/v1")) { t.Errorf("other-host archive %s was materialized", name) }
+				if !bytes.HasPrefix(data, []byte("version https://git-lfs.github.com/spec/v1")) {
+					t.Errorf("other-host archive %s was materialized", name)
+				}
 			}
 		}
-		if _, err := os.Stat(filepath.Join(def.InstallDir(filepath.Join(provisionState, "toolchains")), "payload.txt")); err != nil { t.Fatalf("ext provision did not publish the host toolchain: %v", err) }
+		if _, err := os.Stat(filepath.Join(def.InstallDir(filepath.Join(provisionState, "toolchains")), "payload.txt")); err != nil {
+			t.Fatalf("ext provision did not publish the host toolchain: %v", err)
+		}
 	})
 
 	project := filepath.Join(dir, "project")
@@ -178,9 +242,13 @@ func Main(p *api.Package) {
 	runGit(clone, "config", "lfs.fetchrecentalways", "true")
 	command(project, "build")
 	assertAssets(def.Installations[host].File, 1)
-	if _, err := os.Stat(filepath.Join(def.InstallDir(filepath.Join(state, "toolchains")), "payload.txt")); err != nil { t.Fatalf("first build did not publish toolchain: %v", err) }
+	if _, err := os.Stat(filepath.Join(def.InstallDir(filepath.Join(state, "toolchains")), "payload.txt")); err != nil {
+		t.Fatalf("first build did not publish toolchain: %v", err)
+	}
 	def.Version = "2"
-	for key, install := range def.Installations { def.Installations[key] = writeArchive(install.File, key+" version 2") }
+	for key, install := range def.Installations {
+		def.Installations[key] = writeArchive(install.File, key+" version 2")
+	}
 	writeDefinition(def)
 	runGit(upstream, "add", ".")
 	runGit(upstream, "commit", "-m", "new compiler version")

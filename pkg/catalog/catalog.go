@@ -96,8 +96,12 @@ type Env struct {
 
 func NewStatusReaderAt(projectDir, depsDir, cacheDir string, installed map[string]bool) (*StatusReader, error) {
 	lock, err := lockfile.Load(filepath.Join(projectDir, ".vmake", lockfile.LockfileName))
-	if err != nil && !os.IsNotExist(err) { return nil, fmt.Errorf("load lockfile: %w", err) }
-	if installed == nil { installed = map[string]bool{} }
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("load lockfile: %w", err)
+	}
+	if installed == nil {
+		installed = map[string]bool{}
+	}
 	return &StatusReader{
 		lock:      lock,
 		installed: installed,
@@ -106,37 +110,57 @@ func NewStatusReaderAt(projectDir, depsDir, cacheDir string, installed map[strin
 }
 
 func (r *StatusReader) ForPackage(repoName, pkgName string) *Status {
-	if r == nil { return nil }
+	if r == nil {
+		return nil
+	}
 	fullName := repoName + "/" + pkgName
 	status := &Status{}
 	if r.sources != nil {
 		root := r.sources.TreeDir(repo.PackageTreeKey(repoName, pkgName))
 		if state, _ := r.sources.ReadState(root); state != nil {
 			status.Cached = state.Version
-			if status.Cached == "" { status.Cached = repo.ShortCommit(state.Commit) }
+			if status.Cached == "" {
+				status.Cached = repo.ShortCommit(state.Commit)
+			}
 		}
 	}
 	if r.lock != nil {
 		if locked, ok := r.lock.GetContainer(fullName); ok {
 			status.Locked = locked.Version
-			if status.Locked == "" { status.Locked = repo.ShortCommit(locked.Commit) }
+			if status.Locked == "" {
+				status.Locked = repo.ShortCommit(locked.Commit)
+			}
 		} else if locked, ok := r.lock.GetSource(fullName); ok {
 			status.Locked = locked.Version
-			if status.Locked == "" { status.Locked = repo.ShortCommit(locked.Commit) }
+			if status.Locked == "" {
+				status.Locked = repo.ShortCommit(locked.Commit)
+			}
 		}
 	}
 	status.Installed = r.installed[fullName]
-	if status.Cached == "" && status.Locked == "" && !status.Installed { return nil }
+	if status.Cached == "" && status.Locked == "" && !status.Installed {
+		return nil
+	}
 	return status
 }
 
 func StatusText(status *Status) string {
-	if status == nil { return "-" }
+	if status == nil {
+		return "-"
+	}
 	var parts []string
-	if status.Cached != "" { parts = append(parts, "cached "+status.Cached) }
-	if status.Locked != "" { parts = append(parts, "locked "+status.Locked) }
-	if status.Installed { parts = append(parts, "installed") }
-	if len(parts) == 0 { return "-" }
+	if status.Cached != "" {
+		parts = append(parts, "cached "+status.Cached)
+	}
+	if status.Locked != "" {
+		parts = append(parts, "locked "+status.Locked)
+	}
+	if status.Installed {
+		parts = append(parts, "installed")
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
 	return strings.Join(parts, ", ")
 }
 
@@ -159,32 +183,48 @@ func BuildPackageSource(mgr RepoAccess, repoName, pkgName, buildGo, commit strin
 		}
 	}
 	rootDir := dir
-	if !native && !linked && mgr != nil { rootDir = mgr.Path(repoName) }
+	if !native && !linked && mgr != nil {
+		rootDir = mgr.Path(repoName)
+	}
 	opts, err := buildscript.DetectScriptOptions(dir, rootDir)
-	if err != nil { return buildscript.Source{}, err }
+	if err != nil {
+		return buildscript.Source{}, err
+	}
 	src.Script = opts
 	return src, nil
 }
 
 func (e Env) commit(dir string) (string, error) {
-	if e.Commit != nil { return e.Commit(dir) }
+	if e.Commit != nil {
+		return e.Commit(dir)
+	}
 	return repo.GetCurrentCommit(dir)
 }
 
 func (e Env) loadScript(src buildscript.Source) (*api.Package, error) {
-	if e.LoadScript != nil { return e.LoadScript(src) }
+	if e.LoadScript != nil {
+		return e.LoadScript(src)
+	}
 	return LoadPackageScript(src, e.RepoTrusted)
 }
 
 func LoadPackageScript(src buildscript.Source, repoTrusted func(repoName string) (bool, error)) (*api.Package, error) {
 	interpreted, err := buildscript.LoadBuildScriptWithTrust(src, func(loadSrc buildscript.Source) error {
-		if repoTrusted == nil { return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s'", loadSrc.Repo, loadSrc.Repo) }
+		if repoTrusted == nil {
+			return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s'", loadSrc.Repo, loadSrc.Repo)
+		}
 		trusted, trustErr := repoTrusted(loadSrc.Repo)
-		if trustErr != nil { return trustErr }
-		if !trusted { return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s'", loadSrc.Repo, loadSrc.Repo) }
+		if trustErr != nil {
+			return trustErr
+		}
+		if !trusted {
+			return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s'", loadSrc.Repo, loadSrc.Repo)
+		}
 		return nil
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return interpreted, nil
 }
 
@@ -192,14 +232,20 @@ func ListNativePackagesAt(depsDir, repoName string) ([]string, error) {
 	root := filepath.Join(depsDir, "src", repoName)
 	entries, err := fs.ListDirEntries(root)
 	if err != nil {
-		if os.IsNotExist(err) { return nil, nil }
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if strings.Contains(entry.Name(), "__") { continue }
+		if strings.Contains(entry.Name(), "__") {
+			continue
+		}
 		srcDir := filepath.Join(root, entry.Name(), "src")
-		if fs.FileExists(filepath.Join(srcDir, "build.go")) || fs.FileExists(filepath.Join(srcDir, buildscript.ManifestFileName)) { names = append(names, entry.Name()) }
+		if fs.FileExists(filepath.Join(srcDir, "build.go")) || fs.FileExists(filepath.Join(srcDir, buildscript.ManifestFileName)) {
+			names = append(names, entry.Name())
+		}
 	}
 	sort.Strings(names)
 	return names, nil
@@ -208,7 +254,9 @@ func ListNativePackagesAt(depsDir, repoName string) ([]string, error) {
 func SearchRegistryRepo(env Env, repoName string, opts SearchOptions, statuses *StatusReader) ([]SearchEntry, []string) {
 	mgr := env.Repo
 	names, err := mgr.ListPackages(repoName)
-	if err != nil { return nil, []string{fmt.Sprintf("%s: %v", repoName, err)} }
+	if err != nil {
+		return nil, []string{fmt.Sprintf("%s: %v", repoName, err)}
+	}
 
 	var warnings []string
 	details := false
@@ -251,31 +299,41 @@ func SearchRegistryRepo(env Env, repoName string, opts SearchOptions, statuses *
 				ApplySearchMetadata(&entry, interpreted, nil)
 			}
 		}
-		if statuses != nil { entry.Status = statuses.ForPackage(repoName, name) }
+		if statuses != nil {
+			entry.Status = statuses.ForPackage(repoName, name)
+		}
 		entries = append(entries, entry)
 	}
 	return entries, warnings
 }
 
 func SearchNativeRepo(env Env, repoName string, opts SearchOptions, statuses *StatusReader) ([]SearchEntry, []string) {
-	if env.ProjectDir == "" { return nil, []string{fmt.Sprintf("native repository %q has no global catalog; run inside a project to see cached packages", repoName)} }
+	if env.ProjectDir == "" {
+		return nil, []string{fmt.Sprintf("native repository %q has no global catalog; run inside a project to see cached packages", repoName)}
+	}
 	depsDir := filepath.Join(env.ProjectDir, ".vmake_deps")
 	names, err := ListNativePackagesAt(depsDir, repoName)
-	if err != nil { return nil, []string{fmt.Sprintf("%s: %v", repoName, err)} }
+	if err != nil {
+		return nil, []string{fmt.Sprintf("%s: %v", repoName, err)}
+	}
 	links := make(map[string]string)
 	if local, loadErr := config.LoadLocal(env.ProjectDir); loadErr == nil {
 		for ref, path := range local.Links {
 			linkRepo, linkName, ok := api.SplitPackageRef(ref)
 			if ok && linkRepo == repoName && !strings.Contains(linkName, "/") {
 				links[linkName] = path
-				if !ContainsString(names, linkName) { names = append(names, linkName) }
+				if !ContainsString(names, linkName) {
+					names = append(names, linkName)
+				}
 			}
 		}
 		sort.Strings(names)
 	}
 
 	var warnings []string
-	if len(names) == 0 { warnings = append(warnings, fmt.Sprintf("native repository %q has no packages cached in this project; only cached native packages can be listed", repoName)) }
+	if len(names) == 0 {
+		warnings = append(warnings, fmt.Sprintf("native repository %q has no packages cached in this project; only cached native packages can be listed", repoName))
+	}
 	sources := repo.NewSourceManager(depsDir, env.CacheDir)
 	entries := make([]SearchEntry, 0, len(names))
 	for _, name := range names {
@@ -294,7 +352,9 @@ func SearchNativeRepo(env Env, repoName string, opts SearchOptions, statuses *St
 					ApplySearchMetadata(&entry, interpreted, nil)
 				}
 			}
-			if statuses != nil { entry.Status = statuses.ForPackage(repoName, name) }
+			if statuses != nil {
+				entry.Status = statuses.ForPackage(repoName, name)
+			}
 			entries = append(entries, entry)
 			continue
 		}
@@ -321,7 +381,9 @@ func SearchNativeRepo(env Env, repoName string, opts SearchOptions, statuses *St
 				}
 			}
 		}
-		if statuses != nil { entry.Status = statuses.ForPackage(repoName, name) }
+		if statuses != nil {
+			entry.Status = statuses.ForPackage(repoName, name)
+		}
 		entries = append(entries, entry)
 	}
 	return entries, warnings
@@ -329,16 +391,26 @@ func SearchNativeRepo(env Env, repoName string, opts SearchOptions, statuses *St
 
 func ApplySearchMetadata(entry *SearchEntry, interpreted *api.Package, state *repo.TreeState) {
 	versions := SortedPackageVersions(interpreted)
-	if len(versions) == 0 && state != nil && state.Version != "" { versions = []string{state.Version} }
-	if len(versions) > 0 { entry.Latest = versions[0] }
+	if len(versions) == 0 && state != nil && state.Version != "" {
+		versions = []string{state.Version}
+	}
+	if len(versions) > 0 {
+		entry.Latest = versions[0]
+	}
 	entry.License = interpreted.License()
 	entry.Description = interpreted.Description()
 }
 
 func EntryMatches(entry SearchEntry, pattern string) bool {
 	pattern = strings.ToLower(strings.TrimSpace(pattern))
-	if pattern == "" { return true }
-	for _, value := range []string{entry.Repo + "/" + entry.Name, entry.Description, entry.License, entry.Latest} { if strings.Contains(strings.ToLower(value), pattern) { return true } }
+	if pattern == "" {
+		return true
+	}
+	for _, value := range []string{entry.Repo + "/" + entry.Name, entry.Description, entry.License, entry.Latest} {
+		if strings.Contains(strings.ToLower(value), pattern) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -347,8 +419,12 @@ func SortedPackageVersions(pkg *api.Package) []string {
 	sort.SliceStable(versions, func(i, j int) bool {
 		left, leftOK := api.ParseVersion(versions[i])
 		right, rightOK := api.ParseVersion(versions[j])
-		if leftOK && rightOK { return left.Compare(right) > 0 }
-		if leftOK != rightOK { return leftOK }
+		if leftOK && rightOK {
+			return left.Compare(right) > 0
+		}
+		if leftOK != rightOK {
+			return leftOK
+		}
 		return versions[i] > versions[j]
 	})
 	return versions
@@ -359,7 +435,9 @@ func FormatPackageRequires(pkg *api.Package) []string {
 	var result []string
 	for _, require := range pkg.GetRequires().Get() {
 		value := require.Name
-		if seen[value] { continue }
+		if seen[value] {
+			continue
+		}
 		seen[value] = true
 		result = append(result, value)
 	}
@@ -372,7 +450,9 @@ func AddRequiresSnippet(repoName, pkgName, version string) string {
 }
 
 func TrustWarning(repoName, source string) string {
-	if source == resolver.SourceKindNative.String() { return fmt.Sprintf("native repository %q is not trusted; run 'vmake repo trust %s'", repoName, repoName) }
+	if source == resolver.SourceKindNative.String() {
+		return fmt.Sprintf("native repository %q is not trusted; run 'vmake repo trust %s'", repoName, repoName)
+	}
 	return fmt.Sprintf("build.go is not trusted; run 'vmake repo trust %s'", repoName)
 }
 
@@ -383,7 +463,9 @@ type Catalog struct {
 func Open(env Env) *Catalog { return &Catalog{env: env} }
 
 func (c *Catalog) Search(repoName string, opts SearchOptions, statuses *StatusReader) ([]SearchEntry, []string) {
-	if c.env.Repo.IsNative(repoName) { return SearchNativeRepo(c.env, repoName, opts, statuses) }
+	if c.env.Repo.IsNative(repoName) {
+		return SearchNativeRepo(c.env, repoName, opts, statuses)
+	}
 	return SearchRegistryRepo(c.env, repoName, opts, statuses)
 }
 
@@ -391,11 +473,15 @@ func (c *Catalog) Show(repoName, pkgName, version string) (*ShowResult, bool, er
 	return ShowPackage(c.env, repoName, pkgName, version)
 }
 
-func (c *Catalog) Script(src buildscript.Source) (*api.Package, error) { return c.env.loadScript(src) }
+func (c *Catalog) Script(src buildscript.Source) (*api.Package, error) {
+	return c.env.loadScript(src)
+}
 
 func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool, error) {
 	mgr := env.Repo
-	if !mgr.Exists(repoName) { return nil, true, fmt.Errorf("repository %q not found; run 'vmake repo list'", repoName) }
+	if !mgr.Exists(repoName) {
+		return nil, true, fmt.Errorf("repository %q not found; run 'vmake repo list'", repoName)
+	}
 
 	result := &ShowResult{
 		SchemaVersion: 1,
@@ -419,14 +505,20 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 	native := mgr.IsNative(repoName)
 	if native {
 		result.Source = resolver.SourceKindNative.String()
-		if env.ProjectDir == "" { return nil, true, fmt.Errorf("native package %q is project-local; run inside a vmake project", repoName+"/"+pkgName) }
+		if env.ProjectDir == "" {
+			return nil, true, fmt.Errorf("native package %q is project-local; run inside a vmake project", repoName+"/"+pkgName)
+		}
 		if local, loadErr := config.LoadLocal(env.ProjectDir); loadErr == nil {
 			if link, ok := local.Links[repoName+"/"+pkgName]; ok {
 				linked = true
 				buildGo = filepath.Join(link, "build.go")
-				if !fs.FileExists(buildGo) { return nil, false, fmt.Errorf("linked native package '%s/%s' has no build.go in %s", repoName, pkgName, link) }
+				if !fs.FileExists(buildGo) {
+					return nil, false, fmt.Errorf("linked native package '%s/%s' has no build.go in %s", repoName, pkgName, link)
+				}
 				commit, loadErr = env.commit(link)
-				if loadErr != nil { return nil, false, loadErr }
+				if loadErr != nil {
+					return nil, false, loadErr
+				}
 			}
 		}
 		if !linked {
@@ -438,18 +530,26 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 				return nil, false, fmt.Errorf("package '%s/%s' is not cached in this project; run 'vmake deps fetch %s/%s' or 'vmake build' first", repoName, pkgName, repoName, pkgName)
 			}
 			buildGo = filepath.Join(root, "src", "build.go")
-			if !fs.FileExists(buildGo) { return nil, false, fmt.Errorf("package '%s/%s' has no cached build.go; run 'vmake deps fetch %s/%s' or 'vmake build' first", repoName, pkgName, repoName, pkgName) }
+			if !fs.FileExists(buildGo) {
+				return nil, false, fmt.Errorf("package '%s/%s' has no cached build.go; run 'vmake deps fetch %s/%s' or 'vmake build' first", repoName, pkgName, repoName, pkgName)
+			}
 			commit = state.Commit
 		}
 	} else {
 		result.Source = resolver.SourceKindRegistry.String()
 		lock, err := mgr.Lock(repoName, false)
-		if err != nil { return nil, false, err }
+		if err != nil {
+			return nil, false, err
+		}
 		defer lock.Release()
 		buildGo, err = mgr.FindPackageGo(repoName, pkgName)
-		if err != nil { return nil, false, err }
+		if err != nil {
+			return nil, false, err
+		}
 		commit, err = env.commit(mgr.Path(repoName))
-		if err != nil { return nil, false, err }
+		if err != nil {
+			return nil, false, err
+		}
 	}
 
 	result.Path = buildGo
@@ -465,9 +565,13 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 	}
 	if result.Trusted {
 		src, err := BuildPackageSource(mgr, repoName, pkgName, buildGo, commit, native, linked)
-		if err != nil { return nil, false, fmt.Errorf("script options for %s: %w", filepath.Dir(buildGo), err) }
+		if err != nil {
+			return nil, false, fmt.Errorf("script options for %s: %w", filepath.Dir(buildGo), err)
+		}
 		interpreted, err = env.loadScript(src)
-		if err != nil { return nil, false, fmt.Errorf("read metadata from %s: %w", buildGo, err) }
+		if err != nil {
+			return nil, false, fmt.Errorf("read metadata from %s: %w", buildGo, err)
+		}
 		result.Description = interpreted.Description()
 		result.License = interpreted.License()
 		result.Homepage = interpreted.Homepage()
@@ -476,9 +580,15 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 		result.Versions = SortedPackageVersions(interpreted)
 		versionsKnown = len(result.Versions) > 0
 	}
-	if len(result.Versions) == 0 && state != nil && state.Version != "" { result.Versions = []string{state.Version} }
-	if len(result.Versions) > 0 { result.Latest = result.Versions[0] }
-	if !result.Trusted && result.Warning == "" { result.Warning = TrustWarning(repoName, result.Source) }
+	if len(result.Versions) == 0 && state != nil && state.Version != "" {
+		result.Versions = []string{state.Version}
+	}
+	if len(result.Versions) > 0 {
+		result.Latest = result.Versions[0]
+	}
+	if !result.Trusted && result.Warning == "" {
+		result.Warning = TrustWarning(repoName, result.Source)
+	}
 
 	if version != "" {
 		if versionsKnown && !ContainsString(result.Versions, version) {
@@ -486,15 +596,25 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 		}
 		result.Version = version
 		result.Ref = version
-		if interpreted != nil { if ref := interpreted.GetRef(version); ref != "" { result.Ref = ref } }
+		if interpreted != nil {
+			if ref := interpreted.GetRef(version); ref != "" {
+				result.Ref = ref
+			}
+		}
 	}
 	chosenVersion := result.Latest
-	if result.Version != "" { chosenVersion = result.Version }
+	if result.Version != "" {
+		chosenVersion = result.Version
+	}
 	result.Add = AddRequiresSnippet(repoName, pkgName, chosenVersion)
 	return result, false, nil
 }
 
 func ContainsString(values []string, value string) bool {
-	for _, candidate := range values { if candidate == value { return true } }
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
 	return false
 }

@@ -7,4 +7,6 @@ import (
 	"time"
 )
 
-func fileChangeTime(string, os.FileInfo) (time.Time, bool) { return time.Time{}, false }
+func fileChangeTime(string, os.FileInfo) (time.Time, bool) {
+	return time.Time{}, false
+}

@@ -18,9 +18,13 @@ type ActivationOptions struct {
 
 func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *toolchain.Toolchain, values map[string]any, opts ActivationOptions) (*api.BuildContext, error) {
 	pkgVals, err := PackageConfigValues(ctx, name, values)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	var node *resolver.PackageNode
-	if ctx.DepGraph != nil { node = ctx.DepGraph.Packages[name] }
+	if ctx.DepGraph != nil {
+		node = ctx.DepGraph.Packages[name]
+	}
 	pkgOpts := ctx.facts().options[name]
 	visGlobalOpts := visibleGlobalOptionsFor(ctx, node, pkgOpts, ctx.facts().globalOptions)
 	visGlobalVals := visibleGlobalValuesFor(ctx, node, pkgOpts, ctx.facts().globalOptions, values)
@@ -28,7 +32,9 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		tcName := ctx.Values().PackageToolchainWithDefault(name, tc.Name)
 		if tcName != tc.Name {
 			tc, err = toolchain.GetManager().GetToolchain(tcName)
-			if err != nil { return nil, err }
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -36,9 +42,13 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	var kconfigResults map[string]*api.KConfigResult
 	if entries := ctx.facts().kconfigs[name]; len(entries) > 0 {
 		claim, claimErr := newKConfigClaim(ctx.effectiveUnitName(), ctx, name, entries[0], dirs.SourceDir, dirs.BuildDir)
-		if claimErr != nil { return nil, claimErr }
+		if claimErr != nil {
+			return nil, claimErr
+		}
 		savedKConfig := ""
-		if ctx.Config != nil { savedKConfig = config.GetEntry(ctx.Config, name).KConfig }
+		if ctx.Config != nil {
+			savedKConfig = config.GetEntry(ctx.Config, name).KConfig
+		}
 		ensureClaim := claim
 		if planned := ctx.kconfigPlan[claimKey(claim)]; planned != nil {
 			savedKConfig = planned.Intent().Text
@@ -52,7 +62,9 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 			return ensureClaim.Ensure(srcDir, ctx.kconfigPresetFor(name), true, runMake)
 		}
 		kconfigResults, err = kconfig.AttachBuiltin(name, entries, savedKConfig)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
@@ -68,7 +80,9 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		Budget:       opts.Budget,
 		Context:      ctx.Context,
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	res, err := api.BindEvalBuild(api.BindBuildInput{
 		DraftCheck:     ctx.ws != nil && ctx.ws.draftCheck,
 		WorkDir:        dirs.SourceDir,
@@ -80,6 +94,8 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		Callbacks:      opts.Callbacks,
 		Facts:          phaseFacts,
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return res.Ctx, nil
 }

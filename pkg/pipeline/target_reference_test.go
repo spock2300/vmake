@@ -51,12 +51,16 @@ func TestTargetReferenceResolverRecordsCrossUnitOnlyOnSuccess(t *testing.T) {
 		Cross:        env,
 	}
 	res, err := resolveTargetReference(input)
-	if err != nil || res.Token != "$target_output(@up://lib:fw)" || len(depUnits) != 1 || depUnits[0] != "//app->up" { t.Fatalf("declaration token res=%+v err=%v depUnits=%v", res, err, depUnits) }
+	if err != nil || res.Token != "$target_output(@up://lib:fw)" || len(depUnits) != 1 || depUnits[0] != "//app->up" {
+		t.Fatalf("declaration token res=%+v err=%v depUnits=%v", res, err, depUnits)
+	}
 	depUnits = nil
 	input.OutputName = "missing"
 	called := false
 	env.absentOutput = func(string, *api.Target, string, string, error) { called = true }
-	if _, err := resolveTargetReference(input); err == nil || !called || len(depUnits) != 0 { t.Fatalf("missing output err=%v absent=%v depUnits=%v", err, called, depUnits) }
+	if _, err := resolveTargetReference(input); err == nil || !called || len(depUnits) != 0 {
+		t.Fatalf("missing output err=%v absent=%v depUnits=%v", err, called, depUnits)
+	}
 }
 
 func TestTargetReferenceResolverDeclarationVsStrictIntra(t *testing.T) {
@@ -77,13 +81,19 @@ func TestTargetReferenceResolverDeclarationVsStrictIntra(t *testing.T) {
 	input.Mode = targetRefDeclaration
 	input.RawRef = ":app"
 	res, err := resolveTargetReference(input)
-	if err != nil || res.Token != "$target_output(//app:app)" { t.Fatalf("same-package declaration res=%+v err=%v", res, err) }
+	if err != nil || res.Token != "$target_output(//app:app)" {
+		t.Fatalf("same-package declaration res=%+v err=%v", res, err)
+	}
 	input.RawRef = ":future"
-	if _, err := resolveTargetReference(input); err == nil { t.Fatal("declaration accepted an undeclared same-package target") }
+	if _, err := resolveTargetReference(input); err == nil {
+		t.Fatal("declaration accepted an undeclared same-package target")
+	}
 	input.Mode = targetRefStrict
 	input.RawRef = ":app"
 	input.PkgDirs = func(string) *api.PkgDirs { return &api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()} }
 	input.TargetOS = func(string) string { return "linux" }
 	res, err = resolveTargetReference(input)
-	if err != nil || res.OutputPath == "" { t.Fatalf("strict intra res=%+v err=%v", res, err) }
+	if err != nil || res.OutputPath == "" {
+		t.Fatalf("strict intra res=%+v err=%v", res, err)
+	}
 }

@@ -40,11 +40,15 @@ func TestCompactLayoutFitsTerminal(t *testing.T) {
 							m.language = lang
 							m.workDir = path
 							m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-							if modified { m.setValue("enabled", true) }
+							if modified {
+								m.setValue("enabled", true)
+							}
 							if filter != "none" {
 								m.filterInput = "package"
 								m.filterActive = filter == "active"
-								if filter == "empty" { m.filterInput = "no-match" }
+								if filter == "empty" {
+									m.filterInput = "no-match"
+								}
 								m.rebuildFlat()
 							}
 							for frame := 0; frame < 2; frame++ {
@@ -58,7 +62,9 @@ func TestCompactLayoutFitsTerminal(t *testing.T) {
 									t.Fatalf("selector rendered at (%d,%d), hitbox starts at (%d,%d)", x, y, m.layout().languageSelector.x, m.layout().languageSelector.y)
 								}
 								x, y = mouseTestPosition(t, view, "enabled")
-								if idx, ok := m.layout().optionRowAt(x, y); !ok || idx != 0 { t.Fatalf("visible option does not match its mouse target: index=%d ok=%t", idx, ok) }
+								if idx, ok := m.layout().optionRowAt(x, y); !ok || idx != 0 {
+									t.Fatalf("visible option does not match its mouse target: index=%d ok=%t", idx, ok)
+								}
 								if strings.Contains(stripAnsi(view), m.text(textPackages)) || !strings.Contains(stripAnsi(view), m.text(textOptions)) || len(m.layout().treeRows) > 0 {
 									t.Fatalf("expected only the focused options panel:\n%s", stripAnsi(view))
 								}
@@ -83,5 +89,7 @@ func TestNormalLayoutPreservesHeaderAndFooter(t *testing.T) {
 	m.setValue("enabled", true)
 	header, footer := m.renderHeader(), m.renderFooter()
 	view := m.View()
-	if !strings.HasPrefix(view, header+"\n") || !strings.HasSuffix(view, "\n"+footer) { t.Fatalf("normal terminal unexpectedly compressed its header or footer:\n%s", stripAnsi(view)) }
+	if !strings.HasPrefix(view, header+"\n") || !strings.HasSuffix(view, "\n"+footer) {
+		t.Fatalf("normal terminal unexpectedly compressed its header or footer:\n%s", stripAnsi(view))
+	}
 }

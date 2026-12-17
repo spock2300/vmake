@@ -26,7 +26,9 @@ func TestGuidanceChangingSharedGate(t *testing.T) {
 			gate, b := api.Enabled("gate"), api.Enabled("b")
 			app.Pkg.OnConfig(func(c *api.ConfigContext) {
 				c.GlobalOption("gate").SetDefault(!want)
-				if scenario == "inactive-chip" { c.SetChipProfile(api.ChipProfile{Name: "x", TargetOS: "none"}) }
+				if scenario == "inactive-chip" {
+					c.SetChipProfile(api.ChipProfile{Name: "x", TargetOS: "none"})
+				}
 			})
 			mid.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("gate").SetDefault(!want); c.Option("b").SetDefault(!want) })
 			if want {
@@ -45,8 +47,12 @@ func TestGuidanceChangingSharedGate(t *testing.T) {
 			}
 			u := guidanceSession(t, ctx).Active()
 			a, err := u.Analyze(t.Context(), "//dep", want)
-			if err != nil || a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 2 { t.Fatalf("analysis: %+v %v", a, err) }
-			if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] != want { t.Fatalf("apply: %v", err) }
+			if err != nil || a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 2 {
+				t.Fatalf("analysis: %+v %v", a, err)
+			}
+			if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] != want {
+				t.Fatalf("apply: %v", err)
+			}
 		})
 	}
 }
@@ -88,9 +94,15 @@ func TestGuidanceRechecksReachabilityAfterChangingGate(t *testing.T) {
 			s := guidanceSession(t, ctx)
 			u := s.Active()
 			a, err := u.Analyze(t.Context(), "//dep", want)
-			if err != nil || a.Status != "suggestions" || a.Trials != 2 || len(a.Suggestions[0].Edits) != 2 || s.HasChanges() { t.Fatalf("refinement: %+v %v", a, err) }
-			if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] != want { t.Fatalf("apply: %v", err) }
-			if err := u.UndoSuggestion(); err != nil || s.HasChanges() { t.Fatalf("undo: %v", err) }
+			if err != nil || a.Status != "suggestions" || a.Trials != 2 || len(a.Suggestions[0].Edits) != 2 || s.HasChanges() {
+				t.Fatalf("refinement: %+v %v", a, err)
+			}
+			if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages["//dep"] != want {
+				t.Fatalf("apply: %v", err)
+			}
+			if err := u.UndoSuggestion(); err != nil || s.HasChanges() {
+				t.Fatalf("undo: %v", err)
+			}
 		})
 	}
 }
@@ -111,10 +123,16 @@ func TestGuidanceCompoundProjectsGlobalAtSource(t *testing.T) {
 	ctx.Config.SetOption("", "target_os", "darwin")
 	u := guidanceSession(t, ctx).Active()
 	a1, err := u.Analyze(t.Context(), target, true)
-	if err != nil || a1.Status != "suggestions" || len(a1.Suggestions[0].Edits) != 1 { t.Fatal(err, a1) }
+	if err != nil || a1.Status != "suggestions" || len(a1.Suggestions[0].Edits) != 1 {
+		t.Fatal(err, a1)
+	}
 	p, err := u.CheckSuggestion(t.Context(), a1.Suggestions[0])
-	if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
-	if err := u.ApplySuggestion(p); err != nil || u.Get("", "target_os") != "linux" || u.Get(source, "target_os") != "none" { t.Fatal(err, p.Edits) }
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
+	if err := u.ApplySuggestion(p); err != nil || u.Get("", "target_os") != "linux" || u.Get(source, "target_os") != "none" {
+		t.Fatal(err, p.Edits)
+	}
 }
 
 func TestGuidanceSharedGlobalWithMaskedSource(t *testing.T) {
@@ -135,11 +153,17 @@ func TestGuidanceSharedGlobalWithMaskedSource(t *testing.T) {
 			ctx.Config.SetOption("", "target_os", "darwin")
 			u := guidanceSession(t, ctx).Active()
 			a, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 { t.Fatal(err, a) }
+			if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, a)
+			}
 			edit := a.Suggestions[0].Edits[0]
-			if edit.Reason == masked || edit.Before.Value != "darwin" || edit.Package != "" || edit.Value != "linux" { t.Fatalf("wrong global edit: %+v", edit) }
+			if edit.Reason == masked || edit.Before.Value != "darwin" || edit.Package != "" || edit.Value != "linux" {
+				t.Fatalf("wrong global edit: %+v", edit)
+			}
 			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-			if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
 		})
 	}
 }
@@ -154,9 +178,15 @@ func TestGuidancePackagePlatform(t *testing.T) {
 	u := s.Active()
 	for range 2 {
 		a, err := u.Analyze(t.Context(), "//dep", true)
-		if err != nil || a.Status == "suggestions" { t.Fatalf("global edit bypasses package override: %+v %v", a, err) }
-		if _, err := s.Commit(nil); err != nil { t.Fatal(err) }
-		if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] { t.Fatal(p) }
+		if err != nil || a.Status == "suggestions" {
+			t.Fatalf("global edit bypasses package override: %+v %v", a, err)
+		}
+		if _, err := s.Commit(nil); err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+			t.Fatal(p)
+		}
 	}
 }
 
@@ -182,11 +212,17 @@ func TestGuidanceRefinementDoesNotCarryUnrelatedChanges(t *testing.T) {
 			}
 			u := guidanceSession(t, ctx).Active()
 			a, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || a.Status != "suggestions" { t.Fatal(err, a) }
+			if err != nil || a.Status != "suggestions" {
+				t.Fatal(err, a)
+			}
 			for _, p := range a.Suggestions {
-				if p.Blocked == "" && (len(p.Edits) != 1 || p.Edits[0].Option != "direct") { t.Fatalf("unrelated edits: %+v", p.Edits) }
+				if p.Blocked == "" && (len(p.Edits) != 1 || p.Edits[0].Option != "direct") {
+					t.Fatalf("unrelated edits: %+v", p.Edits)
+				}
 				for _, e := range p.Edits {
-					if e.Option == "target_os" && e.Before.Value != "darwin" { t.Fatalf("global edit reports package value: %+v", e) }
+					if e.Option == "target_os" && e.Before.Value != "darwin" {
+						t.Fatalf("global edit reports package value: %+v", e)
+					}
 				}
 			}
 		})
@@ -199,7 +235,9 @@ func guidanceToolchains(t *testing.T) (string, string) {
 	next := registerTargetDefaultsToolchain(t, "zz-to", "none", "")
 	for _, name := range []string{old, next} {
 		tc, err := toolchain.GetManager().GetToolchain(name)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		tc.Tools = toolchain.GetBuiltinHost().Tools
 	}
 	return old, next
@@ -225,12 +263,20 @@ func TestGuidanceReasonRequiresSurvivingPath(t *testing.T) {
 			live.Pkg.OnConfig(define).AddRequiresIf(gate, "//dep")
 			u := guidanceSession(t, ctx).Active()
 			a, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 { t.Fatal(err, a) }
+			if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, a)
+			}
 			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-			if err != nil || p.Check != "passed" || p.Edits[0].Reason != right { t.Fatal(err, p) }
-			if err := u.ApplySuggestion(p); err != nil { t.Fatal(err) }
+			if err != nil || p.Check != "passed" || p.Edits[0].Reason != right {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil {
+				t.Fatal(err)
+			}
 			e, err := u.Explain("//dep")
-			if err != nil || !slices.Equal(e.Path, []string{app.ID, right, "//dep"}) || !u.Preview().ActivePackages[mid.ID] { t.Fatal(err, e) }
+			if err != nil || !slices.Equal(e.Path, []string{app.ID, right, "//dep"}) || !u.Preview().ActivePackages[mid.ID] {
+				t.Fatal(err, e)
+			}
 		})
 	}
 }
@@ -263,13 +309,23 @@ func TestGuidanceMixedGroupKeepsExplicitSetting(t *testing.T) {
 	u := guidanceSession(t, ctx).Active()
 	u.Set("", "toolchain", old)
 	u.Set(mid.ID, "feature", false)
-	if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] { t.Fatal(p.Err) }
+	if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+		t.Fatal(p.Err)
+	}
 	r, err := u.Analyze(t.Context(), "//dep", true)
-	if err != nil || r.Status != "suggestions" || !r.Complete || r.Trials != 3 || len(r.Suggestions) != 1 || len(r.Suggestions[0].Edits) != 1 { t.Fatal(err, r) }
+	if err != nil || r.Status != "suggestions" || !r.Complete || r.Trials != 3 || len(r.Suggestions) != 1 || len(r.Suggestions[0].Edits) != 1 {
+		t.Fatal(err, r)
+	}
 	p, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
-	if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
-	if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != next || !u.Preview().ActivePackages["//dep"] { t.Fatal(err, p.Edits) }
-	if v := u.Value(config.Ref{Pkg: mid.ID, Option: "feature"}); v.Value != false || !v.Explicit { t.Fatalf("changed explicit setting: %+v", v) }
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
+	if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != next || !u.Preview().ActivePackages["//dep"] {
+		t.Fatal(err, p.Edits)
+	}
+	if v := u.Value(config.Ref{Pkg: mid.ID, Option: "feature"}); v.Value != false || !v.Explicit {
+		t.Fatalf("changed explicit setting: %+v", v)
+	}
 }
 
 func TestGuidanceVerifiedSubsetAtBudget(t *testing.T) {
@@ -286,32 +342,50 @@ func TestGuidanceVerifiedSubsetAtBudget(t *testing.T) {
 			alt.Pkg.OnConfig(defs).AddRequiresIf(api.All(api.Eq("toolchain", next), api.Enabled("extra")), mid.ID)
 			keys := []string{"a", "b", "c"}[:count]
 			var conditions []api.Condition
-			for _, key := range keys { conditions = append(conditions, api.Enabled(key)) }
+			for _, key := range keys {
+				conditions = append(conditions, api.Enabled(key))
+			}
 			mid.Pkg.OnConfig(func(c *api.ConfigContext) {
-				for _, key := range keys { c.Option(key).SetDefault(false) }
+				for _, key := range keys {
+					c.Option(key).SetDefault(false)
+				}
 			}).AddRequiresIf(api.All(conditions...), "//dep")
 			in := guidanceWorkbench(t, ctx).SessionInput()
 			preview := in.Scopes[0].Preview
 			smallerReached := false
 			in.Scopes[0].Preview = func(cfg *config.ConfigFile) (config.Preview, bool) {
 				p, ok := preview(cfg)
-				if ok && p.ActivePackages["//dep"] && cfg.Global.Options["extra"] == false { smallerReached = true }
+				if ok && p.ActivePackages["//dep"] && cfg.Global.Options["extra"] == false {
+					smallerReached = true
+				}
 				return p, ok
 			}
 			u := config.NewSession(in).Active()
 			u.Set("", "toolchain", old)
 			u.Set("", "extra", false)
-			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] { t.Fatal(p.Err) }
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+				t.Fatal(p.Err)
+			}
 			r, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || !smallerReached || r.Trials != 8 || r.Complete != (count == 2) || u.Get("", "extra") != false { t.Fatalf("verified subset=%v analysis=%+v err=%v", smallerReached, r, err) }
+			if err != nil || !smallerReached || r.Trials != 8 || r.Complete != (count == 2) || u.Get("", "extra") != false {
+				t.Fatalf("verified subset=%v analysis=%+v err=%v", smallerReached, r, err)
+			}
 			if count == 3 {
-				if len(r.Suggestions) != 0 { t.Fatalf("published a redundant or unchecked group: %+v", r) }
+				if len(r.Suggestions) != 0 {
+					t.Fatalf("published a redundant or unchecked group: %+v", r)
+				}
 				return
 			}
-			if len(r.Suggestions) != 1 || len(r.Suggestions[0].Edits) != 3 { t.Fatal(r) }
+			if len(r.Suggestions) != 1 || len(r.Suggestions[0].Edits) != 3 {
+				t.Fatal(r)
+			}
 			p, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
-			if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
-			if err := u.ApplySuggestion(p); err != nil || u.Get("", "extra") != false || !u.Preview().ActivePackages["//dep"] { t.Fatal(err, p.Edits) }
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Get("", "extra") != false || !u.Preview().ActivePackages["//dep"] {
+				t.Fatal(err, p.Edits)
+			}
 		})
 	}
 }
@@ -338,12 +412,20 @@ func TestGuidanceReplacementDepth(t *testing.T) {
 			app.Pkg.OnConfig(guidanceGlobalPlatform).AddRequiresIf(api.Eq("toolchain", old), alt.ID).AddRequiresIf(api.Eq("toolchain", next), to)
 			u := guidanceSession(t, ctx).Active()
 			u.Set("", "toolchain", old)
-			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] { t.Fatal(p.Err) }
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {
+				t.Fatal(p.Err)
+			}
 			r, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || r.Status != "suggestions" || r.Complete != (depth == 8) || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 { t.Fatal(err, r) }
+			if err != nil || r.Status != "suggestions" || r.Complete != (depth == 8) || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, r)
+			}
 			p, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
-			if err != nil || p.Check != "passed" || depth == 8 && p.Edits[0].Reason != app.ID { t.Fatal(err, p) }
-			if err := u.ApplySuggestion(p); err != nil || !u.Preview().ActivePackages["//dep"] { t.Fatal(err, p.Edits) }
+			if err != nil || p.Check != "passed" || depth == 8 && p.Edits[0].Reason != app.ID {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil || !u.Preview().ActivePackages["//dep"] {
+				t.Fatal(err, p.Edits)
+			}
 		})
 	}
 }
@@ -371,7 +453,9 @@ func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
 				via = api.All(via, api.Enabled("feature"))
 				root = api.Eq("target_os", "none")
 			}
-			if scenario == "derived-only" || scenario == "lost-edge" { root = api.Ne("target_os", "linux") }
+			if scenario == "derived-only" || scenario == "lost-edge" {
+				root = api.Ne("target_os", "linux")
+			}
 			binding := ""
 			if strings.HasPrefix(scenario, "lost-edge") {
 				binding = "//app"
@@ -387,20 +471,36 @@ func TestGuidanceLosingSourceDoesNotContributeEdits(t *testing.T) {
 			}
 			u := guidanceSession(t, ctx).Active()
 			u.Set(binding, "toolchain", old)
-			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] || p.ActivePackages["//a"] != (binding == "") { t.Fatal(p.Err) }
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] || p.ActivePackages["//a"] != (binding == "") {
+				t.Fatal(p.Err)
+			}
 			a, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || a.Status != "suggestions" { t.Fatal(err, a) }
+			if err != nil || a.Status != "suggestions" {
+				t.Fatal(err, a)
+			}
 			found := false
 			for _, p := range a.Suggestions {
-				if p.Blocked != "" { continue }
-				if len(p.Edits) != 1 || p.Edits[0].Reason != "//app" || p.Edits[0].Option == "feature" { t.Fatalf("obsolete source: %+v", p.Edits) }
-				if p.Edits[0].Option != "toolchain" { continue }
+				if p.Blocked != "" {
+					continue
+				}
+				if len(p.Edits) != 1 || p.Edits[0].Reason != "//app" || p.Edits[0].Option == "feature" {
+					t.Fatalf("obsolete source: %+v", p.Edits)
+				}
+				if p.Edits[0].Option != "toolchain" {
+					continue
+				}
 				found = true
 				checked, err := u.CheckSuggestion(t.Context(), p)
-				if err != nil || checked.Check != "passed" { t.Fatal(err, checked.Blocked) }
-				if err := u.ApplySuggestion(checked); err != nil || u.Get("", "feature") != false || u.Preview().ActivePackages["//a"] || !u.Preview().ActivePackages["//dep"] { t.Fatal(err, checked.Edits) }
+				if err != nil || checked.Check != "passed" {
+					t.Fatal(err, checked.Blocked)
+				}
+				if err := u.ApplySuggestion(checked); err != nil || u.Get("", "feature") != false || u.Preview().ActivePackages["//a"] || !u.Preview().ActivePackages["//dep"] {
+					t.Fatal(err, checked.Edits)
+				}
 			}
-			if !found { t.Fatal("missing switch-only suggestion") }
+			if !found {
+				t.Fatal("missing switch-only suggestion")
+			}
 		})
 	}
 }
@@ -413,10 +513,14 @@ func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
 			app := ctx.DepGraph.Packages["//app"]
 			app.Deps = []string{"//dep"}
 			platform := api.Ne("target_os", "linux")
-			if scenario == "avoid-override" || scenario == "local-eq" { platform = api.Eq("target_os", "none") }
+			if scenario == "avoid-override" || scenario == "local-eq" {
+				platform = api.Eq("target_os", "none")
+			}
 			gate := api.All(api.Eq("toolchain", next), api.Any(api.Eq("toolchain", old), platform))
 			want := scenario != "deactivate" && scenario != "local-inactive"
-			if !want { gate = api.Not(gate) }
+			if !want {
+				gate = api.Not(gate)
+			}
 			binding := ""
 			if strings.HasPrefix(scenario, "local-") {
 				binding = "//app"
@@ -432,13 +536,23 @@ func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
 			}).AddRequiresIf(gate, "//dep")
 			u := guidanceSession(t, ctx).Active()
 			u.Set(binding, "toolchain", old)
-			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] == want { t.Fatal(p.Err) }
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] == want {
+				t.Fatal(p.Err)
+			}
 			a, err := u.Analyze(t.Context(), "//dep", want)
-			if err != nil || a.Status != "suggestions" || !a.Complete || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != 1 { t.Fatalf("analysis: %+v %v", a, err) }
+			if err != nil || a.Status != "suggestions" || !a.Complete || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != 1 {
+				t.Fatalf("analysis: %+v %v", a, err)
+			}
 			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-			if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
-			if err := u.ApplySuggestion(p); err != nil || u.Get(binding, "toolchain") != next || u.Preview().ActivePackages["//dep"] != want { t.Fatal(err, p.Edits) }
-			if v := u.Value(config.Ref{Pkg: binding, Option: "target_os"}); v.Explicit || v.Value != "none" { t.Fatalf("platform not derived: %+v", v) }
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Get(binding, "toolchain") != next || u.Preview().ActivePackages["//dep"] != want {
+				t.Fatal(err, p.Edits)
+			}
+			if v := u.Value(config.Ref{Pkg: binding, Option: "target_os"}); v.Explicit || v.Value != "none" {
+				t.Fatalf("platform not derived: %+v", v)
+			}
 		})
 	}
 }
@@ -446,7 +560,9 @@ func TestGuidanceToolchainSwitchReplacesMatchedBranch(t *testing.T) {
 func TestGuidanceReevaluatesPlatformAfterToolchainChange(t *testing.T) {
 	old := registerTargetDefaultsToolchain(t, "zz-projection", "linux", "")
 	tc, err := toolchain.GetManager().GetToolchain(old)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	tc.Tools = toolchain.GetBuiltinHost().Tools
 	for _, scenario := range []string{"replace-default", "local-binding"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -467,7 +583,9 @@ func TestGuidanceReevaluatesPlatformAfterToolchainChange(t *testing.T) {
 				a, b := ctx.DepGraph.Packages[owner], ctx.DepGraph.Packages[source]
 				app.Deps = []string{owner, source}
 				app.Pkg.AddRequiresIf(api.Ne("toolchain", "host"), owner).AddRequires(source).OnConfigureDeps(func(c *api.DepConfigContext) {
-					if c.String("toolchain") == "host" { c.SetDefault(source, "toolchain", old) }
+					if c.String("toolchain") == "host" {
+						c.SetDefault(source, "toolchain", old)
+					}
 				})
 				a.Deps = []string{source}
 				a.Pkg.AddRequires("//b").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//b", "secret", true) })
@@ -480,14 +598,24 @@ func TestGuidanceReevaluatesPlatformAfterToolchainChange(t *testing.T) {
 			}
 			u := guidanceSession(t, ctx).Active()
 			u.Set("", "toolchain", old)
-			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages[target] { t.Fatal(p.Err) }
+			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages[target] {
+				t.Fatal(p.Err)
+			}
 			a, err := u.Analyze(t.Context(), target, true)
 			trials := 1
-			if scenario == "replace-default" { trials = 3 }
-			if err != nil || a.Status != "suggestions" || a.Trials != trials || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != want { t.Fatalf("analysis: %+v %v", a, err) }
+			if scenario == "replace-default" {
+				trials = 3
+			}
+			if err != nil || a.Status != "suggestions" || a.Trials != trials || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != want {
+				t.Fatalf("analysis: %+v %v", a, err)
+			}
 			p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-			if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
-			if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != "host" || !u.Preview().ActivePackages[target] { t.Fatal(err, p.Edits) }
+			if err != nil || p.Check != "passed" {
+				t.Fatal(err, p.Blocked)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Get("", "toolchain") != "host" || !u.Preview().ActivePackages[target] {
+				t.Fatal(err, p.Edits)
+			}
 		})
 	}
 }
@@ -502,10 +630,16 @@ func TestGuidanceToolchainProvenance(t *testing.T) {
 		}).AddRequiresIf(api.Eq("target_os", "none"), "//dep")
 	}).Active()
 	u.Set("", "toolchain", project)
-	if p, ok := u.RefreshPreview(); !ok { t.Fatal(p.Err) }
+	if p, ok := u.RefreshPreview(); !ok {
+		t.Fatal(p.Err)
+	}
 	e, err := u.Explain("//dep")
-	if err != nil || !e.Active { t.Fatal(e, err) }
-	if v := e.Incoming[0].Conditions[0].Current; v.Value != "none" || v.Provenance != config.ProvenanceToolchain { t.Fatal(v) }
+	if err != nil || !e.Active {
+		t.Fatal(e, err)
+	}
+	if v := e.Incoming[0].Conditions[0].Current; v.Value != "none" || v.Provenance != config.ProvenanceToolchain {
+		t.Fatal(v)
+	}
 }
 
 func TestGuidanceConsumerDiscoveryUsesDefinitions(t *testing.T) {
@@ -516,5 +650,7 @@ func TestGuidanceConsumerDiscoveryUsesDefinitions(t *testing.T) {
 	ctx.DepGraph.Packages["//dep"].Pkg.OnConfig(func(c *api.ConfigContext) { c.ToolchainOption().SetDefault(bad) }).OnBuild(func(c *api.BuildContext) { c.Target("lib").SetKind(api.TargetStatic) })
 	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"up": {Root: "//dep", Global: &config.GlobalConfig{Toolchain: "host"}}, "down": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}}
 	s := guidanceSession(t, ctx)
-	if got := s.Scope("up").Consumers(); !slices.Equal(got, []string{"down"}) { t.Fatalf("consumers=%v", got) }
+	if got := s.Scope("up").Consumers(); !slices.Equal(got, []string{"down"}) {
+		t.Fatalf("consumers=%v", got)
+	}
 }

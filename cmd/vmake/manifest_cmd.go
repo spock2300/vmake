@@ -47,9 +47,15 @@ func (app *cliApp) newManifestShowCmd() *cobra.Command {
 			for _, p := range mf.Packages {
 				ref := p.Ref
 				urlOrPath := p.Path
-				if p.LinkPath != "" { urlOrPath = p.LinkPath }
-				if urlOrPath == "" { urlOrPath = p.URL }
-				if ref != "" && len(ref) > 12 { ref = ref[:12] + "..." }
+				if p.LinkPath != "" {
+					urlOrPath = p.LinkPath
+				}
+				if urlOrPath == "" {
+					urlOrPath = p.URL
+				}
+				if ref != "" && len(ref) > 12 {
+					ref = ref[:12] + "..."
+				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Version, p.Source, ref, urlOrPath)
 			}
 			w.Flush()
@@ -66,7 +72,9 @@ func (app *cliApp) newManifestCheckoutCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			manifestPath := args[0]
 			filterName := ""
-			if len(args) > 1 { filterName = args[1] }
+			if len(args) > 1 {
+				filterName = args[1]
+			}
 
 			mf, err := pipeline.LoadInstallManifest(manifestPath)
 			fatalErr(err)

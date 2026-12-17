@@ -12,9 +12,13 @@ import (
 func chipSaveProject(t *testing.T, base *config.ConfigFile) *RuntimeContext {
 	t.Helper()
 	root := t.TempDir()
-	if err := config.Save(filepath.Join(root, "configs", "default.json"), base); err != nil { t.Fatal(err) }
+	if err := config.Save(filepath.Join(root, "configs", "default.json"), base); err != nil {
+		t.Fatal(err)
+	}
 	r, path, err := config.LoadResolvedProjectWithOverride(root, "")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &RuntimeContext{WorkDir: root, Config: r.Units[0].Config, ConfigPath: path, ResolvedConfig: r}
 }
 
@@ -46,13 +50,25 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 	u.Revert("", api.TargetTripleOptionName)
 
 	result := &tui.ConfigResult{Saved: true, Session: sess}
-	if err := saveConfigResult(ctx, result); err != nil { t.Fatal(err) }
+	if err := saveConfigResult(ctx, result); err != nil {
+		t.Fatal(err)
+	}
 	saved, err := config.Load(path)
-	if err != nil { t.Fatal(err) }
-	if saved.Global.Toolchain != "" { t.Errorf("derived toolchain was pinned: %q", saved.Global.Toolchain) }
-	if _, ok := saved.Global.Options[api.TargetOSOptionName]; ok { t.Error("derived target_os was pinned") }
-	if _, ok := saved.Global.Options[api.TargetTripleOptionName]; ok { t.Error("derived target_triple was pinned") }
-	if got := saved.Global.Options[api.ChipOptionName]; got != "chip-b" { t.Errorf("chip = %v, want chip-b", got) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Global.Toolchain != "" {
+		t.Errorf("derived toolchain was pinned: %q", saved.Global.Toolchain)
+	}
+	if _, ok := saved.Global.Options[api.TargetOSOptionName]; ok {
+		t.Error("derived target_os was pinned")
+	}
+	if _, ok := saved.Global.Options[api.TargetTripleOptionName]; ok {
+		t.Error("derived target_triple was pinned")
+	}
+	if got := saved.Global.Options[api.ChipOptionName]; got != "chip-b" {
+		t.Errorf("chip = %v, want chip-b", got)
+	}
 }
 
 func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
@@ -65,11 +81,19 @@ func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 	u.Set("", api.TargetTripleOptionName, "riscv32-unknown-elf")
 
 	result := &tui.ConfigResult{Saved: true, Session: sess}
-	if err := saveConfigResult(ctx, result); err != nil { t.Fatal(err) }
+	if err := saveConfigResult(ctx, result); err != nil {
+		t.Fatal(err)
+	}
 	saved, err := config.Load(path)
-	if err != nil { t.Fatal(err) }
-	if got := saved.Global.Options[api.TargetOSOptionName]; got != "none" { t.Errorf("explicit target_os = %v", got) }
-	if got := saved.Global.Options[api.TargetTripleOptionName]; got != "riscv32-unknown-elf" { t.Errorf("explicit target_triple = %v", got) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved.Global.Options[api.TargetOSOptionName]; got != "none" {
+		t.Errorf("explicit target_os = %v", got)
+	}
+	if got := saved.Global.Options[api.TargetTripleOptionName]; got != "riscv32-unknown-elf" {
+		t.Errorf("explicit target_triple = %v", got)
+	}
 }
 
 func TestSaveConfigResultWritesExplicitToolchain(t *testing.T) {
@@ -81,8 +105,14 @@ func TestSaveConfigResultWritesExplicitToolchain(t *testing.T) {
 	u.Set("", api.ChipOptionName, "chip-a")
 
 	result := &tui.ConfigResult{Saved: true, Session: sess}
-	if err := saveConfigResult(ctx, result); err != nil { t.Fatal(err) }
+	if err := saveConfigResult(ctx, result); err != nil {
+		t.Fatal(err)
+	}
 	saved, err := config.Load(path)
-	if err != nil { t.Fatal(err) }
-	if saved.Global.Toolchain != "explicit-toolchain" { t.Errorf("explicit toolchain = %q", saved.Global.Toolchain) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Global.Toolchain != "explicit-toolchain" {
+		t.Errorf("explicit toolchain = %q", saved.Global.Toolchain)
+	}
 }

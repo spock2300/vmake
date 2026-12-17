@@ -36,11 +36,15 @@ func SnapshotTarget(target *Target) *Target {
 	copy.genRules = slices.Clone(target.genRules)
 	copy.externalActions = cloneExternalActions(target.externalActions)
 	copy.postLinks = slices.Clone(target.postLinks)
-	for i := range copy.postLinks { copy.postLinks[i].Args = slices.Clone(copy.postLinks[i].Args) }
+	for i := range copy.postLinks {
+		copy.postLinks[i].Args = slices.Clone(copy.postLinks[i].Args)
+	}
 	copy.namedOutputs = maps.Clone(target.namedOutputs)
 	if target.meta != nil {
 		copy.meta = make(map[string]any, len(target.meta))
-		for key, val := range target.meta { copy.meta[key] = val }
+		for key, val := range target.meta {
+			copy.meta[key] = val
+		}
 	}
 	if target.actionInputs != nil {
 		copy.actionInputs = make(map[string]any, len(target.actionInputs))
@@ -51,13 +55,17 @@ func SnapshotTarget(target *Target) *Target {
 	}
 	if target.includeRules != nil {
 		copy.includeRules = make(map[string][]string, len(target.includeRules))
-		for name, rules := range target.includeRules { copy.includeRules[name] = slices.Clone(rules) }
+		for name, rules := range target.includeRules {
+			copy.includeRules[name] = slices.Clone(rules)
+		}
 	}
 	return &copy
 }
 
 func cloneExternalActions(actions []externalplan.Action) []externalplan.Action {
-	if len(actions) == 0 { return nil }
+	if len(actions) == 0 {
+		return nil
+	}
 	out := make([]externalplan.Action, len(actions))
 	for i, action := range actions {
 		out[i] = action

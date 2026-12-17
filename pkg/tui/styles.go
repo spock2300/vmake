@@ -181,7 +181,9 @@ var (
 
 func treePanelStyle(focused bool, width int) lipgloss.Style {
 	borderColor := colorDimBorder
-	if focused { borderColor = colorAccent }
+	if focused {
+		borderColor = colorAccent
+	}
 	return lipgloss.NewStyle().
 		Width(width).
 		Padding(0, 1).
@@ -190,7 +192,9 @@ func treePanelStyle(focused bool, width int) lipgloss.Style {
 
 func egoGraphPanelStyle(focused bool, width int) lipgloss.Style {
 	borderColor := colorDimBorder
-	if focused { borderColor = colorAccent }
+	if focused {
+		borderColor = colorAccent
+	}
 	return lipgloss.NewStyle().
 		Width(width).
 		Padding(0, 1).
@@ -200,7 +204,9 @@ func egoGraphPanelStyle(focused bool, width int) lipgloss.Style {
 
 func optionsPanelStyle(focused bool, width int) lipgloss.Style {
 	borderColor := colorDimBorder
-	if focused { borderColor = colorAccent }
+	if focused {
+		borderColor = colorAccent
+	}
 	return lipgloss.NewStyle().
 		Width(width).
 		Padding(0, 1).
@@ -210,7 +216,9 @@ func optionsPanelStyle(focused bool, width int) lipgloss.Style {
 
 func headerBorderStyle(focused bool) lipgloss.Style {
 	borderColor := colorDimBorder
-	if focused { borderColor = colorAccent }
+	if focused {
+		borderColor = colorAccent
+	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder(), false, false, true, false).
 		BorderForeground(borderColor).
@@ -225,13 +233,19 @@ func footerBorderStyle() lipgloss.Style {
 }
 
 func min(a, b int) int {
-	if a < b { return a }
+	if a < b {
+		return a
+	}
 	return b
 }
 
 func max(a, b int) int {
-	if a > b { return a }
+	if a > b {
+		return a
+	}
 	return b
 }
 
-func clamp(v, lo, hi int) int { return max(lo, min(v, hi)) }
+func clamp(v, lo, hi int) int {
+	return max(lo, min(v, hi))
+}

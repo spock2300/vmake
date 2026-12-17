@@ -29,7 +29,9 @@ func (r *TargetRegistry) SetDefaultFlags(cflags, cxxflags, ldflags []string) {
 }
 
 func (r *TargetRegistry) Target(name string) *Target {
-	if t, ok := r.targets[name]; ok { return t }
+	if t, ok := r.targets[name]; ok {
+		return t
+	}
 	t := &Target{
 		name:      name,
 		pkgName:   r.ownerPkg,
@@ -44,4 +46,6 @@ func (r *TargetRegistry) Target(name string) *Target {
 	return t
 }
 
-func (r *TargetRegistry) GetTargets() map[string]*Target { return r.targets }
+func (r *TargetRegistry) GetTargets() map[string]*Target {
+	return r.targets
+}

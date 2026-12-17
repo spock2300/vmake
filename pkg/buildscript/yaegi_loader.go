@@ -44,7 +44,9 @@ type ScriptTrustChecker func(src Source) error
 // LoadBuildScript loads a buildscript without a trust checker. Remote sources
 // are rejected by LoadBuildScriptWithTrust; use that entry point for remote
 // packages.
-func LoadBuildScript(src Source) (*api.Package, error) { return LoadBuildScriptWithTrust(src, nil) }
+func LoadBuildScript(src Source) (*api.Package, error) {
+	return LoadBuildScriptWithTrust(src, nil)
+}
 
 // LoadBuildScriptWithTrust gates remote scripts on a trust decision before
 // interpretation. Remote scripts without a repository identity or a trust
@@ -64,11 +66,19 @@ func InspectBuildScript(src *Source, trustChecker ScriptTrustChecker) (*api.Pack
 }
 
 func loadWithTrust(src *Source, trustChecker ScriptTrustChecker, readOnly bool) (*api.Package, error) {
-	if src == nil { return nil, fmt.Errorf("buildscript source is nil") }
+	if src == nil {
+		return nil, fmt.Errorf("buildscript source is nil")
+	}
 	if src.IsRemote() && !(src.Link != nil && src.Link.Native) {
-		if src.Repo == "" { return nil, fmt.Errorf("remote buildscript %q has no repository identity", src.Name) }
-		if trustChecker == nil { return nil, fmt.Errorf("remote buildscript %q has no trust checker", src.Name) }
-		if err := trustChecker(*src); err != nil { return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err) }
+		if src.Repo == "" {
+			return nil, fmt.Errorf("remote buildscript %q has no repository identity", src.Name)
+		}
+		if trustChecker == nil {
+			return nil, fmt.Errorf("remote buildscript %q has no trust checker", src.Name)
+		}
+		if err := trustChecker(*src); err != nil {
+			return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err)
+		}
 	}
 	return loadBuildScript(src, trustChecker, readOnly)
 }
@@ -78,15 +88,23 @@ var removedRequireSymbol = regexp.MustCompile(`undefined selector:? (?:OnRequire
 func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
 	allowedPkgs, importedContainers, boundModules, err := checkScriptImports(*src, trustChecker)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	src.Script.ImportedScriptContainers = importedContainers
 	scriptDigest, err := computeScriptDigest(*src, allowedPkgs)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	interpOpts := interp.Options{Stderr: io.Discard}
 	if len(allowedPkgs) > 0 {
 		projectDir := src.Script.ProjectDir
-		if projectDir == "" { projectDir = src.Script.ModuleRoot }
-		if projectDir == "" { projectDir = src.Dir }
+		if projectDir == "" {
+			projectDir = src.Script.ModuleRoot
+		}
+		if projectDir == "" {
+			projectDir = src.Dir
+		}
 		goPath := filepath.Join(projectDir, ".vmake", "script-gopath")
 		interpOpts.GoPath = goPath
 		interpOpts.SourcecodeFilesystem = newWhitelistModuleFS(goPath, allowedPkgs)
@@ -99,12 +117,20 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 	} else {
 		i, err = yaegibase.NewWithOptions(interpOpts, yaegiExports(checkToolAccess))
 	}
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
-	if !readOnly && src.Dir != "" { if err := i.Use(scriptFS.Exports()); err != nil { return nil, fmt.Errorf("use script fs %s: %w", src.Dir, err) } }
+	if !readOnly && src.Dir != "" {
+		if err := i.Use(scriptFS.Exports()); err != nil {
+			return nil, fmt.Errorf("use script fs %s: %w", src.Dir, err)
+		}
+	}
 
 	merged, err := gosrc.MergeGoSources(src.Dir)
-	if err != nil { return nil, fmt.Errorf("merge go files in %s: %w", src.Dir, err) }
+	if err != nil {
+		return nil, fmt.Errorf("merge go files in %s: %w", src.Dir, err)
+	}
 
 	if _, err := i.Eval(merged); err != nil {
 		if removedRequireSymbol.MatchString(err.Error()) {
@@ -114,16 +140,24 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 	}
 
 	v, err := i.Eval("Main")
-	if err != nil { return nil, fmt.Errorf("%w: yaegi lookup Main in %s: %w", ErrNoEntryPoint, src.Name, err) }
+	if err != nil {
+		return nil, fmt.Errorf("%w: yaegi lookup Main in %s: %w", ErrNoEntryPoint, src.Name, err)
+	}
 	mainFunc, ok := v.Interface().(func(*api.Package))
-	if !ok { return nil, fmt.Errorf("yaegi: Main in %s has wrong signature: %T", src.Name, v.Interface()) }
+	if !ok {
+		return nil, fmt.Errorf("yaegi: Main in %s has wrong signature: %T", src.Name, v.Interface())
+	}
 
 	pkg := api.NewPackage()
 	scriptFS.SetBaseFunc(func() string {
-		if dir, err := os.Getwd(); err == nil { return dir }
+		if dir, err := os.Getwd(); err == nil {
+			return dir
+		}
 		return src.Dir
 	})
-	if err := api.BindInitScriptPackage(pkg, src.Name, src.Dir, scriptDigest, boundModules, mainFunc); err != nil { return nil, err }
+	if err := api.BindInitScriptPackage(pkg, src.Name, src.Dir, scriptDigest, boundModules, mainFunc); err != nil {
+		return nil, err
+	}
 
 	pkg.OnConfig(bindToolAccess)
 	return pkg, nil

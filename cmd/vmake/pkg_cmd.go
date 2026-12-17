@@ -69,12 +69,18 @@ third-party sources stay on disk.`,
 }
 
 func printSourceLinks(w io.Writer, links map[string]string) {
-	if len(links) == 0 { return }
+	if len(links) == 0 {
+		return
+	}
 	names := make([]string, 0, len(links))
-	for name := range links { names = append(names, name) }
+	for name := range links {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 	fmt.Fprintln(w, "Source links:")
-	for _, name := range names { fmt.Fprintf(w, "  %s -> %s\n", name, links[name]) }
+	for _, name := range names {
+		fmt.Fprintf(w, "  %s -> %s\n", name, links[name])
+	}
 }
 
 var (
@@ -138,12 +144,16 @@ through their parent package; pass the parent package name.`,
 func listPackageSources(w io.Writer, depsDir string, links map[string]string) {
 	store := repo.NewSourceStore(depsDir, "")
 	keys, err := store.ListMaterialized()
-	if err != nil { fatalErr(err) }
+	if err != nil {
+		fatalErr(err)
+	}
 
 	lines := make([]string, 0, len(keys))
 	for _, key := range keys {
 		line := "  " + key
-		if _, linked := links[key]; linked { line += " (linked; stale materialized source)" }
+		if _, linked := links[key]; linked {
+			line += " (linked; stale materialized source)"
+		}
 		lines = append(lines, line)
 	}
 
@@ -152,7 +162,9 @@ func listPackageSources(w io.Writer, depsDir string, links map[string]string) {
 		return
 	}
 	fmt.Fprintln(w, "Package sources:")
-	for _, line := range lines { fmt.Fprintln(w, line) }
+	for _, line := range lines {
+		fmt.Fprintln(w, line)
+	}
 }
 
 func (app *cliApp) newPkgCleanCmd() *cobra.Command {
@@ -164,14 +176,18 @@ func (app *cliApp) newPkgCleanCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			pkgRef := args[0]
 			_, pkgName := mustSplitPkgRef(pkgRef)
-			if strings.Contains(pkgName, "/") { fatalMsg("Error: sub-packages are cleaned through their parent package: %s", pkgRef) }
+			if strings.Contains(pkgName, "/") {
+				fatalMsg("Error: sub-packages are cleaned through their parent package: %s", pkgRef)
+			}
 			app.commandStorageLocks()
 			fatalErr(kconfig.CheckRecovery(findProjectDir()))
 			fatalErr(buildreport.InvalidateReports(findProjectDir()))
 
 			fatalErr(pipeline.CleanPackage(findProjectDir(), getDepsDir(), pkgRef, pkgCleanAll))
 			app.printf("Cleaned outputs for '%s'\n", pkgRef)
-			if pkgCleanAll { app.printf("Cleaned source for '%s'\n", pkgRef) }
+			if pkgCleanAll {
+				app.printf("Cleaned source for '%s'\n", pkgRef)
+			}
 		},
 	}
 }
@@ -205,14 +221,18 @@ After unlink, the next build uses the existing lock entry when present.`,
 			name, path := args[0], args[1]
 			abs, err := pipeline.ValidateSourceLink(commandContext(), projectDir, getDepsDir(), getReposDir(), name, path)
 			fatalErr(err)
-			if err := ensureLocalLinkIgnored(projectDir); err != nil { fatalErr(err) }
+			if err := ensureLocalLinkIgnored(projectDir); err != nil {
+				fatalErr(err)
+			}
 			local, err := config.LoadLocal(projectDir)
 			fatalErr(err)
 			local.Links[name] = abs
 			fatalErr(config.SaveLocal(projectDir, local))
 
 			sourceStore := repo.NewSourceStoreFromManager(repo.NewSourceManager(getDepsDir(), getCacheDir()).WithSession(app.commandStorageLocks()))
-			if err := pipeline.ReleasePackageSource(projectDir, sourceStore, name); err != nil { fatalErr(fmt.Errorf("link saved for %s, but removing materialized source failed: %w", name, err)) }
+			if err := pipeline.ReleasePackageSource(projectDir, sourceStore, name); err != nil {
+				fatalErr(fmt.Errorf("link saved for %s, but removing materialized source failed: %w", name, err))
+			}
 			app.printf("Linked %s -> %s\n", name, abs)
 			app.println("Removed the materialized src/state for this target; build outputs and third-party sources are kept.")
 			app.println("The linked tree supplies the source while linked; its vmake.lock entry is ignored until 'vmake pkg unlink'.")
@@ -235,7 +255,9 @@ to re-resolve newer versions; project pins and version constraints still apply.`
 			name := args[0]
 			local, err := config.LoadLocal(projectDir)
 			fatalErr(err)
-			if _, ok := local.Links[name]; !ok { fatalMsg("package %s is not linked", name) }
+			if _, ok := local.Links[name]; !ok {
+				fatalMsg("package %s is not linked", name)
+			}
 			delete(local.Links, name)
 			fatalErr(config.SaveLocal(projectDir, local))
 			app.printf("Unlinked %s; the next build uses the existing vmake.lock entry when present.\n", name)
@@ -244,26 +266,40 @@ to re-resolve newer versions; project pins and version constraints still apply.`
 	}
 }
 
-func commandContext() context.Context { return context.Background() }
+func commandContext() context.Context {
+	return context.Background()
+}
 
 func ensureLocalLinkIgnored(projectDir string) error {
 	rel := filepath.ToSlash(filepath.Join(".vmake", config.LocalFileName))
 	opts := iexec.RunOptions{Dir: projectDir, Quiet: true, CaptureStderr: true}
 	if out, err := iexec.RunWithOptions("git", gitcmd.Args("rev-parse", "--is-inside-work-tree"), opts); err == nil &&
 		strings.TrimSpace(string(out)) == "true" {
-		if _, err := iexec.RunWithOptions("git", gitcmd.Args("ls-files", "--error-unmatch", rel), opts); err == nil { return fmt.Errorf("%s is tracked by git; add it to .gitignore before linking", rel) }
+		if _, err := iexec.RunWithOptions("git", gitcmd.Args("ls-files", "--error-unmatch", rel), opts); err == nil {
+			return fmt.Errorf("%s is tracked by git; add it to .gitignore before linking", rel)
+		}
 	}
 	gitignore := filepath.Join(projectDir, ".gitignore")
 	content, _ := os.ReadFile(gitignore)
 	for _, line := range strings.Split(string(content), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "!") { continue }
-		if line == rel || line == ".vmake/" || line == ".vmake" || line == ".vmake/*" { return nil }
+		if strings.HasPrefix(line, "!") {
+			continue
+		}
+		if line == rel || line == ".vmake/" || line == ".vmake" || line == ".vmake/*" {
+			return nil
+		}
 	}
 	f, err := os.OpenFile(gitignore, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer f.Close()
-	if len(content) > 0 && !strings.HasSuffix(string(content), "\n") { if _, err := f.WriteString("\n"); err != nil { return err } }
+	if len(content) > 0 && !strings.HasSuffix(string(content), "\n") {
+		if _, err := f.WriteString("\n"); err != nil {
+			return err
+		}
+	}
 	_, err = f.WriteString(rel + "\n")
 	return err
 }

@@ -37,10 +37,16 @@ func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
 	return app.withReport(buildreport.CommandTest, func(report *buildreport.Report) error {
 		execution := &RuntimeContext{}
 		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			if err := report.Bind(reportFacts(ctx, nil)); err != nil { return err }
-			if err := pipeline.ValidateTestProject(ctx); err != nil { return err }
+			if err := report.Bind(reportFacts(ctx, nil)); err != nil {
+				return err
+			}
+			if err := pipeline.ValidateTestProject(ctx); err != nil {
+				return err
+			}
 			overrides, err := app.currentBuildOverrides()
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			result, err := pipeline.RunBuild(ctx, BuildOptions{
 				IncludeTests: true,
 				Jobs:         jobsFlag,
@@ -50,13 +56,19 @@ func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
 				Overrides:    overrides,
 			})
 			if err != nil {
-				if result != nil { report.Partial(reportFacts(ctx, result), err) }
+				if result != nil {
+					report.Partial(reportFacts(ctx, result), err)
+				}
 				return err
 			}
-			if err := report.Complete(reportFacts(ctx, result)); err != nil { return err }
+			if err := report.Complete(reportFacts(ctx, result)); err != nil {
+				return err
+			}
 			tests, err := pipeline.RunAllTests(ctx.Context, result)
 			report.SetTestResults(reportTestFacts(tests))
-			if errors.Is(err, pipeline.ErrNoTestTargets) { return nil }
+			if errors.Is(err, pipeline.ErrNoTestTargets) {
+				return nil
+			}
 			return err
 		})
 	})

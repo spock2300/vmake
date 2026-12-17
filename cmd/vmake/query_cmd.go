@@ -85,21 +85,31 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 		includeAll:     true,
 		includeTargets: true,
 	})
-	if failure != nil { return failure }
+	if failure != nil {
+		return failure
+	}
 	defer session.Close()
 
 	for _, u := range session.project.Units {
 		app.printInspectionDiagnostics(u.Inspection)
 		for _, name := range u.Inspection.Order() {
 			view, ok := u.Inspection.Package(name)
-			if !ok || !view.Needed { continue }
-			if session.project.MultiUnit {
-				facts, _ := u.Inspection.Facts(name)
-				if !facts.SourcePresent { continue }
-				for _, target := range u.Inspection.Targets(name) { fmt.Fprintf(app.stdout, "@%s:%s:%s (%s)\n", u.Name, name, target.Target.Name(), target.Target.Kind()) }
+			if !ok || !view.Needed {
 				continue
 			}
-			for _, k := range targetKindsOf(u.Inspection.Targets(name), name) { app.printf("%s:%s (%s)\n", name, k.name, k.kind) }
+			if session.project.MultiUnit {
+				facts, _ := u.Inspection.Facts(name)
+				if !facts.SourcePresent {
+					continue
+				}
+				for _, target := range u.Inspection.Targets(name) {
+					fmt.Fprintf(app.stdout, "@%s:%s:%s (%s)\n", u.Name, name, target.Target.Name(), target.Target.Kind())
+				}
+				continue
+			}
+			for _, k := range targetKindsOf(u.Inspection.Targets(name), name) {
+				app.printf("%s:%s (%s)\n", name, k.name, k.kind)
+			}
 		}
 	}
 	return nil
@@ -107,10 +117,14 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 
 func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
 	name, unitQuery, queryErr := splitUnitQuery(args[0])
-	if queryErr != nil { fatalUsage("%v", queryErr) }
+	if queryErr != nil {
+		fatalUsage("%v", queryErr)
+	}
 	units := append([]string(nil), app.currentCommandSession().units...)
 	if unitQuery != "" {
-		if len(units) > 0 && !slices.Contains(units, unitQuery) { fatalUsage("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ",")) }
+		if len(units) > 0 && !slices.Contains(units, unitQuery) {
+			fatalUsage("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))
+		}
 		units = []string{unitQuery}
 	}
 
@@ -126,42 +140,72 @@ func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
 		configOnly: true,
 	})
 	if failure != nil {
-		if failure.Kind == pipeline.FailureUsage { fatalUsage("%v", failure) }
+		if failure.Kind == pipeline.FailureUsage {
+			fatalUsage("%v", failure)
+		}
 		fatalErr(failure)
 	}
 	defer session.Close()
 
 	printed := 0
 	for _, u := range session.project.Units {
-		if unitQuery != "" && u.Name != unitQuery { continue }
-		if u.Inspection == nil { continue }
+		if unitQuery != "" && u.Name != unitQuery {
+			continue
+		}
+		if u.Inspection == nil {
+			continue
+		}
 		view, ok := u.Inspection.Package(name)
-		if !ok || (session.project.MultiUnit && !view.Needed) { continue }
-		if printed > 0 { fmt.Fprintln(app.stdout) }
-		if session.project.MultiUnit { fmt.Fprintf(app.stdout, "@%s:\n", u.Name) }
-		if err := app.printPackageConfig(u.Ctx, name); err != nil { fatalErr(err) }
+		if !ok || (session.project.MultiUnit && !view.Needed) {
+			continue
+		}
+		if printed > 0 {
+			fmt.Fprintln(app.stdout)
+		}
+		if session.project.MultiUnit {
+			fmt.Fprintf(app.stdout, "@%s:\n", u.Name)
+		}
+		if err := app.printPackageConfig(u.Ctx, name); err != nil {
+			fatalErr(err)
+		}
 		printed++
 	}
-	if printed == 0 { fatalMsg("package %q not found", name) }
+	if printed == 0 {
+		fatalMsg("package %q not found", name)
+	}
 }
 
 func (app *cliApp) printPackageConfig(ctx *RuntimeContext, name string) error {
 	node := ctx.DepGraph.Packages[name]
-	if node == nil { return fmt.Errorf("package %q not found", name) }
+	if node == nil {
+		return fmt.Errorf("package %q not found", name)
+	}
 	if node.Source != nil && node.Source.Link != nil {
 		app.printf("%s@%s (linked %s)\n", name, resolver.LocalLinkVersion, node.Source.Link.Path)
-	} else if node.IsNative() { if c := ctx.DepGraph.Containers[node.Container]; c != nil && c.Version != "" { app.printf("%s@%s\n", name, c.Version) } }
+	} else if node.IsNative() {
+		if c := ctx.DepGraph.Containers[node.Container]; c != nil && c.Version != "" {
+			app.printf("%s@%s\n", name, c.Version)
+		}
+	}
 
 	opts := maps.Clone(ctx.GlobalOptions())
-	if opts == nil { opts = make(map[string]*api.Option) }
+	if opts == nil {
+		opts = make(map[string]*api.Option)
+	}
 	maps.Copy(opts, ctx.PackageOptions(name))
 
 	globalValues := pipeline.ProjectGlobalValues(ctx)
 	vals := ctx.Values().Export(name, globalValues)
 
-	if s := formatOptions(ctx, name, globalValues); s != "" { app.println(s) }
-	for _, d := range ctx.GlobalDefines() { app.printf("-D%s\n", d) }
-	for _, d := range api.ConfigToDefines(opts, vals) { app.printf("-D%s\n", d) }
+	if s := formatOptions(ctx, name, globalValues); s != "" {
+		app.println(s)
+	}
+	for _, d := range ctx.GlobalDefines() {
+		app.printf("-D%s\n", d)
+	}
+	for _, d := range api.ConfigToDefines(opts, vals) {
+		app.printf("-D%s\n", d)
+	}
 	return nil
 }
 
@@ -180,14 +224,20 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 		includeAll:     true,
 		includeTargets: true,
 	})
-	if failure != nil { return failure }
+	if failure != nil {
+		return failure
+	}
 	defer session.Close()
 
 	for i, u := range session.project.Units {
 		if session.project.MultiUnit {
-			if i > 0 { fmt.Fprintln(app.stdout) }
+			if i > 0 {
+				fmt.Fprintln(app.stdout)
+			}
 			header := fmt.Sprintf("[@%s]", u.Name)
-			if len(u.DependsOn) > 0 { header += " <- " + strings.Join(u.DependsOn, ", ") }
+			if len(u.DependsOn) > 0 {
+				header += " <- " + strings.Join(u.DependsOn, ", ")
+			}
 			fmt.Fprintln(app.stdout, header)
 		}
 		app.printInspectionDiagnostics(u.Inspection)
@@ -199,8 +249,12 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 		}
 		printed := 0
 		for _, rootPkg := range u.Inspection.GraphRoots() {
-			if len(printer.targetKinds(rootPkg)) == 0 && len(printer.packageDeps(rootPkg)) == 0 { continue }
-			if !session.project.MultiUnit && printed > 0 { fmt.Fprintln(app.stdout) }
+			if len(printer.targetKinds(rootPkg)) == 0 && len(printer.packageDeps(rootPkg)) == 0 {
+				continue
+			}
+			if !session.project.MultiUnit && printed > 0 {
+				fmt.Fprintln(app.stdout)
+			}
 			printer.print(rootPkg, "", true, true)
 			printed++
 		}
@@ -209,9 +263,13 @@ func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
 }
 
 func formatPkgDir(pkgDir, workDir string) string {
-	if pkgDir == "" { return "" }
+	if pkgDir == "" {
+		return ""
+	}
 	rel, err := filepath.Rel(workDir, pkgDir)
-	if err != nil { rel = pkgDir }
+	if err != nil {
+		rel = pkgDir
+	}
 	return fmt.Sprintf("[%s]", rel)
 }
 
@@ -248,7 +306,9 @@ func (p *treePrinter) packageDeps(name string) []string {
 }
 
 func (p *treePrinter) print(name, prefix string, isRoot, isLast bool) {
-	if _, ok := p.inspection.Package(name); !ok { return }
+	if _, ok := p.inspection.Package(name); !ok {
+		return
+	}
 
 	connector := ""
 	if !isRoot {
@@ -284,31 +344,55 @@ func (p *treePrinter) print(name, prefix string, isRoot, isLast bool) {
 }
 
 func (p *treePrinter) label(name string, kinds []targetKindInfo) string {
-	if len(kinds) == 0 { return name }
+	if len(kinds) == 0 {
+		return name
+	}
 	primary := name
-	if kinds[0].name != name { primary = name + ":" + kinds[0].name }
+	if kinds[0].name != name {
+		primary = name + ":" + kinds[0].name
+	}
 	return fmt.Sprintf("%s (%s)", primary, kinds[0].kind)
 }
 
 func (p *treePrinter) parts(name string, kinds []targetKindInfo) []string {
 	var parts []string
 	parts = append(parts, p.label(name, kinds))
-	if len(kinds) > 1 { parts = append(parts, formatExtraTargets(kinds[1:])) }
+	if len(kinds) > 1 {
+		parts = append(parts, formatExtraTargets(kinds[1:]))
+	}
 	facts, ok := p.inspection.Facts(name)
-	if !ok { return parts }
-	if facts.NativeVersion != "" { parts = append(parts, fmt.Sprintf("@%s", facts.NativeVersion)) }
-	if facts.Description != "" { parts = append(parts, fmt.Sprintf("- %q", facts.Description)) }
+	if !ok {
+		return parts
+	}
+	if facts.NativeVersion != "" {
+		parts = append(parts, fmt.Sprintf("@%s", facts.NativeVersion))
+	}
+	if facts.Description != "" {
+		parts = append(parts, fmt.Sprintf("- %q", facts.Description))
+	}
 	var pkgDir string
-	if view, ok := p.inspection.Package(name); ok && !view.Skipped && facts.Kind == "local" && view.Dirs != nil { pkgDir = view.Dirs.SourceDir }
-	if dir := formatPkgDir(pkgDir, p.workDir); dir != "" { parts = append(parts, dir) }
-	if view, ok := p.inspection.Package(name); ok { if opts := formatOptionValues(view.OptionValues(pipeline.OptionProfileQuery)); opts != "" { parts = append(parts, opts) } }
+	if view, ok := p.inspection.Package(name); ok && !view.Skipped && facts.Kind == "local" && view.Dirs != nil {
+		pkgDir = view.Dirs.SourceDir
+	}
+	if dir := formatPkgDir(pkgDir, p.workDir); dir != "" {
+		parts = append(parts, dir)
+	}
+	if view, ok := p.inspection.Package(name); ok {
+		if opts := formatOptionValues(view.OptionValues(pipeline.OptionProfileQuery)); opts != "" {
+			parts = append(parts, opts)
+		}
+	}
 	return parts
 }
 
 func formatExtraTargets(kinds []targetKindInfo) string {
-	if len(kinds) == 0 { return "" }
+	if len(kinds) == 0 {
+		return ""
+	}
 	items := make([]string, 0, len(kinds))
-	for _, k := range kinds { items = append(items, fmt.Sprintf("%s (%s)", k.name, k.kind)) }
+	for _, k := range kinds {
+		items = append(items, fmt.Sprintf("%s (%s)", k.name, k.kind))
+	}
 	return "+" + strings.Join(items, ", ")
 }
 
@@ -318,7 +402,9 @@ type targetKindInfo struct {
 }
 
 func targetKindsOf(facts []pipeline.TargetFacts, name string) []targetKindInfo {
-	if len(facts) == 0 { return nil }
+	if len(facts) == 0 {
+		return nil
+	}
 	result := make([]targetKindInfo, 0, len(facts))
 	for _, fact := range facts {
 		target := fact.Target
@@ -348,7 +434,9 @@ func (app *cliApp) printInspectionDiagnostics(inspection *pipeline.Inspection) {
 		app.errorf("Warning: %s\n", err.Error())
 		return
 	}
-	for _, diagnostic := range inspection.Diagnostics() { app.errorf("Warning: %s\n", diagnostic.Message) }
+	for _, diagnostic := range inspection.Diagnostics() {
+		app.errorf("Warning: %s\n", diagnostic.Message)
+	}
 }
 
 func formatOptions(ctx *RuntimeContext, name string, globalValues map[string]any) string {
@@ -361,10 +449,14 @@ func formatOptions(ctx *RuntimeContext, name string, globalValues map[string]any
 }
 
 func formatOptionValues(projected []pipeline.OptionValue) string {
-	if len(projected) == 0 { return "" }
+	if len(projected) == 0 {
+		return ""
+	}
 
 	parts := make([]string, 0, len(projected))
-	for _, option := range projected { parts = append(parts, fmt.Sprintf("%s=%v", option.Name, option.Value)) }
+	for _, option := range projected {
+		parts = append(parts, fmt.Sprintf("%s=%v", option.Name, option.Value))
+	}
 
 	return strings.Join(parts, ", ")
 }

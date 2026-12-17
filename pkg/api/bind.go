@@ -25,7 +25,9 @@ func (f BindGlobalFlags) ToArray() [4][]string {
 }
 
 func recoverScriptError(pkgName string, errp *error) {
-	if r := recover(); r != nil { *errp = normalizeScriptPanic(pkgName, r) }
+	if r := recover(); r != nil {
+		*errp = normalizeScriptPanic(pkgName, r)
+	}
 }
 
 type BindScriptModule struct {
@@ -65,15 +67,25 @@ func BindInitScriptPackage(
 	modules map[string]BindScriptModule,
 	mainFn func(*Package),
 ) (err error) {
-	if host == nil { return nil }
+	if host == nil {
+		return nil
+	}
 	pkg := BindPackageSnapshot(host)
-	if name != "" { pkg.SetName(name) }
-	if scriptDir != "" { pkg.SetScriptDir(scriptDir) }
-	if digest != "" { pkg.scriptDigest = digest }
+	if name != "" {
+		pkg.SetName(name)
+	}
+	if scriptDir != "" {
+		pkg.SetScriptDir(scriptDir)
+	}
+	if digest != "" {
+		pkg.scriptDigest = digest
+	}
 	if len(modules) > 0 {
 		bound := make(map[string]scriptModuleBinding, len(modules))
 		for modPath, info := range modules {
-			if modPath == "" { continue }
+			if modPath == "" {
+				continue
+			}
 			bound[modPath] = scriptModuleBinding{
 				containerID: info.ContainerID,
 				dir:         info.Dir,
@@ -82,17 +94,25 @@ func BindInitScriptPackage(
 		pkg.scriptModules = bound
 	}
 	pkgName := pkg.FullName()
-	if name != "" { pkgName = name }
+	if name != "" {
+		pkgName = name
+	}
 	defer recoverScriptError(pkgName, &err)
-	if mainFn != nil { execInDir(pkgName, scriptDir, func() { mainFn(pkg) }) }
-	if fn := pkg.hostGetPackageFunc(); fn != nil { execInDir(pkgName, scriptDir, func() { fn(pkg) }) }
+	if mainFn != nil {
+		execInDir(pkgName, scriptDir, func() { mainFn(pkg) })
+	}
+	if fn := pkg.hostGetPackageFunc(); fn != nil {
+		execInDir(pkgName, scriptDir, func() { fn(pkg) })
+	}
 	pkg.requires.sealed = true
 	*host = *BindPackageSnapshot(pkg)
 	return nil
 }
 
 func BindPackageInfo(pkg *Package) BindPackageCapabilities {
-	if pkg == nil { return BindPackageCapabilities{} }
+	if pkg == nil {
+		return BindPackageCapabilities{}
+	}
 	return BindPackageCapabilities{
 		Name:             pkg.name,
 		Repo:             pkg.repo,
@@ -124,9 +144,17 @@ func bindConfigGlobalFlags(cfgCtx *ConfigContext, dst *BindGlobalFlags) {
 }
 
 func resolvePhaseWorkDir(workDir string, facts BindPhaseFacts) string {
-	if facts.SrcCodeDir != "" { workDir = facts.SrcCodeDir }
-	if workDir == "" { workDir = facts.Dirs.SourceDir }
-	if facts.Phase == BindPhaseBuild && facts.Dirs.BuildDir == "" && facts.Package != nil { if _, err := os.Stat(workDir); os.IsNotExist(err) { return facts.Package.RecipeDir() } }
+	if facts.SrcCodeDir != "" {
+		workDir = facts.SrcCodeDir
+	}
+	if workDir == "" {
+		workDir = facts.Dirs.SourceDir
+	}
+	if facts.Phase == BindPhaseBuild && facts.Dirs.BuildDir == "" && facts.Package != nil {
+		if _, err := os.Stat(workDir); os.IsNotExist(err) {
+			return facts.Package.RecipeDir()
+		}
+	}
 	return workDir
 }
 
@@ -138,19 +166,29 @@ func BindScriptToolAccess(pkgName string) (func(string), ConfigFunc) {
 			mu.Lock()
 			defer mu.Unlock()
 			requireCompilerAccess(pkgName, op, independent)
-			if firstUse == "" { firstUse = op }
+			if firstUse == "" {
+				firstUse = op
+			}
 		}, func(ctx *ConfigContext) {
 			mu.Lock()
 			defer mu.Unlock()
 			independent = *ctx.compilerIndependent
-			if firstUse != "" { requireCompilerAccess(pkgName, firstUse, independent) }
+			if firstUse != "" {
+				requireCompilerAccess(pkgName, firstUse, independent)
+			}
 		}
 }
 
 func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult, err error) {
-	if pkg == nil { return BindConfigResult{}, nil }
-	if name == "" { name = pkg.FullName() }
-	if recipeDir == "" { recipeDir = pkg.RecipeDir() }
+	if pkg == nil {
+		return BindConfigResult{}, nil
+	}
+	if name == "" {
+		name = pkg.FullName()
+	}
+	if recipeDir == "" {
+		recipeDir = pkg.RecipeDir()
+	}
 	defer recoverScriptError(name, &err)
 
 	cfgCtx := NewConfigContextWithPackage(name, pkg)
@@ -166,7 +204,9 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	opts := cfgCtx.GetOptions()
 	for _, opt := range opts {
 		opt.recipeDir = recipeDir
-		if valErr := ValidateOption(opt); valErr != nil { return BindConfigResult{}, fmt.Errorf("package %s: %w", name, valErr) }
+		if valErr := ValidateOption(opt); valErr != nil {
+			return BindConfigResult{}, fmt.Errorf("package %s: %w", name, valErr)
+		}
 	}
 	res.Options = opts
 	res.KConfigs = cfgCtx.kconfigEntries
@@ -195,15 +235,23 @@ type BindApplyResult struct {
 }
 
 func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
-	if in.Package == nil || len(in.Options) == 0 { return BindApplyResult{}, nil }
+	if in.Package == nil || len(in.Options) == 0 {
+		return BindApplyResult{}, nil
+	}
 	name := in.Name
-	if name == "" { name = in.Package.FullName() }
+	if name == "" {
+		name = in.Package.FullName()
+	}
 	defer recoverScriptError(name, &err)
 
 	mergedOpts := make(map[string]*Option, len(in.VisibleGlobals)+len(in.Options))
 	maps.Copy(mergedOpts, in.VisibleGlobals)
 	for k, opt := range in.Options {
-		if opt != nil && opt.IsGlobal() { if _, ok := in.VisibleGlobals[k]; ok { continue } }
+		if opt != nil && opt.IsGlobal() {
+			if _, ok := in.VisibleGlobals[k]; ok {
+				continue
+			}
+		}
 		mergedOpts[k] = opt
 	}
 
@@ -217,13 +265,19 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 	bindConfigGlobalFlags(applyCtx, &res.Flags)
 
 	optNames := make([]string, 0, len(in.Options))
-	for optName := range in.Options { optNames = append(optNames, optName) }
+	for optName := range in.Options {
+		optNames = append(optNames, optName)
+	}
 	sort.Strings(optNames)
 	for _, optName := range optNames {
 		opt := in.Options[optName]
-		if opt == nil || opt.OnApply() == nil { continue }
+		if opt == nil || opt.OnApply() == nil {
+			continue
+		}
 		val, ok := in.Values[optName]
-		if !ok || val == nil { val = opt.Default() }
+		if !ok || val == nil {
+			val = opt.Default()
+		}
 		val = NormalizeOptionValue(opt, val)
 		vlog.Debug("  %s/%s = %v", name, optName, val)
 		applyCtx.recipeDir = opt.recipeDir
@@ -236,7 +290,9 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 }
 
 func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options map[string]*Option) (visible bool, err error) {
-	if opt == nil || opt.ShowIf() == nil { return true, nil }
+	if opt == nil || opt.ShowIf() == nil {
+		return true, nil
+	}
 	defer recoverScriptError(pkgName, &err)
 	cfgCtx := NewConfigContext(pkgName)
 	cfgCtx.setLenient()
@@ -260,19 +316,31 @@ type BindConfigureDepsInput struct {
 func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, err error) {
 	facts := bindPhaseFactsName(in.Facts)
 	state, err := facts.stateFor(BindPhaseConfigureDeps)
-	if err != nil { return nil, err }
-	if !facts.Package.hostHasConfigureDepsFuncs() { return nil, nil }
+	if err != nil {
+		return nil, err
+	}
+	if !facts.Package.hostHasConfigureDepsFuncs() {
+		return nil, nil
+	}
 	name := facts.Name
 	recipeDir := in.RecipeDir
-	if recipeDir == "" { recipeDir = facts.Package.RecipeDir() }
+	if recipeDir == "" {
+		recipeDir = facts.Package.RecipeDir()
+	}
 	defer recoverScriptError(name, &err)
 
 	depCtx := NewDepConfigContext(name, facts.Dirs.SourceDir, in.Values, in.Options)
 	depCtx.env.BindPhaseState = state
 	depCtx.setPackage(facts.Package)
-	if in.Lookup != nil { depCtx.setConfigLookup(in.Lookup) }
-	if in.OptionExists != nil { depCtx.setOptionExists(in.OptionExists) }
-	if in.OptionExplicit != nil { depCtx.setOptionExplicit(in.OptionExplicit) }
+	if in.Lookup != nil {
+		depCtx.setConfigLookup(in.Lookup)
+	}
+	if in.OptionExists != nil {
+		depCtx.setOptionExists(in.OptionExists)
+	}
+	if in.OptionExplicit != nil {
+		depCtx.setOptionExplicit(in.OptionExplicit)
+	}
 	facts.Package.hostExecConfigureDepsFuncs(recipeDir, func(fn ConfigureDepsFunc) {
 		fn(depCtx)
 	})
@@ -314,29 +382,47 @@ type BindBuildResult struct {
 func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	facts := bindPhaseFactsName(in.Facts)
 	state, err := facts.stateFor(BindPhaseBuild)
-	if err != nil { return BindBuildResult{}, err }
+	if err != nil {
+		return BindBuildResult{}, err
+	}
 	name := facts.Name
 	defer recoverScriptError(name, &err)
 
 	buildCtx := NewBuildContext(name, in.Values)
 	buildCtx.env.BindPhaseState = state
 	buildCtx.env.draftCheck = in.DraftCheck
-	if in.Options != nil { buildCtx.SetOptions(maps.Clone(in.Options)) }
-	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 { buildCtx.MergeGlobals(in.VisibleGlobals, in.GlobalValues) }
+	if in.Options != nil {
+		buildCtx.SetOptions(maps.Clone(in.Options))
+	}
+	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 {
+		buildCtx.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
+	}
 	buildCtx.setPackage(facts.Package)
 	if facts.Toolchain != nil {
 		flags := DefaultBuildFlags(facts.Toolchain.Name, facts.Platform.OSOrHost())
 		buildCtx.SetDefaultFlags(flags.CFlags, flags.CxxFlags, flags.LdFlags)
 	}
 	buildCtx.env.cfgVals = buildCtx.cfgVals
-	for k, v := range in.KConfigs { buildCtx.kconfigs[k] = v }
+	for k, v := range in.KConfigs {
+		buildCtx.kconfigs[k] = v
+	}
 
 	cb := in.Callbacks
-	if cb.Lookup != nil { buildCtx.setConfigLookup(cb.Lookup) }
-	if cb.DepOutput != nil { buildCtx.setDepOutputFunc(func(depRef string) string { return cb.DepOutput(buildCtx, depRef) }) }
-	if cb.DepBuildDir != nil { buildCtx.depBuildDirFunc = func(depRef string) string { return cb.DepBuildDir(buildCtx, depRef) } }
-	if cb.DepSrcDir != nil { buildCtx.setDepSrcDirFunc(cb.DepSrcDir) }
-	if cb.DepPackageDir != nil { buildCtx.setDepPackageDirFunc(cb.DepPackageDir) }
+	if cb.Lookup != nil {
+		buildCtx.setConfigLookup(cb.Lookup)
+	}
+	if cb.DepOutput != nil {
+		buildCtx.setDepOutputFunc(func(depRef string) string { return cb.DepOutput(buildCtx, depRef) })
+	}
+	if cb.DepBuildDir != nil {
+		buildCtx.depBuildDirFunc = func(depRef string) string { return cb.DepBuildDir(buildCtx, depRef) }
+	}
+	if cb.DepSrcDir != nil {
+		buildCtx.setDepSrcDirFunc(cb.DepSrcDir)
+	}
+	if cb.DepPackageDir != nil {
+		buildCtx.setDepPackageDirFunc(cb.DepPackageDir)
+	}
 	if cb.TargetOutput != nil {
 		buildCtx.setTargetOutputResolver(func(caller *Target, ref, outputName string) (string, error) {
 			return cb.TargetOutput(buildCtx, caller, ref, outputName)
@@ -401,8 +487,12 @@ type BindInstallResult struct {
 }
 
 func bindLifecycleBase(acc *ConfigAccessor, env *runtimeEnv, in BindLifecycleInput) string {
-	if in.Options != nil { acc.SetOptions(maps.Clone(in.Options)) }
-	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 { acc.MergeGlobals(in.VisibleGlobals, in.GlobalValues) }
+	if in.Options != nil {
+		acc.SetOptions(maps.Clone(in.Options))
+	}
+	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 {
+		acc.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
+	}
 	env.cfgVals = acc.cfgVals
 	return resolvePhaseWorkDir(in.WorkDir, in.Facts)
 }
@@ -410,7 +500,9 @@ func bindLifecycleBase(acc *ConfigAccessor, env *runtimeEnv, in BindLifecycleInp
 func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 	facts := bindPhaseFactsName(in.Facts)
 	state, err := facts.stateFor(BindPhaseInstall)
-	if err != nil { return BindInstallResult{}, err }
+	if err != nil {
+		return BindInstallResult{}, err
+	}
 	name := facts.Name
 	defer recoverScriptError(name, &err)
 
@@ -432,8 +524,12 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 func BindEvalClean(in BindLifecycleInput) (err error) {
 	facts := bindPhaseFactsName(in.Facts)
 	state, err := facts.stateFor(BindPhaseClean)
-	if err != nil { return err }
-	if !facts.Package.hostHasCleanFuncs() { return nil }
+	if err != nil {
+		return err
+	}
+	if !facts.Package.hostHasCleanFuncs() {
+		return nil
+	}
 	name := facts.Name
 	defer recoverScriptError(name, &err)
 
@@ -448,37 +544,51 @@ func BindEvalClean(in BindLifecycleInput) (err error) {
 }
 
 func BindBuildContextToolchain(ctx *BuildContext) *toolchain.Toolchain {
-	if ctx == nil { return nil }
+	if ctx == nil {
+		return nil
+	}
 	return ctx.env.tc
 }
 
 func BindBuildContextHasGenerators(ctx *BuildContext) bool {
-	if ctx == nil { return false }
+	if ctx == nil {
+		return false
+	}
 	return ctx.hostHasGenerators()
 }
 
 func BindBuildContextGeneratedFiles(ctx *BuildContext) []string {
-	if ctx == nil { return nil }
+	if ctx == nil {
+		return nil
+	}
 	return ctx.hostGeneratedFiles()
 }
 
 func BindBuildContextRunGenerators(ctx *BuildContext, sourceDir, buildDir string, onWrite func(string)) error {
-	if ctx == nil { return nil }
+	if ctx == nil {
+		return nil
+	}
 	return ctx.hostRunGenerators(sourceDir, buildDir, onWrite)
 }
 
 func BindBuildContextProvidedLinkerScript(ctx *BuildContext) string {
-	if ctx == nil { return "" }
+	if ctx == nil {
+		return ""
+	}
 	return ctx.providedLinkerScript
 }
 
 func BindBuildContextWarnings(ctx *BuildContext) []string {
-	if ctx == nil || len(ctx.warnings) == 0 { return nil }
+	if ctx == nil || len(ctx.warnings) == 0 {
+		return nil
+	}
 	return append([]string(nil), ctx.warnings...)
 }
 
 func BindBuildContextSyncFlags(ctx *BuildContext, flags [4][]string) {
-	if ctx == nil { return }
+	if ctx == nil {
+		return
+	}
 	ctx.env.globalCFlags = flags[0]
 	ctx.env.globalCxxFlags = flags[1]
 	ctx.env.globalLdFlags = flags[2]
@@ -486,38 +596,54 @@ func BindBuildContextSyncFlags(ctx *BuildContext, flags [4][]string) {
 }
 
 func BindBuildContextExecutedHelperStages(ctx *BuildContext) int {
-	if ctx == nil { return 0 }
+	if ctx == nil {
+		return 0
+	}
 	return ctx.hostExecutedHelperStages()
 }
 
 func BindBuildContextConfig(ctx *BuildContext) (map[string]*Option, map[string]any) {
-	if ctx == nil { return nil, nil }
+	if ctx == nil {
+		return nil, nil
+	}
 	return ctx.options, ctx.cfgVals
 }
 
 func BindSetBuildContextImports(ctx *BuildContext, resolvedImports []string) {
-	if ctx == nil { return }
+	if ctx == nil {
+		return
+	}
 	ctx.importConfigs = resolvedImports
 }
 
 func BindBuildContextSetKConfigResult(ctx *BuildContext, name string, result *KConfigResult) {
-	if ctx == nil { return }
-	if ctx.kconfigs == nil { ctx.kconfigs = make(map[string]*KConfigResult) }
+	if ctx == nil {
+		return
+	}
+	if ctx.kconfigs == nil {
+		ctx.kconfigs = make(map[string]*KConfigResult)
+	}
 	ctx.kconfigs[name] = result
 }
 
 func BindVisibilityFlags(hidden bool) (cflags, cxxflags []string) {
-	if !hidden { return nil, nil }
+	if !hidden {
+		return nil, nil
+	}
 	return []string{"-fvisibility=hidden"}, []string{"-fvisibility=hidden", "-fvisibility-inlines-hidden"}
 }
 
 func BindSelectTargetOutput(t *Target, name string) (path string, postLink bool, err error) {
 	if name != "" {
 		out, ok := t.namedOutputs[name]
-		if !ok { return "", false, BindNamedOutputNotFoundError(t.name, name) }
+		if !ok {
+			return "", false, BindNamedOutputNotFoundError(t.name, name)
+		}
 		return out.path, out.postLink, nil
 	}
-	if t.kind != TargetVoid { return "", false, nil }
+	if t.kind != TargetVoid {
+		return "", false, nil
+	}
 	switch len(t.outputs) {
 	case 0:
 		return "", false, BindNamedOutputNotFoundError(t.name, "")
@@ -534,13 +660,19 @@ type outputBinding struct {
 }
 
 func BindRecordTargetOutput(ctx *BuildContext, caller, producer *Target, name, path string, resolve func(*Target) (string, error)) {
-	if caller == nil || !ctx.env.declaringBuild { return }
+	if caller == nil || !ctx.env.declaringBuild {
+		return
+	}
 	ctx.outputBindings = append(ctx.outputBindings, outputBinding{consumer: caller.name, producer: producer.name, name: name, path: path, resolve: resolve})
 }
 
 func (ctx *BuildContext) validateOutputBindings() {
 	for _, binding := range ctx.outputBindings {
-		if t := ctx.GetTargets()[binding.producer]; t != nil { if path, err := binding.resolve(t); err == nil && path == binding.path { continue } }
+		if t := ctx.GetTargets()[binding.producer]; t != nil {
+			if path, err := binding.resolve(t); err == nil && path == binding.path {
+				continue
+			}
+		}
 		fatalScript(ctx.PackageName(), "OnBuild", "target %q: binding to %q output %q is no longer valid; finalize outputs before consuming them", binding.consumer, binding.producer, binding.name)
 	}
 	ctx.outputBindings = nil
@@ -553,11 +685,16 @@ type namedOutputNotFoundError struct {
 func (e namedOutputNotFoundError) Error() string { return e.msg }
 
 func BindNamedOutputNotFoundError(targetName, outputName string) error {
-	if outputName == "" { return fmt.Errorf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", targetName) }
+	if outputName == "" {
+		return fmt.Errorf("TargetVoid %q declares no outputs; call AddOutputs/AddNamedOutput or pass a named output", targetName)
+	}
 	return namedOutputNotFoundError{msg: fmt.Sprintf("target %q has no named output %q", targetName, outputName)}
 }
 
-func BindIsNamedOutputNotFound(err error) bool { _, ok := err.(namedOutputNotFoundError); return ok }
+func BindIsNamedOutputNotFound(err error) bool {
+	_, ok := err.(namedOutputNotFoundError)
+	return ok
+}
 
 type BindTargetInstallMode uint8
 
@@ -568,17 +705,23 @@ const (
 )
 
 func BindTargetUnitDeps(t *Target) []CrossUnitOutputEdge {
-	if t == nil || len(t.unitDeps) == 0 { return nil }
+	if t == nil || len(t.unitDeps) == 0 {
+		return nil
+	}
 	return append([]CrossUnitOutputEdge(nil), t.unitDeps...)
 }
 
 func BindTargetExternalActions(t *Target) []externalplan.Action {
-	if t == nil || len(t.externalActions) == 0 { return nil }
+	if t == nil || len(t.externalActions) == 0 {
+		return nil
+	}
 	return cloneExternalActions(t.externalActions)
 }
 
 func BindTargetInstallState(t *Target) BindTargetInstallMode {
-	if t == nil { return BindTargetInstallUnset }
+	if t == nil {
+		return BindTargetInstallUnset
+	}
 	return t.installState
 }
 
@@ -591,16 +734,30 @@ type BindImportedOptionSet struct {
 func BindMergeImportedOptionSets(localOpts map[string]*Option, localVals map[string]any, sets []BindImportedOptionSet) (map[string]*Option, map[string]any) {
 	mergedOpts := make(map[string]*Option, len(localOpts))
 	mergedVals := make(map[string]any, len(localVals))
-	for k, v := range localOpts { mergedOpts[k] = v }
-	for k, v := range localVals { mergedVals[k] = v }
+	for k, v := range localOpts {
+		mergedOpts[k] = v
+	}
+	for k, v := range localVals {
+		mergedVals[k] = v
+	}
 	for _, dep := range sets {
 		for k, opt := range dep.Options {
-			if dep.CrossContainer && opt != nil && opt.IsInternal() { continue }
-			if _, exists := mergedOpts[k]; !exists { mergedOpts[k] = opt }
+			if dep.CrossContainer && opt != nil && opt.IsInternal() {
+				continue
+			}
+			if _, exists := mergedOpts[k]; !exists {
+				mergedOpts[k] = opt
+			}
 		}
 		for k, val := range dep.Values {
-			if dep.CrossContainer { if opt := dep.Options[k]; opt != nil && opt.IsInternal() { continue } }
-			if _, exists := mergedVals[k]; !exists { mergedVals[k] = val }
+			if dep.CrossContainer {
+				if opt := dep.Options[k]; opt != nil && opt.IsInternal() {
+					continue
+				}
+			}
+			if _, exists := mergedVals[k]; !exists {
+				mergedVals[k] = val
+			}
 		}
 	}
 	return mergedOpts, mergedVals
@@ -615,14 +772,18 @@ type BindKConfig struct {
 }
 
 func BindKConfigHooks(entry *KConfigEntry) BindKConfig {
-	if entry == nil { return BindKConfig{} }
+	if entry == nil {
+		return BindKConfig{}
+	}
 	return BindKConfig{
 		Tree:   entry.tree,
 		Eval:   entry.evalFn,
 		Render: entry.renderFn,
 		Load:   entry.loadFn,
 		RenderText: func(values map[string]string, text string) RenderResult {
-			if entry.renderTextFn == nil { return RenderResult{Text: text} }
+			if entry.renderTextFn == nil {
+				return RenderResult{Text: text}
+			}
 			return entry.renderTextFn(values, text)
 		},
 	}

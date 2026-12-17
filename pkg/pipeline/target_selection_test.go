@@ -11,7 +11,9 @@ import (
 func makeSelectionGraph(t *testing.T, pkgName string, targets map[string]*api.Target, meta map[string]build.PkgBuildMeta) *build.BuildGraph {
 	t.Helper()
 	g, err := build.NewBuildGraph(map[string]map[string]*api.Target{pkgName: targets}, meta)
-	if err != nil { t.Fatalf("NewBuildGraph %s: %v", pkgName, err) }
+	if err != nil {
+		t.Fatalf("NewBuildGraph %s: %v", pkgName, err)
+	}
 	return g
 }
 
@@ -55,7 +57,9 @@ func selectionCrossUnitGraphs(t *testing.T) ([]string, map[string]*build.BuildGr
 			},
 		},
 	})
-	if err != nil { t.Fatalf("BindEvalBuild: %v", err) }
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
 	appGraph := makeSelectionGraph(t, "//app", eval.Targets, map[string]build.PkgBuildMeta{"//app": {}})
 	return []string{"fw", "app"}, map[string]*build.BuildGraph{"fw": libGraph, "app": appGraph}
 }
@@ -63,18 +67,28 @@ func selectionCrossUnitGraphs(t *testing.T) ([]string, map[string]*build.BuildGr
 func TestSelectUnitClosuresRetainsCrossUnitDependencyAndSkipsUnmatchedUnit(t *testing.T) {
 	order, graphs := selectionCrossUnitGraphs(t)
 	closures, err := selectUnitClosures(order, graphs, false, build.TargetFilter{Targets: []string{"//app:main"}})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	app := closures["app"]
 	if !app.Build.Has("//app:main") {
 		t.Fatalf("app build closure = %v, want //app:main", app.Build.Order)
 	}
 	fw := closures["fw"]
-	if !fw.Build.Has("//lib:helper") || !fw.Build.Has("//lib:sub_helper") { t.Fatalf("fw build closure = %v, want helper and its object input", fw.Build.Order) }
-	if fw.Build.Has("//lib:pub_default") || fw.Build.Has("//lib:test_helper") || fw.Build.Has("//lib:unused") { t.Fatalf("fw build closure retained unselected targets: %v", fw.Build.Order) }
-	if !app.Install.Has("//app:main") || !fw.Install.Has("//lib:helper") { t.Fatalf("install closures lost selected target or cross-unit dep: app=%v fw=%v", app.Install.Order, fw.Install.Order) }
+	if !fw.Build.Has("//lib:helper") || !fw.Build.Has("//lib:sub_helper") {
+		t.Fatalf("fw build closure = %v, want helper and its object input", fw.Build.Order)
+	}
+	if fw.Build.Has("//lib:pub_default") || fw.Build.Has("//lib:test_helper") || fw.Build.Has("//lib:unused") {
+		t.Fatalf("fw build closure retained unselected targets: %v", fw.Build.Order)
+	}
+	if !app.Install.Has("//app:main") || !fw.Install.Has("//lib:helper") {
+		t.Fatalf("install closures lost selected target or cross-unit dep: app=%v fw=%v", app.Install.Order, fw.Install.Order)
+	}
 
 	closures, err = selectUnitClosures(order, graphs, false, build.TargetFilter{Targets: []string{"//lib:helper"}})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(closures["fw"].Build.Order) == 0 || len(closures["app"].Build.Order) != 0 {
 		t.Fatalf("unit selection = fw:%v app:%v, want fw selected and app skipped", closures["fw"].Build.Order, closures["app"].Build.Order)
 	}
@@ -86,14 +100,18 @@ func TestSelectUnitClosuresValidatesEveryEntryAndSeparatesTestInstall(t *testing
 		t.Fatalf("unmatched entry error = %v", err)
 	}
 	closures, err := selectUnitClosures(order, graphs, true, build.TargetFilter{Targets: []string{"//app:test_main"}})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !closures["app"].Build.Has("//app:test_main") || !closures["fw"].Build.Has("//lib:test_helper") {
 		t.Fatalf("test build closures = app:%v fw:%v", closures["app"].Build.Order, closures["fw"].Build.Order)
 	}
 	if len(closures["app"].Install.Order) != 0 || len(closures["fw"].Install.Order) != 0 {
 		t.Fatalf("test targets leaked into install closures: app:%v fw:%v", closures["app"].Install.Order, closures["fw"].Install.Order)
 	}
-	if closures["app"].Install.Active == nil || closures["fw"].Install.Active == nil { t.Fatal("empty install closures must carry a non-nil active map") }
+	if closures["app"].Install.Active == nil || closures["fw"].Install.Active == nil {
+		t.Fatal("empty install closures must carry a non-nil active map")
+	}
 }
 
 func TestSelectUnitClosuresPackageFilterAcrossUnits(t *testing.T) {
@@ -108,9 +126,13 @@ func TestSelectUnitClosuresPackageFilterAcrossUnits(t *testing.T) {
 		"c": makeSelectionGraph(t, "//other", map[string]*api.Target{"other": otherCtx.Target("other").SetKind(api.TargetStatic)}, map[string]build.PkgBuildMeta{"//other": {}}),
 	}
 	closures, err := selectUnitClosures([]string{"a", "b", "c"}, graphs, false, build.TargetFilter{Packages: []string{"//shared"}})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !closures["a"].Build.Has("//shared:a_lib") || !closures["b"].Build.Has("//shared:b_lib") {
 		t.Fatalf("package filter missed a unit: a=%v b=%v", closures["a"].Build.Order, closures["b"].Build.Order)
 	}
-	if len(closures["c"].Build.Order) != 0 { t.Fatalf("package filter selected unmatched unit c: %v", closures["c"].Build.Order) }
+	if len(closures["c"].Build.Order) != 0 {
+		t.Fatalf("package filter selected unmatched unit c: %v", closures["c"].Build.Order)
+	}
 }

@@ -34,7 +34,9 @@ func TestWriteLockfileRetainsInactiveSKUEntriesAndVerifyLocked(t *testing.T) {
 	old.SetSource("other-sku/src", &lockfile.LockedSource{Version: "1.0.0", Commit: "cccc", URL: "https://example.invalid/src.git"})
 
 	lockPath := filepath.Join(tmp, "vmake.lock")
-	if err := old.Save(lockPath); err != nil { t.Fatal(err) }
+	if err := old.Save(lockPath); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx := &RuntimeContext{
 		Resolver: r,
@@ -47,18 +49,30 @@ func TestWriteLockfileRetainsInactiveSKUEntriesAndVerifyLocked(t *testing.T) {
 	s.containerVersions["testnative/foo"] = "1.9.0"
 	s.containerCommits["testnative/foo"] = "bbbb"
 
-	if err := s.writeLockfile(); err != nil { t.Fatalf("writeLockfile: %v", err) }
+	if err := s.writeLockfile(); err != nil {
+		t.Fatalf("writeLockfile: %v", err)
+	}
 
 	got, err := lockfile.Load(lockPath)
-	if err != nil { t.Fatal(err) }
-	if _, ok := got.GetContainer("other-sku/pkg"); !ok { t.Error("inactive SKU container other-sku/pkg should be retained in lock during normal build") }
-	if _, ok := got.GetSource("other-sku/src"); !ok { t.Error("inactive SKU source other-sku/src should be retained in lock during normal build") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.GetContainer("other-sku/pkg"); !ok {
+		t.Error("inactive SKU container other-sku/pkg should be retained in lock during normal build")
+	}
+	if _, ok := got.GetSource("other-sku/src"); !ok {
+		t.Error("inactive SKU source other-sku/src should be retained in lock during normal build")
+	}
 	kept, ok := got.GetContainer("testnative/foo")
-	if !ok || kept.Version != "1.9.0" || kept.Commit != "bbbb" || kept.Source != "native" { t.Fatalf("active entry = %+v (ok=%v), want 1.9.0/bbbb/native", kept, ok) }
+	if !ok || kept.Version != "1.9.0" || kept.Commit != "bbbb" || kept.Source != "native" {
+		t.Fatalf("active entry = %+v (ok=%v), want 1.9.0/bbbb/native", kept, ok)
+	}
 
 	// --locked verification must succeed when lockfile carries inactive SKU entries too.
 	ctx.Lock = got
-	if err := s.verifyLocked(); err != nil { t.Fatalf("verifyLocked with inactive SKU entries failed: %v", err) }
+	if err := s.verifyLocked(); err != nil {
+		t.Fatalf("verifyLocked with inactive SKU entries failed: %v", err)
+	}
 }
 
 func TestWriteLockfilePrunesStaleEntries(t *testing.T) {
@@ -86,7 +100,9 @@ func TestWriteLockfilePrunesStaleEntries(t *testing.T) {
 	old.SetSource("gone/src", &lockfile.LockedSource{Version: "1.0.0", Commit: "cccc"})
 
 	lockPath := filepath.Join(tmp, "vmake.lock")
-	if err := old.Save(lockPath); err != nil { t.Fatal(err) }
+	if err := old.Save(lockPath); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx := &RuntimeContext{
 		Resolver: r,
@@ -100,20 +116,40 @@ func TestWriteLockfilePrunesStaleEntries(t *testing.T) {
 	s.containerVersions["testnative/foo"] = "1.9.0"
 	s.containerCommits["testnative/foo"] = "bbbb"
 
-	if err := s.writeLockfile(); err != nil { t.Fatalf("writeLockfile: %v", err) }
+	if err := s.writeLockfile(); err != nil {
+		t.Fatalf("writeLockfile: %v", err)
+	}
 
 	got, err := lockfile.Load(lockPath)
-	if err != nil { t.Fatal(err) }
-	if _, ok := got.GetContainer("gone/pkg"); ok { t.Error("stale container gone/pkg should be pruned from lock") }
-	if _, ok := got.GetSource("gone/src"); ok { t.Error("stale source gone/src should be pruned from lock") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.GetContainer("gone/pkg"); ok {
+		t.Error("stale container gone/pkg should be pruned from lock")
+	}
+	if _, ok := got.GetSource("gone/src"); ok {
+		t.Error("stale source gone/src should be pruned from lock")
+	}
 	kept, ok := got.GetContainer("testnative/foo")
-	if !ok { t.Fatal("active container testnative/foo should be kept") }
-	if kept.Version != "1.9.0" || kept.Commit != "bbbb" || kept.Source != "native" { t.Errorf("kept entry = %+v, want version 1.9.0 commit bbbb source native", kept) }
+	if !ok {
+		t.Fatal("active container testnative/foo should be kept")
+	}
+	if kept.Version != "1.9.0" || kept.Commit != "bbbb" || kept.Source != "native" {
+		t.Errorf("kept entry = %+v, want version 1.9.0 commit bbbb source native", kept)
+	}
 
 	first, err := os.ReadFile(lockPath)
-	if err != nil { t.Fatal(err) }
-	if err := s.writeLockfile(); err != nil { t.Fatalf("second writeLockfile: %v", err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.writeLockfile(); err != nil {
+		t.Fatalf("second writeLockfile: %v", err)
+	}
 	second, err := os.ReadFile(lockPath)
-	if err != nil { t.Fatal(err) }
-	if string(first) != string(second) { t.Fatalf("writeLockfile is not idempotent:\nfirst:\n%s\nsecond:\n%s", first, second) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Fatalf("writeLockfile is not idempotent:\nfirst:\n%s\nsecond:\n%s", first, second)
+	}
 }

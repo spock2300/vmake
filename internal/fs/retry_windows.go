@@ -31,9 +31,13 @@ func RenameRetry(oldpath, newpath string) error {
 
 func ReplaceFile(oldpath, newpath string) error {
 	from, err := windows.UTF16PtrFromString(oldpath)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	to, err := windows.UTF16PtrFromString(newpath)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	return retryTransient(func() error {
 		return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
 	})

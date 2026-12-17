@@ -8,11 +8,15 @@ func (m *Model) Autoconf() string {
 	var b strings.Builder
 	for _, i := range m.defs {
 		s := m.syms[i]
-		if !s.writeToConf { continue }
+		if !s.writeToConf {
+			continue
+		}
 		name := m.prefix + s.name
 		switch s.typ {
 		case Bool:
-			if s.tri == triY { b.WriteString("#define " + name + " 1\n") }
+			if s.tri == triY {
+				b.WriteString("#define " + name + " 1\n")
+			}
 		case Tristate:
 			switch s.tri {
 			case triY:
@@ -26,7 +30,9 @@ func (m *Model) Autoconf() string {
 			b.WriteString("#define " + name + " " + s.str + "\n")
 		case Hex:
 			val := s.str
-			if !strings.HasPrefix(val, "0x") && !strings.HasPrefix(val, "0X") { val = "0x" + val }
+			if !strings.HasPrefix(val, "0x") && !strings.HasPrefix(val, "0X") {
+				val = "0x" + val
+			}
 			b.WriteString("#define " + name + " " + val + "\n")
 		}
 	}
@@ -64,10 +70,14 @@ func (m *Model) Config() string {
 				walk(kid)
 			case kindConfig:
 				si := n.sym
-				if visited[si] { continue }
+				if visited[si] {
+					continue
+				}
 				visited[si] = true
 				s := m.syms[si]
-				if !s.writeToConf { continue }
+				if !s.writeToConf {
+					continue
+				}
 				if afterEnd {
 					b.WriteString("\n")
 					afterEnd = false
@@ -98,4 +108,6 @@ func (m *Model) configString(s symbol) string {
 	return ""
 }
 
-func escape(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) }
+func escape(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`)
+}

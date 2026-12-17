@@ -23,7 +23,9 @@ func Main(p *api.Package) {
 	})
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "build.go"), []byte(buildGo), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "build.go"), []byte(buildGo), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	ctx := &RuntimeContext{
 		Context: context.Background(),
 		WorkDir: root,
@@ -38,14 +40,20 @@ func Main(p *api.Package) {
 			ReposDir:   filepath.Join(root, "repos"),
 		},
 	}
-	if err := Require(ctx); err != nil { t.Fatal(err) }
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
+	if err := Require(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
 	return ctx
 }
 
 func neededPackages(ctx *RuntimeContext) map[string]bool {
 	needed := make(map[string]bool, len(ctx.DepGraph.Packages))
-	for name := range ctx.DepGraph.Packages { needed[name] = true }
+	for name := range ctx.DepGraph.Packages {
+		needed[name] = true
+	}
 	return needed
 }
 
@@ -60,12 +68,22 @@ func TestPrepareConfigUsesPreludeFlagsAndNeededSet(t *testing.T) {
 
 	rc := newRunContext(ctx, BuildOptions{}, nil)
 	conf, err := prepareConfig(rc, needed, pre)
-	if err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(rc.globalFlags, pre.effectiveFlags) { t.Fatalf("globalFlags = %v, want the prelude's effective flags %v", rc.globalFlags, pre.effectiveFlags) }
-	if rc.globalFlagsHash != pre.globalFlagsHash { t.Fatalf("globalFlagsHash = %q, want %q", rc.globalFlagsHash, pre.globalFlagsHash) }
-	if len(conf.allPkgOptions) != len(needed) { t.Fatalf("allPkgOptions covers %d packages, want %d", len(conf.allPkgOptions), len(needed)) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(rc.globalFlags, pre.effectiveFlags) {
+		t.Fatalf("globalFlags = %v, want the prelude's effective flags %v", rc.globalFlags, pre.effectiveFlags)
+	}
+	if rc.globalFlagsHash != pre.globalFlagsHash {
+		t.Fatalf("globalFlagsHash = %q, want %q", rc.globalFlagsHash, pre.globalFlagsHash)
+	}
+	if len(conf.allPkgOptions) != len(needed) {
+		t.Fatalf("allPkgOptions covers %d packages, want %d", len(conf.allPkgOptions), len(needed))
+	}
 	for name := range needed {
-		if _, ok := conf.allPkgOptions[name]; !ok { t.Fatalf("allPkgOptions missing needed package %q", name) }
+		if _, ok := conf.allPkgOptions[name]; !ok {
+			t.Fatalf("allPkgOptions missing needed package %q", name)
+		}
 	}
 }
 
@@ -75,10 +93,18 @@ func TestPrepareConfigAggregatesWithoutPrelude(t *testing.T) {
 
 	rc := newRunContext(ctx, BuildOptions{}, nil)
 	conf, err := prepareConfig(rc, needed, nil)
-	if err != nil { t.Fatal(err) }
-	if rc.globalFlagsHash == "" { t.Fatal("globalFlagsHash is empty without a prelude") }
-	if len(conf.allPkgOptions) != len(needed) { t.Fatalf("allPkgOptions covers %d packages, want %d", len(conf.allPkgOptions), len(needed)) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.globalFlagsHash == "" {
+		t.Fatal("globalFlagsHash is empty without a prelude")
+	}
+	if len(conf.allPkgOptions) != len(needed) {
+		t.Fatalf("allPkgOptions covers %d packages, want %d", len(conf.allPkgOptions), len(needed))
+	}
 	for name := range needed {
-		if _, ok := conf.allPkgOptions[name]; !ok { t.Fatalf("allPkgOptions missing needed package %q", name) }
+		if _, ok := conf.allPkgOptions[name]; !ok {
+			t.Fatalf("allPkgOptions missing needed package %q", name)
+		}
 	}
 }

@@ -44,6 +44,8 @@ func makeRemotePkgDirs(pkgRoot, member string, key pkgKey) *api.PkgDirs {
 }
 
 func (s *sourceStage) selectPackageSource(name string) error {
-	if s.rc.ctx.DepGraph.Packages[name] == nil { return fmt.Errorf("package %s has no source placement", name) }
+	if s.rc.ctx.DepGraph.Packages[name] == nil {
+		return fmt.Errorf("package %s has no source placement", name)
+	}
 	return s.selectPackageSourceRoot(name)
 }

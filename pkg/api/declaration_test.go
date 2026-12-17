@@ -15,13 +15,17 @@ import (
 func TestDeclarationRejectsCommandBeforeExecution(t *testing.T) {
 	dir := t.TempDir()
 	tool, err := os.Executable()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(dir, "ran")
 	t.Setenv("VMAKE_TEST_COMMAND_MARKER", marker)
 	args := []string{"-test.run=^TestDeclarationCommandMarker$"}
 	if runtime.GOOS != "windows" {
 		for _, name := range []string{"make", "cmake", "configure"} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n: > \"$VMAKE_TEST_COMMAND_MARKER\"\n"), 0755); err != nil { t.Fatal(err) }
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n: > \"$VMAKE_TEST_COMMAND_MARKER\"\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
@@ -51,7 +55,9 @@ func TestDeclarationRejectsCommandBeforeExecution(t *testing.T) {
 						if !errors.As(err, &script) || script.Package != "//app" || script.Op != op || !strings.Contains(err.Error(), "SetBuildFunc") || draft && !strings.Contains(err.Error(), "read-only") {
 							t.Fatalf("draft=%t tc=%t ctx=%t: %v", draft, tc != nil, ctx != nil, err)
 						}
-						if _, err := os.Stat(marker); !os.IsNotExist(err) { t.Fatal("command executed") }
+						if _, err := os.Stat(marker); !os.IsNotExist(err) {
+							t.Fatal("command executed")
+						}
 					}
 				}
 			}
@@ -62,7 +68,9 @@ func TestDeclarationRejectsCommandBeforeExecution(t *testing.T) {
 func TestDeferredGeneratorsCanExecuteCommands(t *testing.T) {
 	dir := t.TempDir()
 	tool, err := os.Executable()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(dir, "ran")
 	t.Setenv("VMAKE_TEST_COMMAND_MARKER", marker)
 	p := NewPackage().OnBuild(func(c *BuildContext) {
@@ -76,16 +84,26 @@ func TestDeferredGeneratorsCanExecuteCommands(t *testing.T) {
 		})
 	})
 	result, err := BindEvalBuild(BindBuildInput{Facts: testBuildFacts(p, "//app", dir, dir)})
-	if err != nil { t.Fatal(err) }
-	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 { t.Fatalf("eager execution: %v %v", entries, err) }
-	if err := BindBuildContextRunGenerators(result.Ctx, dir, dir, nil); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("eager execution: %v %v", entries, err)
+	}
+	if err := BindBuildContextRunGenerators(result.Ctx, dir, dir, nil); err != nil {
+		t.Fatal(err)
+	}
 	for _, output := range []string{"first", "second"} {
-		if _, err := os.Stat(filepath.Join(dir, output)); err != nil { t.Fatal(err) }
+		if _, err := os.Stat(filepath.Join(dir, output)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 func TestDeclarationCommandMarker(t *testing.T) {
 	if marker := os.Getenv("VMAKE_TEST_COMMAND_MARKER"); marker != "" {
-		if err := os.WriteFile(marker, nil, 0600); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(marker, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

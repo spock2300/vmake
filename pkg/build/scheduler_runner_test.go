@@ -24,7 +24,11 @@ func TestRunnerFailureWithMultipleCompileWorkers(t *testing.T) {
 		s.numWorkers = 2
 		s.keepGoing = keep
 		err := s.BuildAll()
-		if !errors.Is(err, errA) || errors.Is(err, errB) != keep || startedB.Load() != keep { t.Fatalf("keepGoing=%v, b started=%v, error=%v", keep, startedB.Load(), err) }
-		if keep && strings.Index(err.Error(), "err-a") > strings.Index(err.Error(), "err-b") { t.Fatalf("errors are not in closure order: %v", err) }
+		if !errors.Is(err, errA) || errors.Is(err, errB) != keep || startedB.Load() != keep {
+			t.Fatalf("keepGoing=%v, b started=%v, error=%v", keep, startedB.Load(), err)
+		}
+		if keep && strings.Index(err.Error(), "err-a") > strings.Index(err.Error(), "err-b") {
+			t.Fatalf("errors are not in closure order: %v", err)
+		}
 	}
 }

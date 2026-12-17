@@ -10,18 +10,30 @@ import (
 
 func TestMergeGlobalOptionsBuiltins(t *testing.T) {
 	got, err := MergeGlobalOptions(nil, []string{"host", "arm-gcc"})
-	if err != nil { t.Fatalf("MergeGlobalOptions: %v", err) }
+	if err != nil {
+		t.Fatalf("MergeGlobalOptions: %v", err)
+	}
 	for name, wantValues := range map[string][]string{
 		OptimizationOptionName: {"0", "1", "2", "3", optSize},
 		DebugInfoOptionName:    {axisOn, axisOff},
 		AssertionsOptionName:   {axisOn, axisOff},
 	} {
-		if got[name] == nil { t.Fatalf("%s option missing", name) }
-		if !reflect.DeepEqual(got[name].Values(), wantValues) { t.Errorf("%s values = %v, want %v", name, got[name].Values(), wantValues) }
+		if got[name] == nil {
+			t.Fatalf("%s option missing", name)
+		}
+		if !reflect.DeepEqual(got[name].Values(), wantValues) {
+			t.Errorf("%s values = %v, want %v", name, got[name].Values(), wantValues)
+		}
 	}
-	if got[ToolchainOptionName] == nil { t.Error("toolchain option missing") }
-	if got[ToolchainOptionName].Default() != "host" { t.Errorf("toolchain default = %v, want host (first in list)", got[ToolchainOptionName].Default()) }
-	if !reflect.DeepEqual(got[ToolchainOptionName].Values(), []string{"host", "arm-gcc"}) { t.Errorf("toolchain values = %v", got[ToolchainOptionName].Values()) }
+	if got[ToolchainOptionName] == nil {
+		t.Error("toolchain option missing")
+	}
+	if got[ToolchainOptionName].Default() != "host" {
+		t.Errorf("toolchain default = %v, want host (first in list)", got[ToolchainOptionName].Default())
+	}
+	if !reflect.DeepEqual(got[ToolchainOptionName].Values(), []string{"host", "arm-gcc"}) {
+		t.Errorf("toolchain values = %v", got[ToolchainOptionName].Values())
+	}
 }
 
 func TestMergeGlobalOptionsUserGlobal(t *testing.T) {
@@ -33,8 +45,12 @@ func TestMergeGlobalOptionsUserGlobal(t *testing.T) {
 		"pkg": {"user-flag": userOpt},
 	}
 	got, err := MergeGlobalOptions(all, nil)
-	if err != nil { t.Fatalf("MergeGlobalOptions: %v", err) }
-	if got["user-flag"] != userOpt { t.Error("user-defined global option should be included") }
+	if err != nil {
+		t.Fatalf("MergeGlobalOptions: %v", err)
+	}
+	if got["user-flag"] != userOpt {
+		t.Error("user-defined global option should be included")
+	}
 }
 
 func TestMergeGlobalOptionsConflictTypeMismatch(t *testing.T) {
@@ -45,7 +61,9 @@ func TestMergeGlobalOptionsConflictTypeMismatch(t *testing.T) {
 		"pkg2": {"g": opt2},
 	}
 	_, err := MergeGlobalOptions(all, nil)
-	if err == nil { t.Error("type mismatch should produce error") }
+	if err == nil {
+		t.Error("type mismatch should produce error")
+	}
 }
 
 func TestMergeGlobalOptionsConflictDefaultMismatch(t *testing.T) {
@@ -56,7 +74,9 @@ func TestMergeGlobalOptionsConflictDefaultMismatch(t *testing.T) {
 		"pkg2": {"g": opt2},
 	}
 	_, err := MergeGlobalOptions(all, nil)
-	if err == nil { t.Error("default mismatch should produce error") }
+	if err == nil {
+		t.Error("default mismatch should produce error")
+	}
 }
 
 func TestMergeGlobalOptionsBuiltinMacroOptIn(t *testing.T) {
@@ -69,9 +89,15 @@ func TestMergeGlobalOptionsBuiltinMacroOptIn(t *testing.T) {
 		"pkg": {OptimizationOptionName: mode},
 	}
 	got, err := MergeGlobalOptions(all, nil)
-	if err != nil { t.Fatalf("MergeGlobalOptions: %v", err) }
-	if got[OptimizationOptionName].MacroName() != "CONFIG_BUILD_MODE" { t.Fatalf("mode macro = %q", got[OptimizationOptionName].MacroName()) }
-	if BuiltInGlobalOptions[OptimizationOptionName].MacroName() != "" { t.Fatal("merge must not mutate the built-in option") }
+	if err != nil {
+		t.Fatalf("MergeGlobalOptions: %v", err)
+	}
+	if got[OptimizationOptionName].MacroName() != "CONFIG_BUILD_MODE" {
+		t.Fatalf("mode macro = %q", got[OptimizationOptionName].MacroName())
+	}
+	if BuiltInGlobalOptions[OptimizationOptionName].MacroName() != "" {
+		t.Fatal("merge must not mutate the built-in option")
+	}
 }
 
 func TestMergeGlobalOptionsBuiltinMacroConflict(t *testing.T) {
@@ -86,7 +112,9 @@ func TestMergeGlobalOptionsBuiltinMacroConflict(t *testing.T) {
 		"pkg-a": mode("CONFIG_A"),
 		"pkg-b": mode("CONFIG_B"),
 	}
-	if _, err := MergeGlobalOptions(all, nil); err == nil { t.Fatal("conflicting built-in macro names should fail") }
+	if _, err := MergeGlobalOptions(all, nil); err == nil {
+		t.Fatal("conflicting built-in macro names should fail")
+	}
 }
 
 func TestMergeGlobalOptionsBuiltinMacroMixedDeclarations(t *testing.T) {
@@ -107,9 +135,15 @@ func TestMergeGlobalOptionsBuiltinMacroMixedDeclarations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := MergeGlobalOptions(tc.all, nil)
-			if err != nil { t.Fatalf("MergeGlobalOptions: %v", err) }
-			if got[OptimizationOptionName].MacroName() != "CONFIG_BUILD_MODE" { t.Fatalf("mode macro = %q", got[OptimizationOptionName].MacroName()) }
-			if BuiltInGlobalOptions[OptimizationOptionName].MacroName() != "" { t.Fatal("merge must not mutate the built-in option") }
+			if err != nil {
+				t.Fatalf("MergeGlobalOptions: %v", err)
+			}
+			if got[OptimizationOptionName].MacroName() != "CONFIG_BUILD_MODE" {
+				t.Fatalf("mode macro = %q", got[OptimizationOptionName].MacroName())
+			}
+			if BuiltInGlobalOptions[OptimizationOptionName].MacroName() != "" {
+				t.Fatal("merge must not mutate the built-in option")
+			}
 		})
 	}
 }
@@ -132,8 +166,12 @@ func TestMergeGlobalOptionsMacroNameNoPreference(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := MergeGlobalOptions(tc.all, nil)
-			if err != nil { t.Fatalf("MergeGlobalOptions: %v", err) }
-			if got["flag"].MacroName() != "CONFIG_FLAG" { t.Fatalf("macro = %q", got["flag"].MacroName()) }
+			if err != nil {
+				t.Fatalf("MergeGlobalOptions: %v", err)
+			}
+			if got["flag"].MacroName() != "CONFIG_FLAG" {
+				t.Fatalf("macro = %q", got["flag"].MacroName())
+			}
 		})
 	}
 }
@@ -145,7 +183,9 @@ func TestMergeGlobalOptionsCustomMacroConflict(t *testing.T) {
 		"pkg-a": {"flag": a},
 		"pkg-b": {"flag": b},
 	}
-	if _, err := MergeGlobalOptions(all, nil); err == nil { t.Fatal("conflicting macro names should fail") }
+	if _, err := MergeGlobalOptions(all, nil); err == nil {
+		t.Fatal("conflicting macro names should fail")
+	}
 }
 
 func TestMergeGlobalOptionsValuesMismatch(t *testing.T) {
@@ -155,7 +195,9 @@ func TestMergeGlobalOptionsValuesMismatch(t *testing.T) {
 		"pkg-a": {"c": a},
 		"pkg-b": {"c": b},
 	}
-	if _, err := MergeGlobalOptions(all, nil); err == nil { t.Fatal("values mismatch should fail") }
+	if _, err := MergeGlobalOptions(all, nil); err == nil {
+		t.Fatal("values mismatch should fail")
+	}
 }
 
 func TestMergeGlobalOptionsChipUnionsValuesAndAdoptsDefault(t *testing.T) {
@@ -166,12 +208,20 @@ func TestMergeGlobalOptionsChipUnionsValuesAndAdoptsDefault(t *testing.T) {
 		"firmware": {ChipOptionName: root},
 	}
 	got, err := MergeGlobalOptions(all, nil)
-	if err != nil { t.Fatalf("MergeGlobalOptions: %v", err) }
+	if err != nil {
+		t.Fatalf("MergeGlobalOptions: %v", err)
+	}
 	chipOpt := got[ChipOptionName]
-	if chipOpt.Default() != "chip-a" { t.Fatalf("default = %v, want chip-a", chipOpt.Default()) }
+	if chipOpt.Default() != "chip-a" {
+		t.Fatalf("default = %v, want chip-a", chipOpt.Default())
+	}
 	wantVals := []string{"chip-a", "chip-b", "chip-c"}
-	if !reflect.DeepEqual(chipOpt.Values(), wantVals) { t.Fatalf("values = %v, want %v", chipOpt.Values(), wantVals) }
-	if len(board.Values()) != 2 { t.Fatalf("caller option mutated: %v", board.Values()) }
+	if !reflect.DeepEqual(chipOpt.Values(), wantVals) {
+		t.Fatalf("values = %v, want %v", chipOpt.Values(), wantVals)
+	}
+	if len(board.Values()) != 2 {
+		t.Fatalf("caller option mutated: %v", board.Values())
+	}
 }
 
 func TestMergeGlobalOptionsChipConflictingDefaultsFail(t *testing.T) {
@@ -181,14 +231,18 @@ func TestMergeGlobalOptionsChipConflictingDefaultsFail(t *testing.T) {
 		"pkg-a": {ChipOptionName: a},
 		"pkg-b": {ChipOptionName: b},
 	}
-	if _, err := MergeGlobalOptions(all, nil); err == nil { t.Fatal("conflicting non-empty chip defaults should fail") }
+	if _, err := MergeGlobalOptions(all, nil); err == nil {
+		t.Fatal("conflicting non-empty chip defaults should fail")
+	}
 }
 
 func TestAccessorSetOptions(t *testing.T) {
 	a := NewConfigAccessor(nil, nil)
 	opts := map[string]*Option{"x": {name: "x"}}
 	a.SetOptions(opts)
-	if a.options["x"] == nil { t.Error("SetOptions did not replace") }
+	if a.options["x"] == nil {
+		t.Error("SetOptions did not replace")
+	}
 }
 
 func TestConfigContextAllGlobalFlagsFuncs(t *testing.T) {
@@ -204,17 +258,27 @@ func TestConfigContextAllGlobalFlagsFuncs(t *testing.T) {
 	ctx.AddGlobalLdFlags("-ld")
 	ctx.AddGlobalLinks("-lm")
 
-	if !reflect.DeepEqual(c, []string{"-c"}) { t.Errorf("cflags = %v", c) }
-	if !reflect.DeepEqual(cxx, []string{"-cxx"}) { t.Errorf("cxxflags = %v", cxx) }
-	if !reflect.DeepEqual(ld, []string{"-ld"}) { t.Errorf("ldflags = %v", ld) }
-	if !reflect.DeepEqual(links, []string{"-lm"}) { t.Errorf("links = %v", links) }
+	if !reflect.DeepEqual(c, []string{"-c"}) {
+		t.Errorf("cflags = %v", c)
+	}
+	if !reflect.DeepEqual(cxx, []string{"-cxx"}) {
+		t.Errorf("cxxflags = %v", cxx)
+	}
+	if !reflect.DeepEqual(ld, []string{"-ld"}) {
+		t.Errorf("ldflags = %v", ld)
+	}
+	if !reflect.DeepEqual(links, []string{"-lm"}) {
+		t.Errorf("links = %v", links)
+	}
 }
 
 func TestConfigContextGetOptions(t *testing.T) {
 	ctx := NewConfigContext("app")
 	ctx.Option("foo").SetType(OptionBool)
 	opts := ctx.GetOptions()
-	if len(opts) != 1 || opts["foo"] == nil { t.Errorf("GetOptions = %v", opts) }
+	if len(opts) != 1 || opts["foo"] == nil {
+		t.Errorf("GetOptions = %v", opts)
+	}
 }
 
 func TestBuildContextSetPackage(t *testing.T) {
@@ -231,114 +295,192 @@ func TestCleanContextPackageDelegation(t *testing.T) {
 		SrcCodeDir: "/src/actual",
 	})
 
-	if got := ctx.RecipeDir(); got != "/src" { t.Errorf("RecipeDir = %q", got) }
-	if got := ctx.SourceDir(); got != "/src/actual" { t.Errorf("SourceDir = %q", got) }
-	if got := ctx.BuildDir(); got != "/build" { t.Errorf("BuildDir = %q", got) }
+	if got := ctx.RecipeDir(); got != "/src" {
+		t.Errorf("RecipeDir = %q", got)
+	}
+	if got := ctx.SourceDir(); got != "/src/actual" {
+		t.Errorf("SourceDir = %q", got)
+	}
+	if got := ctx.BuildDir(); got != "/build" {
+		t.Errorf("BuildDir = %q", got)
+	}
 }
 
 func TestCopyFileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.txt")
 	dest := filepath.Join(dir, "dest.txt")
-	if err := os.WriteFile(src, []byte("hello"), 0644); err != nil { t.Fatal(err) }
-	if err := CopyFile(src, dest); err != nil { t.Fatalf("CopyFile: %v", err) }
+	if err := os.WriteFile(src, []byte("hello"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CopyFile(src, dest); err != nil {
+		t.Fatalf("CopyFile: %v", err)
+	}
 	data, err := os.ReadFile(dest)
-	if err != nil { t.Fatalf("read dest: %v", err) }
-	if string(data) != "hello" { t.Errorf("dest content = %q", string(data)) }
+	if err != nil {
+		t.Fatalf("read dest: %v", err)
+	}
+	if string(data) != "hello" {
+		t.Errorf("dest content = %q", string(data))
+	}
 }
 
 func TestCopyFileMissingSrc(t *testing.T) {
 	err := CopyFile("/nonexistent/src", "/nonexistent/dest")
-	if err == nil { t.Error("CopyFile should fail for missing source") }
+	if err == nil {
+		t.Error("CopyFile should fail for missing source")
+	}
 }
 
 func TestCopyDirBasic(t *testing.T) {
 	src := t.TempDir()
 	dest := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("a"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("a"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	sub := filepath.Join(src, "sub")
-	if err := os.Mkdir(sub, 0755); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(sub, "b.txt"), []byte("b"), 0644); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "b.txt"), []byte("b"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
-	if err := CopyDir(src, dest); err != nil { t.Fatalf("CopyDir: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil { t.Errorf("a.txt missing: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, "sub", "b.txt")); err != nil { t.Errorf("sub/b.txt missing: %v", err) }
+	if err := CopyDir(src, dest); err != nil {
+		t.Fatalf("CopyDir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil {
+		t.Errorf("a.txt missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "sub", "b.txt")); err != nil {
+		t.Errorf("sub/b.txt missing: %v", err)
+	}
 }
 
 func TestCopyDirSkipsGit(t *testing.T) {
 	src := t.TempDir()
 	dest := t.TempDir()
-	if err := os.Mkdir(filepath.Join(src, ".git"), 0755); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(src, ".git", "config"), []byte("x"), 0644); err != nil { t.Fatal(err) }
-	if err := CopyDir(src, dest); err != nil { t.Fatalf("CopyDir: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, ".git")); err == nil { t.Error(".git should be skipped") }
+	if err := os.Mkdir(filepath.Join(src, ".git"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".git", "config"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CopyDir(src, dest); err != nil {
+		t.Fatalf("CopyDir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, ".git")); err == nil {
+		t.Error(".git should be skipped")
+	}
 }
 
 func TestCopyDirWithFilter(t *testing.T) {
 	src := t.TempDir()
 	dest := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "keep.c"), []byte("k"), 0644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(src, "skip.o"), []byte("s"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(src, "keep.c"), []byte("k"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "skip.o"), []byte("s"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	filter := func(path string, isDir bool) bool {
 		_, file := filepath.Split(path)
 		_ = file
 		ext := filepath.Ext(path)
 		return ext != ".o"
 	}
-	if err := CopyDirWithFilter(src, dest, filter); err != nil { t.Fatalf("CopyDirWithFilter: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, "keep.c")); err != nil { t.Errorf("keep.c missing: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, "skip.o")); err == nil { t.Error("skip.o should be filtered out") }
+	if err := CopyDirWithFilter(src, dest, filter); err != nil {
+		t.Fatalf("CopyDirWithFilter: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "keep.c")); err != nil {
+		t.Errorf("keep.c missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "skip.o")); err == nil {
+		t.Error("skip.o should be filtered out")
+	}
 }
 
 func TestCopyDirIfExists(t *testing.T) {
 	dest := t.TempDir()
-	if err := CopyDirIfExists("/nonexistent_src_xyz", dest); err != nil { t.Errorf("CopyDirIfExists with missing src should be no-op: %v", err) }
+	if err := CopyDirIfExists("/nonexistent_src_xyz", dest); err != nil {
+		t.Errorf("CopyDirIfExists with missing src should be no-op: %v", err)
+	}
 
 	src := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("a"), 0644); err != nil { t.Fatal(err) }
-	if err := CopyDirIfExists(src, dest); err != nil { t.Fatalf("CopyDirIfExists: %v", err) }
-	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil { t.Errorf("a.txt missing: %v", err) }
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("a"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CopyDirIfExists(src, dest); err != nil {
+		t.Fatalf("CopyDirIfExists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "a.txt")); err != nil {
+		t.Errorf("a.txt missing: %v", err)
+	}
 }
 
 func TestMatchPatterns(t *testing.T) {
 	patterns := []string{"*.c", "*.h"}
-	if !MatchPatterns(patterns, "foo.c") { t.Error("foo.c should match *.c") }
-	if !MatchPatterns(patterns, "bar.h") { t.Error("bar.h should match *.h") }
-	if MatchPatterns(patterns, "skip.o") { t.Error("skip.o should not match") }
+	if !MatchPatterns(patterns, "foo.c") {
+		t.Error("foo.c should match *.c")
+	}
+	if !MatchPatterns(patterns, "bar.h") {
+		t.Error("bar.h should match *.h")
+	}
+	if MatchPatterns(patterns, "skip.o") {
+		t.Error("skip.o should not match")
+	}
 }
 
 func TestWriteConfigHeader(t *testing.T) {
 	dir := t.TempDir()
 	content := "#ifndef VMAKE_AUTOCONF_H\n#define VMAKE_AUTOCONF_H\n#define X 1\n#endif\n"
-	if err := WriteConfigHeader(dir, content); err != nil { t.Fatalf("WriteConfigHeader: %v", err) }
+	if err := WriteConfigHeader(dir, content); err != nil {
+		t.Fatalf("WriteConfigHeader: %v", err)
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "autoconf.h"))
-	if err != nil { t.Fatalf("read: %v", err) }
-	if string(data) != content { t.Errorf("content = %q", string(data)) }
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(data) != content {
+		t.Errorf("content = %q", string(data))
+	}
 
-	if err := WriteConfigHeader(dir, content); err != nil { t.Errorf("idempotent write should succeed: %v", err) }
+	if err := WriteConfigHeader(dir, content); err != nil {
+		t.Errorf("idempotent write should succeed: %v", err)
+	}
 }
 
 func TestWriteConfigHeaderOverwriteOnChange(t *testing.T) {
 	dir := t.TempDir()
 	first := "#define A 1"
-	if err := WriteConfigHeader(dir, first); err != nil { t.Fatal(err) }
+	if err := WriteConfigHeader(dir, first); err != nil {
+		t.Fatal(err)
+	}
 	second := "#define B 2"
-	if err := WriteConfigHeader(dir, second); err != nil { t.Fatal(err) }
+	if err := WriteConfigHeader(dir, second); err != nil {
+		t.Fatal(err)
+	}
 	data, _ := os.ReadFile(filepath.Join(dir, "autoconf.h"))
-	if string(data) != second { t.Errorf("after change = %q, want %q", string(data), second) }
+	if string(data) != second {
+		t.Errorf("after change = %q, want %q", string(data), second)
+	}
 }
 
 func TestApplyKConfigPatches(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".config")
 	original := "CONFIG_FOO=n\nCONFIG_BAR=y\n"
-	if err := os.WriteFile(path, []byte(original), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	ApplyKConfigPatches(path, map[string]string{
 		"CONFIG_FOO=n": "CONFIG_FOO=y",
 	})
 	data, _ := os.ReadFile(path)
-	if string(data) != "CONFIG_FOO=y\nCONFIG_BAR=y\n" { t.Errorf("patched = %q", string(data)) }
+	if string(data) != "CONFIG_FOO=y\nCONFIG_BAR=y\n" {
+		t.Errorf("patched = %q", string(data))
+	}
 }
 
 func TestApplyKConfigPatchesEmptyMapNoOp(t *testing.T) {
@@ -349,20 +491,26 @@ func TestApplyKConfigPatchesEmptyMapNoOp(t *testing.T) {
 
 	ApplyKConfigPatches(path, nil)
 	data, _ := os.ReadFile(path)
-	if string(data) != original { t.Errorf("empty patches should be no-op, got %q", string(data)) }
+	if string(data) != original {
+		t.Errorf("empty patches should be no-op, got %q", string(data))
+	}
 }
 
 func TestApplyKConfigPatchesBareNameDoesNotOvermatch(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".config")
 	original := "CONFIG_FOO=n\nCONFIG_FOO_BAR=y\n"
-	if err := os.WriteFile(path, []byte(original), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	ApplyKConfigPatches(path, map[string]string{
 		"CONFIG_FOO": "CONFIG_FOO=y",
 	})
 	data, _ := os.ReadFile(path)
-	if string(data) != "CONFIG_FOO=y\nCONFIG_FOO_BAR=y\n" { t.Errorf("patched = %q, want bare name to not over-match CONFIG_FOO_BAR", string(data)) }
+	if string(data) != "CONFIG_FOO=y\nCONFIG_FOO_BAR=y\n" {
+		t.Errorf("patched = %q, want bare name to not over-match CONFIG_FOO_BAR", string(data))
+	}
 }
 
 func TestApplyKConfigPatchesMissingFile(t *testing.T) {
@@ -375,40 +523,58 @@ func TestEnsureConfigExistingValid(t *testing.T) {
 	_ = os.WriteFile(configPath, []byte("CONFIG_X=y\n"), 0644)
 
 	ctx := NewBuildContext("fw", nil)
-	if ctx.EnsureConfig(dir) { t.Error("EnsureConfig should return false when valid .config exists") }
+	if ctx.EnsureConfig(dir) {
+		t.Error("EnsureConfig should return false when valid .config exists")
+	}
 }
 
 func TestEnsureConfigMissingTriggersMake(t *testing.T) {
-	if runtime.GOOS == "windows" { t.Skip("make may not be on PATH on Windows") }
+	if runtime.GOOS == "windows" {
+		t.Skip("make may not be on PATH on Windows")
+	}
 	dir := t.TempDir()
 	ctx := NewBuildContext("linux", nil)
 	testBindBuildRuntime(ctx, BindPhaseFacts{
 		EnsureConfig: func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error) {
-			if err := runMake(srcDir, nil, "defconfig"); err != nil { return false, err }
+			if err := runMake(srcDir, nil, "defconfig"); err != nil {
+				return false, err
+			}
 			return true, nil
 		},
 	})
 
 	makePath, err := findFakeMake(dir)
-	if err != nil { t.Skip("could not create fake make:", err) }
+	if err != nil {
+		t.Skip("could not create fake make:", err)
+	}
 
 	origPath := os.Getenv("PATH")
 	os.Setenv("PATH", filepath.Dir(makePath)+":"+origPath)
 	defer os.Setenv("PATH", origPath)
 
 	created := ctx.EnsureConfig(dir)
-	if !created { t.Error("EnsureConfig should return true when it had to generate") }
+	if !created {
+		t.Error("EnsureConfig should return true when it had to generate")
+	}
 	data, err := os.ReadFile(filepath.Join(dir, ".config"))
-	if err != nil { t.Fatalf(".config not created: %v", err) }
-	if len(data) == 0 { t.Error(".config should not be empty") }
+	if err != nil {
+		t.Fatalf(".config not created: %v", err)
+	}
+	if len(data) == 0 {
+		t.Error(".config should not be empty")
+	}
 }
 
 func findFakeMake(dir string) (string, error) {
 	makeDir := filepath.Join(dir, "fakebin")
-	if err := os.Mkdir(makeDir, 0755); err != nil { return "", err }
+	if err := os.Mkdir(makeDir, 0755); err != nil {
+		return "", err
+	}
 	makePath := filepath.Join(makeDir, "make")
 	script := []byte("#!/bin/sh\ncase \"$1\" in -j[1-9]*) shift ;; *) exit 2 ;; esac\n[ \"$1\" = \"defconfig\" ] && echo \"CONFIG_FAKE=y\" > .config\n")
-	if err := os.WriteFile(makePath, script, 0755); err != nil { return "", err }
+	if err := os.WriteFile(makePath, script, 0755); err != nil {
+		return "", err
+	}
 	return makePath, nil
 }
 
@@ -417,26 +583,42 @@ func TestPackageHomepageAndMetadata(t *testing.T) {
 		SetHomepage("https://example.com").
 		SetDescription("desc").
 		SetLicense("MIT")
-	if p.Homepage() != "https://example.com" { t.Errorf("Homepage = %q", p.Homepage()) }
-	if p.Description() != "desc" { t.Errorf("Description = %q", p.Description()) }
-	if p.License() != "MIT" { t.Errorf("License = %q", p.License()) }
+	if p.Homepage() != "https://example.com" {
+		t.Errorf("Homepage = %q", p.Homepage())
+	}
+	if p.Description() != "desc" {
+		t.Errorf("Description = %q", p.Description())
+	}
+	if p.License() != "MIT" {
+		t.Errorf("License = %q", p.License())
+	}
 }
 
 func TestPackageSubmodules(t *testing.T) {
 	p := NewPackage()
-	if p.Submodules() { t.Error("default should be false") }
+	if p.Submodules() {
+		t.Error("default should be false")
+	}
 	p.SetSubmodules(true)
-	if !p.Submodules() { t.Error("should be true after SetSubmodules(true)") }
+	if !p.Submodules() {
+		t.Error("should be true after SetSubmodules(true)")
+	}
 }
 
 func TestPackageScriptDir(t *testing.T) {
 	p := NewPackage()
 	p.SetScriptDir("/script")
-	if p.RecipeDir() != "/script" { t.Errorf("RecipeDir = %q", p.RecipeDir()) }
+	if p.RecipeDir() != "/script" {
+		t.Errorf("RecipeDir = %q", p.RecipeDir())
+	}
 }
 
 func TestPackageGetVersionsEmpty(t *testing.T) {
 	p := NewPackage()
-	if len(p.GetVersions()) != 0 { t.Errorf("GetVersions on empty = %v", p.GetVersions()) }
-	if _, err := p.SelectVersion(""); err == nil { t.Error("SelectVersion on no versions should error") }
+	if len(p.GetVersions()) != 0 {
+		t.Errorf("GetVersions on empty = %v", p.GetVersions())
+	}
+	if _, err := p.SelectVersion(""); err == nil {
+		t.Error("SelectVersion on no versions should error")
+	}
 }

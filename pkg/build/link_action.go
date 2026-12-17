@@ -39,14 +39,20 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		action.Inputs = append(action.Inputs, source)
 		operation := "copy"
 		if runtime.GOOS != "windows" {
-			if len(target.PostLinkSteps()) == 0 { operation = "symlink" }
-			if buildProductPath(info, workDir, source) { action.StatInputs = append(action.StatInputs, source) }
+			if len(target.PostLinkSteps()) == 0 {
+				operation = "symlink"
+			}
+			if buildProductPath(info, workDir, source) {
+				action.StatInputs = append(action.StatInputs, source)
+			}
 		}
 		linkCommand = commandSpec{Program: operation, Args: []string{source, resolved.OutputPath}}
 	} else {
 		if target.Kind() == api.TargetBinary || target.Kind() == api.TargetShared {
 			policy.CXX, err = s.needsCXXLink(resolved.Node, resolved.SourceFiles)
-			if err != nil { return nil, err }
+			if err != nil {
+				return nil, err
+			}
 		}
 		allObjs := append(append([]string{}, objs...), resolved.DepArtifacts...)
 		switch target.Kind() {
@@ -63,50 +69,74 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 			linkCommand = prof.linker.staticCommand(objects, resolved.OutputPath, workDir)
 		case api.TargetShared:
 			flags := append([]string{}, resolved.AllLdFlags...)
-			for _, link := range resolved.AllLinks { flags = append(flags, "-l"+link) }
+			for _, link := range resolved.AllLinks {
+				flags = append(flags, "-l"+link)
+			}
 			linkCommand, err = prof.linker.sharedCommand(allObjs, flags, resolved.OutputPath, policy, workDir)
 		case api.TargetObject:
 			inputs, inErr := selectObjectLinkInputs(objs, resolved.ObjectInputs)
-			if inErr != nil { return nil, inErr }
+			if inErr != nil {
+				return nil, inErr
+			}
 			linkCommand = prof.linker.objectCommand(inputs, resolved.AllCFlags, resolved.AllLdFlags, resolved.OutputPath, workDir)
 		default:
 			return nil, fmt.Errorf("target %s has unknown kind %q", resolved.Node.FullName, target.Kind())
 		}
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		if target.Kind() == api.TargetBinary || target.Kind() == api.TargetShared {
 			libraries := externalLinkInputs(workDir, policy.TargetOS, env["LIBRARY_PATH"], resolved.AllLinks, resolved.AllLdFlags)
 			action.Inputs = append(action.Inputs, libraries...)
-			if runtime.GOOS == "windows" { s.hashes.evict(workDir, libraries) }
+			if runtime.GOOS == "windows" {
+				s.hashes.evict(workDir, libraries)
+			}
 		}
 		linkCommand = linkCommandForHost(runtime.GOOS, workDir, resolveWorkPath(workDir, info.RspDir()), linkCommand)
-		if importLibrary := resolved.Placement.ImportLib; importLibrary != "" { action.Outputs = append(action.Outputs, importLibrary) }
+		if importLibrary := resolved.Placement.ImportLib; importLibrary != "" {
+			action.Outputs = append(action.Outputs, importLibrary)
+		}
 	}
 	action.Inputs = append(action.Inputs, resolved.VersionScript, resolved.LinkerScript)
-	for _, dep := range target.PostLinkDeps() { action.Inputs = append(action.Inputs, expandBuildDirToken(info.EffectiveBuildDir(), dep)) }
+	for _, dep := range target.PostLinkDeps() {
+		action.Inputs = append(action.Inputs, expandBuildDirToken(info.EffectiveBuildDir(), dep))
+	}
 	action.Outputs = append(action.Outputs, postLinkOutputPaths(target, workDir, resolved.OutputPath)...)
 	postCommands, err := s.postLinkCommands(prof, target, workDir, resolved.OutputPath)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	action.Commands = append([]commandSpec{linkCommand}, postCommands...)
 	action.SignatureInputs = append([]string{}, action.Inputs...)
 	action.Environment, err = digestValue(env)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return action, nil
 }
 
 func linkCommandForHost(hostOS, workDir, rspDir string, command commandSpec) commandSpec {
 	dir := responseFileDir(hostOS, rspDir)
-	if dir == "" || len(command.Args) == 0 { return command }
+	if dir == "" || len(command.Args) == 0 {
+		return command
+	}
 	file := responseFileFor(dir, command.Args)
 	return commandSpec{Program: command.Program, Args: []string{responseFileArg(hostOS, workDir, file)}, response: file}
 }
 
 // buildProductPath reports whether path was produced by the package's build.
 func buildProductPath(info *PkgInfo, workDir, path string) bool {
-	if info == nil || path == "" { return false }
+	if info == nil || path == "" {
+		return false
+	}
 	clean := filepath.Clean(path)
 	for _, dir := range []string{info.EffectiveBuildDir(), info.InstallDir} {
-		if dir == "" { continue }
-		if hasPathPrefix(clean, filepath.Clean(resolveWorkPath(workDir, dir))) { return true }
+		if dir == "" {
+			continue
+		}
+		if hasPathPrefix(clean, filepath.Clean(resolveWorkPath(workDir, dir))) {
+			return true
+		}
 	}
 	return false
 }

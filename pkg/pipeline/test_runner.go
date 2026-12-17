@@ -50,42 +50,62 @@ func ValidateTestExecution(platform api.Platform, hostOS string) error {
 }
 
 func ValidateTestProject(ctx *RuntimeContext) error {
-	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit { return nil }
+	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
+		return nil
+	}
 	needed, err := ComputeNeeded(ctx)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	roots := needed.Roots
 	sort.Strings(roots)
 	if len(roots) == 0 {
 		platform, err := ProjectPlatform(ctx)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		return ValidateTestExecution(platform, runtime.GOOS)
 	}
 	var firstErr error
 	for _, name := range roots {
 		platform, err := PackagePlatform(ctx, name)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		if err := ValidateTestExecution(platform, runtime.GOOS); err == nil {
 			return nil
-		} else if firstErr == nil { firstErr = err }
+		} else if firstErr == nil {
+			firstErr = err
+		}
 	}
 	return firstErr
 }
 
 func BoundedTestOutput(output string) string {
 	output = strings.TrimSpace(output)
-	if len(output) <= BuildTestOutputLimit { return output }
+	if len(output) <= BuildTestOutputLimit {
+		return output
+	}
 	keep := BuildTestOutputLimit - len(BuildTestOutputMarker)
 	tail := output[len(output)-keep:]
-	for len(tail) > 0 && !utf8.RuneStart(tail[0]) { tail = tail[1:] }
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
 	return BuildTestOutputMarker + tail
 }
 
 func TestExitCode(err error) (int, string) {
-	if err == nil { return 0, "" }
+	if err == nil {
+		return 0, ""
+	}
 	var exitErr *osexec.ExitError
 	if errors.As(err, &exitErr) {
-		if signal, ok := testProcessSignal(exitErr); ok { return -1, signal }
-		if code := exitErr.ExitCode(); code >= 0 { return code, "" }
+		if signal, ok := testProcessSignal(exitErr); ok {
+			return -1, signal
+		}
+		if code := exitErr.ExitCode(); code >= 0 {
+			return code, ""
+		}
 	}
 	return 1, ""
 }
@@ -94,21 +114,35 @@ func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error)
 	var tests []TestResult
 
 	collectFromGraph := func(unitName string, graph *build.BuildGraph, layouts map[string]*build.PackageLayout, placements map[string]build.ArtifactPlacement) error {
-		if graph == nil { return nil }
+		if graph == nil {
+			return nil
+		}
 		for _, fullName := range graph.Order {
 			node, err := graph.GetNode(fullName)
-			if err != nil { continue }
-			if !node.Target.IsTest() || !node.Target.IsDefault() { continue }
-			if node.Target.Kind() != api.TargetBinary { continue }
+			if err != nil {
+				continue
+			}
+			if !node.Target.IsTest() || !node.Target.IsDefault() {
+				continue
+			}
+			if node.Target.Kind() != api.TargetBinary {
+				continue
+			}
 
 			layout, ok := layouts[node.PkgName]
-			if !ok || layout == nil { return fmt.Errorf("test target %s has no resolved package layout", fullName) }
+			if !ok || layout == nil {
+				return fmt.Errorf("test target %s has no resolved package layout", fullName)
+			}
 			platform := layout.Platform
 			placement, ok := placements[fullName]
-			if !ok || placement.OutputPath == "" { return fmt.Errorf("test target %s has no build placement", fullName) }
+			if !ok || placement.OutputPath == "" {
+				return fmt.Errorf("test target %s has no build placement", fullName)
+			}
 			outputPath := placement.OutputPath
 			if err := ValidateTestExecution(platform, runtime.GOOS); err != nil {
-				if unitName != "" { return fmt.Errorf("unit %q: %w", unitName, err) }
+				if unitName != "" {
+					return fmt.Errorf("unit %q: %w", unitName, err)
+				}
 				return err
 			}
 			if _, err := os.Stat(outputPath); err != nil {
@@ -128,18 +162,28 @@ func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error)
 	}
 
 	if result.MultiUnit {
-		for _, u := range result.Units { if err := collectFromGraph(u.Name, u.Graph, u.Layouts, u.TargetPlacements); err != nil { return nil, err } }
+		for _, u := range result.Units {
+			if err := collectFromGraph(u.Name, u.Graph, u.Layouts, u.TargetPlacements); err != nil {
+				return nil, err
+			}
+		}
 	} else {
-		if err := collectFromGraph("", result.Graph, result.Layouts, result.TargetPlacements); err != nil { return nil, err }
+		if err := collectFromGraph("", result.Graph, result.Layouts, result.TargetPlacements); err != nil {
+			return nil, err
+		}
 	}
 
-	if len(tests) == 0 { return nil, ErrNoTestTargets }
+	if len(tests) == 0 {
+		return nil, ErrNoTestTargets
+	}
 
 	vlog.Info("")
 	vlog.Info("Running %d test(s)...", len(tests))
 
 	for i := range tests {
-		if err := ctx.Err(); err != nil { return tests[:i], err }
+		if err := ctx.Err(); err != nil {
+			return tests[:i], err
+		}
 		t := &tests[i]
 		vlog.Info("")
 		vlog.Info("[%s]", t.FullName)
@@ -175,8 +219,14 @@ func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error)
 
 	vlog.Info("")
 	failed := 0
-	for _, test := range tests { if !test.Passed { failed++ } }
+	for _, test := range tests {
+		if !test.Passed {
+			failed++
+		}
+	}
 
-	if failed > 0 { return tests, fmt.Errorf("%d test(s) failed", failed) }
+	if failed > 0 {
+		return tests, fmt.Errorf("%d test(s) failed", failed)
+	}
 	return tests, nil
 }

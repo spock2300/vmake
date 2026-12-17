@@ -50,8 +50,12 @@ func Main(p *api.Package) {
 }
 
 func TestVoidPostLinkConsumption(t *testing.T) {
-	if runtime.GOOS != "linux" { t.Skip("requires ELF post-link tools") }
-	if _, err := exec.LookPath("objcopy"); err != nil { t.Skip(err) }
+	if runtime.GOOS != "linux" {
+		t.Skip("requires ELF post-link tools")
+	}
+	if _, err := exec.LookPath("objcopy"); err != nil {
+		t.Skip(err)
+	}
 	const header = `package main
 import (
  "os"
@@ -106,17 +110,25 @@ func Main(p *api.Package) {
 			}
 			writeExtensionFile(t, filepath.Join(prod, "main.c"), "int main(void) { return 0; }\n")
 			writeExtensionFile(t, filepath.Join(dir, "build.go"), main+strings.ReplaceAll(consumer, "PREFIX", tc.prefix))
-			if out, stderr, code := runBuildCommand(t, dir, "build"); code != 0 { t.Fatalf("%s %s", out, stderr) }
+			if out, stderr, code := runBuildCommand(t, dir, "build"); code != 0 {
+				t.Fatalf("%s %s", out, stderr)
+			}
 			read := func(root, name string) string {
 				t.Helper()
 				matches, err := filepath.Glob(filepath.Join(root, "build", "*", name))
-				if err != nil || len(matches) != 1 { t.Fatalf("%s: %v %v", name, matches, err) }
+				if err != nil || len(matches) != 1 {
+					t.Fatalf("%s: %v %v", name, matches, err)
+				}
 				data, err := os.ReadFile(matches[0])
-				if err != nil || len(data) == 0 { t.Fatalf("%s: empty or unreadable: %v", name, err) }
+				if err != nil || len(data) == 0 {
+					t.Fatalf("%s: empty or unreadable: %v", name, err)
+				}
 				return string(data)
 			}
 			for _, name := range []string{"firmware.bin", "firmware.hex", "native.bin", "native.hex"} {
-				if read(dir, "read-"+name) != read(prod, name) { t.Errorf("wrong artifact: %s", name) }
+				if read(dir, "read-"+name) != read(prod, name) {
+					t.Errorf("wrong artifact: %s", name)
+				}
 			}
 		})
 	}

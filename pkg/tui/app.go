@@ -20,16 +20,22 @@ type ConfigResult struct {
 }
 
 func (r *ConfigResult) Commit(publish func(*config.ResolvedProjectConfig) error) (*config.ConfigFile, error) {
-	if r == nil || r.Session == nil { return nil, nil }
+	if r == nil || r.Session == nil {
+		return nil, nil
+	}
 	return r.Session.Commit(publish)
 }
 
 func Run(in Input) (*ConfigResult, error) {
-	if in.Save == nil { return nil, fmt.Errorf("configuration editor requires a save callback") }
+	if in.Save == nil {
+		return nil, fmt.Errorf("configuration editor requires a save callback")
+	}
 	m := NewModel(in)
 	defer m.stopGuideJob()
 	p := tea.NewProgram(&m, tea.WithAltScreen(), tea.WithMouseCellMotion())
-	if _, err := p.Run(); err != nil { return nil, err }
+	if _, err := p.Run(); err != nil {
+		return nil, err
+	}
 	return m.result(), nil
 }
 
@@ -41,11 +47,15 @@ func (m *Model) result() *ConfigResult {
 }
 
 func getToolchainValue(globalValues map[string]any) string {
-	if tc, ok := globalValues["toolchain"].(string); ok { return tc }
+	if tc, ok := globalValues["toolchain"].(string); ok {
+		return tc
+	}
 	return ""
 }
 
-func (m *Model) Init() tea.Cmd { return nil }
+func (m *Model) Init() tea.Cmd {
+	return nil
+}
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.syncScroll()
@@ -61,27 +71,43 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.runningMenuconfig = false
-		if msg.err == nil && ed.KConfigInput(msg.pkgName) != msg.input { msg.err = fmt.Errorf("Kconfig draft changed during editing") }
+		if msg.err == nil && ed.KConfigInput(msg.pkgName) != msg.input {
+			msg.err = fmt.Errorf("Kconfig draft changed during editing")
+		}
 		ed.RecordKConfigError(msg.pkgName, msg.err)
-		if msg.err == nil && msg.text != "" { ed.SetKConfigText(msg.pkgName, msg.text) }
+		if msg.err == nil && msg.text != "" {
+			ed.SetKConfigText(msg.pkgName, msg.text)
+		}
 		m.menuconfigErr = m.sess().CaptureError()
 		return m, nil
 	case tea.KeyMsg:
 		if m.inputRestricted() {
-			if msg.Type == tea.KeyCtrlC && !m.sess().HasChanges() && !m.descEditing && !m.editing && m.kconfig == nil && !m.runningMenuconfig { return m, tea.Quit }
+			if msg.Type == tea.KeyCtrlC && !m.sess().HasChanges() && !m.descEditing && !m.editing && m.kconfig == nil && !m.runningMenuconfig {
+				return m, tea.Quit
+			}
 			return m, nil
 		}
-		if m.guide.job != nil || m.guide.trial != nil { return m, m.trialAction(msg.String()) }
+		if m.guide.job != nil || m.guide.trial != nil {
+			return m, m.trialAction(msg.String())
+		}
 		return m.handleKey(msg)
 	case tea.MouseMsg:
-		if m.inputRestricted() || m.kconfig != nil { return m, nil }
-		if m.guide.job != nil || m.guide.trial != nil { return m, m.trialMouse(msg) }
+		if m.inputRestricted() || m.kconfig != nil {
+			return m, nil
+		}
+		if m.guide.job != nil || m.guide.trial != nil {
+			return m, m.trialMouse(msg)
+		}
 		return m.handleMouse(msg)
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		if m.kconfig != nil { m.kconfig.clampScroll(m.kconfigBodyHeight()) }
-		if !tooSmallSize(m.width, m.height) && m.ed().DisabledReason() == "" { m.ensureTreeCursorVisible() }
+		if m.kconfig != nil {
+			m.kconfig.clampScroll(m.kconfigBodyHeight())
+		}
+		if !tooSmallSize(m.width, m.height) && m.ed().DisabledReason() == "" {
+			m.ensureTreeCursorVisible()
+		}
 		return m, nil
 	}
 	return m, nil
@@ -92,19 +118,33 @@ func (m *Model) inputRestricted() bool {
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.kconfig != nil { return m.handleKConfigKey(msg) }
+	if m.kconfig != nil {
+		return m.handleKConfigKey(msg)
+	}
 
-	if m.confirmQuit { return m.handleConfirmKey(msg) }
+	if m.confirmQuit {
+		return m.handleConfirmKey(msg)
+	}
 
-	if m.overlay != overlayNone { return m.handleOverlayKey(msg) }
+	if m.overlay != overlayNone {
+		return m.handleOverlayKey(msg)
+	}
 
-	if m.editing { return m.handleEditKey(msg) }
+	if m.editing {
+		return m.handleEditKey(msg)
+	}
 
-	if m.descEditing { return m.handleDescEditKey(msg) }
+	if m.descEditing {
+		return m.handleDescEditKey(msg)
+	}
 
-	if m.runningMenuconfig { return m, nil }
+	if m.runningMenuconfig {
+		return m, nil
+	}
 
-	if m.filterActive { return m.handleFilterKey(msg) }
+	if m.filterActive {
+		return m.handleFilterKey(msg)
+	}
 	if m.filterInput != "" {
 		switch msg.String() {
 		case "esc":
@@ -131,7 +171,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.guide.enabled && m.ed().DisabledReason() == "" {
 		switch msg.String() {
 		case "e":
-			if m.guideAvailable() { return m, m.startGuide(false) }
+			if m.guideAvailable() {
+				return m, m.startGuide(false)
+			}
 		case "ctrl+k":
 			return m, m.startGuide(true)
 		case "U":
@@ -139,7 +181,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.guideKeyAction(msg.String()) { return m, nil }
+	if m.guideKeyAction(msg.String()) {
+		return m, nil
+	}
 	switch msg.String() {
 	case "f1":
 		m.overlay = overlayHelp
@@ -154,7 +198,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.choiceCursor = m.sess().ActiveIndex()
 			m.choiceOff = 0
 			m.choiceValues = nil
-			for i, scope := range m.sess().Scopes() { m.choiceValues = append(m.choiceValues, fmt.Sprintf("%d: %s", i+1, scope.Name())) }
+			for i, scope := range m.sess().Scopes() {
+				m.choiceValues = append(m.choiceValues, fmt.Sprintf("%d: %s", i+1, scope.Name()))
+			}
 		}
 		return m, nil
 	case "<":
@@ -211,15 +257,21 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.focusArea = (m.focusArea - 1 + 2) % 2
 		return m, nil
 	case "D":
-		if m.layout().descRow.height > 0 { m.startDescriptionEdit() }
+		if m.layout().descRow.height > 0 {
+			m.startDescriptionEdit()
+		}
 		return m, nil
 	case "a":
 		m.toggleAdvanced()
 		return m, nil
 	}
 
-	if m.focusArea == 0 { return m.handleTreeKey(msg) }
-	if m.guidePage() != guideOptions { return m, nil }
+	if m.focusArea == 0 {
+		return m.handleTreeKey(msg)
+	}
+	if m.guidePage() != guideOptions {
+		return m, nil
+	}
 	return m.handleOptionsKey(msg)
 }
 
@@ -248,7 +300,9 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			pkg, opt := m.findFirstMatch(query)
-			if pkg == "" { return m, nil }
+			if pkg == "" {
+				return m, nil
+			}
 			m.endSearch()
 			m.jumpToMatch(pkg, opt)
 		} else {
@@ -289,14 +343,28 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if tooSmallSize(m.width, m.height) || msg.X < 0 || msg.Y < 0 || msg.X >= m.width || msg.Y >= m.height { return m, nil }
-	if !mouseLeftPress(msg) && mouseWheel(msg) == 0 { return m, nil }
+	if tooSmallSize(m.width, m.height) || msg.X < 0 || msg.Y < 0 || msg.X >= m.width || msg.Y >= m.height {
+		return m, nil
+	}
+	if !mouseLeftPress(msg) && mouseWheel(msg) == 0 {
+		return m, nil
+	}
 	s := m.layout()
-	if m.confirmQuit { return m.handleConfirmMouse(msg, s) }
-	if m.overlay != overlayNone { return m.handleOverlayMouse(msg, s) }
-	if m.editing { return m.handleEditingMouse(msg, s) }
-	if m.descEditing { return m.handleDescriptionMouse(msg, s) }
-	if m.filterActive || m.runningMenuconfig { return m, nil }
+	if m.confirmQuit {
+		return m.handleConfirmMouse(msg, s)
+	}
+	if m.overlay != overlayNone {
+		return m.handleOverlayMouse(msg, s)
+	}
+	if m.editing {
+		return m.handleEditingMouse(msg, s)
+	}
+	if m.descEditing {
+		return m.handleDescriptionMouse(msg, s)
+	}
+	if m.filterActive || m.runningMenuconfig {
+		return m, nil
+	}
 
 	mx, my := msg.X, msg.Y
 	if m.filterInput != "" {
@@ -311,7 +379,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if handled, cmd := m.guideMouse(msg, s); handled { return m, cmd }
+	if handled, cmd := m.guideMouse(msg, s); handled {
+		return m, cmd
+	}
 	if m.ed().DisabledReason() == "" && mouseLeftPress(msg) && s.advancedToggle.contains(mx, my) {
 		m.toggleAdvanced()
 		return m, nil
@@ -332,7 +402,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	if m.ed().DisabledReason() != "" || my < s.headerH || my >= s.headerH+s.mainH { return m, nil }
+	if m.ed().DisabledReason() != "" || my < s.headerH || my >= s.headerH+s.mainH {
+		return m, nil
+	}
 	inTree := mx < s.treeW
 	inGraph := !inTree && s.graphH > 0 && my < s.headerH+s.graphH
 
@@ -341,11 +413,15 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if inTree {
 			m.focusArea = 0
 			for _, target := range s.treeRows {
-				if my < target.y || my >= target.y+target.height { continue }
+				if my < target.y || my >= target.y+target.height {
+					continue
+				}
 				idx := target.index
 				m.treeCursor = idx
 				m.selectCurrentNode()
-				if len(m.flat[idx].Children) > 0 { m.activateTree() }
+				if len(m.flat[idx].Children) > 0 {
+					m.activateTree()
+				}
 				m.ensureTreeCursorVisible()
 				break
 			}
@@ -358,7 +434,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 						m.downEdgeSelected = true
 						m.downEdgeIdx++
 					}
-				} else if hit.pkgName != "" { m.jumpToGraphNeighbor(hit.pkgName, true) }
+				} else if hit.pkgName != "" {
+					m.jumpToGraphNeighbor(hit.pkgName, true)
+				}
 			}
 		} else {
 			m.focusArea = 1
@@ -390,9 +468,13 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) moveTreeCursor(delta int) {
-	if len(m.flat) == 0 { return }
+	if len(m.flat) == 0 {
+		return
+	}
 	next := clamp(m.treeCursor+delta, 0, len(m.flat)-1)
-	if next == m.treeCursor { return }
+	if next == m.treeCursor {
+		return
+	}
 	m.navHistory = nil
 	m.upEdgeIdx = 0
 	m.downEdgeIdx = 0
@@ -408,14 +490,18 @@ func (m *Model) moveOptionCursor(delta int) {
 
 func (m *Model) requestSave() (tea.Model, tea.Cmd) {
 	m.confirmQuit = false
-	if !m.sess().CanEdit() { return m, nil }
+	if !m.sess().CanEdit() {
+		return m, nil
+	}
 	if err := m.sess().CaptureError(); err != nil {
 		m.menuconfigErr = err
 		m.showFailure(err)
 		return m, nil
 	}
 	for _, scope := range m.sess().Scopes() {
-		if !scope.HasChanges() || scope.DisabledReason() != "" { continue }
+		if !scope.HasChanges() || scope.DisabledReason() != "" {
+			continue
+		}
 		for _, d := range scope.Diagnostics() {
 			if d.Blocking {
 				m.showFailure(fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message))
@@ -451,7 +537,9 @@ func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
 		m.confirmBtn = (m.confirmBtn - 1 + 2) % 2
 		return m, nil
 	case "enter":
-		if m.confirmBtn == 0 { return m.requestSave() }
+		if m.confirmBtn == 0 {
+			return m.requestSave()
+		}
 		m.saved = false
 		return m, tea.Quit
 	case "esc":
@@ -492,13 +580,19 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "up", "k":
-		if m.choiceCursor > 0 { m.choiceCursor-- }
+		if m.choiceCursor > 0 {
+			m.choiceCursor--
+		}
 	case "down", "j":
-		if m.choiceCursor < len(m.choiceValues)-1 { m.choiceCursor++ }
+		if m.choiceCursor < len(m.choiceValues)-1 {
+			m.choiceCursor++
+		}
 	case "home", "g":
 		m.choiceCursor = 0
 	case "end", "G":
-		if len(m.choiceValues) > 0 { m.choiceCursor = len(m.choiceValues) - 1 }
+		if len(m.choiceValues) > 0 {
+			m.choiceCursor = len(m.choiceValues) - 1
+		}
 	case "enter":
 		if m.overlay == overlayChanges {
 			m.locateChange()
@@ -534,19 +628,29 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			cur.Expanded = false
 			m.rebuildFlat()
 			m.ensureTreeCursorVisible()
-		} else if !m.isGroupSelected() { m.stepUpstream() }
+		} else if !m.isGroupSelected() {
+			m.stepUpstream()
+		}
 	case "right", "l":
 		if cur := m.currentTreeNode(); cur != nil && len(cur.Children) > 0 && !cur.Expanded {
 			cur.Expanded = true
 			m.rebuildFlat()
 			m.ensureTreeCursorVisible()
-		} else if !m.isGroupSelected() && (len(m.visibleOptions()) > 0 || m.hasAdvancedToggleRow() || m.hasKConfig()) { m.focusArea = 1 }
+		} else if !m.isGroupSelected() && (len(m.visibleOptions()) > 0 || m.hasAdvancedToggleRow() || m.hasKConfig()) {
+			m.focusArea = 1
+		}
 	case "[":
-		if !m.isGroupSelected() { m.stepUpstream() }
+		if !m.isGroupSelected() {
+			m.stepUpstream()
+		}
 	case "]":
-		if !m.isGroupSelected() { m.stepDownstream() }
+		if !m.isGroupSelected() {
+			m.stepDownstream()
+		}
 	case "{":
-		if !m.isGroupSelected() { m.upEdgeIdx++ }
+		if !m.isGroupSelected() {
+			m.upEdgeIdx++
+		}
 	case "}":
 		if !m.isGroupSelected() {
 			m.downEdgeSelected = true
@@ -561,7 +665,9 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "H":
 		m.hideEmptyPkgs = !m.hideEmptyPkgs
 		m.rebuildFlat()
-		if m.treeCursor >= len(m.flat) { m.treeCursor = max(0, len(m.flat)-1) }
+		if m.treeCursor >= len(m.flat) {
+			m.treeCursor = max(0, len(m.flat)-1)
+		}
 		m.selectCurrentNode()
 		m.ensureTreeCursorVisible()
 	}
@@ -569,11 +675,16 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) currentTreeNode() *TreeNode {
-	if m.treeCursor >= 0 && m.treeCursor < len(m.flat) { return m.flat[m.treeCursor] }
+	if m.treeCursor >= 0 && m.treeCursor < len(m.flat) {
+		return m.flat[m.treeCursor]
+	}
 	return nil
 }
 
-func (m *Model) isGroupSelected() bool { cur := m.currentTreeNode(); return cur != nil && cur.IsGroup }
+func (m *Model) isGroupSelected() bool {
+	cur := m.currentTreeNode()
+	return cur != nil && cur.IsGroup
+}
 
 func (m *Model) selectCurrentNode() {
 	m.guide.cursor = 0
@@ -608,7 +719,9 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.menuconfigErr = m.sess().CaptureError()
 		return m, nil
 	}
-	if msg.String() == "enter" { return m.activateOption() }
+	if msg.String() == "enter" {
+		return m.activateOption()
+	}
 
 	switch msg.String() {
 	case "up", "k":
@@ -616,11 +729,17 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.moveOptionCursor(1)
 	case "r":
-		if m.optCursor < len(visible) { m.resetOption(visible[m.optCursor].Name) }
+		if m.optCursor < len(visible) {
+			m.resetOption(visible[m.optCursor].Name)
+		}
 	case "R":
-		if m.optCursor < len(visible) { m.resetOptionToDefault(visible[m.optCursor].Name) }
+		if m.optCursor < len(visible) {
+			m.resetOptionToDefault(visible[m.optCursor].Name)
+		}
 	case "?", "d":
-		if m.optCursor < len(visible) { m.openDetailOverlay(visible[m.optCursor]) }
+		if m.optCursor < len(visible) {
+			m.openDetailOverlay(visible[m.optCursor])
+		}
 	case " ", "right", "l":
 		m.handleOptionAction(visible, presetIdx, false, msg.String())
 	case "left", "h":
@@ -652,7 +771,9 @@ func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse 
 			}
 			if reverse {
 				idx--
-				if idx < 0 { idx = len(presets) - 1 }
+				if idx < 0 {
+					idx = len(presets) - 1
+				}
 			} else {
 				idx = (idx + 1) % len(presets)
 			}
@@ -661,7 +782,9 @@ func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse 
 		return
 	}
 
-	if m.optCursor >= len(visible) { return }
+	if m.optCursor >= len(visible) {
+		return
+	}
 
 	item := visible[m.optCursor]
 	switch item.Opt.Type() {
@@ -676,7 +799,9 @@ func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse 
 		}
 	case api.OptionChoice:
 		choices := item.Opt.Values()
-		if len(choices) < 2 { return }
+		if len(choices) < 2 {
+			return
+		}
 		current := formatValue(m.getValue(item.Name))
 		idx := 0
 		for i, v := range choices {
@@ -687,7 +812,9 @@ func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse 
 		}
 		if reverse {
 			idx--
-			if idx < 0 { idx = len(choices) - 1 }
+			if idx < 0 {
+				idx = len(choices) - 1
+			}
 		} else {
 			idx = (idx + 1) % len(choices)
 		}
@@ -717,13 +844,17 @@ func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		m.editing = false
-		if m.editInput == formatValue(m.getValue(item.Name)) { return m, nil }
+		if m.editInput == formatValue(m.getValue(item.Name)) {
+			return m, nil
+		}
 		switch item.Opt.Type() {
 		case api.OptionString:
 			m.setValue(item.Name, m.editInput)
 		case api.OptionInt:
 			val, ok := parseIntInput(m.editInput)
-			if !ok { return m, nil }
+			if !ok {
+				return m, nil
+			}
 			m.setValue(item.Name, val)
 		}
 		return m, nil
@@ -767,12 +898,18 @@ func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if msg.Type != tea.KeyRunes { return m, nil }
+	if msg.Type != tea.KeyRunes {
+		return m, nil
+	}
 	ch := string(msg.Runes)
 	if item.Opt.Type() == api.OptionInt {
-		if len(ch) != 1 { return m, nil }
+		if len(ch) != 1 {
+			return m, nil
+		}
 		c := ch[0]
-		if !((c >= '0' && c <= '9') || (c == '-' && m.editCursor == 0)) { return m, nil }
+		if !((c >= '0' && c <= '9') || (c == '-' && m.editCursor == 0)) {
+			return m, nil
+		}
 	}
 	m.editInput = m.editInput[:m.editCursor] + ch + m.editInput[m.editCursor:]
 	m.editCursor += len(ch)
@@ -796,7 +933,9 @@ func (m *Model) handleDescEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// 编辑框是单行、显示时折行；没改内容就不要用折行版本覆盖原文（原文可以含换行）。
 		// 非法原文（例如旧版本写下的超长文本）仍要借这次编辑归一化。
 		desc := m.sess().Description()
-		if _, err := config.ValidateDescription(desc); err != nil || m.descInput != sanitizeDescription(desc) { m.setDescription(m.descInput) }
+		if _, err := config.ValidateDescription(desc); err != nil || m.descInput != sanitizeDescription(desc) {
+			m.setDescription(m.descInput)
+		}
 		return m, nil
 	case "left":
 		if m.descCursor > 0 {
@@ -838,10 +977,16 @@ func (m *Model) handleDescEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if msg.Type != tea.KeyRunes { return m, nil }
+	if msg.Type != tea.KeyRunes {
+		return m, nil
+	}
 	ch := string(descRunes(msg.Runes))
-	if ch == "" { return m, nil }
-	if utf8.RuneCountInString(m.descInput)+utf8.RuneCountInString(ch) > config.MaxDescriptionLength { return m, nil }
+	if ch == "" {
+		return m, nil
+	}
+	if utf8.RuneCountInString(m.descInput)+utf8.RuneCountInString(ch) > config.MaxDescriptionLength {
+		return m, nil
+	}
 	m.descInput = m.descInput[:m.descCursor] + ch + m.descInput[m.descCursor:]
 	m.descCursor += len(ch)
 	return m, nil
@@ -850,7 +995,9 @@ func (m *Model) handleDescEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func descRunes(runes []rune) []rune {
 	var out []rune
 	for _, r := range runes {
-		if r == '\t' || r < 32 || r == 127 { continue }
+		if r == '\t' || r < 32 || r == 127 {
+			continue
+		}
 		out = append(out, r)
 	}
 	return out
@@ -858,37 +1005,54 @@ func descRunes(runes []rune) []rune {
 
 func sanitizeDescription(text string) string {
 	cleaned := strings.Map(func(r rune) rune {
-		if r == '\t' || r < 32 || r == 127 { return ' ' }
+		if r == '\t' || r < 32 || r == 127 {
+			return ' '
+		}
 		return r
 	}, text)
 	runes := []rune(cleaned)
-	if len(runes) > config.MaxDescriptionLength { runes = runes[:config.MaxDescriptionLength] }
+	if len(runes) > config.MaxDescriptionLength {
+		runes = runes[:config.MaxDescriptionLength]
+	}
 	return string(runes)
 }
 
 func (m *Model) setDescription(text string) {
 	text, err := config.ValidateDescription(text)
-	if err != nil { return }
+	if err != nil {
+		return
+	}
 	m.sess().SetDescription(text)
 }
 
 func parseIntInput(s string) (int, bool) {
 	s = strings.TrimSpace(s)
-	if s == "" { return 0, false }
+	if s == "" {
+		return 0, false
+	}
 	var val int
-	if _, err := fmt.Sscanf(s, "%d", &val); err != nil { return 0, false }
+	if _, err := fmt.Sscanf(s, "%d", &val); err != nil {
+		return 0, false
+	}
 	return val, true
 }
 
-func (m *Model) View() string { return m.layout().view }
+func (m *Model) View() string {
+	return m.layout().view
+}
 
-func (m *Model) renderHeader() string { header, _, _ := m.renderHeaderWithDesc(0, true); return header }
+func (m *Model) renderHeader() string {
+	header, _, _ := m.renderHeaderWithDesc(0, true)
+	return header
+}
 
 func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, dialogRect, []scopeTabHitbox) {
 	title := titleStyle.Padding(0).Render("◆ " + m.text(textVMakeConfiguration))
 
 	var rightParts []string
-	if m.configFile != "" { rightParts = append(rightParts, titlePathStyle.Render(filepath.Base(m.configFile))) }
+	if m.configFile != "" {
+		rightParts = append(rightParts, titlePathStyle.Render(filepath.Base(m.configFile)))
+	}
 	if m.hasAnyMultiUnitChanges() {
 		n := m.totalModifiedCount()
 		rightParts = append(rightParts, modifiedBadgeStyle.Render(m.textf(textModified, n)))
@@ -899,11 +1063,19 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	leftContent := title
 	if rightPart != "" && lipgloss.Width(title)+2+lipgloss.Width(rightPart) <= hm.leftW {
 		leftContent += lipgloss.PlaceHorizontal(hm.leftW-lipgloss.Width(title), lipgloss.Right, rightPart)
-	} else if rightPart != "" { leftContent = rightPart }
-	if m.workDir != "" && lipgloss.Width(leftContent)+2+lipgloss.Width(m.workDir) <= hm.leftW { leftContent += "  " + titlePathStyle.Render(m.workDir) }
-	if lipgloss.Width(leftContent) > hm.leftW { leftContent = ansi.Truncate(leftContent, hm.leftW, "…") }
+	} else if rightPart != "" {
+		leftContent = rightPart
+	}
+	if m.workDir != "" && lipgloss.Width(leftContent)+2+lipgloss.Width(m.workDir) <= hm.leftW {
+		leftContent += "  " + titlePathStyle.Render(m.workDir)
+	}
+	if lipgloss.Width(leftContent) > hm.leftW {
+		leftContent = ansi.Truncate(leftContent, hm.leftW, "…")
+	}
 	leftStyle := lipgloss.NewStyle().Width(hm.leftW)
-	if maxHeight > 0 { leftStyle = leftStyle.MaxHeight(max(1, maxHeight-hm.style.GetVerticalFrameSize())) }
+	if maxHeight > 0 {
+		leftStyle = leftStyle.MaxHeight(max(1, maxHeight-hm.style.GetVerticalFrameSize()))
+	}
 	left := leftStyle.Render(leftContent)
 	topRow := lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", hm.selector)
 	headerContent := topRow
@@ -934,18 +1106,26 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 
 func (m *Model) descriptionLabel(contentWidth int) string {
 	base := m.text(textDescription)
-	if m.configFile == "" { return base + ":" }
+	if m.configFile == "" {
+		return base + ":"
+	}
 	full := fmt.Sprintf("%s [%s]:", base, m.configFile)
-	if contentWidth-lipgloss.Width(full)-1 >= 16 { return full }
+	if contentWidth-lipgloss.Width(full)-1 >= 16 {
+		return full
+	}
 	short := fmt.Sprintf("%s [%s]:", base, filepath.Base(m.configFile))
-	if contentWidth-lipgloss.Width(short)-1 >= 16 { return short }
+	if contentWidth-lipgloss.Width(short)-1 >= 16 {
+		return short
+	}
 	return base + ":"
 }
 
 func (m *Model) renderDescriptionRow(contentWidth int) string {
 	label := m.descriptionLabel(contentWidth)
 	valueWidth := contentWidth - lipgloss.Width(label) - 1
-	if valueWidth < 1 { return lipgloss.NewStyle().MaxWidth(contentWidth).Render(groupStyle.Render(truncateDisplay(label, contentWidth))) }
+	if valueWidth < 1 {
+		return lipgloss.NewStyle().MaxWidth(contentWidth).Render(groupStyle.Render(truncateDisplay(label, contentWidth)))
+	}
 	var value string
 	switch {
 	case m.descEditing:
@@ -980,13 +1160,19 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 	name := item.Name
 	desc := item.Opt.Description()
 	bg := func(s lipgloss.Style) lipgloss.Style {
-		if selected { return s.Background(colorHighlight) }
+		if selected {
+			return s.Background(colorHighlight)
+		}
 		return s
 	}
 	space := func(n int) string {
-		if n <= 0 { return "" }
+		if n <= 0 {
+			return ""
+		}
 		s := strings.Repeat(" ", n)
-		if selected { return selectedRowStyle.Render(s) }
+		if selected {
+			return selectedRowStyle.Render(s)
+		}
 		return s
 	}
 
@@ -1005,7 +1191,9 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		marker = bg(modifiedMarkStyle).Render("*")
 	} else if m.ed().IsExplicit(m.selectedPkg, item.Name) {
 		marker = bg(explicitMarkStyle).Render("•")
-	} else if isDerived { marker = bg(derivedMarkStyle).Render("←") }
+	} else if isDerived {
+		marker = bg(derivedMarkStyle).Render("←")
+	}
 
 	var val string
 	valPlainCols := 0
@@ -1057,8 +1245,12 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 	var descRendered string
 	descCols := 0
 	if m.editing && selected {
-		if def := m.defaultFor(item.Name); def != nil { shownDesc = fmt.Sprintf("(default: %s)", formatValue(def)) }
-		if availDesc >= 12 { shownDesc = truncateDisplay(shownDesc, availDesc) }
+		if def := m.defaultFor(item.Name); def != nil {
+			shownDesc = fmt.Sprintf("(default: %s)", formatValue(def))
+		}
+		if availDesc >= 12 {
+			shownDesc = truncateDisplay(shownDesc, availDesc)
+		}
 		descCols = lipgloss.Width(shownDesc)
 		descRendered = bg(optionDescStyle).Render(shownDesc)
 	} else {
@@ -1083,7 +1275,9 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 			tagRendered := strings.Join(tagRenderedParts, space(1))
 			if shownDesc != "" {
 				rem := availDesc - lipgloss.Width(tagPlain) - 1
-				if availDesc >= 14 && rem >= 4 { shownDesc = truncateDisplay(shownDesc, rem) }
+				if availDesc >= 14 && rem >= 4 {
+					shownDesc = truncateDisplay(shownDesc, rem)
+				}
 				descCols = lipgloss.Width(tagPlain) + 1 + lipgloss.Width(shownDesc)
 				descRendered = tagRendered + space(1) + bg(optionDescStyle).Render(shownDesc)
 			} else {
@@ -1091,7 +1285,9 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 				descRendered = tagRendered
 			}
 		} else {
-			if availDesc >= 12 { shownDesc = truncateDisplay(shownDesc, availDesc) }
+			if availDesc >= 12 {
+				shownDesc = truncateDisplay(shownDesc, availDesc)
+			}
 			descCols = lipgloss.Width(shownDesc)
 			descRendered = bg(optionDescStyle).Render(shownDesc)
 		}
@@ -1105,30 +1301,46 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 	}
 
 	pointer := space(1)
-	if selected { pointer = ">" }
+	if selected {
+		pointer = ">"
+	}
 	line := marker + pointer + nameRendered + space(2) + valRendered + space(2) + descRendered
 	if selected {
 		tail := m.optionsContentWidth() - (prefixCols + descCols)
-		if tail > 0 { line += space(tail) }
+		if tail > 0 {
+			line += space(tail)
+		}
 	}
 	return line
 }
 
 func renderEditField(input string, cursor int) string {
-	if cursor < 0 { cursor = 0 }
-	if cursor > len(input) { cursor = len(input) }
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor > len(input) {
+		cursor = len(input)
+	}
 	return input[:cursor] + "▎" + input[cursor:]
 }
 
 func truncateDisplay(s string, max int) string {
-	if max <= 0 { return "" }
-	if lipgloss.Width(s) <= max { return s }
-	if max == 1 { return "…" }
+	if max <= 0 {
+		return ""
+	}
+	if lipgloss.Width(s) <= max {
+		return s
+	}
+	if max == 1 {
+		return "…"
+	}
 	var out strings.Builder
 	width := 0
 	for _, r := range s {
 		runeWidth := lipgloss.Width(string(r))
-		if width+runeWidth > max-1 { break }
+		if width+runeWidth > max-1 {
+			break
+		}
 		out.WriteRune(r)
 		width += runeWidth
 	}
@@ -1136,12 +1348,20 @@ func truncateDisplay(s string, max int) string {
 }
 
 func truncateRunes(s string, max int) string {
-	if max <= 0 { return "" }
-	if utf8.RuneCountInString(s) <= max { return s }
-	if max == 1 { return "…" }
+	if max <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	if max == 1 {
+		return "…"
+	}
 	out := []rune{}
 	for _, r := range s {
-		if len(out) == max-1 { break }
+		if len(out) == max-1 {
+			break
+		}
 		out = append(out, r)
 	}
 	out = append(out, '…')
@@ -1160,7 +1380,9 @@ func (m *Model) renderAdvancedToggleRow(selected bool) string {
 	}
 	if selected {
 		text := style.Background(colorHighlight).Render("  " + label)
-		if tail := m.optionsContentWidth() - lipgloss.Width(text); tail > 0 { text += selectedRowStyle.Render(strings.Repeat(" ", tail)) }
+		if tail := m.optionsContentWidth() - lipgloss.Width(text); tail > 0 {
+			text += selectedRowStyle.Render(strings.Repeat(" ", tail))
+		}
 		return text
 	}
 	return "  " + style.Render(label)
@@ -1206,7 +1428,9 @@ func (m *Model) renderMenuconfigRow(selected bool, nameW int) string {
 	return line
 }
 
-func (m *Model) renderFooter() string { return m.renderFooterWithin(0) }
+func (m *Model) renderFooter() string {
+	return m.renderFooterWithin(0)
+}
 
 func (m *Model) renderFooterWithin(maxHeight int) string {
 	var helpText string
@@ -1230,8 +1454,12 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"↑↓", m.text(textNavigate)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},
 			{"/", m.text(textSearch)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
 		}
-		if m.isMultiUnit() { entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)}) }
-		if m.projectHasAdvancedOptions() { entries = append(entries, helpEntry{"a", m.text(textAllOptions)}) }
+		if m.isMultiUnit() {
+			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
+		}
+		if m.projectHasAdvancedOptions() {
+			entries = append(entries, helpEntry{"a", m.text(textAllOptions)})
+		}
 		entries = append(entries,
 			helpEntry{"D", m.text(textDescriptionEdit)}, helpEntry{"Tab", m.text(textOptions)},
 			helpEntry{"Ctrl+S", m.text(textSave)}, helpEntry{"Esc", m.text(textCancel)},
@@ -1242,8 +1470,12 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"↑↓", m.text(textNavigate)}, {"←→", m.text(textCycleValue)}, {"Space/Enter", m.text(textEdit)},
 			{"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"r", m.text(textReset)}, {"R", m.text(textDefault)},
 		}
-		if m.isMultiUnit() { entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)}) }
-		if m.projectHasAdvancedOptions() { entries = append(entries, helpEntry{"a", m.text(textAllOptions)}) }
+		if m.isMultiUnit() {
+			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
+		}
+		if m.projectHasAdvancedOptions() {
+			entries = append(entries, helpEntry{"a", m.text(textAllOptions)})
+		}
 		entries = append(entries,
 			helpEntry{"?", m.text(textDetail)}, helpEntry{"D", m.text(textDescriptionEdit)},
 			helpEntry{"Tab", m.text(textPackages)}, helpEntry{"Ctrl+S", m.text(textSave)}, helpEntry{"Esc", m.text(textBack)},
@@ -1258,10 +1490,16 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 	}
 	if !m.editing && !m.descEditing && !m.filterActive && m.filterInput == "" {
 		helpText += "  F1 · Ctrl+D"
-		if m.isMultiUnit() { helpText += " · u" }
+		if m.isMultiUnit() {
+			helpText += " · u"
+		}
 	}
-	if m.menuconfigErr != nil { helpText += "\n" + m.menuconfigErr.Error() + " · Enter retry / Ctrl+X discard failed edit" }
-	if diagnostics := m.toolchainDiagnostics(); diagnostics != "" { helpText += "\n" + diagnostics }
+	if m.menuconfigErr != nil {
+		helpText += "\n" + m.menuconfigErr.Error() + " · Enter retry / Ctrl+X discard failed edit"
+	}
+	if diagnostics := m.toolchainDiagnostics(); diagnostics != "" {
+		helpText += "\n" + diagnostics
+	}
 
 	footerStyle := footerBorderStyle().Width(m.width - 4)
 	if maxHeight > 0 {
@@ -1279,6 +1517,8 @@ type helpEntry struct {
 
 func renderHelpEntries(entries []helpEntry) string {
 	var parts []string
-	for _, e := range entries { parts = append(parts, helpKeyStyle.Render(e.key)+" "+e.act) }
+	for _, e := range entries {
+		parts = append(parts, helpKeyStyle.Render(e.key)+" "+e.act)
+	}
 	return strings.Join(parts, helpSepStyle.Render(" │ "))
 }

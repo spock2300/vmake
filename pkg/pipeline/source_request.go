@@ -7,9 +7,13 @@ import (
 
 func (s *sourceStage) sourceSpecFor(name string, node *resolver.PackageNode) (repo.SourceSpec, error) {
 	spec := packageSourceSpec(s.rc.ctx, name, node)
-	if spec.Kind != repo.SourceSpecGit { return spec, nil }
+	if spec.Kind != repo.SourceSpecGit {
+		return spec, nil
+	}
 	version, ref, expected, err := s.resolvePackageSourceVersion(name, node)
-	if err != nil { return repo.SourceSpec{}, err }
+	if err != nil {
+		return repo.SourceSpec{}, err
+	}
 	spec.Version = version
 	spec.Ref = ref
 	spec.Commit = expected
@@ -18,7 +22,9 @@ func (s *sourceStage) sourceSpecFor(name string, node *resolver.PackageNode) (re
 	spec.Refresh = s.rc.ctx.isLockIgnoredFor(name)
 	if spec.Version == "" && spec.Commit == "" {
 		spec.Ref = ""
-		if len(spec.URLs) > 0 { spec.Refresh = spec.Refresh || repo.IsLocalGitURL(spec.URLs[0]) }
+		if len(spec.URLs) > 0 {
+			spec.Refresh = spec.Refresh || repo.IsLocalGitURL(spec.URLs[0])
+		}
 	}
 	return spec, nil
 }

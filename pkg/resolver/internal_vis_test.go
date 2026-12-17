@@ -11,8 +11,12 @@ func writeProjectFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
 		path := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { t.Fatal(err) }
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -41,8 +45,12 @@ func Main(p *api.Package) { p.AddRequires("//net/internal/wire") }
 
 	rBad := NewResolver(nil, filepath.Join(root, ".vmake_deps"))
 	err := rBad.ResolveProject(root, []string{"//app"})
-	if err == nil || !strings.Contains(err.Error(), `use of internal package "//net/internal/wire" not allowed from package "//app"`) { t.Fatalf("expected internal visibility error, got %v", err) }
+	if err == nil || !strings.Contains(err.Error(), `use of internal package "//net/internal/wire" not allowed from package "//app"`) {
+		t.Fatalf("expected internal visibility error, got %v", err)
+	}
 
 	var nilResolver *Resolver
-	if got := nilResolver.VisibilityPath("/myorg/sdk/"); got != "myorg/sdk" { t.Fatalf("nilResolver.VisibilityPath = %q, want myorg/sdk", got) }
+	if got := nilResolver.VisibilityPath("/myorg/sdk/"); got != "myorg/sdk" {
+		t.Fatalf("nilResolver.VisibilityPath = %q, want myorg/sdk", got)
+	}
 }

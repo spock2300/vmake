@@ -9,7 +9,9 @@ import (
 
 func mustMkdir(t *testing.T, path string) {
 	t.Helper()
-	if err := os.MkdirAll(path, 0755); err != nil { t.Fatalf("mkdir %s: %v", path, err) }
+	if err := os.MkdirAll(path, 0755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
 }
 
 func TestLayoutFromGitPath(t *testing.T) {
@@ -40,10 +42,14 @@ func TestLayoutFromGitPath(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			gotRoot, gotMsys, gotOK := layoutFromGitPath(tc.gitPath)
-			if gotOK != tc.wantOK { t.Fatalf("ok = %v, want %v", gotOK, tc.wantOK) }
+			if gotOK != tc.wantOK {
+				t.Fatalf("ok = %v, want %v", gotOK, tc.wantOK)
+			}
 			// Derivation works in slash space on every host; callers convert
 			// back with filepath.FromSlash.
-			if toSlash(gotRoot) != toSlash(tc.wantRoot) || gotMsys != tc.wantMsys { t.Fatalf("layout = (%q, %q), want (%q, %q)", gotRoot, gotMsys, tc.wantRoot, tc.wantMsys) }
+			if toSlash(gotRoot) != toSlash(tc.wantRoot) || gotMsys != tc.wantMsys {
+				t.Fatalf("layout = (%q, %q), want (%q, %q)", gotRoot, gotMsys, tc.wantRoot, tc.wantMsys)
+			}
 		})
 	}
 }
@@ -71,8 +77,12 @@ func TestLayoutFromExecPath(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			gotRoot, gotMsys, gotOK := layoutFromExecPath(tc.execPath)
-			if gotOK != tc.wantOK { t.Fatalf("ok = %v, want %v", gotOK, tc.wantOK) }
-			if toSlash(gotRoot) != toSlash(tc.wantRoot) || gotMsys != tc.wantMsys { t.Fatalf("layout = (%q, %q), want (%q, %q)", gotRoot, gotMsys, tc.wantRoot, tc.wantMsys) }
+			if gotOK != tc.wantOK {
+				t.Fatalf("ok = %v, want %v", gotOK, tc.wantOK)
+			}
+			if toSlash(gotRoot) != toSlash(tc.wantRoot) || gotMsys != tc.wantMsys {
+				t.Fatalf("layout = (%q, %q), want (%q, %q)", gotRoot, gotMsys, tc.wantRoot, tc.wantMsys)
+			}
 		})
 	}
 }
@@ -87,10 +97,16 @@ func TestUserlandDirs(t *testing.T) {
 		filepath.Join(root, "usr", "bin"),
 		filepath.Join(root, "mingw64", "bin"),
 	}
-	if len(got) != len(want) { t.Fatalf("dirs = %v, want %v", got, want) }
+	if len(got) != len(want) {
+		t.Fatalf("dirs = %v, want %v", got, want)
+	}
 	for i := range want {
-		if got[i] != want[i] { t.Fatalf("dirs = %v, want %v", got, want) }
+		if got[i] != want[i] {
+			t.Fatalf("dirs = %v, want %v", got, want)
+		}
 	}
 
-	if dirs := userlandDirs(root, "ucrt64"); len(dirs) != 1 { t.Fatalf("missing msystem bin should be skipped, got %v", dirs) }
+	if dirs := userlandDirs(root, "ucrt64"); len(dirs) != 1 {
+		t.Fatalf("missing msystem bin should be skipped, got %v", dirs)
+	}
 }

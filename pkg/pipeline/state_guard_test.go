@@ -21,6 +21,8 @@ func TestRuntimeContextHidesConfigurationState(t *testing.T) {
 	}
 	typ := reflect.TypeOf(RuntimeContext{})
 	for _, name := range hidden {
-		if field, ok := typ.FieldByName(name); ok { t.Fatalf("RuntimeContext still exposes %s (field %v); use its accessor", name, field) }
+		if field, ok := typ.FieldByName(name); ok {
+			t.Fatalf("RuntimeContext still exposes %s (field %v); use its accessor", name, field)
+		}
 	}
 }

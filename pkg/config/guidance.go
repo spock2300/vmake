@@ -82,9 +82,13 @@ func (s *ConfigSession) SameDraft(snapshot *ConfigSession) bool {
 }
 
 func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (Analysis, error) {
-	if err := ctx.Err(); err != nil { return Analysis{}, err }
+	if err := ctx.Err(); err != nil {
+		return Analysis{}, err
+	}
 	e, err := u.Explain(pkg)
-	if err != nil { return Analysis{}, err }
+	if err != nil {
+		return Analysis{}, err
+	}
 	a := Analysis{Complete: true, Status: StatusNoSuggestion}
 	if e.Active == active {
 		a.Status = StatusSatisfied
@@ -100,32 +104,48 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 	var verified []plan
 	for a.Trials < len(plans) && a.Trials < maxTrials {
 		p := plans[a.Trials]
-		if err := ctx.Err(); err != nil { return Analysis{}, err }
+		if err := ctx.Err(); err != nil {
+			return Analysis{}, err
+		}
 		a.Trials++
 		var evidence attribution
 		result, trial := u.trial(pkg, active, p, &evidence)
 		solver.truncated = solver.truncated || evidence.truncated
-		if err := ctx.Err(); err != nil { return Analysis{}, err }
-		if deletionProbe[a.Trials-1] && result.Blocked != "" { continue }
+		if err := ctx.Err(); err != nil {
+			return Analysis{}, err
+		}
+		if deletionProbe[a.Trials-1] && result.Blocked != "" {
+			continue
+		}
 		if trial != nil && trial.preview.ActivePackages[pkg] != active {
 			previous := len(plans)
 			plans = solver.refine(plans, p, trial, pkg, active)
-			if len(plans) > previous && a.Trials < maxTrials { continue }
+			if len(plans) > previous && a.Trials < maxTrials {
+				continue
+			}
 		}
-		if result.Blocked == "" { verified = append(verified, p) }
+		if result.Blocked == "" {
+			verified = append(verified, p)
+		}
 		if evidence.indirect && len(p) > 1 {
 			var covered bool
 			first := len(plans)
 			plans, covered = solver.reduce(plans, p)
-			for i := first; i < min(len(plans), maxTrials); i++ { deletionProbe[i] = true }
-			if !covered { continue }
+			for i := first; i < min(len(plans), maxTrials); i++ {
+				deletionProbe[i] = true
+			}
+			if !covered {
+				continue
+			}
 		}
 		a.Suggestions = append(a.Suggestions, result)
 	}
 	a.Complete = !solver.truncated && a.Trials == len(plans)
 	slices.SortStableFunc(a.Suggestions, func(x, y Suggestion) int {
 		if (x.Blocked == "") != (y.Blocked == "") {
-			if x.Blocked == "" { return -1 }
+			if x.Blocked == "" {
+				return -1
+			}
 			return 1
 		}
 		return cmp.Compare(x.cost(), y.cost())
@@ -145,13 +165,17 @@ func (u *ScopeSession) Analyze(ctx context.Context, pkg string, active bool) (An
 	}
 	if len(a.Suggestions) != 0 {
 		a.Status = StatusSuggestions
-		if a.Suggestions[0].Blocked != "" { a.Status = StatusBlocked }
+		if a.Suggestions[0].Blocked != "" {
+			a.Status = StatusBlocked
+		}
 	}
 	return a, nil
 }
 func (sug Suggestion) cost() int {
 	cost := plan(sug.Edits).cost() + len(sug.Impact.Added) + len(sug.Impact.Removed)
-	if sug.Impact.Before.Chip != sug.Impact.After.Chip || sug.Impact.Before.Toolchain != sug.Impact.After.Toolchain { cost += 20 }
+	if sug.Impact.Before.Chip != sug.Impact.After.Chip || sug.Impact.Before.Toolchain != sug.Impact.After.Toolchain {
+		cost += 20
+	}
 	return cost
 }
 func (sug Suggestion) digest() [32]byte { b, _ := json.Marshal(sug); return sha256.Sum256(b) }
@@ -203,17 +227,23 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan, evidence *attribut
 	return result, v
 }
 func (u *ScopeSession) evaluateTrial() error {
-	if err := u.parent.CaptureError(); err != nil { return err }
+	if err := u.parent.CaptureError(); err != nil {
+		return err
+	}
 	u.lastPreviewInput = nil
 	prev, ok := u.RefreshPreview()
 	if !ok || prev.ActivePackages == nil {
-		if prev.Err != nil { return prev.Err }
+		if prev.Err != nil {
+			return prev.Err
+		}
 		return fmt.Errorf("configuration preview unavailable")
 	}
 	return nil
 }
 func (u *ScopeSession) revalidate(sug Suggestion) (*ScopeSession, error) {
-	if sug.revision != u.parent.revision || u.name != sug.Unit || sug.Blocked != "" || sug.proof != sug.digest() { return nil, fmt.Errorf("stale or blocked suggestion; analyze again") }
+	if sug.revision != u.parent.revision || u.name != sug.Unit || sug.Blocked != "" || sug.proof != sug.digest() {
+		return nil, fmt.Errorf("stale or blocked suggestion; analyze again")
+	}
 	fresh, v := u.trial(sug.Package, sug.Active, sug.Edits, &attribution{})
 	if v == nil || fresh.Blocked != "" || !reflect.DeepEqual(sug.Edits, fresh.Edits) || !reflect.DeepEqual(sug.Impact, fresh.Impact) {
 		return nil, fmt.Errorf("configuration impact changed; analyze and confirm again")
@@ -227,45 +257,77 @@ func (u *ScopeSession) publishTrial(v *ScopeSession) {
 }
 func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err error) {
 	defer func() {
-		for i, msg := range issues { issues[i] = s.diagnostic(msg) }
-		if err != nil && s.diagnostic(err.Error()) != err.Error() { err = fmt.Errorf("%s", s.diagnostic(err.Error())) }
+		for i, msg := range issues {
+			issues[i] = s.diagnostic(msg)
+		}
+		if err != nil && s.diagnostic(err.Error()) != err.Error() {
+			err = fmt.Errorf("%s", s.diagnostic(err.Error()))
+		}
 	}()
-	if err := ctx.Err(); err != nil { return nil, err }
-	if s.check == nil { return nil, fmt.Errorf("strict configuration check unavailable") }
-	for _, u := range s.scopes { if u.disabledReason != "" { return nil, fmt.Errorf("%s: %s", u.name, u.disabledReason) } }
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.check == nil {
+		return nil, fmt.Errorf("strict configuration check unavailable")
+	}
+	for _, u := range s.scopes {
+		if u.disabledReason != "" {
+			return nil, fmt.Errorf("%s: %s", u.name, u.disabledReason)
+		}
+	}
 	snapshot := s.Snapshot()
 	leaf, err := snapshot.Commit(nil)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	next := snapshot.resolved
 	if next == nil {
-		if snapshot.multiUnit { return nil, fmt.Errorf("missing resolved units") }
+		if snapshot.multiUnit {
+			return nil, fmt.Errorf("missing resolved units")
+		}
 		next = &ResolvedProjectConfig{Leaf: leaf, Units: []*ResolvedUnit{{Name: DefaultUnitName, Install: true, Config: snapshot.Active().MergedDraftConfig()}}}
 	}
 	issues, err = s.check(ctx, next)
-	if ctx.Err() != nil { return nil, ctx.Err() }
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	return issues, err
 }
 func (u *ScopeSession) CheckAnalysis(ctx context.Context, a *Analysis) error {
-	if len(a.Suggestions) == 0 { return nil }
+	if len(a.Suggestions) == 0 {
+		return nil
+	}
 	checked := slices.Clone(a.Suggestions)
 	for i, sug := range checked {
-		if sug.Blocked != "" { continue }
+		if sug.Blocked != "" {
+			continue
+		}
 		result, err := u.CheckSuggestion(ctx, sug)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		checked[i] = result
 	}
 	a.Suggestions = checked
-	if !slices.ContainsFunc(checked, func(sug Suggestion) bool { return sug.Blocked == "" }) { a.Status = StatusBlocked }
+	if !slices.ContainsFunc(checked, func(sug Suggestion) bool { return sug.Blocked == "" }) {
+		a.Status = StatusBlocked
+	}
 	return nil
 }
 
 func (u *ScopeSession) CheckSuggestion(ctx context.Context, sug Suggestion) (Suggestion, error) {
-	if err := ctx.Err(); err != nil { return Suggestion{}, err }
+	if err := ctx.Err(); err != nil {
+		return Suggestion{}, err
+	}
 	v, err := u.revalidate(sug)
-	if err != nil { return Suggestion{}, err }
+	if err != nil {
+		return Suggestion{}, err
+	}
 	sug.checked.Store(true)
 	issues, err := v.parent.CheckDraft(ctx)
-	if err != nil { return Suggestion{}, err }
+	if err != nil {
+		return Suggestion{}, err
+	}
 	sug.Check = CheckPassed
 	if len(issues) > 0 {
 		sug.Check = CheckFailed
@@ -277,12 +339,20 @@ func (u *ScopeSession) CheckSuggestion(ctx context.Context, sug Suggestion) (Sug
 
 func (u *ScopeSession) ApplySuggestion(sug Suggestion) error {
 	v, err := u.revalidate(sug)
-	if err != nil { return err }
-	if sug.Check == CheckUnchecked && sug.checked.Load() { return fmt.Errorf("use the strict check result or analyze again") }
+	if err != nil {
+		return err
+	}
+	if sug.Check == CheckUnchecked && sug.checked.Load() {
+		return fmt.Errorf("use the strict check result or analyze again")
+	}
 	if sug.Check == CheckPassed {
 		issues, err := v.parent.CheckDraft(context.Background())
-		if err != nil { return err }
-		if len(issues) != 0 { return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; ")) }
+		if err != nil {
+			return err
+		}
+		if len(issues) != 0 {
+			return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; "))
+		}
 	}
 	v.undo = &guidedEdit{before: u.draftLeaf, edits: slices.Clone(sug.Edits)}
 	u.publishTrial(v)
@@ -290,14 +360,20 @@ func (u *ScopeSession) ApplySuggestion(sug Suggestion) error {
 }
 func (u *ScopeSession) UndoSuggestion() error {
 	undo := u.undo
-	if undo == nil { return fmt.Errorf("no guided edit to undo in this unit") }
+	if undo == nil {
+		return fmt.Errorf("no guided edit to undo in this unit")
+	}
 	v := u.parent.Snapshot().Scope(u.name)
 	for _, e := range undo.edits {
 		value, explicit, _ := leafKeyState(v.draftLeaf, e.Package, e.Option)
-		if !explicit || !SameValue(value, e.Value) { return fmt.Errorf("cannot undo: %s:%s has changed", e.Package, e.Option) }
+		if !explicit || !SameValue(value, e.Value) {
+			return fmt.Errorf("cannot undo: %s:%s has changed", e.Package, e.Option)
+		}
 		applyDraftLeafKey(v.draftLeaf, "", undo.before, e.Package, e.Option)
 	}
-	if err := v.evaluateTrial(); err != nil { return fmt.Errorf("%s", u.parent.diagnostic(err.Error())) }
+	if err := v.evaluateTrial(); err != nil {
+		return fmt.Errorf("%s", u.parent.diagnostic(err.Error()))
+	}
 	u.publishTrial(v)
 	return nil
 }

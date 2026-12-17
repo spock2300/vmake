@@ -33,10 +33,16 @@ func TestAuditBuildGraphCrossPkgOnBuildReportsMissingDependency(t *testing.T) {
 			Included: map[string]bool{"//app": true},
 		},
 	)
-	if len(bg.Issues) != 1 { t.Fatalf("issues = %+v, want exactly one", bg.Issues) }
+	if len(bg.Issues) != 1 {
+		t.Fatalf("issues = %+v, want exactly one", bg.Issues)
+	}
 	issue := bg.Issues[0]
-	if issue.Kind != "missing-dependency" || issue.Severity != "error" || issue.Package != "//app" || issue.Target != "//app:app" { t.Fatalf("issue = %+v", issue) }
-	if !strings.Contains(issue.Message, `AddRequires("//dep")`) { t.Fatalf("message = %q, want the AddRequires remediation", issue.Message) }
+	if issue.Kind != "missing-dependency" || issue.Severity != "error" || issue.Package != "//app" || issue.Target != "//app:app" {
+		t.Fatalf("issue = %+v", issue)
+	}
+	if !strings.Contains(issue.Message, `AddRequires("//dep")`) {
+		t.Fatalf("message = %q, want the AddRequires remediation", issue.Message)
+	}
 }
 
 func TestAuditBuildGraphCrossPkgOnBuildAllowsDeclaredAndSelf(t *testing.T) {
@@ -54,7 +60,9 @@ func TestAuditBuildGraphCrossPkgOnBuildAllowsDeclaredAndSelf(t *testing.T) {
 			Included: map[string]bool{"//app": true, "//dep": true},
 		},
 	)
-	if len(bg.Issues) != 0 { t.Fatalf("issues = %+v, want none", bg.Issues) }
+	if len(bg.Issues) != 0 {
+		t.Fatalf("issues = %+v, want none", bg.Issues)
+	}
 }
 
 func TestAuditBuildGraphInternalVisibilityDedupesPerPair(t *testing.T) {
@@ -81,14 +89,22 @@ func TestAuditBuildGraphInternalVisibilityDedupesPerPair(t *testing.T) {
 		case "internal-visibility":
 			internal++
 			want := `use of internal package "hl/sdk/internal/core" not allowed from package "//app"`
-			if issue.Message != want { t.Fatalf("message = %q, want %q", issue.Message, want) }
-			if issue.Target != "//app:app" { t.Fatalf("target = %q, want the first target that reached the pair", issue.Target) }
+			if issue.Message != want {
+				t.Fatalf("message = %q, want %q", issue.Message, want)
+			}
+			if issue.Target != "//app:app" {
+				t.Fatalf("target = %q, want the first target that reached the pair", issue.Target)
+			}
 		case "missing-dependency":
 			missing++
 		}
 	}
-	if internal != 1 { t.Fatalf("internal-visibility issues = %d, want 1 (deduped per package pair)", internal) }
-	if missing != 2 { t.Fatalf("missing-dependency issues = %d, want 2 (one per target)", missing) }
+	if internal != 1 {
+		t.Fatalf("internal-visibility issues = %d, want 1 (deduped per package pair)", internal)
+	}
+	if missing != 2 {
+		t.Fatalf("missing-dependency issues = %d, want 2 (one per target)", missing)
+	}
 }
 
 func TestAuditBuildGraphReportsPackageAndTargetCycles(t *testing.T) {
@@ -107,13 +123,19 @@ func TestAuditBuildGraphReportsPackageAndTargetCycles(t *testing.T) {
 		switch issue.Kind {
 		case "package-cycle":
 			pkgCycles++
-			if !strings.Contains(issue.Message, "package circular dependency detected:") || !strings.Contains(issue.Message, "(OnRequire") { t.Fatalf("message = %q", issue.Message) }
+			if !strings.Contains(issue.Message, "package circular dependency detected:") || !strings.Contains(issue.Message, "(OnRequire") {
+				t.Fatalf("message = %q", issue.Message)
+			}
 		case "target-cycle":
 			targetCycles++
-			if issue.Package != "//a" || !strings.HasPrefix(issue.Target, "//a:") || !strings.Contains(issue.Message, "target circular dependency detected:") { t.Fatalf("issue = %+v", issue) }
+			if issue.Package != "//a" || !strings.HasPrefix(issue.Target, "//a:") || !strings.Contains(issue.Message, "target circular dependency detected:") {
+				t.Fatalf("issue = %+v", issue)
+			}
 		}
 	}
-	if pkgCycles != 1 || targetCycles != 1 { t.Fatalf("issues = %+v, want 1 package-cycle and 1 target-cycle", bg.Issues) }
+	if pkgCycles != 1 || targetCycles != 1 {
+		t.Fatalf("issues = %+v, want 1 package-cycle and 1 target-cycle", bg.Issues)
+	}
 }
 
 func TestIssueForReadsTypedKindsNotMessages(t *testing.T) {
@@ -131,7 +153,11 @@ func TestIssueForReadsTypedKindsNotMessages(t *testing.T) {
 		{"untyped", errors.New("circular dependency detected by nobody"), "resolve"},
 	}
 	for _, tc := range cases {
-		if got := IssueFor(tc.err).Kind; got != tc.want { t.Errorf("%s: kind = %q, want %q", tc.name, got, tc.want) }
-		if got := IssueFor(tc.err).Message; got != tc.err.Error() { t.Errorf("%s: message = %q, want %q", tc.name, got, tc.err.Error()) }
+		if got := IssueFor(tc.err).Kind; got != tc.want {
+			t.Errorf("%s: kind = %q, want %q", tc.name, got, tc.want)
+		}
+		if got := IssueFor(tc.err).Message; got != tc.err.Error() {
+			t.Errorf("%s: message = %q, want %q", tc.name, got, tc.err.Error())
+		}
 	}
 }

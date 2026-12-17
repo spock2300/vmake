@@ -11,8 +11,12 @@ func TestParseAcceptsMinimalPlan(t *testing.T) {
 		"producer": {"id": "fixture", "version": "1", "digest": "abc"},
 		"targets": [{"name": "hello", "kind": "binary", "sources": ["hello.c"]}]
 	}`))
-	if err != nil { t.Fatalf("Parse: %v", err) }
-	if plan.Producer.ID != "fixture" || len(plan.Targets) != 1 || plan.Targets[0].Name != "hello" { t.Fatalf("plan = %+v", plan) }
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if plan.Producer.ID != "fixture" || len(plan.Targets) != 1 || plan.Targets[0].Name != "hello" {
+		t.Fatalf("plan = %+v", plan)
+	}
 }
 
 func TestParseRejectsInvalidPlans(t *testing.T) {
@@ -36,7 +40,9 @@ func TestParseRejectsInvalidPlans(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.data))
-			if err == nil || !strings.Contains(err.Error(), tc.want) { t.Fatalf("Parse error = %v, want %q", err, tc.want) }
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Parse error = %v, want %q", err, tc.want)
+			}
 		})
 	}
 }

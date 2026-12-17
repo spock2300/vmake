@@ -53,10 +53,16 @@ func (app *cliApp) newExtRemoveCmd() *cobra.Command {
 func removeExtensionRepo(name string) error {
 	mgr := plugin.NewManager(vmakeDir)
 	lock, err := mgr.LockRepo(name, true)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer lock.Release()
-	if err := mgr.RemoveRepo(name); err != nil { return err }
-	if err := revokeExtension(name); err != nil { vlog.Error("reset trust for removed extension %s: %v", name, err) }
+	if err := mgr.RemoveRepo(name); err != nil {
+		return err
+	}
+	if err := revokeExtension(name); err != nil {
+		vlog.Error("reset trust for removed extension %s: %v", name, err)
+	}
 	return nil
 }
 
@@ -120,8 +126,14 @@ func (app *cliApp) runExtAdd(cmd *cobra.Command, args []string) {
 		app.printf("Extension '%s' is untrusted; plugins and toolchains will not load until you run 'vmake ext trust %s'.\n", name, name)
 	}
 	plugins, err := mgr.DiscoverPlugins()
-	if err != nil { vlog.Error("%v", err) }
-	for _, p := range plugins { if p.RepoName == name { app.printf("  Found plugin: %s\n", p.PluginName) } }
+	if err != nil {
+		vlog.Error("%v", err)
+	}
+	for _, p := range plugins {
+		if p.RepoName == name {
+			app.printf("  Found plugin: %s\n", p.PluginName)
+		}
+	}
 }
 
 func (app *cliApp) runExtList(cmd *cobra.Command, args []string) {
@@ -136,17 +148,25 @@ func (app *cliApp) runExtList(cmd *cobra.Command, args []string) {
 	for _, r := range repos {
 		app.printf("  %s\n    URL: %s\n    Path: %s\n", r.Name, r.URL, r.Path)
 		defs, err := toolchain.ScanRepoToolchains(r.Path)
-		if err != nil { vlog.Error("%v", err) }
+		if err != nil {
+			vlog.Error("%v", err)
+		}
 		for _, def := range defs {
 			app.printf("    Compiler: %s (%s)\n", def.Name, def.Version)
-			if def.TargetOS != "" || def.TargetTriple != "" { app.printf("    Targets:  os=%s triple=%s\n", def.TargetOS, def.TargetTriple) }
+			if def.TargetOS != "" || def.TargetTriple != "" {
+				app.printf("    Targets:  os=%s triple=%s\n", def.TargetOS, def.TargetTriple)
+			}
 		}
 	}
 	plugins, err := mgr.DiscoverPlugins()
-	if err != nil { vlog.Error("%v", err) }
+	if err != nil {
+		vlog.Error("%v", err)
+	}
 	if len(plugins) > 0 {
 		app.println("\nDiscovered plugins:")
-		for _, p := range plugins { app.printf("  %s/%s (%s) - %s\n", p.RepoName, p.PluginName, p.Info.Version, p.Info.Description) }
+		for _, p := range plugins {
+			app.printf("  %s/%s (%s) - %s\n", p.RepoName, p.PluginName, p.Info.Version, p.Info.Description)
+		}
 	}
 }
 
@@ -167,7 +187,9 @@ func (app *cliApp) runExtUpdate(cmd *cobra.Command, args []string) {
 	}
 	for _, r := range repos {
 		app.printf("Updating '%s'...\n", r.Name)
-		if err := updateExtensionRepo(mgr, r.Name); err != nil { vlog.Error("  Error: %v", err) }
+		if err := updateExtensionRepo(mgr, r.Name); err != nil {
+			vlog.Error("  Error: %v", err)
+		}
 	}
 	app.println("Done.")
 	app.println(trustKeptNotice)
@@ -176,7 +198,9 @@ func (app *cliApp) runExtUpdate(cmd *cobra.Command, args []string) {
 func (app *cliApp) runExtProvision(cmd *cobra.Command, args []string) {
 	name := args[0]
 	mgr := plugin.NewManager(vmakeDir)
-	if !mgr.Exists(name) { fatalErr(fmt.Errorf("extension repository '%s' not found", name)) }
+	if !mgr.Exists(name) {
+		fatalErr(fmt.Errorf("extension repository '%s' not found", name))
+	}
 	repoDir := mgr.Path(name)
 	lock, err := mgr.LockRepo(name, false)
 	fatalErr(err)
@@ -184,7 +208,9 @@ func (app *cliApp) runExtProvision(cmd *cobra.Command, args []string) {
 		defer lock.Release()
 		trusted, err := extensionTrusted(name)
 		fatalErr(err)
-		if !trusted { fatalErr(fmt.Errorf("extension repository '%s' is not trusted; run 'vmake ext trust %s' after reviewing it", name, name)) }
+		if !trusted {
+			fatalErr(fmt.Errorf("extension repository '%s' is not trusted; run 'vmake ext trust %s' after reviewing it", name, name))
+		}
 		return toolchain.ScanRepoToolchains(repoDir)
 	}()
 	if len(defs) == 0 && scanErr == nil {
@@ -193,7 +219,9 @@ func (app *cliApp) runExtProvision(cmd *cobra.Command, args []string) {
 	}
 	var failures []error
 	counts := make(map[string]int, len(defs))
-	for i := range defs { counts[defs[i].Name]++ }
+	for i := range defs {
+		counts[defs[i].Name]++
+	}
 	duplicateReported := make(map[string]bool)
 	installed, skipped := 0, 0
 	for i := range defs {
@@ -224,14 +252,20 @@ func (app *cliApp) runExtProvision(cmd *cobra.Command, args []string) {
 		installed++
 		app.printf("Toolchain '%s' is ready at %s\n", def.Name, tc.InstallPath)
 	}
-	if scanErr != nil { failures = append(failures, scanErr) }
+	if scanErr != nil {
+		failures = append(failures, scanErr)
+	}
 	app.printf("Provisioned %d toolchain(s) for %s/%s (%d skipped)\n", installed, runtime.GOOS, runtime.GOARCH, skipped)
-	if len(failures) > 0 { fatalErr(errors.Join(failures...)) }
+	if len(failures) > 0 {
+		fatalErr(errors.Join(failures...))
+	}
 }
 
 func updateExtensionRepo(mgr *plugin.Manager, name string) error {
 	lock, err := mgr.LockRepo(name, true)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer lock.Release()
 	return mgr.UpdateRepoLocked(name)
 }
@@ -243,7 +277,9 @@ func updateExtensionRepo(mgr *plugin.Manager, name string) error {
 var loadedPluginCommands []*cobra.Command
 
 func loadPlugins(app *cliApp, definitionsOnly bool) {
-	if pluginsLoaded { return }
+	if pluginsLoaded {
+		return
+	}
 	pluginsLoaded = !definitionsOnly
 	mgr := plugin.NewManager(vmakeDir)
 	tcMgr := toolchain.GetManager()
@@ -283,11 +319,17 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 		heldExtensionLocks = append(heldExtensionLocks, lock)
 		trusted[repo.Name] = true
 	}
-	if definitionsOnly { return }
+	if definitionsOnly {
+		return
+	}
 	plugins, err := mgr.DiscoverPlugins()
-	if err != nil { vlog.Error("%v", err) }
+	if err != nil {
+		vlog.Error("%v", err)
+	}
 	for _, p := range plugins {
-		if !trusted[p.RepoName] { continue }
+		if !trusted[p.RepoName] {
+			continue
+		}
 		if existing, _, err := app.root.Find([]string{p.PluginName}); err == nil && existing != app.root {
 			vlog.Error("extension plugin %s/%s conflicts with command %s", p.RepoName, p.PluginName, existing.CommandPath())
 			continue
@@ -324,5 +366,7 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 		wrapCommandArgs(pluginCmd)
 		loadedPluginCommands = append(loadedPluginCommands, pluginCmd)
 	}
-	for _, err := range tcMgr.ToolchainErrors() { vlog.Error("Unavailable toolchain: %s", formatToolchainDefinitionError(err)) }
+	for _, err := range tcMgr.ToolchainErrors() {
+		vlog.Error("Unavailable toolchain: %s", formatToolchainDefinitionError(err))
+	}
 }

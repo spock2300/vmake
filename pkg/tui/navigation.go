@@ -19,7 +19,9 @@ type navigation struct {
 
 func (m *Model) position() navigation {
 	n := navigation{tree: m.tree, focus: m.focusArea, treeOff: m.treeOff, optOff: m.optOff, near: m.optCursor, advanced: m.showAdvanced, hideEmpty: m.hideEmptyPkgs, history: m.navHistory, up: m.upEdgeIdx, down: m.downEdgeIdx, downSelected: m.downEdgeSelected}
-	if cur := m.currentTreeNode(); cur != nil { n.node = cur.PkgName }
+	if cur := m.currentTreeNode(); cur != nil {
+		n.node = cur.PkgName
+	}
 	n.option = m.selectedOptionName()
 	n.guideCursor = m.guide.cursor
 	return n
@@ -29,7 +31,9 @@ func (m *Model) restorePosition(n navigation) {
 	m.tree = n.tree
 	m.showAdvanced, m.hideEmptyPkgs = n.advanced, n.hideEmpty
 	m.navHistory, m.upEdgeIdx, m.downEdgeIdx, m.downEdgeSelected = n.history, n.up, n.down, n.downSelected
-	if m.tree == nil && !m.focusActive() { m.tree = buildDepGraph(m.packages, m.deps) }
+	if m.tree == nil && !m.focusActive() {
+		m.tree = buildDepGraph(m.packages, m.deps)
+	}
 	m.rebuildFlat()
 	m.treeCursor = 0
 	for i, node := range m.flat {
@@ -42,7 +46,9 @@ func (m *Model) restorePosition(n navigation) {
 	m.focusArea, m.treeOff, m.optOff = n.focus, n.treeOff, n.optOff
 	m.locateOption(n.option, n.near)
 	m.guide.cursor = n.guideCursor
-	if m.guidePage() != guideOptions { m.focusArea = n.focus }
+	if m.guidePage() != guideOptions {
+		m.focusArea = n.focus
+	}
 }
 
 func (m *Model) locateOption(name string, near int) {
@@ -54,7 +60,9 @@ func (m *Model) locateOption(name string, near int) {
 		}
 	}
 	total := rows.total
-	if name != "" { total = len(rows.visible) }
+	if name != "" {
+		total = len(rows.visible)
+	}
 	if total == 0 {
 		m.optCursor = 0
 		m.focusArea = 0
@@ -65,7 +73,9 @@ func (m *Model) locateOption(name string, near int) {
 
 func (m *Model) selectedOptionName() string {
 	items := m.visibleOptions()
-	if m.optCursor >= 0 && m.optCursor < len(items) { return items[m.optCursor].Name }
+	if m.optCursor >= 0 && m.optCursor < len(items) {
+		return items[m.optCursor].Name
+	}
 	return ""
 }
 
@@ -81,7 +91,9 @@ func (m *Model) endSearch() {
 
 func (m *Model) chooseSearchResult() {
 	cur := m.currentTreeNode()
-	if cur == nil || cur.IsGroup { return }
+	if cur == nil || cur.IsGroup {
+		return
+	}
 	pkg, opt := cur.PkgName, m.matchedOptionIn(cur.PkgName, m.filterInput)
 	m.endSearch()
 	m.jumpToMatch(pkg, opt)
@@ -92,17 +104,23 @@ func (m *Model) activateTree() {
 		cur.Expanded = !cur.Expanded
 		m.rebuildFlat()
 		m.ensureTreeCursorVisible()
-	} else if !m.isGroupSelected() { m.focusArea = 1 }
+	} else if !m.isGroupSelected() {
+		m.focusArea = 1
+	}
 }
 
 func (m *Model) activateOption() (tea.Model, tea.Cmd) {
 	rows := m.optionRowIndices()
-	if m.optCursor < 0 || m.optCursor >= rows.total { return m, nil }
+	if m.optCursor < 0 || m.optCursor >= rows.total {
+		return m, nil
+	}
 	switch m.optCursor {
 	case rows.advToggleIdx:
 		m.toggleAdvanced()
 	case rows.menuconfigIdx:
-		if m.hasKConfigTree() && m.openKConfig(m.selectedPkg) { return m, nil }
+		if m.hasKConfigTree() && m.openKConfig(m.selectedPkg) {
+			return m, nil
+		}
 		entries := m.ed().KConfigs[m.selectedPkg]
 		m.menuconfigErr = nil
 		m.runningMenuconfig = true

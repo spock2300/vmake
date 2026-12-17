@@ -4,4 +4,6 @@ package tui
 
 import "os"
 
-func defaultLanguage() language { return languageFromEnv(os.Getenv) }
+func defaultLanguage() language {
+	return languageFromEnv(os.Getenv)
+}

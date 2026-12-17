@@ -55,35 +55,53 @@ type doctorFinding struct {
 
 func (app *cliApp) runDoctor() {
 	startDir, err := os.Getwd()
-	if err != nil { fatalMsg("getwd: %v", err) }
+	if err != nil {
+		fatalMsg("getwd: %v", err)
+	}
 
 	workDir := startDir
-	if projectDir := findProjectDirSoft(); projectDir != "" { workDir = projectDir }
+	if projectDir := findProjectDirSoft(); projectDir != "" {
+		workDir = projectDir
+	}
 	cfg, cfgPath, err := config.LoadProjectWithOverride(workDir, configFlag)
-	if err != nil { fatalMsg("load project config: %v", err) }
+	if err != nil {
+		fatalMsg("load project config: %v", err)
+	}
 	resolvedCfg, resErr := config.ResolveProjectConfig(workDir, cfgPath, cfg)
-	if resErr == nil && !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 { cfg = resolvedCfg.Units[0].Config }
+	if resErr == nil && !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
+		cfg = resolvedCfg.Units[0].Config
+	}
 	nested := checkNestedProjectMarker(startDir, workDir)
 	entries, err := pipeline.ScanPackages(workDir)
-	if err != nil { fatalMsg("scan: %v", err) }
+	if err != nil {
+		fatalMsg("scan: %v", err)
+	}
 	sources := make([]buildscript.Source, 0, len(entries))
-	for _, entry := range entries { sources = append(sources, *buildscript.NewSource(entry.Name, filepath.Join(entry.Dir, "build.go"), entry.Dir, api.SourceLocal)) }
+	for _, entry := range entries {
+		sources = append(sources, *buildscript.NewSource(entry.Name, filepath.Join(entry.Dir, "build.go"), entry.Dir, api.SourceLocal))
+	}
 	targets := app.resolveDoctorToolchains(workDir, cfg, resolvedCfg, nested, sources)
 	findings := checkHostPlatform()
 	checkedMake := make(map[string]bool)
 	showUnits := len(targets) > 1
 	for _, target := range targets {
 		unitSuffix := ""
-		if showUnits && len(target.Units) > 0 { unitSuffix = " (units: " + strings.Join(target.Units, ", ") + ")" }
+		if showUnits && len(target.Units) > 0 {
+			unitSuffix = " (units: " + strings.Join(target.Units, ", ") + ")"
+		}
 		if target.Err != nil {
 			msg := target.Err.Error()
-			if len(target.Units) > 0 { msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), msg) }
+			if len(target.Units) > 0 {
+				msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), msg)
+			}
 			findings = append(findings, doctorFinding{Severity: "error", Category: "config", Message: msg})
 			continue
 		}
 		if target.Conflict != "" {
 			msg := target.Conflict
-			if len(target.Units) > 0 { msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), target.Conflict) }
+			if len(target.Units) > 0 {
+				msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), target.Conflict)
+			}
 			findings = append(findings, doctorFinding{Severity: "error", Category: "toolchain", Message: msg})
 			continue
 		}
@@ -106,20 +124,26 @@ func (app *cliApp) runDoctor() {
 			Category: "manifest",
 			Message:  manifestErr.Error(),
 		})
-	} else if manifest != nil { findings = append(findings, checkManifestScriptExports(workDir, manifest)...) }
+	} else if manifest != nil {
+		findings = append(findings, checkManifestScriptExports(workDir, manifest)...)
+	}
 
 	isPureScriptContainer := manifest != nil && manifest.Script != nil &&
 		(strings.TrimSpace(manifest.Script.Module) != "" || len(manifest.Script.Exports) > 0)
 
 	if len(sources) == 0 {
 		reportDoctorFindings(workDir, findings)
-		if !isPureScriptContainer { fatalMsg("no build.go files found") }
+		if !isPureScriptContainer {
+			fatalMsg("no build.go files found")
+		}
 		return
 	}
 
 	hasRootBuildGo := false
 	for _, src := range sources {
-		if src.Name == api.LocalContainerID || filepath.Clean(src.Dir) == filepath.Clean(workDir) { hasRootBuildGo = true }
+		if src.Name == api.LocalContainerID || filepath.Clean(src.Dir) == filepath.Clean(workDir) {
+			hasRootBuildGo = true
+		}
 		findings = append(findings, checkAutoWire(src)...)
 		if hasSetRoot(src) {
 			findings = append(findings, doctorFinding{
@@ -150,7 +174,9 @@ func checkDoctorProjectConfigs(workDir string) []doctorFinding {
 	for _, info := range infos {
 		if info.Error != nil {
 			file := info.Path
-			if file == "" { file = filepath.Join(workDir, filepath.FromSlash(info.Name)) }
+			if file == "" {
+				file = filepath.Join(workDir, filepath.FromSlash(info.Name))
+			}
 			findings = append(findings, doctorFinding{
 				Severity: "error",
 				File:     file,
@@ -163,9 +189,13 @@ func checkDoctorProjectConfigs(workDir string) []doctorFinding {
 }
 
 func checkNestedProjectMarker(startDir, workDir string) []doctorFinding {
-	if projectOverride != "" || !hasProjectConfig(workDir) { return nil }
+	if projectOverride != "" || !hasProjectConfig(workDir) {
+		return nil
+	}
 	enclosing, ok := findEnclosingProjectRoot(workDir)
-	if !ok || filepath.Clean(enclosing) == filepath.Clean(workDir) { return nil }
+	if !ok || filepath.Clean(enclosing) == filepath.Clean(workDir) {
+		return nil
+	}
 	marker := filepath.Join(workDir, ".vmake")
 	return []doctorFinding{{
 		Severity: "warn",
@@ -204,15 +234,21 @@ func reportDoctorFindings(workDir string, findings []doctorFinding) {
 		return
 	}
 	vlog.Info("Summary: %d error(s), %d warning(s)", errors, warns)
-	if errors > 0 { exitWithCode(1) }
+	if errors > 0 {
+		exitWithCode(1)
+	}
 }
 
 func checkInstalledSkill(dir string) []doctorFinding {
-	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil { return nil }
+	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
+		return nil
+	}
 	m, err := readSkillManifest(dir)
 	if err != nil {
 		message := "installed vmake skill has no version record; run vmake skill install"
-		if !os.IsNotExist(err) { message = fmt.Sprintf("cannot read the installed vmake skill version: %v; run vmake skill install", err) }
+		if !os.IsNotExist(err) {
+			message = fmt.Sprintf("cannot read the installed vmake skill version: %v; run vmake skill install", err)
+		}
 		return []doctorFinding{{Severity: "error", Category: "skill", File: dir, Message: message}}
 	}
 	if m.SchemaVersion != 1 || m.SkillDigest == "" {
@@ -235,7 +271,9 @@ func checkInstalledSkill(dir string) []doctorFinding {
 	if m.SkillDigest != digest {
 		message := fmt.Sprintf("installed vmake skill does not match this vmake binary (installed by %s %s, running %s %s); run vmake skill install",
 			m.Version, m.Commit, version.Version, version.GitCommit)
-		if m.Version == version.Version && m.Commit == version.GitCommit { message = "installed vmake skill content does not match this vmake binary; run vmake skill install" }
+		if m.Version == version.Version && m.Commit == version.GitCommit {
+			message = "installed vmake skill content does not match this vmake binary; run vmake skill install"
+		}
 		return []doctorFinding{{
 			Severity: "error",
 			Category: "skill",
@@ -251,8 +289,12 @@ func checkInstalledSkill(dir string) []doctorFinding {
 }
 
 func checkAutoWire(src buildscript.Source) []doctorFinding {
-	if !packageSourceContains(src, "AddRequires") { return nil }
-	if packageSourceContains(src, "AddDeps") || packageSourceContains(src, "UseRequires") { return nil }
+	if !packageSourceContains(src, "AddRequires") {
+		return nil
+	}
+	if packageSourceContains(src, "AddDeps") || packageSourceContains(src, "UseRequires") {
+		return nil
+	}
 
 	return []doctorFinding{{
 		Severity: "warn",
@@ -263,10 +305,18 @@ func checkAutoWire(src buildscript.Source) []doctorFinding {
 }
 
 func (app *cliApp) resolveDoctorToolchains(workDir string, cfg *config.ConfigFile, resolvedCfg *config.ResolvedProjectConfig, nested []doctorFinding, sources []buildscript.Source) []pipeline.DoctorToolchainTarget {
-	if toolchainFlag != "" { return []pipeline.DoctorToolchainTarget{{Name: toolchainFlag}} }
+	if toolchainFlag != "" {
+		return []pipeline.DoctorToolchainTarget{{Name: toolchainFlag}}
+	}
 	isMultiUnit := resolvedCfg != nil && resolvedCfg.MultiUnit
-	if !isMultiUnit && cfg != nil && cfg.Global != nil && cfg.Global.Toolchain != "" { return []pipeline.DoctorToolchainTarget{{Name: cfg.Global.Toolchain}} }
-	if len(nested) == 0 && len(sources) > 0 { if targets, ok := app.resolveDoctorTargetsReadOnly(workDir); ok && len(targets) > 0 { return targets } }
+	if !isMultiUnit && cfg != nil && cfg.Global != nil && cfg.Global.Toolchain != "" {
+		return []pipeline.DoctorToolchainTarget{{Name: cfg.Global.Toolchain}}
+	}
+	if len(nested) == 0 && len(sources) > 0 {
+		if targets, ok := app.resolveDoctorTargetsReadOnly(workDir); ok && len(targets) > 0 {
+			return targets
+		}
+	}
 	return pipeline.ResolveDoctorToolchainsFromConfig(resolvedCfg, cfg)
 }
 
@@ -279,7 +329,9 @@ func (app *cliApp) resolveDoctorTargetsReadOnly(workDir string) ([]pipeline.Doct
 		skipGitignore:  true,
 		noStorageLocks: true,
 	})
-	if err != nil { return nil, false }
+	if err != nil {
+		return nil, false
+	}
 	defer closeProject(ctx)
 	return pipeline.ResolveDoctorToolchains(ctx), true
 }
@@ -288,7 +340,11 @@ func packageSourceContains(src buildscript.Source, needle string) bool {
 	if src.Dir != "" {
 		files, err := gosrc.ListGoFiles(src.Dir)
 		if err == nil {
-			for _, file := range files { if fileContains(file, needle) { return true } }
+			for _, file := range files {
+				if fileContains(file, needle) {
+					return true
+				}
+			}
 			return false
 		}
 	}
@@ -300,11 +356,15 @@ func fileContains(path, needle string) bool {
 	return err == nil && strings.Contains(string(data), needle)
 }
 
-func hasSetRoot(src buildscript.Source) bool { return packageSourceContains(src, "SetRoot(") }
+func hasSetRoot(src buildscript.Source) bool {
+	return packageSourceContains(src, "SetRoot(")
+}
 
 func checkManifestScriptExports(workDir string, manifest *buildscript.Manifest) []doctorFinding {
 	issues := manifest.ValidateScriptExports(workDir)
-	if len(issues) == 0 { return nil }
+	if len(issues) == 0 {
+		return nil
+	}
 	manifestPath := filepath.Join(workDir, buildscript.ManifestFileName)
 	findings := make([]doctorFinding, len(issues))
 	for i, iss := range issues {

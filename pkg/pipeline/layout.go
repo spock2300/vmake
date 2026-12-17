@@ -38,7 +38,9 @@ func layoutFor(in layoutInput) (build.PackageLayout, error) {
 		key = newRemotePkgKey(in.CCKey, in.AxesKey, in.Options, in.Facts)
 	}
 	buildKey, err := key.buildKeyE()
-	if err != nil { return build.PackageLayout{}, err }
+	if err != nil {
+		return build.PackageLayout{}, err
+	}
 	if in.Local {
 		return build.PackageLayout{
 			Dirs: api.PkgDirs{
@@ -71,25 +73,49 @@ func (s *sourceStage) setLayout(name string, layout build.PackageLayout) {
 
 func (s *sourceStage) setPackageLayout(name string) error {
 	tools, err := s.rc.toolsForPackage(name)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	layout, err := s.makeLayout(name, tools)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	s.setLayout(name, layout)
 	return nil
 }
 
 func (s *sourceStage) rebindLayout(name string, layout build.PackageLayout) error {
 	old := s.layouts[name]
-	if old == nil { if dirs := s.pkgDirs[name]; dirs != nil { old = &build.PackageLayout{Dirs: *dirs} } }
+	if old == nil {
+		if dirs := s.pkgDirs[name]; dirs != nil {
+			old = &build.PackageLayout{Dirs: *dirs}
+		}
+	}
 	changed := old == nil || old.BuildKey != layout.BuildKey || old.Dirs != layout.Dirs
 	s.setLayout(name, layout)
-	if err := s.preparePackageWorkspace(name); err != nil { return err }
-	if !changed { return nil }
-	if layout.Dirs.InstallDir != "" && (old == nil || old.Dirs.InstallDir != layout.Dirs.InstallDir) { if err := clearInstallDir(name, layout.Dirs.InstallDir); err != nil { return err } }
+	if err := s.preparePackageWorkspace(name); err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	if layout.Dirs.InstallDir != "" && (old == nil || old.Dirs.InstallDir != layout.Dirs.InstallDir) {
+		if err := clearInstallDir(name, layout.Dirs.InstallDir); err != nil {
+			return err
+		}
+	}
 	hash, err := patchHashForNode(name, s.rc.ctx.DepGraph.Packages[name])
-	if err != nil { return err }
-	if hash != s.patchHashes[name] { return fmt.Errorf("apply patches for %s: patch inputs changed during build; run the build again", name) }
-	if old != nil { if err := rebaseKConfigSourceDirs(s.rc.ctx, name, old.Dirs.SourceDir, layout.Dirs.SourceDir); err != nil { return err } }
+	if err != nil {
+		return err
+	}
+	if hash != s.patchHashes[name] {
+		return fmt.Errorf("apply patches for %s: patch inputs changed during build; run the build again", name)
+	}
+	if old != nil {
+		if err := rebaseKConfigSourceDirs(s.rc.ctx, name, old.Dirs.SourceDir, layout.Dirs.SourceDir); err != nil {
+			return err
+		}
+	}
 	return restoreKConfigFiles(s.rc.ctx, s.pkgDirs, map[string]bool{name: true})
 }
 
@@ -100,7 +126,9 @@ func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 	flagsHash := packageFlagsHash(s.rc.ctx, s.rc.globalFlagsHash, name, node)
 	if node == nil || node.IsLocal() {
 		sourceLink := ""
-		if node != nil && node.Source != nil && node.Source.Link != nil { sourceLink = node.Source.Link.Path }
+		if node != nil && node.Source != nil && node.Source.Link != nil {
+			sourceLink = node.Source.Link.Path
+		}
 		return LayoutFacts{
 			Commit:     s.sourceCommits[name],
 			SourceLink: sourceLink,
@@ -108,14 +136,20 @@ func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 		}, nil
 	}
 	sourceLink := ""
-	if node.Source != nil && node.Source.Link != nil { sourceLink = node.Source.Link.Path }
+	if node.Source != nil && node.Source.Link != nil {
+		sourceLink = node.Source.Link.Path
+	}
 	if node.IsNative() {
 		cID := node.Container
 		c := s.rc.ctx.DepGraph.Containers[cID]
 		version := s.containerVersions[cID]
 		commit := s.containerCommits[cID]
-		if version == "" && c != nil { version = c.Version }
-		if commit == "" && c != nil { commit = c.Commit }
+		if version == "" && c != nil {
+			version = c.Version
+		}
+		if commit == "" && c != nil {
+			commit = c.Commit
+		}
 		if node.HasOwnGit() && s.sourceVersions[name] != "" {
 			if version != "" {
 				version = version + "+" + s.sourceVersions[name]
@@ -144,9 +178,13 @@ func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 
 func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build.PackageLayout, error) {
 	node := s.rc.ctx.DepGraph.Packages[name]
-	if node == nil || node.Source == nil { return build.PackageLayout{}, fmt.Errorf("package %s has no source", name) }
+	if node == nil || node.Source == nil {
+		return build.PackageLayout{}, fmt.Errorf("package %s has no source", name)
+	}
 	platform, err := PackagePlatform(s.rc.ctx, name)
-	if err != nil { return build.PackageLayout{}, fmt.Errorf("package %s platform: %w", name, err) }
+	if err != nil {
+		return build.PackageLayout{}, fmt.Errorf("package %s platform: %w", name, err)
+	}
 	ready := tools != nil && s.rc.cfg != nil
 	ccKey := ""
 	axesKey := ""
@@ -154,9 +192,13 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 	if ready {
 		var err error
 		material, err = s.layoutFactsFor(name)
-		if err != nil { return build.PackageLayout{}, err }
+		if err != nil {
+			return build.PackageLayout{}, err
+		}
 		material.KConfigHash, err = packageKConfigHash(s.rc.ctx, name)
-		if err != nil { return build.PackageLayout{}, err }
+		if err != nil {
+			return build.PackageLayout{}, err
+		}
 		ccKey = tools.CCKey()
 		if isHostPackage(s.rc.ctx, name) {
 			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
@@ -177,7 +219,9 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 		})
 	}
 	store := s.sourceStore()
-	if store == nil { return build.PackageLayout{}, fmt.Errorf("package %s has no source store", name) }
+	if store == nil {
+		return build.PackageLayout{}, fmt.Errorf("package %s has no source store", name)
+	}
 	recipeDir := packageRecipeDir(s.rc.ctx, name, node)
 	if node.IsNative() && s.containerTrees[node.Container] != "" {
 		base := s.containerTrees[node.Container]
@@ -186,7 +230,9 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 		} else {
 			recipeDir = base
 		}
-	} else if node.IsRegistry() && s.sourceSeeds[name] != "" { recipeDir = s.sourceSeeds[name] }
+	} else if node.IsRegistry() && s.sourceSeeds[name] != "" {
+		recipeDir = s.sourceSeeds[name]
+	}
 	return layoutFor(layoutInput{
 		SourceDir:  recipeDir,
 		OutputBase: store.OutputDir(name),
@@ -205,18 +251,28 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 // when the script stops declaring them.
 func clearRemoteInstallDirs(layouts map[string]*build.PackageLayout) error {
 	names := make([]string, 0, len(layouts))
-	for name := range layouts { names = append(names, name) }
+	for name := range layouts {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 	for _, name := range names {
 		layout := layouts[name]
-		if layout == nil || layout.Dirs.InstallDir == "" { continue }
-		if err := clearInstallDir(name, layout.Dirs.InstallDir); err != nil { return err }
+		if layout == nil || layout.Dirs.InstallDir == "" {
+			continue
+		}
+		if err := clearInstallDir(name, layout.Dirs.InstallDir); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func clearInstallDir(name, dir string) error {
-	if err := os.RemoveAll(dir); err != nil { return fmt.Errorf("clear install dir for %s: %w", name, err) }
-	if err := os.MkdirAll(dir, 0755); err != nil { return fmt.Errorf("create install dir for %s: %w", name, err) }
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("clear install dir for %s: %w", name, err)
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create install dir for %s: %w", name, err)
+	}
 	return nil
 }

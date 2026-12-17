@@ -14,9 +14,13 @@ type NeededSet map[string]bool
 
 // Clone returns an independent copy of the set.
 func (s NeededSet) Clone() NeededSet {
-	if s == nil { return nil }
+	if s == nil {
+		return nil
+	}
 	out := make(NeededSet, len(s))
-	for name := range s { out[name] = true }
+	for name := range s {
+		out[name] = true
+	}
 	return out
 }
 
@@ -26,7 +30,9 @@ func (s NeededSet) Len() int             { return len(s) }
 // Names returns the set members in sorted order.
 func (s NeededSet) Names() []string {
 	names := make([]string, 0, len(s))
-	for name := range s { names = append(names, name) }
+	for name := range s {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 	return names
 }
@@ -41,10 +47,14 @@ type Needed struct {
 
 func computeNeededForDeps(graph *resolver.Graph, activeDeps map[string][]string, rootOverrides []string) (Needed, error) {
 	roots, err := computeRootSeedsForDeps(graph, activeDeps, rootOverrides)
-	if err != nil { return Needed{}, err }
+	if err != nil {
+		return Needed{}, err
+	}
 	set := make(map[string]bool, len(graph.Packages))
 	queue := append([]string(nil), roots...)
-	for _, id := range roots { set[id] = true }
+	for _, id := range roots {
+		set[id] = true
+	}
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
@@ -64,12 +74,22 @@ func computeNeededForDeps(graph *resolver.Graph, activeDeps map[string][]string,
 // in needed, including external containers imported for script helpers.
 func NeededContainers(graph *resolver.Graph, needed NeededSet) map[string]bool {
 	out := make(map[string]bool)
-	if graph == nil { return out }
+	if graph == nil {
+		return out
+	}
 	for pkgID := range needed {
 		node := graph.Packages[pkgID]
-		if node == nil { continue }
-		if node.Container != "" && node.Container != api.LocalContainerID { out[node.Container] = true }
-		for _, cID := range node.ScriptContainers { if cID != "" && cID != api.LocalContainerID { out[cID] = true } }
+		if node == nil {
+			continue
+		}
+		if node.Container != "" && node.Container != api.LocalContainerID {
+			out[node.Container] = true
+		}
+		for _, cID := range node.ScriptContainers {
+			if cID != "" && cID != api.LocalContainerID {
+				out[cID] = true
+			}
+		}
 	}
 	return out
 }
@@ -77,7 +97,9 @@ func NeededContainers(graph *resolver.Graph, needed NeededSet) map[string]bool {
 // ComputeNeeded is the exported entry point for commands that need the same
 // package set as RunBuild.
 func ComputeNeeded(ctx *RuntimeContext) (Needed, error) {
-	if ctx == nil || ctx.DepGraph == nil { return Needed{}, fmt.Errorf("project dependency graph is not initialized") }
+	if ctx == nil || ctx.DepGraph == nil {
+		return Needed{}, fmt.Errorf("project dependency graph is not initialized")
+	}
 	return computeNeededForDeps(ctx.DepGraph, ctx.activeDeps, configRootOverrides(ctx))
 }
 
@@ -86,29 +108,51 @@ func ComputeNeeded(ctx *RuntimeContext) (Needed, error) {
 // the reported deps/inspect graph, whose edges also include target-level
 // AddDeps/UseRequires. Both consumers share it instead of sorting edges twice.
 func RootsFromEdges(ctx *RuntimeContext, pkgs []string, edges []PackageEdge, needed NeededSet) []string {
-	if ctx == nil || ctx.DepGraph == nil { return nil }
+	if ctx == nil || ctx.DepGraph == nil {
+		return nil
+	}
 	if overrides := configRootOverrides(ctx); len(overrides) > 0 {
 		var roots []string
-		for _, root := range overrides { if node := ctx.DepGraph.Packages[root]; node != nil && needed[root] && node.IsLocal() { roots = append(roots, root) } }
-		if len(roots) > 0 { return roots }
+		for _, root := range overrides {
+			if node := ctx.DepGraph.Packages[root]; node != nil && needed[root] && node.IsLocal() {
+				roots = append(roots, root)
+			}
+		}
+		if len(roots) > 0 {
+			return roots
+		}
 	}
 	if len(ctx.DepGraph.Roots) > 0 {
 		var roots []string
-		for _, root := range ctx.DepGraph.Roots { if node := ctx.DepGraph.Packages[root]; node != nil && needed[root] && node.IsLocal() { roots = append(roots, root) } }
-		if len(roots) > 0 { return roots }
+		for _, root := range ctx.DepGraph.Roots {
+			if node := ctx.DepGraph.Packages[root]; node != nil && needed[root] && node.IsLocal() {
+				roots = append(roots, root)
+			}
+		}
+		if len(roots) > 0 {
+			return roots
+		}
 	}
 	dependedOn := make(map[string]bool)
-	for _, edge := range edges { if needed[edge.From] && needed[edge.To] { dependedOn[edge.To] = true } }
+	for _, edge := range edges {
+		if needed[edge.From] && needed[edge.To] {
+			dependedOn[edge.To] = true
+		}
+	}
 	roots := make([]string, 0)
 	for _, name := range pkgs {
 		node := ctx.DepGraph.Packages[name]
-		if node == nil || !needed[name] || !node.IsLocal() || dependedOn[name] { continue }
+		if node == nil || !needed[name] || !node.IsLocal() || dependedOn[name] {
+			continue
+		}
 		roots = append(roots, name)
 	}
 	if len(roots) == 0 {
 		for _, name := range pkgs {
 			node := ctx.DepGraph.Packages[name]
-			if node != nil && needed[name] && node.IsLocal() { roots = append(roots, name) }
+			if node != nil && needed[name] && node.IsLocal() {
+				roots = append(roots, name)
+			}
 		}
 	}
 	sort.Strings(roots)

@@ -15,10 +15,16 @@ import (
 func hostTestTools(t *testing.T) (*toolchain.Toolchain, *ResolvedTools) {
 	t.Helper()
 	cc, err := exec.LookPath("cc")
-	if err != nil { cc, err = exec.LookPath("gcc") }
-	if err != nil { t.Skip("no C compiler available") }
+	if err != nil {
+		cc, err = exec.LookPath("gcc")
+	}
+	if err != nil {
+		t.Skip("no C compiler available")
+	}
 	arTool, err := exec.LookPath("ar")
-	if err != nil { t.Skip("no ar available") }
+	if err != nil {
+		t.Skip("no ar available")
+	}
 	tc := &toolchain.Toolchain{
 		Name: "host",
 		Tools: toolchain.Tools{
@@ -40,8 +46,12 @@ func writeTestFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for rel, content := range files {
 		full := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { t.Fatal(err) }
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -55,7 +65,9 @@ func makeTestSchedulerForRoot(
 	t.Helper()
 	tc, tools := hostTestTools(t)
 	graph, err := NewBuildGraph(targets, pkgMeta)
-	if err != nil { t.Fatalf("NewBuildGraph: %v", err) }
+	if err != nil {
+		t.Fatalf("NewBuildGraph: %v", err)
+	}
 	layouts := make(map[string]*PackageLayout, len(pkgDirs))
 	for pkgName, dir := range pkgDirs {
 		layouts[pkgName] = &PackageLayout{
@@ -116,8 +128,12 @@ func TestHeaderBoundaryUndeclaredAndPrivateHeaders(t *testing.T) {
 		"//app": {"app": undeclApp},
 	}, pkgMeta, pkgDirs)
 	err := s1.BuildAll()
-	if err == nil || !strings.Contains(err.Error(), "undeclared header dependency") { t.Fatalf("expected undeclared header dependency error, got %v", err) }
-	if err2 := s1.BuildAll(); err2 == nil || !strings.Contains(err2.Error(), "undeclared header dependency") { t.Fatalf("expected second run to fail without caching invalid compile, got %v", err2) }
+	if err == nil || !strings.Contains(err.Error(), "undeclared header dependency") {
+		t.Fatalf("expected undeclared header dependency error, got %v", err)
+	}
+	if err2 := s1.BuildAll(); err2 == nil || !strings.Contains(err2.Error(), "undeclared header dependency") {
+		t.Fatalf("expected second run to fail without caching invalid compile, got %v", err2)
+	}
 
 	privApp := api.NewTargetRegistry().Target("app").
 		SetKind(api.TargetBinary).
@@ -128,7 +144,9 @@ func TestHeaderBoundaryUndeclaredAndPrivateHeaders(t *testing.T) {
 		"//app": {"app": privApp},
 	}, pkgMeta, pkgDirs)
 	err = s2.BuildAll()
-	if err == nil || !strings.Contains(err.Error(), "private header inclusion") { t.Fatalf("expected private header inclusion error, got %v", err) }
+	if err == nil || !strings.Contains(err.Error(), "private header inclusion") {
+		t.Fatalf("expected private header inclusion error, got %v", err)
+	}
 
 	validApp := api.NewTargetRegistry().Target("app").
 		SetKind(api.TargetBinary).
@@ -138,7 +156,9 @@ func TestHeaderBoundaryUndeclaredAndPrivateHeaders(t *testing.T) {
 		"//lib": {"lib": makeLibTarget()},
 		"//app": {"app": validApp},
 	}, pkgMeta, pkgDirs)
-	if err := s3.BuildAll(); err != nil { t.Fatalf("expected valid public + shared header build to succeed, got %v", err) }
+	if err := s3.BuildAll(); err != nil {
+		t.Fatalf("expected valid public + shared header build to succeed, got %v", err)
+	}
 }
 
 func TestHeaderBoundaryUpToDateCacheCatchesRemovedDep(t *testing.T) {
@@ -178,11 +198,15 @@ func TestHeaderBoundaryUpToDateCacheCatchesRemovedDep(t *testing.T) {
 	}
 
 	sWithDep := makeTestSchedulerForRoot(t, root, makeTargetsWithDep(true), pkgMeta, pkgDirs)
-	if err := sWithDep.BuildAll(); err != nil { t.Fatalf("initial build with dep failed: %v", err) }
+	if err := sWithDep.BuildAll(); err != nil {
+		t.Fatalf("initial build with dep failed: %v", err)
+	}
 
 	sRemovedDep := makeTestSchedulerForRoot(t, root, makeTargetsWithDep(false), pkgMeta, pkgDirs)
 	err := sRemovedDep.BuildAll()
-	if err == nil || !strings.Contains(err.Error(), "undeclared header dependency") { t.Fatalf("expected cached UpToDate check to reject removed AddDeps, got %v", err) }
+	if err == nil || !strings.Contains(err.Error(), "undeclared header dependency") {
+		t.Fatalf("expected cached UpToDate check to reject removed AddDeps, got %v", err)
+	}
 }
 
 func TestHeaderBoundaryTargetlessUmbrellaAncestorVsTargetAncestor(t *testing.T) {
@@ -212,7 +236,9 @@ func TestHeaderBoundaryTargetlessUmbrellaAncestorVsTargetAncestor(t *testing.T) 
 				AddPublicIncludes("../include"),
 		},
 	}, pkgMeta, pkgDirs)
-	if err := sTargetless.BuildAll(); err != nil { t.Fatalf("expected targetless workspace ancestor include/ to be allowed, got %v", err) }
+	if err := sTargetless.BuildAll(); err != nil {
+		t.Fatalf("expected targetless workspace ancestor include/ to be allowed, got %v", err)
+	}
 
 	sWithRootTarget := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//": {
@@ -254,7 +280,9 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 		"//dep":       {Container: "//", VisPath: "@local/dep"},
 		"//app_empty": {Container: "//", VisPath: "@local/app_empty"},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	s1 := makeTestScheduler(testSchedulerSpec{
 		Graph:     g1,
 		Toolchain: tc,
@@ -267,7 +295,9 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 		RootDir:    root,
 		NumWorkers: 1,
 	})
-	if err := s1.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") { t.Fatalf("empty PublicIncludes must not disable header checks, got: %v", err) }
+	if err := s1.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") {
+		t.Fatalf("empty PublicIncludes must not disable header checks, got: %v", err)
+	}
 
 	appWsT := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	g2, err := NewBuildGraph(map[string]map[string]*api.Target{
@@ -275,7 +305,9 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 	}, map[string]PkgBuildMeta{
 		"app_ws": {VisPath: "@local/app_ws"},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	s2 := makeTestScheduler(testSchedulerSpec{
 		Graph:     g2,
 		Toolchain: tc,
@@ -293,7 +325,9 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 		RootDir:    root,
 		NumWorkers: 1,
 	})
-	if err := s2.BuildAll(); err == nil || !strings.Contains(err.Error(), `owned by package "secret"`) { t.Fatalf("expected unneeded workspace package header to be caught, got: %v", err) }
+	if err := s2.BuildAll(); err == nil || !strings.Contains(err.Error(), `owned by package "secret"`) {
+		t.Fatalf("expected unneeded workspace package header to be caught, got: %v", err)
+	}
 }
 
 func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
@@ -382,7 +416,9 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 				tc.pkg:      {tc.target.Name(): tc.target},
 			}
 			graph, err := NewBuildGraph(tMap, pkgMeta)
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			violations := CheckExistingBuildBoundaries(graph, testPackageSpecsFromDirs(pkgDirs), root)
 			matched := false
 			for _, v := range violations {
@@ -391,7 +427,9 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 					break
 				}
 			}
-			if !matched { t.Fatalf("cold CheckExistingBuildBoundaries violations = %+v, want %q", violations, tc.wantSub) }
+			if !matched {
+				t.Fatalf("cold CheckExistingBuildBoundaries violations = %+v, want %q", violations, tc.wantSub)
+			}
 		})
 	}
 }
@@ -427,7 +465,9 @@ func TestManagedDepsDirDoesNotFallBackToRootOwner(t *testing.T) {
 				AddCFlags("-I" + filepath.Dir(unmanagedHdr)),
 		},
 	}, pkgMeta, pkgDirs)
-	if err := s.BuildAll(); err != nil { t.Fatalf("managed .vmake_deps path falsely attributed to root package: %v", err) }
+	if err := s.BuildAll(); err != nil {
+		t.Fatalf("managed .vmake_deps path falsely attributed to root package: %v", err)
+	}
 }
 
 func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
@@ -499,7 +539,9 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 			AddFiles("main.c").
 			AddDeps("//mid:mid"),
 	}
-	if err := makeTestSchedulerForRoot(t, root, tOk, pkgMeta, pkgDirs).BuildAll(); err != nil { t.Fatalf("expected nested header via direct dep + angle-bracket std header to pass, got %v", err) }
+	if err := makeTestSchedulerForRoot(t, root, tOk, pkgMeta, pkgDirs).BuildAll(); err != nil {
+		t.Fatalf("expected nested header via direct dep + angle-bracket std header to pass, got %v", err)
+	}
 
 	tBad := makeBase()
 	tBad["//app_bad"] = map[string]*api.Target{
@@ -509,15 +551,23 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 			AddDeps("//mid:mid"),
 	}
 	coldGraph, err := NewBuildGraph(tBad, pkgMeta)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	coldViolations := CheckExistingBuildBoundaries(coldGraph, testPackageSpecsFromDirs(pkgDirs), root)
 	foundCold := false
 	for _, v := range coldViolations {
-		if strings.Contains(v.Message, "transitive header inclusion") && strings.Contains(v.Message, `"//leaf"`) { foundCold = true }
+		if strings.Contains(v.Message, "transitive header inclusion") && strings.Contains(v.Message, `"//leaf"`) {
+			foundCold = true
+		}
 	}
-	if !foundCold { t.Fatalf("expected cold deps check to catch transitive header inclusion, got %+v", coldViolations) }
+	if !foundCold {
+		t.Fatalf("expected cold deps check to catch transitive header inclusion, got %+v", coldViolations)
+	}
 	err = makeTestSchedulerForRoot(t, root, tBad, pkgMeta, pkgDirs).BuildAll()
-	if err == nil || !strings.Contains(err.Error(), "transitive header inclusion") { t.Fatalf("expected build to reject direct include of transitive dep, got %v", err) }
+	if err == nil || !strings.Contains(err.Error(), "transitive header inclusion") {
+		t.Fatalf("expected build to reject direct include of transitive dep, got %v", err)
+	}
 
 	tUmb := makeBase()
 	tUmb["//app_umb"] = map[string]*api.Target{
@@ -526,7 +576,9 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 			AddFiles("main.c").
 			AddDeps("//umbrella:*"),
 	}
-	if err := makeTestSchedulerForRoot(t, root, tUmb, pkgMeta, pkgDirs).BuildAll(); err != nil { t.Fatalf("expected grouping TargetVoid umbrella to expose member direct includes, got %v", err) }
+	if err := makeTestSchedulerForRoot(t, root, tUmb, pkgMeta, pkgDirs).BuildAll(); err != nil {
+		t.Fatalf("expected grouping TargetVoid umbrella to expose member direct includes, got %v", err)
+	}
 }
 
 func TestLinkedRemoteHeaderBoundariesAndContractLinkage(t *testing.T) {
@@ -564,7 +616,9 @@ func TestLinkedRemoteHeaderBoundariesAndContractLinkage(t *testing.T) {
 		"sdk/boot":    {"boot": api.NewTargetRegistry().Target("boot").SetKind(api.TargetStatic).AddFiles("boot.c").AddDeps("sdk/uniface:uniface")},
 		"app":         {"app": api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("sdk/boot:boot")},
 	}, pkgMeta, pkgDirs)
-	if err := sContract.BuildAll(); err != nil { t.Fatalf("expected C contract header + link-time provider to succeed naturally, got %v", err) }
+	if err := sContract.BuildAll(); err != nil {
+		t.Fatalf("expected C contract header + link-time provider to succeed naturally, got %v", err)
+	}
 
 	sLinkedTrans := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"sdk/core":       {"core": api.NewTargetRegistry().Target("core").SetKind(api.TargetStatic).AddFiles("core.c").AddPublicIncludes("include")},
@@ -601,7 +655,9 @@ func TestInactiveIfdefIncludeDoesNotTriggerFalseTransitiveError(t *testing.T) {
 		"//mid":  {"mid": api.NewTargetRegistry().Target("mid").SetKind(api.TargetStatic).AddFiles("mid.c").AddPublicIncludes("include").AddDeps("//leaf:leaf")},
 		"//app":  {"app": api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//mid:mid")},
 	}, pkgMeta, pkgDirs)
-	if err := s.BuildAll(); err != nil { t.Fatalf("inactive #if 0 include triggered false transitive error: %v", err) }
+	if err := s.BuildAll(); err != nil {
+		t.Fatalf("inactive #if 0 include triggered false transitive error: %v", err)
+	}
 }
 
 func TestPathCanonCacheRealPathMemoizes(t *testing.T) {
@@ -609,15 +665,27 @@ func TestPathCanonCacheRealPathMemoizes(t *testing.T) {
 	target := filepath.Join(root, "real")
 	link := filepath.Join(root, "link")
 	writeTestFiles(t, root, map[string]string{"real/header.h": ""})
-	if err := os.Symlink(target, link); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
 	header := filepath.Join(link, "header.h")
 	want, err := filepath.EvalSymlinks(header)
-	if err != nil { t.Fatalf("EvalSymlinks(%q): %v", header, err) }
+	if err != nil {
+		t.Fatalf("EvalSymlinks(%q): %v", header, err)
+	}
 	cache := newPathCanonCache()
-	if got := cache.realPath(header); got != want { t.Fatalf("realPath(%q) = %q, want %q", header, got, want) }
-	if err := os.Remove(link); err != nil { t.Fatal(err) }
-	if got := cache.realPath(header); got != want { t.Fatalf("realPath(%q) after removing the link = %q, want cached %q", header, got, want) }
-	if got := (*pathCanonCache)(nil).realPath(header); got == want { t.Fatalf("nil cache returned the memoized %q", got) }
+	if got := cache.realPath(header); got != want {
+		t.Fatalf("realPath(%q) = %q, want %q", header, got, want)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.realPath(header); got != want {
+		t.Fatalf("realPath(%q) after removing the link = %q, want cached %q", header, got, want)
+	}
+	if got := (*pathCanonCache)(nil).realPath(header); got == want {
+		t.Fatalf("nil cache returned the memoized %q", got)
+	}
 }
 
 func TestColdStaticScanCatchesUndeclaredAndPrivateRelativeIncludes(t *testing.T) {
@@ -660,15 +728,23 @@ func TestColdStaticScanCatchesUndeclaredAndPrivateRelativeIncludes(t *testing.T)
 				AddDeps("//lib:lib"),
 		},
 	}, pkgMeta)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	violations := CheckExistingBuildBoundaries(graph, testPackageSpecsFromDirs(pkgDirs), root)
 	var sawUndecl, sawPriv bool
 	for _, v := range violations {
-		if v.Package == "//app_undecl" && strings.Contains(v.Message, "undeclared header dependency") { sawUndecl = true }
-		if v.Package == "//app_priv" && strings.Contains(v.Message, "private header inclusion") { sawPriv = true }
+		if v.Package == "//app_undecl" && strings.Contains(v.Message, "undeclared header dependency") {
+			sawUndecl = true
+		}
+		if v.Package == "//app_priv" && strings.Contains(v.Message, "private header inclusion") {
+			sawPriv = true
+		}
 	}
-	if !sawUndecl || !sawPriv { t.Fatalf("expected both undeclared and private cold static violations, got %+v", violations) }
+	if !sawUndecl || !sawPriv {
+		t.Fatalf("expected both undeclared and private cold static violations, got %+v", violations)
+	}
 }
 
 func TestHeaderBoundarySymlinkedPrivateHeaderRejected(t *testing.T) {
@@ -679,7 +755,9 @@ func TestHeaderBoundarySymlinkedPrivateHeaderRejected(t *testing.T) {
 		"lib/src/lib.c":     "int lib_fn(void) { return 0; }\n",
 		"app/src/main.c":    "#include \"alias_priv.h\"\nint main(void) { return PRIV_VAL; }\n",
 	})
-	if err := os.Symlink(filepath.Join(root, "lib", "src", "priv.h"), filepath.Join(root, "app", "src", "alias_priv.h")); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+	if err := os.Symlink(filepath.Join(root, "lib", "src", "priv.h"), filepath.Join(root, "app", "src", "alias_priv.h")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
 
 	pkgDirs := map[string]string{
 		"//lib": filepath.Join(root, "lib"),
@@ -704,7 +782,9 @@ func TestHeaderBoundarySymlinkedPrivateHeaderRejected(t *testing.T) {
 				AddDeps("//lib:lib"),
 		},
 	}, pkgMeta, pkgDirs)
-	if err := s.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") { t.Fatalf("expected symlinked private header to be rejected, got %v", err) }
+	if err := s.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") {
+		t.Fatalf("expected symlinked private header to be rejected, got %v", err)
+	}
 }
 
 func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
@@ -744,7 +824,9 @@ func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
 				AddDeps("//lib:lib"),
 		},
 	}, pkgMeta, pkgDirs)
-	if err := sOk.BuildAll(); err != nil { t.Fatalf("expected whitelisted public header to succeed, got %v", err) }
+	if err := sOk.BuildAll(); err != nil {
+		t.Fatalf("expected whitelisted public header to succeed, got %v", err)
+	}
 
 	sBad := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//lib": {"lib": makeLib()},

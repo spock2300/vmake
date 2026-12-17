@@ -7,18 +7,38 @@ import (
 )
 
 func (s *Scheduler) needsCXXLink(node *BuildNode, sources []string) (bool, error) {
-	for _, source := range sources { if sourceLanguage(source) == "cxx" { return true, nil } }
-	if s.graph == nil || node == nil { return false, nil }
+	for _, source := range sources {
+		if sourceLanguage(source) == "cxx" {
+			return true, nil
+		}
+	}
+	if s.graph == nil || node == nil {
+		return false, nil
+	}
 	linkSurf, err := s.graph.linkSurface(node.FullName)
-	if err != nil { return false, err }
+	if err != nil {
+		return false, err
+	}
 	for _, dep := range linkSurf.CXXContributors {
-		if dep.FullName == node.FullName { continue }
-		if s.isCrossTargetToHostEdge(node.PkgName, dep.PkgName) { continue }
+		if dep.FullName == node.FullName {
+			continue
+		}
+		if s.isCrossTargetToHostEdge(node.PkgName, dep.PkgName) {
+			continue
+		}
 		info, err := s.pkgInfoOf(dep.PkgName)
-		if err != nil { return false, err }
+		if err != nil {
+			return false, err
+		}
 		files, err := targetSourceFiles(dep.Target, info)
-		if err != nil { return false, err }
-		for _, source := range files { if sourceLanguage(source) == "cxx" { return true, nil } }
+		if err != nil {
+			return false, err
+		}
+		for _, source := range files {
+			if sourceLanguage(source) == "cxx" {
+				return true, nil
+			}
+		}
 	}
 	return false, nil
 }
@@ -28,12 +48,16 @@ func externalLinkInputs(workDir, targetOS, libraryPath string, links, flags []st
 	libraries := append([]string(nil), links...)
 	addFile := func(name string) {
 		path := resolveWorkPath(workDir, name)
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() { inputs = append(inputs, path) }
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			inputs = append(inputs, path)
+		}
 	}
 	for _, flag := range flags {
 		if linkerArgs, ok := strings.CutPrefix(flag, "-Wl,"); ok {
 			args = append(args, strings.Split(linkerArgs, ",")...)
-		} else if flag != "-Xlinker" { args = append(args, flag) }
+		} else if flag != "-Xlinker" {
+			args = append(args, flag)
+		}
 	}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -45,7 +69,9 @@ func externalLinkInputs(workDir, targetOS, libraryPath string, links, flags []st
 
 		if (arg == "-L" || arg == "-l" || arg == "--library" || arg == "--library-path") && i+1 < len(args) {
 			i++
-			if len(arg) > 2 { arg += "=" }
+			if len(arg) > 2 {
+				arg += "="
+			}
 			arg += args[i]
 		}
 		switch {
@@ -64,13 +90,19 @@ func externalLinkInputs(workDir, targetOS, libraryPath string, links, flags []st
 	dirs = append(dirs, filepath.SplitList(libraryPath)...)
 	libraries = unique(libraries)
 	for _, dir := range unique(dirs) {
-		for _, lib := range libraries { for _, name := range linkLibraryNames(lib, targetOS) { addFile(filepath.Join(dir, name)) } }
+		for _, lib := range libraries {
+			for _, name := range linkLibraryNames(lib, targetOS) {
+				addFile(filepath.Join(dir, name))
+			}
+		}
 	}
 	return unique(inputs)
 }
 
 func linkLibraryNames(lib, targetOS string) []string {
-	if name, exact := strings.CutPrefix(lib, ":"); exact { return []string{name} }
+	if name, exact := strings.CutPrefix(lib, ":"); exact {
+		return []string{name}
+	}
 	base := "lib" + lib
 	switch targetOS {
 	case "darwin":

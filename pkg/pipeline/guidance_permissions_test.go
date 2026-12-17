@@ -23,14 +23,24 @@ func guidanceSession(t *testing.T, ctx *RuntimeContext) *config.ConfigSession {
 func guidanceWorkbench(t *testing.T, ctx *RuntimeContext) *config.Workbench {
 	t.Helper()
 	ctx.WorkDir = ctx.Paths.ProjectDir
-	if ctx.Config.Global != nil && !ctx.Config.HasUnitsField { ctx.Config.Global.Toolchain = "host" }
+	if ctx.Config.Global != nil && !ctx.Config.HasUnitsField {
+		ctx.Config.Global.Toolchain = "host"
+	}
 	ctx.ConfigPath = filepath.Join(ctx.WorkDir, "configs", "default.json")
 	var err error
-	if err = ctx.Resolver.UpdateOrder(); err != nil { t.Fatal(err) }
+	if err = ctx.Resolver.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
 	ctx.ResolvedConfig, err = config.ResolveProjectConfig(ctx.WorkDir, ctx.ConfigPath, ctx.Config)
-	if err != nil { t.Fatal(err) }
-	if !ctx.ResolvedConfig.MultiUnit { ctx.Config = ctx.ResolvedConfig.Units[0].Config }
-	if err = Configure(ctx); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ctx.ResolvedConfig.MultiUnit {
+		ctx.Config = ctx.ResolvedConfig.Units[0].Config
+	}
+	if err = Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
 	return ctx.Workspace().Workbench()
 }
 
@@ -38,7 +48,9 @@ func TestGuidanceSeed(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	app := ctx.DepGraph.Packages["//app"]
 	ctx.Config.Entries["//app"] = &config.EntryConfig{KConfig: "CONFIG_A=y\n"}
-	if err := os.WriteFile(filepath.Join(app.Source.Dir, "Kconfig"), []byte("config A\n  bool \"A\"\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(app.Source.Dir, "Kconfig"), []byte("config A\n  bool \"A\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	seed := "CONFIG_A=y\n"
 	calls := 0
 	app.Pkg.OnConfig(func(c *api.ConfigContext) {
@@ -47,13 +59,19 @@ func TestGuidanceSeed(t *testing.T) {
 	s := guidanceSession(t, ctx)
 	entry := ctx.Workspace().staticFacts.kconfigs["//app"][0]
 	before := *entry
-	if calls != 0 { t.Fatalf("already seeded %d", calls) }
+	if calls != 0 {
+		t.Fatalf("already seeded %d", calls)
+	}
 	s.Active().SetKConfigText("//app", "")
 	issues, err := s.CheckDraft(t.Context())
-	if err != nil || len(issues) > 0 { t.Fatalf("strict: %v %v", issues, err) }
+	if err != nil || len(issues) > 0 {
+		t.Fatalf("strict: %v %v", issues, err)
+	}
 	seed = "CONFIG_A=n\n"
 	got, want := entry.SeedText(), before.SeedText()
-	if got != want { t.Errorf("CheckDraft changed shared KConfigEntry; live seed=%q, untouched copy=%q", got, want) }
+	if got != want {
+		t.Errorf("CheckDraft changed shared KConfigEntry; live seed=%q, untouched copy=%q", got, want)
+	}
 }
 
 func TestGuidanceExplainChip(t *testing.T) {
@@ -66,12 +84,18 @@ func TestGuidanceExplainChip(t *testing.T) {
 	})
 	u := s.Active()
 	e, err := u.Explain("//dep")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, err := u.Analyze(t.Context(), "//dep", true)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	u.Set("", "target_os", "none")
 	p, ok := u.RefreshPreview()
-	if !ok || !p.ActivePackages["//dep"] { t.Fatal(p) }
+	if !ok || !p.ActivePackages["//dep"] {
+		t.Fatal(p)
+	}
 	if a.Status != "suggestions" || e.Incoming[0].Matched != e.Incoming[0].Conditions[0].Matched {
 		t.Errorf("inactive=%v, edge=%v, only condition=%v, current=%+v; analysis=%+v; manually setting target_os=none activates //dep", !e.Active, e.Incoming[0].Matched, e.Incoming[0].Conditions[0].Matched, *e.Incoming[0].Conditions[0].Current, a)
 	}
@@ -87,12 +111,18 @@ func TestGuidanceCompoundUnset(t *testing.T) {
 	})
 	u := s.Active()
 	e, err := u.Explain("//dep")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, err := u.Analyze(t.Context(), "//dep", true)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	u.Set("//app", "flag", true)
 	p, ok := u.RefreshPreview()
-	if !ok || !p.ActivePackages["//dep"] { t.Fatal(p) }
+	if !ok || !p.ActivePackages["//dep"] {
+		t.Fatal(p)
+	}
 	if a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 1 {
 		t.Errorf("unset string matched=%v, analysis=%+v; manually setting flag activates //dep", e.Incoming[0].Conditions[0].Children[0].Matched, a)
 	}
@@ -108,19 +138,27 @@ func TestGuidanceHostPermission(t *testing.T) {
 	s := guidanceSession(t, ctx)
 	u := s.Active()
 	a, err := u.Analyze(t.Context(), "//dep", true)
-	if err != nil { t.Fatal(err) }
-	if a.Status != "blocked" || u.ApplySuggestion(a.Suggestions[0]) == nil || s.HasChanges() { t.Fatalf("foreign toolchain accepted for host: %+v", a) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Status != "blocked" || u.ApplySuggestion(a.Suggestions[0]) == nil || s.HasChanges() {
+		t.Fatalf("foreign toolchain accepted for host: %+v", a)
+	}
 }
 
 func missingGuidanceCompiler(t *testing.T) string {
 	t.Helper()
 	bad := registerTargetDefaultsToolchain(t, "zz-uninstalled", "", "")
 	tc, err := toolchain.GetManager().GetToolchain(bad)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	tc.Tools = toolchain.GetBuiltinHost().Tools
 	tc.Tools.CC = filepath.Join(t.TempDir(), "absent")
 	_, err = installedTools.bind(bad, build.CompilerTools)
-	if err == nil { t.Fatal("fake tool valid") }
+	if err == nil {
+		t.Fatal("fake tool valid")
+	}
 	return bad
 }
 
@@ -150,9 +188,13 @@ func TestGuidanceToolBinding(t *testing.T) {
 			s := guidanceSession(t, ctx)
 			u := s.Active()
 			a, err := u.Analyze(t.Context(), "//dep", true)
-			if err != nil || len(a.Suggestions) == 0 { t.Fatalf("no plan %v %+v", err, a) }
+			if err != nil || len(a.Suggestions) == 0 {
+				t.Fatalf("no plan %v %+v", err, a)
+			}
 			c, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			if declared != host || (c.Check == "passed") != (kind == "host-void") || (kind != "host-void" && !strings.Contains(c.Blocked, bad)) {
 				t.Errorf("multi=%t kind=%s declared=%v strict=%s error=%s", multi, kind, declared, c.Check, c.Blocked)
 			}
@@ -193,19 +235,29 @@ func TestGuidancePrivateDiagnostic(t *testing.T) {
 		}
 		s := guidanceSession(t, ctx)
 		u := s.Active()
-		if _, err := u.Explain(priv); err == nil { t.Fatal("private package visible") }
+		if _, err := u.Explain(priv); err == nil {
+			t.Fatal("private package visible")
+		}
 		a, err := u.Analyze(t.Context(), pub, true)
-		if err != nil || len(a.Suggestions) == 0 { t.Fatalf("no plan %v %+v", err, a) }
+		if err != nil || len(a.Suggestions) == 0 {
+			t.Fatalf("no plan %v %+v", err, a)
+		}
 		js, _ := json.Marshal(a)
-		if relative && a.Status != "blocked" || !relative && len(a.Suggestions[0].Impact.After.Diagnostics) == 0 || strings.Contains(string(js), "hidden") { t.Errorf("relative=%v: %s", relative, js) }
+		if relative && a.Status != "blocked" || !relative && len(a.Suggestions[0].Impact.After.Diagnostics) == 0 || strings.Contains(string(js), "hidden") {
+			t.Errorf("relative=%v: %s", relative, js)
+		}
 	}
 }
 
 func guidanceSource(t *testing.T, dir string) string {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "build.go")
-	if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 
@@ -264,8 +316,12 @@ func TestGuidancePrivateReplacementIdentifiesPublicEdge(t *testing.T) {
 				t.Fatalf("analysis: %s %v", data, err)
 			}
 			p, err := u.CheckSuggestion(t.Context(), analysis.Suggestions[0])
-			if err != nil || p.Check != "passed" || p.Edits[0].Reason != src { t.Fatal(err, p) }
-			if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] { t.Fatal(err, p.Edits) }
+			if err != nil || p.Check != "passed" || p.Edits[0].Reason != src {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
+				t.Fatal(err, p.Edits)
+			}
 		})
 	}
 }
@@ -307,10 +363,16 @@ func TestGuidanceKeepsDerivedControllerReason(t *testing.T) {
 			}
 			u := guidanceSession(t, ctx).Active()
 			r, err := u.Analyze(t.Context(), target, true)
-			if err != nil || r.Status != "suggestions" || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 { t.Fatal(err, r) }
+			if err != nil || r.Status != "suggestions" || r.Trials != 1 || len(r.Suggestions[0].Edits) != 1 {
+				t.Fatal(err, r)
+			}
 			checked, err := u.CheckSuggestion(t.Context(), r.Suggestions[0])
-			if err != nil || checked.Check != "passed" || checked.Edits[0].Reason != ctrl.ID { t.Fatal(err, checked) }
-			if err := u.ApplySuggestion(checked); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] { t.Fatal(err, checked.Edits) }
+			if err != nil || checked.Check != "passed" || checked.Edits[0].Reason != ctrl.ID {
+				t.Fatal(err, checked)
+			}
+			if err := u.ApplySuggestion(checked); err != nil || u.Preview().ActivePackages[owner] || !u.Preview().ActivePackages[target] {
+				t.Fatal(err, checked.Edits)
+			}
 		})
 	}
 }
@@ -334,7 +396,9 @@ func TestGuidanceDerivedInternal(t *testing.T) {
 				a.Pkg.AddRequires("//feature")
 			}
 			condition := api.Enabled("secret")
-			if scenario == "compound" { condition = api.All(condition, api.Enabled("ready")) }
+			if scenario == "compound" {
+				condition = api.All(condition, api.Enabled("ready"))
+			}
 			b.Deps = []string{target}
 			b.Pkg.OnConfig(func(c *api.ConfigContext) {
 				c.Option("secret").SetInternal(true).SetDefault(false)
@@ -344,10 +408,16 @@ func TestGuidanceDerivedInternal(t *testing.T) {
 			u := s.Active()
 			analysis, err := u.Analyze(t.Context(), target, want)
 			data, _ := json.Marshal(analysis)
-			if err != nil || analysis.Status != "suggestions" || analysis.Trials != 1 || strings.Contains(string(data), "secret") { t.Fatalf("analysis: %s %v", data, err) }
+			if err != nil || analysis.Status != "suggestions" || analysis.Trials != 1 || strings.Contains(string(data), "secret") {
+				t.Fatalf("analysis: %s %v", data, err)
+			}
 			p, err := u.CheckSuggestion(t.Context(), analysis.Suggestions[0])
-			if err != nil || p.Check != "passed" || len(p.Edits) != 1 || p.Edits[0].Option != "enable" || s.HasChanges() { t.Fatal(err, p) }
-			if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[target] != want { t.Fatal(err) }
+			if err != nil || p.Check != "passed" || len(p.Edits) != 1 || p.Edits[0].Option != "enable" || s.HasChanges() {
+				t.Fatal(err, p)
+			}
+			if err := u.ApplySuggestion(p); err != nil || u.Preview().ActivePackages[target] != want {
+				t.Fatal(err)
+			}
 		})
 	}
 }
@@ -363,7 +433,9 @@ func TestGuidancePrivateSiblingKeepsPublicContradiction(t *testing.T) {
 			app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("enable").SetDefault(false) }).AddRequiresIf(api.Enabled("enable"), src).AddRequires(other)
 			secret, ready := api.Enabled("secret"), api.Enabled("ready")
 			condition := api.All(secret, ready, api.Not(ready))
-			if kind == "not-any" { condition = api.Not(api.Any(api.Not(secret), ready, api.Not(ready))) }
+			if kind == "not-any" {
+				condition = api.Not(api.Any(api.Not(secret), ready, api.Not(ready)))
+			}
 			a.Deps = []string{target, other}
 			a.Pkg.OnConfig(func(c *api.ConfigContext) {
 				c.Option("secret").SetInternal(true).SetDefault(true)
@@ -374,15 +446,23 @@ func TestGuidancePrivateSiblingKeepsPublicContradiction(t *testing.T) {
 			s := guidanceSession(t, ctx)
 			u := s.Active()
 			analysis, err := u.Analyze(t.Context(), target, true)
-			if err != nil || s.HasChanges() { t.Fatal(err, analysis) }
+			if err != nil || s.HasChanges() {
+				t.Fatal(err, analysis)
+			}
 			for _, p := range analysis.Suggestions {
 				for _, edit := range p.Edits {
-					if edit.Option == "ready" { t.Fatalf("contradictory public branch: %+v", p.Edits) }
+					if edit.Option == "ready" {
+						t.Fatalf("contradictory public branch: %+v", p.Edits)
+					}
 				}
 			}
 			u.Set("//app", "enable", true)
-			if p, ok := u.RefreshPreview(); !ok || !p.ActivePackages[target] || u.Get(src, "ready") != false { t.Fatal(p.Err) }
-			if issues, err := s.CheckDraft(t.Context()); err != nil || len(issues) != 0 { t.Fatal(err, issues) }
+			if p, ok := u.RefreshPreview(); !ok || !p.ActivePackages[target] || u.Get(src, "ready") != false {
+				t.Fatal(p.Err)
+			}
+			if issues, err := s.CheckDraft(t.Context()); err != nil || len(issues) != 0 {
+				t.Fatal(err, issues)
+			}
 		})
 	}
 }
@@ -392,7 +472,9 @@ func TestGuidanceMultipleDerivedOwners(t *testing.T) {
 	const target = "org/sdk/feature"
 	app := ctx.DepGraph.Packages["//app"]
 	var members []string
-	for _, name := range []string{"a", "b", "c", "d"} { members = append(members, "org/sdk/"+name, "org/sdk/"+name+"-sub") }
+	for _, name := range []string{"a", "b", "c", "d"} {
+		members = append(members, "org/sdk/"+name, "org/sdk/"+name+"-sub")
+	}
 	guidanceSDK(t, ctx, append(members, target)...)
 	app.Deps = members
 	for i := 0; i < len(members); i += 2 {
@@ -407,9 +489,13 @@ func TestGuidanceMultipleDerivedOwners(t *testing.T) {
 	}
 	u := guidanceSession(t, ctx).Active()
 	a, err := u.Analyze(t.Context(), target, false)
-	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 { t.Fatalf("derived cut: %s %d %v", a.Status, a.Trials, err) }
+	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
+		t.Fatalf("derived cut: %s %d %v", a.Status, a.Trials, err)
+	}
 	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-	if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
 }
 
 func TestGuidanceCutAlsoClearsDerivedDefault(t *testing.T) {
@@ -429,7 +515,9 @@ func TestGuidanceCutAlsoClearsDerivedDefault(t *testing.T) {
 	src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
 	u := guidanceSession(t, ctx).Active()
 	a, err := u.Analyze(t.Context(), target, false)
-	if err != nil || a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 1 || a.Suggestions[0].Edits[0].Option != "enable" { t.Fatalf("unnecessary cut: %+v %v", a, err) }
+	if err != nil || a.Status != "suggestions" || len(a.Suggestions[0].Edits) != 1 || a.Suggestions[0].Edits[0].Option != "enable" {
+		t.Fatalf("unnecessary cut: %+v %v", a, err)
+	}
 }
 
 func TestGuidanceMandatoryPrivateOwner(t *testing.T) {
@@ -445,7 +533,9 @@ func TestGuidanceMandatoryPrivateOwner(t *testing.T) {
 		src := ctx.DepGraph.Packages[id]
 		key, ref := src.RelPath, "//"+src.RelPath
 		owner.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option(key).SetDefault(true) }).AddRequiresIf(api.Enabled(key), ref).OnConfigureDeps(func(c *api.DepConfigContext) {
-			if c.Bool(key) { c.SetDefault(ref, "secret", true) }
+			if c.Bool(key) {
+				c.SetDefault(ref, "secret", true)
+			}
 		})
 		src.Deps = []string{target}
 		src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
@@ -465,7 +555,9 @@ func TestGuidanceMandatoryPrivateOwner(t *testing.T) {
 		t.Fatalf("mandatory owner: previews=%v %+v %v", active, a, err)
 	}
 	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-	if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
 }
 
 func TestGuidanceDerivedAlternatives(t *testing.T) {
@@ -509,15 +601,25 @@ func TestGuidanceDerivedAlternatives(t *testing.T) {
 			}
 			u := guidanceSession(t, ctx).Active()
 			a, err := u.Analyze(t.Context(), target, false)
-			if err != nil || a.Status != "suggestions" { t.Fatal(err, a) }
+			if err != nil || a.Status != "suggestions" {
+				t.Fatal(err, a)
+			}
 			for _, p := range a.Suggestions {
-				if p.Blocked != "" { continue }
-				if len(p.Edits) != 1 || p.Edits[0].Option == "keep" || !want[p.Edits[0].Value] { t.Fatalf("unexpected edits: %+v", p.Edits) }
+				if p.Blocked != "" {
+					continue
+				}
+				if len(p.Edits) != 1 || p.Edits[0].Option == "keep" || !want[p.Edits[0].Value] {
+					t.Fatalf("unexpected edits: %+v", p.Edits)
+				}
 				checked, err := u.CheckSuggestion(t.Context(), p)
-				if err != nil || checked.Check != "passed" { t.Fatal(err, checked.Blocked) }
+				if err != nil || checked.Check != "passed" {
+					t.Fatal(err, checked.Blocked)
+				}
 				delete(want, p.Edits[0].Value)
 			}
-			if len(want) != 0 { t.Fatalf("missing %v: %+v", want, a) }
+			if len(want) != 0 {
+				t.Fatalf("missing %v: %+v", want, a)
+			}
 		})
 	}
 }
@@ -538,9 +640,13 @@ func TestGuidanceMatchedPrivateSources(t *testing.T) {
 	}
 	u := guidanceSession(t, ctx).Active()
 	a, err := u.Analyze(t.Context(), target, false)
-	if err != nil || a.Status != "suggestions" || !a.Complete || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 { t.Fatalf("incomplete cut: %+v %v", a, err) }
+	if err != nil || a.Status != "suggestions" || !a.Complete || a.Trials != 1 || len(a.Suggestions[0].Edits) != 4 {
+		t.Fatalf("incomplete cut: %+v %v", a, err)
+	}
 	p, err := u.CheckSuggestion(t.Context(), a.Suggestions[0])
-	if err != nil || p.Check != "passed" { t.Fatal(err, p.Blocked) }
+	if err != nil || p.Check != "passed" {
+		t.Fatal(err, p.Blocked)
+	}
 }
 
 func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
@@ -555,8 +661,12 @@ func TestGuidanceUnmatchedPrivateSource(t *testing.T) {
 	u := guidanceSession(t, ctx).Active()
 	a, err := u.Analyze(t.Context(), dst, false)
 	data, _ := json.Marshal(a)
-	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 || strings.Contains(string(data), "secret") { t.Fatalf("analysis: %s %v", data, err) }
-	if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages[dst] { t.Fatalf("apply: %v", err) }
+	if err != nil || a.Status != "suggestions" || a.Trials != 1 || len(a.Suggestions[0].Edits) != 1 || strings.Contains(string(data), "secret") {
+		t.Fatalf("analysis: %s %v", data, err)
+	}
+	if err := u.ApplySuggestion(a.Suggestions[0]); err != nil || u.Preview().ActivePackages[dst] {
+		t.Fatalf("apply: %v", err)
+	}
 }
 
 func TestGuidanceHiddenDefaultSource(t *testing.T) {
@@ -580,8 +690,12 @@ func TestGuidanceHiddenDefaultSource(t *testing.T) {
 }
 
 func TestPrivateReferenceBoundary(t *testing.T) {
-	if !mentionsPrivate("invalid public board choice", "", nil) { t.Fatal("empty private key must fail closed") }
-	if mentionsPrivate("invalid public board choice", "id", nil) || !mentionsPrivate("org/sdk:foo:id=3", "id", nil) { t.Fatal("private option name must match a whole identifier") }
+	if !mentionsPrivate("invalid public board choice", "", nil) {
+		t.Fatal("empty private key must fail closed")
+	}
+	if mentionsPrivate("invalid public board choice", "id", nil) || !mentionsPrivate("org/sdk:foo:id=3", "id", nil) {
+		t.Fatal("private option name must match a whole identifier")
+	}
 	for _, key := range []string{"//a", "org/sdk/a"} {
 		for _, suffix := range []string{"pp", "/ui", ".v2", "pi"} {
 			message := "package " + key + suffix + ": missing clock"
@@ -618,18 +732,34 @@ func TestGuidancePrivateOption(t *testing.T) {
 		p.Pkg.AddRequires("//c").OnConfigureDeps(func(c *api.DepConfigContext) { c.SetDefault("//c", "secret", id == A) })
 	}
 	ctx.DepGraph.Packages[C].Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) })
-	if err := ctx.Resolver.UpdateOrder(); err != nil { t.Fatal(err) }
+	if err := ctx.Resolver.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
 	s := guidanceSession(t, ctx)
 	u := s.Active()
-	if u.Options[C]["secret"] != nil { t.Fatal("not filtered") }
+	if u.Options[C]["secret"] != nil {
+		t.Fatal("not filtered")
+	}
 	a, err := u.Analyze(t.Context(), A, true)
-	if err != nil || len(a.Suggestions) == 0 { t.Fatalf("no plan %v %+v", err, a) }
+	if err != nil || len(a.Suggestions) == 0 {
+		t.Fatalf("no plan %v %+v", err, a)
+	}
 	js, _ := json.Marshal(a)
-	if strings.Contains(string(js), "secret") || a.Status != "blocked" { t.Fatalf("private analysis: %s", js) }
+	if strings.Contains(string(js), "secret") || a.Status != "blocked" {
+		t.Fatalf("private analysis: %s", js)
+	}
 	activate, err := u.Analyze(t.Context(), "//dep", true)
-	if err != nil || activate.Status != "suggestions" { t.Fatal(activate, err) }
-	if err := u.ApplySuggestion(activate.Suggestions[0]); err != nil { t.Fatal(err) }
+	if err != nil || activate.Status != "suggestions" {
+		t.Fatal(activate, err)
+	}
+	if err := u.ApplySuggestion(activate.Suggestions[0]); err != nil {
+		t.Fatal(err)
+	}
 	u.Set("//app", "switch", true)
-	if p, ok := u.RefreshPreview(); !ok { t.Fatal(p.Err) }
-	if err := u.UndoSuggestion(); err == nil || strings.Contains(err.Error(), "secret") { t.Errorf("private undo: %v", err) }
+	if p, ok := u.RefreshPreview(); !ok {
+		t.Fatal(p.Err)
+	}
+	if err := u.UndoSuggestion(); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("private undo: %v", err)
+	}
 }

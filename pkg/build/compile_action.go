@@ -31,7 +31,9 @@ func (c *Compiler) planCompile(src, objPath string, opts *CompileOptions, workDi
 
 func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOptions, workDir string) (compilePlan, error) {
 	sourceArg, err := compileSourcePathFor(hostOS, workDir, src)
-	if err != nil { return compilePlan{}, err }
+	if err != nil {
+		return compilePlan{}, err
+	}
 	commandOpts := *opts
 	commandOpts.clang = c.clangCC
 	plan := compilePlan{
@@ -67,7 +69,9 @@ func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOpt
 			asmDepPath = ""
 			asmDep = ""
 		}
-		if asmDep != "" { plan.DepFiles = append(plan.DepFiles, asmDep) }
+		if asmDep != "" {
+			plan.DepFiles = append(plan.DepFiles, asmDep)
+		}
 		plan.Commands = append(plan.Commands, compileCommandForHost(hostOS, c.ccPath, compileArgPartsFor(hostOS, &asmOpts, objPath, asmSource, flags, asmDepPath, workDir), workDir, opts.rspDir))
 		plan.ValidateObject = true
 
@@ -89,17 +93,25 @@ func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOpt
 }
 
 func (c *Compiler) executeCompilePlan(ctx context.Context, plan compilePlan, src, objPath, workDir string) (deps []string, err error) {
-	if err := fs.EnsureDir(filepath.Dir(resolveWorkPath(workDir, objPath))); err != nil { return nil, err }
+	if err := fs.EnsureDir(filepath.Dir(resolveWorkPath(workDir, objPath))); err != nil {
+		return nil, err
+	}
 	depPath := plan.DepPath
 	defer func() {
 		cleanupErr := removeCompileFiles(workDir, depPath+".as", depPath+".pp")
-		if err != nil { cleanupErr = errors.Join(cleanupErr, removeCompileFiles(workDir, objPath, depPath, plan.Intermediate)) }
+		if err != nil {
+			cleanupErr = errors.Join(cleanupErr, removeCompileFiles(workDir, objPath, depPath, plan.Intermediate))
+		}
 		err = errors.Join(err, cleanupErr)
 	}()
 
 	for _, command := range plan.Commands {
-		if err := ensureResponseFile(ctx, command.response); err != nil { return nil, err }
-		if _, runErr := c.run(command.Program, workDir, command.Args...); runErr != nil { return nil, runErr }
+		if err := ensureResponseFile(ctx, command.response); err != nil {
+			return nil, err
+		}
+		if _, runErr := c.run(command.Program, workDir, command.Args...); runErr != nil {
+			return nil, runErr
+		}
 	}
 
 	if plan.ValidateObject {
@@ -107,9 +119,13 @@ func (c *Compiler) executeCompilePlan(ctx context.Context, plan compilePlan, src
 			return nil, fmt.Errorf("Clang external assembler output: %w; check the toolchain --target and -B flags", err)
 		}
 	}
-	if plan.Asm { return mergeAssemblyDeps(src, objPath, plan.DepPath, workDir, plan.Intermediate, plan.DepFiles...) }
+	if plan.Asm {
+		return mergeAssemblyDeps(src, objPath, plan.DepPath, workDir, plan.Intermediate, plan.DepFiles...)
+	}
 	deps, err = ParseDepFile(resolveWorkPath(workDir, plan.DepPath))
-	if err != nil { return nil, fmt.Errorf("failed to parse dep file: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse dep file: %w", err)
+	}
 	return deps, nil
 }
 
@@ -122,7 +138,9 @@ func compileArgPartsFor(hostOS string, opts *CompileOptions, objPath, sourceArg 
 func compileCommandForHost(hostOS, program string, parts compileArgParts, workDir, rspDir string) commandSpec {
 	spec := commandSpec{Program: program, Args: parts.args()}
 	dir := responseFileDir(hostOS, rspDir)
-	if dir == "" { return spec }
+	if dir == "" {
+		return spec
+	}
 	if len(parts.options) > 0 {
 		file := responseFileFor(dir, parts.options)
 		spec.Args = append(append(append([]string{}, parts.prefix...), responseFileArg(hostOS, workDir, file)), parts.suffix...)

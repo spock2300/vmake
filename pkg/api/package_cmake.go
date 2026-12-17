@@ -66,8 +66,12 @@ func renderCMakeOutput(phase, output string) (string, []string) {
 			detail = append(detail, line)
 		}
 	}
-	if phase == "configure" { return "  cmake configure: done", detail }
-	if phase == "install" { return fmt.Sprintf("  cmake install: %d installed, %d up to date", installed, upToDate), detail }
+	if phase == "configure" {
+		return "  cmake configure: done", detail
+	}
+	if phase == "install" {
+		return fmt.Sprintf("  cmake install: %d installed, %d up to date", installed, upToDate), detail
+	}
 	switch steps {
 	case 0:
 		return "  cmake build: up to date", detail
@@ -87,6 +91,10 @@ func cmakeDiagnosticL1n3(line string) bool {
 
 func splitCMakeLines(output string) []string {
 	var lines []string
-	for _, line := range strings.Split(output, "\n") { if line = strings.TrimSuffix(line, "\r"); line != "" { lines = append(lines, line) } }
+	for _, line := range strings.Split(output, "\n") {
+		if line = strings.TrimSuffix(line, "\r"); line != "" {
+			lines = append(lines, line)
+		}
+	}
 	return lines
 }

@@ -9,7 +9,9 @@ import (
 
 func decisionLock(entries map[string]*lockfile.LockedSource) *lockfile.Lock {
 	l := lockfile.New()
-	for name, entry := range entries { l.SetSource(name, entry) }
+	for name, entry := range entries {
+		l.SetSource(name, entry)
+	}
 	return l
 }
 
@@ -54,8 +56,12 @@ func TestLockQueryPinPrecedence(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			value, fromTarget, ok := tc.query.PinFor("pkg")
-			if value != tc.wantValue || fromTarget != tc.wantTarget || ok != tc.wantOK { t.Fatalf("PinFor = (%q, %v, %v), want (%q, %v, %v)", value, fromTarget, ok, tc.wantValue, tc.wantTarget, tc.wantOK) }
-			if got := tc.query.IgnoredFor("pkg"); got != tc.wantIgnored { t.Fatalf("IgnoredFor = %v, want %v", got, tc.wantIgnored) }
+			if value != tc.wantValue || fromTarget != tc.wantTarget || ok != tc.wantOK {
+				t.Fatalf("PinFor = (%q, %v, %v), want (%q, %v, %v)", value, fromTarget, ok, tc.wantValue, tc.wantTarget, tc.wantOK)
+			}
+			if got := tc.query.IgnoredFor("pkg"); got != tc.wantIgnored {
+				t.Fatalf("IgnoredFor = %v, want %v", got, tc.wantIgnored)
+			}
 		})
 	}
 }
@@ -84,13 +90,17 @@ func TestLockQueryLockEntry(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, ok := tc.query.LockEntry(tc.pkg); ok != tc.want { t.Fatalf("LockEntry ok = %v, want %v", ok, tc.want) }
+			if _, ok := tc.query.LockEntry(tc.pkg); ok != tc.want {
+				t.Fatalf("LockEntry ok = %v, want %v", ok, tc.want)
+			}
 		})
 	}
 	if entry, ok := (LockQuery{Lock: lock}).Containers().LockEntry("hl/sdk"); !ok || entry.Version != "0.3.0" || entry.Commit != "sdk1" {
 		t.Fatalf("Containers().LockEntry = (%+v, %v), want 0.3.0/sdk1", entry, ok)
 	}
-	if _, ok := (LockQuery{Lock: lock}).Sources().LockEntry("hl/sdk"); ok { t.Fatal("Sources() must not read container section") }
+	if _, ok := (LockQuery{Lock: lock}).Sources().LockEntry("hl/sdk"); ok {
+		t.Fatal("Sources() must not read container section")
+	}
 }
 
 func TestDecidePrecedence(t *testing.T) {
@@ -235,8 +245,12 @@ func TestLockQueryPinLockMismatch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			problem, ok := tc.query.PinLockMismatch(tc.pkg)
-			if ok != tc.wantOK { t.Fatalf("PinLockMismatch ok = %v, want %v (problem %+v)", ok, tc.wantOK, problem) }
-			if problem.Pin != tc.wantPin || problem.Missing != tc.wantMiss { t.Fatalf("problem = %+v, want pin %q missing %v", problem, tc.wantPin, tc.wantMiss) }
+			if ok != tc.wantOK {
+				t.Fatalf("PinLockMismatch ok = %v, want %v (problem %+v)", ok, tc.wantOK, problem)
+			}
+			if problem.Pin != tc.wantPin || problem.Missing != tc.wantMiss {
+				t.Fatalf("problem = %+v, want pin %q missing %v", problem, tc.wantPin, tc.wantMiss)
+			}
 		})
 	}
 }
@@ -260,18 +274,26 @@ func TestLockQueryLockEntryProblem(t *testing.T) {
 		{"ignore-all does not hide the entry from enforcement", LockQuery{Lock: lock, Policy: LockPolicy{IgnoreAll: true}}, "versioned", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, got := tc.query.LockEntryProblem(tc.pkg, tc.requireCommit); got != tc.want { t.Fatalf("LockEntryProblem = %v, want %v", got, tc.want) }
+			if _, got := tc.query.LockEntryProblem(tc.pkg, tc.requireCommit); got != tc.want {
+				t.Fatalf("LockEntryProblem = %v, want %v", got, tc.want)
+			}
 		})
 	}
 }
 
 func TestLockProblemError(t *testing.T) {
 	missing := LockProblem{Section: LockSectionContainer, Missing: true}
-	if got := missing.Error("hl/sdk"); got == nil || !strings.Contains(got.Error(), "container hl/sdk is not locked in vmake.lock") { t.Fatalf("missing error = %v", got) }
+	if got := missing.Error("hl/sdk"); got == nil || !strings.Contains(got.Error(), "container hl/sdk is not locked in vmake.lock") {
+		t.Fatalf("missing error = %v", got)
+	}
 	mismatch := LockProblem{Section: LockSectionSource, Pin: "2.0.0", Locked: &LockedEntry{Version: "1.0.0", Commit: "c1"}}
 	got := mismatch.Error("official/pkg")
-	if got == nil || !strings.Contains(got.Error(), "pinned to 2.0.0") || !strings.Contains(got.Error(), "vmake deps sync") { t.Fatalf("mismatch error = %v", got) }
-	if err := (LockProblem{}).Error("pkg"); err != nil { t.Fatalf("zero problem error = %v, want nil", err) }
+	if got == nil || !strings.Contains(got.Error(), "pinned to 2.0.0") || !strings.Contains(got.Error(), "vmake deps sync") {
+		t.Fatalf("mismatch error = %v", got)
+	}
+	if err := (LockProblem{}).Error("pkg"); err != nil {
+		t.Fatalf("zero problem error = %v, want nil", err)
+	}
 }
 
 func TestLockQueryNeedsSync(t *testing.T) {
@@ -300,7 +322,9 @@ func TestLockQueryNeedsSync(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.query.NeedsSync(tc.pkg); got != tc.want { t.Fatalf("NeedsSync = %v, want %v", got, tc.want) }
+			if got := tc.query.NeedsSync(tc.pkg); got != tc.want {
+				t.Fatalf("NeedsSync = %v, want %v", got, tc.want)
+			}
 		})
 	}
 }

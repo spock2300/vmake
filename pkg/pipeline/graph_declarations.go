@@ -31,7 +31,9 @@ func newDeclarationSet(ctx *RuntimeContext, graph *UnifiedGraph, in *Inspection,
 	}
 	if audit && len(facts.Issues) == 0 && len(graph.declaredTargets) > 0 && graph.buildGraph != nil {
 		rootDir := ctx.WorkDir
-		if ctx.Paths != nil && ctx.Paths.ProjectDir != "" { rootDir = ctx.Paths.ProjectDir }
+		if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
+			rootDir = ctx.Paths.ProjectDir
+		}
 		for _, v := range auditBoundaries(ctx, in, graph, rootDir) {
 			d.audit = append(d.audit, GraphIssue{
 				Severity: "error",
@@ -55,9 +57,13 @@ func (d *declarationSet) snapshot() GraphFacts {
 	facts.Issues = append([]GraphIssue(nil), facts.Issues...)
 	facts.Needed = facts.Needed.Clone()
 	facts.PackageDeps = make(map[string][]string, len(d.facts.PackageDeps))
-	for k, v := range d.facts.PackageDeps { facts.PackageDeps[k] = append([]string(nil), v...) }
+	for k, v := range d.facts.PackageDeps {
+		facts.PackageDeps[k] = append([]string(nil), v...)
+	}
 	facts.TargetDeps = make(map[string][]string, len(d.facts.TargetDeps))
-	for k, v := range d.facts.TargetDeps { facts.TargetDeps[k] = append([]string(nil), v...) }
+	for k, v := range d.facts.TargetDeps {
+		facts.TargetDeps[k] = append([]string(nil), v...)
+	}
 	return facts
 }
 
@@ -65,10 +71,14 @@ func auditBoundaries(ctx *RuntimeContext, in *Inspection, graph *UnifiedGraph, r
 	return build.CheckExistingBuildBoundaries(graph.buildGraph, auditPackageSpecs(ctx, in.layouts), rootDir)
 }
 
-func (d *declarationSet) addIssue(issue GraphIssue) { d.facts.Issues = append(d.facts.Issues, issue) }
+func (d *declarationSet) addIssue(issue GraphIssue) {
+	d.facts.Issues = append(d.facts.Issues, issue)
+}
 
 func (d *declarationSet) declaredTarget(pkgName, targetName string) *api.Target {
-	if targets := d.targets[pkgName]; targets != nil { return targets[targetName] }
+	if targets := d.targets[pkgName]; targets != nil {
+		return targets[targetName]
+	}
 	return nil
 }
 

@@ -85,7 +85,9 @@ type optionLayout struct {
 	viewport  bool
 }
 
-func tooSmallSize(width, height int) bool { return width < 50 || height < 8 }
+func tooSmallSize(width, height int) bool {
+	return width < 50 || height < 8
+}
 
 func (m *Model) singleColumn() bool {
 	return m.width > 0 && (m.width < 76 || m.height > 0 && m.height < 12)
@@ -93,7 +95,9 @@ func (m *Model) singleColumn() bool {
 
 func (m *Model) layout() screen {
 	var s screen
-	if m.width == 0 || m.height == 0 { return s }
+	if m.width == 0 || m.height == 0 {
+		return s
+	}
 	s.tooSmall = tooSmallSize(m.width, m.height)
 	if m.kconfig != nil {
 		s.view = m.kconfigView()
@@ -123,15 +127,23 @@ func (m *Model) layout() screen {
 		bar, tabs := m.renderScopeBar(m.width, 0, 0)
 		s.scopeTabs = tabs
 		unit := ""
-		if m.ed() != nil { unit = m.ed().Name() }
+		if m.ed() != nil {
+			unit = m.ed().Name()
+		}
 		label, hint := "Read-only", "Repair the configuration or use config --unset.  < > switch units · Esc exit"
-		if m.language == languageChinese { label, hint = "只读", "请修复配置或使用 config --unset。< > 切换单元 · Esc 退出" }
+		if m.language == languageChinese {
+			label, hint = "只读", "请修复配置或使用 config --unset。< > 切换单元 · Esc 退出"
+		}
 		s.view = lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Render(fmt.Sprintf("%s\n%s %s: %s\n%s", bar, label, unit, reason, hint))
 		return s
 	}
 	m.fillNormal(&s)
-	if m.descEditing && s.descRow.height == 0 { s.tooSmall = true }
-	if s.tooSmall { s.view = m.tooSmallView() }
+	if m.descEditing && s.descRow.height == 0 {
+		s.tooSmall = true
+	}
+	if s.tooSmall {
+		s.view = m.tooSmallView()
+	}
 	return s
 }
 
@@ -205,8 +217,12 @@ func (m *Model) fillNormal(s *screen) {
 			height: opt.advToggle.height,
 		}
 	}
-	for i := range s.treeRows { s.treeRows[i].y += s.headerH }
-	for i := range s.optionRows { s.optionRows[i].y += s.optionsTopY }
+	for i := range s.treeRows {
+		s.treeRows[i].y += s.headerH
+	}
+	for i := range s.optionRows {
+		s.optionRows[i].y += s.optionsTopY
+	}
 	if links > 0 {
 		body := m.guidePanel(s, guideLinks, s.treeW+1, links-1, s.contentH, false)
 		center := optionsPanelStyle(false, links-1).MaxHeight(s.contentH).Render(body)
@@ -242,13 +258,19 @@ func (m *Model) chrome() chromeLayout {
 	header, descRow, scopeTabs := m.renderHeaderWithDesc(0, true)
 	footer := m.renderFooterWithin(0)
 	guideH := 0
-	if m.hasGuideBar() { guideH = 1 }
+	if m.hasGuideBar() {
+		guideH = 1
+	}
 	treeStyle := treePanelStyle(m.focusArea == 0, m.treePanelWidth())
 	optionStyle := optionsPanelStyle(m.focusArea == 1, m.optionsPanelWidth())
 	minTreeHeight := 2 + treeStyle.GetVerticalFrameSize()
-	if m.filterActive || m.filterInput != "" { minTreeHeight++ }
+	if m.filterActive || m.filterInput != "" {
+		minTreeHeight++
+	}
 	minMainHeight := max(minTreeHeight, 2+optionStyle.GetVerticalFrameSize())
-	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+max(minMainHeight, 3) > m.height { header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false) }
+	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+max(minMainHeight, 3) > m.height {
+		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
+	}
 	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+minMainHeight > m.height {
 		minFooterHeight := 1 + footerBorderStyle().GetVerticalFrameSize() + guideH
 		header, descRow, scopeTabs = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
@@ -274,28 +296,40 @@ func (m *Model) chrome() chromeLayout {
 
 func treePanelHeight(contentH int, filtered bool) int {
 	h := contentH - 1
-	if filtered { h-- }
-	if h < 1 { h = 1 }
+	if filtered {
+		h--
+	}
+	if h < 1 {
+		h = 1
+	}
 	return h
 }
 
 func treeItemRows(contentH int, filtered bool, total int) int {
 	h := treePanelHeight(contentH, filtered)
-	if total > h { return max(1, h-1) }
+	if total > h {
+		return max(1, h-1)
+	}
 	return h
 }
 
 func (m *Model) optionsContentHeight(contentH int) int {
 	h := contentH - m.egoGraphOuterHeight(contentH)
-	if h < 1 { return 1 }
+	if h < 1 {
+		return 1
+	}
 	return h
 }
 
 func optionScrollOffset(anchor, cursorRow, total, drawH int) int {
 	off := anchor
 	if cursorRow >= 0 {
-		if cursorRow < off { off = cursorRow }
-		if cursorRow >= off+drawH { off = cursorRow - drawH + 1 }
+		if cursorRow < off {
+			off = cursorRow
+		}
+		if cursorRow >= off+drawH {
+			off = cursorRow - drawH + 1
+		}
 	}
 	return clamp(off, 0, max(0, total-drawH))
 }
@@ -304,16 +338,24 @@ func choiceScrollOffset(anchor, cursor, total, visible int) int {
 	off := clamp(anchor, 0, max(0, total-visible))
 	if cursor < off {
 		off = cursor
-	} else if cursor >= off+visible { off = cursor - visible + 1 }
+	} else if cursor >= off+visible {
+		off = cursor - visible + 1
+	}
 	return off
 }
 
-func detailScrollOffset(anchor, rows, total int) int { return clamp(anchor, 0, max(0, total-rows)) }
+func detailScrollOffset(anchor, rows, total int) int {
+	return clamp(anchor, 0, max(0, total-rows))
+}
 
 func (m *Model) syncScroll() {
-	if m.width == 0 || m.height == 0 || tooSmallSize(m.width, m.height) { return }
+	if m.width == 0 || m.height == 0 || tooSmallSize(m.width, m.height) {
+		return
+	}
 	s := m.layout()
-	if s.guideRows > 0 { m.guide.cursor = clamp(m.guide.cursor, 0, s.guideRows-1) }
+	if s.guideRows > 0 {
+		m.guide.cursor = clamp(m.guide.cursor, 0, s.guideRows-1)
+	}
 	switch {
 	case m.confirmQuit:
 	case m.overlay.scrollable():
@@ -323,7 +365,9 @@ func (m *Model) syncScroll() {
 	default:
 		if s.optionViewport {
 			m.optOff = s.optOff
-		} else if m.optOff < 0 { m.optOff = 0 }
+		} else if m.optOff < 0 {
+			m.optOff = 0
+		}
 	}
 }
 
@@ -356,7 +400,9 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 	start := m.treeOff
 	end := min(start+drawH, total)
 
-	if topBar != "" { topBar = lipgloss.NewStyle().MaxWidth(contentWidth).Render(strings.TrimSuffix(topBar, "\n")) + "\n" }
+	if topBar != "" {
+		topBar = lipgloss.NewStyle().MaxWidth(contentWidth).Render(strings.TrimSuffix(topBar, "\n")) + "\n"
+	}
 	b.WriteString(topBar)
 	rowY := 1 + strings.Count(topBar, "\n")
 
@@ -364,7 +410,9 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 		node := m.flat[i]
 		role := roles[i]
 		indent := ""
-		if node.Depth > 0 { indent = strings.Repeat("  ", node.Depth-1) }
+		if node.Depth > 0 {
+			indent = strings.Repeat("  ", node.Depth-1)
+		}
 
 		isSelected := i == m.treeCursor
 		isFocused := m.focusArea == 0
@@ -377,21 +425,35 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 
 		count := 0
 		if isGroupBadgeNode(node) {
-			if m.focusActive() || node.ContainerID != "" { count = subtreePackageCount(node) }
-		} else if !node.IsGroup && node.PkgName != "" { count = m.optCountFor(node.PkgName) }
+			if m.focusActive() || node.ContainerID != "" {
+				count = subtreePackageCount(node)
+			}
+		} else if !node.IsGroup && node.PkgName != "" {
+			count = m.optCountFor(node.PkgName)
+		}
 		hasMod := !node.IsGroup && node.PkgName != "" && m.pkgHasModified(node.PkgName)
 		isHost := !node.IsGroup && m.isHostPkg(node.PkgName)
 
 		fixed := nodeFixedPrefixRunes(node)
 		hostLen := 0
-		if isHost { hostLen = len(" [host]") }
+		if isHost {
+			hostLen = len(" [host]")
+		}
 		badgeLen := 0
-		if count > 0 { badgeLen = utf8.RuneCountInString(fmt.Sprintf(" (%d)", count)) }
+		if count > 0 {
+			badgeLen = utf8.RuneCountInString(fmt.Sprintf(" (%d)", count))
+		}
 		modLen := 0
-		if hasMod { modLen = 2 }
+		if hasMod {
+			modLen = 2
+		}
 		avail := contentWidth - fixed - hostLen - badgeLen - modLen
-		if avail < 1 { avail = 1 }
-		if utf8.RuneCountInString(name) > avail { name = truncateRunes(name, avail) }
+		if avail < 1 {
+			avail = 1
+		}
+		if utf8.RuneCountInString(name) > avail {
+			name = truncateRunes(name, avail)
+		}
 
 		if !isSelected || !isFocused {
 			switch {
@@ -421,17 +483,25 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 				name += countBadgeStyle.Render(fmt.Sprintf(" (%d)", count))
 			}
 		}
-		if hasMod { name += modifiedMarkStyle.Render(" *") }
+		if hasMod {
+			name += modifiedMarkStyle.Render(" *")
+		}
 
 		prefix := node.Prefix
 		if !(isSelected && isFocused) {
-			if prefix != "" { prefix = treeBranchStyle.Render(prefix) }
-			if iconStyle != nil { icon = iconStyle.Render(icon) }
+			if prefix != "" {
+				prefix = treeBranchStyle.Render(prefix)
+			}
+			if iconStyle != nil {
+				icon = iconStyle.Render(icon)
+			}
 		}
 
 		line := indent + prefix + icon + " " + name
 
-		if isSelected && isFocused { line = selectedRowStyle.Render(line) }
+		if isSelected && isFocused {
+			line = selectedRowStyle.Render(line)
+		}
 		line = lipgloss.NewStyle().MaxWidth(contentWidth).Render(line)
 		out.rows = append(out.rows, panelRowTarget{y: rowY, height: 1, index: i})
 		b.WriteString(line + "\n")
@@ -453,20 +523,36 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	contentW := m.optionsContentWidth()
 	title := m.text(textOptions)
 	preconfig := m.guideAvailable() && m.isInactivePkg(m.selectedPkg)
-	if preconfig { title += " · " + m.text(textInactiveBadge) }
-	if m.selectedPkg != "" { title += " · " + m.packageLabel(m.selectedPkg) }
+	if preconfig {
+		title += " · " + m.text(textInactiveBadge)
+	}
+	if m.selectedPkg != "" {
+		title += " · " + m.packageLabel(m.selectedPkg)
+	}
 	titleLine := panelTitleStyle.Render(title)
 	if m.selectedPkg != "" && !isSyntheticGroupPkg(m.selectedPkg) {
 		var badges []string
-		if !preconfig && m.isInactivePkg(m.selectedPkg) { badges = append(badges, inactivePkgStyle.Render("◌ "+m.text(textInactiveBadge))) }
-		if mc := m.pkgModifiedCount(m.selectedPkg); mc > 0 { badges = append(badges, modifiedMarkStyle.Render(fmt.Sprintf("* %d", mc))) }
-		if ec := m.pkgExplicitUnmodifiedCount(m.selectedPkg); ec > 0 { badges = append(badges, explicitMarkStyle.Render(m.textf(textExplicitBadge, ec))) }
-		if dc := m.pkgDerivedCount(m.selectedPkg); dc > 0 { badges = append(badges, derivedFromStyle.Render(m.textf(textDerivedBadge, dc))) }
+		if !preconfig && m.isInactivePkg(m.selectedPkg) {
+			badges = append(badges, inactivePkgStyle.Render("◌ "+m.text(textInactiveBadge)))
+		}
+		if mc := m.pkgModifiedCount(m.selectedPkg); mc > 0 {
+			badges = append(badges, modifiedMarkStyle.Render(fmt.Sprintf("* %d", mc)))
+		}
+		if ec := m.pkgExplicitUnmodifiedCount(m.selectedPkg); ec > 0 {
+			badges = append(badges, explicitMarkStyle.Render(m.textf(textExplicitBadge, ec)))
+		}
+		if dc := m.pkgDerivedCount(m.selectedPkg); dc > 0 {
+			badges = append(badges, derivedFromStyle.Render(m.textf(textDerivedBadge, dc)))
+		}
 		var advBtn string
 		if hiddenAdv := m.hiddenAdvancedCount(); hiddenAdv > 0 {
 			advBtn = languageSelectorStyle.Render("[" + m.textf(textAdvancedHiddenBadge, hiddenAdv) + "]")
-		} else if m.showAdvanced && m.hasAdvancedOptions() { advBtn = optionNameStyle.Bold(true).Render("[" + m.text(textAdvancedShownBadge) + "]") }
-		if advBtn != "" { badges = append(badges, advBtn) }
+		} else if m.showAdvanced && m.hasAdvancedOptions() {
+			advBtn = optionNameStyle.Bold(true).Render("[" + m.text(textAdvancedShownBadge) + "]")
+		}
+		if advBtn != "" {
+			badges = append(badges, advBtn)
+		}
 		for len(badges) > 0 {
 			rightStr := strings.Join(badges, "  ")
 			if lipgloss.Width(titleLine)+2+lipgloss.Width(rightStr) <= contentW {
@@ -488,7 +574,9 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(titleLine) + "\n")
 
 	if m.selectedPkg == "" {
-		if cur := m.currentTreeNode(); cur != nil && cur.IsGroup { return m.groupSummaryLayout(cur, contentW) }
+		if cur := m.currentTreeNode(); cur != nil && cur.IsGroup {
+			return m.groupSummaryLayout(cur, contentW)
+		}
 		b.WriteString(lipgloss.PlaceHorizontal(m.width-m.treeWidth-6, lipgloss.Center, m.text(textSelectPackage)))
 		out.content = b.String()
 		return out
@@ -520,7 +608,9 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 
 	cursorRowIdx := -1
 	for ri, r := range allRows {
-		if r.row.navIdx == m.optCursor && cursorRowIdx < 0 { cursorRowIdx = ri }
+		if r.row.navIdx == m.optCursor && cursorRowIdx < 0 {
+			cursorRowIdx = ri
+		}
 		if r.editCursor {
 			cursorRowIdx = ri
 			break
@@ -528,10 +618,14 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	}
 
 	panelH := m.optionsContentHeight(contentH) - headerLines
-	if panelH < 1 { panelH = 1 }
+	if panelH < 1 {
+		panelH = 1
+	}
 	total := len(allRows)
 	drawH := panelH
-	if total > panelH { drawH = max(1, panelH-1) }
+	if total > panelH {
+		drawH = max(1, panelH-1)
+	}
 	out.viewport = true
 	out.off = optionScrollOffset(m.optOff, cursorRowIdx, total, drawH)
 
@@ -585,7 +679,9 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 			linkVal := info.LinkPath
 			if info.Commit != "" {
 				short := info.Commit
-				if len(short) > 12 { short = short[:12] }
+				if len(short) > 12 {
+					short = short[:12]
+				}
 				linkVal += " (" + short + ")"
 			}
 			b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textContainerLink)), linkVal))
@@ -593,7 +689,9 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 			ver := info.Version
 			if info.Commit != "" {
 				short := info.Commit
-				if len(short) > 12 { short = short[:12] }
+				if len(short) > 12 {
+					short = short[:12]
+				}
 				if ver != "" {
 					ver += " (" + short + ")"
 				} else {
@@ -607,18 +705,28 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 	var pkgs map[string]bool
 	if node.ContainerID != "" {
 		pkgs = make(map[string]bool)
-		for _, p := range m.allKnownPackages() { if m.containerOf(p) == node.ContainerID { pkgs[p] = true } }
+		for _, p := range m.allKnownPackages() {
+			if m.containerOf(p) == node.ContainerID {
+				pkgs[p] = true
+			}
+		}
 	} else {
 		pkgs = make(map[string]bool)
 		collectSubtreePackages(node, pkgs)
 	}
 	activeCount, configCount := 0, 0
 	for p := range pkgs {
-		if m.isActivePkg(p) { activeCount++ }
-		if m.hasPkgConfig(p) { configCount++ }
+		if m.isActivePkg(p) {
+			activeCount++
+		}
+		if m.hasPkgConfig(p) {
+			configCount++
+		}
 	}
 	summary := m.localized("Preview unavailable", "预览不可用")
-	if m.activityKnown() { summary = m.textf(textGroupSummaryCount, activeCount, len(pkgs), configCount) }
+	if m.activityKnown() {
+		summary = m.textf(textGroupSummaryCount, activeCount, len(pkgs), configCount)
+	}
 	b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textGroupPackages)), summary))
 	b.WriteString("\n  " + optionDescStyle.Render(m.text(textGroupHint)))
 
@@ -628,24 +736,34 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 func (m *Model) gutterRoles() []gutterRole {
 	roles := make([]gutterRole, len(m.flat))
 	focal := m.selectedPkg
-	if len(m.flat) == 0 || !isRealPackage(focal) || !m.activityKnown() { return roles }
+	if len(m.flat) == 0 || !isRealPackage(focal) || !m.activityKnown() {
+		return roles
+	}
 	for i, node := range m.flat {
 		if !node.IsGroup && node.PkgName == focal {
 			roles[i] = gutterFocal
 			continue
 		}
 		rowPkgs := rowRepresentedPackages(node)
-		if len(rowPkgs) == 0 { continue }
+		if len(rowPkgs) == 0 {
+			continue
+		}
 		activeCaller, anyCaller := false, false
 		activeDep, anyDep := false, false
 		for rp := range rowPkgs {
-			if rp == focal { continue }
+			if rp == focal {
+				continue
+			}
 			if m.isEdgeActive(rp, focal) {
 				activeCaller = true
-			} else if m.hasEagerEdge(rp, focal) { anyCaller = true }
+			} else if m.hasEagerEdge(rp, focal) {
+				anyCaller = true
+			}
 			if m.isEdgeActive(focal, rp) {
 				activeDep = true
-			} else if m.hasEagerEdge(focal, rp) { anyDep = true }
+			} else if m.hasEagerEdge(focal, rp) {
+				anyDep = true
+			}
 		}
 		switch {
 		case activeDep:
@@ -685,9 +803,15 @@ func treeRowIconAndStyle(node *TreeNode, role gutterRole, isSelected, isInactive
 		return "◈", &trackFocalStyle
 	case len(node.Children) > 0:
 		icon := "▸"
-		if node.Expanded { icon = "▾" }
-		if roleStyle != nil { return icon, roleStyle }
-		if isInactive { return icon, &treeInactiveIconStyle }
+		if node.Expanded {
+			icon = "▾"
+		}
+		if roleStyle != nil {
+			return icon, roleStyle
+		}
+		if isInactive {
+			return icon, &treeInactiveIconStyle
+		}
 		return icon, &treeGroupIconStyle
 	case role == gutterFocal || isSelected:
 		return "◆", &trackFocalStyle
@@ -722,10 +846,14 @@ func (m *Model) headerSelector() headerMetrics {
 		} else {
 			btn = languageSelectorStyle.Render("[○ " + m.text(textAllOptions) + "]")
 		}
-		if headerW >= lipgloss.Width(btn)+1+lipgloss.Width(langSelector)+18 { advToggle = btn }
+		if headerW >= lipgloss.Width(btn)+1+lipgloss.Width(langSelector)+18 {
+			advToggle = btn
+		}
 	}
 	selector := langSelector
-	if advToggle != "" { selector = advToggle + " " + langSelector }
+	if advToggle != "" {
+		selector = advToggle + " " + langSelector
+	}
 	leftW := max(1, headerW-lipgloss.Width(selector)-2)
 	return headerMetrics{
 		selector:     selector,
@@ -757,17 +885,33 @@ func (m *Model) headerControlRects() (advanced, language dialogRect) {
 }
 
 func (s screen) optionRowAt(x, y int) (int, bool) {
-	if x < s.optionsLeft || x >= s.optionsLeft+s.optionsW { return 0, false }
-	for _, target := range s.optionRows { if y >= target.y && y < target.y+target.height { return target.index, target.index >= 0 } }
+	if x < s.optionsLeft || x >= s.optionsLeft+s.optionsW {
+		return 0, false
+	}
+	for _, target := range s.optionRows {
+		if y >= target.y && y < target.y+target.height {
+			return target.index, target.index >= 0
+		}
+	}
 	return 0, false
 }
 
 func (s screen) egoHitAt(mx, my int) (egoNodeHitbox, bool) {
-	if s.graphH <= 0 { return egoNodeHitbox{}, false }
-	if mx < s.graphLeft || mx >= s.graphLeft+s.optionsContentW { return egoNodeHitbox{}, false }
-	if my < s.headerH || my >= s.headerH+s.graphH-1 { return egoNodeHitbox{}, false }
+	if s.graphH <= 0 {
+		return egoNodeHitbox{}, false
+	}
+	if mx < s.graphLeft || mx >= s.graphLeft+s.optionsContentW {
+		return egoNodeHitbox{}, false
+	}
+	if my < s.headerH || my >= s.headerH+s.graphH-1 {
+		return egoNodeHitbox{}, false
+	}
 	rx := mx - s.graphLeft
 	ry := my - s.headerH
-	for _, b := range s.egoBoxes { if rx >= b.x && rx < b.x+b.w && ry >= b.y && ry < b.y+b.h { return b, true } }
+	for _, b := range s.egoBoxes {
+		if rx >= b.x && rx < b.x+b.w && ry >= b.y && ry < b.y+b.h {
+			return b, true
+		}
+	}
 	return egoNodeHitbox{}, false
 }

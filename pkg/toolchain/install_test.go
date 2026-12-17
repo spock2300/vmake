@@ -16,19 +16,33 @@ func toolchainArchiveFixture(t *testing.T, root string) (toolchain.ToolchainDef,
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
 	assets := filepath.Join(repo, "assets", "toolchains")
-	if err := os.MkdirAll(assets, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(assets, 0755); err != nil {
+		t.Fatal(err)
+	}
 	f, err := os.Create(filepath.Join(assets, "toolchain.zip"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	w := zip.NewWriter(f)
 	tool := "cross-tool"
-	if runtime.GOOS == "windows" { tool += ".exe" }
+	if runtime.GOOS == "windows" {
+		tool += ".exe"
+	}
 	header := &zip.FileHeader{Name: filepath.ToSlash(filepath.Join(root, "bin", tool))}
 	header.SetMode(0755)
 	entry, err := w.CreateHeader(header)
-	if err != nil { t.Fatal(err) }
-	if _, err := entry.Write([]byte("tool")); err != nil { t.Fatal(err) }
-	if err := w.Close(); err != nil { t.Fatal(err) }
-	if err := f.Close(); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte("tool")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	def := toolchain.ToolchainDef{
 		Name: "test-installed-toolchain", Version: "1",
 		Tools: toolchain.Tools{CC: "cross-tool", CXX: "cross-tool", AR: "cross-tool", LD: "cross-tool"},
@@ -44,11 +58,21 @@ func TestAutoDownloadPublishesValidatedToolchain(t *testing.T) {
 		t.Run(root, func(t *testing.T) {
 			def, repo, toolchainsDir := toolchainArchiveFixture(t, root)
 			tc, err := toolchain.Install(def, repo, toolchainsDir)
-			if err != nil { t.Fatal(err) }
-			if tc.InstallPath != def.InstallDir(toolchainsDir) { t.Fatalf("install path = %s", tc.InstallPath) }
-			if errs := toolchain.ValidateToolchain(tc); len(errs) != 0 { t.Fatalf("published invalid toolchain: %v", errs) }
-			if err := os.RemoveAll(repo); err != nil { t.Fatal(err) }
-			if _, err := toolchain.Install(def, repo, toolchainsDir); err != nil { t.Fatalf("already installed toolchain read archive again: %v", err) }
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.InstallPath != def.InstallDir(toolchainsDir) {
+				t.Fatalf("install path = %s", tc.InstallPath)
+			}
+			if errs := toolchain.ValidateToolchain(tc); len(errs) != 0 {
+				t.Fatalf("published invalid toolchain: %v", errs)
+			}
+			if err := os.RemoveAll(repo); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := toolchain.Install(def, repo, toolchainsDir); err != nil {
+				t.Fatalf("already installed toolchain read archive again: %v", err)
+			}
 		})
 	}
 }
@@ -68,12 +92,20 @@ func TestAutoDownloadFailureDoesNotPublish(t *testing.T) {
 				install.Sha256 = strings.Repeat("0", 64)
 			}
 			def.Installations[key] = install
-			if _, err := toolchain.Install(def, repo, toolchainsDir); err == nil { t.Fatal("invalid toolchain was installed") }
+			if _, err := toolchain.Install(def, repo, toolchainsDir); err == nil {
+				t.Fatal("invalid toolchain was installed")
+			}
 			final := def.InstallDir(toolchainsDir)
-			if _, err := os.Stat(final); !os.IsNotExist(err) { t.Fatalf("failed installation was published: %v", err) }
+			if _, err := os.Stat(final); !os.IsNotExist(err) {
+				t.Fatalf("failed installation was published: %v", err)
+			}
 			entries, err := os.ReadDir(filepath.Dir(final))
-			if err != nil { t.Fatal(err) }
-			if len(entries) != 0 { t.Fatalf("failed installation left staging files: %v", entries) }
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("failed installation left staging files: %v", entries)
+			}
 		})
 	}
 }

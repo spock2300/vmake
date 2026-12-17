@@ -34,7 +34,9 @@ func newBuildPhaseState(ctx *RuntimeContext, opts BuildOptions) *buildPhaseState
 func (s *buildPhaseState) computeDirsAndOptions(t *testing.T) {
 	t.Helper()
 	conf, err := prepareConfig(s.runContext, s.needed, nil)
-	if err != nil { t.Fatalf("prepareConfig: %v", err) }
+	if err != nil {
+		t.Fatalf("prepareConfig: %v", err)
+	}
 	*s.configStage = *conf
 	// Tests may add packages to the graph after construction; refresh the
 	// directory map so the bindings see them.
@@ -47,6 +49,8 @@ func (s *buildPhaseState) buildPkgKeyExtra() (map[string]string, error) {
 
 func (s *buildPhaseState) buildAndRunPipeline() (*BuildResult, error) {
 	plan, err := planBuild(s.runContext, s.configStage, s.sourceStage, s.declareStage)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return executePlan(s.runContext, s.configStage, s.sourceStage, s.declareStage, plan)
 }

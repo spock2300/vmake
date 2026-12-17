@@ -11,6 +11,8 @@ import (
 func canonicalTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil { return resolved }
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
+	}
 	return dir
 }

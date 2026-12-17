@@ -22,11 +22,15 @@ func TestIncrementalVoidTracksConfiguredTools(t *testing.T) {
 					*entry.Value = writeCompilerProbe(t, bin, "probe", "A")
 				} else if *entry.Value != "" {
 					path, err := exec.LookPath(*entry.Value)
-					if err != nil { t.Fatal(err) }
+					if err != nil {
+						t.Fatal(err)
+					}
 					*entry.Value = path
 				}
 			}
-			if err := toolchain.GetManager().RegisterToolchain(tc.Name, tc); err != nil { t.Fatal(err) }
+			if err := toolchain.GetManager().RegisterToolchain(tc.Name, tc); err != nil {
+				t.Fatal(err)
+			}
 			writeCLIFiles(t, root, map[string]string{
 				"part.c": "int part(void);\nint part(void) { return 1; }\n",
 				"build.go": fmt.Sprintf(`package main
@@ -61,18 +65,32 @@ func Main(p *api.Package) {
 			check := func(marker, status, runs string) {
 				t.Helper()
 				stdout, stderr, code := runCLI(t, root, state, nil, "build", "--install", "--toolchain", tc.Name)
-				if code != 0 { t.Fatalf("%s\n%s", stdout, stderr) }
-				if got := string(demandFile(t, filepath.Join(root, "runs"))); got != runs { t.Fatalf("callback executions: got %d, want %d", len(got), len(runs)) }
+				if code != 0 {
+					t.Fatalf("%s\n%s", stdout, stderr)
+				}
+				if got := string(demandFile(t, filepath.Join(root, "runs"))); got != runs {
+					t.Fatalf("callback executions: got %d, want %d", len(got), len(runs))
+				}
 				report := loadBuildReport(t, root)
-				if len(report.Targets) != 3 { t.Fatalf("targets: %+v", report.Targets) }
+				if len(report.Targets) != 3 {
+					t.Fatalf("targets: %+v", report.Targets)
+				}
 				for _, target := range report.Targets {
 					if target.Target == "part" {
-						if len(target.Outputs) != 1 { t.Fatal(target.Outputs) }
-						if nativePath != "" && (target.Outputs[0] != nativePath || target.Status != "up-to-date") { t.Fatalf("native target changed: %+v", target) }
+						if len(target.Outputs) != 1 {
+							t.Fatal(target.Outputs)
+						}
+						if nativePath != "" && (target.Outputs[0] != nativePath || target.Status != "up-to-date") {
+							t.Fatalf("native target changed: %+v", target)
+						}
 						nativePath = target.Outputs[0]
-					} else if target.Status != status { t.Fatalf("%s: got %s, want %s", target.Target, target.Status, status) }
+					} else if target.Status != status {
+						t.Fatalf("%s: got %s, want %s", target.Target, target.Status, status)
+					}
 				}
-				if got := strings.TrimSpace(string(demandFile(t, filepath.Join(root, "install", "tool.txt")))); got != marker { t.Fatalf("installed %q, want %q", got, marker) }
+				if got := strings.TrimSpace(string(demandFile(t, filepath.Join(root, "install", "tool.txt")))); got != marker {
+					t.Fatalf("installed %q, want %q", got, marker)
+				}
 			}
 			check("A", "built", "x")
 			check("A", "up-to-date", "x")

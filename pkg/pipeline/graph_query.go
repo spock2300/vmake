@@ -11,8 +11,14 @@ import (
 )
 
 func whyQuery(ctx *RuntimeContext, d *declarationSet, query string, allPaths bool) *WhyResult {
-	if strings.Contains(query, ":") { return d.whyTarget(ctx, query, allPaths) }
-	if ctx != nil && ctx.DepGraph != nil && ctx.DepGraph.Packages[query] == nil { if c := ctx.DepGraph.Containers[query]; c != nil && !c.IsLocal() { return whyContainer(ctx, d.facts, query, allPaths) } }
+	if strings.Contains(query, ":") {
+		return d.whyTarget(ctx, query, allPaths)
+	}
+	if ctx != nil && ctx.DepGraph != nil && ctx.DepGraph.Packages[query] == nil {
+		if c := ctx.DepGraph.Containers[query]; c != nil && !c.IsLocal() {
+			return whyContainer(ctx, d.facts, query, allPaths)
+		}
+	}
 	return whyPackage(ctx, d.facts, query, allPaths)
 }
 
@@ -42,57 +48,103 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 	adj := make(map[string][]string, len(g.PackageDeps)+len(ctx.DepGraph.Containers))
 	viaLookup := make(map[[2]string][]string, len(g.PackageEdges))
 	addEdge := func(from, to, via string) {
-		if from == "" || to == "" || from == to { return }
-		if !slices.Contains(adj[from], to) { adj[from] = append(adj[from], to) }
+		if from == "" || to == "" || from == to {
+			return
+		}
+		if !slices.Contains(adj[from], to) {
+			adj[from] = append(adj[from], to)
+		}
 		if via != "" {
 			key := [2]string{from, to}
-			if !slices.Contains(viaLookup[key], via) { viaLookup[key] = append(viaLookup[key], via) }
+			if !slices.Contains(viaLookup[key], via) {
+				viaLookup[key] = append(viaLookup[key], via)
+			}
 		}
 	}
 
 	for _, pe := range g.PackageEdges {
-		if !g.Needed[pe.From] || !g.Needed[pe.To] { continue }
-		if !slices.Contains(adj[pe.From], pe.To) { adj[pe.From] = append(adj[pe.From], pe.To) }
+		if !g.Needed[pe.From] || !g.Needed[pe.To] {
+			continue
+		}
+		if !slices.Contains(adj[pe.From], pe.To) {
+			adj[pe.From] = append(adj[pe.From], pe.To)
+		}
 		key := [2]string{pe.From, pe.To}
-		for _, v := range pe.Via { if !slices.Contains(viaLookup[key], v) { viaLookup[key] = append(viaLookup[key], v) } }
+		for _, v := range pe.Via {
+			if !slices.Contains(viaLookup[key], v) {
+				viaLookup[key] = append(viaLookup[key], v)
+			}
+		}
 	}
 
 	// Add package -> container edges for packages belonging to the target container
 	// and for direct script.imports from a package's container.
 	pkgNames := make([]string, 0, len(ctx.DepGraph.Packages))
-	for name := range ctx.DepGraph.Packages { if g.Needed[name] { pkgNames = append(pkgNames, name) } }
+	for name := range ctx.DepGraph.Packages {
+		if g.Needed[name] {
+			pkgNames = append(pkgNames, name)
+		}
+	}
 	sort.Strings(pkgNames)
 	for _, name := range pkgNames {
 		node := ctx.DepGraph.Packages[name]
-		if node == nil { continue }
-		if node.Container == containerID { addEdge(name, containerID, fmt.Sprintf("package %s in container %s", name, containerID)) }
-		if len(node.ScriptContainers) == 0 { continue }
+		if node == nil {
+			continue
+		}
+		if node.Container == containerID {
+			addEdge(name, containerID, fmt.Sprintf("package %s in container %s", name, containerID))
+		}
+		if len(node.ScriptContainers) == 0 {
+			continue
+		}
 		pkgContainer := ctx.DepGraph.Containers[node.Container]
 		directImports := map[string]bool{}
-		if pkgContainer != nil && pkgContainer.Manifest != nil { for _, imp := range pkgContainer.Manifest.ScriptImports() { directImports[imp] = true } }
-		for _, scID := range node.ScriptContainers { if directImports[scID] || len(directImports) == 0 { addEdge(name, scID, fmt.Sprintf("script.imports (%s -> %s)", name, scID)) } }
+		if pkgContainer != nil && pkgContainer.Manifest != nil {
+			for _, imp := range pkgContainer.Manifest.ScriptImports() {
+				directImports[imp] = true
+			}
+		}
+		for _, scID := range node.ScriptContainers {
+			if directImports[scID] || len(directImports) == 0 {
+				addEdge(name, scID, fmt.Sprintf("script.imports (%s -> %s)", name, scID))
+			}
+		}
 	}
 
 	// Add container -> container edges along declared script.imports.
 	containerIDs := make([]string, 0, len(ctx.DepGraph.Containers))
-	for cid := range ctx.DepGraph.Containers { containerIDs = append(containerIDs, cid) }
+	for cid := range ctx.DepGraph.Containers {
+		containerIDs = append(containerIDs, cid)
+	}
 	sort.Strings(containerIDs)
 	for _, cid := range containerIDs {
 		cn := ctx.DepGraph.Containers[cid]
-		if cn == nil || cn.IsLocal() || cn.Manifest == nil { continue }
-		for _, imp := range cn.Manifest.ScriptImports() { if ctx.DepGraph.Containers[imp] != nil { addEdge(cid, imp, fmt.Sprintf("script.imports (%s -> %s)", cid, imp)) } }
+		if cn == nil || cn.IsLocal() || cn.Manifest == nil {
+			continue
+		}
+		for _, imp := range cn.Manifest.ScriptImports() {
+			if ctx.DepGraph.Containers[imp] != nil {
+				addEdge(cid, imp, fmt.Sprintf("script.imports (%s -> %s)", cid, imp))
+			}
+		}
 	}
 
-	for k := range adj { sort.Strings(adj[k]) }
+	for k := range adj {
+		sort.Strings(adj[k])
+	}
 
 	paths := findGraphPaths(g.Roots, containerID, adj, allPaths)
 	if len(paths) == 0 {
 		// Fallback: link any needed package that directly records containerID in ScriptContainers.
 		for _, name := range pkgNames {
 			node := ctx.DepGraph.Packages[name]
-			if node != nil && slices.Contains(node.ScriptContainers, containerID) { addEdge(name, containerID, fmt.Sprintf("script.imports (%s -> %s)", name, containerID)) }
+			if node != nil && slices.Contains(node.ScriptContainers, containerID) {
+				addEdge(name, containerID, fmt.Sprintf("script.imports (%s -> %s)", name, containerID))
+			}
 		}
-		for k := range adj { sort.Strings(adj[k]) }
+		for k := range adj {
+			sort.Strings(adj[k])
+		}
 		paths = findGraphPaths(g.Roots, containerID, adj, allPaths)
 	}
 	if len(paths) == 0 {
@@ -138,7 +190,9 @@ func whyPackage(ctx *RuntimeContext, g GraphFacts, targetPkg string, allPaths bo
 	}
 
 	viaLookup := make(map[[2]string][]string, len(g.PackageEdges))
-	for _, pe := range g.PackageEdges { viaLookup[[2]string{pe.From, pe.To}] = pe.Via }
+	for _, pe := range g.PackageEdges {
+		viaLookup[[2]string{pe.From, pe.To}] = pe.Via
+	}
 
 	paths := findGraphPaths(g.Roots, targetPkg, g.PackageDeps, allPaths)
 	if len(paths) == 0 {
@@ -230,7 +284,11 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 	res.Exists = true
 
 	edgeVia := make(map[[2]string][]string, len(g.TargetEdges))
-	for _, e := range g.TargetEdges { if len(e.Kinds) > 0 { edgeVia[[2]string{e.From, e.To}] = append([]string(nil), e.Kinds...) } }
+	for _, e := range g.TargetEdges {
+		if len(e.Kinds) > 0 {
+			edgeVia[[2]string{e.From, e.To}] = append([]string(nil), e.Kinds...)
+		}
+	}
 	buildSteps := func(paths [][]string) [][]WhyStep {
 		out := make([][]WhyStep, 0, len(paths))
 		for _, p := range paths {
@@ -249,7 +307,9 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 
 	targetOf := func(full string) *api.Target {
 		owner, tName, ok := strings.Cut(full, ":")
-		if !ok { return nil }
+		if !ok {
+			return nil
+		}
 		return d.declaredTarget(owner, tName)
 	}
 	isDefaultTarget := func(full string) bool {
@@ -261,22 +321,32 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 	defaultInDeg := make(map[string]int, len(g.Targets))
 	for _, e := range g.TargetEdges {
 		allInDeg[e.To]++
-		if isDefaultTarget(e.From) { defaultInDeg[e.To]++ }
+		if isDefaultTarget(e.From) {
+			defaultInDeg[e.To]++
+		}
 	}
 
 	hasClosure := d.activeClosure.Active != nil
 	selectRoots := func(closure build.TargetClosure, match func(string, build.ActivationKind) bool) []string {
 		var roots []string
-		for _, tFull := range closure.Roots { if match(tFull, closure.Activation[tFull]) { roots = append(roots, tFull) } }
+		for _, tFull := range closure.Roots {
+			if match(tFull, closure.Activation[tFull]) {
+				roots = append(roots, tFull)
+			}
+		}
 		sort.Strings(roots)
 		return roots
 	}
 	tryPaths := func(roots []string, reason string) bool {
 		paths := findGraphPaths(roots, targetFull, g.TargetDeps, allPaths)
-		if len(paths) == 0 { return false }
+		if len(paths) == 0 {
+			return false
+		}
 		res.Paths = paths
 		res.Steps = buildSteps(paths)
-		if reason != "" { res.Reason = reason }
+		if reason != "" {
+			res.Reason = reason
+		}
 		return true
 	}
 
@@ -291,7 +361,9 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 				res.Reason = "test target (built by 'vmake test' or 'vmake build --tests')"
 				return res
 			}
-			if tryPaths(testStarts, "reachable from test target (built by 'vmake test' or 'vmake build --tests')") { return res }
+			if tryPaths(testStarts, "reachable from test target (built by 'vmake test' or 'vmake build --tests')") {
+				return res
+			}
 			cuTestStarts := selectRoots(d.testClosure, func(tFull string, kind build.ActivationKind) bool {
 				return kind == build.ActivationCrossUnit && !d.activeClosure.Has(tFull)
 			})
@@ -300,7 +372,9 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 				res.Reason = "on-demand target activated by cross-unit test reference (built by 'vmake test' or 'vmake build --tests')"
 				return res
 			}
-			if tryPaths(cuTestStarts, "reachable from cross-unit test reference (built by 'vmake test' or 'vmake build --tests')") { return res }
+			if tryPaths(cuTestStarts, "reachable from cross-unit test reference (built by 'vmake test' or 'vmake build --tests')") {
+				return res
+			}
 			res.Paths = [][]string{{targetFull}}
 			res.Reason = "test target (built by 'vmake test' or 'vmake build --tests')"
 			return res
@@ -316,35 +390,47 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 	res.Needed = true
 
 	rootSet := make(map[string]bool, len(g.Roots))
-	for _, r := range g.Roots { rootSet[r] = true }
+	for _, r := range g.Roots {
+		rootSet[r] = true
+	}
 
 	var startTargets []string
 	for _, tFull := range g.Targets {
 		owner, _, _ := strings.Cut(tFull, ":")
-		if rootSet[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0 { startTargets = append(startTargets, tFull) }
-	}
-	if len(startTargets) == 0 {
-		for _, tFull := range g.Targets {
-			owner, _, _ := strings.Cut(tFull, ":")
-			if g.Needed[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0 { startTargets = append(startTargets, tFull) }
+		if rootSet[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0 {
+			startTargets = append(startTargets, tFull)
 		}
 	}
 	if len(startTargets) == 0 {
 		for _, tFull := range g.Targets {
 			owner, _, _ := strings.Cut(tFull, ":")
-			if rootSet[owner] && isDefaultTarget(tFull) { startTargets = append(startTargets, tFull) }
+			if g.Needed[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0 {
+				startTargets = append(startTargets, tFull)
+			}
+		}
+	}
+	if len(startTargets) == 0 {
+		for _, tFull := range g.Targets {
+			owner, _, _ := strings.Cut(tFull, ":")
+			if rootSet[owner] && isDefaultTarget(tFull) {
+				startTargets = append(startTargets, tFull)
+			}
 		}
 	}
 	if len(startTargets) == 0 && !hasClosure {
 		for _, tFull := range g.Targets {
 			owner, _, _ := strings.Cut(tFull, ":")
-			if (rootSet[owner] || g.Needed[owner]) && allInDeg[tFull] == 0 { startTargets = append(startTargets, tFull) }
+			if (rootSet[owner] || g.Needed[owner]) && allInDeg[tFull] == 0 {
+				startTargets = append(startTargets, tFull)
+			}
 		}
 	}
 	if len(startTargets) == 0 && !hasClosure {
 		for _, tFull := range g.Targets {
 			owner, _, _ := strings.Cut(tFull, ":")
-			if rootSet[owner] || g.Needed[owner] { startTargets = append(startTargets, tFull) }
+			if rootSet[owner] || g.Needed[owner] {
+				startTargets = append(startTargets, tFull)
+			}
 		}
 	}
 	sort.Strings(startTargets)
@@ -356,7 +442,9 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 		return res
 	}
 
-	if tryPaths(startTargets, "") { return res }
+	if tryPaths(startTargets, "") {
+		return res
+	}
 	if hasClosure {
 		crossUnitStarts := selectRoots(d.activeClosure, func(_ string, kind build.ActivationKind) bool {
 			return kind == build.ActivationCrossUnit
@@ -366,7 +454,9 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			res.Reason = "on-demand target activated by cross-unit reference"
 			return res
 		}
-		if tryPaths(crossUnitStarts, "") { return res }
+		if tryPaths(crossUnitStarts, "") {
+			return res
+		}
 		if rootPaths := findGraphPaths(d.activeClosure.Roots, targetFull, g.TargetDeps, allPaths); len(rootPaths) > 0 {
 			if len(rootPaths) == 1 && len(rootPaths[0]) == 1 {
 				res.IsRoot = true
@@ -393,7 +483,9 @@ func findGraphPaths(roots []string, goal string, adj map[string][]string, allPat
 		visited := make(map[string]bool)
 		var queue []item
 		for _, r := range roots {
-			if r == goal { return [][]string{{goal}} }
+			if r == goal {
+				return [][]string{{goal}}
+			}
 			visited[r] = true
 			queue = append(queue, item{node: r, path: []string{r}})
 		}
@@ -402,7 +494,9 @@ func findGraphPaths(roots []string, goal string, adj map[string][]string, allPat
 			queue = queue[1:]
 			for _, next := range adj[cur.node] {
 				nextPath := append(append([]string(nil), cur.path...), next)
-				if next == goal { return [][]string{nextPath} }
+				if next == goal {
+					return [][]string{nextPath}
+				}
 				if !visited[next] {
 					visited[next] = true
 					queue = append(queue, item{node: next, path: nextPath})
@@ -417,7 +511,9 @@ func findGraphPaths(roots []string, goal string, adj map[string][]string, allPat
 	onStack := make(map[string]bool)
 	var dfs func(u string, path []string)
 	dfs = func(u string, path []string) {
-		if len(results) >= maxPaths { return }
+		if len(results) >= maxPaths {
+			return
+		}
 		if u == goal {
 			results = append(results, append([]string(nil), path...))
 			return
@@ -426,14 +522,18 @@ func findGraphPaths(roots []string, goal string, adj map[string][]string, allPat
 		for _, v := range adj[u] {
 			if !onStack[v] {
 				dfs(v, append(path, v))
-				if len(results) >= maxPaths { break }
+				if len(results) >= maxPaths {
+					break
+				}
 			}
 		}
 		onStack[u] = false
 	}
 	for _, r := range roots {
 		dfs(r, []string{r})
-		if len(results) >= maxPaths { break }
+		if len(results) >= maxPaths {
+			break
+		}
 	}
 	return results
 }

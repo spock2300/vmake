@@ -15,7 +15,9 @@ func TestYaegiSymbolsComplete(t *testing.T) {
 	if err != nil {
 		imp = importer.Default()
 		pkg, err = imp.Import("github.com/spock2300/vmake/pkg/api")
-		if err != nil { t.Skipf("cannot import pkg/api: %v", err) }
+		if err != nil {
+			t.Skipf("cannot import pkg/api: %v", err)
+		}
 	}
 
 	syms := YaegiSymbols()
@@ -35,19 +37,31 @@ func TestYaegiSymbolsComplete(t *testing.T) {
 
 	var missing []string
 	for _, name := range sc.Names() {
-		if hostOnly[name] || strings.HasPrefix(name, "Bind") { continue }
+		if hostOnly[name] || strings.HasPrefix(name, "Bind") {
+			continue
+		}
 		o := sc.Lookup(name)
-		if !o.Exported() { continue }
+		if !o.Exported() {
+			continue
+		}
 
 		switch o.(type) {
 		case *types.Func:
-			if _, ok := syms[name]; !ok { missing = append(missing, name+" (func)") }
+			if _, ok := syms[name]; !ok {
+				missing = append(missing, name+" (func)")
+			}
 		case *types.Var:
-			if _, ok := syms[name]; !ok { missing = append(missing, name+" (var)") }
+			if _, ok := syms[name]; !ok {
+				missing = append(missing, name+" (var)")
+			}
 		case *types.Const:
-			if _, ok := syms[name]; !ok { missing = append(missing, name+" (const)") }
+			if _, ok := syms[name]; !ok {
+				missing = append(missing, name+" (const)")
+			}
 		case *types.TypeName:
-			if _, ok := syms[name]; !ok { missing = append(missing, name+" (type)") }
+			if _, ok := syms[name]; !ok {
+				missing = append(missing, name+" (type)")
+			}
 		}
 	}
 
@@ -57,7 +71,9 @@ func TestYaegiSymbolsComplete(t *testing.T) {
 	}
 
 	for name := range syms {
-		if sc.Lookup(name) == nil { t.Errorf("YaegiSymbols() has extra symbol %q not in pkg/api", name) }
+		if sc.Lookup(name) == nil {
+			t.Errorf("YaegiSymbols() has extra symbol %q not in pkg/api", name)
+		}
 	}
 }
 
@@ -68,9 +84,13 @@ func TestYaegiSymbolsNotNil(t *testing.T) {
 		"LocalContainerID", "IsLocalPackageID", "LocalRelPath",
 		"CanonicalizePackageRef", "ValidatePackageRef", "ValidateContainerID",
 	} {
-		if _, exists := syms[name]; exists { t.Fatalf("native function %s is exposed to scripts", name) }
+		if _, exists := syms[name]; exists {
+			t.Fatalf("native function %s is exposed to scripts", name)
+		}
 	}
 	for name, v := range syms {
-		if !v.IsValid() { t.Errorf("symbol %q has invalid reflect.Value", name) }
+		if !v.IsValid() {
+			t.Errorf("symbol %q has invalid reflect.Value", name)
+		}
 	}
 }

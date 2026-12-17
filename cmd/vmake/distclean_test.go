@@ -22,16 +22,28 @@ func Main(p *api.Package) {}
 	localOutput := filepath.Join(root, "build", "0123456789abcdef", "app.o")
 	compileDB := filepath.Join(root, "build", "compile_commands.json")
 	installBin := filepath.Join(root, "install", "bin", "app")
-	for _, path := range []string{source, stateFile, remoteOutput, localOutput, compileDB, installBin} { writeExtensionFile(t, path, "x") }
+	for _, path := range []string{source, stateFile, remoteOutput, localOutput, compileDB, installBin} {
+		writeExtensionFile(t, path, "x")
+	}
 
-	if out, err := extensionCommand(t, state, root, "distclean"); err != nil { t.Fatalf("distclean: %v\n%s", err, out) }
+	if out, err := extensionCommand(t, state, root, "distclean"); err != nil {
+		t.Fatalf("distclean: %v\n%s", err, out)
+	}
 	for _, path := range []string{source, stateFile} {
-		if _, err := os.Stat(path); err != nil { t.Fatalf("distclean removed downloaded source %s: %v", path, err) }
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("distclean removed downloaded source %s: %v", path, err)
+		}
 	}
 	for _, path := range []string{remoteOutput, localOutput, compileDB, installBin} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) { t.Fatalf("distclean kept build artifact %s: %v", path, err) }
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("distclean kept build artifact %s: %v", path, err)
+		}
 	}
 
-	if out, err := extensionCommand(t, state, root, "distclean", "--purge-sources"); err != nil { t.Fatalf("distclean --purge-sources: %v\n%s", err, out) }
-	if _, err := os.Stat(filepath.Join(root, ".vmake_deps")); !os.IsNotExist(err) { t.Fatalf(".vmake_deps survived distclean --purge-sources: %v", err) }
+	if out, err := extensionCommand(t, state, root, "distclean", "--purge-sources"); err != nil {
+		t.Fatalf("distclean --purge-sources: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".vmake_deps")); !os.IsNotExist(err) {
+		t.Fatalf(".vmake_deps survived distclean --purge-sources: %v", err)
+	}
 }

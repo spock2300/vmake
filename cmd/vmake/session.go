@@ -28,8 +28,12 @@ func newCommandSession() *commandSession {
 
 func (s *commandSession) storageLocksAt(root string) *storage.Session {
 	if s.storage != nil {
-		if s.storageRoot == root { return s.storage }
-		if err := s.storage.Close(); err != nil { fatalErr(err) }
+		if s.storageRoot == root {
+			return s.storage
+		}
+		if err := s.storage.Close(); err != nil {
+			fatalErr(err)
+		}
 		s.storage = nil
 	}
 	session, err := storage.Acquire(root, getCacheDir(), s.exclusive)
@@ -40,7 +44,9 @@ func (s *commandSession) storageLocksAt(root string) *storage.Session {
 }
 
 func (s *commandSession) close() error {
-	if s == nil || s.storage == nil { return nil }
+	if s == nil || s.storage == nil {
+		return nil
+	}
 	err := s.storage.Close()
 	s.storage = nil
 	return err

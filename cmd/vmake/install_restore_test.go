@@ -22,7 +22,9 @@ func TestFailedInstallRestoresLastDelivery(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "input"), "previous")
 	setScript := func(hook string) {
 		imports := `"github.com/spock2300/vmake/pkg/api"`
-		if strings.Contains(hook, "os.WriteFile") { imports += `; "os"; "time"` }
+		if strings.Contains(hook, "os.WriteFile") {
+			imports += `; "os"; "time"`
+		}
 		writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import (`+imports+`)
 func Main(p *api.Package) {
@@ -33,9 +35,13 @@ func Main(p *api.Package) {
 	runWithPrefix := func(targetPrefix, wantError string, extraArgs ...string) {
 		t.Helper()
 		args := append([]string{"build", "-i", "-y", "--toolchain", "healthy"}, extraArgs...)
-		if targetPrefix != "" { args = append(args, "--prefix", targetPrefix) }
+		if targetPrefix != "" {
+			args = append(args, "--prefix", targetPrefix)
+		}
 		out, stderr, code := runSubprocess(t, project, state, []string{"VMAKE_TRUST_ALL=1"}, args...)
-		if wantError == "" && code != 0 || wantError != "" && (code == 0 || !strings.Contains(out+stderr, wantError)) { t.Fatalf("build exit %d, wanted %q: %s%s", code, wantError, out, stderr) }
+		if wantError == "" && code != 0 || wantError != "" && (code == 0 || !strings.Contains(out+stderr, wantError)) {
+			t.Fatalf("build exit %d, wanted %q: %s%s", code, wantError, out, stderr)
+		}
 	}
 	run := func(wantError string) {
 		t.Helper()
@@ -44,7 +50,9 @@ func Main(p *api.Package) {
 	readAt := func(dir, name string) []byte {
 		t.Helper()
 		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		return b
 	}
 	read := func(name string) []byte {
@@ -72,15 +80,21 @@ func Main(p *api.Package) {
 		_ = os.Remove(ready)
 		setScript(fmt.Sprintf(`if err:=os.WriteFile(%q,[]byte("ready"),0600); err!=nil {panic(err)}; time.Sleep(time.Minute)`, ready))
 		args := []string{"build", "-i", "-y", "--toolchain", "healthy"}
-		if targetPrefix != "" { args = append(args, "--prefix", targetPrefix) }
+		if targetPrefix != "" {
+			args = append(args, "--prefix", targetPrefix)
+		}
 		child := newSubprocess(t, "TestExtensionBootstrapChild", project, []string{"VMAKE_TRUST_ALL=1", "VMAKE_TEST_EXT_DIR=" + state}, args...)
 		var output bytes.Buffer
 		child.Stdout, child.Stderr = &output, &output
-		if err := child.Start(); err != nil { t.Fatal(err) }
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
 		t.Cleanup(func() { _ = child.Process.Kill() })
 		deadline := time.Now().Add(60 * time.Second)
 		for {
-			if _, err := os.Stat(ready); err == nil { break }
+			if _, err := os.Stat(ready); err == nil {
+				break
+			}
 			if time.Now().After(deadline) {
 				_ = child.Process.Kill()
 				_ = child.Wait()
@@ -88,13 +102,21 @@ func Main(p *api.Package) {
 			}
 			time.Sleep(25 * time.Millisecond)
 		}
-		if err := child.Process.Kill(); err != nil { t.Fatal(err) }
-		if err := child.Wait(); err == nil { t.Fatal("killed installer exited successfully") }
+		if err := child.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if err := child.Wait(); err == nil {
+			t.Fatal("killed installer exited successfully")
+		}
 	}
 
 	killInHook(prefix)
-	if err := os.Remove(filepath.Join(prefix, ".vmake-install")); err != nil && !os.IsNotExist(err) { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(prefix, "partial.txt"), []byte("partial"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Remove(filepath.Join(prefix, ".vmake-install")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prefix, "partial.txt"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){panic("build before install")})}`)
@@ -104,10 +126,14 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){panic("build befor
 	}
 	setScript(`panic("retry fails")`)
 	run("retry fails")
-	if string(read("asset.txt")) != "previous" || !bytes.Equal(read("manifest.json"), oldManifest) { t.Fatal("interrupted installer lost previous delivery") }
+	if string(read("asset.txt")) != "previous" || !bytes.Equal(read("manifest.json"), oldManifest) {
+		t.Fatal("interrupted installer lost previous delivery")
+	}
 	setScript("")
 	run("")
-	if string(read("asset.txt")) != "next" { t.Fatal("subsequent install did not publish new files") }
+	if string(read("asset.txt")) != "next" {
+		t.Fatal("subsequent install did not publish new files")
+	}
 
 	writeExtensionFile(t, filepath.Join(project, "input"), "project-prev")
 	setScript("")
@@ -115,30 +141,46 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){panic("build befor
 	writeExtensionFile(t, filepath.Join(project, "input"), "project-next")
 	killInHook("")
 	out, stderr, code := runSubprocess(t, project, state, []string{"VMAKE_TRUST_ALL=1"}, "distclean")
-	if code != 0 { t.Fatalf("distclean exit %d: %s%s", code, out, stderr) }
+	if code != 0 {
+		t.Fatalf("distclean exit %d: %s%s", code, out, stderr)
+	}
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){panic("build after distclean")})}`)
 	runWithPrefix("", "build after distclean")
-	if _, err := os.Stat(filepath.Join(project, "install")); !os.IsNotExist(err) { t.Fatalf("distclean recovery resurrected project install: %v", err) }
+	if _, err := os.Stat(filepath.Join(project, "install")); !os.IsNotExist(err) {
+		t.Fatalf("distclean recovery resurrected project install: %v", err)
+	}
 
 	if fs.SymlinksSupported() {
 		realTarget := filepath.Join(root, "symlink-target")
-		if err := os.MkdirAll(realTarget, 0755); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(realTarget, 0755); err != nil {
+			t.Fatal(err)
+		}
 		linkPrefix := filepath.Join(root, "symlink-prefix")
-		if err := os.Symlink(realTarget, linkPrefix); err != nil { t.Fatal(err) }
+		if err := os.Symlink(realTarget, linkPrefix); err != nil {
+			t.Fatal(err)
+		}
 		writeExtensionFile(t, filepath.Join(project, "input"), "linked-v1")
 		setScript("")
 		runWithPrefix(linkPrefix, "")
 		info, err := os.Lstat(linkPrefix)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 { t.Fatalf("install replaced symlink prefix with a directory: %v, %v", info, err) }
-		if string(readAt(realTarget, "asset.txt")) != "linked-v1" { t.Fatal("symlink target did not receive installed asset") }
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("install replaced symlink prefix with a directory: %v, %v", info, err)
+		}
+		if string(readAt(realTarget, "asset.txt")) != "linked-v1" {
+			t.Fatal("symlink target did not receive installed asset")
+		}
 		writeExtensionFile(t, filepath.Join(project, "input"), "linked-v2")
 		setScript(`panic("linked install fails")`)
 		runWithPrefix(linkPrefix, "linked install fails")
 		info, err = os.Lstat(linkPrefix)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 { t.Fatalf("rollback replaced symlink prefix: %v, %v", info, err) }
-		if string(readAt(realTarget, "asset.txt")) != "linked-v1" { t.Fatal("symlink target lost previous delivery after failure") }
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("rollback replaced symlink prefix: %v, %v", info, err)
+		}
+		if string(readAt(realTarget, "asset.txt")) != "linked-v1" {
+			t.Fatal("symlink target lost previous delivery after failure")
+		}
 	}
 }
 
@@ -157,21 +199,31 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("calc").S
 	run := func(wantError string, args ...string) {
 		t.Helper()
 		out, stderr, code := runSubprocess(t, project, state, []string{"VMAKE_TRUST_ALL=1"}, args...)
-		if wantError == "" && code != 0 || wantError != "" && (code == 0 || !strings.Contains(out+stderr, wantError)) { t.Fatalf("%v: exit %d, wanted %q: %s%s", args, code, wantError, out, stderr) }
+		if wantError == "" && code != 0 || wantError != "" && (code == 0 || !strings.Contains(out+stderr, wantError)) {
+			t.Fatalf("%v: exit %d, wanted %q: %s%s", args, code, wantError, out, stderr)
+		}
 	}
 	run("", "build", "-i", "-y", "--toolchain", "healthy")
 	mf := filepath.Join(project, "install", "manifest.json")
 	run("", "build", "--manifest", mf, "-y", "--toolchain", "healthy")
 	run("", "manifest", "checkout", mf, "fixture/math")
 	b, err := os.ReadFile(mf)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	var doc installManifest
-	if err = json.Unmarshal(b, &doc); err != nil { t.Fatal(err) }
+	if err = json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
 	for i, e := range doc.Packages {
-		if e.Name == "fixture/math" { doc.Packages[i].Path = "." }
+		if e.Name == "fixture/math" {
+			doc.Packages[i].Path = "."
+		}
 	}
 	b, err = json.Marshal(doc)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeExtensionFile(t, mf, string(b))
 	run("does not match module", "build", "--manifest", mf, "-y", "--toolchain", "healthy")
 	bad := filepath.Join(project, "bad.json")

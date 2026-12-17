@@ -57,11 +57,17 @@ func (app *cliApp) runUpdate(cmd *cobra.Command, args []string) {
 
 func listAvailableVersions() ([]string, error) {
 	gitCmd, err := iexec.LookPath("git")
-	if err != nil { return nil, fmt.Errorf("git not found: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("git not found: %w", err)
+	}
 	output, err := iexec.RunWithOptions(gitCmd, gitcmd.Args("ls-remote", "--tags", "https://"+moduleRoot+".git"), iexec.RunOptions{Quiet: true})
-	if err != nil { return nil, fmt.Errorf("failed to list remote tags: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("failed to list remote tags: %w", err)
+	}
 	versions := compatibleVersions(parseRemoteTags(iexec.TrimOutput(output)))
-	if len(versions) == 0 { return nil, fmt.Errorf("no published versions found") }
+	if len(versions) == 0 {
+		return nil, fmt.Errorf("no published versions found")
+	}
 	return versions, nil
 }
 
@@ -69,9 +75,13 @@ func parseRemoteTags(output string) []string {
 	var tags []string
 	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasSuffix(line, "^{}") { continue }
+		if line == "" || strings.HasSuffix(line, "^{}") {
+			continue
+		}
 		idx := strings.Index(line, "refs/tags/")
-		if idx < 0 { continue }
+		if idx < 0 {
+			continue
+		}
 		tags = append(tags, line[idx+len("refs/tags/"):])
 	}
 	return tags
@@ -79,7 +89,11 @@ func parseRemoteTags(output string) []string {
 
 func compatibleVersions(versions []string) []string {
 	var compatible []string
-	for _, v := range versions { if pv, ok := api.ParseVersion(v); ok && versionMajorCompatible(pv.Major) { compatible = append(compatible, v) } }
+	for _, v := range versions {
+		if pv, ok := api.ParseVersion(v); ok && versionMajorCompatible(pv.Major) {
+			compatible = append(compatible, v)
+		}
+	}
 	return compatible
 }
 
@@ -87,17 +101,25 @@ func pickLatestStable(versions []string) string {
 	var stable []string
 	for _, v := range versions {
 		pv, ok := api.ParseVersion(v)
-		if ok && pv.Pre == "" && versionMajorCompatible(pv.Major) { stable = append(stable, v) }
+		if ok && pv.Pre == "" && versionMajorCompatible(pv.Major) {
+			stable = append(stable, v)
+		}
 	}
 	result, ok := api.MatchVersion(stable, ">=0.0.0")
-	if !ok { fatalMsg("no stable version available") }
+	if !ok {
+		fatalMsg("no stable version available")
+	}
 	return result
 }
 
 func validateRequestedVersion(v string) error {
 	pv, ok := api.ParseVersion(v)
-	if !ok { return nil }
-	if !versionMajorCompatible(pv.Major) { return fmt.Errorf("version %s is not installable from %s: module path requires major version %d", v, modulePath, moduleMajor()) }
+	if !ok {
+		return nil
+	}
+	if !versionMajorCompatible(pv.Major) {
+		return fmt.Errorf("version %s is not installable from %s: module path requires major version %d", v, modulePath, moduleMajor())
+	}
 	return nil
 }
 
@@ -108,6 +130,10 @@ func versionMajorCompatible(major int) bool {
 
 func moduleMajor() int {
 	base := path.Base(moduleRoot)
-	if len(base) > 1 && base[0] == 'v' { if major, err := strconv.Atoi(base[1:]); err == nil && major >= 2 { return major } }
+	if len(base) > 1 && base[0] == 'v' {
+		if major, err := strconv.Atoi(base[1:]); err == nil && major >= 2 {
+			return major
+		}
+	}
 	return 1
 }

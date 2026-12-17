@@ -52,7 +52,9 @@ type MultiUnitPlan struct {
 // unitError keeps single-unit errors unwrapped so BuildRun's messages stay
 // identical to the former single-unit path.
 func (p *MultiUnitPlan) unitError(unit string, err error) error {
-	if p == nil || !p.MultiUnit { return err }
+	if p == nil || !p.MultiUnit {
+		return err
+	}
 	return fmt.Errorf("unit %q: %w", unit, err)
 }
 
@@ -97,7 +99,9 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 }
 
 func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchainAccess) (*MultiUnitPlan, error) {
-	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil { return nil, fmt.Errorf("project dependency graph is not initialized") }
+	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
+		return nil, fmt.Errorf("project dependency graph is not initialized")
+	}
 	resolved := ctx.ResolvedConfig
 	if resolved == nil {
 		u := &config.ResolvedUnit{
@@ -116,12 +120,22 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 		}
 	}
 
-	if !resolved.MultiUnit && len(opts.Units) > 0 { return nil, ErrUnitFilterSingleUnit }
-	for _, uName := range opts.Units { if _, ok := resolved.UnitMap[uName]; !ok { return nil, fmt.Errorf("unknown build unit %q (available: %s)", uName, strings.Join(resolved.UnitOrder, ", ")) } }
+	if !resolved.MultiUnit && len(opts.Units) > 0 {
+		return nil, ErrUnitFilterSingleUnit
+	}
+	for _, uName := range opts.Units {
+		if _, ok := resolved.UnitMap[uName]; !ok {
+			return nil, fmt.Errorf("unknown build unit %q (available: %s)", uName, strings.Join(resolved.UnitOrder, ", "))
+		}
+	}
 
 	jobs := opts.Jobs
-	if jobs < 0 { return nil, fmt.Errorf("jobs must be non-negative") }
-	if jobs == 0 { jobs = runtime.NumCPU() }
+	if jobs < 0 {
+		return nil, fmt.Errorf("jobs must be non-negative")
+	}
+	if jobs == 0 {
+		jobs = runtime.NumCPU()
+	}
 	opts.Jobs = jobs
 
 	plan := &MultiUnitPlan{
@@ -141,7 +155,9 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 		Overrides: opts.Overrides,
 		LogFilter: !plan.MultiUnit,
 	}, access)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	for _, ev := range evaluated {
 		plan.Units[ev.Name] = &BuildUnitState{
@@ -173,7 +189,9 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *RuntimeContext {
 	ws := root.Workspace()
 	cfg := uSpec.Config.Clone()
-	if cfg == nil { cfg = &config.ConfigFile{Version: config.ConfigVersion, Entries: make(map[string]*config.EntryConfig)} }
+	if cfg == nil {
+		cfg = &config.ConfigFile{Version: config.ConfigVersion, Entries: make(map[string]*config.EntryConfig)}
+	}
 	unitCtx := &RuntimeContext{
 		ws:                ws,
 		Context:           root.Context,
@@ -202,24 +220,38 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 }
 
 func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error) {
-	if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil { return nil, err }
+	if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil {
+		return nil, err
+	}
 	defer scriptcall.Recover(&err)
-	if ctx.Context != nil && ctx.Context.Err() != nil { return nil, ctx.Context.Err() }
+	if ctx.Context != nil && ctx.Context.Err() != nil {
+		return nil, ctx.Context.Err()
+	}
 	plan, err := BuildMultiUnitPlan(ctx, opts)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	if len(opts.Units) > 0 {
 		closure, err := plan.newDeclarator(declaratorOptions{}).computeClosure(opts.Units)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		plan.Active = closure
 	}
 
-	if err := plan.prepareSharedSources(); err != nil { return nil, err }
+	if err := plan.prepareSharedSources(); err != nil {
+		return nil, err
+	}
 
-	if err := plan.declareAllActiveUnits(); err != nil { return nil, err }
+	if err := plan.declareAllActiveUnits(); err != nil {
+		return nil, err
+	}
 
 	result, err := plan.executeActiveUnits()
-	if err == nil && !targetFilterForOptions(opts).Empty() { result.filteredPlan = plan }
+	if err == nil && !targetFilterForOptions(opts).Empty() {
+		result.filteredPlan = plan
+	}
 	return result, err
 }
 
@@ -231,16 +263,24 @@ func (p *MultiUnitPlan) installOutputs() (build.InstallOutputs, error) {
 	for _, name := range p.Active {
 		u := p.Units[name]
 		for pkg, targets := range u.Decl.allTargets {
-			if p.RootCtx.Context != nil && p.RootCtx.Context.Err() != nil { return nil, p.RootCtx.Context.Err() }
+			if p.RootCtx.Context != nil && p.RootCtx.Context.Err() != nil {
+				return nil, p.RootCtx.Context.Err()
+			}
 			layout := u.Source.layouts[pkg]
-			if layout == nil { return nil, fmt.Errorf("missing layout for %s in unit %q", pkg, name) }
+			if layout == nil {
+				return nil, fmt.Errorf("missing layout for %s in unit %q", pkg, name)
+			}
 			info := layout.PkgInfo()
 			targetOS := targetOSForPackage(u.RC.cfg.Platform, u.Decl.buildCtxs[pkg], layout)
 			for key, target := range targets {
 				placement, err := build.PlacementFor(target, info, targetOS)
-				if err != nil { return nil, p.unitError(name, err) }
+				if err != nil {
+					return nil, p.unitError(name, err)
+				}
 				selected := u.Plan != nil && u.Plan.closures.Install.Has(pkg+":"+key)
-				if err := outputs.Record(placement, info.SourceDir, selected); err != nil { return nil, p.unitError(name, err) }
+				if err := outputs.Record(placement, info.SourceDir, selected); err != nil {
+					return nil, p.unitError(name, err)
+				}
 			}
 		}
 	}
@@ -254,17 +294,27 @@ type outputProbe struct {
 
 func probeFor(unit, pkg string, caller *api.Target, ref, name string) outputProbe {
 	probe := outputProbe{unit: unit, pkg: pkg, ref: ref, name: name}
-	if caller != nil { probe.target, probe.test = caller.Name(), caller.IsTest() }
+	if caller != nil {
+		probe.target, probe.test = caller.Name(), caller.IsTest()
+	}
 	return probe
 }
 
 func (p *MultiUnitPlan) prepareSharedSources() error {
-	if err := p.checkSharedSourceConsistency(); err != nil { return err }
+	if err := p.checkSharedSourceConsistency(); err != nil {
+		return err
+	}
 
 	unionNeeded := make(NeededSet)
-	for _, uName := range p.Active { for pkg := range p.Units[uName].Conf.needed { unionNeeded[pkg] = true } }
+	for _, uName := range p.Active {
+		for pkg := range p.Units[uName].Conf.needed {
+			unionNeeded[pkg] = true
+		}
+	}
 
-	if err := acquireStorageOwners(p.RootCtx, unionNeeded); err != nil { return err }
+	if err := acquireStorageOwners(p.RootCtx, unionNeeded); err != nil {
+		return err
+	}
 
 	unionRC := &runContext{
 		ctx:             p.RootCtx,
@@ -281,14 +331,26 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 	}
 	sharedSrc := newSourceStage(unionRC, unionConf)
 	sharedSrc.skipLayout = true
-	if err := sharedSrc.prepareAllPackages(); err != nil { return err }
-	if err := sharedSrc.applyPatchesToNeeded(); err != nil { return err }
+	if err := sharedSrc.prepareAllPackages(); err != nil {
+		return err
+	}
+	if err := sharedSrc.applyPatchesToNeeded(); err != nil {
+		return err
+	}
 	if sharedSrc.locked {
-		if err := sharedSrc.verifyLocked(); err != nil { return err }
-	} else if err := sharedSrc.writeLockfile(); err != nil { return err }
+		if err := sharedSrc.verifyLocked(); err != nil {
+			return err
+		}
+	} else if err := sharedSrc.writeLockfile(); err != nil {
+		return err
+	}
 
-	if err := os.MkdirAll(filepath.Join(p.RootCtx.Paths.ProjectDir, "build"), 0755); err != nil { return err }
-	if err := os.Remove(filepath.Join(p.RootCtx.Paths.ProjectDir, "build", "compile_commands.json")); err != nil && !os.IsNotExist(err) { return err }
+	if err := os.MkdirAll(filepath.Join(p.RootCtx.Paths.ProjectDir, "build"), 0755); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(p.RootCtx.Paths.ProjectDir, "build", "compile_commands.json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 
 	for _, uName := range p.Active {
 		u := p.Units[uName]
@@ -302,30 +364,48 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 		uSrc.containerTrees = maps.Clone(sharedSrc.containerTrees)
 
 		for _, name := range u.Ctx.Resolver.GetOrder() {
-			if !u.Conf.needed[name] { continue }
+			if !u.Conf.needed[name] {
+				continue
+			}
 			node := u.Ctx.DepGraph.Packages[name]
-			if node == nil || node.Pkg == nil { continue }
+			if node == nil || node.Pkg == nil {
+				continue
+			}
 			if rootDir := sharedSrc.pkgDirs[name]; rootDir != nil {
 				uSrc.pkgDirs[name] = &api.PkgDirs{
 					SourceDir: rootDir.SourceDir,
 				}
 			}
-			if raw := sharedSrc.srcCodeDirs[name]; raw != "" { uSrc.srcCodeDirs[name] = raw }
-			if err := uSrc.setPackageLayout(name); err != nil { return p.unitError(uName, err) }
-			if err := uSrc.preparePackageWorkspace(name); err != nil { return p.unitError(uName, fmt.Errorf("prepare workspace for %s: %w", name, err)) }
+			if raw := sharedSrc.srcCodeDirs[name]; raw != "" {
+				uSrc.srcCodeDirs[name] = raw
+			}
+			if err := uSrc.setPackageLayout(name); err != nil {
+				return p.unitError(uName, err)
+			}
+			if err := uSrc.preparePackageWorkspace(name); err != nil {
+				return p.unitError(uName, fmt.Errorf("prepare workspace for %s: %w", name, err))
+			}
 		}
 
 		u.Source = uSrc
 	}
 	plan, err := p.planKConfigs(true)
-	if err != nil { return err }
-	for _, name := range p.Active { p.Units[name].Ctx.kconfigPlan = plan }
+	if err != nil {
+		return err
+	}
+	for _, name := range p.Active {
+		p.Units[name].Ctx.kconfigPlan = plan
+	}
 	return plan.restore()
 }
 
 func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
-	if _, err := p.planKConfigs(false); err != nil { return err }
-	if len(p.Active) <= 1 { return nil }
+	if _, err := p.planKConfigs(false); err != nil {
+		return err
+	}
+	if len(p.Active) <= 1 {
+		return nil
+	}
 	type pkgClaim struct {
 		unit      string
 		version   string
@@ -336,17 +416,25 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 	for _, uName := range p.Active {
 		u := p.Units[uName]
 		for _, pkgName := range u.Ctx.Resolver.GetOrder() {
-			if !u.Conf.needed[pkgName] { continue }
+			if !u.Conf.needed[pkgName] {
+				continue
+			}
 			node := u.Ctx.DepGraph.Packages[pkgName]
-			if node == nil || node.Pkg == nil { continue }
+			if node == nil || node.Pkg == nil {
+				continue
+			}
 			pHash, err := patchHashForNode(pkgName, node)
-			if err != nil { return fmt.Errorf("unit %q: %w", uName, err) }
+			if err != nil {
+				return fmt.Errorf("unit %q: %w", uName, err)
+			}
 			ver, commit := "", ""
 			if node.HasOwnGit() {
 				ver, commit, _ = sourceVersionKey(u.Ctx, pkgName, node)
 			} else if node.IsNative() {
 				ver, commit, _ = containerVersionKey(u.Ctx, node.Container, u.Ctx.DepGraph.Containers[node.Container])
-			} else if node.IsRegistry() { ver, commit, _ = sourceVersionKey(u.Ctx, pkgName, node) }
+			} else if node.IsRegistry() {
+				ver, commit, _ = sourceVersionKey(u.Ctx, pkgName, node)
+			}
 			if prev, exists := claims[pkgName]; exists {
 				if prev.version != ver || prev.commit != commit {
 					return fmt.Errorf("shared package %s resolves to conflicting source version/commit between unit %q (%s@%s) and unit %q (%s@%s)",
@@ -371,7 +459,9 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 
 func (p *MultiUnitPlan) declareAllActiveUnits() error {
 	activeSet := make(map[string]bool, len(p.Active))
-	for _, name := range p.Active { activeSet[name] = true }
+	for _, name := range p.Active {
+		activeSet[name] = true
+	}
 
 	state := make(map[string]uint8, len(p.Active))
 	var stack []string
@@ -379,14 +469,20 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 
 	var declareUnit func(unitName string) error
 	declareUnit = func(unitName string) error {
-		if state[unitName] == 2 { return nil }
+		if state[unitName] == 2 {
+			return nil
+		}
 		if state[unitName] == 1 {
 			cycle := append(append([]string(nil), stack...), unitName)
 			return fmt.Errorf("%w: %s", errCircularUnitDependency, strings.Join(cycle, " -> "))
 		}
 		u := p.Units[unitName]
-		if u == nil { return fmt.Errorf("unknown build unit %q", unitName) }
-		if !activeSet[unitName] { return fmt.Errorf("unit %q was referenced during OnBuild but excluded by --unit filter; run without --unit or run 'vmake deps sync' first", unitName) }
+		if u == nil {
+			return fmt.Errorf("unknown build unit %q", unitName)
+		}
+		if !activeSet[unitName] {
+			return fmt.Errorf("unit %q was referenced during OnBuild but excluded by --unit filter; run without --unit or run 'vmake deps sync' first", unitName)
+		}
 
 		state[unitName] = 1
 		stack = append(stack, unitName)
@@ -412,33 +508,49 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 					return unit != nil && unit.Conf.needed[pkg]
 				},
 				unitCtx: func(name string) *RuntimeContext {
-					if unit := p.Units[name]; unit != nil { return unit.Ctx }
+					if unit := p.Units[name]; unit != nil {
+						return unit.Ctx
+					}
 					return nil
 				},
 				loadTargets: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, upstream string) (map[string]map[string]*api.Target, error) {
-					if output && !activeSet[upstream] { if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, rawRef, outName)]; missing != nil { return nil, missing } }
+					if output && !activeSet[upstream] {
+						if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, rawRef, outName)]; missing != nil {
+							return nil, missing
+						}
+					}
 					return loadTargets(upstream)
 				},
 				dirs: func(unitName, pkg string) (*api.PkgDirs, string) {
 					unit := p.Units[unitName]
-					if unit == nil || unit.Source == nil { return nil, "" }
+					if unit == nil || unit.Source == nil {
+						return nil, ""
+					}
 					pd := unit.Source.pkgDirs[pkg]
 					targetOS := targetOSForPackage(unit.RC.cfg.Platform, unit.Decl.buildCtxs[pkg], unit.Source.layouts[pkg])
 					return pd, targetOS
 				},
 				onDepUnit: func(callerPkg, targetUnit string) {
-					if !slices.Contains(p.UnitDeps[unitName], targetUnit) { p.UnitDeps[unitName] = append(p.UnitDeps[unitName], targetUnit) }
+					if !slices.Contains(p.UnitDeps[unitName], targetUnit) {
+						p.UnitDeps[unitName] = append(p.UnitDeps[unitName], targetUnit)
+					}
 				},
 			},
 		}
 		u.Decl = decl
 		if err := decl.executeOnBuild(); err != nil {
 			state[unitName] = 3
-			if p.MultiUnit { return fmt.Errorf("unit %q: %w", unitName, err) }
+			if p.MultiUnit {
+				return fmt.Errorf("unit %q: %w", unitName, err)
+			}
 			return err
 		}
-		if !p.MultiUnit { decl.logResults() }
-		if err := clearRemoteInstallDirs(u.Source.layouts); err != nil { return err }
+		if !p.MultiUnit {
+			decl.logResults()
+		}
+		if err := clearRemoteInstallDirs(u.Source.layouts); err != nil {
+			return err
+		}
 		state[unitName] = 2
 		topoOrder = append(topoOrder, unitName)
 		return nil
@@ -446,10 +558,16 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 
 	sortedActive := append([]string(nil), p.Active...)
 	sort.Strings(sortedActive)
-	for _, uName := range sortedActive { if err := declareUnit(uName); err != nil { return err } }
+	for _, uName := range sortedActive {
+		if err := declareUnit(uName); err != nil {
+			return err
+		}
+	}
 
 	ordered, err := topoSortUnits(p.Active, p.UnitDeps)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	p.Active = ordered
 	for _, uName := range p.Active {
 		deps := append([]string(nil), p.UnitDeps[uName]...)
@@ -461,7 +579,9 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 
 func (p *MultiUnitPlan) loadLiveUnitTargets(ensureDeclared func(string) error) func(string) (map[string]map[string]*api.Target, error) {
 	return func(unitName string) (map[string]map[string]*api.Target, error) {
-		if err := ensureDeclared(unitName); err != nil { return nil, err }
+		if err := ensureDeclared(unitName); err != nil {
+			return nil, err
+		}
 		return p.Units[unitName].Decl.allTargets, nil
 	}
 }
@@ -470,7 +590,9 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	if !p.MultiUnit {
 		u := p.Units[p.Active[0]]
 		plan, err := planBuild(u.RC, u.Conf, u.Source, u.Decl)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		u.Plan = plan
 		return executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 	}
@@ -491,19 +613,25 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	for _, uName := range p.Active {
 		u := p.Units[uName]
 		g, err := build.NewBuildGraph(u.Decl.allTargets, u.Decl.pkgMetaMap)
-		if err != nil { return combined, fmt.Errorf("unit %q: %w", u.Name, err) }
+		if err != nil {
+			return combined, fmt.Errorf("unit %q: %w", u.Name, err)
+		}
 		unitGraphs[uName] = g
 	}
 	filter := targetFilterForOptions(p.Opts)
 	selectedClosures, err := selectUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests, filter)
-	if err != nil { return combined, err }
+	if err != nil {
+		return combined, err
+	}
 
 	var failures []error
 	unavailable := make(map[string]map[string]bool)
 	for _, uName := range p.Active {
 		u := p.Units[uName]
 		closures := selectedClosures[uName]
-		if !filter.Empty() && len(closures.Build.Order) == 0 { continue }
+		if !filter.Empty() && len(closures.Build.Order) == 0 {
+			continue
+		}
 		vlog.Info("")
 		vlog.Info("==> Building unit %s (toolchain=%s, optimization=%s, debug_info=%v, assertions=%v)",
 			u.Name, u.RC.cfg.TcName, u.RC.cfg.Axes.Optimization, u.RC.cfg.Axes.DebugInfo, u.RC.cfg.Axes.Assertions)
@@ -511,9 +639,13 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		p.Session.ResetUnitOutcomes()
 		plan := planBuildWithGraph(u.RC, u.Conf, u.Source, u.Decl, unitGraphs[uName], closures)
 		u.Plan = plan
-		if len(unavailable) != 0 { plan.job.BlockedTargets = blockedConsumers(unitGraphs[uName], closures.Build, unavailable) }
+		if len(unavailable) != 0 {
+			plan.job.BlockedTargets = blockedConsumers(unitGraphs[uName], closures.Build, unavailable)
+		}
 		res, err := executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
-		if err != nil || len(plan.job.BlockedTargets) != 0 { unavailable[uName] = maps.Clone(closures.Build.Active) }
+		if err != nil || len(plan.job.BlockedTargets) != 0 {
+			unavailable[uName] = maps.Clone(closures.Build.Active)
+		}
 		if res != nil {
 			unitTargets := make([]build.TargetResult, len(res.Targets))
 			for i, tr := range res.Targets {
@@ -544,15 +676,27 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 				Ctx:              u.Ctx,
 			}
 			combined.Units = append(combined.Units, uRes)
-			for k, v := range res.InstalledPkgs { if _, exists := combined.InstalledPkgs[k]; !exists { combined.InstalledPkgs[k] = v } }
-			for k, v := range res.PkgDirs { combined.PkgDirs[k] = v }
-			for k, v := range res.Layouts { combined.Layouts[k] = v }
-			for k, v := range res.BuildCtxs { combined.BuildCtxs[u.Name+":"+k] = v }
+			for k, v := range res.InstalledPkgs {
+				if _, exists := combined.InstalledPkgs[k]; !exists {
+					combined.InstalledPkgs[k] = v
+				}
+			}
+			for k, v := range res.PkgDirs {
+				combined.PkgDirs[k] = v
+			}
+			for k, v := range res.Layouts {
+				combined.Layouts[k] = v
+			}
+			for k, v := range res.BuildCtxs {
+				combined.BuildCtxs[u.Name+":"+k] = v
+			}
 			combined.Stats = p.Session.Stats().Snapshot()
 		}
 		if err != nil {
 			failures = append(failures, p.unitError(uName, err))
-			if !p.Opts.KeepGoing || (u.Ctx.Context != nil && u.Ctx.Context.Err() != nil) { break }
+			if !p.Opts.KeepGoing || (u.Ctx.Context != nil && u.Ctx.Context.Err() != nil) {
+				break
+			}
 		}
 	}
 
@@ -578,7 +722,9 @@ func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph
 	for i := len(unitOrder) - 1; i >= 0; i-- {
 		uName := unitOrder[i]
 		g := graphs[uName]
-		if g == nil { continue }
+		if g == nil {
+			continue
+		}
 		extras := dedupeStrings(extraRoots[uName])
 		sort.Strings(extras)
 		c := g.ActiveClosure(build.ClosureOptions{
@@ -586,21 +732,29 @@ func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph
 			ExtraRoots:   extras,
 		})
 		closures[uName] = c
-		for _, cu := range c.CrossUnitDeps { extraRoots[cu.Unit] = append(extraRoots[cu.Unit], cu.Package+":"+cu.Target) }
+		for _, cu := range c.CrossUnitDeps {
+			extraRoots[cu.Unit] = append(extraRoots[cu.Unit], cu.Package+":"+cu.Target)
+		}
 	}
 	return closures
 }
 
 func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 	inSet := make(map[string]bool, len(units))
-	for _, u := range units { inSet[u] = true }
+	for _, u := range units {
+		inSet[u] = true
+	}
 	inDegree := make(map[string]int, len(units))
 	dependents := make(map[string][]string, len(units))
-	for _, u := range units { inDegree[u] = 0 }
+	for _, u := range units {
+		inDegree[u] = 0
+	}
 	for _, u := range units {
 		seen := make(map[string]bool)
 		for _, dep := range deps[u] {
-			if !inSet[dep] || seen[dep] { continue }
+			if !inSet[dep] || seen[dep] {
+				continue
+			}
 			seen[dep] = true
 			inDegree[u]++
 			dependents[dep] = append(dependents[dep], u)
@@ -608,7 +762,11 @@ func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 	}
 
 	var ready []string
-	for _, u := range units { if inDegree[u] == 0 { ready = append(ready, u) } }
+	for _, u := range units {
+		if inDegree[u] == 0 {
+			ready = append(ready, u)
+		}
+	}
 	sort.Strings(ready)
 
 	order := make([]string, 0, len(units))
@@ -618,10 +776,14 @@ func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 		order = append(order, cur)
 		for _, next := range dependents[cur] {
 			inDegree[next]--
-			if inDegree[next] == 0 { ready = append(ready, next) }
+			if inDegree[next] == 0 {
+				ready = append(ready, next)
+			}
 		}
 		sort.Strings(ready)
 	}
-	if len(order) != len(units) { return nil, errCircularUnitDependency }
+	if len(order) != len(units) {
+		return nil, errCircularUnitDependency
+	}
 	return order, nil
 }

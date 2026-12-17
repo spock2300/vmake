@@ -23,6 +23,8 @@ type headerAuditor struct {
 
 // newHeaderAuditor constructs a headerAuditor for the given audit environment.
 func newHeaderAuditor(env headerAuditEnv) *headerAuditor {
-	if env.canonCache == nil { env.canonCache = newPathCanonCache() }
+	if env.canonCache == nil {
+		env.canonCache = newPathCanonCache()
+	}
 	return &headerAuditor{env: env}
 }

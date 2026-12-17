@@ -19,7 +19,9 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {}
 `
-	if err := os.WriteFile(filepath.Join(root, "build.go"), []byte(buildGo), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "build.go"), []byte(buildGo), 0644); err != nil {
+		t.Fatal(err)
+	}
 	ctx := &RuntimeContext{
 		WorkDir: root,
 		Paths: &Paths{
@@ -29,8 +31,12 @@ func Main(p *api.Package) {}
 			ReposDir:   filepath.Join(root, "repos"),
 		},
 	}
-	if err := Require(ctx); err != nil { t.Fatal(err) }
-	if ctx.Resolver == nil || ctx.DepGraph == nil { t.Fatalf("resolution missing: resolver=%v graph=%v", ctx.Resolver, ctx.DepGraph) }
+	if err := Require(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Resolver == nil || ctx.DepGraph == nil {
+		t.Fatalf("resolution missing: resolver=%v graph=%v", ctx.Resolver, ctx.DepGraph)
+	}
 }
 
 func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
@@ -41,7 +47,9 @@ func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 	featADir := filepath.Join(root, "feat_a")
 	featBDir := filepath.Join(root, "feat_b")
 	for _, d := range []string{appDir, featADir, featBDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	app := localNode("//app", "//feat_a", "//feat_b")
@@ -99,28 +107,46 @@ func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 		},
 	}
 
-	if err := CollectStaticConfig(ctx); err != nil { t.Fatalf("CollectStaticConfig: %v", err) }
+	if err := CollectStaticConfig(ctx); err != nil {
+		t.Fatalf("CollectStaticConfig: %v", err)
+	}
 	ws := ctx.Workspace()
 	ws.Close()
-	if sess := ws.ConfigSession(); sess == nil || len(sess.Scopes()) != 2 { t.Fatalf("ConfigSession scopes = %v, want 2", sess) }
+	if sess := ws.ConfigSession(); sess == nil || len(sess.Scopes()) != 2 {
+		t.Fatalf("ConfigSession scopes = %v, want 2", sess)
+	}
 
 	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{
 		Overrides: []EphemeralOverride{{Unit: "unit_b", Pkg: "//app", Opt: "variant", Raw: "b"}},
 	})
-	if err != nil { t.Fatalf("BuildMultiUnitPlan: %v", err) }
+	if err != nil {
+		t.Fatalf("BuildMultiUnitPlan: %v", err)
+	}
 
-	if onConfigCalls != 1 { t.Fatalf("OnConfig called %d times, want exactly 1 across workspace + multi-unit plan + overrides", onConfigCalls) }
-	if seedCalls != 1 { t.Fatalf("KConfig SetSeed called %d times, want 1 (ADR-0003)", seedCalls) }
-	if !slices.Equal(app.Deps, []string{"//feat_a", "//feat_b"}) { t.Fatalf("shared DepGraph app.Deps was mutated: %v", app.Deps) }
+	if onConfigCalls != 1 {
+		t.Fatalf("OnConfig called %d times, want exactly 1 across workspace + multi-unit plan + overrides", onConfigCalls)
+	}
+	if seedCalls != 1 {
+		t.Fatalf("KConfig SetSeed called %d times, want 1 (ADR-0003)", seedCalls)
+	}
+	if !slices.Equal(app.Deps, []string{"//feat_a", "//feat_b"}) {
+		t.Fatalf("shared DepGraph app.Deps was mutated: %v", app.Deps)
+	}
 	if !plan.Units["unit_a"].Conf.needed["//feat_a"] || plan.Units["unit_a"].Conf.needed["//feat_b"] {
 		t.Fatalf("unit_a needed = %v, want //feat_a only", plan.Units["unit_a"].Conf.needed)
 	}
 	if !plan.Units["unit_b"].Conf.needed["//feat_b"] || plan.Units["unit_b"].Conf.needed["//feat_a"] {
 		t.Fatalf("unit_b needed = %v, want //feat_b only", plan.Units["unit_b"].Conf.needed)
 	}
-	if gotA := plan.Units["unit_a"].Ctx.kconfigPresetFor("//app"); gotA != "tiny" { t.Fatalf("unit_a preset = %q, want tiny", gotA) }
-	if gotB := plan.Units["unit_b"].Ctx.kconfigPresetFor("//app"); gotB != "full" { t.Fatalf("unit_b preset = %q, want full", gotB) }
-	if sharedPreset := ws.staticFacts.kconfigs["//app"][0].SelectedPreset(); sharedPreset != "" { t.Fatalf("shared KConfigEntry.SelectedPreset was mutated to %q, want empty", sharedPreset) }
+	if gotA := plan.Units["unit_a"].Ctx.kconfigPresetFor("//app"); gotA != "tiny" {
+		t.Fatalf("unit_a preset = %q, want tiny", gotA)
+	}
+	if gotB := plan.Units["unit_b"].Ctx.kconfigPresetFor("//app"); gotB != "full" {
+		t.Fatalf("unit_b preset = %q, want full", gotB)
+	}
+	if sharedPreset := ws.staticFacts.kconfigs["//app"][0].SelectedPreset(); sharedPreset != "" {
+		t.Fatalf("shared KConfigEntry.SelectedPreset was mutated to %q, want empty", sharedPreset)
+	}
 }
 
 func TestFilteredActiveNeededPreservesChipPlatformInMultiChipWorkspace(t *testing.T) {
@@ -131,7 +157,9 @@ func TestFilteredActiveNeededPreservesChipPlatformInMultiChipWorkspace(t *testin
 	chipADir := filepath.Join(root, "chip_a")
 	chipBDir := filepath.Join(root, "chip_b")
 	for _, d := range []string{appDir, chipADir, chipBDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	app := localNode("//app", "//chip_a", "//chip_b")
@@ -181,10 +209,16 @@ func TestFilteredActiveNeededPreservesChipPlatformInMultiChipWorkspace(t *testin
 			CacheDir:   filepath.Join(root, "cache"),
 		},
 	}
-	if err := ApplyConfigured(ctx); err != nil { t.Fatalf("ApplyConfigured: %v", err) }
-	if _, err := prepareBuildUnit(ctx, false, buildTools); err != nil { t.Fatalf("prepareBuildUnit: %v", err) }
+	if err := ApplyConfigured(ctx); err != nil {
+		t.Fatalf("ApplyConfigured: %v", err)
+	}
+	if _, err := prepareBuildUnit(ctx, false, buildTools); err != nil {
+		t.Fatalf("prepareBuildUnit: %v", err)
+	}
 	plat, err := PackagePlatform(ctx, "//app")
-	if err != nil { t.Fatalf("PackagePlatform: %v", err) }
+	if err != nil {
+		t.Fatalf("PackagePlatform: %v", err)
+	}
 	if plat.OS != "none" || plat.Triple != "arm-none-eabi" {
 		t.Fatalf("PackagePlatform(//app) = %+v, want {OS:none Triple:arm-none-eabi}", plat)
 	}

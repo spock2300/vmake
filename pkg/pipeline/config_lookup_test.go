@@ -21,7 +21,9 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	reader := localNode("//reader")
 	reader.Pkg.OnBuild(func(ctx *api.BuildContext) {
 		kind := api.TargetVoid
-		if ctx.Bool("//owner:feature") { kind = api.TargetObject }
+		if ctx.Bool("//owner:feature") {
+			kind = api.TargetObject
+		}
 		ctx.Target("main").SetKind(kind)
 	})
 
@@ -34,13 +36,21 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key")}
 
 	buildCtx, err := DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
-	if err != nil { t.Fatal(err) }
-	if kind := buildCtx.GetTargets()["main"].Kind(); kind != api.TargetObject { t.Fatalf("feature on target kind = %s, want object", kind) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind := buildCtx.GetTargets()["main"].Kind(); kind != api.TargetObject {
+		t.Fatalf("feature on target kind = %s, want object", kind)
+	}
 
 	cfg.Entries["//owner"] = &config.EntryConfig{Options: map[string]any{"feature": false}}
 	buildCtx, err = DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
-	if err != nil { t.Fatal(err) }
-	if kind := buildCtx.GetTargets()["main"].Kind(); kind != api.TargetVoid { t.Fatalf("feature off target kind = %s, want void", kind) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind := buildCtx.GetTargets()["main"].Kind(); kind != api.TargetVoid {
+		t.Fatalf("feature off target kind = %s, want void", kind)
+	}
 }
 
 func TestConfigLookupUsesBoundValuesAndReportsMissing(t *testing.T) {
@@ -54,14 +64,24 @@ func TestConfigLookupUsesBoundValuesAndReportsMissing(t *testing.T) {
 		"owner": owner,
 	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"owner": ownerOpts}}}
 	lookup := newConfigLookup(ctx, "", nil, func(pkg string) (map[string]any, bool) {
-		if pkg != "owner" { return nil, false }
+		if pkg != "owner" {
+			return nil, false
+		}
 		return map[string]any{"feature": false}, true
 	})
 	value, opt, err := lookup("owner", "feature")
-	if err != nil { t.Fatal(err) }
-	if value != false || opt == nil { t.Fatalf("bound lookup = %v/%v, want false with option", value, opt) }
-	if _, _, err := lookup("missing", "feature"); err == nil { t.Error("unknown package should fail") }
-	if _, _, err := lookup("owner", "missing"); err == nil { t.Error("unknown option should fail") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value != false || opt == nil {
+		t.Fatalf("bound lookup = %v/%v, want false with option", value, opt)
+	}
+	if _, _, err := lookup("missing", "feature"); err == nil {
+		t.Error("unknown package should fail")
+	}
+	if _, _, err := lookup("owner", "missing"); err == nil {
+		t.Error("unknown option should fail")
+	}
 }
 
 func TestConfigLookupGlobalOption(t *testing.T) {
@@ -73,8 +93,12 @@ func TestConfigLookupGlobalOption(t *testing.T) {
 	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{"chip": globalOpt}}}
 	lookup := newConfigLookup(ctx, "reader", map[string]any{"chip": "py32f537"}, nil)
 	value, opt, err := lookup("reader", "chip")
-	if err != nil { t.Fatal(err) }
-	if value != "py32f537" || opt != globalOpt { t.Fatalf("global lookup = %v/%v, want py32f537 with global option", value, opt) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value != "py32f537" || opt != globalOpt {
+		t.Fatalf("global lookup = %v/%v, want py32f537 with global option", value, opt)
+	}
 }
 
 func TestConfigLookupGlobalOptionUsesPackageOverride(t *testing.T) {
@@ -88,8 +112,12 @@ func TestConfigLookupGlobalOptionUsesPackageOverride(t *testing.T) {
 	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{"chip": globalOpt}}}
 	lookup := newConfigLookup(ctx, "reader", map[string]any{"chip": "py32f539"}, nil)
 	value, opt, err := lookup("reader", "chip")
-	if err != nil { t.Fatal(err) }
-	if value != "py32f537" || opt != globalOpt { t.Fatalf("global lookup = %v/%v, want package override py32f537", value, opt) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value != "py32f537" || opt != globalOpt {
+		t.Fatalf("global lookup = %v/%v, want package override py32f537", value, opt)
+	}
 }
 
 func TestConfigLookupImplicitPlatformOption(t *testing.T) {
@@ -99,9 +127,15 @@ func TestConfigLookupImplicitPlatformOption(t *testing.T) {
 	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{}}}
 	lookup := newConfigLookup(ctx, "reader", map[string]any{}, nil)
 	value, opt, err := lookup("reader", api.TargetOSOptionName)
-	if err != nil { t.Fatal(err) }
-	if opt == nil || opt.Type() != api.OptionString { t.Fatalf("opt = %v, want a string option", opt) }
-	if _, ok := value.(string); !ok { t.Fatalf("value = %#v, want a string", value) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opt == nil || opt.Type() != api.OptionString {
+		t.Fatalf("opt = %v, want a string option", opt)
+	}
+	if _, ok := value.(string); !ok {
+		t.Fatalf("value = %#v, want a string", value)
+	}
 }
 
 func TestGlobalOptionSetExportDefineFalseSuppressesGlobalMacro(t *testing.T) {
@@ -134,8 +168,12 @@ func TestGlobalOptionSetExportDefineFalseSuppressesGlobalMacro(t *testing.T) {
 	rctx.DepGraph.Roots = []string{"//app"}
 	rctx.DepGraph.Packages = map[string]*resolver.PackageNode{"//app": root, "//lib": lib}
 	rctx.DepGraph.Order = []string{"//lib", "//app"}
-	if err := Configure(rctx); err != nil { t.Fatal(err) }
-	if len(rctx.globalMacroDefines) != 1 || rctx.globalMacroDefines[0] != "CONFIG_ABI_CAP=64" { t.Fatalf("GlobalMacroDefines = %v, want [CONFIG_ABI_CAP=64]", rctx.globalMacroDefines) }
+	if err := Configure(rctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(rctx.globalMacroDefines) != 1 || rctx.globalMacroDefines[0] != "CONFIG_ABI_CAP=64" {
+		t.Fatalf("GlobalMacroDefines = %v, want [CONFIG_ABI_CAP=64]", rctx.globalMacroDefines)
+	}
 }
 
 func TestOnConfigureDepsDerivationPrecedenceAndConflicts(t *testing.T) {
@@ -144,7 +182,9 @@ func TestOnConfigureDepsDerivationPrecedenceAndConflicts(t *testing.T) {
 	makeNode := func(name, container string, kind resolver.SourceKind, deps ...string) *resolver.PackageNode {
 		dir := t.TempDir()
 		origin := api.SourceRemote
-		if kind == resolver.SourceKindLocal { origin = api.SourceLocal }
+		if kind == resolver.SourceKindLocal {
+			origin = api.SourceLocal
+		}
 		return &resolver.PackageNode{
 			ID:        name,
 			Container: container,
@@ -179,30 +219,48 @@ func TestOnConfigureDepsDerivationPrecedenceAndConflicts(t *testing.T) {
 		"//app":        app,
 	}
 	rctx.DepGraph.Order = []string{"sdk/mod/leaf", "//mid", "//app"}
-	if err := Configure(rctx); err != nil { t.Fatal(err) }
+	if err := Configure(rctx); err != nil {
+		t.Fatal(err)
+	}
 	needed := map[string]bool{"sdk/mod/leaf": true, "//mid": true, "//app": true}
-	if err := resolveDerivedOptions(rctx, needed); err != nil { t.Fatal(err) }
+	if err := resolveDerivedOptions(rctx, needed); err != nil {
+		t.Fatal(err)
+	}
 
 	vals, err := PackageConfigValues(rctx, "sdk/mod/leaf", ProjectGlobalValues(rctx))
-	if err != nil { t.Fatal(err) }
-	if vals["bt"] != true || vals["mode"] != "host" { t.Fatalf("derived leaf values = %v, want bt=true mode=host", vals) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vals["bt"] != true || vals["mode"] != "host" {
+		t.Fatalf("derived leaf values = %v, want bt=true mode=host", vals)
+	}
 
 	allOpts := collectAllPkgOptions(rctx, needed)
-	if allOpts["sdk/mod/leaf"]["bt"] != true || allOpts["sdk/mod/leaf"]["mode"] != "host" { t.Fatalf("leaf BuildKey options = %v, want derived bt=true mode=host", allOpts["sdk/mod/leaf"]) }
+	if allOpts["sdk/mod/leaf"]["bt"] != true || allOpts["sdk/mod/leaf"]["mode"] != "host" {
+		t.Fatalf("leaf BuildKey options = %v, want derived bt=true mode=host", allOpts["sdk/mod/leaf"])
+	}
 	if allOpts["//mid"]["ble"] != true || allOpts["//app"]["ble"] != true {
 		t.Fatalf("SetExportDefine(false) global missing from local workspace BuildKey options: mid=%v app=%v", allOpts["//mid"], allOpts["//app"])
 	}
-	if _, leaked := allOpts["sdk/mod/leaf"]["ble"]; leaked { t.Fatalf("SetExportDefine(false) global leaked into remote SDK leaf BuildKey: %v", allOpts["sdk/mod/leaf"]) }
+	if _, leaked := allOpts["sdk/mod/leaf"]["ble"]; leaked {
+		t.Fatalf("SetExportDefine(false) global leaked into remote SDK leaf BuildKey: %v", allOpts["sdk/mod/leaf"])
+	}
 
 	rctx.Config.Entries["sdk/mod/leaf"] = &config.EntryConfig{Options: map[string]any{"mode": "device"}}
 	vals, err = PackageConfigValues(rctx, "sdk/mod/leaf", ProjectGlobalValues(rctx))
-	if err != nil { t.Fatal(err) }
-	if vals["mode"] != "device" { t.Fatalf("explicit config override should beat OnConfigureDeps, got mode=%v", vals["mode"]) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vals["mode"] != "device" {
+		t.Fatalf("explicit config override should beat OnConfigureDeps, got mode=%v", vals["mode"])
+	}
 
 	app.Pkg.OnConfigureDeps(func(ctx *api.DepConfigContext) {
 		ctx.SetDefault("sdk/mod/leaf", "bt", false)
 	})
-	if err := resolveDerivedOptions(rctx, needed); err == nil || !strings.Contains(err.Error(), "conflicting OnConfigureDeps default") { t.Fatalf("expected conflict error, got %v", err) }
+	if err := resolveDerivedOptions(rctx, needed); err == nil || !strings.Contains(err.Error(), "conflicting OnConfigureDeps default") {
+		t.Fatalf("expected conflict error, got %v", err)
+	}
 }
 
 func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T) {
@@ -211,7 +269,9 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	makeNode := func(name, container string, kind resolver.SourceKind, deps ...string) *resolver.PackageNode {
 		dir := t.TempDir()
 		origin := api.SourceRemote
-		if kind == resolver.SourceKindLocal { origin = api.SourceLocal }
+		if kind == resolver.SourceKindLocal {
+			origin = api.SourceLocal
+		}
 		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, origin)
 		return &resolver.PackageNode{
 			ID:        name,
@@ -249,14 +309,20 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	r.Graph().Packages["//board"] = board
 	r.Graph().Packages["//firmware"] = fw
 	r.Graph().Packages["//target-app"] = altApp
-	if err := r.UpdateOrder(); err != nil { t.Fatal(err) }
+	if err := r.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
 	rctx.Resolver = r
 	rctx.DepGraph = r.Graph()
 	rctx.Config.Entries["//firmware"] = &config.EntryConfig{Options: map[string]any{"enable_radio": true}}
 
-	if err := Configure(rctx); err != nil { t.Fatal(err) }
+	if err := Configure(rctx); err != nil {
+		t.Fatal(err)
+	}
 	needed, err := resolveNeeded(rctx, false, false)
-	if err != nil { t.Fatalf("resolveNeeded: %v", err) }
+	if err != nil {
+		t.Fatalf("resolveNeeded: %v", err)
+	}
 	if !needed["//firmware"] || !needed["//board"] || !needed["sdk/mod/radio"] || needed["//target-app"] {
 		t.Fatalf("needed = %v, want //firmware+//board+sdk/mod/radio only", needed)
 	}
@@ -264,10 +330,16 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	rctx.Config = emptyConfig()
 	rctx.Config.Root = "//target-app"
 	board.Deps = []string{"sdk/mod/radio"}
-	if err := r.UpdateOrder(); err != nil { t.Fatal(err) }
-	if err := Configure(rctx); err != nil { t.Fatal(err) }
+	if err := r.UpdateOrder(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Configure(rctx); err != nil {
+		t.Fatal(err)
+	}
 	needed2, err := resolveNeeded(rctx, false, false)
-	if err != nil { t.Fatalf("resolveNeeded with root override: %v", err) }
+	if err != nil {
+		t.Fatalf("resolveNeeded with root override: %v", err)
+	}
 	if !needed2["//target-app"] || !needed2["//board"] || needed2["//firmware"] || needed2["sdk/mod/radio"] {
 		t.Fatalf("needed2 = %v, want //target-app+//board only", needed2)
 	}
@@ -275,8 +347,12 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	rctx.Config.Entries["//firmware"] = &config.EntryConfig{Options: map[string]any{"enable_radio": true}}
 	rctx.Config.Entries["//board"] = &config.EntryConfig{Options: map[string]any{"typo": true}}
 	issues, err := ValidateConfigStrict(rctx)
-	if err != nil { t.Fatalf("ValidateConfigStrict error: %v", err) }
-	if len(issues) < 2 { t.Fatalf("expected >=2 strict issues, got %v", issues) }
+	if err != nil {
+		t.Fatalf("ValidateConfigStrict error: %v", err)
+	}
+	if len(issues) < 2 {
+		t.Fatalf("expected >=2 strict issues, got %v", issues)
+	}
 }
 
 func TestOnConfigureDepsHasOptionHeterogeneousBoard(t *testing.T) {
@@ -320,12 +396,20 @@ func TestOnConfigureDepsHasOptionHeterogeneousBoard(t *testing.T) {
 	}
 	rctx.DepGraph.Order = []string{"//leaf", "//app"}
 
-	if err := Configure(rctx); err != nil { t.Fatal(err) }
+	if err := Configure(rctx); err != nil {
+		t.Fatal(err)
+	}
 	needed := map[string]bool{"//leaf": true, "//app": true}
-	if err := resolveDerivedOptions(rctx, needed); err != nil { t.Fatalf("resolveDerivedOptions: %v", err) }
-	if !hasUart || hasRadio || hasGlobalChip { t.Fatalf("HasOption results: uart=%v radio=%v chip=%v, want true/false/false", hasUart, hasRadio, hasGlobalChip) }
+	if err := resolveDerivedOptions(rctx, needed); err != nil {
+		t.Fatalf("resolveDerivedOptions: %v", err)
+	}
+	if !hasUart || hasRadio || hasGlobalChip {
+		t.Fatalf("HasOption results: uart=%v radio=%v chip=%v, want true/false/false", hasUart, hasRadio, hasGlobalChip)
+	}
 	vals, err := PackageConfigValues(rctx, "//leaf", nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if vals["uart"] != true {
 		t.Fatalf("//leaf:uart = %v, want true", vals["uart"])
 	}
@@ -366,18 +450,28 @@ func TestOnConfigureDepsIsExplicitDistinguishesDefaultFromExplicit(t *testing.T)
 		if explicitFalse {
 			rctx.Config.Entries["//sys"] = &config.EntryConfig{Options: map[string]any{"lvgl": false}}
 		}
-		if err := Configure(rctx); err != nil { t.Fatal(err) }
+		if err := Configure(rctx); err != nil {
+			t.Fatal(err)
+		}
 		needed := map[string]bool{"//sys": true, "//app": true}
-		if err := resolveDerivedOptions(rctx, needed); err != nil { t.Fatalf("resolveDerivedOptions: %v", err) }
+		if err := resolveDerivedOptions(rctx, needed); err != nil {
+			t.Fatalf("resolveDerivedOptions: %v", err)
+		}
 		vals, err := PackageConfigValues(rctx, "//sys", nil)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		return sawExplicit, vals["lvgl"]
 	}
 
 	expDefault, valDefault := run(false)
-	if expDefault || valDefault != true { t.Fatalf("default case: explicit=%v val=%v, want false/true", expDefault, valDefault) }
+	if expDefault || valDefault != true {
+		t.Fatalf("default case: explicit=%v val=%v, want false/true", expDefault, valDefault)
+	}
 	expOverride, valOverride := run(true)
-	if !expOverride || valOverride != false { t.Fatalf("explicit false case: explicit=%v val=%v, want true/false", expOverride, valOverride) }
+	if !expOverride || valOverride != false {
+		t.Fatalf("explicit false case: explicit=%v val=%v, want true/false", expOverride, valOverride)
+	}
 }
 
 func TestConfigLookupHidesInternalOptionsInErrorHintAcrossContainers(t *testing.T) {
@@ -405,7 +499,13 @@ func TestConfigLookupHidesInternalOptionsInErrorHintAcrossContainers(t *testing.
 
 	lookup := newConfigLookup(ctx, "//app", nil, nil)
 	_, _, err := lookup("org/sdk/core", "nonexistent")
-	if err == nil { t.Fatal("expected unknown option error") }
-	if strings.Contains(err.Error(), "secret_opt") { t.Fatalf("cross-container unknown-option hint leaked internal option: %v", err) }
-	if !strings.Contains(err.Error(), "public_opt") { t.Fatalf("expected public_opt in available hint: %v", err) }
+	if err == nil {
+		t.Fatal("expected unknown option error")
+	}
+	if strings.Contains(err.Error(), "secret_opt") {
+		t.Fatalf("cross-container unknown-option hint leaked internal option: %v", err)
+	}
+	if !strings.Contains(err.Error(), "public_opt") {
+		t.Fatalf("expected public_opt in available hint: %v", err)
+	}
 }

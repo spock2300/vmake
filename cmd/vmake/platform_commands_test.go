@@ -11,7 +11,9 @@ import (
 
 func TestDoctorReportsSymbolicLinksAsOptional(t *testing.T) {
 	for _, finding := range checkHostPlatform() {
-		if finding.Category != "symlink" { continue }
+		if finding.Category != "symlink" {
+			continue
+		}
 		if (finding.Severity != "ok" && finding.Severity != "warn") ||
 			(finding.Severity == "warn" && !strings.Contains(strings.ToLower(finding.Message), "optional")) ||
 			strings.Contains(strings.ToLower(finding.Message), "developer mode") {
@@ -24,7 +26,9 @@ func TestDoctorReportsSymbolicLinksAsOptional(t *testing.T) {
 
 func TestDoctorChecksSelectedToolsWithoutNativeGCC(t *testing.T) {
 	program, err := os.Executable()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", t.TempDir())
 	tc := &toolchain.Toolchain{
 		Name:  "arm",
@@ -32,12 +36,16 @@ func TestDoctorChecksSelectedToolsWithoutNativeGCC(t *testing.T) {
 	}
 	findings := checkToolchain(tc, "", nil)
 	for _, finding := range findings {
-		if finding.Severity != "ok" { t.Fatalf("unexpected native tool requirement: %+v", finding) }
+		if finding.Severity != "ok" {
+			t.Fatalf("unexpected native tool requirement: %+v", finding)
+		}
 	}
 	tc.Tools.CC = filepath.Join(t.TempDir(), "missing-arm-gcc")
 	findings = checkToolchain(tc, "", nil)
 	for _, finding := range findings {
-		if finding.Severity == "error" && strings.Contains(finding.Message, "missing-arm-gcc") { return }
+		if finding.Severity == "error" && strings.Contains(finding.Message, "missing-arm-gcc") {
+			return
+		}
 	}
 	t.Fatalf("selected compiler failure missing: %+v", findings)
 }

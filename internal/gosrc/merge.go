@@ -25,19 +25,33 @@ func ListGoFiles(dir string) ([]string, error) {
 
 func listGoFiles(dir string, ctx build.Context) ([]string, error) {
 	entries, err := os.ReadDir(dir)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	var files []string
 	for _, entry := range entries {
-		if entry.IsDir() { continue }
+		if entry.IsDir() {
+			continue
+		}
 		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") { continue }
-		if strings.HasSuffix(name, "_test.go") { continue }
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
 		matched, err := ctx.MatchFile(dir, name)
-		if err != nil { return nil, fmt.Errorf("select %s: %w", filepath.Join(dir, name), err) }
-		if !matched { continue }
+		if err != nil {
+			return nil, fmt.Errorf("select %s: %w", filepath.Join(dir, name), err)
+		}
+		if !matched {
+			continue
+		}
 		fullPath := filepath.Join(dir, name)
 		parsed, err := parser.ParseFile(token.NewFileSet(), fullPath, nil, parser.ImportsOnly)
-		if err != nil { return nil, fmt.Errorf("parse imports in %s: %w", fullPath, err) }
+		if err != nil {
+			return nil, fmt.Errorf("parse imports in %s: %w", fullPath, err)
+		}
 		usesCgo := false
 		for _, imp := range parsed.Imports {
 			if imp.Path.Value == `"C"` || imp.Path.Value == "`C`" {
@@ -45,15 +59,21 @@ func listGoFiles(dir string, ctx build.Context) ([]string, error) {
 				break
 			}
 		}
-		if !usesCgo { files = append(files, fullPath) }
+		if !usesCgo {
+			files = append(files, fullPath)
+		}
 	}
 	return files, nil
 }
 
 func MergeGoSources(dir string) (string, error) {
 	goFiles, err := ListGoFiles(dir)
-	if err != nil { return "", fmt.Errorf("list go files: %w", err) }
-	if len(goFiles) == 0 { return "", fmt.Errorf("no .go files found in %s", dir) }
+	if err != nil {
+		return "", fmt.Errorf("list go files: %w", err)
+	}
+	if len(goFiles) == 0 {
+		return "", fmt.Errorf("no .go files found in %s", dir)
+	}
 
 	sort.Strings(goFiles)
 
@@ -64,10 +84,16 @@ func MergeGoSources(dir string) (string, error) {
 
 	for _, goFile := range goFiles {
 		srcBytes, err := os.ReadFile(goFile)
-		if err != nil { return "", fmt.Errorf("read %s: %w", goFile, err) }
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", goFile, err)
+		}
 		f, err := parser.ParseFile(fset, filepath.Base(goFile), srcBytes, parser.AllErrors)
-		if err != nil { return "", fmt.Errorf("parse %s: %w", goFile, err) }
-		if f.Name.Name != "" { pkgName = f.Name.Name }
+		if err != nil {
+			return "", fmt.Errorf("parse %s: %w", goFile, err)
+		}
+		if f.Name.Name != "" {
+			pkgName = f.Name.Name
+		}
 
 		for _, decl := range f.Decls {
 			if genDecl, ok := decl.(*ast.GenDecl); ok && genDecl.Tok == token.IMPORT {
@@ -75,7 +101,9 @@ func MergeGoSources(dir string) (string, error) {
 					imp := spec.(*ast.ImportSpec)
 					pathVal := strings.Trim(imp.Path.Value, `"`)
 					alias := ""
-					if imp.Name != nil { alias = imp.Name.Name }
+					if imp.Name != nil {
+						alias = imp.Name.Name
+					}
 					if existing, exists := imports[pathVal]; exists && existing != alias {
 						return "", fmt.Errorf("conflicting import aliases for %q: %q vs %q in %s",
 							pathVal, existing, alias, goFile)
@@ -96,7 +124,9 @@ func MergeGoSources(dir string) (string, error) {
 
 	if len(imports) > 0 {
 		sortedPaths := make([]string, 0, len(imports))
-		for path := range imports { sortedPaths = append(sortedPaths, path) }
+		for path := range imports {
+			sortedPaths = append(sortedPaths, path)
+		}
 		sort.Strings(sortedPaths)
 		sb.WriteString("import (\n")
 		for _, path := range sortedPaths {

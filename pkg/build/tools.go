@@ -59,12 +59,16 @@ func (d ToolDemand) Including(other ToolDemand) ToolDemand { return min(d, other
 func (d ToolDemand) limitedTo(limit ToolDemand) ToolDemand { return max(d, limit) }
 
 func (d ToolDemand) WithTargets(targets map[string]*api.Target) ToolDemand {
-	for _, target := range targets { d = d.withTarget(target) }
+	for _, target := range targets {
+		d = d.withTarget(target)
+	}
 	return d
 }
 
 func (d ToolDemand) withTarget(target *api.Target) ToolDemand {
-	if d == HostCompilerOptional && target != nil && target.Kind() != api.TargetVoid { return CompilerTools }
+	if d == HostCompilerOptional && target != nil && target.Kind() != api.TargetVoid {
+		return CompilerTools
+	}
 	return d
 }
 
@@ -89,9 +93,15 @@ func VoidHostTools() *ResolvedTools {
 }
 
 func (t *ResolvedTools) CCKey() string {
-	if t.CC == "" && t.identity != "" { return t.identity }
-	if t.identity != "" { return t.CC + "@" + t.identity }
-	if t.CCVersion == "" { return t.CC }
+	if t.CC == "" && t.identity != "" {
+		return t.identity
+	}
+	if t.identity != "" {
+		return t.CC + "@" + t.identity
+	}
+	if t.CCVersion == "" {
+		return t.CC
+	}
 	return t.CC + "@" + t.CCVersion
 }
 
@@ -101,9 +111,13 @@ func compilerVersion(path string, env map[string]string) (string, error) {
 
 func compilerVersionContext(ctx context.Context, path string, env map[string]string) (string, error) {
 	out, err := iexec.RunWithOptions(path, []string{"--version"}, iexec.RunOptions{Quiet: true, Env: env, Context: ctx})
-	if err != nil { return "", fmt.Errorf("probe %s version: %w", path, err) }
+	if err != nil {
+		return "", fmt.Errorf("probe %s version: %w", path, err)
+	}
 	v := strings.TrimSpace(string(out))
-	if v == "" { return "", fmt.Errorf("probe %s version: empty output", path) }
+	if v == "" {
+		return "", fmt.Errorf("probe %s version: empty output", path)
+	}
 	return v, nil
 }
 
@@ -116,19 +130,29 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 	mgr := toolchain.GetManager()
 
 	ccPath, err := resolveRequired(mgr, tc, tc.Tools.CC, "CC")
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	cxxPath, err := resolveRequired(mgr, tc, tc.Tools.CXX, "CXX")
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	arPath, err := resolveRequired(mgr, tc, tc.Tools.AR, "AR")
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	env := tc.CommandEnv()
 	ccVersion, err := compilerVersionContext(ctx, ccPath, env)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	cxxVersion, err := compilerVersionContext(ctx, cxxPath, env)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 
 	resolved := &ResolvedTools{
 		CC: ccPath, CXX: cxxPath, AR: arPath,
@@ -146,17 +170,27 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 		{"NM", tc.Tools.NM, &resolved.NM},
 		{"STRIP", tc.Tools.STRIP, &resolved.STRIP},
 	} {
-		if item.configured == "" { continue }
+		if item.configured == "" {
+			continue
+		}
 		path, err := resolveRequired(mgr, tc, item.configured, item.name)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		*item.dest = path
 	}
 	digests := make(map[string]string)
 	for _, path := range []string{resolved.CC, resolved.CXX, resolved.AR, resolved.OBJCOPY, resolved.SIZE, resolved.OBJDUMP, resolved.NM, resolved.STRIP} {
-		if path == "" { continue }
-		if _, ok := digests[path]; ok { continue }
+		if path == "" {
+			continue
+		}
+		if _, ok := digests[path]; ok {
+			continue
+		}
 		hash, err := FileHash(path)
-		if err != nil { return nil, fmt.Errorf("fingerprint tool %s: %w", path, err) }
+		if err != nil {
+			return nil, fmt.Errorf("fingerprint tool %s: %w", path, err)
+		}
 		digests[path] = hash
 	}
 	data, err := json.Marshal(struct {
@@ -167,36 +201,52 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 		Platform  api.Platform
 		Digests   map[string]string
 	}{runtime.GOOS, runtime.GOARCH, tc, resolved, platform, digests})
-	if err != nil { return nil, fmt.Errorf("toolchain identity: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("toolchain identity: %w", err)
+	}
 	hash := sha256.Sum256(data)
 	resolved.identity = hex.EncodeToString(hash[:])
 	return resolved, nil
 }
 
 func (p *toolProfile) incrementalVoidIdentity() (string, error) {
-	if p.toolchain == nil { return p.toolIdentity(), nil }
-	if p.voidIdentity != "" { return p.voidIdentity, nil }
+	if p.toolchain == nil {
+		return p.toolIdentity(), nil
+	}
+	if p.voidIdentity != "" {
+		return p.voidIdentity, nil
+	}
 	tc := p.toolchain
 	type toolFile struct{ Name, Path, Hash string }
 	var files []toolFile
 	for _, tool := range []struct{ name, configured string }{{"LD", tc.Tools.LD}, {"RANLIB", tc.Tools.RANLIB}, {"MAKE", tc.Tools.MAKE}} {
-		if tool.configured == "" { continue }
+		if tool.configured == "" {
+			continue
+		}
 		path, err := toolchain.ResolveToolPath(tool.configured, tc.InstallPath)
-		if err != nil { return "", fmt.Errorf("resolve %s: %w", tool.name, err) }
+		if err != nil {
+			return "", fmt.Errorf("resolve %s: %w", tool.name, err)
+		}
 		hash, err := FileHash(path)
-		if err != nil { return "", fmt.Errorf("fingerprint %s %s: %w", tool.name, path, err) }
+		if err != nil {
+			return "", fmt.Errorf("fingerprint %s %s: %w", tool.name, path, err)
+		}
 		files = append(files, toolFile{Name: tool.name, Path: path, Hash: hash})
 	}
 	identity, err := digestValue(struct {
 		Compiler string
 		Files    []toolFile
 	}{p.toolIdentity(), files})
-	if err == nil { p.voidIdentity = identity }
+	if err == nil {
+		p.voidIdentity = identity
+	}
 	return identity, err
 }
 
 func resolveRequired(mgr *toolchain.Manager, tc *toolchain.Toolchain, tool, name string) (string, error) {
 	path, err := mgr.ResolveToolPath(tc, tool)
-	if err != nil { return "", fmt.Errorf("failed to resolve %s: %w", name, err) }
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve %s: %w", name, err)
+	}
 	return path, nil
 }

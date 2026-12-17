@@ -15,16 +15,22 @@ func newTestScheduler(t *testing.T, targets map[string]map[string]*api.Target) (
 	t.Helper()
 	meta := map[string]PkgBuildMeta{}
 	for pkgName := range targets {
-		if api.IsLocalPackageID(pkgName) { meta[pkgName] = PkgBuildMeta{Container: api.LocalContainerID} }
+		if api.IsLocalPackageID(pkgName) {
+			meta[pkgName] = PkgBuildMeta{Container: api.LocalContainerID}
+		}
 	}
 	graph, err := NewBuildGraph(targets, meta)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := t.TempDir()
 	tools := &ResolvedTools{CC: "cc", CXX: "c++", AR: "ar"}
 	specs := make(map[string]PackageSpec, len(targets))
 	for pkgName := range targets {
 		dir := filepath.Join(root, pkgName)
-		if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
 		specs[pkgName] = PackageSpec{
 			Pkg:  api.NewPackage().SetName(pkgName),
 			Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}},
@@ -61,8 +67,12 @@ func TestBuildAllSerialInterleavedPackages(t *testing.T) {
 		"//c": {"c0": makeTargetWithDeps("c0").SetKind(api.TargetVoid).SetBuildFunc(rec("//c:c0"))},
 	}
 	s, graph := newTestScheduler(t, targets)
-	if err := s.BuildAll(); err != nil { t.Fatal(err) }
-	if !slices.Equal(built, graph.Order) { t.Fatalf("built %v, want target order %v", built, graph.Order) }
+	if err := s.BuildAll(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(built, graph.Order) {
+		t.Fatalf("built %v, want target order %v", built, graph.Order)
+	}
 }
 
 func TestBuildAllFailureCascade(t *testing.T) {
@@ -72,7 +82,9 @@ func TestBuildAllFailureCascade(t *testing.T) {
 			rec := func(name string, fail bool) func(*api.Package) error {
 				return func(*api.Package) error {
 					built = append(built, name)
-					if fail { return errors.New("compile failed") }
+					if fail {
+						return errors.New("compile failed")
+					}
 					return nil
 				}
 			}
@@ -81,10 +93,16 @@ func TestBuildAllFailureCascade(t *testing.T) {
 				makeTargetWithDeps("b", "a").SetKind(api.TargetVoid).SetBuildFunc(rec("p:b", false)),
 				makeTargetWithDeps("z").SetKind(api.TargetVoid).SetBuildFunc(rec("p:z", false))))
 			s.keepGoing = keepGoing
-			if err := s.BuildAll(); err == nil { t.Fatal("expected failure") }
+			if err := s.BuildAll(); err == nil {
+				t.Fatal("expected failure")
+			}
 			want := []string{"p:a"}
-			if keepGoing { want = append(want, "p:z") }
-			if !slices.Equal(built, want) { t.Fatalf("built %v, want %v", built, want) }
+			if keepGoing {
+				want = append(want, "p:z")
+			}
+			if !slices.Equal(built, want) {
+				t.Fatalf("built %v, want %v", built, want)
+			}
 		})
 	}
 }
@@ -99,26 +117,40 @@ func TestVoidBuildIgnoresOldStampsAndPartialInstall(t *testing.T) {
 	dirs := s.pkgInfo("p").PkgDirs
 	dirs.InstallDir = filepath.Join(dirs.BuildDir, "install")
 	for _, path := range []string{filepath.Join(dirs.BuildDir, ".vmake_stamp"), filepath.Join(dirs.InstallDir, "partial")} {
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
-		if err := os.WriteFile(path, []byte("old state"), 0644); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("old state"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for i := 0; i < 2; i++ {
-		if err := s.Build("p:external"); err != nil { t.Fatal(err) }
+		if err := s.Build("p:external"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if count != 2 { t.Fatalf("external callback ran %d times, want 2", count) }
+	if count != 2 {
+		t.Fatalf("external callback ran %d times, want 2", count)
+	}
 }
 
 func TestPkgInfoOfMissingPkg(t *testing.T) {
 	s := &Scheduler{ctx: context.Background(), packages: map[string]PackageSpec{}}
-	if _, err := s.pkgInfoOf("missing"); err == nil { t.Fatal("missing package dirs accepted") }
+	if _, err := s.pkgInfoOf("missing"); err == nil {
+		t.Fatal("missing package dirs accepted")
+	}
 }
 
 func saveTestLinkRecord(t *testing.T, scheduler *Scheduler, resolved *ResolvedTarget, objects []string) {
 	t.Helper()
 	action, err := scheduler.planLink(resolved, objects)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	signature, err := action.signature()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := saveActionRecord(nil, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +159,13 @@ func saveTestLinkRecord(t *testing.T, scheduler *Scheduler, resolved *ResolvedTa
 func testNeedRelink(t *testing.T, scheduler *Scheduler, resolved *ResolvedTarget, objects []string) bool {
 	t.Helper()
 	action, err := scheduler.planLink(resolved, objects)
-	if err != nil { return true }
+	if err != nil {
+		return true
+	}
 	signature, err := action.signature()
-	if err != nil { return true }
+	if err != nil {
+		return true
+	}
 	return !checkAction(scheduler.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}).UpToDate
 }
 
@@ -143,22 +179,32 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 	chipLD := filepath.Join(s.pkgInfo("//chip").SourceDir, "chip.ld")
 	boardLD := filepath.Join(s.pkgInfo("//board").SourceDir, "board.ld")
 	for _, ld := range []string{chipLD, boardLD} {
-		if err := os.WriteFile(ld, []byte("SECTIONS {}\n"), 0644); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(ld, []byte("SECTIONS {}\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	chipSpec := s.packages["//chip"]
 	chipSpec.LinkerScript = "chip.ld"
 	s.packages["//chip"] = chipSpec
 
 	resolved, err := s.resolveTarget(graph.Nodes["//app:app"])
-	if err != nil { t.Fatal(err) }
-	if resolved.LinkerScript != chipLD { t.Fatalf("transitive fallback linker script = %q, want %q", resolved.LinkerScript, chipLD) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.LinkerScript != chipLD {
+		t.Fatalf("transitive fallback linker script = %q, want %q", resolved.LinkerScript, chipLD)
+	}
 
 	boardSpec := s.packages["//board"]
 	boardSpec.LinkerScript = "board.ld"
 	s.packages["//board"] = boardSpec
 	resolved, err = s.resolveTarget(graph.Nodes["//app:app"])
-	if err != nil { t.Fatal(err) }
-	if resolved.LinkerScript != boardLD { t.Fatalf("direct board linker script = %q, want %q", resolved.LinkerScript, boardLD) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.LinkerScript != boardLD {
+		t.Fatalf("direct board linker script = %q, want %q", resolved.LinkerScript, boardLD)
+	}
 
 	meta := map[string]PkgBuildMeta{
 		"//app":   {Container: "//", Deps: []string{"//board"}},
@@ -171,16 +217,24 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 		"//chip":  {"chip": makeTargetWithDeps("chip").SetKind(api.TargetVoid)},
 	}
 	pkgGraph, err := NewBuildGraph(pkgTargets, meta)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.graph = pkgGraph
 	resolved, err = s.resolveTarget(pkgGraph.Nodes["//app:app"])
-	if err != nil { t.Fatal(err) }
-	if resolved.LinkerScript != boardLD { t.Fatalf("UseRequires board linker script = %q, want %q", resolved.LinkerScript, boardLD) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.LinkerScript != boardLD {
+		t.Fatalf("UseRequires board linker script = %q, want %q", resolved.LinkerScript, boardLD)
+	}
 
 	bspALD := filepath.Join(t.TempDir(), "bsp_a.ld")
 	bspBLD := filepath.Join(t.TempDir(), "bsp_b.ld")
 	for _, ld := range []string{bspALD, bspBLD} {
-		if err := os.WriteFile(ld, []byte("SECTIONS {}\n"), 0644); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(ld, []byte("SECTIONS {}\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s.packages["//bsp_a"] = PackageSpec{
 		Pkg:          api.NewPackage(),
@@ -199,7 +253,11 @@ func TestUseDependencyLinkerScriptPrecedence(t *testing.T) {
 		"//bsp_a": {Container: "//"},
 		"//bsp_b": {Container: "//"},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.graph = conflictGraph
-	if _, err := s.resolveTarget(conflictGraph.Nodes["//app:app"]); err == nil { t.Fatal("expected ambiguous ProvidedLinkerScript error for two direct providers") }
+	if _, err := s.resolveTarget(conflictGraph.Nodes["//app:app"]); err == nil {
+		t.Fatal("expected ambiguous ProvidedLinkerScript error for two direct providers")
+	}
 }

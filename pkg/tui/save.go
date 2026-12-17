@@ -11,7 +11,9 @@ import (
 )
 
 func (m *Model) localized(en, zh string) string {
-	if m.language == languageChinese { return zh }
+	if m.language == languageChinese {
+		return zh
+	}
 	return en
 }
 
@@ -25,7 +27,9 @@ func (m *Model) showFailure(err error) {
 
 func (m *Model) failureAction(action string) (tea.Model, tea.Cmd) {
 	var conflict *config.ConfigConflict
-	if !errors.As(m.saveError, &conflict) { return m, nil }
+	if !errors.As(m.saveError, &conflict) {
+		return m, nil
+	}
 	switch action {
 	case "q":
 		m.saved = false
@@ -34,7 +38,9 @@ func (m *Model) failureAction(action string) (tea.Model, tea.Cmd) {
 		m.confirmReload = true
 		m.detailOff = 0
 	case "y":
-		if !m.confirmReload || m.reload == nil { return m, nil }
+		if !m.confirmReload || m.reload == nil {
+			return m, nil
+		}
 		next, err := m.reload()
 		if err != nil {
 			m.showFailure(errors.Join(conflict, err))
@@ -50,7 +56,9 @@ func (m *Model) failureAction(action string) (tea.Model, tea.Cmd) {
 func (m *Model) messageContent() string {
 	if m.overlay == overlayHelp {
 		mode := m.text(textPackages) + " · [ ] " + m.text(textStepDeps)
-		if m.focusArea == 1 { mode = m.text(textOptions) + m.localized(" · ? details · r reset · R clear or mask", " · ? 详情 · r 恢复基准 · R 清除或遮断") }
+		if m.focusArea == 1 {
+			mode = m.text(textOptions) + m.localized(" · ? details · r reset · R clear or mask", " · ? 详情 · r 恢复基准 · R 清除或遮断")
+		}
 		if m.guide.enabled {
 			mode += m.localized("\ni conditions · v view · e analyze · U undo\nCtrl+K strict check · Enter review / apply", "\ni 条件 · v 切换视图 · e 分析 · U 撤销引导\nCtrl+K 严格校验 · Enter 确认 / 应用")
 		}
@@ -60,7 +68,9 @@ func (m *Model) messageContent() string {
 	title := m.localized("Save failed · Esc back · Ctrl+D changes", "保存失败 · Esc 返回 · Ctrl+D 查看差异")
 	if errors.As(m.saveError, &conflict) {
 		title = m.localized("Esc back · l reload · q quit without saving", "Esc 返回 · l 重载 · q 放弃并退出")
-		if m.confirmReload { title = m.localized("Discard draft and reload? y confirm · Esc back", "放弃草稿并重载？y 确认 · Esc 返回") }
+		if m.confirmReload {
+			title = m.localized("Discard draft and reload? y confirm · Esc back", "放弃草稿并重载？y 确认 · Esc 返回")
+		}
 	}
 	return title + "\n" + m.saveError.Error()
 }
@@ -69,7 +79,9 @@ func intent(value any, explicit, cleared bool, source config.Provenance) string 
 	leaf := "∅"
 	if cleared {
 		leaf = "null"
-	} else if explicit { leaf = fmt.Sprintf("%v", value) }
+	} else if explicit {
+		leaf = fmt.Sprintf("%v", value)
+	}
 	return fmt.Sprintf("%s [%s]", leaf, source)
 }
 
@@ -78,10 +90,14 @@ func (m *Model) showChanges() {
 	m.overlay = overlayChanges
 	m.choiceOpt = m.localized("Changes · Enter to locate", "修改 · Enter 定位")
 	diffs := map[config.Change]config.OptionDiff{}
-	for _, d := range m.sess().AllDiffs() { diffs[config.Change{Kind: config.ChangeOption, Unit: d.Unit, Package: d.Package, Option: d.Option}] = d }
+	for _, d := range m.sess().AllDiffs() {
+		diffs[config.Change{Kind: config.ChangeOption, Unit: d.Unit, Package: d.Package, Option: d.Option}] = d
+	}
 	for _, c := range m.sess().Changes() {
 		prefix := ""
-		if c.Unit != "" { prefix = "@" + c.Unit + ":" }
+		if c.Unit != "" {
+			prefix = "@" + c.Unit + ":"
+		}
 		var line string
 		switch c.Kind {
 		case config.ChangeDescription:
@@ -98,21 +114,31 @@ func (m *Model) showChanges() {
 	}
 	if m.guide.enabled {
 		for _, u := range m.sess().Scopes() {
-			if !u.HasChanges() || u.DisabledReason() != "" { continue }
-			for _, line := range m.impactLines(u.DraftImpact()) { m.choiceValues = append(m.choiceValues, "@"+u.Name()+" "+strings.ReplaceAll(line, "\n", "↵")) }
+			if !u.HasChanges() || u.DisabledReason() != "" {
+				continue
+			}
+			for _, line := range m.impactLines(u.DraftImpact()) {
+				m.choiceValues = append(m.choiceValues, "@"+u.Name()+" "+strings.ReplaceAll(line, "\n", "↵"))
+			}
 		}
 	}
-	if len(m.choiceValues) == 0 { m.choiceValues = []string{m.localized("No changes", "没有修改")} }
+	if len(m.choiceValues) == 0 {
+		m.choiceValues = []string{m.localized("No changes", "没有修改")}
+	}
 }
 
 func (m *Model) locateChange() {
 	changes := m.sess().Changes()
 	index := m.choiceCursor
 	m.closeOverlay()
-	if index >= len(changes) { return }
+	if index >= len(changes) {
+		return
+	}
 	c := changes[index]
 	if c.Kind == config.ChangeDescription {
-		if m.layout().descRow.height > 0 { m.startDescriptionEdit() }
+		if m.layout().descRow.height > 0 {
+			m.startDescriptionEdit()
+		}
 		return
 	}
 	for i, scope := range m.sess().Scopes() {
@@ -122,9 +148,15 @@ func (m *Model) locateChange() {
 		}
 	}
 	pkg := c.Package
-	if pkg == "" { pkg = GlobalPkgName }
+	if pkg == "" {
+		pkg = GlobalPkgName
+	}
 	if m.jumpToMatch(pkg, c.Option) {
-		if c.Kind == config.ChangeKConfig { m.optCursor = max(0, m.optionRowIndices().menuconfigIdx) }
-		if c.Kind == config.ChangeKConfig || m.selectedOptionName() == c.Option { m.focusArea = 1 }
+		if c.Kind == config.ChangeKConfig {
+			m.optCursor = max(0, m.optionRowIndices().menuconfigIdx)
+		}
+		if c.Kind == config.ChangeKConfig || m.selectedOptionName() == c.Option {
+			m.focusArea = 1
+		}
 	}
 }

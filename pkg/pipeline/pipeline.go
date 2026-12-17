@@ -75,21 +75,31 @@ type RuntimeContext struct {
 // Before the prelude settles the topology it evaluates eagerly; after that it
 // answers from one cached evaluation.
 func (ctx *RuntimeContext) Values() *config.EffectiveConfig {
-	if ctx == nil { return evaluateForPackages(nil, nil) }
-	if ctx.configSettled && ctx.settledConfig != nil { return ctx.settledConfig }
+	if ctx == nil {
+		return evaluateForPackages(nil, nil)
+	}
+	if ctx.configSettled && ctx.settledConfig != nil {
+		return ctx.settledConfig
+	}
 	ec := evaluateForPackages(ctx, nil)
-	if ctx.configSettled { ctx.settledConfig = ec }
+	if ctx.configSettled {
+		ctx.settledConfig = ec
+	}
 	return ec
 }
 
 func (ctx *RuntimeContext) markConfigSettled() {
-	if ctx == nil { return }
+	if ctx == nil {
+		return
+	}
 	ctx.configSettled = true
 	ctx.settledConfig = nil
 }
 
 func (ctx *RuntimeContext) invalidateConfigValues() {
-	if ctx == nil { return }
+	if ctx == nil {
+		return
+	}
 	ctx.settledConfig = nil
 }
 
@@ -101,7 +111,9 @@ func (ctx *RuntimeContext) PackageValues(pkg string) (map[string]any, error) {
 // configure-deps callbacks, which may fail. Values answers from the settled
 // result afterwards.
 func (ctx *RuntimeContext) ResolveTopology() (*config.EffectiveConfig, error) {
-	if ctx == nil { return nil, fmt.Errorf("project configuration is not initialized") }
+	if ctx == nil {
+		return nil, fmt.Errorf("project configuration is not initialized")
+	}
 	return evalTopologicalConfig(ctx, configRootOverrides(ctx), false)
 }
 
@@ -139,30 +151,42 @@ func NewContext(p ResolveParams) *RuntimeContext {
 		TrustChecker:      p.TrustChecker,
 		ToolchainOverride: p.ToolchainOverride,
 	}
-	if p.IgnoreLock { ctx.LockPolicy.IgnoreAll = true }
+	if p.IgnoreLock {
+		ctx.LockPolicy.IgnoreAll = true
+	}
 	return ctx
 }
 
 func profileNameFromConfigPath(path string) string {
-	if path == "" { return config.DefaultUnitName }
+	if path == "" {
+		return config.DefaultUnitName
+	}
 	base := filepath.Base(path)
 	base = strings.TrimSuffix(base, filepath.Ext(base))
-	if base == "" { return config.DefaultUnitName }
+	if base == "" {
+		return config.DefaultUnitName
+	}
 	return base
 }
 
 func (ctx *RuntimeContext) effectiveUnitName() string {
-	if ctx == nil || ctx.unitName == "" { return config.DefaultUnitName }
+	if ctx == nil || ctx.unitName == "" {
+		return config.DefaultUnitName
+	}
 	return ctx.unitName
 }
 
 func (ctx *RuntimeContext) effectiveLockPolicy() resolver.LockPolicy {
-	if ctx == nil { return resolver.LockPolicy{} }
+	if ctx == nil {
+		return resolver.LockPolicy{}
+	}
 	return ctx.LockPolicy
 }
 
 func (ctx *RuntimeContext) lockQuery() resolver.LockQuery {
-	if ctx == nil { return resolver.LockQuery{} }
+	if ctx == nil {
+		return resolver.LockQuery{}
+	}
 	return resolver.LockQuery{Policy: ctx.effectiveLockPolicy(), Pins: ctx.Pins, Lock: ctx.Lock}
 }
 
@@ -171,28 +195,44 @@ func (ctx *RuntimeContext) isLockIgnoredFor(name string) bool {
 }
 
 func canonicalPkgRef(ctx *RuntimeContext, fromPkg, rawRef string) string {
-	if ctx == nil { return canonicalPkgRefInGraph(nil, fromPkg, rawRef) }
+	if ctx == nil {
+		return canonicalPkgRefInGraph(nil, fromPkg, rawRef)
+	}
 	return canonicalPkgRefInGraph(ctx.DepGraph, fromPkg, rawRef)
 }
 
 func canonicalPkgRefInGraph(graph *resolver.Graph, fromPkg, rawRef string) string {
-	if rawRef == "" { return "" }
+	if rawRef == "" {
+		return ""
+	}
 	container := api.LocalContainerID
 	if graph != nil {
-		if node := graph.Packages[fromPkg]; node != nil && node.Container != "" { container = node.Container }
+		if node := graph.Packages[fromPkg]; node != nil && node.Container != "" {
+			container = node.Container
+		}
 		return graph.CanonicalPackageRef(container, rawRef)
 	}
 	return api.CanonicalizePackageRef(container, rawRef)
 }
 
 func checkPackageVisibility(ctx *RuntimeContext, fromPkg, toPkg string) error {
-	if ctx == nil || fromPkg == "" || toPkg == "" || fromPkg == toPkg { return nil }
+	if ctx == nil || fromPkg == "" || toPkg == "" || fromPkg == toPkg {
+		return nil
+	}
 	if ctx.Resolver != nil {
 		fromVis := ctx.Resolver.VisibilityPath(fromPkg)
-		if fromPkg == "@local" { fromVis = "@local" }
-		if err := pkgvis.CheckInternal(fromPkg, fromVis, toPkg, ctx.Resolver.VisibilityPath(toPkg)); err != nil { return err }
+		if fromPkg == "@local" {
+			fromVis = "@local"
+		}
+		if err := pkgvis.CheckInternal(fromPkg, fromVis, toPkg, ctx.Resolver.VisibilityPath(toPkg)); err != nil {
+			return err
+		}
 	}
-	if ctx.DepGraph != nil { if err := ctx.DepGraph.CheckExportVisibility(fromPkg, toPkg); err != nil { return err } }
+	if ctx.DepGraph != nil {
+		if err := ctx.DepGraph.CheckExportVisibility(fromPkg, toPkg); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -217,30 +257,44 @@ func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath st
 }
 
 func visibleGlobalOptionsFor(ctx *RuntimeContext, node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option) map[string]*api.Option {
-	if len(globalOptions) == 0 || (node != nil && isHostPackage(ctx, node.ID)) { return nil }
+	if len(globalOptions) == 0 || (node != nil && isHostPackage(ctx, node.ID)) {
+		return nil
+	}
 	isLocal := node != nil && node.IsLocal()
 	visible := make(map[string]*api.Option, len(globalOptions))
 	for name, opt := range globalOptions {
-		if opt == nil { continue }
-		if opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal()) { visible[name] = opt }
+		if opt == nil {
+			continue
+		}
+		if opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal()) {
+			visible[name] = opt
+		}
 	}
 	return visible
 }
 
 func visibleGlobalValuesFor(ctx *RuntimeContext, node *resolver.PackageNode, pkgOpts, globalOptions map[string]*api.Option, globalValues map[string]any) map[string]any {
-	if len(globalValues) == 0 || (node != nil && isHostPackage(ctx, node.ID)) { return nil }
+	if len(globalValues) == 0 || (node != nil && isHostPackage(ctx, node.ID)) {
+		return nil
+	}
 	isLocal := node != nil && node.IsLocal()
 	visible := make(map[string]any, len(globalValues))
 	for name, val := range globalValues {
 		opt := globalOptions[name]
-		if opt == nil || opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal()) { visible[name] = val }
+		if opt == nil || opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal()) {
+			visible[name] = val
+		}
 	}
 	return visible
 }
 
 func checkOptionAccess(ctx *RuntimeContext, currentPkg, pkg, name string) error {
-	if ctx.DepGraph == nil || ctx.DepGraph.Packages[pkg] == nil { return fmt.Errorf("package %q is not in the resolved dependency graph", pkg) }
-	if err := checkPackageVisibility(ctx, currentPkg, pkg); err != nil { return err }
+	if ctx.DepGraph == nil || ctx.DepGraph.Packages[pkg] == nil {
+		return fmt.Errorf("package %q is not in the resolved dependency graph", pkg)
+	}
+	if err := checkPackageVisibility(ctx, currentPkg, pkg); err != nil {
+		return err
+	}
 	opt := ctx.facts().options[pkg][name]
 	if opt != nil && opt.IsInternal() && currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg) {
 		return fmt.Errorf("option %q in package %q is internal to container %q and cannot be read from %q", name, pkg, packageContainerID(ctx, pkg), currentPkg)
@@ -262,31 +316,59 @@ func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfi
 	}
 	values := make(map[string]map[string]any)
 	return func(pkg, name string) (any, *api.Option, error) {
-		if ctx.DepGraph == nil { return nil, nil, fmt.Errorf("package %q is not in the resolved dependency graph", pkg) }
-		if currentPkg != "" { pkg = canonicalPkgRef(ctx, currentPkg, pkg) }
-		if err := checkOptionAccess(ctx, currentPkg, pkg, name); err != nil { return nil, nil, err }
+		if ctx.DepGraph == nil {
+			return nil, nil, fmt.Errorf("package %q is not in the resolved dependency graph", pkg)
+		}
+		if currentPkg != "" {
+			pkg = canonicalPkgRef(ctx, currentPkg, pkg)
+		}
+		if err := checkOptionAccess(ctx, currentPkg, pkg, name); err != nil {
+			return nil, nil, err
+		}
 		opts := ctx.facts().options[pkg]
 		opt := opts[name]
-		if opt == nil { if gOpt := ctx.facts().globalOptions[name]; gOpt != nil && gOpt.ExportDefine() { opt = gOpt } }
-		if opt == nil { opt = implicitPlatformOption(name) }
+		if opt == nil {
+			if gOpt := ctx.facts().globalOptions[name]; gOpt != nil && gOpt.ExportDefine() {
+				opt = gOpt
+			}
+		}
+		if opt == nil {
+			opt = implicitPlatformOption(name)
+		}
 		if opt == nil {
 			crossContainer := currentPkg != "" && packageContainerID(ctx, currentPkg) != packageContainerID(ctx, pkg)
 			names := make([]string, 0, len(opts)+len(ctx.facts().globalOptions))
 			for optionName, candidate := range opts {
-				if crossContainer && candidate != nil && candidate.IsInternal() { continue }
+				if crossContainer && candidate != nil && candidate.IsInternal() {
+					continue
+				}
 				names = append(names, optionName)
 			}
 			for optionName, gOpt := range ctx.facts().globalOptions {
-				if gOpt != nil && !gOpt.ExportDefine() { continue }
-				if _, exists := opts[optionName]; !exists { names = append(names, optionName) }
+				if gOpt != nil && !gOpt.ExportDefine() {
+					continue
+				}
+				if _, exists := opts[optionName]; !exists {
+					names = append(names, optionName)
+				}
 			}
 			sort.Strings(names)
-			if len(names) == 0 { return nil, nil, fmt.Errorf("option %q not found in package %q", name, pkg) }
+			if len(names) == 0 {
+				return nil, nil, fmt.Errorf("option %q not found in package %q", name, pkg)
+			}
 			return nil, nil, fmt.Errorf("option %q not found in package %q (available: %s)", name, pkg, strings.Join(names, ", "))
 		}
-		if bound != nil { if resolved, ok := bound(pkg); ok { return resolved[name], opt, nil } }
-		if ctx.Config == nil { return base[name], opt, nil }
-		if resolved, ok := values[pkg]; ok { return resolved[name], opt, nil }
+		if bound != nil {
+			if resolved, ok := bound(pkg); ok {
+				return resolved[name], opt, nil
+			}
+		}
+		if ctx.Config == nil {
+			return base[name], opt, nil
+		}
+		if resolved, ok := values[pkg]; ok {
+			return resolved[name], opt, nil
+		}
 		var (
 			resolved map[string]any
 			err      error
@@ -296,7 +378,9 @@ func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfi
 		} else {
 			resolved, err = PackageConfigValues(ctx, pkg, base)
 		}
-		if err != nil { return nil, nil, err }
+		if err != nil {
+			return nil, nil, err
+		}
 		values[pkg] = resolved
 		return resolved[name], opt, nil
 	}
@@ -318,16 +402,24 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 	var resolvedImports []string
 	for _, depName := range buildCtx.ImportConfigs() {
 		resolved := canonicalPkgRef(ctx, currentPkg, depName)
-		if currentPkg != "" { if err := checkPackageVisibility(ctx, currentPkg, resolved); err != nil { panic(&api.BuildScriptError{Package: currentPkg, Op: "ImportConfig", Err: err}) } }
+		if currentPkg != "" {
+			if err := checkPackageVisibility(ctx, currentPkg, resolved); err != nil {
+				panic(&api.BuildScriptError{Package: currentPkg, Op: "ImportConfig", Err: err})
+			}
+		}
 		resolvedImports = append(resolvedImports, resolved)
 	}
-	if len(resolvedImports) > 0 { api.BindSetBuildContextImports(buildCtx, resolvedImports) }
+	if len(resolvedImports) > 0 {
+		api.BindSetBuildContextImports(buildCtx, resolvedImports)
+	}
 	if buildCtx.GenConfigDefines() {
 		sets := make([]api.BindImportedOptionSet, 0, len(resolvedImports))
 		for _, resolved := range resolvedImports {
 			depNode := ctx.DepGraph.Packages[resolved]
 			depCtx := allBuildCtxs[resolved]
-			if depCtx == nil { continue }
+			if depCtx == nil {
+				continue
+			}
 			crossContainer := depNode != nil && node != nil && depNode.Container != node.Container
 			depOpts, depVals := api.BindBuildContextConfig(depCtx)
 			sets = append(sets, api.BindImportedOptionSet{
@@ -344,8 +436,12 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 		)
 		defines := api.ConfigToDefines(mergedOpts, mergedVals)
 		args := make([]any, len(defines))
-		for i, d := range defines { args[i] = d }
-		for _, t := range buildCtx.GetTargets() { t.AddDefines(args...) }
+		for i, d := range defines {
+			args[i] = d
+		}
+		for _, t := range buildCtx.GetTargets() {
+			t.AddDefines(args...)
+		}
 	}
 }
 
@@ -367,9 +463,15 @@ type targetDeclarationSpec struct {
 
 func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclarationSpec) (_ *api.BuildContext, err error) {
 	defer scriptcall.Recover(&err)
-	if spec.dirs == nil { return nil, fmt.Errorf("package %s has no build directories", name) }
+	if spec.dirs == nil {
+		return nil, fmt.Errorf("package %s has no build directories", name)
+	}
 	srcCodeDir := ""
-	if ctx != nil && ctx.DepGraph != nil { if node := ctx.DepGraph.Packages[name]; node != nil && (!node.IsLocal() || node.HasOwnGit()) { srcCodeDir = packageSourceTree(ctx, name, node) } }
+	if ctx != nil && ctx.DepGraph != nil {
+		if node := ctx.DepGraph.Packages[name]; node != nil && (!node.IsLocal() || node.HasOwnGit()) {
+			srcCodeDir = packageSourceTree(ctx, name, node)
+		}
+	}
 	return ActivatePackage(ctx, name, *spec.dirs, spec.tc, spec.globalValues, ActivationOptions{
 		SrcCodeDir: srcCodeDir,
 		Callbacks: api.BindBuildCallbacks{
@@ -395,7 +497,9 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 					KnownTargets: spec.knownTargets,
 					Cross:        spec.cross,
 				})
-				if err != nil { return "", err }
+				if err != nil {
+					return "", err
+				}
 				return res.Token, nil
 			},
 			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
@@ -411,7 +515,9 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 					KnownTargets: spec.knownTargets,
 					Cross:        spec.cross,
 				})
-				if err != nil { return nil, false, err }
+				if err != nil {
+					return nil, false, err
+				}
 				return res.MetaValue, res.MetaFound, nil
 			},
 		},

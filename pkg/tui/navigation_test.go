@@ -19,8 +19,12 @@ func TestSearchPreservesOrigin(t *testing.T) {
 			m.Update(keyRunes("/"))
 			m.Update(keyRunes(q))
 			m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-			if q == "zzzzz" && !m.filterActive { t.Error("no results closed search") }
-			if q != "zzzzz" { m.Update(tea.KeyMsg{Type: tea.KeyDown}) }
+			if q == "zzzzz" && !m.filterActive {
+				t.Error("no results closed search")
+			}
+			if q != "zzzzz" {
+				m.Update(tea.KeyMsg{Type: tea.KeyDown})
+			}
 			m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 			if m.selectedPkg != "package_02" || m.currentTreeNode().PkgName != m.selectedPkg || m.focusArea != 1 || m.optCursor != 1 || m.View() != before {
 				t.Fatalf("lost position: %s %s %d %d", m.selectedPkg, m.currentTreeNode().PkgName, m.focusArea, m.optCursor)
@@ -40,14 +44,20 @@ func TestNavigationAcrossConditionalOptions(t *testing.T) {
 	m.jumpToMatch("app", "toggle")
 	m.focusArea = 1
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.selectedOptionName() != "toggle" { t.Fatalf("selection changed: %s", m.selectedOptionName()) }
+	if m.selectedOptionName() != "toggle" {
+		t.Fatalf("selection changed: %s", m.selectedOptionName())
+	}
 	m.Update(tea.KeyMsg{Type: tea.KeyUp})
 	m.setValue("toggle", false)
-	if m.selectedOptionName() != "toggle" { t.Error("no fallback after conditional row disappeared") }
+	if m.selectedOptionName() != "toggle" {
+		t.Error("no fallback after conditional row disappeared")
+	}
 	m.Update(keyRunes("/"))
 	m.Update(keyRunes("verbose"))
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if !m.showAdvanced || m.selectedOptionName() != "verbose" { t.Fatal("advanced search did not reveal match") }
+	if !m.showAdvanced || m.selectedOptionName() != "verbose" {
+		t.Fatal("advanced search did not reveal match")
+	}
 }
 
 func TestScopeRestoresNavigation(t *testing.T) {
@@ -59,7 +69,11 @@ func TestScopeRestoresNavigation(t *testing.T) {
 	m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	before := m.View()
 	m.Update(keyRunes("2"))
-	if m.showAdvanced || m.focusArea != 0 { t.Error("scope inherited navigation") }
+	if m.showAdvanced || m.focusArea != 0 {
+		t.Error("scope inherited navigation")
+	}
 	m.Update(keyRunes("1"))
-	if m.View() != before { t.Error("scope failed to restore original position") }
+	if m.View() != before {
+		t.Error("scope failed to restore original position")
+	}
 }

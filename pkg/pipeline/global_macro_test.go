@@ -17,7 +17,9 @@ func singleChipGraph(t *testing.T) (*resolver.Resolver, *api.Package) {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "chip")
-	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	r := resolver.NewResolver(nil, root)
 	r.Graph().Order = []string{"chip"}
 	r.Graph().Packages["chip"] = resolver.NewPackageNode("chip", "//", "chip", resolver.SourceKindLocal,
@@ -42,26 +44,36 @@ func TestGlobalOptionsExportMacros(t *testing.T) {
 		"variant":      "L",
 	}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"CONFIG_CPU_CLOCK_HZ=208000000",
 		`CONFIG_MCU="py32f539"`,
 		"CONFIG_MCU_PY32F539=1",
 		"PY32F539xxL=1",
 	}
-	if !reflect.DeepEqual(ctx.globalMacroDefines, want) { t.Fatalf("defines = %v, want %v", ctx.globalMacroDefines, want) }
+	if !reflect.DeepEqual(ctx.globalMacroDefines, want) {
+		t.Fatalf("defines = %v, want %v", ctx.globalMacroDefines, want)
+	}
 
 	emptyHash := build.HashGlobalFlags([4][]string{})
 	_, effective, hash := aggregateGlobalFlags(ctx, map[string]bool{"chip": true})
 	flags := effective[0]
 	for _, define := range want {
-		if !contains(flags, "-D"+define) { t.Errorf("global C flags missing -D%s: %v", define, flags) }
+		if !contains(flags, "-D"+define) {
+			t.Errorf("global C flags missing -D%s: %v", define, flags)
+		}
 	}
 	cxxFlags := effective[1]
 	for _, define := range want {
-		if !contains(cxxFlags, "-D"+define) { t.Errorf("global C++ flags missing -D%s: %v", define, cxxFlags) }
+		if !contains(cxxFlags, "-D"+define) {
+			t.Errorf("global C++ flags missing -D%s: %v", define, cxxFlags)
+		}
 	}
-	if hash == emptyHash { t.Error("exported defines must change the global flags hash") }
+	if hash == emptyHash {
+		t.Error("exported defines must change the global flags hash")
+	}
 }
 
 func TestGlobalOptionOnApplyUsesConfiguredValue(t *testing.T) {
@@ -74,17 +86,25 @@ func TestGlobalOptionOnApplyUsesConfiguredValue(t *testing.T) {
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
-	if got != 200 { t.Errorf("OnApply saw %v, want configured value 200", got) }
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got != 200 {
+		t.Errorf("OnApply saw %v, want configured value 200", got)
+	}
 }
 
 func TestCollectGlobalMacroDefinesConflict(t *testing.T) {
 	cfgCtx := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
 	cfgCtx.GlobalOption("a").SetType(api.OptionInt).SetMacroName("CONFIG_SHARED")
 	cfgCtx.GlobalOption("b").SetType(api.OptionInt).SetMacroName("CONFIG_SHARED")
-	if _, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), map[string]any{"a": 1, "b": 2}); err == nil { t.Fatal("expected conflicting global macro error") }
+	if _, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), map[string]any{"a": 1, "b": 2}); err == nil {
+		t.Fatal("expected conflicting global macro error")
+	}
 	defines, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), map[string]any{"a": 1, "b": 1})
-	if err != nil || !reflect.DeepEqual(defines, []string{"CONFIG_SHARED=1"}) { t.Fatalf("identical defines should dedupe: %v, %v", defines, err) }
+	if err != nil || !reflect.DeepEqual(defines, []string{"CONFIG_SHARED=1"}) {
+		t.Fatalf("identical defines should dedupe: %v, %v", defines, err)
+	}
 }
 
 func TestCollectGlobalMacroDefinesOptInExcluded(t *testing.T) {
@@ -92,15 +112,23 @@ func TestCollectGlobalMacroDefinesOptInExcluded(t *testing.T) {
 	cfgCtx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
 	cfgCtx.GlobalOption("board").SetType(api.OptionString).SetDefault("evb")
 	defines, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), nil)
-	if err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(defines, []string{`CONFIG_BOARD="evb"`}) { t.Fatalf("defines = %v, want only CONFIG_BOARD", defines) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(defines, []string{`CONFIG_BOARD="evb"`}) {
+		t.Fatalf("defines = %v, want only CONFIG_BOARD", defines)
+	}
 
 	optIn := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
 	optIn.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none").
 		SetMacroName("CONFIG_TARGET_OS")
 	defines, err = collectGlobalMacroDefines(optIn.GetOptions(), nil)
-	if err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(defines, []string{`CONFIG_TARGET_OS="none"`}) { t.Fatalf("opt-in defines = %v", defines) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(defines, []string{`CONFIG_TARGET_OS="none"`}) {
+		t.Fatalf("opt-in defines = %v", defines)
+	}
 }
 
 func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
@@ -109,7 +137,9 @@ func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
 	r.Graph().Order = []string{"alpha", "beta"}
 	for _, name := range r.Graph().Order {
 		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
 		r.Graph().Packages[name] = resolver.NewPackageNode(name, "//", name, resolver.SourceKindLocal,
 			buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal),
 			api.NewPackage().SetName(name))
@@ -125,8 +155,12 @@ func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"perf": 7}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
-	if got != true { t.Errorf("package option OnApply saw %v, want its own default true", got) }
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got != true {
+		t.Errorf("package option OnApply saw %v, want its own default true", got)
+	}
 }
 
 func TestGlobalMacroUsesGlobalValueDespiteEntryOverride(t *testing.T) {
@@ -138,11 +172,19 @@ func TestGlobalMacroUsesGlobalValueDespiteEntryOverride(t *testing.T) {
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	config.SetEntry(cfg, "chip", &config.EntryConfig{Options: map[string]any{"clock": 99}})
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(ctx.globalMacroDefines, []string{"CONFIG_CLOCK=200"}) { t.Fatalf("defines = %v, want the global value 200", ctx.globalMacroDefines) }
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ctx.globalMacroDefines, []string{"CONFIG_CLOCK=200"}) {
+		t.Fatalf("defines = %v, want the global value 200", ctx.globalMacroDefines)
+	}
 	values, err := PackageConfigValues(ctx, "chip", map[string]any{"clock": 200})
-	if err != nil { t.Fatal(err) }
-	if values["clock"] != 99 { t.Errorf("package view = %v, want the explicit entry override 99", values["clock"]) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["clock"] != 99 {
+		t.Errorf("package view = %v, want the explicit entry override 99", values["clock"])
+	}
 }
 
 func TestStaleDefaultEntryDoesNotOverrideConfiguredGlobalOption(t *testing.T) {
@@ -156,16 +198,26 @@ func TestStaleDefaultEntryDoesNotOverrideConfiguredGlobalOption(t *testing.T) {
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	config.SetEntry(cfg, "chip", &config.EntryConfig{Options: map[string]any{"clock": float64(100)}})
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
-	if applied != 200 { t.Fatalf("OnApply saw %v, want global value 200", applied) }
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if applied != 200 {
+		t.Fatalf("OnApply saw %v, want global value 200", applied)
+	}
 	values, err := PackageConfigValues(ctx, "chip", map[string]any{"clock": 200})
-	if err != nil { t.Fatal(err) }
-	if values["clock"] != 200 { t.Errorf("package view = %v, want global value 200", values["clock"]) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["clock"] != 200 {
+		t.Errorf("package view = %v, want global value 200", values["clock"])
+	}
 }
 
 func contains(slice []string, want string) bool {
 	for _, s := range slice {
-		if s == want { return true }
+		if s == want {
+			return true
+		}
 	}
 	return false
 }

@@ -271,7 +271,9 @@ using --unit in a single-unit configuration exits 2.`,
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies when targets are declared)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "read existing configuration without writes or OnBuild")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if app.loadPlugins { loadPlugins(app, noTargets) }
+		if app.loadPlugins {
+			loadPlugins(app, noTargets)
+		}
 		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
 	}
 	return cmd
@@ -281,10 +283,14 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 	envelope := &inspectEnvelope{SchemaVersion: inspectSchemaVersion, Command: "inspect", Status: "ok", Diagnostics: []inspectDiagnostic{}}
 
 	overrides, err := parseInspectOverrides(setFlags)
-	if err != nil { return app.failInspect(envelope, "VMAKE_E_OPTION", err) }
+	if err != nil {
+		return app.failInspect(envelope, "VMAKE_E_OPTION", err)
+	}
 	root, err := resolveProjectRoot()
 	if err != nil {
-		if !errors.Is(err, errNotInProject) { fatalUsage("%v", err) }
+		if !errors.Is(err, errNotInProject) {
+			fatalUsage("%v", err)
+		}
 		return app.failInspect(envelope, "VMAKE_E_INSPECT", err)
 	}
 	restoreStdout := quietpkg.SilenceStdout()
@@ -307,10 +313,14 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		includeTargets: includeTargets,
 	})
 	if failure != nil {
-		if errors.Is(failure, resolver.ErrSourceRequired) { return fail("VMAKE_E_SOURCE_REQUIRED", failure) }
+		if errors.Is(failure, resolver.ErrSourceRequired) {
+			return fail("VMAKE_E_SOURCE_REQUIRED", failure)
+		}
 		if failure.Kind == pipeline.FailureUsage {
 			err := fail("VMAKE_E_OPTION", failure)
-			if failure.Stage != stageOverride { return &usageError{err: err} }
+			if failure.Stage != stageOverride {
+				return &usageError{err: err}
+			}
 			return err
 		}
 		return fail("VMAKE_E_INSPECT", failure)
@@ -323,13 +333,19 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 	envelope.Diagnostics = diagnostics
 	restoreStdout()
 	restoreStderr()
-	if err := app.writeInspectEnvelope(envelope); err != nil { return err }
-	for _, diagnostic := range diagnostics { app.errorf("Warning: %s\n", diagnostic.Message) }
+	if err := app.writeInspectEnvelope(envelope); err != nil {
+		return err
+	}
+	for _, diagnostic := range diagnostics {
+		app.errorf("Warning: %s\n", diagnostic.Message)
+	}
 	return nil
 }
 
 func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {
-	if !proj.MultiUnit { return encodeInspect(proj.Single().Inspection, includeTargets) }
+	if !proj.MultiUnit {
+		return encodeInspect(proj.Single().Inspection, includeTargets)
+	}
 	data := &inspectData{
 		Root:                   proj.Root,
 		ConfigFile:             proj.ConfigFile,
@@ -370,7 +386,9 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 			d.Unit = u.Name
 			diagnostics = append(diagnostics, d)
 		}
-		if uData == nil { continue }
+		if uData == nil {
+			continue
+		}
 		data.Units = append(data.Units, inspectUnit{
 			Name:             u.Name,
 			Install:          u.Install,
@@ -400,7 +418,9 @@ func (app *cliApp) failInspect(envelope *inspectEnvelope, code string, err error
 	envelope.Status = "error"
 	envelope.Data = nil
 	envelope.Diagnostics = []inspectDiagnostic{{Severity: "error", Code: code, Message: message}}
-	if writeErr := app.writeInspectEnvelope(envelope); writeErr != nil { return writeErr }
+	if writeErr := app.writeInspectEnvelope(envelope); writeErr != nil {
+		return writeErr
+	}
 	return errors.New(message)
 }
 
@@ -410,13 +430,17 @@ func (app *cliApp) writeInspectEnvelope(envelope *inspectEnvelope) error {
 	return encoder.Encode(envelope)
 }
 
-func inspectOneLine(message string) string { return strings.Join(strings.Fields(message), " ") }
+func inspectOneLine(message string) string {
+	return strings.Join(strings.Fields(message), " ")
+}
 
 func parseInspectOverrides(flags []string) ([]inspectOverride, error) {
 	overrides := make([]inspectOverride, 0, len(flags))
 	for _, flag := range flags {
 		unitName, pkgName, optName, raw, err := config.ParseUnitSetFlag(flag)
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		overrides = append(overrides, inspectOverride{unitName: unitName, pkgName: pkgName, optName: optName, raw: raw})
 	}
 	return overrides, nil
@@ -424,15 +448,23 @@ func parseInspectOverrides(flags []string) ([]inspectOverride, error) {
 
 func (o inspectOverride) key() string {
 	k := o.optName
-	if o.pkgName != "" { k = o.pkgName + ":" + o.optName }
-	if o.unitName != "" { return "@" + o.unitName + ":" + k }
+	if o.pkgName != "" {
+		k = o.pkgName + ":" + o.optName
+	}
+	if o.unitName != "" {
+		return "@" + o.unitName + ":" + k
+	}
 	return k
 }
 
 func inspectOverrideValues(overrides []inspectOverride) map[string]any {
-	if len(overrides) == 0 { return nil }
+	if len(overrides) == 0 {
+		return nil
+	}
 	values := make(map[string]any, len(overrides))
-	for _, override := range overrides { values[override.key()] = override.value }
+	for _, override := range overrides {
+		values[override.key()] = override.value
+	}
 	return values
 }
 
@@ -445,7 +477,9 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		}}
 	}
 	global := inspection.GlobalValues
-	if global == nil { global = make(map[string]any) }
+	if global == nil {
+		global = make(map[string]any)
+	}
 	data := &inspectData{
 		Root:                   inspection.Root,
 		ConfigFile:             inspection.ConfigFile,
@@ -496,7 +530,9 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 	}
 	for _, name := range inspection.Packages() {
 		facts, ok := inspection.Facts(name)
-		if !ok { continue }
+		if !ok {
+			continue
+		}
 		view, viewOK := inspection.Package(name)
 		pkg := inspectPackage{
 			Name:          name,
@@ -518,20 +554,32 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 			Description:   facts.Description,
 			Deps:          inspectSortedStrings(facts.Deps),
 		}
-		if view.Toolchain != nil { pkg.Toolchain = view.Toolchain.Name }
+		if view.Toolchain != nil {
+			pkg.Toolchain = view.Toolchain.Name
+		}
 		pkg.Options = inspectPackageOptions(view)
-		if view.Platform != nil { pkg.Platform = &inspectPlatform{TargetOS: view.Platform.OS, TargetTriple: view.Platform.Triple} }
+		if view.Platform != nil {
+			pkg.Platform = &inspectPlatform{TargetOS: view.Platform.OS, TargetTriple: view.Platform.Triple}
+		}
 		pkg.OptionDefs = inspectOptionDefs(view.OptionDefs())
 		if pkg.Needed {
 			if viewOK && !view.Skipped && view.Dirs.BuildDir != "" {
 				pkg.BuildDir = view.Dirs.BuildDir
-				if view.Layout != nil { pkg.BuildKey = view.Layout.BuildKey }
+				if view.Layout != nil {
+					pkg.BuildKey = view.Layout.BuildKey
+				}
 			}
-			if includeTargets && facts.SourcePresent { pkg.Targets = encodeTargets(inspection.Targets(name), inspection.Installs(name)) }
+			if includeTargets && facts.SourcePresent {
+				pkg.Targets = encodeTargets(inspection.Targets(name), inspection.Installs(name))
+			}
 		}
 		data.Packages = append(data.Packages, pkg)
 	}
-	if includeTargets { for i := range data.Packages { data.Packages[i].Deps = inspectSortedStrings(inspection.PackageDeps(data.Packages[i].Name)) } }
+	if includeTargets {
+		for i := range data.Packages {
+			data.Packages[i].Deps = inspectSortedStrings(inspection.PackageDeps(data.Packages[i].Name))
+		}
+	}
 	diagnostics := make([]inspectDiagnostic, 0, len(inspection.Diagnostics()))
 	for _, diagnostic := range inspection.Diagnostics() {
 		diagnostics = append(diagnostics, inspectDiagnostic{
@@ -546,9 +594,13 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 }
 
 func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem) []inspectTarget {
-	if len(facts) == 0 { return nil }
+	if len(facts) == 0 {
+		return nil
+	}
 	installs := make([]inspectInstall, 0, len(installItems))
-	for _, item := range installItems { installs = append(installs, inspectInstall{Source: item.Src, Dest: item.Dest}) }
+	for _, item := range installItems {
+		installs = append(installs, inspectInstall{Source: item.Src, Dest: item.Dest})
+	}
 	targets := make([]inspectTarget, 0, len(facts))
 	for _, fact := range facts {
 		target := fact.Target
@@ -596,9 +648,13 @@ func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem)
 
 func encodeEdges(edges []pipeline.PackageEdge) []inspectEdge {
 	out := make([]inspectEdge, 0, len(edges))
-	for _, pe := range edges { out = append(out, inspectEdge{From: pe.From, To: pe.To, Kinds: pe.Kinds, Via: pe.Via}) }
+	for _, pe := range edges {
+		out = append(out, inspectEdge{From: pe.From, To: pe.To, Kinds: pe.Kinds, Via: pe.Via})
+	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].From != out[j].From { return out[i].From < out[j].From }
+		if out[i].From != out[j].From {
+			return out[i].From < out[j].From
+		}
 		return out[i].To < out[j].To
 	})
 	return out
@@ -607,18 +663,30 @@ func encodeEdges(edges []pipeline.PackageEdge) []inspectEdge {
 func inspectPackageOptions(view pipeline.PackageView) map[string]any {
 	projected := view.OptionValues(pipeline.OptionProfileInspect)
 	out := make(map[string]any, len(projected))
-	for _, option := range projected { if option.Resolved { out[option.Name] = option.Value } }
-	if len(out) == 0 { return nil }
+	for _, option := range projected {
+		if option.Resolved {
+			out[option.Name] = option.Value
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
 	return out
 }
 
 func inspectOptionDefs(opts map[string]*api.Option) map[string]inspectOptionDef {
-	if len(opts) == 0 { return nil }
+	if len(opts) == 0 {
+		return nil
+	}
 	defs := make(map[string]inspectOptionDef, len(opts))
 	for optName, opt := range opts {
-		if opt == nil { continue }
+		if opt == nil {
+			continue
+		}
 		var def any
-		if opt.Default() != nil { def = api.NormalizeOptionValue(opt, opt.Default()) }
+		if opt.Default() != nil {
+			def = api.NormalizeOptionValue(opt, opt.Default())
+		}
 		defs[optName] = inspectOptionDef{
 			Type:        opt.Type().String(),
 			Default:     def,
@@ -629,15 +697,21 @@ func inspectOptionDefs(opts map[string]*api.Option) map[string]inspectOptionDef 
 			Advanced:    opt.IsAdvanced(),
 		}
 	}
-	if len(defs) == 0 { return nil }
+	if len(defs) == 0 {
+		return nil
+	}
 	return defs
 }
 
 func inspectToolchainInfo(inspection *pipeline.Inspection) *inspectToolchain {
 	tc := inspection.Tc
-	if tc == nil { return nil }
+	if tc == nil {
+		return nil
+	}
 	name := tc.Name
-	if name == "" { name = inspection.TcName }
+	if name == "" {
+		name = inspection.TcName
+	}
 	info := &inspectToolchain{
 		Name:         name,
 		TargetOS:     inspectStringValue(inspection.GlobalValues["target_os"]),
@@ -648,12 +722,19 @@ func inspectToolchainInfo(inspection *pipeline.Inspection) *inspectToolchain {
 		AR:           tc.Tools.AR,
 		LD:           tc.Tools.LD,
 	}
-	if info.TargetOS == "" { info.TargetOS = tc.TargetOS }
-	if info.TargetTriple == "" { info.TargetTriple = tc.TargetTriple }
+	if info.TargetOS == "" {
+		info.TargetOS = tc.TargetOS
+	}
+	if info.TargetTriple == "" {
+		info.TargetTriple = tc.TargetTriple
+	}
 	return info
 }
 
-func inspectStringValue(value any) string { text, _ := value.(string); return text }
+func inspectStringValue(value any) string {
+	text, _ := value.(string)
+	return text
+}
 
 func inspectSortedStrings(values []string) []string {
 	out := append([]string{}, values...)

@@ -13,17 +13,29 @@ func TestCompileCommandsMergePreservesTargetOutputs(t *testing.T) {
 	output := filepath.Join(dir, "compile_commands.json")
 	first := NewCompileCommandsWriter()
 	first.AddSpec(dir, "shared.c", plannedCCSpec("one.o", "shared.c", "-DFIRST=1"))
-	if err := first.Save(output); err != nil { t.Fatal(err) }
+	if err := first.Save(output); err != nil {
+		t.Fatal(err)
+	}
 	second := NewCompileCommandsWriter()
 	second.AddSpec(dir, "shared.c", plannedCCSpec("two.o", "shared.c"))
-	if err := second.Save(output); err != nil { t.Fatal(err) }
+	if err := second.Save(output); err != nil {
+		t.Fatal(err)
+	}
 	first.AddSpec(dir, "shared.c", plannedCCSpec("one.o", "shared.c", "-DFIRST=2"))
-	if err := first.Save(output); err != nil { t.Fatal(err) }
+	if err := first.Save(output); err != nil {
+		t.Fatal(err)
+	}
 	var commands []CompileCommand
-	if err := jsonio.Load(output, &commands); err != nil { t.Fatal(err) }
-	if len(commands) != 2 { t.Fatalf("got %d commands, want distinct one.o and two.o", len(commands)) }
+	if err := jsonio.Load(output, &commands); err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 2 {
+		t.Fatalf("got %d commands, want distinct one.o and two.o", len(commands))
+	}
 	for _, command := range commands {
-		if strings.Contains(command.Command, "-DFIRST=1") { t.Fatalf("stale command survived: %s", command.Command) }
+		if strings.Contains(command.Command, "-DFIRST=1") {
+			t.Fatalf("stale command survived: %s", command.Command)
+		}
 	}
 }
 
@@ -41,10 +53,18 @@ func TestCompileCommandsAddSpecUsesPlannedCommand(t *testing.T) {
 	output := filepath.Join(dir, "compile_commands.json")
 	writer := NewCompileCommandsWriter()
 	writer.AddSpec(dir, "start.S", commandSpec{Program: "clang", Args: []string{"-c", "-x", "assembler-with-cpp", "-o", "obj/start.o", "start.S"}})
-	if err := writer.Save(output); err != nil { t.Fatal(err) }
+	if err := writer.Save(output); err != nil {
+		t.Fatal(err)
+	}
 	var commands []CompileCommand
-	if err := jsonio.Load(output, &commands); err != nil { t.Fatal(err) }
-	if len(commands) != 1 { t.Fatalf("commands = %d, want 1", len(commands)) }
+	if err := jsonio.Load(output, &commands); err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 1 {
+		t.Fatalf("commands = %d, want 1", len(commands))
+	}
 	got := strings.Join(commands[0].Arguments, " ")
-	if !strings.HasPrefix(got, "clang -c -x assembler-with-cpp -o obj/start.o") { t.Fatalf("arguments = %q", got) }
+	if !strings.HasPrefix(got, "clang -c -x assembler-with-cpp -o obj/start.o") {
+		t.Fatalf("arguments = %q", got)
+	}
 }

@@ -21,7 +21,9 @@ import (
 func exampleImports(src string) string {
 	header := "package main\nimport \"github.com/spock2300/vmake/pkg/api\"\n"
 	for _, path := range []string{"path/filepath", "strings", "os", "fmt"} {
-		if strings.Contains(src, filepath.Base(path)+".") { header += fmt.Sprintf("import %q\n", path) }
+		if strings.Contains(src, filepath.Base(path)+".") {
+			header += fmt.Sprintf("import %q\n", path)
+		}
 	}
 	return header
 }
@@ -32,8 +34,12 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 	typecheck := func(t *testing.T, src string) {
 		t.Helper()
 		file, err := parser.ParseFile(set, "build.go", src, 0)
-		if err != nil { t.Fatal(err) }
-		if _, err := checker.Check("main", set, []*ast.File{file}, nil); err != nil { t.Error(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := checker.Check("main", set, []*ast.File{file}, nil); err != nil {
+			t.Error(err)
+		}
 	}
 	check := func(label, src string) {
 		t.Run(label, func(t *testing.T) {
@@ -42,15 +48,25 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			path := filepath.Join(dir, "build.go")
 			writeExtensionFile(t, path, src)
 			pkg, err := buildscript.LoadBuildScript(buildscript.Source{Name: "//", Dir: dir, Path: path, Origin: api.SourceLocal})
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			cfg, err := api.BindEvalConfig(pkg, "//", dir)
-			if err != nil { t.Fatal(err) }
-			if len(pkg.GetRequires().Get()) != 0 { return }
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pkg.GetRequires().Get()) != 0 {
+				return
+			}
 			decl, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: dir, Options: cfg.Options, Facts: api.BindPhaseFacts{
 				Package: pkg, Name: "//", Phase: api.BindPhaseBuild, Platform: api.Platform{OS: runtime.GOOS}, Dirs: api.PkgDirs{SourceDir: dir},
 			}})
-			if err != nil { t.Fatal(err) }
-			if strings.Contains(src, "ctx.Target(") && len(decl.Targets) == 0 { t.Fatal("no targets declared") }
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(src, "ctx.Target(") && len(decl.Targets) == 0 {
+				t.Fatal("no targets declared")
+			}
 			if label == "examples/complete.md-1" {
 				shared, lib, app := cfg.Options["shared_lib"], decl.Targets["mylib"], decl.Targets["myapp"]
 				if shared == nil || shared.Default() != false || lib == nil || lib.Kind() != api.TargetStatic || !slices.Equal(lib.Deps(), []string{"core_obj", "utils_obj"}) || app == nil || !slices.Equal(app.Deps(), []string{"mylib"}) {
@@ -62,7 +78,9 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 	read := func(path string) string {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(path)))
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		return string(data)
 	}
 	codegen := read("test_data/07_subbuild_codegen/build.go")
@@ -73,7 +91,9 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 	check("07_host_library", tinyexpr)
 	docs := skillMarkdownFiles(t)
 	blocks := skillGoFenceRE.FindAllStringSubmatch(docs["examples/subbuild.md"], -1)
-	if len(blocks) != 2 { t.Fatal("expected both codegen scripts in examples/subbuild.md") }
+	if len(blocks) != 2 {
+		t.Fatal("expected both codegen scripts in examples/subbuild.md")
+	}
 	for label, files := range map[string]map[string]string{
 		"fixture": {"build.go": codegen, "tools/build.go": tools, "tools/tinyexpr/build.go": tinyexpr, "vmake.json": read("test_data/07_subbuild_codegen/vmake.json")},
 		"skill":   {"build.go": blocks[0][1], "tools/build.go": blocks[1][1]},
@@ -82,10 +102,14 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			dir := canonicalTempDir(t)
 			writeCLIFiles(t, dir, files)
 			out, stderr, code := runInspectCommand(t, dir, "inspect")
-			if code != 0 { t.Fatalf("inspect: %s %s", out, stderr) }
+			if code != 0 {
+				t.Fatalf("inspect: %s %s", out, stderr)
+			}
 			data := decodeInspectEnvelope(t, out).Data
 			host := inspectPackageNamed(t, data, "//tools")
-			if !host.Host || host.Options["magic"] != "42" || inspectTargetNamed(t, host, "codegen").Kind != "binary" { t.Fatalf("tool declaration: %+v", host) }
+			if !host.Host || host.Options["magic"] != "42" || inspectTargetNamed(t, host, "codegen").Kind != "binary" {
+				t.Fatalf("tool declaration: %+v", host)
+			}
 			if label == "fixture" && (!inspectPackageNamed(t, data, "//tools/tinyexpr").Host || !slices.Contains(host.Deps, "//tools/tinyexpr")) {
 				t.Fatal("the code generator must link a host build of tinyexpr")
 			}
@@ -111,7 +135,9 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			}
 			if name == "BUILD_SCRIPT_API.md" {
 				reference := strings.ReplaceAll(src, "struct { ... }", "struct {}")
-				if _, err := parser.ParseFile(set, "reference.go", "package api\n"+reference, parser.SkipObjectResolution); err == nil { continue }
+				if _, err := parser.ParseFile(set, "reference.go", "package api\n"+reference, parser.SkipObjectResolution); err == nil {
+					continue
+				}
 			}
 			t.Run(label, func(t *testing.T) {
 				context := "BuildContext"
@@ -119,7 +145,9 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 					context = "ConfigContext"
 				}
 				wrapped := exampleImports(src) + "func snippet(p *api.Package, ctx *api." + context + ", t, target *api.Target) {\n" + src + "\n}"
-				if strings.HasPrefix(src, "t :=") { wrapped = exampleImports(src) + "func snippet(ctx *api.BuildContext) {\n" + src + "\n_=t\n}" }
+				if strings.HasPrefix(src, "t :=") {
+					wrapped = exampleImports(src) + "func snippet(ctx *api.BuildContext) {\n" + src + "\n_=t\n}"
+				}
 				typecheck(t, wrapped)
 			})
 		}

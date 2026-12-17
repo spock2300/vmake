@@ -40,28 +40,42 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 		NoInstall: target.NoInstall(),
 		IsTest:    target.IsTest(),
 	}
-	if pkgInfo == nil { return placement, fmt.Errorf("target %s: no package build information", target.Name()) }
-	if pkgInfo.BuildDir != "" && !filepath.IsAbs(pkgInfo.BuildDir) { return placement, fmt.Errorf("target %s: build directory %q is not absolute", target.Name(), pkgInfo.BuildDir) }
+	if pkgInfo == nil {
+		return placement, fmt.Errorf("target %s: no package build information", target.Name())
+	}
+	if pkgInfo.BuildDir != "" && !filepath.IsAbs(pkgInfo.BuildDir) {
+		return placement, fmt.Errorf("target %s: build directory %q is not absolute", target.Name(), pkgInfo.BuildDir)
+	}
 	placement.InstallName, placement.OutputPath = primaryPlacement(target, pkgInfo, targetOS)
 	if placement.OutputPath != "" {
 		placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.SourceDir, placement.OutputPath)
-		if target.Prebuilt() == "" { placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind) }
+		if target.Prebuilt() == "" {
+			placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind)
+		}
 	}
 	if kind == api.TargetVoid {
 		for _, rawOut := range target.Outputs() {
 			resolved := filepath.Clean(pkgInfo.ResolvePath(rawOut))
-			if resolved != "" { placement.VoidOutputs = append(placement.VoidOutputs, resolved) }
+			if resolved != "" {
+				placement.VoidOutputs = append(placement.VoidOutputs, resolved)
+			}
 		}
 		placement.VoidOutputs = unique(placement.VoidOutputs)
 	}
 	if pkgInfo.InstallDir != "" {
-		if !filepath.IsAbs(pkgInfo.InstallDir) { return placement, fmt.Errorf("target %s: install directory %q is not absolute", target.Name(), pkgInfo.InstallDir) }
+		if !filepath.IsAbs(pkgInfo.InstallDir) {
+			return placement, fmt.Errorf("target %s: install directory %q is not absolute", target.Name(), pkgInfo.InstallDir)
+		}
 		placement.StageLibDir = filepath.Join(pkgInfo.InstallDir, "lib")
 		placement.StageIncludeDir = filepath.Join(pkgInfo.InstallDir, "include")
 	}
-	if placement.ImportLib == "" && placement.StageLibDir != "" && target.Prebuilt() == "" { placement.ImportLib = importLibraryPath(placement.StagedLibPath(), targetOS, kind) }
+	if placement.ImportLib == "" && placement.StageLibDir != "" && target.Prebuilt() == "" {
+		placement.ImportLib = importLibraryPath(placement.StagedLibPath(), targetOS, kind)
+	}
 	placement.InstallSubdir = target.InstallDir()
-	if placement.InstallSubdir == "" { placement.InstallSubdir = kind.InstallDir() }
+	if placement.InstallSubdir == "" {
+		placement.InstallSubdir = kind.InstallDir()
+	}
 	return placement, nil
 }
 
@@ -69,41 +83,59 @@ func (p ArtifactPlacement) ImportLibPath() string { return p.ImportLib }
 
 // Use the same output paths for reporting and filtered install ownership.
 func (p ArtifactPlacement) outputFiles(sourceDir string) []string {
-	if p.Kind == api.TargetVoid { return unique(append(append([]string{}, p.VoidOutputs...), p.PostLinkOutputs...)) }
+	if p.Kind == api.TargetVoid {
+		return unique(append(append([]string{}, p.VoidOutputs...), p.PostLinkOutputs...))
+	}
 	outputs := []string{}
-	if p.Kind != api.TargetObject { outputs = append(outputs, resolveWorkPath(sourceDir, p.OutputPath)) }
+	if p.Kind != api.TargetObject {
+		outputs = append(outputs, resolveWorkPath(sourceDir, p.OutputPath))
+	}
 	return append(outputs, p.PostLinkOutputs...)
 }
 
 func (p ArtifactPlacement) StagedLibPath() string {
-	if p.StageLibDir == "" { return "" }
+	if p.StageLibDir == "" {
+		return ""
+	}
 	return filepath.Join(p.StageLibDir, p.InstallName)
 }
 
 func (p ArtifactPlacement) StagedImportLibPath() string {
-	if p.StageLibDir == "" || p.ImportLib == "" { return "" }
+	if p.StageLibDir == "" || p.ImportLib == "" {
+		return ""
+	}
 	return filepath.Join(p.StageLibDir, filepath.Base(p.ImportLib))
 }
 
 func (p ArtifactPlacement) InstallDirPath(prefix string) string {
 	subdir := p.InstallSubdir
-	if subdir == "" { return prefix }
+	if subdir == "" {
+		return prefix
+	}
 	return filepath.Join(prefix, subdir)
 }
 
 func (p ArtifactPlacement) StagedIncludeDir() string { return p.StageIncludeDir }
 
 func (p ArtifactPlacement) RelInstallPath() string {
-	if p.InstallName == "" { return "" }
+	if p.InstallName == "" {
+		return ""
+	}
 	return filepath.ToSlash(filepath.Join(p.InstallDirPath("."), p.InstallName))
 }
 
 func (p ArtifactPlacement) InstallPath(prefix string) string {
-	if prefix == "" || p.InstallSubdir == "" { return "" }
+	if prefix == "" || p.InstallSubdir == "" {
+		return ""
+	}
 	return filepath.Join(p.InstallDirPath(prefix), p.InstallName)
 }
 
 func (s *Scheduler) placementFor(node *BuildNode, pkgInfo *PkgInfo) (ArtifactPlacement, error) {
-	if s.session != nil { if placement, ok := s.session.targetOutcomeForPlacement(node.FullName, pkgInfo.BuildKey); ok { return placement, nil } }
+	if s.session != nil {
+		if placement, ok := s.session.targetOutcomeForPlacement(node.FullName, pkgInfo.BuildKey); ok {
+			return placement, nil
+		}
+	}
 	return PlacementFor(node.Target, pkgInfo, s.targetOS(node.PkgName))
 }

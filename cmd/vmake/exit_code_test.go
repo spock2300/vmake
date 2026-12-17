@@ -10,7 +10,9 @@ func TestSingleUnitFilterKeepsExistingExitOne(t *testing.T) {
 	proj := writeRootedGraphProject(t, t.TempDir())
 	for _, args := range [][]string{{"build"}, {"rebuild"}, {"test"}, {"clean"}, {"query"}, {"query", "targets"}} {
 		_, stderr, code := runInspectCommand(t, proj, append(args, "--unit", "x")...)
-		if code != 1 || !strings.Contains(stderr, "--unit is only valid for multi-unit") { t.Errorf("%v: exit %d, stderr %q", args, code, stderr) }
+		if code != 1 || !strings.Contains(stderr, "--unit is only valid for multi-unit") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
+		}
 	}
 }
 
@@ -28,7 +30,9 @@ func TestInspectionUsageFailuresExitWithTwo(t *testing.T) {
 	}
 	for _, args := range cases {
 		_, _, code := runInspectCommand(t, proj, args...)
-		if code != 2 { t.Errorf("%v exit = %d, want 2", args, code) }
+		if code != 2 {
+			t.Errorf("%v exit = %d, want 2", args, code)
+		}
 	}
 }
 
@@ -55,7 +59,9 @@ func Main(p *api.Package) {
 	}
 	for _, args := range cases {
 		_, _, code := runInspectCommand(t, proj, args...)
-		if code != 1 { t.Errorf("%v exit = %d, want 1", args, code) }
+		if code != 1 {
+			t.Errorf("%v exit = %d, want 1", args, code)
+		}
 	}
 }
 
@@ -92,7 +98,9 @@ func Main(p *api.Package) {
 	}
 	for _, tt := range cases {
 		_, _, code := runInspectCommand(t, proj, tt.args...)
-		if code != tt.want { t.Errorf("%v exit = %d, want %d", tt.args, code, tt.want) }
+		if code != tt.want {
+			t.Errorf("%v exit = %d, want %d", tt.args, code, tt.want)
+		}
 	}
 }
 
@@ -167,9 +175,15 @@ func Main(p *api.Package) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			_, stderr, code := runInspectCommand(t, tt.project, tt.args...)
-			if code != tt.wantCode { t.Errorf("exit = %d, want %d (stderr %q)", code, tt.wantCode, stderr) }
-			if tt.wantStderr && stderr == "" { t.Errorf("stderr is empty, want a diagnostic") }
-			if tt.wantPrefix && !strings.Contains(stderr, "Error:") { t.Errorf("stderr = %q, want an Error: prefix", stderr) }
+			if code != tt.wantCode {
+				t.Errorf("exit = %d, want %d (stderr %q)", code, tt.wantCode, stderr)
+			}
+			if tt.wantStderr && stderr == "" {
+				t.Errorf("stderr is empty, want a diagnostic")
+			}
+			if tt.wantPrefix && !strings.Contains(stderr, "Error:") {
+				t.Errorf("stderr = %q, want an Error: prefix", stderr)
+			}
 		})
 	}
 }

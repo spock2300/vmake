@@ -60,17 +60,27 @@ func NewKConfigTree() *KConfigTree {
 }
 
 func (t *KConfigTree) Root() *KConfigNode {
-	if t == nil { return nil }
+	if t == nil {
+		return nil
+	}
 	return t.root
 }
 
-func (t *KConfigTree) AddMenu(prompt string) *KConfigNode { return t.Root().AddMenu(prompt) }
+func (t *KConfigTree) AddMenu(prompt string) *KConfigNode {
+	return t.Root().AddMenu(prompt)
+}
 
-func (t *KConfigTree) AddConfig(name string) *KConfigNode { return t.Root().AddConfig(name) }
+func (t *KConfigTree) AddConfig(name string) *KConfigNode {
+	return t.Root().AddConfig(name)
+}
 
-func (t *KConfigTree) AddChoice(prompt string) *KConfigNode { return t.Root().AddChoice(prompt) }
+func (t *KConfigTree) AddChoice(prompt string) *KConfigNode {
+	return t.Root().AddChoice(prompt)
+}
 
-func (t *KConfigTree) AddComment(text string) *KConfigNode { return t.Root().AddComment(text) }
+func (t *KConfigTree) AddComment(text string) *KConfigNode {
+	return t.Root().AddComment(text)
+}
 
 type KConfigNode struct {
 	kind       KConfigKind
@@ -103,15 +113,30 @@ func (n *KConfigNode) AddComment(text string) *KConfigNode {
 	return n.add(&KConfigNode{kind: KConfigKindComment, id: "comment:" + text, prompt: text})
 }
 
-func (n *KConfigNode) SetID(id string) *KConfigNode { n.id = id; return n }
+func (n *KConfigNode) SetID(id string) *KConfigNode {
+	n.id = id
+	return n
+}
 
-func (n *KConfigNode) SetPrompt(prompt string) *KConfigNode { n.prompt = prompt; return n }
+func (n *KConfigNode) SetPrompt(prompt string) *KConfigNode {
+	n.prompt = prompt
+	return n
+}
 
-func (n *KConfigNode) SetHelp(help string) *KConfigNode { n.help = help; return n }
+func (n *KConfigNode) SetHelp(help string) *KConfigNode {
+	n.help = help
+	return n
+}
 
-func (n *KConfigNode) SetType(typ KConfigType) *KConfigNode { n.typ = typ; return n }
+func (n *KConfigNode) SetType(typ KConfigType) *KConfigNode {
+	n.typ = typ
+	return n
+}
 
-func (n *KConfigNode) SetDefault(value string) *KConfigNode { n.defaultVal = value; return n }
+func (n *KConfigNode) SetDefault(value string) *KConfigNode {
+	n.defaultVal = value
+	return n
+}
 
 func (n *KConfigNode) Kind() KConfigKind        { return n.kind }
 func (n *KConfigNode) ID() string               { return n.id }

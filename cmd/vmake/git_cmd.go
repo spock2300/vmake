@@ -55,7 +55,9 @@ Examples:
 
 func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	dir := ""
-	if projectOverride != "" { dir = findProjectDir() }
+	if projectOverride != "" {
+		dir = findProjectDir()
+	}
 	fatalErr(checkStagedChanges(dir))
 
 	var newVersion string
@@ -72,7 +74,9 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	fatalErr(validateTagVersion(newVersion))
 
 	msg := gitTagMsg
-	if msg == "" { msg = fmt.Sprintf("Release %s", newVersion) }
+	if msg == "" {
+		msg = fmt.Sprintf("Release %s", newVersion)
+	}
 
 	commit, err := iexec.RunInDir("git", dir, gitcmd.Args("rev-parse", "--short", "HEAD")...)
 	fatalErr(err)
@@ -96,7 +100,9 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 		app.printf("Confirm? [y/N]: ")
 		reader := bufio.NewReader(os.Stdin)
 		answer, err := reader.ReadString('\n')
-		if err != nil { fatalErr(fmt.Errorf("failed to read input: %w", err)) }
+		if err != nil {
+			fatalErr(fmt.Errorf("failed to read input: %w", err))
+		}
 		answer = strings.TrimSpace(strings.ToLower(answer))
 		if answer != "y" && answer != "yes" {
 			app.printf("Aborted.\n")
@@ -122,19 +128,27 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 
 func checkStagedChanges(dir string) error {
 	_, err := iexec.RunInDir("git", dir, gitcmd.Args("diff", "--cached", "--quiet")...)
-	if err != nil { return fmt.Errorf("staging area has uncommitted changes, please commit first") }
+	if err != nil {
+		return fmt.Errorf("staging area has uncommitted changes, please commit first")
+	}
 	return nil
 }
 
 func getLatestTag(dir string) (string, error) {
 	output, err := iexec.RunInDir("git", dir, gitcmd.Args("tag", "--sort=-v:refname")...)
-	if err != nil { return "", fmt.Errorf("failed to list tags: %w", err) }
+	if err != nil {
+		return "", fmt.Errorf("failed to list tags: %w", err)
+	}
 
 	lines := strings.Split(string(output), "\n")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		if line == "" || line == "latest" { continue }
-		if isValidVersion(line) { return line, nil }
+		if line == "" || line == "latest" {
+			continue
+		}
+		if isValidVersion(line) {
+			return line, nil
+		}
 	}
 
 	return "v0.0.0", nil
@@ -147,24 +161,36 @@ func isValidVersion(s string) bool {
 
 func normalizeVersion(s string) (string, error) {
 	matched, _ := regexp.MatchString(`^v?\d+\.\d+\.\d+$`, s)
-	if !matched { return "", fmt.Errorf("invalid version format '%s', expected vX.Y.Z", s) }
-	if !strings.HasPrefix(s, "v") { s = "v" + s }
+	if !matched {
+		return "", fmt.Errorf("invalid version format '%s', expected vX.Y.Z", s)
+	}
+	if !strings.HasPrefix(s, "v") {
+		s = "v" + s
+	}
 	return s, nil
 }
 
 func validateTagVersion(version string) error {
 	pv, ok := api.ParseVersion(version)
-	if !ok { return fmt.Errorf("invalid version format '%s', expected vX.Y.Z", version) }
-	if !versionMajorCompatible(pv.Major) { return fmt.Errorf("version %s does not match module path %s (major %d); major releases require a /vN module path", version, moduleRoot, moduleMajor()) }
+	if !ok {
+		return fmt.Errorf("invalid version format '%s', expected vX.Y.Z", version)
+	}
+	if !versionMajorCompatible(pv.Major) {
+		return fmt.Errorf("version %s does not match module path %s (major %d); major releases require a /vN module path", version, moduleRoot, moduleMajor())
+	}
 	return nil
 }
 
 func bumpVersion(tag string, major, minor bool) (string, error) {
 	tag = strings.TrimPrefix(tag, "v")
-	if tag == "0.0.0" { return "v0.0.1", nil }
+	if tag == "0.0.0" {
+		return "v0.0.1", nil
+	}
 
 	parts := strings.Split(tag, ".")
-	if len(parts) != 3 { return "", fmt.Errorf("invalid version format: %s", tag) }
+	if len(parts) != 3 {
+		return "", fmt.Errorf("invalid version format: %s", tag)
+	}
 
 	majorNum, _ := strconv.Atoi(parts[0])
 	minorNum, _ := strconv.Atoi(parts[1])
@@ -194,21 +220,33 @@ func updateLatestTag(dir string) error {
 
 func pushTags(dir, version string) error {
 	remote, err := getRemoteName(dir)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 
-	if err := iexec.RunToStdout(dir, "git", gitcmd.Args("push", "--atomic", remote, "HEAD", version)...); err != nil { return err }
+	if err := iexec.RunToStdout(dir, "git", gitcmd.Args("push", "--atomic", remote, "HEAD", version)...); err != nil {
+		return err
+	}
 
 	return iexec.RunToStdout(dir, "git", gitcmd.Args("push", "--force", remote, "latest")...)
 }
 
 func getRemoteName(dir string) (string, error) {
 	output, err := iexec.RunInDir("git", dir, gitcmd.Args("remote")...)
-	if err != nil { return "", fmt.Errorf("failed to get remote: %w", err) }
+	if err != nil {
+		return "", fmt.Errorf("failed to get remote: %w", err)
+	}
 
 	remotes := strings.Fields(string(output))
-	for _, r := range remotes { if r == "origin" { return "origin", nil } }
+	for _, r := range remotes {
+		if r == "origin" {
+			return "origin", nil
+		}
+	}
 
-	if len(remotes) > 0 { return remotes[0], nil }
+	if len(remotes) > 0 {
+		return remotes[0], nil
+	}
 
 	return "", fmt.Errorf("no git remote found")
 }

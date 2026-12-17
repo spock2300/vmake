@@ -26,14 +26,24 @@ func TestLoad_NewFormat(t *testing.T) {
 	os.WriteFile(path, []byte(data), 0644)
 
 	cfg, err := Load(path)
-	if err != nil { t.Fatalf("Load failed: %v", err) }
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
 
-	if cfg.Version != "1" { t.Errorf("Version = %q, want %q", cfg.Version, "1") }
-	if cfg.Global.Toolchain != "clang" { t.Errorf("Global.Toolchain = %q, want %q", cfg.Global.Toolchain, "clang") }
-	if cfg.Global.Options["opt1"] != "val1" { t.Errorf("Global.Options[opt1] = %v, want %q", cfg.Global.Options["opt1"], "val1") }
+	if cfg.Version != "1" {
+		t.Errorf("Version = %q, want %q", cfg.Version, "1")
+	}
+	if cfg.Global.Toolchain != "clang" {
+		t.Errorf("Global.Toolchain = %q, want %q", cfg.Global.Toolchain, "clang")
+	}
+	if cfg.Global.Options["opt1"] != "val1" {
+		t.Errorf("Global.Options[opt1] = %v, want %q", cfg.Global.Options["opt1"], "val1")
+	}
 
 	entry := GetEntry(cfg, "mypkg")
-	if entry.Options["key"] != "value" { t.Errorf("mypkg.Options[key] = %v, want %q", entry.Options["key"], "value") }
+	if entry.Options["key"] != "value" {
+		t.Errorf("mypkg.Options[key] = %v, want %q", entry.Options["key"], "value")
+	}
 }
 
 func TestLoad_RootAndPrune(t *testing.T) {
@@ -51,14 +61,24 @@ func TestLoad_RootAndPrune(t *testing.T) {
 			"active_pkg": {"options": {"a": true}}
 		}
 	}`
-	if err := os.WriteFile(path, []byte(data), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg, err := Load(path)
-	if err != nil { t.Fatalf("Load failed: %v", err) }
-	if cfg.Root != "target-app" { t.Errorf("Root = %q, want %q", cfg.Root, "target-app") }
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.Root != "target-app" {
+		t.Errorf("Root = %q, want %q", cfg.Root, "target-app")
+	}
 	PruneEmptyEntries(cfg)
-	if _, ok := cfg.Entries["empty_pkg"]; ok { t.Errorf("expected empty_pkg pruned") }
-	if _, ok := cfg.Entries["active_pkg"]; !ok { t.Errorf("expected active_pkg kept") }
+	if _, ok := cfg.Entries["empty_pkg"]; ok {
+		t.Errorf("expected empty_pkg pruned")
+	}
+	if _, ok := cfg.Entries["active_pkg"]; !ok {
+		t.Errorf("expected active_pkg kept")
+	}
 }
 
 func TestLoad_NonExistent(t *testing.T) {
@@ -66,25 +86,37 @@ func TestLoad_NonExistent(t *testing.T) {
 	path := filepath.Join(dir, "nonexistent.json")
 
 	cfg, err := Load(path)
-	if err != nil { t.Fatalf("Load failed: %v", err) }
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
 
-	if cfg.Version != ConfigVersion { t.Errorf("Version = %q, want %q", cfg.Version, ConfigVersion) }
-	if cfg.Global == nil { t.Error("Global should not be nil") }
-	if cfg.Entries == nil { t.Error("Entries should not be nil") }
+	if cfg.Version != ConfigVersion {
+		t.Errorf("Version = %q, want %q", cfg.Version, ConfigVersion)
+	}
+	if cfg.Global == nil {
+		t.Error("Global should not be nil")
+	}
+	if cfg.Entries == nil {
+		t.Error("Entries should not be nil")
+	}
 }
 
 func TestGetEntry_Missing(t *testing.T) {
 	cfg := newConfigFile()
 	entry := GetEntry(cfg, "nonexistent")
 
-	if entry.Options == nil { t.Error("entry.Options should not be nil") }
+	if entry.Options == nil {
+		t.Error("entry.Options should not be nil")
+	}
 }
 
 func TestGetEntry_NilEntries(t *testing.T) {
 	cfg := &ConfigFile{Version: "1"}
 	entry := GetEntry(cfg, "test")
 
-	if entry.Options == nil { t.Error("entry.Options should not be nil") }
+	if entry.Options == nil {
+		t.Error("entry.Options should not be nil")
+	}
 }
 
 func TestSetEntry(t *testing.T) {
@@ -93,7 +125,9 @@ func TestSetEntry(t *testing.T) {
 	SetEntry(cfg, "pkg", entry)
 
 	got := GetEntry(cfg, "pkg")
-	if got.Options["x"] != 1 { t.Errorf("Options[x] = %v, want 1", got.Options["x"]) }
+	if got.Options["x"] != 1 {
+		t.Errorf("Options[x] = %v, want 1", got.Options["x"])
+	}
 }
 
 func TestBuildGlobalValues(t *testing.T) {
@@ -106,8 +140,12 @@ func TestBuildGlobalValues(t *testing.T) {
 	}
 
 	vals := BuildGlobalValues(cfg)
-	if vals["toolchain"] != "clang" { t.Errorf("toolchain = %v, want clang", vals["toolchain"]) }
-	if vals["extra"] != "val" { t.Errorf("extra = %v, want val", vals["extra"]) }
+	if vals["toolchain"] != "clang" {
+		t.Errorf("toolchain = %v, want clang", vals["toolchain"])
+	}
+	if vals["extra"] != "val" {
+		t.Errorf("extra = %v, want val", vals["extra"])
+	}
 }
 
 func TestSaveAndLoad(t *testing.T) {
@@ -118,12 +156,18 @@ func TestSaveAndLoad(t *testing.T) {
 	original.Global.Toolchain = "gcc"
 	SetEntry(original, "pkg1", &EntryConfig{Options: map[string]any{"flag": true}})
 
-	if err := Save(path, original); err != nil { t.Fatalf("Save failed: %v", err) }
+	if err := Save(path, original); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
 
 	loaded, err := Load(path)
-	if err != nil { t.Fatalf("Load failed: %v", err) }
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
 
-	if loaded.Global.Toolchain != "gcc" { t.Errorf("Toolchain = %q, want %q", loaded.Global.Toolchain, "gcc") }
+	if loaded.Global.Toolchain != "gcc" {
+		t.Errorf("Toolchain = %q, want %q", loaded.Global.Toolchain, "gcc")
+	}
 }
 
 func TestParseSetAndUnsetFlags(t *testing.T) {
@@ -153,7 +197,9 @@ func TestParseSetAndUnsetFlags(t *testing.T) {
 	}
 
 	for _, bad := range []string{"firmware/wifi=true", "bare:wifi=true", "//firmware:=true", ":wifi=true", "//firmware:a:b=1"} {
-		if _, _, _, err := ParseSetFlag(bad); err == nil { t.Errorf("ParseSetFlag(%q) = nil error, want error", bad) }
+		if _, _, _, err := ParseSetFlag(bad); err == nil {
+			t.Errorf("ParseSetFlag(%q) = nil error, want error", bad)
+		}
 	}
 }
 
@@ -161,11 +207,17 @@ func TestLoadRejectsRemovedModeField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	data := `{"version":"1","global":{"mode":"release"},"entries":{}}`
-	if err := os.WriteFile(path, []byte(data), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, err := Load(path)
-	if err == nil { t.Fatal("loading a config with global.mode should fail") }
+	if err == nil {
+		t.Fatal("loading a config with global.mode should fail")
+	}
 	for _, want := range []string{"mode", "optimization", "debug_info", "assertions"} {
-		if !strings.Contains(err.Error(), want) { t.Errorf("error %q does not mention %q", err, want) }
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %q", err, want)
+		}
 	}
 }
 
@@ -173,8 +225,14 @@ func TestLoadRejectsUnsupportedVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	data := `{"version":"2","entries":{}}`
-	if err := os.WriteFile(path, []byte(data), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, err := Load(path)
-	if err == nil { t.Fatal("loading a config with version 2 should fail") }
-	if !strings.Contains(err.Error(), "unsupported config version") { t.Errorf("error = %v, want unsupported config version", err) }
+	if err == nil {
+		t.Fatal("loading a config with version 2 should fail")
+	}
+	if !strings.Contains(err.Error(), "unsupported config version") {
+		t.Errorf("error = %v, want unsupported config version", err)
+	}
 }

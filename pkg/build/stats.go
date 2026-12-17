@@ -48,9 +48,13 @@ func (s *BuildStats) RecordCompile(target, source string) {
 
 func qualifiedChangedFile(target, source string) string {
 	file := filepath.ToSlash(source)
-	if filepath.IsAbs(source) || strings.Contains(file, ":") { return file }
+	if filepath.IsAbs(source) || strings.Contains(file, ":") {
+		return file
+	}
 	pkg, _, ok := strings.Cut(target, ":")
-	if !ok { pkg = target }
+	if !ok {
+		pkg = target
+	}
 	return pkg + ":" + file
 }
 
@@ -98,7 +102,9 @@ func (s *BuildStats) Snapshot() StatsSnapshot {
 
 func sortedKeys(values map[string]bool) []string {
 	keys := make([]string, 0, len(values))
-	for key := range values { keys = append(keys, key) }
+	for key := range values {
+		keys = append(keys, key)
+	}
 	slices.Sort(keys)
 	return keys
 }

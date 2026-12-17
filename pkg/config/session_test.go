@@ -11,9 +11,13 @@ func TestFirstEditOfClearedOptions(t *testing.T) {
 	leaf.Global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
 	s := NewSession(SessionInput{BaseLeaf: leaf, GlobalOptions: map[string]*api.Option{"debug_info": mkOpt("debug_info", api.OptionBool, true)}})
 	s.Active().Set("", "debug_info", false)
-	if got := s.Active().Get("", "debug_info"); got != false { t.Fatalf("first edit = %v", got) }
+	if got := s.Active().Get("", "debug_info"); got != false {
+		t.Fatalf("first edit = %v", got)
+	}
 	out, err := s.Commit(nil)
-	if err != nil || out.Global.ClearedFields["options"] || out.Global.Options["debug_info"] != false { t.Fatalf("committed %#v, %v", out.Global, err) }
+	if err != nil || out.Global.ClearedFields["options"] || out.Global.Options["debug_info"] != false {
+		t.Fatalf("committed %#v, %v", out.Global, err)
+	}
 }
 
 func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
@@ -53,8 +57,12 @@ func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	})
 	u := s.Active()
 
-	if s.HasChanges() { t.Fatal("fresh session should have no changes") }
-	if diff := u.Diff(); len(diff) != 0 { t.Fatalf("fresh session diff = %+v, want empty", diff) }
+	if s.HasChanges() {
+		t.Fatal("fresh session should have no changes")
+	}
+	if diff := u.Diff(); len(diff) != 0 {
+		t.Fatalf("fresh session diff = %+v, want empty", diff)
+	}
 
 	if res, ok := u.Resolved("", api.ToolchainOptionName); !ok || res.Value != "tc-a" || res.Provenance != ProvenanceChip || res.Explicit {
 		t.Fatalf("initial toolchain = %+v (ok=%v), want tc-a chip non-explicit", res, ok)
@@ -67,46 +75,78 @@ func TestConfigSessionSetRevertDiffProvenanceAndCommit(t *testing.T) {
 	}
 
 	u.Set("", api.ChipOptionName, "chip-b")
-	if got := u.Get("", api.ToolchainOptionName); got != "tc-b" { t.Fatalf("cascaded toolchain = %v, want tc-b", got) }
-	if u.IsExplicit("", api.ToolchainOptionName) { t.Fatal("cascaded toolchain should not be explicit") }
-	if got := u.Get("", api.TargetTripleOptionName); got != "triple-b" { t.Fatalf("cascaded target_triple = %v, want triple-b", got) }
+	if got := u.Get("", api.ToolchainOptionName); got != "tc-b" {
+		t.Fatalf("cascaded toolchain = %v, want tc-b", got)
+	}
+	if u.IsExplicit("", api.ToolchainOptionName) {
+		t.Fatal("cascaded toolchain should not be explicit")
+	}
+	if got := u.Get("", api.TargetTripleOptionName); got != "triple-b" {
+		t.Fatalf("cascaded target_triple = %v, want triple-b", got)
+	}
 
 	u.Set("app", "debug", true)
-	if !u.IsModified("app", "debug") || !u.IsExplicit("app", "debug") { t.Fatal("app/debug should be modified and explicit after Set") }
+	if !u.IsModified("app", "debug") || !u.IsExplicit("app", "debug") {
+		t.Fatal("app/debug should be modified and explicit after Set")
+	}
 	u.Revert("app", "debug")
-	if u.IsModified("app", "debug") || u.IsExplicit("app", "debug") { t.Fatal("app/debug should be clean after Revert") }
+	if u.IsModified("app", "debug") || u.IsExplicit("app", "debug") {
+		t.Fatal("app/debug should be clean after Revert")
+	}
 
 	diff := s.AllDiffs()
-	if len(diff) == 0 { t.Fatal("expected non-empty diff after chip change") }
+	if len(diff) == 0 {
+		t.Fatal("expected non-empty diff after chip change")
+	}
 	foundChip := false
 	for _, d := range diff {
 		if d.Package == "" && d.Option == api.ChipOptionName {
 			foundChip = true
-			if d.Old != "chip-a" || d.New != "chip-b" { t.Fatalf("chip diff = %+v, want chip-a -> chip-b", d) }
+			if d.Old != "chip-a" || d.New != "chip-b" {
+				t.Fatalf("chip diff = %+v, want chip-a -> chip-b", d)
+			}
 		}
 	}
-	if !foundChip { t.Fatalf("diff missing chip change: %+v", diff) }
+	if !foundChip {
+		t.Fatalf("diff missing chip change: %+v", diff)
+	}
 
 	committed, err := s.Commit(nil)
-	if err != nil { t.Fatalf("Commit: %v", err) }
-	if committed.Global == nil || committed.Global.Toolchain != "" { t.Fatalf("derived toolchain must not be persisted: %+v", committed.Global) }
-	if committed.Global.Options[api.ChipOptionName] != "chip-b" { t.Fatalf("committed chip = %v, want chip-b", committed.Global.Options[api.ChipOptionName]) }
-	if _, ok := committed.Entries["board"]; ok { t.Fatalf("derived board option must remain sparse: %+v", committed.Entries["board"]) }
-	if committed.Entries["app"] == nil || committed.Entries["app"].Options["demo"] != "music" { t.Fatalf("explicit app/demo lost: %+v", committed.Entries["app"]) }
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if committed.Global == nil || committed.Global.Toolchain != "" {
+		t.Fatalf("derived toolchain must not be persisted: %+v", committed.Global)
+	}
+	if committed.Global.Options[api.ChipOptionName] != "chip-b" {
+		t.Fatalf("committed chip = %v, want chip-b", committed.Global.Options[api.ChipOptionName])
+	}
+	if _, ok := committed.Entries["board"]; ok {
+		t.Fatalf("derived board option must remain sparse: %+v", committed.Entries["board"])
+	}
+	if committed.Entries["app"] == nil || committed.Entries["app"].Options["demo"] != "music" {
+		t.Fatalf("explicit app/demo lost: %+v", committed.Entries["app"])
+	}
 }
 
 func TestFailedPreviewBlocksPublicationAndCanRetry(t *testing.T) {
 	leaf := newConfigFile()
 	r, err := ResolveProjectConfig(t.TempDir(), "", leaf)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ok := false
 	calls := 0
 	s := NewSession(SessionInput{Resolved: r, Scopes: []WorkbenchScope{{Name: DefaultUnitName, Preview: func(*ConfigFile) (Preview, bool) { return Preview{}, ok }}}})
 	s.Active().Set("//app", "flag", true)
 	write := func(*ResolvedProjectConfig) error { calls++; return nil }
-	if _, err := s.Commit(write); err == nil || !s.HasChanges() || calls != 0 { t.Fatalf("failed preview published: %v %d", err, calls) }
+	if _, err := s.Commit(write); err == nil || !s.HasChanges() || calls != 0 {
+		t.Fatalf("failed preview published: %v %d", err, calls)
+	}
 	ok = true
-	if _, err := s.Commit(write); err != nil || s.HasChanges() || calls != 1 { t.Fatalf("retry: %v %d", err, calls) }
+	if _, err := s.Commit(write); err != nil || s.HasChanges() || calls != 1 {
+		t.Fatalf("retry: %v %d", err, calls)
+	}
 }
 
 func TestSessionCachesSuccessfulPreviewOfUnchangedDraft(t *testing.T) {
@@ -120,10 +160,14 @@ func TestSessionCachesSuccessfulPreviewOfUnchangedDraft(t *testing.T) {
 		u.Revert("//app", "flag")
 		u.RefreshPreview()
 	}
-	if calls != 1 { t.Fatalf("unchanged draft ran preview %d times", calls) }
+	if calls != 1 {
+		t.Fatalf("unchanged draft ran preview %d times", calls)
+	}
 	u.Set("//app", "flag", true)
 	u.RefreshPreview()
-	if calls != 2 { t.Fatalf("changed draft did not run preview; calls=%d", calls) }
+	if calls != 2 {
+		t.Fatalf("changed draft did not run preview; calls=%d", calls)
+	}
 }
 
 func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
@@ -164,11 +208,21 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		DisplayDefaults: displayDefaults,
 	})
 	u := s.Active()
-	if s.HasChanges() { t.Fatal("fresh session should have no changes") }
-	if got := u.Get("", api.ToolchainOptionName); got != "arm-none-eabi" { t.Fatalf("toolchain = %v, want arm-none-eabi", got) }
-	if got := u.SelectedToolchain(); got != "arm-none-eabi" { t.Fatalf("SelectedToolchain = %q, want arm-none-eabi", got) }
-	if got := u.Get("", api.TargetOSOptionName); got != "none" { t.Fatalf("target_os = %v, want none", got) }
-	if got := u.Get("", api.TargetTripleOptionName); got != "arm-none-eabi" { t.Fatalf("target_triple = %v, want arm-none-eabi", got) }
+	if s.HasChanges() {
+		t.Fatal("fresh session should have no changes")
+	}
+	if got := u.Get("", api.ToolchainOptionName); got != "arm-none-eabi" {
+		t.Fatalf("toolchain = %v, want arm-none-eabi", got)
+	}
+	if got := u.SelectedToolchain(); got != "arm-none-eabi" {
+		t.Fatalf("SelectedToolchain = %q, want arm-none-eabi", got)
+	}
+	if got := u.Get("", api.TargetOSOptionName); got != "none" {
+		t.Fatalf("target_os = %v, want none", got)
+	}
+	if got := u.Get("", api.TargetTripleOptionName); got != "arm-none-eabi" {
+		t.Fatalf("target_triple = %v, want arm-none-eabi", got)
+	}
 	if res, ok := u.Resolved("", api.ToolchainOptionName); !ok || res.Provenance != ProvenanceChip || res.Owner != "hl/hl-soc-sdk/chip/py32f539" || res.Explicit {
 		t.Fatalf("resolved toolchain = %+v (ok=%v)", res, ok)
 	}
@@ -181,12 +235,22 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 			Owner:   "sdk/chip/rv32",
 		},
 	})
-	if got := u.Get("", api.ToolchainOptionName); got != "riscv-gcc" { t.Fatalf("switched toolchain = %v, want riscv-gcc", got) }
-	if got := u.Get("", api.TargetTripleOptionName); got != "riscv32-unknown-elf" { t.Fatalf("switched target_triple = %v, want riscv32-unknown-elf", got) }
-	if u.IsExplicit("", api.ToolchainOptionName) { t.Fatal("cascaded toolchain must remain non-explicit") }
+	if got := u.Get("", api.ToolchainOptionName); got != "riscv-gcc" {
+		t.Fatalf("switched toolchain = %v, want riscv-gcc", got)
+	}
+	if got := u.Get("", api.TargetTripleOptionName); got != "riscv32-unknown-elf" {
+		t.Fatalf("switched target_triple = %v, want riscv32-unknown-elf", got)
+	}
+	if u.IsExplicit("", api.ToolchainOptionName) {
+		t.Fatal("cascaded toolchain must remain non-explicit")
+	}
 	committed, err := s.Commit(nil)
-	if err != nil { t.Fatalf("Commit: %v", err) }
-	if committed.Global != nil && committed.Global.Toolchain != "" { t.Fatalf("derived toolchain must not be persisted: %+v", committed.Global) }
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if committed.Global != nil && committed.Global.Toolchain != "" {
+		t.Fatalf("derived toolchain must not be persisted: %+v", committed.Global)
+	}
 
 	conflictMsg := `active chip profile conflict: //a declares "py32f539", //b declares "rv32"`
 	u.ApplyPreview(Preview{
@@ -195,15 +259,27 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 			Conflict: conflictMsg,
 		},
 	})
-	if u.ChipConflict() != conflictMsg { t.Fatalf("ChipConflict = %q, want %q", u.ChipConflict(), conflictMsg) }
-	if got := u.SelectedToolchain(); got != "" { t.Fatalf("conflict SelectedToolchain = %q, want empty", got) }
-	if got := u.Get("", api.ToolchainOptionName); got != nil && got != "" { t.Fatalf("conflict Get(toolchain) = %v, want empty/nil", got) }
-	if got := u.Get("", api.TargetTripleOptionName); got != nil && got != "" { t.Fatalf("conflict Get(target_triple) = %v, want empty/nil", got) }
+	if u.ChipConflict() != conflictMsg {
+		t.Fatalf("ChipConflict = %q, want %q", u.ChipConflict(), conflictMsg)
+	}
+	if got := u.SelectedToolchain(); got != "" {
+		t.Fatalf("conflict SelectedToolchain = %q, want empty", got)
+	}
+	if got := u.Get("", api.ToolchainOptionName); got != nil && got != "" {
+		t.Fatalf("conflict Get(toolchain) = %v, want empty/nil", got)
+	}
+	if got := u.Get("", api.TargetTripleOptionName); got != nil && got != "" {
+		t.Fatalf("conflict Get(target_triple) = %v, want empty/nil", got)
+	}
 
 	u.Set("", api.ToolchainOptionName, "arm-none-eabi")
-	if u.ChipConflict() != "" || u.SelectedToolchain() != "arm-none-eabi" { t.Fatalf("explicit override over conflict = (tc=%q, conflict=%q)", u.SelectedToolchain(), u.ChipConflict()) }
+	if u.ChipConflict() != "" || u.SelectedToolchain() != "arm-none-eabi" {
+		t.Fatalf("explicit override over conflict = (tc=%q, conflict=%q)", u.SelectedToolchain(), u.ChipConflict())
+	}
 	u.Revert("", api.ToolchainOptionName)
-	if u.ChipConflict() != conflictMsg || u.SelectedToolchain() != "" { t.Fatalf("after revert over conflict = (tc=%q, conflict=%q)", u.SelectedToolchain(), u.ChipConflict()) }
+	if u.ChipConflict() != conflictMsg || u.SelectedToolchain() != "" {
+		t.Fatalf("after revert over conflict = (tc=%q, conflict=%q)", u.SelectedToolchain(), u.ChipConflict())
+	}
 
 	fwOpts := map[string]*api.Option{
 		api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "py32f539").SetValues("py32f539"),
@@ -220,8 +296,12 @@ func TestConfigSessionActiveChipStatePreviewAndConflict(t *testing.T) {
 		ActiveChip:       ActiveChipState{Known: true},
 		DisplayDefaults:  displayDefaults,
 	}).Active()
-	if got := fw.SelectedToolchain(); got != "host" { t.Fatalf("no-chip unit SelectedToolchain = %q, want host", got) }
-	if _, ok := fw.CurrentChipProfile(); ok { t.Fatal("no-chip unit should not report an active chip profile") }
+	if got := fw.SelectedToolchain(); got != "host" {
+		t.Fatalf("no-chip unit SelectedToolchain = %q, want host", got)
+	}
+	if _, ok := fw.CurrentChipProfile(); ok {
+		t.Fatal("no-chip unit should not report an active chip profile")
+	}
 }
 
 // testSingleSession keeps the old single-scope mapping available to tests only;
@@ -248,7 +328,9 @@ type singleSessionInput struct {
 
 func testSingleSession(in singleSessionInput) *ConfigSession {
 	preview := in.InitialPreview
-	if in.ActiveChip.Known && !preview.ActiveChip.Known { preview.ActiveChip = in.ActiveChip }
+	if in.ActiveChip.Known && !preview.ActiveChip.Known {
+		preview.ActiveChip = in.ActiveChip
+	}
 	scope := WorkbenchScope{
 		Name:             DefaultUnitName,
 		Install:          true,

@@ -34,8 +34,16 @@ func TestApplyEphemeralOverrideRequiresCanonicalPackageID(t *testing.T) {
 		Resolver: r,
 		DepGraph: r.Graph(),
 	}
-	if err := pipeline.Configure(ctx); err != nil { t.Fatal(err) }
-	if err := applyEphemeralOverrides(ctx, []inspectOverride{{pkgName: "kernel", optName: "debug", raw: "true"}}); err == nil { t.Fatal("short package name override unexpectedly succeeded") }
-	if err := applyEphemeralOverrides(ctx, []inspectOverride{{pkgName: name, optName: "debug", raw: "true"}}); err != nil { t.Fatal(err) }
-	if got := config.GetEntry(ctx.Config, name).Options["debug"]; got != true { t.Fatalf("%s:debug = %v, want true", name, got) }
+	if err := pipeline.Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyEphemeralOverrides(ctx, []inspectOverride{{pkgName: "kernel", optName: "debug", raw: "true"}}); err == nil {
+		t.Fatal("short package name override unexpectedly succeeded")
+	}
+	if err := applyEphemeralOverrides(ctx, []inspectOverride{{pkgName: name, optName: "debug", raw: "true"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := config.GetEntry(ctx.Config, name).Options["debug"]; got != true {
+		t.Fatalf("%s:debug = %v, want true", name, got)
+	}
 }

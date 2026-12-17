@@ -59,13 +59,19 @@ func Main(p *api.Package) {
 `, "__SETTERS__", test.setters))
 			for _, args := range [][]string{{"query"}, {"query", "targets"}} {
 				out, err := extensionCommand(t, state, project, args...)
-				if err != nil { t.Fatalf("%v: %v\n%s", args, err, out) }
+				if err != nil {
+					t.Fatalf("%v: %v\n%s", args, err, out)
+				}
 				for _, want := range []string{"app (binary)", "cmake_build (void)", "libc (static)"} {
-					if !strings.Contains(out, want) { t.Errorf("%v missing %q:\n%s", args, want, out) }
+					if !strings.Contains(out, want) {
+						t.Errorf("%v missing %q:\n%s", args, want, out)
+					}
 				}
 			}
 			for _, path := range []string{"build", "libc/build", "libc/cmake objects", "libc/cmake stage", "libc/unexpected-build"} {
-				if _, err := os.Stat(filepath.Join(project, filepath.FromSlash(path))); !os.IsNotExist(err) { t.Errorf("query created %s: %v", path, err) }
+				if _, err := os.Stat(filepath.Join(project, filepath.FromSlash(path))); !os.IsNotExist(err) {
+					t.Errorf("query created %s: %v", path, err)
+				}
 			}
 		})
 	}
@@ -127,12 +133,16 @@ func Main(p *api.Package) {
 				for _, args := range [][]string{{"query"}, {"query", "targets"}} {
 					out, err := extensionCommand(t, state, project, args...)
 					if test.missing == "" {
-						if err != nil || !strings.Contains(out, "ready (void)") { t.Errorf("%v: %v\n%s", args, err, out) }
+						if err != nil || !strings.Contains(out, "ready (void)") {
+							t.Errorf("%v: %v\n%s", args, err, out)
+						}
 					} else if err == nil || !strings.Contains(out, test.missing) || !strings.Contains(out, `invalid toolchain "pending"`) {
 						t.Errorf("%v did not report unavailable selected tool %q: %v\n%s", args, test.missing, err, out)
 					}
 				}
-				if _, err := os.Stat(filepath.Join(state, "installer-called")); !os.IsNotExist(err) { t.Fatalf("query invoked toolchain installer for %s: %v", cfg, err) }
+				if _, err := os.Stat(filepath.Join(state, "installer-called")); !os.IsNotExist(err) {
+					t.Fatalf("query invoked toolchain installer for %s: %v", cfg, err)
+				}
 			}
 		})
 	}
@@ -148,7 +158,9 @@ func Main(p *api.Package) {}`,
 	})
 	t.Setenv("PATH", t.TempDir())
 	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "query", "config", "//")
-	if code == 0 || !strings.Contains(stderr, "missing-toolchain-definition") { t.Fatalf("query config with unknown toolchain: exit %d\n%s\n%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stderr, "missing-toolchain-definition") {
+		t.Fatalf("query config with unknown toolchain: exit %d\n%s\n%s", code, stdout, stderr)
+	}
 }
 
 func TestQuerySkipsUnmaterializedLocalGitSources(t *testing.T) {
@@ -192,14 +204,22 @@ func Main(p *api.Package) {
 `)
 	for _, args := range [][]string{{"query"}, {"query", "targets"}} {
 		out, err := extensionCommand(t, state, project, args...)
-		if err != nil { t.Fatalf("%v: %v\n%s", args, err, out) }
-		if strings.Contains(out, "lib (static)") { t.Errorf("%v declared targets from an unmaterialized source tree:\n%s", args, out) }
-		if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) { t.Fatalf("%v fetched package sources: %v", args, err) }
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		if strings.Contains(out, "lib (static)") {
+			t.Errorf("%v declared targets from an unmaterialized source tree:\n%s", args, out)
+		}
+		if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
+			t.Fatalf("%v fetched package sources: %v", args, err)
+		}
 	}
 }
 
 func TestQueryTargetsMatchInspectForRemotePackages(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
 	state := t.TempDir()
 	repoDir := filepath.Join(state, "repos", "official")
 	writeExtensionFile(t, filepath.Join(repoDir, "packages", "d", "demo", "build.go"), `package main
@@ -236,39 +256,69 @@ func Main(p *api.Package) {
 }
 `)
 	missingTargets, stderr, code := runInspectCommandWithState(t, project, state, "query", "targets")
-	if code != 0 { t.Fatalf("query targets with missing remote source exit = %d, stderr = %q", code, stderr) }
-	if !strings.Contains(stderr, "Warning: package official/demo source is not materialized") { t.Fatalf("query targets stderr = %q, want missing-source warning", stderr) }
-	if strings.Contains(missingTargets, "official/demo:demo") { t.Fatalf("query targets declared targets without a source tree:\n%s", missingTargets) }
+	if code != 0 {
+		t.Fatalf("query targets with missing remote source exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stderr, "Warning: package official/demo source is not materialized") {
+		t.Fatalf("query targets stderr = %q, want missing-source warning", stderr)
+	}
+	if strings.Contains(missingTargets, "official/demo:demo") {
+		t.Fatalf("query targets declared targets without a source tree:\n%s", missingTargets)
+	}
 
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "official", "demo", "src", "demo.c"), "int demo(void) { return 0; }\n")
 
 	inspected, stderr, code := runInspectCommandWithState(t, project, state, "inspect")
-	if code != 0 { t.Fatalf("inspect exit = %d, stderr = %q", code, stderr) }
+	if code != 0 {
+		t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
+	}
 	envelope := decodeInspectEnvelope(t, inspected)
-	if envelope.Status != "ok" || envelope.Data == nil { t.Fatalf("envelope = %+v", envelope) }
+	if envelope.Status != "ok" || envelope.Data == nil {
+		t.Fatalf("envelope = %+v", envelope)
+	}
 	demo := inspectPackageNamed(t, envelope.Data, "official/demo")
-	if !demo.Needed || !demo.SourcePresent { t.Fatalf("remote package = %+v", demo) }
-	if len(demo.Targets) != 1 || demo.Targets[0].Name != "demo" || demo.Targets[0].Kind != string(api.TargetStatic) { t.Fatalf("remote targets = %+v", demo.Targets) }
+	if !demo.Needed || !demo.SourcePresent {
+		t.Fatalf("remote package = %+v", demo)
+	}
+	if len(demo.Targets) != 1 || demo.Targets[0].Name != "demo" || demo.Targets[0].Kind != string(api.TargetStatic) {
+		t.Fatalf("remote targets = %+v", demo.Targets)
+	}
 
 	want := make(map[string]bool)
 	for _, pkg := range envelope.Data.Packages {
-		if !pkg.Needed { continue }
-		for _, target := range pkg.Targets { want[pkg.Name+":"+target.Name+" ("+target.Kind+")"] = true }
+		if !pkg.Needed {
+			continue
+		}
+		for _, target := range pkg.Targets {
+			want[pkg.Name+":"+target.Name+" ("+target.Kind+")"] = true
+		}
 	}
 	listed, stderr, code := runInspectCommandWithState(t, project, state, "query", "targets")
-	if code != 0 { t.Fatalf("query targets exit = %d, stderr = %q", code, stderr) }
+	if code != 0 {
+		t.Fatalf("query targets exit = %d, stderr = %q", code, stderr)
+	}
 	got := make(map[string]bool)
 	for _, line := range strings.Split(strings.TrimSpace(listed), "\n") {
-		if line != "" { got[line] = true }
+		if line != "" {
+			got[line] = true
+		}
 	}
-	if len(got) != len(want) { t.Fatalf("query targets = %v, want %v", got, want) }
+	if len(got) != len(want) {
+		t.Fatalf("query targets = %v, want %v", got, want)
+	}
 	for line := range want {
-		if !got[line] { t.Errorf("query targets missing %q:\n%s", line, listed) }
+		if !got[line] {
+			t.Errorf("query targets missing %q:\n%s", line, listed)
+		}
 	}
 
 	tree, stderr, code := runInspectCommandWithState(t, project, state, "query")
-	if code != 0 { t.Fatalf("query exit = %d, stderr = %q", code, stderr) }
-	if !strings.Contains(tree, "official/demo:demo (static)") { t.Errorf("query tree does not label the remote target:\n%s", tree) }
+	if code != 0 {
+		t.Fatalf("query exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(tree, "official/demo:demo (static)") {
+		t.Errorf("query tree does not label the remote target:\n%s", tree)
+	}
 }
 
 func TestQueryWarnsAboutMissingNeededSources(t *testing.T) {
@@ -297,28 +347,48 @@ func TestQueryWarnsAboutMissingNeededSources(t *testing.T) {
 			warning := "Warning: package //lib source is not materialized; the next build will fetch https://example.invalid/lib.git (version 1.0.0)\n"
 
 			stdout, stderr, code := runInspectCommandWithState(t, project, state, test.args...)
-			if code != 0 { t.Fatalf("%v exit = %d, stderr = %q", test.args, code, stderr) }
-			if stderr != warning { t.Fatalf("%v stderr = %q, want %q", test.args, stderr, warning) }
-			if strings.Contains(stdout, "Warning:") { t.Fatalf("%v wrote the warning to stdout:\n%s", test.args, stdout) }
-			for _, want := range test.missingStdout {
-				if !strings.Contains(stdout, want) { t.Errorf("%v stdout missing %q:\n%s", test.args, want, stdout) }
+			if code != 0 {
+				t.Fatalf("%v exit = %d, stderr = %q", test.args, code, stderr)
 			}
-			if strings.Contains(stdout, "lib (static)") { t.Errorf("%v declared targets from an unmaterialized source tree:\n%s", test.args, stdout) }
-			if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) { t.Fatalf("%v fetched package sources: %v", test.args, err) }
+			if stderr != warning {
+				t.Fatalf("%v stderr = %q, want %q", test.args, stderr, warning)
+			}
+			if strings.Contains(stdout, "Warning:") {
+				t.Fatalf("%v wrote the warning to stdout:\n%s", test.args, stdout)
+			}
+			for _, want := range test.missingStdout {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("%v stdout missing %q:\n%s", test.args, want, stdout)
+				}
+			}
+			if strings.Contains(stdout, "lib (static)") {
+				t.Errorf("%v declared targets from an unmaterialized source tree:\n%s", test.args, stdout)
+			}
+			if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
+				t.Fatalf("%v fetched package sources: %v", test.args, err)
+			}
 
 			src := repo.NewSourceStore(filepath.Join(project, ".vmake_deps"), "").SourceDir("//lib")
 			writeExtensionFile(t, filepath.Join(src, "lib.c"), "int lib(void) { return 1; }\n")
-			if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
+			if _, err := exec.LookPath("git"); err != nil {
+				t.Skip("git not on PATH")
+			}
 			runGitLine(t, src, "init", "-q")
 			runGitLine(t, src, "config", "user.email", "test@example.com")
 			runGitLine(t, src, "config", "user.name", "test")
 			runGitLine(t, src, "add", "-A")
 			runGitLine(t, src, "commit", "-q", "-m", "materialized")
 			stdout, stderr, code = runInspectCommandWithState(t, project, state, test.args...)
-			if code != 0 { t.Fatalf("%v materialized exit = %d, stderr = %q", test.args, code, stderr) }
-			if stderr != "" { t.Fatalf("%v materialized stderr = %q, want none", test.args, stderr) }
+			if code != 0 {
+				t.Fatalf("%v materialized exit = %d, stderr = %q", test.args, code, stderr)
+			}
+			if stderr != "" {
+				t.Fatalf("%v materialized stderr = %q, want none", test.args, stderr)
+			}
 			for _, want := range test.materializedStdout {
-				if !strings.Contains(stdout, want) { t.Errorf("%v materialized stdout missing %q:\n%s", test.args, want, stdout) }
+				if !strings.Contains(stdout, want) {
+					t.Errorf("%v materialized stdout missing %q:\n%s", test.args, want, stdout)
+				}
 			}
 		})
 	}
@@ -421,7 +491,9 @@ func Main(p *api.Package) {
 `)
 
 	out, err := extensionCommand(t, state, project, "query")
-	if err != nil { t.Fatalf("query: %v\n%s", err, out) }
+	if err != nil {
+		t.Fatalf("query: %v\n%s", err, out)
+	}
 	want := strings.Join([]string{
 		"//:app (binary) [.]",
 		"├── //kernel:kernel (object) [kernel]",
@@ -432,10 +504,18 @@ func Main(p *api.Package) {
 		"    ├── //kernel:kernel (object) (*)",
 		"    └── //crypto:libcrypto (static) (*)",
 	}, "\n")
-	if !strings.Contains(out, want) { t.Errorf("compact tree missing expected block:\n%s\ngot:\n%s", want, out) }
-	if strings.Contains(out, "empty") { t.Errorf("empty root package was printed:\n%s", out) }
-	if got := strings.Count(out, "//kernel:kernel (object) [kernel]"); got != 1 { t.Errorf("kernel expanded %d times, want once:\n%s", got, out) }
-	if got := strings.Count(out, "//crypto:libcrypto (static) [crypto]"); got != 1 { t.Errorf("crypto expanded %d times, want once:\n%s", got, out) }
+	if !strings.Contains(out, want) {
+		t.Errorf("compact tree missing expected block:\n%s\ngot:\n%s", want, out)
+	}
+	if strings.Contains(out, "empty") {
+		t.Errorf("empty root package was printed:\n%s", out)
+	}
+	if got := strings.Count(out, "//kernel:kernel (object) [kernel]"); got != 1 {
+		t.Errorf("kernel expanded %d times, want once:\n%s", got, out)
+	}
+	if got := strings.Count(out, "//crypto:libcrypto (static) [crypto]"); got != 1 {
+		t.Errorf("crypto expanded %d times, want once:\n%s", got, out)
+	}
 }
 
 func TestQueryToleratesMissingSourceTargetPanic(t *testing.T) {
@@ -443,12 +523,24 @@ func TestQueryToleratesMissingSourceTargetPanic(t *testing.T) {
 	state := t.TempDir()
 	for _, args := range [][]string{{"query"}, {"query", "targets"}} {
 		stdout, stderr, code := runInspectCommandWithState(t, project, state, args...)
-		if code != 0 { t.Fatalf("%v exit = %d, want 0 (stderr %q)", args, code, stderr) }
-		if !strings.Contains(stdout, "//:app (binary)") { t.Errorf("%v stdout is missing the declared root target:\n%s", args, stdout) }
-		if strings.Contains(stdout, "lib (static)") { t.Errorf("%v declared targets from an unmaterialized source tree:\n%s", args, stdout) }
-		if strings.Contains(stderr, "panic") || strings.Contains(stderr, "cannot declare targets") { t.Errorf("%v ran OnBuild for a package whose source is missing:\n%s", args, stderr) }
-		if !strings.Contains(stderr, "Warning: package //lib source is not materialized") { t.Errorf("%v stderr is missing the source warning:\n%s", args, stderr) }
-		if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) { t.Fatalf("%v fetched package sources: %v", args, err) }
+		if code != 0 {
+			t.Fatalf("%v exit = %d, want 0 (stderr %q)", args, code, stderr)
+		}
+		if !strings.Contains(stdout, "//:app (binary)") {
+			t.Errorf("%v stdout is missing the declared root target:\n%s", args, stdout)
+		}
+		if strings.Contains(stdout, "lib (static)") {
+			t.Errorf("%v declared targets from an unmaterialized source tree:\n%s", args, stdout)
+		}
+		if strings.Contains(stderr, "panic") || strings.Contains(stderr, "cannot declare targets") {
+			t.Errorf("%v ran OnBuild for a package whose source is missing:\n%s", args, stderr)
+		}
+		if !strings.Contains(stderr, "Warning: package //lib source is not materialized") {
+			t.Errorf("%v stderr is missing the source warning:\n%s", args, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
+			t.Fatalf("%v fetched package sources: %v", args, err)
+		}
 	}
 }
 
@@ -457,12 +549,22 @@ func TestQueryToleratesTargetDeclarationFailure(t *testing.T) {
 	state := t.TempDir()
 	for _, args := range [][]string{{"query"}, {"query", "targets"}} {
 		stdout, stderr, code := runInspectCommandWithState(t, project, state, args...)
-		if code != 0 { t.Fatalf("%v exit = %d, want 0 (stderr %q)", args, code, stderr) }
-		if !strings.Contains(stdout, "//:app (binary)") { t.Errorf("%v stdout is missing the declared root target:\n%s", args, stdout) }
+		if code != 0 {
+			t.Fatalf("%v exit = %d, want 0 (stderr %q)", args, code, stderr)
+		}
+		if !strings.Contains(stdout, "//:app (binary)") {
+			t.Errorf("%v stdout is missing the declared root target:\n%s", args, stdout)
+		}
 		warning := "Warning: cannot declare targets for //lib:"
-		if !strings.Contains(stderr, warning) { t.Fatalf("%v stderr is missing %q:\n%s", args, warning, stderr) }
-		if got := strings.Count(stderr, warning); got != 1 { t.Errorf("%v wrote %d %q warnings, want 1:\n%s", args, got, warning, stderr) }
-		if strings.Contains(stderr, "Error:") { t.Errorf("%v failed instead of degrading:\n%s", args, stderr) }
+		if !strings.Contains(stderr, warning) {
+			t.Fatalf("%v stderr is missing %q:\n%s", args, warning, stderr)
+		}
+		if got := strings.Count(stderr, warning); got != 1 {
+			t.Errorf("%v wrote %d %q warnings, want 1:\n%s", args, got, warning, stderr)
+		}
+		if strings.Contains(stderr, "Error:") {
+			t.Errorf("%v failed instead of degrading:\n%s", args, stderr)
+		}
 	}
 }
 

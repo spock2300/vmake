@@ -31,7 +31,11 @@ type pkgCleanEntry = pipeline.PkgCleanEntry
 func (app *cliApp) runClean(cmd *cobra.Command, args []string) {
 	app.commandStorageLocks()
 	ctx, ok := app.openCleanProject(cleanAllFlag)
-	if ok { defer closeProject(ctx) }
-	if ok || cleanAllFlag { fatalErr(buildreport.InvalidateReports(findProjectDir())) }
+	if ok {
+		defer closeProject(ctx)
+	}
+	if ok || cleanAllFlag {
+		fatalErr(buildreport.InvalidateReports(findProjectDir()))
+	}
 	fatalErr(pipeline.RunCleanUnits(ctx, ok, cleanAllFlag, append([]string(nil), app.currentCommandSession().units...)))
 }

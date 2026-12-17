@@ -58,7 +58,9 @@ func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
 				t.Fatalf("BindNewPhaseState(%s) = nil error, want BindPhaseError(%s)", tt.name, tt.fact)
 			} else if phaseErr, ok := err.(*BindPhaseError); !ok {
 				t.Fatalf("error = %T (%v), want *BindPhaseError", err, err)
-			} else if phaseErr.Fact != tt.fact { t.Fatalf("BindPhaseError.Fact = %q, want %q", phaseErr.Fact, tt.fact) }
+			} else if phaseErr.Fact != tt.fact {
+				t.Fatalf("BindPhaseError.Fact = %q, want %q", phaseErr.Fact, tt.fact)
+			}
 		})
 	}
 }
@@ -88,15 +90,25 @@ func TestBindNewPhaseStateAllowsIndependentToolchainAndCleanWithoutCompiler(t *t
 
 func TestBindNewPhaseStateDefaultsBudgetAndGlobals(t *testing.T) {
 	state, err := BindNewPhaseState(testBuildFacts(NewPackage().SetName("//app"), "//app", "/src", "/build"))
-	if err != nil { t.Fatalf("BindNewPhaseState: %v", err) }
-	if state.buildRuntime != nil { t.Fatalf("buildRuntime = %+v, want nil for an absent budget", state.buildRuntime) }
-	if state.globalCFlags != nil || state.globalLinks != nil { t.Fatalf("global flags = %v/%v, want nil", state.globalCFlags, state.globalLinks) }
+	if err != nil {
+		t.Fatalf("BindNewPhaseState: %v", err)
+	}
+	if state.buildRuntime != nil {
+		t.Fatalf("buildRuntime = %+v, want nil for an absent budget", state.buildRuntime)
+	}
+	if state.globalCFlags != nil || state.globalLinks != nil {
+		t.Fatalf("global flags = %v/%v, want nil", state.globalCFlags, state.globalLinks)
+	}
 }
 
 func TestEmptyCallbacksStillRequireMatchingPhase(t *testing.T) {
 	facts := testBuildFacts(NewPackage().SetName("//app"), "//app", t.TempDir(), t.TempDir())
-	if err := BindEvalClean(BindLifecycleInput{Facts: facts}); err == nil { t.Error("clean accepted build facts") }
-	if _, err := BindEvalConfigureDeps(BindConfigureDepsInput{Facts: facts}); err == nil { t.Error("configure-deps accepted build facts") }
+	if err := BindEvalClean(BindLifecycleInput{Facts: facts}); err == nil {
+		t.Error("clean accepted build facts")
+	}
+	if _, err := BindEvalConfigureDeps(BindConfigureDepsInput{Facts: facts}); err == nil {
+		t.Error("configure-deps accepted build facts")
+	}
 }
 
 func TestBindEvalInstallRejectsBuildPhaseFacts(t *testing.T) {
@@ -105,7 +117,9 @@ func TestBindEvalInstallRejectsBuildPhaseFacts(t *testing.T) {
 	facts := testBuildFacts(pkg, "//app", t.TempDir(), "")
 	facts.Toolchain = nil
 	_, err := BindEvalInstall(BindLifecycleInput{Facts: facts})
-	if e, ok := err.(*BindPhaseError); !ok || e.Phase != BindPhaseInstall || e.Fact != "Phase" { t.Fatalf("wrong-phase error = %#v", err) }
+	if e, ok := err.(*BindPhaseError); !ok || e.Phase != BindPhaseInstall || e.Fact != "Phase" {
+		t.Fatalf("wrong-phase error = %#v", err)
+	}
 }
 
 func TestBindEvalInstallSuppliesPhaseFacts(t *testing.T) {
@@ -130,11 +144,21 @@ func TestBindEvalInstallSuppliesPhaseFacts(t *testing.T) {
 			Toolchain: tc,
 		},
 	})
-	if err != nil { t.Fatalf("BindEvalInstall: %v", err) }
-	if gotToolchain != tc { t.Fatalf("InstallContext.Toolchain() = %v, want %v", gotToolchain, tc) }
-	if gotBuildDir != "/build" { t.Fatalf("InstallContext.BuildDir() = %q, want /build", gotBuildDir) }
-	if gotTargetOS != "none" { t.Fatalf("InstallContext.TargetOS() = %q, want none", gotTargetOS) }
-	if len(res.Items) != 1 { t.Fatalf("install items = %d, want 1", len(res.Items)) }
+	if err != nil {
+		t.Fatalf("BindEvalInstall: %v", err)
+	}
+	if gotToolchain != tc {
+		t.Fatalf("InstallContext.Toolchain() = %v, want %v", gotToolchain, tc)
+	}
+	if gotBuildDir != "/build" {
+		t.Fatalf("InstallContext.BuildDir() = %q, want /build", gotBuildDir)
+	}
+	if gotTargetOS != "none" {
+		t.Fatalf("InstallContext.TargetOS() = %q, want none", gotTargetOS)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("install items = %d, want 1", len(res.Items))
+	}
 }
 
 func TestBindEvalCleanSuppliesPhaseFacts(t *testing.T) {
@@ -160,9 +184,15 @@ func TestBindEvalCleanSuppliesPhaseFacts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("BindEvalClean: %v", err)
 	}
-	if gotBuildDir != "/build" { t.Fatalf("CleanContext.BuildDir() = %q, want /build", gotBuildDir) }
-	if gotTargetOS != "none" { t.Fatalf("CleanContext.TargetOS() = %q, want none", gotTargetOS) }
-	if gotToolchain != tc { t.Fatalf("CleanContext.Toolchain() = %v, want %v", gotToolchain, tc) }
+	if gotBuildDir != "/build" {
+		t.Fatalf("CleanContext.BuildDir() = %q, want /build", gotBuildDir)
+	}
+	if gotTargetOS != "none" {
+		t.Fatalf("CleanContext.TargetOS() = %q, want none", gotTargetOS)
+	}
+	if gotToolchain != tc {
+		t.Fatalf("CleanContext.Toolchain() = %v, want %v", gotToolchain, tc)
+	}
 }
 
 func TestBindEvalCleanWithoutToolchainFailsOnlyWhenAsked(t *testing.T) {
@@ -203,8 +233,12 @@ func TestBindEvalConfigureDepsSuppliesPlatform(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("BindEvalConfigureDeps: %v", err)
 	}
-	if gotTargetOS != "none" { t.Fatalf("DepConfigContext.TargetOS() = %q, want none", gotTargetOS) }
-	if gotSourceDir != srcDir { t.Fatalf("DepConfigContext.SourceDir() = %q, want %q", gotSourceDir, srcDir) }
+	if gotTargetOS != "none" {
+		t.Fatalf("DepConfigContext.TargetOS() = %q, want none", gotTargetOS)
+	}
+	if gotSourceDir != srcDir {
+		t.Fatalf("DepConfigContext.SourceDir() = %q, want %q", gotSourceDir, srcDir)
+	}
 }
 
 func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
@@ -227,7 +261,13 @@ func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
 			},
 		},
 	})
-	if err != nil { t.Fatalf("BindEvalBuild: %v", err) }
-	if res.Ctx.ActiveProfile() != "default" || res.Ctx.ProjectRoot() != "/project" { t.Fatalf("host facts = profile %q root %q", res.Ctx.ActiveProfile(), res.Ctx.ProjectRoot()) }
-	if got := res.Ctx.OptionSource(" flavor "); got != "shared:flavor" || calls != 1 { t.Fatalf("OptionSource = %q calls=%d", got, calls) }
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	if res.Ctx.ActiveProfile() != "default" || res.Ctx.ProjectRoot() != "/project" {
+		t.Fatalf("host facts = profile %q root %q", res.Ctx.ActiveProfile(), res.Ctx.ProjectRoot())
+	}
+	if got := res.Ctx.OptionSource(" flavor "); got != "shared:flavor" || calls != 1 {
+		t.Fatalf("OptionSource = %q calls=%d", got, calls)
+	}
 }

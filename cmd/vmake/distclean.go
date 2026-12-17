@@ -44,7 +44,9 @@ func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
 	if ok {
 		vlog.Info("")
 		vlog.Info("Executing OnClean...")
-		if err := pipeline.ExecuteCleanHooks(ctx, false, false, false); err != nil { vlog.Error("Skipping OnClean: %v", err) }
+		if err := pipeline.ExecuteCleanHooks(ctx, false, false, false); err != nil {
+			vlog.Error("Skipping OnClean: %v", err)
+		}
 	}
 
 	fatalErr(pipeline.CleanAllPackages(ctx))
@@ -55,7 +57,9 @@ func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
 
 	if distCleanPurgeSources {
 		pipeline.RemoveIfExists(getDepsDir(), "", ".vmake_deps/", true)
-	} else if fs.FileExists(getDepsDir()) { vlog.Info("Kept downloaded sources under .vmake_deps/ (use --purge-sources to remove them)") }
+	} else if fs.FileExists(getDepsDir()) {
+		vlog.Info("Kept downloaded sources under .vmake_deps/ (use --purge-sources to remove them)")
+	}
 
 	vlog.Info("Distclean completed!")
 }

@@ -47,7 +47,9 @@ type fileDigest struct {
 	Hash string `json:"hash"`
 }
 
-func stampPath(s Settings) string { return filepath.Join(s.BuildDir, StampName) }
+func stampPath(s Settings) string {
+	return filepath.Join(s.BuildDir, StampName)
+}
 
 // stampState reports whether the recorded configure output can be reused and
 // returns the fingerprint computed for the current tree. A required
@@ -56,9 +58,15 @@ func stampPath(s Settings) string { return filepath.Join(s.BuildDir, StampName) 
 // computed (unusable stamp, missing configure output, hashing error).
 func stampState(s Settings, args []string, cmakePath string) (string, bool) {
 	var stamp stamp
-	if err := jsonio.Load(stampPath(s), &stamp); err != nil { return "", false }
-	if stamp.Version != StampVersion || stamp.Fingerprint == "" { return "", false }
-	if !outputPresent(s, args) { return "", false }
+	if err := jsonio.Load(stampPath(s), &stamp); err != nil {
+		return "", false
+	}
+	if stamp.Version != StampVersion || stamp.Fingerprint == "" {
+		return "", false
+	}
+	if !outputPresent(s, args) {
+		return "", false
+	}
 	fingerprint, err := computeFingerprint(s, args, cmakePath)
 	if err != nil {
 		vlog.Debug("  cmake configure: fingerprint unavailable: %v", err)
@@ -76,10 +84,16 @@ func stampState(s Settings, args []string, cmakePath string) (string, bool) {
 // and, when the generator is known, its top-level build file. A hand-deleted
 // build.ninja or Makefile must force configure rather than fail a later build.
 func outputPresent(s Settings, args []string) bool {
-	if !isRegularFile(filepath.Join(s.BuildDir, "CMakeCache.txt")) { return false }
-	if info, err := os.Stat(filepath.Join(s.BuildDir, "CMakeFiles")); err != nil || !info.IsDir() { return false }
+	if !isRegularFile(filepath.Join(s.BuildDir, "CMakeCache.txt")) {
+		return false
+	}
+	if info, err := os.Stat(filepath.Join(s.BuildDir, "CMakeFiles")); err != nil || !info.IsDir() {
+		return false
+	}
 	main := generatorMainFileForHost(args, s.HostOS)
-	if main == "" { return true }
+	if main == "" {
+		return true
+	}
 	return isRegularFile(filepath.Join(s.BuildDir, main))
 }
 
@@ -92,13 +106,21 @@ func isRegularFile(path string) bool {
 // writes next to CMakeCache.txt, or "" when the generator cannot be determined
 // (configure presets) or is not one VMake manages. An unknown generator keeps
 // only the CMakeFiles requirement.
-func generatorMainFile(args []string) string { return generatorMainFileForHost(args, runtime.GOOS) }
+func generatorMainFile(args []string) string {
+	return generatorMainFileForHost(args, runtime.GOOS)
+}
 
 func generatorMainFileForHost(args []string, hostOS string) string {
-	if HasOption(args, "--preset") { return "" }
+	if HasOption(args, "--preset") {
+		return ""
+	}
 	generator := generatorFromArgs(args)
-	if generator == "" { generator = os.Getenv("CMAKE_GENERATOR") }
-	if generator == "" { generator, _ = generatorDefault(hostOS) }
+	if generator == "" {
+		generator = os.Getenv("CMAKE_GENERATOR")
+	}
+	if generator == "" {
+		generator, _ = generatorDefault(hostOS)
+	}
 	lower := strings.ToLower(generator)
 	switch {
 	case strings.Contains(lower, "ninja"):
@@ -113,22 +135,32 @@ func generatorMainFileForHost(args []string, hostOS string) string {
 func generatorFromArgs(args []string) string {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" { break }
+		if arg == "--" {
+			break
+		}
 		if arg == "-G" {
-			if i+1 < len(args) { return args[i+1] }
+			if i+1 < len(args) {
+				return args[i+1]
+			}
 			return ""
 		}
-		if len(arg) > 2 && strings.HasPrefix(arg, "-G") { return arg[2:] }
+		if len(arg) > 2 && strings.HasPrefix(arg, "-G") {
+			return arg[2:]
+		}
 	}
 	return ""
 }
 
 func writeStamp(s Settings, args []string, cmakePath, fingerprint string) error {
-	if cmakePath == "" { cmakePath, _ = resolvePath(s) }
+	if cmakePath == "" {
+		cmakePath, _ = resolvePath(s)
+	}
 	if fingerprint == "" {
 		var err error
 		fingerprint, err = computeFingerprint(s, args, cmakePath)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 	}
 	return jsonio.Save(stampPath(s), stamp{
 		Version:     StampVersion,
@@ -141,11 +173,15 @@ func writeStamp(s Settings, args []string, cmakePath, fingerprint string) error 
 func computeFingerprint(s Settings, args []string, cmakePath string) (string, error) {
 	if cmakePath == "" {
 		path, err := resolvePath(s)
-		if err != nil || path == "" { return "", fmt.Errorf("cmake executable not found") }
+		if err != nil || path == "" {
+			return "", fmt.Errorf("cmake executable not found")
+		}
 		cmakePath = path
 	}
 	files, err := inputFiles(s)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	return digestValue(fingerprint{
 		Version:     StampVersion,
 		HostOS:      s.HostOS,
@@ -158,7 +194,9 @@ func computeFingerprint(s Settings, args []string, cmakePath string) (string, er
 }
 
 func inputFiles(s Settings) ([]fileDigest, error) {
-	if s.SourceDir == "" { return []fileDigest{}, nil }
+	if s.SourceDir == "" {
+		return []fileDigest{}, nil
+	}
 	// SourceDir can be a symlink (local SetGit packages); WalkDir does not
 	// descend into a symlinked root, so scan the resolved tree.
 	scanRoot := resolveSymlinks(s.SourceDir)
@@ -168,37 +206,61 @@ func inputFiles(s Settings) ([]fileDigest, error) {
 	// build keys of the same project; an unrelated upstream build/ directory must
 	// stay in the fingerprint.
 	roots := []string{s.BuildRoot, s.BuildDir}
-	if s.BuildRoot != "" { roots = append(roots, filepath.Dir(s.BuildRoot)) }
+	if s.BuildRoot != "" {
+		roots = append(roots, filepath.Dir(s.BuildRoot))
+	}
 	excluded := make(map[string]bool)
 	for _, dir := range roots {
-		if dir == "" { continue }
-		if clean, ok := nestedPath(scanRoot, resolveSymlinks(dir)); ok { excluded[clean] = true }
+		if dir == "" {
+			continue
+		}
+		if clean, ok := nestedPath(scanRoot, resolveSymlinks(dir)); ok {
+			excluded[clean] = true
+		}
 	}
 	files := []fileDigest{}
 	err := filepath.WalkDir(scanRoot, func(path string, entry os.DirEntry, err error) error {
-		if err != nil { return nil }
-		if entry.IsDir() {
-			if path == scanRoot { return nil }
-			name := entry.Name()
-			if name == ".git" || name == ".vmake_deps" || name == "CMakeFiles" || excluded[filepath.Clean(path)] { return filepath.SkipDir }
+		if err != nil {
 			return nil
 		}
-		if entry.Name() == "cmake_install.cmake" || !isInputFile(entry.Name()) { return nil }
+		if entry.IsDir() {
+			if path == scanRoot {
+				return nil
+			}
+			name := entry.Name()
+			if name == ".git" || name == ".vmake_deps" || name == "CMakeFiles" || excluded[filepath.Clean(path)] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.Name() == "cmake_install.cmake" || !isInputFile(entry.Name()) {
+			return nil
+		}
 		data, err := os.ReadFile(path)
-		if err != nil { return nil }
+		if err != nil {
+			return nil
+		}
 		rel, err := filepath.Rel(scanRoot, path)
-		if err != nil { return nil }
+		if err != nil {
+			return nil
+		}
 		files = append(files, fileDigest{Rel: filepath.ToSlash(rel), Hash: hashBytes(data)})
 		return nil
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Rel < files[j].Rel })
 	return files, nil
 }
 
 func resolveSymlinks(path string) string {
-	if path == "" { return "" }
-	if resolved, err := filepath.EvalSymlinks(path); err == nil { return filepath.Clean(resolved) }
+	if path == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
 	return filepath.Clean(path)
 }
 
@@ -211,11 +273,17 @@ func isInputFile(name string) bool {
 }
 
 func nestedPath(root, dir string) (string, bool) {
-	if dir == "" { return "", false }
+	if dir == "" {
+		return "", false
+	}
 	cleanRoot := filepath.Clean(root)
 	cleanDir := filepath.Clean(dir)
-	if cleanDir == cleanRoot { return "", false }
-	if !strings.HasPrefix(cleanDir, cleanRoot+string(filepath.Separator)) { return "", false }
+	if cleanDir == cleanRoot {
+		return "", false
+	}
+	if !strings.HasPrefix(cleanDir, cleanRoot+string(filepath.Separator)) {
+		return "", false
+	}
 	return cleanDir, true
 }
 
@@ -231,18 +299,28 @@ var executableDigests = struct {
 }{entries: make(map[string]executableDigestEntry)}
 
 // resolvePath returns the cmake program without reading it.
-func resolvePath(s Settings) (string, error) { return exec.LookPathInEnvPath("cmake", commandPath(s)) }
+func resolvePath(s Settings) (string, error) {
+	return exec.LookPathInEnvPath("cmake", commandPath(s))
+}
 
 func executableDigest(path string) string {
-	if path == "" { return "" }
+	if path == "" {
+		return ""
+	}
 	info, err := os.Stat(path)
-	if err != nil { return "" }
+	if err != nil {
+		return ""
+	}
 	executableDigests.Lock()
 	entry, ok := executableDigests.entries[path]
 	executableDigests.Unlock()
-	if ok && fs.SameStat(entry.info, info) { return entry.digest }
+	if ok && fs.SameStat(entry.info, info) {
+		return entry.digest
+	}
 	data, err := os.ReadFile(path)
-	if err != nil { return "" }
+	if err != nil {
+		return ""
+	}
 	digest := hashBytes(data)
 	executableDigests.Lock()
 	executableDigests.entries[path] = executableDigestEntry{info: info, digest: digest}
@@ -252,13 +330,17 @@ func executableDigest(path string) string {
 
 func ResolveExecutable(s Settings) (string, string) {
 	path, err := resolvePath(s)
-	if err != nil || path == "" { return "", "" }
+	if err != nil || path == "" {
+		return "", ""
+	}
 	return path, executableDigest(path)
 }
 
 // hostOS is the host Settings.HostOS names, defaulting to the running host.
 func (s Settings) hostOS() string {
-	if s.HostOS != "" { return s.HostOS }
+	if s.HostOS != "" {
+		return s.HostOS
+	}
 	return runtime.GOOS
 }
 
@@ -270,13 +352,19 @@ func environment(s Settings) map[string]string {
 	env := make(map[string]string)
 	for _, item := range os.Environ() {
 		key, value, ok := strings.Cut(item, "=")
-		if !ok { continue }
-		if s.hostOS() == "windows" { key = strings.ToUpper(key) }
+		if !ok {
+			continue
+		}
+		if s.hostOS() == "windows" {
+			key = strings.ToUpper(key)
+		}
 		env[key] = value
 	}
 	if s.Toolchain != nil {
 		for key, value := range s.Toolchain.CommandEnv() {
-			if s.hostOS() == "windows" { key = strings.ToUpper(key) }
+			if s.hostOS() == "windows" {
+				key = strings.ToUpper(key)
+			}
 			env[key] = value
 		}
 	}
@@ -288,8 +376,12 @@ func environment(s Settings) map[string]string {
 // ConfigureArgs must pass it explicitly: CMake would pick a Visual Studio
 // generator on Windows, while on Unix its own default already applies.
 func generatorDefault(hostOS string) (generator string, pinned bool) {
-	if hostOS == "" { hostOS = runtime.GOOS }
-	if hostOS == "windows" { return "Ninja", true }
+	if hostOS == "" {
+		hostOS = runtime.GOOS
+	}
+	if hostOS == "windows" {
+		return "Ninja", true
+	}
 	return "Unix Makefiles", false
 }
 
@@ -297,7 +389,11 @@ func generatorDefault(hostOS string) (generator string, pinned bool) {
 // toolchain-augmented PATH when the toolchain contributes one, otherwise the
 // inherited process PATH.
 func commandPath(s Settings) string {
-	if s.Toolchain != nil { if path := s.Toolchain.CommandEnv()["PATH"]; path != "" { return path } }
+	if s.Toolchain != nil {
+		if path := s.Toolchain.CommandEnv()["PATH"]; path != "" {
+			return path
+		}
+	}
 	return os.Getenv("PATH")
 }
 
@@ -308,9 +404,13 @@ func configureEnv(s Settings) map[string]string {
 	env := make(map[string]string)
 	for key, value := range inherited {
 		upper := strings.ToUpper(key)
-		if envOverridden(upper) { continue }
+		if envOverridden(upper) {
+			continue
+		}
 		if upper == "PATH" || strings.HasPrefix(upper, "CMAKE_") || envsig.Allowed(upper) {
-			if s.hostOS() == "windows" { key = upper }
+			if s.hostOS() == "windows" {
+				key = upper
+			}
 			env[key] = value
 		}
 	}
@@ -330,8 +430,13 @@ func envOverridden(key string) bool {
 
 func digestValue(value any) (string, error) {
 	data, err := json.Marshal(value)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	return hashBytes(data), nil
 }
 
-func hashBytes(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
+func hashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}

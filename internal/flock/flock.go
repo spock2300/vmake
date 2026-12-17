@@ -29,8 +29,12 @@ func AcquireShared(lockFile string) (*FileLock, error) {
 // or its parents. A fresh workspace has no existing lock to hold.
 func AcquireSharedExisting(lockFile string) (*FileLock, error) {
 	f, err := os.Open(lockFile)
-	if os.IsNotExist(err) { return nil, nil }
-	if err != nil { return nil, err }
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	return acquireFile(context.Background(), f, true)
 }
 
@@ -43,11 +47,19 @@ func AcquireSharedContext(ctx context.Context, lockFile string) (*FileLock, erro
 }
 
 func acquire(ctx context.Context, lockFile string, shared bool) (*FileLock, error) {
-	if ctx == nil { ctx = context.Background() }
-	if err := ctx.Err(); err != nil { return nil, err }
-	if err := fs.EnsureDir(filepath.Dir(lockFile)); err != nil { return nil, err }
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := fs.EnsureDir(filepath.Dir(lockFile)); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(lockFile, os.O_CREATE|os.O_RDWR, 0644)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return acquireFile(ctx, f, shared)
 }
 
@@ -82,7 +94,9 @@ func acquireFile(ctx context.Context, f *os.File, shared bool) (*FileLock, error
 }
 
 func (l *FileLock) Release() error {
-	if l == nil { return nil }
+	if l == nil {
+		return nil
+	}
 	unlockFile(l.file, l.state)
 	return l.file.Close()
 }

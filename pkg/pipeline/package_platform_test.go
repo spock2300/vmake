@@ -39,7 +39,9 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 	} {
 		for _, dryRun := range []bool{false, true} {
 			name := test.name + "/build"
-			if dryRun { name = test.name + "/inspect" }
+			if dryRun {
+				name = test.name + "/inspect"
+			}
 			t.Run(name, func(t *testing.T) {
 				root := t.TempDir()
 				r := resolver.NewResolver(nil, root)
@@ -51,7 +53,9 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 				globals.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
 				globals.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("arm-none-eabi")
 				locals := api.NewConfigContext("app")
-				for key, value := range test.local { locals.Option(key).SetType(api.OptionString).SetDefault(value) }
+				for key, value := range test.local {
+					locals.Option(key).SetType(api.OptionString).SetDefault(value)
+				}
 				ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), staticFacts: &staticPackageFacts{globalOptions: globals.GetOptions(), options: map[string]map[string]*api.Option{"app": locals.GetOptions()}}}
 				ctx.Paths = &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}
 				ctx.Config.Global.Options = test.global
@@ -75,7 +79,9 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 				})
 				dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build")}
 				if dryRun {
-					if _, err := DeclareTargets(ctx, "app", dirs, tc, cfg.GlobalValues); err != nil { t.Fatal(err) }
+					if _, err := DeclareTargets(ctx, "app", dirs, tc, cfg.GlobalValues); err != nil {
+						t.Fatal(err)
+					}
 				} else {
 					s := newBuildPhaseState(ctx, BuildOptions{})
 					s.cfg = cfg
@@ -83,7 +89,9 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 					s.allPkgOptions = map[string]map[string]any{"app": test.explicit}
 					s.allTargets = make(map[string]map[string]*api.Target)
 					s.buildCtxs = make(map[string]*api.BuildContext)
-					if err := s.executeOnePackage("app", node); err != nil { t.Fatal(err) }
+					if err := s.executeOnePackage("app", node); err != nil {
+						t.Fatal(err)
+					}
 				}
 			})
 		}
@@ -96,12 +104,20 @@ func TestPackagePlatformRawValuesAndInputIsolation(t *testing.T) {
 		ctx.Config.Global.Options = map[string]any{api.TargetOSOptionName: rawOS, api.TargetTripleOptionName: ""}
 		config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{"enabled": true}})
 		values, err := PackageConfigValues(ctx, "app", ProjectGlobalValues(ctx))
-		if err != nil { t.Fatal(err) }
-		if values[api.TargetOSOptionName] != rawOS || values[api.TargetTripleOptionName] != "" { t.Errorf("raw platform values = %#v", values) }
+		if err != nil {
+			t.Fatal(err)
+		}
+		if values[api.TargetOSOptionName] != rawOS || values[api.TargetTripleOptionName] != "" {
+			t.Errorf("raw platform values = %#v", values)
+		}
 		values["enabled"] = false
-		if got := ctx.Config.Entries["app"].Options; !reflect.DeepEqual(got, map[string]any{"enabled": true}) { t.Errorf("configuration was mutated: %#v", got) }
+		if got := ctx.Config.Entries["app"].Options; !reflect.DeepEqual(got, map[string]any{"enabled": true}) {
+			t.Errorf("configuration was mutated: %#v", got)
+		}
 		platform, err := PackagePlatform(ctx, "app")
-		if err != nil || platform != (api.Platform{OS: runtime.GOOS}) { t.Errorf("normalized platform = %+v, %v", platform, err) }
+		if err != nil || platform != (api.Platform{OS: runtime.GOOS}) {
+			t.Errorf("normalized platform = %+v, %v", platform, err)
+		}
 	}
 }
 
@@ -109,19 +125,29 @@ func TestPackagePlatformRejectsInvalidValues(t *testing.T) {
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
 		ctx := &RuntimeContext{Config: emptyConfig()}
 		config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{key: false}})
-		if _, err := PackagePlatform(ctx, "app"); err == nil || !strings.Contains(err.Error(), "package app option "+key) { t.Errorf("invalid %s platform: %v", key, err) }
-		if _, err := PackageConfigValues(ctx, "app", nil); err == nil || !strings.Contains(err.Error(), "package app option "+key) { t.Errorf("invalid %s config values: %v", key, err) }
+		if _, err := PackagePlatform(ctx, "app"); err == nil || !strings.Contains(err.Error(), "package app option "+key) {
+			t.Errorf("invalid %s platform: %v", key, err)
+		}
+		if _, err := PackageConfigValues(ctx, "app", nil); err == nil || !strings.Contains(err.Error(), "package app option "+key) {
+			t.Errorf("invalid %s config values: %v", key, err)
+		}
 	}
 }
 
 func TestPackagePlatformBuildAndInspectKeys(t *testing.T) {
 	tc, err := toolchain.GetManager().GetToolchain("host")
-	if err != nil { t.Fatal(err) }
-	if _, err := build.ResolveTools(tc, api.Platform{}); err != nil { t.Skipf("host toolchain unavailable: %v", err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := build.ResolveTools(tc, api.Platform{}); err != nil {
+		t.Skipf("host toolchain unavailable: %v", err)
+	}
 	root := t.TempDir()
 	r := resolver.NewResolver(nil, root)
 	path := filepath.Join(root, "build.go")
-	if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	node := resolver.NewPackageNode("//app", "//", "app", resolver.SourceKindLocal, buildscript.NewSource("//app", path, root, api.SourceLocal), api.NewPackage().SetName("//app"))
 	r.Graph().Packages["//app"] = node
 	r.Graph().Roots = []string{"//app"}
@@ -137,30 +163,44 @@ func TestPackagePlatformBuildAndInspectKeys(t *testing.T) {
 		s.needed = map[string]bool{"//app": true}
 		s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 		s.computeDirsAndOptions(t)
-		if err := s.prepareAllPackages(); err != nil { t.Fatal(err) }
+		if err := s.prepareAllPackages(); err != nil {
+			t.Fatal(err)
+		}
 		inspection, err := Inspect(ctx)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !reflect.DeepEqual(inspection.pkgDirs["//app"], s.pkgDirs["//app"]) {
 			t.Errorf("%s inspection/build dirs differ: %+v, %+v", targetOS, inspection.pkgDirs["//app"], s.pkgDirs["//app"])
 		}
-		if s.pkgDirs["//app"].BuildDir == previousDir { t.Error("package platform change reused its previous build directory") }
+		if s.pkgDirs["//app"].BuildDir == previousDir {
+			t.Error("package platform change reused its previous build directory")
+		}
 		previousDir = s.pkgDirs["//app"].BuildDir
 	}
 }
 
 func TestInspectUsesUnreachablePackagePlatform(t *testing.T) {
 	tc, err := toolchain.GetManager().GetToolchain("host")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	tools, err := build.ResolveTools(tc, api.Platform{OS: "none", Triple: "arm-none-eabi"})
-	if err != nil { t.Skipf("host toolchain unavailable: %v", err) }
+	if err != nil {
+		t.Skipf("host toolchain unavailable: %v", err)
+	}
 	root := t.TempDir()
 	r := resolver.NewResolver(nil, filepath.Join(root, "deps"))
 	for _, name := range []string{"//unused", "//app"} {
 		rel := name[2:]
 		dir := filepath.Join(root, rel)
-		if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
 		path := filepath.Join(dir, "build.go")
-		if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
 		r.Graph().Packages[name] = resolver.NewPackageNode(name, "//", rel, resolver.SourceKindLocal,
 			buildscript.NewSource(name, path, dir, api.SourceLocal), api.NewPackage().SetName(name))
 	}
@@ -171,11 +211,15 @@ func TestInspectUsesUnreachablePackagePlatform(t *testing.T) {
 	options.Option(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("arm-none-eabi")
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: emptyConfig(), staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"//unused": options.GetOptions()}}}
 	inspection, err := Inspect(ctx)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if inspection.needed["//unused"] {
 		t.Fatal("unused package unexpectedly reachable from //app")
 	}
 	node := r.Graph().Packages["//unused"]
 	want := makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), api.BuildAxesKeySignature(inspection.Axes), config.GetEntry(ctx.Config, "//unused").Options, inspection.GlobalFlagsHash, ""))
-	if got := inspection.pkgDirs["//unused"]; !reflect.DeepEqual(got, want) { t.Errorf("unreachable package directories = %+v, want its platform directories %+v", got, want) }
+	if got := inspection.pkgDirs["//unused"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("unreachable package directories = %+v, want its platform directories %+v", got, want)
+	}
 }

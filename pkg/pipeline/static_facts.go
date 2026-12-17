@@ -34,37 +34,53 @@ func newStaticPackageFacts() *staticPackageFacts {
 }
 
 func cloneStaticFacts(in *staticPackageFacts) *staticPackageFacts {
-	if in == nil { return newStaticPackageFacts() }
+	if in == nil {
+		return newStaticPackageFacts()
+	}
 	out := *in
 	return &out
 }
 
 func (ctx *RuntimeContext) facts() *staticPackageFacts {
-	if ctx == nil { return newStaticPackageFacts() }
+	if ctx == nil {
+		return newStaticPackageFacts()
+	}
 	if ctx.staticFacts == nil {
 		if ctx.ws != nil && ctx.ws.staticFacts != nil {
 			ctx.staticFacts = ctx.ws.staticFacts
 		} else {
 			ctx.staticFacts = newStaticPackageFacts()
-			if ctx.ws != nil { ctx.ws.staticFacts = ctx.staticFacts }
+			if ctx.ws != nil {
+				ctx.ws.staticFacts = ctx.staticFacts
+			}
 		}
 	}
 	return ctx.staticFacts
 }
 
 func (ctx *RuntimeContext) detachFacts() *staticPackageFacts {
-	if ctx == nil { return nil }
+	if ctx == nil {
+		return nil
+	}
 	clone := cloneStaticFacts(ctx.facts())
 	clone.globalOptions = maps.Clone(clone.globalOptions)
 	ctx.staticFacts = clone
-	if ctx.ws != nil && ctx.ws.root == ctx { ctx.ws.staticFacts = clone }
+	if ctx.ws != nil && ctx.ws.root == ctx {
+		ctx.ws.staticFacts = clone
+	}
 	return clone
 }
 
 func (ctx *RuntimeContext) cloneKConfigFacts() {
-	if ctx == nil { return }
+	if ctx == nil {
+		return
+	}
 	clone := cloneStaticFacts(ctx.facts())
-	if clone.kconfigs != nil { clone.kconfigs = maps.Clone(clone.kconfigs) }
+	if clone.kconfigs != nil {
+		clone.kconfigs = maps.Clone(clone.kconfigs)
+	}
 	ctx.staticFacts = clone
-	if ctx.ws != nil && ctx.ws.root == ctx { ctx.ws.staticFacts = clone }
+	if ctx.ws != nil && ctx.ws.root == ctx {
+		ctx.ws.staticFacts = clone
+	}
 }

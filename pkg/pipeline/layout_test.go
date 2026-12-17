@@ -19,12 +19,22 @@ func TestLayoutForLocalExactPaths(t *testing.T) {
 		Facts:     material,
 		Ready:     true,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, build.JoinKeyExtra("", "abc", "flags", ""))
-	if layout.BuildKey != wantKey { t.Fatalf("BuildKey = %q, want %q", layout.BuildKey, wantKey) }
-	if layout.Dirs.SourceDir != "/src/pkg" { t.Errorf("SourceDir = %q", layout.Dirs.SourceDir) }
-	if want := filepath.Join("/src/pkg", "build", wantKey[:16]); layout.Dirs.BuildDir != want { t.Errorf("BuildDir = %q, want %q", layout.Dirs.BuildDir, want) }
-	if layout.Dirs.InstallDir != "" { t.Errorf("local InstallDir = %q, want empty", layout.Dirs.InstallDir) }
+	if layout.BuildKey != wantKey {
+		t.Fatalf("BuildKey = %q, want %q", layout.BuildKey, wantKey)
+	}
+	if layout.Dirs.SourceDir != "/src/pkg" {
+		t.Errorf("SourceDir = %q", layout.Dirs.SourceDir)
+	}
+	if want := filepath.Join("/src/pkg", "build", wantKey[:16]); layout.Dirs.BuildDir != want {
+		t.Errorf("BuildDir = %q, want %q", layout.Dirs.BuildDir, want)
+	}
+	if layout.Dirs.InstallDir != "" {
+		t.Errorf("local InstallDir = %q, want empty", layout.Dirs.InstallDir)
+	}
 }
 
 func TestLayoutForRemoteMemberExactPaths(t *testing.T) {
@@ -40,12 +50,20 @@ func TestLayoutForRemoteMemberExactPaths(t *testing.T) {
 		Facts:      material,
 		Ready:      true,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=2;dbg=off;assert=off", map[string]any{"x": 1}, build.JoinKeyExtra("1.0.0", "commit", "flags", "patch"))
 	output := filepath.Join(outBase, wantKey[:16])
-	if layout.Dirs.SourceDir != srcDir { t.Errorf("SourceDir = %q, want %q", layout.Dirs.SourceDir, srcDir) }
-	if want := filepath.Join(output, "build"); layout.Dirs.BuildDir != want { t.Errorf("BuildDir = %q, want %q", layout.Dirs.BuildDir, want) }
-	if want := filepath.Join(output, "install"); layout.Dirs.InstallDir != want { t.Errorf("InstallDir = %q, want %q", layout.Dirs.InstallDir, want) }
+	if layout.Dirs.SourceDir != srcDir {
+		t.Errorf("SourceDir = %q, want %q", layout.Dirs.SourceDir, srcDir)
+	}
+	if want := filepath.Join(output, "build"); layout.Dirs.BuildDir != want {
+		t.Errorf("BuildDir = %q, want %q", layout.Dirs.BuildDir, want)
+	}
+	if want := filepath.Join(output, "install"); layout.Dirs.InstallDir != want {
+		t.Errorf("InstallDir = %q, want %q", layout.Dirs.InstallDir, want)
+	}
 }
 
 func TestLayoutForPropagatesBuildKeyError(t *testing.T) {
@@ -71,15 +89,23 @@ func TestLayoutForUnknownLayoutKeepsSourceOnly(t *testing.T) {
 		Facts:     LayoutFacts{},
 		Ready:     false,
 	})
-	if err != nil { t.Fatal(err) }
-	if layout.Ready { t.Fatal("unknown layout marked ready") }
-	if layout.Dirs.SourceDir != "/src/pkg" { t.Errorf("SourceDir = %q", layout.Dirs.SourceDir) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.Ready {
+		t.Fatal("unknown layout marked ready")
+	}
+	if layout.Dirs.SourceDir != "/src/pkg" {
+		t.Errorf("SourceDir = %q", layout.Dirs.SourceDir)
+	}
 }
 
 func layoutKeyFor(t *testing.T, in layoutInput) string {
 	t.Helper()
 	layout, err := layoutFor(in)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return layout.BuildKey
 }
 
@@ -101,7 +127,9 @@ func TestLayoutFactsCarryAllKeyMaterial(t *testing.T) {
 	} {
 		in := local
 		mutate(&in.Facts)
-		if got := layoutKeyFor(t, in); got == base { t.Fatalf("local %s did not change the build key", name) }
+		if got := layoutKeyFor(t, in); got == base {
+			t.Fatalf("local %s did not change the build key", name)
+		}
 	}
 
 	remote := layoutInput{
@@ -124,7 +152,9 @@ func TestLayoutFactsCarryAllKeyMaterial(t *testing.T) {
 	} {
 		in := remote
 		mutate(&in.Facts)
-		if got := layoutKeyFor(t, in); got == base { t.Fatalf("remote %s did not change the build key", name) }
+		if got := layoutKeyFor(t, in); got == base {
+			t.Fatalf("remote %s did not change the build key", name)
+		}
 	}
 }
 
@@ -140,11 +170,19 @@ func TestRemoteLayoutFitsWindowsPathBudget(t *testing.T) {
 		Facts:      LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"},
 		Ready:      true,
 	})
-	if err != nil { t.Fatal(err) }
-	if len(layout.BuildKey) != 64 { t.Errorf("BuildKey = %q, want the full 64-character identity", layout.BuildKey) }
-	if got := filepath.Base(filepath.Dir(layout.Dirs.BuildDir)); len(got) != 16 { t.Errorf("key directory = %q, want 16 characters", got) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(layout.BuildKey) != 64 {
+		t.Errorf("BuildKey = %q, want the full 64-character identity", layout.BuildKey)
+	}
+	if got := filepath.Base(filepath.Dir(layout.Dirs.BuildDir)); len(got) != 16 {
+		t.Errorf("key directory = %q, want 16 characters", got)
+	}
 	deepest := filepath.Join(layout.Dirs.BuildDir,
 		"cmake", "CMakeFiles", "CMakeScratch", "TryCompile-1234abcd",
 		"CMakeFiles", "CMakeTmp", "CMakeLists.txt")
-	if len(deepest) >= windowsPathBudget { t.Fatalf("deepest CMake path is %d characters, want under %d: %s", len(deepest), windowsPathBudget, deepest) }
+	if len(deepest) >= windowsPathBudget {
+		t.Fatalf("deepest CMake path is %d characters, want under %d: %s", len(deepest), windowsPathBudget, deepest)
+	}
 }

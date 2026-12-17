@@ -49,7 +49,9 @@ func openFailure(stage string, err error) *pipeline.InspectionFailure {
 		stage, err = stageOverride, override.Err
 	}
 	kind := pipeline.Classify(err)
-	if stage == stageOverride { kind = pipeline.FailureUsage }
+	if stage == stageOverride {
+		kind = pipeline.FailureUsage
+	}
 	return &pipeline.InspectionFailure{Kind: kind, Stage: stage, Cause: err}
 }
 
@@ -71,7 +73,9 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 		return nil, openFailure(stageOpen, err)
 	}
 	root := ""
-	if ctx.Paths != nil { root = ctx.Paths.ProjectDir }
+	if ctx.Paths != nil {
+		root = ctx.Paths.ProjectDir
+	}
 	proj, err := pipeline.InspectProject(ctx, pipeline.ProjectInspectOptions{
 		Units:     req.units,
 		Overrides: inspectOverridesToEphemeral(overrides),
@@ -100,23 +104,35 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 func (s *inspectionSession) Close() {
 	if s != nil {
 		closeProject(s.ctx)
-		if s.restore != nil { s.restore() }
+		if s.restore != nil {
+			s.restore()
+		}
 	}
 }
 
 func inspectOverridesToEphemeral(overrides []inspectOverride) []pipeline.EphemeralOverride {
-	if len(overrides) == 0 { return nil }
+	if len(overrides) == 0 {
+		return nil
+	}
 	out := make([]pipeline.EphemeralOverride, len(overrides))
-	for i, o := range overrides { out[i] = pipeline.EphemeralOverride{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw} }
+	for i, o := range overrides {
+		out[i] = pipeline.EphemeralOverride{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
+	}
 	return out
 }
 
 func splitUnitQuery(raw string) (query, unitName string, err error) {
 	query = strings.TrimSpace(raw)
-	if !strings.HasPrefix(query, "@") { return query, "", nil }
+	if !strings.HasPrefix(query, "@") {
+		return query, "", nil
+	}
 	unitName, query, ok := strings.Cut(strings.TrimPrefix(query, "@"), ":")
-	if !ok || unitName == "" || query == "" { return "", "", fmt.Errorf("invalid unit-qualified query %q (expected @<unit>:<pkg|pkg:target>)", raw) }
-	if err := config.ValidateUnitName(unitName); err != nil { return "", "", err }
+	if !ok || unitName == "" || query == "" {
+		return "", "", fmt.Errorf("invalid unit-qualified query %q (expected @<unit>:<pkg|pkg:target>)", raw)
+	}
+	if err := config.ValidateUnitName(unitName); err != nil {
+		return "", "", err
+	}
 	return query, unitName, nil
 }
 

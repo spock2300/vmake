@@ -25,18 +25,30 @@ func Main(p *api.Package) {
 				path := filepath.Join(dir, "sdk", ".config")
 				stamp := time.Unix(1700000000, 0)
 				if disk != "" {
-					if err := os.WriteFile(path, []byte(disk), 0644); err != nil { t.Fatal(err) }
-					if err := os.Chtimes(path, stamp, stamp); err != nil { t.Fatal(err) }
+					if err := os.WriteFile(path, []byte(disk), 0644); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chtimes(path, stamp, stamp); err != nil {
+						t.Fatal(err)
+					}
 				}
 				for _, cmd := range [][]string{{"config", "check"}, {"build"}} {
 					out, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, cmd...)
-					if code != 0 { t.Errorf("%v: %s %s", cmd, out, stderr) }
+					if code != 0 {
+						t.Errorf("%v: %s %s", cmd, out, stderr)
+					}
 					got, err := os.ReadFile(path)
 					want := disk
-					if cmd[0] == "build" { want = "CONFIG_X=y\n" }
-					if string(got) != want || (want == "" && !os.IsNotExist(err)) { t.Errorf("%v: got %q %v, want %q", cmd, got, err, want) }
+					if cmd[0] == "build" {
+						want = "CONFIG_X=y\n"
+					}
+					if string(got) != want || (want == "" && !os.IsNotExist(err)) {
+						t.Errorf("%v: got %q %v, want %q", cmd, got, err, want)
+					}
 					if disk == "CONFIG_X=y\n" {
-						if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(stamp) { t.Error("matching content rewritten") }
+						if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(stamp) {
+							t.Error("matching content rewritten")
+						}
 					}
 				}
 			})
@@ -96,6 +108,10 @@ func Main(p *api.Package) {
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-	if code == 0 { t.Fatalf("build should fail on conflicting shared KConfig, stdout=%s stderr=%s", stdout, stderr) }
-	if !strings.Contains(stderr, "conflicting Kconfig .config content") { t.Fatalf("error should name the Kconfig conflict, got: %s", stderr) }
+	if code == 0 {
+		t.Fatalf("build should fail on conflicting shared KConfig, stdout=%s stderr=%s", stdout, stderr)
+	}
+	if !strings.Contains(stderr, "conflicting Kconfig .config content") {
+		t.Fatalf("error should name the Kconfig conflict, got: %s", stderr)
+	}
 }

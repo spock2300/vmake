@@ -9,7 +9,9 @@ import (
 
 func writeSessionProject(t *testing.T, dir string, withMarker bool) {
 	t.Helper()
-	if withMarker { writeExtensionFile(t, filepath.Join(dir, ".vmake", "config.json"), `{"version":"1"}`) }
+	if withMarker {
+		writeExtensionFile(t, filepath.Join(dir, ".vmake", "config.json"), `{"version":"1"}`)
+	}
 	writeExtensionFile(t, filepath.Join(dir, "build.go"), `package main
 
 import "github.com/spock2300/vmake/pkg/api"
@@ -23,7 +25,9 @@ func TestInspectionMissingPackageIsResolutionFailure(t *testing.T) {
 	dir := canonicalTempDir(t)
 	writeCLIFiles(t, dir, map[string]string{"vmake.json": `{"roots":["//missing"]}`})
 	_, failure := testApp(t).openInspection(inspectionRequest{project: projectOptions{root: dir}})
-	if failure == nil || failure.Kind != pipeline.FailureResolve { t.Fatalf("failure = %#v", failure) }
+	if failure == nil || failure.Kind != pipeline.FailureResolve {
+		t.Fatalf("failure = %#v", failure)
+	}
 }
 
 func TestInspectionSessionRootsAreIndependent(t *testing.T) {
@@ -32,11 +36,19 @@ func TestInspectionSessionRootsAreIndependent(t *testing.T) {
 		dir := filepath.Join(canonicalTempDir(t), name)
 		writeSessionProject(t, dir, false)
 		root, err := resolveProjectRootFrom(dir, "")
-		if err != nil { t.Fatalf("%s: resolveProjectRoot: %v", name, err) }
-		if root != dir { t.Fatalf("%s: root = %q, want %q", name, root, dir) }
+		if err != nil {
+			t.Fatalf("%s: resolveProjectRoot: %v", name, err)
+		}
+		if root != dir {
+			t.Fatalf("%s: root = %q, want %q", name, root, dir)
+		}
 		session, failure := testApp(t).openInspection(inspectionRequest{project: projectOptions{root: root}})
-		if failure != nil { t.Fatalf("%s: openInspection: %v", name, failure) }
-		if session.ctx.WorkDir != dir { t.Errorf("%s: WorkDir = %q, want %q", name, session.ctx.WorkDir, dir) }
+		if failure != nil {
+			t.Fatalf("%s: openInspection: %v", name, failure)
+		}
+		if session.ctx.WorkDir != dir {
+			t.Errorf("%s: WorkDir = %q, want %q", name, session.ctx.WorkDir, dir)
+		}
 		session.Close()
 	}
 }
@@ -46,5 +58,7 @@ func TestResolveProjectRootRejectsShadowedRoot(t *testing.T) {
 	writeSessionProject(t, outer, true)
 	inner := filepath.Join(outer, "pkg")
 	writeSessionProject(t, inner, true)
-	if _, err := resolveProjectRootFrom(inner, ""); err == nil { t.Fatal("nested .vmake marker did not report the shadowed root") }
+	if _, err := resolveProjectRootFrom(inner, ""); err == nil {
+		t.Fatal("nested .vmake marker did not report the shadowed root")
+	}
 }

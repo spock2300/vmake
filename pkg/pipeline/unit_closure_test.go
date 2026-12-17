@@ -26,7 +26,9 @@ func TestResolveUnitClosuresCrossUnitAndTestSeparation(t *testing.T) {
 	}, map[string]build.PkgBuildMeta{
 		"//lib": {},
 	})
-	if err != nil { t.Fatalf("fw graph: %v", err) }
+	if err != nil {
+		t.Fatalf("fw graph: %v", err)
+	}
 
 	appPkg := api.NewPackage()
 	appPkg.OnBuild(func(ctx *api.BuildContext) {
@@ -51,28 +53,36 @@ func TestResolveUnitClosuresCrossUnitAndTestSeparation(t *testing.T) {
 			},
 		},
 	})
-	if err != nil { t.Fatalf("eval app: %v", err) }
+	if err != nil {
+		t.Fatalf("eval app: %v", err)
+	}
 
 	appGraph, err := build.NewBuildGraph(map[string]map[string]*api.Target{
 		"//app": appEval.Targets,
 	}, map[string]build.PkgBuildMeta{
 		"//app": {},
 	})
-	if err != nil { t.Fatalf("app graph: %v", err) }
+	if err != nil {
+		t.Fatalf("app graph: %v", err)
+	}
 
 	unitOrder := []string{"fw", "app"}
 	graphs := map[string]*build.BuildGraph{"fw": fwGraph, "app": appGraph}
 
 	defaultClosures := resolveUnitClosures(unitOrder, graphs, false)
 	fwDefault := defaultClosures["fw"]
-	if !fwDefault.Has("//lib:pub_default") || !fwDefault.Has("//lib:helper") || !fwDefault.Has("//lib:sub_helper") { t.Fatalf("fw default closure missing expected targets: %+v", fwDefault.Order) }
+	if !fwDefault.Has("//lib:pub_default") || !fwDefault.Has("//lib:helper") || !fwDefault.Has("//lib:sub_helper") {
+		t.Fatalf("fw default closure missing expected targets: %+v", fwDefault.Order)
+	}
 	if fwDefault.Activation["//lib:helper"] != build.ActivationCrossUnit {
 		t.Fatalf("fw //lib:helper activation = %v, want ActivationCrossUnit", fwDefault.Activation["//lib:helper"])
 	}
 	if fwDefault.Activation["//lib:sub_helper"] != build.ActivationOnDemand {
 		t.Fatalf("fw //lib:sub_helper activation = %v, want ActivationOnDemand", fwDefault.Activation["//lib:sub_helper"])
 	}
-	if fwDefault.Has("//lib:test_helper") { t.Fatalf("fw default/install closure must not activate test-only cross-unit helper") }
+	if fwDefault.Has("//lib:test_helper") {
+		t.Fatalf("fw default/install closure must not activate test-only cross-unit helper")
+	}
 	if fwDefault.Has("//lib:unused") {
 		t.Fatalf("inactive downstream target //app:dormant must not activate //lib:unused")
 	}

@@ -21,6 +21,8 @@ func executeInstall(ctx *RuntimeContext, result *BuildResult) error {
 
 func installStorageRoots(ctx *RuntimeContext) []string {
 	roots := []string{vmakeDir, getCacheDir(), getExtensionsDir(), getToolchainsDir(), getReposDir()}
-	if ctx != nil && ctx.Paths != nil { roots = append(roots, ctx.Paths.DepsDir, ctx.Paths.CacheDir, ctx.Paths.ReposDir) }
+	if ctx != nil && ctx.Paths != nil {
+		roots = append(roots, ctx.Paths.DepsDir, ctx.Paths.CacheDir, ctx.Paths.ReposDir)
+	}
 	return roots
 }

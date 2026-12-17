@@ -11,7 +11,9 @@ import (
 func testBuildFacts(t *testing.T, pkg *api.Package, name, workDir string) api.BindPhaseFacts {
 	t.Helper()
 	srcDir := workDir
-	if srcDir == "" { srcDir = pkg.RecipeDir() }
+	if srcDir == "" {
+		srcDir = pkg.RecipeDir()
+	}
 	buildDir := t.TempDir()
 	return api.BindPhaseFacts{
 		Phase:     api.BindPhaseBuild,

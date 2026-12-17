@@ -23,12 +23,18 @@ type InstallOptions struct {
 }
 
 func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) error {
-	if ctx.Context != nil && ctx.Context.Err() != nil { return ctx.Context.Err() }
+	if ctx.Context != nil && ctx.Context.Err() != nil {
+		return ctx.Context.Err()
+	}
 
 	projectDir := ""
-	if ctx.Paths != nil { projectDir = ctx.Paths.ProjectDir }
+	if ctx.Paths != nil {
+		projectDir = ctx.Paths.ProjectDir
+	}
 	effectivePrefix := opts.Prefix
-	if effectivePrefix == "" { effectivePrefix = filepath.Join(projectDir, "install") }
+	if effectivePrefix == "" {
+		effectivePrefix = filepath.Join(projectDir, "install")
+	}
 
 	vlog.Info("")
 	vlog.Info("Installing...")
@@ -46,9 +52,13 @@ func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) e
 func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOptions, effectivePrefix string) (err error) {
 	defer scriptcall.Recover(&err)
 	projectDir := ""
-	if ctx.Paths != nil { projectDir = ctx.Paths.ProjectDir }
+	if ctx.Paths != nil {
+		projectDir = ctx.Paths.ProjectDir
+	}
 	defaultPrefix := ""
-	if projectDir != "" { defaultPrefix = CanonicalInstallPath(filepath.Join(projectDir, "install")) }
+	if projectDir != "" {
+		defaultPrefix = CanonicalInstallPath(filepath.Join(projectDir, "install"))
+	}
 	targetPrefix := ""
 	if absolute, err := filepath.Abs(effectivePrefix); err == nil {
 		targetPrefix = CanonicalInstallPath(absolute)
@@ -56,17 +66,25 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		targetPrefix = CanonicalInstallPath(effectivePrefix)
 	}
 	if defaultPrefix == "" || (targetPrefix != defaultPrefix && !InstallPathAncestor(defaultPrefix, targetPrefix)) {
-		if err := os.WriteFile(filepath.Join(effectivePrefix, InstallOwnershipMarker), []byte("vmake\n"), 0644); err != nil { return fmt.Errorf("write install prefix marker: %w", err) }
+		if err := os.WriteFile(filepath.Join(effectivePrefix, InstallOwnershipMarker), []byte("vmake\n"), 0644); err != nil {
+			return fmt.Errorf("write install prefix marker: %w", err)
+		}
 	}
 
 	var outputs build.InstallOutputs
 	if result.filteredPlan != nil {
 		outputs, err = result.filteredPlan.installOutputs()
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 	}
 	if result.MultiUnit {
-		if err := installMultiUnitIntoPrefix(ctx, result, opts, effectivePrefix, outputs); err != nil { return err }
-		if err := WriteManifest(ctx, result, effectivePrefix); err != nil { return fmt.Errorf("write manifest: %w", err) }
+		if err := installMultiUnitIntoPrefix(ctx, result, opts, effectivePrefix, outputs); err != nil {
+			return err
+		}
+		if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
+			return fmt.Errorf("write manifest: %w", err)
+		}
 		return nil
 	}
 
@@ -87,24 +105,44 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 	installer := build.NewArtifactInstaller(result.Graph, result.PkgDirs, effectivePrefix)
 	installer.Outputs = outputs
 	installer.SetInstallType(opts.InstallType)
-	if result.InstallClosure.Active != nil { installer.SetClosure(result.InstallClosure) }
-	if err := installUnitPackages(ctx, singleUnit, installer, opts.Prefix); err != nil { return err }
-	if ctx.Context != nil && ctx.Context.Err() != nil { return ctx.Context.Err() }
-	if err := installer.InstallAll(ctx.Context); err != nil { return err }
-	if err := WriteManifest(ctx, result, effectivePrefix); err != nil { return fmt.Errorf("write manifest: %w", err) }
-	if ctx.Context != nil && ctx.Context.Err() != nil { return ctx.Context.Err() }
+	if result.InstallClosure.Active != nil {
+		installer.SetClosure(result.InstallClosure)
+	}
+	if err := installUnitPackages(ctx, singleUnit, installer, opts.Prefix); err != nil {
+		return err
+	}
+	if ctx.Context != nil && ctx.Context.Err() != nil {
+		return ctx.Context.Err()
+	}
+	if err := installer.InstallAll(ctx.Context); err != nil {
+		return err
+	}
+	if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
+		return fmt.Errorf("write manifest: %w", err)
+	}
+	if ctx.Context != nil && ctx.Context.Err() != nil {
+		return ctx.Context.Err()
+	}
 	result.InstallFiles = installer.InstalledFiles()
 	return nil
 }
 
 func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller, prefixOverride string) error {
 	uCtx := u.Ctx
-	if uCtx == nil { uCtx = rootCtx }
+	if uCtx == nil {
+		uCtx = rootCtx
+	}
 	for _, name := range uCtx.DepGraph.Order {
-		if rootCtx.Context != nil && rootCtx.Context.Err() != nil { return rootCtx.Context.Err() }
+		if rootCtx.Context != nil && rootCtx.Context.Err() != nil {
+			return rootCtx.Context.Err()
+		}
 		node := uCtx.DepGraph.Packages[name]
-		if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil { continue }
-		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.facts().options[name], prefixOverride); err != nil { return err }
+		if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil {
+			continue
+		}
+		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.facts().options[name], prefixOverride); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -126,16 +164,26 @@ func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageN
 
 func installPackageInto(ctx *RuntimeContext, name string, node *resolver.PackageNode, unit UnitBuildResult, installer *build.ArtifactInstaller, options map[string]*api.Option, prefixOverride string) error {
 	values, err := PackageConfigValues(ctx, name, unit.GlobalValues)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 
 	buildCtx := unit.BuildCtxs[name]
-	if buildCtx == nil { return fmt.Errorf("package %s was not declared in this build", name) }
+	if buildCtx == nil {
+		return fmt.Errorf("package %s was not declared in this build", name)
+	}
 
-	if options == nil && ctx != nil { options = ctx.facts().options[name] }
+	if options == nil && ctx != nil {
+		options = ctx.facts().options[name]
+	}
 	pkgDirs := api.PkgDirs{}
-	if d := unit.PkgDirs[name]; d != nil { pkgDirs = *d }
+	if d := unit.PkgDirs[name]; d != nil {
+		pkgDirs = *d
+	}
 	targetOS := buildCtx.TargetOS()
-	if targetOS == "" { targetOS = unit.TargetOS }
+	if targetOS == "" {
+		targetOS = unit.TargetOS
+	}
 	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
 		Phase:      api.BindPhaseInstall,
 		Name:       name,
@@ -146,7 +194,9 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		Platform:   api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
 		Context:    ctx.Context,
 	})
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	installRes, err := api.BindEvalInstall(api.BindLifecycleInput{
 		WorkDir:        pkgDirs.SourceDir,
 		Options:        options,
@@ -155,7 +205,9 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.facts().globalOptions, unit.GlobalValues),
 		Facts:          phaseFacts,
 	})
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 
 	installItems := installRes.Items
 	installItems = append(installItems, buildCtx.GetInstallItems()...)
@@ -163,15 +215,25 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 	var installFilter api.InstallFilterFunc
 	if installRes.Filter != nil {
 		installFilter = installRes.Filter
-	} else if buildCtx.GetInstallFilter() != nil { installFilter = buildCtx.GetInstallFilter() }
+	} else if buildCtx.GetInstallFilter() != nil {
+		installFilter = buildCtx.GetInstallFilter()
+	}
 
 	prefix, prefixSet := installRes.Prefix, installRes.PrefixSet
-	if prefixOverride != "" { prefix, prefixSet = "", false }
+	if prefixOverride != "" {
+		prefix, prefixSet = "", false
+	}
 
 	placements := make(map[string]build.ArtifactPlacement)
-	for targetName := range unit.AllTargets[name] { if placement, ok := unit.TargetPlacements[name+":"+targetName]; ok { placements[targetName] = placement } }
+	for targetName := range unit.AllTargets[name] {
+		if placement, ok := unit.TargetPlacements[name+":"+targetName]; ok {
+			placements[targetName] = placement
+		}
+	}
 	buildDir := ""
-	if layout := unit.Layouts[name]; layout != nil { buildDir = layout.Dirs.BuildDir }
+	if layout := unit.Layouts[name]; layout != nil {
+		buildDir = layout.Dirs.BuildDir
+	}
 	installer.SetPackageInfo(name, &build.PkgInstallInfo{
 		Prefix:        prefix,
 		PrefixSet:     prefixSet,
@@ -188,37 +250,67 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 
 func ValidateInstallPrefix(prefix, projectDir string, storageRoots ...string) error {
 	target, defaultInstall, _, err := validateInstallPrefixPath(prefix, projectDir, storageRoots...)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	return validateInstallPrefixOwnership(target, defaultInstall)
 }
 
 func validateInstallPrefixPath(prefix, projectDir string, storageRoots ...string) (target, defaultInstall, projectRoot string, err error) {
-	if strings.TrimSpace(prefix) == "" { return "", "", "", fmt.Errorf("install prefix is empty") }
+	if strings.TrimSpace(prefix) == "" {
+		return "", "", "", fmt.Errorf("install prefix is empty")
+	}
 	absolute, err := filepath.Abs(prefix)
-	if err != nil { return "", "", "", fmt.Errorf("resolve install prefix %q: %w", prefix, err) }
+	if err != nil {
+		return "", "", "", fmt.Errorf("resolve install prefix %q: %w", prefix, err)
+	}
 	target = CanonicalInstallPath(absolute)
-	if filepath.Dir(target) == target { return "", "", "", fmt.Errorf("refusing to clean filesystem root %q as install prefix", target) }
+	if filepath.Dir(target) == target {
+		return "", "", "", fmt.Errorf("refusing to clean filesystem root %q as install prefix", target)
+	}
 	if linkInfo, lstatErr := os.Lstat(absolute); lstatErr == nil {
 		if linkInfo.Mode()&os.ModeSymlink != 0 {
 			info, statErr := os.Stat(absolute)
-			if statErr != nil || !info.IsDir() { return "", "", "", fmt.Errorf("refusing to clean install prefix %q: it is not a directory", target) }
-		} else if !linkInfo.IsDir() { return "", "", "", fmt.Errorf("refusing to clean install prefix %q: it is not a directory", target) }
+			if statErr != nil || !info.IsDir() {
+				return "", "", "", fmt.Errorf("refusing to clean install prefix %q: it is not a directory", target)
+			}
+		} else if !linkInfo.IsDir() {
+			return "", "", "", fmt.Errorf("refusing to clean install prefix %q: it is not a directory", target)
+		}
 	}
 	protected := make([]string, 0, 4)
-	if cwd, err := os.Getwd(); err == nil { protected = append(protected, cwd) }
-	if home, err := os.UserHomeDir(); err == nil && home != "" { protected = append(protected, home) }
-	if projectDir != "" { protected = append(protected, projectDir) }
-	if projectDir != "" { if absProject, err := filepath.Abs(projectDir); err == nil { projectRoot = CanonicalInstallPath(absProject) } }
+	if cwd, err := os.Getwd(); err == nil {
+		protected = append(protected, cwd)
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		protected = append(protected, home)
+	}
+	if projectDir != "" {
+		protected = append(protected, projectDir)
+	}
+	if projectDir != "" {
+		if absProject, err := filepath.Abs(projectDir); err == nil {
+			projectRoot = CanonicalInstallPath(absProject)
+		}
+	}
 	for _, path := range protected {
 		absProtected, err := filepath.Abs(path)
-		if err != nil { continue }
+		if err != nil {
+			continue
+		}
 		path = CanonicalInstallPath(absProtected)
-		if target == path || InstallPathAncestor(target, path) { return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it is %q or one of its ancestors", target, path) }
+		if target == path || InstallPathAncestor(target, path) {
+			return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it is %q or one of its ancestors", target, path)
+		}
 	}
 	for _, path := range storageRoots {
-		if strings.TrimSpace(path) == "" { continue }
+		if strings.TrimSpace(path) == "" {
+			continue
+		}
 		absStorage, err := filepath.Abs(path)
-		if err != nil { continue }
+		if err != nil {
+			continue
+		}
 		path = CanonicalInstallPath(absStorage)
 		if target == path || InstallPathAncestor(path, target) || InstallPathAncestor(target, path) {
 			return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it overlaps vmake storage %q", target, path)
@@ -248,14 +340,20 @@ func installPrefixEmpty(path string) bool {
 }
 
 func CanonicalInstallPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil { return filepath.Clean(resolved) }
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
 	parent := filepath.Dir(path)
-	if resolved, err := filepath.EvalSymlinks(parent); err == nil { return filepath.Join(resolved, filepath.Base(path)) }
+	if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+		return filepath.Join(resolved, filepath.Base(path))
+	}
 	return filepath.Clean(path)
 }
 
 func InstallPathAncestor(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
-	if err != nil { return false }
+	if err != nil {
+		return false
+	}
 	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

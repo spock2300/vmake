@@ -13,14 +13,18 @@ import (
 func TestConfigHelpExplainsPersistentUnitEdits(t *testing.T) {
 	state := canonicalTempDir(t)
 	stdout, stderr, code := runCLI(t, state, state, []string{"HOME=" + state}, "config", "--help")
-	if code != 0 { t.Fatalf("config --help failed (code=%d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("config --help failed (code=%d): %s", code, stderr)
+	}
 	for _, want := range []string{
 		"write to the selected configuration file",
 		"top-level units", "even with one entry",
 		"@unit:[pkg:]option=value", "@unit:[pkg:]option)",
 		"vmake query config <pkg>", "vmake inspect --no-targets", "build -i -s",
 	} {
-		if !strings.Contains(stdout, want) { t.Errorf("config --help is missing %q", want) }
+		if !strings.Contains(stdout, want) {
+			t.Errorf("config --help is missing %q", want)
+		}
 	}
 }
 
@@ -101,20 +105,28 @@ func Main(p *api.Package) {
 	})
 
 	baseBefore, err := os.ReadFile(filepath.Join(dir, "configs/base.json"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. Single-unit rejects @default: and @boot:
 	_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "-c", "single", "--set", "@default:optimization=2")
-	if code == 0 || !strings.Contains(stderr, "single-unit") { t.Fatalf("expected single-unit rejection for @default:, code=%d stderr=%s", code, stderr) }
+	if code == 0 || !strings.Contains(stderr, "single-unit") {
+		t.Fatalf("expected single-unit rejection for @default:, code=%d stderr=%s", code, stderr)
+	}
 
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
 		"config", "-c", "child", "--set", "assertions=off",
 	)
-	if code == 0 || !strings.Contains(stderr, "explicit @unit: prefix") { t.Fatalf("expected multi-unit unprefixed --set rejection, code=%d stderr=%s", code, stderr) }
+	if code == 0 || !strings.Contains(stderr, "explicit @unit: prefix") {
+		t.Fatalf("expected multi-unit unprefixed --set rejection, code=%d stderr=%s", code, stderr)
+	}
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
 		"config", "-c", "child", "--unset", "debug_info",
 	)
-	if code == 0 || !strings.Contains(stderr, "explicit @unit: prefix") { t.Fatalf("expected multi-unit unprefixed --unset rejection, code=%d stderr=%s", code, stderr) }
+	if code == 0 || !strings.Contains(stderr, "explicit @unit: prefix") {
+		t.Fatalf("expected multi-unit unprefixed --unset rejection, code=%d stderr=%s", code, stderr)
+	}
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state},
 		"config", "-c", "child",
@@ -123,31 +135,53 @@ func Main(p *api.Package) {
 		"--unset", "@app://app:feature",
 		"--unset", "@app:debug_info",
 	)
-	if code != 0 { t.Fatalf("config modify failed (code=%d): %s", code, stderr) }
+	if code != 0 {
+		t.Fatalf("config modify failed (code=%d): %s", code, stderr)
+	}
 
-	if n := strings.Count(stdout, "Applying configuration..."); n != 1 { t.Fatalf("config edit applied configuration %d times, want once: %s", n, stdout) }
+	if n := strings.Count(stdout, "Applying configuration..."); n != 1 {
+		t.Fatalf("config edit applied configuration %d times, want once: %s", n, stdout)
+	}
 
 	baseAfter, err := os.ReadFile(filepath.Join(dir, "configs/base.json"))
-	if err != nil { t.Fatal(err) }
-	if string(baseBefore) != string(baseAfter) { t.Fatalf("parent configs/base.json was modified!\nbefore:\n%s\nafter:\n%s", baseBefore, baseAfter) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(baseBefore) != string(baseAfter) {
+		t.Fatalf("parent configs/base.json was modified!\nbefore:\n%s\nafter:\n%s", baseBefore, baseAfter)
+	}
 
 	childRaw, err := os.ReadFile(filepath.Join(dir, "configs/child.json"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	var parsed map[string]any
-	if err := json.Unmarshal(childRaw, &parsed); err != nil { t.Fatalf("parse child.json: %v", err) }
+	if err := json.Unmarshal(childRaw, &parsed); err != nil {
+		t.Fatalf("parse child.json: %v", err)
+	}
 	appUnit := parsed["units"].(map[string]any)["app"].(map[string]any)
 	appGOpts := appUnit["global"].(map[string]any)["options"].(map[string]any)
-	if appGOpts["assertions"] != "off" { t.Fatalf("child app assertions = %v, want off", appGOpts["assertions"]) }
-	if val, exists := appGOpts["debug_info"]; !exists || val != nil { t.Fatalf("child app debug_info = %v (exists=%v), want explicit null mask", val, exists) }
+	if appGOpts["assertions"] != "off" {
+		t.Fatalf("child app assertions = %v, want off", appGOpts["assertions"])
+	}
+	if val, exists := appGOpts["debug_info"]; !exists || val != nil {
+		t.Fatalf("child app debug_info = %v (exists=%v), want explicit null mask", val, exists)
+	}
 	appEntry := appUnit["entries"].(map[string]any)["//app"].(map[string]any)["options"].(map[string]any)
 	if val, exists := appEntry["feature"]; !exists || val != nil {
 		t.Fatalf("child app //app:feature = %v (exists=%v), want explicit null mask", val, exists)
 	}
 
 	resolved, _, err := config.LoadResolvedProjectWithOverride(dir, "child")
-	if err != nil { t.Fatalf("LoadResolvedProjectWithOverride: %v", err) }
-	if _, hasDebug := resolved.UnitMap["app"].Config.Global.Options["debug_info"]; hasDebug { t.Fatal("app debug_info should be cleared by unit null mask") }
-	if got := resolved.UnitMap["boot"].Config.Global.Options["debug_info"]; got != "on" { t.Fatalf("boot debug_info = %v, want on (unaffected by app unset)", got) }
+	if err != nil {
+		t.Fatalf("LoadResolvedProjectWithOverride: %v", err)
+	}
+	if _, hasDebug := resolved.UnitMap["app"].Config.Global.Options["debug_info"]; hasDebug {
+		t.Fatal("app debug_info should be cleared by unit null mask")
+	}
+	if got := resolved.UnitMap["boot"].Config.Global.Options["debug_info"]; got != "on" {
+		t.Fatalf("boot debug_info = %v, want on (unaffected by app unset)", got)
+	}
 	if _, hasFeature := resolved.UnitMap["app"].Config.Entries["//app"].Options["feature"]; hasFeature {
 		t.Fatal("app //app:feature should be cleared by unit null mask")
 	}
@@ -157,11 +191,15 @@ func Main(p *api.Package) {
 
 	// 3. Doctor passes on valid multi-unit configs and fails on broken one
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
-	if code != 0 { t.Fatalf("doctor failed on valid multi-unit configs (code=%d): stdout=%s stderr=%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("doctor failed on valid multi-unit configs (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
+	}
 
 	writeCLIFiles(t, dir, map[string]string{
 		"configs/broken_cycle.json": `{"version":"1","extends":"broken_cycle","units":{"boot":{"root":"//boot"}}}`,
 	})
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
-	if code == 0 || !strings.Contains(stdout+stderr, "circular config extends") { t.Fatalf("doctor should fail on circular extends, code=%d out=%s err=%s", code, stdout, stderr) }
+	if code == 0 || !strings.Contains(stdout+stderr, "circular config extends") {
+		t.Fatalf("doctor should fail on circular extends, code=%d out=%s err=%s", code, stdout, stderr)
+	}
 }

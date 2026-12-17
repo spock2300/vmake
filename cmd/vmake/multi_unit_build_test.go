@@ -164,18 +164,28 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 
 	// 1. Full multi-unit build
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-	if code != 0 { t.Fatalf("multi-unit build failed (code=%d):\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("multi-unit build failed (code=%d):\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
 
 	// Host tool must have executed only ONCE across both units via session dedup
 	runsBytes, err := os.ReadFile(filepath.Join(dir, "hosttool_runs.txt"))
-	if err != nil { t.Fatalf("read hosttool_runs.txt: %v", err) }
-	if len(runsBytes) != 1 { t.Fatalf("hosttool executed %d times across 2 units, want 1 (session dedup)", len(runsBytes)) }
+	if err != nil {
+		t.Fatalf("read hosttool_runs.txt: %v", err)
+	}
+	if len(runsBytes) != 1 {
+		t.Fatalf("hosttool executed %d times across 2 units, want 1 (session dedup)", len(runsBytes))
+	}
 
 	// compile_commands.json must retain entries from BOTH boot and app units (including two distinct sdk.c builds)
 	ccBytes, err := os.ReadFile(filepath.Join(dir, "build", "compile_commands.json"))
-	if err != nil { t.Fatalf("read compile_commands.json: %v", err) }
+	if err != nil {
+		t.Fatalf("read compile_commands.json: %v", err)
+	}
 	var ccEntries []map[string]any
-	if err := json.Unmarshal(ccBytes, &ccEntries); err != nil { t.Fatalf("parse compile_commands.json: %v", err) }
+	if err := json.Unmarshal(ccBytes, &ccEntries); err != nil {
+		t.Fatalf("parse compile_commands.json: %v", err)
+	}
 	sdkCount := 0
 	hasBootMain, hasAppMain := false, false
 	for _, e := range ccEntries {
@@ -190,44 +200,64 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
 			hasAppMain = true
 		}
 	}
-	if sdkCount != 2 || !hasBootMain || !hasAppMain { t.Fatalf("compile_commands.json missing multi-unit TUs: sdkCount=%d boot=%v app=%v total=%d", sdkCount, hasBootMain, hasAppMain, len(ccEntries)) }
+	if sdkCount != 2 || !hasBootMain || !hasAppMain {
+		t.Fatalf("compile_commands.json missing multi-unit TUs: sdkCount=%d boot=%v app=%v total=%d", sdkCount, hasBootMain, hasAppMain, len(ccEntries))
+	}
 
 	// 2. --unit boot builds only boot (not app)
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "--unit", "boot")
-	if code != 0 { t.Fatalf("build --unit boot failed (code=%d): %s\n%s", code, stdout, stderr) }
-	if got := strings.Count(stderr, "declaration-once"); got != 1 { t.Fatalf("OnBuild warning emitted %d times under --unit (want once):\n%s", got, stderr) }
-	if strings.Contains(stdout, "Building unit app") { t.Fatalf("build --unit boot unexpectedly built app:\n%s", stdout) }
+	if code != 0 {
+		t.Fatalf("build --unit boot failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
+	if got := strings.Count(stderr, "declaration-once"); got != 1 {
+		t.Fatalf("OnBuild warning emitted %d times under --unit (want once):\n%s", got, stderr)
+	}
+	if strings.Contains(stdout, "Building unit app") {
+		t.Fatalf("build --unit boot unexpectedly built app:\n%s", stdout)
+	}
 
 	// 3. --unit app automatically pulls upstream boot in topological order
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "--unit", "app")
-	if code != 0 { t.Fatalf("build --unit app failed (code=%d): %s\n%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("build --unit app failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
 	bootIdx := strings.Index(stdout, "Building unit boot")
 	appIdx := strings.Index(stdout, "Building unit app")
-	if bootIdx < 0 || appIdx < 0 || bootIdx > appIdx { t.Fatalf("expected boot before app in --unit app output:\n%s", stdout) }
+	if bootIdx < 0 || appIdx < 0 || bootIdx > appIdx {
+		t.Fatalf("expected boot before app in --unit app output:\n%s", stdout)
+	}
 
 	// 4. Ephemeral --set @app:optimization=0 and broadcast --set assertions=off work
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "--set", "@app:optimization=0", "--set", "assertions=off")
-	if code != 0 { t.Fatalf("build with @unit and broadcast --set failed (code=%d): %s\n%s", code, stdout, stderr) }
+	if code != 0 {
+		t.Fatalf("build with @unit and broadcast --set failed (code=%d): %s\n%s", code, stdout, stderr)
+	}
 
 	// 5. Boot has no upstream unit. Filtering to boot must exclude app.
 	checkAudit := func(units []string, flags ...string) {
 		t.Helper()
 		args := append([]string{"check-symbols", "--strict"}, flags...)
 		out, errOut, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
-		if code != 0 { t.Fatalf("%v failed (code=%d): %s\n%s", args, code, out, errOut) }
+		if code != 0 {
+			t.Fatalf("%v failed (code=%d): %s\n%s", args, code, out, errOut)
+		}
 
 		// PE, Mach-O and ELF without dynamic symbols report one informational
 		// finding per binary. Check the selected targets on that path too.
 		count := len(units)
 		summary, details, _ := strings.Cut(strings.TrimSpace(out), "\n")
-		if summary == fmt.Sprintf("Symbol audit: OK (%d artifacts scanned, no discrepancies)", count) && details == "" { return }
+		if summary == fmt.Sprintf("Symbol audit: OK (%d artifacts scanned, no discrepancies)", count) && details == "" {
+			return
+		}
 		if summary != fmt.Sprintf("Symbol audit: %d finding(s) across %d artifacts", count, count) ||
 			!strings.Contains(details, fmt.Sprintf("[not-applicable] (info, %d)", count)) {
 			t.Fatalf("%v: expected %d artifacts, got:\n%s", args, count, out)
 		}
 		for _, unit := range units {
 			subject := fmt.Sprintf("@%s://%s:%s: ", unit, unit, unit)
-			if strings.Count(details, subject) != 1 { t.Fatalf("%v: expected exactly one result for %s, got:\n%s", args, unit, out) }
+			if strings.Count(details, subject) != 1 {
+				t.Fatalf("%v: expected exactly one result for %s, got:\n%s", args, unit, out)
+			}
 		}
 	}
 	checkAudit([]string{"boot"}, "--unit", "boot")
@@ -261,7 +291,9 @@ func Main(p *api.Package) {
 			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-		if code == 0 || !strings.Contains(stderr, "circular build unit dependency") { t.Fatalf("expected circular unit dependency error, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "circular build unit dependency") {
+			t.Fatalf("expected circular unit dependency error, code=%d stderr=%s", code, stderr)
+		}
 	})
 
 	t.Run("rejects self-unit reference and AddDeps @unit", func(t *testing.T) {
@@ -288,7 +320,9 @@ func Main(p *api.Package) {
 			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-		if code == 0 || !strings.Contains(stderr, "not allowed in AddDeps") { t.Fatalf("expected AddDeps @unit rejection, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "not allowed in AddDeps") {
+			t.Fatalf("expected AddDeps @unit rejection, code=%d stderr=%s", code, stderr)
+		}
 	})
 
 	t.Run("rejects cross-unit internal package reference", func(t *testing.T) {
@@ -325,7 +359,9 @@ func Main(p *api.Package) {
 			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-		if code == 0 || !strings.Contains(stderr, "internal") { t.Fatalf("expected cross-unit internal visibility rejection, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "internal") {
+			t.Fatalf("expected cross-unit internal visibility rejection, code=%d stderr=%s", code, stderr)
+		}
 	})
 
 	t.Run("rejects host package depending on non-host target", func(t *testing.T) {
@@ -357,7 +393,9 @@ func Main(p *api.Package) {
 			"configs/default.json": `{"version":"1","units":{"app":{"root":"//app/host"},"tools":{"root":"//tools/tool"}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-		if code == 0 || !strings.Contains(stderr, "cannot depend on non-host target") { t.Fatalf("expected host directionality rejection, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "cannot depend on non-host target") {
+			t.Fatalf("expected host directionality rejection, code=%d stderr=%s", code, stderr)
+		}
 	})
 
 	t.Run("rejects cross-unit test target reference", func(t *testing.T) {
@@ -385,7 +423,9 @@ func Main(p *api.Package) {
 			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
-		if code == 0 || !strings.Contains(stderr, "cannot reference test target") { t.Fatalf("expected test-target rejection, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "cannot reference test target") {
+			t.Fatalf("expected test-target rejection, code=%d stderr=%s", code, stderr)
+		}
 	})
 
 	t.Run("rejects --unit on single-unit config", func(t *testing.T) {
@@ -402,8 +442,12 @@ func Main(p *api.Package) {
 `,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build", "--unit", "default")
-		if code == 0 || !strings.Contains(stderr, "only valid for multi-unit") { t.Fatalf("expected --unit single-unit rejection, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "only valid for multi-unit") {
+			t.Fatalf("expected --unit single-unit rejection, code=%d stderr=%s", code, stderr)
+		}
 		_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "check-symbols", "--unit", "default")
-		if code == 0 || !strings.Contains(stderr, "only valid for multi-unit") { t.Fatalf("expected check-symbols --unit single-unit rejection, code=%d stderr=%s", code, stderr) }
+		if code == 0 || !strings.Contains(stderr, "only valid for multi-unit") {
+			t.Fatalf("expected check-symbols --unit single-unit rejection, code=%d stderr=%s", code, stderr)
+		}
 	})
 }

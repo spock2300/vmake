@@ -28,7 +28,9 @@ func (app *cliApp) buildOptions(cmd *cobra.Command, overrides []pipeline.Ephemer
 		Units:     append([]string(nil), app.currentCommandSession().units...),
 		Overrides: overrides,
 	}
-	if cmd == app.root { return opts }
+	if cmd == app.root {
+		return opts
+	}
 	var err error
 	opts.Packages, err = cmd.Flags().GetStringArray("package")
 	fatalErr(err)
@@ -43,7 +45,9 @@ func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
 		execution := &RuntimeContext{}
 		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
 			overrides, err := app.currentBuildOverrides()
-			if err != nil { return err }
+			if err != nil {
+				return err
+			}
 			_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
 			return err
 		})
@@ -52,37 +56,65 @@ func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
 
 func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*RuntimeContext) error) error {
 	return withBuildContext(execution, func() error {
-		if lockedFlag && manifestFlag != "" { return fmt.Errorf("--locked cannot be combined with --manifest") }
+		if lockedFlag && manifestFlag != "" {
+			return fmt.Errorf("--locked cannot be combined with --manifest")
+		}
 		var mf *installManifest
 		if manifestFlag != "" {
 			var err error
 			mf, err = pipeline.LoadInstallManifest(manifestFlag)
-			if err != nil { return err }
-			if err := pipeline.ImportManifestIntoLock(execution.Context, findProjectDir(), getLockfilePath(), mf); err != nil { return err }
+			if err != nil {
+				return err
+			}
+			if err := pipeline.ImportManifestIntoLock(execution.Context, findProjectDir(), getLockfilePath(), mf); err != nil {
+				return err
+			}
 		}
 		ctx, err := app.openProject(projectOptions{execution: execution.Context})
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		defer closeProject(ctx)
-		if mf != nil { if err := pipeline.CheckoutManifestLocals(ctx, mf); err != nil { return err } }
+		if mf != nil {
+			if err := pipeline.CheckoutManifestLocals(ctx, mf); err != nil {
+				return err
+			}
+		}
 		return run(ctx)
 	})
 }
 
 func runReportedBuild(ctx *RuntimeContext, report *buildreport.Report, opts BuildOptions) (*BuildResult, error) {
-	if err := report.Bind(reportFacts(ctx, nil)); err != nil { return nil, err }
+	if err := report.Bind(reportFacts(ctx, nil)); err != nil {
+		return nil, err
+	}
 	if installFlag {
 		projectDir := ""
-		if ctx.Paths != nil { projectDir = ctx.Paths.ProjectDir }
+		if ctx.Paths != nil {
+			projectDir = ctx.Paths.ProjectDir
+		}
 		prefix := prefixFlag
-		if prefix == "" && projectDir != "" { prefix = filepath.Join(projectDir, "install") }
-		if err := pipeline.PrepareInstallPrefix(ctx.Context, prefix, projectDir, installStorageRoots(ctx)...); err != nil { return nil, err }
+		if prefix == "" && projectDir != "" {
+			prefix = filepath.Join(projectDir, "install")
+		}
+		if err := pipeline.PrepareInstallPrefix(ctx.Context, prefix, projectDir, installStorageRoots(ctx)...); err != nil {
+			return nil, err
+		}
 	}
 	result, err := pipeline.RunBuild(ctx, opts)
 	if err != nil {
-		if result != nil { report.Partial(reportFacts(ctx, result), err) }
+		if result != nil {
+			report.Partial(reportFacts(ctx, result), err)
+		}
 		return nil, err
 	}
-	if installFlag { if err := executeInstall(ctx, result); err != nil { return nil, err } }
-	if err := report.Complete(reportFacts(ctx, result)); err != nil { return nil, err }
+	if installFlag {
+		if err := executeInstall(ctx, result); err != nil {
+			return nil, err
+		}
+	}
+	if err := report.Complete(reportFacts(ctx, result)); err != nil {
+		return nil, err
+	}
 	return result, nil
 }

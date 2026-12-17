@@ -25,7 +25,9 @@ func appendDoctorToolchainTarget(targets *[]DoctorToolchainTarget, idxByName map
 }
 
 func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
-	if ctx == nil { return []DoctorToolchainTarget{{Name: toolchain.GetManager().GetDefaultToolchain()}} }
+	if ctx == nil {
+		return []DoctorToolchainTarget{{Name: toolchain.GetManager().GetDefaultToolchain()}}
+	}
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit && len(ctx.ResolvedConfig.Units) > 0 {
 		var targets []DoctorToolchainTarget
 		idxByName := make(map[string]int)
@@ -51,7 +53,9 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 		return targets
 	}
 	ec := evalDisplayEffectiveConfig(ctx)
-	if conflict := ec.ChipConflict(); conflict != "" { return []DoctorToolchainTarget{{Conflict: conflict}} }
+	if conflict := ec.ChipConflict(); conflict != "" {
+		return []DoctorToolchainTarget{{Conflict: conflict}}
+	}
 	return []DoctorToolchainTarget{{Name: ec.Toolchain}}
 }
 
@@ -59,7 +63,9 @@ func ResolveDoctorToolchainsFromConfig(resolved *config.ResolvedProjectConfig, f
 	if resolved != nil && resolved.MultiUnit && len(resolved.Units) > 0 {
 		var targets []DoctorToolchainTarget
 		idxByName := make(map[string]int)
-		for _, u := range resolved.Units { appendDoctorToolchainTarget(&targets, idxByName, ResolveToolchainName(u.Config, "", ""), u.Name) }
+		for _, u := range resolved.Units {
+			appendDoctorToolchainTarget(&targets, idxByName, ResolveToolchainName(u.Config, "", ""), u.Name)
+		}
 		return targets
 	}
 	return []DoctorToolchainTarget{{Name: ResolveToolchainName(fallbackCfg, "", "")}}

@@ -31,8 +31,12 @@ func Enter(intent Intent) func() {
 func ProbeScope(quietLog, quietExec bool) func() {
 	previousLevel := vlog.GetLevel()
 	previousExecQuiet := iexec.IsQuiet()
-	if quietLog { vlog.SetLevel(vlog.Quiet) }
-	if quietExec { iexec.SetQuiet(true) }
+	if quietLog {
+		vlog.SetLevel(vlog.Quiet)
+	}
+	if quietExec {
+		iexec.SetQuiet(true)
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
@@ -51,7 +55,9 @@ func LogQuiet() func() {
 	}
 }
 
-func Streams() func() { return combine(iexec.SilenceStreams(), SilenceStdout(), SilenceStderr()) }
+func Streams() func() {
+	return combine(iexec.SilenceStreams(), SilenceStdout(), SilenceStderr())
+}
 
 func SilenceStdout() func() { return silenceStream(&os.Stdout) }
 
@@ -59,7 +65,9 @@ func SilenceStderr() func() { return silenceStream(&os.Stderr) }
 
 func silenceStream(stream **os.File) func() {
 	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil { return func() {} }
+	if err != nil {
+		return func() {}
+	}
 	original := *stream
 	*stream = devNull
 	var once sync.Once
@@ -75,7 +83,9 @@ func combine(restores ...func()) func() {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			for i := len(restores) - 1; i >= 0; i-- { restores[i]() }
+			for i := len(restores) - 1; i >= 0; i-- {
+				restores[i]()
+			}
 		})
 	}
 }

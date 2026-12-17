@@ -14,15 +14,23 @@ import (
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	reader, writer, err := os.Pipe()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	previous := os.Stderr
 	os.Stderr = writer
 	defer func() { os.Stderr = previous }()
 	fn()
-	if err := writer.Close(); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
 	data, err := io.ReadAll(reader)
-	if err != nil { t.Fatal(err) }
-	if err := reader.Close(); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return string(data)
 }
 
@@ -30,7 +38,9 @@ func runScratchScript(t *testing.T, script string, run func(*testing.T, *api.Pac
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "build.go")
-	if err := os.WriteFile(path, []byte(script), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
 	src := Source{Name: "panicky", Path: path, Dir: dir, Origin: api.SourceLocal}
 	var runErr error
 	stderr := captureStderr(t, func() {
@@ -92,11 +102,19 @@ import "github.com/spock2300/vmake/pkg/api"
 	for name, testCase := range scripts {
 		t.Run(name, func(t *testing.T) {
 			_, runErr, stderr := runScratchScript(t, testCase.script, testCase.run)
-			if runErr == nil { t.Fatal("script panic was not reported as an error") }
+			if runErr == nil {
+				t.Fatal("script panic was not reported as an error")
+			}
 			var scriptErr *api.BuildScriptError
-			if !errors.As(runErr, &scriptErr) { t.Fatalf("script panic error = %T (%v), want *api.BuildScriptError", runErr, runErr) }
-			if !strings.Contains(runErr.Error(), "boom") { t.Fatalf("script panic error lost its message: %v", runErr) }
-			if stderr != "" { t.Fatalf("recovered script panic leaked interpreter output to stderr: %q", stderr) }
+			if !errors.As(runErr, &scriptErr) {
+				t.Fatalf("script panic error = %T (%v), want *api.BuildScriptError", runErr, runErr)
+			}
+			if !strings.Contains(runErr.Error(), "boom") {
+				t.Fatalf("script panic error lost its message: %v", runErr)
+			}
+			if stderr != "" {
+				t.Fatalf("recovered script panic leaked interpreter output to stderr: %q", stderr)
+			}
 		})
 	}
 }
@@ -119,9 +137,15 @@ func Main(p *api.Package) {
 }
 `
 	_, runErr, stderr := runScratchScript(t, script, execBuildCallback)
-	if runErr != nil { t.Fatalf("script stderr write failed: %v", runErr) }
-	for _, marker := range []string{"main-stderr-marker\n", "onbuild-stderr-marker\n"} {
-		if !strings.Contains(stderr, marker) { t.Fatalf("script stderr write %q missing from stderr: %q", marker, stderr) }
+	if runErr != nil {
+		t.Fatalf("script stderr write failed: %v", runErr)
 	}
-	if strings.Contains(stderr, "panic: main.") { t.Fatalf("interpreter frame leaked to stderr: %q", stderr) }
+	for _, marker := range []string{"main-stderr-marker\n", "onbuild-stderr-marker\n"} {
+		if !strings.Contains(stderr, marker) {
+			t.Fatalf("script stderr write %q missing from stderr: %q", marker, stderr)
+		}
+	}
+	if strings.Contains(stderr, "panic: main.") {
+		t.Fatalf("interpreter frame leaked to stderr: %q", stderr)
+	}
 }

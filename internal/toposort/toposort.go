@@ -10,7 +10,9 @@ import (
 func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]string, error) {
 	inDegree := make(map[string]int, len(nodes))
 	dependents := make(map[string][]string)
-	for name := range nodes { inDegree[name] = 0 }
+	for name := range nodes {
+		inDegree[name] = 0
+	}
 
 	for name, node := range nodes {
 		for _, dep := range getDeps(node) {
@@ -22,7 +24,11 @@ func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]str
 	}
 
 	var queue []string
-	for name, degree := range inDegree { if degree == 0 { queue = append(queue, name) } }
+	for name, degree := range inDegree {
+		if degree == 0 {
+			queue = append(queue, name)
+		}
+	}
 	sort.Strings(queue)
 
 	result := make([]string, 0, len(nodes))
@@ -33,17 +39,27 @@ func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]str
 
 		for _, dep := range dependents[current] {
 			inDegree[dep]--
-			if inDegree[dep] == 0 { queue = append(queue, dep) }
+			if inDegree[dep] == 0 {
+				queue = append(queue, dep)
+			}
 		}
 		sort.Strings(queue)
 	}
 
 	if len(result) != len(nodes) {
 		remaining := make(map[string]N)
-		for name, node := range nodes { if inDegree[name] > 0 { remaining[name] = node } }
-		if cycle := FindCycle(remaining, getDeps); len(cycle) > 0 { return nil, fmt.Errorf("circular dependency detected: %s", strings.Join(cycle, " -> ")) }
+		for name, node := range nodes {
+			if inDegree[name] > 0 {
+				remaining[name] = node
+			}
+		}
+		if cycle := FindCycle(remaining, getDeps); len(cycle) > 0 {
+			return nil, fmt.Errorf("circular dependency detected: %s", strings.Join(cycle, " -> "))
+		}
 		names := make([]string, 0, len(remaining))
-		for name := range remaining { names = append(names, name) }
+		for name := range remaining {
+			names = append(names, name)
+		}
 		sort.Strings(names)
 		return nil, fmt.Errorf("circular dependency detected: %s", strings.Join(names, " -> "))
 	}
@@ -53,7 +69,9 @@ func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]str
 
 func FindCycle[N any](nodes map[string]N, getDeps func(N) []string) []string {
 	names := make([]string, 0, len(nodes))
-	for name := range nodes { names = append(names, name) }
+	for name := range nodes {
+		names = append(names, name)
+	}
 	sort.Strings(names)
 
 	color := make(map[string]uint8, len(nodes))
@@ -83,7 +101,11 @@ func FindCycle[N any](nodes map[string]N, getDeps func(N) []string) []string {
 				cycle[len(cycle)-1] = v
 				return cycle
 			}
-			if color[v] == 0 { if cycle := dfs(v); len(cycle) > 0 { return cycle } }
+			if color[v] == 0 {
+				if cycle := dfs(v); len(cycle) > 0 {
+					return cycle
+				}
+			}
 		}
 
 		stack = stack[:len(stack)-1]
@@ -92,7 +114,11 @@ func FindCycle[N any](nodes map[string]N, getDeps func(N) []string) []string {
 	}
 
 	for _, name := range names {
-		if color[name] == 0 { if cycle := dfs(name); len(cycle) > 0 { return cycle } }
+		if color[name] == 0 {
+			if cycle := dfs(name); len(cycle) > 0 {
+				return cycle
+			}
+		}
 	}
 	return nil
 }

@@ -66,7 +66,9 @@ func (app *cliApp) newCompletionCmd() *cobra.Command {
 
 func (app *cliApp) generateCompletion(shell string, w io.Writer) {
 	entry, ok := app.shells[shell]
-	if !ok || entry.generate == nil { fatalMsg("unsupported shell: %s (supported: bash, zsh, fish, powershell)", shell) }
+	if !ok || entry.generate == nil {
+		fatalMsg("unsupported shell: %s (supported: bash, zsh, fish, powershell)", shell)
+	}
 	entry.generate(w)
 }
 
@@ -77,19 +79,25 @@ func completeCompletionShell(cmd *cobra.Command, args []string, toComplete strin
 func (app *cliApp) runCompletionInstall(cmd *cobra.Command, args []string) {
 	shell := detectShell()
 	entry, ok := app.shells[shell]
-	if !ok || entry.install == nil { fatalMsg("unsupported shell: %s (supported: bash, zsh, fish). Use --shell to override.", shell) }
+	if !ok || entry.install == nil {
+		fatalMsg("unsupported shell: %s (supported: bash, zsh, fish). Use --shell to override.", shell)
+	}
 	entry.install()
 }
 
 func detectShell() string {
-	if completionShell != "" { return completionShell }
+	if completionShell != "" {
+		return completionShell
+	}
 	return filepath.Base(os.Getenv("SHELL"))
 }
 
 func (app *cliApp) installCompletion(dir, filename, shell, shellName string) string {
 	path := filepath.Join(dir, filename)
 
-	if err := os.MkdirAll(dir, 0755); err != nil { fatalErr(fmt.Errorf("create %s: %w", dir, err)) }
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		fatalErr(fmt.Errorf("create %s: %w", dir, err))
+	}
 
 	app.writeCompletionToFile(path, shell)
 	app.printf("Installed %s completion to %s\n", shellName, path)
@@ -115,7 +123,9 @@ func (app *cliApp) installZshCompletion() {
 	zshrc := filepath.Join(home, ".zshrc")
 	fpathLine := "fpath=(~/.zsh/completions $fpath)"
 
-	if ensureLineInFile(zshrc, fpathLine) { app.printf("Added fpath entry to %s\n", zshrc) }
+	if ensureLineInFile(zshrc, fpathLine) {
+		app.printf("Added fpath entry to %s\n", zshrc)
+	}
 }
 
 func (app *cliApp) installFishCompletion() {
@@ -129,22 +139,32 @@ func (app *cliApp) installFishCompletion() {
 func (app *cliApp) writeCompletionToFile(path, shell string) {
 	var buf bytes.Buffer
 	app.generateCompletion(shell, &buf)
-	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil { fatalErr(fmt.Errorf("write %s: %w", path, err)) }
+	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil {
+		fatalErr(fmt.Errorf("write %s: %w", path, err))
+	}
 }
 
 func homeDir() string {
 	dir, err := os.UserHomeDir()
-	if err != nil { fatalMsg("cannot determine home directory: %v", err) }
+	if err != nil {
+		fatalMsg("cannot determine home directory: %v", err)
+	}
 	return dir
 }
 
 func ensureLineInFile(path, line string) bool {
 	content, err := os.ReadFile(path)
-	if err != nil { return false }
-	if bytes.Contains(content, []byte(line)) { return false }
+	if err != nil {
+		return false
+	}
+	if bytes.Contains(content, []byte(line)) {
+		return false
+	}
 
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
-	if err != nil { return false }
+	if err != nil {
+		return false
+	}
 	defer f.Close()
 
 	fmt.Fprintf(f, "\n%s\n", line)
@@ -153,7 +173,9 @@ func ensureLineInFile(path, line string) bool {
 
 func completeMapKeys[V any](m map[string]V) ([]string, cobra.ShellCompDirective) {
 	names := make([]string, 0, len(m))
-	for name := range m { names = append(names, name) }
+	for name := range m {
+		names = append(names, name)
+	}
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
 
@@ -163,7 +185,9 @@ func completeSlice(s []string) ([]string, cobra.ShellCompDirective) {
 
 func completeToolchain(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	tcs, err := toolchain.GetManager().ListToolchains()
-	if err != nil { return nil, cobra.ShellCompDirectiveError }
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveError
+	}
 	return completeMapKeys(tcs)
 }
 
@@ -176,7 +200,9 @@ func completeInstallType(cmd *cobra.Command, args []string, toComplete string) (
 
 func completeSliceField[T any](items []T, getName func(T) string) ([]string, cobra.ShellCompDirective) {
 	names := make([]string, 0, len(items))
-	for _, item := range items { names = append(names, getName(item)) }
+	for _, item := range items {
+		names = append(names, getName(item))
+	}
 	return names, cobra.ShellCompDirectiveNoFileComp
 }
 
@@ -191,18 +217,28 @@ func completeExtRepoName(cmd *cobra.Command, args []string, toComplete string) (
 func completeCatalogPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	mgr := repo.NewRepoManager(getReposDir())
 	depsDir := ""
-	if projectDir := findProjectDirSoft(); projectDir != "" { depsDir = filepath.Join(projectDir, ".vmake_deps") }
+	if projectDir := findProjectDirSoft(); projectDir != "" {
+		depsDir = filepath.Join(projectDir, ".vmake_deps")
+	}
 	var refs []string
 	for _, info := range mgr.ListInfo() {
 		if info.Native {
-			if depsDir == "" { continue }
+			if depsDir == "" {
+				continue
+			}
 			names, _ := catalog.ListNativePackagesAt(depsDir, info.Name)
-			for _, name := range names { refs = append(refs, info.Name+"/"+name) }
+			for _, name := range names {
+				refs = append(refs, info.Name+"/"+name)
+			}
 			continue
 		}
 		names, err := mgr.ListPackages(info.Name)
-		if err != nil { continue }
-		for _, name := range names { refs = append(refs, info.Name+"/"+name) }
+		if err != nil {
+			continue
+		}
+		for _, name := range names {
+			refs = append(refs, info.Name+"/"+name)
+		}
 	}
 	return refs, cobra.ShellCompDirectiveNoFileComp
 }
@@ -210,13 +246,19 @@ func completeCatalogPkgRef(cmd *cobra.Command, args []string, toComplete string)
 func completePkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	depsDir := getDepsDir()
 	repoEntries, err := fs.ListDirEntries(depsDir)
-	if err != nil { return nil, cobra.ShellCompDirectiveNoFileComp }
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
 	var refs []string
 	for _, repoEntry := range repoEntries {
 		repoName := repoEntry.Name()
 		pkgEntries, err := fs.ListDirEntries(filepath.Join(depsDir, repoName))
-		if err != nil { continue }
-		for _, pkgEntry := range pkgEntries { refs = append(refs, repoName+"/"+pkgEntry.Name()) }
+		if err != nil {
+			continue
+		}
+		for _, pkgEntry := range pkgEntries {
+			refs = append(refs, repoName+"/"+pkgEntry.Name())
+		}
 	}
 	return refs, cobra.ShellCompDirectiveNoFileComp
 }

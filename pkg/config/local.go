@@ -27,20 +27,30 @@ func newLocalConfig() *LocalConfig {
 	}
 }
 
-func LocalPath(projectDir string) string { return filepath.Join(projectDir, ".vmake", LocalFileName) }
+func LocalPath(projectDir string) string {
+	return filepath.Join(projectDir, ".vmake", LocalFileName)
+}
 
 func LoadLocal(projectDir string) (*LocalConfig, error) {
 	cfg := newLocalConfig()
 	if err := jsonio.Load(LocalPath(projectDir), cfg); err != nil {
-		if os.IsNotExist(err) { return cfg, nil }
+		if os.IsNotExist(err) {
+			return cfg, nil
+		}
 		return nil, err
 	}
-	if cfg.Links == nil { cfg.Links = make(map[string]string) }
+	if cfg.Links == nil {
+		cfg.Links = make(map[string]string)
+	}
 	return cfg, nil
 }
 
 func SaveLocal(projectDir string, cfg *LocalConfig) error {
-	if cfg.Version == "" { cfg.Version = LocalVersion }
-	if cfg.Links == nil { cfg.Links = make(map[string]string) }
+	if cfg.Version == "" {
+		cfg.Version = LocalVersion
+	}
+	if cfg.Links == nil {
+		cfg.Links = make(map[string]string)
+	}
 	return jsonio.Save(LocalPath(projectDir), cfg)
 }

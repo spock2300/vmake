@@ -26,7 +26,9 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 	}})
 	ctx := &RuntimeContext{Config: cfg, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: allOptions}}
 	globalOptions, err := api.MergeGlobalOptions(allOptions, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx.facts().globalOptions = globalOptions
 	ctx.derivedOptions = map[string]map[string]any{"app": {"derived": "yes"}}
 
@@ -36,18 +38,26 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 		"label": "explicit",
 		"board": "custom",
 	} {
-		if got := values[name]; got != want { t.Errorf("%s = %#v, want %#v", name, got, want) }
+		if got := values[name]; got != want {
+			t.Errorf("%s = %#v, want %#v", name, got, want)
+		}
 	}
 	for _, name := range []string{api.TargetOSOptionName, api.TargetTripleOptionName, "derived", api.OptimizationOptionName, api.DebugInfoOptionName, api.AssertionsOptionName} {
-		if _, exists := values[name]; exists { t.Errorf("display projection included non-declared %s", name) }
+		if _, exists := values[name]; exists {
+			t.Errorf("display projection included non-declared %s", name)
+		}
 	}
 }
 
 func TestApplyGlobalValuesUsesChipTargetDefaults(t *testing.T) {
 	ctx := &RuntimeContext{Config: emptyConfig(), staticFacts: &staticPackageFacts{pkgChipProfiles: map[string]api.ChipProfile{"//chip": {Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"}}}}
 	values := evaluateForPackages(ctx, nil).ApplyGlobalValues()
-	if got := values[api.TargetOSOptionName]; got != "none" { t.Errorf("target_os = %v, want none", got) }
-	if got := values[api.TargetTripleOptionName]; got != "arm-none-eabi" { t.Errorf("target_triple = %v, want arm-none-eabi", got) }
+	if got := values[api.TargetOSOptionName]; got != "none" {
+		t.Errorf("target_os = %v, want none", got)
+	}
+	if got := values[api.TargetTripleOptionName]; got != "arm-none-eabi" {
+		t.Errorf("target_triple = %v, want arm-none-eabi", got)
+	}
 }
 
 func TestOnApplySeesResolvedValues(t *testing.T) {
@@ -77,9 +87,19 @@ func TestOnApplySeesResolvedValues(t *testing.T) {
 		DepGraph: r.Graph(),
 		Config:   cfg,
 	}
-	if err := Configure(ctx); err != nil { t.Fatal(err) }
-	if seenOptimization != "0" { t.Errorf("OnApply optimization = %q, want 0", seenOptimization) }
-	if want := ResolveToolchainName(cfg, "", ""); seenToolchain != want { t.Errorf("OnApply toolchain = %q, want %q", seenToolchain, want) }
-	if seenOS != "none" { t.Errorf("OnApply target_os = %q, want none", seenOS) }
-	if seenTriple != "arm-none-eabi" { t.Errorf("OnApply target_triple = %q, want arm-none-eabi", seenTriple) }
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if seenOptimization != "0" {
+		t.Errorf("OnApply optimization = %q, want 0", seenOptimization)
+	}
+	if want := ResolveToolchainName(cfg, "", ""); seenToolchain != want {
+		t.Errorf("OnApply toolchain = %q, want %q", seenToolchain, want)
+	}
+	if seenOS != "none" {
+		t.Errorf("OnApply target_os = %q, want none", seenOS)
+	}
+	if seenTriple != "arm-none-eabi" {
+		t.Errorf("OnApply target_triple = %q, want arm-none-eabi", seenTriple)
+	}
 }

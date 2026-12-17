@@ -23,7 +23,9 @@ func chipTestModelWithValues(globalValues map[string]any) Model {
 		"chip-a": {Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none", TargetTriple: "triple-a"},
 		"chip-b": {Name: "chip-b", PreferredToolchain: "tc-b", TargetOS: "none", TargetTriple: "triple-b"},
 	}
-	if globalValues == nil { globalValues = map[string]any{} }
+	if globalValues == nil {
+		globalValues = map[string]any{}
+	}
 	m := NewModel(Input{Workbench: &config.Workbench{
 		Packages:      mkSources("app"),
 		GlobalOptions: globalOptions,
@@ -42,50 +44,84 @@ func chipTestModelWithValues(globalValues map[string]any) Model {
 
 func TestChipSwitchUpdatesToolchainAndTargets(t *testing.T) {
 	m := chipTestModel()
-	if got := m.getValue(api.ToolchainOptionName); got != "tc-a" { t.Fatalf("initial toolchain = %v, want tc-a", got) }
-	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("initial toolchain should be derived") }
-	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-a" { t.Fatalf("initial triple = %v, want triple-a", got) }
+	if got := m.getValue(api.ToolchainOptionName); got != "tc-a" {
+		t.Fatalf("initial toolchain = %v, want tc-a", got)
+	}
+	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("initial toolchain should be derived")
+	}
+	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-a" {
+		t.Fatalf("initial triple = %v, want triple-a", got)
+	}
 
 	m.setValue(api.ChipOptionName, "chip-b")
-	if got := m.getValue(api.ToolchainOptionName); got != "tc-b" { t.Fatalf("switched toolchain = %v, want tc-b", got) }
-	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("switched toolchain should be derived") }
-	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-b" { t.Fatalf("switched triple = %v, want triple-b", got) }
+	if got := m.getValue(api.ToolchainOptionName); got != "tc-b" {
+		t.Fatalf("switched toolchain = %v, want tc-b", got)
+	}
+	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("switched toolchain should be derived")
+	}
+	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-b" {
+		t.Fatalf("switched triple = %v, want triple-b", got)
+	}
 }
 
 func TestChipSwitchPreservesExplicitTarget(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.TargetTripleOptionName, "custom-triple")
-	if m.ed().IsDerivedGlobal(api.TargetTripleOptionName) { t.Fatal("explicit target should not be derived") }
+	if m.ed().IsDerivedGlobal(api.TargetTripleOptionName) {
+		t.Fatal("explicit target should not be derived")
+	}
 	m.setValue(api.ChipOptionName, "chip-b")
-	if got := m.getValue(api.TargetTripleOptionName); got != "custom-triple" { t.Fatalf("explicit triple = %v, want custom-triple", got) }
+	if got := m.getValue(api.TargetTripleOptionName); got != "custom-triple" {
+		t.Fatalf("explicit triple = %v, want custom-triple", got)
+	}
 }
 
 func TestManualToolchainIsExplicit(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.ToolchainOptionName, "tc-b")
-	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("manual toolchain should be explicit") }
-	if got := m.result().Session.Active().SelectedToolchain(); got != "tc-b" { t.Fatalf("result toolchain = %q, want tc-b", got) }
-	if m.result().Session.Active().DerivedGlobalsMap()[api.ToolchainOptionName] { t.Fatal("manual toolchain should not be derived in the result") }
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("manual toolchain should be explicit")
+	}
+	if got := m.result().Session.Active().SelectedToolchain(); got != "tc-b" {
+		t.Fatalf("result toolchain = %q, want tc-b", got)
+	}
+	if m.result().Session.Active().DerivedGlobalsMap()[api.ToolchainOptionName] {
+		t.Fatal("manual toolchain should not be derived in the result")
+	}
 }
 
 func TestResetToolchainUsesChipProfile(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.ChipOptionName, "chip-b")
 	m.setValue(api.ToolchainOptionName, "tc-a")
-	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("manual toolchain should be explicit") }
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("manual toolchain should be explicit")
+	}
 	m.resetOptionToDefault(api.ToolchainOptionName)
-	if got := m.getValue(api.ToolchainOptionName); got != "tc-b" { t.Fatalf("reset toolchain = %v, want tc-b", got) }
-	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("reset toolchain should be derived") }
+	if got := m.getValue(api.ToolchainOptionName); got != "tc-b" {
+		t.Fatalf("reset toolchain = %v, want tc-b", got)
+	}
+	if !m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("reset toolchain should be derived")
+	}
 }
 
 func TestExplicitToolchainSurvivesChipSwitch(t *testing.T) {
 	m := chipTestModelWithValues(map[string]any{
 		api.ToolchainOptionName: "tc-custom",
 	})
-	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("configured toolchain should be explicit") }
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("configured toolchain should be explicit")
+	}
 	m.setValue(api.ChipOptionName, "chip-b")
-	if got := m.getValue(api.ToolchainOptionName); got != "tc-custom" { t.Fatalf("explicit toolchain = %v, want tc-custom", got) }
-	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("explicit toolchain became derived") }
+	if got := m.getValue(api.ToolchainOptionName); got != "tc-custom" {
+		t.Fatalf("explicit toolchain = %v, want tc-custom", got)
+	}
+	if m.ed().IsDerivedGlobal(api.ToolchainOptionName) {
+		t.Fatal("explicit toolchain became derived")
+	}
 }
 
 func TestConfiguredTargetsStayExplicit(t *testing.T) {
@@ -93,17 +129,25 @@ func TestConfiguredTargetsStayExplicit(t *testing.T) {
 		api.TargetOSOptionName:     "none",
 		api.TargetTripleOptionName: "triple-a",
 	})
-	if m.ed().IsDerivedGlobal(api.TargetTripleOptionName) { t.Fatal("configured target triple should stay explicit") }
+	if m.ed().IsDerivedGlobal(api.TargetTripleOptionName) {
+		t.Fatal("configured target triple should stay explicit")
+	}
 	m.setValue(api.ChipOptionName, "chip-b")
-	if got := m.getValue(api.TargetTripleOptionName); got != "triple-a" { t.Fatalf("explicit triple = %v, want triple-a", got) }
+	if got := m.getValue(api.TargetTripleOptionName); got != "triple-a" {
+		t.Fatalf("explicit triple = %v, want triple-a", got)
+	}
 }
 
 func TestResetDerivedTargetAfterChipSwitch(t *testing.T) {
 	m := chipTestModel()
 	m.setValue(api.ChipOptionName, "chip-b")
 	m.resetOption(api.TargetTripleOptionName)
-	if m.ed().IsExplicit("", api.TargetTripleOptionName) { t.Fatal("derived target triple was stored") }
-	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-b" { t.Fatalf("displayed triple = %v, want triple-b", got) }
+	if m.ed().IsExplicit("", api.TargetTripleOptionName) {
+		t.Fatal("derived target triple was stored")
+	}
+	if got := m.displayFallback(api.TargetTripleOptionName); got != "triple-b" {
+		t.Fatalf("displayed triple = %v, want triple-b", got)
+	}
 }
 
 func TestChipTargetDefaultsFollowToolchainTarget(t *testing.T) {
@@ -111,11 +155,17 @@ func TestChipTargetDefaultsFollowToolchainTarget(t *testing.T) {
 		api.ToolchainOptionName: "tc-other",
 	})
 	m.ed().DisplayDefaults = func(name string) map[string]any {
-		if name != "tc-other" { return nil }
+		if name != "tc-other" {
+			return nil
+		}
 		return map[string]any{api.TargetTripleOptionName: "other-triple"}
 	}
-	if got := m.declaredDefault(api.TargetTripleOptionName); got != "" { t.Fatalf("chip target default = %v, want the option default", got) }
-	if got := m.displayFallback(api.TargetTripleOptionName); got != "other-triple" { t.Fatalf("displayed triple = %v, want other-triple", got) }
+	if got := m.declaredDefault(api.TargetTripleOptionName); got != "" {
+		t.Fatalf("chip target default = %v, want the option default", got)
+	}
+	if got := m.displayFallback(api.TargetTripleOptionName); got != "other-triple" {
+		t.Fatalf("displayed triple = %v, want other-triple", got)
+	}
 }
 
 func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
@@ -136,7 +186,9 @@ func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
 	previewFn := func(cfg *config.ConfigFile) (config.Preview, bool) {
 		board := "f539"
 		if cfg != nil && cfg.Entries["//app"] != nil {
-			if b, ok := cfg.Entries["//app"].Options["board"].(string); ok && b != "" { board = b }
+			if b, ok := cfg.Entries["//app"].Options["board"].(string); ok && b != "" {
+				board = b
+			}
 		}
 		switch board {
 		case "rv":
@@ -163,7 +215,9 @@ func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
 		Options:       pkgOptions,
 		GlobalOptions: globalOptions,
 		DisplayDefaults: func(name string) map[string]any {
-			if name == "arm-none-eabi" { return map[string]any{api.TargetOSOptionName: "none", api.TargetTripleOptionName: "arm-none-eabi"} }
+			if name == "arm-none-eabi" {
+				return map[string]any{api.TargetOSOptionName: "none", api.TargetTripleOptionName: "arm-none-eabi"}
+			}
 			return nil
 		},
 		Scopes: []config.WorkbenchScope{{
@@ -183,45 +237,73 @@ func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
 	m.selectedPkg = GlobalPkgName
 	m.buildOptionItems()
 
-	if got := m.getValue(api.ToolchainOptionName); got != "arm-none-eabi" { t.Fatalf("initial toolchain = %v, want arm-none-eabi", got) }
-	if dc := m.pkgDerivedCount(GlobalPkgName); dc != 3 { t.Fatalf("global derived count = %d, want 3 (toolchain, target_os, target_triple)", dc) }
+	if got := m.getValue(api.ToolchainOptionName); got != "arm-none-eabi" {
+		t.Fatalf("initial toolchain = %v, want arm-none-eabi", got)
+	}
+	if dc := m.pkgDerivedCount(GlobalPkgName); dc != 3 {
+		t.Fatalf("global derived count = %d, want 3 (toolchain, target_os, target_triple)", dc)
+	}
 	view := m.View()
-	if !strings.Contains(view, "[← chip:py32f539]") { t.Fatalf("expected [← chip:py32f539] tag in view:\n%s", view) }
-	if !strings.Contains(view, "← 3 derived") { t.Fatalf("expected '← 3 derived' header badge in view:\n%s", view) }
+	if !strings.Contains(view, "[← chip:py32f539]") {
+		t.Fatalf("expected [← chip:py32f539] tag in view:\n%s", view)
+	}
+	if !strings.Contains(view, "← 3 derived") {
+		t.Fatalf("expected '← 3 derived' header badge in view:\n%s", view)
+	}
 
 	m.choiceOpt = api.ToolchainOptionName
 	detail := m.detailDialogContent()
-	if !strings.Contains(detail, "chip profile py32f539 (hl/hl-soc-sdk/chip/py32f539)") { t.Fatalf("detail dialog missing chip source:\n%s", detail) }
+	if !strings.Contains(detail, "chip profile py32f539 (hl/hl-soc-sdk/chip/py32f539)") {
+		t.Fatalf("detail dialog missing chip source:\n%s", detail)
+	}
 
 	m.selectedPkg = "//app"
 	m.buildOptionItems()
 	m.setValue("board", "rv")
 	m.selectedPkg = GlobalPkgName
 	m.buildOptionItems()
-	if got := m.getValue(api.ToolchainOptionName); got != "riscv-gcc" { t.Fatalf("after board=rv, toolchain = %v, want riscv-gcc", got) }
+	if got := m.getValue(api.ToolchainOptionName); got != "riscv-gcc" {
+		t.Fatalf("after board=rv, toolchain = %v, want riscv-gcc", got)
+	}
 	if m.isOptionModified(api.ToolchainOptionName) || m.isOptionModified(api.TargetTripleOptionName) {
 		t.Fatalf("cascaded chip globals must stay derived rather than modified (tc=%v, triple=%v)",
 			m.isOptionModified(api.ToolchainOptionName), m.isOptionModified(api.TargetTripleOptionName))
 	}
-	if got := m.modifiedCount(); got != 1 { t.Fatalf("modifiedCount after board=rv = %d, want 1", got) }
+	if got := m.modifiedCount(); got != 1 {
+		t.Fatalf("modifiedCount after board=rv = %d, want 1", got)
+	}
 	rvView := m.View()
-	if !strings.Contains(rvView, "[← chip:rv32]") { t.Fatalf("expected [← chip:rv32] after board switch:\n%s", rvView) }
+	if !strings.Contains(rvView, "[← chip:rv32]") {
+		t.Fatalf("expected [← chip:rv32] after board switch:\n%s", rvView)
+	}
 
 	m.selectedPkg = "//app"
 	m.buildOptionItems()
 	m.setValue("board", "conflict")
 	m.selectedPkg = GlobalPkgName
 	m.buildOptionItems()
-	if m.isOptionModified(api.TargetOSOptionName) || m.isOptionModified(api.TargetTripleOptionName) { t.Fatalf("empty globals under conflict must not be marked modified") }
+	if m.isOptionModified(api.TargetOSOptionName) || m.isOptionModified(api.TargetTripleOptionName) {
+		t.Fatalf("empty globals under conflict must not be marked modified")
+	}
 	conflictView := m.View()
-	if !strings.Contains(conflictView, "<conflict>") { t.Fatalf("expected <conflict> in view:\n%s", conflictView) }
-	if diag := m.toolchainDiagnostics(); !strings.Contains(diag, conflictMsg) { t.Fatalf("toolchainDiagnostics = %q, want conflict message", diag) }
+	if !strings.Contains(conflictView, "<conflict>") {
+		t.Fatalf("expected <conflict> in view:\n%s", conflictView)
+	}
+	if diag := m.toolchainDiagnostics(); !strings.Contains(diag, conflictMsg) {
+		t.Fatalf("toolchainDiagnostics = %q, want conflict message", diag)
+	}
 
 	m.setValue(api.ToolchainOptionName, "arm-none-eabi")
-	if diag := m.toolchainDiagnostics(); strings.Contains(diag, conflictMsg) { t.Fatalf("explicit toolchain should bypass chip conflict diagnostic: %q", diag) }
-	if m.isOptionModified(api.TargetTripleOptionName) { t.Fatal("toolchain-derived target_triple must stay derived rather than modified") }
+	if diag := m.toolchainDiagnostics(); strings.Contains(diag, conflictMsg) {
+		t.Fatalf("explicit toolchain should bypass chip conflict diagnostic: %q", diag)
+	}
+	if m.isOptionModified(api.TargetTripleOptionName) {
+		t.Fatal("toolchain-derived target_triple must stay derived rather than modified")
+	}
 	tcView := m.View()
-	if !strings.Contains(tcView, "[← tc:arm-none-eabi]") { t.Fatalf("expected [← tc:arm-none-eabi] for toolchain-derived targets:\n%s", tcView) }
+	if !strings.Contains(tcView, "[← tc:arm-none-eabi]") {
+		t.Fatalf("expected [← tc:arm-none-eabi] for toolchain-derived targets:\n%s", tcView)
+	}
 }
 
 func TestTUIMultiUnitChipScopeSwitchingAndChineseDetail(t *testing.T) {
@@ -260,17 +342,27 @@ func TestTUIMultiUnitChipScopeSwitchingAndChineseDetail(t *testing.T) {
 	m.width = 120
 	m.height = 36
 
-	if m.ActiveScopeName() != "app" { t.Fatalf("active scope = %q, want app", m.ActiveScopeName()) }
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("active scope = %q, want app", m.ActiveScopeName())
+	}
 	m.selectedPkg = GlobalPkgName
 	m.buildOptionItems()
-	if got := m.getValue(api.ToolchainOptionName); got != "arm-none-eabi" { t.Fatalf("app toolchain = %v, want arm-none-eabi", got) }
+	if got := m.getValue(api.ToolchainOptionName); got != "arm-none-eabi" {
+		t.Fatalf("app toolchain = %v, want arm-none-eabi", got)
+	}
 	m.choiceOpt = api.ToolchainOptionName
 	detail := m.detailDialogContent()
-	if !strings.Contains(detail, "芯片画像 py32f539 (hl/hl-soc-sdk/chip/py32f539)") { t.Fatalf("multi-unit app detail missing Chinese chip source:\n%s", detail) }
+	if !strings.Contains(detail, "芯片画像 py32f539 (hl/hl-soc-sdk/chip/py32f539)") {
+		t.Fatalf("multi-unit app detail missing Chinese chip source:\n%s", detail)
+	}
 
 	m.SwitchScope(1)
 	m.selectedPkg = GlobalPkgName
 	m.buildOptionItems()
-	if got := m.getValue(api.ToolchainOptionName); got != "host" { t.Fatalf("firmware toolchain = %v, want host", got) }
-	if dc := m.pkgDerivedCount(GlobalPkgName); dc != 0 { t.Fatalf("firmware global derived count = %d, want 0", dc) }
+	if got := m.getValue(api.ToolchainOptionName); got != "host" {
+		t.Fatalf("firmware toolchain = %v, want host", got)
+	}
+	if dc := m.pkgDerivedCount(GlobalPkgName); dc != 0 {
+		t.Fatalf("firmware global derived count = %d, want 0", dc)
+	}
 }

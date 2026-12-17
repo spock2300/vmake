@@ -17,9 +17,15 @@ func TestLayoutForLinkedSourceOverride(t *testing.T) {
 		Facts:      LayoutFacts{Version: "1.0.0", Commit: "c"},
 		Ready:      true,
 	})
-	if err != nil { t.Fatal(err) }
-	if layout.Dirs.SourceDir != link { t.Fatalf("SourceDir = %q, want %q", layout.Dirs.SourceDir, link) }
-	if !isWithin(outBase, layout.Dirs.BuildDir) { t.Fatalf("BuildDir = %q, want under %s", layout.Dirs.BuildDir, outBase) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.Dirs.SourceDir != link {
+		t.Fatalf("SourceDir = %q, want %q", layout.Dirs.SourceDir, link)
+	}
+	if !isWithin(outBase, layout.Dirs.BuildDir) {
+		t.Fatalf("BuildDir = %q, want under %s", layout.Dirs.BuildDir, outBase)
+	}
 }
 
 func TestLayoutForLinkedSourceOverrideMemberIsFullPath(t *testing.T) {
@@ -33,8 +39,12 @@ func TestLayoutForLinkedSourceOverrideMemberIsFullPath(t *testing.T) {
 		Facts:      LayoutFacts{Version: "1.0.0", Commit: "c"},
 		Ready:      true,
 	})
-	if err != nil { t.Fatal(err) }
-	if layout.Dirs.SourceDir != link { t.Fatalf("SourceDir = %q, want %q", layout.Dirs.SourceDir, link) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.Dirs.SourceDir != link {
+		t.Fatalf("SourceDir = %q, want %q", layout.Dirs.SourceDir, link)
+	}
 }
 
 func isWithin(root, path string) bool {

@@ -88,9 +88,13 @@ type BindPhaseError struct {
 }
 
 func (e *BindPhaseError) Error() string {
-	if e == nil { return "<nil>" }
+	if e == nil {
+		return "<nil>"
+	}
 	msg := e.Phase.String()
-	if e.Package != "" { msg += ": package " + e.Package }
+	if e.Package != "" {
+		msg += ": package " + e.Package
+	}
 	if e.Fact != "" {
 		if e.Err == nil {
 			msg += ": missing " + e.Fact
@@ -98,7 +102,9 @@ func (e *BindPhaseError) Error() string {
 			msg += ": " + e.Fact
 		}
 	}
-	if e.Err != nil { msg += ": " + e.Err.Error() }
+	if e.Err != nil {
+		msg += ": " + e.Err.Error()
+	}
 	return msg
 }
 
@@ -171,11 +177,15 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 }
 
 func (f BindPhaseFacts) stateFor(phase BindPhase) (BindPhaseState, error) {
-	if f.Phase != phase { return BindPhaseState{}, &BindPhaseError{Phase: phase, Package: f.Name, Fact: "Phase", Err: fmt.Errorf("got %s, want %s", f.Phase, phase)} }
+	if f.Phase != phase {
+		return BindPhaseState{}, &BindPhaseError{Phase: phase, Package: f.Name, Fact: "Phase", Err: fmt.Errorf("got %s, want %s", f.Phase, phase)}
+	}
 	return BindNewPhaseState(f)
 }
 
 func bindPhaseFactsName(f BindPhaseFacts) BindPhaseFacts {
-	if f.Name == "" && f.Package != nil { f.Name = f.Package.FullName() }
+	if f.Name == "" && f.Package != nil {
+		f.Name = f.Package.FullName()
+	}
 	return f
 }

@@ -104,7 +104,9 @@ func (app *cliApp) prepareInvocation(cmd *cobra.Command) {
 		vlog.SetLevel(vlog.Normal)
 	}
 	exec.SetQuiet(vlog.IsQuiet())
-	if len(gitUserlandDirs) > 0 { vlog.Debug("git userland on PATH: %v", gitUserlandDirs) }
+	if len(gitUserlandDirs) > 0 {
+		vlog.Debug("git userland on PATH: %v", gitUserlandDirs)
+	}
 }
 
 var (
@@ -119,8 +121,12 @@ func Execute() {
 }
 
 func isSilentResolveCmd(cmd *cobra.Command) bool {
-	if cmd == nil { return false }
-	if cmd.Name() == "inspect" { return true }
+	if cmd == nil {
+		return false
+	}
+	if cmd.Name() == "inspect" {
+		return true
+	}
 	if p := cmd.Parent(); p != nil && p.Name() == "deps" {
 		switch cmd.Name() {
 		case "graph", "why", "check":
@@ -148,11 +154,17 @@ func requiresExclusiveStorage(cmd *cobra.Command) bool {
 // errors. Each invocation wraps its own freshly built tree, so the wrapper is
 // never stacked.
 func wrapCommandArgs(cmd *cobra.Command) {
-	for _, child := range cmd.Commands() { wrapCommandArgs(child) }
-	if cmd.Args == nil { return }
+	for _, child := range cmd.Commands() {
+		wrapCommandArgs(child)
+	}
+	if cmd.Args == nil {
+		return
+	}
 	validate := cmd.Args
 	cmd.Args = func(cmd *cobra.Command, args []string) error {
-		if err := validate(cmd, args); err != nil { return &usageError{err: err} }
+		if err := validate(cmd, args); err != nil {
+			return &usageError{err: err}
+		}
 		return nil
 	}
 }
@@ -169,22 +181,34 @@ func pipelinePathsAt(workDir string) *pipeline.Paths {
 
 func (app *cliApp) loadResolveParamsAt(workDir string, ignoreLock bool, softGitignore bool, skipGitignore bool, configOverride string) (pipeline.ResolveParams, error) {
 	resolvedCfg, configPath, err := config.LoadResolvedProjectWithOverride(workDir, configOverride)
-	if err != nil { return pipeline.ResolveParams{}, err }
+	if err != nil {
+		return pipeline.ResolveParams{}, err
+	}
 	effectiveCfg := resolvedCfg.Leaf
-	if !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 { effectiveCfg = resolvedCfg.Units[0].Config }
+	if !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
+		effectiveCfg = resolvedCfg.Units[0].Config
+	}
 	pins, err := config.LoadProjectPins(workDir)
-	if err != nil { return pipeline.ResolveParams{}, err }
+	if err != nil {
+		return pipeline.ResolveParams{}, err
+	}
 	if !skipGitignore {
 		if err := ensureGitignore(workDir); err != nil {
-			if !softGitignore { return pipeline.ResolveParams{}, err }
+			if !softGitignore {
+				return pipeline.ResolveParams{}, err
+			}
 			vlog.Error("gitignore: %v", err)
 		}
 	}
 	paths := pipelinePathsAt(workDir)
 	lock, err := lockfile.LoadOrCreate(paths.LockPath)
-	if err != nil { return pipeline.ResolveParams{}, err }
+	if err != nil {
+		return pipeline.ResolveParams{}, err
+	}
 	local, err := config.LoadLocal(workDir)
-	if err != nil { return pipeline.ResolveParams{}, fmt.Errorf("load %s: %w", config.LocalPath(workDir), err) }
+	if err != nil {
+		return pipeline.ResolveParams{}, fmt.Errorf("load %s: %w", config.LocalPath(workDir), err)
+	}
 	return pipeline.ResolveParams{
 		WorkDir:           workDir,
 		ConfigPath:        configPath,
@@ -211,23 +235,37 @@ func newRuntimeContext(params pipeline.ResolveParams, locks *storage.Session) *R
 func ensureGitignore(workDir string) error {
 	gitignorePath := filepath.Join(workDir, ".gitignore")
 	content := ""
-	if data, err := os.ReadFile(gitignorePath); err == nil { content = string(data) }
-	if gitignoreIgnoresVmakeDeps(content) { return nil }
+	if data, err := os.ReadFile(gitignorePath); err == nil {
+		content = string(data)
+	}
+	if gitignoreIgnoresVmakeDeps(content) {
+		return nil
+	}
 	f, err := os.OpenFile(gitignorePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil { return fmt.Errorf("open %s: %w", gitignorePath, err) }
+	if err != nil {
+		return fmt.Errorf("open %s: %w", gitignorePath, err)
+	}
 	defer f.Close()
 	var buf []byte
-	if len(content) > 0 && !strings.HasSuffix(content, "\n") { buf = append(buf, '\n') }
+	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+		buf = append(buf, '\n')
+	}
 	buf = append(buf, []byte(".vmake_deps/\n")...)
-	if _, err := f.Write(buf); err != nil { return fmt.Errorf("write %s: %w", gitignorePath, err) }
+	if _, err := f.Write(buf); err != nil {
+		return fmt.Errorf("write %s: %w", gitignorePath, err)
+	}
 	return nil
 }
 
 func gitignoreIgnoresVmakeDeps(content string) bool {
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "!") { continue }
-		if line == ".vmake_deps" || line == ".vmake_deps/" { return true }
+		if strings.HasPrefix(line, "!") {
+			continue
+		}
+		if line == ".vmake_deps" || line == ".vmake_deps/" {
+			return true
+		}
 	}
 	return false
 }

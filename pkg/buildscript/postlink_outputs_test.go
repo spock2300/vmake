@@ -24,12 +24,20 @@ func Main(p *api.Package) {
 	})
 }
 `
-	if err := os.WriteFile(path, []byte(script), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
+		t.Fatal(err)
+	}
 	pkg, err := LoadBuildScript(Source{Name: "postlink-test", Path: path, Dir: dir, Origin: api.SourceLocal})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	res, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: dir, Facts: testBuildFacts(t, pkg, "postlink-test", dir)})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := res.Targets["app"].PostLinkOutputs()
 	want := []string{"{output}.debug", "{output}.hex"}
-	if !reflect.DeepEqual(got, want) { t.Fatalf("outputs=%v, want %v", got, want) }
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("outputs=%v, want %v", got, want)
+	}
 }

@@ -23,7 +23,9 @@ func newHostPackageContext(t *testing.T, pkgName string, setup func(*api.ConfigC
 	r.Graph().Order = []string{pkgName}
 	cfgCtx := api.NewConfigContextWithPackage(pkgName, node.Pkg)
 	cfgCtx.SetHostPackage(true)
-	if setup != nil { setup(cfgCtx) }
+	if setup != nil {
+		setup(cfgCtx)
+	}
 	ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{pkgName: cfgCtx.GetOptions()}, globalOptions: map[string]*api.Option{}, hostFlags: map[string]bool{pkgName: true}}}
 	return ctx, node
 }
@@ -47,19 +49,31 @@ func TestHostPackagePlatformAndToolchainIsolation(t *testing.T) {
 		TargetTriple:       "arm-none-eabi",
 	}
 
-	if got := evaluateForPackages(ctx, nil).PackageToolchain("//tool"); got != "host" { t.Fatalf("PackageToolchain = %q, want host", got) }
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("//tool"); got != "host" {
+		t.Fatalf("PackageToolchain = %q, want host", got)
+	}
 	platform, err := PackagePlatform(ctx, "//tool")
-	if err != nil { t.Fatalf("PackagePlatform: %v", err) }
+	if err != nil {
+		t.Fatalf("PackagePlatform: %v", err)
+	}
 	wantPlatform := api.Platform{OS: runtime.GOOS, Triple: ""}
-	if platform != wantPlatform { t.Fatalf("PackagePlatform = %+v, want %+v", platform, wantPlatform) }
-	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil { t.Fatalf("ValidateConfigValues default host: %v", err) }
+	if platform != wantPlatform {
+		t.Fatalf("PackagePlatform = %+v, want %+v", platform, wantPlatform)
+	}
+	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil {
+		t.Fatalf("ValidateConfigValues default host: %v", err)
+	}
 
 	// Host-compatible toolchain override is allowed.
 	config.SetEntry(ctx.Config, "//tool", &config.EntryConfig{
 		Options: map[string]any{api.ToolchainOptionName: hostCompatTC},
 	})
-	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil { t.Fatalf("ValidateConfigValues host-compatible override: %v", err) }
-	if got := evaluateForPackages(ctx, nil).PackageToolchain("//tool"); got != hostCompatTC { t.Fatalf("PackageToolchain override = %q, want %q", got, hostCompatTC) }
+	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil {
+		t.Fatalf("ValidateConfigValues host-compatible override: %v", err)
+	}
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("//tool"); got != hostCompatTC {
+		t.Fatalf("PackageToolchain override = %q, want %q", got, hostCompatTC)
+	}
 
 	// Foreign target_os toolchain is rejected.
 	config.SetEntry(ctx.Config, "//tool", &config.EntryConfig{
@@ -98,7 +112,9 @@ func TestHostPackagePlatformAndToolchainIsolation(t *testing.T) {
 	config.SetEntry(ctx.Config, "//tool", &config.EntryConfig{
 		Options: map[string]any{api.ToolchainOptionName: sameOSTC},
 	})
-	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil { t.Fatalf("same-host-OS toolchain rejected: %v", err) }
+	if err := ValidateConfigValues(ctx, NeededSet{"//tool": true}); err != nil {
+		t.Fatalf("same-host-OS toolchain rejected: %v", err)
+	}
 	// Package default ToolchainOption pointing to foreign toolchain is also rejected.
 	ctx2, _ := newHostPackageContext(t, "//tool2", func(c *api.ConfigContext) {
 		c.ToolchainOption().SetDefault(foreignOSTC)
@@ -125,7 +141,9 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 
 	var err error
 	ctx.facts().globalOptions, err = api.MergeGlobalOptions(ctx.facts().options, []string{"host"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx.Config.Global.Options = map[string]any{
 		api.OptimizationOptionName: "s",
 		api.DebugInfoOptionName:    "on",
@@ -141,10 +159,14 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 			Links:    []string{"nosys"},
 		},
 	}
-	if err := updateGlobalMacroDefines(ctx); err != nil { t.Fatal(err) }
+	if err := updateGlobalMacroDefines(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	// Host package should see NO global options (neither export-define nor non-export-define).
-	if vis := visibleGlobalOptionsFor(ctx, node, ctx.facts().options["//tool"], ctx.facts().globalOptions); len(vis) != 0 { t.Fatalf("visibleGlobalOptionsFor(host) = %v, want empty", vis) }
+	if vis := visibleGlobalOptionsFor(ctx, node, ctx.facts().options["//tool"], ctx.facts().globalOptions); len(vis) != 0 {
+		t.Fatalf("visibleGlobalOptionsFor(host) = %v, want empty", vis)
+	}
 	if vis := visibleGlobalValuesFor(ctx, node, ctx.facts().options["//tool"], ctx.facts().globalOptions, ProjectGlobalValues(ctx)); len(vis) != 0 {
 		t.Fatalf("visibleGlobalValuesFor(host) = %v, want empty", vis)
 	}
@@ -161,27 +183,43 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 	// Host package flags hash should NOT include project global flags or CONFIG_* macros.
 	_, targetEff, targetHash := aggregateGlobalFlags(ctx, NeededSet{"//tool": true, "//app": true})
 	hostEff, hostHash := hostGlobalFlags()
-	if targetHash == hostHash { t.Fatalf("expected target global flags hash (%s) != host global flags hash (%s)", targetHash, hostHash) }
-	if len(targetEff[0]) == 0 { t.Fatalf("expected target global cflags to be non-empty") }
+	if targetHash == hostHash {
+		t.Fatalf("expected target global flags hash (%s) != host global flags hash (%s)", targetHash, hostHash)
+	}
+	if len(targetEff[0]) == 0 {
+		t.Fatalf("expected target global cflags to be non-empty")
+	}
 	for _, f := range hostEff[0] {
-		if f == "-mcpu=cortex-m7" || strings.HasPrefix(f, "-DCONFIG_BOARD_REV") { t.Fatalf("host global cflags leaked project flag %q: %v", f, hostEff[0]) }
+		if f == "-mcpu=cortex-m7" || strings.HasPrefix(f, "-DCONFIG_BOARD_REV") {
+			t.Fatalf("host global cflags leaked project flag %q: %v", f, hostEff[0])
+		}
 	}
 
 	// Host build axes must be fixed to optimization=2, debug_info=false, assertions=true.
 	wantHostAxes := api.BuildAxes{Optimization: "2", DebugInfo: false, Assertions: true}
-	if got := api.BindHostBuildAxes(); got != wantHostAxes { t.Fatalf("BindHostBuildAxes() = %+v, want %+v", got, wantHostAxes) }
+	if got := api.BindHostBuildAxes(); got != wantHostAxes {
+		t.Fatalf("BindHostBuildAxes() = %+v, want %+v", got, wantHostAxes)
+	}
 
 	// Host PackageConfigValues must not inherit project global options.
 	vals, err := PackageConfigValues(ctx, "//tool", ProjectGlobalValues(ctx))
-	if err != nil { t.Fatal(err) }
-	if _, leaked := vals["board_rev"]; leaked { t.Fatalf("PackageConfigValues leaked board_rev into host package: %v", vals) }
-	if vals["tool_flag"] != "v1" { t.Fatalf("PackageConfigValues tool_flag = %v, want v1", vals["tool_flag"]) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, leaked := vals["board_rev"]; leaked {
+		t.Fatalf("PackageConfigValues leaked board_rev into host package: %v", vals)
+	}
+	if vals["tool_flag"] != "v1" {
+		t.Fatalf("PackageConfigValues tool_flag = %v, want v1", vals["tool_flag"])
+	}
 }
 
 func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 	missingTC := registerTargetDefaultsToolchain(t, "host-lazy-missing", "", "")
 	tc, err := toolchain.GetManager().GetToolchain(missingTC)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	tc.Tools.CC = "nonexistent-vmake-cc-binary-14"
 	tc.Tools.CXX = "nonexistent-vmake-cxx-binary-14"
 	tc.Tools.AR = "nonexistent-vmake-ar-binary-14"
@@ -217,16 +255,24 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil { t.Fatalf("Configure: %v", err) }
+		if err := Configure(ctx); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
 		res, err := RunBuild(ctx, BuildOptions{Jobs: 1})
-		if err != nil { t.Fatalf("RunBuild pure TargetVoid host package failed: %v", err) }
-		if !ran { t.Fatal("expected TargetVoid host build func to run") }
+		if err != nil {
+			t.Fatalf("RunBuild pure TargetVoid host package failed: %v", err)
+		}
+		if !ran {
+			t.Fatal("expected TargetVoid host build func to run")
+		}
 		layout := res.Layouts["//tool"]
 		if layout == nil || !layout.Ready {
 			t.Fatalf("expected ready layout for //tool, got %+v", layout)
 		}
 		wantKey := build.VoidHostTools().CCKey()
-		if wantKey != "host:"+runtime.GOOS+"/"+runtime.GOARCH { t.Fatalf("VoidHostTools().CCKey() = %q, want host:%s/%s", wantKey, runtime.GOOS, runtime.GOARCH) }
+		if wantKey != "host:"+runtime.GOOS+"/"+runtime.GOARCH {
+			t.Fatalf("VoidHostTools().CCKey() = %q, want host:%s/%s", wantKey, runtime.GOOS, runtime.GOARCH)
+		}
 	})
 
 	t.Run("non-TargetVoid host package validates host CC", func(t *testing.T) {
@@ -255,8 +301,12 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil { t.Fatalf("Configure: %v", err) }
-		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil { t.Fatal("expected non-TargetVoid host package with missing CC to fail") }
+		if err := Configure(ctx); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil {
+			t.Fatal("expected non-TargetVoid host package with missing CC to fail")
+		}
 	})
 
 	t.Run("TargetVoid host package calling p.CC() validates host CC", func(t *testing.T) {
@@ -289,8 +339,12 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil { t.Fatalf("Configure: %v", err) }
-		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil { t.Fatal("expected TargetVoid host package calling p.CC() with missing CC to fail") }
+		if err := Configure(ctx); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil {
+			t.Fatal("expected TargetVoid host package calling p.CC() with missing CC to fail")
+		}
 	})
 
 	t.Run("ValidateConfigStrict succeeds for pure TargetVoid host project without host CC", func(t *testing.T) {
@@ -320,10 +374,16 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil { t.Fatalf("Configure: %v", err) }
+		if err := Configure(ctx); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
 		issues, err := ValidateConfigStrict(ctx)
-		if err != nil { t.Fatalf("ValidateConfigStrict error: %v", err) }
-		if len(issues) > 0 { t.Fatalf("ValidateConfigStrict issues = %v, want none", issues) }
+		if err != nil {
+			t.Fatalf("ValidateConfigStrict error: %v", err)
+		}
+		if len(issues) > 0 {
+			t.Fatalf("ValidateConfigStrict issues = %v, want none", issues)
+		}
 	})
 }
 
@@ -362,33 +422,57 @@ func TestBuildConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T)
 		DepGraph: r.Graph(),
 		Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 	}
-	if err := Configure(ctx); err != nil { t.Fatalf("Configure: %v", err) }
+	if err := Configure(ctx); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
 
 	wb := ctx.Workspace().Workbench()
-	if wb == nil { t.Fatal("buildConfigWorkbench returned nil") }
+	if wb == nil {
+		t.Fatal("buildConfigWorkbench returned nil")
+	}
 	if !wb.HostPackages["//tool"] {
 		t.Fatalf("wb.HostPackages[//tool] = %v, want true", wb.HostPackages["//tool"])
 	}
 	if wb.HostPackages["//app"] {
 		t.Fatalf("wb.HostPackages[//app] = true, want false")
 	}
-	if _, hasOS := wb.Options["//tool"][api.TargetOSOptionName]; hasOS { t.Fatalf("host package workbench options should hide %s", api.TargetOSOptionName) }
-	if _, hasTriple := wb.Options["//tool"][api.TargetTripleOptionName]; hasTriple { t.Fatalf("host package workbench options should hide %s", api.TargetTripleOptionName) }
+	if _, hasOS := wb.Options["//tool"][api.TargetOSOptionName]; hasOS {
+		t.Fatalf("host package workbench options should hide %s", api.TargetOSOptionName)
+	}
+	if _, hasTriple := wb.Options["//tool"][api.TargetTripleOptionName]; hasTriple {
+		t.Fatalf("host package workbench options should hide %s", api.TargetTripleOptionName)
+	}
 	tcOpt := wb.Options["//tool"][api.ToolchainOptionName]
-	if tcOpt == nil { t.Fatal("host package workbench missing toolchain option") }
+	if tcOpt == nil {
+		t.Fatal("host package workbench missing toolchain option")
+	}
 	var sawHostCompat, sawCross bool
 	for _, v := range tcOpt.Values() {
-		if v == hostCompatTC { sawHostCompat = true }
-		if v == crossTC { sawCross = true }
+		if v == hostCompatTC {
+			sawHostCompat = true
+		}
+		if v == crossTC {
+			sawCross = true
+		}
 	}
-	if !sawHostCompat { t.Fatalf("host package toolchain choices %v missing host-compatible %q", tcOpt.Values(), hostCompatTC) }
-	if sawCross { t.Fatalf("host package toolchain choices %v must exclude cross toolchain %q", tcOpt.Values(), crossTC) }
+	if !sawHostCompat {
+		t.Fatalf("host package toolchain choices %v missing host-compatible %q", tcOpt.Values(), hostCompatTC)
+	}
+	if sawCross {
+		t.Fatalf("host package toolchain choices %v must exclude cross toolchain %q", tcOpt.Values(), crossTC)
+	}
 
 	appTCOpt := wb.Options["//app"][api.ToolchainOptionName]
-	if appTCOpt == nil { t.Fatal("app workbench missing toolchain option") }
+	if appTCOpt == nil {
+		t.Fatal("app workbench missing toolchain option")
+	}
 	var appSawCross bool
 	for _, v := range appTCOpt.Values() {
-		if v == crossTC { appSawCross = true }
+		if v == crossTC {
+			appSawCross = true
+		}
 	}
-	if !appSawCross { t.Fatalf("ordinary package toolchain choices %v should still include %q", appTCOpt.Values(), crossTC) }
+	if !appSawCross {
+		t.Fatalf("ordinary package toolchain choices %v should still include %q", appTCOpt.Values(), crossTC)
+	}
 }

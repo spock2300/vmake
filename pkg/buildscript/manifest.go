@@ -40,13 +40,17 @@ func (m *ModuleSpec) UnmarshalJSON(data []byte) error {
 	}
 	type alias ModuleSpec
 	var obj alias
-	if err := json.Unmarshal(data, &obj); err != nil { return fmt.Errorf("module spec must be a version constraint string or {\"version\"|\"path\"} object: %w", err) }
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return fmt.Errorf("module spec must be a version constraint string or {\"version\"|\"path\"} object: %w", err)
+	}
 	*m = ModuleSpec(obj)
 	return nil
 }
 
 func (m ModuleSpec) MarshalJSON() ([]byte, error) {
-	if m.Path == "" { return json.Marshal(m.Version) }
+	if m.Path == "" {
+		return json.Marshal(m.Version)
+	}
 	type alias ModuleSpec
 	return json.Marshal(alias(m))
 }
@@ -65,35 +69,67 @@ func LoadManifest(rootDir string) (*Manifest, bool, error) {
 	path := filepath.Join(rootDir, ManifestFileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) { return &Manifest{}, false, nil }
+		if os.IsNotExist(err) {
+			return &Manifest{}, false, nil
+		}
 		return nil, false, fmt.Errorf("read %s: %w", path, err)
 	}
 	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil { return nil, true, fmt.Errorf("parse %s: %w", path, err) }
-	if err := m.Validate(path); err != nil { return nil, true, err }
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, true, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if err := m.Validate(path); err != nil {
+		return nil, true, err
+	}
 	return &m, true, nil
 }
 
 func (m *Manifest) Validate(path string) error {
-	if m == nil { return nil }
-	if err := validateLocalRootList(path, "roots", m.Roots); err != nil { return err }
-	if err := validateLocalRootList(path, "dev_roots", m.DevRoots); err != nil { return err }
+	if m == nil {
+		return nil
+	}
+	if err := validateLocalRootList(path, "roots", m.Roots); err != nil {
+		return err
+	}
+	if err := validateLocalRootList(path, "dev_roots", m.DevRoots); err != nil {
+		return err
+	}
 	for repoName, spec := range m.Repos {
-		if err := gitstore.ValidateName(repoName); err != nil { return fmt.Errorf("%s: repos key %q: %w", path, repoName, err) }
+		if err := gitstore.ValidateName(repoName); err != nil {
+			return fmt.Errorf("%s: repos key %q: %w", path, repoName, err)
+		}
 		tmpl := strings.TrimSpace(spec.Native)
-		if tmpl == "" { return fmt.Errorf("%s: repos[%q] must specify a non-empty \"native\" URL template", path, repoName) }
-		if !strings.Contains(tmpl, "{name}") { return fmt.Errorf("%s: repos[%q].native %q must contain the {name} placeholder", path, repoName, spec.Native) }
+		if tmpl == "" {
+			return fmt.Errorf("%s: repos[%q] must specify a non-empty \"native\" URL template", path, repoName)
+		}
+		if !strings.Contains(tmpl, "{name}") {
+			return fmt.Errorf("%s: repos[%q].native %q must contain the {name} placeholder", path, repoName, spec.Native)
+		}
 	}
 	for mod, spec := range m.Modules {
-		if mod == api.LocalContainerID { return fmt.Errorf("%s: modules key %q must be an external container ID", path, mod) }
-		if err := api.ValidateContainerID(mod); err != nil { return fmt.Errorf("%s: modules key %q: %w", path, mod, err) }
-		if err := validateModuleSpec(spec); err != nil { return fmt.Errorf("%s: modules[%q]: %w", path, mod, err) }
+		if mod == api.LocalContainerID {
+			return fmt.Errorf("%s: modules key %q must be an external container ID", path, mod)
+		}
+		if err := api.ValidateContainerID(mod); err != nil {
+			return fmt.Errorf("%s: modules key %q: %w", path, mod, err)
+		}
+		if err := validateModuleSpec(spec); err != nil {
+			return fmt.Errorf("%s: modules[%q]: %w", path, mod, err)
+		}
 	}
-	if err := validateExports(path, m.Exports); err != nil { return err }
-	if err := validateScriptSection(path, m.Script, m.Modules); err != nil { return err }
+	if err := validateExports(path, m.Exports); err != nil {
+		return err
+	}
+	if err := validateScriptSection(path, m.Script, m.Modules); err != nil {
+		return err
+	}
 	for srcPkg, raw := range m.Sources {
-		if err := api.ValidatePackageRef(srcPkg); err != nil { return fmt.Errorf("%s: sources key %q: %w", path, srcPkg, err) }
-		if err := validateConstraint(raw); err != nil { return fmt.Errorf("%s: sources[%q]: %w", path, srcPkg, err) }
+		if err := api.ValidatePackageRef(srcPkg); err != nil {
+			return fmt.Errorf("%s: sources key %q: %w", path, srcPkg, err)
+		}
+		if err := validateConstraint(raw); err != nil {
+			return fmt.Errorf("%s: sources[%q]: %w", path, srcPkg, err)
+		}
 	}
 	return nil
 }
@@ -102,8 +138,12 @@ func validateModuleSpec(spec ModuleSpec) error {
 	p := strings.TrimSpace(spec.Path)
 	v := strings.TrimSpace(spec.Version)
 	if p != "" {
-		if v != "" { return fmt.Errorf("cannot specify both \"path\" and \"version\"") }
-		if filepath.IsAbs(p) || strings.HasPrefix(p, "/") { return fmt.Errorf("path %q must be relative to the project root", spec.Path) }
+		if v != "" {
+			return fmt.Errorf("cannot specify both \"path\" and \"version\"")
+		}
+		if filepath.IsAbs(p) || strings.HasPrefix(p, "/") {
+			return fmt.Errorf("path %q must be relative to the project root", spec.Path)
+		}
 		return nil
 	}
 	return validateConstraint(v)
@@ -111,17 +151,27 @@ func validateModuleSpec(spec ModuleSpec) error {
 
 func validateConstraint(raw string) error {
 	c := strings.TrimSpace(raw)
-	if c == "" || c == "*" { return nil }
-	if isHexCommit(c) { return nil }
-	if _, ok := api.ParseConstraint(c); !ok { return fmt.Errorf("invalid version constraint %q", raw) }
+	if c == "" || c == "*" {
+		return nil
+	}
+	if isHexCommit(c) {
+		return nil
+	}
+	if _, ok := api.ParseConstraint(c); !ok {
+		return fmt.Errorf("invalid version constraint %q", raw)
+	}
 	return nil
 }
 
 func isHexCommit(s string) bool {
-	if len(s) != 40 { return false }
+	if len(s) != 40 {
+		return false
+	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) { return false }
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
 	}
 	return true
 }
@@ -129,64 +179,104 @@ func isHexCommit(s string) bool {
 func validateLocalRootList(path, field string, roots []string) error {
 	seen := make(map[string]bool, len(roots))
 	for _, root := range roots {
-		if err := api.ValidatePackageRef(root); err != nil { return fmt.Errorf("%s: %s entry %q: %w", path, field, root, err) }
+		if err := api.ValidatePackageRef(root); err != nil {
+			return fmt.Errorf("%s: %s entry %q: %w", path, field, root, err)
+		}
 		if !api.IsLocalPackageID(root) {
 			return fmt.Errorf("%s: %s entry %q must be a local package starting with '//'", path, field, root)
 		}
-		if seen[root] { return fmt.Errorf("%s: duplicate %s entry %q", path, field, root) }
+		if seen[root] {
+			return fmt.Errorf("%s: duplicate %s entry %q", path, field, root)
+		}
 		seen[root] = true
 	}
 	return nil
 }
 
 func validateExportKey(key string) error {
-	if key == "." { return nil }
+	if key == "." {
+		return nil
+	}
 	if key == "" || strings.HasPrefix(key, "/") || strings.HasSuffix(key, "/") || strings.Contains(key, ":") || strings.Contains(key, "\\") || strings.Contains(key, "//") {
 		return fmt.Errorf("invalid export name %q (use '.' or a clean relative path without leading/trailing '/')", key)
 	}
-	for _, seg := range strings.Split(key, "/") { if seg == "" || seg == "." || seg == ".." { return fmt.Errorf("invalid export name %q (path segments must not be empty, '.' or '..')", key) } }
+	for _, seg := range strings.Split(key, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid export name %q (path segments must not be empty, '.' or '..')", key)
+		}
+	}
 	return nil
 }
 
 func validateScriptSection(path string, script *ScriptSection, modules map[string]ModuleSpec) error {
-	if script == nil { return nil }
+	if script == nil {
+		return nil
+	}
 	mod := strings.TrimSpace(script.Module)
 	if mod != "" {
-		if !validModulePath(mod) { return fmt.Errorf("%s: invalid script.module %q", path, script.Module) }
-		if hasTwoSegmentDuplicate(mod) { return fmt.Errorf("%s: invalid script.module %q (two-segment identical path is not supported)", path, script.Module) }
+		if !validModulePath(mod) {
+			return fmt.Errorf("%s: invalid script.module %q", path, script.Module)
+		}
+		if hasTwoSegmentDuplicate(mod) {
+			return fmt.Errorf("%s: invalid script.module %q (two-segment identical path is not supported)", path, script.Module)
+		}
 	}
-	if len(script.Exports) > 0 && mod == "" { return fmt.Errorf("%s: non-empty script.exports requires non-empty script.module", path) }
+	if len(script.Exports) > 0 && mod == "" {
+		return fmt.Errorf("%s: non-empty script.exports requires non-empty script.module", path)
+	}
 	seenExports := make(map[string]bool, len(script.Exports))
 	for _, exp := range script.Exports {
-		if err := validateScriptExport(exp, mod); err != nil { return fmt.Errorf("%s: script.exports entry %q: %w", path, exp, err) }
-		if seenExports[exp] { return fmt.Errorf("%s: duplicate script.exports entry %q", path, exp) }
+		if err := validateScriptExport(exp, mod); err != nil {
+			return fmt.Errorf("%s: script.exports entry %q: %w", path, exp, err)
+		}
+		if seenExports[exp] {
+			return fmt.Errorf("%s: duplicate script.exports entry %q", path, exp)
+		}
 		seenExports[exp] = true
 	}
 	seenImports := make(map[string]bool, len(script.Imports))
 	for _, imp := range script.Imports {
-		if imp == api.LocalContainerID { return fmt.Errorf("%s: script.imports entry %q cannot reference local container", path, imp) }
-		if err := api.ValidateContainerID(imp); err != nil { return fmt.Errorf("%s: script.imports entry %q: %w", path, imp, err) }
-		if seenImports[imp] { return fmt.Errorf("%s: duplicate script.imports entry %q", path, imp) }
+		if imp == api.LocalContainerID {
+			return fmt.Errorf("%s: script.imports entry %q cannot reference local container", path, imp)
+		}
+		if err := api.ValidateContainerID(imp); err != nil {
+			return fmt.Errorf("%s: script.imports entry %q: %w", path, imp, err)
+		}
+		if seenImports[imp] {
+			return fmt.Errorf("%s: duplicate script.imports entry %q", path, imp)
+		}
 		seenImports[imp] = true
-		if _, ok := modules[imp]; !ok { return fmt.Errorf("%s: script.imports entry %q is not declared in \"modules\"", path, imp) }
+		if _, ok := modules[imp]; !ok {
+			return fmt.Errorf("%s: script.imports entry %q is not declared in \"modules\"", path, imp)
+		}
 	}
 	return nil
 }
 
 func validateScriptExport(exp, modulePath string) error {
-	if exp == "." { return nil }
+	if exp == "." {
+		return nil
+	}
 	if exp == "" || strings.HasPrefix(exp, "/") || strings.HasSuffix(exp, "/") || strings.Contains(exp, "\\") || strings.Contains(exp, "//") {
 		return fmt.Errorf("invalid script export path %q (use '.' or a clean relative path without leading/trailing '/')", exp)
 	}
 	segs := strings.Split(exp, "/")
 	for _, seg := range segs {
-		if seg == "" || seg == "." || seg == ".." { return fmt.Errorf("invalid script export path %q (path segments must not be empty, '.' or '..')", exp) }
-		if seg == "vendor" || seg == "internal" { return fmt.Errorf("invalid script export path %q (cannot export %q package)", exp, seg) }
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid script export path %q (path segments must not be empty, '.' or '..')", exp)
+		}
+		if seg == "vendor" || seg == "internal" {
+			return fmt.Errorf("invalid script export path %q (cannot export %q package)", exp, seg)
+		}
 	}
-	if hasTwoSegmentDuplicate(exp) { return fmt.Errorf("invalid script export path %q (two-segment identical path <x>/<x> is not supported)", exp) }
+	if hasTwoSegmentDuplicate(exp) {
+		return fmt.Errorf("invalid script export path %q (two-segment identical path <x>/<x> is not supported)", exp)
+	}
 	if modulePath != "" {
 		full := modulePath + "/" + exp
-		if hasTwoSegmentDuplicate(full) { return fmt.Errorf("invalid script export path %q: full import path %q is a two-segment identical path <x>/<x>", exp, full) }
+		if hasTwoSegmentDuplicate(full) {
+			return fmt.Errorf("invalid script export path %q: full import path %q is a two-segment identical path <x>/<x>", exp, full)
+		}
 	}
 	return nil
 }
@@ -197,70 +287,104 @@ func hasTwoSegmentDuplicate(p string) bool {
 }
 
 func (m *Manifest) ScriptExports() []string {
-	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 { return nil }
+	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
+		return nil
+	}
 	return slices.Clone(m.Script.Exports)
 }
 
 func (m *Manifest) ScriptImports() []string {
-	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 { return nil }
+	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 {
+		return nil
+	}
 	return slices.Clone(m.Script.Imports)
 }
 
 func (m *Manifest) HasScriptExport(relPkg string) bool {
-	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 { return false }
+	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
+		return false
+	}
 	relPkg = strings.Trim(filepath.ToSlash(relPkg), "/")
-	if relPkg == "" { relPkg = "." }
+	if relPkg == "" {
+		relPkg = "."
+	}
 	return slices.Contains(m.Script.Exports, relPkg)
 }
 
 func (m *Manifest) HasScriptImport(containerID string) bool {
-	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 { return false }
+	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 {
+		return false
+	}
 	return slices.Contains(m.Script.Imports, containerID)
 }
 
 func validateExports(path string, exports map[string]string) error {
 	seenTargets := make(map[string]string, len(exports))
 	for key, target := range exports {
-		if err := validateExportKey(key); err != nil { return fmt.Errorf("%s: exports[%q]: %w", path, key, err) }
-		if err := api.ValidatePackageRef(target); err != nil { return fmt.Errorf("%s: exports[%q] target %q: %w", path, key, target, err) }
+		if err := validateExportKey(key); err != nil {
+			return fmt.Errorf("%s: exports[%q]: %w", path, key, err)
+		}
+		if err := api.ValidatePackageRef(target); err != nil {
+			return fmt.Errorf("%s: exports[%q] target %q: %w", path, key, target, err)
+		}
 		if !api.IsLocalPackageID(target) {
 			return fmt.Errorf("%s: exports[%q] target %q must be a local package starting with '//'", path, key, target)
 		}
-		if prev, dup := seenTargets[target]; dup { return fmt.Errorf("%s: exports[%q] and exports[%q] both target %q; export targets must be unique", path, prev, key, target) }
+		if prev, dup := seenTargets[target]; dup {
+			return fmt.Errorf("%s: exports[%q] and exports[%q] both target %q; export targets must be unique", path, prev, key, target)
+		}
 		seenTargets[target] = key
 	}
 	return nil
 }
 
-func (m *Manifest) HasExports() bool { return m != nil && m.Exports != nil }
+func (m *Manifest) HasExports() bool {
+	return m != nil && m.Exports != nil
+}
 
 func (m *Manifest) ExportNames() []string {
-	if !m.HasExports() { return nil }
+	if !m.HasExports() {
+		return nil
+	}
 	names := make([]string, 0, len(m.Exports))
-	for k := range m.Exports { names = append(names, k) }
+	for k := range m.Exports {
+		names = append(names, k)
+	}
 	slices.Sort(names)
 	return names
 }
 
 func (m *Manifest) ResolveExport(reqRelPath string) (string, bool) {
 	reqRelPath = strings.Trim(filepath.ToSlash(reqRelPath), "/")
-	if !m.HasExports() { return reqRelPath, true }
+	if !m.HasExports() {
+		return reqRelPath, true
+	}
 	key := reqRelPath
-	if key == "" { key = "." }
+	if key == "" {
+		key = "."
+	}
 	target, ok := m.Exports[key]
-	if !ok { return "", false }
+	if !ok {
+		return "", false
+	}
 	rel, _ := api.LocalRelPath(target)
 	return rel, true
 }
 
 func (m *Manifest) ExportKeyForRelPath(relPath string) (string, bool) {
-	if !m.HasExports() { return "", false }
+	if !m.HasExports() {
+		return "", false
+	}
 	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
 	want := api.LocalContainerID
-	if relPath != "" { want = api.LocalContainerID + relPath }
+	if relPath != "" {
+		want = api.LocalContainerID + relPath
+	}
 	for k, target := range m.Exports {
 		if target == want {
-			if k == "." { return "", true }
+			if k == "." {
+				return "", true
+			}
 			return k, true
 		}
 	}
@@ -268,39 +392,57 @@ func (m *Manifest) ExportKeyForRelPath(relPath string) (string, bool) {
 }
 
 func (m *Manifest) IsExportedRelPath(relPath string) bool {
-	if !m.HasExports() { return true }
+	if !m.HasExports() {
+		return true
+	}
 	_, ok := m.ExportKeyForRelPath(relPath)
 	return ok
 }
 
 func (m *Manifest) ExportKeyCollision(relPath string) (string, string, bool) {
-	if !m.HasExports() { return "", "", false }
-	if _, exported := m.ExportKeyForRelPath(relPath); exported { return "", "", false }
+	if !m.HasExports() {
+		return "", "", false
+	}
+	if _, exported := m.ExportKeyForRelPath(relPath); exported {
+		return "", "", false
+	}
 	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
 	key := relPath
-	if key == "" { key = "." }
-	if target, ok := m.Exports[key]; ok { return key, target, true }
+	if key == "" {
+		key = "."
+	}
+	if target, ok := m.Exports[key]; ok {
+		return key, target, true
+	}
 	return "", "", false
 }
 
 func (m *Manifest) CanonicalPackageID(containerID, relPath string) string {
 	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
 	if containerID == "" || containerID == api.LocalContainerID {
-		if relPath == "" { return api.LocalContainerID }
+		if relPath == "" {
+			return api.LocalContainerID
+		}
 		return api.LocalContainerID + relPath
 	}
 	if m.HasExports() {
 		if expKey, ok := m.ExportKeyForRelPath(relPath); ok {
-			if expKey == "" { return containerID }
+			if expKey == "" {
+				return containerID
+			}
 			return containerID + "/" + expKey
 		}
 	}
-	if relPath == "" { return containerID }
+	if relPath == "" {
+		return containerID
+	}
 	return containerID + "/" + relPath
 }
 
 func (m *Manifest) InternalRefMap(containerID string) map[string]string {
-	if !m.HasExports() || containerID == "" || containerID == api.LocalContainerID { return nil }
+	if !m.HasExports() || containerID == "" || containerID == api.LocalContainerID {
+		return nil
+	}
 	out := make(map[string]string, len(m.Exports))
 	for k, target := range m.Exports {
 		if k == "." {
@@ -313,14 +455,22 @@ func (m *Manifest) InternalRefMap(containerID string) map[string]string {
 }
 
 func (m *Manifest) EffectiveRoots(rootDir string) ([]string, error) {
-	if m != nil && len(m.Roots) > 0 { return slices.Clone(m.Roots), nil }
-	if m != nil && len(m.DevRoots) > 0 { return slices.Clone(m.DevRoots), nil }
-	if _, err := os.Stat(filepath.Join(rootDir, "build.go")); err == nil { return []string{api.LocalContainerID}, nil }
+	if m != nil && len(m.Roots) > 0 {
+		return slices.Clone(m.Roots), nil
+	}
+	if m != nil && len(m.DevRoots) > 0 {
+		return slices.Clone(m.DevRoots), nil
+	}
+	if _, err := os.Stat(filepath.Join(rootDir, "build.go")); err == nil {
+		return []string{api.LocalContainerID}, nil
+	}
 	return nil, fmt.Errorf("no roots or dev_roots declared in %s and no root build.go found in %s", ManifestFileName, rootDir)
 }
 
 func (m *Manifest) MatchModule(ref string) (containerID, relPath string, spec ModuleSpec, ok bool) {
-	if m == nil || len(m.Modules) == 0 || ref == "" || api.IsLocalPackageID(ref) { return "", "", ModuleSpec{}, false }
+	if m == nil || len(m.Modules) == 0 || ref == "" || api.IsLocalPackageID(ref) {
+		return "", "", ModuleSpec{}, false
+	}
 	bestLen := -1
 	for mod, rawSpec := range m.Modules {
 		trimmed := ModuleSpec{
@@ -347,18 +497,28 @@ var ErrMissingBuildScript = errors.New("build.go not found")
 func LoadPackageSource(rootDir, containerID, relPath string, origin api.SourceOrigin) (*Source, error) {
 	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
 	dir := rootDir
-	if relPath != "" { dir = filepath.Join(rootDir, filepath.FromSlash(relPath)) }
+	if relPath != "" {
+		dir = filepath.Join(rootDir, filepath.FromSlash(relPath))
+	}
 	buildGo := filepath.Join(dir, "build.go")
 	if _, err := os.Stat(buildGo); err != nil {
-		if os.IsNotExist(err) { return nil, fmt.Errorf("%w in %s", ErrMissingBuildScript, dir) }
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("%w in %s", ErrMissingBuildScript, dir)
+		}
 		return nil, fmt.Errorf("stat %s: %w", buildGo, err)
 	}
 	id := containerID
 	if containerID == api.LocalContainerID {
-		if relPath != "" { id = api.LocalContainerID + relPath }
-	} else if relPath != "" { id = containerID + "/" + relPath }
+		if relPath != "" {
+			id = api.LocalContainerID + relPath
+		}
+	} else if relPath != "" {
+		id = containerID + "/" + relPath
+	}
 	opts, err := DetectScriptOptions(dir, rootDir)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	src := NewSource(id, buildGo, dir, origin)
 	src.Container = containerID
 	src.RelPath = relPath
@@ -372,9 +532,13 @@ type ExportValidationIssue struct {
 }
 
 func (m *Manifest) ValidateScriptExports(workDir string) []ExportValidationIssue {
-	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 { return nil }
+	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
+		return nil
+	}
 	scriptRoot := strings.TrimSpace(m.Script.Root)
-	if scriptRoot == "" { scriptRoot = "." }
+	if scriptRoot == "" {
+		scriptRoot = "."
+	}
 	if filepath.IsAbs(scriptRoot) {
 		return []ExportValidationIssue{{
 			Category: "manifest",
@@ -392,7 +556,9 @@ func (m *Manifest) ValidateScriptExports(workDir string) []ExportValidationIssue
 	var issues []ExportValidationIssue
 	for _, exp := range m.Script.Exports {
 		expDir := rootDir
-		if exp != "." { expDir = filepath.Join(rootDir, filepath.FromSlash(exp)) }
+		if exp != "." {
+			expDir = filepath.Join(rootDir, filepath.FromSlash(exp))
+		}
 		info, err := os.Stat(expDir)
 		if err != nil {
 			issues = append(issues, ExportValidationIssue{
@@ -418,7 +584,9 @@ func (m *Manifest) ValidateScriptExports(workDir string) []ExportValidationIssue
 		}
 		hasNonTestGo := false
 		for _, e := range entries {
-			if e.IsDir() { continue }
+			if e.IsDir() {
+				continue
+			}
 			name := e.Name()
 			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
 				hasNonTestGo = true
