@@ -4,6 +4,7 @@ import (
 	"maps"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 type Invocation = ResolveParams
@@ -12,7 +13,7 @@ func (ctx *RuntimeContext) AllOptions() map[string]map[string]*api.Option {
 	if ctx == nil || ctx.facts().options == nil {
 		return nil
 	}
-	return cloneOptionMap(ctx.facts().options)
+	return config.CloneNestedMap(ctx.facts().options)
 }
 
 func (ctx *RuntimeContext) PackageOptions(pkg string) map[string]*api.Option {
@@ -47,7 +48,7 @@ func (ctx *RuntimeContext) DerivedOptions() map[string]map[string]any {
 	if ctx == nil || ctx.derivedOptions == nil {
 		return nil
 	}
-	return cloneNestedAny(ctx.derivedOptions)
+	return config.CloneNestedMap(ctx.derivedOptions)
 }
 
 // ChipProfiles returns the discovered chip profiles.
@@ -66,39 +67,6 @@ func (ctx *RuntimeContext) KConfigs() map[string][]*api.KConfigEntry {
 	out := make(map[string][]*api.KConfigEntry, len(ctx.facts().kconfigs))
 	for name, entries := range ctx.facts().kconfigs {
 		out[name] = append([]*api.KConfigEntry(nil), entries...)
-	}
-	return out
-}
-
-func cloneOptionMap(in map[string]map[string]*api.Option) map[string]map[string]*api.Option {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]map[string]*api.Option, len(in))
-	for pkg, opts := range in {
-		out[pkg] = maps.Clone(opts)
-	}
-	return out
-}
-
-func cloneNestedAny(in map[string]map[string]any) map[string]map[string]any {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]map[string]any, len(in))
-	for k, v := range in {
-		out[k] = maps.Clone(v)
-	}
-	return out
-}
-
-func cloneNestedString(in map[string]map[string]string) map[string]map[string]string {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]map[string]string, len(in))
-	for k, v := range in {
-		out[k] = maps.Clone(v)
 	}
 	return out
 }

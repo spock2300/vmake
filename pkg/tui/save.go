@@ -87,8 +87,7 @@ func intent(value any, explicit, cleared bool, source config.Provenance) string 
 
 func (m *Model) showChanges() {
 	m.closeOverlay()
-	m.overlay = overlayChanges
-	m.choiceOpt = m.localized("Changes · Enter to locate", "修改 · Enter 定位")
+	var values []string
 	diffs := map[config.Change]config.OptionDiff{}
 	for _, d := range m.sess().AllDiffs() {
 		diffs[config.Change{Kind: config.ChangeOption, Unit: d.Unit, Package: d.Package, Option: d.Option}] = d
@@ -110,7 +109,7 @@ func (m *Model) showChanges() {
 			d := diffs[c]
 			line = fmt.Sprintf("%s:%s  %s → %s", c.Package, c.Option, intent(d.Old, d.OldExplicit, d.OldCleared, d.OldProvenance), intent(d.New, d.NewExplicit, d.NewCleared, d.NewProvenance))
 		}
-		m.choiceValues = append(m.choiceValues, prefix+strings.ReplaceAll(line, "\n", "↵"))
+		values = append(values, prefix+strings.ReplaceAll(line, "\n", "↵"))
 	}
 	if m.guide.enabled {
 		for _, u := range m.sess().Scopes() {
@@ -118,13 +117,14 @@ func (m *Model) showChanges() {
 				continue
 			}
 			for _, line := range m.impactLines(u.DraftImpact()) {
-				m.choiceValues = append(m.choiceValues, "@"+u.Name()+" "+strings.ReplaceAll(line, "\n", "↵"))
+				values = append(values, "@"+u.Name()+" "+strings.ReplaceAll(line, "\n", "↵"))
 			}
 		}
 	}
-	if len(m.choiceValues) == 0 {
-		m.choiceValues = []string{m.localized("No changes", "没有修改")}
+	if len(values) == 0 {
+		values = []string{m.localized("No changes", "没有修改")}
 	}
+	m.openListOverlay(overlayChanges, m.localized("Changes · Enter to locate", "修改 · Enter 定位"), values, 0)
 }
 
 func (m *Model) locateChange() {

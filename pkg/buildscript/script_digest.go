@@ -2,6 +2,7 @@ package buildscript
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -83,10 +84,7 @@ func computeScriptDigest(src Source, allowedPkgs map[string]allowedScriptPkg) (s
 		return "", fmt.Errorf("list go files in %s: %w", src.Dir, err)
 	}
 
-	rootPkgPath := src.Name
-	if rootPkgPath == "" {
-		rootPkgPath = "."
-	}
+	rootPkgPath := cmp.Or(src.Name, ".")
 
 	entries := make([]scriptDigestEntry, 0, len(rootFiles))
 	for _, f := range rootFiles {
@@ -112,19 +110,7 @@ func computeScriptDigest(src Source, allowedPkgs map[string]allowedScriptPkg) (s
 	}
 
 	slices.SortFunc(entries, func(a, b scriptDigestEntry) int {
-		if a.pkgPath < b.pkgPath {
-			return -1
-		}
-		if a.pkgPath > b.pkgPath {
-			return 1
-		}
-		if a.relFile < b.relFile {
-			return -1
-		}
-		if a.relFile > b.relFile {
-			return 1
-		}
-		return 0
+		return cmp.Or(cmp.Compare(a.pkgPath, b.pkgPath), cmp.Compare(a.relFile, b.relFile))
 	})
 
 	h := sha256.New()

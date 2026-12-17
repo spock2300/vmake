@@ -91,8 +91,8 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 		widthParts = append(widthParts, "    "+value)
 	}
 	width := m.dialogContentWidth(style, widthParts...)
-	title := confirmTitleStyle.Render(ansi.Truncate(titleText, width, "..."))
-	hint := dialogLines(confirmMsgStyle.Render(m.text(textChoiceHint)), width)
+	title := styleDangerBold.Render(ansi.Truncate(titleText, width, "..."))
+	hint := dialogLines(styleMuted.Render(m.text(textChoiceHint)), width)
 	available := m.height - style.GetVerticalFrameSize()
 	if m.height == 0 {
 		available = len(m.choiceValues) + len(hint) + 5
@@ -105,7 +105,7 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	}
 	prefix := []string{title}
 	if description != "" {
-		lines := dialogLines(optionDescStyle.Render(description), width)
+		lines := dialogLines(styleMuted.Render(description), width)
 		limit := max(0, available-1-len(hint)-minimumRows-gaps)
 		if len(lines) > limit && limit > 0 {
 			lines[limit-1] = ansi.Truncate(lines[limit-1], max(1, width-3), "") + "..."
@@ -121,7 +121,7 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	}
 	visible := max(1, available-len(prefix)-len(suffix))
 	visible = min(visible, max(1, len(m.choiceValues)))
-	off := choiceScrollOffset(m.choiceOff, m.choiceCursor, len(m.choiceValues), visible)
+	off := scrollOffset(m.choiceOff, m.choiceCursor, len(m.choiceValues), visible)
 	listWidth := 1
 	for _, value := range m.choiceValues {
 		listWidth = max(listWidth, min(width, lipgloss.Width("    "+value)))
@@ -132,7 +132,7 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	for i := off; i < min(len(m.choiceValues), off+visible); i++ {
 		marker := "  "
 		if m.choiceValues[i] == current {
-			marker = checkboxStyle.Render("● ")
+			marker = styleSuccess.Render("● ")
 		}
 		line := ansi.Truncate(" "+marker+" "+m.choiceValues[i], listWidth, "...")
 		line = lipgloss.PlaceHorizontal(listWidth, lipgloss.Left, line)
@@ -147,17 +147,17 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 }
 
 func (m *Model) confirmDialogLayout() dialogLayout {
-	title := confirmTitleStyle.Render(m.text(textUnsavedChanges))
-	message := confirmMsgStyle.Render(m.text(textSaveBeforeExit))
-	hint := confirmMsgStyle.Render(m.text(textConfirmHint))
+	title := styleDangerBold.Render(m.text(textUnsavedChanges))
+	message := styleMuted.Render(m.text(textSaveBeforeExit))
+	hint := styleMuted.Render(m.text(textConfirmHint))
 	buttons := []string{
-		btnInactiveStyle.Render("  " + m.text(textSave) + "  "),
-		btnInactiveStyle.Render("  " + m.text(textDiscard) + "  "),
+		styleMuted.Render("  " + m.text(textSave) + "  "),
+		styleMuted.Render("  " + m.text(textDiscard) + "  "),
 	}
 	if m.confirmBtn == 0 {
-		buttons[0] = btnActiveStyle.Render("[ " + m.text(textSave) + " ]")
+		buttons[0] = stylePrimaryBold.Render("[ " + m.text(textSave) + " ]")
 	} else {
-		buttons[1] = btnActiveStyle.Render("[ " + m.text(textDiscard) + " ]")
+		buttons[1] = stylePrimaryBold.Render("[ " + m.text(textDiscard) + " ]")
 	}
 	buttonRow := lipgloss.JoinHorizontal(lipgloss.Top, buttons[0], "  ", buttons[1])
 	style := confirmStyle
@@ -196,7 +196,7 @@ func (m *Model) confirmDialogLayout() dialogLayout {
 func (m *Model) detailDialogContent() string {
 	opt := m.detailOption()
 	if opt == nil {
-		return confirmMsgStyle.Render(m.text(textNoDetails))
+		return styleMuted.Render(m.text(textNoDetails))
 	}
 	cur := m.getValue(m.choiceOpt)
 	def := m.defaultFor(m.choiceOpt)
@@ -205,7 +205,7 @@ func (m *Model) detailDialogContent() string {
 	curText := formatValue(cur)
 	defText := formatValue(def)
 	if isConflict {
-		curText = conflictValueStyle.Render(m.text(textConflictValue))
+		curText = styleDangerBold.Render(m.text(textConflictValue))
 		defText = m.text(textConflictValue)
 	}
 
@@ -219,16 +219,12 @@ func (m *Model) detailDialogContent() string {
 	modified := m.isOptionModified(m.choiceOpt)
 	status := m.text(textNo)
 	if modified {
-		status = modifiedMarkStyle.Render(m.text(textYes))
+		status = styleWarningBold.Render(m.text(textYes))
 	}
 	rows = append(rows, kv{m.text(textModifiedLabel), status})
 	state := m.ed().State(m.selectedPkg, m.choiceOpt)
 	if state.LeafCleared {
-		label := "Mask"
-		if m.language == languageChinese {
-			label = "遮断"
-		}
-		rows = append(rows, kv{label, "null"})
+		rows = append(rows, kv{m.localized("Mask", "遮断"), "null"})
 	}
 	var globalDetail string
 	var hasGlobalDerived bool
@@ -236,51 +232,48 @@ func (m *Model) detailDialogContent() string {
 		_, globalDetail, hasGlobalDerived = m.globalOptionDerivedInfo(m.choiceOpt)
 	}
 	if isConflict {
-		rows = append(rows, kv{m.text(textSource), conflictValueStyle.Render(m.ed().ChipConflict())})
+		rows = append(rows, kv{m.text(textSource), styleDangerBold.Render(m.ed().ChipConflict())})
 	} else if m.isMultiUnit() {
-		st := m.ed().State(m.selectedPkg, m.choiceOpt)
 		srcDetail, resetHint := m.optionProvenanceDetail(m.selectedPkg, m.choiceOpt)
-		if hasGlobalDerived && globalDetail != "" && !st.Explicit {
-			rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
+		if hasGlobalDerived && globalDetail != "" && !state.Explicit {
+			rows = append(rows, kv{m.text(textSource), styleDropdown.Render(globalDetail)})
 		} else if srcDetail != "" {
-			rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(srcDetail)})
+			rows = append(rows, kv{m.text(textSource), styleAccentBold.Render(srcDetail)})
 		}
 		if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
-			rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
+			rows = append(rows, kv{m.text(textDerivedFrom), styleDropdown.Render(owner)})
 		}
 		if resetHint != "" {
-			rows = append(rows, kv{m.text(textReset), optionDescStyle.Render(resetHint)})
+			rows = append(rows, kv{m.text(textReset), styleMuted.Render(resetHint)})
 		}
 	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
-		rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(m.text(textExplicitSource))})
+		rows = append(rows, kv{m.text(textSource), styleAccentBold.Render(m.text(textExplicitSource))})
 	} else if hasGlobalDerived && globalDetail != "" {
-		rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
+		rows = append(rows, kv{m.text(textSource), styleDropdown.Render(globalDetail)})
 	} else if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
-		rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
+		rows = append(rows, kv{m.text(textDerivedFrom), styleDropdown.Render(owner)})
 	} else if state.Provenance != "" {
 		rows = append(rows, kv{m.text(textSource), string(state.Provenance)})
 	}
 
 	keyW := 0
 	for _, r := range rows {
-		if len(r.k) > keyW {
-			keyW = len(r.k)
-		}
+		keyW = max(keyW, len(r.k))
 	}
 
 	var b strings.Builder
-	b.WriteString(confirmTitleStyle.Render(m.choiceOpt) + "\n\n")
+	b.WriteString(styleDangerBold.Render(m.choiceOpt) + "\n\n")
 	for _, r := range rows {
 		b.WriteString(fmt.Sprintf("  %-*s : %s\n", keyW, r.k, r.v))
 	}
 	if desc := opt.Description(); desc != "" {
-		b.WriteString("\n  " + optionDescStyle.Render(desc) + "\n")
+		b.WriteString("\n  " + styleMuted.Render(desc) + "\n")
 	}
 	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 {
-		b.WriteString("\n  " + confirmMsgStyle.Render(m.text(textChoices)+strings.Join(opt.Values(), ", ")) + "\n")
+		b.WriteString("\n  " + styleMuted.Render(m.text(textChoices)+strings.Join(opt.Values(), ", ")) + "\n")
 	}
 	if m.isMultiUnit() {
-		b.WriteString("\n  " + optionDescStyle.Render(m.text(textProvLeafSaveHint)) + "\n")
+		b.WriteString("\n  " + styleMuted.Render(m.text(textProvLeafSaveHint)) + "\n")
 	}
 	return b.String()
 }
@@ -296,7 +289,7 @@ func (m *Model) detailDialogLayout() (dialogLayout, int, int, int) {
 	} else {
 		content = m.detailDialogContent()
 	}
-	closeHint := confirmMsgStyle.Render(m.text(textCloseDetails))
+	closeHint := styleMuted.Render(m.text(textCloseDetails))
 	width := m.dialogContentWidth(style, content, closeHint)
 	lines := dialogLines(strings.TrimRight(content, "\n"), width)
 	hint := dialogLines(closeHint, width)
@@ -315,12 +308,12 @@ func (m *Model) detailDialogLayout() (dialogLayout, int, int, int) {
 		lines = compact
 		suffix = hint
 		if len(lines)+len(suffix) > available {
-			suffix = append(dialogLines(confirmMsgStyle.Render(m.text(textDetailScrollHint)), width), hint...)
+			suffix = append(dialogLines(styleMuted.Render(m.text(textDetailScrollHint)), width), hint...)
 		}
 	}
 	total := len(lines)
 	rows := min(len(lines), max(1, available-len(suffix)))
-	off := detailScrollOffset(m.detailOff, rows, total)
+	off := clampScrollOffset(m.detailOff, total, rows)
 	visible := append([]string(nil), lines[off:off+rows]...)
 	visible = append(visible, suffix...)
 	for i, line := range visible {
@@ -331,21 +324,9 @@ func (m *Model) detailDialogLayout() (dialogLayout, int, int, int) {
 
 func (m *Model) scrollDetail(key string) {
 	_, rows, total, off := m.detailDialogLayout()
-	switch key {
-	case "up", "k":
-		off--
-	case "down", "j":
-		off++
-	case "pgup":
-		off -= rows
-	case "pgdown":
-		off += rows
-	case "home", "g":
-		off = 0
-	case "end", "G":
-		off = total - rows
+	if next, ok := stepListKey(key, off, rows, max(0, total-rows), true); ok {
+		m.detailOff = next
 	}
-	m.detailOff = detailScrollOffset(off, rows, total)
 }
 
 func (m *Model) handleOverlayMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.Cmd) {

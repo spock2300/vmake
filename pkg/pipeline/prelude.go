@@ -95,17 +95,11 @@ func neededGlobalFlags(ctx *RuntimeContext, needed NeededSet) (cflags, cxxflags,
 		if isHostPackage(ctx, name) {
 			continue
 		}
-		if cf, ok := staticFlags[name]; ok {
-			cflags = append(cflags, cf.CFlags...)
-			cxxflags = append(cxxflags, cf.CxxFlags...)
-			ldflags = append(ldflags, cf.LdFlags...)
-			links = append(links, cf.Links...)
-		}
-		if af, ok := ctx.applyGlobalFlags[name]; ok {
-			cflags = append(cflags, af.CFlags...)
-			cxxflags = append(cxxflags, af.CxxFlags...)
-			ldflags = append(ldflags, af.LdFlags...)
-			links = append(links, af.Links...)
+		for _, f := range [2]api.BindGlobalFlags{staticFlags[name], ctx.applyGlobalFlags[name]} {
+			cflags = append(cflags, f.CFlags...)
+			cxxflags = append(cxxflags, f.CxxFlags...)
+			ldflags = append(ldflags, f.LdFlags...)
+			links = append(links, f.Links...)
 		}
 	}
 	return cflags, cxxflags, ldflags, links

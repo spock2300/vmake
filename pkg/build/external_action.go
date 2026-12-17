@@ -3,13 +3,12 @@ package build
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
-	"github.com/spock2300/vmake/internal/envsig"
 	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/externalplan"
@@ -32,18 +31,11 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 	if target.Kind() != api.TargetVoid {
 		return false, fmt.Errorf("target %s: external actions require TargetVoid", resolved.Node.FullName)
 	}
-	for _, rawOut := range target.Outputs() {
-		outPath := pkgInfo.ResolvePath(rawOut)
-		parent := filepath.Dir(outPath)
-		if parent != "" && parent != "." {
-			if err := os.MkdirAll(parent, 0755); err != nil {
-				return false, fmt.Errorf("create output parent dir %s: %w", parent, err)
-			}
-		}
+	if err := ensureOutputParentDirs("output parent dir", target.Outputs(), pkgInfo.ResolvePath); err != nil {
+		return false, err
 	}
 	prof := s.profileFor(resolved.Node.PkgName)
 	spec := s.packages[resolved.Node.PkgName]
-	var extraInputs, extraOutputs []string
 	actionInputs, actionOutputs := map[string]bool{}, map[string]bool{}
 	for _, action := range actions {
 		for _, input := range action.Inputs {
@@ -53,20 +45,20 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 			actionOutputs[output] = true
 		}
 	}
-	for _, input := range target.Inputs() {
-		if !actionInputs[input] {
-			extraInputs = append(extraInputs, input)
+	notIn := func(items []string, seen map[string]bool) []string {
+		var out []string
+		for _, item := range items {
+			if !seen[item] {
+				out = append(out, item)
+			}
 		}
+		return out
 	}
-	for _, output := range target.Outputs() {
-		if !actionOutputs[output] {
-			extraOutputs = append(extraOutputs, output)
-		}
-	}
-	extraInputs, err := s.expandTargetInputs(resolved.Node.FullName, extraInputs, pkgInfo)
+	extraInputs, err := s.expandTargetInputs(resolved.Node.FullName, notIn(target.Inputs(), actionInputs), pkgInfo)
 	if err != nil {
 		return false, err
 	}
+	extraOutputs := notIn(target.Outputs(), actionOutputs)
 	actionRan := false
 	var products []string
 	for i, action := range actions {
@@ -120,53 +112,29 @@ func (s *Scheduler) planExternalAction(
 	if err != nil {
 		return nil, nil, fmt.Errorf("target %s: external action %s: %w", resolved.Node.FullName, action.Name, err)
 	}
-	envKeys := envsig.Allowed
-	signatureEnv := filteredActionEnvironment(prepared.env, envKeys)
-	for key := range action.Env {
-		if runtime.GOOS == "windows" {
-			key = strings.ToUpper(key)
-		}
-		signatureEnv[key] = prepared.env[key]
-	}
-	environment, err := digestValue(signatureEnv)
-	if err != nil {
-		return nil, nil, err
-	}
-	var statInputs []string
-	if !spec.CompilerIndependent {
-		for _, input := range prepared.inputs {
-			if s.isAnyBuildProductPath(pkgInfo.SourceDir, input) {
-				statInputs = append(statInputs, input)
-			}
-		}
-	}
-	var scriptDigest string
-	if pkg := spec.Pkg; pkg != nil {
-		scriptDigest = api.BindPackageInfo(pkg).ScriptDigest
-	}
-	actionInputsDigest, err := canonicalActionInputsDigest(resolved.Node.Target.ActionInputs())
+	environment, err := environmentSignature(prepared.env)
 	if err != nil {
 		return nil, nil, err
 	}
 	outputs := append([]string(nil), prepared.outputs...)
-	sort.Strings(outputs)
+	slices.Sort(outputs)
 	recordKey := fmt.Sprintf("%s:external:%s", resolved.Node.Target.Name(), pathKey(strings.Join(outputs, "\x00")))
 	planned := &plannedAction{
-		Kind:               "external-plan",
-		Target:             resolved.Node.FullName,
-		Subject:            resolved.Node.FullName + ":" + action.Name,
-		WorkDir:            prepared.workDir,
-		TargetOS:           s.targetOS(resolved.Node.PkgName),
-		Tools:              prof.toolIdentity(),
-		Environment:        environment,
-		ScriptDigest:       scriptDigest,
-		ActionInputsDigest: actionInputsDigest,
-		Commands:           []commandSpec{{Program: prepared.program, Args: prepared.args}},
-		Inputs:             prepared.inputs,
-		StatInputs:         unique(statInputs),
-		SignatureInputs:    append([]string{}, prepared.inputs...),
-		Outputs:            prepared.outputs,
-		RecordPath:         resolveWorkPath(sourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(recordKey)+".json"))),
+		Kind:            "external-plan",
+		Target:          resolved.Node.FullName,
+		Subject:         resolved.Node.FullName + ":" + action.Name,
+		WorkDir:         prepared.workDir,
+		TargetOS:        s.targetOS(resolved.Node.PkgName),
+		Tools:           prof.toolIdentity(),
+		Environment:     environment,
+		Commands:        []commandSpec{{Program: prepared.program, Args: prepared.args}},
+		Inputs:          prepared.inputs,
+		SignatureInputs: append([]string{}, prepared.inputs...),
+		Outputs:         prepared.outputs,
+		RecordPath:      resolveWorkPath(sourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(recordKey)+".json"))),
+	}
+	if err := s.populateScriptActionMeta(planned, spec, resolved.Node.Target, pkgInfo.SourceDir); err != nil {
+		return nil, nil, err
 	}
 	if !action.IsCacheable() {
 		planned.Force = true
@@ -191,15 +159,10 @@ func prepareExternalAction(prof *toolProfile, spec PackageSpec, action externalp
 	}
 	prepared.workDir = workDir
 	if !spec.CompilerIndependent {
-		for key, value := range prof.toolchainEnv() {
-			prepared.env[key] = value
-		}
+		maps.Copy(prepared.env, prof.toolchainEnv())
 	}
 	for key, value := range action.Env {
-		if runtime.GOOS == "windows" {
-			key = strings.ToUpper(key)
-		}
-		prepared.env[key] = expandBuildDirToken(buildDir, value)
+		prepared.env[envKey(key)] = expandBuildDirToken(buildDir, value)
 	}
 	program := expandBuildDirToken(buildDir, action.Command[0])
 	resolvedProgram, err := resolveExternalProgram(prof, spec, program)
@@ -274,13 +237,10 @@ func (s *Scheduler) runExternalAction(ctx context.Context, resolved *ResolvedTar
 			return fmt.Errorf("create external action work dir: %w", err)
 		}
 	}
-	for _, output := range prepared.outputs {
-		parent := filepath.Dir(resolveWorkPath(prepared.workDir, output))
-		if parent != "" && parent != "." {
-			if err := os.MkdirAll(parent, 0755); err != nil {
-				return fmt.Errorf("create external action output parent dir %s: %w", parent, err)
-			}
-		}
+	if err := ensureOutputParentDirs("external action output parent dir", prepared.outputs, func(out string) string {
+		return resolveWorkPath(prepared.workDir, out)
+	}); err != nil {
+		return err
 	}
 	env := prepared.env
 	provenance := externalActionProvenance(resolved.Node.Target)

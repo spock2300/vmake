@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -57,11 +58,7 @@ func (s *Session) TargetResults() []TargetResult {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	keys := make([]string, 0, len(s.outcomes))
-	for key := range s.outcomes {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(s.outcomes))
 	result := make([]TargetResult, 0, len(keys))
 	for _, key := range keys {
 		target := s.outcomes[key].Result

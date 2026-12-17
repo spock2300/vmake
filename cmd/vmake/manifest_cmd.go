@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"text/tabwriter"
 
@@ -46,14 +47,8 @@ func (app *cliApp) newManifestShowCmd() *cobra.Command {
 			fmt.Fprintln(w, "NAME\tVERSION\tSOURCE\tREF\tURL/PATH")
 			for _, p := range mf.Packages {
 				ref := p.Ref
-				urlOrPath := p.Path
-				if p.LinkPath != "" {
-					urlOrPath = p.LinkPath
-				}
-				if urlOrPath == "" {
-					urlOrPath = p.URL
-				}
-				if ref != "" && len(ref) > 12 {
+				urlOrPath := cmp.Or(p.LinkPath, p.Path, p.URL)
+				if len(ref) > 12 {
 					ref = ref[:12] + "..."
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Version, p.Source, ref, urlOrPath)

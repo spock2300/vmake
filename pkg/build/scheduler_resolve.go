@@ -90,6 +90,34 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		result.links = append(result.links, depNode.Target.PublicLinks()...)
 	}
 
+	addProvidedLib := func(installDir, lib string, allowFlag bool) {
+		artifact, ldflag := resolveProvidedLib(installDir, lib)
+		if artifact != "" {
+			appendUnique(&result.artifacts, seenArtifacts, artifact)
+		} else if allowFlag {
+			appendUnique(&result.voidLdFlags, seenVoidLdFlags, ldflag)
+		}
+	}
+	depOutputPath := func(depNode *BuildNode, depPkg *PkgInfo) (string, error) {
+		if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
+			return "", err
+		}
+		depPlacement, err := s.placementFor(depNode, depPkg)
+		if err != nil {
+			return "", err
+		}
+		if depPkg.InstallDir != "" && depPkg.BuildDir == "" {
+			if depPlacement.ImportLib != "" {
+				return depPlacement.StagedImportLibPath(), nil
+			}
+			return depPlacement.StagedLibPath(), nil
+		}
+		if depPlacement.ImportLib != "" {
+			return depPlacement.ImportLibPath(), nil
+		}
+		return depPlacement.OutputPath, nil
+	}
+
 	for _, ld := range linkSurf.DirectLinkDeps {
 		depNode := ld.Node
 		if s.isCrossTargetToHostEdge(node.PkgName, depNode.PkgName) {
@@ -99,39 +127,21 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		if depPkg == nil {
 			continue
 		}
-		if err := s.ensurePackageGenerated(depNode.PkgName); err != nil {
-			return nil, err
-		}
-		depPlacement, err := s.placementFor(depNode, depPkg)
+		depOutput, err := depOutputPath(depNode, depPkg)
 		if err != nil {
 			return nil, err
 		}
-		if depNode.Target.Kind() == api.TargetVoid && depPkg.InstallDir != "" {
-			if len(depNode.Target.ProvidedLibs()) > 0 {
-				for _, lib := range depNode.Target.ProvidedLibs() {
-					artifact, ldflag := resolveProvidedLib(depPkg.InstallDir, lib)
-					if artifact != "" {
-						appendUnique(&result.artifacts, seenArtifacts, artifact)
-					} else {
-						appendUnique(&result.voidLdFlags, seenVoidLdFlags, ldflag)
-					}
-				}
-			} else if artifact, _ := resolveProvidedLib(depPkg.InstallDir, depNode.Target.Name()); artifact != "" {
-				appendUnique(&result.artifacts, seenArtifacts, artifact)
-			}
-			continue
-		}
 		if depNode.Target.Kind() == api.TargetVoid {
-			continue
-		}
-		depOutput := depPlacement.OutputPath
-		if depPkg.InstallDir != "" && depPkg.BuildDir == "" {
-			depOutput = depPlacement.StagedLibPath()
-			if depPlacement.ImportLib != "" {
-				depOutput = depPlacement.StagedImportLibPath()
+			if depPkg.InstallDir != "" {
+				if libs := depNode.Target.ProvidedLibs(); len(libs) > 0 {
+					for _, lib := range libs {
+						addProvidedLib(depPkg.InstallDir, lib, true)
+					}
+				} else {
+					addProvidedLib(depPkg.InstallDir, depNode.Target.Name(), false)
+				}
 			}
-		} else if depPlacement.ImportLib != "" {
-			depOutput = depPlacement.ImportLibPath()
+			continue
 		}
 		if !ld.Linkable {
 			continue
@@ -141,14 +151,8 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		}
 		appendUnique(&result.artifacts, seenArtifacts, depOutput)
 		for _, lib := range depNode.Target.ProvidedLibs() {
-			if lib == depNode.Target.Name() {
-				continue
-			}
-			artifact, ldflag := resolveProvidedLib(depPkg.InstallDir, lib)
-			if artifact != "" {
-				appendUnique(&result.artifacts, seenArtifacts, artifact)
-			} else {
-				appendUnique(&result.voidLdFlags, seenVoidLdFlags, ldflag)
+			if lib != depNode.Target.Name() {
+				addProvidedLib(depPkg.InstallDir, lib, true)
 			}
 		}
 	}
@@ -161,16 +165,9 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		if depPkg == nil {
 			return nil, fmt.Errorf("object input %s has no build dirs registered", objNode.FullName)
 		}
-		if err := s.ensurePackageGenerated(objNode.PkgName); err != nil {
-			return nil, err
-		}
-		depPlacement, err := s.placementFor(objNode, depPkg)
+		depOutput, err := depOutputPath(objNode, depPkg)
 		if err != nil {
 			return nil, err
-		}
-		depOutput := depPlacement.OutputPath
-		if depPkg.InstallDir != "" && depPkg.BuildDir == "" {
-			depOutput = depPlacement.StagedLibPath()
 		}
 		if !fs.FileExists(depOutput) {
 			return nil, fmt.Errorf("object input artifact missing: %s (was the object target %s built?)", depOutput, objNode.FullName)
@@ -312,15 +309,22 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	return resolved, nil
 }
 
-func targetSourceFiles(target *api.Target, info *PkgInfo) ([]string, error) {
+func matchTargetSourceFiles(target *api.Target, sourceDir, buildDir string, ignoreErrors bool) ([]string, error) {
 	var sources []string
 	excludes := target.ExcludedFiles()
-	sourceDir := info.SourceDir
-	buildDir := info.EffectiveBuildDir()
 	for _, rawPattern := range target.Files() {
-		pattern := expandBuildDirToken(buildDir, rawPattern)
+		if buildDir == "" && strings.HasPrefix(rawPattern, api.BindBuildDirToken()) {
+			continue
+		}
+		pattern := rawPattern
+		if buildDir != "" {
+			pattern = expandBuildDirToken(buildDir, rawPattern)
+		}
 		files, err := glob.Match(pattern, sourceDir)
 		if err != nil {
+			if ignoreErrors {
+				continue
+			}
 			return nil, err
 		}
 		for _, f := range files {
@@ -330,6 +334,10 @@ func targetSourceFiles(target *api.Target, info *PkgInfo) ([]string, error) {
 		}
 	}
 	return unique(sources), nil
+}
+
+func targetSourceFiles(target *api.Target, info *PkgInfo) ([]string, error) {
+	return matchTargetSourceFiles(target, info.SourceDir, info.EffectiveBuildDir(), false)
 }
 
 func (s *Scheduler) resolveDependencyLinkerScript(node *BuildNode) (string, error) {

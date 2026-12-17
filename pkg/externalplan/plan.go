@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -147,17 +148,18 @@ func validateTarget(t *Target) error {
 			return fmt.Errorf("dependency must not be empty")
 		}
 	}
-	for field, values := range map[string][]string{
-		"sources":        t.Sources,
-		"includes":       t.Includes,
-		"publicIncludes": t.PublicIncludes,
-		"inputs":         t.Inputs,
-		"outputs":        t.Outputs,
+	for _, check := range []struct {
+		field  string
+		values []string
+	}{
+		{"sources", t.Sources},
+		{"includes", t.Includes},
+		{"publicIncludes", t.PublicIncludes},
+		{"inputs", t.Inputs},
+		{"outputs", t.Outputs},
 	} {
-		for _, value := range values {
-			if err := validateTemplate(field, value, tokenScopePath, tokenCounts{}); err != nil {
-				return err
-			}
+		if err := validateTemplates(check.field, check.values, tokenScopePath, tokenCounts{}); err != nil {
+			return err
 		}
 	}
 	for j, action := range t.Actions {
@@ -191,28 +193,29 @@ func validateAction(a Action) error {
 		return fmt.Errorf("unsupported workDir %q (use build or source)", a.WorkDir)
 	}
 	counts := tokenCounts{inputs: len(a.Inputs), outputs: len(a.Outputs)}
-	for _, value := range a.Inputs {
-		if err := validateTemplate("inputs", value, tokenScopeAction, counts); err != nil {
+	for _, check := range []struct {
+		field  string
+		values []string
+	}{
+		{"inputs", a.Inputs},
+		{"outputs", a.Outputs},
+		{"command", a.Command},
+	} {
+		if err := validateTemplates(check.field, check.values, tokenScopeAction, counts); err != nil {
 			return err
 		}
 	}
-	for _, value := range a.Outputs {
-		if err := validateTemplate("outputs", value, tokenScopeAction, counts); err != nil {
-			return err
-		}
-	}
-	for _, value := range a.Command {
-		if err := validateTemplate("command", value, tokenScopeAction, counts); err != nil {
-			return err
-		}
-	}
-	keys := make([]string, 0, len(a.Env))
-	for key := range a.Env {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(a.Env)) {
 		if err := validateTemplate("env."+key, a.Env[key], tokenScopeAction, counts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateTemplates(field string, values []string, scope tokenScope, counts tokenCounts) error {
+	for _, value := range values {
+		if err := validateTemplate(field, value, scope, counts); err != nil {
 			return err
 		}
 	}

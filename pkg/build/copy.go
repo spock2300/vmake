@@ -42,12 +42,7 @@ func copyFileUnchanged(src, dest string) bool {
 	if err != nil || !destInfo.Mode().IsRegular() || os.SameFile(srcInfo, destInfo) || srcInfo.Size() != destInfo.Size() || srcInfo.Mode() != destInfo.Mode() {
 		return false
 	}
-	srcHash, err := FileHash(src)
-	if err != nil {
-		return false
-	}
-	destHash, err := FileHash(dest)
-	return err == nil && srcHash == destHash
+	return sameFileContent(src, dest)
 }
 
 type CopyFilter = api.CopyFilter

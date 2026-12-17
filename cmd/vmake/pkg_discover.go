@@ -1,12 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -83,17 +84,8 @@ func runPkgShow(cmd *cobra.Command, args []string) error {
 func searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
 	mgr := repo.NewRepoManager(getReposDir())
 	infos := mgr.ListInfo()
-	if opts.repo != "" {
-		found := false
-		for _, info := range infos {
-			if info.Name == opts.repo {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, &usageError{err: fmt.Errorf("repository %q not found; run 'vmake repo list'", opts.repo)}
-		}
+	if opts.repo != "" && !slices.ContainsFunc(infos, func(info repo.RepoInfo) bool { return info.Name == opts.repo }) {
+		return nil, &usageError{err: fmt.Errorf("repository %q not found; run 'vmake repo list'", opts.repo)}
 	}
 
 	var statuses *pkgStatusReader
@@ -136,11 +128,8 @@ func searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
 		}
 	}
 	result.Packages = filtered
-	sort.Slice(result.Packages, func(i, j int) bool {
-		if result.Packages[i].Repo != result.Packages[j].Repo {
-			return result.Packages[i].Repo < result.Packages[j].Repo
-		}
-		return result.Packages[i].Name < result.Packages[j].Name
+	slices.SortFunc(result.Packages, func(a, b pkgSearchEntry) int {
+		return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Name, b.Name))
 	})
 	return result, nil
 }
@@ -264,55 +253,40 @@ func writePkgSearchTable(w io.Writer, result *pkgSearchResult, opts pkgSearchOpt
 
 func writePkgShowTable(w io.Writer, result *pkgShowResult) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "%s/%s\n", result.Repo, result.Name)
-	fmt.Fprintf(tw, "  Source\t%s\n", result.Source)
-	if result.Path != "" {
-		fmt.Fprintf(tw, "  Path\t%s\n", inspectOneLine(result.Path))
+	row := func(label, value string) {
+		if value != "" {
+			fmt.Fprintf(tw, "  %s\t%s\n", label, value)
+		}
 	}
+	fmt.Fprintf(tw, "%s/%s\n", result.Repo, result.Name)
+	row("Source", result.Source)
+	row("Path", inspectOneLine(result.Path))
 	if result.Linked {
 		fmt.Fprintf(tw, "  Linked\t%s\n", inspectOneLine(result.LinkPath))
 	}
-	fmt.Fprintf(tw, "  Trusted\t%s\n", yesNo(result.Trusted))
-	if result.Description != "" {
-		fmt.Fprintf(tw, "  Description\t%s\n", inspectOneLine(result.Description))
+	row("Trusted", yesNo(result.Trusted))
+	row("Description", inspectOneLine(result.Description))
+	row("License", inspectOneLine(result.License))
+	row("Homepage", inspectOneLine(result.Homepage))
+	row("Version", result.Version)
+	if result.Ref != result.Version {
+		row("Ref", result.Ref)
 	}
-	if result.License != "" {
-		fmt.Fprintf(tw, "  License\t%s\n", inspectOneLine(result.License))
-	}
-	if result.Homepage != "" {
-		fmt.Fprintf(tw, "  Homepage\t%s\n", inspectOneLine(result.Homepage))
-	}
-	if result.Version != "" {
-		fmt.Fprintf(tw, "  Version\t%s\n", result.Version)
-	}
-	if result.Ref != "" && result.Ref != result.Version {
-		fmt.Fprintf(tw, "  Ref\t%s\n", result.Ref)
-	}
-	if result.Latest != "" {
-		fmt.Fprintf(tw, "  Latest\t%s\n", result.Latest)
-	}
-	if len(result.Versions) > 0 {
-		fmt.Fprintf(tw, "  Versions\t%s\n", strings.Join(result.Versions, ", "))
-	}
-	if len(result.Git) > 0 {
-		fmt.Fprintf(tw, "  Git\t%s\n", inspectOneLine(strings.Join(result.Git, ", ")))
-	}
+	row("Latest", result.Latest)
+	row("Versions", strings.Join(result.Versions, ", "))
+	row("Git", inspectOneLine(strings.Join(result.Git, ", ")))
 	if result.Trusted && result.Warning == "" {
-		if len(result.Requires) == 0 {
-			fmt.Fprintf(tw, "  Requires (discovery)\t(none)\n")
-		} else {
-			fmt.Fprintf(tw, "  Requires (discovery)\t%s\n", inspectOneLine(strings.Join(result.Requires, ", ")))
+		reqs := "(none)"
+		if len(result.Requires) > 0 {
+			reqs = inspectOneLine(strings.Join(result.Requires, ", "))
 		}
+		row("Requires (discovery)", reqs)
 	}
 	if result.Status != nil {
-		fmt.Fprintf(tw, "  Project\t%s\n", catalog.StatusText(result.Status))
+		row("Project", catalog.StatusText(result.Status))
 	}
-	if result.Add != "" {
-		fmt.Fprintf(tw, "  Add\t%s\n", result.Add)
-	}
-	if result.Warning != "" {
-		fmt.Fprintf(tw, "  Warning\t%s\n", inspectOneLine(result.Warning))
-	}
+	row("Add", result.Add)
+	row("Warning", inspectOneLine(result.Warning))
 	return tw.Flush()
 }
 

@@ -1,18 +1,20 @@
 package buildscript
 
 import (
+	"cmp"
 	"fmt"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/traefik/yaegi/stdlib"
 	"github.com/traefik/yaegi/stdlib/unrestricted"
 
+	internalfs "github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gosrc"
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -67,16 +69,13 @@ func scanFilesImports(files []string) ([]string, error) {
 			if err != nil {
 				return nil, fmt.Errorf("unquote import %s in %s: %w", imp.Path.Value, f, err)
 			}
-			if isBuiltinOrStdlibImport(pathVal) {
-				continue
-			}
-			if !seen[pathVal] {
+			if !isBuiltinOrStdlibImport(pathVal) && !seen[pathVal] {
 				seen[pathVal] = true
 				out = append(out, pathVal)
 			}
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out, nil
 }
 
@@ -140,22 +139,15 @@ func checkGoInternalVisibility(callerImport, targetImport string) error {
 }
 
 func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string]allowedScriptPkg, []string, map[string]api.BindScriptModule, error) {
-	callerContainerID := src.Container
-	if callerContainerID == "" {
-		callerContainerID = api.LocalContainerID
-	}
+	callerContainerID := cmp.Or(src.Container, api.LocalContainerID)
 
 	boundModules := make(map[string]api.BindScriptModule)
 	addBound := func(mod ScriptModuleInfo) {
 		if mod.ModulePath == "" || mod.ModuleRoot == "" {
 			return
 		}
-		cid := mod.ContainerID
-		if cid == "" {
-			cid = api.LocalContainerID
-		}
 		boundModules[mod.ModulePath] = api.BindScriptModule{
-			ContainerID: cid,
+			ContainerID: cmp.Or(mod.ContainerID, api.LocalContainerID),
 			Dir:         filepath.Clean(mod.ModuleRoot),
 		}
 	}
@@ -185,32 +177,18 @@ func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string
 		return nil, nil, boundModules, nil
 	}
 
-	modules := make(map[string]ScriptModuleInfo, len(src.Script.ContainerModules)+1)
-	for cid, info := range src.Script.ContainerModules {
-		modules[cid] = info
+	modules := maps.Clone(src.Script.ContainerModules)
+	if modules == nil {
+		modules = make(map[string]ScriptModuleInfo, 1)
 	}
-	if _, ok := modules[callerContainerID]; !ok {
-		modules[callerContainerID] = ScriptModuleInfo{
-			ContainerID: callerContainerID,
-			ModulePath:  src.Script.ModulePath,
-			ModuleRoot:  src.Script.ModuleRoot,
-		}
-	} else {
-		info := modules[callerContainerID]
-		if info.ModulePath == "" {
-			info.ModulePath = src.Script.ModulePath
-		}
-		if info.ModuleRoot == "" {
-			info.ModuleRoot = src.Script.ModuleRoot
-		}
-		modules[callerContainerID] = info
-	}
+	info := modules[callerContainerID]
+	info.ContainerID = callerContainerID
+	info.ModulePath = cmp.Or(info.ModulePath, src.Script.ModulePath)
+	info.ModuleRoot = cmp.Or(info.ModuleRoot, src.Script.ModuleRoot)
+	modules[callerContainerID] = info
 
 	callerImportPath := callerImportPathForSource(src, modules[callerContainerID])
-	pkgLabel := src.Name
-	if pkgLabel == "" {
-		pkgLabel = callerImportPath
-	}
+	pkgLabel := cmp.Or(src.Name, callerImportPath)
 
 	type queueItem struct {
 		containerID string
@@ -320,7 +298,6 @@ func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string
 				return nil, nil, nil, fmt.Errorf("script helper %q in container %q has no buildable .go files", imp, targetMod.ContainerID)
 			}
 
-			// Validate package name (reject package main) and collect imports.
 			baseNames := make([]string, 0, len(pkgFiles))
 			fset := token.NewFileSet()
 			for _, f := range pkgFiles {
@@ -356,11 +333,7 @@ func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string
 
 	var importedExternal []string
 	if len(importedExternalSet) > 0 {
-		importedExternal = make([]string, 0, len(importedExternalSet))
-		for cid := range importedExternalSet {
-			importedExternal = append(importedExternal, cid)
-		}
-		sort.Strings(importedExternal)
+		importedExternal = slices.Sorted(maps.Keys(importedExternalSet))
 	}
 
 	return allowed, importedExternal, boundModules, nil
@@ -416,8 +389,8 @@ func resolveImportTarget(callerCID string, callerMod ScriptModuleInfo, imp strin
 	}
 
 	if len(matches) > 1 {
-		sort.Slice(matches, func(i, j int) bool {
-			return matches[i].mod.ContainerID < matches[j].mod.ContainerID
+		slices.SortFunc(matches, func(a, b candidate) int {
+			return cmp.Compare(a.mod.ContainerID, b.mod.ContainerID)
 		})
 		parts := make([]string, 0, len(matches))
 		for _, m := range matches {
@@ -430,15 +403,11 @@ func resolveImportTarget(callerCID string, callerMod ScriptModuleInfo, imp strin
 }
 
 func verifyContained(root, target, kind string) error {
-	realRoot, err := filepath.EvalSymlinks(root)
+	_, escaped, err := internalfs.ResolveContained(root, target)
 	if err != nil {
 		return err
 	}
-	realTarget, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		return err
-	}
-	if !withinDir(realRoot, realTarget) {
+	if escaped {
 		return fmt.Errorf("%s %s escapes module root %s", kind, target, root)
 	}
 	return nil

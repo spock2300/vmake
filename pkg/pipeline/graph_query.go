@@ -2,8 +2,8 @@ package pipeline
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -51,14 +51,10 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 		if from == "" || to == "" || from == to {
 			return
 		}
-		if !slices.Contains(adj[from], to) {
-			adj[from] = append(adj[from], to)
-		}
+		adj[from] = appendUniqueString(adj[from], to)
 		if via != "" {
 			key := [2]string{from, to}
-			if !slices.Contains(viaLookup[key], via) {
-				viaLookup[key] = append(viaLookup[key], via)
-			}
+			viaLookup[key] = appendUniqueString(viaLookup[key], via)
 		}
 	}
 
@@ -66,14 +62,10 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 		if !g.Needed[pe.From] || !g.Needed[pe.To] {
 			continue
 		}
-		if !slices.Contains(adj[pe.From], pe.To) {
-			adj[pe.From] = append(adj[pe.From], pe.To)
-		}
+		adj[pe.From] = appendUniqueString(adj[pe.From], pe.To)
 		key := [2]string{pe.From, pe.To}
 		for _, v := range pe.Via {
-			if !slices.Contains(viaLookup[key], v) {
-				viaLookup[key] = append(viaLookup[key], v)
-			}
+			viaLookup[key] = appendUniqueString(viaLookup[key], v)
 		}
 	}
 
@@ -85,7 +77,7 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 			pkgNames = append(pkgNames, name)
 		}
 	}
-	sort.Strings(pkgNames)
+	slices.Sort(pkgNames)
 	for _, name := range pkgNames {
 		node := ctx.DepGraph.Packages[name]
 		if node == nil {
@@ -112,12 +104,7 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 	}
 
 	// Add container -> container edges along declared script.imports.
-	containerIDs := make([]string, 0, len(ctx.DepGraph.Containers))
-	for cid := range ctx.DepGraph.Containers {
-		containerIDs = append(containerIDs, cid)
-	}
-	sort.Strings(containerIDs)
-	for _, cid := range containerIDs {
+	for _, cid := range slices.Sorted(maps.Keys(ctx.DepGraph.Containers)) {
 		cn := ctx.DepGraph.Containers[cid]
 		if cn == nil || cn.IsLocal() || cn.Manifest == nil {
 			continue
@@ -130,7 +117,7 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 	}
 
 	for k := range adj {
-		sort.Strings(adj[k])
+		slices.Sort(adj[k])
 	}
 
 	paths := findGraphPaths(g.Roots, containerID, adj, allPaths)
@@ -143,7 +130,7 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 			}
 		}
 		for k := range adj {
-			sort.Strings(adj[k])
+			slices.Sort(adj[k])
 		}
 		paths = findGraphPaths(g.Roots, containerID, adj, allPaths)
 	}
@@ -153,17 +140,7 @@ func whyContainer(ctx *RuntimeContext, g GraphFacts, containerID string, allPath
 		return res
 	}
 	res.Paths = paths
-	for _, p := range paths {
-		steps := make([]WhyStep, 0, len(p)-1)
-		for i := 0; i+1 < len(p); i++ {
-			steps = append(steps, WhyStep{
-				From: p[i],
-				To:   p[i+1],
-				Via:  viaLookup[[2]string{p[i], p[i+1]}],
-			})
-		}
-		res.Steps = append(res.Steps, steps)
-	}
+	res.Steps = buildWhySteps(paths, viaLookup)
 	return res
 }
 
@@ -201,18 +178,24 @@ func whyPackage(ctx *RuntimeContext, g GraphFacts, targetPkg string, allPaths bo
 		return res
 	}
 	res.Paths = paths
+	res.Steps = buildWhySteps(paths, viaLookup)
+	return res
+}
+
+func buildWhySteps(paths [][]string, via map[[2]string][]string) [][]WhyStep {
+	out := make([][]WhyStep, 0, len(paths))
 	for _, p := range paths {
-		steps := make([]WhyStep, 0, len(p)-1)
+		steps := make([]WhyStep, 0, max(len(p)-1, 0))
 		for i := 0; i+1 < len(p); i++ {
 			steps = append(steps, WhyStep{
 				From: p[i],
 				To:   p[i+1],
-				Via:  viaLookup[[2]string{p[i], p[i+1]}],
+				Via:  via[[2]string{p[i], p[i+1]}],
 			})
 		}
-		res.Steps = append(res.Steps, steps)
+		out = append(out, steps)
 	}
-	return res
+	return out
 }
 
 func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPaths bool) *WhyResult {
@@ -246,15 +229,9 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			// declared targets are still the ones the package would report.
 			buildCtx, declErr := d.declareProbe(ctx, pkgName)
 			if declErr != nil {
-				message := d.probeReason(pkgName, declErr)
-				d.addIssue(GraphIssue{
-					Severity: "error",
-					Kind:     build.IssueKindTargetDeclare,
-					Package:  pkgName,
-					Target:   targetFull,
-					Message:  message,
-				})
-				res.Reason = message
+				iss := targetDeclareIssue(pkgName, targetFull, declErr)
+				d.addIssue(iss)
+				res.Reason = iss.Message
 				return res
 			}
 			if buildCtx != nil {
@@ -289,21 +266,6 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			edgeVia[[2]string{e.From, e.To}] = append([]string(nil), e.Kinds...)
 		}
 	}
-	buildSteps := func(paths [][]string) [][]WhyStep {
-		out := make([][]WhyStep, 0, len(paths))
-		for _, p := range paths {
-			steps := make([]WhyStep, 0, len(p)-1)
-			for i := 0; i+1 < len(p); i++ {
-				steps = append(steps, WhyStep{
-					From: p[i],
-					To:   p[i+1],
-					Via:  edgeVia[[2]string{p[i], p[i+1]}],
-				})
-			}
-			out = append(out, steps)
-		}
-		return out
-	}
 
 	targetOf := func(full string) *api.Target {
 		owner, tName, ok := strings.Cut(full, ":")
@@ -334,7 +296,7 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 				roots = append(roots, tFull)
 			}
 		}
-		sort.Strings(roots)
+		slices.Sort(roots)
 		return roots
 	}
 	tryPaths := func(roots []string, reason string) bool {
@@ -343,7 +305,7 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 			return false
 		}
 		res.Paths = paths
-		res.Steps = buildSteps(paths)
+		res.Steps = buildWhySteps(paths, edgeVia)
 		if reason != "" {
 			res.Reason = reason
 		}
@@ -394,46 +356,34 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 		rootSet[r] = true
 	}
 
+	startPreds := []func(tFull, owner string) bool{
+		func(tFull, owner string) bool {
+			return rootSet[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0
+		},
+		func(tFull, owner string) bool {
+			return g.Needed[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0
+		},
+		func(tFull, owner string) bool { return rootSet[owner] && isDefaultTarget(tFull) },
+	}
+	if !hasClosure {
+		startPreds = append(startPreds,
+			func(tFull, owner string) bool { return (rootSet[owner] || g.Needed[owner]) && allInDeg[tFull] == 0 },
+			func(_ string, owner string) bool { return rootSet[owner] || g.Needed[owner] },
+		)
+	}
 	var startTargets []string
-	for _, tFull := range g.Targets {
-		owner, _, _ := strings.Cut(tFull, ":")
-		if rootSet[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0 {
-			startTargets = append(startTargets, tFull)
-		}
-	}
-	if len(startTargets) == 0 {
+	for _, pred := range startPreds {
 		for _, tFull := range g.Targets {
 			owner, _, _ := strings.Cut(tFull, ":")
-			if g.Needed[owner] && isDefaultTarget(tFull) && defaultInDeg[tFull] == 0 {
+			if pred(tFull, owner) {
 				startTargets = append(startTargets, tFull)
 			}
 		}
-	}
-	if len(startTargets) == 0 {
-		for _, tFull := range g.Targets {
-			owner, _, _ := strings.Cut(tFull, ":")
-			if rootSet[owner] && isDefaultTarget(tFull) {
-				startTargets = append(startTargets, tFull)
-			}
+		if len(startTargets) > 0 {
+			break
 		}
 	}
-	if len(startTargets) == 0 && !hasClosure {
-		for _, tFull := range g.Targets {
-			owner, _, _ := strings.Cut(tFull, ":")
-			if (rootSet[owner] || g.Needed[owner]) && allInDeg[tFull] == 0 {
-				startTargets = append(startTargets, tFull)
-			}
-		}
-	}
-	if len(startTargets) == 0 && !hasClosure {
-		for _, tFull := range g.Targets {
-			owner, _, _ := strings.Cut(tFull, ":")
-			if rootSet[owner] || g.Needed[owner] {
-				startTargets = append(startTargets, tFull)
-			}
-		}
-	}
-	sort.Strings(startTargets)
+	slices.Sort(startTargets)
 
 	if slices.Contains(startTargets, targetFull) {
 		res.IsRoot = true
@@ -465,7 +415,7 @@ func (d *declarationSet) whyTarget(ctx *RuntimeContext, targetFull string, allPa
 				return res
 			}
 			res.Paths = rootPaths
-			res.Steps = buildSteps(rootPaths)
+			res.Steps = buildWhySteps(rootPaths, edgeVia)
 			return res
 		}
 	}

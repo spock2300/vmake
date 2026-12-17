@@ -1,11 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -38,57 +38,56 @@ type inspectDiagnostic struct {
 	Fix      string `json:"fix,omitempty"`
 }
 
-type inspectUnit struct {
-	Name             string                      `json:"name"`
-	Install          bool                        `json:"install"`
-	Roots            []string                    `json:"roots"`
-	DependsOn        []string                    `json:"dependsOn,omitempty"`
-	Optimization     string                      `json:"optimization"`
-	DebugInfo        bool                        `json:"debugInfo"`
-	Assertions       bool                        `json:"assertions"`
-	Toolchain        string                      `json:"toolchain"`
-	ToolchainInfo    *inspectToolchain           `json:"toolchainInfo,omitempty"`
-	Global           map[string]any              `json:"global"`
+type inspectBuildEnv struct {
+	Optimization  string            `json:"optimization"`
+	DebugInfo     bool              `json:"debugInfo"`
+	Assertions    bool              `json:"assertions"`
+	Toolchain     string            `json:"toolchain"`
+	ToolchainInfo *inspectToolchain `json:"toolchainInfo,omitempty"`
+}
+
+type inspectGlobalFlags struct {
 	GlobalOptionDefs map[string]inspectOptionDef `json:"globalOptionDefs,omitempty"`
 	GlobalCFlags     []string                    `json:"globalCFlags,omitempty"`
 	GlobalCxxFlags   []string                    `json:"globalCxxFlags,omitempty"`
 	GlobalLdFlags    []string                    `json:"globalLdFlags,omitempty"`
 	GlobalLinks      []string                    `json:"globalLinks,omitempty"`
 	GlobalDefines    []string                    `json:"globalDefines,omitempty"`
-	Packages         []inspectPackage            `json:"packages"`
-	Graph            []inspectEdge               `json:"graph"`
+}
+
+type inspectUnit struct {
+	Name      string   `json:"name"`
+	Install   bool     `json:"install"`
+	Roots     []string `json:"roots"`
+	DependsOn []string `json:"dependsOn,omitempty"`
+	inspectBuildEnv
+	Global map[string]any `json:"global"`
+	inspectGlobalFlags
+	Packages []inspectPackage `json:"packages"`
+	Graph    []inspectEdge    `json:"graph"`
 }
 
 type inspectData struct {
-	Root                   string                      `json:"root"`
-	ConfigFile             string                      `json:"configFile"`
-	ConfigSHA256           string                      `json:"configSha256"`
-	Optimization           string                      `json:"optimization"`
-	DebugInfo              bool                        `json:"debugInfo"`
-	Assertions             bool                        `json:"assertions"`
-	Toolchain              string                      `json:"toolchain"`
-	ToolchainInfo          *inspectToolchain           `json:"toolchainInfo,omitempty"`
-	Global                 map[string]any              `json:"global,omitempty"`
-	GlobalOptionDefs       map[string]inspectOptionDef `json:"globalOptionDefs,omitempty"`
-	GlobalCFlags           []string                    `json:"globalCFlags,omitempty"`
-	GlobalCxxFlags         []string                    `json:"globalCxxFlags,omitempty"`
-	GlobalLdFlags          []string                    `json:"globalLdFlags,omitempty"`
-	GlobalLinks            []string                    `json:"globalLinks,omitempty"`
-	GlobalDefines          []string                    `json:"globalDefines,omitempty"`
-	Overrides              map[string]any              `json:"overrides,omitempty"`
-	Roots                  []string                    `json:"roots,omitempty"`
-	Containers             []inspectContainer          `json:"containers,omitempty"`
-	Packages               []inspectPackage            `json:"packages,omitempty"`
-	Graph                  []inspectEdge               `json:"graph"`
-	Units                  []inspectUnit               `json:"units,omitempty"`
-	CompileDatabase        string                      `json:"compileDatabase"`
-	CompileDatabasePresent bool                        `json:"compileDatabasePresent"`
-	BuildReport            string                      `json:"buildReport"`
-	BuildReportPresent     bool                        `json:"buildReportPresent"`
-	TestReport             string                      `json:"testReport"`
-	TestReportPresent      bool                        `json:"testReportPresent"`
-	InstallPrefix          string                      `json:"installPrefix"`
-	InstallManifest        string                      `json:"installManifest"`
+	Root         string `json:"root"`
+	ConfigFile   string `json:"configFile"`
+	ConfigSHA256 string `json:"configSha256"`
+	inspectBuildEnv
+	Global map[string]any `json:"global,omitempty"`
+	inspectGlobalFlags
+	Overrides              map[string]any     `json:"overrides,omitempty"`
+	Roots                  []string           `json:"roots,omitempty"`
+	Containers             []inspectContainer `json:"containers,omitempty"`
+	Packages               []inspectPackage   `json:"packages,omitempty"`
+	Graph                  []inspectEdge      `json:"graph"`
+	Units                  []inspectUnit      `json:"units,omitempty"`
+	CompileDatabase        string             `json:"compileDatabase"`
+	CompileDatabasePresent bool               `json:"compileDatabasePresent"`
+	BuildReport            string             `json:"buildReport"`
+	BuildReportPresent     bool               `json:"buildReportPresent"`
+	TestReport             string             `json:"testReport"`
+	TestReportPresent      bool               `json:"testReportPresent"`
+	InstallPrefix          string             `json:"installPrefix"`
+	InstallManifest        string             `json:"installManifest"`
 }
 
 type inspectToolchain struct {
@@ -359,25 +358,8 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 		TestReportPresent:      proj.TestReportPresent,
 		InstallPrefix:          proj.InstallPrefix,
 		InstallManifest:        proj.InstallManifest,
+		Containers:             encodeContainers(proj.Containers),
 		Units:                  make([]inspectUnit, 0, len(proj.Units)),
-	}
-	if len(proj.Containers) > 0 {
-		data.Containers = make([]inspectContainer, 0, len(proj.Containers))
-		for _, c := range proj.Containers {
-			data.Containers = append(data.Containers, inspectContainer{
-				ID:           c.ID,
-				Kind:         c.Kind,
-				Repo:         c.Repo,
-				Version:      c.Version,
-				Commit:       c.Commit,
-				URL:          c.URL,
-				Dir:          c.Dir,
-				Linked:       c.Linked,
-				LinkPath:     c.LinkPath,
-				ScriptModule: c.ScriptModule,
-				Usages:       c.Usages,
-			})
-		}
 	}
 	diagnostics := make([]inspectDiagnostic, 0)
 	for _, u := range proj.Units {
@@ -390,27 +372,29 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 			continue
 		}
 		data.Units = append(data.Units, inspectUnit{
-			Name:             u.Name,
-			Install:          u.Install,
-			Roots:            append([]string(nil), u.Roots...),
-			DependsOn:        append([]string(nil), u.DependsOn...),
-			Optimization:     uData.Optimization,
-			DebugInfo:        uData.DebugInfo,
-			Assertions:       uData.Assertions,
-			Toolchain:        uData.Toolchain,
-			ToolchainInfo:    uData.ToolchainInfo,
-			Global:           uData.Global,
-			GlobalOptionDefs: uData.GlobalOptionDefs,
-			GlobalCFlags:     uData.GlobalCFlags,
-			GlobalCxxFlags:   uData.GlobalCxxFlags,
-			GlobalLdFlags:    uData.GlobalLdFlags,
-			GlobalLinks:      uData.GlobalLinks,
-			GlobalDefines:    uData.GlobalDefines,
-			Packages:         uData.Packages,
-			Graph:            uData.Graph,
+			Name:               u.Name,
+			Install:            u.Install,
+			Roots:              append([]string(nil), u.Roots...),
+			DependsOn:          append([]string(nil), u.DependsOn...),
+			inspectBuildEnv:    uData.inspectBuildEnv,
+			Global:             uData.Global,
+			inspectGlobalFlags: uData.inspectGlobalFlags,
+			Packages:           uData.Packages,
+			Graph:              uData.Graph,
 		})
 	}
 	return data, diagnostics
+}
+
+func encodeContainers(containers []pipeline.ContainerFacts) []inspectContainer {
+	if len(containers) == 0 {
+		return nil
+	}
+	out := make([]inspectContainer, len(containers))
+	for i, c := range containers {
+		out[i] = inspectContainer(c)
+	}
+	return out
 }
 
 func (app *cliApp) failInspect(envelope *inspectEnvelope, code string, err error) error {
@@ -481,23 +465,28 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		global = make(map[string]any)
 	}
 	data := &inspectData{
-		Root:                   inspection.Root,
-		ConfigFile:             inspection.ConfigFile,
-		ConfigSHA256:           inspection.ConfigSHA256,
-		Optimization:           inspection.Axes.Optimization,
-		DebugInfo:              inspection.Axes.DebugInfo,
-		Assertions:             inspection.Axes.Assertions,
-		Toolchain:              inspection.TcName,
-		ToolchainInfo:          inspectToolchainInfo(inspection),
-		Global:                 global,
-		GlobalOptionDefs:       inspectOptionDefs(inspection.GlobalOptionDefs()),
-		GlobalCFlags:           inspection.GlobalCFlags,
-		GlobalCxxFlags:         inspection.GlobalCxxFlags,
-		GlobalLdFlags:          inspection.GlobalLdFlags,
-		GlobalLinks:            inspection.GlobalLinks,
-		GlobalDefines:          inspection.GlobalMacroDefines,
+		Root:         inspection.Root,
+		ConfigFile:   inspection.ConfigFile,
+		ConfigSHA256: inspection.ConfigSHA256,
+		inspectBuildEnv: inspectBuildEnv{
+			Optimization:  inspection.Axes.Optimization,
+			DebugInfo:     inspection.Axes.DebugInfo,
+			Assertions:    inspection.Axes.Assertions,
+			Toolchain:     inspection.TcName,
+			ToolchainInfo: inspectToolchainInfo(inspection),
+		},
+		Global: global,
+		inspectGlobalFlags: inspectGlobalFlags{
+			GlobalOptionDefs: inspectOptionDefs(inspection.GlobalOptionDefs()),
+			GlobalCFlags:     inspection.GlobalCFlags,
+			GlobalCxxFlags:   inspection.GlobalCxxFlags,
+			GlobalLdFlags:    inspection.GlobalLdFlags,
+			GlobalLinks:      inspection.GlobalLinks,
+			GlobalDefines:    inspection.GlobalMacroDefines,
+		},
 		Overrides:              inspection.Overrides,
 		Roots:                  inspection.GraphRoots(),
+		Containers:             encodeContainers(inspection.Containers()),
 		Packages:               make([]inspectPackage, 0, len(inspection.Packages())),
 		Graph:                  encodeEdges(inspection.GraphEdges()),
 		CompileDatabase:        inspection.CompileDatabase,
@@ -508,25 +497,6 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		TestReportPresent:      inspection.TestReportPresent,
 		InstallPrefix:          inspection.InstallPrefix,
 		InstallManifest:        inspection.InstallManifest,
-	}
-	containers := inspection.Containers()
-	if len(containers) > 0 {
-		data.Containers = make([]inspectContainer, 0, len(containers))
-		for _, c := range containers {
-			data.Containers = append(data.Containers, inspectContainer{
-				ID:           c.ID,
-				Kind:         c.Kind,
-				Repo:         c.Repo,
-				Version:      c.Version,
-				Commit:       c.Commit,
-				URL:          c.URL,
-				Dir:          c.Dir,
-				Linked:       c.Linked,
-				LinkPath:     c.LinkPath,
-				ScriptModule: c.ScriptModule,
-				Usages:       c.Usages,
-			})
-		}
 	}
 	for _, name := range inspection.Packages() {
 		facts, ok := inspection.Facts(name)
@@ -651,11 +621,8 @@ func encodeEdges(edges []pipeline.PackageEdge) []inspectEdge {
 	for _, pe := range edges {
 		out = append(out, inspectEdge{From: pe.From, To: pe.To, Kinds: pe.Kinds, Via: pe.Via})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].From != out[j].From {
-			return out[i].From < out[j].From
-		}
-		return out[i].To < out[j].To
+	slices.SortFunc(out, func(a, b inspectEdge) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
 	})
 	return out
 }
@@ -708,27 +675,16 @@ func inspectToolchainInfo(inspection *pipeline.Inspection) *inspectToolchain {
 	if tc == nil {
 		return nil
 	}
-	name := tc.Name
-	if name == "" {
-		name = inspection.TcName
-	}
-	info := &inspectToolchain{
-		Name:         name,
-		TargetOS:     inspectStringValue(inspection.GlobalValues["target_os"]),
-		TargetTriple: inspectStringValue(inspection.GlobalValues["target_triple"]),
+	return &inspectToolchain{
+		Name:         cmp.Or(tc.Name, inspection.TcName),
+		TargetOS:     cmp.Or(inspectStringValue(inspection.GlobalValues["target_os"]), tc.TargetOS),
+		TargetTriple: cmp.Or(inspectStringValue(inspection.GlobalValues["target_triple"]), tc.TargetTriple),
 		InstallPath:  tc.InstallPath,
 		CC:           tc.Tools.CC,
 		CXX:          tc.Tools.CXX,
 		AR:           tc.Tools.AR,
 		LD:           tc.Tools.LD,
 	}
-	if info.TargetOS == "" {
-		info.TargetOS = tc.TargetOS
-	}
-	if info.TargetTriple == "" {
-		info.TargetTriple = tc.TargetTriple
-	}
-	return info
 }
 
 func inspectStringValue(value any) string {

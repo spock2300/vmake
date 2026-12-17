@@ -3,8 +3,9 @@ package lockfile
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 
 	"github.com/spock2300/vmake/internal/jsonio"
 )
@@ -109,12 +110,7 @@ func (l *Lock) SortedContainerNames() []string {
 	if l == nil {
 		return nil
 	}
-	names := make([]string, 0, len(l.Containers))
-	for name := range l.Containers {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(l.Containers))
 }
 
 func (l *Lock) GetSource(name string) (*LockedSource, bool) {
@@ -142,37 +138,15 @@ func (l *Lock) SortedSourceNames() []string {
 	if l == nil {
 		return nil
 	}
-	names := make([]string, 0, len(l.Sources))
-	for name := range l.Sources {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(l.Sources))
 }
 
 func (l *Lock) Equal(other *Lock) bool {
-	if l == nil && other == nil {
-		return true
-	}
 	if l == nil || other == nil {
-		return false
+		return l == other
 	}
-	if len(l.Containers) != len(other.Containers) || len(l.Sources) != len(other.Sources) {
-		return false
-	}
-	for name, c := range l.Containers {
-		q, ok := other.Containers[name]
-		if !ok || *c != *q {
-			return false
-		}
-	}
-	for name, s := range l.Sources {
-		q, ok := other.Sources[name]
-		if !ok || *s != *q {
-			return false
-		}
-	}
-	return true
+	return maps.EqualFunc(l.Containers, other.Containers, func(a, b *LockedContainer) bool { return *a == *b }) &&
+		maps.EqualFunc(l.Sources, other.Sources, func(a, b *LockedSource) bool { return *a == *b })
 }
 
 type Change struct {
@@ -218,14 +192,9 @@ func diffSection[T any](
 	for name := range newMap {
 		seen[name] = true
 	}
-	names := make([]string, 0, len(seen))
-	for name := range seen {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 
 	var changes []Change
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(seen)) {
 		oldV, inOld := oldMap[name]
 		newV, inNew := newMap[name]
 		switch {

@@ -34,43 +34,6 @@ const (
 	dirDown
 )
 
-var (
-	egoWireUpstreamStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#00D9FF")).
-				Bold(true)
-
-	egoWireDownstreamStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#00D4AA")).
-				Bold(true)
-
-	egoWireInactiveStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#4E5166"))
-
-	egoUpstreamBorderActiveStyle = lipgloss.NewStyle().
-					Foreground(lipgloss.Color("#00D9FF")).
-					Bold(true)
-
-	egoUpstreamBorderStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#00A8CC"))
-
-	egoDownstreamBorderActiveStyle = lipgloss.NewStyle().
-					Foreground(lipgloss.Color("#00D4AA")).
-					Bold(true)
-
-	egoDownstreamBorderStyle = lipgloss.NewStyle().
-					Foreground(lipgloss.Color("#04B575"))
-
-	egoInactiveCardStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#585B70"))
-
-	egoActiveLabelStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#E8EAF6")).
-				Bold(true)
-
-	egoNormalLabelStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#CDD6F4"))
-)
-
 func newEgoCanvas(w, h int) *egoCanvas {
 	cells := make([][]canvasCell, h)
 	for y := 0; y < h; y++ {
@@ -178,7 +141,7 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	}
 
 	if !m.activityKnown() {
-		return panelTitleStyle.Render(m.text(textDependencies)) + "\n" + m.localized("Preview unavailable", "预览不可用"), nil
+		return styleAccentBold.Render(m.text(textDependencies)) + "\n" + m.localized("Preview unavailable", "预览不可用"), nil
 	}
 	var boxes []egoNodeHitbox
 	ego := m.egoGraphData()
@@ -189,7 +152,7 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	} else if !ego.IsGlobal && ego.FocalPkg != "" {
 		leftTitle += " · " + m.packageLabel(ego.FocalPkg)
 	}
-	leftRendered := panelTitleStyle.Render(leftTitle)
+	leftRendered := styleAccentBold.Render(leftTitle)
 
 	rightBadge := m.renderEgoSummaryBadge(ego)
 	headerLine := leftRendered
@@ -198,11 +161,11 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 		if avail >= lipgloss.Width(rightBadge) {
 			headerLine += lipgloss.PlaceHorizontal(width-lipgloss.Width(leftRendered), lipgloss.Right, rightBadge)
 		} else {
-			leftRendered = panelTitleStyle.Render(truncateDisplay(leftTitle, max(12, width-lipgloss.Width(rightBadge)-3)))
+			leftRendered = styleAccentBold.Render(truncateDisplay(leftTitle, max(12, width-lipgloss.Width(rightBadge)-3)))
 			if lipgloss.Width(leftRendered)+2+lipgloss.Width(rightBadge) <= width {
 				headerLine = leftRendered + lipgloss.PlaceHorizontal(width-lipgloss.Width(leftRendered), lipgloss.Right, rightBadge)
 			} else {
-				headerLine = panelTitleStyle.Render(truncateDisplay(leftTitle, width))
+				headerLine = styleAccentBold.Render(truncateDisplay(leftTitle, width))
 			}
 		}
 	}
@@ -230,9 +193,9 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 		h0 := truncateRunes(m.text(textUpstream), col0W)
 		h1 := truncateRunes(m.text(textCurrentPkg), col1W)
 		h2 := truncateRunes(m.text(textDownstream), col2W)
-		subLine := padDisplayRight(egoSubheaderStyle.Render(h0), col0W+gapW) +
-			padDisplayRight(egoSubheaderStyle.Render(h1), col1W+gapW) +
-			egoSubheaderStyle.Render(h2)
+		subLine := padDisplayRight(styleMuted.Render(h0), col0W+gapW) +
+			padDisplayRight(styleMuted.Render(h1), col1W+gapW) +
+			styleMuted.Render(h2)
 		out.WriteString(lipgloss.NewStyle().MaxWidth(width).Render(subLine) + "\n")
 	}
 
@@ -252,37 +215,31 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 		focalMidY = focalTopY + 1
 		cv.stampFocalCard(col1X, focalTopY, col1W, ego)
 	} else {
-		cv.stampPillNode(col1X, focalMidY, col1W, "◆", ego.FocalLabel, ego.FocalOpts, ego.FocalMod, true, true, &canvasFocalHexStyle)
+		cv.stampPillNode(col1X, focalMidY, col1W, "◆", ego.FocalLabel, ego.FocalOpts, ego.FocalMod, true, true, &styleFocalHex)
 	}
 
 	switch {
 	case ego.IsGlobal:
-		activeTotal := 0
-		for _, p := range m.allKnownPackages() {
-			if m.isActivePkg(p) {
-				activeTotal++
-			}
-		}
-		cv.stampCenteredNote(col0X, focalMidY, col0W, m.textf(textGlobalScope, activeTotal), &optionDescStyle)
+		cv.stampCenteredNote(col0X, focalMidY, col0W, m.textf(textGlobalScope, m.activePackageCount()), &styleMuted)
 	case ego.IsGroup || len(ego.Upstream) == 0:
-		cv.stampCenteredNote(col0X, focalMidY, col0W, m.text(textNoUpstream), &optionDescStyle)
+		cv.stampCenteredNote(col0X, focalMidY, col0W, m.text(textNoUpstream), &styleMuted)
 	default:
 		ports := m.stampSideColumn(cv, col0X, col0W, bodyTopRow, focalMidY, ego.Upstream, ego.ActiveUpstream, true, &boxes)
-		cv.drawChannelBus(col0X+col0W, gapW, ports, focalMidY, true, &egoWireUpstreamStyle, &egoWireInactiveStyle)
+		cv.drawChannelBus(col0X+col0W, gapW, ports, focalMidY, true, &styleDropdownBold, &styleBranch)
 	}
 
 	switch {
 	case ego.IsGroup:
-		cv.stampCenteredNote(col2X, focalMidY, col2W, m.text(textNoDownstream), &optionDescStyle)
+		cv.stampCenteredNote(col2X, focalMidY, col2W, m.text(textNoDownstream), &styleMuted)
 	case len(ego.Downstream) == 0:
 		if ego.FocalIsRoot {
-			cv.stampCenteredNote(col2X, focalMidY, col2W, "★ "+m.text(textRootEntry), &countBadgeStyle)
+			cv.stampCenteredNote(col2X, focalMidY, col2W, "★ "+m.text(textRootEntry), &styleAccent)
 		} else {
-			cv.stampCenteredNote(col2X, focalMidY, col2W, m.text(textNoDownstream), &optionDescStyle)
+			cv.stampCenteredNote(col2X, focalMidY, col2W, m.text(textNoDownstream), &styleMuted)
 		}
 	default:
 		ports := m.stampSideColumn(cv, col2X, col2W, bodyTopRow, focalMidY, ego.Downstream, ego.ActiveDownstream, false, &boxes)
-		cv.drawChannelBus(col1X+col1W, gapW, ports, focalMidY, false, &egoWireDownstreamStyle, &egoWireInactiveStyle)
+		cv.drawChannelBus(col1X+col1W, gapW, ports, focalMidY, false, &styleAccentBold, &styleBranch)
 	}
 
 	cv.materializeWires()
@@ -290,15 +247,26 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	return out.String(), boxes
 }
 
+func (m *Model) activePackageCount() int {
+	n := 0
+	for _, p := range m.allKnownPackages() {
+		if m.isActivePkg(p) {
+			n++
+		}
+	}
+	return n
+}
+
+func formatEdgeCount(arrow string, active, inactive int) string {
+	if inactive > 0 {
+		return fmt.Sprintf("%s%d(+%d)", arrow, active, inactive)
+	}
+	return fmt.Sprintf("%s%d", arrow, active)
+}
+
 func (m *Model) renderEgoSummaryBadge(ego egoGraphView) string {
 	if ego.IsGlobal {
-		activeTotal := 0
-		for _, p := range m.allKnownPackages() {
-			if m.isActivePkg(p) {
-				activeTotal++
-			}
-		}
-		return optionDescStyle.Render(m.textf(textGlobalScope, activeTotal))
+		return styleMuted.Render(m.textf(textGlobalScope, m.activePackageCount()))
 	}
 	if ego.IsGroup {
 		return ""
@@ -308,20 +276,12 @@ func (m *Model) renderEgoSummaryBadge(ego egoGraphView) string {
 
 	var parts []string
 	if !ego.FocalActive {
-		parts = append(parts, egoInactiveCardStyle.Render("◌ "+m.text(textInactiveBadge)))
+		parts = append(parts, styleInactiveDim.Render("◌ "+m.text(textInactiveBadge)))
 	} else if ego.FocalIsRoot {
-		parts = append(parts, countBadgeStyle.Render("★ Root"))
+		parts = append(parts, styleAccent.Render("★ Root"))
 	}
-	upText := fmt.Sprintf("↑%d", actUp)
-	if inactUp > 0 {
-		upText += fmt.Sprintf("(+%d)", inactUp)
-	}
-	downText := fmt.Sprintf("↓%d", actDown)
-	if inactDown > 0 {
-		downText += fmt.Sprintf("(+%d)", inactDown)
-	}
-	parts = append(parts, egoWireUpstreamStyle.Render(upText)+" "+egoWireDownstreamStyle.Render(downText))
-	return strings.Join(parts, helpSepStyle.Render(" │ "))
+	parts = append(parts, styleDropdownBold.Render(formatEdgeCount("↑", actUp, inactUp))+" "+styleAccentBold.Render(formatEdgeCount("↓", actDown, inactDown)))
+	return strings.Join(parts, styleDimBorder.Render(" │ "))
 }
 
 func countNeighbors(list []egoNeighbor) (active, inactive int) {
@@ -409,7 +369,7 @@ func (m *Model) stampSideColumn(
 	if hidden > 0 {
 		moreY := startY + shown
 		if moreY < cv.h {
-			cv.stampCenteredNote(colX, moreY, colW, m.textf(textMoreItems, hidden), &scrollIndicatorStyle)
+			cv.stampCenteredNote(colX, moreY, colW, m.textf(textMoreItems, hidden), &styleMuted)
 			addBox("", moreY, 1, true)
 		}
 	}
@@ -419,75 +379,72 @@ func (m *Model) stampSideColumn(
 func sideNeighborGlyph(active, highlighted, upstream bool) (string, *lipgloss.Style) {
 	if !active {
 		if highlighted {
-			return "▷", &egoInactiveCardStyle
+			return "▷", &styleInactiveDim
 		}
-		return "◌", &egoInactiveCardStyle
+		return "◌", &styleInactiveDim
 	}
 	if upstream {
 		if highlighted {
-			return "▶", &egoUpstreamBorderActiveStyle
+			return "▶", &styleDropdownBold
 		}
-		return "●", &egoUpstreamBorderStyle
+		return "●", &styleCyanMid
 	}
 	if highlighted {
-		return "▶", &egoDownstreamBorderActiveStyle
+		return "▶", &styleAccentBold
 	}
-	return "●", &egoDownstreamBorderStyle
+	return "●", &styleSuccess
+}
+
+type boxBorder struct {
+	tl, tr, bl, br, h, lm, rm rune
+}
+
+func (cv *egoCanvas) stampBox(x0, y0, w int, b boxBorder, bdr *lipgloss.Style) bool {
+	if w < 6 || y0 < 0 || y0+2 >= cv.h {
+		return false
+	}
+	cv.put(x0, y0, b.tl, bdr)
+	cv.put(x0+w-1, y0, b.tr, bdr)
+	cv.put(x0, y0+2, b.bl, bdr)
+	cv.put(x0+w-1, y0+2, b.br, bdr)
+	for dx := 1; dx < w-1; dx++ {
+		cv.put(x0+dx, y0, b.h, bdr)
+		cv.put(x0+dx, y0+2, b.h, bdr)
+		cv.put(x0+dx, y0+1, ' ', nil)
+	}
+	cv.put(x0, y0+1, b.lm, bdr)
+	cv.put(x0+w-1, y0+1, b.rm, bdr)
+	return true
 }
 
 func (cv *egoCanvas) stampFocalCard(x0, y0, w int, ego egoGraphView) {
-	if w < 6 || y0 < 0 || y0+2 >= cv.h {
-		return
-	}
-	bdr := &canvasFocalHexStyle
+	bdr := &styleFocalHex
 	if !ego.FocalActive {
-		bdr = &egoInactiveCardStyle
+		bdr = &styleInactiveDim
 	}
-	cv.put(x0, y0, '╔', bdr)
-	cv.put(x0+w-1, y0, '╗', bdr)
-	cv.put(x0, y0+2, '╚', bdr)
-	cv.put(x0+w-1, y0+2, '╝', bdr)
-	for dx := 1; dx < w-1; dx++ {
-		cv.put(x0+dx, y0, '═', bdr)
-		cv.put(x0+dx, y0+2, '═', bdr)
-		cv.put(x0+dx, y0+1, ' ', nil)
-	}
-	leftMid := '║'
-	rightMid := '║'
+	box := boxBorder{tl: '╔', tr: '╗', bl: '╚', br: '╝', h: '═', lm: '║', rm: '║'}
 	if len(ego.Upstream) > 0 {
-		leftMid = '╢'
+		box.lm = '╢'
 	}
 	if len(ego.Downstream) > 0 {
-		rightMid = '╟'
+		box.rm = '╟'
 	}
-	cv.put(x0, y0+1, leftMid, bdr)
-	cv.put(x0+w-1, y0+1, rightMid, bdr)
-	cv.stampCardInnerContent(x0+2, y0+1, w-4, "◆", ego.FocalLabel, ego.FocalOpts, ego.FocalMod, ego.FocalActive, true, bdr)
+	if cv.stampBox(x0, y0, w, box, bdr) {
+		cv.stampCardInnerContent(x0+2, y0+1, w-4, "◆", ego.FocalLabel, ego.FocalOpts, ego.FocalMod, ego.FocalActive, true, bdr)
+	}
 }
 
 func (cv *egoCanvas) stampRoundedSideCard(x0, y0, w int, it egoNeighbor, highlighted, upstream bool) {
-	if w < 6 || y0 < 0 || y0+2 >= cv.h {
-		return
-	}
 	icon, bdr := sideNeighborGlyph(it.Active, highlighted, upstream)
-	cv.put(x0, y0, '╭', bdr)
-	cv.put(x0+w-1, y0, '╮', bdr)
-	cv.put(x0, y0+2, '╰', bdr)
-	cv.put(x0+w-1, y0+2, '╯', bdr)
-	for dx := 1; dx < w-1; dx++ {
-		cv.put(x0+dx, y0, '─', bdr)
-		cv.put(x0+dx, y0+2, '─', bdr)
-		cv.put(x0+dx, y0+1, ' ', nil)
-	}
-	leftMid, rightMid := '│', '│'
+	box := boxBorder{tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', lm: '│', rm: '│'}
 	if upstream {
-		rightMid = '├'
+		box.rm = '├'
 	} else {
-		leftMid = '┤'
+		box.lm = '┤'
 	}
-	cv.put(x0, y0+1, leftMid, bdr)
-	cv.put(x0+w-1, y0+1, rightMid, bdr)
-	cv.stampCardInnerContent(x0+2, y0+1, w-4, icon, it.Label, it.OptCount, it.Modified, it.Active, highlighted, bdr)
+	if cv.stampBox(x0, y0, w, box, bdr) {
+		cv.stampCardInnerContent(x0+2, y0+1, w-4, icon, it.Label, it.OptCount, it.Modified, it.Active, highlighted, bdr)
+	}
 }
 
 func (cv *egoCanvas) stampPillNode(x0, y0, w int, icon, label string, optCount int, modified, active, highlighted bool, bdr *lipgloss.Style) {
@@ -500,6 +457,15 @@ func (cv *egoCanvas) stampPillNode(x0, y0, w int, icon, label string, optCount i
 	cv.put(x0, y0, '[', bdr)
 	cv.put(x0+w-1, y0, ']', bdr)
 	cv.stampCardInnerContent(x0+2, y0, w-4, icon, label, optCount, modified, active, highlighted, bdr)
+}
+
+func (cv *egoCanvas) putString(cx *int, y, limit int, s string, style *lipgloss.Style) {
+	for _, r := range s {
+		if limit >= 0 && *cx >= limit {
+			break
+		}
+		cv.putWide(cx, y, r, style)
+	}
 }
 
 func (cv *egoCanvas) stampCardInnerContent(xStart, y, innerW int, icon, label string, optCount int, modified, active, highlighted bool, iconStyle *lipgloss.Style) {
@@ -520,42 +486,25 @@ func (cv *egoCanvas) stampCardInnerContent(xStart, y, innerW int, icon, label st
 	nameDisp := truncateDisplay(label, availName)
 
 	cx := xStart
-	for _, r := range icon {
-		cv.putWide(&cx, y, r, iconStyle)
-	}
+	cv.putString(&cx, y, -1, icon, iconStyle)
 	cv.putWide(&cx, y, ' ', nil)
 
-	nameStyle := &egoNormalLabelStyle
+	nameStyle := &styleEgoNormalLabel
 	if !active {
-		nameStyle = &egoInactiveCardStyle
+		nameStyle = &styleInactiveDim
 	} else if highlighted {
-		nameStyle = &egoActiveLabelStyle
+		nameStyle = &styleEgoActiveLabel
 	}
-	for _, r := range nameDisp {
-		if cx >= xStart+innerW-suffixCols {
-			break
-		}
-		cv.putWide(&cx, y, r, nameStyle)
-	}
+	cv.putString(&cx, y, xStart+innerW-suffixCols, nameDisp, nameStyle)
 	if badge != "" {
-		bStyle := &countBadgeStyle
+		bStyle := &styleAccent
 		if !active {
-			bStyle = &egoInactiveCardStyle
+			bStyle = &styleInactiveDim
 		}
-		for _, r := range badge {
-			if cx >= xStart+innerW {
-				break
-			}
-			cv.putWide(&cx, y, r, bStyle)
-		}
+		cv.putString(&cx, y, xStart+innerW, badge, bStyle)
 	}
 	if modSuffix != "" {
-		for _, r := range modSuffix {
-			if cx >= xStart+innerW {
-				break
-			}
-			cv.putWide(&cx, y, r, &modifiedMarkStyle)
-		}
+		cv.putString(&cx, y, xStart+innerW, modSuffix, &styleWarningBold)
 	}
 }
 
@@ -564,14 +513,8 @@ func (cv *egoCanvas) stampCenteredNote(colX, y, colW int, text string, style *li
 		return
 	}
 	disp := truncateDisplay(text, colW)
-	tw := lipgloss.Width(disp)
-	cx := colX + max(0, (colW-tw)/2)
-	for _, r := range disp {
-		if cx >= colX+colW {
-			break
-		}
-		cv.putWide(&cx, y, r, style)
-	}
+	cx := colX + max(0, (colW-lipgloss.Width(disp))/2)
+	cv.putString(&cx, y, colX+colW, disp, style)
 }
 
 func (cv *egoCanvas) drawChannelBus(gapX, gapW int, ports []busPort, focalY int, intoFocal bool, activeStyle, inactiveStyle *lipgloss.Style) {

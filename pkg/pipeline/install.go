@@ -82,18 +82,29 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		if err := installMultiUnitIntoPrefix(ctx, result, opts, effectivePrefix, outputs); err != nil {
 			return err
 		}
-		if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
-			return fmt.Errorf("write manifest: %w", err)
+	} else {
+		files, err := runUnitInstaller(ctx, singleUnitBuildResult(ctx, result, result.GlobalValues), effectivePrefix, opts.Prefix, opts.InstallType, outputs)
+		if err != nil {
+			return err
 		}
-		return nil
+		result.InstallFiles = files
 	}
+	if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
+		return fmt.Errorf("write manifest: %w", err)
+	}
+	if !result.MultiUnit && ctx.Context != nil && ctx.Context.Err() != nil {
+		return ctx.Context.Err()
+	}
+	return nil
+}
 
-	singleUnit := UnitBuildResult{
+func singleUnitBuildResult(ctx *RuntimeContext, result *BuildResult, globalValues map[string]any) UnitBuildResult {
+	return UnitBuildResult{
 		AllTargets:       result.AllTargets,
 		Graph:            result.Graph,
 		PkgDirs:          result.PkgDirs,
 		Layouts:          result.Layouts,
-		GlobalValues:     result.GlobalValues,
+		GlobalValues:     globalValues,
 		TcName:           result.TcName,
 		TargetOS:         result.TargetOS,
 		BuildCtxs:        result.BuildCtxs,
@@ -102,29 +113,25 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 		InstallClosure:   result.InstallClosure,
 		Ctx:              ctx,
 	}
-	installer := build.NewArtifactInstaller(result.Graph, result.PkgDirs, effectivePrefix)
+}
+
+func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix, prefixOverride, installType string, outputs build.InstallOutputs) ([]build.InstalledFile, error) {
+	installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, destPrefix)
 	installer.Outputs = outputs
-	installer.SetInstallType(opts.InstallType)
-	if result.InstallClosure.Active != nil {
-		installer.SetClosure(result.InstallClosure)
+	installer.SetInstallType(installType)
+	if u.InstallClosure.Active != nil {
+		installer.SetClosure(u.InstallClosure)
 	}
-	if err := installUnitPackages(ctx, singleUnit, installer, opts.Prefix); err != nil {
-		return err
+	if err := installUnitPackages(ctx, u, installer, prefixOverride); err != nil {
+		return nil, err
 	}
 	if ctx.Context != nil && ctx.Context.Err() != nil {
-		return ctx.Context.Err()
+		return nil, ctx.Context.Err()
 	}
 	if err := installer.InstallAll(ctx.Context); err != nil {
-		return err
+		return nil, err
 	}
-	if err := WriteManifest(ctx, result, effectivePrefix); err != nil {
-		return fmt.Errorf("write manifest: %w", err)
-	}
-	if ctx.Context != nil && ctx.Context.Err() != nil {
-		return ctx.Context.Err()
-	}
-	result.InstallFiles = installer.InstalledFiles()
-	return nil
+	return installer.InstalledFiles(), nil
 }
 
 func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller, prefixOverride string) error {
@@ -148,18 +155,7 @@ func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *
 }
 
 func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageNode, result *BuildResult, installer *build.ArtifactInstaller, globalValues map[string]any, options map[string]*api.Option, prefixOverride string) error {
-	unit := UnitBuildResult{
-		AllTargets:       result.AllTargets,
-		PkgDirs:          result.PkgDirs,
-		Layouts:          result.Layouts,
-		GlobalValues:     globalValues,
-		TcName:           result.TcName,
-		TargetOS:         result.TargetOS,
-		BuildCtxs:        result.BuildCtxs,
-		TargetPlacements: result.TargetPlacements,
-		Ctx:              ctx,
-	}
-	return installPackageInto(ctx, name, node, unit, installer, options, prefixOverride)
+	return installPackageInto(ctx, name, node, singleUnitBuildResult(ctx, result, globalValues), installer, options, prefixOverride)
 }
 
 func installPackageInto(ctx *RuntimeContext, name string, node *resolver.PackageNode, unit UnitBuildResult, installer *build.ArtifactInstaller, options map[string]*api.Option, prefixOverride string) error {
@@ -287,8 +283,6 @@ func validateInstallPrefixPath(prefix, projectDir string, storageRoots ...string
 	}
 	if projectDir != "" {
 		protected = append(protected, projectDir)
-	}
-	if projectDir != "" {
 		if absProject, err := filepath.Abs(projectDir); err == nil {
 			projectRoot = CanonicalInstallPath(absProject)
 		}

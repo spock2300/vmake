@@ -1,6 +1,7 @@
 package buildreport
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -222,12 +223,7 @@ func (r *Report) Finish(result *error) {
 }
 
 func hasErrorDiagnostic(diagnostics []Diagnostic) bool {
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Severity == "error" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(diagnostics, func(d Diagnostic) bool { return d.Severity == "error" })
 }
 
 func (r *Report) setCompileDatabase() {
@@ -348,8 +344,7 @@ func failedTargetCount(err error) int {
 	if len(targets) > 0 {
 		return len(targets)
 	}
-	var targetErr *build.TargetError
-	if errors.As(err, &targetErr) {
+	if _, ok := errors.AsType[*build.TargetError](err); ok {
 		return 1
 	}
 	return 0
@@ -407,12 +402,8 @@ func (r *Report) Complete(facts Facts) error {
 		return err
 	}
 	if facts.MultiUnit {
-		r.Global = nil
-		r.Packages = nil
-		r.Toolchain = ""
-		r.Optimization = ""
-		r.DebugInfo = false
-		r.Assertions = false
+		r.Global, r.Packages, r.Toolchain = nil, nil, ""
+		r.setBuildAxes(api.BuildAxes{})
 		r.Units = make([]UnitReport, 0, len(facts.Units))
 		for _, u := range facts.Units {
 			r.Units = append(r.Units, UnitReport{
@@ -470,10 +461,7 @@ func (r *Report) Complete(facts Facts) error {
 		})
 	}
 	slices.SortFunc(r.Artifacts, func(a, b Artifact) int {
-		if c := strings.Compare(a.BuildPath, b.BuildPath); c != 0 {
-			return c
-		}
-		return strings.Compare(a.InstallPath, b.InstallPath)
+		return cmp.Or(strings.Compare(a.BuildPath, b.BuildPath), strings.Compare(a.InstallPath, b.InstallPath))
 	})
 	r.Summary = NewSummary(facts, len(r.Artifacts))
 	r.Completed = true
@@ -511,17 +499,17 @@ func NewSummary(facts Facts, artifacts int) *Summary {
 	return summary
 }
 
+func printFailedSummary(writer io.Writer, label string, report *Report, err error) {
+	fmt.Fprintf(writer, "%s failed: %s\n", label, cmp.Or(report.Error, FirstErrorLine(err)))
+}
+
 func PrintSummary(writer io.Writer, report *Report, err error) {
 	if report.Command == CommandTest {
 		PrintTestSummary(writer, report, err)
 		return
 	}
 	if err != nil {
-		message := report.Error
-		if message == "" {
-			message = FirstErrorLine(err)
-		}
-		fmt.Fprintf(writer, "Build failed: %s\n", message)
+		printFailedSummary(writer, "Build", report, err)
 		return
 	}
 	summary := report.Summary
@@ -551,11 +539,7 @@ func PrintSummary(writer io.Writer, report *Report, err error) {
 
 func PrintTestSummary(writer io.Writer, report *Report, err error) {
 	if err != nil {
-		message := report.Error
-		if message == "" {
-			message = FirstErrorLine(err)
-		}
-		fmt.Fprintf(writer, "Tests failed: %s\n", message)
+		printFailedSummary(writer, "Tests", report, err)
 		return
 	}
 	summary := report.Summary

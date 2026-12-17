@@ -87,15 +87,7 @@ func (r *Resolver) ensureScriptImportContainer(
 	if !ok {
 		return nil, nil, fmt.Errorf("container %s script.imports entry %q is not declared in \"modules\"", callerContainer.ID, targetContainerID)
 	}
-	spec := buildscript.ModuleSpec{
-		Version: strings.TrimSpace(rawSpec.Version),
-		Path:    strings.TrimSpace(rawSpec.Path),
-	}
-	if spec.Path != "" {
-		c, err := r.ensureLocalPathContainer(callerContainer, targetContainerID, spec.Path)
-		return c, nil, err
-	}
-	return r.ensureContainer(callerContainer, targetContainerID, normalizeConstraint(spec.Version), requirer, knownConstraints)
+	return r.ensureModuleContainer(callerContainer, targetContainerID, rawSpec, requirer, knownConstraints)
 }
 
 func scriptModuleInfoForContainer(c *ContainerNode) (buildscript.ScriptModuleInfo, error) {

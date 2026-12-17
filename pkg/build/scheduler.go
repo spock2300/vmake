@@ -43,11 +43,8 @@ type ResolvedTarget struct {
 }
 
 type compileResult struct {
-	src     string
 	objPath string
-	deps    []string
 	changed bool
-	err     error
 }
 
 type PkgInfo struct {
@@ -70,17 +67,11 @@ func (pi *PkgInfo) ResolvePath(path string) string {
 }
 
 func (pi *PkgInfo) OutputPath(subpath string) string {
-	if pi.BuildDir != "" {
-		return filepath.Join(pi.BuildDir, subpath)
-	}
-	return BuildPath(".", pi.BuildKey, subpath)
+	return filepath.Join(pi.EffectiveBuildDir(), subpath)
 }
 
 func (pi *PkgInfo) GeneratedDir() string {
-	if pi.BuildDir != "" {
-		return filepath.Join(pi.BuildDir, subdirGenerated)
-	}
-	return BuildPath(".", pi.BuildKey, subdirGenerated)
+	return pi.OutputPath(subdirGenerated)
 }
 
 func (pi *PkgInfo) RspDir() string {
@@ -385,7 +376,7 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 	} else {
 		var objs []string
 		var compiled bool
-		objs, compiled, err = s.compileAll(resolved, pkgInfo)
+		objs, compiled, err = s.compileAll(resolved)
 		if err != nil {
 			return nil, wrapTargetError(fullName, "compile", err)
 		}

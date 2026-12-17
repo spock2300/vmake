@@ -48,10 +48,7 @@ func FormatTargetOutputToken(canonicalPkg, targetName, outputName string) string
 }
 
 func FormatCrossUnitTargetOutputToken(unitName, canonicalPkg, targetName, outputName string) string {
-	if outputName != "" {
-		return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + "#" + outputName + ")"
-	}
-	return api.BindTargetOutputTokenPrefix() + "@" + unitName + ":" + canonicalPkg + ":" + targetName + ")"
+	return FormatTargetOutputToken("@"+unitName+":"+canonicalPkg, targetName, outputName)
 }
 
 func splitTargetOutputToken(token string) (targetRef, outName string, ok bool) {

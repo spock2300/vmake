@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -17,8 +19,10 @@ import (
 )
 
 type shellHandler struct {
-	generate func(io.Writer)
-	install  func()
+	generate    func(io.Writer)
+	installDir  []string
+	installFile string
+	postInstall func(home string)
 }
 
 var completionShell string
@@ -38,7 +42,7 @@ func (app *cliApp) newCompletionCmd() *cobra.Command {
     vmake completion install`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgs:         []string{"bash", "zsh", "fish", "powershell"},
-		ValidArgsFunction: completeCompletionShell,
+		ValidArgsFunction: completeStatic("bash", "zsh", "fish", "powershell"),
 		Run: func(cmd *cobra.Command, args []string) {
 			app.generateCompletion(args[0], app.stdout)
 		},
@@ -56,10 +60,30 @@ func (app *cliApp) newCompletionCmd() *cobra.Command {
 	installCmd.Flags().StringVar(&completionShell, "shell", "", "override shell detection (bash, zsh, fish)")
 	cmd.AddCommand(installCmd)
 	app.shells = map[string]shellHandler{
-		"bash":       {func(w io.Writer) { app.root.GenBashCompletionV2(w, true) }, app.installBashCompletion},
-		"zsh":        {func(w io.Writer) { app.root.GenZshCompletion(w) }, app.installZshCompletion},
-		"fish":       {func(w io.Writer) { app.root.GenFishCompletion(w, true) }, app.installFishCompletion},
-		"powershell": {func(w io.Writer) { app.root.GenPowerShellCompletionWithDesc(w) }, nil},
+		"bash": {
+			generate:    func(w io.Writer) { app.root.GenBashCompletionV2(w, true) },
+			installDir:  []string{".local", "share", "bash-completion", "completions"},
+			installFile: "vmake",
+		},
+		"zsh": {
+			generate:    func(w io.Writer) { app.root.GenZshCompletion(w) },
+			installDir:  []string{".zsh", "completions"},
+			installFile: "_vmake",
+			postInstall: func(home string) {
+				zshrc := filepath.Join(home, ".zshrc")
+				if ensureLineInFile(zshrc, "fpath=(~/.zsh/completions $fpath)") {
+					app.printf("Added fpath entry to %s\n", zshrc)
+				}
+			},
+		},
+		"fish": {
+			generate:    func(w io.Writer) { app.root.GenFishCompletion(w, true) },
+			installDir:  []string{".config", "fish", "completions"},
+			installFile: "vmake.fish",
+		},
+		"powershell": {
+			generate: func(w io.Writer) { app.root.GenPowerShellCompletionWithDesc(w) },
+		},
 	}
 	return cmd
 }
@@ -72,17 +96,28 @@ func (app *cliApp) generateCompletion(shell string, w io.Writer) {
 	entry.generate(w)
 }
 
-func completeCompletionShell(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	return []string{"bash", "zsh", "fish", "powershell"}, cobra.ShellCompDirectiveNoFileComp
-}
-
 func (app *cliApp) runCompletionInstall(cmd *cobra.Command, args []string) {
 	shell := detectShell()
 	entry, ok := app.shells[shell]
-	if !ok || entry.install == nil {
+	if !ok || entry.installFile == "" {
 		fatalMsg("unsupported shell: %s (supported: bash, zsh, fish). Use --shell to override.", shell)
 	}
-	entry.install()
+	home := homeDir()
+	dir := filepath.Join(append([]string{home}, entry.installDir...)...)
+	path := filepath.Join(dir, entry.installFile)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		fatalErr(fmt.Errorf("create %s: %w", dir, err))
+	}
+	var buf bytes.Buffer
+	entry.generate(&buf)
+	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil {
+		fatalErr(fmt.Errorf("write %s: %w", path, err))
+	}
+	app.printf("Installed %s completion to %s\n", shell, path)
+	app.printf("Restart your shell or run: exec %s\n", shell)
+	if entry.postInstall != nil {
+		entry.postInstall(home)
+	}
 }
 
 func detectShell() string {
@@ -90,58 +125,6 @@ func detectShell() string {
 		return completionShell
 	}
 	return filepath.Base(os.Getenv("SHELL"))
-}
-
-func (app *cliApp) installCompletion(dir, filename, shell, shellName string) string {
-	path := filepath.Join(dir, filename)
-
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		fatalErr(fmt.Errorf("create %s: %w", dir, err))
-	}
-
-	app.writeCompletionToFile(path, shell)
-	app.printf("Installed %s completion to %s\n", shellName, path)
-	app.printf("Restart your shell or run: exec %s\n", shellName)
-	return path
-}
-
-func (app *cliApp) installBashCompletion() {
-	home := homeDir()
-	app.installCompletion(
-		filepath.Join(home, ".local", "share", "bash-completion", "completions"),
-		"vmake", "bash", "bash",
-	)
-}
-
-func (app *cliApp) installZshCompletion() {
-	home := homeDir()
-	app.installCompletion(
-		filepath.Join(home, ".zsh", "completions"),
-		"_vmake", "zsh", "zsh",
-	)
-
-	zshrc := filepath.Join(home, ".zshrc")
-	fpathLine := "fpath=(~/.zsh/completions $fpath)"
-
-	if ensureLineInFile(zshrc, fpathLine) {
-		app.printf("Added fpath entry to %s\n", zshrc)
-	}
-}
-
-func (app *cliApp) installFishCompletion() {
-	home := homeDir()
-	app.installCompletion(
-		filepath.Join(home, ".config", "fish", "completions"),
-		"vmake.fish", "fish", "fish",
-	)
-}
-
-func (app *cliApp) writeCompletionToFile(path, shell string) {
-	var buf bytes.Buffer
-	app.generateCompletion(shell, &buf)
-	if err := os.WriteFile(path, buf.Bytes(), 0644); err != nil {
-		fatalErr(fmt.Errorf("write %s: %w", path, err))
-	}
 }
 
 func homeDir() string {
@@ -154,33 +137,22 @@ func homeDir() string {
 
 func ensureLineInFile(path, line string) bool {
 	content, err := os.ReadFile(path)
-	if err != nil {
+	if err != nil || bytes.Contains(content, []byte(line)) {
 		return false
 	}
-	if bytes.Contains(content, []byte(line)) {
-		return false
-	}
-
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0644)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-
 	fmt.Fprintf(f, "\n%s\n", line)
 	return true
 }
 
-func completeMapKeys[V any](m map[string]V) ([]string, cobra.ShellCompDirective) {
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
+func completeStatic(values ...string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return values, cobra.ShellCompDirectiveNoFileComp
 	}
-	return names, cobra.ShellCompDirectiveNoFileComp
-}
-
-func completeSlice(s []string) ([]string, cobra.ShellCompDirective) {
-	return s, cobra.ShellCompDirectiveNoFileComp
 }
 
 func completeToolchain(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -188,15 +160,13 @@ func completeToolchain(cmd *cobra.Command, args []string, toComplete string) ([]
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
-	return completeMapKeys(tcs)
+	return slices.Collect(maps.Keys(tcs)), cobra.ShellCompDirectiveNoFileComp
 }
 
-func completeInstallType(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	return []string{
-		"runtime\tInstall binaries and shared libraries only",
-		"sdk\tInstall all artifacts including headers and static libraries",
-	}, cobra.ShellCompDirectiveNoFileComp
-}
+var completeInstallType = completeStatic(
+	"runtime\tInstall binaries and shared libraries only",
+	"sdk\tInstall all artifacts including headers and static libraries",
+)
 
 func completeSliceField[T any](items []T, getName func(T) string) ([]string, cobra.ShellCompDirective) {
 	names := make([]string, 0, len(items))
@@ -222,19 +192,18 @@ func completeCatalogPkgRef(cmd *cobra.Command, args []string, toComplete string)
 	}
 	var refs []string
 	for _, info := range mgr.ListInfo() {
+		var names []string
 		if info.Native {
 			if depsDir == "" {
 				continue
 			}
-			names, _ := catalog.ListNativePackagesAt(depsDir, info.Name)
-			for _, name := range names {
-				refs = append(refs, info.Name+"/"+name)
+			names, _ = catalog.ListNativePackagesAt(depsDir, info.Name)
+		} else {
+			var err error
+			names, err = mgr.ListPackages(info.Name)
+			if err != nil {
+				continue
 			}
-			continue
-		}
-		names, err := mgr.ListPackages(info.Name)
-		if err != nil {
-			continue
 		}
 		for _, name := range names {
 			refs = append(refs, info.Name+"/"+name)

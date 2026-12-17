@@ -2,9 +2,6 @@ package build
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
@@ -128,56 +125,49 @@ func ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTool
 func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
 	platform.OS = platform.OSOrHost()
 	mgr := toolchain.GetManager()
-
-	ccPath, err := resolveRequired(mgr, tc, tc.Tools.CC, "CC")
-	if err != nil {
-		return nil, err
-	}
-
-	cxxPath, err := resolveRequired(mgr, tc, tc.Tools.CXX, "CXX")
-	if err != nil {
-		return nil, err
-	}
-
-	arPath, err := resolveRequired(mgr, tc, tc.Tools.AR, "AR")
-	if err != nil {
-		return nil, err
-	}
-
-	env := tc.CommandEnv()
-	ccVersion, err := compilerVersionContext(ctx, ccPath, env)
-	if err != nil {
-		return nil, err
-	}
-	cxxVersion, err := compilerVersionContext(ctx, cxxPath, env)
-	if err != nil {
-		return nil, err
-	}
-
 	resolved := &ResolvedTools{
-		CC: ccPath, CXX: cxxPath, AR: arPath,
-		CCVersion: ccVersion, CXXVersion: cxxVersion,
 		targetOS: platform.OS,
-		env:      env,
+		env:      tc.CommandEnv(),
 	}
-	for _, item := range []struct {
+	type toolItem struct {
 		name, configured string
 		dest             *string
-	}{
+	}
+	resolveList := func(items []toolItem, skipEmpty bool) error {
+		for _, item := range items {
+			if skipEmpty && item.configured == "" {
+				continue
+			}
+			path, err := resolveRequired(mgr, tc, item.configured, item.name)
+			if err != nil {
+				return err
+			}
+			*item.dest = path
+		}
+		return nil
+	}
+	if err := resolveList([]toolItem{
+		{"CC", tc.Tools.CC, &resolved.CC},
+		{"CXX", tc.Tools.CXX, &resolved.CXX},
+		{"AR", tc.Tools.AR, &resolved.AR},
+	}, false); err != nil {
+		return nil, err
+	}
+	var err error
+	if resolved.CCVersion, err = compilerVersionContext(ctx, resolved.CC, resolved.env); err != nil {
+		return nil, err
+	}
+	if resolved.CXXVersion, err = compilerVersionContext(ctx, resolved.CXX, resolved.env); err != nil {
+		return nil, err
+	}
+	if err := resolveList([]toolItem{
 		{"OBJCOPY", tc.Tools.OBJCOPY, &resolved.OBJCOPY},
 		{"SIZE", tc.Tools.SIZE, &resolved.SIZE},
 		{"OBJDUMP", tc.Tools.OBJDUMP, &resolved.OBJDUMP},
 		{"NM", tc.Tools.NM, &resolved.NM},
 		{"STRIP", tc.Tools.STRIP, &resolved.STRIP},
-	} {
-		if item.configured == "" {
-			continue
-		}
-		path, err := resolveRequired(mgr, tc, item.configured, item.name)
-		if err != nil {
-			return nil, err
-		}
-		*item.dest = path
+	}, true); err != nil {
+		return nil, err
 	}
 	digests := make(map[string]string)
 	for _, path := range []string{resolved.CC, resolved.CXX, resolved.AR, resolved.OBJCOPY, resolved.SIZE, resolved.OBJDUMP, resolved.NM, resolved.STRIP} {
@@ -193,7 +183,7 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 		}
 		digests[path] = hash
 	}
-	data, err := json.Marshal(struct {
+	identity, err := digestValue(struct {
 		HostOS    string
 		HostArch  string
 		Toolchain *toolchain.Toolchain
@@ -204,8 +194,7 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 	if err != nil {
 		return nil, fmt.Errorf("toolchain identity: %w", err)
 	}
-	hash := sha256.Sum256(data)
-	resolved.identity = hex.EncodeToString(hash[:])
+	resolved.identity = identity
 	return resolved, nil
 }
 

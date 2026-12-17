@@ -169,7 +169,7 @@ func (tx installTransaction) commit() error {
 	return fs.RenameRetry(file, filepath.Join(tx.holding, "state"))
 }
 
-func PrepareInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots ...string) (err error) {
+func withLockedInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, fn func(installTransaction) error) (err error) {
 	target, defaultInstall, projectRoot, err := validateInstallPrefixPath(prefix, projectDir, storageRoots...)
 	if err != nil {
 		return err
@@ -179,14 +179,16 @@ func PrepareInstallPrefix(ctx context.Context, prefix, projectDir string, storag
 	if err != nil {
 		return err
 	}
-	hasExternalLock := false
-	if !tx.inProject {
-		if hasExternalLock, err = pathPresent(tx.lock); err != nil {
+	hasLock := false
+	if fn != nil || !tx.inProject {
+		if hasLock, err = pathPresent(tx.lock); err != nil {
 			return err
 		}
 	}
-	if !hasHolding && !hasExternalLock {
-		return validateInstallPrefixOwnership(target, defaultInstall)
+	if !hasHolding && !hasLock {
+		if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil || fn == nil {
+			return err
+		}
 	}
 	lock, err := flock.AcquireContext(ctx, tx.lock)
 	if err != nil {
@@ -196,7 +198,17 @@ func PrepareInstallPrefix(ctx context.Context, prefix, projectDir string, storag
 	if err := tx.recover(); err != nil {
 		return err
 	}
-	return validateInstallPrefixOwnership(target, defaultInstall)
+	if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil {
+		return err
+	}
+	if fn == nil {
+		return nil
+	}
+	return fn(tx)
+}
+
+func PrepareInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots ...string) error {
+	return withLockedInstallPrefix(ctx, prefix, projectDir, storageRoots, nil)
 }
 
 func CleanInstallPrefix(projectDir string) {
@@ -219,55 +231,28 @@ func CleanInstallPrefix(projectDir string) {
 	RemoveIfExists(installPath, "", "install/", true)
 }
 
-func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, install func() error) (err error) {
-	target, defaultInstall, projectRoot, err := validateInstallPrefixPath(prefix, projectDir, storageRoots...)
-	if err != nil {
-		return err
-	}
-	tx := transactionForTarget(target, projectRoot)
-	hasHolding, err := pathPresent(tx.holding)
-	if err != nil {
-		return err
-	}
-	hasLock, err := pathPresent(tx.lock)
-	if err != nil {
-		return err
-	}
-	if !hasHolding && !hasLock {
-		if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil {
+func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, install func() error) error {
+	return withLockedInstallPrefix(ctx, prefix, projectDir, storageRoots, func(tx installTransaction) (err error) {
+		committed := false
+		defer func() {
+			if cleanupErr := tx.recover(); cleanupErr != nil {
+				if committed {
+					vlog.Error("Warning: installation published; recovery metadata at %s could not be cleaned: %v", tx.holding, cleanupErr)
+				} else {
+					err = errors.Join(err, cleanupErr)
+				}
+			}
+		}()
+		if err := tx.begin(); err != nil {
 			return err
 		}
-	}
-	lock, err := flock.AcquireContext(ctx, tx.lock)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, lock.Release()) }()
-	if err := tx.recover(); err != nil {
-		return err
-	}
-	if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil {
-		return err
-	}
-	committed := false
-	defer func() {
-		if cleanupErr := tx.recover(); cleanupErr != nil {
-			if committed {
-				vlog.Error("Warning: installation published; recovery metadata at %s could not be cleaned: %v", tx.holding, cleanupErr)
-			} else {
-				err = errors.Join(err, cleanupErr)
-			}
+		if err := install(); err != nil {
+			return err
 		}
-	}()
-	if err := tx.begin(); err != nil {
-		return err
-	}
-	if err := install(); err != nil {
-		return err
-	}
-	if err := tx.commit(); err != nil {
-		return err
-	}
-	committed = true
-	return nil
+		if err := tx.commit(); err != nil {
+			return err
+		}
+		committed = true
+		return nil
+	})
 }

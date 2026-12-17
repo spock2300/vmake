@@ -40,16 +40,26 @@ func (app *cliApp) buildOptions(cmd *cobra.Command, overrides []pipeline.Ephemer
 }
 
 func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
+	return app.withReportedProject(buildreport.CommandBuild, func(ctx *RuntimeContext, report *buildreport.Report) error {
+		return app.runBuildWithReport(cmd, ctx, report)
+	})
+}
+
+func (app *cliApp) runBuildWithReport(cmd *cobra.Command, ctx *RuntimeContext, report *buildreport.Report) error {
+	overrides, err := app.currentBuildOverrides()
+	if err != nil {
+		return err
+	}
+	_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
+	return err
+}
+
+func (app *cliApp) withReportedProject(command string, run func(*RuntimeContext, *buildreport.Report) error) error {
 	app.commandStorageLocks()
-	return app.withBuildReport(func(report *buildreport.Report) error {
+	return app.withReport(command, func(report *buildreport.Report) error {
 		execution := &RuntimeContext{}
 		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			overrides, err := app.currentBuildOverrides()
-			if err != nil {
-				return err
-			}
-			_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
-			return err
+			return run(ctx, report)
 		})
 	})
 }

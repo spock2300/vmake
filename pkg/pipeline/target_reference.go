@@ -207,32 +207,20 @@ func resolveIntraTargetReference(in targetRefInput) (targetReference, error) {
 		}
 		return targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName, Target: target, Found: true}, nil
 	}
-	if samePkg && targetName == "" {
-		return targetReference{}, fmt.Errorf("target %q not declared yet in package %q (declare it before referencing)", targetName, in.CallerPkg)
-	}
 	var target *api.Target
-	if targets != nil {
+	if targetName != "" {
 		target = targets[targetName]
-	}
-	if !samePkg && in.Mode == targetRefDeclaration && target == nil {
-		node := in.Ctx.DepGraph.Packages[pkgName]
-		if node == nil || node.Pkg == nil || !IsPackageSourcePresent(in.Ctx, pkgName, node) {
-			return applyTargetOperation(in, targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName})
-		}
-		if in.KnownTargets == nil {
-			return applyTargetOperation(in, targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName})
-		}
-		if _, ok := in.KnownTargets[pkgName]; !ok {
-			return applyTargetOperation(in, targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName})
-		}
-		return targetReference{}, fmt.Errorf("target %q not found in package %q", targetName, pkgName)
 	}
 	if target == nil {
 		if samePkg {
 			return targetReference{}, fmt.Errorf("target %q not declared yet in package %q (declare it before referencing)", targetName, in.CallerPkg)
 		}
-		if in.Mode == targetRefDeclaration && in.KnownTargets == nil {
-			return applyTargetOperation(in, targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName})
+		if in.Mode == targetRefDeclaration {
+			node := in.Ctx.DepGraph.Packages[pkgName]
+			_, known := in.KnownTargets[pkgName]
+			if node == nil || node.Pkg == nil || !IsPackageSourcePresent(in.Ctx, pkgName, node) || !known {
+				return applyTargetOperation(in, targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName})
+			}
 		}
 		return targetReference{}, fmt.Errorf("target %q not found in package %q", targetName, pkgName)
 	}
@@ -254,16 +242,13 @@ func applyTargetOperation(in targetRefInput, res targetReference) (targetReferen
 		if in.Mode == targetRefDeclaration {
 			if res.Target != nil {
 				var err error
-				switch {
-				case res.CrossUnit:
+				if !res.CrossUnit && res.Package == in.CallerPkg && in.CallerTarget != nil && in.CallerCtx != nil {
+					_, err = bindLocalOutput(in.CallerCtx, in.CallerTarget, res.Target, in.OutputName, in.CallerCtx.SourceDir(), in.CallerCtx.BuildPath(), in.CallerCtx.TargetOS())
+				} else {
 					_, err = build.SelectTargetOutput(res.Target, in.OutputName)
-					if err != nil && in.Cross != nil && in.Cross.absentOutput != nil && api.BindIsNamedOutputNotFound(err) {
+					if res.CrossUnit && err != nil && in.Cross != nil && in.Cross.absentOutput != nil && api.BindIsNamedOutputNotFound(err) {
 						in.Cross.absentOutput(in.CallerPkg, in.CallerTarget, in.RawRef, in.OutputName, err)
 					}
-				case res.Package == in.CallerPkg && in.CallerTarget != nil && in.CallerCtx != nil:
-					_, err = bindLocalOutput(in.CallerCtx, in.CallerTarget, res.Target, in.OutputName, in.CallerCtx.SourceDir(), in.CallerCtx.BuildPath(), in.CallerCtx.TargetOS())
-				default:
-					_, err = build.SelectTargetOutput(res.Target, in.OutputName)
 				}
 				if err != nil {
 					return targetReference{}, err
@@ -285,18 +270,16 @@ func applyTargetOperation(in targetRefInput, res targetReference) (targetReferen
 		var pd *api.PkgDirs
 		var targetOS string
 		if res.CrossUnit {
-			if in.Cross == nil || in.Cross.dirs == nil {
-				return targetReference{}, fmt.Errorf("build directories not available for package %q in unit %q", res.Package, res.Unit)
+			if in.Cross != nil && in.Cross.dirs != nil {
+				pd, targetOS = in.Cross.dirs(res.Unit, res.Package)
 			}
-			pd, targetOS = in.Cross.dirs(res.Unit, res.Package)
 			if pd == nil {
 				return targetReference{}, fmt.Errorf("build directories not available for package %q in unit %q", res.Package, res.Unit)
 			}
 		} else {
-			if in.PkgDirs == nil {
-				return targetReference{}, fmt.Errorf("build directories not available for package %q", res.Package)
+			if in.PkgDirs != nil {
+				pd = in.PkgDirs(res.Package)
 			}
-			pd = in.PkgDirs(res.Package)
 			if pd == nil {
 				return targetReference{}, fmt.Errorf("build directories not available for package %q", res.Package)
 			}

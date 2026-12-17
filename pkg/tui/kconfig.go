@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -25,7 +26,6 @@ type kconfigState struct {
 	tree        *api.KConfigTree
 	eval        func(map[string]string) api.EvalResult
 	render      func(map[string]string) api.RenderResult
-	load        func(string) api.LoadResult
 	values      map[string]string
 	states      map[string]api.NodeState
 	collapsed   map[string]bool
@@ -85,7 +85,6 @@ func (m *Model) openKConfig(pkg string) bool {
 		tree:      b.Tree,
 		eval:      b.Eval,
 		render:    b.Render,
-		load:      b.Load,
 		values:    make(map[string]string),
 		states:    make(map[string]api.NodeState),
 		collapsed: make(map[string]bool),
@@ -121,9 +120,7 @@ func (m *Model) openKConfig(pkg string) bool {
 	}
 	if b.Load != nil && text != "" {
 		res := b.Load(text)
-		for id, value := range res.Values {
-			st.values[id] = value
-		}
+		maps.Copy(st.values, res.Values)
 		st.diagnostics = append(st.diagnostics, res.Diagnostics...)
 	}
 	st.reevaluate()
@@ -144,12 +141,8 @@ func walkKConfig(node *api.KConfigNode, fn func(*api.KConfigNode)) {
 
 func (st *kconfigState) reevaluate() {
 	st.states = make(map[string]api.NodeState)
-	values := make(map[string]string, len(st.values))
-	for k, v := range st.values {
-		values[k] = v
-	}
 	if st.eval != nil {
-		res := st.eval(values)
+		res := st.eval(maps.Clone(st.values))
 		st.diagnostics = append(st.diagnostics[:0], res.Diagnostics...)
 		for _, state := range res.States {
 			st.states[state.ID] = state
@@ -160,12 +153,7 @@ func (st *kconfigState) reevaluate() {
 	}
 	st.rows = st.rows[:0]
 	st.flatten(st.tree.Root(), nil, -1)
-	if st.cursor >= len(st.rows) {
-		st.cursor = len(st.rows) - 1
-	}
-	if st.cursor < 0 {
-		st.cursor = 0
-	}
+	st.cursor = clamp(st.cursor, 0, max(0, len(st.rows)-1))
 }
 
 func (st *kconfigState) flatten(node, parent *api.KConfigNode, depth int) {
@@ -206,16 +194,6 @@ func (st *kconfigState) foldHint(node *api.KConfigNode) string {
 		return ""
 	}
 	return "  --->"
-}
-
-func (st *kconfigState) moveCursor(delta int) {
-	st.cursor += delta
-	if st.cursor < 0 {
-		st.cursor = 0
-	}
-	if st.cursor >= len(st.rows) {
-		st.cursor = len(st.rows) - 1
-	}
 }
 
 func (st *kconfigState) clampScroll(body int) {
@@ -342,12 +320,7 @@ func (st *kconfigState) focusRow(id string) {
 			break
 		}
 	}
-	if st.cursor >= len(st.rows) {
-		st.cursor = len(st.rows) - 1
-	}
-	if st.cursor < 0 {
-		st.cursor = 0
-	}
+	st.cursor = clamp(st.cursor, 0, max(0, len(st.rows)-1))
 }
 
 func (st *kconfigState) clearChoiceSiblings(row kconfigRow) {
@@ -369,10 +342,7 @@ func (m *Model) kconfigBodyHeight() int {
 	if m.kconfig != nil && m.kconfig.showHelp {
 		height -= 4
 	}
-	if height < 1 {
-		height = 1
-	}
-	return height
+	return max(1, height)
 }
 
 func (m *Model) handleKConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -407,23 +377,16 @@ func (m *Model) handleKConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if next, ok := stepListKey(key, st.cursor, m.kconfigBodyHeight(), max(0, len(st.rows)-1), false); ok {
+		st.cursor = next
+		st.clampScroll(m.kconfigBodyHeight())
+		return m, nil
+	}
 	switch key {
 	case "esc":
 		return m.closeKConfig(true)
 	case "q", "ctrl+c":
 		return m.closeKConfig(false)
-	case "up", "k":
-		st.moveCursor(-1)
-	case "down", "j":
-		st.moveCursor(1)
-	case "pgup":
-		st.moveCursor(-m.kconfigBodyHeight())
-	case "pgdown":
-		st.moveCursor(m.kconfigBodyHeight())
-	case "home":
-		st.cursor = 0
-	case "end":
-		st.cursor = len(st.rows) - 1
 	case "?":
 		st.showHelp = !st.showHelp
 	case "right":
@@ -492,11 +455,11 @@ func (m *Model) kconfigView() string {
 	if st.showHelp {
 		parts = append(parts, m.kconfigHelpLines(st)...)
 	}
-	parts = append(parts, optionDescStyle.Render(m.text(textKconfigHint)))
+	parts = append(parts, styleMuted.Render(m.text(textKconfigHint)))
 	if st.err != nil {
 		parts = append(parts, st.err.Error())
 	} else if len(st.diagnostics) > 0 {
-		parts = append(parts, optionDescStyle.Render(st.diagnostics[0].Message))
+		parts = append(parts, styleMuted.Render(st.diagnostics[0].Message))
 	}
 	return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(strings.Join(parts, "\n"))
 }
@@ -567,5 +530,5 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 	if row.state.Disabled {
 		return lipgloss.NewStyle().Faint(true).Render(line)
 	}
-	return optionNameStyle.Render(line)
+	return styleSuccess.Render(line)
 }

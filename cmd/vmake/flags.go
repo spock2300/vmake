@@ -46,7 +46,3 @@ func addBuildFlags(cmd *cobra.Command) {
 	cmd.Flags().StringArray("target", nil, "build only selected target(s) in <package>:<target> form (repeatable)")
 	cmd.Flags().BoolVar(&testsFlag, "tests", false, "build test targets")
 }
-
-func addTestFlags(cmd *cobra.Command) {
-	addCommonBuildFlags(cmd)
-}

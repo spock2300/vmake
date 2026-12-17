@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,10 +56,7 @@ func (t *Tools) Entries() []ToolEntry {
 
 // MakeTool returns the make program to invoke.
 func (t *Toolchain) MakeTool() string {
-	if t.Tools.MAKE != "" {
-		return t.Tools.MAKE
-	}
-	return "make"
+	return cmp.Or(t.Tools.MAKE, "make")
 }
 
 // MakeToolOf returns tc's make program, defaulting to "make" when tc is nil.

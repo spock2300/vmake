@@ -109,7 +109,14 @@ func FetchShallowCommitContext(ctx context.Context, url, dir, commit string) err
 	if err := initRepoContext(ctx, url, dir); err != nil {
 		return err
 	}
-	return fetchShallowOriginContext(ctx, dir, commit)
+	return fetchShallowFromContext(ctx, dir, "origin", commit)
+}
+
+func branchTrackingRef(localRef string) string {
+	if rest, ok := strings.CutPrefix(localRef, "refs/heads/"); ok {
+		return "refs/remotes/origin/" + rest
+	}
+	return localRef
 }
 
 // FetchShallowRefContext initializes dir as a repository tracking url and
@@ -120,14 +127,8 @@ func FetchShallowRefContext(ctx context.Context, url, dir, localRef, commit stri
 		return "", err
 	}
 	if localRef != "" {
-		target := localRef
-		if strings.HasPrefix(localRef, "refs/heads/") {
-			// Fetch branches into remote-tracking refs: the fresh repository's
-			// unborn HEAD points at a local branch and git refuses to fetch
-			// into the checked-out branch.
-			target = "refs/remotes/origin/" + strings.TrimPrefix(localRef, "refs/heads/")
-		}
-		if err := fetchShallowOriginContext(ctx, dir, "+"+localRef+":"+target); err != nil {
+		target := branchTrackingRef(localRef)
+		if err := fetchShallowFromContext(ctx, dir, "origin", "+"+localRef+":"+target); err != nil {
 			return "", err
 		}
 		return target, nil
@@ -135,7 +136,7 @@ func FetchShallowRefContext(ctx context.Context, url, dir, localRef, commit stri
 	if commit == "" {
 		return "", fmt.Errorf("cannot fetch %s from %s", localRef, url)
 	}
-	if err := fetchShallowOriginContext(ctx, dir, commit); err != nil {
+	if err := fetchShallowFromContext(ctx, dir, "origin", commit); err != nil {
 		return "", err
 	}
 	return commit, nil
@@ -151,18 +152,18 @@ func initRepoContext(ctx context.Context, url, dir string) error {
 	return gitRunContext(ctx, dir, []string{"remote", "add", "origin", url}, 0)
 }
 
-func fetchShallowOriginContext(ctx context.Context, dir, spec string) error {
-	return fetchShallowFromContext(ctx, dir, "origin", spec)
-}
-
-// fetchShallowFromContext fetches spec from source at depth 1 into dir. A
+// fetchShallowFromContext fetches specs from source at depth 1 into dir. A
 // file:// source still runs upload-pack, so --depth 1 is honored and the
 // result is marked shallow exactly as for a network remote.
-func fetchShallowFromContext(ctx context.Context, dir, source, spec string) error {
-	args := progressArgs([]string{"fetch", "--depth", "1", source, spec})
+func fetchShallowFromContext(ctx context.Context, dir, source string, specs ...string) error {
+	return fetchShallow(ctx, dir, source, fmt.Sprintf("git fetch %s from %s in %s", strings.Join(specs, " "), source, dir), specs...)
+}
+
+func fetchShallow(ctx context.Context, dir, source, errLabel string, specs ...string) error {
+	args := progressArgs(append([]string{"fetch", "--depth", "1", source}, specs...))
 	_, err := runGitCmd(args, networkGitOptions(ctx, dir))
 	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch %s from %s in %s", spec, source, dir), err)
+		return networkGitError(errLabel, err)
 	}
 	return nil
 }
@@ -182,64 +183,66 @@ func ListRemoteTags(urls []string) ([]string, error) {
 	return ListRemoteTagsContext(context.Background(), urls)
 }
 
-// ListRemoteTagsContext lists upstream tag names, trying each URL in order.
-// This is how versions are discovered without downloading any objects.
-func ListRemoteTagsContext(ctx context.Context, urls []string) ([]string, error) {
+func tryURLs[T any](ctx context.Context, urls []string, fn func(url string) (T, error)) (T, error) {
+	var zero, last T
 	var lastErr error
 	for _, url := range urls {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return zero, err
 		}
-		opts := networkGitOptions(ctx, "")
-		opts.Quiet = true
-		output, err := runGitCmd([]string{"ls-remote", "--tags", "--refs", url}, opts)
-		if err != nil {
-			lastErr = networkGitError(fmt.Sprintf("ls-remote --tags %s", url), err)
-			continue
+		v, err := fn(url)
+		if err == nil {
+			return v, nil
 		}
-		var tags []string
-		for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) != 2 || !strings.HasPrefix(fields[1], "refs/tags/") {
-				continue
-			}
-			tags = append(tags, strings.TrimPrefix(fields[1], "refs/tags/"))
-		}
-		return tags, nil
+		lastErr = err
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no git URL configured")
 	}
-	return nil, lastErr
+	return last, lastErr
+}
+
+// ListRemoteTagsContext lists upstream tag names, trying each URL in order.
+// This is how versions are discovered without downloading any objects.
+func ListRemoteTagsContext(ctx context.Context, urls []string) ([]string, error) {
+	return tryURLs(ctx, urls, func(url string) ([]string, error) {
+		opts := networkGitOptions(ctx, "")
+		opts.Quiet = true
+		output, err := runGitCmd([]string{"ls-remote", "--tags", "--refs", url}, opts)
+		if err != nil {
+			return nil, networkGitError(fmt.Sprintf("ls-remote --tags %s", url), err)
+		}
+		var tags []string
+		for line := range strings.SplitSeq(exec.TrimOutput(output), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 2 {
+				if tag, ok := strings.CutPrefix(fields[1], "refs/tags/"); ok {
+					tags = append(tags, tag)
+				}
+			}
+		}
+		return tags, nil
+	})
 }
 
 // ResolveRemoteHeadContext resolves the default-branch tip of the first
 // reachable URL via `git ls-remote --symref`.
 func ResolveRemoteHeadContext(ctx context.Context, urls []string) (string, error) {
-	var lastErr error
-	for _, url := range urls {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
+	return tryURLs(ctx, urls, func(url string) (string, error) {
 		opts := networkGitOptions(ctx, "")
 		opts.Quiet = true
 		output, err := runGitCmd([]string{"ls-remote", "--symref", url, "HEAD"}, opts)
 		if err != nil {
-			lastErr = networkGitError(fmt.Sprintf("ls-remote %s HEAD", url), err)
-			continue
+			return "", networkGitError(fmt.Sprintf("ls-remote %s HEAD", url), err)
 		}
-		for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
+		for line := range strings.SplitSeq(exec.TrimOutput(output), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) == 2 && fields[1] == "HEAD" {
 				return fields[0], nil
 			}
 		}
-		lastErr = fmt.Errorf("remote HEAD not found on %s", url)
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no git URL configured")
-	}
-	return "", lastErr
+		return "", fmt.Errorf("remote HEAD not found on %s", url)
+	})
 }
 
 // ResolveRemoteRefContext resolves a tag, branch or commit id on the first
@@ -251,22 +254,12 @@ func ResolveRemoteRefContext(ctx context.Context, urls []string, ref string) (st
 		commit, err := ResolveRemoteHeadContext(ctx, urls)
 		return commit, "", err
 	}
-	var lastErr error
-	for _, url := range urls {
-		if err := ctx.Err(); err != nil {
-			return "", "", err
-		}
-		commit, localRef, err := resolveRemoteRefOne(ctx, url, ref)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		return commit, localRef, nil
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no git URL configured")
-	}
-	return "", "", lastErr
+	type refPair struct{ commit, localRef string }
+	res, err := tryURLs(ctx, urls, func(url string) (refPair, error) {
+		c, r, err := resolveRemoteRefOne(ctx, url, ref)
+		return refPair{c, r}, err
+	})
+	return res.commit, res.localRef, err
 }
 
 // resolveRemoteRefOne resolves ref on a single URL. Annotated tags prefer the

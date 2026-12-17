@@ -2,9 +2,10 @@ package pipeline
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
@@ -41,24 +42,16 @@ func layoutFor(in layoutInput) (build.PackageLayout, error) {
 	if err != nil {
 		return build.PackageLayout{}, err
 	}
+	dirs := api.PkgDirs{SourceDir: sourceDir}
 	if in.Local {
-		return build.PackageLayout{
-			Dirs: api.PkgDirs{
-				SourceDir: sourceDir,
-				BuildDir:  build.BuildPath(sourceDir, buildKey, ""),
-			},
-			BuildKey: buildKey,
-			Platform: in.Platform,
-			Ready:    true,
-		}, nil
+		dirs.BuildDir = build.BuildPath(sourceDir, buildKey, "")
+	} else {
+		output := filepath.Join(in.OutputBase, build.KeyDir(buildKey))
+		dirs.BuildDir = filepath.Join(output, "build")
+		dirs.InstallDir = filepath.Join(output, "install")
 	}
-	output := filepath.Join(in.OutputBase, build.KeyDir(buildKey))
 	return build.PackageLayout{
-		Dirs: api.PkgDirs{
-			SourceDir:  sourceDir,
-			BuildDir:   filepath.Join(output, "build"),
-			InstallDir: filepath.Join(output, "install"),
-		},
+		Dirs:     dirs,
 		BuildKey: buildKey,
 		Platform: in.Platform,
 		Ready:    true,
@@ -119,26 +112,31 @@ func (s *sourceStage) rebindLayout(name string, layout build.PackageLayout) erro
 	return restoreKConfigFiles(s.rc.ctx, s.pkgDirs, map[string]bool{name: true})
 }
 
+func joinVersion(base, sub string) string {
+	if base != "" && sub != "" {
+		return base + "+" + sub
+	}
+	if sub != "" {
+		return sub
+	}
+	return base
+}
+
 // layoutFactsFor derives the layout facts from live source state; the
 // inspection derives the same value from the lock.
 func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 	node := s.rc.ctx.DepGraph.Packages[name]
-	flagsHash := packageFlagsHash(s.rc.ctx, s.rc.globalFlagsHash, name, node)
+	facts := LayoutFacts{
+		FlagsHash: packageFlagsHash(s.rc.ctx, s.rc.globalFlagsHash, name, node),
+	}
+	if node != nil && node.Source != nil && node.Source.Link != nil {
+		facts.SourceLink = node.Source.Link.Path
+	}
 	if node == nil || node.IsLocal() {
-		sourceLink := ""
-		if node != nil && node.Source != nil && node.Source.Link != nil {
-			sourceLink = node.Source.Link.Path
-		}
-		return LayoutFacts{
-			Commit:     s.sourceCommits[name],
-			SourceLink: sourceLink,
-			FlagsHash:  flagsHash,
-		}, nil
+		facts.Commit = s.sourceCommits[name]
+		return facts, nil
 	}
-	sourceLink := ""
-	if node.Source != nil && node.Source.Link != nil {
-		sourceLink = node.Source.Link.Path
-	}
+	facts.PatchHash = s.patchHashes[name]
 	if node.IsNative() {
 		cID := node.Container
 		c := s.rc.ctx.DepGraph.Containers[cID]
@@ -150,30 +148,16 @@ func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 		if commit == "" && c != nil {
 			commit = c.Commit
 		}
-		if node.HasOwnGit() && s.sourceVersions[name] != "" {
-			if version != "" {
-				version = version + "+" + s.sourceVersions[name]
-			} else {
-				version = s.sourceVersions[name]
-			}
+		if node.HasOwnGit() {
+			version = joinVersion(version, s.sourceVersions[name])
 		}
-		return LayoutFacts{
-			Version:    version,
-			Commit:     s.packageCommitKey(name, commit),
-			FlagsHash:  flagsHash,
-			PatchHash:  s.patchHashes[name],
-			SourceLink: sourceLink,
-		}, nil
+		facts.Version = version
+		facts.Commit = s.packageCommitKey(name, commit)
+		return facts, nil
 	}
-	version := s.sourceVersions[name]
-	commit := s.sourceCommits[name]
-	return LayoutFacts{
-		Version:    version,
-		Commit:     commit,
-		FlagsHash:  flagsHash,
-		PatchHash:  s.patchHashes[name],
-		SourceLink: sourceLink,
-	}, nil
+	facts.Version = s.sourceVersions[name]
+	facts.Commit = s.sourceCommits[name]
+	return facts, nil
 }
 
 func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build.PackageLayout, error) {
@@ -250,12 +234,7 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 // build directory, so files published by a previous script must not survive
 // when the script stops declaring them.
 func clearRemoteInstallDirs(layouts map[string]*build.PackageLayout) error {
-	names := make([]string, 0, len(layouts))
-	for name := range layouts {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(layouts)) {
 		layout := layouts[name]
 		if layout == nil || layout.Dirs.InstallDir == "" {
 			continue

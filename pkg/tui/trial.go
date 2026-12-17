@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/spock2300/vmake/pkg/config"
@@ -153,27 +152,18 @@ func (m *Model) trialAction(key string) tea.Cmd {
 	}
 	s := m.layout()
 	maxOff := max(0, s.detailTotal-s.detailRows)
+	if next, ok := stepListKey(key, s.detailOff, s.detailRows, maxOff, false); ok {
+		v.off = next
+		return nil
+	}
 	switch key {
-	case "up", "k":
-		v.off = max(0, s.detailOff-1)
-	case "down", "j":
-		v.off = min(maxOff, s.detailOff+1)
-	case "pgdown":
-		v.off = min(maxOff, s.detailOff+s.detailRows)
-	case "pgup":
-		v.off = max(0, s.detailOff-s.detailRows)
-	case "home":
-		v.off = 0
-	case "end":
-		v.off = maxOff
 	case "left", "right":
 		if !v.confirm && len(v.analysis.Suggestions) > 1 {
 			delta := 1
 			if key == "left" {
 				delta = -1
 			}
-			n := len(v.analysis.Suggestions)
-			v.index = (v.index + delta + n) % n
+			v.index = wrapIndex(v.index+delta, len(v.analysis.Suggestions))
 			v.off = 0
 		}
 	case "ctrl+k":
@@ -319,15 +309,10 @@ func (m *Model) trialLayout(s *screen) {
 	v := m.guide.trial
 	var bar string
 	button := func(key, label string) {
-		x := lipgloss.Width(bar)
-		if x+lipgloss.Width(label) > m.width {
-			return
-		}
-		s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: m.height - 1, width: lipgloss.Width(label), height: 1}, action: key})
-		bar += label + "  "
+		s.appendGuideButton(&bar, m.height-1, m.width, key, label)
 	}
 	if m.guide.job == nil {
-		s.detailOff = detailScrollOffset(v.off, s.detailRows, s.detailTotal)
+		s.detailOff = clampScrollOffset(v.off, s.detailTotal, s.detailRows)
 		p := v.selected()
 		if s.detailOff+s.detailRows < len(body) {
 			button("enter", m.localized("Enter More", "Enter 更多"))
@@ -351,7 +336,7 @@ func (m *Model) trialLayout(s *screen) {
 	button("esc", m.localized("Esc Back", "Esc 返回"))
 	start := s.detailOff
 	end := min(len(body), start+s.detailRows)
-	rows := []string{"  " + panelTitleStyle.Render(truncateDisplay(title, w)), strings.Repeat("─", m.width)}
+	rows := []string{"  " + styleAccentBold.Render(truncateDisplay(title, w)), strings.Repeat("─", m.width)}
 	for _, line := range body[start:end] {
 		rows = append(rows, "  "+line)
 	}

@@ -1,15 +1,18 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	internalfs "github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/jsonio"
 )
 
@@ -55,6 +58,15 @@ func ValidateDescription(text string) (string, error) {
 	return text, nil
 }
 
+func hasControlChar(s string) bool {
+	for _, c := range s {
+		if c < 32 {
+			return true
+		}
+	}
+	return false
+}
+
 func ValidateConfigSelector(sel string) error {
 	if !strings.HasPrefix(sel, ConfigsDirName+"/") || !strings.HasSuffix(sel, ".json") {
 		return fmt.Errorf("invalid config path %q: expected %s/<name>.json", sel, ConfigsDirName)
@@ -62,10 +74,8 @@ func ValidateConfigSelector(sel string) error {
 	if strings.ContainsAny(sel, `\:<>"|?*`) {
 		return fmt.Errorf("invalid config path %q: invalid path characters", sel)
 	}
-	for _, c := range sel {
-		if c < 32 {
-			return fmt.Errorf("invalid config path %q: control characters are not allowed", sel)
-		}
+	if hasControlChar(sel) {
+		return fmt.Errorf("invalid config path %q: control characters are not allowed", sel)
 	}
 	sub := strings.TrimPrefix(sel, ConfigsDirName+"/")
 	if sub == "" || sub == ".json" || strings.HasSuffix(sub, "/.json") {
@@ -90,10 +100,8 @@ func NormalizeConfigReference(ref string) (string, error) {
 	if strings.ContainsAny(trimmed, `\:<>"|?*`) {
 		return "", fmt.Errorf("invalid configuration reference %q", ref)
 	}
-	for _, c := range trimmed {
-		if c < 32 {
-			return "", fmt.Errorf("invalid configuration reference %q: control characters are not allowed", ref)
-		}
+	if hasControlChar(trimmed) {
+		return "", fmt.Errorf("invalid configuration reference %q: control characters are not allowed", ref)
 	}
 	slashed := strings.TrimPrefix(trimmed, "./")
 	if !strings.HasPrefix(slashed, ConfigsDirName+"/") {
@@ -122,10 +130,6 @@ func ensureSafeConfigPath(projectDir, path string, allowMissing bool) error {
 		rootReal = r
 	}
 	configsAllowed := filepath.Join(rootReal, ConfigsDirName)
-	isInsideConfigs := func(candidate string) bool {
-		rel, relErr := filepath.Rel(configsAllowed, candidate)
-		return relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-	}
 
 	targetAbs, err := filepath.Abs(path)
 	if err != nil {
@@ -146,11 +150,10 @@ func ensureSafeConfigPath(projectDir, path string, allowMissing bool) error {
 	if err != nil {
 		return fmt.Errorf("resolve config directory %s: %w", checkDir, err)
 	}
-	relRoot, err := filepath.Rel(rootReal, dirReal)
-	if err != nil || relRoot == ".." || strings.HasPrefix(relRoot, ".."+string(filepath.Separator)) {
+	if !internalfs.WithinDir(rootReal, dirReal) {
 		return fmt.Errorf("config path %s escapes project root %s", path, projectDir)
 	}
-	if dirReal != rootReal && !isInsideConfigs(dirReal) {
+	if dirReal != rootReal && !internalfs.WithinDir(configsAllowed, dirReal) {
 		return fmt.Errorf("config path %s escapes %s/", path, ConfigsDirName)
 	}
 	info, lstatErr := os.Lstat(targetAbs)
@@ -165,28 +168,36 @@ func ensureSafeConfigPath(projectDir, path string, allowMissing bool) error {
 		if err != nil {
 			return fmt.Errorf("resolve config symlink %s: %w", path, err)
 		}
-		if !isInsideConfigs(fileReal) {
+		if !internalfs.WithinDir(configsAllowed, fileReal) {
 			return fmt.Errorf("config symlink %s escapes %s/", path, ConfigsDirName)
 		}
 	}
 	return nil
 }
 
-func projectSelection(projectDir string) (projectFile, bool, error) {
-	path := filepath.Join(projectDir, ".vmake", ProjectFilename)
+func readJSONObjectFile(path, label string) ([]byte, map[string]json.RawMessage, bool, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return projectFile{}, false, nil
+		return nil, nil, false, nil
 	}
 	if err != nil {
-		return projectFile{}, false, fmt.Errorf("read project metadata %s: %w", path, err)
+		return nil, nil, false, fmt.Errorf("read %s %s: %w", label, path, err)
 	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return projectFile{}, false, fmt.Errorf("parse project metadata %s: %w", path, err)
+	raw, err := unmarshalRawObject(data)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("parse %s %s: %w", label, path, err)
 	}
 	if raw == nil {
-		return projectFile{}, false, fmt.Errorf("project metadata %s: invalid null content", path)
+		return nil, nil, false, fmt.Errorf("%s %s: invalid null content", label, path)
+	}
+	return data, raw, true, nil
+}
+
+func projectSelection(projectDir string) (projectFile, bool, error) {
+	path := filepath.Join(projectDir, ".vmake", ProjectFilename)
+	data, raw, exists, err := readJSONObjectFile(path, "project metadata")
+	if err != nil || !exists {
+		return projectFile{}, false, err
 	}
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
@@ -214,19 +225,9 @@ func projectSelection(projectDir string) (projectFile, bool, error) {
 
 func localConfigSelection(projectDir string) (string, bool, error) {
 	path := LocalPath(projectDir)
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("read local selection %s: %w", path, err)
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return "", false, fmt.Errorf("parse local selection %s: %w", path, err)
-	}
-	if raw == nil {
-		return "", false, fmt.Errorf("local selection %s: invalid null content", path)
+	data, raw, exists, err := readJSONObjectFile(path, "local selection")
+	if err != nil || !exists {
+		return "", false, err
 	}
 	var local LocalConfig
 	if err := json.Unmarshal(data, &local); err != nil {
@@ -308,11 +309,7 @@ func LoadProjectPins(projectDir string) (map[string]string, error) {
 	if len(project.Pins) == 0 {
 		return make(map[string]string), nil
 	}
-	out := make(map[string]string, len(project.Pins))
-	for k, v := range project.Pins {
-		out[k] = v
-	}
-	return out, nil
+	return maps.Clone(project.Pins), nil
 }
 
 func SaveProjectPins(projectDir string, pins map[string]string) error {
@@ -447,26 +444,13 @@ func CopyProjectConfigWithOverride(projectDir, overrideRef, dst string) (string,
 	}
 	dstPath := selectorToPath(projectDir, dstSel)
 
-	var cfg *ConfigFile
-	var data []byte
-	if strings.TrimSpace(overrideRef) != "" {
-		_, srcPath, err := ResolveConfigReference(projectDir, overrideRef)
-		if err != nil {
-			return "", err
-		}
-		cfg, data, err = readProjectConfig(projectDir, srcPath, false)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		sel, err := resolveActiveSelection(projectDir)
-		if err != nil {
-			return "", err
-		}
-		cfg, data, err = readProjectConfig(projectDir, sel.path, !sel.explicit)
-		if err != nil {
-			return "", err
-		}
+	sel, err := (&configBasis{root: projectDir, override: overrideRef}).selectFile()
+	if err != nil {
+		return "", err
+	}
+	cfg, data, err := readProjectConfig(projectDir, sel.path, !sel.explicit)
+	if err != nil {
+		return "", err
 	}
 	if err := ensureSafeConfigPath(projectDir, dstPath, true); err != nil {
 		return "", err
@@ -549,14 +533,7 @@ func ListProjectConfigs(projectDir string) ([]ProjectConfigInfo, error) {
 
 	if activeName == "" {
 		activeName = matchingConfigSelector(projectDir, sel.selector)
-		hasActiveInList := false
-		for _, c := range configs {
-			if c.Name == activeName {
-				hasActiveInList = true
-				break
-			}
-		}
-		if !hasActiveInList {
+		if !slices.ContainsFunc(configs, func(c ProjectConfigInfo) bool { return c.Name == activeName }) {
 			activeName = ""
 		}
 	}
@@ -574,7 +551,7 @@ func ListProjectConfigs(projectDir string) ([]ProjectConfigInfo, error) {
 			Error:   readErr,
 		})
 	}
-	sort.Slice(configs, func(i, j int) bool { return configs[i].Name < configs[j].Name })
+	slices.SortFunc(configs, func(a, b ProjectConfigInfo) int { return cmp.Compare(a.Name, b.Name) })
 	return configs, nil
 }
 

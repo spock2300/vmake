@@ -1,6 +1,7 @@
 package kconfig
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -157,11 +158,7 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 	old, readErr := os.ReadFile(configPath)
 	preset := req.SelectedPreset
 	if preset == "" && entry != nil {
-		if entry.SelectedPreset() != "" {
-			preset = entry.SelectedPreset()
-		} else {
-			preset = entry.DefaultPreset()
-		}
+		preset = cmp.Or(entry.SelectedPreset(), entry.DefaultPreset())
 	}
 	if preset == "" {
 		if req.RequirePreset {
@@ -210,10 +207,7 @@ func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool
 	if srcDir == "" {
 		srcDir = c.sourceDir
 	}
-	preset := c.intent.Preset
-	if preset == "" {
-		preset = selectedPreset
-	}
+	preset := cmp.Or(c.intent.Preset, selectedPreset)
 	req := PresetRequest{
 		Entry:          c.entry,
 		SelectedPreset: preset,

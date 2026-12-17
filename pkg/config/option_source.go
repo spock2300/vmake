@@ -15,23 +15,17 @@ func (ec *EffectiveConfig) OptionSource(pkg, raw string, canonical func(string) 
 	if name == "" || ec == nil {
 		return ""
 	}
-	if ref, opt, ok := strings.Cut(name, ":"); ok {
-		target := ref
+	target, opt := pkg, name
+	if ref, suffix, ok := strings.Cut(name, ":"); ok {
+		target, opt = ref, suffix
 		if canonical != nil {
 			target = canonical(ref)
 		}
-		if resolved, found := ec.PackageOption(target, opt); found {
-			return FormatOptionSource(resolved, pkg)
-		}
-		if resolved, found := ec.GlobalOption(opt); found {
-			return FormatOptionSource(resolved, pkg)
-		}
-		return ""
 	}
-	if resolved, found := ec.PackageOption(pkg, name); found {
+	if resolved, found := ec.PackageOption(target, opt); found {
 		return FormatOptionSource(resolved, pkg)
 	}
-	if resolved, found := ec.GlobalOption(name); found {
+	if resolved, found := ec.GlobalOption(opt); found {
 		return FormatOptionSource(resolved, pkg)
 	}
 	return ""

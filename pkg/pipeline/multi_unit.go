@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
@@ -104,20 +103,7 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 	}
 	resolved := ctx.ResolvedConfig
 	if resolved == nil {
-		u := &config.ResolvedUnit{
-			Name:    config.DefaultUnitName,
-			Roots:   configRootOverrides(ctx),
-			Install: true,
-			Config:  ctx.Config.Clone(),
-		}
-		resolved = &config.ResolvedProjectConfig{
-			MultiUnit: false,
-			Path:      ctx.ConfigPath,
-			Leaf:      ctx.Config,
-			Units:     []*config.ResolvedUnit{u},
-			UnitMap:   map[string]*config.ResolvedUnit{config.DefaultUnitName: u},
-			UnitOrder: []string{config.DefaultUnitName},
-		}
+		resolved = defaultResolvedConfig(ctx)
 	}
 
 	if !resolved.MultiUnit && len(opts.Units) > 0 {
@@ -428,12 +414,10 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 				return fmt.Errorf("unit %q: %w", uName, err)
 			}
 			ver, commit := "", ""
-			if node.HasOwnGit() {
+			if node.HasOwnGit() || node.IsRegistry() {
 				ver, commit, _ = sourceVersionKey(u.Ctx, pkgName, node)
 			} else if node.IsNative() {
 				ver, commit, _ = containerVersionKey(u.Ctx, node.Container, u.Ctx.DepGraph.Containers[node.Container])
-			} else if node.IsRegistry() {
-				ver, commit, _ = sourceVersionKey(u.Ctx, pkgName, node)
 			}
 			if prev, exists := claims[pkgName]; exists {
 				if prev.version != ver || prev.commit != commit {
@@ -465,7 +449,6 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 
 	state := make(map[string]uint8, len(p.Active))
 	var stack []string
-	var topoOrder []string
 
 	var declareUnit func(unitName string) error
 	declareUnit = func(unitName string) error {
@@ -473,8 +456,7 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			return nil
 		}
 		if state[unitName] == 1 {
-			cycle := append(append([]string(nil), stack...), unitName)
-			return fmt.Errorf("%w: %s", errCircularUnitDependency, strings.Join(cycle, " -> "))
+			return formatUnitCycleError(stack, unitName)
 		}
 		u := p.Units[unitName]
 		if u == nil {
@@ -490,7 +472,30 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			stack = stack[:len(stack)-1]
 		}()
 
-		loadTargets := p.loadLiveUnitTargets(declareUnit)
+		cross := p.baseCrossEnv()
+		cross.loadTargets = func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, upstream string) (map[string]map[string]*api.Target, error) {
+			if output && !activeSet[upstream] {
+				if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, rawRef, outName)]; missing != nil {
+					return nil, missing
+				}
+			}
+			if err := declareUnit(upstream); err != nil {
+				return nil, err
+			}
+			return p.Units[upstream].Decl.allTargets, nil
+		}
+		cross.dirs = func(unitName, pkg string) (*api.PkgDirs, string) {
+			unit := p.Units[unitName]
+			if unit == nil || unit.Source == nil {
+				return nil, ""
+			}
+			pd := unit.Source.pkgDirs[pkg]
+			targetOS := targetOSForPackage(unit.RC.cfg.Platform, unit.Decl.buildCtxs[pkg], unit.Source.layouts[pkg])
+			return pd, targetOS
+		}
+		cross.onDepUnit = func(callerPkg, targetUnit string) {
+			p.UnitDeps[unitName] = appendUniqueString(p.UnitDeps[unitName], targetUnit)
+		}
 		decl := &declareStage{
 			rc:           u.RC,
 			conf:         u.Conf,
@@ -498,52 +503,12 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			bindings:     make(map[string]*packageBinding),
 			declarations: make(map[string]uint8),
 			unitName:     unitName,
-			cross: &targetCrossEnv{
-				multiUnit: p.MultiUnit,
-				unitExists: func(name string) bool {
-					return p.Units[name] != nil
-				},
-				unitActive: func(name, pkg string) bool {
-					unit := p.Units[name]
-					return unit != nil && unit.Conf.needed[pkg]
-				},
-				unitCtx: func(name string) *RuntimeContext {
-					if unit := p.Units[name]; unit != nil {
-						return unit.Ctx
-					}
-					return nil
-				},
-				loadTargets: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, upstream string) (map[string]map[string]*api.Target, error) {
-					if output && !activeSet[upstream] {
-						if missing := p.absentOutputs[probeFor(unitName, callerPkg, callerTarget, rawRef, outName)]; missing != nil {
-							return nil, missing
-						}
-					}
-					return loadTargets(upstream)
-				},
-				dirs: func(unitName, pkg string) (*api.PkgDirs, string) {
-					unit := p.Units[unitName]
-					if unit == nil || unit.Source == nil {
-						return nil, ""
-					}
-					pd := unit.Source.pkgDirs[pkg]
-					targetOS := targetOSForPackage(unit.RC.cfg.Platform, unit.Decl.buildCtxs[pkg], unit.Source.layouts[pkg])
-					return pd, targetOS
-				},
-				onDepUnit: func(callerPkg, targetUnit string) {
-					if !slices.Contains(p.UnitDeps[unitName], targetUnit) {
-						p.UnitDeps[unitName] = append(p.UnitDeps[unitName], targetUnit)
-					}
-				},
-			},
+			cross:        cross,
 		}
 		u.Decl = decl
 		if err := decl.executeOnBuild(); err != nil {
 			state[unitName] = 3
-			if p.MultiUnit {
-				return fmt.Errorf("unit %q: %w", unitName, err)
-			}
-			return err
+			return p.unitError(unitName, err)
 		}
 		if !p.MultiUnit {
 			decl.logResults()
@@ -552,12 +517,11 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 			return err
 		}
 		state[unitName] = 2
-		topoOrder = append(topoOrder, unitName)
 		return nil
 	}
 
 	sortedActive := append([]string(nil), p.Active...)
-	sort.Strings(sortedActive)
+	slices.Sort(sortedActive)
 	for _, uName := range sortedActive {
 		if err := declareUnit(uName); err != nil {
 			return err
@@ -571,18 +535,28 @@ func (p *MultiUnitPlan) declareAllActiveUnits() error {
 	p.Active = ordered
 	for _, uName := range p.Active {
 		deps := append([]string(nil), p.UnitDeps[uName]...)
-		sort.Strings(deps)
+		slices.Sort(deps)
 		p.Units[uName].DependsOn = deps
 	}
 	return nil
 }
 
-func (p *MultiUnitPlan) loadLiveUnitTargets(ensureDeclared func(string) error) func(string) (map[string]map[string]*api.Target, error) {
-	return func(unitName string) (map[string]map[string]*api.Target, error) {
-		if err := ensureDeclared(unitName); err != nil {
-			return nil, err
-		}
-		return p.Units[unitName].Decl.allTargets, nil
+func (p *MultiUnitPlan) baseCrossEnv() *targetCrossEnv {
+	return &targetCrossEnv{
+		multiUnit: p.MultiUnit,
+		unitExists: func(name string) bool {
+			return p.Units[name] != nil
+		},
+		unitActive: func(name, pkg string) bool {
+			unit := p.Units[name]
+			return unit != nil && unit.Conf.needed[pkg]
+		},
+		unitCtx: func(name string) *RuntimeContext {
+			if unit := p.Units[name]; unit != nil {
+				return unit.Ctx
+			}
+			return nil
+		},
 	}
 }
 
@@ -681,12 +655,8 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 					combined.InstalledPkgs[k] = v
 				}
 			}
-			for k, v := range res.PkgDirs {
-				combined.PkgDirs[k] = v
-			}
-			for k, v := range res.Layouts {
-				combined.Layouts[k] = v
-			}
+			maps.Copy(combined.PkgDirs, res.PkgDirs)
+			maps.Copy(combined.Layouts, res.Layouts)
 			for k, v := range res.BuildCtxs {
 				combined.BuildCtxs[u.Name+":"+k] = v
 			}
@@ -726,7 +696,7 @@ func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph
 			continue
 		}
 		extras := dedupeStrings(extraRoots[uName])
-		sort.Strings(extras)
+		slices.Sort(extras)
 		c := g.ActiveClosure(build.ClosureOptions{
 			IncludeTests: includeTests,
 			ExtraRoots:   extras,
@@ -740,10 +710,6 @@ func resolveUnitClosures(unitOrder []string, graphs map[string]*build.BuildGraph
 }
 
 func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
-	inSet := make(map[string]bool, len(units))
-	for _, u := range units {
-		inSet[u] = true
-	}
 	inDegree := make(map[string]int, len(units))
 	dependents := make(map[string][]string, len(units))
 	for _, u := range units {
@@ -752,7 +718,7 @@ func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 	for _, u := range units {
 		seen := make(map[string]bool)
 		for _, dep := range deps[u] {
-			if !inSet[dep] || seen[dep] {
+			if _, ok := inDegree[dep]; !ok || seen[dep] {
 				continue
 			}
 			seen[dep] = true
@@ -767,7 +733,7 @@ func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 			ready = append(ready, u)
 		}
 	}
-	sort.Strings(ready)
+	slices.Sort(ready)
 
 	order := make([]string, 0, len(units))
 	for len(ready) > 0 {
@@ -780,7 +746,7 @@ func topoSortUnits(units []string, deps map[string][]string) ([]string, error) {
 				ready = append(ready, next)
 			}
 		}
-		sort.Strings(ready)
+		slices.Sort(ready)
 	}
 	if len(order) != len(units) {
 		return nil, errCircularUnitDependency

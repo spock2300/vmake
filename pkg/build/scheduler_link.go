@@ -154,6 +154,43 @@ func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
 	return resolved, nil
 }
 
+func (s *Scheduler) expandTargetInput(buildDir, raw string) (string, error) {
+	if strings.HasPrefix(raw, api.BindTargetOutputTokenPrefix()) {
+		return s.resolveTargetOutputTokenPath(raw)
+	}
+	return expandBuildDirToken(buildDir, raw), nil
+}
+
+func (s *Scheduler) populateScriptActionMeta(action *plannedAction, spec PackageSpec, target *api.Target, sourceDir string) error {
+	if !spec.CompilerIndependent {
+		var statInputs []string
+		for _, in := range action.Inputs {
+			if s.isAnyBuildProductPath(sourceDir, in) {
+				statInputs = append(statInputs, in)
+			}
+		}
+		action.StatInputs = unique(statInputs)
+	}
+	if spec.Pkg != nil {
+		action.ScriptDigest = api.BindPackageInfo(spec.Pkg).ScriptDigest
+	}
+	var err error
+	action.ActionInputsDigest, err = canonicalActionInputsDigest(target.ActionInputs())
+	return err
+}
+
+func ensureOutputParentDirs(label string, paths []string, resolve func(string) string) error {
+	for _, raw := range paths {
+		parent := filepath.Dir(resolve(raw))
+		if parent != "" && parent != "." {
+			if err := os.MkdirAll(parent, 0755); err != nil {
+				return fmt.Errorf("create %s %s: %w", label, parent, err)
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pkgInfo *PkgInfo) ([]string, error) {
 	buildDir := pkgInfo.EffectiveBuildDir()
 	sourceDir := pkgInfo.SourceDir
@@ -220,28 +257,17 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	}
 	inputs = append(inputs, externalOutputs...)
 	for _, dep := range target.PostLinkDeps() {
-		if strings.HasPrefix(dep, api.BindTargetOutputTokenPrefix()) {
-			resolvedDep, err := s.resolveTargetOutputTokenPath(dep)
-			if err != nil {
-				return false, err
-			}
-			inputs = append(inputs, resolvedDep)
-			continue
+		resolvedDep, err := s.expandTargetInput(buildDir, dep)
+		if err != nil {
+			return false, err
 		}
-		inputs = append(inputs, expandBuildDirToken(buildDir, dep))
+		inputs = append(inputs, resolvedDep)
 	}
 	inputs = unique(inputs)
 	spec := s.packages[resolved.Node.PkgName]
-	var statInputs []string
 	envKeys := envsig.Allowed
 	if spec.CompilerIndependent {
 		envKeys = envsig.AssemblyAllowed
-	} else {
-		for _, in := range inputs {
-			if s.isAnyBuildProductPath(pkgInfo.SourceDir, in) {
-				statInputs = append(statInputs, in)
-			}
-		}
 	}
 	var outputs []string
 	for _, out := range target.Outputs() {
@@ -258,14 +284,6 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
-	var scriptDigest string
-	if pkg := spec.Pkg; pkg != nil {
-		scriptDigest = api.BindPackageInfo(pkg).ScriptDigest
-	}
-	actionInputsDigest, err := canonicalActionInputsDigest(target.ActionInputs())
-	if err != nil {
-		return false, err
-	}
 	tools := prof.toolIdentity()
 	if !spec.Host && !spec.CompilerIndependent && target.BuildFunc() != nil {
 		tools, err = prof.incrementalVoidIdentity()
@@ -274,20 +292,20 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		}
 	}
 	action := &plannedAction{
-		Kind:               "void",
-		Target:             resolved.Node.FullName,
-		WorkDir:            pkgInfo.SourceDir,
-		TargetOS:           s.targetOS(resolved.Node.PkgName),
-		Tools:              tools,
-		Environment:        env,
-		ScriptDigest:       scriptDigest,
-		ActionInputsDigest: actionInputsDigest,
-		Commands:           postCommands,
-		Inputs:             inputs,
-		StatInputs:         statInputs,
-		SignatureInputs:    append([]string{}, inputs...),
-		Outputs:            outputs,
-		RecordPath:         resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
+		Kind:            "void",
+		Target:          resolved.Node.FullName,
+		WorkDir:         pkgInfo.SourceDir,
+		TargetOS:        s.targetOS(resolved.Node.PkgName),
+		Tools:           tools,
+		Environment:     env,
+		Commands:        postCommands,
+		Inputs:          inputs,
+		SignatureInputs: append([]string{}, inputs...),
+		Outputs:         outputs,
+		RecordPath:      resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
+	}
+	if err := s.populateScriptActionMeta(action, spec, target, pkgInfo.SourceDir); err != nil {
+		return false, err
 	}
 	upToDate, _, err := s.runPlannedAction(s.ctx, action, func(ctx context.Context) ([]string, error) {
 		if err := s.buildVoidTarget(resolved); err != nil {
@@ -392,14 +410,8 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 				return fmt.Errorf("create build dir: %s: %w", buildDir, err)
 			}
 		}
-		for _, rawOut := range resolved.Node.Target.Outputs() {
-			outPath := pkgInfo.ResolvePath(rawOut)
-			parent := filepath.Dir(outPath)
-			if parent != "" && parent != "." {
-				if err := os.MkdirAll(parent, 0755); err != nil {
-					return fmt.Errorf("create output parent dir %s: %w", parent, err)
-				}
-			}
+		if err := ensureOutputParentDirs("output parent dir", resolved.Node.Target.Outputs(), pkgInfo.ResolvePath); err != nil {
+			return err
 		}
 	}
 

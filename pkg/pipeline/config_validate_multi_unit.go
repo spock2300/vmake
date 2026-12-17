@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/spock2300/vmake/pkg/build"
-	"github.com/spock2300/vmake/pkg/config"
 )
 
 func validateMultiUnitConfigStrict(ctx *RuntimeContext, access toolchainAccess) ([]string, error) {
@@ -81,11 +80,4 @@ func validateMultiUnitDeclarations(plan *MultiUnitPlan, decl *unitDeclarator) []
 	}
 
 	return issues
-}
-
-func isEntryPurelyShared(spec *config.ResolvedUnit, pkgName string, entry *config.EntryConfig) bool {
-	if spec == nil || entry == nil {
-		return false
-	}
-	return spec.EntryOnlyFromShared(pkgName)
 }

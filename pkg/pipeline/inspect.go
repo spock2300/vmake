@@ -5,7 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
@@ -176,7 +176,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 					facts.Path = filepath.ToSlash(rel)
 				}
 				if node.HasOwnGit() {
-					localGitMetadata(ctx, name, node, &facts)
+					applyOwnGitMetadata(ctx, name, node, &facts, true)
 				}
 			} else {
 				remoteMetadata(ctx, name, node, &facts)
@@ -249,6 +249,18 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			pkgDirs[name] = &layout.Dirs
 			layouts[name] = &layout
 		}
+		applyLayout := func(in layoutInput) error {
+			layout, err := layoutFor(in)
+			if err != nil {
+				return err
+			}
+			if demand == build.HostCompilerOptional {
+				hostLayoutInputs[name] = in
+			}
+			pkgDirs[name] = &layout.Dirs
+			layouts[name] = &layout
+			return nil
+		}
 		axesKey := pre.cfg.axesKey()
 		if isHostPackage(ctx, name) {
 			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
@@ -271,7 +283,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			if err != nil {
 				return nil, err
 			}
-			in := layoutInput{
+			if err := applyLayout(layoutInput{
 				Local:     true,
 				SourceDir: node.Source.Dir,
 				CCKey:     tools.CCKey(),
@@ -280,16 +292,9 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash, KConfigHash: configHash},
 				Platform:  packagePlatforms[name],
 				Ready:     true,
-			}
-			layout, err := layoutFor(in)
-			if err != nil {
+			}); err != nil {
 				return nil, err
 			}
-			if demand == build.HostCompilerOptional {
-				hostLayoutInputs[name] = in
-			}
-			pkgDirs[name] = &layout.Dirs
-			layouts[name] = &layout
 			continue
 		}
 		recipeDir := packageRecipeDir(ctx, name, node)
@@ -311,12 +316,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			}
 			if node.HasOwnGit() {
 				if spec.Kind == repo.SourceSpecInPlace {
-					srcVer := resolver.LocalLinkVersion
-					if version != "" {
-						version = version + "+" + srcVer
-					} else {
-						version = srcVer
-					}
+					version = joinVersion(version, resolver.LocalLinkVersion)
 					commit = sourceCommitKey(commit, spec.Commit)
 				} else {
 					srcTree := packageSourceTree(ctx, name, node)
@@ -330,13 +330,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 						continue
 					}
 					srcVer, _, _ := sourceVersionKey(ctx, name, node)
-					if srcVer != "" {
-						if version != "" {
-							version = version + "+" + srcVer
-						} else {
-							version = srcVer
-						}
-					}
+					version = joinVersion(version, srcVer)
 					commit = sourceCommitKey(commit, sourceCommit)
 				}
 			}
@@ -355,7 +349,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		if node.Source.Link != nil {
 			sourceLink = node.Source.Link.Path
 		}
-		in := layoutInput{
+		if err := applyLayout(layoutInput{
 			SourceDir:  recipeDir,
 			OutputBase: store.OutputDir(name),
 			CCKey:      tools.CCKey(),
@@ -364,16 +358,9 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			Facts:      LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink, KConfigHash: configHash},
 			Platform:   packagePlatforms[name],
 			Ready:      true,
-		}
-		layout, err := layoutFor(in)
-		if err != nil {
+		}); err != nil {
 			return nil, err
 		}
-		if demand == build.HostCompilerOptional {
-			hostLayoutInputs[name] = in
-		}
-		pkgDirs[name] = &layout.Dirs
-		layouts[name] = &layout
 		if node.IsNative() && node.HasOwnGit() {
 			packageSourceDirs[name] = packageSourceTree(ctx, name, node)
 		}
@@ -395,12 +382,8 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		}
 	}
 	diagnostics := make([]Diagnostic, 0, len(sourceDiagnostics))
-	sortedNames := append([]string(nil), names...)
-	sort.Strings(sortedNames)
-	for _, name := range sortedNames {
-		if diagnostic, ok := sourceDiagnostics[name]; ok {
-			diagnostics = append(diagnostics, diagnostic)
-		}
+	for _, name := range slices.Sorted(maps.Keys(sourceDiagnostics)) {
+		diagnostics = append(diagnostics, sourceDiagnostics[name])
 	}
 	inspection := &Inspection{
 		Root:               root,
@@ -488,7 +471,7 @@ func (v PackageView) SourceDir() string { return v.sourceDir }
 // order the documented project model reports.
 func (in *Inspection) Packages() []string {
 	names := in.Order()
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 
@@ -501,16 +484,9 @@ func (in *Inspection) Order() []string {
 	if in.names != nil {
 		return append([]string(nil), in.names...)
 	}
-	seen := make(map[string]bool)
-	for _, name := range in.derivedNames() {
-		seen[name] = true
-	}
-	names := make([]string, 0, len(seen))
-	for name := range seen {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	names := in.derivedNames()
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // GlobalOptionDefs returns the project's global option definitions.
@@ -554,12 +530,7 @@ func (in *Inspection) knowsPackage(name string) bool {
 	if in.nameSet != nil {
 		return in.nameSet[name]
 	}
-	for _, candidate := range in.derivedNames() {
-		if candidate == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(in.derivedNames(), name)
 }
 
 // Needed returns the inspected package set. A nil set means the inspection ran

@@ -1,11 +1,11 @@
 package pipeline
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
-	"path/filepath"
 	"slices"
-	"sort"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/lockfile"
@@ -151,7 +151,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 	}
 	_, statErr := os.Stat(ctx.LockPath)
 	lockExists := statErr == nil
-	sourceMgr := repo.NewSourceManager(ctx.Paths.DepsDir, ctx.Paths.CacheDir).WithSession(ctx.Locks).WithContext(ctx.Context)
+	store := ctx.sourceStore()
 	neededContainers := NeededContainers(ctx.DepGraph, needed)
 	usagesByContainer := containerUsages(ctx.DepGraph, needed)
 
@@ -160,12 +160,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 	var packages []DepPackageStatus
 
 	// 1. External containers (native & registry).
-	containerIDs := make([]string, 0, len(ctx.DepGraph.Containers))
-	for id := range ctx.DepGraph.Containers {
-		containerIDs = append(containerIDs, id)
-	}
-	sort.Strings(containerIDs)
-	for _, id := range containerIDs {
+	for _, id := range slices.Sorted(maps.Keys(ctx.DepGraph.Containers)) {
 		c := ctx.DepGraph.Containers[id]
 		if c == nil || c.IsLocal() {
 			continue
@@ -174,18 +169,9 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 		if !neededContainers[id] {
 			continue
 		}
-		constraints := append([]string(nil), c.Constraints...)
-		if constraints == nil {
-			constraints = []string{}
-		}
-		pinned := ""
-		if ctx.Pins != nil {
-			pinned = ctx.Pins[id]
-		}
-		linked := ""
-		if ctx.SourceLinks != nil {
-			linked = ctx.SourceLinks[id]
-		}
+		constraints := append([]string{}, c.Constraints...)
+		pinned := ctx.Pins[id]
+		linked := ctx.SourceLinks[id]
 		if c.IsLocalPath() {
 			packages = append(packages, DepPackageStatus{
 				Section:      string(resolver.LockSectionContainer),
@@ -198,7 +184,6 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 				Linked:       c.Dir,
 				Dirty:        repo.IsDirtyContext(ctx.Context, c.Dir),
 				Materialized: true,
-				Cached:       false,
 				State:        "path",
 			})
 			continue
@@ -208,21 +193,11 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			if c.Link != nil && c.Link.Commit != "" {
 				commit = c.Link.Commit
 			}
-			packages = append(packages, DepPackageStatus{
-				Section:      string(resolver.LockSectionContainer),
-				Name:         id,
-				Source:       c.Kind.String(),
-				Version:      resolver.LocalLinkVersion,
-				Commit:       commit,
-				Constraints:  constraints,
-				Usages:       usagesByContainer[id],
-				Pinned:       pinned,
-				Linked:       linked,
-				Dirty:        repo.IsDirtyContext(ctx.Context, linked),
-				Materialized: true,
-				Cached:       false,
-				State:        "linked",
-			})
+			packages = append(packages, linkedDepStatus(ctx, depStatusInput{
+				section: resolver.LockSectionContainer, name: id, source: c.Kind.String(),
+				commit: commit, constraints: constraints, usages: usagesByContainer[id],
+				pinned: pinned, linked: linked,
+			}))
 			continue
 		}
 
@@ -244,80 +219,34 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			if hasLock && locked.Commit != "" {
 				commit = locked.Commit
 			}
-			wrapperOutdated := hasLock && locked.Commit != "" && head != "" && head != locked.Commit
 			state := "locked"
 			if !hasLock {
 				state = "unlocked"
-			} else if wrapperOutdated {
+			} else if locked.Commit != "" && head != "" && head != locked.Commit {
 				state = "wrapper_outdated"
 			}
 			packages = append(packages, DepPackageStatus{
 				Section:      string(resolver.LockSectionContainer),
 				Name:         id,
 				Source:       c.Kind.String(),
-				Version:      "",
 				Commit:       commit,
 				Constraints:  constraints,
 				Usages:       usagesByContainer[id],
 				Materialized: true,
-				Cached:       false,
 				State:        state,
 			})
 			continue
 		}
 
-		// Native container.
-		query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: resolver.LockSectionContainer}
-		decision := query.Decide(id, c.Version, c.Commit)
-		version, commit := decision.Version, decision.Commit
-		if decision.Provenance == resolver.ProvenanceTargetCommit {
-			version = ""
-		}
-		pinMismatch := false
-		if problem, ok := query.PinLockMismatch(id); ok {
-			pinMismatch = problem.Pin != ""
-		}
-
-		root := sourceMgr.TreeDir(id)
-		treeCommit := sourceMgr.CommitAt(root)
-		materialized := false
-		if commit != "" {
-			materialized = treeCommit != "" && treeCommit == commit
-		} else if !pinMismatch && treeCommit != "" && version == "" {
-			commit = treeCommit
-			materialized = true
-		}
-		dirty := materialized && repo.IsDirtyContext(ctx.Context, filepath.Join(root, "src"))
 		var urls []string
 		if c.URL != "" {
 			urls = []string{c.URL}
 		}
-		cached := sourceMgr.HasCachedCommit(urls, commit)
-
-		state := "locked"
-		if !hasLock {
-			state = "unlocked"
-		} else if pinMismatch {
-			state = "pin_mismatch"
-		} else if !materialized {
-			state = "missing"
-		} else if pinned != "" {
-			state = "pinned"
-		}
-		packages = append(packages, DepPackageStatus{
-			Section:      string(resolver.LockSectionContainer),
-			Name:         id,
-			Source:       c.Kind.String(),
-			Version:      version,
-			Commit:       commit,
-			Constraints:  constraints,
-			Usages:       usagesByContainer[id],
-			Pinned:       pinned,
-			Dirty:        dirty,
-			Materialized: materialized,
-			Cached:       cached,
-			State:        state,
-		})
+		packages = append(packages, inspectGitDepStatus(ctx, store, depStatusInput{
+			section: resolver.LockSectionContainer, name: id, source: c.Kind.String(),
+			nativeVersion: c.Version, nativeCommit: c.Commit, urls: urls,
+			constraints: constraints, usages: usagesByContainer[id], pinned: pinned, hasLock: hasLock,
+		}))
 	}
 
 	// 2. Independent SetGit sources (local, registry, native members).
@@ -331,31 +260,15 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			continue
 		}
 
-		constraints := append([]string(nil), node.Constraints...)
-		if constraints == nil {
-			constraints = []string{}
-		}
-		pinned := ""
-		if ctx.Pins != nil {
-			pinned = ctx.Pins[name]
-		}
+		constraints := append([]string{}, node.Constraints...)
+		pinned := ctx.Pins[name]
 		spec := packageSourceSpec(ctx, name, node)
 		if spec.Kind == repo.SourceSpecInPlace && node.Source != nil && node.Source.Link != nil {
-			linked := spec.InPlace
-			packages = append(packages, DepPackageStatus{
-				Section:      string(resolver.LockSectionSource),
-				Name:         name,
-				Source:       "git",
-				Version:      resolver.LocalLinkVersion,
-				Commit:       node.Source.Link.Commit,
-				Constraints:  constraints,
-				Pinned:       pinned,
-				Linked:       linked,
-				Dirty:        repo.IsDirtyContext(ctx.Context, linked),
-				Materialized: true,
-				Cached:       false,
-				State:        "linked",
-			})
+			packages = append(packages, linkedDepStatus(ctx, depStatusInput{
+				section: resolver.LockSectionSource, name: name, source: "git",
+				commit: node.Source.Link.Commit, constraints: constraints,
+				pinned: pinned, linked: spec.InPlace,
+			}))
 			continue
 		}
 
@@ -372,73 +285,24 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 				selected, _ = node.Pkg.SelectVersion("")
 			}
 		}
-		query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: resolver.LockSectionSource}
-		decision := query.Decide(name, selected, "")
-		version, commit := decision.Version, decision.Commit
-		if decision.Provenance == resolver.ProvenanceTargetCommit {
-			version = ""
-		}
-		pinMismatch := false
-		if problem, ok := query.PinLockMismatch(name); ok {
-			pinMismatch = problem.Pin != ""
-		}
-
-		store := ctx.sourceStore()
-		treeCommit := store.CommitFor(name)
-		materialized := false
-		if commit != "" {
-			materialized = treeCommit != "" && treeCommit == commit
-		} else if !pinMismatch && treeCommit != "" && version == "" {
-			commit = treeCommit
-			materialized = true
-		}
-		dirty := materialized && repo.IsDirtyContext(ctx.Context, store.SourceDir(name))
-		cached := sourceMgr.HasCachedCommit(node.Pkg.GitURLs(), commit)
-
-		state := "locked"
-		if !hasLock {
-			state = "unlocked"
-		} else if pinMismatch {
-			state = "pin_mismatch"
-		} else if !materialized {
-			state = "missing"
-		} else if pinned != "" {
-			state = "pinned"
-		}
-
-		packages = append(packages, DepPackageStatus{
-			Section:      string(resolver.LockSectionSource),
-			Name:         name,
-			Source:       "git",
-			Version:      version,
-			Commit:       commit,
-			Constraints:  constraints,
-			Pinned:       pinned,
-			Dirty:        dirty,
-			Materialized: materialized,
-			Cached:       cached,
-			State:        state,
-		})
+		packages = append(packages, inspectGitDepStatus(ctx, store, depStatusInput{
+			section: resolver.LockSectionSource, name: name, source: "git",
+			nativeVersion: selected, urls: node.Pkg.GitURLs(),
+			constraints: constraints, pinned: pinned, hasLock: hasLock,
+		}))
 	}
 
 	var stale []string
 	if ctx.Lock != nil {
-		for _, name := range ctx.Lock.SortedContainerNames() {
-			if !seenContainers[name] {
-				if ctx.SourceLinks != nil && ctx.SourceLinks[name] != "" {
-					continue
+		appendStale := func(names []string, seen map[string]bool) {
+			for _, name := range names {
+				if !seen[name] && ctx.SourceLinks[name] == "" {
+					stale = append(stale, name)
 				}
-				stale = append(stale, name)
 			}
 		}
-		for _, name := range ctx.Lock.SortedSourceNames() {
-			if !seenSources[name] {
-				if ctx.SourceLinks != nil && ctx.SourceLinks[name] != "" {
-					continue
-				}
-				stale = append(stale, name)
-			}
-		}
+		appendStale(ctx.Lock.SortedContainerNames(), seenContainers)
+		appendStale(ctx.Lock.SortedSourceNames(), seenSources)
 	}
 	if packages == nil {
 		packages = []DepPackageStatus{}
@@ -449,6 +313,88 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 		Packages:         packages,
 		StaleLockEntries: stale,
 	}, nil
+}
+
+type depStatusInput struct {
+	section       resolver.LockSection
+	name          string
+	source        string
+	commit        string
+	nativeVersion string
+	nativeCommit  string
+	urls          []string
+	constraints   []string
+	usages        []string
+	pinned        string
+	linked        string
+	hasLock       bool
+}
+
+func linkedDepStatus(ctx *RuntimeContext, in depStatusInput) DepPackageStatus {
+	return DepPackageStatus{
+		Section:      string(in.section),
+		Name:         in.name,
+		Source:       in.source,
+		Version:      resolver.LocalLinkVersion,
+		Commit:       in.commit,
+		Constraints:  in.constraints,
+		Usages:       in.usages,
+		Pinned:       in.pinned,
+		Linked:       in.linked,
+		Dirty:        repo.IsDirtyContext(ctx.Context, in.linked),
+		Materialized: true,
+		State:        "linked",
+	}
+}
+
+func inspectGitDepStatus(ctx *RuntimeContext, store *repo.SourceStore, in depStatusInput) DepPackageStatus {
+	query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: in.section}
+	decision := query.Decide(in.name, in.nativeVersion, in.nativeCommit)
+	version, commit := decision.Version, decision.Commit
+	if decision.Provenance == resolver.ProvenanceTargetCommit {
+		version = ""
+	}
+	pinMismatch := false
+	if problem, ok := query.PinLockMismatch(in.name); ok {
+		pinMismatch = problem.Pin != ""
+	}
+
+	treeCommit := store.CommitFor(in.name)
+	materialized := false
+	if commit != "" {
+		materialized = treeCommit != "" && treeCommit == commit
+	} else if !pinMismatch && treeCommit != "" && version == "" {
+		commit = treeCommit
+		materialized = true
+	}
+	dirty := materialized && repo.IsDirtyContext(ctx.Context, store.SourceDir(in.name))
+	cached := store.Manager().HasCachedCommit(in.urls, commit)
+
+	state := "locked"
+	switch {
+	case !in.hasLock:
+		state = "unlocked"
+	case pinMismatch:
+		state = "pin_mismatch"
+	case !materialized:
+		state = "missing"
+	case in.pinned != "":
+		state = "pinned"
+	}
+	return DepPackageStatus{
+		Section:      string(in.section),
+		Name:         in.name,
+		Source:       in.source,
+		Version:      version,
+		Commit:       commit,
+		Constraints:  in.constraints,
+		Usages:       in.usages,
+		Pinned:       in.pinned,
+		Dirty:        dirty,
+		Materialized: materialized,
+		Cached:       cached,
+		State:        state,
+	}
 }
 
 type FetchedPackage struct {
@@ -525,24 +471,17 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 
 	var fetched []FetchedPackage
 	neededContainers := NeededContainers(ctx.DepGraph, needed)
-	containerIDs := make([]string, 0, len(neededContainers))
-	for id := range neededContainers {
-		containerIDs = append(containerIDs, id)
-	}
-	sort.Strings(containerIDs)
-	for _, id := range containerIDs {
+	for _, id := range slices.Sorted(maps.Keys(neededContainers)) {
 		c := ctx.DepGraph.Containers[id]
 		if c == nil || !c.IsNative() || c.IsLinked() || c.IsLocalPath() {
 			continue
 		}
-		tree := src.containerTrees[id]
-		srcDir := tree
 		fetched = append(fetched, FetchedPackage{
 			Section: string(resolver.LockSectionContainer),
 			Name:    id,
 			Version: src.containerVersions[id],
 			Commit:  src.containerCommits[id],
-			SrcDir:  srcDir,
+			SrcDir:  src.containerTrees[id],
 		})
 	}
 	for _, name := range ctx.Resolver.GetOrder() {
@@ -550,16 +489,10 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 			continue
 		}
 		node := ctx.DepGraph.Packages[name]
-		if node == nil || !node.HasOwnGit() {
+		if node == nil || !node.HasOwnGit() || isLocalSourceLink(node) {
 			continue
 		}
-		if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
-			continue
-		}
-		srcDir := src.sourceSeeds[name]
-		if srcDir == "" {
-			srcDir = src.effectiveSrcDir(name)
-		}
+		srcDir := cmp.Or(src.sourceSeeds[name], src.effectiveSrcDir(name))
 		fetched = append(fetched, FetchedPackage{
 			Section: string(resolver.LockSectionSource),
 			Name:    name,
@@ -577,11 +510,8 @@ func FetchDeps(ctx *RuntimeContext, pkgs []string, all bool, offline bool, onFet
 		return nil, err
 	}
 
-	sort.Slice(fetched, func(i, j int) bool {
-		if fetched[i].Section != fetched[j].Section {
-			return fetched[i].Section < fetched[j].Section
-		}
-		return fetched[i].Name < fetched[j].Name
+	slices.SortFunc(fetched, func(a, b FetchedPackage) int {
+		return cmp.Or(cmp.Compare(a.Section, b.Section), cmp.Compare(a.Name, b.Name))
 	})
 	if fetched == nil {
 		fetched = []FetchedPackage{}

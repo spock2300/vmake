@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -35,13 +37,7 @@ func (m *Model) restorePosition(n navigation) {
 		m.tree = buildDepGraph(m.packages, m.deps)
 	}
 	m.rebuildFlat()
-	m.treeCursor = 0
-	for i, node := range m.flat {
-		if node.PkgName == n.node {
-			m.treeCursor = i
-			break
-		}
-	}
+	m.treeCursor = max(0, m.findFlatIndex(func(node *TreeNode) bool { return node.PkgName == n.node }))
 	m.selectCurrentNode()
 	m.focusArea, m.treeOff, m.optOff = n.focus, n.treeOff, n.optOff
 	m.locateOption(n.option, n.near)
@@ -53,11 +49,9 @@ func (m *Model) restorePosition(n navigation) {
 
 func (m *Model) locateOption(name string, near int) {
 	rows := m.optionRowIndices()
-	for i, item := range rows.visible {
-		if item.Name == name {
-			m.optCursor = i
-			return
-		}
+	if i := slices.IndexFunc(rows.visible, func(item OptionItem) bool { return item.Name == name }); i >= 0 {
+		m.optCursor = i
+		return
 	}
 	total := rows.total
 	if name != "" {

@@ -8,10 +8,11 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -52,13 +53,9 @@ func listGoFiles(dir string, ctx build.Context) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse imports in %s: %w", fullPath, err)
 		}
-		usesCgo := false
-		for _, imp := range parsed.Imports {
-			if imp.Path.Value == `"C"` || imp.Path.Value == "`C`" {
-				usesCgo = true
-				break
-			}
-		}
+		usesCgo := slices.ContainsFunc(parsed.Imports, func(imp *ast.ImportSpec) bool {
+			return imp.Path.Value == `"C"` || imp.Path.Value == "`C`"
+		})
 		if !usesCgo {
 			files = append(files, fullPath)
 		}
@@ -75,7 +72,7 @@ func MergeGoSources(dir string) (string, error) {
 		return "", fmt.Errorf("no .go files found in %s", dir)
 	}
 
-	sort.Strings(goFiles)
+	slices.Sort(goFiles)
 
 	fset := token.NewFileSet()
 	imports := make(map[string]string)
@@ -123,18 +120,12 @@ func MergeGoSources(dir string) (string, error) {
 	sb.WriteString("package " + pkgName + "\n\n")
 
 	if len(imports) > 0 {
-		sortedPaths := make([]string, 0, len(imports))
-		for path := range imports {
-			sortedPaths = append(sortedPaths, path)
-		}
-		sort.Strings(sortedPaths)
 		sb.WriteString("import (\n")
-		for _, path := range sortedPaths {
-			alias := imports[path]
-			if alias != "" {
-				sb.WriteString(fmt.Sprintf("\t%s %q\n", alias, path))
+		for _, path := range slices.Sorted(maps.Keys(imports)) {
+			if alias := imports[path]; alias != "" {
+				fmt.Fprintf(&sb, "\t%s %q\n", alias, path)
 			} else {
-				sb.WriteString(fmt.Sprintf("\t%q\n", path))
+				fmt.Fprintf(&sb, "\t%q\n", path)
 			}
 		}
 		sb.WriteString(")\n\n")

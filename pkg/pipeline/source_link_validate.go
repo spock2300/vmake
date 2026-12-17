@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
@@ -48,7 +49,7 @@ func ValidateSourceLink(ctx context.Context, projectDir, depsDir, reposDir, name
 		if root == "" {
 			continue
 		}
-		if pathWithin(root, abs) {
+		if fs.WithinDir(root, abs) {
 			return "", fmt.Errorf("linked source %s must be outside %s", abs, root)
 		}
 	}

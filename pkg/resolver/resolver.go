@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/flock"
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/pkgvis"
 	"github.com/spock2300/vmake/internal/toposort"
 	"github.com/spock2300/vmake/pkg/api"
@@ -452,10 +453,16 @@ func (r *Resolver) ResolveProject(projectDir string, rootOverrides []string) err
 		}
 	}
 
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			r.Close()
+		}
+	}()
+
 	restarts := 0
 	for {
 		if err := r.ctx.Err(); err != nil {
-			r.Close()
 			return err
 		}
 		r.resetGraph()
@@ -471,30 +478,26 @@ func (r *Resolver) ResolveProject(projectDir string, rootOverrides []string) err
 
 		restart, err := r.resolveRootsPass(localContainer, roots, knownConstraints)
 		if err != nil {
-			r.Close()
 			return err
 		}
 		if restart != nil {
 			restarts++
 			if restarts > maxConstraintRestarts {
-				r.Close()
 				return fmt.Errorf("dependency resolution exceeded maximum restart limit (%d) while refining %s", maxConstraintRestarts, restart.containerID)
 			}
 			if len(restart.constraints) <= len(knownConstraints[restart.containerID]) {
-				r.Close()
 				return fmt.Errorf("dependency resolution made no progress for %s with constraints %v", restart.containerID, restart.constraints)
 			}
 			knownConstraints[restart.containerID] = restart.constraints
 			continue
 		}
 		if err := r.validateAllSourceNodes(); err != nil {
-			r.Close()
 			return err
 		}
 		if err := r.UpdateOrder(); err != nil {
-			r.Close()
 			return err
 		}
+		succeeded = true
 		return nil
 	}
 }
@@ -597,23 +600,11 @@ func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPat
 }
 
 func (r *Resolver) loadPackageSource(container *ContainerNode, pkgID, relPath string) (*buildscript.Source, error) {
-	adapter := adapterForKind(container.Kind)
-	if adapter == nil {
-		return nil, fmt.Errorf("unsupported container kind %q for %s", container.Kind, container.ID)
-	}
-	src, err := adapter.loadPackageSource(r, container, pkgID, relPath)
+	src, err := r.loadContainerPackageSource(container, pkgID, relPath)
 	if errors.Is(err, buildscript.ErrMissingBuildScript) {
 		return nil, r.missingSource(err)
 	}
 	return src, err
-}
-
-func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, src *buildscript.Source, pkg *api.Package) error {
-	adapter := adapterForKind(container.Kind)
-	if adapter == nil {
-		return nil
-	}
-	return adapter.finalizePackageLink(r, container, pkgID, src, pkg)
 }
 
 func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error) {
@@ -671,16 +662,7 @@ func (r *Resolver) resolveDepTarget(callerID string, callerContainer *ContainerN
 		manifestHint := filepath.Join(callerContainer.Dir, buildscript.ManifestFileName)
 		return nil, "", "", nil, fmt.Errorf("package %s requires %q, which does not match any module declared in %s; add the container to \"modules\" in vmake.json", callerID, rawRef, manifestHint)
 	}
-	var (
-		depContainer *ContainerNode
-		restart      *constraintRestart
-		err          error
-	)
-	if modSpec.Path != "" {
-		depContainer, err = r.ensureLocalPathContainer(callerContainer, targetContainerID, modSpec.Path)
-	} else {
-		depContainer, restart, err = r.ensureContainer(callerContainer, targetContainerID, normalizeConstraint(modSpec.Version), callerID, knownConstraints)
-	}
+	depContainer, restart, err := r.ensureModuleContainer(callerContainer, targetContainerID, modSpec, callerID, knownConstraints)
 	if err != nil || restart != nil {
 		return nil, "", "", restart, err
 	}
@@ -699,6 +681,14 @@ func (r *Resolver) resolveDepTarget(callerID string, callerContainer *ContainerN
 	return depContainer, rawRef, relPath, nil, nil
 }
 
+func (r *Resolver) ensureModuleContainer(callerContainer *ContainerNode, containerID string, spec buildscript.ModuleSpec, requirer string, knownConstraints map[string][]string) (*ContainerNode, *constraintRestart, error) {
+	if path := strings.TrimSpace(spec.Path); path != "" {
+		c, err := r.ensureLocalPathContainer(callerContainer, containerID, path)
+		return c, nil, err
+	}
+	return r.ensureContainer(callerContainer, containerID, normalizeConstraint(spec.Version), requirer, knownConstraints)
+}
+
 func resolveContainedPath(rootDir, targetPath string) (string, bool, error) {
 	realRoot := filepath.Clean(rootDir)
 	if resolved, err := filepath.EvalSymlinks(rootDir); err == nil {
@@ -709,11 +699,7 @@ func resolveContainedPath(rootDir, targetPath string) (string, bool, error) {
 		return "", false, err
 	}
 	realTarget = filepath.Clean(realTarget)
-	rel, err := filepath.Rel(realRoot, realTarget)
-	if err != nil || rel == ".." || strings.HasPrefix(filepath.ToSlash(rel), "../") || filepath.IsAbs(rel) {
-		return realTarget, true, nil
-	}
-	return realTarget, false, nil
+	return realTarget, !fs.WithinDir(realRoot, realTarget), nil
 }
 
 func resolveContainedDir(rootDir, targetPath string) (string, bool, error) {
@@ -822,7 +808,7 @@ func (r *Resolver) ensureContainer(callerContainer *ContainerNode, containerID, 
 		constraints = appendUnique(constraints, incomingConstraint)
 	}
 
-	c, err := externalAdapterForID(containerID).resolveContainer(r, callerContainer, containerID, constraints)
+	c, err := r.resolveExternalContainer(callerContainer, containerID, constraints)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1202,18 +1188,26 @@ func (r *Resolver) pinnedContainerVersion(id string) (version, commit string, ok
 	return "", "", false
 }
 
+func (r *Resolver) checkLockedContainerEntry(id string) (*LockedEntry, error) {
+	if r.lockfile == nil || r.lockfile.IsEmpty() {
+		return nil, fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
+	}
+	query := r.lockQuery().Containers()
+	if problem, bad := query.LockEntryProblem(id, true); bad {
+		return nil, problem.Error(id)
+	}
+	locked, _ := query.rawLockEntry(id)
+	return locked, nil
+}
+
 func (r *Resolver) checkLockedContainer(id string) error {
 	if !r.lockPolicy.Locked {
 		return nil
 	}
-	if r.lockfile == nil || r.lockfile.IsEmpty() {
-		return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
+	if _, err := r.checkLockedContainerEntry(id); err != nil {
+		return err
 	}
-	query := r.lockQuery().Containers()
-	if problem, bad := query.LockEntryProblem(id, true); bad {
-		return problem.Error(id)
-	}
-	if problem, mismatch := query.PinLockMismatch(id); mismatch {
+	if problem, mismatch := r.lockQuery().Containers().PinLockMismatch(id); mismatch {
 		return problem.Error(id)
 	}
 	return nil
@@ -1221,60 +1215,43 @@ func (r *Resolver) checkLockedContainer(id string) error {
 
 func (r *Resolver) checkRegistryLock(repoName, head string) error {
 	if r.lockPolicy.Locked {
-		if r.lockfile == nil || r.lockfile.IsEmpty() {
-			return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
+		locked, err := r.checkLockedContainerEntry(repoName)
+		if err != nil {
+			return err
 		}
-		query := r.lockQuery().Containers()
-		if problem, bad := query.LockEntryProblem(repoName, true); bad {
-			return problem.Error(repoName)
-		}
-		locked, _ := query.rawLockEntry(repoName)
 		if head != "" && locked != nil && locked.Commit != head {
-			return fmt.Errorf("--locked: registry '%s' content changed since lock (commit %s expected, now %s); run 'vmake deps update' to re-resolve",
-				repoName, repo.ShortCommit(locked.Commit), repo.ShortCommit(head))
+			return registryChangedErr("--locked: ", repoName, locked.Commit, head)
 		}
 		return nil
 	}
 	if !r.lockPolicy.StrictWrapper || head == "" {
 		return nil
 	}
-	locked, ok := r.lockQuery().Containers().LockEntry(repoName)
-	if !ok || locked.Commit == "" {
-		return nil
-	}
-	if head != locked.Commit {
-		return fmt.Errorf("registry '%s' content changed since lock (commit %s expected, now %s); run 'vmake deps update' to re-resolve",
-			repoName, repo.ShortCommit(locked.Commit), repo.ShortCommit(head))
+	if locked, ok := r.lockQuery().Containers().LockEntry(repoName); ok && locked.Commit != "" && head != locked.Commit {
+		return registryChangedErr("", repoName, locked.Commit, head)
 	}
 	return nil
+}
+
+func registryChangedErr(prefix, repoName, expected, actual string) error {
+	return fmt.Errorf("%sregistry '%s' content changed since lock (commit %s expected, now %s); run 'vmake deps update' to re-resolve",
+		prefix, repoName, repo.ShortCommit(expected), repo.ShortCommit(actual))
 }
 
 func (r *Resolver) mergeSourceConstraints(c *ContainerNode) {
 	if c == nil || c.Manifest == nil || len(c.Manifest.Sources) == 0 {
 		return
 	}
-	keys := make([]string, 0, len(c.Manifest.Sources))
-	for k := range c.Manifest.Sources {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, rawKey := range keys {
+	for _, rawKey := range slices.Sorted(maps.Keys(c.Manifest.Sources)) {
 		pkgID := r.graph.CanonicalPackageRef(c.ID, rawKey)
-		norm := normalizeConstraint(c.Manifest.Sources[rawKey])
-		if norm == "" {
-			continue
+		if norm := normalizeConstraint(c.Manifest.Sources[rawKey]); norm != "" {
+			r.graph.SourceConstraints[pkgID] = appendUnique(r.graph.SourceConstraints[pkgID], norm)
 		}
-		r.graph.SourceConstraints[pkgID] = appendUnique(r.graph.SourceConstraints[pkgID], norm)
 	}
 }
 
 func (r *Resolver) validateAllSourceNodes() error {
-	ids := make([]string, 0, len(r.graph.Packages))
-	for id := range r.graph.Packages {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(r.graph.Packages)) {
 		node := r.graph.Packages[id]
 		if node == nil {
 			continue

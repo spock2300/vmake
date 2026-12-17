@@ -1,6 +1,7 @@
 package kconfig
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -42,13 +43,7 @@ func (m *Model) evalTri(idx int) tristate {
 	e := m.exprs[idx]
 	switch e.op {
 	case opLit:
-		switch e.text {
-		case "y":
-			return triY
-		case "m":
-			return triM
-		}
-		return triN
+		return userTri(e.text)
 	case opRef:
 		return m.refTri(e.text)
 	case opNot:
@@ -85,36 +80,31 @@ func (m *Model) evalStr(idx int) string {
 
 func (m *Model) compare(e exprNode) tristate {
 	as, bs := m.evalStr(e.a), m.evalStr(e.b)
-	cmp := 0
+	c := 0
 	if m.numericOperand(e.a) && m.numericOperand(e.b) {
 		an, aerr := strconv.ParseInt(as, 0, 64)
 		bn, berr := strconv.ParseInt(bs, 0, 64)
 		if aerr == nil && berr == nil {
-			switch {
-			case an < bn:
-				cmp = -1
-			case an > bn:
-				cmp = 1
-			}
+			c = cmp.Compare(an, bn)
 		}
 	}
-	if cmp == 0 {
-		cmp = strings.Compare(as, bs)
+	if c == 0 {
+		c = strings.Compare(as, bs)
 	}
-	ok := false
+	var ok bool
 	switch e.op {
 	case opEq:
-		ok = cmp == 0
+		ok = c == 0
 	case opNe:
-		ok = cmp != 0
+		ok = c != 0
 	case opLt:
-		ok = cmp < 0
+		ok = c < 0
 	case opLe:
-		ok = cmp <= 0
+		ok = c <= 0
 	case opGt:
-		ok = cmp > 0
+		ok = c > 0
 	case opGe:
-		ok = cmp >= 0
+		ok = c >= 0
 	}
 	if ok {
 		return triY
@@ -122,14 +112,22 @@ func (m *Model) compare(e exprNode) tristate {
 	return triN
 }
 
-func (m *Model) orWith(a, b int) int {
+func (m *Model) combineExpr(op exprOp, a, b int) int {
 	if a < 0 {
 		return b
 	}
 	if b < 0 {
 		return a
 	}
-	return m.addExpr(exprNode{op: opOr, a: a, b: b})
+	return m.addExpr(exprNode{op: op, a: a, b: b})
+}
+
+func (m *Model) orWith(a, b int) int {
+	return m.combineExpr(opOr, a, b)
+}
+
+func (m *Model) andWith(a, b int) int {
+	return m.combineExpr(opAnd, a, b)
 }
 
 func (m *Model) conditionM(idx int) int {
@@ -162,16 +160,6 @@ func (m *Model) numericOperand(idx int) bool {
 	return false
 }
 
-func (m *Model) andWith(a, b int) int {
-	if a < 0 {
-		return b
-	}
-	if b < 0 {
-		return a
-	}
-	return m.addExpr(exprNode{op: opAnd, a: a, b: b})
-}
-
 type exprScanner struct {
 	s   string
 	pos int
@@ -192,20 +180,13 @@ func (sc *exprScanner) next() (string, error) {
 	}
 	c := sc.s[sc.pos]
 	if c == '"' || c == '\'' {
-		start := sc.pos
-		i := start + 1
-		for i < len(sc.s) {
-			if sc.s[i] == '\\' && i+1 < len(sc.s) {
-				i += 2
-				continue
-			}
-			if sc.s[i] == c {
-				sc.pos = i + 1
-				return sc.s[start : i+1], nil
-			}
-			i++
+		end := closingQuote(sc.s[sc.pos:])
+		if end < 0 {
+			return "", fmt.Errorf("unterminated string in %q", sc.s[sc.pos:])
 		}
-		return "", fmt.Errorf("unterminated string in %q", sc.s[start:])
+		tok := sc.s[sc.pos : sc.pos+end+1]
+		sc.pos += end + 1
+		return tok, nil
 	}
 	for _, op := range []string{"&&", "||", "!=", "<=", ">=", "=", "!", "<", ">", "(", ")"} {
 		if strings.HasPrefix(sc.s[sc.pos:], op) {
@@ -248,8 +229,17 @@ func (m *Model) parseExprMode(text string, cond bool) (int, error) {
 	return e, nil
 }
 
-func (m *Model) parseOr(sc *exprScanner, cond bool) (int, error) {
-	left, err := m.parseAnd(sc, cond)
+var compareOps = map[string]exprOp{
+	"=":  opEq,
+	"!=": opNe,
+	"<":  opLt,
+	"<=": opLe,
+	">":  opGt,
+	">=": opGe,
+}
+
+func (m *Model) parseBinary(sc *exprScanner, cond bool, sep string, op exprOp, next func(*exprScanner, bool) (int, error)) (int, error) {
+	left, err := next(sc, cond)
 	if err != nil {
 		return noExpr, err
 	}
@@ -258,38 +248,24 @@ func (m *Model) parseOr(sc *exprScanner, cond bool) (int, error) {
 		if err != nil {
 			return noExpr, err
 		}
-		if tok != "||" {
+		if tok != sep {
 			sc.pos -= len(tok)
 			return left, nil
 		}
-		right, err := m.parseAnd(sc, cond)
+		right, err := next(sc, cond)
 		if err != nil {
 			return noExpr, err
 		}
-		left = m.addExpr(exprNode{op: opOr, a: left, b: right})
+		left = m.addExpr(exprNode{op: op, a: left, b: right})
 	}
 }
 
+func (m *Model) parseOr(sc *exprScanner, cond bool) (int, error) {
+	return m.parseBinary(sc, cond, "||", opOr, m.parseAnd)
+}
+
 func (m *Model) parseAnd(sc *exprScanner, cond bool) (int, error) {
-	left, err := m.parseUnary(sc, cond)
-	if err != nil {
-		return noExpr, err
-	}
-	for {
-		tok, err := sc.next()
-		if err != nil {
-			return noExpr, err
-		}
-		if tok != "&&" {
-			sc.pos -= len(tok)
-			return left, nil
-		}
-		right, err := m.parseUnary(sc, cond)
-		if err != nil {
-			return noExpr, err
-		}
-		left = m.addExpr(exprNode{op: opAnd, a: left, b: right})
-	}
+	return m.parseBinary(sc, cond, "&&", opAnd, m.parseUnary)
 }
 
 func (m *Model) parseUnary(sc *exprScanner, cond bool) (int, error) {
@@ -327,21 +303,8 @@ func (m *Model) parseUnary(sc *exprScanner, cond bool) (int, error) {
 	if err != nil {
 		return noExpr, err
 	}
-	var kind exprOp
-	switch op {
-	case "=":
-		kind = opEq
-	case "!=":
-		kind = opNe
-	case "<":
-		kind = opLt
-	case "<=":
-		kind = opLe
-	case ">":
-		kind = opGt
-	case ">=":
-		kind = opGe
-	default:
+	kind, ok := compareOps[op]
+	if !ok {
 		sc.pos = save
 		if cond {
 			left = m.conditionM(left)

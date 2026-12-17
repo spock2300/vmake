@@ -52,7 +52,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	var b strings.Builder
 	col := 0
 
-	unitsPrefix := optionDescStyle.Render(m.text(textUnitsLabel)) + " "
+	unitsPrefix := styleMuted.Render(m.text(textUnitsLabel)) + " "
 	b.WriteString(unitsPrefix)
 	col += lipgloss.Width(m.text(textUnitsLabel)) + 1
 
@@ -95,9 +95,9 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 			},
 		})
 		if i == activeIdx {
-			b.WriteString(optionNameStyle.Bold(true).Underline(true).Render(tag))
+			b.WriteString(styleSuccess.Bold(true).Underline(true).Render(tag))
 		} else {
-			b.WriteString(optionDescStyle.Render(tag))
+			b.WriteString(styleMuted.Render(tag))
 		}
 		col += w
 	}
@@ -119,7 +119,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		}
 		if len(metaParts) > 0 {
 			meta := "  (" + strings.Join(metaParts, " · ") + ")"
-			b.WriteString(optionDescStyle.Render(meta))
+			b.WriteString(styleMuted.Render(meta))
 		}
 	}
 

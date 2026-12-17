@@ -1,10 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -148,14 +149,8 @@ func discoverSymbolArtifacts(inspection *pipeline.Inspection, unit string) []sym
 			})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Unit != out[j].Unit {
-			return out[i].Unit < out[j].Unit
-		}
-		if out[i].Package != out[j].Package {
-			return out[i].Package < out[j].Package
-		}
-		return out[i].Target < out[j].Target
+	slices.SortFunc(out, func(a, b symcheck.Artifact) int {
+		return cmp.Or(cmp.Compare(a.Unit, b.Unit), cmp.Compare(a.Package, b.Package), cmp.Compare(a.Target, b.Target))
 	})
 	return out
 }

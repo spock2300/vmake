@@ -1,15 +1,16 @@
 package build
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/glob"
 	"github.com/spock2300/vmake/pkg/api"
 )
 
@@ -29,6 +30,21 @@ func newPathCanonCache() *pathCanonCache {
 	}
 }
 
+func (c *pathCanonCache) cached(table map[string]string, key string, compute func() string) string {
+	c.mu.Lock()
+	if hit, ok := table[key]; ok {
+		c.mu.Unlock()
+		return hit
+	}
+	c.mu.Unlock()
+
+	real := compute()
+	c.mu.Lock()
+	table[key] = real
+	c.mu.Unlock()
+	return real
+}
+
 // realPath resolves symlinks for abs using directory-level caching.
 // When abs itself is a symlink (or has not yet been created), it resolves via
 // filepath.EvalSymlinks or the nearest existing ancestor; for regular files
@@ -41,18 +57,7 @@ func (c *pathCanonCache) realPath(abs string) string {
 	if c == nil {
 		return evalCleanNearestAncestor(abs)
 	}
-	c.mu.Lock()
-	if hit, ok := c.real[abs]; ok {
-		c.mu.Unlock()
-		return hit
-	}
-	c.mu.Unlock()
-
-	real := c.resolveWithDirCache(abs)
-	c.mu.Lock()
-	c.real[abs] = real
-	c.mu.Unlock()
-	return real
+	return c.cached(c.real, abs, func() string { return c.resolveWithDirCache(abs) })
 }
 
 func (c *pathCanonCache) resolveWithDirCache(abs string) string {
@@ -78,18 +83,7 @@ func (c *pathCanonCache) resolveWithDirCache(abs string) string {
 }
 
 func (c *pathCanonCache) realDir(dir string) string {
-	c.mu.Lock()
-	if hit, ok := c.dirs[dir]; ok {
-		c.mu.Unlock()
-		return hit
-	}
-	c.mu.Unlock()
-
-	real := evalCleanNearestAncestor(dir)
-	c.mu.Lock()
-	c.dirs[dir] = real
-	c.mu.Unlock()
-	return real
+	return c.cached(c.dirs, dir, func() string { return evalCleanNearestAncestor(dir) })
 }
 
 type allowedInclude struct {
@@ -139,6 +133,10 @@ func (a allowedInclude) matches(absHeader string) bool {
 	return true
 }
 
+func (a allowedInclude) matchesEither(abs, real string) bool {
+	return a.matches(abs) || (real != "" && real != abs && a.matches(real))
+}
+
 type pkgDirEntry struct {
 	dir     string
 	pkgName string
@@ -156,11 +154,7 @@ func (a *headerAuditor) getHeaderOwners() *headerOwnerIndex {
 }
 
 func (a *headerAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
-	type dirPkg struct {
-		dir     string
-		pkgName string
-	}
-	seen := make(map[dirPkg]bool)
+	seen := make(map[pkgDirEntry]bool)
 	hasPkgAtDir := make(map[string]bool)
 
 	addEntry := func(pkgName, raw string, onlyIfUnowned bool) {
@@ -175,20 +169,14 @@ func (a *headerAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 			if onlyIfUnowned && hasPkgAtDir[p] {
 				continue
 			}
-			seen[dirPkg{dir: p, pkgName: pkgName}] = true
+			seen[pkgDirEntry{dir: p, pkgName: pkgName}] = true
 			if !onlyIfUnowned {
 				hasPkgAtDir[p] = true
 			}
 		}
 	}
 
-	pkgNames := make([]string, 0, len(a.env.Packages))
-	for name := range a.env.Packages {
-		pkgNames = append(pkgNames, name)
-	}
-	sort.Strings(pkgNames)
-
-	for _, name := range pkgNames {
+	for _, name := range slices.Sorted(maps.Keys(a.env.Packages)) {
 		if name == "" {
 			continue
 		}
@@ -233,18 +221,9 @@ func (a *headerAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 		}
 	}
 
-	entries := make([]pkgDirEntry, 0, len(seen))
-	for dp := range seen {
-		entries = append(entries, pkgDirEntry{dir: dp.dir, pkgName: dp.pkgName})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if len(entries[i].dir) != len(entries[j].dir) {
-			return len(entries[i].dir) > len(entries[j].dir)
-		}
-		if entries[i].dir != entries[j].dir {
-			return entries[i].dir < entries[j].dir
-		}
-		return entries[i].pkgName < entries[j].pkgName
+	entries := slices.Collect(maps.Keys(seen))
+	slices.SortFunc(entries, func(a, b pkgDirEntry) int {
+		return cmp.Or(cmp.Compare(len(b.dir), len(a.dir)), cmp.Compare(a.dir, b.dir), cmp.Compare(a.pkgName, b.pkgName))
 	})
 	return &headerOwnerIndex{entries: entries}
 }
@@ -388,7 +367,7 @@ func matchesAnyInclude(list []allowedInclude, absHeader, realHeader string) bool
 		return false
 	}
 	for _, inc := range list {
-		if inc.matches(absHeader) || (realHeader != "" && realHeader != absHeader && inc.matches(realHeader)) {
+		if inc.matchesEither(absHeader, realHeader) {
 			return true
 		}
 	}
@@ -400,13 +379,7 @@ func (r *ResolvedTarget) allowsIncludeDir(absDir, realDir string) bool {
 		return false
 	}
 	for _, inc := range r.AllowedPublicIncludes {
-		if inc.isFile || len(inc.rules) > 0 {
-			continue
-		}
-		if hasPathPrefix(absDir, inc.path) || (inc.realPath != "" && hasPathPrefix(absDir, inc.realPath)) {
-			return true
-		}
-		if realDir != "" && realDir != absDir && (hasPathPrefix(realDir, inc.path) || (inc.realPath != "" && hasPathPrefix(realDir, inc.realPath))) {
+		if !inc.isFile && len(inc.rules) == 0 && inc.matchesEither(absDir, realDir) {
 			return true
 		}
 	}
@@ -476,6 +449,13 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 	owners := a.getHeaderOwners()
 	t := node.Target
+	crossOwner := func(raw string) (string, string) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
+			return "", ""
+		}
+		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
+		return abs, a.crossPkgOwner(owners, node.PkgName, abs)
+	}
 
 	for _, raw := range t.Files() {
 		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
@@ -490,8 +470,7 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 			}
 			continue
 		}
-		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, stripGlobBase(raw)))
-		if owner := a.crossPkgOwner(owners, node.PkgName, abs); owner != "" {
+		if _, owner := crossOwner(stripGlobBase(raw)); owner != "" {
 			return fmt.Errorf(
 				"cross-package source path: target %s AddFiles(%q) points into package %q",
 				node.FullName, raw, owner,
@@ -499,9 +478,8 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		}
 	}
 
-	if prebuilt := t.Prebuilt(); strings.TrimSpace(prebuilt) != "" && !strings.HasPrefix(prebuilt, api.BindBuildDirToken()) {
-		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, prebuilt))
-		if owner := a.crossPkgOwner(owners, node.PkgName, abs); owner != "" {
+	if prebuilt := t.Prebuilt(); prebuilt != "" {
+		if _, owner := crossOwner(prebuilt); owner != "" {
 			return fmt.Errorf(
 				"cross-package prebuilt path: target %s SetPrebuilt(%q) points into package %q",
 				node.FullName, prebuilt, owner,
@@ -510,11 +488,7 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 
 	for _, raw := range t.PublicIncludes() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
-			continue
-		}
-		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
-		if owner := a.crossPkgOwner(owners, node.PkgName, abs); owner != "" {
+		if _, owner := crossOwner(raw); owner != "" {
 			return fmt.Errorf(
 				"cross-package public include: target %s AddPublicIncludes(%q) points into package %q",
 				node.FullName, raw, owner,
@@ -523,11 +497,7 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 	}
 
 	for _, raw := range t.Includes() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) {
-			continue
-		}
-		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
-		owner := a.crossPkgOwner(owners, node.PkgName, abs)
+		abs, owner := crossOwner(raw)
 		if owner == "" {
 			continue
 		}
@@ -574,8 +544,7 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		if !isParentRelative(raw) {
 			continue
 		}
-		abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
-		if owner := a.crossPkgOwner(owners, node.PkgName, abs); owner != "" {
+		if _, owner := crossOwner(raw); owner != "" {
 			return fmt.Errorf(
 				"cross-package relative input: target %s AddInputs(%q) escapes into package %q (use DepOutput, DepSrcDir, or DepPackageDir instead of ../)",
 				node.FullName, raw, owner,
@@ -700,25 +669,19 @@ func parseDirectIncludes(absSrc string) []directInclude {
 				ifDepth--
 			}
 		case "include":
-			if len(arg) < 3 {
+			if len(arg) < 3 || (arg[0] != '"' && arg[0] != '<') {
 				continue
 			}
+			closeCh := byte('>')
 			if arg[0] == '"' {
-				if end := strings.IndexByte(arg[1:], '"'); end > 0 {
-					out = append(out, directInclude{
-						spec:    arg[1 : 1+end],
-						quoted:  true,
-						guarded: ifDepth > 0,
-					})
-				}
-			} else if arg[0] == '<' {
-				if end := strings.IndexByte(arg[1:], '>'); end > 0 {
-					out = append(out, directInclude{
-						spec:    arg[1 : 1+end],
-						quoted:  false,
-						guarded: ifDepth > 0,
-					})
-				}
+				closeCh = '"'
+			}
+			if end := strings.IndexByte(arg[1:], closeCh); end > 0 {
+				out = append(out, directInclude{
+					spec:    arg[1 : 1+end],
+					quoted:  arg[0] == '"',
+					guarded: ifDepth > 0,
+				})
 			}
 		}
 	}
@@ -750,23 +713,16 @@ type headerObservation struct {
 	skipVisCheck bool   // already validated as publicly allowed
 }
 
-func (a *headerAuditor) auditObservation(resolved *ResolvedTarget, src string, obs headerObservation) error {
-	if obs.owner == "" {
-		return nil
-	}
-	if !obs.skipVisCheck && !resolved.allowsHeader(obs.absPath, obs.realPath) {
-		return headerInclusionError(resolved, src, a.displayHeaderPath(obs.absPath, obs.display), obs.owner)
-	}
-	if obs.checkTrans && !resolved.allowsDirectHeader(obs.absPath, obs.realPath) {
-		return transitiveInclusionError(resolved, src, obs.directSpec, obs.owner)
-	}
-	return nil
-}
-
 func (a *headerAuditor) auditObservations(resolved *ResolvedTarget, src string, stream []headerObservation) error {
 	for _, obs := range stream {
-		if err := a.auditObservation(resolved, src, obs); err != nil {
-			return err
+		if obs.owner == "" {
+			continue
+		}
+		if !obs.skipVisCheck && !resolved.allowsHeader(obs.absPath, obs.realPath) {
+			return headerInclusionError(resolved, src, a.displayHeaderPath(obs.absPath, obs.display), obs.owner)
+		}
+		if obs.checkTrans && !resolved.allowsDirectHeader(obs.absPath, obs.realPath) {
+			return transitiveInclusionError(resolved, src, obs.directSpec, obs.owner)
 		}
 	}
 	return nil
@@ -1120,26 +1076,7 @@ func CheckExistingBuildBoundaries(
 			continue
 		}
 
-		excludes := node.Target.ExcludedFiles()
-		for _, rawPattern := range node.Target.Files() {
-			if strings.HasPrefix(rawPattern, api.BindBuildDirToken()) && !hasBuildKey {
-				continue
-			}
-			pattern := rawPattern
-			if hasBuildKey {
-				pattern = expandBuildDirToken(effBuildDir, rawPattern)
-			}
-			files, err := glob.Match(pattern, pkgInfo.SourceDir)
-			if err != nil {
-				continue
-			}
-			for _, f := range files {
-				if !matchesAny(f, excludes) {
-					resolved.SourceFiles = append(resolved.SourceFiles, f)
-				}
-			}
-		}
-		resolved.SourceFiles = unique(resolved.SourceFiles)
+		resolved.SourceFiles, _ = matchTargetSourceFiles(node.Target, pkgInfo.SourceDir, effBuildDir, true)
 
 		for _, src := range resolved.SourceFiles {
 			checkedDepFile := false

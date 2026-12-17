@@ -2,9 +2,10 @@ package repo
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/jsonio"
@@ -60,12 +61,7 @@ func SelectNativeVersionMulti(versions map[string]string, constraints []string) 
 	if len(versions) == 0 {
 		return "", "", fmt.Errorf("no versions available")
 	}
-	keys := make([]string, 0, len(versions))
-	for k := range versions {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	selected, err := api.BindSelectVersion("native", keys, constraints)
+	selected, err := api.BindSelectVersion("native", slices.Sorted(maps.Keys(versions)), constraints)
 	if err != nil {
 		return "", "", err
 	}

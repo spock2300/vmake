@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 
 	"github.com/spock2300/vmake/pkg/build"
 )
@@ -41,20 +40,12 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 		if err := os.MkdirAll(uStage, 0755); err != nil {
 			return err
 		}
-		installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, uStage)
-		installer.Outputs = outputs
-		installer.SetInstallType(opts.InstallType)
-		if u.InstallClosure.Active != nil {
-			installer.SetClosure(u.InstallClosure)
-		}
-		if err := installUnitPackages(ctx, u, installer, uStage); err != nil {
-			return fmt.Errorf("unit %q: %w", u.Name, err)
-		}
-		if err := installer.InstallAll(ctx.Context); err != nil {
+		unitFiles, err := runUnitInstaller(ctx, u, uStage, uStage, opts.InstallType, outputs)
+		if err != nil {
 			return fmt.Errorf("unit %q: %w", u.Name, err)
 		}
 
-		for _, f := range installer.InstalledFiles() {
+		for _, f := range unitFiles {
 			rel, relErr := filepath.Rel(uStage, f.Destination)
 			if relErr != nil {
 				return fmt.Errorf("unit %q: compute relative install path for %s: %w", u.Name, f.Destination, relErr)
@@ -103,7 +94,7 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 	}
 
 	for i := range allFiles {
-		sort.Strings(allFiles[i].Units)
+		slices.Sort(allFiles[i].Units)
 	}
 	result.InstallFiles = allFiles
 	return nil

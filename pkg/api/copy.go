@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
 )
@@ -49,14 +48,10 @@ func CopyFile(src, dest string) error {
 type CopyFilter func(path string, isDir bool) bool
 
 func CopyDir(src, dest string) error {
-	return copyDirWithFilter(src, dest, nil)
+	return CopyDirWithFilter(src, dest, nil)
 }
 
 func CopyDirWithFilter(src, dest string, filter CopyFilter) error {
-	return copyDirWithFilter(src, dest, filter)
-}
-
-func copyDirWithFilter(src, dest string, filter CopyFilter) error {
 	src = filepath.Clean(src)
 	srcInfo, err := os.Stat(src)
 	if err != nil {
@@ -76,7 +71,7 @@ func copyDirWithFilter(src, dest string, filter CopyFilter) error {
 	if err != nil {
 		return err
 	}
-	if rel, err := filepath.Rel(realSrc, realDest); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if fs.WithinDir(realSrc, realDest) {
 		return fmt.Errorf("copy directory %s: destination %s is inside source", src, dest)
 	}
 	return fs.Walk(src, func(srcPath string, info os.FileInfo, err error) error {
@@ -103,7 +98,7 @@ func copyDirWithFilter(src, dest string, filter CopyFilter) error {
 			if err != nil {
 				return err
 			}
-			if rel, err := filepath.Rel(realDest, realPath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			if fs.WithinDir(realDest, realPath) {
 				return fmt.Errorf("copy directory %s: source path %s reaches destination %s", src, srcPath, dest)
 			}
 		}

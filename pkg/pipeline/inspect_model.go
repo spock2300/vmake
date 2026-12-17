@@ -1,15 +1,17 @@
 package pipeline
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -298,7 +300,9 @@ func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx 
 		}
 		out = append(out, facts)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Target.Name() < out[j].Target.Name() })
+	slices.SortFunc(out, func(a, b TargetFacts) int {
+		return cmp.Compare(a.Target.Name(), b.Target.Name())
+	})
 	return out, nil
 }
 
@@ -329,31 +333,19 @@ func targetRefListOf(ctx *RuntimeContext, fromPkg string, raw []string) []string
 }
 
 func targetDepsOf(ctx *RuntimeContext, fromPkg string, target *api.Target, node *resolver.PackageNode) []string {
-	rawDeps := target.Deps()
-	deps := make([]string, len(rawDeps))
-	for i, dep := range rawDeps {
-		deps[i] = canonicalDepRef(ctx, fromPkg, dep)
+	deps := targetRefListOf(ctx, fromPkg, target.Deps())
+	if deps == nil {
+		deps = []string{}
 	}
 	pkgDeps := ctx.packageDeps(fromPkg)
 	if !target.UsesRequires() || node == nil || len(pkgDeps) == 0 {
 		return deps
 	}
-	seen := make(map[string]bool, len(pkgDeps)+len(deps))
-	out := make([]string, 0, len(pkgDeps)+len(deps))
+	combined := make([]string, 0, len(pkgDeps)+len(deps))
 	for _, depPkg := range pkgDeps {
-		item := depPkg + ":*"
-		if !seen[item] {
-			seen[item] = true
-			out = append(out, item)
-		}
+		combined = append(combined, depPkg+":*")
 	}
-	for _, dep := range deps {
-		if !seen[dep] {
-			seen[dep] = true
-			out = append(out, dep)
-		}
-	}
-	return out
+	return dedupeStrings(append(combined, deps...))
 }
 
 func declaredFlags(flags, seeded []string) []string {
@@ -376,23 +368,18 @@ func installPathsOf(placement build.ArtifactPlacement) []string {
 		return nil
 	}
 	var raw []string
-	seen := make(map[string]bool)
-	for _, outFile := range append(append([]string{}, placement.VoidOutputs...), placement.PostLinkOutputs...) {
+	for _, outFile := range slices.Concat(placement.VoidOutputs, placement.PostLinkOutputs) {
 		base := filepath.Base(outFile)
 		if base == "" || base == "." || base == string(filepath.Separator) {
 			continue
 		}
-		dest := filepath.ToSlash(filepath.Join(placement.InstallDirPath("."), base))
-		if !seen[dest] {
-			seen[dest] = true
-			raw = append(raw, dest)
-		}
+		raw = append(raw, filepath.ToSlash(filepath.Join(placement.InstallDirPath("."), base)))
 	}
 	if len(raw) == 0 {
 		return nil
 	}
-	sort.Strings(raw)
-	return raw
+	slices.Sort(raw)
+	return slices.Compact(raw)
 }
 
 func graphDiagnostic(issue GraphIssue) Diagnostic {
@@ -449,11 +436,7 @@ func collectContainerFacts(ctx *RuntimeContext, needed NeededSet) []ContainerFac
 		return nil
 	}
 	usages := containerUsages(ctx.DepGraph, needed)
-	ids := make([]string, 0, len(ctx.DepGraph.Containers))
-	for id := range ctx.DepGraph.Containers {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(ctx.DepGraph.Containers))
 	out := make([]ContainerFacts, 0, len(ids))
 	for _, id := range ids {
 		c := ctx.DepGraph.Containers[id]
@@ -496,14 +479,11 @@ func nativeSelected(ctx *RuntimeContext, node *resolver.PackageNode) string {
 	return ""
 }
 
-func nativeCommit(ctx *RuntimeContext, node *resolver.PackageNode) string {
-	if node == nil || !node.IsNative() || ctx == nil || ctx.DepGraph == nil {
-		return ""
-	}
-	if c := ctx.DepGraph.Containers[node.Container]; c != nil {
-		return c.Commit
-	}
-	return ""
+func applyLinkFacts(facts *PackageFacts, link *buildscript.SourceLink) {
+	facts.Linked = true
+	facts.LinkPath = link.Path
+	facts.Commit = link.Commit
+	facts.Version = resolver.LocalLinkVersion
 }
 
 func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts *PackageFacts, overwriteEmptyCommit bool) {
@@ -512,11 +492,8 @@ func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.Packag
 			facts.URL = urls[0]
 		}
 	}
-	if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
-		facts.Linked = true
-		facts.LinkPath = node.Source.Link.Path
-		facts.Commit = node.Source.Link.Commit
-		facts.Version = resolver.LocalLinkVersion
+	if isLocalSourceLink(node) {
+		applyLinkFacts(facts, node.Source.Link)
 		return
 	}
 	query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: resolver.LockSectionSource}
@@ -525,10 +502,6 @@ func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.Packag
 	if overwriteEmptyCommit || decision.Commit != "" {
 		facts.Commit = decision.Commit
 	}
-}
-
-func localGitMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts *PackageFacts) {
-	applyOwnGitMetadata(ctx, name, node, facts, true)
 }
 
 func remoteMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts *PackageFacts) {
@@ -546,14 +519,15 @@ func remoteMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode
 			return
 		}
 		if node.Source.Link != nil {
-			facts.Linked = true
-			facts.LinkPath = node.Source.Link.Path
-			facts.Commit = node.Source.Link.Commit
-			facts.Version = resolver.LocalLinkVersion
+			applyLinkFacts(facts, node.Source.Link)
 			return
 		}
+		cVer, cCommit := "", ""
+		if c != nil {
+			cVer, cCommit = c.Version, c.Commit
+		}
 		query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: resolver.LockSectionContainer}
-		decision := query.Decide(node.Container, nativeSelected(ctx, node), nativeCommit(ctx, node))
+		decision := query.Decide(node.Container, cVer, cCommit)
 		facts.Version = decision.Version
 		if facts.Commit == "" {
 			facts.Commit = decision.Commit

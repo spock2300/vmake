@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"fmt"
 	"maps"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -48,23 +47,7 @@ func newDeclarationSet(ctx *RuntimeContext, graph *UnifiedGraph, in *Inspection,
 }
 
 func (d *declarationSet) snapshot() GraphFacts {
-	facts := d.facts
-	facts.Packages = append([]string(nil), facts.Packages...)
-	facts.Roots = append([]string(nil), facts.Roots...)
-	facts.Targets = append([]string(nil), facts.Targets...)
-	facts.PackageEdges = append([]PackageEdge(nil), facts.PackageEdges...)
-	facts.TargetEdges = append([]TargetEdge(nil), facts.TargetEdges...)
-	facts.Issues = append([]GraphIssue(nil), facts.Issues...)
-	facts.Needed = facts.Needed.Clone()
-	facts.PackageDeps = make(map[string][]string, len(d.facts.PackageDeps))
-	for k, v := range d.facts.PackageDeps {
-		facts.PackageDeps[k] = append([]string(nil), v...)
-	}
-	facts.TargetDeps = make(map[string][]string, len(d.facts.TargetDeps))
-	for k, v := range d.facts.TargetDeps {
-		facts.TargetDeps[k] = append([]string(nil), v...)
-	}
-	return facts
+	return d.facts.clone()
 }
 
 func auditBoundaries(ctx *RuntimeContext, in *Inspection, graph *UnifiedGraph, rootDir string) []build.BoundaryViolation {
@@ -100,8 +83,4 @@ func (d *declarationSet) declareProbe(ctx *RuntimeContext, pkgName string) (*api
 		globalVals = d.inspection.GlobalValues
 	}
 	return DeclareTargets(ctx, pkgName, dirs, tc, globalVals)
-}
-
-func (d *declarationSet) probeReason(pkgName string, err error) string {
-	return fmt.Sprintf("cannot declare targets for %s: %v", pkgName, err)
 }

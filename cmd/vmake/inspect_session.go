@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
@@ -40,12 +41,9 @@ const (
 )
 
 func openFailure(stage string, err error) *pipeline.InspectionFailure {
-	var local *optionOverrideError
-	var override *pipeline.OverrideError
-	switch {
-	case errors.As(err, &local):
+	if local, ok := errors.AsType[*optionOverrideError](err); ok {
 		stage, err = stageOverride, local.err
-	case errors.As(err, &override):
+	} else if override, ok := errors.AsType[*pipeline.OverrideError](err); ok {
 		stage, err = stageOverride, override.Err
 	}
 	kind := pipeline.Classify(err)
@@ -134,6 +132,21 @@ func splitUnitQuery(raw string) (query, unitName string, err error) {
 		return "", "", err
 	}
 	return query, unitName, nil
+}
+
+func resolveUnitQuery(raw string, units []string) (query, unitQuery string, resolved []string, err error) {
+	query, unitQuery, err = splitUnitQuery(raw)
+	if err != nil {
+		return "", "", nil, err
+	}
+	resolved = append([]string(nil), units...)
+	if unitQuery != "" {
+		if len(resolved) > 0 && !slices.Contains(resolved, unitQuery) {
+			return "", "", nil, fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(resolved, ","))
+		}
+		resolved = []string{unitQuery}
+	}
+	return query, unitQuery, resolved, nil
 }
 
 // lockPolicyFor is the single construction of a command's lock policy: a

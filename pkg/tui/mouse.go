@@ -156,7 +156,7 @@ func (m *Model) optionLines() []optionLine {
 			} else if group == "Advanced" {
 				group = m.text(textAdvancedGroup)
 			}
-			text = groupStyle.Render("── " + group + " " + strings.Repeat("─", max(nameWidth+valWidth+2-lipgloss.Width(group), 3)))
+			text = styleMutedBold.Render("── " + group + " " + strings.Repeat("─", max(nameWidth+valWidth+2-lipgloss.Width(group), 3)))
 		case rowOption:
 			text = m.renderOptionAligned(row.item, selected, nameWidth, valWidth)
 		case rowAdvancedToggle:

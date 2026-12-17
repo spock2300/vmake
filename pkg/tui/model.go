@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -236,7 +238,7 @@ func (m *Model) toolchainDiagnostics() string {
 		messages = append(messages, m.textf(textToolchainErrors, len(errs)))
 	}
 	if conflict := m.ed().ChipConflict(); conflict != "" {
-		messages = append(messages, conflictValueStyle.Render(m.textf(textChipConflict, conflict)))
+		messages = append(messages, styleDangerBold.Render(m.textf(textChipConflict, conflict)))
 		return strings.Join(messages, "\n")
 	}
 	name := m.ed().SelectedToolchain()
@@ -307,58 +309,68 @@ func (m *Model) rebuildFlat() {
 	m.treeWidth = calcTreeWidthForHost(m.flat, m.optCounts, m.hostPackages)
 }
 
-func flattenTreeSearch(nodes []*TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) []*TreeNode {
-	q = strings.ToLower(q)
+func flattenTreeIf(nodes []*TreeNode, keep func(*TreeNode) bool, respectExpanded bool) []*TreeNode {
 	var result []*TreeNode
 	for _, n := range nodes {
-		if searchVisible(n, q, options, globalOptions) {
-			result = append(result, n)
-			if len(n.Children) > 0 {
-				result = append(result, flattenTreeSearch(n.Children, q, options, globalOptions)...)
-			}
+		if keep != nil && !keep(n) {
+			continue
+		}
+		result = append(result, n)
+		if (!respectExpanded || n.Expanded) && len(n.Children) > 0 {
+			result = append(result, flattenTreeIf(n.Children, keep, respectExpanded)...)
 		}
 	}
 	return result
 }
 
-func nodeDirectMatch(n *TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) bool {
-	if n == nil || n.IsGroup || n.PkgName == "" || isSyntheticGroupPkg(n.PkgName) {
-		return false
-	}
+func flattenTreeSearch(nodes []*TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) []*TreeNode {
 	q = strings.ToLower(q)
-	if strings.Contains(strings.ToLower(n.Name), q) {
-		return true
-	}
-	if n.PkgName != GlobalPkgName && strings.Contains(strings.ToLower(n.PkgName), q) {
-		return true
-	}
-	var opts map[string]*api.Option
-	if n.PkgName == GlobalPkgName {
-		opts = globalOptions
-	} else {
-		opts = options[n.PkgName]
-	}
+	return flattenTreeIf(nodes, func(n *TreeNode) bool {
+		return searchVisible(n, q, options, globalOptions)
+	}, false)
+}
+
+func matchedOptionInMap(opts map[string]*api.Option, q string) string {
 	for name, opt := range opts {
 		if strings.Contains(strings.ToLower(name), q) || strings.Contains(strings.ToLower(opt.Description()), q) {
-			return true
+			return name
 		}
 	}
-	return false
+	return ""
+}
+
+func nodeMatch(n *TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) (bool, string) {
+	if n == nil || n.IsGroup || n.PkgName == "" || isSyntheticGroupPkg(n.PkgName) {
+		return false, ""
+	}
+	if strings.Contains(strings.ToLower(n.Name), q) || (n.PkgName != GlobalPkgName && strings.Contains(strings.ToLower(n.PkgName), q)) {
+		return true, ""
+	}
+	opts := options[n.PkgName]
+	if n.PkgName == GlobalPkgName {
+		opts = globalOptions
+	}
+	if opt := matchedOptionInMap(opts, q); opt != "" {
+		return true, opt
+	}
+	return false, ""
+}
+
+func nodeDirectMatch(n *TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) bool {
+	matched, _ := nodeMatch(n, strings.ToLower(q), options, globalOptions)
+	return matched
 }
 
 func searchVisible(n *TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) bool {
 	if n.PkgName == "" && !n.IsGroup {
 		return true
 	}
-	if nodeDirectMatch(n, q, options, globalOptions) {
+	if matched, _ := nodeMatch(n, q, options, globalOptions); matched {
 		return true
 	}
-	for _, c := range n.Children {
-		if searchVisible(c, q, options, globalOptions) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(n.Children, func(c *TreeNode) bool {
+		return searchVisible(c, q, options, globalOptions)
+	})
 }
 
 func (m *Model) findFirstMatch(query string) (pkgName, optName string) {
@@ -373,21 +385,8 @@ func (m *Model) findFirstMatch(query string) (pkgName, optName string) {
 }
 
 func searchNodeMatch(n *TreeNode, q string, options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) (pkgName, optName string) {
-	if !n.IsGroup && n.PkgName != "" && !isSyntheticGroupPkg(n.PkgName) {
-		if strings.Contains(strings.ToLower(n.Name), q) || (n.PkgName != GlobalPkgName && strings.Contains(strings.ToLower(n.PkgName), q)) {
-			return n.PkgName, ""
-		}
-		var opts map[string]*api.Option
-		if n.PkgName == GlobalPkgName {
-			opts = globalOptions
-		} else {
-			opts = options[n.PkgName]
-		}
-		for name, opt := range opts {
-			if strings.Contains(strings.ToLower(name), q) || strings.Contains(strings.ToLower(opt.Description()), q) {
-				return n.PkgName, name
-			}
-		}
+	if matched, opt := nodeMatch(n, q, options, globalOptions); matched {
+		return n.PkgName, opt
 	}
 	for _, c := range n.Children {
 		if p, o := searchNodeMatch(c, q, options, globalOptions); p != "" {
@@ -424,6 +423,14 @@ func expandToPkgRec(n *TreeNode, target string) bool {
 	return false
 }
 
+func (m *Model) findFlatIndex(pred func(*TreeNode) bool) int {
+	return slices.IndexFunc(m.flat, pred)
+}
+
+func (m *Model) findFlatPkg(pkgName string) int {
+	return m.findFlatIndex(func(n *TreeNode) bool { return !n.IsGroup && n.PkgName == pkgName })
+}
+
 func (m *Model) jumpToMatch(pkgName, optName string) bool {
 	if pkgName == "" {
 		return false
@@ -431,12 +438,7 @@ func (m *Model) jumpToMatch(pkgName, optName string) bool {
 	locate := func() int {
 		m.expandToPkg(pkgName)
 		m.rebuildFlat()
-		for i, n := range m.flat {
-			if !n.IsGroup && n.PkgName == pkgName {
-				return i
-			}
-		}
-		return -1
+		return m.findFlatPkg(pkgName)
 	}
 	idx := locate()
 	if idx < 0 && m.hideEmptyPkgs {
@@ -450,32 +452,21 @@ func (m *Model) jumpToMatch(pkgName, optName string) bool {
 	m.treeCursor = idx
 	m.selectCurrentNode()
 	if optName != "" {
-		visible := m.visibleOptions()
-		found := false
-		for i, item := range visible {
-			if item.Name == optName {
-				m.optCursor = i
-				found = true
-				break
+		matchOpt := func(item OptionItem) bool { return item.Name == optName }
+		i := slices.IndexFunc(m.visibleOptions(), matchOpt)
+		if i < 0 && !m.showAdvanced {
+			if slices.ContainsFunc(m.optItems, func(item OptionItem) bool {
+				return item.Name == optName && item.Opt != nil && item.Opt.IsAdvanced()
+			}) {
+				m.showAdvanced = true
+				i = slices.IndexFunc(m.visibleOptions(), matchOpt)
 			}
 		}
-		if !found && !m.showAdvanced {
-			for _, item := range m.optItems {
-				if item.Name == optName && item.Opt != nil && item.Opt.IsAdvanced() {
-					m.showAdvanced = true
-					for i, v := range m.visibleOptions() {
-						if v.Name == optName {
-							m.optCursor = i
-							found = true
-							break
-						}
-					}
-					break
-				}
+		if i >= 0 {
+			m.optCursor = i
+			if m.guideAvailable() {
+				m.setGuidePage(guideOptions)
 			}
-		}
-		if found && m.guideAvailable() {
-			m.setGuidePage(guideOptions)
 		}
 	}
 	m.focusArea = 0
@@ -505,32 +496,17 @@ func (m *Model) filteredMatchCount() int {
 
 func (m *Model) matchedOptionIn(pkg, query string) string {
 	ed := m.ed()
-	q := strings.ToLower(query)
-	var opts map[string]*api.Option
+	opts := ed.Options[pkg]
 	if pkg == GlobalPkgName {
 		opts = ed.GlobalOptions
-	} else {
-		opts = ed.Options[pkg]
 	}
-	for name, opt := range opts {
-		if strings.Contains(strings.ToLower(name), q) || strings.Contains(strings.ToLower(opt.Description()), q) {
-			return name
-		}
-	}
-	return ""
+	return matchedOptionInMap(opts, strings.ToLower(query))
 }
 
 func flattenTreeFiltered(nodes []*TreeNode, optCounts map[string]int, kconfigs map[string][]*api.KConfigEntry) []*TreeNode {
-	var result []*TreeNode
-	for _, n := range nodes {
-		if isDisplayable(n, optCounts, kconfigs) {
-			result = append(result, n)
-			if n.Expanded && len(n.Children) > 0 {
-				result = append(result, flattenTreeFiltered(n.Children, optCounts, kconfigs)...)
-			}
-		}
-	}
-	return result
+	return flattenTreeIf(nodes, func(n *TreeNode) bool {
+		return isDisplayable(n, optCounts, kconfigs)
+	}, true)
 }
 
 func isDisplayable(n *TreeNode, optCounts map[string]int, kconfigs map[string][]*api.KConfigEntry) bool {
@@ -623,68 +599,35 @@ func buildRemoteGroupNode(packages []buildscript.Source, localSet map[string]boo
 			}
 		}
 	}
-	return buildRemoteGroupFromSet(remoteSet, false)
+	return buildRemoteGroupFromSet(remoteSet)
 }
 
-func buildRemoteGroupFromSet(remoteSet map[string]bool, expanded bool) *TreeNode {
+func buildRemoteGroupFromSet(remoteSet map[string]bool) *TreeNode {
 	if len(remoteSet) == 0 {
 		return nil
 	}
 
-	type subEntry struct {
-		rel  string
-		full string
-	}
-	grouped := make(map[string][]subEntry)
-	var roots []string
-	seenRoot := make(map[string]bool)
-
+	grouped := make(map[string][]string)
+	rootSet := make(map[string]bool)
 	for name := range remoteSet {
 		root, rel := remoteRootAndRel(name)
-		if !seenRoot[root] {
-			seenRoot[root] = true
-			roots = append(roots, root)
-		}
+		rootSet[root] = true
 		if rel != "" {
-			grouped[root] = append(grouped[root], subEntry{rel: rel, full: name})
+			grouped[root] = append(grouped[root], rel)
 		}
 	}
-	sort.Strings(roots)
 
 	remoteNode := &TreeNode{
-		Name:     "Remote",
-		PkgName:  RemoteGroupPkgName,
-		Expanded: expanded,
-		IsGroup:  true,
-		Depth:    1,
+		Name:    "Remote",
+		PkgName: RemoteGroupPkgName,
+		IsGroup: true,
+		Depth:   1,
 	}
 
-	for _, root := range roots {
-		trieRoot := &remoteTrieNode{
-			name:     root,
-			fullPath: root,
-			byName:   make(map[string]*remoteTrieNode),
-		}
-		for _, sub := range grouped[root] {
-			cur := trieRoot
-			curPath := root
-			for _, seg := range strings.Split(sub.rel, "/") {
-				if seg == "" {
-					continue
-				}
-				curPath += "/" + seg
-				next, ok := cur.byName[seg]
-				if !ok {
-					next = &remoteTrieNode{
-						name:     seg,
-						fullPath: curPath,
-						byName:   make(map[string]*remoteTrieNode),
-					}
-					cur.children = append(cur.children, next)
-					cur.byName[seg] = next
-				}
-				cur = next
-			}
+	for _, root := range slices.Sorted(maps.Keys(rootSet)) {
+		trieRoot := newRemoteTrieNode(root, root)
+		for _, rel := range grouped[root] {
+			trieRoot.insert(rel)
 		}
 		rootNode := &TreeNode{
 			Name:       root,
@@ -692,11 +635,9 @@ func buildRemoteGroupFromSet(remoteSet map[string]bool, expanded bool) *TreeNode
 			IsExternal: true,
 			IsGroup:    !remoteSet[root],
 			Depth:      2,
-			Children:   buildRemoteTreeNodes(trieRoot, remoteSet, 3),
+			Children:   trieRoot.toTreeNodes(remoteSet, "", 3),
 		}
-		if len(rootNode.Children) > 0 {
-			rootNode.Expanded = true
-		}
+		rootNode.Expanded = len(rootNode.Children) > 0
 		remoteNode.Children = append(remoteNode.Children, rootNode)
 	}
 	setChildPrefixes(remoteNode.Children)
@@ -710,27 +651,50 @@ type remoteTrieNode struct {
 	byName   map[string]*remoteTrieNode
 }
 
-func buildRemoteTreeNodes(t *remoteTrieNode, remoteSet map[string]bool, depth int) []*TreeNode {
+func newRemoteTrieNode(name, fullPath string) *remoteTrieNode {
+	return &remoteTrieNode{name: name, fullPath: fullPath, byName: make(map[string]*remoteTrieNode)}
+}
+
+func (t *remoteTrieNode) insert(rel string) {
+	cur := t
+	curPath := t.fullPath
+	for seg := range strings.SplitSeq(rel, "/") {
+		if seg == "" {
+			continue
+		}
+		curPath += "/" + seg
+		next, ok := cur.byName[seg]
+		if !ok {
+			next = newRemoteTrieNode(seg, curPath)
+			cur.children = append(cur.children, next)
+			cur.byName[seg] = next
+		}
+		cur = next
+	}
+}
+
+func (t *remoteTrieNode) toTreeNodes(pkgSet map[string]bool, containerID string, depth int) []*TreeNode {
 	if len(t.children) == 0 {
 		return nil
 	}
-	sort.Slice(t.children, func(i, j int) bool {
-		return t.children[i].name < t.children[j].name
-	})
-	var nodes []*TreeNode
+	slices.SortFunc(t.children, func(a, b *remoteTrieNode) int { return cmp.Compare(a.name, b.name) })
+	nodes := make([]*TreeNode, 0, len(t.children))
 	for _, c := range t.children {
-		node := &TreeNode{
+		isReal := pkgSet[c.fullPath]
+		pkgName := c.fullPath
+		if containerID != "" && !isReal {
+			pkgName = dirGroupPkgName(containerID, strings.TrimPrefix(c.fullPath, containerID+"/"))
+		}
+		children := c.toTreeNodes(pkgSet, containerID, depth+1)
+		nodes = append(nodes, &TreeNode{
 			Name:       c.name,
-			PkgName:    c.fullPath,
+			PkgName:    pkgName,
 			IsExternal: true,
-			IsGroup:    !remoteSet[c.fullPath],
+			IsGroup:    !isReal,
 			Depth:      depth,
-		}
-		node.Children = buildRemoteTreeNodes(c, remoteSet, depth+1)
-		if len(node.Children) > 0 {
-			node.Expanded = true
-		}
-		nodes = append(nodes, node)
+			Children:   children,
+			Expanded:   len(children) > 0,
+		})
 	}
 	setChildPrefixes(nodes)
 	return nodes
@@ -755,14 +719,7 @@ func setChildPrefixes(children []*TreeNode) {
 }
 
 func flattenTree(nodes []*TreeNode) []*TreeNode {
-	var result []*TreeNode
-	for _, n := range nodes {
-		result = append(result, n)
-		if n.Expanded && len(n.Children) > 0 {
-			result = append(result, flattenTree(n.Children)...)
-		}
-	}
-	return result
+	return flattenTreeIf(nodes, nil, true)
 }
 
 func (m *Model) selectFirstPkg() {
@@ -795,24 +752,20 @@ func groupAndSortOptions(opts map[string]*api.Option) []OptionItem {
 		}
 		groups[group] = append(groups[group], OptionItem{Name: name, Group: group, Opt: opt})
 	}
-	var groupNames []string
-	for g := range groups {
-		groupNames = append(groupNames, g)
-	}
-	sort.Slice(groupNames, func(i, j int) bool {
-		a, b := groupNames[i], groupNames[j]
-		if a == "Advanced" && b != "Advanced" {
-			return false
+	groupNames := slices.Collect(maps.Keys(groups))
+	slices.SortFunc(groupNames, func(a, b string) int {
+		if (a == "Advanced") != (b == "Advanced") {
+			if a == "Advanced" {
+				return 1
+			}
+			return -1
 		}
-		if b == "Advanced" && a != "Advanced" {
-			return true
-		}
-		return a < b
+		return cmp.Compare(a, b)
 	})
 	var items []OptionItem
 	for _, g := range groupNames {
 		gItems := groups[g]
-		sort.Slice(gItems, func(i, j int) bool { return gItems[i].Name < gItems[j].Name })
+		slices.SortFunc(gItems, func(a, b OptionItem) int { return cmp.Compare(a.Name, b.Name) })
 		items = append(items, gItems...)
 	}
 	return items
@@ -844,14 +797,6 @@ func (m *Model) buildOptionItems() {
 		filtered[name] = opt
 	}
 	m.optItems = groupAndSortOptions(filtered)
-}
-
-func (m *Model) selectedOptions() map[string]*api.Option {
-	ed := m.ed()
-	if m.selectedPkg == GlobalPkgName {
-		return ed.GlobalOptions
-	}
-	return ed.Options[m.selectedPkg]
 }
 
 func (m *Model) getValue(name string) any {
@@ -888,30 +833,18 @@ func (m *Model) refreshPreview() {
 		}
 		m.rebuildFlat()
 		if curPkg != "" {
-			found := false
-			for i, n := range m.flat {
-				if !n.IsGroup && n.PkgName == curPkg {
-					m.treeCursor = i
-					found = true
-					break
-				}
-			}
-			if !found {
+			idx := m.findFlatPkg(curPkg)
+			if idx < 0 {
 				m.expandToPkg(curPkg)
 				m.rebuildFlat()
-				for i, n := range m.flat {
-					if !n.IsGroup && n.PkgName == curPkg {
-						m.treeCursor = i
-						break
-					}
-				}
+				idx = m.findFlatPkg(curPkg)
+			}
+			if idx >= 0 {
+				m.treeCursor = idx
 			}
 		} else if curGroup != "" {
-			for i, n := range m.flat {
-				if n.IsGroup && n.PkgName == curGroup {
-					m.treeCursor = i
-					break
-				}
+			if idx := m.findFlatIndex(func(n *TreeNode) bool { return n.IsGroup && n.PkgName == curGroup }); idx >= 0 {
+				m.treeCursor = idx
 			}
 		}
 		if len(m.flat) > 0 && m.treeCursor >= len(m.flat) {
@@ -919,14 +852,6 @@ func (m *Model) refreshPreview() {
 		}
 		m.ensureTreeCursorVisible()
 	}
-}
-
-func (m *Model) currentChipProfile() (api.ChipProfile, bool) {
-	return m.ed().CurrentChipProfile()
-}
-
-func (m *Model) applyChipProfile(chip string) {
-	m.ed().ApplyChipProfile(chip)
 }
 
 func (m *Model) visibleOptions() []OptionItem {
@@ -1072,40 +997,15 @@ func (m *Model) totalOptRows() int {
 }
 
 func (m *Model) ensureTreeCursorVisible() {
-	contentH := m.chrome().contentH
-	drawH := treeItemRows(contentH, m.filterActive || m.filterInput != "", len(m.flat))
-	total := len(m.flat)
-	if total == 0 {
+	if len(m.flat) == 0 {
 		return
 	}
-	if drawH >= total {
-		m.treeOff = 0
-		return
-	}
-	if m.treeCursor < m.treeOff {
-		m.treeOff = m.treeCursor
-	}
-	if m.treeCursor >= m.treeOff+drawH {
-		m.treeOff = m.treeCursor - drawH + 1
-	}
-	maxOff := total - drawH
-	if m.treeOff > maxOff {
-		m.treeOff = maxOff
-	}
-	if m.treeOff < 0 {
-		m.treeOff = 0
-	}
+	drawH := treeItemRows(m.chrome().contentH, m.filterActive || m.filterInput != "", len(m.flat))
+	m.treeOff = scrollOffset(m.treeOff, m.treeCursor, len(m.flat), drawH)
 }
 
 func (m *Model) optCountFor(pkgName string) int {
-	if m.optCounts == nil {
-		return 0
-	}
 	return m.optCounts[pkgName]
-}
-
-func (m *Model) origValue(name string) any {
-	return m.ed().Orig(m.selectedPkg, name)
 }
 
 func (m *Model) isOptionModified(name string) bool {
@@ -1124,16 +1024,8 @@ func (m *Model) resetOptionToDefault(name string) {
 	m.refreshPreview()
 }
 
-func (m *Model) clearGlobalValue(name string) {
-	m.ed().Revert("", name)
-}
-
 func (m *Model) declaredDefault(name string) any {
 	return m.ed().DeclaredDefault(m.selectedPkg, name)
-}
-
-func (m *Model) chipTargetsApply(profile api.ChipProfile, toolchainName string) bool {
-	return m.ed().ChipTargetsApply(profile, toolchainName)
 }
 
 func (m *Model) displayFallback(name string) any {
@@ -1148,35 +1040,21 @@ func (m *Model) modifiedCount() int {
 	return m.sess().TotalModifiedCount()
 }
 
-func (m *Model) isOptionModifiedGlobal(name string) bool {
-	return m.ed().IsModified("", name)
-}
-
 func (m *Model) isOptionModifiedPkg(pkgName, name string) bool {
 	return m.ed().IsModified(pkgName, name)
 }
 
-func (m *Model) sparseValues() map[string]map[string]any {
-	return m.ed().SparseValues()
-}
-
-func (m *Model) sparseGlobalValues() map[string]any {
-	return m.ed().SparseGlobalValues()
+func (m *Model) openListOverlay(kind overlayKind, opt string, values []string, cursor int) {
+	m.overlay = kind
+	m.choiceOpt = opt
+	m.choiceValues = values
+	m.choiceOff = 0
+	m.choiceCursor = cursor
 }
 
 func (m *Model) openChoiceOverlay(name string, choices []string) {
-	m.overlay = overlayChoice
-	m.choiceOpt = name
-	m.choiceValues = choices
-	m.choiceOff = 0
-	current := formatValue(m.getValue(name))
-	m.choiceCursor = 0
-	for i, v := range choices {
-		if v == current {
-			m.choiceCursor = i
-			break
-		}
-	}
+	cursor := max(0, slices.Index(choices, formatValue(m.getValue(name))))
+	m.openListOverlay(overlayChoice, name, choices, cursor)
 }
 
 func (m *Model) closeOverlay() {

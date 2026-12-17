@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -22,7 +23,7 @@ func layoutFromExecPath(execPath string) (root, msystem string, ok bool) {
 
 	msysDir := path.Dir(path.Dir(core))
 	msystem = strings.ToLower(path.Base(msysDir))
-	if !isKnownMsystem(msystem) {
+	if !slices.Contains(knownMsystems, msystem) {
 		return "", "", false
 	}
 
@@ -49,7 +50,7 @@ func layoutFromGitPath(gitPath string) (root, msystem string, ok bool) {
 
 	// <root>\<msystem>\bin\git.exe
 	parent := path.Dir(binDir)
-	if m := strings.ToLower(path.Base(parent)); isKnownMsystem(m) {
+	if m := strings.ToLower(path.Base(parent)); slices.Contains(knownMsystems, m) {
 		root = path.Dir(parent)
 		if isDir(path.Join(root, "usr", "bin")) {
 			return root, m, true
@@ -87,15 +88,6 @@ func userlandDirs(root, msystem string) []string {
 		}
 	}
 	return dirs
-}
-
-func isKnownMsystem(name string) bool {
-	for _, m := range knownMsystems {
-		if m == name {
-			return true
-		}
-	}
-	return false
 }
 
 // toSlash normalizes a Windows path to forward slashes so that path (not

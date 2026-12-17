@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -106,20 +107,7 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 		resolved = root.ResolvedConfig
 	}
 	if resolved == nil {
-		u := &config.ResolvedUnit{
-			Name:    config.DefaultUnitName,
-			Roots:   configRootOverrides(root),
-			Install: true,
-			Config:  root.Config.Clone(),
-		}
-		resolved = &config.ResolvedProjectConfig{
-			MultiUnit: false,
-			Path:      root.ConfigPath,
-			Leaf:      root.Config,
-			Units:     []*config.ResolvedUnit{u},
-			UnitMap:   map[string]*config.ResolvedUnit{config.DefaultUnitName: u},
-			UnitOrder: []string{config.DefaultUnitName},
-		}
+		resolved = defaultResolvedConfig(root)
 	}
 
 	unitErr := func(unit string, err error) error {
@@ -286,27 +274,35 @@ func (ctx *RuntimeContext) packageOrder() []string {
 	return nil
 }
 
+func defaultResolvedConfig(ctx *RuntimeContext) *config.ResolvedProjectConfig {
+	u := &config.ResolvedUnit{
+		Name:    config.DefaultUnitName,
+		Roots:   configRootOverrides(ctx),
+		Install: true,
+		Config:  ctx.Config.Clone(),
+	}
+	return &config.ResolvedProjectConfig{
+		MultiUnit: false,
+		Path:      ctx.ConfigPath,
+		Leaf:      ctx.Config,
+		Units:     []*config.ResolvedUnit{u},
+		UnitMap:   map[string]*config.ResolvedUnit{config.DefaultUnitName: u},
+		UnitOrder: []string{config.DefaultUnitName},
+	}
+}
+
 func (ctx *RuntimeContext) kconfigPresetFor(pkgName string) string {
 	if ctx == nil {
 		return ""
 	}
-	if ctx.kconfigPresets != nil {
-		if preset := ctx.kconfigPresets[pkgName]; preset != "" {
-			return preset
-		}
-	}
+	var configPreset, scriptPreset string
 	if ctx.Config != nil {
-		if preset := config.GetEntry(ctx.Config, pkgName).SelectedPreset; preset != "" {
-			return preset
-		}
+		configPreset = config.GetEntry(ctx.Config, pkgName).SelectedPreset
 	}
 	if entries := ctx.facts().kconfigs[pkgName]; len(entries) > 0 {
-		if preset := entries[0].SelectedPreset(); preset != "" {
-			return preset
-		}
-		return entries[0].DefaultPreset()
+		scriptPreset = cmp.Or(entries[0].SelectedPreset(), entries[0].DefaultPreset())
 	}
-	return ""
+	return cmp.Or(ctx.kconfigPresets[pkgName], configPreset, scriptPreset)
 }
 
 func depsForNode(graph *resolver.Graph, activeDeps map[string][]string, name string) []string {

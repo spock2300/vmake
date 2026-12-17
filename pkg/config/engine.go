@@ -7,7 +7,6 @@ import (
 	"maps"
 	"runtime"
 	"slices"
-	"sort"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -150,7 +149,6 @@ type EffectiveConfig struct {
 	evalErr         error
 	active          map[string]bool
 	activeDeps      map[string][]string
-	roots           []string
 	diagnostics     []Diagnostic
 	platform        api.Platform
 	platformErr     error
@@ -169,10 +167,9 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		globalDefs:      maps.Clone(in.GlobalOptions),
 		order:           append([]string(nil), in.Order...),
 		lookupToolchain: in.LookupToolchain,
-		derived:         cloneNestedAny(in.DerivedOptions),
-		derivedOwners:   cloneNestedString(in.DerivedOwners),
+		derived:         CloneNestedMap(in.DerivedOptions),
+		derivedOwners:   CloneNestedMap(in.DerivedOwners),
 		activeDeps:      make(map[string][]string, len(in.Packages)),
-		roots:           append([]string(nil), in.Roots...),
 	}
 	if ec.derived == nil {
 		ec.derived = make(map[string]map[string]any)
@@ -237,25 +234,21 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 func foldEvalTiers(tiers []ConfigTier, cfg *ConfigFile) (*ConfigFile, tierSourceMap) {
 	eff := newConfigFile()
 	prov := newTierSourceMap()
-	if len(tiers) > 0 {
-		for _, tier := range tiers {
-			if tier.Config == nil {
-				continue
-			}
-			src := tier.Source
-			if src == "" {
-				src = ProvenanceUnit
-			}
-			applyLayerData(eff, configLayerData(tier.Config), src, &prov)
-			if tier.Config.Description != "" {
-				eff.Description = tier.Config.Description
-			}
-		}
-		return eff, prov
+	if len(tiers) == 0 && cfg != nil {
+		tiers = []ConfigTier{{Source: ProvenanceUnit, Config: cfg}}
 	}
-	if cfg != nil {
-		eff.Description = cfg.Description
-		applyLayerData(eff, configLayerData(cfg), ProvenanceUnit, &prov)
+	for _, tier := range tiers {
+		if tier.Config == nil {
+			continue
+		}
+		src := tier.Source
+		if src == "" {
+			src = ProvenanceUnit
+		}
+		applyLayerData(eff, configLayerData(tier.Config), src, &prov)
+		if tier.Config.Description != "" {
+			eff.Description = tier.Config.Description
+		}
 	}
 	return eff, prov
 }
@@ -280,35 +273,25 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 			Provenance: ProvenanceDefault,
 		}
 	}
-	for name, value := range BuildGlobalValues(ec.foldedCfg) {
-		if value == nil {
-			continue
-		}
-		if value == "" && isTargetOption(name) {
-			continue
-		}
-		prov := tierProvOrUnit(ec.tierProv.global[name])
-		projectGlobals[name] = value
-		ec.Globals[name] = ResolvedOption{
-			Value:      value,
-			Provenance: prov,
-			Explicit:   true,
+	apply := func(vals map[string]any, provFor func(string) Provenance) {
+		for name, value := range vals {
+			if value == nil || (value == "" && isTargetOption(name)) {
+				continue
+			}
+			projectGlobals[name] = value
+			ec.Globals[name] = ResolvedOption{
+				Value:      value,
+				Provenance: provFor(name),
+				Explicit:   true,
+			}
 		}
 	}
-	for name, value := range in.GlobalOverrides {
-		if value == nil {
-			continue
-		}
-		if value == "" && isTargetOption(name) {
-			continue
-		}
-		projectGlobals[name] = value
-		ec.Globals[name] = ResolvedOption{
-			Value:      value,
-			Provenance: ProvenanceOverride,
-			Explicit:   true,
-		}
-	}
+	apply(BuildGlobalValues(ec.foldedCfg), func(name string) Provenance {
+		return tierProvOrUnit(ec.tierProv.global[name])
+	})
+	apply(in.GlobalOverrides, func(string) Provenance {
+		return ProvenanceOverride
+	})
 	ec.projectGlobals = projectGlobals
 
 	if tc, _, ok := ec.explicitToolchain(in); ok {
@@ -344,13 +327,13 @@ func (ec *EffectiveConfig) packageOrder() []string {
 		}
 	}
 	if len(out) < len(ec.schemas) {
-		var extra []string
+		extra := make([]string, 0, len(ec.schemas)-len(out))
 		for name := range ec.schemas {
 			if !seen[name] {
 				extra = append(extra, name)
 			}
 		}
-		sort.Strings(extra)
+		slices.Sort(extra)
 		out = append(out, extra...)
 	}
 	return out
@@ -389,11 +372,9 @@ func (ec *EffectiveConfig) resolveActiveChipAndToolchain(in EvalInput) {
 			if info := ec.lookupToolchain(pref); !info.Available {
 				msg := fmt.Sprintf("chip package %s prefers toolchain %q, which is not available", ec.activeChip.Owner, pref)
 				if info.Err != nil {
-					msg = fmt.Sprintf("chip package %s prefers toolchain %q, which is not available: %v; install or trust the toolchain extension, or select a toolchain explicitly",
-						ec.activeChip.Owner, pref, info.Err)
-				} else {
-					msg += "; install or trust the toolchain extension, or select a toolchain explicitly"
+					msg += fmt.Sprintf(": %v", info.Err)
 				}
+				msg += "; install or trust the toolchain extension, or select a toolchain explicitly"
 				ec.diagnostics = append(ec.diagnostics, Diagnostic{
 					Kind:      DiagToolchainMissing,
 					Blocking:  true,
@@ -415,26 +396,49 @@ func (ec *EffectiveConfig) resolveActiveChipAndToolchain(in EvalInput) {
 		}
 	}
 
-	if ec.activeChip.Profile.Name != "" && ec.chipTargetsApplyFor(ec.activeChip.Profile, ec.Toolchain) {
-		ec.fillGlobalTargetDefaults(ec.activeChip.Profile.TargetOS, ec.activeChip.Profile.TargetTriple, ProvenanceChip, ec.activeChip.Owner)
+	ec.fillTargetDefaults(ec.Globals, ec.Toolchain, true)
+}
+
+func (ec *EffectiveConfig) recordChipConflict(known bool, pkg, msg string, hasExplicitTC bool) {
+	ec.diagnostics = append(ec.diagnostics, Diagnostic{
+		Kind:     DiagChipConflict,
+		Blocking: !hasExplicitTC,
+		Package:  pkg,
+		Message:  msg,
+	})
+	ec.activeChip = ActiveChipState{Known: known}
+	if !hasExplicitTC {
+		ec.activeChip.Conflict = msg
 	}
-	if ec.Toolchain != "" {
-		osVal, tripleVal := ec.lookupTargetDefaults(ec.Toolchain)
-		ec.fillGlobalTargetDefaults(osVal, tripleVal, ProvenanceToolchain, ec.Toolchain)
+}
+
+func (ec *EffectiveConfig) scanUniqueChip(order []string, active map[string]bool) (profile api.ChipProfile, owner, conflictPkg, conflictMsg string) {
+	for _, name := range order {
+		if active != nil && !active[name] {
+			continue
+		}
+		schema, ok := ec.schemas[name]
+		if !ok || schema.Host || schema.ChipProfile.Name == "" {
+			continue
+		}
+		if profile.Name == "" {
+			profile, owner = schema.ChipProfile, name
+			continue
+		}
+		if profile != schema.ChipProfile {
+			msg := fmt.Sprintf("active chip profile conflict: %s declares %q, %s declares %q",
+				owner, profile.Name, name, schema.ChipProfile.Name)
+			return api.ChipProfile{}, "", name, msg
+		}
 	}
+	return profile, owner, "", ""
 }
 
 func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 	if in.ActiveChip != nil {
 		if in.ActiveChip.Conflict != "" {
-			ec.diagnostics = append(ec.diagnostics, Diagnostic{
-				Kind:     DiagChipConflict,
-				Blocking: !hasExplicitTC,
-				Message:  in.ActiveChip.Conflict,
-			})
-			if hasExplicitTC {
-				ec.activeChip = ActiveChipState{Known: in.ActiveChip.Known}
-			} else {
+			ec.recordChipConflict(in.ActiveChip.Known, "", in.ActiveChip.Conflict, hasExplicitTC)
+			if !hasExplicitTC {
 				ec.activeChip = *in.ActiveChip
 			}
 			return
@@ -466,43 +470,15 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 	}
 
 	if ec.active != nil {
-		var profile api.ChipProfile
-		var owner string
-		for _, name := range order {
-			if !ec.active[name] {
-				continue
-			}
-			schema, ok := ec.schemas[name]
-			if !ok || schema.Host || schema.ChipProfile.Name == "" {
-				continue
-			}
-			if profile.Name == "" {
-				profile, owner = schema.ChipProfile, name
-				continue
-			}
-			if profile != schema.ChipProfile {
-				msg := fmt.Sprintf("active chip profile conflict: %s declares %q, %s declares %q",
-					owner, profile.Name, name, schema.ChipProfile.Name)
-				ec.diagnostics = append(ec.diagnostics, Diagnostic{
-					Kind:     DiagChipConflict,
-					Blocking: !hasExplicitTC,
-					Package:  name,
-					Message:  msg,
-				})
-				if hasExplicitTC {
-					ec.activeChip = ActiveChipState{Known: true}
-				} else {
-					ec.activeChip = ActiveChipState{Known: true, Conflict: msg}
-				}
-				return
-			}
+		profile, owner, conflictPkg, conflictMsg := ec.scanUniqueChip(order, ec.active)
+		if conflictMsg != "" {
+			ec.recordChipConflict(true, conflictPkg, conflictMsg, hasExplicitTC)
+			return
 		}
-
 		if len(knownChips) == 0 {
 			ec.activeChip = ActiveChipState{Known: true}
 			return
 		}
-
 		if profile.Name == "" {
 			ec.activeChip = ActiveChipState{Known: true}
 			if configuredChip != "" {
@@ -522,7 +498,6 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 			}
 			return
 		}
-
 		if configuredChip != "" && configuredChip != profile.Name {
 			ec.diagnostics = append(ec.diagnostics, Diagnostic{
 				Kind:     DiagChipMismatch,
@@ -564,25 +539,13 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 		}
 	}
 
-	unique := make(map[api.ChipProfile]string)
-	for _, name := range order {
-		schema := ec.schemas[name]
-		if schema.Host || schema.ChipProfile.Name == "" {
-			continue
+	if profile, owner, _, conflictMsg := ec.scanUniqueChip(order, nil); conflictMsg == "" && profile.Name != "" {
+		ec.activeChip = ActiveChipState{
+			Known:   false,
+			Profile: profile,
+			Owner:   owner,
 		}
-		if _, exists := unique[schema.ChipProfile]; !exists {
-			unique[schema.ChipProfile] = name
-		}
-	}
-	if len(unique) == 1 {
-		for profile, owner := range unique {
-			ec.activeChip = ActiveChipState{
-				Known:   false,
-				Profile: profile,
-				Owner:   owner,
-			}
-			return
-		}
+		return
 	}
 	ec.activeChip = ActiveChipState{Known: false}
 }
@@ -613,22 +576,31 @@ func (ec *EffectiveConfig) lookupTargetDefaults(tcName string) (string, string) 
 	return info.TargetOS, info.TargetTriple
 }
 
-func (ec *EffectiveConfig) fillGlobalTargetDefaults(os, triple string, prov Provenance, owner string) {
-	for name, def := range map[string]string{
-		api.TargetOSOptionName:     os,
-		api.TargetTripleOptionName: triple,
-	} {
-		if def == "" {
-			continue
+func (ec *EffectiveConfig) fillTargetDefaults(dst map[string]ResolvedOption, tcName string, withOwner bool) {
+	apply := func(osVal, tripleVal string, prov Provenance, owner string) {
+		for _, kv := range [2][2]string{
+			{api.TargetOSOptionName, osVal},
+			{api.TargetTripleOptionName, tripleVal},
+		} {
+			if kv[1] == "" {
+				continue
+			}
+			if cur, ok := dst[kv[0]]; ok && cur.Value != nil && cur.Value != "" {
+				continue
+			}
+			res := ResolvedOption{Value: kv[1], Provenance: prov}
+			if withOwner {
+				res.Owner = owner
+			}
+			dst[kv[0]] = res
 		}
-		if cur, ok := ec.Globals[name]; ok && cur.Value != nil && cur.Value != "" {
-			continue
-		}
-		ec.Globals[name] = ResolvedOption{
-			Value:      def,
-			Provenance: prov,
-			Owner:      owner,
-		}
+	}
+	if ec.activeChip.Profile.Name != "" && ec.chipTargetsApplyFor(ec.activeChip.Profile, tcName) {
+		apply(ec.activeChip.Profile.TargetOS, ec.activeChip.Profile.TargetTriple, ProvenanceChip, ec.activeChip.Owner)
+	}
+	if tcName != "" {
+		osVal, tripleVal := ec.lookupTargetDefaults(tcName)
+		apply(osVal, tripleVal, ProvenanceToolchain, tcName)
 	}
 }
 
@@ -677,7 +649,7 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 		if len(ready) == 0 {
 			break
 		}
-		sort.Strings(ready)
+		slices.Sort(ready)
 
 		for _, name := range ready {
 			processed[name] = true
@@ -840,21 +812,20 @@ func (ec *EffectiveConfig) declaredOptions(pkg string, visGlobals map[string]any
 
 	for k, v := range visGlobals {
 		if _, exists := resolved[k]; !exists {
-			prov := ProvenanceDefault
-			explicit := false
-			if gRes, ok := ec.Globals[k]; ok {
-				prov = gRes.Provenance
-				explicit = gRes.Explicit
-			}
-			resolved[k] = ResolvedOption{
-				Value:      v,
-				Provenance: prov,
-				Explicit:   explicit,
-			}
+			resolved[k] = ec.resolvedGlobalFallback(k, v)
 		}
 	}
 
 	return resolved
+}
+
+func (ec *EffectiveConfig) resolvedGlobalFallback(key string, value any) ResolvedOption {
+	res := ResolvedOption{Value: value, Provenance: ProvenanceDefault}
+	if gRes, ok := ec.Globals[key]; ok {
+		res.Provenance = gRes.Provenance
+		res.Explicit = gRes.Explicit
+	}
+	return res
 }
 
 func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals map[string]any) map[string]ResolvedOption {
@@ -878,13 +849,7 @@ func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals
 	pkgOverrides := ec.pkgOverrides[pkg]
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
 		if value := baseGlobals[key]; value != nil && value != "" {
-			prov := ProvenanceDefault
-			explicit := false
-			if gRes, ok := ec.Globals[key]; ok {
-				prov = gRes.Provenance
-				explicit = gRes.Explicit
-			}
-			out[key] = ResolvedOption{Value: value, Provenance: prov, Explicit: explicit}
+			out[key] = ec.resolvedGlobalFallback(key, value)
 		}
 		if opt := pkgOpts[key]; opt != nil && !opt.IsGlobal() {
 			if def := opt.Default(); def != nil && def != "" {
@@ -904,29 +869,8 @@ func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals
 		defaultTC = tc
 	}
 	pkgTC := ec.PackageToolchainWithDefault(pkg, defaultTC)
-	if ec.activeChip.Profile.Name != "" && ec.chipTargetsApplyFor(ec.activeChip.Profile, pkgTC) {
-		fillResolvedTargetDefaults(out, ec.activeChip.Profile.TargetOS, ec.activeChip.Profile.TargetTriple, ProvenanceChip)
-	}
-	if pkgTC != "" {
-		osVal, tripleVal := ec.lookupTargetDefaults(pkgTC)
-		fillResolvedTargetDefaults(out, osVal, tripleVal, ProvenanceToolchain)
-	}
+	ec.fillTargetDefaults(out, pkgTC, false)
 	return out
-}
-
-func fillResolvedTargetDefaults(dst map[string]ResolvedOption, os, triple string, prov Provenance) {
-	for name, def := range map[string]string{
-		api.TargetOSOptionName:     os,
-		api.TargetTripleOptionName: triple,
-	} {
-		if def == "" {
-			continue
-		}
-		if cur, ok := dst[name]; ok && cur.Value != nil && cur.Value != "" {
-			continue
-		}
-		dst[name] = ResolvedOption{Value: def, Provenance: prov}
-	}
 }
 
 func (ec *EffectiveConfig) chipTargetsApplyFor(profile api.ChipProfile, tcName string) bool {
@@ -998,24 +942,15 @@ func (ec *EffectiveConfig) GlobalOption(name string) (ResolvedOption, bool) {
 }
 
 func (ec *EffectiveConfig) ActiveChipProfile() api.ChipProfile {
-	if ec == nil {
-		return api.ChipProfile{}
-	}
-	return ec.activeChip.Profile
+	return ec.ActiveChipState().Profile
 }
 
 func (ec *EffectiveConfig) ActiveChipOwner() string {
-	if ec == nil {
-		return ""
-	}
-	return ec.activeChip.Owner
+	return ec.ActiveChipState().Owner
 }
 
 func (ec *EffectiveConfig) ChipConflict() string {
-	if ec == nil {
-		return ""
-	}
-	return ec.activeChip.Conflict
+	return ec.ActiveChipState().Conflict
 }
 
 type Ref struct {
@@ -1223,11 +1158,7 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 	globalVals := BuildGlobalValues(ec.foldedCfg)
 	names := ec.order
 	if len(names) == 0 {
-		seen := make(map[string]bool, len(ec.Packages))
-		for name := range ec.Packages {
-			seen[name] = true
-		}
-		names = slices.Sorted(maps.Keys(seen))
+		names = slices.Sorted(maps.Keys(ec.Packages))
 	}
 	result := make(map[string]map[string]any)
 	for _, name := range names {
@@ -1297,11 +1228,7 @@ func ProjectPackageOptions(values map[string]any, defs, globalDefs map[string]*a
 	if query {
 		acc.MergeGlobals(globalDefs, globalValues)
 	}
-	names := make([]string, 0, len(defs))
-	for name := range defs {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(defs))
 	out := make([]OptionValue, 0, len(names))
 	for _, name := range names {
 		def := defs[name]
@@ -1337,6 +1264,10 @@ func typedOptionValue(acc *api.ConfigAccessor, typ api.OptionType, name string) 
 	}
 }
 
+func GlobalVisibleToPackage(isLocal bool, pkgOpts map[string]*api.Option, name string, opt *api.Option) bool {
+	return opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal())
+}
+
 func (ec *EffectiveConfig) VisibleGlobalOptions(pkg string) map[string]*api.Option {
 	if ec == nil || len(ec.globalDefs) == 0 {
 		return nil
@@ -1347,10 +1278,7 @@ func (ec *EffectiveConfig) VisibleGlobalOptions(pkg string) map[string]*api.Opti
 	}
 	visible := make(map[string]*api.Option, len(ec.globalDefs))
 	for name, opt := range ec.globalDefs {
-		if opt == nil {
-			continue
-		}
-		if opt.ExportDefine() || schema.Local || (schema.Options[name] != nil && schema.Options[name].IsGlobal()) {
+		if opt != nil && GlobalVisibleToPackage(schema.Local, schema.Options, name, opt) {
 			visible[name] = opt
 		}
 	}
@@ -1375,7 +1303,7 @@ func (ec *EffectiveConfig) visibleGlobalValuesFor(pkg string, globalValues map[s
 	visible := make(map[string]any, len(globalValues))
 	for name, val := range globalValues {
 		opt := ec.globalDefs[name]
-		if opt == nil || opt.ExportDefine() || schema.Local || (schema.Options[name] != nil && schema.Options[name].IsGlobal()) {
+		if opt == nil || GlobalVisibleToPackage(schema.Local, schema.Options, name, opt) {
 			visible[name] = val
 		}
 	}
@@ -1386,14 +1314,14 @@ func (ec *EffectiveConfig) DerivedOptions() map[string]map[string]any {
 	if ec == nil {
 		return nil
 	}
-	return cloneNestedAny(ec.derived)
+	return CloneNestedMap(ec.derived)
 }
 
 func (ec *EffectiveConfig) DerivedOwners() map[string]map[string]string {
 	if ec == nil {
 		return nil
 	}
-	return cloneNestedString(ec.derivedOwners)
+	return CloneNestedMap(ec.derivedOwners)
 }
 
 func (ec *EffectiveConfig) ActivePackages() map[string]bool {
@@ -1451,22 +1379,11 @@ func checkedPlatform(values map[string]any, owner string) (api.Platform, error) 
 	return api.Platform{OS: os, Triple: triple}, nil
 }
 
-func cloneNestedAny(in map[string]map[string]any) map[string]map[string]any {
+func CloneNestedMap[V any](in map[string]map[string]V) map[string]map[string]V {
 	if in == nil {
 		return nil
 	}
-	out := make(map[string]map[string]any, len(in))
-	for k, v := range in {
-		out[k] = maps.Clone(v)
-	}
-	return out
-}
-
-func cloneNestedString(in map[string]map[string]string) map[string]map[string]string {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]map[string]string, len(in))
+	out := make(map[string]map[string]V, len(in))
 	for k, v := range in {
 		out[k] = maps.Clone(v)
 	}

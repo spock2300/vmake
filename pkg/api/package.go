@@ -2,10 +2,11 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -334,38 +335,12 @@ func BindSelectVersion(name string, versions, constraints []string) (string, err
 		parsedConstraints = append(parsedConstraints, pc)
 	}
 
-	anchors := make([]Version, 0, len(parsedConstraints))
-	for _, pc := range parsedConstraints {
-		anchors = append(anchors, pc.Version)
-	}
-
-	candidates := make([]string, 0, len(versions))
-	for _, v := range versions {
-		pv, ok := ParseVersion(v)
-		if !ok {
-			continue
-		}
-		if matchesAll(pv, parsedConstraints) && prereleaseAllowed(pv, anchors) {
-			candidates = append(candidates, v)
-		}
-	}
-
-	if len(candidates) == 0 {
+	selected, ok := matchConstraints(versions, parsedConstraints)
+	if !ok {
 		return "", fmt.Errorf("no version matching [%s] for %s (available: %v)",
 			strings.Join(constraints, ", "), name, versions)
 	}
-
-	selected, _ := pickHighest(candidates)
 	return selected, nil
-}
-
-func matchesAll(v Version, constraints []Constraint) bool {
-	for _, c := range constraints {
-		if !c.Match(v) {
-			return false
-		}
-	}
-	return true
 }
 
 func (p *Package) GitURLs() []string           { return p.gitURLs }
@@ -384,9 +359,6 @@ func (p *Package) GetRequires() *Requires {
 func (p *Package) GetRef(version string) string    { return p.versions[version] }
 func (p *Package) GetPatches() []string            { return p.patches }
 func (p *Package) RecipeDir() string               { return p.scriptDir }
-func (p *Package) hostHasConfigureDepsFuncs() bool { return len(p.configureDepsFuncs) > 0 }
-func (p *Package) hostHasCleanFuncs() bool         { return len(p.cleanFuncs) > 0 }
-func (p *Package) hostHasBuildFuncs() bool         { return len(p.buildFuncs) > 0 }
 func (p *Package) hostGetPackageFunc() PackageFunc { return p.packageFunc }
 
 func normalizeScriptPanic(pkgName string, r any) *BuildScriptError {
@@ -419,26 +391,6 @@ func execFuncs[T any](pkgName, dir string, funcs []T, fn func(T)) {
 			fn(f)
 		}
 	})
-}
-
-func (p *Package) hostExecConfigFuncs(dir string, fn func(ConfigFunc)) {
-	execFuncs(p.name, dir, p.configFuncs, fn)
-}
-
-func (p *Package) hostExecConfigureDepsFuncs(dir string, fn func(ConfigureDepsFunc)) {
-	execFuncs(p.name, dir, p.configureDepsFuncs, fn)
-}
-
-func (p *Package) hostExecBuildFuncs(dir string, fn func(BuildFunc)) {
-	execFuncs(p.name, dir, p.buildFuncs, fn)
-}
-
-func (p *Package) hostExecInstallFuncs(dir string, fn func(InstallFunc)) {
-	execFuncs(p.name, dir, p.installFuncs, fn)
-}
-
-func (p *Package) hostExecCleanFuncs(dir string, fn func(CleanFunc)) {
-	execFuncs(p.name, dir, p.cleanFuncs, fn)
 }
 
 func (p *Package) ScriptModuleDir(modulePath string) string {
@@ -545,11 +497,7 @@ func BindPatchedKConfig(text string, patches map[string]string) string {
 		return text
 	}
 	lines := strings.Split(text, "\n")
-	keys := make([]string, 0, len(patches))
-	for k := range patches {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(patches))
 	for i, line := range lines {
 		for _, old := range keys {
 			if patchLineMatches(line, old) {

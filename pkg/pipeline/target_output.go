@@ -17,7 +17,7 @@ func (s *declareStage) targetResolverInput(mode targetRefMode, op targetRefOp, c
 		CallerCtx:    currentCtx,
 		CallerTarget: callerTarget,
 		RawRef:       rawRef,
-		KnownTargets: s.resolveDepTargets(),
+		KnownTargets: s.allTargets,
 		PkgDirs:      func(pkg string) *api.PkgDirs { return s.source.pkgDirs[pkg] },
 		TargetOS: func(pkg string) string {
 			return targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkg], s.source.layouts[pkg])

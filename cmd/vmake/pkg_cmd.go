@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -72,13 +72,8 @@ func printSourceLinks(w io.Writer, links map[string]string) {
 	if len(links) == 0 {
 		return
 	}
-	names := make([]string, 0, len(links))
-	for name := range links {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	fmt.Fprintln(w, "Source links:")
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(links)) {
 		fmt.Fprintf(w, "  %s -> %s\n", name, links[name])
 	}
 }
@@ -219,7 +214,7 @@ After unlink, the next build uses the existing lock entry when present.`,
 			projectDir := findProjectDir()
 			fatalErr(kconfig.CheckRecovery(projectDir))
 			name, path := args[0], args[1]
-			abs, err := pipeline.ValidateSourceLink(commandContext(), projectDir, getDepsDir(), getReposDir(), name, path)
+			abs, err := pipeline.ValidateSourceLink(context.Background(), projectDir, getDepsDir(), getReposDir(), name, path)
 			fatalErr(err)
 			if err := ensureLocalLinkIgnored(projectDir); err != nil {
 				fatalErr(err)
@@ -266,10 +261,6 @@ to re-resolve newer versions; project pins and version constraints still apply.`
 	}
 }
 
-func commandContext() context.Context {
-	return context.Background()
-}
-
 func ensureLocalLinkIgnored(projectDir string) error {
 	rel := filepath.ToSlash(filepath.Join(".vmake", config.LocalFileName))
 	opts := iexec.RunOptions{Dir: projectDir, Quiet: true, CaptureStderr: true}
@@ -279,28 +270,7 @@ func ensureLocalLinkIgnored(projectDir string) error {
 			return fmt.Errorf("%s is tracked by git; add it to .gitignore before linking", rel)
 		}
 	}
-	gitignore := filepath.Join(projectDir, ".gitignore")
-	content, _ := os.ReadFile(gitignore)
-	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "!") {
-			continue
-		}
-		if line == rel || line == ".vmake/" || line == ".vmake" || line == ".vmake/*" {
-			return nil
-		}
-	}
-	f, err := os.OpenFile(gitignore, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if len(content) > 0 && !strings.HasSuffix(string(content), "\n") {
-		if _, err := f.WriteString("\n"); err != nil {
-			return err
-		}
-	}
-	_, err = f.WriteString(rel + "\n")
+	_, err := ensureGitignoreEntry(projectDir, rel, rel, ".vmake/", ".vmake", ".vmake/*")
 	return err
 }
 

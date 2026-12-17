@@ -9,7 +9,7 @@ import (
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-func (s *Scheduler) compileAll(resolved *ResolvedTarget, pkgInfo *PkgInfo) ([]string, bool, error) {
+func (s *Scheduler) compileAll(resolved *ResolvedTarget) ([]string, bool, error) {
 	numFiles := len(resolved.SourceFiles)
 
 	numWorkers := s.numWorkers
@@ -45,9 +45,8 @@ func (s *Scheduler) compileAll(resolved *ResolvedTarget, pkgInfo *PkgInfo) ([]st
 					if ctx.Err() != nil {
 						return
 					}
-					src := resolved.SourceFiles[idx]
-					objPath, deps, changed, err := s.compileSourceChanged(ctx, resolved, src)
-					results[idx] = compileResult{src: src, objPath: objPath, deps: deps, changed: changed, err: err}
+					objPath, _, changed, err := s.compileSourceChanged(ctx, resolved, resolved.SourceFiles[idx])
+					results[idx] = compileResult{objPath: objPath, changed: changed}
 					if err != nil {
 						firstError.Do(func() {
 							firstErr = err
@@ -154,9 +153,7 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 			s.stats.RecordCompile(resolved.Node.FullName, src)
 		}
 		vlog.Info("  CC %s", src)
-		compiler := *prof.compiler
-		compiler.targetOS = s.targetOS(resolved.Node.PkgName)
-		deps, err := compiler.ExecutePlanContext(ctx, plan, src, objRel, workDir)
+		deps, err := planner.ExecutePlanContext(ctx, plan, src, objRel, workDir)
 		if err != nil {
 			return nil, err
 		}

@@ -20,96 +20,56 @@ func (app *cliApp) newExtCmd() *cobra.Command {
 		Use: "ext", Short: "Manage extension repositories",
 		Long: `Manage extension repositories that contain plugins and compiler definitions for vmake.`,
 	}
-	add, remove, list, update, provision := app.newExtAddCmd(), app.newExtRemoveCmd(), app.newExtListCmd(), app.newExtUpdateCmd(), app.newExtProvisionCmd()
-	trust, untrust := app.newExtTrustCmd(), app.newExtUntrustCmd()
-	remove.ValidArgsFunction = completeExtRepoName
-	update.ValidArgsFunction = completeExtRepoName
-	provision.ValidArgsFunction = completeExtRepoName
-	trust.ValidArgsFunction = completeExtRepoName
-	untrust.ValidArgsFunction = completeExtRepoName
+	add := &cobra.Command{
+		Use: "add <name> <git-url>", Short: "Add an extension repository",
+		Args: cobra.ExactArgs(2), Run: app.runExtAdd,
+	}
+	remove := app.newActionCmd("remove <name>", "Remove an extension repository", "Removed", "repository", removeExtensionRepo)
+	list := &cobra.Command{Use: "list", Short: "List extension repositories and plugins", Run: app.runExtList}
+	update := &cobra.Command{
+		Use: "update [name]", Short: "Update extension repositories",
+		Long: `Update extension repositories by pulling latest changes.
+If no name is given, all repositories are updated.`, Run: app.runExtUpdate,
+	}
+	provision := &cobra.Command{
+		Use: "provision <name>", Short: "Install the current host's toolchains declared by an extension repository",
+		Args: cobra.ExactArgs(1), Run: app.runExtProvision,
+	}
+	trust := &cobra.Command{
+		Use: "trust <name>", Short: "Trust an extension repository and its future updates",
+		Args: cobra.ExactArgs(1),
+		Run:  func(cmd *cobra.Command, args []string) { fatalErr(app.trustExtension(args[0])) },
+	}
+	untrust := app.newActionCmd("untrust <name>", "Revoke trust for an extension repository", "Untrusted", "extension", func(name string) error {
+		return withLockedExtRepo(plugin.NewManager(vmakeDir), name, func() error { return revokeExtension(name) })
+	})
+	for _, sub := range []*cobra.Command{remove, update, provision, trust, untrust} {
+		sub.ValidArgsFunction = completeExtRepoName
+	}
 	cmd.AddCommand(add, remove, list, update, provision, trust, untrust)
 	return cmd
 }
 
-func (app *cliApp) newExtAddCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "add <name> <git-url>", Short: "Add an extension repository",
-		Args: cobra.ExactArgs(2), Run: app.runExtAdd,
-	}
-}
-
-func (app *cliApp) newExtRemoveCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "remove <name>", Short: "Remove an extension repository",
-		Args: cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
-			name := args[0]
-			fatalErr(removeExtensionRepo(name))
-			app.printf("Removed repository '%s'\n", name)
-		},
-	}
-}
-
-func removeExtensionRepo(name string) error {
-	mgr := plugin.NewManager(vmakeDir)
+func withLockedExtRepo(mgr *plugin.Manager, name string, fn func() error) error {
 	lock, err := mgr.LockRepo(name, true)
 	if err != nil {
 		return err
 	}
 	defer lock.Release()
-	if err := mgr.RemoveRepo(name); err != nil {
-		return err
-	}
-	if err := revokeExtension(name); err != nil {
-		vlog.Error("reset trust for removed extension %s: %v", name, err)
-	}
-	return nil
+	return fn()
 }
 
-func (app *cliApp) newExtTrustCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "trust <name>", Short: "Trust an extension repository and its future updates",
-		Args: cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
-			fatalErr(app.trustExtension(args[0]))
-		},
-	}
-}
-
-func (app *cliApp) newExtUntrustCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "untrust <name>", Short: "Revoke trust for an extension repository",
-		Args: cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
-			name := args[0]
-			lock, err := plugin.NewManager(vmakeDir).LockRepo(name, true)
-			fatalErr(err)
-			defer lock.Release()
-			fatalErr(revokeExtension(name))
-			app.printf("Untrusted extension '%s'\n", name)
-		},
-	}
-}
-
-func (app *cliApp) newExtListCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "list", Short: "List extension repositories and plugins", Run: app.runExtList,
-	}
-}
-
-func (app *cliApp) newExtUpdateCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "update [name]", Short: "Update extension repositories",
-		Long: `Update extension repositories by pulling latest changes.
-If no name is given, all repositories are updated.`, Run: app.runExtUpdate,
-	}
-}
-
-func (app *cliApp) newExtProvisionCmd() *cobra.Command {
-	return &cobra.Command{
-		Use: "provision <name>", Short: "Install the current host's toolchains declared by an extension repository",
-		Args: cobra.ExactArgs(1), Run: app.runExtProvision,
-	}
+func removeExtensionRepo(name string) error {
+	mgr := plugin.NewManager(vmakeDir)
+	return withLockedExtRepo(mgr, name, func() error {
+		if err := mgr.RemoveRepo(name); err != nil {
+			return err
+		}
+		if err := revokeExtension(name); err != nil {
+			vlog.Error("reset trust for removed extension %s: %v", name, err)
+		}
+		return nil
+	})
 }
 
 func (app *cliApp) runExtAdd(cmd *cobra.Command, args []string) {
@@ -262,12 +222,7 @@ func (app *cliApp) runExtProvision(cmd *cobra.Command, args []string) {
 }
 
 func updateExtensionRepo(mgr *plugin.Manager, name string) error {
-	lock, err := mgr.LockRepo(name, true)
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-	return mgr.UpdateRepoLocked(name)
+	return withLockedExtRepo(mgr, name, func() error { return mgr.UpdateRepoLocked(name) })
 }
 
 // loadedPluginCommands are the plugin commands of this process. Plugins are

@@ -3,7 +3,6 @@ package build
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -57,13 +56,11 @@ func BuildKeyE(toolchain, axesKey string, options map[string]any, extra string) 
 		data["extra"] = extra
 	}
 
-	jsonData, err := json.Marshal(data)
+	digest, err := digestValue(data)
 	if err != nil {
 		return "", fmt.Errorf("encode build key: %w", err)
 	}
-
-	h := sha256.Sum256(jsonData)
-	return hex.EncodeToString(h[:]), nil
+	return digest, nil
 }
 
 // HashGlobalFlags summarizes explicitly supplied global flags/links for the

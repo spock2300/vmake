@@ -1,8 +1,9 @@
 package build
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -61,40 +62,21 @@ func SelectClosure(g *BuildGraph, base TargetClosure, roots []string) TargetClos
 	if g == nil {
 		return out
 	}
-	var rootList []string
+	kindFor := func(name string) ActivationKind {
+		if kind := base.Activation[name]; kind != ActivationNone {
+			return kind
+		}
+		return ActivationOnDemand
+	}
 	for _, name := range roots {
 		if name == "" || out.Active[name] || !base.Active[name] || g.Nodes[name] == nil {
 			continue
 		}
 		out.Active[name] = true
-		kind := base.Activation[name]
-		if kind == ActivationNone {
-			kind = ActivationOnDemand
-		}
-		out.Activation[name] = kind
+		out.Activation[name] = kindFor(name)
 		out.Roots = append(out.Roots, name)
-		rootList = append(rootList, name)
 	}
-	sort.Strings(out.Roots)
-	queue := append([]string(nil), rootList...)
-	for i := 0; i < len(queue); i++ {
-		node := g.Nodes[queue[i]]
-		if node == nil {
-			continue
-		}
-		for _, dep := range node.Deps {
-			if out.Active[dep] || !base.Active[dep] || g.Nodes[dep] == nil {
-				continue
-			}
-			out.Active[dep] = true
-			kind := base.Activation[dep]
-			if kind == ActivationNone {
-				kind = ActivationOnDemand
-			}
-			out.Activation[dep] = kind
-			queue = append(queue, dep)
-		}
-	}
+	expandClosure(g, &out, func(dep string) bool { return base.Active[dep] }, kindFor)
 	seen := make(map[string]bool, len(out.Active))
 	for _, fullName := range base.Order {
 		if out.Active[fullName] {
@@ -109,23 +91,20 @@ func SelectClosure(g *BuildGraph, base TargetClosure, roots []string) TargetClos
 				rest = append(rest, fullName)
 			}
 		}
-		sort.Strings(rest)
+		slices.Sort(rest)
 		out.Order = append(out.Order, rest...)
-		sort.SliceStable(out.Order, func(i, j int) bool {
-			return graphOrderIndex(g, out.Order[i]) < graphOrderIndex(g, out.Order[j])
+		orderIdx := func(name string) int {
+			if idx := slices.Index(g.Order, name); idx >= 0 {
+				return idx
+			}
+			return len(g.Order)
+		}
+		slices.SortStableFunc(out.Order, func(a, b string) int {
+			return cmp.Compare(orderIdx(a), orderIdx(b))
 		})
 	}
 	out.CrossUnitDeps = collectCrossUnitDeps(g, out.Order)
 	return out
-}
-
-func graphOrderIndex(g *BuildGraph, name string) int {
-	for i, full := range g.Order {
-		if full == name {
-			return i
-		}
-	}
-	return len(g.Order)
 }
 
 type TargetSelection struct {

@@ -3,28 +3,14 @@ package api
 import (
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/spock2300/vmake/internal/fs"
 )
 
 func configMacroName(optName string) string {
 	return "CONFIG_" + strings.ToUpper(strings.ReplaceAll(optName, "-", "_"))
-}
-
-func resolveOptVal(opts map[string]*Option, cfgVals map[string]any, name string) (any, OptionType) {
-	opt := opts[name]
-	if val, ok := cfgVals[name]; ok {
-		return val, opt.Type()
-	}
-	if opt.Default() != nil {
-		return opt.Default(), opt.Type()
-	}
-	return nil, opt.Type()
 }
 
 type configEntryKind int
@@ -99,10 +85,14 @@ func collectConfigEntries(opts map[string]*Option, cfgVals map[string]any) []con
 		if opt.IsGlobal() {
 			continue
 		}
-		val, typ := resolveOptVal(opts, cfgVals, name)
+		val, ok := cfgVals[name]
+		if !ok {
+			val = opt.Default()
+		}
 		if val == nil {
 			continue
 		}
+		typ := opt.Type()
 		macro := configMacroName(name)
 		if custom := opt.MacroName(); custom != "" {
 			if strings.Contains(custom, "%") {
@@ -193,15 +183,7 @@ func ConfigToHeader(opts map[string]*Option, cfgVals map[string]any) string {
 }
 
 func WriteConfigHeader(dir string, content string) error {
-	if err := fs.EnsureDir(dir); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "autoconf.h")
-	data, err := os.ReadFile(path)
-	if err == nil && string(data) == content {
-		return nil
-	}
-	return os.WriteFile(path, []byte(content), 0644)
+	return writeFileIfChanged(filepath.Join(dir, "autoconf.h"), []byte(content), nil)
 }
 
 // mergeMapNoOverwrite copies entries from src into dst, without overwriting existing keys.

@@ -24,19 +24,10 @@ func (app *cliApp) newRebuildCmd() *cobra.Command {
 func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 	app.commandStorageLocks()
 	fatalErr(kconfig.CheckRecovery(findProjectDir()))
-	return app.withBuildReport(func(report *buildreport.Report) error {
-		report.Command = buildreport.CommandRebuild
-		execution := &RuntimeContext{}
-		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			app.executeCleanLocal(ctx)
-			vlog.Info("")
-			overrides, err := app.currentBuildOverrides()
-			if err != nil {
-				return err
-			}
-			_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
-			return err
-		})
+	return app.withReportedProject(buildreport.CommandRebuild, func(ctx *RuntimeContext, report *buildreport.Report) error {
+		app.executeCleanLocal(ctx)
+		vlog.Info("")
+		return app.runBuildWithReport(cmd, ctx, report)
 	})
 }
 

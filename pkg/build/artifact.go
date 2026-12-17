@@ -69,9 +69,6 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 		placement.StageLibDir = filepath.Join(pkgInfo.InstallDir, "lib")
 		placement.StageIncludeDir = filepath.Join(pkgInfo.InstallDir, "include")
 	}
-	if placement.ImportLib == "" && placement.StageLibDir != "" && target.Prebuilt() == "" {
-		placement.ImportLib = importLibraryPath(placement.StagedLibPath(), targetOS, kind)
-	}
 	placement.InstallSubdir = target.InstallDir()
 	if placement.InstallSubdir == "" {
 		placement.InstallSubdir = kind.InstallDir()

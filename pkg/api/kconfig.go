@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"strings"
@@ -153,20 +154,19 @@ func (k *KConfigEntry) SeedText() string {
 	return k.seedText
 }
 
+func cloneStringMap(src map[string]string) map[string]string {
+	out := make(map[string]string, len(src))
+	maps.Copy(out, src)
+	return out
+}
+
 func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry {
-	k.env = make(map[string]string, len(env))
-	for name, value := range env {
-		k.env[name] = value
-	}
+	k.env = cloneStringMap(env)
 	return k
 }
 
 func (k *KConfigEntry) Env() map[string]string {
-	out := make(map[string]string, len(k.env))
-	for name, value := range k.env {
-		out[name] = value
-	}
-	return out
+	return cloneStringMap(k.env)
 }
 
 func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry {
@@ -179,19 +179,12 @@ func (k *KConfigEntry) HiddenSymbols() []string {
 }
 
 func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry {
-	k.forced = make(map[string]string, len(values))
-	for name, value := range values {
-		k.forced[name] = value
-	}
+	k.forced = cloneStringMap(values)
 	return k
 }
 
 func (k *KConfigEntry) ForcedValues() map[string]string {
-	out := make(map[string]string, len(k.forced))
-	for name, value := range k.forced {
-		out[name] = value
-	}
-	return out
+	return cloneStringMap(k.forced)
 }
 
 func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text string) RenderResult) *KConfigEntry {

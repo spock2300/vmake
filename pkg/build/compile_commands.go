@@ -1,10 +1,11 @@
 package build
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"sync"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
@@ -77,11 +78,8 @@ func (w *CompileCommandsWriter) Save(outputPath string) error {
 		merged = append(merged, c)
 	}
 
-	sort.Slice(merged, func(i, j int) bool {
-		if merged[i].File != merged[j].File {
-			return merged[i].File < merged[j].File
-		}
-		return merged[i].Command < merged[j].Command
+	slices.SortFunc(merged, func(a, b CompileCommand) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Command, b.Command))
 	})
 	return jsonio.Save(outputPath, merged)
 }

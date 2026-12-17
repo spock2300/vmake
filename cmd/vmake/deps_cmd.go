@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -99,7 +98,7 @@ availability.`,
 				if rel, err := filepath.Rel(ctx.Paths.ProjectDir, ctx.ConfigPath); err == nil {
 					configFile = filepath.ToSlash(rel)
 				}
-				return writeDepsJSON(cmd.OutOrStdout(), &depsStatusEnvelope{
+				return writePkgJSON(cmd.OutOrStdout(), &depsStatusEnvelope{
 					SchemaVersion:    1,
 					Command:          "deps status",
 					Project:          ctx.Paths.ProjectDir,
@@ -117,9 +116,41 @@ availability.`,
 	return cmd
 }
 
+type depsSyncCall struct {
+	policy    resolver.LockPolicy
+	requested []string
+	opts      pipeline.DepsSyncOptions
+	jsonOut   bool
+	command   string
+	action    string
+	notice    bool
+}
+
+func (app *cliApp) runDepsSync(cmd *cobra.Command, req depsSyncCall) error {
+	ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &req.policy})
+	if err != nil {
+		return err
+	}
+	defer closeProject(ctx)
+	if err := validateRequestedPackagesInGraph(ctx, req.requested); err != nil {
+		return err
+	}
+	res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, req.opts)
+	if err != nil {
+		return err
+	}
+	if req.jsonOut {
+		return writeDepsUpdateJSON(cmd.OutOrStdout(), req.command, res)
+	}
+	printDepsUpdateSummary(cmd.OutOrStdout(), req.action, res, ctx.SourceLinks)
+	if req.notice && !req.opts.DryRun && len(res.Changes) > 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), trustKeptNotice)
+	}
+	return nil
+}
+
 func (app *cliApp) newDepsSyncCmd() *cobra.Command {
-	var jsonOut bool
-	var prune bool
+	var jsonOut, prune bool
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Synchronize working trees and vmake.lock without floating locked packages",
@@ -135,21 +166,9 @@ are retained unless --prune is passed (or run 'vmake deps prune').`,
 			if jsonOut {
 				defer quietpkg.LogQuiet()()
 			}
-			policy := resolver.LockPolicy{}
-			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
-			defer closeProject(ctx)
-			res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, pipeline.DepsSyncOptions{Prune: prune})
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps sync", res)
-			}
-			printDepsUpdateSummary(cmd.OutOrStdout(), "Synchronized", res, ctx.SourceLinks)
-			return nil
+			return app.runDepsSync(cmd, depsSyncCall{
+				opts: pipeline.DepsSyncOptions{Prune: prune}, jsonOut: jsonOut, command: "deps sync", action: "Synchronized",
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&prune, "prune", false, "remove lock entries not needed by the active configuration")
@@ -158,8 +177,7 @@ are retained unless --prune is passed (or run 'vmake deps prune').`,
 }
 
 func (app *cliApp) newDepsPruneCmd() *cobra.Command {
-	var dryRun bool
-	var jsonOut bool
+	var dryRun, jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "prune",
 		Short: "Remove lockfile entries not needed by the active configuration",
@@ -170,25 +188,14 @@ configuration while keeping active locked dependencies unchanged.`,
 			if jsonOut {
 				defer quietpkg.LogQuiet()()
 			}
-			policy := resolver.LockPolicy{DryRun: dryRun}
-			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
-			defer closeProject(ctx)
-			res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, pipeline.DepsSyncOptions{DryRun: dryRun, Prune: true})
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps prune", res)
-			}
 			action := "Pruned"
 			if dryRun {
 				action = "Would prune"
 			}
-			printDepsUpdateSummary(cmd.OutOrStdout(), action, res, ctx.SourceLinks)
-			return nil
+			return app.runDepsSync(cmd, depsSyncCall{
+				policy: resolver.LockPolicy{DryRun: dryRun}, opts: pipeline.DepsSyncOptions{DryRun: dryRun, Prune: true},
+				jsonOut: jsonOut, command: "deps prune", action: action,
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview lockfile pruning without modifying vmake.lock")
@@ -197,10 +204,7 @@ configuration while keeping active locked dependencies unchanged.`,
 }
 
 func (app *cliApp) newDepsUpdateCmd() *cobra.Command {
-	var dryRun bool
-	var refreshRepos bool
-	var prune bool
-	var jsonOut bool
+	var dryRun, refreshRepos, prune, jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "update [pkg[@version|commit]...]",
 		Short: "Re-resolve dependencies and rewrite vmake.lock",
@@ -240,30 +244,14 @@ writing a persistent pin to .vmake/project.json.`,
 					return err
 				}
 			}
-			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
-			defer closeProject(ctx)
-			if err := validateRequestedPackagesInGraph(ctx, requested); err != nil {
-				return err
-			}
-			res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, pipeline.DepsSyncOptions{DryRun: dryRun, Prune: prune})
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps update", res)
-			}
 			action := "Updated"
 			if dryRun {
 				action = "Would update"
 			}
-			printDepsUpdateSummary(cmd.OutOrStdout(), action, res, ctx.SourceLinks)
-			if !dryRun && len(res.Changes) > 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), trustKeptNotice)
-			}
-			return nil
+			return app.runDepsSync(cmd, depsSyncCall{
+				policy: policy, requested: requested, opts: pipeline.DepsSyncOptions{DryRun: dryRun, Prune: prune},
+				jsonOut: jsonOut, command: "deps update", action: action, notice: true,
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview lockfile changes without modifying .vmake_deps/ or vmake.lock")
@@ -450,7 +438,7 @@ without contacting upstream git remotes.`,
 				return err
 			}
 			if jsonOut {
-				return writeDepsJSON(cmd.OutOrStdout(), &depsFetchEnvelope{
+				return writePkgJSON(cmd.OutOrStdout(), &depsFetchEnvelope{
 					SchemaVersion: 1,
 					Command:       "deps fetch",
 					Offline:       offline,
@@ -568,13 +556,7 @@ func refreshRegistryReposForUpdate(requested []string) error {
 		if len(filter) > 0 && !filter[info.Name] {
 			continue
 		}
-		lock, err := mgr.Lock(info.Name, true)
-		if err != nil {
-			return err
-		}
-		err = mgr.UpdateLocked(info.Name)
-		lock.Release()
-		if err != nil {
+		if err := withLockedRepo(mgr, info.Name, func() error { return mgr.UpdateLocked(info.Name) }); err != nil {
 			return err
 		}
 	}
@@ -589,37 +571,21 @@ func printDepsStatusTable(w io.Writer, report *pipeline.DepsStatusReport) error 
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "SECTION\tNAME\tSOURCE\tVERSION\tCOMMIT\tPINNED\tTREE\tSTATE")
 	for _, e := range report.Packages {
-		sec := e.Section
-		if sec == "" {
-			sec = "-"
-		}
-		ver := "-"
-		if e.Version != "" {
-			ver = e.Version
-		}
-		commit := "-"
-		if e.Commit != "" {
-			commit = repo.ShortCommit(e.Commit)
-		}
-		pinned := "-"
-		if e.Pinned != "" {
-			pinned = e.Pinned
-		}
 		tree := "missing"
-		if e.Linked != "" {
+		switch {
+		case e.Linked != "":
 			tree = "->" + e.Linked
-			if e.Dirty {
-				tree += " (dirty)"
-			}
-		} else if e.Materialized {
+		case e.Materialized:
 			tree = "materialized"
-			if e.Dirty {
-				tree += " (dirty)"
-			}
-		} else if e.Cached {
+		case e.Cached:
 			tree = "cached"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", sec, e.Name, e.Source, ver, commit, pinned, tree, e.State)
+		if e.Dirty && (e.Linked != "" || e.Materialized) {
+			tree += " (dirty)"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			valueOrDash(e.Section), e.Name, e.Source, valueOrDash(e.Version),
+			valueOrDash(repo.ShortCommit(e.Commit)), valueOrDash(e.Pinned), tree, e.State)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -678,7 +644,7 @@ func writeDepsUpdateJSON(w io.Writer, command string, res *pipeline.DepsUpdateRe
 	if changes == nil {
 		changes = []lockfile.Change{}
 	}
-	return writeDepsJSON(w, &depsUpdateEnvelope{
+	return writePkgJSON(w, &depsUpdateEnvelope{
 		SchemaVersion: 2,
 		Command:       command,
 		DryRun:        res.DryRun,
@@ -688,44 +654,27 @@ func writeDepsUpdateJSON(w io.Writer, command string, res *pipeline.DepsUpdateRe
 	})
 }
 
-func writeDepsJSON(w io.Writer, value any) error {
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(value)
-}
-
 func completeDepsPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	seen := make(map[string]bool)
 	var refs []string
+	add := func(names ...string) {
+		for _, name := range names {
+			if !seen[name] {
+				seen[name] = true
+				refs = append(refs, name)
+			}
+		}
+	}
 	if l, err := lockfile.Load(getLockfilePath()); err == nil {
-		for _, name := range l.SortedContainerNames() {
-			if !seen[name] {
-				seen[name] = true
-				refs = append(refs, name)
-			}
-		}
-		for _, name := range l.SortedSourceNames() {
-			if !seen[name] {
-				seen[name] = true
-				refs = append(refs, name)
-			}
-		}
+		add(l.SortedContainerNames()...)
+		add(l.SortedSourceNames()...)
 	}
 	if pins, err := config.LoadProjectPins(findProjectDirSoft()); err == nil {
 		for name := range pins {
-			if !seen[name] {
-				seen[name] = true
-				refs = append(refs, name)
-			}
+			add(name)
 		}
 	}
 	extra, _ := completePkgRef(cmd, args, toComplete)
-	for _, name := range extra {
-		if !seen[name] {
-			seen[name] = true
-			refs = append(refs, name)
-		}
-	}
+	add(extra...)
 	return refs, cobra.ShellCompDirectiveNoFileComp
 }

@@ -116,15 +116,11 @@ func (m *Model) guideKeyAction(key string) bool {
 		return false
 	}
 	rows := m.guideRows(page)
+	if next, ok := stepListKey(key, m.guide.cursor, 0, max(0, len(rows)-1), false); ok {
+		m.guide.cursor = next
+		return true
+	}
 	switch key {
-	case "up", "k":
-		m.guide.cursor = max(0, m.guide.cursor-1)
-	case "down", "j":
-		m.guide.cursor = min(max(0, len(rows)-1), m.guide.cursor+1)
-	case "home":
-		m.guide.cursor = 0
-	case "end":
-		m.guide.cursor = max(0, len(rows)-1)
 	case "?":
 		if m.guide.cursor < len(rows) {
 			r := rows[m.guide.cursor]
@@ -300,9 +296,9 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 		s.guideRows = len(rows)
 		idx = clamp(m.guide.cursor, 0, max(0, len(rows)-1))
 	}
-	start := choiceScrollOffset(0, idx, len(rows), cap)
+	start := scrollOffset(0, idx, len(rows), cap)
 	w := max(1, width-2)
-	lines := []string{panelTitleStyle.Render(truncateDisplay(title, w))}
+	lines := []string{styleAccentBold.Render(truncateDisplay(title, w))}
 	if height == 1 {
 		lines = nil
 	}
@@ -319,6 +315,17 @@ func (m *Model) guidePanel(s *screen, page guidePage, left, width, height int, f
 func (m *Model) hasGuideBar() bool {
 	return m.guideAvailable() && !m.editing && !m.descEditing && !m.runningMenuconfig
 }
+func (s *screen) appendGuideButton(bar *string, y, limit int, action, label string) bool {
+	x := lipgloss.Width(*bar)
+	w := lipgloss.Width(label)
+	if x+w > limit {
+		return false
+	}
+	s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: y, width: w, height: 1}, action: action})
+	*bar += label + "  "
+	return true
+}
+
 func (m *Model) guideBar(s *screen, ch chromeLayout) string {
 	if !m.hasGuideBar() {
 		return ch.footer
@@ -329,34 +336,25 @@ func (m *Model) guideBar(s *screen, ch chromeLayout) string {
 		items = append(items, helpEntry{"?", m.localized("detail", "详情")})
 	}
 	items = append(items, helpEntry{"^K", m.localized("check draft", "校验草稿")}, helpEntry{"esc", m.localized("back", "返回")})
+	limit := m.width
+	var tail string
 	if m.height < 12 {
-		tail := "Tab Ctrl+S F1"
+		tail = "Tab Ctrl+S F1"
 		if m.hasAnyMultiUnitChanges() {
 			tail = fmt.Sprintf("*%d %s", m.totalModifiedCount(), tail)
 		}
-		limit := m.width - lipgloss.Width(tail) - 2
-		for _, item := range items {
-			x := lipgloss.Width(bar)
-			label := item.key + " " + item.act
-			if x+lipgloss.Width(label) > limit {
-				break
-			}
-			s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: s.headerH + s.mainH, width: lipgloss.Width(label), height: 1}, action: item.key})
-			bar += label + "  "
+		limit = m.width - lipgloss.Width(tail) - 2
+	}
+	for _, item := range items {
+		if !s.appendGuideButton(&bar, s.headerH+s.mainH, limit, item.key, item.key+" "+item.act) {
+			break
 		}
+	}
+	if m.height < 12 {
 		if bar == "" {
 			return truncateDisplay(tail, m.width)
 		}
 		return bar + tail
-	}
-	for _, item := range items {
-		x := lipgloss.Width(bar)
-		label := item.key + " " + item.act
-		if x+lipgloss.Width(label) > m.width {
-			break
-		}
-		s.guideHits = append(s.guideHits, guideHit{rect: dialogRect{x: x, y: s.headerH + s.mainH, width: lipgloss.Width(label), height: 1}, action: item.key})
-		bar += label + "  "
 	}
 	return strings.TrimSpace(bar) + "\n" + ch.footer
 }

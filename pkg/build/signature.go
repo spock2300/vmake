@@ -5,11 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -74,11 +74,7 @@ func canonicalActionInputsDigest(inputs map[string]any) (string, error) {
 	if len(inputs) == 0 {
 		return "", nil
 	}
-	keys := make([]string, 0, len(inputs))
-	for k := range inputs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(inputs))
 	entries := make([]canonicalActionInputEntry, 0, len(keys))
 	for _, k := range keys {
 		v := inputs[k]
@@ -104,28 +100,29 @@ func actionEnvironment(overrides map[string]string) map[string]string {
 	return filteredActionEnvironment(overrides, envsig.Allowed)
 }
 
+func envKey(key string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(key)
+	}
+	return key
+}
+
 func filteredActionEnvironment(overrides map[string]string, allowed func(string) bool) map[string]string {
 	env := make(map[string]string)
-	keyOf := func(key string) string {
-		if runtime.GOOS == "windows" {
-			return strings.ToUpper(key)
-		}
-		return key
-	}
 	// Only variables that can affect compiler, linker or CMake output are
 	// fingerprinted. Hashing the whole process environment made unrelated
 	// changes (MAKEFLAGS, TERM, PWD, VMAKE_*) discard every action record.
 	// VMAKE_ENV_EXTRA is an additive escape hatch for unusual toolchains.
 	for _, item := range os.Environ() {
 		key, value, ok := strings.Cut(item, "=")
-		if ok && allowed(keyOf(key)) {
-			env[keyOf(key)] = value
+		if ok && allowed(envKey(key)) {
+			env[envKey(key)] = value
 		}
 	}
 	// Toolchain-provided overrides are explicit inputs even when they use a key
 	// outside the allowlist.
 	for key, value := range overrides {
-		env[keyOf(key)] = value
+		env[envKey(key)] = value
 	}
 	return env
 }
@@ -175,19 +172,16 @@ func sameFileIdentity(entry fileHashEntry, path string, info os.FileInfo) bool {
 	return hasTime && entry.changed.Equal(changed)
 }
 
-func fingerprintInputs(cache *fileHashCache, workDir string, files actionFiles) ([]fileState, error) {
-	statSet := make(map[string]bool, len(files.StatInputs))
-	for _, path := range files.StatInputs {
-		if path == "" {
-			continue
-		}
-		absolute, err := filepath.Abs(resolveWorkPath(workDir, path))
-		if err != nil {
-			continue
-		}
-		statSet[filepath.Clean(absolute)] = true
+func absWorkPath(workDir, path string) (string, error) {
+	absolute, err := filepath.Abs(resolveWorkPath(workDir, path))
+	if err != nil {
+		return "", err
 	}
-	resolved, err := resolveFingerprintPaths(workDir, files.Inputs)
+	return filepath.Clean(absolute), nil
+}
+
+func fingerprintFiles(cache *fileHashCache, workDir string, paths []string, statAll bool, statSet map[string]bool) ([]fileState, error) {
+	resolved, err := resolveFingerprintPaths(workDir, paths)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +192,7 @@ func fingerprintInputs(cache *fileHashCache, workDir string, files actionFiles) 
 			return nil, err
 		}
 		state := fileState{Path: path, Mode: uint32(info.Mode())}
-		if statSet[path] {
+		if statAll || statSet[path] {
 			state.Size = info.Size()
 			state.ModTime = info.ModTime().UnixNano()
 		} else {
@@ -212,25 +206,21 @@ func fingerprintInputs(cache *fileHashCache, workDir string, files actionFiles) 
 	return states, nil
 }
 
-func fingerprintOutputs(workDir string, outputs []string) ([]fileState, error) {
-	resolved, err := resolveFingerprintPaths(workDir, outputs)
-	if err != nil {
-		return nil, err
-	}
-	states := make([]fileState, 0, len(resolved))
-	for _, path := range resolved {
-		info, err := statRegularFile(path)
-		if err != nil {
-			return nil, err
+func fingerprintInputs(cache *fileHashCache, workDir string, files actionFiles) ([]fileState, error) {
+	statSet := make(map[string]bool, len(files.StatInputs))
+	for _, path := range files.StatInputs {
+		if path == "" {
+			continue
 		}
-		states = append(states, fileState{
-			Path:    path,
-			Size:    info.Size(),
-			ModTime: info.ModTime().UnixNano(),
-			Mode:    uint32(info.Mode()),
-		})
+		if cleaned, err := absWorkPath(workDir, path); err == nil {
+			statSet[cleaned] = true
+		}
 	}
-	return states, nil
+	return fingerprintFiles(cache, workDir, files.Inputs, false, statSet)
+}
+
+func fingerprintOutputs(workDir string, outputs []string) ([]fileState, error) {
+	return fingerprintFiles(nil, workDir, outputs, true, nil)
 }
 
 func resolveFingerprintPaths(workDir string, paths []string) ([]string, error) {
@@ -239,15 +229,14 @@ func resolveFingerprintPaths(workDir string, paths []string) ([]string, error) {
 		if path == "" {
 			continue
 		}
-		absolute, err := filepath.Abs(resolveWorkPath(workDir, path))
+		cleaned, err := absWorkPath(workDir, path)
 		if err != nil {
 			return nil, err
 		}
-		resolved = append(resolved, filepath.Clean(absolute))
+		resolved = append(resolved, cleaned)
 	}
-	resolved = unique(resolved)
-	sort.Strings(resolved)
-	return resolved, nil
+	slices.Sort(resolved)
+	return slices.Compact(resolved), nil
 }
 
 func statRegularFile(path string) (os.FileInfo, error) {
@@ -290,21 +279,17 @@ func checkAction(cache *fileHashCache, recordPath, signature, scriptDigest, acti
 	if err != nil {
 		return actionDecision{Reason: "input missing or unreadable"}
 	}
-	if !equalFileStates(record.Inputs, currentInputs) {
+	if !slices.Equal(record.Inputs, currentInputs) {
 		return actionDecision{Reason: "inputs changed"}
 	}
 	currentOutputs, err := fingerprintOutputs(workDir, files.Outputs)
 	if err != nil {
 		return actionDecision{Reason: "output missing or unreadable"}
 	}
-	if !equalFileStates(record.Outputs, currentOutputs) {
+	if !slices.Equal(record.Outputs, currentOutputs) {
 		return actionDecision{Reason: "outputs changed"}
 	}
 	return actionDecision{UpToDate: true}
-}
-
-func equalFileStates(a, b []fileState) bool {
-	return slices.Equal(a, b)
 }
 
 func (c *fileHashCache) evict(workDir string, paths []string) {
@@ -317,8 +302,8 @@ func (c *fileHashCache) evict(workDir string, paths []string) {
 		if path == "" {
 			continue
 		}
-		if absolute, err := filepath.Abs(resolveWorkPath(workDir, path)); err == nil {
-			delete(c.hashes, filepath.Clean(absolute))
+		if cleaned, err := absWorkPath(workDir, path); err == nil {
+			delete(c.hashes, cleaned)
 		}
 	}
 }

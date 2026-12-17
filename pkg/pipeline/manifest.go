@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -132,15 +133,8 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 				Path:    filepath.ToSlash(relPath),
 			}
 			if node.HasOwnGit() {
-				if urls := node.Pkg.GitURLs(); len(urls) > 0 {
-					entry.URL = urls[0]
-				}
-				if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
-					entry.Linked = true
-					entry.LinkPath = node.Source.Link.Path
-					entry.Version = resolver.LocalLinkVersion
-					entry.Ref = node.Source.Link.Commit
-				}
+				entry.URL = firstGitURL(node)
+				applyManifestLocalSourceLink(&entry, node, true)
 			}
 			packages = append(packages, entry)
 			continue
@@ -163,16 +157,9 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 				entry := InstallManifestEntry{
 					Name:   name,
 					Source: "git",
+					URL:    firstGitURL(node),
 				}
-				if urls := node.Pkg.GitURLs(); len(urls) > 0 {
-					entry.URL = urls[0]
-				}
-				if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
-					entry.Version = resolver.LocalLinkVersion
-					entry.Linked = true
-					entry.LinkPath = node.Source.Link.Path
-					entry.Ref = node.Source.Link.Commit
-				} else {
+				if !applyManifestLocalSourceLink(&entry, node, true) {
 					if locked, ok := ctx.Lock.GetSource(name); ok && locked != nil {
 						entry.Version = locked.Version
 						entry.Ref = locked.Commit
@@ -199,20 +186,9 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 			Name:    name,
 			Version: ip.Version,
 			Source:  resolver.SourceKindRegistry.String(),
+			URL:     firstGitURL(node),
 		}
-		if node.Pkg != nil {
-			if urls := node.Pkg.GitURLs(); len(urls) > 0 {
-				entry.URL = urls[0]
-			}
-		}
-		if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
-			entry.Linked = true
-			entry.LinkPath = node.Source.Link.Path
-			entry.Ref = node.Source.Link.Commit
-			packages = append(packages, entry)
-			continue
-		}
-		if node.Pkg != nil {
+		if !applyManifestLocalSourceLink(&entry, node, false) && node.Pkg != nil {
 			if ref, ok := node.Pkg.Versions()[ip.Version]; ok {
 				entry.Ref = ref
 			}
@@ -220,14 +196,10 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		packages = append(packages, entry)
 	}
 	neededContainers := NeededContainers(ctx.DepGraph, builtPkgs)
-	extraIDs := make([]string, 0, len(neededContainers))
-	for cID := range neededContainers {
-		if !recordedContainers[cID] {
-			extraIDs = append(extraIDs, cID)
+	for _, cID := range slices.Sorted(maps.Keys(neededContainers)) {
+		if recordedContainers[cID] {
+			continue
 		}
-	}
-	sort.Strings(extraIDs)
-	for _, cID := range extraIDs {
 		c := ctx.DepGraph.Containers[cID]
 		if c == nil || c.IsLocal() {
 			continue
@@ -252,32 +224,17 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 			}
 		}
 		for i := range packages {
-			names := unitsByPkg[packages[i].Name]
-			if len(names) == 0 {
-				continue
+			if names := unitsByPkg[packages[i].Name]; len(names) > 0 {
+				packages[i].Units = slices.Sorted(maps.Keys(names))
 			}
-			units := make([]string, 0, len(names))
-			for name := range names {
-				units = append(units, name)
-			}
-			sort.Strings(units)
-			packages[i].Units = units
 		}
 	}
 	mf := InstallManifest{
-		VMake:        version.Version,
-		Toolchain:    result.TcName,
-		Optimization: result.Axes.Optimization,
-		DebugInfo:    result.Axes.DebugInfo,
-		Assertions:   result.Axes.Assertions,
-		Generated:    time.Now().UTC().Format(time.RFC3339),
-		Packages:     packages,
+		VMake:     version.Version,
+		Generated: time.Now().UTC().Format(time.RFC3339),
+		Packages:  packages,
 	}
 	if result.MultiUnit {
-		mf.Toolchain = ""
-		mf.Optimization = ""
-		mf.DebugInfo = false
-		mf.Assertions = false
 		mf.Units = make([]InstallManifestUnit, 0, len(result.Units))
 		for _, u := range result.Units {
 			mf.Units = append(mf.Units, InstallManifestUnit{
@@ -291,9 +248,44 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 				DependsOn:    append([]string(nil), u.DependsOn...),
 			})
 		}
+	} else {
+		mf.Toolchain = result.TcName
+		mf.Optimization = result.Axes.Optimization
+		mf.DebugInfo = result.Axes.DebugInfo
+		mf.Assertions = result.Axes.Assertions
 	}
 	path := filepath.Join(effectivePrefix, "manifest.json")
 	return jsonio.Save(path, mf)
+}
+
+func firstGitURL(node *resolver.PackageNode) string {
+	if node != nil && node.Pkg != nil {
+		if urls := node.Pkg.GitURLs(); len(urls) > 0 {
+			return urls[0]
+		}
+	}
+	return ""
+}
+
+func applyManifestLocalSourceLink(entry *InstallManifestEntry, node *resolver.PackageNode, setVersion bool) bool {
+	if !isLocalSourceLink(node) {
+		return false
+	}
+	entry.Linked = true
+	entry.LinkPath = node.Source.Link.Path
+	entry.Ref = node.Source.Link.Commit
+	if setVersion {
+		entry.Version = resolver.LocalLinkVersion
+	}
+	return true
+}
+
+func formatManifestRef(ref string) string {
+	short := repo.ShortCommit(ref)
+	if short != ref {
+		return short + "..."
+	}
+	return short
 }
 
 func manifestEntryForContainer(base string, c *resolver.ContainerNode) InstallManifestEntry {
@@ -459,11 +451,7 @@ func CheckoutManifestLocals(ctx *RuntimeContext, mf *InstallManifest) error {
 		if err := repo.CheckoutContext(ctx.Context, target, entry.Ref); err != nil {
 			return err
 		}
-		shortRef := repo.ShortCommit(entry.Ref)
-		if shortRef != entry.Ref {
-			shortRef += "..."
-		}
-		vlog.Info("  checkout %s -> %s", entry.Name, shortRef)
+		vlog.Info("  checkout %s -> %s", entry.Name, formatManifestRef(entry.Ref))
 	}
 	return nil
 }
@@ -582,10 +570,7 @@ func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager
 		return fmt.Errorf("checkout %s: %s is not a package directory (build.go not found)", entry.Name, entry.Path)
 	}
 
-	ref := repo.ShortCommit(entry.Ref)
-	if ref != entry.Ref {
-		ref += "..."
-	}
+	ref := formatManifestRef(entry.Ref)
 
 	urls, submodules, err := detectLocalManagedGit(projectDir, entry.Name, sourceDir, scriptPath)
 	if err != nil {

@@ -3,7 +3,6 @@ package pipeline
 import (
 	"fmt"
 	"slices"
-	"sort"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -58,21 +57,17 @@ func extendChipChoice(ctx *RuntimeContext, needed NeededSet) {
 			}
 			if profile, ok := packageChipProfileFor(ctx, pkgName, node); ok {
 				profileCount++
-				if !slices.Contains(values, profile.Name) {
-					values = append(values, profile.Name)
-				}
+				values = appendUniqueString(values, profile.Name)
 			}
 		}
 	} else {
 		profileCount = len(ctx.facts().chipProfiles)
 		for chip := range ctx.facts().chipProfiles {
-			if !slices.Contains(values, chip) {
-				values = append(values, chip)
-			}
+			values = appendUniqueString(values, chip)
 		}
 	}
 	if profileCount > 0 {
-		sort.Strings(values)
+		slices.Sort(values)
 	}
 	if len(values) > 0 && !slices.Equal(values, gOpt.Values()) {
 		clone := *gOpt
@@ -86,7 +81,6 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 		return nil
 	}
 	ctx.chipProfile = api.ChipProfile{}
-	ctx.chipOwner = ""
 	ctx.PreferredToolchain = ""
 	if ctx.Resolver == nil || ctx.DepGraph == nil || len(ctx.facts().chipProfiles) == 0 {
 		return nil
@@ -96,7 +90,6 @@ func resolveActiveChip(ctx *RuntimeContext, needed NeededSet) error {
 		return err
 	}
 	ctx.chipProfile = ec.ActiveChipProfile()
-	ctx.chipOwner = ec.ActiveChipOwner()
 	ctx.PreferredToolchain = ec.ActiveChipProfile().PreferredToolchain
 	return nil
 }
@@ -110,6 +103,5 @@ func ResolveActiveChipForDisplay(ctx *RuntimeContext) {
 		return
 	}
 	ctx.chipProfile = ec.ActiveChipProfile()
-	ctx.chipOwner = ec.ActiveChipOwner()
 	ctx.PreferredToolchain = ec.ActiveChipProfile().PreferredToolchain
 }

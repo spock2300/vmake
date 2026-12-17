@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/build"
 )
@@ -101,10 +102,8 @@ func filteredUnitClosures(unitOrder []string, graphs map[string]*build.BuildGrap
 }
 
 func appendUniqueString(list []string, value string) []string {
-	for _, existing := range list {
-		if existing == value {
-			return list
-		}
+	if slices.Contains(list, value) {
+		return list
 	}
 	return append(list, value)
 }

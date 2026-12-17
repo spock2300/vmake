@@ -81,19 +81,26 @@ func (t *Target) SetTest(v bool) *Target {
 	return t
 }
 
-func (t *Target) AddFiles(files ...any) *Target {
-	t.files = append(t.files, flattenAny(files)...)
+func (t *Target) addStrings(dst *[]string, items []any) *Target {
+	*dst = append(*dst, flattenAny(items)...)
 	return t
+}
+
+func (t *Target) removeFrom(dst *[]string, items []any) *Target {
+	*dst = removeStrings(*dst, flattenAny(items)...)
+	return t
+}
+
+func (t *Target) AddFiles(files ...any) *Target {
+	return t.addStrings(&t.files, files)
 }
 
 func (t *Target) RemoveFiles(files ...any) *Target {
-	t.excludeFiles = append(t.excludeFiles, flattenAny(files)...)
-	return t
+	return t.addStrings(&t.excludeFiles, files)
 }
 
 func (t *Target) AddIncludes(dirs ...any) *Target {
-	t.includes = append(t.includes, flattenAny(dirs)...)
-	return t
+	return t.addStrings(&t.includes, dirs)
 }
 
 func (t *Target) AddPublicIncludes(args ...any) *Target {
@@ -102,9 +109,7 @@ func (t *Target) AddPublicIncludes(args ...any) *Target {
 		return t
 	}
 
-	last := strs[len(strs)-1]
-	if isRule(last) {
-		pattern := last[1:]
+	if pattern, ok := strings.CutPrefix(strs[len(strs)-1], "@"); ok {
 		dirs := strs[:len(strs)-1]
 		if len(dirs) == 0 {
 			dirs = []string{"."}
@@ -141,33 +146,24 @@ func (t *Target) IncludeRule(dir string) []string {
 	return t.includeRules[dir]
 }
 
-func isRule(s string) bool {
-	return strings.HasPrefix(s, "@")
-}
-
 func (t *Target) AddDefines(defines ...any) *Target {
-	t.defines = append(t.defines, flattenAny(defines)...)
-	return t
+	return t.addStrings(&t.defines, defines)
 }
 
 func (t *Target) AddPublicDefines(defines ...any) *Target {
-	t.publicDefines = append(t.publicDefines, flattenAny(defines)...)
-	return t
+	return t.addStrings(&t.publicDefines, defines)
 }
 
 func (t *Target) AddLinks(libs ...any) *Target {
-	t.links = append(t.links, flattenAny(libs)...)
-	return t
+	return t.addStrings(&t.links, libs)
 }
 
 func (t *Target) AddPublicLinks(libs ...any) *Target {
-	t.publicLinks = append(t.publicLinks, flattenAny(libs)...)
-	return t
+	return t.addStrings(&t.publicLinks, libs)
 }
 
 func (t *Target) AddProvidedLibs(libs ...any) *Target {
-	t.providedLibs = append(t.providedLibs, flattenAny(libs)...)
-	return t
+	return t.addStrings(&t.providedLibs, libs)
 }
 
 func (t *Target) appendDepRefs(dst *[]string, op string, rejectCrossUnit bool, crossUnitSuffix string, targets ...any) *Target {
@@ -248,14 +244,9 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 			OutputName: outName,
 			Raw:        ref,
 		}
-		exists := false
-		for _, e := range t.unitDeps {
-			if e.Unit == edge.Unit && e.Package == edge.Package && e.Target == edge.Target && e.OutputName == edge.OutputName {
-				exists = true
-				break
-			}
-		}
-		if !exists {
+		if !slices.ContainsFunc(t.unitDeps, func(e CrossUnitOutputEdge) bool {
+			return e.Unit == edge.Unit && e.Package == edge.Package && e.Target == edge.Target && e.OutputName == edge.OutputName
+		}) {
 			t.unitDeps = append(t.unitDeps, edge)
 		}
 	} else if !t.HasDep(ref) && !t.HasPrivateDep(ref) {
@@ -280,33 +271,27 @@ func (t *Target) SetLinkable(v bool) *Target {
 func (t *Target) IsLinkable() bool { return !t.noLink }
 
 func (t *Target) AddCFlags(flags ...any) *Target {
-	t.cflags = append(t.cflags, flattenAny(flags)...)
-	return t
+	return t.addStrings(&t.cflags, flags)
 }
 
 func (t *Target) AddPublicCFlags(flags ...any) *Target {
-	t.publicCFlags = append(t.publicCFlags, flattenAny(flags)...)
-	return t
+	return t.addStrings(&t.publicCFlags, flags)
 }
 
 func (t *Target) AddCxxFlags(flags ...any) *Target {
-	t.cxxflags = append(t.cxxflags, flattenAny(flags)...)
-	return t
+	return t.addStrings(&t.cxxflags, flags)
 }
 
 func (t *Target) AddPublicCxxFlags(flags ...any) *Target {
-	t.publicCxxFlags = append(t.publicCxxFlags, flattenAny(flags)...)
-	return t
+	return t.addStrings(&t.publicCxxFlags, flags)
 }
 
 func (t *Target) AddLdFlags(flags ...any) *Target {
-	t.ldflags = append(t.ldflags, flattenAny(flags)...)
-	return t
+	return t.addStrings(&t.ldflags, flags)
 }
 
 func (t *Target) AddPublicLdFlags(flags ...any) *Target {
-	t.publicLdFlags = append(t.publicLdFlags, flattenAny(flags)...)
-	return t
+	return t.addStrings(&t.publicLdFlags, flags)
 }
 
 func (t *Target) SetBuildFunc(fn func(p *Package) error) *Target {
@@ -319,10 +304,7 @@ func (t *Target) BuildFunc() func(p *Package) error {
 }
 
 func (t *Target) SetPrebuilt(path string) *Target {
-	if t.prebuilt != "" {
-		fatalScript(t.pkgName, "SetPrebuilt", "prebuilt already set to %s", t.prebuilt)
-	}
-	t.prebuilt = path
+	setOnceString(t.pkgName, "SetPrebuilt", "prebuilt", &t.prebuilt, path)
 	return t
 }
 
@@ -331,24 +313,17 @@ func (t *Target) Prebuilt() string {
 }
 
 func (t *Target) SetLinkerScript(path string) *Target {
-	if t.linkerScript != "" {
-		fatalScript(t.pkgName, "SetLinkerScript", "linker script already set to %s", t.linkerScript)
-	}
-	t.linkerScript = path
+	setOnceString(t.pkgName, "SetLinkerScript", "linker script", &t.linkerScript, path)
 	return t
 }
 
 func (t *Target) SetVersionScript(path string) *Target {
-	if t.versionScript != "" {
-		fatalScript(t.pkgName, "SetVersionScript", "version script already set to %s", t.versionScript)
-	}
-	t.versionScript = path
+	setOnceString(t.pkgName, "SetVersionScript", "version script", &t.versionScript, path)
 	return t
 }
 
 func (t *Target) AddExcludeLibs(libs ...any) *Target {
-	t.excludeLibs = append(t.excludeLibs, flattenAny(libs)...)
-	return t
+	return t.addStrings(&t.excludeLibs, libs)
 }
 
 func (t *Target) SetSymbolBinding(mode string) *Target {
@@ -362,27 +337,13 @@ func (t *Target) SetSymbolBinding(mode string) *Target {
 }
 
 func (t *Target) SetSymbolPrefix(prefix string) *Target {
-	if t.symbolPrefix != "" {
-		fatalScript(t.pkgName, "SetSymbolPrefix", "prefix already set to %s", t.symbolPrefix)
-	}
-	t.symbolPrefix = prefix
-	t.postLinks = append(t.postLinks, PostLinkStep{
-		Tool: "objcopy",
-		Args: []string{"--prefix-symbols=" + prefix, "{output}"},
-	})
-	return t
+	setOnceString(t.pkgName, "SetSymbolPrefix", "prefix", &t.symbolPrefix, prefix)
+	return t.AddPostLink("objcopy", "--prefix-symbols="+prefix, "{output}")
 }
 
 func (t *Target) SetKeepGlobalSymbols(path string) *Target {
-	if t.keepGlobalSymbols != "" {
-		fatalScript(t.pkgName, "SetKeepGlobalSymbols", "keep-global-symbols file already set to %s", t.keepGlobalSymbols)
-	}
-	t.keepGlobalSymbols = path
-	t.postLinks = append(t.postLinks, PostLinkStep{
-		Tool: "objcopy",
-		Args: []string{"--keep-global-symbols=" + path, "{output}"},
-	})
-	return t.AddPostLinkDeps(path)
+	setOnceString(t.pkgName, "SetKeepGlobalSymbols", "keep-global-symbols file", &t.keepGlobalSymbols, path)
+	return t.AddPostLink("objcopy", "--keep-global-symbols="+path, "{output}").AddPostLinkDeps(path)
 }
 
 func (t *Target) KeepGlobalSymbols() string { return t.keepGlobalSymbols }
@@ -522,20 +483,17 @@ func (t *Target) ActionInputs() map[string]any {
 }
 
 func (t *Target) AddInputs(files ...any) *Target {
-	t.inputs = append(t.inputs, flattenAny(files)...)
-	return t
+	return t.addStrings(&t.inputs, files)
 }
 
 func (t *Target) RemoveInputs(files ...any) *Target {
-	t.inputs = removeStrings(t.inputs, flattenAny(files)...)
-	return t
+	return t.removeFrom(&t.inputs, files)
 }
 
 func (t *Target) Inputs() []string { return t.inputs }
 
 func (t *Target) AddOutputs(files ...any) *Target {
-	t.outputs = append(t.outputs, flattenAny(files)...)
-	return t
+	return t.addStrings(&t.outputs, files)
 }
 
 func (t *Target) RemoveOutputs(files ...any) *Target {
@@ -550,23 +508,19 @@ func (t *Target) RemoveOutputs(files ...any) *Target {
 func (t *Target) Outputs() []string { return t.outputs }
 
 func (t *Target) AddPostLinkHex() *Target {
-	t.postLinks = append(t.postLinks, PostLinkStep{Tool: "objcopy", Args: []string{"-O", "ihex", "{output}", "{output}.hex"}})
-	return t.AddNamedPostLinkOutput("hex", "{output}.hex")
+	return t.AddPostLink("objcopy", "-O", "ihex", "{output}", "{output}.hex").AddNamedPostLinkOutput("hex", "{output}.hex")
 }
 
 func (t *Target) AddPostLinkBin() *Target {
-	t.postLinks = append(t.postLinks, PostLinkStep{Tool: "objcopy", Args: []string{"-O", "binary", "{output}", "{output}.bin"}})
-	return t.AddNamedPostLinkOutput("bin", "{output}.bin")
+	return t.AddPostLink("objcopy", "-O", "binary", "{output}", "{output}.bin").AddNamedPostLinkOutput("bin", "{output}.bin")
 }
 
 func (t *Target) AddPostLinkSize() *Target {
-	t.postLinks = append(t.postLinks, PostLinkStep{Tool: "size", Args: []string{"{output}"}})
-	return t
+	return t.AddPostLink("size", "{output}")
 }
 
 func (t *Target) AddPostLinkStrip() *Target {
-	t.postLinks = append(t.postLinks, PostLinkStep{Tool: "strip", Args: []string{"-o", "{output}.stripped", "{output}"}})
-	return t.AddPostLinkOutputs("{output}.stripped")
+	return t.AddPostLink("strip", "-o", "{output}.stripped", "{output}").AddPostLinkOutputs("{output}.stripped")
 }
 
 func (t *Target) AddBinHeader(inputs ...any) *Target {
@@ -601,21 +555,11 @@ func (t *Target) PrivateDeps() []string    { return t.privateDeps }
 func (t *Target) ObjectInputs() []string   { return t.objectInputs }
 
 func (t *Target) HasDep(depRef string) bool {
-	for _, d := range t.deps {
-		if d == depRef {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(t.deps, depRef)
 }
 
 func (t *Target) HasPrivateDep(depRef string) bool {
-	for _, d := range t.privateDeps {
-		if d == depRef {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(t.privateDeps, depRef)
 }
 func (t *Target) CFlags() []string         { return t.cflags }
 func (t *Target) PublicCFlags() []string   { return t.publicCFlags }
@@ -665,48 +609,39 @@ func (t *Target) PostLinkDeps() []string        { return t.postLinkDeps }
 func (t *Target) PostLinkOutputs() []string     { return t.postLinkOutputs }
 
 func (t *Target) RemoveCFlags(flags ...any) *Target {
-	t.cflags = removeStrings(t.cflags, flattenAny(flags)...)
-	return t
+	return t.removeFrom(&t.cflags, flags)
 }
 
 func (t *Target) RemovePublicCFlags(flags ...any) *Target {
-	t.publicCFlags = removeStrings(t.publicCFlags, flattenAny(flags)...)
-	return t
+	return t.removeFrom(&t.publicCFlags, flags)
 }
 
 func (t *Target) RemoveCxxFlags(flags ...any) *Target {
-	t.cxxflags = removeStrings(t.cxxflags, flattenAny(flags)...)
-	return t
+	return t.removeFrom(&t.cxxflags, flags)
 }
 
 func (t *Target) RemovePublicCxxFlags(flags ...any) *Target {
-	t.publicCxxFlags = removeStrings(t.publicCxxFlags, flattenAny(flags)...)
-	return t
+	return t.removeFrom(&t.publicCxxFlags, flags)
 }
 
 func (t *Target) RemoveLdFlags(flags ...any) *Target {
-	t.ldflags = removeStrings(t.ldflags, flattenAny(flags)...)
-	return t
+	return t.removeFrom(&t.ldflags, flags)
 }
 
 func (t *Target) RemovePublicLdFlags(flags ...any) *Target {
-	t.publicLdFlags = removeStrings(t.publicLdFlags, flattenAny(flags)...)
-	return t
+	return t.removeFrom(&t.publicLdFlags, flags)
 }
 
 func (t *Target) RemoveDefines(defines ...any) *Target {
-	t.defines = removeStrings(t.defines, flattenAny(defines)...)
-	return t
+	return t.removeFrom(&t.defines, defines)
 }
 
 func (t *Target) RemovePublicDefines(defines ...any) *Target {
-	t.publicDefines = removeStrings(t.publicDefines, flattenAny(defines)...)
-	return t
+	return t.removeFrom(&t.publicDefines, defines)
 }
 
 func (t *Target) RemoveIncludes(dirs ...any) *Target {
-	t.includes = removeStrings(t.includes, flattenAny(dirs)...)
-	return t
+	return t.removeFrom(&t.includes, dirs)
 }
 
 func (t *Target) RemovePublicIncludes(dirs ...any) *Target {
@@ -721,33 +656,27 @@ func (t *Target) RemovePublicIncludes(dirs ...any) *Target {
 }
 
 func (t *Target) RemoveLinks(libs ...any) *Target {
-	t.links = removeStrings(t.links, flattenAny(libs)...)
-	return t
+	return t.removeFrom(&t.links, libs)
 }
 
 func (t *Target) RemovePublicLinks(libs ...any) *Target {
-	t.publicLinks = removeStrings(t.publicLinks, flattenAny(libs)...)
-	return t
+	return t.removeFrom(&t.publicLinks, libs)
 }
 
 func (t *Target) RemoveProvidedLibs(libs ...any) *Target {
-	t.providedLibs = removeStrings(t.providedLibs, flattenAny(libs)...)
-	return t
+	return t.removeFrom(&t.providedLibs, libs)
 }
 
 func (t *Target) RemoveDeps(targets ...any) *Target {
-	t.deps = removeStrings(t.deps, flattenAny(targets)...)
-	return t
+	return t.removeFrom(&t.deps, targets)
 }
 
 func (t *Target) RemovePrivateDeps(targets ...any) *Target {
-	t.privateDeps = removeStrings(t.privateDeps, flattenAny(targets)...)
-	return t
+	return t.removeFrom(&t.privateDeps, targets)
 }
 
 func (t *Target) RemoveObjectInputs(targets ...any) *Target {
-	t.objectInputs = removeStrings(t.objectInputs, flattenAny(targets)...)
-	return t
+	return t.removeFrom(&t.objectInputs, targets)
 }
 
 func flattenAny(items []any) []string {

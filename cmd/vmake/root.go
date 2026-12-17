@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -233,39 +234,33 @@ func newRuntimeContext(params pipeline.ResolveParams, locks *storage.Session) *R
 }
 
 func ensureGitignore(workDir string) error {
-	gitignorePath := filepath.Join(workDir, ".gitignore")
-	content := ""
-	if data, err := os.ReadFile(gitignorePath); err == nil {
-		content = string(data)
-	}
-	if gitignoreIgnoresVmakeDeps(content) {
-		return nil
-	}
-	f, err := os.OpenFile(gitignorePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	stage, err := ensureGitignoreEntry(workDir, ".vmake_deps/", ".vmake_deps", ".vmake_deps/")
 	if err != nil {
-		return fmt.Errorf("open %s: %w", gitignorePath, err)
-	}
-	defer f.Close()
-	var buf []byte
-	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
-		buf = append(buf, '\n')
-	}
-	buf = append(buf, []byte(".vmake_deps/\n")...)
-	if _, err := f.Write(buf); err != nil {
-		return fmt.Errorf("write %s: %w", gitignorePath, err)
+		return fmt.Errorf("%s %s: %w", stage, filepath.Join(workDir, ".gitignore"), err)
 	}
 	return nil
 }
 
-func gitignoreIgnoresVmakeDeps(content string) bool {
-	for _, line := range strings.Split(content, "\n") {
+func ensureGitignoreEntry(workDir, entry string, matches ...string) (string, error) {
+	gitignorePath := filepath.Join(workDir, ".gitignore")
+	data, _ := os.ReadFile(gitignorePath)
+	content := string(data)
+	for line := range strings.SplitSeq(content, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "!") {
-			continue
-		}
-		if line == ".vmake_deps" || line == ".vmake_deps/" {
-			return true
+		if !strings.HasPrefix(line, "!") && slices.Contains(matches, line) {
+			return "", nil
 		}
 	}
-	return false
+	f, err := os.OpenFile(gitignorePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return "open", err
+	}
+	defer f.Close()
+	if len(content) > 0 && !strings.HasSuffix(content, "\n") {
+		entry = "\n" + entry
+	}
+	if _, err := f.WriteString(entry + "\n"); err != nil {
+		return "write", err
+	}
+	return "", nil
 }

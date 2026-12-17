@@ -17,37 +17,18 @@ import (
 
 func checkHostPlatform() []doctorFinding {
 	var findings []doctorFinding
-
 	if fs.SymlinksSupported() {
-		findings = append(findings, doctorFinding{
-			Severity: "ok",
-			Category: "symlink",
-			Message:  "symbolic links can be created",
-		})
+		findings = append(findings, newDoctorFinding("ok", "symlink", "", "symbolic links can be created"))
 	} else {
-		findings = append(findings, doctorFinding{
-			Severity: "warn",
-			Category: "symlink",
-			Message:  "could not create a symbolic link in the temporary directory (optional capability for operations that create links)",
-		})
+		findings = append(findings, newDoctorFinding("warn", "symlink", "", "could not create a symbolic link in the temporary directory (optional capability for operations that create links)"))
 	}
-
 	if runtime.GOOS == "windows" {
 		if dir, ok := gitusr.UsrBin(); ok {
-			findings = append(findings, doctorFinding{
-				Severity: "ok",
-				Category: "gitusr",
-				Message:  "Git for Windows userland found at " + dir,
-			})
+			findings = append(findings, newDoctorFinding("ok", "gitusr", "", "Git for Windows userland found at "+dir))
 		} else {
-			findings = append(findings, doctorFinding{
-				Severity: "warn",
-				Category: "gitusr",
-				Message:  "Git for Windows userland not found; sh/tar/unzip/curl may be unresolvable (install the full Git for Windows, not MinGit)",
-			})
+			findings = append(findings, newDoctorFinding("warn", "gitusr", "", "Git for Windows userland not found; sh/tar/unzip/curl may be unresolvable (install the full Git for Windows, not MinGit)"))
 		}
 	}
-
 	return findings
 }
 
@@ -69,26 +50,16 @@ func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[
 				checkedMake[item.Candidate] = true
 			}
 			if path, err := item.Path, item.Err; err == nil {
-				findings = append(findings, doctorFinding{
-					Severity: "ok",
-					Category: "make",
-					Message:  "make found at " + path,
-				})
+				findings = append(findings, newDoctorFinding("ok", "make", "", "make found at "+path))
 				if runtime.GOOS == "darwin" {
 					if major, minor, ok := gnuMakeVersion(path); ok && (major < 3 || major == 3 && minor < 82) {
-						findings = append(findings, doctorFinding{
-							Severity: "warn",
-							Category: "make",
-							Message:  fmt.Sprintf("make at %s is GNU Make %d.%d; Kconfig/kernel/U-Boot builds need GNU Make 3.82+ (install with 'brew install make' and point the toolchain's make at gmake)", path, major, minor),
-						})
+						findings = append(findings, newDoctorFinding("warn", "make", "",
+							fmt.Sprintf("make at %s is GNU Make %d.%d; Kconfig/kernel/U-Boot builds need GNU Make 3.82+ (install with 'brew install make' and point the toolchain's make at gmake)", path, major, minor)))
 					}
 				}
 			} else {
-				findings = append(findings, doctorFinding{
-					Severity: "warn",
-					Category: "make",
-					Message:  fmt.Sprintf("make %q: %v; p.Make(), preset generation and default make menuconfig require this tool%s", item.Program, err, toolHint()),
-				})
+				findings = append(findings, newDoctorFinding("warn", "make", "",
+					fmt.Sprintf("make %q: %v; p.Make(), preset generation and default make menuconfig require this tool%s", item.Program, err, toolHint())))
 			}
 		}
 	}
@@ -97,21 +68,12 @@ func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[
 		if len(summary) > 0 {
 			message += " (" + strings.Join(summary, ", ") + ")"
 		}
-		findings = append(findings, doctorFinding{
-			Severity: "ok",
-			Category: "binutils",
-			Message:  message,
-		})
+		findings = append(findings, newDoctorFinding("ok", "binutils", "", message))
 	} else {
 		for _, err := range errs {
-			findings = append(findings, doctorFinding{
-				Severity: "error",
-				Category: "binutils",
-				Message:  fmt.Sprintf("selected toolchain %q%s: %v", tc.Name, unitSuffix, err),
-			})
+			findings = append(findings, newDoctorFinding("error", "binutils", "", fmt.Sprintf("selected toolchain %q%s: %v", tc.Name, unitSuffix, err)))
 		}
 	}
-
 	return findings
 }
 

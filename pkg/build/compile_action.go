@@ -63,16 +63,12 @@ func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOpt
 
 		asmOpts := commandOpts
 		asmOpts.Language = "asm"
-		asmDep := plan.DepPath + ".as"
-		asmDepPath := asmDep
-		if c.targetOS == "darwin" {
-			asmDepPath = ""
-			asmDep = ""
-		}
-		if asmDep != "" {
+		asmDep := ""
+		if c.targetOS != "darwin" {
+			asmDep = plan.DepPath + ".as"
 			plan.DepFiles = append(plan.DepFiles, asmDep)
 		}
-		plan.Commands = append(plan.Commands, compileCommandForHost(hostOS, c.ccPath, compileArgPartsFor(hostOS, &asmOpts, objPath, asmSource, flags, asmDepPath, workDir), workDir, opts.rspDir))
+		plan.Commands = append(plan.Commands, compileCommandForHost(hostOS, c.ccPath, compileArgPartsFor(hostOS, &asmOpts, objPath, asmSource, flags, asmDep, workDir), workDir, opts.rspDir))
 		plan.ValidateObject = true
 
 		plan.Display = commandSpec{Program: c.ccPath, Args: compileArgPartsFor(hostOS, &commandOpts, objPath, sourceArg, flags, "", workDir).args()}

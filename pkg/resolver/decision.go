@@ -240,16 +240,6 @@ func (q LockQuery) NeedsSync(name string) bool {
 	if q.Policy.Float != nil && q.Policy.Float[name] {
 		return true
 	}
-	pin := ""
-	if q.Pins != nil {
-		pin = strings.TrimSpace(q.Pins[name])
-	}
-	if pin == "" {
-		return false
-	}
-	locked, ok := q.rawLockEntry(name)
-	if !ok {
-		return true
-	}
-	return (repo.IsCommitID(pin) && locked.Commit != pin) || (!repo.IsCommitID(pin) && locked.Version != pin)
+	_, mismatch := q.PinLockMismatch(name)
+	return mismatch
 }

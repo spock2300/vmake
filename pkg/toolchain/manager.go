@@ -1,8 +1,10 @@
 package toolchain
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -101,11 +103,9 @@ func (m *Manager) ListToolchains() (map[string]*Toolchain, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	result := make(map[string]*Toolchain)
+	result := make(map[string]*Toolchain, len(m.extensions)+1)
 	result["host"] = m.builtin
-	for name, tc := range m.extensions {
-		result[name] = tc
-	}
+	maps.Copy(result, m.extensions)
 	for _, err := range m.definitionErrors {
 		delete(result, err.Name())
 	}
@@ -118,8 +118,7 @@ func (m *Manager) RegisterToolchainError(name, sourcePath string, err error) *Ma
 	if m.definitionErrors == nil {
 		m.definitionErrors = make(map[string]*DefinitionError)
 	}
-	var defErr *DefinitionError
-	if errors.As(err, &defErr) && defErr.Path() == sourcePath && defErr.Name() == name {
+	if defErr, ok := errors.AsType[*DefinitionError](err); ok && defErr.Path() == sourcePath && defErr.Name() == name {
 		m.definitionErrors[sourcePath] = defErr
 	} else {
 		m.definitionErrors[sourcePath] = &DefinitionError{name: name, path: sourcePath, err: err}
@@ -139,9 +138,7 @@ func (m *Manager) ToolchainErrors() []*DefinitionError {
 }
 
 func (m *Manager) toolchainError(name string) error {
-	if name == "" {
-		name = "host"
-	}
+	name = cmp.Or(name, "host")
 	var errs []error
 	for _, err := range m.ToolchainErrors() {
 		if err.Name() == name {
@@ -165,40 +162,40 @@ func (m *Manager) GetDefaultToolchain() string {
 	return "host"
 }
 
-func (m *Manager) AddGlobalCFlags(flags ...string) {
+func (m *Manager) appendFlags(dst *[]string, flags ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.globalCFlags = append(m.globalCFlags, flags...)
+	*dst = append(*dst, flags...)
+}
+
+func (m *Manager) cloneFlags(src *[]string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return append([]string{}, *src...)
+}
+
+func (m *Manager) AddGlobalCFlags(flags ...string) {
+	m.appendFlags(&m.globalCFlags, flags...)
 }
 
 func (m *Manager) AddGlobalCxxFlags(flags ...string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.globalCxxFlags = append(m.globalCxxFlags, flags...)
+	m.appendFlags(&m.globalCxxFlags, flags...)
 }
 
 func (m *Manager) AddGlobalLdFlags(flags ...string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.globalLdFlags = append(m.globalLdFlags, flags...)
+	m.appendFlags(&m.globalLdFlags, flags...)
 }
 
 func (m *Manager) GetGlobalCFlags() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return append([]string{}, m.globalCFlags...)
+	return m.cloneFlags(&m.globalCFlags)
 }
 
 func (m *Manager) GetGlobalCxxFlags() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return append([]string{}, m.globalCxxFlags...)
+	return m.cloneFlags(&m.globalCxxFlags)
 }
 
 func (m *Manager) GetGlobalLdFlags() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return append([]string{}, m.globalLdFlags...)
+	return m.cloneFlags(&m.globalLdFlags)
 }
 
 func (m *Manager) AddGlobalLinks(links ...string) {
@@ -212,9 +209,7 @@ func (m *Manager) AddGlobalLinks(links ...string) {
 }
 
 func (m *Manager) GetGlobalLinks() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return append([]string{}, m.globalLinks...)
+	return m.cloneFlags(&m.globalLinks)
 }
 
 // ToolchainGlobalFlags returns the flags and links contributed by registered
@@ -235,10 +230,14 @@ func (m *Manager) ResolveToolPath(tc *Toolchain, tool string) (string, error) {
 	return ResolveToolPath(tool, tc.InstallPath)
 }
 
+func validToolchainReg(name string, tc *Toolchain) bool {
+	return validPathComponent(name) && name != "host" && tc != nil && tc.Name == name
+}
+
 func (m *Manager) RegisterToolchain(name string, tc *Toolchain) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !validPathComponent(name) || name == "host" || tc == nil || tc.Name != name {
+	if !validToolchainReg(name, tc) {
 		return fmt.Errorf("invalid toolchain registration %q", name)
 	}
 	if _, exists := m.extensions[name]; exists {

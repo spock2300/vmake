@@ -2,7 +2,8 @@ package pipeline
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/lockfile"
@@ -30,43 +31,37 @@ func projectLock(decisions []lockDecision, existing *lockfile.Lock) *lockfile.Lo
 		if decision.Skip {
 			continue
 		}
-		if decision.Section == resolver.LockSectionContainer {
-			if decision.Keep {
-				if existing != nil {
-					if entry, ok := existing.GetContainer(decision.Name); ok {
-						copyEntry := *entry
-						updated.SetContainer(decision.Name, &copyEntry)
-					}
-				}
-				continue
-			}
-			if decision.Version == "" && decision.Commit == "" {
-				continue
-			}
-			updated.SetContainer(decision.Name, &lockfile.LockedContainer{
-				Version: decision.Version,
-				Commit:  decision.Commit,
-				Source:  decision.Source,
-			})
-			continue
-		}
 		if decision.Keep {
-			if existing != nil {
-				if entry, ok := existing.GetSource(decision.Name); ok {
+			if existing == nil {
+				continue
+			}
+			if decision.Section == resolver.LockSectionContainer {
+				if entry, ok := existing.GetContainer(decision.Name); ok {
 					copyEntry := *entry
-					updated.SetSource(decision.Name, &copyEntry)
+					updated.SetContainer(decision.Name, &copyEntry)
 				}
+			} else if entry, ok := existing.GetSource(decision.Name); ok {
+				copyEntry := *entry
+				updated.SetSource(decision.Name, &copyEntry)
 			}
 			continue
 		}
 		if decision.Version == "" && decision.Commit == "" {
 			continue
 		}
-		updated.SetSource(decision.Name, &lockfile.LockedSource{
-			Version: decision.Version,
-			Commit:  decision.Commit,
-			URL:     decision.URL,
-		})
+		if decision.Section == resolver.LockSectionContainer {
+			updated.SetContainer(decision.Name, &lockfile.LockedContainer{
+				Version: decision.Version,
+				Commit:  decision.Commit,
+				Source:  decision.Source,
+			})
+		} else {
+			updated.SetSource(decision.Name, &lockfile.LockedSource{
+				Version: decision.Version,
+				Commit:  decision.Commit,
+				URL:     decision.URL,
+			})
+		}
 	}
 	return updated
 }
@@ -90,14 +85,6 @@ func validateLockedProjection(decisions []lockDecision, existing *lockfile.Lock)
 	return nil
 }
 
-func keepContainerLockDecision(name string) lockDecision {
-	return lockDecision{Section: resolver.LockSectionContainer, Name: name, Keep: true}
-}
-
-func keepSourceLockDecision(name string) lockDecision {
-	return lockDecision{Section: resolver.LockSectionSource, Name: name, Keep: true}
-}
-
 // lockDecisions projects the current resolution/sourceStage state into the
 // container and source decisions that the lockfile writer and --locked
 // validator share.
@@ -108,21 +95,29 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 	processedContainers := make(map[string]bool)
 	processedSources := make(map[string]bool)
 
-	if s.rc.ctx.Lock != nil {
-		linkNames := make([]string, 0, len(s.rc.ctx.SourceLinks))
-		for name := range s.rc.ctx.SourceLinks {
-			linkNames = append(linkNames, name)
+	keepIfLocked := func(section resolver.LockSection, name string, respectIgnore bool) bool {
+		if s.rc.ctx.Lock == nil || (respectIgnore && s.rc.ctx.isLockIgnoredFor(name)) {
+			return false
 		}
-		sort.Strings(linkNames)
-		for _, name := range linkNames {
-			if _, ok := s.rc.ctx.Lock.GetContainer(name); ok {
-				decisions = append(decisions, keepContainerLockDecision(name))
-				decidedContainers[name] = true
+		if section == resolver.LockSectionContainer {
+			if _, ok := s.rc.ctx.Lock.GetContainer(name); !ok {
+				return false
 			}
-			if _, ok := s.rc.ctx.Lock.GetSource(name); ok {
-				decisions = append(decisions, keepSourceLockDecision(name))
-				decidedSources[name] = true
+			decidedContainers[name] = true
+		} else {
+			if _, ok := s.rc.ctx.Lock.GetSource(name); !ok {
+				return false
 			}
+			decidedSources[name] = true
+		}
+		decisions = append(decisions, lockDecision{Section: section, Name: name, Keep: true})
+		return true
+	}
+
+	if s.rc.ctx.Lock != nil {
+		for _, name := range slices.Sorted(maps.Keys(s.rc.ctx.SourceLinks)) {
+			keepIfLocked(resolver.LockSectionContainer, name, false)
+			keepIfLocked(resolver.LockSectionSource, name, false)
 		}
 	}
 
@@ -132,15 +127,10 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 		neededContainers = NeededContainers(s.rc.ctx.DepGraph, s.conf.needed)
 	}
 
-	containerIDs := make([]string, 0, len(s.rc.ctx.DepGraph.Containers))
-	for id := range s.rc.ctx.DepGraph.Containers {
+	for _, id := range slices.Sorted(maps.Keys(s.rc.ctx.DepGraph.Containers)) {
 		if filterNeeded && !neededContainers[id] {
 			continue
 		}
-		containerIDs = append(containerIDs, id)
-	}
-	sort.Strings(containerIDs)
-	for _, id := range containerIDs {
 		c := s.rc.ctx.DepGraph.Containers[id]
 		if c == nil || c.IsLocal() || c.IsLinked() || c.IsLocalPath() || decidedContainers[id] {
 			continue
@@ -159,12 +149,7 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 				}
 			}
 			if commit == "" {
-				if s.rc.ctx.Lock != nil && !s.rc.ctx.isLockIgnoredFor(id) {
-					if _, ok := s.rc.ctx.Lock.GetContainer(id); ok {
-						decisions = append(decisions, keepContainerLockDecision(id))
-						decidedContainers[id] = true
-					}
-				}
+				keepIfLocked(resolver.LockSectionContainer, id, true)
 				continue
 			}
 			decisions = append(decisions, lockDecision{
@@ -180,12 +165,8 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 			version := s.containerVersions[id]
 			commit := s.containerCommits[id]
 			if version == "" && commit == "" {
-				if s.rc.ctx.Lock != nil && !s.rc.ctx.isLockIgnoredFor(id) {
-					if _, ok := s.rc.ctx.Lock.GetContainer(id); ok {
-						decisions = append(decisions, keepContainerLockDecision(id))
-						decidedContainers[id] = true
-						continue
-					}
+				if keepIfLocked(resolver.LockSectionContainer, id, true) {
+					continue
 				}
 				version = c.Version
 				commit = c.Commit
@@ -209,22 +190,14 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 			continue
 		}
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if node == nil || !node.HasOwnGit() || decidedSources[name] {
-			continue
-		}
-		if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
+		if node == nil || !node.HasOwnGit() || decidedSources[name] || isLocalSourceLink(node) {
 			continue
 		}
 		processedSources[name] = true
 		version := s.sourceVersions[name]
 		commit := s.sourceCommits[name]
 		if version == "" && commit == "" {
-			if s.rc.ctx.Lock != nil && !s.rc.ctx.isLockIgnoredFor(name) {
-				if _, ok := s.rc.ctx.Lock.GetSource(name); ok {
-					decisions = append(decisions, keepSourceLockDecision(name))
-					decidedSources[name] = true
-				}
-			}
+			keepIfLocked(resolver.LockSectionSource, name, true)
 			continue
 		}
 		url := ""
@@ -249,8 +222,7 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 			if c := s.rc.ctx.DepGraph.Containers[id]; c != nil && (c.IsLocal() || c.IsLocalPath()) {
 				continue
 			}
-			decisions = append(decisions, keepContainerLockDecision(id))
-			decidedContainers[id] = true
+			keepIfLocked(resolver.LockSectionContainer, id, false)
 		}
 		for _, name := range s.rc.ctx.Lock.SortedSourceNames() {
 			if decidedSources[name] || processedSources[name] {
@@ -259,8 +231,7 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 			if node := s.rc.ctx.DepGraph.Packages[name]; node != nil && !node.HasOwnGit() {
 				continue
 			}
-			decisions = append(decisions, keepSourceLockDecision(name))
-			decidedSources[name] = true
+			keepIfLocked(resolver.LockSectionSource, name, false)
 		}
 	}
 

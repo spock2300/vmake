@@ -100,7 +100,7 @@ func (c Condition) matches(values map[string]any, opts map[string]*Option) (bool
 		if !ok {
 			v = opt.Default()
 			if opt.Type() == OptionString || opt.Type() == OptionChoice {
-				v = stringDefault(opt)
+				v = optionDefault[string](opt)
 			}
 		} else if !c.unsetChoice(opt, v) {
 			if err := ValidateOptionValue(opt, v); err != nil {

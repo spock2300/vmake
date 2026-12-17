@@ -83,14 +83,10 @@ func ConfigureArgs(s Settings, extra ...string) ([]string, error) {
 		)
 	}
 	if s.TargetTriple != "" {
-		if !languageList || languages["C"] {
-			args = append(args, "-DCMAKE_C_COMPILER_TARGET="+s.TargetTriple)
-		}
-		if !languageList || languages["CXX"] {
-			args = append(args, "-DCMAKE_CXX_COMPILER_TARGET="+s.TargetTriple)
-		}
-		if !languageList || languages["ASM"] {
-			args = append(args, "-DCMAKE_ASM_COMPILER_TARGET="+s.TargetTriple)
+		for _, lang := range []string{"C", "CXX", "ASM"} {
+			if !languageList || languages[lang] {
+				args = append(args, "-DCMAKE_"+lang+"_COMPILER_TARGET="+s.TargetTriple)
+			}
 		}
 	}
 	if generator, pinned := generatorDefault(s.HostOS); pinned && !hasGenerator(extra) && !HasOption(extra, "--preset") && os.Getenv("CMAKE_GENERATOR") == "" {
@@ -240,7 +236,7 @@ func cmakeParenthesized(text string, open int) (string, bool) {
 
 func stripCMakeComments(text string) string {
 	var b strings.Builder
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		inQuote := false
 		for i := 0; i < len(line); i++ {
 			if line[i] == '"' && (i == 0 || line[i-1] != '\\') {

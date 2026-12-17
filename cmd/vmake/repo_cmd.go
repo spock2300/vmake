@@ -76,20 +76,19 @@ func (app *cliApp) newRepoTrustCmd() *cobra.Command {
 	return cmd
 }
 
-func (app *cliApp) newRepoUntrustCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "untrust <name>",
-		Short: "Revoke trust for a repository",
-		Args:  cobra.ExactArgs(1),
-		Run: func(cmd *cobra.Command, args []string) {
-			name := args[0]
-			lock, ok := repo.NewRepoManager(getReposDir()).Lock(name, true)
-			fatalErr(ok)
-			defer lock.Release()
-			fatalErr(removeTrustedRepo(name))
-			app.printf("Untrusted repository '%s'\n", name)
-		},
+func withLockedRepo(mgr *repo.RepoManager, name string, fn func() error) error {
+	lock, err := mgr.Lock(name, true)
+	if err != nil {
+		return err
 	}
+	defer lock.Release()
+	return fn()
+}
+
+func (app *cliApp) newRepoUntrustCmd() *cobra.Command {
+	cmd := app.newActionCmd("untrust <name>", "Revoke trust for a repository", "Untrusted", "repository", func(name string) error {
+		return withLockedRepo(repo.NewRepoManager(getReposDir()), name, func() error { return removeTrustedRepo(name) })
+	})
 	cmd.ValidArgsFunction = completeRepoName
 	return cmd
 }
@@ -97,16 +96,13 @@ func (app *cliApp) newRepoUntrustCmd() *cobra.Command {
 func (app *cliApp) newRepoRemoveCmd() *cobra.Command {
 	cmd := app.newActionCmd("remove <name>", "Remove a package repository", "Removed", "repository", func(name string) error {
 		mgr := repo.NewRepoManager(getReposDir())
-		lock, err := mgr.Lock(name, true)
-		if err != nil {
-			return err
-		}
-		defer lock.Release()
-		if err := mgr.Remove(name); err != nil {
-			return err
-		}
-		revokeRepoTrustBestEffort(name)
-		return nil
+		return withLockedRepo(mgr, name, func() error {
+			if err := mgr.Remove(name); err != nil {
+				return err
+			}
+			revokeRepoTrustBestEffort(name)
+			return nil
+		})
 	})
 	cmd.ValidArgsFunction = completeRepoName
 	return cmd
@@ -149,10 +145,7 @@ func (app *cliApp) newRepoUpdateCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			name := args[0]
 			mgr := repo.NewRepoManager(getReposDir())
-			lock, err := mgr.Lock(name, true)
-			fatalErr(err)
-			defer lock.Release()
-			fatalErr(mgr.UpdateLocked(name))
+			fatalErr(withLockedRepo(mgr, name, func() error { return mgr.UpdateLocked(name) }))
 			app.printf("Updated repository '%s'\n", name)
 			app.println(trustKeptNotice)
 		},

@@ -49,6 +49,19 @@ func FailureDetails(err error) ([]Diagnostic, string) {
 	return diagnostics, SummarizeLine(FirstErrorLine(err))
 }
 
+func appendDiagnostics(diagnostics *[]Diagnostic, parsed []Diagnostic, code, pkgName, targetName string) {
+	for i := range parsed {
+		parsed[i].Code = code
+		if pkgName != "" {
+			parsed[i].Package = pkgName
+		}
+		if targetName != "" {
+			parsed[i].Target = targetName
+		}
+	}
+	*diagnostics = append(*diagnostics, parsed...)
+}
+
 func collectDiagnostics(err error, target *build.TargetError, diagnostics *[]Diagnostic) {
 	if err == nil {
 		return
@@ -66,17 +79,11 @@ func collectDiagnostics(err error, target *build.TargetError, diagnostics *[]Dia
 				pkgName = targetPackage(target)
 			}
 		}
-		if parsed := ParseGNUDiagnostics(scriptErr.Error()); len(parsed) > 0 {
-			for i := range parsed {
-				parsed[i].Code = "VMAKE_E_SCRIPT"
-				parsed[i].Package = pkgName
-				parsed[i].Target = targetName
-			}
-			*diagnostics = append(*diagnostics, parsed...)
-			return
+		parsed := ParseGNUDiagnostics(scriptErr.Error())
+		if len(parsed) == 0 {
+			parsed = []Diagnostic{{Severity: "error", Message: BoundDiagnosticMessage(scriptErr.Error())}}
 		}
-		diagnostic := Diagnostic{Severity: "error", Code: "VMAKE_E_SCRIPT", Message: BoundDiagnosticMessage(scriptErr.Error()), Package: pkgName, Target: targetName}
-		*diagnostics = append(*diagnostics, diagnostic)
+		appendDiagnostics(diagnostics, parsed, "VMAKE_E_SCRIPT", pkgName, targetName)
 		return
 	}
 	if commandErr, ok := err.(*iexec.CommandError); ok {
@@ -87,36 +94,25 @@ func collectDiagnostics(err error, target *build.TargetError, diagnostics *[]Dia
 			if message == "" && commandErr.Err != nil {
 				message = commandErr.Err.Error()
 			}
-			parsed = []Diagnostic{{Severity: "error", Code: code, Message: message}}
+			parsed = []Diagnostic{{Severity: "error", Message: message}}
 		}
-		for i := range parsed {
-			parsed[i].Code = code
-			if target != nil {
-				parsed[i].Package = targetPackage(target)
-				parsed[i].Target = target.Target
-			}
+		pkgName, targetName := "", ""
+		if target != nil {
+			pkgName, targetName = targetPackage(target), target.Target
 		}
-		*diagnostics = append(*diagnostics, parsed...)
+		appendDiagnostics(diagnostics, parsed, code, pkgName, targetName)
 		return
 	}
 	before := len(*diagnostics)
-	if multi, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, child := range multi.Unwrap() {
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, child := range wrapped.Unwrap() {
 			collectDiagnostics(child, target, diagnostics)
 		}
-		if target != nil && len(*diagnostics) == before {
-			appendTargetFallback(err, target, diagnostics)
-		}
-		return
+	case interface{ Unwrap() error }:
+		collectDiagnostics(wrapped.Unwrap(), target, diagnostics)
 	}
-	if single, ok := err.(interface{ Unwrap() error }); ok {
-		collectDiagnostics(single.Unwrap(), target, diagnostics)
-		if target != nil && len(*diagnostics) == before {
-			appendTargetFallback(err, target, diagnostics)
-		}
-		return
-	}
-	if target != nil {
+	if target != nil && len(*diagnostics) == before {
 		appendTargetFallback(err, target, diagnostics)
 	}
 }

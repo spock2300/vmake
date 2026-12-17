@@ -28,8 +28,6 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 		declaredTargets: make(map[string]map[string]*api.Target),
 		declaredCtxs:    make(map[string]*api.BuildContext),
 		pkgMeta:         make(map[string]build.PkgBuildMeta),
-		unmaterialized:  make(map[string]bool),
-		inspection:      inspection,
 	}
 
 	orderedWorkspacePkgs := orderedWorkspacePackages(ctx)
@@ -48,21 +46,13 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 		}
 		present := IsPackageSourcePresent(ctx, name, node)
 		meta := pkgBuildMetaFor(ctx, node, visPath, !present)
-		if !present && included[name] {
-			g.unmaterialized[name] = true
-		}
 		if opts.predeclared != nil {
 			if preMeta, ok := opts.predeclared.pkgMeta[name]; ok {
 				meta = preMeta
 			}
 			if included[name] && opts.DeclareTargets {
 				if declErr := opts.predeclared.pkgErrs[name]; declErr != nil {
-					g.Issues = append(g.Issues, GraphIssue{
-						Severity: "error",
-						Kind:     build.IssueKindTargetDeclare,
-						Package:  name,
-						Message:  fmt.Sprintf("cannot declare targets for %s: %v", name, declErr),
-					})
+					g.Issues = append(g.Issues, targetDeclareIssue(name, "", declErr))
 				} else {
 					if buildCtx := opts.predeclared.ctxs[name]; buildCtx != nil {
 						g.declaredCtxs[name] = buildCtx
@@ -89,19 +79,10 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 				return nil, declErr
 			}
 			if declErr != nil {
-				g.Issues = append(g.Issues, GraphIssue{
-					Severity: "error",
-					Kind:     build.IssueKindTargetDeclare,
-					Package:  name,
-					Message:  fmt.Sprintf("cannot declare targets for %s: %v", name, declErr),
-				})
+				g.Issues = append(g.Issues, targetDeclareIssue(name, "", declErr))
 			} else if buildCtx != nil {
 				g.declaredCtxs[name] = buildCtx
-				targets := make(map[string]*api.Target)
-				for tName, t := range buildCtx.GetTargets() {
-					targets[tName] = api.SnapshotTarget(t)
-				}
-				if len(targets) > 0 {
+				if targets := snapshotTargets(buildCtx); len(targets) > 0 {
 					g.declaredTargets[name] = targets
 				}
 			}

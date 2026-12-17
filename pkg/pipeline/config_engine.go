@@ -159,6 +159,17 @@ func collectNodeConfigureDeps(
 	if err != nil {
 		return nil, err
 	}
+	resolveVisibleDepOption := func(depPkg, option string) (string, bool, error) {
+		targetPkg, targetOpts, err := resolveTarget(depPkg)
+		if err != nil {
+			return "", false, err
+		}
+		opt := targetOpts[option]
+		if opt == nil || opt.IsGlobal() || (opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg)) {
+			return "", false, nil
+		}
+		return targetPkg, true, nil
+	}
 	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
 		Facts:     phaseFacts,
 		RecipeDir: srcDir,
@@ -166,30 +177,13 @@ func collectNodeConfigureDeps(
 		Options:   opts,
 		Lookup:    newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
 		OptionExists: func(depPkg, option string) (bool, error) {
-			targetPkg, targetOpts, err := resolveTarget(depPkg)
-			if err != nil {
-				return false, err
-			}
-			opt := targetOpts[option]
-			if opt == nil || opt.IsGlobal() {
-				return false, nil
-			}
-			if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
-				return false, nil
-			}
-			return true, nil
+			_, ok, err := resolveVisibleDepOption(depPkg, option)
+			return ok, err
 		},
 		OptionExplicit: func(depPkg, option string) (bool, error) {
-			targetPkg, targetOpts, err := resolveTarget(depPkg)
-			if err != nil {
+			targetPkg, ok, err := resolveVisibleDepOption(depPkg, option)
+			if err != nil || !ok {
 				return false, err
-			}
-			opt := targetOpts[option]
-			if opt == nil || opt.IsGlobal() {
-				return false, nil
-			}
-			if opt.IsInternal() && packageContainerID(ctx, name) != packageContainerID(ctx, targetPkg) {
-				return false, nil
 			}
 			return ec.IsPackageOptionExplicit(targetPkg, option), nil
 		},

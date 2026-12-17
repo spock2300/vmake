@@ -115,10 +115,10 @@ func TestSameValueAndCloneNestedAny(t *testing.T) {
 	}
 
 	srcVals := map[string]map[string]any{"p": {"x": 1}}
-	dstVals := cloneNestedAny(srcVals)
+	dstVals := CloneNestedMap(srcVals)
 	dstVals["p"]["x"] = 99
 	if srcVals["p"]["x"] == 99 {
-		t.Fatal("cloneNestedAny should isolate original from mutations")
+		t.Fatal("CloneNestedMap should isolate original from mutations")
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"sort"
 	"sync"
 
 	"github.com/spock2300/vmake/pkg/externalplan"
@@ -116,9 +115,9 @@ func BindPackageInfo(pkg *Package) BindPackageCapabilities {
 	return BindPackageCapabilities{
 		Name:             pkg.name,
 		Repo:             pkg.repo,
-		HasBuild:         pkg.hostHasBuildFuncs(),
-		HasClean:         pkg.hostHasCleanFuncs(),
-		HasConfigureDeps: pkg.hostHasConfigureDepsFuncs(),
+		HasBuild:         len(pkg.buildFuncs) > 0,
+		HasClean:         len(pkg.cleanFuncs) > 0,
+		HasConfigureDeps: len(pkg.configureDepsFuncs) > 0,
 		HasRequires:      len(pkg.requires.declarations) > 0,
 		ScriptDigest:     pkg.scriptDigest,
 	}
@@ -197,7 +196,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	defer func() { cfgCtx.compilerIndependent = nil }()
 	bindConfigGlobalFlags(cfgCtx, &res.Flags)
 
-	pkg.hostExecConfigFuncs(recipeDir, func(fn ConfigFunc) {
+	execFuncs(pkg.name, recipeDir, pkg.configFuncs, func(fn ConfigFunc) {
 		fn(cfgCtx)
 	})
 
@@ -264,12 +263,7 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 	applyCtx.SetCfgVals(in.Values)
 	bindConfigGlobalFlags(applyCtx, &res.Flags)
 
-	optNames := make([]string, 0, len(in.Options))
-	for optName := range in.Options {
-		optNames = append(optNames, optName)
-	}
-	sort.Strings(optNames)
-	for _, optName := range optNames {
+	for _, optName := range slices.Sorted(maps.Keys(in.Options)) {
 		opt := in.Options[optName]
 		if opt == nil || opt.OnApply() == nil {
 			continue
@@ -313,13 +307,18 @@ type BindConfigureDepsInput struct {
 	OptionExplicit func(depPkg, option string) (bool, error)
 }
 
+func preparePhaseState(in BindPhaseFacts, phase BindPhase) (BindPhaseFacts, BindPhaseState, error) {
+	facts := bindPhaseFactsName(in)
+	state, err := facts.stateFor(phase)
+	return facts, state, err
+}
+
 func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, err error) {
-	facts := bindPhaseFactsName(in.Facts)
-	state, err := facts.stateFor(BindPhaseConfigureDeps)
+	facts, state, err := preparePhaseState(in.Facts, BindPhaseConfigureDeps)
 	if err != nil {
 		return nil, err
 	}
-	if !facts.Package.hostHasConfigureDepsFuncs() {
+	if len(facts.Package.configureDepsFuncs) == 0 {
 		return nil, nil
 	}
 	name := facts.Name
@@ -335,13 +334,9 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 	if in.Lookup != nil {
 		depCtx.setConfigLookup(in.Lookup)
 	}
-	if in.OptionExists != nil {
-		depCtx.setOptionExists(in.OptionExists)
-	}
-	if in.OptionExplicit != nil {
-		depCtx.setOptionExplicit(in.OptionExplicit)
-	}
-	facts.Package.hostExecConfigureDepsFuncs(recipeDir, func(fn ConfigureDepsFunc) {
+	depCtx.optionExists = in.OptionExists
+	depCtx.optionExplicit = in.OptionExplicit
+	execFuncs(facts.Package.name, recipeDir, facts.Package.configureDepsFuncs, func(fn ConfigureDepsFunc) {
 		fn(depCtx)
 	})
 	return depCtx.Defaults(), nil
@@ -379,9 +374,18 @@ type BindBuildResult struct {
 	GeneratedFiles       []string
 }
 
+func bindAccessOptions(acc *ConfigAccessor, env *runtimeEnv, options, visibleGlobals map[string]*Option, globalValues map[string]any) {
+	if options != nil {
+		acc.SetOptions(maps.Clone(options))
+	}
+	if len(visibleGlobals) > 0 || len(globalValues) > 0 {
+		acc.MergeGlobals(visibleGlobals, globalValues)
+	}
+	env.cfgVals = acc.cfgVals
+}
+
 func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
-	facts := bindPhaseFactsName(in.Facts)
-	state, err := facts.stateFor(BindPhaseBuild)
+	facts, state, err := preparePhaseState(in.Facts, BindPhaseBuild)
 	if err != nil {
 		return BindBuildResult{}, err
 	}
@@ -391,21 +395,13 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	buildCtx := NewBuildContext(name, in.Values)
 	buildCtx.env.BindPhaseState = state
 	buildCtx.env.draftCheck = in.DraftCheck
-	if in.Options != nil {
-		buildCtx.SetOptions(maps.Clone(in.Options))
-	}
-	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 {
-		buildCtx.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
-	}
 	buildCtx.setPackage(facts.Package)
+	bindAccessOptions(&buildCtx.ConfigAccessor, &buildCtx.env, in.Options, in.VisibleGlobals, in.GlobalValues)
 	if facts.Toolchain != nil {
 		flags := DefaultBuildFlags(facts.Toolchain.Name, facts.Platform.OSOrHost())
 		buildCtx.SetDefaultFlags(flags.CFlags, flags.CxxFlags, flags.LdFlags)
 	}
-	buildCtx.env.cfgVals = buildCtx.cfgVals
-	for k, v := range in.KConfigs {
-		buildCtx.kconfigs[k] = v
-	}
+	maps.Copy(buildCtx.kconfigs, in.KConfigs)
 
 	cb := in.Callbacks
 	if cb.Lookup != nil {
@@ -418,7 +414,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 		buildCtx.depBuildDirFunc = func(depRef string) string { return cb.DepBuildDir(buildCtx, depRef) }
 	}
 	if cb.DepSrcDir != nil {
-		buildCtx.setDepSrcDirFunc(cb.DepSrcDir)
+		buildCtx.depSrcDirFunc = cb.DepSrcDir
 	}
 	if cb.DepPackageDir != nil {
 		buildCtx.setDepPackageDirFunc(cb.DepPackageDir)
@@ -436,7 +432,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 
 	if facts.Package != nil {
 		workDir := resolvePhaseWorkDir(in.WorkDir, facts)
-		facts.Package.hostExecBuildFuncs(workDir, func(fn BuildFunc) {
+		execFuncs(facts.Package.name, workDir, facts.Package.buildFuncs, func(fn BuildFunc) {
 			buildCtx.env.declaringBuild = true
 			defer func() { buildCtx.env.declaringBuild = false }()
 			fn(buildCtx)
@@ -464,7 +460,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 		Warnings:             append([]string(nil), buildCtx.warnings...),
 		ProvidedLinkerScript: buildCtx.providedLinkerScript,
 		ImportConfigs:        append([]string(nil), buildCtx.importConfigs...),
-		HasGenerators:        buildCtx.hostHasGenerators(),
+		HasGenerators:        len(buildCtx.generators) > 0,
 		GeneratedFiles:       buildCtx.hostGeneratedFiles(),
 	}
 	return res, nil
@@ -487,19 +483,12 @@ type BindInstallResult struct {
 }
 
 func bindLifecycleBase(acc *ConfigAccessor, env *runtimeEnv, in BindLifecycleInput) string {
-	if in.Options != nil {
-		acc.SetOptions(maps.Clone(in.Options))
-	}
-	if len(in.VisibleGlobals) > 0 || len(in.GlobalValues) > 0 {
-		acc.MergeGlobals(in.VisibleGlobals, in.GlobalValues)
-	}
-	env.cfgVals = acc.cfgVals
+	bindAccessOptions(acc, env, in.Options, in.VisibleGlobals, in.GlobalValues)
 	return resolvePhaseWorkDir(in.WorkDir, in.Facts)
 }
 
 func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
-	facts := bindPhaseFactsName(in.Facts)
-	state, err := facts.stateFor(BindPhaseInstall)
+	facts, state, err := preparePhaseState(in.Facts, BindPhaseInstall)
 	if err != nil {
 		return BindInstallResult{}, err
 	}
@@ -510,7 +499,7 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 	installCtx.env.BindPhaseState = state
 	installCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&installCtx.ConfigAccessor, &installCtx.env, in)
-	facts.Package.hostExecInstallFuncs(workDir, func(fn InstallFunc) {
+	execFuncs(facts.Package.name, workDir, facts.Package.installFuncs, func(fn InstallFunc) {
 		fn(installCtx)
 	})
 	return BindInstallResult{
@@ -522,12 +511,11 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 }
 
 func BindEvalClean(in BindLifecycleInput) (err error) {
-	facts := bindPhaseFactsName(in.Facts)
-	state, err := facts.stateFor(BindPhaseClean)
+	facts, state, err := preparePhaseState(in.Facts, BindPhaseClean)
 	if err != nil {
 		return err
 	}
-	if !facts.Package.hostHasCleanFuncs() {
+	if len(facts.Package.cleanFuncs) == 0 {
 		return nil
 	}
 	name := facts.Name
@@ -537,7 +525,7 @@ func BindEvalClean(in BindLifecycleInput) (err error) {
 	cleanCtx.env.BindPhaseState = state
 	cleanCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&cleanCtx.ConfigAccessor, &cleanCtx.env, in)
-	facts.Package.hostExecCleanFuncs(workDir, func(fn CleanFunc) {
+	execFuncs(facts.Package.name, workDir, facts.Package.cleanFuncs, func(fn CleanFunc) {
 		fn(cleanCtx)
 	})
 	return nil
@@ -554,14 +542,20 @@ func BindBuildContextHasGenerators(ctx *BuildContext) bool {
 	if ctx == nil {
 		return false
 	}
-	return ctx.hostHasGenerators()
+	return len(ctx.generators) > 0
 }
 
 func BindBuildContextGeneratedFiles(ctx *BuildContext) []string {
 	if ctx == nil {
 		return nil
 	}
-	return ctx.hostGeneratedFiles()
+	var files []string
+	for _, g := range ctx.generators {
+		if g.relPath != "" {
+			files = append(files, g.relPath)
+		}
+	}
+	return files
 }
 
 func BindBuildContextRunGenerators(ctx *BuildContext, sourceDir, buildDir string, onWrite func(string)) error {
@@ -599,7 +593,7 @@ func BindBuildContextExecutedHelperStages(ctx *BuildContext) int {
 	if ctx == nil {
 		return 0
 	}
-	return ctx.hostExecutedHelperStages()
+	return ctx.env.executedHelperStages
 }
 
 func BindBuildContextConfig(ctx *BuildContext) (map[string]*Option, map[string]any) {
@@ -734,12 +728,8 @@ type BindImportedOptionSet struct {
 func BindMergeImportedOptionSets(localOpts map[string]*Option, localVals map[string]any, sets []BindImportedOptionSet) (map[string]*Option, map[string]any) {
 	mergedOpts := make(map[string]*Option, len(localOpts))
 	mergedVals := make(map[string]any, len(localVals))
-	for k, v := range localOpts {
-		mergedOpts[k] = v
-	}
-	for k, v := range localVals {
-		mergedVals[k] = v
-	}
+	maps.Copy(mergedOpts, localOpts)
+	maps.Copy(mergedVals, localVals)
 	for _, dep := range sets {
 		for k, opt := range dep.Options {
 			if dep.CrossContainer && opt != nil && opt.IsInternal() {

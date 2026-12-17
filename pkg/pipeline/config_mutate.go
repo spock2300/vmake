@@ -77,7 +77,7 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 		}
 		opt, ok := globals[optName]
 		if !ok {
-			available := sortedOptionNames(globals)
+			available := slices.Sorted(maps.Keys(globals))
 			return "", nil, fmt.Errorf("global option %q not found (available: %s)", optName, strings.Join(available, ", "))
 		}
 		return "", opt, nil
@@ -283,10 +283,6 @@ func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish fu
 		computeUnitKConfigPresets(ctx)
 	}
 	return nil
-}
-
-func sortedOptionNames(opts map[string]*api.Option) []string {
-	return slices.Sorted(maps.Keys(opts))
 }
 
 func sortedVisibleOptionNames(ctx *RuntimeContext, pkgName string, opts map[string]*api.Option) []string {

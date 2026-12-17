@@ -2,7 +2,8 @@ package pipeline
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -14,14 +15,7 @@ type NeededSet map[string]bool
 
 // Clone returns an independent copy of the set.
 func (s NeededSet) Clone() NeededSet {
-	if s == nil {
-		return nil
-	}
-	out := make(NeededSet, len(s))
-	for name := range s {
-		out[name] = true
-	}
-	return out
+	return maps.Clone(s)
 }
 
 func (s NeededSet) Has(name string) bool { return s[name] }
@@ -29,12 +23,10 @@ func (s NeededSet) Len() int             { return len(s) }
 
 // Names returns the set members in sorted order.
 func (s NeededSet) Names() []string {
-	names := make([]string, 0, len(s))
-	for name := range s {
-		names = append(names, name)
+	if len(s) == 0 {
+		return []string{}
 	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(s))
 }
 
 // Needed is the single reachable-package computation used by build, inspect,
@@ -111,27 +103,20 @@ func RootsFromEdges(ctx *RuntimeContext, pkgs []string, edges []PackageEdge, nee
 	if ctx == nil || ctx.DepGraph == nil {
 		return nil
 	}
-	if overrides := configRootOverrides(ctx); len(overrides) > 0 {
+	filterLocal := func(candidates []string) []string {
 		var roots []string
-		for _, root := range overrides {
+		for _, root := range candidates {
 			if node := ctx.DepGraph.Packages[root]; node != nil && needed[root] && node.IsLocal() {
 				roots = append(roots, root)
 			}
 		}
-		if len(roots) > 0 {
-			return roots
-		}
+		return roots
 	}
-	if len(ctx.DepGraph.Roots) > 0 {
-		var roots []string
-		for _, root := range ctx.DepGraph.Roots {
-			if node := ctx.DepGraph.Packages[root]; node != nil && needed[root] && node.IsLocal() {
-				roots = append(roots, root)
-			}
-		}
-		if len(roots) > 0 {
-			return roots
-		}
+	if roots := filterLocal(configRootOverrides(ctx)); len(roots) > 0 {
+		return roots
+	}
+	if roots := filterLocal(ctx.DepGraph.Roots); len(roots) > 0 {
+		return roots
 	}
 	dependedOn := make(map[string]bool)
 	for _, edge := range edges {
@@ -148,13 +133,8 @@ func RootsFromEdges(ctx *RuntimeContext, pkgs []string, edges []PackageEdge, nee
 		roots = append(roots, name)
 	}
 	if len(roots) == 0 {
-		for _, name := range pkgs {
-			node := ctx.DepGraph.Packages[name]
-			if node != nil && needed[name] && node.IsLocal() {
-				roots = append(roots, name)
-			}
-		}
+		roots = append(roots, filterLocal(pkgs)...)
 	}
-	sort.Strings(roots)
+	slices.Sort(roots)
 	return roots
 }

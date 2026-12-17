@@ -80,7 +80,6 @@ func ParseDepRef(ref string) (*DepRef, error) {
 		if err := ValidatePackageRef(ref); err != nil {
 			return nil, fmt.Errorf("invalid dependency reference %q: %w", ref, err)
 		}
-		return &DepRef{Raw: ref, Pkg: ref, Qualified: false}, nil
 	}
 
 	return &DepRef{Raw: ref, Pkg: ref, Qualified: false}, nil

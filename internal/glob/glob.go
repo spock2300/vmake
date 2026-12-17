@@ -4,7 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -84,19 +84,21 @@ func matchDoubleStar(pattern, dir string) ([]string, error) {
 		baseDir = filepath.Join(dir, filepath.FromSlash(strings.Join(parts[:prefixLen], "/")))
 	}
 
+	relPath := func(file string) (string, error) {
+		if absPattern {
+			return file, nil
+		}
+		return filepath.Rel(dir, file)
+	}
 	err := fs.Walk(baseDir, func(file string, info os.FileInfo, err error) error {
 		if err != nil {
 			if file == baseDir && os.IsNotExist(err) {
 				return nil
 			}
 			if info != nil && info.Mode()&os.ModeSymlink != 0 && os.IsNotExist(err) {
-				rel := file
-				if !absPattern {
-					var relErr error
-					rel, relErr = filepath.Rel(dir, file)
-					if relErr != nil {
-						return relErr
-					}
+				rel, relErr := relPath(file)
+				if relErr != nil {
+					return relErr
 				}
 				if !MatchPath(pattern, rel) {
 					return nil
@@ -107,20 +109,16 @@ func matchDoubleStar(pattern, dir string) ([]string, error) {
 		if info.IsDir() {
 			return nil
 		}
-		rel := file
-		if !absPattern {
-			var relErr error
-			rel, relErr = filepath.Rel(dir, file)
-			if relErr != nil {
-				return relErr
-			}
+		rel, relErr := relPath(file)
+		if relErr != nil {
+			return relErr
 		}
 		if MatchPath(pattern, rel) {
 			result = append(result, file)
 		}
 		return nil
 	})
-	sort.Strings(result)
+	slices.Sort(result)
 	return result, err
 }
 
@@ -138,7 +136,7 @@ func MatchPath(pattern, name string) bool {
 }
 
 func validatePattern(pattern string) error {
-	for _, part := range strings.Split(pattern, "/") {
+	for part := range strings.SplitSeq(pattern, "/") {
 		if _, err := path.Match(part, ""); err != nil {
 			return err
 		}

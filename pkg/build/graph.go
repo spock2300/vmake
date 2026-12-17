@@ -1,10 +1,11 @@
 package build
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/pkgvis"
@@ -124,7 +125,6 @@ type BuildNode struct {
 
 	edges              []nodeEdge
 	publicDeclaredPkgs []string
-	directDeclaredPkgs []string
 }
 
 func (n *BuildNode) addEdge(to string, kind edgeKind, direct bool) {
@@ -285,7 +285,7 @@ func packageCycleError(cycle []string, reasons map[[2]string][]string) error {
 
 // newGraphNodes is the single node-construction step shared by the strict and
 // audit traversals.
-func newGraphNodes(targets map[string]map[string]*api.Target, pkgMeta map[string]PkgBuildMeta, included func(pkg string) bool) map[string]*BuildNode {
+func newGraphNodes(targets map[string]map[string]*api.Target, included func(pkg string) bool) map[string]*BuildNode {
 	nodes := make(map[string]*BuildNode)
 	for pkgName, pkgTargets := range targets {
 		if included != nil && !included(pkgName) {
@@ -376,7 +376,7 @@ func newGraphBuilder(targets map[string]map[string]*api.Target, pkgMeta map[stri
 		targetEdgeKinds: make(map[[2]string]edgeKind),
 	}
 	if opts.Strict {
-		g.Nodes = newGraphNodes(targets, pkgMeta, nil)
+		g.Nodes = newGraphNodes(targets, nil)
 		b.resolver = newDepResolver(g.Nodes, pkgMeta)
 		return b
 	}
@@ -392,33 +392,35 @@ func newGraphBuilder(targets map[string]map[string]*api.Target, pkgMeta map[stri
 		for name, ok := range opts.Included {
 			if ok {
 				b.included[name] = true
-				g.Packages = append(g.Packages, name)
 			}
 		}
 	} else {
 		for name := range pkgMeta {
 			b.included[name] = true
-			g.Packages = append(g.Packages, name)
 		}
 		for name := range targets {
-			if !b.included[name] {
-				b.included[name] = true
-				g.Packages = append(g.Packages, name)
-			}
+			b.included[name] = true
 		}
 	}
-	sort.Strings(g.Packages)
+	g.Packages = slices.Sorted(maps.Keys(b.included))
 
-	g.Nodes = newGraphNodes(targets, pkgMeta, func(pkg string) bool { return b.included[pkg] })
-	for _, full := range g.Nodes {
-		g.Targets = append(g.Targets, full.FullName)
-	}
-	sort.Strings(g.Targets)
+	g.Nodes = newGraphNodes(targets, func(pkg string) bool { return b.included[pkg] })
+	g.Targets = slices.Sorted(maps.Keys(g.Nodes))
 	for _, full := range g.Targets {
 		g.TargetDeps[full] = nil
 	}
 	b.resolver = newDepResolver(g.Nodes, pkgMeta)
 	return b
+}
+
+func (b *graphBuilder) addIssue(kind, pkg, target, msg string) {
+	b.graph.Issues = append(b.graph.Issues, GraphIssue{
+		Severity: "error",
+		Kind:     kind,
+		Package:  pkg,
+		Target:   target,
+		Message:  msg,
+	})
 }
 
 func (b *graphBuilder) emit(kind, pkg, target string, err error) error {
@@ -432,13 +434,7 @@ func (b *graphBuilder) emit(kind, pkg, target string, err error) error {
 		}
 		return &ResolveError{Kind: kind, Err: err}
 	}
-	b.graph.Issues = append(b.graph.Issues, GraphIssue{
-		Severity: "error",
-		Kind:     kind,
-		Package:  pkg,
-		Target:   target,
-		Message:  err.Error(),
-	})
+	b.addIssue(kind, pkg, target, err.Error())
 	return nil
 }
 
@@ -476,13 +472,7 @@ func (b *graphBuilder) checkAuditInternalVis(fromPkg, toPkg, targetFull string) 
 	}
 	if err := checkInternalVisibility(b.pkgMeta, fromPkg, toPkg); err != nil {
 		b.seenVis[pair] = true
-		b.graph.Issues = append(b.graph.Issues, GraphIssue{
-			Severity: "error",
-			Kind:     IssueKindInternalVisibility,
-			Package:  fromPkg,
-			Target:   targetFull,
-			Message:  err.Error(),
-		})
+		b.addIssue(IssueKindInternalVisibility, fromPkg, targetFull, err.Error())
 	}
 }
 
@@ -494,14 +484,9 @@ func (b *graphBuilder) crossPkgOnBuildAllowed(fromPkg, toPkg, targetFull, refDes
 		return true
 	}
 	b.checkAuditInternalVis(fromPkg, toPkg, targetFull)
-	b.graph.Issues = append(b.graph.Issues, GraphIssue{
-		Severity: "error",
-		Kind:     IssueKindMissingDependency,
-		Package:  fromPkg,
-		Target:   targetFull,
-		Message: fmt.Sprintf("package %s references %q (%s) in OnBuild without declaring AddRequires(%q) in Main",
-			fromPkg, toPkg, refDesc, toPkg),
-	})
+	b.addIssue(IssueKindMissingDependency, fromPkg, targetFull,
+		fmt.Sprintf("package %s references %q (%s) in OnBuild without declaring AddRequires(%q) in Main",
+			fromPkg, toPkg, refDesc, toPkg))
 	return false
 }
 
@@ -564,12 +549,7 @@ func (b *graphBuilder) build() (*BuildGraph, error) {
 				resolved := b.resolver.resolveDepPkgName(name, dep)
 				if !b.resolver.hasPkg(resolved) {
 					b.checkAuditInternalVis(name, resolved, "")
-					b.graph.Issues = append(b.graph.Issues, GraphIssue{
-						Severity: "error",
-						Kind:     IssueKindMissingDependency,
-						Package:  name,
-						Message:  fmt.Sprintf("package %s requires unknown package %q", name, dep),
-					})
+					b.addIssue(IssueKindMissingDependency, name, "", fmt.Sprintf("package %s requires unknown package %q", name, dep))
 					continue
 				}
 				b.addPkgEdge(name, resolved, "require", "OnRequire")
@@ -579,22 +559,12 @@ func (b *graphBuilder) build() (*BuildGraph, error) {
 
 	pkgNames := b.graph.Packages
 	if b.opts.Strict {
-		pkgNames = make([]string, 0, len(b.targets))
-		for pkgName := range b.targets {
-			pkgNames = append(pkgNames, pkgName)
-		}
-		sort.Strings(pkgNames)
+		pkgNames = slices.Sorted(maps.Keys(b.targets))
 	}
 
 	for _, pkgName := range pkgNames {
 		tMap := b.targets[pkgName]
-		tNames := make([]string, 0, len(tMap))
-		for tName := range tMap {
-			tNames = append(tNames, tName)
-		}
-		sort.Strings(tNames)
-
-		for _, tName := range tNames {
+		for _, tName := range slices.Sorted(maps.Keys(tMap)) {
 			target := tMap[tName]
 			fullName := pkgName + ":" + tName
 			node := b.graph.Nodes[fullName]
@@ -606,11 +576,10 @@ func (b *graphBuilder) build() (*BuildGraph, error) {
 			privRaw := target.PrivateDeps()
 			objRaw := target.ObjectInputs()
 
-			pubAll, pubDirect := b.resolver.resolveDeclaredPkgs(pubRaw, pkgName)
-			privAll, privDirect := b.resolver.resolveDeclaredPkgs(privRaw, pkgName)
+			pubAll := b.resolver.resolveDeclaredPkgs(pubRaw, pkgName)
+			privAll := b.resolver.resolveDeclaredPkgs(privRaw, pkgName)
 			node.publicDeclaredPkgs = pubAll
 			node.DeclaredDepPkgs = appendUniqueStrings(pubAll, privAll...)
-			node.directDeclaredPkgs = appendUniqueStrings(pubDirect, privDirect...)
 
 			if err := b.resolveDepList(node, pubRaw, edgePublic); err != nil {
 				return nil, err
@@ -673,13 +642,17 @@ func (b *graphBuilder) resolveTargetNode(node *BuildNode, dep string, c classifi
 	return toNode, true, nil
 }
 
-func (b *graphBuilder) addValidatedObjectInput(node, toNode *BuildNode, dep string) error {
-	if toNode.Target.Kind() != api.TargetObject {
+func (b *graphBuilder) resolveAndAddTarget(node *BuildNode, dep string, c classifiedDep, pkgKnown bool, kind edgeKind) error {
+	toNode, ok, err := b.resolveTargetNode(node, dep, c, pkgKnown)
+	if err != nil || !ok {
+		return err
+	}
+	if kind == edgeObjectInput && toNode.Target.Kind() != api.TargetObject {
 		err := fmt.Errorf("target %s: AddObjectInputs(%q) references %s (%s), expected TargetObject", node.FullName, dep, toNode.FullName, toNode.Target.Kind())
 		return b.emit(IssueKindInvalidObjectInput, node.PkgName, node.FullName, err)
 	}
-	node.addEdge(toNode.FullName, edgeObjectInput, true)
-	b.addTargetEdge(node.FullName, toNode.FullName, edgeObjectInput)
+	node.addEdge(toNode.FullName, kind, true)
+	b.addTargetEdge(node.FullName, toNode.FullName, kind)
 	return nil
 }
 
@@ -691,13 +664,8 @@ func (b *graphBuilder) resolveDepList(node *BuildNode, rawDeps []string, kind ed
 		c := b.resolver.classifyDep(pkgName, dep)
 		switch c.kind {
 		case depKindSamePkgTarget:
-			toNode, ok, err := b.resolveTargetNode(node, dep, c, true)
-			if err != nil {
+			if err := b.resolveAndAddTarget(node, dep, c, true, kind); err != nil {
 				return err
-			}
-			if ok {
-				node.addEdge(toNode.FullName, kind, true)
-				b.addTargetEdge(fullName, toNode.FullName, kind)
 			}
 
 		case depKindCrossTarget:
@@ -705,22 +673,15 @@ func (b *graphBuilder) resolveDepList(node *BuildNode, rawDeps []string, kind ed
 			if !pkgKnown {
 				b.checkAuditInternalVis(pkgName, c.pkg, fullName)
 			}
-			if pkgKnown && !b.crossPkgOnBuildAllowed(pkgName, c.pkg, fullName, dep) {
-				if c.pkg != pkgName {
-					b.addPkgEdge(pkgName, c.pkg, "target", fullName+" -> "+c.targetFull)
-				}
-				continue
-			}
+			allowed := !pkgKnown || b.crossPkgOnBuildAllowed(pkgName, c.pkg, fullName, dep)
 			if c.pkg != pkgName {
 				b.addPkgEdge(pkgName, c.pkg, "target", fullName+" -> "+c.targetFull)
 			}
-			toNode, ok, err := b.resolveTargetNode(node, dep, c, pkgKnown)
-			if err != nil {
-				return err
+			if !allowed {
+				continue
 			}
-			if ok {
-				node.addEdge(toNode.FullName, kind, true)
-				b.addTargetEdge(fullName, toNode.FullName, kind)
+			if err := b.resolveAndAddTarget(node, dep, c, pkgKnown, kind); err != nil {
+				return err
 			}
 
 		case depKindPackageRef:
@@ -748,17 +709,17 @@ func (b *graphBuilder) resolveDepList(node *BuildNode, rawDeps []string, kind ed
 			var expandedAll, expandedDirect []string
 			if b.opts.Strict {
 				var err error
-				expandedAll, err = b.resolver.resolvePackageRef(c.pkg, nil)
+				expandedAll, err = b.resolver.resolvePackageRef(c.pkg, nil, false)
 				if err != nil {
 					return err
 				}
-				expandedDirect, err = b.resolver.resolveDirectPackageRef(c.pkg, nil)
+				expandedDirect, err = b.resolver.resolvePackageRef(c.pkg, nil, true)
 				if err != nil {
 					return err
 				}
 			} else {
-				expandedDirect = b.resolver.expandDirectPkgTargets(c.pkg)
-				expandedAll = b.resolver.expandAllPkgTargets(c.pkg)
+				expandedDirect = b.resolver.expandPkgTargets(c.pkg, true)
+				expandedAll = b.resolver.expandPkgTargets(c.pkg, false)
 				if c.pkg != pkgName {
 					b.addPkgEdge(pkgName, c.pkg, "target", b.pkgViaLabel(fullName, c.pkg, suffix, expandedDirect))
 				}
@@ -810,14 +771,8 @@ func (b *graphBuilder) resolveObjectInputs(node *BuildNode, objRaw []string) err
 			}
 
 		case depKindSamePkgTarget:
-			toNode, ok, err := b.resolveTargetNode(node, dep, c, true)
-			if err != nil {
+			if err := b.resolveAndAddTarget(node, dep, c, true, edgeObjectInput); err != nil {
 				return err
-			}
-			if ok {
-				if stop := b.addValidatedObjectInput(node, toNode, dep); stop != nil {
-					return stop
-				}
 			}
 
 		case depKindCrossTarget:
@@ -852,14 +807,8 @@ func (b *graphBuilder) resolveObjectInputs(node *BuildNode, objRaw []string) err
 				}
 				b.addPkgEdge(pkgName, c.pkg, "target", fullName+" -> "+c.targetFull)
 			}
-			toNode, ok, err := b.resolveTargetNode(node, dep, c, pkgKnown)
-			if err != nil {
+			if err := b.resolveAndAddTarget(node, dep, c, pkgKnown, edgeObjectInput); err != nil {
 				return err
-			}
-			if ok {
-				if stop := b.addValidatedObjectInput(node, toNode, dep); stop != nil {
-					return stop
-				}
 			}
 
 		default:
@@ -875,7 +824,7 @@ func (b *graphBuilder) finalizeAuditGraph() {
 	g := b.graph
 
 	for _, pair := range b.pkgRefPairs {
-		allTransTargets := b.resolver.expandAllPkgTargets(pair.depPkg)
+		allTransTargets := b.resolver.expandPkgTargets(pair.depPkg, false)
 		if len(allTransTargets) == 0 {
 			continue
 		}
@@ -902,59 +851,32 @@ func (b *graphBuilder) finalizeAuditGraph() {
 	}
 
 	for _, name := range g.Packages {
-		sort.Strings(g.PackageDeps[name])
+		slices.Sort(g.PackageDeps[name])
 	}
 	for _, full := range g.Targets {
-		sort.Strings(g.TargetDeps[full])
+		slices.Sort(g.TargetDeps[full])
 	}
 
-	teKeys := make([][2]string, 0, len(b.targetEdgeKinds))
-	for k := range b.targetEdgeKinds {
-		teKeys = append(teKeys, k)
+	g.TargetEdges = make([]TargetEdge, 0, len(b.targetEdgeKinds))
+	for k, kinds := range b.targetEdgeKinds {
+		g.TargetEdges = append(g.TargetEdges, TargetEdge{From: k[0], To: k[1], Kinds: kinds.names()})
 	}
-	sort.Slice(teKeys, func(i, j int) bool {
-		if teKeys[i][0] != teKeys[j][0] {
-			return teKeys[i][0] < teKeys[j][0]
-		}
-		return teKeys[i][1] < teKeys[j][1]
+	slices.SortFunc(g.TargetEdges, func(a, b TargetEdge) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
 	})
-	for _, k := range teKeys {
-		g.TargetEdges = append(g.TargetEdges, TargetEdge{
-			From:  k[0],
-			To:    k[1],
-			Kinds: b.targetEdgeKinds[k].names(),
-		})
-	}
 
-	edgeKeys := make([][2]string, 0, len(b.pkgEdgeMap))
-	for k := range b.pkgEdgeMap {
-		edgeKeys = append(edgeKeys, k)
+	g.PackageEdges = make([]PackageEdge, 0, len(b.pkgEdgeMap))
+	for k, acc := range b.pkgEdgeMap {
+		g.PackageEdges = append(g.PackageEdges, PackageEdge{From: k[0], To: k[1], Kinds: acc.kinds, Via: acc.via})
 	}
-	sort.Slice(edgeKeys, func(i, j int) bool {
-		if edgeKeys[i][0] != edgeKeys[j][0] {
-			return edgeKeys[i][0] < edgeKeys[j][0]
-		}
-		return edgeKeys[i][1] < edgeKeys[j][1]
+	slices.SortFunc(g.PackageEdges, func(a, b PackageEdge) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
 	})
-	for _, k := range edgeKeys {
-		acc := b.pkgEdgeMap[k]
-		g.PackageEdges = append(g.PackageEdges, PackageEdge{
-			From:  k[0],
-			To:    k[1],
-			Kinds: acc.kinds,
-			Via:   acc.via,
-		})
-	}
 
 	for _, pe := range g.PackageEdges {
 		b.checkAuditInternalVis(pe.From, pe.To, "")
 		if err := checkHostDirection(b.pkgMeta, pe.From, pe.To); err != nil {
-			g.Issues = append(g.Issues, GraphIssue{
-				Severity: "error",
-				Kind:     IssueKindHostDependency,
-				Package:  pe.From,
-				Message:  err.Error(),
-			})
+			b.addIssue(IssueKindHostDependency, pe.From, "", err.Error())
 		}
 	}
 
@@ -966,12 +888,7 @@ func (b *graphBuilder) finalizeAuditGraph() {
 			for key, acc := range b.pkgEdgeMap {
 				reasons[key] = acc.via
 			}
-			g.Issues = append(g.Issues, GraphIssue{
-				Severity: "error",
-				Kind:     IssueKindPackageCycle,
-				Package:  cycle[0],
-				Message:  packageCycleError(cycle, reasons).Error(),
-			})
+			b.addIssue(IssueKindPackageCycle, cycle[0], "", packageCycleError(cycle, reasons).Error())
 		}
 	}
 
@@ -979,13 +896,8 @@ func (b *graphBuilder) finalizeAuditGraph() {
 		cycle := toposort.FindCycle(g.TargetDeps, identity)
 		if len(cycle) > 0 {
 			ownerPkg, _, _ := strings.Cut(cycle[0], ":")
-			g.Issues = append(g.Issues, GraphIssue{
-				Severity: "error",
-				Kind:     IssueKindTargetCycle,
-				Package:  ownerPkg,
-				Target:   cycle[0],
-				Message:  fmt.Sprintf("target circular dependency detected: %s", strings.Join(cycle, " -> ")),
-			})
+			b.addIssue(IssueKindTargetCycle, ownerPkg, cycle[0],
+				fmt.Sprintf("target circular dependency detected: %s", strings.Join(cycle, " -> ")))
 		}
 	} else {
 		g.Order = order
@@ -995,16 +907,12 @@ func (b *graphBuilder) finalizeAuditGraph() {
 func appendUniqueStrings(base []string, extra ...string) []string {
 	out := make([]string, 0, len(base)+len(extra))
 	seen := make(map[string]bool, len(base)+len(extra))
-	for _, s := range base {
-		if s != "" && !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	for _, s := range extra {
-		if s != "" && !seen[s] {
-			seen[s] = true
-			out = append(out, s)
+	for _, group := range [2][]string{base, extra} {
+		for _, s := range group {
+			if s != "" && !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
 		}
 	}
 	return out
@@ -1056,13 +964,7 @@ func validatePackageGraph(
 		return nil
 	}
 
-	metaNames := make([]string, 0, len(pkgMeta))
-	for p := range pkgMeta {
-		metaNames = append(metaNames, p)
-	}
-	sort.Strings(metaNames)
-
-	for _, fromPkg := range metaNames {
+	for _, fromPkg := range slices.Sorted(maps.Keys(pkgMeta)) {
 		meta := pkgMeta[fromPkg]
 		for _, dep := range meta.Deps {
 			resolved := resolver.resolveDepPkgName(fromPkg, dep)
@@ -1072,13 +974,7 @@ func validatePackageGraph(
 		}
 	}
 
-	nodeNames := make([]string, 0, len(nodes))
-	for fullName := range nodes {
-		nodeNames = append(nodeNames, fullName)
-	}
-	sort.Strings(nodeNames)
-
-	for _, fullName := range nodeNames {
+	for _, fullName := range slices.Sorted(maps.Keys(nodes)) {
 		node := nodes[fullName]
 		for _, rawDep := range targetRawDeps(node.Target) {
 			depPkg := resolver.resolveRawCrossPkg(node.PkgName, rawDep)
@@ -1124,10 +1020,10 @@ func newDepResolver(nodes map[string]*BuildNode, pkgMeta map[string]PkgBuildMeta
 		}
 	}
 	for _, names := range allPkgTargets {
-		sort.Strings(names)
+		slices.Sort(names)
 	}
 	for _, names := range defaultPkgTargets {
-		sort.Strings(names)
+		slices.Sort(names)
 	}
 	return &depResolver{
 		nodes:             nodes,
@@ -1156,7 +1052,6 @@ const (
 
 type classifiedDep struct {
 	kind       depKind
-	rawPkg     string
 	pkg        string
 	targetFull string
 	wildcard   bool
@@ -1167,38 +1062,37 @@ func (d *depResolver) classifyDep(currentPkg, dep string) classifiedDep {
 	if ref.HasTarget {
 		if ref.Package == "" {
 			if ref.Target == "" || ref.Target == "*" {
-				return classifiedDep{kind: depKindUnknown, rawPkg: ref.Package}
+				return classifiedDep{kind: depKindUnknown}
 			}
 			qualified := currentPkg + ":" + ref.Target
 			if _, exists := d.nodes[qualified]; exists {
-				return classifiedDep{kind: depKindSamePkgTarget, rawPkg: "", pkg: currentPkg, targetFull: qualified}
+				return classifiedDep{kind: depKindSamePkgTarget, pkg: currentPkg, targetFull: qualified}
 			}
-			return classifiedDep{kind: depKindUnknown, rawPkg: "", pkg: currentPkg, targetFull: qualified}
+			return classifiedDep{kind: depKindUnknown, pkg: currentPkg, targetFull: qualified}
 		}
 		resolvedPkg := d.resolveDepPkgName(currentPkg, ref.Package)
 		if ref.Target == "*" {
-			return classifiedDep{kind: depKindPackageRef, rawPkg: ref.Package, pkg: resolvedPkg, wildcard: true}
+			return classifiedDep{kind: depKindPackageRef, pkg: resolvedPkg, wildcard: true}
 		}
 		return classifiedDep{
 			kind:       depKindCrossTarget,
-			rawPkg:     ref.Package,
 			pkg:        resolvedPkg,
 			targetFull: resolvedPkg + ":" + ref.Target,
 		}
 	}
 	if ref.IsPackagePath() {
-		resolvedPkg := d.resolveDepPkgName(currentPkg, ref.Package)
-		return classifiedDep{kind: depKindPackageRef, rawPkg: ref.Package, pkg: resolvedPkg}
+		return classifiedDep{kind: depKindPackageRef, pkg: d.resolveDepPkgName(currentPkg, ref.Package)}
 	}
 	qualified := currentPkg + ":" + ref.Package
 	if _, exists := d.nodes[qualified]; exists {
-		return classifiedDep{kind: depKindSamePkgTarget, rawPkg: ref.Package, pkg: currentPkg, targetFull: qualified}
+		return classifiedDep{kind: depKindSamePkgTarget, pkg: currentPkg, targetFull: qualified}
 	}
-	return classifiedDep{kind: depKindUnknown, rawPkg: ref.Package}
+	return classifiedDep{kind: depKindUnknown}
 }
 
-func (d *depResolver) expandDirectPkgTargets(depPkg string) []string {
+func (d *depResolver) expandPkgTargets(depPkg string, directOnly bool) []string {
 	visited := make(map[string]bool)
+	seen := make(map[string]bool)
 	var out []string
 	var walk func(p string)
 	walk = func(p string) {
@@ -1206,37 +1100,20 @@ func (d *depResolver) expandDirectPkgTargets(depPkg string) []string {
 			return
 		}
 		visited[p] = true
-		if ts := d.defaultPkgTargets[p]; len(ts) > 0 {
-			for _, full := range ts {
-				if !slices.Contains(out, full) {
-					out = append(out, full)
+		if directOnly {
+			if ts := d.defaultPkgTargets[p]; len(ts) > 0 {
+				for _, full := range ts {
+					appendUnique(&out, seen, full)
 				}
+				return
 			}
-			return
 		}
 		for _, trans := range d.pkgMeta[p].Deps {
 			walk(d.resolveDepPkgName(p, trans))
 		}
-	}
-	walk(depPkg)
-	return out
-}
-
-func (d *depResolver) expandAllPkgTargets(depPkg string) []string {
-	visited := make(map[string]bool)
-	var out []string
-	var walk func(p string)
-	walk = func(p string) {
-		if p == "" || visited[p] {
-			return
-		}
-		visited[p] = true
-		for _, trans := range d.pkgMeta[p].Deps {
-			walk(d.resolveDepPkgName(p, trans))
-		}
-		for _, full := range d.defaultPkgTargets[p] {
-			if !slices.Contains(out, full) {
-				out = append(out, full)
+		if !directOnly {
+			for _, full := range d.defaultPkgTargets[p] {
+				appendUnique(&out, seen, full)
 			}
 		}
 	}
@@ -1244,16 +1121,9 @@ func (d *depResolver) expandAllPkgTargets(depPkg string) []string {
 	return out
 }
 
-func (d *depResolver) resolveDeclaredPkgs(deps []string, currentPkg string) (all, direct []string) {
+func (d *depResolver) resolveDeclaredPkgs(deps []string, currentPkg string) []string {
 	seenAll := make(map[string]bool)
-	seenDirect := make(map[string]bool)
-	addDirect := func(pkg string) {
-		if pkg == "" || pkg == currentPkg || seenDirect[pkg] {
-			return
-		}
-		seenDirect[pkg] = true
-		direct = append(direct, pkg)
-	}
+	var all []string
 	var addTransitive func(pkg string)
 	addTransitive = func(pkg string) {
 		if pkg == "" || pkg == currentPkg || seenAll[pkg] {
@@ -1271,17 +1141,14 @@ func (d *depResolver) resolveDeclaredPkgs(deps []string, currentPkg string) (all
 		c := d.classifyDep(currentPkg, dep)
 		switch c.kind {
 		case depKindPackageRef:
-			addDirect(c.pkg)
 			addTransitive(c.pkg)
 		case depKindCrossTarget:
-			addDirect(c.pkg)
-			if c.pkg != "" && c.pkg != currentPkg && !seenAll[c.pkg] {
-				seenAll[c.pkg] = true
-				all = append(all, c.pkg)
+			if c.pkg != "" && c.pkg != currentPkg {
+				appendUnique(&all, seenAll, c.pkg)
 			}
 		}
 	}
-	return all, direct
+	return all
 }
 
 func (d *depResolver) resolveRawCrossPkg(currentPkg, dep string) string {
@@ -1305,66 +1172,40 @@ func targetRawDeps(t *api.Target) []string {
 	return out
 }
 
-func (d *depResolver) resolveDirectPackageRef(pkgRef string, path []string) ([]string, error) {
-	if err := api.CheckCycle(path, pkgRef); err != nil {
-		return nil, err
-	}
-	if pkgTargetNodes := d.defaultPkgTargets[pkgRef]; len(pkgTargetNodes) > 0 {
-		return pkgTargetNodes, nil
-	}
-	meta, ok := d.pkgMeta[pkgRef]
-	if !ok {
-		if len(d.allPkgTargets[pkgRef]) > 0 {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("package not found in build graph: %s", pkgRef)
-	}
-	var result []string
-	for _, transDep := range meta.Deps {
-		transDep = d.resolveDepPkgName(pkgRef, transDep)
-		expanded, err := d.resolveDirectPackageRef(transDep, append(path, pkgRef))
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, expanded...)
-	}
-	return result, nil
-}
-
 func (d *depResolver) resolveDepPkgName(currentPkg, depName string) string {
 	return canonicalizeBuildPkgRef(d.pkgMeta, currentPkg, depName)
 }
 
-func (d *depResolver) resolvePackageRef(pkgRef string, path []string) ([]string, error) {
+func (d *depResolver) resolvePackageRef(pkgRef string, path []string, directOnly bool) ([]string, error) {
 	if err := api.CheckCycle(path, pkgRef); err != nil {
 		return nil, err
 	}
-
-	if cached, ok := d.memo[pkgRef]; ok {
+	if directOnly {
+		if ts := d.defaultPkgTargets[pkgRef]; len(ts) > 0 {
+			return ts, nil
+		}
+	} else if cached, ok := d.memo[pkgRef]; ok {
 		return cached, nil
 	}
 
 	var result []string
-
-	hasMeta := false
-	if meta, ok := d.pkgMeta[pkgRef]; ok {
-		hasMeta = true
+	meta, hasMeta := d.pkgMeta[pkgRef]
+	if hasMeta {
+		nextPath := append(path, pkgRef)
 		for _, transDep := range meta.Deps {
-			transDep = d.resolveDepPkgName(pkgRef, transDep)
-			expanded, err := d.resolvePackageRef(transDep, append(path, pkgRef))
+			expanded, err := d.resolvePackageRef(d.resolveDepPkgName(pkgRef, transDep), nextPath, directOnly)
 			if err != nil {
 				return nil, err
 			}
 			result = append(result, expanded...)
 		}
-	}
-
-	if len(d.allPkgTargets[pkgRef]) == 0 && !hasMeta {
+	} else if len(d.allPkgTargets[pkgRef]) == 0 {
 		return nil, fmt.Errorf("package not found in build graph: %s", pkgRef)
 	}
-	result = append(result, d.defaultPkgTargets[pkgRef]...)
-
-	d.memo[pkgRef] = result
+	if !directOnly {
+		result = append(result, d.defaultPkgTargets[pkgRef]...)
+		d.memo[pkgRef] = result
+	}
 	return result, nil
 }
 

@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -59,23 +60,18 @@ func validatePluginName(name string) error {
 // directory must stay inside pluginDir; entry/sourceDir are not allowed to
 // escape the repository via ".." or an absolute path.
 func (i *Info) SourceDirectory(pluginDir string) (string, error) {
-	value := i.SourceDir
-	if value == "" {
-		value = i.Entry
-	}
+	value := cmp.Or(i.SourceDir, i.Entry)
 	if value == "" {
 		return "", fmt.Errorf("missing entry or sourceDir")
 	}
 	if !filepath.IsLocal(value) {
 		return "", fmt.Errorf("entry/sourceDir %q escapes the plugin directory", value)
 	}
-	joined := filepath.Join(pluginDir, filepath.Clean(value))
-	dir := joined
+	dir := filepath.Join(pluginDir, filepath.Clean(value))
 	if i.SourceDir == "" {
-		dir = filepath.Dir(joined)
+		dir = filepath.Dir(dir)
 	}
-	rel, err := filepath.Rel(pluginDir, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if !fs.WithinDir(pluginDir, dir) {
 		return "", fmt.Errorf("entry/sourceDir %q escapes the plugin directory", value)
 	}
 	info, err := os.Stat(dir)
@@ -93,8 +89,7 @@ func (i *Info) SourceDirectory(pluginDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve plugin source directory %s: %w", dir, err)
 	}
-	rel, err = filepath.Rel(resolvedRoot, resolvedDir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if !fs.WithinDir(resolvedRoot, resolvedDir) {
 		return "", fmt.Errorf("entry/sourceDir %q escapes the plugin directory through a symlink", value)
 	}
 	return dir, nil

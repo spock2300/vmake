@@ -1,11 +1,12 @@
 package pipeline
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
@@ -91,9 +92,7 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 		}
 		f := u.Inspection.declarations.facts
 		prefix := "@" + u.Name + ":"
-		for _, n := range f.Roots {
-			facts.Roots = append(facts.Roots, prefix+n)
-		}
+		facts.Roots = append(facts.Roots, prefixStrings(prefix, f.Roots)...)
 		for _, n := range f.Packages {
 			facts.Packages = append(facts.Packages, prefix+n)
 			if f.Needed[n] {
@@ -105,23 +104,9 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 				From: prefix + e.From, To: prefix + e.To, Kinds: e.Kinds, Via: e.Via,
 			})
 		}
-		for _, n := range f.Targets {
-			facts.Targets = append(facts.Targets, prefix+n)
-		}
-		for from, deps := range f.PackageDeps {
-			prefixed := make([]string, len(deps))
-			for i, dep := range deps {
-				prefixed[i] = prefix + dep
-			}
-			facts.PackageDeps[prefix+from] = prefixed
-		}
-		for from, deps := range f.TargetDeps {
-			prefixed := make([]string, len(deps))
-			for i, dep := range deps {
-				prefixed[i] = prefix + dep
-			}
-			facts.TargetDeps[prefix+from] = prefixed
-		}
+		facts.Targets = append(facts.Targets, prefixStrings(prefix, f.Targets)...)
+		prefixDepMap(facts.PackageDeps, prefix, f.PackageDeps)
+		prefixDepMap(facts.TargetDeps, prefix, f.TargetDeps)
 		for _, e := range f.TargetEdges {
 			facts.TargetEdges = append(facts.TargetEdges, TargetEdge{
 				From:  prefix + e.From,
@@ -139,25 +124,33 @@ func (p *ProjectInspection) GraphFacts() (GraphFacts, error) {
 			facts.Issues = append(facts.Issues, iss)
 		}
 	}
-	sort.Strings(facts.Roots)
-	sort.Strings(facts.Packages)
-	sort.Strings(facts.Targets)
-	sort.Slice(facts.PackageEdges, func(i, j int) bool {
-		if facts.PackageEdges[i].From != facts.PackageEdges[j].From {
-			return facts.PackageEdges[i].From < facts.PackageEdges[j].From
-		}
-		return facts.PackageEdges[i].To < facts.PackageEdges[j].To
+	slices.Sort(facts.Roots)
+	slices.Sort(facts.Packages)
+	slices.Sort(facts.Targets)
+	slices.SortFunc(facts.PackageEdges, func(a, b PackageEdge) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
 	})
-	sort.Slice(facts.TargetEdges, func(i, j int) bool {
-		if facts.TargetEdges[i].From != facts.TargetEdges[j].From {
-			return facts.TargetEdges[i].From < facts.TargetEdges[j].From
-		}
-		return facts.TargetEdges[i].To < facts.TargetEdges[j].To
+	slices.SortFunc(facts.TargetEdges, func(a, b TargetEdge) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
 	})
-	sort.SliceStable(facts.Issues, func(i, j int) bool {
-		return facts.Issues[i].Message < facts.Issues[j].Message
+	slices.SortStableFunc(facts.Issues, func(a, b GraphIssue) int {
+		return cmp.Compare(a.Message, b.Message)
 	})
 	return facts, nil
+}
+
+func prefixStrings(prefix string, items []string) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = prefix + item
+	}
+	return out
+}
+
+func prefixDepMap(dst map[string][]string, prefix string, src map[string][]string) {
+	for from, deps := range src {
+		dst[prefix+from] = prefixStrings(prefix, deps)
+	}
 }
 
 type UnitWhyResult struct {
@@ -221,10 +214,7 @@ func prefixWhyResult(res WhyResult, unit string) WhyResult {
 	res.Query = prefix + res.Query
 	paths := make([][]string, len(res.Paths))
 	for i, path := range res.Paths {
-		paths[i] = make([]string, len(path))
-		for j, node := range path {
-			paths[i][j] = prefix + node
-		}
+		paths[i] = prefixStrings(prefix, path)
 	}
 	res.Paths = paths
 	steps := make([][]WhyStep, len(res.Steps))
@@ -276,26 +266,11 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			Ctx:        ctx,
 			Inspection: insp,
 		}
-		return &ProjectInspection{
-			RootCtx:                ctx,
-			Resolved:               ctx.ResolvedConfig,
-			MultiUnit:              false,
-			Root:                   insp.Root,
-			ConfigFile:             insp.ConfigFile,
-			ConfigSHA256:           insp.ConfigSHA256,
-			Overrides:              maps.Clone(insp.Overrides),
-			Containers:             insp.Containers(),
-			CompileDatabase:        insp.CompileDatabase,
-			CompileDatabasePresent: insp.CompileDatabasePresent,
-			BuildReport:            insp.BuildReport,
-			BuildReportPresent:     insp.BuildReportPresent,
-			TestReport:             insp.TestReport,
-			TestReportPresent:      insp.TestReportPresent,
-			InstallPrefix:          insp.InstallPrefix,
-			InstallManifest:        insp.InstallManifest,
-			Units:                  []*UnitInspection{ui},
-			UnitMap:                map[string]*UnitInspection{config.DefaultUnitName: ui},
-		}, nil
+		res := newProjectInspection(ctx, ctx.ResolvedConfig, false, insp.Root, opts.Inspect, 1)
+		res.Containers = insp.Containers()
+		res.Units = append(res.Units, ui)
+		res.UnitMap[config.DefaultUnitName] = ui
+		return res, nil
 	}
 
 	plan, err := buildMultiUnitPlan(ctx, BuildOptions{
@@ -364,31 +339,11 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
 		root = ctx.Paths.ProjectDir
 	}
-	installPrefix := filepath.Join(root, "install")
-	compileDB := filepath.Join(root, "build", "compile_commands.json")
 
 	unionNeeded := make(NeededSet)
-	res := &ProjectInspection{
-		RootCtx:                ctx,
-		Resolved:               plan.Resolved,
-		MultiUnit:              true,
-		Root:                   root,
-		ConfigFile:             configFileFor(root, ctx.ConfigPath),
-		ConfigSHA256:           ctx.ConfigDigest,
-		Overrides:              maps.Clone(opts.Inspect.Overrides),
-		CompileDatabase:        compileDB,
-		CompileDatabasePresent: pathExists(compileDB),
-		BuildReport:            opts.Inspect.BuildReport,
-		BuildReportPresent:     pathExists(opts.Inspect.BuildReport),
-		TestReport:             opts.Inspect.TestReport,
-		TestReportPresent:      pathExists(opts.Inspect.TestReport),
-		InstallPrefix:          installPrefix,
-		InstallManifest:        filepath.Join(installPrefix, "manifest.json"),
-		Units:                  make([]*UnitInspection, 0, len(plan.Active)),
-		UnitMap:                make(map[string]*UnitInspection, len(plan.Active)),
-		plan:                   plan,
-		declarator:             decl,
-	}
+	res := newProjectInspection(ctx, plan.Resolved, true, root, opts.Inspect, len(plan.Active))
+	res.plan = plan
+	res.declarator = decl
 
 	unitGraphs := make(map[string]*build.BuildGraph, len(plan.Active))
 	for _, uName := range plan.Active {
@@ -415,7 +370,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			unitGraphs[uName] = uGraph.buildGraph
 		}
 		deps := append([]string(nil), unitDeps[uName]...)
-		sort.Strings(deps)
+		slices.Sort(deps)
 		ui := &UnitInspection{
 			Name:       uName,
 			Install:    u.Install,
@@ -440,4 +395,28 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 
 	res.Containers = collectContainerFacts(ctx, unionNeeded)
 	return res, nil
+}
+
+func newProjectInspection(ctx *RuntimeContext, resolved *config.ResolvedProjectConfig, multiUnit bool, root string, opts InspectOptions, unitCap int) *ProjectInspection {
+	installPrefix := filepath.Join(root, "install")
+	compileDB := filepath.Join(root, "build", "compile_commands.json")
+	return &ProjectInspection{
+		RootCtx:                ctx,
+		Resolved:               resolved,
+		MultiUnit:              multiUnit,
+		Root:                   root,
+		ConfigFile:             configFileFor(root, ctx.ConfigPath),
+		ConfigSHA256:           ctx.ConfigDigest,
+		Overrides:              maps.Clone(opts.Overrides),
+		CompileDatabase:        compileDB,
+		CompileDatabasePresent: pathExists(compileDB),
+		BuildReport:            opts.BuildReport,
+		BuildReportPresent:     pathExists(opts.BuildReport),
+		TestReport:             opts.TestReport,
+		TestReportPresent:      pathExists(opts.TestReport),
+		InstallPrefix:          installPrefix,
+		InstallManifest:        filepath.Join(installPrefix, "manifest.json"),
+		Units:                  make([]*UnitInspection, 0, unitCap),
+		UnitMap:                make(map[string]*UnitInspection, unitCap),
+	}
 }

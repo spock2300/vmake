@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -66,10 +67,7 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 		locks = sess.storageLocksAt(root)
 	}
 	ignoreLock := opts.policy != nil && opts.policy.IgnoreAll
-	selector := opts.configOverride
-	if selector == "" {
-		selector = sess.configSelector
-	}
+	selector := cmp.Or(opts.configOverride, sess.configSelector)
 	params, err := app.loadResolveParamsAt(root, ignoreLock, opts.softGitignore, readOnly || opts.skipGitignore, selector)
 	if err != nil {
 		return nil, err
@@ -101,8 +99,7 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	}
 	ws, err := pipeline.LoadWorkspace(execCtx, params, locks)
 	if err != nil {
-		var resolveErr *pipeline.ResolveError
-		if errors.As(err, &resolveErr) {
+		if resolveErr, ok := errors.AsType[*pipeline.ResolveError](err); ok {
 			var failedCtx *RuntimeContext
 			if ws != nil {
 				failedCtx = ws.RootContext()
@@ -135,8 +132,7 @@ func (app *cliApp) openCleanProject(all bool) (*RuntimeContext, bool) {
 			root := findProjectDir()
 			return newRuntimeContext(pipeline.ResolveParams{WorkDir: root, Paths: pipelinePathsAt(root)}, app.commandStorageLocks()), false
 		}
-		var resolveErr *projectResolveError
-		if errors.As(err, &resolveErr) {
+		if resolveErr, ok := errors.AsType[*projectResolveError](err); ok {
 			return resolveErr.ctx, false
 		}
 		fatalErr(err)
@@ -177,14 +173,5 @@ func (app *cliApp) currentBuildOverrides() ([]pipeline.EphemeralOverride, error)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]pipeline.EphemeralOverride, len(parsed))
-	for i, o := range parsed {
-		out[i] = pipeline.EphemeralOverride{
-			Unit: o.unitName,
-			Pkg:  o.pkgName,
-			Opt:  o.optName,
-			Raw:  o.raw,
-		}
-	}
-	return out, nil
+	return inspectOverridesToEphemeral(parsed), nil
 }

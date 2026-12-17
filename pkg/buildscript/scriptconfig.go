@@ -1,12 +1,15 @@
 package buildscript
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	internalfs "github.com/spock2300/vmake/internal/fs"
 )
 
 // ScriptModuleInfo describes one container's Go script helper module and its
@@ -57,7 +60,7 @@ func DetectScriptOptions(startDir, stopDir string) (ScriptOptions, error) {
 	if err != nil {
 		return ScriptOptions{}, fmt.Errorf("resolve script root %s: %w", stopDir, err)
 	}
-	if !withinDir(stop, start) {
+	if !internalfs.WithinDir(stop, start) {
 		return ScriptOptions{}, fmt.Errorf("script dir %s is outside module root %s", start, stop)
 	}
 
@@ -74,7 +77,7 @@ func DetectScriptOptions(startDir, stopDir string) (ScriptOptions, error) {
 			break
 		}
 		parent := filepath.Dir(dir)
-		if parent == dir || !withinDir(stop, parent) {
+		if parent == dir || !internalfs.WithinDir(stop, parent) {
 			break
 		}
 	}
@@ -132,9 +135,7 @@ func makeScriptOptions(module, root, configDir, stop string) (ScriptOptions, boo
 	if !validModulePath(module) {
 		return ScriptOptions{}, false, fmt.Errorf("invalid script.module %q", module)
 	}
-	if root == "" {
-		root = "."
-	}
+	root = cmp.Or(root, ".")
 	if filepath.IsAbs(root) {
 		return ScriptOptions{}, false, fmt.Errorf("script.root must be relative, got %q", root)
 	}
@@ -143,7 +144,7 @@ func makeScriptOptions(module, root, configDir, stop string) (ScriptOptions, boo
 	if err != nil {
 		return ScriptOptions{}, false, err
 	}
-	if !withinDir(stop, moduleRoot) {
+	if !internalfs.WithinDir(stop, moduleRoot) {
 		return ScriptOptions{}, false, fmt.Errorf("script.root %q leaves %s", root, stop)
 	}
 	info, err := os.Stat(moduleRoot)
@@ -161,7 +162,7 @@ func makeScriptOptions(module, root, configDir, stop string) (ScriptOptions, boo
 	if err != nil {
 		return ScriptOptions{}, false, fmt.Errorf("resolve script.root %q: %w", root, err)
 	}
-	if !withinDir(realStop, realRoot) {
+	if !internalfs.WithinDir(realStop, realRoot) {
 		return ScriptOptions{}, false, fmt.Errorf("script.root %q leaves %s after resolving symlinks", root, stop)
 	}
 	return ScriptOptions{ModulePath: module, ModuleRoot: moduleRoot}, true, nil
@@ -172,19 +173,10 @@ func validModulePath(module string) bool {
 		strings.HasSuffix(module, "/") {
 		return false
 	}
-	for _, part := range strings.Split(module, "/") {
+	for part := range strings.SplitSeq(module, "/") {
 		if part == "" || part == "." || part == ".." {
 			return false
 		}
 	}
 	return true
-}
-
-func withinDir(root, path string) bool {
-	root = filepath.Clean(root)
-	path = filepath.Clean(path)
-	if root == path {
-		return true
-	}
-	return strings.HasPrefix(path, root+string(filepath.Separator))
 }

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/spock2300/vmake/internal/issue"
 	"github.com/spock2300/vmake/internal/pkgvis"
@@ -46,9 +47,17 @@ type UnifiedGraph struct {
 	declaredTargets map[string]map[string]*api.Target
 	declaredCtxs    map[string]*api.BuildContext
 	pkgMeta         map[string]build.PkgBuildMeta
-	unmaterialized  map[string]bool
 	buildGraph      *build.BuildGraph
-	inspection      *Inspection
+}
+
+func targetDeclareIssue(pkgName, targetFull string, err error) GraphIssue {
+	return GraphIssue{
+		Severity: "error",
+		Kind:     build.IssueKindTargetDeclare,
+		Package:  pkgName,
+		Target:   targetFull,
+		Message:  fmt.Sprintf("cannot declare targets for %s: %v", pkgName, err),
+	}
 }
 
 type WhyStep struct {
@@ -111,31 +120,44 @@ type GraphFacts struct {
 	Issues       []GraphIssue
 }
 
+func (f GraphFacts) clone() GraphFacts {
+	cloneMap := func(src map[string][]string) map[string][]string {
+		dst := make(map[string][]string, len(src))
+		for name, list := range src {
+			dst[name] = append([]string(nil), list...)
+		}
+		return dst
+	}
+	return GraphFacts{
+		Packages:     append([]string(nil), f.Packages...),
+		Needed:       f.Needed.Clone(),
+		Roots:        append([]string(nil), f.Roots...),
+		Targets:      append([]string(nil), f.Targets...),
+		PackageEdges: append([]PackageEdge(nil), f.PackageEdges...),
+		TargetEdges:  append([]TargetEdge(nil), f.TargetEdges...),
+		PackageDeps:  cloneMap(f.PackageDeps),
+		TargetDeps:   cloneMap(f.TargetDeps),
+		Issues:       append([]GraphIssue(nil), f.Issues...),
+	}
+}
+
 // Facts snapshots the graph. Slices and maps are copied so a renderer cannot
 // mutate the graph it reports on.
 func (g *UnifiedGraph) Facts() GraphFacts {
 	if g == nil {
 		return GraphFacts{}
 	}
-	deps := make(map[string][]string, len(g.PackageDeps))
-	for name, list := range g.PackageDeps {
-		deps[name] = append([]string(nil), list...)
-	}
-	targetDeps := make(map[string][]string, len(g.TargetDeps))
-	for name, list := range g.TargetDeps {
-		targetDeps[name] = append([]string(nil), list...)
-	}
 	return GraphFacts{
-		Packages:     append([]string(nil), g.Packages...),
-		Needed:       g.Needed.Clone(),
-		Roots:        append([]string(nil), g.Roots...),
-		Targets:      append([]string(nil), g.Targets...),
-		PackageEdges: append([]PackageEdge(nil), g.PackageEdges...),
-		TargetEdges:  append([]TargetEdge(nil), g.TargetEdges...),
-		PackageDeps:  deps,
-		TargetDeps:   targetDeps,
-		Issues:       append([]GraphIssue(nil), g.Issues...),
-	}
+		Packages:     g.Packages,
+		Needed:       g.Needed,
+		Roots:        g.Roots,
+		Targets:      g.Targets,
+		PackageEdges: g.PackageEdges,
+		TargetEdges:  g.TargetEdges,
+		PackageDeps:  g.PackageDeps,
+		TargetDeps:   g.TargetDeps,
+		Issues:       g.Issues,
+	}.clone()
 }
 
 // ResolvePackageRef canonicalizes a package reference made from fromPkg.

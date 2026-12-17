@@ -28,6 +28,32 @@ func (s *sourceStage) sourceStore() *repo.SourceStore {
 	return s.rc.ctx.sourceStore()
 }
 
+func isLocalSourceLink(node *resolver.PackageNode) bool {
+	return node != nil && node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource
+}
+
+func nativeContainerFor(ctx *RuntimeContext, name string, node *resolver.PackageNode) (string, *resolver.ContainerNode, bool) {
+	containerID := node.Container
+	if containerID == "" {
+		containerID = name
+	}
+	var c *resolver.ContainerNode
+	if ctx != nil && ctx.DepGraph != nil {
+		c = ctx.DepGraph.Containers[containerID]
+	}
+	inPlace := (c != nil && (c.IsLinked() || c.IsLocalPath())) || (node.Source.Link != nil && node.Source.Link.Native)
+	return containerID, c, inPlace
+}
+
+func linkedInPlaceSpec(key string, link *buildscript.SourceLink) repo.SourceSpec {
+	return repo.SourceSpec{
+		Kind:    repo.SourceSpecInPlace,
+		Key:     key,
+		InPlace: link.Path,
+		Commit:  link.Commit,
+	}
+}
+
 // packageRecipeDir returns the directory containing build.go for a package.
 // RecipeDir is orthogonal to SourceSpec: even when a package's upstream source
 // is materialized in SourceStore or linked elsewhere, its recipe lives here.
@@ -39,15 +65,8 @@ func packageRecipeDir(ctx *RuntimeContext, name string, node *resolver.PackageNo
 		return node.Source.Dir
 	}
 	if node.IsNative() {
-		containerID := node.Container
-		if containerID == "" {
-			containerID = name
-		}
-		var c *resolver.ContainerNode
-		if ctx != nil && ctx.DepGraph != nil {
-			c = ctx.DepGraph.Containers[containerID]
-		}
-		if (c != nil && (c.IsLinked() || c.IsLocalPath())) || (node.Source.Link != nil && node.Source.Link.Native) {
+		containerID, _, inPlace := nativeContainerFor(ctx, name, node)
+		if inPlace {
 			return node.Source.Dir
 		}
 		store := ctx.sourceStore()
@@ -62,7 +81,7 @@ func packageRecipeDir(ctx *RuntimeContext, name string, node *resolver.PackageNo
 	}
 	// Registry package: build.go lives in the registry wrapper, while the
 	// package working directory is the linked or materialized upstream source.
-	if node.Source.Link != nil && node.Source.Link.LocalSource {
+	if isLocalSourceLink(node) {
 		return node.Source.Link.Path
 	}
 	if store := ctx.sourceStore(); store != nil {
@@ -79,13 +98,8 @@ func packageSourceSpec(ctx *RuntimeContext, name string, node *resolver.PackageN
 		return repo.SourceSpec{}
 	}
 	if node.HasOwnGit() {
-		if node.Source.Link != nil && node.Source.Link.LocalSource {
-			return repo.SourceSpec{
-				Kind:    repo.SourceSpecInPlace,
-				Key:     name,
-				InPlace: node.Source.Link.Path,
-				Commit:  node.Source.Link.Commit,
-			}
+		if isLocalSourceLink(node) {
+			return linkedInPlaceSpec(name, node.Source.Link)
 		}
 		return repo.SourceSpec{
 			Kind:       repo.SourceSpecGit,
@@ -102,15 +116,8 @@ func packageSourceSpec(ctx *RuntimeContext, name string, node *resolver.PackageN
 		}
 	}
 	if node.IsNative() {
-		containerID := node.Container
-		if containerID == "" {
-			containerID = name
-		}
-		var c *resolver.ContainerNode
-		if ctx != nil && ctx.DepGraph != nil {
-			c = ctx.DepGraph.Containers[containerID]
-		}
-		if (c != nil && (c.IsLinked() || c.IsLocalPath())) || (node.Source.Link != nil && node.Source.Link.Native) {
+		containerID, c, inPlace := nativeContainerFor(ctx, name, node)
+		if inPlace {
 			commit := ""
 			if c != nil && c.IsLinked() {
 				commit = c.Link.Commit
@@ -130,13 +137,8 @@ func packageSourceSpec(ctx *RuntimeContext, name string, node *resolver.PackageN
 		}
 	}
 	// Registry package without SetGit (e.g. linked directly).
-	if node.Source.Link != nil && node.Source.Link.LocalSource {
-		return repo.SourceSpec{
-			Kind:    repo.SourceSpecInPlace,
-			Key:     name,
-			InPlace: node.Source.Link.Path,
-			Commit:  node.Source.Link.Commit,
-		}
+	if isLocalSourceLink(node) {
+		return linkedInPlaceSpec(name, node.Source.Link)
 	}
 	return repo.SourceSpec{
 		Kind: repo.SourceSpecGit,

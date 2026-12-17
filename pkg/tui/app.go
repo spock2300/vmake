@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -44,13 +45,6 @@ func (m *Model) result() *ConfigResult {
 		Saved:   m.saved,
 		Session: m.sess(),
 	}
-}
-
-func getToolchainValue(globalValues map[string]any) string {
-	if tc, ok := globalValues["toolchain"].(string); ok {
-		return tc
-	}
-	return ""
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -123,7 +117,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.confirmQuit {
-		return m.handleConfirmKey(msg)
+		return m.confirmAction(msg.String())
 	}
 
 	if m.overlay != overlayNone {
@@ -194,13 +188,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "u":
 		if m.isMultiUnit() && len(m.sess().Scopes()) > 0 {
-			m.overlay = overlayScopes
-			m.choiceCursor = m.sess().ActiveIndex()
-			m.choiceOff = 0
-			m.choiceValues = nil
+			var values []string
 			for i, scope := range m.sess().Scopes() {
-				m.choiceValues = append(m.choiceValues, fmt.Sprintf("%d: %s", i+1, scope.Name()))
+				values = append(values, fmt.Sprintf("%d: %s", i+1, scope.Name()))
 			}
+			m.openListOverlay(overlayScopes, "", values, m.sess().ActiveIndex())
 		}
 		return m, nil
 	case "<":
@@ -310,13 +302,9 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.focusArea = 0
 			if len(m.flat) > 0 {
 				ed := m.ed()
-				m.treeCursor = 0
-				for i, n := range m.flat {
-					if nodeDirectMatch(n, query, ed.Options, ed.GlobalOptions) {
-						m.treeCursor = i
-						break
-					}
-				}
+				m.treeCursor = max(0, m.findFlatIndex(func(n *TreeNode) bool {
+					return nodeDirectMatch(n, query, ed.Options, ed.GlobalOptions)
+				}))
 				m.selectCurrentNode()
 				m.ensureTreeCursorVisible()
 			}
@@ -519,10 +507,6 @@ func (m *Model) requestSave() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
-func (m *Model) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	return m.confirmAction(msg.String())
-}
-
 func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
 	switch action {
 	case "y", "Y":
@@ -570,6 +554,12 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if !m.overlay.scrollable() {
+		if next, ok := stepListKey(action, m.choiceCursor, 0, max(0, len(m.choiceValues)-1), true); ok {
+			m.choiceCursor = next
+			return m, nil
+		}
+	}
 	switch action {
 	case "esc", "ctrl+c":
 		m.closeOverlay()
@@ -578,20 +568,6 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 		if m.overlay == overlayDetail {
 			m.closeOverlay()
 			return m, nil
-		}
-	case "up", "k":
-		if m.choiceCursor > 0 {
-			m.choiceCursor--
-		}
-	case "down", "j":
-		if m.choiceCursor < len(m.choiceValues)-1 {
-			m.choiceCursor++
-		}
-	case "home", "g":
-		m.choiceCursor = 0
-	case "end", "G":
-		if len(m.choiceValues) > 0 {
-			m.choiceCursor = len(m.choiceValues) - 1
 		}
 	case "enter":
 		if m.overlay == overlayChanges {
@@ -757,27 +733,22 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func cycleChoice(choices []string, current string, reverse bool) (string, bool) {
+	if len(choices) < 2 {
+		return "", false
+	}
+	idx := max(0, slices.Index(choices, current))
+	delta := 1
+	if reverse {
+		delta = -1
+	}
+	return choices[wrapIndex(idx+delta, len(choices))], true
+}
+
 func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse bool, key string) {
 	if presetIdx >= 0 && m.optCursor == presetIdx {
-		presets := m.presetOptions()
-		if len(presets) > 1 {
-			current := m.currentPreset()
-			idx := 0
-			for i, p := range presets {
-				if p == current {
-					idx = i
-					break
-				}
-			}
-			if reverse {
-				idx--
-				if idx < 0 {
-					idx = len(presets) - 1
-				}
-			} else {
-				idx = (idx + 1) % len(presets)
-			}
-			m.selectPreset(presets[idx])
+		if next, ok := cycleChoice(m.presetOptions(), m.currentPreset(), reverse); ok {
+			m.selectPreset(next)
 		}
 		return
 	}
@@ -798,27 +769,9 @@ func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse 
 			}
 		}
 	case api.OptionChoice:
-		choices := item.Opt.Values()
-		if len(choices) < 2 {
-			return
+		if next, ok := cycleChoice(item.Opt.Values(), formatValue(m.getValue(item.Name)), reverse); ok {
+			m.setValue(item.Name, next)
 		}
-		current := formatValue(m.getValue(item.Name))
-		idx := 0
-		for i, v := range choices {
-			if v == current {
-				idx = i
-				break
-			}
-		}
-		if reverse {
-			idx--
-			if idx < 0 {
-				idx = len(choices) - 1
-			}
-		} else {
-			idx = (idx + 1) % len(choices)
-		}
-		m.setValue(item.Name, choices[idx])
 	case api.OptionString, api.OptionInt:
 		if !reverse {
 			m.editing = true
@@ -826,6 +779,49 @@ func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse 
 			m.editCursor = len(m.editInput)
 		}
 	}
+}
+
+func applyLineEditKey(key string, buf *string, cursor *int) bool {
+	switch key {
+	case "left":
+		if *cursor > 0 {
+			_, sz := utf8.DecodeLastRuneInString((*buf)[:*cursor])
+			*cursor -= sz
+		}
+	case "right":
+		if *cursor < len(*buf) {
+			_, sz := utf8.DecodeRuneInString((*buf)[*cursor:])
+			*cursor += sz
+		}
+	case "home", "ctrl+a":
+		*cursor = 0
+	case "end", "ctrl+e":
+		*cursor = len(*buf)
+	case "backspace":
+		if *cursor > 0 {
+			_, sz := utf8.DecodeLastRuneInString((*buf)[:*cursor])
+			*buf = (*buf)[:*cursor-sz] + (*buf)[*cursor:]
+			*cursor -= sz
+		}
+	case "delete":
+		if *cursor < len(*buf) {
+			_, sz := utf8.DecodeRuneInString((*buf)[*cursor:])
+			*buf = (*buf)[:*cursor] + (*buf)[*cursor+sz:]
+		}
+	case "ctrl+u":
+		*buf = (*buf)[*cursor:]
+		*cursor = 0
+	case "ctrl+k":
+		*buf = (*buf)[:*cursor]
+	default:
+		return false
+	}
+	return true
+}
+
+func insertAtCursor(buf *string, cursor *int, text string) {
+	*buf = (*buf)[:*cursor] + text + (*buf)[*cursor:]
+	*cursor += len(text)
 }
 
 func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -858,47 +854,8 @@ func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setValue(item.Name, val)
 		}
 		return m, nil
-	case "left":
-		if m.editCursor > 0 {
-			_, sz := utf8.DecodeLastRuneInString(m.editInput[:m.editCursor])
-			m.editCursor -= sz
-		}
-		return m, nil
-	case "right":
-		if m.editCursor < len(m.editInput) {
-			_, sz := utf8.DecodeRuneInString(m.editInput[m.editCursor:])
-			m.editCursor += sz
-		}
-		return m, nil
-	case "home", "ctrl+a":
-		m.editCursor = 0
-		return m, nil
-	case "end", "ctrl+e":
-		m.editCursor = len(m.editInput)
-		return m, nil
-	case "backspace":
-		if m.editCursor > 0 {
-			_, sz := utf8.DecodeLastRuneInString(m.editInput[:m.editCursor])
-			m.editInput = m.editInput[:m.editCursor-sz] + m.editInput[m.editCursor:]
-			m.editCursor -= sz
-		}
-		return m, nil
-	case "delete":
-		if m.editCursor < len(m.editInput) {
-			_, sz := utf8.DecodeRuneInString(m.editInput[m.editCursor:])
-			m.editInput = m.editInput[:m.editCursor] + m.editInput[m.editCursor+sz:]
-		}
-		return m, nil
-	case "ctrl+u":
-		m.editInput = m.editInput[m.editCursor:]
-		m.editCursor = 0
-		return m, nil
-	case "ctrl+k":
-		m.editInput = m.editInput[:m.editCursor]
-		return m, nil
 	}
-
-	if msg.Type != tea.KeyRunes {
+	if applyLineEditKey(s, &m.editInput, &m.editCursor) || msg.Type != tea.KeyRunes {
 		return m, nil
 	}
 	ch := string(msg.Runes)
@@ -911,8 +868,7 @@ func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	m.editInput = m.editInput[:m.editCursor] + ch + m.editInput[m.editCursor:]
-	m.editCursor += len(ch)
+	insertAtCursor(&m.editInput, &m.editCursor, ch)
 	return m, nil
 }
 
@@ -937,58 +893,15 @@ func (m *Model) handleDescEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setDescription(m.descInput)
 		}
 		return m, nil
-	case "left":
-		if m.descCursor > 0 {
-			_, sz := utf8.DecodeLastRuneInString(m.descInput[:m.descCursor])
-			m.descCursor -= sz
-		}
-		return m, nil
-	case "right":
-		if m.descCursor < len(m.descInput) {
-			_, sz := utf8.DecodeRuneInString(m.descInput[m.descCursor:])
-			m.descCursor += sz
-		}
-		return m, nil
-	case "home", "ctrl+a":
-		m.descCursor = 0
-		return m, nil
-	case "end", "ctrl+e":
-		m.descCursor = len(m.descInput)
-		return m, nil
-	case "backspace":
-		if m.descCursor > 0 {
-			_, sz := utf8.DecodeLastRuneInString(m.descInput[:m.descCursor])
-			m.descInput = m.descInput[:m.descCursor-sz] + m.descInput[m.descCursor:]
-			m.descCursor -= sz
-		}
-		return m, nil
-	case "delete":
-		if m.descCursor < len(m.descInput) {
-			_, sz := utf8.DecodeRuneInString(m.descInput[m.descCursor:])
-			m.descInput = m.descInput[:m.descCursor] + m.descInput[m.descCursor+sz:]
-		}
-		return m, nil
-	case "ctrl+u":
-		m.descInput = m.descInput[m.descCursor:]
-		m.descCursor = 0
-		return m, nil
-	case "ctrl+k":
-		m.descInput = m.descInput[:m.descCursor]
-		return m, nil
 	}
-
-	if msg.Type != tea.KeyRunes {
+	if applyLineEditKey(s, &m.descInput, &m.descCursor) || msg.Type != tea.KeyRunes {
 		return m, nil
 	}
 	ch := string(descRunes(msg.Runes))
-	if ch == "" {
+	if ch == "" || utf8.RuneCountInString(m.descInput)+utf8.RuneCountInString(ch) > config.MaxDescriptionLength {
 		return m, nil
 	}
-	if utf8.RuneCountInString(m.descInput)+utf8.RuneCountInString(ch) > config.MaxDescriptionLength {
-		return m, nil
-	}
-	m.descInput = m.descInput[:m.descCursor] + ch + m.descInput[m.descCursor:]
-	m.descCursor += len(ch)
+	insertAtCursor(&m.descInput, &m.descCursor, ch)
 	return m, nil
 }
 
@@ -1051,11 +964,11 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 
 	var rightParts []string
 	if m.configFile != "" {
-		rightParts = append(rightParts, titlePathStyle.Render(filepath.Base(m.configFile)))
+		rightParts = append(rightParts, styleMuted.Render(filepath.Base(m.configFile)))
 	}
 	if m.hasAnyMultiUnitChanges() {
 		n := m.totalModifiedCount()
-		rightParts = append(rightParts, modifiedBadgeStyle.Render(m.textf(textModified, n)))
+		rightParts = append(rightParts, styleWarningBold.Render(m.textf(textModified, n)))
 	}
 	hm := m.headerSelector()
 	rightPart := strings.Join(rightParts, "  ")
@@ -1067,7 +980,7 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 		leftContent = rightPart
 	}
 	if m.workDir != "" && lipgloss.Width(leftContent)+2+lipgloss.Width(m.workDir) <= hm.leftW {
-		leftContent += "  " + titlePathStyle.Render(m.workDir)
+		leftContent += "  " + styleMuted.Render(m.workDir)
 	}
 	if lipgloss.Width(leftContent) > hm.leftW {
 		leftContent = ansi.Truncate(leftContent, hm.leftW, "…")
@@ -1124,18 +1037,18 @@ func (m *Model) renderDescriptionRow(contentWidth int) string {
 	label := m.descriptionLabel(contentWidth)
 	valueWidth := contentWidth - lipgloss.Width(label) - 1
 	if valueWidth < 1 {
-		return lipgloss.NewStyle().MaxWidth(contentWidth).Render(groupStyle.Render(truncateDisplay(label, contentWidth)))
+		return lipgloss.NewStyle().MaxWidth(contentWidth).Render(styleMutedBold.Render(truncateDisplay(label, contentWidth)))
 	}
 	var value string
 	switch {
 	case m.descEditing:
-		value = inputStyle.Render(truncateDisplay(renderEditField(m.descInput, m.descCursor), valueWidth))
+		value = styleInput.Render(truncateDisplay(renderEditField(m.descInput, m.descCursor), valueWidth))
 	case m.sess().Description() != "":
-		value = optionDescStyle.Render(truncateDisplay(sanitizeDescription(m.sess().Description()), valueWidth))
+		value = styleMuted.Render(truncateDisplay(sanitizeDescription(m.sess().Description()), valueWidth))
 	default:
-		value = optionDescStyle.Render(truncateDisplay(m.text(textDescriptionNotSet), valueWidth))
+		value = styleMuted.Render(truncateDisplay(m.text(textDescriptionNotSet), valueWidth))
 	}
-	line := groupStyle.Render(label) + " " + value
+	line := styleMutedBold.Render(label) + " " + value
 	return lipgloss.NewStyle().MaxWidth(contentWidth).Render(line)
 }
 
@@ -1186,13 +1099,13 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 	}
 	marker := space(1)
 	if isConflict {
-		marker = bg(conflictValueStyle).Render("!")
+		marker = bg(styleDangerBold).Render("!")
 	} else if m.isOptionModified(item.Name) {
-		marker = bg(modifiedMarkStyle).Render("*")
+		marker = bg(styleWarningBold).Render("*")
 	} else if m.ed().IsExplicit(m.selectedPkg, item.Name) {
-		marker = bg(explicitMarkStyle).Render("•")
+		marker = bg(styleAccentBold).Render("•")
 	} else if isDerived {
-		marker = bg(derivedMarkStyle).Render("←")
+		marker = bg(styleDropdownBold).Render("←")
 	}
 
 	var val string
@@ -1202,30 +1115,30 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		case api.OptionString, api.OptionInt:
 			ef := renderEditField(m.editInput, m.editCursor)
 			valPlainCols = lipgloss.Width(ef)
-			val = bg(inputStyle).Render(ef)
+			val = bg(styleInput).Render(ef)
 		}
 	} else if isConflict {
 		cv := m.text(textConflictValue)
 		valPlainCols = lipgloss.Width(cv)
-		val = bg(conflictValueStyle).Render(cv)
+		val = bg(styleDangerBold).Render(cv)
 	} else {
 		switch item.Opt.Type() {
 		case api.OptionBool:
 			valPlainCols = 1
 			v := m.getValue(item.Name)
 			if b, ok := v.(bool); ok && b {
-				val = bg(checkboxStyle).Render("●")
+				val = bg(styleSuccess).Render("●")
 			} else {
-				val = bg(checkboxEmptyStyle).Render("○")
+				val = bg(styleMuted).Render("○")
 			}
 		case api.OptionString, api.OptionInt:
 			fv := formatValue(m.getValue(item.Name))
 			valPlainCols = lipgloss.Width(fv)
-			val = bg(inputStyle).Render(fv)
+			val = bg(styleInput).Render(fv)
 		case api.OptionChoice:
 			fv := fmt.Sprintf("◀ %s ▶", formatValue(m.getValue(item.Name)))
 			valPlainCols = lipgloss.Width(fv)
-			val = bg(dropdownStyle).Render(fv)
+			val = bg(styleDropdown).Render(fv)
 		}
 	}
 
@@ -1252,36 +1165,31 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 			shownDesc = truncateDisplay(shownDesc, availDesc)
 		}
 		descCols = lipgloss.Width(shownDesc)
-		descRendered = bg(optionDescStyle).Render(shownDesc)
+		descRendered = bg(styleMuted).Render(shownDesc)
 	} else {
-		var tagPlainParts []string
-		var tagRenderedParts []string
+		var tagParts []string
 		if m.isMultiUnit() {
 			if provPlain := m.optionProvenanceBadge(m.selectedPkg, item.Name); provPlain != "" {
-				tagPlainParts = append(tagPlainParts, provPlain)
-				tagRenderedParts = append(tagRenderedParts, bg(explicitMarkStyle).Render(provPlain))
+				tagParts = append(tagParts, bg(styleAccentBold).Render(provPlain))
 			}
 		}
 		if isDerived && globalDerivedTag != "" {
-			tagPlainParts = append(tagPlainParts, globalDerivedTag)
-			tagRenderedParts = append(tagRenderedParts, bg(derivedFromStyle).Render(globalDerivedTag))
+			tagParts = append(tagParts, bg(styleDropdown).Render(globalDerivedTag))
 		} else if isDerived && derivedOwner != "" {
-			ownerPlain := "[← " + shortPkgDisplayName(derivedOwner, m.localPkgSet) + "]"
-			tagPlainParts = append(tagPlainParts, ownerPlain)
-			tagRenderedParts = append(tagRenderedParts, bg(derivedFromStyle).Render(ownerPlain))
+			tagParts = append(tagParts, bg(styleDropdown).Render("[← "+shortPkgDisplayName(derivedOwner, m.localPkgSet)+"]"))
 		}
-		if len(tagPlainParts) > 0 {
-			tagPlain := strings.Join(tagPlainParts, " ")
-			tagRendered := strings.Join(tagRenderedParts, space(1))
+		if len(tagParts) > 0 {
+			tagRendered := strings.Join(tagParts, space(1))
+			tagW := lipgloss.Width(tagRendered)
 			if shownDesc != "" {
-				rem := availDesc - lipgloss.Width(tagPlain) - 1
+				rem := availDesc - tagW - 1
 				if availDesc >= 14 && rem >= 4 {
 					shownDesc = truncateDisplay(shownDesc, rem)
 				}
-				descCols = lipgloss.Width(tagPlain) + 1 + lipgloss.Width(shownDesc)
-				descRendered = tagRendered + space(1) + bg(optionDescStyle).Render(shownDesc)
+				descCols = tagW + 1 + lipgloss.Width(shownDesc)
+				descRendered = tagRendered + space(1) + bg(styleMuted).Render(shownDesc)
 			} else {
-				descCols = lipgloss.Width(tagPlain)
+				descCols = tagW
 				descRendered = tagRendered
 			}
 		} else {
@@ -1289,15 +1197,15 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 				shownDesc = truncateDisplay(shownDesc, availDesc)
 			}
 			descCols = lipgloss.Width(shownDesc)
-			descRendered = bg(optionDescStyle).Render(shownDesc)
+			descRendered = bg(styleMuted).Render(shownDesc)
 		}
 	}
 
 	var nameRendered string
 	if selected {
-		nameRendered = bg(selectedOptStyle).Render(namePad)
+		nameRendered = bg(stylePrimaryBold).Render(namePad)
 	} else {
-		nameRendered = optionNameStyle.Render(namePad)
+		nameRendered = styleSuccess.Render(namePad)
 	}
 
 	pointer := space(1)
@@ -1315,12 +1223,7 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 }
 
 func renderEditField(input string, cursor int) string {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(input) {
-		cursor = len(input)
-	}
+	cursor = clamp(cursor, 0, len(input))
 	return input[:cursor] + "▎" + input[cursor:]
 }
 
@@ -1373,10 +1276,10 @@ func (m *Model) renderAdvancedToggleRow(selected bool) string {
 	var style lipgloss.Style
 	if hiddenAdv := m.hiddenAdvancedCount(); hiddenAdv > 0 {
 		label = m.textf(textShowAdvancedRow, hiddenAdv)
-		style = languageSelectorStyle
+		style = styleDropdownBold
 	} else {
 		label = m.textf(textHideAdvancedRow, m.advancedOptionCount())
-		style = optionNameStyle.Bold(true)
+		style = styleSuccess.Bold(true)
 	}
 	if selected {
 		text := style.Background(colorHighlight).Render("  " + label)
@@ -1388,44 +1291,24 @@ func (m *Model) renderAdvancedToggleRow(selected bool) string {
 	return "  " + style.Render(label)
 }
 
-func (m *Model) renderPresetRow(selected bool, nameW, valW int) string {
-	presetName := m.currentPreset()
-	name := m.text(textPreset)
+func renderActionRow(name string, nameW int, right string, selected bool) string {
 	namePad := fmt.Sprintf("%-*s", nameW, name)
-	val := dropdownStyle.Render(fmt.Sprintf("◀ %s ▶", presetName))
-
-	var line string
 	if selected {
-		nameRendered := selectedOptStyle.Render(namePad)
-		line = fmt.Sprintf("  %s  %s", nameRendered, val)
-		line = selectedRowStyle.Render(line)
-	} else {
-		nameRendered := optionNameStyle.Render(namePad)
-		line = fmt.Sprintf("  %s  %s", nameRendered, val)
+		return selectedRowStyle.Render(fmt.Sprintf("  %s  %s", stylePrimaryBold.Render(namePad), right))
 	}
-	return line
+	return fmt.Sprintf("  %s  %s", styleSuccess.Render(namePad), right)
+}
+
+func (m *Model) renderPresetRow(selected bool, nameW, valW int) string {
+	return renderActionRow(m.text(textPreset), nameW, styleDropdown.Render(fmt.Sprintf("◀ %s ▶", m.currentPreset())), selected)
 }
 
 func (m *Model) renderMenuconfigRow(selected bool, nameW int) string {
-	name := "menuconfig"
-	descText := m.text(textRunMenuconfig)
+	name, descText := "menuconfig", m.text(textRunMenuconfig)
 	if m.hasKConfigTree() {
-		name = "kconfig"
-		descText = m.text(textEditKconfig)
+		name, descText = "kconfig", m.text(textEditKconfig)
 	}
-	namePad := fmt.Sprintf("%-*s", nameW, name)
-	desc := optionDescStyle.Render("▸ " + descText)
-
-	var line string
-	if selected {
-		nameRendered := selectedOptStyle.Render(namePad)
-		line = fmt.Sprintf("  %s  %s", nameRendered, desc)
-		line = selectedRowStyle.Render(line)
-	} else {
-		nameRendered := optionNameStyle.Render(namePad)
-		line = fmt.Sprintf("  %s  %s", nameRendered, desc)
-	}
-	return line
+	return renderActionRow(name, nameW, styleMuted.Render("▸ "+descText), selected)
 }
 
 func (m *Model) renderFooter() string {
@@ -1486,7 +1369,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 	if m.hasAnyMultiUnitChanges() {
 		n := m.totalModifiedCount()
 		badge := m.textf(textModified, n)
-		helpText += "  " + modifiedBadgeStyle.Render(badge)
+		helpText += "  " + styleWarningBold.Render(badge)
 	}
 	if !m.editing && !m.descEditing && !m.filterActive && m.filterInput == "" {
 		helpText += "  F1 · Ctrl+D"
@@ -1518,7 +1401,7 @@ type helpEntry struct {
 func renderHelpEntries(entries []helpEntry) string {
 	var parts []string
 	for _, e := range entries {
-		parts = append(parts, helpKeyStyle.Render(e.key)+" "+e.act)
+		parts = append(parts, stylePrimaryBold.Render(e.key)+" "+e.act)
 	}
-	return strings.Join(parts, helpSepStyle.Render(" │ "))
+	return strings.Join(parts, styleDimBorder.Render(" │ "))
 }

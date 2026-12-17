@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -18,13 +17,12 @@ var (
 )
 
 type declaredUnit struct {
-	targets    map[string]map[string]*api.Target
-	ctxs       map[string]*api.BuildContext
-	pkgMeta    map[string]build.PkgBuildMeta
-	depUnits   []string
-	errs       []error
-	pkgErrs    map[string]error
-	inspection *Inspection
+	targets  map[string]map[string]*api.Target
+	ctxs     map[string]*api.BuildContext
+	pkgMeta  map[string]build.PkgBuildMeta
+	depUnits []string
+	errs     []error
+	pkgErrs  map[string]error
 }
 
 type declaratorOptions struct {
@@ -107,7 +105,7 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 
 func (c *unitDeclarator) declareUnits(units []string) error {
 	sorted := append([]string(nil), units...)
-	sort.Strings(sorted)
+	slices.Sort(sorted)
 	if err := c.bindClaims(make(kconfigPlan), sorted); err != nil {
 		return err
 	}
@@ -210,7 +208,7 @@ func (c *unitDeclarator) walkClosure(selected []string) ([]string, error) {
 	}
 
 	sortedSelected := append([]string(nil), selected...)
-	sort.Strings(sortedSelected)
+	slices.Sort(sortedSelected)
 	for _, uName := range sortedSelected {
 		if err := visit(uName); err != nil {
 			return nil, err
@@ -243,7 +241,7 @@ func orderedWorkspacePackages(ctx *RuntimeContext) []string {
 			allWorkspacePkgs = append(allWorkspacePkgs, name)
 		}
 	}
-	sort.Strings(allWorkspacePkgs)
+	slices.Sort(allWorkspacePkgs)
 
 	ordered := make([]string, 0, len(allWorkspacePkgs))
 	seen := make(map[string]bool, len(allWorkspacePkgs))
@@ -290,11 +288,8 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 	var errs []error
 
 	recordDepUnit := func(callerPkg, unitName string) {
-		if !u.Conf.needed[callerPkg] {
-			return
-		}
-		if !slices.Contains(depUnits, unitName) {
-			depUnits = append(depUnits, unitName)
+		if u.Conf.needed[callerPkg] {
+			depUnits = appendUniqueString(depUnits, unitName)
 		}
 	}
 	crossEnv := c.crossUnitEnvFor(u, recordDepUnit)
@@ -378,77 +373,52 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			if !c.plan.MultiUnit {
 				wrapped = fmt.Errorf("package %s: %w", pkgName, err)
 			}
-			if !c.collectAllErrors {
-				return &declaredUnit{
-					targets:    targets,
-					ctxs:       ctxs,
-					pkgMeta:    pkgMeta,
-					depUnits:   depUnits,
-					errs:       []error{wrapped},
-					pkgErrs:    pkgErrs,
-					inspection: insp,
-				}, nil
-			}
 			errs = append(errs, wrapped)
+			if !c.collectAllErrors {
+				break
+			}
 			continue
 		}
 		if buildCtx != nil {
 			ctxs[pkgName] = buildCtx
-			pkgTargets := make(map[string]*api.Target)
-			for tName, t := range buildCtx.GetTargets() {
-				pkgTargets[tName] = api.SnapshotTarget(t)
-			}
-			if len(pkgTargets) > 0 {
+			if pkgTargets := snapshotTargets(buildCtx); len(pkgTargets) > 0 {
 				targets[pkgName] = pkgTargets
 			}
 		}
 	}
-	sort.Strings(depUnits)
+	if len(errs) == 0 || c.collectAllErrors {
+		slices.Sort(depUnits)
+	}
 	return &declaredUnit{
-		targets:    targets,
-		ctxs:       ctxs,
-		pkgMeta:    pkgMeta,
-		depUnits:   depUnits,
-		errs:       errs,
-		pkgErrs:    pkgErrs,
-		inspection: insp,
+		targets:  targets,
+		ctxs:     ctxs,
+		pkgMeta:  pkgMeta,
+		depUnits: depUnits,
+		errs:     errs,
+		pkgErrs:  pkgErrs,
 	}, nil
 }
 
 func (c *unitDeclarator) crossUnitEnvFor(u *BuildUnitState, onDepUnit func(callerPkg, unitName string)) *targetCrossEnv {
-	return &targetCrossEnv{
-		multiUnit: c.plan.MultiUnit,
-		unitExists: func(name string) bool {
-			return c.plan.Units[name] != nil
-		},
-		unitActive: func(name, pkg string) bool {
-			unit := c.plan.Units[name]
-			return unit != nil && unit.Conf.needed[pkg]
-		},
-		unitCtx: func(name string) *RuntimeContext {
-			if unit := c.plan.Units[name]; unit != nil {
-				return unit.Ctx
-			}
-			return nil
-		},
-		loadTargets: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, unit string) (map[string]map[string]*api.Target, error) {
-			return c.loadUnitTargets(unit)
-		},
-		absentOutput: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, err error) {
-			if len(c.plan.Opts.Units) == 0 {
-				return
-			}
-			if c.plan.absentOutputs == nil {
-				c.plan.absentOutputs = make(map[outputProbe]error)
-			}
-			c.plan.absentOutputs[probeFor(u.Name, callerPkg, callerTarget, rawRef, outName)] = err
-		},
-		onDepUnit: func(callerPkg, unitName string) {
-			if onDepUnit != nil {
-				onDepUnit(callerPkg, unitName)
-			}
-		},
+	cross := c.plan.baseCrossEnv()
+	cross.loadTargets = func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, unit string) (map[string]map[string]*api.Target, error) {
+		return c.loadUnitTargets(unit)
 	}
+	cross.absentOutput = func(callerPkg string, callerTarget *api.Target, rawRef, outName string, err error) {
+		if len(c.plan.Opts.Units) == 0 {
+			return
+		}
+		if c.plan.absentOutputs == nil {
+			c.plan.absentOutputs = make(map[outputProbe]error)
+		}
+		c.plan.absentOutputs[probeFor(u.Name, callerPkg, callerTarget, rawRef, outName)] = err
+	}
+	cross.onDepUnit = func(callerPkg, unitName string) {
+		if onDepUnit != nil {
+			onDepUnit(callerPkg, unitName)
+		}
+	}
+	return cross
 }
 
 func targetOSForPackage(defaultPlatform api.Platform, bctx *api.BuildContext, layout *build.PackageLayout) string {

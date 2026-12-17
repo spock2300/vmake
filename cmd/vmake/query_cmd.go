@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -70,21 +69,25 @@ func (app *cliApp) newQueryConfigCmd() *cobra.Command {
 	}
 }
 
-func (app *cliApp) runQueryTargets(execution context.Context) error {
+func (app *cliApp) openQueryInspection(execution context.Context, units []string, configOnly bool) (*inspectionSession, *pipeline.InspectionFailure) {
 	root, err := resolveProjectRoot()
 	if err != nil {
 		fatalResolveRoot(err)
-		return nil
 	}
-	session, failure := app.openInspection(inspectionRequest{
+	return app.openInspection(inspectionRequest{
 		project:        projectOptions{execution: execution, root: root},
 		quiet:          true,
-		execQuiet:      true,
-		facts:          true,
-		units:          app.currentCommandSession().units,
-		includeAll:     true,
-		includeTargets: true,
+		execQuiet:      !configOnly,
+		facts:          !configOnly,
+		units:          units,
+		includeAll:     !configOnly,
+		includeTargets: !configOnly,
+		configOnly:     configOnly,
 	})
+}
+
+func (app *cliApp) runQueryTargets(execution context.Context) error {
+	session, failure := app.openQueryInspection(execution, app.currentCommandSession().units, false)
 	if failure != nil {
 		return failure
 	}
@@ -116,29 +119,12 @@ func (app *cliApp) runQueryTargets(execution context.Context) error {
 }
 
 func (app *cliApp) runQueryConfig(cmd *cobra.Command, args []string) {
-	name, unitQuery, queryErr := splitUnitQuery(args[0])
+	name, unitQuery, units, queryErr := resolveUnitQuery(args[0], app.currentCommandSession().units)
 	if queryErr != nil {
 		fatalUsage("%v", queryErr)
 	}
-	units := append([]string(nil), app.currentCommandSession().units...)
-	if unitQuery != "" {
-		if len(units) > 0 && !slices.Contains(units, unitQuery) {
-			fatalUsage("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))
-		}
-		units = []string{unitQuery}
-	}
 
-	root, err := resolveProjectRoot()
-	if err != nil {
-		fatalResolveRoot(err)
-		return
-	}
-	session, failure := app.openInspection(inspectionRequest{
-		project:    projectOptions{execution: cmd.Context(), root: root},
-		quiet:      true,
-		units:      units,
-		configOnly: true,
-	})
+	session, failure := app.openQueryInspection(cmd.Context(), units, true)
 	if failure != nil {
 		if failure.Kind == pipeline.FailureUsage {
 			fatalUsage("%v", failure)
@@ -210,20 +196,7 @@ func (app *cliApp) printPackageConfig(ctx *RuntimeContext, name string) error {
 }
 
 func (app *cliApp) runQuery(cmd *cobra.Command, args []string) error {
-	root, err := resolveProjectRoot()
-	if err != nil {
-		fatalResolveRoot(err)
-		return nil
-	}
-	session, failure := app.openInspection(inspectionRequest{
-		project:        projectOptions{execution: cmd.Context(), root: root},
-		quiet:          true,
-		execQuiet:      true,
-		facts:          true,
-		units:          app.currentCommandSession().units,
-		includeAll:     true,
-		includeTargets: true,
-	})
+	session, failure := app.openQueryInspection(cmd.Context(), app.currentCommandSession().units, false)
 	if failure != nil {
 		return failure
 	}
@@ -288,20 +261,18 @@ func (p *treePrinter) targetKinds(name string) []targetKindInfo {
 func (p *treePrinter) packageDeps(name string) []string {
 	var out []string
 	seen := make(map[string]bool)
-	if facts, ok := p.inspection.Facts(name); ok {
-		for _, dep := range facts.Deps {
+	add := func(deps []string) {
+		for _, dep := range deps {
 			if !seen[dep] {
 				seen[dep] = true
 				out = append(out, dep)
 			}
 		}
 	}
-	for _, dep := range inspectSortedStrings(p.inspection.PackageDeps(name)) {
-		if !seen[dep] {
-			seen[dep] = true
-			out = append(out, dep)
-		}
+	if facts, ok := p.inspection.Facts(name); ok {
+		add(facts.Deps)
 	}
+	add(inspectSortedStrings(p.inspection.PackageDeps(name)))
 	return out
 }
 
@@ -370,14 +341,12 @@ func (p *treePrinter) parts(name string, kinds []targetKindInfo) []string {
 	if facts.Description != "" {
 		parts = append(parts, fmt.Sprintf("- %q", facts.Description))
 	}
-	var pkgDir string
-	if view, ok := p.inspection.Package(name); ok && !view.Skipped && facts.Kind == "local" && view.Dirs != nil {
-		pkgDir = view.Dirs.SourceDir
-	}
-	if dir := formatPkgDir(pkgDir, p.workDir); dir != "" {
-		parts = append(parts, dir)
-	}
 	if view, ok := p.inspection.Package(name); ok {
+		if !view.Skipped && facts.Kind == "local" && view.Dirs != nil {
+			if dir := formatPkgDir(view.Dirs.SourceDir, p.workDir); dir != "" {
+				parts = append(parts, dir)
+			}
+		}
 		if opts := formatOptionValues(view.OptionValues(pipeline.OptionProfileQuery)); opts != "" {
 			parts = append(parts, opts)
 		}

@@ -6,7 +6,7 @@ import (
 )
 
 func parseConfigLines(text string, onEntry func(name, value string), onInvalid func(line string)) {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		t := strings.TrimSpace(line)
 		if t == "" {
 			continue
@@ -17,15 +17,15 @@ func parseConfigLines(text string, onEntry func(name, value string), onInvalid f
 			}
 			continue
 		}
-		eq := strings.Index(t, "=")
-		if eq < 0 {
+		name, value, ok := strings.Cut(t, "=")
+		if !ok {
 			if onInvalid != nil {
 				onInvalid(t)
 			}
 			continue
 		}
-		name := strings.TrimSpace(t[:eq])
-		value := strings.TrimSpace(t[eq+1:])
+		name = strings.TrimSpace(name)
+		value = strings.TrimSpace(value)
 		if strings.HasPrefix(value, `"`) {
 			value = unquote(value)
 		}
@@ -40,12 +40,15 @@ func (m *Model) loadSeed(text []byte) {
 }
 
 func notSetName(line string) (string, bool) {
-	const prefix = "# "
-	const suffix = " is not set"
-	if !strings.HasPrefix(line, prefix) || !strings.HasSuffix(line, suffix) {
+	rest, ok := strings.CutPrefix(line, "# ")
+	if !ok {
 		return "", false
 	}
-	return strings.TrimSpace(line[len(prefix) : len(line)-len(suffix)]), true
+	name, ok := strings.CutSuffix(rest, " is not set")
+	if !ok {
+		return "", false
+	}
+	return strings.TrimSpace(name), true
 }
 
 func (m *Model) setUser(name, value string) {
@@ -135,21 +138,10 @@ func (m *Model) markVisibility(nodeIdx int) {
 	}
 }
 
-func (m *Model) setVisible(i int, vis tristate) { m.syms[i].visible = vis > triN }
-
 func (m *Model) visibility(i int) tristate {
-	s := m.syms[i]
 	vis := triN
-	for _, p := range s.prompts {
-		cond := triY
-		if p.cond != noExpr {
-			cond = m.evalTri(p.cond)
-		}
-		dep := triY
-		if p.dep != noExpr {
-			dep = m.evalTri(p.dep)
-		}
-		if v := min(cond, dep); v > vis {
+	for _, p := range m.syms[i].prompts {
+		if v := min(m.evalTri(p.cond), m.evalTri(p.dep)); v > vis {
 			vis = v
 		}
 	}
@@ -157,14 +149,6 @@ func (m *Model) visibility(i int) tristate {
 		vis = triY
 	}
 	return vis
-}
-
-func (m *Model) selectValue(target int) tristate {
-	return m.reverseValue(target, false)
-}
-
-func (m *Model) implyValue(target int) tristate {
-	return m.reverseValue(target, true)
 }
 
 type reverseDep struct {
@@ -185,22 +169,23 @@ func (m *Model) indexReverseDeps() {
 	}
 }
 
-func (m *Model) reverseValue(target int, imply bool) tristate {
-	deps := m.selectsTo[target]
-	if imply {
-		deps = m.impliesTo[target]
-	}
+func (m *Model) reverseValue(deps []reverseDep) tristate {
 	best := triN
 	for _, rel := range deps {
-		cond := triY
-		if rel.cond != noExpr {
-			cond = m.evalTri(rel.cond)
-		}
-		if v := min(m.syms[rel.source].tri, cond); v > best {
+		if v := min(m.syms[rel.source].tri, m.evalTri(rel.cond)); v > best {
 			best = v
 		}
 	}
 	return best
+}
+
+func (m *Model) activeDefault(defs []defaultDef) (defaultDef, tristate, bool) {
+	for _, d := range defs {
+		if cond := m.evalTri(d.cond); cond > triN {
+			return d, cond, true
+		}
+	}
+	return defaultDef{}, triN, false
 }
 
 func userTri(value string) tristate {
@@ -216,7 +201,7 @@ func userTri(value string) tristate {
 func (m *Model) calcSym(i int) bool {
 	before := m.syms[i]
 	vis := m.visibility(i)
-	m.setVisible(i, vis)
+	m.syms[i].visible = vis > triN
 	switch m.syms[i].typ {
 	case Bool, Tristate:
 		m.calcBool(i, vis)
@@ -261,30 +246,22 @@ func (m *Model) calcBool(i int, vis tristate) {
 	if vis > triN && sym.userSet {
 		val = min(userTri(sym.userValue), vis)
 	} else {
-		for _, d := range sym.defaults {
-			cond := triY
-			if d.cond != noExpr {
-				cond = m.evalTri(d.cond)
-			}
-			if cond == triN {
-				continue
-			}
+		if d, cond, ok := m.activeDefault(sym.defaults); ok {
 			val = min(m.evalTri(d.value), cond)
 			if val > triN {
 				write = true
 			}
-			break
 		}
-		if imp := m.implyValue(i); imp > triN && m.evalTri(sym.directDep) > triN {
+		if imp := m.reverseValue(m.impliesTo[i]); imp > triN && m.evalTri(sym.directDep) > triN {
 			val = max(val, imp)
 			write = true
 		}
 	}
-	if sel := m.selectValue(i); sel > triN {
+	if sel := m.reverseValue(m.selectsTo[i]); sel > triN {
 		val = max(val, sel)
 		write = true
 	}
-	if val == triM && (m.effectiveType(i) == Bool || m.implyValue(i) == triY) {
+	if val == triM && (m.effectiveType(i) == Bool || m.reverseValue(m.impliesTo[i]) == triY) {
 		val = triY
 	}
 	sym.tri = val
@@ -305,19 +282,9 @@ func (m *Model) calcString(i int, vis tristate) {
 	write := vis != triN
 	if vis > triN && sym.userSet {
 		val = sym.userValue
-	} else {
-		for _, d := range sym.defaults {
-			cond := triY
-			if d.cond != noExpr {
-				cond = m.evalTri(d.cond)
-			}
-			if cond == triN {
-				continue
-			}
-			val = m.evalStr(d.value)
-			write = true
-			break
-		}
+	} else if d, _, ok := m.activeDefault(sym.defaults); ok {
+		val = m.evalStr(d.value)
+		write = true
 	}
 	sym.str = val
 	sym.writeToConf = write
@@ -356,12 +323,13 @@ func (m *Model) calcNumber(i int, vis tristate) {
 		}
 	}
 	if val == "" {
-		val = m.defaultStr(sym)
-		if val != "" {
-			write = true
-			if n, ok := parseNum(val, sym.typ); ok {
-				n = m.clampNum(sym, n, low, high, hasRange, "default value")
-				val = formatNum(n, base)
+		if d, _, ok := m.activeDefault(sym.defaults); ok {
+			if val = m.evalStr(d.value); val != "" {
+				write = true
+				if n, ok := parseNum(val, sym.typ); ok {
+					n = m.clampNum(sym, n, low, high, hasRange, "default value")
+					val = formatNum(n, base)
+				}
 			}
 		}
 	}
@@ -406,20 +374,6 @@ func parseNum(text string, t Type) (int64, bool) {
 	return n, true
 }
 
-func (m *Model) defaultStr(sym symbol) string {
-	for _, d := range sym.defaults {
-		cond := triY
-		if d.cond != noExpr {
-			cond = m.evalTri(d.cond)
-		}
-		if cond == triN {
-			continue
-		}
-		return m.evalStr(d.value)
-	}
-	return ""
-}
-
 func symEq(a, b symbol) bool {
 	return a.tri == b.tri && a.str == b.str && a.visible == b.visible && a.writeToConf == b.writeToConf
 }
@@ -433,7 +387,7 @@ func formatNum(n int64, base int) string {
 
 func (m *Model) activeRange(s symbol) (low, high int64, ok bool) {
 	for _, r := range s.ranges {
-		if r.cond != noExpr && m.evalTri(r.cond) == triN {
+		if m.evalTri(r.cond) == triN {
 			continue
 		}
 		l, err1 := strconv.ParseInt(m.evalStr(r.low), 0, 64)
@@ -452,15 +406,7 @@ func (m *Model) calcChoice(ci int) bool {
 
 	c.vis = triN
 	if c.prompt != "" {
-		cond := triY
-		if c.promptCond != noExpr {
-			cond = m.evalTri(c.promptCond)
-		}
-		dep := triY
-		if c.dep != noExpr {
-			dep = m.evalTri(c.dep)
-		}
-		c.vis = min(cond, dep)
+		c.vis = min(m.evalTri(c.promptCond), m.evalTri(c.dep))
 	}
 
 	c.selection = -1
@@ -470,10 +416,7 @@ func (m *Model) calcChoice(ci int) bool {
 		} else if !c.optional {
 			for _, d := range c.defaults {
 				name, ok := m.nameOfExpr(d.value)
-				if !ok {
-					continue
-				}
-				if d.cond != noExpr && m.evalTri(d.cond) == triN {
+				if !ok || m.evalTri(d.cond) == triN {
 					continue
 				}
 				if idx, ok := m.byName[name]; ok && m.syms[idx].visible {

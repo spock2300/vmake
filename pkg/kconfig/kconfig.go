@@ -2,8 +2,9 @@ package kconfig
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -228,12 +229,9 @@ func (m *Model) Warnings() []string { return m.warn }
 
 func (m *Model) warnf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-	for _, w := range m.warn {
-		if w == msg {
-			return
-		}
+	if !slices.Contains(m.warn, msg) {
+		m.warn = append(m.warn, msg)
 	}
-	m.warn = append(m.warn, msg)
 }
 
 func (m *Model) get(name string) int {
@@ -377,12 +375,7 @@ func (m *Model) Reset() {
 }
 
 func (m *Model) Apply(values map[string]string) {
-	names := make([]string, 0, len(values))
-	for name := range values {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
 		m.setUser(name, values[name])
 	}
 	m.resolve()

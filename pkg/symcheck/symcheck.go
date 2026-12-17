@@ -1,13 +1,13 @@
 package symcheck
 
 import (
+	"cmp"
 	"debug/elf"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
@@ -66,8 +66,6 @@ var (
 		"_DYNAMIC": true, "_PROCEDURE_LINKAGE_TABLE_": true,
 		"_Jv_RegisterClasses": true,
 	}
-
-	mangledRe = regexp.MustCompile(`^_Z`)
 
 	reservedPrefixes = []string{
 		"__libc_",
@@ -135,12 +133,9 @@ func Audit(artifacts []Artifact, readExports ReadExportsFunc) []Finding {
 }
 
 func HasStrictFindings(findings []Finding) bool {
-	for _, f := range findings {
-		if f.Severity == "warn" || f.Severity == "error" {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(findings, func(f Finding) bool {
+		return f.Severity == "warn" || f.Severity == "error"
+	})
 }
 
 func ReadELFExports(a Artifact) ([]string, error) {
@@ -197,19 +192,12 @@ func checkDynamicSymbols(path string) error {
 func parseNMExports(output string) []string {
 	seen := make(map[string]bool)
 	var syms []string
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 {
+		if len(fields) < 3 || fields[1] == "A" || fields[1] == "a" {
 			continue
 		}
-		typ := fields[1]
-		if typ == "A" || typ == "a" {
-			continue
-		}
-		sym := fields[len(fields)-1]
-		if idx := strings.Index(sym, "@"); idx >= 0 {
-			sym = sym[:idx]
-		}
+		sym, _, _ := strings.Cut(fields[len(fields)-1], "@")
 		if sym == "" || seen[sym] || crtSymbols[sym] {
 			continue
 		}
@@ -224,7 +212,7 @@ func detectMangledLeaks(artifacts []scannedArtifact) []Finding {
 	for i := range artifacts {
 		a := &artifacts[i]
 		for _, sym := range a.exports {
-			if mangledRe.MatchString(sym) {
+			if strings.HasPrefix(sym, "_Z") {
 				findings = append(findings, Finding{
 					Category: "mangled-leak",
 					Severity: "warn",
@@ -267,14 +255,8 @@ func detectVersionScriptViolations(artifacts []scannedArtifact) []Finding {
 		if a.VersionScript == "" && a.VersionScriptPath == "" {
 			continue
 		}
-		scriptPath := a.VersionScriptPath
-		if scriptPath == "" {
-			scriptPath = a.VersionScript
-		}
-		display := a.VersionScript
-		if display == "" {
-			display = scriptPath
-		}
+		scriptPath := cmp.Or(a.VersionScriptPath, a.VersionScript)
+		display := cmp.Or(a.VersionScript, scriptPath)
 		declared, err := ParseVersionScriptGlobals(scriptPath)
 		if err != nil {
 			findings = append(findings, Finding{
@@ -333,11 +315,11 @@ func detectDuplicateExports(artifacts []scannedArtifact) []Finding {
 			syms = append(syms, sym)
 		}
 	}
-	sort.Strings(syms)
+	slices.Sort(syms)
 	var findings []Finding
 	for _, sym := range syms {
 		list := owners[sym]
-		sort.Strings(list)
+		slices.Sort(list)
 		findings = append(findings, Finding{
 			Category: "duplicate-export",
 			Severity: "warn",
@@ -353,25 +335,19 @@ func ParseVersionScriptGlobals(path string) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	content := string(data)
 	inGlobal := false
 	result := make(map[string]bool)
-	for _, rawLine := range strings.Split(content, "\n") {
+	for rawLine := range strings.SplitSeq(string(data), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "/*") || strings.HasPrefix(line, "//") {
 			continue
 		}
-		if strings.HasPrefix(line, "global:") || strings.Contains(line, "global:") {
+		if _, rest, ok := strings.Cut(line, "global:"); ok {
 			inGlobal = true
-			rest := strings.SplitN(line, "global:", 2)[1]
 			collectGlobalSymbols(rest, result)
 			continue
 		}
-		if strings.HasPrefix(line, "local:") || strings.Contains(line, "local:") {
-			inGlobal = false
-			continue
-		}
-		if strings.HasPrefix(line, "};") || strings.HasPrefix(line, "}") {
+		if strings.Contains(line, "local:") || strings.HasPrefix(line, "}") {
 			inGlobal = false
 			continue
 		}
@@ -383,20 +359,11 @@ func ParseVersionScriptGlobals(path string) (map[string]bool, error) {
 }
 
 func collectGlobalSymbols(line string, result map[string]bool) {
-	line = strings.TrimRight(line, ";")
-	line = strings.TrimSpace(line)
-	if line == "" || line == "*" {
-		return
-	}
-	if strings.ContainsAny(line, " \t{};\"") {
-		for _, tok := range strings.FieldsFunc(line, func(r rune) bool {
-			return r == ' ' || r == '\t' || r == '{' || r == '}' || r == ';' || r == '"'
-		}) {
-			if tok != "" && tok != "*" {
-				result[tok] = true
-			}
+	for _, tok := range strings.FieldsFunc(line, func(r rune) bool {
+		return strings.ContainsRune(" \t{};\"", r)
+	}) {
+		if tok != "*" {
+			result[tok] = true
 		}
-		return
 	}
-	result[line] = true
 }

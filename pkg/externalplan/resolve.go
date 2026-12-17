@@ -2,8 +2,9 @@ package externalplan
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -289,24 +290,6 @@ func (p *Plan) Resolve(paths Paths) (*Plan, error) {
 	return out, nil
 }
 
-func cloneStrings(values []string) []string {
-	if values == nil {
-		return nil
-	}
-	return append([]string(nil), values...)
-}
-
-func cloneMap(values map[string]string) map[string]string {
-	if values == nil {
-		return nil
-	}
-	out := make(map[string]string, len(values))
-	for k, v := range values {
-		out[k] = v
-	}
-	return out
-}
-
 func uniqueStrings(values []string) []string {
 	if len(values) == 0 {
 		return nil
@@ -314,34 +297,30 @@ func uniqueStrings(values []string) []string {
 	seen := make(map[string]bool, len(values))
 	out := make([]string, 0, len(values))
 	for _, value := range values {
-		if seen[value] {
-			continue
+		if !seen[value] {
+			seen[value] = true
+			out = append(out, value)
 		}
-		seen[value] = true
-		out = append(out, value)
 	}
 	return out
 }
 
 func resolveTarget(t Target, paths Paths) (Target, error) {
 	rt := t
-	rt.Sources = cloneStrings(t.Sources)
-	rt.Includes = cloneStrings(t.Includes)
-	rt.PublicIncludes = cloneStrings(t.PublicIncludes)
-	rt.Defines = cloneStrings(t.Defines)
-	rt.PublicDefines = cloneStrings(t.PublicDefines)
-	rt.CFlags = cloneStrings(t.CFlags)
-	rt.PublicCFlags = cloneStrings(t.PublicCFlags)
-	rt.CxxFlags = cloneStrings(t.CxxFlags)
-	rt.PublicCxxFlags = cloneStrings(t.PublicCxxFlags)
-	rt.LdFlags = cloneStrings(t.LdFlags)
-	rt.PublicLdFlags = cloneStrings(t.PublicLdFlags)
-	rt.Links = cloneStrings(t.Links)
-	rt.PublicLinks = cloneStrings(t.PublicLinks)
-	rt.Deps = cloneStrings(t.Deps)
-	rt.PrivateDeps = cloneStrings(t.PrivateDeps)
-	rt.Provenance = cloneMap(t.Provenance)
-	rt.Metadata = cloneMap(t.Metadata)
+	rt.Defines = slices.Clone(t.Defines)
+	rt.PublicDefines = slices.Clone(t.PublicDefines)
+	rt.CFlags = slices.Clone(t.CFlags)
+	rt.PublicCFlags = slices.Clone(t.PublicCFlags)
+	rt.CxxFlags = slices.Clone(t.CxxFlags)
+	rt.PublicCxxFlags = slices.Clone(t.PublicCxxFlags)
+	rt.LdFlags = slices.Clone(t.LdFlags)
+	rt.PublicLdFlags = slices.Clone(t.PublicLdFlags)
+	rt.Links = slices.Clone(t.Links)
+	rt.PublicLinks = slices.Clone(t.PublicLinks)
+	rt.Deps = slices.Clone(t.Deps)
+	rt.PrivateDeps = slices.Clone(t.PrivateDeps)
+	rt.Provenance = maps.Clone(t.Provenance)
+	rt.Metadata = maps.Clone(t.Metadata)
 
 	resolveList := func(field string, values []string, base string) ([]string, error) {
 		out := make([]string, len(values))
@@ -440,8 +419,8 @@ func (p *actionPaths) resolve(index int, r *actionResolver) (string, error) {
 
 func resolveAction(action Action, paths Paths) (Action, error) {
 	ra := action
-	ra.Command = cloneStrings(action.Command)
-	ra.Env = cloneMap(action.Env)
+	ra.Command = slices.Clone(action.Command)
+	ra.Env = maps.Clone(action.Env)
 	resolver := &actionResolver{paths: paths, inputs: newActionPaths("input", paths.PlanDir, action.Inputs), outputs: newActionPaths("output", paths.BuildDir, action.Outputs)}
 	for _, group := range []*actionPaths{&resolver.inputs, &resolver.outputs} {
 		for i := range group.raw {
@@ -459,12 +438,7 @@ func resolveAction(action Action, paths Paths) (Action, error) {
 		}
 		ra.Command[i] = expanded
 	}
-	keys := make([]string, 0, len(action.Env))
-	for key := range action.Env {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(action.Env)) {
 		expanded, err := expandTemplate("env."+key, action.Env[key], resolver.lookup)
 		if err != nil {
 			return Action{}, err

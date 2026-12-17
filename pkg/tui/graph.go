@@ -1,9 +1,10 @@
 package tui
 
 import (
+	"cmp"
+	"maps"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -177,25 +178,25 @@ func sortLocalTopological(localOrder []string, localSet map[string]bool, normDep
 		}
 	}
 
-	sorted := make([]string, len(localOrder))
-	copy(sorted, localOrder)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		a, b := sorted[i], sorted[j]
+	sorted := append([]string(nil), localOrder...)
+	slices.SortStableFunc(sorted, func(a, b string) int {
 		if roots[a] != roots[b] {
-			return roots[a]
+			if roots[a] {
+				return -1
+			}
+			return 1
 		}
 		if hasConnected && isolated[a] != isolated[b] {
-			return !isolated[a]
+			if !isolated[a] {
+				return -1
+			}
+			return 1
 		}
-		if layer[a] != layer[b] {
-			return layer[a] < layer[b]
-		}
-		degA := len(localCallers[a]) + len(normDeps[a])
-		degB := len(localCallers[b]) + len(normDeps[b])
-		if degA != degB {
-			return degA > degB
-		}
-		return localIdx[a] < localIdx[b]
+		return cmp.Or(
+			cmp.Compare(layer[a], layer[b]),
+			cmp.Compare(len(localCallers[b])+len(normDeps[b]), len(localCallers[a])+len(normDeps[a])),
+			cmp.Compare(localIdx[a], localIdx[b]),
+		)
 	})
 	return sorted
 }
@@ -259,7 +260,7 @@ func (m *Model) allKnownPackages() []string {
 	for pkg := range m.ed().KConfigs {
 		add(pkg)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -304,26 +305,37 @@ func (m *Model) pkgModifiedCount(pkgName string) int {
 	return m.ed().PkgModifiedCount(pkgName)
 }
 
-func (m *Model) pkgExplicitUnmodifiedCount(pkgName string) int {
+func (m *Model) countVisibleOptions(pkgName string, pred func(name string, opt *api.Option) bool) int {
 	ed := m.ed()
-	n := 0
+	var opts map[string]*api.Option
 	if pkgName == GlobalPkgName {
-		for name, opt := range ed.GlobalOptions {
-			if ed.Visible(GlobalPkgName, opt) && ed.IsExplicit(GlobalPkgName, name) && !ed.IsModified("", name) {
-				n++
-			}
-		}
-		return n
-	}
-	if !isRealPackage(pkgName) {
+		opts = ed.GlobalOptions
+	} else if isRealPackage(pkgName) {
+		opts = ed.Options[pkgName]
+	} else {
 		return 0
 	}
-	for name, opt := range ed.Options[pkgName] {
-		if opt != nil && !opt.IsGlobal() && ed.Visible(pkgName, opt) && ed.IsExplicit(pkgName, name) && !ed.IsModified(pkgName, name) {
+	n := 0
+	for name, opt := range opts {
+		if opt == nil || (pkgName != GlobalPkgName && opt.IsGlobal()) || !ed.Visible(pkgName, opt) {
+			continue
+		}
+		if pred(name, opt) {
 			n++
 		}
 	}
 	return n
+}
+
+func (m *Model) pkgExplicitUnmodifiedCount(pkgName string) int {
+	ed := m.ed()
+	modPkg := pkgName
+	if pkgName == GlobalPkgName {
+		modPkg = ""
+	}
+	return m.countVisibleOptions(pkgName, func(name string, _ *api.Option) bool {
+		return ed.IsExplicit(pkgName, name) && !ed.IsModified(modPkg, name)
+	})
 }
 
 func (m *Model) optionDerivedBy(pkgName, optName string) (string, bool) {
@@ -344,10 +356,7 @@ func (m *Model) globalOptionDerivedInfo(optName string) (tag, detail string, ok 
 	}
 	switch res.Provenance {
 	case config.ProvenanceChip:
-		chipName := ed.ActiveChipName()
-		if chipName == "" {
-			chipName = res.Owner
-		}
+		chipName := cmp.Or(ed.ActiveChipName(), res.Owner)
 		if chipName != "" {
 			tag = "[← chip:" + chipName + "]"
 		}
@@ -358,10 +367,7 @@ func (m *Model) globalOptionDerivedInfo(optName string) (tag, detail string, ok 
 		}
 		return tag, detail, true
 	case config.ProvenanceToolchain:
-		tcName := res.Owner
-		if tcName == "" {
-			tcName = ed.SelectedToolchain()
-		}
+		tcName := cmp.Or(res.Owner, ed.SelectedToolchain())
 		if tcName != "" {
 			tag = "[← tc:" + tcName + "]"
 			detail = m.textf(textProvDetailToolchain, tcName)
@@ -373,32 +379,14 @@ func (m *Model) globalOptionDerivedInfo(optName string) (tag, detail string, ok 
 }
 
 func (m *Model) pkgDerivedCount(pkgName string) int {
-	ed := m.ed()
-	if pkgName == GlobalPkgName {
-		n := 0
-		for name, opt := range ed.GlobalOptions {
-			if opt == nil || !ed.Visible(GlobalPkgName, opt) {
-				continue
-			}
-			if _, _, ok := m.globalOptionDerivedInfo(name); ok {
-				n++
-			}
+	return m.countVisibleOptions(pkgName, func(name string, _ *api.Option) bool {
+		if pkgName == GlobalPkgName {
+			_, _, ok := m.globalOptionDerivedInfo(name)
+			return ok
 		}
-		return n
-	}
-	if !isRealPackage(pkgName) {
-		return 0
-	}
-	n := 0
-	for name, opt := range ed.Options[pkgName] {
-		if opt == nil || opt.IsGlobal() || !ed.Visible(pkgName, opt) {
-			continue
-		}
-		if _, ok := m.optionDerivedBy(pkgName, name); ok {
-			n++
-		}
-	}
-	return n
+		_, ok := m.optionDerivedBy(pkgName, name)
+		return ok
+	})
 }
 
 func localPkgDisplayName(pkgName string) string {
@@ -518,46 +506,10 @@ func compactRemoteGroupChains(nodes []*TreeNode, depth int) []*TreeNode {
 	return nodes
 }
 
-func buildContainerTreeNodes(t *remoteTrieNode, containerID string, pkgSet map[string]bool, depth int) []*TreeNode {
-	if len(t.children) == 0 {
-		return nil
-	}
-	sort.Slice(t.children, func(i, j int) bool {
-		return t.children[i].name < t.children[j].name
-	})
-	var nodes []*TreeNode
-	for _, c := range t.children {
-		isReal := pkgSet[c.fullPath]
-		pkgName := c.fullPath
-		if !isReal {
-			rel := strings.TrimPrefix(c.fullPath, containerID+"/")
-			pkgName = dirGroupPkgName(containerID, rel)
-		}
-		node := &TreeNode{
-			Name:       c.name,
-			PkgName:    pkgName,
-			IsExternal: true,
-			IsGroup:    !isReal,
-			Depth:      depth,
-		}
-		node.Children = buildContainerTreeNodes(c, containerID, pkgSet, depth+1)
-		if len(node.Children) > 0 {
-			node.Expanded = true
-		}
-		nodes = append(nodes, node)
-	}
-	setChildPrefixes(nodes)
-	return nodes
-}
-
 func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLayer map[string]int) *TreeNode {
 	pkgSet := make(map[string]bool, len(pkgs))
 	hasRootPkg := false
-	trieRoot := &remoteTrieNode{
-		name:     containerID,
-		fullPath: containerID,
-		byName:   make(map[string]*remoteTrieNode),
-	}
+	trieRoot := newRemoteTrieNode(containerID, containerID)
 	for _, full := range pkgs {
 		pkgSet[full] = true
 		rel := m.relPathInContainer(full, containerID)
@@ -565,25 +517,7 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 			hasRootPkg = true
 			continue
 		}
-		cur := trieRoot
-		curPath := containerID
-		for _, seg := range strings.Split(rel, "/") {
-			if seg == "" {
-				continue
-			}
-			curPath += "/" + seg
-			next, ok := cur.byName[seg]
-			if !ok {
-				next = &remoteTrieNode{
-					name:     seg,
-					fullPath: curPath,
-					byName:   make(map[string]*remoteTrieNode),
-				}
-				cur.children = append(cur.children, next)
-				cur.byName[seg] = next
-			}
-			cur = next
-		}
+		trieRoot.insert(rel)
 	}
 
 	var children []*TreeNode
@@ -596,7 +530,7 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 			Depth:      1,
 		})
 	}
-	subChildren := buildContainerTreeNodes(trieRoot, containerID, pkgSet, 1)
+	subChildren := trieRoot.toTreeNodes(pkgSet, containerID, 1)
 	adjustRemoteDepths(subChildren, 1, remoteLayer)
 	subChildren = compactRemoteGroupChains(subChildren, 1)
 	children = append(children, subChildren...)
@@ -615,14 +549,6 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 }
 
 func (m *Model) buildWorkbenchTree() []*TreeNode {
-	if !m.focusActive() {
-		var sources []buildscript.Source
-		for _, name := range m.localPkgOrder {
-			sources = append(sources, buildscript.Source{Name: name})
-		}
-		return buildDepGraph(sources, m.deps)
-	}
-
 	expandedStates := make(map[string]bool)
 	collectExpandedGroupStates(m.tree, expandedStates)
 
@@ -702,13 +628,8 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	}
 
 	if len(activeByContainer) > 0 {
-		containerIDs := make([]string, 0, len(activeByContainer))
-		for cID := range activeByContainer {
-			containerIDs = append(containerIDs, cID)
-		}
-		sort.Strings(containerIDs)
 		remoteLayer := computeAllPkgLayers(effectiveDeps)
-		for _, cID := range containerIDs {
+		for _, cID := range slices.Sorted(maps.Keys(activeByContainer)) {
 			result = append(result, m.buildContainerNode(cID, activeByContainer[cID], remoteLayer))
 		}
 	}
@@ -722,20 +643,20 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	}
 	if len(inactiveFiltered) > 0 {
 		shortNames := disambiguatedPkgNames(allPkgs, m.localPkgSet)
-		sort.SliceStable(inactiveFiltered, func(i, j int) bool {
-			a, b := inactiveFiltered[i], inactiveFiltered[j]
-			cfgA, cfgB := m.hasPkgConfig(a), m.hasPkgConfig(b)
-			if cfgA != cfgB {
-				return cfgA
+		slices.SortStableFunc(inactiveFiltered, func(a, b string) int {
+			if cfgA, cfgB := m.hasPkgConfig(a), m.hasPkgConfig(b); cfgA != cfgB {
+				if cfgA {
+					return -1
+				}
+				return 1
 			}
-			locA, locB := m.localPkgSet[a], m.localPkgSet[b]
-			if locA != locB {
-				return locA
+			if locA, locB := m.localPkgSet[a], m.localPkgSet[b]; locA != locB {
+				if locA {
+					return -1
+				}
+				return 1
 			}
-			if m.optCounts[a] != m.optCounts[b] {
-				return m.optCounts[a] > m.optCounts[b]
-			}
-			return shortNames[a] < shortNames[b]
+			return cmp.Or(cmp.Compare(m.optCounts[b], m.optCounts[a]), cmp.Compare(shortNames[a], shortNames[b]))
 		})
 
 		inactiveGroup := &TreeNode{
@@ -766,32 +687,20 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 }
 
 func computeAllPkgLayers(normDeps map[string][]string) map[string]int {
-	var allNames []string
-	seen := make(map[string]bool)
+	seen := make(map[string]bool, len(normDeps))
 	for from, list := range normDeps {
-		if !seen[from] {
-			seen[from] = true
-			allNames = append(allNames, from)
-		}
+		seen[from] = true
 		for _, to := range list {
-			if !seen[to] {
-				seen[to] = true
-				allNames = append(allNames, to)
-			}
+			seen[to] = true
 		}
 	}
-	sort.Strings(allNames)
-	return computeDAGLayers(allNames, normDeps)
+	return computeDAGLayers(slices.Sorted(maps.Keys(seen)), normDeps)
 }
 
 func adjustRemoteDepths(nodes []*TreeNode, depth int, remoteLayer map[string]int) {
 	if len(nodes) > 1 {
-		sort.SliceStable(nodes, func(i, j int) bool {
-			li, lj := remoteLayer[nodes[i].PkgName], remoteLayer[nodes[j].PkgName]
-			if li != lj {
-				return li < lj
-			}
-			return nodes[i].Name < nodes[j].Name
+		slices.SortStableFunc(nodes, func(a, b *TreeNode) int {
+			return cmp.Or(cmp.Compare(remoteLayer[a.PkgName], remoteLayer[b.PkgName]), cmp.Compare(a.Name, b.Name))
 		})
 		setChildPrefixes(nodes)
 	}
@@ -900,22 +809,26 @@ func (m *Model) egoGraphData() egoGraphView {
 	}
 
 	sortNeighbors := func(list []egoNeighbor) {
-		sort.SliceStable(list, func(i, j int) bool {
-			a, b := list[i], list[j]
+		slices.SortStableFunc(list, func(a, b egoNeighbor) int {
 			if a.Active != b.Active {
-				return a.Active
+				if a.Active {
+					return -1
+				}
+				return 1
 			}
-			locA, locB := m.localPkgSet[a.PkgName], m.localPkgSet[b.PkgName]
-			if locA != locB && a.HasConfig == b.HasConfig {
-				return locA
+			if locA, locB := m.localPkgSet[a.PkgName], m.localPkgSet[b.PkgName]; locA != locB && a.HasConfig == b.HasConfig {
+				if locA {
+					return -1
+				}
+				return 1
 			}
 			if a.HasConfig != b.HasConfig {
-				return a.HasConfig
+				if a.HasConfig {
+					return -1
+				}
+				return 1
 			}
-			if a.OptCount != b.OptCount {
-				return a.OptCount > b.OptCount
-			}
-			return a.Label < b.Label
+			return cmp.Or(cmp.Compare(b.OptCount, a.OptCount), cmp.Compare(a.Label, b.Label))
 		})
 	}
 
@@ -934,7 +847,7 @@ func (m *Model) egoGraphData() egoGraphView {
 		sortNeighbors(roots)
 		activeCaller := -1
 		if len(roots) > 0 {
-			activeCaller = ((m.downEdgeIdx % len(roots)) + len(roots)) % len(roots)
+			activeCaller = wrapIndex(m.downEdgeIdx, len(roots))
 		}
 		return egoGraphView{
 			FocalPkg:         GlobalPkgName,
@@ -977,14 +890,8 @@ func (m *Model) egoGraphData() egoGraphView {
 
 	seenDep := make(map[string]bool)
 	var deps []egoNeighbor
-	for _, d := range m.deps[focal] {
-		if d != "" && d != focal && !seenDep[d] {
-			seenDep[d] = true
-			deps = append(deps, makeNeighbor(d, m.isEdgeActive(focal, d)))
-		}
-	}
-	if prev := m.activePreview(); len(prev.ActiveDeps) > 0 {
-		for _, d := range prev.ActiveDeps[focal] {
+	for _, list := range [2][]string{m.deps[focal], m.activePreview().ActiveDeps[focal]} {
+		for _, d := range list {
 			if d != "" && d != focal && !seenDep[d] {
 				seenDep[d] = true
 				deps = append(deps, makeNeighbor(d, m.isEdgeActive(focal, d)))
@@ -997,26 +904,18 @@ func (m *Model) egoGraphData() egoGraphView {
 	if len(callers) > 0 {
 		if !m.downEdgeSelected && len(m.navHistory) > 0 {
 			back := m.navHistory[len(m.navHistory)-1]
-			for i, c := range callers {
-				if c.PkgName == back {
-					activeCaller = i
-					break
-				}
-			}
+			activeCaller = slices.IndexFunc(callers, func(c egoNeighbor) bool { return c.PkgName == back })
 		}
 		if activeCaller < 0 {
-			activeCaller = ((m.downEdgeIdx % len(callers)) + len(callers)) % len(callers)
+			activeCaller = wrapIndex(m.downEdgeIdx, len(callers))
 		}
 	}
 	activeDep := -1
 	if len(deps) > 0 {
-		activeDep = ((m.upEdgeIdx % len(deps)) + len(deps)) % len(deps)
+		activeDep = wrapIndex(m.upEdgeIdx, len(deps))
 	}
 
-	focalLbl := shortNames[focal]
-	if focalLbl == "" {
-		focalLbl = shortPkgDisplayName(focal, m.localPkgSet)
-	}
+	focalLbl := cmp.Or(shortNames[focal], shortPkgDisplayName(focal, m.localPkgSet))
 	return egoGraphView{
 		FocalPkg:         focal,
 		FocalLabel:       focalLbl,
@@ -1029,6 +928,10 @@ func (m *Model) egoGraphData() egoGraphView {
 		ActiveUpstream:   activeDep,
 		ActiveDownstream: activeCaller,
 	}
+}
+
+func wrapIndex(idx, n int) int {
+	return ((idx % n) + n) % n
 }
 
 func (m *Model) jumpToGraphNeighbor(targetPkg string, pushHistory bool) bool {

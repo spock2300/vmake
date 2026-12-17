@@ -1,10 +1,11 @@
 package pipeline
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -155,17 +156,11 @@ func computeUnitKConfigPresets(ctx *RuntimeContext) {
 		if len(entries) == 0 {
 			continue
 		}
-		preset := ""
+		var configPreset string
 		if ctx.Config != nil {
-			preset = config.GetEntry(ctx.Config, name).SelectedPreset
+			configPreset = config.GetEntry(ctx.Config, name).SelectedPreset
 		}
-		if preset == "" {
-			preset = entries[0].SelectedPreset()
-		}
-		if preset == "" {
-			preset = entries[0].DefaultPreset()
-		}
-		if preset != "" {
+		if preset := cmp.Or(configPreset, entries[0].SelectedPreset(), entries[0].DefaultPreset()); preset != "" {
 			ctx.kconfigPresets[name] = preset
 		}
 	}
@@ -234,7 +229,7 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 		}
 
 		if len(entries) > 0 {
-			if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
+			if isLocalSourceLink(node) {
 				return fmt.Errorf("linked package %s declares KConfig; linked sources do not support KConfig", name)
 			}
 			sourceDir := pkgDirs[name].SourceDir
@@ -326,15 +321,10 @@ var globalMacroExcluded = map[string]bool{
 }
 
 func collectGlobalMacroDefines(opts map[string]*api.Option, vals map[string]any) ([]string, error) {
-	names := make([]string, 0, len(opts))
-	for name := range opts {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	var defines []string
 	definesByName := make(map[string]string)
 	owners := make(map[string]string)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(opts)) {
 		opt := opts[name]
 		if !opt.ExportDefine() {
 			continue
@@ -367,7 +357,7 @@ func collectGlobalMacroDefines(opts map[string]*api.Option, vals map[string]any)
 			defines = append(defines, define)
 		}
 	}
-	sort.Strings(defines)
+	slices.Sort(defines)
 	return defines, nil
 }
 
@@ -379,10 +369,7 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 	mgr := toolchain.GetManager()
 	var tcList []string
 	if tcs, err := mgr.ListToolchains(); err == nil {
-		for name := range tcs {
-			tcList = append(tcList, name)
-		}
-		sort.Strings(tcList)
+		tcList = slices.Sorted(maps.Keys(tcs))
 	}
 
 	allDefs := ctx.facts().options
@@ -416,13 +403,7 @@ func updateGlobalMacroDefines(ctx *RuntimeContext) error {
 }
 
 func resolveWithDefault(flagVal, configVal, defaultVal string) string {
-	if flagVal != "" {
-		return flagVal
-	}
-	if configVal != "" {
-		return configVal
-	}
-	return defaultVal
+	return cmp.Or(flagVal, configVal, defaultVal)
 }
 
 func ResolveToolchainName(cfg *config.ConfigFile, flagValue, fallback string) string {
@@ -434,13 +415,6 @@ func ResolveToolchainName(cfg *config.ConfigFile, flagValue, fallback string) st
 		fallback = toolchain.GetManager().GetDefaultToolchain()
 	}
 	return resolveWithDefault(flagValue, configTC, fallback)
-}
-
-func packageOptionDefsFor(ctx *RuntimeContext, pkgName string) map[string]*api.Option {
-	if ctx == nil {
-		return nil
-	}
-	return ctx.facts().options[pkgName]
 }
 
 func packageVisibilityHidden(ctx *RuntimeContext, pkgName string) bool {

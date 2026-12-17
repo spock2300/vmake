@@ -2,8 +2,8 @@ package toposort
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -29,7 +29,7 @@ func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]str
 			queue = append(queue, name)
 		}
 	}
-	sort.Strings(queue)
+	slices.Sort(queue)
 
 	result := make([]string, 0, len(nodes))
 	for len(queue) > 0 {
@@ -43,7 +43,7 @@ func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]str
 				queue = append(queue, dep)
 			}
 		}
-		sort.Strings(queue)
+		slices.Sort(queue)
 	}
 
 	if len(result) != len(nodes) {
@@ -56,23 +56,14 @@ func TopologicalSort[N any](nodes map[string]N, getDeps func(N) []string) ([]str
 		if cycle := FindCycle(remaining, getDeps); len(cycle) > 0 {
 			return nil, fmt.Errorf("circular dependency detected: %s", strings.Join(cycle, " -> "))
 		}
-		names := make([]string, 0, len(remaining))
-		for name := range remaining {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		return nil, fmt.Errorf("circular dependency detected: %s", strings.Join(names, " -> "))
+		return nil, fmt.Errorf("circular dependency detected: %s", strings.Join(slices.Sorted(maps.Keys(remaining)), " -> "))
 	}
 
 	return result, nil
 }
 
 func FindCycle[N any](nodes map[string]N, getDeps func(N) []string) []string {
-	names := make([]string, 0, len(nodes))
-	for name := range nodes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(nodes))
 
 	color := make(map[string]uint8, len(nodes))
 	var stack []string
@@ -91,7 +82,7 @@ func FindCycle[N any](nodes map[string]N, getDeps func(N) []string) []string {
 				deps = append(deps, dep)
 			}
 		}
-		sort.Strings(deps)
+		slices.Sort(deps)
 
 		for _, v := range deps {
 			if color[v] == 1 {

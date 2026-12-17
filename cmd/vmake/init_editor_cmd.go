@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,10 +64,7 @@ func (app *cliApp) runInitEditor(cmd *cobra.Command, args []string) {
 		}
 	}
 
-	v := editorModuleVersion
-	if v == "" {
-		v = version.Version
-	}
+	v := cmp.Or(editorModuleVersion, version.Version)
 	if v == "" || v == "dev" {
 		v = "v0.0.0"
 	}

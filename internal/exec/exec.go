@@ -10,36 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	vlog "github.com/spock2300/vmake/pkg/log"
 )
-
-type Logger interface {
-	Debug(format string, args ...any)
-	Error(format string, args ...any)
-	Fatal(format string, args ...any)
-}
-
-type noopLogger struct{}
-
-func (noopLogger) Debug(string, ...any) {}
-
-func (noopLogger) Error(format string, args ...any) {
-	fmt.Fprintf(errWriter(), format+"\n", args...)
-}
-
-func (noopLogger) Fatal(format string, args ...any) {
-	fmt.Fprintf(errWriter(), format+"\n", args...)
-	os.Exit(1)
-}
-
-var logger Logger = noopLogger{}
-
-func SetLogger(l Logger) {
-	logger = l
-}
 
 var (
 	quiet  bool
@@ -141,10 +118,6 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func Run(name string, args ...string) ([]byte, error) {
-	return RunInDir(name, "", args...)
-}
-
 func RunInDir(name, dir string, args ...string) ([]byte, error) {
 	return RunWithOptions(name, args, RunOptions{Dir: dir})
 }
@@ -155,8 +128,7 @@ func TrimOutput(output []byte) string {
 
 // ExitCode reports the process exit code wrapped by err, if it has one.
 func ExitCode(err error) (int, bool) {
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exitErr.ExitCode(), true
 	}
 	return 0, false
@@ -164,7 +136,7 @@ func ExitCode(err error) (int, bool) {
 
 func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error) {
 	cmdLine := FormatCommandLine(name, args)
-	logger.Debug("%s  %s", opts.Dir, cmdLine)
+	vlog.Debug("%s  %s", opts.Dir, cmdLine)
 
 	ctx := opts.Context
 	if opts.Timeout > 0 {
@@ -319,7 +291,7 @@ func flattenEnv(env map[string]string) []string {
 	for k, v := range env {
 		result = append(result, k+"="+v)
 	}
-	sort.Strings(result)
+	slices.Sort(result)
 	return result
 }
 

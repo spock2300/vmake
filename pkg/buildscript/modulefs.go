@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	internalfs "github.com/spock2300/vmake/internal/fs"
 )
 
 type allowedScriptPkg struct {
@@ -80,24 +82,28 @@ func (m *whitelistModuleFS) resolve(name string) (entry whitelistPkgEntry, fileN
 }
 
 func (m *whitelistModuleFS) containedPath(entry whitelistPkgEntry, target string) (string, error) {
-	realRoot, err := filepath.EvalSymlinks(entry.moduleRoot)
+	realTarget, escaped, err := internalfs.ResolveContained(entry.moduleRoot, target)
 	if err != nil {
 		return "", err
 	}
-	realTarget, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		return "", err
-	}
-	if !withinDir(realRoot, realTarget) {
+	if escaped {
 		return "", fs.ErrPermission
 	}
 	return realTarget, nil
 }
 
-func (m *whitelistModuleFS) Stat(name string) (fs.FileInfo, error) {
+type fsEntryKind uint8
+
+const (
+	fsEntryAny fsEntryKind = iota
+	fsEntryDir
+	fsEntryFile
+)
+
+func (m *whitelistModuleFS) resolveRealPath(name string, want fsEntryKind) (whitelistPkgEntry, string, error) {
 	entry, fileName, isDir, ok := m.resolve(name)
-	if !ok {
-		return nil, fs.ErrNotExist
+	if !ok || (want == fsEntryDir && !isDir) || (want == fsEntryFile && isDir) {
+		return whitelistPkgEntry{}, "", fs.ErrNotExist
 	}
 	target := entry.dir
 	if !isDir {
@@ -105,17 +111,22 @@ func (m *whitelistModuleFS) Stat(name string) (fs.FileInfo, error) {
 	}
 	realTarget, err := m.containedPath(entry, target)
 	if err != nil {
+		return whitelistPkgEntry{}, "", err
+	}
+	return entry, realTarget, nil
+}
+
+func (m *whitelistModuleFS) Stat(name string) (fs.FileInfo, error) {
+	_, realTarget, err := m.resolveRealPath(name, fsEntryAny)
+	if err != nil {
 		return nil, err
 	}
 	return os.Stat(realTarget)
 }
 
 func (m *whitelistModuleFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	entry, _, isDir, ok := m.resolve(name)
-	if !ok || !isDir {
-		return nil, fs.ErrNotExist
-	}
-	if _, err := m.containedPath(entry, entry.dir); err != nil {
+	entry, _, err := m.resolveRealPath(name, fsEntryDir)
+	if err != nil {
 		return nil, err
 	}
 	out := make([]fs.DirEntry, 0, len(entry.files))
@@ -134,11 +145,7 @@ func (m *whitelistModuleFS) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 func (m *whitelistModuleFS) ReadFile(name string) ([]byte, error) {
-	entry, fileName, isDir, ok := m.resolve(name)
-	if !ok || isDir {
-		return nil, fs.ErrNotExist
-	}
-	realFile, err := m.containedPath(entry, filepath.Join(entry.dir, fileName))
+	_, realFile, err := m.resolveRealPath(name, fsEntryFile)
 	if err != nil {
 		return nil, err
 	}
@@ -146,20 +153,9 @@ func (m *whitelistModuleFS) ReadFile(name string) ([]byte, error) {
 }
 
 func (m *whitelistModuleFS) Open(name string) (fs.File, error) {
-	entry, fileName, isDir, ok := m.resolve(name)
-	if !ok {
-		return nil, fs.ErrNotExist
-	}
-	if isDir {
-		realDir, err := m.containedPath(entry, entry.dir)
-		if err != nil {
-			return nil, err
-		}
-		return os.Open(realDir)
-	}
-	realFile, err := m.containedPath(entry, filepath.Join(entry.dir, fileName))
+	_, realTarget, err := m.resolveRealPath(name, fsEntryAny)
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(realFile)
+	return os.Open(realTarget)
 }

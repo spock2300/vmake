@@ -2,8 +2,8 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 )
 
 const (
@@ -39,11 +39,8 @@ var BuiltInGlobalOptions = map[string]*Option{
 }
 
 func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []string) (map[string]*Option, error) {
-	result := make(map[string]*Option)
-
-	for name, opt := range BuiltInGlobalOptions {
-		result[name] = opt
-	}
+	result := make(map[string]*Option, len(BuiltInGlobalOptions)+1)
+	maps.Copy(result, BuiltInGlobalOptions)
 
 	if len(toolchainList) > 0 {
 		defaultTC := toolchainList[0]
@@ -55,19 +52,9 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 			SetGroup("Global")
 	}
 
-	pkgNames := make([]string, 0, len(allDefs))
-	for pkgName := range allDefs {
-		pkgNames = append(pkgNames, pkgName)
-	}
-	sort.Strings(pkgNames)
-	for _, pkgName := range pkgNames {
+	for _, pkgName := range slices.Sorted(maps.Keys(allDefs)) {
 		opts := allDefs[pkgName]
-		optNames := make([]string, 0, len(opts))
-		for name := range opts {
-			optNames = append(optNames, name)
-		}
-		sort.Strings(optNames)
-		for _, name := range optNames {
+		for _, name := range slices.Sorted(maps.Keys(opts)) {
 			opt := opts[name]
 			if !opt.IsGlobal() {
 				continue
@@ -142,12 +129,11 @@ func validateGlobalOption(name string, existing, newOpt *Option, fromPkg string)
 			name, existing.Type(), fromPkg, newOpt.Type())
 	}
 
+	defaultMismatch := existing.Default() != newOpt.Default()
 	if name == ChipOptionName {
-		if !isUnsetDefault(existing.Default()) && !isUnsetDefault(newOpt.Default()) && existing.Default() != newOpt.Default() {
-			return fmt.Errorf("global option '%s' default value mismatch: already defined as %v, but %s defines as %v",
-				name, existing.Default(), fromPkg, newOpt.Default())
-		}
-	} else if existing.Default() != newOpt.Default() {
+		defaultMismatch = defaultMismatch && !isUnsetDefault(existing.Default()) && !isUnsetDefault(newOpt.Default())
+	}
+	if defaultMismatch {
 		return fmt.Errorf("global option '%s' default value mismatch: already defined as %v, but %s defines as %v",
 			name, existing.Default(), fromPkg, newOpt.Default())
 	}

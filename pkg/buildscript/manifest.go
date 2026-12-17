@@ -1,14 +1,17 @@
 package buildscript
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	internalfs "github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gitstore"
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -193,19 +196,27 @@ func validateLocalRootList(path, field string, roots []string) error {
 	return nil
 }
 
-func validateExportKey(key string) error {
-	if key == "." {
-		return nil
+func validateRelativeExportPath(raw, label string, disallowColon bool) ([]string, error) {
+	if raw == "." {
+		return nil, nil
 	}
-	if key == "" || strings.HasPrefix(key, "/") || strings.HasSuffix(key, "/") || strings.Contains(key, ":") || strings.Contains(key, "\\") || strings.Contains(key, "//") {
-		return fmt.Errorf("invalid export name %q (use '.' or a clean relative path without leading/trailing '/')", key)
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.HasSuffix(raw, "/") ||
+		strings.Contains(raw, "\\") || strings.Contains(raw, "//") ||
+		(disallowColon && strings.Contains(raw, ":")) {
+		return nil, fmt.Errorf("invalid %s %q (use '.' or a clean relative path without leading/trailing '/')", label, raw)
 	}
-	for _, seg := range strings.Split(key, "/") {
+	segs := strings.Split(raw, "/")
+	for _, seg := range segs {
 		if seg == "" || seg == "." || seg == ".." {
-			return fmt.Errorf("invalid export name %q (path segments must not be empty, '.' or '..')", key)
+			return nil, fmt.Errorf("invalid %s %q (path segments must not be empty, '.' or '..')", label, raw)
 		}
 	}
-	return nil
+	return segs, nil
+}
+
+func validateExportKey(key string) error {
+	_, err := validateRelativeExportPath(key, "export name", true)
+	return err
 }
 
 func validateScriptSection(path string, script *ScriptSection, modules map[string]ModuleSpec) error {
@@ -254,17 +265,11 @@ func validateScriptSection(path string, script *ScriptSection, modules map[strin
 }
 
 func validateScriptExport(exp, modulePath string) error {
-	if exp == "." {
-		return nil
+	segs, err := validateRelativeExportPath(exp, "script export path", false)
+	if err != nil || len(segs) == 0 {
+		return err
 	}
-	if exp == "" || strings.HasPrefix(exp, "/") || strings.HasSuffix(exp, "/") || strings.Contains(exp, "\\") || strings.Contains(exp, "//") {
-		return fmt.Errorf("invalid script export path %q (use '.' or a clean relative path without leading/trailing '/')", exp)
-	}
-	segs := strings.Split(exp, "/")
 	for _, seg := range segs {
-		if seg == "" || seg == "." || seg == ".." {
-			return fmt.Errorf("invalid script export path %q (path segments must not be empty, '.' or '..')", exp)
-		}
 		if seg == "vendor" || seg == "internal" {
 			return fmt.Errorf("invalid script export path %q (cannot export %q package)", exp, seg)
 		}
@@ -304,10 +309,7 @@ func (m *Manifest) HasScriptExport(relPkg string) bool {
 	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
 		return false
 	}
-	relPkg = strings.Trim(filepath.ToSlash(relPkg), "/")
-	if relPkg == "" {
-		relPkg = "."
-	}
+	relPkg = cmp.Or(strings.Trim(filepath.ToSlash(relPkg), "/"), ".")
 	return slices.Contains(m.Script.Exports, relPkg)
 }
 
@@ -346,12 +348,7 @@ func (m *Manifest) ExportNames() []string {
 	if !m.HasExports() {
 		return nil
 	}
-	names := make([]string, 0, len(m.Exports))
-	for k := range m.Exports {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(m.Exports))
 }
 
 func (m *Manifest) ResolveExport(reqRelPath string) (string, bool) {
@@ -535,10 +532,7 @@ func (m *Manifest) ValidateScriptExports(workDir string) []ExportValidationIssue
 	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
 		return nil
 	}
-	scriptRoot := strings.TrimSpace(m.Script.Root)
-	if scriptRoot == "" {
-		scriptRoot = "."
-	}
+	scriptRoot := cmp.Or(strings.TrimSpace(m.Script.Root), ".")
 	if filepath.IsAbs(scriptRoot) {
 		return []ExportValidationIssue{{
 			Category: "manifest",
@@ -546,8 +540,7 @@ func (m *Manifest) ValidateScriptExports(workDir string) []ExportValidationIssue
 		}}
 	}
 	rootDir := filepath.Clean(filepath.Join(workDir, filepath.FromSlash(scriptRoot)))
-	relToWork, relErr := filepath.Rel(filepath.Clean(workDir), rootDir)
-	if relErr != nil || relToWork == ".." || strings.HasPrefix(relToWork, ".."+string(filepath.Separator)) {
+	if !internalfs.WithinDir(workDir, rootDir) {
 		return []ExportValidationIssue{{
 			Category: "manifest",
 			Message:  fmt.Sprintf("script.root %q escapes project root", m.Script.Root),
@@ -582,17 +575,9 @@ func (m *Manifest) ValidateScriptExports(workDir string) []ExportValidationIssue
 			})
 			continue
 		}
-		hasNonTestGo := false
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-				hasNonTestGo = true
-				break
-			}
-		}
+		hasNonTestGo := slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+			return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go")
+		})
 		if !hasNonTestGo {
 			issues = append(issues, ExportValidationIssue{
 				Category: "scriptExports",

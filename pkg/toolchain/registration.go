@@ -1,6 +1,9 @@
 package toolchain
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+)
 
 type Registration struct {
 	manager    *Manager
@@ -33,7 +36,7 @@ func (r *Registration) RegisterToolchain(name string, tc *Toolchain) error {
 		snapshot := *tc
 		return r.manager.RegisterToolchain(name, &snapshot)
 	}
-	if !validPathComponent(name) || name == "host" || tc == nil || tc.Name != name {
+	if !validToolchainReg(name, tc) {
 		return fmt.Errorf("invalid toolchain registration %q", name)
 	}
 	if _, exists := r.toolchains[name]; exists {
@@ -67,9 +70,7 @@ func (r *Registration) SetOnMissing(name string, fn OnMissingToolchain) {
 
 func (r *Registration) GetToolchains() map[string]*Toolchain {
 	tcs, _ := r.manager.ListToolchains()
-	for name, tc := range r.toolchains {
-		tcs[name] = tc
-	}
+	maps.Copy(tcs, r.toolchains)
 	for name, tc := range tcs {
 		if tc != nil {
 			snapshot := *tc
@@ -79,28 +80,24 @@ func (r *Registration) GetToolchains() map[string]*Toolchain {
 	return tcs
 }
 
-func (r *Registration) AddGlobalCFlags(flags ...string) {
+func (r *Registration) addFlags(dst *[]string, apply func(...string), flags ...string) {
 	if r.committed {
-		r.manager.AddGlobalCFlags(flags...)
+		apply(flags...)
 	} else if !r.aborted {
-		r.cflags = append(r.cflags, flags...)
+		*dst = append(*dst, flags...)
 	}
+}
+
+func (r *Registration) AddGlobalCFlags(flags ...string) {
+	r.addFlags(&r.cflags, r.manager.AddGlobalCFlags, flags...)
 }
 
 func (r *Registration) AddGlobalCxxFlags(flags ...string) {
-	if r.committed {
-		r.manager.AddGlobalCxxFlags(flags...)
-	} else if !r.aborted {
-		r.cxxflags = append(r.cxxflags, flags...)
-	}
+	r.addFlags(&r.cxxflags, r.manager.AddGlobalCxxFlags, flags...)
 }
 
 func (r *Registration) AddGlobalLdFlags(flags ...string) {
-	if r.committed {
-		r.manager.AddGlobalLdFlags(flags...)
-	} else if !r.aborted {
-		r.ldflags = append(r.ldflags, flags...)
-	}
+	r.addFlags(&r.ldflags, r.manager.AddGlobalLdFlags, flags...)
 }
 
 func (r *Registration) Abort() {
@@ -137,12 +134,8 @@ func (r *Registration) Commit() error {
 	if m.onMissing == nil {
 		m.onMissing = make(map[string]OnMissingToolchain)
 	}
-	for name, tc := range r.toolchains {
-		m.extensions[name] = tc
-	}
-	for name, fn := range r.onMissing {
-		m.onMissing[name] = fn
-	}
+	maps.Copy(m.extensions, r.toolchains)
+	maps.Copy(m.onMissing, r.onMissing)
 	m.globalCFlags = append(m.globalCFlags, r.cflags...)
 	m.globalCxxFlags = append(m.globalCxxFlags, r.cxxflags...)
 	m.globalLdFlags = append(m.globalLdFlags, r.ldflags...)

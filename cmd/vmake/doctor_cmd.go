@@ -53,6 +53,10 @@ type doctorFinding struct {
 	Message  string `json:"message"`
 }
 
+func newDoctorFinding(severity, category, file, message string) doctorFinding {
+	return doctorFinding{Severity: severity, Category: category, File: file, Message: message}
+}
+
 func (app *cliApp) runDoctor() {
 	startDir, err := os.Getwd()
 	if err != nil {
@@ -71,7 +75,7 @@ func (app *cliApp) runDoctor() {
 	if resErr == nil && !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
 		cfg = resolvedCfg.Units[0].Config
 	}
-	nested := checkNestedProjectMarker(startDir, workDir)
+	nested := checkNestedProjectMarker(workDir)
 	entries, err := pipeline.ScanPackages(workDir)
 	if err != nil {
 		fatalMsg("scan: %v", err)
@@ -89,25 +93,20 @@ func (app *cliApp) runDoctor() {
 		if showUnits && len(target.Units) > 0 {
 			unitSuffix = " (units: " + strings.Join(target.Units, ", ") + ")"
 		}
-		if target.Err != nil {
-			msg := target.Err.Error()
+		if target.Err != nil || target.Conflict != "" {
+			category, msg := "toolchain", target.Conflict
+			if target.Err != nil {
+				category, msg = "config", target.Err.Error()
+			}
 			if len(target.Units) > 0 {
 				msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), msg)
 			}
-			findings = append(findings, doctorFinding{Severity: "error", Category: "config", Message: msg})
-			continue
-		}
-		if target.Conflict != "" {
-			msg := target.Conflict
-			if len(target.Units) > 0 {
-				msg = fmt.Sprintf("unit %s: %s", strings.Join(target.Units, ", "), target.Conflict)
-			}
-			findings = append(findings, doctorFinding{Severity: "error", Category: "toolchain", Message: msg})
+			findings = append(findings, newDoctorFinding("error", category, "", msg))
 			continue
 		}
 		tc, tcErr := toolchain.GetManager().GetToolchain(target.Name)
 		if tcErr != nil {
-			findings = append(findings, doctorFinding{Severity: "error", Category: "toolchain", Message: tcErr.Error() + unitSuffix})
+			findings = append(findings, newDoctorFinding("error", "toolchain", "", tcErr.Error()+unitSuffix))
 			continue
 		}
 		findings = append(findings, checkToolchain(tc, unitSuffix, checkedMake)...)
@@ -118,12 +117,7 @@ func (app *cliApp) runDoctor() {
 
 	manifest, _, manifestErr := buildscript.LoadManifest(workDir)
 	if manifestErr != nil {
-		findings = append(findings, doctorFinding{
-			Severity: "error",
-			File:     filepath.Join(workDir, buildscript.ManifestFileName),
-			Category: "manifest",
-			Message:  manifestErr.Error(),
-		})
+		findings = append(findings, newDoctorFinding("error", "manifest", filepath.Join(workDir, buildscript.ManifestFileName), manifestErr.Error()))
 	} else if manifest != nil {
 		findings = append(findings, checkManifestScriptExports(workDir, manifest)...)
 	}
@@ -146,63 +140,41 @@ func (app *cliApp) runDoctor() {
 		}
 		findings = append(findings, checkAutoWire(src)...)
 		if hasSetRoot(src) {
-			findings = append(findings, doctorFinding{
-				Severity: "error",
-				File:     src.Path,
-				Category: "deprecated",
-				Message:  `SetRoot() was removed in VMake 2.0; declare "roots" in vmake.json instead`,
-			})
+			findings = append(findings, newDoctorFinding("error", "deprecated", src.Path, `SetRoot() was removed in VMake 2.0; declare "roots" in vmake.json instead`))
 		}
 	}
 
 	explicitRoots := manifest != nil && (len(manifest.Roots) > 0 || len(manifest.DevRoots) > 0)
 	cfgRoots := cfg != nil && (cfg.Root != "" || len(cfg.Roots) > 0 || cfg.IsMultiUnit())
 	if !explicitRoots && !cfgRoots && !hasRootBuildGo && len(sources) > 1 {
-		findings = append(findings, doctorFinding{
-			Severity: "warn",
-			Category: "noRoot",
-			Message:  `multi-package workspace has no "roots" in vmake.json and no root build.go; declare "roots" in vmake.json to make entry points explicit`,
-		})
+		findings = append(findings, newDoctorFinding("warn", "noRoot", "", `multi-package workspace has no "roots" in vmake.json and no root build.go; declare "roots" in vmake.json to make entry points explicit`))
 	}
 
 	reportDoctorFindings(workDir, findings)
 }
 
 func checkDoctorProjectConfigs(workDir string) []doctorFinding {
-	infos := config.ValidateProjectConfigFiles(workDir)
 	var findings []doctorFinding
-	for _, info := range infos {
+	for _, info := range config.ValidateProjectConfigFiles(workDir) {
 		if info.Error != nil {
 			file := info.Path
 			if file == "" {
 				file = filepath.Join(workDir, filepath.FromSlash(info.Name))
 			}
-			findings = append(findings, doctorFinding{
-				Severity: "error",
-				File:     file,
-				Category: "config",
-				Message:  info.Error.Error(),
-			})
+			findings = append(findings, newDoctorFinding("error", "config", file, info.Error.Error()))
 		}
 	}
 	return findings
 }
 
-func checkNestedProjectMarker(startDir, workDir string) []doctorFinding {
-	if projectOverride != "" || !hasProjectConfig(workDir) {
-		return nil
-	}
-	enclosing, ok := findEnclosingProjectRoot(workDir)
-	if !ok || filepath.Clean(enclosing) == filepath.Clean(workDir) {
+func checkNestedProjectMarker(workDir string) []doctorFinding {
+	enclosing, ok := shadowedEnclosingRoot(workDir, projectOverride)
+	if !ok {
 		return nil
 	}
 	marker := filepath.Join(workDir, ".vmake")
-	return []doctorFinding{{
-		Severity: "warn",
-		File:     marker,
-		Category: "nestedProjectMarker",
-		Message:  fmt.Sprintf("current directory %s has its own .vmake marker, so vmake selected it as the project root instead of the enclosing project root %s; run vmake -C %s ... or remove %s; this nested marker shadows the project root", workDir, enclosing, enclosing, marker),
-	}}
+	return []doctorFinding{newDoctorFinding("warn", "nestedProjectMarker", marker,
+		fmt.Sprintf("current directory %s has its own .vmake marker, so vmake selected it as the project root instead of the enclosing project root %s; run vmake -C %s ... or remove %s; this nested marker shadows the project root", workDir, enclosing, enclosing, marker))}
 }
 
 func reportDoctorFindings(workDir string, findings []doctorFinding) {
@@ -243,65 +215,38 @@ func checkInstalledSkill(dir string) []doctorFinding {
 	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
 		return nil
 	}
+	skillErr := func(msg string) []doctorFinding {
+		return []doctorFinding{newDoctorFinding("error", "skill", dir, msg)}
+	}
 	m, err := readSkillManifest(dir)
 	if err != nil {
-		message := "installed vmake skill has no version record; run vmake skill install"
-		if !os.IsNotExist(err) {
-			message = fmt.Sprintf("cannot read the installed vmake skill version: %v; run vmake skill install", err)
+		if os.IsNotExist(err) {
+			return skillErr("installed vmake skill has no version record; run vmake skill install")
 		}
-		return []doctorFinding{{Severity: "error", Category: "skill", File: dir, Message: message}}
+		return skillErr(fmt.Sprintf("cannot read the installed vmake skill version: %v; run vmake skill install", err))
 	}
 	if m.SchemaVersion != 1 || m.SkillDigest == "" {
-		return []doctorFinding{{
-			Severity: "error",
-			Category: "skill",
-			File:     dir,
-			Message:  "installed vmake skill has an invalid version record; run vmake skill install",
-		}}
+		return skillErr("installed vmake skill has an invalid version record; run vmake skill install")
 	}
 	digest, err := embeddedSkillDigest()
 	if err != nil {
-		return []doctorFinding{{
-			Severity: "error",
-			Category: "skill",
-			File:     dir,
-			Message:  fmt.Sprintf("cannot compute the embedded skill digest: %v", err),
-		}}
+		return skillErr(fmt.Sprintf("cannot compute the embedded skill digest: %v", err))
 	}
 	if m.SkillDigest != digest {
-		message := fmt.Sprintf("installed vmake skill does not match this vmake binary (installed by %s %s, running %s %s); run vmake skill install",
-			m.Version, m.Commit, version.Version, version.GitCommit)
 		if m.Version == version.Version && m.Commit == version.GitCommit {
-			message = "installed vmake skill content does not match this vmake binary; run vmake skill install"
+			return skillErr("installed vmake skill content does not match this vmake binary; run vmake skill install")
 		}
-		return []doctorFinding{{
-			Severity: "error",
-			Category: "skill",
-			File:     dir,
-			Message:  message,
-		}}
+		return skillErr(fmt.Sprintf("installed vmake skill does not match this vmake binary (installed by %s %s, running %s %s); run vmake skill install",
+			m.Version, m.Commit, version.Version, version.GitCommit))
 	}
-	return []doctorFinding{{
-		Severity: "ok",
-		Category: "skill",
-		Message:  "installed vmake skill matches " + version.Version,
-	}}
+	return []doctorFinding{newDoctorFinding("ok", "skill", "", "installed vmake skill matches "+version.Version)}
 }
 
 func checkAutoWire(src buildscript.Source) []doctorFinding {
-	if !packageSourceContains(src, "AddRequires") {
+	if !packageSourceContains(src, "AddRequires") || packageSourceContains(src, "AddDeps") || packageSourceContains(src, "UseRequires") {
 		return nil
 	}
-	if packageSourceContains(src, "AddDeps") || packageSourceContains(src, "UseRequires") {
-		return nil
-	}
-
-	return []doctorFinding{{
-		Severity: "warn",
-		File:     src.Path,
-		Category: "autoWire",
-		Message:  "package uses AddRequires but targets have no AddDeps or UseRequires; AddRequires does not create target build edges",
-	}}
+	return []doctorFinding{newDoctorFinding("warn", "autoWire", src.Path, "package uses AddRequires but targets have no AddDeps or UseRequires; AddRequires does not create target build edges")}
 }
 
 func (app *cliApp) resolveDoctorToolchains(workDir string, cfg *config.ConfigFile, resolvedCfg *config.ResolvedProjectConfig, nested []doctorFinding, sources []buildscript.Source) []pipeline.DoctorToolchainTarget {
@@ -368,12 +313,7 @@ func checkManifestScriptExports(workDir string, manifest *buildscript.Manifest) 
 	manifestPath := filepath.Join(workDir, buildscript.ManifestFileName)
 	findings := make([]doctorFinding, len(issues))
 	for i, iss := range issues {
-		findings[i] = doctorFinding{
-			Severity: "error",
-			File:     manifestPath,
-			Category: iss.Category,
-			Message:  iss.Message,
-		}
+		findings[i] = newDoctorFinding("error", iss.Category, manifestPath, iss.Message)
 	}
 	return findings
 }

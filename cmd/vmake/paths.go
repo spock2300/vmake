@@ -101,12 +101,20 @@ func rejectShadowedProjectRoot(root string) {
 	}
 }
 
-func shadowedProjectRootErr(root, override string) error {
+func shadowedEnclosingRoot(root, override string) (string, bool) {
 	if override != "" || !hasProjectConfig(root) {
-		return nil
+		return "", false
 	}
 	enclosing, ok := findEnclosingProjectRoot(root)
 	if !ok || filepath.Clean(enclosing) == filepath.Clean(root) {
+		return "", false
+	}
+	return enclosing, true
+}
+
+func shadowedProjectRootErr(root, override string) error {
+	enclosing, ok := shadowedEnclosingRoot(root, override)
+	if !ok {
 		return nil
 	}
 	marker := filepath.Join(root, ".vmake")
@@ -177,46 +185,30 @@ func searchProjectDir(dir string) (string, bool) {
 // only buildscripts are children is not an enclosing project; the search looks
 // for a real project root above the start directory instead.
 func searchProjectDirFrom(start string, enclosing bool) (string, bool) {
-	for current := start; ; {
-		startIsProject := current == start && !enclosing
-		if hasProjectConfig(current) && (startIsProject || hasProjectRootMarker(current)) {
-			return current, true
+	walkUp := func(match func(string) bool) (string, bool) {
+		for current := start; ; {
+			if match(current) {
+				return current, true
+			}
+			parent := filepath.Dir(current)
+			if parent == current {
+				return "", false
+			}
+			current = parent
 		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-		current = parent
 	}
-	for current := start; ; {
-		if hasManifest(current) {
-			return current, true
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-		current = parent
+	predicates := []func(string) bool{
+		func(d string) bool {
+			return hasProjectConfig(d) && ((d == start && !enclosing) || hasManifest(d) || hasBuildGo(d))
+		},
+		hasManifest,
+		func(d string) bool { return fs.FileExists(filepath.Join(d, ".git")) && hasBuildGo(d) },
+		hasBuildGo,
 	}
-	for current := start; ; {
-		if hasGitRoot(current) && hasBuildGo(current) {
-			return current, true
+	for _, match := range predicates {
+		if dir, ok := walkUp(match); ok {
+			return dir, true
 		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-		current = parent
-	}
-	for current := start; ; {
-		if hasBuildGo(current) {
-			return current, true
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-		current = parent
 	}
 	if !enclosing && hasChildBuildGo(start) {
 		return start, true
@@ -240,11 +232,6 @@ func findEnclosingProjectRoot(start string) (string, bool) {
 	return searchProjectDirFrom(parent, true)
 }
 
-func hasGitRoot(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil
-}
-
 func hasProjectConfig(dir string) bool {
 	marker := filepath.Join(dir, ".vmake")
 	if filepath.Clean(marker) == filepath.Clean(vmakeDir) {
@@ -261,17 +248,11 @@ func hasProjectConfig(dir string) bool {
 }
 
 func hasManifest(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, buildscript.ManifestFileName))
-	return err == nil
-}
-
-func hasProjectRootMarker(dir string) bool {
-	return hasManifest(dir) || hasBuildGo(dir)
+	return fs.FileExists(filepath.Join(dir, buildscript.ManifestFileName))
 }
 
 func hasBuildGo(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, "build.go"))
-	return err == nil
+	return fs.FileExists(filepath.Join(dir, "build.go"))
 }
 
 func hasChildBuildGo(dir string) bool {

@@ -145,14 +145,6 @@ func (m *Model) textf(id textID, args ...any) string {
 	return fmt.Sprintf(m.text(id), args...)
 }
 
-func (m *Model) toggleLanguage() {
-	if m.language == languageChinese {
-		m.language = languageEnglish
-	} else {
-		m.language = languageChinese
-	}
-}
-
 func (m *Model) languageLabel() string {
 	if m.language == languageChinese {
 		return m.text(textSwitchToChinese)
@@ -194,12 +186,9 @@ func (m *Model) treeNodeLabel(node *TreeNode) string {
 }
 
 func (m *Model) openLanguageSelector() {
-	m.overlay = overlayLanguage
-	m.choiceOpt = ""
-	m.choiceValues = []string{m.text(textSwitchToEnglish), m.text(textSwitchToChinese)}
+	cursor := 0
 	if m.language == languageChinese {
-		m.choiceCursor = 1
-	} else {
-		m.choiceCursor = 0
+		cursor = 1
 	}
+	m.openListOverlay(overlayLanguage, "", []string{m.text(textSwitchToEnglish), m.text(textSwitchToChinese)}, cursor)
 }

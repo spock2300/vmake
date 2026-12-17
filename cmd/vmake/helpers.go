@@ -54,8 +54,7 @@ func fatalResolveRoot(err error) {
 		cwd, _ := os.Getwd()
 		fatalUsage("not inside a vmake project (no vmake.json, .vmake/, build.go or */build.go found in %s or any parent directory)", cwd)
 	}
-	var usage *usageError
-	if errors.As(err, &usage) {
+	if usage, ok := errors.AsType[*usageError](err); ok {
 		fatalUsage("%v", usage.err)
 	}
 	fatalErr(err)
@@ -81,10 +80,7 @@ func newPkgRef(repoName, pkgName string) *api.Package {
 
 func mustSplitPkgRef(ref string) (string, string) {
 	repoName, pkgName, ok := api.SplitPackageRef(ref)
-	if !ok {
-		fatalMsg("Error: invalid package reference: %s", ref)
-	}
-	if !validPkgRefComponent(repoName) || !validPkgRefComponent(pkgName) {
+	if !ok || !validPkgRefComponent(repoName) || !validPkgRefComponent(pkgName) {
 		fatalMsg("Error: invalid package reference: %s", ref)
 	}
 	return repoName, pkgName

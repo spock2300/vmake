@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
-	internalfs "github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/storage"
 )
 
@@ -136,7 +135,7 @@ func canonicalSegment(rel string) string {
 	return prefix + "-" + hex.EncodeToString(sum[:8])
 }
 
-func (s *SourceStore) treeRoot(key string) (string, error) {
+func (s *SourceStore) scopedDir(area, key string) (string, error) {
 	if s == nil || s.mgr == nil {
 		return "", fmt.Errorf("source store is nil")
 	}
@@ -144,19 +143,20 @@ func (s *SourceStore) treeRoot(key string) (string, error) {
 	if canon == "" {
 		return "", fmt.Errorf("invalid source key %q", key)
 	}
-	rel := filepath.Clean(filepath.Join("src", filepath.FromSlash(canon)))
+	rel := filepath.Clean(filepath.Join(area, filepath.FromSlash(canon)))
 	if rel == "." || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("invalid source key %q", key)
 	}
 	return filepath.Join(s.mgr.depDir, rel), nil
 }
 
+func (s *SourceStore) treeRoot(key string) (string, error) {
+	return s.scopedDir("src", key)
+}
+
 // TreeRoot returns the directory holding src/ and state.json for key.
 func (s *SourceStore) TreeRoot(key string) string {
-	root, err := s.treeRoot(key)
-	if err != nil {
-		return ""
-	}
+	root, _ := s.treeRoot(key)
 	return root
 }
 
@@ -171,18 +171,8 @@ func (s *SourceStore) SourceDir(key string) string {
 
 // OutputDir returns the per-package output base (.vmake_deps/out/<key>) for key.
 func (s *SourceStore) OutputDir(key string) string {
-	if s == nil || s.mgr == nil {
-		return ""
-	}
-	canon := CanonicalSourceKey(key)
-	if canon == "" {
-		return ""
-	}
-	rel := filepath.Clean(filepath.Join("out", filepath.FromSlash(canon)))
-	if rel == "." || !filepath.IsLocal(rel) {
-		return ""
-	}
-	return filepath.Join(s.mgr.depDir, rel)
+	dir, _ := s.scopedDir("out", key)
+	return dir
 }
 
 // PackageOutputDir returns the build-key-specific output dir (.vmake_deps/out/<key>/<keyDir>).
@@ -278,14 +268,7 @@ func (s *SourceStore) HasTreeCommitFromURLs(key, commit string, urls []string) b
 	if err != nil {
 		return false
 	}
-	st, err := s.mgr.ReadState(root)
-	if err != nil || st == nil || st.Commit != commit {
-		return false
-	}
-	if len(urls) > 0 && !sameURLs(st.URLs, urls) {
-		return false
-	}
-	return s.mgr.CommitAt(root) == commit
+	return s.mgr.hasTreeCommitAt(root, commit, urls)
 }
 
 func (s *SourceStore) FinishPatchSet(key, hash string) error {
@@ -309,21 +292,14 @@ func (s *SourceStore) Release(key string, mode ReleaseMode) error {
 			return err
 		}
 		if mode == ReleaseAll {
-			if err := s.mgr.validateManagedPath(root); err != nil {
-				return err
-			}
-			if err := internalfs.RemoveAll(root); err != nil {
+			if err := s.mgr.removeManaged(root); err != nil {
 				return err
 			}
 		}
 	}
 	if mode == ReleaseOutputs || mode == ReleaseAll {
-		outDir := s.OutputDir(key)
-		if outDir != "" {
-			if err := s.mgr.validateManagedPath(outDir); err != nil {
-				return err
-			}
-			if err := internalfs.RemoveAll(outDir); err != nil {
+		if outDir := s.OutputDir(key); outDir != "" {
+			if err := s.mgr.removeManaged(outDir); err != nil {
 				return err
 			}
 		}
@@ -334,11 +310,7 @@ func (s *SourceStore) Release(key string, mode ReleaseMode) error {
 			if entries, err := os.ReadDir(parent); err == nil {
 				for _, entry := range entries {
 					if entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) {
-						child := filepath.Join(parent, entry.Name())
-						if err := s.mgr.validateManagedPath(child); err != nil {
-							return err
-						}
-						if err := internalfs.RemoveAll(child); err != nil {
+						if err := s.mgr.removeManaged(filepath.Join(parent, entry.Name())); err != nil {
 							return err
 						}
 					}
@@ -359,10 +331,7 @@ func (s *SourceStore) ReleaseOutputsAll() error {
 	if _, err := os.Stat(outRoot); os.IsNotExist(err) {
 		return nil
 	}
-	if err := s.mgr.validateManagedPath(outRoot); err != nil {
-		return err
-	}
-	return internalfs.RemoveAll(outRoot)
+	return s.mgr.removeManaged(outRoot)
 }
 
 // ListMaterialized returns sorted canonical keys of every materialized working
@@ -393,6 +362,6 @@ func (s *SourceStore) ListMaterialized() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	return keys, nil
 }

@@ -67,17 +67,12 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 		resolved := ctx.ResolvedConfig
 		targetNames := resolved.UnitOrder
 		if len(units) > 0 {
-			seen := make(map[string]bool, len(units))
-			targetNames = make([]string, 0, len(units))
 			for _, u := range units {
 				if _, ok := resolved.UnitMap[u]; !ok {
 					return fmt.Errorf("unknown build unit %q (available: %s)", u, strings.Join(resolved.UnitOrder, ", "))
 				}
-				if !seen[u] {
-					seen[u] = true
-					targetNames = append(targetNames, u)
-				}
 			}
+			targetNames = dedupeStrings(units)
 		}
 		targets = make([]cleanUnit, 0, len(targetNames))
 		for _, uName := range targetNames {
@@ -130,12 +125,7 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 				}
 				return fmt.Errorf("OnClean: %w", err)
 			}
-			if node.IsLocal() {
-				CleanDir(d.BuildDir, name, filepath.Base(d.BuildDir))
-			} else {
-				output := filepath.Dir(d.BuildDir)
-				CleanDir(output, name, filepath.Base(output))
-			}
+			cleanPackageBuildDir(node, name, d.BuildDir)
 		}
 	}
 
@@ -201,11 +191,7 @@ func CleanAllPackages(ctx *RuntimeContext) error {
 			if err != nil || !filepath.IsLocal(subRel) {
 				continue
 			}
-			pkgName := api.LocalContainerID
-			if subRel != "." {
-				pkgName = api.LocalContainerID + filepath.ToSlash(subRel)
-			}
-			selected = append(selected, PkgCleanEntry{Dir: sub.Dir, Name: pkgName})
+			selected = append(selected, PkgCleanEntry{Dir: sub.Dir, Name: localPackageIDForRel(subRel)})
 		}
 	}
 	seen := make(map[string]bool, len(entries))
@@ -257,17 +243,26 @@ func CleanPackagesInspection(entries []PkgCleanEntry, ctx *RuntimeContext, clean
 		if !ok || view.Skipped || (insp.Needed() != nil && !view.Needed) || view.Dirs.BuildDir == "" {
 			continue
 		}
-		dirs := view.Dirs
-		if node.IsLocal() {
-			CleanDir(dirs.BuildDir, name, filepath.Base(dirs.BuildDir))
-			continue
-		}
-		output := filepath.Dir(dirs.BuildDir)
-		CleanDir(output, name, filepath.Base(output))
+		cleanPackageBuildDir(node, name, view.Dirs.BuildDir)
 	}
 
 	vlog.Info("Clean completed!")
 	return insp, nil
+}
+
+func cleanPackageBuildDir(node *resolver.PackageNode, name, buildDir string) {
+	dir := buildDir
+	if !node.IsLocal() {
+		dir = filepath.Dir(buildDir)
+	}
+	CleanDir(dir, name, filepath.Base(dir))
+}
+
+func localPackageIDForRel(rel string) string {
+	if rel == "." {
+		return api.LocalContainerID
+	}
+	return api.LocalContainerID + filepath.ToSlash(rel)
 }
 
 func PackageDirsOf(insp *Inspection) func(name string) *api.PkgDirs {
@@ -338,29 +333,6 @@ func RemoveStaleCompileDatabase(ctx *RuntimeContext) {
 	RemoveIfExists(filepath.Join(ctx.Paths.ProjectDir, "build", "compile_commands.json"), "", "build/compile_commands.json", false)
 }
 
-func CleanOutputDirs(outDir, pkgName string) {
-	owners, err := os.ReadDir(outDir)
-	if err != nil {
-		return
-	}
-	for _, owner := range owners {
-		if !owner.IsDir() || strings.HasPrefix(owner.Name(), ".") {
-			continue
-		}
-		ownerDir := filepath.Join(outDir, owner.Name())
-		builds, err := os.ReadDir(ownerDir)
-		if err != nil {
-			continue
-		}
-		for _, build := range builds {
-			if !build.IsDir() || strings.HasPrefix(build.Name(), ".") {
-				continue
-			}
-			CleanDir(filepath.Join(ownerDir, build.Name()), pkgName, build.Name())
-		}
-	}
-}
-
 var cleanScanSkipDirs = map[string]bool{
 	".git": true, ".vmake": true, ".vmake_deps": true,
 	"build": true, "install": true, "out": true, "node_modules": true,
@@ -405,11 +377,7 @@ func scanPackages(workDir string, skipNestedProjects bool) ([]PkgCleanEntry, err
 		if relErr != nil {
 			return relErr
 		}
-		name := api.LocalContainerID
-		if rel != "." {
-			name = api.LocalContainerID + filepath.ToSlash(rel)
-		}
-		entries = append(entries, PkgCleanEntry{Dir: dir, Name: name})
+		entries = append(entries, PkgCleanEntry{Dir: dir, Name: localPackageIDForRel(rel)})
 		return nil
 	})
 	if err != nil {
@@ -559,5 +527,28 @@ func CleanAllBuildDirs(dir, pkgName string) {
 		}
 
 		CleanDir(filepath.Join(buildBase, name), pkgName, name)
+	}
+}
+
+func CleanOutputDirs(outDir, pkgName string) {
+	owners, err := os.ReadDir(outDir)
+	if err != nil {
+		return
+	}
+	for _, owner := range owners {
+		if !owner.IsDir() || strings.HasPrefix(owner.Name(), ".") {
+			continue
+		}
+		ownerDir := filepath.Join(outDir, owner.Name())
+		builds, err := os.ReadDir(ownerDir)
+		if err != nil {
+			continue
+		}
+		for _, build := range builds {
+			if !build.IsDir() || strings.HasPrefix(build.Name(), ".") {
+				continue
+			}
+			CleanDir(filepath.Join(ownerDir, build.Name()), pkgName, build.Name())
+		}
 	}
 }

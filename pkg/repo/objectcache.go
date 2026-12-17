@@ -1,16 +1,16 @@
 package repo
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/jsonio"
@@ -278,27 +278,6 @@ func (c *ObjectCache) lookup(url string) (*cacheMeta, string, bool) {
 	return c.entry(norm, url)
 }
 
-func (c *ObjectCache) refCommit(url, ref string) (commit, localRef string, ok bool) {
-	if ref == "" {
-		return "", "", false
-	}
-	meta, _, ok := c.lookup(url)
-	if !ok {
-		return "", "", false
-	}
-	for _, cand := range refCandidates(ref) {
-		if commit := meta.RefCommits[cand]; commit != "" && validCommitID(commit) {
-			return commit, cand, true
-		}
-	}
-	return "", "", false
-}
-
-// Has reports whether url's commit is present in the cache and anchored. It is
-// local-only and returns false on any doubt, never blocking on the network. It
-// backs the cache inventory API (with List and Remove) and gates the
-// commit-only fallback in cloneRefTree when a ref cannot be refreshed; the
-// regular materialization path uses EnsureCommit/EnsureRef/CachedRef instead.
 func (c *ObjectCache) Has(url, commit string) bool {
 	if !validCommitID(commit) {
 		return false
@@ -333,7 +312,19 @@ func (c *ObjectCache) CachedRef(url, ref, wantCommit string) (string, bool) {
 // It is local-only and lets an unreachable upstream still resolve a ref that
 // was materialized before (see EnsureSource's offline resolution fallback).
 func (c *ObjectCache) CachedRefCommit(url, ref string) (string, string, bool) {
-	return c.refCommit(url, ref)
+	if ref == "" {
+		return "", "", false
+	}
+	meta, _, ok := c.lookup(url)
+	if !ok {
+		return "", "", false
+	}
+	for _, cand := range refCandidates(ref) {
+		if commit := meta.RefCommits[cand]; commit != "" && validCommitID(commit) {
+			return commit, cand, true
+		}
+	}
+	return "", "", false
 }
 
 // EnsureCommit guarantees that commit, with the objects reachable at depth 1,
@@ -444,7 +435,7 @@ func (c *ObjectCache) List() ([]CacheEntry, error) {
 		}
 		out = append(out, CacheEntry{URL: meta.URL, Path: repoDir, LastUsed: meta.LastUsed, Commits: len(meta.Commits)})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].URL < out[j].URL })
+	slices.SortFunc(out, func(a, b CacheEntry) int { return cmp.Compare(a.URL, b.URL) })
 	return out, nil
 }
 
@@ -557,8 +548,7 @@ func (c *ObjectCache) removeStaging(parent, base string) {
 // owned reports whether repoDir carries vmake's metadata marker. A directory
 // without it may belong to the user or to another tool sharing VMAKE_CACHE.
 func (c *ObjectCache) owned(repoDir string) bool {
-	_, err := os.Stat(c.metaPath(repoDir))
-	return err == nil
+	return fs.FileExists(c.metaPath(repoDir))
 }
 
 func (c *ObjectCache) ensureCommitLocked(ctx context.Context, repoDir, url string, meta *cacheMeta, commit string, bestEffort bool) error {
@@ -573,20 +563,18 @@ func (c *ObjectCache) ensureCommitLocked(ctx context.Context, repoDir, url strin
 }
 
 func (c *ObjectCache) ensureRefLocked(ctx context.Context, repoDir, url string, meta *cacheMeta, ref, commit string) error {
-	if got, err := c.revParse(ctx, repoDir, ref); err == nil && got == commit {
+	if got, err := revParseCommitContext(ctx, repoDir, ref); err == nil && got == commit {
 		if err := c.anchorLocked(ctx, repoDir, meta, commit); err != nil {
 			return err
 		}
-		// Record the mapping even on the local hit: without it a later
-		// lock-pinned request probes ls-remote (up to VMAKE_GIT_TIMEOUT) even
-		// though the ref is already cached at the requested commit.
 		meta.recordRef(ref, commit)
 		return nil
 	}
-	if err := c.fetchInto(ctx, repoDir, url, "+"+ref+":"+ref); err != nil {
+	spec := "+" + ref + ":" + ref
+	if err := fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s from %s", spec, url), spec); err != nil {
 		return err
 	}
-	got, err := c.revParse(ctx, repoDir, ref)
+	got, err := revParseCommitContext(ctx, repoDir, ref)
 	if err != nil {
 		return fmt.Errorf("cache ref %s missing after fetch: %w", ref, err)
 	}
@@ -607,7 +595,7 @@ func (c *ObjectCache) anchorLocked(ctx context.Context, repoDir string, meta *ca
 		meta.recordCommit(commit)
 		return nil
 	}
-	if _, err := c.revParse(ctx, repoDir, commit); err != nil {
+	if _, err := revParseCommitContext(ctx, repoDir, commit); err != nil {
 		return fmt.Errorf("cache is missing commit %s: %w", ShortCommit(commit), err)
 	}
 	if err := gitRunContext(ctx, repoDir, []string{"update-ref", "refs/vmake/" + commit, commit}, 0); err != nil {
@@ -618,59 +606,21 @@ func (c *ObjectCache) anchorLocked(ctx context.Context, repoDir string, meta *ca
 }
 
 func (c *ObjectCache) hasAnchor(ctx context.Context, repoDir, commit string) bool {
-	got, err := c.revParse(ctx, repoDir, "refs/vmake/"+commit)
+	got, err := revParseCommitContext(ctx, repoDir, "refs/vmake/"+commit)
 	return err == nil && got == commit
 }
 
-func (c *ObjectCache) revParse(ctx context.Context, repoDir, rev string) (string, error) {
-	out, err := runGitCmd([]string{"rev-parse", "--verify", rev + "^{commit}"}, exec.RunOptions{
-		Context: ctx, Dir: repoDir, Quiet: true,
-	})
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-func (c *ObjectCache) fetchInto(ctx context.Context, repoDir, url, spec string) error {
-	args := progressArgs([]string{"fetch", "--depth", "1", url, spec})
-	_, err := runGitCmd(args, networkGitOptions(ctx, repoDir))
-	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch %s from %s", spec, url), err)
-	}
-	return nil
-}
-
 func (c *ObjectCache) fetchCommitObjects(ctx context.Context, repoDir, url, commit string, bestEffort bool) error {
-	if err := c.fetchInto(ctx, repoDir, url, commit); err == nil {
+	if err := fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s from %s", commit, url), commit); err == nil {
 		return nil
 	} else if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if bestEffort {
-		// Recording must never widen the fetch: the caller already cloned the
-		// objects, so a refusal here just means "not cached yet".
 		return fmt.Errorf("cache did not record commit %s from %s", ShortCommit(commit), url)
 	}
-	// A server that refuses arbitrary SHAs (allowAnySHA1InWant off) cannot
-	// serve the commit by id. The widest fallback allowed is a depth-1 fetch of
-	// every ref tip, which anchors the commit when it is a tip and never
-	// downloads full history; older commits rely on the caller's network clone.
-	return c.fetchRefTipsInto(ctx, repoDir, url)
-}
-
-// fetchRefTipsInto fetches every branch and tag tip at depth 1. It is the
-// bounded fallback for servers that reject by-SHA fetches; the anchor still
-// only succeeds when the commit is one of those tips.
-func (c *ObjectCache) fetchRefTipsInto(ctx context.Context, repoDir, url string) error {
-	args := progressArgs([]string{
-		"fetch", "--depth", "1", url,
+	return fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s", url),
 		"+refs/heads/*:refs/remotes/origin/*",
 		"+refs/tags/*:refs/tags/*",
-	})
-	_, err := runGitCmd(args, networkGitOptions(ctx, repoDir))
-	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch %s", url), err)
-	}
-	return nil
+	)
 }

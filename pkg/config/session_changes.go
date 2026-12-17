@@ -222,41 +222,34 @@ func (u *ScopeSession) expandMask(out *ConfigFile, c Change) {
 		if parent == nil {
 			return
 		}
-		global, cleared := &out.Global, out.ClearedFields
-		if c.Unit != "" {
-			unit := out.Units[c.Unit]
-			if unit == nil {
-				return
-			}
-			global, cleared = &unit.Global, unit.ClearedFields
+		scope, ok := out.optionScope(c.Unit, false)
+		if !ok {
+			return
 		}
-		if cleared["global"] {
-			delete(cleared, "global")
-			*global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
+		if scope.cleared["global"] {
+			delete(scope.cleared, "global")
+			*scope.global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
 			if parent.Toolchain != "" {
-				(*global).ClearedFields["toolchain"] = true
+				(*scope.global).ClearedFields["toolchain"] = true
 			}
 		}
-		if g := *global; c.Option != api.ToolchainOptionName && g != nil && g.ClearedFields["options"] {
+		if g := *scope.global; c.Option != api.ToolchainOptionName && g != nil && g.ClearedFields["options"] {
 			g.Options = maskedKeys(parent.Options)
 			delete(g.ClearedFields, "options")
 		}
 		return
 	}
-	entries, cleared := out.Entries, out.ClearedFields
-	if c.Unit != "" {
-		entries = ensureUnitEntries(out, c.Unit)
-		cleared = out.Units[c.Unit].ClearedFields
+	scope, ok := out.optionScope(c.Unit, c.Unit != "")
+	if !ok {
+		return
 	}
-	if cleared["entries"] {
-		if entries == nil {
-			entries = make(map[string]*EntryConfig)
-			out.Entries = entries
-		}
+	entries := *scope.entries
+	if scope.cleared["entries"] {
+		entries = scope.ensureEntries()
 		for name := range u.inheritedCfg.Entries {
 			entries[name] = nil
 		}
-		delete(cleared, "entries")
+		delete(scope.cleared, "entries")
 	}
 	inherited := u.inheritedCfg.Entries[pkg]
 	entry, ok := entries[pkg]

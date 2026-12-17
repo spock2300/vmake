@@ -19,9 +19,13 @@ type Constraint struct {
 	Version Version
 }
 
+var (
+	semverPattern     = regexp.MustCompile(`^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-(.+))?$`)
+	constraintPattern = regexp.MustCompile(`^(>=|<=|>|<|=|~)?\s*(.+)$`)
+)
+
 func ParseVersion(s string) (Version, bool) {
-	re := regexp.MustCompile(`^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-(.+))?$`)
-	matches := re.FindStringSubmatch(s)
+	matches := semverPattern.FindStringSubmatch(s)
 	if matches == nil {
 		return Version{}, false
 	}
@@ -78,11 +82,8 @@ func comparePreIdentifiers(a, b string) int {
 		if aIsNum == nil && bIsNum != nil {
 			return -1
 		}
-		if aParts[i] != bParts[i] {
-			if aParts[i] < bParts[i] {
-				return -1
-			}
-			return 1
+		if cmp := strings.Compare(aParts[i], bParts[i]); cmp != 0 {
+			return cmp
 		}
 	}
 	return len(aParts) - len(bParts)
@@ -102,8 +103,7 @@ func ParseConstraint(s string) (Constraint, bool) {
 		return Constraint{Op: ">=", Version: Version{0, 0, 0, ""}}, true
 	}
 
-	re := regexp.MustCompile(`^(>=|<=|>|<|=|~)?\s*(.+)$`)
-	matches := re.FindStringSubmatch(s)
+	matches := constraintPattern.FindStringSubmatch(s)
 	if matches == nil {
 		return Constraint{}, false
 	}
@@ -124,22 +124,11 @@ func ParseConstraint(s string) (Constraint, bool) {
 func (c Constraint) Match(v Version) bool {
 	cmp := v.Compare(c.Version)
 	switch c.Op {
-	case ">=":
-		if cmp < 0 {
+	case ">=", ">":
+		if cmp < 0 || (c.Op == ">" && cmp == 0) {
 			return false
 		}
-		if c.Version.Major > 0 && v.Major != c.Version.Major {
-			return false
-		}
-		return true
-	case ">":
-		if cmp <= 0 {
-			return false
-		}
-		if c.Version.Major > 0 && v.Major != c.Version.Major {
-			return false
-		}
-		return true
+		return c.Version.Major == 0 || v.Major == c.Version.Major
 	case "<=":
 		return cmp <= 0
 	case "<":
@@ -152,11 +141,12 @@ func (c Constraint) Match(v Version) bool {
 	return false
 }
 
-func prereleaseAllowed(v Version, anchors []Version) bool {
+func prereleaseAllowed(v Version, constraints []Constraint) bool {
 	if v.Pre == "" {
 		return true
 	}
-	for _, a := range anchors {
+	for _, c := range constraints {
+		a := c.Version
 		if a.Pre != "" && a.Major == v.Major && a.Minor == v.Minor && a.Patch == v.Patch {
 			return true
 		}
@@ -164,16 +154,23 @@ func prereleaseAllowed(v Version, anchors []Version) bool {
 	return false
 }
 
-func pickHighest(versions []string) (string, bool) {
+func matchConstraints(available []string, constraints []Constraint) (string, bool) {
 	best := ""
 	var bestV Version
 	have := false
-	for _, s := range versions {
+	for _, s := range available {
 		v, ok := ParseVersion(s)
-		if !ok {
+		if !ok || !prereleaseAllowed(v, constraints) {
 			continue
 		}
-		if !have || v.Compare(bestV) > 0 {
+		matched := true
+		for _, c := range constraints {
+			if !c.Match(v) {
+				matched = false
+				break
+			}
+		}
+		if matched && (!have || v.Compare(bestV) > 0) {
 			best, bestV, have = s, v, true
 		}
 	}
@@ -185,19 +182,5 @@ func MatchVersion(available []string, constraint string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-
-	anchors := []Version{c.Version}
-	var candidates []string
-	for _, s := range available {
-		v, ok := ParseVersion(s)
-		if ok && c.Match(v) && prereleaseAllowed(v, anchors) {
-			candidates = append(candidates, s)
-		}
-	}
-
-	if len(candidates) == 0 {
-		return "", false
-	}
-
-	return pickHighest(candidates)
+	return matchConstraints(available, []Constraint{c})
 }

@@ -8,17 +8,11 @@ import (
 const LocalContainerID = "//"
 
 func IsLocalPackageID(id string) bool {
-	return id == LocalContainerID || strings.HasPrefix(id, LocalContainerID)
+	return strings.HasPrefix(id, LocalContainerID)
 }
 
 func LocalRelPath(id string) (string, bool) {
-	if id == LocalContainerID {
-		return "", true
-	}
-	if strings.HasPrefix(id, LocalContainerID) {
-		return id[len(LocalContainerID):], true
-	}
-	return "", false
+	return strings.CutPrefix(id, LocalContainerID)
 }
 
 func CanonicalizePackageRef(callerContainer, rawRef string) string {

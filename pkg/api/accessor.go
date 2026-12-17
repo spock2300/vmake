@@ -58,10 +58,6 @@ func configRef(name string) (pkg, opt string, cross bool, err error) {
 	return pkg, opt, true, nil
 }
 
-func (a *ConfigAccessor) crossUnavailable(op, name string) {
-	fatalScript(a.owner, op, "cross-package option %q is only available in OnBuild; declare a GlobalOption or read it in the owning package", name)
-}
-
 func (a *ConfigAccessor) resolveCross(name, op string, checkAccessor bool) (val any, opt *Option, hasVal, cross bool) {
 	pkg, optName, isCross, err := configRef(name)
 	if !isCross {
@@ -77,7 +73,7 @@ func (a *ConfigAccessor) resolveCross(name, op string, checkAccessor bool) (val 
 		return nil, nil, false, true
 	}
 	if a.lookup == nil {
-		a.crossUnavailable(op, name)
+		fatalScript(a.owner, op, "cross-package option %q is only available in OnBuild; declare a GlobalOption or read it in the owning package", name)
 	}
 	val, opt, err = a.lookup(pkg, optName)
 	if err != nil {
@@ -99,39 +95,22 @@ func (a *ConfigAccessor) resolvedValue(name, op string, checkAccessor bool) (any
 	if val, opt, hasVal, cross := a.resolveCross(name, op, checkAccessor); cross {
 		return val, opt, hasVal
 	}
-	if checkAccessor {
-		a.valueRead(name, op)
-	} else if a.strict && a.owner != "" {
-		if _, hasVal := a.cfgVals[name]; !hasVal {
-			if _, hasOpt := a.options[name]; !hasOpt {
-				fatalScript(a.owner, op, "unknown option %q (fix the name or declare it via ctx.Option first)", name)
-			}
+	val, hasVal := a.cfgVals[name]
+	opt, hasOpt := a.options[name]
+	if a.strict && a.owner != "" {
+		if !hasVal && !hasOpt {
+			fatalScript(a.owner, op, "unknown option %q (fix the name or declare it via ctx.Option first)", name)
 		}
-		if opt := a.options[name]; opt != nil {
-			if val := a.cfgVals[name]; val != nil {
+		if hasOpt && opt != nil {
+			if checkAccessor {
+				a.checkAccessorType(opt, op, name)
+			}
+			if hasVal && (checkAccessor || val != nil) {
 				a.checkValueType(opt, val, name, op)
 			}
 		}
 	}
-	val, hasVal := a.cfgVals[name]
-	return val, a.options[name], hasVal
-}
-
-func (a *ConfigAccessor) valueRead(name, op string) {
-	if !a.strict || a.owner == "" {
-		return
-	}
-	val, hasVal := a.cfgVals[name]
-	opt, hasOpt := a.options[name]
-	if !hasVal && !hasOpt {
-		fatalScript(a.owner, op, "unknown option %q (fix the name or declare it via ctx.Option first)", name)
-	}
-	if hasOpt {
-		a.checkAccessorType(opt, op, name)
-		if hasVal {
-			a.checkValueType(opt, val, name, op)
-		}
-	}
+	return val, opt, hasVal
 }
 
 func (a *ConfigAccessor) checkAccessorType(opt *Option, op, name string) {
@@ -168,14 +147,17 @@ func (a *ConfigAccessor) checkValueType(opt *Option, val any, name, op string) {
 	}
 }
 
-func getTypedValueResolved[T any](
-	val any,
-	opt *Option,
-	hasVal bool,
-	getDefault func(*Option) T,
-	zero T,
-	coerce func(any) (T, bool),
-) T {
+func optionDefault[T any](o *Option) T {
+	var zero T
+	if o != nil {
+		if d, ok := o.defaultVal.(T); ok {
+			return d
+		}
+	}
+	return zero
+}
+
+func getTypedValueResolved[T any](val any, opt *Option, hasVal bool, coerce func(any) (T, bool)) T {
 	if hasVal {
 		if v, ok := val.(T); ok {
 			return v
@@ -186,31 +168,7 @@ func getTypedValueResolved[T any](
 			}
 		}
 	}
-	if opt != nil {
-		return getDefault(opt)
-	}
-	return zero
-}
-
-func boolDefault(o *Option) bool {
-	if d, ok := o.defaultVal.(bool); ok {
-		return d
-	}
-	return false
-}
-
-func stringDefault(o *Option) string {
-	if d, ok := o.defaultVal.(string); ok {
-		return d
-	}
-	return ""
-}
-
-func intDefault(o *Option) int {
-	if d, ok := o.defaultVal.(int); ok {
-		return d
-	}
-	return 0
+	return optionDefault[T](opt)
 }
 
 func coerceInt(val any) (int, bool) {
@@ -227,17 +185,17 @@ func coerceInt(val any) (int, bool) {
 
 func (a *ConfigAccessor) Bool(name string) bool {
 	val, opt, hasVal := a.resolvedValue(name, "Bool", true)
-	return getTypedValueResolved(val, opt, hasVal, boolDefault, false, nil)
+	return getTypedValueResolved[bool](val, opt, hasVal, nil)
 }
 
 func (a *ConfigAccessor) String(name string) string {
 	val, opt, hasVal := a.resolvedValue(name, "String", true)
-	return getTypedValueResolved(val, opt, hasVal, stringDefault, "", nil)
+	return getTypedValueResolved[string](val, opt, hasVal, nil)
 }
 
 func (a *ConfigAccessor) Int(name string) int {
 	val, opt, hasVal := a.resolvedValue(name, "Int", true)
-	return getTypedValueResolved(val, opt, hasVal, intDefault, 0, coerceInt)
+	return getTypedValueResolved(val, opt, hasVal, coerceInt)
 }
 
 func (a *ConfigAccessor) BoolStr(name string) string {
@@ -247,23 +205,12 @@ func (a *ConfigAccessor) BoolStr(name string) string {
 	return "OFF"
 }
 
-func (a *ConfigAccessor) boolQuiet(name string) bool {
-	val, hasVal := a.cfgVals[name]
-	return getTypedValueResolved(val, a.options[name], hasVal, boolDefault, false, nil)
-}
-
-func (a *ConfigAccessor) ifCond(cond bool, then ...string) []string {
-	if a.cfgVals == nil {
-		return then
-	}
-	if cond {
+func (a *ConfigAccessor) If(option string, then ...string) []string {
+	cond := a.Bool(option)
+	if a.cfgVals == nil || cond {
 		return then
 	}
 	return nil
-}
-
-func (a *ConfigAccessor) If(option string, then ...string) []string {
-	return a.ifCond(a.Bool(option), then...)
 }
 
 func (a *ConfigAccessor) Select(option string, mapping map[string]string) []string {
@@ -280,7 +227,7 @@ func (a *ConfigAccessor) Select(option string, mapping map[string]string) []stri
 		return vals
 	}
 	val, opt, hasVal := a.resolvedValue(option, "String", true)
-	selected := getTypedValueResolved(val, opt, hasVal, stringDefault, "", nil)
+	selected := getTypedValueResolved[string](val, opt, hasVal, nil)
 	if a.strict && a.owner != "" {
 		if opt != nil && opt.Type() == OptionChoice && len(opt.Values()) > 0 {
 			for k := range mapping {
@@ -513,17 +460,8 @@ func ValidateOption(o *Option) error {
 		if !ok {
 			return fmt.Errorf("option %q: SetDefault value %T does not match type %s", o.name, o.defaultVal, o.optType)
 		}
-		if o.optType == OptionChoice && s != "" && len(o.values) > 0 {
-			found := false
-			for _, v := range o.values {
-				if v == s {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return fmt.Errorf("option %q: default %q is not in SetValues(%v)", o.name, s, o.values)
-			}
+		if o.optType == OptionChoice && s != "" && len(o.values) > 0 && !slices.Contains(o.values, s) {
+			return fmt.Errorf("option %q: default %q is not in SetValues(%v)", o.name, s, o.values)
 		}
 	}
 	return nil

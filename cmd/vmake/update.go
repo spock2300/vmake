@@ -73,16 +73,14 @@ func listAvailableVersions() ([]string, error) {
 
 func parseRemoteTags(output string) []string {
 	var tags []string
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasSuffix(line, "^{}") {
 			continue
 		}
-		idx := strings.Index(line, "refs/tags/")
-		if idx < 0 {
-			continue
+		if _, tag, ok := strings.Cut(line, "refs/tags/"); ok {
+			tags = append(tags, tag)
 		}
-		tags = append(tags, line[idx+len("refs/tags/"):])
 	}
 	return tags
 }

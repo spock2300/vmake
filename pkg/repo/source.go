@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -213,13 +214,11 @@ func (m *SourceManager) CommitAt(root string) string {
 // treeHead reads the checked-out commit of a working tree, or "" when the
 // repository is missing or corrupt.
 func (m *SourceManager) treeHead(srcDir string) string {
-	out, err := runGitCmd([]string{"rev-parse", "--verify", "HEAD^{commit}"}, exec.RunOptions{
-		Context: m.context(), Dir: srcDir, Quiet: true,
-	})
+	commit, err := revParseCommitContext(m.context(), srcDir, "HEAD")
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	return commit
 }
 
 // validateManagedPath refuses symlinks in the managed dependency path. VMake
@@ -265,13 +264,10 @@ func (m *SourceManager) result(root, srcDir, url, commit string, materialized bo
 // closely enough for EnsureSource to reuse it without materializing. It is the
 // single reuse rule shared by EnsureSource and WouldMaterialize.
 func (m *SourceManager) reusableState(req SourceRequest, state *TreeState, srcDir string) bool {
-	if state == nil || (len(req.URLs) > 0 && !sameURLs(state.URLs, req.URLs)) {
+	if state == nil || (len(req.URLs) > 0 && !slices.Equal(state.URLs, req.URLs)) {
 		return false
 	}
-	if !fs.FileExists(filepath.Join(srcDir, ".git")) {
-		return false
-	}
-	if m.treeHead(srcDir) != state.Commit {
+	if !fs.FileExists(filepath.Join(srcDir, ".git")) || m.treeHead(srcDir) != state.Commit {
 		return false
 	}
 	if state.PatchHash != "" && !state.PatchesApplied {
@@ -283,10 +279,24 @@ func (m *SourceManager) reusableState(req SourceRequest, state *TreeState, srcDi
 	if state.PatchHash != req.PatchHash || state.Submodules != req.Submodules {
 		return false
 	}
-	if req.Submodules && !m.submodulesReady(srcDir) {
+	return !req.Submodules || m.submodulesReady(srcDir)
+}
+
+func (m *SourceManager) resolveTreeRoot(req SourceRequest) (string, error) {
+	if req.Root != "" {
+		return req.Root, nil
+	}
+	return m.treePath(req.Key)
+}
+
+func stateMatchesRequest(req SourceRequest, state *TreeState) bool {
+	if req.Commit != "" {
+		return state.Commit == req.Commit
+	}
+	if req.Refresh {
 		return false
 	}
-	return true
+	return req.Ref == "" || (state.Ref == req.Ref && state.Version == req.Version)
 }
 
 func (m *SourceManager) submodulesReady(srcDir string) bool {
@@ -315,13 +325,9 @@ func (m *SourceManager) submodulesReady(srcDir string) bool {
 // tree for req. A false result means EnsureSource is expected to return an
 // existing reusable tree without touching the network.
 func (m *SourceManager) WouldMaterialize(req SourceRequest) bool {
-	root := req.Root
-	if root == "" {
-		var err error
-		root, err = m.treePath(req.Key)
-		if err != nil {
-			return true
-		}
+	root, err := m.resolveTreeRoot(req)
+	if err != nil {
+		return true
 	}
 	srcDir := filepath.Join(root, "src")
 	if m.validateManagedPath(srcDir) != nil {
@@ -331,29 +337,16 @@ func (m *SourceManager) WouldMaterialize(req SourceRequest) bool {
 	if err != nil || !m.reusableState(req, state, srcDir) {
 		return true
 	}
-	if req.Commit != "" {
-		return state.Commit != req.Commit
-	}
-	if req.Refresh {
-		return true
-	}
-	if req.Ref != "" {
-		return !(state.Ref == req.Ref && state.Version == req.Version)
-	}
-	return false
+	return !stateMatchesRequest(req, state)
 }
 
 // EnsureSource materializes the package tree at the requested commit (or ref)
 // and returns its paths. A tree already materialized with the same commit,
 // patch set and submodule setting is reused without touching the network.
 func (m *SourceManager) EnsureSource(req SourceRequest) (*SourceResult, error) {
-	root := req.Root
-	if root == "" {
-		var err error
-		root, err = m.treePath(req.Key)
-		if err != nil {
-			return nil, err
-		}
+	root, err := m.resolveTreeRoot(req)
+	if err != nil {
+		return nil, err
 	}
 	srcDir := filepath.Join(root, "src")
 	if err := m.validateManagedPath(root); err != nil {
@@ -379,16 +372,8 @@ func (m *SourceManager) EnsureSource(req SourceRequest) (*SourceResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.reusableState(req, state, srcDir) {
-		if req.Commit != "" && state.Commit == req.Commit {
-			return m.result(root, srcDir, firstURL(state.URLs, req.URLs), state.Commit, false), nil
-		}
-		if req.Commit == "" && req.Ref != "" && state.Ref == req.Ref && state.Version == req.Version && !req.Refresh {
-			return m.result(root, srcDir, firstURL(state.URLs, req.URLs), state.Commit, false), nil
-		}
-		if req.Commit == "" && req.Ref == "" && !req.Refresh {
-			return m.result(root, srcDir, firstURL(state.URLs, req.URLs), state.Commit, false), nil
-		}
+	if m.reusableState(req, state, srcDir) && stateMatchesRequest(req, state) {
+		return m.result(root, srcDir, firstURL(state.URLs, req.URLs), state.Commit, false), nil
 	}
 	if len(req.URLs) == 0 {
 		return nil, fmt.Errorf("package %s has no git URL and no reusable tree", req.Key)
@@ -428,6 +413,16 @@ func (m *SourceManager) EnsureSource(req SourceRequest) (*SourceResult, error) {
 	return m.result(root, srcDir, url, commit, true), nil
 }
 
+func (m *SourceManager) offlineFallback(req SourceRequest, state *TreeState, srcDir string) (commit, ref string, fromCache, ok bool) {
+	if cached, cachedRef, found := cachedRefCommit(m.cache, req.URLs, req.Ref); found {
+		return cached, cachedRef, true, true
+	}
+	if state != nil && state.Commit != "" && m.treeHead(srcDir) == state.Commit && offlineRefMatch(state, req) {
+		return state.Commit, "", false, true
+	}
+	return "", "", false, false
+}
+
 func (m *SourceManager) resolveTargetRevision(req SourceRequest, state *TreeState, srcDir string) (string, string, error) {
 	if req.Commit != "" {
 		return req.Commit, "", nil
@@ -436,31 +431,24 @@ func (m *SourceManager) resolveTargetRevision(req SourceRequest, state *TreeStat
 		return req.Ref, "", nil
 	}
 	if req.Offline {
-		if cached, cachedRef, ok := cachedRefCommit(m.cache, req.URLs, req.Ref); ok {
-			return cached, cachedRef, nil
-		}
-		if state != nil && state.Commit != "" && m.treeHead(srcDir) == state.Commit && offlineRefMatch(state, req) {
-			return state.Commit, "", nil
+		if commit, ref, _, ok := m.offlineFallback(req, state, srcDir); ok {
+			return commit, ref, nil
 		}
 		return "", "", fmt.Errorf("offline mode: cannot resolve %s for %s without network", req.Ref, req.Key)
 	}
 
-	refLabel := req.Ref
-	if refLabel == "" {
-		refLabel = "HEAD"
-	}
-	vlog.Info("  %s: resolving %s from %s", req.Key, refLabel, strings.Join(req.URLs, ", "))
+	vlog.Info("  %s: resolving %s from %s", req.Key, cmp.Or(req.Ref, "HEAD"), strings.Join(req.URLs, ", "))
 	resolved, refName, err := m.git().ResolveRemoteRef(m.context(), req.URLs, req.Ref)
 	if err == nil {
 		return resolved, refName, nil
 	}
-	if cached, cachedRef, ok := cachedRefCommit(m.cache, req.URLs, req.Ref); ok {
-		vlog.Info("  %s: cannot reach %s (%v); using cached %s at %s", req.Key, strings.Join(req.URLs, ", "), err, req.Ref, ShortCommit(cached))
-		return cached, cachedRef, nil
-	}
-	if state != nil && state.Commit != "" && m.treeHead(srcDir) == state.Commit && offlineRefMatch(state, req) {
-		vlog.Info("  %s: cannot reach %s (%v); keeping existing tree at %s", req.Key, strings.Join(req.URLs, ", "), err, ShortCommit(state.Commit))
-		return state.Commit, "", nil
+	if commit, ref, fromCache, ok := m.offlineFallback(req, state, srcDir); ok {
+		if fromCache {
+			vlog.Info("  %s: cannot reach %s (%v); using cached %s at %s", req.Key, strings.Join(req.URLs, ", "), err, req.Ref, ShortCommit(commit))
+		} else {
+			vlog.Info("  %s: cannot reach %s (%v); keeping existing tree at %s", req.Key, strings.Join(req.URLs, ", "), err, ShortCommit(commit))
+		}
+		return commit, ref, nil
 	}
 	return "", "", fmt.Errorf("resolve source for %s: %w", req.Key, err)
 }
@@ -473,13 +461,6 @@ func firstURL(stateURLs, fallback []string) string {
 		return fallback[0]
 	}
 	return ""
-}
-
-// sameURLs reports whether two ordered URL lists name the same origins. The
-// URL list is part of a tree's identity: reusing a checkout after the
-// declared upstream changed would silently build the wrong source.
-func sameURLs(a, b []string) bool {
-	return slices.Equal(a, b)
 }
 
 // cachedRefCommit looks up the commit the object cache recorded for ref on any
@@ -501,13 +482,10 @@ func cachedRefCommit(cache *ObjectCache, urls []string, ref string) (string, str
 // stand in for the request when the remote is unreachable. A changed URL list
 // means the recorded tree may not be the requested source.
 func offlineRefMatch(state *TreeState, req SourceRequest) bool {
-	if len(req.URLs) > 0 && !sameURLs(state.URLs, req.URLs) {
+	if len(req.URLs) > 0 && !slices.Equal(state.URLs, req.URLs) {
 		return false
 	}
-	if req.Ref == "" {
-		return true
-	}
-	return state.Ref == req.Ref && state.Version == req.Version
+	return req.Ref == "" || (state.Ref == req.Ref && state.Version == req.Version)
 }
 
 // materialize replaces the working tree with a fresh checkout of commit,
@@ -519,7 +497,7 @@ func (m *SourceManager) materialize(req SourceRequest, root, srcDir string, stat
 	if err := m.context().Err(); err != nil {
 		return "", "", err
 	}
-	if m.treeHead(srcDir) == commit && (state == nil || len(req.URLs) == 0 || sameURLs(state.URLs, req.URLs)) {
+	if m.treeHead(srcDir) == commit && (state == nil || len(req.URLs) == 0 || slices.Equal(state.URLs, req.URLs)) {
 		if err := m.invalidateState(root); err != nil {
 			return "", "", fmt.Errorf("invalidate tree identity for %s: %w", req.Key, err)
 		}
@@ -689,11 +667,7 @@ func (m *SourceManager) cloneRefTree(url, dir string, req SourceRequest, commit,
 	}
 	if m.cache.Enabled() {
 		if err := m.cache.EnsureRef(m.context(), url, localRef, commit); err == nil {
-			target := localRef
-			if strings.HasPrefix(localRef, "refs/heads/") {
-				target = "refs/remotes/origin/" + strings.TrimPrefix(localRef, "refs/heads/")
-			}
-			if actual, err := m.checkoutCachedTree(url, dir, "+"+localRef+":"+target, commit); err == nil {
+			if actual, err := m.checkoutCachedTree(url, dir, "+"+localRef+":"+branchTrackingRef(localRef), commit); err == nil {
 				if req.Commit != "" && actual != req.Commit {
 					return "", fmt.Errorf("%s resolves to %s, lock expects %s; run 'vmake deps update' to re-resolve", req.Ref, ShortCommit(actual), ShortCommit(req.Commit))
 				}
@@ -819,6 +793,17 @@ func (m *SourceManager) FinishPatchSet(root, hash string) error {
 	return jsonio.Save(m.statePath(root), state)
 }
 
+func (m *SourceManager) hasTreeCommitAt(root, commit string, urls []string) bool {
+	st, err := m.ReadState(root)
+	if err != nil || st == nil || st.Commit != commit {
+		return false
+	}
+	if len(urls) > 0 && !slices.Equal(st.URLs, urls) {
+		return false
+	}
+	return m.CommitAt(root) == commit
+}
+
 func (m *SourceManager) HasTreeCommitFromURLs(key, commit string, urls []string) bool {
 	if commit == "" {
 		return false
@@ -827,14 +812,7 @@ func (m *SourceManager) HasTreeCommitFromURLs(key, commit string, urls []string)
 	if err != nil {
 		return false
 	}
-	st, err := m.ReadState(root)
-	if err != nil || st == nil || st.Commit != commit {
-		return false
-	}
-	if len(urls) > 0 && !sameURLs(st.URLs, urls) {
-		return false
-	}
-	return m.CommitAt(root) == commit
+	return m.hasTreeCommitAt(root, commit, urls)
 }
 
 // ShortCommit shortens a commit id for logs and errors.

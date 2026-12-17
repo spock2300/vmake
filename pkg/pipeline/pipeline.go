@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/pkgvis"
@@ -43,7 +43,6 @@ type RuntimeContext struct {
 	applyVisibilityHidden map[string]bool
 	applyLinkerScripts    map[string]string
 	chipProfile           api.ChipProfile
-	chipOwner             string
 	PreferredToolchain    string
 	derivedOptions        map[string]map[string]any
 	derivedOwners         map[string]map[string]string
@@ -263,10 +262,7 @@ func visibleGlobalOptionsFor(ctx *RuntimeContext, node *resolver.PackageNode, pk
 	isLocal := node != nil && node.IsLocal()
 	visible := make(map[string]*api.Option, len(globalOptions))
 	for name, opt := range globalOptions {
-		if opt == nil {
-			continue
-		}
-		if opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal()) {
+		if opt != nil && config.GlobalVisibleToPackage(isLocal, pkgOpts, name, opt) {
 			visible[name] = opt
 		}
 	}
@@ -281,7 +277,7 @@ func visibleGlobalValuesFor(ctx *RuntimeContext, node *resolver.PackageNode, pkg
 	visible := make(map[string]any, len(globalValues))
 	for name, val := range globalValues {
 		opt := globalOptions[name]
-		if opt == nil || opt.ExportDefine() || isLocal || (pkgOpts[name] != nil && pkgOpts[name].IsGlobal()) {
+		if opt == nil || config.GlobalVisibleToPackage(isLocal, pkgOpts, name, opt) {
 			visible[name] = val
 		}
 	}
@@ -352,7 +348,7 @@ func newConfigLookupWithEffective(ctx *RuntimeContext, ec *config.EffectiveConfi
 					names = append(names, optionName)
 				}
 			}
-			sort.Strings(names)
+			slices.Sort(names)
 			if len(names) == 0 {
 				return nil, nil, fmt.Errorf("option %q not found in package %q", name, pkg)
 			}

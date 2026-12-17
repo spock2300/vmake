@@ -9,10 +9,6 @@ import (
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
-func (app *cliApp) withBuildReport(run func(*buildreport.Report) error) error {
-	return app.withReport(buildreport.CommandBuild, run)
-}
-
 func (app *cliApp) withReport(command string, run func(*buildreport.Report) error) (err error) {
 	report, err := buildreport.Begin(findProjectDir(), command, app.currentCommandSession().configSelector)
 	if err != nil {

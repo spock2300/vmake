@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,13 +79,6 @@ func (r *runtimeEnv) buildPath(elem ...string) string {
 	return filepath.Join(parts...)
 }
 
-func (r *runtimeEnv) visibilityFlags() (cflags, cxxflags []string) {
-	if !r.defaultVisibilityHidden {
-		return nil, nil
-	}
-	return []string{"-fvisibility=hidden"}, []string{"-fvisibility=hidden", "-fvisibility-inlines-hidden"}
-}
-
 func requireCompilerAccess(pkg, op string, independent bool) {
 	if independent {
 		fatalScript(pkg, op, "compiler-independent package cannot request the C/C++ toolchain")
@@ -99,35 +93,15 @@ func (r *runtimeEnv) toolchainFor(op string) *toolchain.Toolchain {
 	return r.tc
 }
 
-func (r *runtimeEnv) validateHostCToolchain(op string) {
-	r.toolchainFor(op)
-	if !r.hostPackage {
-		return
+func (r *runtimeEnv) validateHostCToolchain(op string) *toolchain.Toolchain {
+	tc := r.toolchainFor(op)
+	if r.hostPackage {
+		if errs := toolchain.ValidateToolchain(tc); len(errs) > 0 {
+			fatalScript(r.pkgName, op, "host package %s requires a valid host C/C++ toolchain (%s): %v", r.pkgName, tc.Name, errs[0])
+		}
 	}
-	if r.tc == nil {
-		fatalScript(r.pkgName, op, "host package %s requires a valid host C/C++ toolchain", r.pkgName)
-	}
-	if errs := toolchain.ValidateToolchain(r.tc); len(errs) > 0 {
-		fatalScript(r.pkgName, op, "host package %s requires a valid host C/C++ toolchain (%s): %v", r.pkgName, r.tc.Name, errs[0])
-	}
+	return tc
 }
-
-func (r *runtimeEnv) cc() string {
-	r.validateHostCToolchain("CC")
-	return r.tc.Tools.CC
-}
-
-func (r *runtimeEnv) cxx() string {
-	r.validateHostCToolchain("CXX")
-	return r.tc.Tools.CXX
-}
-
-func (r *runtimeEnv) ar() string {
-	r.validateHostCToolchain("AR")
-	return r.tc.Tools.AR
-}
-
-func (r *runtimeEnv) prefix() string { return r.toolchainFor("Prefix").Prefix }
 
 func (r *runtimeEnv) cflags() string {
 	return strings.Join(DefaultBuildFlags(r.toolchainFor("CFlags").Name, r.targetOS()).CFlags, " ")
@@ -141,43 +115,18 @@ func (r *runtimeEnv) ldflags() string {
 	return strings.Join(DefaultBuildFlags(r.toolchainFor("LDFlags").Name, r.targetOS()).LdFlags, " ")
 }
 
-func (r *runtimeEnv) objcopy() string {
-	r.validateHostCToolchain("ObjCopy")
-	return r.tc.Tools.OBJCOPY
-}
-
-func (r *runtimeEnv) size() string {
-	r.validateHostCToolchain("Size")
-	return r.tc.Tools.SIZE
-}
-
-func (r *runtimeEnv) objdump() string {
-	r.validateHostCToolchain("ObjDump")
-	return r.tc.Tools.OBJDUMP
-}
-
-func (r *runtimeEnv) nm() string {
-	r.validateHostCToolchain("NM")
-	return r.tc.Tools.NM
-}
-
 func (r *runtimeEnv) mergedCFlags(hostOS string, extra ...string) string {
-	all, _ := r.visibilityFlags()
-	all = append(all, r.globalCFlags...)
-	all = append(all, extra...)
-	return cmake.JoinFlags(hostOS, all)
+	vis, _ := BindVisibilityFlags(r.defaultVisibilityHidden)
+	return cmake.JoinFlags(hostOS, slices.Concat(vis, r.globalCFlags, extra))
 }
 
 func (r *runtimeEnv) mergedCxxFlags(hostOS string, extra ...string) string {
-	_, all := r.visibilityFlags()
-	all = append(all, r.globalCxxFlags...)
-	all = append(all, extra...)
-	return cmake.JoinFlags(hostOS, all)
+	_, vis := BindVisibilityFlags(r.defaultVisibilityHidden)
+	return cmake.JoinFlags(hostOS, slices.Concat(vis, r.globalCxxFlags, extra))
 }
 
 func (r *runtimeEnv) mergedLdFlags(hostOS string, extra ...string) string {
-	all := append(append([]string{}, r.globalLdFlags...), extra...)
-	return cmake.JoinFlags(hostOS, all)
+	return cmake.JoinFlags(hostOS, slices.Concat(r.globalLdFlags, extra))
 }
 
 func (r *runtimeEnv) env() map[string]string {
@@ -267,10 +216,6 @@ func (r *runtimeEnv) requireExecution(op string) {
 	}
 }
 
-func (r *runtimeEnv) runMakeIn(dir string, args ...string) error {
-	return r.runMakeInEnv(dir, nil, args...)
-}
-
 func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args ...string) error {
 	r.requireExecution("Make")
 	program := r.makeTool()
@@ -300,9 +245,8 @@ func (r *runtimeEnv) configure(pkg *Package, extraArgs ...string) error {
 }
 
 func (r *runtimeEnv) make(args ...string) error {
-	makeArgs := []string{"-C", filepath.ToSlash(r.dirs.BuildDir)}
-	makeArgs = append(makeArgs, args...)
-	return r.runMakeIn(r.dirs.BuildDir, makeArgs...)
+	makeArgs := append([]string{"-C", filepath.ToSlash(r.dirs.BuildDir)}, args...)
+	return r.runMakeInEnv(r.dirs.BuildDir, nil, makeArgs...)
 }
 
 func (r *runtimeEnv) run(name string, args ...string) {
@@ -455,32 +399,36 @@ func (r *runtimeEnv) cmakeConfigure(pkg *Package, extraArgs ...string) {
 	}
 }
 
-func (r *runtimeEnv) cmakeBuild(pkg *Package, extraArgs ...string) {
-	r.requireExecution("CMakeBuild")
-	r.toolchainFor("CMakeBuild")
-	extra, err := r.executionBudget().CMakeBuildArgs(extraArgs, parallelEnvironment())
-	if err != nil {
-		fatalScript(r.pkgName, "CMakeBuild", "%v", err)
+func (r *runtimeEnv) runCMakeStage(pkg *Package, install bool, extraArgs ...string) {
+	op, phase := "CMakeBuild", "build"
+	if install {
+		op, phase = "CMakeInstall", "install"
 	}
-	plan, err := cmake.NewEngine(r.cmakeSettingsForHost(pkg, runtime.GOOS)).PlanBuild(extra)
-	if err != nil {
-		fatalScript(r.pkgName, "CMakeBuild", "%v", err)
+	r.requireExecution(op)
+	r.toolchainFor(op)
+	var (
+		extra []string
+		plan  cmake.Plan
+		err   error
+	)
+	if install {
+		extra, err = r.executionBudget().CMakeInstallArgs(extraArgs, parallelEnvironment())
+	} else {
+		extra, err = r.executionBudget().CMakeBuildArgs(extraArgs, parallelEnvironment())
 	}
-	r.runCapturedCMake("CMakeBuild", "build", plan)
-}
-
-func (r *runtimeEnv) cmakeInstall(pkg *Package, extraArgs ...string) {
-	r.requireExecution("CMakeInstall")
-	r.toolchainFor("CMakeInstall")
-	extra, err := r.executionBudget().CMakeInstallArgs(extraArgs, parallelEnvironment())
 	if err != nil {
-		fatalScript(r.pkgName, "CMakeInstall", "%v", err)
+		fatalScript(r.pkgName, op, "%v", err)
 	}
-	plan, err := cmake.NewEngine(r.cmakeSettingsForHost(pkg, runtime.GOOS)).PlanInstall(extra)
+	engine := cmake.NewEngine(r.cmakeSettingsForHost(pkg, runtime.GOOS))
+	if install {
+		plan, err = engine.PlanInstall(extra)
+	} else {
+		plan, err = engine.PlanBuild(extra)
+	}
 	if err != nil {
-		fatalScript(r.pkgName, "CMakeInstall", "%v", err)
+		fatalScript(r.pkgName, op, "%v", err)
 	}
-	r.runCapturedCMake("CMakeInstall", "install", plan)
+	r.runCapturedCMake(op, phase, plan)
 }
 
 func (r *runtimeEnv) runCapturedCMake(op, phase string, plan cmake.Plan) {
@@ -490,18 +438,19 @@ func (r *runtimeEnv) runCapturedCMake(op, phase string, plan cmake.Plan) {
 	}
 	output, err := r.runCMakeCaptured(phase, plan.Dir, plan.Executable, plan.Args)
 	summary, detail := renderCMakeOutput(phase, output)
-	if err != nil {
-		printCMakeDetail(detail, vlog.IsQuiet())
+	logVerbose := func() {
 		for _, line := range splitCMakeLines(output) {
 			vlog.Verbose("%s", line)
 		}
+	}
+	if err != nil {
+		printCMakeDetail(detail, vlog.IsQuiet())
+		logVerbose()
 		fatalScript(r.pkgName, op, "%v", err)
 	}
 	vlog.Info("%s", summary)
 	printCMakeDetail(detail, false)
-	for _, line := range splitCMakeLines(output) {
-		vlog.Verbose("%s", line)
-	}
+	logVerbose()
 }
 
 func (r *runtimeEnv) runCMakeCaptured(phase, dir, executable string, args []string) (string, error) {

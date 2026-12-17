@@ -4,7 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/lockfile"
@@ -49,13 +50,7 @@ func (s *sourceStage) prepareAllPackages() error {
 
 func (s *sourceStage) prepareContainers(downloadLog *sourceDownloadLog) error {
 	neededContainers := NeededContainers(s.rc.ctx.DepGraph, s.conf.needed)
-	containerIDs := make([]string, 0, len(neededContainers))
-	for id := range neededContainers {
-		containerIDs = append(containerIDs, id)
-	}
-	sort.Strings(containerIDs)
-
-	for _, id := range containerIDs {
+	for _, id := range slices.Sorted(maps.Keys(neededContainers)) {
 		c := s.rc.ctx.DepGraph.Containers[id]
 		if c == nil || c.IsLocal() {
 			continue
@@ -256,27 +251,28 @@ func (s *sourceStage) registryCommit(repoName string) (string, error) {
 }
 
 func (s *sourceStage) verifyLockBeforePrepare() error {
-	// 1. Check needed external containers.
-	neededContainers := NeededContainers(s.rc.ctx.DepGraph, s.conf.needed)
-	containerIDs := make([]string, 0, len(neededContainers))
-	for id := range neededContainers {
-		containerIDs = append(containerIDs, id)
-	}
-	sort.Strings(containerIDs)
-	for _, id := range containerIDs {
-		c := s.rc.ctx.DepGraph.Containers[id]
-		if c == nil || c.IsLocal() || c.IsLinked() || c.IsLocalPath() {
-			continue
-		}
+	checkLockedEntry := func(query resolver.LockQuery, id string) error {
 		if s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty() {
 			return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
 		}
-		query := s.rc.ctx.lockQuery().Containers()
 		if problem, bad := query.LockEntryProblem(id, true); bad {
 			return problem.Error(id)
 		}
 		if problem, mismatch := query.PinLockMismatch(id); mismatch {
 			return problem.Error(id)
+		}
+		return nil
+	}
+
+	// 1. Check needed external containers.
+	neededContainers := NeededContainers(s.rc.ctx.DepGraph, s.conf.needed)
+	for _, id := range slices.Sorted(maps.Keys(neededContainers)) {
+		c := s.rc.ctx.DepGraph.Containers[id]
+		if c == nil || c.IsLocal() || c.IsLinked() || c.IsLocalPath() {
+			continue
+		}
+		if err := checkLockedEntry(s.rc.ctx.lockQuery().Containers(), id); err != nil {
+			return err
 		}
 		if c.IsRegistry() {
 			locked, _ := s.rc.ctx.Lock.GetContainer(id)
@@ -297,21 +293,11 @@ func (s *sourceStage) verifyLockBeforePrepare() error {
 			continue
 		}
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if node == nil || !node.HasOwnGit() {
+		if node == nil || !node.HasOwnGit() || isLocalSourceLink(node) {
 			continue
 		}
-		if node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
-			continue
-		}
-		if s.rc.ctx.Lock == nil || s.rc.ctx.Lock.IsEmpty() {
-			return fmt.Errorf("--locked: vmake.lock is out of date or missing; run 'vmake deps sync' or 'vmake deps update'")
-		}
-		query := s.rc.ctx.lockQuery().Sources()
-		if problem, bad := query.LockEntryProblem(name, true); bad {
-			return problem.Error(name)
-		}
-		if problem, mismatch := query.PinLockMismatch(name); mismatch {
-			return problem.Error(name)
+		if err := checkLockedEntry(s.rc.ctx.lockQuery().Sources(), name); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -508,19 +494,15 @@ func acquireStorageOwners(ctx *RuntimeContext, needed NeededSet) error {
 	if ctx.Locks == nil {
 		return nil
 	}
-	seen := make(map[string]bool)
-	var owners []string
+	owners := make(map[string]bool)
 	for name := range needed {
 		node := ctx.DepGraph.Packages[name]
 		if node == nil || node.IsLocal() {
 			continue
 		}
-		owner := remoteOwnerName(ctx, name)
-		if owner != "" && !seen[owner] {
-			seen[owner] = true
-			owners = append(owners, owner)
+		if owner := remoteOwnerName(ctx, name); owner != "" {
+			owners[owner] = true
 		}
 	}
-	sort.Strings(owners)
-	return ctx.Locks.AcquireOwnersContext(ctx.Context, owners)
+	return ctx.Locks.AcquireOwnersContext(ctx.Context, slices.Sorted(maps.Keys(owners)))
 }

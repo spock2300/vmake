@@ -2,9 +2,11 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,10 +75,7 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	}
 	fatalErr(validateTagVersion(newVersion))
 
-	msg := gitTagMsg
-	if msg == "" {
-		msg = fmt.Sprintf("Release %s", newVersion)
-	}
+	msg := cmp.Or(gitTagMsg, fmt.Sprintf("Release %s", newVersion))
 
 	commit, err := iexec.RunInDir("git", dir, gitcmd.Args("rev-parse", "--short", "HEAD")...)
 	fatalErr(err)
@@ -112,10 +111,10 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 
 	app.printf("Creating tag %s...\n", newVersion)
 
-	fatalErr(createAnnotatedTag(dir, newVersion, msg))
+	fatalErr(iexec.RunToStdout(dir, "git", gitcmd.Args("tag", "-a", newVersion, "-m", msg)...))
 	app.printf("  Created tag: %s\n", newVersion)
 
-	fatalErr(updateLatestTag(dir))
+	fatalErr(iexec.RunToStdout(dir, "git", gitcmd.Args("tag", "-f", "latest")...))
 	app.printf("  Updated tag: latest -> %s\n", newVersion)
 
 	if !gitTagNoPush {
@@ -126,9 +125,10 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	app.printf("Done!\n")
 }
 
+var strictVersionRe = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+
 func checkStagedChanges(dir string) error {
-	_, err := iexec.RunInDir("git", dir, gitcmd.Args("diff", "--cached", "--quiet")...)
-	if err != nil {
+	if _, err := iexec.RunInDir("git", dir, gitcmd.Args("diff", "--cached", "--quiet")...); err != nil {
 		return fmt.Errorf("staging area has uncommitted changes, please commit first")
 	}
 	return nil
@@ -139,35 +139,24 @@ func getLatestTag(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to list tags: %w", err)
 	}
-
-	lines := strings.Split(string(output), "\n")
-	for _, line := range lines {
+	for line := range strings.SplitSeq(string(output), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || line == "latest" {
-			continue
-		}
-		if isValidVersion(line) {
+		if strictVersionRe.MatchString(line) {
 			return line, nil
 		}
 	}
-
 	return "v0.0.0", nil
 }
 
-func isValidVersion(s string) bool {
-	matched, _ := regexp.MatchString(`^v\d+\.\d+\.\d+$`, s)
-	return matched
-}
-
 func normalizeVersion(s string) (string, error) {
-	matched, _ := regexp.MatchString(`^v?\d+\.\d+\.\d+$`, s)
-	if !matched {
+	v := s
+	if !strings.HasPrefix(v, "v") {
+		v = "v" + v
+	}
+	if !strictVersionRe.MatchString(v) {
 		return "", fmt.Errorf("invalid version format '%s', expected vX.Y.Z", s)
 	}
-	if !strings.HasPrefix(s, "v") {
-		s = "v" + s
-	}
-	return s, nil
+	return v, nil
 }
 
 func validateTagVersion(version string) error {
@@ -210,24 +199,14 @@ func bumpVersion(tag string, major, minor bool) (string, error) {
 	return fmt.Sprintf("v%d.%d.%d", majorNum, minorNum, patchNum), nil
 }
 
-func createAnnotatedTag(dir, version, msg string) error {
-	return iexec.RunToStdout(dir, "git", gitcmd.Args("tag", "-a", version, "-m", msg)...)
-}
-
-func updateLatestTag(dir string) error {
-	return iexec.RunToStdout(dir, "git", gitcmd.Args("tag", "-f", "latest")...)
-}
-
 func pushTags(dir, version string) error {
 	remote, err := getRemoteName(dir)
 	if err != nil {
 		return err
 	}
-
 	if err := iexec.RunToStdout(dir, "git", gitcmd.Args("push", "--atomic", remote, "HEAD", version)...); err != nil {
 		return err
 	}
-
 	return iexec.RunToStdout(dir, "git", gitcmd.Args("push", "--force", remote, "latest")...)
 }
 
@@ -236,17 +215,12 @@ func getRemoteName(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to get remote: %w", err)
 	}
-
 	remotes := strings.Fields(string(output))
-	for _, r := range remotes {
-		if r == "origin" {
-			return "origin", nil
-		}
+	if slices.Contains(remotes, "origin") {
+		return "origin", nil
 	}
-
 	if len(remotes) > 0 {
 		return remotes[0], nil
 	}
-
 	return "", fmt.Errorf("no git remote found")
 }

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -77,7 +76,7 @@ func containerVersionKey(ctx *RuntimeContext, containerID string, c *resolver.Co
 }
 
 func sourceVersionKey(ctx *RuntimeContext, name string, node *resolver.PackageNode) (string, string, bool) {
-	if node != nil && node.Source != nil && node.Source.Link != nil && node.Source.Link.LocalSource {
+	if isLocalSourceLink(node) {
 		return resolver.LocalLinkVersion, node.Source.Link.Commit, true
 	}
 	decision := ctx.lockQuery().Sources().Decide(name, "", "")
@@ -101,8 +100,8 @@ func configRootOverrides(ctx *RuntimeContext) []string {
 		var out []string
 		for _, u := range ctx.ResolvedConfig.Units {
 			for _, r := range u.Roots {
-				if r != "" && !slices.Contains(out, r) {
-					out = append(out, r)
+				if r != "" {
+					out = appendUniqueString(out, r)
 				}
 			}
 		}
@@ -190,7 +189,7 @@ func computeRootSeedsForDeps(graph *resolver.Graph, activeDeps map[string][]stri
 			}
 		}
 	}
-	sort.Strings(roots)
+	slices.Sort(roots)
 	return roots, nil
 }
 
@@ -272,7 +271,11 @@ type LayoutFacts struct {
 	KConfigHash string
 }
 
-func (m LayoutFacts) withArtifactConfig(extra string) string {
+func (m LayoutFacts) keyExtra(version, patchHash string) string {
+	extra := build.JoinKeyExtra(version, m.Commit, m.FlagsHash, patchHash)
+	if m.SourceLink != "" {
+		extra += m.SourceLink + "\x00"
+	}
 	if m.KConfigHash != "" {
 		extra += "kconfig=" + m.KConfigHash + "\x00"
 	}
@@ -280,25 +283,11 @@ func (m LayoutFacts) withArtifactConfig(extra string) string {
 }
 
 func (m LayoutFacts) localExtra() string {
-	// Buildscript text is intentionally not part of the build-directory key:
-	// a comment-only build.go edit must not discard every action record. The
-	// commands, includes, defines and file lists produced by the script are
-	// captured by each action signature instead.
-	extra := build.JoinKeyExtra("", m.Commit, m.FlagsHash, "")
-	if m.SourceLink != "" {
-		extra += m.SourceLink + "\x00"
-	}
-	return m.withArtifactConfig(extra)
+	return m.keyExtra("", "")
 }
 
 func (m LayoutFacts) remoteExtra() string {
-	// Patch and source identity affect the materialized tree, so they stay in
-	// the remote build-directory key. Buildscript text is action-level.
-	extra := build.JoinKeyExtra(m.Version, m.Commit, m.FlagsHash, m.PatchHash)
-	if m.SourceLink != "" {
-		extra += m.SourceLink + "\x00"
-	}
-	return m.withArtifactConfig(extra)
+	return m.keyExtra(m.Version, m.PatchHash)
 }
 
 type pkgKey struct {

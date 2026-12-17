@@ -10,9 +10,7 @@ type TargetRegistry struct {
 }
 
 func NewTargetRegistry() *TargetRegistry {
-	return &TargetRegistry{
-		targets: make(map[string]*Target),
-	}
+	return newOwnedTargetRegistry("")
 }
 
 func newOwnedTargetRegistry(pkgName string) *TargetRegistry {

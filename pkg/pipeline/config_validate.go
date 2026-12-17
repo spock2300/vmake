@@ -2,10 +2,11 @@ package pipeline
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -21,12 +22,7 @@ func validateConfigVisibility(ctx *RuntimeContext) error {
 	if ctx == nil || ctx.Config == nil || len(ctx.Config.Entries) == 0 {
 		return nil
 	}
-	pkgNames := make([]string, 0, len(ctx.Config.Entries))
-	for pkgName := range ctx.Config.Entries {
-		pkgNames = append(pkgNames, pkgName)
-	}
-	sort.Strings(pkgNames)
-	for _, pkgName := range pkgNames {
+	for _, pkgName := range slices.Sorted(maps.Keys(ctx.Config.Entries)) {
 		entry := ctx.Config.Entries[pkgName]
 		if entry == nil {
 			continue
@@ -38,12 +34,7 @@ func validateConfigVisibility(ctx *RuntimeContext) error {
 		if len(entry.Options) == 0 || len(pkgOpts) == 0 {
 			continue
 		}
-		optNames := make([]string, 0, len(entry.Options))
-		for k := range entry.Options {
-			optNames = append(optNames, k)
-		}
-		sort.Strings(optNames)
-		for _, k := range optNames {
+		for _, k := range slices.Sorted(maps.Keys(entry.Options)) {
 			if opt := pkgOpts[k]; opt != nil && !opt.IsGlobal() && isExternalInternalOption(ctx, pkgName, opt) {
 				return fmt.Errorf("entries.%s.options.%s: option is internal to container %q and cannot be set externally", pkgName, k, packageContainerID(ctx, pkgName))
 			}
@@ -90,12 +81,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 				return fmt.Errorf("global.toolchain: %w", err)
 			}
 		}
-		optNames := make([]string, 0, len(ctx.Config.Global.Options))
-		for k := range ctx.Config.Global.Options {
-			optNames = append(optNames, k)
-		}
-		sort.Strings(optNames)
-		for _, k := range optNames {
+		for _, k := range slices.Sorted(maps.Keys(ctx.Config.Global.Options)) {
 			val := ctx.Config.Global.Options[k]
 			if k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
 				if val != nil {
@@ -114,12 +100,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 		}
 	}
 
-	pkgNames := make([]string, 0, len(ctx.Config.Entries))
-	for pkgName := range ctx.Config.Entries {
-		pkgNames = append(pkgNames, pkgName)
-	}
-	sort.Strings(pkgNames)
-	for _, pkgName := range pkgNames {
+	for _, pkgName := range slices.Sorted(maps.Keys(ctx.Config.Entries)) {
 		if needed != nil && !needed.Has(pkgName) {
 			continue
 		}
@@ -129,12 +110,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 		}
 		isHost := isHostPackage(ctx, pkgName)
 		pkgOpts := ctx.facts().options[pkgName]
-		optNames := make([]string, 0, len(entry.Options))
-		for k := range entry.Options {
-			optNames = append(optNames, k)
-		}
-		sort.Strings(optNames)
-		for _, k := range optNames {
+		for _, k := range slices.Sorted(maps.Keys(entry.Options)) {
 			val := entry.Options[k]
 			switch k {
 			case api.ToolchainOptionName:
@@ -182,7 +158,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 				graphPkgs = append(graphPkgs, pkgName)
 			}
 		}
-		sort.Strings(graphPkgs)
+		slices.Sort(graphPkgs)
 		hostEC := evaluateForPackages(ctx, needed)
 		for _, pkgName := range graphPkgs {
 			tcName := hostEC.PackageToolchain(pkgName)
@@ -201,12 +177,7 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 	}
 
 	if ctx.Config.Global != nil {
-		optNames := make([]string, 0, len(ctx.Config.Global.Options))
-		for k := range ctx.Config.Global.Options {
-			optNames = append(optNames, k)
-		}
-		sort.Strings(optNames)
-		for _, k := range optNames {
+		for _, k := range slices.Sorted(maps.Keys(ctx.Config.Global.Options)) {
 			if k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
 				continue
 			}
@@ -215,28 +186,23 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 				continue
 			}
 			if ctx.facts().globalOptions[k] == nil {
-				avail := sortedOptMapKeys(ctx.facts().globalOptions)
+				avail := slices.Sorted(maps.Keys(ctx.facts().globalOptions))
 				issues = append(issues, fmt.Sprintf("global.options.%s: unknown global option (available: %s)", k, strings.Join(avail, ", ")))
 			}
 		}
 	}
 
-	pkgNames := make([]string, 0, len(ctx.Config.Entries))
-	for pkgName := range ctx.Config.Entries {
-		pkgNames = append(pkgNames, pkgName)
-	}
-	sort.Strings(pkgNames)
 	unreachableLabel := "active root"
 	if spec != nil {
 		unreachableLabel = "unit root"
 	}
-	for _, pkgName := range pkgNames {
+	for _, pkgName := range slices.Sorted(maps.Keys(ctx.Config.Entries)) {
 		entry := ctx.Config.Entries[pkgName]
 		if entry == nil {
 			continue
 		}
 		if ctx.DepGraph.Packages[pkgName] == nil {
-			if spec != nil && isEntryPurelyShared(spec, pkgName, entry) {
+			if spec.EntryOnlyFromShared(pkgName) {
 				continue
 			}
 			if rel, ok := api.LocalRelPath(pkgName); ok && ctx.WorkDir != "" {
@@ -253,7 +219,7 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 			continue
 		}
 		if !needed[pkgName] {
-			if spec != nil && isEntryPurelyShared(spec, pkgName, entry) {
+			if spec.EntryOnlyFromShared(pkgName) {
 				continue
 			}
 			issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from %s", pkgName, unreachableLabel))
@@ -264,21 +230,16 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 			continue
 		}
 		pkgOpts := ctx.facts().options[pkgName]
-		optNames := make([]string, 0, len(entry.Options))
-		for k := range entry.Options {
-			optNames = append(optNames, k)
-		}
-		sort.Strings(optNames)
-		for _, k := range optNames {
+		for _, k := range slices.Sorted(maps.Keys(entry.Options)) {
 			if k == api.ToolchainOptionName || k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
 				continue
 			}
 			opt := pkgOpts[k]
+			if (opt != nil && opt.IsGlobal()) || (opt == nil && ctx.facts().globalOptions[k] != nil) {
+				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is global; set it under global instead", pkgName, k))
+				continue
+			}
 			if opt == nil {
-				if gOpt := ctx.facts().globalOptions[k]; gOpt != nil {
-					issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is global; set it under global instead", pkgName, k))
-					continue
-				}
 				avail := sortedVisibleOptionNames(ctx, pkgName, pkgOpts)
 				if len(avail) == 0 {
 					issues = append(issues, fmt.Sprintf("entries.%s.options.%s: unknown option (package declares no options)", pkgName, k))
@@ -287,9 +248,7 @@ func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, n
 				}
 				continue
 			}
-			if opt.IsGlobal() {
-				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is global; set it under global instead", pkgName, k))
-			} else if isExternalInternalOption(ctx, pkgName, opt) {
+			if isExternalInternalOption(ctx, pkgName, opt) {
 				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is internal to container %q and cannot be set externally", pkgName, k, packageContainerID(ctx, pkgName)))
 			}
 		}
@@ -354,13 +313,4 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 	}
 
 	return issues, nil
-}
-
-func sortedOptMapKeys(opts map[string]*api.Option) []string {
-	keys := make([]string, 0, len(opts))
-	for k := range opts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

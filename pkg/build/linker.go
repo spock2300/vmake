@@ -167,15 +167,11 @@ func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir st
 	if policy.TargetOS == "darwin" {
 		return l.machoBinaryCommand(in, policy.CXX, workDir)
 	}
-	objs := in.objs
+	objs := commandPaths(workDir, in.objs)
 	libs := in.libs
-	ldflags := in.ldflags
-	outputPath := in.outputPath
-	linkerScript := in.linkerScript
-	objs = commandPaths(workDir, objs)
-	ldflags = commandFlags(workDir, ldflags)
-	outputPath = commandPath(workDir, outputPath)
-	linkerScript = commandPath(workDir, linkerScript)
+	ldflags := commandFlags(workDir, in.ldflags)
+	outputPath := commandPath(workDir, in.outputPath)
+	linkerScript := commandPath(workDir, in.linkerScript)
 	policy.VersionScript = commandPath(workDir, policy.VersionScript)
 	args := []string{"-o", outputPath}
 	if linkerScript != "" {
@@ -219,13 +215,10 @@ func (l *Linker) machoBinaryCommand(in binaryLinkInput, cxx bool, workDir string
 	if in.linkerScript != "" {
 		return commandSpec{}, fmt.Errorf("linker scripts are not supported for Mach-O targets")
 	}
-	objs := in.objs
+	objs := commandPaths(workDir, in.objs)
 	libs := in.libs
-	ldflags := in.ldflags
-	outputPath := in.outputPath
-	objs = commandPaths(workDir, objs)
-	ldflags = commandFlags(workDir, ldflags)
-	outputPath = commandPath(workDir, outputPath)
+	ldflags := commandFlags(workDir, in.ldflags)
+	outputPath := commandPath(workDir, in.outputPath)
 	args := []string{"-o", outputPath}
 	var objectFiles, staticArchives, dynamicLibs []string
 	for _, path := range objs {
@@ -349,11 +342,9 @@ func relocatableLinkFlags(flagGroups ...[]string) []string {
 	seenPair := make(map[[2]string]bool)
 
 	addSingle := func(flag string) {
-		if flag == "" || seenSingle[flag] {
-			return
+		if flag != "" {
+			appendUnique(&out, seenSingle, flag)
 		}
-		seenSingle[flag] = true
-		out = append(out, flag)
 	}
 	addPair := func(flag, val string) {
 		key := [2]string{flag, val}

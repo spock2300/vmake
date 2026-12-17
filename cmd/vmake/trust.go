@@ -48,6 +48,30 @@ func (app *cliApp) remoteScriptTrustChecker(src buildscript.Source) error {
 	return app.checkScriptTrust(src, false)
 }
 
+func verifyTrust(kind, name, url string, readOnly bool) (bool, *truststore.Store, error) {
+	if readOnly {
+		trusted, err := truststore.VerifyExisting(trustStorePath(), kind, name, url)
+		return trusted, nil, err
+	}
+	store, err := openTrustStore()
+	if err != nil {
+		return false, nil, err
+	}
+	trusted, err := store.Verify(kind, name, url)
+	return trusted, store, err
+}
+
+func revokeTrust(kind, name string) error {
+	if err := gitstore.ValidateName(name); err != nil {
+		return err
+	}
+	store, err := openTrustStore()
+	if err != nil {
+		return err
+	}
+	return store.Revoke(kind, name)
+}
+
 func (app *cliApp) checkScriptTrust(src buildscript.Source, readOnly bool) error {
 	if trustAllEnabled() {
 		return nil
@@ -61,16 +85,7 @@ func (app *cliApp) checkScriptTrust(src buildscript.Source, readOnly bool) error
 		repoURL = src.RepoURL
 		fromManifest = true
 	}
-	var store *truststore.Store
-	var trusted bool
-	if readOnly {
-		trusted, err = truststore.VerifyExisting(trustStorePath(), trustKindRepo, src.Repo, repoURL)
-	} else {
-		store, err = openTrustStore()
-		if err == nil {
-			trusted, err = store.Verify(trustKindRepo, src.Repo, repoURL)
-		}
-	}
+	trusted, store, err := verifyTrust(trustKindRepo, src.Repo, repoURL, readOnly)
 	if err != nil {
 		return err
 	}
@@ -114,11 +129,8 @@ func repoScriptTrusted(name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	store, err := openTrustStore()
-	if err != nil {
-		return false, err
-	}
-	return store.Verify(trustKindRepo, name, repoURL)
+	trusted, _, err := verifyTrust(trustKindRepo, name, repoURL, false)
+	return trusted, err
 }
 
 func (app *cliApp) addTrustedRepo(name string) error {
@@ -166,14 +178,7 @@ func (app *cliApp) addTrustedRepoWithURL(name, explicitURL string) error {
 }
 
 func removeTrustedRepo(name string) error {
-	if err := gitstore.ValidateName(name); err != nil {
-		return err
-	}
-	store, err := openTrustStore()
-	if err != nil {
-		return err
-	}
-	return store.Revoke(trustKindRepo, name)
+	return revokeTrust(trustKindRepo, name)
 }
 
 func revokeRepoTrustBestEffort(name string) {
@@ -194,46 +199,30 @@ func verifyExtension(name string, readOnly bool) (bool, error) {
 	if !mgr.Exists(name) {
 		return false, nil
 	}
-	if readOnly {
-		return truststore.VerifyExisting(trustStorePath(), trustKindExtension, name, mgr.URL(name))
-	}
-	store, err := openTrustStore()
-	if err != nil {
-		return false, err
-	}
-	return store.Verify(trustKindExtension, name, mgr.URL(name))
+	trusted, _, err := verifyTrust(trustKindExtension, name, mgr.URL(name), readOnly)
+	return trusted, err
 }
 
 func (app *cliApp) trustExtension(name string) error {
 	mgr := plugin.NewManager(vmakeDir)
-	lock, err := mgr.LockRepo(name, true)
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-	if !mgr.Exists(name) {
-		return fmt.Errorf("extension repository %q not found", name)
-	}
-	store, err := openTrustStore()
-	if err != nil {
-		return err
-	}
-	if err := store.Trust(trustKindExtension, name, mgr.URL(name)); err != nil {
-		return err
-	}
-	if !vlog.IsQuiet() {
-		app.printf("Trusted extension '%s' (recorded in %s)\n", name, trustStorePath())
-	}
-	return nil
+	return withLockedExtRepo(mgr, name, func() error {
+		if !mgr.Exists(name) {
+			return fmt.Errorf("extension repository %q not found", name)
+		}
+		store, err := openTrustStore()
+		if err != nil {
+			return err
+		}
+		if err := store.Trust(trustKindExtension, name, mgr.URL(name)); err != nil {
+			return err
+		}
+		if !vlog.IsQuiet() {
+			app.printf("Trusted extension '%s' (recorded in %s)\n", name, trustStorePath())
+		}
+		return nil
+	})
 }
 
 func revokeExtension(name string) error {
-	if err := gitstore.ValidateName(name); err != nil {
-		return err
-	}
-	store, err := openTrustStore()
-	if err != nil {
-		return err
-	}
-	return store.Revoke(trustKindExtension, name)
+	return revokeTrust(trustKindExtension, name)
 }

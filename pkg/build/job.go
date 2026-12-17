@@ -1,9 +1,11 @@
 package build
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -40,17 +42,19 @@ func (p PackageSpec) publishSourceDir() string {
 
 func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defaultPlatform api.Platform) PackageSpec {
 	if spec.Info == nil {
-		switch {
-		case spec.Layout != nil && (spec.Layout.Dirs.SourceDir != "" || spec.Layout.Ready || spec.Layout.BuildKey != ""):
+		if spec.Layout != nil && (spec.Layout.Dirs.SourceDir != "" || spec.Layout.Ready || spec.Layout.BuildKey != "") {
 			spec.Info = spec.Layout.PkgInfo()
-		case spec.WorkspaceDir != "":
-			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.WorkspaceDir}}
-		case spec.BuildCtx != nil && spec.BuildCtx.RecipeDir() != "":
-			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.BuildCtx.RecipeDir()}}
-		case spec.BuildCtx != nil && spec.BuildCtx.SourceDir() != "":
-			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.BuildCtx.SourceDir()}}
-		case spec.Pkg != nil && spec.Pkg.RecipeDir() != "":
-			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.Pkg.RecipeDir()}}
+		} else {
+			var ctxRecipe, ctxSource, pkgRecipe string
+			if spec.BuildCtx != nil {
+				ctxRecipe, ctxSource = spec.BuildCtx.RecipeDir(), spec.BuildCtx.SourceDir()
+			}
+			if spec.Pkg != nil {
+				pkgRecipe = spec.Pkg.RecipeDir()
+			}
+			if dir := cmp.Or(spec.WorkspaceDir, ctxRecipe, ctxSource, pkgRecipe); dir != "" {
+				spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir}}
+			}
 		}
 	}
 	if spec.SrcCodeDir == "" && spec.BuildCtx != nil {
@@ -192,13 +196,7 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	}
 	pkgProfiles := make(map[string]*toolProfile, len(demands))
 
-	names := make([]string, 0, len(demands))
-	for name := range demands {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(demands)) {
 		spec := specs[name]
 		if spec.Layout == nil || !spec.Layout.Ready {
 			return nil, fmt.Errorf("package %s has no ready build layout", name)

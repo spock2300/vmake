@@ -45,59 +45,25 @@ func (ctx *BuildContext) ImportExternalBuildPlan(path string) *BuildContext {
 }
 
 func (ctx *BuildContext) declareExternalTarget(producer externalplan.Producer, target externalplan.Target) {
-	t := ctx.Target(target.Name)
-	t.SetKind(TargetKind(target.Kind))
-	if len(target.Sources) > 0 {
-		t.AddFiles(target.Sources)
-	}
-	if len(target.Includes) > 0 {
-		t.AddIncludes(target.Includes)
-	}
-	if len(target.PublicIncludes) > 0 {
-		t.AddPublicIncludes(target.PublicIncludes)
-	}
-	if len(target.Defines) > 0 {
-		t.AddDefines(target.Defines)
-	}
-	if len(target.PublicDefines) > 0 {
-		t.AddPublicDefines(target.PublicDefines)
-	}
-	if len(target.CFlags) > 0 {
-		t.AddCFlags(target.CFlags)
-	}
-	if len(target.PublicCFlags) > 0 {
-		t.AddPublicCFlags(target.PublicCFlags)
-	}
-	if len(target.CxxFlags) > 0 {
-		t.AddCxxFlags(target.CxxFlags)
-	}
-	if len(target.PublicCxxFlags) > 0 {
-		t.AddPublicCxxFlags(target.PublicCxxFlags)
-	}
-	if len(target.LdFlags) > 0 {
-		t.AddLdFlags(target.LdFlags)
-	}
-	if len(target.PublicLdFlags) > 0 {
-		t.AddPublicLdFlags(target.PublicLdFlags)
-	}
-	if len(target.Links) > 0 {
-		t.AddLinks(target.Links)
-	}
-	if len(target.PublicLinks) > 0 {
-		t.AddPublicLinks(target.PublicLinks)
-	}
-	if len(target.Deps) > 0 {
-		t.AddDeps(target.Deps)
-	}
-	if len(target.PrivateDeps) > 0 {
-		t.AddPrivateDeps(target.PrivateDeps)
-	}
-	if len(target.Inputs) > 0 {
-		t.AddInputs(target.Inputs)
-	}
-	if len(target.Outputs) > 0 {
-		t.AddOutputs(target.Outputs)
-	}
+	t := ctx.Target(target.Name).
+		SetKind(TargetKind(target.Kind)).
+		AddFiles(target.Sources).
+		AddIncludes(target.Includes).
+		AddPublicIncludes(target.PublicIncludes).
+		AddDefines(target.Defines).
+		AddPublicDefines(target.PublicDefines).
+		AddCFlags(target.CFlags).
+		AddPublicCFlags(target.PublicCFlags).
+		AddCxxFlags(target.CxxFlags).
+		AddPublicCxxFlags(target.PublicCxxFlags).
+		AddLdFlags(target.LdFlags).
+		AddPublicLdFlags(target.PublicLdFlags).
+		AddLinks(target.Links).
+		AddPublicLinks(target.PublicLinks).
+		AddDeps(target.Deps).
+		AddPrivateDeps(target.PrivateDeps).
+		AddInputs(target.Inputs).
+		AddOutputs(target.Outputs)
 	if target.Install {
 		t.SetInstall(true)
 	}

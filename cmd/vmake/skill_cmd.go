@@ -9,6 +9,7 @@ import (
 	stdfs "io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,14 +42,7 @@ func (app *cliApp) newSkillCmd() *cobra.Command {
 		Short: "Manage AI coding assistant skills",
 		Long:  "Install, uninstall, or show path for VMake AI skill.",
 	}
-	install := app.newSkillInstallCmd()
-	install.Flags().StringP("project", "p", "", "Also install to <dir>/.agents/skills/ (path used verbatim)")
-	cmd.AddCommand(install, app.newSkillUninstallCmd(), app.newSkillPathCmd())
-	return cmd
-}
-
-func (app *cliApp) newSkillInstallCmd() *cobra.Command {
-	return &cobra.Command{
+	install := &cobra.Command{
 		Use:   "install",
 		Short: "Install VMake skill for AI assistants",
 		Long: `Installs the VMake skill to ~/.agents/skills/vmake/
@@ -63,27 +57,31 @@ vmake doctor can report a copy left behind by an older binary.`,
 			app.installSkill(cmd.Flag("project").Value.String())
 		},
 	}
-}
-
-func (app *cliApp) newSkillUninstallCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "uninstall",
-		Short: "Uninstall VMake skill",
-		Run: func(cmd *cobra.Command, args []string) {
-			app.uninstallSkill()
+	install.Flags().StringP("project", "p", "", "Also install to <dir>/.agents/skills/ (path used verbatim)")
+	cmd.AddCommand(
+		install,
+		&cobra.Command{
+			Use:   "uninstall",
+			Short: "Uninstall VMake skill",
+			Run: func(cmd *cobra.Command, args []string) {
+				target := getSkillPath()
+				if err := fs.RemoveAll(target); err != nil {
+					fatalMsg("Failed to uninstall skill: %v", err)
+				}
+				app.printf("Removed %s\n", target)
+				app.println("VMake skill uninstalled.")
+			},
 		},
-	}
-}
-
-func (app *cliApp) newSkillPathCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "path",
-		Short: "Show skill installation paths",
-		Run: func(cmd *cobra.Command, args []string) {
-			app.println("Installation paths:")
-			app.printf("  Agents: %s\n", getSkillPath())
+		&cobra.Command{
+			Use:   "path",
+			Short: "Show skill installation paths",
+			Run: func(cmd *cobra.Command, args []string) {
+				app.println("Installation paths:")
+				app.printf("  Agents: %s\n", getSkillPath())
+			},
 		},
-	}
+	)
+	return cmd
 }
 
 func getSkillPath() string {
@@ -134,24 +132,25 @@ func (app *cliApp) installSkillTargets(targets []string) error {
 	return nil
 }
 
-func embeddedSkillDigest() (string, error) {
-	h := sha256.New()
-	err := stdfs.WalkDir(skillFS, "skills/vmake", func(path string, d stdfs.DirEntry, err error) error {
-		if err != nil {
+func walkSkillDocs(fn func(rel string, content []byte) error) error {
+	return stdfs.WalkDir(skillFS, "skills/vmake", func(path string, d stdfs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".md") {
 			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".md") {
-			return nil
-		}
-		rel := strings.TrimPrefix(path, "skills/vmake/")
-		if rel == "references/cli.md" {
-			return nil
 		}
 		content, err := skillFS.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(h, "%s\x00%s\x00", rel, content)
+		return fn(strings.TrimPrefix(path, "skills/vmake/"), content)
+	})
+}
+
+func embeddedSkillDigest() (string, error) {
+	h := sha256.New()
+	err := walkSkillDocs(func(rel string, content []byte) error {
+		if rel != "references/cli.md" {
+			fmt.Fprintf(h, "%s\x00%s\x00", rel, content)
+		}
 		return nil
 	})
 	if err != nil {
@@ -192,46 +191,16 @@ func readSkillManifest(dir string) (skillManifest, error) {
 	return m, nil
 }
 
-func (app *cliApp) uninstallSkill() {
-	targets := []string{getSkillPath()}
-	for _, target := range targets {
-		if err := fs.RemoveAll(target); err != nil {
-			fatalMsg("Failed to uninstall skill: %v", err)
-		}
-		app.printf("Removed %s\n", target)
-	}
-	app.println("VMake skill uninstalled.")
-}
-
 func isAlreadyInstalled(targets []string) bool {
-	for _, target := range targets {
-		if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err == nil {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(targets, func(target string) bool {
+		return fs.FileExists(filepath.Join(target, "SKILL.md"))
+	})
 }
 
 func copyEmbedToTargets(targets []string) error {
-	return stdfs.WalkDir(skillFS, "skills", func(path string, d stdfs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(path, ".md") {
-			return nil
-		}
-
-		content, err := skillFS.ReadFile(path)
-		if err != nil {
-			return err
-		}
-
+	return walkSkillDocs(func(rel string, content []byte) error {
 		for _, target := range targets {
-			relPath := strings.TrimPrefix(path, "skills/vmake/")
-			destPath := filepath.Join(target, relPath)
+			destPath := filepath.Join(target, rel)
 			if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
 				return err
 			}
@@ -289,9 +258,9 @@ func generateCLIRef(root *cobra.Command) string {
 			}
 		}
 
-		b.WriteString(fmt.Sprintf("%s`%s`", indent, usage))
+		fmt.Fprintf(&b, "%s`%s`", indent, usage)
 		if cmd.Short != "" {
-			b.WriteString(fmt.Sprintf(" - %s", cmd.Short))
+			fmt.Fprintf(&b, " - %s", cmd.Short)
 		}
 		b.WriteString("\n")
 

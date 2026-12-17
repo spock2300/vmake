@@ -1,7 +1,9 @@
 package build
 
 import (
-	"sort"
+	"cmp"
+	"maps"
+	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -59,6 +61,25 @@ func strongerActivation(cur, cand ActivationKind) ActivationKind {
 	return cur
 }
 
+func expandClosure(g *BuildGraph, out *TargetClosure, accept func(string) bool, kindFor func(string) ActivationKind) {
+	slices.Sort(out.Roots)
+	queue := append([]string(nil), out.Roots...)
+	for i := 0; i < len(queue); i++ {
+		node := g.Nodes[queue[i]]
+		if node == nil {
+			continue
+		}
+		for _, dep := range node.Deps {
+			if out.Active[dep] || g.Nodes[dep] == nil || (accept != nil && !accept(dep)) {
+				continue
+			}
+			out.Active[dep] = true
+			out.Activation[dep] = kindFor(dep)
+			queue = append(queue, dep)
+		}
+	}
+}
+
 func (g *BuildGraph) ActiveClosure(opts ClosureOptions) TargetClosure {
 	out := TargetClosure{
 		Active:     make(map[string]bool),
@@ -94,37 +115,14 @@ func (g *BuildGraph) ActiveClosure(opts ClosureOptions) TargetClosure {
 		addRoot(extra, ActivationCrossUnit)
 	}
 
-	out.Roots = make([]string, 0, len(rootSet))
-	for name := range rootSet {
-		out.Roots = append(out.Roots, name)
-	}
-	sort.Strings(out.Roots)
-
-	queue := append([]string(nil), out.Roots...)
-	for i := 0; i < len(queue); i++ {
-		node := g.Nodes[queue[i]]
-		if node == nil {
-			continue
-		}
-		for _, dep := range node.Deps {
-			if g.Nodes[dep] == nil {
-				continue
-			}
-			if !out.Active[dep] {
-				out.Active[dep] = true
-				out.Activation[dep] = strongerActivation(out.Activation[dep], ActivationOnDemand)
-				queue = append(queue, dep)
-			}
-		}
-	}
+	out.Roots = slices.Collect(maps.Keys(rootSet))
+	expandClosure(g, &out, nil, func(dep string) ActivationKind {
+		return strongerActivation(out.Activation[dep], ActivationOnDemand)
+	})
 
 	ordered := g.Order
 	if len(ordered) == 0 {
-		ordered = make([]string, 0, len(g.Nodes))
-		for fullName := range g.Nodes {
-			ordered = append(ordered, fullName)
-		}
-		sort.Strings(ordered)
+		ordered = slices.Sorted(maps.Keys(g.Nodes))
 	}
 	for _, fullName := range ordered {
 		if out.Active[fullName] {
@@ -159,18 +157,8 @@ func collectCrossUnitDeps(g *BuildGraph, order []string) []api.CrossUnitOutputEd
 			edges = append(edges, edge)
 		}
 	}
-	sort.Slice(edges, func(i, j int) bool {
-		a, b := edges[i], edges[j]
-		if a.Unit != b.Unit {
-			return a.Unit < b.Unit
-		}
-		if a.Package != b.Package {
-			return a.Package < b.Package
-		}
-		if a.Target != b.Target {
-			return a.Target < b.Target
-		}
-		return a.OutputName < b.OutputName
+	slices.SortFunc(edges, func(a, b api.CrossUnitOutputEdge) int {
+		return cmp.Or(cmp.Compare(a.Unit, b.Unit), cmp.Compare(a.Package, b.Package), cmp.Compare(a.Target, b.Target), cmp.Compare(a.OutputName, b.OutputName))
 	})
 	return edges
 }

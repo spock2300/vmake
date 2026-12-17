@@ -119,17 +119,17 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 		return nil, err
 	}
 	applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.buildCtxs)
-	targets := make(map[string]*api.Target)
-	for targetName, target := range buildCtx.GetTargets() {
-		targets[targetName] = api.SnapshotTarget(target)
-	}
-	s.allTargets[name] = targets
+	s.allTargets[name] = snapshotTargets(buildCtx)
 	s.buildCtxs[name] = buildCtx
 	return buildCtx, nil
 }
 
-func (s *declareStage) resolveDepTargets() map[string]map[string]*api.Target {
-	return s.allTargets
+func snapshotTargets(buildCtx *api.BuildContext) map[string]*api.Target {
+	targets := make(map[string]*api.Target)
+	for name, t := range buildCtx.GetTargets() {
+		targets[name] = api.SnapshotTarget(t)
+	}
+	return targets
 }
 
 // computeDepSrcDir resolves a dependency reference to that package's upstream
@@ -153,17 +153,10 @@ func (s *declareStage) computeDepSrcDir(currentPkg, depRef string) string {
 }
 
 func (s *declareStage) computeDepPackageDir(currentPkg, depRef string) string {
+	validateDirectDepPackageRef(s.rc.ctx, currentPkg, depRef)
 	pkgName := canonicalPkgRef(s.rc.ctx, currentPkg, build.ParseDependencyRef(depRef).Package)
 	if pkgName == "" || s.source.pkgDirs[pkgName] == nil {
-		validateDirectDepPackageRef(s.rc.ctx, currentPkg, depRef)
 		return ""
-	}
-	if pkgName != currentPkg && !hasDirectNodeDep(s.rc.ctx, currentPkg, pkgName) {
-		panic(&api.BuildScriptError{
-			Package: currentPkg,
-			Op:      "DepPackageDir",
-			Err:     fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q))", pkgName, currentPkg, pkgName),
-		})
 	}
 	return s.source.pkgDirs[pkgName].SourceDir
 }

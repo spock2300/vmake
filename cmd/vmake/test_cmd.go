@@ -28,53 +28,47 @@ pass/fail, exit code, signal, and output. A failing or signaled test exits 1;
 interrupting vmake with SIGINT/SIGTERM exits 130/143.`,
 		RunE: app.runTest,
 	}
-	addTestFlags(cmd)
+	addCommonBuildFlags(cmd)
 	return cmd
 }
 
 func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
-	app.commandStorageLocks()
-	return app.withReport(buildreport.CommandTest, func(report *buildreport.Report) error {
-		execution := &RuntimeContext{}
-		return app.withResolvedProject(execution, func(ctx *RuntimeContext) error {
-			if err := report.Bind(reportFacts(ctx, nil)); err != nil {
-				return err
-			}
-			if err := pipeline.ValidateTestProject(ctx); err != nil {
-				return err
-			}
-			overrides, err := app.currentBuildOverrides()
-			if err != nil {
-				return err
-			}
-			result, err := pipeline.RunBuild(ctx, BuildOptions{
-				IncludeTests: true,
-				Jobs:         jobsFlag,
-				KeepGoing:    keepGoingFlag,
-				Explain:      explainFlag,
-				Units:        append([]string(nil), app.currentCommandSession().units...),
-				Overrides:    overrides,
-			})
-			if err != nil {
-				if result != nil {
-					report.Partial(reportFacts(ctx, result), err)
-				}
-				return err
-			}
-			if err := report.Complete(reportFacts(ctx, result)); err != nil {
-				return err
-			}
-			tests, err := pipeline.RunAllTests(ctx.Context, result)
-			report.SetTestResults(reportTestFacts(tests))
-			if errors.Is(err, pipeline.ErrNoTestTargets) {
-				return nil
+	return app.withReportedProject(buildreport.CommandTest, func(ctx *RuntimeContext, report *buildreport.Report) error {
+		if err := report.Bind(reportFacts(ctx, nil)); err != nil {
+			return err
+		}
+		if err := pipeline.ValidateTestProject(ctx); err != nil {
+			return err
+		}
+		overrides, err := app.currentBuildOverrides()
+		if err != nil {
+			return err
+		}
+		result, err := pipeline.RunBuild(ctx, BuildOptions{
+			IncludeTests: true,
+			Jobs:         jobsFlag,
+			KeepGoing:    keepGoingFlag,
+			Explain:      explainFlag,
+			Units:        append([]string(nil), app.currentCommandSession().units...),
+			Overrides:    overrides,
+		})
+		if err != nil {
+			if result != nil {
+				report.Partial(reportFacts(ctx, result), err)
 			}
 			return err
-		})
+		}
+		if err := report.Complete(reportFacts(ctx, result)); err != nil {
+			return err
+		}
+		tests, err := pipeline.RunAllTests(ctx.Context, result)
+		report.SetTestResults(reportTestFacts(tests))
+		if errors.Is(err, pipeline.ErrNoTestTargets) {
+			return nil
+		}
+		return err
 	})
 }
-
-type testResult = pipeline.TestResult
 
 const (
 	buildTestOutputLimit  = pipeline.BuildTestOutputLimit

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -85,12 +84,35 @@ func (app *cliApp) openDepsInspection(execution context.Context, root string, ov
 	return session, restore, nil
 }
 
+type depsInspectFlags struct {
+	jsonOut  bool
+	locked   bool
+	offline  bool
+	setFlags []string
+	units    []string
+}
+
+func (f *depsInspectFlags) bind(cmd *cobra.Command, withUnits bool, setUsage string) {
+	cmd.Flags().BoolVar(&f.jsonOut, "json", false, "print machine-readable JSON")
+	cmd.Flags().BoolVar(&f.locked, "locked", false, "require .vmake/vmake.lock to be up-to-date")
+	cmd.Flags().BoolVar(&f.offline, "offline", false, "resolve strictly from local cache without network access")
+	cmd.Flags().StringArrayVarP(&f.setFlags, "set", "s", nil, setUsage)
+	if withUnits {
+		cmd.Flags().StringArrayVar(&f.units, "unit", nil, "select build unit(s) (repeatable; multi-unit configs only)")
+	}
+}
+
+func (f *depsInspectFlags) parseOverrides() ([]inspectOverride, error) {
+	overrides, err := parseInspectOverrides(f.setFlags)
+	if err != nil {
+		return nil, &usageError{err: err}
+	}
+	return overrides, nil
+}
+
 func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*pipeline.ProjectInspection) error) error {
 	root, err := resolveProjectRoot()
 	if err != nil {
-		if errors.Is(err, errNotInProject) {
-			return errNotInProject
-		}
 		return err
 	}
 	session, restore, failure := app.openDepsInspection(execution, root, overrides, inspectionRequest{units: units, includeAll: includeAll, includeTargets: true}, jsonOut, locked, offline)
@@ -106,14 +128,9 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 }
 
 func (app *cliApp) newDepsGraphCmd() *cobra.Command {
-	var targetLevel bool
+	var targetLevel, includeAll bool
 	var format string
-	var includeAll bool
-	var jsonOut bool
-	var locked bool
-	var offline bool
-	var setFlags []string
-	var units []string
+	var flags depsInspectFlags
 
 	cmd := &cobra.Command{
 		Use:   "graph",
@@ -133,10 +150,10 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 --unit to audit only a unit closure; single-unit output is unchanged.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut && cmd.Flags().Changed("format") {
+			if flags.jsonOut && cmd.Flags().Changed("format") {
 				return &usageError{err: fmt.Errorf("--json cannot be combined with --format")}
 			}
-			if jsonOut && targetLevel {
+			if flags.jsonOut && targetLevel {
 				return &usageError{err: fmt.Errorf("--json cannot be combined with --targets")}
 			}
 			switch format {
@@ -144,30 +161,30 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 			default:
 				return &usageError{err: fmt.Errorf("invalid --format %q (expected text, dot, or mermaid)", format)}
 			}
-			overrides, err := parseInspectOverrides(setFlags)
+			overrides, err := flags.parseOverrides()
 			if err != nil {
-				return &usageError{err: err}
+				return err
 			}
-			return app.runDepsInspection(cmd.Context(), overrides, units, includeAll, jsonOut, locked, offline, func(proj *pipeline.ProjectInspection) error {
+			return app.runDepsInspection(cmd.Context(), overrides, flags.units, includeAll, flags.jsonOut, flags.locked, flags.offline, func(proj *pipeline.ProjectInspection) error {
 				facts, err := proj.GraphFacts()
 				if err != nil {
 					return err
 				}
-				if jsonOut {
+				if flags.jsonOut {
 					env := &depsGraphEnvelope{
 						SchemaVersion: 1,
 						Command:       "deps graph",
-						Roots:         nonNilStrings(facts.Roots),
-						Packages:      nonNilStrings(facts.Packages),
-						PackageEdges:  nonNilPackageEdges(facts.PackageEdges),
-						Targets:       nonNilStrings(facts.Targets),
-						TargetEdges:   nonNilTargetEdges(facts.TargetEdges),
+						Roots:         nonNilSlice(facts.Roots),
+						Packages:      nonNilSlice(facts.Packages),
+						PackageEdges:  nonNilSlice(facts.PackageEdges),
+						Targets:       nonNilSlice(facts.Targets),
+						TargetEdges:   nonNilSlice(facts.TargetEdges),
 						Issues:        facts.Issues,
 					}
 					if proj.MultiUnit {
 						env.Units = proj.UnitNames()
 					}
-					return writeDepsJSON(cmd.OutOrStdout(), env)
+					return writePkgJSON(cmd.OutOrStdout(), env)
 				}
 				warnProjectTargetDeclareIssues(cmd.ErrOrStderr(), proj)
 				renderDepsGraph(cmd.OutOrStdout(), facts, targetLevel, format)
@@ -178,24 +195,14 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 	cmd.Flags().BoolVar(&targetLevel, "targets", false, "print target-level (<pkg>:<target>) dependency edges")
 	cmd.Flags().StringVar(&format, "format", "text", "output format: text, dot, or mermaid")
 	cmd.Flags().BoolVar(&includeAll, "all", false, "include resolved workspace packages not needed by active roots")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "print machine-readable JSON")
-	cmd.Flags().BoolVar(&locked, "locked", false, "require .vmake/vmake.lock to be up-to-date")
-	cmd.Flags().BoolVar(&offline, "offline", false, "resolve strictly from local cache without network access")
-	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
-	cmd.Flags().StringArrayVar(&units, "unit", nil, "select build unit(s) (repeatable; multi-unit configs only)")
-	cmd.RegisterFlagCompletionFunc("format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		return []string{"text", "dot", "mermaid"}, cobra.ShellCompDirectiveNoFileComp
-	})
+	flags.bind(cmd, true, "override an option for this run only (format: [@unit:][pkg:]option=value)")
+	cmd.RegisterFlagCompletionFunc("format", completeStatic("text", "dot", "mermaid"))
 	return cmd
 }
 
 func (app *cliApp) newDepsWhyCmd() *cobra.Command {
 	var allPaths bool
-	var jsonOut bool
-	var locked bool
-	var offline bool
-	var setFlags []string
-	var units []string
+	var flags depsInspectFlags
 
 	cmd := &cobra.Command{
 		Use:   "why <pkg|pkg:target>",
@@ -210,30 +217,24 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: app.completeDepsWhyArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			query := strings.TrimSpace(args[0])
-			if query == "" {
+			rawQuery := strings.TrimSpace(args[0])
+			if rawQuery == "" {
 				return &usageError{err: fmt.Errorf("empty package or target query")}
 			}
-			overrides, err := parseInspectOverrides(setFlags)
+			overrides, err := flags.parseOverrides()
+			if err != nil {
+				return err
+			}
+			query, _, units, err := resolveUnitQuery(rawQuery, flags.units)
 			if err != nil {
 				return &usageError{err: err}
 			}
-			query, unitQuery, queryErr := splitUnitQuery(strings.TrimSpace(args[0]))
-			if queryErr != nil {
-				return &usageError{err: queryErr}
-			}
-			if unitQuery != "" {
-				if len(units) > 0 && !slices.Contains(units, unitQuery) {
-					return &usageError{err: fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))}
-				}
-				units = []string{unitQuery}
-			}
-			return app.runDepsInspection(cmd.Context(), overrides, units, false, jsonOut, locked, offline, func(proj *pipeline.ProjectInspection) error {
+			return app.runDepsInspection(cmd.Context(), overrides, units, false, flags.jsonOut, flags.locked, flags.offline, func(proj *pipeline.ProjectInspection) error {
 				res, err := proj.WhyQuery(query, allPaths)
 				if err != nil {
 					return err
 				}
-				if jsonOut {
+				if flags.jsonOut {
 					env := &depsWhyEnvelope{
 						SchemaVersion: 1,
 						Command:       "deps why",
@@ -250,7 +251,7 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 					if res.MultiUnit {
 						env.Units = res.Units
 					}
-					if err := writeDepsJSON(cmd.OutOrStdout(), env); err != nil {
+					if err := writePkgJSON(cmd.OutOrStdout(), env); err != nil {
 						return err
 					}
 					if !res.Merged.Exists {
@@ -273,11 +274,8 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 					}
 				}
 				if len(chosen) == 0 {
-					for i := range res.Units {
-						if res.Units[i].Exists {
-							chosen = append(chosen, i)
-							break
-						}
+					if i := slices.IndexFunc(res.Units, func(u pipeline.UnitWhyResult) bool { return u.Exists }); i >= 0 {
+						chosen = append(chosen, i)
 					}
 				}
 				if len(chosen) == 0 {
@@ -294,19 +292,12 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 		},
 	}
 	cmd.Flags().BoolVar(&allPaths, "all", false, "show multiple dependency paths instead of only the shortest path")
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "print machine-readable JSON")
-	cmd.Flags().BoolVar(&locked, "locked", false, "require .vmake/vmake.lock to be up-to-date")
-	cmd.Flags().BoolVar(&offline, "offline", false, "resolve strictly from local cache without network access")
-	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
-	cmd.Flags().StringArrayVar(&units, "unit", nil, "select build unit(s) (repeatable; multi-unit configs only)")
+	flags.bind(cmd, true, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	return cmd
 }
 
 func (app *cliApp) newDepsCheckCmd() *cobra.Command {
-	var jsonOut bool
-	var locked bool
-	var offline bool
-	var setFlags []string
+	var flags depsInspectFlags
 
 	cmd := &cobra.Command{
 		Use:   "check",
@@ -322,16 +313,16 @@ func (app *cliApp) newDepsCheckCmd() *cobra.Command {
 Exits 0 when clean and 1 when any violation is detected.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			overrides, err := parseInspectOverrides(setFlags)
+			overrides, err := flags.parseOverrides()
 			if err != nil {
-				return &usageError{err: err}
+				return err
 			}
 			root, rootErr := resolveProjectRoot()
 			if rootErr != nil {
 				if !errors.Is(rootErr, errNotInProject) {
 					return rootErr
 				}
-				if jsonOut {
+				if flags.jsonOut {
 					return finishDepsCheck(cmd.OutOrStdout(), true, &pipeline.DepsCheckReport{
 						Issues: []pipeline.GraphIssue{pipeline.IssueFor(errNotInProject)},
 					})
@@ -339,26 +330,23 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				return errNotInProject
 			}
 
-			session, restore, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, jsonOut, locked, offline)
+			session, restore, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, flags.jsonOut, flags.locked, flags.offline)
 			if failure != nil {
 				if failure.Kind == pipeline.FailureUsage {
 					return &usageError{err: failure}
 				}
 				issue := pipeline.IssueFor(failure)
-				return finishDepsCheck(cmd.OutOrStdout(), jsonOut, &pipeline.DepsCheckReport{
+				return finishDepsCheck(cmd.OutOrStdout(), flags.jsonOut, &pipeline.DepsCheckReport{
 					Issues: []pipeline.GraphIssue{issue},
 				})
 			}
 			defer session.Close()
 			report := session.project.CheckDeps()
 			restore()
-			return finishDepsCheck(cmd.OutOrStdout(), jsonOut, report)
+			return finishDepsCheck(cmd.OutOrStdout(), flags.jsonOut, report)
 		},
 	}
-	cmd.Flags().BoolVar(&jsonOut, "json", false, "print machine-readable JSON")
-	cmd.Flags().BoolVar(&locked, "locked", false, "require .vmake/vmake.lock to be up-to-date")
-	cmd.Flags().BoolVar(&offline, "offline", false, "resolve strictly from local cache without network access")
-	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [pkg:]option=value)")
+	flags.bind(cmd, false, "override an option for this run only (format: [pkg:]option=value)")
 	return cmd
 }
 
@@ -386,20 +374,17 @@ func warnProjectTargetDeclareIssues(w io.Writer, proj *pipeline.ProjectInspectio
 }
 
 func finishDepsCheck(w io.Writer, jsonOut bool, report *pipeline.DepsCheckReport) error {
-	issues := report.Issues
-	if issues == nil {
-		issues = []pipeline.GraphIssue{}
-	}
+	issues := nonNilSlice(report.Issues)
 	status := "ok"
 	if len(issues) > 0 {
 		status = "error"
 	}
 	if jsonOut {
-		if err := writeDepsJSON(w, &depsCheckEnvelope{
+		if err := writePkgJSON(w, &depsCheckEnvelope{
 			SchemaVersion:    1,
 			Command:          "deps check",
 			Status:           status,
-			Roots:            nonNilStrings(report.Roots),
+			Roots:            nonNilSlice(report.Roots),
 			PackageCount:     report.PackageCount,
 			TargetCount:      report.TargetCount,
 			PackageEdgeCount: report.PackageEdgeCount,
@@ -484,21 +469,17 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 	case "mermaid":
 		fmt.Fprintln(w, "flowchart TD")
 		ids := make(map[string]string, len(nodes))
-		for i, n := range nodes {
-			id := fmt.Sprintf("n%d", i)
-			ids[n] = id
-			fmt.Fprintf(w, "  %s[%s]\n", id, strconv.Quote(n))
-		}
-		nextID := len(nodes)
 		ensureID := func(n string) string {
 			if id, ok := ids[n]; ok {
 				return id
 			}
-			id := fmt.Sprintf("n%d", nextID)
-			nextID++
+			id := fmt.Sprintf("n%d", len(ids))
 			ids[n] = id
 			fmt.Fprintf(w, "  %s[%s]\n", id, strconv.Quote(n))
 			return id
+		}
+		for _, n := range nodes {
+			ensureID(n)
 		}
 		for _, e := range edges {
 			fromID := ensureID(e.from)
@@ -568,56 +549,36 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 		add(s)
 	}
 
-	root, rootErr := resolveProjectRoot()
-	if rootErr != nil {
-		sort.Strings(refs)
-		return refs, cobra.ShellCompDirectiveNoFileComp
-	}
-	wantTargets := strings.Contains(toComplete, ":")
-	session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, inspectionRequest{includeAll: true, includeTargets: wantTargets}, true, false, true)
-	if err != nil {
-		sort.Strings(refs)
-		return refs, cobra.ShellCompDirectiveNoFileComp
-	}
-	defer session.Close()
-	for name := range session.ctx.DepGraph.Packages {
-		add(name)
-	}
-	for id, c := range session.ctx.DepGraph.Containers {
-		if c != nil && !c.IsLocal() {
-			add(id)
-		}
-	}
-	if wantTargets {
-		if facts, err := session.project.GraphFacts(); err == nil {
-			for _, target := range facts.Targets {
-				add(target)
+	if root, err := resolveProjectRoot(); err == nil {
+		wantTargets := strings.Contains(toComplete, ":")
+		if session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, inspectionRequest{includeAll: true, includeTargets: wantTargets}, true, false, true); err == nil {
+			defer session.Close()
+			for name := range session.ctx.DepGraph.Packages {
+				add(name)
 			}
+			for id, c := range session.ctx.DepGraph.Containers {
+				if c != nil && !c.IsLocal() {
+					add(id)
+				}
+			}
+			if wantTargets {
+				if facts, err := session.project.GraphFacts(); err == nil {
+					for _, target := range facts.Targets {
+						add(target)
+					}
+				}
+			}
+			restore()
 		}
 	}
-	restore()
 
-	sort.Strings(refs)
+	slices.Sort(refs)
 	return refs, cobra.ShellCompDirectiveNoFileComp
 }
 
-func nonNilStrings(in []string) []string {
+func nonNilSlice[T any](in []T) []T {
 	if in == nil {
-		return []string{}
-	}
-	return in
-}
-
-func nonNilPackageEdges(in []pipeline.PackageEdge) []pipeline.PackageEdge {
-	if in == nil {
-		return []pipeline.PackageEdge{}
-	}
-	return in
-}
-
-func nonNilTargetEdges(in []pipeline.TargetEdge) []pipeline.TargetEdge {
-	if in == nil {
-		return []pipeline.TargetEdge{}
+		return []T{}
 	}
 	return in
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -164,20 +165,17 @@ func exitCodeFor(err error) int {
 	if err == nil {
 		return 0
 	}
-	var exit *exitCodeError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exitCodeError](err); ok {
 		return exit.code
 	}
-	var interrupted *buildInterrupted
-	if errors.As(err, &interrupted) {
+	if interrupted, ok := errors.AsType[*buildInterrupted](err); ok {
 		return interrupted.code
 	}
 	return exitCodeForFailure(err)
 }
 
 func exitCodeForFailure(err error) int {
-	var usage *usageError
-	if errors.As(err, &usage) {
+	if _, ok := errors.AsType[*usageError](err); ok {
 		return 2
 	}
 	return 1
@@ -187,11 +185,7 @@ func exitCodeForFailure(err error) int {
 // owned by cliApp: the process storage root and the log/exec verbosity.
 func resetProcessState(env runEnv) {
 	cachedProjectDir = ""
-	if env.VmakeDir != "" {
-		vmakeDir = env.VmakeDir
-	} else {
-		vmakeDir = defaultVmakeDir
-	}
+	vmakeDir = cmp.Or(env.VmakeDir, defaultVmakeDir)
 	vlog.SetLevel(vlog.Normal)
 	exec.SetQuiet(false)
 }

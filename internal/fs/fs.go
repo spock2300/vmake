@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func EnsureDir(path string) error {
@@ -74,4 +75,25 @@ func ListDirEntries(dir string) ([]os.DirEntry, error) {
 		}
 	}
 	return result, nil
+}
+
+func WithinDir(root, path string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func ResolveContained(root, target string) (string, bool, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", false, err
+	}
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", false, err
+	}
+	realTarget = filepath.Clean(realTarget)
+	return realTarget, !WithinDir(realRoot, realTarget), nil
 }

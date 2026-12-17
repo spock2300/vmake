@@ -1,7 +1,9 @@
 package kconfig
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,13 +12,8 @@ import (
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-const defaultPrefix = "CONFIG_"
-
 func builtinPrefix(e *api.KConfigEntry) string {
-	if prefix := e.Prefix(); prefix != "" {
-		return prefix
-	}
-	return defaultPrefix
+	return cmp.Or(e.Prefix(), configPrefix)
 }
 
 func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]string, err error) {
@@ -34,13 +31,11 @@ func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]str
 	prefix = builtinPrefix(e)
 	env = make(map[string]string)
 	for _, kv := range os.Environ() {
-		if i := strings.IndexByte(kv, '='); i > 0 {
-			env[kv[:i]] = kv[i+1:]
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			env[k] = v
 		}
 	}
-	for name, value := range e.Env() {
-		env[name] = value
-	}
+	maps.Copy(env, e.Env())
 	return repo, prefix, env, nil
 }
 

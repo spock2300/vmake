@@ -2,7 +2,6 @@ package build
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -54,6 +53,33 @@ type compileSurface struct {
 	DirectPkgs   []string
 }
 
+func (g *BuildGraph) walkSurface(root *BuildNode, accept func(hop int, e nodeEdge) bool, expand func(cur *BuildNode) bool) []*BuildNode {
+	seen := map[string]bool{root.FullName: true}
+	var out []*BuildNode
+	visit := func(cur *BuildNode, hop int) {
+		for _, e := range cur.outEdges() {
+			if !accept(hop, e) {
+				continue
+			}
+			dep := g.Nodes[e.to]
+			if dep == nil || seen[dep.FullName] || g.isCrossTargetToHost(root.PkgName, dep.PkgName) {
+				continue
+			}
+			seen[dep.FullName] = true
+			out = append(out, dep)
+		}
+	}
+	visit(root, 1)
+	if expand != nil {
+		for i := 0; i < len(out); i++ {
+			if expand(out[i]) {
+				visit(out[i], 2)
+			}
+		}
+	}
+	return out
+}
+
 func (g *BuildGraph) compileSurface(fullName string) (compileSurface, error) {
 	node, err := g.GetNode(fullName)
 	if err != nil {
@@ -61,70 +87,24 @@ func (g *BuildGraph) compileSurface(fullName string) (compileSurface, error) {
 	}
 	var surf compileSurface
 
-	seen := map[string]bool{node.FullName: true}
-	var queue []*BuildNode
+	surf.Transitive = g.walkSurface(node, func(hop int, e nodeEdge) bool {
+		if hop == 1 {
+			return e.kinds.has(edgePublic | edgePrivate)
+		}
+		return e.kinds.has(edgePublic)
+	}, func(*BuildNode) bool { return true })
 
-	for _, e := range node.outEdges() {
-		if !e.kinds.has(edgePublic | edgePrivate) {
-			continue
+	surf.Direct = g.walkSurface(node, func(hop int, e nodeEdge) bool {
+		if !e.direct {
+			return false
 		}
-		dep := g.Nodes[e.to]
-		if dep == nil || seen[dep.FullName] || g.isCrossTargetToHost(node.PkgName, dep.PkgName) {
-			continue
+		if hop == 1 {
+			return e.kinds.has(edgePublic | edgePrivate)
 		}
-		seen[dep.FullName] = true
-		surf.Transitive = append(surf.Transitive, dep)
-		queue = append(queue, dep)
-	}
-
-	for i := 0; i < len(queue); i++ {
-		cur := queue[i]
-		for _, e := range cur.outEdges() {
-			if !e.kinds.has(edgePublic) {
-				continue
-			}
-			dep := g.Nodes[e.to]
-			if dep == nil || seen[dep.FullName] || g.isCrossTargetToHost(node.PkgName, dep.PkgName) {
-				continue
-			}
-			seen[dep.FullName] = true
-			surf.Transitive = append(surf.Transitive, dep)
-			queue = append(queue, dep)
-		}
-	}
-
-	seenDirect := map[string]bool{node.FullName: true}
-	var directQueue []*BuildNode
-	for _, e := range node.outEdges() {
-		if !e.direct || !e.kinds.has(edgePublic|edgePrivate) {
-			continue
-		}
-		dep := g.Nodes[e.to]
-		if dep == nil || seenDirect[dep.FullName] || g.isCrossTargetToHost(node.PkgName, dep.PkgName) {
-			continue
-		}
-		seenDirect[dep.FullName] = true
-		surf.Direct = append(surf.Direct, dep)
-		directQueue = append(directQueue, dep)
-	}
-	for i := 0; i < len(directQueue); i++ {
-		cur := directQueue[i]
-		if cur.PkgName != node.PkgName && !isGroupingUmbrellaTarget(cur.Target) {
-			continue
-		}
-		for _, e := range cur.outEdges() {
-			if !e.direct || !e.kinds.has(edgePublic) {
-				continue
-			}
-			dep := g.Nodes[e.to]
-			if dep == nil || seenDirect[dep.FullName] || g.isCrossTargetToHost(node.PkgName, dep.PkgName) {
-				continue
-			}
-			seenDirect[dep.FullName] = true
-			surf.Direct = append(surf.Direct, dep)
-			directQueue = append(directQueue, dep)
-		}
-	}
+		return e.kinds.has(edgePublic)
+	}, func(cur *BuildNode) bool {
+		return cur.PkgName == node.PkgName || isGroupingUmbrellaTarget(cur.Target)
+	})
 
 	appendUniquePkg := func(dst *[]string, seen map[string]bool, pkg string) {
 		if pkg == "" || pkg == node.PkgName || seen[pkg] || g.isCrossTargetToHost(node.PkgName, pkg) {
@@ -138,11 +118,6 @@ func (g *BuildGraph) compileSurface(fullName string) (compileSurface, error) {
 
 	for _, pkg := range node.DeclaredDepPkgs {
 		appendUniquePkg(&surf.DeclaredPkgs, seenDeclaredPkg, pkg)
-		if g.PkgMeta != nil && g.PkgMeta[pkg].Unmaterialized {
-			appendUniquePkg(&surf.DirectPkgs, seenDirectPkg, pkg)
-		}
-	}
-	for _, pkg := range node.directDeclaredPkgs {
 		if g.PkgMeta != nil && g.PkgMeta[pkg].Unmaterialized {
 			appendUniquePkg(&surf.DirectPkgs, seenDirectPkg, pkg)
 		}
@@ -211,42 +186,11 @@ func (g *BuildGraph) linkSurface(fullName string) (linkSurface, error) {
 	}
 	walkLink(node)
 
-	seenObj := make(map[string]bool)
-	for _, e := range node.outEdges() {
-		if !e.kinds.has(edgeObjectInput) {
-			continue
-		}
-		dep := g.Nodes[e.to]
-		if dep == nil || seenObj[dep.FullName] {
-			continue
-		}
-		if g.isCrossTargetToHost(node.PkgName, dep.PkgName) {
-			continue
-		}
-		seenObj[dep.FullName] = true
-		surf.ObjectInputs = append(surf.ObjectInputs, dep)
-	}
+	surf.ObjectInputs = g.walkSurface(node, func(_ int, e nodeEdge) bool {
+		return e.kinds.has(edgeObjectInput)
+	}, nil)
 
-	seenFlags := map[string]bool{node.FullName: true}
-	var flagQueue []*BuildNode
-	enqueueFlags := func(cur *BuildNode) {
-		for _, e := range cur.outEdges() {
-			dep := g.Nodes[e.to]
-			if dep == nil || seenFlags[dep.FullName] {
-				continue
-			}
-			if g.isCrossTargetToHost(node.PkgName, dep.PkgName) {
-				continue
-			}
-			seenFlags[dep.FullName] = true
-			surf.LinkFlagDeps = append(surf.LinkFlagDeps, dep)
-			flagQueue = append(flagQueue, dep)
-		}
-	}
-	enqueueFlags(node)
-	for i := 0; i < len(flagQueue); i++ {
-		enqueueFlags(flagQueue[i])
-	}
+	surf.LinkFlagDeps = g.walkSurface(node, func(int, nodeEdge) bool { return true }, func(*BuildNode) bool { return true })
 
 	surf.CXXContributors = g.cxxContributors(node)
 
@@ -346,22 +290,16 @@ func (g *BuildGraph) dependencyPackageLayers(node *BuildNode) [][]string {
 			if tName == "" {
 				continue
 			}
-			if !seenTargets[tName] {
-				seenTargets[tName] = true
-				next.targets = append(next.targets, tName)
-			}
-			pkgName := ParseDependencyRef(tName).Package
-			if pkgName != "" && !seenPkgs[pkgName] {
-				seenPkgs[pkgName] = true
-				next.pkgs = append(next.pkgs, pkgName)
+			appendUnique(&next.targets, seenTargets, tName)
+			if pkgName := ParseDependencyRef(tName).Package; pkgName != "" {
+				appendUnique(&next.pkgs, seenPkgs, pkgName)
 			}
 		}
 		if n.Target != nil && g.PkgMeta != nil {
 			if n.Target.UsesRequires() {
 				for _, depPkg := range g.PkgMeta[n.PkgName].Deps {
-					if depPkg != "" && !seenPkgs[depPkg] {
-						seenPkgs[depPkg] = true
-						next.pkgs = append(next.pkgs, depPkg)
+					if depPkg != "" {
+						appendUnique(&next.pkgs, seenPkgs, depPkg)
 					}
 				}
 			}
@@ -372,9 +310,8 @@ func (g *BuildGraph) dependencyPackageLayers(node *BuildNode) [][]string {
 				}
 				depPkg := canonicalizeBuildPkgRef(g.PkgMeta, n.PkgName, ref.Package)
 				if depPkg != "" && depPkg != n.PkgName {
-					if _, ok := g.PkgMeta[depPkg]; ok && !seenPkgs[depPkg] {
-						seenPkgs[depPkg] = true
-						next.pkgs = append(next.pkgs, depPkg)
+					if _, ok := g.PkgMeta[depPkg]; ok {
+						appendUnique(&next.pkgs, seenPkgs, depPkg)
 					}
 				}
 			}
@@ -396,9 +333,8 @@ func (g *BuildGraph) dependencyPackageLayers(node *BuildNode) [][]string {
 		for _, pkgName := range cur.pkgs {
 			if g.PkgMeta != nil {
 				for _, depPkg := range g.PkgMeta[pkgName].Deps {
-					if depPkg != "" && !seenPkgs[depPkg] {
-						seenPkgs[depPkg] = true
-						next.pkgs = append(next.pkgs, depPkg)
+					if depPkg != "" {
+						appendUnique(&next.pkgs, seenPkgs, depPkg)
 					}
 				}
 			}
@@ -409,17 +345,7 @@ func (g *BuildGraph) dependencyPackageLayers(node *BuildNode) [][]string {
 }
 
 func selectObjectLinkInputs(compiledObjs, objectInputs []string) ([]string, error) {
-	out := make([]string, 0, len(compiledObjs)+len(objectInputs))
-	for _, p := range compiledObjs {
-		if p != "" && !slices.Contains(out, p) {
-			out = append(out, p)
-		}
-	}
-	for _, p := range objectInputs {
-		if p != "" && !slices.Contains(out, p) {
-			out = append(out, p)
-		}
-	}
+	out := appendUniqueStrings(compiledObjs, objectInputs...)
 	if len(out) == 0 {
 		return nil, fmt.Errorf("object target requires at least one source file or object input")
 	}
@@ -428,21 +354,21 @@ func selectObjectLinkInputs(compiledObjs, objectInputs []string) ([]string, erro
 
 func selectStaticArchiveInputs(compiledObjs, objectInputs, depArtifacts []string) []string {
 	out := make([]string, 0, len(compiledObjs)+len(objectInputs)+len(depArtifacts))
-	appendIfNew := func(p string) {
-		if p != "" && !slices.Contains(out, p) {
-			out = append(out, p)
+	seen := make(map[string]bool, len(compiledObjs)+len(objectInputs)+len(depArtifacts))
+	for _, p := range compiledObjs {
+		if p != "" {
+			appendUnique(&out, seen, p)
 		}
 	}
-	for _, p := range compiledObjs {
-		appendIfNew(p)
-	}
 	for _, p := range depArtifacts {
-		if !isLibraryArtifact(p) {
-			appendIfNew(p)
+		if p != "" && !isLibraryArtifact(p) {
+			appendUnique(&out, seen, p)
 		}
 	}
 	for _, p := range objectInputs {
-		appendIfNew(p)
+		if p != "" {
+			appendUnique(&out, seen, p)
+		}
 	}
 	return out
 }

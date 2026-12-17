@@ -111,17 +111,15 @@ func (m *Model) layout() screen {
 		m.trialLayout(&s)
 		return s
 	}
-	if !s.tooSmall {
-		switch {
-		case m.confirmQuit:
-			s.confirm = m.confirmDialogLayout()
-			m.placeDialog(&s, s.confirm)
-			return s
-		case m.overlay != overlayNone:
-			m.fillOverlay(&s)
-			m.placeDialog(&s, s.overlay)
-			return s
-		}
+	switch {
+	case m.confirmQuit:
+		s.confirm = m.confirmDialogLayout()
+		m.placeDialog(&s, s.confirm)
+		return s
+	case m.overlay != overlayNone:
+		m.fillOverlay(&s)
+		m.placeDialog(&s, s.overlay)
+		return s
 	}
 	if reason := m.ed().DisabledReason(); reason != "" {
 		bar, tabs := m.renderScopeBar(m.width, 0, 0)
@@ -130,10 +128,8 @@ func (m *Model) layout() screen {
 		if m.ed() != nil {
 			unit = m.ed().Name()
 		}
-		label, hint := "Read-only", "Repair the configuration or use config --unset.  < > switch units · Esc exit"
-		if m.language == languageChinese {
-			label, hint = "只读", "请修复配置或使用 config --unset。< > 切换单元 · Esc 退出"
-		}
+		label := m.localized("Read-only", "只读")
+		hint := m.localized("Repair the configuration or use config --unset.  < > switch units · Esc exit", "请修复配置或使用 config --unset。< > 切换单元 · Esc 退出")
 		s.view = lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Render(fmt.Sprintf("%s\n%s %s: %s\n%s", bar, label, unit, reason, hint))
 		return s
 	}
@@ -299,10 +295,7 @@ func treePanelHeight(contentH int, filtered bool) int {
 	if filtered {
 		h--
 	}
-	if h < 1 {
-		h = 1
-	}
-	return h
+	return max(1, h)
 }
 
 func treeItemRows(contentH int, filtered bool, total int) int {
@@ -314,38 +307,54 @@ func treeItemRows(contentH int, filtered bool, total int) int {
 }
 
 func (m *Model) optionsContentHeight(contentH int) int {
-	h := contentH - m.egoGraphOuterHeight(contentH)
-	if h < 1 {
-		return 1
-	}
-	return h
+	return max(1, contentH-m.egoGraphOuterHeight(contentH))
 }
 
-func optionScrollOffset(anchor, cursorRow, total, drawH int) int {
+func clampScrollOffset(off, total, visible int) int {
+	return clamp(off, 0, max(0, total-visible))
+}
+
+func scrollOffset(anchor, cursor, total, visible int) int {
 	off := anchor
-	if cursorRow >= 0 {
-		if cursorRow < off {
-			off = cursorRow
-		}
-		if cursorRow >= off+drawH {
-			off = cursorRow - drawH + 1
-		}
-	}
-	return clamp(off, 0, max(0, total-drawH))
-}
-
-func choiceScrollOffset(anchor, cursor, total, visible int) int {
-	off := clamp(anchor, 0, max(0, total-visible))
 	if cursor < off {
 		off = cursor
-	} else if cursor >= off+visible {
+	}
+	if cursor >= off+visible {
 		off = cursor - visible + 1
 	}
-	return off
+	return clampScrollOffset(off, total, visible)
 }
 
-func detailScrollOffset(anchor, rows, total int) int {
-	return clamp(anchor, 0, max(0, total-rows))
+func stepListKey(key string, cur, page, maxVal int, vimHomeEnd bool) (int, bool) {
+	switch key {
+	case "up", "k":
+		return max(0, cur-1), true
+	case "down", "j":
+		return min(maxVal, cur+1), true
+	case "pgup":
+		if page <= 0 {
+			return cur, false
+		}
+		return max(0, cur-page), true
+	case "pgdown":
+		if page <= 0 {
+			return cur, false
+		}
+		return min(maxVal, cur+page), true
+	case "home":
+		return 0, true
+	case "end":
+		return maxVal, true
+	case "g":
+		if vimHomeEnd {
+			return 0, true
+		}
+	case "G":
+		if vimHomeEnd {
+			return maxVal, true
+		}
+	}
+	return cur, false
 }
 
 func (m *Model) syncScroll() {
@@ -375,14 +384,14 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 	var out treeLayout
 	contentWidth := max(1, m.treePanelWidth()-2)
 	var b strings.Builder
-	b.WriteString(panelTitleStyle.MaxWidth(contentWidth).Render(m.text(textPackages)) + "\n")
+	b.WriteString(styleAccentBold.MaxWidth(contentWidth).Render(m.text(textPackages)) + "\n")
 
 	var topBar string
 	if m.filterActive {
-		topBar = filterBoxActiveStyle.Render("/"+m.filterInput+"▎") + "\n"
+		topBar = styleAccentBold.Render("/"+m.filterInput+"▎") + "\n"
 	} else if m.filterInput != "" {
 		n := m.filteredMatchCount()
-		topBar = filterBoxAppliedStyle.Render(m.textf(textFilter, m.filterInput, n)) + "\n"
+		topBar = styleMuted.Render(m.textf(textFilter, m.filterInput, n)) + "\n"
 	}
 
 	filtered := m.filterActive || m.filterInput != ""
@@ -391,7 +400,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 
 	if len(m.flat) == 0 {
 		b.WriteString(topBar)
-		b.WriteString(filterBoxAppliedStyle.Render("  " + m.text(textNoMatches)))
+		b.WriteString(styleMuted.Render("  " + m.text(textNoMatches)))
 		out.content = b.String()
 		return out
 	}
@@ -447,10 +456,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 		if hasMod {
 			modLen = 2
 		}
-		avail := contentWidth - fixed - hostLen - badgeLen - modLen
-		if avail < 1 {
-			avail = 1
-		}
+		avail := max(1, contentWidth-fixed-hostLen-badgeLen-modLen)
 		if utf8.RuneCountInString(name) > avail {
 			name = truncateRunes(name, avail)
 		}
@@ -458,39 +464,39 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 		if !isSelected || !isFocused {
 			switch {
 			case isInactive:
-				name = inactivePkgStyle.Render(name)
+				name = styleMuted.Render(name)
 			case isActiveNoOpt:
-				name = treeActiveNoOptNameStyle.Render(name)
+				name = styleNoOptName.Render(name)
 			case node.IsExternal:
-				name = treeActiveRemoteNameStyle.Render(name)
+				name = styleLightText.Render(name)
 			}
 		}
 
 		if isHost {
 			if isInactive {
-				name += inactivePkgStyle.Render(" [host]")
+				name += styleMuted.Render(" [host]")
 			} else if isSelected && isFocused {
 				name += " [host]"
 			} else {
-				name += derivedFromStyle.Render(" [host]")
+				name += styleDropdown.Render(" [host]")
 			}
 		}
 
 		if count > 0 {
 			if isInactive {
-				name += inactivePkgStyle.Render(fmt.Sprintf(" (%d)", count))
+				name += styleMuted.Render(fmt.Sprintf(" (%d)", count))
 			} else {
-				name += countBadgeStyle.Render(fmt.Sprintf(" (%d)", count))
+				name += styleAccent.Render(fmt.Sprintf(" (%d)", count))
 			}
 		}
 		if hasMod {
-			name += modifiedMarkStyle.Render(" *")
+			name += styleWarningBold.Render(" *")
 		}
 
 		prefix := node.Prefix
 		if !(isSelected && isFocused) {
 			if prefix != "" {
-				prefix = treeBranchStyle.Render(prefix)
+				prefix = styleBranch.Render(prefix)
 			}
 			if iconStyle != nil {
 				icon = iconStyle.Render(icon)
@@ -510,7 +516,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 
 	if total > panelH && panelH > 1 {
 		pct := float64(m.treeOff+drawH) / float64(total) * 100
-		indicator := scrollIndicatorStyle.Render(fmt.Sprintf("  %d/%d  %.0f%%", min(m.treeCursor+1, total), total, pct))
+		indicator := styleMuted.Render(fmt.Sprintf("  %d/%d  %.0f%%", min(m.treeCursor+1, total), total, pct))
 		b.WriteString(indicator)
 	}
 
@@ -529,26 +535,26 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	if m.selectedPkg != "" {
 		title += " · " + m.packageLabel(m.selectedPkg)
 	}
-	titleLine := panelTitleStyle.Render(title)
+	titleLine := styleAccentBold.Render(title)
 	if m.selectedPkg != "" && !isSyntheticGroupPkg(m.selectedPkg) {
 		var badges []string
 		if !preconfig && m.isInactivePkg(m.selectedPkg) {
-			badges = append(badges, inactivePkgStyle.Render("◌ "+m.text(textInactiveBadge)))
+			badges = append(badges, styleMuted.Render("◌ "+m.text(textInactiveBadge)))
 		}
 		if mc := m.pkgModifiedCount(m.selectedPkg); mc > 0 {
-			badges = append(badges, modifiedMarkStyle.Render(fmt.Sprintf("* %d", mc)))
+			badges = append(badges, styleWarningBold.Render(fmt.Sprintf("* %d", mc)))
 		}
 		if ec := m.pkgExplicitUnmodifiedCount(m.selectedPkg); ec > 0 {
-			badges = append(badges, explicitMarkStyle.Render(m.textf(textExplicitBadge, ec)))
+			badges = append(badges, styleAccentBold.Render(m.textf(textExplicitBadge, ec)))
 		}
 		if dc := m.pkgDerivedCount(m.selectedPkg); dc > 0 {
-			badges = append(badges, derivedFromStyle.Render(m.textf(textDerivedBadge, dc)))
+			badges = append(badges, styleDropdown.Render(m.textf(textDerivedBadge, dc)))
 		}
 		var advBtn string
 		if hiddenAdv := m.hiddenAdvancedCount(); hiddenAdv > 0 {
-			advBtn = languageSelectorStyle.Render("[" + m.textf(textAdvancedHiddenBadge, hiddenAdv) + "]")
+			advBtn = styleDropdownBold.Render("[" + m.textf(textAdvancedHiddenBadge, hiddenAdv) + "]")
 		} else if m.showAdvanced && m.hasAdvancedOptions() {
-			advBtn = optionNameStyle.Bold(true).Render("[" + m.text(textAdvancedShownBadge) + "]")
+			advBtn = styleSuccess.Bold(true).Render("[" + m.text(textAdvancedShownBadge) + "]")
 		}
 		if advBtn != "" {
 			badges = append(badges, advBtn)
@@ -590,7 +596,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 
 	headerLines := 1
 	if m.isHostPkg(m.selectedPkg) {
-		summaryLine := optionDescStyle.Render(fmt.Sprintf("%s: host (%s/%s)", m.text(textHostPlatform), runtime.GOOS, runtime.GOARCH))
+		summaryLine := styleMuted.Render(fmt.Sprintf("%s: host (%s/%s)", m.text(textHostPlatform), runtime.GOOS, runtime.GOARCH))
 		b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(summaryLine) + "\n")
 		headerLines++
 	}
@@ -617,17 +623,14 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 		}
 	}
 
-	panelH := m.optionsContentHeight(contentH) - headerLines
-	if panelH < 1 {
-		panelH = 1
-	}
+	panelH := max(1, m.optionsContentHeight(contentH)-headerLines)
 	total := len(allRows)
 	drawH := panelH
 	if total > panelH {
 		drawH = max(1, panelH-1)
 	}
 	out.viewport = true
-	out.off = optionScrollOffset(m.optOff, cursorRowIdx, total, drawH)
+	out.off = scrollOffset(m.optOff, cursorRowIdx, total, drawH)
 
 	start := out.off
 	end := min(start+drawH, total)
@@ -641,7 +644,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	totalRows := len(allRows)
 	if totalRows > panelH && panelH > 1 {
 		pct := float64(out.off+drawH) / float64(totalRows) * 100
-		indicator := scrollIndicatorStyle.Render(fmt.Sprintf("  %d/%d  %.0f%%", min(m.optCursor+1, m.totalOptRows()), m.totalOptRows(), pct))
+		indicator := styleMuted.Render(fmt.Sprintf("  %d/%d  %.0f%%", min(m.optCursor+1, m.totalOptRows()), m.totalOptRows(), pct))
 		b.WriteString(indicator)
 	}
 
@@ -661,7 +664,7 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 	}
 
 	var b strings.Builder
-	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(panelTitleStyle.Render(title)) + "\n\n")
+	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(styleAccentBold.Render(title)) + "\n\n")
 
 	if node.ContainerID != "" {
 		info := m.containers[node.ContainerID]
@@ -673,45 +676,39 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 				kind = "external"
 			}
 		}
-		b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textContainerID)), node.ContainerID))
-		b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textContainerKind)), kind))
+		shortCommit := info.Commit
+		if len(shortCommit) > 12 {
+			shortCommit = shortCommit[:12]
+		}
+		b.WriteString(fmt.Sprintf("  %s: %s\n", styleMuted.Render(m.text(textContainerID)), node.ContainerID))
+		b.WriteString(fmt.Sprintf("  %s: %s\n", styleMuted.Render(m.text(textContainerKind)), kind))
 		if info.LinkPath != "" {
 			linkVal := info.LinkPath
-			if info.Commit != "" {
-				short := info.Commit
-				if len(short) > 12 {
-					short = short[:12]
-				}
-				linkVal += " (" + short + ")"
+			if shortCommit != "" {
+				linkVal += " (" + shortCommit + ")"
 			}
-			b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textContainerLink)), linkVal))
-		} else if info.Version != "" || info.Commit != "" {
+			b.WriteString(fmt.Sprintf("  %s: %s\n", styleMuted.Render(m.text(textContainerLink)), linkVal))
+		} else if info.Version != "" || shortCommit != "" {
 			ver := info.Version
-			if info.Commit != "" {
-				short := info.Commit
-				if len(short) > 12 {
-					short = short[:12]
-				}
+			if shortCommit != "" {
 				if ver != "" {
-					ver += " (" + short + ")"
+					ver += " (" + shortCommit + ")"
 				} else {
-					ver = short
+					ver = shortCommit
 				}
 			}
-			b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textContainerVersion)), ver))
+			b.WriteString(fmt.Sprintf("  %s: %s\n", styleMuted.Render(m.text(textContainerVersion)), ver))
 		}
 	}
 
-	var pkgs map[string]bool
+	pkgs := make(map[string]bool)
 	if node.ContainerID != "" {
-		pkgs = make(map[string]bool)
 		for _, p := range m.allKnownPackages() {
 			if m.containerOf(p) == node.ContainerID {
 				pkgs[p] = true
 			}
 		}
 	} else {
-		pkgs = make(map[string]bool)
 		collectSubtreePackages(node, pkgs)
 	}
 	activeCount, configCount := 0, 0
@@ -727,8 +724,8 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 	if m.activityKnown() {
 		summary = m.textf(textGroupSummaryCount, activeCount, len(pkgs), configCount)
 	}
-	b.WriteString(fmt.Sprintf("  %s: %s\n", optionDescStyle.Render(m.text(textGroupPackages)), summary))
-	b.WriteString("\n  " + optionDescStyle.Render(m.text(textGroupHint)))
+	b.WriteString(fmt.Sprintf("  %s: %s\n", styleMuted.Render(m.text(textGroupPackages)), summary))
+	b.WriteString("\n  " + styleMuted.Render(m.text(textGroupHint)))
 
 	return optionLayout{content: b.String()}
 }
@@ -782,15 +779,15 @@ func (m *Model) gutterRoles() []gutterRole {
 func gutterRoleStyle(role gutterRole) *lipgloss.Style {
 	switch role {
 	case gutterFocal:
-		return &trackFocalStyle
+		return &styleAccentBold
 	case gutterUpstream:
-		return &trackUpstreamActiveStyle
+		return &styleDropdownBold
 	case gutterDownstream:
-		return &trackDownstreamStyle
+		return &styleSuccess
 	case gutterUpstreamInactive:
-		return &trackUpstreamInactiveStyle
+		return &styleUpstreamDim
 	case gutterDownstreamInactive:
-		return &trackDownstreamInactiveStyle
+		return &styleDownstreamDim
 	default:
 		return nil
 	}
@@ -800,7 +797,7 @@ func treeRowIconAndStyle(node *TreeNode, role gutterRole, isSelected, isInactive
 	roleStyle := gutterRoleStyle(role)
 	switch {
 	case node.PkgName == GlobalPkgName:
-		return "◈", &trackFocalStyle
+		return "◈", &styleAccentBold
 	case len(node.Children) > 0:
 		icon := "▸"
 		if node.Expanded {
@@ -810,11 +807,11 @@ func treeRowIconAndStyle(node *TreeNode, role gutterRole, isSelected, isInactive
 			return icon, roleStyle
 		}
 		if isInactive {
-			return icon, &treeInactiveIconStyle
+			return icon, &styleInactiveDim
 		}
-		return icon, &treeGroupIconStyle
+		return icon, &styleLightText
 	case role == gutterFocal || isSelected:
-		return "◆", &trackFocalStyle
+		return "◆", &styleAccentBold
 	case role == gutterUpstream:
 		return "◀", roleStyle
 	case role == gutterDownstream:
@@ -824,27 +821,27 @@ func treeRowIconAndStyle(node *TreeNode, role gutterRole, isSelected, isInactive
 	case role == gutterDownstreamInactive:
 		return "▷", roleStyle
 	case isInactive:
-		return "◌", &treeInactiveIconStyle
+		return "◌", &styleInactiveDim
 	case isActiveNoOpt:
-		return "○", &treeActiveNoOptIconStyle
+		return "○", &styleNoOptIcon
 	case node.IsExternal:
-		return "○", &treeActiveRemoteIconStyle
+		return "○", &styleCyanMid
 	default:
-		return "●", &treeActiveLocalIconStyle
+		return "●", &styleSuccess
 	}
 }
 
 func (m *Model) headerSelector() headerMetrics {
-	langSelector := languageSelectorStyle.Render("[" + m.text(textLanguage) + ": " + m.languageLabel() + " ▼]")
+	langSelector := styleDropdownBold.Render("[" + m.text(textLanguage) + ": " + m.languageLabel() + " ▼]")
 	style := headerBorderStyle(true).Width(m.width - 4)
 	headerW := style.GetWidth() - style.GetHorizontalFrameSize()
 	var advToggle string
 	if m.projectHasAdvancedOptions() {
 		var btn string
 		if m.showAdvanced {
-			btn = optionNameStyle.Bold(true).Render("[● " + m.text(textAllOptions) + "]")
+			btn = styleSuccess.Bold(true).Render("[● " + m.text(textAllOptions) + "]")
 		} else {
-			btn = languageSelectorStyle.Render("[○ " + m.text(textAllOptions) + "]")
+			btn = styleDropdownBold.Render("[○ " + m.text(textAllOptions) + "]")
 		}
 		if headerW >= lipgloss.Width(btn)+1+lipgloss.Width(langSelector)+18 {
 			advToggle = btn
