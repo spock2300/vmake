@@ -73,7 +73,7 @@ func (a *ConfigAccessor) resolveCross(name, op string, checkAccessor bool) (val 
 		return nil, nil, false, true
 	}
 	if a.lookup == nil {
-		fatalScript(a.owner, op, "cross-package option %q is only available in OnBuild; declare a GlobalOption or read it in the owning package", name)
+		fatalScript(a.owner, op, "cross-package option %q is only available in OnConfigureDeps or OnBuild; declare a GlobalOption or read it in the owning package", name)
 	}
 	val, opt, err = a.lookup(pkg, optName)
 	if err != nil {

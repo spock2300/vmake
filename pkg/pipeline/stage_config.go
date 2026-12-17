@@ -42,7 +42,7 @@ func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access t
 	if _, err := ec.ProjectPlatform(); err != nil {
 		return nil, err
 	}
-	tcName := ec.Toolchain
+	tcName := ec.Toolchain()
 	if tcName == "" {
 		tcName = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
 	}

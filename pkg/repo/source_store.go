@@ -114,12 +114,22 @@ func CanonicalSourceKey(key string) string {
 	return strings.Join(parts, "/")
 }
 
+func NativeMemberSourceKey(name string) string {
+	if strings.Count(name, "/") == 1 {
+		return name + "/."
+	}
+	return name
+}
+
 func canonicalSegment(rel string) string {
 	rel = strings.Trim(filepath.ToSlash(rel), "/")
-	if rel == "" || rel == "." {
-		rel = "root"
+	if rel == "." {
+		rel = ""
 	}
 	sum := sha256.Sum256([]byte(rel))
+	if rel == "" {
+		rel = "root"
+	}
 	var b strings.Builder
 	for _, r := range rel {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {

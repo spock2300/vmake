@@ -3,6 +3,7 @@ package api
 import "reflect"
 
 func YaegiSymbols() map[string]reflect.Value {
+	builtins := BindCloneOptions(builtInGlobalOptions)
 	return map[string]reflect.Value{
 		"Condition":              reflect.ValueOf((*Condition)(nil)),
 		"RequireCase":            reflect.ValueOf((*RequireCase)(nil)),
@@ -142,6 +143,6 @@ func YaegiSymbols() map[string]reflect.Value {
 		"GenRuleBinHeader":       reflect.ValueOf(GenRuleBinHeader),
 		"GroupGlobal":            reflect.ValueOf(GroupGlobal),
 
-		"BuiltInGlobalOptions": reflect.ValueOf(&BuiltInGlobalOptions).Elem(),
+		"BuiltInGlobalOptions": reflect.ValueOf(&builtins).Elem(),
 	}
 }

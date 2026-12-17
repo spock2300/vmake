@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -36,6 +37,30 @@ type KConfigEntry struct {
 	hidden          []string
 	forced          map[string]string
 	renderTextFn    func(map[string]string, string) RenderResult
+}
+
+func BindCloneKConfigs(entries []*KConfigEntry) []*KConfigEntry {
+	out := slices.Clone(entries)
+	for i, entry := range out {
+		if entry != nil {
+			out[i] = entry.clone()
+		}
+	}
+	return out
+}
+
+func (k *KConfigEntry) clone() *KConfigEntry {
+	out := *k
+	out.menuconfigArgs = slices.Clone(k.menuconfigArgs)
+	out.presets = slices.Clone(k.presets)
+	out.patchValues = maps.Clone(k.patchValues)
+	out.env = maps.Clone(k.env)
+	out.hidden = slices.Clone(k.hidden)
+	out.forced = maps.Clone(k.forced)
+	if k.tree != nil {
+		out.tree = &KConfigTree{root: k.tree.root.clone()}
+	}
+	return &out
 }
 
 func (k *KConfigEntry) Name() string             { return k.name }

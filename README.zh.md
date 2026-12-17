@@ -40,13 +40,13 @@ vmake 可在 Windows 上原生运行，并支持在 Windows 主机上进行 ARM 
    检出内容都与仓库逐字节一致。
 2. **面向目标平台的工具链** —— 裸机固件请选择 ARM GNU 工具链，原生 Windows 二进制请选择
    MinGW-w64；ARM 构建不需要本机 MinGW C 编译器。请安装构建脚本会用到的宿主工具：
-   Windows 上 CMake 默认使用 Ninja；`p.Make()`、preset 生成和默认 menuconfig 需要所选
+   Windows 上 CMake 默认使用 Ninja；`ctx.Make()`、preset 生成和默认 menuconfig 需要所选
    工具链的 `make` 程序。普通 C/C++ 构建，以及已有配置的自定义 menuconfig 程序，不需要
    默认 make；显式配置的 MAKE 仍会被校验。Git for Windows 既不带 C 编译器也不带 make。
 
 运行 `vmake doctor` 可检查 Git 用户态工具、`make` 和所选 C 工具链。
 它还会报告当前账户能否创建符号链接。只有需要创建链接的操作才用到这项能力。
-例如，vmake 为本地包准备 `SetGit` 源码时，会将包内的 `src` 链接到受管源码目录。用 `vmake doctor --toolchain NAME`
+本地 `SetGit` 包通过 `ctx.SourceDir()` 直接访问受管源码目录，无需建立 `src` 链接。用 `vmake doctor --toolchain NAME`
 可诊断指定工具链。`vmake toolchain show <name>` 会打印每个工具解析后的绝对路径。
 编译器由所选工具链解析，不要把编译器目录加进 `PATH`。
 
@@ -58,7 +58,7 @@ vmake 可在 Windows 上原生运行，并支持在 Windows 主机上进行 ARM 
 时也会跟随切换工具链预览。目标 OS 独立于宿主 OS 决定产物命名、链接器标志和 CMake 设置。
 `vmake test` 运行本机测试二进制；交叉编译的测试目标请使用 `vmake build --tests`。
 `vmake check-symbols` 在任一宿主平台上都能用所选工具链的 `nm` 检查 ELF 动态符号；
-PE 文件和不含动态符号表的 ELF 文件会报告为不适用。Windows 子图行为不在当前兼容性验证范围内。
+PE 文件和不含动态符号表的 ELF 文件会报告为不适用。
 
 GCC 与 Clang 汇编输入会同时跟踪汇编器 `.include` 文件和 `.S` 预处理头文件。Clang 需要其
 驱动支持的外部 GNU 汇编器；请通过工具链标志配置目标与汇编器搜索路径（按需使用
@@ -258,7 +258,7 @@ ctx.Int(name string) int
 
 // 条件判断
 ctx.If(option string, then ...string) []string
-ctx.When(option string, value any) bool
+ctx.When(option string, values ...any) bool
 ctx.Select(option string, mapping map[string]string) []string
 
 // 目标配置
@@ -272,7 +272,7 @@ ctx.Target(name string) *Target
 ### 扩展能力
 
 - **CLI 命令扩展**：通过 `AddSubCommand` 添加自定义子命令
-- **工具链管理**：注册自定义工具链，支持通过 `toolchain.json` + `tc` 插件实现首次使用自动下载（Git LFS 或 HTTP）
+- **工具链管理**：VMake 从受信任的扩展仓库注册 `toolchain.json`，首次使用时自动安装工具链（Git LFS 或 HTTP），无需插件。
 - **全局编译/链接标志**：通过 `AddGlobalCFlags`、`AddGlobalCxxFlags` 和 `AddGlobalLdFlags` 向所有构建注入 C/CXX/链接选项，`CMakeConfigure()` 自动继承；显式覆盖时可通过 `MergedCFlags()` 保留全局标志并追加项目选项。
 
 ### 使用流程
@@ -297,20 +297,19 @@ vmake ext add <name> <git-url>
 
 ```bash
 vmake build [--toolchain <name>] [--set <option>=<value>] [-i|--install] [-p|--prefix <dir>] [--install-type <type>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
-vmake test [--toolchain <name>] [--set <option>=<value>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
+vmake test [--toolchain <name>] [--set <option>=<value>] [--manifest <file>] [--unit <name>] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
 vmake clean [--all]
 vmake distclean [--purge-sources]
 vmake rebuild [构建/安装选项]
 ```
 
 不带子命令运行 `vmake` 会以默认选项执行构建。`vmake build`/`vmake rebuild`
-接受全部构建/安装选项；`vmake test` 接受构建/测试子集（`--toolchain`、`--set`、
-`--manifest`、`--tests`、`--jobs`、`--keep-going`、`--locked`、`--offline`）。
+接受 `--package` 和 `--target` 过滤条件。`vmake test` 自动选择测试目标，多单元项目可用 `--unit` 选择单元。
 
 ### 配置命令
 
 ```bash
-vmake config [--set <[pkg/]option=value>]             # 交互式 TUI，或非交互地设置选项
+vmake config [--set [@unit:][pkg:]option=value]             # 交互式 TUI，或非交互地设置选项
 vmake config list                                     # 列出配置文件及当前选择
 vmake config explain //lib                            # 查看依赖条件与可达路径
 vmake config explain //lib --goal active --check      # 试改并校验启用建议，不写入配置
@@ -375,7 +374,7 @@ vmake ext untrust <name>                    # 撤销信任
 ```bash
 vmake git tag [version] [--minor|--major] [--no-push] [-m|--message <msg>]   # 版本标签
 vmake query [targets|config <pkg>]                    # 显示依赖树 / target 列表（含远程包）/ 包配置
-vmake inspect [--no-targets] [--set [pkg/]option=value]  # 输出机器可读的项目模型（JSON）
+vmake inspect [--no-targets] [--set [@unit:][pkg:]option=value]  # 输出机器可读的项目模型（JSON）
 vmake check-symbols [--strict]                        # 审计本地默认目标的 ELF 动态符号
 vmake cache list                                      # 列出共享 git 对象缓存
 vmake cache remove <url>                              # 删除单个缓存命名空间
@@ -418,8 +417,7 @@ current directory <包目录> has a .vmake marker shadowing the enclosing projec
 请在该包目录中运行 `vmake -C <上层项目根> ...`，或在确认该目录属于上层项目后删除
 `<包>/.vmake`。若上层工作区内确实存在一个拥有独立 `.vmake/` 和 `build.go` 的嵌套
 项目，必须用 `-C <嵌套项目根>` 显式选择它；只要设置了 `-C` 就不会触发遮蔽检查。
-`vmake doctor` 仍然只做诊断：从该包目录运行时会报告 `nestedProjectMarker` 警告并以
-退出码 0 结束；从真正的项目根运行时，同一个标记会以 `staleProjectMarker` 报告。
+从该包目录运行 `vmake doctor` 会报告 `nestedProjectMarker` 警告。该检查只针对当前选中的项目根。
 `vmake doctor` 不会自动删除该标记，也不会自动切换根目录。
 
 ## 开发文档
@@ -454,12 +452,11 @@ current directory <包目录> has a .vmake marker shadowing the enclosing projec
 | `test_data/12_rtos_simulate` | RTOS 模拟项目 |
 | `test_data/13_with_prefix_repo` | Native 仓库依赖 |
 | `test_data/14_bin_header` | 二进制头文件嵌入 |
-| `test_data/15_subgraph_siblings` | 子图兄弟目标构建（宿主机代码生成工具 + 库） |
-| `test_data/16_subgraph_cross_tc` | 子图交叉编译工具链 |
+| `test_data/15_multi_unit_build` | boot 和 app 两个构建单元共享 SDK 并跨单元引用产物 |
 | `test_data/18_config_header` | 配置头文件自动生成（GenerateConfigHeader） |
 | `test_data/19_config_defines` | 配置宏定义自动生成（GenerateConfigDefines） |
 | `test_data/20_config_propagate` | 配置跨包传播（ImportConfig） |
-| `test_data/21_root_package` | 根包选择（SetRoot） |
+| `test_data/21_root_package` | 根包选择（`vmake.json` 指定 `//app`） |
 | `test_data/22_version_script` | 版本脚本链接器集成 |
 | `test_data/23_link_strategy` | 链接策略测试 |
 | `test_data/24_symbol_prefix` | 符号前缀（objcopy --prefix-symbols） |

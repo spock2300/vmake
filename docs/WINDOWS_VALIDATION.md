@@ -1,6 +1,6 @@
 # Windows ARM 构建验证
 
-本轮支持 Windows x64 主机构建裸机 / RTOS，使用 GNU ARM 工具链生成 ELF、HEX 和 BIN。按任务要求，不修改子图实现，不在 Windows 验证子图。
+本轮支持 Windows x64 主机构建裸机 / RTOS，使用 GNU ARM 工具链生成 ELF、HEX 和 BIN。当时的验证未覆盖旧版子图功能。
 
 > 本文是截至 2026-09-22 的验证记录。Wine、本地环境和远程 CI 的观察属于当时的历史结果，本次文档修订没有重新执行；可与当前代码/脚本核对的部分已按 HEAD 更新。Wine 结果不等同于 Windows 真机验收。
 
@@ -24,7 +24,7 @@ Windows 资产为 `arm-gnu-toolchain-15.3.rel1-mingw-w64-x86_64-arm-none-eabi.zi
 - Windows 文件/目录链接、错误链接类型修复、循环检测、目录复制、平台脚本筛选、脚本哈希、深层包名和跨进程文件锁回归。
 - Windows Git 冷克隆、Git 跟踪的符号链接、离线共享缓存、固定提交校验、源码刷新和不可变补丁副本测试，均无跳过。Wine 中 MSYS shell 无法正常运行，此项使用临时目录里的官方 BusyBox MinGit 完成，生产代码未增加绕过。
 - Linux 快照全量比较通过；预期变化来自编译数据库新增 `arguments`、工具链指纹变化和已迁移的构建脚本，基线已同步。
-- 真实 GNU Make 验证含空格工具路径、交叉编译前缀、EnsureConfig、CleanContext.Make 和 Configure；`Package.Env()` 会解析配置的工具路径（有 `InstallPath` 且工具名为相对路径时取 `<InstallPath>/bin`，绝对路径直接解析，无 `InstallPath` 时按 PATH 查找）并转换为斜杠路径。
+- 真实 GNU Make 验证含空格工具路径、交叉编译前缀、EnsureConfig、CleanContext.Make 和 Configure；当前 API 的 `BuildContext.Env()` 会解析配置的工具路径（有 `InstallPath` 且工具名为相对路径时取 `<InstallPath>/bin`，绝对路径直接解析，无 `InstallPath` 时按 PATH 查找）并转换为斜杠路径。
 
 固定 ARM 测试位于 `test_windows/arm_firmware`；验证入口为 `test_windows/verify_arm.py`。`arm_expected.json` 固定入口地址 `0x08000001` 及 BIN/HEX 哈希；Linux 与 Wine 生成的烧录文件哈希一致。
 
@@ -76,9 +76,9 @@ Windows EXE 使用 `CGO_ENABLED=0` 交叉编译。Wine 下复跑 ARM 固件、�
 
 ## 原生 Windows CI
 
-`.github/workflows/windows.yml` 使用固定版本及 SHA256 的官方 ARM 资产，安装所需 MinGW/MSYS 工具，关闭 CGO，运行单元测试和 ARM 验证，并排除子图测试。本轮没有触发远程 CI；Wine 结果不等同于 Windows 真机验收。
+`.github/workflows/windows.yml` 仅由 `workflow_dispatch` 手动触发。它使用固定版本及 SHA256 的官方 ARM 资产，安装所需 MinGW/MSYS 工具，关闭 CGO，运行作用域内的 vet 和单测、CMake 与 ARM 验证。单测跳过 `TestDeclarePackageTargetsDeclarativeWiring`，快照未启用。本轮没有触发远程 CI；Wine 结果不等同于 Windows 真机验收。
 
-本地包通过 `SetGit` 建立 `src` 链接时需要创建符号链接的权限。长路径验收覆盖产物路径；启动外部进程的工作目录需保持在 Windows `MAX_PATH` 范围内，Wine 对超过该范围的工作目录也会启动失败。本轮验证了中文工程根目录，未扩展为任意 Unicode 源文件名或任意第三方工具的编码保证。
+本地 `SetGit` 包通过 `ctx.SourceDir()` 直接使用 `.vmake_deps/src/<canonical-key>/src`，包内无需创建 `src` 符号链接。长路径验收覆盖产物路径；启动外部进程的工作目录需保持在 Windows `MAX_PATH` 范围内，Wine 对超过该范围的工作目录也会启动失败。本轮验证了中文工程根目录，未扩展为任意 Unicode 源文件名或任意第三方工具的编码保证。
 
 ## 构建性能（2026-11-18）
 
@@ -154,4 +154,4 @@ foreach ($sku in 'ai-companion', 'ota-minimal') {
 
 ## Header path case-folding (pending)
 
-`pkg/build/header_check.go` 的 `pathCanonCache` 在 ADR-0008/HeaderAuditor 重写后只缓存目录与真实路径，不再做大小写不敏感的基名规范化。Windows 上 `#include "Foo.h"` 命中磁盘 `foo.h` 的工程需要真机验证：在 Windows 复制一个大小写不匹配的包含用例（本地包与远程包各一），确认 header audit 不误报/漏报；若确实回归，恢复 `canonPath` 的 case-fold 并加 `//go:build windows` 测试。Linux CI 无法覆盖该行为。
+`pkg/build/header_check.go` 的 `pathCanonCache.realPath` 缓存目录与真实路径，不再做大小写不敏感的基名规范化。Windows 上 `#include "Foo.h"` 命中磁盘 `foo.h` 的工程需要真机验证：在 Windows 复制一个大小写不匹配的包含用例（本地包与远程包各一），确认 header audit 不误报/漏报；若确实回归，在路径规范化时处理大小写差异并加 `//go:build windows` 测试。Linux CI 无法覆盖该行为。

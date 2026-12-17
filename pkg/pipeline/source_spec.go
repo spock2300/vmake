@@ -101,9 +101,13 @@ func packageSourceSpec(ctx *RuntimeContext, name string, node *resolver.PackageN
 		if isLocalSourceLink(node) {
 			return linkedInPlaceSpec(name, node.Source.Link)
 		}
+		key := name
+		if node.IsNative() {
+			key = repo.NativeMemberSourceKey(name)
+		}
 		return repo.SourceSpec{
 			Kind:       repo.SourceSpecGit,
-			Key:        name,
+			Key:        key,
 			URLs:       node.Pkg.GitURLs(),
 			Submodules: node.Pkg.Submodules(),
 		}

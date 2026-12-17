@@ -1,6 +1,29 @@
 package pipeline
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/spock2300/vmake/pkg/config"
+)
+
+func TestSettledConfigIsolatedFromReaders(t *testing.T) {
+	ctx := benchRuntimeContext(t)
+	ctx.markConfigSettled()
+	first := ctx.Values()
+	first.Packages()["//app"]["feature_a"] = config.ResolvedOption{Value: "changed"}
+	delete(first.Globals(), "jobs")
+	first.VisibleGlobalOptions("//app")["jobs"].SetDefault(99)
+	second := ctx.Values()
+	if opt, ok := second.PackageOption("//app", "feature_a"); !ok || opt.Value != "app-a" {
+		t.Errorf("cached feature_a = %v", opt)
+	}
+	if opt, ok := second.GlobalOption("jobs"); !ok || opt.Value != 8 {
+		t.Errorf("cached jobs = %v", opt)
+	}
+	if got := second.VisibleGlobalOptions("//app")["jobs"].Default(); got != 4 {
+		t.Errorf("cached jobs default = %v", got)
+	}
+}
 
 func TestResolveNeededInvalidatesSettledValues(t *testing.T) {
 	ctx := benchRuntimeContext(t)

@@ -8,6 +8,53 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
+func TestEffectiveConfigDetachesInputs(t *testing.T) {
+	app := api.NewConfigContext("//app")
+	level := app.Option("level").SetDefault(1)
+	app.Option("debug").SetDefault(false)
+	options := app.GetOptions()
+	overrides := map[string]map[string]any{"//app": {"debug": true}}
+	ec, err := NewConfigEngine().Eval(EvalInput{
+		Packages:         map[string]PackageSchema{"//app": {Options: options}},
+		PackageOverrides: overrides,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	level.SetDefault(2)
+	delete(options, "debug")
+	overrides["//app"]["debug"] = false
+	if got := ec.Export("//app", nil); got["level"] != 1 || got["debug"] != true {
+		t.Fatalf("settled export changed after evaluation: %v", got)
+	}
+}
+
+func TestEffectiveConfigDetachesCallbackViews(t *testing.T) {
+	app := api.NewConfigContext("//app")
+	app.Option("level").SetDefault(1)
+	var filtered map[string]*api.Option
+	var active map[string]bool
+	ec, err := NewConfigEngine().Eval(EvalInput{
+		Packages: map[string]PackageSchema{"//app": {Options: app.GetOptions()}},
+		FilterDeps: func(_ string, _ map[string]any, opts map[string]*api.Option) ([]string, error) {
+			filtered = opts
+			return nil, nil
+		},
+		ConfigureDeps: func(_ string, _ *EffectiveConfig, reachable map[string]bool) ([]DerivedWrite, error) {
+			active = reachable
+			return nil, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filtered["level"].SetDefault(2)
+	delete(active, "//app")
+	if got := ec.Export("//app", nil); got["level"] != 1 || !ec.ActivePackages()["//app"] {
+		t.Fatalf("callback mutated settled config: values=%v active=%v", got, ec.ActivePackages())
+	}
+}
+
 func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 	appCfg := api.NewConfigContext("//app")
 	appCfg.GlobalOption("board").SetType(api.OptionChoice).SetDefault("evb").SetValues("evb", "custom")
@@ -405,8 +452,8 @@ func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantConflict := `active chip profile conflict: //chip-a declares "a", //chip-b declares "b"`
-	if conflictEC.Toolchain != "" {
-		t.Fatalf("conflict Toolchain = %q, want empty (must not fall back to host)", conflictEC.Toolchain)
+	if conflictEC.Toolchain() != "" {
+		t.Fatalf("conflict Toolchain = %q, want empty (must not fall back to host)", conflictEC.Toolchain())
 	}
 	if conflictEC.ChipConflict() != wantConflict {
 		t.Fatalf("ChipConflict() = %q, want %q", conflictEC.ChipConflict(), wantConflict)
@@ -434,8 +481,8 @@ func TestConfigEngineChipOwnerAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overrideEC.Toolchain != "arm-none-eabi" || overrideEC.ChipConflict() != "" || overrideEC.BlockingError() != nil {
-		t.Fatalf("explicit toolchain over conflict = (%q, conflict=%q, err=%v)", overrideEC.Toolchain, overrideEC.ChipConflict(), overrideEC.BlockingError())
+	if overrideEC.Toolchain() != "arm-none-eabi" || overrideEC.ChipConflict() != "" || overrideEC.BlockingError() != nil {
+		t.Fatalf("explicit toolchain over conflict = (%q, conflict=%q, err=%v)", overrideEC.Toolchain(), overrideEC.ChipConflict(), overrideEC.BlockingError())
 	}
 }
 
@@ -590,8 +637,8 @@ func TestConfigEngineTiersAndChipDiagnostics(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Eval must be non-fatal, got err=%v", err)
 			}
-			if got.Toolchain != tc.wantTC {
-				t.Errorf("Toolchain = %q, want %q", got.Toolchain, tc.wantTC)
+			if got.Toolchain() != tc.wantTC {
+				t.Errorf("Toolchain = %q, want %q", got.Toolchain(), tc.wantTC)
 			}
 			diags := got.Diagnostics()
 			if len(diags) == 0 || diags[0].Kind != tc.wantKind || diags[0].Blocking != tc.wantBlocking {

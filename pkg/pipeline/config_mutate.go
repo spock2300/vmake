@@ -80,7 +80,7 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 			available := slices.Sorted(maps.Keys(globals))
 			return "", nil, fmt.Errorf("global option %q not found (available: %s)", optName, strings.Join(available, ", "))
 		}
-		return "", opt, nil
+		return "", api.BindCloneOption(opt), nil
 	}
 
 	resolvedPkg := pkgName
@@ -120,7 +120,7 @@ func ResolveSetPackageOption(ctx *RuntimeContext, pkgName, optName string) (stri
 	if isExternalInternalOption(ctx, resolvedPkg, opt) {
 		return "", nil, fmt.Errorf("option %q in package %q is internal to container %q and cannot be set externally", optName, resolvedPkg, packageContainerID(ctx, resolvedPkg))
 	}
-	return resolvedPkg, opt, nil
+	return resolvedPkg, api.BindCloneOption(opt), nil
 }
 
 func hasExplicitConfigKey(ctx *RuntimeContext, pkgName, optName string) (string, bool) {

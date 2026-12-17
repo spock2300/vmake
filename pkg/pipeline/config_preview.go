@@ -75,7 +75,7 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 	result.DerivedOptions = derivedOpts
 	result.DerivedOwners = derivedOwners
 	result.ActiveChip = activeChip
-	result.Toolchain = ec.Toolchain
+	result.Toolchain = ec.Toolchain()
 	return result, true
 }
 

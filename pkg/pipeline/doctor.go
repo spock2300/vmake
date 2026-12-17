@@ -48,7 +48,7 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 				})
 				continue
 			}
-			appendDoctorToolchainTarget(&targets, idxByName, ec.Toolchain, u.Name)
+			appendDoctorToolchainTarget(&targets, idxByName, ec.Toolchain(), u.Name)
 		}
 		return targets
 	}
@@ -56,7 +56,7 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 	if conflict := ec.ChipConflict(); conflict != "" {
 		return []DoctorToolchainTarget{{Conflict: conflict}}
 	}
-	return []DoctorToolchainTarget{{Name: ec.Toolchain}}
+	return []DoctorToolchainTarget{{Name: ec.Toolchain()}}
 }
 
 func ResolveDoctorToolchainsFromConfig(resolved *config.ResolvedProjectConfig, fallbackCfg *config.ConfigFile) []DoctorToolchainTarget {

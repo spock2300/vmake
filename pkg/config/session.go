@@ -591,7 +591,11 @@ func (u *ScopeSession) reeval() {
 	if ec == nil {
 		ec = &EffectiveConfig{}
 	}
-	ec.RecordEvalError(err)
+	if err != nil {
+		failed := *ec
+		failed.evalErr = err
+		ec = &failed
+	}
 	u.curEC = ec
 }
 
@@ -786,7 +790,7 @@ func (u *ScopeSession) displayFallbackFor(ec *EffectiveConfig, name string) any 
 	}
 	tcName := ""
 	if ec != nil {
-		tcName = ec.Toolchain
+		tcName = ec.Toolchain()
 		if val, ok := u.chipTargetDefault(ec, tcName, name); ok {
 			return val
 		}

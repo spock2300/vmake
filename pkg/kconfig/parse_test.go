@@ -1,10 +1,13 @@
 package kconfig
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 func TestExpressions(t *testing.T) {
@@ -59,6 +62,22 @@ func TestLoadRejectsMissingRepo(t *testing.T) {
 	}
 	if _, err := Load(Inputs{Repo: filepath.Join("testdata", "nope")}); err == nil {
 		t.Error("Load on a missing tree should fail")
+	}
+}
+
+func TestInfoUsesDiagnosticOutput(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte("$(info,progress 50%)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	vlog.SetErrorOutput(&stderr)
+	defer vlog.SetErrorOutput(nil)
+	if _, err := Load(Inputs{Repo: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if stderr.String() != "progress 50%\n" {
+		t.Fatalf("info diagnostic = %q", stderr.String())
 	}
 }
 

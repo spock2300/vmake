@@ -200,7 +200,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 		fn(cfgCtx)
 	})
 
-	opts := cfgCtx.GetOptions()
+	opts := BindCloneOptions(cfgCtx.GetOptions())
 	for _, opt := range opts {
 		opt.recipeDir = recipeDir
 		if valErr := ValidateOption(opt); valErr != nil {
@@ -208,7 +208,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 		}
 	}
 	res.Options = opts
-	res.KConfigs = cfgCtx.kconfigEntries
+	res.KConfigs = BindCloneKConfigs(cfgCtx.kconfigEntries)
 	res.ChipProfile = cfgCtx.chipProfile
 	res.HasChipProfile = cfgCtx.chipProfileSet && cfgCtx.chipProfile.Name != ""
 	res.HostPackage = cfgCtx.hostPackage
@@ -244,14 +244,16 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 	defer recoverScriptError(name, &err)
 
 	mergedOpts := make(map[string]*Option, len(in.VisibleGlobals)+len(in.Options))
-	maps.Copy(mergedOpts, in.VisibleGlobals)
+	for k, opt := range in.VisibleGlobals {
+		mergedOpts[k] = BindCloneOption(opt)
+	}
 	for k, opt := range in.Options {
 		if opt != nil && opt.IsGlobal() {
 			if _, ok := in.VisibleGlobals[k]; ok {
 				continue
 			}
 		}
-		mergedOpts[k] = opt
+		mergedOpts[k] = BindCloneOption(opt)
 	}
 
 	applyCtx := NewConfigContextWithPackage(name, in.Package)
@@ -259,8 +261,7 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 	applyCtx.hostPackage = in.HostPackage
 	applyCtx.chipProfile = in.ChipProfile
 	applyCtx.chipProfileSet = in.ChipProfile.Name != ""
-	applyCtx.SetOptions(mergedOpts)
-	applyCtx.SetCfgVals(in.Values)
+	applyCtx.ConfigAccessor = newLockedConfigAccessor(name, maps.Clone(in.Values), mergedOpts)
 	bindConfigGlobalFlags(applyCtx, &res.Flags)
 
 	for _, optName := range slices.Sorted(maps.Keys(in.Options)) {
@@ -268,7 +269,7 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 		if opt == nil || opt.OnApply() == nil {
 			continue
 		}
-		val, ok := in.Values[optName]
+		val, ok := applyCtx.cfgVals[optName]
 		if !ok || val == nil {
 			val = opt.Default()
 		}
@@ -289,9 +290,8 @@ func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options 
 	}
 	defer recoverScriptError(pkgName, &err)
 	cfgCtx := NewConfigContext(pkgName)
+	cfgCtx.ConfigAccessor = newLockedConfigAccessor(pkgName, maps.Clone(values), BindCloneOptions(options))
 	cfgCtx.setLenient()
-	cfgCtx.SetCfgVals(values)
-	cfgCtx.SetOptions(options)
 	cfgCtx.recipeDir = opt.recipeDir
 	execInDir(pkgName, opt.recipeDir, func() { visible = opt.ShowIf()(cfgCtx) })
 	return visible, nil
@@ -328,7 +328,7 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 	}
 	defer recoverScriptError(name, &err)
 
-	depCtx := NewDepConfigContext(name, facts.Dirs.SourceDir, in.Values, in.Options)
+	depCtx := NewDepConfigContext(name, facts.Dirs.SourceDir, maps.Clone(in.Values), BindCloneOptions(in.Options))
 	depCtx.env.BindPhaseState = state
 	depCtx.setPackage(facts.Package)
 	if in.Lookup != nil {
@@ -376,10 +376,10 @@ type BindBuildResult struct {
 
 func bindAccessOptions(acc *ConfigAccessor, env *runtimeEnv, options, visibleGlobals map[string]*Option, globalValues map[string]any) {
 	if options != nil {
-		acc.SetOptions(maps.Clone(options))
+		acc.SetOptions(BindCloneOptions(options))
 	}
 	if len(visibleGlobals) > 0 || len(globalValues) > 0 {
-		acc.MergeGlobals(visibleGlobals, globalValues)
+		acc.MergeGlobals(BindCloneOptions(visibleGlobals), globalValues)
 	}
 	env.cfgVals = acc.cfgVals
 }
@@ -392,7 +392,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	name := facts.Name
 	defer recoverScriptError(name, &err)
 
-	buildCtx := NewBuildContext(name, in.Values)
+	buildCtx := NewBuildContext(name, maps.Clone(in.Values))
 	buildCtx.env.BindPhaseState = state
 	buildCtx.env.draftCheck = in.DraftCheck
 	buildCtx.setPackage(facts.Package)
@@ -495,7 +495,7 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 	name := facts.Name
 	defer recoverScriptError(name, &err)
 
-	installCtx := NewInstallContext(name, in.Values)
+	installCtx := NewInstallContext(name, maps.Clone(in.Values))
 	installCtx.env.BindPhaseState = state
 	installCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&installCtx.ConfigAccessor, &installCtx.env, in)
@@ -521,7 +521,7 @@ func BindEvalClean(in BindLifecycleInput) (err error) {
 	name := facts.Name
 	defer recoverScriptError(name, &err)
 
-	cleanCtx := NewCleanContext(name, in.Values)
+	cleanCtx := NewCleanContext(name, maps.Clone(in.Values))
 	cleanCtx.env.BindPhaseState = state
 	cleanCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&cleanCtx.ConfigAccessor, &cleanCtx.env, in)

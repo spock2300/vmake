@@ -15,6 +15,7 @@ import (
 	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/gitcmd"
+	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 func Install(def ToolchainDef, repoDir, toolchainsDir string) (*Toolchain, error) {
@@ -50,7 +51,7 @@ func Install(def ToolchainDef, repoDir, toolchainsDir string) (*Toolchain, error
 	}
 	defer os.RemoveAll(stage)
 
-	fmt.Printf("Installing %s for %s/%s...\n", def.Name, runtime.GOOS, runtime.GOARCH)
+	vlog.Info("Installing %s for %s/%s...", def.Name, runtime.GOOS, runtime.GOARCH)
 	var archivePath string
 	switch installCfg.Method {
 	case "lfs":
@@ -87,7 +88,7 @@ func Install(def ToolchainDef, repoDir, toolchainsDir string) (*Toolchain, error
 		return nil, fmt.Errorf("publish toolchain %s: %w", def.Name, err)
 	}
 	tc.InstallPath = installDir
-	fmt.Printf("Toolchain %s installed to %s\n", def.Name, installDir)
+	vlog.Info("Toolchain %s installed to %s", def.Name, installDir)
 	return tc, nil
 }
 

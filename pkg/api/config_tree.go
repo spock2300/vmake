@@ -92,6 +92,18 @@ type KConfigNode struct {
 	children   []*KConfigNode
 }
 
+func (n *KConfigNode) clone() *KConfigNode {
+	if n == nil {
+		return nil
+	}
+	out := *n
+	out.children = n.Children()
+	for i, child := range out.children {
+		out.children[i] = child.clone()
+	}
+	return &out
+}
+
 func (n *KConfigNode) add(child *KConfigNode) *KConfigNode {
 	n.children = append(n.children, child)
 	return child

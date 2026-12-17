@@ -217,7 +217,7 @@ func (ctx *BuildContext) RunEnv(env map[string]string, name string, args ...stri
 
 `CMakeConfigure` 严格解析已配置的编译器及 binutils，ASM 默认使用已解析的 CC 驱动。注入哪些编译器变量取决于 `CMakeLists.txt` 中 `project(... LANGUAGES ...)` 声明的语言：只注入 C/CXX/ASM 中实际声明的项及其 `*_COMPILER_TARGET`；AR/RANLIB/STRIP/OBJCOPY/NM 始终注入；没有可解析语言列表时保持全部注入。VMake 不将 `Tools.LD` 映射为 `CMAKE_LINKER`，底层链接器由 CMake 根据编译器识别。需要交叉时（`target_triple` 非空或 `target_os` 与宿主不同），`CMAKE_SYSTEM_NAME` 由目标系统决定；裸机使用 `Generic`、`CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY`，并从宿主查找程序、从目标根查找库和头文件。需要处理器信息时由项目显式传入 `CMAKE_SYSTEM_PROCESSOR`。
 
-`CMakeConfigure` 只在指纹变化或 configure 产物缺失时重新运行 configure，空闲的重复构建不会重放 configure。指纹包含本次 configure 参数（生成器、目标系统、构建类型、解析后的工具与全局 flags）、configure 会读取的环境（`PATH`、`CMAKE_*`、`PKG_CONFIG_PATH`、`SDKROOT` 等，以及 `VMAKE_ENV_EXTRA` 指定的变量；已被 `-D` 显式覆盖的 `CC`/`CXX`/`AR` 与 `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` 不计入）、cmake 可执行文件的内容摘要（同一进程内按 size/mtime 身份复用，避免每个阶段重复读取），以及 `SourceDir()` 下所有 `CMakeLists.txt`／`CMakePresets.json`／`CMakeUserPresets.json`／`*.cmake`／`*.cmake.in` 的内容哈希；扫描跳过 `.git`、`.vmake_deps`、本次构建根（本地包为 `<SourceDir>/build`，远程包为 `out/<memberDir>/<keyDir>`）、`CMakeFiles/` 与 `cmake_install.cmake`；`SourceDir()` 为符号链接时会先解析真实路径再扫描。命中缓存时输出 `cmake configure (cached): <CMakeBuildDir>` 并跳过 configure；命中还要求 configure 产物仍在（`CMakeCache.txt`、`CMakeFiles/` 及已知生成器的 `build.ninja`／`Makefile`），避免手工删掉构建文件后跳过 configure 导致 `cmake --build` 失败。configure 成功后写入 stamp 文件 `<CMakeBuildDir>/.vmake_configure.json`；指纹计算失败视为 miss，单个不可读输入被跳过（其可读性/内容变化会自然导致 miss），绝不让构建因此失败。使用 `file(GLOB)` 的项目在新增文件时不会触发重新 configure，需要改用 `CONFIGURE_DEPENDS` 或在 `CMakeLists.txt` 中显式列出文件。
+`CMakeConfigure` 只在指纹变化或 configure 产物缺失时重新运行 configure，空闲的重复构建不会重放 configure。指纹包含本次 configure 参数（生成器、目标系统、构建类型、解析后的工具与全局 flags）、configure 会读取的环境（`PATH`、`CMAKE_*`、`PKG_CONFIG_PATH`、`SDKROOT` 等，以及 `VMAKE_ENV_EXTRA` 指定的变量；已被 `-D` 显式覆盖的 `CC`/`CXX`/`AR` 与 `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` 不计入）、cmake 可执行文件的内容摘要（同一进程内按 size/mtime 身份复用，避免每个阶段重复读取），以及 `SourceDir()` 下所有 `CMakeLists.txt`／`CMakePresets.json`／`CMakeUserPresets.json`／`*.cmake`／`*.cmake.in` 的内容哈希；扫描跳过 `.git`、`.vmake_deps`、本次构建根（`ctx.BuildDir()`）与 CMake 构建目录、`CMakeFiles/` 与 `cmake_install.cmake`；`SourceDir()` 为符号链接时会先解析真实路径再扫描。命中缓存时输出 `cmake configure (cached): <CMakeBuildDir>` 并跳过 configure；命中还要求 configure 产物仍在（`CMakeCache.txt`、`CMakeFiles/` 及已知生成器的 `build.ninja`／`Makefile`），避免手工删掉构建文件后跳过 configure 导致 `cmake --build` 失败。configure 成功后写入 stamp 文件 `<CMakeBuildDir>/.vmake_configure.json`；指纹计算失败视为 miss，单个不可读输入被跳过（其可读性/内容变化会自然导致 miss），绝不让构建因此失败。使用 `file(GLOB)` 的项目在新增文件时不会触发重新 configure，需要改用 `CONFIGURE_DEPENDS` 或在 `CMakeLists.txt` 中显式列出文件。
 
 Windows 主机默认使用 Ninja，尊重显式生成器、`CMAKE_GENERATOR` 环境变量及 configure preset。通过 `CMakeConfigure("--preset", "name")` 使用配置预设；`CMakeBuild` 拒绝 `--preset`，因为 build preset 的 `binaryDir` 会覆盖 API 管理的目录。构建目标和配置分别通过 `--target`、`--config` 选择。API 使用独立 argv 和规范化路径，不提前解析默认 make。`CMakeBuild()` 与 `Make()` 使用本次 `vmake -j N` 的并发上限。参数、环境变量及透传给后端的并发设置只能降低该上限；无限并发、非正数或超过上限均报错。未指定 `-j` 或 `-j0` 时，在构建开始时解析 CPU 数。`CMakeInstall(args...)` 支持 `--component` 等原生安装选项。
 
@@ -297,7 +297,7 @@ func (p *Package) SelectVersionMulti(constraints []string) (string, error)  // �
 
 脚本上下文（Config/Build/Install/Clean）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。
 
-`OnBuild` 中的值访问器还接受 `<pkg>:<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的解析结果（entry override → 默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。跨包读取只在 `OnBuild`（以及捕获 `BuildContext` 的 `SetBuildFunc` 闭包）中可用，`OnConfig`/`AddRequires`/`OnInstall`/`OnClean` 会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 会被拒绝；跨包读取是只读的。
+`OnBuild` 和 `OnConfigureDeps` 中的值访问器还接受 `<pkg>:<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的解析结果（entry override → `OnConfigureDeps` 派生默认值 → 声明默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。捕获 `BuildContext` 的 `SetBuildFunc` 闭包也可读取跨包选项。`OnConfig`、`OnApply`、`OnInstall`、`OnClean` 中的跨包读取会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 或 `:` 会被拒绝；跨包读取是只读的。
 
 ```go
 // 值读取（优先配置值，其次默认值）
@@ -314,7 +314,7 @@ func (a *ConfigAccessor) WhenNot(option string, value any) bool
 func (a *ConfigAccessor) WhenAny(option string, values ...any) bool
 
 // 选项管理
-func (a *ConfigAccessor) Option(name string) *Option        // 配置阶段结束后（Build/Install/Clean 上下文）调用会 fatal
+func (a *ConfigAccessor) Option(name string) *Option        // 仅在 OnConfig 声明选项，晚声明会 fatal
 func (a *ConfigAccessor) SetOptions(options map[string]*Option) *ConfigAccessor
 func (a *ConfigAccessor) SetCfgVals(vals map[string]any) *ConfigAccessor
 func (a *ConfigAccessor) MergeGlobals(globalOptions map[string]*Option, globalVals map[string]any)
@@ -367,7 +367,7 @@ func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext
 
 `SetDefaultVisibilityHidden()` 在 `OnConfig` 或选项 `OnApply` 中启用本包所有目标的默认符号隐藏，重复调用幂等；无关联包时报告 `BuildScriptError`。本地、远程、Registry 和 Native 包采用相同语义，依赖包保留自身的导出规则，不会被注入 `-fvisibility=default`。多个自有包需要隐藏时，分别在各自的 `OnConfig` 中声明。显式 `AddGlobalCFlags`／`AddGlobalCxxFlags` 仍影响所有包，包括显式传入的 hidden 标志。 When 宏或标志仅面向特定库的下游目标时，优先在目标上使用 `AddPublicDefines`／`AddPublicCFlags`／`AddPublicCxxFlags`／`AddPublicLdFlags`／`AddPublicLinks`，避免修改全局标志导致全工程 `BuildDir` 旋转。
 
-`DefaultVisibilityHidden()` 返回本包是否启用隐藏；`VisibilityFlags()` 返回对应的 C 和 C++ 默认标志，未启用时均为空。切换包级隐藏策略只改变该包的构建缓存标识；全局标志变化仍影响所有包。
+脚本可通过 `ctx.MergedCFlags()` 和 `ctx.MergedCxxFlags()` 获取包含本包可见性策略的合并标志。切换包级隐藏策略只改变该包的构建缓存标识；工程全局标志变化会影响所有非宿主包。
 
 ## Option
 
@@ -405,6 +405,8 @@ func (o *Option) MacroDefines(val any) ([]string, error)  // 宏的 -D 内容，
 func NormalizeOptionValue(opt *Option, val any) any
 func ValidateOption(o *Option) error
 ```
+
+只在 `OnConfig` 中用 `Option`、`GlobalOption` 或 `ToolchainOption` 声明选项。`OnConfig` 返回后，VMake 保存独立的选项和 Kconfig 定义。`OnApply` 与 `ShowIf` 可用 `ctx.GetOptions()` 查询本次回调上下文的选项。修改这些副本不会更新工作区定义或其他构建单元。
 
 `SetOnApply` 的 `val` 只对 `OptionInt` 做归一化：配置解码产生的 `float64`/`int64` 会转成 `int`；其他类型原样传入。每个包内，所有选项的 `OnApply` 按选项名字典序执行，与声明顺序无关。
 
@@ -482,7 +484,7 @@ func (ctx *BuildContext) Exec(name string, args ...string)
 
 `TargetMeta` / `TargetMetaBool` / `TargetMetaString` / `TargetMetaInt` 查询同包、直接 `AddRequires` 依赖或跨单元目标上通过 `Target.SetMeta(key, value)` 声明的结构化元数据（`string`/`bool`/`int`）；键不存在时返回 `(nil, false)` 或零值，类型不匹配或目标/可见性/host/test 校验失败时触发 `BuildScriptError`。
 
-`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 保持向后兼容：`DepOutput` 在缺失目标或不可用时返回空串，并支持同包与单输出 `TargetVoid`；`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），不支持 `pkg:*` 通配。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `ctx.SourceDir()`（SetGit 独立上游源码工作树根，统一位于 `.vmake_deps/src/<canonical-key>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回已在 `AddRequires` 直接声明的依赖包的 `SourceDir()`（如包装包自有的头文件或配置文件所在目录；引用未直接声明的依赖包会抛出 `BuildScriptError`）。声明阶段（依赖尚未构建）四者按已解析的布局返回，无法解析时返回空串（`DepPackageDir` 仍校验直接依赖声明）。
+`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 保持向后兼容：`DepOutput` 在缺失目标或不可用时返回空串，并支持同包与单输出 `TargetVoid`；`DepBuildDir`/`DepSrcDir`/`DepPackageDir` 接受规范包路径 `pkg` 或 `pkg:target`（如 `//lib`、`//lib:utils`、`myorg/sdk/hal:hal`；在外部模块容器内 `//...` 锚定到当前容器根），不支持 `pkg:*` 通配。省略 target 时，只有该包恰好一个 target 才返回产物路径，否则返回空串。`DepSrcDir` 返回该依赖包的 `ctx.SourceDir()`（SetGit 独立上游源码工作树根，统一位于 `.vmake_deps/src/<canonical-key>/src`），target 部分仅用于引用解析；`DepPackageDir` 返回直接依赖包的包目录（本地和原生包为配方目录，registry 包为上游源码目录；引用非直接依赖包会抛出 `BuildScriptError`）。声明阶段（依赖尚未构建）四者按已解析的布局返回，无法解析时返回空串（`DepPackageDir` 仍校验直接依赖声明）。
 
 ## InstallContext
 
@@ -710,17 +712,17 @@ ctx.Target("mylib").AddPublicIncludes("include", "src", "@foo*.h")
 
 | 格式 | 示例 | 含义 |
 |------|------|------|
-| 同包 target（不含 `:` 和 `/`） | `AddDeps("utils")` | 声明包自己的 `utils` target |
+| 同包 target | `AddDeps("utils")`、`AddDeps(":utils")` | 声明包自己的 `utils` target |
 | 跨包 target | `AddDeps("//lib:utils")`、`AddDeps("official/zlib:z")` | 指定包的指定 target（构建顺序 + 链接 + PublicIncludes 传播） |
 | 通配依赖 | `AddDeps("//lib:*")`、`AddDeps("official/zlib:*")` | 该包默认非测试目标（`IsDefault() && !IsTest()`）+ 传递包依赖 |
 | 规范包路径（以 `//` 开头或含 `/` 且不含 `:`） | `AddDeps("//lib")`、`AddDeps("official/zlib")` | 该包默认非测试目标 + 传递包依赖闭包 |
 
 规则：
 
-- **声明时校验**（fatal `*BuildScriptError`）：含空白字符、多个 `:`、`:` 前后任一段为空，以及畸形包路径。空字符串参数被 `AddDeps`/`AddPrivateDeps`/`AddObjectInputs` 静默跳过，重复引用在图构建时去重。
+- **声明时校验**（fatal `*BuildScriptError`）：含空白字符、多个 `:`、`:` 后目标名为空，以及畸形包路径。`:target` 表示同包目标，`:*` 非法。空字符串参数被 `AddDeps`/`AddPrivateDeps`/`AddObjectInputs` 静默跳过，重复引用在图构建时去重。
 - **按需目标与 `pkg:*` 边界**：`SetDefault(false)` 声明按需目标，与 `SetTest(true)` 一同排除在 `pkg:*` / `UseRequires()` 展开之外；被活动目标显式引用（`<pkg>:<target>`、同包裸名或跨单元 `@<unit>:<pkg>:<target>`）时自动进入活动构建闭包。非测试目标显式依赖 `SetTest(true)` 目标在图构建和 `deps check` 均报错。
 - **容器内 `//` 相对路径**：在 native 模块容器（如 `subtest/mother`）内部，`"//sub_b"` / `"//sub_b:utils_b"` 自动解析为同容器内的 `subtest/mother/sub_b`；在本地工作区内部，`"//"` 表示根包，`"//lib"` 表示 `<workDir>/lib`。跨包引用一律使用规范包 ID，不再有裸名或短名猜测。
-- **图构建时报错**：target 不存在或跨包 `AddObjectInputs` 缺少直接 `AddRequires` → `missing-dependency`；包不在构建图中 → `package not found in build graph`；循环依赖 → 错误（包引用递归由 `api.CheckCycle` 报告，target 级环由拓扑排序报告）；`AddObjectInputs` 跨 host/target 边界 → `host-dependency`；非法对象输入（非 `TargetObject`、通配/裸包引用、声明在非 `TargetObject`/`TargetStatic` 目标上）→ `invalid-object-input`。
+- **图构建时报错**：target 不存在或跨包 `AddObjectInputs` 缺少直接 `AddRequires` → `missing-dependency`；包不在构建图中 → `package not found in build graph`；循环依赖 → 错误（包引用递归由 `api.CheckCycle` 报告，target 级环由拓扑排序报告）；`AddObjectInputs` 跨 host/target 边界 → `host-dependency`；非法对象输入（非 `TargetObject`、通配/裸包引用、声明在非 `TargetObject`/`TargetStatic` 目标上）→ `invalid-object-input`。跨单元引用不能传给 `AddDeps`；通过 `UseTargetOutput` 声明跨单元产物依赖。
 - **传播与对象合成**：`AddDeps` 传递编译期与链接期 `Public*`；`AddPrivateDeps` 仅对声明者一跳生效，向上游截断编译期 `Public*` 与头文件边界（菱形并集公开优先），保留链接期 `PublicLdFlags`/`PublicLinks` 与 C++ 链接器检测。`TargetStatic`/`TargetObject` 仍不合并依赖的静态库，但可通过 `AddObjectInputs` 显式吸收具体 `TargetObject` 的 `.o` 产物（`TargetObject` 使用 `cc -r -nostdlib` 合并，`TargetStatic` 归档进 `.a`，零自有源文件合法）。
 
 `api.ParseDepRef(ref string) (*api.DepRef, error)` 可单独解析引用，返回的 `api.DepRef` 含 `Raw`、`Pkg`、`Target`、`Wildcard`、`Qualified`；格式非法时返回 `error`，`AddDeps` 会把它转成 `*BuildScriptError`。
@@ -748,7 +750,7 @@ VMake 2.0 将**模块容器**（git 仓库/分发与版本单元，由 `vmake.js
 
 远程包绑定到项目内该包唯一的工作树（`.vmake_deps/`），所有配置共享；补丁与配置会就地修改这棵树，不会写回上游。
 
-`vmake pkg link <target> <path>` 是例外：目标成为 `InPlace` 来源，`ctx.SourceDir()` 指向本地 git 工作树，`BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/out/<canonical-key>/<keyDir>/`；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包仍物化到 `.vmake_deps/src/<canonical-key>/src`。link 会删除目标已有的物化工作树和 `state.json`，保留输出与同级其他源码树；`vmake pkg unlink` 后下一次构建重新物化。
+`vmake pkg link <target> <path>` 是例外：目标成为 `InPlace` 来源，`ctx.SourceDir()` 指向本地 git 工作树，远程包的 `BuildDir()`/`InstallDir()` 仍在 `.vmake_deps/out/<canonical-key>/<keyDir>/`，本地包仍在配方目录的 `build/<keyDir>/` 构建；被 link 的目标不读取版本/tag/lock 约束。link 原生模块容器时，容器内构建包按路径从同一棵 link 树加载；其中带 `SetGit` 独立上游源码的构建包仍物化到 `.vmake_deps/src/<canonical-key>/src`。link 会删除目标已有的物化工作树和 `state.json`，保留输出与同级其他源码树；`vmake pkg unlink` 后下一次构建重新物化。
 
 以下为路径解析示意（伪代码；写入和外部命令放在执行回调中）：
 
@@ -814,7 +816,7 @@ const (
     TargetObject TargetKind = "object"
     TargetVoid   TargetKind = "void"      // 第三方包包装或聚合目标；SetBuildFunc 仅对该 kind 执行；带 BuildFunc/Outputs/ProvidedLibs 时按包装目标处理（未声明 ProvidedLibs 时自动链接安装目录中的同名静态库 lib<name>.a）；三者皆空时作为聚合目标自动向消费方转发直接依赖的链接产物（可递归穿透多层聚合目标，SetLinkable(false) 可显式阻断）
 )
-func TargetFilename(kind TargetKind, name, targetOS string) string  // 按目标系统命名主产物
+func TargetFilename(kind TargetKind, name, targetOS string) string  // 按目标系统命名主产物；TargetKind.Ext() 和 Prefix() 只针对宿主系统
 
 type OptionType int
 const (
@@ -988,7 +990,7 @@ const (
 )
 ```
 
-`BuiltInGlobalOptions` 暴露内置 `optimization`、`debug_info`、`assertions` 选项定义；`toolchain` 由 `MergeGlobalOptions` 按已安装工具链动态加入。`api.GroupGlobal`（`"Global"`，定义在 `pkg/api/option.go`）可用于 `SetGroup`：它会把通过 `ctx.Option` 声明的普通选项标记为全局选项；`ctx.GlobalOption` 是同一操作的简写。
+每个脚本解释器的 `BuiltInGlobalOptions` 都是内置 `optimization`、`debug_info`、`assertions` 定义的独立副本。修改它不会影响 `MergeGlobalOptions` 或其他解释器。`toolchain` 由 `MergeGlobalOptions` 按已安装工具链动态加入。`api.GroupGlobal`（`"Global"`，定义在 `pkg/api/option.go`）可用于 `SetGroup`：它会把通过 `ctx.Option` 声明的普通选项标记为全局选项；`ctx.GlobalOption` 是同一操作的简写。
 
 项目平台选项（`pkg/api/platform.go`）由项目按需声明，用于交叉编译：
 
@@ -1526,7 +1528,7 @@ p.OnBuild(func(ctx *api.BuildContext) {
 
 `autoconf.h` 不跨包传播——每个包的 `autoconf.h` 只包含本包视角的合并选项，不会通过 `AddPublicIncludes` 暴露给下游。
 
-## SplitPackageRef (`pkg/api/package.go`)
+## SplitPackageRef (`pkg/api/pkgref.go`)
 
 ```go
 func SplitPackageRef(ref string) (repo, name string, ok bool)
@@ -1534,7 +1536,7 @@ func SplitPackageRef(ref string) (repo, name string, ok bool)
 // "zlib" -> ("", "zlib", false)
 ```
 
-用于解析 `repo/name` 格式的包引用；不含 `/` 时 `ok=false`，`name` 为原字符串。
+用于解析 `repo/name` 格式的包引用。对 `//`、`//path` 等本地包或不含 `/` 的名称，`ok=false`，`name` 为原字符串。
 
 ## 使用示例
 

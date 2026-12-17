@@ -167,9 +167,10 @@ warning. Inspect checks the tree without running git, touching the network,
 creating `src` links, or writing `.vmake_deps`; a missing tree never
 fails the model. Expected paths:
 
-- local `SetGit` packages: `<root>/.vmake_deps/src/local/<key>/src`,
-- remote packages: `<root>/.vmake_deps/src/<canonical-key>/src`,
-- plain local packages: the package directory.
+- Local `SetGit` packages use `<root>/.vmake_deps/src/local/<key>/src`. The package IDs `//` and `//root` have different keys.
+- Native packages with `SetGit`, including the module root, use a [separate checkout](VMAKE_HOME.md#项目本地目录vmake_deps) from the container. Other native packages use their directory in the container tree.
+- Registry packages use `<root>/.vmake_deps/src/<repo>/<pkg>/src`.
+- Linked sources use the linked tree. Plain local packages use their package directory.
 
 ```json
 {
@@ -274,7 +275,7 @@ of these files.
 | `url` | string? | Resolved source URL for remote packages |
 | `path` | string? | Local packages: source directory relative to `root` (slash-separated) |
 | `sourceDir` | string? | Absolute source directory; a linked package reports its local working tree |
-| `packageDir` | string? | Absolute package root directory (`SourceDir()`; for local/native packages the directory containing `build.go`, for registry packages `<deps>/<repo>/<pkg>/src`) |
+| `packageDir` | string? | Absolute package root directory (the directory containing `build.go` for local/native packages, the upstream source directory for registry packages) |
 | `srcDir` | string? | Absolute active source tree (`ctx.SourceDir()`), including `SetGit` worktrees and linked trees |
 | `sourcePresent` | bool | Whether the expected source tree exists and is non-empty (see `VMAKE_W_SOURCE_MISSING`) |
 | `linked` | bool? | Present and true when `vmake pkg link` supplies the package source |

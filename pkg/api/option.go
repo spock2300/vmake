@@ -1,5 +1,7 @@
 package api
 
+import "slices"
+
 const GroupGlobal = "Global"
 
 type Option struct {
@@ -18,6 +20,26 @@ type Option struct {
 	exportDefineSet bool
 	internal        bool
 	advanced        bool
+}
+
+func BindCloneOption(o *Option) *Option {
+	if o == nil {
+		return nil
+	}
+	out := *o
+	out.values = slices.Clone(o.values)
+	return &out
+}
+
+func BindCloneOptions(options map[string]*Option) map[string]*Option {
+	if options == nil {
+		return nil
+	}
+	out := make(map[string]*Option, len(options))
+	for name, opt := range options {
+		out[name] = BindCloneOption(opt)
+	}
+	return out
 }
 
 func (o *Option) SetType(t OptionType) *Option {

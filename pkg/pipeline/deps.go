@@ -243,7 +243,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			urls = []string{c.URL}
 		}
 		packages = append(packages, inspectGitDepStatus(ctx, store, depStatusInput{
-			section: resolver.LockSectionContainer, name: id, source: c.Kind.String(),
+			section: resolver.LockSectionContainer, name: id, source: c.Kind.String(), treeKey: id,
 			nativeVersion: c.Version, nativeCommit: c.Commit, urls: urls,
 			constraints: constraints, usages: usagesByContainer[id], pinned: pinned, hasLock: hasLock,
 		}))
@@ -286,7 +286,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			}
 		}
 		packages = append(packages, inspectGitDepStatus(ctx, store, depStatusInput{
-			section: resolver.LockSectionSource, name: name, source: "git",
+			section: resolver.LockSectionSource, name: name, source: "git", treeKey: spec.Key,
 			nativeVersion: selected, urls: node.Pkg.GitURLs(),
 			constraints: constraints, pinned: pinned, hasLock: hasLock,
 		}))
@@ -318,6 +318,7 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 type depStatusInput struct {
 	section       resolver.LockSection
 	name          string
+	treeKey       string
 	source        string
 	commit        string
 	nativeVersion string
@@ -359,7 +360,7 @@ func inspectGitDepStatus(ctx *RuntimeContext, store *repo.SourceStore, in depSta
 		pinMismatch = problem.Pin != ""
 	}
 
-	treeCommit := store.CommitFor(in.name)
+	treeCommit := store.CommitFor(in.treeKey)
 	materialized := false
 	if commit != "" {
 		materialized = treeCommit != "" && treeCommit == commit
@@ -367,7 +368,7 @@ func inspectGitDepStatus(ctx *RuntimeContext, store *repo.SourceStore, in depSta
 		commit = treeCommit
 		materialized = true
 	}
-	dirty := materialized && repo.IsDirtyContext(ctx.Context, store.SourceDir(in.name))
+	dirty := materialized && repo.IsDirtyContext(ctx.Context, store.SourceDir(in.treeKey))
 	cached := store.Manager().HasCachedCommit(in.urls, commit)
 
 	state := "locked"

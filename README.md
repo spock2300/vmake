@@ -42,7 +42,7 @@ vmake runs natively on Windows and supports Windows-hosted ARM bare-metal builds
 2. **A toolchain for the target** — select the ARM GNU toolchain for bare-metal
    firmware, or MinGW-w64 for native Windows binaries. An ARM build does not need
    a native MinGW C compiler. Install the host tools used by the build scripts:
-   CMake uses Ninja by default on Windows; `p.Make()`, preset generation and the
+   CMake uses Ninja by default on Windows. `ctx.Make()`, preset generation and the
    default menuconfig need the selected toolchain's `make` program. Ordinary C/C++
    builds and custom menuconfig programs with an existing config do not require
    default make. An explicitly configured MAKE is still validated. Git for Windows
@@ -50,8 +50,8 @@ vmake runs natively on Windows and supports Windows-hosted ARM bare-metal builds
 
 Run `vmake doctor` to check the Git userland, `make` and the selected C toolchain.
 It also reports whether the current account can create symbolic links. This capability
-is optional. For example, a local package with `SetGit` uses it to link its `src`
-directory to the managed checkout. Use `vmake doctor --toolchain NAME`
+is optional. A local `SetGit` package uses `ctx.SourceDir()` to access its managed
+checkout directly, without a `src` symlink. Use `vmake doctor --toolchain NAME`
 to diagnose a specific toolchain. `vmake toolchain show NAME` prints each configured
 tool and its resolved absolute path. Compilers are resolved by the selected toolchain;
 do not add compiler directories to `PATH`.
@@ -68,8 +68,7 @@ independently of the host OS.
 `vmake test` runs native test binaries; use `vmake build --tests` for cross-compiled
 test targets. `vmake check-symbols` can inspect ELF dynamic symbols on either host
 using the selected toolchain's `nm`; PE files and ELF files without a dynamic
-symbol table report that the audit is not applicable. Windows subgraph behavior
-is outside the current compatibility validation.
+symbol table report that the audit is not applicable.
 
 GCC and Clang assembly inputs track both assembler `.include` files and `.S`
 preprocessor headers. Clang requires an external GNU assembler supported by its
@@ -111,7 +110,7 @@ aliased.
   cross toolchain such as the ARM GNU Toolchain — its macOS arm64 archive ships
   with the vmake-tools extension — for ELF firmware post-link steps.
   `AddPostLinkSize` and `AddPostLinkStrip` use the system `size`/`strip`.
-- The Xcode toolchain ships GNU Make 3.81. Simple `p.Make()` projects work, but
+- The Xcode toolchain ships GNU Make 3.81. Simple `ctx.Make()` projects work, but
   Kconfig/kernel/U-Boot builds need GNU Make 3.82 or newer: install it with
   `brew install make` and point the selected toolchain's `make` at `gmake`.
   `vmake doctor` reports the resolved make path and warns when the Make found
@@ -276,7 +275,7 @@ ctx.Int(name string) int
 
 // Conditional evaluation
 ctx.If(option string, then ...string) []string
-ctx.When(option string, value any) bool
+ctx.When(option string, values ...any) bool
 ctx.Select(option string, mapping map[string]string) []string
 
 // Target configuration
@@ -290,7 +289,7 @@ Extension plugins are dynamically loaded by the yaegi Go interpreter — no `.so
 ### Capabilities
 
 - **CLI Command Extension**: Add custom subcommands via `AddSubCommand`
-- **Toolchain Management**: Register custom toolchains with auto-download on first use via `toolchain.json` + `tc` plugin (Git LFS or HTTP)
+- **Toolchain Management**: VMake registers `toolchain.json` definitions from trusted extensions and installs toolchains on first use (Git LFS or HTTP). No plugin is required.
 - **Global Build/Link Flags**: Inject C/CXX/linker flags into all builds via `AddGlobalCFlags`, `AddGlobalCxxFlags`, and `AddGlobalLdFlags`. `CMakeConfigure()` inherits them automatically; use `MergedCFlags()` when adding project flags to an explicit override.
 
 ### Usage Flow
@@ -317,20 +316,20 @@ See the [Extension Plugin Guide](docs/EXTENSION_PLUGIN.md) for the complete plug
 
 ```bash
 vmake build [--toolchain <name>] [--set <option>=<value>] [-i|--install] [-p|--prefix <dir>] [--install-type <type>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
-vmake test [--toolchain <name>] [--set <option>=<value>] [--manifest <file>] [--tests] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
+vmake test [--toolchain <name>] [--set <option>=<value>] [--manifest <file>] [--unit <name>] [--jobs/-j <n>] [--keep-going/-k] [--explain] [--locked] [--offline]
 vmake clean [--all]
 vmake distclean [--purge-sources]
 vmake rebuild [build/install flags]
 ```
 
 Running `vmake` with no subcommand builds with default options. `vmake build` and
-`vmake rebuild` accept all build/install flags; `vmake test` accepts the build/test
-subset (`--toolchain`, `--set`, `--manifest`, `--tests`, `--jobs`, `--keep-going`, `--locked`, `--offline`).
+`vmake rebuild` accept `--package` and `--target` filters. `vmake test` selects
+test targets automatically and supports `--unit` for multi-unit projects.
 
 ### Configuration Commands
 
 ```bash
-vmake config [--set <[pkg/]option=value>]             # Interactive TUI, or apply options non-interactively
+vmake config [--set [@unit:][pkg:]option=value]             # Interactive TUI, or apply options non-interactively
 vmake config list                                     # List configuration files and the active selection
 vmake config explain //lib                            # Show dependency conditions and reachability
 vmake config explain //lib --goal active --check      # Preview and validate suggestions without saving
@@ -395,7 +394,7 @@ vmake ext untrust <name>                    # Revoke trust
 ```bash
 vmake git tag [version] [--minor|--major] [--no-push] [-m|--message <msg>]   # Version tagging
 vmake query [targets|config <pkg>]                    # Show dependency tree / targets (local + remote) / package config
-vmake inspect [--no-targets] [--set [pkg/]option=value]  # Print the machine-readable project model (JSON)
+vmake inspect [--no-targets] [--set [@unit:][pkg:]option=value]  # Print the machine-readable project model (JSON)
 vmake check-symbols [--strict]                        # Audit ELF dynamic symbols of local default targets
 vmake cache list                                      # List cached upstream repositories
 vmake cache remove <url>                              # Remove one cache namespace
@@ -444,9 +443,8 @@ Run `vmake -C <enclosing-project-root> ...` from the package directory, or remov
 project that intentionally has its own `.vmake/` and `build.go` inside such a
 workspace must be selected explicitly with `-C <nested-root>`; the shadow check is
 skipped whenever `-C` is set. `vmake doctor` stays diagnostic: from the package
-directory it reports `nestedProjectMarker` as a warning and exits 0. From the true
-project root the same marker is reported as `staleProjectMarker`. `vmake doctor`
-never removes the marker or switches roots automatically.
+directory it reports `nestedProjectMarker` as a warning. It never removes the
+marker or switches roots automatically.
 
 ## Documentation
 
@@ -478,12 +476,11 @@ Detailed design documents are available in the [docs](docs/) directory:
 | `test_data/12_rtos_simulate` | RTOS simulation project |
 | `test_data/13_with_prefix_repo` | Native repository dependencies |
 | `test_data/14_bin_header` | Binary header embedding |
-| `test_data/15_subgraph_siblings` | Subgraph sibling targets build (host codegen tool + library) |
-| `test_data/16_subgraph_cross_tc` | Subgraph build with cross-toolchain |
+| `test_data/15_multi_unit_build` | Boot and app units sharing an SDK and using cross-unit outputs |
 | `test_data/18_config_header` | Generated config header (GenerateConfigHeader) |
 | `test_data/19_config_defines` | Generated config defines (GenerateConfigDefines) |
 | `test_data/20_config_propagate` | Cross-package config propagation (ImportConfig) |
-| `test_data/21_root_package` | Root package selection (SetRoot) |
+| `test_data/21_root_package` | Root package selection (`vmake.json` selects `//app`) |
 | `test_data/22_version_script` | Version script linker integration |
 | `test_data/23_link_strategy` | Link strategy tests |
 | `test_data/24_symbol_prefix` | Symbol prefix (objcopy --prefix-symbols) |

@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 type variable struct {
@@ -109,7 +111,7 @@ func (m *Model) evalMacro(name string, args, outer []string, pos sourcePos, dept
 		return m.shell(args, pos)
 	case "info":
 		if len(args) > 0 {
-			fmt.Fprintln(os.Stderr, args[0])
+			vlog.Error("%s", args[0])
 		}
 		return "", nil
 	case "warning-if":

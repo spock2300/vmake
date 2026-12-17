@@ -2,12 +2,14 @@ package toolchain_test
 
 import (
 	"archive/zip"
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -51,6 +53,19 @@ func toolchainArchiveFixture(t *testing.T, root string) (toolchain.ToolchainDef,
 		},
 	}
 	return def, repo, filepath.Join(dir, "toolchains")
+}
+
+func TestInstallUsesLogOutput(t *testing.T) {
+	var out bytes.Buffer
+	vlog.SetOutput(&out)
+	defer vlog.SetOutput(nil)
+	def, repo, dir := toolchainArchiveFixture(t, ".")
+	if _, err := toolchain.Install(def, repo, dir); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Installing "+def.Name) || !strings.Contains(out.String(), "installed to "+def.InstallDir(dir)) {
+		t.Fatalf("install progress = %q", out.String())
+	}
 }
 
 func TestAutoDownloadPublishesValidatedToolchain(t *testing.T) {

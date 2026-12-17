@@ -352,10 +352,10 @@ vmake 的 `Package` 有三个目录：`SourceDir`（源码目录）、`BuildDir`
 
 | 包类型 | BuildDir | 原因 |
 |--------|----------|------|
-| 本地包 | `<SourceDir>/build/<keyDir>/` | 与源码分离；key 含工具链+模式+选项+全局 flags/commit |
+| 本地包 | `<RecipeDir>/build/<keyDir>/` | 与源码分离；key 含工具链+模式+选项+全局 flags/commit |
 | 远程包 | `<项目>/.vmake_deps/out/<canonical-key>/<keyDir>/build/` | 项目内工作树；`canonical-key` 是包/容器规范 ID 的路径投影（native 成员为 `<repo>/<mod>__<member>`）。InstallDir 为同级 `install/` |
 
-其中 `keyDir` 是完整构建键的前 16 位（`build.KeyDir`），键本身由 `build.BuildKeyE(toolchain, modeAxes, options, extra)` 生成。远程包的 `extra` 包含版本、commit、全局 flags 哈希和补丁哈希；本地包的 `extra` 只包含已物化源码 commit 和全局 flags 哈希，版本与补丁哈希不进入本地键（`pkg/pipeline/keys.go`）。构建脚本文本不进入 `BuildKey`（编译/链接命令、include/define 与文件列表由动作签名捕获，仅修改注释不会轮换 `BuildDir`）。因此远程包在不同工具链/构建轴/选项/版本/补丁下隔离；本地 `SetGit` 包的版本变化会通过 commit 改变键，补丁变化只重置工作树并复用同一构建目录；普通本地包没有版本/工作树物化，补丁直接作用在包目录。
+其中 `keyDir` 是完整构建键的前 16 位（`build.KeyDir`），键本身由 `build.BuildKeyE(toolchain, modeAxes, options, extra)` 生成。远程包的 `extra` 包含版本、commit、全局 flags 哈希和补丁哈希；本地包的 `extra` 只包含已物化源码 commit 和全局 flags 哈希，版本与补丁哈希不进入本地键（`pkg/pipeline/keys.go`）。构建脚本文本不进入 `BuildKey`（编译/链接命令、include/define 与文件列表由动作签名捕获，仅修改注释不会轮换 `BuildDir`）。因此远程包在不同工具链/构建轴/选项/版本/补丁下隔离；本地 `SetGit` 包的版本变化会通过 commit 改变键，补丁变化只重置工作树并复用同一构建目录；普通本地包的源码由用户管理，VMake 拒绝对它应用补丁。原生模块根包和子包的独立 `SetGit` 源码都使用独立于容器的[工作树](VMAKE_HOME.md#项目本地目录vmake_deps)。
 
 ### 5.2 交叉编译环境变量
 
@@ -627,13 +627,13 @@ func Main(p *api.Package) {
     p.AddRequires("//uboot", "//linux", "//rootfs", "//app")
 
     p.OnBuild(func(ctx *api.BuildContext) {
-        ubootBuildDir := ctx.DepBuildDir("uboot:uboot")
-        linuxBuildDir := ctx.DepBuildDir("linux:linux")
-        rootfsBuildDir := ctx.DepBuildDir("rootfs:rootfs")
-        appBuildDir := ctx.DepBuildDir("app:app")
+        ubootBuildDir := ctx.DepBuildDir("//uboot:uboot")
+        linuxBuildDir := ctx.DepBuildDir("//linux:linux")
+        rootfsBuildDir := ctx.DepBuildDir("//rootfs:rootfs")
+        appBuildDir := ctx.DepBuildDir("//app:app")
 
         ctx.Target("firmware").SetKind(api.TargetVoid).
-            AddDeps("uboot:uboot", "linux:linux", "rootfs:rootfs", "app:app").
+            AddDeps("//uboot:uboot", "//linux:linux", "//rootfs:rootfs", "//app:app").
             SetBuildFunc(func(pkg *api.Package) error {
             ubootBin := filepath.Join(ubootBuildDir, "u-boot.bin")
             zImage := filepath.Join(linuxBuildDir, "zImage")
@@ -653,13 +653,13 @@ func Main(p *api.Package) {
                 {"app", appImg, 0},
             }
 
-            return packImage(layout, filepath.Join(pkg.BuildDir(), "firmware.img"))
+            return packImage(layout, filepath.Join(ctx.BuildDir(), "firmware.img"))
         })
     })
 }
 ```
 
-> firmware 的 BuildFunc 使用 `ctx.DepBuildDir()` 获取各依赖包的 BuildDir，再拼接分区镜像文件名。`DepBuildDir` 等效于 `filepath.Dir(DepOutput(...))`，是推荐 API。
+> firmware 的 BuildFunc 使用 `ctx.DepBuildDir()` 获取各依赖包的 BuildDir，再拼接分区镜像文件名。
 
 ---
 
@@ -668,24 +668,23 @@ func Main(p *api.Package) {
 获取依赖包 BuildDir 的推荐方式是 `ctx.DepBuildDir("<pkg>:<target>")`：
 
 ```go
-busyboxBuildDir := ctx.DepBuildDir("busybox:busybox")
+busyboxBuildDir := ctx.DepBuildDir("//busybox:busybox")
 ```
 
 路径关系：
 
 ```
-DepBuildDir("busybox:busybox")  = <SourceDir>/build/<keyDir>/       (本地包；SetGit 时源码位于 <SourceDir>/src/)
+DepBuildDir("//busybox:busybox") = <RecipeDir>/build/<keyDir>/
                                     └── _install/     (make install 产物)
 
-DepBuildDir("rootfs:rootfs")    = <SourceDir>/build/<keyDir>/
+DepBuildDir("//rootfs:rootfs")   = <RecipeDir>/build/<keyDir>/
                                     ├── staging/      (中间目录)
                                     └── rootfs.sqsh   (分区镜像)
 
 远程包 BuildDir                 = <项目>/.vmake_deps/out/<canonical-key>/<keyDir>/build/
-                                    (owner 为根父包；普通包 member 为空字符串)
 ```
 
-> `DepBuildDir(depRef)` 内部实现为 `filepath.Dir(ctx.DepOutput(depRef))`。TargetVoid 没有实际产物文件，`DepOutput` 返回的路径指向 `<BuildDir>/<targetName>`，该文件不存在但路径有效。下游包通过 `DepBuildDir` 获取 BuildDir，再按约定拼接文件名。
+`DepBuildDir` 直接读取已解析目标所属包的构建目录。`TargetVoid` 可以声明独立的输出路径。从其他包获取 BusyBox 的上游源码目录时使用 `ctx.DepSrcDir("//busybox")`。
 
 ---
 
@@ -752,8 +751,10 @@ v1 中曾提供 `autoWireRequireDeps()` 自动将 `AddRequires` 声明的依赖�
 
 ```
 my-firmware/
-├── .vmake/
-│   └── config.json
+├── configs/
+│   └── default.json
+├── .vmake_deps/
+│   └── src/local/<memberDir>/src/   (本地 SetGit 源码，按包路径区分)
 ├── partitions/
 │   ├── rootfs/
 │   │   ├── overlay/
@@ -768,9 +769,7 @@ my-firmware/
 │       └── build.go
 ├── packages/
 │   ├── uboot/
-│   │   ├── src/                  (SetGit 时源码工作树为 .vmake_deps/src/local/uboot/src，ctx.SourceDir() 直接指向它)
-│   │   │   └── ...
-│   │   └── build.go
+│   │   └── build.go              (通过 ctx.SourceDir() 访问上游源码)
 │   ├── linux/
 │   │   └── build.go
 │   ├── busybox/
@@ -812,12 +811,12 @@ my-firmware/
 | 配置生成 | EnsureConfig | 检查 .config 存在性，自动 `make <preset>` + SetKConfigPatches |
 | 配置恢复 | restoreKConfigFiles skip rules | 无条目跳过、空 kconfig 删除、有内容仅变化时写入（避免 mtime 失效） |
 | 交叉编译 | Make() 自动传递 Env() | 不改变 BuildFunc 使用方式，`pkg.Make()` 自动携带 CROSS_COMPILE |
-| BuildDir | 与 SourceDir 分离 | 本地包 `<SourceDir>/build/<keyDir>/`，远程包 `<项目>/.vmake_deps/out/<canonical-key>/<keyDir>/build/`；`pkg link` 只改变 SourceDir，产物仍在 `.vmake_deps/out/` |
+| BuildDir | 与 SourceDir 分离 | 本地包 `<RecipeDir>/build/<keyDir>/`，远程包 `<项目>/.vmake_deps/out/<canonical-key>/<keyDir>/build/`，`pkg link` 保持各自的输出布局 |
 | 本地源码 link | `pkg link` | 使用本地 git 工作树，忽略版本/tag/约束；link 时删除该包物化 `src`/`state.json`，保留输出与 native 子包第三方源码；unlink 后下一次构建重新物化 |
 | 外部增量构建 | TargetVoid + Make/CMake | 每会话进入一次回调，由外部工具检查配置、依赖和产物 |
 | 分区 | 普通包 | BuildFunc 做 overlay + collect + 外部工具生成分区镜像，不新增 API |
 | 固件 | 普通包 | 收集分区镜像文件 → 合成固件，完全用户可控 |
-| 依赖产物路径 | DepBuildDir | 封装 `filepath.Dir(DepOutput(...))`，推荐 API |
+| 依赖产物路径 | DepBuildDir | 读取目标所属包的构建目录 |
 | 文件操作 | api.CopyFile/CopyDir | 属于 pkg/api 包，build.go 插件可直接 import |
 | autoWire | autoWireRequireDeps（v2 已移除） | v2 中移除，每个目标必须显式 AddDeps |
 | pkg.Deps() | 目标依赖边展开后的包（含传递包依赖）且 InstallDir 非空 | 由 `populateDepsFromGraph` 填充；本地包无 InstallDir，实际主要是远程包的 staging |

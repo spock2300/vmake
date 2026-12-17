@@ -324,7 +324,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 						markNotReady()
 						continue
 					}
-					sourceCommit := store.CommitFor(name)
+					sourceCommit := store.CommitFor(spec.Key)
 					if sourceCommit == "" {
 						markNotReady()
 						continue
@@ -449,7 +449,7 @@ type PackageView struct {
 
 // OptionDefs returns the options this package declares.
 func (v PackageView) OptionDefs() map[string]*api.Option {
-	return maps.Clone(v.optionDefs)
+	return api.BindCloneOptions(v.optionDefs)
 }
 
 // OptionValues projects the package's option values under the requested
@@ -494,7 +494,7 @@ func (in *Inspection) GlobalOptionDefs() map[string]*api.Option {
 	if in == nil {
 		return nil
 	}
-	return maps.Clone(in.globalOptions)
+	return api.BindCloneOptions(in.globalOptions)
 }
 
 func (in *Inspection) derivedNames() []string {

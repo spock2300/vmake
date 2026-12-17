@@ -131,9 +131,9 @@ func NewConfigEngine() *ConfigEngine {
 }
 
 type EffectiveConfig struct {
-	Toolchain string
-	Globals   map[string]ResolvedOption
-	Packages  map[string]map[string]ResolvedOption
+	toolchain string
+	globals   map[string]ResolvedOption
+	packages  map[string]map[string]ResolvedOption
 
 	foldedCfg       *ConfigFile
 	tierProv        tierSourceMap
@@ -158,13 +158,13 @@ type EffectiveConfig struct {
 func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 	foldedCfg, tierProv := foldEvalTiers(in.Tiers, in.Config)
 	ec := &EffectiveConfig{
-		Globals:         make(map[string]ResolvedOption),
-		Packages:        make(map[string]map[string]ResolvedOption),
+		globals:         make(map[string]ResolvedOption),
+		packages:        make(map[string]map[string]ResolvedOption),
 		foldedCfg:       foldedCfg,
 		tierProv:        tierProv,
-		pkgOverrides:    in.PackageOverrides,
+		pkgOverrides:    CloneNestedMap(in.PackageOverrides),
 		schemas:         make(map[string]PackageSchema, len(in.Packages)),
-		globalDefs:      maps.Clone(in.GlobalOptions),
+		globalDefs:      api.BindCloneOptions(in.GlobalOptions),
 		order:           append([]string(nil), in.Order...),
 		lookupToolchain: in.LookupToolchain,
 		derived:         CloneNestedMap(in.DerivedOptions),
@@ -180,6 +180,7 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 	for name, schema := range in.Packages {
 		schema.Name = name
 		schema.Deps = slices.Clone(schema.Deps)
+		schema.Options = api.BindCloneOptions(schema.Options)
 		ec.schemas[name] = schema
 		ec.activeDeps[name] = slices.Clone(schema.Deps)
 	}
@@ -199,7 +200,7 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 
 	if in.Preview != nil {
 		filter := *ec
-		filter.Globals = maps.Clone(ec.Globals)
+		filter.globals = maps.Clone(ec.globals)
 		filter.projectGlobals = maps.Clone(ec.projectGlobals)
 		in.Preview.filter = &filter
 	}
@@ -225,7 +226,7 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		pkgSet[name] = true
 	}
 	for name := range pkgSet {
-		ec.Packages[name] = ec.resolvePackageOptions(name, ec.projectGlobals)
+		ec.packages[name] = ec.resolvePackageOptions(name, ec.projectGlobals)
 	}
 
 	return ec, nil
@@ -268,7 +269,7 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 		}
 		def := opt.Default()
 		projectGlobals[name] = def
-		ec.Globals[name] = ResolvedOption{
+		ec.globals[name] = ResolvedOption{
 			Value:      def,
 			Provenance: ProvenanceDefault,
 		}
@@ -279,7 +280,7 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 				continue
 			}
 			projectGlobals[name] = value
-			ec.Globals[name] = ResolvedOption{
+			ec.globals[name] = ResolvedOption{
 				Value:      value,
 				Provenance: provFor(name),
 				Explicit:   true,
@@ -295,9 +296,9 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 	ec.projectGlobals = projectGlobals
 
 	if tc, _, ok := ec.explicitToolchain(in); ok {
-		ec.Toolchain = tc
+		ec.toolchain = tc
 	} else {
-		ec.Toolchain = in.DefaultToolchain
+		ec.toolchain = in.DefaultToolchain
 	}
 }
 
@@ -344,16 +345,16 @@ func (ec *EffectiveConfig) resolveActiveChipAndToolchain(in EvalInput) {
 	ec.resolveActiveChip(in, hasExplicitTC)
 
 	if hasExplicitTC {
-		ec.Toolchain = explicitTC
-		ec.Globals[api.ToolchainOptionName] = ResolvedOption{
+		ec.toolchain = explicitTC
+		ec.globals[api.ToolchainOptionName] = ResolvedOption{
 			Value:      explicitTC,
 			Provenance: explicitTCProv,
 			Explicit:   true,
 		}
 	} else if ec.activeChip.Conflict != "" {
-		ec.Toolchain = ""
+		ec.toolchain = ""
 		delete(ec.projectGlobals, api.ToolchainOptionName)
-		ec.Globals[api.ToolchainOptionName] = ResolvedOption{
+		ec.globals[api.ToolchainOptionName] = ResolvedOption{
 			Value:      "",
 			Provenance: ProvenanceChip,
 			Explicit:   false,
@@ -361,8 +362,8 @@ func (ec *EffectiveConfig) resolveActiveChipAndToolchain(in EvalInput) {
 		return
 	} else if ec.activeChip.Profile.PreferredToolchain != "" {
 		pref := ec.activeChip.Profile.PreferredToolchain
-		ec.Toolchain = pref
-		ec.Globals[api.ToolchainOptionName] = ResolvedOption{
+		ec.toolchain = pref
+		ec.globals[api.ToolchainOptionName] = ResolvedOption{
 			Value:      pref,
 			Provenance: ProvenanceChip,
 			Owner:      ec.activeChip.Owner,
@@ -386,9 +387,9 @@ func (ec *EffectiveConfig) resolveActiveChipAndToolchain(in EvalInput) {
 		}
 	} else {
 		defTC := in.DefaultToolchain
-		ec.Toolchain = defTC
+		ec.toolchain = defTC
 		if defTC != "" {
-			ec.Globals[api.ToolchainOptionName] = ResolvedOption{
+			ec.globals[api.ToolchainOptionName] = ResolvedOption{
 				Value:      defTC,
 				Provenance: ProvenanceDefault,
 				Explicit:   false,
@@ -396,7 +397,7 @@ func (ec *EffectiveConfig) resolveActiveChipAndToolchain(in EvalInput) {
 		}
 	}
 
-	ec.fillTargetDefaults(ec.Globals, ec.Toolchain, true)
+	ec.fillTargetDefaults(ec.globals, ec.toolchain, true)
 }
 
 func (ec *EffectiveConfig) recordChipConflict(known bool, pkg, msg string, hasExplicitTC bool) {
@@ -465,7 +466,7 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 	}
 
 	configuredChip := ""
-	if res, ok := ec.Globals[api.ChipOptionName]; ok && res.Explicit {
+	if res, ok := ec.globals[api.ChipOptionName]; ok && res.Explicit {
 		configuredChip, _ = res.Value.(string)
 	}
 
@@ -553,7 +554,7 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 func (ec *EffectiveConfig) computePlatformAndAxes() {
 	vals := make(map[string]any, 2)
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if res, ok := ec.Globals[key]; ok {
+		if res, ok := ec.globals[key]; ok {
 			vals[key] = res.Value
 		}
 	}
@@ -658,7 +659,7 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 			if in.FilterDeps != nil {
 				schema := ec.schemas[name]
 				vals := ec.packageValuesWithBase(name, ec.projectGlobals)
-				opts := mergePackageAndGlobalOptions(schema.Options, ec.VisibleGlobalOptions(name))
+				opts := mergePackageAndGlobalOptions(api.BindCloneOptions(schema.Options), ec.VisibleGlobalOptions(name))
 				newDeps, err := in.FilterDeps(name, vals, opts)
 				if err != nil {
 					return err
@@ -689,7 +690,7 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 			}
 
 			if in.ConfigureDeps != nil {
-				writes, err := in.ConfigureDeps(name, ec, stillReachable)
+				writes, err := in.ConfigureDeps(name, ec, maps.Clone(stillReachable))
 				if err != nil {
 					return err
 				}
@@ -821,7 +822,7 @@ func (ec *EffectiveConfig) declaredOptions(pkg string, visGlobals map[string]any
 
 func (ec *EffectiveConfig) resolvedGlobalFallback(key string, value any) ResolvedOption {
 	res := ResolvedOption{Value: value, Provenance: ProvenanceDefault}
-	if gRes, ok := ec.Globals[key]; ok {
+	if gRes, ok := ec.globals[key]; ok {
 		res.Provenance = gRes.Provenance
 		res.Explicit = gRes.Explicit
 	}
@@ -864,7 +865,7 @@ func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals
 		}
 	}
 
-	defaultTC := ec.Toolchain
+	defaultTC := ec.toolchain
 	if tc, ok := baseGlobals[api.ToolchainOptionName].(string); ok && tc != "" {
 		defaultTC = tc
 	}
@@ -906,10 +907,16 @@ func (ec *EffectiveConfig) BlockingError() error {
 	return nil
 }
 
-func (ec *EffectiveConfig) RecordEvalError(err error) {
-	if ec != nil && err != nil {
-		ec.evalErr = err
-	}
+func (ec *EffectiveConfig) Toolchain() string {
+	return ec.toolchain
+}
+
+func (ec *EffectiveConfig) Globals() map[string]ResolvedOption {
+	return maps.Clone(ec.globals)
+}
+
+func (ec *EffectiveConfig) Packages() map[string]map[string]ResolvedOption {
+	return CloneNestedMap(ec.packages)
 }
 
 func (ec *EffectiveConfig) ActiveChipState() ActiveChipState {
@@ -937,7 +944,7 @@ func (ec *EffectiveConfig) GlobalOption(name string) (ResolvedOption, bool) {
 	if ec == nil {
 		return ResolvedOption{}, false
 	}
-	res, ok := ec.Globals[name]
+	res, ok := ec.globals[name]
 	return res, ok
 }
 
@@ -974,7 +981,7 @@ func (ec *EffectiveConfig) PackageOption(pkg, name string) (ResolvedOption, bool
 	if ec == nil {
 		return ResolvedOption{}, false
 	}
-	if opts := ec.Packages[pkg]; opts != nil {
+	if opts := ec.packages[pkg]; opts != nil {
 		res, ok := opts[name]
 		return res, ok
 	}
@@ -985,7 +992,7 @@ func (ec *EffectiveConfig) IsPackageOptionExplicit(pkg, name string) bool {
 	if ec == nil {
 		return false
 	}
-	if opts := ec.Packages[pkg]; opts != nil {
+	if opts := ec.packages[pkg]; opts != nil {
 		return opts[name].Explicit
 	}
 	return ec.resolvePackageOptions(pkg, ec.projectGlobals)[name].Explicit
@@ -1000,8 +1007,8 @@ func (ec *EffectiveConfig) GlobalValues() map[string]any {
 
 func (ec *EffectiveConfig) BuildGlobalValues() map[string]any {
 	vals := ec.GlobalValues()
-	if ec != nil && ec.Toolchain != "" {
-		vals[api.ToolchainOptionName] = ec.Toolchain
+	if ec != nil && ec.toolchain != "" {
+		vals[api.ToolchainOptionName] = ec.toolchain
 	}
 	return vals
 }
@@ -1012,7 +1019,7 @@ func (ec *EffectiveConfig) ApplyGlobalValues() map[string]any {
 		return vals
 	}
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if res, ok := ec.Globals[key]; ok && res.Value != nil && res.Value != "" {
+		if res, ok := ec.globals[key]; ok && res.Value != nil && res.Value != "" {
 			if cur, exists := vals[key]; !exists || cur == nil || cur == "" {
 				vals[key] = res.Value
 			}
@@ -1057,7 +1064,7 @@ func (ec *EffectiveConfig) PackageToolchain(pkg string) string {
 	if ec == nil {
 		return ""
 	}
-	return ec.PackageToolchainWithDefault(pkg, ec.Toolchain)
+	return ec.PackageToolchainWithDefault(pkg, ec.toolchain)
 }
 
 func (ec *EffectiveConfig) PackageToolchainWithDefault(pkg, defaultTC string) string {
@@ -1158,7 +1165,7 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 	globalVals := BuildGlobalValues(ec.foldedCfg)
 	names := ec.order
 	if len(names) == 0 {
-		names = slices.Sorted(maps.Keys(ec.Packages))
+		names = slices.Sorted(maps.Keys(ec.packages))
 	}
 	result := make(map[string]map[string]any)
 	for _, name := range names {
@@ -1279,7 +1286,7 @@ func (ec *EffectiveConfig) VisibleGlobalOptions(pkg string) map[string]*api.Opti
 	visible := make(map[string]*api.Option, len(ec.globalDefs))
 	for name, opt := range ec.globalDefs {
 		if opt != nil && GlobalVisibleToPackage(schema.Local, schema.Options, name, opt) {
-			visible[name] = opt
+			visible[name] = api.BindCloneOption(opt)
 		}
 	}
 	return visible

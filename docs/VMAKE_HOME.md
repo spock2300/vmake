@@ -24,8 +24,9 @@
 ├── _locks/                        # 包仓库与扩展仓库锁（repo_<hash>.lock、ext_<hash>.lock）
 ├── trust.json                     # 包仓库与扩展仓库信任（按仓库身份绑定）
 ├── trust.json.lock                # trust.json 的读写锁（位于文件旁，不在 _locks/ 下）
-└── repos/                         # 包仓库索引（git clone）
-    └── <repo>/
+└── repos/                         # 包仓库索引
+    ├── <native-repo>/repo.json    # 原生仓库 URL 模板
+    └── <registry-repo>/           # registry 工作树（git clone）
         └── packages/
             └── <first-char>/
                 └── <pkg>/
@@ -36,7 +37,7 @@
 
 ## repos/
 
-通过 `git clone` 克隆的包仓库，包含 `build.go` 形式的包定义。
+`vmake repo add --native` 将 URL 模板注册在 `repos/<repo>/repo.json`。原生模块的源码在项目内按需物化。普通 registry 仓库通过 `git clone` 获取 `build.go` 包定义。
 
 路径规则：`repos/<repo>/packages/<first-char>/<pkg>/build.go`
 
@@ -59,7 +60,7 @@ CLI：`vmake repo add|remove|list|update|trust|untrust`
 
 `inspect --no-targets` 只对已存在的工程、仓库、扩展和信任文件锁加共享锁，不创建锁文件，不访问共享缓存，也不更新 `.gitignore` 或信任记录。它读取受信任扩展的静态定义后即释放扩展锁，不执行插件。依赖缺失时的处理见 [INSPECT.md](INSPECT.md#--no-targets)。
 
-其他需要加载项目解析输入的命令先取得 `project/.vmake/_locks/project.lock`（独占）：解析依赖时可能物化源码树或创建源码链接，因此同工程命令串行（`doctor`、`pkg list`、`pkg search`、`pkg show`、`manifest show` 等不经过 `loadResolveParams` 的命令除外）。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
+`cliApp.openProject` 通常先取得 `project/.vmake/_locks/project.lock`（独占），再加载解析输入。解析依赖时可能物化源码树，因此同工程命令串行。`doctor` 探测工具链时以 `noStorageLocks` 打开项目，使用离线 dry-run 策略。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
 
 网络 git 操作默认超时 30 分钟；clone/fetch 在传输阶段把 git 进度实时透传到终端，而 `git ls-remote` 本身没有进度输出。解析依赖或物化包源码的命令（如 `build`/`rebuild`/`deps sync`/`deps update`/`deps pin`/`deps fetch`）会在解析 ref、列举 native 版本或尝试每个源 URL 前先打印一行状态（包名/树键、已知的目标 ref/commit、源 URL），便于判断当前步骤；缓存命中时这行也可能出现，但通常不触网。这些状态行与 git 进度都在 `-q` 下静默，`query`/`check-symbols` 固定静默。状态行不是心跳：`git ls-remote`、建立连接和服务端枚举对象期间 git 自身没有输出，可能一直静默到操作完成或触发 `VMAKE_GIT_TIMEOUT`。网络较慢时可提高上限：
 
@@ -166,9 +167,9 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
 
 ## 项目本地目录（.vmake_deps/）
 
-`.vmake_deps/` 为外部模块容器（native / registry）与声明了独立上游源码（`SetGit`）的构建包保存各自唯一的工作树：所有构建配置共享同一份源码，补丁、默认的 Kconfig `.config` 和脚本内的源码改动都作用在它上面。使用 `SetBuildConfigPath` 后，配置改存到构建键对应的 `BuildDir()` 下，随构建产物清理。普通本地构建包（未 `SetGit`）不在其中，vmake 既不复制也不重置其源码，补丁直接作用在包目录上。构建产物按构建键分开存放，不复制源码。
+`.vmake_deps/` 为外部模块容器（native / registry）与声明了独立上游源码（`SetGit`）的构建包保存各自唯一的工作树：所有构建配置共享同一份源码，补丁、默认的 Kconfig `.config` 和脚本内的源码改动都作用在它上面。使用 `SetBuildConfigPath` 后，配置改存到构建键对应的 `BuildDir()` 下，随构建产物清理。普通本地构建包（未 `SetGit`）的源码由用户管理，vmake 不复制或重置源码，并拒绝对它应用补丁。构建产物按构建键分开存放，不复制源码。
 
-`vmake pkg link <target> <path>` 可将原生模块容器（`<repo>/<module>`）或带独立上游源码的构建包（如 `<repo>/<pkg>`、`<repo>/<module>/<subpkg>`、`//<pkg>`）指向一个本地 git 工作树，记录在 `.vmake/local.json` 的 `links` 字段（机器本地，不进入 lock/config；同文件还保存 `vmake config use` 的本地激活配置游标 `config`）。link 时通过 `SourceStore` 删除目标已有的物化工作树与 `state.json`，避免旧版本源码继续造成误解；`out/` 与其他包的独立上游源码保留。link 期间该目标作为 `InPlace` 来源不物化到 `.vmake_deps/src/`，版本、tag 和 `vmake.json` 的版本约束都不参与；构建/安装输出仍写在 `.vmake_deps/out/<canonical-key>/<keyDir>/`。link 原生模块容器时，容器内的构建包按路径从 link 树按需加载，其中带 `SetGit` 独立上游源码的构建包把第三方源码统一物化到 `.vmake_deps/src/<canonical-key>/src`，避免写入链接仓库。被 link 的目标声明 patch 或 KConfig 时拒绝（被 link 容器内未 link 的独立上游源码补丁除外）。`vmake pkg unlink <target>` 删除记录，下一次构建使用 lock 中的版本（无 lock 条目时重新解析并写入）。需要更新依赖版本或同步工作树时使用 `vmake deps update` / `vmake deps sync` / `vmake deps pin`。
+`vmake pkg link <target> <path>` 可将原生模块容器（`<repo>/<module>`）或带独立上游源码的构建包（如 `<repo>/<pkg>`、`<repo>/<module>/<subpkg>`、`//<pkg>`）指向一个本地 git 工作树，记录在 `.vmake/local.json` 的 `links` 字段（机器本地，不进入 lock/config；同文件还保存 `vmake config use` 的本地激活配置游标 `config`）。link 时通过 `SourceStore` 删除目标已有的物化工作树与 `state.json`，避免旧版本源码继续造成误解；`out/` 与其他包的独立上游源码保留。link 期间该目标作为 `InPlace` 来源不物化到 `.vmake_deps/src/`，版本、tag 和 `vmake.json` 的版本约束都不参与；远程包的构建/安装输出仍写在 `.vmake_deps/out/<canonical-key>/<keyDir>/`，本地包仍用包内 `build/<keyDir>/`。link 原生模块容器时，容器内的构建包按路径从 link 树按需加载，其中带 `SetGit` 独立上游源码的构建包把第三方源码统一物化到 `.vmake_deps/src/<canonical-key>/src`，避免写入链接仓库。被 link 的目标声明 patch 或 KConfig 时拒绝（被 link 容器内未 link 的独立上游源码补丁除外）。`vmake pkg unlink <target>` 删除记录，下一次构建使用 lock 中的版本（无 lock 条目时重新解析并写入）。需要更新依赖版本或同步工作树时使用 `vmake deps update` / `vmake deps sync` / `vmake deps pin`。
 
 ```
 .vmake_deps/
@@ -176,7 +177,7 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
 │   ├── <repo>/<owner>/            # 原生模块容器或 registry 上游源码工作树（depth=1；pkg link 时删除）
 │   │   ├── src/
 │   │   └── state.json             # urls/version/ref/commit/patchHash/submodules/patchesApplied 物化状态
-│   ├── <repo>/<owner>__<member>/  # 原生模块容器内构建包通过 SetGit 声明的独立上游源码
+│   ├── <repo>/<owner>__<memberDir>/  # 原生模块内构建包（包括根包）通过 SetGit 声明的独立上游源码
 │   │   ├── src/
 │   │   └── state.json
 │   └── local/<memberDir>/         # 本地 SetGit 构建包的独立上游源码工作树（不再在本地包目录建 src 软链）
@@ -190,7 +191,7 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
         └── install/               # 该构建包对外安装的 include/lib
 ```
 
-`owner` 对原生模块容器是 `<module>`，对 registry 包是 `<pkg>`；`member` 是容器内构建包的相对路径（根包为空字符串）。`<canonical-key>` 由 `repo.CanonicalSourceKey` 统一映射（例如原生容器 `<repo>/<module>`、原生子包 `<repo>/<module>__<memberDir>`、本地 `SetGit` 包 `local/<memberDir>`），`<keyDir>` 取完整 `buildKey` 的前 16 位（64 bit），构建目录内的 `object/<objDir>`（隔离 target 与源码路径）、`state/<name>.link.json` 和 `state/rsp/rsp-<sha256[:16]>.rsp`（Windows GNU 命令的内容寻址参数文件：编译按 options 集合共享、链接/归档按命令复用，复用时不写临时文件，随构建目录清理）的文件名同样只取摘要前 16 位。完整构建键仍是 `PackageLayout.BuildKey` 并在 `vmake inspect` 中输出；目录名保持紧凑以适应 Windows 的 `MAX_PATH` 预算。
+`owner` 对原生模块容器是 `<module>`，对 registry 包是 `<pkg>`；`memberDir` 由最多 24 个安全字符、连字符和包相对路径 SHA256 的前 16 位十六进制组成。`//` 和 `//root` 均使用前缀 `root`，分别对空路径和 `root` 求摘要，工作树相互独立。原生模块根包声明 `SetGit` 时，配方保留在容器工作树中，上游源码与其他成员一样使用独立工作树，`memberDir` 按空路径计算。`<canonical-key>` 由 `repo.CanonicalSourceKey` 统一映射（例如原生容器 `<repo>/<module>`、原生子包 `<repo>/<module>__<memberDir>`、本地 `SetGit` 包 `local/<memberDir>`），`<keyDir>` 取完整 `buildKey` 的前 16 位（64 bit），构建目录内的 `object/<objDir>`（隔离 target 与源码路径）、`state/<hash>.link.json` 和 `state/rsp/rsp-<sha256[:16]>.rsp`（Windows GNU 命令的内容寻址参数文件：编译按 options 集合共享、链接/归档按命令复用，复用时不写临时文件，随构建目录清理）的文件名同样只取摘要前 16 位。完整构建键仍是 `PackageLayout.BuildKey` 并在 `vmake inspect` 中输出；目录名保持紧凑以适应 Windows 的 `MAX_PATH` 预算。
 
 `buildKey` 由格式版本、工具链身份（含工具内容）、构建轴、选项组合、有序全局 flags 与 commit 共同生成（`pkg/build/key.go` `BuildKey`）。使用 `SetBuildConfigPath` 时，产物相对路径、声明的 `SetSrcDir` 和有效配置输入也参与该包与依赖它的消费者的构建键。远程包的键还包含版本号与补丁集哈希；本地包的键不包含版本和补丁集。build.go 文本不进入构建键，命令、include/define、文件列表等实际构建输入由 action 签名捕获，因此只改注释不会切换构建目录。远程包的版本或补丁集变化时会重建或恢复工作树（同一 commit 的补丁变化走 `checkout --force --detach` + `clean -fdx`，不触网）；本地 `SetGit` 包的补丁变化也会重置工作树，但沿用同一构建目录，已有对象是否重编由增量规则决定。切换工具链/选项只更换 `.vmake_deps/out/<canonical-key>/<keyDir>`（远程包）或包内 `build/<keyDir>`（本地包）。
 
@@ -234,7 +235,7 @@ project/
         ├── generated/             # GenerateConfigHeader/Generate/AddBinHeader 产物
         ├── <BuildConfigPath>      # 可选，构建键隔离的 Kconfig 配置
         ├── state/                 # 含外部计划的 <hash>.json 动作记录与 Windows 参数缓存
-        │   ├── <name>.link.json   # 链接动作记录
+        │   ├── <hash>.link.json   # 链接动作记录
         │   ├── rsp.lock           # 各进程首次发布或修复参数文件的排他锁
         │   └── rsp/rsp-<hash>.rsp # 内容寻址的 GNU 参数文件（编译按 options 集合共享，链接/归档按命令复用）
         └── <target>               # 最终产物
@@ -242,7 +243,7 @@ project/
 
 遇到不支持的 `lockfileVersion` 时，`deps sync` 不自动迁移或覆盖原锁。需要重新解析时，先将 `.vmake/vmake.lock` 移到备份位置，再在实际工程根目录运行 `vmake deps sync`；版本可能变化，多配置工程应逐个同步。`distclean` 和 `clean --all` 可在锁版本不兼容时跳过 `OnClean`，仅清理构建产物并保留原锁。
 
-`vmake.lock`（schema `lockfileVersion: 2`）分 `containers`（原生模块容器与 registry 仓库容器的 `kind`/`version`/`commit`/`source`）与 `sources`（registry 包与各构建包 `SetGit` 独立上游源码的 `version`/`commit`/`source`）两个节。普通构建、`vmake deps sync` 与 `vmake deps update` 采用多 SKU 渐进式保留策略（更新当前激活条目，保留其他配置的历史条目，`--locked` 同样容忍非激活条目），仅显式执行 `vmake deps prune` 或 `--prune` 时裁剪失效条目；本地路径容器（`modules` 中的 `{"path": ...}`）不写入 `vmake.lock`。被 `pkg link` 的容器或源码保留旧 lock 条目，但 link 期间不读取、不校验、不重写；`vmake deps` 写操作跳过这些条目。
+`vmake.lock`（schema `lockfileVersion: 2`）分 `containers`（原生模块容器与 registry 仓库容器的 `version`/`commit`/`source`）与 `sources`（registry 包与各构建包 `SetGit` 独立上游源码的 `version`/`commit`/`url`）两个节。普通构建、`vmake deps sync` 与 `vmake deps update` 采用多 SKU 渐进式保留策略（更新当前激活条目，保留其他配置的历史条目，`--locked` 同样容忍非激活条目），仅显式执行 `vmake deps prune` 或 `--prune` 时裁剪失效条目；本地路径容器（`modules` 中的 `{"path": ...}`）不写入 `vmake.lock`。被 `pkg link` 的容器或源码保留旧 lock 条目，但 link 期间不读取、不校验、不重写；`vmake deps` 写操作跳过这些条目。
 
 `project.json` 保存工程默认配置与全工程共享的依赖 pin（`vmake deps pin|unpin`）：
 

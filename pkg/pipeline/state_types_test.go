@@ -39,6 +39,34 @@ func Main(p *api.Package) {}
 	}
 }
 
+func TestStaticFactsAreIsolatedFromReaders(t *testing.T) {
+	ctx := benchRuntimeContext(t)
+	pkg := "//app"
+	facts := ctx.facts()
+	entry := api.NewConfigContextWithPackage(pkg, ctx.DepGraph.Packages[pkg].Pkg).KConfig("app").AddPreset("tiny")
+	facts.kconfigs = map[string][]*api.KConfigEntry{pkg: {entry}}
+	ctx.AllOptions()[pkg]["feature_a"].SetDefault("one")
+	ctx.PackageOptions(pkg)["feature_b"].SetDefault("two")
+	ctx.GlobalOptions()["jobs"].SetDefault(99)
+	ctx.KConfigs()[pkg][0].SelectPreset("full").Presets()[0] = "full"
+	_, opt, err := ResolveSetPackageOption(ctx, pkg, "level")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt.SetDefault("three")
+	for _, name := range []string{"feature_a", "feature_b", "level"} {
+		if got := facts.options[pkg][name].Default(); got != "base" {
+			t.Errorf("%s was changed to %v through a reader", name, got)
+		}
+	}
+	if got := facts.globalOptions["jobs"].Default(); got != 4 {
+		t.Errorf("jobs was changed to %v through a reader", got)
+	}
+	if entry.SelectedPreset() != "" || entry.Presets()[0] != "tiny" {
+		t.Errorf("shared preset changed to %q, choices=%v", entry.SelectedPreset(), entry.Presets())
+	}
+}
+
 func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 	root := t.TempDir()
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))

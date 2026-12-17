@@ -222,7 +222,7 @@ func nativeMemberFixture(t *testing.T, member string, setGit bool) (*buildPhaseS
 			t.Fatal(err)
 		}
 	}
-	name := containerID + "/" + member
+	name := strings.TrimSuffix(containerID+"/"+member, "/")
 	memberDir := filepath.Join(tree, "src", filepath.FromSlash(member))
 	source := buildscript.NewSource(name, filepath.Join(memberDir, "build.go"), memberDir, api.SourceRemote)
 	source.Container = containerID
@@ -255,6 +255,61 @@ func nativeMemberFixture(t *testing.T, member string, setGit bool) (*buildPhaseS
 	s.containerCommits[containerID] = "owner-commit"
 	s.containerVersions[containerID] = "1.0.0"
 	return s, tree, name
+}
+
+func TestNativeRootOwnGitPreservesContainer(t *testing.T) {
+	s, tree, name := nativeMemberFixture(t, "", true)
+	if err := s.preparePackages(&sourceDownloadLog{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(tree, "src", "build.go")); err != nil {
+		t.Errorf("container recipe lost: %v", err)
+	}
+	if src := s.srcCodeDirs[name]; src == s.pkgDirs[name].SourceDir || src != packageSourceTree(s.ctx, name, s.ctx.DepGraph.Packages[name]) {
+		t.Errorf("upstream source %q is not independent of the recipe", src)
+	}
+	insp, err := Inspect(s.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := insp.pkgDirs[name].BuildDir, s.pkgDirs[name].BuildDir; got != want {
+		t.Errorf("inspect BuildDir = %q, want %q", got, want)
+	}
+	status, err := InspectDepsStatus(s.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range status.Packages {
+		if dep.Name == name && dep.Section == string(resolver.LockSectionSource) && dep.Materialized && dep.Commit == s.sourceCommits[name] {
+			return
+		}
+	}
+	t.Fatalf("missing own Git source in deps status: %+v", status.Packages)
+}
+
+func TestCheckoutManifestPreservesNativeRootRecipe(t *testing.T) {
+	s := sessionFixture(t)
+	store := s.ctx.sourceStore()
+	name := "native/sdk"
+	recipe := initGitRepo(t, map[string]string{"build.go": "package main\n"})
+	upstream := initGitRepo(t, map[string]string{"payload.txt": "upstream"})
+	mf := &InstallManifest{Packages: []InstallManifestEntry{
+		{Name: name, Source: "native", URL: recipe, Ref: "HEAD"},
+		{Name: name, Source: "git", URL: upstream, Ref: "HEAD"},
+	}}
+	if err := CheckoutManifest(s.ctx.Paths.ProjectDir, store.DepDir(), store.Manager(), nil, mf, name); err != nil {
+		t.Fatal(err)
+	}
+	node := addNativeMemberNode(s, name, "", store.SourceDir(name))
+	node.Pkg.SetGit(upstream)
+	for file, dir := range map[string]string{
+		"build.go":    store.SourceDir(name),
+		"payload.txt": packageSourceTree(s.ctx, name, node),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {

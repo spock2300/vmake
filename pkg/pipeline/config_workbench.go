@@ -385,7 +385,7 @@ func buildWorkbenchScope(
 	}
 	currentTC := initialPreview.Toolchain
 	if !hasPreview {
-		currentTC = uCtx.Values().Toolchain
+		currentTC = uCtx.Values().Toolchain()
 	}
 	return config.WorkbenchScope{
 		Name:             name,
@@ -410,10 +410,7 @@ func bindDraftWorkspace(work *RuntimeContext) {
 	facts := cloneStaticFacts(static.staticFacts)
 	facts.kconfigs = make(map[string][]*api.KConfigEntry, len(static.staticFacts.kconfigs))
 	for pkg, entries := range static.staticFacts.kconfigs {
-		for _, entry := range entries {
-			copy := *entry
-			facts.kconfigs[pkg] = append(facts.kconfigs[pkg], &copy)
-		}
+		facts.kconfigs[pkg] = api.BindCloneKConfigs(entries)
 	}
 	ws.staticFacts = facts
 	ws.root = work
@@ -454,9 +451,10 @@ func draftChecker(root *RuntimeContext) config.DraftChecker {
 }
 
 func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
+	options := ctx.AllOptions()
 	wb := &config.Workbench{
-		Options:       ctx.AllOptions(),
-		Eval:          workbenchEvaluator(ctx, ctx.AllOptions()),
+		Options:       options,
+		Eval:          workbenchEvaluator(ctx, options),
 		GlobalOptions: ctx.GlobalOptions(),
 		ChipProfiles:  ctx.ChipProfiles(),
 		Description:   ctx.Config.Description,

@@ -477,7 +477,7 @@ func CheckoutManifest(
 		}
 		found = true
 		if entry.Linked {
-			fmt.Printf("  SKIP %s (linked to %s; run 'vmake pkg unlink %s' first)\n", entry.Name, entry.LinkPath, entry.Name)
+			vlog.Info("  SKIP %s (linked to %s; run 'vmake pkg unlink %s' first)", entry.Name, entry.LinkPath, entry.Name)
 			continue
 		}
 
@@ -486,7 +486,7 @@ func CheckoutManifest(
 			if err != nil {
 				failures = append(failures, err)
 			} else {
-				fmt.Printf("  SKIP %s (local path module at %s)\n", entry.Name, dir)
+				vlog.Info("  SKIP %s (local path module at %s)", entry.Name, dir)
 			}
 			continue
 		}
@@ -500,7 +500,7 @@ func CheckoutManifest(
 				failures = append(failures, fmt.Errorf("checkout %s: %w", entry.Name, err))
 			}
 		default:
-			fmt.Printf("  SKIP %s (unknown source: %s)\n", entry.Name, entry.Source)
+			vlog.Info("  SKIP %s (unknown source: %s)", entry.Name, entry.Source)
 		}
 	}
 	if filterName != "" && !found {
@@ -516,7 +516,7 @@ func CheckoutManifestRemoteEntry(
 	entry InstallManifestEntry,
 ) error {
 	if entry.Ref == "" {
-		fmt.Printf("  SKIP %s (no ref recorded)\n", entry.Name)
+		vlog.Info("  SKIP %s (no ref recorded)", entry.Name)
 		return nil
 	}
 	if store == nil {
@@ -540,6 +540,9 @@ func CheckoutManifestRemoteEntry(
 	if err != nil {
 		return err
 	}
+	if entry.Source == "git" {
+		key = repo.NativeMemberSourceKey(key)
+	}
 	if _, err := store.Materialize(repo.SourceSpec{
 		Kind: repo.SourceSpecGit,
 		Key:  key,
@@ -548,13 +551,13 @@ func CheckoutManifestRemoteEntry(
 	}); err != nil {
 		return err
 	}
-	fmt.Printf("  OK   %s -> %s\n", entry.Name, entry.Ref)
+	vlog.Info("  OK   %s -> %s", entry.Name, entry.Ref)
 	return nil
 }
 
 func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager, entry InstallManifestEntry) error {
 	if entry.Ref == "" || entry.Ref == "unknown" {
-		fmt.Printf("  SKIP %s (no ref recorded)\n", entry.Name)
+		vlog.Info("  SKIP %s (no ref recorded)", entry.Name)
 		return nil
 	}
 	sourceDir, err := ResolveManifestEntryPath(projectDir, entry.Path)
@@ -562,7 +565,7 @@ func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager
 		return fmt.Errorf("checkout %s: %w", entry.Name, err)
 	}
 	if !fs.FileExists(sourceDir) {
-		fmt.Printf("  SKIP %s (path not found: %s)\n", entry.Name, entry.Path)
+		vlog.Info("  SKIP %s (path not found: %s)", entry.Name, entry.Path)
 		return nil
 	}
 	scriptPath := filepath.Join(sourceDir, "build.go")
@@ -578,7 +581,7 @@ func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager
 	}
 	if len(urls) > 0 {
 		if sourceMgr == nil {
-			fmt.Printf("  SKIP %s (managed git source)\n", entry.Name)
+			vlog.Info("  SKIP %s (managed git source)", entry.Name)
 			return nil
 		}
 		store := repo.NewSourceStoreFromManager(sourceMgr)
@@ -591,14 +594,14 @@ func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager
 		}); err != nil {
 			return fmt.Errorf("checkout %s at %s: %w", entry.Name, ref, err)
 		}
-		fmt.Printf("  OK   %s -> %s\n", entry.Name, ref)
+		vlog.Info("  OK   %s -> %s", entry.Name, ref)
 		return nil
 	}
 
 	if err := repo.Checkout(sourceDir, entry.Ref); err != nil {
 		return fmt.Errorf("checkout %s at %s: %w", entry.Name, ref, err)
 	}
-	fmt.Printf("  OK   %s -> %s\n", entry.Name, ref)
+	vlog.Info("  OK   %s -> %s", entry.Name, ref)
 	return nil
 }
 

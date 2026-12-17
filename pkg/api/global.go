@@ -17,7 +17,9 @@ const (
 	optSize = "s"
 )
 
-var BuiltInGlobalOptions = map[string]*Option{
+var BuiltInGlobalOptions = BindCloneOptions(builtInGlobalOptions)
+
+var builtInGlobalOptions = map[string]*Option{
 	OptimizationOptionName: (&Option{}).
 		SetType(OptionChoice).
 		SetDefault("0").
@@ -39,8 +41,7 @@ var BuiltInGlobalOptions = map[string]*Option{
 }
 
 func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []string) (map[string]*Option, error) {
-	result := make(map[string]*Option, len(BuiltInGlobalOptions)+1)
-	maps.Copy(result, BuiltInGlobalOptions)
+	result := BindCloneOptions(builtInGlobalOptions)
 
 	if len(toolchainList) > 0 {
 		defaultTC := toolchainList[0]
@@ -48,7 +49,7 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 			SetType(OptionChoice).
 			SetDefault(defaultTC).
 			SetDescription("Build toolchain").
-			SetValues(toolchainList...).
+			SetValues(slices.Clone(toolchainList)...).
 			SetGroup("Global")
 	}
 
@@ -75,9 +76,7 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 			cloned := false
 			ensureClone := func() *Option {
 				if !cloned {
-					clone := *merged
-					clone.values = append([]string(nil), merged.values...)
-					merged = &clone
+					merged = BindCloneOption(merged)
 					result[name] = merged
 					cloned = true
 				}
@@ -109,7 +108,7 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 }
 
 func isBuiltinGlobalOption(name string) bool {
-	if _, ok := BuiltInGlobalOptions[name]; ok {
+	if _, ok := builtInGlobalOptions[name]; ok {
 		return true
 	}
 	return name == ToolchainOptionName

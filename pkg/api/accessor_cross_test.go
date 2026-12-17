@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -81,6 +82,15 @@ func TestCrossPackageRemotePackageName(t *testing.T) {
 }
 
 func TestCrossPackageReadErrors(t *testing.T) {
+	t.Run("lookup phases", func(t *testing.T) {
+		pkg := NewPackage().SetName("//app")
+		pkg.OnConfig(func(ctx *ConfigContext) { ctx.Bool("//firmware:x") })
+		_, err := BindEvalConfig(pkg, "", t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "OnConfigureDeps") || !strings.Contains(err.Error(), "OnBuild") {
+			t.Fatalf("expected both cross-package read phases, got %v", err)
+		}
+	})
+
 	t.Run("lookup error", func(t *testing.T) {
 		a := newStrictAccessor()
 		a.setConfigLookup(func(string, string) (any, *Option, error) {

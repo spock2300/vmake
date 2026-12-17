@@ -137,6 +137,23 @@ func TestSourceStoreGitLayoutAndRelease(t *testing.T) {
 	}
 }
 
+func TestSourceStoreSeparatesLocalRootAndRootMember(t *testing.T) {
+	store := NewSourceStore(t.TempDir(), t.TempDir())
+	for _, key := range []string{"//", "//root"} {
+		url := initRepoWithTag(t, "v1.0.0", map[string]string{"owner.txt": key})
+		_, err := store.Materialize(SourceSpec{Kind: SourceSpecGit, Key: key, URLs: []string{url}, Ref: "v1.0.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"//", "//root"} {
+		got, err := os.ReadFile(filepath.Join(store.SourceDir(key), "owner.txt"))
+		if err != nil || string(got) != key {
+			t.Errorf("source for %s contains %q, err=%v", key, got, err)
+		}
+	}
+}
+
 func TestSourceStoreOfflineObjectCacheReuse(t *testing.T) {
 	upstream := initRepoWithTag(t, "v1.0.0", map[string]string{"a.txt": "v1\n"})
 	cacheDir := t.TempDir()
@@ -179,6 +196,8 @@ func TestCanonicalSourceKeyIsStableAndEscapesMembers(t *testing.T) {
 	for _, tc := range []struct{ key, want string }{
 		{"//app", "local/" + canonicalSegment("app")},
 		{"native/root", "native/root"},
+		{NativeMemberSourceKey("native/root"), "native/root__" + canonicalSegment("")},
+		{NativeMemberSourceKey("native/root/root"), "native/root__" + canonicalSegment("root")},
 		{"native/root/a/b", "native/root__" + canonicalSegment("a/b")},
 		{"local/foo", "local/foo"},
 		{"local/foo/bar", "local/foo__" + canonicalSegment("bar")},

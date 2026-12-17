@@ -466,9 +466,9 @@ Use `p.AddRequiresIf(condition, deps...)` for predicates and `p.AddRequiresBy(op
 
 ### ConfigAccessor (embedded by all context types)
 
-Strict in script contexts (`OnConfig`/`OnBuild`/`OnInstall`/`OnClean`): reading an unknown option name, or using an accessor that mismatches the option's `SetType`, is a **build error** (not a silent zero value). TUI/CLI read paths stay lenient.
+Strict in script contexts (`OnConfig`/`OnApply`/`OnConfigureDeps`/`OnBuild`/`OnInstall`/`OnClean`): reading an unknown option name, or using an accessor that mismatches the option's `SetType`, is a **build error** (not a silent zero value). TUI/CLI read paths stay lenient.
 
-In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildContext`), the value accessors also accept `<pkg>:<option>`: the package is the canonical package ID before `:`, and the option is the name after `:`. The value is the owner package's resolved configuration (entry override, then `OnConfigureDeps`-derived defaults, then declared default, then global fallback), not a value derived in the owner's `SetOnApply`/`OnBuild`; a package-qualified global option therefore includes that package's `entries` override and can differ from the bare-name read in the reader. `target_os`/`target_triple` resolve even when no package declares them. The same accessors resolve package-qualified values in `OnConfigureDeps`; cross-package reads are not available in `OnConfig`, `OnInstall`, or `OnClean`. Unknown packages/options, type mismatches, and malformed references are build errors. `Option` is declaration-only and rejects names containing `/` or `:`.
+In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildContext`), the value accessors also accept `<pkg>:<option>`: the package is the canonical package ID before `:`, and the option is the name after `:`. The value is the owner package's resolved configuration (entry override, then `OnConfigureDeps`-derived defaults, then declared default, then global fallback), not a value derived in the owner's `SetOnApply`/`OnBuild`; a package-qualified global option therefore includes that package's `entries` override and can differ from the bare-name read in the reader. `target_os`/`target_triple` resolve even when no package declares them. The same accessors resolve package-qualified values in `OnConfigureDeps`; cross-package reads are unavailable in `OnConfig`, `OnApply`, `OnInstall`, and `OnClean`. Unknown packages/options, type mismatches, and malformed references are build errors. `Option` is declaration-only and rejects names containing `/` or `:`.
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -484,7 +484,7 @@ In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildCo
 | `When` | `(option string, values ...any) bool` | True when the option matches any supplied value (numerics across int/float64); requires at least one value; falls back to declared default when unset; if no config is attached, returns `true` |
 | `WhenNot` | `(option string, values ...any) bool` | Inverse compare against `values`; requires at least one value; if no config is attached, returns `true`, otherwise `!When(option, values...)` |
 | `WhenAny` | `(option string, values ...any) bool` | Multi-value compare: returns `true` if the option matches any of `values` (or if no config is attached) |
-| `Option` | `(name string) *Option` | Get or create option. Intended for `OnConfig`: `BuildContext`, `InstallContext`, and `CleanContext` reject declaration after the config phase (build error). `ConfigContext` does not enforce this, but a late declaration never participates in value resolution — reads fall back to its default/zero value. Names containing `/` are rejected; cross-package reads are read-only |
+| `Option` | `(name string) *Option` | Declare options in `OnConfig` only. Late declarations raise a build error, including in `OnApply` and `ShowIf`. Use `ctx.GetOptions()` to inspect those callbacks' local definitions. Option names cannot contain `/` or `:` |
 
 ---
 

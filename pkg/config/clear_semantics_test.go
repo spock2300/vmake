@@ -152,7 +152,7 @@ func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
 			calls++
 			sawLeaf = l
 			sawScope = scope
-			ec := &EffectiveConfig{Globals: map[string]ResolvedOption{}}
+			ec := &EffectiveConfig{}
 			return ec, nil
 		},
 		Scopes: []WorkbenchScope{{Name: "custom", Install: true, LeafConfig: leaf}},

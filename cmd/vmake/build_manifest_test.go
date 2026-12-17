@@ -94,6 +94,25 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestManifestCheckoutUsesCommandOutput(t *testing.T) {
+	root := t.TempDir()
+	writeExtensionFile(t, filepath.Join(root, "vmake.json"), `{}`)
+	writeExtensionFile(t, filepath.Join(root, "manifest.json"), `{"packages":[
+		{"name":"//linked","linked":true,"linkPath":"../linked"},
+		{"name":"//local","source":"local"},
+		{"name":"repo/pkg","source":"registry"}
+	]}`)
+	out, stderr, code := runCLI(t, root, t.TempDir(), nil, "manifest", "checkout", "manifest.json")
+	if code != 0 || stderr != "" {
+		t.Fatalf("checkout exit %d: %s", code, stderr)
+	}
+	for _, name := range []string{"//linked", "//local", "repo/pkg"} {
+		if !strings.Contains(out, "SKIP "+name) {
+			t.Errorf("missing %s in stdout %q", name, out)
+		}
+	}
+}
+
 func TestManifestRecordsNativeContainerWithoutMemberDuplication(t *testing.T) {
 	r := resolver.NewResolver(nil, t.TempDir())
 	r.Graph().Order = []string{"native/root/sub", "native/root"}
