@@ -15,23 +15,17 @@ const keyDirLen = 16
 // KeyDir projects a build key to the name of its output directory. The full
 // key remains the identity; the directory name only has to be unique under one
 // out/ root, so it does not spend 64 hex characters of a path.
-func KeyDir(key string) string {
-	return digestDir(key)
-}
+func KeyDir(key string) string { return digestDir(key) }
 
 func IsBuildKeyDir(name string) bool {
-	if len(name) != keyDirLen && len(name) != sha256.Size*2 {
-		return false
-	}
+	if len(name) != keyDirLen && len(name) != sha256.Size*2 { return false }
 	_, err := hex.DecodeString(name)
 	return err == nil
 }
 
 // digestDir projects a hex digest to one path component.
 func digestDir(digest string) string {
-	if len(digest) <= keyDirLen {
-		return digest
-	}
+	if len(digest) <= keyDirLen { return digest }
 	return digest[:keyDirLen]
 }
 
@@ -39,9 +33,7 @@ func digestDir(digest string) string {
 // Path separators and characters Windows rejects become '-', the readable part
 // is capped, and the 16 hex suffix keeps members that sanitize alike distinct.
 func MemberDir(member string) string {
-	if member == "" {
-		return "root"
-	}
+	if member == "" { return "root" }
 	var b strings.Builder
 	for _, r := range member {
 		switch {
@@ -52,12 +44,8 @@ func MemberDir(member string) string {
 		}
 	}
 	name := strings.Trim(b.String(), ".-")
-	if len(name) > 24 {
-		name = strings.Trim(name[:24], ".-")
-	}
-	if name == "" {
-		name = "member"
-	}
+	if len(name) > 24 { name = strings.Trim(name[:24], ".-") }
+	if name == "" { name = "member" }
 	sum := sha256.Sum256([]byte(member))
 	return name + "-" + hex.EncodeToString(sum[:])[:16]
 }

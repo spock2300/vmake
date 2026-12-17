@@ -36,9 +36,7 @@ config P2
 
 endchoice
 `
-	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(text), 0o644); err != nil { t.Fatal(err) }
 	return dir
 }
 
@@ -49,66 +47,38 @@ func builtinEntry(t *testing.T) *api.KConfigEntry {
 }
 
 func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {
-	if n == nil {
-		return
-	}
+	if n == nil { return }
 	out[n.ID()] = true
-	for _, child := range n.Children() {
-		collectNodeIDs(child, out)
-	}
+	for _, child := range n.Children() { collectNodeIDs(child, out) }
 }
 
 func TestBuiltinKConfigTreeLoadsEvalsAndRendersWithoutMutatingEntry(t *testing.T) {
 	e := builtinEntry(t)
 	e.SetHiddenSymbols("A")
 	b, ok := BindEditor(e, false)
-	if !ok {
-		t.Fatal("BindEditor returned ok=false")
-	}
-	if raw := api.BindKConfigHooks(e); raw.Tree != nil || raw.Eval != nil || raw.Load != nil || raw.Render != nil {
-		t.Fatal("BindEditor mutated shared *api.KConfigEntry")
-	}
-	if b.Tree == nil || b.Eval == nil || b.Load == nil || b.Render == nil {
-		t.Fatal("BindEditor did not provide the tree and the three callbacks")
-	}
+	if !ok { t.Fatal("BindEditor returned ok=false") }
+	if raw := api.BindKConfigHooks(e); raw.Tree != nil || raw.Eval != nil || raw.Load != nil || raw.Render != nil { t.Fatal("BindEditor mutated shared *api.KConfigEntry") }
+	if b.Tree == nil || b.Eval == nil || b.Load == nil || b.Render == nil { t.Fatal("BindEditor did not provide the tree and the three callbacks") }
 	ids := make(map[string]bool)
 	collectNodeIDs(b.Tree.Root(), ids)
-	if ids["A"] {
-		t.Error("hidden symbol A is still in the tree")
-	}
-	if !ids["B"] || !ids["P1"] || !ids["P2"] {
-		t.Errorf("tree is missing rows: %v", ids)
-	}
+	if ids["A"] { t.Error("hidden symbol A is still in the tree") }
+	if !ids["B"] || !ids["P1"] || !ids["P2"] { t.Errorf("tree is missing rows: %v", ids) }
 
 	loaded := b.Load("CONFIG_B=n\n")
-	if loaded.Values["B"] != "n" {
-		t.Errorf("Load(B=n) returned B=%q", loaded.Values["B"])
-	}
-	if _, ok := loaded.Values["A"]; ok {
-		t.Error("Load returned the hidden symbol")
-	}
+	if loaded.Values["B"] != "n" { t.Errorf("Load(B=n) returned B=%q", loaded.Values["B"]) }
+	if _, ok := loaded.Values["A"]; ok { t.Error("Load returned the hidden symbol") }
 
 	ev := b.Eval(map[string]string{"B": "y"})
 	var bState *api.NodeState
 	for i := range ev.States {
-		if ev.States[i].ID == "B" {
-			bState = &ev.States[i]
-		}
-		if ev.States[i].ID == "A" {
-			t.Error("Eval reported the hidden symbol")
-		}
+		if ev.States[i].ID == "B" { bState = &ev.States[i] }
+		if ev.States[i].ID == "A" { t.Error("Eval reported the hidden symbol") }
 	}
-	if bState == nil || bState.Value != "y" {
-		t.Errorf("Eval did not report B=y: %+v", bState)
-	}
+	if bState == nil || bState.Value != "y" { t.Errorf("Eval did not report B=y: %+v", bState) }
 
 	out := b.Render(map[string]string{"B": "y"})
-	if !strings.Contains(out.Text, "CONFIG_B=y") {
-		t.Errorf("Render text lacks B=y:\n%s", out.Text)
-	}
-	if !strings.Contains(out.Text, "CONFIG_A=y") {
-		t.Errorf("hidden A must still be written:\n%s", out.Text)
-	}
+	if !strings.Contains(out.Text, "CONFIG_B=y") { t.Errorf("Render text lacks B=y:\n%s", out.Text) }
+	if !strings.Contains(out.Text, "CONFIG_A=y") { t.Errorf("hidden A must still be written:\n%s", out.Text) }
 }
 
 func TestBuiltinRenderTextHookComposesWithTheDefaultText(t *testing.T) {
@@ -117,77 +87,49 @@ func TestBuiltinRenderTextHookComposesWithTheDefaultText(t *testing.T) {
 		return api.RenderResult{Text: text + "# rewritten\n"}
 	})
 	b, ok := BindEditor(e, false)
-	if !ok {
-		t.Fatal("BindEditor returned ok=false")
-	}
+	if !ok { t.Fatal("BindEditor returned ok=false") }
 	out := b.Render(map[string]string{"B": "y"})
-	if !strings.HasSuffix(out.Text, "# rewritten\n") {
-		t.Errorf("OnRenderText did not run:\n%s", out.Text)
-	}
-	if !strings.Contains(out.Text, "CONFIG_B=y") {
-		t.Errorf("the default text was lost:\n%s", out.Text)
-	}
+	if !strings.HasSuffix(out.Text, "# rewritten\n") { t.Errorf("OnRenderText did not run:\n%s", out.Text) }
+	if !strings.Contains(out.Text, "CONFIG_B=y") { t.Errorf("the default text was lost:\n%s", out.Text) }
 }
 
 func TestBuiltinForcedValuesBypassVisibility(t *testing.T) {
 	e := builtinEntry(t)
 	e.SetForcedValues(map[string]string{"D": "n"})
 	b, ok := BindEditor(e, false)
-	if !ok {
-		t.Fatal("BindEditor returned ok=false")
-	}
+	if !ok { t.Fatal("BindEditor returned ok=false") }
 	out := b.Render(map[string]string{})
-	if !strings.Contains(out.Text, "# CONFIG_D is not set") {
-		t.Errorf("forced D did not reach the render:\n%s", out.Text)
-	}
+	if !strings.Contains(out.Text, "# CONFIG_D is not set") { t.Errorf("forced D did not reach the render:\n%s", out.Text) }
 
 	buildEntry := builtinEntry(t)
 	buildEntry.SetForcedValues(map[string]string{"D": "n"})
 	results, err := AttachBuiltin("pkg", []*api.KConfigEntry{buildEntry}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	res := results["kernel"]
-	if res == nil || res.Values["D"] != "n" {
-		t.Errorf("forced D did not reach the build result: %+v", res)
-	}
+	if res == nil || res.Values["D"] != "n" { t.Errorf("forced D did not reach the build result: %+v", res) }
 }
 
 func TestBuiltinKConfigLeavesScriptManagedEntriesAlone(t *testing.T) {
 	e := builtinEntry(t)
 	e.OnEval(func(map[string]string) api.EvalResult { return api.EvalResult{} })
 	b, ok := BindEditor(e, false)
-	if ok || b.Tree != nil {
-		t.Error("BindEditor replaced a script-managed entry's tree")
-	}
+	if ok || b.Tree != nil { t.Error("BindEditor replaced a script-managed entry's tree") }
 }
 
 func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {
 	withText := builtinEntry(t)
 	calls := 0
 	withText.SetSeed(func() string { calls++; return "CONFIG_B=y\n" })
-	if _, ok := BindEditor(withText, true); !ok {
-		t.Fatal("BindEditor(withText) = false")
-	}
-	if calls != 0 {
-		t.Errorf("seed ran %d times with profile text", calls)
-	}
+	if _, ok := BindEditor(withText, true); !ok { t.Fatal("BindEditor(withText) = false") }
+	if calls != 0 { t.Errorf("seed ran %d times with profile text", calls) }
 
 	withoutText := builtinEntry(t)
 	calls = 0
 	withoutText.SetSeed(func() string { calls++; return "CONFIG_B=y\n" })
-	if _, ok := BindEditor(withoutText, false); !ok {
-		t.Fatal("BindEditor(withoutText) = false")
-	}
-	if calls != 1 {
-		t.Fatalf("seed ran %d times, want 1", calls)
-	}
-	if got := withoutText.SeedText(); got != "CONFIG_B=y\n" {
-		t.Errorf("SeedText = %q", got)
-	}
-	if calls != 1 {
-		t.Errorf("SeedText re-ran the seed (%d calls)", calls)
-	}
+	if _, ok := BindEditor(withoutText, false); !ok { t.Fatal("BindEditor(withoutText) = false") }
+	if calls != 1 { t.Fatalf("seed ran %d times, want 1", calls) }
+	if got := withoutText.SeedText(); got != "CONFIG_B=y\n" { t.Errorf("SeedText = %q", got) }
+	if calls != 1 { t.Errorf("SeedText re-ran the seed (%d calls)", calls) }
 }
 
 func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
@@ -202,41 +144,23 @@ func TestAttachBuiltinKConfigAppliesTheTextHook(t *testing.T) {
 		}
 	})
 	results, err := AttachBuiltin("pkg", []*api.KConfigEntry{e}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	res := results["kernel"]
-	if res == nil || res.Values["A"] != "n" {
-		t.Errorf("the build text hook did not run: %+v", res)
-	}
-	if hookValues["A"] != "y" {
-		t.Errorf("the build hook did not receive the text values: %v", hookValues)
-	}
+	if res == nil || res.Values["A"] != "n" { t.Errorf("the build text hook did not run: %+v", res) }
+	if hookValues["A"] != "y" { t.Errorf("the build hook did not receive the text values: %v", hookValues) }
 	found := false
 	for _, warning := range res.Warnings {
-		if warning == "hook warning" {
-			found = true
-		}
+		if warning == "hook warning" { found = true }
 	}
-	if !found {
-		t.Errorf("the hook diagnostic was dropped: %v", res.Warnings)
-	}
+	if !found { t.Errorf("the hook diagnostic was dropped: %v", res.Warnings) }
 }
 
 func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	e := builtinEntry(t)
 	results, err := AttachBuiltin("pkg", []*api.KConfigEntry{e}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	res := results["kernel"]
-	if res == nil {
-		t.Fatal("KConfigResult is missing")
-	}
-	if res.Values["A"] != "y" || res.Types["B"] != api.KConfigBool {
-		t.Errorf("result = %+v", res)
-	}
-	if !strings.Contains(res.Config, "CONFIG_A=y") || !strings.Contains(res.Autoconf, "CONFIG_A") {
-		t.Errorf("result text is incomplete:\n%s\n%s", res.Config, res.Autoconf)
-	}
+	if res == nil { t.Fatal("KConfigResult is missing") }
+	if res.Values["A"] != "y" || res.Types["B"] != api.KConfigBool { t.Errorf("result = %+v", res) }
+	if !strings.Contains(res.Config, "CONFIG_A=y") || !strings.Contains(res.Autoconf, "CONFIG_A") { t.Errorf("result text is incomplete:\n%s\n%s", res.Config, res.Autoconf) }
 }

@@ -93,43 +93,27 @@ func getSkillPath() string {
 
 func (app *cliApp) installSkill(projectPath string) {
 	targets := []string{getSkillPath()}
-	if projectPath != "" {
-		targets = append(targets, filepath.Join(projectPath, ".agents", "skills", "vmake"))
-	}
+	if projectPath != "" { targets = append(targets, filepath.Join(projectPath, ".agents", "skills", "vmake")) }
 
 	wasInstalled := isAlreadyInstalled(targets)
 
-	if err := app.installSkillTargets(targets); err != nil {
-		fatalMsg("Failed to install skill: %v", err)
-	}
+	if err := app.installSkillTargets(targets); err != nil { fatalMsg("Failed to install skill: %v", err) }
 
 	action := "installed"
-	if wasInstalled {
-		action = "updated"
-	}
+	if wasInstalled { action = "updated" }
 	app.printf("VMake skill %s successfully to:\n", action)
-	for _, target := range targets {
-		app.printf("  %s\n", target)
-	}
+	for _, target := range targets { app.printf("  %s\n", target) }
 }
 
 func (app *cliApp) installSkillTargets(targets []string) error {
-	if err := copyEmbedToTargets(targets); err != nil {
-		return err
-	}
+	if err := copyEmbedToTargets(targets); err != nil { return err }
 
 	cliRef := generateCLIRef(app.root)
 	for _, target := range targets {
 		cliPath := filepath.Join(target, "references", "cli.md")
-		if err := os.MkdirAll(filepath.Dir(cliPath), 0755); err != nil {
-			return fmt.Errorf("create references dir: %w", err)
-		}
-		if err := os.WriteFile(cliPath, []byte(cliRef), 0644); err != nil {
-			return fmt.Errorf("write cli.md: %w", err)
-		}
-		if err := writeSkillManifest(target); err != nil {
-			return fmt.Errorf("write manifest: %w", err)
-		}
+		if err := os.MkdirAll(filepath.Dir(cliPath), 0755); err != nil { return fmt.Errorf("create references dir: %w", err) }
+		if err := os.WriteFile(cliPath, []byte(cliRef), 0644); err != nil { return fmt.Errorf("write cli.md: %w", err) }
+		if err := writeSkillManifest(target); err != nil { return fmt.Errorf("write manifest: %w", err) }
 	}
 	return nil
 }
@@ -137,34 +121,22 @@ func (app *cliApp) installSkillTargets(targets []string) error {
 func embeddedSkillDigest() (string, error) {
 	h := sha256.New()
 	err := stdfs.WalkDir(skillFS, "skills/vmake", func(path string, d stdfs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".md") {
-			return nil
-		}
+		if err != nil { return err }
+		if d.IsDir() || !strings.HasSuffix(path, ".md") { return nil }
 		rel := strings.TrimPrefix(path, "skills/vmake/")
-		if rel == "references/cli.md" {
-			return nil
-		}
+		if rel == "references/cli.md" { return nil }
 		content, err := skillFS.ReadFile(path)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		fmt.Fprintf(h, "%s\x00%s\x00", rel, content)
 		return nil
 	})
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func writeSkillManifest(dir string) error {
 	digest, err := embeddedSkillDigest()
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	m := skillManifest{
 		SchemaVersion: 1,
 		Version:       version.Version,
@@ -174,70 +146,46 @@ func writeSkillManifest(dir string) error {
 		InstalledAt:   time.Now().UTC().Format(time.RFC3339),
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	return os.WriteFile(filepath.Join(dir, skillManifestName), append(data, '\n'), 0644)
 }
 
 func readSkillManifest(dir string) (skillManifest, error) {
 	data, err := os.ReadFile(filepath.Join(dir, skillManifestName))
-	if err != nil {
-		return skillManifest{}, err
-	}
+	if err != nil { return skillManifest{}, err }
 	var m skillManifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return skillManifest{}, err
-	}
+	if err := json.Unmarshal(data, &m); err != nil { return skillManifest{}, err }
 	return m, nil
 }
 
 func (app *cliApp) uninstallSkill() {
 	targets := []string{getSkillPath()}
 	for _, target := range targets {
-		if err := fs.RemoveAll(target); err != nil {
-			fatalMsg("Failed to uninstall skill: %v", err)
-		}
+		if err := fs.RemoveAll(target); err != nil { fatalMsg("Failed to uninstall skill: %v", err) }
 		app.printf("Removed %s\n", target)
 	}
 	app.println("VMake skill uninstalled.")
 }
 
 func isAlreadyInstalled(targets []string) bool {
-	for _, target := range targets {
-		if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err == nil {
-			return true
-		}
-	}
+	for _, target := range targets { if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err == nil { return true } }
 	return false
 }
 
 func copyEmbedToTargets(targets []string) error {
 	return stdfs.WalkDir(skillFS, "skills", func(path string, d stdfs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(path, ".md") {
-			return nil
-		}
+		if err != nil { return err }
+		if d.IsDir() { return nil }
+		if !strings.HasSuffix(path, ".md") { return nil }
 
 		content, err := skillFS.ReadFile(path)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 
 		for _, target := range targets {
 			relPath := strings.TrimPrefix(path, "skills/vmake/")
 			destPath := filepath.Join(target, relPath)
-			if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(destPath, content, 0644); err != nil {
-				return err
-			}
+			if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil { return err }
+			if err := os.WriteFile(destPath, content, 0644); err != nil { return err }
 		}
 		return nil
 	})
@@ -252,52 +200,32 @@ func generateCLIRef(root *cobra.Command) string {
 
 	var walk func(cmd *cobra.Command, parentPath string, depth int)
 	walk = func(cmd *cobra.Command, parentPath string, depth int) {
-		if !cmd.IsAvailableCommand() || cmd.IsAdditionalHelpTopicCommand() {
-			return
-		}
-		if cmd.Name() == "help" {
-			return
-		}
+		if !cmd.IsAvailableCommand() || cmd.IsAdditionalHelpTopicCommand() { return }
+		if cmd.Name() == "help" { return }
 
 		indent := strings.Repeat("  ", depth)
 		fullPath := cmd.Name()
-		if parentPath != "" {
-			fullPath = parentPath + " " + cmd.Name()
-		}
+		if parentPath != "" { fullPath = parentPath + " " + cmd.Name() }
 		usage := fullPath
-		if idx := strings.IndexAny(cmd.Use, " \t"); idx >= 0 {
-			usage += cmd.Use[idx:]
-		}
+		if idx := strings.IndexAny(cmd.Use, " \t"); idx >= 0 { usage += cmd.Use[idx:] }
 		local := cmd.LocalFlags()
 		if local.HasFlags() {
 			var flags []string
 			local.VisitAll(func(f *pflag.Flag) {
-				if f.Name == "help" {
-					return
-				}
+				if f.Name == "help" { return }
 				flag := "--" + f.Name
-				if f.Value.Type() != "bool" {
-					flag += " <value>"
-				}
-				if f.Shorthand != "" {
-					flag += " -" + f.Shorthand
-				}
+				if f.Value.Type() != "bool" { flag += " <value>" }
+				if f.Shorthand != "" { flag += " -" + f.Shorthand }
 				flags = append(flags, flag)
 			})
-			if len(flags) > 0 {
-				usage += " [" + strings.Join(flags, " ") + "]"
-			}
+			if len(flags) > 0 { usage += " [" + strings.Join(flags, " ") + "]" }
 		}
 
 		b.WriteString(fmt.Sprintf("%s`%s`", indent, usage))
-		if cmd.Short != "" {
-			b.WriteString(fmt.Sprintf(" - %s", cmd.Short))
-		}
+		if cmd.Short != "" { b.WriteString(fmt.Sprintf(" - %s", cmd.Short)) }
 		b.WriteString("\n")
 
-		for _, sub := range cmd.Commands() {
-			walk(sub, fullPath, depth+1)
-		}
+		for _, sub := range cmd.Commands() { walk(sub, fullPath, depth+1) }
 	}
 
 	walk(root, "", 0)

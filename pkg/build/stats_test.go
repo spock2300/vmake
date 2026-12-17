@@ -17,15 +17,9 @@ func TestBuildStatsRecordingAndSnapshot(t *testing.T) {
 	stats.RecordUpToDate()
 	stats.RecordUpToDate()
 	snapshot := stats.Snapshot()
-	if snapshot.Compiled != 3 || snapshot.Linked != 1 || snapshot.UpToDate != 2 {
-		t.Fatalf("snapshot counts = %+v", snapshot)
-	}
-	if !slices.Equal(snapshot.CompiledFiles, []string{"a:src/a.c", "a:src/b.c", "b:src/a.c"}) {
-		t.Fatalf("compiled files = %v", snapshot.CompiledFiles)
-	}
-	if snapshot.CompiledFiles == nil {
-		t.Fatal("snapshot compiled files must not be nil")
-	}
+	if snapshot.Compiled != 3 || snapshot.Linked != 1 || snapshot.UpToDate != 2 { t.Fatalf("snapshot counts = %+v", snapshot) }
+	if !slices.Equal(snapshot.CompiledFiles, []string{"a:src/a.c", "a:src/b.c", "b:src/a.c"}) { t.Fatalf("compiled files = %v", snapshot.CompiledFiles) }
+	if snapshot.CompiledFiles == nil { t.Fatal("snapshot compiled files must not be nil") }
 }
 
 func TestBuildStatsConcurrentRecording(t *testing.T) {
@@ -44,12 +38,8 @@ func TestBuildStatsConcurrentRecording(t *testing.T) {
 	}
 	wg.Wait()
 	snapshot := stats.Snapshot()
-	if snapshot.Compiled != 400 || snapshot.Linked != 400 || snapshot.UpToDate != 400 {
-		t.Fatalf("snapshot counts = %+v", snapshot)
-	}
-	if !slices.Equal(snapshot.CompiledFiles, []string{"p:src/main.c"}) {
-		t.Fatalf("compiled files = %v", snapshot.CompiledFiles)
-	}
+	if snapshot.Compiled != 400 || snapshot.Linked != 400 || snapshot.UpToDate != 400 { t.Fatalf("snapshot counts = %+v", snapshot) }
+	if !slices.Equal(snapshot.CompiledFiles, []string{"p:src/main.c"}) { t.Fatalf("compiled files = %v", snapshot.CompiledFiles) }
 }
 
 func TestBuildStatsQualifiedChangedFiles(t *testing.T) {
@@ -62,12 +52,8 @@ func TestBuildStatsQualifiedChangedFiles(t *testing.T) {
 	stats.RecordCompile("standalone", "src/only.c")
 	snapshot := stats.Snapshot()
 	want := []string{"/absolute/generated/table.c", "app:src/main.c", "lib:src/main.c", "standalone:src/only.c", "vendor:src/vendor.c"}
-	if !slices.Equal(snapshot.CompiledFiles, want) {
-		t.Fatalf("compiled files = %v, want %v", snapshot.CompiledFiles, want)
-	}
-	if snapshot.Compiled != 6 {
-		t.Fatalf("compiled count = %d", snapshot.Compiled)
-	}
+	if !slices.Equal(snapshot.CompiledFiles, want) { t.Fatalf("compiled files = %v, want %v", snapshot.CompiledFiles, want) }
+	if snapshot.Compiled != 6 { t.Fatalf("compiled count = %d", snapshot.Compiled) }
 }
 
 func TestSchedulerRecordsBuildStats(t *testing.T) {
@@ -75,24 +61,12 @@ func TestSchedulerRecordsBuildStats(t *testing.T) {
 	writeAssemblyFixture(t, dir, "main.c", "int main(void) { return 0; }\n")
 	target := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	s := nativeTestScheduler(t, dir, target)
-	if s.Stats() == nil {
-		t.Fatal("scheduler has no stats")
-	}
-	if err := s.Build("p:app"); err != nil {
-		t.Fatal(err)
-	}
+	if s.Stats() == nil { t.Fatal("scheduler has no stats") }
+	if err := s.Build("p:app"); err != nil { t.Fatal(err) }
 	snapshot := s.Stats().Snapshot()
-	if snapshot.Compiled != 1 || snapshot.Linked != 1 || snapshot.UpToDate != 0 {
-		t.Fatalf("first build stats = %+v", snapshot)
-	}
-	if !slices.Equal(snapshot.CompiledFiles, []string{"p:main.c"}) {
-		t.Fatalf("compiled files = %v", snapshot.CompiledFiles)
-	}
-	if err := s.Build("p:app"); err != nil {
-		t.Fatal(err)
-	}
+	if snapshot.Compiled != 1 || snapshot.Linked != 1 || snapshot.UpToDate != 0 { t.Fatalf("first build stats = %+v", snapshot) }
+	if !slices.Equal(snapshot.CompiledFiles, []string{"p:main.c"}) { t.Fatalf("compiled files = %v", snapshot.CompiledFiles) }
+	if err := s.Build("p:app"); err != nil { t.Fatal(err) }
 	snapshot = s.Stats().Snapshot()
-	if snapshot.Compiled != 1 || snapshot.Linked != 1 || snapshot.UpToDate != 2 {
-		t.Fatalf("no-op build stats = %+v", snapshot)
-	}
+	if snapshot.Compiled != 1 || snapshot.Linked != 1 || snapshot.UpToDate != 2 { t.Fatalf("no-op build stats = %+v", snapshot) }
 }

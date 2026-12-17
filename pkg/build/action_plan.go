@@ -13,22 +13,22 @@ import (
 // producers all build one of these instead of repeating the
 // check/invalidate/run/save protocol.
 type plannedAction struct {
-	Kind            string
-	Subject         string
-	Target          string
-	WorkDir         string
-	TargetOS        string
+	Kind               string
+	Subject            string
+	Target             string
+	WorkDir            string
+	TargetOS           string
 	Tools              string
 	Environment        string
 	ScriptDigest       string
 	ActionInputsDigest string
 	Commands           []commandSpec
-	Inputs          []string
-	StatInputs      []string
-	RecordInputs    []string
-	SignatureInputs []string
-	Outputs         []string
-	RecordPath      string
+	Inputs             []string
+	StatInputs         []string
+	RecordInputs       []string
+	SignatureInputs    []string
+	Outputs            []string
+	RecordPath         string
 
 	// Force bypasses the up-to-date check for reasons that cannot be encoded
 	// in the signature, such as a missing dependency file.
@@ -58,48 +58,30 @@ func (a *plannedAction) signature() (string, error) {
 // historical compile behaviour. It returns the post-run dependency inputs and
 // whether the action was already up to date.
 func (s *Scheduler) runPlannedAction(ctx context.Context, action *plannedAction, run func(context.Context) ([]string, error)) (upToDate bool, postInputs []string, err error) {
-	if action == nil {
-		return false, nil, fmt.Errorf("nil planned action")
-	}
+	if action == nil { return false, nil, fmt.Errorf("nil planned action") }
 	signature, err := action.signature()
-	if err != nil {
-		return false, nil, err
-	}
+	if err != nil { return false, nil, err }
 	decision := checkAction(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, action.WorkDir, actionFiles{
 		Inputs:     action.Inputs,
 		StatInputs: action.StatInputs,
 		Outputs:    action.Outputs,
 	})
-	if action.Force && decision.UpToDate {
-		decision = actionDecision{Reason: action.ForceReason}
-	}
+	if action.Force && decision.UpToDate { decision = actionDecision{Reason: action.ForceReason} }
 	if decision.UpToDate {
-		if s.stats != nil {
-			s.stats.RecordUpToDate()
-		}
+		if s.stats != nil { s.stats.RecordUpToDate() }
 		return true, action.Inputs, nil
 	}
 	if s.explain {
 		subject := action.Subject
-		if subject == "" {
-			subject = action.Target
-		}
+		if subject == "" { subject = action.Target }
 		vlog.Info("  EXPLAIN %s: %s", subject, decision.Reason)
 	}
-	if err := invalidateActionRecord(action.RecordPath); err != nil {
-		return false, nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return false, nil, err
-	}
+	if err := invalidateActionRecord(action.RecordPath); err != nil { return false, nil, err }
+	if err := ctx.Err(); err != nil { return false, nil, err }
 	discovered, err := run(ctx)
-	if err != nil {
-		return false, nil, err
-	}
+	if err != nil { return false, nil, err }
 	recordInputs := action.RecordInputs
-	if recordInputs == nil {
-		recordInputs = action.Inputs
-	}
+	if recordInputs == nil { recordInputs = action.Inputs }
 	inputs := append(append([]string{}, recordInputs...), discovered...)
 	if err := saveActionRecord(s.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, action.WorkDir, actionFiles{
 		Inputs:     inputs,

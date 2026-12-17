@@ -12,9 +12,7 @@ import (
 )
 
 func TestSourcePreparationCommandsCancel(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell Git fixture")
-	}
+	if runtime.GOOS == "windows" { t.Skip("shell Git fixture") }
 	for _, stage := range []string{"clone", "fetch", "submodule", "patch"} {
 		t.Run(stage, func(t *testing.T) {
 			dir := t.TempDir()
@@ -37,13 +35,9 @@ func TestSourcePreparationCommandsCancel(t *testing.T) {
 				" fi\n" +
 				"done\n" +
 				"exit 0\n"
-			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(body), 0755); err != nil {
-				t.Fatal(err)
-			}
+			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(body), 0755); err != nil { t.Fatal(err) }
 			action := stage
-			if action == "patch" {
-				action = "apply"
-			}
+			if action == "patch" { action = "apply" }
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("VMAKE_CANCEL_ACTION", action)
 			t.Setenv("VMAKE_CANCEL_READY", ready)
@@ -76,9 +70,7 @@ func TestSourcePreparationCommandsCancel(t *testing.T) {
 			startup := time.NewTimer(time.Minute)
 			defer startup.Stop()
 			for {
-				if _, err := os.Stat(ready); err == nil {
-					break
-				}
+				if _, err := os.Stat(ready); err == nil { break }
 				select {
 				case err := <-done:
 					t.Fatalf("command ended before cancellation: %v", err)
@@ -90,30 +82,20 @@ func TestSourcePreparationCommandsCancel(t *testing.T) {
 			cancel()
 			select {
 			case err := <-done:
-				if !errors.Is(err, context.Canceled) {
-					t.Fatalf("cancellation = %v", err)
-				}
+				if !errors.Is(err, context.Canceled) { t.Fatalf("cancellation = %v", err) }
 			case <-time.After(time.Second):
 				t.Fatal("canceled source command remained running")
 			}
-			if err := os.WriteFile(release, nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+			if err := os.WriteFile(release, nil, 0600); err != nil { t.Fatal(err) }
 			time.Sleep(350 * time.Millisecond)
-			if _, err := os.Stat(late); !os.IsNotExist(err) {
-				t.Fatalf("source command wrote after cancellation: %v", err)
-			}
+			if _, err := os.Stat(late); !os.IsNotExist(err) { t.Fatalf("source command wrote after cancellation: %v", err) }
 			if stage == "clone" || stage == "fetch" {
 				if err := filepath.WalkDir(deps, func(path string, entry os.DirEntry, err error) error {
 					if err != nil {
-						if os.IsNotExist(err) {
-							return nil
-						}
+						if os.IsNotExist(err) { return nil }
 						return err
 					}
-					if strings.HasSuffix(entry.Name(), ".tmp") {
-						t.Errorf("canceled clone retained a temporary directory: %s", path)
-					}
+					if strings.HasSuffix(entry.Name(), ".tmp") { t.Errorf("canceled clone retained a temporary directory: %s", path) }
 					return nil
 				}); err != nil {
 					t.Fatal(err)
@@ -124,28 +106,18 @@ func TestSourcePreparationCommandsCancel(t *testing.T) {
 }
 
 func TestInitSubmodulesUsesShallowDepth(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell Git fixture")
-	}
+	if runtime.GOOS == "windows" { t.Skip("shell Git fixture") }
 	dir := t.TempDir()
 	log := filepath.Join(dir, "args.log")
 	body := "#!/bin/sh\necho \"$@\" >> \"$VMAKE_ARGS_LOG\"\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(body), 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(body), 0755); err != nil { t.Fatal(err) }
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("VMAKE_ARGS_LOG", log)
-	if err := InitSubmodulesContext(context.Background(), t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
+	if err := InitSubmodulesContext(context.Background(), t.TempDir()); err != nil { t.Fatal(err) }
 	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	args := string(data)
-	if !strings.Contains(args, "submodule update") || !strings.Contains(args, "--depth 1") {
-		t.Fatalf("submodule update args = %q", args)
-	}
+	if !strings.Contains(args, "submodule update") || !strings.Contains(args, "--depth 1") { t.Fatalf("submodule update args = %q", args) }
 }
 
 func TestCanceledRefreshKeepsExistingTree(t *testing.T) {
@@ -154,9 +126,7 @@ func TestCanceledRefreshKeepsExistingTree(t *testing.T) {
 	runGit(t, src, "tag", "v1.0.0")
 	manager := NewSourceManager(t.TempDir(), t.TempDir())
 	first, err := manager.EnsureSource(SourceRequest{Key: "native/sample", URLs: []string{src}, Ref: "v1.0.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -164,9 +134,7 @@ func TestCanceledRefreshKeepsExistingTree(t *testing.T) {
 		t.Fatalf("refresh cancellation = %v", err)
 	}
 	manager.WithContext(context.Background())
-	if commit := manager.CommitAt(first.Root); commit != first.Commit {
-		t.Fatalf("canceled refresh changed tree commit: %s -> %s", first.Commit, commit)
-	}
+	if commit := manager.CommitAt(first.Root); commit != first.Commit { t.Fatalf("canceled refresh changed tree commit: %s -> %s", first.Commit, commit) }
 	if _, err := manager.WithContext(context.Background()).EnsureSource(SourceRequest{Key: "native/sample", URLs: []string{src}, Ref: "v1.0.0", Refresh: true}); err != nil {
 		t.Fatalf("refresh retry: %v", err)
 	}

@@ -169,9 +169,7 @@ func TestContainerVersionKeyMatrix(t *testing.T) {
 			ctx.DepGraph.Containers[tc.container.ID] = tc.container
 			applyResolutionState(ctx, tc.lock, tc.pins, tc.policy)
 			gotVer, gotCom, gotOK := containerVersionKey(ctx, tc.container.ID, tc.container)
-			if gotVer != tc.wantVer || gotCom != tc.wantCom || gotOK != tc.wantOK {
-				t.Fatalf("containerVersionKey = (%q, %q, %v), want (%q, %q, %v)", gotVer, gotCom, gotOK, tc.wantVer, tc.wantCom, tc.wantOK)
-			}
+			if gotVer != tc.wantVer || gotCom != tc.wantCom || gotOK != tc.wantOK { t.Fatalf("containerVersionKey = (%q, %q, %v), want (%q, %q, %v)", gotVer, gotCom, gotOK, tc.wantVer, tc.wantCom, tc.wantOK) }
 		})
 	}
 }
@@ -264,14 +262,10 @@ func TestResolvePackageSourceVersionMatrix(t *testing.T) {
 			src := newSourceStage(&runContext{ctx: ctx, opts: BuildOptions{}}, &configStage{needed: map[string]bool{tc.node.ID: true}})
 			gotVer, gotRef, gotCom, err := src.resolvePackageSourceVersion(tc.node.ID, tc.node)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("error = %v, want containing %q", err, tc.wantErr)
-				}
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) { t.Fatalf("error = %v, want containing %q", err, tc.wantErr) }
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			if gotVer != tc.wantVer || gotRef != tc.wantRef || gotCom != tc.wantCom {
 				t.Fatalf("resolvePackageSourceVersion = (%q, %q, %q), want (%q, %q, %q)", gotVer, gotRef, gotCom, tc.wantVer, tc.wantRef, tc.wantCom)
 			}
@@ -325,9 +319,7 @@ func TestPackagePinAndLockIgnoreMatrix(t *testing.T) {
 			if gotPin != tc.wantPin || gotFromTarget != tc.wantFromTar || gotHasPin != tc.wantHasPin {
 				t.Fatalf("packagePin = (%q, %v, %v), want (%q, %v, %v)", gotPin, gotFromTarget, gotHasPin, tc.wantPin, tc.wantFromTar, tc.wantHasPin)
 			}
-			if got := ctx.isLockIgnoredFor("//pkg"); got != tc.wantIgnored {
-				t.Fatalf("isLockIgnoredFor = %v, want %v", got, tc.wantIgnored)
-			}
+			if got := ctx.isLockIgnoredFor("//pkg"); got != tc.wantIgnored { t.Fatalf("isLockIgnoredFor = %v, want %v", got, tc.wantIgnored) }
 		})
 	}
 }
@@ -390,14 +382,10 @@ func TestVerifyLockBeforePreparePinMismatch(t *testing.T) {
 			src := newSourceStage(rc, &configStage{needed: NeededSet{"repo/pkg": true}})
 			err := src.verifyLockBeforePrepare()
 			if tc.wantErr == "" {
-				if err != nil {
-					t.Fatalf("verifyLockBeforePrepare: %v", err)
-				}
+				if err != nil { t.Fatalf("verifyLockBeforePrepare: %v", err) }
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("error = %v, want %q", err, tc.wantErr)
-			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) { t.Fatalf("error = %v, want %q", err, tc.wantErr) }
 		})
 	}
 }

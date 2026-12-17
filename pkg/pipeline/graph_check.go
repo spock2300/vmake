@@ -17,29 +17,19 @@ func (p *ProjectInspection) CheckDeps() *DepsCheckReport {
 		graphErr := u.Inspection.GraphError()
 		facts := u.Inspection.GraphFacts()
 		if u.Inspection.declarations != nil {
-			for _, r := range facts.Roots {
-				addRoot(r)
-			}
+			for _, r := range facts.Roots { addRoot(r) }
 			report.PackageCount += len(facts.Packages)
 			report.TargetCount += len(facts.Targets)
 			report.PackageEdgeCount += len(facts.PackageEdges)
 			report.TargetEdgeCount += len(facts.TargetEdges)
 			for _, iss := range append(facts.Issues, u.Inspection.AuditIssues()...) {
-				if p.MultiUnit {
-					iss.Message = "[" + u.Name + "] " + iss.Message
-				}
+				if p.MultiUnit { iss.Message = "[" + u.Name + "] " + iss.Message }
 				report.Issues = append(report.Issues, iss)
 			}
-		} else if len(u.Roots) > 0 {
-			for _, r := range u.Roots {
-				addRoot(r)
-			}
-		}
+		} else if len(u.Roots) > 0 { for _, r := range u.Roots { addRoot(r) } }
 		if graphErr != nil {
 			msg := graphErr.Error()
-			if p.MultiUnit {
-				msg = "[" + u.Name + "] " + msg
-			}
+			if p.MultiUnit { msg = "[" + u.Name + "] " + msg }
 			report.Issues = append(report.Issues, GraphIssue{
 				Severity: "error",
 				Kind:     "graph",
@@ -70,9 +60,7 @@ func auditPackageSpecs(ctx *RuntimeContext, layouts map[string]*build.PackageLay
 			WorkspaceDir: wsDirs[name],
 			Host:         isHostPackage(ctx, name),
 		}
-		if node != nil {
-			spec.Pkg = node.Pkg
-		}
+		if node != nil { spec.Pkg = node.Pkg }
 		specs[name] = spec
 	}
 	for name, layout := range layouts {

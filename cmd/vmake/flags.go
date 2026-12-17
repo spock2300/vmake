@@ -47,6 +47,4 @@ func addBuildFlags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&testsFlag, "tests", false, "build test targets")
 }
 
-func addTestFlags(cmd *cobra.Command) {
-	addCommonBuildFlags(cmd)
-}
+func addTestFlags(cmd *cobra.Command) { addCommonBuildFlags(cmd) }

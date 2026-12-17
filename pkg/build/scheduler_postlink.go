@@ -17,9 +17,7 @@ func (s *Scheduler) postLinkCommands(prof *toolProfile, target *api.Target, work
 	commands := make([]commandSpec, 0, len(steps))
 	for _, step := range steps {
 		tool := resolvePostLinkTool(prof, step.Tool)
-		if tool == "" {
-			return nil, fmt.Errorf("post-link tool not found: %s", step.Tool)
-		}
+		if tool == "" { return nil, fmt.Errorf("post-link tool not found: %s", step.Tool) }
 		commands = append(commands, commandSpec{Program: tool, Args: expandPostLinkArgs(step.Args, workDir, outputPath)})
 	}
 	return commands, nil
@@ -29,9 +27,7 @@ func (s *Scheduler) postLink(resolved *ResolvedTarget) error {
 	workDir := s.pkgInfo(resolved.Node.PkgName).SourceDir
 	prof := s.profileFor(resolved.Node.PkgName)
 	commands, err := s.postLinkCommands(prof, resolved.Node.Target, workDir, resolved.OutputPath)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	return s.runPostLinkCommands(s.ctx, prof, commands, resolved)
 }
 
@@ -40,14 +36,8 @@ func (s *Scheduler) runPostLinkCommands(ctx context.Context, prof *toolProfile, 
 	for _, command := range commands {
 		vlog.Info("  %s %s", filepath.Base(command.Program), strings.Join(command.Args, " "))
 		out, err := iexec.RunWithOptions(command.Program, command.Args, iexec.RunOptions{Dir: workDir, Env: prof.toolchainEnv(), Context: ctx, CaptureStderr: true})
-		if err != nil {
-			return err
-		}
-		if isSizeTool(command.Program) {
-			if size := parseBerkeleySize(string(out)); size != nil {
-				s.stats.RecordTargetSize(resolved.Node.FullName, size)
-			}
-		}
+		if err != nil { return err }
+		if isSizeTool(command.Program) { if size := parseBerkeleySize(string(out)); size != nil { s.stats.RecordTargetSize(resolved.Node.FullName, size) } }
 	}
 	return nil
 }
@@ -60,21 +50,13 @@ func isSizeTool(program string) bool {
 func parseBerkeleySize(output string) *TargetSize {
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
+		if len(fields) < 3 { continue }
 		text, err1 := strconv.ParseInt(fields[0], 10, 64)
 		data, err2 := strconv.ParseInt(fields[1], 10, 64)
 		bss, err3 := strconv.ParseInt(fields[2], 10, 64)
-		if err1 != nil || err2 != nil || err3 != nil {
-			continue
-		}
+		if err1 != nil || err2 != nil || err3 != nil { continue }
 		total := text + data + bss
-		if len(fields) >= 4 {
-			if dec, err := strconv.ParseInt(fields[3], 10, 64); err == nil {
-				total = dec
-			}
-		}
+		if len(fields) >= 4 { if dec, err := strconv.ParseInt(fields[3], 10, 64); err == nil { total = dec } }
 		return &TargetSize{
 			Text:  text,
 			Data:  data,
@@ -86,9 +68,7 @@ func parseBerkeleySize(output string) *TargetSize {
 }
 
 func resolvePostLinkTool(prof *toolProfile, name string) string {
-	if prof == nil || prof.resolvedTools == nil {
-		return ""
-	}
+	if prof == nil || prof.resolvedTools == nil { return "" }
 	switch name {
 	case "objcopy":
 		return prof.resolvedTools.OBJCOPY

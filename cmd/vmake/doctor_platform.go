@@ -58,16 +58,10 @@ func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[
 	for _, item := range paths {
 		switch item.Name {
 		case "CC", "CXX", "AR", "LD":
-			if item.Path != "" {
-				summary = append(summary, item.Name+"="+filepath.ToSlash(item.Path))
-			}
+			if item.Path != "" { summary = append(summary, item.Name+"="+filepath.ToSlash(item.Path)) }
 		case "MAKE":
-			if checkedMake[item.Candidate] {
-				continue
-			}
-			if checkedMake != nil {
-				checkedMake[item.Candidate] = true
-			}
+			if checkedMake[item.Candidate] { continue }
+			if checkedMake != nil { checkedMake[item.Candidate] = true }
 			if path, err := item.Path, item.Err; err == nil {
 				findings = append(findings, doctorFinding{
 					Severity: "ok",
@@ -94,9 +88,7 @@ func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[
 	}
 	if len(errs) == 0 {
 		message := fmt.Sprintf("selected toolchain %q%s: all configured tools found", tc.Name, unitSuffix)
-		if len(summary) > 0 {
-			message += " (" + strings.Join(summary, ", ") + ")"
-		}
+		if len(summary) > 0 { message += " (" + strings.Join(summary, ", ") + ")" }
 		findings = append(findings, doctorFinding{
 			Severity: "ok",
 			Category: "binutils",
@@ -116,12 +108,8 @@ func checkToolchain(tc *toolchain.Toolchain, unitSuffix string, checkedMake map[
 }
 
 func toolHint() string {
-	if runtime.GOOS == "windows" {
-		return " (Git for Windows bundles neither a C toolchain nor make; install MinGW-w64 or MSYS2)"
-	}
-	if runtime.GOOS == "darwin" {
-		return " (macOS ships GNU Make 3.81; install GNU Make 4.x with 'brew install make' for Kconfig/kernel/U-Boot builds)"
-	}
+	if runtime.GOOS == "windows" { return " (Git for Windows bundles neither a C toolchain nor make; install MinGW-w64 or MSYS2)" }
+	if runtime.GOOS == "darwin" { return " (macOS ships GNU Make 3.81; install GNU Make 4.x with 'brew install make' for Kconfig/kernel/U-Boot builds)" }
 	return ""
 }
 
@@ -129,13 +117,9 @@ var gnuMakeVersionRe = regexp.MustCompile(`GNU Make (\d+)\.(\d+)`)
 
 func gnuMakeVersion(path string) (major, minor int, ok bool) {
 	out, err := iexec.RunWithOptions(path, []string{"--version"}, iexec.RunOptions{Quiet: true, Timeout: 10 * time.Second})
-	if err != nil {
-		return 0, 0, false
-	}
+	if err != nil { return 0, 0, false }
 	match := gnuMakeVersionRe.FindSubmatch(out)
-	if match == nil {
-		return 0, 0, false
-	}
+	if match == nil { return 0, 0, false }
 	major, _ = strconv.Atoi(string(match[1]))
 	minor, _ = strconv.Atoi(string(match[2]))
 	return major, minor, true

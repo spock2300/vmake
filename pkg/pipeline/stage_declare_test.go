@@ -10,9 +10,7 @@ import (
 func targetTestMap(t *testing.T, targets ...*api.Target) map[string]*api.Target {
 	t.Helper()
 	result := make(map[string]*api.Target, len(targets))
-	for _, target := range targets {
-		result[target.Name()] = target
-	}
+	for _, target := range targets { result[target.Name()] = target }
 	return result
 }
 
@@ -37,14 +35,10 @@ func TestTargetListLinesSorted(t *testing.T) {
 		"  - zeta:zlib (static)",
 	}
 	for i := 0; i < 50; i++ {
-		if got := targetListLines(allTargets); !slices.Equal(got, want) {
-			t.Fatalf("targetListLines() = %q, want %q", got, want)
-		}
+		if got := targetListLines(allTargets); !slices.Equal(got, want) { t.Fatalf("targetListLines() = %q, want %q", got, want) }
 	}
 }
 
 func TestTargetListLinesEmpty(t *testing.T) {
-	if got := targetListLines(map[string]map[string]*api.Target{}); len(got) != 0 {
-		t.Fatalf("targetListLines() = %q, want empty", got)
-	}
+	if got := targetListLines(map[string]map[string]*api.Target{}); len(got) != 0 { t.Fatalf("targetListLines() = %q, want empty", got) }
 }

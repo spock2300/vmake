@@ -33,9 +33,7 @@ func benchRuntimeContext(b testing.TB) *RuntimeContext {
 		src.RelPath = rel
 		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage().SetName(name))
 		cfgCtx := api.NewConfigContext(name)
-		for _, optName := range []string{"feature_a", "feature_b", "level", "flavor"} {
-			cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base")
-		}
+		for _, optName := range []string{"feature_a", "feature_b", "level", "flavor"} { cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base") }
 		cfgCtx.Option("enabled").SetType(api.OptionBool).SetDefault(false)
 		allOptions[name] = cfgCtx.GetOptions()
 	}
@@ -56,9 +54,7 @@ func BenchmarkEffectiveConfig(b *testing.B) {
 	ctx := benchRuntimeContext(b)
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = evaluateForPackages(ctx, nil)
-	}
+	for i := 0; i < b.N; i++ { _ = evaluateForPackages(ctx, nil) }
 }
 
 func BenchmarkPipelinePackageValues(b *testing.B) {
@@ -66,52 +62,36 @@ func BenchmarkPipelinePackageValues(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := evaluateForPackages(ctx, nil).PackageValues("//app"); err != nil {
-			b.Fatal(err)
-		}
+		if _, err := evaluateForPackages(ctx, nil).PackageValues("//app"); err != nil { b.Fatal(err) }
 	}
 }
 
 func BenchmarkValuesSettled(b *testing.B) {
 	ctx := benchRuntimeContext(b)
 	ctx.markConfigSettled()
-	if got := ctx.Values(); got == nil {
-		b.Fatal("Values() = nil")
-	}
+	if got := ctx.Values(); got == nil { b.Fatal("Values() = nil") }
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if ctx.Values() == nil {
-			b.Fatal("Values() = nil")
-		}
+		if ctx.Values() == nil { b.Fatal("Values() = nil") }
 	}
 }
 
 func BenchmarkPackageValuesSettled(b *testing.B) {
 	ctx := benchRuntimeContext(b)
 	ctx.markConfigSettled()
-	if _, err := ctx.PackageValues("//app"); err != nil {
-		b.Fatal(err)
-	}
+	if _, err := ctx.PackageValues("//app"); err != nil { b.Fatal(err) }
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := ctx.PackageValues("//app"); err != nil {
-			b.Fatal(err)
-		}
+		if _, err := ctx.PackageValues("//app"); err != nil { b.Fatal(err) }
 	}
 }
 
 func TestResolveTopologyEvaluatesAndValuesSettles(t *testing.T) {
 	s := sessionFixture(t)
 	ec, err := s.ctx.ResolveTopology()
-	if err != nil {
-		t.Fatalf("ResolveTopology: %v", err)
-	}
-	if ec == nil {
-		t.Fatal("ResolveTopology returned nil")
-	}
-	if _, err := (*RuntimeContext)(nil).ResolveTopology(); err == nil {
-		t.Fatal("ResolveTopology(nil) = nil error")
-	}
+	if err != nil { t.Fatalf("ResolveTopology: %v", err) }
+	if ec == nil { t.Fatal("ResolveTopology returned nil") }
+	if _, err := (*RuntimeContext)(nil).ResolveTopology(); err == nil { t.Fatal("ResolveTopology(nil) = nil error") }
 }

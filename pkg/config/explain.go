@@ -24,18 +24,14 @@ func NewDependencyIndex(deps map[string][]string, visit func(string, func(string
 		idx.outgoing[from] = nil
 		byTarget := make(map[string]*dependency)
 		for _, to := range deps[from] {
-			if _, ok := deps[to]; !ok || byTarget[to] != nil {
-				continue
-			}
+			if _, ok := deps[to]; !ok || byTarget[to] != nil { continue }
 			d := &dependency{from: from, to: to}
 			byTarget[to] = d
 			idx.incoming[to] = append(idx.incoming[to], d)
 			idx.outgoing[from] = append(idx.outgoing[from], d)
 		}
 		visit(from, func(to string, c api.Condition, branch string) {
-			if d := byTarget[to]; d != nil {
-				d.alternatives = append(d.alternatives, declaration{c, branch})
-			}
+			if d := byTarget[to]; d != nil { d.alternatives = append(d.alternatives, declaration{c, branch}) }
 		})
 	}
 	return idx
@@ -89,18 +85,14 @@ type ConditionReason struct {
 	Matched      bool              `json:"matched"`
 }
 
-func (c ConditionReason) HasTruth() bool {
-	return c.Op != OpPrivate && c.Op != OpUnknown
-}
+func (c ConditionReason) HasTruth() bool { return c.Op != OpPrivate && c.Op != OpUnknown }
 
 func (u *ScopeSession) PreviewAvailable() bool {
 	return u != nil && u.disabledReason == "" && u.preview.ActivePackages != nil && u.previewFailure == nil && u.previewEC == u.curEC
 }
 
 func (u *ScopeSession) explanationIndex() *DependencyIndex {
-	if !u.PreviewAvailable() || u.parent.dependencies == nil {
-		return nil
-	}
+	if !u.PreviewAvailable() || u.parent.dependencies == nil { return nil }
 	return u.parent.dependencies()
 }
 
@@ -116,61 +108,35 @@ type ExplanationView struct {
 }
 
 func (v *ExplanationView) Refresh(u *ScopeSession) {
-	if v.scope == u && v.ec == u.previewEC {
-		return
-	}
+	if v.scope == u && v.ec == u.previewEC { return }
 	*v = ExplanationView{scope: u, ec: u.previewEC, index: u.explanationIndex()}
-	if v.index == nil {
-		return
-	}
+	if v.index == nil { return }
 	v.reasons = make(map[*dependency]DependencyReason)
-	for _, edges := range v.index.outgoing {
-		for _, d := range edges {
-			v.reasons[d] = u.reason(d)
-		}
-	}
+	for _, edges := range v.index.outgoing { for _, d := range edges { v.reasons[d] = u.reason(d) } }
 }
 
 func (v *ExplanationView) Explain(pkg string) (Explanation, error) {
 	u := v.scope
-	if u == nil || v.ec != u.previewEC || v.ec != u.curEC {
-		return Explanation{}, fmt.Errorf("configuration preview unavailable")
-	}
+	if u == nil || v.ec != u.previewEC || v.ec != u.curEC { return Explanation{}, fmt.Errorf("configuration preview unavailable") }
 	return u.explain(pkg, v.index, func(d *dependency) DependencyReason { return v.reasons[d] })
 }
 
 func (u *ScopeSession) explain(pkg string, idx *DependencyIndex, reason func(*dependency) DependencyReason) (Explanation, error) {
-	if idx == nil {
-		return Explanation{}, fmt.Errorf("configuration preview unavailable")
-	}
-	if _, ok := idx.outgoing[pkg]; !ok {
-		return Explanation{}, fmt.Errorf("unknown package %q", pkg)
-	}
+	if idx == nil { return Explanation{}, fmt.Errorf("configuration preview unavailable") }
+	if _, ok := idx.outgoing[pkg]; !ok { return Explanation{}, fmt.Errorf("unknown package %q", pkg) }
 	p := u.preview
 	e := Explanation{Unit: u.name, Package: pkg, Active: p.ActivePackages[pkg], Root: slices.Contains(p.Roots, pkg)}
-	if e.Active {
-		e.Path = p.activePath(pkg)
-	}
-	for _, other := range u.parent.scopes {
-		if other != u && other.PreviewAvailable() && other.preview.ActivePackages[pkg] {
-			e.OtherUnits = append(e.OtherUnits, other.name)
-		}
-	}
-	for _, d := range idx.incoming[pkg] {
-		e.Incoming = append(e.Incoming, reason(d))
-	}
-	for _, d := range idx.outgoing[pkg] {
-		e.Outgoing = append(e.Outgoing, reason(d))
-	}
+	if e.Active { e.Path = p.activePath(pkg) }
+	for _, other := range u.parent.scopes { if other != u && other.PreviewAvailable() && other.preview.ActivePackages[pkg] { e.OtherUnits = append(e.OtherUnits, other.name) } }
+	for _, d := range idx.incoming[pkg] { e.Incoming = append(e.Incoming, reason(d)) }
+	for _, d := range idx.outgoing[pkg] { e.Outgoing = append(e.Outgoing, reason(d)) }
 	return e, nil
 }
 
 func (p Preview) activePath(pkg string) []string {
 	queue := slices.Clone(p.Roots)
 	prev := map[string]string{}
-	for _, root := range queue {
-		prev[root] = ""
-	}
+	for _, root := range queue { prev[root] = "" }
 	for i := 0; i < len(queue); i++ {
 		name := queue[i]
 		if name == pkg {
@@ -194,14 +160,10 @@ func (p Preview) activePath(pkg string) []string {
 
 func (u *ScopeSession) edgeDependsOn(d *dependency, e Edit, before *ScopeSession) bool {
 	opt := u.Options[d.from][e.Option]
-	if opt == nil || opt.IsGlobal() != (e.Package == "") || e.Package != "" && e.Package != d.from {
-		return false
-	}
+	if opt == nil || opt.IsGlobal() != (e.Package == "") || e.Package != "" && e.Package != d.from { return false }
 	current, opts := u.conditionInputs(d.from)
 	old, _ := before.conditionInputs(d.from)
-	if SameValue(current[e.Option].Value, old[e.Option].Value) {
-		return false
-	}
+	if SameValue(current[e.Option].Value, old[e.Option].Value) { return false }
 	vals := optionValues(current)
 	if prior, ok := old[e.Option]; ok {
 		vals[e.Option] = prior.Value
@@ -210,9 +172,7 @@ func (u *ScopeSession) edgeDependsOn(d *dependency, e Edit, before *ScopeSession
 	}
 	for _, alt := range d.alternatives {
 		res, err := api.BindCondition(alt.condition, vals, opts)
-		if err != nil || res.Matched {
-			return false
-		}
+		if err != nil || res.Matched { return false }
 	}
 	return len(d.alternatives) > 0
 }
@@ -224,14 +184,8 @@ type attribution struct {
 
 func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit, depth int, evidence *attribution) bool {
 	owner := c.privateOwner
-	if c.Current != nil && c.Current.Provenance == ProvenanceDerived {
-		owner = c.Current.Owner
-	}
-	if owner != "" && !after.preview.ActivePackages[owner] {
-		if source, direct := before.changedSource(owner, e, after, depth, false, evidence); direct && source == e.Reason {
-			return true
-		}
-	}
+	if c.Current != nil && c.Current.Provenance == ProvenanceDerived { owner = c.Current.Owner }
+	if owner != "" && !after.preview.ActivePackages[owner] { if source, direct := before.changedSource(owner, e, after, depth, false, evidence); direct && source == e.Reason { return true } }
 	return slices.ContainsFunc(c.Children, func(child ConditionReason) bool { return child.lostOwner(before, after, e, depth, evidence) })
 }
 
@@ -247,28 +201,16 @@ func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, d
 			break
 		}
 		for _, d := range idx.incoming[queue[i]] {
-			if !u.preview.ActivePackages[d.from] || !slices.Contains(u.preview.ActiveDeps[d.from], d.to) {
-				continue
-			}
-			if u.edgeDependsOn(d, e, before) {
-				return d.from, true
-			}
+			if !u.preview.ActivePackages[d.from] || !slices.Contains(u.preview.ActiveDeps[d.from], d.to) { continue }
+			if u.edgeDependsOn(d, e, before) { return d.from, true }
 			if _, seen := remaining[d.from]; !seen && len(idx.incoming[d.from]) != 0 {
 				remaining[d.from] = left - 1
 				queue = append(queue, d.from)
 			}
-			if !before.preview.ActivePackages[d.from] || slices.Contains(before.preview.ActiveDeps[d.from], d.to) {
-				continue
-			}
-			if fallback == "" {
-				fallback = d.from
-			}
+			if !before.preview.ActivePackages[d.from] || slices.Contains(before.preview.ActiveDeps[d.from], d.to) { continue }
+			if fallback == "" { fallback = d.from }
 			if traceOwner && u.preview.ActivePackages[e.Reason] {
-				for _, c := range before.reason(d).Conditions {
-					if c.lostOwner(before, u, e, left-1, evidence) {
-						return e.Reason, false
-					}
-				}
+				for _, c := range before.reason(d).Conditions { if c.lostOwner(before, u, e, left-1, evidence) { return e.Reason, false } }
 			}
 		}
 	}
@@ -276,9 +218,7 @@ func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, d
 }
 
 func (u *ScopeSession) filterConfig() *EffectiveConfig {
-	if u.preview.filter != nil {
-		return u.preview.filter
-	}
+	if u.preview.filter != nil { return u.preview.filter }
 	return u.curEC
 }
 
@@ -296,21 +236,15 @@ func (u *ScopeSession) conditionValue(pkg, name string, current ResolvedOption) 
 
 func (u *ScopeSession) reason(d *dependency) DependencyReason {
 	r := DependencyReason{From: d.from, To: d.to, SourceActive: u.preview.ActivePackages[d.from], Matched: slices.Contains(u.preview.ActiveDeps[d.from], d.to)}
-	if len(d.alternatives) == 0 {
-		return r
-	}
+	if len(d.alternatives) == 0 { return r }
 	resolved, opts := u.conditionInputs(d.from)
 	vals := optionValues(resolved)
 	var describe func(api.Condition) ConditionReason
 	describe = func(c api.Condition) ConditionReason {
 		res, err := api.BindCondition(c, vals, opts)
-		if err != nil {
-			return ConditionReason{Op: OpUnknown}
-		}
+		if err != nil { return ConditionReason{Op: OpUnknown} }
 		op := ConditionOp(res.Op)
-		if op == "" {
-			op = OpAlways
-		}
+		if op == "" { op = OpAlways }
 		fact := ConditionReason{Op: op, Values: res.Values, Matched: res.Matched, condition: c, source: d.from}
 		if res.Option != "" {
 			def := u.Options[d.from][res.Option]
@@ -319,26 +253,18 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 				return ConditionReason{Op: OpPrivate, privateMatch: res.Matched, privateOwner: value.Owner, mayChange: !r.SourceActive || value.Provenance == ProvenanceDerived}
 			}
 			fact.Package, fact.Option = d.from, res.Option
-			if def.IsGlobal() {
-				fact.Package = ""
-			}
+			if def.IsGlobal() { fact.Package = "" }
 			current := u.conditionValue(d.from, res.Option, resolved[res.Option])
 			fact.Current = &current
 		}
-		for _, child := range res.Children {
-			fact.Children = append(fact.Children, describe(child))
-		}
+		for _, child := range res.Children { fact.Children = append(fact.Children, describe(child)) }
 		return fact
 	}
 	for _, alt := range d.alternatives {
 		fact := describe(alt.condition)
-		if alt.branch != "" && u.Options[d.from][alt.branch] != nil {
-			fact.Branch = alt.branch
-		}
+		if alt.branch != "" && u.Options[d.from][alt.branch] != nil { fact.Branch = alt.branch }
 		r.Conditions = append(r.Conditions, fact)
 	}
-	if !r.SourceActive {
-		r.Matched = slices.ContainsFunc(r.Conditions, func(c ConditionReason) bool { return c.Matched })
-	}
+	if !r.SourceActive { r.Matched = slices.ContainsFunc(r.Conditions, func(c ConditionReason) bool { return c.Matched }) }
 	return r
 }

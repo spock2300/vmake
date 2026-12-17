@@ -45,81 +45,45 @@ func TestHeadlessSessionSparseCommitAndChipCascade(t *testing.T) {
 	})
 	u := s.Active()
 
-	if s.HasChanges() {
-		t.Fatal("initial session should not report changes")
-	}
-	if got := u.Get("", api.ToolchainOptionName); got != "tc-a" {
-		t.Fatalf("derived toolchain = %v, want tc-a", got)
-	}
-	if got := u.Get("board", "graphics"); got != true {
-		t.Fatalf("derived board/graphics = %v, want true", got)
-	}
+	if s.HasChanges() { t.Fatal("initial session should not report changes") }
+	if got := u.Get("", api.ToolchainOptionName); got != "tc-a" { t.Fatalf("derived toolchain = %v, want tc-a", got) }
+	if got := u.Get("board", "graphics"); got != true { t.Fatalf("derived board/graphics = %v, want true", got) }
 
 	u.Set("", api.ChipOptionName, "chip-b")
-	if got := u.Get("", api.ToolchainOptionName); got != "tc-b" {
-		t.Fatalf("cascaded toolchain = %v, want tc-b", got)
-	}
-	if !u.IsDerivedGlobal(api.ToolchainOptionName) {
-		t.Fatal("cascaded toolchain should remain derived")
-	}
+	if got := u.Get("", api.ToolchainOptionName); got != "tc-b" { t.Fatalf("cascaded toolchain = %v, want tc-b", got) }
+	if !u.IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("cascaded toolchain should remain derived") }
 
 	committed, err := s.Commit(nil)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	if committed.Global == nil || committed.Global.Toolchain != "" {
-		t.Fatalf("derived toolchain must not be persisted in Global.Toolchain: %+v", committed.Global)
-	}
-	if committed.Global.Options[api.ChipOptionName] != "chip-b" {
-		t.Fatalf("explicit chip = %v, want chip-b", committed.Global.Options[api.ChipOptionName])
-	}
-	if _, ok := committed.Entries["board"]; ok {
-		t.Fatalf("untouched derived board options must remain sparse: %+v", committed.Entries["board"])
-	}
-	if committed.Entries["app"] == nil || committed.Entries["app"].Options["demo"] != "music" {
-		t.Fatalf("explicit app/demo lost: %+v", committed.Entries["app"])
-	}
+	if err != nil { t.Fatalf("Commit: %v", err) }
+	if committed.Global == nil || committed.Global.Toolchain != "" { t.Fatalf("derived toolchain must not be persisted in Global.Toolchain: %+v", committed.Global) }
+	if committed.Global.Options[api.ChipOptionName] != "chip-b" { t.Fatalf("explicit chip = %v, want chip-b", committed.Global.Options[api.ChipOptionName]) }
+	if _, ok := committed.Entries["board"]; ok { t.Fatalf("untouched derived board options must remain sparse: %+v", committed.Entries["board"]) }
+	if committed.Entries["app"] == nil || committed.Entries["app"].Options["demo"] != "music" { t.Fatalf("explicit app/demo lost: %+v", committed.Entries["app"]) }
 }
 
 func TestConfigFileSetUnsetAndParseFlags(t *testing.T) {
 	pkg, opt, val, err := ParseSetFlag("vendor/pkg:opt=true")
-	if err != nil || pkg != "vendor/pkg" || opt != "opt" || val != "true" {
-		t.Fatalf("ParseSetFlag = (%q, %q, %q, %v)", pkg, opt, val, err)
-	}
+	if err != nil || pkg != "vendor/pkg" || opt != "opt" || val != "true" { t.Fatalf("ParseSetFlag = (%q, %q, %q, %v)", pkg, opt, val, err) }
 	uPkg, uOpt, err := ParseUnsetFlag("vendor/pkg:opt")
-	if err != nil || uPkg != "vendor/pkg" || uOpt != "opt" {
-		t.Fatalf("ParseUnsetFlag = (%q, %q, %v)", uPkg, uOpt, err)
-	}
+	if err != nil || uPkg != "vendor/pkg" || uOpt != "opt" { t.Fatalf("ParseUnsetFlag = (%q, %q, %v)", uPkg, uOpt, err) }
 
 	cfg := newConfigFile()
 	cfg.SetOption("", "mode", "release")
 	cfg.SetOption("app", "flag", true)
-	if !cfg.HasExplicitOption("", "mode") || !cfg.HasExplicitOption("app", "flag") {
-		t.Fatal("HasExplicitOption returned false for set option")
-	}
-	if !cfg.UnsetOption("", "mode") || !cfg.UnsetOption("app", "flag") {
-		t.Fatal("UnsetOption returned false")
-	}
+	if !cfg.HasExplicitOption("", "mode") || !cfg.HasExplicitOption("app", "flag") { t.Fatal("HasExplicitOption returned false for set option") }
+	if !cfg.UnsetOption("", "mode") || !cfg.UnsetOption("app", "flag") { t.Fatal("UnsetOption returned false") }
 	PruneEmptyEntries(cfg)
-	if cfg.Global != nil || len(cfg.Entries) != 0 {
-		t.Fatalf("expected pruned empty config, got Global=%+v Entries=%+v", cfg.Global, cfg.Entries)
-	}
+	if cfg.Global != nil || len(cfg.Entries) != 0 { t.Fatalf("expected pruned empty config, got Global=%+v Entries=%+v", cfg.Global, cfg.Entries) }
 }
 
 func TestSameValueAndCloneNestedAny(t *testing.T) {
-	if !SameValue(4, float64(4)) {
-		t.Fatal("SameValue should treat int(4) and float64(4) as equal")
-	}
-	if SameValue(true, false) {
-		t.Fatal("differing bools should not be equal")
-	}
+	if !SameValue(4, float64(4)) { t.Fatal("SameValue should treat int(4) and float64(4) as equal") }
+	if SameValue(true, false) { t.Fatal("differing bools should not be equal") }
 
 	srcVals := map[string]map[string]any{"p": {"x": 1}}
 	dstVals := cloneNestedAny(srcVals)
 	dstVals["p"]["x"] = 99
-	if srcVals["p"]["x"] == 99 {
-		t.Fatal("cloneNestedAny should isolate original from mutations")
-	}
+	if srcVals["p"]["x"] == 99 { t.Fatal("cloneNestedAny should isolate original from mutations") }
 }
 
 func TestApplyDerivedOptionsPreservesOrigBaselineAcrossCascadeAndRevert(t *testing.T) {
@@ -133,32 +97,20 @@ func TestApplyDerivedOptionsPreservesOrigBaselineAcrossCascadeAndRevert(t *testi
 		DerivedOptions: map[string]map[string]any{"board": {"gpu": true}},
 	})
 	u := s.Active()
-	if s.HasChanges() || u.IsModified("board", "gpu") || !u.HasDerivedDefault("board", "gpu") {
-		t.Fatal("initial derived option should not be modified")
-	}
+	if s.HasChanges() || u.IsModified("board", "gpu") || !u.HasDerivedDefault("board", "gpu") { t.Fatal("initial derived option should not be modified") }
 
 	u.Set("firmware", "graphics_accel", false)
 	u.ApplyDerivedOptions(nil)
-	if got := u.Get("board", "gpu"); got != false {
-		t.Fatalf("cascaded board/gpu = %v, want false", got)
-	}
-	if u.IsModified("board", "gpu") {
-		t.Fatal("cascaded non-explicit board/gpu must not be marked modified")
-	}
+	if got := u.Get("board", "gpu"); got != false { t.Fatalf("cascaded board/gpu = %v, want false", got) }
+	if u.IsModified("board", "gpu") { t.Fatal("cascaded non-explicit board/gpu must not be marked modified") }
 
 	u.Set("board", "gpu", true)
-	if !u.IsModified("board", "gpu") || !u.IsExplicit("board", "gpu") {
-		t.Fatal("manual edit on board/gpu after cascade must be explicit and modified")
-	}
+	if !u.IsModified("board", "gpu") || !u.IsExplicit("board", "gpu") { t.Fatal("manual edit on board/gpu after cascade must be explicit and modified") }
 
 	u.Reset("firmware", "graphics_accel")
 	u.ApplyDerivedOptions(map[string]map[string]any{"board": {"gpu": true}})
-	if got := u.Orig("board", "gpu"); got != true {
-		t.Fatalf("Orig(board/gpu) corrupted to %v, want true", got)
-	}
-	if !u.IsModified("board", "gpu") {
-		t.Fatal("explicit board/gpu override should still report modified until reset")
-	}
+	if got := u.Orig("board", "gpu"); got != true { t.Fatalf("Orig(board/gpu) corrupted to %v, want true", got) }
+	if !u.IsModified("board", "gpu") { t.Fatal("explicit board/gpu override should still report modified until reset") }
 
 	u.Reset("board", "gpu")
 	if u.IsModified("board", "gpu") || s.HasChanges() || !u.HasDerivedDefault("board", "gpu") {

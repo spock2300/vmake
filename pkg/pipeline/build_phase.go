@@ -34,9 +34,7 @@ type BuildResult struct {
 
 func (r *BuildResult) ExternalStages() int {
 	total := 0
-	for _, buildCtx := range r.BuildCtxs {
-		total += api.BindBuildContextExecutedHelperStages(buildCtx)
-	}
+	for _, buildCtx := range r.BuildCtxs { total += api.BindBuildContextExecutedHelperStages(buildCtx) }
 	return total
 }
 
@@ -53,9 +51,7 @@ type BuildOptions struct {
 
 func newRunContext(ctx *RuntimeContext, opts BuildOptions, cfg *buildConfig) *runContext {
 	var budget *buildruntime.Budget
-	if opts.Jobs > 0 {
-		budget = buildruntime.NewBudget(opts.Jobs)
-	}
+	if opts.Jobs > 0 { budget = buildruntime.NewBudget(opts.Jobs) }
 	return &runContext{
 		ctx:     ctx,
 		opts:    opts,
@@ -67,9 +63,7 @@ func newRunContext(ctx *RuntimeContext, opts BuildOptions, cfg *buildConfig) *ru
 
 func RunBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error) {
 	defer scriptcall.Recover(&err)
-	if ctx.Context != nil && ctx.Context.Err() != nil {
-		return nil, ctx.Context.Err()
-	}
+	if ctx.Context != nil && ctx.Context.Err() != nil { return nil, ctx.Context.Err() }
 	return RunMultiUnitBuild(ctx, opts)
 }
 
@@ -93,9 +87,7 @@ func newSourceStage(rc *runContext, cfg *configStage) *sourceStage {
 }
 
 func prepareConfig(rc *runContext, needed NeededSet, pre *buildPrelude) (*configStage, error) {
-	if err := acquireStorageOwners(rc.ctx, needed); err != nil {
-		return nil, err
-	}
+	if err := acquireStorageOwners(rc.ctx, needed); err != nil { return nil, err }
 	if pre != nil {
 		rc.globalFlags = pre.effectiveFlags
 		rc.globalFlagsHash = pre.globalFlagsHash
@@ -113,34 +105,24 @@ func prepareConfig(rc *runContext, needed NeededSet, pre *buildPrelude) (*config
 
 func prepareSourcesForLock(rc *runContext, cfg *configStage) (*sourceStage, error) {
 	src := newSourceStage(rc, cfg)
-	if err := src.prepareAllPackages(); err != nil {
-		return nil, err
-	}
+	if err := src.prepareAllPackages(); err != nil { return nil, err }
 	return src, nil
 }
 
 func planBuild(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage) (*planStage, error) {
 	graph, err := build.NewBuildGraph(decl.allTargets, decl.pkgMetaMap)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	unitKey := rc.ctx.unitName
-	if unitKey == "" {
-		unitKey = "default"
-	}
+	if unitKey == "" { unitKey = "default" }
 	closures, err := selectUnitClosures([]string{unitKey}, map[string]*build.BuildGraph{unitKey: graph}, rc.opts.IncludeTests, targetFilterForOptions(rc.opts))
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	return planBuildWithGraph(rc, cfg, src, decl, graph, closures[unitKey]), nil
 }
 
 func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage, graph *build.BuildGraph, closures unitClosures) *planStage {
 	vlog.Verbose("")
 	vlog.Verbose("Build order:")
-	for _, fullName := range graph.Order {
-		vlog.Verbose("  - %s", fullName)
-	}
+	for _, fullName := range graph.Order { vlog.Verbose("  - %s", fullName) }
 
 	env := buildEnvironment(rc, src, decl)
 	plan := &planStage{
@@ -166,26 +148,18 @@ func planBuildWithGraph(rc *runContext, cfg *configStage, src *sourceStage, decl
 }
 
 func emitBuildWarnings(rc *runContext, decl *declareStage) {
-	if rc == nil || rc.ctx == nil || rc.ctx.Resolver == nil || decl == nil {
-		return
-	}
+	if rc == nil || rc.ctx == nil || rc.ctx.Resolver == nil || decl == nil { return }
 	for _, pkgName := range rc.ctx.Resolver.GetOrder() {
 		buildCtx := decl.buildCtxs[pkgName]
-		if buildCtx == nil {
-			continue
-		}
-		for _, msg := range api.BindBuildContextWarnings(buildCtx) {
-			vlog.Error("%s", msg)
-		}
+		if buildCtx == nil { continue }
+		for _, msg := range api.BindBuildContextWarnings(buildCtx) { vlog.Error("%s", msg) }
 	}
 }
 
 func executePlan(rc *runContext, cfg *configStage, src *sourceStage, decl *declareStage, plan *planStage) (*BuildResult, error) {
 	emitBuildWarnings(rc, decl)
 	scheduler, err := plan.job.Run()
-	if scheduler == nil {
-		return nil, err
-	}
+	if scheduler == nil { return nil, err }
 	stats := scheduler.Stats().Snapshot()
 
 	return &BuildResult{

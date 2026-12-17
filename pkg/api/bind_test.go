@@ -34,12 +34,8 @@ func testPhaseState(env *runtimeEnv, f BindPhaseFacts) BindPhaseState {
 		budget := *f.Budget
 		s.buildRuntime = &budget
 	}
-	if s.pkgName == "" {
-		s.pkgName = env.pkgName
-	}
-	if s.pkg == nil {
-		s.pkg = env.pkg
-	}
+	if s.pkgName == "" { s.pkgName = env.pkgName }
+	if s.pkg == nil { s.pkg = env.pkg }
 	return s
 }
 
@@ -64,12 +60,8 @@ func testBindDepConfigRuntime(ctx *DepConfigContext, f BindPhaseFacts) {
 }
 
 func testBindBuildRuntimeBudget(ctx *BuildContext, budget *buildruntime.Budget, goCtx context.Context) error {
-	if ctx == nil {
-		return &BuildScriptError{Op: "Budget", Err: context.Canceled}
-	}
-	if budget == nil || budget.Jobs < 1 {
-		return context.Canceled
-	}
+	if ctx == nil { return &BuildScriptError{Op: "Budget", Err: context.Canceled} }
+	if budget == nil || budget.Jobs < 1 { return context.Canceled }
 	snapshot := *budget
 	ctx.env.buildRuntime = &snapshot
 	ctx.env.buildContext = goCtx
@@ -86,16 +78,12 @@ func testBindBuildToolchain(ctx *BuildContext, tc *toolchain.Toolchain) {
 
 func testBindBuildDirs(ctx *BuildContext, dirs PkgDirs, srcCodeDir string) {
 	ctx.env.dirs = dirs
-	if srcCodeDir != "" {
-		ctx.env.srcCodeDir = srcCodeDir
-	}
+	if srcCodeDir != "" { ctx.env.srcCodeDir = srcCodeDir }
 }
 
 func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "options.json"), []byte("yes"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "options.json"), []byte("yes"), 0644); err != nil { t.Fatal(err) }
 	pkg := NewPackage().SetName("//sub")
 	check := func(ctx *ConfigContext) bool {
 		data, err := os.ReadFile("options.json")
@@ -106,15 +94,9 @@ func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
 		c.Option("enabled").SetDefault(true).SetShowIf(check).SetOnApply(func(c *ConfigContext, _ any) { applied = check(c) })
 	})
 	res, err := BindEvalConfig(pkg, "//sub", dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := BindEvalApply(BindApplyInput{Package: pkg, Options: res.Options}); err != nil || !applied {
-		t.Errorf("OnApply: applied=%t err=%v", applied, err)
-	}
-	if visible, err := BindEvalShowIf("//sub", res.Options["enabled"], nil, res.Options); err != nil || !visible {
-		t.Errorf("ShowIf: visible=%t err=%v", visible, err)
-	}
+	if err != nil { t.Fatal(err) }
+	if _, err := BindEvalApply(BindApplyInput{Package: pkg, Options: res.Options}); err != nil || !applied { t.Errorf("OnApply: applied=%t err=%v", applied, err) }
+	if visible, err := BindEvalShowIf("//sub", res.Options["enabled"], nil, res.Options); err != nil || !visible { t.Errorf("ShowIf: visible=%t err=%v", visible, err) }
 }
 
 func TestBindEvalConfigDoesNotMutatePackage(t *testing.T) {
@@ -128,21 +110,11 @@ func TestBindEvalConfigDoesNotMutatePackage(t *testing.T) {
 	})
 
 	res, err := BindEvalConfig(pkg, "//chip", t.TempDir())
-	if err != nil {
-		t.Fatalf("BindEvalConfig: %v", err)
-	}
-	if !res.HasChipProfile || res.ChipProfile.Name != "py32" {
-		t.Fatalf("ChipProfile = %+v, has=%v", res.ChipProfile, res.HasChipProfile)
-	}
-	if !res.DefaultVisibilityHidden || res.ProvidedLinkerScript != "flash.ld" {
-		t.Fatalf("unexpected visibility/linker: %+v", res)
-	}
-	if len(res.Flags.CFlags) != 1 || res.Flags.CFlags[0] != "-mthumb" {
-		t.Fatalf("Flags = %+v", res.Flags)
-	}
-	if res.Options["mode"] == nil {
-		t.Fatal("missing declared option")
-	}
+	if err != nil { t.Fatalf("BindEvalConfig: %v", err) }
+	if !res.HasChipProfile || res.ChipProfile.Name != "py32" { t.Fatalf("ChipProfile = %+v, has=%v", res.ChipProfile, res.HasChipProfile) }
+	if !res.DefaultVisibilityHidden || res.ProvidedLinkerScript != "flash.ld" { t.Fatalf("unexpected visibility/linker: %+v", res) }
+	if len(res.Flags.CFlags) != 1 || res.Flags.CFlags[0] != "-mthumb" { t.Fatalf("Flags = %+v", res.Flags) }
+	if res.Options["mode"] == nil { t.Fatal("missing declared option") }
 }
 
 func TestBindEvalApplyForbidsChipAndHostMutation(t *testing.T) {
@@ -158,9 +130,7 @@ func TestBindEvalApplyForbidsChipAndHostMutation(t *testing.T) {
 			Options: map[string]*Option{"sel": opt},
 			Values:  map[string]any{"sel": true},
 		})
-		if err == nil || !strings.Contains(err.Error(), "cannot call SetChipProfile inside OnApply") {
-			t.Fatalf("expected OnApply SetChipProfile error, got %v", err)
-		}
+		if err == nil || !strings.Contains(err.Error(), "cannot call SetChipProfile inside OnApply") { t.Fatalf("expected OnApply SetChipProfile error, got %v", err) }
 	})
 
 	t.Run("SetHostPackage rejected in OnApply", func(t *testing.T) {
@@ -175,9 +145,7 @@ func TestBindEvalApplyForbidsChipAndHostMutation(t *testing.T) {
 			Options: map[string]*Option{"sel": opt},
 			Values:  map[string]any{"sel": true},
 		})
-		if err == nil || !strings.Contains(err.Error(), "cannot call SetHostPackage inside OnApply") {
-			t.Fatalf("expected OnApply SetHostPackage error, got %v", err)
-		}
+		if err == nil || !strings.Contains(err.Error(), "cannot call SetHostPackage inside OnApply") { t.Fatalf("expected OnApply SetHostPackage error, got %v", err) }
 	})
 }
 
@@ -207,15 +175,9 @@ func TestBindEvalBuildPassesCallerTargetToTargetOutput(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatalf("BindEvalBuild: %v", err)
-	}
-	if len(callers) != 2 || callers[0] != "pack" || callers[1] != "<ctx>" {
-		t.Fatalf("callers = %v, want [pack <ctx>]", callers)
-	}
-	if res.Targets["pack"] == nil {
-		t.Fatal("missing snapshotted pack target")
-	}
+	if err != nil { t.Fatalf("BindEvalBuild: %v", err) }
+	if len(callers) != 2 || callers[0] != "pack" || callers[1] != "<ctx>" { t.Fatalf("callers = %v, want [pack <ctx>]", callers) }
+	if res.Targets["pack"] == nil { t.Fatal("missing snapshotted pack target") }
 }
 
 func TestBindEvalShowIfRecoversPanicAsError(t *testing.T) {
@@ -224,12 +186,8 @@ func TestBindEvalShowIfRecoversPanicAsError(t *testing.T) {
 		panic("boom")
 	})
 	visible, err := BindEvalShowIf("//app", opt, nil, map[string]*Option{"flag": opt})
-	if err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("BindEvalShowIf panic = (%v, %v), want error containing boom", visible, err)
-	}
+	if err == nil || !strings.Contains(err.Error(), "boom") { t.Fatalf("BindEvalShowIf panic = (%v, %v), want error containing boom", visible, err) }
 	opt.SetShowIf(func(ctx *ConfigContext) bool { return ctx.Bool("flag") })
 	visible, err = BindEvalShowIf("//app", opt, map[string]any{"flag": true}, map[string]*Option{"flag": opt})
-	if err != nil || !visible {
-		t.Fatalf("BindEvalShowIf(true) = (%v, %v), want (true, nil)", visible, err)
-	}
+	if err != nil || !visible { t.Fatalf("BindEvalShowIf(true) = (%v, %v), want (true, nil)", visible, err) }
 }

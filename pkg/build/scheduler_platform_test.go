@@ -34,13 +34,9 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 					var path string
 					if arg == "-o" {
 						path = args[i+1]
-					} else if strings.HasPrefix(arg, "-Wl,--out-implib=") {
-						path = strings.TrimPrefix(arg, "-Wl,--out-implib=")
-					}
+					} else if strings.HasPrefix(arg, "-Wl,--out-implib=") { path = strings.TrimPrefix(arg, "-Wl,--out-implib=") }
 					if path != "" {
-						if err := os.WriteFile(resolveWorkPath(dir, path), []byte("artifact"), 0644); err != nil {
-							return nil, err
-						}
+						if err := os.WriteFile(resolveWorkPath(dir, path), []byte("artifact"), 0644); err != nil { return nil, err }
 					}
 				}
 				return nil, nil
@@ -53,29 +49,19 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				}
 				s.packages[name] = spec
 			}
-			if err := s.BuildAll(); err != nil {
-				t.Fatal(err)
-			}
+			if err := s.BuildAll(); err != nil { t.Fatal(err) }
 			for name, spec := range s.packages {
 				info := spec.Info
 				targetOS := name
-				if name == "fallback" {
-					targetOS = rootOS
-				}
+				if name == "fallback" { targetOS = rootOS }
 				libName, appName := "liblib.so", "app"
-				if targetOS == "windows" {
-					libName, appName = "liblib.dll", "app.exe"
-				}
+				if targetOS == "windows" { libName, appName = "liblib.dll", "app.exe" }
 				for _, filename := range []string{libName, appName} {
 					for _, dir := range []string{info.BuildDir, filepath.Join(info.InstallDir, "lib")} {
-						if _, err := os.Stat(filepath.Join(dir, filename)); err != nil {
-							t.Errorf("%s package artifact: %v", name, err)
-						}
+						if _, err := os.Stat(filepath.Join(dir, filename)); err != nil { t.Errorf("%s package artifact: %v", name, err) }
 					}
 				}
-				if targetOS != "windows" {
-					continue
-				}
+				if targetOS != "windows" { continue }
 				implib := filepath.Join(info.BuildDir, libName+".a")
 				if !slices.ContainsFunc(commands, func(args []string) bool {
 					return slices.Contains(args, commandPath(info.SourceDir, implib))
@@ -87,22 +73,12 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 					t.Errorf("published import library: %v", err)
 					continue
 				}
-				if err := s.Build(name + ":lib"); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := os.Stat(installed); err != nil {
-					t.Errorf("did not restore published import library: %v", err)
-				}
-				if err := os.Remove(implib); err != nil {
-					t.Fatal(err)
-				}
+				if err := s.Build(name + ":lib"); err != nil { t.Fatal(err) }
+				if _, err := os.Stat(installed); err != nil { t.Errorf("did not restore published import library: %v", err) }
+				if err := os.Remove(implib); err != nil { t.Fatal(err) }
 				resolved, err := s.resolveTarget(graph.Nodes[name+":lib"])
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !testNeedRelink(t, s, resolved, nil) {
-					t.Error("missing package import library did not require relink")
-				}
+				if err != nil { t.Fatal(err) }
+				if !testNeedRelink(t, s, resolved, nil) { t.Error("missing package import library did not require relink") }
 			}
 			consumer := graph.Nodes["linux:app"]
 			consumer.edges = nil
@@ -111,13 +87,9 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 			consumer.addEdge("windows:lib", edgePublic, true)
 			s.pkgInfo("windows").BuildDir = ""
 			deps, err := s.collectDepArtifacts(consumer)
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			want := filepath.Join(s.pkgInfo("windows").InstallDir, "lib", "liblib.dll.a")
-			if !slices.Equal(deps.artifacts, []string{want}) {
-				t.Errorf("installed producer artifact = %v, want %s", deps.artifacts, want)
-			}
+			if !slices.Equal(deps.artifacts, []string{want}) { t.Errorf("installed producer artifact = %v, want %s", deps.artifacts, want) }
 		})
 	}
 }
@@ -133,9 +105,7 @@ func TestSchedulerPackagePlatformLinkPolicy(t *testing.T) {
 			spec.Platform = api.Platform{OS: "windows"}
 			s.packages["windows"] = spec
 			s.defaultProfile.linker, _ = recordingLinker()
-			if err := s.Build("windows:app"); err == nil || !strings.Contains(err.Error(), "not supported for PE targets") {
-				t.Fatalf("ELF policy on Windows package: %v", err)
-			}
+			if err := s.Build("windows:app"); err == nil || !strings.Contains(err.Error(), "not supported for PE targets") { t.Fatalf("ELF policy on Windows package: %v", err) }
 		})
 	}
 }
@@ -152,12 +122,8 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 	var elfBytes, coffBytes bytes.Buffer
 	elfHeader := elf.Header64{Type: uint16(elf.ET_REL), Machine: uint16(elf.EM_X86_64), Version: uint32(elf.EV_CURRENT), Ehsize: 64}
 	copy(elfHeader.Ident[:], []byte{0x7f, 'E', 'L', 'F', byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)})
-	if err := binary.Write(&elfBytes, binary.LittleEndian, elfHeader); err != nil {
-		t.Fatal(err)
-	}
-	if err := binary.Write(&coffBytes, binary.LittleEndian, pe.FileHeader{Machine: pe.IMAGE_FILE_MACHINE_AMD64}); err != nil {
-		t.Fatal(err)
-	}
+	if err := binary.Write(&elfBytes, binary.LittleEndian, elfHeader); err != nil { t.Fatal(err) }
+	if err := binary.Write(&coffBytes, binary.LittleEndian, pe.FileHeader{Machine: pe.IMAGE_FILE_MACHINE_AMD64}); err != nil { t.Fatal(err) }
 	coffBytes.Write(make([]byte, 96-coffBytes.Len()))
 	var mu sync.Mutex
 	commands := map[string][]string{}
@@ -167,12 +133,8 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 		mu.Unlock()
 		obj := resolveWorkPath(dir, args[slices.Index(args, "-o")+1])
 		data := elfBytes.Bytes()
-		if filepath.Base(dir) == "windows" {
-			data = coffBytes.Bytes()
-		}
-		if err := os.WriteFile(obj, data, 0644); err != nil {
-			return nil, err
-		}
+		if filepath.Base(dir) == "windows" { data = coffBytes.Bytes() }
+		if err := os.WriteFile(obj, data, 0644); err != nil { return nil, err }
 		dep := resolveWorkPath(dir, args[slices.Index(args, "--MD")+2])
 		return nil, os.WriteFile(dep, []byte("output.o: source.s\n"), 0644)
 	}
@@ -186,15 +148,11 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 	for name := range s.packages {
 		wg.Go(func() {
 			resolved := &ResolvedTarget{Node: graph.Nodes[name+":asm"], AllCFlags: []string{"--target=" + s.packages[name].Platform.Triple}}
-			if _, _, err := s.compileSource(resolved, "source.s"); err != nil {
-				t.Errorf("%s package assembly: %v", name, err)
-			}
+			if _, _, err := s.compileSource(resolved, "source.s"); err != nil { t.Errorf("%s package assembly: %v", name, err) }
 		})
 	}
 	wg.Wait()
-	if s.defaultProfile.compiler.targetOS != "linux" {
-		t.Errorf("shared compiler platform changed to %s", s.defaultProfile.compiler.targetOS)
-	}
+	if s.defaultProfile.compiler.targetOS != "linux" { t.Errorf("shared compiler platform changed to %s", s.defaultProfile.compiler.targetOS) }
 	for _, command := range s.ccWriter.commands {
 		flag := "--target=" + filepath.Base(command.Directory) + "-triple"
 		if !slices.Contains(command.Arguments, flag) || !slices.Contains(commands[command.Directory], flag) {

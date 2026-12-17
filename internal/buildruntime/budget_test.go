@@ -25,12 +25,8 @@ func TestMakeBudget(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			before := slices.Clone(test.args)
 			got, err := budget.MakeArgs(test.args, test.env)
-			if err != nil || !slices.Equal(got, test.want) {
-				t.Fatalf("MakeArgs(%q) = %q, %v; want %q", test.args, got, err, test.want)
-			}
-			if !slices.Equal(test.args, before) {
-				t.Fatal("mutated caller arguments")
-			}
+			if err != nil || !slices.Equal(got, test.want) { t.Fatalf("MakeArgs(%q) = %q, %v; want %q", test.args, got, err, test.want) }
+			if !slices.Equal(test.args, before) { t.Fatal("mutated caller arguments") }
 		})
 	}
 }
@@ -53,9 +49,7 @@ func TestCMakeBudget(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := budget.CMakeBuildArgs(test.args, test.env)
-			if err != nil || !slices.Equal(got, test.want) {
-				t.Fatalf("CMakeBuildArgs(%q) = %q, %v; want %q", test.args, got, err, test.want)
-			}
+			if err != nil || !slices.Equal(got, test.want) { t.Fatalf("CMakeBuildArgs(%q) = %q, %v; want %q", test.args, got, err, test.want) }
 		})
 	}
 	if got, err := budget.CMakeInstallArgs([]string{"--component", "Runtime"}, nil); err != nil || !slices.Equal(got, []string{"--component", "Runtime"}) {

@@ -13,24 +13,14 @@ func TestToolsEntriesOrderAndRequired(t *testing.T) {
 	tools := Tools{CC: "cc", CXX: "cxx", AR: "ar", LD: "ld"}
 	entries := tools.Entries()
 	want := []string{"CC", "CXX", "AR", "LD", "STRIP", "RANLIB", "OBJCOPY", "SIZE", "OBJDUMP", "NM", "MAKE"}
-	if len(entries) != len(want) {
-		t.Fatalf("Entries() returned %d tools, want %d", len(entries), len(want))
-	}
+	if len(entries) != len(want) { t.Fatalf("Entries() returned %d tools, want %d", len(entries), len(want)) }
 	required := map[string]bool{"CC": true, "CXX": true, "AR": true, "LD": true}
 	for i, entry := range entries {
-		if entry.Name != want[i] {
-			t.Fatalf("entry %d = %q, want %q", i, entry.Name, want[i])
-		}
-		if entry.Value == nil {
-			t.Fatalf("entry %s has nil value", entry.Name)
-		}
-		if entry.Required != required[entry.Name] {
-			t.Fatalf("entry %s required = %v, want %v", entry.Name, entry.Required, required[entry.Name])
-		}
+		if entry.Name != want[i] { t.Fatalf("entry %d = %q, want %q", i, entry.Name, want[i]) }
+		if entry.Value == nil { t.Fatalf("entry %s has nil value", entry.Name) }
+		if entry.Required != required[entry.Name] { t.Fatalf("entry %s required = %v, want %v", entry.Name, entry.Required, required[entry.Name]) }
 	}
-	if *entries[0].Value != "cc" || *entries[3].Value != "ld" {
-		t.Fatalf("entries do not reference tool fields: %+v", entries)
-	}
+	if *entries[0].Value != "cc" || *entries[3].Value != "ld" { t.Fatalf("entries do not reference tool fields: %+v", entries) }
 }
 
 func TestCommandEnvCompilerDirectories(t *testing.T) {
@@ -59,23 +49,13 @@ func TestCommandEnvCompilerDirectories(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var before Toolchain
-			if test.tc != nil {
-				before = *test.tc
-			}
+			if test.tc != nil { before = *test.tc }
 			got := test.tc.CommandEnv()
 			want := map[string]string{}
-			if len(test.dirs) > 0 {
-				want["PATH"] = strings.Join(test.dirs, string(os.PathListSeparator)) + string(os.PathListSeparator) + inherited
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("CommandEnv() = %v, want %v", got, want)
-			}
-			if os.Getenv("PATH") != inherited {
-				t.Error("CommandEnv changed the process PATH")
-			}
-			if test.tc != nil && *test.tc != before {
-				t.Error("CommandEnv changed the toolchain")
-			}
+			if len(test.dirs) > 0 { want["PATH"] = strings.Join(test.dirs, string(os.PathListSeparator)) + string(os.PathListSeparator) + inherited }
+			if !reflect.DeepEqual(got, want) { t.Errorf("CommandEnv() = %v, want %v", got, want) }
+			if os.Getenv("PATH") != inherited { t.Error("CommandEnv changed the process PATH") }
+			if test.tc != nil && *test.tc != before { t.Error("CommandEnv changed the toolchain") }
 		})
 	}
 }
@@ -84,9 +64,7 @@ func TestCommandEnvEmptyInheritedPath(t *testing.T) {
 	t.Setenv("PATH", "")
 	bin := filepath.Join(t.TempDir(), "compiler bin")
 	tc := &Toolchain{Tools: Tools{CC: filepath.Join(bin, "cross-gcc")}}
-	if got := tc.CommandEnv()["PATH"]; got != bin {
-		t.Errorf("PATH = %q, want %q", got, bin)
-	}
+	if got := tc.CommandEnv()["PATH"]; got != bin { t.Errorf("PATH = %q, want %q", got, bin) }
 }
 
 func TestCommandEnvDirectoryCase(t *testing.T) {
@@ -96,10 +74,6 @@ func TestCommandEnvDirectoryCase(t *testing.T) {
 	lower := filepath.Join(root, "compiler")
 	tc := &Toolchain{Tools: Tools{CC: filepath.Join(upper, "cross-gcc"), CXX: filepath.Join(lower, "cross-g++")}}
 	want := upper + string(os.PathListSeparator) + lower
-	if runtime.GOOS == "windows" {
-		want = upper
-	}
-	if got := tc.CommandEnv()["PATH"]; got != want {
-		t.Errorf("PATH = %q, want %q", got, want)
-	}
+	if runtime.GOOS == "windows" { want = upper }
+	if got := tc.CommandEnv()["PATH"]; got != want { t.Errorf("PATH = %q, want %q", got, want) }
 }

@@ -15,12 +15,8 @@ func TestRecoverTreatsTypedNilErrorAsFailure(t *testing.T) {
 		defer Recover(&err)
 		panic((*nilError)(nil))
 	}()
-	if err == nil {
-		t.Fatal("typed-nil panic recovered as success")
-	}
-	if !strings.Contains(err.Error(), "script panic") {
-		t.Fatalf("error = %v, want a formatted panic", err)
-	}
+	if err == nil { t.Fatal("typed-nil panic recovered as success") }
+	if !strings.Contains(err.Error(), "script panic") { t.Fatalf("error = %v, want a formatted panic", err) }
 }
 
 func TestRecoverPreservesErrorValues(t *testing.T) {
@@ -30,9 +26,7 @@ func TestRecoverPreservesErrorValues(t *testing.T) {
 		defer Recover(&err)
 		panic(want)
 	}()
-	if err != want {
-		t.Fatalf("error = %v, want %v", err, want)
-	}
+	if err != want { t.Fatalf("error = %v, want %v", err, want) }
 }
 
 type exitSignalPanic struct{ code int }
@@ -44,12 +38,8 @@ func TestRecoverReraisesExitSignal(t *testing.T) {
 	defer func() {
 		value := recover()
 		signal, ok := value.(exitSignalPanic)
-		if !ok {
-			t.Fatalf("panic value = %v, want the original exit signal", value)
-		}
-		if signal.VmakeExitCode() != 2 {
-			t.Fatalf("exit code = %d, want 2", signal.VmakeExitCode())
-		}
+		if !ok { t.Fatalf("panic value = %v, want the original exit signal", value) }
+		if signal.VmakeExitCode() != 2 { t.Fatalf("exit code = %d, want 2", signal.VmakeExitCode()) }
 	}()
 	var err error
 	func() {

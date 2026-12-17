@@ -13,9 +13,7 @@ func benchEvalInput() EvalInput {
 	order := []string{"//app", "//mid", "//leaf", "//util"}
 	for _, name := range order {
 		cfgCtx := api.NewConfigContext(name)
-		for _, optName := range []string{"feature_a", "feature_b", "level", "flavor"} {
-			cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base")
-		}
+		for _, optName := range []string{"feature_a", "feature_b", "level", "flavor"} { cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base") }
 		cfgCtx.Option("enabled").SetType(api.OptionBool).SetDefault(false)
 		schemas[name] = PackageSchema{Name: name, Local: true, Options: cfgCtx.GetOptions()}
 	}
@@ -52,37 +50,27 @@ func BenchmarkEval(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := engine.Eval(in); err != nil {
-			b.Fatal(err)
-		}
+		if _, err := engine.Eval(in); err != nil { b.Fatal(err) }
 	}
 }
 
 func BenchmarkPackageValues(b *testing.B) {
 	ec, err := NewConfigEngine().Eval(benchEvalInput())
-	if err != nil {
-		b.Fatal(err)
-	}
+	if err != nil { b.Fatal(err) }
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := ec.PackageValues("//app"); err != nil {
-			b.Fatal(err)
-		}
+		if _, err := ec.PackageValues("//app"); err != nil { b.Fatal(err) }
 	}
 }
 
 func BenchmarkBuildKeyOptions(b *testing.B) {
 	ec, err := NewConfigEngine().Eval(benchEvalInput())
-	if err != nil {
-		b.Fatal(err)
-	}
+	if err != nil { b.Fatal(err) }
 	needed := map[string]bool{"//app": true, "//mid": true, "//leaf": true}
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = ec.BuildKeyOptions(needed)
-	}
+	for i := 0; i < b.N; i++ { _ = ec.BuildKeyOptions(needed) }
 }
 
 func benchSession(b *testing.B) (*ConfigSession, *api.Option) {
@@ -115,9 +103,7 @@ func BenchmarkSessionCommit(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := session.Commit(nil); err != nil {
-			b.Fatal(err)
-		}
+		if _, err := session.Commit(nil); err != nil { b.Fatal(err) }
 	}
 }
 
@@ -127,42 +113,26 @@ func TestEvalKeepsTheTopologyErrorOnTheValue(t *testing.T) {
 		return nil, errors.New("configure-deps exploded")
 	}
 	ec, err := NewConfigEngine().Eval(in)
-	if err == nil {
-		t.Fatal("Eval = nil error, want the callback failure")
-	}
-	if ec == nil {
-		t.Fatal("Eval returned no configuration alongside the error")
-	}
-	if got := ec.BlockingError(); got == nil || !strings.Contains(got.Error(), "configure-deps exploded") {
-		t.Fatalf("BlockingError = %v, want the callback failure", got)
-	}
+	if err == nil { t.Fatal("Eval = nil error, want the callback failure") }
+	if ec == nil { t.Fatal("Eval returned no configuration alongside the error") }
+	if got := ec.BlockingError(); got == nil || !strings.Contains(got.Error(), "configure-deps exploded") { t.Fatalf("BlockingError = %v, want the callback failure", got) }
 	diags := ec.Diagnostics()
-	if len(diags) != 1 || diags[0].Kind != DiagEvaluation || !diags[0].Blocking {
-		t.Fatalf("diagnostics = %+v, want one blocking evaluation diagnostic", diags)
-	}
+	if len(diags) != 1 || diags[0].Kind != DiagEvaluation || !diags[0].Blocking { t.Fatalf("diagnostics = %+v, want one blocking evaluation diagnostic", diags) }
 }
 
 func TestBuildKeyOptionsAgreesWithValue(t *testing.T) {
 	ec, err := NewConfigEngine().Eval(benchEvalInput())
-	if err != nil {
-		t.Fatalf("Eval: %v", err)
-	}
+	if err != nil { t.Fatalf("Eval: %v", err) }
 	needed := map[string]bool{"//app": true, "//mid": true, "//leaf": true}
 	for pkg, opts := range ec.BuildKeyOptions(needed) {
 		for name, got := range opts {
 			want := ec.Value(Ref{Pkg: pkg, Option: name}).Value
-			if !SameValue(got, want) {
-				t.Fatalf("BuildKeyOptions[%s][%s] = %v, Value() = %v", pkg, name, got, want)
-			}
+			if !SameValue(got, want) { t.Fatalf("BuildKeyOptions[%s][%s] = %v, Value() = %v", pkg, name, got, want) }
 			exported := ec.Export(pkg, ec.BuildGlobalValues())[name]
-			if !SameValue(got, exported) {
-				t.Fatalf("BuildKeyOptions[%s][%s] = %v, Export() = %v", pkg, name, got, exported)
-			}
+			if !SameValue(got, exported) { t.Fatalf("BuildKeyOptions[%s][%s] = %v, Export() = %v", pkg, name, got, exported) }
 		}
 	}
-	if _, ok := ec.BuildKeyOptions(needed)["//util"]; ok {
-		t.Fatal("BuildKeyOptions included a package outside the needed set")
-	}
+	if _, ok := ec.BuildKeyOptions(needed)["//util"]; ok { t.Fatal("BuildKeyOptions included a package outside the needed set") }
 }
 
 func BenchmarkSessionSetSameValue(b *testing.B) {

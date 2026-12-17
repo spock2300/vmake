@@ -20,14 +20,10 @@ func writePackagePlatformProject(t *testing.T, dir string, global, local map[str
 		"global":  map[string]any{"toolchain": "fixture", "options": global},
 		"entries": map[string]any{"//": map[string]any{"options": local}},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), string(data))
 	testSetting := ""
-	if testTarget {
-		testSetting = ".SetTest(true)"
-	}
+	if testTarget { testSetting = ".SetTest(true)" }
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import (
     "fmt"
@@ -66,9 +62,7 @@ func TestPackagePlatformQueryBuildInstallAndSymbols(t *testing.T) {
 			if localDefault {
 				path := filepath.Join(project, "build.go")
 				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				if err != nil { t.Fatal(err) }
 				source := strings.NewReplacer(
 					"ctx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString)",
 					`ctx.Option(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("windows")`,
@@ -80,37 +74,23 @@ func TestPackagePlatformQueryBuildInstallAndSymbols(t *testing.T) {
 			for _, args := range [][]string{{"query", "targets"}, {"build", "--install"}, {"check-symbols", "--strict"}} {
 				out, err := extensionCommand(t, state, project, args...)
 				want := "PLATFORM=windows/x86_64-w64-mingw32;OPTIONS=windows/x86_64-w64-mingw32"
-				if err != nil || !strings.Contains(out, want) {
-					t.Fatalf("%v: %v\n%s", args, err, out)
-				}
+				if err != nil || !strings.Contains(out, want) { t.Fatalf("%v: %v\n%s", args, err, out) }
 				for _, line := range strings.Split(out, "\n") {
-					if strings.HasPrefix(line, "PLATFORM=") && line != want {
-						t.Fatalf("%v mismatched platform: %s", args, line)
-					}
+					if strings.HasPrefix(line, "PLATFORM=") && line != want { t.Fatalf("%v mismatched platform: %s", args, line) }
 				}
-				if strings.Contains(out, "missing-artifact") {
-					t.Fatalf("%v found wrong artifact:\n%s", args, out)
-				}
+				if strings.Contains(out, "missing-artifact") { t.Fatalf("%v found wrong artifact:\n%s", args, out) }
 			}
-			if _, err := os.Stat(filepath.Join(project, "install", "bin", "app_windows.exe")); err != nil {
-				t.Fatalf("installed package platform artifact: %v", err)
-			}
+			if _, err := os.Stat(filepath.Join(project, "install", "bin", "app_windows.exe")); err != nil { t.Fatalf("installed package platform artifact: %v", err) }
 		})
 	}
 }
 
 func TestTestCommandUsesPackagePlatform(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("uses a native ELF test executable")
-	}
+	if runtime.GOOS != "linux" { t.Skip("uses a native ELF test executable") }
 	program, err := exec.LookPath("true")
-	if err != nil {
-		t.Skip(err)
-	}
+	if err != nil { t.Skip(err) }
 	content, err := os.ReadFile(program)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	for _, test := range []struct {
 		name   string
 		global map[string]any
@@ -131,22 +111,14 @@ func TestTestCommandUsesPackagePlatform(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			project, state := writePackagePlatformProject(t, t.TempDir(), test.global, test.local, true)
-			if err := os.WriteFile(filepath.Join(project, "program"), content, 0755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(filepath.Join(project, "program"), 0755); err != nil {
-				t.Fatal(err)
-			}
+			if err := os.WriteFile(filepath.Join(project, "program"), content, 0755); err != nil { t.Fatal(err) }
+			if err := os.Chmod(filepath.Join(project, "program"), 0755); err != nil { t.Fatal(err) }
 			out, err := extensionCommand(t, state, project, "test")
 			if test.native {
-				if err != nil || !strings.Contains(out, "Tests succeeded: 1/1 passed") {
-					t.Fatalf("native package: %v\n%s", err, out)
-				}
+				if err != nil || !strings.Contains(out, "Tests succeeded: 1/1 passed") { t.Fatalf("native package: %v\n%s", err, out) }
 				return
 			}
-			if err == nil || !strings.Contains(out, "vmake build --tests") || strings.Contains(out, "Running 1 test") {
-				t.Fatalf("cross package executed: %v\n%s", err, out)
-			}
+			if err == nil || !strings.Contains(out, "vmake build --tests") || strings.Contains(out, "Running 1 test") { t.Fatalf("cross package executed: %v\n%s", err, out) }
 		})
 	}
 }

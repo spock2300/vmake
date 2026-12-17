@@ -23,9 +23,7 @@ var keys = map[string]bool{
 // Allowed reports whether key affects build output. VMAKE_ENV_EXTRA is an
 // additive, comma-separated escape hatch for unusual toolchains.
 func Allowed(key string) bool {
-	if keys[strings.ToUpper(key)] {
-		return true
-	}
+	if keys[strings.ToUpper(key)] { return true }
 	return Extra(key)
 }
 
@@ -35,10 +33,6 @@ func AssemblyAllowed(key string) bool {
 
 // Extra reports whether key was added through VMAKE_ENV_EXTRA.
 func Extra(key string) bool {
-	for _, extra := range strings.Split(os.Getenv("VMAKE_ENV_EXTRA"), ",") {
-		if name := strings.TrimSpace(extra); name != "" && strings.EqualFold(name, key) {
-			return true
-		}
-	}
+	for _, extra := range strings.Split(os.Getenv("VMAKE_ENV_EXTRA"), ",") { if name := strings.TrimSpace(extra); name != "" && strings.EqualFold(name, key) { return true } }
 	return false
 }

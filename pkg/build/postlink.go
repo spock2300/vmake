@@ -12,18 +12,14 @@ func postLinkOutputPaths(target *api.Target, sourceDir, outputPath string) []str
 	var paths []string
 	for _, expanded := range expandPostLinkArgs(target.PostLinkOutputs(), sourceDir, outputPath) {
 		path := filepath.Clean(resolveWorkPath(sourceDir, expanded))
-		if path != absOutput {
-			paths = append(paths, path)
-		}
+		if path != absOutput { paths = append(paths, path) }
 	}
 	return unique(paths)
 }
 
 func expandPostLinkArgs(templates []string, sourceDir, outputPath string) []string {
 	buildDir := ""
-	if outputPath != "" {
-		buildDir = filepath.Dir(outputPath)
-	}
+	if outputPath != "" { buildDir = filepath.Dir(outputPath) }
 	outputPath = commandPath(sourceDir, outputPath)
 	args := make([]string, len(templates))
 	for index, template := range templates {

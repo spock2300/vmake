@@ -86,6 +86,4 @@ type _github_com_spf13_cobra_SliceValue struct {
 	WGetSlice func() []string
 }
 
-func (W _github_com_spf13_cobra_SliceValue) GetSlice() []string {
-	return W.WGetSlice()
-}
+func (W _github_com_spf13_cobra_SliceValue) GetSlice() []string { return W.WGetSlice() }

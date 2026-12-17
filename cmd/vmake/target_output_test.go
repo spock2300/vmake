@@ -145,52 +145,34 @@ func Main(p *api.Package) {
 
 	// 1. Inspect dry-run must succeed and show deterministic $target_output(...) tokens in inputs.
 	stdout, stderr, code := runInspectCommandWithState(t, project, vmakeDir, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-	}
+	if code != 0 { t.Fatalf("inspect failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr) }
 	env := decodeInspectEnvelope(t, stdout)
 	rootPkg := inspectPackageNamed(t, env.Data, "//")
 	stageTgt := inspectTargetNamed(t, rootPkg, "stage")
 	for _, want := range []string{"$target_output(//dep:single)", "$target_output(//dep:multi#beta)"} {
-		if !slices.Contains(stageTgt.Inputs, want) {
-			t.Errorf("stage inputs = %v, want %q", stageTgt.Inputs, want)
-		}
+		if !slices.Contains(stageTgt.Inputs, want) { t.Errorf("stage inputs = %v, want %q", stageTgt.Inputs, want) }
 	}
 	packTgt := inspectTargetNamed(t, rootPkg, "pack")
 	for _, want := range []string{"$target_output(//:app)", "$target_output(//:stage#mid)"} {
-		if !slices.Contains(packTgt.Inputs, want) {
-			t.Errorf("pack inputs = %v, want %q", packTgt.Inputs, want)
-		}
+		if !slices.Contains(packTgt.Inputs, want) { t.Errorf("pack inputs = %v, want %q", packTgt.Inputs, want) }
 	}
 
 	// 2. Real build must resolve real absolute paths and execute cleanly.
 	stdout, stderr, code = runInspectCommandWithState(t, project, vmakeDir, "build")
-	if code != 0 {
-		t.Fatalf("build failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-	}
+	if code != 0 { t.Fatalf("build failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr) }
 	got, err := os.ReadFile(filepath.Join(project, "result.txt"))
-	if err != nil {
-		t.Fatalf("read result.txt: %v", err)
-	}
+	if err != nil { t.Fatalf("read result.txt: %v", err) }
 	want := `mid=S:v1|B:v1;dep_same=true;dep_missing=""`
-	if string(got) != want {
-		t.Fatalf("result.txt = %q, want %q", string(got), want)
-	}
+	if string(got) != want { t.Fatalf("result.txt = %q, want %q", string(got), want) }
 
 	// 3. Updating upstream seed.txt must propagate through UseTargetOutput incremental inputs.
 	writeExtensionFile(t, filepath.Join(project, "dep", "seed.txt"), `v2`)
 	stdout, stderr, code = runInspectCommandWithState(t, project, vmakeDir, "build")
-	if code != 0 {
-		t.Fatalf("second build failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-	}
+	if code != 0 { t.Fatalf("second build failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr) }
 	got, err = os.ReadFile(filepath.Join(project, "result.txt"))
-	if err != nil {
-		t.Fatalf("read result.txt after edit: %v", err)
-	}
+	if err != nil { t.Fatalf("read result.txt after edit: %v", err) }
 	want2 := `mid=S:v2|B:v2;dep_same=true;dep_missing=""`
-	if string(got) != want2 {
-		t.Fatalf("result.txt after edit = %q, want %q", string(got), want2)
-	}
+	if string(got) != want2 { t.Fatalf("result.txt after edit = %q, want %q", string(got), want2) }
 }
 
 func TestTargetOutputErrorBoundaries(t *testing.T) {
@@ -282,13 +264,9 @@ func Main(p *api.Package) {
 			writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"roots": ["//"]}`)
 			writeExtensionFile(t, filepath.Join(project, "build.go"), tc.buildScript)
 			stdout, stderr, code := runInspectCommand(t, project, "build")
-			if code == 0 {
-				t.Fatalf("expected build failure, got exit 0\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
-			}
+			if code == 0 { t.Fatalf("expected build failure, got exit 0\nstdout:\n%s\nstderr:\n%s", stdout, stderr) }
 			combined := stdout + "\n" + stderr
-			if !strings.Contains(combined, tc.wantErr) {
-				t.Fatalf("output missing %q:\n%s", tc.wantErr, combined)
-			}
+			if !strings.Contains(combined, tc.wantErr) { t.Fatalf("output missing %q:\n%s", tc.wantErr, combined) }
 		})
 	}
 }

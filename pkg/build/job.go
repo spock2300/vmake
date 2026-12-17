@@ -25,16 +25,12 @@ type PackageSpec struct {
 }
 
 func (p PackageSpec) sourceDir() string {
-	if p.Info != nil {
-		return p.Info.SourceDir
-	}
+	if p.Info != nil { return p.Info.SourceDir }
 	return ""
 }
 
 func (p PackageSpec) publishSourceDir() string {
-	if p.SrcCodeDir != "" {
-		return p.SrcCodeDir
-	}
+	if p.SrcCodeDir != "" { return p.SrcCodeDir }
 	return p.sourceDir()
 }
 
@@ -53,11 +49,7 @@ func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defa
 			spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: spec.Pkg.RecipeDir()}}
 		}
 	}
-	if spec.SrcCodeDir == "" && spec.BuildCtx != nil {
-		if srcDir := spec.BuildCtx.SourceDir(); srcDir != "" && srcDir != spec.BuildCtx.RecipeDir() {
-			spec.SrcCodeDir = srcDir
-		}
-	}
+	if spec.SrcCodeDir == "" && spec.BuildCtx != nil { if srcDir := spec.BuildCtx.SourceDir(); srcDir != "" && srcDir != spec.BuildCtx.RecipeDir() { spec.SrcCodeDir = srcDir } }
 	if spec.Platform.OS == "" && spec.Platform.Triple == "" {
 		switch {
 		case spec.Layout != nil && (spec.Layout.Platform.OS != "" || spec.Layout.Platform.Triple != ""):
@@ -68,31 +60,19 @@ func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defa
 			spec.Platform = defaultPlatform
 		}
 	}
-	if spec.Platform.OS == "" && defaultPlatform.OS != "" {
-		spec.Platform.OS = defaultPlatform.OS
-	}
-	if graph != nil && graph.PkgMeta != nil && graph.PkgMeta[name].Host {
-		spec.Host = true
-	}
-	if spec.LinkerScript == "" && spec.BuildCtx != nil {
-		spec.LinkerScript = api.BindBuildContextProvidedLinkerScript(spec.BuildCtx)
-	}
+	if spec.Platform.OS == "" && defaultPlatform.OS != "" { spec.Platform.OS = defaultPlatform.OS }
+	if graph != nil && graph.PkgMeta != nil && graph.PkgMeta[name].Host { spec.Host = true }
+	if spec.LinkerScript == "" && spec.BuildCtx != nil { spec.LinkerScript = api.BindBuildContextProvidedLinkerScript(spec.BuildCtx) }
 	return spec
 }
 
 func normalizePackageSpecs(graph *BuildGraph, raw map[string]PackageSpec, defaultPlatform api.Platform) map[string]PackageSpec {
 	out := make(map[string]PackageSpec, len(raw))
-	for name, spec := range raw {
-		out[name] = normalizePackageSpec(name, spec, graph, defaultPlatform)
-	}
+	for name, spec := range raw { out[name] = normalizePackageSpec(name, spec, graph, defaultPlatform) }
 	if graph != nil && graph.PkgMeta != nil {
 		for name, meta := range graph.PkgMeta {
-			if !meta.Host {
-				continue
-			}
-			if _, ok := out[name]; !ok {
-				out[name] = PackageSpec{Host: true, Platform: defaultPlatform}
-			}
+			if !meta.Host { continue }
+			if _, ok := out[name]; !ok { out[name] = PackageSpec{Host: true, Platform: defaultPlatform} }
 		}
 	}
 	return out
@@ -129,15 +109,9 @@ type buildProfileKey struct {
 }
 
 func (j *BuildJob) Run() (*Scheduler, error) {
-	if j == nil || j.Graph == nil {
-		return nil, fmt.Errorf("build job has no graph")
-	}
-	if j.Env == nil {
-		return nil, fmt.Errorf("build job has no environment")
-	}
-	if j.Toolchain == nil {
-		return nil, fmt.Errorf("build job has no toolchain")
-	}
+	if j == nil || j.Graph == nil { return nil, fmt.Errorf("build job has no graph") }
+	if j.Env == nil { return nil, fmt.Errorf("build job has no environment") }
+	if j.Toolchain == nil { return nil, fmt.Errorf("build job has no toolchain") }
 	env := j.Env
 	session := env.Session
 	if session == nil {
@@ -160,77 +134,51 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	baseDemand := j.DefaultToolLimit
 	if len(demands) > 0 {
 		graphDemand := NoCompilerTools
-		for _, demand := range demands {
-			graphDemand = graphDemand.Including(demand)
-		}
+		for _, demand := range demands { graphDemand = graphDemand.Including(demand) }
 		baseDemand = graphDemand.limitedTo(j.DefaultToolLimit)
 	}
 	profiles := make(map[buildProfileKey]*toolProfile)
 	profileFor := func(tc *toolchain.Toolchain, platform api.Platform, host bool, demand ToolDemand) (*toolProfile, error) {
 		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: host, Demand: demand}
-		if prof := profiles[key]; prof != nil {
-			return prof, nil
-		}
+		if prof := profiles[key]; prof != nil { return prof, nil }
 		tools, err := demand.Resolve(session, tc, platform)
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 		axes, flags := j.Axes, env.GlobalFlags
-		if host {
-			axes, flags = api.BindHostBuildAxes(), env.HostGlobalFlags
-		}
-		if demand == NoCompilerTools {
-			tc = nil
-		}
+		if host { axes, flags = api.BindHostBuildAxes(), env.HostGlobalFlags }
+		if demand == NoCompilerTools { tc = nil }
 		prof := newToolProfile(session.ctx, tc, platform, axes, flags, tools)
 		profiles[key] = prof
 		return prof, nil
 	}
 	baseProfile, err := profileFor(j.Toolchain, defaultPlatform, false, baseDemand)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	pkgProfiles := make(map[string]*toolProfile, len(demands))
 
 	names := make([]string, 0, len(demands))
-	for name := range demands {
-		names = append(names, name)
-	}
+	for name := range demands { names = append(names, name) }
 	sort.Strings(names)
 
 	for _, name := range names {
 		spec := specs[name]
-		if spec.Layout == nil || !spec.Layout.Ready {
-			return nil, fmt.Errorf("package %s has no ready build layout", name)
-		}
+		if spec.Layout == nil || !spec.Layout.Ready { return nil, fmt.Errorf("package %s has no ready build layout", name) }
 		tc := spec.Toolchain
-		if tc == nil {
-			tc = j.Toolchain
-		}
+		if tc == nil { tc = j.Toolchain }
 		platform := spec.Platform
 		platform.OS = platform.OSOrHost()
 		spec.Platform = platform
 		specs[name] = spec
 
 		prof, err := profileFor(tc, platform, spec.Host, demands[name])
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 		pkgProfiles[name] = prof
 	}
 
 	runCtx := session.ctx
-	if runCtx == nil {
-		runCtx = context.Background()
-	}
+	if runCtx == nil { runCtx = context.Background() }
 	stats := session.Stats()
-	if stats == nil {
-		stats = NewBuildStats()
-	}
+	if stats == nil { stats = NewBuildStats() }
 	closure := j.Graph.ActiveClosure(ClosureOptions{IncludeTests: j.IncludeTests})
-	if j.Closure != nil {
-		closure = *j.Closure
-	}
+	if j.Closure != nil { closure = *j.Closure }
 	scheduler := &Scheduler{
 		ctx:            runCtx,
 		graph:          j.Graph,

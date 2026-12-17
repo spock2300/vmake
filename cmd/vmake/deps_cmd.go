@@ -81,24 +81,16 @@ locked version/commit, project-level pin (.vmake/project.json), local link
 availability.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
 			policy := lockPolicyFor(true, false, false)
 			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			defer closeProject(ctx)
 			report, err := pipeline.InspectDepsStatus(ctx)
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			if jsonOut {
 				configFile := filepath.Base(ctx.ConfigPath)
-				if rel, err := filepath.Rel(ctx.Paths.ProjectDir, ctx.ConfigPath); err == nil {
-					configFile = filepath.ToSlash(rel)
-				}
+				if rel, err := filepath.Rel(ctx.Paths.ProjectDir, ctx.ConfigPath); err == nil { configFile = filepath.ToSlash(rel) }
 				return writeDepsJSON(cmd.OutOrStdout(), &depsStatusEnvelope{
 					SchemaVersion:    1,
 					Command:          "deps status",
@@ -132,22 +124,14 @@ and recorded in .vmake/vmake.lock. Existing entries for inactive configurations
 are retained unless --prune is passed (or run 'vmake deps prune').`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
 			policy := resolver.LockPolicy{}
 			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			defer closeProject(ctx)
 			res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, pipeline.DepsSyncOptions{Prune: prune})
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps sync", res)
-			}
+			if err != nil { return err }
+			if jsonOut { return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps sync", res) }
 			printDepsUpdateSummary(cmd.OutOrStdout(), "Synchronized", res, ctx.SourceLinks)
 			return nil
 		},
@@ -167,26 +151,16 @@ func (app *cliApp) newDepsPruneCmd() *cobra.Command {
 configuration while keeping active locked dependencies unchanged.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
 			policy := resolver.LockPolicy{DryRun: dryRun}
 			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			defer closeProject(ctx)
 			res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, pipeline.DepsSyncOptions{DryRun: dryRun, Prune: true})
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps prune", res)
-			}
+			if err != nil { return err }
+			if jsonOut { return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps prune", res) }
 			action := "Pruned"
-			if dryRun {
-				action = "Would prune"
-			}
+			if dryRun { action = "Would prune" }
 			printDepsUpdateSummary(cmd.OutOrStdout(), action, res, ctx.SourceLinks)
 			return nil
 		},
@@ -216,53 +190,27 @@ that package to the specified version or commit in .vmake/vmake.lock without
 writing a persistent pin to .vmake/project.json.`,
 		ValidArgsFunction: completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
-			if refreshRepos && dryRun {
-				return &usageError{err: fmt.Errorf("--refresh-repos cannot be combined with --dry-run")}
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
+			if refreshRepos && dryRun { return &usageError{err: fmt.Errorf("--refresh-repos cannot be combined with --dry-run")} }
 			projectDir := findProjectDir()
 			local, err := config.LoadLocal(projectDir)
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			pins, err := config.LoadProjectPins(projectDir)
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			policy, requested, err := parseDepsUpdateArgs(args, local.Links, pins, dryRun)
-			if err != nil {
-				return err
-			}
-			if refreshRepos {
-				if err := refreshRegistryReposForUpdate(requested); err != nil {
-					return err
-				}
-			}
+			if err != nil { return err }
+			if refreshRepos { if err := refreshRegistryReposForUpdate(requested); err != nil { return err } }
 			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			defer closeProject(ctx)
-			if err := validateRequestedPackagesInGraph(ctx, requested); err != nil {
-				return err
-			}
+			if err := validateRequestedPackagesInGraph(ctx, requested); err != nil { return err }
 			res, err := pipeline.SyncOrUpdateDepsWithOptions(ctx, pipeline.DepsSyncOptions{DryRun: dryRun, Prune: prune})
-			if err != nil {
-				return err
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps update", res)
-			}
+			if err != nil { return err }
+			if jsonOut { return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps update", res) }
 			action := "Updated"
-			if dryRun {
-				action = "Would update"
-			}
+			if dryRun { action = "Would update" }
 			printDepsUpdateSummary(cmd.OutOrStdout(), action, res, ctx.SourceLinks)
-			if !dryRun && len(res.Changes) > 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), trustKeptNotice)
-			}
+			if !dryRun && len(res.Changes) > 0 { fmt.Fprintln(cmd.OutOrStdout(), trustKeptNotice) }
 			return nil
 		},
 	}
@@ -287,33 +235,19 @@ Project pins are shared by all configurations in configs/ and prevent bare
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
 			pkgName, target, hasTarget, err := splitDepTargetArg(args[0])
-			if err != nil {
-				return &usageError{err: err}
-			}
-			if !hasTarget {
-				return &usageError{err: fmt.Errorf("pin requires <pkg>@<version|commit>, got %q", args[0])}
-			}
+			if err != nil { return &usageError{err: err} }
+			if !hasTarget { return &usageError{err: fmt.Errorf("pin requires <pkg>@<version|commit>, got %q", args[0])} }
 			app.commandStorageLocks()
 			projectDir := findProjectDir()
 			local, err := config.LoadLocal(projectDir)
-			if err != nil {
-				return err
-			}
-			if err := validateUpdatablePkgRef(pkgName, local.Links); err != nil {
-				return err
-			}
+			if err != nil { return err }
+			if err := validateUpdatablePkgRef(pkgName, local.Links); err != nil { return err }
 			pins, err := config.LoadProjectPins(projectDir)
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			updatedPins := maps.Clone(pins)
-			if updatedPins == nil {
-				updatedPins = make(map[string]string)
-			}
+			if updatedPins == nil { updatedPins = make(map[string]string) }
 			updatedPins[pkgName] = target
 
 			policy := resolver.LockPolicy{
@@ -321,25 +255,13 @@ Project pins are shared by all configurations in configs/ and prevent bare
 				DryRun:  dryRun,
 			}
 			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy, pins: updatedPins})
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			defer closeProject(ctx)
-			if err := validateRequestedPackagesInGraph(ctx, []string{pkgName}); err != nil {
-				return err
-			}
+			if err := validateRequestedPackagesInGraph(ctx, []string{pkgName}); err != nil { return err }
 			res, err := pipeline.SyncOrUpdateDeps(ctx, dryRun)
-			if err != nil {
-				return err
-			}
-			if !dryRun {
-				if err := config.SaveProjectPins(projectDir, updatedPins); err != nil {
-					return err
-				}
-			}
-			if jsonOut {
-				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps pin", res)
-			}
+			if err != nil { return err }
+			if !dryRun { if err := config.SaveProjectPins(projectDir, updatedPins); err != nil { return err } }
+			if jsonOut { return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps pin", res) }
 			if dryRun {
 				fmt.Fprintf(cmd.OutOrStdout(), "Would pin %s@%s in .vmake/project.json\n", pkgName, target)
 			} else {
@@ -365,31 +287,19 @@ satisfies build.go constraints.`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
 			pkgName := strings.TrimSpace(args[0])
-			if pkgName == "" || strings.Contains(pkgName, "@") {
-				return &usageError{err: fmt.Errorf("invalid package name %q", args[0])}
-			}
+			if pkgName == "" || strings.Contains(pkgName, "@") { return &usageError{err: fmt.Errorf("invalid package name %q", args[0])} }
 			app.commandStorageLocks()
 			projectDir := findProjectDir()
 			pins, err := config.LoadProjectPins(projectDir)
-			if err != nil {
-				return err
-			}
-			if _, ok := pins[pkgName]; !ok {
-				return fmt.Errorf("package %s is not pinned in .vmake/project.json", pkgName)
-			}
+			if err != nil { return err }
+			if _, ok := pins[pkgName]; !ok { return fmt.Errorf("package %s is not pinned in .vmake/project.json", pkgName) }
 			delete(pins, pkgName)
-			if err := config.SaveProjectPins(projectDir, pins); err != nil {
-				return err
-			}
+			if err := config.SaveProjectPins(projectDir, pins); err != nil { return err }
 			if jsonOut {
 				lock, err := lockfile.LoadOrCreate(getLockfilePath())
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				return writeDepsUpdateJSON(cmd.OutOrStdout(), "deps unpin", &pipeline.DepsUpdateResult{
 					Lock:    lock,
 					Changes: []lockfile.Change{},
@@ -417,21 +327,13 @@ Use --offline to materialize working trees strictly from ~/.vmake/cache/git/
 without contacting upstream git remotes.`,
 		ValidArgsFunction: completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut {
-				defer quietpkg.LogQuiet()()
-			}
-			if fetchAll && len(args) > 0 {
-				return &usageError{err: fmt.Errorf("cannot combine package arguments with --all")}
-			}
+			if jsonOut { defer quietpkg.LogQuiet()() }
+			if fetchAll && len(args) > 0 { return &usageError{err: fmt.Errorf("cannot combine package arguments with --all")} }
 			policy := lockPolicyFor(false, true, offline)
 			ctx, err := app.openProject(projectOptions{execution: cmd.Context(), policy: &policy})
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			defer closeProject(ctx)
-			if err := validateRequestedPackagesInGraph(ctx, args); err != nil {
-				return err
-			}
+			if err := validateRequestedPackagesInGraph(ctx, args); err != nil { return err }
 			var report func([]pipeline.FetchedPackage)
 			if !jsonOut {
 				report = func(packages []pipeline.FetchedPackage) {
@@ -446,9 +348,7 @@ without contacting upstream git remotes.`,
 				}
 			}
 			res, err := pipeline.FetchDeps(ctx, args, fetchAll, offline, report)
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			if jsonOut {
 				return writeDepsJSON(cmd.OutOrStdout(), &depsFetchEnvelope{
 					SchemaVersion: 1,
@@ -467,9 +367,7 @@ without contacting upstream git remotes.`,
 }
 
 func parseDepsUpdateArgs(args []string, links map[string]string, pins map[string]string, dryRun bool) (resolver.LockPolicy, []string, error) {
-	if len(args) == 0 {
-		return resolver.LockPolicy{IgnoreAll: true, DryRun: dryRun}, nil, nil
-	}
+	if len(args) == 0 { return resolver.LockPolicy{IgnoreAll: true, DryRun: dryRun}, nil, nil }
 	policy := resolver.LockPolicy{
 		Float:   make(map[string]bool),
 		Targets: make(map[string]string),
@@ -479,12 +377,8 @@ func parseDepsUpdateArgs(args []string, links map[string]string, pins map[string
 	seen := make(map[string]bool, len(args))
 	for _, arg := range args {
 		pkgName, target, hasTarget, err := splitDepTargetArg(arg)
-		if err != nil {
-			return resolver.LockPolicy{}, nil, &usageError{err: err}
-		}
-		if err := validateUpdatablePkgRef(pkgName, links); err != nil {
-			return resolver.LockPolicy{}, nil, err
-		}
+		if err != nil { return resolver.LockPolicy{}, nil, &usageError{err: err} }
+		if err := validateUpdatablePkgRef(pkgName, links); err != nil { return resolver.LockPolicy{}, nil, err }
 		if pinnedVer, ok := pins[pkgName]; ok && strings.TrimSpace(pinnedVer) != "" {
 			return resolver.LockPolicy{}, nil, fmt.Errorf("package %s is pinned to %s in .vmake/project.json; use 'vmake deps pin %s@<version>' to change the pin or 'vmake deps unpin %s' first", pkgName, pinnedVer, pkgName, pkgName)
 		}
@@ -495,57 +389,37 @@ func parseDepsUpdateArgs(args []string, links map[string]string, pins map[string
 		if hasTarget {
 			policy.Targets[pkgName] = target
 			delete(policy.Float, pkgName)
-		} else if _, hasExplicit := policy.Targets[pkgName]; !hasExplicit {
-			policy.Float[pkgName] = true
-		}
+		} else if _, hasExplicit := policy.Targets[pkgName]; !hasExplicit { policy.Float[pkgName] = true }
 	}
 	return policy, requested, nil
 }
 
 func splitDepTargetArg(arg string) (string, string, bool, error) {
 	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return "", "", false, fmt.Errorf("empty package argument")
-	}
+	if arg == "" { return "", "", false, fmt.Errorf("empty package argument") }
 	if idx := strings.LastIndex(arg, "@"); idx >= 0 {
 		pkgName := arg[:idx]
 		target := arg[idx+1:]
-		if pkgName == "" || target == "" {
-			return "", "", false, fmt.Errorf("invalid package@version reference %q", arg)
-		}
+		if pkgName == "" || target == "" { return "", "", false, fmt.Errorf("invalid package@version reference %q", arg) }
 		return pkgName, target, true, nil
 	}
 	return arg, "", false, nil
 }
 
 func validateUpdatablePkgRef(pkgName string, links map[string]string) error {
-	if path, ok := links[pkgName]; ok {
-		return fmt.Errorf("package %s is linked to %s; run 'vmake pkg unlink %s' first", pkgName, path, pkgName)
-	}
+	if path, ok := links[pkgName]; ok { return fmt.Errorf("package %s is linked to %s; run 'vmake pkg unlink %s' first", pkgName, path, pkgName) }
 	return nil
 }
 
 func validateRequestedPackagesInGraph(ctx *RuntimeContext, requested []string) error {
-	if len(requested) == 0 || ctx == nil || ctx.DepGraph == nil {
-		return nil
-	}
+	if len(requested) == 0 || ctx == nil || ctx.DepGraph == nil { return nil }
 	for _, name := range requested {
-		if c := ctx.DepGraph.Containers[name]; c != nil && !c.IsLocal() {
-			continue
-		}
+		if c := ctx.DepGraph.Containers[name]; c != nil && !c.IsLocal() { continue }
 		node := ctx.DepGraph.Packages[name]
-		if node == nil {
-			return fmt.Errorf("container or package %q is not in the project dependency graph", name)
-		}
-		if node.HasOwnGit() {
-			continue
-		}
-		if node.IsNative() && node.Container != "" {
-			return fmt.Errorf("package %s shares container %s; update or pin %s instead", name, node.Container, node.Container)
-		}
-		if node.IsLocal() {
-			return fmt.Errorf("local package %q has no SetGit source", name)
-		}
+		if node == nil { return fmt.Errorf("container or package %q is not in the project dependency graph", name) }
+		if node.HasOwnGit() { continue }
+		if node.IsNative() && node.Container != "" { return fmt.Errorf("package %s shares container %s; update or pin %s instead", name, node.Container, node.Container) }
+		if node.IsLocal() { return fmt.Errorf("local package %q has no SetGit source", name) }
 	}
 	return nil
 }
@@ -553,30 +427,16 @@ func validateRequestedPackagesInGraph(ctx *RuntimeContext, requested []string) e
 func refreshRegistryReposForUpdate(requested []string) error {
 	mgr := repo.NewRepoManager(getReposDir())
 	filter := make(map[string]bool)
-	for _, pkgName := range requested {
-		if repoName, _, ok := strings.Cut(pkgName, "/"); ok && repoName != "" {
-			filter[repoName] = true
-		}
-	}
-	if len(requested) > 0 && len(filter) == 0 {
-		return nil
-	}
+	for _, pkgName := range requested { if repoName, _, ok := strings.Cut(pkgName, "/"); ok && repoName != "" { filter[repoName] = true } }
+	if len(requested) > 0 && len(filter) == 0 { return nil }
 	for _, info := range mgr.ListInfo() {
-		if info.Native {
-			continue
-		}
-		if len(filter) > 0 && !filter[info.Name] {
-			continue
-		}
+		if info.Native { continue }
+		if len(filter) > 0 && !filter[info.Name] { continue }
 		lock, err := mgr.Lock(info.Name, true)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		err = mgr.UpdateLocked(info.Name)
 		lock.Release()
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 	}
 	return nil
 }
@@ -590,43 +450,25 @@ func printDepsStatusTable(w io.Writer, report *pipeline.DepsStatusReport) error 
 	fmt.Fprintln(tw, "SECTION\tNAME\tSOURCE\tVERSION\tCOMMIT\tPINNED\tTREE\tSTATE")
 	for _, e := range report.Packages {
 		sec := e.Section
-		if sec == "" {
-			sec = "-"
-		}
+		if sec == "" { sec = "-" }
 		ver := "-"
-		if e.Version != "" {
-			ver = e.Version
-		}
+		if e.Version != "" { ver = e.Version }
 		commit := "-"
-		if e.Commit != "" {
-			commit = repo.ShortCommit(e.Commit)
-		}
+		if e.Commit != "" { commit = repo.ShortCommit(e.Commit) }
 		pinned := "-"
-		if e.Pinned != "" {
-			pinned = e.Pinned
-		}
+		if e.Pinned != "" { pinned = e.Pinned }
 		tree := "missing"
 		if e.Linked != "" {
 			tree = "->" + e.Linked
-			if e.Dirty {
-				tree += " (dirty)"
-			}
+			if e.Dirty { tree += " (dirty)" }
 		} else if e.Materialized {
 			tree = "materialized"
-			if e.Dirty {
-				tree += " (dirty)"
-			}
-		} else if e.Cached {
-			tree = "cached"
-		}
+			if e.Dirty { tree += " (dirty)" }
+		} else if e.Cached { tree = "cached" }
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", sec, e.Name, e.Source, ver, commit, pinned, tree, e.State)
 	}
-	if err := tw.Flush(); err != nil {
-		return err
-	}
-	if len(report.StaleLockEntries) > 0 {
-		fmt.Fprintf(w, "\nStale lockfile entries (run 'vmake deps prune' to prune): %s\n", strings.Join(report.StaleLockEntries, ", "))
-	}
+	if err := tw.Flush(); err != nil { return err }
+	if len(report.StaleLockEntries) > 0 { fmt.Fprintf(w, "\nStale lockfile entries (run 'vmake deps prune' to prune): %s\n", strings.Join(report.StaleLockEntries, ", ")) }
 	return nil
 }
 
@@ -641,9 +483,7 @@ func printDepsUpdateSummary(w io.Writer, action string, res *pipeline.DepsUpdate
 		fmt.Fprintf(w, "%s .vmake/vmake.lock:\n", action)
 		printDepsChanges(w, res.Changes)
 	}
-	if len(links) > 0 {
-		fmt.Fprintln(w, "Linked packages keep their existing lock entries; run 'vmake pkg unlink <pkg>' before updating their version.")
-	}
+	if len(links) > 0 { fmt.Fprintln(w, "Linked packages keep their existing lock entries; run 'vmake pkg unlink <pkg>' before updating their version.") }
 }
 
 func printDepsChanges(w io.Writer, changes []lockfile.Change) {
@@ -667,17 +507,11 @@ func writeDepsUpdateJSON(w io.Writer, command string, res *pipeline.DepsUpdateRe
 	containers := map[string]*lockfile.LockedContainer{}
 	sources := map[string]*lockfile.LockedSource{}
 	if res.Lock != nil {
-		if res.Lock.Containers != nil {
-			containers = res.Lock.Containers
-		}
-		if res.Lock.Sources != nil {
-			sources = res.Lock.Sources
-		}
+		if res.Lock.Containers != nil { containers = res.Lock.Containers }
+		if res.Lock.Sources != nil { sources = res.Lock.Sources }
 	}
 	changes := res.Changes
-	if changes == nil {
-		changes = []lockfile.Change{}
-	}
+	if changes == nil { changes = []lockfile.Change{} }
 	return writeDepsJSON(w, &depsUpdateEnvelope{
 		SchemaVersion: 2,
 		Command:       command,

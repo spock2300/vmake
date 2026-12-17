@@ -18,40 +18,28 @@ func packageToolDemand(ctx *RuntimeContext, name string) build.ToolDemand {
 }
 
 func unitToolDemand(ctx *RuntimeContext, needed NeededSet, ec *config.EffectiveConfig, defaultTC string) (binding, graphLimit build.ToolDemand) {
-	if len(needed) == 0 {
-		return build.CompilerTools, build.CompilerTools
-	}
+	if len(needed) == 0 { return build.CompilerTools, build.CompilerTools }
 	allPackages, defaultToolchainPackages := build.NoCompilerTools, build.NoCompilerTools
 	var hasIndependent bool
 	for name := range needed {
 		demand := packageToolDemand(ctx, name)
 		hasIndependent = hasIndependent || demand == build.NoCompilerTools
 		allPackages = allPackages.Including(demand)
-		if ec.PackageToolchainWithDefault(name, defaultTC) == defaultTC {
-			defaultToolchainPackages = defaultToolchainPackages.Including(demand)
-		}
+		if ec.PackageToolchainWithDefault(name, defaultTC) == defaultTC { defaultToolchainPackages = defaultToolchainPackages.Including(demand) }
 	}
-	if hasIndependent {
-		return defaultToolchainPackages, defaultToolchainPackages
-	}
+	if hasIndependent { return defaultToolchainPackages, defaultToolchainPackages }
 	return allPackages, build.CompilerTools
 }
 
 func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
 	ec := evaluateForPackages(ctx, needed)
-	if _, err := ec.ProjectPlatform(); err != nil {
-		return nil, err
-	}
+	if _, err := ec.ProjectPlatform(); err != nil { return nil, err }
 	tcName := ec.Toolchain
-	if tcName == "" {
-		tcName = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
-	}
+	if tcName == "" { tcName = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain) }
 	demand, graphLimit := unitToolDemand(ctx, needed, ec, tcName)
 	tc, err := access.bind(tcName, demand)
 	if err != nil {
-		if access == installedTools {
-			return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName)
-		}
+		if access == installedTools { return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName) }
 		return nil, err
 	}
 	cfg := makeBuildConfig(ec, tc, tcName)
@@ -80,18 +68,12 @@ func resolveNeeded(ctx *RuntimeContext, logFilter, seal bool) (map[string]bool, 
 	}
 	rootOverrides := configRootOverrides(ctx)
 	if ctx != nil && ctx.DepGraph != nil && ctx.Resolver != nil && !ctx.depsFiltered {
-		if _, err := evalTopologicalConfig(ctx, rootOverrides, logFilter); err != nil {
-			return nil, err
-		}
-		if seal {
-			ctx.depsFiltered = true
-		}
+		if _, err := evalTopologicalConfig(ctx, rootOverrides, logFilter); err != nil { return nil, err }
+		if seal { ctx.depsFiltered = true }
 	}
 
 	neededSet, err := computeNeededForDeps(ctx.DepGraph, ctx.activeDeps, rootOverrides)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	if ctx != nil {
 		ctx.activeNeeded = neededSet.Set
 		ctx.invalidateConfigValues()
@@ -101,9 +83,7 @@ func resolveNeeded(ctx *RuntimeContext, logFilter, seal bool) (map[string]bool, 
 
 func evalTopologicalConfig(ctx *RuntimeContext, rootOverrides []string, log bool) (*config.EffectiveConfig, error) {
 	ec, activeDeps, order, err := evalTopologicalConfigPure(ctx, rootOverrides, log)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	if ctx != nil {
 		ctx.derivedOptions, ctx.derivedOwners = cloneEffectiveDerived(ec)
 		ctx.activeDeps = activeDeps
@@ -118,19 +98,13 @@ func evalTopologicalConfigPure(ctx *RuntimeContext, rootOverrides []string, log 
 }
 func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, preview *config.Preview) (_ *config.EffectiveConfig, _ map[string][]string, _ []string, err error) {
 	defer scriptcall.Recover(&err)
-	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
-		return nil, nil, nil, nil
-	}
+	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil { return nil, nil, nil, nil }
 
 	initial, err := computeNeededForDeps(ctx.DepGraph, nil, rootOverrides)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	if err != nil { return nil, nil, nil, err }
 	if len(initial.Roots) == 0 {
 		order, err := ctx.DepGraph.OrderWithDeps(nil)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("dependency cycle: %w", err)
-		}
+		if err != nil { return nil, nil, nil, fmt.Errorf("dependency cycle: %w", err) }
 		return evaluateForPackages(ctx, nil), nil, order, nil
 	}
 
@@ -142,18 +116,12 @@ func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, pre
 	in.FilterDeps = func(name string, values map[string]any, opts map[string]*api.Option) ([]string, error) {
 		node := ctx.DepGraph.Packages[name]
 		if node == nil || node.Pkg == nil {
-			if node == nil {
-				return nil, nil
-			}
+			if node == nil { return nil, nil }
 			return node.Deps, nil
 		}
 		deps, err := ctx.Resolver.FilterPackageDeps(name, values, opts)
-		if err != nil {
-			return nil, fmt.Errorf("%s: filter deps: %w", name, err)
-		}
-		if log && len(deps) > 0 {
-			vlog.Verbose("  %s: deps=%v", name, deps)
-		}
+		if err != nil { return nil, fmt.Errorf("%s: filter deps: %w", name, err) }
+		if log && len(deps) > 0 { vlog.Verbose("  %s: deps=%v", name, deps) }
 		return deps, nil
 	}
 	in.ConfigureDeps = func(name string, ec *config.EffectiveConfig, active map[string]bool) ([]config.DerivedWrite, error) {
@@ -161,63 +129,43 @@ func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, pre
 	}
 
 	ec, err := config.NewConfigEngine().Eval(in)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+	if err != nil { return nil, nil, nil, err }
 	activeDeps := ec.ActiveDeps()
 	order, err := ctx.DepGraph.OrderWithDeps(activeDeps)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("dependency cycle: %w", err)
-	}
+	if err != nil { return nil, nil, nil, fmt.Errorf("dependency cycle: %w", err) }
 	return ec, activeDeps, order, nil
 }
 
 func mergedPackageAndGlobalOptions(pkgOpts, globalOpts map[string]*api.Option) map[string]*api.Option {
-	if len(globalOpts) == 0 {
-		return pkgOpts
-	}
+	if len(globalOpts) == 0 { return pkgOpts }
 	merged := make(map[string]*api.Option, len(globalOpts)+len(pkgOpts))
 	maps.Copy(merged, globalOpts)
 	for k, opt := range pkgOpts {
-		if opt != nil && opt.IsGlobal() {
-			if _, ok := globalOpts[k]; ok {
-				continue
-			}
-		}
+		if opt != nil && opt.IsGlobal() { if _, ok := globalOpts[k]; ok { continue } }
 		merged[k] = opt
 	}
 	return merged
 }
 
 func (r *runContext) toolsForPackage(name string) (*build.ResolvedTools, error) {
-	if r.cfg == nil {
-		return nil, nil
-	}
+	if r.cfg == nil { return nil, nil }
 	ec := r.ctx.Values()
 	platform, err := ec.PackagePlatform(name)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	_, tools, err := r.bindPackageTools(name, ec.PackageToolchainWithDefault(name, r.cfg.TcName), platform)
 	return tools, err
 }
 
 func canReachDependency(graph *resolver.Graph, activeDeps map[string][]string, from, target string) bool {
-	if graph == nil || from == "" || target == "" || from == target {
-		return false
-	}
+	if graph == nil || from == "" || target == "" || from == target { return false }
 	visited := map[string]bool{from: true}
 	queue := []string{from}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		if graph.Packages[cur] == nil {
-			continue
-		}
+		if graph.Packages[cur] == nil { continue }
 		for _, dep := range depsForNode(graph, activeDeps, cur) {
-			if dep == target {
-				return true
-			}
+			if dep == target { return true }
 			if !visited[dep] {
 				visited[dep] = true
 				queue = append(queue, dep)
@@ -229,9 +177,7 @@ func canReachDependency(graph *resolver.Graph, activeDeps map[string][]string, f
 
 func resolveDerivedOptions(ctx *RuntimeContext, needed NeededSet) (err error) {
 	defer scriptcall.Recover(&err)
-	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
-		return nil
-	}
+	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil { return nil }
 	ctx.derivedOptions = make(map[string]map[string]any)
 	ctx.derivedOwners = make(map[string]map[string]string)
 	ctx.invalidateConfigValues()
@@ -242,21 +188,15 @@ func resolveDerivedOptions(ctx *RuntimeContext, needed NeededSet) (err error) {
 		return collectNodeConfigureDeps(ctx, name, ec, pkgDirs, active)
 	}
 	ec, err := config.NewConfigEngine().Eval(in)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	ctx.derivedOptions, ctx.derivedOwners = cloneEffectiveDerived(ec)
 	ctx.invalidateConfigValues()
 	return nil
 }
 
 func resolvePreviewDerivedOptions(ctx *RuntimeContext) {
-	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
-		return
-	}
+	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil { return }
 	needed, err := computeReachable(ctx.DepGraph, configRootOverrides(ctx)...)
-	if err != nil {
-		return
-	}
+	if err != nil { return }
 	_ = resolveDerivedOptions(ctx, needed)
 }

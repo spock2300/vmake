@@ -21,14 +21,8 @@ func TestScriptSymlinkPrivilegeHint(t *testing.T) {
 			t.Fatalf("creating a script link: %v", err)
 		}
 	} else {
-		if target, err := os.Readlink(link); err != nil || target != "missing-target" {
-			t.Fatalf("dangling relative target = %q, %v", target, err)
-		}
-		if err := create("different", "link"); !errors.Is(err, os.ErrExist) || strings.Contains(err.Error(), "Developer Mode") {
-			t.Fatalf("creating an occupied script link: %v", err)
-		}
+		if target, err := os.Readlink(link); err != nil || target != "missing-target" { t.Fatalf("dangling relative target = %q, %v", target, err) }
+		if err := create("different", "link"); !errors.Is(err, os.ErrExist) || strings.Contains(err.Error(), "Developer Mode") { t.Fatalf("creating an occupied script link: %v", err) }
 	}
-	if err := create("bad\x00target", "invalid"); err == nil || strings.Contains(err.Error(), "Developer Mode") {
-		t.Fatalf("invalid script link target: %v", err)
-	}
+	if err := create("bad\x00target", "invalid"); err == nil || strings.Contains(err.Error(), "Developer Mode") { t.Fatalf("invalid script link target: %v", err) }
 }

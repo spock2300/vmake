@@ -29,12 +29,8 @@ type InspectionFailure struct {
 }
 
 func (f *InspectionFailure) Error() string {
-	if f == nil || f.Cause == nil {
-		return "inspection failed"
-	}
-	if f.Subject == "" {
-		return f.Cause.Error()
-	}
+	if f == nil || f.Cause == nil { return "inspection failed" }
+	if f.Subject == "" { return f.Cause.Error() }
 	return f.Subject + ": " + f.Cause.Error()
 }
 
@@ -43,39 +39,21 @@ func (f *InspectionFailure) Unwrap() error { return f.Cause }
 // Classify reports the category of an inspection error. Command-local flag
 // parse errors are not visible here; callers treat those as usage themselves.
 func Classify(err error) FailureKind {
-	if err == nil {
-		return ""
-	}
+	if err == nil { return "" }
 	var failure *InspectionFailure
-	if errors.As(err, &failure) {
-		return failure.Kind
-	}
+	if errors.As(err, &failure) { return failure.Kind }
 	var override *OverrideError
-	if errors.As(err, &override) {
-		return FailureUsage
-	}
-	if errors.Is(err, ErrUnitFilterSingleUnit) {
-		return FailureUsage
-	}
+	if errors.As(err, &override) { return FailureUsage }
+	if errors.Is(err, ErrUnitFilterSingleUnit) { return FailureUsage }
 	var workspaceErr *ResolveError
 	var resolveErr *build.ResolveError
-	if errors.As(err, &workspaceErr) || errors.As(err, &resolveErr) {
-		return FailureResolve
-	}
-	if errors.Is(err, issue.ErrCircularDependency) {
-		return FailureResolve
-	}
+	if errors.As(err, &workspaceErr) || errors.As(err, &resolveErr) { return FailureResolve }
+	if errors.Is(err, issue.ErrCircularDependency) { return FailureResolve }
 	var internalErr *pkgvis.InternalUseError
-	if errors.As(err, &internalErr) {
-		return FailureResolve
-	}
+	if errors.As(err, &internalErr) { return FailureResolve }
 	var exportErr *resolver.ExportVisibilityError
-	if errors.As(err, &exportErr) {
-		return FailureResolve
-	}
+	if errors.As(err, &exportErr) { return FailureResolve }
 	var targetErr *build.TargetError
-	if errors.As(err, &targetErr) {
-		return FailureDeclaration
-	}
+	if errors.As(err, &targetErr) { return FailureDeclaration }
 	return FailureInternal
 }

@@ -17,12 +17,8 @@ func writeCrossConfigProject(t *testing.T) string {
 	project := filepath.Join(t.TempDir(), "scratch")
 	writeFile := func(path, content string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil { t.Fatal(err) }
 	}
 	writeFile(filepath.Join(project, "build.go"), `package main
 
@@ -65,12 +61,8 @@ func writeBoundOwnerCrossProject(t *testing.T) string {
 	project := filepath.Join(t.TempDir(), "bound")
 	writeFile := func(path, content string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil { t.Fatal(err) }
 	}
 	writeFile(filepath.Join(project, "build.go"), `package main
 
@@ -110,17 +102,11 @@ func Main(p *api.Package) {
 func compileDatabaseHas(t *testing.T, project, fragment string) bool {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(project, "build", "compile_commands.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	var entries []compileCommandEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		t.Fatal(err)
-	}
+	if err := json.Unmarshal(data, &entries); err != nil { t.Fatal(err) }
 	for _, entry := range entries {
-		if strings.Contains(entry.File, fragment) {
-			return true
-		}
+		if strings.Contains(entry.File, fragment) { return true }
 	}
 	return false
 }
@@ -129,9 +115,7 @@ func buildTargetKind(t *testing.T, project, pkg, target string) string {
 	t.Helper()
 	report := loadBuildReport(t, project)
 	for _, entry := range report.Targets {
-		if entry.Package == pkg && entry.Target == target {
-			return entry.Kind
-		}
+		if entry.Package == pkg && entry.Target == target { return entry.Kind }
 	}
 	t.Fatalf("target %s:%s missing from build report", pkg, target)
 	return ""
@@ -147,12 +131,8 @@ func TestCrossPackageOptionReadsBoundOwner(t *testing.T) {
 		{"true", "binary"},
 	} {
 		stdout, stderr, code := runBuildCommand(t, project, "build", "--set", "//dep:feature="+tc.feature)
-		if code != 0 {
-			t.Fatalf("feature %s build exit = %d\nstdout:\n%s\nstderr:\n%s", tc.feature, code, stdout, stderr)
-		}
-		if got := buildTargetKind(t, project, "//", "app"); got != tc.want {
-			t.Fatalf("feature %s app kind = %q, want %q", tc.feature, got, tc.want)
-		}
+		if code != 0 { t.Fatalf("feature %s build exit = %d\nstdout:\n%s\nstderr:\n%s", tc.feature, code, stdout, stderr) }
+		if got := buildTargetKind(t, project, "//", "app"); got != tc.want { t.Fatalf("feature %s app kind = %q, want %q", tc.feature, got, tc.want) }
 	}
 }
 
@@ -160,24 +140,12 @@ func TestCrossPackageOptionGatesTarget(t *testing.T) {
 	project := writeCrossConfigProject(t)
 
 	stdout, stderr, code := runBuildCommand(t, project, "build", "--set", "//:feature=false")
-	if code != 0 {
-		t.Fatalf("feature off build exit = %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-	}
-	if got := buildTargetKind(t, project, "//dep", "dep"); got != "void" {
-		t.Fatalf("feature off dep kind = %q, want void", got)
-	}
-	if compileDatabaseHas(t, project, "dep.c") {
-		t.Fatal("feature off compiled dep.c")
-	}
+	if code != 0 { t.Fatalf("feature off build exit = %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr) }
+	if got := buildTargetKind(t, project, "//dep", "dep"); got != "void" { t.Fatalf("feature off dep kind = %q, want void", got) }
+	if compileDatabaseHas(t, project, "dep.c") { t.Fatal("feature off compiled dep.c") }
 
 	stdout, stderr, code = runBuildCommand(t, project, "build", "--set", "//:feature=true")
-	if code != 0 {
-		t.Fatalf("feature on build exit = %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-	}
-	if got := buildTargetKind(t, project, "//dep", "dep"); got != "static" {
-		t.Fatalf("feature on dep kind = %q, want static", got)
-	}
-	if !compileDatabaseHas(t, project, "dep.c") {
-		t.Fatal("feature on did not compile dep.c")
-	}
+	if code != 0 { t.Fatalf("feature on build exit = %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr) }
+	if got := buildTargetKind(t, project, "//dep", "dep"); got != "static" { t.Fatalf("feature on dep kind = %q, want static", got) }
+	if !compileDatabaseHas(t, project, "dep.c") { t.Fatal("feature on did not compile dep.c") }
 }

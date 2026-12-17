@@ -26,9 +26,7 @@ func TestNeededContainersCollectsExternalContainersOnly(t *testing.T) {
 		"hl/sdk":   true,
 		"official": true,
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("NeededContainers = %v, want %v", got, want)
-	}
+	if !reflect.DeepEqual(got, want) { t.Fatalf("NeededContainers = %v, want %v", got, want) }
 }
 
 func TestNeededContainersIncludesImportedScriptContainers(t *testing.T) {
@@ -52,7 +50,5 @@ func TestNeededContainersIncludesImportedScriptContainers(t *testing.T) {
 		"acme/helper":     true,
 		"acme/transitive": true,
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("NeededContainers = %v, want %v", got, want)
-	}
+	if !reflect.DeepEqual(got, want) { t.Fatalf("NeededContainers = %v, want %v", got, want) }
 }

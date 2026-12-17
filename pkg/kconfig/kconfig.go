@@ -181,12 +181,8 @@ type Model struct {
 }
 
 func Load(in Inputs) (*Model, error) {
-	if in.Repo == "" {
-		return nil, fmt.Errorf("kconfig: no kernel checkout")
-	}
-	if in.Prefix == "" {
-		in.Prefix = configPrefix
-	}
+	if in.Repo == "" { return nil, fmt.Errorf("kconfig: no kernel checkout") }
+	if in.Prefix == "" { in.Prefix = configPrefix }
 	m := &Model{
 		in:            in,
 		byName:        map[string]int{},
@@ -199,28 +195,19 @@ func Load(in Inputs) (*Model, error) {
 	}
 	m.root = m.addNode(node{kind: kindRoot, sym: -1, choice: -1, promptCond: noExpr, dep: noExpr, visibleIf: noExpr})
 	p := &parser{m: m, stack: []int{m.root}, last: -1}
-	if err := p.parseFile(filepath.Join(in.Repo, "Kconfig")); err != nil {
-		return nil, err
-	}
-	for _, kid := range m.nodes[m.root].kids {
-		m.propagate(kid, nil)
-	}
+	if err := p.parseFile(filepath.Join(in.Repo, "Kconfig")); err != nil { return nil, err }
+	for _, kid := range m.nodes[m.root].kids { m.propagate(kid, nil) }
 	m.indexReverseDeps()
 	m.loadSeed(in.Seed)
 	m.resolve()
 	return m, nil
 }
 
-func (m *Model) addNode(n node) int {
-	m.nodes = append(m.nodes, n)
-	return len(m.nodes) - 1
-}
+func (m *Model) addNode(n node) int { m.nodes = append(m.nodes, n); return len(m.nodes) - 1 }
 
 func (m *Model) Resolved() map[string]string {
 	out := make(map[string]string, len(m.defs))
-	for _, i := range m.defs {
-		out[m.syms[i].name] = m.syms[i].str
-	}
+	for _, i := range m.defs { out[m.syms[i].name] = m.syms[i].str }
 	return out
 }
 
@@ -228,41 +215,29 @@ func (m *Model) Warnings() []string { return m.warn }
 
 func (m *Model) warnf(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-	for _, w := range m.warn {
-		if w == msg {
-			return
-		}
-	}
+	for _, w := range m.warn { if w == msg { return } }
 	m.warn = append(m.warn, msg)
 }
 
 func (m *Model) get(name string) int {
-	if i, ok := m.byName[name]; ok {
-		return i
-	}
+	if i, ok := m.byName[name]; ok { return i }
 	m.syms = append(m.syms, symbol{name: name, typ: Unknown, choice: -1, directDep: noExpr})
 	m.byName[name] = len(m.syms) - 1
 	return len(m.syms) - 1
 }
 
 func (m *Model) refTri(name string) tristate {
-	if i, ok := m.byName[name]; ok {
-		return m.syms[i].tri
-	}
+	if i, ok := m.byName[name]; ok { return m.syms[i].tri }
 	return triN
 }
 
 func (m *Model) refStr(name string) string {
-	if i, ok := m.byName[name]; ok {
-		return m.syms[i].str
-	}
+	if i, ok := m.byName[name]; ok { return m.syms[i].str }
 	return name
 }
 
 func (m *Model) symIdx(name string) int {
-	if i, ok := m.byName[name]; ok {
-		return i
-	}
+	if i, ok := m.byName[name]; ok { return i }
 	return -1
 }
 
@@ -310,19 +285,13 @@ func (m *Model) Items() []Item {
 				}
 				c := m.choices[n.choice]
 				item := Item{Kind: ItemChoice, ID: "choice:" + strconv.Itoa(kid), Depth: depth, Prompt: c.prompt, Help: c.help, Visible: c.vis > triN}
-				for _, member := range c.members {
-					item.Values = append(item.Values, m.syms[member].name)
-				}
-				if c.selection >= 0 {
-					item.Value = m.syms[c.selection].name
-				}
+				for _, member := range c.members { item.Values = append(item.Values, m.syms[member].name) }
+				if c.selection >= 0 { item.Value = m.syms[c.selection].name }
 				out = append(out, item)
 				walk(kid, depth+1)
 			case kindConfig:
 				s := m.syms[n.sym]
-				if n.prompt == "" || seen[n.sym] {
-					break
-				}
+				if n.prompt == "" || seen[n.sym] { break }
 				seen[n.sym] = true
 				out = append(out, Item{
 					Kind:    ItemConfig,
@@ -342,9 +311,7 @@ func (m *Model) Items() []Item {
 	return out
 }
 
-func Values(text string) map[string]string {
-	return ValuesPrefix(text, configPrefix)
-}
+func Values(text string) map[string]string { return ValuesPrefix(text, configPrefix) }
 
 func ValuesPrefix(text, prefix string) map[string]string {
 	values := make(map[string]string)
@@ -370,27 +337,19 @@ func (m *Model) Reset() {
 		m.syms[i].userValue = ""
 		m.syms[i].userSet = false
 	}
-	for i := range m.choices {
-		m.choices[i].userSelection = -1
-	}
+	for i := range m.choices { m.choices[i].userSelection = -1 }
 	m.resolve()
 }
 
 func (m *Model) Apply(values map[string]string) {
 	names := make([]string, 0, len(values))
-	for name := range values {
-		names = append(names, name)
-	}
+	for name := range values { names = append(names, name) }
 	sort.Strings(names)
-	for _, name := range names {
-		m.setUser(name, values[name])
-	}
+	for _, name := range names { m.setUser(name, values[name]) }
 	m.resolve()
 }
 
 func displayPath(root, path string) string {
-	if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
-		return rel
-	}
+	if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") { return rel }
 	return path
 }

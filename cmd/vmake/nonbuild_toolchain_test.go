@@ -19,9 +19,7 @@ func TestNonbuildCommandsDoNotInstallToolchains(t *testing.T) {
 				registration := `ctx.RegisterToolchain("pending", tc)`
 				if state == "missing tools" {
 					registration = `tc.Tools.CC = filepath.Join(ctx.VMakeDir, "missing-cc"); ` + registration
-				} else if state == "unregistered" {
-					registration = ""
-				}
+				} else if state == "unregistered" { registration = "" }
 				writeExtensionFlagsPlugin(t, stateDir, "loader", strings.ReplaceAll(`package main
 import (
     "fmt"
@@ -55,31 +53,17 @@ func Main(p *api.Package) {}
 				cleanAll := len(command) == 2 && command[1] == "--all"
 				isDeps := command[0] == "deps"
 				if state == "installed" || cleanAll || isDeps {
-					if err != nil {
-						t.Errorf("%v: %v\n%s", command, err, out)
-					}
+					if err != nil { t.Errorf("%v: %v\n%s", command, err, out) }
 					if command[0] == "clean" {
 						if cleanAll {
-							if _, err := os.Stat(artifact); !os.IsNotExist(err) {
-								t.Errorf("clean --all left build artifact: %v\n%s", err, out)
-							}
-						} else if _, err := os.Stat(artifact); err != nil {
-							t.Errorf("clean removed a directory outside the current configuration: %v\n%s", err, out)
-						}
-					} else if !strings.Contains(out, "Filtering dependencies") {
-						t.Errorf("deps update did not complete:\n%s", out)
-					}
+							if _, err := os.Stat(artifact); !os.IsNotExist(err) { t.Errorf("clean --all left build artifact: %v\n%s", err, out) }
+						} else if _, err := os.Stat(artifact); err != nil { t.Errorf("clean removed a directory outside the current configuration: %v\n%s", err, out) }
+					} else if !strings.Contains(out, "Filtering dependencies") { t.Errorf("deps update did not complete:\n%s", out) }
 				} else {
-					if err == nil || !strings.Contains(out, "vmake build --toolchain pending") {
-						t.Errorf("missing toolchain did not fail with build hint: %v\n%s", err, out)
-					}
-					if _, err := os.Stat(artifact); err != nil {
-						t.Errorf("failed command changed build artifact: %v", err)
-					}
+					if err == nil || !strings.Contains(out, "vmake build --toolchain pending") { t.Errorf("missing toolchain did not fail with build hint: %v\n%s", err, out) }
+					if _, err := os.Stat(artifact); err != nil { t.Errorf("failed command changed build artifact: %v", err) }
 				}
-				if _, err := os.Stat(filepath.Join(stateDir, "installer-called")); !os.IsNotExist(err) {
-					t.Errorf("%v called an installer: %v\n%s", command, err, out)
-				}
+				if _, err := os.Stat(filepath.Join(stateDir, "installer-called")); !os.IsNotExist(err) { t.Errorf("%v called an installer: %v\n%s", command, err, out) }
 			})
 		}
 	}
@@ -89,16 +73,12 @@ func TestCleanHooksWithExistingToolchains(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		for _, command := range [][]string{{"clean"}, {"clean", "--all"}} {
 			name := "missing/"
-			if installed {
-				name = "installed/"
-			}
+			if installed { name = "installed/" }
 			t.Run(name+strings.Join(command, " "), func(t *testing.T) {
 				dir := t.TempDir()
 				stateDir := filepath.Join(dir, "state")
 				project := filepath.Join(dir, "project")
-				if installed {
-					writeHealthyDefinition(t, filepath.Join(stateDir, "extensions", "fixture", "pending", "toolchain.json"), "pending")
-				}
+				if installed { writeHealthyDefinition(t, filepath.Join(stateDir, "extensions", "fixture", "pending", "toolchain.json"), "pending") }
 				writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"pending"},"entries":{}}`)
 				writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import (
@@ -116,30 +96,16 @@ func Main(p *api.Package) {
 				out, err := extensionCommand(t, stateDir, project, command...)
 				cleanAll := len(command) == 2
 				if installed || cleanAll {
-					if err != nil {
-						t.Errorf("%v: %v\n%s", command, err, out)
-					}
+					if err != nil { t.Errorf("%v: %v\n%s", command, err, out) }
 					if cleanAll {
-						if _, err := os.Stat(artifact); !os.IsNotExist(err) {
-							t.Errorf("clean --all left build artifact: %v\n%s", err, out)
-						}
-					} else if _, err := os.Stat(artifact); err != nil {
-						t.Errorf("clean removed a directory outside the current configuration: %v\n%s", err, out)
-					}
-				} else if err == nil {
-					t.Errorf("clean succeeded with unavailable hook toolchain:\n%s", out)
-				}
+						if _, err := os.Stat(artifact); !os.IsNotExist(err) { t.Errorf("clean --all left build artifact: %v\n%s", err, out) }
+					} else if _, err := os.Stat(artifact); err != nil { t.Errorf("clean removed a directory outside the current configuration: %v\n%s", err, out) }
+				} else if err == nil { t.Errorf("clean succeeded with unavailable hook toolchain:\n%s", out) }
 				if installed {
-					if content, err := os.ReadFile(filepath.Join(project, "clean-hook")); err != nil || len(content) == 0 {
-						t.Errorf("OnClean did not run with existing compiler: %q, %v\n%s", content, err, out)
-					}
+					if content, err := os.ReadFile(filepath.Join(project, "clean-hook")); err != nil || len(content) == 0 { t.Errorf("OnClean did not run with existing compiler: %q, %v\n%s", content, err, out) }
 				} else {
-					if !strings.Contains(out, "OnClean") || !strings.Contains(out, "vmake build --toolchain pending") {
-						t.Errorf("missing hook toolchain had no actionable diagnostic:\n%s", out)
-					}
-					if _, err := os.Stat(filepath.Join(project, "clean-hook")); !os.IsNotExist(err) {
-						t.Errorf("unavailable OnClean hook ran: %v", err)
-					}
+					if !strings.Contains(out, "OnClean") || !strings.Contains(out, "vmake build --toolchain pending") { t.Errorf("missing hook toolchain had no actionable diagnostic:\n%s", out) }
+					if _, err := os.Stat(filepath.Join(project, "clean-hook")); !os.IsNotExist(err) { t.Errorf("unavailable OnClean hook ran: %v", err) }
 				}
 			})
 		}
@@ -170,9 +136,7 @@ func TestCleanHooksUsePackagePlatform(t *testing.T) {
 					"entries": map[string]any{"//": map[string]any{"options": test.overrides}},
 				}
 				data, err := json.Marshal(cfg)
-				if err != nil {
-					t.Fatal(err)
-				}
+				if err != nil { t.Fatal(err) }
 				writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), string(data))
 				writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import (
@@ -192,20 +156,12 @@ func Main(p *api.Package) {
 				artifact := filepath.Join(project, "build", "0123456789abcdef", "artifact")
 				writeExtensionFile(t, artifact, "artifact")
 				out, err := extensionCommand(t, state, project, command...)
-				if err != nil {
-					t.Fatalf("%v: %v\n%s", command, err, out)
-				}
+				if err != nil { t.Fatalf("%v: %v\n%s", command, err, out) }
 				want := fmt.Sprintf("CLEAN-PLATFORM=%q/%q/%q/%q/%q/%q\n", test.os, test.triple, test.packageOS, test.triple, test.os, test.triple)
-				if strings.Count(out, want) != 1 {
-					t.Fatalf("OnClean platform: want %q once:\n%s", want, out)
-				}
+				if strings.Count(out, want) != 1 { t.Fatalf("OnClean platform: want %q once:\n%s", want, out) }
 				if len(command) == 2 {
-					if _, err := os.Stat(artifact); !os.IsNotExist(err) {
-						t.Fatalf("clean --all left artifact: %v\n%s", err, out)
-					}
-				} else if _, err := os.Stat(artifact); err != nil {
-					t.Fatalf("clean removed a directory outside the current configuration: %v\n%s", err, out)
-				}
+					if _, err := os.Stat(artifact); !os.IsNotExist(err) { t.Fatalf("clean --all left artifact: %v\n%s", err, out) }
+				} else if _, err := os.Stat(artifact); err != nil { t.Fatalf("clean removed a directory outside the current configuration: %v\n%s", err, out) }
 			})
 		}
 	}
@@ -233,16 +189,12 @@ func Main(p *api.Package) {
 				writeExtensionFile(t, artifact, "artifact")
 				out, err := extensionCommand(t, state, project, command...)
 				all := len(command) == 2
-				if (err == nil) != all {
-					t.Fatalf("%v: %v\n%s", command, err, out)
-				}
+				if (err == nil) != all { t.Fatalf("%v: %v\n%s", command, err, out) }
 				if !strings.Contains(out, "OnClean") || !strings.Contains(out, "//") || !strings.Contains(out, option) || !strings.Contains(out, "must be a string") || strings.Contains(out, "CLEAN-HOOK-RAN") {
 					t.Fatalf("invalid platform was not rejected before OnClean:\n%s", out)
 				}
 				_, err = os.Stat(artifact)
-				if all && !os.IsNotExist(err) || !all && err != nil {
-					t.Fatalf("unexpected artifact state after %v: %v", command, err)
-				}
+				if all && !os.IsNotExist(err) || !all && err != nil { t.Fatalf("unexpected artifact state after %v: %v", command, err) }
 			})
 		}
 	}

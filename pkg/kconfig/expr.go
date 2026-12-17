@@ -30,15 +30,10 @@ type exprNode struct {
 	text string
 }
 
-func (m *Model) addExpr(n exprNode) int {
-	m.exprs = append(m.exprs, n)
-	return len(m.exprs) - 1
-}
+func (m *Model) addExpr(n exprNode) int { m.exprs = append(m.exprs, n); return len(m.exprs) - 1 }
 
 func (m *Model) evalTri(idx int) tristate {
-	if idx < 0 {
-		return triY
-	}
+	if idx < 0 { return triY }
 	e := m.exprs[idx]
 	switch e.op {
 	case opLit:
@@ -55,24 +50,18 @@ func (m *Model) evalTri(idx int) tristate {
 		return triY - m.evalTri(e.a)
 	case opAnd:
 		a := m.evalTri(e.a)
-		if a == triN {
-			return triN
-		}
+		if a == triN { return triN }
 		return min(a, m.evalTri(e.b))
 	case opOr:
 		a := m.evalTri(e.a)
-		if a == triY {
-			return triY
-		}
+		if a == triY { return triY }
 		return max(a, m.evalTri(e.b))
 	}
 	return m.compare(e)
 }
 
 func (m *Model) evalStr(idx int) string {
-	if idx < 0 {
-		return ""
-	}
+	if idx < 0 { return "" }
 	e := m.exprs[idx]
 	switch e.op {
 	case opLit:
@@ -98,9 +87,7 @@ func (m *Model) compare(e exprNode) tristate {
 			}
 		}
 	}
-	if cmp == 0 {
-		cmp = strings.Compare(as, bs)
-	}
+	if cmp == 0 { cmp = strings.Compare(as, bs) }
 	ok := false
 	switch e.op {
 	case opEq:
@@ -116,37 +103,25 @@ func (m *Model) compare(e exprNode) tristate {
 	case opGe:
 		ok = cmp >= 0
 	}
-	if ok {
-		return triY
-	}
+	if ok { return triY }
 	return triN
 }
 
 func (m *Model) orWith(a, b int) int {
-	if a < 0 {
-		return b
-	}
-	if b < 0 {
-		return a
-	}
+	if a < 0 { return b }
+	if b < 0 { return a }
 	return m.addExpr(exprNode{op: opOr, a: a, b: b})
 }
 
 func (m *Model) conditionM(idx int) int {
 	e := m.exprs[idx]
-	if e.op != opLit || e.text != "m" {
-		return idx
-	}
-	if m.modulesRef < 0 {
-		m.modulesRef = m.addExpr(exprNode{op: opRef, text: "MODULES"})
-	}
+	if e.op != opLit || e.text != "m" { return idx }
+	if m.modulesRef < 0 { m.modulesRef = m.addExpr(exprNode{op: opRef, text: "MODULES"}) }
 	return m.addExpr(exprNode{op: opAnd, a: idx, b: m.modulesRef})
 }
 
 func (m *Model) numericOperand(idx int) bool {
-	if idx < 0 {
-		return false
-	}
+	if idx < 0 { return false }
 	e := m.exprs[idx]
 	switch e.op {
 	case opLit:
@@ -154,21 +129,15 @@ func (m *Model) numericOperand(idx int) bool {
 		return err == nil
 	case opRef:
 		i, ok := m.byName[e.text]
-		if !ok {
-			return false
-		}
+		if !ok { return false }
 		return m.syms[i].typ == Int || m.syms[i].typ == Hex
 	}
 	return false
 }
 
 func (m *Model) andWith(a, b int) int {
-	if a < 0 {
-		return b
-	}
-	if b < 0 {
-		return a
-	}
+	if a < 0 { return b }
+	if b < 0 { return a }
 	return m.addExpr(exprNode{op: opAnd, a: a, b: b})
 }
 
@@ -180,16 +149,12 @@ type exprScanner struct {
 func newExprScanner(s string) *exprScanner { return &exprScanner{s: s} }
 
 func (sc *exprScanner) skipSpace() {
-	for sc.pos < len(sc.s) && (sc.s[sc.pos] == ' ' || sc.s[sc.pos] == '\t') {
-		sc.pos++
-	}
+	for sc.pos < len(sc.s) && (sc.s[sc.pos] == ' ' || sc.s[sc.pos] == '\t') { sc.pos++ }
 }
 
 func (sc *exprScanner) next() (string, error) {
 	sc.skipSpace()
-	if sc.pos >= len(sc.s) {
-		return "", nil
-	}
+	if sc.pos >= len(sc.s) { return "", nil }
 	c := sc.s[sc.pos]
 	if c == '"' || c == '\'' {
 		start := sc.pos
@@ -216,117 +181,79 @@ func (sc *exprScanner) next() (string, error) {
 	start := sc.pos
 	for sc.pos < len(sc.s) {
 		ch := sc.s[sc.pos]
-		if ch == ' ' || ch == '\t' || strings.ContainsRune("&|!=<>()", rune(ch)) {
-			break
-		}
+		if ch == ' ' || ch == '\t' || strings.ContainsRune("&|!=<>()", rune(ch)) { break }
 		sc.pos++
 	}
-	if start == sc.pos {
-		return "", fmt.Errorf("unexpected character %q", sc.s[sc.pos])
-	}
+	if start == sc.pos { return "", fmt.Errorf("unexpected character %q", sc.s[sc.pos]) }
 	return sc.s[start:sc.pos], nil
 }
 
-func (m *Model) parseExpr(text string) (int, error) {
-	return m.parseExprMode(text, true)
-}
+func (m *Model) parseExpr(text string) (int, error) { return m.parseExprMode(text, true) }
 
 func (m *Model) parseExprMode(text string, cond bool) (int, error) {
-	if strings.TrimSpace(text) == "" {
-		return noExpr, nil
-	}
+	if strings.TrimSpace(text) == "" { return noExpr, nil }
 	sc := newExprScanner(text)
 	e, err := m.parseOr(sc, cond)
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	if tok, err := sc.next(); err != nil {
 		return noExpr, err
-	} else if tok != "" {
-		return noExpr, fmt.Errorf("unexpected %q after expression %q", tok, text)
-	}
+	} else if tok != "" { return noExpr, fmt.Errorf("unexpected %q after expression %q", tok, text) }
 	return e, nil
 }
 
 func (m *Model) parseOr(sc *exprScanner, cond bool) (int, error) {
 	left, err := m.parseAnd(sc, cond)
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	for {
 		tok, err := sc.next()
-		if err != nil {
-			return noExpr, err
-		}
+		if err != nil { return noExpr, err }
 		if tok != "||" {
 			sc.pos -= len(tok)
 			return left, nil
 		}
 		right, err := m.parseAnd(sc, cond)
-		if err != nil {
-			return noExpr, err
-		}
+		if err != nil { return noExpr, err }
 		left = m.addExpr(exprNode{op: opOr, a: left, b: right})
 	}
 }
 
 func (m *Model) parseAnd(sc *exprScanner, cond bool) (int, error) {
 	left, err := m.parseUnary(sc, cond)
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	for {
 		tok, err := sc.next()
-		if err != nil {
-			return noExpr, err
-		}
+		if err != nil { return noExpr, err }
 		if tok != "&&" {
 			sc.pos -= len(tok)
 			return left, nil
 		}
 		right, err := m.parseUnary(sc, cond)
-		if err != nil {
-			return noExpr, err
-		}
+		if err != nil { return noExpr, err }
 		left = m.addExpr(exprNode{op: opAnd, a: left, b: right})
 	}
 }
 
 func (m *Model) parseUnary(sc *exprScanner, cond bool) (int, error) {
 	tok, err := sc.next()
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	if tok == "!" {
 		inner, err := m.parseUnary(sc, cond)
-		if err != nil {
-			return noExpr, err
-		}
+		if err != nil { return noExpr, err }
 		return m.addExpr(exprNode{op: opNot, a: inner}), nil
 	}
 	if tok == "(" {
 		inner, err := m.parseOr(sc, cond)
-		if err != nil {
-			return noExpr, err
-		}
+		if err != nil { return noExpr, err }
 		close, err := sc.next()
-		if err != nil {
-			return noExpr, err
-		}
-		if close != ")" {
-			return noExpr, fmt.Errorf("missing ) in expression")
-		}
+		if err != nil { return noExpr, err }
+		if close != ")" { return noExpr, fmt.Errorf("missing ) in expression") }
 		return inner, nil
 	}
 	left, err := m.parseOperand(tok)
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	save := sc.pos
 	op, err := sc.next()
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	var kind exprOp
 	switch op {
 	case "=":
@@ -343,63 +270,41 @@ func (m *Model) parseUnary(sc *exprScanner, cond bool) (int, error) {
 		kind = opGe
 	default:
 		sc.pos = save
-		if cond {
-			left = m.conditionM(left)
-		}
+		if cond { left = m.conditionM(left) }
 		return left, nil
 	}
 	rtok, err := sc.next()
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	right, err := m.parseOperand(rtok)
-	if err != nil {
-		return noExpr, err
-	}
+	if err != nil { return noExpr, err }
 	return m.addExpr(exprNode{op: kind, a: left, b: right}), nil
 }
 
 func (m *Model) parseOperand(tok string) (int, error) {
-	if tok == "" {
-		return noExpr, fmt.Errorf("missing operand")
-	}
-	if tok[0] == '"' || tok[0] == '\'' {
-		return m.addExpr(exprNode{op: opLit, text: unquote(tok)}), nil
-	}
+	if tok == "" { return noExpr, fmt.Errorf("missing operand") }
+	if tok[0] == '"' || tok[0] == '\'' { return m.addExpr(exprNode{op: opLit, text: unquote(tok)}), nil }
 	switch tok {
 	case "y", "n", "m":
 		return m.addExpr(exprNode{op: opLit, text: tok}), nil
 	}
-	if _, err := strconv.ParseInt(tok, 0, 64); err == nil {
-		return m.addExpr(exprNode{op: opLit, text: tok}), nil
-	}
+	if _, err := strconv.ParseInt(tok, 0, 64); err == nil { return m.addExpr(exprNode{op: opLit, text: tok}), nil }
 	return m.addExpr(exprNode{op: opRef, text: tok}), nil
 }
 
 func (m *Model) nameOfExpr(idx int) (string, bool) {
-	if idx < 0 {
-		return "", false
-	}
+	if idx < 0 { return "", false }
 	e := m.exprs[idx]
-	if e.op != opRef {
-		return "", false
-	}
+	if e.op != opRef { return "", false }
 	return e.text, true
 }
 
 func unquote(tok string) string {
-	if len(tok) < 2 || (tok[0] != '"' && tok[0] != '\'') {
-		return tok
-	}
+	if len(tok) < 2 || (tok[0] != '"' && tok[0] != '\'') { return tok }
 	inner := tok[1 : len(tok)-1]
-	if !strings.Contains(inner, "\\") {
-		return inner
-	}
+	if !strings.Contains(inner, "\\") { return inner }
 	var b strings.Builder
 	for i := 0; i < len(inner); i++ {
-		if inner[i] == '\\' && i+1 < len(inner) {
-			i++
-		}
+		if inner[i] == '\\' && i+1 < len(inner) { i++ }
 		b.WriteByte(inner[i])
 	}
 	return b.String()

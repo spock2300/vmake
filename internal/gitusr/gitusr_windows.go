@@ -21,74 +21,48 @@ import (
 // before any goroutine starts, because os.Setenv is not safe for concurrent use.
 func SetupProcessEnv() []string {
 	root, msystem, ok := findLayout()
-	if !ok {
-		return nil
-	}
+	if !ok { return nil }
 
 	// Scripts that explicitly run 'ln -s' expect a native symbolic link.
-	if os.Getenv("MSYS") == "" {
-		_ = os.Setenv("MSYS", "winsymlinks:nativestrict")
-	}
+	if os.Getenv("MSYS") == "" { _ = os.Setenv("MSYS", "winsymlinks:nativestrict") }
 	return prependPath(userlandDirs(root, msystem))
 }
 
 // UsrBin returns the Git for Windows usr/bin directory when it exists.
 func UsrBin() (string, bool) {
 	root, _, ok := findLayout()
-	if !ok {
-		return "", false
-	}
+	if !ok { return "", false }
 	dir := path.Join(root, "usr", "bin")
-	if !isDir(dir) {
-		return "", false
-	}
+	if !isDir(dir) { return "", false }
 	return filepath.FromSlash(dir), true
 }
 
 func findLayout() (root, msystem string, ok bool) {
-	if gitPath, err := exec.LookPath("git"); err == nil {
-		if r, m, ok := layoutFromGitPath(gitPath); ok {
-			return r, m, true
-		}
-	}
+	if gitPath, err := exec.LookPath("git"); err == nil { if r, m, ok := layoutFromGitPath(gitPath); ok { return r, m, true } }
 	out, err := exec.Command("git", gitcmd.Args("--exec-path")...).Output()
-	if err != nil {
-		return "", "", false
-	}
+	if err != nil { return "", "", false }
 	return layoutFromExecPath(strings.TrimSpace(string(out)))
 }
 
 func prependPath(dirs []string) []string {
-	if len(dirs) == 0 {
-		return nil
-	}
+	if len(dirs) == 0 { return nil }
 	sep := string(os.PathListSeparator)
 	cur := os.Getenv("PATH")
 
 	present := make(map[string]bool)
-	for _, p := range filepath.SplitList(cur) {
-		if p != "" {
-			present[strings.ToLower(filepath.Clean(p))] = true
-		}
-	}
+	for _, p := range filepath.SplitList(cur) { if p != "" { present[strings.ToLower(filepath.Clean(p))] = true } }
 
 	var added []string
 	for _, d := range dirs {
 		key := strings.ToLower(filepath.Clean(d))
-		if present[key] {
-			continue
-		}
+		if present[key] { continue }
 		present[key] = true
 		added = append(added, d)
 	}
-	if len(added) == 0 {
-		return nil
-	}
+	if len(added) == 0 { return nil }
 
 	joined := strings.Join(added, sep)
-	if cur != "" {
-		joined += sep + cur
-	}
+	if cur != "" { joined += sep + cur }
 	_ = os.Setenv("PATH", joined)
 	return added
 }

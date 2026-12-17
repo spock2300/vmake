@@ -14,26 +14,16 @@ type scopeTabHitbox struct {
 	rect dialogRect
 }
 
-func (m *Model) isMultiUnit() bool {
-	return m.sess().MultiUnit()
-}
+func (m *Model) isMultiUnit() bool { return m.sess().MultiUnit() }
 
 func (m *Model) SwitchScope(idx int) {
 	sess := m.sess()
-	if !sess.MultiUnit() || len(sess.Scopes()) == 0 {
-		return
-	}
+	if !sess.MultiUnit() || len(sess.Scopes()) == 0 { return }
 	prevIdx := sess.ActiveIndex()
-	if m.positions == nil {
-		m.positions = map[string]navigation{}
-	}
-	if m.ed().DisabledReason() == "" {
-		m.positions[m.ed().Name()] = m.position()
-	}
+	if m.positions == nil { m.positions = map[string]navigation{} }
+	if m.ed().DisabledReason() == "" { m.positions[m.ed().Name()] = m.position() }
 	sess.SelectScope(idx)
-	if sess.ActiveIndex() == prevIdx {
-		return
-	}
+	if sess.ActiveIndex() == prevIdx { return }
 	m.guide.back = nil
 	if m.ed().DisabledReason() != "" {
 		m.focusArea = 0
@@ -45,9 +35,7 @@ func (m *Model) SwitchScope(idx int) {
 func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeTabHitbox) {
 	sess := m.sess()
 	scopes := sess.Scopes()
-	if !sess.MultiUnit() || len(scopes) == 0 {
-		return "", nil
-	}
+	if !sess.MultiUnit() || len(scopes) == 0 { return "", nil }
 	var hitboxes []scopeTabHitbox
 	var b strings.Builder
 	col := 0
@@ -62,9 +50,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		star := ""
 		if sc.DisabledReason() != "" {
 			star = "!"
-		} else if sc.HasChanges() {
-			star = "*"
-		}
+		} else if sc.HasChanges() { star = "*" }
 		tags[i] = fmt.Sprintf("[%d:%s%s]", i+1, sc.Name(), star)
 	}
 	tags[activeIdx] = ">" + tags[activeIdx]
@@ -79,9 +65,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		tag := truncateDisplay(tags[i], available)
 		w := lipgloss.Width(tag)
 		if i > start {
-			if col+1+w > contentWidth {
-				break
-			}
+			if col+1+w > contentWidth { break }
 			b.WriteString(" ")
 			col++
 		}
@@ -102,9 +86,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		col += w
 	}
 
-	if len(hitboxes) < len(scopes) && col+4 <= contentWidth {
-		b.WriteString("  u…")
-	}
+	if len(hitboxes) < len(scopes) && col+4 <= contentWidth { b.WriteString("  u…") }
 	if sc := sess.Active(); sc != nil {
 		var metaParts []string
 		if !sc.Install() {
@@ -114,9 +96,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 				metaParts = append(metaParts, m.text(textUnitNoInstall))
 			}
 		}
-		if ext := sc.Extends(); ext != "" {
-			metaParts = append(metaParts, m.textf(textUnitExtends, ext))
-		}
+		if ext := sc.Extends(); ext != "" { metaParts = append(metaParts, m.textf(textUnitExtends, ext)) }
 		if len(metaParts) > 0 {
 			meta := "  (" + strings.Join(metaParts, " · ") + ")"
 			b.WriteString(optionDescStyle.Render(meta))
@@ -128,9 +108,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 }
 
 func (m *Model) optionProvenanceBadge(pkg, opt string) string {
-	if !m.isMultiUnit() {
-		return ""
-	}
+	if !m.isMultiUnit() { return "" }
 	switch m.ed().State(pkg, opt).Provenance {
 	case config.ProvenanceShared:
 		return "[" + m.text(textProvShared) + "]"
@@ -144,9 +122,7 @@ func (m *Model) optionProvenanceBadge(pkg, opt string) string {
 }
 
 func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
-	if !m.isMultiUnit() {
-		return "", ""
-	}
+	if !m.isMultiUnit() { return "", "" }
 	u := m.ed()
 	st := u.State(pkg, opt)
 	switch st.Provenance {
@@ -154,20 +130,12 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 		return m.text(textProvDetailShared), ""
 	case config.ProvenanceExtends:
 		extTarget := u.Extends()
-		if extTarget == "" {
-			if resolved := m.sess().Resolved(); resolved != nil && resolved.Leaf != nil {
-				extTarget = resolved.Leaf.Extends
-			}
-		}
+		if extTarget == "" { if resolved := m.sess().Resolved(); resolved != nil && resolved.Leaf != nil { extTarget = resolved.Leaf.Extends } }
 		label := m.text(textProvDetailExtends)
-		if extTarget != "" {
-			label = m.textf(textProvDetailExtendsOf, extTarget)
-		}
+		if extTarget != "" { label = m.textf(textProvDetailExtendsOf, extTarget) }
 		return label, ""
 	case config.ProvenanceUnit:
-		if st.HasInherited {
-			return m.text(textProvDetailUnit), m.text(textResetHintRevert)
-		}
+		if st.HasInherited { return m.text(textProvDetailUnit), m.text(textResetHintRevert) }
 		return m.text(textProvDetailUnit), m.text(textResetHintDefault)
 	case config.ProvenanceOverride:
 		return m.text(textExplicitSource), ""
@@ -178,27 +146,17 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 	}
 }
 
-func (m *Model) hasAnyMultiUnitChanges() bool {
-	return m.sess().HasChanges()
-}
+func (m *Model) hasAnyMultiUnitChanges() bool { return m.sess().HasChanges() }
 
-func (m *Model) totalModifiedCount() int {
-	return m.sess().TotalModifiedCount()
-}
+func (m *Model) totalModifiedCount() int { return m.sess().TotalModifiedCount() }
 
 func (m *Model) ActiveScopeName() string {
-	if !m.isMultiUnit() {
-		return ""
-	}
-	if u := m.ed(); u != nil {
-		return u.Name()
-	}
+	if !m.isMultiUnit() { return "" }
+	if u := m.ed(); u != nil { return u.Name() }
 	return ""
 }
 
 func (m *Model) MultiUnitScopeCount() int {
-	if !m.isMultiUnit() {
-		return 0
-	}
+	if !m.isMultiUnit() { return 0 }
 	return len(m.sess().Scopes())
 }

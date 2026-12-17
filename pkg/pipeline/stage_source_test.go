@@ -19,9 +19,7 @@ const sourceDownloadHeading = "Downloading package sources..."
 func capturePipelineStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	old := os.Stdout
 	os.Stdout = w
 	done := make(chan string, 1)
@@ -43,9 +41,7 @@ func capturePipelineStdout(t *testing.T, fn func()) string {
 func prepareAllPackagesWithOutput(t *testing.T, s *sourceStage) string {
 	t.Helper()
 	return capturePipelineStdout(t, func() {
-		if err := s.prepareAllPackages(); err != nil {
-			t.Fatal(err)
-		}
+		if err := s.prepareAllPackages(); err != nil { t.Fatal(err) }
 	})
 }
 
@@ -56,9 +52,7 @@ func TestPrepareAllPackagesOmitsDownloadHeadingWithoutSourceWork(t *testing.T) {
 	defer vlog.SetLevel(vlog.Normal)
 	if out := prepareAllPackagesWithOutput(t, s.sourceStage); strings.Contains(out, sourceDownloadHeading) {
 		t.Fatalf("no-source build printed the download heading:\n%s", out)
-	} else if out != "" {
-		t.Fatalf("no-source build wrote stdout: %q", out)
-	}
+	} else if out != "" { t.Fatalf("no-source build wrote stdout: %q", out) }
 
 	// A materialized source tree is reused without source work.
 	upstream := initGitRepo(t, map[string]string{"build.go": "package main\n"})
@@ -66,15 +60,11 @@ func TestPrepareAllPackagesOmitsDownloadHeadingWithoutSourceWork(t *testing.T) {
 	node := s.ctx.DepGraph.Packages["//app"]
 	node.Pkg.SetGit(upstream).AddVersion("1.0.0", "v1.0.0")
 	node.Constraints = []string{"=1.0.0"}
-	if out := prepareAllPackagesWithOutput(t, s.sourceStage); !strings.HasPrefix(out, "\n"+sourceDownloadHeading+"\n") {
-		t.Fatalf("missing local source build omitted the download heading:\n%s", out)
-	}
+	if out := prepareAllPackagesWithOutput(t, s.sourceStage); !strings.HasPrefix(out, "\n"+sourceDownloadHeading+"\n") { t.Fatalf("missing local source build omitted the download heading:\n%s", out) }
 	fresh := newSourceStage(s.runContext, s.configStage)
 	if out := prepareAllPackagesWithOutput(t, fresh); strings.Contains(out, sourceDownloadHeading) {
 		t.Fatalf("materialized local source build printed the download heading:\n%s", out)
-	} else if out != "" {
-		t.Fatalf("materialized local source build wrote stdout: %q", out)
-	}
+	} else if out != "" { t.Fatalf("materialized local source build wrote stdout: %q", out) }
 }
 
 func TestPrepareAllPackagesPrintsDownloadHeadingForRemoteSource(t *testing.T) {
@@ -104,22 +94,16 @@ func TestPrepareAllPackagesPrintsDownloadHeadingForRemoteSource(t *testing.T) {
 
 	vlog.SetLevel(vlog.Normal)
 	defer vlog.SetLevel(vlog.Normal)
-	if out := prepareAllPackagesWithOutput(t, s.sourceStage); !strings.HasPrefix(out, "\n"+sourceDownloadHeading+"\n") {
-		t.Fatalf("missing remote source build omitted the download heading:\n%s", out)
-	}
+	if out := prepareAllPackagesWithOutput(t, s.sourceStage); !strings.HasPrefix(out, "\n"+sourceDownloadHeading+"\n") { t.Fatalf("missing remote source build omitted the download heading:\n%s", out) }
 	commit := s.containerCommits["native/sample"]
-	if commit == "" {
-		t.Fatal("first remote build did not record a commit")
-	}
+	if commit == "" { t.Fatal("first remote build did not record a commit") }
 	lock := lockfile.New()
 	lock.SetContainer("native/sample", &lockfile.LockedContainer{Version: "1.0.0", Commit: commit, Source: "native"})
 	s.ctx.Lock = lock
 	fresh := newSourceStage(s.runContext, s.configStage)
 	if out := prepareAllPackagesWithOutput(t, fresh); strings.Contains(out, sourceDownloadHeading) {
 		t.Fatalf("locked remote source build printed the download heading:\n%s", out)
-	} else if out != "" {
-		t.Fatalf("locked remote source build wrote stdout: %q", out)
-	}
+	} else if out != "" { t.Fatalf("locked remote source build wrote stdout: %q", out) }
 }
 
 func TestPrepareAllPackagesQuietKeepsDownloadHeadingHidden(t *testing.T) {
@@ -133,14 +117,8 @@ func TestPrepareAllPackagesQuietKeepsDownloadHeadingHidden(t *testing.T) {
 	vlog.SetLevel(vlog.Quiet)
 	defer vlog.SetLevel(vlog.Normal)
 	out := capturePipelineStdout(t, func() {
-		if err := s.prepareAllPackages(); err != nil {
-			t.Fatal(err)
-		}
+		if err := s.prepareAllPackages(); err != nil { t.Fatal(err) }
 	})
-	if strings.Contains(out, sourceDownloadHeading) {
-		t.Fatalf("quiet build printed the download heading:\n%s", out)
-	}
-	if out != "" {
-		t.Fatalf("quiet source preparation wrote stdout: %q", out)
-	}
+	if strings.Contains(out, sourceDownloadHeading) { t.Fatalf("quiet build printed the download heading:\n%s", out) }
+	if out != "" { t.Fatalf("quiet source preparation wrote stdout: %q", out) }
 }

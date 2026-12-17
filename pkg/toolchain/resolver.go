@@ -23,9 +23,7 @@ func lookupTool(tool, installPath string) ToolPath {
 		result.Candidate = filepath.Join(installPath, "bin", tool)
 	}
 	result.Path, result.Err = iexec.LookPath(result.Candidate)
-	if result.Err != nil && result.Source == "PATH" {
-		result.Path = ""
-	}
+	if result.Err != nil && result.Source == "PATH" { result.Path = "" }
 	return result
 }
 
@@ -57,22 +55,16 @@ func ValidateToolchain(tc *Toolchain) []error {
 }
 
 func inspectToolPaths(tc *Toolchain, check toolCheck) ([]ToolPath, []error) {
-	if tc == nil {
-		return nil, []error{errors.New("toolchain is nil")}
-	}
+	if tc == nil { return nil, []error{errors.New("toolchain is nil")} }
 	var paths []ToolPath
 	var errs []error
 	for _, entry := range tc.Tools.Entries() {
 		var item ToolPath
 		switch {
 		case *entry.Value != "":
-			if check == checkDefinition {
-				continue
-			}
+			if check == checkDefinition { continue }
 			item = lookupTool(*entry.Value, tc.InstallPath)
-			if item.Err != nil {
-				errs = append(errs, fmt.Errorf("%s %q: %w", strings.ToLower(entry.Name), item.Program, item.Err))
-			}
+			if item.Err != nil { errs = append(errs, fmt.Errorf("%s %q: %w", strings.ToLower(entry.Name), item.Program, item.Err)) }
 		case entry.Required:
 			errs = append(errs, errors.New(strings.ToLower(entry.Name)+" is not configured"))
 		case check == inspectExecutables && entry.Name == "MAKE":

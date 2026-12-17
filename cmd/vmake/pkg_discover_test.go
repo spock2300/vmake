@@ -20,30 +20,20 @@ func TestListNativePackagesAt(t *testing.T) {
 	writePkgTestFile(t, filepath.Join(depsDir, "src", "native", "nosrc", "build.go"), "package main")
 
 	names, err := catalog.ListNativePackagesAt(depsDir, "native")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := strings.Join(names, ","), "libfoo"; got != want {
-		t.Fatalf("native packages = %q, want %q", got, want)
-	}
+	if err != nil { t.Fatal(err) }
+	if got, want := strings.Join(names, ","), "libfoo"; got != want { t.Fatalf("native packages = %q, want %q", got, want) }
 }
 
 func TestSearchNativeRepoWarnsWhenNothingCached(t *testing.T) {
 	previous := projectOverride
 	projectOverride = t.TempDir()
 	t.Cleanup(func() { projectOverride = previous })
-	if err := os.MkdirAll(filepath.Join(projectOverride, ".vmake"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(filepath.Join(projectOverride, ".vmake"), 0755); err != nil { t.Fatal(err) }
 	writePkgTestFile(t, filepath.Join(projectOverride, "configs", "default.json"), `{"version":"1"}`)
 
 	entries, warnings := catalog.SearchNativeRepo(catalogEnv(repo.NewRepoManager(getReposDir())), "test_build", catalog.SearchOptions{}, nil)
-	if len(entries) != 0 {
-		t.Fatalf("entries = %+v", entries)
-	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "no packages cached") {
-		t.Fatalf("warnings = %v", warnings)
-	}
+	if len(entries) != 0 { t.Fatalf("entries = %+v", entries) }
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "no packages cached") { t.Fatalf("warnings = %v", warnings) }
 }
 
 func TestRepoManagerListPackages(t *testing.T) {
@@ -54,15 +44,9 @@ func TestRepoManagerListPackages(t *testing.T) {
 
 	mgr := repo.NewRepoManager(reposDir)
 	names, err := mgr.ListPackages("official")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := strings.Join(names, ","), "cjson,zlib"; got != want {
-		t.Fatalf("registry packages = %q, want %q", got, want)
-	}
-	if _, err := mgr.ListPackages("missing"); err == nil {
-		t.Fatal("missing repository did not fail")
-	}
+	if err != nil { t.Fatal(err) }
+	if got, want := strings.Join(names, ","), "cjson,zlib"; got != want { t.Fatalf("registry packages = %q, want %q", got, want) }
+	if _, err := mgr.ListPackages("missing"); err == nil { t.Fatal("missing repository did not fail") }
 }
 
 func TestPkgStatusReader(t *testing.T) {
@@ -92,19 +76,11 @@ func TestPkgStatusReader(t *testing.T) {
 }`)
 
 	reader, err := newPkgStatusReaderAt(projectDir, depsDir, cacheDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	status := reader.ForPackage("official", "zlib")
-	if status == nil {
-		t.Fatal("missing package status")
-	}
-	if status.Cached != "1.3.1" || status.Locked != "1.3.1" || !status.Installed {
-		t.Fatalf("status = %+v", status)
-	}
-	if got := reader.ForPackage("official", "unknown"); got != nil {
-		t.Fatalf("unknown package status = %+v", got)
-	}
+	if status == nil { t.Fatal("missing package status") }
+	if status.Cached != "1.3.1" || status.Locked != "1.3.1" || !status.Installed { t.Fatalf("status = %+v", status) }
+	if got := reader.ForPackage("official", "unknown"); got != nil { t.Fatalf("unknown package status = %+v", got) }
 }
 
 func TestPkgEntryMatches(t *testing.T) {
@@ -115,32 +91,18 @@ func TestPkgEntryMatches(t *testing.T) {
 		License:     "Apache-2.0",
 	}
 	for _, pattern := range []string{"", "mbed", "official/mbedtls", "tls", "apache", "2.0"} {
-		if !catalog.EntryMatches(entry, pattern) {
-			t.Errorf("pattern %q did not match", pattern)
-		}
+		if !catalog.EntryMatches(entry, pattern) { t.Errorf("pattern %q did not match", pattern) }
 	}
-	if catalog.EntryMatches(entry, "zlib") {
-		t.Error("unrelated pattern matched")
-	}
+	if catalog.EntryMatches(entry, "zlib") { t.Error("unrelated pattern matched") }
 }
 
 func TestSplitPkgShowArg(t *testing.T) {
 	repoName, pkgName, version, err := splitPkgShowArg("official/zlib@1.3.1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if repoName != "official" || pkgName != "zlib" || version != "1.3.1" {
-		t.Fatalf("split = %q %q %q", repoName, pkgName, version)
-	}
-	if _, _, _, err := splitPkgShowArg("official"); err == nil {
-		t.Fatal("invalid reference did not fail")
-	}
-	if _, _, _, err := splitPkgShowArg("official/zlib@"); err == nil {
-		t.Fatal("empty version did not fail")
-	}
-	if _, _, _, err := splitPkgShowArg("subtest/mother/sub_a"); err == nil || !strings.Contains(err.Error(), "module container") {
-		t.Fatalf("container member error = %v", err)
-	}
+	if err != nil { t.Fatal(err) }
+	if repoName != "official" || pkgName != "zlib" || version != "1.3.1" { t.Fatalf("split = %q %q %q", repoName, pkgName, version) }
+	if _, _, _, err := splitPkgShowArg("official"); err == nil { t.Fatal("invalid reference did not fail") }
+	if _, _, _, err := splitPkgShowArg("official/zlib@"); err == nil { t.Fatal("empty version did not fail") }
+	if _, _, _, err := splitPkgShowArg("subtest/mother/sub_a"); err == nil || !strings.Contains(err.Error(), "module container") { t.Fatalf("container member error = %v", err) }
 }
 
 func TestWritePkgSearchTable(t *testing.T) {
@@ -162,22 +124,14 @@ func TestWritePkgSearchTable(t *testing.T) {
 		}},
 	}
 	var out bytes.Buffer
-	if err := writePkgSearchTable(&out, result, pkgSearchOptions{details: true, forProject: true}); err != nil {
-		t.Fatal(err)
-	}
+	if err := writePkgSearchTable(&out, result, pkgSearchOptions{details: true, forProject: true}); err != nil { t.Fatal(err) }
 	for _, want := range []string{"REPO", "PACKAGE", "LATEST", "LICENSE", "DESCRIPTION", "STATUS", "official", "zlib", "native (cached)", "cached 1.3.1, locked 1.3.1"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("output missing %q:\n%s", want, out.String())
-		}
+		if !strings.Contains(out.String(), want) { t.Errorf("output missing %q:\n%s", want, out.String()) }
 	}
 
 	out.Reset()
-	if err := writePkgSearchTable(&out, &pkgSearchResult{Packages: []pkgSearchEntry{}}, pkgSearchOptions{pattern: "tls"}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), `No packages matching "tls".`) {
-		t.Fatalf("empty output = %q", out.String())
-	}
+	if err := writePkgSearchTable(&out, &pkgSearchResult{Packages: []pkgSearchEntry{}}, pkgSearchOptions{pattern: "tls"}); err != nil { t.Fatal(err) }
+	if !strings.Contains(out.String(), `No packages matching "tls".`) { t.Fatalf("empty output = %q", out.String()) }
 }
 
 func TestPkgSearchJSONStableSource(t *testing.T) {
@@ -192,16 +146,10 @@ func TestPkgSearchJSONStableSource(t *testing.T) {
 		}},
 		Warnings: []string{},
 	}
-	if err := writePkgJSON(&out, result); err != nil {
-		t.Fatal(err)
-	}
+	if err := writePkgJSON(&out, result); err != nil { t.Fatal(err) }
 	got := out.String()
-	if !strings.Contains(got, `"source": "native"`) || !strings.Contains(got, `"cached": true`) {
-		t.Fatalf("native source JSON = %s", got)
-	}
-	if strings.Contains(got, "native (cached)") {
-		t.Fatalf("JSON contains display label: %s", got)
-	}
+	if !strings.Contains(got, `"source": "native"`) || !strings.Contains(got, `"cached": true`) { t.Fatalf("native source JSON = %s", got) }
+	if strings.Contains(got, "native (cached)") { t.Fatalf("JSON contains display label: %s", got) }
 }
 
 func TestRepoScriptTrusted(t *testing.T) {
@@ -210,25 +158,15 @@ func TestRepoScriptTrusted(t *testing.T) {
 	t.Cleanup(func() { vmakeDir = previous })
 	t.Setenv("VMAKE_TRUST_ALL", "")
 
-	if trusted, err := repoScriptTrusted("official"); err != nil || trusted {
-		t.Fatalf("untrusted result = %v, %v", trusted, err)
-	}
+	if trusted, err := repoScriptTrusted("official"); err != nil || trusted { t.Fatalf("untrusted result = %v, %v", trusted, err) }
 	store, err := openTrustStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Trust(trustKindRepo, "official", ""); err != nil {
-		t.Fatal(err)
-	}
-	if trusted, err := repoScriptTrusted("official"); err != nil || !trusted {
-		t.Fatalf("trusted result = %v, %v", trusted, err)
-	}
+	if err != nil { t.Fatal(err) }
+	if err := store.Trust(trustKindRepo, "official", ""); err != nil { t.Fatal(err) }
+	if trusted, err := repoScriptTrusted("official"); err != nil || !trusted { t.Fatalf("trusted result = %v, %v", trusted, err) }
 }
 
 func TestLoadPkgShowFailsWhenTrustedScriptFails(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 	previous := vmakeDir
 	vmakeDir = t.TempDir()
 	t.Cleanup(func() { vmakeDir = previous })
@@ -250,23 +188,13 @@ func Main(p *api.Package) {
 	runGitLine(t, repoDir, "commit", "-q", "-m", "v1")
 
 	result, err := loadPkgShow("official", "broken", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Trusted || result.Warning == "" {
-		t.Fatalf("untrusted result = %+v", result)
-	}
+	if err != nil { t.Fatal(err) }
+	if result.Trusted || result.Warning == "" { t.Fatalf("untrusted result = %+v", result) }
 
 	store, err := openTrustStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Trust(trustKindRepo, "official", ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadPkgShow("official", "broken", ""); err == nil {
-		t.Fatal("trusted script failure did not fail the command")
-	}
+	if err != nil { t.Fatal(err) }
+	if err := store.Trust(trustKindRepo, "official", ""); err != nil { t.Fatal(err) }
+	if _, err := loadPkgShow("official", "broken", ""); err == nil { t.Fatal("trusted script failure did not fail the command") }
 }
 
 func TestWritePkgJSON(t *testing.T) {
@@ -277,27 +205,15 @@ func TestWritePkgJSON(t *testing.T) {
 		Name:          "zlib",
 		Add:           `p.AddRequires("official/zlib >= 1.3")`,
 	}
-	if err := writePkgJSON(&out, result); err != nil {
-		t.Fatal(err)
-	}
+	if err := writePkgJSON(&out, result); err != nil { t.Fatal(err) }
 	var decoded map[string]any
-	if err := json.Unmarshal(out.Bytes(), &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded["schemaVersion"].(float64) != 1 {
-		t.Fatalf("decoded = %#v", decoded)
-	}
-	if !strings.Contains(out.String(), `>= 1.3`) {
-		t.Fatalf("JSON escaped the constraint: %s", out.String())
-	}
+	if err := json.Unmarshal(out.Bytes(), &decoded); err != nil { t.Fatal(err) }
+	if decoded["schemaVersion"].(float64) != 1 { t.Fatalf("decoded = %#v", decoded) }
+	if !strings.Contains(out.String(), `>= 1.3`) { t.Fatalf("JSON escaped the constraint: %s", out.String()) }
 }
 
 func writePkgTestFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil { t.Fatal(err) }
 }

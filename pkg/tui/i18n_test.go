@@ -31,19 +31,13 @@ func toggleLanguageForTest(t *testing.T, m *Model) {
 	m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyDown})
 	model, _ := m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyEnter})
 	got, ok := model.(*Model)
-	if !ok {
-		t.Fatalf("language selector returned %T, want *Model", model)
-	}
-	if got.language != languageChinese {
-		t.Fatalf("language selector language = %d, want Chinese", got.language)
-	}
+	if !ok { t.Fatalf("language selector returned %T, want *Model", model) }
+	if got.language != languageChinese { t.Fatalf("language selector language = %d, want Chinese", got.language) }
 	got.openLanguageSelector()
 	got.handleOverlayKey(tea.KeyMsg{Type: tea.KeyUp})
 	model, _ = got.handleOverlayKey(tea.KeyMsg{Type: tea.KeyEnter})
 	got = model.(*Model)
-	if got.language != languageEnglish {
-		t.Fatalf("second selector language = %d, want English", got.language)
-	}
+	if got.language != languageEnglish { t.Fatalf("second selector language = %d, want English", got.language) }
 }
 
 func TestLanguageTogglePreservesInteractionState(t *testing.T) {
@@ -59,9 +53,7 @@ func TestLanguageTogglePreservesInteractionState(t *testing.T) {
 				m.treeCursor = 0
 			},
 			check: func(t *testing.T, m *Model) {
-				if m.focusArea != 0 || m.treeCursor != 0 {
-					t.Fatalf("tree state changed: focus=%d cursor=%d", m.focusArea, m.treeCursor)
-				}
+				if m.focusArea != 0 || m.treeCursor != 0 { t.Fatalf("tree state changed: focus=%d cursor=%d", m.focusArea, m.treeCursor) }
 			},
 		},
 		{
@@ -71,9 +63,7 @@ func TestLanguageTogglePreservesInteractionState(t *testing.T) {
 				m.optCursor = 1
 			},
 			check: func(t *testing.T, m *Model) {
-				if m.focusArea != 1 || m.optCursor != 1 {
-					t.Fatalf("options state changed: focus=%d cursor=%d", m.focusArea, m.optCursor)
-				}
+				if m.focusArea != 1 || m.optCursor != 1 { t.Fatalf("options state changed: focus=%d cursor=%d", m.focusArea, m.optCursor) }
 			},
 		},
 		{
@@ -86,9 +76,7 @@ func TestLanguageTogglePreservesInteractionState(t *testing.T) {
 				m.editCursor = len(m.editInput)
 			},
 			check: func(t *testing.T, m *Model) {
-				if !m.editing || m.editInput != "partial" || m.editCursor != len(m.editInput) {
-					t.Fatalf("edit state changed: editing=%v input=%q cursor=%d", m.editing, m.editInput, m.editCursor)
-				}
+				if !m.editing || m.editInput != "partial" || m.editCursor != len(m.editInput) { t.Fatalf("edit state changed: editing=%v input=%q cursor=%d", m.editing, m.editInput, m.editCursor) }
 			},
 		},
 		{
@@ -98,9 +86,7 @@ func TestLanguageTogglePreservesInteractionState(t *testing.T) {
 				m.filterInput = "app"
 			},
 			check: func(t *testing.T, m *Model) {
-				if !m.filterActive || m.filterInput != "app" {
-					t.Fatalf("filter state changed: active=%v input=%q", m.filterActive, m.filterInput)
-				}
+				if !m.filterActive || m.filterInput != "app" { t.Fatalf("filter state changed: active=%v input=%q", m.filterActive, m.filterInput) }
 			},
 		},
 		{
@@ -110,9 +96,7 @@ func TestLanguageTogglePreservesInteractionState(t *testing.T) {
 				m.confirmBtn = 1
 			},
 			check: func(t *testing.T, m *Model) {
-				if !m.confirmQuit || m.confirmBtn != 1 {
-					t.Fatalf("confirm state changed: quit=%v button=%d", m.confirmQuit, m.confirmBtn)
-				}
+				if !m.confirmQuit || m.confirmBtn != 1 { t.Fatalf("confirm state changed: quit=%v button=%d", m.confirmQuit, m.confirmBtn) }
 			},
 		},
 	}
@@ -122,15 +106,11 @@ func TestLanguageTogglePreservesInteractionState(t *testing.T) {
 			m := newLanguageTestModel()
 			tt.setup(&m)
 			toggleLanguageForTest(t, &m)
-			if m.language != languageEnglish {
-				t.Fatal("toggle helper should leave model in English")
-			}
+			if m.language != languageEnglish { t.Fatal("toggle helper should leave model in English") }
 			m.openLanguageSelector()
 			m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyDown})
 			m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyEnter})
-			if m.language != languageChinese {
-				t.Fatal("language selector should switch model back to Chinese")
-			}
+			if m.language != languageChinese { t.Fatal("language selector should switch model back to Chinese") }
 			tt.check(t, &m)
 		})
 	}
@@ -142,26 +122,20 @@ func TestChineseRenderingAndEnglishToggle(t *testing.T) {
 
 	view := stripAnsi(m.View())
 	for _, want := range []string{"VMake 配置", "软件包", "选项", "导航", "语言: 中文"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("Chinese view missing %q:\n%s", want, view)
-		}
+		if !strings.Contains(view, want) { t.Fatalf("Chinese view missing %q:\n%s", want, view) }
 	}
 
 	m.confirmQuit = true
 	confirm := stripAnsi(m.View())
 	for _, want := range []string{"有未保存的修改", "保存", "放弃"} {
-		if !strings.Contains(confirm, want) {
-			t.Fatalf("Chinese confirmation missing %q:\n%s", want, confirm)
-		}
+		if !strings.Contains(confirm, want) { t.Fatalf("Chinese confirmation missing %q:\n%s", want, confirm) }
 	}
 
 	m.confirmQuit = false
 	m.language = languageEnglish
 	view = stripAnsi(m.View())
 	for _, want := range []string{"VMake Configuration", "Packages", "Options", "navigate", "Language: English"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("English view missing %q:\n%s", want, view)
-		}
+		if !strings.Contains(view, want) { t.Fatalf("English view missing %q:\n%s", want, view) }
 	}
 }
 
@@ -171,9 +145,7 @@ func TestChineseOverlayHint(t *testing.T) {
 	m.openChoiceOverlay("level", []string{"debug", "release"})
 	view := stripAnsi(m.View())
 	for _, want := range []string{"导航", "选择", "取消"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("Chinese choice overlay missing %q:\n%s", want, view)
-		}
+		if !strings.Contains(view, want) { t.Fatalf("Chinese choice overlay missing %q:\n%s", want, view) }
 	}
 }
 
@@ -183,12 +155,8 @@ func TestLanguageSelectorOpensFromHeader(t *testing.T) {
 	x, y, _ := renderedLanguageSelector(t, m.View(), "[Language: English ▼]")
 	model, _ := m.handleMouse(tea.MouseMsg{X: x, Y: y, Type: tea.MouseLeft, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = *model.(*Model)
-	if m.overlay != overlayLanguage {
-		t.Fatalf("header language selector opened overlay %d, want language overlay", m.overlay)
-	}
+	if m.overlay != overlayLanguage { t.Fatalf("header language selector opened overlay %d, want language overlay", m.overlay) }
 	m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyDown})
 	m.handleOverlayKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.language != languageChinese {
-		t.Fatalf("language selector selected %d, want Chinese", m.language)
-	}
+	if m.language != languageChinese { t.Fatalf("language selector selected %d, want Chinese", m.language) }
 }

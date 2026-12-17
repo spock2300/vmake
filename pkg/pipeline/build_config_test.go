@@ -37,9 +37,7 @@ func localNode(name string, deps ...string) *resolver.PackageNode {
 func remoteNode(name string, deps ...string) *resolver.PackageNode {
 	src := buildscript.NewSource(name, "/p/"+name+"/build.go", "/p/"+name, api.SourceRemote)
 	container := name
-	if repoName, _, ok := api.SplitPackageRef(name); ok {
-		container = repoName
-	}
+	if repoName, _, ok := api.SplitPackageRef(name); ok { container = repoName }
 	return &resolver.PackageNode{
 		ID:        name,
 		Container: container,
@@ -53,12 +51,8 @@ func remoteNode(name string, deps ...string) *resolver.PackageNode {
 func TestCollectNeededEmptyGraph(t *testing.T) {
 	graph := &resolver.Graph{Packages: map[string]*resolver.PackageNode{}}
 	needed, err := computeReachable(graph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(needed) != 0 {
-		t.Errorf("empty graph should produce empty needed, got %v", needed)
-	}
+	if err != nil { t.Fatal(err) }
+	if len(needed) != 0 { t.Errorf("empty graph should produce empty needed, got %v", needed) }
 }
 
 func TestCollectNeededSingleRootExplicit(t *testing.T) {
@@ -72,12 +66,8 @@ func TestCollectNeededSingleRootExplicit(t *testing.T) {
 		},
 	}
 	needed, err := computeReachable(graph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(needed) != 1 {
-		t.Fatalf("with explicit root, only root should be seed: got %v", needed)
-	}
+	if err != nil { t.Fatal(err) }
+	if len(needed) != 1 { t.Fatalf("with explicit root, only root should be seed: got %v", needed) }
 	if !needed["//app"] {
 		t.Error("//app should be the seed")
 	}
@@ -96,12 +86,8 @@ func TestCollectNeededBFSFromRoot(t *testing.T) {
 		},
 	}
 	needed, err := computeReachable(graph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !needed["//app"] || !needed["//lib"] || !needed["official/remote-pkg"] {
-		t.Errorf("BFS should reach all deps: got %v", needed)
-	}
+	if err != nil { t.Fatal(err) }
+	if !needed["//app"] || !needed["//lib"] || !needed["official/remote-pkg"] { t.Errorf("BFS should reach all deps: got %v", needed) }
 }
 
 func TestCollectNeededExcludesUnreachable(t *testing.T) {
@@ -115,15 +101,9 @@ func TestCollectNeededExcludesUnreachable(t *testing.T) {
 		},
 	}
 	needed, err := computeReachable(graph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if needed["//orphan"] {
-		t.Error("orphan (no one depends on it) should not be needed")
-	}
-	if !needed["//app"] {
-		t.Error("root should be needed")
-	}
+	if err != nil { t.Fatal(err) }
+	if needed["//orphan"] { t.Error("orphan (no one depends on it) should not be needed") }
+	if !needed["//app"] { t.Error("root should be needed") }
 }
 
 func TestCollectNeededLibraryOnlyStillPulledInViaBFS(t *testing.T) {
@@ -137,15 +117,9 @@ func TestCollectNeededLibraryOnlyStillPulledInViaBFS(t *testing.T) {
 		},
 	}
 	needed, err := computeReachable(graph)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !needed["//app"] {
-		t.Error("consumer with requires should be needed")
-	}
-	if !needed["//lib"] {
-		t.Error("library-only package reachable via BFS should still be needed")
-	}
+	if err != nil { t.Fatal(err) }
+	if !needed["//app"] { t.Error("consumer with requires should be needed") }
+	if !needed["//lib"] { t.Error("library-only package reachable via BFS should still be needed") }
 }
 
 func TestCollectNeededMultipleManifestRoots(t *testing.T) {
@@ -159,9 +133,7 @@ func TestCollectNeededMultipleManifestRoots(t *testing.T) {
 		},
 	}
 	needed, err := computeReachable(graph)
-	if err != nil {
-		t.Fatalf("multiple manifest roots should succeed: %v", err)
-	}
+	if err != nil { t.Fatalf("multiple manifest roots should succeed: %v", err) }
 	if !needed["//app1"] || !needed["//app2"] {
 		t.Fatalf("needed = %v, want both //app1 and //app2", needed)
 	}
@@ -197,17 +169,11 @@ func TestRestoreKConfigFilesNoEntrySkips(t *testing.T) {
 		(&api.KConfigEntry{}).SetConfigPath(".config").SetSrcDir(dir),
 	}
 
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatalf("restoreKConfigFiles: %v", err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatalf("restoreKConfigFiles: %v", err) }
 
 	data, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("preexisting .config should NOT be deleted when no config.json entry: %v", err)
-	}
-	if string(data) != "preexisting" {
-		t.Errorf("file content = %q, want preexisting", string(data))
-	}
+	if err != nil { t.Fatalf("preexisting .config should NOT be deleted when no config.json entry: %v", err) }
+	if string(data) != "preexisting" { t.Errorf("file content = %q, want preexisting", string(data)) }
 }
 
 func TestRestoreKConfigFilesEmptyKConfigIsNeutral(t *testing.T) {
@@ -221,13 +187,9 @@ func TestRestoreKConfigFilesEmptyKConfigIsNeutral(t *testing.T) {
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: ""})
 
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatalf("restoreKConfigFiles: %v", err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatalf("restoreKConfigFiles: %v", err) }
 
-	if data, err := os.ReadFile(configPath); err != nil || string(data) != "preexisting" {
-		t.Errorf("neutral entry changed .config: %q %v", data, err)
-	}
+	if data, err := os.ReadFile(configPath); err != nil || string(data) != "preexisting" { t.Errorf("neutral entry changed .config: %q %v", data, err) }
 }
 
 func TestRestoreKConfigFilesWritesWhenChanged(t *testing.T) {
@@ -240,14 +202,10 @@ func TestRestoreKConfigFilesWritesWhenChanged(t *testing.T) {
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_NEW=y\n"})
 
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatalf("restoreKConfigFiles: %v", err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatalf("restoreKConfigFiles: %v", err) }
 
 	data, _ := os.ReadFile(configPath)
-	if string(data) != "CONFIG_NEW=y\n" {
-		t.Errorf("written content = %q, want CONFIG_NEW=y", string(data))
-	}
+	if string(data) != "CONFIG_NEW=y\n" { t.Errorf("written content = %q, want CONFIG_NEW=y", string(data)) }
 }
 
 func TestRestoreKConfigFilesSkipsWhenContentMatches(t *testing.T) {
@@ -263,14 +221,10 @@ func TestRestoreKConfigFilesSkipsWhenContentMatches(t *testing.T) {
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_SAME=y\n"})
 
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatal(err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatal(err) }
 
 	newInfo, _ := os.Stat(configPath)
-	if !newInfo.ModTime().Equal(origMtime) {
-		t.Errorf("file was rewritten; mtime should be preserved to avoid stamp invalidation")
-	}
+	if !newInfo.ModTime().Equal(origMtime) { t.Errorf("file was rewritten; mtime should be preserved to avoid stamp invalidation") }
 }
 
 func TestRestoreKConfigFilesAppliesPatches(t *testing.T) {
@@ -286,41 +240,27 @@ func TestRestoreKConfigFilesAppliesPatches(t *testing.T) {
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_OLD=n\n"})
 
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatal(err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatal(err) }
 
 	data, _ := os.ReadFile(configPath)
-	if string(data) != "CONFIG_OLD=y\n" {
-		t.Errorf("patched content = %q, want CONFIG_OLD=y", string(data))
-	}
-	if _, err := os.Stat(configPath + ".tmp"); !os.IsNotExist(err) {
-		t.Errorf("temporary file should not remain, stat err = %v", err)
-	}
+	if string(data) != "CONFIG_OLD=y\n" { t.Errorf("patched content = %q, want CONFIG_OLD=y", string(data)) }
+	if _, err := os.Stat(configPath + ".tmp"); !os.IsNotExist(err) { t.Errorf("temporary file should not remain, stat err = %v", err) }
 }
 
 func TestResolveToolchainNamePrecedence(t *testing.T) {
 	cfg := &config.ConfigFile{Global: &config.GlobalConfig{Toolchain: "arm-gcc"}}
 	got := ResolveToolchainName(cfg, "explicit-tc", "")
-	if got != "explicit-tc" {
-		t.Errorf("flag should win: got %q", got)
-	}
+	if got != "explicit-tc" { t.Errorf("flag should win: got %q", got) }
 
 	got = ResolveToolchainName(cfg, "", "")
-	if got != "arm-gcc" {
-		t.Errorf("config should be fallback: got %q", got)
-	}
+	if got != "arm-gcc" { t.Errorf("config should be fallback: got %q", got) }
 
 	cfg.Global.Toolchain = ""
 	got = ResolveToolchainName(cfg, "", "chip-tc")
-	if got != "chip-tc" {
-		t.Errorf("chip fallback should be used: got %q", got)
-	}
+	if got != "chip-tc" { t.Errorf("chip fallback should be used: got %q", got) }
 
 	got = ResolveToolchainName(cfg, "", "")
-	if got != "host" {
-		t.Errorf("default should be host: got %q", got)
-	}
+	if got != "host" { t.Errorf("default should be host: got %q", got) }
 }
 
 func TestResolveWithDefault(t *testing.T) {
@@ -351,19 +291,11 @@ func TestMakeLocalPkgDirsLayout(t *testing.T) {
 		Facts:     LayoutFacts{FlagsHash: "gh"},
 		Ready:     true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	dirs := &layout.Dirs
-	if dirs.SourceDir != "/script" {
-		t.Errorf("SourceDir = %q", dirs.SourceDir)
-	}
-	if dirs.InstallDir != "" {
-		t.Errorf("local pkgs should not have InstallDir, got %q", dirs.InstallDir)
-	}
-	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/script/build/")) {
-		t.Errorf("BuildDir should be under /script/build/: got %q", dirs.BuildDir)
-	}
+	if dirs.SourceDir != "/script" { t.Errorf("SourceDir = %q", dirs.SourceDir) }
+	if dirs.InstallDir != "" { t.Errorf("local pkgs should not have InstallDir, got %q", dirs.InstallDir) }
+	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/script/build/")) { t.Errorf("BuildDir should be under /script/build/: got %q", dirs.BuildDir) }
 }
 
 func TestMakeRemotePkgDirsLayout(t *testing.T) {
@@ -377,22 +309,12 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 		Facts:      material,
 		Ready:      true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	dirs := &layout.Dirs
-	if want := filepath.Join("/vd", "src"); dirs.SourceDir != want {
-		t.Errorf("SourceDir = %q, want %q", dirs.SourceDir, want)
-	}
-	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/vd/out/")) {
-		t.Errorf("BuildDir should be under /vd/out/: got %q", dirs.BuildDir)
-	}
-	if !stringsContains(dirs.InstallDir, filepath.FromSlash("/vd/out/")) {
-		t.Errorf("InstallDir should be under /vd/out/: got %q", dirs.InstallDir)
-	}
-	if dirs.InstallDir == "" {
-		t.Error("remote pkg should have InstallDir")
-	}
+	if want := filepath.Join("/vd", "src"); dirs.SourceDir != want { t.Errorf("SourceDir = %q, want %q", dirs.SourceDir, want) }
+	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/vd/out/")) { t.Errorf("BuildDir should be under /vd/out/: got %q", dirs.BuildDir) }
+	if !stringsContains(dirs.InstallDir, filepath.FromSlash("/vd/out/")) { t.Errorf("InstallDir should be under /vd/out/: got %q", dirs.InstallDir) }
+	if dirs.InstallDir == "" { t.Error("remote pkg should have InstallDir") }
 	member, err := layoutFor(layoutInput{
 		SourceDir:  filepath.Join("/vd", "src", "nested", "member"),
 		OutputBase: filepath.Join("/vd", "out", "nested-member"),
@@ -402,12 +324,8 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 		Facts:      material,
 		Ready:      true,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join("/vd", "src", "nested", "member"); member.Dirs.SourceDir != want {
-		t.Errorf("member SourceDir = %q, want %q", member.Dirs.SourceDir, want)
-	}
+	if err != nil { t.Fatal(err) }
+	if want := filepath.Join("/vd", "src", "nested", "member"); member.Dirs.SourceDir != want { t.Errorf("member SourceDir = %q, want %q", member.Dirs.SourceDir, want) }
 }
 
 func TestCollectAllPkgOptionsFiltersByNeeded(t *testing.T) {
@@ -421,12 +339,8 @@ func TestCollectAllPkgOptionsFiltersByNeeded(t *testing.T) {
 
 	needed := map[string]bool{"needed": true}
 	got := collectAllPkgOptions(ctx, needed)
-	if _, exists := got["needed"]; !exists {
-		t.Error("needed package missing")
-	}
-	if _, exists := got["unneeded"]; exists {
-		t.Error("unneeded package should be filtered out")
-	}
+	if _, exists := got["needed"]; !exists { t.Error("needed package missing") }
+	if _, exists := got["unneeded"]; exists { t.Error("unneeded package should be filtered out") }
 }
 
 func stringsContains(s, sub string) bool {
@@ -435,9 +349,7 @@ func stringsContains(s, sub string) bool {
 
 func sortStringSearch(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
+		if s[i:i+len(sub)] == sub { return true }
 	}
 	return false
 }
@@ -455,22 +367,12 @@ func TestRestoreKConfigFilesKeepsPatchedMtime(t *testing.T) {
 	}
 	config.SetEntry(ctx.Config, "p", &config.EntryConfig{KConfig: "CONFIG_OLD=n\n"})
 
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatal(err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatal(err) }
 	first, err := os.Stat(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	time.Sleep(10 * time.Millisecond)
-	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil {
-		t.Fatal(err)
-	}
+	if err := restoreKConfigFiles(ctx, pkgDirs, needed); err != nil { t.Fatal(err) }
 	second, err := os.Stat(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !first.ModTime().Equal(second.ModTime()) {
-		t.Fatalf("patched file rewritten: %v -> %v", first.ModTime(), second.ModTime())
-	}
+	if err != nil { t.Fatal(err) }
+	if !first.ModTime().Equal(second.ModTime()) { t.Fatalf("patched file rewritten: %v -> %v", first.ModTime(), second.ModTime()) }
 }

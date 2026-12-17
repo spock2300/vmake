@@ -19,12 +19,8 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 	}
 
 	pkg, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatalf("LoadBuildScript failed: %v", err)
-	}
-	if pkg == nil {
-		t.Fatal("LoadBuildScript returned nil package")
-	}
+	if err != nil { t.Fatalf("LoadBuildScript failed: %v", err) }
+	if pkg == nil { t.Fatal("LoadBuildScript returned nil package") }
 
 	info := api.BindPackageInfo(pkg)
 	t.Logf("package name: %s", info.Name)
@@ -34,23 +30,15 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 		WorkDir: dir,
 		Facts:   testBuildFacts(t, pkg, "01_simple_c", dir),
 	})
-	if err != nil {
-		t.Fatalf("BindEvalBuild failed: %v", err)
-	}
+	if err != nil { t.Fatalf("BindEvalBuild failed: %v", err) }
 
 	targets := res.Targets
 	t.Logf("targets after exec: %d", len(targets))
 
-	if len(targets) != 1 {
-		t.Fatalf("expected 1 target, got %d", len(targets))
-	}
+	if len(targets) != 1 { t.Fatalf("expected 1 target, got %d", len(targets)) }
 	tgt, ok := targets["hello"]
-	if !ok {
-		t.Fatalf("expected target named 'hello', got keys: %v", targetKeys(targets))
-	}
-	if tgt.Kind() != api.TargetBinary {
-		t.Errorf("expected target kind TargetBinary, got %v", tgt.Kind())
-	}
+	if !ok { t.Fatalf("expected target named 'hello', got keys: %v", targetKeys(targets)) }
+	if tgt.Kind() != api.TargetBinary { t.Errorf("expected target kind TargetBinary, got %v", tgt.Kind()) }
 }
 
 func TestLoadBuildScriptChipProfile(t *testing.T) {
@@ -69,21 +57,13 @@ func Main(p *api.Package) {
 }
 `
 	path := filepath.Join(dir, "build.go")
-	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(path, []byte(script), 0644); err != nil { t.Fatal(err) }
 	src := Source{Name: "chip", Path: path, Dir: dir, Origin: api.SourceLocal}
 	pkg, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	cfgRes, err := api.BindEvalConfig(pkg, "chip", dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfgRes.HasChipProfile {
-		t.Fatal("chip profile not recorded")
-	}
+	if err != nil { t.Fatal(err) }
+	if !cfgRes.HasChipProfile { t.Fatal("chip profile not recorded") }
 	profile := cfgRes.ChipProfile
 	if profile.Name != "chip-a" || profile.PreferredToolchain != "tc-a" ||
 		profile.TargetOS != "none" || profile.TargetTriple != "triple-a" {
@@ -105,33 +85,21 @@ func Main(p *api.Package) {
 }
 `
 	path := filepath.Join(seed, "build.go")
-	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(path, []byte(script), 0644); err != nil { t.Fatal(err) }
 	src := NewSource("native/sample", path, seed, api.SourceRemote)
 	src.Repo = "native/sample"
 	src.URL = "https://example.invalid/sample.git"
 	src.Commit = strings.Repeat("0", 40)
 	pkg, err := LoadBuildScriptWithTrust(*src, func(Source) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: workspace, Facts: testBuildFacts(t, pkg, "native/sample", workspace)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(seed, "generated.txt")); !os.IsNotExist(err) {
-		t.Fatalf("runtime write reached source seed: %v", err)
-	}
-	if data, err := os.ReadFile(filepath.Join(workspace, "generated.txt")); err != nil || string(data) != "workspace" {
-		t.Fatalf("runtime write missed workspace: %q, %v", data, err)
-	}
+	if err != nil { t.Fatal(err) }
+	if _, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: workspace, Facts: testBuildFacts(t, pkg, "native/sample", workspace)}); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(filepath.Join(seed, "generated.txt")); !os.IsNotExist(err) { t.Fatalf("runtime write reached source seed: %v", err) }
+	if data, err := os.ReadFile(filepath.Join(workspace, "generated.txt")); err != nil || string(data) != "workspace" { t.Fatalf("runtime write missed workspace: %q, %v", data, err) }
 }
 
 func targetKeys(m map[string]*api.Target) []string {
 	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
+	for k := range m { keys = append(keys, k) }
 	return keys
 }
 
@@ -167,36 +135,24 @@ func getFlags() []string {
 	}
 
 	pkg, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatalf("LoadBuildScript failed: %v", err)
-	}
+	if err != nil { t.Fatalf("LoadBuildScript failed: %v", err) }
 
 	res, err := api.BindEvalBuild(api.BindBuildInput{
 		WorkDir: dir,
 		Facts:   testBuildFacts(t, pkg, "multifile_test", dir),
 	})
-	if err != nil {
-		t.Fatalf("BindEvalBuild failed: %v", err)
-	}
+	if err != nil { t.Fatalf("BindEvalBuild failed: %v", err) }
 
 	targets := res.Targets
-	if len(targets) != 1 {
-		t.Fatalf("expected 1 target, got %d: %v", len(targets), targetKeys(targets))
-	}
+	if len(targets) != 1 { t.Fatalf("expected 1 target, got %d: %v", len(targets), targetKeys(targets)) }
 	tgt := targets["app"]
-	if tgt == nil {
-		t.Fatal("expected target 'app'")
-	}
+	if tgt == nil { t.Fatal("expected target 'app'") }
 	cflags := tgt.CFlags()
 	found := false
 	for _, f := range cflags {
-		if f == "-Wall" {
-			found = true
-		}
+		if f == "-Wall" { found = true }
 	}
-	if !found {
-		t.Errorf("expected -Wall in cflags from helpers.go, got: %v", cflags)
-	}
+	if !found { t.Errorf("expected -Wall in cflags from helpers.go, got: %v", cflags) }
 }
 
 func TestLoadBuildScript_CompleteAPI(t *testing.T) {
@@ -209,33 +165,23 @@ func TestLoadBuildScript_CompleteAPI(t *testing.T) {
 	}
 
 	pkg, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatalf("LoadBuildScript failed: %v", err)
-	}
+	if err != nil { t.Fatalf("LoadBuildScript failed: %v", err) }
 
 	cfgRes, err := api.BindEvalConfig(pkg, "06_complete_api", dir)
-	if err != nil {
-		t.Fatalf("BindEvalConfig failed: %v", err)
-	}
+	if err != nil { t.Fatalf("BindEvalConfig failed: %v", err) }
 
 	opts := cfgRes.Options
-	if len(opts) != 11 {
-		t.Errorf("expected 11 options, got %d", len(opts))
-	}
+	if len(opts) != 11 { t.Errorf("expected 11 options, got %d", len(opts)) }
 
 	buildRes, err := api.BindEvalBuild(api.BindBuildInput{
 		WorkDir: dir,
 		Facts:   testBuildFacts(t, pkg, "06_complete_api", dir),
 		Options: opts,
 	})
-	if err != nil {
-		t.Fatalf("BindEvalBuild failed: %v", err)
-	}
+	if err != nil { t.Fatalf("BindEvalBuild failed: %v", err) }
 
 	targets := buildRes.Targets
-	if len(targets) < 4 {
-		t.Errorf("expected at least 4 targets, got %d: %v", len(targets), targetKeys(targets))
-	}
+	if len(targets) < 4 { t.Errorf("expected at least 4 targets, got %d: %v", len(targets), targetKeys(targets)) }
 }
 
 func TestRemoteBuildScriptRequiresRepositoryAndTrust(t *testing.T) {
@@ -245,18 +191,10 @@ func TestRemoteBuildScriptRequiresRepositoryAndTrust(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {}
 `
-	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(path, []byte(script), 0644); err != nil { t.Fatal(err) }
 	src := NewSource("remote", path, dir, api.SourceRemote)
-	if _, err := LoadBuildScript(*src); err == nil {
-		t.Fatal("remote script without repository identity was loaded")
-	}
+	if _, err := LoadBuildScript(*src); err == nil { t.Fatal("remote script without repository identity was loaded") }
 	src.Repo = "native/remote"
-	if _, err := LoadBuildScript(*src); err == nil {
-		t.Fatal("remote script without trust checker was loaded")
-	}
-	if _, err := LoadBuildScriptWithTrust(*src, func(Source) error { return nil }); err != nil {
-		t.Fatalf("trusted remote script failed: %v", err)
-	}
+	if _, err := LoadBuildScript(*src); err == nil { t.Fatal("remote script without trust checker was loaded") }
+	if _, err := LoadBuildScriptWithTrust(*src, func(Source) error { return nil }); err != nil { t.Fatalf("trusted remote script failed: %v", err) }
 }

@@ -2,9 +2,7 @@ package toolchain
 
 import "runtime"
 
-func GetBuiltinHost() *Toolchain {
-	return builtinHostFor(runtime.GOOS)
-}
+func GetBuiltinHost() *Toolchain { return builtinHostFor(runtime.GOOS) }
 
 func builtinHostFor(goos string) *Toolchain {
 	tc := &Toolchain{

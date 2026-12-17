@@ -26,9 +26,7 @@ type noopLogger struct{}
 
 func (noopLogger) Debug(string, ...any) {}
 
-func (noopLogger) Error(format string, args ...any) {
-	fmt.Fprintf(errWriter(), format+"\n", args...)
-}
+func (noopLogger) Error(format string, args ...any) { fmt.Fprintf(errWriter(), format+"\n", args...) }
 
 func (noopLogger) Fatal(format string, args ...any) {
 	fmt.Fprintf(errWriter(), format+"\n", args...)
@@ -37,9 +35,7 @@ func (noopLogger) Fatal(format string, args ...any) {
 
 var logger Logger = noopLogger{}
 
-func SetLogger(l Logger) {
-	logger = l
-}
+func SetLogger(l Logger) { logger = l }
 
 var (
 	quiet  bool
@@ -50,34 +46,24 @@ var (
 // outWriter and errWriter follow os.Stdout/os.Stderr until the command layer
 // binds the invocation's writers.
 func outWriter() io.Writer {
-	if stdout != nil {
-		return stdout
-	}
+	if stdout != nil { return stdout }
 	return os.Stdout
 }
 
 func errWriter() io.Writer {
-	if stderr != nil {
-		return stderr
-	}
+	if stderr != nil { return stderr }
 	return os.Stderr
 }
 
-func SetQuiet(enabled bool) {
-	quiet = enabled
-}
+func SetQuiet(enabled bool) { quiet = enabled }
 
 // SetOutput redirects the output of commands run through this package. The
 // command layer points it at the writer of the running invocation.
-func SetOutput(w io.Writer) {
-	stdout = w
-}
+func SetOutput(w io.Writer) { stdout = w }
 
 // SetErrorOutput redirects the error output of commands run through this
 // package.
-func SetErrorOutput(w io.Writer) {
-	stderr = w
-}
+func SetErrorOutput(w io.Writer) { stderr = w }
 
 // SilenceStreams discards command output until the returned function is called.
 func SilenceStreams() func() {
@@ -91,9 +77,7 @@ func SilenceStreams() func() {
 	}
 }
 
-func IsQuiet() bool {
-	return quiet
-}
+func IsQuiet() bool { return quiet }
 
 const DefaultProgressInterval = 10 * time.Second
 
@@ -116,9 +100,7 @@ type CommandError struct {
 
 func (e *CommandError) Error() string {
 	output := TrimOutput([]byte(e.Output))
-	if output == "" {
-		return fmt.Sprintf("%s: %v", e.Command, e.Err)
-	}
+	if output == "" { return fmt.Sprintf("%s: %v", e.Command, e.Err) }
 	return fmt.Sprintf("%s: %v\n%s", e.Command, e.Err, output)
 }
 
@@ -141,24 +123,18 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func Run(name string, args ...string) ([]byte, error) {
-	return RunInDir(name, "", args...)
-}
+func Run(name string, args ...string) ([]byte, error) { return RunInDir(name, "", args...) }
 
 func RunInDir(name, dir string, args ...string) ([]byte, error) {
 	return RunWithOptions(name, args, RunOptions{Dir: dir})
 }
 
-func TrimOutput(output []byte) string {
-	return strings.TrimSpace(string(output))
-}
+func TrimOutput(output []byte) string { return strings.TrimSpace(string(output)) }
 
 // ExitCode reports the process exit code wrapped by err, if it has one.
 func ExitCode(err error) (int, bool) {
 	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return exitErr.ExitCode(), true
-	}
+	if errors.As(err, &exitErr) { return exitErr.ExitCode(), true }
 	return 0, false
 }
 
@@ -168,9 +144,7 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 
 	ctx := opts.Context
 	if opts.Timeout > 0 {
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		if ctx == nil { ctx = context.Background() }
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
 		defer cancel()
@@ -180,9 +154,7 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 
 	var buf lockedBuffer
 	errOut := io.Writer(errWriter())
-	if opts.CaptureStderr {
-		errOut = io.MultiWriter(errWriter(), &buf)
-	}
+	if opts.CaptureStderr { errOut = io.MultiWriter(errWriter(), &buf) }
 	switch {
 	case opts.Quiet:
 		cmd.Stdout = &buf
@@ -199,9 +171,7 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 	progressDone := make(chan struct{})
 	if opts.OnProgress != nil {
 		interval := opts.ProgressInterval
-		if interval <= 0 {
-			interval = DefaultProgressInterval
-		}
+		if interval <= 0 { interval = DefaultProgressInterval }
 		start := time.Now()
 		progress.Add(1)
 		go func() {
@@ -222,14 +192,10 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 	err := cmd.Run()
 	close(progressDone)
 	progress.Wait()
-	if err != nil && ctx != nil && ctx.Err() != nil {
-		err = ctx.Err()
-	}
+	if err != nil && ctx != nil && ctx.Err() != nil { err = ctx.Err() }
 	output := buf.String()
 
-	if err != nil {
-		return nil, &CommandError{Command: cmdLine, Output: output, Err: err}
-	}
+	if err != nil { return nil, &CommandError{Command: cmdLine, Output: output, Err: err} }
 
 	return []byte(output), nil
 }
@@ -238,27 +204,19 @@ func buildCmd(ctx context.Context, name string, args []string, dir string, env m
 	var cmd *exec.Cmd
 	if ctx != nil {
 		cmd = exec.CommandContext(ctx, name, args...)
-		if ctx.Done() != nil {
-			configureCancellation(cmd)
-		}
+		if ctx.Done() != nil { configureCancellation(cmd) }
 	} else {
 		cmd = exec.Command(name, args...)
 	}
-	if dir != "" {
-		cmd.Dir = dir
-	}
+	if dir != "" { cmd.Dir = dir }
 	if len(env) > 0 {
 		cmd.Env = append(cmd.Environ(), flattenEnv(env)...)
-		if filepath.Base(name) == name && (runtime.GOOS != "windows" || !strings.ContainsAny(name, `:\/`)) {
-			cmd.Path, cmd.Err = lookPathEnv(name, cmd.Env)
-		}
+		if filepath.Base(name) == name && (runtime.GOOS != "windows" || !strings.ContainsAny(name, `:\/`)) { cmd.Path, cmd.Err = lookPathEnv(name, cmd.Env) }
 	}
 	return cmd
 }
 
-func RunToStdout(dir, name string, args ...string) error {
-	return RunWithEnv(dir, nil, name, args...)
-}
+func RunToStdout(dir, name string, args ...string) error { return RunWithEnv(dir, nil, name, args...) }
 
 func RunWithEnv(dir string, env map[string]string, name string, args ...string) error {
 	return RunWithEnvContext(nil, dir, env, name, args...)
@@ -274,13 +232,9 @@ func RunWithEnvContext(ctx context.Context, dir string, env map[string]string, n
 	}
 	cmd.Stderr = errWriter()
 	err := cmd.Run()
-	if err != nil && ctx != nil && ctx.Err() != nil {
-		err = ctx.Err()
-	}
+	if err != nil && ctx != nil && ctx.Err() != nil { err = ctx.Err() }
 	if err != nil {
-		if quiet {
-			return fmt.Errorf("%s: %w\n%s", FormatCommandLine(name, args), err, buf.String())
-		}
+		if quiet { return fmt.Errorf("%s: %w\n%s", FormatCommandLine(name, args), err, buf.String()) }
 		return fmt.Errorf("%s: %w", FormatCommandLine(name, args), err)
 	}
 	return nil
@@ -288,18 +242,12 @@ func RunWithEnvContext(ctx context.Context, dir string, env map[string]string, n
 
 func ResolveProgram(dir string, env map[string]string, name string) (string, error) {
 	cmd := buildCmd(nil, name, nil, dir, env)
-	if cmd.Err != nil {
-		return "", cmd.Err
-	}
-	if !filepath.IsAbs(cmd.Path) && filepath.Base(name) != name {
-		return filepath.Join(dir, cmd.Path), nil
-	}
+	if cmd.Err != nil { return "", cmd.Err }
+	if !filepath.IsAbs(cmd.Path) && filepath.Base(name) != name { return filepath.Join(dir, cmd.Path), nil }
 	return cmd.Path, nil
 }
 
-func LookPath(name string) (string, error) {
-	return exec.LookPath(name)
-}
+func LookPath(name string) (string, error) { return exec.LookPath(name) }
 
 func LookPathInEnvPath(file, pathEnv string) (string, error) {
 	return lookPathEnv(file, append(os.Environ(), "PATH="+pathEnv, "NoDefaultCurrentDirectoryInExePath=1"))
@@ -308,17 +256,13 @@ func LookPathInEnvPath(file, pathEnv string) (string, error) {
 func RunWithEnvCaptured(dir string, env map[string]string, name string, args ...string) ([]byte, error) {
 	cmd := buildCmd(nil, name, args, dir, env)
 	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w\n%s", FormatCommandLine(name, args), err, string(output))
-	}
+	if err != nil { return nil, fmt.Errorf("%s: %w\n%s", FormatCommandLine(name, args), err, string(output)) }
 	return output, nil
 }
 
 func flattenEnv(env map[string]string) []string {
 	result := make([]string, 0, len(env))
-	for k, v := range env {
-		result = append(result, k+"="+v)
-	}
+	for k, v := range env { result = append(result, k+"="+v) }
 	sort.Strings(result)
 	return result
 }
@@ -326,9 +270,7 @@ func flattenEnv(env map[string]string) []string {
 func envValue(env []string, key string) (string, bool) {
 	for i := len(env) - 1; i >= 0; i-- {
 		name, value, ok := strings.Cut(env[i], "=")
-		if ok && (name == key || runtime.GOOS == "windows" && strings.EqualFold(name, key)) {
-			return value, true
-		}
+		if ok && (name == key || runtime.GOOS == "windows" && strings.EqualFold(name, key)) { return value, true }
 	}
 	return "", false
 }
@@ -337,9 +279,7 @@ func allowRelativeExecutable() bool {
 	settings := strings.Split(os.Getenv("GODEBUG"), ",")
 	for i := len(settings) - 1; i >= 0; i-- {
 		key, value, ok := strings.Cut(settings[i], "=")
-		if ok && key == "execerrdot" {
-			return value == "0"
-		}
+		if ok && key == "execerrdot" { return value == "0" }
 	}
 	return false
 }

@@ -75,9 +75,7 @@ func newEgoCanvas(w, h int) *egoCanvas {
 	cells := make([][]canvasCell, h)
 	for y := 0; y < h; y++ {
 		cells[y] = make([]canvasCell, w)
-		for x := 0; x < w; x++ {
-			cells[y][x] = canvasCell{ch: ' '}
-		}
+		for x := 0; x < w; x++ { cells[y][x] = canvasCell{ch: ' '} }
 	}
 	return &egoCanvas{cells: cells, w: w, h: h}
 }
@@ -112,23 +110,13 @@ func wireMaskRune(mask uint8) rune {
 }
 
 func (m *Model) hasAnyDependencyEdges() bool {
-	for _, list := range m.deps {
-		if len(list) > 0 {
-			return true
-		}
-	}
-	for _, list := range m.activePreview().ActiveDeps {
-		if len(list) > 0 {
-			return true
-		}
-	}
+	for _, list := range m.deps { if len(list) > 0 { return true } }
+	for _, list := range m.activePreview().ActiveDeps { if len(list) > 0 { return true } }
 	return false
 }
 
 func (m *Model) egoGraphInnerHeight(contentH int) int {
-	if m.linkWidth() > 0 || m.singleColumn() || contentH < 14 || m.optionsContentWidth() < 46 || !m.hasAnyDependencyEdges() {
-		return 0
-	}
+	if m.linkWidth() > 0 || m.singleColumn() || contentH < 14 || m.optionsContentWidth() < 46 || !m.hasAnyDependencyEdges() { return 0 }
 	switch {
 	case !m.activityKnown():
 		return 2
@@ -143,28 +131,20 @@ func (m *Model) egoGraphInnerHeight(contentH int) int {
 
 func (m *Model) egoGraphOuterHeight(contentH int) int {
 	inner := m.egoGraphInnerHeight(contentH)
-	if inner <= 0 {
-		return 0
-	}
+	if inner <= 0 { return 0 }
 	return inner + 1
 }
 
 func visibleWindow(total, capacity, focusIdx int) (start, end int, hidden int) {
-	if total <= capacity {
-		return 0, total, 0
-	}
+	if total <= capacity { return 0, total, 0 }
 	if capacity <= 1 {
 		idx := clamp(focusIdx, 0, max(0, total-1))
 		return idx, min(total, idx+1), max(0, total-1)
 	}
 	itemCap := capacity - 1
 	start = 0
-	if focusIdx >= itemCap {
-		start = focusIdx - itemCap + 1
-	}
-	if start+itemCap > total {
-		start = max(0, total-itemCap)
-	}
+	if focusIdx >= itemCap { start = focusIdx - itemCap + 1 }
+	if start+itemCap > total { start = max(0, total-itemCap) }
 	end = min(total, start+itemCap)
 	hidden = total - (end - start)
 	return start, end, hidden
@@ -173,22 +153,16 @@ func visibleWindow(total, capacity, focusIdx int) (start, end int, hidden int) {
 func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	innerH := m.egoGraphInnerHeight(contentH)
 	width := m.optionsContentWidth()
-	if innerH <= 0 || width <= 0 {
-		return "", nil
-	}
+	if innerH <= 0 || width <= 0 { return "", nil }
 
-	if !m.activityKnown() {
-		return panelTitleStyle.Render(m.text(textDependencies)) + "\n" + m.localized("Preview unavailable", "预览不可用"), nil
-	}
+	if !m.activityKnown() { return panelTitleStyle.Render(m.text(textDependencies)) + "\n" + m.localized("Preview unavailable", "预览不可用"), nil }
 	var boxes []egoNodeHitbox
 	ego := m.egoGraphData()
 	var out strings.Builder
 	leftTitle := m.text(textDependencies)
 	if ego.IsGroup && ego.FocalLabel != "" {
 		leftTitle += " · " + ego.FocalLabel
-	} else if !ego.IsGlobal && ego.FocalPkg != "" {
-		leftTitle += " · " + m.packageLabel(ego.FocalPkg)
-	}
+	} else if !ego.IsGlobal && ego.FocalPkg != "" { leftTitle += " · " + m.packageLabel(ego.FocalPkg) }
 	leftRendered := panelTitleStyle.Render(leftTitle)
 
 	rightBadge := m.renderEgoSummaryBadge(ego)
@@ -209,14 +183,10 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	out.WriteString(lipgloss.NewStyle().MaxWidth(width).Render(headerLine) + "\n")
 
 	bodyH := innerH - 2
-	if bodyH < 3 {
-		bodyH = max(1, innerH-1)
-	}
+	if bodyH < 3 { bodyH = max(1, innerH-1) }
 
 	gapW := 5
-	if width < 62 {
-		gapW = 3
-	}
+	if width < 62 { gapW = 3 }
 	usableW := max(18, width-2*gapW)
 	col0W := usableW / 3
 	col1W := usableW / 3
@@ -237,9 +207,7 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	}
 
 	bodyTopRow := 2
-	if innerH < 5 {
-		bodyTopRow = 1
-	}
+	if innerH < 5 { bodyTopRow = 1 }
 
 	cv := newEgoCanvas(width, bodyH)
 	col0X := 0
@@ -258,11 +226,7 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	switch {
 	case ego.IsGlobal:
 		activeTotal := 0
-		for _, p := range m.allKnownPackages() {
-			if m.isActivePkg(p) {
-				activeTotal++
-			}
-		}
+		for _, p := range m.allKnownPackages() { if m.isActivePkg(p) { activeTotal++ } }
 		cv.stampCenteredNote(col0X, focalMidY, col0W, m.textf(textGlobalScope, activeTotal), &optionDescStyle)
 	case ego.IsGroup || len(ego.Upstream) == 0:
 		cv.stampCenteredNote(col0X, focalMidY, col0W, m.text(textNoUpstream), &optionDescStyle)
@@ -293,33 +257,21 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 func (m *Model) renderEgoSummaryBadge(ego egoGraphView) string {
 	if ego.IsGlobal {
 		activeTotal := 0
-		for _, p := range m.allKnownPackages() {
-			if m.isActivePkg(p) {
-				activeTotal++
-			}
-		}
+		for _, p := range m.allKnownPackages() { if m.isActivePkg(p) { activeTotal++ } }
 		return optionDescStyle.Render(m.textf(textGlobalScope, activeTotal))
 	}
-	if ego.IsGroup {
-		return ""
-	}
+	if ego.IsGroup { return "" }
 	actUp, inactUp := countNeighbors(ego.Upstream)
 	actDown, inactDown := countNeighbors(ego.Downstream)
 
 	var parts []string
 	if !ego.FocalActive {
 		parts = append(parts, egoInactiveCardStyle.Render("◌ "+m.text(textInactiveBadge)))
-	} else if ego.FocalIsRoot {
-		parts = append(parts, countBadgeStyle.Render("★ Root"))
-	}
+	} else if ego.FocalIsRoot { parts = append(parts, countBadgeStyle.Render("★ Root")) }
 	upText := fmt.Sprintf("↑%d", actUp)
-	if inactUp > 0 {
-		upText += fmt.Sprintf("(+%d)", inactUp)
-	}
+	if inactUp > 0 { upText += fmt.Sprintf("(+%d)", inactUp) }
 	downText := fmt.Sprintf("↓%d", actDown)
-	if inactDown > 0 {
-		downText += fmt.Sprintf("(+%d)", inactDown)
-	}
+	if inactDown > 0 { downText += fmt.Sprintf("(+%d)", inactDown) }
 	parts = append(parts, egoWireUpstreamStyle.Render(upText)+" "+egoWireDownstreamStyle.Render(downText))
 	return strings.Join(parts, helpSepStyle.Render(" │ "))
 }
@@ -372,9 +324,7 @@ func (m *Model) stampSideColumn(
 	}
 	if len(items) == 2 && cv.h >= 7 {
 		topYs := [2]int{max(0, focalMidY-3), min(cv.h-3, focalMidY+1)}
-		if topYs[1] < topYs[0]+4 {
-			topYs = [2]int{0, 4}
-		}
+		if topYs[1] < topYs[0]+4 { topYs = [2]int{0, 4} }
 		var ports []busPort
 		for i, it := range items {
 			ty := topYs[i]
@@ -388,17 +338,13 @@ func (m *Model) stampSideColumn(
 	start, end, hidden := visibleWindow(len(items), cv.h, activeIdx)
 	shown := end - start
 	totalRows := shown
-	if hidden > 0 {
-		totalRows++
-	}
+	if hidden > 0 { totalRows++ }
 	startY := clamp(focalMidY-totalRows/2, 0, max(0, cv.h-totalRows))
 
 	var ports []busPort
 	for idx := start; idx < end; idx++ {
 		y := startY + (idx - start)
-		if y >= cv.h {
-			break
-		}
+		if y >= cv.h { break }
 		it := items[idx]
 		icon, bdrStyle := sideNeighborGlyph(it.Active, idx == activeIdx, upstream)
 		cv.stampPillNode(colX, y, colW, icon, it.Label, it.OptCount, it.Modified, it.Active, idx == activeIdx, bdrStyle)
@@ -418,31 +364,21 @@ func (m *Model) stampSideColumn(
 
 func sideNeighborGlyph(active, highlighted, upstream bool) (string, *lipgloss.Style) {
 	if !active {
-		if highlighted {
-			return "▷", &egoInactiveCardStyle
-		}
+		if highlighted { return "▷", &egoInactiveCardStyle }
 		return "◌", &egoInactiveCardStyle
 	}
 	if upstream {
-		if highlighted {
-			return "▶", &egoUpstreamBorderActiveStyle
-		}
+		if highlighted { return "▶", &egoUpstreamBorderActiveStyle }
 		return "●", &egoUpstreamBorderStyle
 	}
-	if highlighted {
-		return "▶", &egoDownstreamBorderActiveStyle
-	}
+	if highlighted { return "▶", &egoDownstreamBorderActiveStyle }
 	return "●", &egoDownstreamBorderStyle
 }
 
 func (cv *egoCanvas) stampFocalCard(x0, y0, w int, ego egoGraphView) {
-	if w < 6 || y0 < 0 || y0+2 >= cv.h {
-		return
-	}
+	if w < 6 || y0 < 0 || y0+2 >= cv.h { return }
 	bdr := &canvasFocalHexStyle
-	if !ego.FocalActive {
-		bdr = &egoInactiveCardStyle
-	}
+	if !ego.FocalActive { bdr = &egoInactiveCardStyle }
 	cv.put(x0, y0, '╔', bdr)
 	cv.put(x0+w-1, y0, '╗', bdr)
 	cv.put(x0, y0+2, '╚', bdr)
@@ -454,21 +390,15 @@ func (cv *egoCanvas) stampFocalCard(x0, y0, w int, ego egoGraphView) {
 	}
 	leftMid := '║'
 	rightMid := '║'
-	if len(ego.Upstream) > 0 {
-		leftMid = '╢'
-	}
-	if len(ego.Downstream) > 0 {
-		rightMid = '╟'
-	}
+	if len(ego.Upstream) > 0 { leftMid = '╢' }
+	if len(ego.Downstream) > 0 { rightMid = '╟' }
 	cv.put(x0, y0+1, leftMid, bdr)
 	cv.put(x0+w-1, y0+1, rightMid, bdr)
 	cv.stampCardInnerContent(x0+2, y0+1, w-4, "◆", ego.FocalLabel, ego.FocalOpts, ego.FocalMod, ego.FocalActive, true, bdr)
 }
 
 func (cv *egoCanvas) stampRoundedSideCard(x0, y0, w int, it egoNeighbor, highlighted, upstream bool) {
-	if w < 6 || y0 < 0 || y0+2 >= cv.h {
-		return
-	}
+	if w < 6 || y0 < 0 || y0+2 >= cv.h { return }
 	icon, bdr := sideNeighborGlyph(it.Active, highlighted, upstream)
 	cv.put(x0, y0, '╭', bdr)
 	cv.put(x0+w-1, y0, '╮', bdr)
@@ -491,93 +421,65 @@ func (cv *egoCanvas) stampRoundedSideCard(x0, y0, w int, it egoNeighbor, highlig
 }
 
 func (cv *egoCanvas) stampPillNode(x0, y0, w int, icon, label string, optCount int, modified, active, highlighted bool, bdr *lipgloss.Style) {
-	if w < 6 || y0 < 0 || y0 >= cv.h {
-		return
-	}
-	for dx := 0; dx < w; dx++ {
-		cv.put(x0+dx, y0, ' ', nil)
-	}
+	if w < 6 || y0 < 0 || y0 >= cv.h { return }
+	for dx := 0; dx < w; dx++ { cv.put(x0+dx, y0, ' ', nil) }
 	cv.put(x0, y0, '[', bdr)
 	cv.put(x0+w-1, y0, ']', bdr)
 	cv.stampCardInnerContent(x0+2, y0, w-4, icon, label, optCount, modified, active, highlighted, bdr)
 }
 
 func (cv *egoCanvas) stampCardInnerContent(xStart, y, innerW int, icon, label string, optCount int, modified, active, highlighted bool, iconStyle *lipgloss.Style) {
-	if innerW <= 0 || y < 0 || y >= cv.h {
-		return
-	}
+	if innerW <= 0 || y < 0 || y >= cv.h { return }
 	badge := ""
-	if optCount > 0 {
-		badge = fmt.Sprintf(" (%d)", optCount)
-	}
+	if optCount > 0 { badge = fmt.Sprintf(" (%d)", optCount) }
 	modSuffix := ""
-	if modified {
-		modSuffix = " *"
-	}
+	if modified { modSuffix = " *" }
 	suffixCols := lipgloss.Width(badge) + lipgloss.Width(modSuffix)
 	iconCols := lipgloss.Width(icon) + 1
 	availName := max(3, innerW-iconCols-suffixCols)
 	nameDisp := truncateDisplay(label, availName)
 
 	cx := xStart
-	for _, r := range icon {
-		cv.putWide(&cx, y, r, iconStyle)
-	}
+	for _, r := range icon { cv.putWide(&cx, y, r, iconStyle) }
 	cv.putWide(&cx, y, ' ', nil)
 
 	nameStyle := &egoNormalLabelStyle
 	if !active {
 		nameStyle = &egoInactiveCardStyle
-	} else if highlighted {
-		nameStyle = &egoActiveLabelStyle
-	}
+	} else if highlighted { nameStyle = &egoActiveLabelStyle }
 	for _, r := range nameDisp {
-		if cx >= xStart+innerW-suffixCols {
-			break
-		}
+		if cx >= xStart+innerW-suffixCols { break }
 		cv.putWide(&cx, y, r, nameStyle)
 	}
 	if badge != "" {
 		bStyle := &countBadgeStyle
-		if !active {
-			bStyle = &egoInactiveCardStyle
-		}
+		if !active { bStyle = &egoInactiveCardStyle }
 		for _, r := range badge {
-			if cx >= xStart+innerW {
-				break
-			}
+			if cx >= xStart+innerW { break }
 			cv.putWide(&cx, y, r, bStyle)
 		}
 	}
 	if modSuffix != "" {
 		for _, r := range modSuffix {
-			if cx >= xStart+innerW {
-				break
-			}
+			if cx >= xStart+innerW { break }
 			cv.putWide(&cx, y, r, &modifiedMarkStyle)
 		}
 	}
 }
 
 func (cv *egoCanvas) stampCenteredNote(colX, y, colW int, text string, style *lipgloss.Style) {
-	if y < 0 || y >= cv.h || colW <= 0 {
-		return
-	}
+	if y < 0 || y >= cv.h || colW <= 0 { return }
 	disp := truncateDisplay(text, colW)
 	tw := lipgloss.Width(disp)
 	cx := colX + max(0, (colW-tw)/2)
 	for _, r := range disp {
-		if cx >= colX+colW {
-			break
-		}
+		if cx >= colX+colW { break }
 		cv.putWide(&cx, y, r, style)
 	}
 }
 
 func (cv *egoCanvas) drawChannelBus(gapX, gapW int, ports []busPort, focalY int, intoFocal bool, activeStyle, inactiveStyle *lipgloss.Style) {
-	if len(ports) == 0 || gapW < 2 {
-		return
-	}
+	if len(ports) == 0 || gapW < 2 { return }
 	trunkX := gapX + (gapW-1)/2
 	farX := gapX + gapW - 1
 
@@ -591,52 +493,34 @@ func (cv *egoCanvas) drawChannelBus(gapX, gapW int, ports []busPort, focalY int,
 		}
 
 		for _, p := range ports {
-			if p.active != wantActive {
-				continue
-			}
+			if p.active != wantActive { continue }
 			nearY, farY := focalY, p.y
-			if intoFocal {
-				nearY, farY = p.y, focalY
-			}
-			for x := gapX; x < trunkX; x++ {
-				cv.addWire(x, nearY, dirLeft|dirRight, prio, st)
-			}
+			if intoFocal { nearY, farY = p.y, focalY }
+			for x := gapX; x < trunkX; x++ { cv.addWire(x, nearY, dirLeft|dirRight, prio, st) }
 			if nearY == farY {
-				for x := trunkX; x < farX; x++ {
-					cv.addWire(x, nearY, dirLeft|dirRight, prio, st)
-				}
+				for x := trunkX; x < farX; x++ { cv.addWire(x, nearY, dirLeft|dirRight, prio, st) }
 				cv.putArrow(farX, farY, '►', prio, st)
 				continue
 			}
 			if nearY < farY {
 				cv.addWire(trunkX, nearY, dirLeft|dirDown, prio, st)
-				for y := nearY + 1; y < farY; y++ {
-					cv.addWire(trunkX, y, dirUp|dirDown, prio, st)
-				}
+				for y := nearY + 1; y < farY; y++ { cv.addWire(trunkX, y, dirUp|dirDown, prio, st) }
 				cv.addWire(trunkX, farY, dirUp|dirRight, prio, st)
 			} else {
 				cv.addWire(trunkX, nearY, dirLeft|dirUp, prio, st)
-				for y := farY + 1; y < nearY; y++ {
-					cv.addWire(trunkX, y, dirUp|dirDown, prio, st)
-				}
+				for y := farY + 1; y < nearY; y++ { cv.addWire(trunkX, y, dirUp|dirDown, prio, st) }
 				cv.addWire(trunkX, farY, dirDown|dirRight, prio, st)
 			}
-			for x := trunkX + 1; x < farX; x++ {
-				cv.addWire(x, farY, dirLeft|dirRight, prio, st)
-			}
+			for x := trunkX + 1; x < farX; x++ { cv.addWire(x, farY, dirLeft|dirRight, prio, st) }
 			cv.putArrow(farX, farY, '►', prio, st)
 		}
 	}
 }
 
 func (cv *egoCanvas) addWire(x, y int, mask, prio uint8, style *lipgloss.Style) {
-	if x < 0 || x >= cv.w || y < 0 || y >= cv.h {
-		return
-	}
+	if x < 0 || x >= cv.w || y < 0 || y >= cv.h { return }
 	c := &cv.cells[y][x]
-	if c.ch != ' ' {
-		return
-	}
+	if c.ch != ' ' { return }
 	c.wire |= mask
 	if prio >= c.wireP {
 		c.wireP = prio
@@ -645,9 +529,7 @@ func (cv *egoCanvas) addWire(x, y int, mask, prio uint8, style *lipgloss.Style) 
 }
 
 func (cv *egoCanvas) putArrow(x, y int, ch rune, prio uint8, style *lipgloss.Style) {
-	if x < 0 || x >= cv.w || y < 0 || y >= cv.h {
-		return
-	}
+	if x < 0 || x >= cv.w || y < 0 || y >= cv.h { return }
 	c := &cv.cells[y][x]
 	if prio >= c.wireP {
 		c.ch = ch
@@ -658,9 +540,7 @@ func (cv *egoCanvas) putArrow(x, y int, ch rune, prio uint8, style *lipgloss.Sty
 }
 
 func (cv *egoCanvas) put(x, y int, ch rune, style *lipgloss.Style) {
-	if x < 0 || x >= cv.w || y < 0 || y >= cv.h {
-		return
-	}
+	if x < 0 || x >= cv.w || y < 0 || y >= cv.h { return }
 	cv.cells[y][x] = canvasCell{ch: ch, style: style}
 }
 
@@ -671,9 +551,7 @@ func (cv *egoCanvas) putWide(x *int, y int, ch rune, style *lipgloss.Style) {
 		return
 	}
 	cv.cells[y][*x] = canvasCell{ch: ch, style: style}
-	for k := 1; k < rw; k++ {
-		cv.cells[y][*x+k] = canvasCell{ch: 0, style: style}
-	}
+	for k := 1; k < rw; k++ { cv.cells[y][*x+k] = canvasCell{ch: 0, style: style} }
 	*x += rw
 }
 
@@ -681,9 +559,7 @@ func (cv *egoCanvas) materializeWires() {
 	for y := 0; y < cv.h; y++ {
 		for x := 0; x < cv.w; x++ {
 			c := &cv.cells[y][x]
-			if c.wire != 0 && c.ch == ' ' {
-				c.ch = wireMaskRune(c.wire)
-			}
+			if c.wire != 0 && c.ch == ' ' { c.ch = wireMaskRune(c.wire) }
 		}
 	}
 }
@@ -695,9 +571,7 @@ func (cv *egoCanvas) render() string {
 		var run strings.Builder
 		var curStyle *lipgloss.Style
 		flush := func() {
-			if run.Len() == 0 {
-				return
-			}
+			if run.Len() == 0 { return }
 			s := run.String()
 			if curStyle != nil {
 				rowBuf.WriteString(curStyle.Render(s))
@@ -723,17 +597,13 @@ func (cv *egoCanvas) render() string {
 		}
 		flush()
 		out.WriteString(rowBuf.String())
-		if y < cv.h-1 {
-			out.WriteByte('\n')
-		}
+		if y < cv.h-1 { out.WriteByte('\n') }
 	}
 	return out.String()
 }
 
 func padDisplayRight(s string, targetCols int) string {
 	w := lipgloss.Width(s)
-	if w >= targetCols {
-		return s
-	}
+	if w >= targetCols { return s }
 	return s + strings.Repeat(" ", targetCols-w)
 }

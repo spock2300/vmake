@@ -10,9 +10,7 @@ func crossOptionAccessor(t *testing.T) *ConfigAccessor {
 	t.Helper()
 	a := newStrictAccessor()
 	a.setConfigLookup(func(pkg, name string) (any, *Option, error) {
-		if pkg != "//firmware" && pkg != "//" {
-			return nil, nil, errors.New("unknown package " + pkg)
-		}
+		if pkg != "//firmware" && pkg != "//" { return nil, nil, errors.New("unknown package " + pkg) }
 		switch name {
 		case "graphics_accel":
 			return true, (&Option{name: "graphics_accel"}).SetType(OptionBool).SetDefault(false), nil
@@ -32,52 +30,26 @@ func crossOptionAccessor(t *testing.T) *ConfigAccessor {
 func TestCrossPackageReads(t *testing.T) {
 	a := crossOptionAccessor(t)
 
-	if !a.Bool("//firmware:graphics_accel") {
-		t.Error("Bool cross read = false, want true")
-	}
-	if !a.Bool("//:graphics_accel") {
-		t.Error("Bool root cross read = false, want true")
-	}
-	if got := a.BoolStr("//firmware:graphics_accel"); got != "ON" {
-		t.Errorf("BoolStr cross read = %q, want ON", got)
-	}
-	if got := a.String("//firmware:graphics_test"); got != "none" {
-		t.Errorf("String cross read = %q, want none", got)
-	}
-	if got := a.Int("//firmware:count"); got != 3 {
-		t.Errorf("Int cross read = %d, want 3", got)
-	}
-	if got := a.String("//firmware:global"); got != "x" {
-		t.Errorf("global cross read = %q, want x", got)
-	}
-	if !a.When("//firmware:graphics_accel", true) {
-		t.Error("When cross read should match true")
-	}
-	if a.When("//firmware:graphics_accel", false) {
-		t.Error("When cross read should not match false")
-	}
-	if !a.WhenNot("//firmware:graphics_accel", false) {
-		t.Error("WhenNot cross read should be true for false")
-	}
-	if got := a.If("//firmware:graphics_accel", "enabled"); !reflect.DeepEqual(got, []string{"enabled"}) {
-		t.Errorf("If cross read = %v, want [enabled]", got)
-	}
-	if got := a.Select("//firmware:graphics_test", map[string]string{"none": "N"}); !reflect.DeepEqual(got, []string{"N"}) {
-		t.Errorf("Select cross read = %v, want [N]", got)
-	}
+	if !a.Bool("//firmware:graphics_accel") { t.Error("Bool cross read = false, want true") }
+	if !a.Bool("//:graphics_accel") { t.Error("Bool root cross read = false, want true") }
+	if got := a.BoolStr("//firmware:graphics_accel"); got != "ON" { t.Errorf("BoolStr cross read = %q, want ON", got) }
+	if got := a.String("//firmware:graphics_test"); got != "none" { t.Errorf("String cross read = %q, want none", got) }
+	if got := a.Int("//firmware:count"); got != 3 { t.Errorf("Int cross read = %d, want 3", got) }
+	if got := a.String("//firmware:global"); got != "x" { t.Errorf("global cross read = %q, want x", got) }
+	if !a.When("//firmware:graphics_accel", true) { t.Error("When cross read should match true") }
+	if a.When("//firmware:graphics_accel", false) { t.Error("When cross read should not match false") }
+	if !a.WhenNot("//firmware:graphics_accel", false) { t.Error("WhenNot cross read should be true for false") }
+	if got := a.If("//firmware:graphics_accel", "enabled"); !reflect.DeepEqual(got, []string{"enabled"}) { t.Errorf("If cross read = %v, want [enabled]", got) }
+	if got := a.Select("//firmware:graphics_test", map[string]string{"none": "N"}); !reflect.DeepEqual(got, []string{"N"}) { t.Errorf("Select cross read = %v, want [N]", got) }
 }
 
 func TestCrossPackageRemotePackageName(t *testing.T) {
 	a := newStrictAccessor()
 	a.setConfigLookup(func(pkg, name string) (any, *Option, error) {
-		if pkg != "official/firmware" || name != "graphics_accel" {
-			return nil, nil, nil
-		}
+		if pkg != "official/firmware" || name != "graphics_accel" { return nil, nil, nil }
 		return true, (&Option{name: "graphics_accel"}).SetType(OptionBool).SetDefault(false), nil
 	})
-	if !a.Bool("official/firmware:graphics_accel") {
-		t.Error("remote package cross read = false, want true")
-	}
+	if !a.Bool("official/firmware:graphics_accel") { t.Error("remote package cross read = false, want true") }
 }
 
 func TestCrossPackageReadErrors(t *testing.T) {
@@ -117,24 +89,12 @@ func TestCrossPackageReadErrors(t *testing.T) {
 
 func TestCrossPackageLenientContext(t *testing.T) {
 	ctx := NewConfigContext("strictpkg").setLenient()
-	if ctx.Bool("//firmware:graphics_accel") {
-		t.Error("lenient cross Bool = true, want false")
-	}
-	if got := ctx.String("//firmware:graphics_test"); got != "" {
-		t.Errorf("lenient cross String = %q, want empty", got)
-	}
-	if got := ctx.Int("//firmware:count"); got != 0 {
-		t.Errorf("lenient cross Int = %d, want 0", got)
-	}
-	if ctx.When("//firmware:graphics_accel", true) {
-		t.Error("lenient cross When = true, want false")
-	}
-	if got := ctx.If("//firmware:graphics_accel", "v"); got != nil {
-		t.Errorf("lenient cross If = %v, want nil", got)
-	}
-	if got := ctx.Select("//firmware:graphics_test", map[string]string{"none": "N"}); got != nil {
-		t.Errorf("lenient cross Select = %v, want nil", got)
-	}
+	if ctx.Bool("//firmware:graphics_accel") { t.Error("lenient cross Bool = true, want false") }
+	if got := ctx.String("//firmware:graphics_test"); got != "" { t.Errorf("lenient cross String = %q, want empty", got) }
+	if got := ctx.Int("//firmware:count"); got != 0 { t.Errorf("lenient cross Int = %d, want 0", got) }
+	if ctx.When("//firmware:graphics_accel", true) { t.Error("lenient cross When = true, want false") }
+	if got := ctx.If("//firmware:graphics_accel", "v"); got != nil { t.Errorf("lenient cross If = %v, want nil", got) }
+	if got := ctx.Select("//firmware:graphics_test", map[string]string{"none": "N"}); got != nil { t.Errorf("lenient cross Select = %v, want nil", got) }
 }
 
 func TestCrossPackageSeparatorNameRejected(t *testing.T) {
@@ -150,10 +110,6 @@ func TestCrossPackageSeparatorNameRejected(t *testing.T) {
 }
 
 func TestValidateOptionRejectsSeparators(t *testing.T) {
-	if err := ValidateOption(&Option{name: "a/b"}); err == nil {
-		t.Error("ValidateOption should reject option names containing '/'")
-	}
-	if err := ValidateOption(&Option{name: "a:b"}); err == nil {
-		t.Error("ValidateOption should reject option names containing ':'")
-	}
+	if err := ValidateOption(&Option{name: "a/b"}); err == nil { t.Error("ValidateOption should reject option names containing '/'") }
+	if err := ValidateOption(&Option{name: "a:b"}); err == nil { t.Error("ValidateOption should reject option names containing ':'") }
 }

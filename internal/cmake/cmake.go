@@ -23,12 +23,8 @@ type Settings struct {
 }
 
 func ConfigureArgs(s Settings, extra ...string) ([]string, error) {
-	if err := validateArgs(extra); err != nil {
-		return nil, err
-	}
-	if s.Toolchain == nil {
-		return nil, fmt.Errorf("toolchain is not configured")
-	}
+	if err := validateArgs(extra); err != nil { return nil, err }
+	if s.Toolchain == nil { return nil, fmt.Errorf("toolchain is not configured") }
 	args := []string{
 		"-S", filepath.ToSlash(s.SourceDir),
 		"-B", filepath.ToSlash(s.BuildDir),
@@ -49,16 +45,10 @@ func ConfigureArgs(s Settings, extra ...string) ([]string, error) {
 		{"CMAKE_OBJCOPY", "", s.Toolchain.Tools.OBJCOPY},
 		{"CMAKE_NM", "", s.Toolchain.Tools.NM},
 	} {
-		if tool.name == "" {
-			continue
-		}
-		if languageList && tool.language != "" && !languages[tool.language] {
-			continue
-		}
+		if tool.name == "" { continue }
+		if languageList && tool.language != "" && !languages[tool.language] { continue }
 		path, err := toolchain.ResolveToolPath(tool.name, s.Toolchain.InstallPath)
-		if err != nil {
-			return nil, fmt.Errorf("resolve %s %q: %w", tool.key, tool.name, err)
-		}
+		if err != nil { return nil, fmt.Errorf("resolve %s %q: %w", tool.key, tool.name, err) }
 		args = append(args, "-D"+tool.key+"="+filepath.ToSlash(path))
 	}
 	args = append(args, "-DCMAKE_BUILD_TYPE="+s.BuildType)
@@ -69,9 +59,7 @@ func ConfigureArgs(s Settings, extra ...string) ([]string, error) {
 			"netbsd": "NetBSD", "android": "Android",
 		}
 		systemName, ok := systemNames[s.TargetOS]
-		if !ok {
-			return nil, fmt.Errorf("unsupported CMake target OS %q", s.TargetOS)
-		}
+		if !ok { return nil, fmt.Errorf("unsupported CMake target OS %q", s.TargetOS) }
 		args = append(args, "-DCMAKE_SYSTEM_NAME="+systemName)
 	}
 	if s.TargetOS == "none" {
@@ -83,41 +71,25 @@ func ConfigureArgs(s Settings, extra ...string) ([]string, error) {
 		)
 	}
 	if s.TargetTriple != "" {
-		if !languageList || languages["C"] {
-			args = append(args, "-DCMAKE_C_COMPILER_TARGET="+s.TargetTriple)
-		}
-		if !languageList || languages["CXX"] {
-			args = append(args, "-DCMAKE_CXX_COMPILER_TARGET="+s.TargetTriple)
-		}
-		if !languageList || languages["ASM"] {
-			args = append(args, "-DCMAKE_ASM_COMPILER_TARGET="+s.TargetTriple)
-		}
+		if !languageList || languages["C"] { args = append(args, "-DCMAKE_C_COMPILER_TARGET="+s.TargetTriple) }
+		if !languageList || languages["CXX"] { args = append(args, "-DCMAKE_CXX_COMPILER_TARGET="+s.TargetTriple) }
+		if !languageList || languages["ASM"] { args = append(args, "-DCMAKE_ASM_COMPILER_TARGET="+s.TargetTriple) }
 	}
-	if generator, pinned := generatorDefault(s.HostOS); pinned && !hasGenerator(extra) && !HasOption(extra, "--preset") && os.Getenv("CMAKE_GENERATOR") == "" {
-		args = append(args, "-G", generator)
-	}
+	if generator, pinned := generatorDefault(s.HostOS); pinned && !hasGenerator(extra) && !HasOption(extra, "--preset") && os.Getenv("CMAKE_GENERATOR") == "" { args = append(args, "-G", generator) }
 	definitions := Definitions(extra)
 	for _, arg := range s.GlobalFlags {
 		if languageList {
-			if strings.HasPrefix(arg, "-DCMAKE_C_FLAGS=") && !languages["C"] {
-				continue
-			}
-			if strings.HasPrefix(arg, "-DCMAKE_CXX_FLAGS=") && !languages["CXX"] {
-				continue
-			}
+			if strings.HasPrefix(arg, "-DCMAKE_C_FLAGS=") && !languages["C"] { continue }
+			if strings.HasPrefix(arg, "-DCMAKE_CXX_FLAGS=") && !languages["CXX"] { continue }
 		}
-		if !definitions[definitionKey(strings.TrimPrefix(arg, "-D"))] {
-			args = append(args, arg)
-		}
+		if !definitions[definitionKey(strings.TrimPrefix(arg, "-D"))] { args = append(args, arg) }
 	}
 	args = append(args, extra...)
 	return args, nil
 }
 
 func configureDir(s Settings, extra []string) string {
-	if HasOption(extra, "--preset") {
-		return s.SourceDir
-	}
+	if HasOption(extra, "--preset") { return s.SourceDir }
 	return s.BuildRoot
 }
 
@@ -127,39 +99,23 @@ func configureDir(s Settings, extra []string) string {
 // parseable; callers then keep the unconditional compiler injection.
 func projectLanguages(srcDir string) (map[string]bool, bool) {
 	data, err := os.ReadFile(filepath.Join(srcDir, "CMakeLists.txt"))
-	if err != nil {
-		return nil, false
-	}
+	if err != nil { return nil, false }
 	stripped := stripCMakeComments(string(data))
-	if _, ok := cmakeCommandArguments(stripped, "enable_language"); ok {
-		return nil, false
-	}
+	if _, ok := cmakeCommandArguments(stripped, "enable_language"); ok { return nil, false }
 	body, ok := cmakeCommandArguments(stripped, "project")
-	if !ok {
-		return nil, false
-	}
+	if !ok { return nil, false }
 	args := cmakeArguments(body)
 	for i, arg := range args {
-		if arg != "LANGUAGES" {
-			continue
-		}
+		if arg != "LANGUAGES" { continue }
 		languages := make(map[string]bool)
 		for _, language := range args[i+1:] {
-			if cmakeProjectKeywords[language] {
-				break
-			}
-			if strings.ContainsAny(language, "${\"") {
-				return nil, false
-			}
+			if cmakeProjectKeywords[language] { break }
+			if strings.ContainsAny(language, "${\"") { return nil, false }
 			canonical, ok := cmakeLanguageNames[language]
-			if !ok {
-				return nil, false
-			}
+			if !ok { return nil, false }
 			languages[canonical] = true
 		}
-		if len(languages) == 0 {
-			return nil, false
-		}
+		if len(languages) == 0 { return nil, false }
 		return languages, true
 	}
 	return nil, false
@@ -187,24 +143,14 @@ func cmakeCommandArguments(text, name string) (string, bool) {
 	lower := strings.ToLower(text)
 	for offset := 0; offset < len(lower); {
 		index := strings.Index(lower[offset:], name)
-		if index < 0 {
-			return "", false
-		}
+		if index < 0 { return "", false }
 		index += offset
 		offset = index + len(name)
-		if index > 0 && cmakeIdentifierByte(lower[index-1]) {
-			continue
-		}
+		if index > 0 && cmakeIdentifierByte(lower[index-1]) { continue }
 		open := offset
-		for open < len(text) && cmakeArgumentSpace(text[open]) {
-			open++
-		}
-		if open >= len(text) || text[open] != '(' {
-			continue
-		}
-		if body, ok := cmakeParenthesized(text, open); ok {
-			return body, true
-		}
+		for open < len(text) && cmakeArgumentSpace(text[open]) { open++ }
+		if open >= len(text) || text[open] != '(' { continue }
+		if body, ok := cmakeParenthesized(text, open); ok { return body, true }
 	}
 	return "", false
 }
@@ -221,18 +167,14 @@ func cmakeParenthesized(text string, open int) (string, bool) {
 		case inQuote:
 			if c == '\\' {
 				i++
-			} else if c == '"' {
-				inQuote = false
-			}
+			} else if c == '"' { inQuote = false }
 		case c == '"':
 			inQuote = true
 		case c == '(':
 			depth++
 		case c == ')':
 			depth--
-			if depth == 0 {
-				return text[open+1 : i], true
-			}
+			if depth == 0 { return text[open+1 : i], true }
 		}
 	}
 	return "", false
@@ -261,46 +203,32 @@ func stripCMakeComments(text string) string {
 func cmakeArguments(text string) []string {
 	var args []string
 	for i := 0; i < len(text); {
-		for i < len(text) && cmakeArgumentSpace(text[i]) {
-			i++
-		}
-		if i >= len(text) {
-			break
-		}
+		for i < len(text) && cmakeArgumentSpace(text[i]) { i++ }
+		if i >= len(text) { break }
 		if text[i] == '"' {
 			i++
 			start := i
 			for i < len(text) && text[i] != '"' {
-				if text[i] == '\\' && i+1 < len(text) {
-					i++
-				}
+				if text[i] == '\\' && i+1 < len(text) { i++ }
 				i++
 			}
 			args = append(args, text[start:i])
-			if i < len(text) {
-				i++
-			}
+			if i < len(text) { i++ }
 			continue
 		}
 		start := i
-		for i < len(text) && !cmakeArgumentSpace(text[i]) {
-			i++
-		}
+		for i < len(text) && !cmakeArgumentSpace(text[i]) { i++ }
 		args = append(args, text[start:i])
 	}
 	return args
 }
 
-func cmakeArgumentSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
-}
+func cmakeArgumentSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
 
 func validateArgs(args []string) error {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			break
-		}
+		if arg == "--" { break }
 		if strings.HasPrefix(arg, "-D") {
 			definition := strings.TrimPrefix(arg, "-D")
 			if definition == "" && i+1 < len(args) {
@@ -325,25 +253,17 @@ func validateArgs(args []string) error {
 	return nil
 }
 
-func hasGenerator(args []string) bool {
-	return HasOption(args, "-G", "--preset")
-}
+func hasGenerator(args []string) bool { return HasOption(args, "-G", "--preset") }
 
 func HasOption(args []string, options ...string) bool {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			break
-		}
+		if arg == "--" { break }
 		if arg == "-D" {
 			i++
 			continue
 		}
-		for _, option := range options {
-			if arg == option || strings.HasPrefix(arg, option+"=") || len(option) == 2 && strings.HasPrefix(arg, option) {
-				return true
-			}
-		}
+		for _, option := range options { if arg == option || strings.HasPrefix(arg, option+"=") || len(option) == 2 && strings.HasPrefix(arg, option) { return true } }
 	}
 	return false
 }
@@ -352,12 +272,8 @@ func Definitions(args []string) map[string]bool {
 	definitions := make(map[string]bool)
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			break
-		}
-		if !strings.HasPrefix(arg, "-D") {
-			continue
-		}
+		if arg == "--" { break }
+		if !strings.HasPrefix(arg, "-D") { continue }
 		definition := strings.TrimPrefix(arg, "-D")
 		if definition == "" && i+1 < len(args) {
 			i++
@@ -389,32 +305,24 @@ var posixQuoteReplacer = strings.NewReplacer(
 func JoinFlags(hostOS string, flags []string) string {
 	var parts []string
 	for _, flag := range flags {
-		if flag == "" {
-			continue
-		}
+		if flag == "" { continue }
 		parts = append(parts, quoteFlag(hostOS, flag))
 	}
 	return strings.Join(parts, " ")
 }
 
 func quoteFlag(hostOS, flag string) string {
-	if hostOS == "windows" {
-		return quoteWindowsFlag(flag)
-	}
+	if hostOS == "windows" { return quoteWindowsFlag(flag) }
 	return quotePOSIXFlag(flag)
 }
 
 func quotePOSIXFlag(flag string) string {
-	if !strings.ContainsAny(flag, posixSpecialChars) {
-		return flag
-	}
+	if !strings.ContainsAny(flag, posixSpecialChars) { return flag }
 	return `"` + posixQuoteReplacer.Replace(flag) + `"`
 }
 
 func quoteWindowsFlag(flag string) string {
-	if !strings.ContainsAny(flag, windowsSpecialChars) {
-		return flag
-	}
+	if !strings.ContainsAny(flag, windowsSpecialChars) { return flag }
 	var b strings.Builder
 	b.Grow(len(flag) + 2)
 	b.WriteByte('"')
@@ -424,22 +332,16 @@ func quoteWindowsFlag(flag string) string {
 		case '\\':
 			slashes++
 		case '"':
-			for range slashes*2 + 1 {
-				b.WriteByte('\\')
-			}
+			for range slashes*2 + 1 { b.WriteByte('\\') }
 			b.WriteByte('"')
 			slashes = 0
 		default:
-			for range slashes {
-				b.WriteByte('\\')
-			}
+			for range slashes { b.WriteByte('\\') }
 			b.WriteByte(flag[i])
 			slashes = 0
 		}
 	}
-	for range slashes * 2 {
-		b.WriteByte('\\')
-	}
+	for range slashes * 2 { b.WriteByte('\\') }
 	b.WriteByte('"')
 	return b.String()
 }

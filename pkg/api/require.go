@@ -21,9 +21,7 @@ type Requires struct {
 }
 
 func (r *Requires) prepareWrite(op string) {
-	if r.sealed {
-		fatalScript("", op, "declare package dependencies in Main or OnPackage, before discovery")
-	}
+	if r.sealed { fatalScript("", op, "declare package dependencies in Main or OnPackage, before discovery") }
 	r.declarations = slices.Clip(r.declarations)
 }
 
@@ -32,43 +30,26 @@ func (r *Requires) declare(owner, op string, c Condition, branch string, deps ..
 	r.prepareWrite(op)
 	d := requirement{condition: c, branch: branch}
 	for _, dep := range flattenAny(deps) {
-		if dep == "" {
-			continue
-		}
-		if op != "" {
-			if err := ValidatePackageRef(dep); err != nil {
-				fatalScript(owner, op, "%v", err)
-			}
-		}
+		if dep == "" { continue }
+		if op != "" { if err := ValidatePackageRef(dep); err != nil { fatalScript(owner, op, "%v", err) } }
 		d.deps = append(d.deps, RequireInfo{Name: dep})
 	}
 	r.declarations = append(r.declarations, d)
 }
 func (r *Requires) Get() []RequireInfo {
 	var deps []RequireInfo
-	for _, d := range r.declarations {
-		deps = append(deps, d.deps...)
-	}
+	for _, d := range r.declarations { deps = append(deps, d.deps...) }
 	return deps
 }
 func (r *Requires) AddInfos(infos ...RequireInfo) {
 	r.prepareWrite("AddInfos")
 	r.declarations = append(r.declarations, requirement{deps: slices.Clone(infos)})
 }
-func (r *Requires) Reset() {
-	r.prepareWrite("Reset")
-	r.declarations = nil
-}
+func (r *Requires) Reset() { r.prepareWrite("Reset"); r.declarations = nil }
 
 func BindVisitRequires(p *Package, visit func(string, Condition, string)) {
-	if p == nil {
-		return
-	}
-	for _, d := range p.requires.declarations {
-		for _, dep := range d.deps {
-			visit(dep.Name, d.condition, d.branch)
-		}
-	}
+	if p == nil { return }
+	for _, d := range p.requires.declarations { for _, dep := range d.deps { visit(dep.Name, d.condition, d.branch) } }
 }
 
 type BindConditionResult struct {
@@ -94,21 +75,13 @@ func BindActiveRequires(p *Package, values map[string]any, opts map[string]*Opti
 	var deps []RequireInfo
 	for _, d := range p.requires.declarations {
 		hit, err := d.condition.matches(values, opts)
-		if err != nil {
-			return nil, err
-		}
-		if hit {
-			deps = append(deps, d.deps...)
-		}
+		if err != nil { return nil, err }
+		if hit { deps = append(deps, d.deps...) }
 	}
 	return deps, nil
 }
 
 func CheckCycle(path []string, current string) error {
-	for i, p := range path {
-		if p == current {
-			return fmt.Errorf("%w: %s -> %s", issue.ErrCircularDependency, strings.Join(path[i:], " -> "), current)
-		}
-	}
+	for i, p := range path { if p == current { return fmt.Errorf("%w: %s -> %s", issue.ErrCircularDependency, strings.Join(path[i:], " -> "), current) } }
 	return nil
 }

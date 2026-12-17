@@ -47,37 +47,25 @@ func (k *KConfigEntry) SelectedPreset() string   { return k.selectedPreset }
 func (k *KConfigEntry) MenuconfigCmd() string    { return k.menuconfigCmd }
 func (k *KConfigEntry) MenuconfigArgs() []string { return append([]string(nil), k.menuconfigArgs...) }
 
-func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry {
-	k.description = desc
-	return k
-}
+func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry { k.description = desc; return k }
 
-func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry {
-	k.configPath = path
-	return k
-}
+func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry { k.configPath = path; return k }
 
 func BindBuildConfigPath(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
+	if trimmed == "" { return "", nil }
 	slashed := strings.ReplaceAll(trimmed, "\\", "/")
 	if filepath.IsAbs(trimmed) || filepath.VolumeName(trimmed) != "" || strings.HasPrefix(slashed, "/") || (len(slashed) >= 2 && slashed[1] == ':') {
 		return "", fmt.Errorf("build config path %q must be relative to BuildDir()", raw)
 	}
 	cleaned := path.Clean(slashed)
-	if cleaned == "." || !filepath.IsLocal(filepath.FromSlash(cleaned)) {
-		return "", fmt.Errorf("build config path %q must stay inside BuildDir()", raw)
-	}
+	if cleaned == "." || !filepath.IsLocal(filepath.FromSlash(cleaned)) { return "", fmt.Errorf("build config path %q must stay inside BuildDir()", raw) }
 	return cleaned, nil
 }
 
 func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry {
 	normalized, err := BindBuildConfigPath(path)
-	if err != nil {
-		fatalScript(k.owner, "SetBuildConfigPath", "%v", err)
-	}
+	if err != nil { fatalScript(k.owner, "SetBuildConfigPath", "%v", err) }
 	k.buildConfigPath = normalized
 	return k
 }
@@ -110,31 +98,20 @@ func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry {
-	k.selectedPreset = name
-	return k
-}
+func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry { k.selectedPreset = name; return k }
 
 func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntry {
 	k.patchValues = patches
 	return k
 }
 
-func (k *KConfigEntry) Patches() map[string]string {
-	return k.patchValues
-}
+func (k *KConfigEntry) Patches() map[string]string { return k.patchValues }
 
-func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry {
-	k.rootDir = dir
-	return k
-}
+func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry { k.rootDir = dir; return k }
 
 func (k *KConfigEntry) RootDir() string { return k.rootDir }
 
-func (k *KConfigEntry) SetPrefix(prefix string) *KConfigEntry {
-	k.prefix = prefix
-	return k
-}
+func (k *KConfigEntry) SetPrefix(prefix string) *KConfigEntry { k.prefix = prefix; return k }
 
 func (k *KConfigEntry) Prefix() string { return k.prefix }
 
@@ -155,17 +132,13 @@ func (k *KConfigEntry) SeedText() string {
 
 func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry {
 	k.env = make(map[string]string, len(env))
-	for name, value := range env {
-		k.env[name] = value
-	}
+	for name, value := range env { k.env[name] = value }
 	return k
 }
 
 func (k *KConfigEntry) Env() map[string]string {
 	out := make(map[string]string, len(k.env))
-	for name, value := range k.env {
-		out[name] = value
-	}
+	for name, value := range k.env { out[name] = value }
 	return out
 }
 
@@ -174,23 +147,17 @@ func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) HiddenSymbols() []string {
-	return append([]string(nil), k.hidden...)
-}
+func (k *KConfigEntry) HiddenSymbols() []string { return append([]string(nil), k.hidden...) }
 
 func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry {
 	k.forced = make(map[string]string, len(values))
-	for name, value := range values {
-		k.forced[name] = value
-	}
+	for name, value := range values { k.forced[name] = value }
 	return k
 }
 
 func (k *KConfigEntry) ForcedValues() map[string]string {
 	out := make(map[string]string, len(k.forced))
-	for name, value := range k.forced {
-		out[name] = value
-	}
+	for name, value := range k.forced { out[name] = value }
 	return out
 }
 
@@ -199,10 +166,7 @@ func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text strin
 	return k
 }
 
-func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry {
-	k.tree = tree
-	return k
-}
+func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry { k.tree = tree; return k }
 
 func (k *KConfigEntry) OnEval(fn func(map[string]string) EvalResult) *KConfigEntry {
 	k.evalFn = fn
@@ -214,7 +178,4 @@ func (k *KConfigEntry) OnRender(fn func(map[string]string) RenderResult) *KConfi
 	return k
 }
 
-func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry {
-	k.loadFn = fn
-	return k
-}
+func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry { k.loadFn = fn; return k }

@@ -134,32 +134,22 @@ func ReportPath(root string) string { return filepath.Join(root, "build", BuildR
 func TestReportPath(root string) string { return filepath.Join(root, "build", TestReportFile) }
 
 func ReportPathFor(root, command string) string {
-	if command == CommandTest {
-		return TestReportPath(root)
-	}
+	if command == CommandTest { return TestReportPath(root) }
 	return ReportPath(root)
 }
 
 func (r *Report) ReportPath() string {
-	if r.location != "" {
-		return r.location
-	}
+	if r.location != "" { return r.location }
 	return ReportPathFor(r.Root, r.Command)
 }
 
-func (r *Report) SetLocation(loc string) {
-	r.location = loc
-}
+func (r *Report) SetLocation(loc string) { r.location = loc }
 
-func (r *Report) SetConfigSelector(selector string) {
-	r.configSelector = selector
-}
+func (r *Report) SetConfigSelector(selector string) { r.configSelector = selector }
 
 func Begin(root, command, configSelector string) (*Report, error) {
 	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
-		return nil, err
-	}
+	if _, err := rand.Read(id); err != nil { return nil, err }
 	r := &Report{
 		SchemaVersion:  2,
 		BuildID:        hex.EncodeToString(id),
@@ -183,12 +173,8 @@ func Begin(root, command, configSelector string) (*Report, error) {
 
 func (r *Report) Finish(result *error) {
 	interrupted := recover()
-	if interrupted != nil {
-		*result = fmt.Errorf("build panicked: %v", interrupted)
-	}
-	if *result == nil && !r.Completed {
-		*result = fmt.Errorf("build interrupted before results were collected")
-	}
+	if interrupted != nil { *result = fmt.Errorf("build panicked: %v", interrupted) }
+	if *result == nil && !r.Completed { *result = fmt.Errorf("build interrupted before results were collected") }
 	r.Finished = time.Now().UTC().Format(time.RFC3339Nano)
 	r.DurationMs = ReportDuration(r.Started, r.Finished)
 	diagnostics, summary := FailureDetails(*result)
@@ -207,57 +193,37 @@ func (r *Report) Finish(result *error) {
 	}
 	if r.Summary != nil {
 		r.Summary.DurationMs = r.DurationMs
-		if r.Status == "failed" {
-			r.Summary.NoOp = false
-		}
+		if r.Status == "failed" { r.Summary.NoOp = false }
 	}
-	if r.Tests == nil {
-		r.Tests = []TestResult{}
-	}
+	if r.Tests == nil { r.Tests = []TestResult{} }
 	r.setCompileDatabase()
 	*result = errors.Join(*result, jsonio.Save(r.ReportPath(), r))
-	if interrupted != nil {
-		panic(interrupted)
-	}
+	if interrupted != nil { panic(interrupted) }
 }
 
 func hasErrorDiagnostic(diagnostics []Diagnostic) bool {
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Severity == "error" {
-			return true
-		}
-	}
+	for _, diagnostic := range diagnostics { if diagnostic.Severity == "error" { return true } }
 	return false
 }
 
 func (r *Report) setCompileDatabase() {
 	path := filepath.Join(r.Root, "build", "compile_commands.json")
-	if _, err := os.Stat(path); err == nil {
-		r.CompileDatabase = path
-	}
+	if _, err := os.Stat(path); err == nil { r.CompileDatabase = path }
 }
 
 func ReportDuration(started, finished string) int64 {
 	start, err := time.Parse(time.RFC3339Nano, started)
-	if err != nil {
-		return 0
-	}
+	if err != nil { return 0 }
 	end, err := time.Parse(time.RFC3339Nano, finished)
-	if err != nil {
-		return 0
-	}
+	if err != nil { return 0 }
 	duration := end.Sub(start)
-	if duration <= 0 {
-		return 0
-	}
+	if duration <= 0 { return 0 }
 	return duration.Milliseconds()
 }
 
 func FileDigest(path string) (string, int64, error) {
 	f, err := os.Open(path)
-	if err != nil {
-		return "", 0, err
-	}
+	if err != nil { return "", 0, err }
 	defer f.Close()
 	h := sha256.New()
 	n, err := io.Copy(h, f)
@@ -265,9 +231,7 @@ func FileDigest(path string) (string, int64, error) {
 }
 
 func reportConfigFile(root, configPath string) string {
-	if rel, err := filepath.Rel(root, configPath); err == nil {
-		return filepath.ToSlash(rel)
-	}
+	if rel, err := filepath.Rel(root, configPath); err == nil { return filepath.ToSlash(rel) }
 	return filepath.Base(configPath)
 }
 
@@ -340,18 +304,10 @@ func (r *Report) Partial(facts Facts, err error) {
 func failedTargetCount(err error) int {
 	diagnostics, _ := FailureDetails(err)
 	targets := make(map[string]bool)
-	for _, diagnostic := range diagnostics {
-		if diagnostic.Target != "" {
-			targets[diagnostic.Target] = true
-		}
-	}
-	if len(targets) > 0 {
-		return len(targets)
-	}
+	for _, diagnostic := range diagnostics { if diagnostic.Target != "" { targets[diagnostic.Target] = true } }
+	if len(targets) > 0 { return len(targets) }
 	var targetErr *build.TargetError
-	if errors.As(err, &targetErr) {
-		return 1
-	}
+	if errors.As(err, &targetErr) { return 1 }
 	return 0
 }
 
@@ -372,9 +328,7 @@ func (r *Report) SetTestResults(tests []TestFacts) {
 			Signal:     test.Signal,
 			Output:     test.Output,
 		}
-		if test.NotRun {
-			continue
-		}
+		if test.NotRun { continue }
 		if test.Passed {
 			passed++
 		} else {
@@ -391,21 +345,15 @@ func (r *Report) SetTestResults(tests []TestFacts) {
 func (r *Report) Complete(facts Facts) error {
 	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
 	_, path, digest, err := config.LoadProjectSnapshotWithOverride(r.Root, r.configSelector)
-	if err != nil {
-		return err
-	}
-	if path != facts.ConfigPath || digest != facts.ConfigDigest {
-		return fmt.Errorf("configuration changed during build")
-	}
+	if err != nil { return err }
+	if path != facts.ConfigPath || digest != facts.ConfigDigest { return fmt.Errorf("configuration changed during build") }
 	r.Global, r.Targets = facts.Global, facts.Targets
 	r.Toolchain = facts.Toolchain
 	r.setBuildAxes(facts.Axes)
 	r.CompileDatabase = filepath.Join(r.Root, "build", "compile_commands.json")
 	if _, err := os.Stat(r.CompileDatabase); os.IsNotExist(err) {
 		r.CompileDatabase = ""
-	} else if err != nil {
-		return err
-	}
+	} else if err != nil { return err }
 	if facts.MultiUnit {
 		r.Global = nil
 		r.Packages = nil
@@ -436,28 +384,16 @@ func (r *Report) Complete(facts Facts) error {
 	seen := map[string]bool{}
 	for _, file := range facts.InstallFiles {
 		source, err := filepath.Abs(file.Source)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		installed, err := filepath.Abs(file.Destination)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		key := source + "\x00" + installed
-		if seen[key] {
-			continue
-		}
+		if seen[key] { continue }
 		hash, size, err := FileDigest(source)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		installedHash, _, err := FileDigest(installed)
-		if err != nil {
-			return err
-		}
-		if installedHash != hash {
-			return fmt.Errorf("installed artifact differs: %s", installed)
-		}
+		if err != nil { return err }
+		if installedHash != hash { return fmt.Errorf("installed artifact differs: %s", installed) }
 		seen[key] = true
 		r.Artifacts = append(r.Artifacts, Artifact{
 			Unit:        file.Unit,
@@ -470,9 +406,7 @@ func (r *Report) Complete(facts Facts) error {
 		})
 	}
 	slices.SortFunc(r.Artifacts, func(a, b Artifact) int {
-		if c := strings.Compare(a.BuildPath, b.BuildPath); c != 0 {
-			return c
-		}
+		if c := strings.Compare(a.BuildPath, b.BuildPath); c != 0 { return c }
 		return strings.Compare(a.InstallPath, b.InstallPath)
 	})
 	r.Summary = NewSummary(facts, len(r.Artifacts))
@@ -482,9 +416,7 @@ func (r *Report) Complete(facts Facts) error {
 
 func NewSummary(facts Facts, artifacts int) *Summary {
 	changedFiles := facts.Stats.CompiledFiles
-	if changedFiles == nil {
-		changedFiles = []string{}
-	}
+	if changedFiles == nil { changedFiles = []string{} }
 	summary := &Summary{
 		FilesCompiled:      facts.Stats.Compiled,
 		FilesLinked:        facts.Stats.Linked,
@@ -495,9 +427,7 @@ func NewSummary(facts Facts, artifacts int) *Summary {
 		ExternalStages:     facts.ExternalStages,
 	}
 	for _, target := range facts.Targets {
-		if target.Reused {
-			continue
-		}
+		if target.Reused { continue }
 		summary.TargetsTotal++
 		switch target.Status {
 		case build.TargetStatusBuilt:
@@ -518,9 +448,7 @@ func PrintSummary(writer io.Writer, report *Report, err error) {
 	}
 	if err != nil {
 		message := report.Error
-		if message == "" {
-			message = FirstErrorLine(err)
-		}
+		if message == "" { message = FirstErrorLine(err) }
 		fmt.Fprintf(writer, "Build failed: %s\n", message)
 		return
 	}
@@ -536,13 +464,9 @@ func PrintSummary(writer io.Writer, report *Report, err error) {
 		return
 	}
 	callbacks := ""
-	if summary.Callbacks > 0 {
-		callbacks = fmt.Sprintf(", %d callbacks", summary.Callbacks)
-	}
+	if summary.Callbacks > 0 { callbacks = fmt.Sprintf(", %d callbacks", summary.Callbacks) }
 	external := ""
-	if summary.ExternalStages > 0 {
-		external = fmt.Sprintf(", %d external stages", summary.ExternalStages)
-	}
+	if summary.ExternalStages > 0 { external = fmt.Sprintf(", %d external stages", summary.ExternalStages) }
 	fmt.Fprintf(writer, "Build succeeded: %d targets (%d built, %d up to date)%s, %d compiled, %d linked, %d installed%s in %s (buildId=%s)\n",
 		summary.TargetsTotal, summary.TargetsBuilt, summary.TargetsUpToDate, callbacks,
 		summary.FilesCompiled, summary.FilesLinked, summary.ArtifactsInstalled, external,
@@ -552,9 +476,7 @@ func PrintSummary(writer io.Writer, report *Report, err error) {
 func PrintTestSummary(writer io.Writer, report *Report, err error) {
 	if err != nil {
 		message := report.Error
-		if message == "" {
-			message = FirstErrorLine(err)
-		}
+		if message == "" { message = FirstErrorLine(err) }
 		fmt.Fprintf(writer, "Tests failed: %s\n", message)
 		return
 	}
@@ -572,9 +494,7 @@ func PrintTestSummary(writer io.Writer, report *Report, err error) {
 }
 
 func FormatDuration(durationMs int64) string {
-	if durationMs < 1000 {
-		return fmt.Sprintf("%dms", durationMs)
-	}
+	if durationMs < 1000 { return fmt.Sprintf("%dms", durationMs) }
 	return fmt.Sprintf("%.1fs", float64(durationMs)/1000)
 }
 
@@ -584,8 +504,6 @@ func InvalidateReports(root string) error {
 
 func removeReport(path string) error {
 	err := os.Remove(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
+	if os.IsNotExist(err) { return nil }
 	return err
 }

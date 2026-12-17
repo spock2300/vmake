@@ -19,13 +19,9 @@ func installInfoFor(t *testing.T, pkgName string, graph *BuildGraph, dirs *api.P
 		Placements: make(map[string]ArtifactPlacement),
 	}
 	for _, node := range graph.Nodes {
-		if node.PkgName != pkgName || node.Target == nil {
-			continue
-		}
+		if node.PkgName != pkgName || node.Target == nil { continue }
 		placement, err := PlacementFor(node.Target, pkgInfo, targetOS)
-		if err != nil {
-			t.Fatalf("PlacementFor %s: %v", node.Target.Name(), err)
-		}
+		if err != nil { t.Fatalf("PlacementFor %s: %v", node.Target.Name(), err) }
 		info.Placements[node.Target.Name()] = placement
 	}
 	return info
@@ -43,12 +39,8 @@ func TestArtifactInstallerConsumesPlacement(t *testing.T) {
 		"p": {SourceDir: source, BuildDir: filepath.Join(source, "build")},
 	}, t.TempDir())
 
-	if got, want := installer.getOutputPath("p", placement), filepath.Join(source, "out", "custom-app"); got != want {
-		t.Fatalf("output path = %q, want %q", got, want)
-	}
-	if got, want := installer.getInstallPath("prefix", placement), filepath.Join("prefix", "bin", "renamed"); got != want {
-		t.Fatalf("install path = %q, want %q", got, want)
-	}
+	if got, want := installer.getOutputPath("p", placement), filepath.Join(source, "out", "custom-app"); got != want { t.Fatalf("output path = %q, want %q", got, want) }
+	if got, want := installer.getInstallPath("prefix", placement), filepath.Join("prefix", "bin", "renamed"); got != want { t.Fatalf("install path = %q, want %q", got, want) }
 }
 
 // A target without a placement was not produced by this build, so it must not
@@ -56,29 +48,19 @@ func TestArtifactInstallerConsumesPlacement(t *testing.T) {
 func TestArtifactInstallerSkipsTargetsWithoutPlacement(t *testing.T) {
 	source := t.TempDir()
 	buildDir := filepath.Join(source, "build")
-	if err := os.MkdirAll(buildDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(buildDir, "app"), []byte("stale"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(buildDir, 0o755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(buildDir, "app"), []byte("stale"), 0o644); err != nil { t.Fatal(err) }
 	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).SetDefault(true)
 	targets := map[string]map[string]*api.Target{"p": {"app": target}}
 	graph, err := NewBuildGraph(targets, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{
 		"p": {SourceDir: source, BuildDir: buildDir},
 	}, prefix)
 	installer.SetPackageInfo("p", &PkgInstallInfo{BuildDir: buildDir, TargetOS: "linux"})
-	if err := installer.InstallAll(nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(prefix, "bin", "app")); !os.IsNotExist(err) {
-		t.Fatalf("target without a placement was installed: %v", err)
-	}
+	if err := installer.InstallAll(nil); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(filepath.Join(prefix, "bin", "app")); !os.IsNotExist(err) { t.Fatalf("target without a placement was installed: %v", err) }
 }
 
 // A void target is an action, not an artifact: even a same-named file in the
@@ -86,18 +68,12 @@ func TestArtifactInstallerSkipsTargetsWithoutPlacement(t *testing.T) {
 func TestArtifactInstallerSkipsVoidTargets(t *testing.T) {
 	source := t.TempDir()
 	buildDir := filepath.Join(source, "build")
-	if err := os.MkdirAll(buildDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(buildDir, "gen"), []byte("codegen"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(buildDir, 0o755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(buildDir, "gen"), []byte("codegen"), 0o644); err != nil { t.Fatal(err) }
 	target := api.NewTargetRegistry().Target("gen").SetKind(api.TargetVoid).SetDefault(true)
 	targets := map[string]map[string]*api.Target{"p": {"gen": target}}
 	graph, err := NewBuildGraph(targets, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	dirs := &api.PkgDirs{SourceDir: source, BuildDir: buildDir}
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
@@ -110,29 +86,19 @@ func TestArtifactInstallerSkipsVoidTargets(t *testing.T) {
 			"gen": {OutputPath: filepath.Join(buildDir, "gen"), InstallSubdir: "bin", InstallName: "gen"},
 		},
 	})
-	if err := installer.InstallAll(nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(prefix, "gen")); !os.IsNotExist(err) {
-		t.Fatalf("void target output was installed: %v", err)
-	}
+	if err := installer.InstallAll(nil); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(filepath.Join(prefix, "gen")); !os.IsNotExist(err) { t.Fatalf("void target output was installed: %v", err) }
 }
 
 func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) {
 	source := t.TempDir()
 	buildDir := filepath.Join(source, "build")
 	outDir := filepath.Join(buildDir, "out")
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil { t.Fatal(err) }
 	imgPath := filepath.Join(outDir, "fw.img")
 	sigPath := filepath.Join(outDir, "fw.sig")
-	if err := os.WriteFile(imgPath, []byte("image-bytes"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(sigPath, []byte("sig-bytes"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(imgPath, []byte("image-bytes"), 0o644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(sigPath, []byte("sig-bytes"), 0o644); err != nil { t.Fatal(err) }
 
 	rootVoid := api.NewTargetRegistry().Target("pack_root").
 		SetKind(api.TargetVoid).
@@ -158,29 +124,21 @@ func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) 
 		},
 	}
 	graph, err := NewBuildGraph(targets, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	dirs := &api.PkgDirs{SourceDir: source, BuildDir: buildDir}
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
 	installer.SetPackageInfo("p", installInfoFor(t, "p", graph, dirs, "k", "linux"))
 
-	if err := installer.InstallAll(nil); err != nil {
-		t.Fatal(err)
-	}
+	if err := installer.InstallAll(nil); err != nil { t.Fatal(err) }
 
 	for _, want := range []string{
 		filepath.Join(prefix, "fw.img"),
 		filepath.Join(prefix, "fw.sig"),
 		filepath.Join(prefix, "firmware", "fw.img"),
 	} {
-		if _, err := os.Stat(want); err != nil {
-			t.Fatalf("expected installed file %s: %v", want, err)
-		}
+		if _, err := os.Stat(want); err != nil { t.Fatalf("expected installed file %s: %v", want, err) }
 	}
 	installed := installer.InstalledFiles()
-	if len(installed) != 3 {
-		t.Fatalf("installed files count = %d, want 3: %+v", len(installed), installed)
-	}
+	if len(installed) != 3 { t.Fatalf("installed files count = %d, want 3: %+v", len(installed), installed) }
 }

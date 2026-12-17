@@ -14,9 +14,7 @@ func newClearSession(t *testing.T, inherited *ConfigFile) (*ConfigSession, *api.
 	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
 	leaf := newConfigFile()
 	scope := WorkbenchScope{Name: DefaultUnitName, Install: true, LeafConfig: leaf}
-	if inherited != nil {
-		scope.Inherited = []ConfigTier{{Source: ProvenanceExtends, Config: inherited}}
-	}
+	if inherited != nil { scope.Inherited = []ConfigTier{{Source: ProvenanceExtends, Config: inherited}} }
 	session := NewSession(SessionInput{
 		BaseLeaf: leaf,
 		Options:  opts,
@@ -36,16 +34,10 @@ func TestClearWritesNullOnlyWhenAnInheritedLayerProvidesTheValue(t *testing.T) {
 	unit.Clear("//app", "level")
 
 	out, err := session.Commit(nil)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+	if err != nil { t.Fatalf("Commit: %v", err) }
 	entry := GetEntry(out, "//app")
-	if value, exists := entry.Options["algo"]; !exists || value != nil {
-		t.Fatalf("cleared inherited option = %v (exists %v), want an explicit null mask", value, exists)
-	}
-	if _, exists := entry.Options["level"]; exists {
-		t.Fatalf("cleared local option survived as %v, want the key removed", entry.Options["level"])
-	}
+	if value, exists := entry.Options["algo"]; !exists || value != nil { t.Fatalf("cleared inherited option = %v (exists %v), want an explicit null mask", value, exists) }
+	if _, exists := entry.Options["level"]; exists { t.Fatalf("cleared local option survived as %v, want the key removed", entry.Options["level"]) }
 }
 
 func TestClearWithoutInheritanceLeavesNoEntry(t *testing.T) {
@@ -55,13 +47,9 @@ func TestClearWithoutInheritanceLeavesNoEntry(t *testing.T) {
 	unit.Clear("//app", "algo")
 
 	out, err := session.Commit(nil)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+	if err != nil { t.Fatalf("Commit: %v", err) }
 	if entry, ok := out.Entries["//app"]; ok {
-		if _, exists := entry.Options["algo"]; exists {
-			t.Fatalf("cleared option survived: %+v", entry.Options)
-		}
+		if _, exists := entry.Options["algo"]; exists { t.Fatalf("cleared option survived: %+v", entry.Options) }
 	}
 }
 
@@ -86,13 +74,9 @@ func TestClearPolicyDeletesInsteadOfMasking(t *testing.T) {
 	session.Active().Clear("//app", "algo")
 
 	out, err := session.Commit(nil)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+	if err != nil { t.Fatalf("Commit: %v", err) }
 	if entry, ok := out.Entries["//app"]; ok {
-		if _, exists := entry.Options["algo"]; exists {
-			t.Fatalf("ClearDeletes wrote %v, want the key removed", entry.Options["algo"])
-		}
+		if _, exists := entry.Options["algo"]; exists { t.Fatalf("ClearDeletes wrote %v, want the key removed", entry.Options["algo"]) }
 	}
 }
 
@@ -105,16 +89,10 @@ func TestRevertUsesTheSameRuleAsClear(t *testing.T) {
 	unit.Revert("//app", "algo")
 
 	out, err := session.Commit(nil)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
+	if err != nil { t.Fatalf("Commit: %v", err) }
 	entry, ok := out.Entries["//app"]
-	if !ok {
-		t.Fatal("Revert of an inherited option left no entry, want an explicit null mask")
-	}
-	if value, exists := entry.Options["algo"]; !exists || value != nil {
-		t.Fatalf("reverted inherited option = %v (exists %v), want an explicit null mask", value, exists)
-	}
+	if !ok { t.Fatal("Revert of an inherited option left no entry, want an explicit null mask") }
+	if value, exists := entry.Options["algo"]; !exists || value != nil { t.Fatalf("reverted inherited option = %v (exists %v), want an explicit null mask", value, exists) }
 }
 
 func TestReevalSkipsUnchangedInputs(t *testing.T) {
@@ -125,17 +103,11 @@ func TestReevalSkipsUnchangedInputs(t *testing.T) {
 
 	unit.Set("//app", "algo", "rsa")
 	first := unit.curEC
-	if first == nil {
-		t.Fatal("no effective config after Set")
-	}
+	if first == nil { t.Fatal("no effective config after Set") }
 	unit.Set("//app", "algo", "rsa")
-	if got := unit.curEC; got != first {
-		t.Fatal("a mutation that leaves the draft unchanged re-ran the evaluation")
-	}
+	if got := unit.curEC; got != first { t.Fatal("a mutation that leaves the draft unchanged re-ran the evaluation") }
 	unit.Set("//app", "algo", "ed25519")
-	if got := unit.curEC; got == first {
-		t.Fatal("a real change reused the cached evaluation")
-	}
+	if got := unit.curEC; got == first { t.Fatal("a real change reused the cached evaluation") }
 }
 
 func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
@@ -158,18 +130,10 @@ func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
 		Scopes: []WorkbenchScope{{Name: "custom", Install: true, LeafConfig: leaf}},
 	})
 	unit := session.Active()
-	if unit == nil {
-		t.Fatal("no active scope")
-	}
-	if sawLeaf == nil {
-		t.Fatal("injected Eval was not called for the initial evaluation")
-	}
-	if sawScope.Name != "custom" || sawScope.Leaf == nil {
-		t.Fatalf("scope input = %+v, want name custom and the draft leaf", sawScope)
-	}
+	if unit == nil { t.Fatal("no active scope") }
+	if sawLeaf == nil { t.Fatal("injected Eval was not called for the initial evaluation") }
+	if sawScope.Name != "custom" || sawScope.Leaf == nil { t.Fatalf("scope input = %+v, want name custom and the draft leaf", sawScope) }
 	before := calls
 	unit.Set("//app", "algo", "ecdsa")
-	if calls != before+1 || GetEntry(sawLeaf, "//app").Options["algo"] != "ecdsa" {
-		t.Fatal("injected Eval did not receive the draft leaf after a mutation")
-	}
+	if calls != before+1 || GetEntry(sawLeaf, "//app").Options["algo"] != "ecdsa" { t.Fatal("injected Eval did not receive the draft leaf after a mutation") }
 }

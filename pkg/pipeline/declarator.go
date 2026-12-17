@@ -79,9 +79,7 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 		return nil, formatUnitCycleError(c.stack, unitName)
 	}
 	u := c.plan.Units[unitName]
-	if u == nil {
-		return nil, fmt.Errorf("unknown build unit %q", unitName)
-	}
+	if u == nil { return nil, fmt.Errorf("unknown build unit %q", unitName) }
 	c.state[unitName] = visitActive
 	c.stack = append(c.stack, unitName)
 	defer func() {
@@ -90,9 +88,7 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 	if len(u.Ctx.facts().kconfigs) > 0 {
 		claims := make(kconfigPlan)
 		maps.Copy(claims, u.Ctx.kconfigPlan)
-		if err := claims.addUnit(unitName, u.Ctx, nil, u.Conf.needed); err != nil {
-			return nil, err
-		}
+		if err := claims.addUnit(unitName, u.Ctx, nil, u.Conf.needed); err != nil { return nil, err }
 		u.Ctx.kconfigPlan = claims
 	}
 	decl, err := c.declareUnit(u)
@@ -108,14 +104,8 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 func (c *unitDeclarator) declareUnits(units []string) error {
 	sorted := append([]string(nil), units...)
 	sort.Strings(sorted)
-	if err := c.bindClaims(make(kconfigPlan), sorted); err != nil {
-		return err
-	}
-	for _, uName := range sorted {
-		if _, err := c.ensureUnit(uName); err != nil {
-			return err
-		}
-	}
+	if err := c.bindClaims(make(kconfigPlan), sorted); err != nil { return err }
+	for _, uName := range sorted { if _, err := c.ensureUnit(uName); err != nil { return err } }
 	return nil
 }
 
@@ -123,16 +113,10 @@ func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
 	count := len(claims)
 	for _, name := range active {
 		u := c.plan.Units[name]
-		if u != nil && len(u.Ctx.facts().kconfigs) > 0 {
-			if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
-				return err
-			}
-		}
+		if u != nil && len(u.Ctx.facts().kconfigs) > 0 { if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil { return err } }
 	}
 	if len(claims) > count {
-		for _, u := range c.plan.Units {
-			u.Ctx.kconfigPlan = claims
-		}
+		for _, u := range c.plan.Units { u.Ctx.kconfigPlan = claims }
 		clear(c.plan.absentOutputs)
 		clear(c.units)
 		clear(c.state)
@@ -145,24 +129,12 @@ func (c *unitDeclarator) computeClosure(selected []string) ([]string, error) {
 	active := dedupeStrings(selected)
 	for pass := 0; ; pass++ {
 		count := len(claims)
-		if err := c.bindClaims(claims, active); err != nil {
-			return nil, err
-		}
-		if pass > 0 && count == len(claims) {
-			return active, nil
-		}
+		if err := c.bindClaims(claims, active); err != nil { return nil, err }
+		if pass > 0 && count == len(claims) { return active, nil }
 		closure, err := c.walkClosure(selected)
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range active {
-			if !slices.Contains(closure, name) {
-				return nil, fmt.Errorf("shared Kconfig changed the dependency closure of unit %q", name)
-			}
-		}
-		if len(closure) == len(active) {
-			return closure, nil
-		}
+		if err != nil { return nil, err }
+		for _, name := range active { if !slices.Contains(closure, name) { return nil, fmt.Errorf("shared Kconfig changed the dependency closure of unit %q", name) } }
+		if len(closure) == len(active) { return closure, nil }
 		active = closure
 	}
 }
@@ -180,9 +152,7 @@ func (c *unitDeclarator) walkClosure(selected []string) ([]string, error) {
 		case visitActive:
 			return formatUnitCycleError(stack, unitName)
 		}
-		if c.plan.Units[unitName] == nil {
-			return fmt.Errorf("unknown build unit %q", unitName)
-		}
+		if c.plan.Units[unitName] == nil { return fmt.Errorf("unknown build unit %q", unitName) }
 		state[unitName] = visitActive
 		stack = append(stack, unitName)
 		defer func() {
@@ -211,38 +181,22 @@ func (c *unitDeclarator) walkClosure(selected []string) ([]string, error) {
 
 	sortedSelected := append([]string(nil), selected...)
 	sort.Strings(sortedSelected)
-	for _, uName := range sortedSelected {
-		if err := visit(uName); err != nil {
-			return nil, err
-		}
-	}
+	for _, uName := range sortedSelected { if err := visit(uName); err != nil { return nil, err } }
 	return order, nil
 }
 
 func (c *unitDeclarator) loadUnitTargets(unitName string) (map[string]map[string]*api.Target, error) {
 	upDecl, err := c.ensureUnit(unitName)
-	if err != nil {
-		return nil, err
-	}
-	if upDecl == nil {
-		return nil, nil
-	}
-	if !c.collectAllErrors && len(upDecl.errs) > 0 {
-		return nil, upDecl.errs[0]
-	}
+	if err != nil { return nil, err }
+	if upDecl == nil { return nil, nil }
+	if !c.collectAllErrors && len(upDecl.errs) > 0 { return nil, upDecl.errs[0] }
 	return upDecl.targets, nil
 }
 
 func orderedWorkspacePackages(ctx *RuntimeContext) []string {
-	if ctx == nil || ctx.DepGraph == nil {
-		return nil
-	}
+	if ctx == nil || ctx.DepGraph == nil { return nil }
 	allWorkspacePkgs := make([]string, 0, len(ctx.DepGraph.Packages))
-	for name, node := range ctx.DepGraph.Packages {
-		if node != nil && node.Source != nil {
-			allWorkspacePkgs = append(allWorkspacePkgs, name)
-		}
-	}
+	for name, node := range ctx.DepGraph.Packages { if node != nil && node.Source != nil { allWorkspacePkgs = append(allWorkspacePkgs, name) } }
 	sort.Strings(allWorkspacePkgs)
 
 	ordered := make([]string, 0, len(allWorkspacePkgs))
@@ -253,11 +207,7 @@ func orderedWorkspacePackages(ctx *RuntimeContext) []string {
 			seen[name] = true
 		}
 	}
-	for _, name := range allWorkspacePkgs {
-		if !seen[name] {
-			ordered = append(ordered, name)
-		}
-	}
+	for _, name := range allWorkspacePkgs { if !seen[name] { ordered = append(ordered, name) } }
 	return ordered
 }
 
@@ -268,18 +218,10 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		insp, err = c.inspectUnit(u)
 	} else {
 		independent := make(NeededSet)
-		for name := range u.Conf.needed {
-			if isCompilerIndependent(u.Ctx, name) {
-				independent[name] = true
-			}
-		}
-		if len(independent) != 0 {
-			insp, err = inspectPreparedUnit(u.Ctx, u.Prelude, InspectOptions{FilterDeps: true}, c.plan.Session, independent)
-		}
+		for name := range u.Conf.needed { if isCompilerIndependent(u.Ctx, name) { independent[name] = true } }
+		if len(independent) != 0 { insp, err = inspectPreparedUnit(u.Ctx, u.Prelude, InspectOptions{FilterDeps: true}, c.plan.Session, independent) }
 	}
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 
 	pkgDirs := packageSourceDirs(u.Ctx)
 	targets := make(map[string]map[string]*api.Target)
@@ -290,61 +232,37 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 	var errs []error
 
 	recordDepUnit := func(callerPkg, unitName string) {
-		if !u.Conf.needed[callerPkg] {
-			return
-		}
-		if !slices.Contains(depUnits, unitName) {
-			depUnits = append(depUnits, unitName)
-		}
+		if !u.Conf.needed[callerPkg] { return }
+		if !slices.Contains(depUnits, unitName) { depUnits = append(depUnits, unitName) }
 	}
 	crossEnv := c.crossUnitEnvFor(u, recordDepUnit)
 
 	globalVals := u.Prelude.cfg.GlobalValues
-	if insp != nil && insp.GlobalValues != nil {
-		globalVals = insp.GlobalValues
-	}
+	if insp != nil && insp.GlobalValues != nil { globalVals = insp.GlobalValues }
 
 	for _, pkgName := range orderedWorkspacePackages(u.Ctx) {
 		node := u.Ctx.DepGraph.Packages[pkgName]
-		if node == nil {
-			continue
-		}
+		if node == nil { continue }
 		included := c.includeAll || u.Conf.needed[pkgName]
 		visPath := ""
-		if u.Ctx.Resolver != nil {
-			visPath = u.Ctx.Resolver.VisibilityPath(pkgName)
-		}
+		if u.Ctx.Resolver != nil { visPath = u.Ctx.Resolver.VisibilityPath(pkgName) }
 		present := IsPackageSourcePresent(u.Ctx, pkgName, node)
 		pkgMeta[pkgName] = pkgBuildMetaFor(u.Ctx, node, visPath, !present)
-		if c.strictDraft && included && (!present || node.Pkg == nil) {
-			errs = append(errs, fmt.Errorf("unit %q package %s: cannot check without a materialized source tree", u.Name, pkgName))
-		}
-		if !included || node.Pkg == nil || !present {
-			continue
-		}
+		if c.strictDraft && included && (!present || node.Pkg == nil) { errs = append(errs, fmt.Errorf("unit %q package %s: cannot check without a materialized source tree", u.Name, pkgName)) }
+		if !included || node.Pkg == nil || !present { continue }
 
 		var dirs *api.PkgDirs
-		if insp != nil {
-			dirs = insp.pkgDirs[pkgName]
-		}
-		if dirs == nil {
-			dirs = pkgDirs[pkgName]
-		}
-		if dirs == nil {
-			dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(u.Ctx, pkgName, node)}
-		}
+		if insp != nil { dirs = insp.pkgDirs[pkgName] }
+		if dirs == nil { dirs = pkgDirs[pkgName] }
+		if dirs == nil { dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(u.Ctx, pkgName, node)} }
 		tc := u.Prelude.cfg.Tc
-		if insp != nil && insp.packageToolchains[pkgName] != nil {
-			tc = insp.packageToolchains[pkgName]
-		}
+		if insp != nil && insp.packageToolchains[pkgName] != nil { tc = insp.packageToolchains[pkgName] }
 
 		if c.strictDraft && tc != nil {
 			name := u.Ctx.Values().PackageToolchainWithDefault(pkgName, tc.Name)
 			if name != tc.Name {
 				bound, err := installedTools.bind(name, packageToolDemand(u.Ctx, pkgName))
-				if err != nil {
-					return nil, fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
-				}
+				if err != nil { return nil, fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err) }
 				tc = bound
 			}
 		}
@@ -361,23 +279,15 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		})
 		if c.strictDraft && err == nil && buildCtx != nil && tc != nil {
 			demand := packageToolDemand(u.Ctx, pkgName)
-			if final := demand.WithTargets(buildCtx.GetTargets()); final != demand {
-				_, err = installedTools.bind(tc.Name, final)
-			}
+			if final := demand.WithTargets(buildCtx.GetTargets()); final != demand { _, err = installedTools.bind(tc.Name, final) }
 		}
 		if err != nil {
 			depUnits = depUnits[:previousDepCount]
-			if errors.Is(err, errCircularUnitDependency) {
-				return nil, err
-			}
-			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) {
-				return nil, fmt.Errorf("unit %q: %w", u.Name, err)
-			}
+			if errors.Is(err, errCircularUnitDependency) { return nil, err }
+			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) { return nil, fmt.Errorf("unit %q: %w", u.Name, err) }
 			pkgErrs[pkgName] = err
 			wrapped := fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
-			if !c.plan.MultiUnit {
-				wrapped = fmt.Errorf("package %s: %w", pkgName, err)
-			}
+			if !c.plan.MultiUnit { wrapped = fmt.Errorf("package %s: %w", pkgName, err) }
 			if !c.collectAllErrors {
 				return &declaredUnit{
 					targets:    targets,
@@ -395,12 +305,8 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		if buildCtx != nil {
 			ctxs[pkgName] = buildCtx
 			pkgTargets := make(map[string]*api.Target)
-			for tName, t := range buildCtx.GetTargets() {
-				pkgTargets[tName] = api.SnapshotTarget(t)
-			}
-			if len(pkgTargets) > 0 {
-				targets[pkgName] = pkgTargets
-			}
+			for tName, t := range buildCtx.GetTargets() { pkgTargets[tName] = api.SnapshotTarget(t) }
+			if len(pkgTargets) > 0 { targets[pkgName] = pkgTargets }
 		}
 	}
 	sort.Strings(depUnits)
@@ -426,27 +332,19 @@ func (c *unitDeclarator) crossUnitEnvFor(u *BuildUnitState, onDepUnit func(calle
 			return unit != nil && unit.Conf.needed[pkg]
 		},
 		unitCtx: func(name string) *RuntimeContext {
-			if unit := c.plan.Units[name]; unit != nil {
-				return unit.Ctx
-			}
+			if unit := c.plan.Units[name]; unit != nil { return unit.Ctx }
 			return nil
 		},
 		loadTargets: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, output bool, unit string) (map[string]map[string]*api.Target, error) {
 			return c.loadUnitTargets(unit)
 		},
 		absentOutput: func(callerPkg string, callerTarget *api.Target, rawRef, outName string, err error) {
-			if len(c.plan.Opts.Units) == 0 {
-				return
-			}
-			if c.plan.absentOutputs == nil {
-				c.plan.absentOutputs = make(map[outputProbe]error)
-			}
+			if len(c.plan.Opts.Units) == 0 { return }
+			if c.plan.absentOutputs == nil { c.plan.absentOutputs = make(map[outputProbe]error) }
 			c.plan.absentOutputs[probeFor(u.Name, callerPkg, callerTarget, rawRef, outName)] = err
 		},
 		onDepUnit: func(callerPkg, unitName string) {
-			if onDepUnit != nil {
-				onDepUnit(callerPkg, unitName)
-			}
+			if onDepUnit != nil { onDepUnit(callerPkg, unitName) }
 		},
 	}
 }
@@ -455,8 +353,6 @@ func targetOSForPackage(defaultPlatform api.Platform, bctx *api.BuildContext, la
 	platform := defaultPlatform
 	if bctx != nil && bctx.TargetOS() != "" {
 		platform.OS = bctx.TargetOS()
-	} else if layout != nil && layout.Platform.OS != "" {
-		platform.OS = layout.Platform.OS
-	}
+	} else if layout != nil && layout.Platform.OS != "" { platform.OS = layout.Platform.OS }
 	return platform.OSOrHost()
 }

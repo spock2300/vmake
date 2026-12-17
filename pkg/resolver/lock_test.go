@@ -14,9 +14,7 @@ func TestCloseReleasesRepositoryLocks(t *testing.T) {
 	r := NewResolver(mgr, t.TempDir())
 
 	shared, err := mgr.Lock("demo", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	r.repoLocks["demo"] = shared
 
 	r.Close()
@@ -25,16 +23,12 @@ func TestCloseReleasesRepositoryLocks(t *testing.T) {
 	acquired := make(chan error, 1)
 	go func() {
 		exclusive, err := mgr.Lock("demo", true)
-		if err == nil {
-			err = exclusive.Release()
-		}
+		if err == nil { err = exclusive.Release() }
 		acquired <- err
 	}()
 	select {
 	case err := <-acquired:
-		if err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
 	case <-time.After(5 * time.Second):
 		t.Fatal("exclusive lock still blocked after Resolver.Close")
 	}
@@ -119,14 +113,10 @@ func TestCheckLockedContainerUsesLockQueryPredicates(t *testing.T) {
 			r.SetConfigPins(tc.pins)
 			err := r.checkLockedContainer(tc.id)
 			if tc.wantErr == "" {
-				if err != nil {
-					t.Fatalf("checkLockedContainer: %v", err)
-				}
+				if err != nil { t.Fatalf("checkLockedContainer: %v", err) }
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("error = %v, want %q", err, tc.wantErr)
-			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) { t.Fatalf("error = %v, want %q", err, tc.wantErr) }
 		})
 	}
 }

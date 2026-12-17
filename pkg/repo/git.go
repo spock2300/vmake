@@ -27,11 +27,7 @@ func runGitCmd(args []string, opts exec.RunOptions) ([]byte, error) {
 // because slow upstreams (e.g. GitHub from mainland China) can take a long
 // time; successful commands finish early, and progress is streamed meanwhile.
 func gitNetworkTimeout() time.Duration {
-	if s := os.Getenv("VMAKE_GIT_TIMEOUT"); s != "" {
-		if secs, err := strconv.Atoi(s); err == nil && secs > 0 {
-			return time.Duration(secs) * time.Second
-		}
-	}
+	if s := os.Getenv("VMAKE_GIT_TIMEOUT"); s != "" { if secs, err := strconv.Atoi(s); err == nil && secs > 0 { return time.Duration(secs) * time.Second } }
 	return 30 * time.Minute
 }
 
@@ -53,35 +49,25 @@ func networkGitOptions(ctx context.Context, dir string) exec.RunOptions {
 
 // progressArgs appends git's forced progress flag unless output is quiet.
 func progressArgs(args []string) []string {
-	if vlog.IsQuiet() {
-		return args
-	}
+	if vlog.IsQuiet() { return args }
 	return append(args, "--progress")
 }
 
 // networkGitError adds a timeout hint for slow upstreams.
 func networkGitError(action string, err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s: timed out after %s (set VMAKE_GIT_TIMEOUT seconds to raise the limit): %w", action, gitNetworkTimeout(), err)
-	}
+	if errors.Is(err, context.DeadlineExceeded) { return fmt.Errorf("%s: timed out after %s (set VMAKE_GIT_TIMEOUT seconds to raise the limit): %w", action, gitNetworkTimeout(), err) }
 	return fmt.Errorf("%s: %w", action, err)
 }
 
 func gitRunContext(ctx context.Context, dir string, args []string, timeout time.Duration) error {
 	_, err := runGitCmd(args, exec.RunOptions{Context: ctx, Dir: dir, Timeout: timeout, Quiet: true})
-	if err != nil {
-		return fmt.Errorf("git %s in %s: %w", args[0], dir, err)
-	}
+	if err != nil { return fmt.Errorf("git %s in %s: %w", args[0], dir, err) }
 	return nil
 }
 
-func Clone(url, dir string) error {
-	return CloneContext(context.Background(), url, dir)
-}
+func Clone(url, dir string) error { return CloneContext(context.Background(), url, dir) }
 
-func CloneContext(ctx context.Context, url, dir string) error {
-	return cloneRepo(ctx, url, dir, nil)
-}
+func CloneContext(ctx context.Context, url, dir string) error { return cloneRepo(ctx, url, dir, nil) }
 
 func cloneRepo(ctx context.Context, url, dir string, flags []string) error {
 	args := progressArgs(append([]string{"clone"}, flags...))
@@ -106,9 +92,7 @@ func CloneShallowContext(ctx context.Context, url, dir string) error {
 // example manifest checkouts. Servers without allowReachableSHA1InWant cannot
 // serve arbitrary commits; callers fall back to a full clone.
 func FetchShallowCommitContext(ctx context.Context, url, dir, commit string) error {
-	if err := initRepoContext(ctx, url, dir); err != nil {
-		return err
-	}
+	if err := initRepoContext(ctx, url, dir); err != nil { return err }
 	return fetchShallowOriginContext(ctx, dir, commit)
 }
 
@@ -116,9 +100,7 @@ func FetchShallowCommitContext(ctx context.Context, url, dir, commit string) err
 // fetches localRef (e.g. refs/tags/v1) at depth 1, or the commit id when no
 // ref name is known. It returns the local revision to check out.
 func FetchShallowRefContext(ctx context.Context, url, dir, localRef, commit string) (string, error) {
-	if err := initRepoContext(ctx, url, dir); err != nil {
-		return "", err
-	}
+	if err := initRepoContext(ctx, url, dir); err != nil { return "", err }
 	if localRef != "" {
 		target := localRef
 		if strings.HasPrefix(localRef, "refs/heads/") {
@@ -127,27 +109,17 @@ func FetchShallowRefContext(ctx context.Context, url, dir, localRef, commit stri
 			// into the checked-out branch.
 			target = "refs/remotes/origin/" + strings.TrimPrefix(localRef, "refs/heads/")
 		}
-		if err := fetchShallowOriginContext(ctx, dir, "+"+localRef+":"+target); err != nil {
-			return "", err
-		}
+		if err := fetchShallowOriginContext(ctx, dir, "+"+localRef+":"+target); err != nil { return "", err }
 		return target, nil
 	}
-	if commit == "" {
-		return "", fmt.Errorf("cannot fetch %s from %s", localRef, url)
-	}
-	if err := fetchShallowOriginContext(ctx, dir, commit); err != nil {
-		return "", err
-	}
+	if commit == "" { return "", fmt.Errorf("cannot fetch %s from %s", localRef, url) }
+	if err := fetchShallowOriginContext(ctx, dir, commit); err != nil { return "", err }
 	return commit, nil
 }
 
 func initRepoContext(ctx context.Context, url, dir string) error {
-	if err := fs.EnsureDir(dir); err != nil {
-		return err
-	}
-	if err := gitRunContext(ctx, dir, []string{"init"}, 0); err != nil {
-		return err
-	}
+	if err := fs.EnsureDir(dir); err != nil { return err }
+	if err := gitRunContext(ctx, dir, []string{"init"}, 0); err != nil { return err }
 	return gitRunContext(ctx, dir, []string{"remote", "add", "origin", url}, 0)
 }
 
@@ -161,9 +133,7 @@ func fetchShallowOriginContext(ctx context.Context, dir, spec string) error {
 func fetchShallowFromContext(ctx context.Context, dir, source, spec string) error {
 	args := progressArgs([]string{"fetch", "--depth", "1", source, spec})
 	_, err := runGitCmd(args, networkGitOptions(ctx, dir))
-	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch %s from %s in %s", spec, source, dir), err)
-	}
+	if err != nil { return networkGitError(fmt.Sprintf("git fetch %s from %s in %s", spec, source, dir), err) }
 	return nil
 }
 
@@ -171,9 +141,7 @@ func revParseCommitContext(ctx context.Context, dir, rev string) (string, error)
 	output, err := runGitCmd([]string{"rev-parse", "--verify", rev + "^{commit}"}, exec.RunOptions{
 		Context: ctx, Dir: dir, Quiet: true,
 	})
-	if err != nil {
-		return "", fmt.Errorf("resolve %s in %s: %w", rev, dir, err)
-	}
+	if err != nil { return "", fmt.Errorf("resolve %s in %s: %w", rev, dir, err) }
 	return exec.TrimOutput(output), nil
 }
 
@@ -187,9 +155,7 @@ func ListRemoteTags(urls []string) ([]string, error) {
 func ListRemoteTagsContext(ctx context.Context, urls []string) ([]string, error) {
 	var lastErr error
 	for _, url := range urls {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+		if err := ctx.Err(); err != nil { return nil, err }
 		opts := networkGitOptions(ctx, "")
 		opts.Quiet = true
 		output, err := runGitCmd([]string{"ls-remote", "--tags", "--refs", url}, opts)
@@ -200,16 +166,12 @@ func ListRemoteTagsContext(ctx context.Context, urls []string) ([]string, error)
 		var tags []string
 		for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
 			fields := strings.Fields(line)
-			if len(fields) != 2 || !strings.HasPrefix(fields[1], "refs/tags/") {
-				continue
-			}
+			if len(fields) != 2 || !strings.HasPrefix(fields[1], "refs/tags/") { continue }
 			tags = append(tags, strings.TrimPrefix(fields[1], "refs/tags/"))
 		}
 		return tags, nil
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no git URL configured")
-	}
+	if lastErr == nil { lastErr = fmt.Errorf("no git URL configured") }
 	return nil, lastErr
 }
 
@@ -218,9 +180,7 @@ func ListRemoteTagsContext(ctx context.Context, urls []string) ([]string, error)
 func ResolveRemoteHeadContext(ctx context.Context, urls []string) (string, error) {
 	var lastErr error
 	for _, url := range urls {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
+		if err := ctx.Err(); err != nil { return "", err }
 		opts := networkGitOptions(ctx, "")
 		opts.Quiet = true
 		output, err := runGitCmd([]string{"ls-remote", "--symref", url, "HEAD"}, opts)
@@ -230,15 +190,11 @@ func ResolveRemoteHeadContext(ctx context.Context, urls []string) (string, error
 		}
 		for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
 			fields := strings.Fields(line)
-			if len(fields) == 2 && fields[1] == "HEAD" {
-				return fields[0], nil
-			}
+			if len(fields) == 2 && fields[1] == "HEAD" { return fields[0], nil }
 		}
 		lastErr = fmt.Errorf("remote HEAD not found on %s", url)
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no git URL configured")
-	}
+	if lastErr == nil { lastErr = fmt.Errorf("no git URL configured") }
 	return "", lastErr
 }
 
@@ -253,9 +209,7 @@ func ResolveRemoteRefContext(ctx context.Context, urls []string, ref string) (st
 	}
 	var lastErr error
 	for _, url := range urls {
-		if err := ctx.Err(); err != nil {
-			return "", "", err
-		}
+		if err := ctx.Err(); err != nil { return "", "", err }
 		commit, localRef, err := resolveRemoteRefOne(ctx, url, ref)
 		if err != nil {
 			lastErr = err
@@ -263,9 +217,7 @@ func ResolveRemoteRefContext(ctx context.Context, urls []string, ref string) (st
 		}
 		return commit, localRef, nil
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no git URL configured")
-	}
+	if lastErr == nil { lastErr = fmt.Errorf("no git URL configured") }
 	return "", "", lastErr
 }
 
@@ -285,42 +237,24 @@ func resolveRemoteRefOne(ctx context.Context, url, ref string) (string, string, 
 		args = []string{"ls-remote", "--symref", url, "refs/tags/" + ref + "^{}", "refs/tags/" + ref, "refs/heads/" + ref}
 	}
 	output, err := runGitCmd(args, opts)
-	if err != nil {
-		return "", "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", url, ref), err)
-	}
+	if err != nil { return "", "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", url, ref), err) }
 	remote := make(map[string]string)
 	for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 2 {
-			remote[fields[1]] = fields[0]
-		}
+		if len(fields) == 2 { remote[fields[1]] = fields[0] }
 	}
 	switch {
 	case ref == "HEAD":
-		if commit := remote["HEAD"]; commit != "" {
-			return commit, "", nil
-		}
+		if commit := remote["HEAD"]; commit != "" { return commit, "", nil }
 	case strings.HasPrefix(ref, "refs/"):
-		if commit := remote[ref+"^{}"]; commit != "" {
-			return commit, ref, nil
-		}
-		if commit := remote[ref]; commit != "" {
-			return commit, ref, nil
-		}
+		if commit := remote[ref+"^{}"]; commit != "" { return commit, ref, nil }
+		if commit := remote[ref]; commit != "" { return commit, ref, nil }
 	default:
-		if commit := remote["refs/tags/"+ref+"^{}"]; commit != "" {
-			return commit, "refs/tags/" + ref, nil
-		}
-		if commit := remote["refs/tags/"+ref]; commit != "" {
-			return commit, "refs/tags/" + ref, nil
-		}
-		if commit := remote["refs/heads/"+ref]; commit != "" {
-			return commit, "refs/heads/" + ref, nil
-		}
+		if commit := remote["refs/tags/"+ref+"^{}"]; commit != "" { return commit, "refs/tags/" + ref, nil }
+		if commit := remote["refs/tags/"+ref]; commit != "" { return commit, "refs/tags/" + ref, nil }
+		if commit := remote["refs/heads/"+ref]; commit != "" { return commit, "refs/heads/" + ref, nil }
 	}
-	if validCommitID(ref) {
-		return ref, "", nil
-	}
+	if validCommitID(ref) { return ref, "", nil }
 	return "", "", fmt.Errorf("ref %s not found on %s", ref, url)
 }
 
@@ -342,9 +276,7 @@ func initSubmodules(ctx context.Context, dir string, offline bool) error {
 	}
 	_, err := runGitCmd(progressArgs(args), opts)
 	if err != nil {
-		if offline {
-			return fmt.Errorf("offline mode: could not check out submodules in %s from local objects: %w", dir, err)
-		}
+		if offline { return fmt.Errorf("offline mode: could not check out submodules in %s from local objects: %w", dir, err) }
 		return networkGitError(fmt.Sprintf("git submodule update --init in %s", dir), err)
 	}
 	return nil
@@ -353,35 +285,24 @@ func initSubmodules(ctx context.Context, dir string, offline bool) error {
 func FetchTagsContext(ctx context.Context, dir string) error {
 	args := progressArgs([]string{"fetch", "--all", "--tags"})
 	_, err := runGitCmd(args, networkGitOptions(ctx, dir))
-	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch --all --tags in %s", dir), err)
-	}
+	if err != nil { return networkGitError(fmt.Sprintf("git fetch --all --tags in %s", dir), err) }
 	return nil
 }
 
-func Checkout(dir, ref string) error {
-	return CheckoutContext(context.Background(), dir, ref)
-}
+func Checkout(dir, ref string) error { return CheckoutContext(context.Background(), dir, ref) }
 
 func CheckoutContext(ctx context.Context, dir, ref string) error {
 	return gitRunContext(ctx, dir, []string{"checkout", "--force", ref}, 0)
 }
 
-func FetchAndReset(dir string) error {
-	return FetchAndResetContext(context.Background(), dir)
-}
+func FetchAndReset(dir string) error { return FetchAndResetContext(context.Background(), dir) }
 
 func FetchAndResetContext(ctx context.Context, dir string) error {
-	if err := FetchTagsContext(ctx, dir); err != nil {
-		return err
-	}
+	if err := FetchTagsContext(ctx, dir); err != nil { return err }
 	return gitRunContext(ctx, dir, []string{"reset", "--hard", "origin/HEAD"}, 0)
 }
 
-func dirExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
+func dirExists(path string) bool { info, err := os.Stat(path); return err == nil && info.IsDir() }
 
 func GetCurrentCommit(dir string) (string, error) {
 	return GetCurrentCommitContext(context.Background(), dir)
@@ -389,9 +310,7 @@ func GetCurrentCommit(dir string) (string, error) {
 
 func GetCurrentCommitContext(ctx context.Context, dir string) (string, error) {
 	output, err := runGitCmd([]string{"rev-parse", "HEAD"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
 	return exec.TrimOutput(output), nil
 }
 
@@ -400,28 +319,16 @@ func ResolveRemoteCommitContext(ctx context.Context, url, ref string) (string, e
 	opts := networkGitOptions(ctx, "")
 	opts.Quiet = true
 	output, err := runGitCmd(args, opts)
-	if err != nil {
-		return "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", url, ref), err)
-	}
+	if err != nil { return "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", url, ref), err) }
 	commit := ""
 	for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			continue
-		}
-		if strings.HasSuffix(fields[1], "^{}") {
-			return fields[0], nil
-		}
-		if commit == "" {
-			commit = fields[0]
-		}
+		if len(fields) != 2 { continue }
+		if strings.HasSuffix(fields[1], "^{}") { return fields[0], nil }
+		if commit == "" { commit = fields[0] }
 	}
-	if commit == "" && validCommitID(ref) {
-		return ref, nil
-	}
-	if commit == "" {
-		return "", fmt.Errorf("ref %s not found on %s", ref, url)
-	}
+	if commit == "" && validCommitID(ref) { return ref, nil }
+	if commit == "" { return "", fmt.Errorf("ref %s not found on %s", ref, url) }
 	return commit, nil
 }
 
@@ -429,24 +336,18 @@ func validCommitID(commit string) bool {
 	return (len(commit) == 40 || len(commit) == 64) && strings.Trim(commit, "0123456789abcdef") == ""
 }
 
-func IsCommitID(commit string) bool {
-	return validCommitID(commit)
-}
+func IsCommitID(commit string) bool { return validCommitID(commit) }
 
 func IsDirtyContext(ctx context.Context, dir string) bool {
 	output, err := runGitCmd([]string{"status", "--porcelain"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
-	if err != nil {
-		return false
-	}
+	if err != nil { return false }
 	return strings.TrimSpace(string(output)) != ""
 }
 
 func DescribeTagContext(ctx context.Context, dir string) (string, error) {
 	output, err := runGitCmd([]string{"describe", "--tags", "--exact-match", "HEAD"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return "", err
-		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) { return "", err }
 		return "", nil
 	}
 	return exec.TrimOutput(output), nil
@@ -454,23 +355,17 @@ func DescribeTagContext(ctx context.Context, dir string) (string, error) {
 
 func GitRevParse(dir string) string {
 	commit, _ := GetCurrentCommit(dir)
-	if commit == "" {
-		return "unknown"
-	}
+	if commit == "" { return "unknown" }
 	return commit
 }
 
 func IsPatchAppliedContext(ctx context.Context, dir, patchFile string) (bool, error) {
 	_, err := runGitCmd([]string{"apply", "--reverse", "--check", patchFile}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return false, err
-	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) { return false, err }
 	return err == nil, nil
 }
 
 func ApplyPatchContext(ctx context.Context, dir, patchFile string) error {
-	if err := gitRunContext(ctx, dir, []string{"update-index", "-q", "--refresh"}, 0); err != nil {
-		return err
-	}
+	if err := gitRunContext(ctx, dir, []string{"update-index", "-q", "--refresh"}, 0); err != nil { return err }
 	return gitRunContext(ctx, dir, []string{"apply", "--3way", patchFile}, 0)
 }

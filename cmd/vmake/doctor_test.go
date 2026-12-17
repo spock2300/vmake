@@ -19,9 +19,7 @@ func Main(p *api.Package) {
 	})
 }`)
 	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("no AddRequires → no findings, got %v", findings)
-	}
+	if len(findings) != 0 { t.Errorf("no AddRequires → no findings, got %v", findings) }
 }
 
 func TestCheckAutoWireWithAddDeps(t *testing.T) {
@@ -35,9 +33,7 @@ func Main(p *api.Package) {
 	})
 }`)
 	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("explicit AddDeps → no findings, got %v", findings)
-	}
+	if len(findings) != 0 { t.Errorf("explicit AddDeps → no findings, got %v", findings) }
 }
 
 func TestCheckAutoWireWithUseRequires(t *testing.T) {
@@ -51,9 +47,7 @@ func Main(p *api.Package) {
 	})
 }`)
 	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("UseRequires → no findings, got %v", findings)
-	}
+	if len(findings) != 0 { t.Errorf("UseRequires → no findings, got %v", findings) }
 }
 
 func TestCheckAutoWireMissingAddDeps(t *testing.T) {
@@ -67,15 +61,9 @@ func Main(p *api.Package) {
 	})
 }`)
 	findings := checkAutoWire(src)
-	if len(findings) != 1 {
-		t.Fatalf("implicit dep → 1 finding, got %d", len(findings))
-	}
-	if findings[0].Category != "autoWire" {
-		t.Errorf("category = %q", findings[0].Category)
-	}
-	if findings[0].Severity != "warn" {
-		t.Errorf("severity = %q", findings[0].Severity)
-	}
+	if len(findings) != 1 { t.Fatalf("implicit dep → 1 finding, got %d", len(findings)) }
+	if findings[0].Category != "autoWire" { t.Errorf("category = %q", findings[0].Category) }
+	if findings[0].Severity != "warn" { t.Errorf("severity = %q", findings[0].Severity) }
 }
 
 func TestCheckAutoWireConditionalDependency(t *testing.T) {
@@ -90,9 +78,7 @@ func Main(p *api.Package) {
 	})
 }`)
 	findings := checkAutoWire(src)
-	if len(findings) != 1 {
-		t.Errorf("expected unwired conditional dependency, got %v", findings)
-	}
+	if len(findings) != 1 { t.Errorf("expected unwired conditional dependency, got %v", findings) }
 }
 
 func TestHasSetRootTrue(t *testing.T) {
@@ -101,9 +87,7 @@ func TestHasSetRootTrue(t *testing.T) {
 	_ = os.WriteFile(path, []byte(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) { p.SetRoot(true) }`), 0644)
-	if !hasSetRoot(buildscript.Source{Path: path, Dir: dir}) {
-		t.Error("hasSetRoot should detect SetRoot(true)")
-	}
+	if !hasSetRoot(buildscript.Source{Path: path, Dir: dir}) { t.Error("hasSetRoot should detect SetRoot(true)") }
 }
 
 func TestHasSetRootFalse(t *testing.T) {
@@ -112,35 +96,25 @@ func TestHasSetRootFalse(t *testing.T) {
 	_ = os.WriteFile(path, []byte(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) { p.OnBuild(func(ctx *api.BuildContext) {}) }`), 0644)
-	if hasSetRoot(buildscript.Source{Path: path, Dir: dir}) {
-		t.Error("hasSetRoot should return false when no SetRoot(true)")
-	}
+	if hasSetRoot(buildscript.Source{Path: path, Dir: dir}) { t.Error("hasSetRoot should return false when no SetRoot(true)") }
 }
 
 func TestHasSetRootInSiblingFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "build.go")
 	_ = os.WriteFile(path, []byte("package main\nfunc Main() {}\n"), 0644)
-	if err := os.WriteFile(filepath.Join(dir, "root.go"), []byte("package main\nfunc root() { _ = \"SetRoot(true)\" }\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if !hasSetRoot(buildscript.Source{Path: path, Dir: dir}) {
-		t.Error("hasSetRoot should scan sibling files")
-	}
+	if err := os.WriteFile(filepath.Join(dir, "root.go"), []byte("package main\nfunc root() { _ = \"SetRoot(true)\" }\n"), 0644); err != nil { t.Fatal(err) }
+	if !hasSetRoot(buildscript.Source{Path: path, Dir: dir}) { t.Error("hasSetRoot should scan sibling files") }
 }
 
 func TestHasSetRootMissingFile(t *testing.T) {
-	if hasSetRoot(buildscript.Source{Path: "/nonexistent/build.go"}) {
-		t.Error("hasSetRoot should return false for missing file")
-	}
+	if hasSetRoot(buildscript.Source{Path: "/nonexistent/build.go"}) { t.Error("hasSetRoot should return false for missing file") }
 }
 
 func TestCheckAutoWireMissingFile(t *testing.T) {
 	src := buildscript.Source{Path: "/nonexistent/build.go"}
 	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("missing file → no findings, got %v", findings)
-	}
+	if len(findings) != 0 { t.Errorf("missing file → no findings, got %v", findings) }
 }
 
 func TestCheckAutoWireAddDepsInSiblingFile(t *testing.T) {
@@ -150,20 +124,14 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//lib")
 }`)
-	if err := os.WriteFile(filepath.Join(dir, "targets.go"), []byte("package main\nfunc targets() string { return \"AddDeps\" }\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "targets.go"), []byte("package main\nfunc targets() string { return \"AddDeps\" }\n"), 0644); err != nil { t.Fatal(err) }
 	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("AddDeps in sibling file → no findings, got %v", findings)
-	}
+	if len(findings) != 0 { t.Errorf("AddDeps in sibling file → no findings, got %v", findings) }
 }
 
 func makeBuildGoInDir(dir, pkgName, content string) buildscript.Source {
 	path := filepath.Join(dir, "build.go")
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		panic(err)
-	}
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil { panic(err) }
 	return buildscript.Source{
 		Name: pkgName,
 		Path: path,
@@ -174,9 +142,7 @@ func makeBuildGoInDir(dir, pkgName, content string) buildscript.Source {
 func TestResolveDoctorPreferredToolchainReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	chipDir := filepath.Join(dir, "chip")
-	if err := os.MkdirAll(chipDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(chipDir, 0755); err != nil { t.Fatal(err) }
 	makeBuildGoInDir(dir, "//", `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
@@ -198,12 +164,8 @@ func Main(p *api.Package) {
 	})
 }`)
 	targets, ok := testApp(t).resolveDoctorTargetsReadOnly(dir)
-	if !ok || len(targets) != 1 || targets[0].Name != "arm-none-eabi" {
-		t.Fatalf("doctor targets = %+v (ok=%v), want [arm-none-eabi]", targets, ok)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".vmake")); !os.IsNotExist(err) {
-		t.Fatalf("doctor fallback created .vmake: %v", err)
-	}
+	if !ok || len(targets) != 1 || targets[0].Name != "arm-none-eabi" { t.Fatalf("doctor targets = %+v (ok=%v), want [arm-none-eabi]", targets, ok) }
+	if _, err := os.Stat(filepath.Join(dir, ".vmake")); !os.IsNotExist(err) { t.Fatalf("doctor fallback created .vmake: %v", err) }
 }
 
 func TestDoctorScriptExportsAndPureHelperContainer(t *testing.T) {
@@ -223,12 +185,8 @@ func Tag() string { return "ok" }
 `,
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
-		if code != 0 {
-			t.Fatalf("doctor failed on pure helper container (code=%d): stdout=%s stderr=%s", code, stdout, stderr)
-		}
-		if strings.Contains(stdout+stderr, "no build.go files found") {
-			t.Fatalf("unexpected no build.go error:\nstdout=%s\nstderr=%s", stdout, stderr)
-		}
+		if code != 0 { t.Fatalf("doctor failed on pure helper container (code=%d): stdout=%s stderr=%s", code, stdout, stderr) }
+		if strings.Contains(stdout+stderr, "no build.go files found") { t.Fatalf("unexpected no build.go error:\nstdout=%s\nstderr=%s", stdout, stderr) }
 	})
 
 	t.Run("doctor rejects missing script.exports dir or dir with only test go files", func(t *testing.T) {
@@ -248,16 +206,10 @@ func TestDummy(t *testing.T) {}
 `,
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
-		if code == 0 {
-			t.Fatalf("expected doctor to fail for invalid script.exports, got code=0\nstdout=%s\nstderr=%s", stdout, stderr)
-		}
+		if code == 0 { t.Fatalf("expected doctor to fail for invalid script.exports, got code=0\nstdout=%s\nstderr=%s", stdout, stderr) }
 		combined := stdout + stderr
-		if !strings.Contains(combined, "buildlib/missing") {
-			t.Fatalf("expected error mentioning buildlib/missing, got:\n%s", combined)
-		}
-		if !strings.Contains(combined, "buildlib/testonly") {
-			t.Fatalf("expected error mentioning buildlib/testonly, got:\n%s", combined)
-		}
+		if !strings.Contains(combined, "buildlib/missing") { t.Fatalf("expected error mentioning buildlib/missing, got:\n%s", combined) }
+		if !strings.Contains(combined, "buildlib/testonly") { t.Fatalf("expected error mentioning buildlib/testonly, got:\n%s", combined) }
 	})
 
 	t.Run("doctor rejects invalid script.exports and script.imports syntax", func(t *testing.T) {
@@ -272,12 +224,8 @@ func TestDummy(t *testing.T) {}
 			}`,
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
-		if code == 0 {
-			t.Fatalf("expected doctor to fail for invalid script.exports syntax, got code=0\nstdout=%s", stdout)
-		}
-		if !strings.Contains(stdout+stderr, "internal/secret") {
-			t.Fatalf("expected manifest error mentioning internal/secret, got:\nstdout=%s\nstderr=%s", stdout, stderr)
-		}
+		if code == 0 { t.Fatalf("expected doctor to fail for invalid script.exports syntax, got code=0\nstdout=%s", stdout) }
+		if !strings.Contains(stdout+stderr, "internal/secret") { t.Fatalf("expected manifest error mentioning internal/secret, got:\nstdout=%s\nstderr=%s", stdout, stderr) }
 	})
 }
 
@@ -345,15 +293,9 @@ func Main(p *api.Package) {
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 		combined := stdout + stderr
-		if code == 0 {
-			t.Fatalf("expected error for missing chip toolchain, got code=0:\n%s", combined)
-		}
-		if !strings.Contains(combined, "missing-f539-tc") {
-			t.Fatalf("expected doctor to diagnose missing-f539-tc, got:\n%s", combined)
-		}
-		if strings.Contains(combined, `selected toolchain "host"`) {
-			t.Fatalf("doctor must not fall back to host:\n%s", combined)
-		}
+		if code == 0 { t.Fatalf("expected error for missing chip toolchain, got code=0:\n%s", combined) }
+		if !strings.Contains(combined, "missing-f539-tc") { t.Fatalf("expected doctor to diagnose missing-f539-tc, got:\n%s", combined) }
+		if strings.Contains(combined, `selected toolchain "host"`) { t.Fatalf("doctor must not fall back to host:\n%s", combined) }
 	})
 
 	t.Run("multi-unit diagnoses each unique unit toolchain with unit attribution and --toolchain overrides", func(t *testing.T) {
@@ -377,24 +319,14 @@ func Main(p *api.Package) {
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 		combined := stdout + stderr
-		if code == 0 {
-			t.Fatalf("expected error for missing-f539-tc on app/boot units, got code=0:\n%s", combined)
-		}
-		if !strings.Contains(combined, "missing-f539-tc") || !strings.Contains(combined, "app, boot") {
-			t.Fatalf("expected missing-f539-tc attributed to app, boot:\n%s", combined)
-		}
-		if !strings.Contains(combined, `selected toolchain "host" (units: firmware)`) {
-			t.Fatalf("expected host toolchain attributed to firmware unit:\n%s", combined)
-		}
+		if code == 0 { t.Fatalf("expected error for missing-f539-tc on app/boot units, got code=0:\n%s", combined) }
+		if !strings.Contains(combined, "missing-f539-tc") || !strings.Contains(combined, "app, boot") { t.Fatalf("expected missing-f539-tc attributed to app, boot:\n%s", combined) }
+		if !strings.Contains(combined, `selected toolchain "host" (units: firmware)`) { t.Fatalf("expected host toolchain attributed to firmware unit:\n%s", combined) }
 
 		ovOut, ovErr, _ := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor", "--toolchain", "host")
 		ovCombined := ovOut + ovErr
-		if strings.Contains(ovCombined, "missing-f539-tc") {
-			t.Fatalf("--toolchain host should override multi-unit chip resolution:\n%s", ovCombined)
-		}
-		if !strings.Contains(ovCombined, `selected toolchain "host"`) {
-			t.Fatalf("--toolchain host should diagnose host:\n%s", ovCombined)
-		}
+		if strings.Contains(ovCombined, "missing-f539-tc") { t.Fatalf("--toolchain host should override multi-unit chip resolution:\n%s", ovCombined) }
+		if !strings.Contains(ovCombined, `selected toolchain "host"`) { t.Fatalf("--toolchain host should diagnose host:\n%s", ovCombined) }
 	})
 
 	t.Run("active chip conflict reports error without falling back to host", func(t *testing.T) {
@@ -414,15 +346,9 @@ func Main(p *api.Package) {
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 		combined := stdout + stderr
-		if code == 0 {
-			t.Fatalf("expected doctor error on chip conflict, got code=0:\n%s", combined)
-		}
-		if !strings.Contains(combined, "active chip profile conflict") {
-			t.Fatalf("expected chip conflict error, got:\n%s", combined)
-		}
-		if strings.Contains(combined, `selected toolchain "host"`) {
-			t.Fatalf("chip conflict must not fall back to checking host:\n%s", combined)
-		}
+		if code == 0 { t.Fatalf("expected doctor error on chip conflict, got code=0:\n%s", combined) }
+		if !strings.Contains(combined, "active chip profile conflict") { t.Fatalf("expected chip conflict error, got:\n%s", combined) }
+		if strings.Contains(combined, `selected toolchain "host"`) { t.Fatalf("chip conflict must not fall back to checking host:\n%s", combined) }
 	})
 
 	t.Run("multi-unit offline fallback preserves per-unit explicit toolchains", func(t *testing.T) {
@@ -444,14 +370,8 @@ func Main(p *api.Package) { p.AddRequires("missing/mod") }`,
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 		combined := stdout + stderr
-		if code == 0 {
-			t.Fatalf("expected doctor error for missing-offline-tc, got code=0:\n%s", combined)
-		}
-		if !strings.Contains(combined, "missing-offline-tc") || !strings.Contains(combined, "(units: app)") {
-			t.Fatalf("expected missing-offline-tc attributed to app unit:\n%s", combined)
-		}
-		if !strings.Contains(combined, `selected toolchain "host" (units: firmware)`) {
-			t.Fatalf("expected host attributed to firmware unit:\n%s", combined)
-		}
+		if code == 0 { t.Fatalf("expected doctor error for missing-offline-tc, got code=0:\n%s", combined) }
+		if !strings.Contains(combined, "missing-offline-tc") || !strings.Contains(combined, "(units: app)") { t.Fatalf("expected missing-offline-tc attributed to app unit:\n%s", combined) }
+		if !strings.Contains(combined, `selected toolchain "host" (units: firmware)`) { t.Fatalf("expected host attributed to firmware unit:\n%s", combined) }
 	})
 }

@@ -28,20 +28,14 @@ func testSettings(t *testing.T) Settings {
 
 func writeCMakeLists(t *testing.T, dir, content string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "CMakeLists.txt"), []byte(content), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dir, "CMakeLists.txt"), []byte(content), 0644); err != nil { t.Fatal(err) }
 }
 
 func toolchainStub(t *testing.T) *toolchain.Toolchain {
 	t.Helper()
 	program, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	tool := filepath.ToSlash(program)
 	return &toolchain.Toolchain{Tools: toolchain.Tools{
 		CC: tool, CXX: tool, AR: tool, RANLIB: tool, STRIP: tool, OBJCOPY: tool, NM: tool,
@@ -51,9 +45,7 @@ func toolchainStub(t *testing.T) *toolchain.Toolchain {
 func TestConfigureArgsManagedPaths(t *testing.T) {
 	s := testSettings(t)
 	args, err := ConfigureArgs(s, "-DEXTRA=1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	prefix := []string{
 		"-S", filepath.ToSlash(s.SourceDir),
 		"-B", filepath.ToSlash(s.BuildDir),
@@ -61,17 +53,13 @@ func TestConfigureArgsManagedPaths(t *testing.T) {
 		"-DCMAKE_BUILD_TYPE=Release",
 		"-DEXTRA=1",
 	}
-	if len(args) < len(prefix) || !slices.Equal(args[:len(prefix)], prefix) {
-		t.Fatalf("configure arguments = %q, want prefix %q", args, prefix)
-	}
+	if len(args) < len(prefix) || !slices.Equal(args[:len(prefix)], prefix) { t.Fatalf("configure arguments = %q, want prefix %q", args, prefix) }
 }
 
 func TestConfigureArgsRequiresToolchain(t *testing.T) {
 	s := testSettings(t)
 	s.Toolchain = nil
-	if _, err := ConfigureArgs(s); err == nil || err.Error() != "toolchain is not configured" {
-		t.Fatalf("nil toolchain error = %v", err)
-	}
+	if _, err := ConfigureArgs(s); err == nil || err.Error() != "toolchain is not configured" { t.Fatalf("nil toolchain error = %v", err) }
 }
 
 func TestConfigureArgsLanguageAwareCompilerInjection(t *testing.T) {
@@ -141,23 +129,15 @@ func TestConfigureArgsLanguageAwareCompilerInjection(t *testing.T) {
 			s := testSettings(t)
 			s.TargetTriple = "arm-none-eabi"
 			s.Toolchain = toolchainStub(t)
-			if test.cmakelists != "" {
-				writeCMakeLists(t, s.SourceDir, test.cmakelists)
-			}
+			if test.cmakelists != "" { writeCMakeLists(t, s.SourceDir, test.cmakelists) }
 			args, err := ConfigureArgs(s)
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			definitions := Definitions(args)
 			for _, key := range test.want {
-				if !definitions[key] {
-					t.Errorf("missing %s in configure arguments: %q", key, args)
-				}
+				if !definitions[key] { t.Errorf("missing %s in configure arguments: %q", key, args) }
 			}
 			for _, key := range test.absent {
-				if definitions[key] {
-					t.Errorf("unexpected %s in configure arguments: %q", key, args)
-				}
+				if definitions[key] { t.Errorf("unexpected %s in configure arguments: %q", key, args) }
 			}
 		})
 	}
@@ -180,18 +160,10 @@ func TestConfigureArgsTargetSystemAndGenerator(t *testing.T) {
 			s.HostOS = test.hostOS
 			s.TargetOS = test.targetOS
 			args, err := ConfigureArgs(s, test.extra...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Contains(args, "-DCMAKE_SYSTEM_NAME="+test.system) {
-				t.Errorf("system name missing: %q", args)
-			}
-			if test.generator != "" && !slices.Contains(args, test.generator) {
-				t.Errorf("generator missing: %q", args)
-			}
-			if test.generator != "Ninja" && slices.Contains(args, "Ninja") {
-				t.Errorf("unexpected default generator: %q", args)
-			}
+			if err != nil { t.Fatal(err) }
+			if !slices.Contains(args, "-DCMAKE_SYSTEM_NAME="+test.system) { t.Errorf("system name missing: %q", args) }
+			if test.generator != "" && !slices.Contains(args, test.generator) { t.Errorf("generator missing: %q", args) }
+			if test.generator != "Ninja" && slices.Contains(args, "Ninja") { t.Errorf("unexpected default generator: %q", args) }
 		})
 	}
 	if _, err := ConfigureArgs(Settings{HostOS: "linux", TargetOS: "plan9", Toolchain: &toolchain.Toolchain{}}); err == nil || err.Error() != `unsupported CMake target OS "plan9"` {
@@ -205,9 +177,7 @@ func TestConfigureArgsBareMetal(t *testing.T) {
 	s.TargetTriple = "arm-none-eabi"
 	s.Toolchain = toolchainStub(t)
 	args, err := ConfigureArgs(s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	for _, want := range []string{
 		"-DCMAKE_SYSTEM_NAME=Generic",
 		"-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
@@ -218,9 +188,7 @@ func TestConfigureArgsBareMetal(t *testing.T) {
 		"-DCMAKE_CXX_COMPILER_TARGET=arm-none-eabi",
 		"-DCMAKE_ASM_COMPILER_TARGET=arm-none-eabi",
 	} {
-		if !slices.Contains(args, want) {
-			t.Errorf("missing %q in %q", want, args)
-		}
+		if !slices.Contains(args, want) { t.Errorf("missing %q in %q", want, args) }
 	}
 }
 
@@ -234,29 +202,15 @@ func TestConfigureArgsGlobalFlagsAndOverrides(t *testing.T) {
 	}
 	writeCMakeLists(t, s.SourceDir, "project(conly LANGUAGES C)\n")
 	args, err := ConfigureArgs(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(args, "-DCMAKE_C_FLAGS=-DGLOBAL_C") {
-		t.Errorf("C flags missing: %q", args)
-	}
-	if slices.Contains(args, "-DCMAKE_CXX_FLAGS=-DGLOBAL_CXX") {
-		t.Errorf("CXX flags injected for a C-only project: %q", args)
-	}
-	if !slices.Contains(args, "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--gc-sections") {
-		t.Errorf("linker flags missing: %q", args)
-	}
+	if err != nil { t.Fatal(err) }
+	if !slices.Contains(args, "-DCMAKE_C_FLAGS=-DGLOBAL_C") { t.Errorf("C flags missing: %q", args) }
+	if slices.Contains(args, "-DCMAKE_CXX_FLAGS=-DGLOBAL_CXX") { t.Errorf("CXX flags injected for a C-only project: %q", args) }
+	if !slices.Contains(args, "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--gc-sections") { t.Errorf("linker flags missing: %q", args) }
 	extra := []string{"-D", "CMAKE_C_FLAGS:STRING=-DPROJECT_C", "-DCMAKE_SHARED_LINKER_FLAGS=", "-D", "CMAKE_MODULE_LINKER_FLAGS:STRING=-lproject"}
 	args, err = ConfigureArgs(s, extra...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if slices.Contains(args, "-DCMAKE_C_FLAGS=-DGLOBAL_C") {
-		t.Errorf("explicit override retained the automatic C flags: %q", args)
-	}
-	if !slices.Equal(args[len(args)-len(extra):], extra) {
-		t.Fatalf("extra arguments changed: %q", args)
-	}
+	if err != nil { t.Fatal(err) }
+	if slices.Contains(args, "-DCMAKE_C_FLAGS=-DGLOBAL_C") { t.Errorf("explicit override retained the automatic C flags: %q", args) }
+	if !slices.Equal(args[len(args)-len(extra):], extra) { t.Fatalf("extra arguments changed: %q", args) }
 }
 
 func TestConfigureArgsMissingConfiguredTool(t *testing.T) {
@@ -264,19 +218,13 @@ func TestConfigureArgsMissingConfiguredTool(t *testing.T) {
 	s := testSettings(t)
 	s.Toolchain = &toolchain.Toolchain{InstallPath: root, Tools: toolchain.Tools{AR: "missing-ar"}}
 	_, err := ConfigureArgs(s)
-	if err == nil || !strings.Contains(err.Error(), "CMAKE_AR") || !strings.Contains(err.Error(), filepath.Join(root, "bin")) {
-		t.Fatalf("missing tool error = %v", err)
-	}
+	if err == nil || !strings.Contains(err.Error(), "CMAKE_AR") || !strings.Contains(err.Error(), filepath.Join(root, "bin")) { t.Fatalf("missing tool error = %v", err) }
 }
 
 func TestConfigureDir(t *testing.T) {
 	s := testSettings(t)
-	if got := configureDir(s, nil); got != s.BuildRoot {
-		t.Fatalf("configure directory = %q, want build root %q", got, s.BuildRoot)
-	}
-	if got := configureDir(s, []string{"--preset=release"}); got != s.SourceDir {
-		t.Fatalf("preset configure directory = %q, want source %q", got, s.SourceDir)
-	}
+	if got := configureDir(s, nil); got != s.BuildRoot { t.Fatalf("configure directory = %q, want build root %q", got, s.BuildRoot) }
+	if got := configureDir(s, []string{"--preset=release"}); got != s.SourceDir { t.Fatalf("preset configure directory = %q, want source %q", got, s.SourceDir) }
 }
 
 func TestValidateArgs(t *testing.T) {
@@ -298,34 +246,20 @@ func TestValidateArgs(t *testing.T) {
 		{[]string{"-D", "CMAKE_BUILD_TYPE:STRING=Release"}, "SetCMakeBuildType"},
 	} {
 		err := validateArgs(test.args)
-		if err == nil || !strings.Contains(err.Error(), test.want) {
-			t.Errorf("args %q: error = %v, want %s", test.args, err, test.want)
-		}
+		if err == nil || !strings.Contains(err.Error(), test.want) { t.Errorf("args %q: error = %v, want %s", test.args, err, test.want) }
 	}
 	backend := []string{"--", "-B", "--prefix=backend-value", "-DCMAKE_BUILD_TYPE=backend-value"}
-	if err := validateArgs(backend); err != nil {
-		t.Fatalf("backend arguments rejected: %v", err)
-	}
+	if err := validateArgs(backend); err != nil { t.Fatalf("backend arguments rejected: %v", err) }
 }
 
 func TestHasOptionAndDefinitions(t *testing.T) {
 	args := []string{"-G", "Ninja", "-D", "CMAKE_C_FLAGS:STRING=-DPROJECT", "-DCMAKE_BUILD_TYPE=Release", "--", "-B", "backend"}
-	if !hasGenerator(args) {
-		t.Error("hasGenerator = false")
-	}
-	if !HasOption(args, "-G") {
-		t.Error("HasOption missed -G")
-	}
-	if HasOption(args, "-B") {
-		t.Error("HasOption scanned past --")
-	}
+	if !hasGenerator(args) { t.Error("hasGenerator = false") }
+	if !HasOption(args, "-G") { t.Error("HasOption missed -G") }
+	if HasOption(args, "-B") { t.Error("HasOption scanned past --") }
 	definitions := Definitions(args)
-	if !definitions["CMAKE_C_FLAGS"] || !definitions["CMAKE_BUILD_TYPE"] || definitions["B"] {
-		t.Fatalf("definitions = %#v", definitions)
-	}
-	if got := definitionKey("CMAKE_C_FLAGS:STRING=-DPROJECT"); got != "CMAKE_C_FLAGS" {
-		t.Fatalf("definitionKey = %q", got)
-	}
+	if !definitions["CMAKE_C_FLAGS"] || !definitions["CMAKE_BUILD_TYPE"] || definitions["B"] { t.Fatalf("definitions = %#v", definitions) }
+	if got := definitionKey("CMAKE_C_FLAGS:STRING=-DPROJECT"); got != "CMAKE_C_FLAGS" { t.Fatalf("definitionKey = %q", got) }
 }
 
 func TestProjectLanguages(t *testing.T) {
@@ -347,19 +281,13 @@ func TestProjectLanguages(t *testing.T) {
 			dir := t.TempDir()
 			writeCMakeLists(t, dir, test.cmakelists)
 			languages, ok := projectLanguages(dir)
-			if ok != test.ok {
-				t.Fatalf("ok = %v, want %v (languages %#v)", ok, test.ok, languages)
-			}
+			if ok != test.ok { t.Fatalf("ok = %v, want %v (languages %#v)", ok, test.ok, languages) }
 			for _, language := range test.want {
-				if !languages[language] {
-					t.Errorf("missing language %q in %#v", language, languages)
-				}
+				if !languages[language] { t.Errorf("missing language %q in %#v", language, languages) }
 			}
 		})
 	}
-	if _, ok := projectLanguages(filepath.Join(t.TempDir(), "missing")); ok {
-		t.Fatal("missing CMakeLists.txt reported a language list")
-	}
+	if _, ok := projectLanguages(filepath.Join(t.TempDir(), "missing")); ok { t.Fatal("missing CMakeLists.txt reported a language list") }
 }
 
 func TestQuoteAndJoinFlags(t *testing.T) {
@@ -414,15 +342,9 @@ func TestQuoteAndJoinFlags(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := JoinFlags("linux", test.flags); got != test.posix {
-				t.Errorf("JoinFlags(linux) = %q, want %q", got, test.posix)
-			}
-			if got := JoinFlags("darwin", test.flags); got != test.posix {
-				t.Errorf("JoinFlags(darwin) = %q, want %q", got, test.posix)
-			}
-			if got := JoinFlags("windows", test.flags); got != test.windows {
-				t.Errorf("JoinFlags(windows) = %q, want %q", got, test.windows)
-			}
+			if got := JoinFlags("linux", test.flags); got != test.posix { t.Errorf("JoinFlags(linux) = %q, want %q", got, test.posix) }
+			if got := JoinFlags("darwin", test.flags); got != test.posix { t.Errorf("JoinFlags(darwin) = %q, want %q", got, test.posix) }
+			if got := JoinFlags("windows", test.flags); got != test.windows { t.Errorf("JoinFlags(windows) = %q, want %q", got, test.windows) }
 		})
 	}
 }

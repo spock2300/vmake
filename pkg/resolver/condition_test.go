@@ -12,9 +12,7 @@ func TestFilterInvalidOptionValue(t *testing.T) {
 	p := api.NewPackage().SetName("//app").AddRequiresIf(api.Enabled("a"), "//x")
 	r.graph.Packages["//app"] = &PackageNode{ID: "//app", Container: "//", Kind: SourceKindLocal, Pkg: p}
 	opts := map[string]*api.Option{"a": new(api.Option).SetDefault(true)}
-	if _, err := r.FilterPackageDeps("//app", map[string]any{"a": "yes"}, opts); err == nil {
-		t.Fatal("malformed boolean silently disabled dependency")
-	}
+	if _, err := r.FilterPackageDeps("//app", map[string]any{"a": "yes"}, opts); err == nil { t.Fatal("malformed boolean silently disabled dependency") }
 }
 func TestConditionalDependencyOrder(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
@@ -31,8 +29,6 @@ func TestConditionalDependencyOrder(t *testing.T) {
 		want []string
 	}{{false, true, "none", []string{"//y", "//x"}}, {true, true, "both", []string{"//x", "//y", "//z"}}, {false, false, "other", []string{"//y", "//z"}}} {
 		got, err := r.FilterPackageDeps("//app", map[string]any{"a": tc.a, "b": tc.b, "mode": tc.mode}, nil)
-		if err != nil || !slices.Equal(got, tc.want) {
-			t.Errorf("%+v: %v %v", tc, got, err)
-		}
+		if err != nil || !slices.Equal(got, tc.want) { t.Errorf("%+v: %v %v", tc, got, err) }
 	}
 }

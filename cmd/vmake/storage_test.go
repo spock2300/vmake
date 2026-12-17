@@ -27,11 +27,7 @@ func TestRequiresExclusiveStorage(t *testing.T) {
 	}
 	for _, tc := range cases {
 		cmd, _, err := testApp(t).root.Find(tc.args)
-		if err != nil {
-			t.Fatalf("find %v: %v", tc.args, err)
-		}
-		if got := requiresExclusiveStorage(cmd); got != tc.want {
-			t.Errorf("requiresExclusiveStorage(%v) = %v, want %v", tc.args, got, tc.want)
-		}
+		if err != nil { t.Fatalf("find %v: %v", tc.args, err) }
+		if got := requiresExclusiveStorage(cmd); got != tc.want { t.Errorf("requiresExclusiveStorage(%v) = %v, want %v", tc.args, got, tc.want) }
 	}
 }

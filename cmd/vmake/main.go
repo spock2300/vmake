@@ -11,10 +11,7 @@ var (
 	pluginsLoaded   bool
 )
 
-func main() {
-	gitUserlandDirs = gitusr.SetupProcessEnv()
-	Execute()
-}
+func main() { gitUserlandDirs = gitusr.SetupProcessEnv(); Execute() }
 
 func commandNeedsPlugins(root *cobra.Command, args []string) bool {
 	cmd, _, err := root.Find(args)

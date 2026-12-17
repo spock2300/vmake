@@ -44,41 +44,27 @@ func TestDetailScrollReachesCompleteContent(t *testing.T) {
 			t.Run(fmt.Sprintf("language_%d_%dx%d", lang, size[0], size[1]), func(t *testing.T) {
 				m := detailScrollModel(lang, size[0], size[1])
 				current := m.getValue("level")
-				if !strings.Contains(detailScrollView(t, &m), m.text(textDetailScrollHint)) {
-					t.Fatal("overflowing details have no scroll hint")
-				}
+				if !strings.Contains(detailScrollView(t, &m), m.text(textDetailScrollHint)) { t.Fatal("overflowing details have no scroll hint") }
 				var seen strings.Builder
 				closeY := -1
 				for steps := 0; ; steps++ {
-					if steps > 1024 {
-						t.Fatal("detail never reached its end")
-					}
+					if steps > 1024 { t.Fatal("detail never reached its end") }
 					view := detailScrollView(t, &m)
 					_, y := dialogTextPosition(t, view, m.text(textCloseDetails))
-					if closeY >= 0 && y != closeY {
-						t.Fatalf("close hint moved from row %d to %d while scrolling", closeY, y)
-					}
+					if closeY >= 0 && y != closeY { t.Fatalf("close hint moved from row %d to %d while scrolling", closeY, y) }
 					closeY = y
 					seen.WriteString(view + "\n")
 					offset := m.detailOff
 					m.Update(tea.KeyMsg{Type: tea.KeyDown})
 					m.View()
-					if m.detailOff == offset {
-						break
-					}
+					if m.detailOff == offset { break }
 				}
 				for _, want := range []string{"DEFAULT_END", "CURRENT_END", "DESCRIPTION_END", "CHOICES_END", m.text(textCurrent), m.text(textModifiedLabel)} {
-					if !strings.Contains(seen.String(), want) {
-						t.Fatalf("scrolling never revealed %q", want)
-					}
+					if !strings.Contains(seen.String(), want) { t.Fatalf("scrolling never revealed %q", want) }
 				}
 				status := m.text(textModifiedLabel) + " : " + m.text(textYes)
-				if !strings.Contains(strings.Join(strings.Fields(seen.String()), " "), status) {
-					t.Fatalf("scrolling never revealed modification status %q", status)
-				}
-				if m.overlay != overlayDetail || m.getValue("level") != current || !m.ed().HasChanges() {
-					t.Fatal("scrolling changed the option or closed its details")
-				}
+				if !strings.Contains(strings.Join(strings.Fields(seen.String()), " "), status) { t.Fatalf("scrolling never revealed modification status %q", status) }
+				if m.overlay != overlayDetail || m.getValue("level") != current || !m.ed().HasChanges() { t.Fatal("scrolling changed the option or closed its details") }
 			})
 		}
 	}
@@ -89,55 +75,37 @@ func TestDetailScrollKeyboardNavigation(t *testing.T) {
 	detailScrollView(t, &m)
 	for _, key := range []tea.KeyMsg{{Type: tea.KeyUp}, keyRunes("k"), {Type: tea.KeyPgUp}, {Type: tea.KeyHome}, keyRunes("g")} {
 		m.Update(key)
-		if m.detailOff != 0 {
-			t.Fatalf("%q scrolled before the beginning", key.String())
-		}
+		if m.detailOff != 0 { t.Fatalf("%q scrolled before the beginning", key.String()) }
 	}
 	for _, key := range []tea.KeyMsg{{Type: tea.KeyDown}, keyRunes("j")} {
 		before := m.detailOff
 		m.Update(key)
-		if m.detailOff != before+1 {
-			t.Fatalf("%q moved from %d to %d, want one line", key.String(), before, m.detailOff)
-		}
+		if m.detailOff != before+1 { t.Fatalf("%q moved from %d to %d, want one line", key.String(), before, m.detailOff) }
 	}
 	for _, key := range []tea.KeyMsg{{Type: tea.KeyUp}, keyRunes("k")} {
 		before := m.detailOff
 		m.Update(key)
-		if m.detailOff != before-1 {
-			t.Fatalf("%q moved from %d to %d, want one line", key.String(), before, m.detailOff)
-		}
+		if m.detailOff != before-1 { t.Fatalf("%q moved from %d to %d, want one line", key.String(), before, m.detailOff) }
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
-	if m.detailOff != m.layout().detailRows {
-		t.Fatalf("page down offset=%d, want %d", m.detailOff, m.layout().detailRows)
-	}
+	if m.detailOff != m.layout().detailRows { t.Fatalf("page down offset=%d, want %d", m.detailOff, m.layout().detailRows) }
 	m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
-	if m.detailOff != 0 {
-		t.Fatalf("page up offset=%d, want 0", m.detailOff)
-	}
+	if m.detailOff != 0 { t.Fatalf("page up offset=%d, want 0", m.detailOff) }
 	for _, end := range []tea.KeyMsg{{Type: tea.KeyEnd}, keyRunes("G")} {
 		m.Update(end)
 		view := detailScrollView(t, &m)
-		if !strings.Contains(view, "CHOICES_END") || m.detailOff != m.layout().detailTotal-m.layout().detailRows {
-			t.Fatalf("%q did not reveal the end:\n%s", end.String(), view)
-		}
+		if !strings.Contains(view, "CHOICES_END") || m.detailOff != m.layout().detailTotal-m.layout().detailRows { t.Fatalf("%q did not reveal the end:\n%s", end.String(), view) }
 		for _, key := range []tea.KeyMsg{{Type: tea.KeyDown}, keyRunes("j"), {Type: tea.KeyPgDown}} {
 			before := m.detailOff
 			m.Update(key)
-			if m.detailOff != before {
-				t.Fatalf("%q scrolled beyond the end", key.String())
-			}
+			if m.detailOff != before { t.Fatalf("%q scrolled beyond the end", key.String()) }
 		}
 		m.Update(tea.KeyMsg{Type: tea.KeyHome})
-		if m.detailOff != 0 {
-			t.Fatal("home did not return to the beginning")
-		}
+		if m.detailOff != 0 { t.Fatal("home did not return to the beginning") }
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyEnd})
 	m.Update(keyRunes("g"))
-	if m.detailOff != 0 {
-		t.Fatal("g did not return to the beginning")
-	}
+	if m.detailOff != 0 { t.Fatal("g did not return to the beginning") }
 }
 
 func TestDetailScrollMouseAndReset(t *testing.T) {
@@ -148,34 +116,20 @@ func TestDetailScrollMouseAndReset(t *testing.T) {
 			view := detailScrollView(t, &m)
 			x, y := dialogTextPosition(t, view, m.text(textCloseDetails))
 			m.Update(mouseTestWheel(0, m.height/2, true))
-			if m.detailOff != 1 {
-				t.Fatalf("wheel outside details offset=%d, want 1", m.detailOff)
-			}
+			if m.detailOff != 1 { t.Fatalf("wheel outside details offset=%d, want 1", m.detailOff) }
 			m.Update(mouseTestWheel(x, y, true))
-			if m.detailOff != 2 {
-				t.Fatalf("wheel down offset=%d, want 2", m.detailOff)
-			}
+			if m.detailOff != 2 { t.Fatalf("wheel down offset=%d, want 2", m.detailOff) }
 			m.Update(mouseTestClick(x, y))
-			if m.detailOff != 2 || m.overlay != overlayDetail {
-				t.Fatal("click inside details changed navigation state")
-			}
+			if m.detailOff != 2 || m.overlay != overlayDetail { t.Fatal("click inside details changed navigation state") }
 			m.Update(mouseTestWheel(x, y, false))
 			m.Update(mouseTestWheel(x, y, false))
-			if m.detailOff != 0 {
-				t.Fatalf("wheel up crossed the beginning: offset=%d", m.detailOff)
-			}
+			if m.detailOff != 0 { t.Fatalf("wheel up crossed the beginning: offset=%d", m.detailOff) }
 			m.Update(tea.KeyMsg{Type: tea.KeyEnd})
 			m.Update(mouseTestClick(0, m.height/2))
-			if m.overlay != overlayNone || m.detailOff != 0 {
-				t.Fatal("closing details did not reset their viewport")
-			}
+			if m.overlay != overlayNone || m.detailOff != 0 { t.Fatal("closing details did not reset their viewport") }
 			m.openDetailOverlay(OptionItem{Name: "level"})
-			if m.detailOff != 0 {
-				t.Fatal("reopening details retained the old offset")
-			}
-			if !strings.Contains(detailScrollView(t, &m), "level") || m.getValue("level") != current || !m.ed().HasChanges() {
-				t.Fatal("mouse navigation changed the value or failed to reopen at the beginning")
-			}
+			if m.detailOff != 0 { t.Fatal("reopening details retained the old offset") }
+			if !strings.Contains(detailScrollView(t, &m), "level") || m.getValue("level") != current || !m.ed().HasChanges() { t.Fatal("mouse navigation changed the value or failed to reopen at the beginning") }
 		})
 	}
 }
@@ -188,18 +142,12 @@ func TestDetailScrollResizeAndUnboundedHeight(t *testing.T) {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		detailScrollView(t, &m)
 		m.Update(tea.KeyMsg{Type: tea.KeyEnd})
-		if !strings.Contains(detailScrollView(t, &m), "CHOICES_END") {
-			t.Fatalf("content became unreachable after resize to %dx%d", size[0], size[1])
-		}
+		if !strings.Contains(detailScrollView(t, &m), "CHOICES_END") { t.Fatalf("content became unreachable after resize to %dx%d", size[0], size[1]) }
 	}
 	m.height = 0
 	view := stripAnsi(detailOverlayViewForTest(&m))
 	for _, want := range []string{"DEFAULT_END", "CURRENT_END", "DESCRIPTION_END", "CHOICES_END", m.text(textCloseDetails)} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("unbounded details omitted %q", want)
-		}
+		if !strings.Contains(view, want) { t.Fatalf("unbounded details omitted %q", want) }
 	}
-	if m.detailOff != 0 {
-		t.Fatalf("unbounded details retained offset %d", m.detailOff)
-	}
+	if m.detailOff != 0 { t.Fatalf("unbounded details retained offset %d", m.detailOff) }
 }

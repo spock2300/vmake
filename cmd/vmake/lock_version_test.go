@@ -23,19 +23,9 @@ func Main(p *api.Package) {}`)
 	}
 	artifact := filepath.Join(dir, "install", "bin", "app")
 	writeExtensionFile(t, artifact, "output")
-	if out, stderr, code := runBuildCommand(t, dir, "distclean"); code != 0 {
-		t.Fatalf("distclean: %s %s", out, stderr)
-	}
-	if _, err := os.Stat(artifact); !os.IsNotExist(err) {
-		t.Fatalf("install output not removed: %v", err)
-	}
-	if b, err := os.ReadFile(path); err != nil || string(b) != incompatible {
-		t.Fatalf("original lock changed: %s %v", b, err)
-	}
-	if err := os.Rename(path, path+".bak"); err != nil {
-		t.Fatal(err)
-	}
-	if out, stderr, code := runBuildCommand(t, dir, "deps", "sync"); code != 0 {
-		t.Fatalf("sync after moving incompatible lock: %s %s", out, stderr)
-	}
+	if out, stderr, code := runBuildCommand(t, dir, "distclean"); code != 0 { t.Fatalf("distclean: %s %s", out, stderr) }
+	if _, err := os.Stat(artifact); !os.IsNotExist(err) { t.Fatalf("install output not removed: %v", err) }
+	if b, err := os.ReadFile(path); err != nil || string(b) != incompatible { t.Fatalf("original lock changed: %s %v", b, err) }
+	if err := os.Rename(path, path+".bak"); err != nil { t.Fatal(err) }
+	if out, stderr, code := runBuildCommand(t, dir, "deps", "sync"); code != 0 { t.Fatalf("sync after moving incompatible lock: %s %s", out, stderr) }
 }

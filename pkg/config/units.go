@@ -36,50 +36,30 @@ type SharedConfig struct {
 }
 
 func (s *SharedConfig) Clone() *SharedConfig {
-	if s == nil {
-		return nil
-	}
+	if s == nil { return nil }
 	out := *s
-	if s.Global != nil {
-		out.Global = s.Global.Clone()
-	}
+	if s.Global != nil { out.Global = s.Global.Clone() }
 	if s.Entries != nil {
 		out.Entries = make(map[string]*EntryConfig, len(s.Entries))
-		for k, e := range s.Entries {
-			out.Entries[k] = e.Clone()
-		}
+		for k, e := range s.Entries { out.Entries[k] = e.Clone() }
 	}
-	if s.ClearedFields != nil {
-		out.ClearedFields = maps.Clone(s.ClearedFields)
-	}
+	if s.ClearedFields != nil { out.ClearedFields = maps.Clone(s.ClearedFields) }
 	return &out
 }
 
 func (s *SharedConfig) IsEmpty() bool {
-	if s == nil {
-		return true
-	}
+	if s == nil { return true }
 	return (s.Global == nil || s.Global.IsEmpty()) && len(s.Entries) == 0 && len(s.ClearedFields) == 0
 }
 
 func (s *SharedConfig) UnmarshalJSON(data []byte) error {
 	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(data, &rawMap); err != nil {
-		return err
-	}
-	if rawMap == nil {
-		return nil
-	}
-	for k := range rawMap {
-		if k != "global" && k != "entries" {
-			return fmt.Errorf("unknown field %q in shared configuration", k)
-		}
-	}
+	if err := json.Unmarshal(data, &rawMap); err != nil { return err }
+	if rawMap == nil { return nil }
+	for k := range rawMap { if k != "global" && k != "entries" { return fmt.Errorf("unknown field %q in shared configuration", k) } }
 	*s = SharedConfig{Entries: make(map[string]*EntryConfig)}
 	markCleared := func(field string) {
-		if s.ClearedFields == nil {
-			s.ClearedFields = make(map[string]bool)
-		}
+		if s.ClearedFields == nil { s.ClearedFields = make(map[string]bool) }
 		s.ClearedFields[field] = true
 	}
 	if raw, ok := rawMap["global"]; ok {
@@ -87,9 +67,7 @@ func (s *SharedConfig) UnmarshalJSON(data []byte) error {
 			markCleared("global")
 		} else {
 			var g GlobalConfig
-			if err := json.Unmarshal(raw, &g); err != nil {
-				return fmt.Errorf("shared global: %w", err)
-			}
+			if err := json.Unmarshal(raw, &g); err != nil { return fmt.Errorf("shared global: %w", err) }
 			s.Global = &g
 		}
 	}
@@ -98,9 +76,7 @@ func (s *SharedConfig) UnmarshalJSON(data []byte) error {
 			markCleared("entries")
 		} else {
 			entries, err := unmarshalEntriesMap(raw, true)
-			if err != nil {
-				return fmt.Errorf("shared entries: %w", err)
-			}
+			if err != nil { return fmt.Errorf("shared entries: %w", err) }
 			s.Entries = entries
 		}
 	}
@@ -111,24 +87,16 @@ func (s *SharedConfig) MarshalJSON() ([]byte, error) {
 	m := make(map[string]any)
 	if s.ClearedFields["global"] {
 		m["global"] = nil
-	} else if s.Global != nil && !s.Global.IsEmpty() {
-		m["global"] = s.Global
-	}
+	} else if s.Global != nil && !s.Global.IsEmpty() { m["global"] = s.Global }
 	if s.ClearedFields["entries"] {
 		m["entries"] = nil
-	} else if len(s.Entries) > 0 {
-		m["entries"] = s.Entries
-	}
+	} else if len(s.Entries) > 0 { m["entries"] = s.Entries }
 	return json.Marshal(m)
 }
 
 func ValidateUnitName(name string) error {
-	if reservedUnits[name] {
-		return fmt.Errorf("unit name %q is reserved (cannot use default, all, host, global, or shared)", name)
-	}
-	if !unitNamePattern.MatchString(name) {
-		return fmt.Errorf("invalid unit name %q (must match ^[a-z][a-z0-9_-]{0,31}$)", name)
-	}
+	if reservedUnits[name] { return fmt.Errorf("unit name %q is reserved (cannot use default, all, host, global, or shared)", name) }
+	if !unitNamePattern.MatchString(name) { return fmt.Errorf("invalid unit name %q (must match ^[a-z][a-z0-9_-]{0,31}$)", name) }
 	return nil
 }
 
@@ -143,56 +111,34 @@ type UnitConfig struct {
 }
 
 func (u *UnitConfig) RootOverrides() []string {
-	if u == nil {
-		return nil
-	}
+	if u == nil { return nil }
 	var out []string
-	if r := strings.TrimSpace(u.Root); r != "" {
-		out = append(out, r)
-	}
-	for _, raw := range u.Roots {
-		if r := strings.TrimSpace(raw); r != "" && !slices.Contains(out, r) {
-			out = append(out, r)
-		}
-	}
+	if r := strings.TrimSpace(u.Root); r != "" { out = append(out, r) }
+	for _, raw := range u.Roots { if r := strings.TrimSpace(raw); r != "" && !slices.Contains(out, r) { out = append(out, r) } }
 	return out
 }
 
 func (u *UnitConfig) Clone() *UnitConfig {
-	if u == nil {
-		return nil
-	}
+	if u == nil { return nil }
 	out := *u
-	if u.Roots != nil {
-		out.Roots = append([]string(nil), u.Roots...)
-	}
+	if u.Roots != nil { out.Roots = append([]string(nil), u.Roots...) }
 	if u.Install != nil {
 		v := *u.Install
 		out.Install = &v
 	}
-	if u.Global != nil {
-		out.Global = u.Global.Clone()
-	}
+	if u.Global != nil { out.Global = u.Global.Clone() }
 	if u.Entries != nil {
 		out.Entries = make(map[string]*EntryConfig, len(u.Entries))
-		for k, e := range u.Entries {
-			out.Entries[k] = e.Clone()
-		}
+		for k, e := range u.Entries { out.Entries[k] = e.Clone() }
 	}
-	if u.ClearedFields != nil {
-		out.ClearedFields = maps.Clone(u.ClearedFields)
-	}
+	if u.ClearedFields != nil { out.ClearedFields = maps.Clone(u.ClearedFields) }
 	return &out
 }
 
 func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(data, &rawMap); err != nil {
-		return err
-	}
-	if rawMap == nil {
-		return nil
-	}
+	if err := json.Unmarshal(data, &rawMap); err != nil { return err }
+	if rawMap == nil { return nil }
 	allowed := map[string]bool{
 		"extends": true,
 		"root":    true,
@@ -201,51 +147,37 @@ func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 		"global":  true,
 		"entries": true,
 	}
-	for k := range rawMap {
-		if !allowed[k] {
-			return fmt.Errorf("unknown field %q in unit configuration", k)
-		}
-	}
+	for k := range rawMap { if !allowed[k] { return fmt.Errorf("unknown field %q in unit configuration", k) } }
 
 	*u = UnitConfig{
 		Entries: make(map[string]*EntryConfig),
 	}
 	markCleared := func(field string) {
-		if u.ClearedFields == nil {
-			u.ClearedFields = make(map[string]bool)
-		}
+		if u.ClearedFields == nil { u.ClearedFields = make(map[string]bool) }
 		u.ClearedFields[field] = true
 	}
 
 	if raw, ok := rawMap["extends"]; ok {
 		if isJSONNull(raw) {
 			markCleared("extends")
-		} else if err := json.Unmarshal(raw, &u.Extends); err != nil {
-			return fmt.Errorf("unit extends: %w", err)
-		}
+		} else if err := json.Unmarshal(raw, &u.Extends); err != nil { return fmt.Errorf("unit extends: %w", err) }
 	}
 	if raw, ok := rawMap["root"]; ok {
 		if isJSONNull(raw) {
 			markCleared("root")
-		} else if err := json.Unmarshal(raw, &u.Root); err != nil {
-			return fmt.Errorf("unit root: %w", err)
-		}
+		} else if err := json.Unmarshal(raw, &u.Root); err != nil { return fmt.Errorf("unit root: %w", err) }
 	}
 	if raw, ok := rawMap["roots"]; ok {
 		if isJSONNull(raw) {
 			markCleared("roots")
-		} else if err := json.Unmarshal(raw, &u.Roots); err != nil {
-			return fmt.Errorf("unit roots: %w", err)
-		}
+		} else if err := json.Unmarshal(raw, &u.Roots); err != nil { return fmt.Errorf("unit roots: %w", err) }
 	}
 	if raw, ok := rawMap["install"]; ok {
 		if isJSONNull(raw) {
 			markCleared("install")
 		} else {
 			var v bool
-			if err := json.Unmarshal(raw, &v); err != nil {
-				return fmt.Errorf("unit install: %w", err)
-			}
+			if err := json.Unmarshal(raw, &v); err != nil { return fmt.Errorf("unit install: %w", err) }
 			u.Install = &v
 		}
 	}
@@ -254,9 +186,7 @@ func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 			markCleared("global")
 		} else {
 			var g GlobalConfig
-			if err := json.Unmarshal(raw, &g); err != nil {
-				return fmt.Errorf("unit global: %w", err)
-			}
+			if err := json.Unmarshal(raw, &g); err != nil { return fmt.Errorf("unit global: %w", err) }
 			u.Global = &g
 		}
 	}
@@ -265,9 +195,7 @@ func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 			markCleared("entries")
 		} else {
 			entries, err := unmarshalEntriesMap(raw, true)
-			if err != nil {
-				return fmt.Errorf("unit entries: %w", err)
-			}
+			if err != nil { return fmt.Errorf("unit entries: %w", err) }
 			u.Entries = entries
 		}
 	}
@@ -278,46 +206,30 @@ func (u *UnitConfig) MarshalJSON() ([]byte, error) {
 	m := make(map[string]any)
 	if u.ClearedFields["extends"] {
 		m["extends"] = nil
-	} else if u.Extends != "" {
-		m["extends"] = u.Extends
-	}
+	} else if u.Extends != "" { m["extends"] = u.Extends }
 	if u.ClearedFields["root"] {
 		m["root"] = nil
-	} else if u.Root != "" {
-		m["root"] = u.Root
-	}
+	} else if u.Root != "" { m["root"] = u.Root }
 	if u.ClearedFields["roots"] {
 		m["roots"] = nil
-	} else if len(u.Roots) > 0 {
-		m["roots"] = u.Roots
-	}
+	} else if len(u.Roots) > 0 { m["roots"] = u.Roots }
 	if u.ClearedFields["install"] {
 		m["install"] = nil
-	} else if u.Install != nil {
-		m["install"] = *u.Install
-	}
+	} else if u.Install != nil { m["install"] = *u.Install }
 	if u.ClearedFields["global"] {
 		m["global"] = nil
-	} else if u.Global != nil && !u.Global.IsEmpty() {
-		m["global"] = u.Global
-	}
+	} else if u.Global != nil && !u.Global.IsEmpty() { m["global"] = u.Global }
 	if u.ClearedFields["entries"] {
 		m["entries"] = nil
-	} else if len(u.Entries) > 0 {
-		m["entries"] = u.Entries
-	}
+	} else if len(u.Entries) > 0 { m["entries"] = u.Entries }
 	return json.Marshal(m)
 }
 
-func isJSONNull(raw json.RawMessage) bool {
-	return strings.TrimSpace(string(raw)) == "null"
-}
+func isJSONNull(raw json.RawMessage) bool { return strings.TrimSpace(string(raw)) == "null" }
 
 func unmarshalEntriesMap(raw json.RawMessage, strict bool) (map[string]*EntryConfig, error) {
 	var rawEntries map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &rawEntries); err != nil {
-		return nil, err
-	}
+	if err := json.Unmarshal(raw, &rawEntries); err != nil { return nil, err }
 	entries := make(map[string]*EntryConfig, len(rawEntries))
 	for name, rawEntry := range rawEntries {
 		if isJSONNull(rawEntry) {
@@ -326,9 +238,7 @@ func unmarshalEntriesMap(raw json.RawMessage, strict bool) (map[string]*EntryCon
 		}
 		var entry EntryConfig
 		if err := json.Unmarshal(rawEntry, &entry); err != nil {
-			if strict {
-				return nil, fmt.Errorf("entry %q: %w", name, err)
-			}
+			if strict { return nil, fmt.Errorf("entry %q: %w", name, err) }
 			continue
 		}
 		entries[name] = &entry
@@ -362,14 +272,10 @@ type ResolvedUnit struct {
 }
 
 func (u *ResolvedUnit) EntryOnlyFromShared(pkgName string) bool {
-	if u == nil {
-		return false
-	}
+	if u == nil { return false }
 	hasShared := false
 	for _, tier := range u.Tiers {
-		if tier.Config == nil {
-			continue
-		}
+		if tier.Config == nil { continue }
 		if e := tier.Config.Entries[pkgName]; e != nil && len(e.Options) > 0 {
 			if tier.Source == ProvenanceShared {
 				hasShared = true
@@ -393,9 +299,7 @@ type ResolvedProjectConfig struct {
 }
 
 func (r *ResolvedProjectConfig) UnitNames() []string {
-	if r == nil {
-		return nil
-	}
+	if r == nil { return nil }
 	return append([]string(nil), r.UnitOrder...)
 }
 
@@ -414,23 +318,15 @@ func ResolveProjectConfig(projectDir, configPath string, leaf *ConfigFile) (*Res
 }
 
 func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedProjectConfig, error) {
-	if leaf == nil {
-		leaf = newConfigFile()
-	}
+	if leaf == nil { leaf = newConfigFile() }
 	sel := selectorFromPath(b.root, configPath)
 	isMulti, err := detectConfigKind(sel, leaf)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 
 	if !isMulti {
-		if leaf.HasUnitsField {
-			return nil, fmt.Errorf("config %s: units map must not be empty", sel)
-		}
+		if leaf.HasUnitsField { return nil, fmt.Errorf("config %s: units map must not be empty", sel) }
 		unit, err := b.resolveSingleUnit(sel, leaf)
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 		return &ResolvedProjectConfig{
 			basis:     b,
 			MultiUnit: false,
@@ -444,16 +340,12 @@ func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedPro
 	}
 
 	chain, err := b.loadMultiChain(sel, leaf, 0, map[string]bool{})
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 
 	activeUnits := make(map[string]bool)
 	for _, f := range chain.files {
 		for name, u := range f.cfg.Units {
-			if err := ValidateUnitName(name); err != nil {
-				return nil, fmt.Errorf("config %s: %w", f.selector, err)
-			}
+			if err := ValidateUnitName(name); err != nil { return nil, fmt.Errorf("config %s: %w", f.selector, err) }
 			if u == nil {
 				delete(activeUnits, name)
 			} else {
@@ -461,14 +353,10 @@ func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedPro
 			}
 		}
 	}
-	if len(activeUnits) == 0 {
-		return nil, fmt.Errorf("config %s: multi-unit configuration has no active units", sel)
-	}
+	if len(activeUnits) == 0 { return nil, fmt.Errorf("config %s: multi-unit configuration has no active units", sel) }
 
 	unitNames := make([]string, 0, len(activeUnits))
-	for name := range activeUnits {
-		unitNames = append(unitNames, name)
-	}
+	for name := range activeUnits { unitNames = append(unitNames, name) }
 	sort.Strings(unitNames)
 
 	res := &ResolvedProjectConfig{
@@ -484,9 +372,7 @@ func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedPro
 
 	for _, name := range unitNames {
 		unit, err := b.resolveOneUnit(chain, name)
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 		res.Units = append(res.Units, unit)
 		res.UnitMap[name] = unit
 	}
@@ -495,13 +381,9 @@ func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedPro
 }
 
 func selectorFromPath(projectDir, configPath string) string {
-	if projectDir == "" || configPath == "" {
-		return configPath
-	}
+	if projectDir == "" || configPath == "" { return configPath }
 	rel, err := filepath.Rel(projectDir, configPath)
-	if err != nil {
-		return filepath.ToSlash(configPath)
-	}
+	if err != nil { return filepath.ToSlash(configPath) }
 	return filepath.ToSlash(rel)
 }
 
@@ -520,12 +402,8 @@ func validateMultiUnitTopLevel(sel string, cfg *ConfigFile) error {
 
 func detectConfigKind(sel string, leaf *ConfigFile) (bool, error) {
 	if leaf.HasUnitsField {
-		if len(leaf.Units) == 0 {
-			return false, fmt.Errorf("config %s: units map must not be empty", sel)
-		}
-		if err := validateMultiUnitTopLevel(sel, leaf); err != nil {
-			return false, err
-		}
+		if len(leaf.Units) == 0 { return false, fmt.Errorf("config %s: units map must not be empty", sel) }
+		if err := validateMultiUnitTopLevel(sel, leaf); err != nil { return false, err }
 		return true, nil
 	}
 	return false, nil
@@ -536,9 +414,7 @@ func (b *configBasis) resolveSingleUnit(sel string, leaf *ConfigFile) (*Resolved
 	if leaf.Extends != "" {
 		visited := map[string]bool{sel: true}
 		parent, err := b.resolveSingleFileChain(leaf.Extends, 1, visited)
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 		inheritedTiers = append(inheritedTiers, ConfigTier{
 			Source: ProvenanceExtends,
 			Config: parent,
@@ -564,12 +440,8 @@ func (b *configBasis) resolveSingleUnit(sel string, leaf *ConfigFile) (*Resolved
 
 func (b *configBasis) resolveSingleFileChain(ref string, depth int, visited map[string]bool) (*ConfigFile, error) {
 	sel, cfg, err := b.parent(ref, depth, visited)
-	if err != nil {
-		return nil, err
-	}
-	if cfg.HasUnitsField {
-		return nil, fmt.Errorf("extends %q: single-unit configuration cannot extend multi-unit configuration %s", ref, sel)
-	}
+	if err != nil { return nil, err }
+	if cfg.HasUnitsField { return nil, fmt.Errorf("extends %q: single-unit configuration cannot extend multi-unit configuration %s", ref, sel) }
 	nextVisited := maps.Clone(visited)
 	nextVisited[sel] = true
 	if cfg.Extends == "" {
@@ -578,9 +450,7 @@ func (b *configBasis) resolveSingleFileChain(ref string, depth int, visited map[
 		return eff, nil
 	}
 	parent, err := b.resolveSingleFileChain(cfg.Extends, depth+1, nextVisited)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	eff := parent.Clone()
 	applyLayerData(eff, configLayerData(cfg), ProvenanceExtends, nil)
 	return eff, nil
@@ -588,34 +458,22 @@ func (b *configBasis) resolveSingleFileChain(ref string, depth int, visited map[
 
 func (b *configBasis) resolveMultiFileChain(ref string, depth int, visited map[string]bool) (*multiChain, error) {
 	sel, cfg, err := b.parent(ref, depth, visited)
-	if err != nil {
-		return nil, err
-	}
-	if !cfg.HasUnitsField {
-		return nil, fmt.Errorf("extends %q: multi-unit configuration cannot extend single-unit configuration %s", ref, sel)
-	}
-	if err := validateMultiUnitTopLevel(sel, cfg); err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
+	if !cfg.HasUnitsField { return nil, fmt.Errorf("extends %q: multi-unit configuration cannot extend single-unit configuration %s", ref, sel) }
+	if err := validateMultiUnitTopLevel(sel, cfg); err != nil { return nil, err }
 	return b.loadMultiChain(sel, cfg, depth, visited)
 }
 
 func (b *configBasis) loadMultiChain(sel string, leaf *ConfigFile, depth int, visited map[string]bool) (*multiChain, error) {
-	if depth > MaxExtendsDepth {
-		return nil, fmt.Errorf("config extends chain exceeds maximum depth of %d", MaxExtendsDepth)
-	}
-	if visited[sel] {
-		return nil, fmt.Errorf("circular config extends detected involving %s", sel)
-	}
+	if depth > MaxExtendsDepth { return nil, fmt.Errorf("config extends chain exceeds maximum depth of %d", MaxExtendsDepth) }
+	if visited[sel] { return nil, fmt.Errorf("circular config extends detected involving %s", sel) }
 	nextVisited := maps.Clone(visited)
 	nextVisited[sel] = true
 
 	var files []loadedChainFile
 	if leaf.Extends != "" {
 		parent, err := b.resolveMultiFileChain(leaf.Extends, depth+1, nextVisited)
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 		files = append(files, parent.files...)
 	}
 	files = append(files, loadedChainFile{
@@ -629,26 +487,16 @@ func (b *configBasis) loadMultiChain(sel string, leaf *ConfigFile, depth int, vi
 }
 
 func unitToConfigFile(u *UnitConfig) *ConfigFile {
-	if u == nil {
-		return nil
-	}
+	if u == nil { return nil }
 	cf := newConfigFile()
 	cf.Root = u.Root
-	if u.Roots != nil {
-		cf.Roots = append([]string(nil), u.Roots...)
-	}
-	if u.Global != nil {
-		cf.Global = u.Global.Clone()
-	}
+	if u.Roots != nil { cf.Roots = append([]string(nil), u.Roots...) }
+	if u.Global != nil { cf.Global = u.Global.Clone() }
 	if u.Entries != nil {
 		cf.Entries = make(map[string]*EntryConfig, len(u.Entries))
-		for k, e := range u.Entries {
-			cf.Entries[k] = e.Clone()
-		}
+		for k, e := range u.Entries { cf.Entries[k] = e.Clone() }
 	}
-	if u.ClearedFields != nil {
-		cf.ClearedFields = maps.Clone(u.ClearedFields)
-	}
+	if u.ClearedFields != nil { cf.ClearedFields = maps.Clone(u.ClearedFields) }
 	return cf
 }
 
@@ -668,9 +516,7 @@ func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*Resol
 	unitExtendsFromSelector := ""
 	for _, f := range chain.files {
 		u, ok := f.cfg.Units[unitName]
-		if !ok {
-			continue
-		}
+		if !ok { continue }
 		if u == nil {
 			unitExtends = ""
 			unitExtendsFromSelector = ""
@@ -687,13 +533,9 @@ func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*Resol
 
 	if unitExtends != "" {
 		visited := map[string]bool{}
-		for _, f := range chain.files {
-			visited[f.selector] = true
-		}
+		for _, f := range chain.files { visited[f.selector] = true }
 		extCfg, err := b.resolveSingleFileChain(unitExtends, 1, visited)
-		if err != nil {
-			return nil, fmt.Errorf("config %s: unit %q: %w", unitExtendsFromSelector, unitName, err)
-		}
+		if err != nil { return nil, fmt.Errorf("config %s: unit %q: %w", unitExtendsFromSelector, unitName, err) }
 		inheritedTiers = append(inheritedTiers, ConfigTier{
 			Source: ProvenanceExtends,
 			Config: extCfg,
@@ -703,24 +545,16 @@ func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*Resol
 	install := true
 	leafIdx := len(chain.files) - 1
 	startIdx := 0
-	for i, f := range chain.files {
-		if u, ok := f.cfg.Units[unitName]; ok && u == nil {
-			startIdx = i + 1
-		}
-	}
+	for i, f := range chain.files { if u, ok := f.cfg.Units[unitName]; ok && u == nil { startIdx = i + 1 } }
 
 	var leafTier ConfigTier
 	for i := startIdx; i < len(chain.files); i++ {
 		f := chain.files[i]
 		u, ok := f.cfg.Units[unitName]
-		if !ok || u == nil {
-			continue
-		}
+		if !ok || u == nil { continue }
 		if u.ClearedFields["install"] {
 			install = true
-		} else if u.Install != nil {
-			install = *u.Install
-		}
+		} else if u.Install != nil { install = *u.Install }
 		if i == leafIdx {
 			leafTier = ConfigTier{
 				Source: ProvenanceUnit,
@@ -736,9 +570,7 @@ func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*Resol
 
 	tiers := make([]ConfigTier, 0, len(inheritedTiers)+1)
 	tiers = append(tiers, inheritedTiers...)
-	if leafTier.Config != nil {
-		tiers = append(tiers, leafTier)
-	}
+	if leafTier.Config != nil { tiers = append(tiers, leafTier) }
 	eff, _ := foldEvalTiers(tiers, nil)
 
 	roots := eff.RootOverrides()
@@ -768,9 +600,7 @@ type layerFields struct {
 }
 
 func configLayerData(c *ConfigFile) layerFields {
-	if c == nil {
-		return layerFields{}
-	}
+	if c == nil { return layerFields{} }
 	return layerFields{
 		root:    c.Root,
 		roots:   c.Roots,
@@ -781,9 +611,7 @@ func configLayerData(c *ConfigFile) layerFields {
 }
 
 func sharedLayerData(s *SharedConfig) layerFields {
-	if s == nil {
-		return layerFields{}
-	}
+	if s == nil { return layerFields{} }
 	return layerFields{
 		global:  s.Global,
 		entries: s.Entries,
@@ -792,31 +620,21 @@ func sharedLayerData(s *SharedConfig) layerFields {
 }
 
 func applyChainShared(dst *ConfigFile, chain *multiChain) {
-	if chain == nil {
-		return
-	}
+	if chain == nil { return }
 	for _, f := range chain.files {
-		if f.cfg == nil {
-			continue
-		}
+		if f.cfg == nil { continue }
 		if f.cfg.ClearedFields["shared"] {
 			dst.Global = &GlobalConfig{Options: make(map[string]any)}
 			dst.Entries = make(map[string]*EntryConfig)
 			continue
 		}
-		if f.cfg.Shared != nil {
-			applyLayerData(dst, sharedLayerData(f.cfg.Shared), ProvenanceShared, nil)
-		}
+		if f.cfg.Shared != nil { applyLayerData(dst, sharedLayerData(f.cfg.Shared), ProvenanceShared, nil) }
 	}
 }
 
 func applyLayerData(dst *ConfigFile, layer layerFields, src Provenance, prov *tierSourceMap) {
-	if layer.cleared["root"] {
-		dst.Root = ""
-	}
-	if layer.cleared["roots"] {
-		dst.Roots = nil
-	}
+	if layer.cleared["root"] { dst.Root = "" }
+	if layer.cleared["roots"] { dst.Roots = nil }
 	if layer.root != "" {
 		dst.Root = layer.root
 		dst.Roots = nil
@@ -827,25 +645,13 @@ func applyLayerData(dst *ConfigFile, layer layerFields, src Provenance, prov *ti
 	}
 	if layer.cleared["global"] {
 		dst.Global = &GlobalConfig{Options: make(map[string]any)}
-		if prov != nil {
-			for k := range prov.global {
-				prov.global[k] = ProvenanceCleared
-			}
-		}
-	} else if layer.global != nil {
-		applyGlobalLayer(dst, layer.global, src, prov)
-	}
+		if prov != nil { for k := range prov.global { prov.global[k] = ProvenanceCleared } }
+	} else if layer.global != nil { applyGlobalLayer(dst, layer.global, src, prov) }
 	if layer.cleared["entries"] {
 		dst.Entries = make(map[string]*EntryConfig)
 		if prov != nil {
-			for pkg := range prov.entry {
-				prov.entry[pkg] = ProvenanceCleared
-			}
-			for pkg := range prov.entryOpt {
-				for opt := range prov.entryOpt[pkg] {
-					prov.entryOpt[pkg][opt] = ProvenanceCleared
-				}
-			}
+			for pkg := range prov.entry { prov.entry[pkg] = ProvenanceCleared }
+			for pkg := range prov.entryOpt { for opt := range prov.entryOpt[pkg] { prov.entryOpt[pkg][opt] = ProvenanceCleared } }
 		}
 	} else {
 		applyEntriesLayer(dst, layer.entries, src, prov)
@@ -853,60 +659,40 @@ func applyLayerData(dst *ConfigFile, layer layerFields, src Provenance, prov *ti
 }
 
 func applyGlobalLayer(dst *ConfigFile, g *GlobalConfig, src Provenance, prov *tierSourceMap) {
-	if dst.Global == nil {
-		dst.Global = &GlobalConfig{Options: make(map[string]any)}
-	}
-	if dst.Global.Options == nil {
-		dst.Global.Options = make(map[string]any)
-	}
+	if dst.Global == nil { dst.Global = &GlobalConfig{Options: make(map[string]any)} }
+	if dst.Global.Options == nil { dst.Global.Options = make(map[string]any) }
 	if g.ClearedFields["toolchain"] {
 		dst.Global.Toolchain = ""
-		if prov != nil {
-			prov.global[api.ToolchainOptionName] = ProvenanceCleared
-		}
+		if prov != nil { prov.global[api.ToolchainOptionName] = ProvenanceCleared }
 	} else if g.Toolchain != "" {
 		dst.Global.Toolchain = g.Toolchain
-		if prov != nil {
-			prov.global[api.ToolchainOptionName] = src
-		}
+		if prov != nil { prov.global[api.ToolchainOptionName] = src }
 	}
 	if g.ClearedFields["options"] {
 		for k := range dst.Global.Options {
 			delete(dst.Global.Options, k)
-			if prov != nil {
-				prov.global[k] = ProvenanceCleared
-			}
+			if prov != nil { prov.global[k] = ProvenanceCleared }
 		}
 	}
 	for k, v := range g.Options {
 		if v == nil {
 			delete(dst.Global.Options, k)
-			if prov != nil {
-				prov.global[k] = ProvenanceCleared
-			}
+			if prov != nil { prov.global[k] = ProvenanceCleared }
 			continue
 		}
 		dst.Global.Options[k] = v
-		if prov != nil {
-			prov.global[k] = src
-		}
+		if prov != nil { prov.global[k] = src }
 	}
 }
 
 func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Provenance, prov *tierSourceMap) {
-	if dst.Entries == nil {
-		dst.Entries = make(map[string]*EntryConfig)
-	}
+	if dst.Entries == nil { dst.Entries = make(map[string]*EntryConfig) }
 	for pkg, entry := range entries {
 		if entry == nil {
 			delete(dst.Entries, pkg)
 			if prov != nil {
 				prov.entry[pkg] = ProvenanceCleared
-				if prov.entryOpt[pkg] != nil {
-					for opt := range prov.entryOpt[pkg] {
-						prov.entryOpt[pkg][opt] = ProvenanceCleared
-					}
-				}
+				if prov.entryOpt[pkg] != nil { for opt := range prov.entryOpt[pkg] { prov.entryOpt[pkg][opt] = ProvenanceCleared } }
 			}
 			continue
 		}
@@ -915,29 +701,19 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Pro
 			dstEntry = newEntryConfig()
 			dst.Entries[pkg] = dstEntry
 		}
-		if dstEntry.Options == nil {
-			dstEntry.Options = make(map[string]any)
-		}
-		if prov != nil {
-			prov.entry[pkg] = src
-		}
+		if dstEntry.Options == nil { dstEntry.Options = make(map[string]any) }
+		if prov != nil { prov.entry[pkg] = src }
 		if entry.ClearedFields["kconfig"] {
 			dstEntry.KConfig = ""
-		} else if entry.KConfig != "" {
-			dstEntry.KConfig = entry.KConfig
-		}
+		} else if entry.KConfig != "" { dstEntry.KConfig = entry.KConfig }
 		if entry.ClearedFields["selected_preset"] {
 			dstEntry.SelectedPreset = ""
-		} else if entry.SelectedPreset != "" {
-			dstEntry.SelectedPreset = entry.SelectedPreset
-		}
+		} else if entry.SelectedPreset != "" { dstEntry.SelectedPreset = entry.SelectedPreset }
 		if entry.ClearedFields["options"] {
 			for k := range dstEntry.Options {
 				delete(dstEntry.Options, k)
 				if prov != nil {
-					if prov.entryOpt[pkg] == nil {
-						prov.entryOpt[pkg] = make(map[string]Provenance)
-					}
+					if prov.entryOpt[pkg] == nil { prov.entryOpt[pkg] = make(map[string]Provenance) }
 					prov.entryOpt[pkg][k] = ProvenanceCleared
 				}
 			}
@@ -946,18 +722,14 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Pro
 			if v == nil {
 				delete(dstEntry.Options, k)
 				if prov != nil {
-					if prov.entryOpt[pkg] == nil {
-						prov.entryOpt[pkg] = make(map[string]Provenance)
-					}
+					if prov.entryOpt[pkg] == nil { prov.entryOpt[pkg] = make(map[string]Provenance) }
 					prov.entryOpt[pkg][k] = ProvenanceCleared
 				}
 				continue
 			}
 			dstEntry.Options[k] = v
 			if prov != nil {
-				if prov.entryOpt[pkg] == nil {
-					prov.entryOpt[pkg] = make(map[string]Provenance)
-				}
+				if prov.entryOpt[pkg] == nil { prov.entryOpt[pkg] = make(map[string]Provenance) }
 				prov.entryOpt[pkg][k] = src
 			}
 		}
@@ -966,94 +738,64 @@ func applyEntriesLayer(dst *ConfigFile, entries map[string]*EntryConfig, src Pro
 
 func ParseUnitSetFlag(flag string) (unitName, pkgName, optName, rawVal string, err error) {
 	eqIdx := strings.Index(flag, "=")
-	if eqIdx < 0 {
-		return "", "", "", "", fmt.Errorf("missing '=' in --set flag: %s", flag)
-	}
+	if eqIdx < 0 { return "", "", "", "", fmt.Errorf("missing '=' in --set flag: %s", flag) }
 	keyPart := flag[:eqIdx]
 	rawVal = flag[eqIdx+1:]
-	if keyPart == "" {
-		return "", "", "", "", fmt.Errorf("empty option name in --set flag: %s", flag)
-	}
+	if keyPart == "" { return "", "", "", "", fmt.Errorf("empty option name in --set flag: %s", flag) }
 	if strings.HasPrefix(keyPart, "@") {
 		rest := keyPart[1:]
 		uName, remainder, hasColon := strings.Cut(rest, ":")
-		if !hasColon || uName == "" || remainder == "" {
-			return "", "", "", "", fmt.Errorf("invalid unit-qualified --set flag %q (expected @<unit>:<opt>=<val> or @<unit>:<pkg>:<opt>=<val>)", flag)
-		}
+		if !hasColon || uName == "" || remainder == "" { return "", "", "", "", fmt.Errorf("invalid unit-qualified --set flag %q (expected @<unit>:<opt>=<val> or @<unit>:<pkg>:<opt>=<val>)", flag) }
 		unitName = uName
 		keyPart = remainder
 	}
 	pkgName, optName, err = parsePkgOptKey(keyPart, "--set", flag)
-	if err != nil {
-		return "", "", "", "", err
-	}
+	if err != nil { return "", "", "", "", err }
 	return unitName, pkgName, optName, rawVal, nil
 }
 
 func ParseUnitUnsetFlag(flag string) (unitName, pkgName, optName string, err error) {
 	trimmed := strings.TrimSpace(flag)
-	if trimmed == "" {
-		return "", "", "", fmt.Errorf("empty option name in --unset flag")
-	}
-	if strings.Contains(trimmed, "=") {
-		return "", "", "", fmt.Errorf("unexpected '=' in --unset flag: %s (expected [@unit:][pkg:]option)", flag)
-	}
+	if trimmed == "" { return "", "", "", fmt.Errorf("empty option name in --unset flag") }
+	if strings.Contains(trimmed, "=") { return "", "", "", fmt.Errorf("unexpected '=' in --unset flag: %s (expected [@unit:][pkg:]option)", flag) }
 	keyPart := trimmed
 	if strings.HasPrefix(keyPart, "@") {
 		rest := keyPart[1:]
 		uName, remainder, hasColon := strings.Cut(rest, ":")
-		if !hasColon || uName == "" || remainder == "" {
-			return "", "", "", fmt.Errorf("invalid unit-qualified --unset flag %q (expected @<unit>:<opt> or @<unit>:<pkg>:<opt>)", flag)
-		}
+		if !hasColon || uName == "" || remainder == "" { return "", "", "", fmt.Errorf("invalid unit-qualified --unset flag %q (expected @<unit>:<opt> or @<unit>:<pkg>:<opt>)", flag) }
 		unitName = uName
 		keyPart = remainder
 	}
 	pkgName, optName, err = parsePkgOptKey(keyPart, "--unset", flag)
-	if err != nil {
-		return "", "", "", err
-	}
+	if err != nil { return "", "", "", err }
 	return unitName, pkgName, optName, nil
 }
 
 func parsePkgOptKey(keyPart, flagKind, fullFlag string) (pkgName, optName string, err error) {
 	pkgName, optName, hasColon := strings.Cut(keyPart, ":")
 	if !hasColon {
-		if strings.Contains(keyPart, "/") {
-			return "", "", fmt.Errorf("invalid format in %s flag: %s (use '<pkg>:<option>')", flagKind, fullFlag)
-		}
+		if strings.Contains(keyPart, "/") { return "", "", fmt.Errorf("invalid format in %s flag: %s (use '<pkg>:<option>')", flagKind, fullFlag) }
 		return "", keyPart, nil
 	}
-	if pkgName == "" || optName == "" || strings.Contains(optName, ":") {
-		return "", "", fmt.Errorf("invalid format in %s flag: %s (expected <pkg>:<option>)", flagKind, fullFlag)
-	}
-	if err := api.ValidatePackageRef(pkgName); err != nil {
-		return "", "", fmt.Errorf("invalid package in %s flag %q: %w", flagKind, fullFlag, err)
-	}
+	if pkgName == "" || optName == "" || strings.Contains(optName, ":") { return "", "", fmt.Errorf("invalid format in %s flag: %s (expected <pkg>:<option>)", flagKind, fullFlag) }
+	if err := api.ValidatePackageRef(pkgName); err != nil { return "", "", fmt.Errorf("invalid package in %s flag %q: %w", flagKind, fullFlag, err) }
 	return pkgName, optName, nil
 }
 
 func LoadResolvedProjectWithOverride(projectDir, overrideRef string) (*ResolvedProjectConfig, string, error) {
 	cfg, b, err := loadConfigBasis(projectDir, overrideRef)
 	path := b.selection.path
-	if err != nil {
-		return nil, path, err
-	}
+	if err != nil { return nil, path, err }
 	resolved, err := b.resolve(path, cfg)
-	if err != nil {
-		return nil, path, err
-	}
+	if err != nil { return nil, path, err }
 	return resolved, path, nil
 }
 
 func ValidateProjectConfigFiles(projectDir string) []ProjectConfigInfo {
 	configs, err := ListProjectConfigs(projectDir)
-	if err != nil {
-		return []ProjectConfigInfo{{Name: ConfigsDirName, Error: err}}
-	}
+	if err != nil { return []ProjectConfigInfo{{Name: ConfigsDirName, Error: err}} }
 	for i := range configs {
-		if configs[i].Error != nil || configs[i].Unsaved {
-			continue
-		}
+		if configs[i].Error != nil || configs[i].Unsaved { continue }
 		cfg, _, readErr := readProjectConfig(projectDir, configs[i].Path, false)
 		if readErr != nil {
 			configs[i].Error = readErr
@@ -1067,16 +809,10 @@ func ValidateProjectConfigFiles(projectDir string) []ProjectConfigInfo {
 		if resolved.MultiUnit {
 			var allRoots []string
 			for _, u := range resolved.Units {
-				for _, r := range u.Roots {
-					if !slices.Contains(allRoots, r) {
-						allRoots = append(allRoots, r)
-					}
-				}
+				for _, r := range u.Roots { if !slices.Contains(allRoots, r) { allRoots = append(allRoots, r) } }
 			}
 			configs[i].Roots = allRoots
-		} else if len(resolved.Units) == 1 {
-			configs[i].Roots = resolved.Units[0].Roots
-		}
+		} else if len(resolved.Units) == 1 { configs[i].Roots = resolved.Units[0].Roots }
 	}
 	return configs
 }
@@ -1085,29 +821,19 @@ func CollectAllConfigRoots(projectDir string) []string {
 	infos := ValidateProjectConfigFiles(projectDir)
 	var roots []string
 	for _, info := range infos {
-		if info.Error != nil {
-			continue
-		}
-		for _, r := range info.Roots {
-			if r != "" && !slices.Contains(roots, r) {
-				roots = append(roots, r)
-			}
-		}
+		if info.Error != nil { continue }
+		for _, r := range info.Roots { if r != "" && !slices.Contains(roots, r) { roots = append(roots, r) } }
 	}
 	return roots
 }
 
 func (c *ConfigFile) SetUnitOption(unitName, pkg, name string, val any) {
-	if c == nil {
-		return
-	}
+	if c == nil { return }
 	if unitName == "" {
 		c.SetOption(pkg, name, val)
 		return
 	}
-	if c.Units == nil {
-		c.Units = make(map[string]*UnitConfig)
-	}
+	if c.Units == nil { c.Units = make(map[string]*UnitConfig) }
 	c.HasUnitsField = true
 	u := c.Units[unitName]
 	if u == nil {
@@ -1115,70 +841,48 @@ func (c *ConfigFile) SetUnitOption(unitName, pkg, name string, val any) {
 		c.Units[unitName] = u
 	}
 	if pkg == "" {
-		if u.Global == nil {
-			u.Global = &GlobalConfig{Options: make(map[string]any)}
-		}
-		if u.ClearedFields != nil {
-			delete(u.ClearedFields, "global")
-		}
+		if u.Global == nil { u.Global = &GlobalConfig{Options: make(map[string]any)} }
+		if u.ClearedFields != nil { delete(u.ClearedFields, "global") }
 		if name == api.ToolchainOptionName {
 			if s, ok := val.(string); ok {
 				u.Global.Toolchain = s
-				if u.Global.ClearedFields != nil {
-					delete(u.Global.ClearedFields, "toolchain")
-				}
+				if u.Global.ClearedFields != nil { delete(u.Global.ClearedFields, "toolchain") }
 			}
 			return
 		}
-		if u.Global.Options == nil {
-			u.Global.Options = make(map[string]any)
-		}
+		if u.Global.Options == nil { u.Global.Options = make(map[string]any) }
 		delete(u.Global.ClearedFields, "options")
 		u.Global.Options[name] = val
 		return
 	}
-	if u.Entries == nil {
-		u.Entries = make(map[string]*EntryConfig)
-	}
-	if u.ClearedFields != nil {
-		delete(u.ClearedFields, "entries")
-	}
+	if u.Entries == nil { u.Entries = make(map[string]*EntryConfig) }
+	if u.ClearedFields != nil { delete(u.ClearedFields, "entries") }
 	entry := u.Entries[pkg]
 	if entry == nil {
 		entry = newEntryConfig()
 		u.Entries[pkg] = entry
 	}
-	if entry.Options == nil {
-		entry.Options = make(map[string]any)
-	}
+	if entry.Options == nil { entry.Options = make(map[string]any) }
 	delete(entry.ClearedFields, "options")
 	entry.Options[name] = val
 }
 
 func (c *ConfigFile) UnsetUnitOption(unitName, pkg, name string, writeNullMask bool) {
-	if c == nil {
-		return
-	}
+	if c == nil { return }
 	if unitName == "" {
 		if !writeNullMask {
 			c.UnsetOption(pkg, name)
 			return
 		}
 		if pkg == "" {
-			if c.Global == nil {
-				c.Global = &GlobalConfig{Options: make(map[string]any)}
-			}
+			if c.Global == nil { c.Global = &GlobalConfig{Options: make(map[string]any)} }
 			if name == api.ToolchainOptionName {
 				c.Global.Toolchain = ""
-				if c.Global.ClearedFields == nil {
-					c.Global.ClearedFields = make(map[string]bool)
-				}
+				if c.Global.ClearedFields == nil { c.Global.ClearedFields = make(map[string]bool) }
 				c.Global.ClearedFields["toolchain"] = true
 				return
 			}
-			if c.Global.Options == nil {
-				c.Global.Options = make(map[string]any)
-			}
+			if c.Global.Options == nil { c.Global.Options = make(map[string]any) }
 			c.Global.Options[name] = nil
 			return
 		}
@@ -1188,100 +892,66 @@ func (c *ConfigFile) UnsetUnitOption(unitName, pkg, name string, writeNullMask b
 		return
 	}
 
-	if c.Units == nil {
-		c.Units = make(map[string]*UnitConfig)
-	}
+	if c.Units == nil { c.Units = make(map[string]*UnitConfig) }
 	c.HasUnitsField = true
 	u := c.Units[unitName]
 	if u == nil {
-		if !writeNullMask {
-			return
-		}
+		if !writeNullMask { return }
 		u = &UnitConfig{Entries: make(map[string]*EntryConfig)}
 		c.Units[unitName] = u
 	}
 	if pkg == "" {
 		if !writeNullMask {
-			if u.Global == nil {
-				return
-			}
+			if u.Global == nil { return }
 			if name == api.ToolchainOptionName {
 				u.Global.Toolchain = ""
-				if u.Global.ClearedFields != nil {
-					delete(u.Global.ClearedFields, "toolchain")
-				}
+				if u.Global.ClearedFields != nil { delete(u.Global.ClearedFields, "toolchain") }
 				return
 			}
 			delete(u.Global.Options, name)
 			return
 		}
-		if u.Global == nil {
-			u.Global = &GlobalConfig{Options: make(map[string]any)}
-		}
+		if u.Global == nil { u.Global = &GlobalConfig{Options: make(map[string]any)} }
 		if name == api.ToolchainOptionName {
 			u.Global.Toolchain = ""
-			if u.Global.ClearedFields == nil {
-				u.Global.ClearedFields = make(map[string]bool)
-			}
+			if u.Global.ClearedFields == nil { u.Global.ClearedFields = make(map[string]bool) }
 			u.Global.ClearedFields["toolchain"] = true
 			return
 		}
-		if u.Global.Options == nil {
-			u.Global.Options = make(map[string]any)
-		}
+		if u.Global.Options == nil { u.Global.Options = make(map[string]any) }
 		u.Global.Options[name] = nil
 		return
 	}
 
 	if !writeNullMask {
-		if u.Entries == nil || u.Entries[pkg] == nil {
-			return
-		}
+		if u.Entries == nil || u.Entries[pkg] == nil { return }
 		delete(u.Entries[pkg].Options, name)
 		return
 	}
-	if u.Entries == nil {
-		u.Entries = make(map[string]*EntryConfig)
-	}
+	if u.Entries == nil { u.Entries = make(map[string]*EntryConfig) }
 	entry := u.Entries[pkg]
 	if entry == nil {
 		entry = newEntryConfig()
 		u.Entries[pkg] = entry
 	}
-	if entry.Options == nil {
-		entry.Options = make(map[string]any)
-	}
+	if entry.Options == nil { entry.Options = make(map[string]any) }
 	entry.Options[name] = nil
 }
 
 func (c *ConfigFile) HasUnitExplicitOption(unitName, pkg, name string) bool {
-	if c == nil {
-		return false
-	}
-	if unitName == "" {
-		return c.HasExplicitOption(pkg, name)
-	}
+	if c == nil { return false }
+	if unitName == "" { return c.HasExplicitOption(pkg, name) }
 	u := c.Units[unitName]
-	if u == nil {
-		return false
-	}
+	if u == nil { return false }
 	if pkg == "" {
-		if u.Global == nil {
-			return false
-		}
-		if name == api.ToolchainOptionName {
-			return u.Global.Toolchain != "" || u.Global.ClearedFields["toolchain"]
-		}
+		if u.Global == nil { return false }
+		if name == api.ToolchainOptionName { return u.Global.Toolchain != "" || u.Global.ClearedFields["toolchain"] }
 		_, ok := u.Global.Options[name]
 		return ok
 	}
-	if u.Entries == nil || u.Entries[pkg] == nil {
-		return false
-	}
+	if u.Entries == nil || u.Entries[pkg] == nil { return false }
 	_, ok := u.Entries[pkg].Options[name]
 	return ok
 }
 
-func (c *ConfigFile) IsMultiUnit() bool {
-	return c != nil && (c.HasUnitsField || len(c.Units) > 0)
-}
+func (c *ConfigFile) IsMultiUnit() bool { return c != nil && (c.HasUnitsField || len(c.Units) > 0) }

@@ -45,16 +45,10 @@ func TestResolveBuildAxes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			axes := ResolveBuildAxes(test.values)
-			if axes != test.want {
-				t.Fatalf("axes = %+v, want %+v", axes, test.want)
-			}
+			if axes != test.want { t.Fatalf("axes = %+v, want %+v", axes, test.want) }
 			cflags, defines := BuildAxesFlags(axes)
-			if !reflect.DeepEqual(cflags, test.cflags) {
-				t.Errorf("cflags = %v, want %v", cflags, test.cflags)
-			}
-			if !reflect.DeepEqual(defines, test.defines) {
-				t.Errorf("defines = %v, want %v", defines, test.defines)
-			}
+			if !reflect.DeepEqual(cflags, test.cflags) { t.Errorf("cflags = %v, want %v", cflags, test.cflags) }
+			if !reflect.DeepEqual(defines, test.defines) { t.Errorf("defines = %v, want %v", defines, test.defines) }
 		})
 	}
 }
@@ -73,9 +67,7 @@ func TestBuildAxesCMakeBuildType(t *testing.T) {
 		{name: "unoptimized without debug info", axes: BuildAxes{Optimization: "0", Assertions: true}, want: "Release"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := BuildAxesCMakeBuildType(test.axes); got != test.want {
-				t.Errorf("build type = %q, want %q", got, test.want)
-			}
+			if got := BuildAxesCMakeBuildType(test.axes); got != test.want { t.Errorf("build type = %q, want %q", got, test.want) }
 		})
 	}
 }
@@ -105,12 +97,8 @@ func TestBuildAxesKeySignature(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			axes := test.axes
-			if test.values != nil {
-				axes = ResolveBuildAxes(test.values)
-			}
-			if got := BuildAxesKeySignature(axes); got != test.want {
-				t.Errorf("signature = %q, want %q", got, test.want)
-			}
+			if test.values != nil { axes = ResolveBuildAxes(test.values) }
+			if got := BuildAxesKeySignature(axes); got != test.want { t.Errorf("signature = %q, want %q", got, test.want) }
 		})
 	}
 
@@ -122,9 +110,7 @@ func TestBuildAxesKeySignature(t *testing.T) {
 	seen := make(map[string]bool, len(distinct))
 	for _, axes := range distinct {
 		signature := BuildAxesKeySignature(axes)
-		if seen[signature] {
-			t.Errorf("duplicate signature %q for axes %+v", signature, axes)
-		}
+		if seen[signature] { t.Errorf("duplicate signature %q for axes %+v", signature, axes) }
 		seen[signature] = true
 	}
 }
@@ -140,26 +126,12 @@ func TestBuiltInModeAxisOptions(t *testing.T) {
 		{name: AssertionsOptionName, def: axisOn, values: []string{axisOn, axisOff}},
 	} {
 		opt := BuiltInGlobalOptions[test.name]
-		if opt == nil {
-			t.Fatalf("%s option missing", test.name)
-		}
-		if opt.Type() != OptionChoice {
-			t.Errorf("%s type = %v, want choice", test.name, opt.Type())
-		}
-		if opt.Default() != test.def {
-			t.Errorf("%s default = %v, want %v", test.name, opt.Default(), test.def)
-		}
-		if !reflect.DeepEqual(opt.Values(), test.values) {
-			t.Errorf("%s values = %v, want %v", test.name, opt.Values(), test.values)
-		}
-		if !opt.IsGlobal() {
-			t.Errorf("%s is not a global option", test.name)
-		}
+		if opt == nil { t.Fatalf("%s option missing", test.name) }
+		if opt.Type() != OptionChoice { t.Errorf("%s type = %v, want choice", test.name, opt.Type()) }
+		if opt.Default() != test.def { t.Errorf("%s default = %v, want %v", test.name, opt.Default(), test.def) }
+		if !reflect.DeepEqual(opt.Values(), test.values) { t.Errorf("%s values = %v, want %v", test.name, opt.Values(), test.values) }
+		if !opt.IsGlobal() { t.Errorf("%s is not a global option", test.name) }
 	}
-	if len(BuiltInGlobalOptions) != 3 {
-		t.Errorf("built-in global options = %d, want the 3 mode axes only", len(BuiltInGlobalOptions))
-	}
-	if _, ok := BuiltInGlobalOptions["mode"]; ok {
-		t.Error("mode is still a built-in option")
-	}
+	if len(BuiltInGlobalOptions) != 3 { t.Errorf("built-in global options = %d, want the 3 mode axes only", len(BuiltInGlobalOptions)) }
+	if _, ok := BuiltInGlobalOptions["mode"]; ok { t.Error("mode is still a built-in option") }
 }

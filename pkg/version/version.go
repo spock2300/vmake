@@ -40,10 +40,6 @@ func init() {
 		}
 	}
 
-	if GitCommit == "" {
-		GitCommit = "unknown"
-	}
-	if BuildDate == "" {
-		BuildDate = "unknown"
-	}
+	if GitCommit == "" { GitCommit = "unknown" }
+	if BuildDate == "" { BuildDate = "unknown" }
 }

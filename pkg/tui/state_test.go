@@ -29,17 +29,13 @@ func TestWorkbenchSessionInputDerivesChipToolchainAndDefaults(t *testing.T) {
 			GlobalValues: map[string]any{},
 		}},
 	}).Active()
-	if got := state.Get("", api.ToolchainOptionName); got != "tc-a" {
-		t.Fatalf("derived toolchain = %v, want tc-a", got)
-	}
+	if got := state.Get("", api.ToolchainOptionName); got != "tc-a" { t.Fatalf("derived toolchain = %v, want tc-a", got) }
 	if !state.IsDerivedGlobal(api.ToolchainOptionName) ||
 		!state.IsDerivedGlobal(api.TargetOSOptionName) ||
 		!state.IsDerivedGlobal(api.TargetTripleOptionName) {
 		t.Fatalf("derived flags = %v", state.DerivedGlobalsMap())
 	}
-	if got := state.Get("", "build_profile"); got != "debug" {
-		t.Fatalf("build_profile = %v, want debug", got)
-	}
+	if got := state.Get("", "build_profile"); got != "debug" { t.Fatalf("build_profile = %v, want debug", got) }
 }
 
 func TestWorkbenchSessionInputPreservesExplicitToolchainAndInputMaps(t *testing.T) {
@@ -65,32 +61,14 @@ func TestWorkbenchSessionInputPreservesExplicitToolchainAndInputMaps(t *testing.
 			Values:       values,
 		}},
 	}).Active()
-	if got := state.Get("", api.ToolchainOptionName); got != "explicit" {
-		t.Fatalf("explicit toolchain = %v, want explicit", got)
-	}
-	if state.IsDerivedGlobal(api.ToolchainOptionName) {
-		t.Fatal("explicit toolchain must not be marked derived")
-	}
-	if got := state.Get("", "build_profile"); got != "debug" {
-		t.Fatalf("build_profile = %v, want debug", got)
-	}
-	if state.IsExplicit("app", api.ToolchainOptionName) {
-		t.Fatal("global option value must be removed from package values")
-	}
-	if got := state.Get("app", "local"); got != true {
-		t.Fatalf("local default = %v, want true", got)
-	}
+	if got := state.Get("", api.ToolchainOptionName); got != "explicit" { t.Fatalf("explicit toolchain = %v, want explicit", got) }
+	if state.IsDerivedGlobal(api.ToolchainOptionName) { t.Fatal("explicit toolchain must not be marked derived") }
+	if got := state.Get("", "build_profile"); got != "debug" { t.Fatalf("build_profile = %v, want debug", got) }
+	if state.IsExplicit("app", api.ToolchainOptionName) { t.Fatal("global option value must be removed from package values") }
+	if got := state.Get("app", "local"); got != true { t.Fatalf("local default = %v, want true", got) }
 
-	if got := len(globalValues); got != 1 {
-		t.Fatalf("SessionInput mutated caller global values: %v", globalValues)
-	}
-	if got := globalValues[api.ToolchainOptionName]; got != "explicit" {
-		t.Fatalf("caller toolchain = %v, want explicit", got)
-	}
-	if _, ok := values["app"][api.ToolchainOptionName]; !ok {
-		t.Fatal("SessionInput mutated caller package values")
-	}
-	if got := len(values["app"]); got != 1 {
-		t.Fatalf("SessionInput mutated caller package values: %v", values["app"])
-	}
+	if got := len(globalValues); got != 1 { t.Fatalf("SessionInput mutated caller global values: %v", globalValues) }
+	if got := globalValues[api.ToolchainOptionName]; got != "explicit" { t.Fatalf("caller toolchain = %v, want explicit", got) }
+	if _, ok := values["app"][api.ToolchainOptionName]; !ok { t.Fatal("SessionInput mutated caller package values") }
+	if got := len(values["app"]); got != 1 { t.Fatalf("SessionInput mutated caller package values: %v", values["app"]) }
 }

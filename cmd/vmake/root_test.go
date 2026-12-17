@@ -33,24 +33,12 @@ func TestNewRuntimeContextPreservesParams(t *testing.T) {
 		TrustChecker:      testApp(t).remoteScriptTrustChecker,
 	}
 	ctx := newRuntimeContext(params, nil)
-	if ctx.WorkDir != "/work" || ctx.ConfigPath != "/project/configs/default.json" || ctx.ConfigDigest != "digest" {
-		t.Fatalf("unexpected load fields: %+v", ctx)
-	}
-	if ctx.Config != cfg || ctx.Lock != lock || ctx.Paths != paths {
-		t.Fatal("pointer fields were not preserved")
-	}
-	if ctx.LockPath != paths.LockPath {
-		t.Errorf("LockPath = %q, want %q", ctx.LockPath, paths.LockPath)
-	}
-	if !ctx.LockPolicy.IgnoreAll {
-		t.Error("LockPolicy.IgnoreAll = false, want true")
-	}
-	if ctx.ToolchainOverride != "gcc" {
-		t.Errorf("toolchain override = %q", ctx.ToolchainOverride)
-	}
-	if ctx.TrustChecker == nil {
-		t.Error("TrustChecker should be set")
-	}
+	if ctx.WorkDir != "/work" || ctx.ConfigPath != "/project/configs/default.json" || ctx.ConfigDigest != "digest" { t.Fatalf("unexpected load fields: %+v", ctx) }
+	if ctx.Config != cfg || ctx.Lock != lock || ctx.Paths != paths { t.Fatal("pointer fields were not preserved") }
+	if ctx.LockPath != paths.LockPath { t.Errorf("LockPath = %q, want %q", ctx.LockPath, paths.LockPath) }
+	if !ctx.LockPolicy.IgnoreAll { t.Error("LockPolicy.IgnoreAll = false, want true") }
+	if ctx.ToolchainOverride != "gcc" { t.Errorf("toolchain override = %q", ctx.ToolchainOverride) }
+	if ctx.TrustChecker == nil { t.Error("TrustChecker should be set") }
 }
 
 func arrangeResolveTestGlobals(t *testing.T) {
@@ -68,9 +56,7 @@ func arrangeResolveTestGlobals(t *testing.T) {
 func TestLoadResolveParams(t *testing.T) {
 	arrangeResolveTestGlobals(t)
 	dir := canonicalTempDir(t)
-	if err := os.MkdirAll(filepath.Join(dir, ".vmake"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(filepath.Join(dir, ".vmake"), 0755); err != nil { t.Fatal(err) }
 	t.Chdir(dir)
 	app := testApp(t)
 	oldToolchain := toolchainFlag
@@ -78,51 +64,25 @@ func TestLoadResolveParams(t *testing.T) {
 	t.Cleanup(func() { toolchainFlag = oldToolchain })
 
 	params, err := app.loadResolveParamsAt(findProjectDir(), true, false, false, "")
-	if err != nil {
-		t.Fatalf("loadResolveParams: %v", err)
-	}
-	if params.WorkDir != dir {
-		t.Errorf("workDir = %q, want %q", params.WorkDir, dir)
-	}
-	if params.Config == nil || params.Lock == nil || params.Paths == nil {
-		t.Fatal("loadResolveParams returned incomplete inputs")
-	}
-	if !params.IgnoreLock {
-		t.Error("ignoreLock was not preserved")
-	}
-	if params.ToolchainOverride != "gcc" {
-		t.Errorf("toolchain override = %q", params.ToolchainOverride)
-	}
-	if params.TrustChecker == nil {
-		t.Error("TrustChecker should be set")
-	}
-	if params.Paths.ProjectDir != dir {
-		t.Errorf("ProjectDir = %q, want %q", params.Paths.ProjectDir, dir)
-	}
+	if err != nil { t.Fatalf("loadResolveParams: %v", err) }
+	if params.WorkDir != dir { t.Errorf("workDir = %q, want %q", params.WorkDir, dir) }
+	if params.Config == nil || params.Lock == nil || params.Paths == nil { t.Fatal("loadResolveParams returned incomplete inputs") }
+	if !params.IgnoreLock { t.Error("ignoreLock was not preserved") }
+	if params.ToolchainOverride != "gcc" { t.Errorf("toolchain override = %q", params.ToolchainOverride) }
+	if params.TrustChecker == nil { t.Error("TrustChecker should be set") }
+	if params.Paths.ProjectDir != dir { t.Errorf("ProjectDir = %q, want %q", params.Paths.ProjectDir, dir) }
 	wantLock := filepath.Join(dir, ".vmake", lockfile.LockfileName)
-	if params.Paths.LockPath != wantLock {
-		t.Errorf("LockPath = %q, want %q", params.Paths.LockPath, wantLock)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); err != nil {
-		t.Errorf("ensureGitignore did not run: %v", err)
-	}
+	if params.Paths.LockPath != wantLock { t.Errorf("LockPath = %q, want %q", params.Paths.LockPath, wantLock) }
+	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); err != nil { t.Errorf("ensureGitignore did not run: %v", err) }
 }
 
 func TestLoadResolveParamsSoftGitignore(t *testing.T) {
 	arrangeResolveTestGlobals(t)
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".vmake"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, ".gitignore"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(filepath.Join(dir, ".vmake"), 0755); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(filepath.Join(dir, ".gitignore"), 0755); err != nil { t.Fatal(err) }
 	t.Chdir(dir)
 
-	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, ""); err == nil {
-		t.Fatal("strict gitignore failure should return an error")
-	}
-	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, true, false, ""); err != nil {
-		t.Fatalf("soft gitignore failure should continue: %v", err)
-	}
+	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, ""); err == nil { t.Fatal("strict gitignore failure should return an error") }
+	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, true, false, ""); err != nil { t.Fatalf("soft gitignore failure should continue: %v", err) }
 }

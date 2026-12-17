@@ -70,28 +70,19 @@ func NewSourceStore(depDir, cacheDir string) *SourceStore {
 	return &SourceStore{mgr: NewSourceManager(depDir, cacheDir)}
 }
 
-func NewSourceStoreFromManager(mgr *SourceManager) *SourceStore {
-	return &SourceStore{mgr: mgr}
-}
+func NewSourceStoreFromManager(mgr *SourceManager) *SourceStore { return &SourceStore{mgr: mgr} }
 
-func (s *SourceStore) WithContext(ctx context.Context) *SourceStore {
-	s.mgr.WithContext(ctx)
-	return s
-}
+func (s *SourceStore) WithContext(ctx context.Context) *SourceStore { s.mgr.WithContext(ctx); return s }
 
 func (s *SourceStore) WithSession(session *storage.Session) *SourceStore {
 	s.mgr.WithSession(session)
 	return s
 }
 
-func (s *SourceStore) Manager() *SourceManager {
-	return s.mgr
-}
+func (s *SourceStore) Manager() *SourceManager { return s.mgr }
 
 func (s *SourceStore) DepDir() string {
-	if s == nil || s.mgr == nil {
-		return ""
-	}
+	if s == nil || s.mgr == nil { return "" }
 	return s.mgr.depDir
 }
 
@@ -99,9 +90,7 @@ func (s *SourceStore) DepDir() string {
 // collision-free relative key under .vmake_deps/src/ and .vmake_deps/out/.
 func CanonicalSourceKey(key string) string {
 	trimmed := strings.TrimSpace(key)
-	if trimmed == "" {
-		return ""
-	}
+	if trimmed == "" { return "" }
 	clean := filepath.ToSlash(trimmed)
 	if strings.HasPrefix(clean, "//") {
 		rel := strings.Trim(strings.TrimPrefix(clean, "//"), "/")
@@ -117,9 +106,7 @@ func CanonicalSourceKey(key string) string {
 
 func canonicalSegment(rel string) string {
 	rel = strings.Trim(filepath.ToSlash(rel), "/")
-	if rel == "" || rel == "." {
-		rel = "root"
-	}
+	if rel == "" || rel == "." { rel = "root" }
 	sum := sha256.Sum256([]byte(rel))
 	var b strings.Builder
 	for _, r := range rel {
@@ -130,75 +117,53 @@ func canonicalSegment(rel string) string {
 		}
 	}
 	prefix := b.String()
-	if len(prefix) > 24 {
-		prefix = prefix[:24]
-	}
+	if len(prefix) > 24 { prefix = prefix[:24] }
 	return prefix + "-" + hex.EncodeToString(sum[:8])
 }
 
 func (s *SourceStore) treeRoot(key string) (string, error) {
-	if s == nil || s.mgr == nil {
-		return "", fmt.Errorf("source store is nil")
-	}
+	if s == nil || s.mgr == nil { return "", fmt.Errorf("source store is nil") }
 	canon := CanonicalSourceKey(key)
-	if canon == "" {
-		return "", fmt.Errorf("invalid source key %q", key)
-	}
+	if canon == "" { return "", fmt.Errorf("invalid source key %q", key) }
 	rel := filepath.Clean(filepath.Join("src", filepath.FromSlash(canon)))
-	if rel == "." || !filepath.IsLocal(rel) {
-		return "", fmt.Errorf("invalid source key %q", key)
-	}
+	if rel == "." || !filepath.IsLocal(rel) { return "", fmt.Errorf("invalid source key %q", key) }
 	return filepath.Join(s.mgr.depDir, rel), nil
 }
 
 // TreeRoot returns the directory holding src/ and state.json for key.
 func (s *SourceStore) TreeRoot(key string) string {
 	root, err := s.treeRoot(key)
-	if err != nil {
-		return ""
-	}
+	if err != nil { return "" }
 	return root
 }
 
 // SourceDir returns the working tree path (.vmake_deps/src/<key>/src) for key.
 func (s *SourceStore) SourceDir(key string) string {
 	root := s.TreeRoot(key)
-	if root == "" {
-		return ""
-	}
+	if root == "" { return "" }
 	return filepath.Join(root, "src")
 }
 
 // OutputDir returns the per-package output base (.vmake_deps/out/<key>) for key.
 func (s *SourceStore) OutputDir(key string) string {
-	if s == nil || s.mgr == nil {
-		return ""
-	}
+	if s == nil || s.mgr == nil { return "" }
 	canon := CanonicalSourceKey(key)
-	if canon == "" {
-		return ""
-	}
+	if canon == "" { return "" }
 	rel := filepath.Clean(filepath.Join("out", filepath.FromSlash(canon)))
-	if rel == "." || !filepath.IsLocal(rel) {
-		return ""
-	}
+	if rel == "." || !filepath.IsLocal(rel) { return "" }
 	return filepath.Join(s.mgr.depDir, rel)
 }
 
 // PackageOutputDir returns the build-key-specific output dir (.vmake_deps/out/<key>/<keyDir>).
 func (s *SourceStore) PackageOutputDir(key, keyDir string) string {
 	base := s.OutputDir(key)
-	if base == "" {
-		return ""
-	}
+	if base == "" { return "" }
 	return filepath.Join(base, keyDir)
 }
 
 func (s *SourceStore) requestFor(spec SourceSpec) (SourceRequest, error) {
 	root, err := s.treeRoot(spec.Key)
-	if err != nil {
-		return SourceRequest{}, err
-	}
+	if err != nil { return SourceRequest{}, err }
 	return SourceRequest{
 		Key:         spec.Key,
 		Root:        root,
@@ -215,21 +180,15 @@ func (s *SourceStore) requestFor(spec SourceSpec) (SourceRequest, error) {
 }
 
 func (s *SourceStore) WouldMaterialize(spec SourceSpec) bool {
-	if spec.Kind == SourceSpecInPlace {
-		return false
-	}
+	if spec.Kind == SourceSpecInPlace { return false }
 	req, err := s.requestFor(spec)
-	if err != nil {
-		return true
-	}
+	if err != nil { return true }
 	return s.mgr.WouldMaterialize(req)
 }
 
 func (s *SourceStore) Materialize(spec SourceSpec) (SourceHandle, error) {
 	if spec.Kind == SourceSpecInPlace {
-		if spec.InPlace == "" {
-			return SourceHandle{}, fmt.Errorf("in-place source %q has no directory", spec.Key)
-		}
+		if spec.InPlace == "" { return SourceHandle{}, fmt.Errorf("in-place source %q has no directory", spec.Key) }
 		return SourceHandle{
 			Root:         spec.InPlace,
 			Dir:          spec.InPlace,
@@ -238,13 +197,9 @@ func (s *SourceStore) Materialize(spec SourceSpec) (SourceHandle, error) {
 		}, nil
 	}
 	req, err := s.requestFor(spec)
-	if err != nil {
-		return SourceHandle{}, err
-	}
+	if err != nil { return SourceHandle{}, err }
 	res, err := s.mgr.EnsureSource(req)
-	if err != nil {
-		return SourceHandle{}, err
-	}
+	if err != nil { return SourceHandle{}, err }
 	return SourceHandle{
 		Root:         res.Root,
 		Dir:          res.SrcDir,
@@ -256,76 +211,48 @@ func (s *SourceStore) Materialize(spec SourceSpec) (SourceHandle, error) {
 
 func (s *SourceStore) ReadState(key string) (*TreeState, error) {
 	root, err := s.treeRoot(key)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	return s.mgr.ReadState(root)
 }
 
 func (s *SourceStore) CommitFor(key string) string {
 	root, err := s.treeRoot(key)
-	if err != nil {
-		return ""
-	}
+	if err != nil { return "" }
 	return s.mgr.CommitAt(root)
 }
 
 func (s *SourceStore) HasTreeCommitFromURLs(key, commit string, urls []string) bool {
-	if commit == "" {
-		return false
-	}
+	if commit == "" { return false }
 	root, err := s.treeRoot(key)
-	if err != nil {
-		return false
-	}
+	if err != nil { return false }
 	st, err := s.mgr.ReadState(root)
-	if err != nil || st == nil || st.Commit != commit {
-		return false
-	}
-	if len(urls) > 0 && !sameURLs(st.URLs, urls) {
-		return false
-	}
+	if err != nil || st == nil || st.Commit != commit { return false }
+	if len(urls) > 0 && !sameURLs(st.URLs, urls) { return false }
 	return s.mgr.CommitAt(root) == commit
 }
 
 func (s *SourceStore) FinishPatchSet(key, hash string) error {
 	root, err := s.treeRoot(key)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	return s.mgr.FinishPatchSet(root, hash)
 }
 
 func (s *SourceStore) Release(key string, mode ReleaseMode) error {
-	if s == nil || s.mgr == nil {
-		return fmt.Errorf("source store is nil")
-	}
+	if s == nil || s.mgr == nil { return fmt.Errorf("source store is nil") }
 	if mode == ReleaseSource || mode == ReleaseAll {
 		root, err := s.treeRoot(key)
-		if err != nil {
-			return err
-		}
-		if err := s.mgr.CleanMaterializedSourceAt(root); err != nil {
-			return err
-		}
+		if err != nil { return err }
+		if err := s.mgr.CleanMaterializedSourceAt(root); err != nil { return err }
 		if mode == ReleaseAll {
-			if err := s.mgr.validateManagedPath(root); err != nil {
-				return err
-			}
-			if err := internalfs.RemoveAll(root); err != nil {
-				return err
-			}
+			if err := s.mgr.validateManagedPath(root); err != nil { return err }
+			if err := internalfs.RemoveAll(root); err != nil { return err }
 		}
 	}
 	if mode == ReleaseOutputs || mode == ReleaseAll {
 		outDir := s.OutputDir(key)
 		if outDir != "" {
-			if err := s.mgr.validateManagedPath(outDir); err != nil {
-				return err
-			}
-			if err := internalfs.RemoveAll(outDir); err != nil {
-				return err
-			}
+			if err := s.mgr.validateManagedPath(outDir); err != nil { return err }
+			if err := internalfs.RemoveAll(outDir); err != nil { return err }
 		}
 		// If key is a container (<repo>/<mod>), also remove sibling member outputs (<repo>/<mod>__*).
 		if canon := CanonicalSourceKey(key); !strings.Contains(canon, "__") && strings.Contains(canon, "/") {
@@ -335,12 +262,8 @@ func (s *SourceStore) Release(key string, mode ReleaseMode) error {
 				for _, entry := range entries {
 					if entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) {
 						child := filepath.Join(parent, entry.Name())
-						if err := s.mgr.validateManagedPath(child); err != nil {
-							return err
-						}
-						if err := internalfs.RemoveAll(child); err != nil {
-							return err
-						}
+						if err := s.mgr.validateManagedPath(child); err != nil { return err }
+						if err := internalfs.RemoveAll(child); err != nil { return err }
 					}
 				}
 			}
@@ -352,47 +275,31 @@ func (s *SourceStore) Release(key string, mode ReleaseMode) error {
 // ReleaseOutputsAll removes every per-build output directory under .vmake_deps/out/
 // while preserving all materialized source trees under .vmake_deps/src/.
 func (s *SourceStore) ReleaseOutputsAll() error {
-	if s == nil || s.mgr == nil || s.mgr.depDir == "" {
-		return nil
-	}
+	if s == nil || s.mgr == nil || s.mgr.depDir == "" { return nil }
 	outRoot := filepath.Join(s.mgr.depDir, "out")
-	if _, err := os.Stat(outRoot); os.IsNotExist(err) {
-		return nil
-	}
-	if err := s.mgr.validateManagedPath(outRoot); err != nil {
-		return err
-	}
+	if _, err := os.Stat(outRoot); os.IsNotExist(err) { return nil }
+	if err := s.mgr.validateManagedPath(outRoot); err != nil { return err }
 	return internalfs.RemoveAll(outRoot)
 }
 
 // ListMaterialized returns sorted canonical keys of every materialized working
 // tree currently under .vmake_deps/src/.
 func (s *SourceStore) ListMaterialized() ([]string, error) {
-	if s == nil || s.mgr == nil || s.mgr.depDir == "" {
-		return nil, nil
-	}
+	if s == nil || s.mgr == nil || s.mgr.depDir == "" { return nil, nil }
 	srcRoot := filepath.Join(s.mgr.depDir, "src")
-	if _, err := os.Stat(srcRoot); os.IsNotExist(err) {
-		return nil, nil
-	}
+	if _, err := os.Stat(srcRoot); os.IsNotExist(err) { return nil, nil }
 	var keys []string
 	err := filepath.WalkDir(srcRoot, func(path string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
+		if walkErr != nil { return nil }
 		if d.IsDir() && d.Name() == "src" && path != srcRoot {
 			parent := filepath.Dir(path)
 			rel, err := filepath.Rel(srcRoot, parent)
-			if err == nil && rel != "." {
-				keys = append(keys, filepath.ToSlash(rel))
-			}
+			if err == nil && rel != "." { keys = append(keys, filepath.ToSlash(rel)) }
 			return filepath.SkipDir
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	sort.Strings(keys)
 	return keys, nil
 }

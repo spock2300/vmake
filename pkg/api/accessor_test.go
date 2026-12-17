@@ -11,15 +11,9 @@ func expectBuildScriptError(t *testing.T, fn func(), wantOp string) {
 	defer func() {
 		r := recover()
 		bse, ok := r.(*BuildScriptError)
-		if !ok {
-			t.Fatalf("expected *BuildScriptError, got %v", r)
-		}
-		if bse.Package != "strictpkg" {
-			t.Errorf("package = %q, want strictpkg", bse.Package)
-		}
-		if wantOp != "" && bse.Op != wantOp {
-			t.Errorf("op = %q, want %q", bse.Op, wantOp)
-		}
+		if !ok { t.Fatalf("expected *BuildScriptError, got %v", r) }
+		if bse.Package != "strictpkg" { t.Errorf("package = %q, want strictpkg", bse.Package) }
+		if wantOp != "" && bse.Op != wantOp { t.Errorf("op = %q, want %q", bse.Op, wantOp) }
 	}()
 	fn()
 	t.Fatal("expected fatalScript panic")
@@ -65,9 +59,7 @@ func TestStrictAccessorIntAcceptsFloat64(t *testing.T) {
 	a := newStrictAccessor()
 	a.Option("n").SetType(OptionInt).SetDefault(4)
 	a.cfgVals["n"] = float64(7)
-	if got := a.Int("n"); got != 7 {
-		t.Errorf("Int = %d, want 7", got)
-	}
+	if got := a.Int("n"); got != 7 { t.Errorf("Int = %d, want 7", got) }
 }
 
 func TestStrictAccessorWhenUnknownOption(t *testing.T) {
@@ -80,34 +72,22 @@ func TestStrictAccessorWhenNumericCoercion(t *testing.T) {
 	a := newStrictAccessor()
 	a.Option("count").SetType(OptionInt).SetDefault(4)
 	a.cfgVals["count"] = float64(4)
-	if !a.When("count", 4) {
-		t.Error("When(float64 4, int 4) should be true after numeric normalization")
-	}
-	if a.When("count", 5) {
-		t.Error("When(4, 5) should be false")
-	}
+	if !a.When("count", 4) { t.Error("When(float64 4, int 4) should be true after numeric normalization") }
+	if a.When("count", 5) { t.Error("When(4, 5) should be false") }
 }
 
 func TestNonStrictAccessorLenient(t *testing.T) {
 	a := NewConfigAccessor(nil, nil)
-	if a.Bool("unknown") {
-		t.Error("non-strict Bool(unknown) should silently return false")
-	}
-	if a.String("unknown") != "" {
-		t.Error("non-strict String(unknown) should silently return empty")
-	}
+	if a.Bool("unknown") { t.Error("non-strict Bool(unknown) should silently return false") }
+	if a.String("unknown") != "" { t.Error("non-strict String(unknown) should silently return empty") }
 }
 
 func TestFlattenAnyPanicsOnUnsupportedType(t *testing.T) {
 	defer func() {
 		r := recover()
 		bse, ok := r.(*BuildScriptError)
-		if !ok {
-			t.Fatalf("expected *BuildScriptError, got %v", r)
-		}
-		if bse.Op != "Add*" {
-			t.Errorf("op = %q, want Add*", bse.Op)
-		}
+		if !ok { t.Fatalf("expected *BuildScriptError, got %v", r) }
+		if bse.Op != "Add*" { t.Errorf("op = %q, want Add*", bse.Op) }
 	}()
 	flattenAny([]any{42})
 	t.Fatal("expected fatalScript panic")
@@ -116,68 +96,40 @@ func TestFlattenAnyPanicsOnUnsupportedType(t *testing.T) {
 func TestValidateOptionDefaultTypeMismatch(t *testing.T) {
 	o := &Option{name: "x"}
 	o.SetType(OptionBool).SetDefault("hello")
-	if err := ValidateOption(o); err == nil {
-		t.Error("string default on bool option should fail validation")
-	}
+	if err := ValidateOption(o); err == nil { t.Error("string default on bool option should fail validation") }
 
 	o2 := &Option{name: "y"}
 	o2.SetType(OptionChoice).SetDefault("beta").SetValues("alpha")
-	if err := ValidateOption(o2); err == nil {
-		t.Error("choice default outside SetValues should fail validation")
-	}
+	if err := ValidateOption(o2); err == nil { t.Error("choice default outside SetValues should fail validation") }
 
 	o3 := &Option{name: "z"}
 	o3.SetType(OptionInt).SetDefault(3)
-	if err := ValidateOption(o3); err != nil {
-		t.Errorf("valid int default should pass: %v", err)
-	}
+	if err := ValidateOption(o3); err != nil { t.Errorf("valid int default should pass: %v", err) }
 }
 
 func TestOptionTypeInference(t *testing.T) {
 	b := (&Option{name: "b"}).SetDefault(true)
-	if b.Type() != OptionBool {
-		t.Errorf("SetDefault(true) type = %v, want OptionBool", b.Type())
-	}
+	if b.Type() != OptionBool { t.Errorf("SetDefault(true) type = %v, want OptionBool", b.Type()) }
 	n := (&Option{name: "n"}).SetDefault(42)
-	if n.Type() != OptionInt {
-		t.Errorf("SetDefault(42) type = %v, want OptionInt", n.Type())
-	}
+	if n.Type() != OptionInt { t.Errorf("SetDefault(42) type = %v, want OptionInt", n.Type()) }
 	s := (&Option{name: "s"}).SetDefault("abc")
-	if s.Type() != OptionString {
-		t.Errorf("SetDefault(\"abc\") type = %v, want OptionString", s.Type())
-	}
+	if s.Type() != OptionString { t.Errorf("SetDefault(\"abc\") type = %v, want OptionString", s.Type()) }
 	c := (&Option{name: "c"}).SetDefault("a").SetValues("a", "b")
-	if c.Type() != OptionChoice {
-		t.Errorf("SetDefault+SetValues type = %v, want OptionChoice", c.Type())
-	}
+	if c.Type() != OptionChoice { t.Errorf("SetDefault+SetValues type = %v, want OptionChoice", c.Type()) }
 	c2 := (&Option{name: "c2"}).SetValues("a", "b").SetDefault("a")
-	if c2.Type() != OptionChoice {
-		t.Errorf("SetValues+SetDefault type = %v, want OptionChoice", c2.Type())
-	}
+	if c2.Type() != OptionChoice { t.Errorf("SetValues+SetDefault type = %v, want OptionChoice", c2.Type()) }
 }
 
 func TestAccessorWhenNotAndWhenAny(t *testing.T) {
 	a := newStrictAccessor()
 	a.Option("chip").SetValues("a", "b", "c").SetDefault("b")
 	a.cfgVals["chip"] = "b"
-	if !a.When("chip", "a", "b") {
-		t.Error("When(chip=b, a, b) should be true")
-	}
-	if a.When("chip", "a", "c") {
-		t.Error("When(chip=b, a, c) should be false")
-	}
-	if !a.WhenNot("chip", "a", "c") {
-		t.Error("WhenNot(chip=b, a, c) should be true")
-	}
-	if a.WhenNot("chip", "a", "b") {
-		t.Error("WhenNot(chip=b, a, b) should be false")
-	}
-	if !a.WhenAny("chip", "a", "b") {
-		t.Error("WhenAny(chip=b, a, b) should be true")
-	}
-	if a.WhenAny("chip", "a", "c") {
-		t.Error("WhenAny(chip=b, a, c) should be false")
-	}
+	if !a.When("chip", "a", "b") { t.Error("When(chip=b, a, b) should be true") }
+	if a.When("chip", "a", "c") { t.Error("When(chip=b, a, c) should be false") }
+	if !a.WhenNot("chip", "a", "c") { t.Error("WhenNot(chip=b, a, c) should be true") }
+	if a.WhenNot("chip", "a", "b") { t.Error("WhenNot(chip=b, a, b) should be false") }
+	if !a.WhenAny("chip", "a", "b") { t.Error("WhenAny(chip=b, a, b) should be true") }
+	if a.WhenAny("chip", "a", "c") { t.Error("WhenAny(chip=b, a, c) should be false") }
 	expectBuildScriptError(t, func() { a.When("chip") }, "When")
 	expectBuildScriptError(t, func() { a.WhenNot("chip") }, "WhenNot")
 }
@@ -186,21 +138,15 @@ func TestNormalizeOptionValueFloat64ToInt(t *testing.T) {
 	o := &Option{name: "n"}
 	o.SetType(OptionInt)
 	got := NormalizeOptionValue(o, float64(9))
-	if !reflect.DeepEqual(got, 9) {
-		t.Errorf("NormalizeOptionValue = %#v, want int 9", got)
-	}
+	if !reflect.DeepEqual(got, 9) { t.Errorf("NormalizeOptionValue = %#v, want int 9", got) }
 }
 
 func TestOptionLockedOutsideConfigPhase(t *testing.T) {
 	defer func() {
 		r := recover()
 		err, ok := r.(*BuildScriptError)
-		if !ok {
-			t.Fatalf("recover = %v, want *BuildScriptError", r)
-		}
-		if !strings.Contains(err.Error(), "after the config phase") {
-			t.Errorf("error should mention config phase, got: %v", err)
-		}
+		if !ok { t.Fatalf("recover = %v, want *BuildScriptError", r) }
+		if !strings.Contains(err.Error(), "after the config phase") { t.Errorf("error should mention config phase, got: %v", err) }
 	}()
 	ctx := NewBuildContext("p", nil)
 	ctx.Option("late_option")
@@ -217,13 +163,9 @@ func TestAccessorSelectResolved(t *testing.T) {
 	a := newStrictAccessor()
 	a.Option("ssl").SetDefault("mbedtls").SetValues("mbedtls", "openssl", "wolfssl", "none")
 	a.cfgVals["ssl"] = "wolfssl"
-	if got := a.Select("ssl", mapping); !reflect.DeepEqual(got, []string{"official/wolfssl"}) {
-		t.Errorf("Select(wolfssl) = %v, want [official/wolfssl]", got)
-	}
+	if got := a.Select("ssl", mapping); !reflect.DeepEqual(got, []string{"official/wolfssl"}) { t.Errorf("Select(wolfssl) = %v, want [official/wolfssl]", got) }
 	a.cfgVals["ssl"] = "none"
-	if got := a.Select("ssl", mapping); got != nil {
-		t.Errorf("Select(none) = %v, want nil", got)
-	}
+	if got := a.Select("ssl", mapping); got != nil { t.Errorf("Select(none) = %v, want nil", got) }
 
 	expectBuildScriptError(t, func() {
 		a.Select("ssl", map[string]string{"boringssl": "official/boringssl"})

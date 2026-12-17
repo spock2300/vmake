@@ -19,9 +19,7 @@ func TestCompilerSourcePaths(t *testing.T) {
 	out := filepath.Join(root, "objects", "file.o")
 	src := filepath.Join(root, "vendor", "source file.c")
 	pwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	relativeDir, relErr := filepath.Rel(pwd, dir)
 	type example struct {
 		name, host, language, dir, src, want string
@@ -37,9 +35,7 @@ func TestCompilerSourcePaths(t *testing.T) {
 		{"dot-prefixed component", "windows", "c", dir, "..vendor/a.c", "..vendor/a.c", false},
 		{"Unix source", "linux", "c", dir, "../vendor/source file.c", "../vendor/source file.c", false},
 	}
-	if relErr == nil {
-		cases = append(cases, example{"relative working directory", "windows", "c", relativeDir, "../vendor/source file.c", filepath.ToSlash(src), false})
-	}
+	if relErr == nil { cases = append(cases, example{"relative working directory", "windows", "c", relativeDir, "../vendor/source file.c", filepath.ToSlash(src), false}) }
 	if runtime.GOOS == "windows" {
 		cases = append(cases,
 			example{"another drive", "windows", "c", `C:\work\pkg`, `D:\sdk\x\..\a.c`, "D:/sdk/a.c", false},
@@ -50,22 +46,16 @@ func TestCompilerSourcePaths(t *testing.T) {
 			c := &Compiler{ccPath: "cc", cxxPath: "c++", clangCC: tc.clang, targetOS: "none"}
 			opts := &CompileOptions{Language: tc.language, Includes: []string{"../public"}, rspDir: filepath.Join(dir, "rsp")}
 			plan, err := c.planCompileHost(tc.host, tc.src, out, opts, tc.dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			for _, cmd := range []commandSpec{plan.Display, plan.Commands[0]} {
-				if got := cmd.Args[len(cmd.Args)-1]; got != tc.want {
-					t.Fatalf("source = %q, want %q", got, tc.want)
-				}
+				if got := cmd.Args[len(cmd.Args)-1]; got != tc.want { t.Fatalf("source = %q, want %q", got, tc.want) }
 			}
 			if !slices.Contains(plan.Display.Args, "-I../public") || !slices.Contains(plan.Display.Args, commandPathFor(tc.host, tc.dir, out)) {
 				t.Fatalf("package-relative include or original output changed: %v", plan.Display.Args)
 			}
 			if tc.clang {
 				as := plan.Commands[1].Args
-				if got, want := as[len(as)-1], commandPathFor(tc.host, tc.dir, out+".s"); got != want {
-					t.Fatalf("generated assembler input = %q, want %q", got, want)
-				}
+				if got, want := as[len(as)-1], commandPathFor(tc.host, tc.dir, out+".s"); got != want { t.Fatalf("generated assembler input = %q, want %q", got, want) }
 			}
 		})
 	}
@@ -74,29 +64,19 @@ func TestCompilerSourcePaths(t *testing.T) {
 func TestExternalCompileSourceDepfile(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "package")
-	if err := os.Mkdir(work, 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.Mkdir(work, 0755); err != nil { t.Fatal(err) }
 	writeAssemblyFixture(t, root, "vendor/source file.c", "#include \"value.h\"\nint probe(void) { return VALUE; }\n")
 	writeAssemblyFixture(t, root, "vendor/value.h", "#define VALUE 1\n")
 	tool, err := exec.LookPath("gcc")
-	if err != nil {
-		tool, err = exec.LookPath("arm-none-eabi-gcc")
-	}
-	if err != nil {
-		t.Skip("GNU-compatible compiler unavailable")
-	}
+	if err != nil { tool, err = exec.LookPath("arm-none-eabi-gcc") }
+	if err != nil { t.Skip("GNU-compatible compiler unavailable") }
 	bin := filepath.Dir(tool)
 	ar := filepath.Join(bin, strings.Replace(filepath.Base(tool), "gcc", "ar", 1))
-	if _, err := os.Stat(ar); err != nil {
-		t.Skipf("archiver for %s unavailable: %v", tool, err)
-	}
+	if _, err := os.Stat(ar); err != nil { t.Skipf("archiver for %s unavailable: %v", tool, err) }
 	src := "../vendor/source file.c"
 	target := makeTargetWithDeps("driver").SetKind(api.TargetStatic).AddFiles(src).AddIncludes("../vendor")
 	graph, err := NewBuildGraph(makeTargets("p", target), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	dirs := api.PkgDirs{SourceDir: work, BuildDir: filepath.Join(work, "build")}
 	tc := &toolchain.Toolchain{Name: "test", Tools: toolchain.Tools{CC: tool, AR: ar}}
 	s := makeTestScheduler(testSchedulerSpec{
@@ -106,24 +86,16 @@ func TestExternalCompileSourceDepfile(t *testing.T) {
 	})
 	build := func(wantCompiles int) {
 		t.Helper()
-		if err := s.Build("p:driver"); err != nil {
-			t.Fatal(err)
-		}
-		if got := s.stats.Snapshot().Compiled; got != wantCompiles {
-			t.Fatalf("compile count = %d, want %d", got, wantCompiles)
-		}
+		if err := s.Build("p:driver"); err != nil { t.Fatal(err) }
+		if got := s.stats.Snapshot().Compiled; got != wantCompiles { t.Fatalf("compile count = %d, want %d", got, wantCompiles) }
 	}
 	build(1)
 	cmd := s.ccWriter.commands[0]
 	source := filepath.Join(root, "vendor", "source file.c")
-	if runtime.GOOS == "windows" && cmd.Arguments[len(cmd.Arguments)-1] != filepath.ToSlash(source) {
-		t.Fatalf("source in compilation database = %v", cmd.Arguments)
-	}
+	if runtime.GOOS == "windows" && cmd.Arguments[len(cmd.Arguments)-1] != filepath.ToSlash(source) { t.Fatalf("source in compilation database = %v", cmd.Arguments) }
 	output := cmd.Arguments[slices.Index(cmd.Arguments, "-o")+1]
 	inputs, err := readDepInputs(resolveWorkPath(work, output+".d"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	if len(inputs) != 2 || filepath.Clean(resolveWorkPath(work, inputs[0])) != source ||
 		filepath.Clean(resolveWorkPath(work, inputs[1])) != filepath.Join(root, "vendor", "value.h") {
 		t.Fatalf("source/header in real depfile = %q", inputs)

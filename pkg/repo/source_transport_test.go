@@ -35,30 +35,22 @@ func newFaultGitTransport(failResolveRemote, failShallowCommit bool, cloneFullCa
 }
 
 func TestSourceManagerTransportSeamFallsBackToCachedRefAndFullClone(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 	origin := t.TempDir()
 	runGitForTest := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", origin}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+		if out, err := cmd.CombinedOutput(); err != nil { t.Fatalf("git %v: %v\n%s", args, err, out) }
 	}
 	runGitForTest("init", "-q", "-b", "master")
 	runGitForTest("config", "user.email", "test@example.com")
 	runGitForTest("config", "user.name", "test")
-	if err := os.WriteFile(filepath.Join(origin, "lib.c"), []byte("int x = 1;\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(origin, "lib.c"), []byte("int x = 1;\n"), 0644); err != nil { t.Fatal(err) }
 	runGitForTest("add", "-A")
 	runGitForTest("commit", "-q", "-m", "v1")
 	runGitForTest("tag", "v1.0.0")
 	commit, err := GetCurrentCommit(origin)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	url := RepoFileURL(origin)
 
 	cacheDir := t.TempDir()
@@ -69,9 +61,7 @@ func TestSourceManagerTransportSeamFallsBackToCachedRefAndFullClone(t *testing.T
 		Version: "1.0.0",
 		Ref:     "v1.0.0",
 	})
-	if err != nil || res1.Commit != commit {
-		t.Fatalf("initial EnsureSource: res=%+v, err=%v", res1, err)
-	}
+	if err != nil || res1.Commit != commit { t.Fatalf("initial EnsureSource: res=%+v, err=%v", res1, err) }
 
 	mgr2 := NewSourceManager(t.TempDir(), cacheDir)
 	mgr2.transport = newFaultGitTransport(true, false, nil)
@@ -81,9 +71,7 @@ func TestSourceManagerTransportSeamFallsBackToCachedRefAndFullClone(t *testing.T
 		Version: "1.0.0",
 		Ref:     "v1.0.0",
 	})
-	if err != nil || res2.Commit != commit {
-		t.Fatalf("fallback EnsureSource from ObjectCache: res=%+v, err=%v", res2, err)
-	}
+	if err != nil || res2.Commit != commit { t.Fatalf("fallback EnsureSource from ObjectCache: res=%+v, err=%v", res2, err) }
 
 	mgr3 := NewSourceManager(t.TempDir(), t.TempDir())
 	mgr3.cache.enabled = false
@@ -94,7 +82,5 @@ func TestSourceManagerTransportSeamFallsBackToCachedRefAndFullClone(t *testing.T
 		URLs:   []string{url},
 		Commit: commit,
 	})
-	if err != nil || res3.Commit != commit || cloneFullCalls != 1 {
-		t.Fatalf("CloneFull fallback: res=%+v, err=%v, cloneFullCalls=%d", res3, err, cloneFullCalls)
-	}
+	if err != nil || res3.Commit != commit || cloneFullCalls != 1 { t.Fatalf("CloneFull fallback: res=%+v, err=%v, cloneFullCalls=%d", res3, err, cloneFullCalls) }
 }

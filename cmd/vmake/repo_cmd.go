@@ -50,9 +50,7 @@ func (app *cliApp) newRepoAddCmd() *cobra.Command {
 				app.printf("Added repository '%s' from %s\n", name, url)
 			}
 			if app.confirmTrust(fmt.Sprintf("The repository %q provides build.go scripts that vmake will execute (full system access). Trusting it also trusts all future updates.", name)) {
-				if err := app.addTrustedRepo(name); err != nil {
-					vlog.Error("record trust for repository %s: %v", name, err)
-				}
+				if err := app.addTrustedRepo(name); err != nil { vlog.Error("record trust for repository %s: %v", name, err) }
 			} else {
 				app.printf("Repository '%s' is untrusted; run 'vmake repo trust %s' after reviewing it.\n", name, name)
 			}
@@ -98,13 +96,9 @@ func (app *cliApp) newRepoRemoveCmd() *cobra.Command {
 	cmd := app.newActionCmd("remove <name>", "Remove a package repository", "Removed", "repository", func(name string) error {
 		mgr := repo.NewRepoManager(getReposDir())
 		lock, err := mgr.Lock(name, true)
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 		defer lock.Release()
-		if err := mgr.Remove(name); err != nil {
-			return err
-		}
+		if err := mgr.Remove(name); err != nil { return err }
 		revokeRepoTrustBestEffort(name)
 		return nil
 	})

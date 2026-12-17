@@ -20,9 +20,7 @@ func TestCanonicalizePackageRef(t *testing.T) {
 		{"//", "", ""},
 	}
 	for _, tt := range tests {
-		if got := CanonicalizePackageRef(tt.container, tt.ref); got != tt.want {
-			t.Errorf("CanonicalizePackageRef(%q, %q) = %q, want %q", tt.container, tt.ref, got, tt.want)
-		}
+		if got := CanonicalizePackageRef(tt.container, tt.ref); got != tt.want { t.Errorf("CanonicalizePackageRef(%q, %q) = %q, want %q", tt.container, tt.ref, got, tt.want) }
 	}
 }
 
@@ -36,9 +34,7 @@ func TestValidatePackageRef(t *testing.T) {
 		"hl/hl-mcu-sdk/system/freertos/lvgl",
 	}
 	for _, ref := range valid {
-		if err := ValidatePackageRef(ref); err != nil {
-			t.Errorf("ValidatePackageRef(%q) unexpected error: %v", ref, err)
-		}
+		if err := ValidatePackageRef(ref); err != nil { t.Errorf("ValidatePackageRef(%q) unexpected error: %v", ref, err) }
 	}
 
 	invalid := []string{
@@ -56,9 +52,7 @@ func TestValidatePackageRef(t *testing.T) {
 		"repo//pkg",
 	}
 	for _, ref := range invalid {
-		if err := ValidatePackageRef(ref); err == nil {
-			t.Errorf("ValidatePackageRef(%q) = nil, want error", ref)
-		}
+		if err := ValidatePackageRef(ref); err == nil { t.Errorf("ValidatePackageRef(%q) = nil, want error", ref) }
 	}
 }
 
@@ -66,18 +60,14 @@ func TestSplitPackageRefAndLocalRelPath(t *testing.T) {
 	if repo, name, ok := SplitPackageRef("//firmware"); ok || repo != "" || name != "//firmware" {
 		t.Fatalf("SplitPackageRef(//firmware) = (%q, %q, %v)", repo, name, ok)
 	}
-	if repo, name, ok := SplitPackageRef("hl/hl-mcu-sdk/system"); !ok || repo != "hl" || name != "hl-mcu-sdk/system" {
-		t.Fatalf("SplitPackageRef(hl/hl-mcu-sdk/system) = (%q, %q, %v)", repo, name, ok)
-	}
+	if repo, name, ok := SplitPackageRef("hl/hl-mcu-sdk/system"); !ok || repo != "hl" || name != "hl-mcu-sdk/system" { t.Fatalf("SplitPackageRef(hl/hl-mcu-sdk/system) = (%q, %q, %v)", repo, name, ok) }
 	if rel, ok := LocalRelPath("//"); !ok || rel != "" {
 		t.Fatalf("LocalRelPath(//) = (%q, %v)", rel, ok)
 	}
 	if rel, ok := LocalRelPath("//board/evb"); !ok || rel != "board/evb" {
 		t.Fatalf("LocalRelPath(//board/evb) = (%q, %v)", rel, ok)
 	}
-	if _, ok := LocalRelPath("hl/hl-mcu-sdk"); ok {
-		t.Fatal("LocalRelPath(hl/hl-mcu-sdk) should be false")
-	}
+	if _, ok := LocalRelPath("hl/hl-mcu-sdk"); ok { t.Fatal("LocalRelPath(hl/hl-mcu-sdk) should be false") }
 }
 
 func TestParseDepRef(t *testing.T) {
@@ -105,15 +95,11 @@ func TestParseDepRef(t *testing.T) {
 			t.Errorf("ParseDepRef(%q) error: %v", tt.raw, err)
 			continue
 		}
-		if got.Pkg != tt.pkg || got.Target != tt.target || got.Qualified != tt.qualified || got.Wildcard != tt.wildcard {
-			t.Errorf("ParseDepRef(%q) = %+v, want %+v", tt.raw, got, tt)
-		}
+		if got.Pkg != tt.pkg || got.Target != tt.target || got.Qualified != tt.qualified || got.Wildcard != tt.wildcard { t.Errorf("ParseDepRef(%q) = %+v, want %+v", tt.raw, got, tt) }
 	}
 
 	invalid := []string{"", "a b", ":", ":a:b", "//:", "bare:target", "a:b:c", "//a//b", "/bad"}
 	for _, raw := range invalid {
-		if _, err := ParseDepRef(raw); err == nil {
-			t.Errorf("ParseDepRef(%q) = nil error, want error", raw)
-		}
+		if _, err := ParseDepRef(raw); err == nil { t.Errorf("ParseDepRef(%q) = nil error, want error", raw) }
 	}
 }

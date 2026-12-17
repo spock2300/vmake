@@ -11,12 +11,8 @@ type exitSignal interface {
 
 func Recover(err *error) {
 	value := recover()
-	if value == nil {
-		return
-	}
-	if _, ok := value.(exitSignal); ok {
-		panic(value)
-	}
+	if value == nil { return }
+	if _, ok := value.(exitSignal); ok { panic(value) }
 	if recovered, ok := value.(error); ok && !isNilError(recovered) {
 		*err = recovered
 	} else {

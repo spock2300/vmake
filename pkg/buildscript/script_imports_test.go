@@ -14,12 +14,8 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for rel, content := range files {
 		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(p, []byte(content), 0644); err != nil { t.Fatal(err) }
 	}
 }
 
@@ -89,9 +85,7 @@ func Main(p *api.Package) {
 	}
 
 	flags := loadTargetFlags(t, src)
-	if len(flags) != 2 || flags[0] != "-DB_PRIV" || flags[1] != "-DC_ROOT" {
-		t.Fatalf("flags = %v, want [-DB_PRIV -DC_ROOT]", flags)
-	}
+	if len(flags) != 2 || flags[0] != "-DB_PRIV" || flags[1] != "-DC_ROOT" { t.Fatalf("flags = %v, want [-DB_PRIV -DC_ROOT]", flags) }
 }
 
 func TestCrossContainerBoundaryEnforcedEvenWithSrcPkgCache(t *testing.T) {
@@ -150,9 +144,7 @@ func Main(p *api.Package) {
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
-		if _, err := LoadBuildScript(src); err == nil {
-			t.Fatal("expected direct import of private helper to be rejected even when loaded transitively")
-		}
+		if _, err := LoadBuildScript(src); err == nil { t.Fatal("expected direct import of private helper to be rejected even when loaded transitively") }
 	})
 
 	t.Run("direct import of unexported non-internal package blocked", func(t *testing.T) {
@@ -176,9 +168,7 @@ func Main(p *api.Package) {
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
-		if _, err := LoadBuildScript(src); err == nil {
-			t.Fatal("expected unexported helper import to be rejected")
-		}
+		if _, err := LoadBuildScript(src); err == nil { t.Fatal("expected unexported helper import to be rejected") }
 	})
 
 	t.Run("direct import of transitive container not in caller script.imports blocked", func(t *testing.T) {
@@ -202,17 +192,13 @@ func Main(p *api.Package) {
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
-		if _, err := LoadBuildScript(src); err == nil {
-			t.Fatal("expected direct import of undeclared transitive container to be rejected")
-		}
+		if _, err := LoadBuildScript(src); err == nil { t.Fatal("expected direct import of undeclared transitive container to be rejected") }
 	})
 }
 
 func TestHelperGoBuildFilteringAndPackageMainRejection(t *testing.T) {
 	otherOS := "windows"
-	if runtime.GOOS == "windows" {
-		otherOS = "linux"
-	}
+	if runtime.GOOS == "windows" { otherOS = "linux" }
 
 	t.Run("go:build constraint filters out non-host platform file", func(t *testing.T) {
 		base := t.TempDir()
@@ -253,9 +239,7 @@ func Main(p *api.Package) {
 			},
 		}
 		flags := loadTargetFlags(t, src)
-		if len(flags) != 1 || flags[0] != "-DHOST_OK" {
-			t.Fatalf("flags = %v, want [-DHOST_OK]", flags)
-		}
+		if len(flags) != 1 || flags[0] != "-DHOST_OK" { t.Fatalf("flags = %v, want [-DHOST_OK]", flags) }
 	})
 
 	t.Run("importing package main is rejected", func(t *testing.T) {
@@ -289,9 +273,7 @@ func Main(p *api.Package) {}
 			},
 		}
 		_, err := LoadBuildScript(src)
-		if err == nil || !strings.Contains(err.Error(), "package main") {
-			t.Fatalf("err = %v, want package main error", err)
-		}
+		if err == nil || !strings.Contains(err.Error(), "package main") { t.Fatalf("err = %v, want package main error", err) }
 	})
 
 	t.Run("same-container internal visibility enforced", func(t *testing.T) {
@@ -321,9 +303,7 @@ func Main(p *api.Package) { _ = secret.Val() }
 			},
 		}
 		_, err := LoadBuildScript(src)
-		if err == nil || !strings.Contains(err.Error(), "internal") {
-			t.Fatalf("err = %v, want internal visibility error", err)
-		}
+		if err == nil || !strings.Contains(err.Error(), "internal") { t.Fatalf("err = %v, want internal visibility error", err) }
 	})
 }
 
@@ -375,9 +355,7 @@ func Main(p *api.Package) {
 			},
 		}
 		flags := loadTargetFlags(t, src)
-		if len(flags) != 1 || flags[0] != "-D3" {
-			t.Fatalf("flags = %v, want [-D3]", flags)
-		}
+		if len(flags) != 1 || flags[0] != "-D3" { t.Fatalf("flags = %v, want [-D3]", flags) }
 	})
 
 	t.Run("importing colliding script.module fails with both containers named", func(t *testing.T) {
@@ -439,9 +417,7 @@ func Main(p *api.Package) { _ = a.Val() }
 			},
 		}
 		_, err := LoadBuildScript(src)
-		if err == nil || !strings.Contains(err.Error(), "acme/sdk1") || !strings.Contains(err.Error(), "acme/sdk2") {
-			t.Fatalf("err = %v, want prefix-overlap conflict naming both containers", err)
-		}
+		if err == nil || !strings.Contains(err.Error(), "acme/sdk1") || !strings.Contains(err.Error(), "acme/sdk2") { t.Fatalf("err = %v, want prefix-overlap conflict naming both containers", err) }
 	})
 }
 
@@ -502,41 +478,27 @@ func Main(p *api.Package) {
 	}
 
 	pkg, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatalf("LoadBuildScript: %v", err)
-	}
+	if err != nil { t.Fatalf("LoadBuildScript: %v", err) }
 
 	reqs := pkg.GetRequires().Get()
-	if len(reqs) != 1 || reqs[0].Name != "acme/hl-mcu-sdk/tools/pack" {
-		t.Fatalf("package requirements = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs)
-	}
-	if got := pkg.ScriptModuleDir("myapp"); got != appDir {
-		t.Fatalf("ScriptModuleDir(myapp) = %q, want %q", got, appDir)
-	}
-	if got := pkg.ScriptModuleDir("hl-mcu-sdk"); got != sdkDir {
-		t.Fatalf("ScriptModuleDir(hl-mcu-sdk) = %q, want %q", got, sdkDir)
-	}
+	if len(reqs) != 1 || reqs[0].Name != "acme/hl-mcu-sdk/tools/pack" { t.Fatalf("package requirements = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs) }
+	if got := pkg.ScriptModuleDir("myapp"); got != appDir { t.Fatalf("ScriptModuleDir(myapp) = %q, want %q", got, appDir) }
+	if got := pkg.ScriptModuleDir("hl-mcu-sdk"); got != sdkDir { t.Fatalf("ScriptModuleDir(hl-mcu-sdk) = %q, want %q", got, sdkDir) }
 	if got := pkg.ScriptModulePackage("myapp", "sub/pkg"); got != "//sub/pkg" {
 		t.Fatalf("ScriptModulePackage(myapp, sub/pkg) = %q, want //sub/pkg", got)
 	}
-	if got := pkg.ScriptModulePackage("hl-mcu-sdk", ""); got != "acme/hl-mcu-sdk" {
-		t.Fatalf("ScriptModulePackage(hl-mcu-sdk, '') = %q, want acme/hl-mcu-sdk", got)
-	}
+	if got := pkg.ScriptModulePackage("hl-mcu-sdk", ""); got != "acme/hl-mcu-sdk" { t.Fatalf("ScriptModulePackage(hl-mcu-sdk, '') = %q, want acme/hl-mcu-sdk", got) }
 
 	var panicked bool
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				if _, ok := r.(*api.BuildScriptError); ok {
-					panicked = true
-				}
+				if _, ok := r.(*api.BuildScriptError); ok { panicked = true }
 			}
 		}()
 		_ = pkg.ScriptModuleDir("unused-mod")
 	}()
-	if !panicked {
-		t.Fatal("expected ScriptModuleDir(unused-mod) to raise *api.BuildScriptError")
-	}
+	if !panicked { t.Fatal("expected ScriptModuleDir(unused-mod) to raise *api.BuildScriptError") }
 }
 
 func TestExternalScriptHelperTrustGateBeforeEval(t *testing.T) {
@@ -594,23 +556,13 @@ func Main(p *api.Package) {
 	var checked []string
 	_, err := LoadBuildScriptWithTrust(src, func(checkSrc Source) error {
 		checked = append(checked, checkSrc.Repo)
-		if checkSrc.Repo == "evil" {
-			return &os.PathError{Op: "trust", Path: checkSrc.Repo, Err: os.ErrPermission}
-		}
+		if checkSrc.Repo == "evil" { return &os.PathError{Op: "trust", Path: checkSrc.Repo, Err: os.ErrPermission} }
 		return nil
 	})
-	if err == nil {
-		t.Fatal("expected untrusted transitive script helper to be rejected")
-	}
-	if _, statErr := os.Stat(sideEffect); statErr == nil {
-		t.Fatal("untrusted transitive script helper init() executed before trust gate")
-	}
+	if err == nil { t.Fatal("expected untrusted transitive script helper to be rejected") }
+	if _, statErr := os.Stat(sideEffect); statErr == nil { t.Fatal("untrusted transitive script helper init() executed before trust gate") }
 	for _, want := range []string{"//", "sdkc/c", "evil"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("error %q missing %q", err.Error(), want)
-		}
+		if !strings.Contains(err.Error(), want) { t.Fatalf("error %q missing %q", err.Error(), want) }
 	}
-	if len(checked) != 2 || checked[0] != "acme" || checked[1] != "evil" {
-		t.Fatalf("checked repos = %v, want [acme evil]", checked)
-	}
+	if len(checked) != 2 || checked[0] != "acme" || checked[1] != "evil" { t.Fatalf("checked repos = %v, want [acme evil]", checked) }
 }

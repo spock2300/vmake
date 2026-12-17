@@ -35,21 +35,13 @@ type LockQuery struct {
 }
 
 // Containers returns a copy of q scoped to vmake.lock containers.
-func (q LockQuery) Containers() LockQuery {
-	q.Section = LockSectionContainer
-	return q
-}
+func (q LockQuery) Containers() LockQuery { q.Section = LockSectionContainer; return q }
 
 // Sources returns a copy of q scoped to vmake.lock independent sources.
-func (q LockQuery) Sources() LockQuery {
-	q.Section = LockSectionSource
-	return q
-}
+func (q LockQuery) Sources() LockQuery { q.Section = LockSectionSource; return q }
 
 func (q LockQuery) effectiveSection() LockSection {
-	if q.Section == LockSectionContainer {
-		return LockSectionContainer
-	}
+	if q.Section == LockSectionContainer { return LockSectionContainer }
 	return LockSectionSource
 }
 
@@ -78,41 +70,23 @@ type Decision struct {
 
 // PinFor applies the target > float > config-pin precedence for one entry.
 func (q LockQuery) PinFor(name string) (value string, fromTarget, ok bool) {
-	if q.Policy.Targets != nil {
-		if t := strings.TrimSpace(q.Policy.Targets[name]); t != "" {
-			return t, true, true
-		}
-	}
-	if q.Policy.Float != nil && q.Policy.Float[name] {
-		return "", false, false
-	}
-	if q.Pins != nil {
-		if p := strings.TrimSpace(q.Pins[name]); p != "" {
-			return p, false, true
-		}
-	}
+	if q.Policy.Targets != nil { if t := strings.TrimSpace(q.Policy.Targets[name]); t != "" { return t, true, true } }
+	if q.Policy.Float != nil && q.Policy.Float[name] { return "", false, false }
+	if q.Pins != nil { if p := strings.TrimSpace(q.Pins[name]); p != "" { return p, false, true } }
 	return "", false, false
 }
 
 // IgnoredFor reports whether the lock entry for name must be ignored.
 func (q LockQuery) IgnoredFor(name string) bool {
-	if q.Policy.IgnoreAll {
-		return true
-	}
-	if q.Policy.Float != nil && q.Policy.Float[name] {
-		return true
-	}
-	if q.Policy.Targets != nil && strings.TrimSpace(q.Policy.Targets[name]) != "" {
-		return true
-	}
+	if q.Policy.IgnoreAll { return true }
+	if q.Policy.Float != nil && q.Policy.Float[name] { return true }
+	if q.Policy.Targets != nil && strings.TrimSpace(q.Policy.Targets[name]) != "" { return true }
 	return false
 }
 
 // LockEntry returns the usable lock entry for name in q's section.
 func (q LockQuery) LockEntry(name string) (*LockedEntry, bool) {
-	if q.Lock == nil || q.IgnoredFor(name) {
-		return nil, false
-	}
+	if q.Lock == nil || q.IgnoredFor(name) { return nil, false }
 	return q.rawLockEntry(name)
 }
 
@@ -120,25 +94,15 @@ func (q LockQuery) LockEntry(name string) (*LockedEntry, bool) {
 // nativeCommit are the resolver's already-selected values, if any.
 func (q LockQuery) Decide(name, nativeSelected, nativeCommit string) Decision {
 	if pin, fromTarget, ok := q.PinFor(name); ok {
-		if repo.IsCommitID(pin) {
-			return Decision{Provenance: ProvenanceTargetCommit, Version: pin, Commit: pin, FromTarget: fromTarget}
-		}
+		if repo.IsCommitID(pin) { return Decision{Provenance: ProvenanceTargetCommit, Version: pin, Commit: pin, FromTarget: fromTarget} }
 		commit := ""
-		if locked, lok := q.LockEntry(name); lok && locked.Version == pin {
-			commit = locked.Commit
-		}
+		if locked, lok := q.LockEntry(name); lok && locked.Version == pin { commit = locked.Commit }
 		provenance := ProvenanceConfigPin
-		if fromTarget {
-			provenance = ProvenanceTargetVersion
-		}
+		if fromTarget { provenance = ProvenanceTargetVersion }
 		return Decision{Provenance: provenance, Version: pin, Commit: commit, FromTarget: fromTarget}
 	}
-	if locked, ok := q.LockEntry(name); ok {
-		return Decision{Provenance: ProvenanceLock, Version: locked.Version, Commit: locked.Commit}
-	}
-	if nativeSelected != "" || nativeCommit != "" {
-		return Decision{Provenance: ProvenanceNative, Version: nativeSelected, Commit: nativeCommit}
-	}
+	if locked, ok := q.LockEntry(name); ok { return Decision{Provenance: ProvenanceLock, Version: locked.Version, Commit: locked.Commit} }
+	if nativeSelected != "" || nativeCommit != "" { return Decision{Provenance: ProvenanceNative, Version: nativeSelected, Commit: nativeCommit} }
 	return Decision{Provenance: ProvenanceCaller}
 }
 
@@ -159,18 +123,12 @@ type LockProblem struct {
 // (PinFor answers false), so they are not a mismatch here.
 func (q LockQuery) PinLockMismatch(name string) (LockProblem, bool) {
 	pin, fromTarget, ok := q.PinFor(name)
-	if !ok {
-		return LockProblem{}, false
-	}
+	if !ok { return LockProblem{}, false }
 	section := q.effectiveSection()
 	locked, hasEntry := q.rawLockEntry(name)
-	if !hasEntry {
-		return LockProblem{Section: section, Pin: pin, FromTarget: fromTarget, Missing: true}, true
-	}
+	if !hasEntry { return LockProblem{Section: section, Pin: pin, FromTarget: fromTarget, Missing: true}, true }
 	mismatch := (repo.IsCommitID(pin) && locked.Commit != pin) || (!repo.IsCommitID(pin) && locked.Version != pin)
-	if !mismatch {
-		return LockProblem{}, false
-	}
+	if !mismatch { return LockProblem{}, false }
 	return LockProblem{Section: section, Pin: pin, FromTarget: fromTarget, Locked: locked}, true
 }
 
@@ -178,20 +136,14 @@ func (q LockQuery) PinLockMismatch(name string) (LockProblem, bool) {
 // The mismatch check compares pins against the recorded lock, which is what
 // --locked enforces; IgnoredFor governs resolution, not lock freshness.
 func (q LockQuery) rawLockEntry(name string) (*LockedEntry, bool) {
-	if q.Lock == nil {
-		return nil, false
-	}
+	if q.Lock == nil { return nil, false }
 	if q.effectiveSection() == LockSectionContainer {
 		c, ok := q.Lock.GetContainer(name)
-		if !ok || c == nil || (c.Version == "" && c.Commit == "") {
-			return nil, false
-		}
+		if !ok || c == nil || (c.Version == "" && c.Commit == "") { return nil, false }
 		return &LockedEntry{Version: c.Version, Commit: c.Commit, Source: c.Source}, true
 	}
 	s, ok := q.Lock.GetSource(name)
-	if !ok || s == nil || (s.Version == "" && s.Commit == "") {
-		return nil, false
-	}
+	if !ok || s == nil || (s.Version == "" && s.Commit == "") { return nil, false }
 	return &LockedEntry{Version: s.Version, Commit: s.Commit, URL: s.URL}, true
 }
 
@@ -203,12 +155,8 @@ func (q LockQuery) rawLockEntry(name string) (*LockedEntry, bool) {
 func (q LockQuery) LockEntryProblem(name string, requireCommit bool) (LockProblem, bool) {
 	section := q.effectiveSection()
 	locked, ok := q.rawLockEntry(name)
-	if !ok {
-		return LockProblem{Section: section, Missing: true}, true
-	}
-	if requireCommit && locked.Commit == "" {
-		return LockProblem{Section: section, Locked: locked, Missing: true}, true
-	}
+	if !ok { return LockProblem{Section: section, Missing: true}, true }
+	if requireCommit && locked.Commit == "" { return LockProblem{Section: section, Locked: locked, Missing: true}, true }
 	return LockProblem{}, false
 }
 
@@ -216,12 +164,8 @@ func (q LockQuery) LockEntryProblem(name string, requireCommit bool) (LockProble
 // file is a phase-level condition and is reported by the caller instead.
 func (p LockProblem) Error(name string) error {
 	kind := "source"
-	if p.Section == LockSectionContainer {
-		kind = "container"
-	}
-	if p.Missing {
-		return fmt.Errorf("--locked: %s %s is not locked in vmake.lock; run 'vmake deps sync' or 'vmake deps update'", kind, name)
-	}
+	if p.Section == LockSectionContainer { kind = "container" }
+	if p.Missing { return fmt.Errorf("--locked: %s %s is not locked in vmake.lock; run 'vmake deps sync' or 'vmake deps update'", kind, name) }
 	if p.Pin != "" && p.Locked != nil {
 		return fmt.Errorf("--locked: %s %s is pinned to %s in .vmake/project.json, but vmake.lock has %s; run 'vmake deps sync'",
 			kind, name, p.Pin, lockfile.DisplayVersion(p.Locked.Version, p.Locked.Commit))
@@ -234,22 +178,12 @@ func (p LockProblem) Error(name string) error {
 // lock does not reflect. Floats are touched because their resolved version is
 // deliberately unreproducible and the lock has to follow it.
 func (q LockQuery) NeedsSync(name string) bool {
-	if _, ok := q.Policy.Targets[name]; ok {
-		return true
-	}
-	if q.Policy.Float != nil && q.Policy.Float[name] {
-		return true
-	}
+	if _, ok := q.Policy.Targets[name]; ok { return true }
+	if q.Policy.Float != nil && q.Policy.Float[name] { return true }
 	pin := ""
-	if q.Pins != nil {
-		pin = strings.TrimSpace(q.Pins[name])
-	}
-	if pin == "" {
-		return false
-	}
+	if q.Pins != nil { pin = strings.TrimSpace(q.Pins[name]) }
+	if pin == "" { return false }
 	locked, ok := q.rawLockEntry(name)
-	if !ok {
-		return true
-	}
+	if !ok { return true }
 	return (repo.IsCommitID(pin) && locked.Commit != pin) || (!repo.IsCommitID(pin) && locked.Version != pin)
 }

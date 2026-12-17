@@ -39,16 +39,12 @@ func (e *menuconfigEdit) SetStderr(out io.Writer) { e.process.Stderr = out }
 
 func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeResolver) (*exec.Cmd, error) {
 	dir := entry.SrcDir()
-	if dir == "" {
-		dir = workDir
-	}
+	if dir == "" { dir = workDir }
 	program, args := entry.MenuconfigCmd(), entry.MenuconfigArgs()
 	if program == "" {
 		var err error
 		program, err = resolve()
-		if err != nil {
-			return nil, fmt.Errorf("menuconfig: %w", err)
-		}
+		if err != nil { return nil, fmt.Errorf("menuconfig: %w", err) }
 		args = []string{"menuconfig"}
 	}
 	cmd := exec.Command(program, args...)
@@ -59,14 +55,8 @@ func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeReso
 
 func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfigInput, resolve makeResolver) error {
 	path := kconfig.SourceConfigPath(entry, dir)
-	if input.Text != "" {
-		return os.WriteFile(path, []byte(input.Text), 0600)
-	}
-	if input.ForcePreset {
-		if err := os.Truncate(path, 0); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	}
+	if input.Text != "" { return os.WriteFile(path, []byte(input.Text), 0600) }
+	if input.ForcePreset { if err := os.Truncate(path, 0); err != nil && !os.IsNotExist(err) { return err } }
 	_, err := kconfig.GeneratePreset(kconfig.PresetRequest{
 		Entry:          entry,
 		SelectedPreset: input.Preset,
@@ -75,19 +65,13 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 		SkipExisting:   !input.ForcePreset,
 		RunMake: func(dir string, env map[string]string, args ...string) error {
 			makeTool, err := resolve()
-			if err != nil {
-				return fmt.Errorf("generate preset %s: %w", strings.Join(args, " "), err)
-			}
-			if env == nil {
-				env = map[string]string{}
-			}
+			if err != nil { return fmt.Errorf("generate preset %s: %w", strings.Join(args, " "), err) }
+			if env == nil { env = map[string]string{} }
 			env["KCONFIG_CONFIG"] = filepath.ToSlash(path)
 			makeArgs := append([]string{"-C", filepath.ToSlash(dir)}, args...)
 			_, err = iexec.RunWithOptions(makeTool, makeArgs, iexec.RunOptions{Quiet: true, Env: env})
 			if err == nil && input.ForcePreset {
-				if info, statErr := os.Stat(path); statErr != nil || info.Size() == 0 {
-					return fmt.Errorf("preset %s produced no nonempty file at %s (check KCONFIG_CONFIG)", input.Preset, path)
-				}
+				if info, statErr := os.Stat(path); statErr != nil || info.Size() == 0 { return fmt.Errorf("preset %s produced no nonempty file at %s (check KCONFIG_CONFIG)", input.Preset, path) }
 			}
 			return err
 		},
@@ -100,22 +84,14 @@ func (e *menuconfigEdit) Run() error {
 	path := kconfig.SourceConfigPath(e.entry, cmd.Dir)
 	var before []byte
 	text, err := kconfig.Edit(e.root, path, func() error {
-		if err := prepareMenuconfig(e.entry, cmd.Dir, e.result.input, e.resolve); err != nil {
-			return err
-		}
+		if err := prepareMenuconfig(e.entry, cmd.Dir, e.result.input, e.resolve); err != nil { return err }
 		var err error
 		before, err = os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%s: %w", iexec.FormatCommandLine(cmd.Path, cmd.Args[1:]), err)
-		}
+		if err != nil && !os.IsNotExist(err) { return err }
+		if err := cmd.Run(); err != nil { return fmt.Errorf("%s: %w", iexec.FormatCommandLine(cmd.Path, cmd.Args[1:]), err) }
 		return nil
 	})
-	if err == nil && text != string(before) {
-		e.result.text = text
-	}
+	if err == nil && text != string(before) { e.result.text = text }
 	return err
 }
 

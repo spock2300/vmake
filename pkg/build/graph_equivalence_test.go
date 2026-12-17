@@ -44,29 +44,15 @@ func TestStrictAndAuditAgreeOnNodes(t *testing.T) {
 		"//hostlib":  {Container: "//", Host: true},
 	}
 	strict, err := NewBuildGraph(targets, meta)
-	if err != nil {
-		t.Fatalf("NewBuildGraph: %v", err)
-	}
+	if err != nil { t.Fatalf("NewBuildGraph: %v", err) }
 	audit := AuditBuildGraph(targets, meta)
-	if len(strict.Nodes) != len(audit.Nodes) {
-		t.Fatalf("node counts differ: strict=%d audit=%d", len(strict.Nodes), len(audit.Nodes))
-	}
+	if len(strict.Nodes) != len(audit.Nodes) { t.Fatalf("node counts differ: strict=%d audit=%d", len(strict.Nodes), len(audit.Nodes)) }
 	for fullName, strictNode := range strict.Nodes {
 		auditNode := audit.Nodes[fullName]
-		if auditNode == nil {
-			t.Fatalf("audit graph is missing %s", fullName)
-		}
-		if !slices.Equal(strictNode.Deps, auditNode.Deps) {
-			t.Errorf("%s deps differ: strict=%v audit=%v", fullName, strictNode.Deps, auditNode.Deps)
-		}
-		if !slices.Equal(strictNode.DirectDeps, auditNode.DirectDeps) {
-			t.Errorf("%s direct deps differ: strict=%v audit=%v", fullName, strictNode.DirectDeps, auditNode.DirectDeps)
-		}
-		if !slices.Equal(strictNode.DeclaredDepPkgs, auditNode.DeclaredDepPkgs) {
-			t.Errorf("%s declared packages differ: strict=%v audit=%v", fullName, strictNode.DeclaredDepPkgs, auditNode.DeclaredDepPkgs)
-		}
+		if auditNode == nil { t.Fatalf("audit graph is missing %s", fullName) }
+		if !slices.Equal(strictNode.Deps, auditNode.Deps) { t.Errorf("%s deps differ: strict=%v audit=%v", fullName, strictNode.Deps, auditNode.Deps) }
+		if !slices.Equal(strictNode.DirectDeps, auditNode.DirectDeps) { t.Errorf("%s direct deps differ: strict=%v audit=%v", fullName, strictNode.DirectDeps, auditNode.DirectDeps) }
+		if !slices.Equal(strictNode.DeclaredDepPkgs, auditNode.DeclaredDepPkgs) { t.Errorf("%s declared packages differ: strict=%v audit=%v", fullName, strictNode.DeclaredDepPkgs, auditNode.DeclaredDepPkgs) }
 	}
-	if !slices.Equal(strict.Order, audit.Order) {
-		t.Errorf("order differs: strict=%v audit=%v", strict.Order, audit.Order)
-	}
+	if !slices.Equal(strict.Order, audit.Order) { t.Errorf("order differs: strict=%v audit=%v", strict.Order, audit.Order) }
 }

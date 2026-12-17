@@ -32,9 +32,7 @@ func TestResolvePackageRefCanonicalizesContainerRelative(t *testing.T) {
 		{"container-relative ref from native", "hl/sdk/sub_a", "//sub_b", "hl/sdk/sub_b"},
 		{"container root ref from native", "hl/sdk/sub_a", "//", "hl/sdk"},
 	} {
-		if got := ResolvePackageRef(ctx, NeededSet{tc.from: true}, tc.from, tc.ref); got != tc.want {
-			t.Fatalf("%s: ResolvePackageRef = %q, want %q", tc.name, got, tc.want)
-		}
+		if got := ResolvePackageRef(ctx, NeededSet{tc.from: true}, tc.from, tc.ref); got != tc.want { t.Fatalf("%s: ResolvePackageRef = %q, want %q", tc.name, got, tc.want) }
 	}
 
 	if got := ResolvePackageRef(nil, nil, "//from", "//dep"); got != "//dep" {
@@ -56,12 +54,8 @@ func TestBuildUnifiedGraphDeclaresTargetsOnce(t *testing.T) {
 	}
 
 	g, err := BuildUnifiedGraph(s.ctx, inspection, GraphOptions{IncludeAll: true, DeclareTargets: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if declarations != 1 {
-		t.Fatalf("OnBuild ran %d times, want 1", declarations)
-	}
+	if err != nil { t.Fatal(err) }
+	if declarations != 1 { t.Fatalf("OnBuild ran %d times, want 1", declarations) }
 	targets := g.DeclaredTargets("//app")
 	if len(targets) != 1 || targets["app"] == nil {
 		t.Fatalf("DeclaredTargets(//app) = %+v", targets)
@@ -70,23 +64,13 @@ func TestBuildUnifiedGraphDeclaresTargetsOnce(t *testing.T) {
 	if !ok || buildCtx == nil {
 		t.Fatal("BuildContext(//app) missing after a declaration")
 	}
-	if again := g.DeclaredTargets("//app"); len(again) != len(targets) {
-		t.Fatalf("re-reading declarations changed them: %+v", again)
-	}
+	if again := g.DeclaredTargets("//app"); len(again) != len(targets) { t.Fatalf("re-reading declarations changed them: %+v", again) }
 
 	quiet, err := BuildUnifiedGraph(s.ctx, inspection, GraphOptions{IncludeAll: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if declarations != 1 {
-		t.Fatalf("OnBuild ran %d times with DeclareTargets=false, want 1", declarations)
-	}
-	if got := quiet.DeclaredTargets("//app"); len(got) != 0 {
-		t.Fatalf("DeclareTargets=false still declared %+v", got)
-	}
-	if _, ok := quiet.BuildContext("//app"); ok {
-		t.Fatal("DeclareTargets=false still stored a build context")
-	}
+	if err != nil { t.Fatal(err) }
+	if declarations != 1 { t.Fatalf("OnBuild ran %d times with DeclareTargets=false, want 1", declarations) }
+	if got := quiet.DeclaredTargets("//app"); len(got) != 0 { t.Fatalf("DeclareTargets=false still declared %+v", got) }
+	if _, ok := quiet.BuildContext("//app"); ok { t.Fatal("DeclareTargets=false still stored a build context") }
 }
 
 func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
@@ -104,32 +88,18 @@ func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
 	}
 
 	g, err := BuildUnifiedGraph(s.ctx, inspection, GraphOptions{DeclareTargets: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := inspection.AttachGraph(s.ctx, g, nil, false); err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
+	if err := inspection.AttachGraph(s.ctx, g, nil, false); err != nil { t.Fatal(err) }
 	res := inspection.Why(s.ctx, "//dep:dep", false)
-	if res.Exists {
-		t.Fatalf("Why(Exists) = true, reason %q", res.Reason)
-	}
-	if !strings.Contains(res.Reason, "cannot declare targets for //dep") {
-		t.Fatalf("reason = %q, want the declaration failure", res.Reason)
-	}
-	if !strings.Contains(res.Reason, "exploded") {
-		t.Fatalf("reason = %q, want the buildscript error", res.Reason)
-	}
+	if res.Exists { t.Fatalf("Why(Exists) = true, reason %q", res.Reason) }
+	if !strings.Contains(res.Reason, "cannot declare targets for //dep") { t.Fatalf("reason = %q, want the declaration failure", res.Reason) }
+	if !strings.Contains(res.Reason, "exploded") { t.Fatalf("reason = %q, want the buildscript error", res.Reason) }
 	issues := inspection.Issues()
-	if len(issues) != 1 {
-		t.Fatalf("issues = %+v, want the probe issue to land in the model", issues)
-	}
+	if len(issues) != 1 { t.Fatalf("issues = %+v, want the probe issue to land in the model", issues) }
 	if issues[0].Kind != "target-declare" || issues[0].Package != "//dep" || issues[0].Target != "//dep:dep" {
 		t.Fatalf("issues = %+v, want a target-declare issue for //dep:dep", issues)
 	}
-	if len(g.Issues) != 0 {
-		t.Fatalf("live graph issues = %+v, want none: the probe writes to the model", g.Issues)
-	}
+	if len(g.Issues) != 0 { t.Fatalf("live graph issues = %+v, want none: the probe writes to the model", g.Issues) }
 	project := ProjectInspection{MultiUnit: true, Units: []*UnitInspection{{Name: "app", Inspection: inspection}}}
 	merged, err := project.GraphFacts()
 	if err != nil || len(merged.Issues) != 1 || merged.Issues[0].Package != "@app://dep" || merged.Issues[0].Target != "@app://dep:dep" {
@@ -158,9 +128,7 @@ func TestProjectGraphFactsMergesPackageAndTargetDeps(t *testing.T) {
 		},
 	}
 	facts, err := proj.GraphFacts()
-	if err != nil {
-		t.Fatalf("GraphFacts: %v", err)
-	}
+	if err != nil { t.Fatalf("GraphFacts: %v", err) }
 	if got := facts.PackageDeps["@app://app"]; len(got) != 1 || got[0] != "@app://lib" {
 		t.Fatalf("PackageDeps[@app://app] = %v, want [@app://lib]", got)
 	}
@@ -170,9 +138,7 @@ func TestProjectGraphFactsMergesPackageAndTargetDeps(t *testing.T) {
 	if got := facts.TargetDeps["@app://app:app"]; len(got) != 1 || got[0] != "@app://lib:lib" {
 		t.Fatalf("TargetDeps[@app://app:app] = %v, want [@app://lib:lib]", got)
 	}
-	if !facts.Needed.Has("@app://app") || !facts.Needed.Has("@boot://boot") {
-		t.Fatalf("Needed = %v, want both prefixed units", facts.Needed)
-	}
+	if !facts.Needed.Has("@app://app") || !facts.Needed.Has("@boot://boot") { t.Fatalf("Needed = %v, want both prefixed units", facts.Needed) }
 }
 
 func TestProjectInspectionAuditsBoundariesOnlyWhenRequested(t *testing.T) {
@@ -181,19 +147,13 @@ func TestProjectInspectionAuditsBoundariesOnlyWhenRequested(t *testing.T) {
 	app := ctx.DepGraph.Packages["//app"]
 	app.Pkg.OnBuild(func(b *api.BuildContext) { b.Target("app").SetKind(api.TargetBinary).AddFiles("main.c") })
 	for name, text := range map[string]string{"app/main.c": "#include \"../dep/private.h\"\n", "dep/private.h": ""} {
-		if err := os.WriteFile(filepath.Join(ctx.WorkDir, name), []byte(text), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.WriteFile(filepath.Join(ctx.WorkDir, name), []byte(text), 0644); err != nil { t.Fatal(err) }
 	}
 	for _, audit := range []bool{false, true} {
 		proj, err := InspectProject(ctx, ProjectInspectOptions{IncludeTargets: true, AuditBoundaries: audit, Inspect: InspectOptions{Facts: true}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
 		issues := proj.CheckDeps().Issues
-		if audit && (len(issues) != 1 || issues[0].Kind != "header-boundary") || !audit && len(issues) != 0 {
-			t.Fatalf("audit=%v: issues = %v", audit, issues)
-		}
+		if audit && (len(issues) != 1 || issues[0].Kind != "header-boundary") || !audit && len(issues) != 0 { t.Fatalf("audit=%v: issues = %v", audit, issues) }
 	}
 }
 
@@ -225,10 +185,6 @@ func TestProjectInspectionCheckDepsReadsTheModelAlone(t *testing.T) {
 	if report.PackageCount != 2 || report.TargetCount != 1 || report.PackageEdgeCount != 1 || report.TargetEdgeCount != 1 {
 		t.Fatalf("counts = %+v, want packages=2 targets=1 packageEdges=1 targetEdges=1", report)
 	}
-	if len(report.Issues) != 2 {
-		t.Fatalf("issues = %+v, want the declaration issue and the audit issue", report.Issues)
-	}
-	if report.Issues[0].Message != "boom" || report.Issues[1].Message != "audit" {
-		t.Fatalf("issue order = %+v, want declaration issues before the audit", report.Issues)
-	}
+	if len(report.Issues) != 2 { t.Fatalf("issues = %+v, want the declaration issue and the audit issue", report.Issues) }
+	if report.Issues[0].Message != "boom" || report.Issues[1].Message != "audit" { t.Fatalf("issue order = %+v, want declaration issues before the audit", report.Issues) }
 }

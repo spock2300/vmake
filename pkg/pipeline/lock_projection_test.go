@@ -25,46 +25,26 @@ func TestProjectLockDecisions(t *testing.T) {
 		{Section: resolver.LockSectionContainer, Name: "missing-keep/mod", Keep: true},
 	}
 	got := projectLock(decisions, existing)
-	if len(got.Containers) != 2 || len(got.Sources) != 1 {
-		t.Fatalf("projected = containers:%d sources:%d, want 2/1: %+v", len(got.Containers), len(got.Sources), got)
-	}
-	if entry, ok := got.GetContainer("keep/mod"); !ok || entry.Commit != "keep" {
-		t.Fatalf("keep entry = %+v, %v", entry, ok)
-	}
-	if entry, ok := got.GetContainer("official"); !ok || entry.Source != "registry" || entry.Commit != "reg-head" {
-		t.Fatalf("registry container entry = %+v, %v", entry, ok)
-	}
-	if entry, ok := got.GetSource("fresh/pkg"); !ok || entry.Commit != "fresh" || entry.URL != "https://example.invalid/fresh.git" {
-		t.Fatalf("fresh source entry = %+v, %v", entry, ok)
-	}
-	if _, ok := got.GetContainer("stale/mod"); ok {
-		t.Fatal("stale container survived projection")
-	}
-	if _, ok := got.GetSource("stale/src"); ok {
-		t.Fatal("stale source survived projection")
-	}
+	if len(got.Containers) != 2 || len(got.Sources) != 1 { t.Fatalf("projected = containers:%d sources:%d, want 2/1: %+v", len(got.Containers), len(got.Sources), got) }
+	if entry, ok := got.GetContainer("keep/mod"); !ok || entry.Commit != "keep" { t.Fatalf("keep entry = %+v, %v", entry, ok) }
+	if entry, ok := got.GetContainer("official"); !ok || entry.Source != "registry" || entry.Commit != "reg-head" { t.Fatalf("registry container entry = %+v, %v", entry, ok) }
+	if entry, ok := got.GetSource("fresh/pkg"); !ok || entry.Commit != "fresh" || entry.URL != "https://example.invalid/fresh.git" { t.Fatalf("fresh source entry = %+v, %v", entry, ok) }
+	if _, ok := got.GetContainer("stale/mod"); ok { t.Fatal("stale container survived projection") }
+	if _, ok := got.GetSource("stale/src"); ok { t.Fatal("stale source survived projection") }
 }
 
 func TestValidateLockedProjection(t *testing.T) {
 	existing := lockfile.New()
 	existing.SetContainer("repo/mod", &lockfile.LockedContainer{Version: "1.0.0", Commit: "old", Source: "native"})
 	equal := []lockDecision{{Section: resolver.LockSectionContainer, Name: "repo/mod", Version: "1.0.0", Commit: "old", Source: "native"}}
-	if err := validateLockedProjection(equal, existing); err != nil {
-		t.Fatalf("equal projection rejected: %v", err)
-	}
+	if err := validateLockedProjection(equal, existing); err != nil { t.Fatalf("equal projection rejected: %v", err) }
 
 	changed := []lockDecision{{Section: resolver.LockSectionContainer, Name: "repo/mod", Version: "2.0.0", Commit: "new", Source: "native"}}
 	err := validateLockedProjection(changed, existing)
-	if err == nil || !strings.Contains(err.Error(), "--locked: vmake.lock is out of date (repo/mod (updated))") {
-		t.Fatalf("changed projection error = %v", err)
-	}
+	if err == nil || !strings.Contains(err.Error(), "--locked: vmake.lock is out of date (repo/mod (updated))") { t.Fatalf("changed projection error = %v", err) }
 
-	if err := validateLockedProjection(nil, nil); err != nil {
-		t.Fatalf("empty projection rejected: %v", err)
-	}
-	if err := validateLockedProjection(nil, existing); err == nil || !strings.Contains(err.Error(), "out of date") {
-		t.Fatalf("missing lock not detected: %v", err)
-	}
+	if err := validateLockedProjection(nil, nil); err != nil { t.Fatalf("empty projection rejected: %v", err) }
+	if err := validateLockedProjection(nil, existing); err == nil || !strings.Contains(err.Error(), "out of date") { t.Fatalf("missing lock not detected: %v", err) }
 }
 
 func TestLockDecisionsExcludesUnneededContainers(t *testing.T) {
@@ -92,14 +72,8 @@ func TestLockDecisionsExcludesUnneededContainers(t *testing.T) {
 		},
 	}
 	decisions, err := s.lockDecisions()
-	if err != nil {
-		t.Fatalf("lockDecisions() error = %v", err)
-	}
+	if err != nil { t.Fatalf("lockDecisions() error = %v", err) }
 	got := projectLock(decisions, nil)
-	if _, ok := got.GetContainer("myorg/used"); !ok {
-		t.Fatal("needed container myorg/used missing from lock projection")
-	}
-	if _, ok := got.GetContainer("myorg/disabled"); ok {
-		t.Fatal("unneeded container myorg/disabled leaked into lock projection")
-	}
+	if _, ok := got.GetContainer("myorg/used"); !ok { t.Fatal("needed container myorg/used missing from lock projection") }
+	if _, ok := got.GetContainer("myorg/disabled"); ok { t.Fatal("unneeded container myorg/disabled leaked into lock projection") }
 }

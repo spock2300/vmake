@@ -66,20 +66,11 @@ type Target struct {
 	externalActions    []externalplan.Action
 }
 
-func (t *Target) SetKind(kind TargetKind) *Target {
-	t.kind = kind
-	return t
-}
+func (t *Target) SetKind(kind TargetKind) *Target { t.kind = kind; return t }
 
-func (t *Target) SetDefault(isDefault bool) *Target {
-	t.isDefault = isDefault
-	return t
-}
+func (t *Target) SetDefault(isDefault bool) *Target { t.isDefault = isDefault; return t }
 
-func (t *Target) SetTest(v bool) *Target {
-	t.isTest = v
-	return t
-}
+func (t *Target) SetTest(v bool) *Target { t.isTest = v; return t }
 
 func (t *Target) AddFiles(files ...any) *Target {
 	t.files = append(t.files, flattenAny(files)...)
@@ -98,21 +89,15 @@ func (t *Target) AddIncludes(dirs ...any) *Target {
 
 func (t *Target) AddPublicIncludes(args ...any) *Target {
 	strs := flattenAny(args)
-	if len(strs) == 0 {
-		return t
-	}
+	if len(strs) == 0 { return t }
 
 	last := strs[len(strs)-1]
 	if isRule(last) {
 		pattern := last[1:]
 		dirs := strs[:len(strs)-1]
-		if len(dirs) == 0 {
-			dirs = []string{"."}
-		}
+		if len(dirs) == 0 { dirs = []string{"."} }
 		t.publicIncludes = append(t.publicIncludes, dirs...)
-		if t.includeRules == nil {
-			t.includeRules = make(map[string][]string)
-		}
+		if t.includeRules == nil { t.includeRules = make(map[string][]string) }
 		for _, d := range dirs {
 			key := filepath.ToSlash(filepath.Clean(d))
 			t.includeRules[key] = append(t.includeRules[key], pattern)
@@ -131,19 +116,13 @@ func (t *Target) AddPublicIncludes(args ...any) *Target {
 }
 
 func (t *Target) IncludeRule(dir string) []string {
-	if t.includeRules == nil {
-		return nil
-	}
+	if t.includeRules == nil { return nil }
 	key := filepath.ToSlash(filepath.Clean(dir))
-	if rules, ok := t.includeRules[key]; ok {
-		return rules
-	}
+	if rules, ok := t.includeRules[key]; ok { return rules }
 	return t.includeRules[dir]
 }
 
-func isRule(s string) bool {
-	return strings.HasPrefix(s, "@")
-}
+func isRule(s string) bool { return strings.HasPrefix(s, "@") }
 
 func (t *Target) AddDefines(defines ...any) *Target {
 	t.defines = append(t.defines, flattenAny(defines)...)
@@ -172,15 +151,9 @@ func (t *Target) AddProvidedLibs(libs ...any) *Target {
 
 func (t *Target) appendDepRefs(dst *[]string, op string, rejectCrossUnit bool, crossUnitSuffix string, targets ...any) *Target {
 	for _, d := range flattenAny(targets) {
-		if d == "" {
-			continue
-		}
-		if rejectCrossUnit && strings.HasPrefix(d, "@") {
-			fatalScript(t.pkgName, op, "cross-unit reference %q is not allowed in %s%s", d, op, crossUnitSuffix)
-		}
-		if _, err := ParseDepRef(d); err != nil {
-			fatalScript(t.pkgName, op, "%v", err)
-		}
+		if d == "" { continue }
+		if rejectCrossUnit && strings.HasPrefix(d, "@") { fatalScript(t.pkgName, op, "cross-unit reference %q is not allowed in %s%s", d, op, crossUnitSuffix) }
+		if _, err := ParseDepRef(d); err != nil { fatalScript(t.pkgName, op, "%v", err) }
 		*dst = append(*dst, d)
 	}
 	return t
@@ -215,29 +188,19 @@ func (t *Target) UseOptionalTargetOutput(ref string, name ...string) string {
 }
 
 func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...string) string {
-	if len(name) > 1 {
-		fatalScript(t.pkgName, op, "expected at most 1 output name, got %d", len(name))
-	}
-	if t.ownerCtx == nil || t.ownerCtx.targetOutputResolver == nil {
-		fatalScript(t.pkgName, op, "not available")
-	}
+	if len(name) > 1 { fatalScript(t.pkgName, op, "expected at most 1 output name, got %d", len(name)) }
+	if t.ownerCtx == nil || t.ownerCtx.targetOutputResolver == nil { fatalScript(t.pkgName, op, "not available") }
 	outName := ""
-	if len(name) == 1 {
-		outName = name[0]
-	}
+	if len(name) == 1 { outName = name[0] }
 	var parsed *DepRef
 	var err error
 	if strings.HasPrefix(ref, "@") {
 		parsed, err = ParseCrossUnitOutputRef(ref)
-		if err != nil {
-			fatalScript(t.pkgName, op, "%w", err)
-		}
+		if err != nil { fatalScript(t.pkgName, op, "%w", err) }
 	}
 	pathOrToken, err := t.ownerCtx.targetOutputResolver(t, ref, outName)
 	if err != nil {
-		if optional && outName != "" && BindIsNamedOutputNotFound(err) {
-			return ""
-		}
+		if optional && outName != "" && BindIsNamedOutputNotFound(err) { return "" }
 		fatalScript(t.pkgName, op, "%w", err)
 	}
 	if parsed != nil {
@@ -255,27 +218,17 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 				break
 			}
 		}
-		if !exists {
-			t.unitDeps = append(t.unitDeps, edge)
-		}
-	} else if !t.HasDep(ref) && !t.HasPrivateDep(ref) {
-		t.AddPrivateDeps(ref)
-	}
+		if !exists { t.unitDeps = append(t.unitDeps, edge) }
+	} else if !t.HasDep(ref) && !t.HasPrivateDep(ref) { t.AddPrivateDeps(ref) }
 	t.AddInputs(pathOrToken)
 	return pathOrToken
 }
 
-func (t *Target) UseRequires() *Target {
-	t.useRequires = true
-	return t
-}
+func (t *Target) UseRequires() *Target { t.useRequires = true; return t }
 
 func (t *Target) UsesRequires() bool { return t.useRequires }
 
-func (t *Target) SetLinkable(v bool) *Target {
-	t.noLink = !v
-	return t
-}
+func (t *Target) SetLinkable(v bool) *Target { t.noLink = !v; return t }
 
 func (t *Target) IsLinkable() bool { return !t.noLink }
 
@@ -309,39 +262,26 @@ func (t *Target) AddPublicLdFlags(flags ...any) *Target {
 	return t
 }
 
-func (t *Target) SetBuildFunc(fn func(p *Package) error) *Target {
-	t.buildFunc = fn
-	return t
-}
+func (t *Target) SetBuildFunc(fn func(p *Package) error) *Target { t.buildFunc = fn; return t }
 
-func (t *Target) BuildFunc() func(p *Package) error {
-	return t.buildFunc
-}
+func (t *Target) BuildFunc() func(p *Package) error { return t.buildFunc }
 
 func (t *Target) SetPrebuilt(path string) *Target {
-	if t.prebuilt != "" {
-		fatalScript(t.pkgName, "SetPrebuilt", "prebuilt already set to %s", t.prebuilt)
-	}
+	if t.prebuilt != "" { fatalScript(t.pkgName, "SetPrebuilt", "prebuilt already set to %s", t.prebuilt) }
 	t.prebuilt = path
 	return t
 }
 
-func (t *Target) Prebuilt() string {
-	return t.prebuilt
-}
+func (t *Target) Prebuilt() string { return t.prebuilt }
 
 func (t *Target) SetLinkerScript(path string) *Target {
-	if t.linkerScript != "" {
-		fatalScript(t.pkgName, "SetLinkerScript", "linker script already set to %s", t.linkerScript)
-	}
+	if t.linkerScript != "" { fatalScript(t.pkgName, "SetLinkerScript", "linker script already set to %s", t.linkerScript) }
 	t.linkerScript = path
 	return t
 }
 
 func (t *Target) SetVersionScript(path string) *Target {
-	if t.versionScript != "" {
-		fatalScript(t.pkgName, "SetVersionScript", "version script already set to %s", t.versionScript)
-	}
+	if t.versionScript != "" { fatalScript(t.pkgName, "SetVersionScript", "version script already set to %s", t.versionScript) }
 	t.versionScript = path
 	return t
 }
@@ -362,9 +302,7 @@ func (t *Target) SetSymbolBinding(mode string) *Target {
 }
 
 func (t *Target) SetSymbolPrefix(prefix string) *Target {
-	if t.symbolPrefix != "" {
-		fatalScript(t.pkgName, "SetSymbolPrefix", "prefix already set to %s", t.symbolPrefix)
-	}
+	if t.symbolPrefix != "" { fatalScript(t.pkgName, "SetSymbolPrefix", "prefix already set to %s", t.symbolPrefix) }
 	t.symbolPrefix = prefix
 	t.postLinks = append(t.postLinks, PostLinkStep{
 		Tool: "objcopy",
@@ -374,9 +312,7 @@ func (t *Target) SetSymbolPrefix(prefix string) *Target {
 }
 
 func (t *Target) SetKeepGlobalSymbols(path string) *Target {
-	if t.keepGlobalSymbols != "" {
-		fatalScript(t.pkgName, "SetKeepGlobalSymbols", "keep-global-symbols file already set to %s", t.keepGlobalSymbols)
-	}
+	if t.keepGlobalSymbols != "" { fatalScript(t.pkgName, "SetKeepGlobalSymbols", "keep-global-symbols file already set to %s", t.keepGlobalSymbols) }
 	t.keepGlobalSymbols = path
 	t.postLinks = append(t.postLinks, PostLinkStep{
 		Tool: "objcopy",
@@ -387,10 +323,7 @@ func (t *Target) SetKeepGlobalSymbols(path string) *Target {
 
 func (t *Target) KeepGlobalSymbols() string { return t.keepGlobalSymbols }
 
-func (t *Target) UseDependencyLinkerScript() *Target {
-	t.useDepLinkerScript = true
-	return t
-}
+func (t *Target) UseDependencyLinkerScript() *Target { t.useDepLinkerScript = true; return t }
 
 func (t *Target) UseDepLinkerScript() bool { return t.useDepLinkerScript }
 
@@ -416,18 +349,10 @@ type namedOutput struct {
 
 func (t *Target) registerNamedOutput(op, name, path string, postLink bool) {
 	trimmedName := strings.TrimSpace(name)
-	if trimmedName == "" {
-		fatalScript(t.pkgName, op, "target %q: output name must not be empty", t.name)
-	}
-	if strings.TrimSpace(path) == "" {
-		fatalScript(t.pkgName, op, "target %q: output path for %q must not be empty", t.name, trimmedName)
-	}
-	if t.namedOutputs == nil {
-		t.namedOutputs = make(map[string]namedOutput)
-	}
-	if prev, exists := t.namedOutputs[trimmedName]; exists {
-		fatalScript(t.pkgName, op, "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev.path)
-	}
+	if trimmedName == "" { fatalScript(t.pkgName, op, "target %q: output name must not be empty", t.name) }
+	if strings.TrimSpace(path) == "" { fatalScript(t.pkgName, op, "target %q: output path for %q must not be empty", t.name, trimmedName) }
+	if t.namedOutputs == nil { t.namedOutputs = make(map[string]namedOutput) }
+	if prev, exists := t.namedOutputs[trimmedName]; exists { fatalScript(t.pkgName, op, "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev.path) }
 	t.namedOutputs[trimmedName] = namedOutput{path: path, postLink: postLink}
 }
 
@@ -442,37 +367,27 @@ func (t *Target) AddNamedPostLinkOutput(name, path string) *Target {
 }
 
 func (t *Target) NamedOutputs() map[string]string {
-	if len(t.namedOutputs) == 0 {
-		return nil
-	}
+	if len(t.namedOutputs) == 0 { return nil }
 	out := make(map[string]string, len(t.namedOutputs))
-	for k, v := range t.namedOutputs {
-		out[k] = v.path
-	}
+	for k, v := range t.namedOutputs { out[k] = v.path }
 	return out
 }
 
 func (t *Target) SetMeta(key string, value any) *Target {
 	trimmed := strings.TrimSpace(key)
-	if trimmed == "" {
-		fatalScript(t.pkgName, "SetMeta", "target %q: metadata key must not be empty", t.name)
-	}
+	if trimmed == "" { fatalScript(t.pkgName, "SetMeta", "target %q: metadata key must not be empty", t.name) }
 	switch value.(type) {
 	case string, bool, int:
 	default:
 		fatalScript(t.pkgName, "SetMeta", "target %q: unsupported metadata type %T for key %q (allowed: string, bool, int)", t.name, value, trimmed)
 	}
-	if t.meta == nil {
-		t.meta = make(map[string]any)
-	}
+	if t.meta == nil { t.meta = make(map[string]any) }
 	t.meta[trimmed] = value
 	return t
 }
 
 func (t *Target) Meta() map[string]any {
-	if len(t.meta) == 0 {
-		return nil
-	}
+	if len(t.meta) == 0 { return nil }
 	return maps.Clone(t.meta)
 }
 
@@ -492,27 +407,17 @@ func cloneActionInputValue(value any) (any, bool) {
 
 func (t *Target) AddActionInput(key string, value any) *Target {
 	trimmed := strings.TrimSpace(key)
-	if trimmed == "" {
-		fatalScript(t.pkgName, "AddActionInput", "target %q: action input key must not be empty", t.name)
-	}
+	if trimmed == "" { fatalScript(t.pkgName, "AddActionInput", "target %q: action input key must not be empty", t.name) }
 	cloned, ok := cloneActionInputValue(value)
-	if !ok {
-		fatalScript(t.pkgName, "AddActionInput", "target %q: unsupported action input type %T for key %q (allowed: string, bool, integers, floats, []string)", t.name, value, trimmed)
-	}
-	if t.actionInputs == nil {
-		t.actionInputs = make(map[string]any)
-	}
-	if _, exists := t.actionInputs[trimmed]; exists {
-		fatalScript(t.pkgName, "AddActionInput", "target %q: duplicate action input key %q", t.name, trimmed)
-	}
+	if !ok { fatalScript(t.pkgName, "AddActionInput", "target %q: unsupported action input type %T for key %q (allowed: string, bool, integers, floats, []string)", t.name, value, trimmed) }
+	if t.actionInputs == nil { t.actionInputs = make(map[string]any) }
+	if _, exists := t.actionInputs[trimmed]; exists { fatalScript(t.pkgName, "AddActionInput", "target %q: duplicate action input key %q", t.name, trimmed) }
 	t.actionInputs[trimmed] = cloned
 	return t
 }
 
 func (t *Target) ActionInputs() map[string]any {
-	if len(t.actionInputs) == 0 {
-		return nil
-	}
+	if len(t.actionInputs) == 0 { return nil }
 	out := make(map[string]any, len(t.actionInputs))
 	for k, v := range t.actionInputs {
 		cloned, _ := cloneActionInputValue(v)
@@ -601,20 +506,12 @@ func (t *Target) PrivateDeps() []string    { return t.privateDeps }
 func (t *Target) ObjectInputs() []string   { return t.objectInputs }
 
 func (t *Target) HasDep(depRef string) bool {
-	for _, d := range t.deps {
-		if d == depRef {
-			return true
-		}
-	}
+	for _, d := range t.deps { if d == depRef { return true } }
 	return false
 }
 
 func (t *Target) HasPrivateDep(depRef string) bool {
-	for _, d := range t.privateDeps {
-		if d == depRef {
-			return true
-		}
-	}
+	for _, d := range t.privateDeps { if d == depRef { return true } }
 	return false
 }
 func (t *Target) CFlags() []string         { return t.cflags }
@@ -625,10 +522,7 @@ func (t *Target) LdFlags() []string        { return t.ldflags }
 func (t *Target) PublicLdFlags() []string  { return t.publicLdFlags }
 func (t *Target) InstallDir() string       { return t.installDir }
 
-func (t *Target) SetInstallDir(dir string) *Target {
-	t.installDir = dir
-	return t
-}
+func (t *Target) SetInstallDir(dir string) *Target { t.installDir = dir; return t }
 
 func (t *Target) SetInstall(install bool) *Target {
 	if install {
@@ -646,12 +540,8 @@ func (t *Target) NoInstall() bool {
 	case BindTargetInstallDisabled:
 		return true
 	default:
-		if t.kind == TargetVoid {
-			return true
-		}
-		if t.ownerCtx != nil && t.ownerCtx.env.hostPackage {
-			return true
-		}
+		if t.kind == TargetVoid { return true }
+		if t.ownerCtx != nil && t.ownerCtx.env.hostPackage { return true }
 		return false
 	}
 }
@@ -712,11 +602,7 @@ func (t *Target) RemoveIncludes(dirs ...any) *Target {
 func (t *Target) RemovePublicIncludes(dirs ...any) *Target {
 	rem := flattenAny(dirs)
 	t.publicIncludes = removeStrings(t.publicIncludes, rem...)
-	if t.includeRules != nil {
-		for _, d := range rem {
-			delete(t.includeRules, d)
-		}
-	}
+	if t.includeRules != nil { for _, d := range rem { delete(t.includeRules, d) } }
 	return t
 }
 
@@ -756,15 +642,9 @@ func flattenAny(items []any) []string {
 		switch v := item.(type) {
 		case nil:
 		case string:
-			if v != "" {
-				result = append(result, v)
-			}
+			if v != "" { result = append(result, v) }
 		case []string:
-			for _, s := range v {
-				if s != "" {
-					result = append(result, s)
-				}
-			}
+			for _, s := range v { if s != "" { result = append(result, s) } }
 		case []any:
 			result = append(result, flattenAny(v)...)
 		default:
@@ -775,18 +655,10 @@ func flattenAny(items []any) []string {
 }
 
 func removeStrings(slice []string, remove ...string) []string {
-	if len(remove) == 0 {
-		return slice
-	}
+	if len(remove) == 0 { return slice }
 	removeSet := make(map[string]bool, len(remove))
-	for _, r := range remove {
-		removeSet[r] = true
-	}
+	for _, r := range remove { removeSet[r] = true }
 	var result []string
-	for _, s := range slice {
-		if !removeSet[s] {
-			result = append(result, s)
-		}
-	}
+	for _, s := range slice { if !removeSet[s] { result = append(result, s) } }
 	return result
 }

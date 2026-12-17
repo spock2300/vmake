@@ -4,9 +4,7 @@ import "testing"
 
 func TestEnsureConfigDelegatesToRuntimeCallback(t *testing.T) {
 	ctx := NewBuildContext("fw", nil)
-	if ctx.EnsureConfig(t.TempDir()) {
-		t.Fatal("nil callback should return false")
-	}
+	if ctx.EnsureConfig(t.TempDir()) { t.Fatal("nil callback should return false") }
 
 	calledDir := ""
 	testBindBuildRuntime(ctx, BindPhaseFacts{
@@ -16,10 +14,6 @@ func TestEnsureConfigDelegatesToRuntimeCallback(t *testing.T) {
 		},
 	})
 	dir := t.TempDir()
-	if !ctx.EnsureConfig(dir) {
-		t.Fatal("expected EnsureConfig to return true from callback")
-	}
-	if calledDir != dir {
-		t.Fatalf("calledDir = %q, want %q", calledDir, dir)
-	}
+	if !ctx.EnsureConfig(dir) { t.Fatal("expected EnsureConfig to return true from callback") }
+	if calledDir != dir { t.Fatalf("calledDir = %q, want %q", calledDir, dir) }
 }

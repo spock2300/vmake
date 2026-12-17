@@ -9,13 +9,9 @@ import (
 )
 
 func TestCheckSymbolsUsesProjectPlatformDefaults(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires a native ELF compiler")
-	}
+	if runtime.GOOS != "linux" { t.Skip("requires a native ELF compiler") }
 	for _, tool := range []string{"gcc", "g++", "ar", "ld", "strip", "ranlib", "objcopy", "size", "objdump", "nm"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(err)
-		}
+		if _, err := exec.LookPath(tool); err != nil { t.Skip(err) }
 	}
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
@@ -32,11 +28,7 @@ func Main(p *api.Package) {
 }
 `)
 	writeExtensionFile(t, filepath.Join(project, "main.c"), "int main(void) { return 0; }\n")
-	if out, err := extensionCommand(t, state, project, "build"); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	if out, err := extensionCommand(t, state, project, "build"); err != nil { t.Fatalf("build: %v\n%s", err, out) }
 	out, err := extensionCommand(t, state, project, "check-symbols", "--strict")
-	if err != nil || strings.Contains(out, "missing-artifact") || !strings.Contains(out, "1 artifacts") {
-		t.Fatalf("check-symbols: %v\n%s", err, out)
-	}
+	if err != nil || strings.Contains(out, "missing-artifact") || !strings.Contains(out, "1 artifacts") { t.Fatalf("check-symbols: %v\n%s", err, out) }
 }

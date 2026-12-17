@@ -24,9 +24,7 @@ func lockWithSource(name, version, commit, url string) *lockfile.Lock {
 func lockProjectionStage(t *testing.T, containers []*resolver.ContainerNode, nodes []*resolver.PackageNode, old *lockfile.Lock, policy resolver.LockPolicy, links map[string]string) *sourceStage {
 	t.Helper()
 	r := resolver.NewResolver(nil, t.TempDir())
-	for _, c := range containers {
-		r.Graph().Containers[c.ID] = c
-	}
+	for _, c := range containers { r.Graph().Containers[c.ID] = c }
 	needed := make(map[string]bool)
 	for _, node := range nodes {
 		r.Graph().Packages[node.ID] = node
@@ -70,24 +68,14 @@ func TestBuildLockfileProjectionMatrix(t *testing.T) {
 		s.containerVersions["repo/native"] = "1.2.3"
 		s.containerCommits["repo/native"] = "commit-native"
 		got, err := s.buildLockfile()
-		if err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
 		c, ok := got.GetContainer("repo/native")
-		if !ok || c.Version != "1.2.3" || c.Commit != "commit-native" || c.Source != "native" {
-			t.Fatalf("container = %+v, %v", c, ok)
-		}
-		if _, retained := got.GetContainer("gone/mod"); !retained {
-			t.Fatal("inactive container should be retained by default (multi-SKU lock retention)")
-		}
+		if !ok || c.Version != "1.2.3" || c.Commit != "commit-native" || c.Source != "native" { t.Fatalf("container = %+v, %v", c, ok) }
+		if _, retained := got.GetContainer("gone/mod"); !retained { t.Fatal("inactive container should be retained by default (multi-SKU lock retention)") }
 		s.pruneLock = true
 		pruned, err := s.buildLockfile()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, stale := pruned.GetContainer("gone/mod"); stale {
-			t.Fatal("stale container should be pruned when pruneLock is enabled")
-		}
+		if err != nil { t.Fatal(err) }
+		if _, stale := pruned.GetContainer("gone/mod"); stale { t.Fatal("stale container should be pruned when pruneLock is enabled") }
 	})
 
 	t.Run("native member with own SetGit writes source entry orthogonally", func(t *testing.T) {
@@ -101,15 +89,9 @@ func TestBuildLockfileProjectionMatrix(t *testing.T) {
 		s.sourceVersions["hl/sdk/lvgl"] = "9.2.2"
 		s.sourceCommits["hl/sdk/lvgl"] = "lvgl-commit"
 		got, err := s.buildLockfile()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c, ok := got.GetContainer("hl/sdk"); !ok || c.Commit != "sdk-commit" {
-			t.Fatalf("container = %+v, %v", c, ok)
-		}
-		if src, ok := got.GetSource("hl/sdk/lvgl"); !ok || src.Version != "9.2.2" || src.Commit != "lvgl-commit" {
-			t.Fatalf("own-Git source = %+v, %v", src, ok)
-		}
+		if err != nil { t.Fatal(err) }
+		if c, ok := got.GetContainer("hl/sdk"); !ok || c.Commit != "sdk-commit" { t.Fatalf("container = %+v, %v", c, ok) }
+		if src, ok := got.GetSource("hl/sdk/lvgl"); !ok || src.Version != "9.2.2" || src.Commit != "lvgl-commit" { t.Fatalf("own-Git source = %+v, %v", src, ok) }
 	})
 
 	t.Run("local SetGit writes source entry and retains on unchanged", func(t *testing.T) {
@@ -117,12 +99,8 @@ func TestBuildLockfileProjectionMatrix(t *testing.T) {
 			lockWithSource("//pkg", "0.1.0", "old-commit", "https://example.invalid/local.git"),
 			resolver.LockPolicy{}, nil)
 		got, err := s.buildLockfile()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if src, ok := got.GetSource("//pkg"); !ok || src.Commit != "old-commit" {
-			t.Fatalf("retained local SetGit source = %+v, %v", src, ok)
-		}
+		if err != nil { t.Fatal(err) }
+		if src, ok := got.GetSource("//pkg"); !ok || src.Commit != "old-commit" { t.Fatalf("retained local SetGit source = %+v, %v", src, ok) }
 	})
 
 	t.Run("linked container keeps old container entry", func(t *testing.T) {
@@ -130,12 +108,8 @@ func TestBuildLockfileProjectionMatrix(t *testing.T) {
 			{ID: "link/sdk", Repo: "link", Kind: resolver.SourceKindNative, Link: &buildscript.SourceLink{Path: "/work/sdk", Native: true, LocalSource: true}},
 		}, nil, lockWithContainer("link/sdk", "1.0.0", "link-commit", "native"), resolver.LockPolicy{}, map[string]string{"link/sdk": "/work/sdk"})
 		got, err := s.buildLockfile()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c, ok := got.GetContainer("link/sdk"); !ok || c.Commit != "link-commit" {
-			t.Fatalf("linked container entry = %+v, %v", c, ok)
-		}
+		if err != nil { t.Fatal(err) }
+		if c, ok := got.GetContainer("link/sdk"); !ok || c.Commit != "link-commit" { t.Fatalf("linked container entry = %+v, %v", c, ok) }
 	})
 
 	t.Run("float drops stale container entry", func(t *testing.T) {
@@ -144,11 +118,7 @@ func TestBuildLockfileProjectionMatrix(t *testing.T) {
 		}, nil, lockWithContainer("repo/native", "1.0.0", "old-commit", "native"),
 			resolver.LockPolicy{Float: map[string]bool{"repo/native": true}}, nil)
 		got, err := s.buildLockfile()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := got.GetContainer("repo/native"); ok {
-			t.Fatal("floated container without new resolution should be absent")
-		}
+		if err != nil { t.Fatal(err) }
+		if _, ok := got.GetContainer("repo/native"); ok { t.Fatal("floated container without new resolution should be absent") }
 	})
 }

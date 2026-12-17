@@ -53,14 +53,10 @@ func BuildKeyE(toolchain, axesKey string, options map[string]any, extra string) 
 		"build_axes": axesKey,
 		"options":    options,
 	}
-	if extra != "" {
-		data["extra"] = extra
-	}
+	if extra != "" { data["extra"] = extra }
 
 	jsonData, err := json.Marshal(data)
-	if err != nil {
-		return "", fmt.Errorf("encode build key: %w", err)
-	}
+	if err != nil { return "", fmt.Errorf("encode build key: %w", err) }
 
 	h := sha256.Sum256(jsonData)
 	return hex.EncodeToString(h[:]), nil
@@ -72,9 +68,7 @@ func BuildKeyE(toolchain, axesKey string, options map[string]any, extra string) 
 func HashGlobalFlags(flags [4][]string) string {
 	h := sha256.New()
 	for _, group := range flags {
-		for _, s := range group {
-			fmt.Fprintf(h, "%s\x00", s)
-		}
+		for _, s := range group { fmt.Fprintf(h, "%s\x00", s) }
 		h.Write([]byte("\x01"))
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]

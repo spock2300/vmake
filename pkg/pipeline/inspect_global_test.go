@@ -36,18 +36,10 @@ func TestNeededGlobalFlags(t *testing.T) {
 
 	cflags, cxxflags, ldflags, links := neededGlobalFlags(ctx, map[string]bool{"dep": true, "root": true})
 
-	if want := []string{"-DDEP", "-DROOT", "-DROOT"}; !reflect.DeepEqual(cflags, want) {
-		t.Errorf("cflags = %v, want %v", cflags, want)
-	}
-	if want := []string{"-std=c++20"}; !reflect.DeepEqual(cxxflags, want) {
-		t.Errorf("cxxflags = %v, want %v", cxxflags, want)
-	}
-	if want := []string{"-ldep", "-Wl,--gc-sections"}; !reflect.DeepEqual(ldflags, want) {
-		t.Errorf("ldflags = %v, want %v", ldflags, want)
-	}
-	if want := []string{"-ldep", "-lm"}; !reflect.DeepEqual(links, want) {
-		t.Errorf("links = %v, want %v", links, want)
-	}
+	if want := []string{"-DDEP", "-DROOT", "-DROOT"}; !reflect.DeepEqual(cflags, want) { t.Errorf("cflags = %v, want %v", cflags, want) }
+	if want := []string{"-std=c++20"}; !reflect.DeepEqual(cxxflags, want) { t.Errorf("cxxflags = %v, want %v", cxxflags, want) }
+	if want := []string{"-ldep", "-Wl,--gc-sections"}; !reflect.DeepEqual(ldflags, want) { t.Errorf("ldflags = %v, want %v", ldflags, want) }
+	if want := []string{"-ldep", "-lm"}; !reflect.DeepEqual(links, want) { t.Errorf("links = %v, want %v", links, want) }
 	if cflags, cxxflags, ldflags, links := neededGlobalFlags(ctx, nil); cflags != nil || cxxflags != nil || ldflags != nil || links != nil {
 		t.Errorf("no needed packages produced %v/%v/%v/%v, want nil", cflags, cxxflags, ldflags, links)
 	}

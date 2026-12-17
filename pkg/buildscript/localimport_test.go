@@ -10,12 +10,8 @@ import (
 
 func writeLocalImportProject(t *testing.T, root, helperValue string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(root, "helper"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "util"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(filepath.Join(root, "helper"), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(root, "util"), 0755); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(filepath.Join(root, "vmake.json"), []byte(`{
 		"script": {"module": "example.com/app", "root": "."}
 	}`), 0644); err != nil {
@@ -56,20 +52,14 @@ func loadTargetFlags(t *testing.T, src Source) []string {
 	} else {
 		pkg, err = LoadBuildScript(src)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	res, err := api.BindEvalBuild(api.BindBuildInput{
 		WorkDir: src.Dir,
 		Facts:   testBuildFacts(t, pkg, src.Name, src.Dir),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	target := res.Targets["app"]
-	if target == nil {
-		t.Fatal("target app missing")
-	}
+	if target == nil { t.Fatal("target app missing") }
 	return target.CFlags()
 }
 
@@ -77,16 +67,10 @@ func TestLocalImportInBuildScript(t *testing.T) {
 	root := t.TempDir()
 	writeLocalImportProject(t, root, "local")
 	src, err := LoadPackageSource(root, api.LocalContainerID, "", api.SourceLocal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if src.Script.ModulePath != "example.com/app" {
-		t.Fatalf("script options = %+v", src.Script)
-	}
+	if err != nil { t.Fatal(err) }
+	if src.Script.ModulePath != "example.com/app" { t.Fatalf("script options = %+v", src.Script) }
 	flags := loadTargetFlags(t, *src)
-	if len(flags) != 1 || flags[0] != "-DHELPER=local" {
-		t.Fatalf("flags = %v", flags)
-	}
+	if len(flags) != 1 || flags[0] != "-DHELPER=local" { t.Fatalf("flags = %v", flags) }
 }
 
 func TestRemoteSourceUsesItsOwnModuleRoot(t *testing.T) {
@@ -104,12 +88,8 @@ func TestRemoteSourceUsesItsOwnModuleRoot(t *testing.T) {
 		Commit: "deadbeef",
 	}
 	opts, err := DetectScriptOptions(remote, remote)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	src.Script = opts
 	flags := loadTargetFlags(t, src)
-	if len(flags) != 1 || flags[0] != "-DHELPER=remote" {
-		t.Fatalf("flags = %v", flags)
-	}
+	if len(flags) != 1 || flags[0] != "-DHELPER=remote" { t.Fatalf("flags = %v", flags) }
 }

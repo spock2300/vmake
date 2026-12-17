@@ -28,21 +28,11 @@ func TestNewModelDescriptionAndDisplayDefaults(t *testing.T) {
 			}},
 		},
 	})
-	if m.sess().Description() != "desc" || m.sess().OrigDescription() != "desc" {
-		t.Fatalf("description = %q / %q, want desc/desc", m.sess().Description(), m.sess().OrigDescription())
-	}
-	if m.sess().HasChanges() {
-		t.Error("construction should not report changes")
-	}
-	if got := m.result().Session.Description(); got != "desc" {
-		t.Errorf("result description = %q, want desc", got)
-	}
-	if got := m.displayFallback("x"); got != "y" {
-		t.Errorf("display fallback = %v, want y", got)
-	}
-	if called != "host" {
-		t.Errorf("displayDefaults called with %q, want host", called)
-	}
+	if m.sess().Description() != "desc" || m.sess().OrigDescription() != "desc" { t.Fatalf("description = %q / %q, want desc/desc", m.sess().Description(), m.sess().OrigDescription()) }
+	if m.sess().HasChanges() { t.Error("construction should not report changes") }
+	if got := m.result().Session.Description(); got != "desc" { t.Errorf("result description = %q, want desc", got) }
+	if got := m.displayFallback("x"); got != "y" { t.Errorf("display fallback = %v, want y", got) }
+	if called != "host" { t.Errorf("displayDefaults called with %q, want host", called) }
 }
 
 func TestModelResult(t *testing.T) {
@@ -53,16 +43,10 @@ func TestModelResult(t *testing.T) {
 	m.ed().SetKConfigText("app", "CONFIG_NET=y\n")
 
 	result := m.result()
-	if !result.Saved || result.Session.Description() != "desc" {
-		t.Fatalf("unexpected result metadata: %+v", result)
-	}
+	if !result.Saved || result.Session.Description() != "desc" { t.Fatalf("unexpected result metadata: %+v", result) }
 	active := result.Session.Active()
-	if active.SelectedToolchain() != "gcc" {
-		t.Errorf("Toolchain = %q, want gcc", active.SelectedToolchain())
-	}
-	if active.SparseValues() == nil || active.SparseGlobalValues() == nil {
-		t.Fatal("result should expose the model maps")
-	}
+	if active.SelectedToolchain() != "gcc" { t.Errorf("Toolchain = %q, want gcc", active.SelectedToolchain()) }
+	if active.SparseValues() == nil || active.SparseGlobalValues() == nil { t.Fatal("result should expose the model maps") }
 	if active.KConfigTextFor("app") != "CONFIG_NET=y\n" || active.CurrentPreset("app") != "default" {
 		t.Errorf("unexpected kconfig result: text=%q preset=%v", active.KConfigTextFor("app"), active.CurrentPreset("app"))
 	}
@@ -101,45 +85,27 @@ func TestModelResultSparseExplicitAndDerivedDefaults(t *testing.T) {
 
 	m.selectedPkg = "board"
 	m.buildOptionItems()
-	if got := m.getValue("graphics"); got != true {
-		t.Fatalf("derived graphics display = %v, want true", got)
-	}
-	if got := m.defaultFor("graphics"); got != true {
-		t.Fatalf("derived graphics defaultFor = %v, want true", got)
-	}
+	if got := m.getValue("graphics"); got != true { t.Fatalf("derived graphics display = %v, want true", got) }
+	if got := m.defaultFor("graphics"); got != true { t.Fatalf("derived graphics defaultFor = %v, want true", got) }
 
 	res := m.result()
 	vals := res.Session.Active().SparseValues()
-	if len(vals) != 1 || vals["app"]["demo"] != "music" {
-		t.Fatalf("initial sparse result should only contain explicit app/demo, got %v", vals)
-	}
-	if _, ok := vals["board"]; ok {
-		t.Fatalf("untouched derived/default board options must not be saved, got %v", vals)
-	}
-	if gvals := res.Session.Active().SparseGlobalValues(); len(gvals) != 0 {
-		t.Fatalf("untouched global defaults must not be saved, got %v", gvals)
-	}
+	if len(vals) != 1 || vals["app"]["demo"] != "music" { t.Fatalf("initial sparse result should only contain explicit app/demo, got %v", vals) }
+	if _, ok := vals["board"]; ok { t.Fatalf("untouched derived/default board options must not be saved, got %v", vals) }
+	if gvals := res.Session.Active().SparseGlobalValues(); len(gvals) != 0 { t.Fatalf("untouched global defaults must not be saved, got %v", gvals) }
 
 	m.setValue("sdcard", true)
 	vals = m.result().Session.Active().SparseValues()
-	if vals["board"]["sdcard"] != true {
-		t.Fatalf("edited board/sdcard should become explicit, got %v", vals)
-	}
+	if vals["board"]["sdcard"] != true { t.Fatalf("edited board/sdcard should become explicit, got %v", vals) }
 
 	m.selectedPkg = "app"
 	m.buildOptionItems()
 	m.resetOptionToDefault("demo")
-	if !m.ed().HasChanges() || !m.isOptionModified("demo") {
-		t.Fatal("resetting explicit app/demo to default should mark it modified")
-	}
+	if !m.ed().HasChanges() || !m.isOptionModified("demo") { t.Fatal("resetting explicit app/demo to default should mark it modified") }
 	vals = m.result().Session.Active().SparseValues()
-	if _, ok := vals["app"]["demo"]; ok {
-		t.Fatalf("resetting explicit app/demo should remove it from sparse values, got %v", vals)
-	}
+	if _, ok := vals["app"]["demo"]; ok { t.Fatalf("resetting explicit app/demo should remove it from sparse values, got %v", vals) }
 
 	m.resetOption("demo")
 	vals = m.result().Session.Active().SparseValues()
-	if vals["app"]["demo"] != "music" {
-		t.Fatalf("restoring app/demo should keep original explicit override, got %v", vals)
-	}
+	if vals["app"]["demo"] != "music" { t.Fatalf("restoring app/demo should keep original explicit override, got %v", vals) }
 }

@@ -41,9 +41,7 @@ var BuiltInGlobalOptions = map[string]*Option{
 func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []string) (map[string]*Option, error) {
 	result := make(map[string]*Option)
 
-	for name, opt := range BuiltInGlobalOptions {
-		result[name] = opt
-	}
+	for name, opt := range BuiltInGlobalOptions { result[name] = opt }
 
 	if len(toolchainList) > 0 {
 		defaultTC := toolchainList[0]
@@ -56,30 +54,22 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 	}
 
 	pkgNames := make([]string, 0, len(allDefs))
-	for pkgName := range allDefs {
-		pkgNames = append(pkgNames, pkgName)
-	}
+	for pkgName := range allDefs { pkgNames = append(pkgNames, pkgName) }
 	sort.Strings(pkgNames)
 	for _, pkgName := range pkgNames {
 		opts := allDefs[pkgName]
 		optNames := make([]string, 0, len(opts))
-		for name := range opts {
-			optNames = append(optNames, name)
-		}
+		for name := range opts { optNames = append(optNames, name) }
 		sort.Strings(optNames)
 		for _, name := range optNames {
 			opt := opts[name]
-			if !opt.IsGlobal() {
-				continue
-			}
+			if !opt.IsGlobal() { continue }
 			existing, ok := result[name]
 			if !ok {
 				result[name] = opt
 				continue
 			}
-			if err := validateGlobalOption(name, existing, opt, pkgName); err != nil {
-				return nil, err
-			}
+			if err := validateGlobalOption(name, existing, opt, pkgName); err != nil { return nil, err }
 			if existing.ExportDefine() != opt.ExportDefine() {
 				return nil, fmt.Errorf("global option '%s' export define mismatch: already defined as %v, but %s defines as %v",
 					name, existing.ExportDefine(), pkgName, opt.ExportDefine())
@@ -97,18 +87,10 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 				return merged
 			}
 			if name == ChipOptionName {
-				if isUnsetDefault(merged.Default()) && !isUnsetDefault(opt.Default()) {
-					ensureClone().SetDefault(opt.Default())
-				}
-				for _, v := range opt.Values() {
-					if !slices.Contains(merged.Values(), v) {
-						ensureClone().values = append(merged.values, v)
-					}
-				}
+				if isUnsetDefault(merged.Default()) && !isUnsetDefault(opt.Default()) { ensureClone().SetDefault(opt.Default()) }
+				for _, v := range opt.Values() { if !slices.Contains(merged.Values(), v) { ensureClone().values = append(merged.values, v) } }
 			}
-			if opt.MacroName() == merged.MacroName() || opt.MacroName() == "" {
-				continue
-			}
+			if opt.MacroName() == merged.MacroName() || opt.MacroName() == "" { continue }
 			if merged.MacroName() == "" {
 				ensureClone().SetMacroName(opt.MacroName())
 				continue
@@ -122,16 +104,12 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 }
 
 func isBuiltinGlobalOption(name string) bool {
-	if _, ok := BuiltInGlobalOptions[name]; ok {
-		return true
-	}
+	if _, ok := BuiltInGlobalOptions[name]; ok { return true }
 	return name == ToolchainOptionName
 }
 
 func isUnsetDefault(v any) bool {
-	if v == nil {
-		return true
-	}
+	if v == nil { return true }
 	s, ok := v.(string)
 	return ok && s == ""
 }
@@ -181,29 +159,18 @@ func BindHostBuildAxes() BuildAxes {
 // missing or empty value keeps the default.
 func ResolveBuildAxes(values map[string]any) BuildAxes {
 	axes := defaultBuildAxes()
-	if v, ok := axisValue(values[OptimizationOptionName]); ok {
-		axes.Optimization = v
-	}
-	if v, ok := axisValue(values[DebugInfoOptionName]); ok {
-		axes.DebugInfo = v == axisOn
-	}
-	if v, ok := axisValue(values[AssertionsOptionName]); ok {
-		axes.Assertions = v == axisOn
-	}
+	if v, ok := axisValue(values[OptimizationOptionName]); ok { axes.Optimization = v }
+	if v, ok := axisValue(values[DebugInfoOptionName]); ok { axes.DebugInfo = v == axisOn }
+	if v, ok := axisValue(values[AssertionsOptionName]); ok { axes.Assertions = v == axisOn }
 	return axes
 }
 
-func axisValue(v any) (string, bool) {
-	s, ok := v.(string)
-	return s, ok && s != ""
-}
+func axisValue(v any) (string, bool) { s, ok := v.(string); return s, ok && s != "" }
 
 // withDefaultOptimization fills an unset optimization level from the defaults so
 // that a zero BuildAxes normalizes exactly like ResolveBuildAxes(nil).
 func withDefaultOptimization(axes BuildAxes) BuildAxes {
-	if axes.Optimization == "" {
-		axes.Optimization = defaultBuildAxes().Optimization
-	}
+	if axes.Optimization == "" { axes.Optimization = defaultBuildAxes().Optimization }
 	return axes
 }
 
@@ -211,12 +178,8 @@ func withDefaultOptimization(axes BuildAxes) BuildAxes {
 func BuildAxesFlags(axes BuildAxes) (cflags []string, defines []string) {
 	axes = withDefaultOptimization(axes)
 	cflags = append(cflags, "-O"+axes.Optimization)
-	if axes.DebugInfo {
-		cflags = append(cflags, "-g")
-	}
-	if !axes.Assertions {
-		defines = append(defines, "NDEBUG")
-	}
+	if axes.DebugInfo { cflags = append(cflags, "-g") }
+	if !axes.Assertions { defines = append(defines, "NDEBUG") }
 	return cflags, defines
 }
 
@@ -243,8 +206,6 @@ func BuildAxesKeySignature(axes BuildAxes) string {
 }
 
 func axisName(on bool) string {
-	if on {
-		return axisOn
-	}
+	if on { return axisOn }
 	return axisOff
 }

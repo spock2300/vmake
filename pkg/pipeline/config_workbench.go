@@ -17,9 +17,7 @@ import (
 )
 
 func hostCompatibleOption(opt *api.Option) *api.Option {
-	if opt == nil || opt.Type() != api.OptionChoice {
-		return opt
-	}
+	if opt == nil || opt.Type() != api.OptionChoice { return opt }
 	mgr := toolchain.GetManager()
 	var filtered []string
 	for _, name := range opt.Values() {
@@ -28,13 +26,9 @@ func hostCompatibleOption(opt *api.Option) *api.Option {
 			continue
 		}
 		tc, err := mgr.GetToolchain(name)
-		if err == nil && IsHostCompatibleToolchain(tc) {
-			filtered = append(filtered, name)
-		}
+		if err == nil && IsHostCompatibleToolchain(tc) { filtered = append(filtered, name) }
 	}
-	if len(filtered) == 0 {
-		filtered = []string{"host"}
-	}
+	if len(filtered) == 0 { filtered = []string{"host"} }
 	clone := *opt
 	clone.SetValues(filtered...)
 	return &clone
@@ -42,52 +36,34 @@ func hostCompatibleOption(opt *api.Option) *api.Option {
 
 func filterVisibleDeps(ctx *RuntimeContext, deps []string) []string {
 	var visible []string
-	for _, dep := range deps {
-		if checkPackageVisibility(ctx, "@local", dep) == nil {
-			visible = append(visible, dep)
-		}
-	}
+	for _, dep := range deps { if checkPackageVisibility(ctx, "@local", dep) == nil { visible = append(visible, dep) } }
 	return visible
 }
 
 func filterVisibleOptionMap[V any](ctx *RuntimeContext, allOptions map[string]map[string]*api.Option, raw map[string]map[string]V) map[string]map[string]V {
 	out := make(map[string]map[string]V, len(raw))
 	for pkgName, vals := range raw {
-		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
-			continue
-		}
+		if checkPackageVisibility(ctx, "@local", pkgName) != nil { continue }
 		pkgOpts := allOptions[pkgName]
 		filtered := make(map[string]V, len(vals))
 		for optName, val := range vals {
-			if opt := pkgOpts[optName]; opt != nil && isExternalInternalOption(ctx, pkgName, opt) {
-				continue
-			}
+			if opt := pkgOpts[optName]; opt != nil && isExternalInternalOption(ctx, pkgName, opt) { continue }
 			filtered[optName] = val
 		}
-		if len(filtered) > 0 {
-			out[pkgName] = filtered
-		}
+		if len(filtered) > 0 { out[pkgName] = filtered }
 	}
 	return out
 }
 
 func collectPlanConsumers(plan *MultiUnitPlan) map[string][]string {
 	consumers := make(map[string][]string)
-	if plan == nil {
-		return consumers
-	}
+	if plan == nil { return consumers }
 	decl := plan.newDeclarator(declaratorOptions{collectAllErrors: true})
-	if err := decl.declareUnits(plan.Active); err != nil {
-		return consumers
-	}
+	if err := decl.declareUnits(plan.Active); err != nil { return consumers }
 	for uName, d := range decl.units {
-		if d == nil {
-			continue
-		}
+		if d == nil { continue }
 		for _, dep := range d.depUnits {
-			if dep == "" || dep == uName {
-				continue
-			}
+			if dep == "" || dep == uName { continue }
 			consumers[dep] = append(consumers[dep], uName)
 		}
 	}
@@ -103,65 +79,41 @@ func (ctx *RuntimeContext) editSession() *config.ConfigSession {
 }
 
 func mentionsPrivate(message, key string, public map[string][]string) bool {
-	if key == "" {
-		return true
-	}
+	if key == "" { return true }
 	for {
 		before, rest, found := strings.Cut(message, key)
-		if !found {
-			return false
-		}
+		if !found { return false }
 		if !strings.Contains(key, "/") {
 			const ident = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
-			if (before == "" || strings.IndexByte(ident, before[len(before)-1]) < 0) && (rest == "" || strings.IndexByte(ident, rest[0]) < 0) {
-				return true
-			}
+			if (before == "" || strings.IndexByte(ident, before[len(before)-1]) < 0) && (rest == "" || strings.IndexByte(ident, rest[0]) < 0) { return true }
 			message = rest
 			continue
 		}
 		suffix := rest
-		if n := strings.IndexAny(rest, " \t\r\n:,;()[]{}'\"="); n >= 0 {
-			suffix = rest[:n]
-		}
-		if _, ok := public[key+suffix]; suffix == "" || !ok {
-			return true
-		}
+		if n := strings.IndexAny(rest, " \t\r\n:,;()[]{}'\"="); n >= 0 { suffix = rest[:n] }
+		if _, ok := public[key+suffix]; suffix == "" || !ok { return true }
 		message = rest
 	}
 }
 
 func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workbench {
-	if ctx == nil || ctx.Config == nil {
-		return nil
-	}
-	if !interactive || ctx.Resolver == nil || ctx.DepGraph == nil {
-		return minimalWorkbench(ctx)
-	}
+	if ctx == nil || ctx.Config == nil { return nil }
+	if !interactive || ctx.Resolver == nil || ctx.DepGraph == nil { return minimalWorkbench(ctx) }
 	rawOptions := ctx.AllOptions()
 	options := make(map[string]map[string]*api.Option, len(rawOptions))
 	for pkgName, pkgOpts := range rawOptions {
-		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
-			continue
-		}
+		if checkPackageVisibility(ctx, "@local", pkgName) != nil { continue }
 		isHost := isHostPackage(ctx, pkgName)
 		visible := make(map[string]*api.Option, len(pkgOpts))
 		for optName, opt := range pkgOpts {
-			if isExternalInternalOption(ctx, pkgName, opt) {
-				continue
-			}
+			if isExternalInternalOption(ctx, pkgName, opt) { continue }
 			if isHost {
-				if optName == api.TargetOSOptionName || optName == api.TargetTripleOptionName {
-					continue
-				}
-				if optName == api.ToolchainOptionName {
-					opt = hostCompatibleOption(opt)
-				}
+				if optName == api.TargetOSOptionName || optName == api.TargetTripleOptionName { continue }
+				if optName == api.ToolchainOptionName { opt = hostCompatibleOption(opt) }
 			}
 			visible[optName] = opt
 		}
-		if len(visible) == 0 {
-			continue
-		}
+		if len(visible) == 0 { continue }
 		options[pkgName] = visible
 	}
 
@@ -171,19 +123,11 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	pkgContainer := make(map[string]string, len(ctx.DepGraph.Packages))
 	for _, name := range ctx.Resolver.GetOrder() {
 		node := ctx.DepGraph.Packages[name]
-		if node == nil {
-			continue
-		}
-		if checkPackageVisibility(ctx, "@local", name) != nil {
-			continue
-		}
-		if isHostPackage(ctx, name) {
-			hostPackages[name] = true
-		}
+		if node == nil { continue }
+		if checkPackageVisibility(ctx, "@local", name) != nil { continue }
+		if isHostPackage(ctx, name) { hostPackages[name] = true }
 		deps[name] = filterVisibleDeps(ctx, node.Deps)
-		if node.Container != "" {
-			pkgContainer[name] = node.Container
-		}
+		if node.Container != "" { pkgContainer[name] = node.Container }
 		if node.IsLocal() && node.Source != nil {
 			packages = append(packages, buildscript.Source{
 				Name:      node.Source.Name,
@@ -200,21 +144,15 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	rawKConfigs := ctx.KConfigs()
 	kconfigs := make(map[string][]*api.KConfigEntry, len(rawKConfigs))
 	for pkgName, list := range rawKConfigs {
-		if checkPackageVisibility(ctx, "@local", pkgName) != nil {
-			continue
-		}
+		if checkPackageVisibility(ctx, "@local", pkgName) != nil { continue }
 		kconfigs[pkgName] = list
 	}
 
 	containers := make(map[string]config.WorkbenchContainer, len(ctx.DepGraph.Containers))
 	for id, c := range ctx.DepGraph.Containers {
-		if c == nil {
-			continue
-		}
+		if c == nil { continue }
 		linkPath := ""
-		if c.Link != nil {
-			linkPath = c.Link.Path
-		}
+		if c.Link != nil { linkPath = c.Link.Path }
 		containers[id] = config.WorkbenchContainer{
 			ID:       c.ID,
 			Kind:     c.Kind.String(),
@@ -225,9 +163,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	}
 
 	configFile := ""
-	if ctx.ConfigPath != "" {
-		configFile = configFileFor(ctx.WorkDir, ctx.ConfigPath)
-	}
+	if ctx.ConfigPath != "" { configFile = configFileFor(ctx.WorkDir, ctx.ConfigPath) }
 
 	graph := ctx.DepGraph
 	var private []string
@@ -239,23 +175,15 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			}
 			continue
 		}
-		for key, opt := range rawOptions[pkg] {
-			if isExternalInternalOption(ctx, pkg, opt) {
-				private = append(private, key)
-			}
-		}
+		for key, opt := range rawOptions[pkg] { if isExternalInternalOption(ctx, pkg, opt) { private = append(private, key) } }
 	}
 	wb := &config.Workbench{
 		PublicDiagnostic: func(message string) string {
 			for _, key := range private {
 				if mentionsPrivate(message, key, deps) {
-					if strings.HasSuffix(message, ": cannot check without a materialized source tree") {
-						return "cannot check a private package without a materialized source tree"
-					}
+					if strings.HasSuffix(message, ": cannot check without a materialized source tree") { return "cannot check a private package without a materialized source tree" }
 					if target, _, ok := strings.Cut(message, ": "); ok && strings.HasPrefix(target, "conflicting OnConfigureDeps default for ") {
-						if !slices.ContainsFunc(private, func(k string) bool { return mentionsPrivate(target, k, deps) }) {
-							return target + ": private dependency involved"
-						}
+						if !slices.ContainsFunc(private, func(k string) bool { return mentionsPrivate(target, k, deps) }) { return target + ": private dependency involved" }
 					}
 					return "configuration issue in a private package or option"
 				}
@@ -263,9 +191,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			return message
 		},
 		ValidateEdit: func(pkg, key string, value any) error {
-			if hostPackages[pkg] {
-				return checkHostOption(pkg, key, value)
-			}
+			if hostPackages[pkg] { return checkHostOption(pkg, key, value) }
 			return nil
 		},
 		Check: draftChecker(ctx),
@@ -384,9 +310,7 @@ func buildWorkbenchScope(
 		}
 	}
 	currentTC := initialPreview.Toolchain
-	if !hasPreview {
-		currentTC = uCtx.Values().Toolchain
-	}
+	if !hasPreview { currentTC = uCtx.Values().Toolchain }
 	return config.WorkbenchScope{
 		Name:             name,
 		Install:          install,
@@ -430,25 +354,15 @@ func draftChecker(root *RuntimeContext) config.DraftChecker {
 	return func(ctx context.Context, next *config.ResolvedProjectConfig) (_ []string, err error) {
 		defer scriptcall.Recover(&err)
 		defer quiet.ProbeScope(true, true)()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if next == nil || len(next.Units) == 0 {
-			return nil, fmt.Errorf("no units to validate")
-		}
+		if err := ctx.Err(); err != nil { return nil, err }
+		if next == nil || len(next.Units) == 0 { return nil, fmt.Errorf("no units to validate") }
 		spec := next.Units[0]
-		if next.MultiUnit {
-			spec = &config.ResolvedUnit{Config: next.Leaf}
-		}
+		if next.MultiUnit { spec = &config.ResolvedUnit{Config: next.Leaf} }
 		work := newUnitRuntimeContext(template, spec)
 		bindDraftWorkspace(work)
 		work.Context, work.ResolvedConfig = ctx, next
-		if err := ApplyConfigured(work); err != nil {
-			return []string{err.Error()}, nil
-		}
-		if next.MultiUnit {
-			return validateMultiUnitConfigStrict(work, installedTools)
-		}
+		if err := ApplyConfigured(work); err != nil { return []string{err.Error()}, nil }
+		if next.MultiUnit { return validateMultiUnitConfigStrict(work, installedTools) }
 		return ValidateConfigStrict(work)
 	}
 }
@@ -467,9 +381,7 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 		wb.Resolved, wb.MultiUnit, wb.LeafConfig, wb.Description = r, r.MultiUnit, r.Leaf, r.Leaf.Description
 		for _, u := range r.Units {
 			scope := config.WorkbenchScope{Name: u.Name, Install: u.Install, Roots: u.Roots, Extends: u.Extends, Inherited: u.Inherited, LeafConfig: u.Leaf}
-			if !r.MultiUnit {
-				scope.DerivedOptions = ctx.DerivedOptions()
-			}
+			if !r.MultiUnit { scope.DerivedOptions = ctx.DerivedOptions() }
 			wb.Scopes = append(wb.Scopes, scope)
 		}
 	} else {

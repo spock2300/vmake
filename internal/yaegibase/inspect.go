@@ -27,9 +27,7 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 		"DefaultClient": reflect.ValueOf(&inspectionClient{}),
 	}
 	for _, exports := range []interp.Exports{inspectionStdlib(), inspectionBindings(extra), bindings} {
-		if err := i.Use(exports); err != nil {
-			return nil, fmt.Errorf("yaegi read-only bindings: %w", err)
-		}
+		if err := i.Use(exports); err != nil { return nil, fmt.Errorf("yaegi read-only bindings: %w", err) }
 	}
 	return i, nil
 }
@@ -51,19 +49,11 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 	out := make(interp.Exports)
 	for key, symbols := range src {
 		pkg := path.Dir(key)
-		if strings.HasPrefix(pkg, "github.com/traefik/yaegi/") {
-			continue
-		}
+		if strings.HasPrefix(pkg, "github.com/traefik/yaegi/") { continue }
 		bindings := make(map[string]reflect.Value, len(symbols))
 		for name, symbol := range symbols {
-			if pkg == "os/exec" && name == "Cmd" {
-				continue
-			}
-			if symbol.Kind() != reflect.Func && (pkg == "crypto/tls" || pkg == "net" || strings.HasPrefix(pkg, "net/") && pkg != "net/url") {
-				if pkg != "net/http" || !inspectionHTTPData(name) {
-					continue
-				}
-			}
+			if pkg == "os/exec" && name == "Cmd" { continue }
+			if symbol.Kind() != reflect.Func && (pkg == "crypto/tls" || pkg == "net" || strings.HasPrefix(pkg, "net/") && pkg != "net/url") { if pkg != "net/http" || !inspectionHTTPData(name) { continue } }
 			if pkg == "os" {
 				switch name {
 				case "Stdin":

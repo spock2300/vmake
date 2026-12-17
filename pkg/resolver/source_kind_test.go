@@ -21,11 +21,7 @@ func TestSourceKindNamesAndCompatibilitySpelling(t *testing.T) {
 		{registry, SourceKindRegistry},
 	}
 	for _, tc := range cases {
-		if got := tc.node.SourceKind(); got != tc.kind {
-			t.Errorf("%s: kind = %q, want %q", tc.node.ID, got, tc.kind)
-		}
-		if got := tc.node.SourceKind().String(); got != string(tc.kind) {
-			t.Errorf("%s: String = %q, want %q", tc.node.ID, got, tc.kind)
-		}
+		if got := tc.node.SourceKind(); got != tc.kind { t.Errorf("%s: kind = %q, want %q", tc.node.ID, got, tc.kind) }
+		if got := tc.node.SourceKind().String(); got != string(tc.kind) { t.Errorf("%s: String = %q, want %q", tc.node.ID, got, tc.kind) }
 	}
 }

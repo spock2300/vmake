@@ -31,9 +31,7 @@ func TestListGoFilesBuildConstraints(t *testing.T) {
 		"_ignored.go":               "package main\n",
 	}
 	for name, source := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0644); err != nil { t.Fatal(err) }
 	}
 	for _, test := range []struct {
 		goos   string
@@ -47,16 +45,10 @@ func TestListGoFilesBuildConstraints(t *testing.T) {
 			ctx := build.Default
 			ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = test.goos, test.goarch, false
 			got, err := listGoFiles(dir, ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for i := range got {
-				got[i] = filepath.Base(got[i])
-			}
+			if err != nil { t.Fatal(err) }
+			for i := range got { got[i] = filepath.Base(got[i]) }
 			sort.Strings(test.want)
-			if !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("files = %v, want %v", got, test.want)
-			}
+			if !reflect.DeepEqual(got, test.want) { t.Fatalf("files = %v, want %v", got, test.want) }
 		})
 	}
 }
@@ -67,14 +59,8 @@ func TestListGoFilesUsesHostPlatform(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	dir := t.TempDir()
 	name := "host_" + runtime.GOOS + "_" + runtime.GOARCH + ".go"
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("//go:build !cgo\n\npackage main\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("//go:build !cgo\n\npackage main\n"), 0644); err != nil { t.Fatal(err) }
 	got, err := ListGoFiles(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || filepath.Base(got[0]) != name {
-		t.Fatalf("host selection = %v, want %s", got, name)
-	}
+	if err != nil { t.Fatal(err) }
+	if len(got) != 1 || filepath.Base(got[0]) != name { t.Fatalf("host selection = %v, want %s", got, name) }
 }

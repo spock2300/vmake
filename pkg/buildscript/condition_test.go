@@ -26,12 +26,8 @@ func Main(p *api.Package){
 		t.Fatal(err)
 	}
 	p, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := api.BindEvalConfig(p, src.Name, dir); err == nil || !strings.Contains(err.Error(), "GetManager") {
-		t.Fatalf("compiler check: %v", err)
-	}
+	if err != nil { t.Fatal(err) }
+	if _, err := api.BindEvalConfig(p, src.Name, dir); err == nil || !strings.Contains(err.Error(), "GetManager") { t.Fatalf("compiler check: %v", err) }
 }
 
 func TestLateConditionalDependencyRejected(t *testing.T) {
@@ -45,15 +41,9 @@ func Main(p *api.Package){
 		t.Fatal(err)
 	}
 	p, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = api.BindEvalConfig(p, src.Name, dir); err == nil || !strings.Contains(err.Error(), "Main") {
-		t.Fatalf("late dependency declaration: %v", err)
-	}
-	if len(p.GetRequires().Get()) != 0 {
-		t.Fatal("declaration changed after discovery")
-	}
+	if err != nil { t.Fatal(err) }
+	if _, err = api.BindEvalConfig(p, src.Name, dir); err == nil || !strings.Contains(err.Error(), "Main") { t.Fatalf("late dependency declaration: %v", err) }
+	if len(p.GetRequires().Get()) != 0 { t.Fatal("declaration changed after discovery") }
 }
 
 func TestLoadConditionalDependencyScript(t *testing.T) {
@@ -74,30 +64,18 @@ func Main(p *api.Package){`+tc.body+`}`), 0644); err != nil {
 				t.Fatal(err)
 			}
 			p, err := LoadBuildScript(src)
-			if tc.name == "similar name" && err != nil && strings.Contains(err.Error(), "OnRequire was removed") {
-				t.Fatal(err)
-			}
+			if tc.name == "similar name" && err != nil && strings.Contains(err.Error(), "OnRequire was removed") { t.Fatal(err) }
 			if tc.want != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.want) {
-					t.Fatalf("want %q, got %v", tc.want, err)
-				}
+				if err == nil || !strings.Contains(err.Error(), tc.want) { t.Fatalf("want %q, got %v", tc.want, err) }
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			for mode, want := range map[string]string{"off": "", "on": "//a//b//c", "skip": "//other"} {
 				got := ""
 				deps, err := api.BindActiveRequires(p, map[string]any{"mode": mode, "enabled": true}, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, d := range deps {
-					got += d.Name
-				}
-				if got != want {
-					t.Fatalf("%s: %s, want %s", mode, got, want)
-				}
+				if err != nil { t.Fatal(err) }
+				for _, d := range deps { got += d.Name }
+				if got != want { t.Fatalf("%s: %s, want %s", mode, got, want) }
 			}
 		})
 	}

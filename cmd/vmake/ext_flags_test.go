@@ -62,17 +62,13 @@ func Main(ctx *plugin.Context) {
 				source = strings.NewReplacer("${ADD}", flags.add, "${GET}", flags.get).Replace(source)
 				writeExtensionFlagsPlugin(t, dir, "flags", source)
 				out, err := extensionCommand(t, dir, dir, "flags", "show")
-				if err != nil {
-					t.Fatalf("plugin flags: %v\n%s", err, out)
-				}
+				if err != nil { t.Fatalf("plugin flags: %v\n%s", err, out) }
 				for _, want := range []string{
 					"INITIALIZING=[]",
 					`COMMITTED=["first" "repeat" "repeat" "last"]`,
 					`AFTER=["first" "repeat" "repeat" "last" "late" "repeat" "repeat" "tail"]`,
 				} {
-					if !strings.Contains(out, want+"\n") {
-						t.Fatalf("missing %s:\n%s", want, out)
-					}
+					if !strings.Contains(out, want+"\n") { t.Fatalf("missing %s:\n%s", want, out) }
 				}
 			})
 		}
@@ -124,12 +120,8 @@ func Main(ctx *plugin.Context) {
 }
 `)
 	out, err := extensionCommand(t, dir, dir, "z-observer", "show")
-	if err != nil {
-		t.Fatalf("observe failed plugin: %v\n%s", err, out)
-	}
+	if err != nil { t.Fatalf("observe failed plugin: %v\n%s", err, out) }
 	for _, want := range []string{"expected initialization failure", "BEFORE=[]/[]/[]", "AFTER=[]/[]/[]"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("missing %q:\n%s", want, out)
-		}
+		if !strings.Contains(out, want) { t.Fatalf("missing %q:\n%s", want, out) }
 	}
 }

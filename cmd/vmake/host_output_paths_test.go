@@ -23,12 +23,8 @@ func Main(p *api.Package) {
 		"b/build.go":           fmt.Sprintf(script, `c.Target("compiled").SetKind(api.TargetBinary)`),
 		"c/build.go":           fmt.Sprintf(script, `c.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput("@b://b:compiled")`),
 	})
-	if out, err, code := runCLI(t, project, state, nil, "inspect", "--unit", "a"); code != 0 {
-		t.Fatalf("pure unit: %s\n%s", out, err)
-	}
-	if out, err, code := runCLI(t, project, state, nil, "inspect", "--unit", "c"); code == 0 || !strings.Contains(out+err, "//b") {
-		t.Fatalf("missing upstream compiler: exit %d: %s\n%s", code, out, err)
-	}
+	if out, err, code := runCLI(t, project, state, nil, "inspect", "--unit", "a"); code != 0 { t.Fatalf("pure unit: %s\n%s", out, err) }
+	if out, err, code := runCLI(t, project, state, nil, "inspect", "--unit", "c"); code == 0 || !strings.Contains(out+err, "//b") { t.Fatalf("missing upstream compiler: exit %d: %s\n%s", code, out, err) }
 }
 
 func TestHostRedeclarationKeepsOnlyFinalUnitEdges(t *testing.T) {
@@ -57,13 +53,9 @@ func Main(p *api.Package) {
 }`,
 	})
 	out, err, code := runCLI(t, project, t.TempDir(), nil, "inspect", "--unit", "consumer")
-	if code != 0 {
-		t.Fatalf("inspect: %s\n%s", out, err)
-	}
+	if code != 0 { t.Fatalf("inspect: %s\n%s", out, err) }
 	units := decodeInspectEnvelope(t, out).Data.Units
-	if len(units) != 2 || units[0].Name != "final" || units[1].Name != "consumer" || len(units[1].DependsOn) != 1 || units[1].DependsOn[0] != "final" {
-		t.Fatalf("unexpected unit closure: %+v", units)
-	}
+	if len(units) != 2 || units[0].Name != "final" || units[1].Name != "consumer" || len(units[1].DependsOn) != 1 || units[1].DependsOn[0] != "final" { t.Fatalf("unexpected unit closure: %+v", units) }
 }
 
 func TestHostNamedOutputConsumedAtInspectedPath(t *testing.T) {
@@ -79,9 +71,7 @@ func TestHostNamedOutputConsumedAtInspectedPath(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			project, state := canonicalTempDir(t), t.TempDir()
-			if tc.missing {
-				t.Setenv("PATH", t.TempDir())
-			}
+			if tc.missing { t.Setenv("PATH", t.TempDir()) }
 			requireProducer := `p.AddRequires("//producer")`
 			producerRef, localDep := "//producer:pack", `.AddDeps("//producer:pack")`
 			if tc.crossUnit {
@@ -139,48 +129,28 @@ func Main(p *api.Package) {
 			writeCLIFiles(t, project, files)
 			stdout, stderr, code := runCLI(t, project, state, nil, append([]string{"inspect"}, unitArgs...)...)
 			if tc.missing && tc.mixed {
-				if code == 0 || !strings.Contains(stdout+stderr, "//producer") {
-					t.Fatalf("missing compiler: exit %d\n%s\n%s", code, stdout, stderr)
-				}
+				if code == 0 || !strings.Contains(stdout+stderr, "//producer") { t.Fatalf("missing compiler: exit %d\n%s\n%s", code, stdout, stderr) }
 				return
 			}
-			if code != 0 {
-				t.Fatalf("inspect: %s\n%s", stdout, stderr)
-			}
+			if code != 0 { t.Fatalf("inspect: %s\n%s", stdout, stderr) }
 			data := decodeInspectEnvelope(t, stdout).Data
 			if tc.multi {
 				wantUnits := 1
-				if tc.crossUnit {
-					wantUnits = 2
-				}
-				if len(data.Units) != wantUnits || (tc.crossUnit && data.Units[0].Name != "tools") {
-					t.Fatalf("units: %+v", data.Units)
-				}
+				if tc.crossUnit { wantUnits = 2 }
+				if len(data.Units) != wantUnits || (tc.crossUnit && data.Units[0].Name != "tools") { t.Fatalf("units: %+v", data.Units) }
 				data = &inspectData{Packages: data.Units[0].Packages}
 			}
 			pkg := inspectPackageNamed(t, data, "//producer")
 			target := inspectTargetNamed(t, pkg, "pack")
 			out := target.NamedOutputs["payload"]
 			wantCalls := 1.
-			if tc.mixed {
-				wantCalls = 2
-			}
-			if got := target.ActionInputs["declarations"]; got != wantCalls {
-				t.Fatalf("OnBuild declarations = %v, want %v", got, wantCalls)
-			}
-			if !filepath.IsAbs(out) || len(target.Outputs) != 1 || target.Outputs[0] != out {
-				t.Fatalf("inspect outputs %v / %q", target.Outputs, out)
-			}
-			if _, err := os.Stat(out); !os.IsNotExist(err) {
-				t.Fatalf("unexpected inspect output: %v", err)
-			}
+			if tc.mixed { wantCalls = 2 }
+			if got := target.ActionInputs["declarations"]; got != wantCalls { t.Fatalf("OnBuild declarations = %v, want %v", got, wantCalls) }
+			if !filepath.IsAbs(out) || len(target.Outputs) != 1 || target.Outputs[0] != out { t.Fatalf("inspect outputs %v / %q", target.Outputs, out) }
+			if _, err := os.Stat(out); !os.IsNotExist(err) { t.Fatalf("unexpected inspect output: %v", err) }
 			stdout, stderr, code = runCLI(t, project, state, nil, append([]string{"build", "--install"}, unitArgs...)...)
-			if code != 0 {
-				t.Fatalf("build: %s\n%s", stdout, stderr)
-			}
-			if got := string(demandFile(t, filepath.Join(project, "install", "consumed.txt"))); got != out+"\npayload:"+out {
-				t.Fatalf("reported %q, consumed %q", out, got)
-			}
+			if code != 0 { t.Fatalf("build: %s\n%s", stdout, stderr) }
+			if got := string(demandFile(t, filepath.Join(project, "install", "consumed.txt"))); got != out+"\npayload:"+out { t.Fatalf("reported %q, consumed %q", out, got) }
 		})
 	}
 }

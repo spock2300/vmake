@@ -43,9 +43,7 @@ type EvaluatedUnit struct {
 
 func LoadWorkspace(ctx context.Context, p ResolveParams, locks *storage.Session) (*LoadedWorkspace, error) {
 	rc := NewContext(p)
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	if ctx == nil { ctx = context.Background() }
 	rc.Context = ctx
 	rc.Locks = locks
 	if err := Require(rc); err != nil {
@@ -60,32 +58,22 @@ func LoadWorkspace(ctx context.Context, p ResolveParams, locks *storage.Session)
 }
 
 func (ws *LoadedWorkspace) Close() {
-	if ws == nil || ws.root == nil {
-		return
-	}
-	if ws.root.Resolver != nil {
-		ws.root.Resolver.Close()
-	}
+	if ws == nil || ws.root == nil { return }
+	if ws.root.Resolver != nil { ws.root.Resolver.Close() }
 }
 
 func (ws *LoadedWorkspace) RootContext() *RuntimeContext {
-	if ws == nil {
-		return nil
-	}
+	if ws == nil { return nil }
 	return ws.root
 }
 
 func (ws *LoadedWorkspace) ConfigSession() *config.ConfigSession {
-	if ws == nil || ws.root == nil {
-		return nil
-	}
+	if ws == nil || ws.root == nil { return nil }
 	return ws.root.editSession()
 }
 
 func (ws *LoadedWorkspace) Workbench() *config.Workbench {
-	if ws == nil || ws.root == nil {
-		return nil
-	}
+	if ws == nil || ws.root == nil { return nil }
 	return buildConfigWorkbench(ws.root, true)
 }
 
@@ -94,17 +82,11 @@ func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, err
 }
 
 func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess) ([]*EvaluatedUnit, error) {
-	if ws == nil || ws.root == nil {
-		return nil, fmt.Errorf("workspace is not initialized")
-	}
+	if ws == nil || ws.root == nil { return nil, fmt.Errorf("workspace is not initialized") }
 	root := ws.root
-	if err := CollectStaticConfig(root); err != nil {
-		return nil, err
-	}
+	if err := CollectStaticConfig(root); err != nil { return nil, err }
 	resolved := opts.Resolved
-	if resolved == nil {
-		resolved = root.ResolvedConfig
-	}
+	if resolved == nil { resolved = root.ResolvedConfig }
 	if resolved == nil {
 		u := &config.ResolvedUnit{
 			Name:    config.DefaultUnitName,
@@ -123,34 +105,22 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 	}
 
 	unitErr := func(unit string, err error) error {
-		if !resolved.MultiUnit {
-			return err
-		}
+		if !resolved.MultiUnit { return err }
 		return fmt.Errorf("unit %q: %w", unit, err)
 	}
 
 	unitsByName := make(map[string]*RuntimeContext, len(resolved.Units))
-	for _, uSpec := range resolved.Units {
-		unitsByName[uSpec.Name] = newUnitRuntimeContext(root, uSpec)
-	}
+	for _, uSpec := range resolved.Units { unitsByName[uSpec.Name] = newUnitRuntimeContext(root, uSpec) }
 
-	if len(opts.Overrides) > 0 {
-		if err := applyUnitOverrides(resolved, unitsByName, opts.Overrides); err != nil {
-			return nil, &OverrideError{Err: err}
-		}
-	}
+	if len(opts.Overrides) > 0 { if err := applyUnitOverrides(resolved, unitsByName, opts.Overrides); err != nil { return nil, &OverrideError{Err: err} } }
 
 	out := make([]*EvaluatedUnit, 0, len(resolved.UnitOrder))
 	for _, uName := range resolved.UnitOrder {
 		uSpec := resolved.UnitMap[uName]
 		uCtx := unitsByName[uName]
-		if err := ApplyConfigured(uCtx); err != nil {
-			return nil, unitErr(uName, err)
-		}
+		if err := ApplyConfigured(uCtx); err != nil { return nil, unitErr(uName, err) }
 		pre, err := prepareBuildUnit(uCtx, opts.LogFilter, access)
-		if err != nil {
-			return nil, unitErr(uName, err)
-		}
+		if err != nil { return nil, unitErr(uName, err) }
 		out = append(out, &EvaluatedUnit{
 			Name:    uSpec.Name,
 			Install: uSpec.Install,
@@ -167,27 +137,17 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 	sessions := make(map[string]*config.ConfigSession)
 	apply := func(name string, o EphemeralOverride) error {
 		ctx := units[name]
-		if sessions[name] == nil {
-			sessions[name] = ctx.editSession()
-		}
+		if sessions[name] == nil { sessions[name] = ctx.editSession() }
 		_, err := editConfig(ctx, sessions[name], ConfigMutation{Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}}})
-		if err != nil {
-			return fmt.Errorf("unit %q: %w", name, err)
-		}
+		if err != nil { return fmt.Errorf("unit %q: %w", name, err) }
 		return nil
 	}
 	for _, o := range overrides {
 		if o.Unit != "" {
-			if !resolved.MultiUnit {
-				return fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", o.Unit)
-			}
+			if !resolved.MultiUnit { return fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", o.Unit) }
 			uCtx := units[o.Unit]
-			if uCtx == nil {
-				return fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(resolved.UnitOrder, ", "))
-			}
-			if err := apply(o.Unit, o); err != nil {
-				return err
-			}
+			if uCtx == nil { return fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(resolved.UnitOrder, ", ")) }
+			if err := apply(o.Unit, o); err != nil { return err }
 			continue
 		}
 		matched := 0
@@ -198,40 +158,26 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 				lastErr = err
 				continue
 			}
-			if err := apply(uName, o); err != nil {
-				return err
-			}
+			if err := apply(uName, o); err != nil { return err }
 			matched++
 		}
 		if matched == 0 {
-			if lastErr != nil {
-				return lastErr
-			}
+			if lastErr != nil { return lastErr }
 			key := o.Opt
-			if o.Pkg != "" {
-				key = o.Pkg + ":" + o.Opt
-			}
+			if o.Pkg != "" { key = o.Pkg + ":" + o.Opt }
 			return fmt.Errorf("option %q not found in any active build unit", key)
 		}
 	}
 	for _, name := range resolved.UnitOrder {
-		if session := sessions[name]; session != nil {
-			if err := CommitConfig(units[name], session, nil); err != nil {
-				return fmt.Errorf("unit %q: %w", name, err)
-			}
-		}
+		if session := sessions[name]; session != nil { if err := CommitConfig(units[name], session, nil); err != nil { return fmt.Errorf("unit %q: %w", name, err) } }
 	}
 	return nil
 }
 
 func (ctx *RuntimeContext) Workspace() *LoadedWorkspace {
-	if ctx == nil {
-		return nil
-	}
+	if ctx == nil { return nil }
 	if ctx.ws == nil {
-		if ctx.staticFacts == nil {
-			ctx.staticFacts = newStaticPackageFacts()
-		}
+		if ctx.staticFacts == nil { ctx.staticFacts = newStaticPackageFacts() }
 		ctx.ws = &LoadedWorkspace{
 			root:          ctx,
 			staticFacts:   ctx.staticFacts,
@@ -239,86 +185,48 @@ func (ctx *RuntimeContext) Workspace() *LoadedWorkspace {
 		}
 	}
 	if ctx.ws.staticFacts == nil {
-		if ctx.staticFacts == nil {
-			ctx.staticFacts = newStaticPackageFacts()
-		}
+		if ctx.staticFacts == nil { ctx.staticFacts = newStaticPackageFacts() }
 		ctx.ws.staticFacts = ctx.staticFacts
 	}
-	if ctx.staticFacts == nil {
-		ctx.staticFacts = ctx.ws.staticFacts
-	}
+	if ctx.staticFacts == nil { ctx.staticFacts = ctx.ws.staticFacts }
 	return ctx.ws
 }
 
 func (ctx *RuntimeContext) Close() {
-	if ctx == nil {
-		return
-	}
+	if ctx == nil { return }
 	if ctx.ws != nil {
 		ctx.ws.Close()
 		return
 	}
-	if ctx.Resolver != nil {
-		ctx.Resolver.Close()
-	}
+	if ctx.Resolver != nil { ctx.Resolver.Close() }
 }
 
 func (ctx *RuntimeContext) packageDeps(name string) []string {
-	if ctx == nil {
-		return nil
-	}
+	if ctx == nil { return nil }
 	return depsForNode(ctx.DepGraph, ctx.activeDeps, name)
 }
 
 func (ctx *RuntimeContext) packageOrder() []string {
-	if ctx == nil {
-		return nil
-	}
-	if len(ctx.activeOrder) > 0 {
-		return ctx.activeOrder
-	}
-	if ctx.Resolver != nil {
-		return ctx.Resolver.GetOrder()
-	}
-	if ctx.DepGraph != nil {
-		return ctx.DepGraph.Order
-	}
+	if ctx == nil { return nil }
+	if len(ctx.activeOrder) > 0 { return ctx.activeOrder }
+	if ctx.Resolver != nil { return ctx.Resolver.GetOrder() }
+	if ctx.DepGraph != nil { return ctx.DepGraph.Order }
 	return nil
 }
 
 func (ctx *RuntimeContext) kconfigPresetFor(pkgName string) string {
-	if ctx == nil {
-		return ""
-	}
-	if ctx.kconfigPresets != nil {
-		if preset := ctx.kconfigPresets[pkgName]; preset != "" {
-			return preset
-		}
-	}
-	if ctx.Config != nil {
-		if preset := config.GetEntry(ctx.Config, pkgName).SelectedPreset; preset != "" {
-			return preset
-		}
-	}
+	if ctx == nil { return "" }
+	if ctx.kconfigPresets != nil { if preset := ctx.kconfigPresets[pkgName]; preset != "" { return preset } }
+	if ctx.Config != nil { if preset := config.GetEntry(ctx.Config, pkgName).SelectedPreset; preset != "" { return preset } }
 	if entries := ctx.facts().kconfigs[pkgName]; len(entries) > 0 {
-		if preset := entries[0].SelectedPreset(); preset != "" {
-			return preset
-		}
+		if preset := entries[0].SelectedPreset(); preset != "" { return preset }
 		return entries[0].DefaultPreset()
 	}
 	return ""
 }
 
 func depsForNode(graph *resolver.Graph, activeDeps map[string][]string, name string) []string {
-	if activeDeps != nil {
-		if deps, ok := activeDeps[name]; ok {
-			return deps
-		}
-	}
-	if graph != nil {
-		if node := graph.Packages[name]; node != nil {
-			return node.Deps
-		}
-	}
+	if activeDeps != nil { if deps, ok := activeDeps[name]; ok { return deps } }
+	if graph != nil { if node := graph.Packages[name]; node != nil { return node.Deps } }
 	return nil
 }

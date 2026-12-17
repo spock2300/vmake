@@ -16,9 +16,7 @@ func TestConditionDeclarationIsImmutable(t *testing.T) {
 	deps[0] = "//wrong"
 	p.GetRequires().Get()[0].Name = "//wrong"
 	want := []RequireInfo{{Name: "//a"}, {Name: "//a"}}
-	if got, err := BindActiveRequires(p, map[string]any{"board": "a", "off": false}, nil); err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
+	if got, err := BindActiveRequires(p, map[string]any{"board": "a", "off": false}, nil); err != nil || !reflect.DeepEqual(got, want) { t.Fatalf("got %v, want %v", got, want) }
 }
 func TestInvalidDependencyConditions(t *testing.T) {
 	p := NewPackage()

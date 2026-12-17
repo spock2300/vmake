@@ -23,9 +23,7 @@ func mouseTestModel(opts map[string]*api.Option) Model {
 func mouseTestPosition(t *testing.T, view, text string) (int, int) {
 	t.Helper()
 	for y, line := range strings.Split(stripAnsi(view), "\n") {
-		if i := strings.Index(line, text); i >= 0 {
-			return lipgloss.Width(line[:i]), y
-		}
+		if i := strings.Index(line, text); i >= 0 { return lipgloss.Width(line[:i]), y }
 	}
 	t.Fatalf("rendered view does not contain %q:\n%s", text, stripAnsi(view))
 	return 0, 0
@@ -36,9 +34,7 @@ func mouseTestClick(x, y int) tea.MouseMsg {
 }
 
 func mouseTestWheel(x, y int, down bool) tea.MouseMsg {
-	if down {
-		return tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress}
-	}
+	if down { return tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress} }
 	return tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress}
 }
 
@@ -64,48 +60,30 @@ func TestMouseOptionActions(t *testing.T) {
 				def = 12
 			}
 			opt := mkOpt("target_option", typ, def)
-			if typ == api.OptionChoice {
-				opt.SetValues("first-value", "second-value")
-			}
+			if typ == api.OptionChoice { opt.SetValues("first-value", "second-value") }
 			m := mouseTestModel(map[string]*api.Option{
 				"first_option":  mkOpt("first_option", api.OptionBool, false),
 				"target_option": opt,
 			})
 			mouseTestClickText(t, &m, "target_option")
-			if m.focusArea != 1 || m.optCursor != 1 {
-				t.Fatalf("click did not select target: focus=%d cursor=%d", m.focusArea, m.optCursor)
-			}
-			if m.getValue("first_option") != false {
-				t.Fatal("click changed a different option")
-			}
+			if m.focusArea != 1 || m.optCursor != 1 { t.Fatalf("click did not select target: focus=%d cursor=%d", m.focusArea, m.optCursor) }
+			if m.getValue("first_option") != false { t.Fatal("click changed a different option") }
 			switch typ {
 			case api.OptionBool:
-				if m.getValue("target_option") != true || !m.ed().HasChanges() {
-					t.Fatal("bool click did not toggle and mark changes")
-				}
+				if m.getValue("target_option") != true || !m.ed().HasChanges() { t.Fatal("bool click did not toggle and mark changes") }
 			case api.OptionChoice:
-				if m.overlay != overlayChoice || m.choiceOpt != "target_option" || m.getValue("target_option") != def {
-					t.Fatal("choice click should open its selector without changing the value")
-				}
+				if m.overlay != overlayChoice || m.choiceOpt != "target_option" || m.getValue("target_option") != def { t.Fatal("choice click should open its selector without changing the value") }
 				mouseTestClickText(t, &m, "second-value")
-				if m.overlay != overlayNone || m.getValue("target_option") != "second-value" {
-					t.Fatal("clicking a choice did not commit and close")
-				}
+				if m.overlay != overlayNone || m.getValue("target_option") != "second-value" { t.Fatal("clicking a choice did not commit and close") }
 			case api.OptionString, api.OptionInt:
-				if !m.editing || m.editInput != fmt.Sprint(def) || m.getValue("target_option") != def {
-					t.Fatalf("click did not begin editing current value: editing=%t input=%q", m.editing, m.editInput)
-				}
+				if !m.editing || m.editInput != fmt.Sprint(def) || m.getValue("target_option") != def { t.Fatalf("click did not begin editing current value: editing=%t input=%q", m.editing, m.editInput) }
 				m.handleKey(tea.KeyMsg{Type: tea.KeyCtrlA})
 				m.handleKey(tea.KeyMsg{Type: tea.KeyCtrlK})
 				m.handleKey(keyRunes("7"))
 				m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
 				want := any("7")
-				if typ == api.OptionInt {
-					want = 7
-				}
-				if m.editing || m.getValue("target_option") != want {
-					t.Fatalf("keyboard commit after mouse edit = %v, want %v", m.getValue("target_option"), want)
-				}
+				if typ == api.OptionInt { want = 7 }
+				if m.editing || m.getValue("target_option") != want { t.Fatalf("keyboard commit after mouse edit = %v, want %v", m.getValue("target_option"), want) }
 			}
 		})
 	}
@@ -117,23 +95,15 @@ func TestMouseOptionWholeRowAndGroupMapping(t *testing.T) {
 		"second_bool": mkOpt("second_bool", api.OptionBool, false).SetGroup("B group").SetDescription("click description"),
 	})
 	mouseTestClickText(t, &m, "B group")
-	if m.focusArea != 1 || m.ed().HasChanges() || m.optCursor != 0 {
-		t.Fatalf("group click must only focus options: focus=%d changed=%t cursor=%d", m.focusArea, m.ed().HasChanges(), m.optCursor)
-	}
+	if m.focusArea != 1 || m.ed().HasChanges() || m.optCursor != 0 { t.Fatalf("group click must only focus options: focus=%d changed=%t cursor=%d", m.focusArea, m.ed().HasChanges(), m.optCursor) }
 	mouseTestClickText(t, &m, "click description")
-	if m.optCursor != 1 || m.getValue("second_bool") != true || m.getValue("first_bool") != false {
-		t.Fatal("description click did not operate on its option across group headers")
-	}
+	if m.optCursor != 1 || m.getValue("second_bool") != true || m.getValue("first_bool") != false { t.Fatal("description click did not operate on its option across group headers") }
 	x, y := mouseTestPosition(t, m.View(), "second_bool")
 	m.Update(mouseTestClick(x-1, y))
-	if m.getValue("second_bool") != false {
-		t.Fatal("click on row padding did not toggle the option")
-	}
+	if m.getValue("second_bool") != false { t.Fatal("click on row padding did not toggle the option") }
 	_, y = mouseTestPosition(t, m.View(), "second_bool")
 	m.Update(mouseTestClick(x, y+1))
-	if m.getValue("second_bool") != false || m.optCursor != 1 {
-		t.Fatal("blank row changed the selected option")
-	}
+	if m.getValue("second_bool") != false || m.optCursor != 1 { t.Fatal("blank row changed the selected option") }
 }
 
 func TestMouseVisibleOptionsIgnoreHiddenRows(t *testing.T) {
@@ -142,9 +112,7 @@ func TestMouseVisibleOptionsIgnoreHiddenRows(t *testing.T) {
 		"b_target": mkOpt("b_target", api.OptionBool, false).SetGroup("B group"),
 	})
 	mouseTestClickText(t, &m, "b_target")
-	if m.optCursor != 0 || m.getValue("b_target") != true || m.getValue("a_hidden") != false {
-		t.Fatal("hidden option or its group displaced the visible option hitbox")
-	}
+	if m.optCursor != 0 || m.getValue("b_target") != true || m.getValue("a_hidden") != false { t.Fatal("hidden option or its group displaced the visible option hitbox") }
 }
 
 func TestMouseOptionRowsWithLongText(t *testing.T) {
@@ -154,18 +122,14 @@ func TestMouseOptionRowsWithLongText(t *testing.T) {
 	})
 	m.width = 60
 	mouseTestClickText(t, &m, "target")
-	if m.getValue("target") != true || m.editing {
-		t.Fatal("preceding long option text displaced the target option hitbox")
-	}
+	if m.getValue("target") != true || m.editing { t.Fatal("preceding long option text displaced the target option hitbox") }
 }
 
 func TestMousePresetAndMenuconfigActions(t *testing.T) {
 	for _, withOptions := range []bool{false, true} {
 		t.Run(fmt.Sprintf("options=%t", withOptions), func(t *testing.T) {
 			opts := map[string]*api.Option{}
-			if withOptions {
-				opts["enabled"] = mkOpt("enabled", api.OptionBool, false).SetGroup("Build")
-			}
+			if withOptions { opts["enabled"] = mkOpt("enabled", api.OptionBool, false).SetGroup("Build") }
 			m := mouseTestModel(opts)
 			entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SelectPreset("first_defconfig")
 			m.ed().KConfigs = map[string][]*api.KConfigEntry{"app": {entry}}
@@ -174,17 +138,13 @@ func TestMousePresetAndMenuconfigActions(t *testing.T) {
 				t.Fatalf("preset click did not cycle and mark changes: preset=%q focus=%d changes=%t", m.currentPreset(), m.focusArea, m.ed().HasChanges())
 			}
 			cmd := mouseTestClickText(t, &m, "menuconfig")
-			if cmd == nil || !m.runningMenuconfig {
-				t.Fatal("menuconfig click did not start its command flow")
-			}
+			if cmd == nil || !m.runningMenuconfig { t.Fatal("menuconfig click did not start its command flow") }
 		})
 	}
 	t.Run("menuconfig_without_presets", func(t *testing.T) {
 		m := mouseTestModel(nil)
 		m.ed().KConfigs = map[string][]*api.KConfigEntry{"app": {&api.KConfigEntry{}}}
-		if cmd := mouseTestClickText(t, &m, "menuconfig"); cmd == nil || !m.runningMenuconfig {
-			t.Fatal("menuconfig-only row is not clickable")
-		}
+		if cmd := mouseTestClickText(t, &m, "menuconfig"); cmd == nil || !m.runningMenuconfig { t.Fatal("menuconfig-only row is not clickable") }
 	})
 }
 
@@ -193,18 +153,12 @@ func TestMousePresetChangesSurviveOptionResetAndClearOnRevert(t *testing.T) {
 	entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SelectPreset("first_defconfig")
 	m.ed().KConfigs = map[string][]*api.KConfigEntry{"app": {entry}}
 	mouseTestClickText(t, &m, "first_defconfig")
-	if !m.ed().HasChanges() {
-		t.Fatal("changing the preset did not mark unsaved changes")
-	}
+	if !m.ed().HasChanges() { t.Fatal("changing the preset did not mark unsaved changes") }
 	mouseTestClickText(t, &m, "enabled")
 	m.handleKey(keyRunes("r"))
-	if m.getValue("enabled") != false || m.currentPreset() != "second_defconfig" || !m.ed().HasChanges() {
-		t.Fatal("resetting an option cleared the pending preset change")
-	}
+	if m.getValue("enabled") != false || m.currentPreset() != "second_defconfig" || !m.ed().HasChanges() { t.Fatal("resetting an option cleared the pending preset change") }
 	mouseTestClickText(t, &m, "second_defconfig")
-	if m.currentPreset() != "first_defconfig" || m.ed().HasChanges() {
-		t.Fatal("cycling back to the original preset did not clear unsaved changes")
-	}
+	if m.currentPreset() != "first_defconfig" || m.ed().HasChanges() { t.Fatal("cycling back to the original preset did not clear unsaved changes") }
 }
 
 func TestMouseEditingClickAndWheelBehavior(t *testing.T) {
@@ -220,9 +174,7 @@ func TestMouseEditingClickAndWheelBehavior(t *testing.T) {
 			mouseTestClickText(t, &m, "edit_option")
 			x, y := mouseTestPosition(t, m.View(), "edit_option")
 			m.Update(mouseTestWheel(x, y, true))
-			if !m.editing || m.editInput != input || m.editCursor != cursor || m.optCursor != 0 {
-				t.Fatal("same-row click or wheel changed editing state or input cursor")
-			}
+			if !m.editing || m.editInput != input || m.editCursor != cursor || m.optCursor != 0 { t.Fatal("same-row click or wheel changed editing state or input cursor") }
 			switch outside {
 			case "other_option":
 				mouseTestClickText(t, &m, "other_option")
@@ -231,9 +183,7 @@ func TestMouseEditingClickAndWheelBehavior(t *testing.T) {
 			case "footer":
 				m.Update(mouseTestClick(0, m.height-1))
 			}
-			if m.editing || m.getValue("edit_option") != "initial" || m.getValue("other_option") != false || m.ed().HasChanges() {
-				t.Fatal("outside click must cancel input without applying another action")
-			}
+			if m.editing || m.getValue("edit_option") != "initial" || m.getValue("other_option") != false || m.ed().HasChanges() { t.Fatal("outside click must cancel input without applying another action") }
 		})
 	}
 }
@@ -254,17 +204,11 @@ func TestMouseEditingCursorVisibleInSmallTerminal(t *testing.T) {
 						t.Helper()
 						view := m.View()
 						x, y := mouseTestPosition(t, view, "▎")
-						if x < 0 || x >= m.width || y < 0 || y >= m.height {
-							t.Fatalf("input cursor (%d,%d) is outside %dx%d screen:\n%s", x, y, m.width, m.height, stripAnsi(view))
-						}
+						if x < 0 || x >= m.width || y < 0 || y >= m.height { t.Fatalf("input cursor (%d,%d) is outside %dx%d screen:\n%s", x, y, m.width, m.height, stripAnsi(view)) }
 						input, cursor := m.editInput, m.editCursor
 						m.Update(mouseTestClick(x, y))
-						if !m.editing || m.editInput != input || m.editCursor != cursor {
-							t.Fatal("clicking the visible edit continuation cancelled or changed the input")
-						}
-						if m.getValue("long_option_string") != initial || m.ed().HasChanges() {
-							t.Fatal("cursor movement or continuation click committed an edit")
-						}
+						if !m.editing || m.editInput != input || m.editCursor != cursor { t.Fatal("clicking the visible edit continuation cancelled or changed the input") }
+						if m.getValue("long_option_string") != initial || m.ed().HasChanges() { t.Fatal("cursor movement or continuation click committed an edit") }
 					}
 					checkCursor()
 					for _, key := range []tea.KeyType{tea.KeyLeft, tea.KeyHome, tea.KeyRight, tea.KeyEnd} {
@@ -289,9 +233,7 @@ func TestMouseIgnoresReleaseMotionAndOtherButtons(t *testing.T) {
 			m := mouseTestModel(map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)})
 			event.X, event.Y = mouseTestPosition(t, m.View(), "enabled")
 			m.Update(event)
-			if m.getValue("enabled") != false || m.ed().HasChanges() {
-				t.Fatal("non-click mouse event activated the option row")
-			}
+			if m.getValue("enabled") != false || m.ed().HasChanges() { t.Fatal("non-click mouse event activated the option row") }
 		})
 	}
 }
@@ -309,17 +251,13 @@ func TestMouseOptionsAfterResizeAndLongHeader(t *testing.T) {
 				m.optCursor = 1
 				before := m.getValue("second")
 				mouseTestClickText(t, &m, "second")
-				if m.getValue("second") == before || m.getValue("first") != false {
-					t.Fatalf("%dx%d: click missed visible selected option", size[0], size[1])
-				}
+				if m.getValue("second") == before || m.getValue("first") != false { t.Fatalf("%dx%d: click missed visible selected option", size[0], size[1]) }
 			}
 			m.workDir = "/home/用户/项目/嵌入式固件/very/deeply/nested/build/working/directory"
 			m.Update(tea.WindowSizeMsg{Width: 60, Height: 28})
 			before := m.getValue("second")
 			mouseTestClickText(t, &m, "second")
-			if m.getValue("second") == before {
-				t.Fatal("wrapped header displaced option click")
-			}
+			if m.getValue("second") == before { t.Fatal("wrapped header displaced option click") }
 		})
 	}
 }
@@ -335,43 +273,25 @@ func TestMouseOptionsWheelMovesSelection(t *testing.T) {
 	x, y := mouseTestPosition(t, m.View(), "option_00")
 	m.Update(mouseTestWheel(x, y, true))
 	m.View()
-	if m.optCursor != 1 || m.focusArea != 1 || m.treeOff != 0 || m.ed().HasChanges() {
-		t.Fatalf("option wheel did not move selection: cursor=%d focus=%d treeOff=%d", m.optCursor, m.focusArea, m.treeOff)
-	}
-	for range 100 {
-		m.Update(mouseTestWheel(x, y, true))
-	}
+	if m.optCursor != 1 || m.focusArea != 1 || m.treeOff != 0 || m.ed().HasChanges() { t.Fatalf("option wheel did not move selection: cursor=%d focus=%d treeOff=%d", m.optCursor, m.focusArea, m.treeOff) }
+	for range 100 { m.Update(mouseTestWheel(x, y, true)) }
 	last := m.totalOptRows() - 1
-	if m.optCursor != last {
-		t.Fatalf("wheel down cursor=%d, want %d", m.optCursor, last)
-	}
-	if view := stripAnsi(m.View()); !strings.Contains(view, "option_17") {
-		t.Fatalf("wheel did not keep the selected option visible:\n%s", view)
-	}
-	if m.getValue("option_17") != false {
-		t.Fatal("wheel changed an option value")
-	}
+	if m.optCursor != last { t.Fatalf("wheel down cursor=%d, want %d", m.optCursor, last) }
+	if view := stripAnsi(m.View()); !strings.Contains(view, "option_17") { t.Fatalf("wheel did not keep the selected option visible:\n%s", view) }
+	if m.getValue("option_17") != false { t.Fatal("wheel changed an option value") }
 	view := stripAnsi(m.View())
 	for row, line := range strings.Split(view, "\n") {
 		if i := strings.Index(line, "/18 "); i >= 0 {
 			cursor := m.optCursor
 			m.Update(mouseTestClick(lipgloss.Width(line[:i]), row))
-			if m.ed().HasChanges() || m.optCursor != cursor {
-				t.Fatal("scroll indicator click activated an option")
-			}
+			if m.ed().HasChanges() || m.optCursor != cursor { t.Fatal("scroll indicator click activated an option") }
 			break
 		}
 	}
 	mouseTestClickText(t, &m, "option_17")
-	if m.getValue("option_17") != true {
-		t.Fatal("selected option click did not map past group rows")
-	}
-	for range 100 {
-		m.Update(mouseTestWheel(x, y, false))
-	}
-	if m.optCursor != 0 {
-		t.Fatalf("wheel up cursor=%d, want 0", m.optCursor)
-	}
+	if m.getValue("option_17") != true { t.Fatal("selected option click did not map past group rows") }
+	for range 100 { m.Update(mouseTestWheel(x, y, false)) }
+	if m.optCursor != 0 { t.Fatalf("wheel up cursor=%d, want 0", m.optCursor) }
 	mouseTestPosition(t, m.View(), "option_00")
 }
 
@@ -388,36 +308,20 @@ func TestMouseTreeWheelMovesSelection(t *testing.T) {
 	x, y := mouseTestPosition(t, m.View(), "pkg_00")
 	m.Update(mouseTestWheel(x, y, true))
 	m.View()
-	if m.treeCursor != 1 || m.selectedPkg != "pkg_00" || m.focusArea != 0 {
-		t.Fatalf("tree wheel did not move selection: cursor=%d selected=%q focus=%d", m.treeCursor, m.selectedPkg, m.focusArea)
-	}
-	for range 100 {
-		m.Update(mouseTestWheel(x, y, true))
-	}
+	if m.treeCursor != 1 || m.selectedPkg != "pkg_00" || m.focusArea != 0 { t.Fatalf("tree wheel did not move selection: cursor=%d selected=%q focus=%d", m.treeCursor, m.selectedPkg, m.focusArea) }
+	for range 100 { m.Update(mouseTestWheel(x, y, true)) }
 	last := len(m.flat) - 1
-	if m.treeCursor != last || m.selectedPkg != "pkg_19" {
-		t.Fatalf("wheel down cursor=%d selected=%q, want %d/pkg_19", m.treeCursor, m.selectedPkg, last)
-	}
-	if view := stripAnsi(m.View()); !strings.Contains(view, "pkg_19") {
-		t.Fatalf("wheel did not keep the selected package visible:\n%s", view)
-	}
+	if m.treeCursor != last || m.selectedPkg != "pkg_19" { t.Fatalf("wheel down cursor=%d selected=%q, want %d/pkg_19", m.treeCursor, m.selectedPkg, last) }
+	if view := stripAnsi(m.View()); !strings.Contains(view, "pkg_19") { t.Fatalf("wheel did not keep the selected package visible:\n%s", view) }
 	mouseTestClickText(t, &m, "pkg_19")
-	if m.selectedPkg != "pkg_19" {
-		t.Fatalf("selected package click changed selection to %q", m.selectedPkg)
-	}
-	for range 100 {
-		m.Update(mouseTestWheel(x, y, false))
-	}
-	if m.treeCursor != 0 || m.selectedPkg != GlobalPkgName {
-		t.Fatalf("wheel up cursor=%d selected=%q, want 0/%s", m.treeCursor, m.selectedPkg, GlobalPkgName)
-	}
+	if m.selectedPkg != "pkg_19" { t.Fatalf("selected package click changed selection to %q", m.selectedPkg) }
+	for range 100 { m.Update(mouseTestWheel(x, y, false)) }
+	if m.treeCursor != 0 || m.selectedPkg != GlobalPkgName { t.Fatalf("wheel up cursor=%d selected=%q, want 0/%s", m.treeCursor, m.selectedPkg, GlobalPkgName) }
 	m.filterInput = "pkg_0"
 	m.rebuildFlat()
 	m.treeOff = 0
 	mouseTestClickText(t, &m, "pkg_02")
-	if m.selectedPkg != "pkg_02" {
-		t.Fatalf("filter bar displaced tree click: selected %q", m.selectedPkg)
-	}
+	if m.selectedPkg != "pkg_02" { t.Fatalf("filter bar displaced tree click: selected %q", m.selectedPkg) }
 }
 
 func TestMouseTreeExpansionAtRenderedPositions(t *testing.T) {
@@ -428,18 +332,12 @@ func TestMouseTreeExpansionAtRenderedPositions(t *testing.T) {
 	m := testModel(mkSources("parent_pkg"), map[string][]string{"parent_pkg": {"remote/child_pkg"}, "remote/child_pkg": {}}, opts, map[string]map[string]any{}, "/home/用户/项目/very/deeply/nested/working/directory", "host", nil, nil, nil)
 	m.language, m.width, m.height = languageChinese, 60, 28
 	mouseTestClickText(t, &m, "远程")
-	if !m.flat[m.treeCursor].Expanded {
-		t.Fatal("parent group click did not select and expand")
-	}
+	if !m.flat[m.treeCursor].Expanded { t.Fatal("parent group click did not select and expand") }
 	mouseTestClickText(t, &m, "child_pkg")
-	if m.selectedPkg != "remote/child_pkg" || m.flat[m.treeCursor].Expanded {
-		t.Fatal("leaf click should select without expansion")
-	}
+	if m.selectedPkg != "remote/child_pkg" || m.flat[m.treeCursor].Expanded { t.Fatal("leaf click should select without expansion") }
 	x, y := mouseTestPosition(t, m.View(), "远程")
 	m.Update(mouseTestClick(x, y))
-	if m.flat[m.treeCursor].Expanded {
-		t.Fatal("second parent group click did not collapse")
-	}
+	if m.flat[m.treeCursor].Expanded { t.Fatal("second parent group click did not collapse") }
 }
 
 func TestMouseChoiceAndLanguageOverlays(t *testing.T) {
@@ -452,35 +350,21 @@ func TestMouseChoiceAndLanguageOverlays(t *testing.T) {
 			mouseTestClickText(t, &m, "selection")
 			x, y := mouseTestPosition(t, m.View(), "中文候选项")
 			m.Update(mouseTestWheel(x, y, true))
-			if m.overlay != overlayChoice || m.choiceCursor != 1 || m.getValue("selection") != "alpha-value" {
-				t.Fatal("choice wheel must move the candidate without committing")
-			}
+			if m.overlay != overlayChoice || m.choiceCursor != 1 || m.getValue("selection") != "alpha-value" { t.Fatal("choice wheel must move the candidate without committing") }
 			m.Update(mouseTestWheel(x, y, false))
-			if m.choiceCursor != 0 {
-				t.Fatal("choice wheel up did not move back")
-			}
+			if m.choiceCursor != 0 { t.Fatal("choice wheel up did not move back") }
 			mouseTestClickText(t, &m, "中文候选项")
-			if m.overlay != overlayNone || m.getValue("selection") != "中文候选项" {
-				t.Fatal("multibyte candidate click missed its displayed row")
-			}
+			if m.overlay != overlayNone || m.getValue("selection") != "中文候选项" { t.Fatal("multibyte candidate click missed its displayed row") }
 			m.openLanguageSelector()
 			x, y = mouseTestPosition(t, m.View(), "English")
 			m.Update(mouseTestWheel(x, y, true))
-			if m.choiceCursor != 1 || m.language != lang {
-				t.Fatal("language wheel did not move to Chinese without committing")
-			}
+			if m.choiceCursor != 1 || m.language != lang { t.Fatal("language wheel did not move to Chinese without committing") }
 			m.Update(mouseTestWheel(x, y, false))
-			if m.choiceCursor != 0 || m.language != lang {
-				t.Fatal("language wheel did not move back without committing")
-			}
+			if m.choiceCursor != 0 || m.language != lang { t.Fatal("language wheel did not move back without committing") }
 			wantLabel, wantLanguage := "中文", languageChinese
-			if lang == languageChinese {
-				wantLabel, wantLanguage = "English", languageEnglish
-			}
+			if lang == languageChinese { wantLabel, wantLanguage = "English", languageEnglish }
 			mouseTestClickText(t, &m, wantLabel)
-			if m.overlay != overlayNone || m.language != wantLanguage {
-				t.Fatal("language candidate click did not apply and close")
-			}
+			if m.overlay != overlayNone || m.language != wantLanguage { t.Fatal("language candidate click did not apply and close") }
 		})
 	}
 }
@@ -500,17 +384,11 @@ func TestMouseOverlayOutsideAndInteriorClicks(t *testing.T) {
 					m.openDetailOverlay(m.visibleOptions()[0])
 				}
 				title := "selection"
-				if kind == overlayLanguage {
-					title = m.text(textLanguage)
-				}
+				if kind == overlayLanguage { title = m.text(textLanguage) }
 				mouseTestClickText(t, &m, title)
-				if m.overlay != kind {
-					t.Fatal("clicking dialog title closed or activated the dialog")
-				}
+				if m.overlay != kind { t.Fatal("clicking dialog title closed or activated the dialog") }
 				m.Update(mouseTestClick(0, 0))
-				if m.overlay != overlayNone || m.getValue("selection") != "first-value" || m.language != lang || m.ed().HasChanges() {
-					t.Fatal("outside click did not cancel without changing values")
-				}
+				if m.overlay != overlayNone || m.getValue("selection") != "first-value" || m.language != lang || m.ed().HasChanges() { t.Fatal("outside click did not cancel without changing values") }
 			})
 		}
 	}
@@ -527,20 +405,12 @@ func TestMouseConfirmButtonsAndOutside(t *testing.T) {
 					m.confirmQuit, m.confirmBtn = true, selected
 					label := m.text(textDiscard)
 					button := 1
-					if save {
-						label, button = m.text(textSave), 0
-					}
+					if save { label, button = m.text(textSave), 0 }
 					text := "  " + label + "  "
-					if selected == button {
-						text = "[ " + label + " ]"
-					}
+					if selected == button { text = "[ " + label + " ]" }
 					cmd := mouseTestClickText(t, &m, text)
-					if cmd == nil || m.saved != save {
-						t.Fatalf("button click did not quit with save=%t: saved=%t cmd=%v", save, m.saved, cmd != nil)
-					}
-					if _, ok := cmd().(tea.QuitMsg); !ok {
-						t.Fatal("confirmation button did not return Quit")
-					}
+					if cmd == nil || m.saved != save { t.Fatalf("button click did not quit with save=%t: saved=%t cmd=%v", save, m.saved, cmd != nil) }
+					if _, ok := cmd().(tea.QuitMsg); !ok { t.Fatal("confirmation button did not return Quit") }
 				})
 			}
 		}
@@ -549,13 +419,9 @@ func TestMouseConfirmButtonsAndOutside(t *testing.T) {
 			m.language = lang
 			m.setValue("enabled", true)
 			m.confirmQuit = true
-			if cmd := mouseTestClickText(t, &m, m.text(textSaveBeforeExit)); cmd != nil || !m.confirmQuit {
-				t.Fatal("dialog interior should not choose a button")
-			}
+			if cmd := mouseTestClickText(t, &m, m.text(textSaveBeforeExit)); cmd != nil || !m.confirmQuit { t.Fatal("dialog interior should not choose a button") }
 			_, cmd := m.Update(mouseTestClick(0, 0))
-			if cmd != nil || m.confirmQuit || !m.ed().HasChanges() || m.getValue("enabled") != true {
-				t.Fatal("outside confirmation click must cancel the dialog and preserve edits")
-			}
+			if cmd != nil || m.confirmQuit || !m.ed().HasChanges() || m.getValue("enabled") != true { t.Fatal("outside confirmation click must cancel the dialog and preserve edits") }
 		})
 	}
 }

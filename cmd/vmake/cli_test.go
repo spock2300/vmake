@@ -30,19 +30,13 @@ func runCLI(t *testing.T, workDir, vmakeDir string, env []string, args ...string
 	t.Helper()
 	for _, kv := range env {
 		name, value, ok := strings.Cut(kv, "=")
-		if !ok {
-			t.Fatalf("malformed env entry %q", kv)
-		}
+		if !ok { t.Fatalf("malformed env entry %q", kv) }
 		t.Setenv(name, value)
 	}
 	if workDir != "" {
 		previous, err := os.Getwd()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chdir(workDir); err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
+		if err := os.Chdir(workDir); err != nil { t.Fatal(err) }
 		defer os.Chdir(previous)
 	}
 	var stdout, stderr bytes.Buffer
@@ -53,9 +47,7 @@ func runCLI(t *testing.T, workDir, vmakeDir string, env []string, args ...string
 func newSubprocess(t *testing.T, child, workDir string, env []string, args ...string) *exec.Cmd {
 	t.Helper()
 	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	cmd := exec.Command(exe, append([]string{"-test.run=^" + child + "$", "--"}, args...)...)
 	cmd.Dir = workDir
 	cmd.Env = append(os.Environ(), env...)
@@ -71,9 +63,7 @@ func runSubprocess(t *testing.T, workDir, vmakeDir string, env []string, args ..
 	code := 0
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("run %v: %v", args, err)
-		}
+		if !errors.As(err, &exitErr) { t.Fatalf("run %v: %v", args, err) }
 		code = exitErr.ExitCode()
 	}
 	return stdout.String(), stderr.String(), code
@@ -82,17 +72,9 @@ func runSubprocess(t *testing.T, workDir, vmakeDir string, env []string, args ..
 func TestCommandProcessBoundary(t *testing.T) {
 	workDir := t.TempDir()
 	stdout, stderr, code := runSubprocess(t, workDir, canonicalTempDir(t), nil, "version")
-	if code != 0 {
-		t.Fatalf("version exit = %d, stderr = %q", code, stderr)
-	}
-	if stdout == "" {
-		t.Fatal("version printed nothing to the real stdout")
-	}
+	if code != 0 { t.Fatalf("version exit = %d, stderr = %q", code, stderr) }
+	if stdout == "" { t.Fatal("version printed nothing to the real stdout") }
 	_, stderr, code = runSubprocess(t, workDir, canonicalTempDir(t), nil, "build", "--no-such-flag")
-	if code != 2 {
-		t.Fatalf("usage error exit = %d, want 2 (stderr %q)", code, stderr)
-	}
-	if !strings.Contains(stderr, "unknown flag") {
-		t.Fatalf("usage error did not reach the real stderr: %q", stderr)
-	}
+	if code != 2 { t.Fatalf("usage error exit = %d, want 2 (stderr %q)", code, stderr) }
+	if !strings.Contains(stderr, "unknown flag") { t.Fatalf("usage error did not reach the real stderr: %q", stderr) }
 }

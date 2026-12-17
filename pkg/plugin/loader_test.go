@@ -13,21 +13,15 @@ import (
 func TestRunMainPreservesPanicError(t *testing.T) {
 	cause := errors.New("initialization failed")
 	loaded := &LoadedPlugin{Info: &Info{Name: "fixture"}, Entry: func(*Context) { panic(cause) }}
-	if err := RunMain(loaded, &Context{}); !errors.Is(err, cause) {
-		t.Fatalf("lost initialization error: %v", err)
-	}
+	if err := RunMain(loaded, &Context{}); !errors.Is(err, cause) { t.Fatalf("lost initialization error: %v", err) }
 }
 
 func writePluginFixture(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for rel, content := range files {
 		full := filepath.Join(dir, rel)
-		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(full, []byte(content), 0644); err != nil { t.Fatal(err) }
 	}
 }
 
@@ -64,12 +58,8 @@ func Main(ctx *plugin.Context) {
 	})
 
 	loaded, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if loaded.Info.Name != "demo" {
-		t.Fatalf("plugin name = %q, want demo", loaded.Info.Name)
-	}
+	if err != nil { t.Fatalf("Load: %v", err) }
+	if loaded.Info.Name != "demo" { t.Fatalf("plugin name = %q, want demo", loaded.Info.Name) }
 
 	root := &cobra.Command{Use: "demo"}
 	var gotCFlags []string
@@ -84,16 +74,10 @@ func Main(ctx *plugin.Context) {
 	}
 	RunMain(loaded, ctx)
 
-	if len(root.Commands()) != 1 {
-		t.Fatalf("expected 1 subcommand, got %d", len(root.Commands()))
-	}
+	if len(root.Commands()) != 1 { t.Fatalf("expected 1 subcommand, got %d", len(root.Commands())) }
 	root.SetArgs([]string{"greet"})
-	if err := root.Execute(); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	if len(gotCFlags) != 1 || gotCFlags[0] != "-greet" {
-		t.Fatalf("Run closure side effect not observed, gotCFlags=%v", gotCFlags)
-	}
+	if err := root.Execute(); err != nil { t.Fatalf("execute: %v", err) }
+	if len(gotCFlags) != 1 || gotCFlags[0] != "-greet" { t.Fatalf("Run closure side effect not observed, gotCFlags=%v", gotCFlags) }
 }
 
 func TestLoad_ArgsValidator(t *testing.T) {
@@ -118,9 +102,7 @@ func Main(ctx *plugin.Context) {
 	})
 
 	loaded, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	if err != nil { t.Fatalf("Load: %v", err) }
 
 	root := &cobra.Command{Use: "demo"}
 	ctx := &Context{
@@ -132,9 +114,7 @@ func Main(ctx *plugin.Context) {
 	RunMain(loaded, ctx)
 
 	root.SetArgs([]string{"flash"})
-	if err := root.Execute(); err == nil {
-		t.Fatal("expected ExactArgs(1) to reject 0 args")
-	}
+	if err := root.Execute(); err == nil { t.Fatal("expected ExactArgs(1) to reject 0 args") }
 }
 
 func TestLoad_Flags(t *testing.T) {
@@ -163,9 +143,7 @@ func Main(ctx *plugin.Context) {
 	})
 
 	loaded, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	if err != nil { t.Fatalf("Load: %v", err) }
 
 	root := &cobra.Command{Use: "demo"}
 	var gotFlags []string
@@ -181,12 +159,8 @@ func Main(ctx *plugin.Context) {
 	RunMain(loaded, ctx)
 
 	root.SetArgs([]string{"say", "-n", "alice"})
-	if err := root.Execute(); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	if len(gotFlags) != 1 || gotFlags[0] != "alice" {
-		t.Fatalf("flag not parsed: gotFlags=%v", gotFlags)
-	}
+	if err := root.Execute(); err != nil { t.Fatalf("execute: %v", err) }
+	if len(gotFlags) != 1 || gotFlags[0] != "alice" { t.Fatalf("flag not parsed: gotFlags=%v", gotFlags) }
 }
 
 func TestLoad_MultiFile(t *testing.T) {
@@ -212,9 +186,7 @@ func commonFlag() string {
 	})
 
 	loaded, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
+	if err != nil { t.Fatalf("Load: %v", err) }
 
 	var gotFlags []string
 	ctx := &Context{
@@ -225,9 +197,7 @@ func commonFlag() string {
 	}
 	RunMain(loaded, ctx)
 
-	if len(gotFlags) != 1 || gotFlags[0] != "-from-helper" {
-		t.Fatalf("multi-file call failed: gotFlags=%v", gotFlags)
-	}
+	if len(gotFlags) != 1 || gotFlags[0] != "-from-helper" { t.Fatalf("multi-file call failed: gotFlags=%v", gotFlags) }
 }
 
 func TestLoad_WrongMainSignature(t *testing.T) {
@@ -241,9 +211,7 @@ func Main() {}
 	})
 
 	_, err := Load(dir)
-	if err == nil {
-		t.Fatal("expected error for wrong Main signature")
-	}
+	if err == nil { t.Fatal("expected error for wrong Main signature") }
 }
 
 func TestLoadSelectsHostSources(t *testing.T) {
@@ -259,12 +227,8 @@ func Main(ctx *plugin.Context) { ctx.AddGlobalCFlags(hostFlag()) }
 		"src/cgo.go":   "//go:build cgo\n\npackage main\nfunc hostFlag() string { return \"-cgo\" }\n",
 	})
 	loaded, err := Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	var flags []string
 	RunMain(loaded, &Context{AddGlobalCFlags: func(values ...string) { flags = append(flags, values...) }})
-	if len(flags) != 1 || flags[0] != "-host" {
-		t.Fatalf("host flags = %v", flags)
-	}
+	if len(flags) != 1 || flags[0] != "-host" { t.Fatalf("host flags = %v", flags) }
 }

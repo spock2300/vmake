@@ -42,12 +42,8 @@ func newStageFixture(t *testing.T, names ...string) *stageFixture {
 	for _, name := range names {
 		rel := strings.TrimPrefix(name, "//")
 		dir := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte("package main\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.MkdirAll(dir, 0o755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte("package main\n"), 0o644); err != nil { t.Fatal(err) }
 		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal)
 		src.Container = api.LocalContainerID
 		src.RelPath = rel
@@ -78,34 +74,20 @@ func newStageFixture(t *testing.T, names ...string) *stageFixture {
 
 func (f *stageFixture) PrepareConfig() (*configStage, error) {
 	conf, err := prepareConfig(f.rc, f.needed, nil)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	f.conf = conf
 	return conf, nil
 }
 
 func (f *stageFixture) PrepareSources() (*sourceStage, error) {
 	src, err := prepareSourcesForLock(f.rc, f.conf)
-	if err != nil {
-		return nil, err
-	}
-	if err := src.applyPatchesToNeeded(); err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
+	if err := src.applyPatchesToNeeded(); err != nil { return nil, err }
 	if src.locked {
-		if err := src.verifyLocked(); err != nil {
-			return nil, err
-		}
-	} else if err := src.writeLockfile(); err != nil {
-		return nil, err
-	}
-	if err := src.restoreKConfigs(); err != nil {
-		return nil, err
-	}
-	if err := clearRemoteInstallDirs(src.layouts); err != nil {
-		return nil, err
-	}
+		if err := src.verifyLocked(); err != nil { return nil, err }
+	} else if err := src.writeLockfile(); err != nil { return nil, err }
+	if err := src.restoreKConfigs(); err != nil { return nil, err }
+	if err := clearRemoteInstallDirs(src.layouts); err != nil { return nil, err }
 	f.src = src
 	return src, nil
 }
@@ -122,9 +104,7 @@ func (f *stageFixture) DeclareTargets() (*declareStage, error) {
 		bindings:     make(map[string]*packageBinding),
 		declarations: make(map[string]uint8),
 	}
-	if err := decl.executeOnBuild(); err != nil {
-		return nil, err
-	}
+	if err := decl.executeOnBuild(); err != nil { return nil, err }
 	decl.logResults()
 	f.decl = decl
 	return decl, nil
@@ -135,35 +115,19 @@ func TestStagesHandoff(t *testing.T) {
 	f := newStageFixture(t)
 
 	conf, err := f.PrepareConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.rc.globalFlagsHash == "" {
-		t.Fatal("prepareConfig left the global flags hash empty")
-	}
-	if len(conf.allPkgOptions) != len(f.needed) {
-		t.Fatalf("allPkgOptions covers %d packages, want %d", len(conf.allPkgOptions), len(f.needed))
-	}
-	if conf != f.conf || f.src != nil {
-		t.Fatal("prepareConfig did not record the stage on the fixture")
-	}
+	if err != nil { t.Fatal(err) }
+	if f.rc.globalFlagsHash == "" { t.Fatal("prepareConfig left the global flags hash empty") }
+	if len(conf.allPkgOptions) != len(f.needed) { t.Fatalf("allPkgOptions covers %d packages, want %d", len(conf.allPkgOptions), len(f.needed)) }
+	if conf != f.conf || f.src != nil { t.Fatal("prepareConfig did not record the stage on the fixture") }
 
 	src, err := f.PrepareSources()
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	for name := range f.needed {
 		layout := src.layouts[name]
-		if layout == nil {
-			t.Fatalf("%s: prepareSources left no layout", name)
-		}
-		if !layout.Ready || layout.BuildKey == "" || layout.Dirs.BuildDir == "" {
-			t.Fatalf("%s: layout = %+v, want a ready build key", name, layout)
-		}
+		if layout == nil { t.Fatalf("%s: prepareSources left no layout", name) }
+		if !layout.Ready || layout.BuildKey == "" || layout.Dirs.BuildDir == "" { t.Fatalf("%s: layout = %+v, want a ready build key", name, layout) }
 		dirs := src.pkgDirs[name]
-		if dirs == nil || dirs.SourceDir != layout.Dirs.SourceDir {
-			t.Fatalf("%s: pkgDirs = %+v, layout dirs = %+v", name, dirs, layout.Dirs)
-		}
+		if dirs == nil || dirs.SourceDir != layout.Dirs.SourceDir { t.Fatalf("%s: pkgDirs = %+v, layout dirs = %+v", name, dirs, layout.Dirs) }
 	}
 }
 
@@ -175,19 +139,11 @@ func TestStagesDeclareTargets(t *testing.T) {
 		declarations++
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
 	})
-	if _, err := f.PrepareConfig(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.PrepareSources(); err != nil {
-		t.Fatal(err)
-	}
+	if _, err := f.PrepareConfig(); err != nil { t.Fatal(err) }
+	if _, err := f.PrepareSources(); err != nil { t.Fatal(err) }
 	decl, err := f.DeclareTargets()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if declarations != 1 {
-		t.Fatalf("OnBuild ran %d times, want 1", declarations)
-	}
+	if err != nil { t.Fatal(err) }
+	if declarations != 1 { t.Fatalf("OnBuild ran %d times, want 1", declarations) }
 	if decl.allTargets["//app"]["app"] == nil {
 		t.Fatalf("allTargets = %+v, want //app:app", decl.allTargets)
 	}
@@ -196,16 +152,10 @@ func TestStagesDeclareTargets(t *testing.T) {
 	}
 
 	plan, err := f.Plan()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan == nil || plan.graph == nil || plan.job == nil {
-		t.Fatalf("plan = %+v, want a graph and a build job", plan)
-	}
+	if err != nil { t.Fatal(err) }
+	if plan == nil || plan.graph == nil || plan.job == nil { t.Fatalf("plan = %+v, want a graph and a build job", plan) }
 	if _, err := plan.graph.GetNode("//app:app"); err != nil {
 		t.Fatalf("plan graph does not contain //app:app: %v", err)
 	}
-	if plan.job.Env == nil || plan.job.Env.Packages["//app"].Layout == nil {
-		t.Fatalf("plan environment lost the prepared layouts: %+v", plan.job.Env)
-	}
+	if plan.job.Env == nil || plan.job.Env.Packages["//app"].Layout == nil { t.Fatalf("plan environment lost the prepared layouts: %+v", plan.job.Env) }
 }

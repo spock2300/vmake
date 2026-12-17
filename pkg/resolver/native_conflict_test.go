@@ -23,18 +23,14 @@ func newTrustedTestResolver(repoMgr *repo.RepoManager, depsDir string) *Resolver
 func gitCmd(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
+	if out, err := cmd.CombinedOutput(); err != nil { t.Fatalf("git %v: %v\n%s", args, err, out) }
 }
 
 func writeNativeRepoWithVersions(t *testing.T) string {
 	t.Helper()
 	root := canonicalTempDir(t)
 	pkgDir := filepath.Join(root, "conflictpkg.git")
-	if err := os.MkdirAll(pkgDir, 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(pkgDir, 0755); err != nil { t.Fatal(err) }
 	gitCmd(t, pkgDir, "init", "-q", "-b", "master")
 	gitCmd(t, pkgDir, "config", "user.email", "test@example.com")
 	gitCmd(t, pkgDir, "config", "user.name", "test")
@@ -46,20 +42,14 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 }
 `
-	if err := os.WriteFile(filepath.Join(pkgDir, "build.go"), []byte(buildGo), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "build.go"), []byte(buildGo), 0644); err != nil { t.Fatal(err) }
 	verFile := filepath.Join(pkgDir, "version.txt")
-	if err := os.WriteFile(verFile, []byte("1.2.0\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(verFile, []byte("1.2.0\n"), 0644); err != nil { t.Fatal(err) }
 	gitCmd(t, pkgDir, "add", "-A")
 	gitCmd(t, pkgDir, "commit", "-q", "-m", "v1.2.0")
 	gitCmd(t, pkgDir, "tag", "v1.2.0")
 
-	if err := os.WriteFile(verFile, []byte("1.9.0\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(verFile, []byte("1.9.0\n"), 0644); err != nil { t.Fatal(err) }
 	gitCmd(t, pkgDir, "add", "-A")
 	gitCmd(t, pkgDir, "commit", "-q", "-m", "v1.9.0")
 	gitCmd(t, pkgDir, "tag", "v1.9.0")
@@ -77,9 +67,7 @@ func writeTaggedNativeModule(t *testing.T, bareDest string, files map[string]str
 	gitCmd(t, work, "add", "-A")
 	gitCmd(t, work, "commit", "-q", "-m", tag)
 	gitCmd(t, work, "tag", tag)
-	if err := os.MkdirAll(filepath.Dir(bareDest), 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(filepath.Dir(bareDest), 0755); err != nil { t.Fatal(err) }
 	gitCmd(t, work, "clone", "-q", "--bare", ".", bareDest)
 }
 
@@ -87,37 +75,25 @@ func writeLocalProject(t *testing.T, modules, sources map[string]string, reqs ..
 	t.Helper()
 	dir := canonicalTempDir(t)
 	modSpecs := make(map[string]buildscript.ModuleSpec, len(modules))
-	for k, v := range modules {
-		modSpecs[k] = buildscript.ModuleSpec{Version: v}
-	}
+	for k, v := range modules { modSpecs[k] = buildscript.ModuleSpec{Version: v} }
 	manifest := buildscript.Manifest{
 		Modules: modSpecs,
 		Sources: sources,
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "vmake.json"), data, 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(dir, "vmake.json"), data, 0644); err != nil { t.Fatal(err) }
 	quoted := make([]string, len(reqs))
-	for i, req := range reqs {
-		quoted[i] = fmt.Sprintf("%q", req)
-	}
+	for i, req := range reqs { quoted[i] = fmt.Sprintf("%q", req) }
 	body := `package main
 
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 `
-	if len(quoted) > 0 {
-		body += fmt.Sprintf("\tp.AddRequires(%s)\n", strings.Join(quoted, ", "))
-	}
+	if len(quoted) > 0 { body += fmt.Sprintf("\tp.AddRequires(%s)\n", strings.Join(quoted, ", ")) }
 	body += "}\n"
-	if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte(body), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte(body), 0644); err != nil { t.Fatal(err) }
 	return dir
 }
 
@@ -129,9 +105,7 @@ func newNativeTestResolver(t *testing.T, pkgGitURL string) *Resolver {
 
 	repoMgr := repo.NewRepoManager(reposDir)
 	template := strings.TrimSuffix(pkgGitURL, "conflictpkg.git") + "{name}.git"
-	if err := repoMgr.AddNative("testnative", template); err != nil {
-		t.Fatal(err)
-	}
+	if err := repoMgr.AddNative("testnative", template); err != nil { t.Fatal(err) }
 
 	r := newTrustedTestResolver(repoMgr, depsDir)
 	r.SetSourceManager(repo.NewSourceManager(depsDir, cacheDir))
@@ -140,9 +114,7 @@ func newNativeTestResolver(t *testing.T, pkgGitURL string) *Resolver {
 }
 
 func TestResolveNativeDiamondIntersectionSelectsCommonVersion(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 
 	url := writeNativeRepoWithVersions(t)
 	baseDir := filepath.Dir(url)
@@ -161,19 +133,13 @@ func TestResolveNativeDiamondIntersectionSelectsCommonVersion(t *testing.T) {
 		"testnative/mod_b": ">=1.0.0",
 	}, nil, "testnative/mod_a", "testnative/mod_b")
 
-	if err := r.ResolveProject(project, nil); err != nil {
-		t.Fatalf("intersectable diamond should resolve 1.2.0: %v", err)
-	}
+	if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("intersectable diamond should resolve 1.2.0: %v", err) }
 	c := r.Graph().Containers["testnative/conflictpkg"]
-	if c == nil || c.Version != "1.2.0" {
-		t.Fatalf("container = %+v, want version 1.2.0", c)
-	}
+	if c == nil || c.Version != "1.2.0" { t.Fatalf("container = %+v, want version 1.2.0", c) }
 }
 
 func TestResolveNativeDiamondDisjointConflictFails(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 
 	url := writeNativeRepoWithVersions(t)
 	baseDir := filepath.Dir(url)
@@ -193,64 +159,44 @@ func TestResolveNativeDiamondDisjointConflictFails(t *testing.T) {
 	}, nil, "testnative/mod_a", "testnative/mod_b")
 
 	err := r.ResolveProject(project, nil)
-	if err == nil {
-		t.Fatal("disjoint diamond constraints should fail resolution")
-	}
+	if err == nil { t.Fatal("disjoint diamond constraints should fail resolution") }
 	for _, want := range []string{"conflicting version constraints", "testnative/conflictpkg", "<1.5"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error should mention %q, got: %v", want, err)
-		}
+		if !strings.Contains(err.Error(), want) { t.Errorf("error should mention %q, got: %v", want, err) }
 	}
 }
 
 func TestResolveNativeConfigPinReusesTreeOffline(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 	url := writeNativeRepoWithVersions(t)
 	depsDir, cacheDir := canonicalTempDir(t), canonicalTempDir(t)
 	repoMgr := repo.NewRepoManager(canonicalTempDir(t))
 	template := strings.TrimSuffix(url, "conflictpkg.git") + "{name}.git"
-	if err := repoMgr.AddNative("testnative", template); err != nil {
-		t.Fatal(err)
-	}
+	if err := repoMgr.AddNative("testnative", template); err != nil { t.Fatal(err) }
 
 	project := writeLocalProject(t, map[string]string{"testnative/conflictpkg": ">=1.2"}, nil, "testnative/conflictpkg")
 
 	r := newTrustedTestResolver(repoMgr, depsDir)
 	r.SetSourceManager(repo.NewSourceManager(depsDir, cacheDir))
-	if err := r.ResolveProject(project, nil); err != nil {
-		t.Fatal(err)
-	}
+	if err := r.ResolveProject(project, nil); err != nil { t.Fatal(err) }
 	c := r.Graph().Containers["testnative/conflictpkg"]
-	if c == nil || c.Commit == "" {
-		t.Fatalf("native container incomplete: %+v", c)
-	}
+	if c == nil || c.Commit == "" { t.Fatalf("native container incomplete: %+v", c) }
 
 	// A config pin with a matching lock must reuse the materialized tree even
 	// when the cache directory is gone.
-	if err := os.RemoveAll(cacheDir); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.RemoveAll(cacheDir); err != nil { t.Fatal(err) }
 	pinned := newTrustedTestResolver(repoMgr, depsDir)
 	pinned.SetSourceManager(repo.NewSourceManager(depsDir, cacheDir))
 	lock := lockfile.New()
 	lock.SetContainer("testnative/conflictpkg", &lockfile.LockedContainer{Version: "1.9.0", Commit: c.Commit, Source: "native"})
 	pinned.SetLockfile(lock, false)
 	pinned.SetConfigPins(map[string]string{"testnative/conflictpkg": "1.9.0"})
-	if err := pinned.ResolveProject(project, nil); err != nil {
-		t.Fatalf("offline config pin: %v", err)
-	}
+	if err := pinned.ResolveProject(project, nil); err != nil { t.Fatalf("offline config pin: %v", err) }
 	pinnedC := pinned.Graph().Containers["testnative/conflictpkg"]
-	if pinnedC == nil || pinnedC.Version != "1.9.0" {
-		t.Fatalf("pinned resolution = %+v", pinnedC)
-	}
+	if pinnedC == nil || pinnedC.Version != "1.9.0" { t.Fatalf("pinned resolution = %+v", pinnedC) }
 }
 
 func TestResolveNativeDiamondResolvedByPinAndRootExactOverride(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 
 	url := writeNativeRepoWithVersions(t)
 	baseDir := filepath.Dir(url)
@@ -270,12 +216,8 @@ func TestResolveNativeDiamondResolvedByPinAndRootExactOverride(t *testing.T) {
 			"testnative/mod_a": ">=1.0.0",
 			"testnative/mod_b": ">=1.0.0",
 		}, nil, "testnative/mod_a", "testnative/mod_b")
-		if err := r.ResolveProject(project, nil); err != nil {
-			t.Fatalf("deps pin should resolve disjoint diamond: %v", err)
-		}
-		if c := r.Graph().Containers["testnative/conflictpkg"]; c == nil || c.Version != "1.2.0" {
-			t.Fatalf("container = %+v, want 1.2.0", c)
-		}
+		if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("deps pin should resolve disjoint diamond: %v", err) }
+		if c := r.Graph().Containers["testnative/conflictpkg"]; c == nil || c.Version != "1.2.0" { t.Fatalf("container = %+v, want 1.2.0", c) }
 	})
 
 	t.Run("root_exact_override_resolves_disjoint_diamond", func(t *testing.T) {
@@ -285,12 +227,8 @@ func TestResolveNativeDiamondResolvedByPinAndRootExactOverride(t *testing.T) {
 			"testnative/mod_b":       ">=1.0.0",
 			"testnative/conflictpkg": "=1.2.0",
 		}, nil, "testnative/mod_a", "testnative/mod_b")
-		if err := r.ResolveProject(project, nil); err != nil {
-			t.Fatalf("root exact override should resolve disjoint diamond: %v", err)
-		}
-		if c := r.Graph().Containers["testnative/conflictpkg"]; c == nil || c.Version != "1.2.0" {
-			t.Fatalf("container = %+v, want 1.2.0", c)
-		}
+		if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("root exact override should resolve disjoint diamond: %v", err) }
+		if c := r.Graph().Containers["testnative/conflictpkg"]; c == nil || c.Version != "1.2.0" { t.Fatalf("container = %+v, want 1.2.0", c) }
 	})
 
 	t.Run("mixed_commit_and_semver_fails", func(t *testing.T) {

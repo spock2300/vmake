@@ -18,52 +18,30 @@ func TestNewSummaryCountsFactsTargets(t *testing.T) {
 		ExternalStages: 2,
 	}
 	summary := NewSummary(facts, 5)
-	if summary.TargetsTotal != 3 || summary.TargetsBuilt != 2 || summary.TargetsUpToDate != 1 {
-		t.Fatalf("target counts = %+v, want total 3 built 2 upToDate 1", summary)
-	}
-	if summary.FilesCompiled != 2 || summary.FilesLinked != 1 || summary.Callbacks != 3 || summary.ActivitiesUpToDate != 4 {
-		t.Fatalf("file counts = %+v", summary)
-	}
-	if summary.ArtifactsInstalled != 5 || summary.ExternalStages != 2 || len(summary.ChangedFiles) != 2 {
-		t.Fatalf("summary = %+v", summary)
-	}
-	if summary.NoOp {
-		t.Fatal("summary with compilation claims no-op")
-	}
+	if summary.TargetsTotal != 3 || summary.TargetsBuilt != 2 || summary.TargetsUpToDate != 1 { t.Fatalf("target counts = %+v, want total 3 built 2 upToDate 1", summary) }
+	if summary.FilesCompiled != 2 || summary.FilesLinked != 1 || summary.Callbacks != 3 || summary.ActivitiesUpToDate != 4 { t.Fatalf("file counts = %+v", summary) }
+	if summary.ArtifactsInstalled != 5 || summary.ExternalStages != 2 || len(summary.ChangedFiles) != 2 { t.Fatalf("summary = %+v", summary) }
+	if summary.NoOp { t.Fatal("summary with compilation claims no-op") }
 }
 
 func TestNewSummaryNoOpAndEmptyChangedFiles(t *testing.T) {
 	summary := NewSummary(Facts{}, 0)
-	if !summary.NoOp {
-		t.Fatalf("empty facts summary = %+v, want no-op", summary)
-	}
-	if summary.ChangedFiles == nil {
-		t.Fatal("ChangedFiles = nil, want an empty slice for JSON output")
-	}
-	if summary.ExternalStages != 0 {
-		t.Fatalf("ExternalStages = %d, want 0", summary.ExternalStages)
-	}
+	if !summary.NoOp { t.Fatalf("empty facts summary = %+v, want no-op", summary) }
+	if summary.ChangedFiles == nil { t.Fatal("ChangedFiles = nil, want an empty slice for JSON output") }
+	if summary.ExternalStages != 0 { t.Fatalf("ExternalStages = %d, want 0", summary.ExternalStages) }
 }
 
 func TestBindRendersFacts(t *testing.T) {
 	root := t.TempDir()
 	r, err := Begin(root, CommandBuild, "")
-	if err != nil {
-		t.Fatalf("Begin: %v", err)
-	}
+	if err != nil { t.Fatalf("Begin: %v", err) }
 	facts := Facts{
 		ConfigPath:   "configs/default.json",
 		ConfigDigest: "sha",
 		Toolchain:    "host",
 		Global:       map[string]any{"optimization": "2"},
 	}
-	if err := r.Bind(facts); err != nil {
-		t.Fatalf("Bind: %v", err)
-	}
-	if r.ConfigSHA256 != "sha" || r.Toolchain != "host" || r.Optimization != "2" {
-		t.Fatalf("report = %+v", r)
-	}
-	if r.ConfigFile == "" {
-		t.Fatal("ConfigFile is empty")
-	}
+	if err := r.Bind(facts); err != nil { t.Fatalf("Bind: %v", err) }
+	if r.ConfigSHA256 != "sha" || r.Toolchain != "host" || r.Optimization != "2" { t.Fatalf("report = %+v", r) }
+	if r.ConfigFile == "" { t.Fatal("ConfigFile is empty") }
 }

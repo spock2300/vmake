@@ -31,22 +31,16 @@ type Impact struct {
 }
 
 func (s *ConfigSession) diagnostic(message string) string {
-	if s.publicDiagnostic != nil {
-		return s.publicDiagnostic(message)
-	}
+	if s.publicDiagnostic != nil { return s.publicDiagnostic(message) }
 	return message
 }
 func (u *ScopeSession) settings() BuildSettings {
-	if u.previewFailure != nil {
-		return BuildSettings{Unavailable: true, Diagnostics: []Diagnostic{{Kind: DiagEvaluation, Blocking: true, Message: u.parent.diagnostic(u.previewFailure.Error())}}}
-	}
+	if u.previewFailure != nil { return BuildSettings{Unavailable: true, Diagnostics: []Diagnostic{{Kind: DiagEvaluation, Blocking: true, Message: u.parent.diagnostic(u.previewFailure.Error())}}} }
 	platform, _ := u.curEC.ProjectPlatform()
 	ds := slices.Clone(u.Diagnostics())
 	for i, d := range ds {
 		msg := u.parent.diagnostic(d.Message)
-		if msg != d.Message || u.parent.diagnostic(d.Package) != d.Package {
-			ds[i] = Diagnostic{Kind: d.Kind, Blocking: d.Blocking, Message: "configuration issue in a private package or option"}
-		}
+		if msg != d.Message || u.parent.diagnostic(d.Package) != d.Package { ds[i] = Diagnostic{Kind: d.Kind, Blocking: d.Blocking, Message: "configuration issue in a private package or option"} }
 	}
 	return BuildSettings{Chip: u.preview.ActiveChip.Profile.Name, Toolchain: u.preview.Toolchain, Platform: platform, Axes: u.curEC.BuildAxes(), Diagnostics: ds}
 }
@@ -54,45 +48,25 @@ func (u *ScopeSession) publicValue(pkg, name string) ResolvedOption {
 	return u.visibleOwner(u.Value(Ref{Pkg: pkg, Option: name}))
 }
 func (u *ScopeSession) visibleOwner(v ResolvedOption) ResolvedOption {
-	if v.Owner != "" && u.parent.dependencies != nil {
-		if _, ok := u.parent.dependencies().outgoing[v.Owner]; !ok {
-			v.Owner = ""
-		}
-	}
+	if v.Owner != "" && u.parent.dependencies != nil { if _, ok := u.parent.dependencies().outgoing[v.Owner]; !ok { v.Owner = "" } }
 	return v
 }
 func (u *ScopeSession) impactFrom(base *ScopeSession) Impact {
 	impact := Impact{Before: base.settings(), After: u.settings()}
-	if u.previewFailure != nil {
-		return impact
-	}
-	for pkg, on := range u.preview.ActivePackages {
-		if on && !base.preview.ActivePackages[pkg] {
-			impact.Added = append(impact.Added, pkg)
-		}
-	}
-	for pkg, on := range base.preview.ActivePackages {
-		if on && !u.preview.ActivePackages[pkg] {
-			impact.Removed = append(impact.Removed, pkg)
-		}
-	}
+	if u.previewFailure != nil { return impact }
+	for pkg, on := range u.preview.ActivePackages { if on && !base.preview.ActivePackages[pkg] { impact.Added = append(impact.Added, pkg) } }
+	for pkg, on := range base.preview.ActivePackages { if on && !u.preview.ActivePackages[pkg] { impact.Removed = append(impact.Removed, pkg) } }
 	slices.Sort(impact.Added)
 	slices.Sort(impact.Removed)
 	diff := func(pkg string, opts map[string]*api.Option) {
 		for _, key := range slices.Sorted(maps.Keys(opts)) {
-			if pkg != "" && opts[key].IsGlobal() {
-				continue
-			}
+			if pkg != "" && opts[key].IsGlobal() { continue }
 			a, b := base.publicValue(pkg, key), u.publicValue(pkg, key)
-			if !reflect.DeepEqual(a, b) {
-				impact.Options = append(impact.Options, OptionImpact{pkg, key, a, b})
-			}
+			if !reflect.DeepEqual(a, b) { impact.Options = append(impact.Options, OptionImpact{pkg, key, a, b}) }
 		}
 	}
 	diff("", u.GlobalOptions)
-	for _, pkg := range slices.Sorted(maps.Keys(u.Options)) {
-		diff(pkg, u.Options[pkg])
-	}
+	for _, pkg := range slices.Sorted(maps.Keys(u.Options)) { diff(pkg, u.Options[pkg]) }
 	return impact
 }
 func (u *ScopeSession) DraftImpact() Impact {

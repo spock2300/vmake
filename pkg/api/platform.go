@@ -13,8 +13,6 @@ type Platform struct {
 }
 
 func (p Platform) OSOrHost() string {
-	if p.OS == "" {
-		return runtime.GOOS
-	}
+	if p.OS == "" { return runtime.GOOS }
 	return p.OS
 }

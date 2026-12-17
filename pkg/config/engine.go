@@ -127,9 +127,7 @@ type EvalInput struct {
 
 type ConfigEngine struct{}
 
-func NewConfigEngine() *ConfigEngine {
-	return &ConfigEngine{}
-}
+func NewConfigEngine() *ConfigEngine { return &ConfigEngine{} }
 
 type EffectiveConfig struct {
 	Toolchain string
@@ -174,12 +172,8 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		activeDeps:      make(map[string][]string, len(in.Packages)),
 		roots:           append([]string(nil), in.Roots...),
 	}
-	if ec.derived == nil {
-		ec.derived = make(map[string]map[string]any)
-	}
-	if ec.derivedOwners == nil {
-		ec.derivedOwners = make(map[string]map[string]string)
-	}
+	if ec.derived == nil { ec.derived = make(map[string]map[string]any) }
+	if ec.derivedOwners == nil { ec.derivedOwners = make(map[string]map[string]string) }
 	for name, schema := range in.Packages {
 		schema.Name = name
 		schema.Deps = slices.Clone(schema.Deps)
@@ -196,9 +190,7 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		}
 	} else if in.Active != nil {
 		ec.active = maps.Clone(in.Active)
-	} else if len(in.Roots) > 0 {
-		ec.active = bfsReachable(in.Roots, ec.activeDeps)
-	}
+	} else if len(in.Roots) > 0 { ec.active = bfsReachable(in.Roots, ec.activeDeps) }
 
 	if in.Preview != nil {
 		filter := *ec
@@ -210,26 +202,12 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 	ec.computePlatformAndAxes()
 
 	pkgSet := make(map[string]bool, len(ec.schemas))
-	for name := range ec.schemas {
-		pkgSet[name] = true
-	}
-	if ec.foldedCfg != nil {
-		for name := range ec.foldedCfg.Entries {
-			pkgSet[name] = true
-		}
-	}
-	for name := range ec.derived {
-		pkgSet[name] = true
-	}
-	for name := range in.PackageOverrides {
-		pkgSet[name] = true
-	}
-	for _, name := range in.Order {
-		pkgSet[name] = true
-	}
-	for name := range pkgSet {
-		ec.Packages[name] = ec.resolvePackageOptions(name, ec.projectGlobals)
-	}
+	for name := range ec.schemas { pkgSet[name] = true }
+	if ec.foldedCfg != nil { for name := range ec.foldedCfg.Entries { pkgSet[name] = true } }
+	for name := range ec.derived { pkgSet[name] = true }
+	for name := range in.PackageOverrides { pkgSet[name] = true }
+	for _, name := range in.Order { pkgSet[name] = true }
+	for name := range pkgSet { ec.Packages[name] = ec.resolvePackageOptions(name, ec.projectGlobals) }
 
 	return ec, nil
 }
@@ -239,17 +217,11 @@ func foldEvalTiers(tiers []ConfigTier, cfg *ConfigFile) (*ConfigFile, tierSource
 	prov := newTierSourceMap()
 	if len(tiers) > 0 {
 		for _, tier := range tiers {
-			if tier.Config == nil {
-				continue
-			}
+			if tier.Config == nil { continue }
 			src := tier.Source
-			if src == "" {
-				src = ProvenanceUnit
-			}
+			if src == "" { src = ProvenanceUnit }
 			applyLayerData(eff, configLayerData(tier.Config), src, &prov)
-			if tier.Config.Description != "" {
-				eff.Description = tier.Config.Description
-			}
+			if tier.Config.Description != "" { eff.Description = tier.Config.Description }
 		}
 		return eff, prov
 	}
@@ -261,18 +233,14 @@ func foldEvalTiers(tiers []ConfigTier, cfg *ConfigFile) (*ConfigFile, tierSource
 }
 
 func tierProvOrUnit(prov Provenance) Provenance {
-	if prov == "" || prov == ProvenanceDefault || prov == ProvenanceCleared {
-		return ProvenanceUnit
-	}
+	if prov == "" || prov == ProvenanceDefault || prov == ProvenanceCleared { return ProvenanceUnit }
 	return prov
 }
 
 func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 	projectGlobals := make(map[string]any)
 	for name, opt := range ec.globalDefs {
-		if opt == nil {
-			continue
-		}
+		if opt == nil { continue }
 		def := opt.Default()
 		projectGlobals[name] = def
 		ec.Globals[name] = ResolvedOption{
@@ -281,12 +249,8 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 		}
 	}
 	for name, value := range BuildGlobalValues(ec.foldedCfg) {
-		if value == nil {
-			continue
-		}
-		if value == "" && isTargetOption(name) {
-			continue
-		}
+		if value == nil { continue }
+		if value == "" && isTargetOption(name) { continue }
 		prov := tierProvOrUnit(ec.tierProv.global[name])
 		projectGlobals[name] = value
 		ec.Globals[name] = ResolvedOption{
@@ -296,12 +260,8 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 		}
 	}
 	for name, value := range in.GlobalOverrides {
-		if value == nil {
-			continue
-		}
-		if value == "" && isTargetOption(name) {
-			continue
-		}
+		if value == nil { continue }
+		if value == "" && isTargetOption(name) { continue }
 		projectGlobals[name] = value
 		ec.Globals[name] = ResolvedOption{
 			Value:      value,
@@ -319,22 +279,14 @@ func (ec *EffectiveConfig) resolveExplicitGlobals(in EvalInput) {
 }
 
 func (ec *EffectiveConfig) explicitToolchain(in EvalInput) (string, Provenance, bool) {
-	if in.ToolchainOverride != "" {
-		return in.ToolchainOverride, ProvenanceOverride, true
-	}
-	if v, ok := in.GlobalOverrides[api.ToolchainOptionName].(string); ok && v != "" {
-		return v, ProvenanceOverride, true
-	}
-	if ec.foldedCfg != nil && ec.foldedCfg.Global != nil && ec.foldedCfg.Global.Toolchain != "" {
-		return ec.foldedCfg.Global.Toolchain, tierProvOrUnit(ec.tierProv.global[api.ToolchainOptionName]), true
-	}
+	if in.ToolchainOverride != "" { return in.ToolchainOverride, ProvenanceOverride, true }
+	if v, ok := in.GlobalOverrides[api.ToolchainOptionName].(string); ok && v != "" { return v, ProvenanceOverride, true }
+	if ec.foldedCfg != nil && ec.foldedCfg.Global != nil && ec.foldedCfg.Global.Toolchain != "" { return ec.foldedCfg.Global.Toolchain, tierProvOrUnit(ec.tierProv.global[api.ToolchainOptionName]), true }
 	return "", "", false
 }
 
 func (ec *EffectiveConfig) packageOrder() []string {
-	if len(ec.order) == 0 {
-		return slices.Sorted(maps.Keys(ec.schemas))
-	}
+	if len(ec.order) == 0 { return slices.Sorted(maps.Keys(ec.schemas)) }
 	seen := make(map[string]bool, len(ec.order))
 	out := make([]string, 0, len(ec.schemas))
 	for _, name := range ec.order {
@@ -345,11 +297,7 @@ func (ec *EffectiveConfig) packageOrder() []string {
 	}
 	if len(out) < len(ec.schemas) {
 		var extra []string
-		for name := range ec.schemas {
-			if !seen[name] {
-				extra = append(extra, name)
-			}
-		}
+		for name := range ec.schemas { if !seen[name] { extra = append(extra, name) } }
 		sort.Strings(extra)
 		out = append(out, extra...)
 	}
@@ -447,35 +395,21 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 	knownChips := make(map[string]api.ChipProfile)
 	for _, name := range order {
 		schema := ec.schemas[name]
-		if schema.ChipProfile.Name == "" {
-			continue
-		}
-		if _, exists := knownChips[schema.ChipProfile.Name]; !exists {
-			knownChips[schema.ChipProfile.Name] = schema.ChipProfile
-		}
+		if schema.ChipProfile.Name == "" { continue }
+		if _, exists := knownChips[schema.ChipProfile.Name]; !exists { knownChips[schema.ChipProfile.Name] = schema.ChipProfile }
 	}
-	for chipName, profile := range in.ChipProfiles {
-		if _, exists := knownChips[chipName]; !exists && profile.Name != "" {
-			knownChips[chipName] = profile
-		}
-	}
+	for chipName, profile := range in.ChipProfiles { if _, exists := knownChips[chipName]; !exists && profile.Name != "" { knownChips[chipName] = profile } }
 
 	configuredChip := ""
-	if res, ok := ec.Globals[api.ChipOptionName]; ok && res.Explicit {
-		configuredChip, _ = res.Value.(string)
-	}
+	if res, ok := ec.Globals[api.ChipOptionName]; ok && res.Explicit { configuredChip, _ = res.Value.(string) }
 
 	if ec.active != nil {
 		var profile api.ChipProfile
 		var owner string
 		for _, name := range order {
-			if !ec.active[name] {
-				continue
-			}
+			if !ec.active[name] { continue }
 			schema, ok := ec.schemas[name]
-			if !ok || schema.Host || schema.ChipProfile.Name == "" {
-				continue
-			}
+			if !ok || schema.Host || schema.ChipProfile.Name == "" { continue }
 			if profile.Name == "" {
 				profile, owner = schema.ChipProfile, name
 				continue
@@ -540,11 +474,7 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 	}
 
 	displayChip := configuredChip
-	if displayChip == "" {
-		if opt := ec.globalDefs[api.ChipOptionName]; opt != nil {
-			displayChip, _ = opt.Default().(string)
-		}
-	}
+	if displayChip == "" { if opt := ec.globalDefs[api.ChipOptionName]; opt != nil { displayChip, _ = opt.Default().(string) } }
 	if displayChip != "" {
 		if profile, ok := knownChips[displayChip]; ok {
 			owner := ""
@@ -567,12 +497,8 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 	unique := make(map[api.ChipProfile]string)
 	for _, name := range order {
 		schema := ec.schemas[name]
-		if schema.Host || schema.ChipProfile.Name == "" {
-			continue
-		}
-		if _, exists := unique[schema.ChipProfile]; !exists {
-			unique[schema.ChipProfile] = name
-		}
+		if schema.Host || schema.ChipProfile.Name == "" { continue }
+		if _, exists := unique[schema.ChipProfile]; !exists { unique[schema.ChipProfile] = name }
 	}
 	if len(unique) == 1 {
 		for profile, owner := range unique {
@@ -589,11 +515,7 @@ func (ec *EffectiveConfig) resolveActiveChip(in EvalInput, hasExplicitTC bool) {
 
 func (ec *EffectiveConfig) computePlatformAndAxes() {
 	vals := make(map[string]any, 2)
-	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if res, ok := ec.Globals[key]; ok {
-			vals[key] = res.Value
-		}
-	}
+	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} { if res, ok := ec.Globals[key]; ok { vals[key] = res.Value } }
 	ec.platform, ec.platformErr = checkedPlatform(vals, "project")
 	if ec.platformErr != nil {
 		ec.diagnostics = append(ec.diagnostics, Diagnostic{
@@ -606,9 +528,7 @@ func (ec *EffectiveConfig) computePlatformAndAxes() {
 }
 
 func (ec *EffectiveConfig) lookupTargetDefaults(tcName string) (string, string) {
-	if ec.lookupToolchain == nil || tcName == "" || tcName == "host" {
-		return "", ""
-	}
+	if ec.lookupToolchain == nil || tcName == "" || tcName == "host" { return "", "" }
 	info := ec.lookupToolchain(tcName)
 	return info.TargetOS, info.TargetTriple
 }
@@ -618,12 +538,8 @@ func (ec *EffectiveConfig) fillGlobalTargetDefaults(os, triple string, prov Prov
 		api.TargetOSOptionName:     os,
 		api.TargetTripleOptionName: triple,
 	} {
-		if def == "" {
-			continue
-		}
-		if cur, ok := ec.Globals[name]; ok && cur.Value != nil && cur.Value != "" {
-			continue
-		}
+		if def == "" { continue }
+		if cur, ok := ec.Globals[name]; ok && cur.Value != nil && cur.Value != "" { continue }
 		ec.Globals[name] = ResolvedOption{
 			Value:      def,
 			Provenance: prov,
@@ -640,9 +556,7 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 		reachable = maps.Clone(in.Active)
 	} else {
 		reachable = make(map[string]bool, len(ec.schemas))
-		for name := range ec.schemas {
-			reachable[name] = true
-		}
+		for name := range ec.schemas { reachable[name] = true }
 	}
 	if len(reachable) == 0 {
 		ec.active = reachable
@@ -655,28 +569,16 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 	}
 
 	inDegree := make(map[string]int, len(reachable))
+	for name := range reachable { inDegree[name] = 0 }
 	for name := range reachable {
-		inDegree[name] = 0
-	}
-	for name := range reachable {
-		for _, dep := range ec.activeDeps[name] {
-			if reachable[dep] {
-				inDegree[dep]++
-			}
-		}
+		for _, dep := range ec.activeDeps[name] { if reachable[dep] { inDegree[dep]++ } }
 	}
 
 	processed := make(map[string]bool, len(reachable))
 	for len(processed) < len(reachable) {
 		var ready []string
-		for name := range reachable {
-			if !processed[name] && inDegree[name] == 0 {
-				ready = append(ready, name)
-			}
-		}
-		if len(ready) == 0 {
-			break
-		}
+		for name := range reachable { if !processed[name] && inDegree[name] == 0 { ready = append(ready, name) } }
+		if len(ready) == 0 { break }
 		sort.Strings(ready)
 
 		for _, name := range ready {
@@ -688,17 +590,11 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 				vals := ec.packageValuesWithBase(name, ec.projectGlobals)
 				opts := mergePackageAndGlobalOptions(schema.Options, ec.VisibleGlobalOptions(name))
 				newDeps, err := in.FilterDeps(name, vals, opts)
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				ec.activeDeps[name] = slices.Clone(newDeps)
 			}
 
-			for _, oldDep := range oldDeps {
-				if reachable[oldDep] {
-					inDegree[oldDep]--
-				}
-			}
+			for _, oldDep := range oldDeps { if reachable[oldDep] { inDegree[oldDep]-- } }
 
 			stillReachable := reachable
 			if len(in.Roots) > 0 && in.FilterDeps != nil {
@@ -707,20 +603,14 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 					if !stillReachable[cand] && !processed[cand] {
 						delete(reachable, cand)
 						delete(inDegree, cand)
-						for _, cDep := range ec.activeDeps[cand] {
-							if reachable[cDep] {
-								inDegree[cDep]--
-							}
-						}
+						for _, cDep := range ec.activeDeps[cand] { if reachable[cDep] { inDegree[cDep]-- } }
 					}
 				}
 			}
 
 			if in.ConfigureDeps != nil {
 				writes, err := in.ConfigureDeps(name, ec, stillReachable)
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				for _, w := range writes {
 					if prevOwner, hasPrev := ec.derivedOwners[w.TargetPkg][w.Option]; hasPrev && prevOwner != name {
 						prevVal := ec.derived[w.TargetPkg][w.Option]
@@ -775,19 +665,11 @@ func (ec *EffectiveConfig) explicitPackageOptions(pkg string) iter.Seq2[string, 
 		overrides := ec.pkgOverrides[pkg]
 		if ec.foldedCfg != nil {
 			for k, v := range GetEntry(ec.foldedCfg, pkg).Options {
-				if _, overridden := overrides[k]; overridden {
-					continue
-				}
-				if !yield(k, ResolvedOption{Value: v, Provenance: tierProvOrUnit(ec.tierProv.entryOpt[pkg][k]), Explicit: true}) {
-					return
-				}
+				if _, overridden := overrides[k]; overridden { continue }
+				if !yield(k, ResolvedOption{Value: v, Provenance: tierProvOrUnit(ec.tierProv.entryOpt[pkg][k]), Explicit: true}) { return }
 			}
 		}
-		for k, v := range overrides {
-			if !yield(k, ResolvedOption{Value: v, Provenance: ProvenanceOverride, Explicit: true}) {
-				return
-			}
-		}
+		for k, v := range overrides { if !yield(k, ResolvedOption{Value: v, Provenance: ProvenanceOverride, Explicit: true}) { return } }
 	}
 }
 
@@ -802,12 +684,8 @@ func (ec *EffectiveConfig) declaredOptions(pkg string, visGlobals map[string]any
 	resolved := make(map[string]ResolvedOption)
 
 	for optName, opt := range pkgOpts {
-		if opt == nil {
-			continue
-		}
-		if _, hasGlobal := visGlobals[optName]; hasGlobal && opt.IsGlobal() {
-			continue
-		}
+		if opt == nil { continue }
+		if _, hasGlobal := visGlobals[optName]; hasGlobal && opt.IsGlobal() { continue }
 		if opt.Default() != nil {
 			resolved[optName] = ResolvedOption{
 				Value:      opt.Default(),
@@ -818,9 +696,7 @@ func (ec *EffectiveConfig) declaredOptions(pkg string, visGlobals map[string]any
 
 	if derived := ec.derived[pkg]; derived != nil {
 		for k, v := range derived {
-			if opt := pkgOpts[k]; (!display && opt != nil && opt.IsGlobal()) || (display && v == nil) {
-				continue
-			}
+			if opt := pkgOpts[k]; (!display && opt != nil && opt.IsGlobal()) || (display && v == nil) { continue }
 			resolved[k] = ResolvedOption{
 				Value:      v,
 				Provenance: ProvenanceDerived,
@@ -831,9 +707,7 @@ func (ec *EffectiveConfig) declaredOptions(pkg string, visGlobals map[string]any
 
 	for k, v := range ec.explicitPackageOptions(pkg) {
 		if opt := pkgOpts[k]; opt != nil && opt.IsGlobal() && (display || v.Provenance != ProvenanceOverride) {
-			if _, hasGlobal := visGlobals[k]; hasGlobal && api.ValuesEqual(api.NormalizeOptionValue(opt, v.Value), api.NormalizeOptionValue(opt, opt.Default())) {
-				continue
-			}
+			if _, hasGlobal := visGlobals[k]; hasGlobal && api.ValuesEqual(api.NormalizeOptionValue(opt, v.Value), api.NormalizeOptionValue(opt, opt.Default())) { continue }
 		}
 		resolved[k] = v
 	}
@@ -871,9 +745,7 @@ func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals
 	}
 	pkgOpts := schema.Options
 	var entryOpts map[string]any
-	if ec.foldedCfg != nil {
-		entryOpts = GetEntry(ec.foldedCfg, pkg).Options
-	}
+	if ec.foldedCfg != nil { entryOpts = GetEntry(ec.foldedCfg, pkg).Options }
 	optProv := ec.tierProv.entryOpt[pkg]
 	pkgOverrides := ec.pkgOverrides[pkg]
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
@@ -886,23 +758,13 @@ func (ec *EffectiveConfig) resolvePackagePlatformOptions(pkg string, baseGlobals
 			}
 			out[key] = ResolvedOption{Value: value, Provenance: prov, Explicit: explicit}
 		}
-		if opt := pkgOpts[key]; opt != nil && !opt.IsGlobal() {
-			if def := opt.Default(); def != nil && def != "" {
-				out[key] = ResolvedOption{Value: def, Provenance: ProvenanceDefault}
-			}
-		}
-		if value := entryOpts[key]; value != nil && value != "" {
-			out[key] = ResolvedOption{Value: value, Provenance: tierProvOrUnit(optProv[key]), Explicit: true}
-		}
-		if value := pkgOverrides[key]; value != nil && value != "" {
-			out[key] = ResolvedOption{Value: value, Provenance: ProvenanceOverride, Explicit: true}
-		}
+		if opt := pkgOpts[key]; opt != nil && !opt.IsGlobal() { if def := opt.Default(); def != nil && def != "" { out[key] = ResolvedOption{Value: def, Provenance: ProvenanceDefault} } }
+		if value := entryOpts[key]; value != nil && value != "" { out[key] = ResolvedOption{Value: value, Provenance: tierProvOrUnit(optProv[key]), Explicit: true} }
+		if value := pkgOverrides[key]; value != nil && value != "" { out[key] = ResolvedOption{Value: value, Provenance: ProvenanceOverride, Explicit: true} }
 	}
 
 	defaultTC := ec.Toolchain
-	if tc, ok := baseGlobals[api.ToolchainOptionName].(string); ok && tc != "" {
-		defaultTC = tc
-	}
+	if tc, ok := baseGlobals[api.ToolchainOptionName].(string); ok && tc != "" { defaultTC = tc }
 	pkgTC := ec.PackageToolchainWithDefault(pkg, defaultTC)
 	if ec.activeChip.Profile.Name != "" && ec.chipTargetsApplyFor(ec.activeChip.Profile, pkgTC) {
 		fillResolvedTargetDefaults(out, ec.activeChip.Profile.TargetOS, ec.activeChip.Profile.TargetTriple, ProvenanceChip)
@@ -919,12 +781,8 @@ func fillResolvedTargetDefaults(dst map[string]ResolvedOption, os, triple string
 		api.TargetOSOptionName:     os,
 		api.TargetTripleOptionName: triple,
 	} {
-		if def == "" {
-			continue
-		}
-		if cur, ok := dst[name]; ok && cur.Value != nil && cur.Value != "" {
-			continue
-		}
+		if def == "" { continue }
+		if cur, ok := dst[name]; ok && cur.Value != nil && cur.Value != "" { continue }
 		dst[name] = ResolvedOption{Value: def, Provenance: prov}
 	}
 }
@@ -937,84 +795,56 @@ func (ec *EffectiveConfig) chipTargetsApplyFor(profile api.ChipProfile, tcName s
 }
 
 func (ec *EffectiveConfig) Diagnostics() []Diagnostic {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	out := slices.Clone(ec.diagnostics)
-	if ec.evalErr != nil {
-		out = append(out, Diagnostic{Kind: DiagEvaluation, Blocking: true, Message: ec.evalErr.Error()})
-	}
+	if ec.evalErr != nil { out = append(out, Diagnostic{Kind: DiagEvaluation, Blocking: true, Message: ec.evalErr.Error()}) }
 	return out
 }
 
 func (ec *EffectiveConfig) BlockingError() error {
-	if ec == nil {
-		return nil
-	}
-	if ec.evalErr != nil {
-		return ec.evalErr
-	}
-	for _, d := range ec.diagnostics {
-		if d.Blocking {
-			return errors.New(d.Message)
-		}
-	}
+	if ec == nil { return nil }
+	if ec.evalErr != nil { return ec.evalErr }
+	for _, d := range ec.diagnostics { if d.Blocking { return errors.New(d.Message) } }
 	return nil
 }
 
 func (ec *EffectiveConfig) RecordEvalError(err error) {
-	if ec != nil && err != nil {
-		ec.evalErr = err
-	}
+	if ec != nil && err != nil { ec.evalErr = err }
 }
 
 func (ec *EffectiveConfig) ActiveChipState() ActiveChipState {
-	if ec == nil {
-		return ActiveChipState{}
-	}
+	if ec == nil { return ActiveChipState{} }
 	return ec.activeChip
 }
 
 func (ec *EffectiveConfig) BuildAxes() api.BuildAxes {
-	if ec == nil {
-		return api.ResolveBuildAxes(nil)
-	}
+	if ec == nil { return api.ResolveBuildAxes(nil) }
 	return ec.axes
 }
 
 func (ec *EffectiveConfig) Order() []string {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	return ec.packageOrder()
 }
 
 func (ec *EffectiveConfig) GlobalOption(name string) (ResolvedOption, bool) {
-	if ec == nil {
-		return ResolvedOption{}, false
-	}
+	if ec == nil { return ResolvedOption{}, false }
 	res, ok := ec.Globals[name]
 	return res, ok
 }
 
 func (ec *EffectiveConfig) ActiveChipProfile() api.ChipProfile {
-	if ec == nil {
-		return api.ChipProfile{}
-	}
+	if ec == nil { return api.ChipProfile{} }
 	return ec.activeChip.Profile
 }
 
 func (ec *EffectiveConfig) ActiveChipOwner() string {
-	if ec == nil {
-		return ""
-	}
+	if ec == nil { return "" }
 	return ec.activeChip.Owner
 }
 
 func (ec *EffectiveConfig) ChipConflict() string {
-	if ec == nil {
-		return ""
-	}
+	if ec == nil { return "" }
 	return ec.activeChip.Conflict
 }
 
@@ -1024,9 +854,7 @@ type Ref struct {
 }
 
 func (ec *EffectiveConfig) Value(ref Ref) ResolvedOption {
-	if ec == nil {
-		return ResolvedOption{}
-	}
+	if ec == nil { return ResolvedOption{} }
 	if ref.Pkg == "" {
 		res, _ := ec.GlobalOption(ref.Option)
 		return res
@@ -1036,9 +864,7 @@ func (ec *EffectiveConfig) Value(ref Ref) ResolvedOption {
 }
 
 func (ec *EffectiveConfig) PackageOption(pkg, name string) (ResolvedOption, bool) {
-	if ec == nil {
-		return ResolvedOption{}, false
-	}
+	if ec == nil { return ResolvedOption{}, false }
 	if opts := ec.Packages[pkg]; opts != nil {
 		res, ok := opts[name]
 		return res, ok
@@ -1047,69 +873,45 @@ func (ec *EffectiveConfig) PackageOption(pkg, name string) (ResolvedOption, bool
 }
 
 func (ec *EffectiveConfig) IsPackageOptionExplicit(pkg, name string) bool {
-	if ec == nil {
-		return false
-	}
-	if opts := ec.Packages[pkg]; opts != nil {
-		return opts[name].Explicit
-	}
+	if ec == nil { return false }
+	if opts := ec.Packages[pkg]; opts != nil { return opts[name].Explicit }
 	return ec.resolvePackageOptions(pkg, ec.projectGlobals)[name].Explicit
 }
 
 func (ec *EffectiveConfig) GlobalValues() map[string]any {
-	if ec == nil {
-		return map[string]any{}
-	}
+	if ec == nil { return map[string]any{} }
 	return maps.Clone(ec.projectGlobals)
 }
 
 func (ec *EffectiveConfig) BuildGlobalValues() map[string]any {
 	vals := ec.GlobalValues()
-	if ec != nil && ec.Toolchain != "" {
-		vals[api.ToolchainOptionName] = ec.Toolchain
-	}
+	if ec != nil && ec.Toolchain != "" { vals[api.ToolchainOptionName] = ec.Toolchain }
 	return vals
 }
 
 func (ec *EffectiveConfig) ApplyGlobalValues() map[string]any {
 	vals := ec.BuildGlobalValues()
-	if ec == nil {
-		return vals
-	}
+	if ec == nil { return vals }
 	for _, key := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if res, ok := ec.Globals[key]; ok && res.Value != nil && res.Value != "" {
-			if cur, exists := vals[key]; !exists || cur == nil || cur == "" {
-				vals[key] = res.Value
-			}
-		}
-		if _, ok := vals[key]; !ok {
-			vals[key] = ""
-		}
+		if res, ok := ec.Globals[key]; ok && res.Value != nil && res.Value != "" { if cur, exists := vals[key]; !exists || cur == nil || cur == "" { vals[key] = res.Value } }
+		if _, ok := vals[key]; !ok { vals[key] = "" }
 	}
 	return vals
 }
 
 func (ec *EffectiveConfig) ProjectPlatform() (api.Platform, error) {
-	if ec == nil {
-		return api.Platform{OS: runtime.GOOS}, nil
-	}
+	if ec == nil { return api.Platform{OS: runtime.GOOS}, nil }
 	return ec.platform, ec.platformErr
 }
 
 func (ec *EffectiveConfig) PackagePlatform(pkg string) (api.Platform, error) {
-	if ec == nil {
-		return api.Platform{OS: runtime.GOOS}, nil
-	}
-	if ec.platformErr != nil {
-		return api.Platform{}, ec.platformErr
-	}
+	if ec == nil { return api.Platform{OS: runtime.GOOS}, nil }
+	if ec.platformErr != nil { return api.Platform{}, ec.platformErr }
 	return ec.PackagePlatformWithBase(pkg, ec.BuildGlobalValues())
 }
 
 func (ec *EffectiveConfig) PackagePlatformWithBase(pkg string, base map[string]any) (api.Platform, error) {
-	if ec == nil {
-		return api.Platform{OS: runtime.GOOS}, nil
-	}
+	if ec == nil { return api.Platform{OS: runtime.GOOS}, nil }
 	platOpts := ec.resolvePackagePlatformOptions(pkg, base)
 	vals := map[string]any{
 		api.TargetOSOptionName:     platOpts[api.TargetOSOptionName].Value,
@@ -1119,61 +921,33 @@ func (ec *EffectiveConfig) PackagePlatformWithBase(pkg string, base map[string]a
 }
 
 func (ec *EffectiveConfig) PackageToolchain(pkg string) string {
-	if ec == nil {
-		return ""
-	}
+	if ec == nil { return "" }
 	return ec.PackageToolchainWithDefault(pkg, ec.Toolchain)
 }
 
 func (ec *EffectiveConfig) PackageToolchainWithDefault(pkg, defaultTC string) string {
-	if ec == nil {
-		return defaultTC
-	}
-	if overrides := ec.pkgOverrides[pkg]; overrides != nil {
-		if v, ok := overrides[api.ToolchainOptionName].(string); ok && v != "" {
-			return v
-		}
-	}
+	if ec == nil { return defaultTC }
+	if overrides := ec.pkgOverrides[pkg]; overrides != nil { if v, ok := overrides[api.ToolchainOptionName].(string); ok && v != "" { return v } }
 	if ec.foldedCfg != nil {
 		entry := GetEntry(ec.foldedCfg, pkg)
-		if v, ok := entry.Options[api.ToolchainOptionName].(string); ok && v != "" {
-			return v
-		}
+		if v, ok := entry.Options[api.ToolchainOptionName].(string); ok && v != "" { return v }
 	}
-	if ec.derived != nil {
-		if v, ok := ec.derived[pkg][api.ToolchainOptionName].(string); ok && v != "" {
-			return v
-		}
-	}
+	if ec.derived != nil { if v, ok := ec.derived[pkg][api.ToolchainOptionName].(string); ok && v != "" { return v } }
 	schema := ec.schemas[pkg]
-	if opt := schema.Options[api.ToolchainOptionName]; opt != nil && !opt.IsGlobal() {
-		if v, ok := opt.Default().(string); ok && v != "" {
-			return v
-		}
-	}
-	if schema.Host {
-		return "host"
-	}
+	if opt := schema.Options[api.ToolchainOptionName]; opt != nil && !opt.IsGlobal() { if v, ok := opt.Default().(string); ok && v != "" { return v } }
+	if schema.Host { return "host" }
 	return defaultTC
 }
 
 func (ec *EffectiveConfig) PackageValues(pkg string) (map[string]any, error) {
-	if ec == nil {
-		return map[string]any{}, nil
-	}
+	if ec == nil { return map[string]any{}, nil }
 	return ec.PackageValuesWithBase(pkg, ec.projectGlobals)
 }
 
 func (ec *EffectiveConfig) PackageValuesWithBase(pkg string, base map[string]any) (map[string]any, error) {
-	if ec == nil {
-		return map[string]any{}, nil
-	}
-	if _, err := checkedPlatform(base, "project"); err != nil {
-		return nil, err
-	}
-	if _, err := ec.PackagePlatformWithBase(pkg, base); err != nil {
-		return nil, err
-	}
+	if ec == nil { return map[string]any{}, nil }
+	if _, err := checkedPlatform(base, "project"); err != nil { return nil, err }
+	if _, err := ec.PackagePlatformWithBase(pkg, base); err != nil { return nil, err }
 	return ec.packageValuesWithBase(pkg, base), nil
 }
 
@@ -1182,16 +956,12 @@ func (ec *EffectiveConfig) packageValuesWithBase(pkg string, base map[string]any
 }
 func optionValues(resolved map[string]ResolvedOption) map[string]any {
 	out := make(map[string]any, len(resolved))
-	for k, res := range resolved {
-		out[k] = res.Value
-	}
+	for k, res := range resolved { out[k] = res.Value }
 	return out
 }
 
 func (ec *EffectiveConfig) DisplayPackageValues(pkg string) map[string]any {
-	if ec == nil {
-		return map[string]any{}
-	}
+	if ec == nil { return map[string]any{} }
 	return ec.DisplayPackageValuesWithBase(pkg, ec.BuildGlobalValues())
 }
 
@@ -1199,14 +969,10 @@ func (ec *EffectiveConfig) DisplayPackageValues(pkg string) map[string]any {
 // apply to it. Inspection and query read it; nothing else re-derives it.
 func (ec *EffectiveConfig) Export(pkg string, globalValues map[string]any) map[string]any {
 	values := make(map[string]any)
-	if ec == nil {
-		return values
-	}
+	if ec == nil { return values }
 	opts := ec.schemas[pkg].Options
 	for optName, res := range ec.declaredOptions(pkg, ec.visibleGlobalValuesFor(pkg, globalValues), true) {
-		if opt, declared := opts[optName]; !declared || opt == nil {
-			continue
-		}
+		if opt, declared := opts[optName]; !declared || opt == nil { continue }
 		values[optName] = res.Value
 	}
 	return values
@@ -1217,54 +983,34 @@ func (ec *EffectiveConfig) DisplayPackageValuesWithBase(pkg string, globalValues
 }
 
 func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]map[string]any {
-	if ec == nil {
-		return map[string]map[string]any{}
-	}
+	if ec == nil { return map[string]map[string]any{} }
 	globalVals := BuildGlobalValues(ec.foldedCfg)
 	names := ec.order
 	if len(names) == 0 {
 		seen := make(map[string]bool, len(ec.Packages))
-		for name := range ec.Packages {
-			seen[name] = true
-		}
+		for name := range ec.Packages { seen[name] = true }
 		names = slices.Sorted(maps.Keys(seen))
 	}
 	result := make(map[string]map[string]any)
 	for _, name := range names {
-		if needed != nil && !needed[name] {
-			continue
-		}
+		if needed != nil && !needed[name] { continue }
 		opts := make(map[string]any)
-		for k, v := range ec.explicitPackageOptions(name) {
-			opts[k] = v.Value
-		}
+		for k, v := range ec.explicitPackageOptions(name) { opts[k] = v.Value }
 		pkgDefs := ec.schemas[name].Options
 		if ec.derived != nil {
 			for optName, val := range ec.derived[name] {
-				if _, exists := opts[optName]; exists {
-					continue
-				}
-				if opt := pkgDefs[optName]; opt != nil && api.ValuesEqual(val, opt.Default()) {
-					continue
-				}
+				if _, exists := opts[optName]; exists { continue }
+				if opt := pkgDefs[optName]; opt != nil && api.ValuesEqual(val, opt.Default()) { continue }
 				opts[optName] = val
 			}
 		}
 		for optName, opt := range ec.VisibleGlobalOptions(name) {
-			if opt == nil || opt.ExportDefine() {
-				continue
-			}
-			if localOpt := pkgDefs[optName]; localOpt != nil && !localOpt.IsGlobal() {
-				continue
-			}
-			if _, exists := opts[optName]; exists {
-				continue
-			}
+			if opt == nil || opt.ExportDefine() { continue }
+			if localOpt := pkgDefs[optName]; localOpt != nil && !localOpt.IsGlobal() { continue }
+			if _, exists := opts[optName]; exists { continue }
 			if val, ok := globalVals[optName]; ok && val != nil {
 				opts[optName] = val
-			} else if opt.Default() != nil {
-				opts[optName] = opt.Default()
-			}
+			} else if opt.Default() != nil { opts[optName] = opt.Default() }
 		}
 		result[name] = opts
 	}
@@ -1272,9 +1018,7 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 }
 
 func (ec *EffectiveConfig) ProjectOptions(pkg string, profile OptionProfile) []OptionValue {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	return ProjectPackageOptions(ec.DisplayPackageValues(pkg), ec.schemas[pkg].Options, ec.globalDefs, ec.BuildGlobalValues(), profile)
 }
 
@@ -1284,9 +1028,7 @@ func ProjectPackageOptions(values map[string]any, defs, globalDefs map[string]*a
 	default:
 		panic(fmt.Sprintf("config: unknown option profile %d", profile))
 	}
-	if len(defs) == 0 {
-		return nil
-	}
+	if len(defs) == 0 { return nil }
 	query := profile == OptionProfileQuery
 	useDefs, useValues := defs, values
 	if query {
@@ -1294,23 +1036,15 @@ func ProjectPackageOptions(values map[string]any, defs, globalDefs map[string]*a
 		useValues = maps.Clone(values)
 	}
 	acc := api.NewConfigAccessor(useValues, useDefs)
-	if query {
-		acc.MergeGlobals(globalDefs, globalValues)
-	}
+	if query { acc.MergeGlobals(globalDefs, globalValues) }
 	names := make([]string, 0, len(defs))
-	for name := range defs {
-		names = append(names, name)
-	}
+	for name := range defs { names = append(names, name) }
 	slices.Sort(names)
 	out := make([]OptionValue, 0, len(names))
 	for _, name := range names {
 		def := defs[name]
-		if def == nil {
-			continue
-		}
-		if query && def.IsGlobal() {
-			continue
-		}
+		if def == nil { continue }
+		if query && def.IsGlobal() { continue }
 		value := OptionValue{Name: name}
 		if !query {
 			raw, exists := values[name]
@@ -1338,94 +1072,62 @@ func typedOptionValue(acc *api.ConfigAccessor, typ api.OptionType, name string) 
 }
 
 func (ec *EffectiveConfig) VisibleGlobalOptions(pkg string) map[string]*api.Option {
-	if ec == nil || len(ec.globalDefs) == 0 {
-		return nil
-	}
+	if ec == nil || len(ec.globalDefs) == 0 { return nil }
 	schema := ec.schemas[pkg]
-	if schema.Host {
-		return nil
-	}
+	if schema.Host { return nil }
 	visible := make(map[string]*api.Option, len(ec.globalDefs))
 	for name, opt := range ec.globalDefs {
-		if opt == nil {
-			continue
-		}
-		if opt.ExportDefine() || schema.Local || (schema.Options[name] != nil && schema.Options[name].IsGlobal()) {
-			visible[name] = opt
-		}
+		if opt == nil { continue }
+		if opt.ExportDefine() || schema.Local || (schema.Options[name] != nil && schema.Options[name].IsGlobal()) { visible[name] = opt }
 	}
 	return visible
 }
 
 func (ec *EffectiveConfig) VisibleGlobalValues(pkg string) map[string]any {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	return ec.visibleGlobalValuesFor(pkg, ec.projectGlobals)
 }
 
 func (ec *EffectiveConfig) visibleGlobalValuesFor(pkg string, globalValues map[string]any) map[string]any {
-	if len(globalValues) == 0 {
-		return nil
-	}
+	if len(globalValues) == 0 { return nil }
 	schema := ec.schemas[pkg]
-	if schema.Host {
-		return nil
-	}
+	if schema.Host { return nil }
 	visible := make(map[string]any, len(globalValues))
 	for name, val := range globalValues {
 		opt := ec.globalDefs[name]
-		if opt == nil || opt.ExportDefine() || schema.Local || (schema.Options[name] != nil && schema.Options[name].IsGlobal()) {
-			visible[name] = val
-		}
+		if opt == nil || opt.ExportDefine() || schema.Local || (schema.Options[name] != nil && schema.Options[name].IsGlobal()) { visible[name] = val }
 	}
 	return visible
 }
 
 func (ec *EffectiveConfig) DerivedOptions() map[string]map[string]any {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	return cloneNestedAny(ec.derived)
 }
 
 func (ec *EffectiveConfig) DerivedOwners() map[string]map[string]string {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	return cloneNestedString(ec.derivedOwners)
 }
 
 func (ec *EffectiveConfig) ActivePackages() map[string]bool {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	return maps.Clone(ec.active)
 }
 
 func (ec *EffectiveConfig) ActiveDeps() map[string][]string {
-	if ec == nil {
-		return nil
-	}
+	if ec == nil { return nil }
 	out := make(map[string][]string, len(ec.activeDeps))
-	for k, v := range ec.activeDeps {
-		out[k] = slices.Clone(v)
-	}
+	for k, v := range ec.activeDeps { out[k] = slices.Clone(v) }
 	return out
 }
 
 func mergePackageAndGlobalOptions(pkgOpts, globalOpts map[string]*api.Option) map[string]*api.Option {
-	if len(globalOpts) == 0 {
-		return pkgOpts
-	}
+	if len(globalOpts) == 0 { return pkgOpts }
 	merged := make(map[string]*api.Option, len(globalOpts)+len(pkgOpts))
 	maps.Copy(merged, globalOpts)
 	for k, opt := range pkgOpts {
-		if opt != nil && opt.IsGlobal() {
-			if _, ok := globalOpts[k]; ok {
-				continue
-			}
-		}
+		if opt != nil && opt.IsGlobal() { if _, ok := globalOpts[k]; ok { continue } }
 		merged[k] = opt
 	}
 	return merged
@@ -1437,38 +1139,24 @@ func isTargetOption(name string) bool {
 
 func checkedPlatform(values map[string]any, owner string) (api.Platform, error) {
 	for _, name := range []string{api.TargetOSOptionName, api.TargetTripleOptionName} {
-		if value := values[name]; value != nil {
-			if _, ok := value.(string); !ok {
-				return api.Platform{}, fmt.Errorf("%s option %s must be a string", owner, name)
-			}
-		}
+		if value := values[name]; value != nil { if _, ok := value.(string); !ok { return api.Platform{}, fmt.Errorf("%s option %s must be a string", owner, name) } }
 	}
 	os, _ := values[api.TargetOSOptionName].(string)
 	triple, _ := values[api.TargetTripleOptionName].(string)
-	if os == "" || os == "host" {
-		os = runtime.GOOS
-	}
+	if os == "" || os == "host" { os = runtime.GOOS }
 	return api.Platform{OS: os, Triple: triple}, nil
 }
 
 func cloneNestedAny(in map[string]map[string]any) map[string]map[string]any {
-	if in == nil {
-		return nil
-	}
+	if in == nil { return nil }
 	out := make(map[string]map[string]any, len(in))
-	for k, v := range in {
-		out[k] = maps.Clone(v)
-	}
+	for k, v := range in { out[k] = maps.Clone(v) }
 	return out
 }
 
 func cloneNestedString(in map[string]map[string]string) map[string]map[string]string {
-	if in == nil {
-		return nil
-	}
+	if in == nil { return nil }
 	out := make(map[string]map[string]string, len(in))
-	for k, v := range in {
-		out[k] = maps.Clone(v)
-	}
+	for k, v := range in { out[k] = maps.Clone(v) }
 	return out
 }

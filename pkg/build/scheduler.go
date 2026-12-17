@@ -56,36 +56,26 @@ type PkgInfo struct {
 }
 
 func (pi *PkgInfo) EffectiveBuildDir() string {
-	if pi.BuildDir != "" {
-		return pi.BuildDir
-	}
+	if pi.BuildDir != "" { return pi.BuildDir }
 	return BuildPath(".", pi.BuildKey, "")
 }
 
 func (pi *PkgInfo) ResolvePath(path string) string {
-	if pi == nil {
-		return path
-	}
+	if pi == nil { return path }
 	return resolvePkgPath(pi.SourceDir, pi.EffectiveBuildDir(), path)
 }
 
 func (pi *PkgInfo) OutputPath(subpath string) string {
-	if pi.BuildDir != "" {
-		return filepath.Join(pi.BuildDir, subpath)
-	}
+	if pi.BuildDir != "" { return filepath.Join(pi.BuildDir, subpath) }
 	return BuildPath(".", pi.BuildKey, subpath)
 }
 
 func (pi *PkgInfo) GeneratedDir() string {
-	if pi.BuildDir != "" {
-		return filepath.Join(pi.BuildDir, subdirGenerated)
-	}
+	if pi.BuildDir != "" { return filepath.Join(pi.BuildDir, subdirGenerated) }
 	return BuildPath(".", pi.BuildKey, subdirGenerated)
 }
 
-func (pi *PkgInfo) RspDir() string {
-	return pi.OutputPath(filepath.Join("state", "rsp"))
-}
+func (pi *PkgInfo) RspDir() string { return pi.OutputPath(filepath.Join("state", "rsp")) }
 
 type toolProfile struct {
 	voidIdentity  string
@@ -106,12 +96,8 @@ func newToolProfile(
 	globalFlags [4][]string,
 	tools *ResolvedTools,
 ) *toolProfile {
-	if axes == (api.BuildAxes{}) {
-		axes = api.ResolveBuildAxes(nil)
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	if axes == (api.BuildAxes{}) { axes = api.ResolveBuildAxes(nil) }
+	if ctx == nil { ctx = context.Background() }
 	platform.OS = platform.OSOrHost()
 	var compiler *Compiler
 	var linker *Linker
@@ -121,9 +107,7 @@ func newToolProfile(
 		linker.run = gnuRunnerContext(ctx, tools.env)
 	}
 	var flags [4][]string
-	for i := range flags {
-		flags[i] = append([]string(nil), globalFlags[i]...)
-	}
+	for i := range flags { flags[i] = append([]string(nil), globalFlags[i]...) }
 	return &toolProfile{
 		toolchain:     tc,
 		platform:      platform,
@@ -136,29 +120,19 @@ func newToolProfile(
 }
 
 func (p *toolProfile) toolIdentity() string {
-	if p == nil || p.resolvedTools == nil {
-		return ""
-	}
+	if p == nil || p.resolvedTools == nil { return "" }
 	return p.resolvedTools.CCKey()
 }
 
 func (p *toolProfile) commandEnv() map[string]string {
-	if p == nil {
-		return nil
-	}
-	if p.resolvedTools != nil {
-		return p.resolvedTools.env
-	}
-	if p.toolchain != nil {
-		return p.toolchain.CommandEnv()
-	}
+	if p == nil { return nil }
+	if p.resolvedTools != nil { return p.resolvedTools.env }
+	if p.toolchain != nil { return p.toolchain.CommandEnv() }
 	return nil
 }
 
 func (p *toolProfile) toolchainEnv() map[string]string {
-	if p == nil || p.toolchain == nil {
-		return nil
-	}
+	if p == nil || p.toolchain == nil { return nil }
 	return p.toolchain.CommandEnv()
 }
 
@@ -189,21 +163,15 @@ type Scheduler struct {
 }
 
 func (s *Scheduler) profileFor(pkgName string) *toolProfile {
-	if p := s.pkgProfiles[pkgName]; p != nil {
-		return p
-	}
-	if s.defaultProfile == nil {
-		s.defaultProfile = &toolProfile{}
-	}
+	if p := s.pkgProfiles[pkgName]; p != nil { return p }
+	if s.defaultProfile == nil { s.defaultProfile = &toolProfile{} }
 	return s.defaultProfile
 }
 
 func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved *ResolvedTarget, actionRan bool) *targetOutcome {
 	target := node.Target
 	status := TargetStatusUpToDate
-	if actionRan {
-		status = TargetStatusBuilt
-	}
+	if actionRan { status = TargetStatusBuilt }
 	outcome := &targetOutcome{
 		FullName: node.FullName,
 		Result: TargetResult{
@@ -227,40 +195,28 @@ func (s *Scheduler) auditorFor() *headerAuditor {
 		RootDir:    s.rootDir,
 		canonCache: s.canonCache,
 	}
-	if s.auditor == nil || s.auditor.env.Graph != env.Graph || s.auditor.env.RootDir != env.RootDir {
-		s.auditor = newHeaderAuditor(env)
-	}
+	if s.auditor == nil || s.auditor.env.Graph != env.Graph || s.auditor.env.RootDir != env.RootDir { s.auditor = newHeaderAuditor(env) }
 	return s.auditor
 }
 
-func (s *Scheduler) Stats() *BuildStats {
-	return s.stats
-}
+func (s *Scheduler) Stats() *BuildStats { return s.stats }
 
 func (s *Scheduler) GetPkgInfo(pkgName string) (*PkgInfo, bool) {
 	spec, ok := s.packages[pkgName]
-	if !ok || spec.Info == nil {
-		return nil, false
-	}
+	if !ok || spec.Info == nil { return nil, false }
 	return spec.Info, true
 }
 
-func (s *Scheduler) pkgInfo(pkgName string) *PkgInfo {
-	return s.packages[pkgName].Info
-}
+func (s *Scheduler) pkgInfo(pkgName string) *PkgInfo { return s.packages[pkgName].Info }
 
 func (s *Scheduler) pkgInfoOf(pkgName string) (*PkgInfo, error) {
 	info := s.pkgInfo(pkgName)
-	if info == nil {
-		return nil, fmt.Errorf("package %s has no build dirs registered", pkgName)
-	}
+	if info == nil { return nil, fmt.Errorf("package %s has no build dirs registered", pkgName) }
 	return info, nil
 }
 
 func (s *Scheduler) activeClosure() TargetClosure {
-	if s.closure.Active != nil {
-		return s.closure
-	}
+	if s.closure.Active != nil { return s.closure }
 	return s.graph.ActiveClosure(ClosureOptions{IncludeTests: s.includeTests})
 }
 
@@ -270,9 +226,7 @@ func (s *Scheduler) BuildAll() error {
 	closure := s.activeClosure()
 	s.closure = closure
 	err := closure.ForEach(s.graph, func(node *BuildNode) error {
-		if err := s.ctx.Err(); err != nil {
-			return err
-		}
+		if err := s.ctx.Err(); err != nil { return err }
 		if s.blockedTargets[node.FullName] || s.depsFailed(node, failedTargets) {
 			vlog.Info("[skip] %s (dependency failed)", node.FullName)
 			failedTargets[node.FullName] = true
@@ -281,9 +235,7 @@ func (s *Scheduler) BuildAll() error {
 		var buildErr error
 		if s.session != nil {
 			buildKey := ""
-			if info := s.pkgInfo(node.PkgName); info != nil {
-				buildKey = info.BuildKey
-			}
+			if info := s.pkgInfo(node.PkgName); info != nil { buildKey = info.BuildKey }
 			buildErr = s.session.ExecuteKeyed(buildKey, node.FullName, func() error {
 				return s.Build(node.FullName)
 			})
@@ -293,91 +245,57 @@ func (s *Scheduler) BuildAll() error {
 		if buildErr != nil {
 			failedTargets[node.FullName] = true
 			errs = append(errs, buildErr)
-			if !s.keepGoing || s.ctx.Err() != nil {
-				return buildErr
-			}
+			if !s.keepGoing || s.ctx.Err() != nil { return buildErr }
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(errors.Join(errs...), err) {
-		errs = append(errs, err)
-	}
+	if err != nil && !errors.Is(errors.Join(errs...), err) { errs = append(errs, err) }
 	root := s.rootDir
-	if root == "" {
-		root = "."
-	}
-	if err := s.ccWriter.Save(filepath.Join(root, "build", "compile_commands.json")); err != nil {
-		errs = append(errs, err)
-	}
+	if root == "" { root = "." }
+	if err := s.ccWriter.Save(filepath.Join(root, "build", "compile_commands.json")); err != nil { errs = append(errs, err) }
 	return errors.Join(errs...)
 }
 
 func (s *Scheduler) depsFailed(node *BuildNode, failedTargets map[string]bool) bool {
-	for _, dep := range node.Deps {
-		if failedTargets[dep] {
-			return true
-		}
-	}
+	for _, dep := range node.Deps { if failedTargets[dep] { return true } }
 	return false
 }
 
 func (s *Scheduler) Build(fullName string) error {
 	start := time.Now()
 	outcome, err := s.buildTargetOutcome(fullName)
-	if err != nil || outcome == nil {
-		return err
-	}
+	if err != nil || outcome == nil { return err }
 	outcome.Result.DurationMs = time.Since(start).Milliseconds()
-	if s.stats != nil {
-		outcome.Result.Size = s.stats.TargetSize(fullName)
-	}
+	if s.stats != nil { outcome.Result.Size = s.stats.TargetSize(fullName) }
 	if s.session != nil {
-		if info := s.pkgInfo(s.graph.Nodes[fullName].PkgName); info != nil {
-			outcome.BuildKey = info.BuildKey
-		}
+		if info := s.pkgInfo(s.graph.Nodes[fullName].PkgName); info != nil { outcome.BuildKey = info.BuildKey }
 		s.session.recordTarget(*outcome)
 	}
 	return nil
 }
 
 func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) {
-	if err := s.ctx.Err(); err != nil {
-		return nil, err
-	}
+	if err := s.ctx.Err(); err != nil { return nil, err }
 	node, err := s.graph.GetNode(fullName)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 
-	if !s.activeClosure().Has(fullName) {
-		return nil, nil
-	}
+	if !s.activeClosure().Has(fullName) { return nil, nil }
 
 	pkgInfo, err := s.pkgInfoOf(node.PkgName)
-	if err != nil {
-		return nil, wrapTargetError(fullName, "prepare", err)
-	}
+	if err != nil { return nil, wrapTargetError(fullName, "prepare", err) }
 	workDir := pkgInfo.SourceDir
 
 	vlog.Verbose("[%s]", fullName)
 
-	if err := s.ensurePackageGenerated(node.PkgName); err != nil {
-		return nil, wrapTargetError(fullName, "prepare", err)
-	}
+	if err := s.ensurePackageGenerated(node.PkgName); err != nil { return nil, wrapTargetError(fullName, "prepare", err) }
 
 	resolved, err := s.resolveTarget(node)
-	if err != nil {
-		return nil, wrapTargetError(fullName, "prepare", err)
-	}
+	if err != nil { return nil, wrapTargetError(fullName, "prepare", err) }
 
-	if err := s.prepareTarget(resolved, pkgInfo, workDir); err != nil {
-		return nil, wrapTargetError(fullName, "prepare", err)
-	}
+	if err := s.prepareTarget(resolved, pkgInfo, workDir); err != nil { return nil, wrapTargetError(fullName, "prepare", err) }
 
 	stage := "link"
-	if node.Target.Kind() == api.TargetVoid {
-		stage = "build"
-	}
+	if node.Target.Kind() == api.TargetVoid { stage = "build" }
 	actionRan := false
 	numFiles := len(resolved.SourceFiles)
 	if numFiles == 0 || node.Target.Prebuilt() != "" {
@@ -386,30 +304,20 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 		var objs []string
 		var compiled bool
 		objs, compiled, err = s.compileAll(resolved, pkgInfo)
-		if err != nil {
-			return nil, wrapTargetError(fullName, "compile", err)
-		}
+		if err != nil { return nil, wrapTargetError(fullName, "compile", err) }
 		var linked bool
 		linked, err = s.finalizeTarget(resolved, pkgInfo, objs)
 		actionRan = compiled || linked
 	}
-	if err != nil {
-		return nil, wrapTargetError(fullName, stage, err)
-	}
+	if err != nil { return nil, wrapTargetError(fullName, stage, err) }
 	return s.targetOutcomeFor(node, pkgInfo, resolved, actionRan), nil
 }
 
 func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
-	if s.pkgGenerated[pkgName] {
-		return s.genErr[pkgName]
-	}
+	if s.pkgGenerated[pkgName] { return s.genErr[pkgName] }
 	err := s.preparePackageGenerated(pkgName)
-	if s.pkgGenerated == nil {
-		s.pkgGenerated = make(map[string]bool)
-	}
-	if s.genErr == nil {
-		s.genErr = make(map[string]error)
-	}
+	if s.pkgGenerated == nil { s.pkgGenerated = make(map[string]bool) }
+	if s.genErr == nil { s.genErr = make(map[string]error) }
 	s.pkgGenerated[pkgName] = true
 	s.genErr[pkgName] = err
 	return err
@@ -418,30 +326,18 @@ func (s *Scheduler) ensurePackageGenerated(pkgName string) error {
 func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 	spec := s.packages[pkgName]
 	bctx := spec.BuildCtx
-	if bctx == nil {
-		return nil
-	}
+	if bctx == nil { return nil }
 	pkgInfo := spec.Info
-	if pkgInfo == nil {
-		return nil
-	}
+	if pkgInfo == nil { return nil }
 	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
 	if bctx.GenConfigHeader() {
 		generatedDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.GeneratedDir())
-		if err := s.generateConfigHeader(pkgName, bctx, generatedDir); err != nil {
-			return err
-		}
+		if err := s.generateConfigHeader(pkgName, bctx, generatedDir); err != nil { return err }
 	}
-	if !api.BindBuildContextHasGenerators(bctx) {
-		return nil
-	}
-	if err := os.MkdirAll(buildDir, 0755); err != nil {
-		return fmt.Errorf("create generator build directory: %w", err)
-	}
+	if !api.BindBuildContextHasGenerators(bctx) { return nil }
+	if err := os.MkdirAll(buildDir, 0755); err != nil { return fmt.Errorf("create generator build directory: %w", err) }
 	return api.BindBuildContextRunGenerators(bctx, spec.publishSourceDir(), buildDir, func(outPath string) {
-		if s.hashes != nil {
-			s.hashes.evict(pkgInfo.SourceDir, []string{outPath})
-		}
+		if s.hashes != nil { s.hashes.evict(pkgInfo.SourceDir, []string{outPath}) }
 	})
 }
 
@@ -451,45 +347,31 @@ func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, wo
 	genRules := node.Target.GenRules()
 	if len(genRules) > 0 {
 		generatedDir := resolveWorkPath(workDir, pkgInfo.GeneratedDir())
-		if err := s.runTargetGenRules(genRules, generatedDir, workDir); err != nil {
-			return err
-		}
+		if err := s.runTargetGenRules(genRules, generatedDir, workDir); err != nil { return err }
 	}
 
-	if err := os.MkdirAll(resolveWorkPath(workDir, pkgInfo.OutputPath(subdirObjects)), 0755); err != nil {
-		return fmt.Errorf("create build directory: %w", err)
-	}
+	if err := os.MkdirAll(resolveWorkPath(workDir, pkgInfo.OutputPath(subdirObjects)), 0755); err != nil { return fmt.Errorf("create build directory: %w", err) }
 	return nil
 }
 
 func (s *Scheduler) runTargetGenRules(rules []api.GenRule, generatedDir, workDir string) error {
-	if s.genOutputs == nil {
-		s.genOutputs = make(map[string]api.GenRule)
-	}
+	if s.genOutputs == nil { s.genOutputs = make(map[string]api.GenRule) }
 	var pending []api.GenRule
 	for _, rule := range rules {
 		output := filepath.Join(generatedDir, rule.OutputStem()+".h")
 		if prev, ok := s.genOutputs[output]; ok {
-			if prev != rule {
-				return fmt.Errorf("duplicate gen rule output %s from %s and %s", output, prev.Input(), rule.Input())
-			}
+			if prev != rule { return fmt.Errorf("duplicate gen rule output %s from %s and %s", output, prev.Input(), rule.Input()) }
 			continue
 		}
 		pending = append(pending, rule)
 	}
-	if err := runGenRulesContext(s.ctx, pending, generatedDir, workDir); err != nil {
-		return err
-	}
-	for _, rule := range pending {
-		s.genOutputs[filepath.Join(generatedDir, rule.OutputStem()+".h")] = rule
-	}
+	if err := runGenRulesContext(s.ctx, pending, generatedDir, workDir); err != nil { return err }
+	for _, rule := range pending { s.genOutputs[filepath.Join(generatedDir, rule.OutputStem()+".h")] = rule }
 	return nil
 }
 
 func unique(s []string) []string {
-	if len(s) == 0 {
-		return s
-	}
+	if len(s) == 0 { return s }
 	seen := make(map[string]bool, len(s))
 	result := make([]string, 0, len(s))
 	for _, v := range s {

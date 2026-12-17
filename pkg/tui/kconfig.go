@@ -47,39 +47,24 @@ type kconfigBindCache struct {
 }
 
 func (m *Model) kconfigBinding(pkg string) (api.BindKConfig, bool) {
-	if pkg == "" {
-		return api.BindKConfig{}, false
-	}
+	if pkg == "" { return api.BindKConfig{}, false }
 	ed := m.ed()
 	entries := ed.KConfigs[pkg]
-	if len(entries) == 0 {
-		return api.BindKConfig{}, false
-	}
+	if len(entries) == 0 { return api.BindKConfig{}, false }
 	hasText := ed.KConfigTextFor(pkg) != ""
 	key := ed.Name() + "\x00" + pkg
-	if m.kconfigBindings != nil {
-		if cached, ok := m.kconfigBindings[key]; ok && cached.hasText == hasText {
-			return cached.binding, cached.ok
-		}
-	}
+	if m.kconfigBindings != nil { if cached, ok := m.kconfigBindings[key]; ok && cached.hasText == hasText { return cached.binding, cached.ok } }
 	b, ok := kconfig.BindEditor(entries[0], hasText)
-	if m.kconfigBindings == nil {
-		m.kconfigBindings = make(map[string]kconfigBindCache)
-	}
+	if m.kconfigBindings == nil { m.kconfigBindings = make(map[string]kconfigBindCache) }
 	m.kconfigBindings[key] = kconfigBindCache{hasText: hasText, binding: b, ok: ok}
 	return b, ok
 }
 
-func (m *Model) hasKConfigTree() bool {
-	_, ok := m.kconfigBinding(m.selectedPkg)
-	return ok
-}
+func (m *Model) hasKConfigTree() bool { _, ok := m.kconfigBinding(m.selectedPkg); return ok }
 
 func (m *Model) openKConfig(pkg string) bool {
 	b, ok := m.kconfigBinding(pkg)
-	if !ok {
-		return false
-	}
+	if !ok { return false }
 	st := &kconfigState{
 		pkg:       pkg,
 		tree:      b.Tree,
@@ -91,23 +76,15 @@ func (m *Model) openKConfig(pkg string) bool {
 		collapsed: make(map[string]bool),
 	}
 	walkKConfig(b.Tree.Root(), func(n *api.KConfigNode) {
-		if len(n.Children()) > 0 {
-			st.collapsed[n.ID()] = true
-		}
-		if n.Kind() == api.KConfigKindSymbol {
-			if def := n.Default(); def != "" {
-				st.values[n.ID()] = def
-			}
-		}
+		if len(n.Children()) > 0 { st.collapsed[n.ID()] = true }
+		if n.Kind() == api.KConfigKindSymbol { if def := n.Default(); def != "" { st.values[n.ID()] = def } }
 	})
 	input := m.ed().KConfigInput(pkg)
 	text := input.Text
 	entry := m.ed().KConfigs[pkg][0]
 	if input.ForcePreset {
 		dir := entry.SrcDir()
-		if dir == "" {
-			dir = m.workDir
-		}
+		if dir == "" { dir = m.workDir }
 		var err error
 		text, err = kconfig.Edit(m.workDir, kconfig.SourceConfigPath(entry, dir), func() error { return prepareMenuconfig(entry, dir, input, m.resolveMake()) })
 		m.ed().RecordKConfigError(pkg, err)
@@ -116,14 +93,10 @@ func (m *Model) openKConfig(pkg string) bool {
 			m.showFailure(err)
 			return true
 		}
-	} else if text == "" {
-		text, _ = kconfig.ReadFile(entry, m.workDir)
-	}
+	} else if text == "" { text, _ = kconfig.ReadFile(entry, m.workDir) }
 	if b.Load != nil && text != "" {
 		res := b.Load(text)
-		for id, value := range res.Values {
-			st.values[id] = value
-		}
+		for id, value := range res.Values { st.values[id] = value }
 		st.diagnostics = append(st.diagnostics, res.Diagnostics...)
 	}
 	st.reevaluate()
@@ -133,58 +106,38 @@ func (m *Model) openKConfig(pkg string) bool {
 }
 
 func walkKConfig(node *api.KConfigNode, fn func(*api.KConfigNode)) {
-	if node == nil {
-		return
-	}
+	if node == nil { return }
 	fn(node)
-	for _, child := range node.Children() {
-		walkKConfig(child, fn)
-	}
+	for _, child := range node.Children() { walkKConfig(child, fn) }
 }
 
 func (st *kconfigState) reevaluate() {
 	st.states = make(map[string]api.NodeState)
 	values := make(map[string]string, len(st.values))
-	for k, v := range st.values {
-		values[k] = v
-	}
+	for k, v := range st.values { values[k] = v }
 	if st.eval != nil {
 		res := st.eval(values)
 		st.diagnostics = append(st.diagnostics[:0], res.Diagnostics...)
 		for _, state := range res.States {
 			st.states[state.ID] = state
-			if state.Value != "" {
-				st.values[state.ID] = state.Value
-			}
+			if state.Value != "" { st.values[state.ID] = state.Value }
 		}
 	}
 	st.rows = st.rows[:0]
 	st.flatten(st.tree.Root(), nil, -1)
-	if st.cursor >= len(st.rows) {
-		st.cursor = len(st.rows) - 1
-	}
-	if st.cursor < 0 {
-		st.cursor = 0
-	}
+	if st.cursor >= len(st.rows) { st.cursor = len(st.rows) - 1 }
+	if st.cursor < 0 { st.cursor = 0 }
 }
 
 func (st *kconfigState) flatten(node, parent *api.KConfigNode, depth int) {
-	if node == nil {
-		return
-	}
+	if node == nil { return }
 	if depth >= 0 {
 		state, ok := st.states[node.ID()]
-		if ok && state.Hidden {
-			return
-		}
+		if ok && state.Hidden { return }
 		st.rows = append(st.rows, kconfigRow{node: node, parent: parent, depth: depth, state: state})
-		if st.collapsed[node.ID()] {
-			return
-		}
+		if st.collapsed[node.ID()] { return }
 	}
-	for _, child := range node.Children() {
-		st.flatten(child, node, depth+1)
-	}
+	for _, child := range node.Children() { st.flatten(child, node, depth+1) }
 }
 
 func (st *kconfigState) hasChildren(node *api.KConfigNode) bool {
@@ -192,49 +145,31 @@ func (st *kconfigState) hasChildren(node *api.KConfigNode) bool {
 }
 
 func (st *kconfigState) marker(node *api.KConfigNode) string {
-	if !st.hasChildren(node) {
-		return ""
-	}
-	if st.collapsed[node.ID()] {
-		return "▸ "
-	}
+	if !st.hasChildren(node) { return "" }
+	if st.collapsed[node.ID()] { return "▸ " }
 	return "▾ "
 }
 
 func (st *kconfigState) foldHint(node *api.KConfigNode) string {
-	if !st.hasChildren(node) || !st.collapsed[node.ID()] {
-		return ""
-	}
+	if !st.hasChildren(node) || !st.collapsed[node.ID()] { return "" }
 	return "  --->"
 }
 
 func (st *kconfigState) moveCursor(delta int) {
 	st.cursor += delta
-	if st.cursor < 0 {
-		st.cursor = 0
-	}
-	if st.cursor >= len(st.rows) {
-		st.cursor = len(st.rows) - 1
-	}
+	if st.cursor < 0 { st.cursor = 0 }
+	if st.cursor >= len(st.rows) { st.cursor = len(st.rows) - 1 }
 }
 
 func (st *kconfigState) clampScroll(body int) {
-	if st.cursor < st.off {
-		st.off = st.cursor
-	}
-	if st.cursor >= st.off+body {
-		st.off = st.cursor - body + 1
-	}
-	if st.off < 0 {
-		st.off = 0
-	}
+	if st.cursor < st.off { st.off = st.cursor }
+	if st.cursor >= st.off+body { st.off = st.cursor - body + 1 }
+	if st.off < 0 { st.off = 0 }
 }
 
 func (st *kconfigState) activateRow() {
 	row, ok := st.currentRow()
-	if !ok {
-		return
-	}
+	if !ok { return }
 	if row.node.Kind() != api.KConfigKindSymbol || st.hasChildren(row.node) {
 		st.toggleFold(row.node)
 		return
@@ -244,9 +179,7 @@ func (st *kconfigState) activateRow() {
 
 func (st *kconfigState) toggleValue() {
 	row, ok := st.currentRow()
-	if !ok || row.node.Kind() != api.KConfigKindSymbol {
-		return
-	}
+	if !ok || row.node.Kind() != api.KConfigKindSymbol { return }
 	node := row.node
 	switch node.Type() {
 	case api.KConfigBool:
@@ -277,43 +210,29 @@ func (st *kconfigState) toggleValue() {
 
 func (st *kconfigState) setValue(value string) {
 	row, ok := st.currentRow()
-	if !ok || row.node.Kind() != api.KConfigKindSymbol {
-		return
-	}
+	if !ok || row.node.Kind() != api.KConfigKindSymbol { return }
 	switch row.node.Type() {
 	case api.KConfigBool:
-		if value == "m" {
-			return
-		}
+		if value == "m" { return }
 	case api.KConfigTristate:
 	default:
 		return
 	}
-	if st.values[row.node.ID()] == value {
-		return
-	}
+	if st.values[row.node.ID()] == value { return }
 	st.values[row.node.ID()] = value
-	if value == "y" {
-		st.clearChoiceSiblings(row)
-	}
+	if value == "y" { st.clearChoiceSiblings(row) }
 	st.reevaluate()
 }
 
 func (st *kconfigState) currentRow() (kconfigRow, bool) {
-	if st.cursor < 0 || st.cursor >= len(st.rows) {
-		return kconfigRow{}, false
-	}
+	if st.cursor < 0 || st.cursor >= len(st.rows) { return kconfigRow{}, false }
 	row := st.rows[st.cursor]
-	if row.state.Disabled {
-		return kconfigRow{}, false
-	}
+	if row.state.Disabled { return kconfigRow{}, false }
 	return row, true
 }
 
 func (st *kconfigState) toggleFold(node *api.KConfigNode) {
-	if !st.hasChildren(node) {
-		return
-	}
+	if !st.hasChildren(node) { return }
 	st.collapsed[node.ID()] = !st.collapsed[node.ID()]
 	st.reevaluate()
 	st.focusRow(node.ID())
@@ -321,13 +240,9 @@ func (st *kconfigState) toggleFold(node *api.KConfigNode) {
 
 func (st *kconfigState) setExpanded(expand bool) {
 	row, ok := st.currentRow()
-	if !ok {
-		return
-	}
+	if !ok { return }
 	if !st.hasChildren(row.node) || st.collapsed[row.node.ID()] != expand {
-		if !expand && row.parent != nil {
-			st.focusRow(row.parent.ID())
-		}
+		if !expand && row.parent != nil { st.focusRow(row.parent.ID()) }
 		return
 	}
 	st.collapsed[row.node.ID()] = !expand
@@ -342,44 +257,26 @@ func (st *kconfigState) focusRow(id string) {
 			break
 		}
 	}
-	if st.cursor >= len(st.rows) {
-		st.cursor = len(st.rows) - 1
-	}
-	if st.cursor < 0 {
-		st.cursor = 0
-	}
+	if st.cursor >= len(st.rows) { st.cursor = len(st.rows) - 1 }
+	if st.cursor < 0 { st.cursor = 0 }
 }
 
 func (st *kconfigState) clearChoiceSiblings(row kconfigRow) {
-	if row.parent == nil || row.parent.Kind() != api.KConfigKindChoice {
-		return
-	}
-	for _, child := range row.parent.Children() {
-		if child.ID() != row.node.ID() {
-			st.values[child.ID()] = "n"
-		}
-	}
+	if row.parent == nil || row.parent.Kind() != api.KConfigKindChoice { return }
+	for _, child := range row.parent.Children() { if child.ID() != row.node.ID() { st.values[child.ID()] = "n" } }
 }
 
 func (m *Model) kconfigBodyHeight() int {
 	height := m.height - 3
-	if m.kconfig != nil && m.kconfig.editing {
-		height--
-	}
-	if m.kconfig != nil && m.kconfig.showHelp {
-		height -= 4
-	}
-	if height < 1 {
-		height = 1
-	}
+	if m.kconfig != nil && m.kconfig.editing { height-- }
+	if m.kconfig != nil && m.kconfig.showHelp { height -= 4 }
+	if height < 1 { height = 1 }
 	return height
 }
 
 func (m *Model) handleKConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	st := m.kconfig
-	if st == nil {
-		return m, nil
-	}
+	if st == nil { return m, nil }
 	key := msg.String()
 	if st.editing {
 		switch key {
@@ -401,9 +298,7 @@ func (m *Model) handleKConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			if msg.Type == tea.KeyRunes {
 				st.editBuf += string(msg.Runes)
-			} else if key == " " {
-				st.editBuf += " "
-			}
+			} else if key == " " { st.editBuf += " " }
 		}
 		return m, nil
 	}
@@ -447,9 +342,7 @@ func (m *Model) handleKConfigKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) closeKConfig(save bool) (tea.Model, tea.Cmd) {
 	st := m.kconfig
-	if st == nil {
-		return m, nil
-	}
+	if st == nil { return m, nil }
 	if save {
 		st.reevaluate()
 		res := st.render(st.values)
@@ -466,53 +359,31 @@ func (m *Model) closeKConfig(save bool) (tea.Model, tea.Cmd) {
 
 func (m *Model) kconfigView() string {
 	st := m.kconfig
-	if st == nil {
-		return ""
-	}
-	if tooSmallSize(m.width, m.height) {
-		return m.tooSmallView()
-	}
+	if st == nil { return "" }
+	if tooSmallSize(m.width, m.height) { return m.tooSmallView() }
 	header := fmt.Sprintf("%s · %s", m.text(textKconfigTitle), st.pkg)
-	if m.isMultiUnit() {
-		header = m.ed().Name() + " · " + header
-	}
+	if m.isMultiUnit() { header = m.ed().Name() + " · " + header }
 	bodyH := m.kconfigBodyHeight()
 	lines := make([]string, 0, bodyH+4)
-	for i := st.off; i < len(st.rows) && len(lines) < bodyH; i++ {
-		lines = append(lines, m.renderKConfigRow(st, st.rows[i], i == st.cursor))
-	}
-	for len(lines) < bodyH {
-		lines = append(lines, "")
-	}
+	for i := st.off; i < len(st.rows) && len(lines) < bodyH; i++ { lines = append(lines, m.renderKConfigRow(st, st.rows[i], i == st.cursor)) }
+	for len(lines) < bodyH { lines = append(lines, "") }
 	parts := []string{lipgloss.NewStyle().Bold(true).Render(header)}
 	parts = append(parts, lines...)
-	if st.editing {
-		parts = append(parts, m.text(textKconfigEditing)+": "+st.editBuf+"█")
-	}
-	if st.showHelp {
-		parts = append(parts, m.kconfigHelpLines(st)...)
-	}
+	if st.editing { parts = append(parts, m.text(textKconfigEditing)+": "+st.editBuf+"█") }
+	if st.showHelp { parts = append(parts, m.kconfigHelpLines(st)...) }
 	parts = append(parts, optionDescStyle.Render(m.text(textKconfigHint)))
 	if st.err != nil {
 		parts = append(parts, st.err.Error())
-	} else if len(st.diagnostics) > 0 {
-		parts = append(parts, optionDescStyle.Render(st.diagnostics[0].Message))
-	}
+	} else if len(st.diagnostics) > 0 { parts = append(parts, optionDescStyle.Render(st.diagnostics[0].Message)) }
 	return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(strings.Join(parts, "\n"))
 }
 
 func (m *Model) kconfigHelpLines(st *kconfigState) []string {
-	if len(st.rows) == 0 || st.cursor >= len(st.rows) {
-		return []string{m.text(textKconfigNoHelp)}
-	}
+	if len(st.rows) == 0 || st.cursor >= len(st.rows) { return []string{m.text(textKconfigNoHelp)} }
 	node := st.rows[st.cursor].node
-	if node.Help() == "" {
-		return []string{m.text(textKconfigNoHelp)}
-	}
+	if node.Help() == "" { return []string{m.text(textKconfigNoHelp)} }
 	lines := strings.Split(node.Help(), "\n")
-	if len(lines) > 3 {
-		lines = lines[:3]
-	}
+	if len(lines) > 3 { lines = lines[:3] }
 	return lines
 }
 
@@ -550,22 +421,12 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 		default:
 			label = fmt.Sprintf("%s = %s ", node.ID(), value)
 		}
-		if node.Type() != api.KConfigString {
-			label += node.ID()
-		}
-		if node.Prompt() != "" {
-			label += "  " + node.Prompt()
-		}
-		if st.hasChildren(node) {
-			label = st.marker(node) + label + st.foldHint(node)
-		}
+		if node.Type() != api.KConfigString { label += node.ID() }
+		if node.Prompt() != "" { label += "  " + node.Prompt() }
+		if st.hasChildren(node) { label = st.marker(node) + label + st.foldHint(node) }
 	}
 	line := indent + label
-	if selected {
-		return selectedRowStyle.Render(line)
-	}
-	if row.state.Disabled {
-		return lipgloss.NewStyle().Faint(true).Render(line)
-	}
+	if selected { return selectedRowStyle.Render(line) }
+	if row.state.Disabled { return lipgloss.NewStyle().Faint(true).Render(line) }
 	return optionNameStyle.Render(line)
 }

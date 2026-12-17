@@ -8,23 +8,15 @@ func execInDir(pkgName, dir string, fn func()) {
 		return
 	}
 	previous, err := os.Getwd()
-	if err != nil {
-		fatalScript(pkgName, "working directory", "%v", err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		fatalScript(pkgName, "working directory", "%v", err)
-	}
+	if err != nil { fatalScript(pkgName, "working directory", "%v", err) }
+	if err := os.Chdir(dir); err != nil { fatalScript(pkgName, "working directory", "%v", err) }
 	defer func() {
 		actual, err := os.Getwd()
-		if restoreErr := os.Chdir(previous); restoreErr != nil {
-			fatalScript(pkgName, "restore working directory", "%v", restoreErr)
-		}
+		if restoreErr := os.Chdir(previous); restoreErr != nil { fatalScript(pkgName, "restore working directory", "%v", restoreErr) }
 		if err != nil || actual != dir {
 			want, statErr := os.Stat(dir)
 			got, actualErr := os.Stat(actual)
-			if err != nil || statErr != nil || actualErr != nil || !os.SameFile(want, got) {
-				fatalScript(pkgName, "working directory", "script changed working directory from %q to %q", dir, actual)
-			}
+			if err != nil || statErr != nil || actualErr != nil || !os.SameFile(want, got) { fatalScript(pkgName, "working directory", "script changed working directory from %q to %q", dir, actual) }
 		}
 	}()
 	fn()

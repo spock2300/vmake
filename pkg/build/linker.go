@@ -28,9 +28,7 @@ func NewLinker(tools *ResolvedTools) *Linker {
 }
 
 func (l *Linker) driverPath(cxx bool) string {
-	if cxx && l.cxxPath != "" {
-		return l.cxxPath
-	}
+	if cxx && l.cxxPath != "" { return l.cxxPath }
 	return l.ccPath
 }
 
@@ -45,26 +43,14 @@ type LinkPolicy struct {
 // Validate rejects symbol-management options the target's object format does
 // not support. Version scripts, --exclude-libs and -Bsymbolic are ELF-only.
 func (p LinkPolicy) Validate() error {
-	if p.TargetOS != "windows" && p.TargetOS != "darwin" {
-		return nil
-	}
+	if p.TargetOS != "windows" && p.TargetOS != "darwin" { return nil }
 	var unsupported []string
-	if p.VersionScript != "" {
-		unsupported = append(unsupported, "SetVersionScript")
-	}
-	if len(p.ExcludeLibs) > 0 {
-		unsupported = append(unsupported, "AddExcludeLibs")
-	}
-	if p.SymbolBinding != "" {
-		unsupported = append(unsupported, "SetSymbolBinding")
-	}
-	if len(unsupported) == 0 {
-		return nil
-	}
+	if p.VersionScript != "" { unsupported = append(unsupported, "SetVersionScript") }
+	if len(p.ExcludeLibs) > 0 { unsupported = append(unsupported, "AddExcludeLibs") }
+	if p.SymbolBinding != "" { unsupported = append(unsupported, "SetSymbolBinding") }
+	if len(unsupported) == 0 { return nil }
 	format := "PE"
-	if p.TargetOS == "darwin" {
-		format = "Mach-O"
-	}
+	if p.TargetOS == "darwin" { format = "Mach-O" }
 	return fmt.Errorf("%s not supported for %s targets: version scripts, --exclude-libs and -Bsymbolic are ELF-only", strings.Join(unsupported, ", "), format)
 }
 
@@ -80,9 +66,7 @@ func isLibraryArtifact(path string) bool {
 }
 
 func isGroupLinkFlag(flag string) bool {
-	if strings.HasPrefix(flag, "-L") {
-		return true
-	}
+	if strings.HasPrefix(flag, "-L") { return true }
 	return strings.HasPrefix(flag, "-l") && !strings.HasPrefix(flag, "-lazy_") && !strings.HasPrefix(flag, "-lto_")
 }
 
@@ -108,9 +92,7 @@ func splitLinkFlags(ldflags []string) (group, other []string) {
 // defeating --gc-sections and risking duplicate-symbol errors between shared
 // deps. Consumers still receive the import library as a normal group input.
 func wholeArchiveInput(path string) bool {
-	if strings.HasSuffix(strings.ToLower(filepath.Base(path)), ".dll.a") {
-		return false
-	}
+	if strings.HasSuffix(strings.ToLower(filepath.Base(path)), ".dll.a") { return false }
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".a", ".so", ".dylib":
 		return true
@@ -121,23 +103,17 @@ func wholeArchiveInput(path string) bool {
 // importLibraryPath returns the MinGW import library LinkShared emits next to
 // a PE shared library, or "" for anything else.
 func importLibraryPath(outputPath, targetOS string, kind api.TargetKind) string {
-	if kind == api.TargetShared && targetOS == "windows" {
-		return outputPath + ".a"
-	}
+	if kind == api.TargetShared && targetOS == "windows" { return outputPath + ".a" }
 	return ""
 }
 
 func (p LinkPolicy) versionScriptFlag() string {
-	if p.VersionScript == "" {
-		return ""
-	}
+	if p.VersionScript == "" { return "" }
 	return "-Wl,--version-script=" + p.VersionScript
 }
 
 func (p LinkPolicy) excludeLibsFlag() string {
-	if len(p.ExcludeLibs) == 0 {
-		return ""
-	}
+	if len(p.ExcludeLibs) == 0 { return "" }
 	return "-Wl,--exclude-libs=" + strings.Join(p.ExcludeLibs, ",")
 }
 
@@ -161,12 +137,8 @@ type binaryLinkInput struct {
 }
 
 func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir string) (commandSpec, error) {
-	if err := policy.Validate(); err != nil {
-		return commandSpec{}, err
-	}
-	if policy.TargetOS == "darwin" {
-		return l.machoBinaryCommand(in, policy.CXX, workDir)
-	}
+	if err := policy.Validate(); err != nil { return commandSpec{}, err }
+	if policy.TargetOS == "darwin" { return l.machoBinaryCommand(in, policy.CXX, workDir) }
 	objs := in.objs
 	libs := in.libs
 	ldflags := in.ldflags
@@ -178,15 +150,9 @@ func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir st
 	linkerScript = commandPath(workDir, linkerScript)
 	policy.VersionScript = commandPath(workDir, policy.VersionScript)
 	args := []string{"-o", outputPath}
-	if linkerScript != "" {
-		args = append(args, "-T", linkerScript)
-	}
-	if vs := policy.versionScriptFlag(); vs != "" {
-		args = append(args, vs)
-	}
-	if el := policy.excludeLibsFlag(); el != "" {
-		args = append(args, el)
-	}
+	if linkerScript != "" { args = append(args, "-T", linkerScript) }
+	if vs := policy.versionScriptFlag(); vs != "" { args = append(args, vs) }
+	if el := policy.excludeLibsFlag(); el != "" { args = append(args, el) }
 	var objFiles, libFiles []string
 	for _, path := range objs {
 		if wholeArchiveInput(path) {
@@ -204,9 +170,7 @@ func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir st
 			args = append(args, libFiles...)
 			args = append(args, "-Wl,--no-whole-archive")
 		}
-		for _, lib := range libs {
-			args = append(args, "-l"+lib)
-		}
+		for _, lib := range libs { args = append(args, "-l"+lib) }
 		args = append(args, groupFlags...)
 		args = append(args, "-Wl,--end-group")
 	}
@@ -216,9 +180,7 @@ func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir st
 }
 
 func (l *Linker) machoBinaryCommand(in binaryLinkInput, cxx bool, workDir string) (commandSpec, error) {
-	if in.linkerScript != "" {
-		return commandSpec{}, fmt.Errorf("linker scripts are not supported for Mach-O targets")
-	}
+	if in.linkerScript != "" { return commandSpec{}, fmt.Errorf("linker scripts are not supported for Mach-O targets") }
 	objs := in.objs
 	libs := in.libs
 	ldflags := in.ldflags
@@ -240,17 +202,13 @@ func (l *Linker) machoBinaryCommand(in binaryLinkInput, cxx bool, workDir string
 	}
 	groupFlags, otherFlags := splitLinkFlags(ldflags)
 	args = append(args, objectFiles...)
-	for _, archive := range staticArchives {
-		args = append(args, "-Xlinker", "-force_load", "-Xlinker", archive)
-	}
+	for _, archive := range staticArchives { args = append(args, "-Xlinker", "-force_load", "-Xlinker", archive) }
 	args = append(args, dynamicLibs...)
 	if len(dynamicLibs) > 0 {
 		dirs := append(machoDylibDirs(dynamicLibs), "@loader_path", "@loader_path/../lib")
 		args = append(args, machoRPathArgs(dirs)...)
 	}
-	for _, lib := range libs {
-		args = append(args, "-l"+lib)
-	}
+	for _, lib := range libs { args = append(args, "-l"+lib) }
 	args = append(args, groupFlags...)
 	args = append(args, otherFlags...)
 	return commandSpec{Program: l.driverPath(cxx), Args: args}, nil
@@ -271,9 +229,7 @@ func machoRPathArgs(dirs []string) []string {
 	var args []string
 	seen := make(map[string]bool, len(dirs))
 	for _, dir := range dirs {
-		if dir == "" || seen[dir] {
-			continue
-		}
+		if dir == "" || seen[dir] { continue }
 		seen[dir] = true
 		args = append(args, "-Xlinker", "-rpath", "-Xlinker", dir)
 	}
@@ -287,57 +243,31 @@ func (l *Linker) staticCommand(objs []string, outputPath, workDir string) comman
 
 func hasDarwinInstallName(flags []string) bool {
 	for _, flag := range flags {
-		if flag == "-install_name" || flag == "-dylib_install_name" {
-			return true
-		}
+		if flag == "-install_name" || flag == "-dylib_install_name" { return true }
 		if rest, ok := strings.CutPrefix(flag, "-Wl,"); ok {
-			for _, token := range strings.Split(rest, ",") {
-				if token == "-install_name" || token == "-dylib_install_name" {
-					return true
-				}
-			}
+			for _, token := range strings.Split(rest, ",") { if token == "-install_name" || token == "-dylib_install_name" { return true } }
 		}
 	}
 	return false
 }
 
 func (l *Linker) sharedCommand(objs, ldflags []string, outputPath string, policy LinkPolicy, workDir string) (commandSpec, error) {
-	if err := policy.Validate(); err != nil {
-		return commandSpec{}, err
-	}
+	if err := policy.Validate(); err != nil { return commandSpec{}, err }
 	objs = commandPaths(workDir, objs)
 	ldflags = commandFlags(workDir, ldflags)
 	outputPath = commandPath(workDir, outputPath)
 	policy.VersionScript = commandPath(workDir, policy.VersionScript)
 	filtered := make([]string, 0, len(ldflags))
-	for _, flag := range ldflags {
-		if flag != "-pie" && flag != "-no-pie" {
-			filtered = append(filtered, flag)
-		}
-	}
+	for _, flag := range ldflags { if flag != "-pie" && flag != "-no-pie" { filtered = append(filtered, flag) } }
 	driverFlag := "-shared"
-	if policy.TargetOS == "darwin" {
-		driverFlag = "-dynamiclib"
-	}
+	if policy.TargetOS == "darwin" { driverFlag = "-dynamiclib" }
 	args := []string{driverFlag, "-o", outputPath}
-	if policy.TargetOS == "darwin" && !hasDarwinInstallName(filtered) {
-		args = append(args, "-Xlinker", "-install_name", "-Xlinker", "@rpath/"+filepath.Base(outputPath))
-	}
-	if policy.TargetOS == "windows" {
-		args = append(args, "-Wl,--out-implib="+outputPath+".a")
-	}
-	if vs := policy.versionScriptFlag(); vs != "" {
-		args = append(args, vs)
-	}
-	if el := policy.excludeLibsFlag(); el != "" {
-		args = append(args, el)
-	}
+	if policy.TargetOS == "darwin" && !hasDarwinInstallName(filtered) { args = append(args, "-Xlinker", "-install_name", "-Xlinker", "@rpath/"+filepath.Base(outputPath)) }
+	if policy.TargetOS == "windows" { args = append(args, "-Wl,--out-implib="+outputPath+".a") }
+	if vs := policy.versionScriptFlag(); vs != "" { args = append(args, vs) }
+	if el := policy.excludeLibsFlag(); el != "" { args = append(args, el) }
 	args = append(args, objs...)
-	if policy.TargetOS == "darwin" {
-		if dirs := machoDylibDirs(objs); len(dirs) > 0 {
-			args = append(args, machoRPathArgs(append(dirs, "@loader_path"))...)
-		}
-	}
+	if policy.TargetOS == "darwin" { if dirs := machoDylibDirs(objs); len(dirs) > 0 { args = append(args, machoRPathArgs(append(dirs, "@loader_path"))...) } }
 	args = append(args, filtered...)
 	args = append(args, policy.bindingFlags()...)
 	return commandSpec{Program: l.driverPath(policy.CXX), Args: args}, nil
@@ -349,17 +279,13 @@ func relocatableLinkFlags(flagGroups ...[]string) []string {
 	seenPair := make(map[[2]string]bool)
 
 	addSingle := func(flag string) {
-		if flag == "" || seenSingle[flag] {
-			return
-		}
+		if flag == "" || seenSingle[flag] { return }
 		seenSingle[flag] = true
 		out = append(out, flag)
 	}
 	addPair := func(flag, val string) {
 		key := [2]string{flag, val}
-		if seenPair[key] {
-			return
-		}
+		if seenPair[key] { return }
 		seenPair[key] = true
 		out = append(out, flag, val)
 	}
@@ -380,9 +306,7 @@ func relocatableLinkFlags(flagGroups ...[]string) []string {
 				"-L", "-l", "--library", "--library-path", "-Xlinker", "-u", "--undefined",
 				"-e", "--entry", "-z", "--out-implib", "-specs", "--specs",
 				"-I", "-isystem", "-iquote", "-include", "-D", "-U", "-MF", "-MT", "-MQ":
-				if i+1 < len(flags) {
-					i++
-				}
+				if i+1 < len(flags) { i++ }
 				continue
 			case "-m32", "-m64", "-mthumb", "-marm", "-EB", "-EL", "-mbig-endian", "-mlittle-endian":
 				addSingle(flag)
@@ -417,21 +341,11 @@ func (l *Linker) objectCommand(objs, cflags, ldflags []string, outputPath, workD
 
 func (l *Linker) execute(ctx context.Context, command commandSpec, outputPath, workDir string, archive bool) error {
 	absolute := resolveWorkPath(workDir, outputPath)
-	if err := fs.EnsureParentDir(absolute); err != nil {
-		return err
-	}
-	if err := ensureResponseFile(ctx, command.response); err != nil {
-		return err
-	}
+	if err := fs.EnsureParentDir(absolute); err != nil { return err }
+	if err := ensureResponseFile(ctx, command.response); err != nil { return err }
 	if archive {
-		if err := os.Remove(absolute); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	} else if info, err := os.Lstat(absolute); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		if err := os.Remove(absolute); err != nil {
-			return err
-		}
-	}
+		if err := os.Remove(absolute); err != nil && !os.IsNotExist(err) { return err }
+	} else if info, err := os.Lstat(absolute); err == nil && info.Mode()&os.ModeSymlink != 0 { if err := os.Remove(absolute); err != nil { return err } }
 	_, err := l.run(command.Program, workDir, command.Args...)
 	return err
 }

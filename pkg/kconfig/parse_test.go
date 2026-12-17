@@ -35,47 +35,29 @@ func TestExpressions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		e, err := m.parseExpr(tc.expr)
-		if err != nil {
-			t.Fatalf("%q: %v", tc.expr, err)
-		}
-		if got := m.evalTri(e); got != tc.want {
-			t.Errorf("%q = %d, want %d", tc.expr, got, tc.want)
-		}
+		if err != nil { t.Fatalf("%q: %v", tc.expr, err) }
+		if got := m.evalTri(e); got != tc.want { t.Errorf("%q = %d, want %d", tc.expr, got, tc.want) }
 	}
 }
 
 func symOf(t *testing.T, m *Model, name string) *symbol {
 	t.Helper()
 	i := m.symIdx(name)
-	if i < 0 {
-		t.Fatalf("symbol %s was not parsed", name)
-	}
+	if i < 0 { t.Fatalf("symbol %s was not parsed", name) }
 	return &m.syms[i]
 }
 
 func TestLoadRejectsMissingRepo(t *testing.T) {
-	if _, err := Load(Inputs{}); err == nil {
-		t.Error("Load without a repo should fail")
-	}
-	if _, err := Load(Inputs{Repo: filepath.Join("testdata", "nope")}); err == nil {
-		t.Error("Load on a missing tree should fail")
-	}
+	if _, err := Load(Inputs{}); err == nil { t.Error("Load without a repo should fail") }
+	if _, err := Load(Inputs{Repo: filepath.Join("testdata", "nope")}); err == nil { t.Error("Load on a missing tree should fail") }
 }
 
 func TestMissingMandatorySourceFails(t *testing.T) {
 	dir := t.TempDir()
 	kconfig := "source \"drivers/hdf_core/Kconfig\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(kconfig), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(Inputs{Repo: dir}); err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Fatalf("Load err = %v, want missing source error", err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(kconfig), 0o644); err != nil { t.Fatal(err) }
+	if _, err := Load(Inputs{Repo: dir}); err == nil || !strings.Contains(err.Error(), "not found") { t.Fatalf("Load err = %v, want missing source error", err) }
 	optional := "osource \"drivers/hdf_core/Kconfig\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(optional), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(Inputs{Repo: dir}); err != nil {
-		t.Fatalf("osource err = %v, want nil", err)
-	}
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(optional), 0o644); err != nil { t.Fatal(err) }
+	if _, err := Load(Inputs{Repo: dir}); err != nil { t.Fatalf("osource err = %v, want nil", err) }
 }

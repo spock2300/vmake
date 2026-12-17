@@ -26,20 +26,14 @@ type Engine struct {
 	settings Settings
 }
 
-func NewEngine(s Settings) Engine {
-	return Engine{settings: s}
-}
+func NewEngine(s Settings) Engine { return Engine{settings: s} }
 
 func (e Engine) PlanConfigure(extra []string) (Plan, error) {
 	args, err := ConfigureArgs(e.settings, extra...)
-	if err != nil {
-		return Plan{}, err
-	}
+	if err != nil { return Plan{}, err }
 	cmakePath, _ := resolvePath(e.settings)
 	executable := cmakePath
-	if executable == "" {
-		executable = "cmake"
-	}
+	if executable == "" { executable = "cmake" }
 	fingerprint, reuse := stampState(e.settings, args, cmakePath)
 	return Plan{
 		Args:        args,
@@ -56,9 +50,7 @@ func (e Engine) PlanConfigure(extra []string) (Plan, error) {
 // argument list after the job-ceiling merge; the managed build directory and
 // build type always address the tree Configure planned.
 func (e Engine) PlanBuild(extra []string) (Plan, error) {
-	if err := validateArgs(extra); err != nil {
-		return Plan{}, err
-	}
+	if err := validateArgs(extra); err != nil { return Plan{}, err }
 	if HasOption(extra, "--preset") {
 		return Plan{}, fmt.Errorf("CMake build presets override the managed build directory; pass configure presets to CMakeConfigure and use --target or --config with CMakeBuild")
 	}
@@ -70,9 +62,7 @@ func (e Engine) PlanBuild(extra []string) (Plan, error) {
 
 // PlanInstall resolves the managed install invocation.
 func (e Engine) PlanInstall(extra []string) (Plan, error) {
-	if err := validateArgs(extra); err != nil {
-		return Plan{}, err
-	}
+	if err := validateArgs(extra); err != nil { return Plan{}, err }
 	args := []string{
 		"--install", filepath.ToSlash(e.settings.BuildDir),
 		"--prefix", filepath.ToSlash(e.settings.InstallDir),
@@ -85,18 +75,14 @@ func (e Engine) PlanInstall(extra []string) (Plan, error) {
 // appendManagedConfig adds the managed build configuration unless the caller
 // selected one, so the configured mode always applies.
 func (e Engine) appendManagedConfig(args, extra []string) []string {
-	if HasOption(extra, "--config") || e.settings.BuildType == "" {
-		return args
-	}
+	if HasOption(extra, "--config") || e.settings.BuildType == "" { return args }
 	return append(args, "--config", e.settings.BuildType)
 }
 
 // executable is the one resolution of the cmake program, shared by every stage.
 func (e Engine) executable() string {
 	path, _ := resolvePath(e.settings)
-	if path == "" {
-		return "cmake"
-	}
+	if path == "" { return "cmake" }
 	return path
 }
 
@@ -104,9 +90,7 @@ func (e Engine) executable() string {
 // CMakeCache.txt or CMakeFiles, so a later invocation cannot reuse a tree that
 // no longer matches it.
 func (e Engine) Invalidate() error {
-	if err := os.Remove(stampPath(e.settings)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
+	if err := os.Remove(stampPath(e.settings)); err != nil && !os.IsNotExist(err) { return err }
 	return nil
 }
 

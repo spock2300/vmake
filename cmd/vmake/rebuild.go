@@ -31,9 +31,7 @@ func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 			app.executeCleanLocal(ctx)
 			vlog.Info("")
 			overrides, err := app.currentBuildOverrides()
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
 			return err
 		})
@@ -42,17 +40,11 @@ func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 
 func (app *cliApp) executeCleanLocal(ctx *RuntimeContext) {
 	if isMulti := ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit; isMulti {
-		if err := pipeline.RunCleanUnits(ctx, true, false, append([]string(nil), app.currentCommandSession().units...)); err != nil {
-			vlog.Error("Error: %v", err)
-		}
+		if err := pipeline.RunCleanUnits(ctx, true, false, append([]string(nil), app.currentCommandSession().units...)); err != nil { vlog.Error("Error: %v", err) }
 		return
 	}
 	vlog.Info("")
 	vlog.Info("Executing OnClean...")
-	if err := pipeline.ExecuteCleanHooks(ctx, true, true, true); err != nil {
-		vlog.Error("Skipping OnClean: %v", err)
-	}
-	if err := pipeline.CleanPackages(pipeline.CollectCleanEntries(ctx), ctx, false); err != nil {
-		vlog.Error("Error: %v", err)
-	}
+	if err := pipeline.ExecuteCleanHooks(ctx, true, true, true); err != nil { vlog.Error("Skipping OnClean: %v", err) }
+	if err := pipeline.CleanPackages(pipeline.CollectCleanEntries(ctx), ctx, false); err != nil { vlog.Error("Error: %v", err) }
 }

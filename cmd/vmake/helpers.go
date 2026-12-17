@@ -27,9 +27,7 @@ type exitCodeError struct {
 }
 
 func (e *exitCodeError) Error() string {
-	if e.err != nil {
-		return e.err.Error()
-	}
+	if e.err != nil { return e.err.Error() }
 	return fmt.Sprintf("exit status %d", e.code)
 }
 
@@ -55,9 +53,7 @@ func fatalResolveRoot(err error) {
 		fatalUsage("not inside a vmake project (no vmake.json, .vmake/, build.go or */build.go found in %s or any parent directory)", cwd)
 	}
 	var usage *usageError
-	if errors.As(err, &usage) {
-		fatalUsage("%v", usage.err)
-	}
+	if errors.As(err, &usage) { fatalUsage("%v", usage.err) }
 	fatalErr(err)
 }
 
@@ -67,13 +63,9 @@ func fatalUsage(format string, args ...any) {
 	exitWithError(err)
 }
 
-func exitWithError(err error) {
-	panic(&exitCodeError{code: exitCodeFor(err), err: err})
-}
+func exitWithError(err error) { panic(&exitCodeError{code: exitCodeFor(err), err: err}) }
 
-func exitWithCode(code int) {
-	panic(&exitCodeError{code: code})
-}
+func exitWithCode(code int) { panic(&exitCodeError{code: code}) }
 
 func newPkgRef(repoName, pkgName string) *api.Package {
 	return api.NewPackage().SetRepo(repoName).SetName(pkgName)
@@ -81,18 +73,12 @@ func newPkgRef(repoName, pkgName string) *api.Package {
 
 func mustSplitPkgRef(ref string) (string, string) {
 	repoName, pkgName, ok := api.SplitPackageRef(ref)
-	if !ok {
-		fatalMsg("Error: invalid package reference: %s", ref)
-	}
-	if !validPkgRefComponent(repoName) || !validPkgRefComponent(pkgName) {
-		fatalMsg("Error: invalid package reference: %s", ref)
-	}
+	if !ok { fatalMsg("Error: invalid package reference: %s", ref) }
+	if !validPkgRefComponent(repoName) || !validPkgRefComponent(pkgName) { fatalMsg("Error: invalid package reference: %s", ref) }
 	return repoName, pkgName
 }
 
-func validPkgRefComponent(s string) bool {
-	return gitstore.ValidateName(s) == nil
-}
+func validPkgRefComponent(s string) bool { return gitstore.ValidateName(s) == nil }
 
 func (app *cliApp) newActionCmd(use, short, verb, entityType string, action func(name string) error) *cobra.Command {
 	return &cobra.Command{

@@ -15,14 +15,10 @@ func (app *cliApp) withBuildReport(run func(*buildreport.Report) error) error {
 
 func (app *cliApp) withReport(command string, run func(*buildreport.Report) error) (err error) {
 	report, err := buildreport.Begin(findProjectDir(), command, app.currentCommandSession().configSelector)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	stdout := app.stdout
 	restoreStdout := func() {}
-	if vlog.IsQuiet() {
-		restoreStdout = quietpkg.SilenceStdout()
-	}
+	if vlog.IsQuiet() { restoreStdout = quietpkg.SilenceStdout() }
 	defer func() {
 		defer restoreStdout()
 		if r := recover(); r != nil {
@@ -37,9 +33,7 @@ func (app *cliApp) withReport(command string, run func(*buildreport.Report) erro
 		report.Finish(&err)
 		restoreStdout()
 		buildreport.PrintSummary(stdout, report, err)
-		if err != nil && report.Error != "" {
-			err = &buildreport.SummaryError{Summary: report.Error, Err: err}
-		}
+		if err != nil && report.Error != "" { err = &buildreport.SummaryError{Summary: report.Error, Err: err} }
 	}()
 	return run(report)
 }
@@ -58,9 +52,7 @@ func reportFacts(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) bui
 	facts.Toolchain = result.TcName
 	facts.Axes = result.Axes
 	facts.Global = result.GlobalValues
-	if facts.Global == nil {
-		facts.Global = pipeline.ReportGlobalValues(ctx)
-	}
+	if facts.Global == nil { facts.Global = pipeline.ReportGlobalValues(ctx) }
 	facts.MultiUnit = result.MultiUnit
 	facts.Targets = result.Targets
 	facts.Stats = result.Stats
@@ -87,9 +79,7 @@ func reportFacts(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) bui
 
 func reportPackageValues(contexts map[string]*api.BuildContext) map[string]map[string]any {
 	values := make(map[string]map[string]any, len(contexts))
-	for name, bc := range contexts {
-		_, values[name] = api.BindBuildContextConfig(bc)
-	}
+	for name, bc := range contexts { _, values[name] = api.BindBuildContextConfig(bc) }
 	return values
 }
 

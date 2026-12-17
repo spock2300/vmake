@@ -16,12 +16,8 @@ func writeCLIFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for rel, content := range files {
 		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(p, []byte(content), 0644); err != nil { t.Fatal(err) }
 	}
 }
 
@@ -92,12 +88,8 @@ func Main(p *api.Package) {
 		})
 
 		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
-		if code != 0 {
-			t.Fatalf("inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
-		if !strings.Contains(stdout, "HELPER_TAG=PRIV_B_ROOT_C") {
-			t.Fatalf("inspect output missing expected define from cross-container helper:\n%s", stdout)
-		}
+		if code != 0 { t.Fatalf("inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
+		if !strings.Contains(stdout, "HELPER_TAG=PRIV_B_ROOT_C") { t.Fatalf("inspect output missing expected define from cross-container helper:\n%s", stdout) }
 	})
 
 	t.Run("consumer blocked from importing private helper even when public helper loads it", func(t *testing.T) {
@@ -142,12 +134,8 @@ func Main(p *api.Package) {
 		})
 
 		_, stderr, code := runCLI(t, root, vmakeDir, nil, "inspect")
-		if code == 0 {
-			t.Fatal("expected inspect to fail when directly importing private helper")
-		}
-		if !strings.Contains(stderr, "not exported") {
-			t.Fatalf("stderr = %q, want 'not exported'", stderr)
-		}
+		if code == 0 { t.Fatal("expected inspect to fail when directly importing private helper") }
+		if !strings.Contains(stderr, "not exported") { t.Fatalf("stderr = %q, want 'not exported'", stderr) }
 	})
 
 	t.Run("config list succeeds without pre-resolving script.imports", func(t *testing.T) {
@@ -172,12 +160,8 @@ func Main(p *api.Package) {}
 		})
 
 		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, "config", "list")
-		if code != 0 {
-			t.Fatalf("config list failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
-		if !strings.Contains(stdout, "default") {
-			t.Fatalf("config list stdout = %q, want default", stdout)
-		}
+		if code != 0 { t.Fatalf("config list failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
+		if !strings.Contains(stdout, "default") { t.Fatalf("config list stdout = %q, want default", stdout) }
 	})
 
 	t.Run("ScriptModuleDir and ScriptModulePackage work across all phases, dry-run, dev_roots, and external repo aliases", func(t *testing.T) {
@@ -285,33 +269,21 @@ int main(void) { return pack_val() - 42; }
 
 		// 1. Local dev_roots self-test inside the SDK container itself.
 		stdout, stderr, code := runCLI(t, sdkRoot, vmakeDir, nil, "inspect")
-		if code != 0 {
-			t.Fatalf("sdk dev_roots inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("sdk dev_roots inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
 		for _, want := range []string{"SCHEMA=SCHEMA_V1", "TOOL_PKG=//tools/pack", "ROOT_PKG=//"} {
-			if !strings.Contains(stdout, want) {
-				t.Fatalf("sdk dev_roots inspect missing %q:\n%s", want, stdout)
-			}
+			if !strings.Contains(stdout, want) { t.Fatalf("sdk dev_roots inspect missing %q:\n%s", want, stdout) }
 		}
 
 		stdout, stderr, code = runCLI(t, sdkRoot, vmakeDir, nil, "query", "targets")
-		if code != 0 {
-			t.Fatalf("sdk dev_roots query targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
-		if !strings.Contains(stdout, "selftest_app") {
-			t.Fatalf("sdk dev_roots query targets missing selftest_app:\n%s", stdout)
-		}
+		if code != 0 { t.Fatalf("sdk dev_roots query targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
+		if !strings.Contains(stdout, "selftest_app") { t.Fatalf("sdk dev_roots query targets missing selftest_app:\n%s", stdout) }
 
 		stdout, stderr, code = runCLI(t, sdkRoot, vmakeDir, nil, "config", "check")
-		if code != 0 {
-			t.Fatalf("sdk dev_roots config check failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("sdk dev_roots config check failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
 
 		// 2. External product container referencing the same SDK under an arbitrary repo alias ("altrepo/custom-sdk").
 		relSDK, err := filepath.Rel(consumerRoot, sdkRoot)
-		if err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
 		writeCLIFiles(t, consumerRoot, map[string]string{
 			"vmake.json": `{
 				"roots": ["//"],
@@ -367,56 +339,34 @@ func Main(p *api.Package) {
 		})
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "inspect")
-		if code != 0 {
-			t.Fatalf("consumer inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("consumer inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
 		for _, want := range []string{
 			"SCHEMA=SCHEMA_V1",
 			"TOOL_PKG=altrepo/custom-sdk/tools/pack",
 			"ROOT_PKG=altrepo/custom-sdk",
 			"OWN_PKG=//sub",
 		} {
-			if !strings.Contains(stdout, want) {
-				t.Fatalf("consumer inspect missing %q:\n%s", want, stdout)
-			}
+			if !strings.Contains(stdout, want) { t.Fatalf("consumer inspect missing %q:\n%s", want, stdout) }
 		}
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "query", "targets")
-		if code != 0 {
-			t.Fatalf("consumer query targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
-		if !strings.Contains(stdout, "product_app") {
-			t.Fatalf("consumer query targets missing product_app:\n%s", stdout)
-		}
+		if code != 0 { t.Fatalf("consumer query targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
+		if !strings.Contains(stdout, "product_app") { t.Fatalf("consumer query targets missing product_app:\n%s", stdout) }
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "config", "check")
-		if code != 0 {
-			t.Fatalf("consumer config check failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("consumer config check failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "build", "--install")
-		if code != 0 {
-			t.Fatalf("consumer build --install failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("consumer build --install failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
 		installMarker, err := os.ReadFile(filepath.Join(consumerRoot, ".install_marker"))
-		if err != nil {
-			t.Fatalf("read OnInstall marker: %v", err)
-		}
-		if string(installMarker) != "altrepo/custom-sdk/tools/pack|SCHEMA_V1" {
-			t.Fatalf("OnInstall marker = %q, want altrepo/custom-sdk/tools/pack|SCHEMA_V1", string(installMarker))
-		}
+		if err != nil { t.Fatalf("read OnInstall marker: %v", err) }
+		if string(installMarker) != "altrepo/custom-sdk/tools/pack|SCHEMA_V1" { t.Fatalf("OnInstall marker = %q, want altrepo/custom-sdk/tools/pack|SCHEMA_V1", string(installMarker)) }
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "clean")
-		if code != 0 {
-			t.Fatalf("consumer clean failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("consumer clean failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
 		cleanMarker, err := os.ReadFile(filepath.Join(consumerRoot, ".clean_marker"))
-		if err != nil {
-			t.Fatalf("read OnClean marker: %v", err)
-		}
-		if string(cleanMarker) != "altrepo/custom-sdk/tools/pack|SCHEMA_V1" {
-			t.Fatalf("OnClean marker = %q, want altrepo/custom-sdk/tools/pack|SCHEMA_V1", string(cleanMarker))
-		}
+		if err != nil { t.Fatalf("read OnClean marker: %v", err) }
+		if string(cleanMarker) != "altrepo/custom-sdk/tools/pack|SCHEMA_V1" { t.Fatalf("OnClean marker = %q, want altrepo/custom-sdk/tools/pack|SCHEMA_V1", string(cleanMarker)) }
 
 		// 3. Unmounted modulePath or invalid relPkg raises a BuildScriptError.
 		errRoot := canonicalTempDir(t)
@@ -430,9 +380,7 @@ func Main(p *api.Package) {
 `,
 		})
 		_, stderr, code = runCLI(t, errRoot, vmakeDir, nil, "inspect")
-		if code == 0 || !strings.Contains(stderr, "not mounted") {
-			t.Fatalf("unmounted ScriptModuleDir: code=%d stderr=%q, want non-zero with 'not mounted'", code, stderr)
-		}
+		if code == 0 || !strings.Contains(stderr, "not mounted") { t.Fatalf("unmounted ScriptModuleDir: code=%d stderr=%q, want non-zero with 'not mounted'", code, stderr) }
 
 		badRelRoot := canonicalTempDir(t)
 		writeCLIFiles(t, badRelRoot, map[string]string{
@@ -458,23 +406,17 @@ func initTaggedBareHelperRepo(t *testing.T, base, name string, tags map[string]m
 	t.Helper()
 	work := filepath.Join(base, "work-"+name)
 	bare := filepath.Join(base, name+".git")
-	if err := os.MkdirAll(work, 0755); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.MkdirAll(work, 0755); err != nil { t.Fatal(err) }
 	runGitLine(t, work, "init", "-q", "-b", "master")
 	runGitLine(t, work, "config", "user.email", "test@example.com")
 	runGitLine(t, work, "config", "user.name", "test")
 
 	var orderedTags []string
-	for tag := range tags {
-		orderedTags = append(orderedTags, tag)
-	}
+	for tag := range tags { orderedTags = append(orderedTags, tag) }
 	// Deterministic tag order (v1.0.0 before v1.1.0 etc.)
 	for i := 0; i < len(orderedTags); i++ {
 		for j := i + 1; j < len(orderedTags); j++ {
-			if orderedTags[j] < orderedTags[i] {
-				orderedTags[i], orderedTags[j] = orderedTags[j], orderedTags[i]
-			}
+			if orderedTags[j] < orderedTags[i] { orderedTags[i], orderedTags[j] = orderedTags[j], orderedTags[i] }
 		}
 	}
 	for _, tag := range orderedTags {
@@ -488,9 +430,7 @@ func initTaggedBareHelperRepo(t *testing.T, base, name string, tags map[string]m
 }
 
 func TestPureScriptHelperLockOfflineMultiSKUAndLinkCLI(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 	base := canonicalTempDir(t)
 	vmakeDir := canonicalTempDir(t)
 
@@ -520,9 +460,7 @@ func Def() string { return "HELPER_B=100" }
 	})
 
 	repoTmpl := filepath.ToSlash(base) + "/{name}.git"
-	if _, stderr, code := runCLI(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "repo", "add", "--native", "acme", repoTmpl); code != 0 {
-		t.Fatalf("repo add failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "repo", "add", "--native", "acme", repoTmpl); code != 0 { t.Fatalf("repo add failed: %s", stderr) }
 
 	project := canonicalTempDir(t)
 	writeCLIFiles(t, project, map[string]string{
@@ -571,67 +509,35 @@ func Main(p *api.Package) {
 	env := []string{"VMAKE_TRUST_ALL=1"}
 
 	// 1. Sync SKU B first, then SKU A (default): lockfile must retain BOTH pure helper containers.
-	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "sync", "-c", "sku_b"); code != 0 {
-		t.Fatalf("deps sync sku_b failed: %s", stderr)
-	}
-	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "sync"); code != 0 {
-		t.Fatalf("deps sync default failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "sync", "-c", "sku_b"); code != 0 { t.Fatalf("deps sync sku_b failed: %s", stderr) }
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "sync"); code != 0 { t.Fatalf("deps sync default failed: %s", stderr) }
 
 	lockPath := filepath.Join(project, ".vmake", "vmake.lock")
 	lf, err := lockfile.Load(lockPath)
-	if err != nil {
-		t.Fatalf("load lockfile: %v", err)
-	}
-	if lf.LockVersion != lockfile.LockVersion {
-		t.Fatalf("lock version = %d, want %d", lf.LockVersion, lockfile.LockVersion)
-	}
-	if _, ok := lf.GetContainer("acme/helper_a"); !ok {
-		t.Fatal("acme/helper_a missing from vmake.lock containers")
-	}
-	if _, ok := lf.GetContainer("acme/helper_b"); !ok {
-		t.Fatal("inactive SKU container acme/helper_b was dropped by default deps sync")
-	}
+	if err != nil { t.Fatalf("load lockfile: %v", err) }
+	if lf.LockVersion != lockfile.LockVersion { t.Fatalf("lock version = %d, want %d", lf.LockVersion, lockfile.LockVersion) }
+	if _, ok := lf.GetContainer("acme/helper_a"); !ok { t.Fatal("acme/helper_a missing from vmake.lock containers") }
+	if _, ok := lf.GetContainer("acme/helper_b"); !ok { t.Fatal("inactive SKU container acme/helper_b was dropped by default deps sync") }
 
 	// 2. --locked --offline build on default SKU tolerates inactive acme/helper_b entry.
-	if _, stderr, code := runCLI(t, project, vmakeDir, env, "build", "--locked", "--offline"); code != 0 {
-		t.Fatalf("build --locked --offline failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "build", "--locked", "--offline"); code != 0 { t.Fatalf("build --locked --offline failed: %s", stderr) }
 
 	// 3. deps status --json reports acme/helper_a as locked.
 	stdout, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "status", "--json")
-	if code != 0 {
-		t.Fatalf("deps status failed: %s", stderr)
-	}
-	if !strings.Contains(stdout, `"acme/helper_a"`) || !strings.Contains(stdout, `"locked"`) {
-		t.Fatalf("deps status output missing acme/helper_a locked state:\n%s", stdout)
-	}
+	if code != 0 { t.Fatalf("deps status failed: %s", stderr) }
+	if !strings.Contains(stdout, `"acme/helper_a"`) || !strings.Contains(stdout, `"locked"`) { t.Fatalf("deps status output missing acme/helper_a locked state:\n%s", stdout) }
 
 	// 4. deps update retains inactive acme/helper_b; explicit deps prune drops it.
-	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "update"); code != 0 {
-		t.Fatalf("deps update failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "update"); code != 0 { t.Fatalf("deps update failed: %s", stderr) }
 	lf, err = lockfile.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := lf.GetContainer("acme/helper_b"); !ok {
-		t.Fatal("deps update must retain inactive SKU helper container acme/helper_b")
-	}
+	if err != nil { t.Fatal(err) }
+	if _, ok := lf.GetContainer("acme/helper_b"); !ok { t.Fatal("deps update must retain inactive SKU helper container acme/helper_b") }
 
-	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "prune"); code != 0 {
-		t.Fatalf("deps prune failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "prune"); code != 0 { t.Fatalf("deps prune failed: %s", stderr) }
 	lf, err = lockfile.Load(lockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := lf.GetContainer("acme/helper_a"); !ok {
-		t.Fatal("deps prune dropped active helper container acme/helper_a")
-	}
-	if _, ok := lf.GetContainer("acme/helper_b"); ok {
-		t.Fatal("deps prune did not drop inactive helper container acme/helper_b")
-	}
+	if err != nil { t.Fatal(err) }
+	if _, ok := lf.GetContainer("acme/helper_a"); !ok { t.Fatal("deps prune dropped active helper container acme/helper_a") }
+	if _, ok := lf.GetContainer("acme/helper_b"); ok { t.Fatal("deps prune did not drop inactive helper container acme/helper_b") }
 
 	// 5. Container-level pkg link on pure script helper container (no build.go).
 	linkedHelper := canonicalTempDir(t)
@@ -647,9 +553,7 @@ func Def() string { return "HELPER_A=LINKED_999" }
 	runGitLine(t, linkedHelper, "add", "-A")
 	runGitLine(t, linkedHelper, "commit", "-q", "-m", "linked")
 
-	if _, stderr, code := runCLI(t, project, vmakeDir, env, "pkg", "link", "acme/helper_a", linkedHelper); code != 0 {
-		t.Fatalf("pkg link acme/helper_a failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, env, "pkg", "link", "acme/helper_a", linkedHelper); code != 0 { t.Fatalf("pkg link acme/helper_a failed: %s", stderr) }
 	// Tighten version constraint to impossible >=99.0.0 to verify linked container skips constraint checks.
 	writeCLIFiles(t, project, map[string]string{
 		"vmake.json": `{
@@ -676,18 +580,12 @@ func Main(p *api.Package) {
 `,
 	})
 	stdout, stderr, code = runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect")
-	if code != 0 {
-		t.Fatalf("inspect with linked pure helper failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-	}
-	if !strings.Contains(stdout, "HELPER_A=LINKED_999") {
-		t.Fatalf("inspect did not load linked pure helper code:\n%s", stdout)
-	}
+	if code != 0 { t.Fatalf("inspect with linked pure helper failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout) }
+	if !strings.Contains(stdout, "HELPER_A=LINKED_999") { t.Fatalf("inspect did not load linked pure helper code:\n%s", stdout) }
 }
 
 func TestPureScriptHelperInstallManifestProvenance(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 	base := canonicalTempDir(t)
 	vmakeDir := canonicalTempDir(t)
 
@@ -700,9 +598,7 @@ func Def() string { return "FROM_INST_HELPER=1" }
 		},
 	})
 	repoTmpl := filepath.ToSlash(base) + "/{name}.git"
-	if _, stderr, code := runCLI(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "repo", "add", "--native", "acme", repoTmpl); code != 0 {
-		t.Fatalf("repo add failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "repo", "add", "--native", "acme", repoTmpl); code != 0 { t.Fatalf("repo add failed: %s", stderr) }
 
 	project := canonicalTempDir(t)
 	installDir := filepath.Join(project, "install")
@@ -728,13 +624,9 @@ func Main(p *api.Package) {
 `,
 	})
 
-	if _, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "build", "--install", "--prefix", installDir); code != 0 {
-		t.Fatalf("build --install failed: %s", stderr)
-	}
+	if _, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "build", "--install", "--prefix", installDir); code != 0 { t.Fatalf("build --install failed: %s", stderr) }
 	mf, err := pipeline.LoadInstallManifest(filepath.Join(installDir, "manifest.json"))
-	if err != nil {
-		t.Fatalf("LoadInstallManifest: %v", err)
-	}
+	if err != nil { t.Fatalf("LoadInstallManifest: %v", err) }
 	found := false
 	for _, entry := range mf.Packages {
 		if entry.Name == "acme/helper_inst" {
@@ -752,9 +644,7 @@ func Main(p *api.Package) {
 }
 
 func TestScriptHelperTrustGateSubprocess(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not on PATH")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git not on PATH") }
 	base := canonicalTempDir(t)
 	vmakeDir := canonicalTempDir(t)
 	marker := filepath.Join(base, "side_effect_marker.txt")
@@ -766,9 +656,7 @@ func TestScriptHelperTrustGateSubprocess(t *testing.T) {
 		},
 	})
 	repoTmpl := filepath.ToSlash(base) + "/{name}.git"
-	if _, stderr, code := runSubprocess(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "add", "--native", "evilrepo", repoTmpl); code != 0 {
-		t.Fatalf("repo add failed: %s", stderr)
-	}
+	if _, stderr, code := runSubprocess(t, base, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "add", "--native", "evilrepo", repoTmpl); code != 0 { t.Fatalf("repo add failed: %s", stderr) }
 
 	project := canonicalTempDir(t)
 	writeCLIFiles(t, project, map[string]string{
@@ -795,23 +683,15 @@ func Main(p *api.Package) {
 
 	// 1. Untrusted non-interactive run must fail before executing init() and name pkg, import, repo, and trust command.
 	stdout, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect")
-	if code == 0 {
-		t.Fatalf("expected untrusted script helper to be rejected; stdout=%s", stdout)
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("untrusted script helper init() executed before trust gate")
-	}
+	if code == 0 { t.Fatalf("expected untrusted script helper to be rejected; stdout=%s", stdout) }
+	if _, err := os.Stat(marker); err == nil { t.Fatal("untrusted script helper init() executed before trust gate") }
 	combined := stdout + "\n" + stderr
 	for _, want := range []string{"//", "evilhelper/pub", "evilrepo", "vmake repo trust evilrepo"} {
-		if !strings.Contains(combined, want) {
-			t.Fatalf("rejection output missing %q:\n%s", want, combined)
-		}
+		if !strings.Contains(combined, want) { t.Fatalf("rejection output missing %q:\n%s", want, combined) }
 	}
 
 	// 2. After trusting evilrepo, inspect succeeds.
-	if _, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "trust", "evilrepo"); code != 0 {
-		t.Fatalf("repo trust failed: %s", stderr)
-	}
+	if _, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "trust", "evilrepo"); code != 0 { t.Fatalf("repo trust failed: %s", stderr) }
 	if stdout, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect"); code != 0 {
 		t.Fatalf("inspect after trust failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
 	}
@@ -894,57 +774,41 @@ func Main(p *api.Package) {
 	runBuild := func(args ...string) (string, string) {
 		t.Helper()
 		stdout, stderr, code := runCLI(t, root, vmakeDir, nil, args...)
-		if code != 0 {
-			t.Fatalf("vmake %v failed (code=%d): stderr=%s stdout=%s", args, code, stderr, stdout)
-		}
+		if code != 0 { t.Fatalf("vmake %v failed (code=%d): stderr=%s stdout=%s", args, code, stderr, stdout) }
 		return stdout, stderr
 	}
 
 	findBuildKeyDir := func() string {
 		t.Helper()
 		entries, err := os.ReadDir(filepath.Join(root, "build"))
-		if err != nil {
-			t.Fatalf("read build dir: %v", err)
-		}
+		if err != nil { t.Fatalf("read build dir: %v", err) }
 		var keys []string
 		for _, e := range entries {
-			if e.IsDir() {
-				keys = append(keys, e.Name())
-			}
+			if e.IsDir() { keys = append(keys, e.Name()) }
 		}
-		if len(keys) != 1 {
-			t.Fatalf("expected exactly 1 build key dir, got %v", keys)
-		}
+		if len(keys) != 1 { t.Fatalf("expected exactly 1 build key dir, got %v", keys) }
 		return filepath.Join(root, "build", keys[0])
 	}
 
 	readPack := func(buildKeyDir string) string {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(buildKeyDir, "pack.txt"))
-		if err != nil {
-			t.Fatalf("read pack.txt: %v", err)
-		}
+		if err != nil { t.Fatalf("read pack.txt: %v", err) }
 		return string(data)
 	}
 
 	alwaysRuns := func(buildKeyDir string) int {
 		t.Helper()
 		data, err := os.ReadFile(filepath.Join(buildKeyDir, "always.log"))
-		if err != nil {
-			t.Fatalf("read always.log: %v", err)
-		}
+		if err != nil { t.Fatalf("read always.log: %v", err) }
 		return strings.Count(string(data), "run\n")
 	}
 
 	// 1. Initial build.
 	runBuild("build", "--explain")
 	keyDir := findBuildKeyDir()
-	if got := readPack(keyDir); got != "LOC_V1:EXT_V1" {
-		t.Fatalf("pack.txt = %q, want LOC_V1:EXT_V1", got)
-	}
-	if got := alwaysRuns(keyDir); got != 1 {
-		t.Fatalf("always runs = %d, want 1", got)
-	}
+	if got := readPack(keyDir); got != "LOC_V1:EXT_V1" { t.Fatalf("pack.txt = %q, want LOC_V1:EXT_V1", got) }
+	if got := alwaysRuns(keyDir); got != 1 { t.Fatalf("always runs = %d, want 1", got) }
 
 	// 2. Comment-only edit in build.go and helpers: no BuildDir rotation, no recompile, no pack rerun, always still runs.
 	writeCLIFiles(t, root, map[string]string{
@@ -952,15 +816,9 @@ func Main(p *api.Package) {
 		"localhelp/localhelp.go":           "// local comment\npackage localhelp\n\nfunc Prefix() string { return \"LOC_V1\" }\n",
 	})
 	stdout, _ := runBuild("build", "--explain")
-	if got := findBuildKeyDir(); got != keyDir {
-		t.Fatalf("BuildDir rotated on comment edit: %s vs %s", got, keyDir)
-	}
-	if strings.Contains(stdout, "EXPLAIN") {
-		t.Fatalf("comment-only edit unexpectedly rebuilt an action:\n%s", stdout)
-	}
-	if got := alwaysRuns(keyDir); got != 2 {
-		t.Fatalf("non-incremental void should still run on every build: got %d, want 2", got)
-	}
+	if got := findBuildKeyDir(); got != keyDir { t.Fatalf("BuildDir rotated on comment edit: %s vs %s", got, keyDir) }
+	if strings.Contains(stdout, "EXPLAIN") { t.Fatalf("comment-only edit unexpectedly rebuilt an action:\n%s", stdout) }
+	if got := alwaysRuns(keyDir); got != 2 { t.Fatalf("non-incremental void should still run on every build: got %d, want 2", got) }
 
 	// 3. Logic edit in same-container helper: only pack reruns with exact explain reason, C target stays cached, BuildDir unchanged.
 	writeCLIFiles(t, root, map[string]string{
@@ -969,18 +827,12 @@ func Prefix() string { return "LOC_V2" }
 `,
 	})
 	stdout, _ = runBuild("build", "--explain")
-	if got := findBuildKeyDir(); got != keyDir {
-		t.Fatalf("BuildDir rotated on local helper edit: %s vs %s", got, keyDir)
-	}
+	if got := findBuildKeyDir(); got != keyDir { t.Fatalf("BuildDir rotated on local helper edit: %s vs %s", got, keyDir) }
 	if !strings.Contains(stdout, "EXPLAIN //:pack: build script or imported helper changed") {
 		t.Fatalf("expected explain reason for //:pack on local helper edit, got:\n%s", stdout)
 	}
-	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") {
-		t.Fatalf("unrelated C target rebuilt on helper edit:\n%s", stdout)
-	}
-	if got := readPack(keyDir); got != "LOC_V2:EXT_V1" {
-		t.Fatalf("pack.txt = %q, want LOC_V2:EXT_V1", got)
-	}
+	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") { t.Fatalf("unrelated C target rebuilt on helper edit:\n%s", stdout) }
+	if got := readPack(keyDir); got != "LOC_V2:EXT_V1" { t.Fatalf("pack.txt = %q, want LOC_V2:EXT_V1", got) }
 
 	// 4. Logic edit in cross-container helper: only pack reruns with exact explain reason, C target stays cached, BuildDir unchanged.
 	writeCLIFiles(t, root, map[string]string{
@@ -989,40 +841,24 @@ func Tag() string { return "EXT_V2" }
 `,
 	})
 	stdout, _ = runBuild("build", "--explain")
-	if got := findBuildKeyDir(); got != keyDir {
-		t.Fatalf("BuildDir rotated on cross-container helper edit: %s vs %s", got, keyDir)
-	}
+	if got := findBuildKeyDir(); got != keyDir { t.Fatalf("BuildDir rotated on cross-container helper edit: %s vs %s", got, keyDir) }
 	if !strings.Contains(stdout, "EXPLAIN //:pack: build script or imported helper changed") {
 		t.Fatalf("expected explain reason for //:pack on cross-container helper edit, got:\n%s", stdout)
 	}
-	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") {
-		t.Fatalf("unrelated C target rebuilt on cross-container helper edit:\n%s", stdout)
-	}
-	if got := readPack(keyDir); got != "LOC_V2:EXT_V2" {
-		t.Fatalf("pack.txt = %q, want LOC_V2:EXT_V2", got)
-	}
+	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") { t.Fatalf("unrelated C target rebuilt on cross-container helper edit:\n%s", stdout) }
+	if got := readPack(keyDir); got != "LOC_V2:EXT_V2" { t.Fatalf("pack.txt = %q, want LOC_V2:EXT_V2", got) }
 
 	// 5. Logic edit in build.go itself: only pack reruns with exact explain reason, C target stays cached, BuildDir unchanged.
 	buildGoPath := filepath.Join(root, "build.go")
 	buildGoBytes, err := os.ReadFile(buildGoPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	updatedBuildGo := strings.Replace(string(buildGoBytes), `":"+helper.Tag()`, `"/"+helper.Tag()`, 1)
-	if err := os.WriteFile(buildGoPath, []byte(updatedBuildGo), 0644); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(buildGoPath, []byte(updatedBuildGo), 0644); err != nil { t.Fatal(err) }
 	stdout, _ = runBuild("build", "--explain")
-	if got := findBuildKeyDir(); got != keyDir {
-		t.Fatalf("BuildDir rotated on build.go edit: %s vs %s", got, keyDir)
-	}
+	if got := findBuildKeyDir(); got != keyDir { t.Fatalf("BuildDir rotated on build.go edit: %s vs %s", got, keyDir) }
 	if !strings.Contains(stdout, "EXPLAIN //:pack: build script or imported helper changed") {
 		t.Fatalf("expected explain reason for //:pack on build.go edit, got:\n%s", stdout)
 	}
-	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") {
-		t.Fatalf("unrelated C target rebuilt on build.go edit:\n%s", stdout)
-	}
-	if got := readPack(keyDir); got != "LOC_V2/EXT_V2" {
-		t.Fatalf("pack.txt = %q, want LOC_V2/EXT_V2", got)
-	}
+	if strings.Contains(stdout, "EXPLAIN //:app") || strings.Contains(stdout, "main.c") { t.Fatalf("unrelated C target rebuilt on build.go edit:\n%s", stdout) }
+	if got := readPack(keyDir); got != "LOC_V2/EXT_V2" { t.Fatalf("pack.txt = %q, want LOC_V2/EXT_V2", got) }
 }

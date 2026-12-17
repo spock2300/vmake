@@ -15,9 +15,7 @@ func newScriptHelperTestResolver(t *testing.T, bareDir string) *Resolver {
 	reposDir, depsDir, cacheDir := canonicalTempDir(t), canonicalTempDir(t), canonicalTempDir(t)
 	mgr := repo.NewRepoManager(reposDir)
 	template := filepath.ToSlash(bareDir) + "/{name}.git"
-	if err := mgr.AddNative("testnative", template); err != nil {
-		t.Fatal(err)
-	}
+	if err := mgr.AddNative("testnative", template); err != nil { t.Fatal(err) }
 	r := newTrustedTestResolver(mgr, depsDir)
 	r.SetSourceManager(repo.NewSourceManager(depsDir, cacheDir))
 	t.Cleanup(r.Close)
@@ -25,9 +23,7 @@ func newScriptHelperTestResolver(t *testing.T, bareDir string) *Resolver {
 }
 
 func TestResolveCrossContainerScriptHelperOnDemandAndTransitive(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git unavailable")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git unavailable") }
 	base := canonicalTempDir(t)
 
 	// Container C: pure script helper container with root export "."
@@ -99,15 +95,9 @@ func Main(p *api.Package) {
 `,
 		})
 
-		if err := r.ResolveProject(project, nil); err != nil {
-			t.Fatalf("ResolveProject failed: %v", err)
-		}
-		if r.Graph().Containers["testnative/sdkb"] == nil {
-			t.Fatal("expected testnative/sdkb container to be resolved")
-		}
-		if r.Graph().Containers["testnative/sdkc"] == nil {
-			t.Fatal("expected transitive testnative/sdkc container to be resolved")
-		}
+		if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("ResolveProject failed: %v", err) }
+		if r.Graph().Containers["testnative/sdkb"] == nil { t.Fatal("expected testnative/sdkb container to be resolved") }
+		if r.Graph().Containers["testnative/sdkc"] == nil { t.Fatal("expected transitive testnative/sdkc container to be resolved") }
 	})
 
 	t.Run("no pre-resolution when build.go has no external imports", func(t *testing.T) {
@@ -123,12 +113,8 @@ func Main(p *api.Package) {
 			"build.go": emptyPackageMain,
 		})
 
-		if err := r.ResolveProject(project, nil); err != nil {
-			t.Fatalf("ResolveProject should not pre-resolve unused script.imports: %v", err)
-		}
-		if r.Graph().Containers["testnative/does_not_exist"] != nil {
-			t.Fatal("unused script.imports container must not be resolved")
-		}
+		if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("ResolveProject should not pre-resolve unused script.imports: %v", err) }
+		if r.Graph().Containers["testnative/does_not_exist"] != nil { t.Fatal("unused script.imports container must not be resolved") }
 	})
 
 	t.Run("direct import of private helper rejected", func(t *testing.T) {
@@ -150,16 +136,12 @@ func Main(p *api.Package) { _ = priv.Prefix() }
 `,
 		})
 
-		if err := r.ResolveProject(project, nil); err == nil {
-			t.Fatal("expected private helper import to fail")
-		}
+		if err := r.ResolveProject(project, nil); err == nil { t.Fatal("expected private helper import to fail") }
 	})
 }
 
 func TestResolveScriptHelperDiamondConstraintTightening(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git unavailable")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git unavailable") }
 	base := canonicalTempDir(t)
 
 	// Helper container with v1.0.0, v1.2.0, v1.5.0
@@ -205,9 +187,7 @@ func TestResolveScriptHelperDiamondConstraintTightening(t *testing.T) {
 			"modules": map[string]string{"testnative/helper": m.constraint},
 			"script":  map[string]any{"imports": []string{"testnative/helper"}},
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
 		writeTaggedNativeModule(t, filepath.Join(base, m.name+".git"), map[string]string{
 			"vmake.json": string(manifest),
 			"build.go": `package main
@@ -229,13 +209,9 @@ func Main(p *api.Package) {
 		nil,
 		"testnative/mod_a", "testnative/mod_b",
 	)
-	if err := r.ResolveProject(project, nil); err != nil {
-		t.Fatalf("ResolveProject diamond script helper failed: %v", err)
-	}
+	if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("ResolveProject diamond script helper failed: %v", err) }
 	hc := r.Graph().Containers["testnative/helper"]
-	if hc == nil || hc.Version != "1.2.0" {
-		t.Fatalf("helper container = %+v, want version 1.2.0", hc)
-	}
+	if hc == nil || hc.Version != "1.2.0" { t.Fatalf("helper container = %+v, want version 1.2.0", hc) }
 }
 
 func initBareTaggedRepo(t *testing.T, work, bare, tag string) {
@@ -250,15 +226,11 @@ func initBareTaggedRepo(t *testing.T, work, bare, tag string) {
 }
 
 func TestResolveScriptHelperConstraintRestartCap(t *testing.T) {
-	if maxConstraintRestarts <= 0 {
-		t.Fatalf("maxConstraintRestarts = %d, want positive cap", maxConstraintRestarts)
-	}
+	if maxConstraintRestarts <= 0 { t.Fatalf("maxConstraintRestarts = %d, want positive cap", maxConstraintRestarts) }
 }
 
 func TestResolveScriptHelperRecordsScriptContainersAndTrustRules(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git unavailable")
-	}
+	if _, err := exec.LookPath("git"); err != nil { t.Skip("git unavailable") }
 	base := canonicalTempDir(t)
 
 	// Remote C: pure helper
@@ -307,9 +279,7 @@ func TestResolveScriptHelperRecordsScriptContainersAndTrustRules(t *testing.T) {
 
 		project := canonicalTempDir(t)
 		relLocal, err := filepath.Rel(project, localHelperDir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		if err != nil { t.Fatal(err) }
 		writeProjectFiles(t, project, map[string]string{
 			"vmake.json": `{
 				"roots": ["//"],
@@ -332,35 +302,21 @@ func Main(p *api.Package) {
 `,
 		})
 
-		if err := r.ResolveProject(project, nil); err != nil {
-			t.Fatalf("ResolveProject failed: %v", err)
-		}
+		if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("ResolveProject failed: %v", err) }
 		node := r.Graph().Packages["//"]
-		if node == nil {
-			t.Fatal("missing root package node")
-		}
+		if node == nil { t.Fatal("missing root package node") }
 		want := []string{"local/helper", "testnative/sdkb", "testnative/sdkc", "testnative/subd"}
-		if len(node.ScriptContainers) != len(want) {
-			t.Fatalf("ScriptContainers = %v, want %v", node.ScriptContainers, want)
-		}
+		if len(node.ScriptContainers) != len(want) { t.Fatalf("ScriptContainers = %v, want %v", node.ScriptContainers, want) }
 		for i := range want {
-			if node.ScriptContainers[i] != want[i] {
-				t.Fatalf("ScriptContainers = %v, want %v", node.ScriptContainers, want)
-			}
+			if node.ScriptContainers[i] != want[i] { t.Fatalf("ScriptContainers = %v, want %v", node.ScriptContainers, want) }
 		}
 		// Trust checker must have checked sdkb, sdkc, subd, and NOT local/helper.
 		checkedSet := make(map[string]bool)
-		for _, c := range checked {
-			checkedSet[c] = true
-		}
+		for _, c := range checked { checkedSet[c] = true }
 		for _, must := range []string{"testnative/sdkb", "testnative/sdkc", "testnative/subd"} {
-			if !checkedSet[must] {
-				t.Fatalf("trust checker did not check %s (checked=%v)", must, checked)
-			}
+			if !checkedSet[must] { t.Fatalf("trust checker did not check %s (checked=%v)", must, checked) }
 		}
-		if checkedSet["local/helper"] {
-			t.Fatalf("local root path container must not require trust (checked=%v)", checked)
-		}
+		if checkedSet["local/helper"] { t.Fatalf("local root path container must not require trust (checked=%v)", checked) }
 	})
 
 	t.Run("linked pure script helper container bypasses trust", func(t *testing.T) {
@@ -398,8 +354,6 @@ func Main(p *api.Package) { _ = linkedhelper.Tag() }
 `,
 		})
 
-		if err := r.ResolveProject(project, nil); err != nil {
-			t.Fatalf("ResolveProject failed for linked helper: %v", err)
-		}
+		if err := r.ResolveProject(project, nil); err != nil { t.Fatalf("ResolveProject failed for linked helper: %v", err) }
 	})
 }

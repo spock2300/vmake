@@ -52,15 +52,11 @@ type TargetResult struct {
 }
 
 func (s *Session) TargetResults() []TargetResult {
-	if s == nil {
-		return []TargetResult{}
-	}
+	if s == nil { return []TargetResult{} }
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keys := make([]string, 0, len(s.outcomes))
-	for key := range s.outcomes {
-		keys = append(keys, key)
-	}
+	for key := range s.outcomes { keys = append(keys, key) }
 	slices.Sort(keys)
 	result := make([]TargetResult, 0, len(keys))
 	for _, key := range keys {
@@ -77,17 +73,11 @@ func (s *Session) TargetResults() []TargetResult {
 
 func (s *Session) TargetPlacements() map[string]ArtifactPlacement {
 	out := make(map[string]ArtifactPlacement)
-	if s == nil {
-		return out
-	}
+	if s == nil { return out }
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for name, outcome := range s.outcomes {
-		if outcome.Placement.Kind == api.TargetVoid {
-			if outcome.Placement.NoInstall || (len(outcome.Placement.VoidOutputs) == 0 && len(outcome.Placement.PostLinkOutputs) == 0) {
-				continue
-			}
-		}
+		if outcome.Placement.Kind == api.TargetVoid { if outcome.Placement.NoInstall || (len(outcome.Placement.VoidOutputs) == 0 && len(outcome.Placement.PostLinkOutputs) == 0) { continue } }
 		placement := outcome.Placement
 		placement.VoidOutputs = append([]string(nil), placement.VoidOutputs...)
 		placement.PostLinkOutputs = append([]string(nil), placement.PostLinkOutputs...)
@@ -97,30 +87,18 @@ func (s *Session) TargetPlacements() map[string]ArtifactPlacement {
 }
 
 func (s *Session) recordTarget(outcome targetOutcome) {
-	if s == nil || outcome.FullName == "" {
-		return
-	}
+	if s == nil || outcome.FullName == "" { return }
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.outcomes == nil {
-		s.outcomes = make(map[string]targetOutcome)
-	}
-	if s.byKey == nil {
-		s.byKey = make(map[sessionTargetKey]targetOutcome)
-	}
-	if outcome.BuildKey != "" {
-		s.byKey[sessionTargetKey{buildKey: outcome.BuildKey, fullName: outcome.FullName}] = outcome
-	}
-	if _, exists := s.outcomes[outcome.FullName]; exists {
-		return
-	}
+	if s.outcomes == nil { s.outcomes = make(map[string]targetOutcome) }
+	if s.byKey == nil { s.byKey = make(map[sessionTargetKey]targetOutcome) }
+	if outcome.BuildKey != "" { s.byKey[sessionTargetKey{buildKey: outcome.BuildKey, fullName: outcome.FullName}] = outcome }
+	if _, exists := s.outcomes[outcome.FullName]; exists { return }
 	s.outcomes[outcome.FullName] = outcome
 }
 
 func (s *Session) ResetUnitOutcomes() {
-	if s == nil {
-		return
-	}
+	if s == nil { return }
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.outcomes = make(map[string]targetOutcome)
@@ -129,16 +107,12 @@ func (s *Session) ResetUnitOutcomes() {
 func (s *Session) Stats() *BuildStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stats == nil {
-		s.stats = NewBuildStats()
-	}
+	if s.stats == nil { s.stats = NewBuildStats() }
 	return s.stats
 }
 
 func NewSession(ctx context.Context) *Session {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+	if ctx == nil { ctx = context.Background() }
 	return &Session{
 		ctx:      ctx,
 		results:  make(map[sessionTargetKey]error),
@@ -151,34 +125,20 @@ func NewSession(ctx context.Context) *Session {
 func (s *Session) ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
 	s.toolsMu.Lock()
 	defer s.toolsMu.Unlock()
-	if s.ctx != nil {
-		if err := s.ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
+	if s.ctx != nil { if err := s.ctx.Err(); err != nil { return nil, err } }
 	platform.OS = platform.OSOrHost()
 	env, err := environmentSignature(tc.CommandEnv())
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	key, err := digestValue(struct {
 		Toolchain *toolchain.Toolchain
 		Platform  api.Platform
 		Env       string
 	}{tc, platform, env})
-	if err != nil {
-		return nil, err
-	}
-	if tools := s.tools[key]; tools != nil {
-		return tools, nil
-	}
+	if err != nil { return nil, err }
+	if tools := s.tools[key]; tools != nil { return tools, nil }
 	tools, err := resolveTools(s.ctx, tc, platform)
-	if err != nil {
-		return nil, err
-	}
-	if s.tools == nil {
-		s.tools = make(map[string]*ResolvedTools)
-	}
+	if err != nil { return nil, err }
+	if s.tools == nil { s.tools = make(map[string]*ResolvedTools) }
 	s.tools[key] = tools
 	return tools, nil
 }
@@ -197,25 +157,17 @@ func (s *Session) ExecuteKeyed(buildKey, fullName string, run func() error) erro
 		return err
 	}
 	var result error
-	if err := scriptcall.Run(func() { result = run() }); err != nil {
-		result = err
-	}
-	if s.ctx != nil && s.ctx.Err() != nil {
-		result = s.ctx.Err()
-	}
+	if err := scriptcall.Run(func() { result = run() }); err != nil { result = err }
+	if s.ctx != nil && s.ctx.Err() != nil { result = s.ctx.Err() }
 	s.results[key] = result
 	return result
 }
 
 func (s *Session) targetOutcomeForPlacement(fullName, buildKey string) (ArtifactPlacement, bool) {
-	if s == nil {
-		return ArtifactPlacement{}, false
-	}
+	if s == nil { return ArtifactPlacement{}, false }
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	outcome, ok := s.outcomes[fullName]
-	if !ok || outcome.BuildKey != buildKey {
-		return ArtifactPlacement{}, false
-	}
+	if !ok || outcome.BuildKey != buildKey { return ArtifactPlacement{}, false }
 	return outcome.Placement, true
 }

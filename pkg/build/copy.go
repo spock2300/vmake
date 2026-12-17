@@ -15,46 +15,32 @@ import (
 // publish-skip decisions where size+mtime would accept divergent content.
 func FileHash(path string) (string, error) {
 	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", fmt.Errorf("hash %s: %w", path, err)
-	}
+	if _, err := io.Copy(h, f); err != nil { return "", fmt.Errorf("hash %s: %w", path, err) }
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func CopyFile(src, dest string) error {
-	if copyFileUnchanged(src, dest) {
-		return nil
-	}
+	if copyFileUnchanged(src, dest) { return nil }
 	return api.CopyFile(src, dest)
 }
 
 func copyFileUnchanged(src, dest string) bool {
 	srcInfo, err := os.Stat(src)
-	if err != nil || !srcInfo.Mode().IsRegular() {
-		return false
-	}
+	if err != nil || !srcInfo.Mode().IsRegular() { return false }
 	destInfo, err := os.Stat(dest)
-	if err != nil || !destInfo.Mode().IsRegular() || os.SameFile(srcInfo, destInfo) || srcInfo.Size() != destInfo.Size() || srcInfo.Mode() != destInfo.Mode() {
-		return false
-	}
+	if err != nil || !destInfo.Mode().IsRegular() || os.SameFile(srcInfo, destInfo) || srcInfo.Size() != destInfo.Size() || srcInfo.Mode() != destInfo.Mode() { return false }
 	srcHash, err := FileHash(src)
-	if err != nil {
-		return false
-	}
+	if err != nil { return false }
 	destHash, err := FileHash(dest)
 	return err == nil && srcHash == destHash
 }
 
 type CopyFilter = api.CopyFilter
 
-func CopyDir(src, dest string) error {
-	return copyDirWithFilter(src, dest, nil, nil)
-}
+func CopyDir(src, dest string) error { return copyDirWithFilter(src, dest, nil, nil) }
 
 func CopyDirWithFilter(src, dest string, filter CopyFilter) error {
 	return copyDirWithFilter(src, dest, filter, nil)
@@ -63,29 +49,19 @@ func CopyDirWithFilter(src, dest string, filter CopyFilter) error {
 func copyDirWithFilter(src, dest string, filter CopyFilter, record func(string, string)) error {
 	var relativeErr error
 	err := api.CopyDirWithFilter(src, dest, func(path string, isDir bool) bool {
-		if filter != nil && !filter(path, isDir) {
-			return false
-		}
-		if isDir {
-			return true
-		}
+		if filter != nil && !filter(path, isDir) { return false }
+		if isDir { return true }
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
 			relativeErr = err
 			return false
 		}
 		destination := filepath.Join(dest, rel)
-		if record != nil {
-			record(path, destination)
-		}
+		if record != nil { record(path, destination) }
 		return !copyFileUnchanged(path, destination)
 	})
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	return relativeErr
 }
 
-func MatchPatterns(patterns []string, name string) bool {
-	return api.MatchPatterns(patterns, name)
-}
+func MatchPatterns(patterns []string, name string) bool { return api.MatchPatterns(patterns, name) }

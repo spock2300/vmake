@@ -24,12 +24,8 @@ func TestDetailOverlayModifiedStatusTranslations(t *testing.T) {
 			m.openDetailOverlay(OptionItem{Name: "enabled"})
 
 			view := stripAnsi(detailOverlayViewForTest(&m))
-			if strings.Contains(view, "%d") {
-				t.Fatalf("detail overlay contains an unformatted count template:\n%s", view)
-			}
-			if !strings.Contains(strings.Join(strings.Fields(view), " "), tt.want) {
-				t.Fatalf("detail overlay missing modification status %q:\n%s", tt.want, view)
-			}
+			if strings.Contains(view, "%d") { t.Fatalf("detail overlay contains an unformatted count template:\n%s", view) }
+			if !strings.Contains(strings.Join(strings.Fields(view), " "), tt.want) { t.Fatalf("detail overlay missing modification status %q:\n%s", tt.want, view) }
 		})
 	}
 }

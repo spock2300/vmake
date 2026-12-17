@@ -16,9 +16,7 @@ func registerTargetDefaultsToolchain(t *testing.T, prefix, targetOS, triple stri
 	t.Helper()
 	name := prefix + "-" + storage.OwnerKey(filepath.ToSlash(t.TempDir()))[:16]
 	tc := &toolchain.Toolchain{Name: name, TargetOS: targetOS, TargetTriple: triple}
-	if err := toolchain.GetManager().RegisterToolchain(name, tc); err != nil {
-		t.Fatal(err)
-	}
+	if err := toolchain.GetManager().RegisterToolchain(name, tc); err != nil { t.Fatal(err) }
 	return name
 }
 
@@ -40,21 +38,15 @@ func TestProjectPlatformUsesToolchainTargetDefaults(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options := api.NewConfigContext("app")
-			for key, value := range test.declared {
-				options.GlobalOption(key).SetType(api.OptionString).SetDefault(value)
-			}
+			for key, value := range test.declared { options.GlobalOption(key).SetType(api.OptionString).SetDefault(value) }
 			node := localNode("app")
 			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}, globalOptions: options.GetOptions()}}
 			ctx.Config.Global.Toolchain = tcName
 			ctx.Config.Global.Options = test.global
 
 			platform, err := ProjectPlatform(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if platform != test.want {
-				t.Errorf("project platform = %+v, want %+v", platform, test.want)
-			}
+			if err != nil { t.Fatal(err) }
+			if platform != test.want { t.Errorf("project platform = %+v, want %+v", platform, test.want) }
 		})
 	}
 }
@@ -70,22 +62,12 @@ func TestPackagePlatformUsesPackageToolchainTargetDefaults(t *testing.T) {
 	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: packageTC}})
 
 	projectPlatform, err := ProjectPlatform(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if projectPlatform != (api.Platform{OS: "none", Triple: "arm-none-eabi"}) {
-		t.Errorf("project platform = %+v", projectPlatform)
-	}
+	if err != nil { t.Fatal(err) }
+	if projectPlatform != (api.Platform{OS: "none", Triple: "arm-none-eabi"}) { t.Errorf("project platform = %+v", projectPlatform) }
 	packagePlatform, err := PackagePlatform(ctx, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if packagePlatform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) {
-		t.Errorf("package platform = %+v", packagePlatform)
-	}
-	if _, ok := ProjectGlobalValues(ctx)[api.TargetOSOptionName]; ok {
-		t.Error("project global values were mutated with toolchain defaults")
-	}
+	if err != nil { t.Fatal(err) }
+	if packagePlatform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) { t.Errorf("package platform = %+v", packagePlatform) }
+	if _, ok := ProjectGlobalValues(ctx)[api.TargetOSOptionName]; ok { t.Error("project global values were mutated with toolchain defaults") }
 }
 
 func TestPackagePlatformUsesEffectiveToolchainSelection(t *testing.T) {
@@ -97,40 +79,22 @@ func TestPackagePlatformUsesEffectiveToolchainSelection(t *testing.T) {
 	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}}}
 	var err error
 	ctx.facts().globalOptions, err = api.MergeGlobalOptions(ctx.facts().options, []string{first, "host", second})
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 
 	projectPlatform, err := ProjectPlatform(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if projectPlatform != (api.Platform{OS: runtime.GOOS}) {
-		t.Errorf("project platform = %+v, want host selection", projectPlatform)
-	}
+	if err != nil { t.Fatal(err) }
+	if projectPlatform != (api.Platform{OS: runtime.GOOS}) { t.Errorf("project platform = %+v, want host selection", projectPlatform) }
 	packagePlatform, err := PackagePlatform(ctx, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if packagePlatform != projectPlatform {
-		t.Errorf("package platform = %+v, want the effective selection %+v", packagePlatform, projectPlatform)
-	}
+	if err != nil { t.Fatal(err) }
+	if packagePlatform != projectPlatform { t.Errorf("package platform = %+v, want the effective selection %+v", packagePlatform, projectPlatform) }
 
 	ctx.ToolchainOverride = second
 	projectPlatform, err = ProjectPlatform(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if projectPlatform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) {
-		t.Errorf("project platform with override = %+v", projectPlatform)
-	}
+	if err != nil { t.Fatal(err) }
+	if projectPlatform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) { t.Errorf("project platform with override = %+v", projectPlatform) }
 	packagePlatform, err = PackagePlatform(ctx, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if packagePlatform != projectPlatform {
-		t.Errorf("package platform with override = %+v, want %+v", packagePlatform, projectPlatform)
-	}
+	if err != nil { t.Fatal(err) }
+	if packagePlatform != projectPlatform { t.Errorf("package platform with override = %+v, want %+v", packagePlatform, projectPlatform) }
 }
 
 func TestPlatformIgnoresUnavailableToolchainDefaults(t *testing.T) {
@@ -140,12 +104,8 @@ func TestPlatformIgnoresUnavailableToolchainDefaults(t *testing.T) {
 	}
 	ctx.Config.Global.Toolchain = "target-defaults-missing"
 	platform, err := ProjectPlatform(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if platform != (api.Platform{OS: runtime.GOOS}) {
-		t.Errorf("platform = %+v, want host fallback", platform)
-	}
+	if err != nil { t.Fatal(err) }
+	if platform != (api.Platform{OS: runtime.GOOS}) { t.Errorf("platform = %+v, want host fallback", platform) }
 }
 
 func TestPackageToolchainOptionDefaultRespectedWhenUnset(t *testing.T) {
@@ -158,20 +118,12 @@ func TestPackageToolchainOptionDefaultRespectedWhenUnset(t *testing.T) {
 	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}, globalOptions: map[string]*api.Option{}}}
 	ctx.Config.Global.Toolchain = projectTC
 
-	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != packageTC {
-		t.Fatalf("PackageToolchain = %q, want %q", got, packageTC)
-	}
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != packageTC { t.Fatalf("PackageToolchain = %q, want %q", got, packageTC) }
 	platform, err := PackagePlatform(ctx, "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if platform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) {
-		t.Fatalf("PackagePlatform = %+v, want windows/x86_64-w64-mingw32", platform)
-	}
+	if err != nil { t.Fatal(err) }
+	if platform != (api.Platform{OS: "windows", Triple: "x86_64-w64-mingw32"}) { t.Fatalf("PackagePlatform = %+v, want windows/x86_64-w64-mingw32", platform) }
 
 	// Explicit config entry overrides package default.
 	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: "host"}})
-	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != "host" {
-		t.Fatalf("explicit override PackageToolchain = %q, want host", got)
-	}
+	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != "host" { t.Fatalf("explicit override PackageToolchain = %q, want host", got) }
 }

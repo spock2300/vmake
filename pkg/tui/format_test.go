@@ -26,9 +26,7 @@ func TestFormatValueUsesPlainDecimal(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := formatValue(c.in); got != c.want {
-				t.Fatalf("formatValue(%v) = %q, want %q", c.in, got, c.want)
-			}
+			if got := formatValue(c.in); got != c.want { t.Fatalf("formatValue(%v) = %q, want %q", c.in, got, c.want) }
 		})
 	}
 }
@@ -48,24 +46,14 @@ func TestLargeIntegerRendersWithoutExponent(t *testing.T) {
 	m.focusArea = 1
 
 	out := stripAnsi(m.layout().optionContent)
-	if !strings.Contains(out, "4294967296") {
-		t.Fatalf("options view lacks plain value:\n%s", out)
-	}
-	if strings.Contains(out, "e+") {
-		t.Fatalf("options view uses scientific notation:\n%s", out)
-	}
+	if !strings.Contains(out, "4294967296") { t.Fatalf("options view lacks plain value:\n%s", out) }
+	if strings.Contains(out, "e+") { t.Fatalf("options view uses scientific notation:\n%s", out) }
 
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if !m.editing {
-		t.Fatal("expected edit mode")
-	}
-	if m.editInput != "4294967296" {
-		t.Fatalf("editInput = %q, want plain decimal", m.editInput)
-	}
+	if !m.editing { t.Fatal("expected edit mode") }
+	if m.editInput != "4294967296" { t.Fatalf("editInput = %q, want plain decimal", m.editInput) }
 
 	m.openDetailOverlay(OptionItem{Name: "count"})
 	detail := stripAnsi(detailOverlayViewForTest(&m))
-	if !strings.Contains(detail, "4294967296") || strings.Contains(detail, "e+") {
-		t.Fatalf("detail view uses scientific notation:\n%s", detail)
-	}
+	if !strings.Contains(detail, "4294967296") || strings.Contains(detail, "e+") { t.Fatalf("detail view uses scientific notation:\n%s", detail) }
 }

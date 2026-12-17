@@ -21,8 +21,6 @@ func TestTargetFilenamePerOS(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if got := TargetFilename(tc.kind, tc.name, tc.targetOS); got != tc.want {
-			t.Errorf("TargetFilename(%s, %s, %s) = %q, want %q", tc.kind, tc.name, tc.targetOS, got, tc.want)
-		}
+		if got := TargetFilename(tc.kind, tc.name, tc.targetOS); got != tc.want { t.Errorf("TargetFilename(%s, %s, %s) = %q, want %q", tc.kind, tc.name, tc.targetOS, got, tc.want) }
 	}
 }

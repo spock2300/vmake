@@ -47,9 +47,7 @@ Requires a successful build first; scans existing build/ outputs.`,
 
 func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	root, err := resolveProjectRoot()
-	if err != nil {
-		fatalResolveRoot(err)
-	}
+	if err != nil { fatalResolveRoot(err) }
 	session, failure := app.openInspection(inspectionRequest{
 		project:        projectOptions{execution: execution, root: root},
 		quiet:          true,
@@ -60,9 +58,7 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	})
 	if failure != nil {
 		if failure.Stage == stageInspect {
-			if failure.Kind == pipeline.FailureUsage {
-				fatalErr(&usageError{err: failure})
-			}
+			if failure.Kind == pipeline.FailureUsage { fatalErr(&usageError{err: failure}) }
 			vlog.Error("inspect: %v", failure)
 			exitWithCode(1)
 		}
@@ -74,15 +70,11 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	var findings []symcheck.Finding
 	for _, u := range session.project.Units {
 		if err := declarationFailure(u.Inspection); err != nil {
-			if session.project.MultiUnit {
-				fatalErr(fmt.Errorf("unit %q: %w", u.Name, err))
-			}
+			if session.project.MultiUnit { fatalErr(fmt.Errorf("unit %q: %w", u.Name, err)) }
 			fatalErr(err)
 		}
 		unitLabel := ""
-		if session.project.MultiUnit {
-			unitLabel = u.Name
-		}
+		if session.project.MultiUnit { unitLabel = u.Name }
 		artifacts := discoverSymbolArtifacts(u.Inspection, unitLabel)
 		artifactCount += len(artifacts)
 		findings = append(findings, symcheck.Audit(artifacts, nil)...)
@@ -94,17 +86,11 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 
 	app.reportSymbolFindings(findings, artifactCount)
 
-	if strict && symcheck.HasStrictFindings(findings) {
-		exitWithCode(1)
-	}
+	if strict && symcheck.HasStrictFindings(findings) { exitWithCode(1) }
 }
 
 func declarationFailure(insp *pipeline.Inspection) error {
-	for _, diagnostic := range insp.Diagnostics() {
-		if diagnostic.Kind == build.IssueKindTargetDeclare {
-			return errors.New(diagnostic.Message)
-		}
-	}
+	for _, diagnostic := range insp.Diagnostics() { if diagnostic.Kind == build.IssueKindTargetDeclare { return errors.New(diagnostic.Message) } }
 	return nil
 }
 
@@ -112,30 +98,18 @@ func discoverSymbolArtifacts(inspection *pipeline.Inspection, unit string) []sym
 	var out []symcheck.Artifact
 	for _, name := range inspection.Order() {
 		facts, ok := inspection.Facts(name)
-		if !ok || facts.Kind != "local" {
-			continue
-		}
+		if !ok || facts.Kind != "local" { continue }
 		view, ok := inspection.Package(name)
-		if !ok || view.Skipped || !view.Needed || view.Toolchain == nil {
-			continue
-		}
+		if !ok || view.Skipped || !view.Needed || view.Toolchain == nil { continue }
 		buildDir := ""
-		if view.Dirs != nil {
-			buildDir = view.Dirs.BuildDir
-		}
+		if view.Dirs != nil { buildDir = view.Dirs.BuildDir }
 		for _, fact := range inspection.Targets(name) {
 			target := fact.Target
 			kind := target.Kind()
-			if kind != api.TargetShared && kind != api.TargetBinary {
-				continue
-			}
-			if !fact.Active {
-				continue
-			}
+			if kind != api.TargetShared && kind != api.TargetBinary { continue }
+			if !fact.Active { continue }
 			outputPath := ""
-			if buildDir != "" {
-				outputPath = fact.OutputPath
-			}
+			if buildDir != "" { outputPath = fact.OutputPath }
 			out = append(out, symcheck.Artifact{
 				Unit:              unit,
 				Package:           name,
@@ -149,12 +123,8 @@ func discoverSymbolArtifacts(inspection *pipeline.Inspection, unit string) []sym
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Unit != out[j].Unit {
-			return out[i].Unit < out[j].Unit
-		}
-		if out[i].Package != out[j].Package {
-			return out[i].Package < out[j].Package
-		}
+		if out[i].Unit != out[j].Unit { return out[i].Unit < out[j].Unit }
+		if out[i].Package != out[j].Package { return out[i].Package < out[j].Package }
 		return out[i].Target < out[j].Target
 	})
 	return out
@@ -167,17 +137,13 @@ func (app *cliApp) reportSymbolFindings(findings []symcheck.Finding, artifactCou
 	}
 
 	byCategory := make(map[string][]symcheck.Finding)
-	for _, f := range findings {
-		byCategory[f.Category] = append(byCategory[f.Category], f)
-	}
+	for _, f := range findings { byCategory[f.Category] = append(byCategory[f.Category], f) }
 
 	app.printf("Symbol audit: %d finding(s) across %d artifacts\n", len(findings), artifactCount)
 
 	for _, cat := range symcheck.CategoryOrder {
 		items := byCategory[cat]
-		if len(items) == 0 {
-			continue
-		}
+		if len(items) == 0 { continue }
 		severity := items[0].Severity
 		app.printf("\n[%s] (%s, %d)\n", cat, severity, len(items))
 		for _, f := range items {

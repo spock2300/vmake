@@ -26,26 +26,16 @@ func TestResolveSetPackageOptionCanonicalIDAndMutateConfig(t *testing.T) {
 		name: {"debug": testBoolOption()},
 	}}}
 	resolved, opt, err := ResolveSetPackageOption(ctx, name, "debug")
-	if err != nil || resolved != name || opt == nil || opt.Type() != api.OptionBool {
-		t.Fatalf("resolved = %q, opt = %+v, err = %v", resolved, opt, err)
-	}
+	if err != nil || resolved != name || opt == nil || opt.Type() != api.OptionBool { t.Fatalf("resolved = %q, opt = %+v, err = %v", resolved, opt, err) }
 
 	changes, err := MutateConfig(ctx, ConfigMutation{
 		Unsets: []UnsetItem{{Pkg: "stale/pkg", Opt: "old"}},
 		Sets:   []SetItem{{Pkg: name, Opt: "debug", Raw: "true"}},
 	})
-	if err != nil {
-		t.Fatalf("MutateConfig: %v", err)
-	}
-	if len(changes) != 2 || changes[1].Pkg != name || changes[1].Value != true || changes[1].Key() != name+":debug" {
-		t.Fatalf("changes = %+v", changes)
-	}
-	if ctx.Config.HasExplicitOption("stale/pkg", "old") {
-		t.Fatal("stale explicit key should be unset")
-	}
-	if got := config.GetEntry(ctx.Config, name).Options["debug"]; got != true {
-		t.Fatalf("%s:debug = %v, want true", name, got)
-	}
+	if err != nil { t.Fatalf("MutateConfig: %v", err) }
+	if len(changes) != 2 || changes[1].Pkg != name || changes[1].Value != true || changes[1].Key() != name+":debug" { t.Fatalf("changes = %+v", changes) }
+	if ctx.Config.HasExplicitOption("stale/pkg", "old") { t.Fatal("stale explicit key should be unset") }
+	if got := config.GetEntry(ctx.Config, name).Options["debug"]; got != true { t.Fatalf("%s:debug = %v, want true", name, got) }
 
 	if _, _, err := ResolveSetPackageOption(ctx, "kernel", "debug"); err == nil || !strings.Contains(err.Error(), `package "kernel" not found`) {
 		t.Fatalf("unqualified short name should be rejected, got %v", err)
@@ -64,9 +54,7 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 		ctx.Option("enabled").SetDefault(true)
 	})
 	facadePkg.OnConfigureDeps(func(ctx *api.DepConfigContext) {
-		if !ctx.HasOption("//lvgl", "mem_size") {
-			panic("same-container HasOption must see internal option")
-		}
+		if !ctx.HasOption("//lvgl", "mem_size") { panic("same-container HasOption must see internal option") }
 		ctx.SetDefault("//lvgl", "mem_size", 8192)
 	})
 	leafPkg := api.NewPackage().SetName(extLeaf)
@@ -105,47 +93,23 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 	if _, _, err := ResolveSetPackageOption(ctx, extLeaf, "mem_size"); err == nil || !strings.Contains(err.Error(), "internal") {
 		t.Fatalf("external internal option should be rejected in ResolveSetPackageOption, got %v", err)
 	}
-	if _, _, err := ResolveSetPackageOption(ctx, extLeaf, "public_flag"); err != nil {
-		t.Fatalf("external public option should be allowed, got %v", err)
-	}
-	if _, _, err := ResolveSetPackageOption(ctx, localLeaf, "secret"); err != nil {
-		t.Fatalf("local internal option should be allowed inside local container, got %v", err)
-	}
+	if _, _, err := ResolveSetPackageOption(ctx, extLeaf, "public_flag"); err != nil { t.Fatalf("external public option should be allowed, got %v", err) }
+	if _, _, err := ResolveSetPackageOption(ctx, localLeaf, "secret"); err != nil { t.Fatalf("local internal option should be allowed inside local container, got %v", err) }
 	wb := ctx.Workspace().Workbench()
-	if wb == nil {
-		t.Fatal("Workbench returned nil")
-	}
-	if _, exists := wb.Options[extLeaf]["mem_size"]; exists {
-		t.Fatal("external internal option must be hidden from TUI workbench")
-	}
-	if _, exists := wb.Options[extLeaf]["public_flag"]; !exists {
-		t.Fatal("external public option must remain visible in TUI workbench")
-	}
+	if wb == nil { t.Fatal("Workbench returned nil") }
+	if _, exists := wb.Options[extLeaf]["mem_size"]; exists { t.Fatal("external internal option must be hidden from TUI workbench") }
+	if _, exists := wb.Options[extLeaf]["public_flag"]; !exists { t.Fatal("external public option must remain visible in TUI workbench") }
 	ctx.Config.SetOption(extLeaf, "mem_size", 16384)
-	if err := Configure(ctx); err == nil || !strings.Contains(err.Error(), "internal") {
-		t.Fatalf("Configure should reject external internal option before FilterDeps, got %v", err)
-	}
-	if err := ValidateConfigValues(ctx, nil); err == nil || !strings.Contains(err.Error(), "internal") {
-		t.Fatalf("ValidateConfigValues should reject external internal option, got %v", err)
-	}
+	if err := Configure(ctx); err == nil || !strings.Contains(err.Error(), "internal") { t.Fatalf("Configure should reject external internal option before FilterDeps, got %v", err) }
+	if err := ValidateConfigValues(ctx, nil); err == nil || !strings.Contains(err.Error(), "internal") { t.Fatalf("ValidateConfigValues should reject external internal option, got %v", err) }
 	ctx.Config.UnsetOption(extLeaf, "mem_size")
 	needed := NeededSet{localApp: true, localLeaf: true, extFacade: true, extLeaf: true}
-	if err := resolveDerivedOptions(ctx, needed); err != nil {
-		t.Fatalf("same-container OnConfigureDeps failed: %v", err)
-	}
-	if got := ctx.derivedOptions[extLeaf]["mem_size"]; got != 8192 {
-		t.Fatalf("derived mem_size = %v, want 8192", got)
-	}
-	if got := hostFactsFor(ctx, localApp).OptionSource(extLeaf + ":mem_size"); got != "" {
-		t.Fatalf("internal option provenance exposed: %s", got)
-	}
-	if got := hostFactsFor(ctx, extFacade).OptionSource("//lvgl:mem_size"); got == "" {
-		t.Fatal("same-container option provenance hidden")
-	}
+	if err := resolveDerivedOptions(ctx, needed); err != nil { t.Fatalf("same-container OnConfigureDeps failed: %v", err) }
+	if got := ctx.derivedOptions[extLeaf]["mem_size"]; got != 8192 { t.Fatalf("derived mem_size = %v, want 8192", got) }
+	if got := hostFactsFor(ctx, localApp).OptionSource(extLeaf + ":mem_size"); got != "" { t.Fatalf("internal option provenance exposed: %s", got) }
+	if got := hostFactsFor(ctx, extFacade).OptionSource("//lvgl:mem_size"); got == "" { t.Fatal("same-container option provenance hidden") }
 	appPkg.OnConfigureDeps(func(dctx *api.DepConfigContext) {
-		if dctx.HasOption(extLeaf, "mem_size") {
-			panic("cross-container HasOption must not see internal option")
-		}
+		if dctx.HasOption(extLeaf, "mem_size") { panic("cross-container HasOption must not see internal option") }
 		dctx.SetDefault(extLeaf, "mem_size", 1024)
 	})
 	if err := resolveDerivedOptions(ctx, needed); err == nil || !strings.Contains(err.Error(), "internal") {
@@ -194,33 +158,17 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	if _, _, err := ResolveSetPackageOption(ctx, extHidden, "raw_knob"); err == nil || !strings.Contains(err.Error(), "not exported") {
 		t.Fatalf("ResolveSetPackageOption(non-exported) = %v, want not exported error", err)
 	}
-	if _, _, err := ResolveSetPackageOption(ctx, extFacade, "fps"); err != nil {
-		t.Fatalf("ResolveSetPackageOption(exported) = %v", err)
-	}
+	if _, _, err := ResolveSetPackageOption(ctx, extFacade, "fps"); err != nil { t.Fatalf("ResolveSetPackageOption(exported) = %v", err) }
 	wb := ctx.Workspace().Workbench()
-	if _, ok := wb.Options[extHidden]; ok {
-		t.Fatal("non-exported package options must be hidden from TUI workbench")
-	}
-	if _, ok := wb.KConfigs[extHidden]; ok {
-		t.Fatal("non-exported package KConfigs must be hidden from TUI workbench")
-	}
-	if _, ok := wb.Deps[extHidden]; ok {
-		t.Fatal("non-exported package must be hidden from TUI workbench Deps")
-	}
+	if _, ok := wb.Options[extHidden]; ok { t.Fatal("non-exported package options must be hidden from TUI workbench") }
+	if _, ok := wb.KConfigs[extHidden]; ok { t.Fatal("non-exported package KConfigs must be hidden from TUI workbench") }
+	if _, ok := wb.Deps[extHidden]; ok { t.Fatal("non-exported package must be hidden from TUI workbench Deps") }
 	for _, dep := range wb.Deps[extFacade] {
-		if dep == extHidden {
-			t.Fatal("non-exported dependency edge must be hidden from TUI workbench Deps")
-		}
+		if dep == extHidden { t.Fatal("non-exported dependency edge must be hidden from TUI workbench Deps") }
 	}
-	if _, ok := wb.Scopes[0].DerivedOptions[extHidden]; ok {
-		t.Fatal("non-exported package DerivedOptions must be hidden from TUI workbench")
-	}
-	if _, ok := wb.Scopes[0].DerivedOptions[extFacade]["secret_knob"]; ok {
-		t.Fatal("internal option DerivedOptions must be hidden from TUI workbench")
-	}
-	if _, ok := wb.Options[extFacade]["fps"]; !ok {
-		t.Fatal("exported package options must remain visible in TUI workbench")
-	}
+	if _, ok := wb.Scopes[0].DerivedOptions[extHidden]; ok { t.Fatal("non-exported package DerivedOptions must be hidden from TUI workbench") }
+	if _, ok := wb.Scopes[0].DerivedOptions[extFacade]["secret_knob"]; ok { t.Fatal("internal option DerivedOptions must be hidden from TUI workbench") }
+	if _, ok := wb.Options[extFacade]["fps"]; !ok { t.Fatal("exported package options must remain visible in TUI workbench") }
 	ctx.Config.SetOption(extHidden, "raw_knob", true)
 	if err := ValidateConfigValues(ctx, NeededSet{localApp: true}); err == nil || !strings.Contains(err.Error(), "not exported") {
 		t.Fatalf("ValidateConfigValues(inactive non-exported) = %v, want not exported error", err)
@@ -241,9 +189,7 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	bctxImport.Target("app").SetKind(api.TargetBinary)
 	applyBuildContextConfig(bctxImport, r.Graph().Packages[localApp], ctx, localApp, map[string]*api.BuildContext{extFacade: bctxFacadeImport})
 	for _, d := range bctxImport.GetTargets()["app"].Defines() {
-		if strings.Contains(d, "SECRET_KNOB") {
-			t.Fatalf("ImportConfig leaked cross-container internal option define %q", d)
-		}
+		if strings.Contains(d, "SECRET_KNOB") { t.Fatalf("ImportConfig leaked cross-container internal option define %q", d) }
 	}
 
 	meta := map[string]build.PkgBuildMeta{

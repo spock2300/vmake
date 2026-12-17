@@ -32,8 +32,6 @@ func Args(args ...string) []string {
 			return append(out, args...)
 		}
 	}
-	if fs.SymlinksSupported() {
-		out = append(out, "-c", "core.symlinks=true")
-	}
+	if fs.SymlinksSupported() { out = append(out, "-c", "core.symlinks=true") }
 	return append(out, args...)
 }

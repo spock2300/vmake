@@ -21,17 +21,13 @@ func prepareBuildUnit(ctx *RuntimeContext, logFilter bool, access toolchainAcces
 }
 
 func (opts InspectOptions) toolchainAccess() toolchainAccess {
-	if opts.ConfigOnly || opts.ReadOnly {
-		return definitionOnly
-	}
+	if opts.ConfigOnly || opts.ReadOnly { return definitionOnly }
 	return installedTools
 }
 
 func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (*buildPrelude, error) {
 	pre, err := evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess())
-	if err != nil || opts.ConfigOnly || opts.ReadOnly {
-		return pre, err
-	}
+	if err != nil || opts.ConfigOnly || opts.ReadOnly { return pre, err }
 	pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, pre.cfg.toolDemand)
 	return pre, err
 }
@@ -44,39 +40,23 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 	} else {
 		needed, err = computeReachableForDeps(ctx.DepGraph, ctx.activeDeps, configRootOverrides(ctx)...)
 	}
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 
 	pre := &buildPrelude{needed: needed}
 	if filterDeps {
-		if err := mergeGlobalOptionsFiltered(ctx, needed); err != nil {
-			return nil, err
-		}
+		if err := mergeGlobalOptionsFiltered(ctx, needed); err != nil { return nil, err }
 		extendChipChoice(ctx, needed)
-		if err := ValidateConfigValues(ctx, needed); err != nil {
-			return nil, err
-		}
-		if err := resolveDerivedOptions(ctx, needed); err != nil {
-			return nil, err
-		}
-		if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil {
-			return nil, err
-		}
-		if err := updateGlobalMacroDefines(ctx); err != nil {
-			return nil, err
-		}
-		if err := resolveActiveChip(ctx, needed); err != nil {
-			return nil, err
-		}
+		if err := ValidateConfigValues(ctx, needed); err != nil { return nil, err }
+		if err := resolveDerivedOptions(ctx, needed); err != nil { return nil, err }
+		if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil { return nil, err }
+		if err := updateGlobalMacroDefines(ctx); err != nil { return nil, err }
+		if err := resolveActiveChip(ctx, needed); err != nil { return nil, err }
 	} else {
 		ResolveActiveChipForDisplay(ctx)
 	}
 
 	cfg, err := resolveBuildConfigForNeeded(ctx, needed, access)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	pre.cfg = cfg
 	pre.rawGlobalFlags, pre.effectiveFlags, pre.globalFlagsHash = aggregateGlobalFlags(ctx, needed)
 	ctx.markConfigSettled()
@@ -85,16 +65,10 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 
 func neededGlobalFlags(ctx *RuntimeContext, needed NeededSet) (cflags, cxxflags, ldflags, links []string) {
 	var staticFlags map[string]api.BindGlobalFlags
-	if ctx != nil && ctx.ws != nil {
-		staticFlags = ctx.facts().configGlobalFlags
-	}
+	if ctx != nil && ctx.ws != nil { staticFlags = ctx.facts().configGlobalFlags }
 	for _, name := range ctx.packageOrder() {
-		if !needed[name] {
-			continue
-		}
-		if isHostPackage(ctx, name) {
-			continue
-		}
+		if !needed[name] { continue }
+		if isHostPackage(ctx, name) { continue }
 		if cf, ok := staticFlags[name]; ok {
 			cflags = append(cflags, cf.CFlags...)
 			cxxflags = append(cxxflags, cf.CxxFlags...)
@@ -138,17 +112,11 @@ func aggregateGlobalFlags(ctx *RuntimeContext, needed NeededSet) (raw, effective
 
 func hostGlobalFlags() (effective [4][]string, hash string) {
 	toolchainFlags := toolchain.GetManager().ToolchainGlobalFlags()
-	for i := range effective {
-		if len(toolchainFlags[i]) > 0 {
-			effective[i] = append([]string(nil), toolchainFlags[i]...)
-		}
-	}
+	for i := range effective { if len(toolchainFlags[i]) > 0 { effective[i] = append([]string(nil), toolchainFlags[i]...) } }
 	return effective, build.HashGlobalFlags(effective)
 }
 
 func packageGlobalFlagsFor(rc *runContext, node *resolver.PackageNode) ([4][]string, string) {
-	if node != nil && isHostPackage(rc.ctx, node.ID) {
-		return hostGlobalFlags()
-	}
+	if node != nil && isHostPackage(rc.ctx, node.ID) { return hostGlobalFlags() }
 	return rc.globalFlags, rc.globalFlagsHash
 }

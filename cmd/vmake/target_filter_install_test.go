@@ -50,42 +50,26 @@ func Main(p *api.Package) {
 `,
 	})
 	out, stderr, code := runCLI(t, root, state, []string{"HOME=" + state}, "build", "-i", "--target", "//app:one")
-	if code != 0 {
-		t.Fatalf("filtered single-unit build failed (code=%d): stdout=%s stderr=%s", code, out, stderr)
-	}
-	if got, err := os.ReadFile(filepath.Join(root, "install", "one.bin")); err != nil || string(got) != "ONE" {
-		t.Fatalf("selected install output = %q, %v", got, err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "install", "two.bin")); !os.IsNotExist(err) {
-		t.Fatalf("unselected target was installed: %v", err)
-	}
+	if code != 0 { t.Fatalf("filtered single-unit build failed (code=%d): stdout=%s stderr=%s", code, out, stderr) }
+	if got, err := os.ReadFile(filepath.Join(root, "install", "one.bin")); err != nil || string(got) != "ONE" { t.Fatalf("selected install output = %q, %v", got, err) }
+	if _, err := os.Stat(filepath.Join(root, "install", "two.bin")); !os.IsNotExist(err) { t.Fatalf("unselected target was installed: %v", err) }
 	reportBytes, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	var report struct {
 		Targets []struct {
 			Target string `json:"target"`
 		} `json:"targets"`
 	}
-	if err := json.Unmarshal(reportBytes, &report); err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Targets) != 1 || report.Targets[0].Target != "one" {
-		t.Fatalf("filtered build targets = %+v", report.Targets)
-	}
+	if err := json.Unmarshal(reportBytes, &report); err != nil { t.Fatal(err) }
+	if len(report.Targets) != 1 || report.Targets[0].Target != "one" { t.Fatalf("filtered build targets = %+v", report.Targets) }
 
 	build := func(args ...string) {
 		t.Helper()
-		if out, stderr, code := runCLI(t, root, state, nil, append([]string{"build", "-i"}, args...)...); code != 0 {
-			t.Fatalf("build %v: %s %s", args, out, stderr)
-		}
+		if out, stderr, code := runCLI(t, root, state, nil, append([]string{"build", "-i"}, args...)...); code != 0 { t.Fatalf("build %v: %s %s", args, out, stderr) }
 	}
 	check := func(name, want string) {
 		t.Helper()
-		if data, err := os.ReadFile(filepath.Join(root, "install", name)); err != nil || string(data) != want {
-			t.Errorf("installed %s = %q, %v, want %q", name, data, err, want)
-		}
+		if data, err := os.ReadFile(filepath.Join(root, "install", name)); err != nil || string(data) != want { t.Errorf("installed %s = %q, %v, want %q", name, data, err, want) }
 	}
 	build()
 	check("two-copy.bin", "old")
@@ -95,20 +79,14 @@ func Main(p *api.Package) {
 	check("copies/one.bin", "ONE")
 	check("data.txt", "static")
 	for _, name := range []string{"two.bin", "two-copy.bin", "copies/two.bin", "case-alias.bin"} {
-		if _, err := os.Stat(filepath.Join(root, "install", name)); !os.IsNotExist(err) {
-			t.Errorf("filtered output still installed: %s", name)
-		}
+		if _, err := os.Stat(filepath.Join(root, "install", name)); !os.IsNotExist(err) { t.Errorf("filtered output still installed: %s", name) }
 	}
 	reportBytes, err = os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
-	if err != nil || strings.Contains(string(reportBytes), "two.bin") || strings.Contains(string(reportBytes), "two-copy.bin") {
-		t.Errorf("filtered output in report or unreadable report: %v", err)
-	}
+	if err != nil || strings.Contains(string(reportBytes), "two.bin") || strings.Contains(string(reportBytes), "two-copy.bin") { t.Errorf("filtered output in report or unreadable report: %v", err) }
 	build("--tests", "--package", "//app")
 	check("two-copy.bin", "changed")
 	check("copies/two.bin", "changed")
-	if _, err := os.Stat(filepath.Join(root, "install", "test-copy.bin")); !os.IsNotExist(err) {
-		t.Errorf("test-only output installed: %v", err)
-	}
+	if _, err := os.Stat(filepath.Join(root, "install", "test-copy.bin")); !os.IsNotExist(err) { t.Errorf("test-only output installed: %v", err) }
 
 	out, stderr, code = runCLI(t, root, state, []string{"HOME=" + state}, "build", "--target", "//app:one", "--target", "//app:missing")
 	if code == 0 || !strings.Contains(out+stderr, "matched no active targets") || !strings.Contains(out+stderr, "//app:missing") {
@@ -132,9 +110,7 @@ func Main(p *api.Package) {
 	})
 	for _, args := range [][]string{{"build", "--target", "//:one"}, {"build", "-i", "--target", "//:one"}} {
 		out, stderr, code := runCLI(t, root, state, []string{"HOME=" + state}, args...)
-		if code != 0 {
-			t.Fatalf("filtered build %v: %s %s", args, out, stderr)
-		}
+		if code != 0 { t.Fatalf("filtered build %v: %s %s", args, out, stderr) }
 	}
 }
 
@@ -163,15 +139,11 @@ func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
 	})
 	for _, args := range [][]string{{"build"}, {"build", "-k"}} {
 		out, stderr, code := runCLI(t, root, state, nil, args...)
-		if code == 0 || !strings.Contains(out+stderr, "failed upstream") {
-			t.Fatalf("%v: %s %s", args, out, stderr)
-		}
+		if code == 0 || !strings.Contains(out+stderr, "failed upstream") { t.Fatalf("%v: %s %s", args, out, stderr) }
 		for _, name := range []string{"b/bad", "b/ok", "c/ok"} {
 			_, err := os.Stat(filepath.Join(root, name))
 			want := len(args) > 1 && name != "b/bad"
-			if (err == nil) != want {
-				t.Errorf("%v: %s exists=%t, want %t", args, name, err == nil, want)
-			}
+			if (err == nil) != want { t.Errorf("%v: %s exists=%t, want %t", args, name, err == nil, want) }
 		}
 	}
 }
@@ -253,36 +225,18 @@ func Main(p *api.Package) {
 `,
 	})
 	out, stderr, code := runCLI(t, root, state, []string{"HOME=" + state}, "build", "-i")
-	if code != 0 {
-		t.Fatalf("full build failed: %s %s", out, stderr)
-	}
-	if got, err := os.ReadFile(filepath.Join(root, "install", "extra-copy.bin")); err != nil || string(got) != "EXTRA" {
-		t.Fatalf("extra install output = %q, %v", got, err)
-	}
+	if code != 0 { t.Fatalf("full build failed: %s %s", out, stderr) }
+	if got, err := os.ReadFile(filepath.Join(root, "install", "extra-copy.bin")); err != nil || string(got) != "EXTRA" { t.Fatalf("extra install output = %q, %v", got, err) }
 	out, stderr, code = runCLI(t, root, state, nil, "build", "-i", "--target", "//app:app")
-	if code != 0 {
-		t.Fatalf("filtered multi-unit build failed (code=%d): stdout=%s stderr=%s", code, out, stderr)
-	}
-	if got, err := os.ReadFile(filepath.Join(root, "install", "app.bin")); err != nil || string(got) != "BOOT+APP" {
-		t.Fatalf("app install output = %q, %v", got, err)
-	}
-	if got, err := os.ReadFile(filepath.Join(root, "install", "boot.bin")); err != nil || string(got) != "BOOT" {
-		t.Fatalf("cross-unit dependency was not retained/installed: %q, %v", got, err)
-	}
-	if got, err := os.ReadFile(filepath.Join(root, "install", "boot-copy.bin")); err != nil || string(got) != "BOOT" {
-		t.Fatalf("cross-unit extra install output = %q, %v", got, err)
-	}
+	if code != 0 { t.Fatalf("filtered multi-unit build failed (code=%d): stdout=%s stderr=%s", code, out, stderr) }
+	if got, err := os.ReadFile(filepath.Join(root, "install", "app.bin")); err != nil || string(got) != "BOOT+APP" { t.Fatalf("app install output = %q, %v", got, err) }
+	if got, err := os.ReadFile(filepath.Join(root, "install", "boot.bin")); err != nil || string(got) != "BOOT" { t.Fatalf("cross-unit dependency was not retained/installed: %q, %v", got, err) }
+	if got, err := os.ReadFile(filepath.Join(root, "install", "boot-copy.bin")); err != nil || string(got) != "BOOT" { t.Fatalf("cross-unit extra install output = %q, %v", got, err) }
 	for _, name := range []string{"extra.bin", "extra-copy.bin", "other.bin"} {
-		if _, err := os.Stat(filepath.Join(root, "install", name)); !os.IsNotExist(err) {
-			t.Fatalf("unselected %s was installed: %v", name, err)
-		}
+		if _, err := os.Stat(filepath.Join(root, "install", name)); !os.IsNotExist(err) { t.Fatalf("unselected %s was installed: %v", name, err) }
 	}
-	if strings.Contains(out, "Building unit other") {
-		t.Fatalf("unmatched unit other was built:\n%s", out)
-	}
-	if !strings.Contains(out, "Building unit boot") || !strings.Contains(out, "Building unit app") {
-		t.Fatalf("required units were not built:\n%s", out)
-	}
+	if strings.Contains(out, "Building unit other") { t.Fatalf("unmatched unit other was built:\n%s", out) }
+	if !strings.Contains(out, "Building unit boot") || !strings.Contains(out, "Building unit app") { t.Fatalf("required units were not built:\n%s", out) }
 
 	out, stderr, code = runCLI(t, root, state, []string{"HOME=" + state}, "build", "--target", "//app:app", "--target", "//other:missing")
 	if code == 0 || !strings.Contains(out+stderr, "matched no active targets") || !strings.Contains(out+stderr, "//other:missing") {

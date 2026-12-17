@@ -13,9 +13,7 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 	t := resolved.Node.Target
 	kind := placement.Kind
 
-	if kind == api.TargetVoid || kind == api.TargetObject || placement.IsTest {
-		return nil
-	}
+	if kind == api.TargetVoid || kind == api.TargetObject || placement.IsTest { return nil }
 
 	libDir := placement.StageLibDir
 	includeDir := placement.StageIncludeDir
@@ -32,25 +30,15 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 		}
 	}
 
-	if err := os.MkdirAll(libDir, 0755); err != nil {
-		return fmt.Errorf("create lib dir: %w", err)
-	}
+	if err := os.MkdirAll(libDir, 0755); err != nil { return fmt.Errorf("create lib dir: %w", err) }
 
 	if placement.OutputPath != "" && !published {
 		srcPath := resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)
-		if _, err := os.Stat(srcPath); err == nil {
-			if err := copyArtifact(srcPath, filepath.Join(libDir, placement.InstallName), nil); err != nil {
-				return fmt.Errorf("install library failed: %w", err)
-			}
-		}
-		if err := copyImportLibrary(placement.ImportLib, libDir, nil); err != nil {
-			return fmt.Errorf("install import library failed: %w", err)
-		}
+		if _, err := os.Stat(srcPath); err == nil { if err := copyArtifact(srcPath, filepath.Join(libDir, placement.InstallName), nil); err != nil { return fmt.Errorf("install library failed: %w", err) } }
+		if err := copyImportLibrary(placement.ImportLib, libDir, nil); err != nil { return fmt.Errorf("install import library failed: %w", err) }
 	}
 
-	if err := os.MkdirAll(includeDir, 0755); err != nil {
-		return fmt.Errorf("create include dir: %w", err)
-	}
+	if err := os.MkdirAll(includeDir, 0755); err != nil { return fmt.Errorf("create include dir: %w", err) }
 
 	srcDir := s.packages[resolved.Node.PkgName].publishSourceDir()
 	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
@@ -61,12 +49,8 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 // needs publishing: LinkShared emitted one next to the artifact, but the
 // destination directory does not have it.
 func implibMissingAt(implib, destDir string) bool {
-	if implib == "" {
-		return false
-	}
-	if _, err := os.Stat(implib); err != nil {
-		return false
-	}
+	if implib == "" { return false }
+	if _, err := os.Stat(implib); err != nil { return false }
 	_, err := os.Stat(filepath.Join(destDir, filepath.Base(implib)))
 	return err != nil
 }

@@ -50,9 +50,7 @@ func NewObjectCache(cacheDir string) *ObjectCache {
 }
 
 // Enabled reports whether the cache is active.
-func (c *ObjectCache) Enabled() bool {
-	return c != nil && c.enabled
-}
+func (c *ObjectCache) Enabled() bool { return c != nil && c.enabled }
 
 // cacheMeta is the per-namespace metadata stored as vmake-cache.json. It
 // records the namespace's origin URL (for collision/URL-change detection), the
@@ -80,16 +78,12 @@ func newCacheMeta(url string) *cacheMeta {
 }
 
 func (m *cacheMeta) recordCommit(commit string) {
-	if m.Commits == nil {
-		m.Commits = map[string]cacheCommitMeta{}
-	}
+	if m.Commits == nil { m.Commits = map[string]cacheCommitMeta{} }
 	m.Commits[commit] = cacheCommitMeta{FetchedAt: time.Now().UTC(), Anchored: true}
 }
 
 func (m *cacheMeta) recordRef(ref, commit string) {
-	if m.RefCommits == nil {
-		m.RefCommits = map[string]string{}
-	}
+	if m.RefCommits == nil { m.RefCommits = map[string]string{} }
 	m.RefCommits[ref] = commit
 }
 
@@ -107,9 +101,7 @@ type CacheEntry struct {
 // would be cloned with its full history instead.
 func RepoFileURL(path string) string {
 	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
+	if err != nil { abs = path }
 	// The URL path must start with '/': on Windows "C:\x" would otherwise land
 	// in the authority ("file://C:/x") instead of the path ("file:///C:/x").
 	slash := "/" + strings.TrimPrefix(filepath.ToSlash(abs), "/")
@@ -122,9 +114,7 @@ func RepoFileURL(path string) string {
 // lowercased. Paths, ports and credentials are otherwise preserved.
 func normalizeCacheURL(raw string) string {
 	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
+	if s == "" { return "" }
 	s = strings.TrimRight(s, "/")
 	local := localCachePath(s)
 	// A trailing ".git" is cosmetic for network URLs and scp-style remotes.
@@ -137,9 +127,7 @@ func normalizeCacheURL(raw string) string {
 	if i := strings.Index(s, "://"); i >= 0 {
 		rest := s[i+3:]
 		authority, path := rest, ""
-		if j := strings.Index(rest, "/"); j >= 0 {
-			authority, path = rest[:j], rest[j:]
-		}
+		if j := strings.Index(rest, "/"); j >= 0 { authority, path = rest[:j], rest[j:] }
 		if at := strings.LastIndex(authority, "@"); at >= 0 {
 			authority = authority[:at+1] + lowerHostPrefix(authority[at+1:])
 		} else {
@@ -150,38 +138,24 @@ func normalizeCacheURL(raw string) string {
 		// scp-style "user@host:path": lowercase only the host, never the
 		// userinfo before '@' or the path after ':'. Local paths may legitimately
 		// contain '@' and are case-sensitive.
-		if at := strings.LastIndex(s, "@"); at >= 0 {
-			s = s[:at+1] + lowerHostPrefix(s[at+1:])
-		}
+		if at := strings.LastIndex(s, "@"); at >= 0 { s = s[:at+1] + lowerHostPrefix(s[at+1:]) }
 	}
 	return s
 }
 
 func localCachePath(value string) bool {
-	if u, err := url.Parse(value); err == nil && strings.EqualFold(u.Scheme, "file") {
-		return true
-	}
-	if strings.Contains(value, "://") {
-		return false
-	}
-	if filepath.IsAbs(value) || strings.HasPrefix(value, ".") {
-		return true
-	}
-	if volume := filepath.VolumeName(value); volume != "" {
-		return true
-	}
+	if u, err := url.Parse(value); err == nil && strings.EqualFold(u.Scheme, "file") { return true }
+	if strings.Contains(value, "://") { return false }
+	if filepath.IsAbs(value) || strings.HasPrefix(value, ".") { return true }
+	if volume := filepath.VolumeName(value); volume != "" { return true }
 	return !isSCPLikeURL(value)
 }
 
 func isSCPLikeURL(value string) bool {
 	colon := strings.Index(value, ":")
 	slash := strings.IndexAny(value, `/\\`)
-	if colon <= 0 {
-		return false
-	}
-	if slash >= 0 && slash < colon {
-		return false
-	}
+	if colon <= 0 { return false }
+	if slash >= 0 && slash < colon { return false }
 	return strings.Contains(value[:colon], "@")
 }
 
@@ -189,9 +163,7 @@ func isSCPLikeURL(value string) bool {
 // "host:path" up to the first ':', leaving any port, path or credentials as
 // written.
 func lowerHostPrefix(s string) string {
-	if i := strings.Index(s, ":"); i >= 0 {
-		return strings.ToLower(s[:i]) + s[i:]
-	}
+	if i := strings.Index(s, ":"); i >= 0 { return strings.ToLower(s[:i]) + s[i:] }
 	return strings.ToLower(s)
 }
 
@@ -199,9 +171,7 @@ func lowerHostPrefix(s string) string {
 // cache stores a branch under refs/heads/<name>; cloneRefTree maps that to
 // refs/remotes/origin/<name> when it fetches the working tree.
 func refCandidates(ref string) []string {
-	if strings.HasPrefix(ref, "refs/") {
-		return []string{ref}
-	}
+	if strings.HasPrefix(ref, "refs/") { return []string{ref} }
 	return []string{"refs/tags/" + ref, "refs/heads/" + ref}
 }
 
@@ -210,9 +180,7 @@ func (c *ObjectCache) repoPath(norm string) string {
 }
 
 // RepoDir is the bare repository directory for url.
-func (c *ObjectCache) RepoDir(url string) string {
-	return c.repoPath(normalizeCacheURL(url))
-}
+func (c *ObjectCache) RepoDir(url string) string { return c.repoPath(normalizeCacheURL(url)) }
 
 func (c *ObjectCache) metaPath(repoDir string) string {
 	return filepath.Join(repoDir, "vmake-cache.json")
@@ -229,17 +197,11 @@ func (c *ObjectCache) lockEntry(ctx context.Context, norm string) (*flock.FileLo
 // withLock runs fn while holding the namespace's exclusive cache lock, so a
 // read (for example a working-tree checkout) cannot race a rebuild or Remove.
 func (c *ObjectCache) withLock(ctx context.Context, url string, fn func() error) error {
-	if !c.Enabled() {
-		return fmt.Errorf("git object cache disabled")
-	}
+	if !c.Enabled() { return fmt.Errorf("git object cache disabled") }
 	norm := normalizeCacheURL(url)
-	if norm == "" {
-		return fmt.Errorf("invalid cache url %q", url)
-	}
+	if norm == "" { return fmt.Errorf("invalid cache url %q", url) }
 	lock, err := c.lockEntry(ctx, norm)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer lock.Release()
 	return fn()
 }
@@ -249,16 +211,10 @@ func (c *ObjectCache) withLock(ctx context.Context, url string, fn func() error)
 // caller rebuilds it.
 func (c *ObjectCache) entry(norm, url string) (*cacheMeta, string, bool) {
 	repoDir := c.repoPath(norm)
-	if !dirExists(repoDir) {
-		return nil, repoDir, false
-	}
+	if !dirExists(repoDir) { return nil, repoDir, false }
 	var meta cacheMeta
-	if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil {
-		return nil, repoDir, false
-	}
-	if meta.Layout != objectCacheLayout || meta.URL == "" || normalizeCacheURL(meta.URL) != norm {
-		return nil, repoDir, false
-	}
+	if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil { return nil, repoDir, false }
+	if meta.Layout != objectCacheLayout || meta.URL == "" || normalizeCacheURL(meta.URL) != norm { return nil, repoDir, false }
 	return &meta, repoDir, true
 }
 
@@ -268,29 +224,17 @@ func (c *ObjectCache) saveMeta(repoDir string, meta *cacheMeta) error {
 }
 
 func (c *ObjectCache) lookup(url string) (*cacheMeta, string, bool) {
-	if !c.Enabled() {
-		return nil, "", false
-	}
+	if !c.Enabled() { return nil, "", false }
 	norm := normalizeCacheURL(url)
-	if norm == "" {
-		return nil, "", false
-	}
+	if norm == "" { return nil, "", false }
 	return c.entry(norm, url)
 }
 
 func (c *ObjectCache) refCommit(url, ref string) (commit, localRef string, ok bool) {
-	if ref == "" {
-		return "", "", false
-	}
+	if ref == "" { return "", "", false }
 	meta, _, ok := c.lookup(url)
-	if !ok {
-		return "", "", false
-	}
-	for _, cand := range refCandidates(ref) {
-		if commit := meta.RefCommits[cand]; commit != "" && validCommitID(commit) {
-			return commit, cand, true
-		}
-	}
+	if !ok { return "", "", false }
+	for _, cand := range refCandidates(ref) { if commit := meta.RefCommits[cand]; commit != "" && validCommitID(commit) { return commit, cand, true } }
 	return "", "", false
 }
 
@@ -300,13 +244,9 @@ func (c *ObjectCache) refCommit(url, ref string) (commit, localRef string, ok bo
 // commit-only fallback in cloneRefTree when a ref cannot be refreshed; the
 // regular materialization path uses EnsureCommit/EnsureRef/CachedRef instead.
 func (c *ObjectCache) Has(url, commit string) bool {
-	if !validCommitID(commit) {
-		return false
-	}
+	if !validCommitID(commit) { return false }
 	_, repoDir, ok := c.lookup(url)
-	if !ok {
-		return false
-	}
+	if !ok { return false }
 	return c.hasAnchor(context.Background(), repoDir, commit)
 }
 
@@ -314,18 +254,10 @@ func (c *ObjectCache) Has(url, commit string) bool {
 // not-found when the cache has no such mapping. It lets a lock-pinned
 // materialization keep the tag in the tree without a network probe.
 func (c *ObjectCache) CachedRef(url, ref, wantCommit string) (string, bool) {
-	if ref == "" || !validCommitID(wantCommit) {
-		return "", false
-	}
+	if ref == "" || !validCommitID(wantCommit) { return "", false }
 	meta, _, ok := c.lookup(url)
-	if !ok {
-		return "", false
-	}
-	for _, cand := range refCandidates(ref) {
-		if meta.RefCommits[cand] == wantCommit {
-			return cand, true
-		}
-	}
+	if !ok { return "", false }
+	for _, cand := range refCandidates(ref) { if meta.RefCommits[cand] == wantCommit { return cand, true } }
 	return "", false
 }
 
@@ -354,9 +286,7 @@ func (c *ObjectCache) RecordCommit(ctx context.Context, url, commit string) erro
 
 func (c *ObjectCache) ensureCommit(ctx context.Context, url, commit string, bestEffort bool) error {
 	return c.ensureCacheEntry(ctx, url, func(norm string) error {
-		if norm == "" || !validCommitID(commit) {
-			return fmt.Errorf("invalid cache request url=%q commit=%q", url, commit)
-		}
+		if norm == "" || !validCommitID(commit) { return fmt.Errorf("invalid cache request url=%q commit=%q", url, commit) }
 		return nil
 	}, func(ctx context.Context, repoDir string, meta *cacheMeta) error {
 		return c.ensureCommitLocked(ctx, repoDir, url, meta, commit, bestEffort)
@@ -372,9 +302,7 @@ func (c *ObjectCache) ensureCommit(ctx context.Context, url, commit string, best
 // offline-capable even when the ref has moved upstream.
 func (c *ObjectCache) EnsureRef(ctx context.Context, url, ref, commit string) error {
 	return c.ensureCacheEntry(ctx, url, func(norm string) error {
-		if norm == "" || ref == "" || !validCommitID(commit) {
-			return fmt.Errorf("invalid cache ref request url=%q ref=%q", url, ref)
-		}
+		if norm == "" || ref == "" || !validCommitID(commit) { return fmt.Errorf("invalid cache ref request url=%q ref=%q", url, ref) }
 		return nil
 	}, func(ctx context.Context, repoDir string, meta *cacheMeta) error {
 		return c.ensureRefLocked(ctx, repoDir, url, meta, ref, commit)
@@ -387,23 +315,15 @@ func (c *ObjectCache) ensureCacheEntry(
 	validate func(norm string) error,
 	ensure func(ctx context.Context, repoDir string, meta *cacheMeta) error,
 ) error {
-	if !c.Enabled() {
-		return fmt.Errorf("git object cache disabled")
-	}
+	if !c.Enabled() { return fmt.Errorf("git object cache disabled") }
 	norm := normalizeCacheURL(url)
-	if err := validate(norm); err != nil {
-		return err
-	}
+	if err := validate(norm); err != nil { return err }
 	lock, err := c.lockEntry(ctx, norm)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer lock.Release()
 
 	repoDir, meta, created, err := c.ensureRepo(ctx, norm, url)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	if err := ensure(ctx, repoDir, meta); err != nil {
 		if created {
 			// Do not leave an empty shell behind when the very first fetch
@@ -421,21 +341,15 @@ func (c *ObjectCache) ensureCacheEntry(
 func (c *ObjectCache) List() ([]CacheEntry, error) {
 	dirs, err := os.ReadDir(c.root)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
+		if os.IsNotExist(err) { return nil, nil }
 		return nil, err
 	}
 	var out []CacheEntry
 	for _, dir := range dirs {
-		if !dir.IsDir() || !strings.HasSuffix(dir.Name(), ".git") {
-			continue
-		}
+		if !dir.IsDir() || !strings.HasSuffix(dir.Name(), ".git") { continue }
 		repoDir := filepath.Join(c.root, dir.Name())
 		var meta cacheMeta
-		if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil || meta.URL == "" {
-			continue
-		}
+		if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil || meta.URL == "" { continue }
 		if c.repoPath(normalizeCacheURL(meta.URL)) != repoDir {
 			// A namespace keyed by an older URL normalization is unusable
 			// under the current key. Hide it instead of advertising an entry
@@ -455,31 +369,21 @@ func (c *ObjectCache) List() ([]CacheEntry, error) {
 // corrupt metadata can be removed so users can recover a damaged cache.
 func (c *ObjectCache) Remove(url string) error {
 	norm := normalizeCacheURL(url)
-	if norm == "" {
-		return fmt.Errorf("cache URL is empty")
-	}
+	if norm == "" { return fmt.Errorf("cache URL is empty") }
 	lock, err := c.lockEntry(context.Background(), norm)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer lock.Release()
 	repoDir := c.repoPath(norm)
 	if !dirExists(repoDir) {
 		c.removeStaging(filepath.Dir(repoDir), filepath.Base(repoDir))
 		return fmt.Errorf("cache namespace %s not found", repoDir)
 	}
-	if !c.owned(repoDir) {
-		return fmt.Errorf("cache path %s is not owned by vmake; refusing to remove it", repoDir)
-	}
+	if !c.owned(repoDir) { return fmt.Errorf("cache path %s is not owned by vmake; refusing to remove it", repoDir) }
 	var meta cacheMeta
 	if err := jsonio.Load(c.metaPath(repoDir), &meta); err == nil && meta.URL != "" {
-		if normalizeCacheURL(meta.URL) != norm {
-			return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, meta.URL, url)
-		}
+		if normalizeCacheURL(meta.URL) != norm { return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, meta.URL, url) }
 	}
-	if err := fs.RemoveAll(repoDir); err != nil {
-		return err
-	}
+	if err := fs.RemoveAll(repoDir); err != nil { return err }
 	c.removeStaging(filepath.Dir(repoDir), filepath.Base(repoDir))
 	return nil
 }
@@ -490,48 +394,28 @@ func (c *ObjectCache) Remove(url string) error {
 // first fetch can be cleaned up without discarding a populated cache.
 func (c *ObjectCache) ensureRepo(ctx context.Context, norm, url string) (string, *cacheMeta, bool, error) {
 	repoDir := c.repoPath(norm)
-	if meta, _, ok := c.entry(norm, url); ok && usableBareRepo(repoDir) {
-		return repoDir, meta, false, nil
-	}
+	if meta, _, ok := c.entry(norm, url); ok && usableBareRepo(repoDir) { return repoDir, meta, false, nil }
 	if dirExists(repoDir) {
-		if !c.owned(repoDir) && !emptyDir(repoDir) {
-			return "", nil, false, fmt.Errorf("cache path %s is not owned by vmake; refusing to delete it", repoDir)
-		}
-		if err := fs.RemoveAll(repoDir); err != nil {
-			return "", nil, false, err
-		}
+		if !c.owned(repoDir) && !emptyDir(repoDir) { return "", nil, false, fmt.Errorf("cache path %s is not owned by vmake; refusing to delete it", repoDir) }
+		if err := fs.RemoveAll(repoDir); err != nil { return "", nil, false, err }
 	}
 	parent := filepath.Dir(repoDir)
-	if err := fs.EnsureDir(parent); err != nil {
-		return "", nil, false, err
-	}
+	if err := fs.EnsureDir(parent); err != nil { return "", nil, false, err }
 	c.removeStaging(parent, filepath.Base(repoDir))
 	staging, err := os.MkdirTemp(parent, "."+filepath.Base(repoDir)+".tmp-*")
-	if err != nil {
-		return "", nil, false, fmt.Errorf("create cache staging directory: %w", err)
-	}
+	if err != nil { return "", nil, false, fmt.Errorf("create cache staging directory: %w", err) }
 	keep := false
 	defer func() {
-		if !keep {
-			_ = fs.RemoveAll(staging)
-		}
+		if !keep { _ = fs.RemoveAll(staging) }
 	}()
 	// Write ownership metadata before running git. Staging keeps a failure from
 	// leaving a half-initialized final namespace; the rename below publishes it
 	// atomically.
 	meta := newCacheMeta(url)
-	if err := c.saveMeta(staging, meta); err != nil {
-		return "", nil, false, fmt.Errorf("write cache metadata %s: %w", staging, err)
-	}
-	if err := gitRunContext(ctx, staging, []string{"init", "--bare"}, 0); err != nil {
-		return "", nil, false, fmt.Errorf("init object cache %s: %w", staging, err)
-	}
-	if err := gitRunContext(ctx, staging, []string{"remote", "add", "origin", url}, 0); err != nil {
-		return "", nil, false, fmt.Errorf("add origin to object cache %s: %w", staging, err)
-	}
-	if err := fs.RenameRetry(staging, repoDir); err != nil {
-		return "", nil, false, fmt.Errorf("publish cache namespace %s: %w", repoDir, err)
-	}
+	if err := c.saveMeta(staging, meta); err != nil { return "", nil, false, fmt.Errorf("write cache metadata %s: %w", staging, err) }
+	if err := gitRunContext(ctx, staging, []string{"init", "--bare"}, 0); err != nil { return "", nil, false, fmt.Errorf("init object cache %s: %w", staging, err) }
+	if err := gitRunContext(ctx, staging, []string{"remote", "add", "origin", url}, 0); err != nil { return "", nil, false, fmt.Errorf("add origin to object cache %s: %w", staging, err) }
+	if err := fs.RenameRetry(staging, repoDir); err != nil { return "", nil, false, fmt.Errorf("publish cache namespace %s: %w", repoDir, err) }
 	keep = true
 	return repoDir, meta, true, nil
 }
@@ -549,9 +433,7 @@ func emptyDir(path string) bool {
 
 func (c *ObjectCache) removeStaging(parent, base string) {
 	matches, _ := filepath.Glob(filepath.Join(parent, "."+base+".tmp-*"))
-	for _, path := range matches {
-		_ = fs.RemoveAll(path)
-	}
+	for _, path := range matches { _ = fs.RemoveAll(path) }
 }
 
 // owned reports whether repoDir carries vmake's metadata marker. A directory
@@ -566,36 +448,24 @@ func (c *ObjectCache) ensureCommitLocked(ctx context.Context, repoDir, url strin
 		meta.recordCommit(commit)
 		return nil
 	}
-	if err := c.fetchCommitObjects(ctx, repoDir, url, commit, bestEffort); err != nil {
-		return err
-	}
+	if err := c.fetchCommitObjects(ctx, repoDir, url, commit, bestEffort); err != nil { return err }
 	return c.anchorLocked(ctx, repoDir, meta, commit)
 }
 
 func (c *ObjectCache) ensureRefLocked(ctx context.Context, repoDir, url string, meta *cacheMeta, ref, commit string) error {
 	if got, err := c.revParse(ctx, repoDir, ref); err == nil && got == commit {
-		if err := c.anchorLocked(ctx, repoDir, meta, commit); err != nil {
-			return err
-		}
+		if err := c.anchorLocked(ctx, repoDir, meta, commit); err != nil { return err }
 		// Record the mapping even on the local hit: without it a later
 		// lock-pinned request probes ls-remote (up to VMAKE_GIT_TIMEOUT) even
 		// though the ref is already cached at the requested commit.
 		meta.recordRef(ref, commit)
 		return nil
 	}
-	if err := c.fetchInto(ctx, repoDir, url, "+"+ref+":"+ref); err != nil {
-		return err
-	}
+	if err := c.fetchInto(ctx, repoDir, url, "+"+ref+":"+ref); err != nil { return err }
 	got, err := c.revParse(ctx, repoDir, ref)
-	if err != nil {
-		return fmt.Errorf("cache ref %s missing after fetch: %w", ref, err)
-	}
-	if got != commit {
-		return fmt.Errorf("cache ref %s resolves to %s, want %s", ref, ShortCommit(got), ShortCommit(commit))
-	}
-	if err := c.anchorLocked(ctx, repoDir, meta, commit); err != nil {
-		return err
-	}
+	if err != nil { return fmt.Errorf("cache ref %s missing after fetch: %w", ref, err) }
+	if got != commit { return fmt.Errorf("cache ref %s resolves to %s, want %s", ref, ShortCommit(got), ShortCommit(commit)) }
+	if err := c.anchorLocked(ctx, repoDir, meta, commit); err != nil { return err }
 	meta.recordRef(ref, commit)
 	return nil
 }
@@ -607,12 +477,8 @@ func (c *ObjectCache) anchorLocked(ctx context.Context, repoDir string, meta *ca
 		meta.recordCommit(commit)
 		return nil
 	}
-	if _, err := c.revParse(ctx, repoDir, commit); err != nil {
-		return fmt.Errorf("cache is missing commit %s: %w", ShortCommit(commit), err)
-	}
-	if err := gitRunContext(ctx, repoDir, []string{"update-ref", "refs/vmake/" + commit, commit}, 0); err != nil {
-		return fmt.Errorf("anchor cache commit %s: %w", ShortCommit(commit), err)
-	}
+	if _, err := c.revParse(ctx, repoDir, commit); err != nil { return fmt.Errorf("cache is missing commit %s: %w", ShortCommit(commit), err) }
+	if err := gitRunContext(ctx, repoDir, []string{"update-ref", "refs/vmake/" + commit, commit}, 0); err != nil { return fmt.Errorf("anchor cache commit %s: %w", ShortCommit(commit), err) }
 	meta.recordCommit(commit)
 	return nil
 }
@@ -626,27 +492,21 @@ func (c *ObjectCache) revParse(ctx context.Context, repoDir, rev string) (string
 	out, err := runGitCmd([]string{"rev-parse", "--verify", rev + "^{commit}"}, exec.RunOptions{
 		Context: ctx, Dir: repoDir, Quiet: true,
 	})
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
 	return strings.TrimSpace(string(out)), nil
 }
 
 func (c *ObjectCache) fetchInto(ctx context.Context, repoDir, url, spec string) error {
 	args := progressArgs([]string{"fetch", "--depth", "1", url, spec})
 	_, err := runGitCmd(args, networkGitOptions(ctx, repoDir))
-	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch %s from %s", spec, url), err)
-	}
+	if err != nil { return networkGitError(fmt.Sprintf("git fetch %s from %s", spec, url), err) }
 	return nil
 }
 
 func (c *ObjectCache) fetchCommitObjects(ctx context.Context, repoDir, url, commit string, bestEffort bool) error {
 	if err := c.fetchInto(ctx, repoDir, url, commit); err == nil {
 		return nil
-	} else if ctx.Err() != nil {
-		return ctx.Err()
-	}
+	} else if ctx.Err() != nil { return ctx.Err() }
 	if bestEffort {
 		// Recording must never widen the fetch: the caller already cloned the
 		// objects, so a refusal here just means "not cached yet".
@@ -669,8 +529,6 @@ func (c *ObjectCache) fetchRefTipsInto(ctx context.Context, repoDir, url string)
 		"+refs/tags/*:refs/tags/*",
 	})
 	_, err := runGitCmd(args, networkGitOptions(ctx, repoDir))
-	if err != nil {
-		return networkGitError(fmt.Sprintf("git fetch %s", url), err)
-	}
+	if err != nil { return networkGitError(fmt.Sprintf("git fetch %s", url), err) }
 	return nil
 }

@@ -15,9 +15,7 @@ import (
 
 func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOptions, effectivePrefix string, outputs build.InstallOutputs) error {
 	stageBase, err := os.MkdirTemp(filepath.Dir(effectivePrefix), ".vmake-unit-install-*")
-	if err != nil {
-		return fmt.Errorf("create multi-unit install staging dir: %w", err)
-	}
+	if err != nil { return fmt.Errorf("create multi-unit install staging dir: %w", err) }
 	defer os.RemoveAll(stageBase)
 
 	type claimedFile struct {
@@ -34,39 +32,25 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 	var allFiles []build.InstalledFile
 
 	for _, u := range result.Units {
-		if !u.Install {
-			continue
-		}
+		if !u.Install { continue }
 		uStage := filepath.Join(stageBase, u.Name)
-		if err := os.MkdirAll(uStage, 0755); err != nil {
-			return err
-		}
+		if err := os.MkdirAll(uStage, 0755); err != nil { return err }
 		installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, uStage)
 		installer.Outputs = outputs
 		installer.SetInstallType(opts.InstallType)
-		if u.InstallClosure.Active != nil {
-			installer.SetClosure(u.InstallClosure)
-		}
-		if err := installUnitPackages(ctx, u, installer, uStage); err != nil {
-			return fmt.Errorf("unit %q: %w", u.Name, err)
-		}
-		if err := installer.InstallAll(ctx.Context); err != nil {
-			return fmt.Errorf("unit %q: %w", u.Name, err)
-		}
+		if u.InstallClosure.Active != nil { installer.SetClosure(u.InstallClosure) }
+		if err := installUnitPackages(ctx, u, installer, uStage); err != nil { return fmt.Errorf("unit %q: %w", u.Name, err) }
+		if err := installer.InstallAll(ctx.Context); err != nil { return fmt.Errorf("unit %q: %w", u.Name, err) }
 
 		for _, f := range installer.InstalledFiles() {
 			rel, relErr := filepath.Rel(uStage, f.Destination)
-			if relErr != nil {
-				return fmt.Errorf("unit %q: compute relative install path for %s: %w", u.Name, f.Destination, relErr)
-			}
+			if relErr != nil { return fmt.Errorf("unit %q: compute relative install path for %s: %w", u.Name, f.Destination, relErr) }
 			relSlash := filepath.ToSlash(rel)
 			finalDest := filepath.Join(effectivePrefix, rel)
 
 			if prev, exists := claims[relSlash]; exists {
 				same, prevHash, curHash, err := filesIdentical(prev.src, prev.stagedSrc, prev.sha, f.Source, f.Destination)
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				prev.sha = prevHash
 				if !same {
 					return fmt.Errorf("install conflict at %q: unit %q (%s:%s, %s, sha256=%s) conflicts with unit %q (%s:%s, %s, sha256=%s)",
@@ -89,12 +73,8 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 				src:       f.Source,
 				stagedSrc: f.Destination,
 			}
-			if err := os.MkdirAll(filepath.Dir(finalDest), 0755); err != nil {
-				return err
-			}
-			if err := build.CopyFile(f.Destination, finalDest); err != nil {
-				return err
-			}
+			if err := os.MkdirAll(filepath.Dir(finalDest), 0755); err != nil { return err }
+			if err := build.CopyFile(f.Destination, finalDest); err != nil { return err }
 			f.Unit = u.Name
 			f.Units = []string{u.Name}
 			f.Destination = finalDest
@@ -102,9 +82,7 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 		}
 	}
 
-	for i := range allFiles {
-		sort.Strings(allFiles[i].Units)
-	}
+	for i := range allFiles { sort.Strings(allFiles[i].Units) }
 	result.InstallFiles = allFiles
 	return nil
 }
@@ -113,33 +91,23 @@ func filesIdentical(prevSrc, prevStaged, prevHash, curSrc, curStaged string) (bo
 	if prevSrc != "" && curSrc != "" {
 		a, err1 := filepath.Abs(prevSrc)
 		b, err2 := filepath.Abs(curSrc)
-		if err1 == nil && err2 == nil && a == b {
-			return true, prevHash, prevHash, nil
-		}
+		if err1 == nil && err2 == nil && a == b { return true, prevHash, prevHash, nil }
 	}
 	var err error
 	if prevHash == "" {
 		prevHash, err = fileSHA256(prevStaged)
-		if err != nil {
-			return false, "", "", err
-		}
+		if err != nil { return false, "", "", err }
 	}
 	curHash, err := fileSHA256(curStaged)
-	if err != nil {
-		return false, prevHash, "", err
-	}
+	if err != nil { return false, prevHash, "", err }
 	return prevHash == curHash, prevHash, curHash, nil
 }
 
 func fileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
+	if err != nil { return "", err }
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
+	if _, err := io.Copy(h, f); err != nil { return "", err }
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

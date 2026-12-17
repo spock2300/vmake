@@ -28,40 +28,24 @@ func pluginExports() interp.Exports {
 
 func Load(pluginDir string) (*LoadedPlugin, error) {
 	info, err := LoadPluginInfo(pluginDir)
-	if err != nil {
-		return nil, fmt.Errorf("load plugin info: %w", err)
-	}
+	if err != nil { return nil, fmt.Errorf("load plugin info: %w", err) }
 
 	entryDir, err := info.SourceDirectory(pluginDir)
-	if err != nil {
-		return nil, fmt.Errorf("resolve plugin source: %w", err)
-	}
+	if err != nil { return nil, fmt.Errorf("resolve plugin source: %w", err) }
 
 	i, err := yaegibase.New(pluginExports())
-	if err != nil {
-		return nil, err
-	}
-	if err := i.Use(scriptfs.New(entryDir).Exports()); err != nil {
-		return nil, fmt.Errorf("use plugin fs %s: %w", entryDir, err)
-	}
+	if err != nil { return nil, err }
+	if err := i.Use(scriptfs.New(entryDir).Exports()); err != nil { return nil, fmt.Errorf("use plugin fs %s: %w", entryDir, err) }
 
 	merged, err := gosrc.MergeGoSources(entryDir)
-	if err != nil {
-		return nil, fmt.Errorf("merge go files in %s: %w", entryDir, err)
-	}
+	if err != nil { return nil, fmt.Errorf("merge go files in %s: %w", entryDir, err) }
 
-	if _, err := i.Eval(merged); err != nil {
-		return nil, fmt.Errorf("yaegi eval plugin %s: %w", info.Name, err)
-	}
+	if _, err := i.Eval(merged); err != nil { return nil, fmt.Errorf("yaegi eval plugin %s: %w", info.Name, err) }
 
 	v, err := i.Eval("Main")
-	if err != nil {
-		return nil, fmt.Errorf("yaegi lookup Main in plugin %s: %w", info.Name, err)
-	}
+	if err != nil { return nil, fmt.Errorf("yaegi lookup Main in plugin %s: %w", info.Name, err) }
 	mainFunc, ok := v.Interface().(func(*Context))
-	if !ok {
-		return nil, fmt.Errorf("plugin %s: Main has wrong signature: %T", info.Name, v.Interface())
-	}
+	if !ok { return nil, fmt.Errorf("plugin %s: Main has wrong signature: %T", info.Name, v.Interface()) }
 
 	return &LoadedPlugin{
 		Info:  info,

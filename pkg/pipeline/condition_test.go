@@ -17,24 +17,18 @@ func TestConditionalGlobalUsesEffectiveSchema(t *testing.T) {
 		setChipProfile(s.ctx.DepGraph.Packages["//dep"], api.ChipProfile{Name: "b"})
 		app.Pkg.OnConfig(func(c *api.ConfigContext) {
 			o := c.GlobalOption(tc.option).SetDefault(tc.def).SetValues(tc.def)
-			if tc.invalid {
-				o.SetValues(tc.def, tc.key)
-			}
+			if tc.invalid { o.SetValues(tc.def, tc.key) }
 		})
 		app.Pkg.AddRequiresBy(tc.option, api.Case(tc.key, "//dep"))
 		err := CollectStaticConfig(s.ctx)
-		if tc.invalid != (err != nil) || err != nil && !strings.Contains(err.Error(), tc.key) {
-			t.Errorf("%s: %v", tc.option, err)
-		}
+		if tc.invalid != (err != nil) || err != nil && !strings.Contains(err.Error(), tc.key) { t.Errorf("%s: %v", tc.option, err) }
 	}
 }
 func TestUndeclaredGlobalCannotDriveDependency(t *testing.T) {
 	s := sessionFixture(t)
 	s.ctx.DepGraph.Packages["//dep"].Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("secret").SetDefault(true) })
 	s.ctx.DepGraph.Packages["//app"].Pkg.AddRequiresIf(api.Enabled("secret"), "//dep")
-	if err := CollectStaticConfig(s.ctx); err == nil || !strings.Contains(err.Error(), "secret") {
-		t.Fatalf("undeclared global: %v", err)
-	}
+	if err := CollectStaticConfig(s.ctx); err == nil || !strings.Contains(err.Error(), "secret") { t.Fatalf("undeclared global: %v", err) }
 }
 func TestStaticConditionsValidateEveryBranch(t *testing.T) {
 	for _, tc := range []struct {
@@ -60,14 +54,10 @@ func TestStaticConditionsValidateEveryBranch(t *testing.T) {
 			tc.declare(p)
 			err := CollectStaticConfig(s.ctx)
 			if tc.want == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
+				if err != nil { t.Fatal(err) }
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), "//dep") || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("expected package and %q, got %v", tc.want, err)
-			}
+			if err == nil || !strings.Contains(err.Error(), "//dep") || !strings.Contains(err.Error(), tc.want) { t.Fatalf("expected package and %q, got %v", tc.want, err) }
 		})
 	}
 }

@@ -43,12 +43,8 @@ func (m *Model) frameDialog(style lipgloss.Style, content string, targets []dial
 
 func (m *Model) dialogContentWidth(style lipgloss.Style, parts ...string) int {
 	width := 1
-	for _, part := range parts {
-		width = max(width, lipgloss.Width(part))
-	}
-	if m.width > 0 {
-		width = min(width, max(1, m.width-style.GetHorizontalFrameSize()-2))
-	}
+	for _, part := range parts { width = max(width, lipgloss.Width(part)) }
+	if m.width > 0 { width = min(width, max(1, m.width-style.GetHorizontalFrameSize()-2)) }
 	return width
 }
 
@@ -58,18 +54,14 @@ func dialogLines(text string, width int) []string {
 
 func centerDialogLines(lines []string, width int) string {
 	centered := make([]string, len(lines))
-	for i, line := range lines {
-		centered[i] = lipgloss.PlaceHorizontal(width, lipgloss.Center, line)
-	}
+	for i, line := range lines { centered[i] = lipgloss.PlaceHorizontal(width, lipgloss.Center, line) }
 	return strings.Join(centered, "\n")
 }
 
 func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	titleText := m.choiceOpt
 	current := ""
-	if m.overlay == overlayChoice {
-		current = formatValue(m.getValue(m.choiceOpt))
-	}
+	if m.overlay == overlayChoice { current = formatValue(m.getValue(m.choiceOpt)) }
 	description := ""
 	if m.overlay == overlayScopes {
 		titleText = m.text(textUnitsLabel)
@@ -79,66 +71,44 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 		current = m.languageLabel()
 	} else if m.overlay == overlayChanges {
 		current = ""
-	} else if opt := m.detailOption(); opt != nil {
-		description = opt.Description()
-	}
+	} else if opt := m.detailOption(); opt != nil { description = opt.Description() }
 	style := overlayStyle
-	if m.height > 0 && m.height < 12 {
-		style = style.Padding(0, 2)
-	}
+	if m.height > 0 && m.height < 12 { style = style.Padding(0, 2) }
 	widthParts := []string{titleText, description, m.text(textChoiceHint)}
-	for _, value := range m.choiceValues {
-		widthParts = append(widthParts, "    "+value)
-	}
+	for _, value := range m.choiceValues { widthParts = append(widthParts, "    "+value) }
 	width := m.dialogContentWidth(style, widthParts...)
 	title := confirmTitleStyle.Render(ansi.Truncate(titleText, width, "..."))
 	hint := dialogLines(confirmMsgStyle.Render(m.text(textChoiceHint)), width)
 	available := m.height - style.GetVerticalFrameSize()
-	if m.height == 0 {
-		available = len(m.choiceValues) + len(hint) + 5
-	}
+	if m.height == 0 { available = len(m.choiceValues) + len(hint) + 5 }
 	minimumRows := min(3, max(1, len(m.choiceValues)))
 	spaced := available >= 1+len(hint)+minimumRows+2
 	gaps := 0
-	if spaced {
-		gaps = 2
-	}
+	if spaced { gaps = 2 }
 	prefix := []string{title}
 	if description != "" {
 		lines := dialogLines(optionDescStyle.Render(description), width)
 		limit := max(0, available-1-len(hint)-minimumRows-gaps)
-		if len(lines) > limit && limit > 0 {
-			lines[limit-1] = ansi.Truncate(lines[limit-1], max(1, width-3), "") + "..."
-		}
+		if len(lines) > limit && limit > 0 { lines[limit-1] = ansi.Truncate(lines[limit-1], max(1, width-3), "") + "..." }
 		prefix = append(prefix, lines[:min(len(lines), limit)]...)
 	}
-	if spaced {
-		prefix = append(prefix, "")
-	}
+	if spaced { prefix = append(prefix, "") }
 	suffix := hint
-	if spaced {
-		suffix = append([]string{""}, suffix...)
-	}
+	if spaced { suffix = append([]string{""}, suffix...) }
 	visible := max(1, available-len(prefix)-len(suffix))
 	visible = min(visible, max(1, len(m.choiceValues)))
 	off := choiceScrollOffset(m.choiceOff, m.choiceCursor, len(m.choiceValues), visible)
 	listWidth := 1
-	for _, value := range m.choiceValues {
-		listWidth = max(listWidth, min(width, lipgloss.Width("    "+value)))
-	}
+	for _, value := range m.choiceValues { listWidth = max(listWidth, min(width, lipgloss.Width("    "+value))) }
 	listX := (width - listWidth) / 2
 	lines := append([]string(nil), prefix...)
 	targets := make([]dialogTarget, 0, visible)
 	for i := off; i < min(len(m.choiceValues), off+visible); i++ {
 		marker := "  "
-		if m.choiceValues[i] == current {
-			marker = checkboxStyle.Render("● ")
-		}
+		if m.choiceValues[i] == current { marker = checkboxStyle.Render("● ") }
 		line := ansi.Truncate(" "+marker+" "+m.choiceValues[i], listWidth, "...")
 		line = lipgloss.PlaceHorizontal(listWidth, lipgloss.Left, line)
-		if i == m.choiceCursor {
-			line = selectedRowStyle.Render(line)
-		}
+		if i == m.choiceCursor { line = selectedRowStyle.Render(line) }
 		targets = append(targets, dialogTarget{dialogRect{listX, len(lines), listWidth, 1}, i})
 		lines = append(lines, line)
 	}
@@ -164,16 +134,10 @@ func (m *Model) confirmDialogLayout() dialogLayout {
 	width := m.dialogContentWidth(style, title, message, hint, buttonRow)
 	parts := [][]string{dialogLines(title, width), dialogLines(message, width), {buttonRow}, dialogLines(hint, width)}
 	baseHeight := 0
-	for _, part := range parts {
-		baseHeight += len(part)
-	}
-	if m.height > 0 && baseHeight+3+style.GetVerticalFrameSize() > m.height {
-		style = style.Padding(0, 3)
-	}
+	for _, part := range parts { baseHeight += len(part) }
+	if m.height > 0 && baseHeight+3+style.GetVerticalFrameSize() > m.height { style = style.Padding(0, 3) }
 	gapCount := 3
-	if m.height > 0 {
-		gapCount = clamp(m.height-style.GetVerticalFrameSize()-baseHeight, 0, 3)
-	}
+	if m.height > 0 { gapCount = clamp(m.height-style.GetVerticalFrameSize()-baseHeight, 0, 3) }
 	lines := make([]string, 0, baseHeight+gapCount)
 	var targets []dialogTarget
 	for i, part := range parts {
@@ -186,18 +150,14 @@ func (m *Model) confirmDialogLayout() dialogLayout {
 			}
 		}
 		lines = append(lines, part...)
-		if i < gapCount {
-			lines = append(lines, "")
-		}
+		if i < gapCount { lines = append(lines, "") }
 	}
 	return m.frameDialog(style, centerDialogLines(lines, width), targets)
 }
 
 func (m *Model) detailDialogContent() string {
 	opt := m.detailOption()
-	if opt == nil {
-		return confirmMsgStyle.Render(m.text(textNoDetails))
-	}
+	if opt == nil { return confirmMsgStyle.Render(m.text(textNoDetails)) }
 	cur := m.getValue(m.choiceOpt)
 	def := m.defaultFor(m.choiceOpt)
 
@@ -218,23 +178,17 @@ func (m *Model) detailDialogContent() string {
 	}
 	modified := m.isOptionModified(m.choiceOpt)
 	status := m.text(textNo)
-	if modified {
-		status = modifiedMarkStyle.Render(m.text(textYes))
-	}
+	if modified { status = modifiedMarkStyle.Render(m.text(textYes)) }
 	rows = append(rows, kv{m.text(textModifiedLabel), status})
 	state := m.ed().State(m.selectedPkg, m.choiceOpt)
 	if state.LeafCleared {
 		label := "Mask"
-		if m.language == languageChinese {
-			label = "遮断"
-		}
+		if m.language == languageChinese { label = "遮断" }
 		rows = append(rows, kv{label, "null"})
 	}
 	var globalDetail string
 	var hasGlobalDerived bool
-	if m.selectedPkg == GlobalPkgName {
-		_, globalDetail, hasGlobalDerived = m.globalOptionDerivedInfo(m.choiceOpt)
-	}
+	if m.selectedPkg == GlobalPkgName { _, globalDetail, hasGlobalDerived = m.globalOptionDerivedInfo(m.choiceOpt) }
 	if isConflict {
 		rows = append(rows, kv{m.text(textSource), conflictValueStyle.Render(m.ed().ChipConflict())})
 	} else if m.isMultiUnit() {
@@ -242,54 +196,32 @@ func (m *Model) detailDialogContent() string {
 		srcDetail, resetHint := m.optionProvenanceDetail(m.selectedPkg, m.choiceOpt)
 		if hasGlobalDerived && globalDetail != "" && !st.Explicit {
 			rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
-		} else if srcDetail != "" {
-			rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(srcDetail)})
-		}
-		if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
-			rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
-		}
-		if resetHint != "" {
-			rows = append(rows, kv{m.text(textReset), optionDescStyle.Render(resetHint)})
-		}
+		} else if srcDetail != "" { rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(srcDetail)}) }
+		if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" { rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)}) }
+		if resetHint != "" { rows = append(rows, kv{m.text(textReset), optionDescStyle.Render(resetHint)}) }
 	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
 		rows = append(rows, kv{m.text(textSource), explicitMarkStyle.Render(m.text(textExplicitSource))})
 	} else if hasGlobalDerived && globalDetail != "" {
 		rows = append(rows, kv{m.text(textSource), derivedFromStyle.Render(globalDetail)})
 	} else if owner, ok := m.optionDerivedBy(m.selectedPkg, m.choiceOpt); ok && owner != "" {
 		rows = append(rows, kv{m.text(textDerivedFrom), derivedFromStyle.Render(owner)})
-	} else if state.Provenance != "" {
-		rows = append(rows, kv{m.text(textSource), string(state.Provenance)})
-	}
+	} else if state.Provenance != "" { rows = append(rows, kv{m.text(textSource), string(state.Provenance)}) }
 
 	keyW := 0
-	for _, r := range rows {
-		if len(r.k) > keyW {
-			keyW = len(r.k)
-		}
-	}
+	for _, r := range rows { if len(r.k) > keyW { keyW = len(r.k) } }
 
 	var b strings.Builder
 	b.WriteString(confirmTitleStyle.Render(m.choiceOpt) + "\n\n")
-	for _, r := range rows {
-		b.WriteString(fmt.Sprintf("  %-*s : %s\n", keyW, r.k, r.v))
-	}
-	if desc := opt.Description(); desc != "" {
-		b.WriteString("\n  " + optionDescStyle.Render(desc) + "\n")
-	}
-	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 {
-		b.WriteString("\n  " + confirmMsgStyle.Render(m.text(textChoices)+strings.Join(opt.Values(), ", ")) + "\n")
-	}
-	if m.isMultiUnit() {
-		b.WriteString("\n  " + optionDescStyle.Render(m.text(textProvLeafSaveHint)) + "\n")
-	}
+	for _, r := range rows { b.WriteString(fmt.Sprintf("  %-*s : %s\n", keyW, r.k, r.v)) }
+	if desc := opt.Description(); desc != "" { b.WriteString("\n  " + optionDescStyle.Render(desc) + "\n") }
+	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 { b.WriteString("\n  " + confirmMsgStyle.Render(m.text(textChoices)+strings.Join(opt.Values(), ", ")) + "\n") }
+	if m.isMultiUnit() { b.WriteString("\n  " + optionDescStyle.Render(m.text(textProvLeafSaveHint)) + "\n") }
 	return b.String()
 }
 
 func (m *Model) detailDialogLayout() (dialogLayout, int, int, int) {
 	style := overlayStyle
-	if m.height > 0 && m.height < 12 {
-		style = style.Padding(0, 2)
-	}
+	if m.height > 0 && m.height < 12 { style = style.Padding(0, 2) }
 	var content string
 	if m.overlay == overlayFailure || m.overlay == overlayHelp {
 		content = m.messageContent()
@@ -302,30 +234,20 @@ func (m *Model) detailDialogLayout() (dialogLayout, int, int, int) {
 	hint := dialogLines(closeHint, width)
 	suffix := append([]string{""}, hint...)
 	available := len(lines) + len(suffix)
-	if m.height > 0 {
-		available = max(1, m.height-style.GetVerticalFrameSize())
-	}
+	if m.height > 0 { available = max(1, m.height-style.GetVerticalFrameSize()) }
 	if len(lines)+len(suffix) > available {
 		compact := make([]string, 0, len(lines))
-		for _, line := range lines {
-			if strings.TrimSpace(ansi.Strip(line)) != "" {
-				compact = append(compact, line)
-			}
-		}
+		for _, line := range lines { if strings.TrimSpace(ansi.Strip(line)) != "" { compact = append(compact, line) } }
 		lines = compact
 		suffix = hint
-		if len(lines)+len(suffix) > available {
-			suffix = append(dialogLines(confirmMsgStyle.Render(m.text(textDetailScrollHint)), width), hint...)
-		}
+		if len(lines)+len(suffix) > available { suffix = append(dialogLines(confirmMsgStyle.Render(m.text(textDetailScrollHint)), width), hint...) }
 	}
 	total := len(lines)
 	rows := min(len(lines), max(1, available-len(suffix)))
 	off := detailScrollOffset(m.detailOff, rows, total)
 	visible := append([]string(nil), lines[off:off+rows]...)
 	visible = append(visible, suffix...)
-	for i, line := range visible {
-		visible[i] = lipgloss.PlaceHorizontal(width, lipgloss.Left, line)
-	}
+	for i, line := range visible { visible[i] = lipgloss.PlaceHorizontal(width, lipgloss.Left, line) }
 	return m.frameDialog(style, strings.Join(visible, "\n"), nil), rows, total, off
 }
 
@@ -351,17 +273,11 @@ func (m *Model) scrollDetail(key string) {
 func (m *Model) handleOverlayMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.Cmd) {
 	delta := mouseWheel(msg)
 	if delta != 0 {
-		if delta < 0 {
-			return m.overlayAction("up")
-		}
+		if delta < 0 { return m.overlayAction("up") }
 		return m.overlayAction("down")
 	}
-	if !mouseLeftPress(msg) {
-		return m, nil
-	}
-	if !s.overlay.bounds.contains(msg.X, msg.Y) {
-		return m.overlayAction("esc")
-	}
+	if !mouseLeftPress(msg) { return m, nil }
+	if !s.overlay.bounds.contains(msg.X, msg.Y) { return m.overlayAction("esc") }
 	for _, target := range s.overlay.targets {
 		if target.bounds.contains(msg.X, msg.Y) {
 			m.choiceCursor = target.index
@@ -372,12 +288,8 @@ func (m *Model) handleOverlayMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.C
 }
 
 func (m *Model) handleConfirmMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.Cmd) {
-	if !mouseLeftPress(msg) {
-		return m, nil
-	}
-	if !s.confirm.bounds.contains(msg.X, msg.Y) {
-		return m.confirmAction("esc")
-	}
+	if !mouseLeftPress(msg) { return m, nil }
+	if !s.confirm.bounds.contains(msg.X, msg.Y) { return m.confirmAction("esc") }
 	for _, target := range s.confirm.targets {
 		if target.bounds.contains(msg.X, msg.Y) {
 			m.confirmBtn = target.index

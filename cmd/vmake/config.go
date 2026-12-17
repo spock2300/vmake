@@ -76,13 +76,9 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 func (app *cliApp) editorInput(ctx *RuntimeContext, wb *config.Workbench) tui.Input {
 	return tui.Input{Workbench: wb, WorkDir: ctx.WorkDir, Save: func(result *tui.ConfigResult) error { return saveConfigResult(ctx, result) }, Reload: func() (tui.Input, error) {
 		fresh, err := app.openProject(projectOptions{root: ctx.WorkDir})
-		if err != nil {
-			return tui.Input{}, err
-		}
+		if err != nil { return tui.Input{}, err }
 		defer closeProject(fresh)
-		if err := kconfig.CheckRecovery(fresh.WorkDir); err != nil {
-			return tui.Input{}, err
-		}
+		if err := kconfig.CheckRecovery(fresh.WorkDir); err != nil { return tui.Input{}, err }
 		return app.editorInput(fresh, fresh.Workspace().Workbench()), nil
 	}}
 }
@@ -95,33 +91,19 @@ func runModifyConfig(ctx *RuntimeContext, sets []string, unsets []string) {
 	req := pipeline.ConfigMutation{Publish: config.PublishFile}
 	for _, f := range sets {
 		unitName, pkgName, optName, rawVal, err := config.ParseUnitSetFlag(f)
-		if err != nil {
-			fatalErr(err)
-		}
+		if err != nil { fatalErr(err) }
 		req.Sets = append(req.Sets, pipeline.SetItem{Unit: unitName, Pkg: pkgName, Opt: optName, Raw: rawVal})
 	}
 	for _, f := range unsets {
 		unitName, pkgName, optName, err := config.ParseUnitUnsetFlag(f)
-		if err != nil {
-			fatalErr(err)
-		}
+		if err != nil { fatalErr(err) }
 		req.Unsets = append(req.Unsets, pipeline.UnsetItem{Unit: unitName, Pkg: pkgName, Opt: optName})
 	}
 
 	changes, err := pipeline.MutateConfig(ctx, req)
-	if err != nil {
-		fatalErr(err)
-	}
+	if err != nil { fatalErr(err) }
 
-	for _, ch := range changes {
-		if ch.Kind == "unset" {
-			vlog.Info("  unset %s", ch.Key())
-		}
-	}
-	for _, ch := range changes {
-		if ch.Kind == "set" {
-			vlog.Info("  %s = %s", ch.Key(), ch.Raw)
-		}
-	}
+	for _, ch := range changes { if ch.Kind == "unset" { vlog.Info("  unset %s", ch.Key()) } }
+	for _, ch := range changes { if ch.Kind == "set" { vlog.Info("  %s = %s", ch.Key(), ch.Raw) } }
 	vlog.Info("Configuration saved to %s", ctx.ConfigPath)
 }

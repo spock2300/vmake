@@ -64,9 +64,7 @@ type depsCheckEnvelope struct {
 func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, req inspectionRequest, jsonOut, locked, offline bool) (*inspectionSession, func(), *pipeline.InspectionFailure) {
 	restoreStdout := quietpkg.SilenceStdout()
 	restoreStderr := func() {}
-	if jsonOut {
-		restoreStderr = quietpkg.SilenceStderr()
-	}
+	if jsonOut { restoreStderr = quietpkg.SilenceStderr() }
 	policy := lockPolicyFor(true, locked, offline)
 	req.project = projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true}
 	req.quiet = jsonOut || (!app.verbose && !app.veryVerbose)
@@ -88,16 +86,12 @@ func (app *cliApp) openDepsInspection(execution context.Context, root string, ov
 func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*pipeline.ProjectInspection) error) error {
 	root, err := resolveProjectRoot()
 	if err != nil {
-		if errors.Is(err, errNotInProject) {
-			return errNotInProject
-		}
+		if errors.Is(err, errNotInProject) { return errNotInProject }
 		return err
 	}
 	session, restore, failure := app.openDepsInspection(execution, root, overrides, inspectionRequest{units: units, includeAll: includeAll, includeTargets: true}, jsonOut, locked, offline)
 	if failure != nil {
-		if failure.Kind == pipeline.FailureUsage {
-			return &usageError{err: failure}
-		}
+		if failure.Kind == pipeline.FailureUsage { return &usageError{err: failure} }
 		return failure
 	}
 	defer session.Close()
@@ -133,26 +127,18 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 --unit to audit only a unit closure; single-unit output is unchanged.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if jsonOut && cmd.Flags().Changed("format") {
-				return &usageError{err: fmt.Errorf("--json cannot be combined with --format")}
-			}
-			if jsonOut && targetLevel {
-				return &usageError{err: fmt.Errorf("--json cannot be combined with --targets")}
-			}
+			if jsonOut && cmd.Flags().Changed("format") { return &usageError{err: fmt.Errorf("--json cannot be combined with --format")} }
+			if jsonOut && targetLevel { return &usageError{err: fmt.Errorf("--json cannot be combined with --targets")} }
 			switch format {
 			case "text", "dot", "mermaid":
 			default:
 				return &usageError{err: fmt.Errorf("invalid --format %q (expected text, dot, or mermaid)", format)}
 			}
 			overrides, err := parseInspectOverrides(setFlags)
-			if err != nil {
-				return &usageError{err: err}
-			}
+			if err != nil { return &usageError{err: err} }
 			return app.runDepsInspection(cmd.Context(), overrides, units, includeAll, jsonOut, locked, offline, func(proj *pipeline.ProjectInspection) error {
 				facts, err := proj.GraphFacts()
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				if jsonOut {
 					env := &depsGraphEnvelope{
 						SchemaVersion: 1,
@@ -164,9 +150,7 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 						TargetEdges:   nonNilTargetEdges(facts.TargetEdges),
 						Issues:        facts.Issues,
 					}
-					if proj.MultiUnit {
-						env.Units = proj.UnitNames()
-					}
+					if proj.MultiUnit { env.Units = proj.UnitNames() }
 					return writeDepsJSON(cmd.OutOrStdout(), env)
 				}
 				warnProjectTargetDeclareIssues(cmd.ErrOrStderr(), proj)
@@ -211,28 +195,18 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 		ValidArgsFunction: app.completeDepsWhyArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := strings.TrimSpace(args[0])
-			if query == "" {
-				return &usageError{err: fmt.Errorf("empty package or target query")}
-			}
+			if query == "" { return &usageError{err: fmt.Errorf("empty package or target query")} }
 			overrides, err := parseInspectOverrides(setFlags)
-			if err != nil {
-				return &usageError{err: err}
-			}
+			if err != nil { return &usageError{err: err} }
 			query, unitQuery, queryErr := splitUnitQuery(strings.TrimSpace(args[0]))
-			if queryErr != nil {
-				return &usageError{err: queryErr}
-			}
+			if queryErr != nil { return &usageError{err: queryErr} }
 			if unitQuery != "" {
-				if len(units) > 0 && !slices.Contains(units, unitQuery) {
-					return &usageError{err: fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))}
-				}
+				if len(units) > 0 && !slices.Contains(units, unitQuery) { return &usageError{err: fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(units, ","))} }
 				units = []string{unitQuery}
 			}
 			return app.runDepsInspection(cmd.Context(), overrides, units, false, jsonOut, locked, offline, func(proj *pipeline.ProjectInspection) error {
 				res, err := proj.WhyQuery(query, allPaths)
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				if jsonOut {
 					env := &depsWhyEnvelope{
 						SchemaVersion: 1,
@@ -247,31 +221,19 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 						Reason:        res.Merged.Reason,
 						Issues:        res.Issues,
 					}
-					if res.MultiUnit {
-						env.Units = res.Units
-					}
-					if err := writeDepsJSON(cmd.OutOrStdout(), env); err != nil {
-						return err
-					}
-					if !res.Merged.Exists {
-						return errors.New(res.Merged.Reason)
-					}
+					if res.MultiUnit { env.Units = res.Units }
+					if err := writeDepsJSON(cmd.OutOrStdout(), env); err != nil { return err }
+					if !res.Merged.Exists { return errors.New(res.Merged.Reason) }
 					return nil
 				}
 				warnProjectTargetDeclareIssues(cmd.ErrOrStderr(), proj)
 				if !res.MultiUnit {
-					if !res.Merged.Exists {
-						return errors.New(res.Merged.Reason)
-					}
+					if !res.Merged.Exists { return errors.New(res.Merged.Reason) }
 					renderDepsWhy(cmd.OutOrStdout(), &res.Merged)
 					return nil
 				}
 				var chosen []int
-				for i := range res.Units {
-					if res.Units[i].Needed || res.Units[i].IsRoot {
-						chosen = append(chosen, i)
-					}
-				}
+				for i := range res.Units { if res.Units[i].Needed || res.Units[i].IsRoot { chosen = append(chosen, i) } }
 				if len(chosen) == 0 {
 					for i := range res.Units {
 						if res.Units[i].Exists {
@@ -280,13 +242,9 @@ with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
 						}
 					}
 				}
-				if len(chosen) == 0 {
-					return errors.New(res.Merged.Reason)
-				}
+				if len(chosen) == 0 { return errors.New(res.Merged.Reason) }
 				for i, idx := range chosen {
-					if i > 0 {
-						fmt.Fprintln(cmd.OutOrStdout())
-					}
+					if i > 0 { fmt.Fprintln(cmd.OutOrStdout()) }
 					renderDepsWhy(cmd.OutOrStdout(), &res.Units[idx].WhyResult)
 				}
 				return nil
@@ -323,14 +281,10 @@ Exits 0 when clean and 1 when any violation is detected.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			overrides, err := parseInspectOverrides(setFlags)
-			if err != nil {
-				return &usageError{err: err}
-			}
+			if err != nil { return &usageError{err: err} }
 			root, rootErr := resolveProjectRoot()
 			if rootErr != nil {
-				if !errors.Is(rootErr, errNotInProject) {
-					return rootErr
-				}
+				if !errors.Is(rootErr, errNotInProject) { return rootErr }
 				if jsonOut {
 					return finishDepsCheck(cmd.OutOrStdout(), true, &pipeline.DepsCheckReport{
 						Issues: []pipeline.GraphIssue{pipeline.IssueFor(errNotInProject)},
@@ -341,9 +295,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 
 			session, restore, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, jsonOut, locked, offline)
 			if failure != nil {
-				if failure.Kind == pipeline.FailureUsage {
-					return &usageError{err: failure}
-				}
+				if failure.Kind == pipeline.FailureUsage { return &usageError{err: failure} }
 				issue := pipeline.IssueFor(failure)
 				return finishDepsCheck(cmd.OutOrStdout(), jsonOut, &pipeline.DepsCheckReport{
 					Issues: []pipeline.GraphIssue{issue},
@@ -364,9 +316,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 
 func warnTargetDeclareIssues(w io.Writer, unit string, facts pipeline.GraphFacts) {
 	for _, iss := range facts.Issues {
-		if iss.Kind != build.IssueKindTargetDeclare || !facts.Needed.Has(iss.Package) {
-			continue
-		}
+		if iss.Kind != build.IssueKindTargetDeclare || !facts.Needed.Has(iss.Package) { continue }
 		if unit != "" {
 			fmt.Fprintf(w, "Warning: unit %s: %s\n", unit, iss.Message)
 		} else {
@@ -378,22 +328,16 @@ func warnTargetDeclareIssues(w io.Writer, unit string, facts pipeline.GraphFacts
 func warnProjectTargetDeclareIssues(w io.Writer, proj *pipeline.ProjectInspection) {
 	for _, u := range proj.Units {
 		unit := ""
-		if proj.MultiUnit {
-			unit = u.Name
-		}
+		if proj.MultiUnit { unit = u.Name }
 		warnTargetDeclareIssues(w, unit, u.Inspection.GraphFacts())
 	}
 }
 
 func finishDepsCheck(w io.Writer, jsonOut bool, report *pipeline.DepsCheckReport) error {
 	issues := report.Issues
-	if issues == nil {
-		issues = []pipeline.GraphIssue{}
-	}
+	if issues == nil { issues = []pipeline.GraphIssue{} }
 	status := "ok"
-	if len(issues) > 0 {
-		status = "error"
-	}
+	if len(issues) > 0 { status = "error" }
 	if jsonOut {
 		if err := writeDepsJSON(w, &depsCheckEnvelope{
 			SchemaVersion:    1,
@@ -408,9 +352,7 @@ func finishDepsCheck(w io.Writer, jsonOut bool, report *pipeline.DepsCheckReport
 		}); err != nil {
 			return err
 		}
-		if len(issues) > 0 {
-			return fmt.Errorf("found %d dependency architecture issue(s)", len(issues))
-		}
+		if len(issues) > 0 { return fmt.Errorf("found %d dependency architecture issue(s)", len(issues)) }
 		return nil
 	}
 
@@ -420,9 +362,7 @@ func finishDepsCheck(w io.Writer, jsonOut bool, report *pipeline.DepsCheckReport
 		return nil
 	}
 
-	for _, iss := range issues {
-		fmt.Fprintf(w, "[%s] %s\n", iss.Kind, iss.Message)
-	}
+	for _, iss := range issues { fmt.Fprintf(w, "[%s] %s\n", iss.Kind, iss.Message) }
 	return fmt.Errorf("found %d dependency architecture issue(s)", len(issues))
 }
 
@@ -441,15 +381,11 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 	if targetLevel {
 		nodes = facts.Targets
 		edges = make([]graphEdge, 0, len(facts.TargetEdges))
-		for _, te := range facts.TargetEdges {
-			edges = append(edges, graphEdge{from: te.From, to: te.To, kinds: te.Kinds})
-		}
+		for _, te := range facts.TargetEdges { edges = append(edges, graphEdge{from: te.From, to: te.To, kinds: te.Kinds}) }
 	} else {
 		nodes = facts.Packages
 		edges = make([]graphEdge, 0, len(facts.PackageEdges))
-		for _, pe := range facts.PackageEdges {
-			edges = append(edges, graphEdge{from: pe.From, to: pe.To})
-		}
+		for _, pe := range facts.PackageEdges { edges = append(edges, graphEdge{from: pe.From, to: pe.To}) }
 	}
 
 	switch format {
@@ -464,15 +400,11 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 	case "dot":
 		fmt.Fprintln(w, "digraph vmake_deps {")
 		fmt.Fprintln(w, "  rankdir=LR;")
-		for _, n := range nodes {
-			fmt.Fprintf(w, "  %s;\n", strconv.Quote(n))
-		}
+		for _, n := range nodes { fmt.Fprintf(w, "  %s;\n", strconv.Quote(n)) }
 		for _, e := range edges {
 			if targetLevel && !isPublicOnlyKinds(e.kinds) {
 				style := "dashed"
-				if len(e.kinds) == 1 && e.kinds[0] == build.EdgeKindObjectInput {
-					style = "dotted"
-				}
+				if len(e.kinds) == 1 && e.kinds[0] == build.EdgeKindObjectInput { style = "dotted" }
 				fmt.Fprintf(w, "  %s -> %s [label=%s, style=%s];\n",
 					strconv.Quote(e.from), strconv.Quote(e.to),
 					strconv.Quote(strings.Join(e.kinds, ",")), style)
@@ -491,9 +423,7 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 		}
 		nextID := len(nodes)
 		ensureID := func(n string) string {
-			if id, ok := ids[n]; ok {
-				return id
-			}
+			if id, ok := ids[n]; ok { return id }
 			id := fmt.Sprintf("n%d", nextID)
 			nextID++
 			ids[n] = id
@@ -531,12 +461,8 @@ func renderDepsWhy(w io.Writer, res *pipeline.WhyResult) {
 		return
 	}
 	for pIdx, path := range res.Paths {
-		if pIdx > 0 {
-			fmt.Fprintln(w)
-		}
-		if len(path) == 0 {
-			continue
-		}
+		if pIdx > 0 { fmt.Fprintln(w) }
+		if len(path) == 0 { continue }
 		fmt.Fprintln(w, path[0])
 		steps := res.Steps[pIdx]
 		for i, step := range steps {
@@ -551,9 +477,7 @@ func renderDepsWhy(w io.Writer, res *pipeline.WhyResult) {
 }
 
 func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+	if len(args) > 0 { return nil, cobra.ShellCompDirectiveNoFileComp }
 	seen := make(map[string]bool)
 	var refs []string
 	add := func(s string) {
@@ -564,9 +488,7 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 	}
 
 	base, _ := completeDepsPkgRef(cmd, args, toComplete)
-	for _, s := range base {
-		add(s)
-	}
+	for _, s := range base { add(s) }
 
 	root, rootErr := resolveProjectRoot()
 	if rootErr != nil {
@@ -580,20 +502,10 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 		return refs, cobra.ShellCompDirectiveNoFileComp
 	}
 	defer session.Close()
-	for name := range session.ctx.DepGraph.Packages {
-		add(name)
-	}
-	for id, c := range session.ctx.DepGraph.Containers {
-		if c != nil && !c.IsLocal() {
-			add(id)
-		}
-	}
+	for name := range session.ctx.DepGraph.Packages { add(name) }
+	for id, c := range session.ctx.DepGraph.Containers { if c != nil && !c.IsLocal() { add(id) } }
 	if wantTargets {
-		if facts, err := session.project.GraphFacts(); err == nil {
-			for _, target := range facts.Targets {
-				add(target)
-			}
-		}
+		if facts, err := session.project.GraphFacts(); err == nil { for _, target := range facts.Targets { add(target) } }
 	}
 	restore()
 
@@ -602,22 +514,16 @@ func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toCompl
 }
 
 func nonNilStrings(in []string) []string {
-	if in == nil {
-		return []string{}
-	}
+	if in == nil { return []string{} }
 	return in
 }
 
 func nonNilPackageEdges(in []pipeline.PackageEdge) []pipeline.PackageEdge {
-	if in == nil {
-		return []pipeline.PackageEdge{}
-	}
+	if in == nil { return []pipeline.PackageEdge{} }
 	return in
 }
 
 func nonNilTargetEdges(in []pipeline.TargetEdge) []pipeline.TargetEdge {
-	if in == nil {
-		return []pipeline.TargetEdge{}
-	}
+	if in == nil { return []pipeline.TargetEdge{} }
 	return in
 }

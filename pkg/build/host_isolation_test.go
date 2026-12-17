@@ -15,9 +15,7 @@ func TestCollectDepArtifactsIsolatesTargetToHostBoundary(t *testing.T) {
 	tools := toolchain.Tools{}
 	for name, destination := range map[string]*string{"gcc": &tools.CC, "g++": &tools.CXX, "ar": &tools.AR} {
 		path, err := exec.LookPath(name)
-		if err != nil {
-			t.Skipf("%s unavailable", name)
-		}
+		if err != nil { t.Skipf("%s unavailable", name) }
 		*destination = path
 	}
 
@@ -89,9 +87,7 @@ int main(void) { puts("app-ok"); return 0; }
 	}
 
 	graph, err := NewBuildGraph(targets, meta)
-	if err != nil {
-		t.Fatalf("NewBuildGraph: %v", err)
-	}
+	if err != nil { t.Fatalf("NewBuildGraph: %v", err) }
 
 	tc := &toolchain.Toolchain{Name: "host", Tools: tools}
 	platform := api.Platform{OS: runtime.GOOS}
@@ -128,59 +124,37 @@ int main(void) { puts("app-ok"); return 0; }
 	}
 	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), platform, false)
 	sched, err := job.Run()
-	if err != nil {
-		t.Fatalf("BuildJob.Run: %v", err)
-	}
+	if err != nil { t.Fatalf("BuildJob.Run: %v", err) }
 
 	// Verify resolved target for //app:app received no host link artifacts or Public* attrs.
 	appNode, err := graph.GetNode("//app:app")
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	resolvedApp, err := sched.resolveTarget(appNode)
 	if err != nil {
 		t.Fatalf("resolveTarget(//app:app): %v", err)
 	}
-	if len(resolvedApp.DepArtifacts) != 0 {
-		t.Errorf("app DepArtifacts = %v, want empty across target -> host edge", resolvedApp.DepArtifacts)
-	}
-	if slices.Contains(resolvedApp.AllDefines, "HOSTTOOL_DEF=1") || slices.Contains(resolvedApp.AllDefines, "HOSTLIB_DEF=1") {
-		t.Errorf("app AllDefines leaked host defines: %v", resolvedApp.AllDefines)
-	}
+	if len(resolvedApp.DepArtifacts) != 0 { t.Errorf("app DepArtifacts = %v, want empty across target -> host edge", resolvedApp.DepArtifacts) }
+	if slices.Contains(resolvedApp.AllDefines, "HOSTTOOL_DEF=1") || slices.Contains(resolvedApp.AllDefines, "HOSTLIB_DEF=1") { t.Errorf("app AllDefines leaked host defines: %v", resolvedApp.AllDefines) }
 	if slices.Contains(resolvedApp.AllCFlags, "-DHOSTTOOL_CFLAG=1") || slices.Contains(resolvedApp.AllCFlags, "-DHOSTLIB_CFLAG=1") {
 		t.Errorf("app AllCFlags leaked host cflags: %v", resolvedApp.AllCFlags)
 	}
 	if slices.Contains(resolvedApp.AllCxxFlags, "-DHOSTTOOL_CXXFLAG=1") || slices.Contains(resolvedApp.AllCxxFlags, "-DHOSTLIB_CXXFLAG=1") {
 		t.Errorf("app AllCxxFlags leaked host cxxflags: %v", resolvedApp.AllCxxFlags)
 	}
-	if slices.Contains(resolvedApp.AllLdFlags, "-Wl,--no-such-host-flag") {
-		t.Errorf("app AllLdFlags leaked host ldflags: %v", resolvedApp.AllLdFlags)
-	}
-	if slices.Contains(resolvedApp.AllLinks, "nonexistent_hosttool_link") {
-		t.Errorf("app AllLinks leaked host links: %v", resolvedApp.AllLinks)
-	}
+	if slices.Contains(resolvedApp.AllLdFlags, "-Wl,--no-such-host-flag") { t.Errorf("app AllLdFlags leaked host ldflags: %v", resolvedApp.AllLdFlags) }
+	if slices.Contains(resolvedApp.AllLinks, "nonexistent_hosttool_link") { t.Errorf("app AllLinks leaked host links: %v", resolvedApp.AllLinks) }
 	for _, inc := range resolvedApp.AllIncludes {
-		if inc == filepath.Join(hostToolDir, "include") || inc == filepath.Join(hostLibDir, "include") {
-			t.Errorf("app AllIncludes leaked host include %q: %v", inc, resolvedApp.AllIncludes)
-		}
+		if inc == filepath.Join(hostToolDir, "include") || inc == filepath.Join(hostLibDir, "include") { t.Errorf("app AllIncludes leaked host include %q: %v", inc, resolvedApp.AllIncludes) }
 	}
 
 	// Verify host -> host edge still propagates artifacts and Public* attrs.
 	hostToolNode, err := graph.GetNode("//hosttool:htool")
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	resolvedHostTool, err := sched.resolveTarget(hostToolNode)
 	if err != nil {
 		t.Fatalf("resolveTarget(//hosttool:htool): %v", err)
 	}
-	if len(resolvedHostTool.DepArtifacts) != 1 {
-		t.Errorf("hosttool DepArtifacts = %v, want 1 hostlib archive", resolvedHostTool.DepArtifacts)
-	}
-	if !slices.Contains(resolvedHostTool.AllDefines, "HOSTLIB_DEF=1") {
-		t.Errorf("hosttool AllDefines = %v, want HOSTLIB_DEF=1", resolvedHostTool.AllDefines)
-	}
-	if !slices.Contains(resolvedHostTool.AllCFlags, "-DHOSTLIB_CFLAG=1") {
-		t.Errorf("hosttool AllCFlags = %v, want -DHOSTLIB_CFLAG=1", resolvedHostTool.AllCFlags)
-	}
+	if len(resolvedHostTool.DepArtifacts) != 1 { t.Errorf("hosttool DepArtifacts = %v, want 1 hostlib archive", resolvedHostTool.DepArtifacts) }
+	if !slices.Contains(resolvedHostTool.AllDefines, "HOSTLIB_DEF=1") { t.Errorf("hosttool AllDefines = %v, want HOSTLIB_DEF=1", resolvedHostTool.AllDefines) }
+	if !slices.Contains(resolvedHostTool.AllCFlags, "-DHOSTLIB_CFLAG=1") { t.Errorf("hosttool AllCFlags = %v, want -DHOSTLIB_CFLAG=1", resolvedHostTool.AllCFlags) }
 }

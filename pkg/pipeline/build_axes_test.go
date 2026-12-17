@@ -49,24 +49,16 @@ func TestBuildConfigBuildAxes(t *testing.T) {
 					"app": localNode("app"),
 				}},
 			}
-			for name, value := range test.global {
-				ctx.Config.Global.Options[name] = value
-			}
+			for name, value := range test.global { ctx.Config.Global.Options[name] = value }
 			var err error
 			ctx.facts().globalOptions, err = api.MergeGlobalOptions(nil, []string{"host"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			if err != nil { t.Fatal(err) }
 			tc := testToolchain()
 			tc.Name = "host"
 
 			cfg := makeBuildConfig(evaluateForPackages(ctx, nil), tc, tc.Name)
-			if cfg.Axes != test.want {
-				t.Errorf("axes = %+v, want %+v", cfg.Axes, test.want)
-			}
-			if got := cfg.axesKey(); got != test.wantKey {
-				t.Errorf("axes key = %q, want %q", got, test.wantKey)
-			}
+			if cfg.Axes != test.want { t.Errorf("axes = %+v, want %+v", cfg.Axes, test.want) }
+			if got := cfg.axesKey(); got != test.wantKey { t.Errorf("axes key = %q, want %q", got, test.wantKey) }
 		})
 	}
 }

@@ -21,24 +21,16 @@ func (app *cliApp) newConfigListCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			configs, err := config.ListProjectConfigs(findProjectDir())
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			for _, cfg := range configs {
 				marker := " "
-				if cfg.Active {
-					marker = "*"
-				}
+				if cfg.Active { marker = "*" }
 				status := ""
 				if cfg.Unsaved {
 					status = " (not saved yet)"
-				} else if cfg.Error != nil {
-					status = fmt.Sprintf(" (invalid: %v)", cfg.Error)
-				}
+				} else if cfg.Error != nil { status = fmt.Sprintf(" (invalid: %v)", cfg.Error) }
 				description := ""
-				if desc := displayDescription(cfg.Description); desc != "" {
-					description = "  " + desc
-				}
+				if desc := displayDescription(cfg.Description); desc != "" { description = "  " + desc }
 				fmt.Fprintf(cmd.OutOrStdout(), "%s %s%s%s\n", marker, cfg.Name, status, description)
 			}
 			return nil
@@ -56,19 +48,13 @@ func (app *cliApp) newConfigDescribeCmd() *cobra.Command {
 			if len(args) == 1 {
 				app.commandStorageLocks()
 				path, err := config.SetProjectDescriptionWithOverride(root, configFlag, args[0])
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				fmt.Fprintf(cmd.OutOrStdout(), "Description saved to %s\n", path)
 				return nil
 			}
 			cfg, _, err := config.LoadProjectWithOverride(root, configFlag)
-			if err != nil {
-				return err
-			}
-			if cfg.Description != "" {
-				fmt.Fprintln(cmd.OutOrStdout(), cfg.Description)
-			}
+			if err != nil { return err }
+			if cfg.Description != "" { fmt.Fprintln(cmd.OutOrStdout(), cfg.Description) }
 			return nil
 		},
 	}
@@ -86,12 +72,8 @@ func (app *cliApp) newConfigUseCmd() *cobra.Command {
 			app.commandStorageLocks()
 			root := findProjectDir()
 			sel, err := config.UseProjectConfig(root, args[0])
-			if err != nil {
-				return err
-			}
-			if err := ensureLocalLinkIgnored(root); err != nil {
-				return err
-			}
+			if err != nil { return err }
+			if err := ensureLocalLinkIgnored(root); err != nil { return err }
 			fmt.Fprintf(cmd.OutOrStdout(), "Active configuration: %s\n", filepath.Join(root, filepath.FromSlash(sel)))
 			return nil
 		},
@@ -107,9 +89,7 @@ func (app *cliApp) newConfigCopyCmd() *cobra.Command {
 			app.commandStorageLocks()
 			root := findProjectDir()
 			dstPath, err := config.CopyProjectConfigWithOverride(root, configFlag, args[0])
-			if err != nil {
-				return err
-			}
+			if err != nil { return err }
 			fmt.Fprintf(cmd.OutOrStdout(), "Configuration copied to %s\n", dstPath)
 			return nil
 		},
@@ -125,9 +105,7 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 		Short: "Validate configuration files against declared package options and build rules",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if checkAll && strings.TrimSpace(configFlag) != "" {
-				return &usageError{err: fmt.Errorf("--all cannot be combined with -c/--config")}
-			}
+			if checkAll && strings.TrimSpace(configFlag) != "" { return &usageError{err: fmt.Errorf("--all cannot be combined with -c/--config")} }
 			root := findProjectDir()
 			type targetProfile struct {
 				label    string
@@ -137,34 +115,24 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 			var targets []targetProfile
 			if checkAll {
 				configs, err := config.ListProjectConfigs(root)
-				if err != nil {
-					return err
-				}
+				if err != nil { return err }
 				for _, cfg := range configs {
-					if cfg.Unsaved {
-						continue
-					}
+					if cfg.Unsaved { continue }
 					targets = append(targets, targetProfile{
 						label:    cfg.Name,
 						override: cfg.Name,
 						loadErr:  cfg.Error,
 					})
 				}
-				if len(targets) == 0 {
-					return fmt.Errorf("no saved configuration files found under %s/", config.ConfigsDirName)
-				}
+				if len(targets) == 0 { return fmt.Errorf("no saved configuration files found under %s/", config.ConfigsDirName) }
 			} else {
 				override := strings.TrimSpace(configFlag)
 				label := override
 				if override != "" {
-					if sel, _, err := config.ResolveConfigReference(root, override); err == nil {
-						label = sel
-					}
+					if sel, _, err := config.ResolveConfigReference(root, override); err == nil { label = sel }
 				} else {
 					_, path, err := config.LoadProject(root)
-					if err != nil {
-						return err
-					}
+					if err != nil { return err }
 					if rel, relErr := filepath.Rel(root, path); relErr == nil {
 						label = filepath.ToSlash(rel)
 					} else {
@@ -192,16 +160,12 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 				}
 				if len(issues) > 0 {
 					failed++
-					for _, issue := range issues {
-						fmt.Fprintf(out, "FAIL %s: %s\n", target.label, issue)
-					}
+					for _, issue := range issues { fmt.Fprintf(out, "FAIL %s: %s\n", target.label, issue) }
 					continue
 				}
 				fmt.Fprintf(out, "OK   %s\n", target.label)
 			}
-			if failed > 0 {
-				return fmt.Errorf("configuration check failed (%d/%d invalid)", failed, len(targets))
-			}
+			if failed > 0 { return fmt.Errorf("configuration check failed (%d/%d invalid)", failed, len(targets)) }
 			return nil
 		},
 	}
@@ -219,37 +183,25 @@ func (app *cliApp) checkSingleConfigProfile(cmd *cobra.Command, configOverride s
 		configOverride: configOverride,
 		skipGitignore:  true,
 	})
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	defer closeProject(ctx)
 
 	issues, err := pipeline.ValidateConfigStrict(ctx)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	return issues, nil
 }
 
 func completeConfigFilename(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+	if len(args) > 0 { return nil, cobra.ShellCompDirectiveNoFileComp }
 	root := findProjectDirSoft()
-	if root == "" {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
+	if root == "" { return nil, cobra.ShellCompDirectiveNoFileComp }
 	configs, err := config.ListProjectConfigs(root)
-	if err != nil {
-		return nil, cobra.ShellCompDirectiveError
-	}
+	if err != nil { return nil, cobra.ShellCompDirectiveError }
 	var names []string
 	for _, cfg := range configs {
 		if cfg.Error == nil && !cfg.Unsaved {
 			name := cfg.Name
-			if desc := displayDescription(cfg.Description); desc != "" {
-				name += "\t" + desc
-			}
+			if desc := displayDescription(cfg.Description); desc != "" { name += "\t" + desc }
 			names = append(names, name)
 		}
 	}
@@ -258,14 +210,10 @@ func completeConfigFilename(cmd *cobra.Command, args []string, toComplete string
 
 func displayDescription(desc string) string {
 	cleaned := strings.Map(func(r rune) rune {
-		if r < 32 || r == 127 {
-			return ' '
-		}
+		if r < 32 || r == 127 { return ' ' }
 		return r
 	}, desc)
 	cleaned = strings.Join(strings.Fields(cleaned), " ")
-	if utf8.RuneCountInString(cleaned) <= 80 {
-		return cleaned
-	}
+	if utf8.RuneCountInString(cleaned) <= 80 { return cleaned }
 	return string([]rune(cleaned)[:79]) + "…"
 }
