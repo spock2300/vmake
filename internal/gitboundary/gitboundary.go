@@ -91,6 +91,22 @@ func GitProjectTopLevel(ctx context.Context, dir, projectRoot string) (string, b
 	return top, true, nil
 }
 
+func GitProjectCommit(ctx context.Context, dir, projectRoot string) (string, bool, error) {
+	root, ok, err := GitProjectTopLevel(ctx, dir, projectRoot)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	return Head(ctx, root)
+}
+
+func Head(ctx context.Context, root string) (string, bool, error) {
+	out, err := Run([]string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, exec.RunOptions{Context: ctx, Dir: root, Quiet: true})
+	if code, ok := exec.ExitCode(err); ok && code == 1 {
+		return "", false, nil
+	}
+	return exec.TrimOutput(out), err == nil, err
+}
+
 func Origin(dir string) (string, error) {
 	root, err := RequireRoot(context.Background(), dir)
 	if err != nil {

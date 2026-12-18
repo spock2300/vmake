@@ -69,6 +69,7 @@ func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*Runt
 		if lockedFlag && manifestFlag != "" {
 			return fmt.Errorf("--locked cannot be combined with --manifest")
 		}
+		root := findProjectDir()
 		var mf *installManifest
 		if manifestFlag != "" {
 			var err error
@@ -76,11 +77,11 @@ func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*Runt
 			if err != nil {
 				return err
 			}
-			if err := pipeline.ImportManifestIntoLock(execution.Context, findProjectDir(), getLockfilePath(), mf); err != nil {
+			if err := pipeline.ImportManifestIntoLock(execution.Context, root, getLockfilePathAt(root), mf); err != nil {
 				return err
 			}
 		}
-		ctx, err := app.openProject(projectOptions{execution: execution.Context})
+		ctx, err := app.openProject(projectOptions{root: root, execution: execution.Context})
 		if err != nil {
 			return err
 		}

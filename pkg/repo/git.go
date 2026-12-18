@@ -169,7 +169,7 @@ func fetchShallow(ctx context.Context, dir, source, errLabel string, specs ...st
 }
 
 func revParseCommitContext(ctx context.Context, dir, rev string) (string, error) {
-	output, err := runGitCmd([]string{"rev-parse", "--verify", rev + "^{commit}"}, exec.RunOptions{
+	output, err := runGitCmd([]string{"rev-parse", "--verify", "--end-of-options", rev + "^{commit}"}, exec.RunOptions{
 		Context: ctx, Dir: dir, Quiet: true,
 	})
 	if err != nil {
@@ -357,7 +357,24 @@ func Checkout(dir, ref string) error {
 }
 
 func CheckoutContext(ctx context.Context, dir, ref string) error {
-	return gitRunContext(ctx, dir, []string{"checkout", "--force", ref}, 0)
+	return CheckoutProjectWorktree(ctx, dir, ref, dir)
+}
+
+func CheckoutProjectWorktree(ctx context.Context, target, ref, projectRoot string) error {
+	root, ok, err := gitboundary.GitProjectTopLevel(ctx, target, projectRoot)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("refusing to restore %s: no Git worktree within project root %s; an enclosing repository is never used for checkout. Initialize Git at the project root, run from the repository root or regenerate the manifest with 'vmake build -i'", target, projectRoot)
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("invalid checkout ref %q", ref)
+	}
+	if _, err := revParseCommitContext(ctx, root, ref); err != nil {
+		return err
+	}
+	return gitRunContext(ctx, root, []string{"checkout", "--force", ref, "--"}, 0)
 }
 
 func FetchAndReset(dir string) error {

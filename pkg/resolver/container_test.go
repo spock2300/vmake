@@ -497,6 +497,39 @@ func TestResolveProjectLazyLocalRoots(t *testing.T) {
 	}
 }
 
+func TestLocalPathContainerCommitStaysWithinProject(t *testing.T) {
+	outer := writeLinkGitRepo(t, map[string]string{"note": "outer"})
+	project := filepath.Join(outer, "app")
+	module := filepath.Join(project, "vendor", "lib")
+	writeProjectFiles(t, project, map[string]string{
+		"vmake.json":          `{"modules":{"fixture/lib":{"path":"vendor/lib"}}}`,
+		"build.go":            requirePackageMain("fixture/lib"),
+		"vendor/lib/build.go": emptyPackageMain,
+	})
+	check := func(want string) {
+		t.Helper()
+		r := NewResolver(nil, filepath.Join(project, ".vmake_deps"))
+		defer r.Close()
+		if err := r.ResolveProject(project, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Graph().Containers["fixture/lib"].Commit; got != want {
+			t.Errorf("path module commit = %q, want %q", got, want)
+		}
+	}
+	check("local-path")
+	for _, dir := range []string{project, module} {
+		gitCmd(t, dir, "init", "-q")
+		gitCmd(t, dir, "add", "build.go")
+		gitCmd(t, dir, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "initial")
+		head, err := repo.GetCurrentCommit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(head)
+	}
+}
+
 func TestLocalPathContainerAllowsSiblingRelativePath(t *testing.T) {
 	root := canonicalTempDir(t)
 	project := filepath.Join(root, "app")

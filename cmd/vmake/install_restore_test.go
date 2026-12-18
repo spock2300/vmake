@@ -184,9 +184,8 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){panic("build after
 	}
 }
 
-func TestManifestPathModuleRoundTrip(t *testing.T) {
-	root := canonicalTempDir(t)
-	project, state := filepath.Join(root, "project"), filepath.Join(root, "state")
+func writeManifestPathModule(t *testing.T, project, state string) {
+	t.Helper()
 	writeHealthyDefinition(t, filepath.Join(state, "extensions", "fixture", "healthy", "toolchain.json"), "healthy")
 	writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"modules":{"fixture/math":{"path":"modules/math"}}}`)
 	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
@@ -196,6 +195,13 @@ func Main(p *api.Package){p.AddRequires("fixture/math");p.OnBuild(func(c *api.Bu
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("calc").SetKind(api.TargetStatic).SetPrebuilt("lib.a")})}`)
 	writeExtensionFile(t, filepath.Join(project, "modules/math/lib.a"), "archive")
+}
+
+func TestManifestPathModuleRoundTrip(t *testing.T) {
+	root := canonicalTempDir(t)
+	project, state := filepath.Join(root, "project"), filepath.Join(root, "state")
+	writeManifestPathModule(t, project, state)
+	head := createDepsTestGitRepo(t, project, nil, "v1.0.0")
 	run := func(wantError string, args ...string) {
 		t.Helper()
 		out, stderr, code := runSubprocess(t, project, state, []string{"VMAKE_TRUST_ALL=1"}, args...)
@@ -205,7 +211,12 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("calc").S
 	}
 	run("", "build", "-i", "-y", "--toolchain", "healthy")
 	mf := filepath.Join(project, "install", "manifest.json")
+	archive := filepath.Join(project, "modules/math/lib.a")
+	writeExtensionFile(t, archive, "modified")
 	run("", "build", "--manifest", mf, "-y", "--toolchain", "healthy")
+	if got, err := os.ReadFile(archive); err != nil || string(got) != "archive" {
+		t.Fatalf("project checkout did not restore archive: %q (%v)", got, err)
+	}
 	run("", "manifest", "checkout", mf, "fixture/math")
 	b, err := os.ReadFile(mf)
 	if err != nil {
@@ -216,6 +227,9 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("calc").S
 		t.Fatal(err)
 	}
 	for i, e := range doc.Packages {
+		if e.Ref != head {
+			t.Errorf("%s ref = %q, want project HEAD %s", e.Name, e.Ref, head)
+		}
 		if e.Name == "fixture/math" {
 			doc.Packages[i].Path = "."
 		}
