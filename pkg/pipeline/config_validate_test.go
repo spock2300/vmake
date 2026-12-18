@@ -60,6 +60,54 @@ func TestConfigWorkspaceFiltersOnlySharedAndBroadcastGlobals(t *testing.T) {
 	}
 }
 
+func TestConfigMisplacedGlobalInDependencyCondition(t *testing.T) {
+	ctx := sessionFixture(t).ctx
+	app := ctx.DepGraph.Packages["//app"]
+	app.Deps = []string{"//dep"}
+	declareBoard := func(c *api.ConfigContext) {
+		c.GlobalOption("board").SetDefault("revA").SetValues("revA", "revB")
+	}
+	app.Pkg.OnConfig(declareBoard)
+	app.Pkg.AddRequiresIf(api.Eq("board", "revB"), "//dep")
+	ctx.DepGraph.Packages["//dep"].Pkg.OnConfig(declareBoard)
+	ctx.Config.Global.Toolchain = "host"
+	ctx.Config.SetOption("", "debug_info", "off")
+	ctx.Config.SetOption("//app", "board", "private.value")
+	ctx.Config.SetOption("//app", "another_key", true)
+	ctx.Config.SetOption("//dep", "board", "private.value")
+	if err := ApplyConfigured(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const want = "entries.//app.options.board: option is global; set it under global.options instead"
+	check := func(stage string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(strings.ToLower(err.Error()), "private.value") {
+			t.Errorf("%s: expected %q without the value, got %v", stage, want, err)
+		}
+	}
+	_, err := BuildMultiUnitPlan(ctx, BuildOptions{})
+	check("build", err)
+	if globals := ReportGlobalValues(ctx); globals["debug_info"] != "off" || globals["board"] != "revA" {
+		t.Errorf("wrong global facts for the failure report: %v", globals)
+	}
+	_, err = InspectProject(ctx, ProjectInspectOptions{Inspect: InspectOptions{FilterDeps: true}, IncludeTargets: true})
+	check("inspect", err)
+	_, err = InspectProject(ctx, ProjectInspectOptions{Inspect: InspectOptions{FilterDeps: true, ReadOnly: true}})
+	check("inspect --no-targets", err)
+	_, err = InspectProject(ctx, ProjectInspectOptions{Inspect: InspectOptions{FilterDeps: true, ConfigOnly: true}})
+	check("query config", err)
+	_, err = ValidateConfigStrict(ctx)
+	check("config check", err)
+	preview, _ := NewConfigPreviewer(ctx)(ctx.Config)
+	check("preview", preview.Err)
+
+	ctx.Config.UnsetOption("//app", "board")
+	ctx.Config.UnsetOption("//app", "another_key")
+	if _, err := BuildMultiUnitPlan(ctx, BuildOptions{}); err != nil {
+		t.Errorf("inactive //dep entry blocked build: %v", err)
+	}
+}
+
 func TestConfigPrebindReportPreservesValidValues(t *testing.T) {
 	for _, tc := range []struct{ key, raw, want string }{
 		{"legacy_key", "private-value", "unknown global option"},
@@ -125,7 +173,7 @@ func TestConfigActiveOptionKeysMatchStrictCheck(t *testing.T) {
 		{"//app", "wfi", "entries.//app.options.wfi: unknown option (available: lan, wifi)"},
 		{"//app", "level", "entries.//app.options.level: option is global"},
 		{"//app", "optimization", "entries.//app.options.optimization: option is global"},
-		{"", "levle", "global.options.levle: unknown global option (available: "},
+		{"", "levle", "global.options.levle: unknown global option (available: assertions, debug_info, level, optimization)"},
 		{"", "toolchain", "global.options.toolchain: set global.toolchain"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {

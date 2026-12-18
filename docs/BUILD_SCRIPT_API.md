@@ -990,6 +990,8 @@ func MatchVersion(available []string, constraint string) (string, bool)
 
 `build` 和 `inspect` 按构建单元检查全局选项和生效构建包的选项名，未知键会报错并列出可用选项。普通全局选项放在 `global.options`，工程工具链放在 `global.toolchain`；包级 `toolchain`、`target_os` 和 `target_triple` 的既有规则不变。`shared` 只在对应构建包生效的单元提供默认值。例如，只有 `app` 声明全局选项 `board` 时，`shared.global.options.board` 和广播 `-s board=revC` 都只在 `app` 生效；显式 `-s @boot:board=revC` 会报错，即使共享配置中已有 `board`。整个工作区未声明的共享全局选项仍会报错。选项类型、枚举值和全局宏导出错误用选项名定位，不回显错误输入。合法选项值仍可出现在检查结果和构建报告中，不要用构建选项传递密钥。
 
+如果 `//app` 用全局选项 `board` 判断条件依赖，仍应在 `global.options.board` 设置它。遇到 `entries.//app.options.board: option is global` 时，把该选项移到 `global.options`，不要在包条目里修改它的值。
+
 指定 `--unit` 时，选项名检查范围包括所选单元与实际依赖的上游单元。试探不存在的可选输出不会引入生产单元；`inspect --no-targets` 不声明目标，只检查所选单元。升级前或在 CI 中运行 `vmake config check --all` 预检所有配置，它还会检查包是否存在、是否可达以及目标声明。
 
 ## 全局选项

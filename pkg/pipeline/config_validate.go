@@ -26,6 +26,32 @@ func validateConfigValueTypes(ctx *RuntimeContext, needed NeededSet) error {
 	return validateConfigValuesInternal(ctx, needed, false, true)
 }
 
+func validateConditionConfig(ctx *RuntimeContext, pkgName string) error {
+	if err := validateConfigValueTypes(ctx, NeededSet{pkgName: true}); err != nil {
+		return err
+	}
+	for _, key := range ordinaryEntryOptionKeys(ctx, pkgName) {
+		if opt := ctx.facts().options[pkgName][key]; opt != nil && opt.IsGlobal() {
+			return misplacedGlobalOption(pkgName, key)
+		}
+	}
+	return nil
+}
+
+func ordinaryEntryOptionKeys(ctx *RuntimeContext, pkgName string) []string {
+	if ctx.Config == nil || ctx.Config.Entries[pkgName] == nil {
+		return nil
+	}
+	keys := slices.Sorted(maps.Keys(ctx.Config.Entries[pkgName].Options))
+	return slices.DeleteFunc(keys, func(k string) bool {
+		return k == api.ToolchainOptionName || k == api.TargetOSOptionName || k == api.TargetTripleOptionName
+	})
+}
+
+func misplacedGlobalOption(pkgName, key string) error {
+	return fmt.Errorf("entries.%s.options.%s: option is global; set it under global.options instead", pkgName, key)
+}
+
 func validateOptionKeys(ctx *RuntimeContext, needed NeededSet) error {
 	if ctx == nil {
 		return nil
@@ -223,6 +249,7 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 			}
 			if ctx.facts().globalOptions[k] == nil {
 				avail := slices.Sorted(maps.Keys(ctx.facts().globalOptions))
+				avail = slices.DeleteFunc(avail, func(key string) bool { return key == api.ToolchainOptionName })
 				issues = append(issues, fmt.Sprintf("global.options.%s: unknown global option (available: %s)", k, strings.Join(avail, ", ")))
 			}
 		}
@@ -266,13 +293,10 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 			continue
 		}
 		pkgOpts := ctx.facts().options[pkgName]
-		for _, k := range slices.Sorted(maps.Keys(entry.Options)) {
-			if k == api.ToolchainOptionName || k == api.TargetOSOptionName || k == api.TargetTripleOptionName {
-				continue
-			}
+		for _, k := range ordinaryEntryOptionKeys(ctx, pkgName) {
 			opt := pkgOpts[k]
 			if (opt != nil && opt.IsGlobal()) || (opt == nil && ctx.facts().globalOptions[k] != nil) {
-				issues = append(issues, fmt.Sprintf("entries.%s.options.%s: option is global; set it under global.options instead", pkgName, k))
+				issues = append(issues, misplacedGlobalOption(pkgName, k).Error())
 				continue
 			}
 			if opt == nil {
