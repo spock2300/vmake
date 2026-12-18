@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/internal/storage"
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -91,10 +92,10 @@ func (ws *LoadedWorkspace) Workbench() *config.Workbench {
 }
 
 func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, error) {
-	return ws.evaluate(opts, buildTools)
+	return ws.evaluate(opts, buildTools, false)
 }
 
-func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess) ([]*EvaluatedUnit, error) {
+func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess, deferOptionKeys bool) ([]*EvaluatedUnit, error) {
 	if ws == nil || ws.root == nil {
 		return nil, fmt.Errorf("workspace is not initialized")
 	}
@@ -119,7 +120,11 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 
 	unitsByName := make(map[string]*RuntimeContext, len(resolved.Units))
 	for _, uSpec := range resolved.Units {
-		unitsByName[uSpec.Name] = newUnitRuntimeContext(root, uSpec)
+		uCtx := newUnitRuntimeContext(root, uSpec)
+		if resolved.MultiUnit {
+			uCtx.filterableGlobals = ws.sharedAndBroadcastKeys(uSpec)
+		}
+		unitsByName[uSpec.Name] = uCtx
 	}
 
 	if len(opts.Overrides) > 0 {
@@ -135,7 +140,7 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 		if err := ApplyConfigured(uCtx); err != nil {
 			return nil, unitErr(uName, err)
 		}
-		pre, err := prepareBuildUnit(uCtx, opts.LogFilter, access)
+		pre, err := prepareBuildUnit(uCtx, opts.LogFilter, access, deferOptionKeys)
 		if err != nil {
 			return nil, unitErr(uName, err)
 		}
@@ -149,6 +154,20 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 		})
 	}
 	return out, nil
+}
+
+func (ws *LoadedWorkspace) sharedAndBroadcastKeys(unit *config.ResolvedUnit) map[string]bool {
+	keys := make(map[string]bool)
+	for key := range ws.staticFacts.globalOptions {
+		switch key {
+		case api.TargetOSOptionName, api.TargetTripleOptionName, api.ToolchainOptionName:
+			continue
+		}
+		if !unit.Config.HasExplicitOption("", key) || unit.GlobalOptionOnlyFromShared(key) {
+			keys[key] = true
+		}
+	}
+	return keys
 }
 
 func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string]*RuntimeContext, overrides []EphemeralOverride) error {
@@ -172,6 +191,9 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 			uCtx := units[o.Unit]
 			if uCtx == nil {
 				return fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(resolved.UnitOrder, ", "))
+			}
+			if o.Pkg == "" {
+				delete(uCtx.filterableGlobals, o.Opt)
 			}
 			if err := apply(o.Unit, o); err != nil {
 				return err

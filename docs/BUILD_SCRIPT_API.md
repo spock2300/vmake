@@ -297,7 +297,7 @@ func (p *Package) SelectVersionMulti(constraints []string) (string, error)  // �
 
 脚本上下文（Config/Build/Install/Clean）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。
 
-`OnBuild` 和 `OnConfigureDeps` 中的值访问器还接受 `<pkg>:<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的解析结果（entry override → `OnConfigureDeps` 派生默认值 → 声明默认值 → global fallback），不是 owner 在 `SetOnApply`/`OnBuild` 中派生的值。全局选项的限定读取同样使用 owner 包的生效值（含该包的 `entries.<pkg>.options` override），因此可能不同于读取方包内的裸名读取；`target_os`/`target_triple` 即使没有包声明也能解析。捕获 `BuildContext` 的 `SetBuildFunc` 闭包也可读取跨包选项。`OnConfig`、`OnApply`、`OnInstall`、`OnClean` 中的跨包读取会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 或 `:` 会被拒绝；跨包读取是只读的。
+`OnBuild` 和 `OnConfigureDeps` 中的值访问器还接受 `<pkg>:<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的包级选项 entry、`OnConfigureDeps` 派生默认值、声明默认值，再回退到全局值，不读取 owner 在 `SetOnApply`/`OnBuild` 中派生的值。限定读取全局选项不表示可以用包级 entry 覆盖它。`target_os`/`target_triple` 即使没有包声明也能解析。捕获 `BuildContext` 的 `SetBuildFunc` 闭包也可读取跨包选项。`OnConfig`、`OnApply`、`OnInstall`、`OnClean` 中的跨包读取会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 或 `:` 会被拒绝；跨包读取是只读的。
 
 ```go
 // 值读取（优先配置值，其次默认值）
@@ -988,6 +988,16 @@ func MatchVersion(available []string, constraint string) (string, bool)
 | `--keep-going` | `-k` | 某目标失败后继续构建当前及后续构建单元的独立目标，跳过依赖失败产物的目标，最终返回失败 |
 | `--explain` | | 输出编译/链接目标重建原因 |
 
+## 构建配置校验与升级
+
+`configs/**/*.json` 仍使用 `"version":"1"`，`extends` 继承和 `null` 清除语义不变。加载时，所有层级的配置对象都拒绝未知字段；`entries` 中每个非空条目必须是对象，只允许 `options`、`kconfig` 和 `selected_preset`。按报错中的位置和允许字段修正拼写，例如把 `option` 改成 `options`。删除旧的 `entries.<pkg>.version`，改用 `vmake deps pin` 或 `vmake deps update` 管理依赖版本。
+
+`build` 和 `inspect` 按构建单元检查全局选项和生效构建包的选项名，未知键会报错并列出可用选项。普通全局选项放在 `global.options`，工程工具链放在 `global.toolchain`；包级 `toolchain`、`target_os` 和 `target_triple` 的既有规则不变。`shared` 只在对应构建包生效的单元提供默认值。例如，只有 `app` 声明全局选项 `board` 时，`shared.global.options.board` 和广播 `-s board=revC` 都只在 `app` 生效；显式 `-s @boot:board=revC` 会报错，即使共享配置中已有 `board`。整个工作区未声明的共享全局选项仍会报错。选项类型、枚举值和全局宏导出错误用选项名定位，不回显错误输入。合法选项值仍可出现在检查结果和构建报告中，不要用构建选项传递密钥。
+
+如果 `//app` 用全局选项 `board` 判断条件依赖，仍应在 `global.options.board` 设置它。遇到 `entries.//app.options.board: option is global` 时，把该选项移到 `global.options`，不要在包条目里修改它的值。
+
+指定 `--unit` 时，选项名检查范围包括所选单元与实际依赖的上游单元。试探不存在的可选输出不会引入生产单元；`inspect --no-targets` 不声明目标，只检查所选单元。升级前或在 CI 中运行 `vmake config check --all` 预检所有配置，它还会检查包是否存在、是否可达以及目标声明。
+
 ## 全局选项
 
 内置全局选项（`pkg/api/global.go`）：
@@ -1065,7 +1075,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 | `debug_info` | `on` `off` | `on` | `-g` |
 | `assertions` | `on` `off` | `on` | `off` 时定义 `NDEBUG`（`assert` 失效） |
 
-默认是未优化的调试构建（`-O0 -g`，无 `NDEBUG`）。发布型构建是 `--set optimization=2 --set assertions=off`；`-O2 -g` 只需 `--set optimization=2`；`-Os` 是 `--set optimization=s`。轴值只替换自己那一个轴，彼此不影响。编译标志只从全局轴值解析：`entries.<pkg>.options.optimization` 只影响该包的 CMake 配置，不改该包的编译标志（已知缺口）。`NDEBUG` 是 vmake 唯一拥有的断言开关；`-DDEBUG` 属于项目自定义宏，需自己 `AddDefines`。CMake 配置由 `optimization`/`debug_info` 推导：Debug（`0`+`on`）、RelWithDebInfo（优化+`on`）、MinSizeRel（`s`+`off`）、Release（其余）。
+默认是未优化的调试构建（`-O0 -g`，无 `NDEBUG`）。发布型构建是 `--set optimization=2 --set assertions=off`；`-O2 -g` 只需 `--set optimization=2`；`-Os` 是 `--set optimization=s`。轴值只替换自己那一个轴，彼此不影响。构建轴是全局选项：把 `entries.<pkg>.options.optimization` 移到 `global.options.optimization`。`NDEBUG` 是 vmake 唯一拥有的断言开关；`-DDEBUG` 属于项目自定义宏，需自己 `AddDefines`。CMake 配置由 `optimization`/`debug_info` 推导：Debug（`0`+`on`）、RelWithDebInfo（优化+`on`）、MinSizeRel（`s`+`off`）、Release（其余）。
 
 ```go
 func ResolveBuildAxes(values map[string]any) BuildAxes    // 全局轴值覆盖 0/on/on 默认值
@@ -1130,7 +1140,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 这是全局投影，与包内 `GenerateConfigDefines` 的展开相互独立；依赖其他选项的复杂条件（如 `wifi || ble` 才定义某宏）仍可把两个选项导出为同名宏（同值去重），或使用 `SetOnApply`。
 
-包级 entry（`entries.<pkg>.options`）里为全局选项保留的显式值在该包内仍然优先于全局值，但导出的宏始终使用全局值；把选项从包级迁移为全局时应删除旧的包级值。导出宏按所有已加载包声明的全局选项生成，不受 `FilterDeps` 裁剪影响（与全局选项本身的语义一致）。
+全局宏按本单元生效的全局选项生成。把选项从包级改为全局后，应将配置值从 `entries.<pkg>.options` 迁至 `global.options`。
 
 ## 工具函数
 

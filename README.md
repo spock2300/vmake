@@ -336,7 +336,10 @@ vmake config explain //lib --goal active --check      # Preview and validate sug
 vmake config use <file.json>                          # Select an existing configuration
 vmake config copy <file.json>                         # Copy the active configuration without switching
 vmake config describe [text]                          # Print or set the active configuration's description
+vmake config check --all                              # Validate tracked configs and target declarations
 ```
+
+Configuration JSON rejects unknown object fields. Unknown option keys in active package entries or `global.options` fail `build` and `inspect`; global options must be stored under `global.options`, while inactive shared entries remain unit-filtered. To migrate older configs, remove obsolete `entries.<pkg>.version`, correct renamed fields/options, and move ordinary package-level global overrides into `global.options` (supported package `toolchain` and project-target option scopes are unchanged) before rebuilding. Use `vmake deps pin`/`vmake deps update` for dependency versions. Run `vmake config check --all` to find issues across tracked profiles.
 
 ### Toolchain Management
 

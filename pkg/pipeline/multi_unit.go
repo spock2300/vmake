@@ -140,7 +140,7 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 		Resolved:  resolved,
 		Overrides: opts.Overrides,
 		LogFilter: !plan.MultiUnit,
-	}, access)
+	}, access, plan.MultiUnit)
 	if err != nil {
 		return nil, err
 	}
@@ -218,12 +218,12 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 		return nil, err
 	}
 
+	var decl *unitDeclarator
 	if len(opts.Units) > 0 {
-		closure, err := plan.newDeclarator(declaratorOptions{}).computeClosure(opts.Units)
-		if err != nil {
-			return nil, err
-		}
-		plan.Active = closure
+		decl = plan.newDeclarator(declaratorOptions{})
+	}
+	if err := plan.selectActiveUnits(decl); err != nil {
+		return nil, err
 	}
 
 	if err := plan.prepareSharedSources(); err != nil {
@@ -239,6 +239,33 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 		result.filteredPlan = plan
 	}
 	return result, err
+}
+
+func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
+	if !p.MultiUnit {
+		return nil
+	}
+	if len(p.Opts.Units) > 0 {
+		if decl == nil {
+			p.Active = dedupeStrings(p.Opts.Units)
+		} else {
+			closure, err := decl.computeClosure(p.Opts.Units)
+			if err != nil {
+				return err
+			}
+			p.Active = closure
+		}
+	}
+	for _, name := range p.Active {
+		u := p.Units[name]
+		if u == nil {
+			continue
+		}
+		if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
+			return p.unitError(name, err)
+		}
+	}
+	return nil
 }
 
 // Extra installs can reference any package or unit. Include declarations

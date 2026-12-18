@@ -140,7 +140,7 @@ func ApplyConfigured(ctx *RuntimeContext) (err error) {
 	if err := applyAllConfigCallbacks(ctx); err != nil {
 		return err
 	}
-	return updateGlobalMacroDefines(ctx)
+	return setGlobalMacroDefines(ctx, preliminaryGlobalValues(ctx))
 }
 
 func Configure(ctx *RuntimeContext) error {
@@ -342,13 +342,16 @@ func collectGlobalMacroDefines(opts map[string]*api.Option, vals map[string]any)
 		val = api.NormalizeOptionValue(opt, val)
 		optionDefines, err := opt.MacroDefines(val)
 		if err != nil {
-			return nil, err
+			if valueErr := validateDeclaredOptionValue(opt, val); valueErr != nil {
+				return nil, fmt.Errorf("global.options.%s: %w", name, valueErr)
+			}
+			return nil, fmt.Errorf("global.options.%s: invalid C macro name; check SetMacroName and the option value", name)
 		}
 		for _, define := range optionDefines {
 			macro, _, _ := strings.Cut(define, "=")
 			if prev, exists := definesByName[macro]; exists {
 				if prev != define {
-					return nil, fmt.Errorf("global macro %s conflicts between options %s and %s (%q vs %q)", macro, owners[macro], name, prev, define)
+					return nil, fmt.Errorf("macro conflict between global.options.%s and global.options.%s; use distinct macro names", owners[macro], name)
 				}
 				continue
 			}
@@ -388,12 +391,22 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 	if err != nil {
 		return fmt.Errorf("global options error: %w", err)
 	}
+	if needed != nil && ctx.Config != nil && ctx.Config.Global != nil {
+		for key := range ctx.Config.Global.Options {
+			if ctx.filterableGlobals[key] && facts.globalOptions[key] == nil {
+				delete(ctx.Config.Global.Options, key)
+			}
+		}
+	}
 	ctx.invalidateConfigValues()
 	return nil
 }
 
 func updateGlobalMacroDefines(ctx *RuntimeContext) error {
-	values := ctx.Values().BuildGlobalValues()
+	return setGlobalMacroDefines(ctx, ctx.Values().BuildGlobalValues())
+}
+
+func setGlobalMacroDefines(ctx *RuntimeContext, values map[string]any) error {
 	defines, err := collectGlobalMacroDefines(ctx.facts().globalOptions, values)
 	if err != nil {
 		return fmt.Errorf("global option macro export: %w", err)

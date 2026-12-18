@@ -39,7 +39,7 @@ build directory when known; they do not verify action or output freshness.
 vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
 ```
 
-`--no-targets` skips `OnBuild` target declaration for every package. With `--unit`, only the named units are reported; omit `--no-targets` to include upstream artifact producers.
+`--no-targets` skips `OnBuild` target declaration for every package. With `--unit`, only the named units are reported; omit `--no-targets` to include upstream artifact producers. An unknown option key in an active producer fails inspection. A missing optional output does not pull that producer into the selection.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.

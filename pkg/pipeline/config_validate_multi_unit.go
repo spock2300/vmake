@@ -16,7 +16,7 @@ func validateMultiUnitConfigStrict(ctx *RuntimeContext, access toolchainAccess) 
 
 func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator) []string {
 	var issues []string
-	for _, uName := range plan.Resolved.UnitOrder {
+	for _, uName := range plan.Active {
 		u := plan.Units[uName]
 		if u == nil {
 			continue

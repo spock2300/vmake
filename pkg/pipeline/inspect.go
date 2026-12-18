@@ -107,14 +107,22 @@ func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (*Inspection, 
 	if ctx == nil {
 		return nil, fmt.Errorf("project dependency graph is not initialized")
 	}
-	return inspectWithSession(ctx, opts, build.NewSession(ctx.Context))
+	return inspectWithSession(ctx, nil, opts, build.NewSession(ctx.Context))
 }
 
-func inspectWithSession(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (_ *Inspection, err error) {
+func inspectWithSession(ctx *RuntimeContext, pre *buildPrelude, opts InspectOptions, session *build.Session) (_ *Inspection, err error) {
 	defer scriptcall.Recover(&err)
-	pre, err := prepareInspectUnit(ctx, opts, session)
-	if err != nil {
-		return nil, err
+	if pre == nil {
+		pre, err = prepareInspectUnit(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !opts.ConfigOnly && !opts.ReadOnly {
+		pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, pre.cfg.toolDemand)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var layoutsFor NeededSet
 	if opts.FilterDeps {

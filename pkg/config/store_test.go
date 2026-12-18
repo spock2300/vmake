@@ -203,6 +203,51 @@ func TestParseSetAndUnsetFlags(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsUnknownConfigFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, where, allowed string
+	}{
+		{"single", `{"bogus":"private-value"}`, `unknown top-level field "bogus"`, "version, description, extends, root, roots, global, entries"},
+		{"entries typo", `{"entires":{}}`, `unknown top-level field "entires"`, "entries"},
+		{"units typo", `{"untis":{"fw":{"root":"//"}}}`, `unknown top-level field "untis"`, "entries"},
+		{"multi", `{"units":{"fw":{"root":"//"}},"bogus":true}`, `unknown top-level field "bogus" in multi-unit`, "shared, units"},
+		{"global", `{"global":{"option":{}}}`, `unknown field "option" in global configuration`, "toolchain, options"},
+		{"entry", `{"entries":{"//app":{"option":{"x":"private-value"}}}}`, `entry "//app": unknown field "option" in package configuration`, "options, kconfig, selected_preset"},
+		{"obsolete version", `{"entries":{"//app":{"version":"private-value"}}}`, `entry "//app": unknown field "version"`, "options, kconfig, selected_preset"},
+		{"unit", `{"units":{"fw":{"globals":{}}}}`, `unit "fw": unknown field "globals" in unit configuration`, "extends, root, roots, install, global, entries"},
+		{"unit entry", `{"units":{"fw":{"entries":{"//app":{"preset":"private-value"}}}}}`, `unit "fw": unit entries: entry "//app": unknown field "preset"`, "selected_preset"},
+		{"shared", `{"units":{"fw":{}},"shared":{"entires":{}}}`, `unknown field "entires" in shared configuration`, "global, entries"},
+		{"shared entry", `{"units":{"fw":{}},"shared":{"entries":{"//lib":{"preset":"private-value"}}}}`, `shared entries: entry "//lib": unknown field "preset"`, "selected_preset"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeJSON(t, t.TempDir(), "config.json", tc.data))
+			if err == nil || !strings.Contains(err.Error(), tc.where) || !strings.Contains(err.Error(), "allowed: ") || !strings.Contains(err.Error(), tc.allowed+")") || strings.Contains(err.Error(), "private-value") {
+				t.Fatalf("expected %q and allowed fields ending in %q, got %v", tc.where, tc.allowed, err)
+			}
+		})
+	}
+}
+
+func TestLoadReportsMalformedConfigObjects(t *testing.T) {
+	for _, tc := range []struct{ data, where string }{
+		{`[]`, "expected a JSON object"},
+		{`{"global":"private-value"}`, "global: expected a JSON object"},
+		{`{"entries":[]}`, "entries: expected a JSON object"},
+		{`{"global":{"options":false}}`, "global.options: expected a JSON object"},
+		{`{"entries":{"//app":{"options":"private-value"}}}`, `entry "//app": entry.options: expected a JSON object`},
+		{`{"entries":{"//app":{"kconfig":false}}}`, `entry "//app": entry.kconfig`},
+		{`{"entries":{"//app":{"selected_preset":[]}}}`, `entry "//app": entry.selected_preset`},
+		{`{"units":[]}`, "units: expected a JSON object"},
+		{`{"units":{"fw":true}}`, `unit "fw": expected a JSON object`},
+		{`{"units":{"fw":{}},"shared":[]}`, "shared: expected a JSON object"},
+	} {
+		_, err := Load(writeJSON(t, t.TempDir(), "config.json", tc.data))
+		if err == nil || !strings.Contains(err.Error(), tc.where) || strings.Contains(err.Error(), "private-value") {
+			t.Errorf("expected %q without the value, got %v", tc.where, err)
+		}
+	}
+}
+
 func TestLoadRejectsRemovedModeField(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")

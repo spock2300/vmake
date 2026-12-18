@@ -858,7 +858,7 @@ func Main(p *api.Package) {
 
 	// Multi-unit deps check honors -s overrides (invalid override rejected instead of ignored)
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "check", "-s", "@app://app:mode=bogus")
-	if code == 0 || !strings.Contains(stderr, "bogus") {
+	if code != 2 || !strings.Contains(stderr, `unit "app": //app:mode: invalid choice (available: normal, fast)`) || strings.Contains(stderr, "bogus") {
 		t.Fatalf("deps check should reject invalid -s override on multi-unit config: code=%d stderr=%q", code, stderr)
 	}
 }
