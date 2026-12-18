@@ -90,15 +90,18 @@ const removedModeField = "mode"
 func unmarshalRawObject(data []byte) (map[string]json.RawMessage, error) {
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(data, &rawMap); err != nil {
+		if _, ok := err.(*json.UnmarshalTypeError); ok {
+			return nil, fmt.Errorf("expected a JSON object")
+		}
 		return nil, err
 	}
 	return rawMap, nil
 }
 
 func rejectUnknownFields(rawMap map[string]json.RawMessage, errFmt string, allowed ...string) error {
-	for k := range rawMap {
+	for _, k := range slices.Sorted(maps.Keys(rawMap)) {
 		if !slices.Contains(allowed, k) {
-			return fmt.Errorf(errFmt, k)
+			return fmt.Errorf(errFmt+" (allowed: %s)", k, strings.Join(allowed, ", "))
 		}
 	}
 	return nil
@@ -121,15 +124,18 @@ func unmarshalClearable[T any](rawMap map[string]json.RawMessage, cleared *map[s
 		return nil
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
-		if errPrefix != "" {
-			return fmt.Errorf("%s: %w", errPrefix, err)
+		if field == "options" {
+			if raw[0] != '{' {
+				return fmt.Errorf("%s: expected a JSON object", errPrefix)
+			}
+			return fmt.Errorf("%s: invalid option value", errPrefix)
 		}
-		return err
+		return fmt.Errorf("%s: %w", errPrefix, err)
 	}
 	return nil
 }
 
-func unmarshalClearableEntries(rawMap map[string]json.RawMessage, cleared *map[string]bool, strict bool, errPrefix string, dst *map[string]*EntryConfig) error {
+func unmarshalClearableEntries(rawMap map[string]json.RawMessage, cleared *map[string]bool, errPrefix string, dst *map[string]*EntryConfig) error {
 	raw, ok := rawMap["entries"]
 	if !ok {
 		return nil
@@ -138,12 +144,9 @@ func unmarshalClearableEntries(rawMap map[string]json.RawMessage, cleared *map[s
 		markCleared(cleared, "entries")
 		return nil
 	}
-	entries, err := unmarshalEntriesMap(raw, strict)
+	entries, err := unmarshalEntriesMap(raw)
 	if err != nil {
-		if errPrefix != "" {
-			return fmt.Errorf("%s: %w", errPrefix, err)
-		}
-		return err
+		return fmt.Errorf("%s: %w", errPrefix, err)
 	}
 	*dst = entries
 	return nil
@@ -166,7 +169,8 @@ func (g *GlobalConfig) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("global.%s was removed; set global.options.%s (0-3, s), %s (on/off) and %s (on/off) instead",
 			removedModeField, api.OptimizationOptionName, api.DebugInfoOptionName, api.AssertionsOptionName)
 	}
-	if err := rejectUnknownFields(rawMap, "unknown field %q in global configuration", "toolchain", "options", removedModeField); err != nil {
+	delete(rawMap, removedModeField)
+	if err := rejectUnknownFields(rawMap, "unknown field %q in global configuration", "toolchain", "options"); err != nil {
 		return err
 	}
 
@@ -211,6 +215,9 @@ func (e *EntryConfig) IsEmpty() bool {
 func (e *EntryConfig) UnmarshalJSON(data []byte) error {
 	rawMap, err := unmarshalRawObject(data)
 	if err != nil || rawMap == nil {
+		return err
+	}
+	if err := rejectUnknownFields(rawMap, "unknown field %q in package configuration", "options", "kconfig", "selected_preset"); err != nil {
 		return err
 	}
 	*e = EntryConfig{Options: make(map[string]any)}
@@ -269,12 +276,15 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("invalid null config content")
 	}
 
-	_, isMultiRaw := rawMap["units"]
-	if isMultiRaw {
-		if err := rejectUnknownFields(rawMap, "unknown top-level field %q in multi-unit configuration",
-			"version", "description", "extends", "root", "roots", "global", "entries", "shared", "units"); err != nil {
+	fields := []string{"version", "description", "extends", "root", "roots", "global", "entries"}
+	if _, multi := rawMap["units"]; multi {
+		if err := rejectUnknownFields(rawMap, "unknown top-level field %q in multi-unit configuration", append(fields, "shared", "units")...); err != nil {
 			return err
 		}
+	} else if _, shared := rawMap["shared"]; shared {
+		return fmt.Errorf("single-unit configuration must not declare top-level shared (allowed: %s)", strings.Join(fields, ", "))
+	} else if err := rejectUnknownFields(rawMap, "unknown top-level field %q in single-unit configuration", fields...); err != nil {
+		return err
 	}
 
 	*cfg = *newConfigFile()
@@ -307,34 +317,30 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "roots", "roots", &cfg.Roots); err != nil {
 		return err
 	}
-	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "global", "", &cfg.Global); err != nil {
+	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "global", "global", &cfg.Global); err != nil {
 		return err
 	}
 	if cfg.ClearedFields["global"] {
 		cfg.Global = nil
 	}
-	if err := unmarshalClearableEntries(rawMap, &cfg.ClearedFields, isMultiRaw, "", &cfg.Entries); err != nil {
+	if err := unmarshalClearableEntries(rawMap, &cfg.ClearedFields, "entries", &cfg.Entries); err != nil {
 		return err
 	}
-	if _, ok := rawMap["shared"]; ok {
-		if !isMultiRaw {
-			return fmt.Errorf("single-unit configuration must not declare top-level shared")
-		}
-		if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "shared", "shared", &cfg.Shared); err != nil {
-			return err
-		}
+	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "shared", "shared", &cfg.Shared); err != nil {
+		return err
 	}
 	if raw, ok := rawMap["units"]; ok {
 		cfg.HasUnitsField = true
 		if isJSONNull(raw) {
 			return fmt.Errorf("units must be a JSON object, not null")
 		}
-		var rawUnits map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &rawUnits); err != nil {
+		rawUnits, err := unmarshalRawObject(raw)
+		if err != nil {
 			return fmt.Errorf("units: %w", err)
 		}
 		cfg.Units = make(map[string]*UnitConfig, len(rawUnits))
-		for name, rawUnit := range rawUnits {
+		for _, name := range slices.Sorted(maps.Keys(rawUnits)) {
+			rawUnit := rawUnits[name]
 			if err := ValidateUnitName(name); err != nil {
 				return err
 			}

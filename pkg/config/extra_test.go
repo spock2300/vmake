@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -87,17 +88,11 @@ func TestUnmarshalJSONEntryParseFailure(t *testing.T) {
 			"bad": "not-an-object"
 		}
 	}`
-	_ = os.WriteFile(path, []byte(data), 0644)
-
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
+	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+		t.Fatal(err)
 	}
-	if _, exists := cfg.Entries["good"]; !exists {
-		t.Error("good entry should be loaded")
-	}
-	if _, exists := cfg.Entries["bad"]; exists {
-		t.Error("bad entry should be silently skipped (per store.go:66)")
+	if cfg, err := Load(path); cfg != nil || err == nil || !strings.Contains(err.Error(), `entry "bad"`) || !strings.Contains(err.Error(), "JSON object") {
+		t.Fatalf("expected an entry-specific object error, got %v", err)
 	}
 }
 

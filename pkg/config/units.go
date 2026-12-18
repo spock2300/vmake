@@ -64,7 +64,7 @@ func (s *SharedConfig) UnmarshalJSON(data []byte) error {
 	if err := unmarshalClearable(rawMap, &s.ClearedFields, "global", "shared global", &s.Global); err != nil {
 		return err
 	}
-	return unmarshalClearableEntries(rawMap, &s.ClearedFields, true, "shared entries", &s.Entries)
+	return unmarshalClearableEntries(rawMap, &s.ClearedFields, "shared entries", &s.Entries)
 }
 
 func (s *SharedConfig) MarshalJSON() ([]byte, error) {
@@ -143,7 +143,7 @@ func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 	if err := unmarshalClearable(rawMap, &u.ClearedFields, "global", "unit global", &u.Global); err != nil {
 		return err
 	}
-	return unmarshalClearableEntries(rawMap, &u.ClearedFields, true, "unit entries", &u.Entries)
+	return unmarshalClearableEntries(rawMap, &u.ClearedFields, "unit entries", &u.Entries)
 }
 
 func (u *UnitConfig) MarshalJSON() ([]byte, error) {
@@ -165,23 +165,21 @@ func isJSONNull(raw json.RawMessage) bool {
 	return strings.TrimSpace(string(raw)) == "null"
 }
 
-func unmarshalEntriesMap(raw json.RawMessage, strict bool) (map[string]*EntryConfig, error) {
-	var rawEntries map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &rawEntries); err != nil {
+func unmarshalEntriesMap(raw json.RawMessage) (map[string]*EntryConfig, error) {
+	rawEntries, err := unmarshalRawObject(raw)
+	if err != nil {
 		return nil, err
 	}
 	entries := make(map[string]*EntryConfig, len(rawEntries))
-	for name, rawEntry := range rawEntries {
+	for _, name := range slices.Sorted(maps.Keys(rawEntries)) {
+		rawEntry := rawEntries[name]
 		if isJSONNull(rawEntry) {
 			entries[name] = nil
 			continue
 		}
 		var entry EntryConfig
 		if err := json.Unmarshal(rawEntry, &entry); err != nil {
-			if strict {
-				return nil, fmt.Errorf("entry %q: %w", name, err)
-			}
-			continue
+			return nil, fmt.Errorf("entry %q: %w", name, err)
 		}
 		entries[name] = &entry
 	}
