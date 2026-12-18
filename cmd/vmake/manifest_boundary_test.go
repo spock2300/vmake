@@ -64,15 +64,23 @@ func TestManifestDoesNotTouchEnclosingRepo(t *testing.T) {
 	project, state := filepath.Join(outer, "project"), filepath.Join(root, "state")
 	writeManifestPathModule(t, project, state)
 	sub := filepath.Join(project, "modules")
-	if got := manifestGit(t, sub, "rev-parse", "--show-toplevel"); filepath.FromSlash(got) != outer {
-		t.Fatalf("unbounded discovery = %q, want disposable enclosing repo %q", got, outer)
-	}
 	run := func(cwd, wantError string, args ...string) {
 		t.Helper()
-		out, stderr, code := runSubprocess(t, cwd, state, []string{"VMAKE_TRUST_ALL=1"}, args...)
+		cmd := newSubprocess(t, "TestExtensionBootstrapChild", cwd, []string{"VMAKE_TEST_EXT_DIR=" + state, "VMAKE_TRUST_ALL=1"}, args...)
+		for i, kv := range cmd.Env {
+			if strings.HasPrefix(kv, "GIT_CEILING_DIRECTORIES=") {
+				cmd.Env[i] = "GIT_CEILING_DIRECTORIES=" + root
+			}
+		}
+		probe := exec.Command("git", gitcmd.Args("rev-parse", "--show-toplevel")...)
+		probe.Dir, probe.Env = sub, cmd.Env
+		if got, err := probe.CombinedOutput(); err != nil || filepath.FromSlash(strings.TrimSpace(string(got))) != outer {
+			t.Fatalf("unbounded discovery = %q (%v), want disposable enclosing repo %q", got, err, outer)
+		}
+		out, err := cmd.CombinedOutput()
 		untouched()
-		if wantError == "" && code != 0 || wantError != "" && (code == 0 || !strings.Contains(out+stderr, wantError)) {
-			t.Fatalf("%v in %s: exit %d, want %q: %s%s", args, cwd, code, wantError, out, stderr)
+		if wantError == "" && err != nil || wantError != "" && (err == nil || !strings.Contains(string(out), wantError)) {
+			t.Fatalf("%v in %s: %v, want %q: %s", args, cwd, err, wantError, out)
 		}
 	}
 	run(root, "", "-C", project, "build", "-i", "-y", "--toolchain", "healthy")
@@ -102,7 +110,12 @@ func TestManifestDoesNotTouchEnclosingRepo(t *testing.T) {
 	if err := jsonio.Save(forged, mf); err != nil {
 		t.Fatal(err)
 	}
+	sentinel := filepath.Join(project, "install", "keep")
+	writeExtensionFile(t, sentinel, "previous installation")
 	run(root, "enclosing repository", "-C", project, "build", "--manifest", forged, "-i", "-y", "--toolchain", "healthy")
+	if data, err := os.ReadFile(sentinel); err != nil || string(data) != "previous installation" {
+		t.Fatalf("refused restore changed install prefix: %q, %v", data, err)
+	}
 	run(sub, "enclosing repository", "manifest", "checkout", forged)
 
 	link := filepath.Join(outer, "other")
