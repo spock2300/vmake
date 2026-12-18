@@ -13,6 +13,23 @@ import (
 	"github.com/spock2300/vmake/pkg/repo"
 )
 
+func TestExtensionDoesNotInheritEnclosingOriginOrCommit(t *testing.T) {
+	root := t.TempDir()
+	managerGit(t, root, "init", "-q")
+	managerGit(t, root, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "outer")
+	managerGit(t, root, "remote", "add", "origin", filepath.Join(root, "outer.git"))
+	mgr := NewManager(root)
+	if err := os.MkdirAll(mgr.Path("plain"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if url := mgr.URL("plain"); url != "" {
+		t.Errorf("extension inherited origin %q", url)
+	}
+	if commit, err := mgr.Commit("plain"); commit != "" || err == nil {
+		t.Errorf("extension HEAD = %q, %v", commit, err)
+	}
+}
+
 func TestExtensionRepositoriesSkipLFSSmudge(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip(err)

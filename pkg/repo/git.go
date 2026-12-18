@@ -11,14 +11,14 @@ import (
 
 	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/gitcmd"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 // runGit invokes git with the configuration vmake requires for reproducible
 // checkouts; see internal/gitcmd.
 func runGitCmd(args []string, opts exec.RunOptions) ([]byte, error) {
-	return exec.RunWithOptions("git", gitcmd.Args(args...), opts)
+	return gitboundary.Run(args, opts)
 }
 
 // gitNetworkTimeout is the timeout for network git operations (clone, fetch,
@@ -381,11 +381,11 @@ func GetCurrentCommit(dir string) (string, error) {
 }
 
 func GetCurrentCommitContext(ctx context.Context, dir string) (string, error) {
-	output, err := runGitCmd([]string{"rev-parse", "HEAD"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
+	root, err := gitboundary.RequireRoot(ctx, dir)
 	if err != nil {
 		return "", err
 	}
-	return exec.TrimOutput(output), nil
+	return revParseCommitContext(ctx, root, "HEAD")
 }
 
 func ResolveRemoteCommitContext(ctx context.Context, url, ref string) (string, error) {
@@ -435,7 +435,11 @@ func IsDirtyContext(ctx context.Context, dir string) bool {
 }
 
 func DescribeTagContext(ctx context.Context, dir string) (string, error) {
-	output, err := runGitCmd([]string{"describe", "--tags", "--exact-match", "HEAD"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
+	root, err := gitboundary.RequireRoot(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	output, err := runGitCmd([]string{"describe", "--tags", "--exact-match", "HEAD"}, exec.RunOptions{Context: ctx, Dir: root, Quiet: true})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return "", err

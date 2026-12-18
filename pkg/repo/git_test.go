@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+func TestManagedGitDoesNotReadEnclosingWorktree(t *testing.T) {
+	outer := writePatchableSource(t)
+	runGit(t, outer, "tag", "v1")
+	dir := filepath.Join(outer, "missing-checkout")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := GetCurrentCommit(dir); err == nil || got != "" {
+		t.Errorf("missing worktree HEAD = %q, %v", got, err)
+	}
+	if tag, _ := DescribeTagContext(t.Context(), dir); tag != "" {
+		t.Errorf("missing worktree inherited tag %q", tag)
+	}
+	if got := GitRevParse(dir); got != "unknown" {
+		t.Errorf("missing worktree ref = %q", got)
+	}
+
+	other := writePatchableSource(t)
+	want := commitFile(t, other, "extra", "independent", "independent")
+	gitDir := filepath.Join(outer, ".git")
+	t.Setenv("GIT_DIR", gitDir)
+	t.Setenv("GIT_WORK_TREE", outer)
+	t.Setenv("GIT_COMMON_DIR", gitDir)
+	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
+	t.Setenv("GIT_OBJECT_DIRECTORY", filepath.Join(gitDir, "objects"))
+	t.Setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", filepath.Join(gitDir, "objects"))
+	if got, err := GetCurrentCommit(other); err != nil || got != want {
+		t.Fatalf("independent HEAD = %q, %v; want %q", got, err, want)
+	}
+}
+
 func TestDirExists_WithGitSubdir(t *testing.T) {
 	dir := t.TempDir()
 	gitDir := filepath.Join(dir, ".git")
