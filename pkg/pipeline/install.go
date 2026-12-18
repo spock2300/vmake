@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +15,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-const InstallOwnershipMarker = ".vmake-install"
+const InstallOwnershipMarker = fs.InstallOwnershipMarker
 
 type InstallOptions struct {
 	Prefix       string
@@ -65,18 +66,23 @@ func markInstallPrefix(target, defaultInstall string) error {
 	if inDefaultInstallTree(target, defaultInstall) {
 		return nil
 	}
+	if err := fs.EnsureDir(target); err != nil {
+		return err
+	}
+	if info, err := fs.InstallMarkerInfo(target); err != nil || info != nil {
+		return err
+	}
 	marker, err := fs.ResolveInstallDestination(target, InstallOwnershipMarker)
 	if err != nil {
 		return err
 	}
-	if info, err := os.Lstat(marker); err == nil && info.Mode().IsRegular() {
-		return nil
+	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("create install prefix marker: %w", err)
 	}
-	if err := fs.EnsureDir(target); err != nil {
-		return err
-	}
-	if err := os.WriteFile(marker, []byte("vmake\n"), 0644); err != nil {
-		return fmt.Errorf("write install prefix marker: %w", err)
+	_, err = file.WriteString("vmake\n")
+	if err := errors.Join(err, file.Close()); err != nil {
+		return fmt.Errorf("write install prefix marker: %w", errors.Join(err, os.Remove(marker)))
 	}
 	return nil
 }
@@ -362,10 +368,12 @@ func validateInstallPrefixPath(prefix, projectDir string, storageRoots ...string
 }
 
 func validateInstallPrefixOwnership(target, defaultInstall string) error {
-	if !inDefaultInstallTree(target, defaultInstall) {
-		if info, err := os.Stat(target); err == nil && info.IsDir() && !installPrefixEmpty(target) && !fs.FileExists(filepath.Join(target, InstallOwnershipMarker)) {
-			return fmt.Errorf("refusing to clean non-empty custom install prefix %q: use a new/empty directory or remove it manually; vmake only reuses directories carrying %s", target, InstallOwnershipMarker)
-		}
+	marker, err := fs.InstallMarkerInfo(target)
+	if err != nil || marker != nil || inDefaultInstallTree(target, defaultInstall) {
+		return err
+	}
+	if info, err := os.Stat(target); err == nil && info.IsDir() && !installPrefixEmpty(target) {
+		return fmt.Errorf("refusing to clean non-empty custom install prefix %q: use a new/empty directory or remove it manually; vmake only reuses directories carrying %s", target, InstallOwnershipMarker)
 	}
 	return nil
 }

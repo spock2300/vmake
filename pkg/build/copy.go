@@ -56,7 +56,7 @@ func CopyDirWithFilter(src, dest string, filter CopyFilter) error {
 	return copyDirWithFilter(src, dest, "", filter, nil)
 }
 
-func copyDirWithFilter(src, dest, prefix string, filter CopyFilter, record func(string, string)) error {
+func copyDirWithFilter(src, dest, prefix string, filter CopyFilter, claim claimInstallFile) error {
 	var relativeErr error
 	var subdir string
 	if prefix != "" {
@@ -85,8 +85,10 @@ func copyDirWithFilter(src, dest, prefix string, filter CopyFilter, record func(
 		if isDir {
 			return true
 		}
-		if record != nil {
-			record(path, destination)
+		if claim != nil {
+			if relativeErr = claim(path, destination); relativeErr != nil {
+				return false
+			}
 		}
 		return !copyFileUnchanged(path, destination)
 	})

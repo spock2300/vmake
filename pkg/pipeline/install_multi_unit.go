@@ -50,6 +50,9 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 			return fmt.Errorf("unit %q: %w", u.Name, err)
 		}
 
+		if err := checkInstallMetadata(uStage, unitFiles); err != nil {
+			return fmt.Errorf("unit %q: %w", u.Name, err)
+		}
 		for _, f := range unitFiles {
 			rel, relErr := filepath.Rel(uStage, f.Destination)
 			if relErr != nil {
@@ -87,6 +90,9 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 				target:    f.Target,
 				src:       f.Source,
 				stagedSrc: f.Destination,
+			}
+			if err := fs.CheckInstallMarkerDestination(effectivePrefix, finalDest); err != nil {
+				return fmt.Errorf("unit %q: %w", u.Name, err)
 			}
 			if err := os.MkdirAll(filepath.Dir(finalDest), 0755); err != nil {
 				return err

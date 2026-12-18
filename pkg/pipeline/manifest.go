@@ -16,6 +16,7 @@ import (
 	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/internal/jsonio"
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/lockfile"
@@ -254,28 +255,36 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		mf.DebugInfo = result.Axes.DebugInfo
 		mf.Assertions = result.Axes.Assertions
 	}
-	const name = "manifest.json"
-	for _, reserved := range []string{name, jsonio.TempPath(name), InstallOwnershipMarker, InstallOwnershipMarker + ".tmp"} {
-		if err := checkInstallMetadataDestination(effectivePrefix, reserved, result); err != nil {
+	if err := checkInstallMetadata(effectivePrefix, result.InstallFiles); err != nil {
+		return err
+	}
+	return jsonio.Save(filepath.Join(effectivePrefix, installManifestName), mf)
+}
+
+const installManifestName = "manifest.json"
+
+func checkInstallMetadata(prefix string, files []build.InstalledFile) error {
+	for _, name := range []string{installManifestName, jsonio.TempPath(installManifestName), InstallOwnershipMarker, InstallOwnershipMarker + ".tmp"} {
+		if err := checkInstallMetadataDestination(prefix, name, files); err != nil {
 			return err
 		}
 	}
-	return jsonio.Save(filepath.Join(effectivePrefix, name), mf)
+	return nil
 }
 
-func checkInstallMetadataDestination(prefix, name string, result *BuildResult) error {
+func checkInstallMetadataDestination(prefix, name string, files []build.InstalledFile) error {
 	path, err := fs.ResolveInstallDestination(prefix, name)
 	if err != nil {
 		return err
 	}
-	reserved, err := os.Stat(path)
+	reserved, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if reserved != nil && reserved.IsDir() {
-		return fmt.Errorf("install directory %q is reserved for VMake metadata; use another subdirectory", path)
+	if reserved != nil && !reserved.Mode().IsRegular() {
+		return fmt.Errorf("install path %q is reserved for VMake metadata and must be a regular file; use another subdirectory", path)
 	}
-	for _, file := range result.InstallFiles {
+	for _, file := range files {
 		conflict := file.Destination == path
 		if !conflict && reserved != nil {
 			info, err := os.Stat(file.Destination)
