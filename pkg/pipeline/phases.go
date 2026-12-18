@@ -140,7 +140,7 @@ func ApplyConfigured(ctx *RuntimeContext) (err error) {
 	if err := applyAllConfigCallbacks(ctx); err != nil {
 		return err
 	}
-	return updateGlobalMacroDefines(ctx)
+	return setGlobalMacroDefines(ctx, preliminaryGlobalValues(ctx))
 }
 
 func Configure(ctx *RuntimeContext) error {
@@ -403,7 +403,10 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 }
 
 func updateGlobalMacroDefines(ctx *RuntimeContext) error {
-	values := ctx.Values().BuildGlobalValues()
+	return setGlobalMacroDefines(ctx, ctx.Values().BuildGlobalValues())
+}
+
+func setGlobalMacroDefines(ctx *RuntimeContext, values map[string]any) error {
 	defines, err := collectGlobalMacroDefines(ctx.facts().globalOptions, values)
 	if err != nil {
 		return fmt.Errorf("global option macro export: %w", err)

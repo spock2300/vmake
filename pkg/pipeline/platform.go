@@ -14,6 +14,10 @@ func ProjectGlobalValues(ctx *RuntimeContext) map[string]any {
 }
 
 func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
+	return preliminaryGlobalValues(ctx)
+}
+
+func preliminaryGlobalValues(ctx *RuntimeContext) map[string]any {
 	values := ctx.Values().BuildGlobalValues()
 	for name, val := range values {
 		switch name {

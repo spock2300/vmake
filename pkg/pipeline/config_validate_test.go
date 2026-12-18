@@ -60,6 +60,46 @@ func TestConfigWorkspaceFiltersOnlySharedAndBroadcastGlobals(t *testing.T) {
 	}
 }
 
+func TestConfigPrebindReportPreservesValidValues(t *testing.T) {
+	for _, tc := range []struct{ key, raw, want string }{
+		{"legacy_key", "private-value", "unknown global option"},
+		{"board", "private.value", "invalid choice (available: revA, revB)"},
+		{"optimization", "private-value", "invalid choice"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			ctx.DepGraph.Packages["//app"].Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.GlobalOption("board").SetDefault("revA").SetValues("revA", "revB")
+				c.GlobalOption("trace").SetDefault(true)
+			})
+			ctx.Config.Global.Toolchain = "host"
+			ctx.Config.Global.Options = map[string]any{tc.key: tc.raw, "debug_info": "off", "trace": false}
+			if err := ApplyConfigured(ctx); err != nil {
+				t.Fatalf("could not bind valid report fields: %v", err)
+			}
+			globals := ReportGlobalValues(ctx)
+			if _, found := globals[tc.key]; found || globals["debug_info"] != "off" || globals["trace"] != false || globals["toolchain"] != "host" {
+				t.Errorf("invalid pre-build report projection: %v", globals)
+			}
+			if ctx.Config.Global.Options[tc.key] != tc.raw {
+				t.Fatal("report projection changed the input configuration")
+			}
+			want := "global.options." + tc.key + ": " + tc.want
+			if err := ValidateConfigValues(ctx, NeededSet{"//app": true}); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(strings.ToLower(err.Error()), tc.raw) {
+				t.Errorf("expected safe validation error %q, got %v", want, err)
+			}
+			session := config.NewSession(ctx.Workspace().Workbench().SessionInput())
+			if _, err := session.Active().Explain("//app"); err != nil {
+				t.Fatal(err)
+			}
+			issues, err := session.CheckDraft(t.Context())
+			if err != nil || len(issues) != 1 || !strings.Contains(issues[0], want) || strings.Contains(strings.ToLower(issues[0]), tc.raw) {
+				t.Errorf("expected safe draft diagnostic %q, got %v, %v", want, issues, err)
+			}
+		})
+	}
+}
+
 func TestConfigMacroErrorsDoNotExposeOptionValues(t *testing.T) {
 	for _, tc := range []struct{ name, macro, value, want string }{
 		{"invalid template result", "CONFIG_%s", "private.value", "global.options.board: invalid C macro name"},
