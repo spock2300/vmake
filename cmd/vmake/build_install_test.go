@@ -158,8 +158,8 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestInstallRejectsReservedManifestPaths(t *testing.T) {
-	for _, name := range []string{"manifest.json", "manifest.json.tmp"} {
+func TestInstallRejectsReservedMetadataPaths(t *testing.T) {
+	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install"} {
 		for _, multi := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/multi=%t", name, multi), func(t *testing.T) {
 				root, state := canonicalTempDir(t), canonicalTempDir(t)
@@ -170,10 +170,12 @@ func TestInstallRejectsReservedManifestPaths(t *testing.T) {
 				if name == "manifest.json.tmp" {
 					dest = "."
 				}
+				if multi || name == installOwnershipMarker {
+					previous[installOwnershipMarker] = "vmake\n"
+				}
 				if multi {
 					prefix = filepath.Join(root, "delivery")
 					override = prefix
-					previous[installOwnershipMarker] = "vmake\n"
 					writeCLIFiles(t, project, map[string]string{
 						"vmake.json":           `{"roots":["//a","//b"]}`,
 						"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
@@ -217,6 +219,24 @@ func Main(p *api.Package) {
 				}
 			})
 		}
+	}
+}
+
+func TestInstallReservesMetadataOnlyAtGlobalRoot(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
+	writeCLIFiles(t, project, map[string]string{"data.txt": "payload"})
+	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install"} {
+		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, name)})
+		runInstallCLI(t, project, state, "", "")
+		if got, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(got) != "payload" {
+			t.Errorf("package prefix %s: %q, %v", name, got, err)
+		}
+	}
+	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", ".vmake-install.tmp")})
+	runInstallCLI(t, project, state, "", "")
+	if got, err := os.ReadFile(filepath.Join(project, "install", ".vmake-install.tmp")); err != nil || string(got) != "payload" {
+		t.Errorf("unreserved name: %q, %v", got, err)
 	}
 }
 

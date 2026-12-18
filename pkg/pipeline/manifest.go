@@ -255,15 +255,15 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		mf.Assertions = result.Axes.Assertions
 	}
 	const name = "manifest.json"
-	for _, reserved := range []string{name, jsonio.TempPath(name)} {
-		if err := checkManifestDestination(effectivePrefix, reserved, result); err != nil {
+	for _, reserved := range []string{name, jsonio.TempPath(name), InstallOwnershipMarker} {
+		if err := checkInstallMetadataDestination(effectivePrefix, reserved, result); err != nil {
 			return err
 		}
 	}
 	return jsonio.Save(filepath.Join(effectivePrefix, name), mf)
 }
 
-func checkManifestDestination(prefix, name string, result *BuildResult) error {
+func checkInstallMetadataDestination(prefix, name string, result *BuildResult) error {
 	path, err := fs.ResolveInstallDestination(prefix, name)
 	if err != nil {
 		return err
@@ -273,7 +273,7 @@ func checkManifestDestination(prefix, name string, result *BuildResult) error {
 		return err
 	}
 	if reserved != nil && reserved.IsDir() {
-		return fmt.Errorf("install directory %q is reserved for the install manifest; use another subdirectory", path)
+		return fmt.Errorf("install directory %q is reserved for VMake metadata; use another subdirectory", path)
 	}
 	for _, file := range result.InstallFiles {
 		conflict := file.Destination == path
@@ -285,7 +285,7 @@ func checkManifestDestination(prefix, name string, result *BuildResult) error {
 			conflict = os.SameFile(reserved, info)
 		}
 		if conflict {
-			return fmt.Errorf("install destination %q is reserved for the install manifest; install %q in a subdirectory", path, file.Source)
+			return fmt.Errorf("install destination %q is reserved for VMake metadata; install %q in a subdirectory", path, file.Source)
 		}
 	}
 	return nil
