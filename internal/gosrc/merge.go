@@ -88,6 +88,9 @@ func MergeGoSources(dir string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("parse %s: %w", goFile, err)
 		}
+		if err := CheckScriptFile(fset, f); err != nil {
+			return "", err
+		}
 		if f.Name.Name != "" {
 			pkgName = f.Name.Name
 		}

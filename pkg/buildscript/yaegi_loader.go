@@ -111,20 +111,13 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 	}
 	checkToolAccess, bindToolAccess := api.BindScriptToolAccess(src.Name)
 	scriptFS := scriptfs.New(src.Dir)
-	var i *interp.Interpreter
+	newInterpreter := yaegibase.NewWithOptions
 	if readOnly {
-		i, err = yaegibase.NewReadOnly(interpOpts, yaegiExports(checkToolAccess), scriptFS.Exports())
-	} else {
-		i, err = yaegibase.NewWithOptions(interpOpts, yaegiExports(checkToolAccess))
+		newInterpreter = yaegibase.NewReadOnly
 	}
+	i, err := newInterpreter(interpOpts, yaegiExports(checkToolAccess), scriptFS.Exports())
 	if err != nil {
 		return nil, err
-	}
-
-	if !readOnly && src.Dir != "" {
-		if err := i.Use(scriptFS.Exports()); err != nil {
-			return nil, fmt.Errorf("use script fs %s: %w", src.Dir, err)
-		}
 	}
 
 	merged, err := gosrc.MergeGoSources(src.Dir)

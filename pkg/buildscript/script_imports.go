@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/traefik/yaegi/stdlib"
-	"github.com/traefik/yaegi/stdlib/unrestricted"
 
 	internalfs "github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gosrc"
@@ -20,16 +19,11 @@ import (
 )
 
 func isBuiltinOrStdlibImport(importPath string) bool {
-	if importPath == "github.com/spock2300/vmake/pkg/api" ||
+	if importPath == "os/exec" || importPath == "github.com/spock2300/vmake/pkg/api" ||
 		importPath == "github.com/spock2300/vmake/pkg/toolchain" {
 		return true
 	}
 	for key := range stdlib.Symbols {
-		if stripYaegiSymbolPkgName(key) == importPath {
-			return true
-		}
-	}
-	for key := range unrestricted.Symbols {
 		if stripYaegiSymbolPkgName(key) == importPath {
 			return true
 		}
@@ -68,6 +62,9 @@ func scanFilesImports(files []string) ([]string, error) {
 			pathVal, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				return nil, fmt.Errorf("unquote import %s in %s: %w", imp.Path.Value, f, err)
+			}
+			if err := gosrc.CheckScriptImport(fset.Position(imp.Pos()), pathVal); err != nil {
+				return nil, err
 			}
 			if !isBuiltinOrStdlibImport(pathVal) && !seen[pathVal] {
 				seen[pathVal] = true

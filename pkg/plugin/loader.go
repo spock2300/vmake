@@ -37,12 +37,9 @@ func Load(pluginDir string) (*LoadedPlugin, error) {
 		return nil, fmt.Errorf("resolve plugin source: %w", err)
 	}
 
-	i, err := yaegibase.New(pluginExports())
+	i, err := yaegibase.New(pluginExports(), scriptfs.New(entryDir).Exports())
 	if err != nil {
 		return nil, err
-	}
-	if err := i.Use(scriptfs.New(entryDir).Exports()); err != nil {
-		return nil, fmt.Errorf("use plugin fs %s: %w", entryDir, err)
 	}
 
 	merged, err := gosrc.MergeGoSources(entryDir)

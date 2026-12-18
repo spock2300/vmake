@@ -10,7 +10,6 @@ import (
 
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
-	"github.com/traefik/yaegi/stdlib/unrestricted"
 )
 
 // NewReadOnly limits configuration callbacks to data processing and reads.
@@ -21,7 +20,13 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 	opts.Stdin, opts.Stdout, opts.Stderr = strings.NewReader(""), io.Discard, io.Discard
 	i := interp.New(opts)
 	bindings := inspectionBindings(filesystem)
-	bindings["os/exec/exec"] = inspectionExecBindings()
+	cmd := inspectionExecBindings()
+	for name, value := range bindings["os/exec/exec"] {
+		if _, ok := cmd[name]; !ok {
+			cmd[name] = value
+		}
+	}
+	bindings["os/exec/exec"] = cmd
 	bindings["net/http/http"] = map[string]reflect.Value{
 		"Client":        reflect.ValueOf((*inspectionClient)(nil)),
 		"DefaultClient": reflect.ValueOf(&inspectionClient{}),
@@ -35,12 +40,7 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 }
 
 var inspectionStdlib = sync.OnceValue(func() interp.Exports {
-	exports := inspectionBindings(stdlib.Symbols)
-	// Deferred actions can reference exec.Command. Never load unrestricted
-	// process control, raw syscalls, or the interpreter's symbol tables.
-	const execKey = "os/exec/exec"
-	exports[execKey] = inspectionBindings(interp.Exports{execKey: unrestricted.Symbols[execKey]})[execKey]
-	return exports
+	return inspectionBindings(stdlib.Symbols)
 })
 
 func inspectionDenied(name string) error {

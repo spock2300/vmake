@@ -6,26 +6,21 @@ import (
 
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
-	"github.com/traefik/yaegi/stdlib/unrestricted"
 )
 
-func New(extra interp.Exports) (*interp.Interpreter, error) {
-	return NewWithOptions(interp.Options{Stderr: io.Discard}, extra)
+func New(extra, filesystem interp.Exports) (*interp.Interpreter, error) {
+	return NewWithOptions(interp.Options{Stderr: io.Discard}, extra, filesystem)
 }
 
 // NewWithOptions is New with caller-provided interpreter options. Build
 // scripts use it to expose local Go packages through a virtual GOPATH while
 // keeping yaegi's default stderr sink.
-func NewWithOptions(opts interp.Options, extra interp.Exports) (*interp.Interpreter, error) {
+func NewWithOptions(opts interp.Options, extra, filesystem interp.Exports) (*interp.Interpreter, error) {
 	i := interp.New(opts)
-	if err := i.Use(stdlib.Symbols); err != nil {
-		return nil, fmt.Errorf("yaegi use stdlib: %w", err)
-	}
-	if err := i.Use(unrestricted.Symbols); err != nil {
-		return nil, fmt.Errorf("yaegi use unrestricted: %w", err)
-	}
-	if err := i.Use(extra); err != nil {
-		return nil, fmt.Errorf("yaegi use extra symbols: %w", err)
+	for _, exports := range []interp.Exports{stdlib.Symbols, extra, filesystem} {
+		if err := i.Use(exports); err != nil {
+			return nil, fmt.Errorf("yaegi bindings: %w", err)
+		}
 	}
 	return i, nil
 }

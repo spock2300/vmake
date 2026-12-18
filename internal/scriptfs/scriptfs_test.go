@@ -108,10 +108,17 @@ func TestExportsShape(t *testing.T) {
 			t.Errorf("exports missing %s", path)
 		}
 	}
+	if _, found := exports["syscall/syscall"]; found {
+		t.Error("unexpected syscall exports")
+	}
+	cmd := s.commandContext(t.Context(), "tool")
+	if cmd.Dir != s.Base() {
+		t.Errorf("CommandContext.Dir=%q", cmd.Dir)
+	}
 	osSyms := exports["os/os"]
 	for _, name := range []string{"Open", "OpenFile", "Create", "ReadFile", "WriteFile",
 		"Stat", "Lstat", "Mkdir", "MkdirAll", "MkdirTemp", "Remove", "RemoveAll", "Rename",
-		"Symlink", "ReadDir", "Getwd", "Chdir", "TempDir", "CreateTemp"} {
+		"Symlink", "ReadDir", "Getwd", "Chdir", "TempDir", "CreateTemp", "Exit"} {
 		if _, ok := osSyms[name]; !ok {
 			t.Errorf("os exports missing %s", name)
 		}

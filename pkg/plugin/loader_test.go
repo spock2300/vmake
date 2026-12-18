@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -39,6 +40,27 @@ const pluginJSON = `{
   "enabled": true
 }
 `
+
+func TestPluginRestrictedProcessControl(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{`import "os"; func Main(ctx *plugin.Context) { os.Exit(0) }`, "os.Exit(0) is not allowed"},
+		{`import "syscall"; func Main(ctx *plugin.Context) { syscall.Exit(0) }`, `import "syscall" is not supported`},
+		{`import "os"; func bad(f *os.File) { f.Chdir() }`, "File.Chdir"},
+	} {
+		dir := t.TempDir()
+		writePluginFixture(t, dir, map[string]string{
+			"plugin.json": pluginJSON,
+			"src/main.go": `package main; import "github.com/spock2300/vmake/pkg/plugin"; ` + tc.code,
+		})
+		loaded, err := Load(dir)
+		if err == nil {
+			err = RunMain(loaded, &Context{})
+		}
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: %v, want %q", tc.code, err, tc.want)
+		}
+	}
+}
 
 func TestLoad_BasicCommand(t *testing.T) {
 	dir := t.TempDir()

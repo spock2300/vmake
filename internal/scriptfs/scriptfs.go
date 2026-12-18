@@ -3,6 +3,7 @@
 package scriptfs
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -64,13 +65,20 @@ func (s *ScriptFS) Exports() interp.Exports {
 			"ReadDir":    reflect.ValueOf(s.readDir),
 			"Getwd":      reflect.ValueOf(s.getwd),
 			"Chdir":      reflect.ValueOf(s.chdir),
+			"Exit":       reflect.ValueOf(denyExit),
 			"TempDir":    reflect.ValueOf(s.tempDir),
 			"CreateTemp": reflect.ValueOf(s.createTemp),
 			"MkdirTemp":  reflect.ValueOf(s.mkdirTemp),
 			"Symlink":    reflect.ValueOf(s.symlink),
 		},
 		"os/exec/exec": {
-			"Command": reflect.ValueOf(s.command),
+			"Cmd":            reflect.ValueOf((*exec.Cmd)(nil)),
+			"Error":          reflect.ValueOf((*exec.Error)(nil)),
+			"ExitError":      reflect.ValueOf((*exec.ExitError)(nil)),
+			"ErrNotFound":    reflect.ValueOf(exec.ErrNotFound),
+			"LookPath":       reflect.ValueOf(exec.LookPath),
+			"Command":        reflect.ValueOf(s.command),
+			"CommandContext": reflect.ValueOf(s.commandContext),
 		},
 		"path/filepath/filepath": {
 			"Walk":    reflect.ValueOf(s.walk),
@@ -114,6 +122,10 @@ func (s *ScriptFS) readDir(name string) ([]os.DirEntry, error) { return os.ReadD
 
 func (s *ScriptFS) getwd() (string, error) { return s.Base(), nil }
 
+func denyExit(code int) {
+	panic(fmt.Errorf("os.Exit(%d) is not allowed in vmake scripts; return an error from the callback or panic with the cause", code))
+}
+
 func (s *ScriptFS) chdir(string) error {
 	return fmt.Errorf("os.Chdir is not allowed in interpreted scripts; use absolute paths or ctx.RunIn(dir, ...)")
 }
@@ -130,9 +142,13 @@ func (s *ScriptFS) mkdirTemp(dir, pattern string) (string, error) {
 
 func (s *ScriptFS) command(name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
-	if cmd.Dir == "" {
-		cmd.Dir = s.Base()
-	}
+	cmd.Dir = s.Base()
+	return cmd
+}
+
+func (s *ScriptFS) commandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = s.Base()
 	return cmd
 }
 
