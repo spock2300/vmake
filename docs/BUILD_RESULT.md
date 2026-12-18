@@ -2,6 +2,8 @@
 
 `vmake build` (including bare `vmake`, `build -iV`) and `vmake rebuild` atomically publish `build/vmake-build.json`; `vmake test` publishes its own `build/vmake-test.json`. The two documents use the same schemaVersion 2 shape but are written by separate invocations: a test run never rewrites the build report, so the last successful build state survives passing, failing, no-test and preflight-failed test runs. These files are separate from the dependency version manifest in the install directory. Build scripts do not declare hardware or IDE configuration.
 
+The separate [install manifest](ARCHITECTURE.md#install-manifest) records `unknown` for a local package’s version and ref, or `local-path` for a path module’s ref, when no project-owned commit is available. Neither is a checkout request. Restoring a concrete local ref without a matching project worktree fails before build or installation. Regenerate stale manifests with `vmake build -i`; an enclosing repository is never used to restore them.
+
 The version 2 JSON object contains all version 1 fields plus `durationMs`, `diagnostics`, `command`, `tests`, report provenance (`vmakeVersion`/`vmakeCommit`), and (when results were collected) `summary`, and `error` is now a concise one-line summary:
 
 | Field | Meaning |

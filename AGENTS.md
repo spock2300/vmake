@@ -13,7 +13,8 @@ CGO_ENABLED=0 go test ./cmd/vmake/... ./pkg/... ./internal/...
 ```
 
 - Never use bare `go test ./...` or `go vet ./...`: they traverse C/C++ fixtures containing Go buildscripts and fail with C-source errors.
-- Use a temporary `HOME`, `VMAKE_CACHE` and `TMPDIR` outside any Git worktree for tests. Git can otherwise discover the enclosing checkout from a temporary non-repository and modify its files.
+- Before testing, put `HOME`, `VMAKE_HOME`, `VMAKE_CACHE`, `TMPDIR`, `TMP`, `TEMP` and `GOCACHE` under a temporary root outside all Git worktrees. Clear inherited Git locators (see `internal/gitboundary.LocatorEnv`) and ceilings. Verify `git rev-parse --show-toplevel` reports a non-repository there, then set `GIT_CEILING_DIRECTORIES` to that root. Stop on preflight failure. Use `internal/testgit` for Git test packages; verify non-Git fixtures cannot discover a repo and Git fixtures resolve to their own initialized root.
+- Run enclosing-repo regressions only in disposable repositories. Compare source checkout branch (or detached state), HEAD, index and tracked diff before and after each test job, including CI. Preserve and report unexpected changes; never auto-restore.
 - Focus a package/test with, for example, `CGO_ENABLED=0 go test ./pkg/api -run '^TestYaegiSymbolsComplete$' -count=1`.
 - Rebuild `vmake` (`CGO_ENABLED=0 go build -o vmake ./cmd/vmake`) after changing exported symbols in `pkg/api`, `pkg/toolchain`, or `pkg/plugin`. Build scripts and plugins are interpreted against the symbol tables compiled into the running binary, so a stale `./vmake` ignores those changes.
 - Run each integration project from its own directory: `(cd test_data/01_simple_c && ../../vmake build)`. Do not invoke a build from the `test_data/` parent.
@@ -57,6 +58,8 @@ Confirm `TestSnapshotsTestData` and `TestSnapshotsTestLinux/17_firmware` both ra
 - Performance: `python3 test_windows/bench_build.py ./vmake --json` measures vmake's fixed and incremental build overhead (void target, CMake stage variants, native cold/no-op, optional large objects). `docs/WINDOWS_VALIDATION.md` records the method and the current Linux numbers; Windows numbers require a Windows host.
 
 ## Execution boundaries
+
+- For manifest provenance and restoration use `internal/gitboundary` with the canonical selected project root. Accept the project worktree or a nested one, never a parent repository. Managed and linked sources require their own worktree root. Never check out a concrete local ref without a validated worktree and commit. See `docs/ARCHITECTURE.md` → Install Manifest.
 
 - Execute targets serially in closure order (ADR-0015), including void and external-plan targets. `-j` controls parallel compilation within the current target and Make/CMake helpers (0 = CPU count, 1 = serial). Finish compilation before linking or post-link. Stop on first failure unless `-k` continues independent targets; skip failed dependents.
 - Required Void build callbacks execute at most once per invocation for each target and BuildKey across all build units. VMake does not skip arbitrary callbacks across invocations; Make/CMake own their incremental checks.

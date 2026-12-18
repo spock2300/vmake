@@ -85,7 +85,7 @@ Use `vmake deps graph`, `vmake deps why <pkg|pkg:target>`, and `vmake deps check
 
 ## Local Source Development (`pkg link` / `pkg unlink`)
 
-- `vmake pkg link <target> <path>` (run in the consuming project) records the link in `.vmake/local.json` (machine-local, never committed), builds from that local git worktree as an `InPlace` source, and removes any existing `.vmake_deps/src/<canonical-key>/{src,state.json}` while keeping `.vmake_deps/out/` and sibling sources.
+- `vmake pkg link <target> <path>` (run in the consuming project) records the link in `.vmake/local.json` (machine-local, never committed), builds from that local git worktree as an `InPlace` source, and removes any existing `.vmake_deps/src/<canonical-key>/{src,state.json}` while keeping `.vmake_deps/out/` and sibling sources. The path must itself be an independent Git worktree root; an ordinary subdirectory of an enclosing repository is rejected (a nested repository or linked worktree root is valid).
 - Supported targets: native containers (`<repo>/<module>`), registry packages (`<repo>/<pkg>`), native `SetGit` members (`<repo>/<module>/<path>`), and local `SetGit` packages (`//<path>`).
 - Native container links supply `vmake.json`, member `build.go`s, `OnConfig` options, and flags/defines from the link tree; registry and `SetGit` source links keep the wrapper `build.go` and replace only the upstream source.
 - While linked, lock/pin versions, tags, and constraints are ignored, and uncommitted edits are compiled directly — **no commit, tag, version bump, or `vmake deps update` is required to test**. Check active links with `vmake pkg list` (`Source links:`), `vmake deps status`, or `vmake inspect --no-targets` (`linked: true`, version `0.0.0-local`).
