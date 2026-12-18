@@ -416,11 +416,22 @@ func TestInstallRejectsUnsafeSymlinkedDefaultPrefix(t *testing.T) {
 			root, state := canonicalTempDir(t), canonicalTempDir(t)
 			project, target := filepath.Join(root, "project"), filepath.Join(root, tc.target)
 			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "new"), "data.txt": "data"})
-			writeCLIFiles(t, target, map[string]string{"keep": "original"})
+			if err := os.Mkdir(target, 0755); err != nil {
+				t.Fatal(err)
+			}
 			link := filepath.Join(project, "install")
 			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "source" {
+				t.Run("empty", func(t *testing.T) {
+					runInstallCLI(t, project, state, "", tc.want)
+					if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
+						t.Errorf("changed empty source directory: %v, %v", files, err)
+					}
+				})
+			}
+			writeCLIFiles(t, target, map[string]string{"keep": "original"})
 			override := ""
 			if tc.name == "explicit" {
 				override = target
