@@ -169,7 +169,7 @@ func (tx installTransaction) commit() error {
 	return fs.RenameRetry(file, filepath.Join(tx.holding, "state"))
 }
 
-func withLockedInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, fn func(installTransaction) error) (err error) {
+func withLockedInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, fn func(installTransaction, string) error) (err error) {
 	target, defaultInstall, projectRoot, err := validateInstallPrefixPath(prefix, projectDir, storageRoots...)
 	if err != nil {
 		return err
@@ -204,7 +204,7 @@ func withLockedInstallPrefix(ctx context.Context, prefix, projectDir string, sto
 	if fn == nil {
 		return nil
 	}
-	return fn(tx)
+	return fn(tx, defaultInstall)
 }
 
 func PrepareInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots ...string) error {
@@ -231,8 +231,8 @@ func CleanInstallPrefix(projectDir string) {
 	RemoveIfExists(installPath, "", "install/", true)
 }
 
-func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, install func() error) error {
-	return withLockedInstallPrefix(ctx, prefix, projectDir, storageRoots, func(tx installTransaction) (err error) {
+func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, install func(string) error) error {
+	return withLockedInstallPrefix(ctx, prefix, projectDir, storageRoots, func(tx installTransaction, defaultInstall string) (err error) {
 		committed := false
 		defer func() {
 			if cleanupErr := tx.recover(); cleanupErr != nil {
@@ -246,8 +246,13 @@ func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storag
 		if err := tx.begin(); err != nil {
 			return err
 		}
-		if err := install(); err != nil {
+		if err := install(tx.prefix); err != nil {
 			return err
+		}
+		if !inDefaultInstallTree(tx.prefix, defaultInstall) {
+			if err := fs.EnsureInstallMarker(tx.prefix); err != nil {
+				return err
+			}
 		}
 		if err := tx.commit(); err != nil {
 			return err

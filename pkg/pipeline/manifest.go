@@ -16,6 +16,7 @@ import (
 	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/internal/jsonio"
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/lockfile"
@@ -254,14 +255,71 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		mf.DebugInfo = result.Axes.DebugInfo
 		mf.Assertions = result.Axes.Assertions
 	}
-	path, err := fs.ResolveInstallDestination(effectivePrefix, "manifest.json")
+	if err := checkInstallMetadata(effectivePrefix, result.InstallFiles); err != nil {
+		return err
+	}
+	return jsonio.Save(filepath.Join(effectivePrefix, installManifestName), mf)
+}
+
+const installManifestName = "manifest.json"
+
+func checkInstallMetadata(prefix string, files []build.InstalledFile) error {
+	check, err := installMetadataGuard(prefix)
 	if err != nil {
 		return err
 	}
-	if _, err := fs.ResolveInstallDestination(effectivePrefix, "manifest.json.tmp"); err != nil {
-		return err
+	for _, file := range files {
+		if err := check(file.Destination); err != nil {
+			return err
+		}
 	}
-	return jsonio.Save(path, mf)
+	return nil
+}
+
+func installMetadataGuard(prefix string) (func(string) error, error) {
+	var paths []string
+	var existing []os.FileInfo
+	for _, name := range []string{installManifestName, jsonio.TempPath(installManifestName), InstallOwnershipMarker, InstallOwnershipMarker + ".tmp"} {
+		path, err := fs.ResolveInstallDestination(prefix, name)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("install path %q is reserved for VMake metadata and must be a regular file; use another subdirectory", path)
+		}
+		existing = append(existing, info)
+	}
+	return func(dest string) error {
+		for _, path := range paths {
+			if fs.WithinDir(path, dest) {
+				return fmt.Errorf("cannot write manifest: install destination %q is reserved for VMake metadata; use a subdirectory", dest)
+			}
+		}
+		if len(existing) == 0 {
+			return nil
+		}
+		info, err := os.Stat(dest)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, reserved := range existing {
+			if os.SameFile(reserved, info) {
+				return fmt.Errorf("install destination %q aliases reserved VMake metadata %q; use another file", dest, reserved.Name())
+			}
+		}
+		return nil
+	}, nil
 }
 
 func firstGitURL(node *resolver.PackageNode) string {

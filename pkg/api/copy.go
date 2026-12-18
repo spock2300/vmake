@@ -52,65 +52,11 @@ func CopyDir(src, dest string) error {
 }
 
 func CopyDirWithFilter(src, dest string, filter CopyFilter) error {
-	src = filepath.Clean(src)
-	srcInfo, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if !srcInfo.IsDir() {
-		return fmt.Errorf("copy directory %s: source is not a directory", src)
-	}
-	if err := fs.EnsureDir(dest); err != nil {
-		return err
-	}
-	realSrc, err := fs.CanonicalPath(src)
-	if err != nil {
-		return err
-	}
-	realDest, err := fs.CanonicalPath(dest)
-	if err != nil {
-		return err
-	}
-	if fs.WithinDir(realSrc, realDest) {
-		return fmt.Errorf("copy directory %s: destination %s is inside source", src, dest)
-	}
-	return fs.Walk(src, func(srcPath string, info os.FileInfo, err error) error {
-		if err != nil {
-			if info != nil && info.Mode()&os.ModeSymlink != 0 && filter != nil && !filter(srcPath, info.IsDir()) {
-				return nil
-			}
-			return err
+	return fs.WalkCopyDir(src, dest, filter, func(source, destination string, isDir bool) error {
+		if isDir {
+			return fs.EnsureDir(destination)
 		}
-		if srcPath == src {
-			return nil
-		}
-		if info.IsDir() && info.Name() == ".git" {
-			return filepath.SkipDir
-		}
-		if filter != nil && !filter(srcPath, info.IsDir()) {
-			if info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if info.IsDir() {
-			realPath, err := fs.CanonicalPath(srcPath)
-			if err != nil {
-				return err
-			}
-			if fs.WithinDir(realDest, realPath) {
-				return fmt.Errorf("copy directory %s: source path %s reaches destination %s", src, srcPath, dest)
-			}
-		}
-		rel, err := filepath.Rel(src, srcPath)
-		if err != nil {
-			return err
-		}
-		destPath := filepath.Join(dest, rel)
-		if info.IsDir() {
-			return fs.EnsureDir(destPath)
-		}
-		return CopyFile(srcPath, destPath)
+		return CopyFile(source, destination)
 	})
 }
 

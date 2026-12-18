@@ -441,7 +441,11 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `GetInstallFilter() InstallFilterFunc` | Current install filter (inherited) |
 | `PackageName() string` | Package name |
 
-Use `/`-separated paths relative to the install prefix for `SetInstallDir` and `AddInstalls` destinations. Absolute or UNC paths, `..` components, backslashes, colons (including drive letters) and control characters fail at declaration. The prefix may resolve through a symlink to a valid directory; paths below it, including final files, must not contain symlinks.
+Use `/`-separated paths relative to the install prefix for `SetInstallDir` and `AddInstalls` destinations. Absolute or UNC paths, `..` components, backslashes, colons (including drive letters) and control characters fail at declaration. The prefix may resolve through a symlink to a valid directory; paths below it, including final files, must not contain symlinks. Even a symlink at `<project>/install` must point to an allowed destination: never a project source directory, and only an empty or `.vmake-install`-marked directory outside the project.
+
+VMake reserves `manifest.json`, `manifest.json.tmp`, `.vmake-install` and `.vmake-install.tmp` at the resolved global prefix root. A separate external package prefix reserves only `.vmake-install` at its root. An existing marker must be a regular file. VMake rejects symlinks, directories, named pipes (FIFOs) and other special files before writing. VMake reuses that package marker without rewriting it.
+
+Before copying artifacts or creating markers, VMake checks the filtered files and directories, including empty directories and recursive copies. A reserved path or a hard link to a marker fails the install, restores the previous global delivery and leaves new package prefixes unclaimed. Use `share/.vmake-install` instead, unless `share/` is itself another install root.
 
 Multi-unit installs use one transaction. Without `--prefix`, a nonempty `SetPrefix` must resolve to `<project>/install`; use relative subdirectories to separate outputs. Only single-unit builds can redirect a package to a separate external directory. Use a new or empty directory or one carrying `.vmake-install`; VMake validates it against project, home and storage protections, writes the marker and leaves existing files in place. This external directory is outside the default transaction.
 

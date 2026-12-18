@@ -14,7 +14,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-const InstallOwnershipMarker = ".vmake-install"
+const InstallOwnershipMarker = fs.InstallOwnershipMarker
 
 type InstallOptions struct {
 	Prefix       string
@@ -27,7 +27,7 @@ type unitInstallOptions struct {
 	unifiedPrefix string
 }
 
-func (o unitInstallOptions) packagePrefix(prefix string, paths *Paths) (string, error) {
+func (o unitInstallOptions) packagePrefix(prefix string, paths *Paths, installer *build.ArtifactInstaller) (string, error) {
 	if o.Prefix != "" || prefix == "" {
 		return "", nil
 	}
@@ -51,30 +51,14 @@ func (o unitInstallOptions) packagePrefix(prefix string, paths *Paths) (string, 
 	if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil {
 		return "", err
 	}
-	if err := markInstallPrefix(target, defaultInstall); err != nil {
-		return "", err
+	if !inDefaultInstallTree(target, defaultInstall) {
+		installer.RequireInstallMarker(target)
 	}
 	return target, nil
 }
 
-func markInstallPrefix(target, defaultInstall string) error {
-	if defaultInstall != "" && fs.WithinDir(defaultInstall, target) {
-		return nil
-	}
-	marker, err := fs.ResolveInstallDestination(target, InstallOwnershipMarker)
-	if err != nil {
-		return err
-	}
-	if info, err := os.Lstat(marker); err == nil && info.Mode().IsRegular() {
-		return nil
-	}
-	if err := fs.EnsureDir(target); err != nil {
-		return err
-	}
-	if err := os.WriteFile(marker, []byte("vmake\n"), 0644); err != nil {
-		return fmt.Errorf("write install prefix marker: %w", err)
-	}
-	return nil
+func inDefaultInstallTree(target, defaultInstall string) bool {
+	return defaultInstall != "" && fs.WithinDir(defaultInstall, target)
 }
 
 func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) error {
@@ -95,8 +79,8 @@ func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) e
 	vlog.Info("Installing...")
 
 	result.InstallFiles = nil
-	if err := replaceInstallPrefix(ctx.Context, effectivePrefix, projectDir, opts.StorageRoots, func() error {
-		return installIntoPrefix(ctx, result, opts, effectivePrefix)
+	if err := replaceInstallPrefix(ctx.Context, effectivePrefix, projectDir, opts.StorageRoots, func(target string) error {
+		return installIntoPrefix(ctx, result, opts, target)
 	}); err != nil {
 		result.InstallFiles = nil
 		return err
@@ -108,23 +92,6 @@ func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) e
 
 func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOptions, effectivePrefix string) (err error) {
 	defer scriptcall.Recover(&err)
-	projectDir := ""
-	if ctx.Paths != nil {
-		projectDir = ctx.Paths.ProjectDir
-	}
-	defaultPrefix := ""
-	if projectDir != "" {
-		defaultPrefix = CanonicalInstallPath(filepath.Join(projectDir, "install"))
-	}
-	targetPrefix := ""
-	if absolute, err := filepath.Abs(effectivePrefix); err == nil {
-		targetPrefix = CanonicalInstallPath(absolute)
-	} else {
-		targetPrefix = CanonicalInstallPath(effectivePrefix)
-	}
-	if err := markInstallPrefix(targetPrefix, defaultPrefix); err != nil {
-		return err
-	}
 
 	var outputs build.InstallOutputs
 	if result.filteredPlan != nil {
@@ -183,6 +150,11 @@ func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix string,
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return nil, ctx.Context.Err()
 	}
+	check, err := installMetadataGuard(destPrefix)
+	if err != nil {
+		return nil, err
+	}
+	installer.CheckMetadata = check
 	if err := installer.InstallAll(ctx.Context); err != nil {
 		return nil, err
 	}
@@ -270,7 +242,7 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		installFilter = buildCtx.GetInstallFilter()
 	}
 
-	prefix, err := opts.packagePrefix(installRes.Prefix, ctx.Paths)
+	prefix, err := opts.packagePrefix(installRes.Prefix, ctx.Paths, installer)
 	if err != nil {
 		return fmt.Errorf("package %s: SetPrefix: %w", name, err)
 	}
@@ -366,19 +338,21 @@ func validateInstallPrefixPath(prefix, projectDir string, storageRoots ...string
 		}
 	}
 	if projectRoot != "" {
-		defaultInstall = CanonicalInstallPath(filepath.Join(projectRoot, "install"))
-		if target != defaultInstall && !InstallPathAncestor(defaultInstall, target) && InstallPathAncestor(projectRoot, target) {
-			return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it is inside project root %q; use the default install directory or a path outside the project", target, projectRoot)
+		defaultInstall = filepath.Join(projectRoot, "install")
+		if !inDefaultInstallTree(target, defaultInstall) && InstallPathAncestor(projectRoot, target) {
+			return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it is inside project root %q; use a real install/ directory or a path outside the project", target, projectRoot)
 		}
 	}
 	return target, defaultInstall, projectRoot, nil
 }
 
 func validateInstallPrefixOwnership(target, defaultInstall string) error {
-	if target != defaultInstall && !InstallPathAncestor(defaultInstall, target) {
-		if info, err := os.Stat(target); err == nil && info.IsDir() && !installPrefixEmpty(target) && !fs.FileExists(filepath.Join(target, InstallOwnershipMarker)) {
-			return fmt.Errorf("refusing to clean non-empty custom install prefix %q: use a new/empty directory or remove it manually; vmake only reuses directories carrying %s", target, InstallOwnershipMarker)
-		}
+	marker, err := fs.InstallMarkerInfo(target)
+	if err != nil || marker != nil || inDefaultInstallTree(target, defaultInstall) {
+		return err
+	}
+	if info, err := os.Stat(target); err == nil && info.IsDir() && !installPrefixEmpty(target) {
+		return fmt.Errorf("refusing to clean non-empty custom install prefix %q: use a new/empty directory or remove it manually; vmake only reuses directories carrying %s", target, InstallOwnershipMarker)
 	}
 	return nil
 }
@@ -389,18 +363,7 @@ func installPrefixEmpty(path string) bool {
 }
 
 func CanonicalInstallPath(path string) string {
-	path = filepath.Clean(path)
-	for parent := path; ; parent = filepath.Dir(parent) {
-		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
-			suffix, err := filepath.Rel(parent, path)
-			if err == nil {
-				return filepath.Join(resolved, suffix)
-			}
-		}
-		if parent == filepath.Dir(parent) {
-			return path
-		}
-	}
+	return fs.CanonicalInstallPath(path)
 }
 
 func InstallPathAncestor(parent, child string) bool {
