@@ -254,7 +254,13 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		mf.DebugInfo = result.Axes.DebugInfo
 		mf.Assertions = result.Axes.Assertions
 	}
-	path := filepath.Join(effectivePrefix, "manifest.json")
+	path, err := fs.ResolveInstallDestination(effectivePrefix, "manifest.json")
+	if err != nil {
+		return err
+	}
+	if _, err := fs.ResolveInstallDestination(effectivePrefix, "manifest.json.tmp"); err != nil {
+		return err
+	}
 	return jsonio.Save(path, mf)
 }
 

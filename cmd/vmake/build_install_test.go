@@ -1,17 +1,174 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
+
+func runInstallCLI(t *testing.T, project, state, prefix, wantError string) {
+	t.Helper()
+	args := []string{"build", "-i", "-j", "1"}
+	if prefix != "" {
+		args = append(args, "--prefix", prefix)
+	}
+	env := []string{"HOME=" + state, "VMAKE_HOME=" + state, "VMAKE_CACHE=" + filepath.Join(state, "cache")}
+	out, stderr, code := runCLI(t, project, state, env, args...)
+	if wantError == "" {
+		if code != 0 {
+			t.Fatalf("build -i: exit %d: %s%s", code, out, stderr)
+		}
+		return
+	}
+	if code == 0 || !strings.Contains(stderr, wantError) {
+		t.Errorf("build -i: exit %d, want error containing %q: %s%s", code, wantError, out, stderr)
+	}
+	switch wantError {
+	case "AddInstalls:", "SetInstallDir:":
+		if !strings.Contains(stderr, "relative to the install prefix") {
+			t.Errorf("missing destination rule: %s", stderr)
+		}
+	case "multi-unit":
+		if !strings.Contains(stderr, "SetInstallDir") || !strings.Contains(stderr, "--prefix") {
+			t.Errorf("missing prefix guidance: %s", stderr)
+		}
+	}
+	if report := loadBuildReport(t, project); report.Status != "failed" || len(report.Artifacts) != 0 {
+		t.Errorf("status = %s, artifacts = %+v", report.Status, report.Artifacts)
+	}
+}
+
+func TestInstallRejectsEscapingDeclarations(t *testing.T) {
+	for _, tc := range []struct{ op, build, install string }{
+		{"SetInstallDir", `target.SetInstallDir("../escaped")`, ""},
+		{"AddInstalls", `c.AddInstalls("data.txt", "../../extra-escape")`, ""},
+		{"OnInstall", "", `c.AddInstalls("data.txt", "../../extra-escape")`},
+	} {
+		for _, custom := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/custom=%t", tc.op, custom), func(t *testing.T) {
+				root := canonicalTempDir(t)
+				project := filepath.Join(root, "project")
+				prefix, override := filepath.Join(project, "install"), ""
+				if custom {
+					prefix = filepath.Join(root, "delivery", "prefix")
+					override = prefix
+				}
+				writeCLIFiles(t, project, map[string]string{
+					"data.txt": "data",
+					"build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		target := c.Target("app").SetKind(api.TargetVoid).SetInstall(true).AddInputs("build.go").AddOutputs("data.txt")
+		target.SetBuildFunc(func(p *api.Package) error { return nil })
+		` + tc.build + `
+	})
+	p.OnInstall(func(c *api.InstallContext) { ` + tc.install + ` })
+}`,
+				})
+				op := tc.op
+				if op == "OnInstall" {
+					op = "AddInstalls"
+				}
+				runInstallCLI(t, project, canonicalTempDir(t), override, op+":")
+				for _, path := range []string{filepath.Join(filepath.Dir(prefix), "escaped"), filepath.Join(root, "extra-escape"), prefix} {
+					if _, err := os.Lstat(path); !os.IsNotExist(err) {
+						t.Errorf("unexpected path %s after rejection: %v", path, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestInstallRejectsSymlinksAndRestoresPreviousDelivery(t *testing.T) {
+	if !fs.SymlinksSupported() {
+		t.Skip("symlinks unavailable")
+	}
+	for _, tc := range []struct {
+		name, link    string
+		custom, multi bool
+	}{
+		{"default", "share", false, false},
+		{"custom", "share", true, false},
+		{"multi", "share", false, true},
+		{"manifest", "manifest.json", false, false},
+		{"manifest-temp", "manifest.json.tmp", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, state := canonicalTempDir(t), canonicalTempDir(t)
+			project, outside := filepath.Join(root, "project"), filepath.Join(root, "outside")
+			prefix, override := filepath.Join(project, "install"), ""
+			previous := map[string]string{"old": "original", "manifest.json": "previous"}
+			if tc.custom {
+				prefix = filepath.Join(root, "delivery")
+				override = prefix
+				previous[installOwnershipMarker] = "vmake\n"
+			}
+			writeCLIFiles(t, prefix, previous)
+			if tc.multi {
+				writeCLIFiles(t, project, map[string]string{"configs/default.json": `{"version":"1","units":{"app":{"root":"//"}}}`})
+			}
+			if err := os.Mkdir(outside, 0755); err != nil {
+				t.Fatal(err)
+			}
+			target := outside
+			if tc.link != "share" {
+				target = filepath.Join(outside, "leak")
+			}
+			writeCLIFiles(t, project, map[string]string{
+				"data.txt": "new",
+				"build.go": fmt.Sprintf(`package main
+import ("os"; "github.com/spock2300/vmake/pkg/api")
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetVoid)
+		c.AddInstalls("data.txt", "share/new")
+	})
+	p.OnInstall(func(c *api.InstallContext) {
+		if err := os.Symlink(%q, %q); err != nil { panic(err) }
+	})
+}`, target, filepath.Join(prefix, tc.link)),
+			})
+			runInstallCLI(t, project, state, override, "symlink")
+			if files, err := os.ReadDir(outside); err != nil || len(files) != 0 {
+				t.Errorf("outside contents: %v, %v", files, err)
+			}
+			for name, want := range previous {
+				if data, err := os.ReadFile(filepath.Join(prefix, name)); err != nil || string(data) != want {
+					t.Errorf("previous %s not restored: %q, %v", name, data, err)
+				}
+			}
+			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "share/new")})
+			runInstallCLI(t, project, state, override, "")
+			if data, err := os.ReadFile(filepath.Join(prefix, "share", "new")); err != nil || string(data) != "new" {
+				t.Fatalf("retry: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func installPrefixScript(prefix, dest string) string {
+	return fmt.Sprintf(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetVoid)
+		c.AddInstalls("data.txt", %q)
+	})
+	p.OnInstall(func(c *api.InstallContext) { c.SetPrefix(%q) })
+}`, dest, prefix)
+}
 
 func TestInstallReusesBuildDeclaration(t *testing.T) {
 	root := t.TempDir()
@@ -161,6 +318,68 @@ func TestValidateInstallPrefixFollowsSymlinkedDirectory(t *testing.T) {
 	}
 	if err := pipeline.ValidateInstallPrefix(fileLink, project); err == nil {
 		t.Error("symlink to a regular file accepted as install prefix")
+	}
+}
+
+func TestInstallAllowsSymlinkedPrefix(t *testing.T) {
+	if !fs.SymlinksSupported() {
+		t.Skip("symlinks unavailable")
+	}
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	project, dest := filepath.Join(root, "project"), filepath.Join(root, "dest")
+	writeCLIFiles(t, project, map[string]string{
+		"configs/default.json": `{"version":"1","units":{"app":{"root":"//"}}}`,
+		"build.go":             installPrefixScript(dest, "data.txt"),
+		"data.txt":             "content",
+	})
+	if err := os.Mkdir(dest, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dest, filepath.Join(project, "install")); err != nil {
+		t.Fatal(err)
+	}
+	runInstallCLI(t, project, state, "", "")
+	if data, err := os.ReadFile(filepath.Join(dest, "data.txt")); err != nil || string(data) != "content" {
+		t.Fatalf("symlinked prefix: %q, %v", data, err)
+	}
+}
+
+func TestInstallPackagePrefixValidation(t *testing.T) {
+	root := canonicalTempDir(t)
+	project, state := filepath.Join(root, "project"), filepath.Join(root, "state")
+	unowned := filepath.Join(root, "unowned")
+	writeCLIFiles(t, project, map[string]string{"data.txt": "data"})
+	writeCLIFiles(t, unowned, map[string]string{"keep": "old"})
+	for _, prefix := range []string{"relative", project, filepath.Join(project, "src"), state, filepath.Join(state, "storage"), unowned} {
+		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(prefix, "refused")})
+		runInstallCLI(t, project, state, "", "SetPrefix")
+		if !filepath.IsAbs(prefix) {
+			prefix = filepath.Join(project, prefix)
+		}
+		if _, err := os.Lstat(filepath.Join(prefix, "refused")); !os.IsNotExist(err) {
+			t.Errorf("wrote to rejected prefix %q: %v", prefix, err)
+		}
+	}
+	if fs.SymlinksSupported() {
+		alias := filepath.Join(root, "alias")
+		if err := os.Symlink(project, alias); err != nil {
+			t.Fatal(err)
+		}
+		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(filepath.Join(alias, "src", "new", "sub"), "refused")})
+		runInstallCLI(t, project, state, "", "SetPrefix")
+		if _, err := os.Lstat(filepath.Join(project, "src")); !os.IsNotExist(err) {
+			t.Error("created a directory in the source tree through a prefix alias")
+		}
+	}
+	custom := filepath.Join(root, "custom")
+	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, "share/./data.txt")})
+	runInstallCLI(t, project, state, "", "")
+	writeCLIFiles(t, custom, map[string]string{"retained": "old"})
+	runInstallCLI(t, project, state, "", "")
+	for name, want := range map[string]string{"share/data.txt": "data", "retained": "old", installOwnershipMarker: "vmake\n"} {
+		if data, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(data) != want {
+			t.Errorf("package prefix %s: %q, %v", name, data, err)
+		}
 	}
 }
 

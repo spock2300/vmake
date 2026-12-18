@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
 )
 
@@ -48,21 +49,26 @@ func copyFileUnchanged(src, dest string) bool {
 type CopyFilter = api.CopyFilter
 
 func CopyDir(src, dest string) error {
-	return copyDirWithFilter(src, dest, nil, nil)
+	return CopyDirWithFilter(src, dest, nil)
 }
 
 func CopyDirWithFilter(src, dest string, filter CopyFilter) error {
-	return copyDirWithFilter(src, dest, filter, nil)
+	return copyDirWithFilter(src, dest, "", filter, nil)
 }
 
-func copyDirWithFilter(src, dest string, filter CopyFilter, record func(string, string)) error {
+func copyDirWithFilter(src, dest, prefix string, filter CopyFilter, record func(string, string)) error {
 	var relativeErr error
-	err := api.CopyDirWithFilter(src, dest, func(path string, isDir bool) bool {
-		if filter != nil && !filter(path, isDir) {
-			return false
+	var subdir string
+	if prefix != "" {
+		dir, err := filepath.Rel(prefix, dest)
+		if err != nil {
+			return err
 		}
-		if isDir {
-			return true
+		subdir = filepath.ToSlash(dir)
+	}
+	err := api.CopyDirWithFilter(src, dest, func(path string, isDir bool) bool {
+		if relativeErr != nil || (filter != nil && !filter(path, isDir)) {
+			return false
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
@@ -70,6 +76,15 @@ func copyDirWithFilter(src, dest string, filter CopyFilter, record func(string, 
 			return false
 		}
 		destination := filepath.Join(dest, rel)
+		if prefix != "" {
+			destination, relativeErr = fs.ResolveInstallDestination(prefix, subdir, filepath.ToSlash(rel))
+			if relativeErr != nil {
+				return false
+			}
+		}
+		if isDir {
+			return true
+		}
 		if record != nil {
 			record(path, destination)
 		}

@@ -68,7 +68,8 @@ vmake distclean                            # Also removes install/ (--purge-sour
 
 - **`OnInstall`**: Runs only with `--install`/`-i` after targets finish; declaration-only (`AddInstalls`, `SetPrefix`, `SetInstallFilter`), reusing the build's `BuildContext`s without replaying `OnBuild`.
 - **Install defaults**: `TargetBinary` → `bin/`, `TargetShared` → `lib/`, `TargetStatic` → `--install-type sdk` only; `TargetVoid` and host targets default to not installing (`t.SetInstall(true)` opts a `TargetVoid` in).
-- **Custom `--prefix`**: The default `<project>/install` and its subdirectories need no marker; any other prefix must be outside the project root, and a non-empty existing custom prefix is reused only when it carries `.vmake-install` (vmake writes it on install; per-package `ctx.SetPrefix` is not validated or cleared).
+- **Layout**: Use `SetInstallDir("lib/plugins")` for a target and `AddInstalls("configs/app.conf.example", "etc/app.conf")` to rename a file. Destinations are prefix-relative `/` paths, with no `..` components, drive letters, UNC paths, backslashes, colons or control characters. Use `"."` for the prefix root. Use real directories and files below the prefix, not symlinks.
+- **Custom `--prefix`**: Overrides every `ctx.SetPrefix`. Without it, multi-unit installs share `<project>/install`; a different package prefix is an error. Only single-unit installs can redirect a package to a separate absolute prefix. VMake validates that prefix but does not clear it or roll it back with the default installation. Use a new or empty directory outside the project; an existing nonempty external directory needs the `.vmake-install` marker from a prior install.
 - **`OnClean`**: VMake already removes `BuildDir()`, `build/compile_commands.json`, `build/vmake-build.json`, and `build/vmake-test.json`. Use `OnClean` only for side effects outside `BuildDir()`. `CleanContext` also exposes `Run`, `RunIn`, `RunEnv`, and `Make`.
 
 ## See Also

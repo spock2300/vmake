@@ -83,10 +83,35 @@ func TestGenRuleBinHeader(t *testing.T) {
 }
 
 func TestTargetInstallDir(t *testing.T) {
-	tr := NewTargetRegistry()
-	tgt := tr.Target("t").SetInstallDir("/custom/install")
-	if tgt.InstallDir() != "/custom/install" {
-		t.Errorf("InstallDir = %q", tgt.InstallDir())
+	tgt := NewBuildContext("strictpkg", nil).Target("t")
+	for _, dir := range []string{"custom/install", "images", ".", ""} {
+		if got := tgt.SetInstallDir(dir).InstallDir(); got != dir {
+			t.Errorf("InstallDir = %q, want %q", got, dir)
+		}
+	}
+	expectBuildScriptError(t, func() { tgt.SetInstallDir("/custom/install") }, "SetInstallDir")
+}
+
+func TestInstallDestinationsRejectInvalidDeclarations(t *testing.T) {
+	for _, dest := range []string{
+		"../escaped", "../../x", "a/../b", "/abs", "C:", "C:x", `C:\x`, "C:/x", "./C:/x",
+		`\\server\share`, "//server/share", `a\..\b`, `share\data`, "bad\x00name", "x\ny", "a\u007fb",
+	} {
+		t.Run(dest, func(t *testing.T) {
+			build := NewBuildContext("strictpkg", nil)
+			target := build.Target("app").SetInstallDir("images")
+			expectBuildScriptError(t, func() { target.SetInstallDir(dest) }, "SetInstallDir")
+			if got := target.InstallDir(); got != "images" {
+				t.Errorf("rejected directory changed InstallDir to %q", got)
+			}
+			for _, holder := range []*InstallItemHolder{build.InstallItemHolder, NewInstallContext("strictpkg", nil).InstallItemHolder} {
+				holder.AddInstalls("data.txt", "share/data.txt")
+				expectBuildScriptError(t, func() { holder.AddInstalls("bad", dest) }, "AddInstalls")
+				if got := holder.GetInstallItems(); len(got) != 1 || got[0].Dest != "share/data.txt" {
+					t.Errorf("rejected item changed declarations: %+v", got)
+				}
+			}
+		})
 	}
 }
 

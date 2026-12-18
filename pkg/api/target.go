@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/externalplan"
 )
 
@@ -570,6 +571,9 @@ func (t *Target) PublicLdFlags() []string  { return t.publicLdFlags }
 func (t *Target) InstallDir() string       { return t.installDir }
 
 func (t *Target) SetInstallDir(dir string) *Target {
+	if err := fs.ValidateInstallDestination(dir); err != nil {
+		fatalScript(t.pkgName, "SetInstallDir", "target %q: %w", t.name, err)
+	}
 	t.installDir = dir
 	return t
 }

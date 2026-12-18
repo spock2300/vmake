@@ -10,6 +10,10 @@ import (
 // ValidateManagedPath refuses paths outside baseDir and any symlink component
 // inside the managed tree.
 func ValidateManagedPath(baseDir, path string) error {
+	return validateManagedPath(baseDir, path, "use 'vmake pkg link' for local sources")
+}
+
+func validateManagedPath(baseDir, path, symlinkHint string) error {
 	rel, err := filepath.Rel(baseDir, path)
 	if err != nil {
 		return fmt.Errorf("resolve managed path %s: %w", path, err)
@@ -31,7 +35,7 @@ func ValidateManagedPath(baseDir, path string) error {
 			return fmt.Errorf("inspect managed path %s: %w", current, err)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("managed path %s is a symlink; use 'vmake pkg link' for local sources", current)
+			return fmt.Errorf("symlink in managed path; %s: %s", symlinkHint, current)
 		}
 	}
 	return nil

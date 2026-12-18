@@ -99,7 +99,7 @@ The following helpers return **nothing** and raise a script error on failure; th
 | `GenerateFile` | `(relPath string, fn func() ([]byte, error)) string` | Declaratively register a generated file callback under `ctx.BuildDir()` during `OnBuild` and return its `BuildPath` |
 | `Generate` | `(fn func() error) *BuildContext` | Declaratively register a multi-file generator callback during `OnBuild` (runs before target resolution/compilation during `build`) |
 
-`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and direct calls to `Run`, `RunIn`, `RunEnv`, `Exec`, `Make`, `Configure`, `EnsureConfig` or CMake commands fail before execution. Even CMake-only builds need an explicit `TargetVoid` with `SetBuildFunc`. Deferred generator callbacks may invoke tools when executed. `inspect`, `query` and `check-symbols` run `OnBuild` for real. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, `AddInstalls`) accept paths relative to the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry), absolute paths, and `BuildPath` paths directly; a local/native `SetGit` checkout needs an absolute `ctx.SourceDir()` path.
+`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and direct calls to `Run`, `RunIn`, `RunEnv`, `Exec`, `Make`, `Configure`, `EnsureConfig` or CMake commands fail before execution. Even CMake-only builds need an explicit `TargetVoid` with `SetBuildFunc`. Deferred generator callbacks may invoke tools when executed. `inspect`, `query` and `check-symbols` run `OnBuild` for real. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, the `src` of `AddInstalls`) accept paths relative to the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry), absolute paths, and `BuildPath` paths directly; a local/native `SetGit` checkout needs an absolute `ctx.SourceDir()` path.
 
 ```go
 ctx.Target("zlib").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
@@ -255,7 +255,7 @@ All setters are fluent (return `*Target`).
 | `SetMeta` | `(key string, value any)` | Attach declarative target metadata (`string`, `bool`, or `int`; empty key or unsupported type is a build error); exposed in `vmake inspect` as `targets[].meta` and queried via `ctx.TargetMeta*` |
 | `AddActionInput` | `(key string, value any)` | Record a typed parameter (`string`, `bool`, ints, floats, `[]string`) in the incremental action signature and `--explain` diagnostics |
 | `SetPrebuilt` | `(path string)` | Pre-compiled artifact — skip compilation; output is a copy on Windows hosts or when post-link steps exist, otherwise a symlink to the source (fatal on double-set; ignored for `TargetVoid`) |
-| `SetInstallDir` | `(dir string)` | Install subdirectory (defaults to `bin`/`lib` for C/C++ targets, install prefix root for opted-in `TargetVoid`) |
+| `SetInstallDir` | `(dir string)` | Prefix-relative subdirectory. `.` selects the prefix root; `""` restores `bin`/`lib` for C/C++ targets or the root for opted-in `TargetVoid` |
 | `SetInstall` | `(install bool)` | Tri-state install override: ordinary non-host C/C++ targets default to `true`; `TargetVoid` and all host-package targets default to `false`; explicit `SetInstall(true)` on `TargetVoid` installs declared `Outputs` |
 | `SetLinkerScript` | `(path string)` | Linker script (passes `-T` to linker; `TargetBinary` only; fatal on double-set) |
 | `SetVersionScript` | `(path string)` | Version script for symbol visibility (Shared/Binary only, ELF only; fatal on double-set) |
@@ -373,7 +373,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `GetTargets() map[string]*Target` | All targets |
 | `SetDefaultFlags(cflags, cxxflags, ldflags []string)` | Set default private compile/link flags copied into targets created afterwards (strip individual flags per target with `RemoveCFlags`/`RemoveCxxFlags`/`RemoveLdFlags`) |
 | `PackageName() string` | Package name |
-| `AddInstalls(src, dest)` | Install entry |
+| `AddInstalls(src, dest)` | Declare a prefix-relative destination (same rules as `InstallContext` below) |
 | `SetInstallFilter(filter)` | Install file filter |
 | `TargetOutput(ref string, name ...string) string` | Strict same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) target output lookup (default primary/sole output or named output; build error on missing/ambiguous/invisible; returns a symbolic `$target_output(...)` reference while the output path is not yet resolvable) |
 | `TargetMeta(ref, key string) (any, bool)` | Read structured target metadata (`string`/`bool`/`int`) attached via `SetMeta` on a same-package, directly required cross-package, or cross-unit target; returns `(nil, false)` when unset; fails on unknown target, visibility, host-direction, or test-target violations |
@@ -432,14 +432,18 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `TargetTriple() string` | Resolved target triple |
 | `ScriptModuleDir(modulePath string) string` | Absolute root directory of a mounted script module |
 | `ScriptModulePackage(modulePath, relPkg string) string` | Canonical package ID inside a mounted script module's container |
-| `SetPrefix(prefix string)` | Per-package install prefix, applied when `--prefix` is not passed (prefer an absolute path) |
+| `SetPrefix(prefix string)` | Absolute package prefix, or empty to use the default; `--prefix` overrides every package |
 | `Prefix() string` | Get prefix |
 | `PrefixSet() bool` | Was prefix set |
-| `AddInstalls(src, dest)` | Install entry |
+| `AddInstalls(src, dest)` | Copy a file to a relative filename or directory contents to a relative directory. Empty or `.` selects the prefix root (keep the filename). Missing sources are skipped. |
 | `SetInstallFilter(filter InstallFilterFunc)` | Filter which files get installed (inherited from `InstallItemHolder`) |
 | `GetInstallItems() []InstallItem` | All install items (inherited) |
 | `GetInstallFilter() InstallFilterFunc` | Current install filter (inherited) |
 | `PackageName() string` | Package name |
+
+Use `/`-separated paths relative to the install prefix for `SetInstallDir` and `AddInstalls` destinations. Absolute or UNC paths, `..` components, backslashes, colons (including drive letters) and control characters fail at declaration. The prefix may resolve through a symlink to a valid directory; paths below it, including final files, must not contain symlinks.
+
+Multi-unit installs use one transaction. Without `--prefix`, a nonempty `SetPrefix` must resolve to `<project>/install`; use relative subdirectories to separate outputs. Only single-unit builds can redirect a package to a separate external directory. Use a new or empty directory or one carrying `.vmake-install`; VMake validates it against project, home and storage protections, writes the marker and leaves existing files in place. This external directory is outside the default transaction.
 
 ### CleanContext
 

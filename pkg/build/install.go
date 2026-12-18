@@ -121,7 +121,11 @@ func copyImportLibrary(implib, destDir string, record func(string, string)) erro
 	if _, err := os.Stat(implib); err != nil {
 		return nil
 	}
-	return copyArtifact(implib, filepath.Join(destDir, filepath.Base(implib)), record)
+	dest, err := fs.ResolveInstallDestination(destDir, filepath.Base(implib))
+	if err != nil {
+		return err
+	}
+	return copyArtifact(implib, dest, record)
 }
 
 func NewArtifactInstaller(graph *BuildGraph, pkgDirs map[string]*api.PkgDirs, defaultPrefix string) *ArtifactInstaller {
@@ -177,7 +181,11 @@ func (i *ArtifactInstaller) InstallAll(ctx context.Context) error {
 		return i.installExtraItems(node)
 	})
 	if ctx.Err() != nil {
-		return ctx.Err()
+		err = ctx.Err()
+	}
+	if err != nil {
+		i.files = nil
+		clear(i.installed)
 	}
 	return err
 }
@@ -228,8 +236,6 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 		return nil
 	}
 
-	destPath := i.getInstallPath(prefix, placement)
-
 	if pkgInfo.InstallFilter != nil {
 		if !pkgInfo.InstallFilter(outputPath, true) {
 			vlog.Info("  SKIP %s (filtered)", filepath.Base(outputPath))
@@ -243,6 +249,10 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 
 	record := func(source, destination string) {
 		i.recordFile(pkgName, target.Name(), source, destination)
+	}
+	destPath, err := placement.resolveInstallDestination(prefix, placement.InstallName)
+	if err != nil {
+		return err
 	}
 	if err := copyArtifact(outputPath, destPath, record); err != nil {
 		return fmt.Errorf("install library failed: %w", err)
@@ -265,7 +275,10 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 			}
 			continue
 		}
-		postDest := filepath.Join(filepath.Dir(destPath), filepath.Base(outFile))
+		postDest, err := placement.resolveInstallDestination(prefix, filepath.Base(outFile))
+		if err != nil {
+			return err
+		}
 		if err := copyArtifact(outFile, postDest, record); err != nil {
 			return fmt.Errorf("install post-link output failed: %w", err)
 		}
@@ -280,7 +293,6 @@ func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target
 		return nil
 	}
 	prefix := i.getEffectivePrefix(pkgInfo)
-	destDir := placement.InstallDirPath(prefix)
 	record := func(source, destination string) {
 		i.recordFile(pkgName, target.Name(), source, destination)
 	}
@@ -300,7 +312,10 @@ func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target
 				continue
 			}
 		}
-		destPath := filepath.Join(destDir, filepath.Base(outFile))
+		destPath, err := placement.resolveInstallDestination(prefix, filepath.Base(outFile))
+		if err != nil {
+			return err
+		}
 		dedupKey := outFile + "\x00" + destPath
 		if i.installed[dedupKey] {
 			continue
@@ -338,7 +353,7 @@ func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string
 			} else {
 				vlog.Info("  INSTALL DIR %s -> %s", inc, includeDir)
 			}
-			if err := copyDirWithFilter(srcPath, includeDir, filter, record); err != nil {
+			if err := copyDirWithFilter(srcPath, includeDir, includeDir, filter, record); err != nil {
 				return fmt.Errorf("install headers failed: %w", err)
 			}
 		} else {
@@ -346,7 +361,10 @@ func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string
 			if len(rule) > 0 && !MatchPatterns(rule, filepath.Base(srcPath)) {
 				continue
 			}
-			dest := filepath.Join(includeDir, filepath.Base(srcPath))
+			dest, err := fs.ResolveInstallDestination(includeDir, filepath.Base(srcPath))
+			if err != nil {
+				return err
+			}
 			if err := copyArtifact(srcPath, dest, record); err != nil {
 				return fmt.Errorf("install header failed: %w", err)
 			}
@@ -378,8 +396,12 @@ func (i *ArtifactInstaller) installPublicIncludes(node *BuildNode, pkgInfo *PkgI
 	if !i.isSDK() {
 		return nil
 	}
+	includeDir, err := fs.ResolveInstallDestination(prefix, "include")
+	if err != nil {
+		return err
+	}
 	dirs := i.pkgDirs[node.PkgName]
-	return copyPublicIncludes(node.Target, dirs.SourceDir, effectiveBuildDir(pkgInfo, dirs), filepath.Join(prefix, "include"), func(source, destination string) {
+	return copyPublicIncludes(node.Target, dirs.SourceDir, effectiveBuildDir(pkgInfo, dirs), includeDir, func(source, destination string) {
 		i.recordFile(node.PkgName, node.Target.Name(), source, destination)
 	})
 }
@@ -408,7 +430,6 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 			return err
 		}
 		srcPath := resolvePkgPath(pkgDir, buildDir, item.Src)
-		destPath := filepath.Join(prefix, item.Dest)
 
 		if pkgInfo.InstallFilter != nil {
 			if !pkgInfo.InstallFilter(item.Src, false) {
@@ -429,6 +450,14 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 		if i.Outputs.excludes(info) {
 			continue
 		}
+		name := ""
+		if !info.IsDir() && filepath.Clean(item.Dest) == "." {
+			name = filepath.Base(srcPath)
+		}
+		destPath, err := fs.ResolveInstallDestination(prefix, item.Dest, name)
+		if err != nil {
+			return fmt.Errorf("AddInstalls: %w", err)
+		}
 		if info.IsDir() {
 			vlog.Info("  INSTALL DIR %s -> %s", item.Src, destPath)
 			var statErr error
@@ -443,7 +472,7 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 				file, statErr = os.Stat(path)
 				return statErr == nil && !i.Outputs.excludes(file)
 			}
-			if err := copyDirWithFilter(srcPath, destPath, filter, func(source, destination string) { i.recordFile(pkgName, "", source, destination) }); err != nil {
+			if err := copyDirWithFilter(srcPath, destPath, prefix, filter, func(source, destination string) { i.recordFile(pkgName, "", source, destination) }); err != nil {
 				return err
 			}
 			if statErr != nil {
@@ -463,8 +492,4 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 
 func (i *ArtifactInstaller) getOutputPath(pkgName string, placement ArtifactPlacement) string {
 	return resolveWorkPath(i.pkgDirs[pkgName].SourceDir, placement.OutputPath)
-}
-
-func (i *ArtifactInstaller) getInstallPath(prefix string, placement ArtifactPlacement) string {
-	return placement.InstallPath(prefix)
 }

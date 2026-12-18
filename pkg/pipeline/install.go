@@ -22,6 +22,61 @@ type InstallOptions struct {
 	StorageRoots []string
 }
 
+type unitInstallOptions struct {
+	InstallOptions
+	unifiedPrefix string
+}
+
+func (o unitInstallOptions) packagePrefix(prefix string, paths *Paths) (string, error) {
+	if o.Prefix != "" || prefix == "" {
+		return "", nil
+	}
+	if o.unifiedPrefix != "" {
+		if !filepath.IsAbs(prefix) || CanonicalInstallPath(prefix) != CanonicalInstallPath(o.unifiedPrefix) {
+			return "", fmt.Errorf("multi-unit installs require one prefix; use SetInstallDir or AddInstalls subpaths, or pass --prefix to override SetPrefix(%q)", prefix)
+		}
+		return "", nil
+	}
+	if !filepath.IsAbs(prefix) {
+		return "", fmt.Errorf("use an absolute install prefix or SetInstallDir for a relative subdirectory, got %q", prefix)
+	}
+	projectDir := ""
+	if paths != nil {
+		projectDir = paths.ProjectDir
+	}
+	target, defaultInstall, _, err := validateInstallPrefixPath(prefix, projectDir, o.StorageRoots...)
+	if err != nil {
+		return "", err
+	}
+	if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil {
+		return "", err
+	}
+	if err := markInstallPrefix(target, defaultInstall); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func markInstallPrefix(target, defaultInstall string) error {
+	if defaultInstall != "" && fs.WithinDir(defaultInstall, target) {
+		return nil
+	}
+	marker, err := fs.ResolveInstallDestination(target, InstallOwnershipMarker)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Lstat(marker); err == nil && info.Mode().IsRegular() {
+		return nil
+	}
+	if err := fs.EnsureDir(target); err != nil {
+		return err
+	}
+	if err := os.WriteFile(marker, []byte("vmake\n"), 0644); err != nil {
+		return fmt.Errorf("write install prefix marker: %w", err)
+	}
+	return nil
+}
+
 func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) error {
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return ctx.Context.Err()
@@ -39,9 +94,11 @@ func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) e
 	vlog.Info("")
 	vlog.Info("Installing...")
 
+	result.InstallFiles = nil
 	if err := replaceInstallPrefix(ctx.Context, effectivePrefix, projectDir, opts.StorageRoots, func() error {
 		return installIntoPrefix(ctx, result, opts, effectivePrefix)
 	}); err != nil {
+		result.InstallFiles = nil
 		return err
 	}
 	vlog.Info("")
@@ -65,10 +122,8 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 	} else {
 		targetPrefix = CanonicalInstallPath(effectivePrefix)
 	}
-	if defaultPrefix == "" || (targetPrefix != defaultPrefix && !InstallPathAncestor(defaultPrefix, targetPrefix)) {
-		if err := os.WriteFile(filepath.Join(effectivePrefix, InstallOwnershipMarker), []byte("vmake\n"), 0644); err != nil {
-			return fmt.Errorf("write install prefix marker: %w", err)
-		}
+	if err := markInstallPrefix(targetPrefix, defaultPrefix); err != nil {
+		return err
 	}
 
 	var outputs build.InstallOutputs
@@ -83,7 +138,7 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 			return err
 		}
 	} else {
-		files, err := runUnitInstaller(ctx, singleUnitBuildResult(ctx, result, result.GlobalValues), effectivePrefix, opts.Prefix, opts.InstallType, outputs)
+		files, err := runUnitInstaller(ctx, singleUnitBuildResult(ctx, result, result.GlobalValues), effectivePrefix, unitInstallOptions{InstallOptions: opts}, outputs)
 		if err != nil {
 			return err
 		}
@@ -115,14 +170,14 @@ func singleUnitBuildResult(ctx *RuntimeContext, result *BuildResult, globalValue
 	}
 }
 
-func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix, prefixOverride, installType string, outputs build.InstallOutputs) ([]build.InstalledFile, error) {
+func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix string, opts unitInstallOptions, outputs build.InstallOutputs) ([]build.InstalledFile, error) {
 	installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, destPrefix)
 	installer.Outputs = outputs
-	installer.SetInstallType(installType)
+	installer.SetInstallType(opts.InstallType)
 	if u.InstallClosure.Active != nil {
 		installer.SetClosure(u.InstallClosure)
 	}
-	if err := installUnitPackages(ctx, u, installer, prefixOverride); err != nil {
+	if err := installUnitPackages(ctx, u, installer, opts); err != nil {
 		return nil, err
 	}
 	if ctx.Context != nil && ctx.Context.Err() != nil {
@@ -134,7 +189,7 @@ func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix, prefix
 	return installer.InstalledFiles(), nil
 }
 
-func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller, prefixOverride string) error {
+func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller, opts unitInstallOptions) error {
 	uCtx := u.Ctx
 	if uCtx == nil {
 		uCtx = rootCtx
@@ -147,7 +202,7 @@ func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *
 		if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil {
 			continue
 		}
-		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.facts().options[name], prefixOverride); err != nil {
+		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.facts().options[name], opts); err != nil {
 			return err
 		}
 	}
@@ -155,10 +210,10 @@ func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *
 }
 
 func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageNode, result *BuildResult, installer *build.ArtifactInstaller, globalValues map[string]any, options map[string]*api.Option, prefixOverride string) error {
-	return installPackageInto(ctx, name, node, singleUnitBuildResult(ctx, result, globalValues), installer, options, prefixOverride)
+	return installPackageInto(ctx, name, node, singleUnitBuildResult(ctx, result, globalValues), installer, options, unitInstallOptions{InstallOptions: InstallOptions{Prefix: prefixOverride}})
 }
 
-func installPackageInto(ctx *RuntimeContext, name string, node *resolver.PackageNode, unit UnitBuildResult, installer *build.ArtifactInstaller, options map[string]*api.Option, prefixOverride string) error {
+func installPackageInto(ctx *RuntimeContext, name string, node *resolver.PackageNode, unit UnitBuildResult, installer *build.ArtifactInstaller, options map[string]*api.Option, opts unitInstallOptions) error {
 	values, err := PackageConfigValues(ctx, name, unit.GlobalValues)
 	if err != nil {
 		return err
@@ -215,9 +270,9 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		installFilter = buildCtx.GetInstallFilter()
 	}
 
-	prefix, prefixSet := installRes.Prefix, installRes.PrefixSet
-	if prefixOverride != "" {
-		prefix, prefixSet = "", false
+	prefix, err := opts.packagePrefix(installRes.Prefix, ctx.Paths)
+	if err != nil {
+		return fmt.Errorf("package %s: SetPrefix: %w", name, err)
 	}
 
 	placements := make(map[string]build.ArtifactPlacement)
@@ -232,7 +287,7 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 	}
 	installer.SetPackageInfo(name, &build.PkgInstallInfo{
 		Prefix:        prefix,
-		PrefixSet:     prefixSet,
+		PrefixSet:     prefix != "",
 		Targets:       unit.AllTargets[name],
 		InstallItems:  installItems,
 		BuildDir:      buildDir,
@@ -334,14 +389,18 @@ func installPrefixEmpty(path string) bool {
 }
 
 func CanonicalInstallPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return filepath.Clean(resolved)
+	path = filepath.Clean(path)
+	for parent := path; ; parent = filepath.Dir(parent) {
+		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+			suffix, err := filepath.Rel(parent, path)
+			if err == nil {
+				return filepath.Join(resolved, suffix)
+			}
+		}
+		if parent == filepath.Dir(parent) {
+			return path
+		}
 	}
-	parent := filepath.Dir(path)
-	if resolved, err := filepath.EvalSymlinks(parent); err == nil {
-		return filepath.Join(resolved, filepath.Base(path))
-	}
-	return filepath.Clean(path)
 }
 
 func InstallPathAncestor(parent, child string) bool {

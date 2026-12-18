@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/build"
 )
 
@@ -31,16 +32,20 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 	}
 	claims := make(map[string]claimedFile)
 	var allFiles []build.InstalledFile
+	unitOpts := unitInstallOptions{InstallOptions: opts, unifiedPrefix: effectivePrefix}
 
 	for _, u := range result.Units {
 		if !u.Install {
 			continue
 		}
-		uStage := filepath.Join(stageBase, u.Name)
+		uStage, err := fs.ResolveInstallDestination(stageBase, u.Name)
+		if err != nil {
+			return fmt.Errorf("unit %q: %w", u.Name, err)
+		}
 		if err := os.MkdirAll(uStage, 0755); err != nil {
 			return err
 		}
-		unitFiles, err := runUnitInstaller(ctx, u, uStage, uStage, opts.InstallType, outputs)
+		unitFiles, err := runUnitInstaller(ctx, u, uStage, unitOpts, outputs)
 		if err != nil {
 			return fmt.Errorf("unit %q: %w", u.Name, err)
 		}
@@ -51,7 +56,10 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 				return fmt.Errorf("unit %q: compute relative install path for %s: %w", u.Name, f.Destination, relErr)
 			}
 			relSlash := filepath.ToSlash(rel)
-			finalDest := filepath.Join(effectivePrefix, rel)
+			finalDest, err := fs.ResolveInstallDestination(effectivePrefix, relSlash)
+			if err != nil {
+				return fmt.Errorf("unit %q: %w", u.Name, err)
+			}
 
 			if prev, exists := claims[relSlash]; exists {
 				same, prevHash, curHash, err := filesIdentical(prev.src, prev.stagedSrc, prev.sha, f.Source, f.Destination)

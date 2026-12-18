@@ -57,6 +57,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(root, "include", "notes.txt"), "not a header")
 	prefix := filepath.Join(dir, "custom-install")
 	writeExtensionFile(t, filepath.Join(root, "install-prefix"), prefix)
+	writeExtensionFile(t, filepath.Join(prefix, installOwnershipMarker), "vmake\n")
 	writeExtensionFile(t, filepath.Join(prefix, "share", "stale.elf"), "old bytes")
 	run := func(ok bool, args ...string) {
 		t.Helper()

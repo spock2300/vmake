@@ -131,7 +131,7 @@ func (ctx *BuildContext) ProjectRoot() string
 func (ctx *BuildContext) OptionSource(name string) string
 ```
 
-`BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当源码树尚未物化（`inspect`/`query` 声明阶段）且 `BuildDir()` 为空时，返回内部占位路径，待布局解析时再落到真实构建目录（占位前缀不导出给脚本）。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if ctx.BuildDir() == "" { return }` 或 `filepath.Rel(ctx.SourceDir(), ctx.BuildDir())`。
+`BuildPath(elem ...string)` 拼接包构建目录下的路径：当 `BuildDir()` 已解析时返回绝对路径；当源码树尚未物化（`inspect`/`query` 声明阶段）且 `BuildDir()` 为空时，返回内部占位路径，待布局解析时再落到真实构建目录（占位前缀不导出给脚本）。`AddFiles`、`AddIncludes`、`AddPublicIncludes`、`SetLinkerScript`、`SetProvidedLinkerScript`、`SetVersionScript`、`SetPrebuilt`、`AddPostLinkDeps`、`AddPostLinkOutputs` 与 `AddInstalls` 的 `src` 均原生接受相对 `SourceDir()` 的路径、绝对路径及 `BuildPath(...)` 返回的路径，因此脚本中无需再写 `if ctx.BuildDir() == "" { return }` 或 `filepath.Rel(ctx.SourceDir(), ctx.BuildDir())`。
 
 `WriteBuildFile`、`GenerateFile` 与 `Generate` 用于在 `OnBuild` 中以声明式方式注册构建目录文件生成：
 - 在 `OnBuild` 执行期间调用不会立即触碰磁盘，而是注册生成步骤并立即返回 `ctx.BuildPath(relPath)`，因此 `vmake inspect`、`vmake query` 和 `vmake query targets` 声明目标时不会产生文件副作用。
@@ -512,7 +512,14 @@ func (ctx *InstallContext) String(name string) string
 func (ctx *InstallContext) Int(name string) int
 ```
 
-`SetPrefix` 为该包设置安装前缀，仅在未传 `--prefix` 时生效（显式 `--prefix` 对所有包优先，其目录会在安装前清空）。不带 `--prefix` 时默认的 `<project>/install` 会清空而自定义前缀不清空，`manifest.json` 仍只写入 CLI/默认前缀；建议传绝对路径。`AddInstalls(src, dest)` 的 `src` 相对包 `SourceDir()`，`dest` 相对安装前缀；缺失的 `src` 会被跳过。
+**安装目的地。** `AddInstalls(src, dest)` 在 `OnBuild` 和 `OnInstall` 中都可用。`src` 可相对 `SourceDir()`，也可为绝对路径或 `BuildPath(...)`；缺失时跳过。文件的 `dest` 是相对文件名（例如 `share/data.txt`），目录的 `dest` 是接收其内容的相对目录。`dest` 为 `""` 或 `"."` 时装到前缀根目录，文件保留原名。`SetInstallDir(".")` 也选择前缀根目录，而 `SetInstallDir("")` 恢复目标种类的默认目录。
+
+`dest` 与 `SetInstallDir` 必须相对安装前缀，用 `/` 分隔。绝对路径、盘符、UNC、反斜杠、冒号、控制字符和任何 `..` 段（包括 `a/../b`）在声明时触发 `BuildScriptError`。例如把 `SetInstallDir("../images")` 改成 `SetInstallDir("images")`，用 `--prefix` 选择根目录。前缀本身可以是指向合法目录的符号链接；写入时拒绝前缀内部路径上的符号链接，包括目标文件本身。
+
+**前缀优先级。** `vmake build -i` 在一个事务中替换 `<project>/install` 或显式的 `--prefix` 目录，`manifest.json` 只写入该目录。指定 `--prefix` 时，它覆盖所有包的 `SetPrefix`。否则，`SetPrefix("")` 使用默认前缀，非空值必须是绝对路径：
+
+- 单构建单元可以用 `SetPrefix` 单独指定包的安装目录。和 CLI 前缀一样，禁止文件系统根、主目录、工程根及其上级、与 VMake 存储重叠的路径和工程内 `install/` 之外的路径。工程外的新目录或空目录由 VMake 写入 `.vmake-install` 标记；已有非空目录必须带标记。单独指定的外部目录不清空，也不随默认目录回滚。
+- 多构建单元共用一个前缀，包级 `SetPrefix` 解析后必须等于该前缀。此前被静默忽略的不同前缀现在会报错。要区分布局，使用 `SetInstallDir` 或 `AddInstalls` 的 `dest` 子路径；要整体迁移，使用 `--prefix`。
 
 ## CleanContext
 

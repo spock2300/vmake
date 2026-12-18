@@ -1,5 +1,7 @@
 package api
 
+import "github.com/spock2300/vmake/internal/fs"
+
 type InstallItem struct {
 	Src  string
 	Dest string
@@ -8,11 +10,15 @@ type InstallItem struct {
 type InstallFilterFunc func(path string, isTargetOutput bool) bool
 
 type InstallItemHolder struct {
-	items  []InstallItem
-	filter InstallFilterFunc
+	ownerPkg string
+	items    []InstallItem
+	filter   InstallFilterFunc
 }
 
 func (h *InstallItemHolder) AddInstalls(src, dest string) *InstallItemHolder {
+	if err := fs.ValidateInstallDestination(dest); err != nil {
+		fatalScript(h.ownerPkg, "AddInstalls", "%w", err)
+	}
 	h.items = append(h.items, InstallItem{Src: src, Dest: dest})
 	return h
 }

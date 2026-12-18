@@ -439,7 +439,7 @@ func NewBuildContext(pkgName string, cfgVals map[string]any) *BuildContext {
 	ctx := &BuildContext{
 		ConfigAccessor:    newLockedConfigAccessor(pkgName, cfgVals, nil),
 		TargetRegistry:    newOwnedTargetRegistry(pkgName),
-		InstallItemHolder: &InstallItemHolder{},
+		InstallItemHolder: &InstallItemHolder{ownerPkg: pkgName},
 		execRuntimeBase:   execRuntimeBase{dirRuntimeBase{newRuntimeBase(pkgName, cfgVals)}},
 		kconfigs:          make(map[string]*KConfigResult),
 	}
@@ -881,7 +881,7 @@ type InstallContext struct {
 func NewInstallContext(pkgName string, cfgVals map[string]any) *InstallContext {
 	return &InstallContext{
 		ConfigAccessor:    newLockedConfigAccessor(pkgName, cfgVals, nil),
-		InstallItemHolder: &InstallItemHolder{},
+		InstallItemHolder: &InstallItemHolder{ownerPkg: pkgName},
 		dirRuntimeBase:    dirRuntimeBase{newRuntimeBase(pkgName, cfgVals)},
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
 )
 
@@ -102,6 +103,10 @@ func (p ArtifactPlacement) StagedImportLibPath() string {
 		return ""
 	}
 	return filepath.Join(p.StageLibDir, filepath.Base(p.ImportLib))
+}
+
+func (p ArtifactPlacement) resolveInstallDestination(prefix, name string) (string, error) {
+	return fs.ResolveInstallDestination(prefix, p.InstallSubdir, name)
 }
 
 func (p ArtifactPlacement) InstallDirPath(prefix string) string {

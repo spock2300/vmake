@@ -3,6 +3,7 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -31,6 +32,150 @@ func installInfoFor(t *testing.T, pkgName string, graph *BuildGraph, dirs *api.P
 	return info
 }
 
+func TestInstallRejectsInvalidDestinationsWithoutDeclarations(t *testing.T) {
+	for _, tc := range []struct {
+		name, dest string
+		kind       api.TargetKind
+	}{
+		{"extra", "../../outside/extra", api.TargetBinary},
+		{"normalized-root", "share/..", api.TargetBinary},
+		{"directory", "../outside/dir", api.TargetBinary},
+		{"regular", "../../outside", api.TargetBinary},
+		{"void", "../../outside", api.TargetVoid},
+		{"name", "../../../outside/app", api.TargetBinary},
+		{"unclean", "a/../b", api.TargetBinary},
+		{"abs", "/not-relative", api.TargetBinary},
+		{"volume", "D:/lib", api.TargetBinary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build")}
+			prefix := filepath.Join(root, "out", "prefix")
+			writeTestFiles(t, root, map[string]string{"build/app": "output", "data/file": "extra"})
+			target := api.NewTargetRegistry().Target("app").SetKind(tc.kind).SetInstall(true)
+			if tc.kind == api.TargetVoid {
+				target.AddOutputs("build/app")
+			}
+			graph, err := NewBuildGraph(map[string]map[string]*api.Target{"p": {"app": target}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := installInfoFor(t, "p", graph, dirs, "k", "linux")
+			placement := info.Placements["app"]
+			switch tc.name {
+			case "extra", "normalized-root":
+				info.InstallItems = []api.InstallItem{{Src: "data/file", Dest: tc.dest}}
+			case "directory":
+				info.InstallItems = []api.InstallItem{{Src: "data", Dest: tc.dest}}
+			case "name":
+				placement.InstallName = tc.dest
+			default:
+				placement.InstallSubdir = tc.dest
+			}
+			info.Placements["app"] = placement
+			installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
+			installer.SetPackageInfo("p", info)
+			if err := installer.InstallAll(nil); err == nil {
+				t.Error("accepted invalid destination", tc.dest)
+			}
+			for _, outside := range []string{"outside", "out/outside"} {
+				if _, err := os.Lstat(filepath.Join(root, outside)); !os.IsNotExist(err) {
+					t.Errorf("created %s outside the prefix: %v", outside, err)
+				}
+			}
+			if got := installer.InstalledFiles(); len(got) != 0 {
+				t.Errorf("recorded failed installation: %+v", got)
+			}
+		})
+	}
+}
+
+func TestInstallRejectsSymlinkDestinations(t *testing.T) {
+	for _, link := range []string{
+		"bin", "bin/app", "bin/post.bin", "bin/import.a", "include", "include/file.h",
+		"include/sub", "include/sub/api.h", "share", "share/sub", "share/sub/file", "single",
+	} {
+		t.Run(link, func(t *testing.T) {
+			root := t.TempDir()
+			dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build")}
+			prefix := filepath.Join(root, "prefix")
+			outside := filepath.Join(root, "outside")
+			writeTestFiles(t, root, map[string]string{
+				"build/app": "binary", "build/import.a": "import", "build/post.bin": "post",
+				"headers/sub/api.h": "api", "file.h": "include", "data/sub/file": "data", "outside/keep": "old",
+			})
+			dest := filepath.Join(prefix, link)
+			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+				t.Fatal(err)
+			}
+			pointTo := outside
+			if strings.Contains(link, ".") || link == "bin/app" || link == "share/sub/file" || link == "single" {
+				pointTo = filepath.Join(outside, "keep")
+			}
+			if err := os.Symlink(pointTo, dest); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			target := api.NewTargetRegistry().Target("app").AddPublicIncludes("headers", "file.h")
+			graph, err := NewBuildGraph(map[string]map[string]*api.Target{"p": {"app": target}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := installInfoFor(t, "p", graph, dirs, "k", "linux")
+			placement := info.Placements["app"]
+			placement.ImportLib = filepath.Join(root, "build", "import.a")
+			placement.PostLinkOutputs = []string{filepath.Join(root, "build", "post.bin")}
+			info.Placements["app"] = placement
+			info.InstallItems = []api.InstallItem{{Src: "data", Dest: "share"}, {Src: "file.h", Dest: "single"}}
+			installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
+			installer.SetInstallType("sdk")
+			installer.SetPackageInfo("p", info)
+			if err := installer.InstallAll(nil); err == nil || !strings.Contains(err.Error(), "symlink") {
+				t.Errorf("expected symlink error for %s, got %v", link, err)
+			}
+			if got, err := os.ReadDir(outside); err != nil || len(got) != 1 {
+				t.Errorf("unexpected outside files %v: %v", got, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(outside, "keep")); err != nil || string(data) != "old" {
+				t.Errorf("overwrote outside target: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestInstallPrefixRootAndAbsoluteSources(t *testing.T) {
+	for _, dest := range []string{"", ".", "./."} {
+		t.Run(dest, func(t *testing.T) {
+			source, other, prefix := t.TempDir(), t.TempDir(), t.TempDir()
+			writeTestFiles(t, other, map[string]string{"asset": "a", "tree/nested/file": "b"})
+			target := api.NewTargetRegistry().Target("pack").SetKind(api.TargetVoid)
+			graph, err := NewBuildGraph(map[string]map[string]*api.Target{"p": {"pack": target}}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dirs := &api.PkgDirs{SourceDir: source}
+			info := installInfoFor(t, "p", graph, dirs, "k", "linux")
+			info.InstallItems = []api.InstallItem{
+				{Src: filepath.Join(other, "asset"), Dest: dest},
+				{Src: filepath.Join(other, "tree"), Dest: dest},
+				{Src: "missing", Dest: "missing"},
+			}
+			installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
+			installer.SetPackageInfo("p", info)
+			if err := installer.InstallAll(nil); err != nil {
+				t.Fatal(err)
+			}
+			for name, want := range map[string]string{"asset": "a", "nested/file": "b"} {
+				if data, err := os.ReadFile(filepath.Join(prefix, name)); err != nil || string(data) != want {
+					t.Errorf("root install %s: %q, %v", name, data, err)
+				}
+			}
+			if files := installer.InstalledFiles(); len(files) != 2 {
+				t.Errorf("installed files: %+v", files)
+			}
+		})
+	}
+}
+
 func TestArtifactInstallerConsumesPlacement(t *testing.T) {
 	source := t.TempDir()
 	placement := ArtifactPlacement{
@@ -46,7 +191,7 @@ func TestArtifactInstallerConsumesPlacement(t *testing.T) {
 	if got, want := installer.getOutputPath("p", placement), filepath.Join(source, "out", "custom-app"); got != want {
 		t.Fatalf("output path = %q, want %q", got, want)
 	}
-	if got, want := installer.getInstallPath("prefix", placement), filepath.Join("prefix", "bin", "renamed"); got != want {
+	if got, want := placement.InstallPath("prefix"), filepath.Join("prefix", "bin", "renamed"); got != want {
 		t.Fatalf("install path = %q, want %q", got, want)
 	}
 }

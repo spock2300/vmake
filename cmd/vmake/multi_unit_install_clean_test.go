@@ -8,6 +8,53 @@ import (
 	"testing"
 )
 
+func TestMultiUnitInstallPackagePrefix(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	unified := filepath.Join(project, "install")
+	other, cli := filepath.Join(root, "other"), filepath.Join(root, "cli")
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json":           `{"roots":["//a","//b"]}`,
+		"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+		"a/build.go":           installPrefixScript("", "a.txt"),
+		"a/data.txt":           "A",
+		"b/build.go":           installPrefixScript(other, "b.txt"),
+		"b/data.txt":           "B",
+		"install/old":          "old",
+	})
+	runInstallCLI(t, project, state, "", "multi-unit")
+	if files, err := os.ReadDir(unified); err != nil || len(files) != 1 || files[0].Name() != "old" {
+		t.Errorf("changed previous delivery: %v, %v", files, err)
+	}
+	if staged, err := filepath.Glob(filepath.Join(project, ".vmake-unit-install-*")); err != nil || len(staged) != 0 {
+		t.Errorf("staging after rollback: %v, %v", staged, err)
+	}
+	for _, tc := range []struct{ pkg, flag, want string }{
+		{other, cli, cli},
+		{unified, "", unified},
+	} {
+		writeCLIFiles(t, project, map[string]string{"b/build.go": installPrefixScript(tc.pkg, "b.txt")})
+		runInstallCLI(t, project, state, tc.flag, "")
+		for name, want := range map[string]string{"a.txt": "A", "b.txt": "B"} {
+			if data, err := os.ReadFile(filepath.Join(tc.want, name)); err != nil || string(data) != want {
+				t.Errorf("install %s: %q, %v", name, data, err)
+			}
+		}
+		if report := loadBuildReport(t, project); len(report.Artifacts) != 2 {
+			t.Errorf("unified install: %+v", report.Artifacts)
+		} else {
+			for _, artifact := range report.Artifacts {
+				if filepath.Dir(artifact.InstallPath) != tc.want {
+					t.Errorf("installPath outside unified prefix: %q", artifact.InstallPath)
+				}
+			}
+		}
+	}
+	if _, err := os.Lstat(other); !os.IsNotExist(err) {
+		t.Errorf("unexpected package prefix: %v", err)
+	}
+}
+
 func TestMultiUnitAtomicInstallReportManifestAndClean(t *testing.T) {
 	dir := canonicalTempDir(t)
 	state := canonicalTempDir(t)
