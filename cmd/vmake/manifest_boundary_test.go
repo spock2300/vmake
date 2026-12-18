@@ -104,4 +104,23 @@ func TestManifestDoesNotTouchEnclosingRepo(t *testing.T) {
 	}
 	run(root, "enclosing repository", "-C", project, "build", "--manifest", forged, "-i", "-y", "--toolchain", "healthy")
 	run(sub, "enclosing repository", "manifest", "checkout", forged)
+
+	link := filepath.Join(outer, "other")
+	writeExtensionFile(t, filepath.Join(link, "README"), "fixture")
+	run(project, "independent Git worktree root", "pkg", "link", "fixture/math", link)
+	createDepsTestGitRepo(t, link, nil, "")
+	run(project, "", "pkg", "link", "fixture/math", link)
+	run(project, "", "pkg", "unlink", "fixture/math")
+
+	nested := filepath.Join(project, "nested")
+	nestedHead := createDepsTestGitRepo(t, nested, map[string]string{"build.go": "package main\n", "data": "original"}, "")
+	commitDepsTestGitRepo(t, nested, map[string]string{"data": "changed"}, "")
+	mf.Packages = []installManifestEntry{{Name: "//nested", Source: "local", Ref: nestedHead, Path: "nested"}}
+	if err := jsonio.Save(forged, mf); err != nil {
+		t.Fatal(err)
+	}
+	run(sub, "", "manifest", "checkout", forged)
+	if got := manifestGit(t, nested, "rev-parse", "HEAD"); got != nestedHead {
+		t.Fatalf("nested worktree HEAD = %q, want %q", got, nestedHead)
+	}
 }

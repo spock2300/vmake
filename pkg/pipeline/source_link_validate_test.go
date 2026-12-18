@@ -130,6 +130,18 @@ func TestValidateSourceLinkNativeWithoutRootBuildGo(t *testing.T) {
 	}
 }
 
+func TestValidateSourceLinkRequiresIndependentWorktreeRoot(t *testing.T) {
+	project := canonicalTempDir(t)
+	outer := linkTestGitRepo(t, map[string]string{"sub/file": "content"})
+	link := filepath.Join(outer, "sub")
+	if _, err := ValidateSourceLink(t.Context(), project, "", "", "//lib", link); err == nil || !strings.Contains(err.Error(), "independent Git worktree root") {
+		t.Fatalf("link to subdirectory: %v", err)
+	}
+	if got, err := ValidateSourceLink(t.Context(), project, "", "", "//lib", outer); err != nil || got != outer {
+		t.Fatalf("link to root = %q, %v", got, err)
+	}
+}
+
 func TestValidateSourceLinkAllowsNativeMemberAndLocalSetGit(t *testing.T) {
 	project, deps, repos := canonicalTempDir(t), canonicalTempDir(t), canonicalTempDir(t)
 	mgr := repo.NewRepoManager(repos)

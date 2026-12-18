@@ -72,7 +72,22 @@ func GitProjectTopLevel(ctx context.Context, dir, projectRoot string) (string, b
 	if !fs.WithinDir(root, target) {
 		return "", false, nil
 	}
-	out, err := run(root, []string{"rev-parse", "--show-toplevel"}, exec.RunOptions{
+	marker := target
+	for {
+		_, err := os.Lstat(filepath.Join(marker, ".git"))
+		if err == nil {
+			break
+		}
+		if !os.IsNotExist(err) {
+			return "", false, err
+		}
+		parent := filepath.Dir(marker)
+		if parent == marker || !fs.WithinDir(root, parent) {
+			return "", false, nil
+		}
+		marker = parent
+	}
+	out, err := run(root, []string{"rev-parse", "--show-toplevel", "--absolute-git-dir"}, exec.RunOptions{
 		Context: ctx, Dir: target, Quiet: true, Env: map[string]string{"LC_ALL": "C"},
 	})
 	if err != nil {
@@ -81,12 +96,23 @@ func GitProjectTopLevel(ctx context.Context, dir, projectRoot string) (string, b
 		}
 		return "", false, fmt.Errorf("identify Git worktree for %s in project root %s: %w", target, root, err)
 	}
-	top, err := fs.CanonicalPath(strings.TrimRight(string(out), "\r\n"))
+	paths := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
+	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) {
+		return "", false, fmt.Errorf("invalid Git worktree paths for %q", target)
+	}
+	top, err := fs.CanonicalPath(paths[0])
 	if err != nil {
 		return "", false, err
 	}
-	if !fs.WithinDir(root, top) || !fs.WithinDir(top, target) {
+	if !fs.WithinDir(root, top) || !fs.WithinDir(top, target) || top != marker {
 		return "", false, nil
+	}
+	gitDir, err := fs.CanonicalPath(paths[1])
+	if err != nil {
+		return "", false, err
+	}
+	if strings.EqualFold(filepath.Base(gitDir), ".git") && !fs.WithinDir(top, gitDir) {
+		return "", false, fmt.Errorf("refusing Git worktree %s in project root %s: .git points to another worktree's metadata %s", top, root, gitDir)
 	}
 	return top, true, nil
 }

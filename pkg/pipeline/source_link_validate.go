@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
-	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/repo"
@@ -54,12 +51,7 @@ func ValidateSourceLink(ctx context.Context, projectDir, depsDir, reposDir, name
 		}
 	}
 	if _, err := repo.GetCurrentCommitContext(ctx, abs); err != nil {
-		return "", fmt.Errorf("linked source %s must be a git work tree: %w", abs, err)
-	}
-	workTree, err := iexec.RunWithOptions("git", gitcmd.Args("rev-parse", "--is-inside-work-tree"),
-		iexec.RunOptions{Dir: abs, Context: ctx, Quiet: true, CaptureStderr: true})
-	if err != nil || strings.TrimSpace(string(workTree)) != "true" {
-		return "", fmt.Errorf("linked source %s must be a git work tree", abs)
+		return "", fmt.Errorf("linked source %s must be an independent Git worktree root with a commit: %w", abs, err)
 	}
 	if api.IsLocalPackageID(name) {
 		return abs, nil
