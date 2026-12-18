@@ -149,6 +149,9 @@ func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, pre
 		}
 		deps, err := ctx.Resolver.FilterPackageDeps(name, values, opts)
 		if err != nil {
+			if valueErr := ValidateConfigValues(ctx, NeededSet{name: true}); valueErr != nil {
+				return nil, valueErr
+			}
 			return nil, fmt.Errorf("%s: filter deps: %w", name, err)
 		}
 		if log && len(deps) > 0 {

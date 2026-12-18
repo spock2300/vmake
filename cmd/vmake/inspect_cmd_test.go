@@ -231,7 +231,7 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestInspectGlobalOptionEntryDefaultUsesGlobalValue(t *testing.T) {
+func TestInspectGlobalOptionRequiresGlobalScopeEvenForDefault(t *testing.T) {
 	project := filepath.Join(canonicalTempDir(t), "proj")
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{
 		"version": "1",
@@ -253,6 +253,11 @@ func Main(p *api.Package) {
 `)
 
 	stdout, stderr, code := runInspectCommand(t, project, "inspect")
+	if code != 1 || !strings.Contains(stderr, "entries.//.options.board: option is global") {
+		t.Fatalf("misplaced global: inspect exit = %d, stderr = %q", code, stderr)
+	}
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"options":{"board":"custom"}}}`)
+	stdout, stderr, code = runInspectCommand(t, project, "inspect")
 	if code != 0 {
 		t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
 	}

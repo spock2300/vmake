@@ -316,7 +316,10 @@ vmake config explain //lib --goal active --check      # 试改并校验启用建
 vmake config use <file.json>                          # 选择已有配置
 vmake config copy <file.json>                         # 复制当前配置但不切换
 vmake config describe [text]                          # 打印或设置当前配置的描述
+vmake config check --all                              # 严格检查所有已跟踪配置和目标声明
 ```
+
+配置 JSON 对象会拒绝未知字段。生效包级 entry 或 `global.options` 中的未知选项会使 `build` 和 `inspect` 失败；全局选项须写在 `global.options`，而 shared entry 仍按单元生效范围过滤。迁移旧配置时，请删除已不再支持的 `entries.<pkg>.version`，修正改名的字段或选项，并将普通包级全局选项移至 `global.options`（包级 `toolchain` 及项目目标选项保持原有作用域）。依赖版本使用 `vmake deps pin`/`vmake deps update` 管理。使用 `vmake config check --all` 可预检所有已跟踪配置。
 
 ### 工具链管理
 

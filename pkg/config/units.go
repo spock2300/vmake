@@ -239,6 +239,21 @@ func (u *ResolvedUnit) EntryOnlyFromShared(pkgName string) bool {
 	return hasShared
 }
 
+func (u *ResolvedUnit) GlobalOptionOnlyFromShared(name string) bool {
+	if u == nil {
+		return false
+	}
+	for _, tier := range slices.Backward(u.Tiers) {
+		if tier.Config == nil || tier.Config.Global == nil {
+			continue
+		}
+		if _, ok := tier.Config.Global.Options[name]; ok {
+			return tier.Source == ProvenanceShared
+		}
+	}
+	return false
+}
+
 type ResolvedProjectConfig struct {
 	basis     *configBasis
 	MultiUnit bool

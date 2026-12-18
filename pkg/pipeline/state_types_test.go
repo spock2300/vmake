@@ -240,7 +240,7 @@ func TestFilteredActiveNeededPreservesChipPlatformInMultiChipWorkspace(t *testin
 	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatalf("ApplyConfigured: %v", err)
 	}
-	if _, err := prepareBuildUnit(ctx, false, buildTools); err != nil {
+	if _, err := prepareBuildUnit(ctx, false, buildTools, false); err != nil {
 		t.Fatalf("prepareBuildUnit: %v", err)
 	}
 	plat, err := PackagePlatform(ctx, "//app")

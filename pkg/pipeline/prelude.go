@@ -16,8 +16,12 @@ type buildPrelude struct {
 	globalFlagsHash string
 }
 
-func prepareBuildUnit(ctx *RuntimeContext, logFilter bool, access toolchainAccess) (*buildPrelude, error) {
-	return evalUnitPrelude(ctx, true, logFilter, true, access)
+func prepareBuildUnit(ctx *RuntimeContext, logFilter bool, access toolchainAccess, deferOptionKeys bool) (*buildPrelude, error) {
+	validate := ValidateConfigValues
+	if deferOptionKeys {
+		validate = validateConfigValueTypes
+	}
+	return evalUnitPrelude(ctx, true, logFilter, true, access, validate)
 }
 
 func (opts InspectOptions) toolchainAccess() toolchainAccess {
@@ -28,7 +32,7 @@ func (opts InspectOptions) toolchainAccess() toolchainAccess {
 }
 
 func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (*buildPrelude, error) {
-	pre, err := evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess())
+	pre, err := evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess(), ValidateConfigValues)
 	if err != nil || opts.ConfigOnly || opts.ReadOnly {
 		return pre, err
 	}
@@ -36,7 +40,7 @@ func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build
 	return pre, err
 }
 
-func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, access toolchainAccess) (*buildPrelude, error) {
+func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, access toolchainAccess, validate func(*RuntimeContext, NeededSet) error) (*buildPrelude, error) {
 	var needed NeededSet
 	var err error
 	if filterDeps {
@@ -54,7 +58,7 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 			return nil, err
 		}
 		extendChipChoice(ctx, needed)
-		if err := ValidateConfigValues(ctx, needed); err != nil {
+		if err := validate(ctx, needed); err != nil {
 			return nil, err
 		}
 		if err := resolveDerivedOptions(ctx, needed); err != nil {

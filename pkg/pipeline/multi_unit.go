@@ -140,7 +140,7 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 		Resolved:  resolved,
 		Overrides: opts.Overrides,
 		LogFilter: !plan.MultiUnit,
-	}, access)
+	}, access, plan.MultiUnit)
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +187,7 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		ConfigDigest:      root.ConfigDigest,
 		ProfileName:       root.ProfileName,
 		unitName:          uSpec.Name,
+		unitSpec:          uSpec,
 		staticFacts:       ws.staticFacts,
 		Config:            cfg,
 		ResolvedConfig:    nil,
@@ -224,6 +225,10 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 			return nil, err
 		}
 		plan.Active = closure
+	} else if plan.MultiUnit {
+		if err := plan.validateConfigOptions(); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := plan.prepareSharedSources(); err != nil {
@@ -239,6 +244,19 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 		result.filteredPlan = plan
 	}
 	return result, err
+}
+
+func (p *MultiUnitPlan) validateConfigOptions() error {
+	for _, name := range p.Active {
+		u := p.Units[name]
+		if u == nil {
+			continue
+		}
+		if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
+			return p.unitError(name, err)
+		}
+	}
+	return nil
 }
 
 // Extra installs can reference any package or unit. Include declarations

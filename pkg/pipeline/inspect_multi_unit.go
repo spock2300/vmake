@@ -280,6 +280,11 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	if err != nil {
 		return nil, err
 	}
+	if len(opts.Units) == 0 {
+		if err := plan.validateConfigOptions(); err != nil {
+			return nil, err
+		}
+	}
 
 	unitInsps := make(map[string]*Inspection, len(plan.Units))
 	inspectUnit := func(u *BuildUnitState) (*Inspection, error) {
@@ -327,6 +332,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		}
 	} else if len(opts.Units) > 0 {
 		plan.Active = dedupeStrings(opts.Units)
+		if err := plan.validateConfigOptions(); err != nil {
+			return nil, err
+		}
 	}
 
 	ordered, err := topoSortUnits(plan.Active, unitDeps)

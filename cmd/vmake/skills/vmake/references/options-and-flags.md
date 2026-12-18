@@ -23,7 +23,10 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 In the interactive `vmake config` editor, use `F1` for help, `u` for all units, `/` to search (`Esc` restores the prior position), `?` for option details, `r` to reset and `R` to clear or mask. `Ctrl+D` shows draft changes; Enter locates a change. `Ctrl+S` exits only after saving succeeds. A changed configuration or parent file blocks saving. Return with Esc, or explicitly confirm reload (`l`, then `y`) to discard the draft; `q` cancels without saving. Read-only units show their repair reason; use headless `--unset` to remove an invalid override.
 
-Tracked configurations live under `configs/**/*.json` (default `configs/default.json`) and share `.vmake/vmake.lock` and `.vmake/project.json` (`default_config` and `pins`). Per-config `entries.<pkg>.version` has been removed and is ignored — use `vmake deps pin` or `vmake deps update` instead.
+Tracked configurations live under `configs/**/*.json` (default `configs/default.json`) and share `.vmake/vmake.lock` and `.vmake/project.json` (`default_config` and `pins`). For CI and upgrades, run `vmake config check --all` to check every profile, including package reachability and target declarations.
+
+- **Load errors:** Configuration version `"1"` still supports `extends` and `null` to clear inherited values. Every object rejects unknown fields. Fix the indicated field in JSON: a package entry allows only `options`, `kconfig`, and `selected_preset`. Remove old `entries.<pkg>.version` fields and use `vmake deps pin` or `vmake deps update`.
+- **Unknown option:** `build` and `inspect` check the global keys and active package keys in each selected unit. Use the listed names to correct typos, or remove an obsolete override with `vmake config --unset`. Shared defaults for other units' packages are filtered by reachability. Move ordinary global options to `global.options`; the project toolchain goes in `global.toolchain`. The special package scopes for `toolchain`, `target_os`, and `target_triple` are unchanged.
 
 ```bash
 vmake config copy release_o3
@@ -90,7 +93,7 @@ Build mode is three independent built-in global options (no `mode` preset, no `-
 
 - Defaults produce an unoptimized debug build (`-O0 -g`, no `NDEBUG`). A release-style build is `--set optimization=2 --set assertions=off`; `-O2 -g` is `--set optimization=2`; `-Os` is `--set optimization=s`. `NDEBUG` is the only assertion macro VMake owns (`-DDEBUG` is user-defined via `AddDefines`).
 - **Flag merge order**: private target → build axes → global (`AddGlobal*`) → public target / propagated `AddPublic*`. A global `-O` overrides the axis level, while `AddPublicCFlags` can still override the global flag. `AddGlobal*` calls from `SetOnApply` are buffered per package and applied only to packages that survive `FilterDeps`.
-- **Per-package axis override**: Compile flags come from the global axis values only; a per-package `entries.<pkg>.options.optimization` changes that package's CMake configuration but not its direct compile flags.
+- **Axis scope**: Move `entries.<pkg>.options.optimization` to `global.options.optimization`, or use `vmake build -s optimization=2` for one invocation.
 - **BuildKey & CMake**: The axes are BuildKey material (`opt=0;dbg=on;assert=on`) for ordinary packages, so changing one rebuilds them; host packages use the fixed host axes (`opt=2;dbg=off;assert=on`) and do not rotate. The axes also map to CMake build types (`Debug`, `Release`, `MinSizeRel`, `RelWithDebInfo`); use `SetCMakeBuildType` when a combination cannot be expressed by those four presets. Put repeatable profiles in `configs/*.json` (`vmake build -c release`).
 
 ## `GlobalOption` Cross-Package Consistency
@@ -99,14 +102,13 @@ Build mode is three independent built-in global options (no `mode` preset, no `-
 - Multiple declarations of the same `GlobalOption` across packages must agree on `Type`, `SetExportDefine`, and `Default`, and non-builtin options must agree on `Values`.
 - Exception for `chip`: one declaration may leave `Default` unset (the other fills it) and declared `Values` are unioned.
 - `MacroName` conflicts only when both declarations are non-empty and differ; a later non-empty name is adopted when the earlier one is empty.
-- A non-default `entries.<pkg>.options.<name>` overrides the effective value for that package, while the exported global macro still uses the global value.
 
 ## Cross-Package Option Reads
 
 In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`) and `OnConfigureDeps`, `ctx.Bool/String/Int`, `ctx.If`, `ctx.Select`, and `ctx.When*` accept `<pkg>:<option>` (canonical package ID before `:`, option name after `:`). Cross-package reads are unavailable in `OnConfig`, `OnApply`, `OnInstall`, and `OnClean`.
 
 - **Value precedence**: owner's entry override → `OnConfigureDeps`-derived default → declared default → global fallback (not a value derived inside the owner's `SetOnApply`/`OnBuild`).
-- A package-qualified read of a global option (e.g. `"//firmware:chip"`) includes the owner's `entries.<pkg>.options` override and can differ from a bare-name read. `target_os`/`target_triple` resolve even when no package declares them.
+- A package-qualified read of a global option (e.g. `"//firmware:chip"`) does not make it a package option. `target_os`/`target_triple` resolve even when no package declares them.
 - Unknown packages/options, type mismatches, and malformed references are build errors.
 - A composite condition is not a single option: read every participating option or publish a derived value from the owner. Do not infer options from `ctx.GlobalCFlags()` or generated `-D` flags.
 

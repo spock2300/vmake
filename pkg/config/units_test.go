@@ -211,6 +211,24 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	}
 }
 
+func TestGlobalOptionOnlyFromShared(t *testing.T) {
+	shared := &ConfigFile{Global: &GlobalConfig{Options: map[string]any{"chip": "a", "override": "a"}}}
+	unit := &ConfigFile{Global: &GlobalConfig{Options: map[string]any{"override": "b"}}}
+	resolved := &ResolvedUnit{Tiers: []ConfigTier{
+		{Source: ProvenanceShared, Config: shared},
+		{Source: ProvenanceUnit, Config: unit},
+	}}
+	if !resolved.GlobalOptionOnlyFromShared("chip") {
+		t.Fatal("shared-only option was not recognized")
+	}
+	if resolved.GlobalOptionOnlyFromShared("override") {
+		t.Fatal("unit override was misclassified as shared-only")
+	}
+	if resolved.GlobalOptionOnlyFromShared("missing") {
+		t.Fatal("missing option was misclassified as shared-only")
+	}
+}
+
 func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 	t.Run("rejects unknown top-level key", func(t *testing.T) {
 		root := t.TempDir()
