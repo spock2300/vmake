@@ -7,6 +7,6 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testgit.Prepare()
+	defer testgit.Prepare()()
 	m.Run()
 }

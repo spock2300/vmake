@@ -18,7 +18,8 @@ func LocatorEnv() []string {
 	return []string{
 		"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
-		"GIT_CONFIG", "GIT_PREFIX", "GIT_QUARANTINE_PATH", "GIT_IMPLICIT_WORK_TREE",
+		"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_PREFIX", "GIT_QUARANTINE_PATH",
+		"GIT_IMPLICIT_WORK_TREE",
 	}
 }
 
@@ -111,10 +112,38 @@ func GitProjectTopLevel(ctx context.Context, dir, projectRoot string) (string, b
 	if err != nil {
 		return "", false, err
 	}
-	if strings.EqualFold(filepath.Base(gitDir), ".git") && !fs.WithinDir(top, gitDir) {
-		return "", false, fmt.Errorf("refusing Git worktree %s in project root %s: .git points to another worktree's metadata %s", top, root, gitDir)
+	if err := validateWorktreeMarker(ctx, root, top, gitDir); err != nil {
+		return "", false, err
 	}
 	return top, true, nil
+}
+
+func validateWorktreeMarker(ctx context.Context, projectRoot, top, gitDir string) error {
+	if fs.WithinDir(top, gitDir) {
+		return nil
+	}
+	refusal := fmt.Errorf("refusing Git metadata %s outside project worktree %s (project root %s): use an independent checkout or repair the worktree registration", gitDir, top, projectRoot)
+	want := filepath.Join(top, ".git")
+	backlink, err := os.ReadFile(filepath.Join(gitDir, "gitdir"))
+	if os.IsNotExist(err) {
+		want = top
+		backlink, err = run(projectRoot, []string{"config", "--local", "--get", "core.worktree"}, exec.RunOptions{Context: ctx, Dir: top, Quiet: true})
+		if code, ok := exec.ExitCode(err); ok && code == 1 {
+			return refusal
+		}
+	}
+	if err != nil {
+		return err
+	}
+	path := strings.TrimRight(string(backlink), "\r\n")
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(gitDir, path)
+	}
+	actual, err := fs.CanonicalPath(path)
+	if err != nil || actual != want {
+		return refusal
+	}
+	return nil
 }
 
 func GitProjectCommit(ctx context.Context, dir, projectRoot string) (string, bool, error) {

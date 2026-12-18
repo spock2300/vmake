@@ -25,19 +25,9 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	} else {
-		testgit.Prepare()
-		dir, err := os.MkdirTemp("", "vmake-test-state-*")
-		if err != nil {
-			panic(err)
-		}
-		defer os.RemoveAll(dir)
-		defaultVmakeDir = filepath.Join(dir, "state")
+		defer testgit.Prepare()()
+		defaultVmakeDir = os.Getenv("VMAKE_HOME")
 		vmakeDir = defaultVmakeDir
-		for key, value := range map[string]string{"HOME": dir, "USERPROFILE": dir, "VMAKE_HOME": vmakeDir, "VMAKE_CACHE": filepath.Join(dir, "cache")} {
-			if err := os.Setenv(key, value); err != nil {
-				panic(err)
-			}
-		}
 	}
 	m.Run()
 }

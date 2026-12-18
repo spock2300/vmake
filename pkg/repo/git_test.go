@@ -36,8 +36,20 @@ func TestManagedGitDoesNotReadEnclosingWorktree(t *testing.T) {
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(gitDir, "index"))
 	t.Setenv("GIT_OBJECT_DIRECTORY", filepath.Join(gitDir, "objects"))
 	t.Setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", filepath.Join(gitDir, "objects"))
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.worktree")
+	t.Setenv("GIT_CONFIG_VALUE_0", outer)
 	if got, err := GetCurrentCommit(other); err != nil || got != want {
 		t.Fatalf("independent HEAD = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestGitProjectCeilingPreservesInheritedPaths(t *testing.T) {
+	root := t.TempDir()
+	inherited := t.TempDir() + string(filepath.ListSeparator) + t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", inherited)
+	if got := gitboundary.Ceiling(filepath.Join(root, "project")); got != root+string(filepath.ListSeparator)+inherited {
+		t.Fatalf("Git ceiling = %q", got)
 	}
 }
 
@@ -114,8 +126,24 @@ func TestProjectRejectsSharedEnclosingGitDirectory(t *testing.T) {
 	}
 	linked := filepath.Join(outer, "linked")
 	runGit(t, outer, "worktree", "add", "--detach", "-q", linked)
+	gitDir := gitOutput(t, linked, "rev-parse", "--absolute-git-dir")
+	pointer, err := filepath.Rel(project, gitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, ".git"), []byte("gitdir: "+pointer+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := GetCurrentCommit(project); err == nil || got != "" {
+		t.Fatalf("project reused an unrelated worktree Git directory: %s, %v", got, err)
+	}
 	if got, err := GetCurrentCommit(linked); err != nil || got != gitOutput(t, linked, "rev-parse", "HEAD") {
 		t.Fatalf("valid linked worktree: %s, %v", got, err)
+	}
+	child := writePatchableSource(t)
+	runGit(t, outer, "-c", "protocol.file.allow=always", "submodule", "add", "-q", RepoFileURL(child), "dep")
+	if got, err := GetCurrentCommit(filepath.Join(outer, "dep")); err != nil || got != gitOutput(t, child, "rev-parse", "HEAD") {
+		t.Fatalf("valid submodule: %s, %v", got, err)
 	}
 }
 

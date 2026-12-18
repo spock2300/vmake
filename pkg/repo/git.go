@@ -366,7 +366,7 @@ func CheckoutProjectWorktree(ctx context.Context, target, ref, projectRoot strin
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("refusing to restore %s: no Git worktree within project root %s; an enclosing repository is never used for checkout. Initialize Git at the project root, run from the repository root or regenerate the manifest with 'vmake build -i'", target, projectRoot)
+		return fmt.Errorf("refusing checkout in an enclosing repository: regenerate the manifest with 'vmake build -i' or initialize Git at the project root %s; no project worktree contains %s", projectRoot, target)
 	}
 	if strings.HasPrefix(ref, "-") {
 		return fmt.Errorf("invalid checkout ref %q", ref)
