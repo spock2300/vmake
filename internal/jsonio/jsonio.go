@@ -7,6 +7,10 @@ import (
 	"github.com/spock2300/vmake/internal/fs"
 )
 
+func TempPath(path string) string {
+	return path + ".tmp"
+}
+
 func Save(path string, v any) error {
 	if err := fs.EnsureParentDir(path); err != nil {
 		return err
@@ -18,7 +22,7 @@ func Save(path string, v any) error {
 	if existing, err := os.ReadFile(path); err == nil && string(existing) == string(data) {
 		return nil
 	}
-	tmp := path + ".tmp"
+	tmp := TempPath(path)
 	if err := os.WriteFile(tmp, data, 0644); err != nil {
 		return err
 	}

@@ -516,6 +516,8 @@ func (ctx *InstallContext) Int(name string) int
 
 `dest` 与 `SetInstallDir` 必须相对安装前缀，用 `/` 分隔。绝对路径、盘符、UNC、反斜杠、冒号、控制字符和任何 `..` 段（包括 `a/../b`）在声明时触发 `BuildScriptError`。例如把 `SetInstallDir("../images")` 改成 `SetInstallDir("images")`，用 `--prefix` 选择根目录。前缀本身可以是指向合法目录的符号链接；写入时拒绝前缀内部路径上的符号链接，包括目标文件本身。
 
+`manifest.json` 和 `manifest.json.tmp` 是全局安装前缀根目录下的清单保留路径。安装的产物（包括递归复制的文件）占用这些路径会使安装回滚；可将同名文件放到 `share/` 等子目录。
+
 **前缀优先级。** `vmake build -i` 在一个事务中替换 `<project>/install` 或显式的 `--prefix` 目录，`manifest.json` 只写入该目录。指定 `--prefix` 时，它覆盖所有包的 `SetPrefix`。否则，`SetPrefix("")` 使用默认前缀，非空值必须是绝对路径：
 
 - 单构建单元可以用 `SetPrefix` 单独指定包的安装目录。和 CLI 前缀一样，禁止文件系统根、主目录、工程根及其上级、与 VMake 存储重叠的路径和工程内 `install/` 之外的路径。工程外的新目录或空目录由 VMake 写入 `.vmake-install` 标记；已有非空目录必须带标记。单独指定的外部目录不清空，也不随默认目录回滚。

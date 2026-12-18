@@ -254,14 +254,41 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		mf.DebugInfo = result.Axes.DebugInfo
 		mf.Assertions = result.Axes.Assertions
 	}
-	path, err := fs.ResolveInstallDestination(effectivePrefix, "manifest.json")
+	const name = "manifest.json"
+	for _, reserved := range []string{name, jsonio.TempPath(name)} {
+		if err := checkManifestDestination(effectivePrefix, reserved, result); err != nil {
+			return err
+		}
+	}
+	return jsonio.Save(filepath.Join(effectivePrefix, name), mf)
+}
+
+func checkManifestDestination(prefix, name string, result *BuildResult) error {
+	path, err := fs.ResolveInstallDestination(prefix, name)
 	if err != nil {
 		return err
 	}
-	if _, err := fs.ResolveInstallDestination(effectivePrefix, "manifest.json.tmp"); err != nil {
+	reserved, err := os.Stat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return jsonio.Save(path, mf)
+	if reserved != nil && reserved.IsDir() {
+		return fmt.Errorf("install directory %q is reserved for the install manifest; use another subdirectory", path)
+	}
+	for _, file := range result.InstallFiles {
+		conflict := file.Destination == path
+		if !conflict && reserved != nil {
+			info, err := os.Stat(file.Destination)
+			if err != nil {
+				return err
+			}
+			conflict = os.SameFile(reserved, info)
+		}
+		if conflict {
+			return fmt.Errorf("install destination %q is reserved for the install manifest; install %q in a subdirectory", path, file.Source)
+		}
+	}
+	return nil
 }
 
 func firstGitURL(node *resolver.PackageNode) string {

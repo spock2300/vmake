@@ -158,6 +158,68 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestInstallRejectsReservedManifestPaths(t *testing.T) {
+	for _, name := range []string{"manifest.json", "manifest.json.tmp"} {
+		for _, multi := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/multi=%t", name, multi), func(t *testing.T) {
+				root, state := canonicalTempDir(t), canonicalTempDir(t)
+				project := filepath.Join(root, "project")
+				prefix, override := filepath.Join(project, "install"), ""
+				previous := map[string]string{"old": "original", "manifest.json": "previous"}
+				pkg, src, dest, retry := project, "data/"+name, "", "share/"+name
+				if name == "manifest.json.tmp" {
+					dest = "."
+				}
+				if multi {
+					prefix = filepath.Join(root, "delivery")
+					override = prefix
+					previous[installOwnershipMarker] = "vmake\n"
+					writeCLIFiles(t, project, map[string]string{
+						"vmake.json":           `{"roots":["//a","//b"]}`,
+						"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+						"a/build.go":           installPrefixScript("", "a.txt"),
+						"a/data.txt":           "A",
+					})
+					pkg, src, retry = filepath.Join(project, "b"), "data", "share"
+				}
+				writeCLIFiles(t, prefix, previous)
+				script := func(dest string) string {
+					return fmt.Sprintf(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("pack").SetKind(api.TargetVoid)
+		c.AddInstalls("new.txt", "new.txt")
+		c.AddInstalls(%q, %q)
+	})
+}`, src, dest)
+				}
+				writeCLIFiles(t, pkg, map[string]string{"build.go": script(dest), "new.txt": "new", "data/" + name: "payload"})
+				runInstallCLI(t, project, state, override, "reserved")
+				if files, err := os.ReadDir(prefix); err != nil || len(files) != len(previous) {
+					t.Errorf("unexpected files after rollback: %v, %v", files, err)
+				}
+				for file, want := range previous {
+					if got, err := os.ReadFile(filepath.Join(prefix, file)); err != nil || string(got) != want {
+						t.Errorf("previous %s not restored: %q, %v", file, got, err)
+					}
+				}
+				if staged, err := filepath.Glob(filepath.Join(filepath.Dir(prefix), ".vmake-unit-install-*")); err != nil || len(staged) != 0 {
+					t.Errorf("staging after rollback: %v, %v", staged, err)
+				}
+				writeCLIFiles(t, pkg, map[string]string{"build.go": script(retry)})
+				runInstallCLI(t, project, state, override, "")
+				if got, err := os.ReadFile(filepath.Join(prefix, "share", name)); err != nil || string(got) != "payload" {
+					t.Errorf("retry: %q, %v", got, err)
+				}
+				if _, err := pipeline.LoadInstallManifest(filepath.Join(prefix, "manifest.json")); err != nil {
+					t.Errorf("retry manifest: %v", err)
+				}
+			})
+		}
+	}
+}
+
 func installPrefixScript(prefix, dest string) string {
 	return fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"
