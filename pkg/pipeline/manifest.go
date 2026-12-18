@@ -255,7 +255,7 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		mf.Assertions = result.Axes.Assertions
 	}
 	const name = "manifest.json"
-	for _, reserved := range []string{name, jsonio.TempPath(name), InstallOwnershipMarker} {
+	for _, reserved := range []string{name, jsonio.TempPath(name), InstallOwnershipMarker, InstallOwnershipMarker + ".tmp"} {
 		if err := checkInstallMetadataDestination(effectivePrefix, reserved, result); err != nil {
 			return err
 		}

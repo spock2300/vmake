@@ -159,7 +159,7 @@ func Main(p *api.Package) {
 }
 
 func TestInstallRejectsReservedMetadataPaths(t *testing.T) {
-	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install"} {
+	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install", ".vmake-install.tmp"} {
 		for _, multi := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/multi=%t", name, multi), func(t *testing.T) {
 				root, state := canonicalTempDir(t), canonicalTempDir(t)
@@ -167,10 +167,10 @@ func TestInstallRejectsReservedMetadataPaths(t *testing.T) {
 				prefix, override := filepath.Join(project, "install"), ""
 				previous := map[string]string{"old": "original", "manifest.json": "previous"}
 				pkg, src, dest, retry := project, "data/"+name, "", "share/"+name
-				if name == "manifest.json.tmp" {
+				if strings.HasSuffix(name, ".tmp") {
 					dest = "."
 				}
-				if multi || name == installOwnershipMarker {
+				if multi || strings.HasPrefix(name, installOwnershipMarker) {
 					previous[installOwnershipMarker] = "vmake\n"
 				}
 				if multi {
@@ -217,8 +217,40 @@ func Main(p *api.Package) {
 				if _, err := pipeline.LoadInstallManifest(filepath.Join(prefix, "manifest.json")); err != nil {
 					t.Errorf("retry manifest: %v", err)
 				}
+				if multi {
+					if marker, err := os.ReadFile(filepath.Join(prefix, installOwnershipMarker)); err != nil || string(marker) != "vmake\n" {
+						t.Errorf("retry ownership marker: %q, %v", marker, err)
+					}
+				}
 			})
 		}
+	}
+}
+
+func TestInstallRejectsMetadataDirectoryAndFileAlias(t *testing.T) {
+	for _, kind := range []string{"directory", "hardlink"} {
+		t.Run(kind, func(t *testing.T) {
+			prefix := t.TempDir()
+			reserved := filepath.Join(prefix, ".vmake-install.tmp")
+			dest := filepath.Join(prefix, "payload")
+			if kind == "directory" {
+				dest = filepath.Join(reserved, "payload")
+			}
+			writeExtensionFile(t, dest, "artifact")
+			if kind == "hardlink" {
+				if err := os.Link(dest, reserved); err != nil {
+					t.Skipf("hardlinks unavailable: %v", err)
+				}
+			}
+			ctx := &RuntimeContext{DepGraph: resolver.NewGraph()}
+			result := &BuildResult{InstallFiles: []build.InstalledFile{{Destination: dest}}}
+			if err := pipeline.WriteManifest(ctx, result, prefix); err == nil || !strings.Contains(err.Error(), "reserved") {
+				t.Errorf("expected reserved metadata conflict, got %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(prefix, "manifest.json")); !os.IsNotExist(err) {
+				t.Errorf("manifest published despite conflict: %v", err)
+			}
+		})
 	}
 }
 
@@ -226,17 +258,12 @@ func TestInstallReservesMetadataOnlyAtGlobalRoot(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
 	writeCLIFiles(t, project, map[string]string{"data.txt": "payload"})
-	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install"} {
+	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install", ".vmake-install.tmp"} {
 		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, name)})
 		runInstallCLI(t, project, state, "", "")
 		if got, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(got) != "payload" {
 			t.Errorf("package prefix %s: %q, %v", name, got, err)
 		}
-	}
-	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", ".vmake-install.tmp")})
-	runInstallCLI(t, project, state, "", "")
-	if got, err := os.ReadFile(filepath.Join(project, "install", ".vmake-install.tmp")); err != nil || string(got) != "payload" {
-		t.Errorf("unreserved name: %q, %v", got, err)
 	}
 }
 
