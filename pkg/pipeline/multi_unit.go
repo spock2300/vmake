@@ -218,16 +218,12 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 		return nil, err
 	}
 
+	var decl *unitDeclarator
 	if len(opts.Units) > 0 {
-		closure, err := plan.newDeclarator(declaratorOptions{}).computeClosure(opts.Units)
-		if err != nil {
-			return nil, err
-		}
-		plan.Active = closure
-	} else if plan.MultiUnit {
-		if err := plan.validateConfigOptions(); err != nil {
-			return nil, err
-		}
+		decl = plan.newDeclarator(declaratorOptions{})
+	}
+	if err := plan.selectActiveUnits(decl); err != nil {
+		return nil, err
 	}
 
 	if err := plan.prepareSharedSources(); err != nil {
@@ -245,7 +241,21 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	return result, err
 }
 
-func (p *MultiUnitPlan) validateConfigOptions() error {
+func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
+	if !p.MultiUnit {
+		return nil
+	}
+	if len(p.Opts.Units) > 0 {
+		if decl == nil {
+			p.Active = dedupeStrings(p.Opts.Units)
+		} else {
+			closure, err := decl.computeClosure(p.Opts.Units)
+			if err != nil {
+				return err
+			}
+			p.Active = closure
+		}
+	}
 	for _, name := range p.Active {
 		u := p.Units[name]
 		if u == nil {

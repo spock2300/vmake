@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -25,16 +26,12 @@ func validateConfigValueTypes(ctx *RuntimeContext, needed NeededSet) error {
 	return validateConfigValuesInternal(ctx, needed, false, true)
 }
 
-type configOptionError string
-
-func (e configOptionError) Error() string { return string(e) }
-
 func validateOptionKeys(ctx *RuntimeContext, needed NeededSet) error {
 	if ctx == nil {
 		return nil
 	}
 	if issues := configOptionIssues(ctx, nil, needed, false); len(issues) > 0 {
-		return configOptionError(issues[0])
+		return errors.New(issues[0])
 	}
 	return nil
 }

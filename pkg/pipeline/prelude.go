@@ -31,13 +31,8 @@ func (opts InspectOptions) toolchainAccess() toolchainAccess {
 	return installedTools
 }
 
-func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions, session *build.Session) (*buildPrelude, error) {
-	pre, err := evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess(), ValidateConfigValues)
-	if err != nil || opts.ConfigOnly || opts.ReadOnly {
-		return pre, err
-	}
-	pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, pre.cfg.toolDemand)
-	return pre, err
+func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions) (*buildPrelude, error) {
+	return evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess(), ValidateConfigValues)
 }
 
 func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, access toolchainAccess, validate func(*RuntimeContext, NeededSet) error) (*buildPrelude, error) {

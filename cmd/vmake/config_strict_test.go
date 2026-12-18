@@ -173,13 +173,81 @@ func TestConfigStrictChecksRequiredUpstreamUnit(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).UseTargetOutput("@boot://boot:boot")
+		c.Target("app").SetKind(api.TargetVoid).UseTargetOutput("@boot://boot:boot", "image")
+	})
+}`)
+	writeExtensionFile(t, filepath.Join(root, "boot", "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("boot").SetKind(api.TargetVoid).AddNamedOutput("image", c.BuildPath("boot.bin"))
 	})
 }`)
 	for _, cmd := range []string{"build", "inspect"} {
 		out, stderr, code := runCLI(t, root, state, nil, cmd, "--unit", "app")
-		if code != 1 || !strings.Contains(out+stderr, "global.options.typo: unknown global option") || !strings.Contains(out+stderr, "boot") {
+		const want = `unit "boot": global.options.typo: unknown global option`
+		if code != 1 || !strings.Contains(stderr, want) {
 			t.Errorf("%s missed upstream config error (exit %d): %s%s", cmd, code, out, stderr)
+		}
+		if cmd == "inspect" {
+			doc := decodeInspectEnvelope(t, out)
+			if doc.Status != "error" || len(doc.Diagnostics) != 1 || doc.Diagnostics[0].Severity != "error" || !strings.Contains(doc.Diagnostics[0].Message, want) {
+				t.Errorf("expected one fatal upstream diagnostic: %s", out)
+			}
+		}
+	}
+}
+
+func TestConfigStrictOptionalOutputChecksOnlyActiveUnits(t *testing.T) {
+	root, state := strictConfigProject(t, `{"units":{
+		"cons":{"root":"//app"},
+		"prod":{"root":"//boot","entries":{"//boot":{"options":{"typo":"private-value"}}}}
+	}}`)
+	writeExtensionFile(t, filepath.Join(root, "app", "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetVoid).UseOptionalTargetOutput("@prod://boot:boot", "image")
+	})
+}`)
+	writeExtensionFile(t, filepath.Join(root, "boot", "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) { c.Option("publish").SetDefault(false) })
+	p.OnBuild(func(c *api.BuildContext) {
+		t := c.Target("boot").SetKind(api.TargetVoid)
+		if c.Bool("publish") {
+			t.AddNamedOutput("image", c.BuildPath("boot.bin"))
+		}
+	})
+}`)
+	for _, args := range [][]string{{"build", "--unit", "cons"}, {"inspect", "--unit", "cons"}, {"inspect", "--unit", "cons", "--no-targets", "-s", "@prod://boot:publish=true"}} {
+		out, stderr, code := runCLI(t, root, state, nil, args...)
+		if code != 0 {
+			t.Errorf("%v: unused producer rejected: %s", args, stderr)
+			continue
+		}
+		if args[0] == "inspect" {
+			doc := decodeInspectEnvelope(t, out)
+			if doc.Data == nil || len(doc.Data.Units) != 1 || doc.Data.Units[0].Name != "cons" || len(doc.Data.Units[0].DependsOn) > 0 || len(doc.Diagnostics) != 0 {
+				t.Errorf("%v: producer leaked into inspection: %s", args, out)
+			}
+		}
+	}
+	const want = `unit "prod": entries.//boot.options.typo: unknown option (available: publish)`
+	for _, cmd := range []string{"build", "inspect"} {
+		for _, flags := range [][]string{nil, {"--unit", "prod"}, {"--unit", "cons", "-s", "@prod://boot:publish=true"}} {
+			args := append([]string{cmd}, flags...)
+			out, stderr, code := runCLI(t, root, state, nil, args...)
+			if code != 1 || !strings.Contains(stderr, want) || strings.Contains(out+stderr, "private-value") {
+				t.Errorf("%v: expected producer error, got exit %d: %s", args, code, stderr)
+			}
+			if cmd == "inspect" {
+				doc := decodeInspectEnvelope(t, out)
+				if doc.Status != "error" || doc.Data != nil || len(doc.Diagnostics) != 1 || doc.Diagnostics[0].Severity != "error" || !strings.Contains(doc.Diagnostics[0].Message, want) {
+					t.Errorf("%v: expected one fatal diagnostic: %s", args, out)
+				}
+			}
 		}
 	}
 }

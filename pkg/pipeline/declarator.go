@@ -80,11 +80,6 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 	if u == nil {
 		return nil, fmt.Errorf("unknown build unit %q", unitName)
 	}
-	if len(c.plan.Opts.Units) > 0 {
-		if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
-			return nil, c.plan.unitError(unitName, err)
-		}
-	}
 	c.state[unitName] = visitActive
 	c.stack = append(c.stack, unitName)
 	defer func() {
@@ -370,8 +365,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			if errors.Is(err, errCircularUnitDependency) {
 				return nil, err
 			}
-			var optionErr configOptionError
-			if u.Conf.needed[pkgName] && (errors.Is(err, errInspectHostBinding) || errors.As(err, &optionErr)) {
+			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) {
 				return nil, fmt.Errorf("unit %q: %w", u.Name, err)
 			}
 			pkgErrs[pkgName] = err

@@ -71,7 +71,7 @@ produce a `VMAKE_E_OPTION` diagnostic and exit status 1.
 
 ## `--no-targets`
 
-`--no-targets` skips `OnBuild` target declaration for every package. Combined with `--unit`, it reports only the named units: discovering upstream artifact edges requires target declaration.
+`--no-targets` skips `OnBuild` target declaration for every package. Combined with `--unit`, it reports only the named units: discovering upstream artifact edges requires target declaration. Unknown option keys in the selected units or their active upstream dependencies fail inspection rather than producing target-declaration warnings. Probing a missing optional output does not add its producer to the selection.
 `data.packages[].targets` is omitted, and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced. `vmake check-symbols` shares the declaration step but
 treats a declaration failure as fatal. Package metadata, options, dependency edges,

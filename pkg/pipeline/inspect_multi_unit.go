@@ -280,18 +280,13 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	if err != nil {
 		return nil, err
 	}
-	if len(opts.Units) == 0 {
-		if err := plan.validateConfigOptions(); err != nil {
-			return nil, err
-		}
-	}
 
 	unitInsps := make(map[string]*Inspection, len(plan.Units))
 	inspectUnit := func(u *BuildUnitState) (*Inspection, error) {
 		if existing := unitInsps[u.Name]; existing != nil {
 			return existing, nil
 		}
-		uInsp, err := inspectWithSession(u.Ctx, opts.Inspect, plan.Session)
+		uInsp, err := inspectWithSession(u.Ctx, u.Prelude, opts.Inspect, plan.Session)
 		if err != nil {
 			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
 		}
@@ -307,13 +302,12 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			collectAllErrors: true,
 			inspectUnit:      inspectUnit,
 		})
-		if len(opts.Units) > 0 {
-			closure, err := decl.computeClosure(opts.Units)
-			if err != nil {
-				return nil, err
-			}
-			plan.Active = closure
-		} else {
+	}
+	if err := plan.selectActiveUnits(decl); err != nil {
+		return nil, err
+	}
+	if decl != nil {
+		if len(opts.Units) == 0 {
 			if err := decl.declareUnits(plan.Active); err != nil {
 				return nil, err
 			}
@@ -329,11 +323,6 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 				}
 			}
 			unitDeps[uName] = d.depUnits
-		}
-	} else if len(opts.Units) > 0 {
-		plan.Active = dedupeStrings(opts.Units)
-		if err := plan.validateConfigOptions(); err != nil {
-			return nil, err
 		}
 	}
 
