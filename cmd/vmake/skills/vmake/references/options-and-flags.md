@@ -48,7 +48,7 @@ vmake config -c release --set @app://lib:level=info # Save in release without sw
 vmake config --unset @app://lib:level              # Clear in the active file
 ```
 
-Files without a top-level `units` field use `[pkg:]option=value`. With a top-level `units` field, every `config --set` or `--unset` requires `@unit:` even if `units` has only one entry. Omit `=value` for `--unset`, which masks inherited values in the selected file and leaves parents unchanged. An unqualified `build -s` applies to every matching unit. To verify a saved edit, inspect the same configuration without `-s`.
+Files without a top-level `units` field use `[pkg:]option=value`. With a top-level `units` field, every `config --set` or `--unset` requires `@unit:` even if `units` has only one entry. Omit `=value` for `--unset`, which masks inherited values in the selected file and leaves parents unchanged. An unqualified `-s board=revC` broadcasts to units where the global option `board` is active, just like a shared default. `-s @boot:board=revC` requires that definition in `boot` itself. To verify a saved edit, inspect the same configuration without `-s`.
 
 ## Explaining inactive packages
 

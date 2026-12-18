@@ -33,7 +33,7 @@ func validateOptionKeys(ctx *RuntimeContext, needed NeededSet) error {
 	if ctx == nil {
 		return nil
 	}
-	if issues := configOptionIssues(ctx, ctx.unitSpec, needed, false); len(issues) > 0 {
+	if issues := configOptionIssues(ctx, nil, needed, false); len(issues) > 0 {
 		return configOptionError(issues[0])
 	}
 	return nil
@@ -225,9 +225,6 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 				continue
 			}
 			if ctx.facts().globalOptions[k] == nil {
-				if spec.GlobalOptionOnlyFromShared(k) && ctx.ws != nil && ctx.ws.staticFacts != nil && ctx.ws.staticFacts.globalOptions[k] != nil {
-					continue
-				}
 				avail := slices.Sorted(maps.Keys(ctx.facts().globalOptions))
 				issues = append(issues, fmt.Sprintf("global.options.%s: unknown global option (available: %s)", k, strings.Join(avail, ", ")))
 			}

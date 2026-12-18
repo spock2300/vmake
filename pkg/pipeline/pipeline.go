@@ -36,7 +36,7 @@ type RuntimeContext struct {
 	ConfigDigest          string
 	ProfileName           string
 	unitName              string
-	unitSpec              *config.ResolvedUnit
+	filterableGlobals     map[string]bool
 	Config                *config.ConfigFile
 	ResolvedConfig        *config.ResolvedProjectConfig
 	DepGraph              *resolver.Graph

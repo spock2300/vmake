@@ -988,7 +988,9 @@ func MatchVersion(available []string, constraint string) (string, bool)
 
 `configs/**/*.json` 仍使用 `"version":"1"`，`extends` 继承和 `null` 清除语义不变。加载时，所有层级的配置对象都拒绝未知字段；`entries` 中每个非空条目必须是对象，只允许 `options`、`kconfig` 和 `selected_preset`。按报错中的位置和允许字段修正拼写，例如把 `option` 改成 `options`。删除旧的 `entries.<pkg>.version`，改用 `vmake deps pin` 或 `vmake deps update` 管理依赖版本。
 
-`build` 和 `inspect` 按构建单元检查全局选项和生效构建包的选项名，未知键会报错并列出可用选项。普通全局选项放在 `global.options`，工程工具链放在 `global.toolchain`；包级 `toolchain`、`target_os` 和 `target_triple` 的既有规则不变。`shared` 可为不同单元提供默认值，只在相应包生效的单元检查其包选项；其他单元声明的共享全局选项也不会误报。升级前或在 CI 中运行 `vmake config check --all` 预检所有配置，它还会检查包是否存在、是否可达以及目标声明。
+`build` 和 `inspect` 按构建单元检查全局选项和生效构建包的选项名，未知键会报错并列出可用选项。普通全局选项放在 `global.options`，工程工具链放在 `global.toolchain`；包级 `toolchain`、`target_os` 和 `target_triple` 的既有规则不变。`shared` 只在对应构建包生效的单元提供默认值。例如，只有 `app` 声明全局选项 `board` 时，`shared.global.options.board` 和广播 `-s board=revC` 都只在 `app` 生效；显式 `-s @boot:board=revC` 会报错，即使共享配置中已有 `board`。整个工作区未声明的共享全局选项仍会报错。
+
+升级前或在 CI 中运行 `vmake config check --all` 预检所有配置，它还会检查包是否存在、是否可达以及目标声明。
 
 ## 全局选项
 

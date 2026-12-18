@@ -388,6 +388,13 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 	if err != nil {
 		return fmt.Errorf("global options error: %w", err)
 	}
+	if needed != nil && ctx.Config != nil && ctx.Config.Global != nil {
+		for key := range ctx.Config.Global.Options {
+			if ctx.filterableGlobals[key] && facts.globalOptions[key] == nil {
+				delete(ctx.Config.Global.Options, key)
+			}
+		}
+	}
 	ctx.invalidateConfigValues()
 	return nil
 }

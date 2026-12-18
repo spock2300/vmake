@@ -110,6 +110,38 @@ func TestConfigStrictSharedDefaultsAndUnitSelection(t *testing.T) {
 	run("", "build", "--unit", "app")
 }
 
+func TestConfigStrictGlobalOverridesRespectUnitScope(t *testing.T) {
+	const units = `"units":{"app":{"root":"//app"},"boot":{"root":"//boot"}}`
+	root, state := strictConfigProject(t, `{`+units+`}`)
+	commands := [][]string{{"build"}, {"inspect"}, {"inspect", "--no-targets"}}
+	for _, args := range commands {
+		out, stderr, code := runCLI(t, root, state, nil, append(args, "-s", "board=revC")...)
+		if code != 0 {
+			t.Errorf("%v: broadcast failed: %s", args, stderr)
+			continue
+		}
+		if args[0] == "inspect" {
+			var doc inspectEnvelope
+			if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Data == nil || len(doc.Data.Units) != 2 {
+				t.Fatalf("%v: invalid inspection: %v: %s", args, err, out)
+			}
+			for _, u := range doc.Data.Units {
+				board, ok := u.Global["board"]
+				if (u.Name == "app" && board != "revC") || (u.Name == "boot" && ok) {
+					t.Errorf("%v: %s globals = %v", args, u.Name, u.Global)
+				}
+			}
+		}
+	}
+	writeExtensionFile(t, filepath.Join(root, "configs", "default.json"), `{"shared":{"global":{"options":{"board":"revB"}}},`+units+`}`)
+	for _, args := range commands {
+		out, stderr, code := runCLI(t, root, state, nil, append(args, "-s", "@boot:board=revC")...)
+		if code != 1 || !strings.Contains(out+stderr, "global.options.board: unknown global option (available:") || !strings.Contains(out+stderr, "boot") {
+			t.Errorf("%v: explicit override escaped validation (exit %d): %s", args, code, stderr)
+		}
+	}
+}
+
 func TestConfigStrictCheckAggregatesUnitIssues(t *testing.T) {
 	root, state := strictConfigProject(t, `{"units":{
 		"boot":{"root":"//boot","entries":{"//boot":{"options":{"unused":true}}}},
