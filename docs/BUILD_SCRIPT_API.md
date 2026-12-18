@@ -514,7 +514,7 @@ func (ctx *InstallContext) Int(name string) int
 
 **安装目的地。** `AddInstalls(src, dest)` 在 `OnBuild` 和 `OnInstall` 中都可用。`src` 可相对 `SourceDir()`，也可为绝对路径或 `BuildPath(...)`；缺失时跳过。文件的 `dest` 是相对文件名（例如 `share/data.txt`），目录的 `dest` 是接收其内容的相对目录。`dest` 为 `""` 或 `"."` 时装到前缀根目录，文件保留原名。`SetInstallDir(".")` 也选择前缀根目录，而 `SetInstallDir("")` 恢复目标种类的默认目录。
 
-`dest` 与 `SetInstallDir` 必须相对安装前缀，用 `/` 分隔。绝对路径、盘符、UNC、反斜杠、冒号、控制字符和任何 `..` 段（包括 `a/../b`）在声明时触发 `BuildScriptError`。例如把 `SetInstallDir("../images")` 改成 `SetInstallDir("images")`，用 `--prefix` 选择根目录。前缀本身可以是指向合法目录的符号链接；写入时拒绝前缀内部路径上的符号链接，包括目标文件本身。
+`dest` 与 `SetInstallDir` 必须相对安装前缀，用 `/` 分隔。绝对路径、盘符、UNC、反斜杠、冒号、控制字符和任何 `..` 段（包括 `a/../b`）在声明时触发 `BuildScriptError`。例如把 `SetInstallDir("../images")` 改成 `SetInstallDir("images")`，用 `--prefix` 选择根目录。前缀本身可以是指向合法目录的符号链接；写入时拒绝前缀内部路径上的符号链接，包括目标文件本身。即使是 `<project>/install` 本身的符号链接，也按实际目标检查：不能指向工程源码目录；指向工程外空目录时会写入 `.vmake-install` 标记，非空目录必须已有该标记。
 
 `manifest.json` 和 `manifest.json.tmp` 是全局安装前缀根目录下的清单保留路径。安装的产物（包括递归复制的文件）占用这些路径会使安装回滚；可将同名文件放到 `share/` 等子目录。
 

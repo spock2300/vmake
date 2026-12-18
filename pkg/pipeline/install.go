@@ -57,8 +57,12 @@ func (o unitInstallOptions) packagePrefix(prefix string, paths *Paths) (string, 
 	return target, nil
 }
 
+func inDefaultInstallTree(target, defaultInstall string) bool {
+	return defaultInstall != "" && fs.WithinDir(defaultInstall, target)
+}
+
 func markInstallPrefix(target, defaultInstall string) error {
-	if defaultInstall != "" && fs.WithinDir(defaultInstall, target) {
+	if inDefaultInstallTree(target, defaultInstall) {
 		return nil
 	}
 	marker, err := fs.ResolveInstallDestination(target, InstallOwnershipMarker)
@@ -108,23 +112,6 @@ func RunInstall(ctx *RuntimeContext, result *BuildResult, opts InstallOptions) e
 
 func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOptions, effectivePrefix string) (err error) {
 	defer scriptcall.Recover(&err)
-	projectDir := ""
-	if ctx.Paths != nil {
-		projectDir = ctx.Paths.ProjectDir
-	}
-	defaultPrefix := ""
-	if projectDir != "" {
-		defaultPrefix = CanonicalInstallPath(filepath.Join(projectDir, "install"))
-	}
-	targetPrefix := ""
-	if absolute, err := filepath.Abs(effectivePrefix); err == nil {
-		targetPrefix = CanonicalInstallPath(absolute)
-	} else {
-		targetPrefix = CanonicalInstallPath(effectivePrefix)
-	}
-	if err := markInstallPrefix(targetPrefix, defaultPrefix); err != nil {
-		return err
-	}
 
 	var outputs build.InstallOutputs
 	if result.filteredPlan != nil {
@@ -366,16 +353,16 @@ func validateInstallPrefixPath(prefix, projectDir string, storageRoots ...string
 		}
 	}
 	if projectRoot != "" {
-		defaultInstall = CanonicalInstallPath(filepath.Join(projectRoot, "install"))
-		if target != defaultInstall && !InstallPathAncestor(defaultInstall, target) && InstallPathAncestor(projectRoot, target) {
-			return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it is inside project root %q; use the default install directory or a path outside the project", target, projectRoot)
+		defaultInstall = filepath.Join(projectRoot, "install")
+		if !inDefaultInstallTree(target, defaultInstall) && InstallPathAncestor(projectRoot, target) {
+			return "", "", "", fmt.Errorf("refusing to clean %q as install prefix: it is inside project root %q; use a real install/ directory or a path outside the project", target, projectRoot)
 		}
 	}
 	return target, defaultInstall, projectRoot, nil
 }
 
 func validateInstallPrefixOwnership(target, defaultInstall string) error {
-	if target != defaultInstall && !InstallPathAncestor(defaultInstall, target) {
+	if !inDefaultInstallTree(target, defaultInstall) {
 		if info, err := os.Stat(target); err == nil && info.IsDir() && !installPrefixEmpty(target) && !fs.FileExists(filepath.Join(target, InstallOwnershipMarker)) {
 			return fmt.Errorf("refusing to clean non-empty custom install prefix %q: use a new/empty directory or remove it manually; vmake only reuses directories carrying %s", target, InstallOwnershipMarker)
 		}

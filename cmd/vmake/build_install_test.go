@@ -383,6 +383,42 @@ func TestValidateInstallPrefixFollowsSymlinkedDirectory(t *testing.T) {
 	}
 }
 
+func TestInstallRejectsUnsafeSymlinkedDefaultPrefix(t *testing.T) {
+	if !fs.SymlinksSupported() {
+		t.Skip("symlinks unavailable")
+	}
+	for _, tc := range []struct{ name, target, want string }{
+		{"source", "project/src", "inside project root"},
+		{"external", "external", "non-empty custom install prefix"},
+		{"explicit", "external", "non-empty custom install prefix"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, state := canonicalTempDir(t), canonicalTempDir(t)
+			project, target := filepath.Join(root, "project"), filepath.Join(root, tc.target)
+			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "new"), "data.txt": "data"})
+			writeCLIFiles(t, target, map[string]string{"keep": "original"})
+			link := filepath.Join(project, "install")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			override := ""
+			if tc.name == "explicit" {
+				override = target
+			}
+			runInstallCLI(t, project, state, override, tc.want)
+			if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Errorf("default symlink replaced: %v, %v", info, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(target, "keep")); err != nil || string(data) != "original" {
+				t.Errorf("symlink target lost original file: %q, %v", data, err)
+			}
+			if files, err := os.ReadDir(target); err != nil || len(files) != 1 {
+				t.Errorf("changed symlink target: %v, %v", files, err)
+			}
+		})
+	}
+}
+
 func TestInstallAllowsSymlinkedPrefix(t *testing.T) {
 	if !fs.SymlinksSupported() {
 		t.Skip("symlinks unavailable")
@@ -403,6 +439,33 @@ func TestInstallAllowsSymlinkedPrefix(t *testing.T) {
 	runInstallCLI(t, project, state, "", "")
 	if data, err := os.ReadFile(filepath.Join(dest, "data.txt")); err != nil || string(data) != "content" {
 		t.Fatalf("symlinked prefix: %q, %v", data, err)
+	}
+	if marker, err := os.ReadFile(filepath.Join(dest, installOwnershipMarker)); err != nil || string(marker) != "vmake\n" {
+		t.Errorf("symlink target ownership marker: %q, %v", marker, err)
+	}
+	runInstallCLI(t, project, state, "", "")
+}
+
+func TestInstallAllowsAliasIntoDefaultTree(t *testing.T) {
+	if !fs.SymlinksSupported() {
+		t.Skip("symlinks unavailable")
+	}
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	project, alias := filepath.Join(root, "project"), filepath.Join(root, "alias")
+	dest := filepath.Join(project, "install", "sub")
+	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "new"), "data.txt": "data"})
+	if err := os.MkdirAll(dest, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dest, alias); err != nil {
+		t.Fatal(err)
+	}
+	runInstallCLI(t, project, state, alias, "")
+	if got, err := os.ReadFile(filepath.Join(dest, "new")); err != nil || string(got) != "data" {
+		t.Errorf("install via alias: %q, %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dest, installOwnershipMarker)); !os.IsNotExist(err) {
+		t.Errorf("unexpected marker in default tree: %v", err)
 	}
 }
 
