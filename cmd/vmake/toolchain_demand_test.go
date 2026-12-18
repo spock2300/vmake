@@ -163,7 +163,7 @@ func TestAssemblyConsumesUpstreamImage(t *testing.T) {
 	}
 	demandFile(t, otherOut)
 	stdout, stderr, code := runCLI(t, project, state, nil, "build", "--unit", "firmware", "-s", "@firmware:toolchain=no-such-fw-toolchain")
-	if code == 0 || !strings.Contains(stdout+stderr, "no-such-fw-toolchain") {
+	if code != 1 || !strings.Contains(stderr, `unit "firmware": toolchain: invalid choice (available:`) || strings.Contains(stdout+stderr, "no-such-fw-toolchain") {
 		t.Fatalf("unknown consumer toolchain: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runCLI(t, project, state, nil, "build", "--unit", "firmware", "-i", "-s", "@app:toolchain=host")

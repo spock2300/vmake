@@ -721,7 +721,7 @@ func CoerceOptionValue(opt *api.Option, raw, keyLabel string) (any, error) {
 	if opt.Type() == api.OptionChoice {
 		s, _ := val.(string)
 		if !IsValidChoice(s, opt.Values()) {
-			return nil, wrap(fmt.Errorf("invalid choice %q (available: %s)", s, strings.Join(opt.Values(), ", ")))
+			return nil, wrap(fmt.Errorf("invalid choice (available: %s)", strings.Join(opt.Values(), ", ")))
 		}
 	}
 	return val, nil
@@ -736,15 +736,15 @@ func CoerceValue(raw string, optType api.OptionType) (any, error) {
 		case "false", "off", "0":
 			return false, nil
 		default:
-			return nil, fmt.Errorf("invalid bool value: %q (use true/false, on/off, or 1/0)", raw)
+			return nil, fmt.Errorf("invalid bool value (use true/false, on/off, or 1/0)")
 		}
 	case api.OptionInt:
 		f, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
-			return nil, fmt.Errorf("invalid int value: %q", raw)
+			return nil, fmt.Errorf("invalid int value")
 		}
 		if f != float64(int(f)) {
-			return nil, fmt.Errorf("invalid int value: %q (must be an integer)", raw)
+			return nil, fmt.Errorf("invalid int value (must be an integer)")
 		}
 		return f, nil
 	case api.OptionString, api.OptionChoice:

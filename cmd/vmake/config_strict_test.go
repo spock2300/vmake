@@ -23,7 +23,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) {
 		c.Option("wifi").SetDefault(false)
-		c.GlobalOption("board").SetDefault("revA")
+		c.GlobalOption("board").SetDefault("revA").SetValues("revA", "revB", "revC")
 	})
 	p.AddRequiresIf(api.Enabled("wifi"), "//radio")
 	p.OnBuild(func(c *api.BuildContext) { c.Target("app").SetKind(api.TargetVoid) })
@@ -43,6 +43,10 @@ func Main(p *api.Package) {
 }
 
 func TestConfigStrictDiagnosticsAcrossCommands(t *testing.T) {
+	leaksValue := func(text string) bool {
+		text = strings.ToLower(text)
+		return strings.Contains(text, "private-value") || strings.Contains(text, "private.value") || strings.Contains(text, "private_value")
+	}
 	for _, tc := range []struct{ name, data, want string }{
 		{"bad field", `{"entires":"private-value"}`, `unknown top-level field "entires"`},
 		{"bad entry", `{"entries":{"//app":{"preset":"private-value"}}}`, `entry "//app": unknown field "preset"`},
@@ -52,6 +56,7 @@ func TestConfigStrictDiagnosticsAcrossCommands(t *testing.T) {
 		{"toolchain", `{"global":{"options":{"toolchain":"private-value"}}}`, "global.options.toolchain: set global.toolchain"},
 		{"bad type", `{"entries":{"//app":{"options":{"wifi":"private-value"}}}}`, "entries.//app.options.wifi: expected bool value"},
 		{"bad choice", `{"global":{"options":{"optimization":"private-value"}}}`, "global.options.optimization: invalid choice"},
+		{"exported choice", `{"global":{"options":{"board":"private.value"}}}`, "global.options.board: invalid choice (available: revA, revB, revC)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, state := strictConfigProject(t, tc.data)
@@ -68,11 +73,32 @@ func TestConfigStrictDiagnosticsAcrossCommands(t *testing.T) {
 					}
 					text = doc.Diagnostics[0].Message
 				}
-				if code != 1 || !strings.Contains(text, tc.want) || strings.Contains(out+stderr, "private-value") {
+				if code != 1 || !strings.Contains(text, tc.want) || leaksValue(out+stderr) {
 					t.Errorf("%v exit %d: want %q without value, got %s", args, code, tc.want, text)
+				}
+				if args[0] == "build" {
+					report, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
+					if err != nil || leaksValue(string(report)) {
+						t.Errorf("expected a redacted failure report: %v", err)
+					}
 				}
 			}
 		})
+	}
+}
+
+func TestConfigStrictRedactsInvalidOverrides(t *testing.T) {
+	root, state := strictConfigProject(t, `{}`)
+	for _, tc := range []struct{ key, want string }{
+		{"board", "invalid choice (available: revA, revB, revC)"},
+		{"//app:wifi", "invalid bool value"},
+	} {
+		for _, cmd := range []string{"build", "inspect"} {
+			out, stderr, code := runCLI(t, root, state, nil, cmd, "-s", tc.key+"=private.value")
+			if code != 1 || !strings.Contains(stderr, tc.key+": "+tc.want) || strings.Contains(strings.ToLower(out+stderr), "private.value") {
+				t.Errorf("%s %s: expected redacted diagnostic, got exit %d: %s", cmd, tc.key, code, stderr)
+			}
+		}
 	}
 }
 
@@ -121,9 +147,9 @@ func TestConfigStrictGlobalOverridesRespectUnitScope(t *testing.T) {
 			continue
 		}
 		if args[0] == "inspect" {
-			var doc inspectEnvelope
-			if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Data == nil || len(doc.Data.Units) != 2 {
-				t.Fatalf("%v: invalid inspection: %v: %s", args, err, out)
+			doc := decodeInspectEnvelope(t, out)
+			if doc.Data == nil || len(doc.Data.Units) != 2 {
+				t.Fatalf("%v: invalid inspection: %s", args, out)
 			}
 			for _, u := range doc.Data.Units {
 				board, ok := u.Global["board"]

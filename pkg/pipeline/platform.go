@@ -14,7 +14,23 @@ func ProjectGlobalValues(ctx *RuntimeContext) map[string]any {
 }
 
 func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
-	return ctx.Values().BuildGlobalValues()
+	values := ctx.Values().BuildGlobalValues()
+	for name, val := range values {
+		switch name {
+		case api.ToolchainOptionName:
+			continue
+		case api.TargetOSOptionName, api.TargetTripleOptionName:
+			if _, ok := val.(string); !ok {
+				delete(values, name)
+			}
+		default:
+			opt := ctx.facts().globalOptions[name]
+			if opt == nil || validateDeclaredOptionValue(opt, val) != nil {
+				delete(values, name)
+			}
+		}
+	}
+	return values
 }
 
 func platformFromValues(values map[string]any) api.Platform {

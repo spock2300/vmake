@@ -60,6 +60,26 @@ func TestConfigWorkspaceFiltersOnlySharedAndBroadcastGlobals(t *testing.T) {
 	}
 }
 
+func TestConfigMacroErrorsDoNotExposeOptionValues(t *testing.T) {
+	for _, tc := range []struct{ name, macro, value, want string }{
+		{"invalid template result", "CONFIG_%s", "private.value", "global.options.board: invalid C macro name"},
+		{"conflicting definitions", "CONFIG_SHARED", "private.value", "conflict between global.options.board and global.options.other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := sessionFixture(t).ctx
+			ctx.DepGraph.Packages["//app"].Pkg.OnConfig(func(c *api.ConfigContext) {
+				c.GlobalOption("board").SetDefault("a").SetMacroName(tc.macro)
+				c.GlobalOption("other").SetDefault("b").SetMacroName("CONFIG_SHARED")
+			})
+			ctx.Config.SetOption("", "board", tc.value)
+			err := Configure(ctx)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(strings.ToLower(err.Error()), tc.value) {
+				t.Errorf("want %q without option values, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestConfigActiveOptionKeysMatchStrictCheck(t *testing.T) {
 	for _, tc := range []struct{ pkg, key, want string }{
 		{"//app", "wfi", "entries.//app.options.wfi: unknown option (available: lan, wifi)"},
