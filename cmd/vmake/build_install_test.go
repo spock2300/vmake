@@ -395,36 +395,61 @@ func TestInstallRejectsMarkerBeforeClaimingPackagePrefix(t *testing.T) {
 	if err := os.Mkdir(custom, 0755); err != nil {
 		t.Fatal(err)
 	}
-	writeCLIFiles(t, project, map[string]string{
-		"build.go": fmt.Sprintf(`package main
+	prefix := filepath.Join(project, "install")
+	install := func(payload, dest, wantError string) {
+		t.Helper()
+		writeCLIFiles(t, project, map[string]string{
+			"data.txt": payload,
+			"build.go": fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("app").SetKind(api.TargetVoid)
 		c.AddInstalls("data.txt", "earlier")
-		c.AddInstalls("data.txt", ".vmake-install")
+		c.AddInstalls("data.txt", %q)
 	})
 	p.OnInstall(func(c *api.InstallContext) { c.SetPrefix(%q) })
-}`, custom),
-		"data.txt": "payload", "install/old": "original",
-	})
-	runInstallCLI(t, project, state, "", "reserved")
-	checkNoInstallStaging(t, project, filepath.Join(project, "install"))
+}`, dest, custom),
+		})
+		runInstallCLI(t, project, state, "", wantError)
+		checkNoInstallStaging(t, project, prefix)
+	}
+	writeCLIFiles(t, prefix, map[string]string{"old": "original"})
+	install("payload", installOwnershipMarker, "reserved")
 	if entries, err := os.ReadDir(custom); err != nil || len(entries) != 0 {
 		t.Errorf("claimed external prefix before rejecting marker conflict: %v, %v", entries, err)
 	}
-	if got, err := os.ReadFile(filepath.Join(project, "install", "old")); err != nil || string(got) != "original" {
+	if got, err := os.ReadFile(filepath.Join(prefix, "old")); err != nil || string(got) != "original" {
 		t.Errorf("changed previous install: %q, %v", got, err)
 	}
-	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, "share/.vmake-install")})
-	for range 2 {
-		runInstallCLI(t, project, state, "", "")
-		for name, want := range map[string]string{installOwnershipMarker: "vmake\n", "share/.vmake-install": "payload"} {
+	checkDelivery := func(payload string) {
+		t.Helper()
+		for name, want := range map[string]string{
+			installOwnershipMarker: "vmake\n",
+			"earlier":              payload,
+			"share/.vmake-install": payload,
+		} {
 			if got, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(got) != want {
-				t.Errorf("retry %s: %q, %v", name, got, err)
+				t.Errorf("package delivery %s: got %q, %v; want %q", name, got, err, want)
 			}
 		}
 	}
+	for range 2 {
+		install("payload", "share/.vmake-install", "")
+		checkDelivery("payload")
+	}
+	manifest := filepath.Join(prefix, "manifest.json")
+	previous, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	install("updated", installOwnershipMarker, "reserved")
+	checkDelivery("payload")
+	if got, err := os.ReadFile(manifest); err != nil || string(got) != string(previous) {
+		t.Errorf("changed previous manifest: %q, %v", got, err)
+	}
+	install("updated", "share/.vmake-install", "")
+	checkDelivery("updated")
 }
 
 func TestInstallChecksGlobalMetadataBeforeClaimingPackagePrefix(t *testing.T) {
