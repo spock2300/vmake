@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
@@ -22,12 +24,13 @@ func (app *cliApp) withReport(command string, run func(*buildreport.Report) erro
 	defer func() {
 		defer restoreStdout()
 		if r := recover(); r != nil {
-			if _, ok := r.(*exitCodeError); ok {
-				reportErr := r.(error)
-				report.Finish(&reportErr)
-				restoreStdout()
-				buildreport.PrintSummary(stdout, report, reportErr)
+			reportErr := fmt.Errorf("build panicked: %v", r)
+			if exit, ok := r.(*exitCodeError); ok {
+				reportErr = exit
 			}
+			report.Finish(&reportErr)
+			restoreStdout()
+			buildreport.PrintSummary(stdout, report, reportErr)
 			panic(r)
 		}
 		report.Finish(&err)

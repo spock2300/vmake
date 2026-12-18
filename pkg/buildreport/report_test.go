@@ -2,10 +2,14 @@ package buildreport
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os"
+	"sync"
 	"testing"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
+	"github.com/spock2300/vmake/internal/jsonio"
 	"github.com/spock2300/vmake/pkg/build"
 )
 
@@ -28,6 +32,70 @@ func TestFailureDetailsExtractsGNUDiagnosticsAndFormatsSummary(t *testing.T) {
 	}
 	if summary != "src/main.c:12:5: unknown type name 'foo'" {
 		t.Fatalf("summary = %q", summary)
+	}
+}
+
+func TestFinishPreservesFirstTerminalReport(t *testing.T) {
+	for _, first := range []error{context.Canceled, errors.New("script timed out"), nil} {
+		r, err := Begin(t.TempDir(), CommandTest, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Completed = true
+		r.Finish(&first)
+		read := func() []byte {
+			data, err := os.ReadFile(r.ReportPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		}
+		before := read()
+		var second error
+		r.Finish(&second)
+		if !bytes.Equal(before, read()) {
+			t.Fatal("second Finish overwrote a terminal report")
+		}
+		var wg sync.WaitGroup
+		for _, result := range []error{context.Canceled, errors.New("late failure"), nil} {
+			wg.Go(func() {
+				r.Finish(&result)
+				if !errors.Is(result, first) {
+					t.Errorf("Finish returned %v, want %v", result, first)
+				}
+			})
+		}
+		wg.Wait()
+		if !bytes.Equal(before, read()) {
+			t.Fatal("concurrent Finish changed a terminal report")
+		}
+	}
+}
+
+func TestConcurrentFinishAgreesOnDisk(t *testing.T) {
+	r, err := Begin(t.TempDir(), CommandBuild, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Completed = true
+	r.Artifacts = []Artifact{{Target: "application"}}
+	results := []error{nil, errors.New("timeout"), context.Canceled}
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() { r.Finish(&results[i]) })
+	}
+	wg.Wait()
+	for _, result := range results {
+		if !errors.Is(result, results[0]) {
+			t.Fatalf("different finalization outcomes: %v", results)
+		}
+	}
+	var saved Report
+	if err := jsonio.Load(r.ReportPath(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != r.Status || saved.Status == "running" || saved.Finished != r.Finished || (len(saved.Artifacts) != 0) != (results[0] == nil) {
+		t.Fatalf("inconsistent terminal report: %+v, errors: %v", saved, results)
 	}
 }
 

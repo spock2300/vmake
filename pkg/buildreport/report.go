@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spock2300/vmake/internal/jsonio"
@@ -89,7 +90,10 @@ type UnitReport struct {
 	Targets      []build.TargetResult      `json:"targets"`
 }
 
+var finishMu sync.Mutex
+
 type Report struct {
+	result          error
 	Completed       bool `json:"-"`
 	location        string
 	configSelector  string
@@ -185,7 +189,14 @@ func Begin(root, command, configSelector string) (*Report, error) {
 func (r *Report) Finish(result *error) {
 	interrupted := recover()
 	if interrupted != nil {
+		defer func() { panic(interrupted) }()
 		*result = fmt.Errorf("build panicked: %v", interrupted)
+	}
+	finishMu.Lock()
+	defer finishMu.Unlock()
+	if r.Finished != "" {
+		*result = r.result
+		return
 	}
 	if *result == nil && !r.Completed {
 		*result = fmt.Errorf("build interrupted before results were collected")
@@ -216,10 +227,8 @@ func (r *Report) Finish(result *error) {
 		r.Tests = []TestResult{}
 	}
 	r.setCompileDatabase()
-	*result = errors.Join(*result, jsonio.Save(r.ReportPath(), r))
-	if interrupted != nil {
-		panic(interrupted)
-	}
+	r.result = errors.Join(*result, jsonio.Save(r.ReportPath(), r))
+	*result = r.result
 }
 
 func hasErrorDiagnostic(diagnostics []Diagnostic) bool {

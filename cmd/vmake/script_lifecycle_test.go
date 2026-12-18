@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/buildreport"
 )
 
 func scriptProject(t *testing.T, stage, body string) string {
@@ -42,6 +44,28 @@ func Main(p *api.Package) {
 }`, code("Main"), code("OnConfig"), code("OnBuild"), code("SetBuildFunc"), code("OnInstall")))
 	writeExtensionFile(t, filepath.Join(project, "payload"), "new")
 	return project
+}
+
+func TestBuildReportUncaughtPanic(t *testing.T) {
+	project := scriptProject(t, "Main", "")
+	t.Chdir(project)
+	app, _, _ := newTestApp(runEnv{VmakeDir: canonicalTempDir(t)})
+	t.Cleanup(func() { _ = app.close() })
+	func() {
+		defer func() {
+			if v := recover(); v != "unexpected panic" {
+				t.Fatalf("lost panic: %v", v)
+			}
+		}()
+		_ = app.withReport(buildreport.CommandBuild, func(r *buildreport.Report) error {
+			r.Completed = true
+			r.Artifacts = []buildreport.Artifact{{Target: "unfinished"}}
+			panic("unexpected panic")
+		})
+	}()
+	if r := loadBuildReport(t, project); r.Status != "failed" || !strings.Contains(r.Error, "unexpected panic") || len(r.Artifacts) != 0 {
+		t.Fatalf("panic left status %q, error %q and artifacts %v", r.Status, r.Error, r.Artifacts)
+	}
 }
 
 func TestScriptSyscallRefused(t *testing.T) {
