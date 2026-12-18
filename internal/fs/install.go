@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -26,19 +27,60 @@ func InstallMarkerInfo(prefix string) (os.FileInfo, error) {
 	return info, nil
 }
 
-func CheckInstallMarkerDestination(prefix, dest string) error {
-	marker, err := InstallMarkerInfo(prefix)
-	if err != nil || marker == nil {
+func EnsureInstallMarker(prefix string) error {
+	if err := EnsureDir(prefix); err != nil {
 		return err
 	}
-	info, err := os.Lstat(dest)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("inspect install destination %q: %w", dest, err)
+	if info, err := InstallMarkerInfo(prefix); err != nil || info != nil {
+		return err
 	}
-	if filepath.Clean(dest) == filepath.Join(prefix, InstallOwnershipMarker) || (info != nil && os.SameFile(marker, info)) {
+	marker, err := ResolveInstallDestination(prefix, InstallOwnershipMarker)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("create install prefix marker: %w", err)
+	}
+	_, err = file.WriteString("vmake\n")
+	if err := errors.Join(err, file.Close()); err != nil {
+		return fmt.Errorf("write install prefix marker: %w", errors.Join(err, os.Remove(marker)))
+	}
+	return nil
+}
+
+func CheckInstallMarkerDestination(prefix, dest string) error {
+	marker, err := InstallMarkerInfo(prefix)
+	if err != nil {
+		return err
+	}
+	conflict := WithinDir(filepath.Join(prefix, InstallOwnershipMarker), dest)
+	if !conflict && marker != nil {
+		info, err := os.Lstat(dest)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("inspect install destination %q: %w", dest, err)
+		}
+		conflict = info != nil && os.SameFile(marker, info)
+	}
+	if conflict {
 		return fmt.Errorf("install destination %q is reserved for the ownership marker %s; use a subdirectory", dest, InstallOwnershipMarker)
 	}
 	return nil
+}
+
+func CanonicalInstallPath(path string) string {
+	path = filepath.Clean(path)
+	for parent := path; ; parent = filepath.Dir(parent) {
+		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+			suffix, err := filepath.Rel(parent, path)
+			if err == nil {
+				return filepath.Join(resolved, suffix)
+			}
+		}
+		if parent == filepath.Dir(parent) {
+			return path
+		}
+	}
 }
 
 func ValidateInstallDestination(rel string) error {

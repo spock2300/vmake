@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -26,16 +27,19 @@ type PkgInstallInfo struct {
 }
 
 type ArtifactInstaller struct {
-	Outputs       InstallOutputs
-	ctx           context.Context
-	graph         *BuildGraph
-	closure       TargetClosure
-	pkgDirs       map[string]*api.PkgDirs
-	pkgInfo       map[string]*PkgInstallInfo
-	defaultPrefix string
-	installType   string
-	installed     map[string]bool
-	files         []InstalledFile
+	Outputs        InstallOutputs
+	CheckMetadata  func(string) error
+	ctx            context.Context
+	graph          *BuildGraph
+	closure        TargetClosure
+	pkgDirs        map[string]*api.PkgDirs
+	pkgInfo        map[string]*PkgInstallInfo
+	defaultPrefix  string
+	installType    string
+	installed      map[string]bool
+	markerPrefixes []string
+	pending        []installEntry
+	files          []InstalledFile
 }
 
 // Only declared outputs can be excluded. Extra installs may also contain
@@ -92,37 +96,117 @@ func (i *ArtifactInstaller) InstalledFiles() []InstalledFile {
 	return append([]InstalledFile{}, i.files...)
 }
 
-type claimInstallFile func(source, destination string) error
+type installEntry struct {
+	InstalledFile
+	isDir bool
+	label string
+}
 
-func (i *ArtifactInstaller) claimFor(pkg, target string) claimInstallFile {
-	prefix := i.getEffectivePrefix(i.pkgInfo[pkg])
-	return func(source, destination string) error {
-		if err := fs.CheckInstallMarkerDestination(prefix, destination); err != nil {
+type claimInstallPath func(source, destination, label string, isDir bool) error
+
+func (i *ArtifactInstaller) RequireInstallMarker(prefix string) {
+	if !slices.Contains(i.markerPrefixes, prefix) {
+		i.markerPrefixes = append(i.markerPrefixes, prefix)
+	}
+}
+
+func (i *ArtifactInstaller) claimFor(pkg, target string) claimInstallPath {
+	return func(source, destination, label string, isDir bool) error {
+		if err := i.ctx.Err(); err != nil {
 			return err
 		}
-		i.files = append(i.files, InstalledFile{Package: pkg, Target: target, Source: source, Destination: destination})
+		i.pending = append(i.pending, installEntry{
+			InstalledFile: InstalledFile{Package: pkg, Target: target, Source: source, Destination: destination},
+			isDir:         isDir,
+			label:         label,
+		})
 		return nil
 	}
 }
 
-func copyArtifactAs(src, dest, label string, claim claimInstallFile) error {
-	if claim != nil {
-		if err := claim(src, dest); err != nil {
+func (i *ArtifactInstaller) applyInstallPlan() error {
+	for _, prefix := range i.markerPrefixes {
+		if err := i.checkReservedPath(i.defaultPrefix, prefix); err != nil {
 			return err
 		}
+	}
+	for _, entry := range i.pending {
+		if err := i.checkDestination(entry); err != nil {
+			return err
+		}
+	}
+	for _, prefix := range i.markerPrefixes {
+		if err := fs.EnsureInstallMarker(prefix); err != nil {
+			return err
+		}
+	}
+	for _, entry := range i.pending {
+		if err := i.checkDestination(entry); err != nil {
+			return err
+		}
+		if entry.isDir {
+			if err := fs.EnsureDir(entry.Destination); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := copyArtifactAs(entry.Source, entry.Destination, entry.label, nil); err != nil {
+			return fmt.Errorf("install %s: %w", entry.Destination, err)
+		}
+		i.files = append(i.files, entry.InstalledFile)
+	}
+	return nil
+}
+
+func (i *ArtifactInstaller) checkDestination(entry installEntry) error {
+	if err := i.ctx.Err(); err != nil {
+		return err
+	}
+	prefix := i.getEffectivePrefix(i.pkgInfo[entry.Package])
+	rel, err := filepath.Rel(prefix, entry.Destination)
+	if err != nil {
+		return err
+	}
+	if _, err := fs.ResolveInstallDestination(prefix, filepath.ToSlash(rel)); err != nil {
+		return err
+	}
+	return i.checkReservedPath(prefix, entry.Destination)
+}
+
+func (i *ArtifactInstaller) checkReservedPath(prefix, dest string) error {
+	if i.CheckMetadata != nil {
+		if err := i.CheckMetadata(dest); err != nil {
+			return err
+		}
+	} else if err := fs.CheckInstallMarkerDestination(prefix, dest); err != nil {
+		return err
+	}
+	for _, root := range i.markerPrefixes {
+		if err := fs.CheckInstallMarkerDestination(root, dest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyArtifactAs(src, dest, label string, claim claimInstallPath) error {
+	if claim != nil {
+		return claim(src, dest, label, false)
 	}
 	if err := fs.EnsureDir(filepath.Dir(dest)); err != nil {
 		return err
 	}
-	vlog.Info("  INSTALL %s -> %s", label, dest)
+	if label != "" {
+		vlog.Info("  INSTALL %s -> %s", label, dest)
+	}
 	return CopyFile(src, dest)
 }
 
-func copyArtifact(src, dest string, claim claimInstallFile) error {
+func copyArtifact(src, dest string, claim claimInstallPath) error {
 	return copyArtifactAs(src, dest, filepath.Base(src), claim)
 }
 
-func copyImportLibrary(implib, destDir string, claim claimInstallFile) error {
+func copyImportLibrary(implib, destDir string, claim claimInstallPath) error {
 	if implib == "" {
 		return nil
 	}
@@ -188,6 +272,10 @@ func (i *ArtifactInstaller) InstallAll(ctx context.Context) error {
 		}
 		return i.installExtraItems(node)
 	})
+	if err == nil && ctx.Err() == nil {
+		err = i.applyInstallPlan()
+	}
+	i.pending = nil
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -332,7 +420,7 @@ func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target
 	return nil
 }
 
-func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string, claim claimInstallFile) error {
+func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string, claim claimInstallPath) error {
 	for _, inc := range target.PublicIncludes() {
 		srcPath := resolvePkgPath(baseDir, buildDir, inc)
 		info, err := os.Stat(srcPath)

@@ -516,9 +516,9 @@ func (ctx *InstallContext) Int(name string) int
 
 `dest` 与 `SetInstallDir` 必须相对安装前缀，用 `/` 分隔。绝对路径、盘符、UNC、反斜杠、冒号、控制字符和任何 `..` 段（包括 `a/../b`）在声明时触发 `BuildScriptError`。例如把 `SetInstallDir("../images")` 改成 `SetInstallDir("images")`，用 `--prefix` 选择根目录。前缀本身可以是指向合法目录的符号链接；写入时拒绝前缀内部路径上的符号链接，包括目标文件本身。即使是 `<project>/install` 本身的符号链接，也按实际目标检查：不能指向工程源码目录；指向工程外空目录时会写入 `.vmake-install` 标记，非空目录必须已有该标记。
 
-VMake 在全局安装前缀根目录保留 `manifest.json`、`manifest.json.tmp`、`.vmake-install` 和 `.vmake-install.tmp`。文件、目录（含空目录）或递归复制的内容占用这些路径时，全局安装事务回滚。可将同名产物放到 `share/` 等子目录。
+VMake 按实际安装根目录检查保留路径。全局根目录保留 `manifest.json`、`manifest.json.tmp`、`.vmake-install` 和 `.vmake-install.tmp`。单独指定的外部包前缀只保留根目录的 `.vmake-install`，允许使用另外三个名称。已有的归属标记必须是普通文件，不能是符号链接、目录或其他特殊文件。VMake 复用外部包前缀的已有标记，不改写其内容。
 
-已有的归属标记 `.vmake-install` 必须是普通文件，不能是符号链接、目录或其他特殊文件。单独指定的外部包前缀也会使用这一标记：产物不能覆盖根标记或其硬链接，但可在该前缀根目录使用另外三个名称。
+复制产物或创建归属标记前，VMake 检查筛选后的文件和目录（含空目录及递归复制的内容）。占用保留路径或覆盖标记的硬链接会使安装失败，保留上次全局交付，不在新的外部包前缀留下标记。可改用 `share/.vmake-install` 等子路径，前提是 `share/` 本身不是另一个安装根目录。
 
 **前缀优先级。** `vmake build -i` 在一个事务中替换 `<project>/install` 或显式的 `--prefix` 目录，`manifest.json` 只写入该目录。指定 `--prefix` 时，它覆盖所有包的 `SetPrefix`。否则，`SetPrefix("")` 使用默认前缀，非空值必须是绝对路径：
 

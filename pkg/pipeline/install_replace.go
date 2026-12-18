@@ -231,7 +231,7 @@ func CleanInstallPrefix(projectDir string) {
 	RemoveIfExists(installPath, "", "install/", true)
 }
 
-func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, install func() error) error {
+func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storageRoots []string, install func(string) error) error {
 	return withLockedInstallPrefix(ctx, prefix, projectDir, storageRoots, func(tx installTransaction, defaultInstall string) (err error) {
 		committed := false
 		defer func() {
@@ -246,11 +246,13 @@ func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storag
 		if err := tx.begin(); err != nil {
 			return err
 		}
-		if err := markInstallPrefix(tx.prefix, defaultInstall); err != nil {
+		if err := install(tx.prefix); err != nil {
 			return err
 		}
-		if err := install(); err != nil {
-			return err
+		if !inDefaultInstallTree(tx.prefix, defaultInstall) {
+			if err := fs.EnsureInstallMarker(tx.prefix); err != nil {
+				return err
+			}
 		}
 		if err := tx.commit(); err != nil {
 			return err
