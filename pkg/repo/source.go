@@ -214,7 +214,7 @@ func (m *SourceManager) CommitAt(root string) string {
 // treeHead reads the checked-out commit of a working tree, or "" when the
 // repository is missing or corrupt.
 func (m *SourceManager) treeHead(srcDir string) string {
-	commit, err := revParseCommitContext(m.context(), srcDir, "HEAD")
+	commit, err := GetCurrentCommitContext(m.context(), srcDir)
 	if err != nil {
 		return ""
 	}

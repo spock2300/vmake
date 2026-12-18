@@ -13,7 +13,7 @@ import (
 
 	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/gitcmd"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	"github.com/spock2300/vmake/internal/jsonio"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
@@ -121,21 +121,25 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 			if relPath == ".." || strings.HasPrefix(relPath, ".."+string(filepath.Separator)) {
 				return fmt.Errorf("local package %s source %q is outside project root %q", name, sourceDir, base)
 			}
-			srcDir := dirs.SourceDir
-			if bctx := result.BuildCtxs[name]; bctx != nil && bctx.SourceDir() != "" {
-				srcDir = bctx.SourceDir()
-			}
-			prov := resolveGitProvenance(srcDir, gitCache)
 			entry := InstallManifestEntry{
-				Name:    name,
-				Version: prov.version,
-				Source:  resolver.SourceKindLocal.String(),
-				Ref:     prov.ref,
-				Path:    filepath.ToSlash(relPath),
+				Name:   name,
+				Source: resolver.SourceKindLocal.String(),
+				URL:    firstGitURL(node),
+				Path:   filepath.ToSlash(relPath),
 			}
-			if node.HasOwnGit() {
-				entry.URL = firstGitURL(node)
-				applyManifestLocalSourceLink(&entry, node, true)
+			if !applyManifestLocalSourceLink(&entry, node, true) {
+				srcDir := sourceDir
+				if node.HasOwnGit() {
+					srcDir = packageSourceTree(ctx, name, node)
+					if bctx := result.BuildCtxs[name]; bctx != nil && bctx.SourceDir() != "" {
+						srcDir = bctx.SourceDir()
+					}
+				}
+				prov, err := resolveGitProvenance(ctx.Context, srcDir, base, node.HasOwnGit(), gitCache)
+				if err != nil {
+					return fmt.Errorf("manifest provenance for %s: %w", name, err)
+				}
+				entry.Version, entry.Ref = prov.version, prov.ref
 			}
 			packages = append(packages, entry)
 			continue
@@ -168,9 +172,11 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 							entry.Ref = ref
 						}
 					} else if bctx := result.BuildCtxs[name]; bctx != nil && bctx.SourceDir() != "" {
-						prov := resolveGitProvenance(bctx.SourceDir(), gitCache)
-						entry.Version = prov.version
-						entry.Ref = prov.ref
+						prov, err := resolveGitProvenance(ctx.Context, bctx.SourceDir(), base, true, gitCache)
+						if err != nil {
+							return fmt.Errorf("manifest provenance for %s: %w", name, err)
+						}
+						entry.Version, entry.Ref = prov.version, prov.ref
 					}
 				}
 				packages = append(packages, entry)
@@ -398,7 +404,7 @@ func ImportManifestIntoLock(ctx context.Context, projectDir, lockPath string, mf
 	for _, entry := range mf.Packages {
 		switch entry.Source {
 		case "native", "registry", "git", "local":
-			if entry.isPathModule() || (entry.Source == "local" && entry.URL == "") {
+			if entry.Linked || entry.isPathModule() || (entry.Source == "local" && (entry.URL == "" || entry.Ref == "unknown")) {
 				continue
 			}
 			if _, linked := local.Links[entry.Name]; linked {
@@ -460,6 +466,9 @@ func CheckoutManifestLocals(ctx *RuntimeContext, mf *InstallManifest) error {
 	}
 
 	for _, entry := range mf.Packages {
+		if entry.Linked {
+			continue
+		}
 		if entry.isPathModule() {
 			container := ctx.DepGraph.Containers[entry.Name]
 			if container != nil && container.IsLinked() {
@@ -484,7 +493,7 @@ func CheckoutManifestLocals(ctx *RuntimeContext, mf *InstallManifest) error {
 		if entry.Source != "local" {
 			continue
 		}
-		if entry.Ref == "" || entry.Ref == "unknown" || entry.Path == "" {
+		if entry.Ref == "" || entry.Ref == "unknown" {
 			continue
 		}
 		target, err := ResolveManifestEntryPath(base, entry.Path)
@@ -512,8 +521,8 @@ func CheckoutManifestLocals(ctx *RuntimeContext, mf *InstallManifest) error {
 		if target != CanonicalInstallPath(sourceDir) {
 			return fmt.Errorf("manifest path %q does not match local package %q source directory", entry.Path, entry.Name)
 		}
-		if err := repo.CheckoutContext(ctx.Context, target, entry.Ref); err != nil {
-			return err
+		if err := repo.CheckoutProjectWorktree(ctx.Context, target, entry.Ref, base); err != nil {
+			return fmt.Errorf("checkout %s: %w", entry.Name, err)
 		}
 		vlog.Info("  checkout %s -> %s", entry.Name, formatManifestRef(entry.Ref))
 	}
@@ -620,6 +629,9 @@ func CheckoutManifestRemoteEntry(
 }
 
 func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager, entry InstallManifestEntry) error {
+	if entry.Linked || entry.isPathModule() {
+		return nil
+	}
 	if entry.Ref == "" || entry.Ref == "unknown" {
 		vlog.Info("  SKIP %s (no ref recorded)", entry.Name)
 		return nil
@@ -662,7 +674,7 @@ func CheckoutManifestLocalEntry(projectDir string, sourceMgr *repo.SourceManager
 		return nil
 	}
 
-	if err := repo.Checkout(sourceDir, entry.Ref); err != nil {
+	if err := repo.CheckoutProjectWorktree(context.Background(), sourceDir, entry.Ref, projectDir); err != nil {
 		return fmt.Errorf("checkout %s at %s: %w", entry.Name, ref, err)
 	}
 	vlog.Info("  OK   %s -> %s", entry.Name, ref)
@@ -695,18 +707,21 @@ func detectLocalManagedGit(projectDir, name, sourceDir, scriptPath string) ([]st
 
 func ManifestProjectDir(ctx *RuntimeContext) (string, error) {
 	if ctx != nil && ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
-		return ctx.Paths.ProjectDir, nil
+		return fs.CanonicalPath(ctx.Paths.ProjectDir)
 	}
 	if ctx != nil && ctx.WorkDir != "" {
-		return ctx.WorkDir, nil
+		return fs.CanonicalPath(ctx.WorkDir)
 	}
-	return os.Getwd()
+	return "", errors.New("manifest requires an explicit project root")
 }
 
 // ResolveManifestEntryPath resolves a manifest path against the project root
 // and rejects paths that escape it. A path may contain ".." as long as the
 // resolved location remains inside the project.
 func ResolveManifestEntryPath(projectDir, entryPath string) (string, error) {
+	if projectDir == "" {
+		return "", errors.New("manifest requires an explicit project root")
+	}
 	if strings.TrimSpace(entryPath) == "" {
 		return "", fmt.Errorf("manifest path is empty")
 	}
@@ -745,34 +760,31 @@ type gitProvenance struct {
 	ref     string
 }
 
-func resolveGitProvenance(dir string, cache map[string]gitProvenance) gitProvenance {
-	key := gitRepoCacheKey(dir)
-	if cached, ok := cache[key]; ok {
-		return cached
-	}
-	ref := repo.GitRevParse(dir)
-	ver := ref
-	if out, err := exec.RunWithOptions("git", gitcmd.Args("describe", "--tags", "--always", "--dirty"), exec.RunOptions{Dir: dir, Quiet: true}); err == nil {
-		ver = strings.TrimSpace(string(out))
-	}
-	res := gitProvenance{version: ver, ref: ref}
-	cache[key] = res
-	return res
-}
-
-func gitRepoCacheKey(dir string) string {
-	canon := CanonicalInstallPath(dir)
-	if canon == "" {
-		return dir
-	}
-	for cur := canon; ; {
-		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
-			return cur
+func resolveGitProvenance(ctx context.Context, dir, projectRoot string, managed bool, cache map[string]gitProvenance) (gitProvenance, error) {
+	unknown := gitProvenance{version: "unknown", ref: "unknown"}
+	if managed {
+		root, err := fs.CanonicalPath(dir)
+		if err != nil || !fs.WithinDir(projectRoot, root) {
+			return unknown, nil
 		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return canon
-		}
-		cur = parent
+		projectRoot = root
 	}
+	top, ok, err := gitboundary.GitProjectTopLevel(ctx, dir, projectRoot)
+	if err != nil || !ok {
+		return unknown, err
+	}
+	if cached, ok := cache[top]; ok {
+		return cached, nil
+	}
+	ref, ok, err := gitboundary.Head(ctx, top)
+	if err != nil || !ok {
+		return unknown, err
+	}
+	out, err := gitboundary.Run([]string{"describe", "--tags", "--always", "--dirty"}, exec.RunOptions{Context: ctx, Dir: top, Quiet: true})
+	if err != nil {
+		return unknown, err
+	}
+	res := gitProvenance{version: exec.TrimOutput(out), ref: ref}
+	cache[top] = res
+	return res, nil
 }

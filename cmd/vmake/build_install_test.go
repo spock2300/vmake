@@ -251,6 +251,17 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestInstallManifestRequiresProjectRoot(t *testing.T) {
+	prefix := t.TempDir()
+	ctx := &RuntimeContext{DepGraph: resolver.NewGraph()}
+	if err := pipeline.WriteManifest(ctx, &BuildResult{}, prefix); err == nil || !strings.Contains(err.Error(), "project root") {
+		t.Fatalf("expected missing project root error, got %v", err)
+	}
+	if entries, err := os.ReadDir(prefix); err != nil || len(entries) != 0 {
+		t.Errorf("expected untouched prefix, got %v, %v", entries, err)
+	}
+}
+
 func TestInstallRejectsMetadataDirectoryAndFileAlias(t *testing.T) {
 	for _, kind := range []string{"directory", "hardlink"} {
 		t.Run(kind, func(t *testing.T) {
@@ -266,7 +277,7 @@ func TestInstallRejectsMetadataDirectoryAndFileAlias(t *testing.T) {
 					t.Skipf("hardlinks unavailable: %v", err)
 				}
 			}
-			ctx := &RuntimeContext{DepGraph: resolver.NewGraph()}
+			ctx := &RuntimeContext{DepGraph: resolver.NewGraph(), Paths: &pipeline.Paths{ProjectDir: t.TempDir()}}
 			result := &BuildResult{InstallFiles: []build.InstalledFile{{Destination: dest}}}
 			if err := pipeline.WriteManifest(ctx, result, prefix); err == nil || !strings.Contains(err.Error(), "reserved") {
 				t.Errorf("expected reserved metadata conflict, got %v", err)

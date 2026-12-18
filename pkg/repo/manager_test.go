@@ -7,8 +7,9 @@ import (
 )
 
 func TestURLReadsOrigin(t *testing.T) {
-	requireGit(t)
 	root := t.TempDir()
+	runGit(t, root, "init", "-q")
+	runGit(t, root, "remote", "add", "origin", filepath.Join(root, "outer.git"))
 	mgr := NewRepoManager(root)
 
 	if url, err := mgr.URL("missing"); err != nil || url != "" {

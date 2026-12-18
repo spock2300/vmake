@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -9,7 +10,7 @@ import (
 	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/gitcmd"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	"github.com/spock2300/vmake/internal/gitstore"
 )
 
@@ -39,7 +40,7 @@ func (m *Manager) AddRepo(name, gitURL string) error {
 }
 
 func cloneExtensionRepo(gitURL, dir string) error {
-	_, err := iexec.RunWithOptions("git", gitcmd.Args("clone", gitURL, dir), iexec.RunOptions{
+	_, err := gitboundary.Run([]string{"clone", gitURL, dir}, iexec.RunOptions{
 		Env: map[string]string{"GIT_LFS_SKIP_SMUDGE": "1"}, Timeout: 5 * time.Minute, Quiet: true,
 	})
 	if err != nil {
@@ -79,8 +80,12 @@ func (m *Manager) UpdateRepoLocked(name string) error {
 	if !m.Exists(name) {
 		return fmt.Errorf("extension repo '%s' not found", name)
 	}
-	_, err := iexec.RunWithOptions("git", gitcmd.Args("pull", "--ff-only"), iexec.RunOptions{
-		Dir: repoPath, Env: map[string]string{"GIT_LFS_SKIP_SMUDGE": "1"}, Timeout: 2 * time.Minute, Quiet: true,
+	root, err := gitboundary.RequireRoot(context.Background(), repoPath)
+	if err != nil {
+		return err
+	}
+	_, err = gitboundary.Run([]string{"pull", "--ff-only"}, iexec.RunOptions{
+		Dir: root, Env: map[string]string{"GIT_LFS_SKIP_SMUDGE": "1"}, Timeout: 2 * time.Minute, Quiet: true,
 	})
 	if err != nil {
 		return fmt.Errorf("git pull in %s: %w", repoPath, err)
@@ -117,11 +122,8 @@ func (m *Manager) ListRepos() []ExtensionRepo {
 }
 
 func (m *Manager) getRepoURL(repoPath string) string {
-	output, err := iexec.RunWithEnvCaptured(repoPath, nil, "git", gitcmd.Args("config", "--get", "remote.origin.url")...)
-	if err != nil {
-		return ""
-	}
-	return iexec.TrimOutput(output)
+	url, _ := gitboundary.Origin(repoPath)
+	return url
 }
 
 // URL returns the configured origin URL for an extension repository.
@@ -137,7 +139,11 @@ func (m *Manager) Commit(name string) (string, error) {
 	if !m.Exists(name) {
 		return "", fmt.Errorf("extension repo '%s' not found", name)
 	}
-	output, err := iexec.RunWithEnvCaptured(m.Path(name), nil, "git", gitcmd.Args("rev-parse", "HEAD")...)
+	root, err := gitboundary.RequireRoot(context.Background(), m.Path(name))
+	if err != nil {
+		return "", err
+	}
+	output, err := gitboundary.Run([]string{"rev-parse", "HEAD"}, iexec.RunOptions{Dir: root, Quiet: true})
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse HEAD in %s: %w", m.Path(name), err)
 	}

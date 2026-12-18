@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
-	"github.com/spock2300/vmake/internal/gitcmd"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/kconfig"
@@ -263,14 +263,20 @@ to re-resolve newer versions; project pins and version constraints still apply.`
 
 func ensureLocalLinkIgnored(projectDir string) error {
 	rel := filepath.ToSlash(filepath.Join(".vmake", config.LocalFileName))
-	opts := iexec.RunOptions{Dir: projectDir, Quiet: true, CaptureStderr: true}
-	if out, err := iexec.RunWithOptions("git", gitcmd.Args("rev-parse", "--is-inside-work-tree"), opts); err == nil &&
-		strings.TrimSpace(string(out)) == "true" {
-		if _, err := iexec.RunWithOptions("git", gitcmd.Args("ls-files", "--error-unmatch", rel), opts); err == nil {
+	root, ok, err := gitboundary.GitProjectTopLevel(context.Background(), projectDir, projectDir)
+	if err != nil {
+		return err
+	}
+	if ok {
+		out, err := gitboundary.Run([]string{"ls-files", "--", rel}, iexec.RunOptions{Dir: root, Quiet: true})
+		if err != nil {
+			return err
+		}
+		if len(out) != 0 {
 			return fmt.Errorf("%s is tracked by git; add it to .gitignore before linking", rel)
 		}
 	}
-	_, err := ensureGitignoreEntry(projectDir, rel, rel, ".vmake/", ".vmake", ".vmake/*")
+	_, err = ensureGitignoreEntry(projectDir, rel, rel, ".vmake/", ".vmake", ".vmake/*")
 	return err
 }
 

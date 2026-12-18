@@ -75,12 +75,13 @@ func (app *cliApp) newManifestCheckoutCmd() *cobra.Command {
 			fatalErr(err)
 
 			base := findProjectDir()
+			depsDir := getDepsDirAt(base)
 
-			sourceMgr := repo.NewSourceManager(getDepsDir(), getCacheDir()).
+			sourceMgr := repo.NewSourceManager(depsDir, getCacheDir()).
 				WithSession(app.commandStorageLocks()).
 				WithContext(cmd.Context())
 
-			fatalErr(pipeline.CheckoutManifest(base, getDepsDir(), sourceMgr, newPkgRef, mf, filterName))
+			fatalErr(pipeline.CheckoutManifest(base, depsDir, sourceMgr, newPkgRef, mf, filterName))
 		},
 	}
 }

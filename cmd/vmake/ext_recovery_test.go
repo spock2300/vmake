@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spock2300/vmake/internal/testgit"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -19,7 +20,16 @@ func TestMain(m *testing.M) {
 		fmt.Println("VMake test compiler 1")
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	if os.Getenv("VMAKE_TEST_EXT_DIR") != "" {
+		if _, err := testgit.ExternalTempRoot(); err != nil {
+			panic(err)
+		}
+	} else {
+		defer testgit.Prepare()()
+		defaultVmakeDir = os.Getenv("VMAKE_HOME")
+		vmakeDir = defaultVmakeDir
+	}
+	m.Run()
 }
 
 func TestExtensionBootstrapChild(t *testing.T) {

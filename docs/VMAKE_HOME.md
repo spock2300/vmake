@@ -2,6 +2,8 @@
 
 `~/.vmake` 是 vmake 的全局数据目录，存储包仓库索引、扩展和工具链。远程包以及本地 `SetGit` 包的源码以**每个包一棵浅工作树**的形式物化在项目内的 `.vmake_deps/`（depth=1）；同一上游 URL 的对象另有一份跨工程共享的**内容寻址对象缓存** `~/.vmake/cache/git/`，commit 已缓存的请求从该缓存本地 depth=1 checkout，不再直接向上游重复下载。普通本地包（未 `SetGit`）不使用 `.vmake_deps/`，其源码和补丁直接作用在包目录。
 
+测试和快照必须使用独立的临时主目录和缓存，不能注册仓库到真实的 `~/.vmake`。先清除继承的 Git 定位变量，确认临时根在所有工作树之外，再把 `GIT_CEILING_DIRECTORIES` 设为临时根。具体预检和源码状态核对见 [AGENTS.md](../AGENTS.md#build-and-verify)。
+
 ## 目录总览
 
 ```
@@ -166,6 +168,8 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
 源码：`pkg/toolchain/discovery.go` (`Manager.RegisterRepo`)、`pkg/toolchain/install.go` (`Install`)
 
 ## 项目本地目录（.vmake_deps/）
+
+`pkg link` 的路径必须是已有提交的独立 Git 工作树根，不能是外层仓库的普通子目录。受管源码缺少自己的 `.git` 时，VMake 不会改用项目仓库的提交。安装清单的版本及恢复规则见[安装清单](ARCHITECTURE.md#install-manifest)。
 
 `.vmake_deps/` 为外部模块容器（native / registry）与声明了独立上游源码（`SetGit`）的构建包保存各自唯一的工作树：所有构建配置共享同一份源码，补丁、默认的 Kconfig `.config` 和脚本内的源码改动都作用在它上面。使用 `SetBuildConfigPath` 后，配置改存到构建键对应的 `BuildDir()` 下，随构建产物清理。普通本地构建包（未 `SetGit`）的源码由用户管理，vmake 不复制或重置源码，并拒绝对它应用补丁。构建产物按构建键分开存放，不复制源码。
 

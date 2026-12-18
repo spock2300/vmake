@@ -136,7 +136,7 @@ func TestManifestRecordsNativeContainerWithoutMemberDuplication(t *testing.T) {
 		src.RelPath = item.rel
 		r.Graph().Packages[item.id] = resolver.NewPackageNode(item.id, "native/root", item.rel, resolver.SourceKindNative, src, api.NewPackage())
 	}
-	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph()}
+	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Paths: &pipeline.Paths{ProjectDir: t.TempDir()}}
 	result := &BuildResult{InstalledPkgs: map[string]*api.InstalledPackage{
 		"native/root":     {Version: "1.0.0"},
 		"native/root/sub": {Version: "1.0.0"},

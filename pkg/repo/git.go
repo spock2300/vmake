@@ -11,14 +11,14 @@ import (
 
 	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/internal/gitcmd"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 // runGit invokes git with the configuration vmake requires for reproducible
 // checkouts; see internal/gitcmd.
 func runGitCmd(args []string, opts exec.RunOptions) ([]byte, error) {
-	return exec.RunWithOptions("git", gitcmd.Args(args...), opts)
+	return gitboundary.Run(args, opts)
 }
 
 // gitNetworkTimeout is the timeout for network git operations (clone, fetch,
@@ -169,7 +169,7 @@ func fetchShallow(ctx context.Context, dir, source, errLabel string, specs ...st
 }
 
 func revParseCommitContext(ctx context.Context, dir, rev string) (string, error) {
-	output, err := runGitCmd([]string{"rev-parse", "--verify", rev + "^{commit}"}, exec.RunOptions{
+	output, err := runGitCmd([]string{"rev-parse", "--verify", "--end-of-options", rev + "^{commit}"}, exec.RunOptions{
 		Context: ctx, Dir: dir, Quiet: true,
 	})
 	if err != nil {
@@ -357,7 +357,24 @@ func Checkout(dir, ref string) error {
 }
 
 func CheckoutContext(ctx context.Context, dir, ref string) error {
-	return gitRunContext(ctx, dir, []string{"checkout", "--force", ref}, 0)
+	return CheckoutProjectWorktree(ctx, dir, ref, dir)
+}
+
+func CheckoutProjectWorktree(ctx context.Context, target, ref, projectRoot string) error {
+	root, ok, err := gitboundary.GitProjectTopLevel(ctx, target, projectRoot)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("refusing checkout in an enclosing repository: regenerate the manifest with 'vmake build -i' or initialize Git at the project root %s; no project worktree contains %s", projectRoot, target)
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("invalid checkout ref %q", ref)
+	}
+	if _, err := revParseCommitContext(ctx, root, ref); err != nil {
+		return err
+	}
+	return gitRunContext(ctx, root, []string{"checkout", "--force", ref, "--"}, 0)
 }
 
 func FetchAndReset(dir string) error {
@@ -381,11 +398,11 @@ func GetCurrentCommit(dir string) (string, error) {
 }
 
 func GetCurrentCommitContext(ctx context.Context, dir string) (string, error) {
-	output, err := runGitCmd([]string{"rev-parse", "HEAD"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
+	root, err := gitboundary.RequireRoot(ctx, dir)
 	if err != nil {
 		return "", err
 	}
-	return exec.TrimOutput(output), nil
+	return revParseCommitContext(ctx, root, "HEAD")
 }
 
 func ResolveRemoteCommitContext(ctx context.Context, url, ref string) (string, error) {
@@ -435,7 +452,11 @@ func IsDirtyContext(ctx context.Context, dir string) bool {
 }
 
 func DescribeTagContext(ctx context.Context, dir string) (string, error) {
-	output, err := runGitCmd([]string{"describe", "--tags", "--exact-match", "HEAD"}, exec.RunOptions{Context: ctx, Dir: dir, Quiet: true})
+	root, err := gitboundary.RequireRoot(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	output, err := runGitCmd([]string{"describe", "--tags", "--exact-match", "HEAD"}, exec.RunOptions{Context: ctx, Dir: root, Quiet: true})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return "", err

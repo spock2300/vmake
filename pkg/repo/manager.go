@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	"github.com/spock2300/vmake/internal/gitstore"
 )
 
@@ -126,14 +126,11 @@ func (m *RepoManager) URL(name string) (string, error) {
 	if !m.Exists(name) {
 		return "", nil
 	}
-	output, err := runGitCmd([]string{"config", "--local", "--get", "remote.origin.url"}, exec.RunOptions{Dir: m.Path(name), Quiet: true})
+	url, err := gitboundary.Origin(m.Path(name))
 	if err != nil {
-		if code, ok := exec.ExitCode(err); ok && code == 1 {
-			return "", nil
-		}
 		return "", fmt.Errorf("read origin URL for repository %q: %w", name, err)
 	}
-	return exec.TrimOutput(output), nil
+	return url, nil
 }
 
 func (m *RepoManager) ListPackages(repo string) ([]string, error) {

@@ -3,6 +3,8 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/spock2300/vmake/internal/testgit"
 )
 
 // canonicalTempDir returns a temp dir with symlinks resolved. On macOS
@@ -10,9 +12,12 @@ import (
 // /private/var/..., so path-comparing tests must start from the canonical form.
 func canonicalTempDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		return resolved
+	if _, err := testgit.ExternalTempRoot(); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }

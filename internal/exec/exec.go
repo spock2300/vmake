@@ -77,6 +77,7 @@ const DefaultProgressInterval = 10 * time.Second
 type RunOptions struct {
 	Dir              string
 	Env              map[string]string
+	UnsetEnv         []string
 	Context          context.Context
 	Timeout          time.Duration
 	Quiet            bool
@@ -149,6 +150,15 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 	}
 
 	cmd := buildCmd(ctx, name, args, opts.Dir, opts.Env)
+	if len(opts.UnsetEnv) > 0 {
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			if runtime.GOOS == "windows" {
+				return slices.ContainsFunc(opts.UnsetEnv, func(k string) bool { return strings.EqualFold(k, key) })
+			}
+			return slices.Contains(opts.UnsetEnv, key)
+		})
+	}
 
 	var buf lockedBuffer
 	errOut := io.Writer(errWriter())

@@ -196,17 +196,11 @@ func Main(p *api.Package) { p.AddRequires("vendor/sdk") }`)
 	inspectWithoutChanges(t, root, missing)
 	const origin = "https://example.invalid/{name}.git"
 	writeProjectFile(t, filepath.Join(state, "repos", "vendor", "repo.json"), `{"type":"native","url":"`+origin+`"}`)
-	// Only git's local HEAD is needed. The synthetic executable and marker
-	// avoid a real repository, credentials, and any network dependency.
-	const head = "1234567890123456789012345678901234567890"
-	bin := t.TempDir()
-	writeCompilerProbe(t, bin, "git", head)
-	t.Setenv("PATH", bin)
-	inspectWithoutChanges(t, root, missing)
-	writeProjectFile(t, filepath.Join(project, ".vmake", "vmake.lock"), `{"lockfileVersion":2,"containers":{"vendor/sdk":{"source":"native","commit":"`+head+`"}}}`)
 	inspectWithoutChanges(t, root, missing)
 	tree := filepath.Join(project, ".vmake_deps", "src", "vendor", "sdk")
-	writeProjectFile(t, filepath.Join(tree, "src", ".git"), "fixture")
+	head := createDepsTestGitRepo(t, filepath.Join(tree, "src"), map[string]string{"README": "fixture"}, "")
+	writeProjectFile(t, filepath.Join(project, ".vmake", "vmake.lock"), `{"lockfileVersion":2,"containers":{"vendor/sdk":{"source":"native","commit":"`+head+`"}}}`)
+	inspectWithoutChanges(t, root, missing)
 	record := func(url, commit string) {
 		writeProjectFile(t, filepath.Join(tree, "state.json"), fmt.Sprintf(`{"urls":[%q],"commit":%q}`, url, commit))
 	}
@@ -241,12 +235,11 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) { p.AddRequires("vendor/lib") }`)
 	writeProjectFile(t, filepath.Join(project, "vmake.json"), `{"modules":{"vendor":"*"}}`)
 	inspectWithoutChanges(t, root, "VMAKE_E_SOURCE_REQUIRED")
-	bin := t.TempDir()
-	writeCompilerProbe(t, bin, "git", "fixture")
-	t.Setenv("PATH", bin)
-	writeProjectFile(t, filepath.Join(state, "repos", "vendor", "packages", "l", "lib", "build.go"), `package main
+	registry := filepath.Join(state, "repos", "vendor")
+	createDepsTestGitRepo(t, registry, map[string]string{"packages/l/lib/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) { p.SetGit("https://example.invalid/lib.git") }`)
+func Main(p *api.Package) { p.SetGit("https://example.invalid/lib.git") }`}, "")
+	runGitLine(t, registry, "remote", "add", "origin", "fixture")
 	inspectWithoutChanges(t, root, "VMAKE_E_INSPECT", "--yes")
 	if _, stderr, exit := runCLI(t, project, state, nil, "repo", "trust", "vendor", "--url", "fixture"); exit != 0 {
 		t.Fatal(stderr)

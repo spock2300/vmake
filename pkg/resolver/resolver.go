@@ -12,6 +12,7 @@ import (
 
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/gitboundary"
 	"github.com/spock2300/vmake/internal/pkgvis"
 	"github.com/spock2300/vmake/internal/toposort"
 	"github.com/spock2300/vmake/pkg/api"
@@ -749,8 +750,11 @@ func (r *Resolver) ensureLocalPathContainer(callerContainer *ContainerNode, cont
 	if err != nil {
 		return nil, err
 	}
-	commit, err := repo.GetCurrentCommitContext(r.ctx, absPath)
-	if err != nil || commit == "" {
+	commit, ok, err := gitboundary.GitProjectCommit(r.ctx, absPath, r.projectRoot)
+	if err != nil {
+		return nil, fmt.Errorf("read local path container %s: %w", containerID, err)
+	}
+	if !ok {
 		commit = "local-path"
 	}
 	repoURL := ""

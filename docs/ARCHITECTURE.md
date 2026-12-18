@@ -149,13 +149,18 @@ vmake clean
 }
 ```
 
-- 本地包: 仅记录有 `result.PkgDirs` 的包，`source: "local"`，版本与 `ref` 来自源码树的 Git 信息，`path` 相对于工程根目录。
+- 本地包: 仅记录有 `result.PkgDirs` 的包，`source: "local"`，`path` 为配方目录相对项目根的路径。本地 `SetGit` 使用物化工作树自身的提交，不借用配方仓库的 HEAD。
+- 普通本地包与 `vmake.json` 路径模块使用项目根或项目内最近的嵌套工作树。无可用提交时，普通本地包的 `version` 和 `ref` 都是 `unknown`，路径模块的 `ref` 是 `local-path`。外层仓库的 HEAD、标签和修改状态不参与记录。
 - Native 容器: 记录一次 `source: "native"`，`url` 来自 `ContainerNode.URL`，`ref` 优先取版本映射，否则取 commit。成员的独立 `SetGit` 源码另记为 `source: "git"`。
 - 活跃包导入的外部脚本辅助容器也写入清单。
 - Registry 包: `source: "registry"`，`url` 来自首个 `GitURLs()`，`ref` 来自 `node.Pkg.Versions()[version]`
 - 安装前只清理 `--prefix` 或默认前缀；包内 `InstallContext.SetPrefix` 指向的其他目录不会被清理
 
 CLI: `vmake manifest show <path>` / `vmake manifest checkout <path> [name]`
+
+`build --manifest` 和 `manifest checkout` 从同一个规范化项目根解析本地包路径，包括从子目录调用或通过 `-C` 选择项目时。`internal/gitboundary` 清除继承的 Git 定位变量，把搜索上限设在项目根的父目录，并核对工作树顶层。受管源码和 `pkg link` 指定的路径必须本身就是工作树根，普通子目录不合格。Git 工作树和子模块的外置元数据须能反向确认所属工作树。
+
+恢复跳过空或 `unknown` 的本地 ref、链接条目和路径模块；`SetGit` 由源码存储处理。普通本地包的具体 ref 必须在项目内对应工作树中解析为提交，才会强制检出该工作树，可能丢弃其中未提交的修改。若旧清单误记外层提交，恢复会在构建和安装前报错。可用 `vmake build -i` 重新生成清单；如需恢复真实版本，请选择拥有该提交的项目根。
 
 ### Phase 1: 构建脚本加载与依赖解析
 
