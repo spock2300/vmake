@@ -405,3 +405,49 @@ func TestToolchainDiagnosticsPreserveInvalidSelection(t *testing.T) {
 		t.Fatal("healthy selection still reports a selection error")
 	}
 }
+
+func TestMenuconfigRejectsSymlinkConfigEscape(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	outsideDir := filepath.Join(root, "outside")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outsideDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(outsideDir, "outside.config")
+	if err := os.WriteFile(outside, []byte("KEEP"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(src, "link.config")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(src, "blocked")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	for _, configPath := range []string{"link.config", "blocked/outside.config"} {
+		t.Run(configPath, func(t *testing.T) {
+			entry := (&api.KConfigEntry{}).SetSrcDir(src).SetConfigPath(configPath).SetMenuconfigCmd("unused")
+			if _, err := menuconfigProcess(entry, src, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+				t.Fatalf("menuconfigProcess err = %v, want SrcDir containment", err)
+			}
+			for _, input := range []config.KConfigInput{
+				{Text: "NEW"},
+				{Preset: "defconfig", ForcePreset: true},
+			} {
+				if err := prepareMenuconfig(entry, src, input, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+					t.Fatalf("prepareMenuconfig(%+v) err = %v, want SrcDir containment", input, err)
+				}
+			}
+			edit := &menuconfigEdit{root: t.TempDir(), entry: entry, process: exec.Command("unused")}
+			if err := edit.Run(); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+				t.Fatalf("menuconfigEdit.Run err = %v, want SrcDir containment", err)
+			}
+			data, err := os.ReadFile(outside)
+			if err != nil || string(data) != "KEEP" {
+				t.Fatalf("outside file changed: %q, %v", data, err)
+			}
+		})
+	}
+}

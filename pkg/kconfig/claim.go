@@ -2,11 +2,13 @@ package kconfig
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
@@ -84,7 +86,11 @@ func NewClaim(opts ClaimOptions) (*Claim, error) {
 		}
 		return c, nil
 	}
-	c.path = canonicalConfigLocation(entry, opts.SourceDir)
+	location, err := resolveConfigLocation(entry, opts.SourceDir)
+	if err != nil {
+		return nil, err
+	}
+	c.path = location
 	if c.path != "" {
 		c.identity = "source\x00" + c.path
 	}
@@ -135,6 +141,7 @@ type PresetRequest struct {
 	RequirePreset  bool
 	SkipExisting   bool
 	RunMake        func(dir string, extraEnv map[string]string, args ...string) error
+	artifactPath   bool
 }
 
 func GeneratePreset(req PresetRequest) (bool, error) {
@@ -148,11 +155,41 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 		return false, err
 	}
 	configPath := req.ConfigPath
-	if configPath == "" {
+	if req.artifactPath {
+		if configPath == "" {
+			return false, fmt.Errorf("artifact config path is empty")
+		}
+		configPath = filepath.Clean(configPath)
+	} else if configPath != "" {
+		if srcDir == "" {
+			return false, fmt.Errorf("cannot verify Kconfig config path %q without a source directory", configPath)
+		}
+		root, err := canonicalConfigRoot(srcDir)
+		if err != nil {
+			return false, fmt.Errorf("Kconfig source directory %q: %w", srcDir, err)
+		}
+		candidate := configPath
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(root, candidate)
+		}
+		resolved, err := containedConfigPath(root, candidate)
+		if err != nil {
+			return false, err
+		}
+		configPath = resolved
+	} else {
 		if srcDir == "" {
 			return false, nil
 		}
-		configPath = filepath.Join(srcDir, configName)
+		root, err := canonicalConfigRoot(srcDir)
+		if err != nil {
+			return false, fmt.Errorf("Kconfig source directory %q: %w", srcDir, err)
+		}
+		resolved, err := containedConfigPath(root, filepath.Join(root, filepath.FromSlash(configName)))
+		if err != nil {
+			return false, err
+		}
+		configPath = resolved
 	}
 	if req.SkipExisting {
 		if info, err := os.Stat(configPath); err == nil && info.Size() > 0 {
@@ -220,6 +257,7 @@ func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool
 		RequirePreset:  requirePreset,
 		SkipExisting:   c.intent.Empty(),
 		RunMake:        runMake,
+		artifactPath:   c.artifact,
 	}
 	if c.artifact {
 		req.ConfigPath = c.path
@@ -239,52 +277,138 @@ func configPathName(entry *api.KConfigEntry) (string, error) {
 }
 
 func SourceConfigPath(entry *api.KConfigEntry, fallbackSrcDir string) string {
-	return canonicalConfigLocation(entry, fallbackSrcDir)
-}
-
-func canonicalConfigLocation(entry *api.KConfigEntry, fallback string) string {
-	name, err := configPathName(entry)
+	location, err := resolveConfigLocation(entry, fallbackSrcDir)
 	if err != nil {
 		return ""
 	}
-	dir := fallback
-	if entry != nil && entry.SrcDir() != "" {
-		dir = entry.SrcDir()
+	return location
+}
+
+func ResolveConfigPath(entry *api.KConfigEntry, fallbackSrcDir string) (string, error) {
+	return resolveConfigLocation(entry, fallbackSrcDir)
+}
+
+func (c *Claim) ValidatePath(path string) error {
+	if c == nil {
+		return fmt.Errorf("nil Kconfig claim")
 	}
+	if c.artifact {
+		if path != c.path {
+			return fmt.Errorf("Kconfig artifact path %q does not match claim path %q", path, c.path)
+		}
+		return nil
+	}
+	dir := configSourceDir(c.entry, c.sourceDir)
 	if dir == "" {
+		return fmt.Errorf("Kconfig source directory is empty; cannot verify config path %q", path)
+	}
+	root, err := canonicalConfigRoot(dir)
+	if err != nil {
+		return fmt.Errorf("Kconfig source directory %q: %w", dir, err)
+	}
+	candidate := path
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(root, candidate)
+	}
+	_, err = containedConfigPath(root, candidate)
+	return err
+}
+
+func canonicalConfigLocation(entry *api.KConfigEntry, fallback string) string {
+	location, err := resolveConfigLocation(entry, fallback)
+	if err != nil {
 		return ""
 	}
-	location := filepath.Join(dir, filepath.FromSlash(name))
-	for range 40 {
-		if real, err := filepath.EvalSymlinks(location); err == nil {
-			return real
+	return location
+}
+
+func configSourceDir(entry *api.KConfigEntry, fallback string) string {
+	if entry != nil && entry.SrcDir() != "" {
+		return entry.SrcDir()
+	}
+	return fallback
+}
+
+func resolveConfigLocation(entry *api.KConfigEntry, fallback string) (string, error) {
+	name, err := configPathName(entry)
+	if err != nil {
+		return "", err
+	}
+	dir := configSourceDir(entry, fallback)
+	if dir == "" {
+		return "", nil
+	}
+	root, err := canonicalConfigRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("Kconfig source directory %q: %w", dir, err)
+	}
+	return containedConfigPath(root, filepath.Join(root, filepath.FromSlash(name)))
+}
+
+func canonicalConfigRoot(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return resolvePathAllowMissing(filepath.Clean(abs), 0)
+}
+
+func containedConfigPath(root, candidate string) (string, error) {
+	target, err := resolvePathAllowMissing(candidate, 0)
+	if err != nil {
+		return "", fmt.Errorf("Kconfig config path %q: %w", candidate, err)
+	}
+	if !withinDir(root, target) {
+		return "", fmt.Errorf("Kconfig config path %q escapes SrcDir() after resolving symbolic links (%s)", candidate, target)
+	}
+	if filepath.Clean(target) == filepath.Clean(root) {
+		return "", fmt.Errorf("Kconfig config path %q resolves to SrcDir() itself", candidate)
+	}
+	return target, nil
+}
+
+func resolvePathAllowMissing(path string, links int) (string, error) {
+	if links > 40 {
+		return "", fmt.Errorf("too many symbolic links resolving %q", path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real, nil
+	}
+	info, lerr := os.Lstat(abs)
+	if lerr != nil {
+		if isMissingPathError(lerr) {
+			parent, err := resolvePathAllowMissing(filepath.Dir(abs), links)
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(parent, filepath.Base(abs)), nil
 		}
-		link, err := os.Readlink(location)
+		return "", lerr
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		link, err := os.Readlink(abs)
 		if err != nil {
-			break
+			return "", err
 		}
 		if !filepath.IsAbs(link) {
-			parent, err := filepath.EvalSymlinks(filepath.Dir(location))
+			parent, err := resolvePathAllowMissing(filepath.Dir(abs), links)
 			if err != nil {
-				break
+				return "", err
 			}
-			link = parent + string(filepath.Separator) + link
+			link = filepath.Join(parent, link)
 		}
-		linkDir, base := filepath.Split(link)
-		if real, err := filepath.EvalSymlinks(linkDir); err == nil {
-			link = filepath.Join(real, base)
-		}
-		location = link
+		return resolvePathAllowMissing(link, links+1)
 	}
-	for p := filepath.Dir(location); ; p = filepath.Dir(p) {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			rel, err := filepath.Rel(p, location)
-			if err == nil {
-				return filepath.Join(real, rel)
-			}
-		}
-		if filepath.Dir(p) == p {
-			return location
-		}
+	if _, err := filepath.EvalSymlinks(abs); err != nil {
+		return "", err
 	}
+	return filepath.Clean(abs), nil
+}
+
+func isMissingPathError(err error) bool {
+	return os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)
 }

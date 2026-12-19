@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 )
@@ -32,9 +33,16 @@ func (p *parser) parseFileFrom(path string, origin *sourcePos) error {
 	if err != nil {
 		return p.readError(path, origin, err)
 	}
-	canonical, err := filepath.EvalSymlinks(abs)
+	canonical, err := resolvePathAllowMissing(abs, 0)
 	if err != nil {
 		return p.readError(path, origin, err)
+	}
+	if !withinDir(p.m.in.Repo, canonical) {
+		err := fmt.Errorf("Kconfig path %q escapes the Kconfig repository root via a symbolic link (%s)", displayPath(p.m.in.Repo, path), canonical)
+		if origin != nil {
+			return p.errAt(*origin, err)
+		}
+		return fmt.Errorf("kconfig: %w", err)
 	}
 	for i, active := range p.active {
 		if active == canonical {
@@ -634,18 +642,21 @@ func (p *parser) source(kind, rest string, pos sourcePos) error {
 		return p.errAt(pos, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
 	}
 	for _, match := range matches {
-		real, err := filepath.EvalSymlinks(match)
+		real, err := resolvePathAllowMissing(match, 0)
 		if err != nil {
-			if os.IsNotExist(err) {
+			return p.errAt(pos, fmt.Errorf("%s %q: %w", kind, path, err))
+		}
+		if !withinDir(p.m.in.Repo, real) {
+			return p.errAt(pos, fmt.Errorf("%s %q escapes the Kconfig repository root via a symbolic link (%s)", kind, path, displayPath(p.m.in.Repo, real)))
+		}
+		if _, err := os.Stat(real); err != nil {
+			if isMissingPathError(err) {
 				if optional {
 					continue
 				}
 				return p.errAt(pos, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
 			}
 			return p.errAt(pos, fmt.Errorf("%s %q: %w", kind, path, err))
-		}
-		if !withinDir(p.m.in.Repo, real) {
-			return p.errAt(pos, fmt.Errorf("%s %q escapes the Kconfig repository root via a symbolic link (%s)", kind, path, displayPath(p.m.in.Repo, real)))
 		}
 		if err := p.parseFileFrom(real, &pos); err != nil {
 			return err
@@ -675,7 +686,13 @@ func isASCIIAlpha(c byte) bool {
 }
 
 func withinDir(root, path string) bool {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	root = filepath.Clean(root)
+	path = filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		root = strings.ToLower(root)
+		path = strings.ToLower(path)
+	}
+	rel, err := filepath.Rel(root, path)
 	if err != nil || filepath.IsAbs(rel) {
 		return false
 	}

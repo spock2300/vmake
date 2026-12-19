@@ -168,7 +168,11 @@ func TestSourceRejectsSymlinkEscape(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(repo, "links", "leak.Kconfig")); err != nil {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
-	for _, text := range []string{"source \"leak.Kconfig\"\n", "source \"links/*.Kconfig\"\n"} {
+	missingOutside := filepath.Join(root, "missing-outside.Kconfig")
+	if err := os.Symlink(missingOutside, filepath.Join(repo, "dangling.Kconfig")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	for _, text := range []string{"source \"leak.Kconfig\"\n", "source \"links/*.Kconfig\"\n", "source \"dangling.Kconfig\"\n"} {
 		writeKFiles(t, repo, map[string]string{"Kconfig": text})
 		_, err := Load(Inputs{Repo: repo})
 		if err == nil || !strings.Contains(err.Error(), "escapes") || !strings.Contains(err.Error(), "repository") {
@@ -203,5 +207,83 @@ rsource "rootrel/Kconfig"
 		if _, ok := m.Resolved()[name]; !ok {
 			t.Errorf("missing symbol %s from resolved %v", name, m.Resolved())
 		}
+	}
+}
+
+func TestRootKconfigSymlinkEscapeRejected(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(root, "outside.Kconfig")
+	if err := os.WriteFile(outside, []byte("config LEAKED\n\tbool \"leaked\"\n\tdefault y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(root, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(repo, "Kconfig")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	_, err := Load(Inputs{Repo: repo})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "escape") || !strings.Contains(err.Error(), "repository") {
+		t.Fatalf("Load err = %v, want repository escape", err)
+	}
+
+	repoChain := filepath.Join(root, "repo-chain")
+	if err := os.MkdirAll(repoChain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("link", filepath.Join(repoChain, "Kconfig")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(repoChain, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(Inputs{Repo: repoChain}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "escape") {
+		t.Fatalf("Load symlink chain err = %v, want repository escape", err)
+	}
+	repoDangling := filepath.Join(root, "repo-dangling")
+	if err := os.MkdirAll(repoDangling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "missing-outside.Kconfig"), filepath.Join(repoDangling, "Kconfig")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(Inputs{Repo: repoDangling}); err == nil || !strings.Contains(strings.ToLower(err.Error()), "escape") {
+		t.Fatalf("Load dangling symlink err = %v, want repository escape", err)
+	}
+
+	repoLoop := filepath.Join(root, "repo-loop")
+	if err := os.MkdirAll(repoLoop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("b", filepath.Join(repoLoop, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a", filepath.Join(repoLoop, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a", filepath.Join(repoLoop, "Kconfig")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(Inputs{Repo: repoLoop}); err == nil {
+		t.Fatal("Load accepted a Kconfig symlink loop")
+	}
+
+	repoInternal := filepath.Join(root, "repo-internal")
+	if err := os.MkdirAll(repoInternal, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoInternal, "entry.Kconfig"), []byte("config INTERNAL\n\tbool \"internal\"\n\tdefault y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("entry.Kconfig", filepath.Join(repoInternal, "Kconfig")); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(Inputs{Repo: repoInternal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Resolved()["INTERNAL"]; got != "y" {
+		t.Fatalf("INTERNAL = %q, want y", got)
 	}
 }

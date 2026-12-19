@@ -1211,7 +1211,7 @@ KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目�
 
 ### KConfig 入口
 
-KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `SetBuildFunc` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在调用 `SetBuildConfigPath` 时报告脚本错误。`SetConfigPath` 同样只接受 `SrcDir()` 内的相对本地路径（默认 `.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、preset 与 TUI menuconfig 会复核，不会读写 `SrcDir()` 外文件。内置解析的 `$(shell,...)` 默认禁用，必须通过条目 `SetAllowShell(true)` 显式开启；默认超时 30 秒（`SetShellTimeout(d)` 可调），非零退出、启动失败、缺少 POSIX `sh` 或超时会返回带位置的错误且不缓存失败。shell 子进程只继承 `SetEnv` 显式键和最小宿主运行键（`PATH`/`HOME`/`TMPDIR`/`TEMP`/`TMP`，Windows 另含 `SYSTEMROOT`/`COMSPEC`）；`$(VAR)` 先读显式 env，再只读回退到宿主环境。`source`/`osource`/`rsource`/`orsource` 只允许 Repo 根内路径（拒绝绝对路径、反斜杠、控制字符、symlink 逃逸和越界 glob），并检测循环、限制深度 64 与总文件数 10000。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，设置 `BuildConfigPath` 后，产物相对路径、配置文本或有效预设、补丁等输入参与 BuildKey，单元名和磁盘残留文件不参与。不同配置写入不同目录；有效依赖该包的消费者也会切换构建键，避免复用链接了另一配置的产物。相同 BuildKey 可跨单元复用。`SetSeed` 在配方目录求值。`SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。生成预设前会创建父目录并传入 `KCONFIG_CONFIG`，包括文件名为 `.config` 的情况。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
+KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `SetBuildFunc` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在调用 `SetBuildConfigPath` 时报告脚本错误。`SetConfigPath` 同样只接受 `SrcDir()` 内的相对本地路径（默认 `.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、preset 与 TUI menuconfig 会复核并解析文件/父目录 symlink、symlink 链：规范化后的真实目标必须在规范化 `SrcDir()` 内，逃逸（包括目标缺失）或环会报错，不会读写 `SrcDir()` 外文件；`SrcDir()` 内的缺失目标/父目录按规范化路径处理。初始 `<Repo>/Kconfig` 也做同样的 Repo 根包含校验。内置解析的 `$(shell,...)` 默认禁用，必须通过条目 `SetAllowShell(true)` 显式开启；默认超时 30 秒（`SetShellTimeout(d)` 可调），非零退出、启动失败、缺少 POSIX `sh` 或超时会返回带位置的错误且不缓存失败。shell 子进程只继承 `SetEnv` 显式键和最小宿主运行键（`PATH`/`HOME`/`TMPDIR`/`TEMP`/`TMP`，Windows 另含 `SYSTEMROOT`/`COMSPEC`）；`$(VAR)` 先读显式 env，再只读回退到宿主环境。`source`/`osource`/`rsource`/`orsource` 只允许 Repo 根内路径（拒绝绝对路径、反斜杠、控制字符、symlink 逃逸和越界 glob），并检测循环、限制深度 64 与总文件数 10000。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，设置 `BuildConfigPath` 后，产物相对路径、配置文本或有效预设、补丁等输入参与 BuildKey，单元名和磁盘残留文件不参与。不同配置写入不同目录；有效依赖该包的消费者也会切换构建键，避免复用链接了另一配置的产物。相同 BuildKey 可跨单元复用。`SetSeed` 在配方目录求值。`SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。生成预设前会创建父目录并传入 `KCONFIG_CONFIG`，包括文件名为 `.config` 的情况。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
 
 ```go
 func (ctx *ConfigContext) KConfig(name string) *KConfigEntry
@@ -1250,7 +1250,7 @@ func (k *KConfigEntry) ForcedValues() map[string]string
 
 // 设置方法（链式调用）
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
-func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // 仅接受 SrcDir() 内相对本地路径；拒绝绝对路径、volume、反斜杠、控制字符与 ".."
+func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // 仅接受 SrcDir() 内相对本地路径；拒绝绝对路径、volume、反斜杠、控制字符与 ".."；运行时拒绝 symlink 逃逸/环
 func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry // 仅接受位于 BuildDir() 内的相对路径；拒绝绝对路径与 ".." 逃逸
 func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry // 显式允许 $(shell,...)；默认禁用
 func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry // 单次 shell 超时；<=0 使用默认 30s

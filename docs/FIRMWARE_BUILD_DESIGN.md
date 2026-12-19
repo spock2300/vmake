@@ -186,7 +186,7 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry
 func (k *KConfigEntry) AddPreset(name string) *KConfigEntry
 func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
-func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // SrcDir 内相对路径
+func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // SrcDir 内相对路径（symlink 规范化后仍须在内）
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry
 func (k *KConfigEntry) SetMenuconfigCmd(program string, args ...string) *KConfigEntry
 func (k *KConfigEntry) Name() string

@@ -32,6 +32,9 @@ func restoreKConfigFiles(ctx *RuntimeContext, pkgDirs map[string]*api.PkgDirs, n
 }
 
 func restoreKConfig(path string, claim *kconfig.Claim) error {
+	if err := claim.ValidatePath(path); err != nil {
+		return err
+	}
 	text := api.BindPatchedKConfig(claim.Intent().Text, claim.Entry().Patches())
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {

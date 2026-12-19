@@ -703,7 +703,7 @@ type KConfigEntry struct {
 流式 API：
 
 - `SetDescription(desc)` — 设置描述
-- `SetConfigPath(path)` — 设置 SrcDir 内相对 .config 路径（拒绝绝对路径/`..`/反斜杠/volume/控制字符）
+- `SetConfigPath(path)` — 设置 SrcDir 内相对 .config 路径（拒绝绝对路径/`..`/反斜杠/volume/控制字符，以及规范化后的 symlink 逃逸/环）
 - `SetSrcDir(dir)` — 设置源码目录（允许 `..` 共享目录）
 - `SetMenuconfigCmd(program, args...)` — 分开设置 menuconfig 程序和参数，在 SrcDir 执行；preset 使用所选工具链的 make
 - `SetBuildConfigPath(path)` — 把配置文件放到 `BuildDir()` 下，路径和有效输入进入构建键

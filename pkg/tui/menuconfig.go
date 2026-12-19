@@ -38,9 +38,12 @@ func (e *menuconfigEdit) SetStdout(out io.Writer) { e.process.Stdout = out }
 func (e *menuconfigEdit) SetStderr(out io.Writer) { e.process.Stderr = out }
 
 func menuconfigConfigPath(entry *api.KConfigEntry, dir string) (string, error) {
-	path := kconfig.SourceConfigPath(entry, dir)
-	if path != "" {
+	path, err := kconfig.ResolveConfigPath(entry, dir)
+	if err == nil && path != "" {
 		return path, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("invalid Kconfig config path: %w", err)
 	}
 	if entry != nil && entry.ConfigPath() != "" {
 		return "", fmt.Errorf("invalid Kconfig config path %q", entry.ConfigPath())
@@ -115,7 +118,10 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 
 func (e *menuconfigEdit) Run() error {
 	cmd := e.process
-	path := kconfig.SourceConfigPath(e.entry, cmd.Dir)
+	path, err := menuconfigConfigPath(e.entry, cmd.Dir)
+	if err != nil {
+		return err
+	}
 	var before []byte
 	text, err := kconfig.Edit(e.root, path, func() error {
 		if err := prepareMenuconfig(e.entry, cmd.Dir, e.result.input, e.resolve); err != nil {

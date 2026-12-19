@@ -173,6 +173,7 @@ source "arch/$SRCARCH/Kconfig"
 - `source` / `osource` 的相对路径以 **Repo 根**（内置解析的 `SetRoot` 目录，等价于 `$(srctree)`）为基准；`rsource` / `orsource` 以当前文件所在目录为基准。
 - 被 `source` 的文件无条件读入；是否可见由各条目的依赖决定。
 - `rsource`（相对于当前文件）、`osource`（可选读入）、`orsource`（相对且可选）是 Buildroot / Zephyr 等派生实现的关键字，Linux 内核不接受。
+- 初始入口 `<Repo>/Kconfig` 本身也必须是 Repo 根内文件：如果它是逃出 Repo 的 symlink，读取前会报包含错误，而不是解析外部文件。
 - 这些路径必须位于 Repo 根内：拒绝绝对路径、Windows volume、反斜杠和 NUL/控制字符；`..` 不能让 clean 后的目标逃出 Repo，glob 的每个匹配也逐一校验，symlink 解析后的目标同样不得逃出 Repo，越界会报错。缺失的硬 `source` 报错，`osource`/`orsource` 缺失则忽略。
 - 自引用、两文件互引、`rsource`/`osource` 环（含 symlink 别名）都会报错并给出循环链；嵌套深度上限 64，解析文件总数上限 10000，超限返回错误而不是无限递归。
 
@@ -563,7 +564,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 ### 7.5 `KCONFIG_CONFIG`
 
-前端用它指定目标配置文件（默认为源码树下的 `.config`）。vmake 在 `ConfigPath()` 不是 `.config` 时把它传给 preset 生成、menuconfig 和 `EnsureConfig`；自定义前端需要遵循该变量才能写回目标文件。`SetConfigPath` 只接受 `SrcDir()` 内的相对本地路径（如 `.config`、`blocked/.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、TUI menuconfig 与 preset 生成都会复核该约束，不会把 `KCONFIG_CONFIG` 指向源码目录外。
+前端用它指定目标配置文件（默认为源码树下的 `.config`）。vmake 在 `ConfigPath()` 不是 `.config` 时把它传给 preset 生成、menuconfig 和 `EnsureConfig`；自定义前端需要遵循该变量才能写回目标文件。`SetConfigPath` 只接受 `SrcDir()` 内的相对本地路径（如 `.config`、`blocked/.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、TUI menuconfig 与 preset 生成都会复核该约束，并解析文件/父目录 symlink 与 symlink 链：规范化后的真实目标必须仍在规范化 `SrcDir()` 内，逃逸（即使目标缺失）或 symlink 环会报错，不会把 `KCONFIG_CONFIG` 指向源码目录外。`SrcDir()` 内的缺失目标/父目录按规范化路径处理；`SrcDir()` 自身仍允许 `..` 共享目录。
 
 ### 7.6 `autoconf.h`
 
@@ -590,7 +591,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 |------|-------------------|
 | `AddPreset(name)` | `make <name>` 目标（defconfig 名字，**不是**文件路径） |
 | `SetDefaultPreset(name)` / `SelectPreset(name)` | 未选择时/当前选中的 preset |
-| `SetConfigPath(path)` | `.config` 相对路径（默认 `.config`，必须留在 `SrcDir()` 内；拒绝绝对路径/`..`/反斜杠/volume/控制字符） |
+| `SetConfigPath(path)` | `.config` 相对路径（默认 `.config`，必须留在 `SrcDir()` 内；拒绝绝对路径/`..`/反斜杠/volume/控制字符及规范化后的 symlink 逃逸/环） |
 | `SetSrcDir(dir)` | `.config` 所在目录（相对包源码根；远程包会被 rebase；允许 `..` 共享目录） |
 | `SetAllowShell(allow)` / `SetShellTimeout(timeout)` | 是否允许 `$(shell,...)` 及单次超时（默认禁用、30 秒） |
 | `SetMenuconfigCmd(program, args...)` | 替代 `make menuconfig` 的前端命令 |
@@ -768,7 +769,8 @@ p.OnBuild(func(ctx *api.BuildContext) {
 | `m` 值变成 `y` | 没有 `modules` 符号或 `MODULES=n` | 声明 `modules` 属性并打开 `MODULES` |
 | `Kconfig $(shell,...) is disabled by default` | 未显式开启 shell | 确需时在条目上调用 `SetAllowShell(true)`，并按需用 `SetShellTimeout` 限制超时 |
 | `Kconfig source cycle` 或 `source ... escapes` | `source` 成环、深/多或越出 Repo 根 | 拆分包含环，路径留在 Repo 内（含 symlink 目标） |
-| `SetConfigPath` 报错 | 配置路径非 `SrcDir()` 内相对本地路径 | 使用 `.config` 或 `blocked/.config` 一类路径，不使用绝对路径/`..`/反斜杠 |
+| `SetConfigPath` 报错 | 配置路径非 `SrcDir()` 内相对本地路径，或 symlink 解析后逃出 `SrcDir()`/成环 | 使用 `.config` 或 `blocked/.config` 一类路径，不使用绝对路径/`..`/反斜杠；让 symlink 目标留在 `SrcDir()` 内 |
+| `Kconfig path ... escapes` | 初始 `Kconfig` 或 `source` 通过 symlink 指向 Repo 根外 | 把入口/包含文件放回 Repo 根内，或替换 symlink 目标 |
 
 ---
 

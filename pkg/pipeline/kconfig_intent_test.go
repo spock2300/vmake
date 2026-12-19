@@ -187,7 +187,7 @@ func TestKConfigPlanIntentMatrix(t *testing.T) {
 	}
 }
 
-func TestRelativeKConfigLinkUnderDirectoryAlias(t *testing.T) {
+func TestRelativeKConfigLinkEscapeRejected(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "real", "sub")
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -200,23 +200,21 @@ func TestRelativeKConfigLinkUnderDirectoryAlias(t *testing.T) {
 	if err := os.Symlink("../shared", filepath.Join(dir, ".config")); err != nil {
 		t.Skip(err)
 	}
-	sentinel := filepath.Join(root, "shared")
-	if err := os.WriteFile(sentinel, []byte("keep"), 0644); err != nil {
+	outside := filepath.Join(root, "real", "shared")
+	if err := os.WriteFile(outside, []byte("keep"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(alias)
-	for _, text := range []string{"first", "second"} {
-		claim := testKConfigClaim(t, "a", "//app", k, &config.EntryConfig{KConfig: text})
-		path := claim.Path()
-		if err := restoreKConfig(path, claim); err != nil {
-			t.Fatal(err)
-		}
-		if b, err := os.ReadFile(sentinel); err != nil || string(b) != "keep" {
-			t.Fatalf("overwrote sentinel via %s", path)
-		}
-		if b, err := os.ReadFile(filepath.Join(alias, ".config")); err != nil || string(b) != text {
-			t.Fatal(string(b), err)
-		}
+	if _, err := kconfig.NewClaim(kconfig.ClaimOptions{
+		Entry:   k,
+		Unit:    "a",
+		Package: "//app",
+		Intent:  kconfig.Intent{Text: "CONFIG_NEW=y\n"},
+	}); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+		t.Fatalf("NewClaim err = %v, want SrcDir containment", err)
+	}
+	if b, err := os.ReadFile(outside); err != nil || string(b) != "keep" {
+		t.Fatalf("outside target changed: %q, %v", b, err)
 	}
 }
 

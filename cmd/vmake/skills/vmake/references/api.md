@@ -650,7 +650,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) MenuconfigArgs() []string
 	func (k *KConfigEntry) Patches() map[string]string
 	func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
-	func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // relative path inside SrcDir(); rejects absolute paths, volumes, backslashes, control characters and ".."
+	func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // relative path inside SrcDir(); rejects absolute paths, volumes, backslashes, control characters, "..", and symlink escapes/loops after canonicalization
 	func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry // relative path inside BuildDir(); rejects absolute paths and ".." escapes
 	func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry // opt in to $(shell,...); disabled by default
 	func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry // per-shell timeout; <=0 uses default 30s
