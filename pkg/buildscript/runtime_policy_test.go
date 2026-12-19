@@ -92,6 +92,10 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		"os-exit":       {`"os"`, `os.Exit(0)`},
 		"syscall":       {`"syscall"`, `syscall.Exit(0)`},
 		"reflect":       {`"os"; "reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir"); _ = v.Call(nil)`},
+		"stdin-chdir":   {`"os"`, `_ = os.Stdin.Chdir()`},
+		"env-write":     {`"os"`, `_ = os.Setenv("VMAKE_READ_ONLY_TEST", "mutated")`},
+		"log":           {`"log"`, `log.Print("should not print")`},
+		"template":      {`"text/template"`, `_ = template.New("x")`},
 		"api-copy":      {`"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
 		"api-write-hdr": {``, `_ = api.WriteConfigHeader("side-effect", "x")`},
 	} {

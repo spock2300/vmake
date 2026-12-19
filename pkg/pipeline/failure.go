@@ -2,9 +2,11 @@ package pipeline
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/spock2300/vmake/internal/issue"
 	"github.com/spock2300/vmake/internal/pkgvis"
+	"github.com/spock2300/vmake/internal/yaegibase"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -78,4 +80,14 @@ func Classify(err error) FailureKind {
 		return FailureDeclaration
 	}
 	return FailureInternal
+}
+
+func isReadOnlyScriptViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, yaegibase.ErrReadOnlyInspection) {
+		return true
+	}
+	return strings.Contains(err.Error(), "read-only inspection")
 }

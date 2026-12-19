@@ -12,10 +12,21 @@ files and skips the shared cache. A required dependency
 without a matching local source yields `VMAKE_E_SOURCE_REQUIRED`. Prepare it
 separately. Use trusted projects, as these restrictions do not provide OS
 isolation. With target declaration enabled, resolution may still extend
-`.gitignore` with `.vmake_deps/`. Because `OnBuild` runs for real, it must stay
-pure: declare targets and deferred actions (`ctx.WriteBuildFile`,
-`ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`) instead of writing files or
-running commands directly. A host package with non-void targets can have its `OnBuild` called twice: once with the compiler-independent layout, then with the installed compiler's layout if the directory changes. Use the reported named outputs; they come from the final declaration. Neither pass executes `SetBuildFunc`. The model is a
+`.gitignore` with `.vmake_deps/`.
+
+All query commands (`inspect`, `inspect --no-targets`, `query`, `query targets`,
+`query config` config phase, `deps graph|why|check`, `check-symbols`) run script
+phases with the restricted read-only interpreter. Pure Go data, reads via
+ScriptFS or absolute paths, read-only env queries, pure `api` helpers and
+declarations are allowed. File writes/deletes/mkdir/symlink/rename, `os/exec`,
+`net/http`, `os.Chdir`/`os.File.Chdir`, `os.Exit`/`syscall`, side-effecting
+`api` helpers and `reflect` calls fail with a `read-only inspection` error
+(non-zero exit; `inspect` emits `VMAKE_E_INSPECT`). This is an interpreter
+capability limit, not an OS sandbox; query only trusted projects, and move
+side effects into `SetBuildFunc`, deferred generators, `OnInstall` or `OnClean`
+for real builds. `OnBuild` must stay pure: declare targets and deferred actions
+(`ctx.WriteBuildFile`, `ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`)
+instead of writing files or running commands directly. A host package with non-void targets can have its `OnBuild` called twice: once with the compiler-independent layout, then with the installed compiler's layout if the directory changes. Use the reported named outputs; they come from the final declaration. Neither pass executes `SetBuildFunc`. The model is a
 declaration-time view, not a build plan: the target `files` field keeps the
 declared patterns, and `cFlags`/`cxxFlags`/`ldFlags` keep the declared flag
 strings without merged globals or action signatures. Project-wide
@@ -92,7 +103,7 @@ Failure (no `data`, exit 1):
 - `VMAKE_E_SOURCE_REQUIRED` — a required dependency has no matching local
   definition or checkout for read-only inspection. Resolve it separately.
 - `VMAKE_E_INSPECT` — the model could not be produced (load, `Require`,
-  `Configure`, or inspection failure).
+  `Configure`, inspection failure, or a `read-only inspection` violation).
 - `VMAKE_E_OPTION` — invalid `--set` key, unknown package/option, wrong value
   type, or an invalid choice.
 - `VMAKE_W_TARGET_DECLARE` — warning: one package's `OnBuild` failed while

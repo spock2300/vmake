@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -26,6 +28,8 @@ type inspectionRequest struct {
 	includeTargets  bool
 	auditBoundaries bool
 	configOnly      bool
+	initializeRoot  bool
+	quietScripts    bool
 }
 
 type inspectionSession struct {
@@ -54,6 +58,15 @@ func openFailure(stage string, err error) *pipeline.InspectionFailure {
 }
 
 func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *pipeline.InspectionFailure) {
+	policy := resolver.LockPolicy{ReadOnlyScripts: true}
+	if req.project.policy != nil {
+		policy = *req.project.policy
+		policy.ReadOnlyScripts = true
+	}
+	policy.QuietScripts = req.quietScripts
+	req.project.policy = &policy
+	req.project.skipGitignore = true
+	req.project.noStorageLocks = true
 	restore := quietpkg.ProbeScope(req.quiet, req.execQuiet)
 	overrides := req.project.overrides
 	if overrides == nil {
@@ -96,7 +109,28 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 		restore()
 		return nil, openFailure(stageInspect, err)
 	}
+	if req.initializeRoot && inspectionRootHasMarker(root) {
+		if err := ensureGitignore(root); err != nil {
+			closeProject(ctx)
+			restore()
+			return nil, openFailure(stageInspect, err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, ".vmake"), 0755); err != nil {
+			closeProject(ctx)
+			restore()
+			return nil, openFailure(stageInspect, err)
+		}
+	}
 	return &inspectionSession{ctx: ctx, project: proj, restore: restore}, nil
+}
+
+func inspectionRootHasMarker(root string) bool {
+	for _, name := range []string{".git", ".vmake"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *inspectionSession) Close() {

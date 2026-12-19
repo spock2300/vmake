@@ -253,7 +253,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 			IncludeAll:     opts.Inspect.IncludeAll,
 			DeclareTargets: opts.IncludeTargets,
 		})
-		if errors.Is(gErr, errInspectHostBinding) {
+		if errors.Is(gErr, errInspectHostBinding) || isReadOnlyScriptViolation(gErr) {
 			return nil, gErr
 		}
 		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil {

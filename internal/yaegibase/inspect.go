@@ -22,7 +22,15 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 	if len(opts.Env) == 0 {
 		opts.Env = os.Environ()
 	}
-	opts.Stdin, opts.Stdout, opts.Stderr = strings.NewReader(""), io.Discard, io.Discard
+	if opts.Stdin == nil {
+		opts.Stdin = strings.NewReader("")
+	}
+	if opts.Stdout == nil {
+		opts.Stdout = io.Discard
+	}
+	if opts.Stderr == nil {
+		opts.Stderr = io.Discard
+	}
 	i := interp.New(opts)
 	bindings := inspectionBindings(filesystem)
 	cmd := inspectionExecBindings()
@@ -135,9 +143,9 @@ func inspectionCallAllowed(pkg, name string) bool {
 		return name != "Install" && name != "GetManager"
 	case "runtime":
 		return name == "NumCPU" || name == "Version" || name == "Caller" || name == "FuncForPC"
-	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs", "log", "maps",
+	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs", "maps",
 		"net/url", "path", "path/filepath", "regexp", "slices", "sort", "strconv",
-		"strings", "sync", "sync/atomic", "text/template", "time", "unicode", "unicode/utf8", "unicode/utf16":
+		"strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8", "unicode/utf16":
 		return true
 	}
 	switch strings.SplitN(pkg, "/", 2)[0] {

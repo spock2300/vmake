@@ -287,3 +287,213 @@ func Main(p *api.Package) {
 		t.Fatalf("disabled plugin should not hide a known layout: %+v", pkg)
 	}
 }
+
+type readOnlyCommandCase struct {
+	name string
+	args []string
+}
+
+func readOnlyQueryCommands() []readOnlyCommandCase {
+	return []readOnlyCommandCase{
+		{"inspect", []string{"inspect"}},
+		{"inspect --no-targets", []string{"inspect", "--no-targets"}},
+		{"query", []string{"query"}},
+		{"query targets", []string{"query", "targets"}},
+		{"query config", []string{"query", "config", "//"}},
+		{"deps graph", []string{"deps", "graph"}},
+		{"deps why", []string{"deps", "why", "//"}},
+		{"deps check", []string{"deps", "check"}},
+		{"check-symbols", []string{"check-symbols"}},
+	}
+}
+
+func readOnlyCommandFixture(t *testing.T, buildGo string) (root, project, state string) {
+	t.Helper()
+	root = canonicalTempDir(t)
+	project = filepath.Join(root, "project")
+	state = filepath.Join(root, "state")
+	writeProjectFile(t, filepath.Join(project, "build.go"), buildGo)
+	if err := os.MkdirAll(state, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return root, project, state
+}
+
+func readOnlyScriptInMain(imports, body string) string {
+	return fmt.Sprintf(`package main
+import (
+	%s
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	%s
+	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}`, imports, body)
+}
+
+func readOnlyScriptInOnBuild(imports, body string) string {
+	return fmt.Sprintf(`package main
+import (
+	%s
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) {
+		%s
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}`, imports, body)
+}
+
+func runReadOnlyCommandCheck(t *testing.T, root, project, state string, args []string) (string, string, int) {
+	t.Helper()
+	before := inspectTree(t, root)
+	stdout, stderr, code := runCLI(t, project, state, []string{
+		"VMAKE_CACHE=" + filepath.Join(root, "cache"),
+		"VMAKE_TRUST_ALL=0",
+	}, args...)
+	after := inspectTree(t, root)
+	if !maps.Equal(before, after) {
+		t.Fatalf("%v mutated project or state: before %v, after %v", args, before, after)
+	}
+	if _, err := os.Stat(filepath.Join(project, "side-effect")); !os.IsNotExist(err) {
+		t.Fatalf("%v created side-effect file: %v", args, err)
+	}
+	return stdout, stderr, code
+}
+
+func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
+	violations := []struct {
+		name    string
+		imports string
+		body    string
+	}{
+		{"write", `"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
+		{"exec", `"os/exec"`, `_ = exec.Command("true").Run()`},
+		{"http", `"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		{"os-chdir", `"os"`, `_ = os.Chdir("..")`},
+		{"file-chdir", `"os"`, `f, err := os.Open("build.go")
+		if err == nil {
+			_ = f.Chdir(".")
+		}`},
+		{"os-exit", `"os"`, `os.Exit(0)`},
+		{"syscall", `"syscall"`, `syscall.Exit(0)`},
+		{"reflect", `"os"
+		"reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir")
+		_ = v.Call(nil)`},
+		{"api-copy", `"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
+	}
+	for _, violation := range violations {
+		for _, command := range readOnlyQueryCommands() {
+			t.Run(violation.name+"/"+command.name, func(t *testing.T) {
+				root, project, state := readOnlyCommandFixture(t, readOnlyScriptInMain(violation.imports, violation.body))
+				stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+				if code == 0 {
+					t.Fatalf("%v exited 0; stdout=%s stderr=%s", command.args, stdout, stderr)
+				}
+				if !strings.Contains(stdout+stderr, "read-only inspection") {
+					t.Fatalf("%v rejection missing read-only inspection: stdout=%s stderr=%s", command.args, stdout, stderr)
+				}
+				if command.args[0] == "inspect" {
+					doc := decodeInspectEnvelope(t, stdout)
+					if doc.Status != "error" || doc.Data != nil || len(doc.Diagnostics) != 1 ||
+						doc.Diagnostics[0].Code != "VMAKE_E_INSPECT" ||
+						!strings.Contains(doc.Diagnostics[0].Message, "read-only inspection") {
+						t.Fatalf("%v envelope = %+v", command.args, doc)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestReadOnlyQueryCommandsRejectOnBuildSideEffects(t *testing.T) {
+	commands := []readOnlyCommandCase{
+		{"inspect", []string{"inspect"}},
+		{"query", []string{"query"}},
+		{"query targets", []string{"query", "targets"}},
+		{"deps graph", []string{"deps", "graph"}},
+		{"deps why", []string{"deps", "why", "//"}},
+		{"deps check", []string{"deps", "check"}},
+		{"check-symbols", []string{"check-symbols"}},
+	}
+	script := readOnlyScriptInOnBuild(`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`)
+	for _, command := range commands {
+		t.Run(command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, script)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code == 0 {
+				t.Fatalf("%v exited 0; stdout=%s stderr=%s", command.args, stdout, stderr)
+			}
+			if !strings.Contains(stdout+stderr, "read-only inspection") {
+				t.Fatalf("%v rejection missing read-only inspection: stdout=%s stderr=%s", command.args, stdout, stderr)
+			}
+			if command.name == "inspect" {
+				doc := decodeInspectEnvelope(t, stdout)
+				if doc.Status != "error" || doc.Data != nil || len(doc.Diagnostics) != 1 ||
+					doc.Diagnostics[0].Code != "VMAKE_E_INSPECT" ||
+					!strings.Contains(doc.Diagnostics[0].Message, "read-only inspection") {
+					t.Fatalf("inspect envelope = %+v", doc)
+				}
+			}
+		})
+	}
+}
+
+func TestReadOnlyQueryCommandsAllowDeclarationsAndReads(t *testing.T) {
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	state := filepath.Join(root, "state")
+	writeProjectFile(t, filepath.Join(project, "setting.txt"), "board-a")
+	if err := os.MkdirAll(state, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) {
+		raw, err := os.ReadFile(filepath.Join("setting.txt"))
+		if err != nil { panic(err) }
+		c.Option("board").SetType(api.OptionString).SetDefault(string(raw))
+		c.SetCompilerIndependent(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}`)
+	for _, command := range readOnlyQueryCommands() {
+		t.Run(command.name, func(t *testing.T) {
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code != 0 {
+				t.Fatalf("%v exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+			}
+			switch command.name {
+			case "inspect":
+				doc := decodeInspectEnvelope(t, stdout)
+				if doc.Status != "ok" || doc.Data == nil {
+					t.Fatalf("inspect envelope = %+v", doc)
+				}
+				pkg := inspectPackageNamed(t, doc.Data, "//")
+				if pkg.Options["board"] != "board-a" || pkg.BuildDir == "" || len(pkg.Targets) != 1 {
+					t.Fatalf("inspect package = %+v", pkg)
+				}
+			case "query targets":
+				if !strings.Contains(stdout, "//:app (void)") {
+					t.Fatalf("query targets output = %q", stdout)
+				}
+			case "query config":
+				if !strings.Contains(stdout, "board=board-a") {
+					t.Fatalf("query config output = %q", stdout)
+				}
+			}
+		})
+	}
+}

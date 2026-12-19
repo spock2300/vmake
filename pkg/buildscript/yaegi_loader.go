@@ -56,16 +56,25 @@ func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api
 }
 
 func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
-	return loadWithTrust(src, trustChecker, false)
+	return loadWithTrust(src, trustChecker, false, nil)
 }
 
 // InspectBuildScript preserves source identity and trust checks while restricting
 // the interpreter bindings used during configuration.
 func InspectBuildScript(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
-	return loadWithTrust(src, trustChecker, true)
+	return loadWithTrust(src, trustChecker, true, io.Discard)
 }
 
-func loadWithTrust(src *Source, trustChecker ScriptTrustChecker, readOnly bool) (*api.Package, error) {
+// InspectBuildScriptWithOutput preserves source identity and trust checks while
+// restricting interpreter bindings; script stdout is written to stdout.
+func InspectBuildScriptWithOutput(src *Source, trustChecker ScriptTrustChecker, stdout io.Writer) (*api.Package, error) {
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	return loadWithTrust(src, trustChecker, true, stdout)
+}
+
+func loadWithTrust(src *Source, trustChecker ScriptTrustChecker, readOnly bool, stdout io.Writer) (*api.Package, error) {
 	if src == nil {
 		return nil, fmt.Errorf("buildscript source is nil")
 	}
@@ -80,12 +89,12 @@ func loadWithTrust(src *Source, trustChecker ScriptTrustChecker, readOnly bool) 
 			return nil, fmt.Errorf("untrusted repository %q: %w", src.Repo, err)
 		}
 	}
-	return loadBuildScript(src, trustChecker, readOnly)
+	return loadBuildScript(src, trustChecker, readOnly, stdout)
 }
 
 var removedRequireSymbol = regexp.MustCompile(`undefined selector:? (?:OnRequire|(?:github\.com/spock2300/vmake/pkg/api\.)?(?:RequireContext|RequireFunc|NewRequireContextForConfig))\b`)
 
-func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool) (_ *api.Package, err error) {
+func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool, stdout io.Writer) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
 	allowedPkgs, importedContainers, boundModules, err := checkScriptImports(*src, trustChecker)
 	if err != nil {
@@ -97,6 +106,9 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 		return nil, err
 	}
 	interpOpts := interp.Options{Stderr: io.Discard}
+	if readOnly {
+		interpOpts.Stdout = stdout
+	}
 	if len(allowedPkgs) > 0 {
 		projectDir := src.Script.ProjectDir
 		if projectDir == "" {

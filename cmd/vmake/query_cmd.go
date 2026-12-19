@@ -26,10 +26,13 @@ A package is labelled by its primary target as "<pkg>:<target> (<kind>)". Extra
 targets are appended to the line as "+<target> (<kind>)". Targets are shown for
 every needed package with a materialized source tree, including remote packages.
 
-Dry-run target declaration runs with interpreted-script writes disabled; a
-callback that writes reports a warning on stderr and that package's targets are
-omitted, without modifying the project. Any package whose target declaration
-fails is omitted and warned.`,
+Target declaration runs with the restricted read-only interpreter: file writes,
+process execution, network clients, working-directory changes and process exits
+are rejected with a read-only inspection error and fail the command. A package
+whose target declaration fails for another reason is omitted and warned;
+missing required sources are warned without fetching. The interpreter is a
+capability limit, not an OS sandbox; query only trusted projects. Move side
+effects into SetBuildFunc or deferred generators for real builds.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			fatalErr(app.runQuery(cmd, args))
 		},
@@ -49,11 +52,13 @@ func (app *cliApp) newQueryTargetsCmd() *cobra.Command {
 		Long: `List the declared targets of needed packages without building.
 
 Each target prints as "<package>:<target> (<kind>)". Both local and remote
-packages are listed when their source tree is present. Dry-run target
-declaration runs with interpreted-script writes disabled. A package whose
-expected source tree is missing keeps its warning; a package whose OnBuild
-fails to declare targets prints one warning on stderr and the command
-continues.`,
+packages are listed when their source tree is present. Target declaration runs
+with the restricted read-only interpreter; write, execution, network,
+working-directory and exit violations fail the command with a read-only
+inspection error. A package whose expected source tree is missing keeps its
+warning; a package whose OnBuild fails to declare targets for another reason
+prints one warning on stderr and the command continues. The interpreter is a
+capability limit, not an OS sandbox; query only trusted projects.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return app.runQueryTargets(cmd.Context())
 		},
@@ -64,8 +69,14 @@ func (app *cliApp) newQueryConfigCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "config <pkg>",
 		Short: "Show effective option values and generated defines",
-		Args:  cobra.ExactArgs(1),
-		Run:   app.runQueryConfig,
+		Long: `Show the effective option values and generated defines for a package.
+
+Configuration callbacks run with the restricted read-only interpreter: writes,
+process execution, network access, working-directory changes and process exits
+are rejected with a read-only inspection error. The interpreter is a capability
+limit, not an OS sandbox; query only trusted projects.`,
+		Args: cobra.ExactArgs(1),
+		Run:  app.runQueryConfig,
 	}
 }
 

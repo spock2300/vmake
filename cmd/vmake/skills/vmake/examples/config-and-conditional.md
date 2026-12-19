@@ -94,6 +94,14 @@ func Main(p *api.Package) {
 
 The `official` registry must be registered and trusted (`vmake repo add official <url>` then `vmake repo trust official`). Discovery evaluates `When(...)` as true, so `official/mbedtls` must be resolvable even when `enable_tls` is false; `FilterDeps` prunes the edge afterwards.
 
+## Read-only queries
+
+`vmake inspect` and the other query commands evaluate `OnConfig`/`OnBuild`
+with the restricted read-only interpreter: reads, env queries and declarations
+work, while writes, `os/exec`, network calls, `Chdir`, exits and side-effecting
+`api` helpers fail with `read-only inspection`. Put side effects in
+`SetBuildFunc`/generators/`OnInstall`/`OnClean`; this is not an OS sandbox.
+
 ## Commands
 
 ```bash

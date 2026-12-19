@@ -52,6 +52,9 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 			}
 			if included[name] && opts.DeclareTargets {
 				if declErr := opts.predeclared.pkgErrs[name]; declErr != nil {
+					if isReadOnlyScriptViolation(declErr) {
+						return nil, declErr
+					}
 					g.Issues = append(g.Issues, targetDeclareIssue(name, "", declErr))
 				} else {
 					if buildCtx := opts.predeclared.ctxs[name]; buildCtx != nil {
@@ -75,7 +78,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 					knownTargets: g.declaredTargets,
 				})
 			})
-			if errors.Is(declErr, errInspectHostBinding) {
+			if errors.Is(declErr, errInspectHostBinding) || isReadOnlyScriptViolation(declErr) {
 				return nil, declErr
 			}
 			if declErr != nil {

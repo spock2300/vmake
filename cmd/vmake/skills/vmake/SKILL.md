@@ -86,7 +86,7 @@ vmake toolchain show <name>            # Show resolved absolute compiler/binutil
 ```
 
 - **Reports**: `build`/`rebuild` write `build/vmake-build.json` and `test` writes `build/vmake-test.json` (schemaVersion 2: status, diagnostics, target timings, test results, SHA-256 installed artifacts); `clean`/`distclean`/`pkg clean` remove both. See [references/build-result.md](references/build-result.md).
-- **Inspection**: Use `vmake inspect --no-targets` to read effective options and choices from local sources. It skips `OnBuild`. If a required dependency is unavailable, prepare it separately before inspecting again. Other queries can resolve remote sources or declare targets. Keep `OnBuild` pure and defer file writes and commands to `SetBuildFunc`. See [references/inspect.md](references/inspect.md).
+- **Inspection**: Use `vmake inspect --no-targets` to read effective options and choices from local sources. It skips `OnBuild`. If a required dependency is unavailable, prepare it separately before inspecting again. Other queries can resolve remote sources or declare targets, but every query runs scripts with the restricted read-only interpreter: no writes, process execution, network, `Chdir`, exits or side-effecting API helpers (`read-only inspection` error). It is not an OS sandbox. Keep `OnBuild` pure and defer file writes and commands to `SetBuildFunc`. See [references/inspect.md](references/inspect.md).
 - **Stale Skill**: If a command fails with an unknown flag or subcommand, run `vmake version` and `vmake skill install`. Full CLI reference: [references/cli.md](references/cli.md).
 
 ## Directory Layout

@@ -237,10 +237,16 @@ Top-level globalCFlags, globalCxxFlags, globalLdFlags, globalLinks and
 globalDefines report merged AddGlobal* values from needed packages (not target
 flags or toolchain defaults). Diagnostics is always an array.
 
-OnBuild runs for real while targets are declared, so it must stay declarative:
-declare targets and deferred actions (WriteBuildFile, GenerateFile, Generate,
-SetBuildFunc) instead of writing files or running commands. Any package whose
-target declaration fails has its targets omitted and is warned. vmake's own
+All script phases run with the restricted read-only interpreter: file writes
+and deletes, process execution, network clients, working-directory changes
+(os.Chdir and os.File.Chdir), os.Exit/syscall and side-effecting api helpers
+are rejected with a read-only inspection error. OnBuild must still stay
+declarative: declare targets and deferred actions (WriteBuildFile, GenerateFile,
+Generate, SetBuildFunc) instead of writing files or running commands; move side
+effects into SetBuildFunc or generators for real builds. A package whose target
+declaration fails for another reason has its targets omitted and is warned; a
+read-only violation fails inspection with VMAKE_E_INSPECT. The interpreter is a
+capability limit, not an OS sandbox; inspect only trusted projects. vmake's own
 state files are unaffected.
 
 --set overrides a configuration option for this run only; nothing is written to
@@ -254,6 +260,8 @@ data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
 diagnostics are produced. Package, option, graph, source-presence and directory
 data are still reported. This mode reads existing trusted sources only. It does
 not fetch, update project state, run extension plugins or probe compilers.
+Configuration callbacks still use the same restricted read-only interpreter,
+which is not an OS sandbox; inspect only trusted projects.
 Build directories and keys are reported only for compiler-independent packages
 with known inputs. Skipped plugins can supply global flags, making keys unknown.
 Missing required local dependencies yield VMAKE_E_SOURCE_REQUIRED.
@@ -303,13 +311,15 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 	}
 
 	session, failure := app.openInspection(inspectionRequest{
-		project:        projectOptions{execution: execution, root: root, overrides: overrides, policy: &resolver.LockPolicy{ReadOnly: !includeTargets}},
+		project:        projectOptions{execution: execution, root: root, overrides: overrides, policy: &resolver.LockPolicy{ReadOnly: !includeTargets, ReadOnlyScripts: true}},
 		quiet:          true,
 		execQuiet:      true,
 		facts:          true,
 		units:          unitFlags,
 		includeAll:     true,
 		includeTargets: includeTargets,
+		initializeRoot: includeTargets,
+		quietScripts:   true,
 	})
 	if failure != nil {
 		if errors.Is(failure, resolver.ErrSourceRequired) {

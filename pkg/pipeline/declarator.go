@@ -368,11 +368,14 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) {
 				return nil, fmt.Errorf("unit %q: %w", u.Name, err)
 			}
-			pkgErrs[pkgName] = err
 			wrapped := fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
 			if !c.plan.MultiUnit {
 				wrapped = fmt.Errorf("package %s: %w", pkgName, err)
 			}
+			if isReadOnlyScriptViolation(err) {
+				return nil, wrapped
+			}
+			pkgErrs[pkgName] = err
 			errs = append(errs, wrapped)
 			if !c.collectAllErrors {
 				break

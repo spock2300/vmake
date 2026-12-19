@@ -72,6 +72,15 @@ func Main(p *api.Package) {
 }
 ```
 
+## Read-only queries
+
+`vmake inspect`, `query`, `deps graph|why|check` and `check-symbols` run
+`OnConfig`/`OnBuild` with the restricted read-only interpreter, so the
+`SetBuildFunc` code above is declared but never executed during queries. Keep
+writes and commands inside `SetBuildFunc` (or deferred generators/`OnInstall`)
+rather than directly in `OnBuild`; query violations fail with
+`read-only inspection`. This is a capability limit, not an OS sandbox.
+
 ## See Also
 
 - references/advanced-build.md — Cross-compiling and host packages

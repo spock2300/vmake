@@ -808,12 +808,23 @@ func Main(p *api.Package) {
 		}
 	}
 
-	// 2. After trusting evilrepo, inspect succeeds.
+	// 2. After trusting evilrepo, inspect still rejects the side effect; a real
+	// build executes the trusted helper init() under the full interpreter.
 	if _, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "repo", "trust", "evilrepo"); code != 0 {
 		t.Fatalf("repo trust failed: %s", stderr)
 	}
-	if stdout, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect"); code != 0 {
-		t.Fatalf("inspect after trust failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+	stdout, stderr, code = runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "inspect")
+	if code == 0 || !strings.Contains(stdout+"\n"+stderr, "read-only inspection") {
+		t.Fatalf("inspect after trust should reject side effect (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("inspect after trust executed helper init() side effect")
+	}
+	if stdout, stderr, code := runSubprocess(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=0"}, "build"); code != 0 {
+		t.Fatalf("build after trust failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "ran" {
+		t.Fatalf("trusted build did not execute helper init(): data=%q err=%v", data, err)
 	}
 }
 

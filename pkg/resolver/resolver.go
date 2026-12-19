@@ -232,14 +232,16 @@ func (g *Graph) ContainerOf(pkgID string) *ContainerNode {
 var ErrSourceRequired = errors.New("read-only inspection requires a local dependency")
 
 type LockPolicy struct {
-	IgnoreAll     bool
-	Float         map[string]bool
-	Targets       map[string]string
-	StrictWrapper bool
-	Locked        bool
-	Offline       bool
-	DryRun        bool
-	ReadOnly      bool // Only reuse existing project trees, never materialize from cache.
+	IgnoreAll       bool
+	Float           map[string]bool
+	Targets         map[string]string
+	StrictWrapper   bool
+	Locked          bool
+	Offline         bool
+	DryRun          bool
+	ReadOnly        bool // Only reuse existing project trees, never materialize from cache.
+	ReadOnlyScripts bool // Restrict build-script bindings to read-only inspection.
+	QuietScripts    bool // Discard script stdout/stderr while running read-only scripts.
 }
 
 type Resolver struct {
@@ -609,8 +611,11 @@ func (r *Resolver) loadPackageSource(container *ContainerNode, pkgID, relPath st
 }
 
 func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error) {
-	if r.lockPolicy.ReadOnly {
-		return buildscript.InspectBuildScript(src, r.trustChecker)
+	if r.lockPolicy.ReadOnly || r.lockPolicy.ReadOnlyScripts {
+		if r.lockPolicy.ReadOnly || r.lockPolicy.QuietScripts {
+			return buildscript.InspectBuildScript(src, r.trustChecker)
+		}
+		return buildscript.InspectBuildScriptWithOutput(src, r.trustChecker, os.Stdout)
 	}
 	return buildscript.LoadBuildScriptWithTrustMeta(src, r.trustChecker)
 }
