@@ -64,6 +64,11 @@ func TestCacheListMalformedCredentialURLsDoNotLeak(t *testing.T) {
 		{"//alice:secret@host/repo", []string{"alice", "secret"}},
 		{"user:secret@host", []string{"user", "secret"}},
 		{"https//alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+		{"http:/leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"http:///leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"@leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"foo//leakuser@host/path", []string{"leakuser"}},
+		{"//leakuser:super-secret@Host/repo.git", []string{"leakuser", "super-secret"}},
 	}
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("case%d", i), func(t *testing.T) {

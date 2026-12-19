@@ -40,6 +40,18 @@ func TestRedactURL(t *testing.T) {
 		{"///tmp/lib@V1", "///tmp/lib@V1"},
 		{"https//alice:secret@example.invalid/repo.git", "https//example.invalid/repo.git"},
 		{"HTTPS//user:pass@Host/repo", "HTTPS//Host/repo"},
+		{"foo//token@host/path", "foo//host/path"},
+		{"foo//user:pass@host/path", "foo//host/path"},
+		{"foo//@host/path", "foo//host/path"},
+		{"foo//token@", "foo//"},
+		{"http:/user:pw@127.0.0.1:1/repo.git", "http:/127.0.0.1:1/repo.git"},
+		{"ssh:/user:pass@host/path", "ssh:/host/path"},
+		{"git:/token@host/repo", "git:/host/repo"},
+		{"http:/user:pw@[2001:db8::1]:8443/repo", "http:/[2001:db8::1]:8443/repo"},
+		{"http:///user:pw@127.0.0.1:1/repo.git", "http:///127.0.0.1:1/repo.git"},
+		{"@user:pass@127.0.0.1:1/repo.git", "127.0.0.1:1/repo.git"},
+		{"@user:pass@host:path", "host:path"},
+		{"@host/path@tag", "host/path@tag"},
 		{"alice:secret@example.invalid/repo.git", "example.invalid/repo.git"},
 		{"user:secret@host:org/repo@foo.git", "host:org/repo@foo.git"},
 		{"user:pass@host:path@tag", "host:path@tag"},
@@ -62,6 +74,8 @@ func TestRedactURL(t *testing.T) {
 		{`..\lib@v1`, `..\lib@v1`},
 		{"relative/path@tag", "relative/path@tag"},
 		{"dir/lib@v1", "dir/lib@v1"},
+		{"Dir.v1/repo.git", "Dir.v1/repo.git"},
+		{"Dir.v1/lib@v1", "Dir.v1/lib@v1"},
 		{"@v1", "@v1"},
 		{"lib@v1", "lib@v1"},
 		{`C:\repo\lib@V1`, `C:\repo\lib@V1`},
@@ -109,6 +123,14 @@ func TestNormalizeCacheURLRedactsCredentials(t *testing.T) {
 		"https//alice:secret@Example.Invalid/repo.git":  "https//example.invalid/repo",
 		"https://alice:secret@example.invalid/repo.git": "https://example.invalid/repo",
 		"user:secret@Host":                              "host",
+		"http:/user:pw@127.0.0.1:1/repo.git":            "http:/127.0.0.1:1/repo",
+		"http:///user:pw@127.0.0.1:1/repo.git":          "http:///127.0.0.1:1/repo",
+		"@user:pass@127.0.0.1:1/repo.git":               "127.0.0.1:1/repo",
+		"foo//token@host/path":                          "foo//host/path",
+		"//user:pass@Host/repo.git":                     "//host/repo",
+		"Dir.v1/repo.git":                               "Dir.v1/repo.git",
+		"Dir.v1/repo":                                   "Dir.v1/repo",
+		"Dir.v1/lib@v1":                                 "Dir.v1/lib@v1",
 		"/data/user@host/repo.git":                      "/data/user@host/repo.git",
 		"relative/path@tag":                             "relative/path@tag",
 	}
@@ -116,6 +138,42 @@ func TestNormalizeCacheURLRedactsCredentials(t *testing.T) {
 		if got := normalizeCacheURL(raw); got != want {
 			t.Errorf("normalizeCacheURL(%q) = %q, want %q", raw, got, want)
 		}
+	}
+	if normalizeCacheURL("Dir.v1/repo.git") == normalizeCacheURL("Dir.v1/repo") {
+		t.Fatal("relative local paths with and without .git share a namespace")
+	}
+	if normalizeCacheURL("Dir.v1/repo") == normalizeCacheURL("dir.v1/repo") {
+		t.Fatal("relative local paths differing only by case share a namespace")
+	}
+	oc := NewObjectCache(t.TempDir())
+	if oc.RepoDir("Dir.v1/repo.git") == oc.RepoDir("Dir.v1/repo") {
+		t.Fatal("RepoDir collapsed relative local paths with and without .git")
+	}
+	if oc.RepoDir("Dir.v1/repo") == oc.RepoDir("dir.v1/repo") {
+		t.Fatal("RepoDir collapsed relative local paths differing only by case")
+	}
+	for _, raw := range []string{"Dir.v1/repo.git", "Dir.v1/repo"} {
+		dir := oc.RepoDir(raw)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := oc.saveMeta(dir, newCacheMeta(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := oc.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("List collapsed relative local paths: %+v", entries)
+	}
+	gotURLs := map[string]bool{}
+	for _, entry := range entries {
+		gotURLs[entry.URL] = true
+	}
+	if !gotURLs["Dir.v1/repo.git"] || !gotURLs["Dir.v1/repo"] {
+		t.Fatalf("List local URLs = %+v", entries)
 	}
 }
 
@@ -132,6 +190,11 @@ func TestObjectCacheMalformedCredentialURLsDoNotLeak(t *testing.T) {
 		{"//alice:secret@host/repo", []string{"alice", "secret"}},
 		{"user:secret@host", []string{"user", "secret"}},
 		{"https//alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+		{"http:/leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"http:///leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"@leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"foo//leakuser@host/path", []string{"leakuser"}},
+		{"//leakuser:super-secret@Host/repo.git", []string{"leakuser", "super-secret"}},
 	}
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("case%d", i), func(t *testing.T) {
@@ -283,6 +346,24 @@ func TestObjectCacheRemoveErrorsRedactCredentials(t *testing.T) {
 	}
 }
 
+func TestRedactErrorMalformedCredentials(t *testing.T) {
+	cases := []struct {
+		raw     string
+		secrets []string
+	}{
+		{"http:/leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"@leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"foo//leakuser@host/path", []string{"leakuser"}},
+	}
+	for i, tc := range cases {
+		err := redactError(fmt.Errorf("access '%s' failed", tc.raw), tc.raw)
+		assertNoSecrets(t, fmt.Sprintf("case%d redactError", i), err.Error(), tc.secrets...)
+		if !strings.Contains(err.Error(), "failed") {
+			t.Fatalf("case%d lost message context: %v", i, err)
+		}
+	}
+}
+
 func TestGitErrorAndLogsRedactCredentials(t *testing.T) {
 	requireGit(t)
 	t.Setenv("VMAKE_GIT_TIMEOUT", "5")
@@ -351,6 +432,11 @@ func TestGitErrorAndLogsRedactCredentials(t *testing.T) {
 		"//alice:super-secret@127.0.0.1:1/repo.git",
 		"alice:super-secret@127.0.0.1:1/repo.git",
 		"leakuser:super-secret@127.0.0.1:1/repo.git",
+		"http:/leakuser:super-secret@127.0.0.1:1/repo.git",
+		"http:///leakuser:super-secret@127.0.0.1:1/repo.git",
+		"@leakuser:super-secret@127.0.0.1:1/repo.git",
+		"foo//leakuser@host/path",
+		"//leakuser:super-secret@Host/repo.git",
 	} {
 		_, err := ListRemoteTagsContext(context.Background(), []string{raw})
 		if err == nil {

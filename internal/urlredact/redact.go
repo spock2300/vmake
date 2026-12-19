@@ -13,7 +13,12 @@ func RedactURL(raw string) string {
 		return ""
 	}
 	if i := strings.Index(raw, "://"); i >= 0 {
-		return raw[:i+3] + redactAuthority(raw[i+3:])
+		prefix := raw[:i+3]
+		rest := raw[i+3:]
+		if !strings.EqualFold(raw[:i], "file") && strings.HasPrefix(rest, "/") {
+			return prefix + redactLeadingSlashAuthority(rest)
+		}
+		return prefix + redactAuthority(rest)
 	}
 	if strings.HasPrefix(raw, "//") {
 		return "//" + redactAuthority(raw[2:])
@@ -25,9 +30,23 @@ func RedactURL(raw string) string {
 		return prefix + redactAuthority(rest)
 	}
 	if prefix, rest, ok := splitKnownSchemeColon(raw); ok {
+		if strings.HasPrefix(rest, "/") {
+			return prefix + redactLeadingSlashAuthority(rest)
+		}
 		return prefix + redactSchemeLess(rest)
 	}
 	return redactSchemeLess(raw)
+}
+
+func redactLeadingSlashAuthority(rest string) string {
+	n := 0
+	for n < len(rest) && rest[n] == '/' {
+		n++
+	}
+	if n == 0 {
+		return redactAuthority(rest)
+	}
+	return rest[:n] + redactAuthority(rest[n:])
 }
 
 func redactAuthority(rest string) string {
@@ -61,6 +80,12 @@ func redactSchemeLess(raw string) string {
 	}
 	if at == 0 {
 		rest := raw[1:]
+		if rest == "" {
+			return raw
+		}
+		if strings.Contains(rest, "@") {
+			return redactSchemeLess(rest)
+		}
 		if strings.ContainsAny(rest, ":/.") || strings.HasPrefix(rest, "[") {
 			return rest
 		}
@@ -112,18 +137,7 @@ func authorityHasCredentials(rest string) bool {
 	if j := strings.IndexAny(rest, "/?#"); j >= 0 {
 		cut = j
 	}
-	authority := rest[:cut]
-	at := strings.LastIndexByte(authority, '@')
-	if at < 0 {
-		return false
-	}
-	if at == 0 {
-		return true
-	}
-	if strings.Contains(authority[:at], ":") {
-		return true
-	}
-	return strings.ContainsAny(authority[at+1:], ".:")
+	return strings.Contains(rest[:cut], "@")
 }
 
 func splitKnownSchemeColon(raw string) (prefix, rest string, ok bool) {
@@ -255,12 +269,22 @@ func RedactError(err error, rawURLs ...string) error {
 
 func credentialUsername(raw string) string {
 	rest := raw
-	if i := strings.Index(rest, "://"); i >= 0 {
+	switch {
+	case strings.Contains(rest, "://"):
+		i := strings.Index(rest, "://")
 		rest = rest[i+3:]
-	} else if strings.HasPrefix(rest, "//") {
+	case strings.HasPrefix(rest, "//"):
 		rest = rest[2:]
-	} else if j := strings.Index(rest, "//"); j > 0 && isSchemeName(rest[:j]) {
-		rest = rest[j+2:]
+	default:
+		if prefix, r, ok := splitKnownSchemeColon(rest); ok && !strings.EqualFold(prefix, "file:") {
+			rest = r
+		} else if j := strings.Index(rest, "//"); j > 0 && isSchemeName(rest[:j]) {
+			rest = rest[j+2:]
+		}
+	}
+	rest = strings.TrimLeft(rest, "/\\")
+	if strings.HasPrefix(rest, "@") {
+		rest = rest[1:]
 	}
 	cut := len(rest)
 	if j := strings.IndexAny(rest, "/?#"); j >= 0 {

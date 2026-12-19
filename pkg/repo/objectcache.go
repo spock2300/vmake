@@ -167,21 +167,14 @@ func lowerAuthority(rest string) string {
 }
 
 func localCachePath(value string) bool {
-	if u, err := url.Parse(value); err == nil && strings.EqualFold(u.Scheme, "file") {
+	if explicitLocalCachePath(value) {
 		return true
 	}
 	if strings.Contains(value, "://") {
 		return false
 	}
-	if strings.HasPrefix(value, "//") && !strings.HasPrefix(value, "///") {
+	if strings.HasPrefix(value, "//") {
 		return false
-	}
-	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") ||
-		strings.HasPrefix(value, `.\`) || strings.HasPrefix(value, `..\`) || strings.HasPrefix(value, `\\`) {
-		return true
-	}
-	if hasWindowsDrive(value) || filepath.VolumeName(value) != "" {
-		return true
 	}
 	if isInvalidSchemeDoubleSlashURL(value) {
 		return false
@@ -189,10 +182,35 @@ func localCachePath(value string) bool {
 	if strings.Contains(value, ":") {
 		return false
 	}
-	if slash := strings.IndexByte(value, '/'); slash > 0 && strings.Contains(value[:slash], ".") {
+	if hasSchemeLessUserinfoHost(value) {
 		return false
 	}
 	return true
+}
+
+func explicitLocalCachePath(value string) bool {
+	if strings.HasPrefix(value, "//") && !strings.HasPrefix(value, "///") {
+		return false
+	}
+	if u, err := url.Parse(value); err == nil && strings.EqualFold(u.Scheme, "file") {
+		return true
+	}
+	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") ||
+		strings.HasPrefix(value, `.\`) || strings.HasPrefix(value, `..\`) || strings.HasPrefix(value, `\\`) {
+		return true
+	}
+	return hasWindowsDrive(value) || filepath.VolumeName(value) != ""
+}
+
+func hasSchemeLessUserinfoHost(value string) bool {
+	at := strings.IndexByte(value, '@')
+	if at < 0 {
+		return false
+	}
+	if strings.ContainsAny(value[:at], `/\`) {
+		return false
+	}
+	return strings.ContainsAny(value[at+1:], "/:")
 }
 
 func hasWindowsDrive(value string) bool {
@@ -204,27 +222,7 @@ func isInvalidSchemeDoubleSlashURL(value string) bool {
 		return false
 	}
 	j := strings.Index(value, "//")
-	if j <= 1 || !validSchemeName(value[:j]) {
-		return false
-	}
-	switch strings.ToLower(value[:j]) {
-	case "http", "https", "ssh", "git", "file", "ftp", "ftps", "sftp", "git+ssh", "ssh+git":
-		return true
-	}
-	rest := value[j+2:]
-	cut := len(rest)
-	if k := strings.IndexAny(rest, "/?#"); k >= 0 {
-		cut = k
-	}
-	authority := rest[:cut]
-	at := strings.LastIndexByte(authority, '@')
-	if at < 0 {
-		return false
-	}
-	if at == 0 || strings.Contains(authority[:at], ":") {
-		return true
-	}
-	return strings.ContainsAny(authority[at+1:], ".:")
+	return j > 1 && validSchemeName(value[:j])
 }
 
 func validSchemeName(s string) bool {
@@ -324,14 +322,26 @@ func (c *ObjectCache) entry(norm, url string) (*cacheMeta, string, bool) {
 	if meta.Layout != objectCacheLayout || meta.URL == "" {
 		return nil, repoDir, false
 	}
-	if normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL)) != norm {
-		meta.URL = RedactURL(meta.URL)
-		if normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL)) != norm {
+	if !cacheURLMatchesNorm(meta.URL, norm, cacheURLAllowsRemote(url)) {
+		red := RedactURL(meta.URL)
+		if !cacheURLMatchesNorm(red, norm, cacheURLAllowsRemote(url)) {
 			return nil, repoDir, false
 		}
+		meta.URL = red
 	}
 	meta.redacted = true
 	return &meta, repoDir, true
+}
+
+func cacheURLAllowsRemote(value string) bool {
+	return !localCachePath(value) || RedactURL(value) != value
+}
+
+func cacheURLMatchesNorm(value, norm string, allowRemote bool) bool {
+	if normalizeCacheURLAfterRedaction(value, localCachePath(value)) == norm {
+		return true
+	}
+	return allowRemote && !explicitLocalCachePath(value) && normalizeCacheURLAfterRedaction(value, false) == norm
 }
 
 func (c *ObjectCache) saveMeta(repoDir string, meta *cacheMeta) error {
@@ -486,6 +496,16 @@ func (c *ObjectCache) ensureCacheEntry(
 	return c.saveMeta(repoDir, meta)
 }
 
+func (c *ObjectCache) cacheMetaMatchesRepo(value, repoDir string) bool {
+	if c.repoPath(normalizeCacheURLAfterRedaction(value, localCachePath(value))) == repoDir {
+		return true
+	}
+	if explicitLocalCachePath(value) {
+		return false
+	}
+	return c.repoPath(normalizeCacheURLAfterRedaction(value, false)) == repoDir
+}
+
 // List returns every usable cache namespace. Ordering is by URL for stable
 // output.
 func (c *ObjectCache) List() ([]CacheEntry, error) {
@@ -507,10 +527,10 @@ func (c *ObjectCache) List() ([]CacheEntry, error) {
 			continue
 		}
 		safeURL := meta.URL
-		if c.repoPath(normalizeCacheURLAfterRedaction(safeURL, localCachePath(safeURL))) != repoDir {
+		if !c.cacheMetaMatchesRepo(safeURL, repoDir) {
 			safeURL = RedactURL(meta.URL)
 		}
-		if c.repoPath(normalizeCacheURLAfterRedaction(safeURL, localCachePath(safeURL))) != repoDir {
+		if !c.cacheMetaMatchesRepo(safeURL, repoDir) {
 			// A namespace keyed by an older URL normalization is unusable
 			// under the current key. Hide it instead of advertising an entry
 			// that Remove cannot match.
@@ -547,14 +567,12 @@ func (c *ObjectCache) Remove(url string) error {
 	}
 	var meta cacheMeta
 	if err := jsonio.Load(c.metaPath(repoDir), &meta); err == nil && meta.URL != "" {
-		metaNorm := normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL))
-		if c.repoPath(metaNorm) != repoDir {
-			if red := RedactURL(meta.URL); c.repoPath(normalizeCacheURLAfterRedaction(red, localCachePath(red))) == repoDir {
-				metaNorm = normalizeCacheURLAfterRedaction(red, localCachePath(red))
+		allowRemote := cacheURLAllowsRemote(url)
+		if !cacheURLMatchesNorm(meta.URL, norm, allowRemote) {
+			red := RedactURL(meta.URL)
+			if !cacheURLMatchesNorm(red, norm, allowRemote) {
+				return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, RedactURL(meta.URL), RedactURL(url))
 			}
-		}
-		if metaNorm != norm {
-			return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, RedactURL(meta.URL), RedactURL(url))
 		}
 	}
 	if err := fs.RemoveAll(repoDir); err != nil {

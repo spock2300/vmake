@@ -205,19 +205,27 @@ func TestCheckScriptTrustRedactsMalformedOriginCredentials(t *testing.T) {
 	tmp, _ := setupTrustRepo(t)
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Origin: api.SourceRemote}
-	for i, raw := range []string{
-		"alice:secret@example.invalid/repo.git",
-		"user:secret@host:org/repo@foo.git",
-		"//alice:secret@host/repo",
-		"https//alice:secret@example.invalid/repo.git",
+	for i, tc := range []struct {
+		raw     string
+		secrets []string
+	}{
+		{"alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+		{"user:secret@host:org/repo@foo.git", []string{"user", "secret"}},
+		{"//alice:secret@host/repo", []string{"alice", "secret"}},
+		{"https//alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+		{"http:/leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"http:///leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"@leakuser:super-secret@127.0.0.1:1/repo.git", []string{"leakuser", "super-secret"}},
+		{"foo//leakuser@host/path", []string{"leakuser"}},
+		{"//leakuser:super-secret@Host/repo.git", []string{"leakuser", "super-secret"}},
 	} {
 		cloneDir := filepath.Join(tmp, "repos", "testrepo")
-		runGitLine(t, cloneDir, "remote", "set-url", "origin", raw)
+		runGitLine(t, cloneDir, "remote", "set-url", "origin", tc.raw)
 		err := testApp(t).checkScriptTrust(src, true)
 		if err == nil {
 			t.Fatalf("case%d checkScriptTrust unexpectedly succeeded", i)
 		}
-		for _, secret := range []string{"alice", "secret", "user"} {
+		for _, secret := range tc.secrets {
 			if strings.Contains(err.Error(), secret) {
 				t.Fatalf("case%d trust error leaked %q: %v", i, secret, err)
 			}
@@ -229,7 +237,7 @@ func TestCheckScriptTrustRedactsMalformedOriginCredentials(t *testing.T) {
 		if err == nil {
 			t.Fatalf("case%d remoteScriptTrustChecker unexpectedly succeeded", i)
 		}
-		for _, secret := range []string{"alice", "secret", "user"} {
+		for _, secret := range tc.secrets {
 			if strings.Contains(err.Error(), secret) {
 				t.Fatalf("case%d checker error leaked %q: %v", i, secret, err)
 			}
