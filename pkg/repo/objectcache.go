@@ -63,6 +63,7 @@ type cacheMeta struct {
 	LastUsed   time.Time                  `json:"lastUsed,omitempty"`
 	RefCommits map[string]string          `json:"refCommits,omitempty"`
 	Commits    map[string]cacheCommitMeta `json:"commits,omitempty"`
+	redacted   bool
 }
 
 type cacheCommitMeta struct {
@@ -76,6 +77,7 @@ func newCacheMeta(url string) *cacheMeta {
 		URL:        RedactURL(url),
 		RefCommits: map[string]string{},
 		Commits:    map[string]cacheCommitMeta{},
+		redacted:   true,
 	}
 }
 
@@ -126,8 +128,12 @@ func normalizeCacheURL(raw string) string {
 	if trimmed == "" {
 		return ""
 	}
-	local := localCachePath(trimmed)
 	s := RedactURL(trimmed)
+	local := localCachePath(trimmed) && s == trimmed
+	return normalizeCacheURLAfterRedaction(s, local)
+}
+
+func normalizeCacheURLAfterRedaction(s string, local bool) string {
 	s = strings.TrimRight(s, "/")
 	// A trailing ".git" is cosmetic for network URLs and scp-style remotes.
 	// Local paths are real filesystem identities: /tmp/repo and /tmp/repo.git
@@ -137,17 +143,27 @@ func normalizeCacheURL(raw string) string {
 		s = strings.TrimRight(s, "/")
 	}
 	if i := strings.Index(s, "://"); i >= 0 {
-		rest := s[i+3:]
-		authority, path := rest, ""
-		if j := strings.IndexAny(rest, "/?#"); j >= 0 {
-			authority, path = rest[:j], rest[j:]
-		}
-		authority = lowerHostPrefix(authority)
-		s = s[:i+3] + authority + path
+		s = s[:i+3] + lowerAuthority(s[i+3:])
 	} else if !local {
-		s = lowerHostPrefix(s)
+		switch {
+		case strings.HasPrefix(s, "//"):
+			s = "//" + lowerAuthority(s[2:])
+		case isInvalidSchemeDoubleSlashURL(s):
+			j := strings.Index(s, "//")
+			s = s[:j+2] + lowerAuthority(s[j+2:])
+		default:
+			s = lowerHostPrefix(s)
+		}
 	}
 	return s
+}
+
+func lowerAuthority(rest string) string {
+	cut := len(rest)
+	if j := strings.IndexAny(rest, "/?#"); j >= 0 {
+		cut = j
+	}
+	return lowerHostPrefix(rest[:cut]) + rest[cut:]
 }
 
 func localCachePath(value string) bool {
@@ -157,34 +173,77 @@ func localCachePath(value string) bool {
 	if strings.Contains(value, "://") {
 		return false
 	}
-	if filepath.IsAbs(value) || strings.HasPrefix(value, ".") {
-		return true
-	}
-	if volume := filepath.VolumeName(value); volume != "" {
-		return true
-	}
-	return !isSCPLikeURL(value)
-}
-
-func isSCPLikeURL(value string) bool {
-	if strings.Contains(value, "://") {
+	if strings.HasPrefix(value, "//") && !strings.HasPrefix(value, "///") {
 		return false
 	}
 	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") ||
-		strings.HasPrefix(value, `.\`) || strings.HasPrefix(value, `..\`) {
+		strings.HasPrefix(value, `.\`) || strings.HasPrefix(value, `..\`) || strings.HasPrefix(value, `\\`) {
+		return true
+	}
+	if hasWindowsDrive(value) || filepath.VolumeName(value) != "" {
+		return true
+	}
+	if isInvalidSchemeDoubleSlashURL(value) {
 		return false
 	}
-	if len(value) >= 3 && ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' && (value[2] == '/' || value[2] == '\\') {
+	if strings.Contains(value, ":") {
 		return false
 	}
-	at := strings.LastIndexByte(value, '@')
-	if at <= 0 {
+	if slash := strings.IndexByte(value, '/'); slash > 0 && strings.Contains(value[:slash], ".") {
 		return false
 	}
-	if strings.ContainsAny(value[:at], `/\`) {
+	return true
+}
+
+func hasWindowsDrive(value string) bool {
+	return len(value) >= 3 && ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' && (value[2] == '/' || value[2] == '\\')
+}
+
+func isInvalidSchemeDoubleSlashURL(value string) bool {
+	if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
 		return false
 	}
-	return strings.Contains(value[at+1:], ":")
+	j := strings.Index(value, "//")
+	if j <= 1 || !validSchemeName(value[:j]) {
+		return false
+	}
+	switch strings.ToLower(value[:j]) {
+	case "http", "https", "ssh", "git", "file", "ftp", "ftps", "sftp", "git+ssh", "ssh+git":
+		return true
+	}
+	rest := value[j+2:]
+	cut := len(rest)
+	if k := strings.IndexAny(rest, "/?#"); k >= 0 {
+		cut = k
+	}
+	authority := rest[:cut]
+	at := strings.LastIndexByte(authority, '@')
+	if at < 0 {
+		return false
+	}
+	if at == 0 || strings.Contains(authority[:at], ":") {
+		return true
+	}
+	return strings.ContainsAny(authority[at+1:], ".:")
+}
+
+func validSchemeName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 0 {
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+				return false
+			}
+			continue
+		}
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // lowerHostPrefix lowercases the host portion of an authority or scp-style
@@ -195,7 +254,7 @@ func lowerHostPrefix(s string) string {
 			return strings.ToLower(s[:end+1]) + s[end+1:]
 		}
 	}
-	if i := strings.IndexByte(s, ':'); i >= 0 {
+	if i := strings.IndexAny(s, ":/"); i >= 0 {
 		return strings.ToLower(s[:i]) + s[i:]
 	}
 	return strings.ToLower(s)
@@ -265,17 +324,24 @@ func (c *ObjectCache) entry(norm, url string) (*cacheMeta, string, bool) {
 	if meta.Layout != objectCacheLayout || meta.URL == "" {
 		return nil, repoDir, false
 	}
-	meta.URL = RedactURL(meta.URL)
-	if normalizeCacheURL(meta.URL) != norm {
-		return nil, repoDir, false
+	if normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL)) != norm {
+		meta.URL = RedactURL(meta.URL)
+		if normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL)) != norm {
+			return nil, repoDir, false
+		}
 	}
+	meta.redacted = true
 	return &meta, repoDir, true
 }
 
 func (c *ObjectCache) saveMeta(repoDir string, meta *cacheMeta) error {
 	meta.Layout = objectCacheLayout
-	if meta.URL != "" {
-		meta.URL = RedactURL(meta.URL)
+	if meta.URL != "" && !meta.redacted {
+		safe := normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL))
+		if c.repoPath(safe) != repoDir {
+			meta.URL = RedactURL(meta.URL)
+		}
+		meta.redacted = true
 	}
 	return jsonio.Save(c.metaPath(repoDir), meta)
 }
@@ -440,8 +506,11 @@ func (c *ObjectCache) List() ([]CacheEntry, error) {
 		if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil || meta.URL == "" {
 			continue
 		}
-		safeURL := RedactURL(meta.URL)
-		if c.repoPath(normalizeCacheURL(safeURL)) != repoDir {
+		safeURL := meta.URL
+		if c.repoPath(normalizeCacheURLAfterRedaction(safeURL, localCachePath(safeURL))) != repoDir {
+			safeURL = RedactURL(meta.URL)
+		}
+		if c.repoPath(normalizeCacheURLAfterRedaction(safeURL, localCachePath(safeURL))) != repoDir {
 			// A namespace keyed by an older URL normalization is unusable
 			// under the current key. Hide it instead of advertising an entry
 			// that Remove cannot match.
@@ -478,7 +547,13 @@ func (c *ObjectCache) Remove(url string) error {
 	}
 	var meta cacheMeta
 	if err := jsonio.Load(c.metaPath(repoDir), &meta); err == nil && meta.URL != "" {
-		if normalizeCacheURL(meta.URL) != norm {
+		metaNorm := normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL))
+		if c.repoPath(metaNorm) != repoDir {
+			if red := RedactURL(meta.URL); c.repoPath(normalizeCacheURLAfterRedaction(red, localCachePath(red))) == repoDir {
+				metaNorm = normalizeCacheURLAfterRedaction(red, localCachePath(red))
+			}
+		}
+		if metaNorm != norm {
 			return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, RedactURL(meta.URL), RedactURL(url))
 		}
 	}

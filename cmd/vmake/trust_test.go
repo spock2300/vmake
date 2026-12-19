@@ -198,6 +198,45 @@ func TestRepoTrustUsesOriginURL(t *testing.T) {
 	}
 }
 
+func TestCheckScriptTrustRedactsMalformedOriginCredentials(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	tmp, _ := setupTrustRepo(t)
+	t.Setenv("VMAKE_TRUST_ALL", "")
+	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Origin: api.SourceRemote}
+	for i, raw := range []string{
+		"alice:secret@example.invalid/repo.git",
+		"user:secret@host:org/repo@foo.git",
+		"//alice:secret@host/repo",
+		"https//alice:secret@example.invalid/repo.git",
+	} {
+		cloneDir := filepath.Join(tmp, "repos", "testrepo")
+		runGitLine(t, cloneDir, "remote", "set-url", "origin", raw)
+		err := testApp(t).checkScriptTrust(src, true)
+		if err == nil {
+			t.Fatalf("case%d checkScriptTrust unexpectedly succeeded", i)
+		}
+		for _, secret := range []string{"alice", "secret", "user"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("case%d trust error leaked %q: %v", i, secret, err)
+			}
+		}
+		if !strings.Contains(err.Error(), "--url") {
+			t.Fatalf("case%d trust error missing --url guidance: %v", i, err)
+		}
+		err = testApp(t).remoteScriptTrustChecker(src)
+		if err == nil {
+			t.Fatalf("case%d remoteScriptTrustChecker unexpectedly succeeded", i)
+		}
+		for _, secret := range []string{"alice", "secret", "user"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("case%d checker error leaked %q: %v", i, secret, err)
+			}
+		}
+	}
+}
+
 func TestRepoTrustWithoutOriginRejected(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")

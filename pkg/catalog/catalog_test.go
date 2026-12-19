@@ -59,6 +59,20 @@ func TestCatalogScriptUsesTheInjectedLoader(t *testing.T) {
 	}
 }
 
+func TestTrustHintsIncludeExplicitURLMigration(t *testing.T) {
+	const want = "vmake repo trust demo --url <origin-url>"
+	_, err := LoadPackageScript(buildscript.Source{Repo: "demo", Origin: api.SourceRemote}, func(string) (bool, error) { return false, nil })
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("LoadPackageScript trust error = %v, want %q", err, want)
+	}
+	if got := TrustWarning("demo", "native"); !strings.Contains(got, want) {
+		t.Fatalf("TrustWarning(native) = %q, want %q", got, want)
+	}
+	if got := TrustWarning("demo", "registry"); !strings.Contains(got, want) {
+		t.Fatalf("TrustWarning(registry) = %q, want %q", got, want)
+	}
+}
+
 type fakeRepo struct {
 	exists   map[string]bool
 	native   map[string]bool

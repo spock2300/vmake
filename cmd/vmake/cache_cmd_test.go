@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,5 +49,60 @@ func TestCacheListRedactsCredentials(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "https://example.invalid/repo.git") {
 		t.Fatalf("cache list missing redacted URL: %s", stdout.String())
+	}
+}
+
+func TestCacheListMalformedCredentialURLsDoNotLeak(t *testing.T) {
+	cases := []struct {
+		raw     string
+		secrets []string
+	}{
+		{"alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+		{"user:secret@host:org/repo@foo.git", []string{"user", "secret"}},
+		{"user:pass@host:path@tag", []string{"user", "pass"}},
+		{"user:pass@host:path/with/@tag", []string{"user", "pass"}},
+		{"//alice:secret@host/repo", []string{"alice", "secret"}},
+		{"user:secret@host", []string{"user", "secret"}},
+		{"https//alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+	}
+	for i, tc := range cases {
+		t.Run(fmt.Sprintf("case%d", i), func(t *testing.T) {
+			cacheDir := t.TempDir()
+			t.Setenv("VMAKE_CACHE", cacheDir)
+			t.Setenv("VMAKE_HOME", t.TempDir())
+			oc := repo.NewObjectCache(cacheDir)
+			repoDir := oc.RepoDir(tc.raw)
+			if err := os.MkdirAll(repoDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			meta, err := json.Marshal(map[string]any{
+				"layout":     1,
+				"url":        tc.raw,
+				"refCommits": map[string]any{},
+				"commits": map[string]any{
+					strings.Repeat("a", 40): map[string]any{"fetchedAt": "2026-01-01T00:00:00Z"},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), meta, 0644); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			if code := run([]string{"cache", "list"}, &stdout, &stderr, runEnv{}); code != 0 {
+				t.Fatalf("cache list exit %d: %s", code, stderr.String())
+			}
+			combined := stdout.String() + stderr.String()
+			for _, secret := range tc.secrets {
+				if strings.Contains(combined, secret) {
+					t.Fatalf("cache list leaked %q: %s", secret, combined)
+				}
+			}
+			want := repo.RedactURL(tc.raw)
+			if !strings.Contains(stdout.String(), want) {
+				t.Fatalf("cache list missing redacted URL %q: %s", want, stdout.String())
+			}
+		})
 	}
 }

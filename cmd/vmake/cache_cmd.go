@@ -36,7 +36,7 @@ func (app *cliApp) newCacheListCmd() *cobra.Command {
 				if !entry.LastUsed.IsZero() {
 					lastUsed = entry.LastUsed.UTC().Format("2006-01-02 15:04:05")
 				}
-				app.printf("%s\n  path: %s\n  commits: %d\n  last used: %s\n", repo.RedactURL(entry.URL), entry.Path, entry.Commits, lastUsed)
+				app.printf("%s\n  path: %s\n  commits: %d\n  last used: %s\n", entry.URL, entry.Path, entry.Commits, lastUsed)
 			}
 		},
 	}

@@ -22,24 +22,53 @@ func TestRedactURL(t *testing.T) {
 		{"https://example.invalid/repo.git", "https://example.invalid/repo.git"},
 		{"https://alice:super-secret@example.invalid/repo.git", "https://example.invalid/repo.git"},
 		{"https://token@github.com/org/repo", "https://github.com/org/repo"},
+		{"https://@example.invalid/repo", "https://example.invalid/repo"},
+		{"https://token@", "https://"},
+		{"https://alice:secret@", "https://"},
 		{"ssh://git@Host:2222/x/y.git", "ssh://Host:2222/x/y.git"},
 		{"https://user:pass@[2001:db8::1]:8443/repo", "https://[2001:db8::1]:8443/repo"},
+		{"https://@[2001:db8::1]:443/repo", "https://[2001:db8::1]:443/repo"},
 		{"https://user:p@ss@host/repo", "https://host/repo"},
 		{"https://user:pass@host", "https://host"},
 		{"://user:pass@host/x", "://host/x"},
 		{"http://user:pass@host/path@foo", "http://host/path@foo"},
+		{"//alice:secret@host/repo", "//host/repo"},
+		{"//user:pass@Host:8443/repo", "//Host:8443/repo"},
+		{"//@host/repo", "//host/repo"},
+		{"//token@", "//"},
+		{"//server/share/lib@V1", "//server/share/lib@V1"},
+		{"///tmp/lib@V1", "///tmp/lib@V1"},
+		{"https//alice:secret@example.invalid/repo.git", "https//example.invalid/repo.git"},
+		{"HTTPS//user:pass@Host/repo", "HTTPS//Host/repo"},
+		{"alice:secret@example.invalid/repo.git", "example.invalid/repo.git"},
+		{"user:secret@host:org/repo@foo.git", "host:org/repo@foo.git"},
+		{"user:pass@host:path@tag", "host:path@tag"},
+		{"user:pass@host:path/with/@tag", "host:path/with/@tag"},
+		{"user:secret@host", "host"},
+		{"user:secret@", ""},
+		{"user:p@ss@host:path", "host:path"},
 		{"git@github.com:user/repo.git", "github.com:user/repo.git"},
 		{"user:pass@host:path/repo.git", "host:path/repo.git"},
 		{"user@[::1]:repo", "[::1]:repo"},
+		{"user:pass@[2001:db8::1]:repo/path@tag", "[2001:db8::1]:repo/path@tag"},
+		{"@host/path", "host/path"},
+		{"@host:path", "host:path"},
 		{"/tmp/lib@V1", "/tmp/lib@V1"},
 		{"/data/user@host/repo", "/data/user@host/repo"},
 		{"/tmp/foo@bar:baz", "/tmp/foo@bar:baz"},
 		{"./lib@v1", "./lib@v1"},
+		{"../lib@v1", "../lib@v1"},
+		{`\.\lib@v1`, `\.\lib@v1`},
+		{`..\lib@v1`, `..\lib@v1`},
 		{"relative/path@tag", "relative/path@tag"},
+		{"dir/lib@v1", "dir/lib@v1"},
+		{"@v1", "@v1"},
 		{"lib@v1", "lib@v1"},
 		{`C:\repo\lib@V1`, `C:\repo\lib@V1`},
 		{"C:/repo/lib@V1", "C:/repo/lib@V1"},
+		{`\\server\share\lib@V1`, `\\server\share\lib@V1`},
 		{"file:///tmp/user@host/repo", "file:///tmp/user@host/repo"},
+		{"file://alice:secret@host/tmp/repo", "file://host/tmp/repo"},
 		{"user@host", "user@host"},
 	}
 	for _, tt := range cases {
@@ -69,6 +98,96 @@ func TestNormalizeCacheURLRedactsCredentials(t *testing.T) {
 	}
 	if got := normalizeCacheURL("/data/user@host/repo.git"); got != "/data/user@host/repo.git" {
 		t.Errorf("normalizeCacheURL(local) = %q", got)
+	}
+	normCases := map[string]string{
+		"alice:secret@example.invalid/repo.git":         "example.invalid/repo",
+		"bob:other@Example.Invalid/repo/":               "example.invalid/repo",
+		"user:secret@host:org/repo@foo.git":             "host:org/repo@foo",
+		"user:pass@host:path@tag":                       "host:path@tag",
+		"user:pass@host:path/with/@tag":                 "host:path/with/@tag",
+		"//alice:secret@Host/repo.git":                  "//host/repo",
+		"https//alice:secret@Example.Invalid/repo.git":  "https//example.invalid/repo",
+		"https://alice:secret@example.invalid/repo.git": "https://example.invalid/repo",
+		"user:secret@Host":                              "host",
+		"/data/user@host/repo.git":                      "/data/user@host/repo.git",
+		"relative/path@tag":                             "relative/path@tag",
+	}
+	for raw, want := range normCases {
+		if got := normalizeCacheURL(raw); got != want {
+			t.Errorf("normalizeCacheURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestObjectCacheMalformedCredentialURLsDoNotLeak(t *testing.T) {
+	requireGit(t)
+	cases := []struct {
+		raw     string
+		secrets []string
+	}{
+		{"alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+		{"user:secret@host:org/repo@foo.git", []string{"user", "secret"}},
+		{"user:pass@host:path@tag", []string{"user", "pass"}},
+		{"user:pass@host:path/with/@tag", []string{"user", "pass"}},
+		{"//alice:secret@host/repo", []string{"alice", "secret"}},
+		{"user:secret@host", []string{"user", "secret"}},
+		{"https//alice:secret@example.invalid/repo.git", []string{"alice", "secret"}},
+	}
+	for i, tc := range cases {
+		t.Run(fmt.Sprintf("case%d", i), func(t *testing.T) {
+			c := NewObjectCache(t.TempDir())
+			repoDir, meta, _, err := c.ensureRepo(context.Background(), normalizeCacheURL(tc.raw), tc.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.saveMeta(repoDir, meta); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(repoDir, "vmake-cache.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertNoSecrets(t, "meta.URL", meta.URL, tc.secrets...)
+			assertNoSecrets(t, "vmake-cache.json", string(data), tc.secrets...)
+			entries, err := c.List()
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("List = %+v, %v", entries, err)
+			}
+			wantURL := RedactURL(tc.raw)
+			if entries[0].URL != wantURL {
+				t.Fatalf("List URL = %q, want %q", entries[0].URL, wantURL)
+			}
+			assertNoSecrets(t, "List", entries[0].URL, tc.secrets...)
+			entryJSON, err := json.Marshal(entries)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertNoSecrets(t, "List JSON", string(entryJSON), tc.secrets...)
+
+			other := "other:top-secret@elsewhere.invalid/repo.git"
+			if meta2, _, ok := c.lookup(tc.raw); !ok {
+				t.Fatalf("lookup(%q) missed", tc.raw)
+			} else {
+				assertNoSecrets(t, "lookup meta.URL", meta2.URL, tc.secrets...)
+			}
+			metaData, _ := json.Marshal(newCacheMeta(other))
+			if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), metaData, 0644); err != nil {
+				t.Fatal(err)
+			}
+			removeErr := c.Remove(tc.raw)
+			if removeErr == nil {
+				t.Fatal("Remove accepted mismatched malformed metadata")
+			}
+			assertNoSecrets(t, "Remove mismatch error", removeErr.Error(), append(tc.secrets, "other", "top-secret")...)
+			if err := os.RemoveAll(repoDir); err != nil {
+				t.Fatal(err)
+			}
+			missing := c.Remove(tc.raw)
+			if missing == nil {
+				t.Fatal("Remove accepted missing malformed namespace")
+			}
+			assertNoSecrets(t, "Remove missing error", missing.Error(), tc.secrets...)
+		})
 	}
 }
 
@@ -226,6 +345,20 @@ func TestGitErrorAndLogsRedactCredentials(t *testing.T) {
 		assertNoSecrets(t, "cache error", err.Error(), "alice", "super-secret")
 	}
 	assertNoSecrets(t, "cache log", buf.String(), "alice", "super-secret")
+
+	for _, raw := range []string{
+		"https//alice:super-secret@example.invalid/repo.git",
+		"//alice:super-secret@127.0.0.1:1/repo.git",
+		"alice:super-secret@127.0.0.1:1/repo.git",
+		"leakuser:super-secret@127.0.0.1:1/repo.git",
+	} {
+		_, err := ListRemoteTagsContext(context.Background(), []string{raw})
+		if err == nil {
+			t.Fatalf("ListRemoteTagsContext(%q) unexpectedly succeeded", raw)
+		}
+		assertNoSecrets(t, "malformed git error", err.Error(), "super-secret")
+		assertNoSecrets(t, "malformed git error", err.Error(), "alice", "leakuser")
+	}
 }
 
 func assertNoSecrets(t *testing.T, label, text string, secrets ...string) {

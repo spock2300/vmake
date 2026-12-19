@@ -212,7 +212,7 @@ func LoadPackageScript(src buildscript.Source, repoTrusted func(repoName string)
 				return nil
 			}
 		}
-		return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s'", loadSrc.Repo, loadSrc.Repo)
+		return fmt.Errorf("repository %q is not trusted; run 'vmake repo trust %s --url <origin-url>'", loadSrc.Repo, loadSrc.Repo)
 	})
 }
 
@@ -278,7 +278,7 @@ func SearchRegistryRepo(env Env, repoName string, opts SearchOptions, statuses *
 				} else if trusted {
 					details = true
 				} else {
-					warnings = append(warnings, fmt.Sprintf("repository %q is not trusted; package details omitted (run 'vmake repo trust %s')", repoName, repoName))
+					warnings = append(warnings, fmt.Sprintf("repository %q is not trusted; package details omitted (run 'vmake repo trust %s --url <origin-url>')", repoName, repoName))
 				}
 			}
 		}
@@ -351,7 +351,7 @@ func SearchNativeRepo(env Env, repoName string, opts SearchOptions, statuses *St
 				} else if trusted, err := env.RepoTrusted(repoName); err != nil {
 					warnings = append(warnings, fmt.Sprintf("%s/%s: %v", repoName, name, err))
 				} else if !trusted {
-					warnings = append(warnings, fmt.Sprintf("native package %q is not trusted; details omitted (run 'vmake repo trust %s')", repoName+"/"+name, repoName))
+					warnings = append(warnings, fmt.Sprintf("native package %q is not trusted; details omitted (run 'vmake repo trust %s --url <origin-url>')", repoName+"/"+name, repoName))
 				} else if w := env.loadSearchMetadata(&entry, repoName, name, filepath.Join(root, "src", "build.go"), state.Commit, true, false, state); w != "" {
 					warnings = append(warnings, w)
 				}
@@ -427,9 +427,9 @@ func AddRequiresSnippet(repoName, pkgName, version string) string {
 
 func TrustWarning(repoName, source string) string {
 	if source == resolver.SourceKindNative.String() {
-		return fmt.Sprintf("native repository %q is not trusted; run 'vmake repo trust %s'", repoName, repoName)
+		return fmt.Sprintf("native repository %q is not trusted; run 'vmake repo trust %s --url <origin-url>'", repoName, repoName)
 	}
-	return fmt.Sprintf("build.go is not trusted; run 'vmake repo trust %s'", repoName)
+	return fmt.Sprintf("build.go is not trusted; run 'vmake repo trust %s --url <origin-url>'", repoName)
 }
 
 type Catalog struct {
