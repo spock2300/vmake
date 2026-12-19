@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/jsonio"
@@ -68,11 +69,11 @@ func (s *Store) verify(kind, name, url string, acquire func(string) (*flock.File
 	if err != nil {
 		return false, err
 	}
-	record, ok := data.Records[keyOf(kind, name)]
-	if !ok {
+	if url == "" {
 		return false, nil
 	}
-	if url != "" && record.URL != url {
+	record, ok := data.Records[keyOf(kind, name)]
+	if !ok || record.URL == "" || record.URL != url {
 		return false, nil
 	}
 	return true, nil
@@ -80,6 +81,9 @@ func (s *Store) verify(kind, name, url string, acquire func(string) (*flock.File
 
 func (s *Store) Trust(kind, name, url string) error {
 	if err := validateKey(kind, name); err != nil {
+		return err
+	}
+	if err := validateURL(url); err != nil {
 		return err
 	}
 	return s.update(func(data *file) {
@@ -171,6 +175,18 @@ func validateKey(kind, name string) error {
 	}
 	if strings.ContainsAny(kind, ":@") || strings.ContainsAny(name, ":@") {
 		return fmt.Errorf("trust kind and name must not contain ':' or '@'")
+	}
+	return nil
+}
+
+func validateURL(url string) error {
+	if strings.TrimSpace(url) == "" {
+		return fmt.Errorf("trust URL is required; pass the repository origin URL")
+	}
+	for _, r := range url {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return fmt.Errorf("trust URL must not contain whitespace or control characters")
+		}
 	}
 	return nil
 }

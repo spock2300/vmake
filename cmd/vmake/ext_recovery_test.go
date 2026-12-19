@@ -42,6 +42,11 @@ func TestExtensionBootstrapChild(t *testing.T) {
 		t.Fatal("missing command arguments")
 	}
 	vmakeDir = dir
+	if os.Getenv("VMAKE_HOME") == "" {
+		if err := os.Setenv("VMAKE_HOME", dir); err != nil {
+			t.Fatal(err)
+		}
+	}
 	os.Args = append([]string{"vmake"}, os.Args[separator+1:]...)
 	main()
 	os.Exit(0)

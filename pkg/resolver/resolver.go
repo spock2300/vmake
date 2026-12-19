@@ -983,7 +983,7 @@ func (r *Resolver) resolveNativeContainerWithURL(containerID, repoName, modName,
 		if r.lockPolicy.Offline {
 			return nil, fmt.Errorf("offline mode: cannot list tags for %s without network", containerID)
 		}
-		vlog.Verbose("  %s: listing versions from %s", containerID, strings.Join(urls, ", "))
+		vlog.Verbose("  %s: listing versions from %s", containerID, strings.Join(redactURLs(urls), ", "))
 		tags, err := repo.ListRemoteTagsContext(r.ctx, urls)
 		if err != nil {
 			return nil, fmt.Errorf("list tags for %s: %w", containerID, err)
@@ -1400,4 +1400,12 @@ func appendUnique(list []string, item string) []string {
 
 func topologicalSort(packages map[string]*PackageNode) ([]string, error) {
 	return toposort.TopologicalSort(packages, func(n *PackageNode) []string { return n.Deps })
+}
+
+func redactURLs(urls []string) []string {
+	out := make([]string, len(urls))
+	for i, raw := range urls {
+		out[i] = repo.RedactURL(raw)
+	}
+	return out
 }

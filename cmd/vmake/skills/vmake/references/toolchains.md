@@ -85,7 +85,9 @@ built-in `host` intentionally uses Apple clang (`cc`/`c++`) and leaves
 ## Extension toolchains
 
 A toolchain is declared by a `toolchain.json` in an immediate subdirectory of a
-registered extension repository. The repository must be trusted; a
+registered extension repository. The repository must be trusted and have a
+readable non-empty origin URL (missing/unreadable origin fails closed; fix the
+origin or re-add the extension and run `vmake ext trust <name>`); a
 project-local `toolchain.json` alone is not scanned. Plugins can also register
 a toolchain dynamically via `RegisterToolchain`. The file can declare
 installable archives:
@@ -210,7 +212,10 @@ declared toolchain that has an `installations` entry for the current host,
 reuses already installed directories, and skips entries for other hosts.
 `vmake ext add` and `vmake ext update` still do not download archives; they
 only fetch Git files and LFS pointers. `ext provision` does not execute plugin
-code.
+code. `vmake` stores extensions/toolchains under `VMAKE_HOME` (default
+`~/.vmake`); tests must isolate it with a temporary directory. `VMAKE_TRUST_ALL=1`
+is honored only with an existing absolute non-default `VMAKE_HOME` and warns
+once on stderr; otherwise trust checks fail closed.
 
 ## Inside build.go
 

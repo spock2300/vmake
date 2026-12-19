@@ -71,9 +71,20 @@ func TestRunUsesEnvVmakeDir(t *testing.T) {
 		t.Fatalf("getReposDir() = %q, want the invocation root", got)
 	}
 
+	t.Setenv("VMAKE_HOME", "")
 	newTestApp(runEnv{})
 	if vmakeDir != defaultVmakeDir {
 		t.Fatalf("vmakeDir = %q, want the process default %q", vmakeDir, defaultVmakeDir)
+	}
+	envDir := t.TempDir()
+	t.Setenv("VMAKE_HOME", envDir)
+	newTestApp(runEnv{})
+	if vmakeDir != envDir {
+		t.Fatalf("vmakeDir = %q, want VMAKE_HOME %q", vmakeDir, envDir)
+	}
+	newTestApp(runEnv{VmakeDir: dir})
+	if vmakeDir != dir {
+		t.Fatalf("runEnv.VmakeDir did not override VMAKE_HOME: %q", vmakeDir)
 	}
 	if app.root == nil {
 		t.Fatal("app has no command tree")

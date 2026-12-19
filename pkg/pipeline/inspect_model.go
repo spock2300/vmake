@@ -12,6 +12,7 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
+	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -453,7 +454,7 @@ func collectContainerFacts(ctx *RuntimeContext, needed NeededSet) []ContainerFac
 			Repo:         c.Repo,
 			Version:      c.Version,
 			Commit:       c.Commit,
-			URL:          c.URL,
+			URL:          repo.RedactURL(c.URL),
 			Dir:          c.Dir,
 			ScriptModule: scriptMod,
 			Usages:       usages[id],
@@ -489,7 +490,7 @@ func applyLinkFacts(facts *PackageFacts, link *buildscript.SourceLink) {
 func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts *PackageFacts, overwriteEmptyCommit bool) {
 	if node.Pkg != nil {
 		if urls := node.Pkg.GitURLs(); len(urls) > 0 {
-			facts.URL = urls[0]
+			facts.URL = repo.RedactURL(urls[0])
 		}
 	}
 	if isLocalSourceLink(node) {
@@ -507,12 +508,12 @@ func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.Packag
 func remoteMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts *PackageFacts) {
 	facts.Repo = node.Source.Repo
 	facts.Commit = node.Source.Commit
-	facts.URL = node.Source.URL
+	facts.URL = repo.RedactURL(node.Source.URL)
 
 	if node.IsNative() {
 		c := ctx.DepGraph.Containers[node.Container]
 		if c != nil && facts.URL == "" {
-			facts.URL = c.URL
+			facts.URL = repo.RedactURL(c.URL)
 		}
 		if node.HasOwnGit() {
 			applyOwnGitMetadata(ctx, name, node, facts, false)
@@ -562,6 +563,7 @@ func sourceReference(ctx *RuntimeContext, name string, node *resolver.PackageNod
 }
 
 func sourceMissingMessage(name, url, version string) string {
+	url = repo.RedactURL(url)
 	message := fmt.Sprintf("package %s source is not materialized; the next build will fetch", name)
 	switch {
 	case url != "" && version != "":

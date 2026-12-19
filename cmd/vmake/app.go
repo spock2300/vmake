@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -233,7 +232,19 @@ func exitCodeForFailure(err error) int {
 // owned by cliApp: the process storage root and the log/exec verbosity.
 func resetProcessState(env runEnv) {
 	cachedProjectDir = ""
-	vmakeDir = cmp.Or(env.VmakeDir, defaultVmakeDir)
+	defaultVmakeDir = defaultVmakeHomeDir()
+	vmakeDir = resolveVmakeDir(env)
+	resetTrustAllWarning()
 	vlog.SetLevel(vlog.Normal)
 	exec.SetQuiet(false)
+}
+
+func resolveVmakeDir(env runEnv) string {
+	if env.VmakeDir != "" {
+		return env.VmakeDir
+	}
+	if dir := os.Getenv("VMAKE_HOME"); dir != "" {
+		return dir
+	}
+	return defaultVmakeDir
 }

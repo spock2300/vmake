@@ -1,6 +1,6 @@
 # VMake 扩展插件指南
 
-扩展插件通过 [yaegi](https://github.com/traefik/yaegi) Go 解释器动态加载，扩展 vmake 自身的能力。插件存储在 `~/.vmake/extensions/<repo>/<plugin>/`。无需编译，vmake 启动时即时解释执行插件源码。
+扩展插件通过 [yaegi](https://github.com/traefik/yaegi) Go 解释器动态加载，扩展 vmake 自身的能力。插件存储在 `~/.vmake/extensions/<repo>/<plugin>/`（存储根可用 `VMAKE_HOME` 隔离，解析顺序见 [VMAKE_HOME.md](VMAKE_HOME.md)）。无需编译，vmake 启动时即时解释执行插件源码。
 
 扩展只做三件事：
 
@@ -66,7 +66,8 @@ vmake 在启动时自动发现并用 yaegi 解释执行插件源码，无需编�
 - 扩展工作树有本地修改、未跟踪文件或被忽略的 `.go` 文件不会阻止加载；这些内容随仓库信任一起执行。
 - `vmake ext untrust <name>`/`vmake ext remove <name>` 撤销信任。
 - 扩展 origin URL 变化时视为未信任，需要重新 `vmake ext trust <name>`。
-- `VMAKE_TRUST_ALL=1` 仅用于 CI/测试，会跳过包仓库和扩展仓库的信任检查。
+- 扩展仓库没有 origin URL、origin 读取失败或 origin 为空时 fail-closed：`ext trust`、加载与 `ext provision` 报错并提示修复 origin remote 或重新 `vmake ext add <name> <url>` 后 `vmake ext trust <name>`，不会按名称信任或生成空 URL 记录。
+- `VMAKE_TRUST_ALL=1` 仅用于 CI/测试，且只在设置了绝对、存在、非默认 `$HOME/.vmake` 的隔离 `VMAKE_HOME` 时生效并向 stderr 打印一次 warning；未隔离 `VMAKE_HOME` 时信任检查 fail-closed 返回错误。测试请同时设置临时 `VMAKE_HOME`，不要触碰真实 `~/.vmake`。
 - `plugin.json` 的 `name` 必须是合法命令名；`entry`/`sourceDir` 必须位于插件目录内。`apiVersion` 当前为 `1`，更高版本会被拒绝。
 - `method: "http"` 的工具链必须使用 `https` 且提供 64 位十六进制 `sha256`；下载过程拒绝重定向到非 HTTPS。
 

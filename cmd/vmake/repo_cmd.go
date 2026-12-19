@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -44,10 +45,10 @@ func (app *cliApp) newRepoAddCmd() *cobra.Command {
 			mgr := repo.NewRepoManager(getReposDir())
 			if repoAddNative {
 				fatalErr(mgr.AddNative(name, url))
-				app.printf("Added native repository '%s' with URL template '%s'\n", name, url)
+				app.printf("Added native repository '%s' with URL template '%s'\n", name, repo.RedactURL(url))
 			} else {
 				fatalErr(mgr.Add(name, url))
-				app.printf("Added repository '%s' from %s\n", name, url)
+				app.printf("Added repository '%s' from %s\n", name, repo.RedactURL(url))
 			}
 			if app.confirmTrust(fmt.Sprintf("The repository %q provides build.go scripts that vmake will execute (full system access). Trusting it also trusts all future updates.", name)) {
 				if err := app.addTrustedRepo(name); err != nil {
@@ -68,6 +69,13 @@ func (app *cliApp) newRepoTrustCmd() *cobra.Command {
 		Short: "Trust a repository and its future updates",
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
+			if !cmd.Flags().Changed("url") {
+				fatalErr(app.addTrustedRepo(args[0]))
+				return
+			}
+			if strings.TrimSpace(repoTrustURLFlag) == "" {
+				fatalErr(fmt.Errorf("--url requires a non-empty repository origin URL or native URL template"))
+			}
 			fatalErr(app.addTrustedRepoWithURL(args[0], repoTrustURLFlag))
 		},
 	}

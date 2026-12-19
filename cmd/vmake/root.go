@@ -19,9 +19,13 @@ import (
 )
 
 func init() {
-	homeDir, _ := os.UserHomeDir()
-	defaultVmakeDir = filepath.Join(homeDir, ".vmake")
+	defaultVmakeDir = defaultVmakeHomeDir()
 	vmakeDir = defaultVmakeDir
+}
+
+func defaultVmakeHomeDir() string {
+	homeDir, _ := os.UserHomeDir()
+	return filepath.Join(homeDir, ".vmake")
 }
 
 type RuntimeContext = pipeline.RuntimeContext
@@ -123,7 +127,7 @@ var (
 // Execute is the process entry point: it runs one invocation against the real
 // process streams and exits with its code.
 func Execute() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, runEnv{VmakeDir: vmakeDir, LoadPlugins: true}))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, runEnv{LoadPlugins: true}))
 }
 
 func isSilentResolveCmd(cmd *cobra.Command) bool {

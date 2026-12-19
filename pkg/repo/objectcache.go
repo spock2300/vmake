@@ -73,7 +73,7 @@ type cacheCommitMeta struct {
 func newCacheMeta(url string) *cacheMeta {
 	return &cacheMeta{
 		Layout:     objectCacheLayout,
-		URL:        url,
+		URL:        RedactURL(url),
 		RefCommits: map[string]string{},
 		Commits:    map[string]cacheCommitMeta{},
 	}
@@ -117,16 +117,18 @@ func RepoFileURL(path string) string {
 }
 
 // normalizeCacheURL applies the cache's minimal URL normalization so the same
-// upstream repository maps to one namespace regardless of cosmetic spelling: a
-// trailing slash and a single ".git" suffix are dropped and the host is
-// lowercased. Paths, ports and credentials are otherwise preserved.
+// upstream repository maps to one namespace regardless of cosmetic spelling or
+// credentials: a trailing slash and a single ".git" suffix are dropped, the
+// host is lowercased and userinfo is removed. Local paths may contain '@' and
+// are case-sensitive.
 func normalizeCacheURL(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
 		return ""
 	}
+	local := localCachePath(trimmed)
+	s := RedactURL(trimmed)
 	s = strings.TrimRight(s, "/")
-	local := localCachePath(s)
 	// A trailing ".git" is cosmetic for network URLs and scp-style remotes.
 	// Local paths are real filesystem identities: /tmp/repo and /tmp/repo.git
 	// may be different repositories and must not share a namespace.
@@ -137,22 +139,13 @@ func normalizeCacheURL(raw string) string {
 	if i := strings.Index(s, "://"); i >= 0 {
 		rest := s[i+3:]
 		authority, path := rest, ""
-		if j := strings.Index(rest, "/"); j >= 0 {
+		if j := strings.IndexAny(rest, "/?#"); j >= 0 {
 			authority, path = rest[:j], rest[j:]
 		}
-		if at := strings.LastIndex(authority, "@"); at >= 0 {
-			authority = authority[:at+1] + lowerHostPrefix(authority[at+1:])
-		} else {
-			authority = lowerHostPrefix(authority)
-		}
+		authority = lowerHostPrefix(authority)
 		s = s[:i+3] + authority + path
 	} else if !local {
-		// scp-style "user@host:path": lowercase only the host, never the
-		// userinfo before '@' or the path after ':'. Local paths may legitimately
-		// contain '@' and are case-sensitive.
-		if at := strings.LastIndex(s, "@"); at >= 0 {
-			s = s[:at+1] + lowerHostPrefix(s[at+1:])
-		}
+		s = lowerHostPrefix(s)
 	}
 	return s
 }
@@ -174,22 +167,35 @@ func localCachePath(value string) bool {
 }
 
 func isSCPLikeURL(value string) bool {
-	colon := strings.Index(value, ":")
-	slash := strings.IndexAny(value, `/\\`)
-	if colon <= 0 {
+	if strings.Contains(value, "://") {
 		return false
 	}
-	if slash >= 0 && slash < colon {
+	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "./") || strings.HasPrefix(value, "../") ||
+		strings.HasPrefix(value, `.\`) || strings.HasPrefix(value, `..\`) {
 		return false
 	}
-	return strings.Contains(value[:colon], "@")
+	if len(value) >= 3 && ((value[0] >= 'a' && value[0] <= 'z') || (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' && (value[2] == '/' || value[2] == '\\') {
+		return false
+	}
+	at := strings.LastIndexByte(value, '@')
+	if at <= 0 {
+		return false
+	}
+	if strings.ContainsAny(value[:at], `/\`) {
+		return false
+	}
+	return strings.Contains(value[at+1:], ":")
 }
 
 // lowerHostPrefix lowercases the host portion of an authority or scp-style
-// "host:path" up to the first ':', leaving any port, path or credentials as
-// written.
+// "host:path", preserving any port, path and IPv6 brackets.
 func lowerHostPrefix(s string) string {
-	if i := strings.Index(s, ":"); i >= 0 {
+	if strings.HasPrefix(s, "[") {
+		if end := strings.IndexByte(s, ']'); end >= 0 {
+			return strings.ToLower(s[:end+1]) + s[end+1:]
+		}
+	}
+	if i := strings.IndexByte(s, ':'); i >= 0 {
 		return strings.ToLower(s[:i]) + s[i:]
 	}
 	return strings.ToLower(s)
@@ -234,7 +240,7 @@ func (c *ObjectCache) withLock(ctx context.Context, url string, fn func() error)
 	}
 	norm := normalizeCacheURL(url)
 	if norm == "" {
-		return fmt.Errorf("invalid cache url %q", url)
+		return fmt.Errorf("invalid cache url %q", RedactURL(url))
 	}
 	lock, err := c.lockEntry(ctx, norm)
 	if err != nil {
@@ -256,7 +262,11 @@ func (c *ObjectCache) entry(norm, url string) (*cacheMeta, string, bool) {
 	if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil {
 		return nil, repoDir, false
 	}
-	if meta.Layout != objectCacheLayout || meta.URL == "" || normalizeCacheURL(meta.URL) != norm {
+	if meta.Layout != objectCacheLayout || meta.URL == "" {
+		return nil, repoDir, false
+	}
+	meta.URL = RedactURL(meta.URL)
+	if normalizeCacheURL(meta.URL) != norm {
 		return nil, repoDir, false
 	}
 	return &meta, repoDir, true
@@ -264,6 +274,9 @@ func (c *ObjectCache) entry(norm, url string) (*cacheMeta, string, bool) {
 
 func (c *ObjectCache) saveMeta(repoDir string, meta *cacheMeta) error {
 	meta.Layout = objectCacheLayout
+	if meta.URL != "" {
+		meta.URL = RedactURL(meta.URL)
+	}
 	return jsonio.Save(c.metaPath(repoDir), meta)
 }
 
@@ -346,7 +359,7 @@ func (c *ObjectCache) RecordCommit(ctx context.Context, url, commit string) erro
 func (c *ObjectCache) ensureCommit(ctx context.Context, url, commit string, bestEffort bool) error {
 	return c.ensureCacheEntry(ctx, url, func(norm string) error {
 		if norm == "" || !validCommitID(commit) {
-			return fmt.Errorf("invalid cache request url=%q commit=%q", url, commit)
+			return fmt.Errorf("invalid cache request url=%q commit=%q", RedactURL(url), commit)
 		}
 		return nil
 	}, func(ctx context.Context, repoDir string, meta *cacheMeta) error {
@@ -364,7 +377,7 @@ func (c *ObjectCache) ensureCommit(ctx context.Context, url, commit string, best
 func (c *ObjectCache) EnsureRef(ctx context.Context, url, ref, commit string) error {
 	return c.ensureCacheEntry(ctx, url, func(norm string) error {
 		if norm == "" || ref == "" || !validCommitID(commit) {
-			return fmt.Errorf("invalid cache ref request url=%q ref=%q", url, ref)
+			return fmt.Errorf("invalid cache ref request url=%q ref=%q", RedactURL(url), ref)
 		}
 		return nil
 	}, func(ctx context.Context, repoDir string, meta *cacheMeta) error {
@@ -427,13 +440,14 @@ func (c *ObjectCache) List() ([]CacheEntry, error) {
 		if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil || meta.URL == "" {
 			continue
 		}
-		if c.repoPath(normalizeCacheURL(meta.URL)) != repoDir {
+		safeURL := RedactURL(meta.URL)
+		if c.repoPath(normalizeCacheURL(safeURL)) != repoDir {
 			// A namespace keyed by an older URL normalization is unusable
 			// under the current key. Hide it instead of advertising an entry
 			// that Remove cannot match.
 			continue
 		}
-		out = append(out, CacheEntry{URL: meta.URL, Path: repoDir, LastUsed: meta.LastUsed, Commits: len(meta.Commits)})
+		out = append(out, CacheEntry{URL: safeURL, Path: repoDir, LastUsed: meta.LastUsed, Commits: len(meta.Commits)})
 	}
 	slices.SortFunc(out, func(a, b CacheEntry) int { return cmp.Compare(a.URL, b.URL) })
 	return out, nil
@@ -465,7 +479,7 @@ func (c *ObjectCache) Remove(url string) error {
 	var meta cacheMeta
 	if err := jsonio.Load(c.metaPath(repoDir), &meta); err == nil && meta.URL != "" {
 		if normalizeCacheURL(meta.URL) != norm {
-			return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, meta.URL, url)
+			return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, RedactURL(meta.URL), RedactURL(url))
 		}
 	}
 	if err := fs.RemoveAll(repoDir); err != nil {
@@ -571,7 +585,7 @@ func (c *ObjectCache) ensureRefLocked(ctx context.Context, repoDir, url string, 
 		return nil
 	}
 	spec := "+" + ref + ":" + ref
-	if err := fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s from %s", spec, url), spec); err != nil {
+	if err := fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s from %s", spec, RedactURL(url)), spec); err != nil {
 		return err
 	}
 	got, err := revParseCommitContext(ctx, repoDir, ref)
@@ -611,15 +625,15 @@ func (c *ObjectCache) hasAnchor(ctx context.Context, repoDir, commit string) boo
 }
 
 func (c *ObjectCache) fetchCommitObjects(ctx context.Context, repoDir, url, commit string, bestEffort bool) error {
-	if err := fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s from %s", commit, url), commit); err == nil {
+	if err := fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s from %s", commit, RedactURL(url)), commit); err == nil {
 		return nil
 	} else if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if bestEffort {
-		return fmt.Errorf("cache did not record commit %s from %s", ShortCommit(commit), url)
+		return fmt.Errorf("cache did not record commit %s from %s", ShortCommit(commit), RedactURL(url))
 	}
-	return fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s", url),
+	return fetchShallow(ctx, repoDir, url, fmt.Sprintf("git fetch %s", RedactURL(url)),
 		"+refs/heads/*:refs/remotes/origin/*",
 		"+refs/tags/*:refs/tags/*",
 	)

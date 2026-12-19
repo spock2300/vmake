@@ -12,13 +12,18 @@ import (
 	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gitboundary"
+	"github.com/spock2300/vmake/internal/urlredact"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
 // runGit invokes git with the configuration vmake requires for reproducible
 // checkouts; see internal/gitcmd.
 func runGitCmd(args []string, opts exec.RunOptions) ([]byte, error) {
-	return gitboundary.Run(args, opts)
+	out, err := gitboundary.Run(args, opts)
+	if err != nil {
+		return out, urlredact.RedactError(err, args...)
+	}
+	return out, nil
 }
 
 // gitNetworkTimeout is the timeout for network git operations (clone, fetch,
@@ -89,7 +94,7 @@ func cloneRepo(ctx context.Context, url, dir string, flags []string) error {
 	_, err := runGitCmd(args, networkGitOptions(ctx, ""))
 	if err != nil {
 		fs.RemoveIfExists(dir)
-		return networkGitError(fmt.Sprintf("git clone %s -> %s", url, dir), err)
+		return networkGitError(fmt.Sprintf("git clone %s -> %s", RedactURL(url), dir), err)
 	}
 	return nil
 }
@@ -134,7 +139,7 @@ func FetchShallowRefContext(ctx context.Context, url, dir, localRef, commit stri
 		return target, nil
 	}
 	if commit == "" {
-		return "", fmt.Errorf("cannot fetch %s from %s", localRef, url)
+		return "", fmt.Errorf("cannot fetch %s from %s", localRef, RedactURL(url))
 	}
 	if err := fetchShallowFromContext(ctx, dir, "origin", commit); err != nil {
 		return "", err
@@ -156,7 +161,7 @@ func initRepoContext(ctx context.Context, url, dir string) error {
 // file:// source still runs upload-pack, so --depth 1 is honored and the
 // result is marked shallow exactly as for a network remote.
 func fetchShallowFromContext(ctx context.Context, dir, source string, specs ...string) error {
-	return fetchShallow(ctx, dir, source, fmt.Sprintf("git fetch %s from %s in %s", strings.Join(specs, " "), source, dir), specs...)
+	return fetchShallow(ctx, dir, source, fmt.Sprintf("git fetch %s from %s in %s", strings.Join(specs, " "), RedactURL(source), dir), specs...)
 }
 
 func fetchShallow(ctx context.Context, dir, source, errLabel string, specs ...string) error {
@@ -210,7 +215,7 @@ func ListRemoteTagsContext(ctx context.Context, urls []string) ([]string, error)
 		opts.Quiet = true
 		output, err := runGitCmd([]string{"ls-remote", "--tags", "--refs", url}, opts)
 		if err != nil {
-			return nil, networkGitError(fmt.Sprintf("ls-remote --tags %s", url), err)
+			return nil, networkGitError(fmt.Sprintf("ls-remote --tags %s", RedactURL(url)), err)
 		}
 		var tags []string
 		for line := range strings.SplitSeq(exec.TrimOutput(output), "\n") {
@@ -233,7 +238,7 @@ func ResolveRemoteHeadContext(ctx context.Context, urls []string) (string, error
 		opts.Quiet = true
 		output, err := runGitCmd([]string{"ls-remote", "--symref", url, "HEAD"}, opts)
 		if err != nil {
-			return "", networkGitError(fmt.Sprintf("ls-remote %s HEAD", url), err)
+			return "", networkGitError(fmt.Sprintf("ls-remote %s HEAD", RedactURL(url)), err)
 		}
 		for line := range strings.SplitSeq(exec.TrimOutput(output), "\n") {
 			fields := strings.Fields(line)
@@ -241,7 +246,7 @@ func ResolveRemoteHeadContext(ctx context.Context, urls []string) (string, error
 				return fields[0], nil
 			}
 		}
-		return "", fmt.Errorf("remote HEAD not found on %s", url)
+		return "", fmt.Errorf("remote HEAD not found on %s", RedactURL(url))
 	})
 }
 
@@ -279,7 +284,7 @@ func resolveRemoteRefOne(ctx context.Context, url, ref string) (string, string, 
 	}
 	output, err := runGitCmd(args, opts)
 	if err != nil {
-		return "", "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", url, ref), err)
+		return "", "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", RedactURL(url), ref), err)
 	}
 	remote := make(map[string]string)
 	for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
@@ -314,7 +319,7 @@ func resolveRemoteRefOne(ctx context.Context, url, ref string) (string, string, 
 	if validCommitID(ref) {
 		return ref, "", nil
 	}
-	return "", "", fmt.Errorf("ref %s not found on %s", ref, url)
+	return "", "", fmt.Errorf("ref %s not found on %s", ref, RedactURL(url))
 }
 
 // CheckoutDetachContext checks out an arbitrary commit in a detached HEAD.
@@ -411,7 +416,7 @@ func ResolveRemoteCommitContext(ctx context.Context, url, ref string) (string, e
 	opts.Quiet = true
 	output, err := runGitCmd(args, opts)
 	if err != nil {
-		return "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", url, ref), err)
+		return "", networkGitError(fmt.Sprintf("ls-remote %s (%s)", RedactURL(url), ref), err)
 	}
 	commit := ""
 	for _, line := range strings.Split(exec.TrimOutput(output), "\n") {
@@ -430,7 +435,7 @@ func ResolveRemoteCommitContext(ctx context.Context, url, ref string) (string, e
 		return ref, nil
 	}
 	if commit == "" {
-		return "", fmt.Errorf("ref %s not found on %s", ref, url)
+		return "", fmt.Errorf("ref %s not found on %s", ref, RedactURL(url))
 	}
 	return commit, nil
 }

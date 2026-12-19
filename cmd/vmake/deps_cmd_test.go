@@ -170,7 +170,7 @@ func Main(p *api.Package) {
 
 	mustRun("build", "--locked")
 
-	statusJSON := mustRun("deps", "status", "--json")
+	statusJSON := stripTrustAllWarningOutput(mustRun("deps", "status", "--json"))
 	var statusEnv depsStatusEnvelope
 	if err := json.Unmarshal([]byte(statusJSON), &statusEnv); err != nil {
 		t.Fatalf("unmarshal status JSON: %v\n%s", err, statusJSON)
@@ -212,7 +212,7 @@ func Main(p *api.Package) {
 		t.Fatalf("expected deps fetch <pkg> --all to fail, got: %v\n%s", err, out)
 	}
 
-	dryOut := mustRun("deps", "update", "--dry-run", "--json")
+	dryOut := stripTrustAllWarningOutput(mustRun("deps", "update", "--dry-run", "--json"))
 	var dryEnv depsUpdateEnvelope
 	if err := json.Unmarshal([]byte(dryOut), &dryEnv); err != nil {
 		t.Fatalf("unmarshal dry-run JSON: %v\n%s", err, dryOut)
@@ -346,7 +346,7 @@ func Main(p *api.Package) {
 		t.Fatalf("second fetch did not report the applied patch:\n%s", applied)
 	}
 
-	jsonOut := mustRun("deps", "fetch", "--offline", "--json")
+	jsonOut := stripTrustAllWarningOutput(mustRun("deps", "fetch", "--offline", "--json"))
 	var env depsFetchEnvelope
 	if err := json.Unmarshal([]byte(jsonOut), &env); err != nil {
 		t.Fatalf("unmarshal fetch JSON: %v\n%s", err, jsonOut)
@@ -514,7 +514,7 @@ func Main(p *api.Package) {
 
 	mustRun("build", "--locked")
 
-	dryJSON := mustRun("deps", "prune", "--dry-run", "--json")
+	dryJSON := stripTrustAllWarningOutput(mustRun("deps", "prune", "--dry-run", "--json"))
 	var dryRes depsUpdateEnvelope
 	if err := json.Unmarshal([]byte(dryJSON), &dryRes); err != nil {
 		t.Fatalf("unmarshal dry-run prune json: %v\n%s", err, dryJSON)
@@ -531,7 +531,7 @@ func Main(p *api.Package) {
 		t.Fatal("deps prune --dry-run mutated vmake.lock")
 	}
 
-	pruneJSON := mustRun("deps", "prune", "--json")
+	pruneJSON := stripTrustAllWarningOutput(mustRun("deps", "prune", "--json"))
 	var pruneRes depsUpdateEnvelope
 	if err := json.Unmarshal([]byte(pruneJSON), &pruneRes); err != nil {
 		t.Fatalf("unmarshal prune json: %v\n%s", err, pruneJSON)

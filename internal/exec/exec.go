@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spock2300/vmake/internal/urlredact"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -137,7 +138,7 @@ func ExitCode(err error) (int, bool) {
 
 func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error) {
 	cmdLine := FormatCommandLine(name, args)
-	vlog.Debug("%s  %s", opts.Dir, cmdLine)
+	vlog.Debug("%s  %s", opts.Dir, urlredact.RedactText(cmdLine))
 
 	ctx := opts.Context
 	if opts.Timeout > 0 {

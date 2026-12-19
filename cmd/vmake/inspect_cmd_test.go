@@ -1390,8 +1390,9 @@ func Main(p *api.Package) {
 			t.Errorf("diagnostic message %q missing %q", diagnostic.Message, want)
 		}
 	}
-	if stderr != "Warning: "+diagnostic.Message+"\n" {
-		t.Fatalf("stderr = %q, want one warning line", stderr)
+	lines := strings.Split(strings.TrimSuffix(stderr, "\n"), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "WARNING: VMAKE_TRUST_ALL=1 bypasses repository trust; test/CI only") || lines[1] != "Warning: "+diagnostic.Message {
+		t.Fatalf("stderr = %q, want trust-all warning and one diagnostic warning line", stderr)
 	}
 	demo := inspectPackageNamed(t, envelope.Data, "official/demo")
 	if !demo.Needed || demo.SourcePresent || demo.Container != "official" {

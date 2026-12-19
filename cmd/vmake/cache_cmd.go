@@ -36,7 +36,7 @@ func (app *cliApp) newCacheListCmd() *cobra.Command {
 				if !entry.LastUsed.IsZero() {
 					lastUsed = entry.LastUsed.UTC().Format("2006-01-02 15:04:05")
 				}
-				app.printf("%s\n  path: %s\n  commits: %d\n  last used: %s\n", entry.URL, entry.Path, entry.Commits, lastUsed)
+				app.printf("%s\n  path: %s\n  commits: %d\n  last used: %s\n", repo.RedactURL(entry.URL), entry.Path, entry.Commits, lastUsed)
 			}
 		},
 	}
@@ -52,8 +52,9 @@ func (app *cliApp) newCacheRemoveCmd() *cobra.Command {
 			if strings.TrimSpace(url) == "" {
 				fatalMsg("cache remove requires a non-empty URL")
 			}
+			display := repo.RedactURL(url)
 			if !app.yesFlag {
-				ok, err := app.confirmCacheRemoval(url, os.Stdin)
+				ok, err := app.confirmCacheRemoval(display, os.Stdin)
 				fatalErr(err)
 				if !ok {
 					return
@@ -63,7 +64,7 @@ func (app *cliApp) newCacheRemoveCmd() *cobra.Command {
 			fatalErr(err)
 			defer session.Close()
 			fatalErr(repo.NewObjectCache(getCacheDir()).Remove(url))
-			app.printf("Removed cached repository %s\n", url)
+			app.printf("Removed cached repository %s\n", display)
 		},
 	}
 }

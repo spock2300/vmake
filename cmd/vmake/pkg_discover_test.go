@@ -210,6 +210,13 @@ func TestRepoScriptTrusted(t *testing.T) {
 	t.Cleanup(func() { vmakeDir = previous })
 	t.Setenv("VMAKE_TRUST_ALL", "")
 
+	repoDir := filepath.Join(vmakeDir, "repos", "official")
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	runGitLine(t, repoDir, "init", "-q", "-b", "master")
+	const origin = "https://example.invalid/official.git"
+	runGitLine(t, repoDir, "remote", "add", "origin", origin)
 	if trusted, err := repoScriptTrusted("official"); err != nil || trusted {
 		t.Fatalf("untrusted result = %v, %v", trusted, err)
 	}
@@ -217,7 +224,7 @@ func TestRepoScriptTrusted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Trust(trustKindRepo, "official", ""); err != nil {
+	if err := store.Trust(trustKindRepo, "official", origin); err != nil {
 		t.Fatal(err)
 	}
 	if trusted, err := repoScriptTrusted("official"); err != nil || !trusted {
@@ -257,11 +264,13 @@ func Main(p *api.Package) {
 		t.Fatalf("untrusted result = %+v", result)
 	}
 
+	const origin = "https://example.invalid/official.git"
+	runGitLine(t, repoDir, "remote", "add", "origin", origin)
 	store, err := openTrustStore()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Trust(trustKindRepo, "official", ""); err != nil {
+	if err := store.Trust(trustKindRepo, "official", origin); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadPkgShow("official", "broken", ""); err == nil {

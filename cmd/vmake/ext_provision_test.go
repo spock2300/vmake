@@ -207,6 +207,7 @@ func initProvisionGitRepo(t *testing.T, repo string) {
 	runGit("init")
 	runGit("add", ".")
 	runGit("-c", "user.name=VMake Test", "-c", "user.email=vmake@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture")
+	runGit("remote", "add", "origin", "https://example.invalid/fixture.git")
 }
 
 func TestExtProvisionRequiresTrust(t *testing.T) {

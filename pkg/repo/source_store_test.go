@@ -195,13 +195,14 @@ func TestSourceStoreOfflineObjectCacheReuse(t *testing.T) {
 func TestCanonicalSourceKeyIsStableAndEscapesMembers(t *testing.T) {
 	for _, tc := range []struct{ key, want string }{
 		{"//app", "local/" + canonicalSegment("app")},
+		{"//", "local/" + canonicalSegment("")},
+		{"//root", "local/" + canonicalSegment("root")},
 		{"native/root", "native/root"},
 		{NativeMemberSourceKey("native/root"), "native/root__" + canonicalSegment("")},
 		{NativeMemberSourceKey("native/root/root"), "native/root__" + canonicalSegment("root")},
 		{"native/root/a/b", "native/root__" + canonicalSegment("a/b")},
 		{"local/foo", "local/foo"},
 		{"local/foo/bar", "local/foo__" + canonicalSegment("bar")},
-		{"..", ".."},
 	} {
 		if got := CanonicalSourceKey(tc.key); got != tc.want {
 			t.Errorf("CanonicalSourceKey(%q) = %q, want %q", tc.key, got, tc.want)
@@ -213,5 +214,89 @@ func TestCanonicalSourceKeyIsStableAndEscapesMembers(t *testing.T) {
 	}
 	if again := CanonicalSourceKey("//app"); again != localKey {
 		t.Fatalf("canonical key is not stable: %q vs %q", localKey, again)
+	}
+}
+
+func TestCanonicalSourceKeyRejectsUnsafeKeys(t *testing.T) {
+	invalid := []string{
+		"",
+		"   ",
+		".",
+		"..",
+		"../evil",
+		"/abs",
+		"a/..",
+		"a/./b",
+		"a//b",
+		"a/b/",
+		`..\x`,
+		`a\b`,
+		`//a\b`,
+		"//../x",
+		"//./x",
+		"//a//b",
+		"//a/",
+		"a/\x00b",
+		"a/CON",
+		"a/b.",
+		"a/b ",
+		"a/b:c",
+		"C:/x",
+	}
+	for _, key := range invalid {
+		if got := CanonicalSourceKey(key); got != "" {
+			t.Errorf("CanonicalSourceKey(%q) = %q, want empty", key, got)
+		}
+	}
+}
+
+func TestSourceStoreRejectsInvalidKeys(t *testing.T) {
+	depDir := t.TempDir()
+	store := NewSourceStore(depDir, t.TempDir())
+	mgr := store.Manager()
+	invalid := []string{"../evil", "a/..", "/abs", `..\x`, "//../x", "a/./b", ""}
+	for _, key := range invalid {
+		if root, err := store.treeRoot(key); err == nil || root != "" {
+			t.Errorf("treeRoot(%q) = %q, %v; want error", key, root, err)
+		}
+		if dir, err := store.scopedDir("out", key); err == nil || dir != "" {
+			t.Errorf("scopedDir(out, %q) = %q, %v; want error", key, dir, err)
+		}
+		if got := store.TreeRoot(key); got != "" {
+			t.Errorf("TreeRoot(%q) = %q, want empty", key, got)
+		}
+		if got := store.SourceDir(key); got != "" {
+			t.Errorf("SourceDir(%q) = %q, want empty", key, got)
+		}
+		if got := store.OutputDir(key); got != "" {
+			t.Errorf("OutputDir(%q) = %q, want empty", key, got)
+		}
+		if got := mgr.TreeDir(key); got != "" {
+			t.Errorf("TreeDir(%q) = %q, want empty", key, got)
+		}
+		if _, err := mgr.treePath(key); err == nil {
+			t.Errorf("treePath(%q) = nil error, want error", key)
+		}
+		if err := store.Release(key, ReleaseOutputs); err == nil {
+			t.Errorf("Release(ReleaseOutputs, %q) = nil error, want error", key)
+		}
+		if _, err := store.Materialize(SourceSpec{Kind: SourceSpecGit, Key: key}); err == nil {
+			t.Errorf("Materialize(%q) = nil error, want error", key)
+		}
+	}
+}
+
+func TestTreePathLocalRootAndNestedStayUnderDepDir(t *testing.T) {
+	depDir := t.TempDir()
+	mgr := NewSourceManager(depDir, t.TempDir())
+	for _, key := range []string{"//", "//root", "//app", "native/root", NativeMemberSourceKey("native/root"), "native/root/sub"} {
+		root, err := mgr.treePath(key)
+		if err != nil {
+			t.Fatalf("treePath(%q): %v", key, err)
+		}
+		rel, err := filepath.Rel(depDir, root)
+		if err != nil || !filepath.IsLocal(rel) || !strings.HasPrefix(rel, "src"+string(filepath.Separator)) {
+			t.Fatalf("treePath(%q) = %q escapes %s/src", key, root, depDir)
+		}
 	}
 }

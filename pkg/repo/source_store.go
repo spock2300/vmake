@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spock2300/vmake/internal/pathseg"
 	"github.com/spock2300/vmake/internal/storage"
 )
 
@@ -96,17 +97,39 @@ func (s *SourceStore) DepDir() string {
 
 // CanonicalSourceKey normalizes a package or container ID into a safe,
 // collision-free relative key under .vmake_deps/src/ and .vmake_deps/out/.
+// Invalid or non-portable keys return the empty string.
 func CanonicalSourceKey(key string) string {
 	trimmed := strings.TrimSpace(key)
-	if trimmed == "" {
+	if trimmed == "" || trimmed != key {
 		return ""
 	}
-	clean := filepath.ToSlash(trimmed)
-	if strings.HasPrefix(clean, "//") {
-		rel := strings.Trim(strings.TrimPrefix(clean, "//"), "/")
+	if strings.ContainsRune(trimmed, '\\') {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "//") {
+		rel := strings.TrimPrefix(trimmed, "//")
+		if rel == "" {
+			return "local/" + canonicalSegment("")
+		}
+		if strings.HasPrefix(rel, "/") || strings.HasSuffix(rel, "/") || strings.Contains(rel, "//") {
+			return ""
+		}
+		for _, seg := range strings.Split(rel, "/") {
+			if err := pathseg.Validate(seg); err != nil {
+				return ""
+			}
+		}
 		return "local/" + canonicalSegment(rel)
 	}
-	parts := strings.Split(strings.Trim(clean, "/"), "/")
+	if strings.HasPrefix(trimmed, "/") || strings.HasSuffix(trimmed, "/") || strings.Contains(trimmed, "//") {
+		return ""
+	}
+	parts := strings.Split(trimmed, "/")
+	for _, part := range parts {
+		if err := pathseg.Validate(part); err != nil {
+			return ""
+		}
+	}
 	if len(parts) > 2 {
 		// Container + member: <repo>/<mod>/<member...> -> <repo>/<mod>__<member-slug>
 		return parts[0] + "/" + parts[1] + "__" + canonicalSegment(strings.Join(parts[2:], "/"))
@@ -116,7 +139,7 @@ func CanonicalSourceKey(key string) string {
 
 func NativeMemberSourceKey(name string) string {
 	if strings.Count(name, "/") == 1 {
-		return name + "/."
+		return name + "__" + canonicalSegment("")
 	}
 	return name
 }
@@ -149,15 +172,29 @@ func (s *SourceStore) scopedDir(area, key string) (string, error) {
 	if s == nil || s.mgr == nil {
 		return "", fmt.Errorf("source store is nil")
 	}
+	if area != "src" && area != "out" {
+		return "", fmt.Errorf("invalid source area %q", area)
+	}
 	canon := CanonicalSourceKey(key)
 	if canon == "" {
 		return "", fmt.Errorf("invalid source key %q", key)
 	}
+	for _, seg := range strings.Split(canon, "/") {
+		if err := pathseg.Validate(seg); err != nil {
+			return "", fmt.Errorf("invalid source key %q: %v", key, err)
+		}
+	}
 	rel := filepath.Clean(filepath.Join(area, filepath.FromSlash(canon)))
-	if rel == "." || !filepath.IsLocal(rel) {
+	if rel == "." || !filepath.IsLocal(rel) || (rel != area && !strings.HasPrefix(rel, area+string(filepath.Separator))) {
 		return "", fmt.Errorf("invalid source key %q", key)
 	}
-	return filepath.Join(s.mgr.depDir, rel), nil
+	base := filepath.Join(s.mgr.depDir, area)
+	full := filepath.Join(s.mgr.depDir, rel)
+	relToBase, err := filepath.Rel(base, full)
+	if err != nil || relToBase == "." || relToBase == ".." || !filepath.IsLocal(relToBase) {
+		return "", fmt.Errorf("invalid source key %q", key)
+	}
+	return full, nil
 }
 
 func (s *SourceStore) treeRoot(key string) (string, error) {
@@ -293,6 +330,10 @@ func (s *SourceStore) Release(key string, mode ReleaseMode) error {
 	if s == nil || s.mgr == nil {
 		return fmt.Errorf("source store is nil")
 	}
+	canon := CanonicalSourceKey(key)
+	if canon == "" {
+		return fmt.Errorf("invalid source key %q", key)
+	}
 	if mode == ReleaseSource || mode == ReleaseAll {
 		root, err := s.treeRoot(key)
 		if err != nil {
@@ -308,13 +349,15 @@ func (s *SourceStore) Release(key string, mode ReleaseMode) error {
 		}
 	}
 	if mode == ReleaseOutputs || mode == ReleaseAll {
-		if outDir := s.OutputDir(key); outDir != "" {
-			if err := s.mgr.removeManaged(outDir); err != nil {
-				return err
-			}
+		outDir, err := s.scopedDir("out", key)
+		if err != nil {
+			return err
+		}
+		if err := s.mgr.removeManaged(outDir); err != nil {
+			return err
 		}
 		// If key is a container (<repo>/<mod>), also remove sibling member outputs (<repo>/<mod>__*).
-		if canon := CanonicalSourceKey(key); !strings.Contains(canon, "__") && strings.Contains(canon, "/") {
+		if !strings.Contains(canon, "__") && strings.Contains(canon, "/") {
 			parent := filepath.Join(s.mgr.depDir, "out", filepath.Dir(filepath.FromSlash(canon)))
 			prefix := filepath.Base(filepath.FromSlash(canon)) + "__"
 			if entries, err := os.ReadDir(parent); err == nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/jsonio"
+	"github.com/spock2300/vmake/internal/pathseg"
 	"github.com/spock2300/vmake/internal/storage"
 	"github.com/spock2300/vmake/pkg/api"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -127,13 +128,14 @@ func (m *SourceManager) acquireAccess(exclusive bool) (func(), error) {
 }
 
 // TreeDir is the package tree root for key inside the dependency directory
-// (unified layout: <depDir>/src/<canonical-key>).
+// (unified layout: <depDir>/src/<canonical-key>). Invalid keys yield an empty
+// path instead of falling back to an unvalidated join.
 func (m *SourceManager) TreeDir(key string) string {
-	canon := CanonicalSourceKey(key)
-	if canon == "" {
-		return filepath.Join(m.depDir, "src", filepath.FromSlash(key))
+	root, err := m.treePath(key)
+	if err != nil {
+		return ""
 	}
-	return filepath.Join(m.depDir, "src", filepath.FromSlash(canon))
+	return root
 }
 
 func (m *SourceManager) CacheDir() string {
@@ -153,18 +155,19 @@ func (m *SourceManager) HasCachedCommit(urls []string, commit string) bool {
 }
 
 // treePath resolves a tree key under <depDir>/src/ and rejects keys that would
-// escape the dependency directory.
+// escape the dependency directory, including local "//" keys.
 func (m *SourceManager) treePath(key string) (string, error) {
-	rawClean := filepath.Clean(filepath.FromSlash(key))
-	if rawClean == "." || rawClean == "" || (!strings.HasPrefix(key, "//") && !filepath.IsLocal(rawClean)) {
-		return "", fmt.Errorf("invalid package tree key %q", key)
-	}
 	canon := CanonicalSourceKey(key)
 	if canon == "" {
 		return "", fmt.Errorf("invalid package tree key %q", key)
 	}
+	for _, seg := range strings.Split(canon, "/") {
+		if err := pathseg.Validate(seg); err != nil {
+			return "", fmt.Errorf("invalid package tree key %q: %v", key, err)
+		}
+	}
 	clean := filepath.Clean(filepath.Join("src", filepath.FromSlash(canon)))
-	if clean == "." || clean == "" || !filepath.IsLocal(clean) {
+	if clean == "." || clean == "" || !filepath.IsLocal(clean) || (clean != "src" && !strings.HasPrefix(clean, "src"+string(filepath.Separator))) {
 		return "", fmt.Errorf("invalid package tree key %q", key)
 	}
 	return filepath.Join(m.depDir, clean), nil
@@ -437,16 +440,17 @@ func (m *SourceManager) resolveTargetRevision(req SourceRequest, state *TreeStat
 		return "", "", fmt.Errorf("offline mode: cannot resolve %s for %s without network", req.Ref, req.Key)
 	}
 
-	vlog.Info("  %s: resolving %s from %s", req.Key, cmp.Or(req.Ref, "HEAD"), strings.Join(req.URLs, ", "))
+	vlog.Info("  %s: resolving %s from %s", req.Key, cmp.Or(req.Ref, "HEAD"), redactURLList(req.URLs))
 	resolved, refName, err := m.git().ResolveRemoteRef(m.context(), req.URLs, req.Ref)
 	if err == nil {
 		return resolved, refName, nil
 	}
+	err = redactError(err, req.URLs...)
 	if commit, ref, fromCache, ok := m.offlineFallback(req, state, srcDir); ok {
 		if fromCache {
-			vlog.Info("  %s: cannot reach %s (%v); using cached %s at %s", req.Key, strings.Join(req.URLs, ", "), err, req.Ref, ShortCommit(commit))
+			vlog.Info("  %s: cannot reach %s (%v); using cached %s at %s", req.Key, redactURLList(req.URLs), err, req.Ref, ShortCommit(commit))
 		} else {
-			vlog.Info("  %s: cannot reach %s (%v); keeping existing tree at %s", req.Key, strings.Join(req.URLs, ", "), err, ShortCommit(commit))
+			vlog.Info("  %s: cannot reach %s (%v); keeping existing tree at %s", req.Key, redactURLList(req.URLs), err, ShortCommit(commit))
 		}
 		return commit, ref, nil
 	}
@@ -517,13 +521,13 @@ func (m *SourceManager) materialize(req SourceRequest, root, srcDir string, stat
 			return "", "", err
 		}
 		fs.RemoveIfExists(tmp)
-		vlog.Info("  %s: preparing source %s from %s", req.Key, ShortCommit(commit), url)
+		vlog.Info("  %s: preparing source %s from %s", req.Key, ShortCommit(commit), RedactURL(url))
 		actual, err := m.cloneTreeAt(url, tmp, req, commit, localRef)
 		if err != nil {
 			if ctxErr := m.context().Err(); ctxErr != nil {
 				return "", "", ctxErr
 			}
-			lastErr = err
+			lastErr = redactError(err, url)
 			continue
 		}
 		if req.Submodules {
@@ -566,7 +570,7 @@ func (m *SourceManager) cloneTreeAt(url, dir string, req SourceRequest, commit, 
 		return m.cloneCommitTree(url, dir, commit, req.Offline)
 	case req.Ref == "":
 		if req.Offline {
-			return "", fmt.Errorf("offline mode: cannot clone HEAD of %s without network", url)
+			return "", fmt.Errorf("offline mode: cannot clone HEAD of %s without network", RedactURL(url))
 		}
 		return m.cloneHeadTree(url, dir)
 	default:
@@ -582,7 +586,7 @@ func (m *SourceManager) cloneTreeAt(url, dir string, req SourceRequest, commit, 
 func (m *SourceManager) cloneCommitTree(url, dir, commit string, offline bool) (string, error) {
 	if offline {
 		if !m.cache.Enabled() || !m.cache.Has(url, commit) {
-			return "", fmt.Errorf("offline mode: commit %s for %s is not in object cache", ShortCommit(commit), url)
+			return "", fmt.Errorf("offline mode: commit %s for %s is not in object cache", ShortCommit(commit), RedactURL(url))
 		}
 		return m.checkoutCachedTree(url, dir, "refs/vmake/"+commit, commit)
 	}
@@ -591,13 +595,13 @@ func (m *SourceManager) cloneCommitTree(url, dir, commit string, offline bool) (
 			if actual, err := m.checkoutCachedTree(url, dir, "refs/vmake/"+commit, commit); err == nil {
 				return actual, nil
 			} else {
-				vlog.Info("  git object cache: checkout %s from %s failed, fetching from upstream: %v", ShortCommit(commit), url, err)
+				vlog.Info("  git object cache: checkout %s from %s failed, fetching from upstream: %v", ShortCommit(commit), RedactURL(url), redactError(err, url))
 			}
 			fs.RemoveIfExists(dir)
 		} else if ctxErr := m.context().Err(); ctxErr != nil {
 			return "", ctxErr
 		} else {
-			vlog.Debug("  git object cache: %s not cached for %s: %v", ShortCommit(commit), url, err)
+			vlog.Debug("  git object cache: %s not cached for %s: %v", ShortCommit(commit), RedactURL(url), redactError(err, url))
 		}
 	}
 	if err := m.git().FetchShallowCommit(m.context(), url, dir, commit); err != nil {
@@ -606,7 +610,7 @@ func (m *SourceManager) cloneCommitTree(url, dir, commit string, offline bool) (
 		}
 		fs.RemoveIfExists(dir)
 		if err := m.git().CloneFull(m.context(), url, dir); err != nil {
-			return "", err
+			return "", redactError(err, url)
 		}
 	}
 	if err := CheckoutDetachContext(m.context(), dir, commit); err != nil {
@@ -620,18 +624,18 @@ func (m *SourceManager) cloneCommitTree(url, dir, commit string, offline bool) (
 // in the shared cache so later lock-pinned builds can reuse it offline.
 func (m *SourceManager) cloneHeadTree(url, dir string) (string, error) {
 	if err := m.git().CloneShallow(m.context(), url, dir); err != nil {
-		return "", err
+		return "", redactError(err, url)
 	}
 	actual := m.treeHead(dir)
 	if actual == "" {
-		return "", fmt.Errorf("clone %s: cannot resolve HEAD", url)
+		return "", fmt.Errorf("clone %s: cannot resolve HEAD", RedactURL(url))
 	}
 	if err := CheckoutDetachContext(m.context(), dir, actual); err != nil {
 		return "", err
 	}
 	if m.cache.Enabled() {
 		if err := m.cache.RecordCommit(m.context(), url, actual); err != nil {
-			vlog.Debug("  git object cache: %s not recorded for %s: %v", ShortCommit(actual), url, err)
+			vlog.Debug("  git object cache: %s not recorded for %s: %v", ShortCommit(actual), RedactURL(url), redactError(err, url))
 		}
 	}
 	return actual, nil
@@ -645,7 +649,7 @@ func (m *SourceManager) cloneRefTree(url, dir string, req SourceRequest, commit,
 		if commit != "" && m.cache.Enabled() && m.cache.Has(url, commit) {
 			return m.cloneCommitTree(url, dir, commit, true)
 		}
-		return "", fmt.Errorf("offline mode: ref %s for %s is not in object cache", req.Ref, url)
+		return "", fmt.Errorf("offline mode: ref %s for %s is not in object cache", req.Ref, RedactURL(url))
 	}
 	if localRef == "" {
 		// A lock-pinned request knows the commit but not the namespace. Prefer
@@ -673,7 +677,7 @@ func (m *SourceManager) cloneRefTree(url, dir string, req SourceRequest, commit,
 				}
 				return actual, nil
 			} else {
-				vlog.Info("  git object cache: checkout %s from %s failed, fetching from upstream: %v", localRef, url, err)
+				vlog.Info("  git object cache: checkout %s from %s failed, fetching from upstream: %v", localRef, RedactURL(url), redactError(err, url))
 			}
 			fs.RemoveIfExists(dir)
 		} else if ctxErr := m.context().Err(); ctxErr != nil {
@@ -685,16 +689,16 @@ func (m *SourceManager) cloneRefTree(url, dir string, req SourceRequest, commit,
 			if actual, cerr := m.cloneCommitTree(url, dir, commit, false); cerr == nil {
 				return actual, nil
 			} else {
-				vlog.Info("  git object cache: commit-only checkout of %s from %s failed, fetching from upstream: %v", ShortCommit(commit), url, cerr)
+				vlog.Info("  git object cache: commit-only checkout of %s from %s failed, fetching from upstream: %v", ShortCommit(commit), RedactURL(url), redactError(cerr, url))
 				fs.RemoveIfExists(dir)
 			}
 		} else {
-			vlog.Debug("  git object cache: %s not cached for %s: %v", localRef, url, err)
+			vlog.Debug("  git object cache: %s not cached for %s: %v", localRef, RedactURL(url), redactError(err, url))
 		}
 	}
 	rev, err := m.git().FetchShallowRef(m.context(), url, dir, localRef, commit)
 	if err != nil {
-		return "", err
+		return "", redactError(err, url)
 	}
 	actual, err := revParseCommitContext(m.context(), dir, rev)
 	if err != nil {

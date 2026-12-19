@@ -3,6 +3,8 @@ package api
 import (
 	"fmt"
 	"strings"
+
+	"github.com/spock2300/vmake/internal/pathseg"
 )
 
 const LocalContainerID = "//"
@@ -78,8 +80,8 @@ func validatePathSegments(raw, path string) error {
 		return fmt.Errorf("invalid package reference %q: malformed path", raw)
 	}
 	for _, seg := range strings.Split(path, "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return fmt.Errorf("invalid package reference %q: invalid path segment %q", raw, seg)
+		if err := pathseg.Validate(seg); err != nil {
+			return fmt.Errorf("invalid package reference %q: invalid path segment %q: %v", raw, seg, err)
 		}
 	}
 	return nil

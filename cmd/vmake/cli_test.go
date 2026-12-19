@@ -63,15 +63,29 @@ func cliTestEnv(t *testing.T, workDir, state string, env, args []string) map[str
 		}
 		vars[name] = value
 	}
-	if state == "" {
-		state = vars["VMAKE_TEST_EXT_DIR"]
+	_, explicitHome := vars["VMAKE_HOME"]
+	injectedHome := false
+	if !explicitHome {
+		if state == "" {
+			state = vars["VMAKE_TEST_EXT_DIR"]
+		}
+		if state == "" {
+			state = filepath.Join(tmp, "state")
+		}
+		vars["VMAKE_HOME"] = state
+		injectedHome = true
 	}
-	if state == "" {
-		state = filepath.Join(tmp, "state")
-	}
-	vars["VMAKE_HOME"] = state
-	if vars["VMAKE_CACHE"] == "" {
-		vars["VMAKE_CACHE"] = filepath.Join(state, "cache")
+	if vars["VMAKE_HOME"] != "" {
+		if injectedHome && vars["VMAKE_TRUST_ALL"] == "1" {
+			if err := os.MkdirAll(vars["VMAKE_HOME"], 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if vars["VMAKE_CACHE"] == "" {
+			vars["VMAKE_CACHE"] = filepath.Join(vars["VMAKE_HOME"], "cache")
+		}
+	} else if vars["VMAKE_CACHE"] == "" {
+		vars["VMAKE_CACHE"] = filepath.Join(tmp, "cache")
 	}
 	vars["TMPDIR"], vars["TMP"], vars["TEMP"] = tmp, tmp, tmp
 	vars["GOCACHE"] = filepath.Join(tmp, "go-cache")
@@ -122,7 +136,7 @@ func runCLI(t *testing.T, workDir, vmakeDir string, env []string, args ...string
 	}
 	defer os.Chdir(previous)
 	var stdout, stderr bytes.Buffer
-	code := run(args, &stdout, &stderr, runEnv{VmakeDir: vars["VMAKE_HOME"]})
+	code := run(args, &stdout, &stderr, runEnv{})
 	return stdout.String(), stderr.String(), code
 }
 

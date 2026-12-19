@@ -40,11 +40,16 @@ func Prepare() func() {
 	if err != nil {
 		panic(err)
 	}
+	stateDir := filepath.Join(dir, "state")
+	if err := os.MkdirAll(stateDir, 0755); err != nil {
+		os.RemoveAll(dir)
+		panic(err)
+	}
 	for key, value := range map[string]string{
 		"GIT_CEILING_DIRECTORIES": root,
 		"HOME":                    dir,
 		"USERPROFILE":             dir,
-		"VMAKE_HOME":              filepath.Join(dir, "state"),
+		"VMAKE_HOME":              stateDir,
 		"VMAKE_CACHE":             filepath.Join(dir, "cache"),
 		"GOCACHE":                 filepath.Join(dir, "go-cache"),
 		"TMPDIR":                  dir,

@@ -1,13 +1,13 @@
-# ~/.vmake 目录结构
+# VMAKE_HOME（默认 `~/.vmake`）目录结构
 
-`~/.vmake` 是 vmake 的全局数据目录，存储包仓库索引、扩展和工具链。远程包以及本地 `SetGit` 包的源码以**每个包一棵浅工作树**的形式物化在项目内的 `.vmake_deps/`（depth=1）；同一上游 URL 的对象另有一份跨工程共享的**内容寻址对象缓存** `~/.vmake/cache/git/`，commit 已缓存的请求从该缓存本地 depth=1 checkout，不再直接向上游重复下载。普通本地包（未 `SetGit`）不使用 `.vmake_deps/`，其源码和补丁直接作用在包目录。
+`~/.vmake` 是 vmake 的默认全局数据目录，存储包仓库索引、扩展和工具链。存储根按以下顺序解析：单次调用显式传入的测试根、`VMAKE_HOME` 环境变量、默认 `$HOME/.vmake`；每次调用（包括 `Execute`/`NewApp`/命令执行）都重新读取 `VMAKE_HOME`，不会在进程启动时固化。`repos/`、`extensions/`、`toolchains/`、`trust.json` 与默认 `cache/` 全部从解析后的存储根派生；`VMAKE_CACHE` 仍优先于 `<存储根>/cache`。测试与 CI 必须把 `VMAKE_HOME` 指向独立临时目录，避免读写真实 `~/.vmake`。远程包以及本地 `SetGit` 包的源码以**每个包一棵浅工作树**的形式物化在项目内的 `.vmake_deps/`（depth=1）；同一上游 URL 的对象另有一份跨工程共享的**内容寻址对象缓存** `~/.vmake/cache/git/`，commit 已缓存的请求从该缓存本地 depth=1 checkout，不再直接向上游重复下载。普通本地包（未 `SetGit`）不使用 `.vmake_deps/`，其源码和补丁直接作用在包目录。
 
 测试和快照必须使用独立的临时主目录和缓存，不能注册仓库到真实的 `~/.vmake`。先清除继承的 Git 定位变量，确认临时根在所有工作树之外，再把 `GIT_CEILING_DIRECTORIES` 设为临时根。具体预检和源码状态核对见 [AGENTS.md](../AGENTS.md#build-and-verify)。
 
 ## 目录总览
 
 ```
-~/.vmake/
+$VMAKE_HOME/  (默认 ~/.vmake/)
 ├── extensions/                    # 扩展仓库（git clone）
 │   └── <repo-name>/
 │       ├── <plugin-name>/         # 插件目录
@@ -52,7 +52,7 @@ CLI：`vmake repo add|remove|list|update|trust|untrust`
 
 缓存根保存锁、生命周期状态与共享 git 对象缓存。`VMAKE_CACHE` 环境变量可覆盖根路径（`cmd/vmake/paths.go` `getCacheDir`）。
 
-- `git/` — 共享内容寻址 git 对象缓存，每个上游 URL 一个 bare 仓库（`<urlhash>.git`，`urlhash = storage.OwnerKey(归一化 URL)`）。首次初始化在 `.<urlhash>.git.tmp-*` staging 目录中写入标记并执行 `git init`，完成后原子 rename 为最终命名空间；进程中断留下的 staging 目录由同一命名空间的锁持有者清理。仓库只累积 vmake 实际 fetch 过的对象，用 `refs/vmake/<sha>` 锚点固定；commit 已缓存的请求再从该缓存本地 depth=1 checkout。设 `VMAKE_GIT_CACHE=off` 可完全关闭
+- `git/` — 共享内容寻址 git 对象缓存，每个上游 URL 一个 bare 仓库（`<urlhash>.git`，`urlhash = storage.OwnerKey(去凭据归一化 URL)`）。归一化会去掉 userinfo/密码、主机小写并忽略尾斜杠和 `.git` 后缀，因此同一仓库的不同 token 共享命名空间；`vmake-cache.json` 的 `url`、`vmake cache list`、缓存错误和日志都只显示去凭据 URL。旧归一化生成的缓存目录不自动迁移或删除，未命中时重新缓存。首次初始化在 `.<urlhash>.git.tmp-*` staging 目录中写入标记并执行 `git init`，完成后原子 rename 为最终命名空间；进程中断留下的 staging 目录由同一命名空间的锁持有者清理。仓库只累积 vmake 实际 fetch 过的对象，用 `refs/vmake/<sha>` 锚点固定；commit 已缓存的请求再从该缓存本地 depth=1 checkout。设 `VMAKE_GIT_CACHE=off` 可完全关闭
 - `_locks/` — 生命周期锁、owner 锁、per-tree 物化锁与 per-cache-repo 锁（`cache_<urlhash 前16位>.lock`）；锁文件位于工作树与缓存仓库之外，清理时不删除
 - 缓存命名空间必须带 `vmake-cache.json` 标记；缺失且非空的目录视为外部数据，vmake 不会删除它（缓存未命中时回退到直接抓取上游）。空目录、只有标记但缺少 `HEAD`/`config`/`objects` 的半初始化目录会在锁内重建；标记存在但元数据损坏的目录可通过 `vmake cache remove <url>` 删除。
 
@@ -64,7 +64,7 @@ CLI：`vmake repo add|remove|list|update|trust|untrust`
 
 `cliApp.openProject` 通常先取得 `project/.vmake/_locks/project.lock`（独占），再加载解析输入。解析依赖时可能物化源码树，因此同工程命令串行。`doctor` 探测工具链时以 `noStorageLocks` 打开项目，使用离线 dry-run 策略。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
 
-网络 git 操作默认超时 30 分钟；clone/fetch 在传输阶段把 git 进度实时透传到终端，而 `git ls-remote` 本身没有进度输出。解析依赖或物化包源码的命令（如 `build`/`rebuild`/`deps sync`/`deps update`/`deps pin`/`deps fetch`）会在解析 ref、列举 native 版本或尝试每个源 URL 前先打印一行状态（包名/树键、已知的目标 ref/commit、源 URL），便于判断当前步骤；缓存命中时这行也可能出现，但通常不触网。这些状态行与 git 进度都在 `-q` 下静默，`query`/`check-symbols` 固定静默。状态行不是心跳：`git ls-remote`、建立连接和服务端枚举对象期间 git 自身没有输出，可能一直静默到操作完成或触发 `VMAKE_GIT_TIMEOUT`。网络较慢时可提高上限：
+网络 git 操作默认超时 30 分钟；clone/fetch 在传输阶段把 git 进度实时透传到终端，而 `git ls-remote` 本身没有进度输出。解析依赖或物化包源码的命令（如 `build`/`rebuild`/`deps sync`/`deps update`/`deps pin`/`deps fetch`）会在解析 ref、列举 native 版本或尝试每个源 URL 前先打印一行状态（包名/树键、已知的目标 ref/commit、去凭据源 URL），便于判断当前步骤；实际传给 git 的参数仍使用原始 URL，日志与错误经 `repo.RedactURL` 脱敏；缓存命中时这行也可能出现，但通常不触网。这些状态行与 git 进度都在 `-q` 下静默，`query`/`check-symbols` 固定静默。状态行不是心跳：`git ls-remote`、建立连接和服务端枚举对象期间 git 自身没有输出，可能一直静默到操作完成或触发 `VMAKE_GIT_TIMEOUT`。网络较慢时可提高上限：
 
 ```bash
 VMAKE_GIT_TIMEOUT=7200 vmake build   # 秒
@@ -109,8 +109,9 @@ CLI：`vmake cache list` 查看缓存命名空间，`vmake cache remove <url>` �
 - 记录键是 `kind:name`；同一仓库后续的新 commit/新 package 继续使用同一条记录，不再逐 commit 授权。
 - 包仓库由 `vmake repo trust|untrust <name>` 管理；registry 和 native 都可用，`repo trust` 不需要提交或已解析的 package commit。`repo update`/`deps update` 保持信任，`repo remove`/`untrust` 撤销。native 记录的 URL 是 `repo.json` 中的 URL 模板；对在项目 `vmake.json` `"repos"` 中自描述声明的 native 仓库，同样受信任门控并绑定 `(repo, url-template)`，可通过 `vmake repo trust <name> --url <template>` 预先授权（无需先全局 `repo add`）。
 - 扩展仓库由 `vmake ext trust|untrust <name>` 管理；`ext add` 可交互确认，`ext update` 保持信任，`ext remove`/`untrust` 撤销，`ext provision` 安装当前宿主有 `installations` 条目的工具链。扩展不要求工作树干净；本地修改随仓库信任一起执行。
-- 记录中保存了 URL 且与当前仓库 URL（registry 的 `remote.origin.url`、native 的 URL 模板、扩展的 origin URL）不一致时视为未信任，需要重新 `trust`。正常 update 不改变 URL；仓库没有配置 origin 时退化为按名称信任（`repo trust` 会提示），registry 仓库配置无法读取时按错误处理。
-- 信任文件损坏（version 2 的 JSON 无效）时，包脚本/插件不会执行；旧版本文件按空库处理。`VMAKE_TRUST_ALL=1` 可跳过信任检查（仅限 CI/测试；它同时影响包仓库和扩展仓库）。
+- 信任必须同时具备非空查询 URL 和记录 URL 且完全相等：记录缺失、记录 URL 为空或与当前仓库 URL（registry 的 `remote.origin.url`、native 的 URL 模板、扩展的 origin URL）不一致时一律视为未信任。`vmake repo trust`/扩展没有可读 origin URL 时失败并提示修复 origin 或用 `vmake repo trust <name> --url <origin-url>` 授权；扩展 origin 读取失败与缺失都按错误 fail-closed 处理。旧无 URL 记录保持只读、不会自动修改或删除，但会被拒绝；迁移时运行 `vmake repo trust <name> --url <origin-url>`。正常 update 不改变 URL。
+- 信任文件损坏（version 2 的 JSON 无效）时，包脚本/插件不会执行；旧版本文件按空库处理。`VMAKE_TRUST_ALL=1` 只允许在同时设置绝对、存在且不等于默认 `$HOME/.vmake` 的隔离 `VMAKE_HOME` 时生效，并在 stderr 打印一次醒目 warning；否则信任检查返回错误（fail-closed），不会静默放行。它仅限测试/CI，同时跳过包仓库和扩展仓库信任检查。
+- 安装清单 `install/manifest.json` 与锁文件 `.vmake/vmake.lock` 为功能恢复仍可能保存原始仓库 URL；不要在不信任的日志/工单中直接展示这些文件，凭据脱敏仅覆盖对象缓存元数据、`cache list`、错误、日志和展示输出。
 
 源码：`internal/truststore/`、`cmd/vmake/trust.go`
 

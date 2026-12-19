@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
@@ -12,6 +13,7 @@ import (
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gitboundary"
 	"github.com/spock2300/vmake/internal/gitstore"
+	"github.com/spock2300/vmake/internal/urlredact"
 )
 
 type Manager struct {
@@ -45,7 +47,7 @@ func cloneExtensionRepo(gitURL, dir string) error {
 	})
 	if err != nil {
 		fs.RemoveIfExists(dir)
-		return fmt.Errorf("git clone %s -> %s: %w", gitURL, dir, err)
+		return fmt.Errorf("git clone %s -> %s: %w", urlredact.RedactURL(gitURL), dir, urlredact.RedactError(err, gitURL))
 	}
 	return nil
 }
@@ -126,12 +128,28 @@ func (m *Manager) getRepoURL(repoPath string) string {
 	return url
 }
 
-// URL returns the configured origin URL for an extension repository.
-func (m *Manager) URL(name string) string {
+// OriginURL returns the configured origin URL for an extension repository.
+// A missing origin and an unreadable repository are distinct errors; callers
+// must not fall back to name-only trust when no URL can be read.
+func (m *Manager) OriginURL(name string) (string, error) {
 	if !m.Exists(name) {
-		return ""
+		return "", fmt.Errorf("extension repository %q not found", name)
 	}
-	return m.getRepoURL(m.Path(name))
+	url, err := gitboundary.Origin(m.Path(name))
+	if err != nil {
+		return "", fmt.Errorf("read origin URL for extension repository %q: %w; the extension is not trusted; fix its origin remote or re-add it with 'vmake ext add %s <git-url>' and run 'vmake ext trust %s'", name, err, name, name)
+	}
+	if strings.TrimSpace(url) == "" {
+		return "", fmt.Errorf("extension repository %q has no origin URL and is not trusted; fix its origin remote or re-add it with 'vmake ext add %s <git-url>' and run 'vmake ext trust %s'", name, name, name)
+	}
+	return url, nil
+}
+
+// URL returns the configured origin URL for an extension repository, or an
+// empty string when it is unavailable.
+func (m *Manager) URL(name string) string {
+	url, _ := m.OriginURL(name)
+	return url
 }
 
 // Commit returns the current HEAD of an extension repository.

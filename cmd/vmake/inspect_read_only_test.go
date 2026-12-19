@@ -269,6 +269,8 @@ func TestInspectReadOnlyExtensionDefinitions(t *testing.T) {
 	repo := filepath.Join(state, "extensions", "fixture")
 	writeExtensionLoader(t, repo)
 	writeHealthyDefinition(t, filepath.Join(repo, "custom", "toolchain.json"), "custom")
+	runGitLine(t, repo, "init", "-q", "-b", "master")
+	runGitLine(t, repo, "remote", "add", "origin", "https://example.invalid/fixture.git")
 	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {

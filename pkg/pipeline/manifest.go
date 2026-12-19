@@ -426,7 +426,7 @@ func ImportManifestIntoLock(ctx context.Context, projectDir, lockPath string, mf
 			if entry.URL == "" {
 				return fmt.Errorf("manifest entry %s has no URL; cannot resolve commit for %s", entry.Name, ref)
 			}
-			vlog.Info("  %s: resolving %s from %s", entry.Name, ref, entry.URL)
+			vlog.Info("  %s: resolving %s from %s", entry.Name, ref, repo.RedactURL(entry.URL))
 			commit, err := repo.ResolveRemoteCommitContext(ctx, entry.URL, ref)
 			if err != nil {
 				return fmt.Errorf("resolve commit for %s@%s: %w", entry.Name, ref, err)

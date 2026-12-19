@@ -744,7 +744,7 @@ VMake 2.0 将**模块容器**（git 仓库/分发与版本单元，由 `vmake.js
 
 要点：
 
-- **路径即身份、O(1) 懒加载**：本地构建包规范 ID 为 `"//"` 或 `"//<rel/path>"`；native 容器成员规范 ID 为 `<repo>/<module>` 或 `<repo>/<module>/<rel/path>`；registry 包为 `<repo>/<pkg>`（归属容器 `<repo>`）。构建包只在被 `vmake.json` `roots` 或 `AddRequires` 引用时按路径直接加载，不做全目录扫描。
+- **路径即身份、O(1) 懒加载**：本地构建包规范 ID 为 `"//"` 或 `"//<rel/path>"`；native 容器成员规范 ID 为 `<repo>/<module>` 或 `<repo>/<module>/<rel/path>`；registry 包为 `<repo>/<pkg>`（归属容器 `<repo>`）。构建包只在被 `vmake.json` `roots` 或 `AddRequires` 引用时按路径直接加载，不做全目录扫描。包 ID 与容器 ID 的每个 `/` 分段必须是可移植路径段：仅允许 `[A-Za-z0-9._-]`，拒绝 `.`/`..`、反斜杠、控制字符、Windows 非法字符 `<>:"|?*`、尾随点/空格和 Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9，大小写不敏感）；非法引用在声明/校验时失败，本地 `//`/`//<rel>` 与外部 `<repo>/<module>[/<rel>]` 语法保持不变。
 - **纯 ID `AddRequires` 与 `vmake.json` 约束**：`AddRequires` 只接受纯规范包 ID（不再接受内联版本约束）；外部容器约束声明在 `vmake.json` 的 `modules` 字段，独立上游 `SetGit` 包的约束声明在 `sources` 字段。native 容器不要求根目录必须存在 `build.go`。
 - **容器内 `//` 互引**：native 容器成员内部通过 `"//<rel/path>"` 引用同容器的兄弟构建包（在 `AddRequires`/`AddDeps`/`DepOutput`/`DepBuildDir`/`DepSrcDir`/`TargetOutput`/`UseTargetOutput`/`ImportConfig` 中一致适用）。
 - **版本锁与正交 `SetGit`**：`.vmake/vmake.lock` 采用 schema v2：`containers` 锁定外部容器的版本与 commit，`sources` 锁定所有声明 `SetGit` 的独立上游源码（registry 包、本地 `SetGit` 包、native `SetGit` 成员）。

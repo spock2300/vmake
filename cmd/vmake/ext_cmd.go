@@ -15,6 +15,7 @@ import (
 	"github.com/spock2300/vmake/internal/scriptwatch"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/plugin"
+	repopkg "github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -79,7 +80,7 @@ func (app *cliApp) runExtAdd(cmd *cobra.Command, args []string) {
 	name, gitURL := args[0], args[1]
 	mgr := plugin.NewManager(vmakeDir)
 	fatalErr(mgr.AddRepo(name, gitURL))
-	app.printf("Added extension repository '%s' from %s\n", name, gitURL)
+	app.printf("Added extension repository '%s' from %s\n", name, repopkg.RedactURL(gitURL))
 	if app.confirmTrust(fmt.Sprintf("The extension repository %q provides code that vmake will execute (full system access). Trusting it also trusts all future updates.", name)) {
 		if err := app.trustExtension(name); err != nil {
 			vlog.Error("record trust for extension %s: %v", name, err)
@@ -109,7 +110,7 @@ func (app *cliApp) runExtList(cmd *cobra.Command, args []string) {
 	}
 	app.println("Extension repositories:")
 	for _, r := range repos {
-		app.printf("  %s\n    URL: %s\n    Path: %s\n", r.Name, r.URL, r.Path)
+		app.printf("  %s\n    URL: %s\n    Path: %s\n", r.Name, repopkg.RedactURL(r.URL), r.Path)
 		defs, err := toolchain.ScanRepoToolchains(r.Path)
 		if err != nil {
 			vlog.Error("%v", err)

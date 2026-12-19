@@ -16,12 +16,12 @@ func TestNormalizeCacheURL(t *testing.T) {
 		"https://GitHub.com/foo/bar.git":  "https://github.com/foo/bar",
 		"https://github.com/foo/bar/":     "https://github.com/foo/bar",
 		"https://github.com/foo/bar.git/": "https://github.com/foo/bar",
-		"git@github.com:user/repo.git":    "git@github.com:user/repo",
-		"git@GitHub.com:User/Repo.git":    "git@github.com:User/Repo",
+		"git@github.com:user/repo.git":    "github.com:user/repo",
+		"git@GitHub.com:User/Repo.git":    "github.com:User/Repo",
 		"file:///tmp/local/repo.git":      "file:///tmp/local/repo.git",
 		"/tmp/local/repo.git":             "/tmp/local/repo.git",
-		"ssh://git@Host:2222/x/y.git":     "ssh://git@host:2222/x/y",
-		"ssh://Git@Host:2222/x/y.git":     "ssh://Git@host:2222/x/y",
+		"ssh://git@Host:2222/x/y.git":     "ssh://host:2222/x/y",
+		"ssh://Git@Host:2222/x/y.git":     "ssh://host:2222/x/y",
 		"/data/lib@V1":                    "/data/lib@V1",
 	}
 	for raw, want := range cases {

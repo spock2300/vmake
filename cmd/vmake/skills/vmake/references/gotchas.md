@@ -1,5 +1,9 @@
 # Advanced Gotchas
 
+## Trust, VMAKE_HOME Isolation, and Credential Redaction
+
+Remote buildscripts and extension code require a matching, non-empty trust record URL; legacy URL-less records are treated as untrusted read-only (re-trust with `vmake repo trust <name> --url <origin-url>`). Extension repositories without a readable origin URL are not trusted. `VMAKE_TRUST_ALL=1` is test/CI-only and only works when `VMAKE_HOME` is set to an existing absolute temporary directory other than `$HOME/.vmake`; vmake prints a one-time stderr warning, otherwise trust checks fail closed. Point `HOME`, `VMAKE_HOME`, and `VMAKE_CACHE` at temporary directories in tests and never touch live `~/.vmake`. Credentialed repository URLs are redacted from logs, errors, cache metadata/listing, and inspect/manifest output; the object cache normalizes URLs without credentials so different tokens share one namespace. `install/manifest.json` and `vmake.lock` may still contain raw URLs needed for restoration, so treat them as potentially sensitive.
+
 ## Do Not Export PATH or CC for vmake
 
 vmake resolves the selected toolchain's tools for every command it runs. A `PATH` directory containing `gcc`/`g++` (Linux) or `cc`/`c++` (macOS) does change which binary the built-in `host` toolchain finds, but `PATH` does not select a differently named cross compiler, and setting `CC`/`CXX`/`AR`/`LD` in the shell or in `build.go` has no effect on selection. An extension toolchain resolves relative names only under `<InstallPath>/bin` when `InstallPath` is set. A manifest with no `installations` map falls back to `PATH`; a manifest with `installations` but no current-host entry is rejected; a current-host entry whose archive is not installed yet has no `InstallPath` in `show`/`doctor` (a build installs it).

@@ -47,7 +47,7 @@ func (app *cliApp) newManifestShowCmd() *cobra.Command {
 			fmt.Fprintln(w, "NAME\tVERSION\tSOURCE\tREF\tURL/PATH")
 			for _, p := range mf.Packages {
 				ref := p.Ref
-				urlOrPath := cmp.Or(p.LinkPath, p.Path, p.URL)
+				urlOrPath := cmp.Or(p.LinkPath, p.Path, repo.RedactURL(p.URL))
 				if len(ref) > 12 {
 					ref = ref[:12] + "..."
 				}

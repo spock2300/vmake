@@ -293,7 +293,7 @@ AddRequires      Graph                git ls-remote        TargetVoid.BuildFunc(
 
 1. 在 `Main` 中调用 `AddRequires("official/zlib")`（纯包 ID；版本约束声明在模块清单 `vmake.json` 的 `sources` / `modules` 中）
 2. `Resolver.resolveExternalContainer` 解析 registry 仓库或原生模块容器，`loadContainerPackageSource` 按路径加载构建包。原生模块需要枚举版本时用 `git ls-remote` 列出 tag，不下载对象。
-3. `SourceManager.EnsureSource` 优先从共享内容寻址缓存 `<cacheDir>/git/<urlhash>.git` 取出所选 commit 的对象(锚定 `refs/vmake/<commit>`);已锁定 commit 命中缓存且 checkout 成功时不访问上游。ref 解析(`ls-remote`)、HEAD 物化、缓存未命中,以及服务端拒绝按 SHA 抓取时的回退仍会访问上游。对象就绪后从缓存 `git fetch --depth 1 file://...` 物化出工作树(统一位于 `.vmake_deps/src/<canonical-key>/src`,同级 `state.json` 记录身份);commit 变化时整树重建,同一 commit 的补丁变化就地恢复,远程包产物写在 `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`
+3. `SourceManager.EnsureSource` 优先从共享内容寻址缓存 `<cacheDir>/git/<urlhash>.git` 取出所选 commit 的对象(锚定 `refs/vmake/<commit>`);已锁定 commit 命中缓存且 checkout 成功时不访问上游。缓存 identity 使用去凭据归一化 URL（`repo.normalizeCacheURL` 去掉 userinfo、主机小写、忽略尾斜杠/`.git`）；不同 token 共享同一命名空间，`vmake-cache.json`/`cache list`/错误/日志/状态行一律经 `repo.RedactURL` 脱敏，实际 git 参数仍使用原始 URL。`repo.RedactURL` 保留本地路径与无凭据 URL 原样。ref 解析(`ls-remote`)、HEAD 物化、缓存未命中,以及服务端拒绝按 SHA 抓取时的回退仍会访问上游。对象就绪后从缓存 `git fetch --depth 1 file://...` 物化出工作树(统一位于 `.vmake_deps/src/<canonical-key>/src`,同级 `state.json` 记录身份);commit 变化时整树重建,同一 commit 的补丁变化就地恢复,远程包产物写在 `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`
 4. 构建、测试、查询、清理、更新等解析工程的命令持有独占工程锁（`.vmake/_locks/project.lock`），同工程构建串行；每棵树用独立的 `tree_<hash>.lock` 串行物化，每个缓存 bare 仓库用 `cache_<urlhash 前16位>.lock` 串行写入与 checkout
 5. `Scheduler` 按依赖 DAG 拓扑顺序串行执行所选目标，包括 `TargetVoid`；目标内部并行编译（ADR-0015）
 
@@ -482,7 +482,7 @@ vmake (cliApp.root)
 | 通配依赖 | `AddDeps("//lib:*")` 或 `AddDeps("official/zlib:*")` | 默认非测试目标及其传递包依赖 |
 | 整个构建包 | `AddDeps("//lib")` 或 `AddDeps("official/zlib")` | 与 `pkg:*` 相同 |
 
-VMake 使用规范包路径引用(`//`、`//<path>`、`<repo>/<module>[/<path>]`、`<repo>/<pkg>`),不再支持无前缀短名模糊匹配;在外部原生模块容器 `<repo>/<module>` 内,以 `//` 开头的引用自动锚定到当前容器根(`//sub` → `<repo>/<module>/sub`)。`DepOutput`/`DepBuildDir`/`DepSrcDir`、`TargetOutput`、`ImportConfig` 使用同一规范解析规则。`AddDeps` 会静默跳过空字符串;其余声明时即 fatal(`ParseDepRef`)的引用包括:含空白、多个 `:`、`:` 后缺目标名、`:*` 或非法包路径。跨单元引用 `@<unit>:<pkg>:<target>` 通过 `UseTargetOutput` 声明，不能传给 `AddDeps`。目标/包不存在或循环依赖在构建图时报错。
+VMake 使用规范包路径引用(`//`、`//<path>`、`<repo>/<module>[/<path>]`、`<repo>/<pkg>`),不再支持无前缀短名模糊匹配;所有包/容器 ID 路径段（以及 `.vmake_deps` 源键、工作树 key 与 `SourceStore.scopedDir`）通过统一的跨平台 segment 校验（`internal/pathseg`）：拒绝空段、`.`、`..`、`/`/`\` 段内分隔、控制字符、Windows 非法字符 `<>:"|?*`、尾随点/空格及 Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9，大小写不敏感含扩展名）；`CanonicalSourceKey`/`treePath`/`TreeDir` 对非法 key 返回空/错误，不再直接拼接未校验段或为 `//` 绕过本地路径校验;在外部原生模块容器 `<repo>/<module>` 内,以 `//` 开头的引用自动锚定到当前容器根(`//sub` → `<repo>/<module>/sub`)。`DepOutput`/`DepBuildDir`/`DepSrcDir`、`TargetOutput`、`ImportConfig` 使用同一规范解析规则。`AddDeps` 会静默跳过空字符串;其余声明时即 fatal(`ParseDepRef`)的引用包括:含空白、多个 `:`、`:` 后缺目标名、`:*` 或非法包路径。跨单元引用 `@<unit>:<pkg>:<target>` 通过 `UseTargetOutput` 声明，不能传给 `AddDeps`。目标/包不存在或循环依赖在构建图时报错。
 
 ### 解析流程
 
@@ -833,7 +833,7 @@ ctx.Target("firmware").SetKind(api.TargetBinary).AddFiles("src/*.c").
 
 ## 扩展系统
 
-扩展仓库是提供插件或工具链定义的 Git 仓库。VMake 在共享锁内校验仓库身份和信任记录后才读取定义或加载插件。内置 `ext`、`cache` 命令跳过插件；`inspect --no-targets` 仅读取工具链定义。
+扩展仓库是提供插件或工具链定义的 Git 仓库。VMake 在共享锁内校验仓库身份和信任记录后才读取定义或加载插件。信任记录要求非空且精确匹配的仓库 URL（registry origin、native URL 模板或扩展 origin）；旧无 URL 记录只读、不自动迁移，但视为未信任；缺少/不可读 origin URL 时 `ext trust`、加载和 `ext provision` fail-closed。`VMAKE_TRUST_ALL=1` 仅在隔离的 `VMAKE_HOME` 下生效并打印一次 stderr warning，否则信任检查返回错误。存储根为 `VMAKE_HOME` → 默认 `$HOME/.vmake`，每次调用动态解析（见 [VMAKE_HOME.md](VMAKE_HOME.md)）。内置 `ext`、`cache` 命令跳过插件；`inspect --no-targets` 仅读取工具链定义。
 
 ### 扩展仓库结构
 
