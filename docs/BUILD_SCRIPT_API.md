@@ -280,7 +280,7 @@ func (p *Package) GetPatches() []string
 
 ### OnBuild 是纯声明阶段
 
-`OnBuild` 只登记目标、编译/链接属性、依赖、延迟动作（`ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate`/`t.SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`，由调度器在真正的构建中运行。没有 dry-run 模式：`vmake inspect`（未带 `--no-targets` 时）、`vmake query`、`query targets`、`deps graph|why|check` 与 `check-symbols` 会真实运行 `OnBuild`，因此在 `OnBuild` 中直接调用 `Run`、`RunIn`、`RunEnv`、`Exec`、`Make`、`Configure`、`EnsureConfig`、`CMakeConfigure`、`CMakeBuild` 或 `CMakeInstall` 会在启动命令前报 `BuildScriptError`。纯 CMake 工程也要显式声明 `TargetVoid` 并使用 `SetBuildFunc`。`Generate` 和 `GenerateFile` 登记的回调在实际执行时可以调用工具。只读配置检查禁止执行这些命令。VMake 不隔离任意 Go 代码，直接调用 `os.WriteFile` 仍会写盘。这类场景不会物化源码（前面的依赖解析仍可能拉取远程包）：本地 SetGit 包的工作树尚未物化时其 `BuildDir()` 为空，源码已存在时是已解析的活动构建键目录，因此 `OnBuild` 不能假定 `SourceDir()` 下的源码存在。`vmake inspect --no-targets` 不执行 `OnBuild`，只解析配置和包集合。`vmake inspect`/`query`/`query targets`/`check-symbols` 与非 `--all` 的 `clean` 使用 `InspectWithOptions(... FilterDeps: true)`，在声明前按当前配置过滤依赖，因此与 `RunBuild` 的包集合一致；`clean --all` 扫描所有配置与包，不经过该过滤。直接调用 `Inspect` 仍保留 eager 图。`query config` 直接读取配置，不经过 `Inspect`。
+`OnBuild` 只登记目标、编译/链接属性、依赖、延迟动作（`ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate`/`t.SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`，由调度器在真正的构建中运行。没有 dry-run 模式：所有查询命令（`inspect`（含 `--no-targets`）、`query`、`query targets`、`query config` 的配置阶段、`deps graph|why|check` 与 `check-symbols`）都使用受限只读解释器执行全部脚本阶段；写文件/删除/建目录/符号链接/重命名、`os/exec`、`net/http` 网络客户端、`os.Chdir`/`os.File.Chdir`、`os.Exit`/`syscall`、有副作用的 `api` 写函数（`CopyFile`/`CopyDir*`/`WriteConfigHeader`/`ApplyKConfigPatches`/`NewBuildContext`/`NewCleanContext`）以及 `reflect` 调用会以 `read-only inspection` 错误拒绝，查询命令退出非 0（`inspect` 输出 `VMAKE_E_INSPECT`）。只读模式是解释器能力限制，不是 OS 沙箱；只检查可信项目，且不提供查询时执行副作用的开关。真实构建仍使用受信任脚本的完整 Go 能力（仅受受控标准库/符号表限制），文件写入、代码生成与命令应放在 `SetBuildFunc`、延迟生成器、`OnInstall` 或 `OnClean` 中。在 `OnBuild` 中直接调用 `Run`、`RunIn`、`RunEnv`、`Exec`、`Make`、`Configure`、`EnsureConfig`、`CMakeConfigure`、`CMakeBuild` 或 `CMakeInstall` 仍会在启动命令前报 `BuildScriptError`；纯 CMake 工程也要显式声明 `TargetVoid` 并使用 `SetBuildFunc`。`Generate` 和 `GenerateFile` 登记的回调在实际执行时可以调用工具。这类场景不会物化源码（前面的依赖解析仍可能拉取远程包）：本地 SetGit 包的工作树尚未物化时其 `BuildDir()` 为空，源码已存在时是已解析的活动构建键目录，因此 `OnBuild` 不能假定 `SourceDir()` 下的源码存在。`vmake inspect --no-targets` 不执行 `OnBuild`，只解析配置和包集合；`query config` 直接读取配置，不经过目标声明。`vmake inspect`/`query`/`query targets`/`check-symbols` 与非 `--all` 的 `clean` 使用 `InspectWithOptions(... FilterDeps: true)`，在声明前按当前配置过滤依赖，因此与 `RunBuild` 的包集合一致；`clean --all` 扫描所有配置与包，不经过该过滤。直接调用 `Inspect` 仍保留 eager 图。
 
 ### 版本选择
 
@@ -772,11 +772,11 @@ wd, _ := os.Getwd()
 cmd := exec.Command("git", "status")
 ```
 
-覆盖范围：`os.Open/OpenFile/Create/ReadFile/WriteFile/Stat/Lstat/Mkdir/MkdirAll/Remove/RemoveAll/Rename/ReadDir/Getwd/TempDir/CreateTemp`、`filepath.Walk/WalkDir`、`exec.Command`（未显式设置 `Dir` 时）。绝对路径原样通过；`os.Getwd()` 返回 ScriptFS 基准目录。
+覆盖范围：`os.Open/OpenFile/Create/ReadFile/WriteFile/Stat/Lstat/Mkdir/MkdirAll/Remove/RemoveAll/Rename/ReadDir/Getwd/TempDir/CreateTemp`、`filepath.Walk/WalkDir`、`exec.Command`（未显式设置 `Dir` 时）。绝对路径原样通过；`os.Getwd()` 返回 ScriptFS 基准目录。只读查询模式使用同一 ScriptFS 基准但不切换进程工作目录（`api.execInDir` 改为在脚本作用域内提供目录），并且只允许上述能力中的读取部分；相对路径读取仍以当前包的 `RecipeDir()`/`SourceDir()`/`BuildDir()` 回调目录解析。
 
 限制：
 - `os.Exit`、`syscall`、`flag`、`testing` 和 `os.File.Chdir` 不属于脚本能力。它们会在解释/加载阶段或运行阶段转为脚本错误；回调应返回错误，命令应使用 `ctx.Run`/`ctx.RunIn`。`flag`/`testing` 的标准库入口可能绕过 ScriptFS 直接退出进程，因此导入会被静态拒绝。`log` 的 `Default()`/`New()` logger 与顶层 `Fatal*` 均提供 panic 版包装，不调用真实 `os.Exit`；`log/slog` 没有致命退出入口。
-- `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
+- `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径。只读查询中 `os.Chdir`/`os.File.Chdir` 以 `read-only inspection` 错误拒绝且不切换进程目录。
 - 禁止自行切换进程目录（包括 `File.Chdir`）。回调返回前须等待依赖该目录的后台工作结束。`ctx.Exec` 在 `SourceDir()` 中运行；`ctx.RunIn` 的相对目录以回调目录为基准。`ctx.Run`、`ctx.RunEnv` 和 `ctx.Make` 默认在 `BuildDir()` 中运行。
 - 每个解释回调均受 `--script-timeout <duration>` 的单次墙钟限制（默认 `0` 不限制），覆盖生命周期回调、生成器、安装过滤、KConfig 的 Eval/Render/Load/RenderText 钩子以及插件 Main/Cobra 命令钩子（Run/PreRun/PostRun/Args/Help/Usage/ValidArgsFunction/FlagErrorFunc 等）。`RegisterFlagCompletionFunc` 的补全回调保存在 Cobra 包级全局表，注册后无法安全包装，不在 watchdog 覆盖内。SIGINT/SIGTERM 先取消外部命令，宽限期内保持信号捕获，解释器未在约两秒宽限期内返回时进程受控退出；报告写入 `cancelled`。超时写入 `failed` 和 `VMAKE_E_SCRIPT_TIMEOUT`。这是一种进程级 watchdog，不是 OS 沙箱；反射/低层动态绕过、`runtime.Goexit` 终止当前 goroutine 等不经过 panic/返回的路径不在静态或 watchdog 保证内，未知或跨文件接收者的 `Chdir` 会被保守拒绝。
 - 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）

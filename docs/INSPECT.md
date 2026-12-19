@@ -10,9 +10,41 @@ without executing build callbacks.
 
 When inspecting targets, a host package first declares them with its compiler-independent build directory. If it declares a non-void target and binding the installed compiler changes that directory, inspect declares that package again with the final layout. Only the final targets and their named outputs are reported. Neither pass executes `SetBuildFunc`.
 
-`OnBuild` callbacks run for real, so they must stay pure: declare targets and
-deferred actions instead of writing files or running commands; a callback that
-writes or executes has those effects. It also reports needed packages whose source tree is not on disk
+## Read-only script contract
+
+Every query command — `inspect` (with or without `--no-targets`), `query`,
+`query targets`, `query config`'s configuration phase, `deps graph|why|check`
+and `check-symbols` — loads and runs build scripts with the restricted read-only
+interpreter during all phases (`Main`, `OnPackage`, `OnConfig`, `OnApply`,
+show-if/seed hooks and `OnBuild`). Allowed capabilities are pure Go data and
+computation, reading files relative to ScriptFS or absolute paths (for example
+`os.ReadFile`/`os.ReadDir`/`os.Stat` and `filepath`), read-only environment
+queries (`os.Getenv`/`LookupEnv`/`Environ`), pure `api` helpers
+(`ConfigToDefines`/`ConfigToHeader`) and declaration APIs (targets, dependencies,
+installs and deferred generators).
+
+Writes, deletes, directory or symlink creation, rename, path `open`/`create`
+entry points (`os.WriteFile`/`OpenFile`/`Create`/`Mkdir`/`Remove`/`Rename`/
+`Symlink` and related `os` helpers), `os/exec` command execution, `net/http`
+clients and other network entry points, `os.Chdir` and `(*os.File).Chdir`,
+`os.Exit`/`syscall`, side-effecting `api` helpers (`CopyFile`, `CopyDir*`,
+`WriteConfigHeader`, `ApplyKConfigPatches`, `NewBuildContext`,
+`NewCleanContext`) and `reflect` calls are rejected with a `read-only
+inspection` error. Query commands exit non-zero on a read-only violation; for
+`inspect` the envelope reports `status: "error"` with a `VMAKE_E_INSPECT`
+diagnostic. A read-only violation during `OnBuild` is not downgraded to a
+target-declaration warning. `syscall` imports and `os.File.Chdir` selectors are
+also rejected before evaluation.
+
+This is an interpreter capability limit, not an OS sandbox. It does not
+restrict absolute or project-external reads, direct process-level operations
+outside the defined API, or native code, and there is no query-time opt-in to
+execute side effects. Run queries only on trusted projects. Put build-time file
+writes, code generation and commands in `SetBuildFunc`, deferred generators,
+`OnInstall` or `OnClean` so real builds perform them; do not write files or run
+commands directly from `OnBuild`.
+
+The declaration step also reports needed packages whose source tree is not on disk
 yet, without fetching or materializing them, and the install plan declared by
 `OnBuild` (extra `AddInstalls` entries and predicted prefix-relative target
 paths) without reading or creating `install/`. The model is a declaration-time
@@ -90,8 +122,11 @@ unless a package declares `SetCompilerIndependent(true)` and all layout inputs
 are known. A skipped enabled plugin can contribute global flags, so its presence
 makes these fields unavailable even for compiler-independent packages.
 
-Configuration callbacks still run. The interpreter restricts writes, process
-execution and network calls, but is not an OS sandbox. Inspect only trusted projects.
+Configuration callbacks still run with the same restricted read-only interpreter
+used by every query command. The mode skips `OnBuild`, extension plugin
+execution, source materialization and compiler probes; it still rejects writes,
+process execution, network access, working-directory changes and process exits.
+It is a capability limit, not an OS sandbox; inspect only trusted projects.
 
 ## Output isolation
 
