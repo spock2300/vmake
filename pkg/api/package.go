@@ -192,6 +192,7 @@ type Package struct {
 	patches            []string
 	scriptDigest       string
 	scriptModules      map[string]scriptModuleBinding
+	scriptScope        func(string, func())
 }
 
 func NewPackage() *Package {
@@ -369,6 +370,9 @@ func normalizeScriptPanic(pkgName string, r any) *BuildScriptError {
 		}
 		return existing
 	}
+	if err, ok := r.(error); ok {
+		return &BuildScriptError{Package: pkgName, Op: "panic", Err: err}
+	}
 	return &BuildScriptError{Package: pkgName, Op: "panic", Err: fmt.Errorf("%v", r)}
 }
 
@@ -381,13 +385,13 @@ func RunScriptSafe(pkgName string, fn func()) {
 	scriptwatch.Run(fn)
 }
 
-func execFuncs[T any](pkgName, dir string, funcs []T, fn func(T)) {
+func execFuncs[T any](pkgName, dir string, scope func(string, func()), funcs []T, fn func(T)) {
 	defer func() {
 		if r := recover(); r != nil {
 			panic(normalizeScriptPanic(pkgName, r))
 		}
 	}()
-	execInDir(pkgName, dir, func() {
+	execInDir(pkgName, dir, scope, func() {
 		for _, f := range funcs {
 			scriptwatch.Run(func() { fn(f) })
 		}

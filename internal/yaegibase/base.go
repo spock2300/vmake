@@ -3,6 +3,7 @@ package yaegibase
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
@@ -24,6 +25,9 @@ func New(extra, filesystem interp.Exports) (*interp.Interpreter, error) {
 // scripts use it to expose local Go packages through a virtual GOPATH while
 // keeping yaegi's default stderr sink.
 func NewWithOptions(opts interp.Options, extra, filesystem interp.Exports) (*interp.Interpreter, error) {
+	if len(opts.Env) == 0 {
+		opts.Env = os.Environ()
+	}
 	i := interp.New(opts)
 	for _, exports := range []interp.Exports{stdlib.Symbols, extra, filesystem} {
 		if err := i.Use(exports); err != nil {

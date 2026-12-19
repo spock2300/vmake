@@ -3,6 +3,8 @@ package buildscript
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -73,5 +75,109 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), `import "syscall" is not supported`) || !strings.Contains(err.Error(), "unsafe.go") || !strings.Contains(err.Error(), "os/exec") {
 			t.Errorf("helper import: %v", err)
 		}
+	}
+}
+
+func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
+	for name, tc := range map[string]struct {
+		imports string
+		body    string
+	}{
+		"write":         {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
+		"mkdir":         {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
+		"exec":          {`"os/exec"`, `_ = exec.Command("true").Run()`},
+		"http":          {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		"os-chdir":      {`"os"`, `_ = os.Chdir("..")`},
+		"file-chdir":    {`"os"`, `f, err := os.Open("build.go"); if err == nil { _ = f.Chdir(".") }`},
+		"os-exit":       {`"os"`, `os.Exit(0)`},
+		"syscall":       {`"syscall"`, `syscall.Exit(0)`},
+		"reflect":       {`"os"; "reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir"); _ = v.Call(nil)`},
+		"api-copy":      {`"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
+		"api-write-hdr": {``, `_ = api.WriteConfigHeader("side-effect", "x")`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{
+				"build.go": fmt.Sprintf(`package main
+import (
+	%s
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	%s
+}`, tc.imports, tc.body),
+			})
+			src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+			_, err := InspectBuildScript(&src, nil)
+			if err == nil || !strings.Contains(err.Error(), "read-only inspection") {
+				t.Fatalf("InspectBuildScript error = %v, want read-only inspection rejection", err)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, "side-effect")); !os.IsNotExist(statErr) {
+				t.Fatalf("read-only script created side-effect: %v", statErr)
+			}
+		})
+	}
+}
+
+func TestInspectScriptAllowsReadsDeclarationsAndRelativeIO(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("VMAKE_READ_ONLY_TEST", "env-value")
+	writeFiles(t, dir, map[string]string{
+		"setting.txt": "board-a",
+		"build.go": `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) {
+		raw, err := os.ReadFile("setting.txt")
+		if err != nil { panic(err) }
+		wd, err := os.Getwd()
+		if err != nil { panic(err) }
+		c.Option("board").SetType(api.OptionString).SetDefault(string(raw))
+		c.Option("dir").SetType(api.OptionString).SetDefault(filepath.Base(wd))
+		c.Option("wd").SetType(api.OptionString).SetDefault(wd)
+		c.Option("env").SetType(api.OptionString).SetDefault(os.Getenv("VMAKE_READ_ONLY_TEST"))
+		c.SetCompilerIndependent(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		if ctx.BuildDir() == "" { panic("missing build dir") }
+		if len(api.ConfigToDefines(nil, nil)) != 0 || api.ConfigToHeader(nil, nil) == "" { panic("pure api failed") }
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}`,
+	})
+	before, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	pkg, err := InspectBuildScript(&src, nil)
+	if err != nil {
+		t.Fatalf("InspectBuildScript: %v", err)
+	}
+	cfg, err := api.BindEvalConfig(pkg, "//demo", dir)
+	if err != nil {
+		t.Fatalf("BindEvalConfig: %v", err)
+	}
+	if cfg.Options["board"].Default() != "board-a" || cfg.Options["dir"].Default() != filepath.Base(dir) ||
+		cfg.Options["wd"].Default() != dir || cfg.Options["env"].Default() != "env-value" || !cfg.CompilerIndependent {
+		t.Fatalf("config = board:%v dir:%v wd:%v env:%v independent:%v",
+			cfg.Options["board"].Default(), cfg.Options["dir"].Default(), cfg.Options["wd"].Default(), cfg.Options["env"].Default(), cfg.CompilerIndependent)
+	}
+	res, err := api.BindEvalBuild(api.BindBuildInput{
+		WorkDir: dir,
+		Facts:   testBuildFacts(t, pkg, "//demo", dir),
+	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	if res.Targets["app"] == nil {
+		t.Fatalf("targets = %v", res.Targets)
+	}
+	if after, err := os.Getwd(); err != nil || after != before {
+		t.Fatalf("process cwd changed from %q to %q: %v", before, after, err)
 	}
 }

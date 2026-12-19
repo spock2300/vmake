@@ -30,6 +30,7 @@ type KConfigEntry struct {
 	rootDir         string
 	prefix          string
 	recipeDir       string
+	scriptScope     func(string, func())
 	seedFn          func() string
 	seedText        string
 	seedResolved    bool
@@ -173,7 +174,7 @@ func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry {
 
 func (k *KConfigEntry) SeedText() string {
 	if !k.seedResolved && k.seedFn != nil {
-		runScriptInDir(k.name, k.recipeDir, func() { k.seedText = k.seedFn() })
+		runScriptInDir(k.name, k.recipeDir, k.scriptScope, func() { k.seedText = k.seedFn() })
 		k.seedResolved = true
 	}
 	return k.seedText

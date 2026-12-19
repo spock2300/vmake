@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -22,6 +23,8 @@ import (
 )
 
 type ScriptFS struct {
+	mu       sync.Mutex
+	dirs     []string
 	base     string
 	baseFunc func() string
 }
@@ -32,14 +35,41 @@ func New(base string) *ScriptFS {
 
 // Base returns the directory relative paths resolve against.
 func (s *ScriptFS) Base() string {
-	if s.baseFunc != nil {
-		return s.baseFunc()
+	s.mu.Lock()
+	if n := len(s.dirs); n > 0 {
+		dir := s.dirs[n-1]
+		s.mu.Unlock()
+		return dir
 	}
-	return s.base
+	baseFunc, base := s.baseFunc, s.base
+	s.mu.Unlock()
+	if baseFunc != nil {
+		return baseFunc()
+	}
+	return base
 }
 
 func (s *ScriptFS) SetBaseFunc(fn func() string) {
+	s.mu.Lock()
 	s.baseFunc = fn
+	s.mu.Unlock()
+}
+
+// WithDir scopes the script base to dir without changing the process cwd.
+func (s *ScriptFS) WithDir(dir string, fn func()) {
+	if dir == "" {
+		fn()
+		return
+	}
+	s.mu.Lock()
+	s.dirs = append(s.dirs, dir)
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.dirs = s.dirs[:len(s.dirs)-1]
+		s.mu.Unlock()
+	}()
+	fn()
 }
 
 func (s *ScriptFS) resolve(p string) string {

@@ -142,6 +142,9 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 	}
 
 	pkg := api.NewPackage()
+	if readOnly {
+		api.BindScriptDirScope(pkg, scriptFS.WithDir)
+	}
 	scriptFS.SetBaseFunc(func() string {
 		if dir, err := os.Getwd(); err == nil {
 			return dir

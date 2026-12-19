@@ -824,7 +824,7 @@ func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite f
 			err = normalizeScriptPanic(ctx.PackageName(), r)
 		}
 	}()
-	execInDir(ctx.PackageName(), sourceDir, func() {
+	execInDir(ctx.PackageName(), sourceDir, nil, func() {
 		for _, g := range ctx.generators {
 			var data []byte
 			scriptwatch.Run(func() {

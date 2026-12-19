@@ -7,9 +7,13 @@ import (
 	"github.com/spock2300/vmake/internal/scriptwatch"
 )
 
-func execInDir(pkgName, dir string, fn func()) {
+func execInDir(pkgName, dir string, scope func(string, func()), fn func()) {
 	if dir == "" {
 		fn()
+		return
+	}
+	if scope != nil {
+		scope(dir, fn)
 		return
 	}
 	previous, err := os.Getwd()
@@ -35,13 +39,17 @@ func execInDir(pkgName, dir string, fn func()) {
 	fn()
 }
 
-func runScriptInDir(pkgName, dir string, fn func()) {
-	execInDir(pkgName, dir, func() { scriptwatch.Run(fn) })
+func runScriptInDir(pkgName, dir string, scope func(string, func()), fn func()) {
+	execInDir(pkgName, dir, scope, func() { scriptwatch.Run(fn) })
 }
 
 func BindRunTargetCallback(pkg *Package, dir string, fn func(*Package) error) (err error) {
+	var scope func(string, func())
+	if pkg != nil {
+		scope = pkg.scriptScope
+	}
 	if runErr := scriptcall.Run(func() {
-		runScriptInDir(pkg.FullName(), dir, func() { err = fn(BindPackageSnapshot(pkg)) })
+		runScriptInDir(pkg.FullName(), dir, scope, func() { err = fn(BindPackageSnapshot(pkg)) })
 	}); runErr != nil {
 		pkgName := ""
 		if pkg != nil {

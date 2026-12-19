@@ -11,7 +11,7 @@ import (
 func CheckScriptImport(pos token.Position, path string) error {
 	switch {
 	case path == "syscall" || strings.HasPrefix(path, "syscall/"):
-		return fmt.Errorf(`%s: import "syscall" is not supported in vmake scripts; use ctx.Run/ctx.RunIn or os/exec instead`, pos)
+		return fmt.Errorf(`%s: import "syscall" is not supported in vmake scripts (including read-only inspection); use ctx.Run/ctx.RunIn or os/exec instead`, pos)
 	case path == "flag" || strings.HasPrefix(path, "flag/"):
 		return fmt.Errorf(`%s: import %q is not supported in vmake scripts because its flag sets can exit the process; use ctx options or return an error instead`, pos, path)
 	case path == "testing" || strings.HasPrefix(path, "testing/"):
@@ -169,7 +169,7 @@ func (a *scriptAnalyzer) fail(pos token.Pos) {
 	if a.err != nil {
 		return
 	}
-	a.err = fmt.Errorf("%s: os.File.Chdir is not allowed in vmake scripts; use ctx.RunIn(dir, ...) or absolute paths", a.fset.Position(pos))
+	a.err = fmt.Errorf("%s: os.File.Chdir is not allowed in vmake scripts (including read-only inspection); use ctx.RunIn(dir, ...) or absolute paths", a.fset.Position(pos))
 }
 
 func (a *scriptAnalyzer) check() {

@@ -6,6 +6,7 @@ const GroupGlobal = "Global"
 
 type Option struct {
 	recipeDir       string
+	scriptScope     func(string, func())
 	name            string
 	optType         OptionType
 	typeSet         bool

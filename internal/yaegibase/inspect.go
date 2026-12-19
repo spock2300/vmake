@@ -1,8 +1,10 @@
 package yaegibase
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"reflect"
 	"strings"
@@ -17,6 +19,9 @@ import (
 // still be interpreted. This is not an OS sandbox. Repository trust is required
 // before any remote code runs, including imported script packages.
 func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp.Interpreter, error) {
+	if len(opts.Env) == 0 {
+		opts.Env = os.Environ()
+	}
 	opts.Stdin, opts.Stdout, opts.Stderr = strings.NewReader(""), io.Discard, io.Discard
 	i := interp.New(opts)
 	bindings := inspectionBindings(filesystem)
@@ -27,6 +32,17 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 		}
 	}
 	bindings["os/exec/exec"] = cmd
+	if osBindings := bindings["os/os"]; osBindings != nil {
+		osBindings["Setenv"] = reflect.ValueOf(func(string, string) error {
+			panic(inspectionDenied("os.Setenv"))
+		})
+		osBindings["Unsetenv"] = reflect.ValueOf(func(string) error {
+			panic(inspectionDenied("os.Unsetenv"))
+		})
+		osBindings["Clearenv"] = reflect.ValueOf(func() {
+			panic(inspectionDenied("os.Clearenv"))
+		})
+	}
 	bindings["net/http/http"] = map[string]reflect.Value{
 		"Client":        reflect.ValueOf((*inspectionClient)(nil)),
 		"DefaultClient": reflect.ValueOf(&inspectionClient{}),
@@ -43,8 +59,10 @@ var inspectionStdlib = sync.OnceValue(func() interp.Exports {
 	return inspectionBindings(stdlib.Symbols)
 })
 
+var ErrReadOnlyInspection = errors.New("read-only inspection")
+
 func inspectionDenied(name string) error {
-	return fmt.Errorf("%s is unavailable during read-only inspection", name)
+	return fmt.Errorf("%s is unavailable during %w", name, ErrReadOnlyInspection)
 }
 
 func inspectionBindings(src interp.Exports) interp.Exports {
@@ -118,7 +136,7 @@ func inspectionCallAllowed(pkg, name string) bool {
 	case "runtime":
 		return name == "NumCPU" || name == "Version" || name == "Caller" || name == "FuncForPC"
 	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs", "log", "maps",
-		"net/url", "path", "path/filepath", "reflect", "regexp", "slices", "sort", "strconv",
+		"net/url", "path", "path/filepath", "regexp", "slices", "sort", "strconv",
 		"strings", "sync", "sync/atomic", "text/template", "time", "unicode", "unicode/utf8", "unicode/utf16":
 		return true
 	}

@@ -98,10 +98,10 @@ func BindInitScriptPackage(
 	}
 	defer recoverScriptError(pkgName, &err)
 	if mainFn != nil {
-		runScriptInDir(pkgName, scriptDir, func() { mainFn(pkg) })
+		runScriptInDir(pkgName, scriptDir, pkg.scriptScope, func() { mainFn(pkg) })
 	}
 	if fn := pkg.hostGetPackageFunc(); fn != nil {
-		runScriptInDir(pkgName, scriptDir, func() { fn(pkg) })
+		runScriptInDir(pkgName, scriptDir, pkg.scriptScope, func() { fn(pkg) })
 	}
 	pkg.requires.sealed = true
 	*host = *BindPackageSnapshot(pkg)
@@ -157,6 +157,12 @@ func resolvePhaseWorkDir(workDir string, facts BindPhaseFacts) string {
 	return workDir
 }
 
+func BindScriptDirScope(pkg *Package, scope func(string, func())) {
+	if pkg != nil {
+		pkg.scriptScope = scope
+	}
+}
+
 func BindScriptToolAccess(pkgName string) (func(string), ConfigFunc) {
 	var mu sync.Mutex
 	var independent bool
@@ -196,19 +202,25 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	defer func() { cfgCtx.compilerIndependent = nil }()
 	bindConfigGlobalFlags(cfgCtx, &res.Flags)
 
-	execFuncs(pkg.name, recipeDir, pkg.configFuncs, func(fn ConfigFunc) {
+	execFuncs(pkg.name, recipeDir, pkg.scriptScope, pkg.configFuncs, func(fn ConfigFunc) {
 		fn(cfgCtx)
 	})
 
 	opts := BindCloneOptions(cfgCtx.GetOptions())
 	for _, opt := range opts {
 		opt.recipeDir = recipeDir
+		opt.scriptScope = pkg.scriptScope
 		if valErr := ValidateOption(opt); valErr != nil {
 			return BindConfigResult{}, fmt.Errorf("package %s: %w", name, valErr)
 		}
 	}
 	res.Options = opts
 	res.KConfigs = BindCloneKConfigs(cfgCtx.kconfigEntries)
+	for _, entry := range res.KConfigs {
+		if entry != nil {
+			entry.scriptScope = pkg.scriptScope
+		}
+	}
 	res.ChipProfile = cfgCtx.chipProfile
 	res.HasChipProfile = cfgCtx.chipProfileSet && cfgCtx.chipProfile.Name != ""
 	res.HostPackage = cfgCtx.hostPackage
@@ -276,7 +288,7 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 		val = NormalizeOptionValue(opt, val)
 		vlog.Debug("  %s/%s = %v", name, optName, val)
 		applyCtx.recipeDir = opt.recipeDir
-		runScriptInDir(name, applyCtx.RecipeDir(), func() { opt.OnApply()(applyCtx, val) })
+		runScriptInDir(name, applyCtx.RecipeDir(), in.Package.scriptScope, func() { opt.OnApply()(applyCtx, val) })
 	}
 
 	res.DefaultVisibilityHidden = applyCtx.defaultVisibilityHidden
@@ -293,7 +305,7 @@ func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options 
 	cfgCtx.ConfigAccessor = newLockedConfigAccessor(pkgName, maps.Clone(values), BindCloneOptions(options))
 	cfgCtx.setLenient()
 	cfgCtx.recipeDir = opt.recipeDir
-	runScriptInDir(pkgName, opt.recipeDir, func() { visible = opt.ShowIf()(cfgCtx) })
+	runScriptInDir(pkgName, opt.recipeDir, opt.scriptScope, func() { visible = opt.ShowIf()(cfgCtx) })
 	return visible, nil
 }
 
@@ -336,7 +348,7 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 	}
 	depCtx.optionExists = in.OptionExists
 	depCtx.optionExplicit = in.OptionExplicit
-	execFuncs(facts.Package.name, recipeDir, facts.Package.configureDepsFuncs, func(fn ConfigureDepsFunc) {
+	execFuncs(facts.Package.name, recipeDir, facts.Package.scriptScope, facts.Package.configureDepsFuncs, func(fn ConfigureDepsFunc) {
 		fn(depCtx)
 	})
 	return depCtx.Defaults(), nil
@@ -432,7 +444,7 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 
 	if facts.Package != nil {
 		workDir := resolvePhaseWorkDir(in.WorkDir, facts)
-		execFuncs(facts.Package.name, workDir, facts.Package.buildFuncs, func(fn BuildFunc) {
+		execFuncs(facts.Package.name, workDir, facts.Package.scriptScope, facts.Package.buildFuncs, func(fn BuildFunc) {
 			buildCtx.env.declaringBuild = true
 			defer func() { buildCtx.env.declaringBuild = false }()
 			fn(buildCtx)
@@ -499,7 +511,7 @@ func BindEvalInstall(in BindLifecycleInput) (res BindInstallResult, err error) {
 	installCtx.env.BindPhaseState = state
 	installCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&installCtx.ConfigAccessor, &installCtx.env, in)
-	execFuncs(facts.Package.name, workDir, facts.Package.installFuncs, func(fn InstallFunc) {
+	execFuncs(facts.Package.name, workDir, facts.Package.scriptScope, facts.Package.installFuncs, func(fn InstallFunc) {
 		fn(installCtx)
 	})
 	return BindInstallResult{
@@ -525,7 +537,7 @@ func BindEvalClean(in BindLifecycleInput) (err error) {
 	cleanCtx.env.BindPhaseState = state
 	cleanCtx.setPackage(facts.Package)
 	workDir := bindLifecycleBase(&cleanCtx.ConfigAccessor, &cleanCtx.env, in)
-	execFuncs(facts.Package.name, workDir, facts.Package.cleanFuncs, func(fn CleanFunc) {
+	execFuncs(facts.Package.name, workDir, facts.Package.scriptScope, facts.Package.cleanFuncs, func(fn CleanFunc) {
 		fn(cleanCtx)
 	})
 	return nil
@@ -807,7 +819,7 @@ func BindKConfigHooks(entry *KConfigEntry) BindKConfig {
 				state.record(err)
 			}
 		}()
-		runScriptInDir(owner, entry.recipeDir, fn)
+		runScriptInDir(owner, entry.recipeDir, entry.scriptScope, fn)
 		return nil
 	}
 	bindings := BindKConfig{Tree: entry.tree, state: state}

@@ -145,3 +145,32 @@ func TestExportsShape(t *testing.T) {
 		}
 	}
 }
+
+func TestWithDirScopesBaseWithoutChangingProcessDirectory(t *testing.T) {
+	before, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New("/base")
+	outer := filepath.Join(t.TempDir(), "outer")
+	inner := filepath.Join(t.TempDir(), "inner")
+	s.WithDir(outer, func() {
+		if got := s.Base(); got != outer {
+			t.Errorf("Base() = %q, want %q", got, outer)
+		}
+		s.WithDir(inner, func() {
+			if got := s.Base(); got != inner {
+				t.Errorf("nested Base() = %q, want %q", got, inner)
+			}
+		})
+		if got := s.Base(); got != outer {
+			t.Errorf("restored Base() = %q, want %q", got, outer)
+		}
+	})
+	if got := s.Base(); got != "/base" {
+		t.Errorf("final Base() = %q, want /base", got)
+	}
+	if after, err := os.Getwd(); err != nil || after != before {
+		t.Fatalf("WithDir changed process cwd from %q to %q: %v", before, after, err)
+	}
+}
