@@ -2,6 +2,7 @@ package buildscript
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -57,6 +58,16 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 	})
 	src := Source{Name: "demo", Dir: dir, Origin: api.SourceLocal}
 	src.Script.ModulePath, src.Script.ModuleRoot = "demo", dir
+	for _, unsupported := range []string{"flag", "testing"} {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"build.go": fmt.Sprintf("package main\nimport (_ %q; \"github.com/spock2300/vmake/pkg/api\")\nfunc Main(p *api.Package) {}", unsupported),
+		})
+		_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Origin: api.SourceLocal})
+		if err == nil || !strings.Contains(err.Error(), unsupported) || !strings.Contains(err.Error(), "not supported") || !strings.Contains(err.Error(), "build.go:2:") {
+			t.Errorf("%s import: %v", unsupported, err)
+		}
+	}
 	for _, load := range []func(*Source, ScriptTrustChecker) (*api.Package, error){LoadBuildScriptWithTrustMeta, InspectBuildScript} {
 		_, err := load(&src, nil)
 		if err == nil || !strings.Contains(err.Error(), `import "syscall" is not supported`) || !strings.Contains(err.Error(), "unsafe.go") || !strings.Contains(err.Error(), "os/exec") {

@@ -28,7 +28,7 @@ ctx.Option("mcu").SetType(api.OptionChoice).SetDefault("stm32f405").
 
 ## Script lifecycle and cancellation
 
-Buildscripts and plugins run with controlled standard-library bindings. `os.Exit`, `syscall`, and `os.File.Chdir` return a script error; use callback errors and `ctx.Run`/`ctx.RunIn`. `--script-timeout 30s` limits one callback, including its child command; `0` keeps the limit disabled. SIGINT/SIGTERM cancels child process groups first, then the process watchdog writes a terminal `cancelled` report if a non-cooperative callback remains active. A timeout writes `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. Reports do not remain `running` after panic, script exit, timeout, or interrupt. The watchdog is process-level and does not provide an OS sandbox.
+Buildscripts and plugins run with controlled standard-library bindings. `os.Exit`, `syscall`, `flag`, `testing`, and `os.File.Chdir` are rejected with a script error; use callback errors and `ctx.Run`/`ctx.RunIn`. `--script-timeout 30s` limits one callback, including its child command, KConfig hooks, and plugin Main/Cobra hooks; `0` keeps the limit disabled. SIGINT/SIGTERM cancels child process groups first while keeping repeated signals captured during the grace period; if a non-cooperative callback remains active, the process watchdog writes a terminal `cancelled` report for build/test. A timeout writes `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. External SIGKILL, host crashes, or a failed first report write can still leave a `running` record, which is not proof of a live process. The watchdog is process-level and does not provide an OS sandbox; reflection or unknown cross-file `Chdir` receivers are outside the static guarantee.
 
 ## OnApply Callbacks, Global Flags, and Discovery Reads
 

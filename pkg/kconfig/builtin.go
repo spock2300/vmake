@@ -114,7 +114,11 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 		return nil, nil
 	}
 	text := resolveBuiltinText(e, savedText)
-	hook := api.BindKConfigHooks(e).RenderText(ValuesPrefix(text, builtinPrefix(e)), text)
+	bindings := api.BindKConfigHooks(e)
+	hook := bindings.RenderText(ValuesPrefix(text, builtinPrefix(e)), text)
+	if err := bindings.HookError(); err != nil {
+		return nil, err
+	}
 	for _, diagnostic := range hook.Diagnostics {
 		vlog.Info("kconfig %s: %s", pkgName, diagnostic.Message)
 	}

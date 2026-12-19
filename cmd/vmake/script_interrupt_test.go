@@ -31,6 +31,118 @@ func TestScriptInterrupt(t *testing.T) {
 	t.Run("test", func(t *testing.T) { checkScriptTermination(t, "test", "OnBuild", syscall.SIGINT) })
 }
 
+func TestScriptInterruptRepeatedSignalFinalizes(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			project := scriptProject(t, "OnBuild", `if _, err := os.Stat("block"); err == nil {
+	if err := os.WriteFile("ready", []byte("ready"), 0644); err != nil { panic(err) }
+	for {}
+	os.WriteFile("late", []byte("ran"), 0644)
+}`)
+			writeExtensionFile(t, filepath.Join(project, "block"), "block")
+			cmd := newSubprocess(t, "TestExtensionBootstrapChild", project, []string{"VMAKE_TEST_EXT_DIR=" + canonicalTempDir(t)}, "build")
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			var output bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &output, &output
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }()
+			waitSourceInterruptReady(t, filepath.Join(project, "ready"), done, &output)
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(300 * time.Millisecond)
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				failure, ok := err.(*exec.ExitError)
+				if !ok || failure.ExitCode() != 128+int(sig) || !strings.Contains(output.String(), "interrupted during script execution") {
+					t.Fatalf("exit=%v want %d and interrupted message\n%s", err, 128+int(sig), output.String())
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("script did not exit after repeated signal")
+			}
+			var report buildreport.Report
+			if err := jsonio.Load(buildreport.ReportPath(project), &report); err != nil ||
+				report.Status != "cancelled" || report.Finished == "" || !strings.Contains(report.Error, "interrupted during script execution") || len(report.Artifacts) != 0 {
+				t.Fatalf("terminal report: %+v, %v", report, err)
+			}
+			if _, err := os.Stat(filepath.Join(project, "late")); !os.IsNotExist(err) {
+				t.Errorf("callback continued after repeated signal: %v", err)
+			}
+			if err := os.Remove(filepath.Join(project, "block")); err != nil {
+				t.Fatal(err)
+			}
+			if out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build"); code != 0 {
+				t.Fatalf("retry: %d %s%s", code, out, stderr)
+			}
+		})
+	}
+}
+
+func TestScriptKConfigHookInterrupt(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			project := scriptProject(t, "Main", `p.OnConfig(func(ctx *api.ConfigContext) {
+				k := ctx.KConfig("x")
+				k.SetRoot("root")
+				k.OnRenderText(func(values map[string]string, text string) api.RenderResult {
+					if _, err := os.Stat("block"); err == nil {
+						if err := os.WriteFile("ready", []byte("ready"), 0644); err != nil { panic(err) }
+						for {}
+						os.WriteFile("late", []byte("ran"), 0644)
+					}
+					return api.RenderResult{Text: text}
+				})
+			})`)
+			writeExtensionFile(t, filepath.Join(project, "root", "Kconfig"), "config X\n\tbool \"x\"\n")
+			writeExtensionFile(t, filepath.Join(project, "block"), "block")
+			cmd := newSubprocess(t, "TestExtensionBootstrapChild", project, []string{"VMAKE_TEST_EXT_DIR=" + canonicalTempDir(t)}, "build")
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			var output bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &output, &output
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			defer func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }()
+			waitSourceInterruptReady(t, filepath.Join(project, "ready"), done, &output)
+			if err := cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				failure, ok := err.(*exec.ExitError)
+				if !ok || failure.ExitCode() != 128+int(sig) || !strings.Contains(output.String(), "interrupted during script execution") {
+					t.Fatalf("exit=%v want %d and interrupted message\n%s", err, 128+int(sig), output.String())
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("KConfig hook did not exit after signal")
+			}
+			var report buildreport.Report
+			if err := jsonio.Load(buildreport.ReportPath(project), &report); err != nil ||
+				report.Status != "cancelled" || report.Finished == "" || !strings.Contains(report.Error, "interrupted during script execution") || len(report.Artifacts) != 0 {
+				t.Fatalf("terminal report: %+v, %v", report, err)
+			}
+			if _, err := os.Stat(filepath.Join(project, "late")); !os.IsNotExist(err) {
+				t.Errorf("KConfig hook continued after signal: %v", err)
+			}
+			if err := os.Remove(filepath.Join(project, "block")); err != nil {
+				t.Fatal(err)
+			}
+			if out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build"); code != 0 {
+				t.Fatalf("retry: %d %s%s", code, out, stderr)
+			}
+		})
+	}
+}
+
 func TestScriptTimeout(t *testing.T) {
 	for _, stage := range []string{"Main", "OnConfig", "OnBuild", "SetBuildFunc", "OnInstall"} {
 		t.Run(stage, func(t *testing.T) { checkScriptTermination(t, "build", stage, 0) })

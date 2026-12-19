@@ -16,7 +16,7 @@ If an old manifest names an enclosing commit, regenerate it with `vmake build -i
 or select the project that owns the commit. Save edits before restoring a known
 local ref: restoration can overwrite tracked changes in the selected worktree.
 
-A script panic, rejected `os.Exit`, `--script-timeout` expiry, or SIGINT/SIGTERM finalizes the active report as `failed` or `cancelled` (timeouts carry diagnostic `VMAKE_E_SCRIPT_TIMEOUT`) and clears artifacts; it does not remain `running`.
+A script panic, rejected `os.Exit`, `--script-timeout` expiry, or SIGINT/SIGTERM finalizes the active build/test report on supported paths as `failed` or `cancelled` (timeouts carry diagnostic `VMAKE_E_SCRIPT_TIMEOUT`) and clears artifacts. `clean` writes no report; external SIGKILL, host crashes, or a failed first report write can still leave an older or `running` record, which is not proof of a live process.
 
 ## Report fields
 

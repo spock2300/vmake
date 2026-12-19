@@ -775,13 +775,13 @@ cmd := exec.Command("git", "status")
 覆盖范围：`os.Open/OpenFile/Create/ReadFile/WriteFile/Stat/Lstat/Mkdir/MkdirAll/Remove/RemoveAll/Rename/ReadDir/Getwd/TempDir/CreateTemp`、`filepath.Walk/WalkDir`、`exec.Command`（未显式设置 `Dir` 时）。绝对路径原样通过；`os.Getwd()` 返回 ScriptFS 基准目录。
 
 限制：
-- `os.Exit`、`syscall` 和 `os.File.Chdir` 不属于脚本能力。它们会在解释/加载阶段或运行阶段转为脚本错误；回调应返回错误，命令应使用 `ctx.Run`/`ctx.RunIn`。
+- `os.Exit`、`syscall`、`flag`、`testing` 和 `os.File.Chdir` 不属于脚本能力。它们会在解释/加载阶段或运行阶段转为脚本错误；回调应返回错误，命令应使用 `ctx.Run`/`ctx.RunIn`。`flag`/`testing` 的标准库入口可能绕过 ScriptFS 直接退出进程，因此导入会被静态拒绝。
 - `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
 - 禁止自行切换进程目录（包括 `File.Chdir`）。回调返回前须等待依赖该目录的后台工作结束。`ctx.Exec` 在 `SourceDir()` 中运行；`ctx.RunIn` 的相对目录以回调目录为基准。`ctx.Run`、`ctx.RunEnv` 和 `ctx.Make` 默认在 `BuildDir()` 中运行。
-- 每个解释回调均受 `--script-timeout <duration>` 的单次墙钟限制（默认 `0` 不限制）。SIGINT/SIGTERM 先取消外部命令，解释器未在约两秒宽限期内返回时进程受控退出；报告写入 `cancelled`。超时写入 `failed` 和 `VMAKE_E_SCRIPT_TIMEOUT`。这是一种进程级 watchdog，不是 OS 沙箱。
+- 每个解释回调均受 `--script-timeout <duration>` 的单次墙钟限制（默认 `0` 不限制），覆盖生命周期回调、生成器、安装过滤、KConfig 的 Eval/Render/Load/RenderText 钩子以及插件 Main/Cobra 命令钩子。SIGINT/SIGTERM 先取消外部命令，宽限期内保持信号捕获，解释器未在约两秒宽限期内返回时进程受控退出；报告写入 `cancelled`。超时写入 `failed` 和 `VMAKE_E_SCRIPT_TIMEOUT`。这是一种进程级 watchdog，不是 OS 沙箱；反射/低层动态绕过不在静态拦截保证内，未知或跨文件接收者的 `Chdir` 会被保守拒绝。
 - 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）
 
-`build`/`rebuild`/`test`/`clean` 的脚本回调异常都会完成报告收尾；报告不会因未捕获 panic、脚本退出、超时或中断永久停留在 `running`。
+`build`/`rebuild`/`test` 的脚本回调 panic、被拒绝的 `os.Exit` 或受控超时/中断会在上述支持路径上写入 `failed`/`cancelled` 终态；`clean` 不发布构建报告。外部 SIGKILL、宿主崩溃、报告首次写盘失败或绕过受控解释器的动态入口不在此保证内，`running` 记录本身不是存活证明。
 
 ## 条件依赖
 
@@ -1301,7 +1301,7 @@ ctx.WriteBuildFile("config.gni", result.Config)
 - `KConfigResult{Values, Types, Config, Autoconf, Warnings}`：符号名不带前缀；`Values`/`Types` 永不为 nil。
 - 构建文本的优先级：restore 后的 `<SrcDir>/<ConfigPath>`（含 patches）→ profile 文本 → `SetSeed`。`SetSeed` 只在 profile 没有文本时调用一次。
 - `SetForcedValues` 在求值后钉住值，绕过硬性可见性；适合构建策略符号。
-- `OnRenderText(values, text)` 组合默认渲染：保存时 `values` 是编辑值、`text` 是默认渲染；构建时 `values` 是 restore/profile/seed 文本里解析出的值（求值前），`text` 是该文本，返回的 `text` 才参与解析。钩子的 `Diagnostics` 在构建时进入 `KConfigResult.Warnings`。
+- `OnRenderText(values, text)` 组合默认渲染：保存时 `values` 是编辑值、`text` 是默认渲染；构建时 `values` 是 restore/profile/seed 文本里解析出的值（求值前），`text` 是该文本，返回的 `text` 才参与解析。钩子的 `Diagnostics` 在构建时进入 `KConfigResult.Warnings`。 四个 KConfig 钩子均由脚本 watchdog 包裹：panic 转为脚本错误/诊断，超时或中断按上述终态与退出码处理。
 - 树的可见性、默认值、`select`/`imply`、choice、tristate 全部由解析器负责；`SetHiddenSymbols` 只影响菜单，不影响结果。
 - 保存的 `.config` 会进入 profile 的 `kconfig` 字段，下一次构建优先使用它。
 

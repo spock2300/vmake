@@ -9,8 +9,13 @@ import (
 )
 
 func CheckScriptImport(pos token.Position, path string) error {
-	if path == "syscall" || strings.HasPrefix(path, "syscall/") {
+	switch {
+	case path == "syscall" || strings.HasPrefix(path, "syscall/"):
 		return fmt.Errorf(`%s: import "syscall" is not supported in vmake scripts; use ctx.Run/ctx.RunIn or os/exec instead`, pos)
+	case path == "flag" || strings.HasPrefix(path, "flag/"):
+		return fmt.Errorf(`%s: import %q is not supported in vmake scripts because its flag sets can exit the process; use ctx options or return an error instead`, pos, path)
+	case path == "testing" || strings.HasPrefix(path, "testing/"):
+		return fmt.Errorf(`%s: import %q is not supported in vmake scripts because testing entry points can exit the process; use ctx.Run/ctx.RunIn for test commands instead`, pos, path)
 	}
 	return nil
 }

@@ -1,6 +1,9 @@
 package api
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestKConfigTreeBuildAndBind(t *testing.T) {
 	tree := NewKConfigTree()
@@ -59,6 +62,29 @@ func TestKConfigNodeChildrenReturnsCopy(t *testing.T) {
 func TestBindKConfigHooksNilEntry(t *testing.T) {
 	if b := BindKConfigHooks(nil); b.Tree != nil || b.Eval != nil {
 		t.Fatalf("nil entry binding = %+v", b)
+	}
+}
+
+func TestBindKConfigHooksRecoverPanics(t *testing.T) {
+	boom := func() { panic("hook exploded") }
+	entry := (&KConfigEntry{}).
+		OnEval(func(map[string]string) EvalResult { boom(); return EvalResult{} }).
+		OnRender(func(map[string]string) RenderResult { boom(); return RenderResult{} }).
+		OnLoad(func(string) LoadResult { boom(); return LoadResult{} }).
+		OnRenderText(func(map[string]string, string) RenderResult { boom(); return RenderResult{} })
+	b := BindKConfigHooks(entry)
+	for name, got := range map[string][]Diagnostic{
+		"eval":       b.Eval(nil).Diagnostics,
+		"render":     b.Render(nil).Diagnostics,
+		"load":       b.Load("").Diagnostics,
+		"renderText": b.RenderText(nil, "").Diagnostics,
+	} {
+		if len(got) != 1 || !strings.Contains(got[0].Message, "hook exploded") {
+			t.Errorf("%s diagnostics = %+v", name, got)
+		}
+	}
+	if err := b.HookError(); err == nil || !strings.Contains(err.Error(), "hook exploded") {
+		t.Errorf("HookError = %v", err)
 	}
 }
 

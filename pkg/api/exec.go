@@ -3,6 +3,7 @@ package api
 import (
 	"os"
 
+	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/internal/scriptwatch"
 )
 
@@ -39,6 +40,14 @@ func runScriptInDir(pkgName, dir string, fn func()) {
 }
 
 func BindRunTargetCallback(pkg *Package, dir string, fn func(*Package) error) (err error) {
-	runScriptInDir(pkg.FullName(), dir, func() { err = fn(BindPackageSnapshot(pkg)) })
+	if runErr := scriptcall.Run(func() {
+		runScriptInDir(pkg.FullName(), dir, func() { err = fn(BindPackageSnapshot(pkg)) })
+	}); runErr != nil {
+		pkgName := ""
+		if pkg != nil {
+			pkgName = pkg.FullName()
+		}
+		err = normalizeScriptPanic(pkgName, runErr)
+	}
 	return err
 }

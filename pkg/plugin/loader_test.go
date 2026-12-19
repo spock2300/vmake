@@ -45,6 +45,8 @@ func TestPluginRestrictedProcessControl(t *testing.T) {
 	for _, tc := range []struct{ code, want string }{
 		{`import "os"; func Main(ctx *plugin.Context) { os.Exit(0) }`, "os.Exit(0) is not allowed"},
 		{`import "syscall"; func Main(ctx *plugin.Context) { syscall.Exit(0) }`, `import "syscall" is not supported`},
+		{`import "flag"; func Main(ctx *plugin.Context) { flag.NewFlagSet("x", flag.ExitOnError).Parse([]string{"-h"}) }`, `import "flag" is not supported`},
+		{`import "testing"; func Main(ctx *plugin.Context) { testing.Main(nil, nil, nil, nil) }`, `import "testing" is not supported`},
 		{`import "os"; func bad(f *os.File) { f.Chdir() }`, "File.Chdir"},
 	} {
 		dir := t.TempDir()

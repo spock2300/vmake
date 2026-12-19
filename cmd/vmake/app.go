@@ -119,21 +119,28 @@ func (app *cliApp) execute(argv []string) (err error) {
 }
 
 func scriptTimeoutArg(argv []string) time.Duration {
-	for i, arg := range argv {
+	var duration time.Duration
+	for i := 0; i < len(argv); i++ {
+		arg := argv[i]
+		if arg == "--" {
+			break
+		}
 		value, ok := strings.CutPrefix(arg, "--script-timeout=")
 		if !ok && arg == "--script-timeout" && i+1 < len(argv) {
-			value, ok = argv[i+1], true
+			i++
+			value, ok = argv[i], true
 		}
 		if !ok {
 			continue
 		}
-		duration, err := time.ParseDuration(value)
+		parsed, err := time.ParseDuration(value)
 		if err != nil {
-			return 0
+			duration = 0
+			continue
 		}
-		return duration
+		duration = parsed
 	}
-	return 0
+	return duration
 }
 
 func (app *cliApp) abortScript(failure *scriptwatch.Failure) {

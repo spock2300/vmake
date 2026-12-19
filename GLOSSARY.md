@@ -137,7 +137,7 @@ _Avoid_: 构建插件, 规则库, Go 模块, 外部库
 _Avoid_: OS 沙箱, goroutine 杀死
 
 **受控解释器** (controlled interpreter):
-供构建脚本和插件使用的受限标准库绑定；脚本保留声明、读取与受控命令能力，同时把进程退出、原始 syscall 和进程目录切换转为脚本错误。
+供构建脚本和插件使用的受限标准库绑定；脚本保留声明、读取与受控命令能力，同时把进程退出、原始 syscall、`flag`/`testing` 入口和进程目录切换转为脚本错误。
 _Avoid_: unrestricted 解释器, OS 沙箱
 
 **脚本导出表** (script exports):

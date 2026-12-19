@@ -233,23 +233,73 @@ func updateExtensionRepo(mgr *plugin.Manager, name string) error {
 // tree.
 var loadedPluginCommands []*cobra.Command
 
+func watchPluginCall(fn func()) (err error) {
+	defer scriptcall.Recover(&err)
+	defer scriptwatch.Enter()()
+	fn()
+	return nil
+}
+
+func wrapPluginError(fn func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) (err error) {
+		if callErr := watchPluginCall(func() { err = fn(cmd, args) }); callErr != nil {
+			return callErr
+		}
+		return err
+	}
+}
+
+func wrapPluginVoid(fn func(*cobra.Command, []string)) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		return watchPluginCall(func() { fn(cmd, args) })
+	}
+}
+
 func watchPluginCommand(cmd *cobra.Command) {
 	for _, child := range cmd.Commands() {
 		watchPluginCommand(child)
 	}
-	run, runE := cmd.Run, cmd.RunE
-	if run == nil && runE == nil {
-		return
+	if cmd.RunE != nil {
+		cmd.RunE = wrapPluginError(cmd.RunE)
+	} else if cmd.Run != nil {
+		cmd.RunE = wrapPluginVoid(cmd.Run)
 	}
 	cmd.Run = nil
-	cmd.RunE = func(cmd *cobra.Command, args []string) (err error) {
-		defer scriptcall.Recover(&err)
-		defer scriptwatch.Enter()()
-		if runE != nil {
-			return runE(cmd, args)
+	if cmd.PersistentPreRunE != nil {
+		cmd.PersistentPreRunE = wrapPluginError(cmd.PersistentPreRunE)
+	} else if cmd.PersistentPreRun != nil {
+		cmd.PersistentPreRunE = wrapPluginVoid(cmd.PersistentPreRun)
+	}
+	cmd.PersistentPreRun = nil
+	if cmd.PreRunE != nil {
+		cmd.PreRunE = wrapPluginError(cmd.PreRunE)
+	} else if cmd.PreRun != nil {
+		cmd.PreRunE = wrapPluginVoid(cmd.PreRun)
+	}
+	cmd.PreRun = nil
+	if cmd.PostRunE != nil {
+		cmd.PostRunE = wrapPluginError(cmd.PostRunE)
+	} else if cmd.PostRun != nil {
+		cmd.PostRunE = wrapPluginVoid(cmd.PostRun)
+	}
+	cmd.PostRun = nil
+	if cmd.PersistentPostRunE != nil {
+		cmd.PersistentPostRunE = wrapPluginError(cmd.PersistentPostRunE)
+	} else if cmd.PersistentPostRun != nil {
+		cmd.PersistentPostRunE = wrapPluginVoid(cmd.PersistentPostRun)
+	}
+	cmd.PersistentPostRun = nil
+	if cmd.Args != nil {
+		cmd.Args = cobra.PositionalArgs(wrapPluginError(cmd.Args))
+	}
+	if cmd.ValidArgsFunction != nil {
+		validArgs := cmd.ValidArgsFunction
+		cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) (completions []string, directive cobra.ShellCompDirective) {
+			if err := watchPluginCall(func() { completions, directive = validArgs(cmd, args, toComplete) }); err != nil {
+				return nil, cobra.ShellCompDirectiveError
+			}
+			return completions, directive
 		}
-		run(cmd, args)
-		return nil
 	}
 }
 

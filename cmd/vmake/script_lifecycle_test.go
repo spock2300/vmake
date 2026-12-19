@@ -132,6 +132,11 @@ func TestScriptTimeoutCallbackBoundaries(t *testing.T) {
 		"Generate":        `p.OnBuild(func(ctx *api.BuildContext) { ctx.Generate(func() error { for {}; return nil }) })`,
 		"GenerateFile":    `p.OnBuild(func(ctx *api.BuildContext) { ctx.GenerateFile("test.h", func() ([]byte, error) { for {}; return nil, nil }) })`,
 		"OnClean":         `p.OnClean(func(ctx *api.CleanContext) { for {} })`,
+		"KConfigRenderText": `p.OnConfig(func(ctx *api.ConfigContext) {
+			k := ctx.KConfig("x")
+			k.SetRoot("root")
+			k.OnRenderText(func(values map[string]string, text string) api.RenderResult { for {} ; return api.RenderResult{Text: text} })
+		})`,
 	} {
 		t.Run(stage, func(t *testing.T) {
 			project, state := scriptProject(t, "Main", code), canonicalTempDir(t)
@@ -152,6 +157,117 @@ func TestScriptTimeoutCallbackBoundaries(t *testing.T) {
 				if r := loadBuildReport(t, project); r.Status != "failed" || !strings.Contains(r.Error, "timed out") {
 					t.Fatalf("%s: %+v", stage, r)
 				}
+			}
+		})
+	}
+}
+
+func TestScriptUnsupportedExitImports(t *testing.T) {
+	for _, tc := range []struct {
+		path       string
+		importLine string
+		body       string
+	}{
+		{"flag", `import ("flag"; "github.com/spock2300/vmake/pkg/api")`, `flag.NewFlagSet("x", flag.ExitOnError).Parse([]string{"-h"})`},
+		{"testing", `import ("testing"; "github.com/spock2300/vmake/pkg/api")`, `testing.Main(nil, nil, nil, nil)`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			project := canonicalTempDir(t)
+			writeExtensionFile(t, filepath.Join(project, "build.go"), fmt.Sprintf(`package main
+%s
+func Main(p *api.Package) { %s }`, tc.importLine, tc.body))
+			out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build")
+			report := loadBuildReport(t, project)
+			if code != 1 || report.Status != "failed" || report.Finished == "" ||
+				!strings.Contains(report.Error, tc.path) || !strings.Contains(report.Error, "not supported") ||
+				!strings.Contains(out+stderr, "not supported") || len(report.Artifacts) != 0 {
+				t.Fatalf("exit=%d status=%q finished=%q error=%q artifacts=%v\n%s%s", code, report.Status, report.Finished, report.Error, report.Artifacts, out, stderr)
+			}
+		})
+	}
+}
+
+func TestScriptKConfigHookExitFailsBuild(t *testing.T) {
+	project := scriptProject(t, "Main", `p.OnConfig(func(ctx *api.ConfigContext) {
+		k := ctx.KConfig("x")
+		k.SetRoot("root")
+		k.OnRenderText(func(values map[string]string, text string) api.RenderResult {
+			os.Exit(0)
+			return api.RenderResult{Text: text}
+		})
+	})`)
+	out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build")
+	report := loadBuildReport(t, project)
+	if code != 1 || report.Status != "failed" || report.Finished == "" ||
+		!strings.Contains(report.Error, "os.Exit(0)") || !strings.Contains(report.Error, "not allowed") || len(report.Artifacts) != 0 {
+		t.Fatalf("exit=%d status=%q finished=%q error=%q artifacts=%v\n%s%s", code, report.Status, report.Finished, report.Error, report.Artifacts, out, stderr)
+	}
+}
+
+func TestScriptSetBuildFuncExitDiagnostic(t *testing.T) {
+	project := scriptProject(t, "SetBuildFunc", `os.Exit(0)`)
+	out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build")
+	report := loadBuildReport(t, project)
+	if code != 1 || report.Status != "failed" || report.Finished == "" || len(report.Diagnostics) != 1 ||
+		report.Diagnostics[0].Code != "VMAKE_E_SCRIPT" || report.Diagnostics[0].Package != "//" ||
+		!strings.Contains(report.Error, "package //") || !strings.Contains(report.Error, "os.Exit(0)") {
+		t.Fatalf("exit=%d report=%+v diagnostics=%+v\n%s%s", code, report.Status, report.Diagnostics, out, stderr)
+	}
+}
+
+func TestScriptTimeoutArgParsing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want time.Duration
+	}{
+		{"last duplicate wins", []string{"--script-timeout=1s", "build", "--script-timeout=2s"}, 2 * time.Second},
+		{"space form", []string{"build", "--script-timeout", "1500ms", "--script-timeout=3s"}, 3 * time.Second},
+		{"stops at dash dash", []string{"build", "--script-timeout=1s", "--", "--script-timeout=5s"}, time.Second},
+		{"ignored after dash dash", []string{"build", "--", "--script-timeout=5s"}, 0},
+		{"missing", []string{"build"}, 0},
+		{"invalid last disables", []string{"build", "--script-timeout=1s", "--script-timeout=bad"}, 0},
+		{"later valid wins", []string{"build", "--script-timeout=bad", "--script-timeout=2s"}, 2 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := scriptTimeoutArg(tc.args); got != tc.want {
+				t.Fatalf("scriptTimeoutArg(%q) = %v, want %v", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestScriptExtensionHookTimeouts(t *testing.T) {
+	for _, tc := range []struct{ name, hook string }{
+		{"args", `Args: func(cmd *cobra.Command, args []string) error { for {} },`},
+		{"persistent-pre-run", `PersistentPreRun: func(cmd *cobra.Command, args []string) { for {} },`},
+		{"persistent-pre-run-e", `PersistentPreRunE: func(cmd *cobra.Command, args []string) error { for {} },`},
+		{"pre-run", `PreRun: func(cmd *cobra.Command, args []string) { for {} },`},
+		{"pre-run-e", `PreRunE: func(cmd *cobra.Command, args []string) error { for {} },`},
+		{"post-run", `PostRun: func(cmd *cobra.Command, args []string) { for {} },`},
+		{"post-run-e", `PostRunE: func(cmd *cobra.Command, args []string) error { for {} },`},
+		{"persistent-post-run", `PersistentPostRun: func(cmd *cobra.Command, args []string) { for {} },`},
+		{"persistent-post-run-e", `PersistentPostRunE: func(cmd *cobra.Command, args []string) error { for {} },`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := canonicalTempDir(t)
+			writeExtensionFlagsPlugin(t, dir, "fixturecmd", fmt.Sprintf(`package main
+import ("github.com/spock2300/vmake/pkg/plugin"; "github.com/spf13/cobra")
+func Main(ctx *plugin.Context) {
+	ctx.AddSubCommand(&cobra.Command{Use:"show", %s Run:func(cmd *cobra.Command, args []string) {}})
+}`, tc.hook))
+			cmd := newSubprocess(t, "TestExtensionBootstrapChild", dir, []string{"VMAKE_TEST_EXT_DIR=" + dir, "VMAKE_TRUST_ALL=1"}, "fixturecmd", "show", "--script-timeout=200ms")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			cmd.Stdout = &stderr
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			stop := time.AfterFunc(4*time.Second, func() { _ = cmd.Process.Kill() })
+			err := cmd.Wait()
+			stop.Stop()
+			if err == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(stderr.String(), "script timed out") {
+				t.Errorf("plugin hook: %v %s; want timeout", err, stderr.String())
 			}
 		})
 	}

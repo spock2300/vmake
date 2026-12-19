@@ -48,8 +48,6 @@ func withBuildContext(ctx *RuntimeContext, run func() error) (err error) {
 			}
 			exitCode.Store(code)
 			cancel()
-			signal.Stop(signals)
-			signal.Reset(accepted...)
 			scriptwatch.Interrupt(int(code))
 		case <-stop:
 		}

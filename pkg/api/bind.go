@@ -759,22 +759,94 @@ type BindKConfig struct {
 	Render     func(map[string]string) RenderResult
 	Load       func(string) LoadResult
 	RenderText func(values map[string]string, text string) RenderResult
+	state      *kconfigHookState
+}
+
+type kconfigHookState struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (s *kconfigHookState) record(err error) {
+	if s == nil || err == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.err == nil {
+		s.err = err
+	}
+	s.mu.Unlock()
+}
+
+func (s *kconfigHookState) get() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+func (b BindKConfig) HookError() error {
+	return b.state.get()
 }
 
 func BindKConfigHooks(entry *KConfigEntry) BindKConfig {
 	if entry == nil {
 		return BindKConfig{}
 	}
-	return BindKConfig{
-		Tree:   entry.tree,
-		Eval:   entry.evalFn,
-		Render: entry.renderFn,
-		Load:   entry.loadFn,
-		RenderText: func(values map[string]string, text string) RenderResult {
-			if entry.renderTextFn == nil {
-				return RenderResult{Text: text}
-			}
-			return entry.renderTextFn(values, text)
-		},
+	state := &kconfigHookState{}
+	owner := entry.owner
+	if owner == "" {
+		owner = entry.name
 	}
+	run := func(fn func()) (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = normalizeScriptPanic(owner, r)
+				state.record(err)
+			}
+		}()
+		runScriptInDir(owner, entry.recipeDir, fn)
+		return nil
+	}
+	bindings := BindKConfig{Tree: entry.tree, state: state}
+	if fn := entry.evalFn; fn != nil {
+		bindings.Eval = func(values map[string]string) EvalResult {
+			var res EvalResult
+			if err := run(func() { res = fn(values) }); err != nil {
+				return EvalResult{Diagnostics: []Diagnostic{{Message: err.Error()}}}
+			}
+			return res
+		}
+	}
+	if fn := entry.renderFn; fn != nil {
+		bindings.Render = func(values map[string]string) RenderResult {
+			var res RenderResult
+			if err := run(func() { res = fn(values) }); err != nil {
+				return RenderResult{Diagnostics: []Diagnostic{{Message: err.Error()}}}
+			}
+			return res
+		}
+	}
+	if fn := entry.loadFn; fn != nil {
+		bindings.Load = func(text string) LoadResult {
+			var res LoadResult
+			if err := run(func() { res = fn(text) }); err != nil {
+				return LoadResult{Diagnostics: []Diagnostic{{Message: err.Error()}}}
+			}
+			return res
+		}
+	}
+	bindings.RenderText = func(values map[string]string, text string) RenderResult {
+		if entry.renderTextFn == nil {
+			return RenderResult{Text: text}
+		}
+		var res RenderResult
+		if err := run(func() { res = entry.renderTextFn(values, text) }); err != nil {
+			return RenderResult{Diagnostics: []Diagnostic{{Message: err.Error()}}}
+		}
+		return res
+	}
+	return bindings
 }
