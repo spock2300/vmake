@@ -31,7 +31,8 @@ or a `BuildContext` saved after `OnBuild` returns (including background
 goroutines) are rejected the same way. Pure HTTP data methods match standard
 `net/http` semantics (`Header` canonicalization/Clone, BasicAuth, cookies,
 memory form parsing, `Method*`/`Status*` constants, `Request.Clone(ctx)`/
-`WithContext(ctx)`, pure interfaces); pure template functions
+`WithContext(ctx)`, pure interfaces and concrete `http.Transport`/`cookiejar`
+assignments; Transport network methods like `RoundTrip` stay rejected); pure template functions
 (`HTMLEscape*`/`JSEscape*`/`IsTrue`), safe string/error types and template
 metadata methods remain available, while template `Execute`/`ExecuteTemplate`/
 `Parse*`/`AddParseTree` stay rejected. Pure stdlib constants and safe pure

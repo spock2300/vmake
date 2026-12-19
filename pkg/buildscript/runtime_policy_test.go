@@ -98,6 +98,7 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net/http"
+	"net/http/cookiejar"
 	"net/mail"
 	"net/netip"
 	"net/textproto"
@@ -110,6 +111,13 @@ import (
 	texttemplate "text/template"
 	"github.com/spock2300/vmake/pkg/api"
 )
+type concreteRT struct{}
+func (concreteRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 201, Header: http.Header{"X-RT": []string{req.Method}}}, nil
+}
+type concreteJar struct{}
+func (concreteJar) Cookies(u *url.URL) []*http.Cookie { return []*http.Cookie{{Name: "jar", Value: u.Path}} }
+func (concreteJar) SetCookies(u *url.URL, cookies []*http.Cookie) {}
 func goVersionCompare() int { return version.Compare("go1.24", "go1.25") }
 func constantExact() string { return constant.MakeString("abc").ExactString() }
 func Main(p *api.Package) {
@@ -200,8 +208,27 @@ func Main(p *api.Package) {
 	tmpl := texttemplate.New("sample")
 	tmplName := tmpl.Name()
 	htmlType := htmltemplate.HTML("<b>safe</b>")
-	var rt http.RoundTripper
-	var jar http.CookieJar
+	var rt http.RoundTripper = concreteRT{}
+	_ = rt
+	var jar http.CookieJar = concreteJar{}
+	_ = jar
+	var nilRT http.RoundTripper
+	var nilJar http.CookieJar
+	var transportRT http.RoundTripper = &http.Transport{DisableKeepAlives: true, MaxIdleConns: 3}
+	_ = transportRT
+	var defaultRT http.RoundTripper = http.DefaultTransport
+	_ = defaultRT
+	transportConcrete := &http.Transport{DisableKeepAlives: true, MaxIdleConns: 4}
+	stdJar, stdJarErr := cookiejar.New(nil)
+	stdJarURL, _ := url.Parse("https://example.com/dir")
+	stdJar.SetCookies(stdJarURL, []*http.Cookie{{Name: "sid", Value: "abc", Path: "/", Domain: "example.com", HttpOnly: true}})
+	stdJarCookies := stdJar.Cookies(stdJarURL)
+	var stdJarIface http.CookieJar = stdJar
+	stdJarIfaceCookies := stdJarIface.Cookies(stdJarURL)
+	rtConcrete := concreteRT{}
+	rtResp, _ := rtConcrete.RoundTrip(&http.Request{Method: "PROPFIND"})
+	jarConcrete := concreteJar{}
+	jarCookies := jarConcrete.Cookies(&url.URL{Path: "/jar"})
 	var ec htmltemplate.ErrorCode = htmltemplate.OK
 	htmlErr := (&htmltemplate.Error{ErrorCode: htmltemplate.ErrNoSuchTemplate, Name: "n", Line: 2, Description: "d"}).Error()
 	execErr := texttemplate.ExecError{Name: "x", Err: errors.New("boom")}.Error()
@@ -241,7 +268,7 @@ func Main(p *api.Package) {
 		fv, pv, qv, mfv, pfv, pfErr == nil, cookies[0].String(),
 		cloneReq.Header.Get("X-Test"), clonedReq.Header.Get("X-Test"), cloneReq.URL.Path, clonedReq.URL.Path, cloneNilPanic, withNilPanic,
 		methodGet, statusOK,
-		tmplName, textEsc, htmlEsc, textEscaper, htmlEscaper, string(htmlType), rt == nil, jar == nil)
+		tmplName, textEsc, htmlEsc, textEscaper, htmlEscaper, string(htmlType), rt != nil, jar != nil)
 	sysParts := []string{
 		html.EscapeString("<z>"), fmtMedia, fmt.Sprint(fmtErr == nil), addr.String(), mailAddr.String(),
 		textproto.CanonicalMIMEHeaderKey("content-type"), constraintExpr.String(), fmt.Sprint(goVersionCompare()),
@@ -249,6 +276,10 @@ func Main(p *api.Package) {
 		http.StatusText(201), fmt.Sprint(httpVer, "/", http.DetectContentType([]byte("<html>")), "/", httpTime.Year()),
 		parsedReq.Method, parsedReq.Host, fmt.Sprint(parsedReqErr == nil), fmt.Sprint(parsedResp.StatusCode, "/", parsedRespErr == nil),
 		htmlErr, execErr, fmt.Sprint(ec == htmltemplate.OK),
+		fmt.Sprint(rtResp.StatusCode, "/", rtResp.Header.Get("X-RT"), "/", jarCookies[0].Name, "/",
+			jarCookies[0].Value, "/", nilRT == nil, "/", nilJar == nil, "/", transportConcrete.DisableKeepAlives,
+			"/", transportConcrete.MaxIdleConns, "/", stdJarErr == nil, "/", len(stdJarCookies),
+			"/", len(stdJarIfaceCookies), "/", defaultRT != nil),
 	}
 	desc += "; sys=" + strings.Join(sysParts, "|")
 	p.SetDescription(desc)
@@ -282,6 +313,9 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		"http-multipart": {`"io"; "net/http"; "strings"`, `body := "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Type: application/octet-stream\r\n\r\nAAAA\r\n--B--\r\n"
 		req := &http.Request{Method: "POST", Header: http.Header{"Content-Type": []string{"multipart/form-data; boundary=B"}}, Body: io.NopCloser(strings.NewReader(body))}
 		if err := req.ParseMultipartForm(1); err != nil { panic(err) }`},
+		"http-transport-roundtrip": {`"net/http"`, `var rt http.RoundTripper = &http.Transport{}
+		_, _ = rt.RoundTrip(&http.Request{Method: "GET"})`},
+		"http-default-transport-roundtrip": {`"net/http"`, `_, _ = http.DefaultTransport.RoundTrip(&http.Request{Method: "GET"})`},
 		"http-request-write": {`"bytes"; "net/http"`, `req := &http.Request{}
 		_ = req.Write(&bytes.Buffer{})`},
 		"http-request-write-proxy": {`"bytes"; "net/http"`, `req := &http.Request{}

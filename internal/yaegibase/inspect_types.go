@@ -9,6 +9,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	stdcookiejar "net/http/cookiejar"
 	"net/textproto"
 	"net/url"
 	"reflect"
@@ -674,9 +675,181 @@ type inspectionRoundTripper interface {
 	RoundTrip(*inspectionRequest) (*inspectionResponse, error)
 }
 
+type inspectionRoundTripperWrapper struct {
+	IValue     any
+	WRoundTrip func(*inspectionRequest) (*inspectionResponse, error)
+}
+
+func (w inspectionRoundTripperWrapper) RoundTrip(req *inspectionRequest) (*inspectionResponse, error) {
+	return w.WRoundTrip(req)
+}
+
 type inspectionCookieJar interface {
 	SetCookies(*url.URL, []*inspectionCookie)
 	Cookies(*url.URL) []*inspectionCookie
+}
+
+type inspectionCookieJarWrapper struct {
+	IValue      any
+	WCookies    func(*url.URL) []*inspectionCookie
+	WSetCookies func(*url.URL, []*inspectionCookie)
+}
+
+func (w inspectionCookieJarWrapper) Cookies(u *url.URL) []*inspectionCookie {
+	return w.WCookies(u)
+}
+
+func (w inspectionCookieJarWrapper) SetCookies(u *url.URL, cookies []*inspectionCookie) {
+	w.WSetCookies(u, cookies)
+}
+
+type inspectionPublicSuffixList interface {
+	PublicSuffix(string) string
+	String() string
+}
+
+type inspectionPublicSuffixListWrapper struct {
+	IValue        any
+	WPublicSuffix func(string) string
+	WString       func() string
+}
+
+func (w inspectionPublicSuffixListWrapper) PublicSuffix(domain string) string {
+	return w.WPublicSuffix(domain)
+}
+
+func (w inspectionPublicSuffixListWrapper) String() string {
+	return w.WString()
+}
+
+func inspectionInterfaceWrapperBindings() map[string]reflect.Value {
+	return map[string]reflect.Value{
+		"_inspectionRoundTripper":     reflect.ValueOf((*inspectionRoundTripperWrapper)(nil)),
+		"_inspectionCookieJar":        reflect.ValueOf((*inspectionCookieJarWrapper)(nil)),
+		"_inspectionPublicSuffixList": reflect.ValueOf((*inspectionPublicSuffixListWrapper)(nil)),
+	}
+}
+
+type inspectionTransport struct {
+	Proxy                  any
+	OnProxyConnectResponse any
+	DialContext            any
+	Dial                   any
+	DialTLSContext         any
+	DialTLS                any
+	TLSClientConfig        any
+	TLSHandshakeTimeout    time.Duration
+	DisableKeepAlives      bool
+	DisableCompression     bool
+	MaxIdleConns           int
+	MaxIdleConnsPerHost    int
+	MaxConnsPerHost        int
+	IdleConnTimeout        time.Duration
+	ResponseHeaderTimeout  time.Duration
+	ExpectContinueTimeout  time.Duration
+	TLSNextProto           any
+	ProxyConnectHeader     inspectionHeader
+	GetProxyConnectHeader  any
+	MaxResponseHeaderBytes int64
+	WriteBufferSize        int
+	ReadBufferSize         int
+	ForceAttemptHTTP2      bool
+	HTTP2                  any
+	Protocols              any
+}
+
+func (*inspectionTransport) RoundTrip(*inspectionRequest) (*inspectionResponse, error) {
+	panic(inspectionDenied("net/http.Transport.RoundTrip"))
+}
+
+func (*inspectionTransport) Clone() *inspectionTransport {
+	panic(inspectionDenied("net/http.Transport.Clone"))
+}
+
+func (*inspectionTransport) CloseIdleConnections() {
+	panic(inspectionDenied("net/http.Transport.CloseIdleConnections"))
+}
+
+func (*inspectionTransport) RegisterProtocol(string, inspectionRoundTripper) {
+	panic(inspectionDenied("net/http.Transport.RegisterProtocol"))
+}
+
+func (*inspectionTransport) CancelRequest(*inspectionRequest) {
+	panic(inspectionDenied("net/http.Transport.CancelRequest"))
+}
+
+func (*inspectionTransport) NewClientConn(context.Context, string, string) (any, error) {
+	panic(inspectionDenied("net/http.Transport.NewClientConn"))
+}
+
+type inspectionCookieOptions struct {
+	PublicSuffixList inspectionPublicSuffixList
+}
+
+type inspectionJar struct {
+	host *stdcookiejar.Jar
+}
+
+func (j *inspectionJar) Cookies(u *url.URL) []*inspectionCookie {
+	if j == nil || j.host == nil {
+		return nil
+	}
+	cookies := j.host.Cookies(u)
+	out := make([]*inspectionCookie, len(cookies))
+	for i, c := range cookies {
+		out[i] = inspectionCookieFromHTTP(c)
+	}
+	return out
+}
+
+func (j *inspectionJar) SetCookies(u *url.URL, cookies []*inspectionCookie) {
+	if j == nil || j.host == nil {
+		return
+	}
+	hostCookies := make([]*http.Cookie, len(cookies))
+	for i, c := range cookies {
+		hostCookies[i] = c.toHTTP()
+	}
+	j.host.SetCookies(u, hostCookies)
+}
+
+type cookiejarSuffixListAdapter struct {
+	list inspectionPublicSuffixList
+}
+
+func (a cookiejarSuffixListAdapter) PublicSuffix(domain string) string {
+	if a.list == nil {
+		return ""
+	}
+	return a.list.PublicSuffix(domain)
+}
+
+func (a cookiejarSuffixListAdapter) String() string {
+	if a.list == nil {
+		return ""
+	}
+	return a.list.String()
+}
+
+func inspectionCookieJarNew(opts *inspectionCookieOptions) (*inspectionJar, error) {
+	var hostOpts *stdcookiejar.Options
+	if opts != nil && opts.PublicSuffixList != nil {
+		hostOpts = &stdcookiejar.Options{PublicSuffixList: cookiejarSuffixListAdapter{list: opts.PublicSuffixList}}
+	}
+	jar, err := stdcookiejar.New(hostOpts)
+	if err != nil {
+		return nil, err
+	}
+	return &inspectionJar{host: jar}, nil
+}
+
+func inspectionCookieJarBindings() map[string]reflect.Value {
+	return map[string]reflect.Value{
+		"Jar":              reflect.ValueOf((*inspectionJar)(nil)),
+		"Options":          reflect.ValueOf((*inspectionCookieOptions)(nil)),
+		"PublicSuffixList": reflect.ValueOf((*inspectionPublicSuffixList)(nil)),
+		"New":              reflect.ValueOf(inspectionCookieJarNew),
+	}
 }
 
 func inspectionNewRequest(method, rawURL string, body io.Reader) (*inspectionRequest, error) {
@@ -784,6 +957,8 @@ func inspectionHTTPBindings() map[string]reflect.Value {
 		"ReadResponse":          reflect.ValueOf(inspectionReadResponse),
 		"ProxyURL":              reflect.ValueOf(inspectionProxyURL),
 		"ProxyFromEnvironment":  reflect.ValueOf(inspectionProxyFromEnvironment),
+		"Transport":             reflect.ValueOf((*inspectionTransport)(nil)),
+		"DefaultTransport":      reflect.ValueOf(&inspectionTransport{}),
 	}
 }
 

@@ -66,7 +66,11 @@ match standard `net/http` pure semantics (`Header` canonicalization and
 `CanonicalHeaderKey`, `NewRequest`/`NewRequestWithContext`, preserved
 `Method*`/`Status*` constants, `Request.Clone(ctx)`/`WithContext(ctx)` with
 standard nil-context panics, `TLS`/`Cancel`/`Response` fields,
-`RoundTripper`/`CookieJar` interfaces; and in-memory
+`RoundTripper`/`CookieJar` interfaces (concrete interpreted implementations,
+`http.Transport`/`http.DefaultTransport`, and `net/http/cookiejar` jars can be
+assigned safely; Transport network methods such as `RoundTrip` remain rejected
+with `read-only inspection`, while cookiejar `Cookies`/`SetCookies` are
+in-memory); and in-memory
 `ParseForm`/`FormValue`/`PostFormValue`, which parses multipart value parts
 without creating temporary files). Pure stdlib constants (including Yaegi
 pointer-wrapped string constants such as `http.Method*`/`Status*`) are

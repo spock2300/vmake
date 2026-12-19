@@ -59,6 +59,8 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 		httpBindings[name] = value
 	}
 	bindings["net/http/http"] = httpBindings
+	bindings["net/http/cookiejar/cookiejar"] = inspectionCookieJarBindings()
+	bindings["github.com/spock2300/vmake/internal/yaegibase/yaegibase"] = inspectionInterfaceWrapperBindings()
 	for _, key := range []string{"text/template/template", "html/template/template"} {
 		templateBindings := bindings[key]
 		if templateBindings == nil {

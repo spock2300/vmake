@@ -423,6 +423,65 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestReadOnlyQueryCommandsAllowConcreteHTTPRoundTripperAndCookieJar(t *testing.T) {
+	script := `package main
+import (
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"github.com/spock2300/vmake/pkg/api"
+)
+type cliRT struct{}
+func (cliRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 201, Header: http.Header{"X-Test": []string{req.Method}}}, nil
+}
+type cliJar struct{}
+func (cliJar) Cookies(u *url.URL) []*http.Cookie {
+	return []*http.Cookie{{Name: "sid", Value: u.Path}}
+}
+func (cliJar) SetCookies(u *url.URL, cookies []*http.Cookie) {}
+func Main(p *api.Package) {
+	var rt http.RoundTripper = cliRT{}
+	resp, err := rt.RoundTrip(&http.Request{Method: "GET"})
+	if err != nil || resp.StatusCode != 201 || resp.Header.Get("X-Test") != "GET" {
+		panic("bad RoundTripper")
+	}
+	var jar http.CookieJar = cliJar{}
+	cookies := jar.Cookies(&url.URL{Path: "/jar"})
+	if len(cookies) != 1 || cookies[0].Name != "sid" || cookies[0].Value != "/jar" {
+		panic("bad CookieJar")
+	}
+	_ = &http.Client{Transport: &cliRT{}, Jar: &cliJar{}}
+	var transport http.RoundTripper = &http.Transport{DisableKeepAlives: true, MaxIdleConns: 2}
+	_ = transport
+	var defaultTransport http.RoundTripper = http.DefaultTransport
+	_ = defaultTransport
+	stdJar, stdJarErr := cookiejar.New(nil)
+	if stdJarErr != nil {
+		panic("bad cookiejar.New")
+	}
+	stdURL, _ := url.Parse("https://example.com/path")
+	stdJar.SetCookies(stdURL, []*http.Cookie{{Name: "sid", Value: "value", Path: "/", Domain: "example.com"}})
+	var cookieJar http.CookieJar = stdJar
+	got := cookieJar.Cookies(stdURL)
+	if len(got) != 1 || got[0].Name != "sid" || got[0].Value != "value" {
+		panic("bad cookiejar")
+	}
+	p.SetDescription("ok")
+	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
+}`
+	for _, command := range readOnlyQueryCommands() {
+		t.Run(command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, script)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code != 0 {
+				t.Fatalf("%v rejected concrete RoundTripper/CookieJar: stdout=%s stderr=%s", command.args, stdout, stderr)
+			}
+		})
+	}
+}
+
 func TestReadOnlyQueryCommandsAllowPureHTTPConstantsCloneAndTemplateHelpers(t *testing.T) {
 	script := readOnlyScriptInMain(`"context"
 	"fmt"
