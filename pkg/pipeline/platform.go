@@ -3,6 +3,7 @@ package pipeline
 import (
 	"fmt"
 	"runtime"
+	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -14,10 +15,14 @@ func ProjectGlobalValues(ctx *RuntimeContext) map[string]any {
 }
 
 func ReportGlobalValues(ctx *RuntimeContext) map[string]any {
-	return preliminaryGlobalValues(ctx)
+	return globalValuesProjection(ctx, false)
 }
 
 func preliminaryGlobalValues(ctx *RuntimeContext) map[string]any {
+	return globalValuesProjection(ctx, true)
+}
+
+func globalValuesProjection(ctx *RuntimeContext, keepMacroErrors bool) map[string]any {
 	values := ctx.Values().BuildGlobalValues()
 	for name, val := range values {
 		switch name {
@@ -29,7 +34,14 @@ func preliminaryGlobalValues(ctx *RuntimeContext) map[string]any {
 			}
 		default:
 			opt := ctx.facts().globalOptions[name]
-			if opt == nil || validateDeclaredOptionValue(opt, val) != nil {
+			if opt == nil {
+				delete(values, name)
+				continue
+			}
+			if err := validateDeclaredOptionValue(opt, val); err != nil {
+				if keepMacroErrors && strings.HasPrefix(err.Error(), "invalid C macro name") {
+					continue
+				}
 				delete(values, name)
 			}
 		}

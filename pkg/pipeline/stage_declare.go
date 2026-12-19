@@ -118,7 +118,9 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 	if err != nil {
 		return nil, err
 	}
-	applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.buildCtxs)
+	if err := applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.buildCtxs); err != nil {
+		return nil, err
+	}
 	s.allTargets[name] = snapshotTargets(buildCtx)
 	s.buildCtxs[name] = buildCtx
 	return buildCtx, nil

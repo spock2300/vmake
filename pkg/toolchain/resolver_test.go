@@ -130,3 +130,69 @@ func TestManagerIsolatesDefinitionErrors(t *testing.T) {
 		t.Fatal("diagnostics snapshot changed manager state")
 	}
 }
+
+func TestResolveToolPathRejectsRelativeInstallPath(t *testing.T) {
+	root := t.TempDir()
+	pathDir := filepath.Join(root, "path")
+	writeTool(t, pathDir, "cross-gcc")
+	t.Setenv("PATH", pathDir)
+	for _, rel := range []string{"toolchain", "./tc", "../tc", "C:rel"} {
+		if got, err := ResolveToolPath("cross-gcc", rel); err == nil || !strings.Contains(err.Error(), "absolute") || got != "" {
+			t.Errorf("ResolveToolPath(%q) = %q, %v; want absolute error", rel, got, err)
+		}
+	}
+	for _, bad := range []string{"tc\x00", "tc\n", "tc\x7f"} {
+		if _, err := ResolveToolPath("cross-gcc", bad); err == nil {
+			t.Errorf("ResolveToolPath accepted control install path %q", bad)
+		}
+	}
+	// Even if cwd contains a fake bin/cross-gcc, a relative install path must
+	// never resolve to it or fall back to PATH.
+	fakeRoot := filepath.Join(root, "fake")
+	writeTool(t, filepath.Join(fakeRoot, "bin"), "cross-gcc")
+	t.Chdir(fakeRoot)
+	if got, err := ResolveToolPath("cross-gcc", "."); err == nil || got != "" || !strings.Contains(err.Error(), "absolute") {
+		t.Fatalf("relative install path resolved fake tool: %q, %v", got, err)
+	}
+	if got, err := ResolveToolPath("cross-gcc", "fake"); err == nil || got != "" {
+		t.Fatalf("relative install path resolved fake tool: %q, %v", got, err)
+	}
+}
+
+func TestValidateAndInspectRejectRelativeInstallPath(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc := &Toolchain{
+		Name: "custom", InstallPath: "relative/tc",
+		Tools: Tools{CC: exe, CXX: exe, AR: exe, LD: exe},
+	}
+	if err := ValidateToolchainDefinition(tc); err == nil || !strings.Contains(err.Error(), "absolute") {
+		t.Fatalf("ValidateToolchainDefinition = %v, want absolute error", err)
+	}
+	paths, errs := InspectToolPaths(tc)
+	if len(paths) != 0 || len(errs) == 0 {
+		t.Fatalf("InspectToolPaths = %v, %v; want path error", paths, errs)
+	}
+	found := false
+	for _, err := range errs {
+		if strings.Contains(err.Error(), "absolute") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("InspectToolPaths errors %v missing absolute requirement", errs)
+	}
+	if _, err := (&Manager{}).ResolveToolPath(tc, "cross-gcc"); err == nil || !strings.Contains(err.Error(), "absolute") {
+		t.Fatalf("Manager.ResolveToolPath = %v, want absolute error", err)
+	}
+	valid := &Toolchain{Name: "custom", InstallPath: t.TempDir(), Tools: Tools{CC: exe, CXX: exe, AR: exe, LD: exe}}
+	if err := ValidateToolchainDefinition(valid); err != nil {
+		t.Fatalf("valid absolute InstallPath rejected: %v", err)
+	}
+	empty := &Toolchain{Name: "custom", Tools: Tools{CC: exe, CXX: exe, AR: exe, LD: exe}}
+	if err := ValidateToolchainDefinition(empty); err != nil {
+		t.Fatalf("empty InstallPath rejected: %v", err)
+	}
+}

@@ -293,3 +293,65 @@ func Main(ctx *plugin.Context) { ctx.AddGlobalCFlags(hostFlag()) }
 		t.Fatalf("host flags = %v", flags)
 	}
 }
+
+func TestPluginScriptFSBaseTracksProcessCwd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture uses POSIX sh")
+	}
+	caller := t.TempDir()
+	pluginDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(caller, "marker"), []byte("caller-marker"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	writePluginFixture(t, pluginDir, map[string]string{
+		"plugin.json":    pluginJSON,
+		"resource.txt":   "plugin-resource",
+		"src/marker.txt": "plugin-marker",
+		"src/main.go": `package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/spock2300/vmake/pkg/plugin"
+	"github.com/spf13/cobra"
+)
+
+func check(ctx *plugin.Context, stage string) {
+	wd, err := os.Getwd()
+	if err != nil { panic(err) }
+	marker, err := os.ReadFile("marker")
+	if err != nil { panic(err) }
+	resource, err := os.ReadFile(filepath.Join(ctx.PluginDir, "resource.txt"))
+	if err != nil { panic(err) }
+	cmd := exec.Command("sh", "-c", "cat marker")
+	out, err := cmd.Output()
+	if err != nil { panic(err) }
+	fmt.Printf("%s=%s|%s|%s|%s|%s|%s\n", stage, wd, marker, resource, ctx.PluginDir, ctx.RepoDir, out)
+}
+
+func Main(ctx *plugin.Context) {
+	check(ctx, "MAIN")
+	ctx.AddSubCommand(&cobra.Command{Use: "run", Run: func(cmd *cobra.Command, args []string) {
+		check(ctx, "CMD")
+	}})
+}
+`,
+	})
+	t.Chdir(caller)
+	loaded, err := Load(pluginDir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	root := &cobra.Command{Use: "demo"}
+	ctx := &Context{PluginDir: pluginDir, RepoDir: filepath.Dir(pluginDir), AddSubCommand: func(cmd *cobra.Command) { root.AddCommand(cmd) }}
+	if err := RunMain(loaded, ctx); err != nil {
+		t.Fatalf("RunMain: %v", err)
+	}
+	root.SetArgs([]string{"run"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+}

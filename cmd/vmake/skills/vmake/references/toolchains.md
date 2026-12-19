@@ -144,6 +144,14 @@ Rules:
   `~/.vmake/toolchains/<host-os>/<host-arch>/<name>/<version>/` and sets that
   directory as `InstallPath`. A manifest without an entry for the current host
   fails instead of falling back.
+- `InstallPath` must be empty or a clean absolute path without NUL/control
+  characters. Relative paths (`toolchain`, `./tc`, `../tc`, Windows `C:rel`),
+  paths containing `..`, and other non-clean forms are rejected by
+  `RegisterToolchain`, registration commit, `ValidateToolchainDefinition`,
+  `InspectToolPaths`, and `ResolveToolPath`; invalid paths never seed `PATH` or
+  resolve a fake `bin/<tool>` from the caller's cwd. Plugin-registered
+  toolchains must build absolute `InstallPath` values from `ctx.VMakeDir` or
+  another absolute root.
 - When `InstallPath` is set, relative tool names resolve **only** under
   `<InstallPath>/bin`. There is no PATH fallback, so a typo fails instead of
   silently using a host compiler.
@@ -216,6 +224,19 @@ code. `vmake` stores extensions/toolchains under `VMAKE_HOME` (default
 `~/.vmake`); tests must isolate it with a temporary directory. `VMAKE_TRUST_ALL=1`
 is honored only with an existing absolute non-default `VMAKE_HOME` and warns
 once on stderr; otherwise trust checks fail closed.
+
+## Plugin working directory and plugin paths
+
+Plugins use the same controlled ScriptFS bindings as build scripts, with the
+base directory set to the **process cwd at invocation time**: `os.Getwd`,
+relative file reads/writes, `filepath.Walk`, and `exec.Command` without an
+explicit `Dir` resolve against the directory where the user invoked `vmake`,
+both during `Main` initialization and during Cobra command callbacks. They do
+not resolve against the plugin source directory. Access plugin-owned files
+through the absolute `ctx.PluginDir` / `ctx.RepoDir` fields; migrate old
+plugins that used relative paths for their own resources to
+`filepath.Join(ctx.PluginDir, ...)` (and pass explicit command `Dir` values when
+a plugin command should run in a plugin directory).
 
 ## Inside build.go
 

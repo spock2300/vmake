@@ -63,8 +63,12 @@ func validateOptionKeys(ctx *RuntimeContext, needed NeededSet) error {
 }
 
 func validateDeclaredOptionValue(opt *api.Option, val any) error {
-	if err := api.ValidateOptionValue(opt, api.NormalizeOptionValue(opt, val)); err == nil {
+	err := api.ValidateOptionValue(opt, api.NormalizeOptionValue(opt, val))
+	if err == nil {
 		return nil
+	}
+	if strings.HasPrefix(err.Error(), "invalid C macro name") {
+		return err
 	}
 	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 {
 		return fmt.Errorf("invalid choice (available: %s)", strings.Join(opt.Values(), ", "))

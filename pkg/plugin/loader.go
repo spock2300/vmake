@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -38,7 +39,14 @@ func Load(pluginDir string) (*LoadedPlugin, error) {
 		return nil, fmt.Errorf("resolve plugin source: %w", err)
 	}
 
-	i, err := yaegibase.New(pluginExports(), scriptfs.New(entryDir).Exports())
+	scriptFS := scriptfs.New("")
+	scriptFS.SetBaseFunc(func() string {
+		if wd, err := os.Getwd(); err == nil {
+			return wd
+		}
+		return ""
+	})
+	i, err := yaegibase.New(pluginExports(), scriptFS.Exports())
 	if err != nil {
 		return nil, err
 	}

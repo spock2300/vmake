@@ -154,6 +154,12 @@ vmake 在启动时自动发现并用 yaegi 解释执行插件源码，无需编�
 | `RepoDir` | `string` | 当前插件所在仓库目录的绝对路径 |
 | `CommandName` | `string` | 当前插件的命令名（即 `plugin.json` 中的 `name`） |
 
+### 插件工作目录（ScriptFS）
+
+插件解释器与构建脚本使用同一套受控 ScriptFS 绑定，但基准目录固定为**调用 vmake 时的进程当前工作目录**：`os.Getwd()`、相对路径的 `os.Open/ReadFile/WriteFile/Stat/Mkdir...`、`filepath.Walk/WalkDir` 以及未显式设置 `Dir` 的 `exec.Command` 均以调用者 cwd 为基准。`Main` 初始化与后续 Cobra 命令回调运行期间保持一致（vmake 不会在插件命令执行中切换进程 cwd）。因此相对路径属于用户项目目录，而不是插件源码目录。
+
+插件访问自身源码、模板或其他随仓库发布的资源时必须使用绝对路径，例如 `filepath.Join(ctx.PluginDir, "resource.txt")` 或 `ctx.RepoDir`。`ctx.PluginDir` 与 `ctx.RepoDir` 始终是绝对路径。旧插件若用相对路径读取插件目录内文件，请迁移为 `ctx.PluginDir`/`ctx.RepoDir` 拼接（或通过 `exec.Command` 显式设置 `Dir`）；`os.Exit`、`syscall`、`flag`、`testing` 与 `os.File.Chdir` 仍按构建脚本相同规则被拒绝。
+
 ### AddSubCommand
 
 ```go
@@ -183,7 +189,7 @@ func Main(ctx *plugin.Context) {
 RegisterToolchain func(name string, tc *toolchain.Toolchain) error
 ```
 
-注册一个自定义工具链。注册后用户可以通过 `--toolchain <name>` 或全局 `toolchain` 选项选择该工具链。名称必须与 `tc.Name` 一致，不能是 `host`，且不能与已注册的工具链重名，否则返回错误。
+注册一个自定义工具链。注册后用户可以通过 `--toolchain <name>` 或全局 `toolchain` 选项选择该工具链。名称必须与 `tc.Name` 一致，不能是 `host`，且不能与已注册的工具链重名，否则返回错误。`InstallPath` 必须为空或为不含 NUL/控制字符的 clean 绝对路径；相对路径（如 `"toolchain"`、`"./tc"`、`"../tc"`、Windows `C:rel`）以及含 `..`/重复分隔符的未规范化路径会在注册、提交或定义校验时报错，且失败不会部分提交已注册的工具链或全局选项。
 
 工具链描述“用哪些程序编译”，可以附带 `TargetOS`/`TargetTriple` 目标默认值，但不描述目标 CPU/ABI。CPU/ABI 选项由项目的 `build.go` 提供。
 
@@ -316,7 +322,7 @@ err := ctx.RunGitLFS(ctx.RepoDir, "pull", "--include=assets/toolchains/aarch64-g
 | `Prefix` | `string` | 交叉编译前缀（如 `"aarch64-linux-gnu-"`），作为 `CROSS_COMPILE` 传给外部构建；设置 `InstallPath` 且前缀为相对路径时，`Package.Env()` 会把它改写成 `<InstallPath>/bin/<prefix>` 的斜杠路径。vmake 不会用 `Prefix` 拼接 `Tools` 中的工具名，`Tools` 必须写完整可执行文件名。设为 `""` 表示无前缀 |
 | `TargetOS`/`TargetTriple` | `string` | 项目未设置时使用的目标默认值，可由 `toolchain.json` 或插件注册时提供 |
 | `Tools` | `Tools` | 各工具的可执行文件名 |
-| `InstallPath` | `string` | 工具链安装目录的绝对路径，为空表示尚未安装 |
+| `InstallPath` | `string` | 工具链安装目录的绝对路径（必须为 clean 绝对路径，不含 NUL/控制字符），为空表示使用 PATH/显式绝对工具路径模式 |
 
 ### toolchain.Tools
 
@@ -357,7 +363,7 @@ err := ctx.RunGitLFS(ctx.RepoDir, "pull", "--include=assets/toolchains/aarch64-g
 
 ### Toolchain.CommandEnv()
 
-`CommandEnv()` 返回单条命令使用的环境变量映射：依次把 `InstallPath/bin`（如有）、绝对路径 `CC` 和 `CXX` 所在目录前置到继承的 `PATH`，重复的工具目录只添加一次。这样直接配置编译器绝对路径的工具链也能让 CMake、Make 及其子进程找到同目录的辅助程序。该命令环境不会修改进程级 `PATH`，各工具链互不干扰；Windows 启动时的 Git userland PATH 处理见下文。
+`CommandEnv()` 返回单条命令使用的环境变量映射：依次把 `InstallPath/bin`（如有且为合法绝对路径）、绝对路径 `CC` 和 `CXX` 所在目录前置到继承的 `PATH`，重复的工具目录只添加一次。相对或非法 `InstallPath` 不会加入 `PATH`。这样直接配置编译器绝对路径的工具链也能让 CMake、Make 及其子进程找到同目录的辅助程序。该命令环境不会修改进程级 `PATH`，各工具链互不干扰；Windows 启动时的 Git userland PATH 处理见下文。
 
 ## 工具链资源
 
@@ -429,7 +435,7 @@ err := ctx.RunGitLFS(ctx.RepoDir, "pull", "--include=assets/toolchains/aarch64-g
 
 需要主动预取时，`vmake ext provision <repo>` 对扩展仓库执行同样的安装流程：逐个处理当前宿主有 `installations` 条目的工具链，跳过仅针对其他宿主或未声明安装方式的定义。它不执行插件代码；`ext add/update` 仍然只拉普通文件和 LFS 指针。
 
-工具链的程序通过 `InstallPath/bin` 逐条命令解析（有 `InstallPath` 且工具名为相对路径时严格限定在该目录、不回退 PATH；绝对路径工具直接解析；没有 `InstallPath` 时按 PATH 查找），vmake 的工具链选择不会修改进程级 `PATH`。Windows 启动时会把 Git for Windows 的 Unix userland 目录前置到进程 `PATH`（`internal/gitusr`，用于 `sh`、`tar`、`curl` 等），这与工具链选择无关；工具链目录不会加入进程级 PATH，而是在各命令的环境中提供。
+工具链的程序通过 `InstallPath/bin` 逐条命令解析（有合法绝对 `InstallPath` 且工具名为相对路径时严格限定在该目录、不回退 PATH；绝对路径工具直接解析；没有 `InstallPath` 时按 PATH 查找）。相对或非规范 `InstallPath` 在 `toolchain show`/`doctor`/定义校验阶段即报绝对路径错误，解析器也不会按调用 cwd 拼接相对目录或回退 PATH，因此不会被当前目录下的同名伪工具劫持。vmake 的工具链选择不会修改进程级 `PATH`。Windows 启动时会把 Git for Windows 的 Unix userland 目录前置到进程 `PATH`（`internal/gitusr`，用于 `sh`、`tar`、`curl` 等），这与工具链选择无关；工具链目录不会加入进程级 PATH，而是在各命令的环境中提供。
 
 列表、查询、诊断、`clean` 和 `deps` 命令不会自动安装工具链。操作确实依赖编译器信息而工具不可用时，会提示先执行 `vmake build --toolchain <name>`。`clean` 只删除当前配置（当前工具链、模式与选项）对应的构建输出，并通过 `Inspect` 校验主工具链，主工具链缺失时会失败；`clean --all` 与 `distclean` 不依赖 `Inspect` 成功，删除所有配置的构建输出（`distclean` 默认保留 `.vmake_deps/` 已下载的源码工作树，仅 `--purge-sources` 一并删除），因此可在工具链缺失时清理构建输出；此时无法执行依赖工具链的 `OnClean` 回调会明确提示并跳过。第三方插件显式调用下载接口的行为不受此限制。
 

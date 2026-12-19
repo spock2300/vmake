@@ -395,7 +395,7 @@ func PackageConfigValues(ctx *RuntimeContext, name string, globalValues map[stri
 	return ctx.Values().PackageValuesWithBase(name, globalValues)
 }
 
-func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext) {
+func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext) error {
 	var resolvedImports []string
 	for _, depName := range buildCtx.ImportConfigs() {
 		resolved := canonicalPkgRef(ctx, currentPkg, depName)
@@ -431,7 +431,10 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 			localVals,
 			sets,
 		)
-		defines := api.ConfigToDefines(mergedOpts, mergedVals)
+		defines, err := api.BindConfigDefines(mergedOpts, mergedVals)
+		if err != nil {
+			return fmt.Errorf("package %s: GenerateConfigDefines: %w", currentPkg, err)
+		}
 		args := make([]any, len(defines))
 		for i, d := range defines {
 			args[i] = d
@@ -440,6 +443,7 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 			t.AddDefines(args...)
 		}
 	}
+	return nil
 }
 
 func DeclareTargets(ctx *RuntimeContext, name string, dirs *api.PkgDirs, tc *toolchain.Toolchain, globalValues map[string]any) (_ *api.BuildContext, err error) {

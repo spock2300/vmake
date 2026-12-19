@@ -271,3 +271,220 @@ func contains(slice []string, want string) bool {
 	}
 	return false
 }
+
+func TestFormatCStringLiteralEscapes(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"hello", `"hello"`},
+		{`a"b`, `"a\"b"`},
+		{`a\b`, `"a\\b"`},
+		{"line1\nline2", `"line1\nline2"`},
+		{"a\rb\tc", `"a\rb\tc"`},
+		{"a\x00b", `"a\000b"`},
+		{"a\x01b\x7f", `"a\001b\177"`},
+		{"??/", `"?\?/"`},
+	}
+	for _, tt := range tests {
+		if got := formatCStringLiteral(tt.in); got != tt.want {
+			t.Errorf("formatCStringLiteral(%q) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestConfigToDefinesHeaderStringEscaping(t *testing.T) {
+	tests := []struct {
+		val string
+		lit string
+	}{
+		{"hello", `"hello"`},
+		{`a"b`, `"a\"b"`},
+		{`a\b`, `"a\\b"`},
+		{"line1\nline2", `"line1\nline2"`},
+		{"#define EVIL 1", `"#define EVIL 1"`},
+		{"a\x00b", `"a\000b"`},
+		{"a\rb\tc", `"a\rb\tc"`},
+	}
+	for _, tt := range tests {
+		opt := &Option{name: "s", optType: OptionString, defaultVal: tt.val}
+		opts := map[string]*Option{"s": opt}
+		defs := ConfigToDefines(opts, nil)
+		if len(defs) != 1 || defs[0] != "CONFIG_S="+tt.lit {
+			t.Errorf("ConfigToDefines(%q) = %v, want [CONFIG_S=%s]", tt.val, defs, tt.lit)
+		}
+		for _, d := range defs {
+			if strings.ContainsAny(d, "\n\r\x00") {
+				t.Errorf("define contains raw control character: %q", d)
+			}
+		}
+		header := ConfigToHeader(opts, nil)
+		if !strings.Contains(header, "#define CONFIG_S "+tt.lit+"\n") {
+			t.Errorf("ConfigToHeader(%q) missing escaped literal %s:\n%s", tt.val, tt.lit, header)
+		}
+		if strings.Count(header, "#define CONFIG_S ") != 1 {
+			t.Errorf("header did not generate one CONFIG_S define for %q:\n%s", tt.val, header)
+		}
+		for _, line := range strings.Split(header, "\n") {
+			if strings.HasPrefix(line, "#define EVIL") || strings.ContainsAny(line, "\r\x00") {
+				t.Errorf("header generated unsafe line %q for %q", line, tt.val)
+			}
+		}
+		got, err := opt.MacroDefines(tt.val)
+		if err != nil || len(got) != 1 || got[0] != "CONFIG_S="+tt.lit {
+			t.Errorf("MacroDefines(%q) = %v, %v", tt.val, got, err)
+		}
+	}
+}
+
+func TestConfigGenerationRejectsInvalidMacroNames(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts map[string]*Option
+	}{
+		{"bad option name", map[string]*Option{"bad name": {name: "bad name", optType: OptionInt, defaultVal: 1}}},
+		{"bad custom macro", map[string]*Option{"x": {name: "x", optType: OptionInt, defaultVal: 1, macroName: "BAD-NAME"}}},
+		{"bad template", map[string]*Option{"x": {name: "x", optType: OptionString, defaultVal: "A", macroName: "CONFIG_%s%s"}}},
+		{"bad template value", map[string]*Option{"x": {name: "x", optType: OptionString, defaultVal: "a b", macroName: "PREFIX%s"}}},
+		{"bad choice suffix", map[string]*Option{"x": {name: "x", optType: OptionChoice, defaultVal: "a b"}}},
+		{"wrong value type", map[string]*Option{"x": {name: "x", optType: OptionInt, defaultVal: "not-int"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, op := range []struct {
+				name string
+				fn   func()
+			}{
+				{"ConfigToDefines", func() { _ = ConfigToDefines(tc.opts, nil) }},
+				{"ConfigToHeader", func() { _ = ConfigToHeader(tc.opts, nil) }},
+			} {
+				func() {
+					defer func() {
+						r := recover()
+						bse, ok := r.(*BuildScriptError)
+						if !ok || bse.Op != op.name {
+							t.Errorf("%s panic = %#v, want *BuildScriptError(%s)", op.name, r, op.name)
+						}
+					}()
+					op.fn()
+				}()
+			}
+		})
+	}
+	if _, err := (&Option{name: "bad name", optType: OptionInt}).MacroDefines(1); err == nil {
+		t.Error("MacroDefines accepted invalid option name")
+	}
+}
+
+func TestValidateOptionRejectsUnsafeOptionNames(t *testing.T) {
+	for _, name := range []string{"", "bad name", `bad"name`, "bad#name", "bad\nname", "bad;name", "bad(name)"} {
+		a := newStrictAccessor()
+		expectBuildScriptError(t, func() { a.Option(name) }, "Option")
+		if err := ValidateOption(&Option{name: name, optType: OptionBool}); err == nil {
+			t.Errorf("ValidateOption accepted option name %q", name)
+		}
+	}
+	for _, name := range []string{"tick-hz", "Mixed_Case", "x9", "c++standard"} {
+		if err := ValidateOption(&Option{name: name, optType: OptionBool}); err != nil {
+			t.Errorf("ValidateOption rejected valid option name %q: %v", name, err)
+		}
+		if got := configMacroName(name); !validMacroName(got) {
+			t.Errorf("configMacroName(%q) = %q is not a valid macro", name, got)
+		}
+	}
+	if got := configMacroName("tick-hz"); got != "CONFIG_TICK_HZ" {
+		t.Errorf("configMacroName(tick-hz) = %q", got)
+	}
+}
+
+func TestChoiceValuesRejectUnsafeMacroNames(t *testing.T) {
+	good := &Option{name: "arch", optType: OptionChoice, defaultVal: "arm-cortex"}
+	if err := ValidateOption(good); err != nil {
+		t.Fatalf("valid choice rejected: %v", err)
+	}
+	got, err := good.MacroDefines("arm-cortex")
+	if err != nil || !reflect.DeepEqual(got, []string{`CONFIG_ARCH="arm-cortex"`, "CONFIG_ARCH_ARM_CORTEX=1"}) {
+		t.Fatalf("valid choice defines = %v, %v", got, err)
+	}
+	for _, value := range []string{"a b", "a\nb", `a"b`, "a#b", "v1.2"} {
+		opt := &Option{name: "arch", optType: OptionChoice, values: []string{value}, defaultVal: value}
+		if err := ValidateOption(opt); err == nil {
+			t.Errorf("ValidateOption accepted choice value %q", value)
+		}
+		if err := ValidateOptionValue(&Option{name: "arch", optType: OptionChoice}, value); err == nil {
+			t.Errorf("ValidateOptionValue accepted choice value %q", value)
+		}
+		if _, err := opt.MacroDefines(value); err == nil {
+			t.Errorf("MacroDefines accepted choice value %q", value)
+		}
+	}
+	badOpts := map[string]*Option{"arch": {name: "arch", optType: OptionChoice, defaultVal: "a b"}}
+	func() {
+		defer func() {
+			if r := recover(); r == nil {
+				t.Error("ConfigToDefines did not reject invalid choice macro")
+			}
+		}()
+		_ = ConfigToDefines(badOpts, nil)
+	}()
+}
+
+func TestMacroNameTemplateValidation(t *testing.T) {
+	for _, tmpl := range []string{"CONFIG_%s", "CONFIG_%v", "PY32F539xx%s", "PREFIX%s_SUFFIX", "CONFIG_FIXED"} {
+		opt := &Option{name: "variant", optType: OptionChoice, defaultVal: "A", values: []string{"A"}, macroName: tmpl}
+		if err := ValidateOption(opt); err != nil {
+			t.Errorf("ValidateOption rejected template %q: %v", tmpl, err)
+		}
+		if _, err := opt.MacroDefines("A"); err != nil && !strings.Contains(tmpl, "%") {
+			t.Errorf("MacroDefines failed for fixed name %q: %v", tmpl, err)
+		}
+	}
+	for _, tmpl := range []string{
+		"CONFIG_%s\n", "CONFIG_#%s", "CONFIG_ %s", "CONFIG_%s%s", "CONFIG_%%s",
+		"CONFIG_%", "%s", "9PREFIX%s", "CONFIG-%s", "CONFIG_%x", "CONFIG_%s;evil",
+	} {
+		opt := &Option{name: "variant", optType: OptionString, defaultVal: "A", macroName: tmpl}
+		if err := ValidateOption(opt); err == nil {
+			t.Errorf("ValidateOption accepted unsafe template %q", tmpl)
+		}
+		if _, err := opt.MacroDefines("A"); err == nil {
+			t.Errorf("MacroDefines accepted unsafe template %q", tmpl)
+		}
+	}
+	tmpl := &Option{name: "variant", optType: OptionString, defaultVal: "A", macroName: "CONFIG_%s"}
+	if err := ValidateOption(tmpl); err != nil {
+		t.Fatalf("valid template rejected: %v", err)
+	}
+	if err := ValidateOptionValue(tmpl, "A"); err != nil {
+		t.Errorf("valid rendered value rejected: %v", err)
+	}
+	if err := ValidateOptionValue(tmpl, "a b"); err == nil || strings.Contains(err.Error(), "a b") {
+		t.Errorf("invalid rendered value = %v, want safe invalid C macro name error", err)
+	}
+	if err := ValidateOptionValue(tmpl, "a\nb"); err == nil {
+		t.Error("ValidateOptionValue accepted newline rendering invalid macro")
+	}
+	if _, err := tmpl.MacroDefines("a b"); err == nil {
+		t.Error("MacroDefines accepted value rendering invalid macro")
+	}
+	badDefault := &Option{name: "variant", optType: OptionString, defaultVal: "a b", macroName: "PREFIX%s"}
+	if err := ValidateOption(badDefault); err == nil {
+		t.Error("ValidateOption accepted default rendering invalid macro")
+	}
+	badChoice := &Option{name: "variant", optType: OptionChoice, defaultVal: "M", values: []string{"M", "M-1"}, macroName: "PREFIX%s"}
+	if err := ValidateOption(badChoice); err == nil {
+		t.Error("ValidateOption accepted choice rendering invalid macro")
+	}
+	// fixed custom name still accepts choice suffix validation
+	fixedChoice := &Option{name: "platform", optType: OptionChoice, defaultVal: "v1.2", values: []string{"v1.2"}}
+	if err := ValidateOption(fixedChoice); err == nil {
+		t.Error("ValidateOption accepted choice with invalid derived macro")
+	}
+}
+
+func TestValidateOptionValueChecksCStringRepresentation(t *testing.T) {
+	opt := &Option{name: "label", optType: OptionString}
+	for _, val := range []string{"hello", "a\"b", "a\\b", "line1\nline2", "a\x00b", "a\rb\tc"} {
+		if err := ValidateOptionValue(opt, val); err != nil {
+			t.Errorf("ValidateOptionValue(%q) rejected safely escaped value: %v", val, err)
+		}
+	}
+}

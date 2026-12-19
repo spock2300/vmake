@@ -396,7 +396,12 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 			vlog.Error("extension plugin %s/%s conflicts with command %s", p.RepoName, p.PluginName, existing.CommandPath())
 			continue
 		}
-		loaded, err := plugin.Load(p.PluginDir)
+		pluginDir, err := filepath.Abs(p.PluginDir)
+		if err != nil {
+			vlog.Error("extension plugin '%s' directory: %v", p.PluginName, err)
+			continue
+		}
+		loaded, err := plugin.Load(pluginDir)
 		if err != nil {
 			vlog.Error("extension plugin '%s' load failed: %v", p.PluginName, err)
 			continue
@@ -404,8 +409,8 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 		pluginCmd := &cobra.Command{Use: p.PluginName, Short: p.Info.Description}
 		registration := toolchain.NewRegistration(tcMgr)
 		ctx := &plugin.Context{
-			VMakeDir: vmakeDir, PluginDir: p.PluginDir,
-			RepoDir: filepath.Dir(p.PluginDir), CommandName: p.PluginName,
+			VMakeDir: vmakeDir, PluginDir: pluginDir,
+			RepoDir: filepath.Dir(pluginDir), CommandName: p.PluginName,
 			AddSubCommand:     func(cmd *cobra.Command) { pluginCmd.AddCommand(cmd) },
 			RegisterToolchain: registration.RegisterToolchain,
 			GetToolchains:     registration.GetToolchains,

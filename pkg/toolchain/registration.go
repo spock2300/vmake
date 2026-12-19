@@ -36,8 +36,8 @@ func (r *Registration) RegisterToolchain(name string, tc *Toolchain) error {
 		snapshot := *tc
 		return r.manager.RegisterToolchain(name, &snapshot)
 	}
-	if !validToolchainReg(name, tc) {
-		return fmt.Errorf("invalid toolchain registration %q", name)
+	if err := validateToolchainReg(name, tc); err != nil {
+		return err
 	}
 	if _, exists := r.toolchains[name]; exists {
 		return fmt.Errorf("toolchain %q is already registered", name)
@@ -123,7 +123,10 @@ func (r *Registration) Commit() error {
 	m := r.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for name := range r.toolchains {
+	for name, tc := range r.toolchains {
+		if err := validateToolchainReg(name, tc); err != nil {
+			return err
+		}
 		if _, exists := m.extensions[name]; exists {
 			return fmt.Errorf("toolchain %q is already registered", name)
 		}

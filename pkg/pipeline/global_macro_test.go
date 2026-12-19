@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -220,4 +221,51 @@ func contains(slice []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestGlobalMacroDefinesEscapeStringValues(t *testing.T) {
+	r, chip := singleChipGraph(t)
+	chip.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.GlobalOption("board").SetType(api.OptionString).SetDefault("evb")
+	})
+	cfg := emptyConfig()
+	cfg.Global = &config.GlobalConfig{Options: map[string]any{
+		"board": "a\"b\\c\n#define EVIL 1\x00",
+	}}
+	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
+	if err := Configure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`CONFIG_BOARD="a\"b\\c\n#define EVIL 1\000"`}
+	if !reflect.DeepEqual(ctx.globalMacroDefines, want) {
+		t.Fatalf("defines = %v, want %v", ctx.globalMacroDefines, want)
+	}
+	for _, define := range ctx.globalMacroDefines {
+		if strings.ContainsAny(define, "\n\r\x00") || strings.Contains(define, "#define EVIL\n") {
+			t.Fatalf("unsafe define: %q", define)
+		}
+	}
+	_, effective, _ := aggregateGlobalFlags(ctx, map[string]bool{"chip": true})
+	for _, flag := range effective[0] {
+		if strings.ContainsAny(flag, "\n\r\x00") {
+			t.Fatalf("unsafe global C flag: %q", flag)
+		}
+	}
+}
+
+func TestGlobalMacroDefinesRejectUnsafeMacroNames(t *testing.T) {
+	cfgCtx := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	cfgCtx.GlobalOption("board").SetDefault("a b").SetMacroName("PREFIX%s")
+	if _, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), nil); err == nil || !strings.Contains(err.Error(), "invalid C macro name") || strings.Contains(err.Error(), "a b") {
+		t.Fatalf("unsafe global macro error = %v", err)
+	}
+	badName := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("GlobalOption accepted unsafe option name")
+			}
+		}()
+		badName.GlobalOption("bad name").SetDefault("x")
+	}()
 }

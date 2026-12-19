@@ -180,6 +180,9 @@ func (d *ToolchainDef) ToToolchain(toolchainsDir string) (*Toolchain, error) {
 			if !info.IsDir() {
 				return nil, fmt.Errorf("toolchain %s: installation %s is not a directory", d.Name, candidate)
 			}
+			if err := validateInstallPath(candidate); err != nil {
+				return nil, fmt.Errorf("toolchain %s: %w", d.Name, err)
+			}
 			installPath = candidate
 		} else if !os.IsNotExist(err) {
 			return nil, fmt.Errorf("toolchain %s: inspect installation %s: %w", d.Name, candidate, err)

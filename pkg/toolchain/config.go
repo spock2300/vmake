@@ -108,7 +108,7 @@ func (t *Toolchain) CommandEnv() map[string]string {
 		}
 		dirs = append(dirs, dir)
 	}
-	if t.InstallPath != "" {
+	if t.InstallPath != "" && validateInstallPath(t.InstallPath) == nil {
 		addDir(filepath.Join(t.InstallPath, "bin"))
 	}
 	for _, compiler := range []string{t.Tools.CC, t.Tools.CXX} {

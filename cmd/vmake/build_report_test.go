@@ -1731,3 +1731,70 @@ func Main(p *api.Package) {
 		t.Fatalf("installed fw.bin after action input change = %q, err=%v", string(gotBin), err)
 	}
 }
+
+func TestQueryConfigEscapesStringMacroValues(t *testing.T) {
+	project := filepath.Join(canonicalTempDir(t), "escapeproj")
+	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("label").SetType(api.OptionString).SetDefault("hello")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.GenerateConfigDefines()
+		ctx.Target("ready").SetKind(api.TargetVoid)
+	})
+}
+`)
+	out, errOut, code := runBuildCommand(t, project, "query", "config", "//", "-s", `//:label=a"b\c
+#define EVIL 1`)
+	if code != 0 {
+		t.Fatalf("query config exit = %d, stderr = %q\n%s", code, errOut, out)
+	}
+	const want = `-DCONFIG_LABEL="a\"b\\c\n#define EVIL 1"`
+	if !strings.Contains(out, want) {
+		t.Fatalf("query config missing escaped define %s:\n%s", want, out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "#define EVIL") {
+			t.Fatalf("query config injected define line: %q", line)
+		}
+	}
+}
+
+func TestConfigGenerationFailureDoesNotWriteHeaderOrBadDefines(t *testing.T) {
+	project := filepath.Join(canonicalTempDir(t), "badmacroproj")
+	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("label").SetType(api.OptionString).SetDefault("OK").SetMacroName("PREFIX%s")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.GenerateConfigHeader()
+		ctx.GenerateConfigDefines()
+		ctx.Target("ready").SetKind(api.TargetVoid)
+	})
+}
+`)
+	out, errOut, code := runBuildCommand(t, project, "query", "config", "//", "-s", "//:label=a b")
+	if code == 0 {
+		t.Fatalf("query config accepted invalid rendered macro:\n%s", out)
+	}
+	if strings.Contains(out, "-DPREFIX") || strings.Contains(errOut, "-DPREFIX") {
+		t.Fatalf("query config emitted bad define:\n%s\n%s", out, errOut)
+	}
+	out, errOut, code = runBuildCommand(t, project, "build", "-s", "//:label=a b")
+	if code == 0 {
+		t.Fatalf("build accepted invalid rendered macro:\n%s", out)
+	}
+	for _, path := range []string{"generated/autoconf.h", "build/autoconf.h"} {
+		if _, err := os.Stat(filepath.Join(project, filepath.FromSlash(path))); !os.IsNotExist(err) {
+			t.Fatalf("failed build wrote %s: %v", path, err)
+		}
+	}
+}

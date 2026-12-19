@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
 )
@@ -14,8 +15,34 @@ type ToolPath struct {
 	Err                                    error
 }
 
+func validateInstallPath(path string) error {
+	if path == "" {
+		return nil
+	}
+	for _, r := range path {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("install_path %q must be an absolute path without NUL or control characters", path)
+		}
+	}
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("install_path %q must be an absolute path", path)
+	}
+	if filepath.Clean(path) != path {
+		return fmt.Errorf("install_path %q must be a clean absolute path", path)
+	}
+	return nil
+}
+
 func lookupTool(tool, installPath string) ToolPath {
 	result := ToolPath{Program: tool, Source: "PATH", Candidate: tool}
+	if installPath != "" {
+		if err := validateInstallPath(installPath); err != nil {
+			result.Source = "install"
+			result.Candidate = ""
+			result.Err = err
+			return result
+		}
+	}
 	if filepath.IsAbs(tool) {
 		result.Source = "absolute"
 	} else if installPath != "" {
@@ -59,6 +86,9 @@ func ValidateToolchain(tc *Toolchain) []error {
 func inspectToolPaths(tc *Toolchain, check toolCheck) ([]ToolPath, []error) {
 	if tc == nil {
 		return nil, []error{errors.New("toolchain is nil")}
+	}
+	if err := validateInstallPath(tc.InstallPath); err != nil {
+		return nil, []error{err}
 	}
 	var paths []ToolPath
 	var errs []error

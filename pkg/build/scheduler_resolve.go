@@ -475,6 +475,9 @@ func (s *Scheduler) generateConfigHeader(pkgName string, bctx *api.BuildContext,
 		localVals,
 		sets,
 	)
-	content := api.ConfigToHeader(mergedOpts, mergedVals)
+	content, err := api.BindConfigHeader(mergedOpts, mergedVals)
+	if err != nil {
+		return fmt.Errorf("generate autoconf.h: %w", err)
+	}
 	return api.WriteConfigHeader(generatedDir, content)
 }

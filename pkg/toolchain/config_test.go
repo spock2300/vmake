@@ -103,3 +103,17 @@ func TestCommandEnvDirectoryCase(t *testing.T) {
 		t.Errorf("PATH = %q, want %q", got, want)
 	}
 }
+
+func TestCommandEnvSkipsRelativeInstallPath(t *testing.T) {
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "host"))
+	tc := &Toolchain{InstallPath: "relative/tc"}
+	if got := tc.CommandEnv(); len(got) != 0 {
+		t.Fatalf("CommandEnv with relative InstallPath = %v, want empty", got)
+	}
+	root := t.TempDir()
+	tc = &Toolchain{InstallPath: root}
+	want := filepath.Join(root, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")
+	if got := tc.CommandEnv()["PATH"]; got != want {
+		t.Fatalf("CommandEnv absolute PATH = %q, want %q", got, want)
+	}
+}

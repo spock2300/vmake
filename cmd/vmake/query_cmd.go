@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -193,6 +194,10 @@ func (app *cliApp) printPackageConfig(ctx *RuntimeContext, name string) error {
 
 	globalValues := pipeline.ProjectGlobalValues(ctx)
 	vals := ctx.Values().Export(name, globalValues)
+	defines, err := api.BindConfigDefines(opts, vals)
+	if err != nil {
+		return err
+	}
 
 	if s := formatOptions(ctx, name, globalValues); s != "" {
 		app.println(s)
@@ -200,7 +205,7 @@ func (app *cliApp) printPackageConfig(ctx *RuntimeContext, name string) error {
 	for _, d := range ctx.GlobalDefines() {
 		app.printf("-D%s\n", d)
 	}
-	for _, d := range api.ConfigToDefines(opts, vals) {
+	for _, d := range defines {
 		app.printf("-D%s\n", d)
 	}
 	return nil
@@ -435,8 +440,21 @@ func formatOptionValues(projected []pipeline.OptionValue) string {
 
 	parts := make([]string, 0, len(projected))
 	for _, option := range projected {
-		parts = append(parts, fmt.Sprintf("%s=%v", option.Name, option.Value))
+		parts = append(parts, fmt.Sprintf("%s=%s", option.Name, formatOptionDisplay(option.Value)))
 	}
 
 	return strings.Join(parts, ", ")
+}
+
+func formatOptionDisplay(value any) string {
+	s, ok := value.(string)
+	if !ok {
+		return fmt.Sprintf("%v", value)
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return strconv.Quote(s)
+		}
+	}
+	return s
 }

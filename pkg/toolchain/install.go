@@ -29,6 +29,11 @@ func Install(def ToolchainDef, repoDir, toolchainsDir string) (*Toolchain, error
 	if installCfg == nil {
 		return nil, fmt.Errorf("toolchain %s has no installation", def.Name)
 	}
+	absToolchainsDir, err := filepath.Abs(toolchainsDir)
+	if err != nil {
+		return nil, fmt.Errorf("toolchain %s installation directory: %w", def.Name, err)
+	}
+	toolchainsDir = absToolchainsDir
 	installDir := def.InstallDir(toolchainsDir)
 	lock, err := flock.Acquire(filepath.Join(toolchainsDir, "_locks", runtime.GOOS, runtime.GOARCH, def.Name, def.Version+".lock"))
 	if err != nil {

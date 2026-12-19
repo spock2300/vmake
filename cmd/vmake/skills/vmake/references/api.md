@@ -494,7 +494,7 @@ In `OnBuild` (including `Target.SetBuildFunc` closures that capture the `BuildCo
 | `When` | `(option string, values ...any) bool` | True when the option matches any supplied value (numerics across int/float64); requires at least one value; falls back to declared default when unset; if no config is attached, returns `true` |
 | `WhenNot` | `(option string, values ...any) bool` | Inverse compare against `values`; requires at least one value; if no config is attached, returns `true`, otherwise `!When(option, values...)` |
 | `WhenAny` | `(option string, values ...any) bool` | Multi-value compare: returns `true` if the option matches any of `values` (or if no config is attached) |
-| `Option` | `(name string) *Option` | Declare options in `OnConfig` only. Late declarations raise a build error, including in `OnApply` and `ShowIf`. Use `ctx.GetOptions()` to inspect those callbacks' local definitions. Option names cannot contain `/` or `:` |
+| `Option` | `(name string) *Option` | Declare options in `OnConfig` only. Late declarations raise a build error, including in `OnApply` and `ShowIf`. Use `ctx.GetOptions()` to inspect those callbacks' local definitions. Option names must form a valid `CONFIG_<NAME>` C macro name: ASCII letters, digits, `_`, `-` (legacy `+` normalizes to `_`); `/`, `:`, spaces, quotes, `#`, and newlines are rejected |
 
 ---
 
@@ -511,7 +511,7 @@ All setters are fluent (return `*Option`).
 | `SetShowIf` | `(fn func(ctx *ConfigContext) bool)` | Conditional visibility |
 | `SetOnApply` | `(fn func(ctx *ConfigContext, val any))` | Callback after option values resolved, in sorted option-name order. It runs during the config phase for every package with declared options and again for needed packages after `FilterDeps` resolves derived options, so a callback can execute twice per invocation — keep it idempotent. `val` is normalized for `OptionInt` only (JSON `float64`/`int64` converted to `int`); other types are passed through unchanged. The callback's context carries real option values, so reading other options works |
 | `SetGroup` | `(group string)` | Display group; `GroupGlobal` also makes the option global (`IsGlobal()` is `group == GroupGlobal`) |
-| `SetMacroName` | `(name string)` | Override the generated `CONFIG_<NAME>` macro name on both package options (`GenerateConfigDefines`/`GenerateConfigHeader`) and global options (auto-exported); a `%s`/`%v` in the name renders the option value (`PY32F539xx%s` + `M` → `PY32F539xxM=1`) |
+| `SetMacroName` | `(name string)` | Override the generated `CONFIG_<NAME>` macro name on both package options (`GenerateConfigDefines`/`GenerateConfigHeader`) and global options (auto-exported). Fixed names must be valid C identifiers; templates must start with an identifier and contain at most one `%s`/`%v` with identifier characters only (`PY32F539xx%s` + `M` → `PY32F539xxM=1`, `CONFIG_%s` is valid). Whitespace, `#`, quotes, newlines, extra `%`, unsafe symbols, or default/choice/runtime values rendering to invalid identifiers fail validation/generation. String values are emitted as one quoted C literal with `\\`→`\\\\`, `"`→`\"`, newline/CR/tab→`\n`/`\r`/`\t`, other controls as three-digit octal escapes, so they cannot inject a raw newline or extra `#define` |
 | `SetExportDefine` | `(export bool)` | Enable/disable automatic global `-DCONFIG_<NAME>` export on a `GlobalOption` (`true` by default; `SetExportDefine(false)` keeps the option readable across dependency filtering and `OnBuild` without broadcasting a global compiler define) |
 | `SetInternal` | `(internal bool)` | Restrict a package option to its owning container; cannot be set or read across container seams or shown in external TUI workbenches (`GlobalOption` cannot be internal) |
 | `SetAdvanced` | `(advanced bool)` | Mark an option as advanced (UI-only tiering): collapsed by default in the TUI (toggle via clickable header/title/in-list controls or `a`; explicitly overridden values remain visible), tagged `advanced: true` in `inspect`, and always overridable externally via `--set`/`configs/*.json` |
@@ -803,14 +803,14 @@ Available as `api.CopyFile`, `api.CopyDir`, etc. — useful in `SetBuildFunc` fo
 
 	func NormalizeOptionValue(opt *Option, val any) any
 	func ValidateOption(o *Option) error
-	func ValidateOptionValue(opt *Option, val any) error // nil option accepted; checks type/choice membership
+	func ValidateOptionValue(opt *Option, val any) error // nil option accepted; checks type/choice membership and that any macro rendering stays a valid C identifier
 	func ValuesEqual(a, b any) bool // numeric-aware comparison used by When/WhenAny
 	func ParseDepRef(ref string) (*DepRef, error)
 
 ### Config Export & Merge
 
-	func ConfigToDefines(options map[string]*Option, cfgVals map[string]any) []string
-	func ConfigToHeader(options map[string]*Option, cfgVals map[string]any) string
+	func ConfigToDefines(options map[string]*Option, cfgVals map[string]any) []string // panics *BuildScriptError on invalid macro/value
+	func ConfigToHeader(options map[string]*Option, cfgVals map[string]any) string // panics *BuildScriptError on invalid macro/value; still emits quoted C literals with escapes
 	func WriteConfigHeader(dir string, content string) error
 	func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []string) (map[string]*Option, error)
 

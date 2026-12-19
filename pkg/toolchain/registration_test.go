@@ -3,6 +3,7 @@ package toolchain
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -108,5 +109,83 @@ func TestRegistrationNativeSymbolsAreNotExposed(t *testing.T) {
 		if _, exists := YaegiSymbols()[name]; exists {
 			t.Fatalf("native symbol %s is exposed to scripts", name)
 		}
+	}
+}
+
+func TestToolchainRegistrationRequiresAbsoluteInstallPath(t *testing.T) {
+	abs := t.TempDir()
+	for _, rel := range []string{"toolchain", "./tc", "../tc", "C:rel", "tc\x00", "tc\n"} {
+		t.Run("manager/"+rel, func(t *testing.T) {
+			m := &Manager{}
+			err := m.RegisterToolchain("plugin", &Toolchain{Name: "plugin", InstallPath: rel})
+			if err == nil {
+				t.Fatalf("Manager.RegisterToolchain accepted relative InstallPath %q", rel)
+			}
+			if len(m.extensions) != 0 {
+				t.Fatalf("failed registration mutated manager: %v", m.extensions)
+			}
+			if rel == "toolchain" || rel == "./tc" || rel == "../tc" || rel == "C:rel" {
+				if !strings.Contains(err.Error(), "absolute") {
+					t.Fatalf("error %v does not require absolute path", err)
+				}
+			}
+		})
+		t.Run("registration/"+rel, func(t *testing.T) {
+			m := &Manager{}
+			r := NewRegistration(m)
+			if err := r.RegisterToolchain("plugin", &Toolchain{Name: "plugin", InstallPath: abs}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.RegisterToolchain("bad", &Toolchain{Name: "bad", InstallPath: rel}); err == nil {
+				t.Fatalf("Registration.RegisterToolchain accepted relative InstallPath %q", rel)
+			}
+			if len(r.toolchains) != 1 || r.toolchains["bad"] != nil {
+				t.Fatalf("failed registration staged invalid toolchain: %v", r.toolchains)
+			}
+			r.Abort()
+			if len(m.extensions) != 0 {
+				t.Fatal("aborted registration left state")
+			}
+		})
+		t.Run("post-commit/"+rel, func(t *testing.T) {
+			m := &Manager{}
+			r := NewRegistration(m)
+			if err := r.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			err := r.RegisterToolchain("plugin", &Toolchain{Name: "plugin", InstallPath: rel})
+			if err == nil || len(m.extensions) != 0 {
+				t.Fatalf("post-commit relative registration = %v, extensions=%v", err, m.extensions)
+			}
+			if err.Error() != "" && (rel == "toolchain" || rel == "./tc" || rel == "../tc" || rel == "C:rel") && !strings.Contains(err.Error(), "absolute") {
+				t.Fatalf("post-commit error %v does not require absolute path", err)
+			}
+		})
+	}
+	m := &Manager{}
+	for _, tc := range []*Toolchain{
+		{Name: "empty"},
+		{Name: "abs", InstallPath: abs},
+	} {
+		if err := m.RegisterToolchain(tc.Name, tc); err != nil {
+			t.Fatalf("valid toolchain %q rejected: %v", tc.Name, err)
+		}
+	}
+}
+
+func TestRegistrationCommitRejectsInvalidStagedToolchainAtomically(t *testing.T) {
+	m := &Manager{}
+	r := NewRegistration(m)
+	abs := t.TempDir()
+	if err := r.RegisterToolchain("good", &Toolchain{Name: "good", InstallPath: abs}); err != nil {
+		t.Fatal(err)
+	}
+	r.AddGlobalCFlags("-staged")
+	r.toolchains["good"].InstallPath = "relative"
+	if err := r.Commit(); err == nil || !strings.Contains(err.Error(), "absolute") {
+		t.Fatalf("Commit = %v, want absolute error", err)
+	}
+	if len(m.extensions) != 0 || len(m.GetGlobalCFlags()) != 0 {
+		t.Fatal("invalid staged registration partially committed")
 	}
 }

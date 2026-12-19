@@ -298,25 +298,10 @@ func ValidateOptionValue(opt *Option, val any) error {
 	if val == nil {
 		return fmt.Errorf("option %q value must not be nil", opt.Name())
 	}
-	switch opt.Type() {
-	case OptionBool:
-		if _, ok := val.(bool); !ok {
-			return fmt.Errorf("option %q is bool, got %T value %v", opt.Name(), val, val)
-		}
-	case OptionInt:
-		if _, ok := exactIntValue(val); !ok {
-			return fmt.Errorf("option %q is int, got %T value %v", opt.Name(), val, val)
-		}
-	case OptionString, OptionChoice:
-		s, ok := val.(string)
-		if !ok {
-			return fmt.Errorf("option %q is %s, got %T value %v", opt.Name(), opt.Type(), val, val)
-		}
-		if opt.Type() == OptionChoice && len(opt.Values()) > 0 && !slices.Contains(opt.Values(), s) {
-			return fmt.Errorf("option %q value %q is not in SetValues(%v)", opt.Name(), s, opt.Values())
-		}
+	if err := validateOptionValueType(opt, val); err != nil {
+		return err
 	}
-	return nil
+	return validateOptionMacroValue(opt, opt.Name(), val)
 }
 
 func valuesEqual(a, b any) bool {
@@ -365,6 +350,9 @@ func numericValue(v any) (float64, bool) {
 func (a *ConfigAccessor) Option(name string) *Option {
 	if strings.ContainsAny(name, "/:") {
 		fatalScript(a.owner, "Option", "option name %q must not contain '/' or ':'; cross-package reads are read-only, use ctx.Bool(%q)", name, "//pkg:option")
+	}
+	if !validOptionName(name) {
+		fatalScript(a.owner, "Option", "option name %q must form a valid C macro name (ASCII letters, digits, '_' or '-')", name)
 	}
 	if a.optionsLocked {
 		fatalScript(a.owner, "Option", "option %q declared after the config phase; declare options in OnConfig", name)
@@ -424,23 +412,18 @@ func ValidateOption(o *Option) error {
 	if strings.ContainsAny(o.name, "/:") {
 		return fmt.Errorf("option name %q must not contain '/' or ':'", o.name)
 	}
+	if !validOptionName(o.name) {
+		return fmt.Errorf("option name %q must form a valid C macro name (ASCII letters, digits, '_' or '-')", o.name)
+	}
 	if o.IsGlobal() && o.IsInternal() {
 		return fmt.Errorf("option %q cannot be both global and internal", o.name)
 	}
-	if o.macroName != "" {
-		if strings.Contains(o.macroName, "%") {
-			if strings.Count(o.macroName, "%") != 1 || (!strings.Contains(o.macroName, "%s") && !strings.Contains(o.macroName, "%v")) {
-				return fmt.Errorf("option %q: SetMacroName template %q must contain exactly one %%s or %%v verb", o.name, o.macroName)
-			}
-			if o.optType == OptionChoice {
-				for _, v := range o.values {
-					if !validMacroName(fmt.Sprintf(o.macroName, v)) {
-						return fmt.Errorf("option %q: SetMacroName %q renders invalid macro name for value %q", o.name, o.macroName, v)
-					}
-				}
-			}
-		} else if !validMacroName(o.macroName) {
-			return fmt.Errorf("option %q: SetMacroName %q is not a valid C identifier", o.name, o.macroName)
+	if err := validateOptionMacroTemplate(o); err != nil {
+		return err
+	}
+	for _, v := range o.values {
+		if err := validateOptionMacroValue(o, o.name, v); err != nil {
+			return err
 		}
 	}
 	if o.defaultVal == nil {
@@ -463,6 +446,8 @@ func ValidateOption(o *Option) error {
 		if o.optType == OptionChoice && s != "" && len(o.values) > 0 && !slices.Contains(o.values, s) {
 			return fmt.Errorf("option %q: default %q is not in SetValues(%v)", o.name, s, o.values)
 		}
+	default:
+		return fmt.Errorf("option %q has invalid type %v", o.name, o.optType)
 	}
-	return nil
+	return validateOptionMacroValue(o, o.name, o.defaultVal)
 }

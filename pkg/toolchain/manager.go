@@ -230,15 +230,25 @@ func (m *Manager) ResolveToolPath(tc *Toolchain, tool string) (string, error) {
 	return ResolveToolPath(tool, tc.InstallPath)
 }
 
+func validateToolchainReg(name string, tc *Toolchain) error {
+	if !validPathComponent(name) || name == "host" || tc == nil || tc.Name != name {
+		return fmt.Errorf("invalid toolchain registration %q", name)
+	}
+	if err := validateInstallPath(tc.InstallPath); err != nil {
+		return fmt.Errorf("invalid toolchain registration %q: %w", name, err)
+	}
+	return nil
+}
+
 func validToolchainReg(name string, tc *Toolchain) bool {
-	return validPathComponent(name) && name != "host" && tc != nil && tc.Name == name
+	return validateToolchainReg(name, tc) == nil
 }
 
 func (m *Manager) RegisterToolchain(name string, tc *Toolchain) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !validToolchainReg(name, tc) {
-		return fmt.Errorf("invalid toolchain registration %q", name)
+	if err := validateToolchainReg(name, tc); err != nil {
+		return err
 	}
 	if _, exists := m.extensions[name]; exists {
 		return fmt.Errorf("toolchain %q is already registered", name)

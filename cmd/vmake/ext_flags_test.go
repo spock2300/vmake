@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -130,6 +132,79 @@ func Main(ctx *plugin.Context) {
 	for _, want := range []string{"expected initialization failure", "BEFORE=[]/[]/[]", "AFTER=[]/[]/[]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestExtensionCommandUsesInvocationCwdAndAbsoluteContextDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("plugin fixture uses POSIX sh")
+	}
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	project := filepath.Join(dir, "project")
+	if err := os.MkdirAll(project, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "marker"), []byte("caller-marker"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	pluginDir := filepath.Join(state, "extensions", "fixture", "cwdcheck")
+	writeExtensionFile(t, filepath.Join(pluginDir, "plugin.json"), `{"name":"cwdcheck","entry":"main.go","enabled":true}`)
+	writeExtensionFile(t, filepath.Join(pluginDir, "resource.txt"), "plugin-resource")
+	writeExtensionFile(t, filepath.Join(pluginDir, "marker"), "plugin-marker")
+	writeExtensionFile(t, filepath.Join(pluginDir, "main.go"), `package main
+
+import (
+    "fmt"
+    "os"
+    "os/exec"
+    "path/filepath"
+
+    "github.com/spock2300/vmake/pkg/plugin"
+    "github.com/spf13/cobra"
+)
+
+func report(ctx *plugin.Context, stage string) {
+    wd, err := os.Getwd()
+    if err != nil { panic(err) }
+    marker, err := os.ReadFile("marker")
+    if err != nil { panic(err) }
+    resource, err := os.ReadFile(filepath.Join(ctx.PluginDir, "resource.txt"))
+    if err != nil { panic(err) }
+    cmd := exec.Command("sh", "-c", "cat marker")
+    out, err := cmd.Output()
+    if err != nil { panic(err) }
+    fmt.Printf("%s|%q|%q|%q|%q|%q|%q\n", stage, wd, string(marker), string(resource), ctx.PluginDir, ctx.RepoDir, string(out))
+}
+
+func Main(ctx *plugin.Context) {
+    report(ctx, "MAIN")
+    ctx.AddSubCommand(&cobra.Command{Use: "show", Run: func(cmd *cobra.Command, args []string) {
+        report(ctx, "CMD")
+    }})
+}
+`)
+	out, err := extensionCommand(t, state, project, "cwdcheck", "show")
+	if err != nil {
+		t.Fatalf("plugin command: %v\n%s", err, out)
+	}
+	absProject, err := filepath.Abs(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absPlugin, err := filepath.Abs(pluginDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absRepo := filepath.Dir(absPlugin)
+	if !filepath.IsAbs(absPlugin) || !filepath.IsAbs(absRepo) {
+		t.Fatal("test expected absolute plugin paths")
+	}
+	for _, stage := range []string{"MAIN", "CMD"} {
+		want := fmt.Sprintf("%s|%q|%q|%q|%q|%q|%q", stage, absProject, "caller-marker", "plugin-resource", absPlugin, absRepo, "caller-marker")
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s report %s:\n%s", stage, want, out)
 		}
 	}
 }
