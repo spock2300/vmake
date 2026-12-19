@@ -171,7 +171,7 @@ func (l *scriptLogger) deny(op, message string) {
 	if l != nil && l.logger != nil {
 		_ = l.logger.Output(2, message)
 	}
-	panic(fmt.Errorf("%s is not allowed in vmake scripts (including read-only inspection): %s; return an error from the callback instead", op, message))
+	panic(fmt.Errorf("%s is not allowed in vmake scripts: %s; return an error from the callback instead", op, message))
 }
 
 func (l *scriptLogger) Fatal(v ...any) { l.deny("log.Logger.Fatal", fmt.Sprint(v...)) }

@@ -85,10 +85,25 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		imports string
 		body    string
 	}{
-		"write":              {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
-		"mkdir":              {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
-		"exec":               {`"os/exec"`, `_ = exec.Command("true").Run()`},
-		"http":               {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		"write": {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
+		"mkdir": {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
+		"exec":  {`"os/exec"`, `_ = exec.Command("true").Run()`},
+		"http":  {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		"http-multipart": {`"io"; "net/http"; "strings"`, `body := "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Type: application/octet-stream\r\n\r\nAAAA\r\n--B--\r\n"
+		req := &http.Request{Method: "POST", Header: http.Header{"Content-Type": []string{"multipart/form-data; boundary=B"}}, Body: io.NopCloser(strings.NewReader(body))}
+		if err := req.ParseMultipartForm(1); err != nil { panic(err) }`},
+		"http-request-write": {`"bytes"; "net/http"`, `req := &http.Request{}
+		_ = req.Write(&bytes.Buffer{})`},
+		"http-request-write-proxy": {`"bytes"; "net/http"`, `req := &http.Request{}
+		_ = req.WriteProxy(&bytes.Buffer{})`},
+		"http-response-write": {`"bytes"; "net/http"`, `resp := &http.Response{}
+		_ = resp.Write(&bytes.Buffer{})`},
+		"http-header-write": {`"bytes"; "net/http"`, `h := http.Header{}
+		_ = h.Write(&bytes.Buffer{})`},
+		"template-execute": {`"bytes"; "text/template"`, `var t template.Template
+		_ = t.Execute(&bytes.Buffer{}, nil)`},
+		"template-parsefiles": {`"text/template"`, `var t template.Template
+		_, _ = t.ParseFiles("build.go")`},
 		"os-chdir":           {`"os"`, `_ = os.Chdir("..")`},
 		"file-chdir":         {`"os"`, `f, err := os.Open("build.go"); if err == nil { _ = f.Chdir(".") }`},
 		"os-exit":            {`"os"`, `os.Exit(0)`},
@@ -130,6 +145,41 @@ func Main(p *api.Package) {
 				t.Fatalf("read-only script created side-effect: %v", statErr)
 			}
 		})
+	}
+}
+
+func TestInspectScriptRejectsHostTempWrites(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"build.go": `package main
+import (
+	"io"
+	"net/http"
+	"strings"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	body := "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n" + strings.Repeat("A", 64) + "\r\n--B--\r\n"
+	req := &http.Request{
+		Method: "POST",
+		Header: http.Header{"Content-Type": []string{"multipart/form-data; boundary=B"}},
+		Body: io.NopCloser(strings.NewReader(body)),
+	}
+	if err := req.ParseMultipartForm(1); err != nil { panic(err) }
+}`,
+	})
+	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	_, err := InspectBuildScript(&src, nil)
+	if err == nil || !strings.Contains(err.Error(), "read-only inspection") {
+		t.Fatalf("InspectBuildScript error = %v, want read-only inspection rejection", err)
+	}
+	entries, err := os.ReadDir(tmp)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("TMPDIR changed during read-only inspection: %v %v", entries, err)
 	}
 }
 

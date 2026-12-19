@@ -398,6 +398,31 @@ func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 		"reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir")
 		_ = v.Call(nil)`},
 		{"api-copy", `"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
+		{"http-multipart", `"io"
+		"net/http"
+		"strings"`, `body := "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n" + strings.Repeat("A", 64) + "\r\n--B--\r\n"
+		req := &http.Request{
+			Method: "POST",
+			Header: http.Header{"Content-Type": []string{"multipart/form-data; boundary=B"}},
+			Body: io.NopCloser(strings.NewReader(body)),
+		}
+		if err := req.ParseMultipartForm(1); err != nil { panic(err) }`},
+		{"http-request-write", `"bytes"
+		"net/http"`, `req := &http.Request{}
+		_ = req.Write(&bytes.Buffer{})`},
+		{"http-request-write-proxy", `"bytes"
+		"net/http"`, `req := &http.Request{}
+		_ = req.WriteProxy(&bytes.Buffer{})`},
+		{"http-response-write", `"bytes"
+		"net/http"`, `resp := &http.Response{}
+		_ = resp.Write(&bytes.Buffer{})`},
+		{"http-header-write", `"bytes"
+		"net/http"`, `h := http.Header{}
+		_ = h.Write(&bytes.Buffer{})`},
+		{"template-execute", `"bytes"
+		"text/template"`, `var t template.Template
+		_ = t.Execute(&bytes.Buffer{}, nil)`},
+		{"template-new", `"text/template"`, `_ = template.New("x")`},
 		{"zero-buildcontext-run", ``, `var x api.BuildContext
 		x.Run("sh", "-c", "echo ZERO > side-effect")`},
 		{"zero-cleancontext-run", ``, `var x api.CleanContext
@@ -503,6 +528,45 @@ func TestReadOnlyQueryCommandsRejectProcessSignals(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReadOnlyQueryCommandsRejectExecCmdJSONProcess(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	for _, command := range readOnlyQueryCommands() {
+		t.Run(command.name, func(t *testing.T) {
+			dummy := exec.Command("sleep", "300")
+			if err := dummy.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = dummy.Process.Kill()
+				_ = dummy.Wait()
+			}()
+			script := fmt.Sprintf(`package main
+import (
+	"encoding/json"
+	"os/exec"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	var cmd exec.Cmd
+	if err := json.Unmarshal([]byte(`+"`"+`{"Process":{"Pid":%d}}`+"`"+`), &cmd); err != nil { panic(err) }
+	_ = cmd.Process.Kill()
+	helper := 0
+	_ = helper
+}`, dummy.Process.Pid)
+			root, project, state := readOnlyCommandFixture(t, script)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
+				t.Fatalf("%v accepted JSON-injected exec.Cmd.Process: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+			}
+			if err := dummy.Process.Signal(syscall.Signal(0)); err != nil {
+				t.Fatalf("%v killed dummy process through exec.Cmd.Process: %v", command.args, err)
+			}
+		})
 	}
 }
 

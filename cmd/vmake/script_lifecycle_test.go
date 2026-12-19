@@ -276,7 +276,8 @@ func Main(p *api.Package) { %s }`, tc.imports, tc.call))
 			out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build")
 			report := loadBuildReport(t, project)
 			if code != 1 || report.Status != "failed" || report.Finished == "" ||
-				!strings.Contains(report.Error, "boom") || !strings.Contains(report.Error, "not allowed") || len(report.Artifacts) != 0 {
+				!strings.Contains(report.Error, "boom") || !strings.Contains(report.Error, "not allowed") ||
+				strings.Contains(report.Error, "read-only inspection") || len(report.Artifacts) != 0 {
 				t.Fatalf("exit=%d status=%q finished=%q error=%q artifacts=%v\n%s%s", code, report.Status, report.Finished, report.Error, report.Artifacts, out, stderr)
 			}
 		})

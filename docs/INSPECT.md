@@ -27,7 +27,8 @@ Writes, deletes, directory or symlink creation, rename, path `open`/`create`
 entry points (`os.WriteFile`/`OpenFile`/`Create`/`Mkdir`/`Remove`/`Rename`/
 `Symlink` and related `os` helpers), `os/exec` command execution, `net/http`
 clients and other network entry points, `os.Chdir` and `(*os.File).Chdir`,
-`os.Exit`/`syscall`, `os.Process` signal/wait/release/with-handle methods,
+`os.Exit`/`syscall`, `os.Process` signal/wait/release/with-handle methods
+(including `exec.Cmd.Process` populated through `encoding/json`),
 `log.Logger` fatal/exit methods, side-effecting `api` helpers (`CopyFile`,
 `CopyDir*`, `WriteConfigHeader`, `ApplyKConfigPatches`, `NewBuildContext`,
 `NewCleanContext`) and `reflect` calls are rejected with a `read-only
@@ -39,7 +40,15 @@ commands exit non-zero on a read-only violation; for `inspect` the envelope
 reports `status: "error"` with a `VMAKE_E_INSPECT` diagnostic. A read-only
 violation during `OnBuild` is not downgraded to a target-declaration warning.
 `syscall` imports and `os.File.Chdir` selectors are also rejected before
-evaluation.
+evaluation. Read-only bindings expose explicit data-only wrappers for
+`exec.Cmd`, `os.Process`, `net/http` request/response/header/cookie/client and
+`text/template`/`html/template`; host-type methods that write, execute, parse
+multipart temp files or render to a writer (`Request.ParseMultipartForm`,
+`Request.Write`/`WriteProxy`, `Response.Write`, `Header.Write`, template
+`Execute`/`Parse*`) fail with `read-only inspection` without touching `TMPDIR`
+or the project tree. In ordinary trusted builds `log.Logger.Fatal*` still
+fails with the generic script-disallowed error rather than the read-only
+wording.
 
 Query-time repository trust checks are read-only: an already trusted repository
 is accepted, but an untrusted remote script fails with the `vmake repo trust`

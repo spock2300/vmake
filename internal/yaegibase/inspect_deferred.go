@@ -3,13 +3,19 @@ package yaegibase
 import (
 	"context"
 	"io"
-	"net/http"
-	"net/url"
-	"os/exec"
 	"reflect"
 )
 
-type inspectionCmd exec.Cmd
+type inspectionCmd struct {
+	Path    string
+	Args    []string
+	Env     []string
+	Dir     string
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Process *inspectionProcess
+}
 
 func (*inspectionCmd) Run() error              { panic(inspectionDenied("os/exec.Cmd.Run")) }
 func (*inspectionCmd) Start() error            { panic(inspectionDenied("os/exec.Cmd.Start")) }
@@ -29,27 +35,6 @@ func (*inspectionCmd) StderrPipe() (io.ReadCloser, error) {
 }
 func (*inspectionCmd) Environ() []string { panic(inspectionDenied("os/exec.Cmd.Environ")) }
 func (*inspectionCmd) String() string    { return "exec.Cmd (read-only inspection)" }
-
-type inspectionClient http.Client
-
-func (*inspectionClient) Do(*http.Request) (*http.Response, error) {
-	panic(inspectionDenied("net/http.Client.Do"))
-}
-func (*inspectionClient) Get(string) (*http.Response, error) {
-	panic(inspectionDenied("net/http.Client.Get"))
-}
-func (*inspectionClient) Head(string) (*http.Response, error) {
-	panic(inspectionDenied("net/http.Client.Head"))
-}
-func (*inspectionClient) Post(string, string, io.Reader) (*http.Response, error) {
-	panic(inspectionDenied("net/http.Client.Post"))
-}
-func (*inspectionClient) PostForm(string, url.Values) (*http.Response, error) {
-	panic(inspectionDenied("net/http.Client.PostForm"))
-}
-func (*inspectionClient) CloseIdleConnections() {
-	panic(inspectionDenied("net/http.Client.CloseIdleConnections"))
-}
 
 func inspectionExecBindings() map[string]reflect.Value {
 	return map[string]reflect.Value{

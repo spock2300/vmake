@@ -51,10 +51,36 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 			panic(inspectionDenied("os.Clearenv"))
 		})
 	}
-	bindings["net/http/http"] = map[string]reflect.Value{
-		"Client":        reflect.ValueOf((*inspectionClient)(nil)),
-		"DefaultClient": reflect.ValueOf(&inspectionClient{}),
+	httpBindings := bindings["net/http/http"]
+	if httpBindings == nil {
+		httpBindings = make(map[string]reflect.Value)
 	}
+	for name, value := range inspectionHTTPBindings() {
+		httpBindings[name] = value
+	}
+	bindings["net/http/http"] = httpBindings
+	for _, key := range []string{"text/template/template", "html/template/template"} {
+		templateBindings := bindings[key]
+		if templateBindings == nil {
+			templateBindings = make(map[string]reflect.Value)
+		}
+		for name, value := range inspectionTemplateBindings(path.Dir(key)) {
+			templateBindings[name] = value
+		}
+		bindings[key] = templateBindings
+	}
+	logBindings := bindings["log/log"]
+	if logBindings == nil {
+		logBindings = make(map[string]reflect.Value)
+	}
+	logBindings["Logger"] = reflect.ValueOf((*inspectionLogger)(nil))
+	logBindings["Default"] = reflect.ValueOf(func() *inspectionLogger {
+		panic(inspectionDenied("log.Default"))
+	})
+	logBindings["New"] = reflect.ValueOf(func(io.Writer, string, int) *inspectionLogger {
+		panic(inspectionDenied("log.New"))
+	})
+	bindings["log/log"] = logBindings
 	for _, exports := range []interp.Exports{inspectionStdlib(), inspectionBindings(extra), bindings} {
 		if err := i.Use(exports); err != nil {
 			return nil, fmt.Errorf("yaegi read-only bindings: %w", err)
@@ -76,6 +102,10 @@ func inspectionDenied(name string) error {
 func inspectionBindings(src interp.Exports) interp.Exports {
 	out := make(interp.Exports)
 	for key, symbols := range src {
+		if key == "." {
+			out[key] = symbols
+			continue
+		}
 		pkg := path.Dir(key)
 		if strings.HasPrefix(pkg, "github.com/traefik/yaegi/") {
 			continue
@@ -85,10 +115,8 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 			if pkg == "os/exec" && name == "Cmd" {
 				continue
 			}
-			if symbol.Kind() != reflect.Func && (pkg == "crypto/tls" || pkg == "net" || strings.HasPrefix(pkg, "net/") && pkg != "net/url") {
-				if pkg != "net/http" || !inspectionHTTPData(name) {
-					continue
-				}
+			if symbol.Kind() != reflect.Func && !inspectionSymbolAllowed(pkg, symbol) {
+				continue
 			}
 			if pkg == "os" {
 				switch name {
@@ -136,12 +164,74 @@ func (p *inspectionProcess) WithHandle(f func(uintptr)) error {
 	panic(inspectionDenied("os.Process.WithHandle"))
 }
 
-func inspectionHTTPData(name string) bool {
-	switch name {
-	case "Request", "Response", "Header", "Cookie", "RoundTripper", "CookieJar":
+func inspectionSymbolAllowed(pkg string, symbol reflect.Value) bool {
+	switch symbol.Kind() {
+	case reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128,
+		reflect.String:
 		return true
 	}
-	return strings.HasPrefix(name, "Method") || strings.HasPrefix(name, "Status")
+	if !inspectionPackageAllowed(pkg) {
+		return false
+	}
+	return !inspectionTypeTouchesPackage(symbol.Type(), "reflect", make(map[reflect.Type]bool))
+}
+
+func inspectionTypeTouchesPackage(t reflect.Type, pkg string, seen map[reflect.Type]bool) bool {
+	if t == nil {
+		return false
+	}
+	if t.PkgPath() == pkg {
+		return true
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t.Kind() {
+	case reflect.Ptr, reflect.Slice, reflect.Array, reflect.Map, reflect.Chan:
+		return inspectionTypeTouchesPackage(t.Elem(), pkg, seen)
+	case reflect.Func:
+		for i := 0; i < t.NumIn(); i++ {
+			if inspectionTypeTouchesPackage(t.In(i), pkg, seen) {
+				return true
+			}
+		}
+		for i := 0; i < t.NumOut(); i++ {
+			if inspectionTypeTouchesPackage(t.Out(i), pkg, seen) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			field := t.Field(i)
+			if field.IsExported() && inspectionTypeTouchesPackage(field.Type, pkg, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func inspectionPackageAllowed(pkg string) bool {
+	switch pkg {
+	case "os", "os/exec", "io/ioutil",
+		"github.com/spock2300/vmake/pkg/api", "github.com/spock2300/vmake/pkg/toolchain",
+		"runtime", "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs",
+		"maps", "net/url", "path", "path/filepath", "regexp", "slices", "sort",
+		"strconv", "strings", "sync", "sync/atomic", "time",
+		"unicode", "unicode/utf8", "unicode/utf16":
+		return true
+	}
+	switch strings.SplitN(pkg, "/", 2)[0] {
+	case "compress", "container", "encoding", "hash", "math", "image":
+		return true
+	case "crypto":
+		return pkg != "crypto/tls"
+	}
+	return false
 }
 
 func inspectionCallAllowed(pkg, name string) bool {
