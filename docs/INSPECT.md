@@ -45,8 +45,12 @@ evaluation. Read-only bindings expose explicit data-only wrappers for
 `text/template`/`html/template`; host-type methods that write, execute, parse
 multipart temp files or render to a writer (`Request.ParseMultipartForm`,
 `Request.Write`/`WriteProxy`, `Response.Write`, `Header.Write`, template
-`Execute`/`Parse*`) fail with `read-only inspection` without touching `TMPDIR`
-or the project tree. `toolchain.Manager` is replaced by a deny-all wrapper:
+`Execute`/`Execution`/`Parse*`/`AddParseTree` and writer helpers
+`HTMLEscape`/`JSEscape`) fail with `read-only inspection` without touching
+`TMPDIR` or the project tree. Pure template metadata/creation methods and
+non-writing escaping helpers (`HTMLEscapeString`, `HTMLEscaper`,
+`JSEscapeString`, `JSEscaper`, `URLQueryEscaper`, `IsTrue`) plus compressed
+`html/template` safe-string types are available with standard semantics. `toolchain.Manager` is replaced by a deny-all wrapper:
 `RegisterRepo`, `SelectToolchain`, `GetToolchain`, `ListToolchains`,
 `RegisterToolchain`, `ResolveToolPath` and all other Manager methods fail with
 `read-only inspection`, so read-only queries cannot trigger toolchain
@@ -58,7 +62,10 @@ match standard `net/http` pure semantics (`Header` canonicalization and
 `Get`/`Set`/`Add`/`Values`/`Del`/`Clone`; `BasicAuth`/`SetBasicAuth`;
 `Cookie`/`Cookies`/`CookiesNamed`/`AddCookie`, `Cookie.String`/`Valid`,
 `Response.Cookies`/`Location`; `ParseCookie`/`ParseSetCookie`,
-`CanonicalHeaderKey`, `NewRequest`/`NewRequestWithContext`; and in-memory
+`CanonicalHeaderKey`, `NewRequest`/`NewRequestWithContext`, preserved
+`Method*`/`Status*` constants, `Request.Clone(ctx)`/`WithContext(ctx)` with
+standard nil-context panics, `TLS`/`Cancel`/`Response` fields,
+`RoundTripper`/`CookieJar` interfaces; and in-memory
 `ParseForm`/`FormValue`/`PostFormValue`, which parses multipart value parts
 without creating temporary files). All other exposed `api`, `toolchain` and
 stdlib types were audited: declaration/data methods stay in-memory or read-only,

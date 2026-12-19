@@ -2,6 +2,7 @@ package yaegibase
 
 import (
 	"context"
+	htmltemplate "html/template"
 	"io"
 	"io/fs"
 	"mime"
@@ -12,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	texttemplate "text/template"
 	"time"
 )
 
@@ -266,9 +268,13 @@ type inspectionRequest struct {
 	Host             string
 	Form             url.Values
 	PostForm         url.Values
+	MultipartForm    any
 	Trailer          inspectionHeader
 	RemoteAddr       string
 	RequestURI       string
+	TLS              any
+	Cancel           <-chan struct{}
+	Response         *inspectionResponse
 	Pattern          string
 	ctx              context.Context
 	pathValues       map[string]string
@@ -293,6 +299,7 @@ func (r *inspectionRequest) toHTTP() *http.Request {
 		Trailer:          http.Header(r.Trailer),
 		RemoteAddr:       r.RemoteAddr,
 		RequestURI:       r.RequestURI,
+		Cancel:           r.Cancel,
 	}
 }
 
@@ -318,6 +325,7 @@ func inspectionRequestFromHTTP(r *http.Request, ctx context.Context) *inspection
 		Trailer:          inspectionHeader(r.Trailer),
 		RemoteAddr:       r.RemoteAddr,
 		RequestURI:       r.RequestURI,
+		Cancel:           r.Cancel,
 		Pattern:          r.Pattern,
 		ctx:              ctx,
 	}
@@ -366,25 +374,31 @@ func (r *inspectionRequest) Context() context.Context {
 }
 
 func (r *inspectionRequest) WithContext(ctx context.Context) *inspectionRequest {
-	clone := r.Clone()
-	if clone != nil {
-		clone.ctx = ctx
-	}
-	return clone
-}
-
-func (r *inspectionRequest) Clone() *inspectionRequest {
-	if r == nil {
-		return nil
+	if ctx == nil {
+		panic("nil context")
 	}
 	clone := *r
+	clone.ctx = ctx
+	return &clone
+}
+
+func (r *inspectionRequest) Clone(ctx context.Context) *inspectionRequest {
+	if ctx == nil {
+		panic("nil context")
+	}
+	clone := *r
+	clone.ctx = ctx
 	if r.URL != nil {
 		urlCopy := *r.URL
 		clone.URL = &urlCopy
+	} else {
+		clone.URL = nil
 	}
 	clone.Header = r.Header.Clone()
 	clone.Trailer = r.Trailer.Clone()
-	clone.TransferEncoding = append([]string(nil), r.TransferEncoding...)
+	if r.TransferEncoding != nil {
+		clone.TransferEncoding = append([]string(nil), r.TransferEncoding...)
+	}
 	clone.Form = cloneURLValues(r.Form)
 	clone.PostForm = cloneURLValues(r.PostForm)
 	if r.pathValues != nil {
@@ -630,6 +644,15 @@ func (*inspectionClient) CloseIdleConnections() {
 	panic(inspectionDenied("net/http.Client.CloseIdleConnections"))
 }
 
+type inspectionRoundTripper interface {
+	RoundTrip(*inspectionRequest) (*inspectionResponse, error)
+}
+
+type inspectionCookieJar interface {
+	SetCookies(*url.URL, []*inspectionCookie)
+	Cookies(*url.URL) []*inspectionCookie
+}
+
 func inspectionNewRequest(method, rawURL string, body io.Reader) (*inspectionRequest, error) {
 	r, err := http.NewRequest(method, rawURL, body)
 	if err != nil {
@@ -686,95 +709,257 @@ func inspectionHTTPBindings() map[string]reflect.Value {
 		"NewRequestWithContext": reflect.ValueOf(inspectionNewRequestWithContext),
 		"ParseCookie":           reflect.ValueOf(inspectionParseCookie),
 		"ParseSetCookie":        reflect.ValueOf(inspectionParseSetCookie),
+		"RoundTripper":          reflect.ValueOf((*inspectionRoundTripper)(nil)),
+		"CookieJar":             reflect.ValueOf((*inspectionCookieJar)(nil)),
 	}
 }
 
-type inspectionTemplate struct{}
+type inspectionTemplate struct {
+	text *texttemplate.Template
+	html *htmltemplate.Template
+}
 
 type inspectionFuncMap map[string]any
 
-func (*inspectionTemplate) Execute(io.Writer, any) error {
+func inspectionTemplateWrap(host any) *inspectionTemplate {
+	switch t := host.(type) {
+	case *texttemplate.Template:
+		return &inspectionTemplate{text: t}
+	case *htmltemplate.Template:
+		return &inspectionTemplate{html: t}
+	}
+	return nil
+}
+
+func (t *inspectionTemplate) Execute(io.Writer, any) error {
 	panic(inspectionDenied("text/template.Template.Execute"))
 }
 
-func (*inspectionTemplate) ExecuteTemplate(io.Writer, string, any) error {
+func (t *inspectionTemplate) ExecuteTemplate(io.Writer, string, any) error {
 	panic(inspectionDenied("text/template.Template.ExecuteTemplate"))
 }
 
-func (*inspectionTemplate) Parse(string) (*inspectionTemplate, error) {
+func (t *inspectionTemplate) Parse(string) (*inspectionTemplate, error) {
 	panic(inspectionDenied("text/template.Template.Parse"))
 }
 
-func (*inspectionTemplate) ParseFiles(...string) (*inspectionTemplate, error) {
+func (t *inspectionTemplate) ParseFiles(...string) (*inspectionTemplate, error) {
 	panic(inspectionDenied("text/template.Template.ParseFiles"))
 }
 
-func (*inspectionTemplate) ParseGlob(string) (*inspectionTemplate, error) {
+func (t *inspectionTemplate) ParseGlob(string) (*inspectionTemplate, error) {
 	panic(inspectionDenied("text/template.Template.ParseGlob"))
 }
 
-func (*inspectionTemplate) ParseFS(fs.FS, ...string) (*inspectionTemplate, error) {
+func (t *inspectionTemplate) ParseFS(fs.FS, ...string) (*inspectionTemplate, error) {
 	panic(inspectionDenied("text/template.Template.ParseFS"))
 }
 
-func (*inspectionTemplate) AddParseTree(string, any) (*inspectionTemplate, error) {
+func (t *inspectionTemplate) AddParseTree(string, any) (*inspectionTemplate, error) {
 	panic(inspectionDenied("text/template.Template.AddParseTree"))
 }
 
-func (*inspectionTemplate) Clone() (*inspectionTemplate, error) {
-	panic(inspectionDenied("text/template.Template.Clone"))
+func (t *inspectionTemplate) Clone() (*inspectionTemplate, error) {
+	if t == nil {
+		return nil, nil
+	}
+	if t.html != nil {
+		c, err := t.html.Clone()
+		if err != nil {
+			return nil, err
+		}
+		return &inspectionTemplate{html: c}, nil
+	}
+	if t.text != nil {
+		c, err := t.text.Clone()
+		if err != nil {
+			return nil, err
+		}
+		return &inspectionTemplate{text: c}, nil
+	}
+	return nil, nil
 }
 
-func (*inspectionTemplate) Copy() *inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.Copy"))
+func (t *inspectionTemplate) Delims(left, right string) *inspectionTemplate {
+	if t == nil {
+		return nil
+	}
+	if t.html != nil {
+		return &inspectionTemplate{html: t.html.Delims(left, right)}
+	}
+	if t.text != nil {
+		return &inspectionTemplate{text: t.text.Delims(left, right)}
+	}
+	return t
 }
 
-func (*inspectionTemplate) Delims(string, string) *inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.Delims"))
+func (t *inspectionTemplate) Funcs(funcMap inspectionFuncMap) *inspectionTemplate {
+	if t == nil {
+		return nil
+	}
+	fm := texttemplate.FuncMap(funcMap)
+	if t.html != nil {
+		return &inspectionTemplate{html: t.html.Funcs(fm)}
+	}
+	if t.text != nil {
+		return &inspectionTemplate{text: t.text.Funcs(fm)}
+	}
+	return t
 }
 
-func (*inspectionTemplate) Funcs(inspectionFuncMap) *inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.Funcs"))
+func (t *inspectionTemplate) Lookup(name string) *inspectionTemplate {
+	if t == nil {
+		return nil
+	}
+	if t.html != nil {
+		found := t.html.Lookup(name)
+		if found == nil {
+			return nil
+		}
+		return &inspectionTemplate{html: found}
+	}
+	if t.text != nil {
+		found := t.text.Lookup(name)
+		if found == nil {
+			return nil
+		}
+		return &inspectionTemplate{text: found}
+	}
+	return nil
 }
 
-func (*inspectionTemplate) Lookup(string) *inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.Lookup"))
+func (t *inspectionTemplate) Name() string {
+	if t == nil {
+		return ""
+	}
+	if t.html != nil {
+		return t.html.Name()
+	}
+	if t.text != nil {
+		return t.text.Name()
+	}
+	return ""
 }
 
-func (*inspectionTemplate) Name() string {
-	panic(inspectionDenied("text/template.Template.Name"))
+func (t *inspectionTemplate) New(name string) *inspectionTemplate {
+	if t == nil {
+		return nil
+	}
+	if t.html != nil {
+		return &inspectionTemplate{html: t.html.New(name)}
+	}
+	if t.text != nil {
+		return &inspectionTemplate{text: t.text.New(name)}
+	}
+	return t
 }
 
-func (*inspectionTemplate) New(string) *inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.New"))
+func (t *inspectionTemplate) Option(opt ...string) *inspectionTemplate {
+	if t == nil {
+		return nil
+	}
+	if t.html != nil {
+		return &inspectionTemplate{html: t.html.Option(opt...)}
+	}
+	if t.text != nil {
+		return &inspectionTemplate{text: t.text.Option(opt...)}
+	}
+	return t
 }
 
-func (*inspectionTemplate) Option(...string) *inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.Option"))
+func (t *inspectionTemplate) DefinedTemplates() string {
+	if t == nil {
+		return ""
+	}
+	if t.html != nil {
+		return t.html.DefinedTemplates()
+	}
+	if t.text != nil {
+		return t.text.DefinedTemplates()
+	}
+	return ""
 }
 
-func (*inspectionTemplate) DefinedTemplates() string {
-	panic(inspectionDenied("text/template.Template.DefinedTemplates"))
+func (t *inspectionTemplate) Templates() []*inspectionTemplate {
+	if t == nil {
+		return nil
+	}
+	if t.html != nil {
+		templates := t.html.Templates()
+		out := make([]*inspectionTemplate, len(templates))
+		for i, item := range templates {
+			out[i] = &inspectionTemplate{html: item}
+		}
+		return out
+	}
+	if t.text != nil {
+		templates := t.text.Templates()
+		out := make([]*inspectionTemplate, len(templates))
+		for i, item := range templates {
+			out[i] = &inspectionTemplate{text: item}
+		}
+		return out
+	}
+	return nil
 }
 
-func (*inspectionTemplate) Templates() []*inspectionTemplate {
-	panic(inspectionDenied("text/template.Template.Templates"))
-}
+type inspectionHTML string
+type inspectionHTMLAttr string
+type inspectionCSS string
+type inspectionJS string
+type inspectionJSStr string
+type inspectionURL string
+type inspectionSrcset string
 
 func inspectionTemplateBindings(pkg string) map[string]reflect.Value {
+	isHTML := pkg == "html/template"
 	deny := func(name string) {
 		panic(inspectionDenied(pkg + "." + name))
 	}
-	return map[string]reflect.Value{
+	httpEscapeString := func(s string) string {
+		if isHTML {
+			return htmltemplate.HTMLEscapeString(s)
+		}
+		return texttemplate.HTMLEscapeString(s)
+	}
+	httpEscaper := func(args ...any) string {
+		if isHTML {
+			return htmltemplate.HTMLEscaper(args...)
+		}
+		return texttemplate.HTMLEscaper(args...)
+	}
+	jsEscapeString := func(s string) string {
+		if isHTML {
+			return htmltemplate.JSEscapeString(s)
+		}
+		return texttemplate.JSEscapeString(s)
+	}
+	jsEscaper := func(args ...any) string {
+		if isHTML {
+			return htmltemplate.JSEscaper(args...)
+		}
+		return texttemplate.JSEscaper(args...)
+	}
+	urlQueryEscaper := func(args ...any) string {
+		if isHTML {
+			return htmltemplate.URLQueryEscaper(args...)
+		}
+		return texttemplate.URLQueryEscaper(args...)
+	}
+	bindings := map[string]reflect.Value{
 		"Template": reflect.ValueOf((*inspectionTemplate)(nil)),
 		"FuncMap":  reflect.ValueOf((*inspectionFuncMap)(nil)),
-		"New": reflect.ValueOf(func(string) *inspectionTemplate {
-			deny("New")
-			return nil
+		"New": reflect.ValueOf(func(name string) *inspectionTemplate {
+			if isHTML {
+				return &inspectionTemplate{html: htmltemplate.New(name)}
+			}
+			return &inspectionTemplate{text: texttemplate.New(name)}
 		}),
-		"Must": reflect.ValueOf(func(*inspectionTemplate, error) *inspectionTemplate {
-			deny("Must")
-			return nil
+		"Must": reflect.ValueOf(func(t *inspectionTemplate, err error) *inspectionTemplate {
+			if err != nil {
+				panic(err)
+			}
+			return t
 		}),
 		"ParseFiles": reflect.ValueOf(func(...string) (*inspectionTemplate, error) {
 			deny("ParseFiles")
@@ -791,30 +976,32 @@ func inspectionTemplateBindings(pkg string) map[string]reflect.Value {
 		"HTMLEscape": reflect.ValueOf(func(io.Writer, []byte) {
 			deny("HTMLEscape")
 		}),
-		"HTMLEscapeString": reflect.ValueOf(func(string) string {
-			deny("HTMLEscapeString")
-			return ""
-		}),
-		"HTMLEscaper": reflect.ValueOf(func(...any) string {
-			deny("HTMLEscaper")
-			return ""
-		}),
+		"HTMLEscapeString": reflect.ValueOf(httpEscapeString),
+		"HTMLEscaper":      reflect.ValueOf(httpEscaper),
 		"JSEscape": reflect.ValueOf(func(io.Writer, []byte) {
 			deny("JSEscape")
 		}),
-		"JSEscapeString": reflect.ValueOf(func(string) string {
-			deny("JSEscapeString")
-			return ""
-		}),
-		"JSEscaper": reflect.ValueOf(func(...any) string {
-			deny("JSEscaper")
-			return ""
-		}),
-		"URLQueryEscaper": reflect.ValueOf(func(...any) string {
-			deny("URLQueryEscaper")
-			return ""
-		}),
+		"JSEscapeString":  reflect.ValueOf(jsEscapeString),
+		"JSEscaper":       reflect.ValueOf(jsEscaper),
+		"URLQueryEscaper": reflect.ValueOf(urlQueryEscaper),
 	}
+	if isHTML {
+		bindings["IsTrue"] = reflect.ValueOf(func(val any) (bool, bool) {
+			return htmltemplate.IsTrue(val)
+		})
+		bindings["HTML"] = reflect.ValueOf((*inspectionHTML)(nil))
+		bindings["HTMLAttr"] = reflect.ValueOf((*inspectionHTMLAttr)(nil))
+		bindings["CSS"] = reflect.ValueOf((*inspectionCSS)(nil))
+		bindings["JS"] = reflect.ValueOf((*inspectionJS)(nil))
+		bindings["JSStr"] = reflect.ValueOf((*inspectionJSStr)(nil))
+		bindings["URL"] = reflect.ValueOf((*inspectionURL)(nil))
+		bindings["Srcset"] = reflect.ValueOf((*inspectionSrcset)(nil))
+	} else {
+		bindings["IsTrue"] = reflect.ValueOf(func(val any) (bool, bool) {
+			return texttemplate.IsTrue(val)
+		})
+	}
+	return bindings
 }
 
 type inspectionLogger struct{}

@@ -166,7 +166,28 @@ func (p *inspectionProcess) WithHandle(f func(uintptr)) error {
 	panic(inspectionDenied("os.Process.WithHandle"))
 }
 
+func inspectionYaegiConstant(symbol reflect.Value) bool {
+	if !symbol.IsValid() {
+		return false
+	}
+	t := symbol.Type()
+	if t.Kind() != reflect.Ptr {
+		return false
+	}
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t.PkgPath() != "go/constant" {
+		return false
+	}
+	name := t.Name()
+	return name != "" && name[0] >= 'a' && name[0] <= 'z'
+}
+
 func inspectionSymbolAllowed(pkg string, symbol reflect.Value) bool {
+	if inspectionYaegiConstant(symbol) {
+		return true
+	}
 	switch symbol.Kind() {
 	case reflect.Bool,
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,

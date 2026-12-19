@@ -423,6 +423,28 @@ func Main(p *api.Package) {
 	}
 }
 
+func TestReadOnlyQueryCommandsAllowPureHTTPConstantsCloneAndTemplateHelpers(t *testing.T) {
+	script := readOnlyScriptInMain(`"context"
+	"fmt"
+	"net/http"
+	"text/template"`, `req := &http.Request{Header: http.Header{"X-Test": []string{"orig"}}}
+	req.SetBasicAuth("user", "pass")
+	clone := req.Clone(context.Background())
+	with := req.WithContext(context.Background())
+	escaped := template.HTMLEscapeString("<x&>")
+	tmpl := template.New("sample")
+	p.SetDescription(fmt.Sprintf("%s/%d/%s/%s/%s/%s/%s/%s", http.MethodGet, http.StatusOK, escaped, tmpl.Name(), req.Header.Get("X-Test"), clone.Header.Get("authorization"), with.Header.Get("Authorization"), "ok"))`)
+	for _, command := range readOnlyQueryCommands() {
+		t.Run(command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, script)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code != 0 {
+				t.Fatalf("%v rejected pure HTTP/template usage: stdout=%s stderr=%s", command.args, stdout, stderr)
+			}
+		})
+	}
+}
+
 func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 	violations := []struct {
 		name    string
@@ -467,7 +489,6 @@ func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 		{"template-execute", `"bytes"
 		"text/template"`, `var t template.Template
 		_ = t.Execute(&bytes.Buffer{}, nil)`},
-		{"template-new", `"text/template"`, `_ = template.New("x")`},
 		{"zero-buildcontext-run", ``, `var x api.BuildContext
 		x.Run("sh", "-c", "echo ZERO > side-effect")`},
 		{"zero-cleancontext-run", ``, `var x api.CleanContext

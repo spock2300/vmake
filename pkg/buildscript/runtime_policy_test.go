@@ -84,11 +84,14 @@ func TestReadOnlyHTTPWrappersMatchStandardSemantics(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"build.go": `package main
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	htmltemplate "html/template"
+	texttemplate "text/template"
 	"github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
@@ -156,12 +159,41 @@ func Main(p *api.Package) {
 	pfErr := pf.ParseForm()
 	pfv := pf.Form.Get("x") + "," + pf.Form.Get("y")
 
-	desc := fmt.Sprintf("hdr=%s/%s/%s/%s/%s/%s; auth=%s/%s/%v/%s/%s/%v/%v/%v/%v; cookie=%s/%s/%v/%v/%s/%v/%s/%v; resp=%d/%s/%v; form=%s/%s/%s/%s/%s/%v/%s",
+	cloneReq := &http.Request{Method: "GET", Header: http.Header{"X-Test": []string{"orig"}}, URL: &url.URL{Path: "/orig"}}
+	clonedReq := cloneReq.Clone(context.Background())
+	clonedReq.Header.Set("X-Test", "clone")
+	clonedReq.URL.Path = "/clone"
+	withReq := cloneReq.WithContext(context.Background())
+	withReq.Header.Set("X-Test", "shared")
+	clonePanics := func(fn func()) (panicked bool) {
+		defer func() { panicked = recover() != nil }()
+		fn()
+		return false
+	}
+	cloneNilPanic := clonePanics(func() { _ = cloneReq.Clone(nil) })
+	withNilPanic := clonePanics(func() { _ = cloneReq.WithContext(nil) })
+
+	const methodGet = http.MethodGet
+	statusOK := http.StatusOK
+	textEsc := texttemplate.HTMLEscapeString("<x&>")
+	htmlEsc := htmltemplate.HTMLEscapeString("<x&>")
+	textEscaper := texttemplate.HTMLEscaper("<x&>")
+	htmlEscaper := htmltemplate.HTMLEscaper("<x&>")
+	tmpl := texttemplate.New("sample")
+	tmplName := tmpl.Name()
+	htmlType := htmltemplate.HTML("<b>safe</b>")
+	var rt http.RoundTripper
+	var jar http.CookieJar
+
+	desc := fmt.Sprintf("hdr=%s/%s/%s/%s/%s/%s; auth=%s/%s/%v/%s/%s/%v/%v/%v/%v; cookie=%s/%s/%v/%v/%s/%v/%s/%v; resp=%d/%s/%v; form=%s/%s/%s/%s/%s/%v/%s; clone=%s/%s/%s/%s/%v/%v; const=%s/%d; tpl=%s/%s/%s/%s/%s/%s/%v/%v",
 		cloneGet, afterDel, hv, h.Get("X-Test"), delEmpty, strings.Join(cloned.Values("x-test"), ","),
 		bu, bp, bok, head, lu, lok, badok, lu == "user" && lp == "pass", bu == "user" && bp == "pa:ss",
 		cookie.Name, cookie.Value, cerr == nil, cookieValid, cookieValidStr, invalidCookieErr, cookie.String(), missingErr != nil,
 		len(rc), rc[0].Name, rc[0].HttpOnly,
-		fv, pv, qv, mfv, pfv, pfErr == nil, cookies[0].String())
+		fv, pv, qv, mfv, pfv, pfErr == nil, cookies[0].String(),
+		cloneReq.Header.Get("X-Test"), clonedReq.Header.Get("X-Test"), cloneReq.URL.Path, clonedReq.URL.Path, cloneNilPanic, withNilPanic,
+		methodGet, statusOK,
+		tmplName, textEsc, htmlEsc, textEscaper, htmlEscaper, string(htmlType), rt == nil, jar == nil)
 	p.SetDescription(desc)
 }`})
 	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
@@ -211,7 +243,6 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		"env-write":          {`"os"`, `_ = os.Setenv("VMAKE_READ_ONLY_TEST", "mutated")`},
 		"log":                {`"log"`, `log.Print("should not print")`},
 		"logger-fatal":       {`"log"`, `var l log.Logger; l.Fatal("boom")`},
-		"template":           {`"text/template"`, `_ = template.New("x")`},
 		"zero-build-run":     {``, `var x api.BuildContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
 		"zero-clean-run":     {``, `var x api.CleanContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
 		"zero-build-make":    {``, `var x api.BuildContext; _ = x.Make()`},
