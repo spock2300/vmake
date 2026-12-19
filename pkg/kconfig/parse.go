@@ -5,21 +5,73 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+)
+
+const (
+	maxSourceDepth = 64
+	maxSourceFiles = 10000
 )
 
 type parser struct {
-	m     *Model
-	stack []int
-	last  int
+	m           *Model
+	stack       []int
+	last        int
+	active      []string
+	parsedFiles int
 }
 
 func (p *parser) cur() int { return p.stack[len(p.stack)-1] }
 
 func (p *parser) parseFile(path string) error {
-	data, err := os.ReadFile(path)
+	return p.parseFileFrom(path, nil)
+}
+
+func (p *parser) parseFileFrom(path string, origin *sourcePos) error {
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("kconfig: read %s: %w", path, err)
+		return p.readError(path, origin, err)
 	}
+	canonical, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return p.readError(path, origin, err)
+	}
+	for i, active := range p.active {
+		if active == canonical {
+			chain := append(append([]string(nil), p.active[i:]...), canonical)
+			names := make([]string, len(chain))
+			for j, file := range chain {
+				names[j] = displayPath(p.m.in.Repo, file)
+			}
+			err := fmt.Errorf("Kconfig source cycle: %s", strings.Join(names, " -> "))
+			if origin != nil {
+				return p.errAt(*origin, err)
+			}
+			return fmt.Errorf("kconfig: %w", err)
+		}
+	}
+	if len(p.active) > maxSourceDepth {
+		err := fmt.Errorf("Kconfig source nesting depth exceeds %d", maxSourceDepth)
+		if origin != nil {
+			return p.errAt(*origin, err)
+		}
+		return fmt.Errorf("kconfig: %w", err)
+	}
+	p.parsedFiles++
+	if p.parsedFiles > maxSourceFiles {
+		err := fmt.Errorf("Kconfig source file limit exceeded (%d files)", maxSourceFiles)
+		if origin != nil {
+			return p.errAt(*origin, err)
+		}
+		return fmt.Errorf("kconfig: %w", err)
+	}
+	p.active = append(p.active, canonical)
+	defer func() { p.active = p.active[:len(p.active)-1] }()
+	data, err := os.ReadFile(canonical)
+	if err != nil {
+		return p.readError(canonical, origin, err)
+	}
+	path = canonical
 	depth := len(p.stack)
 	lines := strings.Split(string(data), "\n")
 	for i := 0; i < len(lines); i++ {
@@ -140,6 +192,14 @@ func (p *parser) parseFile(path string) error {
 
 func (p *parser) errAt(pos sourcePos, err error) error {
 	return fmt.Errorf("kconfig: %s:%d: %w", displayPath(p.m.in.Repo, pos.file), pos.line, err)
+}
+
+func (p *parser) readError(path string, origin *sourcePos, err error) error {
+	msg := fmt.Errorf("read %s: %w", displayPath(p.m.in.Repo, path), err)
+	if origin != nil {
+		return p.errAt(*origin, msg)
+	}
+	return fmt.Errorf("kconfig: %w", msg)
 }
 
 func (p *parser) attach(n node) int {
@@ -551,30 +611,75 @@ func (p *parser) source(kind, rest string, pos sourcePos) error {
 	if err != nil {
 		return p.errAt(pos, err)
 	}
-	var full string
-	if filepath.IsAbs(path) {
-		full = filepath.Clean(path)
-	} else if kind == "rsource" || kind == "orsource" {
-		full = filepath.Join(filepath.Dir(pos.file), path)
-	} else {
-		full = filepath.Join(p.m.in.Repo, path)
+	if err := validateSourcePath(path); err != nil {
+		return p.errAt(pos, fmt.Errorf("%s %q: %w", kind, path, err))
+	}
+	base := p.m.in.Repo
+	if kind == "rsource" || kind == "orsource" {
+		base = filepath.Dir(pos.file)
+	}
+	full := filepath.Clean(filepath.Join(base, filepath.FromSlash(path)))
+	if !withinDir(p.m.in.Repo, full) {
+		return p.errAt(pos, fmt.Errorf("%s %q escapes the Kconfig repository root", kind, path))
 	}
 	optional := kind == "osource" || kind == "orsource"
-	if matches, _ := filepath.Glob(full); len(matches) > 0 {
-		for _, match := range matches {
-			if err := p.parseFile(match); err != nil {
-				return err
-			}
+	matches, err := filepath.Glob(full)
+	if err != nil {
+		return p.errAt(pos, fmt.Errorf("%s %q: invalid pattern: %w", kind, path, err))
+	}
+	if len(matches) == 0 {
+		if optional {
+			return nil
 		}
-		return nil
+		return p.errAt(pos, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
 	}
-	if _, err := os.Stat(full); err == nil {
-		return p.parseFile(full)
+	for _, match := range matches {
+		real, err := filepath.EvalSymlinks(match)
+		if err != nil {
+			if os.IsNotExist(err) {
+				if optional {
+					continue
+				}
+				return p.errAt(pos, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
+			}
+			return p.errAt(pos, fmt.Errorf("%s %q: %w", kind, path, err))
+		}
+		if !withinDir(p.m.in.Repo, real) {
+			return p.errAt(pos, fmt.Errorf("%s %q escapes the Kconfig repository root via a symbolic link (%s)", kind, path, displayPath(p.m.in.Repo, real)))
+		}
+		if err := p.parseFileFrom(real, &pos); err != nil {
+			return err
+		}
 	}
-	if optional {
-		return nil
+	return nil
+}
+
+func validateSourcePath(path string) error {
+	if path == "" {
+		return fmt.Errorf("empty source path")
 	}
-	return p.errAt(pos, fmt.Errorf("source %q not found", displayPath(p.m.in.Repo, full)))
+	if strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return fmt.Errorf("source path contains control characters")
+	}
+	if strings.Contains(path, `\`) {
+		return fmt.Errorf("source path must use / separators inside the Kconfig repository")
+	}
+	if filepath.IsAbs(path) || filepath.VolumeName(path) != "" || strings.HasPrefix(path, "/") || (len(path) >= 2 && isASCIIAlpha(path[0]) && path[1] == ':') {
+		return fmt.Errorf("source path must be relative inside the Kconfig repository root")
+	}
+	return nil
+}
+
+func isASCIIAlpha(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func withinDir(root, path string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	if err != nil || filepath.IsAbs(rel) {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func sourcePath(kind, rest string) (string, error) {

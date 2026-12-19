@@ -1211,7 +1211,7 @@ KConfig 用于管理基于 `make defconfig` / `make menuconfig` 的固件项目�
 
 ### KConfig 入口
 
-KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `SetBuildFunc` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在调用 `SetBuildConfigPath` 时报告脚本错误。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，设置 `BuildConfigPath` 后，产物相对路径、配置文本或有效预设、补丁等输入参与 BuildKey，单元名和磁盘残留文件不参与。不同配置写入不同目录；有效依赖该包的消费者也会切换构建键，避免复用链接了另一配置的产物。相同 BuildKey 可跨单元复用。`SetSeed` 在配方目录求值。`SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。生成预设前会创建父目录并传入 `KCONFIG_CONFIG`，包括文件名为 `.config` 的情况。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
+KConfig 声明与运行均在上下文中：在 `OnConfig` 里用 `ctx.KConfig(name)` 创建条目（每包一个，重复调用 fatal），在 `SetBuildFunc` 里用 `ctx.EnsureConfig(srcDir)` 检查/生成 `.config`。 `SetBuildConfigPath` 把该包的 KConfig 内容放到构建产物目录内的相对路径（例如 `kconfig/config.txt`），使共享包可在各构建单元保留独立的生成配置；路径必须留在 `BuildDir()` 内，绝对路径或 `..` 逃逸会在调用 `SetBuildConfigPath` 时报告脚本错误。`SetConfigPath` 同样只接受 `SrcDir()` 内的相对本地路径（默认 `.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、preset 与 TUI menuconfig 会复核，不会读写 `SrcDir()` 外文件。内置解析的 `$(shell,...)` 默认禁用，必须通过条目 `SetAllowShell(true)` 显式开启；默认超时 30 秒（`SetShellTimeout(d)` 可调），非零退出、启动失败、缺少 POSIX `sh` 或超时会返回带位置的错误且不缓存失败。shell 子进程只继承 `SetEnv` 显式键和最小宿主运行键（`PATH`/`HOME`/`TMPDIR`/`TEMP`/`TMP`，Windows 另含 `SYSTEMROOT`/`COMSPEC`）；`$(VAR)` 先读显式 env，再只读回退到宿主环境。`source`/`osource`/`rsource`/`orsource` 只允许 Repo 根内路径（拒绝绝对路径、反斜杠、控制字符、symlink 逃逸和越界 glob），并检测循环、限制深度 64 与总文件数 10000。共享包对源码树 `.config`（未设置 `BuildConfigPath`）的内容要求在所有单元间一致，设置 `BuildConfigPath` 后，产物相对路径、配置文本或有效预设、补丁等输入参与 BuildKey，单元名和磁盘残留文件不参与。不同配置写入不同目录；有效依赖该包的消费者也会切换构建键，避免复用链接了另一配置的产物。相同 BuildKey 可跨单元复用。`SetSeed` 在配方目录求值。`SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。生成预设前会创建父目录并传入 `KCONFIG_CONFIG`，包括文件名为 `.config` 的情况。`Package` 上不再有 `AddKConfig`/`KConfigEntries`/`SelectedPreset`/`EnsureConfig`（ADR-0007）。
 
 ```go
 func (ctx *ConfigContext) KConfig(name string) *KConfigEntry
@@ -1230,8 +1230,10 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry  // 创建 KConfigE
 // 获取方法
 func (k *KConfigEntry) Name() string
 func (k *KConfigEntry) Description() string
-func (k *KConfigEntry) ConfigPath() string     // 默认 ".config"；TUI、恢复与 EnsureConfig 均使用该路径
+func (k *KConfigEntry) ConfigPath() string     // 默认 ".config"；必须是 SrcDir() 内的相对本地路径
 func (k *KConfigEntry) BuildConfigPath() string // 构建产物内相对路径；为空时使用源码树 ConfigPath
+func (k *KConfigEntry) AllowShell() bool       // 默认 false
+func (k *KConfigEntry) ShellTimeout() time.Duration // 默认 30s；<=0 归一为默认值
 func (k *KConfigEntry) SrcDir() string
 func (k *KConfigEntry) Presets() []string
 func (k *KConfigEntry) DefaultPreset() string
@@ -1248,8 +1250,10 @@ func (k *KConfigEntry) ForcedValues() map[string]string
 
 // 设置方法（链式调用）
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
-func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry
+func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // 仅接受 SrcDir() 内相对本地路径；拒绝绝对路径、volume、反斜杠、控制字符与 ".."
 func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry // 仅接受位于 BuildDir() 内的相对路径；拒绝绝对路径与 ".." 逃逸
+func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry // 显式允许 $(shell,...)；默认禁用
+func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry // 单次 shell 超时；<=0 使用默认 30s
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry
 func (k *KConfigEntry) SetMenuconfigCmd(program string, args ...string) *KConfigEntry
 func (k *KConfigEntry) AddPreset(name string) *KConfigEntry
@@ -1281,6 +1285,7 @@ ctx.KConfig("linux").
     SetPrefix("CONFIG_").
     SetSeed(func() string { return "CONFIG_DEBUG_VERSION=y\n" }).
     SetEnv(map[string]string{"ARCH": "x86_64", "SRCARCH": "x86"}).
+    SetAllowShell(true).
     SetHiddenSymbols("COMPILE_DEBUG").
     SetForcedValues(map[string]string{"COMPILE_DEBUG": "y", "DEBUG_VERSION": "y"})
 
@@ -1301,6 +1306,7 @@ ctx.WriteBuildFile("config.gni", result.Config)
 - `KConfigResult{Values, Types, Config, Autoconf, Warnings}`：符号名不带前缀；`Values`/`Types` 永不为 nil。
 - 构建文本的优先级：restore 后的 `<SrcDir>/<ConfigPath>`（含 patches）→ profile 文本 → `SetSeed`。`SetSeed` 只在 profile 没有文本时调用一次。
 - `SetForcedValues` 在求值后钉住值，绕过硬性可见性；适合构建策略符号。
+- `SetEnv` 的键同时用于 `$(VAR)` 和 `$(shell,...)` 子进程；shell 子进程只拿到显式键与最小宿主运行键，不复用完整宿主环境。`$(shell,...)` 默认禁用，需 `SetAllowShell(true)`；超时默认 30s，失败与超时不缓存。`source` 包含限制在 Repo 根内并拒绝环、过深嵌套（>64）、文件数超限（>10000）与 symlink 逃逸。
 - `OnRenderText(values, text)` 组合默认渲染：保存时 `values` 是编辑值、`text` 是默认渲染；构建时 `values` 是 restore/profile/seed 文本里解析出的值（求值前），`text` 是该文本，返回的 `text` 才参与解析。钩子的 `Diagnostics` 在构建时进入 `KConfigResult.Warnings`。 四个 KConfig 钩子均在声明它的脚本 `RecipeDir()` 中执行，并在返回或 panic 后恢复调用前的工作目录；回调内相对路径按该目录解析。 四个 KConfig 钩子均由脚本 watchdog 包裹：panic 转为脚本错误/诊断，超时或中断按上述终态与退出码处理。
 - 树的可见性、默认值、`select`/`imply`、choice、tristate 全部由解析器负责；`SetHiddenSymbols` 只影响菜单，不影响结果。
 - 保存的 `.config` 会进入 profile 的 `kconfig` 字段，下一次构建优先使用它。

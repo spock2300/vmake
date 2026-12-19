@@ -47,7 +47,7 @@ func TestLinuxTreeLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	m, err := Load(Inputs{Repo: tree, Env: linuxEnv(tree, "x86_64", "x86"), Seed: seed, Prefix: "CONFIG_"})
+	m, err := Load(Inputs{Repo: tree, Env: linuxEnv(tree, "x86_64", "x86"), Seed: seed, Prefix: "CONFIG_", AllowShell: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func linuxDiff(t *testing.T, tree, arch, srcarch, seedName string) {
 	}
 	env := linuxEnv(tree, arch, srcarch)
 	start := time.Now()
-	m, err := Load(Inputs{Repo: tree, Env: env, Seed: seed, Prefix: "CONFIG_"})
+	m, err := Load(Inputs{Repo: tree, Env: env, Seed: seed, Prefix: "CONFIG_", AllowShell: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestLinuxResetApplyMatchesLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := linuxEnv(tree, "x86_64", "x86")
-	m, err := Load(Inputs{Repo: tree, Env: env, Seed: seed, Prefix: "CONFIG_"})
+	m, err := Load(Inputs{Repo: tree, Env: env, Seed: seed, Prefix: "CONFIG_", AllowShell: true})
 	if err != nil {
 		t.Fatal(err)
 	}

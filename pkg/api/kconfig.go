@@ -7,7 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 )
+
+const defaultShellTimeout = 30 * time.Second
 
 type KConfigEntry struct {
 	name            string
@@ -38,6 +42,8 @@ type KConfigEntry struct {
 	hidden          []string
 	forced          map[string]string
 	renderTextFn    func(map[string]string, string) RenderResult
+	allowShell      bool
+	shellTimeout    time.Duration
 }
 
 func BindCloneKConfigs(entries []*KConfigEntry) []*KConfigEntry {
@@ -79,9 +85,55 @@ func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry {
 	return k
 }
 
+func BindConfigPath(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if filepath.IsAbs(raw) || filepath.VolumeName(raw) != "" || strings.HasPrefix(raw, "/") ||
+		strings.ContainsAny(raw, `\:`) || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("config path %q must be a relative path inside SrcDir(); use / separators, no backslashes, volume names or control characters", raw)
+	}
+	for _, part := range strings.Split(raw, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("config path %q must stay inside SrcDir(); \"..\" components are not allowed", raw)
+		}
+	}
+	cleaned := path.Clean(raw)
+	if cleaned == "." || !filepath.IsLocal(filepath.FromSlash(cleaned)) {
+		return "", fmt.Errorf("config path %q must stay inside SrcDir()", raw)
+	}
+	return cleaned, nil
+}
+
 func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry {
-	k.configPath = path
+	normalized, err := BindConfigPath(path)
+	if err != nil {
+		fatalScript(k.owner, "SetConfigPath", "%v", err)
+	}
+	k.configPath = normalized
 	return k
+}
+
+func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry {
+	k.allowShell = allow
+	return k
+}
+
+func (k *KConfigEntry) AllowShell() bool { return k.allowShell }
+
+func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry {
+	if timeout <= 0 {
+		timeout = defaultShellTimeout
+	}
+	k.shellTimeout = timeout
+	return k
+}
+
+func (k *KConfigEntry) ShellTimeout() time.Duration {
+	if k.shellTimeout <= 0 {
+		return defaultShellTimeout
+	}
+	return k.shellTimeout
 }
 
 func BindBuildConfigPath(raw string) (string, error) {

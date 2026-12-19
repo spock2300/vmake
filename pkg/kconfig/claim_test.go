@@ -3,8 +3,10 @@ package kconfig
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -128,5 +130,80 @@ func TestScriptRejectsEscapingBuildConfigPath(t *testing.T) {
 	_, err := api.BindEvalConfig(pkg, "//app", t.TempDir())
 	if _, ok := err.(*api.BuildScriptError); !ok || !strings.Contains(err.Error(), "BuildDir") {
 		t.Fatalf("error = %T %v, want script error about BuildDir containment", err, err)
+	}
+}
+
+func TestScriptRejectsEscapingConfigPath(t *testing.T) {
+	pkg := api.NewPackage().SetName("//app")
+	pkg.OnConfig(func(c *api.ConfigContext) { c.KConfig("cfg").SetConfigPath("../outside.config") })
+	_, err := api.BindEvalConfig(pkg, "//app", t.TempDir())
+	if _, ok := err.(*api.BuildScriptError); !ok || !strings.Contains(err.Error(), "SrcDir") {
+		t.Fatalf("error = %T %v, want script error about SrcDir containment", err, err)
+	}
+}
+
+func setRawConfigPath(t *testing.T, entry *api.KConfigEntry, path string) {
+	t.Helper()
+	field := reflect.ValueOf(entry).Elem().FieldByName("configPath")
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().SetString(path)
+}
+
+func TestClaimDefensivelyRejectsInvalidConfigPath(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(root, "outside.config")
+	if err := os.WriteFile(outside, []byte("OUTSIDE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"../outside.config", "/abs.config", `..\outside.config`, "a/../b.config", "bad\x00.config"} {
+		t.Run(raw, func(t *testing.T) {
+			entry := (&api.KConfigEntry{}).SetSrcDir(src)
+			setRawConfigPath(t, entry, raw)
+			if _, err := NewClaim(ClaimOptions{Entry: entry, Unit: "u", Package: "//p", Intent: Intent{Text: "CONFIG_X=y\n"}}); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+				t.Fatalf("NewClaim err = %v, want SrcDir containment", err)
+			}
+			if got := SourceConfigPath(entry, src); got != "" {
+				t.Fatalf("SourceConfigPath = %q, want empty", got)
+			}
+			if _, ok := ReadFile(entry, src); ok {
+				t.Fatal("ReadFile read an invalid config path")
+			}
+			called := false
+			_, err := GeneratePreset(PresetRequest{
+				Entry:          entry,
+				SelectedPreset: "defconfig",
+				SourceDir:      src,
+				RequirePreset:  true,
+				RunMake: func(string, map[string]string, ...string) error {
+					called = true
+					return nil
+				},
+			})
+			if err == nil || called {
+				t.Fatalf("GeneratePreset err = %v, make called = %v", err, called)
+			}
+		})
+	}
+	data, err := os.ReadFile(outside)
+	if err != nil || string(data) != "OUTSIDE" {
+		t.Fatalf("outside file changed: %q, %v", data, err)
+	}
+}
+
+func TestClaimAcceptsValidConfigPaths(t *testing.T) {
+	src := t.TempDir()
+	for _, rel := range []string{".config", ".other", "custom.config", "blocked/.config"} {
+		entry := (&api.KConfigEntry{}).SetSrcDir(src).SetConfigPath(rel)
+		claim, err := NewClaim(ClaimOptions{Entry: entry, Unit: "u", Package: "//p", Intent: Intent{Text: "CONFIG_X=y\n"}})
+		if err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		want := filepath.Join(src, filepath.FromSlash(rel))
+		if claim.Path() != want {
+			t.Errorf("%s: Path = %q, want %q", rel, claim.Path(), want)
+		}
 	}
 }

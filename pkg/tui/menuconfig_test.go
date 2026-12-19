@@ -6,15 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -302,6 +305,68 @@ func TestCustomMenuconfigStartsWithoutMake(t *testing.T) {
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("custom menuconfig: %v\n%s", err, out)
+	}
+}
+
+func rawConfigPathEntry(t *testing.T, src, raw string) *api.KConfigEntry {
+	t.Helper()
+	entry := (&api.KConfigEntry{}).SetSrcDir(src)
+	field := reflect.ValueOf(entry).Elem().FieldByName("configPath")
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().SetString(raw)
+	return entry
+}
+
+func TestMenuconfigRejectsEscapingConfigPath(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(root, "outside.config")
+	if err := os.WriteFile(outside, []byte("KEEP"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"../outside.config", "/abs.config", `..\outside.config`} {
+		t.Run(raw, func(t *testing.T) {
+			entry := rawConfigPathEntry(t, src, raw)
+			if _, err := menuconfigProcess(entry, src, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "config path") {
+				t.Fatalf("menuconfigProcess err = %v, want invalid config path", err)
+			}
+			if err := prepareMenuconfig(entry, src, config.KConfigInput{Text: "NEW"}, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "config path") {
+				t.Fatalf("prepareMenuconfig err = %v, want invalid config path", err)
+			}
+			called := false
+			_, err := kconfig.GeneratePreset(kconfig.PresetRequest{
+				Entry:          entry,
+				SelectedPreset: "defconfig",
+				SourceDir:      src,
+				RequirePreset:  true,
+				RunMake: func(string, map[string]string, ...string) error {
+					called = true
+					return nil
+				},
+			})
+			if err == nil || called {
+				t.Fatalf("GeneratePreset err = %v, called = %v", err, called)
+			}
+			data, err := os.ReadFile(outside)
+			if err != nil || string(data) != "KEEP" {
+				t.Fatalf("outside file changed: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestMenuconfigConfigPathStaysInsideSrcDir(t *testing.T) {
+	src := t.TempDir()
+	entry := (&api.KConfigEntry{}).SetSrcDir(src).SetConfigPath("blocked/.config").SetMenuconfigCmd("tool")
+	cmd, err := menuconfigProcess(entry, src, fixedMake("unused"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "KCONFIG_CONFIG=" + filepath.ToSlash(filepath.Join(src, "blocked", ".config"))
+	if !slices.Contains(cmd.Env, want) {
+		t.Fatalf("env lacks %q: %v", want, cmd.Env)
 	}
 }
 

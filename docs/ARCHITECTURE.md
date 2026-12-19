@@ -703,8 +703,8 @@ type KConfigEntry struct {
 流式 API：
 
 - `SetDescription(desc)` — 设置描述
-- `SetConfigPath(path)` — 设置 .config 路径
-- `SetSrcDir(dir)` — 设置源码目录
+- `SetConfigPath(path)` — 设置 SrcDir 内相对 .config 路径（拒绝绝对路径/`..`/反斜杠/volume/控制字符）
+- `SetSrcDir(dir)` — 设置源码目录（允许 `..` 共享目录）
 - `SetMenuconfigCmd(program, args...)` — 分开设置 menuconfig 程序和参数，在 SrcDir 执行；preset 使用所选工具链的 make
 - `SetBuildConfigPath(path)` — 把配置文件放到 `BuildDir()` 下，路径和有效输入进入构建键
 - `AddPreset(name)` — 添加 preset（make 目标名）
@@ -714,7 +714,9 @@ type KConfigEntry struct {
 - `SetRoot(dir)` — 内置解析的入口目录（该目录下的 `Kconfig`）
 - `SetPrefix(prefix)` — `.config` 前缀，默认 `CONFIG_`
 - `SetSeed(fn)` — 没有 profile 文本时使用的 `.config`
-- `SetEnv(env)` — `$(VAR)`/`$(shell,...)` 的环境，覆盖进程环境
+- `SetEnv(env)` — `$(VAR)`/`$(shell,...)` 的显式环境；shell 子进程另只带最小宿主运行键，`$(VAR)` 可只读回退宿主环境
+- `SetAllowShell(allow)` / `SetShellTimeout(timeout)` — 显式开启 `$(shell,...)` 与超时（默认禁用/30s）；失败不缓存
+- `source`/`rsource`/`osource`/`orsource` — 限制在 Repo 根内，拒绝环、越界 symlink/路径，深度上限 64、文件数上限 10000
 - `SetHiddenSymbols(names...)` — 从编辑器树中移除，但仍参与解析
 - `SetForcedValues(values)` — 求值后钉住值，绕过硬性可见性
 - `SetTree(tree)` / `OnEval` / `OnRender` / `OnLoad` — 脚本接管的旧接口

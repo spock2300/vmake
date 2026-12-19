@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Type int
@@ -71,10 +72,12 @@ const (
 )
 
 type Inputs struct {
-	Repo   string
-	Env    map[string]string
-	Seed   []byte
-	Prefix string
+	Repo         string
+	Env          map[string]string
+	Seed         []byte
+	Prefix       string
+	AllowShell   bool
+	ShellTimeout time.Duration
 }
 
 type defaultDef struct {
@@ -184,6 +187,12 @@ type Model struct {
 func Load(in Inputs) (*Model, error) {
 	if in.Repo == "" {
 		return nil, fmt.Errorf("kconfig: no kernel checkout")
+	}
+	if abs, err := filepath.Abs(in.Repo); err == nil {
+		in.Repo = abs
+	}
+	if real, err := filepath.EvalSymlinks(in.Repo); err == nil {
+		in.Repo = real
 	}
 	if in.Prefix == "" {
 		in.Prefix = configPrefix

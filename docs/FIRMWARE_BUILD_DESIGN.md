@@ -186,7 +186,7 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry
 func (k *KConfigEntry) AddPreset(name string) *KConfigEntry
 func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
-func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry
+func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // SrcDir 内相对路径
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry
 func (k *KConfigEntry) SetMenuconfigCmd(program string, args ...string) *KConfigEntry
 func (k *KConfigEntry) Name() string
@@ -199,6 +199,10 @@ func (k *KConfigEntry) Presets() []string
 func (k *KConfigEntry) DefaultPreset() string
 func (k *KConfigEntry) SelectedPreset() string
 func (k *KConfigEntry) Patches() map[string]string
+func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry
+func (k *KConfigEntry) AllowShell() bool
+func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry
+func (k *KConfigEntry) ShellTimeout() time.Duration
 ```
 
 ### 3.4 使用模式

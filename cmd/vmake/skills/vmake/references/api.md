@@ -638,8 +638,10 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	type KConfigEntry struct { ... }
 	func (k *KConfigEntry) Name() string
 	func (k *KConfigEntry) Description() string
-	func (k *KConfigEntry) ConfigPath() string
-	func (k *KConfigEntry) BuildConfigPath() string
+	func (k *KConfigEntry) ConfigPath() string // relative local path inside SrcDir()
+	func (k *KConfigEntry) BuildConfigPath() string // relative path inside BuildDir(); rejects absolute paths and ".." escapes
+	func (k *KConfigEntry) AllowShell() bool // default false
+	func (k *KConfigEntry) ShellTimeout() time.Duration // default 30s
 	func (k *KConfigEntry) SrcDir() string
 	func (k *KConfigEntry) Presets() []string
 	func (k *KConfigEntry) DefaultPreset() string
@@ -648,8 +650,10 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) MenuconfigArgs() []string
 	func (k *KConfigEntry) Patches() map[string]string
 	func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry
-	func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry
+	func (k *KConfigEntry) SetConfigPath(path string) *KConfigEntry // relative path inside SrcDir(); rejects absolute paths, volumes, backslashes, control characters and ".."
 	func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry // relative path inside BuildDir(); rejects absolute paths and ".." escapes
+	func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry // opt in to $(shell,...); disabled by default
+	func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry // per-shell timeout; <=0 uses default 30s
 	func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry
 	func (k *KConfigEntry) SetMenuconfigCmd(program string, args ...string) *KConfigEntry
 	func (k *KConfigEntry) AddPreset(name string) *KConfigEntry
@@ -663,7 +667,7 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (k *KConfigEntry) Prefix() string
 	func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry
 	func (k *KConfigEntry) SeedText() string
-	func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry
+	func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry // explicit $(VAR)/$(shell,...) env; shell child also gets minimal PATH/HOME/TMP runtime keys only
 	func (k *KConfigEntry) Env() map[string]string
 	func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry
 	func (k *KConfigEntry) HiddenSymbols() []string

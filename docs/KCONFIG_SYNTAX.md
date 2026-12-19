@@ -76,6 +76,8 @@ config LOCALVERSION
 
 这些函数是**构建系统的扩展**，不是 Kconfig 语言本身；U-Boot、BusyBox、Buildroot 提供的函数集合各不相同。Kconfig 内的赋值语句（`NAME := 值`、`NAME += 值`）可以定义局部变量供后续 `$(NAME)` 使用。
 
+`$(shell,...)` 默认禁用：只有条目显式调用 `SetAllowShell(true)` 才执行，错误信息会提示该入口。启用后默认超时 30 秒（可用 `SetShellTimeout(d)` 调整，`<=0` 使用默认值）；非零退出、启动失败、缺少 POSIX `sh` 或超时都会返回带 `file:line` 的错误，不缓存失败结果，成功结果才缓存。子进程 `PATH`/`HOME`/`TMPDIR`/`TEMP`/`TMP`（Windows 另含 `SYSTEMROOT`/`COMSPEC`）来自宿主，其余只包含 `SetEnv` 显式提供的键，不继承其他宿主环境变量（例如令牌/密钥）。`$(VAR)` 先读 `Inputs.Env`/`SetEnv`，再只读回退到宿主进程环境；这与 shell 子进程的环境不同。Windows 或受限宿主没有 `sh` 时应保持禁用，不要期待静默空输出。
+
 ---
 
 ## 2. 语句
@@ -168,9 +170,11 @@ comment "module support disabled"
 source "arch/$SRCARCH/Kconfig"
 ```
 
-- 相对路径以**运行 Kconfig 前端时的工作目录**为基准（内核构建中为 `$(srctree)`），不是相对于当前文件。
+- `source` / `osource` 的相对路径以 **Repo 根**（内置解析的 `SetRoot` 目录，等价于 `$(srctree)`）为基准；`rsource` / `orsource` 以当前文件所在目录为基准。
 - 被 `source` 的文件无条件读入；是否可见由各条目的依赖决定。
-- `rsource`（相对于当前文件）、`osource`（可选读入）是 Buildroot / Zephyr 等派生实现的关键字，Linux 内核不接受。
+- `rsource`（相对于当前文件）、`osource`（可选读入）、`orsource`（相对且可选）是 Buildroot / Zephyr 等派生实现的关键字，Linux 内核不接受。
+- 这些路径必须位于 Repo 根内：拒绝绝对路径、Windows volume、反斜杠和 NUL/控制字符；`..` 不能让 clean 后的目标逃出 Repo，glob 的每个匹配也逐一校验，symlink 解析后的目标同样不得逃出 Repo，越界会报错。缺失的硬 `source` 报错，`osource`/`orsource` 缺失则忽略。
+- 自引用、两文件互引、`rsource`/`osource` 环（含 symlink 别名）都会报错并给出循环链；嵌套深度上限 64，解析文件总数上限 10000，超限返回错误而不是无限递归。
 
 ### 2.7 赋值
 
@@ -559,7 +563,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 ### 7.5 `KCONFIG_CONFIG`
 
-前端用它指定目标配置文件（默认为源码树下的 `.config`）。vmake 在 `ConfigPath()` 不是 `.config` 时把它传给 preset 生成、menuconfig 和 `EnsureConfig`；自定义前端需要遵循该变量才能写回目标文件。
+前端用它指定目标配置文件（默认为源码树下的 `.config`）。vmake 在 `ConfigPath()` 不是 `.config` 时把它传给 preset 生成、menuconfig 和 `EnsureConfig`；自定义前端需要遵循该变量才能写回目标文件。`SetConfigPath` 只接受 `SrcDir()` 内的相对本地路径（如 `.config`、`blocked/.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、TUI menuconfig 与 preset 生成都会复核该约束，不会把 `KCONFIG_CONFIG` 指向源码目录外。
 
 ### 7.6 `autoconf.h`
 
@@ -586,8 +590,9 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 |------|-------------------|
 | `AddPreset(name)` | `make <name>` 目标（defconfig 名字，**不是**文件路径） |
 | `SetDefaultPreset(name)` / `SelectPreset(name)` | 未选择时/当前选中的 preset |
-| `SetConfigPath(path)` | `.config` 文件名（默认 `.config`，可相对于源码目录） |
-| `SetSrcDir(dir)` | `.config` 所在目录（相对包源码根；远程包会被 rebase） |
+| `SetConfigPath(path)` | `.config` 相对路径（默认 `.config`，必须留在 `SrcDir()` 内；拒绝绝对路径/`..`/反斜杠/volume/控制字符） |
+| `SetSrcDir(dir)` | `.config` 所在目录（相对包源码根；远程包会被 rebase；允许 `..` 共享目录） |
+| `SetAllowShell(allow)` / `SetShellTimeout(timeout)` | 是否允许 `$(shell,...)` 及单次超时（默认禁用、30 秒） |
 | `SetMenuconfigCmd(program, args...)` | 替代 `make menuconfig` 的前端命令 |
 | `SetKConfigPatches(map[string]string)` | 生成/恢复后对 `.config` 做按行替换 |
 
@@ -650,7 +655,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 - **打开页面**：解析一次并缓存；载入 profile 文本用 `Reset`+`Apply`（Linux 树约 46 ms），每次改值做增量 `Apply`（约 6 ms）。
 - **保存**：`Config()` 生成 `.config`，再交给可选的 `OnRenderText(values, text)` 改写，结果写入 `configs/*.json` 的 `kconfig` 字段。
 - **构建**：文本优先级是 restore 后的 `<SrcDir>/<ConfigPath>`（含补丁）→ profile 文本 → `SetSeed`；解析后通过 `ctx.KConfigResult(name)` 读取 `KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本自己写 `config.h`/`config.gni`。
-- **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 合并进程环境（`$(VAR)`/`$(shell,...)`）；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（构建轴符号就用它）。
+- **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 显式提供 `$(VAR)` 与 `$(shell,...)` 的环境，shell 子进程只拿到这些显式键和最小的宿主运行键（不继承其余进程环境），`$(VAR)` 仍只读回退到宿主进程环境；**`$(shell,...)`** 默认禁用，需条目调用 `SetAllowShell(true)`，超时默认 30 秒（`SetShellTimeout`），失败/超时/缺少 `sh` 均报错且不缓存失败；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（构建轴符号就用它）。
 - 旧的 `SetTree`/`OnEval`/`OnRender`/`OnLoad` 仍然可用，且优先级最高：需要完全自定义语义时走回调；否则不要设置它们。
 
 Linux 树首次打开约 0.9 s、约 100 MB；解析结果在一条命令内缓存。API 见 `docs/BUILD_SCRIPT_API.md` 的 "KConfig 配置树（内置 TUI）"。
@@ -761,6 +766,9 @@ p.OnBuild(func(ctx *api.BuildContext) {
 | `has unmet direct dependencies` | `select` 绕过了依赖 | 给符号补依赖，或改用 `depends on` |
 | `recursive dependency detected` | `depends on` / `select` 成环 | 按上游文档拆解循环 |
 | `m` 值变成 `y` | 没有 `modules` 符号或 `MODULES=n` | 声明 `modules` 属性并打开 `MODULES` |
+| `Kconfig $(shell,...) is disabled by default` | 未显式开启 shell | 确需时在条目上调用 `SetAllowShell(true)`，并按需用 `SetShellTimeout` 限制超时 |
+| `Kconfig source cycle` 或 `source ... escapes` | `source` 成环、深/多或越出 Repo 根 | 拆分包含环，路径留在 Repo 内（含 symlink 目标） |
+| `SetConfigPath` 报错 | 配置路径非 `SrcDir()` 内相对本地路径 | 使用 `.config` 或 `blocked/.config` 一类路径，不使用绝对路径/`..`/反斜杠 |
 
 ---
 

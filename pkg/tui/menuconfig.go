@@ -37,10 +37,25 @@ func (e *menuconfigEdit) SetStdin(in io.Reader)   { e.process.Stdin = in }
 func (e *menuconfigEdit) SetStdout(out io.Writer) { e.process.Stdout = out }
 func (e *menuconfigEdit) SetStderr(out io.Writer) { e.process.Stderr = out }
 
+func menuconfigConfigPath(entry *api.KConfigEntry, dir string) (string, error) {
+	path := kconfig.SourceConfigPath(entry, dir)
+	if path != "" {
+		return path, nil
+	}
+	if entry != nil && entry.ConfigPath() != "" {
+		return "", fmt.Errorf("invalid Kconfig config path %q", entry.ConfigPath())
+	}
+	return "", fmt.Errorf("Kconfig source directory is empty; cannot locate config path")
+}
+
 func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeResolver) (*exec.Cmd, error) {
 	dir := entry.SrcDir()
 	if dir == "" {
 		dir = workDir
+	}
+	configPath, err := menuconfigConfigPath(entry, dir)
+	if err != nil {
+		return nil, err
 	}
 	program, args := entry.MenuconfigCmd(), entry.MenuconfigArgs()
 	if program == "" {
@@ -53,12 +68,15 @@ func menuconfigProcess(entry *api.KConfigEntry, workDir string, resolve makeReso
 	}
 	cmd := exec.Command(program, args...)
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "KCONFIG_CONFIG="+filepath.ToSlash(kconfig.SourceConfigPath(entry, dir)))
+	cmd.Env = append(cmd.Environ(), "KCONFIG_CONFIG="+filepath.ToSlash(configPath))
 	return cmd, nil
 }
 
 func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfigInput, resolve makeResolver) error {
-	path := kconfig.SourceConfigPath(entry, dir)
+	path, err := menuconfigConfigPath(entry, dir)
+	if err != nil {
+		return err
+	}
 	if input.Text != "" {
 		return os.WriteFile(path, []byte(input.Text), 0600)
 	}
@@ -67,7 +85,7 @@ func prepareMenuconfig(entry *api.KConfigEntry, dir string, input config.KConfig
 			return err
 		}
 	}
-	_, err := kconfig.GeneratePreset(kconfig.PresetRequest{
+	_, err = kconfig.GeneratePreset(kconfig.PresetRequest{
 		Entry:          entry,
 		SelectedPreset: input.Preset,
 		SourceDir:      dir,

@@ -16,7 +16,7 @@ func linuxBenchModel(b *testing.B) (*Model, map[string]string) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	m, err := Load(Inputs{Repo: tree, Env: linuxEnv(tree, "x86_64", "x86"), Seed: seed, Prefix: "CONFIG_"})
+	m, err := Load(Inputs{Repo: tree, Env: linuxEnv(tree, "x86_64", "x86"), Seed: seed, Prefix: "CONFIG_", AllowShell: true})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func BenchmarkLinuxLoad(b *testing.B) {
 	env := linuxEnv(tree, "x86_64", "x86")
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := Load(Inputs{Repo: tree, Env: env, Seed: seed, Prefix: "CONFIG_"}); err != nil {
+		if _, err := Load(Inputs{Repo: tree, Env: env, Seed: seed, Prefix: "CONFIG_", AllowShell: true}); err != nil {
 			b.Fatal(err)
 		}
 	}

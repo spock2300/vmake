@@ -3,8 +3,10 @@ package kconfig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -238,5 +240,43 @@ func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	}
 	if !strings.Contains(res.Config, "CONFIG_A=y") || !strings.Contains(res.Autoconf, "CONFIG_A") {
 		t.Errorf("result text is incomplete:\n%s\n%s", res.Config, res.Autoconf)
+	}
+}
+
+func TestBuiltinInputsDoNotInheritHostEnvironment(t *testing.T) {
+	t.Setenv("VMAKE_KCONFIG_SECRET", "leak")
+	dir := writeBuiltinTree(t)
+	e := api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").
+		SetRoot(dir).SetSrcDir(dir).SetEnv(map[string]string{"FOO": "bar"})
+	_, _, env, err := builtinInputs(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["FOO"] != "bar" {
+		t.Errorf("explicit env FOO = %q, want bar", env["FOO"])
+	}
+	if _, ok := env["VMAKE_KCONFIG_SECRET"]; ok {
+		t.Fatalf("builtinInputs inherited host environment: %v", env)
+	}
+}
+
+func TestBuiltinShellRequiresEntryOptIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sh fixture")
+	}
+	dir := t.TempDir()
+	writeKConfigFile(t, dir, "config SHELLVAL\n\tstring \"shell\"\n\tdefault '$(shell,printf hi)'\n")
+	disabled := api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").SetRoot(dir).SetSrcDir(dir)
+	if _, err := AttachBuiltin("pkg", []*api.KConfigEntry{disabled}, ""); err == nil || !strings.Contains(err.Error(), "SetAllowShell") {
+		t.Fatalf("disabled shell AttachBuiltin err = %v", err)
+	}
+	enabled := api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").
+		SetRoot(dir).SetSrcDir(dir).SetAllowShell(true).SetShellTimeout(time.Second)
+	results, err := AttachBuiltin("pkg", []*api.KConfigEntry{enabled}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := results["kernel"].Values["SHELLVAL"]; got != "hi" {
+		t.Fatalf("SHELLVAL = %q, want hi", got)
 	}
 }

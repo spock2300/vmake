@@ -66,6 +66,11 @@ func NewClaim(opts ClaimOptions) (*Claim, error) {
 		intent:    opts.Intent,
 		sourceDir: opts.SourceDir,
 	}
+	if entry != nil && entry.ConfigPath() != "" {
+		if _, err := api.BindConfigPath(entry.ConfigPath()); err != nil {
+			return nil, err
+		}
+	}
 	if entry != nil && entry.BuildConfigPath() != "" {
 		rel, err := ValidateBuildConfigPath(entry.BuildConfigPath())
 		if err != nil {
@@ -138,9 +143,9 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 	if srcDir == "" && entry != nil {
 		srcDir = entry.SrcDir()
 	}
-	configName := ".config"
-	if entry != nil && entry.ConfigPath() != "" {
-		configName = entry.ConfigPath()
+	configName, err := configPathName(entry)
+	if err != nil {
+		return false, err
 	}
 	configPath := req.ConfigPath
 	if configPath == "" {
@@ -226,11 +231,22 @@ func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool
 	return generated, err
 }
 
+func configPathName(entry *api.KConfigEntry) (string, error) {
+	if entry == nil || entry.ConfigPath() == "" {
+		return ".config", nil
+	}
+	return api.BindConfigPath(entry.ConfigPath())
+}
+
 func SourceConfigPath(entry *api.KConfigEntry, fallbackSrcDir string) string {
 	return canonicalConfigLocation(entry, fallbackSrcDir)
 }
 
 func canonicalConfigLocation(entry *api.KConfigEntry, fallback string) string {
+	name, err := configPathName(entry)
+	if err != nil {
+		return ""
+	}
 	dir := fallback
 	if entry != nil && entry.SrcDir() != "" {
 		dir = entry.SrcDir()
@@ -238,11 +254,7 @@ func canonicalConfigLocation(entry *api.KConfigEntry, fallback string) string {
 	if dir == "" {
 		return ""
 	}
-	name := ".config"
-	if entry != nil && entry.ConfigPath() != "" {
-		name = entry.ConfigPath()
-	}
-	location := filepath.Join(dir, name)
+	location := filepath.Join(dir, filepath.FromSlash(name))
 	for range 40 {
 		if real, err := filepath.EvalSymlinks(location); err == nil {
 			return real

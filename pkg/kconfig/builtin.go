@@ -3,10 +3,8 @@ package kconfig
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -29,13 +27,10 @@ func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]str
 		return "", "", nil, err
 	}
 	prefix = builtinPrefix(e)
-	env = make(map[string]string)
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
-			env[k] = v
-		}
+	env = e.Env()
+	if env == nil {
+		env = make(map[string]string)
 	}
-	maps.Copy(env, e.Env())
 	return repo, prefix, env, nil
 }
 
@@ -49,7 +44,14 @@ func loadBuiltin(e *api.KConfigEntry, seed []byte) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := Load(Inputs{Repo: repo, Env: env, Seed: seed, Prefix: prefix})
+	m, err := Load(Inputs{
+		Repo:         repo,
+		Env:          env,
+		Seed:         seed,
+		Prefix:       prefix,
+		AllowShell:   e.AllowShell(),
+		ShellTimeout: e.ShellTimeout(),
+	})
 	if err != nil {
 		return nil, err
 	}

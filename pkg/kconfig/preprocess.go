@@ -1,14 +1,23 @@
 package kconfig
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	iexec "github.com/spock2300/vmake/internal/exec"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
+
+const defaultShellTimeout = 30 * time.Second
 
 type variable struct {
 	value     string
@@ -143,20 +152,39 @@ func (m *Model) shell(args []string, pos sourcePos) (string, error) {
 		return "", fmt.Errorf("%s:%d: shell expects one argument, got %d", pos.file, pos.line, len(args))
 	}
 	command := args[0]
+	if !m.in.AllowShell {
+		return "", fmt.Errorf("%s:%d: Kconfig $(shell,...) is disabled by default; enable it with SetAllowShell(true) on the KConfig entry (command: %s)", pos.file, pos.line, command)
+	}
 	if out, ok := m.shellCache[command]; ok {
 		return out, nil
 	}
-	cmd := exec.Command("sh", "-c", command)
+	timeout := m.in.ShellTimeout
+	if timeout <= 0 {
+		timeout = defaultShellTimeout
+	}
+	sh, err := resolveShellPath(m.in.Env)
+	if err != nil {
+		return "", fmt.Errorf("%s:%d: Kconfig $(shell,...) requires a POSIX sh; enable it only on hosts that provide sh (command: %s): %w", pos.file, pos.line, command, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := iexec.CommandContext(ctx, sh, "-c", command)
 	if m.in.Repo != "" {
 		cmd.Dir = m.in.Repo
 	}
-	cmd.Env = os.Environ()
-	for k, v := range m.in.Env {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
+	cmd.Env = shellEnvironment(m.in.Env)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	raw, _ := cmd.Output()
+	raw, err := cmd.Output()
+	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("%s:%d: Kconfig shell command timeout after %s (command: %s): %w", pos.file, pos.line, timeout, command, context.DeadlineExceeded)
+		}
+		if msg := shellStderrSummary(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%s:%d: shell command %q failed: %v: stderr: %s", pos.file, pos.line, command, err, msg)
+		}
+		return "", fmt.Errorf("%s:%d: shell command %q failed: %v", pos.file, pos.line, command, err)
+	}
 	if msg := stderr.String(); msg != "" {
 		m.warnf("%s:%d: %q wrote to stderr: %s", pos.file, pos.line, command, strings.TrimSpace(msg))
 	}
@@ -166,6 +194,123 @@ func (m *Model) shell(args []string, pos sourcePos) (string, error) {
 	out = strings.ReplaceAll(out, "\n", " ")
 	m.shellCache[command] = out
 	return out, nil
+}
+
+func resolveShellPath(explicit map[string]string) (string, error) {
+	if pathEnv, ok := explicitEnvValue(explicit, "PATH"); ok {
+		return lookPathIn(pathEnv, "sh")
+	}
+	return exec.LookPath("sh")
+}
+
+func explicitEnvValue(explicit map[string]string, key string) (string, bool) {
+	if v, ok := explicit[key]; ok {
+		return v, true
+	}
+	if runtime.GOOS == "windows" {
+		for k, v := range explicit {
+			if strings.EqualFold(k, key) {
+				return v, true
+			}
+		}
+	}
+	return "", false
+}
+
+func lookPathIn(pathEnv, name string) (string, error) {
+	if pathEnv == "" {
+		return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+	}
+	exts := []string{""}
+	if runtime.GOOS == "windows" {
+		exts = nil
+		for _, ext := range strings.Split(os.Getenv("PATHEXT"), ";") {
+			if ext != "" {
+				exts = append(exts, ext)
+			}
+		}
+		if len(exts) == 0 {
+			exts = []string{".com", ".exe", ".bat", ".cmd"}
+		}
+	}
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if dir == "" {
+			continue
+		}
+		for _, ext := range exts {
+			candidate := filepath.Join(dir, name+ext)
+			info, err := os.Stat(candidate)
+			if err != nil || info.IsDir() {
+				continue
+			}
+			if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+				continue
+			}
+			return candidate, nil
+		}
+	}
+	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+}
+
+func shellEnvironment(explicit map[string]string) []string {
+	env := make(map[string]string)
+	for _, entry := range os.Environ() {
+		k, v, ok := strings.Cut(entry, "=")
+		if !ok || k == "" || !shellRuntimeKey(k) {
+			continue
+		}
+		setShellEnv(env, k, v)
+	}
+	for k, v := range explicit {
+		if k == "" {
+			continue
+		}
+		setShellEnv(env, k, v)
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k+"="+env[k])
+	}
+	return out
+}
+
+func setShellEnv(env map[string]string, k, v string) {
+	if runtime.GOOS == "windows" {
+		for existing := range env {
+			if strings.EqualFold(existing, k) {
+				delete(env, existing)
+			}
+		}
+	}
+	env[k] = v
+}
+
+func shellRuntimeKey(k string) bool {
+	if runtime.GOOS == "windows" {
+		switch strings.ToUpper(k) {
+		case "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC":
+			return true
+		}
+		return false
+	}
+	switch k {
+	case "PATH", "HOME", "TMPDIR", "TEMP", "TMP":
+		return true
+	}
+	return false
+}
+
+func shellStderrSummary(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 512 {
+		s = s[:512] + "..."
+	}
+	return s
 }
 
 func splitAssignment(line string) (name, op, value string, ok bool) {
