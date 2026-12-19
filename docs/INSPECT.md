@@ -77,12 +77,16 @@ pointer-wrapped string constants such as `http.Method*`/`Status*`) are
 preserved, and pure data/parsing/formatting functions from safe packages
 (`html`, `mime` except `AddExtensionType`, `mime/quotedprintable`, `net/mail`,
 `net/netip`, `net/textproto` except `Dial`/`NewConn`, `regexp/syntax`,
-`text/scanner`, `text/tabwriter`, `go/ast`/`build/constraint`/`constant`/
-`format`/`parser`/`printer`/`scanner`/`token`/`version`, and pure HTTP helpers
-such as `StatusText`/`ParseTime`/`ParseHTTPVersion`/`DetectContentType`/
-`ReadRequest`/`ReadResponse`/`ProxyURL`/`ProxyFromEnvironment`) remain
-available; writer-consuming functions only receive the constrained writer
-surface. All other exposed `api`, `toolchain` and stdlib types were audited:
+`text/scanner` (Scanner wrapped so default errors never reach host stderr while
+custom `Error` callbacks still work), `text/tabwriter`,
+`go/ast`/`build/constraint`/`constant`/`format`/`parser`/`scanner`/`token`/
+`version`, and pure HTTP helpers such as `StatusText`/`ParseTime`/
+`ParseHTTPVersion`/`DetectContentType`/`ReadRequest`/`ReadResponse`/
+`ProxyURL`/`ProxyFromEnvironment`) remain available; `go/ast.Print` and
+`go/format.Node` are rejected as `read-only inspection`, `go/parser`
+`ParseFile`/`ParseExprFrom`/`ParseDir` reject the `Trace` mode, and `go/printer`
+is excluded because its internal error paths write host stderr/stdout.
+Writer-consuming functions only receive the constrained writer surface. All other exposed `api`, `toolchain` and stdlib types were audited:
 declaration/data methods stay in-memory or read-only, while host
 execution/write methods are gated or wrapped. In ordinary trusted
 builds `log.Logger.Fatal*` still fails with the generic script-disallowed error

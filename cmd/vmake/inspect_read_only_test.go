@@ -504,6 +504,74 @@ func TestReadOnlyQueryCommandsAllowPureHTTPConstantsCloneAndTemplateHelpers(t *t
 	}
 }
 
+func runReadOnlyCommandSubprocess(t *testing.T, root, project, state string, args []string) (string, string, int) {
+	t.Helper()
+	return runSubprocess(t, project, state, []string{
+		"VMAKE_CACHE=" + filepath.Join(root, "cache"),
+		"VMAKE_TRUST_ALL=0",
+	}, args...)
+}
+
+func TestReadOnlyQueryCommandsIsolateStdlibHostStreams(t *testing.T) {
+	scannerScript := readOnlyScriptInMain(`"strings"
+	"text/scanner"`, `var s scanner.Scanner
+	s.Init(strings.NewReader("\x00"))
+	s.Scan()`)
+	for _, command := range readOnlyQueryCommands() {
+		t.Run("scanner/"+command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, scannerScript)
+			stdout, stderr, code := runReadOnlyCommandSubprocess(t, root, project, state, command.args)
+			if code != 0 {
+				t.Fatalf("%v scanner failed: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+			}
+			if strings.Contains(stdout+stderr, "invalid character NUL") || strings.TrimSpace(stderr) != "" {
+				t.Fatalf("%v scanner leaked host stderr: stdout=%s stderr=%q", command.args, stdout, stderr)
+			}
+		})
+	}
+
+	violations := []struct {
+		name    string
+		imports string
+		body    string
+		forbid  string
+	}{
+		{"ast-print", `"go/ast"
+	"go/token"`, `fset := token.NewFileSet()
+	_ = ast.Print(fset, &ast.File{Name: &ast.Ident{Name: "HOST_STDOUT_MARKER"}})`, "HOST_STDOUT_MARKER"},
+		{"parser-trace", `"go/parser"
+	"go/token"`, `fset := token.NewFileSet()
+	_, _ = parser.ParseFile(fset, "x.go", "package x", parser.Trace)`, "1: 1:"},
+		{"printer-stream", `"bytes"
+	"go/printer"`, `b := &bytes.Buffer{}
+	_ = printer.Fprint(b, nil, "bad")`, "unsupported argument"},
+	}
+	commands := []readOnlyCommandCase{
+		{"inspect", []string{"inspect"}},
+		{"query", []string{"query"}},
+		{"query targets", []string{"query", "targets"}},
+		{"query config", []string{"query", "config", "//"}},
+		{"deps graph", []string{"deps", "graph"}},
+		{"deps why", []string{"deps", "why", "//"}},
+		{"deps check", []string{"deps", "check"}},
+		{"check-symbols", []string{"check-symbols"}},
+	}
+	for _, violation := range violations {
+		for _, command := range commands {
+			t.Run(violation.name+"/"+command.name, func(t *testing.T) {
+				root, project, state := readOnlyCommandFixture(t, readOnlyScriptInMain(violation.imports, violation.body))
+				stdout, stderr, code := runReadOnlyCommandSubprocess(t, root, project, state, command.args)
+				if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
+					t.Fatalf("%v accepted %s: exit=%d stdout=%s stderr=%s", command.args, violation.name, code, stdout, stderr)
+				}
+				if strings.Contains(stdout+stderr, violation.forbid) {
+					t.Fatalf("%v leaked host stream marker %q: stdout=%s stderr=%s", command.args, violation.forbid, stdout, stderr)
+				}
+			})
+		}
+	}
+}
+
 func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 	violations := []struct {
 		name    string

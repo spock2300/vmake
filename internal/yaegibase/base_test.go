@@ -111,6 +111,12 @@ func TestInspectionPreservesStdlibConstantsAndAllowedFunctions(t *testing.T) {
 					continue
 				}
 				got, ok := current[name]
+				if pkg == "go/parser" && (name == "ParseFile" || name == "ParseExprFrom" || name == "ParseDir") {
+					if !ok || got.Kind() != reflect.Func || got.Pointer() == symbol.Pointer() {
+						t.Errorf("go/parser.%s must be wrapped to gate Trace mode", name)
+					}
+					continue
+				}
 				if !ok || got.Kind() != reflect.Func || got.Pointer() != symbol.Pointer() {
 					t.Errorf("allowed pure function %s.%s was wrapped or dropped", pkg, name)
 				}
@@ -136,6 +142,22 @@ func TestInspectionPreservesStdlibConstantsAndAllowedFunctions(t *testing.T) {
 	}
 	if got := bindings["net/http/http"]["MethodGet"]; !got.IsValid() {
 		t.Fatal("net/http.MethodGet missing from read-only bindings")
+	}
+	if got := bindings["text/scanner/scanner"]["Scanner"].Type(); got == stdlib.Symbols["text/scanner/scanner"]["Scanner"].Type() {
+		t.Fatal("text/scanner.Scanner exposes the default host stderr error handler")
+	}
+	for pkg, names := range map[string][]string{
+		"go/ast/ast":         {"Print"},
+		"go/format/format":   {"Node"},
+		"go/printer/printer": {"Fprint"},
+	} {
+		for _, name := range names {
+			real := stdlib.Symbols[pkg][name]
+			got := bindings[pkg][name]
+			if got.Kind() != reflect.Func || got.Pointer() == real.Pointer() {
+				t.Errorf("unsafe host-stream function %s.%s was not gated", pkg, name)
+			}
+		}
 	}
 }
 

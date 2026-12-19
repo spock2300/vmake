@@ -119,7 +119,19 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 			}
 			if pkg == "github.com/spock2300/vmake/pkg/toolchain" && name == "Manager" {
 				symbol = reflect.ValueOf((*inspectionManager)(nil))
-			} else if symbol.Kind() != reflect.Func && !inspectionSymbolAllowed(pkg, symbol) {
+			} else if pkg == "text/scanner" && name == "Scanner" {
+				symbol = reflect.ValueOf((*inspectionScanner)(nil))
+			} else if pkg == "go/parser" {
+				switch name {
+				case "ParseFile":
+					symbol = reflect.ValueOf(inspectionParseFile)
+				case "ParseExprFrom":
+					symbol = reflect.ValueOf(inspectionParseExprFrom)
+				case "ParseDir":
+					symbol = reflect.ValueOf(inspectionParseDir)
+				}
+			}
+			if symbol.Kind() != reflect.Func && !inspectionSymbolAllowed(pkg, symbol) {
 				continue
 			}
 			if pkg == "os" {
@@ -250,7 +262,7 @@ func inspectionPackageAllowed(pkg string) bool {
 		"strconv", "strings", "sync", "sync/atomic", "text/scanner", "text/tabwriter",
 		"time", "unicode", "unicode/utf8", "unicode/utf16",
 		"go/ast", "go/build/constraint", "go/constant", "go/format", "go/parser",
-		"go/printer", "go/scanner", "go/token", "go/version":
+		"go/scanner", "go/token", "go/version":
 		return true
 	}
 	switch strings.SplitN(pkg, "/", 2)[0] {
@@ -295,9 +307,13 @@ func inspectionCallAllowed(pkg, name string) bool {
 		"mime/quotedprintable", "net/mail", "net/netip", "net/url", "path", "path/filepath",
 		"regexp", "regexp/syntax", "slices", "sort", "strconv", "strings", "sync",
 		"sync/atomic", "text/scanner", "text/tabwriter", "time", "unicode",
-		"unicode/utf8", "unicode/utf16",
-		"go/ast", "go/build/constraint", "go/constant", "go/format", "go/parser",
-		"go/printer", "go/scanner", "go/token", "go/version":
+		"unicode/utf8", "unicode/utf16":
+		return true
+	case "go/ast":
+		return name != "Print"
+	case "go/format":
+		return name != "Node"
+	case "go/build/constraint", "go/constant", "go/parser", "go/scanner", "go/token", "go/version":
 		return true
 	}
 	switch strings.SplitN(pkg, "/", 2)[0] {
