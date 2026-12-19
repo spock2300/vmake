@@ -29,7 +29,11 @@ func TestControlledSymbols(t *testing.T) {
 			if len(i.Symbols("syscall")) != 0 || len(i.Symbols("github.com/traefik/yaegi/stdlib/unrestricted")) != 0 {
 				t.Error("unrestricted process control exported")
 			}
-			if i.Symbols("os")["os"]["Exit"].Pointer() == reflect.ValueOf(os.Exit).Pointer() || i.Symbols("log")["log"]["Fatal"].Pointer() == reflect.ValueOf(log.Fatal).Pointer() {
+			logSyms := i.Symbols("log")["log"]
+			if i.Symbols("os")["os"]["Exit"].Pointer() == reflect.ValueOf(os.Exit).Pointer() ||
+				logSyms["Fatal"].Pointer() == reflect.ValueOf(log.Fatal).Pointer() ||
+				logSyms["Default"].Pointer() == reflect.ValueOf(log.Default).Pointer() ||
+				logSyms["Logger"].Type() == reflect.TypeFor[*log.Logger]() {
 				t.Error("real process exit exported")
 			}
 			if mode == "inspection" && i.Symbols("os/exec")["os/exec"]["Cmd"].Type() == reflect.TypeFor[*exec.Cmd]() {

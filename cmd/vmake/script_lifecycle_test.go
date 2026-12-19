@@ -124,6 +124,70 @@ func Main(ctx *plugin.Context) {
 	}
 }
 
+func TestScriptExtensionHelpAndUsageTimeouts(t *testing.T) {
+	for _, tc := range []struct{ name, setup string }{
+		{"help", "c.SetHelpFunc(func(cmd *cobra.Command, args []string) { for {} })"},
+		{"usage", "c.SetUsageFunc(func(cmd *cobra.Command) error { for {}; return nil })"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := canonicalTempDir(t)
+			runBody := `func(cmd *cobra.Command, args []string){}`
+			if tc.name == "usage" {
+				runBody = `func(cmd *cobra.Command, args []string){ if err := cmd.Usage(); err != nil { panic(err) } }`
+			}
+			writeExtensionFlagsPlugin(t, dir, "fixturecmd", fmt.Sprintf(`package main
+import ("github.com/spock2300/vmake/pkg/plugin"; "github.com/spf13/cobra")
+func Main(ctx *plugin.Context) {
+	c := &cobra.Command{Use:"show", Run:%s}
+	%s
+	ctx.AddSubCommand(c)
+}`, runBody, tc.setup))
+			args := []string{"fixturecmd", "show"}
+			if tc.name == "help" {
+				args = append(args, "--help")
+			}
+			args = append(args, "--script-timeout=200ms")
+			cmd := newSubprocess(t, "TestExtensionBootstrapChild", dir, []string{"VMAKE_TEST_EXT_DIR=" + dir, "VMAKE_TRUST_ALL=1"}, args...)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			cmd.Stdout = &stderr
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			stop := time.AfterFunc(4*time.Second, func() { _ = cmd.Process.Kill() })
+			err := cmd.Wait()
+			stop.Stop()
+			if err == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(stderr.String(), "script timed out") {
+				t.Errorf("plugin %s: %v %s; want timeout", tc.name, err, stderr.String())
+			}
+		})
+	}
+}
+
+func TestScriptExtensionFlagErrorTimeout(t *testing.T) {
+	dir := canonicalTempDir(t)
+	writeExtensionFlagsPlugin(t, dir, "fixturecmd", `package main
+import ("github.com/spock2300/vmake/pkg/plugin"; "github.com/spf13/cobra")
+func Main(ctx *plugin.Context) {
+	c := &cobra.Command{Use:"show", Run:func(cmd *cobra.Command, args []string){}}
+	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error { for {}; return err })
+	ctx.AddSubCommand(c)
+}`)
+	cmd := newSubprocess(t, "TestExtensionBootstrapChild", dir, []string{"VMAKE_TEST_EXT_DIR=" + dir, "VMAKE_TRUST_ALL=1"}, "fixturecmd", "show", "--bogus", "--script-timeout=200ms")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.Stdout = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := time.AfterFunc(4*time.Second, func() { _ = cmd.Process.Kill() })
+	err := cmd.Wait()
+	stop.Stop()
+	if err == nil || cmd.ProcessState.ExitCode() != 1 || !strings.Contains(stderr.String(), "script timed out") {
+		t.Errorf("plugin FlagErrorFunc: %v %s; want timeout", err, stderr.String())
+	}
+}
+
 func TestScriptTimeoutCallbackBoundaries(t *testing.T) {
 	for stage, code := range map[string]string{
 		"OnPackage":       `p.OnPackage(func(pkg *api.Package) { for {} })`,
@@ -181,6 +245,38 @@ func Main(p *api.Package) { %s }`, tc.importLine, tc.body))
 			if code != 1 || report.Status != "failed" || report.Finished == "" ||
 				!strings.Contains(report.Error, tc.path) || !strings.Contains(report.Error, "not supported") ||
 				!strings.Contains(out+stderr, "not supported") || len(report.Artifacts) != 0 {
+				t.Fatalf("exit=%d status=%q finished=%q error=%q artifacts=%v\n%s%s", code, report.Status, report.Finished, report.Error, report.Artifacts, out, stderr)
+			}
+		})
+	}
+}
+
+func TestScriptLoggerFatalFailsBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		imports string
+		call    string
+	}{
+		{"default-fatal", `"log"`, `log.Default().Fatal("boom")`},
+		{"default-fatalf", `"log"`, `log.Default().Fatalf("boom %d", 1)`},
+		{"default-fatalln", `"log"`, `log.Default().Fatalln("boom")`},
+		{"new-fatal", `"log"; "os"`, `log.New(os.Stderr, "", 0).Fatal("boom")`},
+		{"new-fatalf", `"log"; "os"`, `log.New(os.Stderr, "", 0).Fatalf("boom %d", 1)`},
+		{"top-fatal", `"log"`, `log.Fatal("boom")`},
+		{"top-fatalf", `"log"`, `log.Fatalf("boom %d", 1)`},
+		{"top-fatalln", `"log"`, `log.Fatalln("boom")`},
+		{"typed-default", `"log"`, `var l *log.Logger = log.Default(); l.Fatal("boom")`},
+		{"typed-new", `"log"; "os"`, `var l *log.Logger = log.New(os.Stderr, "", 0); l.Fatalln("boom")`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := canonicalTempDir(t)
+			writeExtensionFile(t, filepath.Join(project, "build.go"), fmt.Sprintf(`package main
+import (%s; "github.com/spock2300/vmake/pkg/api")
+func Main(p *api.Package) { %s }`, tc.imports, tc.call))
+			out, stderr, code := runSubprocess(t, project, canonicalTempDir(t), nil, "build")
+			report := loadBuildReport(t, project)
+			if code != 1 || report.Status != "failed" || report.Finished == "" ||
+				!strings.Contains(report.Error, "boom") || !strings.Contains(report.Error, "not allowed") || len(report.Artifacts) != 0 {
 				t.Fatalf("exit=%d status=%q finished=%q error=%q artifacts=%v\n%s%s", code, report.Status, report.Finished, report.Error, report.Artifacts, out, stderr)
 			}
 		})

@@ -159,7 +159,7 @@ vmake 在启动时自动发现并用 yaegi 解释执行插件源码，无需编�
 AddSubCommand func(cmd *cobra.Command)
 ```
 
-为当前插件注册一个子命令。插件启动时 vmake 已创建一个与插件同名的根命令（`vmake <plugin-name>`），`AddSubCommand` 在此根命令下添加子命令。
+为当前插件注册一个子命令。插件启动时 vmake 已创建一个与插件同名的根命令（`vmake <plugin-name>`），`AddSubCommand` 在此根命令下添加子命令。插件命令的 Run/PreRun/PostRun/Args/Help/Usage/ValidArgsFunction/FlagErrorFunc 回调由脚本 watchdog 包裹；`RegisterFlagCompletionFunc` 位于 Cobra 包级全局表，不在超时/watchdog 覆盖内。
 
 ```go
 func Main(ctx *plugin.Context) {

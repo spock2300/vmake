@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"runtime"
 
 	"github.com/spf13/cobra"
@@ -255,6 +256,32 @@ func wrapPluginVoid(fn func(*cobra.Command, []string)) func(*cobra.Command, []st
 	}
 }
 
+func wrapPluginFlagError(fn func(*cobra.Command, error) error) func(*cobra.Command, error) error {
+	return func(cmd *cobra.Command, input error) (err error) {
+		if callErr := watchPluginCall(func() { err = fn(cmd, input) }); callErr != nil {
+			return callErr
+		}
+		return err
+	}
+}
+
+func wrapPluginUsage(fn func(*cobra.Command) error) func(*cobra.Command) error {
+	return func(cmd *cobra.Command) (err error) {
+		if callErr := watchPluginCall(func() { err = fn(cmd) }); callErr != nil {
+			return callErr
+		}
+		return err
+	}
+}
+
+func wrapPluginHelp(fn func(*cobra.Command, []string)) func(*cobra.Command, []string) {
+	return func(cmd *cobra.Command, args []string) {
+		if err := watchPluginCall(func() { fn(cmd, args) }); err != nil {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Error: %v\n", err)
+		}
+	}
+}
+
 func watchPluginCommand(cmd *cobra.Command) {
 	for _, child := range cmd.Commands() {
 		watchPluginCommand(child)
@@ -300,6 +327,13 @@ func watchPluginCommand(cmd *cobra.Command) {
 			}
 			return completions, directive
 		}
+	}
+	cmd.SetUsageFunc(wrapPluginUsage(cmd.UsageFunc()))
+	cmd.SetHelpFunc(wrapPluginHelp(cmd.HelpFunc()))
+	flagErr := cmd.FlagErrorFunc()
+	defaultFlagErr := (&cobra.Command{}).FlagErrorFunc()
+	if reflect.ValueOf(flagErr).Pointer() != reflect.ValueOf(defaultFlagErr).Pointer() {
+		cmd.SetFlagErrorFunc(wrapPluginFlagError(flagErr))
 	}
 }
 

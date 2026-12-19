@@ -5,11 +5,14 @@ package scriptfs
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -86,8 +89,81 @@ func (s *ScriptFS) Exports() interp.Exports {
 			"Walk":    reflect.ValueOf(s.walk),
 			"WalkDir": reflect.ValueOf(s.walkDir),
 		},
+		"log/log": {
+			"Default":       reflect.ValueOf(scriptLogDefault),
+			"New":           reflect.ValueOf(scriptLogNew),
+			"Fatal":         reflect.ValueOf(scriptLogFatal),
+			"Fatalf":        reflect.ValueOf(scriptLogFatalf),
+			"Fatalln":       reflect.ValueOf(scriptLogFatalln),
+			"Flags":         reflect.ValueOf(log.Flags),
+			"LUTC":          reflect.ValueOf(log.LUTC),
+			"Ldate":         reflect.ValueOf(log.Ldate),
+			"Llongfile":     reflect.ValueOf(log.Llongfile),
+			"Lmicroseconds": reflect.ValueOf(log.Lmicroseconds),
+			"Lmsgprefix":    reflect.ValueOf(log.Lmsgprefix),
+			"Lshortfile":    reflect.ValueOf(log.Lshortfile),
+			"LstdFlags":     reflect.ValueOf(log.LstdFlags),
+			"Ltime":         reflect.ValueOf(log.Ltime),
+			"Output":        reflect.ValueOf(log.Output),
+			"Panic":         reflect.ValueOf(log.Panic),
+			"Panicf":        reflect.ValueOf(log.Panicf),
+			"Panicln":       reflect.ValueOf(log.Panicln),
+			"Prefix":        reflect.ValueOf(log.Prefix),
+			"Print":         reflect.ValueOf(log.Print),
+			"Printf":        reflect.ValueOf(log.Printf),
+			"Println":       reflect.ValueOf(log.Println),
+			"SetFlags":      reflect.ValueOf(log.SetFlags),
+			"SetOutput":     reflect.ValueOf(log.SetOutput),
+			"SetPrefix":     reflect.ValueOf(log.SetPrefix),
+			"Writer":        reflect.ValueOf(log.Writer),
+			"Logger":        reflect.ValueOf((*scriptLogger)(nil)),
+		},
 	}
 }
+
+type scriptLogger struct {
+	logger *log.Logger
+}
+
+func scriptLogDefault() *scriptLogger {
+	return &scriptLogger{logger: log.Default()}
+}
+
+func scriptLogNew(out io.Writer, prefix string, flag int) *scriptLogger {
+	return &scriptLogger{logger: log.New(out, prefix, flag)}
+}
+
+func scriptLogFatal(v ...any)                 { scriptLogDefault().Fatal(v...) }
+func scriptLogFatalf(format string, v ...any) { scriptLogDefault().Fatalf(format, v...) }
+func scriptLogFatalln(v ...any)               { scriptLogDefault().Fatalln(v...) }
+
+func (l *scriptLogger) deny(op, message string) {
+	if l != nil && l.logger != nil {
+		_ = l.logger.Output(2, message)
+	}
+	panic(fmt.Errorf("%s is not allowed in vmake scripts: %s; return an error from the callback instead", op, message))
+}
+
+func (l *scriptLogger) Fatal(v ...any) { l.deny("log.Logger.Fatal", fmt.Sprint(v...)) }
+func (l *scriptLogger) Fatalf(format string, v ...any) {
+	l.deny("log.Logger.Fatalf", fmt.Sprintf(format, v...))
+}
+func (l *scriptLogger) Fatalln(v ...any) {
+	l.deny("log.Logger.Fatalln", strings.TrimSuffix(fmt.Sprintln(v...), "\n"))
+}
+func (l *scriptLogger) Flags() int                           { return l.logger.Flags() }
+func (l *scriptLogger) Output(calldepth int, s string) error { return l.logger.Output(calldepth+1, s) }
+func (l *scriptLogger) Panic(v ...any)                       { l.logger.Panic(v...) }
+func (l *scriptLogger) Panicf(format string, v ...any)       { l.logger.Panicf(format, v...) }
+func (l *scriptLogger) Panicln(v ...any)                     { l.logger.Panicln(v...) }
+func (l *scriptLogger) Prefix() string                       { return l.logger.Prefix() }
+func (l *scriptLogger) Print(v ...any)                       { l.logger.Print(v...) }
+func (l *scriptLogger) Printf(format string, v ...any)       { l.logger.Printf(format, v...) }
+func (l *scriptLogger) Println(v ...any)                     { l.logger.Println(v...) }
+func (l *scriptLogger) SetFlags(flag int)                    { l.logger.SetFlags(flag) }
+func (l *scriptLogger) SetOutput(w io.Writer)                { l.logger.SetOutput(w) }
+func (l *scriptLogger) SetPrefix(prefix string)              { l.logger.SetPrefix(prefix) }
+func (l *scriptLogger) Writer() io.Writer                    { return l.logger.Writer() }
 
 func (s *ScriptFS) open(name string) (*os.File, error) { return os.Open(s.resolve(name)) }
 func (s *ScriptFS) openFile(name string, flag int, perm os.FileMode) (*os.File, error) {

@@ -1,9 +1,11 @@
 package scriptfs
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -100,10 +102,29 @@ func TestWalkRootIsScriptRelative(t *testing.T) {
 	}
 }
 
+func TestScriptLoggerFatalPanicsWithoutExit(t *testing.T) {
+	logger := scriptLogNew(io.Discard, "", 0)
+	for name, call := range map[string]func(){
+		"Fatal":   func() { logger.Fatal("boom") },
+		"Fatalf":  func() { logger.Fatalf("boom %d", 1) },
+		"Fatalln": func() { logger.Fatalln("boom") },
+	} {
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			call()
+		}()
+		err, ok := recovered.(error)
+		if !ok || !strings.Contains(err.Error(), "not allowed") || !strings.Contains(err.Error(), "boom") {
+			t.Errorf("%s recovered %v", name, recovered)
+		}
+	}
+}
+
 func TestExportsShape(t *testing.T) {
 	s := New("/p")
 	exports := s.Exports()
-	for _, path := range []string{"os/os", "os/exec/exec", "path/filepath/filepath"} {
+	for _, path := range []string{"os/os", "os/exec/exec", "path/filepath/filepath", "log/log"} {
 		if _, ok := exports[path]; !ok {
 			t.Errorf("exports missing %s", path)
 		}

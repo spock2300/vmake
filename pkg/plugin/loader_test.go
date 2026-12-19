@@ -47,6 +47,7 @@ func TestPluginRestrictedProcessControl(t *testing.T) {
 		{`import "syscall"; func Main(ctx *plugin.Context) { syscall.Exit(0) }`, `import "syscall" is not supported`},
 		{`import "flag"; func Main(ctx *plugin.Context) { flag.NewFlagSet("x", flag.ExitOnError).Parse([]string{"-h"}) }`, `import "flag" is not supported`},
 		{`import "testing"; func Main(ctx *plugin.Context) { testing.Main(nil, nil, nil, nil) }`, `import "testing" is not supported`},
+		{`import "log"; func Main(ctx *plugin.Context) { log.Default().Fatal("boom") }`, `log.Logger.Fatal is not allowed`},
 		{`import "os"; func bad(f *os.File) { f.Chdir() }`, "File.Chdir"},
 	} {
 		dir := t.TempDir()
