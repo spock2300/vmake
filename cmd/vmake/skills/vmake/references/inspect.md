@@ -31,12 +31,13 @@ or a `BuildContext` saved after `OnBuild` returns (including background
 goroutines) are rejected the same way. Pure HTTP data methods match standard
 `net/http` semantics (`Header` canonicalization/Clone, BasicAuth, cookies,
 memory form parsing, `Method*`/`Status*` constants, `Request.Clone(ctx)`/
-`WithContext(ctx)`, pure interfaces); pure non-writing template helpers/types
-and template metadata methods remain available, while template
-`Execute`/`ExecuteTemplate`/`Parse*`/`AddParseTree` and writer escaping helpers
-`HTMLEscape`/`JSEscape` stay rejected. A violation in a background goroutine
-can end the process with a Go panic stack trace (non-zero, containing
-`read-only inspection`). Query-time trust checks are read-only:
+`WithContext(ctx)`, pure interfaces); pure template functions
+(`HTMLEscape*`/`JSEscape*`/`IsTrue`), safe string/error types and template
+metadata methods remain available, while template `Execute`/`ExecuteTemplate`/
+`Parse*`/`AddParseTree` stay rejected. Pure stdlib constants and safe pure
+data/parsing/formatting packages remain available; side-effecting entry points
+are wrapped. A violation in a background goroutine can end the process with a
+Go panic stack trace (non-zero, containing `read-only inspection`). Query-time trust checks are read-only:
 `--yes` cannot write `trust.json`; run `vmake repo trust` separately. This is an
 interpreter capability limit, not an OS sandbox; query only trusted projects,
 and move side effects into `SetBuildFunc`, deferred generators, `OnInstall` or

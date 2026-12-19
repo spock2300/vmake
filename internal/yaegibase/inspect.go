@@ -242,10 +242,13 @@ func inspectionPackageAllowed(pkg string) bool {
 	switch pkg {
 	case "os", "os/exec", "io/ioutil",
 		"github.com/spock2300/vmake/pkg/api", "github.com/spock2300/vmake/pkg/toolchain",
-		"runtime", "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs",
-		"maps", "net/url", "path", "path/filepath", "regexp", "slices", "sort",
-		"strconv", "strings", "sync", "sync/atomic", "time",
-		"unicode", "unicode/utf8", "unicode/utf16":
+		"runtime", "bufio", "bytes", "cmp", "context", "errors", "fmt", "html", "io", "io/fs",
+		"maps", "mime", "mime/quotedprintable", "net/mail", "net/netip", "net/textproto",
+		"net/url", "path", "path/filepath", "regexp", "regexp/syntax", "slices", "sort",
+		"strconv", "strings", "sync", "sync/atomic", "text/scanner", "text/tabwriter",
+		"time", "unicode", "unicode/utf8", "unicode/utf16",
+		"go/ast", "go/build/constraint", "go/constant", "go/format", "go/parser",
+		"go/printer", "go/scanner", "go/token", "go/version":
 		return true
 	}
 	switch strings.SplitN(pkg, "/", 2)[0] {
@@ -282,9 +285,17 @@ func inspectionCallAllowed(pkg, name string) bool {
 		return name != "Install" && name != "GetManager"
 	case "runtime":
 		return name == "NumCPU" || name == "Version" || name == "Caller" || name == "FuncForPC"
-	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "io", "io/fs", "maps",
-		"net/url", "path", "path/filepath", "regexp", "slices", "sort", "strconv",
-		"strings", "sync", "sync/atomic", "time", "unicode", "unicode/utf8", "unicode/utf16":
+	case "mime":
+		return name != "AddExtensionType"
+	case "net/textproto":
+		return name != "Dial" && name != "NewConn"
+	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "html", "io", "io/fs", "maps",
+		"mime/quotedprintable", "net/mail", "net/netip", "net/url", "path", "path/filepath",
+		"regexp", "regexp/syntax", "slices", "sort", "strconv", "strings", "sync",
+		"sync/atomic", "text/scanner", "text/tabwriter", "time", "unicode",
+		"unicode/utf8", "unicode/utf16",
+		"go/ast", "go/build/constraint", "go/constant", "go/format", "go/parser",
+		"go/printer", "go/scanner", "go/token", "go/version":
 		return true
 	}
 	switch strings.SplitN(pkg, "/", 2)[0] {

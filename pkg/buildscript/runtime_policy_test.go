@@ -84,16 +84,34 @@ func TestReadOnlyHTTPWrappersMatchStandardSemantics(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"build.go": `package main
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"go/build/constraint"
+	"go/constant"
+	"go/format"
+	"go/version"
+	"html"
 	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net/http"
+	"net/mail"
+	"net/netip"
+	"net/textproto"
 	"net/url"
+	"regexp/syntax"
 	"strings"
+	"text/scanner"
+	"text/tabwriter"
 	htmltemplate "html/template"
 	texttemplate "text/template"
 	"github.com/spock2300/vmake/pkg/api"
 )
+func goVersionCompare() int { return version.Compare("go1.24", "go1.25") }
+func constantExact() string { return constant.MakeString("abc").ExactString() }
 func Main(p *api.Package) {
 	h := http.Header{}
 	h.Set("content-type", "application/json")
@@ -184,6 +202,36 @@ func Main(p *api.Package) {
 	htmlType := htmltemplate.HTML("<b>safe</b>")
 	var rt http.RoundTripper
 	var jar http.CookieJar
+	var ec htmltemplate.ErrorCode = htmltemplate.OK
+	htmlErr := (&htmltemplate.Error{ErrorCode: htmltemplate.ErrNoSuchTemplate, Name: "n", Line: 2, Description: "d"}).Error()
+	execErr := texttemplate.ExecError{Name: "x", Err: errors.New("boom")}.Error()
+
+	var escaped bytes.Buffer
+	texttemplate.HTMLEscape(&escaped, []byte("<x&>"))
+	texttemplate.JSEscape(&escaped, []byte("a'b"))
+	htmltemplate.HTMLEscape(&escaped, []byte("<y>"))
+	htmltemplate.JSEscape(&escaped, []byte("c\"d"))
+	fmtMedia, _, fmtErr := mime.ParseMediaType(mime.FormatMediaType("text/plain", map[string]string{"charset": "utf-8"}))
+	addr, _ := netip.ParseAddr("127.0.0.1")
+	mailAddr, _ := mail.ParseAddress("Alice <alice@example.com>")
+	constraintExpr, _ := constraint.Parse("//go:build linux")
+	formatted, _ := format.Source([]byte("package p\nvar x=1+2\n"))
+	parsedRegexp, _ := syntax.Parse("a+", syntax.Perl)
+	var tb bytes.Buffer
+	tw := tabwriter.NewWriter(&tb, 0, 0, 1, ' ', 0)
+	fmt.Fprintln(tw, "a\tb")
+	tw.Flush()
+	var qp bytes.Buffer
+	qw := quotedprintable.NewWriter(&qp)
+	qw.Write([]byte("a=b"))
+	qw.Close()
+	var sc scanner.Scanner
+	sc.Init(strings.NewReader("abc"))
+	scTok := scanner.TokenString(sc.Scan())
+	parsedReq, parsedReqErr := http.ReadRequest(bufio.NewReader(strings.NewReader("GET /x HTTP/1.1\r\nHost: example.com\r\n\r\n")))
+	parsedResp, parsedRespErr := http.ReadResponse(bufio.NewReader(strings.NewReader("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")), parsedReq)
+	httpVer, _, _ := http.ParseHTTPVersion("HTTP/1.1")
+	httpTime, _ := http.ParseTime("Mon, 02 Jan 2006 15:04:05 GMT")
 
 	desc := fmt.Sprintf("hdr=%s/%s/%s/%s/%s/%s; auth=%s/%s/%v/%s/%s/%v/%v/%v/%v; cookie=%s/%s/%v/%v/%s/%v/%s/%v; resp=%d/%s/%v; form=%s/%s/%s/%s/%s/%v/%s; clone=%s/%s/%s/%s/%v/%v; const=%s/%d; tpl=%s/%s/%s/%s/%s/%s/%v/%v",
 		cloneGet, afterDel, hv, h.Get("X-Test"), delEmpty, strings.Join(cloned.Values("x-test"), ","),
@@ -194,6 +242,15 @@ func Main(p *api.Package) {
 		cloneReq.Header.Get("X-Test"), clonedReq.Header.Get("X-Test"), cloneReq.URL.Path, clonedReq.URL.Path, cloneNilPanic, withNilPanic,
 		methodGet, statusOK,
 		tmplName, textEsc, htmlEsc, textEscaper, htmlEscaper, string(htmlType), rt == nil, jar == nil)
+	sysParts := []string{
+		html.EscapeString("<z>"), fmtMedia, fmt.Sprint(fmtErr == nil), addr.String(), mailAddr.String(),
+		textproto.CanonicalMIMEHeaderKey("content-type"), constraintExpr.String(), fmt.Sprint(goVersionCompare()),
+		string(formatted), parsedRegexp.String(), constantExact(), escaped.String(), tb.String(), qp.String(), scTok,
+		http.StatusText(201), fmt.Sprint(httpVer, "/", http.DetectContentType([]byte("<html>")), "/", httpTime.Year()),
+		parsedReq.Method, parsedReq.Host, fmt.Sprint(parsedReqErr == nil), fmt.Sprint(parsedResp.StatusCode, "/", parsedRespErr == nil),
+		htmlErr, execErr, fmt.Sprint(ec == htmltemplate.OK),
+	}
+	desc += "; sys=" + strings.Join(sysParts, "|")
 	p.SetDescription(desc)
 }`})
 	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
@@ -215,10 +272,13 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		imports string
 		body    string
 	}{
-		"write": {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
-		"mkdir": {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
-		"exec":  {`"os/exec"`, `_ = exec.Command("true").Run()`},
-		"http":  {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		"write":             {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
+		"mkdir":             {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
+		"exec":              {`"os/exec"`, `_ = exec.Command("true").Run()`},
+		"http":              {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		"textproto-dial":    {`"net/textproto"`, `_, _ = textproto.Dial("tcp", "127.0.0.1:1")`},
+		"textproto-newconn": {`"net/textproto"`, `_ = textproto.NewConn(nil)`},
+		"mime-mutate":       {`"mime"`, `mime.AddExtensionType(".x", "application/x-test")`},
 		"http-multipart": {`"io"; "net/http"; "strings"`, `body := "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\nContent-Type: application/octet-stream\r\n\r\nAAAA\r\n--B--\r\n"
 		req := &http.Request{Method: "POST", Header: http.Header{"Content-Type": []string{"multipart/form-data; boundary=B"}}, Body: io.NopCloser(strings.NewReader(body))}
 		if err := req.ParseMultipartForm(1); err != nil { panic(err) }`},

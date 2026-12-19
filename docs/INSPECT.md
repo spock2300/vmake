@@ -45,12 +45,13 @@ evaluation. Read-only bindings expose explicit data-only wrappers for
 `text/template`/`html/template`; host-type methods that write, execute, parse
 multipart temp files or render to a writer (`Request.ParseMultipartForm`,
 `Request.Write`/`WriteProxy`, `Response.Write`, `Header.Write`, template
-`Execute`/`Execution`/`Parse*`/`AddParseTree` and writer helpers
-`HTMLEscape`/`JSEscape`) fail with `read-only inspection` without touching
-`TMPDIR` or the project tree. Pure template metadata/creation methods and
-non-writing escaping helpers (`HTMLEscapeString`, `HTMLEscaper`,
-`JSEscapeString`, `JSEscaper`, `URLQueryEscaper`, `IsTrue`) plus compressed
-`html/template` safe-string types are available with standard semantics. `toolchain.Manager` is replaced by a deny-all wrapper:
+`Execute`/`ExecuteTemplate`/`Parse*`/`AddParseTree`) fail with `read-only
+inspection` without touching `TMPDIR` or the project tree. Pure template
+functions (`HTMLEscape`, `HTMLEscapeString`, `HTMLEscaper`, `JSEscape`,
+`JSEscapeString`, `JSEscaper`, `URLQueryEscaper`, `IsTrue`) and pure template
+metadata/creation methods plus `html/template` safe-string/error types and
+`text/template.ExecError` are available with standard semantics; writers passed
+to escaping helpers are limited to the read-only constrained writer surface. `toolchain.Manager` is replaced by a deny-all wrapper:
 `RegisterRepo`, `SelectToolchain`, `GetToolchain`, `ListToolchains`,
 `RegisterToolchain`, `ResolveToolPath` and all other Manager methods fail with
 `read-only inspection`, so read-only queries cannot trigger toolchain
@@ -67,9 +68,19 @@ match standard `net/http` pure semantics (`Header` canonicalization and
 standard nil-context panics, `TLS`/`Cancel`/`Response` fields,
 `RoundTripper`/`CookieJar` interfaces; and in-memory
 `ParseForm`/`FormValue`/`PostFormValue`, which parses multipart value parts
-without creating temporary files). All other exposed `api`, `toolchain` and
-stdlib types were audited: declaration/data methods stay in-memory or read-only,
-while host execution/write methods are gated or wrapped. In ordinary trusted
+without creating temporary files). Pure stdlib constants (including Yaegi
+pointer-wrapped string constants such as `http.Method*`/`Status*`) are
+preserved, and pure data/parsing/formatting functions from safe packages
+(`html`, `mime` except `AddExtensionType`, `mime/quotedprintable`, `net/mail`,
+`net/netip`, `net/textproto` except `Dial`/`NewConn`, `regexp/syntax`,
+`text/scanner`, `text/tabwriter`, `go/ast`/`build/constraint`/`constant`/
+`format`/`parser`/`printer`/`scanner`/`token`/`version`, and pure HTTP helpers
+such as `StatusText`/`ParseTime`/`ParseHTTPVersion`/`DetectContentType`/
+`ReadRequest`/`ReadResponse`/`ProxyURL`/`ProxyFromEnvironment`) remain
+available; writer-consuming functions only receive the constrained writer
+surface. All other exposed `api`, `toolchain` and stdlib types were audited:
+declaration/data methods stay in-memory or read-only, while host
+execution/write methods are gated or wrapped. In ordinary trusted
 builds `log.Logger.Fatal*` still fails with the generic script-disallowed error
 rather than the read-only wording. A read-only violation inside a background
 goroutine terminates the process with a Go panic stack trace (non-zero and

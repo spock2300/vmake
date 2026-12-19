@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/traefik/yaegi/interp"
+	"github.com/traefik/yaegi/stdlib"
 
 	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -93,6 +94,48 @@ func TestReadOnlyBindingsExcludeSideEffects(t *testing.T) {
 	}
 	if got := i.Symbols("os")["os"]["Process"]; got.IsValid() && got.Type() == reflect.TypeFor[*os.Process]() {
 		t.Fatal("os.Process exposes the real process type")
+	}
+}
+
+func TestInspectionPreservesStdlibConstantsAndAllowedFunctions(t *testing.T) {
+	bindings := inspectionStdlib()
+	for key, symbols := range stdlib.Symbols {
+		if key == "." {
+			continue
+		}
+		pkg := key[:strings.LastIndex(key, "/")]
+		current := bindings[key]
+		for name, symbol := range symbols {
+			if symbol.Kind() == reflect.Func {
+				if !inspectionCallAllowed(pkg, name) {
+					continue
+				}
+				got, ok := current[name]
+				if !ok || got.Kind() != reflect.Func || got.Pointer() != symbol.Pointer() {
+					t.Errorf("allowed pure function %s.%s was wrapped or dropped", pkg, name)
+				}
+				continue
+			}
+			constant := inspectionYaegiConstant(symbol)
+			if !constant {
+				switch symbol.Kind() {
+				case reflect.Bool,
+					reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+					reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+					reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128,
+					reflect.String:
+					constant = true
+				}
+			}
+			if constant {
+				if _, ok := current[name]; !ok {
+					t.Errorf("constant %s.%s (%s) was dropped", pkg, name, symbol.Type())
+				}
+			}
+		}
+	}
+	if got := bindings["net/http/http"]["MethodGet"]; !got.IsValid() {
+		t.Fatal("net/http.MethodGet missing from read-only bindings")
 	}
 }
 

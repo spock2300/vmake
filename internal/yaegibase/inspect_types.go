@@ -1,6 +1,7 @@
 package yaegibase
 
 import (
+	"bufio"
 	"context"
 	htmltemplate "html/template"
 	"io"
@@ -571,6 +572,31 @@ type inspectionResponse struct {
 	Uncompressed     bool
 	Trailer          inspectionHeader
 	Request          *inspectionRequest
+	TLS              any
+}
+
+func inspectionResponseFromHTTP(r *http.Response) *inspectionResponse {
+	if r == nil {
+		return nil
+	}
+	out := &inspectionResponse{
+		Status:           r.Status,
+		StatusCode:       r.StatusCode,
+		Proto:            r.Proto,
+		ProtoMajor:       r.ProtoMajor,
+		ProtoMinor:       r.ProtoMinor,
+		Header:           inspectionHeader(r.Header),
+		Body:             r.Body,
+		ContentLength:    r.ContentLength,
+		TransferEncoding: r.TransferEncoding,
+		Close:            r.Close,
+		Uncompressed:     r.Uncompressed,
+		Trailer:          inspectionHeader(r.Trailer),
+	}
+	if r.Request != nil {
+		out.Request = inspectionRequestFromHTTP(r.Request, context.Background())
+	}
+	return out
 }
 
 func (r *inspectionResponse) Write(io.Writer) error {
@@ -689,6 +715,45 @@ func inspectionParseSetCookie(line string) (*inspectionCookie, error) {
 	return inspectionCookieFromHTTP(c), nil
 }
 
+func inspectionReadRequest(r *bufio.Reader) (*inspectionRequest, error) {
+	hr, err := http.ReadRequest(r)
+	if err != nil {
+		return nil, err
+	}
+	return inspectionRequestFromHTTP(hr, context.Background()), nil
+}
+
+func inspectionReadResponse(r *bufio.Reader, req *inspectionRequest) (*inspectionResponse, error) {
+	var hrReq *http.Request
+	if req != nil {
+		hrReq = req.toHTTP()
+	}
+	hr, err := http.ReadResponse(r, hrReq)
+	if err != nil {
+		return nil, err
+	}
+	return inspectionResponseFromHTTP(hr), nil
+}
+
+func inspectionProxyURL(fixedURL *url.URL) func(*inspectionRequest) (*url.URL, error) {
+	proxy := http.ProxyURL(fixedURL)
+	return func(req *inspectionRequest) (*url.URL, error) {
+		var hr *http.Request
+		if req != nil {
+			hr = req.toHTTP()
+		}
+		return proxy(hr)
+	}
+}
+
+func inspectionProxyFromEnvironment(req *inspectionRequest) (*url.URL, error) {
+	var hr *http.Request
+	if req != nil {
+		hr = req.toHTTP()
+	}
+	return http.ProxyFromEnvironment(hr)
+}
+
 func inspectionHTTPBindings() map[string]reflect.Value {
 	return map[string]reflect.Value{
 		"Client":                reflect.ValueOf((*inspectionClient)(nil)),
@@ -711,15 +776,59 @@ func inspectionHTTPBindings() map[string]reflect.Value {
 		"ParseSetCookie":        reflect.ValueOf(inspectionParseSetCookie),
 		"RoundTripper":          reflect.ValueOf((*inspectionRoundTripper)(nil)),
 		"CookieJar":             reflect.ValueOf((*inspectionCookieJar)(nil)),
+		"ParseHTTPVersion":      reflect.ValueOf(http.ParseHTTPVersion),
+		"ParseTime":             reflect.ValueOf(http.ParseTime),
+		"StatusText":            reflect.ValueOf(http.StatusText),
+		"DetectContentType":     reflect.ValueOf(http.DetectContentType),
+		"ReadRequest":           reflect.ValueOf(inspectionReadRequest),
+		"ReadResponse":          reflect.ValueOf(inspectionReadResponse),
+		"ProxyURL":              reflect.ValueOf(inspectionProxyURL),
+		"ProxyFromEnvironment":  reflect.ValueOf(inspectionProxyFromEnvironment),
 	}
 }
 
 type inspectionTemplate struct {
+	Tree any
 	text *texttemplate.Template
 	html *htmltemplate.Template
 }
 
 type inspectionFuncMap map[string]any
+
+type inspectionExecError struct {
+	Name string
+	Err  error
+}
+
+func (e inspectionExecError) Error() string {
+	return texttemplate.ExecError{Name: e.Name, Err: e.Err}.Error()
+}
+
+func (e inspectionExecError) Unwrap() error {
+	return e.Err
+}
+
+type inspectionErrorCode int
+
+type inspectionTemplateError struct {
+	ErrorCode   inspectionErrorCode
+	Node        any
+	Name        string
+	Line        int
+	Description string
+}
+
+func (e *inspectionTemplateError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return (&htmltemplate.Error{
+		ErrorCode:   htmltemplate.ErrorCode(e.ErrorCode),
+		Name:        e.Name,
+		Line:        e.Line,
+		Description: e.Description,
+	}).Error()
+}
 
 func inspectionTemplateWrap(host any) *inspectionTemplate {
 	switch t := host.(type) {
@@ -973,13 +1082,21 @@ func inspectionTemplateBindings(pkg string) map[string]reflect.Value {
 			deny("ParseFS")
 			return nil, nil
 		}),
-		"HTMLEscape": reflect.ValueOf(func(io.Writer, []byte) {
-			deny("HTMLEscape")
+		"HTMLEscape": reflect.ValueOf(func(w io.Writer, b []byte) {
+			if isHTML {
+				htmltemplate.HTMLEscape(w, b)
+				return
+			}
+			texttemplate.HTMLEscape(w, b)
 		}),
 		"HTMLEscapeString": reflect.ValueOf(httpEscapeString),
 		"HTMLEscaper":      reflect.ValueOf(httpEscaper),
-		"JSEscape": reflect.ValueOf(func(io.Writer, []byte) {
-			deny("JSEscape")
+		"JSEscape": reflect.ValueOf(func(w io.Writer, b []byte) {
+			if isHTML {
+				htmltemplate.JSEscape(w, b)
+				return
+			}
+			texttemplate.JSEscape(w, b)
 		}),
 		"JSEscapeString":  reflect.ValueOf(jsEscapeString),
 		"JSEscaper":       reflect.ValueOf(jsEscaper),
@@ -996,10 +1113,30 @@ func inspectionTemplateBindings(pkg string) map[string]reflect.Value {
 		bindings["JSStr"] = reflect.ValueOf((*inspectionJSStr)(nil))
 		bindings["URL"] = reflect.ValueOf((*inspectionURL)(nil))
 		bindings["Srcset"] = reflect.ValueOf((*inspectionSrcset)(nil))
+		bindings["ErrorCode"] = reflect.ValueOf((*inspectionErrorCode)(nil))
+		bindings["Error"] = reflect.ValueOf((*inspectionTemplateError)(nil))
+		bindings["OK"] = reflect.ValueOf(inspectionErrorCode(htmltemplate.OK))
+		for name, value := range map[string]htmltemplate.ErrorCode{
+			"ErrAmbigContext":      htmltemplate.ErrAmbigContext,
+			"ErrBadHTML":           htmltemplate.ErrBadHTML,
+			"ErrBranchEnd":         htmltemplate.ErrBranchEnd,
+			"ErrEndContext":        htmltemplate.ErrEndContext,
+			"ErrJSTemplate":        htmltemplate.ErrJSTemplate,
+			"ErrNoSuchTemplate":    htmltemplate.ErrNoSuchTemplate,
+			"ErrOutputContext":     htmltemplate.ErrOutputContext,
+			"ErrPartialCharset":    htmltemplate.ErrPartialCharset,
+			"ErrPartialEscape":     htmltemplate.ErrPartialEscape,
+			"ErrPredefinedEscaper": htmltemplate.ErrPredefinedEscaper,
+			"ErrRangeLoopReentry":  htmltemplate.ErrRangeLoopReentry,
+			"ErrSlashAmbig":        htmltemplate.ErrSlashAmbig,
+		} {
+			bindings[name] = reflect.ValueOf(inspectionErrorCode(value))
+		}
 	} else {
 		bindings["IsTrue"] = reflect.ValueOf(func(val any) (bool, bool) {
 			return texttemplate.IsTrue(val)
 		})
+		bindings["ExecError"] = reflect.ValueOf((*inspectionExecError)(nil))
 	}
 	return bindings
 }
