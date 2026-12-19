@@ -1,19 +1,35 @@
 name: Windows
 
 on:
+  pull_request:
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 75
     env:
       CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare isolated test environment
+        shell: pwsh
+        run: python scripts/ci_preflight.py
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
+
+      - name: Capture source checkout state
+        shell: pwsh
+        run: python scripts/ci_checkout_guard.py capture "$env:RUNNER_TEMP\vmake-ci-env\guard"
 
       # Git for Windows is preinstalled on windows-latest. It supplies the Unix
       # userland (sh, coreutils, sed/awk/grep/find, tar, unzip, curl) that
@@ -44,8 +60,28 @@ jobs:
       - name: Vet
         run: go vet ./cmd/vmake/... ./pkg/... ./internal/...
 
+      # Retained skip: TestDeclarePackageTargetsDeclarativeWiring is a
+      # declaration-only fixture that relies on host toolchain resolution and
+      # path handling that has not been verified on windows-latest; the
+      # follow-up is to run it without -skip on a Windows runner, fix any
+      # path/toolchain difference, and remove this filter. The docs record the
+      # same gap. Every other scoped test runs and the audit below prints the
+      # skip list and fails if any required Git-boundary regression is skipped.
       - name: Unit tests
-        run: go test ./cmd/vmake/... ./pkg/... ./internal/... -skip '(?i)TestDeclarePackageTargetsDeclarativeWiring'
+        id: unit
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:VMAKE_CI_ROOT\logs" | Out-Null
+          go test -json -count=1 ./cmd/vmake/... ./pkg/... ./internal/... -skip '(?i)TestDeclarePackageTargetsDeclarativeWiring' *> "$env:VMAKE_CI_ROOT\logs\go-test.json"
+          $code = $LASTEXITCODE
+          exit $code
+
+      - name: Audit unit tests, skip list, and required Git-boundary regressions
+        if: always()
+        shell: pwsh
+        run: |
+          python scripts/ci_required_tests.py "$env:VMAKE_CI_ROOT\logs\go-test.json" --unit-outcome "${{ steps.unit.outcome }}"
 
       - name: Platform prerequisites
         working-directory: test_data/01_simple_c
@@ -71,7 +107,9 @@ jobs:
         run: ../../vmake.exe build --install
 
       - name: Set up pinned Windows ARM toolchain plugin
-        run: python test_windows/setup_toolchain.py
+        shell: pwsh
+        run: |
+          python -c "import os, sys; from pathlib import Path; sys.path.insert(0, 'test_windows'); from setup_toolchain import setup_toolchain; setup_toolchain(Path(os.environ['VMAKE_HOME']) / 'extensions' / 'ci-arm')"
 
       - name: Trust the staged ARM toolchain extension
         run: ./vmake.exe ext trust ci-arm
@@ -90,9 +128,20 @@ jobs:
           $env:VMAKE_WINDOWS_TEST_ROOT = Join-Path $env:RUNNER_TEMP "vmake ARM long path\$segment\$segment\中文 space"
           python test_windows/verify_arm.py (Resolve-Path ./vmake.exe).Path
 
-      # Snapshot baselines are per-OS (baseline-windows/). Generate them once on
-      # a Windows machine with `go test -update` in test_data/_snapshot and
-      # commit the result, then re-enable:
-      #   - name: Snapshot tests
-      #     working-directory: test_data/_snapshot
-      #     run: go test -run TestSnapshotsTestData
+      # Snapshot baselines are per-OS (baseline-windows/). That directory has
+      # not been generated or committed yet, so snapshots remain disabled here.
+      # Once a Windows host generates baseline-windows/ with `go test -update`,
+      # enable a PR subset under the isolated temp VMAKE_HOME with no -update.
+
+      - name: Verify source checkout state
+        if: always()
+        shell: pwsh
+        run: python scripts/ci_checkout_guard.py verify "$env:RUNNER_TEMP\vmake-ci-env\guard"
+
+      - name: Preserve checkout evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-guard-windows
+          path: ${{ runner.temp }}/vmake-ci-env/guard
+          if-no-files-found: ignore

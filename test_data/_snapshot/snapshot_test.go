@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,6 +174,238 @@ func discoverProjects(t *testing.T, root string) []project {
 	return projects
 }
 
+type runEnv struct {
+	root      string
+	home      string
+	vmakeHome string
+	cache     string
+	tmp       string
+}
+
+var inheritedGitLocators = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
+	"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_PREFIX", "GIT_QUARANTINE_PATH",
+	"GIT_IMPLICIT_WORK_TREE",
+}
+
+func isolatedTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve snapshot temp dir: %v", err)
+	}
+	for current := dir; ; current = filepath.Dir(current) {
+		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+			t.Fatalf("snapshot temporary directory %s is inside Git worktree %s; set TMPDIR outside all Git worktrees", dir, current)
+		} else if !os.IsNotExist(err) {
+			t.Fatalf("inspect temporary directory %s: %v", current, err)
+		}
+		if filepath.Dir(current) == current {
+			break
+		}
+	}
+	return dir
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("unsupported file type in seed repository: %s", path)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
+}
+
+func seedRepositories(src, dst string) error {
+	entries, err := os.ReadDir(src)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == "subtest" {
+			continue
+		}
+		if err := copyTree(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func newRunEnv(t *testing.T) runEnv {
+	t.Helper()
+	root := isolatedTempDir(t)
+	run := runEnv{
+		root:      root,
+		home:      filepath.Join(root, "home"),
+		vmakeHome: filepath.Join(root, "vmake-home"),
+		cache:     filepath.Join(root, "cache"),
+		tmp:       filepath.Join(root, "tmp"),
+	}
+	for _, dir := range []string{run.home, run.vmakeHome, run.cache, run.tmp} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seed := os.Getenv("VMAKE_HOME"); seed != "" {
+		if err := seedRepositories(filepath.Join(seed, "repos"), filepath.Join(run.vmakeHome, "repos")); err != nil {
+			t.Fatalf("seed snapshot repositories from VMAKE_HOME=%s: %v", seed, err)
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if data, err := os.ReadFile(filepath.Join(home, ".gitconfig")); err == nil {
+			if err := os.WriteFile(filepath.Join(run.home, ".gitconfig"), data, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return run
+}
+
+func cleanInheritedGitEnv(base []string) []string {
+	omit := make(map[string]bool, len(inheritedGitLocators))
+	for _, key := range inheritedGitLocators {
+		omit[key] = true
+	}
+	var env []string
+	for _, entry := range base {
+		key := entry
+		if i := strings.Index(entry, "="); i >= 0 {
+			key = entry[:i]
+		}
+		if !omit[key] {
+			env = append(env, entry)
+		}
+	}
+	return env
+}
+
+func commandEnv(run runEnv, extra ...string) []string {
+	overrides := []string{
+		"HOME=" + run.home,
+		"USERPROFILE=" + run.home,
+		"VMAKE_HOME=" + run.vmakeHome,
+		"VMAKE_CACHE=" + run.cache,
+		"VMAKE_TRUST_ALL=1",
+		"TMPDIR=" + run.tmp,
+		"TMP=" + run.tmp,
+		"TEMP=" + run.tmp,
+		"GOCACHE=" + filepath.Join(run.tmp, "go-cache"),
+		"GIT_CEILING_DIRECTORIES=" + run.root,
+	}
+	overrides = append(overrides, extra...)
+	return withEnvOverride(cleanInheritedGitEnv(os.Environ()), overrides...)
+}
+
+func liveVmakeState(t *testing.T) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "unavailable"
+	}
+	state := filepath.Join(home, ".vmake")
+	if _, err := os.Lstat(state); os.IsNotExist(err) {
+		return "absent"
+	} else if err != nil {
+		return "error:" + err.Error()
+	}
+	h := sha256.New()
+	err = filepath.WalkDir(state, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(state, path)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00", filepath.ToSlash(rel), info.Mode())
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			io.WriteString(h, target)
+			return nil
+		}
+		if info.Mode().IsRegular() {
+			f, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(h, f)
+			closeErr := f.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			return closeErr
+		}
+		return nil
+	})
+	if err != nil {
+		return "error:" + err.Error()
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func assertLiveVmakeUnchanged(t *testing.T) {
+	t.Helper()
+	before := liveVmakeState(t)
+	t.Cleanup(func() {
+		if after := liveVmakeState(t); after != before {
+			t.Errorf("live $HOME/.vmake changed during snapshot run: %s -> %s", before, after)
+		}
+	})
+}
+
 func cleanProject(dir string) error {
 	// Remove top-level artifacts
 	patterns := []string{"build", "install", "vmake_deps", ".vmake_deps", ".vmake", ".cache", ".vmake-cache", "vmake.lock"}
@@ -195,20 +428,39 @@ func cleanProject(dir string) error {
 	})
 }
 
-func runVmake(t *testing.T, root, dir string, args ...string) error {
+func runVmake(t *testing.T, root string, run runEnv, dir string, args ...string) error {
 	t.Helper()
 	bin := filepath.Join(root, "vmake")
 	if _, err := os.Stat(bin); err != nil {
 		t.Fatalf("vmake binary not found at %s; run 'go build -o vmake ./cmd/vmake'", bin)
 	}
-	cacheDir := filepath.Join(dir, ".vmake-cache")
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = withEnvOverride(os.Environ(), "VMAKE_CACHE="+cacheDir, "VMAKE_TRUST_ALL=1")
+	cmd.Env = commandEnv(run)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Logf("vmake output:\n%s", string(out))
 		return fmt.Errorf("vmake %s in %s: %w", strings.Join(args, " "), dir, err)
+	}
+	return nil
+}
+
+func runSetup(t *testing.T, root string, run runEnv, p project) error {
+	t.Helper()
+	if p.name != "25_subpackage" {
+		return nil
+	}
+	bin := filepath.Join(root, "vmake")
+	if _, err := os.Stat(bin); err != nil {
+		t.Fatalf("vmake binary not found at %s; run 'go build -o vmake ./cmd/vmake'", bin)
+	}
+	cmd := exec.Command("sh", "setup.sh")
+	cmd.Dir = p.dir
+	cmd.Env = commandEnv(run, "VMAKE="+bin)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Logf("setup output:\n%s", string(out))
+		return fmt.Errorf("setup %s: %w", p.name, err)
 	}
 	return nil
 }
@@ -233,8 +485,11 @@ func withEnvOverride(base []string, overrides ...string) []string {
 	return append(env, overrides...)
 }
 
-func normalizeBytes(data []byte, root string) []byte {
+func normalizeBytes(data []byte, root string, run runEnv) []byte {
 	normalized := bytes.ReplaceAll(data, []byte(root), []byte("<ROOT>"))
+	if run.home != "" {
+		normalized = bytes.ReplaceAll(normalized, []byte(run.home), []byte("<HOME>"))
+	}
 	home, err := os.UserHomeDir()
 	if err == nil && home != "" && home != root {
 		normalized = bytes.ReplaceAll(normalized, []byte(home), []byte("<HOME>"))
@@ -242,17 +497,17 @@ func normalizeBytes(data []byte, root string) []byte {
 	return normalized
 }
 
-func hashFile(path, root string) (string, int64, error) {
+func hashFile(path, root string, run runEnv) (string, int64, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", 0, err
 	}
-	normalized := normalizeBytes(data, root)
+	normalized := normalizeBytes(data, root, run)
 	h := sha256.Sum256(normalized)
 	return hex.EncodeToString(h[:]), int64(len(normalized)), nil
 }
 
-func collectTree(root, base, subdir string, filter func(rel string) bool) ([]fileEntry, error) {
+func collectTree(root, base, subdir string, filter func(rel string) bool, run runEnv) ([]fileEntry, error) {
 	var entries []fileEntry
 	start := filepath.Join(base, subdir)
 	err := filepath.Walk(start, func(path string, info os.FileInfo, err error) error {
@@ -273,7 +528,7 @@ func collectTree(root, base, subdir string, filter func(rel string) bool) ([]fil
 		if filter != nil && !filter(rel) {
 			return nil
 		}
-		h, size, err := hashFile(path, root)
+		h, size, err := hashFile(path, root, run)
 		if err != nil {
 			return err
 		}
@@ -298,7 +553,7 @@ func buildFilter(rel string) bool {
 	return rel == "compile_commands.json"
 }
 
-func redactManifest(path, root string) (redactedManifest, error) {
+func redactManifest(path, root string, run runEnv) (redactedManifest, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return redactedManifest{}, err
@@ -333,7 +588,7 @@ func redactManifest(path, root string) (redactedManifest, error) {
 			Name:   p.Name,
 			Source: p.Source,
 			Path:   p.Path,
-			URL:    string(normalizeBytes([]byte(p.URL), root)),
+			URL:    string(normalizeBytes([]byte(p.URL), root, run)),
 		}
 		if p.Source != "local" {
 			e.Version = p.Version
@@ -353,18 +608,18 @@ func treeHash(files []fileEntry) string {
 	return hex.EncodeToString(h[:])
 }
 
-func takeSnapshot(t *testing.T, root string, p project) snapshot {
+func takeSnapshot(t *testing.T, root string, run runEnv, p project) snapshot {
 	t.Helper()
 	manifestPath := filepath.Join(p.dir, "install", "manifest.json")
-	manifest, err := redactManifest(manifestPath, root)
+	manifest, err := redactManifest(manifestPath, root, run)
 	if err != nil {
 		t.Fatalf("redact manifest: %v", err)
 	}
-	installFiles, err := collectTree(root, p.dir, "install", installFilter)
+	installFiles, err := collectTree(root, p.dir, "install", installFilter, run)
 	if err != nil {
 		t.Fatalf("collect install tree: %v", err)
 	}
-	buildFiles, err := collectTree(root, p.dir, "build", buildFilter)
+	buildFiles, err := collectTree(root, p.dir, "build", buildFilter, run)
 	if err != nil {
 		t.Fatalf("collect build tree: %v", err)
 	}
@@ -455,6 +710,7 @@ func diffManifest(want, got redactedManifest) string {
 
 func runSnapshot(t *testing.T, root string, p project) {
 	t.Helper()
+	run := newRunEnv(t)
 	if err := cleanProject(p.dir); err != nil {
 		t.Fatalf("clean: %v", err)
 	}
@@ -463,10 +719,13 @@ func runSnapshot(t *testing.T, root string, p project) {
 			t.Logf("post-run clean %s: %v", p.dir, err)
 		}
 	})
-	if err := runVmake(t, root, p.dir, "build", "--install"); err != nil {
+	if err := runSetup(t, root, run, p); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	if err := runVmake(t, root, run, p.dir, "build", "--install"); err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	got := takeSnapshot(t, root, p)
+	got := takeSnapshot(t, root, run, p)
 
 	path := baselinePath(root, p)
 	if shouldUpdate() {
@@ -502,6 +761,7 @@ func runSnapshot(t *testing.T, root string, p project) {
 }
 
 func TestSnapshotsTestData(t *testing.T) {
+	assertLiveVmakeUnchanged(t)
 	root := projectRoot(t)
 	projects := discoverProjects(t, filepath.Join(root, "test_data"))
 	if len(projects) == 0 {
@@ -519,6 +779,7 @@ func TestSnapshotsTestLinux(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("firmware 17 needs GNU make 3.82+ and Linux package repos; run it on Linux")
 	}
+	assertLiveVmakeUnchanged(t)
 	root := projectRoot(t)
 	fw := filepath.Join(root, "test_linux", "17_firmware")
 	if _, err := os.Stat(filepath.Join(fw, "build.go")); err != nil {

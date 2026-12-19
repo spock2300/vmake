@@ -1,0 +1,8 @@
+# PR snapshot subset for Linux (deterministic local fixtures, no network).
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/01_simple_c
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/02_with_config
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/03_multi_target
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/05_conditional
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/18_config_header
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/19_config_defines
+github.com/spock2300/vmake/test_data/_snapshot:TestSnapshotsTestData/21_root_package

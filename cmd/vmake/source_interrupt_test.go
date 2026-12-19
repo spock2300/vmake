@@ -75,8 +75,9 @@ func Main(p *api.Package) {
 			wrapper := `#!/bin/sh
 for arg in "$@"; do
  if [ "$arg" = clone ] && [ -f "$VMAKE_SOURCE_INTERRUPT_DIR/block" ]; then
+  echo $$ > "$VMAKE_SOURCE_INTERRUPT_DIR/worker.$$"
   echo ready > "$VMAKE_SOURCE_INTERRUPT_DIR/ready"
-  /bin/sh -c 'sleep 2; echo late > "$VMAKE_SOURCE_INTERRUPT_DIR/late"' &
+  /bin/sh -c 'echo $$ > "$VMAKE_SOURCE_INTERRUPT_DIR/child.$$"; sleep 2; echo late > "$VMAKE_SOURCE_INTERRUPT_DIR/late"' &
   wait
  fi
 done
@@ -89,13 +90,18 @@ exec REAL "$@"
 			args := []string{"build", "-k"}
 			env := []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "VMAKE_TEST_EXT_DIR=" + filepath.Join(dir, "home"), "VMAKE_CACHE=" + filepath.Join(dir, "cache"), "VMAKE_TRUST_ALL=1", "VMAKE_SOURCE_INTERRUPT_DIR=" + dir}
 			cmd := newSubprocess(t, "TestExtensionBootstrapChild", project, env, args...)
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			configureTestProcessGroup(cmd)
 			var output bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &output, &output
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+			t.Cleanup(func() {
+				_ = killTestProcessGroup(cmd)
+				for _, pid := range readRecordedPIDs(dir, "worker.*", "child.*") {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			})
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
 			waitSourceInterruptReady(t, filepath.Join(dir, "ready"), done, &output)
@@ -120,7 +126,7 @@ exec REAL "$@"
 			if err := locks.Close(); err != nil {
 				t.Fatal(err)
 			}
-			time.Sleep(2200 * time.Millisecond)
+			waitProcessesGone(t, readRecordedPIDs(dir, "worker.*", "child.*"), 3*time.Second)
 			for _, path := range []string{filepath.Join(dir, "late"), filepath.Join(project, "later"), filepath.Join(project, "src")} {
 				if _, err := os.Lstat(path); !os.IsNotExist(err) {
 					t.Fatalf("canceled source preparation continued: %s, %v", path, err)

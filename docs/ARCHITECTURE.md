@@ -595,7 +595,7 @@ PkgBuildMeta
 
 ### ConfigFile (`pkg/config/store.go`)
 
-CLI 通过 `config.LoadResolvedProjectWithOverride` 按 `-c / --config`(无状态覆盖)→ `.vmake/local.json` `config` → `.vmake/project.json` `default_config` → `configs/default.json` 解析配置;显式选择文件缺失或无效时报错而不回退。解析后的路径保存在 `RuntimeContext.ConfigPath`。TUI、`config --set`/`--unset` 和 `config describe` 可持久化修改；构建、查询等命令的 `--set` 只对本次调用生效。`config list|use|copy|describe` 文件管理子命令不进入 Require/Configure,`config check [--all]` 执行严格选项与 dry-run 目标校验;所有配置继续共享 `.vmake/vmake.lock` 与 `.vmake/project.json` `pins`,配置文件名和 `description` 说明都不参与 BuildKey。
+CLI 通过 `config.LoadResolvedProjectWithOverride` 按 `-c / --config`(无状态覆盖)→ `.vmake/local.json` `config` → `.vmake/project.json` `default_config` → `configs/default.json` 解析配置;显式选择文件缺失或无效时报错而不回退。解析后的路径保存在 `RuntimeContext.ConfigPath`。TUI、`config --set`/`--unset` 和 `config describe` 可持久化修改；构建、查询等命令的 `--set` 只对本次调用生效。`config list|use|copy|describe` 文件管理子命令不进入 Require/Configure,`config check [--all]` 执行严格选项、可达性与声明式目标校验;所有配置继续共享 `.vmake/vmake.lock` 与 `.vmake/project.json` `pins`,配置文件名和 `description` 说明都不参与 BuildKey。
 
 ```
 ConfigFile
@@ -967,4 +967,4 @@ Store
 
 ### yaegibase.New (`internal/yaegibase/base.go`)
 
-创建预配置的 yaegi 解释器（注册 stdlib + unrestricted 符号），buildscript 和 plugin loader 各自追加专用符号后使用。
+创建预配置的 yaegi 解释器（注册基础 stdlib 符号），buildscript 和 plugin loader 各自追加受控/只读专用符号后使用。

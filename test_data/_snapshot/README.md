@@ -4,17 +4,39 @@ Golden snapshot tests for vmake build behavior. Each `test_data/*` project is
 built from clean, and its `install/` tree + `build/compile_commands.json` are
 hashed and compared against a baseline.
 
+## Isolation
+
+Every project run creates a fresh temporary root with its own `HOME`,
+`VMAKE_HOME`, `VMAKE_CACHE`, `TMPDIR`/`TMP`/`TEMP`, and Go build cache; the test
+process's `TMPDIR` itself must be outside every Git worktree. The child vmake
+processes never read or write the caller's `~/.vmake` or `trust.json`. The test
+sets `VMAKE_TRUST_ALL=1` together with that isolated `VMAKE_HOME` (the bypass is
+rejected otherwise), clears inherited Git locator variables, and verifies that
+the caller's `$HOME/.vmake` tree (when present) is byte-for-byte unchanged.
+
+Full snapshot runs need repository definitions for `official` and `test_build`.
+Prepare them in an isolated storage root and pass it as `VMAKE_HOME`; the
+harness copies `$VMAKE_HOME/repos/*` (except the `subtest` fixture) into each
+run's temporary storage root. Point Git at local mirrors through an isolated
+`HOME`/`GIT_CONFIG_GLOBAL`; snapshot tests never use network fixtures. For
+`25_subpackage`, the harness runs `test_data/25_subpackage/setup.sh` with the
+temporary `VMAKE_HOME` (`setup.sh` requires an isolated `VMAKE_HOME` and no
+longer writes `$HOME/.vmake`).
+
 ## Usage
 
 ```bash
 # From this directory:
 go test                                    # compare against baselines
 go test -update                            # regenerate baselines
-go test -run TestSnapshotsTestData/01_simple_c   # single project
+go test -run 'TestSnapshotsTestData/01_simple_c'   # single project
 VMAKE_SNAPSHOT_UPDATE=1 go test            # regenerate via env var
 
+# PR/CI deterministic subset (no remote/external fixtures):
+go test -run 'TestSnapshotsTestData/(01_simple_c|02_with_config|03_multi_target|05_conditional|18_config_header|19_config_defines|21_root_package)$' -count=1
+
 # From repo root:
-go build -o vmake ./cmd/vmake              # rebuild vmake first
+CGO_ENABLED=0 go build -o vmake ./cmd/vmake  # rebuild vmake first
 (cd test_data/_snapshot && go test)
 ```
 
@@ -29,7 +51,7 @@ Per project (`build --install`):
 - `install/manifest.json` — with volatile fields stripped (`vmake`, `generated`,
   and for local packages also `version` and `ref`).
 - `install/` tree — every file's SHA256, with absolute paths normalized
-  (`<ROOT>` for repo root, `<HOME>` for user home).
+  (`<ROOT>` for repo root, `<HOME>` for temp home).
 - `build/compile_commands.json` — compile flag drift detector.
 
 ## What is NOT Snapshotted
@@ -45,7 +67,8 @@ Per project (`build --install`):
   `23_link_strategy` and `24_symbol_prefix` are skipped, and the firmware
   snapshot (`TestSnapshotsTestLinux`) is not run, because the builtin host
   toolchain has no GNU ld/binutils and Apple's GNU Make 3.81 is too old for the
-  kernel/U-Boot build. On Linux all discovered projects pass.
+  kernel/U-Boot build. On Linux all discovered projects pass when the isolated
+  repository prerequisites above are provided.
 
 ## Interpreting Failures
 

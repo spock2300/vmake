@@ -76,7 +76,13 @@ Windows EXE 使用 `CGO_ENABLED=0` 交叉编译。Wine 下复跑 ARM 固件、�
 
 ## 原生 Windows CI
 
-`.github/workflows/windows.yml` 仅由 `workflow_dispatch` 手动触发。它使用固定版本及 SHA256 的官方 ARM 资产，安装所需 MinGW/MSYS 工具，关闭 CGO，运行作用域内的 vet 和单测、CMake 与 ARM 验证。单测跳过 `TestDeclarePackageTargetsDeclarativeWiring`，快照未启用。本轮没有触发远程 CI；Wine 结果不等同于 Windows 真机验收。
+`.github/workflows/windows.yml` 在 `pull_request`、每周 `schedule` 与手工 `workflow_dispatch` 触发。所有步骤先用 `scripts/ci_preflight.py` 在仓库外创建一次性 `HOME`/`VMAKE_HOME`/`VMAKE_CACHE`/`TMPDIR`/`GOCACHE`/`GOMODCACHE` 临时根并验证 Git 不会发现外层仓库，随后由 `scripts/ci_checkout_guard.py` 在构建/测试前捕获并在结束时核对 branch/HEAD/index/tracked diff（兼容 detached HEAD；发现变化即失败并上传 guard 证据）。它继续使用固定版本及 SHA256 的官方 ARM 资产，安装所需 MinGW/MSYS 工具，关闭 CGO，运行作用域内的 vet 和 `go test -json` 单测、CMake 与 ARM 验证；`scripts/ci_required_tests.py` 输出 skip 清单，并强制 Issue 09 Git 边界回归、`TestURLReadsOrigin` 与 `TestManifestPathModuleRoundTrip` 必跑且不得缺失、跳过或失败。
+
+单测仍显式跳过 `TestDeclarePackageTargetsDeclarativeWiring`：该声明期夹具依赖宿主工具链解析与 Windows 路径规范化，目前尚未在 `windows-latest` 真机复现通过；follow-up 是在 Windows runner 去掉 `-skip` 运行，修复发现的路径/工具链差异后移除过滤。Windows snapshot 仍未启用，因为 `test_data/_snapshot/baseline-windows/` 尚未在 Windows 真机生成并提交；待基线存在后可用临时 `VMAKE_HOME` 启用 PR 子集（不得 `-update`）。本轮没有触发远程 CI；Wine 结果不等同于 Windows 真机验收。
+
+## 测试隔离与 Linux CI 门禁
+
+Linux/macOS 的 `.github/workflows/ci.yml` 保留 gofmt、CGO 禁用 build/vet 与作用域单测，并新增 Linux 关键 fixture（`01_simple_c`、`02_with_config`、`03_multi_target`、`05_conditional`、`18_config_header`、`19_config_defines`、`21_root_package`，每个 fixture 使用独立临时状态）、Linux snapshot 子集（`scripts/ci-snapshot-subset.txt`，无 `-update`）、race 核心包（`./pkg/api ./pkg/config ./pkg/kconfig ./pkg/toolchain ./pkg/repo ./internal/scriptfs`）和 coverage 门禁。所有 job 在首个编译/测试前运行 `scripts/ci_preflight.py`，前后运行 `scripts/ci_checkout_guard.py`；单测/snapshot job 用 `scripts/ci_required_tests.py` 输出 skip 清单并阻断必需测试缺失或跳过。覆盖率门禁在 Linux 运行 `sh scripts/coverage.sh`：它在独立临时根执行 `-covermode=atomic` 全作用域测试，记录并校验总加权基线、`pkg/kconfig`/`internal/scriptfs` 及 `pkg/pipeline` 和 `cmd/vmake` 关键文件阈值；阈值失败时退出非 0。Windows 快照/CMake/ARM 仍需真机 runner 验收，Linux 本地结果不替代 Windows 真机结果。
 
 本地 `SetGit` 包通过 `ctx.SourceDir()` 直接使用 `.vmake_deps/src/<canonical-key>/src`，包内无需创建 `src` 符号链接。长路径验收覆盖产物路径；启动外部进程的工作目录需保持在 Windows `MAX_PATH` 范围内，Wine 对超过该范围的工作目录也会启动失败。本轮验证了中文工程根目录，未扩展为任意 Unicode 源文件名或任意第三方工具的编码保证。
 

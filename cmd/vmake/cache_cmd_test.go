@@ -111,3 +111,56 @@ func TestCacheListMalformedCredentialURLsDoNotLeak(t *testing.T) {
 		})
 	}
 }
+
+func TestCacheRemoveYesAndValidation(t *testing.T) {
+	cacheDir := canonicalTempDir(t)
+	t.Setenv("VMAKE_CACHE", cacheDir)
+	t.Setenv("VMAKE_HOME", canonicalTempDir(t))
+	targetURL := "https://example.invalid/cache-target.git"
+	oc := repo.NewObjectCache(cacheDir)
+	repoDir := oc.RepoDir(targetURL)
+	if err := os.MkdirAll(repoDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"layout":1,"url":"` + targetURL + `","refCommits":{},"commits":{}}`
+	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), []byte(meta), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"cache", "remove", "--yes", targetURL}, &stdout, &stderr, runEnv{}); code != 0 {
+		t.Fatalf("cache remove --yes exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Removed cached repository") {
+		t.Fatalf("cache remove output = %q", stdout.String())
+	}
+	if _, err := os.Stat(repoDir); !os.IsNotExist(err) {
+		t.Fatalf("cache remove left %s: %v", repoDir, err)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"cache", "remove", "--yes", "  "}, &stdout, &stderr, runEnv{}); code == 0 {
+		t.Fatal("cache remove accepted an empty URL")
+	}
+	if !strings.Contains(stderr.String(), "non-empty URL") {
+		t.Fatalf("empty URL error = %q", stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"cache", "remove", "--yes", "https://example.invalid/missing.git"}, &stdout, &stderr, runEnv{}); code == 0 {
+		t.Fatal("cache remove accepted a missing namespace")
+	}
+	if !strings.Contains(stderr.String(), "not found") {
+		t.Fatalf("missing cache error = %q", stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"cache", "list"}, &stdout, &stderr, runEnv{}); code != 0 {
+		t.Fatalf("empty cache list exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "No cached repositories") {
+		t.Fatalf("empty cache list output = %q", stdout.String())
+	}
+}

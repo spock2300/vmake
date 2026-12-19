@@ -2,7 +2,7 @@
 
 `~/.vmake` 是 vmake 的默认全局数据目录，存储包仓库索引、扩展和工具链。存储根按以下顺序解析：单次调用显式传入的测试根、`VMAKE_HOME` 环境变量、默认 `$HOME/.vmake`；每次调用（包括 `Execute`/`NewApp`/命令执行）都重新读取 `VMAKE_HOME`，不会在进程启动时固化。`repos/`、`extensions/`、`toolchains/`、`trust.json` 与默认 `cache/` 全部从解析后的存储根派生；`VMAKE_CACHE` 仍优先于 `<存储根>/cache`。测试与 CI 必须把 `VMAKE_HOME` 指向独立临时目录，避免读写真实 `~/.vmake`。远程包以及本地 `SetGit` 包的源码以**每个包一棵浅工作树**的形式物化在项目内的 `.vmake_deps/`（depth=1）；同一上游 URL 的对象另有一份跨工程共享的**内容寻址对象缓存** `~/.vmake/cache/git/`，commit 已缓存的请求从该缓存本地 depth=1 checkout，不再直接向上游重复下载。普通本地包（未 `SetGit`）不使用 `.vmake_deps/`，其源码和补丁直接作用在包目录。
 
-测试和快照必须使用独立的临时主目录和缓存，不能注册仓库到真实的 `~/.vmake`。先清除继承的 Git 定位变量，确认临时根在所有工作树之外，再把 `GIT_CEILING_DIRECTORIES` 设为临时根。具体预检和源码状态核对见 [AGENTS.md](../AGENTS.md#build-and-verify)。
+测试、快照和 CI 必须使用独立的临时主目录和缓存，不能注册仓库到真实的 `~/.vmake`。先清除继承的 Git 定位变量，确认临时根在所有工作树之外，再把 `GIT_CEILING_DIRECTORIES` 设为临时根；快照 harness 为每次运行创建临时 `HOME`/`VMAKE_HOME`/`VMAKE_CACHE`/`TMPDIR`，`test_data/25_subpackage/setup.sh` 也只在传入的 `VMAKE_HOME` 内注册和信任本地 `subtest` 仓库。CI 使用 `scripts/ci_preflight.py`、`scripts/ci_checkout_guard.py` 和 `scripts/ci_required_tests.py`，并在每个 job 前后比较源码检出的 branch/HEAD/index/tracked diff；本地与 CI 覆盖门禁运行 `scripts/coverage.sh`。具体预检和源码状态核对见 [AGENTS.md](../AGENTS.md#build-and-verify)。
 
 ## 目录总览
 
@@ -62,7 +62,7 @@ CLI：`vmake repo add|remove|list|update|trust|untrust`
 
 `inspect --no-targets` 只对已存在的工程、仓库、扩展和信任文件锁加共享锁，不创建锁文件，不访问共享缓存，也不更新 `.gitignore` 或信任记录。它读取受信任扩展的静态定义后即释放扩展锁，不执行插件。依赖缺失时的处理见 [INSPECT.md](INSPECT.md#--no-targets)。
 
-`cliApp.openProject` 通常先取得 `project/.vmake/_locks/project.lock`（独占），再加载解析输入。解析依赖时可能物化源码树，因此同工程命令串行。`doctor` 探测工具链时以 `noStorageLocks` 打开项目，使用离线 dry-run 策略。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
+`cliApp.openProject` 通常先取得 `project/.vmake/_locks/project.lock`（独占），再加载解析输入。解析依赖时可能物化源码树，因此同工程命令串行。`doctor` 探测工具链时以 `noStorageLocks` 打开项目，使用离线只读策略。全局缓存的生命周期锁在构建/读取时共享，在 `clean`/`distclean`/`pkg clean`/`rebuild` 和 `deps sync|update|prune|pin|unpin|fetch` 时独占（`requiresExclusiveStorage`）；`ext update`/`repo update` 不经过该存储会话。同一棵树在同一时间只允许一个物化操作（`tree_<hash>.lock`），每个缓存 bare 仓库的写入与 checkout 由 `cache_<urlhash 前16位>.lock` 串行（不同 URL 不同锁）。构建与 `deps` 写操作在 `Require`/`Configure` 完成后的配置阶段取得所需外部模块容器（`<repo>/<module>` 或 `<repo>`）的 `owner_<sha256(name)>.lock`，并持有到命令结束，而不是整个命令期间。
 
 网络 git 操作默认超时 30 分钟；clone/fetch 在传输阶段把 git 进度实时透传到终端，而 `git ls-remote` 本身没有进度输出。解析依赖或物化包源码的命令（如 `build`/`rebuild`/`deps sync`/`deps update`/`deps pin`/`deps fetch`）会在解析 ref、列举 native 版本或尝试每个源 URL 前先打印一行状态（包名/树键、已知的目标 ref/commit、去凭据源 URL），便于判断当前步骤；实际传给 git 的参数仍使用原始 URL，日志与错误经 `repo.RedactURL` 脱敏；缓存命中时这行也可能出现，但通常不触网。这些状态行与 git 进度都在 `-q` 下静默，`query`/`check-symbols` 固定静默。状态行不是心跳：`git ls-remote`、建立连接和服务端枚举对象期间 git 自身没有输出，可能一直静默到操作完成或触发 `VMAKE_GIT_TIMEOUT`。网络较慢时可提高上限：
 
@@ -275,7 +275,7 @@ vmake config check --all
 vmake build -c sku-a
 ```
 
-`list` 按配置路径排序，用 `*` 标记当前配置，并显示未保存或无法解析的状态，以及读到的 `description` 说明。`describe` 打印当前（或 `-c` 指定）配置的说明，`describe <文本>` 设置或清空（空字符串）该说明。`copy` 原样复制当前（或 `-c` 指定）配置到 `configs/` 下的新文件，不切换、不覆盖已有文件。`use` 验证目标后将选择写入 `.vmake/local.json`（并确保 `.gitignore` 忽略它），不执行构建脚本或解析依赖。`check`（及 `check --all`）严格校验配置中的 `root`/`roots`、全局与包级选项名称/类型/枚举、包可达性以及 dry-run 目标声明。
+`list` 按配置路径排序，用 `*` 标记当前配置，并显示未保存或无法解析的状态，以及读到的 `description` 说明。`describe` 打印当前（或 `-c` 指定）配置的说明，`describe <文本>` 设置或清空（空字符串）该说明。`copy` 原样复制当前（或 `-c` 指定）配置到 `configs/` 下的新文件，不切换、不覆盖已有文件。`use` 验证目标后将选择写入 `.vmake/local.json`（并确保 `.gitignore` 忽略它），不执行构建脚本或解析依赖。`check`（及 `check --all`）严格校验配置中的 `root`/`roots`、全局与包级选项名称/类型/枚举、包可达性以及声明式目标声明。
 
 说明是配置文件顶层的文本（可含换行），最长 200 字符，可为中文；不参与依赖解析，也不进入构建缓存键。空间允许时 TUI 顶部显示一行 `Description`，按 `D` 或点击该行编辑，随 `Ctrl+S` 与其他修改一起保存。`F1` 查看帮助，`u` 列出单元，`Ctrl+D` 预览差异并用 Enter 定位。保存成功后退出；写入失败保留草稿。若选择器、叶文件或继承链被外部修改，可用 Esc 返回，或按小写 `l` 后 `y` 确认放弃草稿并重载，`q` 放弃退出。重载失败不替换草稿。TUI 保存采用稀疏意图模式：只持久化显式覆盖的选项，按 `R` 可恢复默认/派生值并从配置中移除显式项；CLI 可用 `vmake config --unset/-u <[pkg:]option>` 移除显式覆盖。
 

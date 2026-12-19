@@ -46,7 +46,7 @@ for arg in "$@"; do
 done
 if [ "$stage" = "$VMAKE_INTERRUPT_STAGE" ] && [ -f "$VMAKE_INTERRUPT_PROJECT/block" ]; then
  echo $$ > "$VMAKE_INTERRUPT_PROJECT/ready.$$"
- /bin/sh -c 'sleep 2; echo late > "$VMAKE_INTERRUPT_PROJECT/late"' &
+ /bin/sh -c 'echo $$ > "$VMAKE_INTERRUPT_PROJECT/child.$$"; sleep 2; echo late > "$VMAKE_INTERRUPT_PROJECT/late"' &
  wait
 fi
 exec REAL "$@"
@@ -59,7 +59,7 @@ exec REAL "$@"
 				workerBody := `#!/bin/sh
 if [ -f "$VMAKE_INTERRUPT_PROJECT/block" ]; then
  echo $$ > "$VMAKE_INTERRUPT_PROJECT/ready.$$"
- /bin/sh -c 'sleep 2; echo late > "$VMAKE_INTERRUPT_PROJECT/late"' &
+ /bin/sh -c 'echo $$ > "$VMAKE_INTERRUPT_PROJECT/child.$$"; sleep 2; echo late > "$VMAKE_INTERRUPT_PROJECT/late"' &
  wait
 fi
 `
@@ -98,7 +98,7 @@ func Main(p *api.Package) {
 				args := []string{"build", "-i", "-k", "-j2"}
 				env := []string{"VMAKE_TEST_EXT_DIR=" + home, "VMAKE_CACHE=" + filepath.Join(dir, "cache"), "VMAKE_TRUST_ALL=1", "VMAKE_INTERRUPT_PROJECT=" + project, "VMAKE_INTERRUPT_STAGE=" + stage}
 				cmd := newSubprocess(t, "TestExtensionBootstrapChild", project, env, args...)
-				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				configureTestProcessGroup(cmd)
 				var out bytes.Buffer
 				cmd.Stdout = &out
 				cmd.Stderr = &out
@@ -109,9 +109,9 @@ func Main(p *api.Package) {
 				go func() { done <- cmd.Wait() }()
 				var pids []int
 				t.Cleanup(func() {
-					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-					for _, pid := range pids {
-						_ = syscall.Kill(-pid, syscall.SIGKILL)
+					_ = killTestProcessGroup(cmd)
+					for _, pid := range append(append([]int(nil), pids...), readRecordedPIDs(project, "ready.*", "child.*")...) {
+						_ = syscall.Kill(pid, syscall.SIGKILL)
 					}
 				})
 				expected := 1
@@ -175,7 +175,7 @@ func Main(p *api.Package) {
 				case <-time.After(time.Second):
 					t.Fatal("project lock remained held")
 				}
-				time.Sleep(2200 * time.Millisecond)
+				waitProcessesGone(t, readRecordedPIDs(project, "ready.*", "child.*"), 3*time.Second)
 				for _, name := range []string{"late", "later", "installed-hook"} {
 					if _, err := os.Stat(filepath.Join(project, name)); !os.IsNotExist(err) {
 						t.Fatalf("unexpected %s after cancellation: %v\n%s", name, err, out.String())

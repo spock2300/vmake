@@ -10,29 +10,35 @@ permissions:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
+    name: unit (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            unit: true
-          - os: macos-latest
-            unit: true
+        os: [ubuntu-latest, macos-latest]
     env:
       CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v4
+
+      - name: Prepare isolated test environment
+        shell: bash
+        run: python3 scripts/ci_preflight.py
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Capture source checkout state
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py capture "$RUNNER_TEMP/vmake-ci-env/guard"
+
       - name: Format check
+        shell: bash
         run: |
+          set -eu
           unformatted=$(gofmt -l cmd internal pkg test_data/_snapshot)
           if [ -n "$unformatted" ]; then
             echo "The following Go files are not gofmt-formatted:"
@@ -41,28 +47,28 @@ jobs:
           fi
 
       - name: Build
+        shell: bash
         run: go build -o vmake ./cmd/vmake
 
       - name: Vet
+        shell: bash
         run: go vet ./cmd/vmake/... ./pkg/... ./internal/...
 
       - name: Unit tests
-        if: matrix.unit
         id: unit
         continue-on-error: true
+        shell: bash
         run: |
           set -o pipefail
-          go test ./cmd/vmake/... ./pkg/... ./internal/... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+          mkdir -p "$VMAKE_CI_ROOT/logs"
+          go test -json -count=1 ./cmd/vmake/... ./pkg/... ./internal/... 2>&1 | tee "$VMAKE_CI_ROOT/logs/go-test.json"
 
-      - name: Report unit test failures
-        if: matrix.unit && steps.unit.outcome == 'failure'
+      - name: Audit unit tests, skip list, and required Git-boundary regressions
+        if: always()
+        shell: bash
         run: |
-          awk '
-            /^--- FAIL/ { show = 4 }
-            show > 0 { print "::error::" $0; show--; next }
-            /^(FAIL|panic:|internal compiler error)/ { print "::error::" $0 }
-          ' "$RUNNER_TEMP/go-test.log" | head -100
-          exit 1
+          python3 scripts/ci_required_tests.py "$VMAKE_CI_ROOT/logs/go-test.json" \
+            --unit-outcome "${{ steps.unit.outcome }}"
 
       - name: Integration (simple C build)
         working-directory: test_data/01_simple_c
@@ -73,3 +79,241 @@ jobs:
         run: |
           ../../vmake build
           ../../vmake test
+
+      - name: Verify source checkout state
+        if: always()
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py verify "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Preserve checkout evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-guard-test-${{ matrix.os }}
+          path: ${{ runner.temp }}/vmake-ci-env/guard
+          if-no-files-found: ignore
+
+  fixtures-linux:
+    name: Linux key fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare isolated test environment
+        shell: bash
+        run: python3 scripts/ci_preflight.py
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Capture source checkout state
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py capture "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Build vmake
+        shell: bash
+        run: go build -o vmake ./cmd/vmake
+
+      - name: Run key local fixtures with isolated state
+        shell: bash
+        run: |
+          set -eu
+          for fixture in 01_simple_c 02_with_config 03_multi_target 05_conditional 18_config_header 19_config_defines 21_root_package; do
+            root="$VMAKE_CI_ROOT/fixtures/$fixture"
+            mkdir -p "$root/home" "$root/vmake-home" "$root/cache" "$root/tmp"
+            echo "::group::fixture $fixture"
+            (
+              cd "test_data/$fixture"
+              env \
+                HOME="$root/home" \
+                USERPROFILE="$root/home" \
+                VMAKE_HOME="$root/vmake-home" \
+                VMAKE_CACHE="$root/cache" \
+                TMPDIR="$root/tmp" \
+                TMP="$root/tmp" \
+                TEMP="$root/tmp" \
+                GIT_CEILING_DIRECTORIES="$root" \
+                ../../vmake build
+            )
+            if [ "$fixture" = "03_multi_target" ]; then
+              (
+                cd test_data/03_multi_target
+                env \
+                  HOME="$root/home" \
+                  USERPROFILE="$root/home" \
+                  VMAKE_HOME="$root/vmake-home" \
+                  VMAKE_CACHE="$root/cache" \
+                  TMPDIR="$root/tmp" \
+                  TMP="$root/tmp" \
+                  TEMP="$root/tmp" \
+                  GIT_CEILING_DIRECTORIES="$root" \
+                  ../../vmake test
+              )
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: Verify source checkout state
+        if: always()
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py verify "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Preserve checkout evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-guard-fixtures-linux
+          path: ${{ runner.temp }}/vmake-ci-env/guard
+          if-no-files-found: ignore
+
+  snapshot-linux:
+    name: Linux snapshot subset
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare isolated test environment
+        shell: bash
+        run: python3 scripts/ci_preflight.py
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Capture source checkout state
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py capture "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Build vmake
+        shell: bash
+        run: go build -o vmake ./cmd/vmake
+
+      - name: Run snapshot subset (no -update)
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p "$VMAKE_CI_ROOT/logs"
+          cd test_data/_snapshot
+          status=0
+          go test -json -count=1 \
+            -run '^TestSnapshotsTestData/(01_simple_c|02_with_config|03_multi_target|05_conditional|18_config_header|19_config_defines|21_root_package)$' \
+            > "$VMAKE_CI_ROOT/logs/snapshot.json" 2>&1 || status=$?
+          outcome=success
+          if [ "$status" -ne 0 ]; then
+            outcome=failure
+          fi
+          audit=0
+          python3 ../../scripts/ci_required_tests.py "$VMAKE_CI_ROOT/logs/snapshot.json" \
+            --unit-outcome "$outcome" \
+            --expect-file ../../scripts/ci-snapshot-subset.txt || audit=$?
+          if [ "$status" -ne 0 ] || [ "$audit" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Verify source checkout state
+        if: always()
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py verify "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Preserve checkout evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-guard-snapshot-linux
+          path: ${{ runner.temp }}/vmake-ci-env/guard
+          if-no-files-found: ignore
+
+  race-linux:
+    name: Linux race core packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare isolated test environment
+        shell: bash
+        run: python3 scripts/ci_preflight.py
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Capture source checkout state
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py capture "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Race tests (core packages)
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -count=1 ./pkg/api ./pkg/config ./pkg/kconfig ./pkg/toolchain ./pkg/repo ./internal/scriptfs
+
+      - name: Verify source checkout state
+        if: always()
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py verify "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Preserve checkout evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-guard-race-linux
+          path: ${{ runner.temp }}/vmake-ci-env/guard
+          if-no-files-found: ignore
+
+  coverage-linux:
+    name: Linux coverage gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare isolated test environment
+        shell: bash
+        run: python3 scripts/ci_preflight.py
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Capture source checkout state
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py capture "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Install coverage test prerequisites
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ make git
+
+      - name: Run coverage thresholds
+        shell: bash
+        env:
+          VMAKE_COVERAGE_TMPROOT: ${{ runner.temp }}/vmake-ci-env/coverage
+        run: sh scripts/coverage.sh
+
+      - name: Verify source checkout state
+        if: always()
+        shell: bash
+        run: python3 scripts/ci_checkout_guard.py verify "$RUNNER_TEMP/vmake-ci-env/guard"
+
+      - name: Preserve checkout evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-guard-coverage-linux
+          path: ${{ runner.temp }}/vmake-ci-env/guard
+          if-no-files-found: ignore

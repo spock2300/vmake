@@ -3,6 +3,14 @@ set -e
 
 cd "$(dirname "$0")"
 
+: "${VMAKE_HOME:?VMAKE_HOME must point to an isolated vmake storage root for this fixture}"
+case "$VMAKE_HOME" in
+	/*) ;;
+	*) echo "VMAKE_HOME must be an absolute path: $VMAKE_HOME" >&2; exit 1 ;;
+esac
+mkdir -p "$VMAKE_HOME"
+export VMAKE_HOME
+
 VMAKE=${VMAKE:-../../vmake}
 REPO_NAME=subtest
 
@@ -22,7 +30,11 @@ git -C .fixture/work clone -q --bare . "$(pwd)/.fixture/mother.git"
 rm -rf .fixture/work
 
 URL="file://$(pwd)/.fixture/{name}.git"
-if [ ! -f "$HOME/.vmake/repos/$REPO_NAME/repo.json" ]; then
-	$VMAKE repo add --native "$REPO_NAME" "$URL"
+REPO_CONFIG="$VMAKE_HOME/repos/$REPO_NAME/repo.json"
+if [ -f "$REPO_CONFIG" ] && ! grep -Fq "\"url\": \"$URL\"" "$REPO_CONFIG"; then
+	"$VMAKE" repo remove "$REPO_NAME"
 fi
-$VMAKE repo trust "$REPO_NAME"
+if [ ! -f "$REPO_CONFIG" ]; then
+	"$VMAKE" repo add --native "$REPO_NAME" "$URL"
+fi
+"$VMAKE" repo trust "$REPO_NAME"

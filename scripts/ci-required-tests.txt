@@ -1,0 +1,16 @@
+# Issue 09 Git-boundary and test-isolation regressions (missing, skipped or failed = job failure).
+github.com/spock2300/vmake/cmd/vmake:TestManifestDoesNotTouchEnclosingRepo
+github.com/spock2300/vmake/cmd/vmake:TestManifestPathModuleRoundTrip
+github.com/spock2300/vmake/cmd/vmake:TestCommandProcessBoundaryRefusesTempInsideWorktree
+github.com/spock2300/vmake/cmd/vmake:TestCommandProcessBoundaryProjectCeiling
+github.com/spock2300/vmake/cmd/vmake:TestCommandProcessBoundaryGitEnvironment
+github.com/spock2300/vmake/cmd/vmake:TestCommandProcessBoundary
+github.com/spock2300/vmake/cmd/vmake:TestCheckoutLocalSkipsManagedGitSourceInsteadOfCheckingOutProjectRepo
+github.com/spock2300/vmake/pkg/repo:TestURLReadsOrigin
+github.com/spock2300/vmake/pkg/repo:TestManagedGitDoesNotReadEnclosingWorktree
+github.com/spock2300/vmake/pkg/repo:TestGitProjectCeilingPreservesInheritedPaths
+github.com/spock2300/vmake/pkg/repo:TestCheckoutProjectWorktree
+github.com/spock2300/vmake/pkg/repo:TestProjectRejectsSharedEnclosingGitDirectory
+github.com/spock2300/vmake/pkg/pipeline:TestManifestLocalProvenanceUsesProjectWorktrees
+github.com/spock2300/vmake/pkg/pipeline:TestManifestSkipsUnrestorableLocalEntries
+github.com/spock2300/vmake/pkg/pipeline:TestValidateSourceLinkRequiresIndependentWorktreeRoot

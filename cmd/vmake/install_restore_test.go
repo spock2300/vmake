@@ -23,7 +23,7 @@ func TestFailedInstallRestoresLastDelivery(t *testing.T) {
 	setScript := func(hook string) {
 		imports := `"github.com/spock2300/vmake/pkg/api"`
 		if strings.Contains(hook, "os.WriteFile") {
-			imports += `; "os"; "time"`
+			imports += `; "os"`
 		}
 		writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import (`+imports+`)
@@ -78,31 +78,32 @@ func Main(p *api.Package) {
 		t.Helper()
 		ready := filepath.Join(root, "ready-"+filepath.Base(targetPrefix))
 		_ = os.Remove(ready)
-		setScript(fmt.Sprintf(`if err:=os.WriteFile(%q,[]byte("ready"),0600); err!=nil {panic(err)}; time.Sleep(time.Minute)`, ready))
+		setScript(fmt.Sprintf(`if err:=os.WriteFile(%q,[]byte("ready"),0600); err!=nil {panic(err)}; ch := make(chan struct{}); <-ch`, ready))
 		args := []string{"build", "-i", "-y", "--toolchain", "healthy"}
 		if targetPrefix != "" {
 			args = append(args, "--prefix", targetPrefix)
 		}
 		child := newSubprocess(t, "TestExtensionBootstrapChild", project, []string{"VMAKE_TRUST_ALL=1", "VMAKE_TEST_EXT_DIR=" + state}, args...)
+		configureTestProcessGroup(child)
 		var output bytes.Buffer
 		child.Stdout, child.Stderr = &output, &output
 		if err := child.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = child.Process.Kill() })
+		t.Cleanup(func() { _ = killTestProcessGroup(child) })
 		deadline := time.Now().Add(60 * time.Second)
 		for {
 			if _, err := os.Stat(ready); err == nil {
 				break
 			}
 			if time.Now().After(deadline) {
-				_ = child.Process.Kill()
+				_ = killTestProcessGroup(child)
 				_ = child.Wait()
 				t.Fatalf("install hook did not start: %s", output.String())
 			}
 			time.Sleep(25 * time.Millisecond)
 		}
-		if err := child.Process.Kill(); err != nil {
+		if err := killTestProcessGroup(child); err != nil {
 			t.Fatal(err)
 		}
 		if err := child.Wait(); err == nil {

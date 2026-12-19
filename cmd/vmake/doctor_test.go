@@ -244,7 +244,7 @@ func Tag() string { return "ok" }
 			}`,
 			"buildlib/testonly/only_test.go": `package testonly
 import "testing"
-func TestDummy(t *testing.T) {}
+func TestFixtureOnly(t *testing.T) {}
 `,
 		})
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")

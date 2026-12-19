@@ -133,12 +133,28 @@ _Avoid_: 隐藏开关, 私有宏, 底层参数
 _Avoid_: 构建插件, 规则库, Go 模块, 外部库
 
 **脚本 watchdog** (script watchdog):
-围绕一次命令调用与生命周期回调记录活动状态的进程级取消机制；它为单次回调提供可选墙钟上限，并在非协作回调阻塞时完成报告终态与受控退出。
+围绕一次命令调用与生命周期回调记录活动状态的进程级取消机制；它为单次回调提供可选墙钟上限，并在非协作回调阻塞时先完成报告终态再受控硬取消。
 _Avoid_: OS 沙箱, goroutine 杀死
 
 **受控解释器** (controlled interpreter):
 供构建脚本和插件使用的受限标准库绑定；脚本保留声明、读取与受控命令能力，同时把进程退出、原始 syscall、`flag`/`testing` 入口、真实 `log` Fatal 日志器和进程目录切换转为脚本错误。
 _Avoid_: unrestricted 解释器, OS 沙箱
+
+**只读检查（受限解释器）** (read-only inspection / restricted interpreter):
+查询命令对 `Main`/`OnConfig`/`OnBuild` 等脚本阶段使用的受限标准库与 API 绑定；拒绝写盘、进程执行、网络客户端、切目录、退出及其它有副作用的 API/宿主方法，并以 `read-only inspection` 错误失败。它是解释器能力限制而不是 OS 沙箱或文件系统隔离，仍只应检查可信项目。
+_Avoid_: OS 沙箱, dry-run 模式, 只读文件系统, 查询时执行副作用
+
+**脚本超时与硬取消** (script timeout and watchdog hard cancel):
+`--script-timeout` 限制单个解释回调（包括其子进程）的墙钟时间；到期时当前 build/test 报告先原子收尾为 `failed`（诊断 `VMAKE_E_SCRIPT_TIMEOUT`），再由进程级 watchdog 受控退出。SIGINT/SIGTERM 先取消外部命令并在宽限期后把未协作回调的报告收尾为 `cancelled`。硬取消只发生在报告收尾之后，不是 OS 沙箱或 goroutine 杀死。
+_Avoid_: goroutine 取消, 信号强杀, 无终态退出
+
+**信任绑定（URL 绑定）** (trust binding / URL binding):
+包仓库与扩展仓库信任记录按非空且完全匹配的仓库 URL（registry origin、native URL 模板或扩展 origin）绑定；缺失、不可读或空 URL 以及旧无 URL 记录一律 fail-closed，迁移需显式重新 `trust --url`。更新保持信任，remove/untrust 撤销；`VMAKE_TRUST_ALL=1` 只在隔离 `VMAKE_HOME` 下生效并打印警告。
+_Avoid_: 按名称信任, name-only trust, commit 绑定, 信任工作树状态
+
+**隔离存储根** (`VMAKE_HOME` / isolated storage root):
+覆盖默认 `$HOME/.vmake` 的全局存储根环境变量，每次调用（包括 `NewApp`）重新读取。测试与 CI 必须把 `VMAKE_HOME`、`VMAKE_CACHE`、`HOME`、临时目录及 Git 发现上限放在仓库外的一次性根内，绝不读写 live `~/.vmake`。
+_Avoid_: 测试 HOME, 共享 trust.json, 进程启动时固定存储根
 
 **脚本导出表** (script exports):
 模块容器在 `vmake.json` 中声明的对外可导入脚本辅助包白名单；未声明或未列入的脚本辅助包跨容器默认私有。
