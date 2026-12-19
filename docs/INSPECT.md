@@ -46,9 +46,27 @@ evaluation. Read-only bindings expose explicit data-only wrappers for
 multipart temp files or render to a writer (`Request.ParseMultipartForm`,
 `Request.Write`/`WriteProxy`, `Response.Write`, `Header.Write`, template
 `Execute`/`Parse*`) fail with `read-only inspection` without touching `TMPDIR`
-or the project tree. In ordinary trusted builds `log.Logger.Fatal*` still
-fails with the generic script-disallowed error rather than the read-only
-wording.
+or the project tree. `toolchain.Manager` is replaced by a deny-all wrapper:
+`RegisterRepo`, `SelectToolchain`, `GetToolchain`, `ListToolchains`,
+`RegisterToolchain`, `ResolveToolPath` and all other Manager methods fail with
+`read-only inspection`, so read-only queries cannot trigger toolchain
+installation, archive extraction, git-lfs, subprocesses or network downloads;
+pure toolchain data/read helpers (`Toolchain`, `ToolchainDef`, `Tools`,
+`LoadToolchainDef`, `ScanRepoToolchains`, `ValidateToolchain`,
+`ResolveToolPath`, `GetBuiltinHost`) remain available. The HTTP data wrappers
+match standard `net/http` pure semantics (`Header` canonicalization and
+`Get`/`Set`/`Add`/`Values`/`Del`/`Clone`; `BasicAuth`/`SetBasicAuth`;
+`Cookie`/`Cookies`/`CookiesNamed`/`AddCookie`, `Cookie.String`/`Valid`,
+`Response.Cookies`/`Location`; `ParseCookie`/`ParseSetCookie`,
+`CanonicalHeaderKey`, `NewRequest`/`NewRequestWithContext`; and in-memory
+`ParseForm`/`FormValue`/`PostFormValue`, which parses multipart value parts
+without creating temporary files). All other exposed `api`, `toolchain` and
+stdlib types were audited: declaration/data methods stay in-memory or read-only,
+while host execution/write methods are gated or wrapped. In ordinary trusted
+builds `log.Logger.Fatal*` still fails with the generic script-disallowed error
+rather than the read-only wording. A read-only violation inside a background
+goroutine terminates the process with a Go panic stack trace (non-zero and
+containing `read-only inspection`) rather than a clean diagnostic.
 
 Query-time repository trust checks are read-only: an already trusted repository
 is accepted, but an untrusted remote script fails with the `vmake repo trust`

@@ -80,6 +80,104 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 	}
 }
 
+func TestReadOnlyHTTPWrappersMatchStandardSemantics(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"build.go": `package main
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	h := http.Header{}
+	h.Set("content-type", "application/json")
+	h.Add("x-test", "one")
+	h.Add("X-Test", "two")
+	cloned := h.Clone()
+	h.Del("content-type")
+	h.Set("content-type", "text/plain")
+	hv := strings.Join(h.Values("x-test"), ",")
+	cloneGet := cloned.Get("Content-Type")
+	afterDel := h.Get("Content-Type")
+	hd := http.Header{"A": []string{"1"}}
+	hd.Del("a")
+	delEmpty := hd.Get("A")
+
+	req := &http.Request{Header: http.Header{}}
+	req.SetBasicAuth("user", "pa:ss")
+	bu, bp, bok := req.BasicAuth()
+	head := req.Header.Get("authorization")
+	lower := &http.Request{Header: http.Header{"Authorization": []string{"basic dXNlcjpwYXNz"}}}
+	lu, lp, lok := lower.BasicAuth()
+	bad := &http.Request{Header: http.Header{"Authorization": []string{"Bearer xx"}}}
+	_, _, badok := bad.BasicAuth()
+
+	creq := &http.Request{Header: http.Header{}}
+	creq.AddCookie(&http.Cookie{Name: "session", Value: "abc", Path: "/", Secure: true, HttpOnly: true})
+	cookie, cerr := creq.Cookie("session")
+	_, missingErr := creq.Cookie("missing")
+	cookies := creq.Cookies()
+	cookieStr := cookie.String()
+	cookieValid := cookie.Valid() == nil
+	cookieValidStr := (&http.Cookie{Name: "k", Value: "v", MaxAge: 60, SameSite: http.SameSiteLaxMode}).String()
+	invalidCookieErr := (&http.Cookie{Name: "bad name", Value: "v"}).Valid() != nil
+
+	resp := &http.Response{Header: http.Header{}}
+	resp.Header.Add("Set-Cookie", "sid=xyz; Path=/; HttpOnly")
+	rc := resp.Cookies()
+
+	formReq := &http.Request{
+		Method: "POST",
+		Header: http.Header{"Content-Type": []string{"application/x-www-form-urlencoded"}},
+		Body: io.NopCloser(strings.NewReader("a=body&b=two")),
+		URL: &url.URL{RawQuery: "a=query&q=qv"},
+	}
+	fv := formReq.FormValue("a")
+	pv := formReq.PostFormValue("a")
+	qv := formReq.FormValue("q")
+
+	m := "--B\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nvalue1\r\n--B--\r\n"
+	mreq := &http.Request{
+		Method: "POST",
+		Header: http.Header{"Content-Type": []string{"multipart/form-data; boundary=B"}},
+		Body: io.NopCloser(strings.NewReader(m)),
+	}
+	mfv := mreq.FormValue("field")
+
+	pf := &http.Request{
+		Method: "POST",
+		Header: http.Header{"Content-Type": []string{"application/x-www-form-urlencoded"}},
+		Body: io.NopCloser(strings.NewReader("x=1")),
+		URL: &url.URL{RawQuery: "y=2"},
+	}
+	pfErr := pf.ParseForm()
+	pfv := pf.Form.Get("x") + "," + pf.Form.Get("y")
+
+	desc := fmt.Sprintf("hdr=%s/%s/%s/%s/%s/%s; auth=%s/%s/%v/%s/%s/%v/%v/%v/%v; cookie=%s/%s/%v/%v/%s/%v/%s/%v; resp=%d/%s/%v; form=%s/%s/%s/%s/%s/%v/%s",
+		cloneGet, afterDel, hv, h.Get("X-Test"), delEmpty, strings.Join(cloned.Values("x-test"), ","),
+		bu, bp, bok, head, lu, lok, badok, lu == "user" && lp == "pass", bu == "user" && bp == "pa:ss",
+		cookie.Name, cookie.Value, cerr == nil, cookieValid, cookieValidStr, invalidCookieErr, cookie.String(), missingErr != nil,
+		len(rc), rc[0].Name, rc[0].HttpOnly,
+		fv, pv, qv, mfv, pfv, pfErr == nil, cookies[0].String())
+	p.SetDescription(desc)
+}`})
+	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	normal, err := LoadBuildScript(src)
+	if err != nil {
+		t.Fatalf("LoadBuildScript: %v", err)
+	}
+	readOnly, err := InspectBuildScript(&src, nil)
+	if err != nil {
+		t.Fatalf("InspectBuildScript: %v", err)
+	}
+	if readOnly.Description() != normal.Description() {
+		t.Fatalf("read-only HTTP semantics differ from standard Go:\nread-only: %s\nnormal:    %s", readOnly.Description(), normal.Description())
+	}
+}
+
 func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 	for name, tc := range map[string]struct {
 		imports string

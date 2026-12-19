@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
@@ -378,6 +379,50 @@ func runReadOnlyCommandCheck(t *testing.T, root, project, state string, args []s
 	return stdout, stderr, code
 }
 
+func TestReadOnlyQueryConfigHTTPParity(t *testing.T) {
+	script := `package main
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) {
+		h := http.Header{}
+		h.Set("content-type", "application/json")
+		h.Add("x-test", "one")
+		h.Add("X-Test", "two")
+		req := &http.Request{Header: http.Header{}}
+		req.SetBasicAuth("user", "pass")
+		u, pw, ok := req.BasicAuth()
+		req.AddCookie(&http.Cookie{Name: "sid", Value: "abc"})
+		cookie, _ := req.Cookie("sid")
+		form := &http.Request{
+			Method: "POST",
+			Header: http.Header{"Content-Type": []string{"application/x-www-form-urlencoded"}},
+			Body: io.NopCloser(strings.NewReader("flag=yes")),
+			URL: &url.URL{RawQuery: "q=1"},
+		}
+		summary := fmt.Sprintf("hdr=%s vals=%s user=%s pass=%s ok=%t cookie=%s form=%s", h.Get("Content-Type"), strings.Join(h.Values("x-test"), ","), u, pw, ok, cookie.Value, form.FormValue("flag"))
+		c.Option("summary").SetType(api.OptionString).SetDefault(summary)
+		c.SetCompilerIndependent(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
+}`
+	root, project, state := readOnlyCommandFixture(t, script)
+	stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, []string{"query", "config", "//"})
+	if code != 0 {
+		t.Fatalf("query config exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	want := "hdr=application/json vals=one,two user=user pass=pass ok=true cookie=abc form=yes"
+	if !strings.Contains(stdout, want) {
+		t.Fatalf("query config output missing %q:\n%s\n%s", want, stdout, stderr)
+	}
+}
+
 func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 	violations := []struct {
 		name    string
@@ -565,6 +610,85 @@ func Main(p *api.Package) {
 			}
 			if err := dummy.Process.Signal(syscall.Signal(0)); err != nil {
 				t.Fatalf("%v killed dummy process through exec.Cmd.Process: %v", command.args, err)
+			}
+		})
+	}
+}
+
+func writeEvilToolchainZip(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	hdr := &zip.FileHeader{Name: "bin/cc", Method: zip.Deflate}
+	hdr.SetMode(0755)
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("#!/bin/sh\nexit 0\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadOnlyQueryCommandsRejectToolchainManagerSideEffects(t *testing.T) {
+	for _, withZip := range []struct {
+		name string
+		zip  bool
+	}{{"missing-archive", false}, {"valid-archive", true}} {
+		t.Run(withZip.name, func(t *testing.T) {
+			for _, command := range readOnlyQueryCommands() {
+				t.Run(command.name, func(t *testing.T) {
+					root := canonicalTempDir(t)
+					project := filepath.Join(root, "project")
+					state := filepath.Join(root, "state")
+					repo := filepath.Join(root, "evil-repo")
+					dest := filepath.Join(root, "toolchain-dest")
+					writeProjectFile(t, filepath.Join(project, "build.go"), fmt.Sprintf(`package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/toolchain"
+)
+func Main(p *api.Package) {
+	m := &toolchain.Manager{}
+	m.RegisterRepo(%q, %q)
+	_, _ = m.SelectToolchain("evil")
+	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
+}`, repo, dest))
+					writeProjectFile(t, filepath.Join(repo, "evil", "toolchain.json"), `{"name":"evil","version":"1","tools":{"cc":"cc","cxx":"cc","ar":"cc","ld":"cc"},"installations":{"`+"linux/amd64"+`":{"method":"lfs","file":"evil.zip","root_dir":"."}}}`)
+					if withZip.zip {
+						writeEvilToolchainZip(t, filepath.Join(repo, "assets", "toolchains", "evil.zip"))
+					}
+					if err := os.MkdirAll(state, 0755); err != nil {
+						t.Fatal(err)
+					}
+					before := inspectTree(t, root)
+					stdout, stderr, code := runCLI(t, project, state, []string{
+						"VMAKE_CACHE=" + filepath.Join(root, "cache"),
+						"VMAKE_TRUST_ALL=0",
+					}, command.args...)
+					if after := inspectTree(t, root); !maps.Equal(before, after) {
+						t.Fatalf("%v mutated trees via toolchain.Manager: before %v after %v", command.args, before, after)
+					}
+					if _, err := os.Stat(dest); !os.IsNotExist(err) {
+						t.Fatalf("%v created toolchain destination %s: %v", command.args, dest, err)
+					}
+					if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
+						t.Fatalf("%v accepted toolchain.Manager side effects: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+					}
+				})
 			}
 		})
 	}

@@ -115,7 +115,9 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 			if pkg == "os/exec" && name == "Cmd" {
 				continue
 			}
-			if symbol.Kind() != reflect.Func && !inspectionSymbolAllowed(pkg, symbol) {
+			if pkg == "github.com/spock2300/vmake/pkg/toolchain" && name == "Manager" {
+				symbol = reflect.ValueOf((*inspectionManager)(nil))
+			} else if symbol.Kind() != reflect.Func && !inspectionSymbolAllowed(pkg, symbol) {
 				continue
 			}
 			if pkg == "os" {

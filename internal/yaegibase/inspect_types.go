@@ -4,8 +4,13 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,46 +18,30 @@ import (
 type inspectionHeader map[string][]string
 
 func (h inspectionHeader) Get(key string) string {
-	if h == nil {
-		return ""
-	}
-	if values := h[key]; len(values) > 0 {
-		return values[0]
-	}
-	return ""
+	return textproto.MIMEHeader(h).Get(key)
 }
 
 func (h inspectionHeader) Values(key string) []string {
-	if h == nil {
-		return nil
-	}
-	return append([]string(nil), h[key]...)
+	return textproto.MIMEHeader(h).Values(key)
 }
 
 func (h inspectionHeader) Set(key, value string) {
-	if h != nil {
-		h[key] = []string{value}
-	}
+	textproto.MIMEHeader(h).Set(key, value)
 }
 
 func (h inspectionHeader) Add(key, value string) {
-	if h != nil {
-		h[key] = append(h[key], value)
-	}
+	textproto.MIMEHeader(h).Add(key, value)
 }
 
 func (h inspectionHeader) Del(key string) {
-	if h != nil {
-		delete(h, key)
-	}
+	textproto.MIMEHeader(h).Del(key)
 }
 
 func (h inspectionHeader) Clone() inspectionHeader {
-	out := make(inspectionHeader, len(h))
-	for key, values := range h {
-		out[key] = append([]string(nil), values...)
+	if h == nil {
+		return nil
 	}
-	return out
+	return inspectionHeader(http.Header(h).Clone())
 }
 
 func (h inspectionHeader) Write(io.Writer) error {
@@ -63,35 +52,203 @@ func (h inspectionHeader) WriteSubset(io.Writer, map[string]bool) error {
 	panic(inspectionDenied("net/http.Header.WriteSubset"))
 }
 
+type inspectionSameSite int
+
+const (
+	inspectionSameSiteDefaultMode inspectionSameSite = iota + 1
+	inspectionSameSiteLaxMode
+	inspectionSameSiteStrictMode
+	inspectionSameSiteNoneMode
+)
+
 type inspectionCookie struct {
 	Name        string
 	Value       string
+	Quoted      bool
 	Path        string
 	Domain      string
 	Expires     time.Time
-	Raw         string
 	RawExpires  string
 	MaxAge      int
 	Secure      bool
 	HttpOnly    bool
-	SameSite    int
+	SameSite    inspectionSameSite
 	Partitioned bool
-	Quoted      bool
+	Raw         string
 	Unparsed    []string
 }
 
-func (c *inspectionCookie) String() string {
+func (c *inspectionCookie) toHTTP() *http.Cookie {
 	if c == nil {
+		return nil
+	}
+	return &http.Cookie{
+		Name:        c.Name,
+		Value:       c.Value,
+		Quoted:      c.Quoted,
+		Path:        c.Path,
+		Domain:      c.Domain,
+		Expires:     c.Expires,
+		RawExpires:  c.RawExpires,
+		MaxAge:      c.MaxAge,
+		Secure:      c.Secure,
+		HttpOnly:    c.HttpOnly,
+		SameSite:    http.SameSite(c.SameSite),
+		Partitioned: c.Partitioned,
+		Raw:         c.Raw,
+		Unparsed:    append([]string(nil), c.Unparsed...),
+	}
+}
+
+func inspectionCookieFromHTTP(c *http.Cookie) *inspectionCookie {
+	if c == nil {
+		return nil
+	}
+	return &inspectionCookie{
+		Name:        c.Name,
+		Value:       c.Value,
+		Quoted:      c.Quoted,
+		Path:        c.Path,
+		Domain:      c.Domain,
+		Expires:     c.Expires,
+		RawExpires:  c.RawExpires,
+		MaxAge:      c.MaxAge,
+		Secure:      c.Secure,
+		HttpOnly:    c.HttpOnly,
+		SameSite:    inspectionSameSite(c.SameSite),
+		Partitioned: c.Partitioned,
+		Raw:         c.Raw,
+		Unparsed:    append([]string(nil), c.Unparsed...),
+	}
+}
+
+func (c *inspectionCookie) String() string {
+	if c == nil || !inspectionIsToken(c.Name) {
 		return ""
 	}
-	return c.Name + "=" + c.Value
+	const extraCookieLength = 110
+	var b strings.Builder
+	b.Grow(len(c.Name) + len(c.Value) + len(c.Domain) + len(c.Path) + extraCookieLength)
+	b.WriteString(c.Name)
+	b.WriteByte('=')
+	b.WriteString(inspectionSanitizeCookieValue(c.Value, c.Quoted))
+	if c.Path != "" {
+		b.WriteString("; Path=")
+		b.WriteString(inspectionSanitizeCookiePath(c.Path))
+	}
+	if c.Domain != "" && inspectionValidCookieDomain(c.Domain) {
+		d := c.Domain
+		if d[0] == '.' {
+			d = d[1:]
+		}
+		b.WriteString("; Domain=")
+		b.WriteString(d)
+	}
+	var buf [len(http.TimeFormat)]byte
+	if inspectionValidCookieExpires(c.Expires) {
+		b.WriteString("; Expires=")
+		b.Write(c.Expires.UTC().AppendFormat(buf[:0], http.TimeFormat))
+	}
+	if c.MaxAge > 0 {
+		b.WriteString("; Max-Age=")
+		b.WriteString(strconv.Itoa(c.MaxAge))
+	} else if c.MaxAge < 0 {
+		b.WriteString("; Max-Age=0")
+	}
+	if c.HttpOnly {
+		b.WriteString("; HttpOnly")
+	}
+	if c.Secure {
+		b.WriteString("; Secure")
+	}
+	switch c.SameSite {
+	case inspectionSameSiteDefaultMode:
+	case inspectionSameSiteNoneMode:
+		b.WriteString("; SameSite=None")
+	case inspectionSameSiteLaxMode:
+		b.WriteString("; SameSite=Lax")
+	case inspectionSameSiteStrictMode:
+		b.WriteString("; SameSite=Strict")
+	}
+	if c.Partitioned {
+		b.WriteString("; Partitioned")
+	}
+	return b.String()
 }
 
 func (c *inspectionCookie) Valid() error {
-	if c == nil || strings.TrimSpace(c.Name) == "" {
-		return inspectionDenied("net/http.Cookie.Valid")
+	return c.toHTTP().Valid()
+}
+
+func inspectionIsToken(v string) bool {
+	if v == "" {
+		return false
 	}
-	return nil
+	for i := 0; i < len(v); i++ {
+		b := v[i]
+		if 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' {
+			continue
+		}
+		switch b {
+		case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func inspectionValidCookieDomain(v string) bool {
+	return (&http.Cookie{Name: "x", Domain: v}).Valid() == nil
+}
+
+func inspectionValidCookieExpires(t time.Time) bool {
+	return t.Year() >= 1601
+}
+
+func inspectionValidCookieValueByte(b byte) bool {
+	return 0x20 <= b && b < 0x7f && b != '"' && b != ';' && b != '\\'
+}
+
+func inspectionValidCookiePathByte(b byte) bool {
+	return 0x20 <= b && b < 0x7f && b != ';'
+}
+
+func inspectionSanitizeCookieValue(v string, quoted bool) string {
+	v = inspectionSanitizeCookieBytes(inspectionValidCookieValueByte, v)
+	if strings.ContainsAny(v, " ,") || quoted {
+		return `"` + v + `"`
+	}
+	return v
+}
+
+func inspectionSanitizeCookiePath(v string) string {
+	return inspectionSanitizeCookieBytes(inspectionValidCookiePathByte, v)
+}
+
+func inspectionSanitizeCookieBytes(valid func(byte) bool, v string) string {
+	ok := true
+	for i := 0; i < len(v); i++ {
+		if !valid(v[i]) {
+			ok = false
+			break
+		}
+	}
+	if ok {
+		return v
+	}
+	buf := make([]byte, 0, len(v))
+	for i := 0; i < len(v); i++ {
+		if b := v[i]; valid(b) {
+			buf = append(buf, b)
+		}
+	}
+	return string(buf)
+}
+
+func inspectionSanitizeCookieName(n string) string {
+	n = strings.ReplaceAll(n, "\n", "-")
+	return strings.ReplaceAll(n, "\r", "-")
 }
 
 type inspectionRequest struct {
@@ -107,8 +264,8 @@ type inspectionRequest struct {
 	TransferEncoding []string
 	Close            bool
 	Host             string
-	Form             map[string][]string
-	PostForm         map[string][]string
+	Form             url.Values
+	PostForm         url.Values
 	Trailer          inspectionHeader
 	RemoteAddr       string
 	RequestURI       string
@@ -117,12 +274,72 @@ type inspectionRequest struct {
 	pathValues       map[string]string
 }
 
+func (r *inspectionRequest) toHTTP() *http.Request {
+	return &http.Request{
+		Method:           r.Method,
+		URL:              r.URL,
+		Proto:            r.Proto,
+		ProtoMajor:       r.ProtoMajor,
+		ProtoMinor:       r.ProtoMinor,
+		Header:           http.Header(r.Header),
+		Body:             r.Body,
+		GetBody:          r.GetBody,
+		ContentLength:    r.ContentLength,
+		TransferEncoding: r.TransferEncoding,
+		Close:            r.Close,
+		Host:             r.Host,
+		Form:             r.Form,
+		PostForm:         r.PostForm,
+		Trailer:          http.Header(r.Trailer),
+		RemoteAddr:       r.RemoteAddr,
+		RequestURI:       r.RequestURI,
+	}
+}
+
+func inspectionRequestFromHTTP(r *http.Request, ctx context.Context) *inspectionRequest {
+	if r == nil {
+		return nil
+	}
+	out := &inspectionRequest{
+		Method:           r.Method,
+		URL:              r.URL,
+		Proto:            r.Proto,
+		ProtoMajor:       r.ProtoMajor,
+		ProtoMinor:       r.ProtoMinor,
+		Header:           inspectionHeader(r.Header),
+		Body:             r.Body,
+		GetBody:          r.GetBody,
+		ContentLength:    r.ContentLength,
+		TransferEncoding: r.TransferEncoding,
+		Close:            r.Close,
+		Host:             r.Host,
+		Form:             r.Form,
+		PostForm:         r.PostForm,
+		Trailer:          inspectionHeader(r.Trailer),
+		RemoteAddr:       r.RemoteAddr,
+		RequestURI:       r.RequestURI,
+		Pattern:          r.Pattern,
+		ctx:              ctx,
+	}
+	if ctx == nil && r.Context() != nil {
+		out.ctx = context.Background()
+	}
+	if out.ctx == nil {
+		out.ctx = context.Background()
+	}
+	return out
+}
+
 func (r *inspectionRequest) ParseMultipartForm(int64) error {
 	panic(inspectionDenied("net/http.Request.ParseMultipartForm"))
 }
 
 func (r *inspectionRequest) ParseForm() error {
-	panic(inspectionDenied("net/http.Request.ParseForm"))
+	hr := r.toHTTP()
+	err := hr.ParseForm()
+	r.Form = hr.Form
+	r.PostForm = hr.PostForm
+	return err
 }
 
 func (r *inspectionRequest) FormFile(string) (any, any, error) {
@@ -161,10 +378,15 @@ func (r *inspectionRequest) Clone() *inspectionRequest {
 		return nil
 	}
 	clone := *r
+	if r.URL != nil {
+		urlCopy := *r.URL
+		clone.URL = &urlCopy
+	}
 	clone.Header = r.Header.Clone()
 	clone.Trailer = r.Trailer.Clone()
-	clone.Form = cloneStringSliceMap(r.Form)
-	clone.PostForm = cloneStringSliceMap(r.PostForm)
+	clone.TransferEncoding = append([]string(nil), r.TransferEncoding...)
+	clone.Form = cloneURLValues(r.Form)
+	clone.PostForm = cloneURLValues(r.PostForm)
 	if r.pathValues != nil {
 		clone.pathValues = make(map[string]string, len(r.pathValues))
 		for key, value := range r.pathValues {
@@ -174,11 +396,11 @@ func (r *inspectionRequest) Clone() *inspectionRequest {
 	return &clone
 }
 
-func cloneStringSliceMap(in map[string][]string) map[string][]string {
+func cloneURLValues(in url.Values) url.Values {
 	if in == nil {
 		return nil
 	}
-	out := make(map[string][]string, len(in))
+	out := make(url.Values, len(in))
 	for key, values := range in {
 		out[key] = append([]string(nil), values...)
 	}
@@ -186,88 +408,97 @@ func cloneStringSliceMap(in map[string][]string) map[string][]string {
 }
 
 func (r *inspectionRequest) BasicAuth() (string, string, bool) {
-	if r == nil {
-		return "", "", false
-	}
-	auth := r.Header.Get("Authorization")
-	const prefix = "Basic "
-	if !strings.HasPrefix(auth, prefix) {
-		return "", "", false
-	}
-	decoded := strings.TrimPrefix(auth, prefix)
-	user, pass, ok := strings.Cut(decoded, ":")
-	if !ok {
-		return "", "", false
-	}
-	return user, pass, true
+	return r.toHTTP().BasicAuth()
 }
 
 func (r *inspectionRequest) SetBasicAuth(username, password string) {
-	if r != nil {
-		if r.Header == nil {
-			r.Header = make(inspectionHeader)
-		}
-		r.Header.Set("Authorization", "Basic "+username+":"+password)
-	}
+	r.toHTTP().SetBasicAuth(username, password)
 }
 
 func (r *inspectionRequest) Cookie(name string) (*inspectionCookie, error) {
-	if r == nil || r.Header == nil {
-		return nil, inspectionDenied("net/http.Request.Cookie")
+	c, err := r.toHTTP().Cookie(name)
+	if err != nil {
+		return nil, err
 	}
-	return &inspectionCookie{Name: name, Value: r.Header.Get("Cookie")}, nil
+	return inspectionCookieFromHTTP(c), nil
 }
 
 func (r *inspectionRequest) Cookies() []*inspectionCookie {
-	if r == nil || r.Header == nil {
-		return nil
+	cookies := r.toHTTP().Cookies()
+	out := make([]*inspectionCookie, len(cookies))
+	for i, c := range cookies {
+		out[i] = inspectionCookieFromHTTP(c)
 	}
-	raw := r.Header.Get("Cookie")
-	if raw == "" {
-		return nil
-	}
-	var out []*inspectionCookie
-	for _, part := range strings.Split(raw, ";") {
-		name, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if ok {
-			out = append(out, &inspectionCookie{Name: name, Value: value})
-		}
+	return out
+}
+
+func (r *inspectionRequest) CookiesNamed(name string) []*inspectionCookie {
+	cookies := r.toHTTP().CookiesNamed(name)
+	out := make([]*inspectionCookie, len(cookies))
+	for i, c := range cookies {
+		out[i] = inspectionCookieFromHTTP(c)
 	}
 	return out
 }
 
 func (r *inspectionRequest) AddCookie(cookie *inspectionCookie) {
-	if r == nil || cookie == nil {
-		return
+	s := inspectionSanitizeCookieName(cookie.Name) + "=" + inspectionSanitizeCookieValue(cookie.Value, cookie.Quoted)
+	if existing := r.Header.Get("Cookie"); existing != "" {
+		r.Header.Set("Cookie", existing+"; "+s)
+	} else {
+		r.Header.Set("Cookie", s)
 	}
-	if r.Header == nil {
-		r.Header = make(inspectionHeader)
-	}
-	existing := r.Header.Get("Cookie")
-	value := cookie.Name + "=" + cookie.Value
-	if existing != "" {
-		value = existing + "; " + value
-	}
-	r.Header.Set("Cookie", value)
 }
 
 func (r *inspectionRequest) UserAgent() string {
-	if r == nil {
-		return ""
-	}
 	return r.Header.Get("User-Agent")
 }
 
 func (r *inspectionRequest) Referer() string {
-	if r == nil {
-		return ""
-	}
 	return r.Header.Get("Referer")
+}
+
+func (r *inspectionRequest) parseMultipartValues() {
+	if r.Form == nil {
+		_ = r.ParseForm()
+	}
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" || r.Body == nil {
+		return
+	}
+	mr := multipart.NewReader(r.Body, params["boundary"])
+	for {
+		part, err := mr.NextPart()
+		if err != nil {
+			return
+		}
+		name := part.FormName()
+		if name == "" || part.FileName() != "" {
+			_ = part.Close()
+			continue
+		}
+		value, err := io.ReadAll(part)
+		_ = part.Close()
+		if err != nil {
+			return
+		}
+		if r.PostForm == nil {
+			r.PostForm = make(url.Values)
+		}
+		if r.Form == nil {
+			r.Form = make(url.Values)
+		}
+		r.PostForm[name] = append(r.PostForm[name], string(value))
+		r.Form[name] = append(r.Form[name], string(value))
+	}
 }
 
 func (r *inspectionRequest) FormValue(key string) string {
 	if r == nil {
 		return ""
+	}
+	if r.Form == nil {
+		r.parseMultipartValues()
 	}
 	if values := r.Form[key]; len(values) > 0 {
 		return values[0]
@@ -278,6 +509,9 @@ func (r *inspectionRequest) FormValue(key string) string {
 func (r *inspectionRequest) PostFormValue(key string) string {
 	if r == nil {
 		return ""
+	}
+	if r.PostForm == nil {
+		r.parseMultipartValues()
 	}
 	if values := r.PostForm[key]; len(values) > 0 {
 		return values[0]
@@ -330,19 +564,32 @@ func (r *inspectionResponse) Write(io.Writer) error {
 }
 
 func (r *inspectionResponse) Cookies() []*inspectionCookie {
-	if r == nil || r.Header == nil {
+	if r == nil {
 		return nil
 	}
-	var out []*inspectionCookie
-	for _, raw := range r.Header.Values("Set-Cookie") {
-		name, value, ok := strings.Cut(raw, "=")
-		if ok {
-			name = strings.TrimSpace(name)
-			value, _, _ = strings.Cut(value, ";")
-			out = append(out, &inspectionCookie{Name: name, Value: strings.TrimSpace(value)})
-		}
+	cookies := (&http.Response{Header: http.Header(r.Header)}).Cookies()
+	if cookies == nil {
+		return nil
+	}
+	out := make([]*inspectionCookie, len(cookies))
+	for i, c := range cookies {
+		out[i] = inspectionCookieFromHTTP(c)
 	}
 	return out
+}
+
+func (r *inspectionResponse) Location() (*url.URL, error) {
+	if r == nil {
+		panic(inspectionDenied("net/http.Response.Location"))
+	}
+	location := r.Header.Get("Location")
+	if location == "" {
+		return nil, http.ErrNoLocation
+	}
+	if r.Request != nil && r.Request.URL != nil {
+		return r.Request.URL.Parse(location)
+	}
+	return url.Parse(location)
 }
 
 func (r *inspectionResponse) ProtoAtLeast(major, minor int) bool {
@@ -375,7 +622,7 @@ func (*inspectionClient) Post(string, string, io.Reader) (*inspectionResponse, e
 	panic(inspectionDenied("net/http.Client.Post"))
 }
 
-func (*inspectionClient) PostForm(string, map[string][]string) (*inspectionResponse, error) {
+func (*inspectionClient) PostForm(string, url.Values) (*inspectionResponse, error) {
 	panic(inspectionDenied("net/http.Client.PostForm"))
 }
 
@@ -383,14 +630,62 @@ func (*inspectionClient) CloseIdleConnections() {
 	panic(inspectionDenied("net/http.Client.CloseIdleConnections"))
 }
 
+func inspectionNewRequest(method, rawURL string, body io.Reader) (*inspectionRequest, error) {
+	r, err := http.NewRequest(method, rawURL, body)
+	if err != nil {
+		return nil, err
+	}
+	return inspectionRequestFromHTTP(r, r.Context()), nil
+}
+
+func inspectionNewRequestWithContext(ctx context.Context, method, rawURL string, body io.Reader) (*inspectionRequest, error) {
+	r, err := http.NewRequestWithContext(ctx, method, rawURL, body)
+	if err != nil {
+		return nil, err
+	}
+	return inspectionRequestFromHTTP(r, ctx), nil
+}
+
+func inspectionParseCookie(line string) ([]*inspectionCookie, error) {
+	cookies, err := http.ParseCookie(line)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*inspectionCookie, len(cookies))
+	for i, c := range cookies {
+		out[i] = inspectionCookieFromHTTP(c)
+	}
+	return out, nil
+}
+
+func inspectionParseSetCookie(line string) (*inspectionCookie, error) {
+	c, err := http.ParseSetCookie(line)
+	if err != nil {
+		return nil, err
+	}
+	return inspectionCookieFromHTTP(c), nil
+}
+
 func inspectionHTTPBindings() map[string]reflect.Value {
 	return map[string]reflect.Value{
-		"Client":        reflect.ValueOf((*inspectionClient)(nil)),
-		"DefaultClient": reflect.ValueOf(&inspectionClient{}),
-		"Request":       reflect.ValueOf((*inspectionRequest)(nil)),
-		"Response":      reflect.ValueOf((*inspectionResponse)(nil)),
-		"Header":        reflect.ValueOf((*inspectionHeader)(nil)),
-		"Cookie":        reflect.ValueOf((*inspectionCookie)(nil)),
+		"Client":                reflect.ValueOf((*inspectionClient)(nil)),
+		"DefaultClient":         reflect.ValueOf(&inspectionClient{}),
+		"Request":               reflect.ValueOf((*inspectionRequest)(nil)),
+		"Response":              reflect.ValueOf((*inspectionResponse)(nil)),
+		"Header":                reflect.ValueOf((*inspectionHeader)(nil)),
+		"Cookie":                reflect.ValueOf((*inspectionCookie)(nil)),
+		"SameSite":              reflect.ValueOf((*inspectionSameSite)(nil)),
+		"SameSiteDefaultMode":   reflect.ValueOf(inspectionSameSiteDefaultMode),
+		"SameSiteLaxMode":       reflect.ValueOf(inspectionSameSiteLaxMode),
+		"SameSiteStrictMode":    reflect.ValueOf(inspectionSameSiteStrictMode),
+		"SameSiteNoneMode":      reflect.ValueOf(inspectionSameSiteNoneMode),
+		"ErrNoCookie":           reflect.ValueOf(http.ErrNoCookie),
+		"ErrNoLocation":         reflect.ValueOf(http.ErrNoLocation),
+		"CanonicalHeaderKey":    reflect.ValueOf(http.CanonicalHeaderKey),
+		"NewRequest":            reflect.ValueOf(inspectionNewRequest),
+		"NewRequestWithContext": reflect.ValueOf(inspectionNewRequestWithContext),
+		"ParseCookie":           reflect.ValueOf(inspectionParseCookie),
+		"ParseSetCookie":        reflect.ValueOf(inspectionParseSetCookie),
 	}
 }
 

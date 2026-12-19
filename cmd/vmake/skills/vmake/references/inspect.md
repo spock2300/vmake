@@ -24,9 +24,15 @@ declarations are allowed. File writes/deletes/mkdir/symlink/rename, `os/exec`,
 (non-zero exit; `inspect` emits `VMAKE_E_INSPECT`). `os.Process` signal/wait
 methods (including `exec.Cmd.Process` populated through JSON), host writes via
 `net/http` `Request`/`Response`/`Header` (`ParseMultipartForm`, `Write`,
-`WriteProxy`) or template `Execute`/`Parse*`, `log.Logger` fatal methods, API
-host execution/writes from zero-value contexts or a `BuildContext` saved after
-`OnBuild` returns (including background goroutines) are rejected the same way. Query-time trust checks are read-only:
+`WriteProxy`) or template `Execute`/`Parse*`, all `toolchain.Manager` methods
+(including `RegisterRepo`/`SelectToolchain`, which cannot install or extract),
+`log.Logger` fatal methods, API host execution/writes from zero-value contexts
+or a `BuildContext` saved after `OnBuild` returns (including background
+goroutines) are rejected the same way. Pure HTTP data methods match standard
+`net/http` semantics (`Header` canonicalization/Clone, BasicAuth, cookies,
+memory form parsing); a violation in a background goroutine can end the
+process with a Go panic stack trace (non-zero, containing `read-only
+inspection`). Query-time trust checks are read-only:
 `--yes` cannot write `trust.json`; run `vmake repo trust` separately. This is an
 interpreter capability limit, not an OS sandbox; query only trusted projects,
 and move side effects into `SetBuildFunc`, deferred generators, `OnInstall` or

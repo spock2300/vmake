@@ -285,7 +285,7 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry {
 	if len(ctx.kconfigEntries) > 0 {
 		fatalScript(ctx.PackageName(), "AddKConfig", "only one kconfig entry per package is supported (existing: %q)", ctx.kconfigEntries[0].name)
 	}
-	k := &KConfigEntry{name: name, owner: ctx.PackageName(), recipeDir: ctx.RecipeDir()}
+	k := &KConfigEntry{name: name, owner: ctx.PackageName(), recipeDir: ctx.RecipeDir(), scriptScope: ctx.pkg.scriptScope}
 	ctx.kconfigEntries = append(ctx.kconfigEntries, k)
 	return k
 }
