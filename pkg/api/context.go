@@ -745,6 +745,7 @@ func (ctx *BuildContext) GenerateFile(relPath string, fn func() ([]byte, error))
 }
 
 func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, error)) string {
+	ctx.env.requireInitialized(op)
 	cleaned := cleanBuildRelPath(ctx.PackageName(), op, relPath)
 	if fn == nil {
 		fatalScript(ctx.PackageName(), op, "generator callback must not be nil")
@@ -756,6 +757,7 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 		})
 		return ctx.BuildPath(cleaned)
 	}
+	ctx.env.requireExecution(op)
 	if ctx.env.dirs.BuildDir == "" {
 		fatalScript(ctx.PackageName(), op, "build directory is not set")
 	}
@@ -773,6 +775,7 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 }
 
 func (ctx *BuildContext) Generate(fn func() error) *BuildContext {
+	ctx.env.requireInitialized("Generate")
 	if fn == nil {
 		fatalScript(ctx.PackageName(), "Generate", "generator callback must not be nil")
 	}
@@ -782,6 +785,7 @@ func (ctx *BuildContext) Generate(fn func() error) *BuildContext {
 		})
 		return ctx
 	}
+	ctx.env.requireExecution("Generate")
 	var err error
 	scriptwatch.Run(func() { err = fn() })
 	if err != nil {
@@ -803,6 +807,9 @@ func (ctx *BuildContext) hostGeneratedFiles() []string {
 func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite func(string)) (err error) {
 	if len(ctx.generators) == 0 {
 		return nil
+	}
+	if ctx.env.readOnlyScripts {
+		return fmt.Errorf("package %s: generators cannot run during read-only inspection", ctx.PackageName())
 	}
 	if buildDir == "" {
 		buildDir = ctx.env.dirs.BuildDir

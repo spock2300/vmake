@@ -21,10 +21,14 @@ ScriptFS or absolute paths, read-only env queries, pure `api` helpers and
 declarations are allowed. File writes/deletes/mkdir/symlink/rename, `os/exec`,
 `net/http`, `os.Chdir`/`os.File.Chdir`, `os.Exit`/`syscall`, side-effecting
 `api` helpers and `reflect` calls fail with a `read-only inspection` error
-(non-zero exit; `inspect` emits `VMAKE_E_INSPECT`). This is an interpreter
-capability limit, not an OS sandbox; query only trusted projects, and move
-side effects into `SetBuildFunc`, deferred generators, `OnInstall` or `OnClean`
-for real builds. `OnBuild` must stay pure: declare targets and deferred actions
+(non-zero exit; `inspect` emits `VMAKE_E_INSPECT`). `os.Process` signal/wait
+methods, `log.Logger` fatal methods, API host execution/writes from zero-value
+contexts or a `BuildContext` saved after `OnBuild` returns (including background
+goroutines) are rejected the same way. Query-time trust checks are read-only:
+`--yes` cannot write `trust.json`; run `vmake repo trust` separately. This is an
+interpreter capability limit, not an OS sandbox; query only trusted projects,
+and move side effects into `SetBuildFunc`, deferred generators, `OnInstall` or
+`OnClean` for real builds. `OnBuild` must stay pure: declare targets and deferred actions
 (`ctx.WriteBuildFile`, `ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`)
 instead of writing files or running commands directly. A host package with non-void targets can have its `OnBuild` called twice: once with the compiler-independent layout, then with the installed compiler's layout if the directory changes. Use the reported named outputs; they come from the final declaration. Neither pass executes `SetBuildFunc`. The model is a
 declaration-time view, not a build plan: the target `files` field keeps the

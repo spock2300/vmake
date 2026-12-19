@@ -836,7 +836,7 @@ func (r *Resolver) lockRepo(repoName string) error {
 	}
 	var lock *flock.FileLock
 	var err error
-	if r.lockPolicy.ReadOnly {
+	if r.lockPolicy.ReadOnly || r.lockPolicy.ReadOnlyScripts {
 		lock, err = r.repoMgr.LockExisting(repoName)
 	} else {
 		lock, err = r.repoMgr.Lock(repoName, false)
@@ -1124,15 +1124,13 @@ func (r *Resolver) ensureNativeSource(key string, req repo.SourceRequest) (*repo
 		req.Offline = true
 	}
 	if !r.lockPolicy.ReadOnly && !r.lockPolicy.DryRun {
+		if r.lockPolicy.ReadOnlyScripts && req.Commit != "" && !r.sourceMgr.WouldMaterialize(req) {
+			return existingNativeSource(r.sourceMgr, key, req), nil
+		}
 		return r.sourceMgr.EnsureSource(req)
 	}
 	if req.Commit != "" && !r.sourceMgr.WouldMaterialize(req) {
-		root := r.sourceMgr.TreeDir(key)
-		url := ""
-		if len(req.URLs) > 0 {
-			url = req.URLs[0]
-		}
-		return &repo.SourceResult{Root: root, SrcDir: filepath.Join(root, "src"), URL: url, Commit: req.Commit}, nil
+		return existingNativeSource(r.sourceMgr, key, req), nil
 	}
 	if r.lockPolicy.ReadOnly {
 		return nil, r.missingSource(fmt.Errorf("no matching checkout for %s at %s; run 'vmake deps sync' before inspecting", key, repo.ShortCommit(req.Commit)))
@@ -1146,6 +1144,15 @@ func (r *Resolver) ensureNativeSource(key string, req repo.SourceRequest) (*repo
 		r.dryRunMgr = repo.NewSourceManager(dir, r.sourceMgr.CacheDir()).WithSession(r.sourceMgr.Session()).WithContext(r.ctx)
 	}
 	return r.dryRunMgr.EnsureSource(req)
+}
+
+func existingNativeSource(mgr *repo.SourceManager, key string, req repo.SourceRequest) *repo.SourceResult {
+	root := mgr.TreeDir(key)
+	url := ""
+	if len(req.URLs) > 0 {
+		url = req.URLs[0]
+	}
+	return &repo.SourceResult{Root: root, SrcDir: filepath.Join(root, "src"), URL: url, Commit: req.Commit}
 }
 
 func (r *Resolver) lockQuery() LockQuery {

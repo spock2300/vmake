@@ -171,7 +171,7 @@ Resolver.ResolveProject → 解析入口和模块约束 → 按路径加载 buil
 ```
 
 1. 解析根模块清单 `vmake.json`（入口依次取配置覆盖、清单 `roots`、本地 `dev_roots`、存在根 `build.go` 时的 `["//"]`）。`Resolver.loadContainerPackageSource` 按包来源（`local` / `native` / `registry`）和路径加载 `build.go`，不递归扫描未引用目录。
-2. `buildscript.LoadBuildScriptWithTrustMeta` 在信任检查后加载脚本；查询命令经 `InspectBuildScript` 使用只读绑定。`gosrc.ListGoFiles` 按宿主平台和禁用 CGO 的条件筛选 Go 文件，`gosrc.CheckScriptFile` 拒绝 `syscall`/`flag`/`testing` 与 `os.File.Chdir`，`gosrc.MergeGoSources` 合并源码，yaegi 通过受控 stdlib、ScriptFS（含 panic 版 `log` logger）与 `os/exec` 绑定解释执行。只读绑定（`internal/yaegibase.NewReadOnly`）拒绝写/删/建目录/符号链接/重命名、进程执行、网络客户端、`Chdir`、`os.Exit`/`syscall`、有副作用的 `api` 函数与 `reflect`，同时保留相对 ScriptFS 读取和环境变量查询；它不是 OS 沙箱。查询命令的 `LockPolicy.ReadOnlyScripts` 只影响解释器绑定，与只复用本地树的 `LockPolicy.ReadOnly` 源码策略相互独立；只读脚本回调通过 ScriptFS 目录作用域提供脚本目录而不切换进程工作目录。每次脚本回调由 `internal/scriptwatch` 记录；`--script-timeout` 到期或中断宽限期结束时，当前报告先原子收尾再受控退出。
+2. `buildscript.LoadBuildScriptWithTrustMeta` 在信任检查后加载脚本；查询命令经 `InspectBuildScript` 使用只读绑定。`gosrc.ListGoFiles` 按宿主平台和禁用 CGO 的条件筛选 Go 文件，`gosrc.CheckScriptFile` 拒绝 `syscall`/`flag`/`testing` 与 `os.File.Chdir`，`gosrc.MergeGoSources` 合并源码，yaegi 通过受控 stdlib、ScriptFS（含 panic 版 `log` logger）与 `os/exec` 绑定解释执行。只读绑定（`internal/yaegibase.NewReadOnly`）拒绝写/删/建目录/符号链接/重命名、进程执行、网络客户端、`Chdir`、`os.Exit`/`syscall`、`os.Process` 信号/等待/释放/句柄方法、`log.Logger` 致命方法、有副作用的 `api` 函数与 `reflect`，同时保留相对 ScriptFS 读取和环境变量查询；它不是 OS 沙箱。`ReadOnlyScripts` 传入 `api` 相位状态，只读阶段拒绝宿主机命令、立即生成写入、零值/未初始化上下文以及 `OnBuild` 返回后使用保存上下文的后台 goroutine；查询时远程信任检查只读且不创建锁文件。查询命令的 `LockPolicy.ReadOnlyScripts` 与只复用本地树的 `LockPolicy.ReadOnly` 源码策略相互独立；只读脚本回调通过 ScriptFS 目录作用域提供脚本目录而不切换进程工作目录。每次脚本回调由 `internal/scriptwatch` 记录；`--script-timeout` 到期或中断宽限期结束时，当前报告先原子收尾再受控退出。
 3. `resolver.Resolver` 递归发现 `AddRequires`、`AddRequiresIf` 和 `AddRequiresBy` 各分支声明的纯包 ID(无内联版本约束;版本约束集中声明在各模块的 `vmake.json` `modules` / `sources`),生成双层 `Graph`(`Containers` 模块容器表 + `Packages` 构建包图与拓扑排序)
 4. `Resolver.ResolveProject` 在 Phase 1 内完成全部容器与构建包解析:原生模块容器(`<repo>/<module>`)在 Phase 1 选定版本并通过 `EnsureSource`(ResolveOnly)物化浅工作树以按路径加载其 `build.go`;registry 包与 `SetGit` 独立上游源码的下载物化延迟到 Phase 3 `prepareAllPackages`（`SourceStore.Materialize`）
 
@@ -247,7 +247,7 @@ CLI 子命令（不触发编译、不改写 `.gitignore`）：
 - `GenerateConfigDefines()` — 启用配置宏定义自动生成
 - `ImportConfig(names...)` — 注册可导入的包名
 - `SyncConfigDefines(names...)` — 快捷方式：`GenerateConfigDefines` + `ImportConfig`
-- `OnBuild` 是纯声明阶段：只登记目标、编译/链接属性、依赖、延迟动作（`WriteBuildFile`/`GenerateFile`/`Generate`/`SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`。所有查询命令（`inspect`、`query`、`query targets`、`query config` 配置阶段、`deps graph|why|check`、`check-symbols`）通过 `openInspection` 统一启用 `ReadOnlyScripts`，以受限只读解释器运行 `Main`/`OnConfig`/`OnBuild` 等阶段；读写/执行/联网/切目录/退出违规以 `read-only inspection` 错误非 0 退出（`inspect` 为 `VMAKE_E_INSPECT`），不再退化为目标声明警告。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009）。
+- `OnBuild` 是纯声明阶段：只登记目标、编译/链接属性、依赖、延迟动作（`WriteBuildFile`/`GenerateFile`/`Generate`/`SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`。所有查询命令（`inspect`、`query`、`query targets`、`query config` 配置阶段、`deps graph|why|check`、`check-symbols`）通过 `openInspection` 统一启用 `ReadOnlyScripts`，以受限只读解释器运行 `Main`/`OnConfig`/`OnBuild` 等阶段；宿主 API 执行/写入（含零值上下文与 `OnBuild` 后的延迟 goroutine）、读写/执行/联网/切目录/退出违规均以 `read-only inspection` 错误非 0 退出（`inspect` 为 `VMAKE_E_INSPECT`），不再退化为目标声明警告；查询时 `--yes` 不写入远程信任存储。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009）。
 
 **BuildEnv / BuildJob**（`pkg/build/job.go`）：
 ```

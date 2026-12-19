@@ -163,6 +163,12 @@ func BindScriptDirScope(pkg *Package, scope func(string, func())) {
 	}
 }
 
+func BindScriptReadOnly(pkg *Package, readOnly bool) {
+	if pkg != nil {
+		pkg.scriptReadOnly = readOnly
+	}
+}
+
 func BindScriptToolAccess(pkgName string) (func(string), ConfigFunc) {
 	var mu sync.Mutex
 	var independent bool
@@ -322,6 +328,9 @@ type BindConfigureDepsInput struct {
 func preparePhaseState(in BindPhaseFacts, phase BindPhase) (BindPhaseFacts, BindPhaseState, error) {
 	facts := bindPhaseFactsName(in)
 	state, err := facts.stateFor(phase)
+	if err == nil && facts.Package != nil && facts.Package.scriptReadOnly {
+		state.readOnlyScripts = true
+	}
 	return facts, state, err
 }
 

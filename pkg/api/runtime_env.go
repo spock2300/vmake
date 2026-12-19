@@ -19,6 +19,7 @@ import (
 )
 
 type runtimeEnv struct {
+	initialized    bool
 	draftCheck     bool
 	declaringBuild bool
 	BindPhaseState
@@ -31,6 +32,7 @@ type runtimeEnv struct {
 
 func newRuntimeEnv(pkgName string, cfgVals map[string]any) runtimeEnv {
 	return runtimeEnv{
+		initialized:    true,
 		BindPhaseState: BindPhaseState{pkgName: pkgName},
 		cfgVals:        cfgVals,
 	}
@@ -215,12 +217,22 @@ func (r *runtimeEnv) executionBudget() buildruntime.Budget {
 	return buildruntime.Budget{Jobs: runtime.NumCPU()}
 }
 
+func (r *runtimeEnv) requireInitialized(op string) {
+	if !r.initialized {
+		fatalScript(r.pkgName, op, "context is not initialized; host operations are unavailable during read-only inspection")
+	}
+}
+
 func (r *runtimeEnv) requireExecution(op string) {
+	r.requireInitialized(op)
+	if r.readOnlyScripts {
+		fatalScript(r.pkgName, op, "cannot execute host commands during read-only inspection; move the command into SetBuildFunc or a deferred generator")
+	}
 	if r.draftCheck {
-		fatalScript(r.pkgName, op, "cannot execute commands during a read-only configuration check; move the command into SetBuildFunc or a deferred generator")
+		fatalScript(r.pkgName, op, "cannot execute commands during a read-only inspection (configuration check); move the command into SetBuildFunc or a deferred generator")
 	}
 	if r.declaringBuild {
-		fatalScript(r.pkgName, op, "cannot execute commands during OnBuild declaration; move the command into SetBuildFunc or a deferred generator")
+		fatalScript(r.pkgName, op, "cannot execute commands during OnBuild declaration or read-only inspection; move the command into SetBuildFunc or a deferred generator")
 	}
 }
 

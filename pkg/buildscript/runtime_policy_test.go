@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -83,21 +85,29 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		imports string
 		body    string
 	}{
-		"write":         {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
-		"mkdir":         {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
-		"exec":          {`"os/exec"`, `_ = exec.Command("true").Run()`},
-		"http":          {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
-		"os-chdir":      {`"os"`, `_ = os.Chdir("..")`},
-		"file-chdir":    {`"os"`, `f, err := os.Open("build.go"); if err == nil { _ = f.Chdir(".") }`},
-		"os-exit":       {`"os"`, `os.Exit(0)`},
-		"syscall":       {`"syscall"`, `syscall.Exit(0)`},
-		"reflect":       {`"os"; "reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir"); _ = v.Call(nil)`},
-		"stdin-chdir":   {`"os"`, `_ = os.Stdin.Chdir()`},
-		"env-write":     {`"os"`, `_ = os.Setenv("VMAKE_READ_ONLY_TEST", "mutated")`},
-		"log":           {`"log"`, `log.Print("should not print")`},
-		"template":      {`"text/template"`, `_ = template.New("x")`},
-		"api-copy":      {`"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
-		"api-write-hdr": {``, `_ = api.WriteConfigHeader("side-effect", "x")`},
+		"write":              {`"os"`, `_ = os.WriteFile("side-effect", []byte("changed"), 0644)`},
+		"mkdir":              {`"os"`, `_ = os.Mkdir("side-effect", 0755)`},
+		"exec":               {`"os/exec"`, `_ = exec.Command("true").Run()`},
+		"http":               {`"net/http"`, `_, _ = http.Get("http://127.0.0.1:1")`},
+		"os-chdir":           {`"os"`, `_ = os.Chdir("..")`},
+		"file-chdir":         {`"os"`, `f, err := os.Open("build.go"); if err == nil { _ = f.Chdir(".") }`},
+		"os-exit":            {`"os"`, `os.Exit(0)`},
+		"syscall":            {`"syscall"`, `syscall.Exit(0)`},
+		"reflect":            {`"os"; "reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir"); _ = v.Call(nil)`},
+		"stdin-chdir":        {`"os"`, `_ = os.Stdin.Chdir()`},
+		"env-write":          {`"os"`, `_ = os.Setenv("VMAKE_READ_ONLY_TEST", "mutated")`},
+		"log":                {`"log"`, `log.Print("should not print")`},
+		"logger-fatal":       {`"log"`, `var l log.Logger; l.Fatal("boom")`},
+		"template":           {`"text/template"`, `_ = template.New("x")`},
+		"zero-build-run":     {``, `var x api.BuildContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
+		"zero-clean-run":     {``, `var x api.CleanContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
+		"zero-build-make":    {``, `var x api.BuildContext; _ = x.Make()`},
+		"zero-build-exec":    {``, `var x api.BuildContext; x.Exec("sh", "-c", "echo ZERO > side-effect")`},
+		"zero-build-write":   {``, `var x api.BuildContext; _ = x.WriteBuildFile("side-effect", "changed")`},
+		"zero-build-gen":     {``, `var x api.BuildContext; x.Generate(func() error { return nil })`},
+		"zero-build-genfile": {``, `var x api.BuildContext; _ = x.GenerateFile("side-effect", func() ([]byte, error) { return []byte("changed"), nil })`},
+		"api-copy":           {`"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
+		"api-write-hdr":      {``, `_ = api.WriteConfigHeader("side-effect", "x")`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -118,6 +128,53 @@ func Main(p *api.Package) {
 			}
 			if _, statErr := os.Stat(filepath.Join(dir, "side-effect")); !os.IsNotExist(statErr) {
 				t.Fatalf("read-only script created side-effect: %v", statErr)
+			}
+		})
+	}
+}
+
+func TestInspectScriptProcessMethodsDenied(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"kill", `proc := &os.Process{Pid: %d}; _ = proc.Kill()`},
+		{"signal", `proc := &os.Process{Pid: %d}; _ = proc.Signal(os.Kill)`},
+		{"wait", `proc := &os.Process{Pid: %d}; _, _ = proc.Wait()`},
+		{"release", `proc := &os.Process{Pid: %d}; _ = proc.Release()`},
+		{"withHandle", `proc := &os.Process{Pid: %d}; _ = proc.WithHandle(func(h uintptr) {})`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dummy := exec.Command("sleep", "300")
+			if err := dummy.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = dummy.Process.Kill()
+				_ = dummy.Wait()
+			}()
+			dir := t.TempDir()
+			body := fmt.Sprintf(tc.body, dummy.Process.Pid)
+			writeFiles(t, dir, map[string]string{
+				"build.go": fmt.Sprintf(`package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	%s
+}`, body),
+			})
+			src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+			_, err := InspectBuildScript(&src, nil)
+			if err == nil || !strings.Contains(err.Error(), "read-only inspection") {
+				t.Fatalf("InspectBuildScript error = %v, want read-only inspection rejection", err)
+			}
+			if err := dummy.Process.Signal(syscall.Signal(0)); err != nil {
+				t.Fatalf("dummy process was signalled/killed: %v", err)
 			}
 		})
 	}

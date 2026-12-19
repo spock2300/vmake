@@ -27,14 +27,25 @@ Writes, deletes, directory or symlink creation, rename, path `open`/`create`
 entry points (`os.WriteFile`/`OpenFile`/`Create`/`Mkdir`/`Remove`/`Rename`/
 `Symlink` and related `os` helpers), `os/exec` command execution, `net/http`
 clients and other network entry points, `os.Chdir` and `(*os.File).Chdir`,
-`os.Exit`/`syscall`, side-effecting `api` helpers (`CopyFile`, `CopyDir*`,
-`WriteConfigHeader`, `ApplyKConfigPatches`, `NewBuildContext`,
+`os.Exit`/`syscall`, `os.Process` signal/wait/release/with-handle methods,
+`log.Logger` fatal/exit methods, side-effecting `api` helpers (`CopyFile`,
+`CopyDir*`, `WriteConfigHeader`, `ApplyKConfigPatches`, `NewBuildContext`,
 `NewCleanContext`) and `reflect` calls are rejected with a `read-only
-inspection` error. Query commands exit non-zero on a read-only violation; for
-`inspect` the envelope reports `status: "error"` with a `VMAKE_E_INSPECT`
-diagnostic. A read-only violation during `OnBuild` is not downgraded to a
-target-declaration warning. `syscall` imports and `os.File.Chdir` selectors are
-also rejected before evaluation.
+inspection` error. API host execution and immediate generator writes are also
+rejected for read-only script phases, including zero-value or uninitialized
+`BuildContext`/`CleanContext` values and a saved `BuildContext` used after its
+`OnBuild` callback returns (for example from a background goroutine). Query
+commands exit non-zero on a read-only violation; for `inspect` the envelope
+reports `status: "error"` with a `VMAKE_E_INSPECT` diagnostic. A read-only
+violation during `OnBuild` is not downgraded to a target-declaration warning.
+`syscall` imports and `os.File.Chdir` selectors are also rejected before
+evaluation.
+
+Query-time repository trust checks are read-only: an already trusted repository
+is accepted, but an untrusted remote script fails with the `vmake repo trust`
+instructions even when `--yes` is passed; queries do not create or modify
+`trust.json` or its lock file. Trust a repository explicitly in a separate
+`vmake repo trust` command.
 
 This is an interpreter capability limit, not an OS sandbox. It does not
 restrict absolute or project-external reads, direct process-level operations
@@ -177,8 +188,10 @@ that could be produced (including models carrying warnings), 1 for inspection
 failures, and 2 when `--unit` is used on a single-unit configuration.
 
 A package whose `OnBuild` callback fails while targets are being declared does
-not abort the model. That package's targets are omitted, the command exits 0,
-and one warning is appended:
+not abort the model, except for a `read-only inspection` violation (for example
+a denied host or file write), which fails the command with `VMAKE_E_INSPECT`.
+For other declaration failures that package's targets are omitted, the command
+exits 0, and one warning is appended:
 
 ```json
 {
@@ -405,8 +418,8 @@ failure; stdout contains one JSON document in every row.
 
 ## Side effects
 
-With targets enabled, `inspect` acquires the exclusive project lock and performs
-dependency resolution like `query`. The missing-source check only reads directories: it does not run git,
+With targets enabled, `inspect` performs dependency resolution like `query`
+without creating project lock files. The missing-source check only reads directories: it does not run git,
 touch the network, create `src` symlinks, or write `.vmake_deps`.
 Resolution of native remote packages still follows its normal rules and may
 materialize that package's tree, except packages linked through
@@ -421,5 +434,8 @@ It never writes, updates, or deletes the compile database, reports, or sources
 through vmake's own file operations, and it does not inspect action records or
 outputs. `OnBuild` runs for real during target declaration, so a script that
 writes files or runs commands there has those effects; keep `OnBuild`
-declarative. It does not modify the active configuration. Only inspection with
-targets enabled may create lock/state files under `.vmake/`.
+declarative. It does not modify the active configuration. At a project root that already has
+a `.git` or `.vmake` marker, inspection with targets enabled keeps the existing
+root initialization behavior (adding `.gitignore` entries and creating
+`.vmake/`); other query commands and `inspect --no-targets` do not initialize
+the root. Query-time trust checks never write the trust store.

@@ -96,6 +96,8 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 					symbol = reflect.ValueOf(strings.NewReader(""))
 				case "Stdout", "Stderr":
 					symbol = reflect.ValueOf(io.Discard)
+				case "Process":
+					symbol = reflect.ValueOf((*inspectionProcess)(nil))
 				}
 			}
 			if symbol.Kind() == reflect.Func && !inspectionCallAllowed(pkg, name) {
@@ -108,6 +110,30 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 		out[key] = bindings
 	}
 	return out
+}
+
+type inspectionProcess struct {
+	Pid int
+}
+
+func (p *inspectionProcess) Kill() error {
+	panic(inspectionDenied("os.Process.Kill"))
+}
+
+func (p *inspectionProcess) Release() error {
+	panic(inspectionDenied("os.Process.Release"))
+}
+
+func (p *inspectionProcess) Signal(sig os.Signal) error {
+	panic(inspectionDenied("os.Process.Signal"))
+}
+
+func (p *inspectionProcess) Wait() (*os.ProcessState, error) {
+	panic(inspectionDenied("os.Process.Wait"))
+}
+
+func (p *inspectionProcess) WithHandle(f func(uintptr)) error {
+	panic(inspectionDenied("os.Process.WithHandle"))
 }
 
 func inspectionHTTPData(name string) bool {

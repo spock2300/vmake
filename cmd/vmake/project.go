@@ -56,6 +56,7 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	}
 	var locks *storage.Session
 	readOnly := opts.policy != nil && opts.policy.ReadOnly
+	readOnlyScripts := opts.policy != nil && opts.policy.ReadOnlyScripts
 	if readOnly {
 		var err error
 		locks, err = storage.Inspect(root)
@@ -78,7 +79,7 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	if opts.policy != nil {
 		params.LockPolicy = *opts.policy
 	}
-	if readOnly {
+	if readOnly || readOnlyScripts {
 		params.TrustChecker = func(src buildscript.Source) error {
 			return app.checkScriptTrust(src, true)
 		}

@@ -193,6 +193,7 @@ type Package struct {
 	scriptDigest       string
 	scriptModules      map[string]scriptModuleBinding
 	scriptScope        func(string, func())
+	scriptReadOnly     bool
 }
 
 func NewPackage() *Package {

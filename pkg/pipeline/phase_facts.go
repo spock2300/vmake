@@ -58,6 +58,7 @@ func (ctx *RuntimeContext) packagePhaseFacts(in packagePhaseFactsInput) (api.Bin
 		VisibilityHidden:    packageVisibilityHidden(ctx, in.Name),
 		HostPackage:         isHostPackage(ctx, in.Name),
 		CompilerIndependent: isCompilerIndependent(ctx, in.Name),
+		ReadOnlyScripts:     ctx.effectiveLockPolicy().ReadOnlyScripts,
 		EnsureConfig:        in.EnsureConfig,
 		Budget:              in.Budget,
 		Context:             in.Context,

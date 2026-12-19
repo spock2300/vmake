@@ -51,6 +51,7 @@ type BindPhaseFacts struct {
 	VisibilityHidden    bool
 	HostPackage         bool
 	CompilerIndependent bool
+	ReadOnlyScripts     bool
 	Host                BindHostFacts
 	EnsureConfig        BindEnsureConfigFunc
 	Budget              *buildruntime.Budget
@@ -72,6 +73,7 @@ type BindPhaseState struct {
 	defaultVisibilityHidden bool
 	hostPackage             bool
 	compilerIndependent     bool
+	readOnlyScripts         bool
 	ensureConfigFn          BindEnsureConfigFunc
 	buildRuntime            *buildruntime.Budget
 	buildContext            context.Context
@@ -163,6 +165,7 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 		defaultVisibilityHidden: f.VisibilityHidden,
 		hostPackage:             f.HostPackage,
 		compilerIndependent:     f.CompilerIndependent,
+		readOnlyScripts:         f.ReadOnlyScripts,
 		ensureConfigFn:          f.EnsureConfig,
 		buildContext:            f.Context,
 		activeProfile:           f.Host.ActiveProfile,

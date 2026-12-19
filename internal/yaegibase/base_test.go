@@ -1,11 +1,13 @@
 package yaegibase
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/traefik/yaegi/interp"
@@ -87,5 +89,33 @@ func TestReadOnlyBindingsExcludeSideEffects(t *testing.T) {
 	}
 	if got := i.Symbols("os/exec")["os/exec"]["Command"]; got.IsValid() && got.Pointer() == reflect.ValueOf(exec.Command).Pointer() {
 		t.Fatal("os/exec.Command exposes the real process entry point")
+	}
+	if got := i.Symbols("os")["os"]["Process"]; got.IsValid() && got.Type() == reflect.TypeFor[*os.Process]() {
+		t.Fatal("os.Process exposes the real process type")
+	}
+}
+
+func TestInspectionProcessMethodsDenied(t *testing.T) {
+	p := &inspectionProcess{Pid: os.Getpid()}
+	for name, call := range map[string]func(){
+		"Kill":       func() { _ = p.Kill() },
+		"Release":    func() { _ = p.Release() },
+		"Signal":     func() { _ = p.Signal(os.Kill) },
+		"Wait":       func() { _, _ = p.Wait() },
+		"WithHandle": func() { _ = p.WithHandle(func(uintptr) {}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatalf("%s did not panic", name)
+				}
+				err, ok := r.(error)
+				if !ok || !errors.Is(err, ErrReadOnlyInspection) || !strings.Contains(err.Error(), "read-only inspection") {
+					t.Fatalf("%s panic = %v, want read-only inspection", name, r)
+				}
+			}()
+			call()
+		})
 	}
 }

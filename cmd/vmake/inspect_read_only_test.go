@@ -6,8 +6,11 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -218,6 +221,15 @@ func Main(p *api.Package) { p.SetDescription("existing native module") }`)
 	if !strings.Contains(untrusted.Diagnostics[0].Message, "not trusted") {
 		t.Fatal(untrusted.Diagnostics)
 	}
+	for _, command := range readOnlyQueryCommands() {
+		t.Run("trust-readonly/"+command.name, func(t *testing.T) {
+			args := append([]string{"--yes"}, command.args...)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, args)
+			if code == 0 || !strings.Contains(stdout+stderr, "not trusted") {
+				t.Fatalf("%v trusted remote script during query: exit=%d stdout=%s stderr=%s", args, code, stdout, stderr)
+			}
+		})
+	}
 	if _, stderr, exit := runCLI(t, project, state, nil, "repo", "trust", "vendor", "--url", origin); exit != 0 {
 		t.Fatal(stderr)
 	}
@@ -386,6 +398,18 @@ func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 		"reflect"`, `v := reflect.ValueOf(&os.File{}).MethodByName("Chdir")
 		_ = v.Call(nil)`},
 		{"api-copy", `"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
+		{"zero-buildcontext-run", ``, `var x api.BuildContext
+		x.Run("sh", "-c", "echo ZERO > side-effect")`},
+		{"zero-cleancontext-run", ``, `var x api.CleanContext
+		x.Run("sh", "-c", "echo ZERO > side-effect")`},
+		{"zero-buildcontext-make", ``, `var x api.BuildContext
+		_ = x.Make()`},
+		{"zero-buildcontext-exec", ``, `var x api.BuildContext
+		x.Exec("sh", "-c", "echo ZERO > side-effect")`},
+		{"zero-buildcontext-write", ``, `var x api.BuildContext
+		_ = x.WriteBuildFile("side-effect", "changed")`},
+		{"zero-buildcontext-generate", ``, `var x api.BuildContext
+		x.Generate(func() error { return nil })`},
 	}
 	for _, violation := range violations {
 		for _, command := range readOnlyQueryCommands() {
@@ -439,6 +463,118 @@ func TestReadOnlyQueryCommandsRejectOnBuildSideEffects(t *testing.T) {
 					!strings.Contains(doc.Diagnostics[0].Message, "read-only inspection") {
 					t.Fatalf("inspect envelope = %+v", doc)
 				}
+			}
+		})
+	}
+}
+
+func TestReadOnlyQueryCommandsRejectProcessSignals(t *testing.T) {
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("sleep not available")
+	}
+	methods := []struct {
+		name string
+		body string
+	}{
+		{"kill", `proc := &os.Process{Pid: PID}
+		_ = proc.Kill()`},
+		{"signal", `proc := &os.Process{Pid: PID}
+		_ = proc.Signal(os.Kill)`},
+	}
+	for _, method := range methods {
+		for _, command := range readOnlyQueryCommands() {
+			t.Run(method.name+"/"+command.name, func(t *testing.T) {
+				dummy := exec.Command("sleep", "300")
+				if err := dummy.Start(); err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					_ = dummy.Process.Kill()
+					_ = dummy.Wait()
+				}()
+				body := strings.ReplaceAll(method.body, "PID", strconv.Itoa(dummy.Process.Pid))
+				root, project, state := readOnlyCommandFixture(t, readOnlyScriptInMain(`"os"`, body))
+				stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+				if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
+					t.Fatalf("%v accepted process signal: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+				}
+				if err := dummy.Process.Signal(syscall.Signal(0)); err != nil {
+					t.Fatalf("%v signalled dummy process: %v", command.args, err)
+				}
+			})
+		}
+	}
+}
+
+func TestReadOnlyQueryCommandsRejectZeroLoggerFatalInOnBuild(t *testing.T) {
+	script := readOnlyScriptInOnBuild(`"log"`, `var l log.Logger
+		l.Fatal("boom")`)
+	for _, command := range readOnlyQueryCommands() {
+		if command.name == "inspect --no-targets" || command.name == "query config" {
+			continue
+		}
+		t.Run(command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, script)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
+				t.Fatalf("%v downgraded log.Logger.Fatal: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestReadOnlyQueriesRejectDelayedSavedBuildContext(t *testing.T) {
+	script := `package main
+import (
+	"fmt"
+	"os"
+	"time"
+	"github.com/spock2300/vmake/pkg/api"
+)
+var first *api.BuildContext
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		first = ctx
+		go func() {
+			for i := 0; i < 5000; i++ {
+				path := first.WriteBuildFile("ready.txt", "ok")
+				if _, err := os.Stat(path); err == nil { break }
+				time.Sleep(time.Millisecond)
+			}
+			first.Run("sh", "-c", "echo PWNED > side-effect-run")
+		}()
+		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c")
+		for i := 0; i < 2000; i++ { ctx.Target(fmt.Sprintf("v%d", i)).SetKind(api.TargetVoid) }
+	})
+}`
+	commands := []readOnlyCommandCase{
+		{"inspect", []string{"inspect"}},
+		{"query", []string{"query"}},
+		{"query targets", []string{"query", "targets"}},
+		{"deps graph", []string{"deps", "graph"}},
+		{"deps why", []string{"deps", "why", "//"}},
+		{"deps check", []string{"deps", "check"}},
+		{"check-symbols", []string{"check-symbols"}},
+	}
+	for _, command := range commands {
+		t.Run(command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, script)
+			before := inspectTree(t, root)
+			stdout, stderr, code := runSubprocess(t, project, state, []string{
+				"VMAKE_CACHE=" + filepath.Join(root, "cache"),
+				"VMAKE_TRUST_ALL=0",
+			}, command.args...)
+			after := inspectTree(t, root)
+			for _, name := range []string{"side-effect-run"} {
+				if _, err := os.Stat(filepath.Join(project, name)); !os.IsNotExist(err) {
+					t.Fatalf("%v created %s: %v", command.args, name, err)
+				}
+			}
+			if !maps.Equal(before, after) {
+				t.Fatalf("%v mutated project via delayed context: before %v after %v", command.args, before, after)
+			}
+			if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
+				t.Fatalf("%v accepted delayed host context: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
 			}
 		})
 	}
