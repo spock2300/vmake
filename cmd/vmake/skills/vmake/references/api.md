@@ -26,6 +26,8 @@ Go-based C/C++ build system. Build instructions are written in Go (`build.go`) u
 
 `OnPackage` runs during buildscript extraction, right after `Main()` is called and before any lifecycle phases. Use it for package metadata (`SetDescription`, `SetLicense`, `SetHomepage`). `SetGit`/`AddVersion` inside `OnPackage` is for **registry repo** packages — native repo versions come from git tags automatically; local packages can also use `SetGit`/`AddVersion` for source download.
 
+Scripts use controlled standard-library bindings: `os.Exit`, `syscall`, and `os.File.Chdir` raise or report a script error; use callback errors and `ctx.Run`/`ctx.RunIn`. `--script-timeout <duration>` bounds each interpreted callback (including child commands; `0` disables it). SIGINT/SIGTERM cancels commands and the process watchdog finalizes an uncooperative callback as `cancelled`; timeouts finalize as `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. See [gotchas.md](gotchas.md).
+
 ## Conditional API
 
 `If` (if bool then values), `Select` (map option value), `When` (matches any of the supplied values, returns bool), `WhenNot` (inverse compare against `values`), `WhenAny` (alias for `When` with multiple values). Conditional package dependencies use `AddRequiresIf` and `AddRequiresBy` instead.

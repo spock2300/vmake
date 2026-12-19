@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 )
 
 type TargetKind string
@@ -377,7 +378,7 @@ func RunScriptSafe(pkgName string, fn func()) {
 			panic(normalizeScriptPanic(pkgName, r))
 		}
 	}()
-	fn()
+	scriptwatch.Run(fn)
 }
 
 func execFuncs[T any](pkgName, dir string, funcs []T, fn func(T)) {
@@ -388,7 +389,7 @@ func execFuncs[T any](pkgName, dir string, funcs []T, fn func(T)) {
 	}()
 	execInDir(pkgName, dir, func() {
 		for _, f := range funcs {
-			fn(f)
+			scriptwatch.Run(func() { fn(f) })
 		}
 	})
 }

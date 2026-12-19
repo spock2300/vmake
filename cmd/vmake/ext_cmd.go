@@ -10,6 +10,8 @@ import (
 
 	"github.com/spock2300/vmake/internal/assets"
 	"github.com/spock2300/vmake/internal/flock"
+	"github.com/spock2300/vmake/internal/scriptcall"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -231,6 +233,26 @@ func updateExtensionRepo(mgr *plugin.Manager, name string) error {
 // tree.
 var loadedPluginCommands []*cobra.Command
 
+func watchPluginCommand(cmd *cobra.Command) {
+	for _, child := range cmd.Commands() {
+		watchPluginCommand(child)
+	}
+	run, runE := cmd.Run, cmd.RunE
+	if run == nil && runE == nil {
+		return
+	}
+	cmd.Run = nil
+	cmd.RunE = func(cmd *cobra.Command, args []string) (err error) {
+		defer scriptcall.Recover(&err)
+		defer scriptwatch.Enter()()
+		if runE != nil {
+			return runE(cmd, args)
+		}
+		run(cmd, args)
+		return nil
+	}
+}
+
 func loadPlugins(app *cliApp, definitionsOnly bool) {
 	if pluginsLoaded {
 		return
@@ -302,7 +324,17 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 			AddSubCommand:     func(cmd *cobra.Command) { pluginCmd.AddCommand(cmd) },
 			RegisterToolchain: registration.RegisterToolchain,
 			GetToolchains:     registration.GetToolchains,
-			SetOnMissing:      func(name string, fn func(string) (*toolchain.Toolchain, error)) { registration.SetOnMissing(name, fn) },
+			SetOnMissing: func(name string, fn func(string) (*toolchain.Toolchain, error)) {
+				if fn == nil {
+					registration.SetOnMissing(name, nil)
+					return
+				}
+				registration.SetOnMissing(name, func(name string) (tc *toolchain.Toolchain, err error) {
+					defer scriptcall.Recover(&err)
+					defer scriptwatch.Enter()()
+					return fn(name)
+				})
+			},
 			AddGlobalCFlags:   registration.AddGlobalCFlags,
 			AddGlobalCxxFlags: registration.AddGlobalCxxFlags,
 			AddGlobalLdFlags:  registration.AddGlobalLdFlags,
@@ -318,6 +350,7 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 			vlog.Error("plugin %s initialization: %v", p.PluginName, err)
 			continue
 		}
+		watchPluginCommand(pluginCmd)
 		wrapCommandArgs(pluginCmd)
 		loadedPluginCommands = append(loadedPluginCommands, pluginCmd)
 	}

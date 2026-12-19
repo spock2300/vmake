@@ -36,8 +36,12 @@ func (app *cliApp) newRootCommand() *cobra.Command {
 It uses Go buildscripts for configuration and provides a TUI for option management.`,
 		RunE:         app.runBuild,
 		SilenceUsage: true,
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if app.scriptTimeout < 0 {
+				return &usageError{err: fmt.Errorf("--script-timeout must be non-negative (0 disables it)")}
+			}
 			app.prepareInvocation(cmd)
+			return nil
 		},
 	}
 	app.root = root
@@ -51,6 +55,7 @@ It uses Go buildscripts for configuration and provides a TUI for option manageme
 	persistent.BoolVarP(&app.verbose, "verbose", "v", false, "verbose output")
 	persistent.BoolVarP(&app.veryVerbose, "very-verbose", "V", false, "very verbose output")
 	persistent.BoolVarP(&app.quiet, "quiet", "q", false, "quiet mode")
+	persistent.DurationVar(&app.scriptTimeout, "script-timeout", 0, "wall-clock limit per script callback, including commands (e.g. 30s; 0 disables)")
 	persistent.BoolVarP(&app.yesFlag, "yes", "y", false, "assume yes for interactive prompts (e.g. trusting repositories; trust persists for future updates)")
 	persistent.StringVarP(&projectOverride, "project", "C", "", "project root directory (default: search upward from the current directory)")
 	addConfigFlag(root)

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/internal/exec"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -758,7 +759,9 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 	if ctx.env.dirs.BuildDir == "" {
 		fatalScript(ctx.PackageName(), op, "build directory is not set")
 	}
-	data, err := fn()
+	var data []byte
+	var err error
+	scriptwatch.Run(func() { data, err = fn() })
 	if err != nil {
 		fatalScript(ctx.PackageName(), op, "%v", err)
 	}
@@ -779,7 +782,9 @@ func (ctx *BuildContext) Generate(fn func() error) *BuildContext {
 		})
 		return ctx
 	}
-	if err := fn(); err != nil {
+	var err error
+	scriptwatch.Run(func() { err = fn() })
+	if err != nil {
 		fatalScript(ctx.PackageName(), "Generate", "%v", err)
 	}
 	return ctx
@@ -821,15 +826,22 @@ func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite f
 	}()
 	execInDir(ctx.PackageName(), sourceDir, func() {
 		for _, g := range ctx.generators {
-			if g.exec != nil {
-				if runErr := g.exec(); runErr != nil {
-					fatalScript(ctx.PackageName(), "Generate", "%v", runErr)
+			var data []byte
+			scriptwatch.Run(func() {
+				if g.exec != nil {
+					if runErr := g.exec(); runErr != nil {
+						fatalScript(ctx.PackageName(), "Generate", "%v", runErr)
+					}
+					return
 				}
+				var runErr error
+				data, runErr = g.run()
+				if runErr != nil {
+					fatalScript(ctx.PackageName(), "GenerateFile", "%v (%s)", runErr, g.relPath)
+				}
+			})
+			if g.exec != nil {
 				continue
-			}
-			data, runErr := g.run()
-			if runErr != nil {
-				fatalScript(ctx.PackageName(), "GenerateFile", "%v (%s)", runErr, g.relPath)
 			}
 			outPath := filepath.Join(buildDir, g.relPath)
 			if writeErr := writeFileIfChanged(outPath, data, onWrite); writeErr != nil {

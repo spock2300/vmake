@@ -13,6 +13,7 @@ import (
 	"github.com/spock2300/vmake/internal/buildruntime"
 	cmake "github.com/spock2300/vmake/internal/cmake"
 	"github.com/spock2300/vmake/internal/exec"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -194,10 +195,17 @@ func (r *runtimeEnv) shellEnv(forMake bool) map[string]string {
 }
 
 func (r *runtimeEnv) executionContext() context.Context {
-	if r.buildContext != nil {
-		return r.buildContext
+	base := r.buildContext
+	if base == nil {
+		base = context.Background()
 	}
-	return context.Background()
+	watch := scriptwatch.Context()
+	if watch.Done() == nil {
+		return base
+	}
+	ctx, cancel := context.WithCancel(base)
+	context.AfterFunc(watch, cancel)
+	return ctx
 }
 
 func (r *runtimeEnv) executionBudget() buildruntime.Budget {

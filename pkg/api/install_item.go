@@ -1,6 +1,9 @@
 package api
 
-import "github.com/spock2300/vmake/internal/fs"
+import (
+	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/scriptwatch"
+)
 
 type InstallItem struct {
 	Src  string
@@ -29,6 +32,12 @@ func (h *InstallItemHolder) GetInstallItems() []InstallItem {
 
 func (h *InstallItemHolder) SetInstallFilter(filter InstallFilterFunc) *InstallItemHolder {
 	h.filter = filter
+	if filter != nil {
+		h.filter = func(path string, isTargetOutput bool) bool {
+			defer scriptwatch.Enter()()
+			return filter(path, isTargetOutput)
+		}
+	}
 	return h
 }
 

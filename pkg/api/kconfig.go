@@ -173,7 +173,7 @@ func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry {
 
 func (k *KConfigEntry) SeedText() string {
 	if !k.seedResolved && k.seedFn != nil {
-		execInDir(k.name, k.recipeDir, func() { k.seedText = k.seedFn() })
+		runScriptInDir(k.name, k.recipeDir, func() { k.seedText = k.seedFn() })
 		k.seedResolved = true
 	}
 	return k.seedText

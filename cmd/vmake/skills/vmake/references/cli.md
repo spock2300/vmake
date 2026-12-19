@@ -4,7 +4,7 @@ Generated from the live command tree at install time, so installed
 extension plugin commands appear here too. For plugin details, run
 `vmake <plugin> --help`.
 
-`vmake [--config <value> -c --project <value> -C --quiet -q --verbose -v --very-verbose -V --yes -y]` - VMake - A Go-based C/C++ build system
+`vmake [--config <value> -c --project <value> -C --quiet -q --script-timeout <value> --verbose -v --very-verbose -V --yes -y]` - VMake - A Go-based C/C++ build system
   `vmake build [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --package <value> --prefix <value> -p --set <value> -s --target <value> --tests --toolchain <value> --unit <value>]` - Build the project
   `vmake cache` - Inspect and remove shared git object caches
     `vmake cache list` - List cached upstream repositories

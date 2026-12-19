@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	exec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/flock"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	"github.com/spock2300/vmake/internal/storage"
+	"github.com/spock2300/vmake/pkg/buildreport"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
@@ -45,10 +50,12 @@ type cliApp struct {
 	shells map[string]shellHandler
 
 	// verbose, veryVerbose, quiet and yesFlag are the root persistent flags.
-	verbose     bool
-	veryVerbose bool
-	quiet       bool
-	yesFlag     bool
+	verbose       bool
+	veryVerbose   bool
+	quiet         bool
+	yesFlag       bool
+	scriptTimeout time.Duration
+	report        atomic.Pointer[buildreport.Report]
 }
 
 // NewApp builds the command tree of one CLI invocation and binds its streams.
@@ -101,10 +108,44 @@ func (app *cliApp) execute(argv []string) (err error) {
 		}
 	}()
 	if app.loadPlugins {
+		app.scriptTimeout = scriptTimeoutArg(argv)
+	}
+	defer scriptwatch.Start(func() time.Duration { return app.scriptTimeout }, app.abortScript)()
+	if app.loadPlugins {
 		app.preparePlugins(argv)
 	}
 	app.root.SetArgs(argv)
 	return app.root.Execute()
+}
+
+func scriptTimeoutArg(argv []string) time.Duration {
+	for i, arg := range argv {
+		value, ok := strings.CutPrefix(arg, "--script-timeout=")
+		if !ok && arg == "--script-timeout" && i+1 < len(argv) {
+			value, ok = argv[i+1], true
+		}
+		if !ok {
+			continue
+		}
+		duration, err := time.ParseDuration(value)
+		if err != nil {
+			return 0
+		}
+		return duration
+	}
+	return 0
+}
+
+func (app *cliApp) abortScript(failure *scriptwatch.Failure) {
+	var err error = failure
+	if report := app.report.Load(); report != nil {
+		report.Finish(&err)
+	}
+	if failure.RecoveryErr != nil {
+		app.errorf("Error: installation recovery deferred until next install: %v\n", failure.RecoveryErr)
+	}
+	app.errorf("Error: %v\n", err)
+	scriptwatch.HardExit(failure.Code)
 }
 
 // heldExtensionLocks keeps extension repository locks alive for the process.

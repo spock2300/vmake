@@ -26,6 +26,7 @@ func Main(p *api.Package) {
 }
 
 func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	for name, fragment := range map[string]string{
 		"parameter":  `func bad(f *files.File) { f.Chdir() }`,
 		"assignment": `func bad() { var f *files.File; f, _ = files.Open("."); f.Chdir() }`,
@@ -35,10 +36,14 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 		"embedded":   `type Handle struct{ *files.File }; func bad(f Handle) { f.Chdir() }`,
 		"shadow":     `func bad(files *files.File) { files.Chdir() }`,
 		"interface":  `func bad(f interface{ Chdir() error }) { f.Chdir() }`,
+		"other file": `func bad() { openDirectory().Chdir() }`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"build.go": "package main\nimport files \"os\"\n" + fragment})
+			writeFiles(t, dir, map[string]string{
+				"build.go": "package main\nimport files \"os\"\n" + fragment,
+				"other.go": `package main; import files "os"; func openDirectory() *files.File { return files.Stdin }`,
+			})
 			_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Origin: api.SourceLocal})
 			if err == nil || !regexp.MustCompile(`build\.go:3:[0-9]+: .*File\.Chdir.*ctx\.RunIn`).MatchString(err.Error()) {
 				t.Fatalf("unsafe selector: %v", err)

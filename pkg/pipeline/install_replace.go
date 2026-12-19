@@ -9,6 +9,7 @@ import (
 
 	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	"github.com/spock2300/vmake/internal/storage"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
@@ -246,6 +247,7 @@ func replaceInstallPrefix(ctx context.Context, prefix, projectDir string, storag
 		if err := tx.begin(); err != nil {
 			return err
 		}
+		defer scriptwatch.OnAbort(tx.recover)()
 		if err := install(tx.prefix); err != nil {
 			return err
 		}

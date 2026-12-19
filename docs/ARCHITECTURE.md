@@ -171,7 +171,7 @@ Resolver.ResolveProject → 解析入口和模块约束 → 按路径加载 buil
 ```
 
 1. 解析根模块清单 `vmake.json`（入口依次取配置覆盖、清单 `roots`、本地 `dev_roots`、存在根 `build.go` 时的 `["//"]`）。`Resolver.loadContainerPackageSource` 按包来源（`local` / `native` / `registry`）和路径加载 `build.go`，不递归扫描未引用目录。
-2. `buildscript.LoadBuildScriptWithTrustMeta` 在信任检查后加载脚本。`gosrc.ListGoFiles` 按宿主平台和禁用 CGO 的条件筛选 Go 文件，`gosrc.MergeGoSources` 合并源码，yaegi 解释执行
+2. `buildscript.LoadBuildScriptWithTrustMeta` 在信任检查后加载脚本。`gosrc.ListGoFiles` 按宿主平台和禁用 CGO 的条件筛选 Go 文件，`gosrc.CheckScriptFile` 拒绝 `syscall` 与 `os.File.Chdir`，`gosrc.MergeGoSources` 合并源码，yaegi 通过受控 stdlib、ScriptFS 与 `os/exec` 绑定解释执行。每次脚本回调由 `internal/scriptwatch` 记录；`--script-timeout` 到期或中断宽限期结束时，当前报告先原子收尾再受控退出。
 3. `resolver.Resolver` 递归发现 `AddRequires`、`AddRequiresIf` 和 `AddRequiresBy` 各分支声明的纯包 ID(无内联版本约束;版本约束集中声明在各模块的 `vmake.json` `modules` / `sources`),生成双层 `Graph`(`Containers` 模块容器表 + `Packages` 构建包图与拓扑排序)
 4. `Resolver.ResolveProject` 在 Phase 1 内完成全部容器与构建包解析:原生模块容器(`<repo>/<module>`)在 Phase 1 选定版本并通过 `EnsureSource`(ResolveOnly)物化浅工作树以按路径加载其 `build.go`;registry 包与 `SetGit` 独立上游源码的下载物化延迟到 Phase 3 `prepareAllPackages`（`SourceStore.Materialize`）
 
@@ -663,7 +663,7 @@ EntryConfig
 | Git 仓库 | `internal/gitstore/` | 通用 Git 仓库管理（Add/Remove/List） |
 | Go 源码合并 | `internal/gosrc/` | 多文件 Go 源码合并（buildscript + plugin 共用） |
 | Yaegi 符号 | `internal/yaegisym/` | cobra/pflag 的 yaegi 符号表（`go generate` 生成） |
-| Yaegi 基类 | `internal/yaegibase/` | yaegi 解释器初始化 helper（stdlib + unrestricted） |
+| Yaegi 基类 | `internal/yaegibase/` | yaegi 解释器初始化 helper（受控 stdlib 与 ScriptFS 绑定） |
 
 ## KConfig 系统
 

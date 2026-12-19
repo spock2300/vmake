@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/spock2300/vmake/internal/scriptwatch"
 )
 
 type buildInterrupted struct {
@@ -25,6 +27,8 @@ func withBuildContext(ctx *RuntimeContext, run func() error) (err error) {
 	executionContext, cancel := context.WithCancel(base)
 	ctx.Context = executionContext
 	defer cancel()
+	stopWatch := context.AfterFunc(scriptwatch.Context(), cancel)
+	defer stopWatch()
 	signals := make(chan os.Signal, 2)
 	accepted := []os.Signal{os.Interrupt}
 	if runtime.GOOS != "windows" {
@@ -46,6 +50,7 @@ func withBuildContext(ctx *RuntimeContext, run func() error) (err error) {
 			cancel()
 			signal.Stop(signals)
 			signal.Reset(accepted...)
+			scriptwatch.Interrupt(int(code))
 		case <-stop:
 		}
 	}()

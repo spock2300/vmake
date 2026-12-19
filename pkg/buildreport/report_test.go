@@ -72,6 +72,34 @@ func TestFinishPreservesFirstTerminalReport(t *testing.T) {
 	}
 }
 
+func TestFinishedReportRejectsLateUpdates(t *testing.T) {
+	r, err := Begin(t.TempDir(), CommandBuild, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("script timed out after 10ms")
+	r.Finish(&failure)
+	before, err := os.ReadFile(r.ReportPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Bind(Facts{}); !errors.Is(err, failure) {
+		t.Errorf("Bind after finish: %v", err)
+	}
+	r.Partial(Facts{}, nil)
+	r.SetTestResults([]TestFacts{{FullName: "late"}})
+	if err := r.Complete(Facts{}); !errors.Is(err, failure) {
+		t.Errorf("Complete after finish: %v", err)
+	}
+	after, err := os.ReadFile(r.ReportPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("late report updates overwrote the terminal state")
+	}
+}
+
 func TestConcurrentFinishAgreesOnDisk(t *testing.T) {
 	r, err := Begin(t.TempDir(), CommandBuild, "")
 	if err != nil {

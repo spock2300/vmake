@@ -13,7 +13,9 @@ import (
 
 	"github.com/traefik/yaegi/interp"
 
+	iexec "github.com/spock2300/vmake/internal/exec"
 	internalfs "github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 )
 
 type ScriptFS struct {
@@ -141,13 +143,20 @@ func (s *ScriptFS) mkdirTemp(dir, pattern string) (string, error) {
 }
 
 func (s *ScriptFS) command(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...)
-	cmd.Dir = s.Base()
-	return cmd
+	return s.commandContext(context.Background(), name, args...)
 }
 
 func (s *ScriptFS) commandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
+	watch := scriptwatch.Context()
+	if ctx.Done() == nil {
+		ctx = watch
+	} else if watch.Done() != nil {
+		combined, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(watch, cancel)
+		context.AfterFunc(combined, func() { stop() })
+		ctx = combined
+	}
+	cmd := iexec.CommandContext(ctx, name, args...)
 	cmd.Dir = s.Base()
 	return cmd
 }

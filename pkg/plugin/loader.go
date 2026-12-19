@@ -7,6 +7,7 @@ import (
 
 	"github.com/spock2300/vmake/internal/gosrc"
 	"github.com/spock2300/vmake/internal/scriptfs"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	"github.com/spock2300/vmake/internal/yaegibase"
 	"github.com/spock2300/vmake/internal/yaegisym"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -47,7 +48,7 @@ func Load(pluginDir string) (*LoadedPlugin, error) {
 		return nil, fmt.Errorf("merge go files in %s: %w", entryDir, err)
 	}
 
-	if _, err := i.Eval(merged); err != nil {
+	if err := yaegibase.EvalSource(i, merged); err != nil {
 		return nil, fmt.Errorf("yaegi eval plugin %s: %w", info.Name, err)
 	}
 
@@ -76,6 +77,7 @@ func RunMain(loaded *LoadedPlugin, ctx *Context) (err error) {
 			}
 		}
 	}()
+	defer scriptwatch.Enter()()
 	loaded.Entry(ctx)
 	return nil
 }

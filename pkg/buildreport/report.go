@@ -320,6 +320,11 @@ type Facts struct {
 }
 
 func (r *Report) Bind(facts Facts) error {
+	finishMu.Lock()
+	defer finishMu.Unlock()
+	if r.Finished != "" {
+		return r.result
+	}
 	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
 	r.Toolchain = facts.Toolchain
 	r.Global = facts.Global
@@ -332,6 +337,11 @@ func (r *Report) setBuildAxes(axes api.BuildAxes) {
 }
 
 func (r *Report) Partial(facts Facts, err error) {
+	finishMu.Lock()
+	defer finishMu.Unlock()
+	if r.Finished != "" {
+		return
+	}
 	r.Global, r.Targets = facts.Global, facts.Targets
 	r.Toolchain = facts.Toolchain
 	r.setBuildAxes(facts.Axes)
@@ -360,6 +370,11 @@ func failedTargetCount(err error) int {
 }
 
 func (r *Report) SetTestResults(tests []TestFacts) {
+	finishMu.Lock()
+	defer finishMu.Unlock()
+	if r.Finished != "" {
+		return
+	}
 	r.Tests = make([]TestResult, len(tests))
 	passed, failed := 0, 0
 	for i, test := range tests {
@@ -393,6 +408,11 @@ func (r *Report) SetTestResults(tests []TestFacts) {
 }
 
 func (r *Report) Complete(facts Facts) error {
+	finishMu.Lock()
+	defer finishMu.Unlock()
+	if r.Finished != "" {
+		return r.result
+	}
 	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
 	_, path, digest, err := config.LoadProjectSnapshotWithOverride(r.Root, r.configSelector)
 	if err != nil {

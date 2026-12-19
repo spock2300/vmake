@@ -16,6 +16,8 @@ func (app *cliApp) withReport(command string, run func(*buildreport.Report) erro
 	if err != nil {
 		return err
 	}
+	app.report.Store(report)
+	defer app.report.Store(nil)
 	stdout := app.stdout
 	restoreStdout := func() {}
 	if vlog.IsQuiet() {

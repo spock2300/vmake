@@ -6,7 +6,15 @@ import (
 
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
+
+	"github.com/spock2300/vmake/internal/scriptwatch"
 )
+
+func EvalSource(i *interp.Interpreter, source string) error {
+	defer scriptwatch.Enter()()
+	_, err := i.Eval(source)
+	return err
+}
 
 func New(extra, filesystem interp.Exports) (*interp.Interpreter, error) {
 	return NewWithOptions(interp.Options{Stderr: io.Discard}, extra, filesystem)

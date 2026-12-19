@@ -216,13 +216,18 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 	return []byte(output), nil
 }
 
+func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if ctx.Done() != nil {
+		configureCancellation(cmd)
+	}
+	return cmd
+}
+
 func buildCmd(ctx context.Context, name string, args []string, dir string, env map[string]string) *exec.Cmd {
 	var cmd *exec.Cmd
 	if ctx != nil {
-		cmd = exec.CommandContext(ctx, name, args...)
-		if ctx.Done() != nil {
-			configureCancellation(cmd)
-		}
+		cmd = CommandContext(ctx, name, args...)
 	} else {
 		cmd = exec.Command(name, args...)
 	}

@@ -16,6 +16,8 @@ If an old manifest names an enclosing commit, regenerate it with `vmake build -i
 or select the project that owns the commit. Save edits before restoring a known
 local ref: restoration can overwrite tracked changes in the selected worktree.
 
+A script panic, rejected `os.Exit`, `--script-timeout` expiry, or SIGINT/SIGTERM finalizes the active report as `failed` or `cancelled` (timeouts carry diagnostic `VMAKE_E_SCRIPT_TIMEOUT`) and clears artifacts; it does not remain `running`.
+
 ## Report fields
 
 | Field | Meaning |
@@ -25,7 +27,7 @@ local ref: restoration can overwrite tracked changes in the selected worktree.
 | `status` | `running`, `succeeded`, `failed`, or `cancelled`; for test, `succeeded` after a successful preflight (when applicable) and build if all default binary test targets passed or none exist |
 | `started`, `finished`, `durationMs` | UTC timestamps and wall-clock duration; `durationMs` is 0 while running |
 | `error` | Concise one-line failure summary (about 300 characters at most); empty on success |
-| `diagnostics` | Always an array. Empty on success; failure entries are parsed errors. Each has `severity`, `code`, `message`, and optional `file`, `line`, `column`, `package`, `target`, `unit`. Codes: `VMAKE_E_COMPILE`, `VMAKE_E_LINK`, `VMAKE_E_BUILD`, `VMAKE_E_SCRIPT`, `VMAKE_E_TEST` |
+| `diagnostics` | Always an array. Empty on success; failure entries are parsed errors. Each has `severity`, `code`, `message`, and optional `file`, `line`, `column`, `package`, `target`, `unit`. Codes include `VMAKE_E_COMPILE`, `VMAKE_E_LINK`, `VMAKE_E_BUILD`, `VMAKE_E_SCRIPT`, `VMAKE_E_SCRIPT_TIMEOUT`, and `VMAKE_E_TEST` |
 | `summary` | Per-invocation counts (see below); present on success, on a failure whose scheduler produced a partial result, and for a test failure after the build phase. Omitted whenever `complete`/`partial` did not run: before the scheduler produced results, or when a later step after a successful build (installation, report finalization) fails |
 | `configFile`, `configSha256` | Active configuration path relative to project root (for example `configs/default.json`) and SHA-256 of the exact configuration bytes used |
 | `global`, `packages` | Effective global and per-package values for a single-unit build; omitted on multi-unit builds, where each `units[]` entry carries its own `global`/`packages`. Pre-build reports omit unknown global options and invalid type/choice values. Valid option values remain visible. |

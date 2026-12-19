@@ -26,6 +26,10 @@ ctx.Option("mcu").SetType(api.OptionChoice).SetDefault("stm32f405").
 
 **Fix (alternative):** Use `EXTERN(symbol ...)` in the linker script. It forces the linker to treat those symbols as undefined before archive scanning. This works but requires maintaining a symbol list in the linker script.
 
+## Script lifecycle and cancellation
+
+Buildscripts and plugins run with controlled standard-library bindings. `os.Exit`, `syscall`, and `os.File.Chdir` return a script error; use callback errors and `ctx.Run`/`ctx.RunIn`. `--script-timeout 30s` limits one callback, including its child command; `0` keeps the limit disabled. SIGINT/SIGTERM cancels child process groups first, then the process watchdog writes a terminal `cancelled` report if a non-cooperative callback remains active. A timeout writes `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. Reports do not remain `running` after panic, script exit, timeout, or interrupt. The watchdog is process-level and does not provide an OS sandbox.
+
 ## OnApply Callbacks, Global Flags, and Discovery Reads
 
 `SetOnApply` callbacks run during the config phase for every package with declared options, after all option values are resolved (in sorted option-name order within each package; packages follow resolver order). Build and inspection preparation runs them again for needed packages after `FilterDeps` resolves derived options, so one callback can execute twice per invocation — keep it idempotent. The context carries real option values — reading other options inside the callback works, and `ctx.Select` sees actual values (no discovery pass runs callbacks).

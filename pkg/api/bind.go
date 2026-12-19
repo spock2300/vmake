@@ -98,10 +98,10 @@ func BindInitScriptPackage(
 	}
 	defer recoverScriptError(pkgName, &err)
 	if mainFn != nil {
-		execInDir(pkgName, scriptDir, func() { mainFn(pkg) })
+		runScriptInDir(pkgName, scriptDir, func() { mainFn(pkg) })
 	}
 	if fn := pkg.hostGetPackageFunc(); fn != nil {
-		execInDir(pkgName, scriptDir, func() { fn(pkg) })
+		runScriptInDir(pkgName, scriptDir, func() { fn(pkg) })
 	}
 	pkg.requires.sealed = true
 	*host = *BindPackageSnapshot(pkg)
@@ -276,7 +276,7 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 		val = NormalizeOptionValue(opt, val)
 		vlog.Debug("  %s/%s = %v", name, optName, val)
 		applyCtx.recipeDir = opt.recipeDir
-		execInDir(name, applyCtx.RecipeDir(), func() { opt.OnApply()(applyCtx, val) })
+		runScriptInDir(name, applyCtx.RecipeDir(), func() { opt.OnApply()(applyCtx, val) })
 	}
 
 	res.DefaultVisibilityHidden = applyCtx.defaultVisibilityHidden
@@ -293,7 +293,7 @@ func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options 
 	cfgCtx.ConfigAccessor = newLockedConfigAccessor(pkgName, maps.Clone(values), BindCloneOptions(options))
 	cfgCtx.setLenient()
 	cfgCtx.recipeDir = opt.recipeDir
-	execInDir(pkgName, opt.recipeDir, func() { visible = opt.ShowIf()(cfgCtx) })
+	runScriptInDir(pkgName, opt.recipeDir, func() { visible = opt.ShowIf()(cfgCtx) })
 	return visible, nil
 }
 

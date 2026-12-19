@@ -125,7 +125,7 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 		return nil, fmt.Errorf("merge go files in %s: %w", src.Dir, err)
 	}
 
-	if _, err := i.Eval(merged); err != nil {
+	if err := yaegibase.EvalSource(i, merged); err != nil {
 		if removedRequireSymbol.MatchString(err.Error()) {
 			return nil, fmt.Errorf("yaegi eval %s: OnRequire was removed; declare dependencies in Main with AddRequires, AddRequiresIf or AddRequiresBy: %w", src.Name, err)
 		}

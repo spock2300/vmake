@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	iexec "github.com/spock2300/vmake/internal/exec"
+	"github.com/spock2300/vmake/internal/scriptwatch"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 )
@@ -36,6 +37,12 @@ var (
 
 func FailureDetails(err error) ([]Diagnostic, string) {
 	diagnostics := []Diagnostic{}
+	if failure, ok := errors.AsType[*scriptwatch.Failure](err); ok {
+		if failure.Timeout != 0 {
+			diagnostics = append(diagnostics, Diagnostic{Severity: "error", Code: "VMAKE_E_SCRIPT_TIMEOUT", Message: failure.Error()})
+		}
+		return diagnostics, failure.Error()
+	}
 	collectDiagnostics(err, nil, &diagnostics)
 	if err == nil {
 		return diagnostics, ""

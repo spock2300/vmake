@@ -1,6 +1,10 @@
 package api
 
-import "os"
+import (
+	"os"
+
+	"github.com/spock2300/vmake/internal/scriptwatch"
+)
 
 func execInDir(pkgName, dir string, fn func()) {
 	if dir == "" {
@@ -30,7 +34,11 @@ func execInDir(pkgName, dir string, fn func()) {
 	fn()
 }
 
+func runScriptInDir(pkgName, dir string, fn func()) {
+	execInDir(pkgName, dir, func() { scriptwatch.Run(fn) })
+}
+
 func BindRunTargetCallback(pkg *Package, dir string, fn func(*Package) error) (err error) {
-	execInDir(pkg.FullName(), dir, func() { err = fn(BindPackageSnapshot(pkg)) })
+	runScriptInDir(pkg.FullName(), dir, func() { err = fn(BindPackageSnapshot(pkg)) })
 	return err
 }

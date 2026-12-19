@@ -775,9 +775,13 @@ cmd := exec.Command("git", "status")
 覆盖范围：`os.Open/OpenFile/Create/ReadFile/WriteFile/Stat/Lstat/Mkdir/MkdirAll/Remove/RemoveAll/Rename/ReadDir/Getwd/TempDir/CreateTemp`、`filepath.Walk/WalkDir`、`exec.Command`（未显式设置 `Dir` 时）。绝对路径原样通过；`os.Getwd()` 返回 ScriptFS 基准目录。
 
 限制：
+- `os.Exit`、`syscall` 和 `os.File.Chdir` 不属于脚本能力。它们会在解释/加载阶段或运行阶段转为脚本错误；回调应返回错误，命令应使用 `ctx.Run`/`ctx.RunIn`。
 - `os.Chdir` 返回错误——进程工作目录由回调执行边界管理；请用 `ctx.RunIn(dir, ...)` 或绝对路径
 - 禁止自行切换进程目录（包括 `File.Chdir`）。回调返回前须等待依赖该目录的后台工作结束。`ctx.Exec` 在 `SourceDir()` 中运行；`ctx.RunIn` 的相对目录以回调目录为基准。`ctx.Run`、`ctx.RunEnv` 和 `ctx.Make` 默认在 `BuildDir()` 中运行。
+- 每个解释回调均受 `--script-timeout <duration>` 的单次墙钟限制（默认 `0` 不限制）。SIGINT/SIGTERM 先取消外部命令，解释器未在约两秒宽限期内返回时进程受控退出；报告写入 `cancelled`。超时写入 `failed` 和 `VMAKE_E_SCRIPT_TIMEOUT`。这是一种进程级 watchdog，不是 OS 沙箱。
 - 构建产物请继续用 `ctx.BuildDir()`；外部命令用 `ctx.Run`/`ctx.RunIn`（显式 Dir）
+
+`build`/`rebuild`/`test`/`clean` 的脚本回调异常都会完成报告收尾；报告不会因未捕获 panic、脚本退出、超时或中断永久停留在 `running`。
 
 ## 条件依赖
 
