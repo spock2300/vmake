@@ -62,7 +62,7 @@ func (m *Model) messageContent() string {
 		if m.guide.enabled {
 			mode += m.localized("\ni conditions · v view · e analyze · U undo\nCtrl+K strict check · Enter review / apply", "\ni 条件 · v 切换视图 · e 分析 · U 撤销引导\nCtrl+K 严格校验 · Enter 确认 / 应用")
 		}
-		return mode + "\n" + m.localized("Tab switch panel · / search · a advanced\nu units · < > previous/next · D description\nCtrl+D changes · Ctrl+S save and exit · Esc back", "Tab 切换栏 · / 搜索 · a 高级选项\nu 单元列表 · < > 上下单元 · D 说明\nCtrl+D 差异 · Ctrl+S 保存退出 · Esc 返回")
+		return mode + "\n" + m.localized("Tab switch panel · / search · a advanced\nu units · < > previous/next · D description\nCtrl+D changes · Ctrl+S save and exit · q/Esc cancel", "Tab 切换栏 · / 搜索 · a 高级选项\nu 单元列表 · < > 上下单元 · D 说明\nCtrl+D 差异 · Ctrl+S 保存退出 · q/Esc 取消")
 	}
 	var conflict *config.ConfigConflict
 	title := m.localized("Save failed · Esc back · Ctrl+D changes", "保存失败 · Esc 返回 · Ctrl+D 查看差异")

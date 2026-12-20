@@ -157,7 +157,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.ed().DisabledReason() != "" {
 		switch msg.String() {
-		case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "esc", "ctrl+c":
+		case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "q", "esc", "ctrl+c":
 		default:
 			return m, nil
 		}
@@ -213,14 +213,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
-	case "ctrl+c":
-		if m.hasAnyMultiUnitChanges() {
-			m.confirmQuit = true
-			m.confirmBtn = 0
-			return m, nil
-		}
-		m.saved = false
-		return m, tea.Quit
+	case "q", "ctrl+c":
+		return m.requestCancel()
 	case "ctrl+s":
 		return m.requestSave()
 	case "/":
@@ -232,13 +226,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "esc":
 		if m.focusArea == 0 {
-			if m.hasAnyMultiUnitChanges() {
-				m.confirmQuit = true
-				m.confirmBtn = 0
-				return m, nil
-			}
-			m.saved = false
-			return m, tea.Quit
+			return m.requestCancel()
 		}
 		m.focusArea = 0
 		return m, nil
@@ -265,6 +253,16 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.handleOptionsKey(msg)
+}
+
+func (m *Model) requestCancel() (tea.Model, tea.Cmd) {
+	if m.hasAnyMultiUnitChanges() {
+		m.confirmQuit = true
+		m.confirmBtn = 0
+		return m, nil
+	}
+	m.saved = false
+	return m, tea.Quit
 }
 
 func (m *Model) toggleAdvanced() {

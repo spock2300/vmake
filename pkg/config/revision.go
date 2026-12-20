@@ -24,6 +24,7 @@ type configRead struct {
 	selector, path, real, digest string
 	exists                       bool
 	cfg                          *ConfigFile
+	raw                          []byte
 }
 
 func (b *configBasis) selectFile() (resolvedSelection, error) {
@@ -53,7 +54,7 @@ func (b *configBasis) read(sel, path string, allowMissing bool) (configRead, err
 	if err != nil {
 		return configRead{}, err
 	}
-	f := configRead{selector: sel, path: path, exists: data != nil, cfg: cfg, digest: fmt.Sprintf("%x", sha256.Sum256(data))}
+	f := configRead{selector: sel, path: path, exists: data != nil, cfg: cfg, raw: data, digest: fmt.Sprintf("%x", sha256.Sum256(data))}
 	if f.exists {
 		f.real, err = filepath.EvalSymlinks(path)
 	}
@@ -147,7 +148,13 @@ func PublishFile(next *ResolvedProjectConfig) error {
 	if err := b.verify(); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(next.Leaf, "", "  ")
+	var data []byte
+	var err error
+	if b.leaf.exists && len(b.leaf.raw) > 0 {
+		data, err = preserveConfigFormat(b.leaf.raw, next.Leaf)
+	} else {
+		data, err = json.MarshalIndent(next.Leaf, "", "  ")
+	}
 	if err != nil {
 		return err
 	}
@@ -176,7 +183,7 @@ func PublishFile(next *ResolvedProjectConfig) error {
 	if err := replaceConfig(path, data, mode, b.verify); err != nil {
 		return err
 	}
-	b.leaf.real, b.leaf.exists, b.leaf.digest, b.leaf.cfg = path, true, digest, next.Leaf
+	b.leaf.real, b.leaf.exists, b.leaf.digest, b.leaf.cfg, b.leaf.raw = path, true, digest, next.Leaf, data
 	b.selection.explicit = true
 	return nil
 }
