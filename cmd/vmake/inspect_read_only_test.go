@@ -971,3 +971,63 @@ func Main(p *api.Package) {
 		})
 	}
 }
+
+func TestReadOnlyQueryCommandsAllowDebugELF(t *testing.T) {
+	script := `package main
+import (
+	"debug/elf"
+	"io"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func sectionKind(file *elf.File) elf.SectionType {
+	var header elf.SectionHeader
+	if header.Type == elf.SHT_RELA && file.Class == elf.ELFCLASS64 {
+		return elf.SHT_REL
+	}
+	for _, sec := range file.Sections {
+		if sec.Type == elf.SHT_REL || sec.Type == elf.SHT_RELA {
+			data, err := sec.Data()
+			if err == nil && len(data) > 0 && sec.Link != 0 {
+				return sec.Type
+			}
+		}
+	}
+	return elf.SHT_NULL
+}
+func openELF(path string) (*elf.File, error) {
+	return elf.Open(path)
+}
+func readELF(r io.ReaderAt) (*elf.File, error) {
+	return elf.NewFile(r)
+}
+func Main(p *api.Package) {
+	p.SetDescription("debug/elf fixture")
+	p.OnConfig(func(c *api.ConfigContext) {
+		if elf.ELFCLASS32 == elf.ELFCLASS64 {
+			panic("unexpected elf constants")
+		}
+		c.Option("board").SetType(api.OptionString).SetDefault("board-elf")
+		c.SetCompilerIndependent(true)
+	})
+	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
+}`
+	for _, command := range readOnlyQueryCommands() {
+		t.Run(command.name, func(t *testing.T) {
+			root, project, state := readOnlyCommandFixture(t, script)
+			stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, command.args)
+			if code != 0 {
+				t.Fatalf("%v rejected read-only debug/elf build script: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+			}
+			switch command.name {
+			case "query targets":
+				if !strings.Contains(stdout, "//:app (void)") {
+					t.Fatalf("query targets output = %q", stdout)
+				}
+			case "query config":
+				if !strings.Contains(stdout, "board=board-elf") {
+					t.Fatalf("query config output = %q", stdout)
+				}
+			}
+		})
+	}
+}

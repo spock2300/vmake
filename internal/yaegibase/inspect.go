@@ -256,7 +256,7 @@ func inspectionPackageAllowed(pkg string) bool {
 	switch pkg {
 	case "os", "os/exec", "io/ioutil",
 		"github.com/spock2300/vmake/pkg/api", "github.com/spock2300/vmake/pkg/toolchain",
-		"runtime", "bufio", "bytes", "cmp", "context", "errors", "fmt", "html", "io", "io/fs",
+		"runtime", "bufio", "bytes", "cmp", "context", "debug/elf", "errors", "fmt", "html", "io", "io/fs",
 		"maps", "mime", "mime/quotedprintable", "net/mail", "net/netip", "net/textproto",
 		"net/url", "path", "path/filepath", "regexp", "regexp/syntax", "slices", "sort",
 		"strconv", "strings", "sync", "sync/atomic", "text/scanner", "text/tabwriter",
@@ -303,7 +303,7 @@ func inspectionCallAllowed(pkg, name string) bool {
 		return name != "AddExtensionType"
 	case "net/textproto":
 		return name != "Dial" && name != "NewConn"
-	case "bufio", "bytes", "cmp", "context", "errors", "fmt", "html", "io", "io/fs", "maps",
+	case "bufio", "bytes", "cmp", "context", "debug/elf", "errors", "fmt", "html", "io", "io/fs", "maps",
 		"mime/quotedprintable", "net/mail", "net/netip", "net/url", "path", "path/filepath",
 		"regexp", "regexp/syntax", "slices", "sort", "strconv", "strings", "sync",
 		"sync/atomic", "text/scanner", "text/tabwriter", "time", "unicode",
