@@ -1341,7 +1341,7 @@ ctx.KConfig("linux").
 - 菜单/choice 的节点 ID 默认是 `menu:<prompt>` / `choice:<prompt>`，可用 `SetID` 覆盖；符号 ID 就是符号名。
 - `SetTree` 需要同时提供 `OnRender` 才会启用树模式；缺少时保留原 `menuconfig` 入口。
 - 配置树在 `OnConfig` 执行时构造：脚本解析 Kconfig 时源码必须可读（配置阶段尚未实现远程源码的按需物化）。
-- 内置解析（`SetRoot`）与回调模式互斥：只要设置了 `SetTree`/`OnEval`/`OnLoad`，vmake 就完全交给脚本，`SetRoot` 被忽略。
+- 内置解析（`SetRoot`）与回调模式互斥：只要设置了 `SetTree`/`OnEval`/`OnLoad`，vmake 就完全交给脚本，`SetRoot` 被忽略。回调模式是脚本接管的逃生口，不经过内置解析器的 `$(shell,...)`/`source` 限制（`OnRender` 配合 `SetTree` 使用）；`SetConfigPath` 的路径与 symlink 校验仍对所有 KConfig 条目生效。
 - 保存的树文本优先于 preset 切换；切换 preset 会丢弃当前未保存的树编辑。
 
 树与节点的构造 API：

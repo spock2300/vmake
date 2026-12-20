@@ -162,6 +162,9 @@ func TestBuiltinKConfigLeavesScriptManagedEntriesAlone(t *testing.T) {
 	if ok || b.Tree != nil {
 		t.Error("BindEditor replaced a script-managed entry's tree")
 	}
+	if res, err := AttachBuiltin("pkg", []*api.KConfigEntry{e}, ""); err != nil || res != nil {
+		t.Errorf("AttachBuiltin(script-managed) = %v, %v; want nil, nil", res, err)
+	}
 }
 
 func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {

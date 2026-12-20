@@ -509,6 +509,8 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
 
 ## DD-51: 质量与安全加固
 
+本决策记录为 DD-34 的显式例外：以 fail-closed 安全边界收紧旧语义，同时保留 1.x 脚本/CLI 符号面和不削弱边界的迁移兼容层（legacy 分隔符、旧配置格式与 JSON 保存格式、Kconfig 回调逃生口、旧信任/安装标记只读兼容、锁/报告/BuildKey 格式等）。
+
 **项目 Git 边界与测试隔离。** Git 默认向上寻找仓库。若把外层 HEAD 误记为本地包版本，强制恢复清单就可能丢弃外层仓库的未提交修改。因此读取和恢复共用[项目内工作树校验](ARCHITECTURE.md#install-manifest)，受管和链接源码另要求路径本身就是工作树根。无项目提交时记录不可恢复的占位值，不推断父仓库所有权。测试进程使用仓库外临时根，并清除 Git 定位变量；专门的回归仅在一次性外层仓库内放宽搜索上限，对比前后分支、HEAD、索引及文件内容。
 
 **Kconfig 默认安全。** 内置解析默认不执行 `$(shell,...)`，必须由条目显式 `SetAllowShell(true)`；单次超时默认 30s（`SetShellTimeout`，`<=0` 用默认值），子进程只拿到 `SetEnv` 显式键与最小宿主运行键（`PATH`/`HOME`/`TMPDIR`/`TEMP`/`TMP`，Windows 另含 `SYSTEMROOT`/`COMSPEC`），不继承其余进程环境；非零退出、启动失败、缺少 POSIX `sh` 或超时返回带位置错误且不缓存失败。`$(VAR)` 仍先读显式 env 再只读回退宿主环境。`source`/`osource`/`rsource`/`orsource` 只在 Repo 根内解析，拒绝绝对路径、反斜杠、控制字符、越界 glob 与 symlink 逃逸，检测循环（含 symlink 别名）并限制嵌套深度 64、文件总数 10000；`osource`/`orsource` 缺失仍忽略。`SetConfigPath` 在声明期以及 claim/恢复/preset/TUI menuconfig 复核，只接受 `SrcDir()` 内相对本地路径，拒绝绝对路径、Windows volume、反斜杠、控制字符与 `..` 段，并解析文件/父目录 symlink 与链后校验真实目标仍在规范化 `SrcDir()` 内（逃逸含缺失目标及环均拒绝；`SrcDir` 内缺失目标/父目录按规范化路径处理；`SetSrcDir` 仍允许 `..` 共享目录）。初始 `<Repo>/Kconfig` 与全部 `source` 入口同样校验规范化目标位于 Repo 根内。

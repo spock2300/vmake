@@ -189,6 +189,66 @@ func TestTargetOutputBuildAndDryRun(t *testing.T) {
 	}
 }
 
+func TestComputeDepPackageDirResolvesPackageDirectory(t *testing.T) {
+	s := sessionFixture(t)
+	app := s.ctx.DepGraph.Packages["//app"]
+	s.ctx.activeDeps = nil
+	localDir := filepath.Join(s.ctx.Paths.ProjectDir, "dep")
+	if got := s.pkgDirs["//dep"].SourceDir; got != localDir {
+		t.Fatalf("local fixture package dir = %q, want %q", got, localDir)
+	}
+	s.srcCodeDirs["//dep"] = filepath.Join(canonicalTempDir(t), "local-upstream")
+	app.Deps = []string{"//dep"}
+	if got := s.computeDepPackageDir("//app", "//dep"); got != localDir {
+		t.Fatalf("local dependency package dir = %q, want %q", got, localDir)
+	}
+	if got := s.computeDepPackageDir("//app", "//dep:lib"); got != localDir {
+		t.Fatalf("local dependency target ref package dir = %q, want %q", got, localDir)
+	}
+	if got := s.computeDepSrcDir("//app", "//dep"); got != s.srcCodeDirs["//dep"] {
+		t.Fatalf("local dependency source dir = %q, want %q", got, s.srcCodeDirs["//dep"])
+	}
+
+	containerID := "native/root"
+	lib := "native/root/lib"
+	recipeDir := canonicalTempDir(t)
+	upstreamDir := filepath.Join(canonicalTempDir(t), "upstream")
+	addNativeMemberNode(s, containerID, "lib", recipeDir)
+	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: recipeDir, BuildDir: canonicalTempDir(t)}
+	s.srcCodeDirs[lib] = upstreamDir
+	app.Deps = append(app.Deps, lib)
+	if got := s.computeDepPackageDir("//app", lib+":utils"); got != recipeDir {
+		t.Fatalf("native dependency package dir = %q, want recipe dir %q", got, recipeDir)
+	}
+	if got := s.computeDepSrcDir("//app", lib); got != upstreamDir {
+		t.Fatalf("native dependency source dir = %q, want upstream dir %q", got, upstreamDir)
+	}
+
+	registry := "official/zlib"
+	registryDir := canonicalTempDir(t)
+	registrySrc := buildscript.NewSource(registry, filepath.Join(registryDir, "build.go"), registryDir, api.SourceRemote)
+	s.ctx.DepGraph.Packages[registry] = resolver.NewPackageNode(registry, "official", "zlib", resolver.SourceKindRegistry, registrySrc, api.NewPackage().SetName(registry))
+	s.pkgDirs[registry] = &api.PkgDirs{SourceDir: registryDir, BuildDir: canonicalTempDir(t)}
+	app.Deps = append(app.Deps, registry)
+	if got := s.computeDepPackageDir("//app", registry); got != registryDir {
+		t.Fatalf("registry dependency package dir = %q, want %q", got, registryDir)
+	}
+
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if _, ok := r.(*api.BuildScriptError); !ok {
+					t.Fatalf("non-direct dependency panic = %#v, want *api.BuildScriptError", r)
+				}
+				return
+			}
+			t.Fatal("non-direct dependency did not panic")
+		}()
+		app.Deps = []string{"//dep"}
+		s.computeDepPackageDir("//app", registry)
+	}()
+}
+
 func TestComputeDepSrcDirResolvesPackageSource(t *testing.T) {
 	s := sessionFixture(t)
 	containerID := "native/root"

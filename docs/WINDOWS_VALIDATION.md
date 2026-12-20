@@ -24,7 +24,7 @@ Windows 资产为 `arm-gnu-toolchain-15.3.rel1-mingw-w64-x86_64-arm-none-eabi.zi
 - Windows 文件/目录链接、错误链接类型修复、循环检测、目录复制、平台脚本筛选、脚本哈希、深层包名和跨进程文件锁回归。
 - Windows Git 冷克隆、Git 跟踪的符号链接、离线共享缓存、固定提交校验、源码刷新和不可变补丁副本测试，均无跳过。Wine 中 MSYS shell 无法正常运行，此项使用临时目录里的官方 BusyBox MinGit 完成，生产代码未增加绕过。
 - Linux 快照全量比较通过；预期变化来自编译数据库新增 `arguments`、工具链指纹变化和已迁移的构建脚本，基线已同步。
-- 真实 GNU Make 验证含空格工具路径、交叉编译前缀、EnsureConfig、CleanContext.Make 和 Configure；当前 API 的 `BuildContext.Env()` 会解析配置的工具路径（有 `InstallPath` 且工具名为相对路径时取 `<InstallPath>/bin`，绝对路径直接解析，无 `InstallPath` 时按 PATH 查找）并转换为斜杠路径。
+- 真实 GNU Make 验证含空格工具路径、交叉编译前缀、EnsureConfig、CleanContext.Make 和 Configure；当前 API 的 `BuildContext.Env()` 会解析配置的工具路径（有合法绝对 `InstallPath` 且工具名为相对路径时取 `<InstallPath>/bin`，绝对路径直接解析，无 `InstallPath` 时按 PATH 查找）并转换为斜杠路径；相对或非规范 `InstallPath` 在定义校验阶段即报错，不参与解析。
 
 固定 ARM 测试位于 `test_windows/arm_firmware`；验证入口为 `test_windows/verify_arm.py`。`arm_expected.json` 固定入口地址 `0x08000001` 及 BIN/HEX 哈希；Linux 与 Wine 生成的烧录文件哈希一致。
 

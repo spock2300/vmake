@@ -657,7 +657,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 - **保存**：`Config()` 生成 `.config`，再交给可选的 `OnRenderText(values, text)` 改写，结果写入 `configs/*.json` 的 `kconfig` 字段。
 - **构建**：文本优先级是 restore 后的 `<SrcDir>/<ConfigPath>`（含补丁）→ profile 文本 → `SetSeed`；解析后通过 `ctx.KConfigResult(name)` 读取 `KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本自己写 `config.h`/`config.gni`。
 - **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 显式提供 `$(VAR)` 与 `$(shell,...)` 的环境，shell 子进程只拿到这些显式键和最小的宿主运行键（不继承其余进程环境），`$(VAR)` 仍只读回退到宿主进程环境；**`$(shell,...)`** 默认禁用，需条目调用 `SetAllowShell(true)`，超时默认 30 秒（`SetShellTimeout`），失败/超时/缺少 `sh` 均报错且不缓存失败；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（构建轴符号就用它）。
-- 旧的 `SetTree`/`OnEval`/`OnRender`/`OnLoad` 仍然可用，且优先级最高：需要完全自定义语义时走回调；否则不要设置它们。
+- 旧的 `SetTree`/`OnEval`/`OnRender`/`OnLoad` 仍然可用，且优先级最高：需要完全自定义语义时走回调；否则不要设置它们。设置 `SetTree`/`OnEval`/`OnLoad` 会进入脚本回调模式（`OnRender` 配合 `SetTree` 使用），它是脚本接管的逃生口，不经过前述内置解析器的 `$(shell,...)` 与 `source` 根包含限制；`SetConfigPath` 校验仍对所有 KConfig 条目生效。
 
 Linux 树首次打开约 0.9 s、约 100 MB；解析结果在一条命令内缓存。API 见 `docs/BUILD_SCRIPT_API.md` 的 "KConfig 配置树（内置 TUI）"。
 

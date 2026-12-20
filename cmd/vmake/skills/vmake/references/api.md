@@ -101,7 +101,7 @@ The following helpers return **nothing** and raise a script error on failure; th
 | `GenerateFile` | `(relPath string, fn func() ([]byte, error)) string` | Declaratively register a generated file callback under `ctx.BuildDir()` during `OnBuild` and return its `BuildPath` |
 | `Generate` | `(fn func() error) *BuildContext` | Declaratively register a multi-file generator callback during `OnBuild` (runs before target resolution/compilation during `build`) |
 
-`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and direct calls to `Run`, `RunIn`, `RunEnv`, `Exec`, `Make`, `Configure`, `EnsureConfig` or CMake commands fail before execution. Even CMake-only builds need an explicit `TargetVoid` with `SetBuildFunc`. Deferred generator callbacks may invoke tools when executed. `inspect`, `query` and `check-symbols` run `OnBuild` for real. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, the `src` of `AddInstalls`) accept paths relative to the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry), absolute paths, and `BuildPath` paths directly; a local/native `SetGit` checkout needs an absolute `ctx.SourceDir()` path.
+`OnBuild` is declaration-only: `WriteBuildFile`/`GenerateFile`/`Generate` register generators that the scheduler runs during a real build, and direct calls to `Run`, `RunIn`, `RunEnv`, `Exec`, `Make`, `Configure`, `EnsureConfig` or CMake commands fail before execution. Even CMake-only builds need an explicit `TargetVoid` with `SetBuildFunc`. Deferred generator callbacks may invoke tools when executed. `inspect`, `query` and `check-symbols` execute `OnBuild` with the restricted read-only interpreter. Prefer `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` and `ctx.BuildPath` over raw `os.WriteFile` and `filepath.Rel(ctx.RecipeDir(), ctx.BuildDir())`; target/package path setters (`AddFiles`, `AddIncludes`, `AddPublicIncludes`, `SetLinkerScript`, `SetVersionScript`, `SetPrebuilt`, `AddPostLinkDeps`, `AddPostLinkOutputs`, the `src` of `AddInstalls`) accept paths relative to the package build source root (`RecipeDir()` for local/native, `SourceDir()` for registry), absolute paths, and `BuildPath` paths directly; a local/native `SetGit` checkout needs an absolute `ctx.SourceDir()` path.
 
 ```go
 ctx.Target("zlib").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
@@ -385,7 +385,7 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `DepOutput(depRef) string` | Get output path of dependency target (`<pkg>` or `<pkg>:<target>`, plus same-package and single-output `TargetVoid`; returns `""` when the target output is unavailable) |
 | `DepBuildDir(depRef) string` | Get build directory of dependency target (same ref rules as `DepOutput`); returns `""` when `DepOutput` is empty |
 | `DepSrcDir(depRef) string` | Get upstream source directory (`SourceDir()`) of dependency package; returns `""` when the dependency source is not resolvable |
-| `DepPackageDir(depRef) string` | Get `SourceDir()` of a directly required (`AddRequires`) dependency package (build error if not a direct dependency); returns `""` when the dependency source is not resolvable without validating the dependency |
+| `DepPackageDir(depRef) string` | Get the package directory of a directly required (`AddRequires`) dependency package (recipe directory for local/native packages, upstream source directory for registry packages; build error if not a direct dependency); returns `""` when the dependency directory is not resolvable (direct-dependency validation still runs) |
 | `RecipeDir() string` | Directory containing `build.go` |
 | `SourceDir() string` | Actual source tree (downloaded checkout for `SetGit`, the link path while linked, else `RecipeDir()`) |
 | `BuildDir() string` | Build output directory |
@@ -747,6 +747,8 @@ ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	func (r *GenRule) Kind() GenRuleKind
 	func (r *GenRule) Input() string
 	func (r *GenRule) OutputStem() string
+
+With the built-in parser (`SetRoot`), `$(shell,...)` needs `SetAllowShell(true)` (default 30s timeout; child env is `SetEnv` plus minimal runtime keys only) and `source` files stay inside the Repo root. Setting `SetTree`/`OnEval`/`OnLoad` switches to trusted script callback mode (`OnRender` completes tree mode) and bypasses only those built-in shell/source checks; `SetConfigPath` validation still applies to every entry, and hooks run in `RecipeDir()` and restore cwd.
 
 ---
 

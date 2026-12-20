@@ -160,7 +160,7 @@ CLI: `vmake manifest show <path>` / `vmake manifest checkout <path> [name]`
 
 `build --manifest` 和 `manifest checkout` 从同一个规范化项目根解析本地包路径，包括从子目录调用或通过 `-C` 选择项目时。`internal/gitboundary` 清除继承的 Git 定位变量，把搜索上限设在项目根的父目录，并核对工作树顶层。受管源码和 `pkg link` 指定的路径必须本身就是工作树根，普通子目录不合格。Git 工作树和子模块的外置元数据须能反向确认所属工作树。
 
-恢复跳过空或 `unknown` 的本地 ref、链接条目和路径模块；`SetGit` 由源码存储处理。普通本地包的具体 ref 必须在项目内对应工作树中解析为提交，才会强制检出该工作树，可能丢弃其中未提交的修改。若旧清单误记外层提交，恢复会在构建和安装前报错。可用 `vmake build -i` 重新生成清单；如需恢复真实版本，请选择拥有该提交的项目根。
+恢复跳过空或 `unknown` 的本地 ref、链接条目和路径模块；`SetGit` 由源码存储处理。普通本地包的具体 ref 必须在项目内对应工作树中解析为提交，才会强制检出该工作树，可能丢弃其中未提交的修改。若旧清单误记外层提交，恢复会在构建和安装前报错。可用 `vmake build -i` 重新生成清单；如需恢复真实版本，请选择拥有该提交的项目根。安装清单与锁文件为恢复功能仍保留原始仓库 URL（可能包含凭据）；日志、错误、缓存元数据和展示输出才会脱敏，不要把这两个文件直接粘贴到不可信位置。
 
 ### Phase 1: 构建脚本加载与依赖解析
 
@@ -243,6 +243,7 @@ CLI 子命令（不触发编译、不改写 `.gitignore`）：
 - `DepOutput(depRef)` — 获取依赖目标输出文件路径
 - `DepBuildDir(depRef)` — 获取依赖构建目录
 - `DepSrcDir(depRef)` — 获取依赖包的上游源码根（`ctx.SourceDir()`，含 link 树）
+- `DepPackageDir(depRef)` — 获取直接依赖包的包目录（本地/原生为配方目录，registry 为上游源码目录；非直接依赖报错）
 - `GenerateConfigHeader()` — 启用配置头文件自动生成
 - `GenerateConfigDefines()` — 启用配置宏定义自动生成
 - `ImportConfig(names...)` — 注册可导入的包名
@@ -719,7 +720,8 @@ type KConfigEntry struct {
 - `source`/`rsource`/`osource`/`orsource` — 限制在 Repo 根内，拒绝环、越界 symlink/路径，深度上限 64、文件数上限 10000
 - `SetHiddenSymbols(names...)` — 从编辑器树中移除，但仍参与解析
 - `SetForcedValues(values)` — 求值后钉住值，绕过硬性可见性
-- `SetTree(tree)` / `OnEval` / `OnRender` / `OnLoad` — 脚本接管的旧接口
+- `SetTree(tree)` / `OnEval` / `OnRender` / `OnLoad` — 脚本接管的旧接口；设置 `SetTree`/`OnEval`/`OnLoad` 启用脚本回调模式（`OnRender` 配合 `SetTree` 使用），这是受信任脚本逃生口，不经过内置解析器的 shell/source 检查，回调在 `RecipeDir()` 运行并恢复 cwd；`SetConfigPath` 校验仍对所有 KConfig 条目生效
+- `$(shell,...)` 默认禁用/超时/最小环境与 `source` 根包含限制仅作用于内置解析器（`SetRoot`），脚本回调模式不受这两类检查约束
 - `OnRenderText(fn)` — 组合默认渲染的文本钩子
 
 ### 内置解析

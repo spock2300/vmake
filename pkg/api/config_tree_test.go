@@ -1,6 +1,7 @@
 package api
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -85,6 +86,89 @@ func TestBindKConfigHooksRecoverPanics(t *testing.T) {
 	}
 	if err := b.HookError(); err == nil || !strings.Contains(err.Error(), "hook exploded") {
 		t.Errorf("HookError = %v", err)
+	}
+}
+
+func TestBindKConfigHooksRunInRecipeDirAndRestore(t *testing.T) {
+	before, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(before); err != nil {
+			t.Errorf("restore working dir: %v", err)
+		}
+	})
+	dir := t.TempDir()
+	seen := map[string]string{}
+	record := func(name string) {
+		wd, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("%s Getwd: %v", name, err)
+		}
+		seen[name] = wd
+	}
+	entry := (&KConfigEntry{owner: "//app", name: "cfg", recipeDir: dir}).
+		OnEval(func(map[string]string) EvalResult {
+			record("eval")
+			return EvalResult{}
+		}).
+		OnRender(func(map[string]string) RenderResult {
+			record("render")
+			return RenderResult{}
+		}).
+		OnLoad(func(string) LoadResult {
+			record("load")
+			return LoadResult{}
+		}).
+		OnRenderText(func(map[string]string, string) RenderResult {
+			record("renderText")
+			return RenderResult{}
+		})
+	b := BindKConfigHooks(entry)
+	b.Eval(nil)
+	b.Render(nil)
+	b.Load("")
+	b.RenderText(nil, "")
+	if len(seen) != 4 {
+		t.Fatalf("hooks executed = %v, want 4", seen)
+	}
+	sameDir := func(got, want string) bool {
+		gotInfo, gotErr := os.Stat(got)
+		wantInfo, wantErr := os.Stat(want)
+		return gotErr == nil && wantErr == nil && os.SameFile(gotInfo, wantInfo)
+	}
+	for name, wd := range seen {
+		if !sameDir(wd, dir) {
+			t.Errorf("%s working dir = %q, want %q", name, wd, dir)
+		}
+	}
+	after, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameDir(after, before) {
+		t.Fatalf("working dir after hooks = %q, want %q", after, before)
+	}
+
+	panicEntry := (&KConfigEntry{owner: "//app", name: "panic", recipeDir: dir}).
+		OnEval(func(map[string]string) EvalResult {
+			record("panicEval")
+			panic("hook panic")
+		})
+	panicBinding := BindKConfigHooks(panicEntry)
+	if diagnostics := panicBinding.Eval(nil).Diagnostics; len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, "hook panic") {
+		t.Fatalf("panic diagnostics = %+v", diagnostics)
+	}
+	if !sameDir(seen["panicEval"], dir) {
+		t.Errorf("panic hook working dir = %q, want %q", seen["panicEval"], dir)
+	}
+	afterPanic, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameDir(afterPanic, before) {
+		t.Fatalf("working dir after hook panic = %q, want %q", afterPanic, before)
 	}
 }
 
