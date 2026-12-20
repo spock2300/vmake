@@ -3,7 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
+	"math/big"
 	"strings"
 )
 
@@ -200,18 +200,6 @@ func (p *orderedJSONParser) parseArray() (*orderedJSON, error) {
 	}
 }
 
-func (n *orderedJSON) member(key string) *orderedJSON {
-	if n == nil || n.kind != '{' {
-		return nil
-	}
-	for _, m := range n.members {
-		if m.key == key {
-			return m.val
-		}
-	}
-	return nil
-}
-
 func orderedJSONEqual(a, b *orderedJSON) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -224,9 +212,26 @@ func orderedJSONEqual(a, b *orderedJSON) bool {
 		if len(a.members) != len(b.members) {
 			return false
 		}
+		ag := make(map[string][]*orderedJSON, len(a.members))
+		bg := make(map[string][]*orderedJSON, len(b.members))
 		for _, m := range a.members {
-			if !orderedJSONEqual(m.val, b.member(m.key)) {
+			ag[m.key] = append(ag[m.key], m.val)
+		}
+		for _, m := range b.members {
+			bg[m.key] = append(bg[m.key], m.val)
+		}
+		if len(ag) != len(bg) {
+			return false
+		}
+		for key, av := range ag {
+			bv, ok := bg[key]
+			if !ok || len(av) != len(bv) {
 				return false
+			}
+			for i := range av {
+				if !orderedJSONEqual(av[i], bv[i]) {
+					return false
+				}
 			}
 		}
 		return true
@@ -240,15 +245,44 @@ func orderedJSONEqual(a, b *orderedJSON) bool {
 			}
 		}
 		return true
+	case '"':
+		ra, rb := bytes.TrimSpace(a.raw), bytes.TrimSpace(b.raw)
+		if bytes.Equal(ra, rb) {
+			return true
+		}
+		var as, bs string
+		if json.Unmarshal(ra, &as) == nil && json.Unmarshal(rb, &bs) == nil {
+			return as == bs
+		}
+		return false
 	}
-	if bytes.Equal(bytes.TrimSpace(a.raw), bytes.TrimSpace(b.raw)) {
+	ra, rb := bytes.TrimSpace(a.raw), bytes.TrimSpace(b.raw)
+	if bytes.Equal(ra, rb) {
 		return true
 	}
-	var av, bv any
-	if json.Unmarshal(a.raw, &av) == nil && json.Unmarshal(b.raw, &bv) == nil {
-		return reflect.DeepEqual(av, bv)
+	if jsonNumberKind(a.kind) && jsonNumberKind(b.kind) {
+		ar, ok := new(big.Rat).SetString(string(ra))
+		if !ok {
+			return false
+		}
+		br, ok := new(big.Rat).SetString(string(rb))
+		if !ok {
+			return false
+		}
+		return ar.Cmp(br) == 0
 	}
 	return false
+}
+
+func jsonNumberKind(kind byte) bool {
+	return kind == '-' || kind >= '0' && kind <= '9'
+}
+
+func detectJSONNewline(src []byte) string {
+	if bytes.Contains(src, []byte("\r\n")) {
+		return "\r\n"
+	}
+	return "\n"
 }
 
 func preserveConfigFormat(original []byte, next *ConfigFile) ([]byte, error) {
@@ -265,7 +299,7 @@ func preserveConfigFormat(original []byte, next *ConfigFile) ([]byte, error) {
 		return nil, err
 	}
 	rootStart, rootEnd := orderedRootSpan(original)
-	patched := patchOrderedJSON(origRoot, nextRoot, "", false, "  ")
+	patched := patchOrderedJSON(origRoot, nextRoot, "", false, "  ", detectJSONNewline(original))
 	out := make([]byte, 0, len(original)-len(origRoot.raw)+len(patched))
 	out = append(out, original[:rootStart]...)
 	out = append(out, patched...)
@@ -283,7 +317,7 @@ func orderedRootSpan(src []byte) (int, int) {
 	return start, p.pos
 }
 
-func patchOrderedJSON(orig, next *orderedJSON, parentIndent string, pretty bool, indentUnit string) []byte {
+func patchOrderedJSON(orig, next *orderedJSON, parentIndent string, pretty bool, indentUnit, newline string) []byte {
 	if orig != nil && orderedJSONEqual(orig, next) {
 		return orig.raw
 	}
@@ -291,14 +325,14 @@ func patchOrderedJSON(orig, next *orderedJSON, parentIndent string, pretty bool,
 		return nil
 	}
 	if orig != nil && orig.kind == '{' && next.kind == '{' {
-		return patchOrderedObject(orig, next, parentIndent)
+		return patchOrderedObject(orig, next, parentIndent, newline)
 	}
-	return formatOrderedJSONValue(next, parentIndent, pretty, indentUnit)
+	return formatOrderedJSONValue(next, parentIndent, pretty, indentUnit, newline)
 }
 
 func hasNewline(b []byte) bool { return bytes.IndexByte(b, '\n') >= 0 }
 
-func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
+func patchOrderedObject(orig, next *orderedJSON, parentIndent, newline string) []byte {
 	pretty := hasNewline(orig.openTrail) || hasNewline(orig.closeLead)
 	for _, sep := range orig.between {
 		if hasNewline(sep) {
@@ -324,7 +358,12 @@ func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
 	for _, m := range next.members {
 		nextMap[m.key] = m
 	}
+	lastIndex := make(map[string]int, len(orig.members))
+	for i, om := range orig.members {
+		lastIndex[om.key] = i
+	}
 	origKeys := make(map[string]bool, len(orig.members))
+	emitted := make(map[string]bool, len(orig.members))
 	type renderedMember struct {
 		keyRaw []byte
 		colon  []byte
@@ -340,11 +379,16 @@ func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
 	var rendered []renderedMember
 	for _, om := range orig.members {
 		origKeys[om.key] = true
+		if emitted[om.key] {
+			continue
+		}
 		nm, ok := nextMap[om.key]
 		if !ok {
 			continue
 		}
-		val := patchOrderedJSON(om.val, nm.val, childIndent, pretty, indentUnit)
+		emitted[om.key] = true
+		last := orig.members[lastIndex[om.key]]
+		val := patchOrderedJSON(last.val, nm.val, childIndent, pretty, indentUnit, newline)
 		rendered = append(rendered, renderedMember{keyRaw: om.keyRaw, colon: om.colon, val: val})
 	}
 	for _, nm := range next.members {
@@ -355,7 +399,7 @@ func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
 		if err != nil {
 			continue
 		}
-		val := formatOrderedJSONValue(nm.val, childIndent, pretty, indentUnit)
+		val := formatOrderedJSONValue(nm.val, childIndent, pretty, indentUnit, newline)
 		rendered = append(rendered, renderedMember{keyRaw: keyRaw, colon: colonStyle, val: val})
 	}
 	if len(rendered) == 0 {
@@ -366,10 +410,10 @@ func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
 	if pretty {
 		open := orig.openTrail
 		if len(orig.members) == 0 || !hasNewline(open) {
-			open = []byte("\n" + childIndent)
+			open = []byte(newline + childIndent)
 		}
 		out.Write(open)
-		sep := []byte(",\n" + childIndent)
+		sep := []byte("," + newline + childIndent)
 		if len(orig.between) > 0 && hasNewline(orig.between[0]) {
 			sep = orig.between[0]
 		}
@@ -383,7 +427,7 @@ func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
 		}
 		close := orig.closeLead
 		if len(orig.members) == 0 || !hasNewline(close) {
-			close = []byte("\n" + parentIndent)
+			close = []byte(newline + parentIndent)
 		}
 		out.Write(close)
 	} else {
@@ -406,7 +450,7 @@ func patchOrderedObject(orig, next *orderedJSON, parentIndent string) []byte {
 	return out.Bytes()
 }
 
-func formatOrderedJSONValue(node *orderedJSON, prefix string, pretty bool, indentUnit string) []byte {
+func formatOrderedJSONValue(node *orderedJSON, prefix string, pretty bool, indentUnit, newline string) []byte {
 	if node == nil {
 		return nil
 	}
@@ -417,5 +461,9 @@ func formatOrderedJSONValue(node *orderedJSON, prefix string, pretty bool, inden
 	if err := json.Indent(&buf, node.raw, prefix, indentUnit); err != nil {
 		return node.raw
 	}
-	return buf.Bytes()
+	data := buf.Bytes()
+	if newline != "\n" {
+		data = bytes.ReplaceAll(data, []byte("\n"), []byte(newline))
+	}
+	return data
 }

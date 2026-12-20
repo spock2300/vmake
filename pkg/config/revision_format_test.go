@@ -245,3 +245,163 @@ func TestPublishFileRepeatedUpdatesKeepOriginalOrder(t *testing.T) {
 		t.Fatalf("repeated save lost original order or newline:\n%s", got)
 	}
 }
+
+func writeSingleFormatConfig(t *testing.T, content string) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	path := filepath.Join(root, "configs", "default.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root, path
+}
+
+func TestPublishFileHandlesDuplicateKeys(t *testing.T) {
+	t.Run("add", func(t *testing.T) {
+		root, path := writeSingleFormatConfig(t, `{
+  "version": "1",
+  "entries": {
+    "//app": {
+      "options": {
+        "a": true,
+        "a": true
+      }
+    }
+  }
+}
+`)
+		publishFormatEdit(t, root, "", func(cfg *ConfigFile) {
+			cfg.Entries["//app"].Options["newopt"] = true
+		})
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(got), `"a"`) != 1 || !strings.Contains(string(got), `"newopt": true`) {
+			t.Fatalf("duplicate key add did not write unique updated options:\n%s", got)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Entries["//app"].Options["a"] != true || cfg.Entries["//app"].Options["newopt"] != true {
+			t.Fatalf("reloaded options: %+v, %v", cfg, err)
+		}
+	})
+
+	t.Run("update", func(t *testing.T) {
+		root, path := writeSingleFormatConfig(t, `{
+  "version": "1",
+  "entries": {
+    "//app": {
+      "options": {
+        "a": false,
+        "a": true,
+        "b": 1
+      }
+    }
+  }
+}
+`)
+		publishFormatEdit(t, root, "", func(cfg *ConfigFile) {
+			cfg.Entries["//app"].Options["a"] = false
+		})
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(got), `"a"`) != 1 || !strings.Contains(string(got), `"a": false`) {
+			t.Fatalf("duplicate key update kept or lost duplicates:\n%s", got)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Entries["//app"].Options["a"] != false || cfg.Entries["//app"].Options["b"] != float64(1) {
+			t.Fatalf("reloaded options: %+v, %v", cfg, err)
+		}
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		root, path := writeSingleFormatConfig(t, `{
+  "version": "1",
+  "entries": {
+    "//app": {
+      "options": {
+        "a": true,
+        "a": true,
+        "b": 2
+      }
+    }
+  }
+}
+`)
+		publishFormatEdit(t, root, "", func(cfg *ConfigFile) {
+			delete(cfg.Entries["//app"].Options, "a")
+		})
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(got), `"a"`) != 0 || !strings.Contains(string(got), `"b": 2`) {
+			t.Fatalf("duplicate key delete failed:\n%s", got)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("reload after delete: %v", err)
+		}
+		if _, ok := cfg.Entries["//app"].Options["a"]; ok {
+			t.Fatal("deleted duplicate key remains")
+		}
+	})
+}
+
+func TestPublishFileUpdatesLargeIntegerBeyondFloatPrecision(t *testing.T) {
+	root, path := writeSingleFormatConfig(t, `{
+  "version": "1",
+  "entries": {
+    "//app": {
+      "options": {
+        "big": 9007199254740992
+      }
+    }
+  }
+}
+`)
+	publishFormatEdit(t, root, "", func(cfg *ConfigFile) {
+		cfg.Entries["//app"].Options["big"] = int64(9007199254740993)
+	})
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"big": 9007199254740993`) {
+		t.Fatalf("large integer update was dropped or rounded:\n%s", got)
+	}
+}
+
+func TestPublishFilePreservesCRLFWhenAddingKey(t *testing.T) {
+	lf := `{
+  "version": "1",
+  "entries": {
+    "//app": {
+      "options": {
+        "board": "old"
+      }
+    }
+  }
+}
+`
+	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
+	root, path := writeSingleFormatConfig(t, crlf)
+	publishFormatEdit(t, root, "", func(cfg *ConfigFile) {
+		cfg.Entries["//app"].Options["debug_symbols"] = true
+	})
+	wantLF := strings.Replace(lf, `"board": "old"`, `"board": "old",
+        "debug_symbols": true`, 1)
+	want := strings.ReplaceAll(wantLF, "\n", "\r\n")
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("CRLF file got mixed line endings:\n%q\nwant:\n%q", got, want)
+	}
+}
