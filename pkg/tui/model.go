@@ -138,6 +138,110 @@ func (kind overlayKind) scrollable() bool {
 	return kind == overlayDetail || kind == overlayFailure || kind == overlayHelp
 }
 
+type modalKind uint8
+
+const (
+	modalNormal modalKind = iota
+	modalTooSmall
+	modalKConfig
+	modalGuide
+	modalConfirmQuit
+	modalOverlayChoice
+	modalOverlayDetail
+	modalOverlayLanguage
+	modalOverlayScopes
+	modalOverlayChanges
+	modalOverlayHelp
+	modalOverlayFailure
+	modalReadOnly
+	modalEditing
+	modalDescEditing
+	modalRunningMenuconfig
+	modalFilterActive
+	modalFilterInput
+)
+
+func (kind modalKind) isOverlay() bool {
+	switch kind {
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+		return true
+	}
+	return false
+}
+
+func (kind modalKind) scrollableOverlay() bool {
+	return kind == modalOverlayDetail || kind == modalOverlayHelp || kind == modalOverlayFailure
+}
+
+func (kind modalKind) hidesOnTinyLayout() bool {
+	switch kind {
+	case modalConfirmQuit, modalDescEditing, modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+		return true
+	}
+	return false
+}
+
+func modalKindForOverlay(overlay overlayKind) modalKind {
+	switch overlay {
+	case overlayChoice:
+		return modalOverlayChoice
+	case overlayDetail:
+		return modalOverlayDetail
+	case overlayLanguage:
+		return modalOverlayLanguage
+	case overlayScopes:
+		return modalOverlayScopes
+	case overlayChanges:
+		return modalOverlayChanges
+	case overlayHelp:
+		return modalOverlayHelp
+	case overlayFailure:
+		return modalOverlayFailure
+	default:
+		return modalNormal
+	}
+}
+
+func (m *Model) disabledReason() string {
+	if m.session == nil {
+		return ""
+	}
+	if ed := m.session.Active(); ed != nil {
+		return ed.DisabledReason()
+	}
+	return "no configuration scopes"
+}
+
+func (m *Model) modalKind() modalKind {
+	if m.width > 0 && m.height > 0 && tooSmallSize(m.width, m.height) {
+		return modalTooSmall
+	}
+	switch {
+	case m.kconfig != nil:
+		return modalKConfig
+	case m.guide.job != nil || m.guide.trial != nil:
+		return modalGuide
+	case m.overlay != overlayNone:
+		return modalKindForOverlay(m.overlay)
+	case m.confirmQuit:
+		return modalConfirmQuit
+	case m.disabledReason() != "":
+		return modalReadOnly
+	case m.editing:
+		return modalEditing
+	case m.descEditing:
+		return modalDescEditing
+	case m.runningMenuconfig:
+		return modalRunningMenuconfig
+	case m.filterActive:
+		return modalFilterActive
+	case m.filterInput != "":
+		return modalFilterInput
+	default:
+		return modalNormal
+	}
+}
+
 type Input struct {
 	Save      func(*ConfigResult) error
 	Reload    func() (Input, error)

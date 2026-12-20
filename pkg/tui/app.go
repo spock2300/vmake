@@ -81,16 +81,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.guide.job != nil || m.guide.trial != nil {
-			return m, m.trialAction(msg.String())
-		}
 		return m.handleKey(msg)
 	case tea.MouseMsg:
-		if m.inputRestricted() || m.kconfig != nil {
+		if m.inputRestricted() {
 			return m, nil
-		}
-		if m.guide.job != nil || m.guide.trial != nil {
-			return m, m.trialMouse(msg)
 		}
 		return m.handleMouse(msg)
 	case tea.WindowSizeMsg:
@@ -108,61 +102,58 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) inputRestricted() bool {
-	return tooSmallSize(m.width, m.height) || (m.descEditing || m.overlay != overlayNone || m.confirmQuit) && m.layout().tooSmall
+	if tooSmallSize(m.width, m.height) {
+		return true
+	}
+	if !m.modalKind().hidesOnTinyLayout() {
+		return false
+	}
+	return m.layout().tooSmall
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.kconfig != nil {
+	switch m.modalKind() {
+	case modalTooSmall:
+		return m, nil
+	case modalKConfig:
 		return m.handleKConfigKey(msg)
-	}
-
-	if m.confirmQuit {
+	case modalGuide:
+		return m, m.trialAction(msg.String())
+	case modalConfirmQuit:
 		return m.confirmAction(msg.String())
-	}
-
-	if m.overlay != overlayNone {
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return m.handleOverlayKey(msg)
-	}
-
-	if m.editing {
+	case modalReadOnly:
+		return m.handleReadOnlyKey(msg)
+	case modalEditing:
 		return m.handleEditKey(msg)
-	}
-
-	if m.descEditing {
+	case modalDescEditing:
 		return m.handleDescEditKey(msg)
-	}
-
-	if m.runningMenuconfig {
+	case modalRunningMenuconfig:
 		return m, nil
-	}
-
-	if m.filterActive {
+	case modalFilterActive:
 		return m.handleFilterKey(msg)
+	case modalFilterInput:
+		return m.handleFilterResultKey(msg)
+	default:
+		return m.handleNormalKey(msg)
 	}
-	if m.filterInput != "" {
-		switch msg.String() {
-		case "esc":
-			m.endSearch()
-		case "enter":
-			m.chooseSearchResult()
-		case "down", "j":
-			m.moveTreeCursor(1)
-		case "up", "k":
-			m.moveTreeCursor(-1)
-		case "/":
-			m.filterActive = true
-		}
+}
+
+func (m *Model) handleReadOnlyKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "q", "esc", "ctrl+c":
+	default:
 		return m, nil
 	}
-
-	if m.ed().DisabledReason() != "" {
-		switch msg.String() {
-		case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "q", "esc", "ctrl+c":
-		default:
-			return m, nil
-		}
+	if m.guideKeyAction(msg.String()) {
+		return m, nil
 	}
-	if m.guide.enabled && m.ed().DisabledReason() == "" {
+	return m.handleMainKey(msg)
+}
+
+func (m *Model) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.guide.enabled && m.disabledReason() == "" {
 		switch msg.String() {
 		case "e":
 			if m.guideAvailable() {
@@ -178,6 +169,26 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.guideKeyAction(msg.String()) {
 		return m, nil
 	}
+	return m.handleMainKey(msg)
+}
+
+func (m *Model) handleFilterResultKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.endSearch()
+	case "enter":
+		m.chooseSearchResult()
+	case "down", "j":
+		m.moveTreeCursor(1)
+	case "up", "k":
+		m.moveTreeCursor(-1)
+	case "/":
+		m.filterActive = true
+	}
+	return m, nil
+}
+
+func (m *Model) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "f1":
 		m.overlay = overlayHelp
@@ -245,7 +256,6 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.toggleAdvanced()
 		return m, nil
 	}
-
 	if m.focusArea == 0 {
 		return m.handleTreeKey(msg)
 	}
@@ -253,16 +263,6 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.handleOptionsKey(msg)
-}
-
-func (m *Model) requestCancel() (tea.Model, tea.Cmd) {
-	if m.hasAnyMultiUnitChanges() {
-		m.confirmQuit = true
-		m.confirmBtn = 0
-		return m, nil
-	}
-	m.saved = false
-	return m, tea.Quit
 }
 
 func (m *Model) toggleAdvanced() {
@@ -329,6 +329,13 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	kind := m.modalKind()
+	if kind == modalTooSmall || kind == modalKConfig {
+		return m, nil
+	}
+	if kind == modalGuide {
+		return m, m.trialMouse(msg)
+	}
 	if tooSmallSize(m.width, m.height) || msg.X < 0 || msg.Y < 0 || msg.X >= m.width || msg.Y >= m.height {
 		return m, nil
 	}
@@ -336,24 +343,21 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	s := m.layout()
-	if m.confirmQuit {
+	switch kind {
+	case modalConfirmQuit:
 		return m.handleConfirmMouse(msg, s)
-	}
-	if m.overlay != overlayNone {
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return m.handleOverlayMouse(msg, s)
-	}
-	if m.editing {
+	case modalEditing:
 		return m.handleEditingMouse(msg, s)
-	}
-	if m.descEditing {
+	case modalDescEditing:
 		return m.handleDescriptionMouse(msg, s)
-	}
-	if m.filterActive || m.runningMenuconfig {
+	case modalFilterActive, modalRunningMenuconfig:
 		return m, nil
 	}
 
 	mx, my := msg.X, msg.Y
-	if m.filterInput != "" {
+	if kind == modalFilterInput {
 		if mx < s.treeW && mouseLeftPress(msg) {
 			for _, row := range s.treeRows {
 				if my >= row.y && my < row.y+row.height {
@@ -474,69 +478,13 @@ func (m *Model) moveOptionCursor(delta int) {
 	m.optCursor = clamp(m.optCursor+delta, 0, max(0, m.totalOptRows()-1))
 }
 
-func (m *Model) requestSave() (tea.Model, tea.Cmd) {
-	m.confirmQuit = false
-	if !m.sess().CanEdit() {
-		return m, nil
-	}
-	if err := m.sess().CaptureError(); err != nil {
-		m.menuconfigErr = err
-		m.showFailure(err)
-		return m, nil
-	}
-	for _, scope := range m.sess().Scopes() {
-		if !scope.HasChanges() || scope.DisabledReason() != "" {
-			continue
-		}
-		for _, d := range scope.Diagnostics() {
-			if d.Blocking {
-				m.showFailure(fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message))
-				return m, nil
-			}
-		}
-	}
-	if m.save != nil {
-		if err := m.save(m.result()); err != nil {
-			m.showFailure(err)
-			return m, nil
-		}
-	}
-	m.saved = true
-	return m, tea.Quit
-}
-
-func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
-	switch action {
-	case "y", "Y":
-		return m.requestSave()
-	case "n", "N":
-		m.saved = false
-		return m, tea.Quit
-	case "tab", "right", "l":
-		m.confirmBtn = (m.confirmBtn + 1) % 2
-		return m, nil
-	case "shift+tab", "left", "h":
-		m.confirmBtn = (m.confirmBtn - 1 + 2) % 2
-		return m, nil
-	case "enter":
-		if m.confirmBtn == 0 {
-			return m.requestSave()
-		}
-		m.saved = false
-		return m, tea.Quit
-	case "esc":
-		m.confirmQuit = false
-		return m, nil
-	}
-	return m, nil
-}
-
 func (m *Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m.overlayAction(msg.String())
 }
 
 func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
-	if m.overlay == overlayFailure {
+	kind := m.modalKind()
+	if kind == modalOverlayFailure {
 		switch action {
 		case "l", "q", "y":
 			return m.failureAction(action)
@@ -545,14 +493,14 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.overlay.scrollable() {
+	if kind.scrollableOverlay() {
 		switch action {
 		case "up", "k", "down", "j", "pgup", "pgdown", "home", "g", "end", "G":
 			m.scrollDetail(action)
 			return m, nil
 		}
 	}
-	if !m.overlay.scrollable() {
+	if kind.isOverlay() && !kind.scrollableOverlay() {
 		if next, ok := stepListKey(action, m.choiceCursor, 0, max(0, len(m.choiceValues)-1), true); ok {
 			m.choiceCursor = next
 			return m, nil
@@ -563,27 +511,31 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 		m.closeOverlay()
 		return m, nil
 	case "?", "d":
-		if m.overlay == overlayDetail {
+		if kind == modalOverlayDetail {
 			m.closeOverlay()
 			return m, nil
 		}
 	case "enter":
-		if m.overlay == overlayChanges {
+		switch kind {
+		case modalOverlayChanges:
 			m.locateChange()
 			return m, nil
-		}
-		if m.overlay == overlayScopes {
+		case modalOverlayScopes:
 			m.SwitchScope(m.choiceCursor)
-		} else if m.overlay == overlayChoice && m.choiceCursor < len(m.choiceValues) {
-			name, value := m.choiceOpt, m.choiceValues[m.choiceCursor]
-			m.closeOverlay()
-			m.setValue(name, value)
-			return m, nil
-		} else if m.overlay == overlayLanguage && m.choiceCursor < len(m.choiceValues) {
-			if m.choiceCursor == 0 {
-				m.language = languageEnglish
-			} else {
-				m.language = languageChinese
+		case modalOverlayChoice:
+			if m.choiceCursor < len(m.choiceValues) {
+				name, value := m.choiceOpt, m.choiceValues[m.choiceCursor]
+				m.closeOverlay()
+				m.setValue(name, value)
+				return m, nil
+			}
+		case modalOverlayLanguage:
+			if m.choiceCursor < len(m.choiceValues) {
+				if m.choiceCursor == 0 {
+					m.language = languageEnglish
+				} else {
+					m.language = languageChinese
+				}
 			}
 		}
 		m.closeOverlay()

@@ -25,6 +25,102 @@ func (m *Model) showFailure(err error) {
 	m.detailOff = 0
 }
 
+type saveOutcome uint8
+
+const (
+	saveKeep saveOutcome = iota
+	saveSucceeded
+	saveCancelled
+	saveFailed
+)
+
+func (m *Model) discardDraft() saveOutcome {
+	m.saved = false
+	return saveCancelled
+}
+
+func (m *Model) cancelEdit() saveOutcome {
+	if m.hasAnyMultiUnitChanges() {
+		m.confirmQuit = true
+		m.confirmBtn = 0
+		return saveKeep
+	}
+	return m.discardDraft()
+}
+
+func (m *Model) applySaveOutcome(outcome saveOutcome, err error) (tea.Model, tea.Cmd) {
+	switch outcome {
+	case saveFailed:
+		m.showFailure(err)
+		return m, nil
+	case saveSucceeded, saveCancelled:
+		return m, tea.Quit
+	default:
+		return m, nil
+	}
+}
+
+func (m *Model) requestCancel() (tea.Model, tea.Cmd) {
+	return m.applySaveOutcome(m.cancelEdit(), nil)
+}
+
+func (m *Model) saveDraft() (saveOutcome, error) {
+	if !m.sess().CanEdit() {
+		return saveKeep, nil
+	}
+	if err := m.sess().CaptureError(); err != nil {
+		m.menuconfigErr = err
+		return saveFailed, err
+	}
+	for _, scope := range m.sess().Scopes() {
+		if !scope.HasChanges() || scope.DisabledReason() != "" {
+			continue
+		}
+		for _, d := range scope.Diagnostics() {
+			if d.Blocking {
+				return saveFailed, fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message)
+			}
+		}
+	}
+	if m.save != nil {
+		if err := m.save(m.result()); err != nil {
+			return saveFailed, err
+		}
+	}
+	m.saved = true
+	return saveSucceeded, nil
+}
+
+func (m *Model) requestSave() (tea.Model, tea.Cmd) {
+	m.confirmQuit = false
+	outcome, err := m.saveDraft()
+	return m.applySaveOutcome(outcome, err)
+}
+
+func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
+	switch action {
+	case "y", "Y":
+		return m.requestSave()
+	case "n", "N":
+		return m.applySaveOutcome(m.discardDraft(), nil)
+	case "tab", "right", "l":
+		m.confirmBtn = (m.confirmBtn + 1) % 2
+		return m, nil
+	case "shift+tab", "left", "h":
+		m.confirmBtn = (m.confirmBtn - 1 + 2) % 2
+		return m, nil
+	case "enter":
+		if m.confirmBtn == 0 {
+			return m.requestSave()
+		}
+		return m.applySaveOutcome(m.discardDraft(), nil)
+	case "esc":
+		m.confirmQuit = false
+		return m, nil
+	}
+	return m, nil
+}
+
 func (m *Model) failureAction(action string) (tea.Model, tea.Cmd) {
 	var conflict *config.ConfigConflict
 	if !errors.As(m.saveError, &conflict) {
@@ -32,24 +128,29 @@ func (m *Model) failureAction(action string) (tea.Model, tea.Cmd) {
 	}
 	switch action {
 	case "q":
-		m.saved = false
-		return m, tea.Quit
+		return m.applySaveOutcome(m.discardDraft(), nil)
 	case "l":
 		m.confirmReload = true
 		m.detailOff = 0
+		return m, nil
 	case "y":
-		if !m.confirmReload || m.reload == nil {
-			return m, nil
-		}
-		next, err := m.reload()
-		if err != nil {
-			m.showFailure(errors.Join(conflict, err))
-			return m, nil
-		}
-		fresh := NewModel(next)
-		fresh.width, fresh.height, fresh.language = m.width, m.height, m.language
-		*m = fresh
+		return m.reloadConflict(conflict)
 	}
+	return m, nil
+}
+
+func (m *Model) reloadConflict(conflict *config.ConfigConflict) (tea.Model, tea.Cmd) {
+	if !m.confirmReload || m.reload == nil {
+		return m, nil
+	}
+	next, err := m.reload()
+	if err != nil {
+		m.showFailure(errors.Join(conflict, err))
+		return m, nil
+	}
+	fresh := NewModel(next)
+	fresh.width, fresh.height, fresh.language = m.width, m.height, m.language
+	*m = fresh
 	return m, nil
 }
 

@@ -98,43 +98,40 @@ func (m *Model) layout() screen {
 	if m.width == 0 || m.height == 0 {
 		return s
 	}
-	s.tooSmall = tooSmallSize(m.width, m.height)
-	if m.kconfig != nil {
-		s.view = m.kconfigView()
-		return s
-	}
-	if s.tooSmall {
+	kind := m.modalKind()
+	switch kind {
+	case modalTooSmall:
+		s.tooSmall = true
 		s.view = m.tooSmallView()
 		return s
-	}
-	if m.guide.job != nil || m.guide.trial != nil {
+	case modalKConfig:
+		s.view = m.kconfigView()
+		return s
+	case modalGuide:
 		m.trialLayout(&s)
 		return s
-	}
-	switch {
-	case m.confirmQuit:
+	case modalConfirmQuit:
 		s.confirm = m.confirmDialogLayout()
 		m.placeDialog(&s, s.confirm)
 		return s
-	case m.overlay != overlayNone:
-		m.fillOverlay(&s)
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+		m.fillOverlay(&s, kind)
 		m.placeDialog(&s, s.overlay)
 		return s
-	}
-	if reason := m.ed().DisabledReason(); reason != "" {
+	case modalReadOnly:
 		bar, tabs := m.renderScopeBar(m.width, 0, 0)
 		s.scopeTabs = tabs
 		unit := ""
-		if m.ed() != nil {
-			unit = m.ed().Name()
+		if ed := m.ed(); ed != nil {
+			unit = ed.Name()
 		}
 		label := m.localized("Read-only", "只读")
 		hint := m.localized("Repair the configuration or use config --unset.  < > switch units · Esc exit", "请修复配置或使用 config --unset。< > 切换单元 · Esc 退出")
-		s.view = lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Render(fmt.Sprintf("%s\n%s %s: %s\n%s", bar, label, unit, reason, hint))
+		s.view = lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Render(fmt.Sprintf("%s\n%s %s: %s\n%s", bar, label, unit, m.disabledReason(), hint))
 		return s
 	}
 	m.fillNormal(&s)
-	if m.descEditing && s.descRow.height == 0 {
+	if kind == modalDescEditing && s.descRow.height == 0 {
 		s.tooSmall = true
 	}
 	if s.tooSmall {
@@ -242,8 +239,8 @@ func (m *Model) fillNormal(s *screen) {
 	s.view = lipgloss.JoinVertical(lipgloss.Left, ch.header, main, m.guideBar(s, ch))
 }
 
-func (m *Model) fillOverlay(s *screen) {
-	if m.overlay.scrollable() {
+func (m *Model) fillOverlay(s *screen, kind modalKind) {
+	if kind.scrollableOverlay() {
 		s.overlay, s.detailRows, s.detailTotal, s.detailOff = m.detailDialogLayout()
 	} else {
 		s.overlay, s.choiceOff = m.choiceDialogLayout()
@@ -361,15 +358,16 @@ func (m *Model) syncScroll() {
 	if m.width == 0 || m.height == 0 || tooSmallSize(m.width, m.height) {
 		return
 	}
+	kind := m.modalKind()
 	s := m.layout()
 	if s.guideRows > 0 {
 		m.guide.cursor = clamp(m.guide.cursor, 0, s.guideRows-1)
 	}
 	switch {
-	case m.confirmQuit:
-	case m.overlay.scrollable():
+	case kind == modalConfirmQuit:
+	case kind.scrollableOverlay():
 		m.detailOff = s.detailOff
-	case m.overlay != overlayNone:
+	case kind.isOverlay():
 		m.choiceOff = s.choiceOff
 	default:
 		if s.optionViewport {
