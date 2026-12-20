@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -252,75 +253,149 @@ func inspectionTypeTouchesPackage(t reflect.Type, pkg string, seen map[reflect.T
 	return false
 }
 
+type inspectionPackagePolicy struct {
+	symbolsAllowed bool
+	allCalls       bool
+	allowedCalls   []string
+	deniedCalls    []string
+}
+
+func (p inspectionPackagePolicy) allowsCall(name string) bool {
+	if !p.symbolsAllowed {
+		return false
+	}
+	switch {
+	case p.allCalls:
+		return true
+	case len(p.allowedCalls) > 0:
+		return slices.Contains(p.allowedCalls, name)
+	case len(p.deniedCalls) > 0:
+		return !slices.Contains(p.deniedCalls, name)
+	default:
+		return false
+	}
+}
+
+var inspectionAllowAllPackage = inspectionPackagePolicy{symbolsAllowed: true, allCalls: true}
+
+var inspectionPolicy = struct {
+	packages map[string]inspectionPackagePolicy
+	prefixes map[string]inspectionPackagePolicy
+}{
+	packages: map[string]inspectionPackagePolicy{
+		"os": {
+			symbolsAllowed: true,
+			allowedCalls: []string{
+				"ReadFile", "ReadDir", "Readlink", "Stat", "Lstat", "Getwd", "TempDir",
+				"IsExist", "IsNotExist", "IsPathSeparator", "IsPermission", "IsTimeout", "SameFile",
+				"Getenv", "LookupEnv", "Expand", "ExpandEnv", "Environ", "Executable",
+				"UserHomeDir", "UserConfigDir", "UserCacheDir",
+			},
+		},
+		"os/exec": {
+			symbolsAllowed: true,
+			allowedCalls:   []string{"LookPath"},
+		},
+		"io/ioutil": {
+			symbolsAllowed: true,
+			allowedCalls:   []string{"ReadAll", "ReadFile", "ReadDir", "NopCloser"},
+		},
+		"github.com/spock2300/vmake/pkg/api": {
+			symbolsAllowed: true,
+			deniedCalls: []string{
+				"CopyDir", "CopyDirIfExists", "CopyDirWithFilter", "CopyFile", "WriteConfigHeader",
+				"ApplyKConfigPatches", "NewBuildContext", "NewCleanContext", "YaegiSymbols",
+			},
+		},
+		"github.com/spock2300/vmake/pkg/toolchain": {
+			symbolsAllowed: true,
+			deniedCalls:    []string{"Install", "GetManager"},
+		},
+		"runtime": {
+			symbolsAllowed: true,
+			allowedCalls:   []string{"NumCPU", "Version", "Caller", "FuncForPC"},
+		},
+		"mime": {
+			symbolsAllowed: true,
+			deniedCalls:    []string{"AddExtensionType"},
+		},
+		"net/textproto": {
+			symbolsAllowed: true,
+			deniedCalls:    []string{"Dial", "NewConn"},
+		},
+		"go/ast": {
+			symbolsAllowed: true,
+			deniedCalls:    []string{"Print"},
+		},
+		"go/format": {
+			symbolsAllowed: true,
+			deniedCalls:    []string{"Node"},
+		},
+		"bufio":                inspectionAllowAllPackage,
+		"bytes":                inspectionAllowAllPackage,
+		"cmp":                  inspectionAllowAllPackage,
+		"context":              inspectionAllowAllPackage,
+		"debug/elf":            inspectionAllowAllPackage,
+		"errors":               inspectionAllowAllPackage,
+		"fmt":                  inspectionAllowAllPackage,
+		"html":                 inspectionAllowAllPackage,
+		"io":                   inspectionAllowAllPackage,
+		"io/fs":                inspectionAllowAllPackage,
+		"maps":                 inspectionAllowAllPackage,
+		"mime/quotedprintable": inspectionAllowAllPackage,
+		"net/mail":             inspectionAllowAllPackage,
+		"net/netip":            inspectionAllowAllPackage,
+		"net/url":              inspectionAllowAllPackage,
+		"path":                 inspectionAllowAllPackage,
+		"path/filepath":        inspectionAllowAllPackage,
+		"regexp":               inspectionAllowAllPackage,
+		"regexp/syntax":        inspectionAllowAllPackage,
+		"slices":               inspectionAllowAllPackage,
+		"sort":                 inspectionAllowAllPackage,
+		"strconv":              inspectionAllowAllPackage,
+		"strings":              inspectionAllowAllPackage,
+		"sync":                 inspectionAllowAllPackage,
+		"sync/atomic":          inspectionAllowAllPackage,
+		"text/scanner":         inspectionAllowAllPackage,
+		"text/tabwriter":       inspectionAllowAllPackage,
+		"time":                 inspectionAllowAllPackage,
+		"unicode":              inspectionAllowAllPackage,
+		"unicode/utf8":         inspectionAllowAllPackage,
+		"unicode/utf16":        inspectionAllowAllPackage,
+		"go/build/constraint":  inspectionAllowAllPackage,
+		"go/constant":          inspectionAllowAllPackage,
+		"go/parser":            inspectionAllowAllPackage,
+		"go/scanner":           inspectionAllowAllPackage,
+		"go/token":             inspectionAllowAllPackage,
+		"go/version":           inspectionAllowAllPackage,
+		"crypto/tls":           {},
+	},
+	prefixes: map[string]inspectionPackagePolicy{
+		"compress":  inspectionAllowAllPackage,
+		"container": inspectionAllowAllPackage,
+		"encoding":  inspectionAllowAllPackage,
+		"hash":      inspectionAllowAllPackage,
+		"math":      inspectionAllowAllPackage,
+		"image":     inspectionAllowAllPackage,
+		"crypto":    inspectionAllowAllPackage,
+	},
+}
+
+func inspectionPolicyFor(pkg string) (inspectionPackagePolicy, bool) {
+	if policy, ok := inspectionPolicy.packages[pkg]; ok {
+		return policy, true
+	}
+	root, _, _ := strings.Cut(pkg, "/")
+	policy, ok := inspectionPolicy.prefixes[root]
+	return policy, ok
+}
+
 func inspectionPackageAllowed(pkg string) bool {
-	switch pkg {
-	case "os", "os/exec", "io/ioutil",
-		"github.com/spock2300/vmake/pkg/api", "github.com/spock2300/vmake/pkg/toolchain",
-		"runtime", "bufio", "bytes", "cmp", "context", "debug/elf", "errors", "fmt", "html", "io", "io/fs",
-		"maps", "mime", "mime/quotedprintable", "net/mail", "net/netip", "net/textproto",
-		"net/url", "path", "path/filepath", "regexp", "regexp/syntax", "slices", "sort",
-		"strconv", "strings", "sync", "sync/atomic", "text/scanner", "text/tabwriter",
-		"time", "unicode", "unicode/utf8", "unicode/utf16",
-		"go/ast", "go/build/constraint", "go/constant", "go/format", "go/parser",
-		"go/scanner", "go/token", "go/version":
-		return true
-	}
-	switch strings.SplitN(pkg, "/", 2)[0] {
-	case "compress", "container", "encoding", "hash", "math", "image":
-		return true
-	case "crypto":
-		return pkg != "crypto/tls"
-	}
-	return false
+	policy, ok := inspectionPolicyFor(pkg)
+	return ok && policy.symbolsAllowed
 }
 
 func inspectionCallAllowed(pkg, name string) bool {
-	switch pkg {
-	case "os":
-		switch name {
-		case "ReadFile", "ReadDir", "Readlink", "Stat", "Lstat", "Getwd", "TempDir",
-			"IsExist", "IsNotExist", "IsPathSeparator", "IsPermission", "IsTimeout", "SameFile",
-			"Getenv", "LookupEnv", "Expand", "ExpandEnv", "Environ", "Executable",
-			"UserHomeDir", "UserConfigDir", "UserCacheDir":
-			return true
-		}
-	case "os/exec":
-		return name == "LookPath"
-	case "io/ioutil":
-		return name == "ReadAll" || name == "ReadFile" || name == "ReadDir" || name == "NopCloser"
-	case "github.com/spock2300/vmake/pkg/api":
-		switch name {
-		case "CopyDir", "CopyDirIfExists", "CopyDirWithFilter", "CopyFile", "WriteConfigHeader",
-			"ApplyKConfigPatches", "NewBuildContext", "NewCleanContext", "YaegiSymbols":
-			return false
-		}
-		return true
-	case "github.com/spock2300/vmake/pkg/toolchain":
-		return name != "Install" && name != "GetManager"
-	case "runtime":
-		return name == "NumCPU" || name == "Version" || name == "Caller" || name == "FuncForPC"
-	case "mime":
-		return name != "AddExtensionType"
-	case "net/textproto":
-		return name != "Dial" && name != "NewConn"
-	case "bufio", "bytes", "cmp", "context", "debug/elf", "errors", "fmt", "html", "io", "io/fs", "maps",
-		"mime/quotedprintable", "net/mail", "net/netip", "net/url", "path", "path/filepath",
-		"regexp", "regexp/syntax", "slices", "sort", "strconv", "strings", "sync",
-		"sync/atomic", "text/scanner", "text/tabwriter", "time", "unicode",
-		"unicode/utf8", "unicode/utf16":
-		return true
-	case "go/ast":
-		return name != "Print"
-	case "go/format":
-		return name != "Node"
-	case "go/build/constraint", "go/constant", "go/parser", "go/scanner", "go/token", "go/version":
-		return true
-	}
-	switch strings.SplitN(pkg, "/", 2)[0] {
-	case "compress", "container", "encoding", "hash", "math", "image":
-		return true
-	case "crypto":
-		return pkg != "crypto/tls"
-	}
-	return false
+	policy, ok := inspectionPolicyFor(pkg)
+	return ok && policy.allowsCall(name)
 }
