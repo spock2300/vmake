@@ -17,7 +17,7 @@ func testKConfigClaim(t *testing.T, unit, pkg string, k *api.KConfigEntry, entry
 		Entry:   k,
 		Unit:    unit,
 		Package: pkg,
-		Intent:  kconfig.RequestedIntent(entry),
+		Intent:  requestedIntent(entry),
 	})
 	if err != nil {
 		t.Fatal(err)

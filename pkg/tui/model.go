@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -106,7 +105,7 @@ type Model struct {
 	filterActive bool
 	filterInput  string
 
-	packages         []buildscript.Source
+	packages         []config.WorkbenchPackage
 	deps             map[string][]string
 	hostPackages     map[string]bool
 	containers       map[string]config.WorkbenchContainer
@@ -582,7 +581,7 @@ func calcTreeWidthForHost(flat []*TreeNode, optCounts map[string]int, hostPackag
 	return clamp(maxW+4, 20, 40)
 }
 
-func buildRemoteGroupNode(packages []buildscript.Source, localSet map[string]bool, deps map[string][]string) *TreeNode {
+func buildRemoteGroupNode(packages []config.WorkbenchPackage, localSet map[string]bool, deps map[string][]string) *TreeNode {
 	remoteSet := make(map[string]bool)
 	for _, pkg := range packages {
 		if !localSet[pkg.Name] && pkg.Name != "" {

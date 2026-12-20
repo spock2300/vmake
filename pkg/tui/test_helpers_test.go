@@ -2,12 +2,11 @@ package tui
 
 import (
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
 func testModel(
-	packages []buildscript.Source,
+	packages []config.WorkbenchPackage,
 	deps map[string][]string,
 	options map[string]map[string]*api.Option,
 	values map[string]map[string]any,

@@ -9,7 +9,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
@@ -18,7 +17,7 @@ func kconfigTestModel(t *testing.T, entry *api.KConfigEntry, base *config.Config
 	m := NewModel(Input{
 		WorkDir: "/project",
 		Workbench: &config.Workbench{
-			Packages:   []buildscript.Source{{Name: "linux"}},
+			Packages:   []config.WorkbenchPackage{{Name: "linux"}},
 			Options:    map[string]map[string]*api.Option{"linux": {}},
 			KConfigs:   map[string][]*api.KConfigEntry{"linux": {entry}},
 			LeafConfig: base,

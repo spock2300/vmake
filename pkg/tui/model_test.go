@@ -8,17 +8,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 func mkOpt(name string, optType api.OptionType, def any) *api.Option {
 	return api.NewConfigContext("test").Option(name).SetType(optType).SetDefault(def)
 }
 
-func mkSources(names ...string) []buildscript.Source {
-	var out []buildscript.Source
+func mkSources(names ...string) []config.WorkbenchPackage {
+	var out []config.WorkbenchPackage
 	for _, n := range names {
-		out = append(out, buildscript.Source{Name: n, Origin: api.SourceLocal})
+		out = append(out, config.WorkbenchPackage{Name: n, Origin: api.SourceLocal})
 	}
 	return out
 }

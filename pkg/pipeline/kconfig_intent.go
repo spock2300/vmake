@@ -10,12 +10,22 @@ import (
 	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
+func requestedIntent(entry *config.EntryConfig) kconfig.Intent {
+	if entry == nil {
+		return kconfig.Intent{}
+	}
+	if entry.KConfig != "" {
+		return kconfig.Intent{Text: entry.KConfig}
+	}
+	return kconfig.Intent{Preset: entry.SelectedPreset}
+}
+
 type kconfigPlan map[string]*kconfig.Claim
 
 func newKConfigClaim(unit string, ctx *RuntimeContext, pkg string, k *api.KConfigEntry, sourceDir, buildDir string) (*kconfig.Claim, error) {
 	intent := kconfig.Intent{}
 	if ctx != nil && ctx.Config != nil {
-		intent = kconfig.RequestedIntent(ctx.Config.Entries[pkg])
+		intent = requestedIntent(ctx.Config.Entries[pkg])
 	}
 	if ctx != nil && k.BuildConfigPath() != "" && intent.Text == "" {
 		intent.Preset = ctx.kconfigPresetFor(pkg)
@@ -114,7 +124,7 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 			if len(entries) == 0 {
 				continue
 			}
-			if kconfig.RequestedIntent(unit.Config.Entries[pkg]).Empty() {
+			if requestedIntent(unit.Config.Entries[pkg]).Empty() {
 				continue
 			}
 			if active == nil && ctx.DepGraph != nil && ctx.Resolver != nil {
@@ -140,7 +150,7 @@ func checkDraftKConfigs(ctx *RuntimeContext, s *config.ConfigSession, next *conf
 				Entry:   k,
 				Unit:    unit.Name,
 				Package: pkg,
-				Intent:  kconfig.RequestedIntent(unit.Config.Entries[pkg]),
+				Intent:  requestedIntent(unit.Config.Entries[pkg]),
 			})
 			if err != nil {
 				return fmt.Errorf("unit %s package %s: %w", unit.Name, pkg, err)

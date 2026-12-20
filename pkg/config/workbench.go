@@ -4,8 +4,12 @@ import (
 	"context"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 )
+
+type WorkbenchPackage struct {
+	Name   string
+	Origin api.SourceOrigin
+}
 
 type WorkbenchContainer struct {
 	ID       string
@@ -63,7 +67,7 @@ type Workbench struct {
 	PublicDiagnostic func(string) string
 	Check            DraftChecker
 	Dependencies     func() *DependencyIndex
-	Packages         []buildscript.Source
+	Packages         []WorkbenchPackage
 	HostPackages     map[string]bool
 	Containers       map[string]WorkbenchContainer
 	PackageContainer map[string]string

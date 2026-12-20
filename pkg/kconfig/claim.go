@@ -12,22 +12,11 @@ import (
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/config"
 )
 
 type Intent struct {
 	Preset string
 	Text   string
-}
-
-func RequestedIntent(entry *config.EntryConfig) Intent {
-	if entry == nil {
-		return Intent{}
-	}
-	if entry.KConfig != "" {
-		return Intent{Text: entry.KConfig}
-	}
-	return Intent{Preset: entry.SelectedPreset}
 }
 
 func (i Intent) Empty() bool { return i.Preset == "" && i.Text == "" }

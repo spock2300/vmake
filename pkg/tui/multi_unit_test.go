@@ -9,7 +9,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
@@ -70,9 +69,9 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	}
 
 	rootWB := &config.Workbench{
-		Packages: []buildscript.Source{
-			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
-			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
+		Packages: []config.WorkbenchPackage{
+			{Name: "//boot"},
+			{Name: "//app"},
 		},
 		GlobalOptions: map[string]*api.Option{"optimization": optDef},
 		Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}},
@@ -385,12 +384,12 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	bootInitPrev, _ := bootPreview(bootUnit.Config)
 
 	rootWB := &config.Workbench{
-		Packages: []buildscript.Source{
-			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
-			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
-			{Name: "//board/evb", Path: filepath.Join(root, "board", "evb", "build.go"), Dir: filepath.Join(root, "board", "evb")},
-			{Name: "//board/k137", Path: filepath.Join(root, "board", "k137", "build.go"), Dir: filepath.Join(root, "board", "k137")},
-			{Name: "//demos/lvgl", Path: filepath.Join(root, "demos", "lvgl", "build.go"), Dir: filepath.Join(root, "demos", "lvgl")},
+		Packages: []config.WorkbenchPackage{
+			{Name: "//app"},
+			{Name: "//boot"},
+			{Name: "//board/evb"},
+			{Name: "//board/k137"},
+			{Name: "//demos/lvgl"},
 		},
 		Deps: map[string][]string{
 			"//app":  {"//board/evb", "//board/k137", "//demos/lvgl"},
@@ -551,10 +550,10 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 	}
 
 	rootWB := &config.Workbench{
-		Packages: []buildscript.Source{
-			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
-			{Name: "//orphan", Path: filepath.Join(root, "orphan", "build.go"), Dir: filepath.Join(root, "orphan")},
-			{Name: "//firmware", Path: filepath.Join(root, "firmware", "build.go"), Dir: filepath.Join(root, "firmware")},
+		Packages: []config.WorkbenchPackage{
+			{Name: "//app"},
+			{Name: "//orphan"},
+			{Name: "//firmware"},
 		},
 		GlobalOptions: map[string]*api.Option{},
 		Options:       map[string]map[string]*api.Option{"//app": {}, "//orphan": {}, "//firmware": {}},
@@ -665,10 +664,10 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 	bootU := resolved.UnitMap["boot"]
 	appU := resolved.UnitMap["app"]
 	rootWB := &config.Workbench{
-		Packages: []buildscript.Source{
-			{Name: "//boot", Path: filepath.Join(root, "boot", "build.go"), Dir: filepath.Join(root, "boot")},
-			{Name: "//app", Path: filepath.Join(root, "app", "build.go"), Dir: filepath.Join(root, "app")},
-			{Name: "//common", Path: filepath.Join(root, "common", "build.go"), Dir: filepath.Join(root, "common")},
+		Packages: []config.WorkbenchPackage{
+			{Name: "//boot"},
+			{Name: "//app"},
+			{Name: "//common"},
 		},
 		GlobalOptions: map[string]*api.Option{},
 		Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}, "//common": {"algo": algoDef}},

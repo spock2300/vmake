@@ -249,7 +249,7 @@ type artifactConfig struct {
 func artifactConfigFor(ctx *RuntimeContext, name string, e *api.KConfigEntry) artifactConfig {
 	var intent kconfig.Intent
 	if ctx.Config != nil {
-		intent = kconfig.RequestedIntent(ctx.Config.Entries[name])
+		intent = requestedIntent(ctx.Config.Entries[name])
 	}
 	var seed string
 	if intent.Text == "" {

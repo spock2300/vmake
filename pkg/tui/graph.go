@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
@@ -59,7 +58,7 @@ func isRealPackage(pkgName string) bool {
 	return pkgName != "" && pkgName != GlobalPkgName && !isSyntheticGroupPkg(pkgName)
 }
 
-func normalizeGraphDeps(packages []buildscript.Source, deps map[string][]string) map[string][]string {
+func normalizeGraphDeps(packages []config.WorkbenchPackage, deps map[string][]string) map[string][]string {
 	out := make(map[string][]string, len(deps)+len(packages))
 	for _, pkg := range packages {
 		if pkg.Name != "" {
@@ -84,7 +83,7 @@ func normalizeGraphDeps(packages []buildscript.Source, deps map[string][]string)
 	return out
 }
 
-func extractLocalPackages(packages []buildscript.Source) ([]string, map[string]bool) {
+func extractLocalPackages(packages []config.WorkbenchPackage) ([]string, map[string]bool) {
 	localSet := make(map[string]bool, len(packages))
 	localOrder := make([]string, 0, len(packages))
 	for _, pkg := range packages {
@@ -201,7 +200,7 @@ func sortLocalTopological(localOrder []string, localSet map[string]bool, normDep
 	return sorted
 }
 
-func buildDepGraph(packages []buildscript.Source, deps map[string][]string) []*TreeNode {
+func buildDepGraph(packages []config.WorkbenchPackage, deps map[string][]string) []*TreeNode {
 	normDeps := normalizeGraphDeps(packages, deps)
 
 	globalNode := &TreeNode{

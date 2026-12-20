@@ -11,7 +11,6 @@ import (
 	"github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -165,7 +164,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		options[pkgName] = visible
 	}
 
-	var packages []buildscript.Source
+	var packages []config.WorkbenchPackage
 	hostPackages := make(map[string]bool)
 	deps := make(map[string][]string)
 	pkgContainer := make(map[string]string, len(ctx.DepGraph.Packages))
@@ -185,14 +184,9 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			pkgContainer[name] = node.Container
 		}
 		if node.IsLocal() && node.Source != nil {
-			packages = append(packages, buildscript.Source{
-				Name:      node.Source.Name,
-				Container: node.Container,
-				RelPath:   node.RelPath,
-				Path:      node.Source.Path,
-				Dir:       node.Source.Dir,
-				Origin:    node.Source.Origin,
-				Script:    node.Source.Script,
+			packages = append(packages, config.WorkbenchPackage{
+				Name:   node.Source.Name,
+				Origin: node.Source.Origin,
 			})
 		}
 	}
