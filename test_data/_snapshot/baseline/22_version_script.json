@@ -20,13 +20,13 @@
   "install_files": [
     {
       "path": "bin/app",
-      "size": 17371,
-      "hash": "1ab5391641edc93eb3b3396fabfb41fd6016a038ee031b4d648b54863995f63c"
+      "size": 2210,
+      "hash": "1bd35ad1f9c725493b288508206a8463b3304d056e660cbbcb43bf1074d08d78"
     },
     {
       "path": "lib/liblibfoo.so",
-      "size": 17009,
-      "hash": "325717095fc7ffac6a7fa10483ddf882902b1636486b56a48df12e77711182dc"
+      "size": 1200,
+      "hash": "f62e566392d664f5bf56b93fcbc2c5881249c0d059c6f62406d235585e4ed8e7"
     }
   ],
   "build_files": [
@@ -36,5 +36,6 @@
       "hash": "3516a671e8538c71f4868e46875a922f38a057e9b4dd87bb7dff8e542f1ad11f"
     }
   ],
-  "install_tree_hash": "4b739be92484832d0f2d523866d1bfd75ca629a266437039494f95f9f3559aec"
+  "source_tree_hash": "24d9d6407912b10de7ce897e5c5dde00562814bb70eada264e4cb11ebb85e396",
+  "install_tree_hash": "55760c358de36bd93fdd06f8607d5d290b5c70912fe1f46edd5c94f31970f8b2"
 }

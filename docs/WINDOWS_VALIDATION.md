@@ -6,9 +6,9 @@
 
 ## 工具链与扩展
 
-ARM 工具链定义为仓库内的 `test_windows/arm_toolchain.json`；CI 通过 `test_windows/setup_toolchain.py` 从定义中的官方 `url` 下载资产、按 SHA256 校验，并安装为 `~/.vmake/extensions/ci-arm/arm-none-eabi/toolchain.json`。vmake 自身扫描扩展仓库并注册工具链定义，不需要插件。定义根据运行主机的 `GOOS/GOARCH` 从 `installations` 中选择平台条目，并通过 `target_os = "none"`、`target_triple = "arm-none-eabi"` 提供目标默认值。`test_windows/arm_firmware/build.go` 在 `OnConfig` 中只声明这两个全局选项（不写默认值），CPU 选项由 `AddGlobalCFlags`／`AddGlobalLdFlags` 提供 `-mcpu=cortex-m4 -mthumb --specs=nosys.specs`，与主机平台和工具链定义分开。
+ARM 工具链定义为仓库内的 `test_windows/arm_toolchain.json`；CI 通过 `test_windows/setup_toolchain.py` 从定义中的官方 `url` 下载资产、按 SHA256 校验，安装到 `$VMAKE_HOME/extensions/ci-arm`（未设置时默认 `~/.vmake`），并把该目录初始化为带 `origin`（`https://github.com/spock2300/vmake-tools.git`）的独立 Git 工作树根，以满足 Issue06 的 URL 绑定 fail-closed 信任边界；随后 `vmake ext trust ci-arm` 记录该 origin 并允许扫描 `arm-none-eabi/toolchain.json`。vmake 自身扫描扩展仓库并注册工具链定义，不需要插件。定义根据运行主机的 `GOOS/GOARCH` 从 `installations` 中选择平台条目，并通过 `target_os = "none"`、`target_triple = "arm-none-eabi"` 提供目标默认值。`test_windows/arm_firmware/build.go` 在 `OnConfig` 中只声明这两个全局选项（不写默认值），CPU 选项由 `AddGlobalCFlags`／`AddGlobalLdFlags` 提供 `-mcpu=cortex-m4 -mthumb --specs=nosys.specs`，与主机平台和工具链定义分开。
 
-Windows 资产为 `arm-gnu-toolchain-15.3.rel1-mingw-w64-x86_64-arm-none-eabi.zip`，SHA256 为 `b85669d3408e2ae713b17b0cc59bc4ea26369a7f2bd19108fd11df7095f159e6`；本地 `~/.vmake/extensions/vmake-tools` 仓库以 Git LFS 同时保留 Linux TAR、Windows ZIP 与 macOS ARM64 TAR，按平台只取所需资产。
+Windows 资产为 `arm-gnu-toolchain-15.3.rel1-mingw-w64-x86_64-arm-none-eabi.zip`，SHA256 为 `b85669d3408e2ae713b17b0cc59bc4ea26369a7f2bd19108fd11df7095f159e6`；本地 `~/.vmake/extensions/vmake-tools` 仓库以 Git LFS 同时保留 Linux TAR、Windows ZIP 与 macOS ARM64 TAR，按平台只取所需资产；Windows CI 的 `ci-arm` 是独立初始化的扩展目录，origin 固定指向该仓库 URL。
 
 安装目录为 `~/.vmake/toolchains/<os>/<arch>/<name>/<version>`。解压、哈希和工具校验成功后才发布目录。旧的安装目录保留；旧 `host`、`install` 字段需要按 README 迁移，`default_flags` 移入项目 `build.go`；`target_os`、`target_triple` 可保留在工具链定义中作为默认值。
 

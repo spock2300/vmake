@@ -81,6 +81,7 @@ type snapshot struct {
 	Manifest        redactedManifest `json:"manifest"`
 	InstallFiles    []fileEntry      `json:"install_files"`
 	BuildFiles      []fileEntry      `json:"build_files"`
+	SourceTreeHash  string           `json:"source_tree_hash,omitempty"`
 	InstallTreeHash string           `json:"install_tree_hash"`
 }
 
@@ -189,21 +190,31 @@ var inheritedGitLocators = []string{
 	"GIT_IMPLICIT_WORK_TREE",
 }
 
+func gitWorktreeAncestor(dir string) (string, error) {
+	for current := dir; ; current = filepath.Dir(current) {
+		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+			return current, nil
+		} else if !os.IsNotExist(err) {
+			return "", fmt.Errorf("inspect %s: %w", current, err)
+		}
+		if filepath.Dir(current) == current {
+			return "", nil
+		}
+	}
+}
+
 func isolatedTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatalf("resolve snapshot temp dir: %v", err)
 	}
-	for current := dir; ; current = filepath.Dir(current) {
-		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
-			t.Fatalf("snapshot temporary directory %s is inside Git worktree %s; set TMPDIR outside all Git worktrees", dir, current)
-		} else if !os.IsNotExist(err) {
-			t.Fatalf("inspect temporary directory %s: %v", current, err)
-		}
-		if filepath.Dir(current) == current {
-			break
-		}
+	ancestor, err := gitWorktreeAncestor(dir)
+	if err != nil {
+		t.Fatalf("inspect snapshot temporary directory %s: %v", dir, err)
+	}
+	if ancestor != "" {
+		t.Fatalf("snapshot temporary directory %s is inside Git worktree %s; set TMPDIR outside all Git worktrees", dir, ancestor)
 	}
 	return dir
 }
@@ -416,7 +427,13 @@ func cleanProject(dir string) error {
 	}
 	// Recursively remove nested build/install/deps/.vmake in subpackages
 	return filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || !info.IsDir() {
+		if err != nil {
+			return nil
+		}
+		if !info.IsDir() {
+			if isGeneratedSourceArtifact(info.Name()) {
+				os.Remove(path)
+			}
 			return nil
 		}
 		name := info.Name()
@@ -426,6 +443,15 @@ func cleanProject(dir string) error {
 		}
 		return nil
 	})
+}
+
+func isGeneratedSourceArtifact(name string) bool {
+	switch name {
+	case ".config", ".config.old", "vmlinux", "zImage", "u-boot.bin", "board.dtb", "_gen_dtb":
+		return true
+	default:
+		return false
+	}
 }
 
 func runVmake(t *testing.T, root string, run runEnv, dir string, args ...string) error {
@@ -502,9 +528,65 @@ func hashFile(path, root string, run runEnv) (string, int64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	normalized := normalizeBytes(data, root, run)
-	h := sha256.Sum256(normalized)
-	return hex.EncodeToString(h[:]), int64(len(normalized)), nil
+	return artifactDigest(data, func(raw []byte) []byte {
+		return normalizeBytes(raw, root, run)
+	})
+}
+
+func projectSourceHash(t *testing.T, dir string) string {
+	t.Helper()
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		if entry.IsDir() {
+			switch entry.Name() {
+			case "build", "install", "vmake_deps", ".vmake_deps", ".vmake", ".cache", ".vmake-cache", ".fixture":
+				return filepath.SkipDir
+			}
+			fmt.Fprintf(h, "dir\x00%s\x00", relSlash)
+			return nil
+		}
+		if entry.Name() == "vmake.lock" || entry.Name() == ".gitignore" || isGeneratedSourceArtifact(entry.Name()) {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "file\x00%s\x00%v\x00", relSlash, info.Mode().Perm())
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(h, "link\x00%s\x00", filepath.ToSlash(target))
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%d\x00", len(data))
+		h.Write(data)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("hash source tree %s: %v", dir, err)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func collectTree(root, base, subdir string, filter func(rel string) bool, run runEnv) ([]fileEntry, error) {
@@ -722,10 +804,12 @@ func runSnapshot(t *testing.T, root string, p project) {
 	if err := runSetup(t, root, run, p); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
+	sourceHash := projectSourceHash(t, p.dir)
 	if err := runVmake(t, root, run, p.dir, "build", "--install"); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	got := takeSnapshot(t, root, run, p)
+	got.SourceTreeHash = sourceHash
 
 	path := baselinePath(root, p)
 	if shouldUpdate() {
@@ -753,6 +837,9 @@ func runSnapshot(t *testing.T, root string, p project) {
 	}
 	if d := diffFiles("build", want.BuildFiles, got.BuildFiles); d != "" {
 		fmt.Fprintln(&diff, d)
+	}
+	if want.SourceTreeHash != got.SourceTreeHash {
+		fmt.Fprintf(&diff, "  source tree hash: want %s got %s\n", want.SourceTreeHash, got.SourceTreeHash)
 	}
 
 	if diff.Len() > 0 {

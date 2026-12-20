@@ -20,13 +20,13 @@
   "install_files": [
     {
       "path": "lib/libbar.so",
-      "size": 16449,
-      "hash": "d80497fdb83044b56f0f615cdbabf647f12b34b0eceff7e3d09ce8acda772a60"
+      "size": 1208,
+      "hash": "de63f6d41dd62b408a9d199a8515fd339f3c8cb8be7fd010cf8a3829ac027464"
     },
     {
       "path": "lib/libfoo.so",
-      "size": 16569,
-      "hash": "e45a019e8503e5f9e506d9dd0c582cef66dafb9afa665eea3c885a030481aacb"
+      "size": 1015,
+      "hash": "fe76137307a7f4bba248f19d3aa91b62a4e01ad89211929d29a47a11365e43d7"
     }
   ],
   "build_files": [
@@ -36,5 +36,6 @@
       "hash": "21e2e9d2878ec1b57c20eea8e6cb938ec1381e8273769686059016100631998a"
     }
   ],
-  "install_tree_hash": "1c1595bc0152c1474d7c7896ecc83f8a16cf49914eb264459822203fb1d113fa"
+  "source_tree_hash": "0f628d638248cbc2ca4be496fdf94ddc9a58bbe29eb96b713da435e6c1d7900c",
+  "install_tree_hash": "6a5d88108507e02edd9b59fc1daa82ef53878084ece4870d9271d7c10840b958"
 }

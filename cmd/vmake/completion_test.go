@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/repo"
 )
@@ -146,9 +148,11 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 	}
 	writeExtensionFile(t, filepath.Join(project, "build.go"), "package main\n")
 	app, _, _ := newTestApp(runEnv{VmakeDir: state})
+	oldCachedProjectDir := cachedProjectDir
 	t.Cleanup(func() {
 		defaultVmakeDir = defaultVmakeHomeDir()
 		vmakeDir = defaultVmakeDir
+		cachedProjectDir = oldCachedProjectDir
 	})
 	if app == nil {
 		t.Fatal("newTestApp returned nil")
@@ -173,7 +177,10 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 	if got := repo.NewRepoManager(getReposDir()).ListInfo(); len(got) != 2 {
 		t.Fatalf("repo ListInfo = %+v", got)
 	}
-	_, _ = completeToolchain(nil, nil, "")
+	toolchains, directive := completeToolchain(nil, nil, "")
+	if directive != cobra.ShellCompDirectiveNoFileComp || len(toolchains) == 0 {
+		t.Fatalf("completeToolchain = %v, %v", toolchains, directive)
+	}
 
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "native", "pkg", "src", "build.go"), "package main\n")
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "owner", "dep", "marker"), "x")

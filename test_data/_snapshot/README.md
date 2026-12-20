@@ -8,11 +8,25 @@ hashed and compared against a baseline.
 
 Every project run creates a fresh temporary root with its own `HOME`,
 `VMAKE_HOME`, `VMAKE_CACHE`, `TMPDIR`/`TMP`/`TEMP`, and Go build cache; the test
-process's `TMPDIR` itself must be outside every Git worktree. The child vmake
+process's `TMPDIR` itself must be outside every Git worktree (both `.git`
+directories and linked-worktree `.git` files are rejected). The child vmake
 processes never read or write the caller's `~/.vmake` or `trust.json`. The test
 sets `VMAKE_TRUST_ALL=1` together with that isolated `VMAKE_HOME` (the bypass is
 rejected otherwise), clears inherited Git locator variables, and verifies that
 the caller's `$HOME/.vmake` tree (when present) is byte-for-byte unchanged.
+
+Baselines are checkout-path and compiler-metadata independent: text artifacts
+are normalized for the temporary root/home before hashing; ELF artifacts are
+hashed through a canonical semantic view (ELF class/type/machine, program header
+kinds/flags, non-debug section descriptors, dynamic `NEEDED`/`SONAME` with root
+normalization, and non-local symbols), excluding DWARF, compiler `.comment`,
+GNU build-id and local symbol layout. Each snapshot also records a
+`source_tree_hash` of project sources (excluding generated build/install/deps
+and `.fixture` directories plus Make-generated firmware outputs such as
+`.config`, `vmlinux`, `zImage`, `board.dtb` and `u-boot.bin`) so source changes
+are still detected when ELF metadata is unchanged and repeated runs or clean
+checkouts hash identically. The same baseline therefore passes under the local
+checkout path and a GitHub Actions checkout path without `-update`.
 
 Full snapshot runs need repository definitions for `official` and `test_build`.
 Prepare them in an isolated storage root and pass it as `VMAKE_HOME`; the
@@ -88,6 +102,13 @@ This means a build artifact differs from the baseline. Investigate:
 
 ## Baseline Refresh History
 
+- 2026-12-20: binary hashes switched to canonical semantic fingerprints with
+  path-normalized dynamic dependencies, and `source_tree_hash` was added. This
+  removes checkout-path length, DWARF/build-id and compiler `.comment`
+  sensitivity so the PR subset runs on GitHub Actions without `-update`; source
+  edits still drift via the source tree hash. Baselines were regenerated once
+  with the fixed normalization and verified offline under both `/home/spock/git/vmake`
+  and `/home/runner/work/vmake/vmake`.
 - 2026-11-15: all `baseline/*.json` hashes/sizes refreshed. The committed
   baselines dated from 2026-10-18 and already drifted at clean `HEAD`
   (`f953b71`); a clean-HEAD binary and the candidate binary produced identical

@@ -81,28 +81,28 @@
   "install_files": [
     {
       "path": "bin/controlpanel",
-      "size": 19861,
-      "hash": "e9e809ccf791913c95101cec335555b2a2c0fee5dbc6ddf656ebfcea06d070f5"
+      "size": 3140,
+      "hash": "d1463fcc3a42a6d206a4f98e4d7e73183bc960af435c51d6501a7445ec32862a"
     },
     {
       "path": "bin/sensordaemon",
-      "size": 20139,
-      "hash": "b53d123d5610995d0e0923854135518e66a1cc1b1b9c83cc6d202fd612c9bcad"
+      "size": 2928,
+      "hash": "24a94c6d08c4fe3c38081919efc55259825fd0d727df69ec690dd8e5c9adecb6"
     },
     {
       "path": "bin/webapp",
-      "size": 20965,
-      "hash": "fd9bbb865cb622b4aae37898790e27d39f3327acfed72bd4b6b726810a51d83d"
+      "size": 3345,
+      "hash": "68fa4c3f45dd9958bd35953e377f0828b1fdb632f9fee10b3b0b145b680cb10c"
     },
     {
       "path": "lib/libcore.so",
-      "size": 18993,
-      "hash": "cb7ab0147273cdf05a511cd345d073859606ee8f1921eb01de1cbf3206a4687e"
+      "size": 2171,
+      "hash": "fce5e9788c4a9feca6cba48be01132f18f3b45161eb212e91b75837eb3dd4804"
     },
     {
       "path": "lib/libnet.so",
-      "size": 20539,
-      "hash": "54258701ceb11a5d73865f1a310f59e792154ed5e0df15759d363320d6765618"
+      "size": 3172,
+      "hash": "cd0f2b962f1812c5eb638d214def1fb7f55c955123f25edccffd971c99044d8f"
     }
   ],
   "build_files": [
@@ -112,5 +112,6 @@
       "hash": "41b307d3df0ab1323696297622dae7f8e9a68bd53ad1630cb67bfacf0a875417"
     }
   ],
-  "install_tree_hash": "ee3b1c850bfa18250f3c053c3d20714acadac85a2f58811f31d35088d6f0dd3f"
+  "source_tree_hash": "f04befd14f9c0bba179c0da1b59c6c7e9cfd98f741296f7c566d0b5a38e67a47",
+  "install_tree_hash": "67db8c989caa6bcb550251cb5fe92db3e33a917a1e466be30451248ca069bfe0"
 }

@@ -20,8 +20,8 @@
   "install_files": [
     {
       "path": "bin/app",
-      "size": 17569,
-      "hash": "848921451fe65ddee1d74a2f4dc877bc9e66f0206a71b52cff6418c2ce594ec5"
+      "size": 2032,
+      "hash": "4b0897942fccaafb9bd4417eed68c8433c184e5289a3b022c9bf8b40855a1a8d"
     }
   ],
   "build_files": [
@@ -31,5 +31,6 @@
       "hash": "c0577abda0426e5566432c56abad3c7d82535ef13815343abce5c37dd906a63e"
     }
   ],
-  "install_tree_hash": "b3ea5df74403c09fe8f7dab2eaf5d6f05555158052d9ac4655adb0d32c3f8ae8"
+  "source_tree_hash": "3f87c65549a8b8042e855b092bea4e0915c2bd58520c59d3d23c4e5d8e7d58b9",
+  "install_tree_hash": "13a2f82bbc9535cb5184e608091cf4b4c7f4698175f97aee893bc75b1fac0d1d"
 }

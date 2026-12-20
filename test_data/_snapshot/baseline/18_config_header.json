@@ -20,8 +20,8 @@
   "install_files": [
     {
       "path": "bin/config_test",
-      "size": 17217,
-      "hash": "da69f643e13ceefff9bb07dc71b9940705e9b0d4633cd251bf2ab1061d7c154e"
+      "size": 2026,
+      "hash": "838f987e3c04e7ceba5dd4a08fad9c72e2c3ad18fa8756d6bfe0a6e577ca1419"
     }
   ],
   "build_files": [
@@ -31,5 +31,6 @@
       "hash": "a2be013a02302ff07d4456d46f8c5aa778611171b36da901beac8d9c4d165463"
     }
   ],
-  "install_tree_hash": "414d8c4f3d0f4560ca4c0bb7617945153b49600e9372c7fa83c23bfb4b3a76d3"
+  "source_tree_hash": "385c18f1e5ba77edcb3c5a5228d4bc5ac1ae54a725baba12952d32eb4c43a35c",
+  "install_tree_hash": "4d7194f5153e63fd2042b1a922389d01ce9587704bca5bf592f5589d260e264c"
 }

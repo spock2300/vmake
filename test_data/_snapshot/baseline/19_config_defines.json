@@ -20,8 +20,8 @@
   "install_files": [
     {
       "path": "bin/defines_test",
-      "size": 17217,
-      "hash": "e662c3830b520ad271b79d6f7389d8cbb3c6bff420249874f1e4d356b56b60c2"
+      "size": 2026,
+      "hash": "838f987e3c04e7ceba5dd4a08fad9c72e2c3ad18fa8756d6bfe0a6e577ca1419"
     }
   ],
   "build_files": [
@@ -31,5 +31,6 @@
       "hash": "fb1abd5625caaa433bee4eaadf90e065f05fd0cfa861f924d311fa37f0765a83"
     }
   ],
-  "install_tree_hash": "67397f9c3bf6de8472e12d698281298acbb4adea06aae2a6a09279f85508f098"
+  "source_tree_hash": "48e6b8bbd87d89ee39fd97010175d39be88b84d8d99844e75c312f4a70791f80",
+  "install_tree_hash": "52fd364b073ccdc627dfe6fb0e10d3280d901a31850df4aab7e72691916c42dc"
 }

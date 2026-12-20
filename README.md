@@ -420,12 +420,14 @@ Global flags: `-v` (verbose), `-V` (very verbose), `-q` (quiet), `-y` (assume ye
 for interactive prompts). `--version` is a root-only flag; `-h`/`--help` is
 available on every command.
 
-Environment variables: `VMAKE_CACHE` (shared cache root), `VMAKE_GIT_CACHE=off`
+Environment variables: `VMAKE_HOME` (storage root, default `~/.vmake`, re-read on
+each invocation), `VMAKE_CACHE` (shared cache root), `VMAKE_GIT_CACHE=off`
 (disable the shared git object cache), `VMAKE_GIT_TIMEOUT` (network git timeout
 in seconds), `VMAKE_ENV_EXTRA` (comma-separated extra environment variables
-included in compile/link/CMake fingerprints), `VMAKE_TRUST_ALL=1` (bypass
-remote-script trust gating for CI). See [Directory Structure](docs/VMAKE_HOME.md) for the
-storage details.
+included in compile/link/CMake fingerprints), and `VMAKE_TRUST_ALL=1` (CI/test
+only; honored only with an existing absolute isolated `VMAKE_HOME` different
+from `$HOME/.vmake`, otherwise trust checks fail closed). See
+[Directory Structure](docs/VMAKE_HOME.md) for the storage details.
 
 ## Troubleshooting
 

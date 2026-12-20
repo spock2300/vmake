@@ -106,10 +106,11 @@ jobs:
         working-directory: test_data/24_symbol_prefix
         run: ../../vmake.exe build --install
 
+      - name: Test toolchain extension repository setup
+        run: python -m unittest discover -s test_windows -p 'test_setup_toolchain.py'
+
       - name: Set up pinned Windows ARM toolchain plugin
-        shell: pwsh
-        run: |
-          python -c "import os, sys; from pathlib import Path; sys.path.insert(0, 'test_windows'); from setup_toolchain import setup_toolchain; setup_toolchain(Path(os.environ['VMAKE_HOME']) / 'extensions' / 'ci-arm')"
+        run: python test_windows/setup_toolchain.py
 
       - name: Trust the staged ARM toolchain extension
         run: ./vmake.exe ext trust ci-arm

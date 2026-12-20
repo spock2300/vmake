@@ -33,8 +33,8 @@
   "install_files": [
     {
       "path": "bin/tinyexpr_test",
-      "size": 37906,
-      "hash": "3347901c23f44b131f19da6a4dfe7b1fa9790f05031194240b703616f4621b8b"
+      "size": 5144,
+      "hash": "a5fc9808ffe1b01209f9e6ef1814e423c26250f55d935d1583a9ee6cf1e28c1c"
     }
   ],
   "build_files": [
@@ -44,5 +44,6 @@
       "hash": "0c590afcfca3546f11417acf074ae2badba5896c4c648004475afcfa7f6f1a60"
     }
   ],
-  "install_tree_hash": "9bda72532af7dd21e9bf8b8663dcf19dab6b7577f4962fe5cae254ffc2607a5c"
+  "source_tree_hash": "1145094914035e54a635326e5da978dbb32340f184886643e5323ceb8a3d7867",
+  "install_tree_hash": "2904c77b5a9581a0a98d626039a3e041a586f911381dde652f260706c4162cca"
 }

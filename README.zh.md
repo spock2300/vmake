@@ -399,11 +399,12 @@ vmake skill path                                      # 显示安装路径
 全局选项：`-v` (verbose), `-V` (very verbose), `-q` (quiet), `-y` (交互提示自动确认)。
 `--version` 是根命令专用选项；`-h`/`--help` 可用于所有命令。
 
-环境变量：`VMAKE_CACHE`（共享缓存根目录）、`VMAKE_GIT_CACHE=off`（禁用共享
-git 对象缓存）、`VMAKE_GIT_TIMEOUT`（网络 git 操作超时秒数）、
-`VMAKE_ENV_EXTRA`（逗号分隔的额外环境变量，纳入编译/链接/CMake 增量指纹）、
-`VMAKE_TRUST_ALL=1`（CI 中绕过远程脚本信任检查）。存储细节见
-[目录结构](docs/VMAKE_HOME.md)。
+环境变量：`VMAKE_HOME`（存储根目录，默认 `~/.vmake`，每次调用重新读取）、
+`VMAKE_CACHE`（共享缓存根目录）、`VMAKE_GIT_CACHE=off`（禁用共享 git 对象缓存）、
+`VMAKE_GIT_TIMEOUT`（网络 git 操作超时秒数）、`VMAKE_ENV_EXTRA`（逗号分隔的
+额外环境变量，纳入编译/链接/CMake 增量指纹）、`VMAKE_TRUST_ALL=1`（仅限
+CI/测试；仅当存在绝对、已存在且不同于 `$HOME/.vmake` 的隔离 `VMAKE_HOME`
+时生效，否则信任检查 fail-closed 报错）。存储细节见 [目录结构](docs/VMAKE_HOME.md)。
 
 ## 故障排查
 

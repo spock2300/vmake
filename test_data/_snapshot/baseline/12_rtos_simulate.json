@@ -25,8 +25,8 @@
   "install_files": [
     {
       "path": "bin/firmware",
-      "size": 13475,
-      "hash": "738cf3ae8f9bbc1c8633d203385130b4494e16abfd69352e1d438e51fe65aa5a"
+      "size": 1440,
+      "hash": "ec3334f90679528e02b6d2c327ed62288c5d15ea20b51348f85a1f349505bd26"
     },
     {
       "path": "bin/firmware.bin",
@@ -46,5 +46,6 @@
       "hash": "3588c0a827e31fae2ceedae0a920c574d0ed4b6b1d2ff53a798c7e977222a3f4"
     }
   ],
-  "install_tree_hash": "a91f662ac57d845ffc7ebec70777d9ecfde8081f60a92fd5d21bf02b92850b97"
+  "source_tree_hash": "da12bdd65432ff4bb3b1b5d6a8b984a41ddc319aac6132f859f6d0e379545ffe",
+  "install_tree_hash": "f8118c27819ca2a3b2db0c97b1324e1093092e6e9c93112506d318acb3c65bb0"
 }

@@ -13,6 +13,42 @@ case "$tmp_parent" in
 	exit 1
 	;;
 esac
+for name in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+	GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_SHALLOW_FILE GIT_GRAFT_FILE \
+	GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_PREFIX GIT_QUARANTINE_PATH \
+	GIT_IMPLICIT_WORK_TREE GIT_CEILING_DIRECTORIES VMAKE_TRUST_ALL; do
+	unset "$name" 2>/dev/null || true
+done
+case "$tmp_parent" in
+"$repo_root"|"$repo_root"/*)
+	echo "coverage: temp root must be outside the repository: $tmp_parent" >&2
+	exit 1
+	;;
+esac
+check_dir=$tmp_parent
+while [ ! -e "$check_dir" ]; do
+	parent=$(dirname -- "$check_dir")
+	if [ "$parent" = "$check_dir" ]; then
+		break
+	fi
+	check_dir=$parent
+done
+if [ -d "$check_dir" ]; then
+	check_abs=$(CDPATH= cd -- "$check_dir" && pwd -P)
+	case "$check_abs/" in
+	"$repo_root"/*)
+		echo "coverage: temp root is inside the repository: $tmp_parent" >&2
+		exit 1
+		;;
+	esac
+	if command -v git >/dev/null 2>&1; then
+		inside=$(cd "$check_abs" && git rev-parse --show-toplevel 2>/dev/null || true)
+		if [ -n "$inside" ]; then
+			echo "coverage: temp root is inside a Git repository ($inside): $tmp_parent" >&2
+			exit 1
+		fi
+	fi
+fi
 mkdir -p "$tmp_parent"
 work=$(mktemp -d "$tmp_parent/vmake-coverage.XXXXXX")
 work=$(CDPATH= cd -- "$work" && pwd -P)
@@ -33,13 +69,6 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-for name in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
-	GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_SHALLOW_FILE GIT_GRAFT_FILE \
-	GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_PREFIX GIT_QUARANTINE_PATH \
-	GIT_IMPLICIT_WORK_TREE VMAKE_TRUST_ALL; do
-	unset "$name" 2>/dev/null || true
-done
-
 mkdir -p "$work/home" "$work/state" "$work/vmake-home" "$work/cache" \
 	"$work/tmp" "$work/go-cache" "$work/go-tmp" "$work/gopath"
 HOME="$work/home"
@@ -52,17 +81,18 @@ TEMP="$TMPDIR"
 GOCACHE="$work/go-cache"
 GOTMPDIR="$work/go-tmp"
 GOPATH="$work/gopath"
-GIT_CEILING_DIRECTORIES="$work"
-export HOME USERPROFILE VMAKE_HOME VMAKE_CACHE TMPDIR TMP TEMP GOCACHE GOTMPDIR GOPATH GIT_CEILING_DIRECTORIES
+export HOME USERPROFILE VMAKE_HOME VMAKE_CACHE TMPDIR TMP TEMP GOCACHE GOTMPDIR GOPATH
 export CGO_ENABLED=0
 
 if command -v git >/dev/null 2>&1; then
-	inside=$(cd "$TMPDIR" && git rev-parse --show-toplevel 2>/dev/null || true)
+	inside=$(cd "$TMPDIR" && env -u GIT_CEILING_DIRECTORIES git rev-parse --show-toplevel 2>/dev/null || true)
 	if [ -n "$inside" ]; then
 		echo "coverage: temp root is inside a Git repository ($inside): $TMPDIR" >&2
 		exit 1
 	fi
 fi
+GIT_CEILING_DIRECTORIES="$work"
+export GIT_CEILING_DIRECTORIES
 
 profile="$work/coverage.out"
 log="$work/go-test.log"
@@ -77,8 +107,10 @@ if [ ! -s "$profile" ]; then
 	exit 1
 fi
 
-# Recorded statement-weighted baseline (measured on the Issue 08 branch after
-# the hardening test additions). CI must not drop below this value.
+# Recorded statement-weighted baseline for default per-package
+# `go test -coverprofile` over the scoped packages, measured on the Issue 08
+# branch after the hardening test additions. The audit's 84.8% aggregate used a
+# different coverage metric/profile; CI must not drop below this recorded value.
 BASELINE_TOTAL=${VMAKE_COVERAGE_MIN_TOTAL:-75.4}
 MIN_KCONFIG=${VMAKE_COVERAGE_MIN_KCONFIG:-80}
 MIN_SCRIPTFS=${VMAKE_COVERAGE_MIN_SCRIPTFS:-80}
