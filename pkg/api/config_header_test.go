@@ -488,3 +488,54 @@ func TestValidateOptionValueChecksCStringRepresentation(t *testing.T) {
 		}
 	}
 }
+
+func TestChoiceValuesNormalizeLegacyPathSeparators(t *testing.T) {
+	const board = "puya/py32f539/hl/hlt53-k137"
+	opt := &Option{name: "board", optType: OptionChoice, values: []string{board}, defaultVal: board}
+	if err := ValidateOption(opt); err != nil {
+		t.Fatalf("slash-separated board choice rejected: %v", err)
+	}
+	want := []string{`CONFIG_BOARD="` + board + `"`, "CONFIG_BOARD_PUYA_PY32F539_HL_HLT53_K137=1"}
+	if got, err := opt.MacroDefines(board); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("MacroDefines(%q) = %v, %v; want %v", board, got, err, want)
+	}
+	opts := map[string]*Option{"board": opt}
+	if defs := ConfigToDefines(opts, nil); !reflect.DeepEqual(defs, want) {
+		t.Fatalf("ConfigToDefines = %v, want %v", defs, want)
+	}
+	header := ConfigToHeader(opts, nil)
+	for _, line := range []string{
+		"#define CONFIG_BOARD \"" + board + "\"\n",
+		"#define CONFIG_BOARD_PUYA_PY32F539_HL_HLT53_K137 1\n",
+	} {
+		if !strings.Contains(header, line) {
+			t.Errorf("ConfigToHeader missing %q:\n%s", line, header)
+		}
+	}
+	custom := &Option{name: "board", optType: OptionChoice, values: []string{board}, defaultVal: board, macroName: "BOARD_SEL"}
+	if got, err := custom.MacroDefines(board); err != nil || !reflect.DeepEqual(got, []string{`BOARD_SEL="` + board + `"`, "BOARD_SEL_PUYA_PY32F539_HL_HLT53_K137=1"}) {
+		t.Fatalf("custom choice defines = %v, %v", got, err)
+	}
+}
+
+func TestTemplateAndControlChoiceValuesStillRejected(t *testing.T) {
+	opt := &Option{name: "board", optType: OptionChoice, values: []string{"puya/py32f539"}, defaultVal: "puya/py32f539", macroName: "CONFIG_%s"}
+	if err := ValidateOption(opt); err == nil {
+		t.Error("ValidateOption accepted template rendering slash into an invalid C identifier")
+	}
+	if _, err := opt.MacroDefines("puya/py32f539"); err == nil {
+		t.Error("MacroDefines accepted template rendering slash into an invalid C identifier")
+	}
+	if err := ValidateOption(&Option{name: "board/path", optType: OptionBool}); err == nil {
+		t.Error("ValidateOption accepted option name containing '/'")
+	}
+	for _, value := range []string{"a\x00b", "a\x01b", "a\x7fb", "a/b c"} {
+		choice := &Option{name: "board", optType: OptionChoice, values: []string{value}, defaultVal: value}
+		if err := ValidateOption(choice); err == nil {
+			t.Errorf("ValidateOption accepted unsafe choice value %q", value)
+		}
+		if _, err := choice.MacroDefines(value); err == nil {
+			t.Errorf("MacroDefines accepted unsafe choice value %q", value)
+		}
+	}
+}

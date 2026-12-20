@@ -1117,11 +1117,11 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 | String | 同上 | `-DCONFIG_<NAME>="<value>"` |
 | Choice | `CONFIG_<NAME>` + `CONFIG_<NAME>_<VALUE>` | 两条 |
 
-Choice 的 `<VALUE>` 会转为大写并把 `-` 替换为 `_`（为兼容既有夹具，`+` 同样归一为 `_`）。`SetMacroName(name)` 可覆盖宏名（对全局选项与包级选项均有效，包级选项通过 `GenerateConfigDefines`／`GenerateConfigHeader` 生成时同样使用该自定义宏名）：普通名字整体替换默认名（Choice 仍会额外生成 `<自定义名>_<VALUE>`）；包含 `%s`/`%v` 时把选项值渲染进宏名（`SetMacroName("PY32F539xx%s")` + 值 `M` → `-DPY32F539xxM=1`），且只生成渲染后的宏。
+Choice 的默认派生后缀 `<VALUE>` 会转为大写并把 `-`、`+` 和 legacy 路径分隔符 `/` 替换为 `_`（例如 `puya/py32f539/hl/hlt53-k137` → `CONFIG_BOARD_PUYA_PY32F539_HL_HLT53_K137=1`，同时保留 `CONFIG_BOARD="puya/py32f539/hl/hlt53-k137"`）；空格、引号、`#`、换行、NUL/控制字符、`.` 等其他字符不会静默替换，仍在声明、配置校验或生成阶段报错。`SetMacroName(name)` 可覆盖宏名（对全局选项与包级选项均有效，包级选项通过 `GenerateConfigDefines`／`GenerateConfigHeader` 生成时同样使用该自定义宏名）：普通名字整体替换默认名（Choice 仍会额外生成 `<自定义名>_<VALUE>`）；包含 `%s`/`%v` 时把选项值渲染进宏名（`SetMacroName("PY32F539xx%s")` + 值 `M` → `-DPY32F539xxM=1`），且只生成渲染后的宏。
 
 选项名只能包含 ASCII 字母、数字、`_`、`-`（历史 `+` 也归一为 `_`），转换后的 `CONFIG_<NAME>` 必须是合法 C 标识符；包含空白、引号、`#`、换行、`/`、`:` 等字符会在 `ctx.Option`／`ValidateOption` 报错。`SetMacroName` 的固定名必须是合法 C 标识符；模板必须以合法标识符开头，最多包含一个 `%s`/`%v`，前后只能有标识符字符（例如 `CONFIG_%s`、`PY32F539xx%s`），不得含空白、`#`、引号、换行、多余 `%` 或其他符号；默认值、全部 choice 值以及运行时配置值渲染出的宏名都必须通过 `[A-Za-z_][A-Za-z0-9_]*` 校验（例如 `PREFIX%s` 配 `a b` 或 `M-1` 会报错）。
 
-字符串宏值在 `-D` 与 `#define` 中使用同一个 C 字符串字面量转义：`\` → `\\`、`"` → `\"`、换行 → `\n`、回车 → `\r`、制表符 → `\t`，其余控制字节使用三位八进制转义（如 NUL → `\000`），并避免 C trigraph 序列；因此值不会产生裸换行、额外 `#define` 行或破坏 `-D` 参数。Choice 值派生出的 `<NAME>_<VALUE>` 后缀同样必须是合法标识符（`arm-cortex` → `CONFIG_ARCH_ARM_CORTEX=1`）；空格、引号、换行、`.` 等值会在声明、配置校验或生成阶段报错。`ConfigToDefines`／`ConfigToHeader` 是脚本接口，遇到非法宏名或值会抛出可恢复的 `*BuildScriptError`；宿主的构建、查询与 `autoconf.h` 生成路径会在写文件或添加 `-D` 前返回错误，不生成坏头文件。
+字符串宏值在 `-D` 与 `#define` 中使用同一个 C 字符串字面量转义：`\` → `\\`、`"` → `\"`、换行 → `\n`、回车 → `\r`、制表符 → `\t`，其余控制字节使用三位八进制转义（如 NUL → `\000`），并避免 C trigraph 序列；因此值不会产生裸换行、额外 `#define` 行或破坏 `-D` 参数。Choice 值派生出的 `<NAME>_<VALUE>` 后缀同样必须是合法标识符（`arm-cortex` → `CONFIG_ARCH_ARM_CORTEX=1`，`puya/py32f539/hl/hlt53-k137` → `CONFIG_BOARD_PUYA_PY32F539_HL_HLT53_K137=1`）；只有 `-`、`+`、`/` 会归一为 `_`，空格、引号、`#`、换行、NUL/控制字符、`.` 等值仍会在声明、配置校验或生成阶段报错。`SetMacroName` 模板中的 `%s`/`%v` 渲染不走 choice 后缀归一，渲染结果含 `/` 仍按非法 C 标识符拒绝。`ConfigToDefines`／`ConfigToHeader` 是脚本接口，遇到非法宏名或值会抛出可恢复的 `*BuildScriptError`；宿主的构建、查询与 `autoconf.h` 生成路径会在写文件或添加 `-D` 前返回错误，不生成坏头文件。
 
 `optimization`、`debug_info`、`assertions`、`toolchain`、`target_os`、`target_triple` 默认不导出；重新声明该选项并设置 `SetMacroName` 即可导出（内置选项的重声明需与内置类型和默认值一致，宏名冲突时配置阶段报错）。两个全局选项生成同名宏但取值不同时，配置阶段报错；取值相同则去重。
 

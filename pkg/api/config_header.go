@@ -10,6 +10,7 @@ import (
 )
 
 var macroNameReplacer = strings.NewReplacer("-", "_", "+", "_")
+var choiceMacroReplacer = strings.NewReplacer("-", "_", "+", "_", "/", "_")
 
 func configMacroName(optName string) string {
 	return "CONFIG_" + strings.ToUpper(macroNameReplacer.Replace(optName))
@@ -134,7 +135,7 @@ func renderOptionMacroTemplate(tmpl string, val any) string {
 }
 
 func choiceMacroName(base, value string) string {
-	return base + "_" + strings.ToUpper(macroNameReplacer.Replace(value))
+	return base + "_" + strings.ToUpper(choiceMacroReplacer.Replace(value))
 }
 
 func validateOptionMacroValue(opt *Option, name string, val any) error {
