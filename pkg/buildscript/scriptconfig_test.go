@@ -15,6 +15,7 @@ func TestDetectScriptOptionsVmakeJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "vmake.json"), []byte(`{
+		"roots": ["//"],
 		"script": {"module": "example.com/app", "root": "."}
 	}`), 0644); err != nil {
 		t.Fatal(err)
@@ -92,5 +93,20 @@ func TestDetectScriptOptionsRejectsEscape(t *testing.T) {
 	if _, err := DetectScriptOptions(root, root); err == nil ||
 		!strings.Contains(err.Error(), "leaves") {
 		t.Fatalf("escape accepted: %v", err)
+	}
+}
+
+func TestDetectScriptOptionsRejectsUnknownVmakeJSONTopLevelField(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "vmake.json"), []byte(`{
+		"roots": ["//"],
+		"script": {"module": "example.com/app"},
+		"unknownTopKey": true
+	}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := DetectScriptOptions(root, root)
+	if err == nil || !strings.Contains(err.Error(), `unknown top-level field "unknownTopKey"`) {
+		t.Fatalf("unknown top-level field accepted: %v", err)
 	}
 }

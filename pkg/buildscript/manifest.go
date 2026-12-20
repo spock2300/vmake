@@ -18,6 +18,8 @@ import (
 
 const ManifestFileName = "vmake.json"
 
+var manifestTopLevelFields = []string{"script", "roots", "dev_roots", "repos", "modules", "exports", "sources"}
+
 type ScriptSection struct {
 	Module  string   `json:"module,omitempty"`
 	Root    string   `json:"root,omitempty"`
@@ -68,6 +70,23 @@ type Manifest struct {
 	Sources  map[string]string     `json:"sources,omitempty"`
 }
 
+func decodeManifest(data []byte) (*Manifest, error) {
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	for _, field := range slices.Sorted(maps.Keys(raw)) {
+		if !slices.Contains(manifestTopLevelFields, field) {
+			return nil, fmt.Errorf("unknown top-level field %q (allowed: %s)", field, strings.Join(manifestTopLevelFields, ", "))
+		}
+	}
+	return &m, nil
+}
+
 func LoadManifest(rootDir string) (*Manifest, bool, error) {
 	path := filepath.Join(rootDir, ManifestFileName)
 	data, err := os.ReadFile(path)
@@ -77,14 +96,14 @@ func LoadManifest(rootDir string) (*Manifest, bool, error) {
 		}
 		return nil, false, fmt.Errorf("read %s: %w", path, err)
 	}
-	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
+	m, err := decodeManifest(data)
+	if err != nil {
 		return nil, true, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if err := m.Validate(path); err != nil {
 		return nil, true, err
 	}
-	return &m, true, nil
+	return m, true, nil
 }
 
 func (m *Manifest) Validate(path string) error {

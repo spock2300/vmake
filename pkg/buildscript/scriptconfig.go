@@ -2,7 +2,6 @@ package buildscript
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,10 +33,6 @@ type ScriptOptions struct {
 	ModuleRoot               string
 	ContainerModules         map[string]ScriptModuleInfo
 	ImportedScriptContainers []string
-}
-
-type vmakeScriptConfig struct {
-	Script *ScriptSection `json:"script"`
 }
 
 var goModuleLine = regexp.MustCompile(`(?m)^module[ \t]+([^ \t\r\n]+)`)
@@ -114,17 +109,17 @@ func readVmakeJSON(path, configDir, stop string) (ScriptOptions, bool, error) {
 	if err != nil {
 		return ScriptOptions{}, false, fmt.Errorf("read %s: %w", path, err)
 	}
-	var cfg vmakeScriptConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	m, err := decodeManifest(data)
+	if err != nil {
 		return ScriptOptions{}, false, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if cfg.Script == nil {
+	if m.Script == nil {
 		return ScriptOptions{}, false, nil
 	}
-	if strings.TrimSpace(cfg.Script.Module) == "" && strings.TrimSpace(cfg.Script.Root) == "" && len(cfg.Script.Exports) == 0 {
+	if strings.TrimSpace(m.Script.Module) == "" && strings.TrimSpace(m.Script.Root) == "" && len(m.Script.Exports) == 0 {
 		return ScriptOptions{}, false, nil
 	}
-	return makeScriptOptions(cfg.Script.Module, cfg.Script.Root, configDir, stop)
+	return makeScriptOptions(m.Script.Module, m.Script.Root, configDir, stop)
 }
 
 func makeScriptOptions(module, root, configDir, stop string) (ScriptOptions, bool, error) {

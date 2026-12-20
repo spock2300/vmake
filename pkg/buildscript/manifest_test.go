@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -395,4 +396,83 @@ func TestManifestValidateScriptExports(t *testing.T) {
 	if len(escIssues) != 1 || escIssues[0].Category != "manifest" {
 		t.Fatalf("escape issues = %+v, want single manifest issue", escIssues)
 	}
+}
+
+func TestLoadManifestRejectsUnknownTopLevelFields(t *testing.T) {
+	t.Run("unknown top-level field", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(`{"roots":["//"],"unknownTopKey":{"x":1}}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, exists, err := LoadManifest(dir)
+		if err == nil || !exists {
+			t.Fatalf("LoadManifest = (%v, %v), want parse error", exists, err)
+		}
+		for _, want := range []string{
+			`unknown top-level field "unknownTopKey"`,
+			"allowed: script, roots, dev_roots, repos, modules, exports, sources",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q missing %q", err, want)
+			}
+		}
+	})
+
+	t.Run("unknown top-level fields sorted", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(`{"zeta":1,"alpha":2}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := LoadManifest(dir); err == nil || !strings.Contains(err.Error(), `unknown top-level field "alpha"`) {
+			t.Fatalf("expected deterministic first unknown field, got %v", err)
+		}
+	})
+
+	t.Run("malformed JSON error preserved", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(`{"roots":[`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, exists, err := LoadManifest(dir)
+		if err == nil || !exists || !strings.Contains(err.Error(), "unexpected end of JSON input") {
+			t.Fatalf("LoadManifest = (%v, %v), want malformed JSON error", exists, err)
+		}
+	})
+
+	t.Run("known fields accepted", func(t *testing.T) {
+		dir := t.TempDir()
+		body := `{
+			"script": {"module": "acme/app", "root": ".", "exports": ["buildlib/common"]},
+			"roots": ["//app"],
+			"dev_roots": ["//tests/runner"],
+			"repos": {"acme": {"native": "https://example.com/{name}"}},
+			"modules": {
+				"acme/sdk": {"version": ">=1.0.0"},
+				"local/sdk": {"path": "./vendor/sdk"}
+			},
+			"exports": {".": "//app"},
+			"sources": {"acme/tool": ">=1.0.0"}
+		}`
+		if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := LoadManifest(dir); err != nil {
+			t.Fatalf("LoadManifest known fields: %v", err)
+		}
+	})
+
+	t.Run("nested unknown fields remain unchanged", func(t *testing.T) {
+		dir := t.TempDir()
+		body := `{
+			"script": {"module": "acme/app", "unknownNested": true},
+			"repos": {"acme": {"native": "https://example.com/{name}", "unknownNested": true}},
+			"modules": {"acme/sdk": {"version": ">=1.0.0", "unknownNested": true}}
+		}`
+		if err := os.WriteFile(filepath.Join(dir, ManifestFileName), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := LoadManifest(dir); err != nil {
+			t.Fatalf("nested unknown fields changed behavior: %v", err)
+		}
+	})
 }
