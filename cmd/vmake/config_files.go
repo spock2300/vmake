@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -129,6 +130,9 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 				return &usageError{err: fmt.Errorf("--all cannot be combined with -c/--config")}
 			}
 			root := findProjectDir()
+			if _, _, err := buildscript.LoadManifest(root); err != nil {
+				return err
+			}
 			type targetProfile struct {
 				label    string
 				override string

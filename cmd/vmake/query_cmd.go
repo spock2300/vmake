@@ -420,7 +420,11 @@ func (app *cliApp) printInspectionDiagnostics(inspection *pipeline.Inspection) {
 		return
 	}
 	for _, diagnostic := range inspection.Diagnostics() {
-		app.errorf("Warning: %s\n", diagnostic.Message)
+		if diagnostic.Severity == "error" {
+			app.errorf("Error: %s\n", diagnostic.Message)
+		} else {
+			app.errorf("Warning: %s\n", diagnostic.Message)
+		}
 	}
 }
 

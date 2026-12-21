@@ -371,7 +371,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 				if _, err := singlePlan.planKConfigs(false); err != nil {
 					issues = append(issues, err.Error())
 				}
-				issues = append(issues, validateMultiUnitDeclarations(singlePlan, nil)...)
+				issues = append(issues, validateMultiUnitDeclarations(singlePlan, nil, true)...)
 			}
 		}
 	}

@@ -48,8 +48,17 @@ func (p *ProjectInspection) CheckDeps() *DepsCheckReport {
 		}
 	}
 
+	var visViolations []VisibilityViolation
+	for _, u := range p.Units {
+		visViolations = append(visViolations, u.Inspection.VisibilityViolations()...)
+	}
+	sortVisibilityViolations(visViolations)
+	for _, v := range visViolations {
+		report.Issues = append(report.Issues, v.GraphIssue(p.MultiUnit))
+	}
+
 	if p.MultiUnit && p.plan != nil {
-		for _, msg := range validateMultiUnitPlanStrict(p.plan, p.declarator) {
+		for _, msg := range validateMultiUnitPlanStrict(p.plan, p.declarator, false) {
 			report.Issues = append(report.Issues, GraphIssue{
 				Severity: "error",
 				Kind:     "multi-unit",

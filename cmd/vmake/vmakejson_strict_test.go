@@ -24,7 +24,7 @@ func Main(p *api.Package) {
 		writeProjectFile(t, filepath.Join(project, "vmake.json"), `{"roots":["//"],"unknownTopKey":{"x":1}}`)
 		doc := inspectWithoutChanges(t, root, "VMAKE_E_INSPECT")
 		message := doc.Diagnostics[0].Message
-		for _, want := range []string{`unknown top-level field "unknownTopKey"`, "allowed: script, roots, dev_roots, repos, modules, exports, sources"} {
+		for _, want := range []string{`unknown top-level field "unknownTopKey"`, "allowed: script, roots, dev_roots, repos, modules, exports, sources, visibility"} {
 			if !strings.Contains(message, want) {
 				t.Fatalf("diagnostic %q missing %q", message, want)
 			}

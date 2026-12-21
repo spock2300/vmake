@@ -225,7 +225,7 @@ func resolveDiskSourceKey(projectDir, depsDir, name string) (string, error) {
 		candidates = append(candidates, repo.NewSourceStore(depsDir, "").SourceDir(containerID))
 	}
 	for _, dir := range candidates {
-		manifest, found, err := buildscript.LoadManifest(dir)
+		manifest, found, err := buildscript.LoadContainerManifest(dir)
 		if err != nil || !found || manifest == nil || !manifest.HasExports() {
 			continue
 		}

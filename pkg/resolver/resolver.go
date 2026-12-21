@@ -751,7 +751,7 @@ func (r *Resolver) ensureLocalPathContainer(callerContainer *ContainerNode, cont
 		}
 		return c, nil
 	}
-	manifest, _, err := buildscript.LoadManifest(absPath)
+	manifest, _, err := buildscript.LoadContainerManifest(absPath)
 	if err != nil {
 		return nil, err
 	}
@@ -867,7 +867,7 @@ func (r *Resolver) resolveRegistryContainer(repoName string) (*ContainerNode, er
 		return nil, err
 	}
 	url, _ := r.repoMgr.URL(repoName)
-	manifest, _, err := buildscript.LoadManifest(repoPath)
+	manifest, _, err := buildscript.LoadContainerManifest(repoPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1011,7 +1011,7 @@ func (r *Resolver) resolveNativeContainerWithURL(containerID, repoName, modName,
 		}
 	}
 
-	manifest, _, err := buildscript.LoadManifest(res.SrcDir)
+	manifest, _, err := buildscript.LoadContainerManifest(res.SrcDir)
 	if err != nil {
 		return nil, err
 	}
@@ -1035,7 +1035,7 @@ func (r *Resolver) resolveLinkedNativeContainer(containerID, repoName, linkPath,
 	if err != nil {
 		return nil, fmt.Errorf("read linked native container %s at %s: %w", containerID, linkPath, err)
 	}
-	manifest, _, err := buildscript.LoadManifest(linkPath)
+	manifest, _, err := buildscript.LoadContainerManifest(linkPath)
 	if err != nil {
 		return nil, err
 	}

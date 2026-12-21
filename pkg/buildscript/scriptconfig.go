@@ -109,7 +109,7 @@ func readVmakeJSON(path, configDir, stop string) (ScriptOptions, bool, error) {
 	if err != nil {
 		return ScriptOptions{}, false, fmt.Errorf("read %s: %w", path, err)
 	}
-	m, err := decodeManifest(data)
+	m, err := decodeManifest(path, data, false)
 	if err != nil {
 		return ScriptOptions{}, false, fmt.Errorf("parse %s: %w", path, err)
 	}

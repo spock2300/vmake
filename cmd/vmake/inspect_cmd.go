@@ -18,6 +18,7 @@ import (
 	exec "github.com/spock2300/vmake/internal/exec"
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
@@ -70,6 +71,9 @@ type inspectDiagnostic struct {
 	File     string `json:"file,omitempty"`
 	Line     int    `json:"line,omitempty"`
 	Package  string `json:"package,omitempty"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	Rule     string `json:"rule,omitempty"`
 	Fix      string `json:"fix,omitempty"`
 }
 
@@ -381,7 +385,11 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 		return res.err
 	}
 	for _, diagnostic := range res.envelope.Diagnostics {
-		app.errorf("Warning: %s\n", diagnostic.Message)
+		if diagnostic.Severity == "error" {
+			app.errorf("Error: %s\n", diagnostic.Message)
+		} else {
+			app.errorf("Warning: %s\n", diagnostic.Message)
+		}
 	}
 	return nil
 }
@@ -661,6 +669,9 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 		readOnlyInspect: &readOnlyInspect,
 	})
 	if failure != nil {
+		if _, ok := errors.AsType[*buildscript.VisibilityConfigError](failure); ok {
+			return fail(buildscript.CodeVisibilityConfig, failure, false)
+		}
 		if errors.Is(failure, resolver.ErrSourceRequired) {
 			return fail("VMAKE_E_SOURCE_REQUIRED", failure, false)
 		}
@@ -698,11 +709,16 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 		Units:                  make([]inspectUnit, 0, len(proj.Units)),
 	}
 	diagnostics := make([]inspectDiagnostic, 0)
+	var visDiagnostics []inspectDiagnostic
 	for _, u := range proj.Units {
 		uData, uDiags := encodeInspect(u.Inspection, includeTargets)
 		for _, d := range uDiags {
 			d.Unit = u.Name
-			diagnostics = append(diagnostics, d)
+			if d.Code == pipeline.CodeVisibility {
+				visDiagnostics = append(visDiagnostics, d)
+			} else {
+				diagnostics = append(diagnostics, d)
+			}
 		}
 		if uData == nil {
 			continue
@@ -718,6 +734,17 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 			Packages:           uData.Packages,
 			Graph:              uData.Graph,
 		})
+	}
+	if len(visDiagnostics) > 0 {
+		slices.SortFunc(visDiagnostics, func(a, b inspectDiagnostic) int {
+			return cmp.Or(
+				cmp.Compare(a.Unit, b.Unit),
+				cmp.Compare(a.From, b.From),
+				cmp.Compare(a.To, b.To),
+				cmp.Compare(a.Rule, b.Rule),
+			)
+		})
+		diagnostics = append(diagnostics, visDiagnostics...)
 	}
 	return data, diagnostics
 }
@@ -881,8 +908,12 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 			Severity: diagnostic.Severity,
 			Code:     diagnostic.Code,
 			Message:  diagnostic.Message,
+			Unit:     diagnostic.Unit,
 			Fix:      diagnostic.Fix,
 			Package:  diagnostic.Package,
+			From:     diagnostic.From,
+			To:       diagnostic.To,
+			Rule:     diagnostic.Rule,
 		})
 	}
 	return data, diagnostics

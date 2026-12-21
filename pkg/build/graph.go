@@ -81,9 +81,14 @@ type TargetEdge struct {
 
 type GraphIssue struct {
 	Severity string `json:"severity"`
+	Code     string `json:"code,omitempty"`
 	Kind     string `json:"kind"`
+	Unit     string `json:"unit,omitempty"`
 	Package  string `json:"package,omitempty"`
 	Target   string `json:"target,omitempty"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"`
+	Rule     string `json:"rule,omitempty"`
 	Message  string `json:"message"`
 }
 

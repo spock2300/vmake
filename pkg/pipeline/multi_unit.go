@@ -594,6 +594,9 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := p.checkVisibility(); err != nil {
+			return nil, err
+		}
 		u.Plan = plan
 		return executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 	}
@@ -622,6 +625,9 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	filter := targetFilterForOptions(p.Opts)
 	selectedClosures, err := selectUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests, filter)
 	if err != nil {
+		return combined, err
+	}
+	if err := p.checkVisibility(); err != nil {
 		return combined, err
 	}
 

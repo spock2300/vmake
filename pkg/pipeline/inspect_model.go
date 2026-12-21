@@ -21,9 +21,13 @@ type Diagnostic struct {
 	Severity string
 	Code     string
 	Kind     string
+	Unit     string
 	Message  string
 	Fix      string
 	Package  string
+	From     string
+	To       string
+	Rule     string
 }
 
 const CodeTargetDeclare = "VMAKE_W_TARGET_DECLARE"
@@ -100,6 +104,28 @@ func (in *Inspection) Diagnostics() []Diagnostic {
 		return nil
 	}
 	return append([]Diagnostic(nil), in.diagnostics...)
+}
+
+func (in *Inspection) VisibilityViolations() []VisibilityViolation {
+	if in == nil {
+		return nil
+	}
+	return append([]VisibilityViolation(nil), in.visibilityViolations...)
+}
+
+func (in *Inspection) evaluateVisibility(ctx *RuntimeContext, unitName string, includeTargets bool) {
+	if in == nil || ctx == nil {
+		return
+	}
+	var targets map[string]map[string]*api.Target
+	if includeTargets && in.declarations != nil {
+		targets = in.declarations.targets
+	}
+	violations := evaluateUnitVisibility(ctx, unitName, in.needed, targets, includeTargets)
+	in.visibilityViolations = violations
+	for _, v := range violations {
+		in.diagnostics = append(in.diagnostics, v.Diagnostic())
+	}
 }
 
 func (in *Inspection) GraphError() error {

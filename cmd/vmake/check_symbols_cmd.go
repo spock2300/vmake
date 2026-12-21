@@ -71,6 +71,10 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 	}
 	defer session.Close()
 
+	if err := visibilityFailure(session.project); err != nil {
+		fatalErr(err)
+	}
+
 	artifactCount := 0
 	var findings []symcheck.Finding
 	for _, u := range session.project.Units {
@@ -107,6 +111,28 @@ func declarationFailure(insp *pipeline.Inspection) error {
 		}
 	}
 	return nil
+}
+
+func visibilityFailure(proj *pipeline.ProjectInspection) error {
+	if proj == nil {
+		return nil
+	}
+	var all []pipeline.VisibilityViolation
+	for _, u := range proj.Units {
+		all = append(all, u.Inspection.VisibilityViolations()...)
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	slices.SortFunc(all, func(a, b pipeline.VisibilityViolation) int {
+		return cmp.Or(
+			cmp.Compare(a.Unit, b.Unit),
+			cmp.Compare(a.From, b.From),
+			cmp.Compare(a.To, b.To),
+			cmp.Compare(a.Rule, b.Rule),
+		)
+	})
+	return &pipeline.VisibilityError{MultiUnit: proj.MultiUnit, Violations: all}
 }
 
 func discoverSymbolArtifacts(inspection *pipeline.Inspection, unit string) []symcheck.Artifact {

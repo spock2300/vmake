@@ -39,6 +39,8 @@ const (
 	IssueKindInvalidObjectInput = "invalid-object-input"
 	IssueKindResolve            = "resolve"
 	IssueKindTargetDeclare      = "target-declare"
+	IssueKindVisibility         = "visibility"
+	IssueKindVisibilityConfig   = "visibility-config"
 )
 
 const (

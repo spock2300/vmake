@@ -8,6 +8,7 @@ import (
 	"github.com/spock2300/vmake/internal/pkgvis"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
@@ -18,6 +19,24 @@ type TargetEdge = build.TargetEdge
 type GraphIssue = build.GraphIssue
 
 func IssueFor(err error) GraphIssue {
+	var visCfgErr *buildscript.VisibilityConfigError
+	if errors.As(err, &visCfgErr) {
+		return GraphIssue{
+			Severity: "error",
+			Code:     CodeVisibilityConfig,
+			Kind:     build.IssueKindVisibilityConfig,
+			Message:  visCfgErr.Error(),
+		}
+	}
+	var visErr *VisibilityError
+	if errors.As(err, &visErr) {
+		return GraphIssue{
+			Severity: "error",
+			Code:     CodeVisibility,
+			Kind:     build.IssueKindVisibility,
+			Message:  visErr.Error(),
+		}
+	}
 	kind := build.IssueKindResolve
 	var resolveErr *build.ResolveError
 	var internalErr *pkgvis.InternalUseError

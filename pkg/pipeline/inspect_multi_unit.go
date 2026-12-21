@@ -259,6 +259,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
+		insp.evaluateVisibility(ctx, config.DefaultUnitName, opts.IncludeTargets)
 		ui := &UnitInspection{
 			Name:       config.DefaultUnitName,
 			Install:    true,
@@ -363,6 +364,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
+		uInsp.evaluateVisibility(u.Ctx, uName, opts.IncludeTargets)
 		if uGraphErr == nil && uGraph != nil && uGraph.buildGraph != nil {
 			unitGraphs[uName] = uGraph.buildGraph
 		}

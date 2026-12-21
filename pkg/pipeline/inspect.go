@@ -17,35 +17,36 @@ import (
 )
 
 type Inspection struct {
-	Axes               api.BuildAxes
-	TcName             string
-	Tc                 *toolchain.Toolchain
-	GlobalValues       map[string]any
-	GlobalCFlags       []string
-	GlobalCxxFlags     []string
-	GlobalLdFlags      []string
-	GlobalLinks        []string
-	GlobalMacroDefines []string
-	Tools              *build.ResolvedTools
-	needed             NeededSet
-	GlobalFlagsHash    string
-	pkgDirs            map[string]*api.PkgDirs
-	layouts            map[string]*build.PackageLayout
-	hostLayoutInputs   map[string]layoutInput
-	session            *build.Session
-	packageToolchains  map[string]*toolchain.Toolchain
-	packageValues      map[string]map[string]any
-	packagePlatforms   map[string]api.Platform
-	packageOptionDefs  map[string]map[string]*api.Option
-	packageSourceDirs  map[string]string
-	globalOptions      map[string]*api.Option
-	packageFacts       map[string]PackageFacts
-	containers         []ContainerFacts
-	packageTargets     map[string][]TargetFacts
-	packageInstalls    map[string][]api.InstallItem
-	diagnostics        []Diagnostic
-	declarations       *declarationSet
-	graphErr           error
+	Axes                 api.BuildAxes
+	TcName               string
+	Tc                   *toolchain.Toolchain
+	GlobalValues         map[string]any
+	GlobalCFlags         []string
+	GlobalCxxFlags       []string
+	GlobalLdFlags        []string
+	GlobalLinks          []string
+	GlobalMacroDefines   []string
+	Tools                *build.ResolvedTools
+	needed               NeededSet
+	GlobalFlagsHash      string
+	pkgDirs              map[string]*api.PkgDirs
+	layouts              map[string]*build.PackageLayout
+	hostLayoutInputs     map[string]layoutInput
+	session              *build.Session
+	packageToolchains    map[string]*toolchain.Toolchain
+	packageValues        map[string]map[string]any
+	packagePlatforms     map[string]api.Platform
+	packageOptionDefs    map[string]map[string]*api.Option
+	packageSourceDirs    map[string]string
+	globalOptions        map[string]*api.Option
+	packageFacts         map[string]PackageFacts
+	containers           []ContainerFacts
+	packageTargets       map[string][]TargetFacts
+	packageInstalls      map[string][]api.InstallItem
+	diagnostics          []Diagnostic
+	visibilityViolations []VisibilityViolation
+	declarations         *declarationSet
+	graphErr             error
 
 	Root                   string
 	ConfigFile             string

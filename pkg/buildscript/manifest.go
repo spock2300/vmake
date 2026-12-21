@@ -18,7 +18,7 @@ import (
 
 const ManifestFileName = "vmake.json"
 
-var manifestTopLevelFields = []string{"script", "roots", "dev_roots", "repos", "modules", "exports", "sources"}
+var manifestTopLevelFields = []string{"script", "roots", "dev_roots", "repos", "modules", "exports", "sources", "visibility"}
 
 type ScriptSection struct {
 	Module  string   `json:"module,omitempty"`
@@ -61,20 +61,17 @@ func (m ModuleSpec) MarshalJSON() ([]byte, error) {
 }
 
 type Manifest struct {
-	Script   *ScriptSection        `json:"script,omitempty"`
-	Roots    []string              `json:"roots,omitempty"`
-	DevRoots []string              `json:"dev_roots,omitempty"`
-	Repos    map[string]RepoSpec   `json:"repos,omitempty"`
-	Modules  map[string]ModuleSpec `json:"modules,omitempty"`
-	Exports  map[string]string     `json:"exports,omitempty"`
-	Sources  map[string]string     `json:"sources,omitempty"`
+	Script     *ScriptSection        `json:"script,omitempty"`
+	Roots      []string              `json:"roots,omitempty"`
+	DevRoots   []string              `json:"dev_roots,omitempty"`
+	Repos      map[string]RepoSpec   `json:"repos,omitempty"`
+	Modules    map[string]ModuleSpec `json:"modules,omitempty"`
+	Exports    map[string]string     `json:"exports,omitempty"`
+	Sources    map[string]string     `json:"sources,omitempty"`
+	Visibility *VisibilityPolicy     `json:"-"`
 }
 
-func decodeManifest(data []byte) (*Manifest, error) {
-	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, err
-	}
+func decodeManifest(path string, data []byte, enforceVisibility bool) (*Manifest, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, err
@@ -84,10 +81,29 @@ func decodeManifest(data []byte) (*Manifest, error) {
 			return nil, fmt.Errorf("unknown top-level field %q (allowed: %s)", field, strings.Join(manifestTopLevelFields, ", "))
 		}
 	}
+	var m Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	if visRaw, ok := raw["visibility"]; ok && enforceVisibility {
+		vis, err := decodeVisibilityPolicy(path, visRaw)
+		if err != nil {
+			return nil, err
+		}
+		m.Visibility = vis
+	}
 	return &m, nil
 }
 
 func LoadManifest(rootDir string) (*Manifest, bool, error) {
+	return loadManifest(rootDir, true)
+}
+
+func LoadContainerManifest(rootDir string) (*Manifest, bool, error) {
+	return loadManifest(rootDir, false)
+}
+
+func loadManifest(rootDir string, enforceVisibility bool) (*Manifest, bool, error) {
 	path := filepath.Join(rootDir, ManifestFileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -96,8 +112,12 @@ func LoadManifest(rootDir string) (*Manifest, bool, error) {
 		}
 		return nil, false, fmt.Errorf("read %s: %w", path, err)
 	}
-	m, err := decodeManifest(data)
+	m, err := decodeManifest(path, data, enforceVisibility)
 	if err != nil {
+		var visErr *VisibilityConfigError
+		if errors.As(err, &visErr) {
+			return nil, true, err
+		}
 		return nil, true, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if err := m.Validate(path); err != nil {
