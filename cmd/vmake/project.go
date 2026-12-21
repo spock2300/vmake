@@ -58,6 +58,10 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	readOnly := opts.policy != nil && opts.policy.ReadOnly
 	readOnlyScripts := opts.policy != nil && opts.policy.ReadOnlyScripts
 	if readOnly {
+		if sess.storage != nil {
+			_ = sess.storage.Close()
+			sess.storage = nil
+		}
 		var err error
 		locks, err = storage.Inspect(root)
 		if err != nil {

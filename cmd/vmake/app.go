@@ -25,6 +25,7 @@ import (
 type runEnv struct {
 	VmakeDir    string
 	LoadPlugins bool
+	Stdin       io.Reader
 }
 
 // cliApp owns the state of one CLI invocation: the command tree built for it,
@@ -32,6 +33,7 @@ type runEnv struct {
 // fresh app through NewApp, so command, flag and session state is never shared
 // between invocations.
 type cliApp struct {
+	stdin  io.Reader
 	stdout io.Writer
 	stderr io.Writer
 	root   *cobra.Command
@@ -59,19 +61,24 @@ type cliApp struct {
 
 // NewApp builds the command tree of one CLI invocation and binds its streams.
 func NewApp(stdout, stderr io.Writer, env runEnv) *cliApp {
+	stdin := env.Stdin
+	if stdin == nil {
+		stdin = os.Stdin
+	}
 	if stdout == nil {
 		stdout = os.Stdout
 	}
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	app := &cliApp{stdout: stdout, stderr: stderr, loadPlugins: env.LoadPlugins}
+	app := &cliApp{stdin: stdin, stdout: stdout, stderr: stderr, loadPlugins: env.LoadPlugins}
 	resetProcessState(env)
 	vlog.SetOutput(stdout)
 	vlog.SetErrorOutput(stderr)
 	exec.SetOutput(stdout)
 	exec.SetErrorOutput(stderr)
 	app.root = app.newRootCommand()
+	app.root.SetIn(stdin)
 	app.root.SetOut(stdout)
 	app.root.SetErr(stderr)
 	app.root.SetContext(context.Background())

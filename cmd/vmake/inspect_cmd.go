@@ -1,18 +1,25 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	exec "github.com/spock2300/vmake/internal/exec"
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -22,9 +29,37 @@ const inspectSchemaVersion = 1
 type inspectEnvelope struct {
 	SchemaVersion int                 `json:"schemaVersion"`
 	Command       string              `json:"command"`
+	Batch         bool                `json:"batch,omitempty"`
+	ID            string              `json:"id,omitempty"`
 	Status        string              `json:"status"`
 	Data          *inspectData        `json:"data,omitempty"`
 	Diagnostics   []inspectDiagnostic `json:"diagnostics"`
+}
+
+type inspectBatchRequest struct {
+	ID        string
+	Config    string
+	Set       []string
+	Units     []string
+	NoTargets bool
+}
+
+type inspectEvalRequest struct {
+	root           string
+	rootErr        error
+	configOverride string
+	setFlags       []string
+	units          []string
+	includeTargets bool
+	strictReadOnly bool
+	batch          bool
+	id             string
+}
+
+type inspectEvalResult struct {
+	envelope *inspectEnvelope
+	err      error
+	usageErr bool
 }
 
 type inspectDiagnostic struct {
@@ -221,6 +256,7 @@ func (app *cliApp) newInspectCmd() *cobra.Command {
 	var setFlags []string
 	var unitFlags []string
 	var noTargets bool
+	var batchPath string
 	cmd := &cobra.Command{
 		Use:   "inspect",
 		Short: "Print a machine-readable project model",
@@ -268,6 +304,17 @@ Missing required local dependencies yield VMAKE_E_SOURCE_REQUIRED.
 With --unit, this mode reports just the named units:
 upstream artifact edges are only known after target declaration.
 
+With --batch <requests.jsonl|->, inspect reads one JSON request object per line
+from a file or stdin and writes one compact JSON response envelope per line to
+stdout in strict input order (flushed per line) with "batch": true and "id".
+Each request supports id (required, non-empty, unique), config, set, units, and
+noTargets. Batch mode is strictly read-only and offline: it never creates or
+modifies .vmake/, .gitignore, lock or trust files, and never fetches or
+materializes missing sources. --batch cannot be combined with -c/--config,
+-s/--set, --unit, or --no-targets. Exit codes: 0 if all requests succeed, 1 if
+any request returns status "error", 2 for CLI, JSON, protocol, or duplicate-id
+errors.
+
 On success the envelope has status "ok". Inspection failures have status "error"
 with diagnostics and a human-readable error on stderr. A bad --set exits 1;
 using --unit in a single-unit configuration exits 2.`,
@@ -277,7 +324,33 @@ using --unit in a single-unit configuration exits 2.`,
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies when targets are declared)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "read existing configuration without writes or OnBuild")
+	cmd.Flags().StringVar(&batchPath, "batch", "", "read JSONL inspect requests from a file path or '-' for stdin")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("batch") {
+			if strings.TrimSpace(batchPath) == "" {
+				return &usageError{err: fmt.Errorf("--batch requires a file path or '-'")}
+			}
+			var conflicts []string
+			if cmd.Flags().Changed("config") || strings.TrimSpace(configFlag) != "" {
+				conflicts = append(conflicts, "-c/--config")
+			}
+			if cmd.Flags().Changed("set") {
+				conflicts = append(conflicts, "-s/--set")
+			}
+			if cmd.Flags().Changed("unit") {
+				conflicts = append(conflicts, "--unit")
+			}
+			if cmd.Flags().Changed("no-targets") {
+				conflicts = append(conflicts, "--no-targets")
+			}
+			if len(conflicts) > 0 {
+				return &usageError{err: fmt.Errorf("--batch cannot be combined with %s", strings.Join(conflicts, ", "))}
+			}
+			if app.loadPlugins {
+				loadPlugins(app, true)
+			}
+			return app.runInspectBatch(cmd.Context(), cmd.InOrStdin(), batchPath)
+		}
 		if app.loadPlugins {
 			loadPlugins(app, noTargets)
 		}
@@ -287,68 +360,321 @@ using --unit in a single-unit configuration exits 2.`,
 }
 
 func (app *cliApp) runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets bool) error {
-	envelope := &inspectEnvelope{SchemaVersion: inspectSchemaVersion, Command: "inspect", Status: "ok", Diagnostics: []inspectDiagnostic{}}
-
-	overrides, err := parseInspectOverrides(setFlags)
-	if err != nil {
-		return app.failInspect(envelope, "VMAKE_E_OPTION", err)
-	}
 	root, err := resolveProjectRoot()
-	if err != nil {
-		if !errors.Is(err, errNotInProject) {
-			fatalUsage("%v", err)
-		}
-		return app.failInspect(envelope, "VMAKE_E_INSPECT", err)
+	if err != nil && !errors.Is(err, errNotInProject) {
+		fatalUsage("%v", err)
 	}
-	restoreStdout := quietpkg.SilenceStdout()
-	defer restoreStdout()
-	restoreStderr := quietpkg.SilenceStderr()
-	defer restoreStderr()
-	fail := func(code string, err error) error {
-		restoreStdout()
-		restoreStderr()
-		return app.failInspect(envelope, code, err)
-	}
-
-	session, failure := app.openInspection(inspectionRequest{
-		project:        projectOptions{execution: execution, root: root, overrides: overrides, policy: &resolver.LockPolicy{ReadOnly: !includeTargets, ReadOnlyScripts: true}},
-		quiet:          true,
-		execQuiet:      true,
-		facts:          true,
+	res := app.evaluateInspectRequest(execution, inspectEvalRequest{
+		root:           root,
+		rootErr:        err,
+		setFlags:       setFlags,
 		units:          unitFlags,
-		includeAll:     true,
 		includeTargets: includeTargets,
-		initializeRoot: includeTargets,
-		quietScripts:   true,
 	})
-	if failure != nil {
-		if errors.Is(failure, resolver.ErrSourceRequired) {
-			return fail("VMAKE_E_SOURCE_REQUIRED", failure)
-		}
-		if failure.Kind == pipeline.FailureUsage {
-			err := fail("VMAKE_E_OPTION", failure)
-			if failure.Stage != stageOverride {
-				return &usageError{err: err}
-			}
-			return err
-		}
-		return fail("VMAKE_E_INSPECT", failure)
+	if writeErr := app.writeInspectEnvelope(res.envelope); writeErr != nil {
+		return writeErr
 	}
-	defer session.Close()
-
-	restoreStderr()
-	data, diagnostics := encodeProjectInspect(session.project, includeTargets)
-	envelope.Data = data
-	envelope.Diagnostics = diagnostics
-	restoreStdout()
-	restoreStderr()
-	if err := app.writeInspectEnvelope(envelope); err != nil {
-		return err
+	if res.err != nil {
+		if res.usageErr {
+			return &usageError{err: res.err}
+		}
+		return res.err
 	}
-	for _, diagnostic := range diagnostics {
+	for _, diagnostic := range res.envelope.Diagnostics {
 		app.errorf("Warning: %s\n", diagnostic.Message)
 	}
 	return nil
+}
+
+func (app *cliApp) runInspectBatch(execution context.Context, stdin io.Reader, batchPath string) error {
+	var input io.Reader
+	if batchPath == "-" {
+		input = stdin
+		if input == nil {
+			input = os.Stdin
+		}
+	} else {
+		f, err := os.Open(batchPath)
+		if err != nil {
+			return &usageError{err: fmt.Errorf("open batch file %q: %w", batchPath, err)}
+		}
+		defer f.Close()
+		input = f
+	}
+
+	root, rootErr := resolveProjectRoot()
+	if rootErr != nil && !errors.Is(rootErr, errNotInProject) {
+		return &usageError{err: rootErr}
+	}
+
+	realStdout := app.stdout
+	flusher, _ := realStdout.(interface{ Flush() error })
+	reader := bufio.NewReader(input)
+	seenIDs := make(map[string]bool)
+	lineNo := 0
+	total := 0
+	failed := 0
+
+	for {
+		rawLine, readErr := reader.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return &usageError{err: fmt.Errorf("read batch input: %w", readErr)}
+		}
+		if errors.Is(readErr, io.EOF) && len(rawLine) == 0 {
+			break
+		}
+		lineNo++
+		line := strings.TrimRight(string(rawLine), "\r\n")
+		req, err := parseInspectBatchRequest(line, lineNo)
+		if err != nil {
+			return &usageError{err: err}
+		}
+		if seenIDs[req.ID] {
+			return &usageError{err: fmt.Errorf("line %d: duplicate batch request id %q", lineNo, req.ID)}
+		}
+		seenIDs[req.ID] = true
+		total++
+
+		res := app.evaluateInspectRequest(execution, inspectEvalRequest{
+			root:           root,
+			rootErr:        rootErr,
+			configOverride: req.Config,
+			setFlags:       req.Set,
+			units:          req.Units,
+			includeTargets: !req.NoTargets,
+			strictReadOnly: true,
+			batch:          true,
+			id:             req.ID,
+		})
+		if res.envelope.Status != "ok" {
+			failed++
+		}
+		if err := writeInspectBatchLine(realStdout, flusher, res.envelope); err != nil {
+			return err
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+	}
+
+	if failed > 0 {
+		return fmt.Errorf("batch inspect: %d of %d request(s) failed", failed, total)
+	}
+	return nil
+}
+
+func writeInspectBatchLine(w io.Writer, flusher interface{ Flush() error }, envelope *inspectEnvelope) error {
+	raw, err := json.Marshal(envelope)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if _, err := w.Write(raw); err != nil {
+		return err
+	}
+	if flusher != nil {
+		return flusher.Flush()
+	}
+	return nil
+}
+
+func parseInspectBatchRequest(line string, lineNo int) (inspectBatchRequest, error) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return inspectBatchRequest{}, fmt.Errorf("line %d: empty JSONL request", lineNo)
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	var raw map[string]json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
+		return inspectBatchRequest{}, fmt.Errorf("line %d: invalid JSON request: %w", lineNo, err)
+	}
+	if raw == nil {
+		return inspectBatchRequest{}, fmt.Errorf("line %d: request must be a JSON object", lineNo)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return inspectBatchRequest{}, fmt.Errorf("line %d: unexpected trailing JSON content", lineNo)
+	}
+
+	var req inspectBatchRequest
+	hasID := false
+	for key, val := range raw {
+		vTrim := bytes.TrimSpace(val)
+		switch key {
+		case "id":
+			hasID = true
+			if len(vTrim) == 0 || vTrim[0] != '"' {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: field \"id\" must be a non-empty string", lineNo)
+			}
+			if err := json.Unmarshal(vTrim, &req.ID); err != nil {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: invalid field \"id\": %w", lineNo, err)
+			}
+		case "config":
+			if len(vTrim) == 0 || vTrim[0] != '"' {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: field \"config\" must be a string", lineNo)
+			}
+			if err := json.Unmarshal(vTrim, &req.Config); err != nil {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: invalid field \"config\": %w", lineNo, err)
+			}
+		case "set":
+			items, err := decodeStrictStringSlice(vTrim)
+			if err != nil {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: field \"set\": %w", lineNo, err)
+			}
+			req.Set = items
+		case "units":
+			items, err := decodeStrictStringSlice(vTrim)
+			if err != nil {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: field \"units\": %w", lineNo, err)
+			}
+			req.Units = items
+		case "noTargets":
+			if !bytes.Equal(vTrim, []byte("true")) && !bytes.Equal(vTrim, []byte("false")) {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: field \"noTargets\" must be a boolean", lineNo)
+			}
+			if err := json.Unmarshal(vTrim, &req.NoTargets); err != nil {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: invalid field \"noTargets\": %w", lineNo, err)
+			}
+		default:
+			return inspectBatchRequest{}, fmt.Errorf("line %d: unknown request field %q (allowed: id, config, set, units, noTargets)", lineNo, key)
+		}
+	}
+	if !hasID || strings.TrimSpace(req.ID) == "" {
+		return inspectBatchRequest{}, fmt.Errorf("line %d: field \"id\" is required and must be a non-empty string", lineNo)
+	}
+	return req, nil
+}
+
+func decodeStrictStringSlice(raw []byte) ([]string, error) {
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil, fmt.Errorf("must be an array of strings")
+	}
+	var elems []json.RawMessage
+	if err := json.Unmarshal(raw, &elems); err != nil {
+		return nil, fmt.Errorf("must be an array of strings: %w", err)
+	}
+	out := make([]string, len(elems))
+	for i, elem := range elems {
+		trimmed := bytes.TrimSpace(elem)
+		if len(trimmed) == 0 || trimmed[0] != '"' {
+			return nil, fmt.Errorf("element %d must be a string", i)
+		}
+		if err := json.Unmarshal(trimmed, &out[i]); err != nil {
+			return nil, fmt.Errorf("element %d: %w", i, err)
+		}
+	}
+	return out, nil
+}
+
+func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspectEvalRequest) (res inspectEvalResult) {
+	envelope := &inspectEnvelope{
+		SchemaVersion: inspectSchemaVersion,
+		Command:       "inspect",
+		Batch:         req.batch,
+		ID:            req.id,
+		Status:        "ok",
+		Diagnostics:   []inspectDiagnostic{},
+	}
+	res.envelope = envelope
+
+	fail := func(code string, err error, usage bool) inspectEvalResult {
+		message := inspectOneLine(err.Error())
+		envelope.Status = "error"
+		envelope.Data = nil
+		envelope.Diagnostics = []inspectDiagnostic{{Severity: "error", Code: code, Message: message}}
+		return inspectEvalResult{envelope: envelope, err: errors.New(message), usageErr: usage}
+	}
+
+	origCwd, cwdErr := os.Getwd()
+	restoreStdout := quietpkg.SilenceStdout()
+	restoreStderr := quietpkg.SilenceStderr()
+	origOut, origErr := app.stdout, app.stderr
+	if req.batch {
+		vlog.SetOutput(io.Discard)
+		vlog.SetErrorOutput(io.Discard)
+		exec.SetOutput(io.Discard)
+		exec.SetErrorOutput(io.Discard)
+	}
+	defer func() {
+		restoreStdout()
+		restoreStderr()
+		if req.batch {
+			vlog.SetOutput(origOut)
+			vlog.SetErrorOutput(origErr)
+			exec.SetOutput(origOut)
+			exec.SetErrorOutput(origErr)
+		}
+		if cwdErr == nil && origCwd != "" {
+			_ = os.Chdir(origCwd)
+		}
+		if req.strictReadOnly {
+			_ = app.close()
+		}
+	}()
+	defer func() {
+		if r := recover(); r != nil {
+			if !req.batch {
+				if _, isExit := r.(*exitCodeError); isExit {
+					panic(r)
+				}
+			}
+			var err error
+			if e, ok := r.(error); ok {
+				err = fmt.Errorf("panic during inspect: %w", e)
+			} else {
+				err = fmt.Errorf("panic during inspect: %v", r)
+			}
+			res = fail("VMAKE_E_INSPECT", err, false)
+		}
+	}()
+
+	overrides, err := parseInspectOverrides(req.setFlags)
+	if err != nil {
+		return fail("VMAKE_E_OPTION", err, false)
+	}
+	if req.rootErr != nil {
+		return fail("VMAKE_E_INSPECT", req.rootErr, false)
+	}
+
+	readOnlyInspect := !req.includeTargets
+	policy := &resolver.LockPolicy{
+		ReadOnly:        req.strictReadOnly || !req.includeTargets,
+		Offline:         req.strictReadOnly,
+		ReadOnlyScripts: true,
+	}
+	session, failure := app.openInspection(inspectionRequest{
+		project: projectOptions{
+			execution:      execution,
+			root:           req.root,
+			configOverride: req.configOverride,
+			overrides:      overrides,
+			policy:         policy,
+		},
+		quiet:           true,
+		execQuiet:       true,
+		facts:           true,
+		units:           req.units,
+		includeAll:      true,
+		includeTargets:  req.includeTargets,
+		initializeRoot:  !req.strictReadOnly && req.includeTargets,
+		quietScripts:    true,
+		readOnlyInspect: &readOnlyInspect,
+	})
+	if failure != nil {
+		if errors.Is(failure, resolver.ErrSourceRequired) {
+			return fail("VMAKE_E_SOURCE_REQUIRED", failure, false)
+		}
+		if failure.Kind == pipeline.FailureUsage {
+			return fail("VMAKE_E_OPTION", failure, !req.batch && failure.Stage != stageOverride)
+		}
+		return fail("VMAKE_E_INSPECT", failure, false)
+	}
+	defer session.Close()
+
+	data, diagnostics := encodeProjectInspect(session.project, req.includeTargets)
+	envelope.Data = data
+	envelope.Diagnostics = diagnostics
+	return res
 }
 
 func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {
@@ -405,17 +731,6 @@ func encodeContainers(containers []pipeline.ContainerFacts) []inspectContainer {
 		out[i] = inspectContainer(c)
 	}
 	return out
-}
-
-func (app *cliApp) failInspect(envelope *inspectEnvelope, code string, err error) error {
-	message := inspectOneLine(err.Error())
-	envelope.Status = "error"
-	envelope.Data = nil
-	envelope.Diagnostics = []inspectDiagnostic{{Severity: "error", Code: code, Message: message}}
-	if writeErr := app.writeInspectEnvelope(envelope); writeErr != nil {
-		return writeErr
-	}
-	return errors.New(message)
 }
 
 func (app *cliApp) writeInspectEnvelope(envelope *inspectEnvelope) error {

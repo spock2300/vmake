@@ -30,6 +30,7 @@ type inspectionRequest struct {
 	configOnly      bool
 	initializeRoot  bool
 	quietScripts    bool
+	readOnlyInspect *bool
 }
 
 type inspectionSession struct {
@@ -87,6 +88,10 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 	if ctx.Paths != nil {
 		root = ctx.Paths.ProjectDir
 	}
+	readOnlyInspect := ctx.LockPolicy.ReadOnly
+	if req.readOnlyInspect != nil {
+		readOnlyInspect = *req.readOnlyInspect
+	}
 	proj, err := pipeline.InspectProject(ctx, pipeline.ProjectInspectOptions{
 		Units:     req.units,
 		Overrides: inspectOverridesToEphemeral(overrides),
@@ -95,7 +100,7 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 			Facts:              req.facts,
 			IncludeAll:         req.includeAll,
 			ConfigOnly:         req.configOnly,
-			ReadOnly:           ctx.LockPolicy.ReadOnly,
+			ReadOnly:           readOnlyInspect,
 			PluginFlagsUnknown: app.pluginFlagsUnknown,
 			BuildReport:        buildreport.ReportPath(root),
 			TestReport:         buildreport.TestReportPath(root),
