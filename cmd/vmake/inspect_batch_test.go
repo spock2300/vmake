@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -566,6 +567,184 @@ func Main(p *api.Package) {
 		tgt := inspectTargetNamed(t, pkg, "app")
 		if tgt.Meta["counter"] != "1" || tgt.Meta["seen_count"] != "1" || tgt.Meta["label"] != wantLabel {
 			t.Fatalf("doc %d Yaegi state leaked across requests: meta=%+v", i, tgt.Meta)
+		}
+	}
+}
+
+func writeInspectPluginRepo(t *testing.T, state, pluginSource string) string {
+	t.Helper()
+	repo := filepath.Join(state, "extensions", "fixture")
+	writeExtensionFile(t, filepath.Join(repo, "loader", "plugin.json"), `{"name":"test-extension-loader","entry":"main.go","enabled":true}`)
+	writeExtensionFile(t, filepath.Join(repo, "loader", "main.go"), pluginSource)
+	writeHealthyDefinition(t, filepath.Join(repo, "custom", "toolchain.json"), "custom")
+	runGitLine(t, repo, "init", "-q", "-b", "master")
+	runGitLine(t, repo, "remote", "add", "origin", "https://example.invalid/fixture.git")
+	return repo
+}
+
+func writeInspectPluginProject(t *testing.T, project string) {
+	t.Helper()
+	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//dep", "//tool")
+	p.OnConfig(func(c *api.ConfigContext) {
+		c.Option("mode").SetType(api.OptionString).SetDefault("fast")
+	})
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetBinary).
+			AddFiles("src/main.c").
+			AddDeps("//dep:deplib").
+			AddLdFlags("-Wl,-Map=" + c.BuildPath("app.map")).
+			AddNamedOutput("manifest", c.BuildPath("manifest.json"))
+		c.AddInstalls(c.BuildPath("licenses", "NOTICE.txt"), "share/NOTICE.txt")
+	})
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "src", "main.c"), "int main(void) { return 0; }\n")
+	writeExtensionFile(t, filepath.Join(project, "dep", "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("deplib").SetKind(api.TargetStatic).AddFiles("src/lib.c")
+	})
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "dep", "src", "lib.c"), "int dep(void) { return 1; }\n")
+	writeExtensionFile(t, filepath.Join(project, "tool", "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("job").SetKind(api.TargetVoid).SetInstall(true).SetInstallDir("share").
+			AddNamedOutput("out", c.BuildPath("job.txt"))
+	})
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"custom"},"entries":{}}`)
+}
+
+func TestInspectBatchFullMatchesSingleWithExtensionPlugin(t *testing.T) {
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	state := filepath.Join(root, "state")
+	writeInspectPluginRepo(t, state, `package main
+import (
+	"github.com/spf13/cobra"
+	"github.com/spock2300/vmake/pkg/plugin"
+)
+func Main(ctx *plugin.Context) {
+	ctx.AddSubCommand(&cobra.Command{Use: "noop", Short: "no-op", Run: func(cmd *cobra.Command, args []string) {}})
+}
+`)
+	writeInspectPluginProject(t, project)
+	writeExtensionFile(t, filepath.Join(root, "requests.jsonl"), `{"id":"full"}`+"\n"+`{"id":"notargets","noTargets":true}`+"\n")
+	env := []string{"VMAKE_TRUST_ALL=0", "VMAKE_CACHE=" + filepath.Join(root, "cache")}
+	if _, stderr, code := runCLI(t, project, state, env, "ext", "trust", "fixture"); code != 0 {
+		t.Fatalf("trust fixture extension: %s", stderr)
+	}
+
+	singleOut, singleErr, singleCode := runSubprocess(t, project, state, env, "inspect")
+	if singleCode != 0 {
+		t.Fatalf("single inspect exit = %d, stderr = %q", singleCode, singleErr)
+	}
+	single := decodeInspectEnvelope(t, singleOut)
+	if single.Status != "ok" || single.Data == nil {
+		t.Fatalf("single inspect unexpected envelope: %+v", single)
+	}
+	app := inspectPackageNamed(t, single.Data, "//")
+	if app.BuildDir == "" || app.BuildKey == "" {
+		t.Fatalf("single inspect root layout missing: %+v", app)
+	}
+	appTarget := inspectTargetNamed(t, app, "app")
+	if want := "-Wl,-Map=" + filepath.Join(app.BuildDir, "app.map"); !slices.Equal(appTarget.LdFlags, []string{want}) {
+		t.Fatalf("single inspect ldFlags = %v, want [%s]", appTarget.LdFlags, want)
+	}
+	if want := filepath.Join(app.BuildDir, "manifest.json"); appTarget.NamedOutputs["manifest"] != want {
+		t.Fatalf("single inspect named output = %q, want %q", appTarget.NamedOutputs["manifest"], want)
+	}
+	if len(appTarget.Installs) != 1 || appTarget.Installs[0].Source != filepath.Join(app.BuildDir, "licenses", "NOTICE.txt") {
+		t.Fatalf("single inspect installs = %+v", appTarget.Installs)
+	}
+	toolPkg := inspectPackageNamed(t, single.Data, "//tool")
+	if toolPkg.BuildDir == "" || toolPkg.BuildKey == "" {
+		t.Fatalf("single inspect compiler-independent layout missing: %+v", toolPkg)
+	}
+
+	singleNoTargetsOut, singleNoTargetsErr, singleNoTargetsCode := runSubprocess(t, project, state, env, "inspect", "--no-targets")
+	if singleNoTargetsCode != 0 {
+		t.Fatalf("single inspect --no-targets exit = %d, stderr = %q", singleNoTargetsCode, singleNoTargetsErr)
+	}
+	singleNoTargets := decodeInspectEnvelope(t, singleNoTargetsOut)
+	if pkg := inspectPackageNamed(t, singleNoTargets.Data, "//tool"); pkg.BuildDir != "" || pkg.BuildKey != "" {
+		t.Fatalf("skipped plugin should still hide no-targets layout: %+v", pkg)
+	}
+
+	batchOut, batchErr, batchCode := runSubprocess(t, project, state, env, "inspect", "--batch", filepath.Join(root, "requests.jsonl"))
+	if batchCode != 0 {
+		t.Fatalf("batch inspect exit = %d, stderr = %q", batchCode, batchErr)
+	}
+	docs := decodeInspectBatchLines(t, batchOut)
+	if len(docs) != 2 || docs[0].ID != "full" || docs[1].ID != "notargets" {
+		t.Fatalf("batch inspect unexpected docs: %+v", docs)
+	}
+	if docs[0].Status != "ok" || !reflect.DeepEqual(docs[0].Data, single.Data) {
+		bGot, _ := json.Marshal(docs[0].Data)
+		bWant, _ := json.Marshal(single.Data)
+		t.Fatalf("batch full data differs from single full:\nbatch:  %s\nsingle: %s", bGot, bWant)
+	}
+	if !reflect.DeepEqual(docs[0].Diagnostics, single.Diagnostics) {
+		t.Fatalf("batch full diagnostics differ from single full:\nbatch:  %+v\nsingle: %+v", docs[0].Diagnostics, single.Diagnostics)
+	}
+	if docs[1].Status != "ok" || !reflect.DeepEqual(docs[1].Data, singleNoTargets.Data) {
+		bGot, _ := json.Marshal(docs[1].Data)
+		bWant, _ := json.Marshal(singleNoTargets.Data)
+		t.Fatalf("batch no-targets data differs from single no-targets:\nbatch:  %s\nsingle: %s", bGot, bWant)
+	}
+	if !reflect.DeepEqual(docs[1].Diagnostics, singleNoTargets.Diagnostics) {
+		t.Fatalf("batch no-targets diagnostics differ from single no-targets:\nbatch:  %+v\nsingle: %+v", docs[1].Diagnostics, singleNoTargets.Diagnostics)
+	}
+}
+
+func TestInspectBatchDoesNotExecuteExtensionPlugin(t *testing.T) {
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	state := filepath.Join(root, "state")
+	writeInspectPluginRepo(t, state, `package main
+import (
+	"os"
+	"path/filepath"
+	"github.com/spock2300/vmake/pkg/plugin"
+)
+func Main(ctx *plugin.Context) {
+	_ = os.WriteFile(filepath.Join(ctx.RepoDir, "plugin-ran"), []byte("ran"), 0644)
+	_ = os.WriteFile("plugin-cwd-ran", []byte("ran"), 0644)
+}
+`)
+	writeInspectPluginProject(t, project)
+	writeExtensionFile(t, filepath.Join(root, "requests.jsonl"), `{"id":"full"}`+"\n"+`{"id":"notargets","noTargets":true}`+"\n")
+	env := []string{"VMAKE_TRUST_ALL=0", "VMAKE_CACHE=" + filepath.Join(root, "cache")}
+	if _, stderr, code := runCLI(t, project, state, env, "ext", "trust", "fixture"); code != 0 {
+		t.Fatalf("trust fixture extension: %s", stderr)
+	}
+	before := inspectTree(t, root)
+	batchOut, batchErr, batchCode := runSubprocess(t, project, state, env, "inspect", "--batch", filepath.Join(root, "requests.jsonl"))
+	if batchCode != 0 {
+		t.Fatalf("batch inspect exit = %d, stderr = %q", batchCode, batchErr)
+	}
+	docs := decodeInspectBatchLines(t, batchOut)
+	if len(docs) != 2 || docs[0].Status != "ok" || docs[1].Status != "ok" {
+		t.Fatalf("batch inspect unexpected docs: %+v", docs)
+	}
+	if after := inspectTree(t, root); !maps.Equal(before, after) {
+		t.Fatalf("batch inspect with extension plugin mutated workspace:\nbefore=%v\nafter=%v", before, after)
+	}
+	for _, marker := range []string{
+		filepath.Join(state, "extensions", "fixture", "plugin-ran"),
+		filepath.Join(project, "plugin-cwd-ran"),
+	} {
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("batch inspect executed extension plugin and created %s: %v", marker, err)
 		}
 	}
 }

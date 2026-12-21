@@ -231,7 +231,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			continue
 		}
 		packageToolchains[name] = tc
-		if tools == nil || opts.PluginFlagsUnknown {
+		if tools == nil || (opts.PluginFlagsUnknown && opts.ReadOnly) {
 			if facts := packageFacts[name]; facts.SourcePresent {
 				packageSourceDirs[name] = facts.SrcDir
 			}
