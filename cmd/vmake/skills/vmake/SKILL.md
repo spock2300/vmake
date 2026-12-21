@@ -75,9 +75,10 @@ vmake config check --all               # Validate all tracked profiles under con
 vmake config explain //lib             # Why is a package active or inactive?
 vmake config explain //lib --goal active --check --json  # Read-only suggestions for a single unit
 vmake inspect --no-targets             # Discover packages, option keys and choices without OnBuild
+vmake inspect --batch requests.jsonl   # Serial read-only JSONL batch inspect
 vmake query targets                    # Declared targets without building (vmake query = tree)
 vmake deps status                      # Dependency versions, pins, working trees, cache state
-vmake deps check                       # Audit cycles, internal/ visibility, and header boundaries
+vmake deps check                       # Audit cycles, internal/, visibility, and header boundaries
 vmake deps update                      # Re-resolve dependencies in .vmake/vmake.lock
 vmake pkg link <repo>/<pkg> ../<pkg>   # Build from a local git worktree (pkg unlink to restore)
 vmake clean                            # Clean active config outputs (clean --all / distclean)
@@ -93,7 +94,7 @@ vmake toolchain show <name>            # Show resolved absolute compiler/binutil
 
 ```text
 myproject/
-├── vmake.json      # Module container manifest: roots, modules, sources (optional for single root build.go)
+├── vmake.json      # Module container manifest: roots, modules, sources, optional root visibility (optional for single root build.go)
 ├── build.go        # Optional root package (canonical ID "//")
 ├── configs/        # Tracked configurations (configs/default.json, SKU profiles)
 ├── .vmake/         # project.json (default_config & pins), local.json (local cursor & links), vmake.lock (v2)

@@ -66,7 +66,20 @@ build directory when known; they do not verify action or output freshness.
 
 ```
 vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
+vmake inspect --batch <requests.jsonl|-> [-C <dir>]
 ```
+
+`--batch <requests.jsonl|->` runs multiple inspect requests serially in one
+process, reading one JSON object per line (`id` required/non-empty/unique,
+optional `config`, `set`, `units`, `noTargets`) and flushing one compact JSON
+envelope per line in strict input order with `"batch": true` and `"id"`. It is
+mutually exclusive with `-c`/`--config`, `-s`/`--set`, `--unit`, and
+`--no-targets` (exit 2), strictly read-only and offline (never writes `.vmake/`,
+`.gitignore`, lock, or trust files, and never fetches or materializes missing
+sources), isolates script stdout and per-request panics, and never shares
+mutable Yaegi or configuration state across requests. Exit codes: 0 when all
+requests succeed, 1 when any request returns `status: "error"` (subsequent
+requests still run), and 2 on CLI, JSON, protocol, or duplicate-`id` errors.
 
 `--no-targets` skips `OnBuild` target declaration for every package. With `--unit`, only the named units are reported; omit `--no-targets` to include upstream artifact producers. An unknown option key in an active producer fails inspection. A missing optional output does not pull that producer into the selection.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
@@ -120,6 +133,16 @@ Failure (no `data`, exit 1):
 
 - `VMAKE_E_SOURCE_REQUIRED` — a required dependency has no matching local
   definition or checkout for read-only inspection. Resolve it separately.
+- `VMAKE_E_VISIBILITY_CONFIG` — invalid `visibility` schema/pattern/group in
+  the workspace root `vmake.json` (fail-closed across all commands; `status` is
+  `"error"`, exit 1).
+- `VMAKE_E_VISIBILITY` — root `vmake.json` `visibility` policy violation on an
+  active post-`FilterDeps` package or normalized target edge (`severity: "error"`,
+  with `unit`, `from`, `to`, `rule`, `package`, sorted by `(unit, from, to, rule)`).
+  Query commands (`inspect`, `inspect --batch`, `query`) preserve complete `data`
+  and exit 0; blocking commands (`build`, `rebuild`, `test`, `check-symbols`,
+  `deps check`, `config check`) fail non-zero before compile/install.
+  With `--no-targets`, only package-level edges are checked.
 - `VMAKE_E_INSPECT` — the model could not be produced (load, `Require`,
   `Configure`, inspection failure, or a `read-only inspection` violation).
 - `VMAKE_E_OPTION` — invalid `--set` key, unknown package/option, wrong value
@@ -285,6 +308,7 @@ Examples:
 ```sh
 vmake inspect
 vmake inspect --no-targets                 # package/dependency model only
+vmake inspect --batch requests.jsonl       # serial read-only JSONL batch inspect
 vmake inspect --set optimization=2 --set //:retries=5
 vmake inspect --set //:label=42            # string option keeps "42"
 vmake inspect --set //:with_dep=on         # bool alias becomes true

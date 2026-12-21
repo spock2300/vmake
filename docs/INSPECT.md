@@ -129,6 +129,7 @@ either report.
 
 ```
 vmake inspect [-c <profile>] [--no-targets] [--set [@unit:][package:]option=value ...] [-C <dir>]
+vmake inspect --batch <requests.jsonl|-> [-C <dir>]
 ```
 
 `-C`/`--project` is the global project-root override: it resolves against the
@@ -191,6 +192,59 @@ used by every query command. The mode skips `OnBuild`, extension plugin
 execution, source materialization and compiler probes; it still rejects writes,
 process execution, network access, working-directory changes and process exits.
 It is a capability limit, not an OS sandbox; inspect only trusted projects.
+
+## `--batch <requests.jsonl|->`
+
+`--batch` evaluates multiple inspect requests serially in one process from a
+JSONL file or stdin (`-`). Each input line must be a single JSON object with
+fields:
+
+- `id` (required, non-empty string, unique within the batch)
+- `config` (optional profile name/path; omitted uses the active default config)
+- `set` (optional array of `[@unit:][pkg:]option=value` strings)
+- `units` (optional array of unit names; omitted evaluates all units)
+- `noTargets` (optional bool, default `false`)
+
+Unknown fields, bad types (including `null`), invalid JSON, missing/empty or
+duplicate `id`, or combining `--batch` with `-c`/`--config`, `-s`/`--set`,
+`--unit`, or `--no-targets` are batch-level protocol/CLI errors and exit `2`
+with an error on stderr.
+
+Each request is evaluated through the same core inspect pipeline as single
+`vmake inspect`, with a fresh Yaegi interpreter and clean config/target state
+per request (no result caching and no shared mutable script state across
+requests). Each result is written to stdout as one compact JSON line in strict
+input order and flushed immediately, reusing the inspect envelope with
+`"batch": true` and `"id"`.
+
+Batch mode is strictly read-only and offline: it never creates or modifies
+`.vmake/`, `.gitignore`, lock files, or `trust.json`, never fetches over the
+network, and never materializes missing native remote trees (returning
+`VMAKE_E_SOURCE_REQUIRED` instead). Buildscript stdout/stderr and per-request
+panics are isolated so stdout stays pure JSONL; a per-request model/config
+error or panic emits a `"status": "error"` line for that request and continues
+processing subsequent requests.
+
+Batch exit codes: `0` when every request returns `"status": "ok"`, `1` when one
+or more requests return `"status": "error"`, and `2` on CLI, JSON, protocol, or
+duplicate-`id` errors.
+
+## Visibility diagnostics
+
+When the workspace root `vmake.json` defines a `visibility` section:
+
+- Invalid `visibility` configuration fails closed with
+  `VMAKE_E_VISIBILITY_CONFIG` (`status: "error"`, exit `1`).
+- Valid `visibility` rules are evaluated per active unit on the post-`FilterDeps`
+  graph (package-level edges only when `--no-targets` is set; package-level plus
+  normalized target-level and cross-unit target output edges otherwise).
+- Visibility violations are attached to `diagnostics` as error entries
+  (`severity: "error"`, `code: "VMAKE_E_VISIBILITY"`, with `unit`, `from`, `to`,
+  `rule`, `package`, and `message`), sorted deterministically by
+  `(unit, from, to, rule)`. Both single and batch `inspect` preserve complete
+  `data`, keep `"status": "ok"`, and exit `0` unless another inspection failure
+  occurred. Blocking commands (`build`, `rebuild`, `test`, `check-symbols`,
+  `deps check`, `config check`) fail non-zero before compile/install.
 
 ## Output isolation
 
@@ -459,11 +513,13 @@ follow Go's `encoding/json` ordering. Consecutive runs are byte-identical.
 | Situation | stdout | exit | stderr |
 |-----------|--------|------|--------|
 | Model produced | `status: "ok"` envelope | 0 | empty |
-| Model produced with warnings | `status: "ok"` envelope with warning diagnostics | 0 | one `Warning: ...` line per warning |
+| Model produced with warnings or visibility diagnostics | `status: "ok"` envelope with diagnostics | 0 | one `Warning: ...` or `Error: ...` line per diagnostic |
 | `Require`/`Configure`/inspection failure | `status: "error"`, no `data` | 1 | one `Error: ...` line |
+| Invalid root `vmake.json` `visibility` schema | `status: "error"`, `code: VMAKE_E_VISIBILITY_CONFIG` | 1 | one `Error: ...` line |
 | Required local dependency missing with `--no-targets` | `status: "error"`, `code: VMAKE_E_SOURCE_REQUIRED` | 1 | one `Error: ...` line |
 | Invalid `--set` | `status: "error"`, `code: VMAKE_E_OPTION` | 1 | one `Error: ...` line |
 | `--unit` on a single-unit configuration | `status: "error"`, `code: VMAKE_E_OPTION` | 2 | one `Error: ...` line |
+| `--batch` all requests ok / any request error / protocol or flag error | compact JSONL lines (`batch: true`, `id`) | 0 / 1 / 2 | empty on 0; concise error on 1/2 |
 
 Warnings cover target-declaration failures (`VMAKE_W_TARGET_DECLARE`) and
 missing source trees (`VMAKE_W_SOURCE_MISSING`). Buildscript stdout is always discarded, including on

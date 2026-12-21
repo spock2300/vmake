@@ -44,7 +44,7 @@ extension plugin commands appear here too. For plugin details, run
   `vmake git` - Git version management commands
     `vmake git tag [version] [--major --message <value> -m --minor --no-push]` - Create version tag, update latest, and push
   `vmake init-editor [--local <value> --remove]` - Generate editor support files for build.go (go.mod for gopls)
-  `vmake inspect [--config <value> -c --no-targets --set <value> -s --unit <value>]` - Print a machine-readable project model
+  `vmake inspect [--batch <value> --config <value> -c --no-targets --set <value> -s --unit <value>]` - Print a machine-readable project model
   `vmake manifest` - Inspect and restore install manifests
     `vmake manifest checkout <path> [name]` - Checkout packages to recorded versions
     `vmake manifest show <path>` - Show manifest contents
