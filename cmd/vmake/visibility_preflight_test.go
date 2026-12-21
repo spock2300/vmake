@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -11,7 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/repo"
+	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 type visibilitySentinelFixture struct {
@@ -362,7 +367,7 @@ func TestVisibilityPackageRejectionHasNoSideEffects(t *testing.T) {
 	}{
 		{name: "build", command: "build", seedReports: true},
 		{name: "rebuild", command: "rebuild", seedReports: true},
-		{name: "test", command: "test", seedReports: false},
+		{name: "test", command: "test", seedReports: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := makePackageVisibilitySentinel(t, true, tc.seedReports)
@@ -372,6 +377,16 @@ func TestVisibilityPackageRejectionHasNoSideEffects(t *testing.T) {
 			compileCommandsBefore, err := os.ReadFile(filepath.Join(f.project, "build", "compile_commands.json"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			reportBytesBefore := map[string][]byte{}
+			if tc.seedReports {
+				for _, name := range []string{"vmake-build.json", "vmake-test.json"} {
+					data, err := os.ReadFile(filepath.Join(f.project, "build", name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					reportBytesBefore[name] = data
+				}
 			}
 			stdout, stderr, code := f.run(t, tc.command)
 			assertVisibilityErrorOutput(t, stdout, stderr, code, wantViolation)
@@ -397,14 +412,13 @@ func TestVisibilityPackageRejectionHasNoSideEffects(t *testing.T) {
 			assertTreeUnchanged(t, "cache", cacheBefore, snapshotTree(t, f.cache), cacheLockResidual(), nil)
 			assertNoLockOrMaterializedSources(t, f.project)
 			assertNoCompiledArtifacts(t, f.project, "app/compiled_marker.txt", "bad/compiled_marker.txt")
-			if tc.seedReports {
-				if _, err := os.Stat(filepath.Join(f.project, "build", "vmake-build.json")); err != nil {
-					t.Fatalf("previous build report rewritten or removed: %v", err)
+			for name, want := range reportBytesBefore {
+				got, err := os.ReadFile(filepath.Join(f.project, "build", name))
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("previous %s report changed on %s visibility rejection: %v", name, tc.command, err)
 				}
-				if _, err := os.Stat(filepath.Join(f.project, "build", "vmake-test.json")); err != nil {
-					t.Fatalf("previous test report rewritten or removed: %v", err)
-				}
-			} else {
+			}
+			if !tc.seedReports {
 				for _, report := range []string{"vmake-build.json", "vmake-test.json"} {
 					if _, err := os.Stat(filepath.Join(f.project, "build", report)); !os.IsNotExist(err) {
 						t.Fatalf("visibility rejection created %s: %v", report, err)
@@ -512,8 +526,28 @@ func TestVisibilityTargetRejectionHasNoSideEffects(t *testing.T) {
 		if len(unexpected) != 0 {
 			t.Fatalf("target-level rejection added unexpected paths: %v", unexpected)
 		}
-		if len(diffTreeSnapshots(cacheBefore, snapshotTree(t, f.cache)).removed) != 0 {
-			t.Fatalf("target-level rejection removed cache entries")
+		cacheDiff := diffTreeSnapshots(cacheBefore, snapshotTree(t, f.cache))
+		if len(cacheDiff.removed) != 0 || len(cacheDiff.changed) != 0 {
+			t.Fatalf("target-level rejection changed/removed cache entries: changed=%v removed=%v", cacheDiff.changed, cacheDiff.removed)
+		}
+		var unexpectedCache []string
+		sawObjectCache := false
+		for _, path := range cacheDiff.added {
+			switch {
+			case strings.HasPrefix(path, "_locks/"):
+			case strings.HasPrefix(path, "git/"):
+				if strings.HasSuffix(path, "/vmake-cache.json") {
+					sawObjectCache = true
+				}
+			default:
+				unexpectedCache = append(unexpectedCache, path)
+			}
+		}
+		if len(unexpectedCache) != 0 {
+			t.Fatalf("target-level rejection added unexpected cache entries: %v", unexpectedCache)
+		}
+		if !sawObjectCache {
+			t.Fatalf("target-level SetGit preparation did not populate the object cache: added=%v", cacheDiff.added)
 		}
 		assertNoCompiledArtifacts(t, f.project, "app/compiled_marker.txt", "core/compiled_marker.txt", "hal/compiled_marker.txt")
 		for _, report := range []string{"vmake-build.json", "vmake-test.json"} {
@@ -619,21 +653,19 @@ func Main(p *api.Package) {
 		t.Run(command, func(t *testing.T) {
 			stdout, stderr, code := runCLI(t, project, state, []string{"VMAKE_CACHE=" + cache, "VMAKE_TRUST_ALL=0"}, command)
 			assertVisibilityErrorOutput(t, stdout, stderr, code)
-			wantOrder := []string{
-				`[a_unit] VMAKE_E_VISIBILITY: //b -> //secret not allowed by visibility rule "rule-z" (allow)`,
-				`[z_unit] VMAKE_E_VISIBILITY: //pack -> //secret denied by visibility rule "rule-a" (deny)`,
-				`[z_unit] VMAKE_E_VISIBILITY: //pack -> //secret not allowed by visibility rule "rule-z" (allow)`,
+			// Multi-violation console output keeps the baseline concise single-line
+			// contract; sorted per-violation details are asserted through structured
+			// diagnostics in TestVisibilityMultiUnitCrossUnitTargetOutputAndDeterministicSort.
+			const wantSummary = `VMAKE_E_VISIBILITY: found 3 visibility violation(s):`
+			if stderr != "Error: "+wantSummary+"\n" {
+				t.Fatalf("%s stderr = %q, want concise single-line Error summary", command, stderr)
 			}
-			last := -1
-			for _, want := range wantOrder {
-				idx := strings.Index(stderr, want)
-				if idx < 0 {
-					t.Fatalf("stderr missing sorted violation %q:\n%s", want, stderr)
-				}
-				if idx <= last {
-					t.Fatalf("violations not in sorted order (%q at %d after %d):\n%s", want, idx, last, stderr)
-				}
-				last = idx
+			failedSummary := "Build failed: "
+			if command == "test" {
+				failedSummary = "Tests failed: "
+			}
+			if !strings.Contains(stdout, failedSummary+wantSummary) {
+				t.Fatalf("%s stdout missing %s%q:\n%s", command, failedSummary, wantSummary, stdout)
 			}
 			if _, err := os.Stat(filepath.Join(project, "build")); !os.IsNotExist(err) {
 				t.Fatalf("%s visibility rejection created build/: %v", command, err)
@@ -643,5 +675,218 @@ func Main(p *api.Package) {
 			}
 			assertTreeUnchanged(t, "project", projectBefore, snapshotTree(t, project), lockResidualAdded(projectBefore), nil)
 		})
+	}
+}
+
+func requireHostVisibilityCompiler(t *testing.T) {
+	t.Helper()
+	host, err := toolchain.GetManager().GetToolchain("host")
+	if err != nil {
+		t.Skipf("host toolchain unavailable: %v", err)
+	}
+	if _, err := build.ResolveTools(host, api.Platform{}); err != nil {
+		t.Skipf("host tools unavailable: %v", err)
+	}
+}
+
+func TestInvalidInstallPrefixFailsBeforePrepareBuild(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	state := filepath.Join(root, "state")
+	cache := filepath.Join(root, "cache")
+	for _, dir := range []string{state, cache} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upstream := filepath.Join(root, "upstream", "lib")
+	createDepsTestGitRepo(t, upstream, map[string]string{
+		"lib.c": "int lib(void) { return 1; }\n",
+	}, "v1.0.0")
+	writeProjectFile(t, filepath.Join(project, ".gitignore"), "sentinel-ignore\n.vmake_deps/\n")
+	writeProjectFile(t, filepath.Join(project, "vmake.json"), `{"roots":["//app"]}`)
+	writeProjectFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1"}`)
+	writeProjectFile(t, filepath.Join(project, "app", "build.go"), `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.AddRequires("//lib")
+	p.OnBuild(func(c *api.BuildContext) {
+		_ = os.WriteFile("onbuild_marker.txt", []byte("ran"), 0644)
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+	})
+}`)
+	writeProjectFile(t, filepath.Join(project, "lib", "build.go"), fmt.Sprintf(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnPackage(func(p *api.Package) { p.SetGit(%q) })
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
+	})
+}`, filepath.ToSlash(upstream)))
+	prefix := string(filepath.Separator)
+	if volume := filepath.VolumeName(project); volume != "" {
+		prefix = volume + string(filepath.Separator)
+	}
+	validationErr := pipeline.ValidateInstallPrefix(prefix, project)
+	if validationErr == nil {
+		t.Skipf("filesystem root prefix %q is unexpectedly valid", prefix)
+	}
+	wantErr := validationErr.Error()
+	stdout, stderr, code := runCLI(t, project, state, []string{"VMAKE_CACHE=" + cache, "VMAKE_TRUST_ALL=0"}, "build", "-i", "--prefix", prefix)
+	if code != 1 {
+		t.Fatalf("invalid prefix exit = %d, want 1: stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	if strings.TrimSuffix(stderr, "\n") != "Error: "+wantErr {
+		t.Fatalf("stderr = %q, want concise Error %q", stderr, wantErr)
+	}
+	if !strings.Contains(stdout, "Build failed: "+wantErr) {
+		t.Fatalf("stdout missing Build failed %q:\n%s", wantErr, stdout)
+	}
+	if _, err := os.Stat(filepath.Join(project, "app", "onbuild_marker.txt")); !os.IsNotExist(err) {
+		t.Fatalf("invalid prefix executed OnBuild before failing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
+		t.Fatalf("invalid prefix materialized sources before failing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(project, ".vmake", "vmake.lock")); !os.IsNotExist(err) {
+		t.Fatalf("invalid prefix wrote lockfile before failing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(project, "build", "compile_commands.json")); !os.IsNotExist(err) {
+		t.Fatalf("invalid prefix created compile_commands.json: %v", err)
+	}
+	report := loadBuildReport(t, project)
+	configData, err := os.ReadFile(filepath.Join(project, "configs", "default.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(configData)
+	if report.Status != "failed" || !strings.Contains(report.Error, "refusing to clean filesystem root") ||
+		report.ConfigFile != "configs/default.json" || report.ConfigSHA256 != hex.EncodeToString(digest[:]) ||
+		report.Toolchain != "host" || report.Optimization != "0" || len(report.Global) == 0 {
+		t.Fatalf("invalid prefix report lost configuration identity: %+v", report)
+	}
+}
+
+func TestVisibilityRejectedRebuildCleansActiveBuildDirectoryResidual(t *testing.T) {
+	requireHostVisibilityCompiler(t)
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	state := filepath.Join(root, "state")
+	cache := filepath.Join(root, "cache")
+	for _, dir := range []string{state, cache} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeProjectFile(t, filepath.Join(project, ".gitignore"), "sentinel-ignore\n.vmake_deps/\n")
+	writeProjectFile(t, filepath.Join(project, "vmake.json"), `{
+  "visibility": {
+    "default": "deny",
+    "rules": [{"name": "root-allow", "from": ["//"], "allow": ["//lib"]}]
+  }
+}`)
+	writeProjectFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1"}`)
+	writeProjectFile(t, filepath.Join(project, "main.c"), "int main(void) { return 0; }\n")
+	writeProjectFile(t, filepath.Join(project, "lib", "lib.c"), "int lib(void);\nint lib(void) { return 1; }\n")
+	writeProjectFile(t, filepath.Join(project, "lib", "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
+	})
+}`)
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.AddRequires("//lib")
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//lib:lib")
+	})
+	p.OnClean(func(c *api.CleanContext) {
+		_ = os.WriteFile("clean_marker.txt", []byte("cleaned"), 0644)
+	})
+}`)
+	env := []string{"VMAKE_CACHE=" + cache, "VMAKE_TRUST_ALL=0"}
+	if out, stderr, code := runCLI(t, project, state, env, "build"); code != 0 {
+		t.Fatalf("initial build failed: exit=%d out=%s err=%s", code, out, stderr)
+	}
+	report := loadBuildReport(t, project)
+	buildRoot := filepath.Join(project, "build")
+	var output string
+	for _, target := range report.Targets {
+		for _, candidate := range target.Outputs {
+			if strings.HasPrefix(candidate, buildRoot+string(filepath.Separator)) {
+				output = candidate
+				break
+			}
+		}
+		if output != "" {
+			break
+		}
+	}
+	if output == "" {
+		t.Fatalf("initial build report has no output under %s: %+v", buildRoot, report.Targets)
+	}
+	activeDir := filepath.Dir(output)
+	sentinel := filepath.Join(activeDir, "active-builddir-sentinel.o")
+	writeProjectFile(t, sentinel, "old active build output")
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	compileCommands := read(filepath.Join(project, "build", "compile_commands.json"))
+	buildReport := read(filepath.Join(project, "build", "vmake-build.json"))
+	lockPath := filepath.Join(project, ".vmake", "vmake.lock")
+	lockData, lockErr := os.ReadFile(lockPath)
+	if lockErr != nil && !os.IsNotExist(lockErr) {
+		t.Fatal(lockErr)
+	}
+	writeProjectFile(t, filepath.Join(project, "vmake.json"), `{
+  "visibility": {
+    "default": "deny",
+    "rules": [{"name": "root-deny", "from": ["//"], "allow": []}]
+  }
+}`)
+	stdout, stderr, code := runCLI(t, project, state, env, "rebuild")
+	if code != 1 {
+		t.Fatalf("rejected rebuild exit = %d, want 1: out=%s err=%s", code, stdout, stderr)
+	}
+	assertVisibilityErrorOutput(t, stdout, stderr, code)
+	if _, err := os.Stat(filepath.Join(project, "clean_marker.txt")); err != nil {
+		t.Fatalf("rejected rebuild did not run OnClean clean residual: %v", err)
+	}
+	if _, err := os.Stat(activeDir); !os.IsNotExist(err) {
+		t.Fatalf("rejected rebuild did not clean old active BuildDir %s: %v", activeDir, err)
+	}
+	for path, want := range map[string][]byte{
+		filepath.Join(project, "build", "compile_commands.json"): compileCommands,
+		filepath.Join(project, "build", "vmake-build.json"):      buildReport,
+	} {
+		if got := read(path); !bytes.Equal(got, want) {
+			t.Fatalf("%s changed on rejected rebuild", path)
+		}
+	}
+	lockAfter, lockErrAfter := os.ReadFile(lockPath)
+	if lockErrAfter != nil && !os.IsNotExist(lockErrAfter) {
+		t.Fatal(lockErrAfter)
+	}
+	if (lockErr == nil) != (lockErrAfter == nil) || !bytes.Equal(lockData, lockAfter) {
+		t.Fatalf("vmake.lock changed on rejected rebuild: before=%q after=%q", lockData, lockAfter)
+	}
+	if _, err := os.Stat(filepath.Join(project, "build", "vmake-test.json")); !os.IsNotExist(err) {
+		t.Fatalf("rejected rebuild wrote test report: %v", err)
 	}
 }

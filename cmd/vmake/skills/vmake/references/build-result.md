@@ -16,7 +16,7 @@ If an old manifest names an enclosing commit, regenerate it with `vmake build -i
 or select the project that owns the commit. Save edits before restoring a known
 local ref: restoration can overwrite tracked changes in the selected worktree.
 
-A script panic, rejected `os.Exit`, `--script-timeout` expiry, or SIGINT/SIGTERM finalizes the active build/test report on supported paths as `failed` or `cancelled` (timeouts carry diagnostic `VMAKE_E_SCRIPT_TIMEOUT`) and clears artifacts. `clean` writes no report; external SIGKILL, host crashes, or a failed first report write can still leave an older or `running` record, which is not proof of a live process.
+A script panic, rejected `os.Exit`, `--script-timeout` expiry, or SIGINT/SIGTERM finalizes the active build/test report on supported paths as `failed` or `cancelled` (timeouts carry diagnostic `VMAKE_E_SCRIPT_TIMEOUT`) and clears artifacts. Configuration identity (`configFile`, `configSha256`, `toolchain`, `global`, axes) is staged in memory once configuration resolves, before preflight `OnConfigureDeps`/`OnBuild`, so a timeout or SIGINT during preflight still finalizes with the attempted configuration. `Bind` persists the running record once the visibility check can no longer reject the run; a visibility rejection (`VMAKE_E_VISIBILITY`) returns before `Bind`/`Finish`, creates neither `build/` nor a report, and leaves previous reports and `build/compile_commands.json` unchanged. Invalid `--prefix` targets are rejected read-only before preflight (before source materialization/`OnBuild`); visibility rejection skips full install-prefix recovery, and `rebuild` still runs clean before preflight. `clean` writes no report; external SIGKILL, host crashes, or a failed first report write can still leave an older or `running` record, which is not proof of a live process.
 
 ## Report fields
 
@@ -111,6 +111,11 @@ default. The report and `summary.changedFiles` carry package/target context.
 A successful build/rebuild ends with exactly one `Build succeeded: ...` summary
 line; the separate `Build succeeded!` progress line no longer exists.
 `vmake build --install` still prints `Install succeeded!` after the build phase.
+On failure the console prints one `Build failed: <error>` line to stdout and one
+concise `Error:` summary line to stderr. A multi-violation visibility rejection
+keeps that single stderr summary line (naming the violation count); per-violation
+details are available from structured output such as `inspect` and
+`deps check --json`.
 
 `Downloading package sources...` appears only when a needed source actually needs materialization or a remote resolve; no-op builds omit the heading. CMake helper output is captured. `CMakeConfigure` prints one
 `cmake configure: done` line (or `cmake configure (cached): <dir>` when its
@@ -164,9 +169,10 @@ outcome.
   and partial `summary` (unless the failure happened before scheduling) along
   with configuration identity and `compileDatabase`, and runs no tests (`tests`
   is empty). `artifacts` stays empty.
-- A running test record replaces the previous test report before work starts;
-  later test runs overwrite it with a new `buildId`. The build report keeps its
-  own build ID.
+- A running test record replaces the previous test report when reports are
+  persisted (a visibility rejection returns before persistence and leaves the
+  previous report untouched); later test runs overwrite it with a new
+  `buildId`. The build report keeps its own build ID.
 - `vmake inspect` exposes the two documents separately: `buildReport`/
   `buildReportPresent` read `build/vmake-build.json`, and
   `testReport`/`testReportPresent` read

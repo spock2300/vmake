@@ -34,6 +34,7 @@ interrupting vmake with SIGINT/SIGTERM exits 130/143.`,
 
 func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
 	return app.withReportedProject(buildreport.CommandTest, func(ctx *RuntimeContext, report *buildreport.Report) error {
+		report.Stage(reportFacts(ctx, nil))
 		if err := pipeline.ValidateTestProject(ctx); err != nil {
 			if bindErr := report.Bind(reportFacts(ctx, nil)); bindErr != nil {
 				return bindErr

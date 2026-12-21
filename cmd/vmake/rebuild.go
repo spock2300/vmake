@@ -28,7 +28,9 @@ func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 		// Clean still runs before visibility preflight. A rejected rebuild may
 		// therefore run OnClean and remove old active BuildDir outputs; lockfile
 		// writing, build/ creation, compile_commands.json removal, and report
-		// persistence remain blocked until the pipeline visibility checks pass.
+		// persistence remain blocked until the pipeline visibility checks pass
+		// (configuration facts are staged only in memory before preflight).
+		report.Stage(reportFacts(ctx, nil))
 		app.executeCleanLocal(ctx)
 		vlog.Info("")
 		return app.runBuildWithReport(cmd, ctx, report)

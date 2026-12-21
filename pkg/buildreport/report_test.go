@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -124,6 +125,43 @@ func TestConcurrentFinishAgreesOnDisk(t *testing.T) {
 	}
 	if saved.Status != r.Status || saved.Status == "running" || saved.Finished != r.Finished || (len(saved.Artifacts) != 0) != (results[0] == nil) {
 		t.Fatalf("inconsistent terminal report: %+v, errors: %v", saved, results)
+	}
+}
+
+func TestStageRecordsConfigWithoutPersisting(t *testing.T) {
+	root := t.TempDir()
+	r, err := Begin(root, CommandBuild, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := Facts{
+		ConfigPath:   filepath.Join(root, "configs", "default.json"),
+		ConfigDigest: "0123456789abcdef",
+		Toolchain:    "host",
+		Global: map[string]any{
+			"optimization": "2",
+			"debug_info":   "off",
+			"assertions":   "off",
+			"toolchain":    "host",
+		},
+	}
+	r.Stage(facts)
+	if _, err := os.Stat(filepath.Join(root, "build")); !os.IsNotExist(err) {
+		t.Fatalf("Stage created build/: %v", err)
+	}
+	if r.ConfigFile != "configs/default.json" || r.ConfigSHA256 != facts.ConfigDigest ||
+		r.Toolchain != "host" || r.Optimization != "2" || r.DebugInfo || r.Assertions || len(r.Global) == 0 {
+		t.Fatalf("staged identity = %+v", r)
+	}
+	failure := errors.New("script timed out during preflight")
+	r.Finish(&failure)
+	var saved Report
+	if err := jsonio.Load(r.ReportPath(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != "failed" || saved.ConfigFile != "configs/default.json" || saved.ConfigSHA256 != facts.ConfigDigest ||
+		saved.Toolchain != "host" || saved.Optimization != "2" || saved.DebugInfo || saved.Assertions || len(saved.Global) == 0 {
+		t.Fatalf("finished report lost staged identity: %+v", saved)
 	}
 }
 

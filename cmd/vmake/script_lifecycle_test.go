@@ -32,6 +32,9 @@ func Main(p *api.Package) {
 		ctx.SetCompilerIndependent(true)
 		%s
 	})
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		%s
+	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		%s
 		ctx.Target("action").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
@@ -43,7 +46,7 @@ func Main(p *api.Package) {
 		%s
 		ctx.AddInstalls("payload", "share/data")
 	})
-}`, code("Main"), code("OnConfig"), code("OnBuild"), code("SetBuildFunc"), code("OnInstall")))
+}`, code("Main"), code("OnConfig"), code("OnConfigureDeps"), code("OnBuild"), code("SetBuildFunc"), code("OnInstall")))
 	writeExtensionFile(t, filepath.Join(project, "payload"), "new")
 	return project
 }

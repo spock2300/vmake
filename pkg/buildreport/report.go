@@ -184,7 +184,8 @@ func Begin(root, command, configSelector string) (*Report, error) {
 		configSelector: configSelector,
 	}
 	// Persistence is deferred to Bind/Finish so visibility preflight rejections
-	// can return before build/ or its report file is created.
+	// can return before build/ or its report file is created; configuration
+	// facts may be staged in memory first for timeout/interrupt finalization.
 	return r, nil
 }
 
@@ -321,16 +322,34 @@ type Facts struct {
 	InstallFiles   []build.InstalledFile
 }
 
+func (r *Report) applyConfigFacts(facts Facts) {
+	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
+	r.Toolchain = facts.Toolchain
+	r.Global = facts.Global
+	r.setBuildAxes(api.ResolveBuildAxes(r.Global))
+}
+
+// Stage records resolved configuration identity in memory without persisting
+// the report. Visibility preflight rejections return before Bind/Finish, so
+// staged facts never create build/ or rewrite an existing report; Finish
+// (including timeout/SIGINT aborts during preflight) persists them with the
+// terminal status.
+func (r *Report) Stage(facts Facts) {
+	finishMu.Lock()
+	defer finishMu.Unlock()
+	if r.Finished != "" {
+		return
+	}
+	r.applyConfigFacts(facts)
+}
+
 func (r *Report) Bind(facts Facts) error {
 	finishMu.Lock()
 	defer finishMu.Unlock()
 	if r.Finished != "" {
 		return r.result
 	}
-	r.ConfigFile, r.ConfigSHA256 = reportConfigFile(r.Root, facts.ConfigPath), facts.ConfigDigest
-	r.Toolchain = facts.Toolchain
-	r.Global = facts.Global
-	r.setBuildAxes(api.ResolveBuildAxes(r.Global))
+	r.applyConfigFacts(facts)
 	return jsonio.Save(r.ReportPath(), r)
 }
 

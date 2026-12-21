@@ -212,6 +212,33 @@ func PrepareInstallPrefix(ctx context.Context, prefix, projectDir string, storag
 	return withLockedInstallPrefix(ctx, prefix, projectDir, storageRoots, nil)
 }
 
+// ValidateInstallPrefixReadOnly mirrors the path, ownership, and pending
+// recovery checks PrepareInstallPrefix applies before locking, without
+// creating, cleaning, locking, or recovering anything. A pending transaction
+// skips the ownership pre-check so recovery can restore or replace the prefix
+// later, matching PrepareInstallPrefix's pre-lock decision.
+func ValidateInstallPrefixReadOnly(prefix, projectDir string, storageRoots ...string) error {
+	target, defaultInstall, projectRoot, err := validateInstallPrefixPath(prefix, projectDir, storageRoots...)
+	if err != nil {
+		return err
+	}
+	tx := transactionForTarget(target, projectRoot)
+	hasHolding, err := pathPresent(tx.holding)
+	if err != nil {
+		return err
+	}
+	hasLock := false
+	if !tx.inProject {
+		if hasLock, err = pathPresent(tx.lock); err != nil {
+			return err
+		}
+	}
+	if !hasHolding && !hasLock {
+		return validateInstallPrefixOwnership(target, defaultInstall)
+	}
+	return nil
+}
+
 func CleanInstallPrefix(projectDir string) {
 	if projectDir == "" {
 		return

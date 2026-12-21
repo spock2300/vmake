@@ -22,13 +22,15 @@ import (
 
 func TestScriptInterrupt(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
-		for _, stage := range []string{"Main", "OnConfig", "OnBuild", "SetBuildFunc", "OnInstall"} {
+		for _, stage := range []string{"Main", "OnConfig", "OnBuild", "OnConfigureDeps", "SetBuildFunc", "OnInstall"} {
 			t.Run(stage+"/"+sig.String(), func(t *testing.T) {
 				checkScriptTermination(t, "build", stage, sig)
 			})
 		}
 	}
 	t.Run("test", func(t *testing.T) { checkScriptTermination(t, "test", "OnBuild", syscall.SIGINT) })
+	t.Run("test/OnConfigureDeps", func(t *testing.T) { checkScriptTermination(t, "test", "OnConfigureDeps", syscall.SIGINT) })
+	t.Run("rebuild", func(t *testing.T) { checkScriptTermination(t, "rebuild", "OnBuild", syscall.SIGINT) })
 }
 
 func TestScriptInterruptRepeatedSignalFinalizes(t *testing.T) {
@@ -143,10 +145,13 @@ func TestScriptKConfigHookInterrupt(t *testing.T) {
 }
 
 func TestScriptTimeout(t *testing.T) {
-	for _, stage := range []string{"Main", "OnConfig", "OnBuild", "SetBuildFunc", "OnInstall"} {
+	for _, stage := range []string{"Main", "OnConfig", "OnBuild", "OnConfigureDeps", "SetBuildFunc", "OnInstall"} {
 		t.Run(stage, func(t *testing.T) { checkScriptTermination(t, "build", stage, 0) })
 	}
 	t.Run("test", func(t *testing.T) { checkScriptTermination(t, "test", "OnBuild", 0) })
+	t.Run("test/OnConfigureDeps", func(t *testing.T) { checkScriptTermination(t, "test", "OnConfigureDeps", 0) })
+	t.Run("rebuild", func(t *testing.T) { checkScriptTermination(t, "rebuild", "OnBuild", 0) })
+	t.Run("rebuild/OnConfigureDeps", func(t *testing.T) { checkScriptTermination(t, "rebuild", "OnConfigureDeps", 0) })
 }
 
 func TestScriptTimeoutReapsCommands(t *testing.T) {
@@ -191,11 +196,27 @@ func Main(p *api.Package) {
 
 func checkScriptTermination(t *testing.T, command, stage string, sig syscall.Signal) {
 	t.Helper()
-	project := scriptProject(t, stage, `if _, err := os.Stat("block"); err == nil {
+	body := `if _, err := os.Stat("block"); err == nil {
 	if err := os.WriteFile("ready", []byte("ready"), 0644); err != nil { panic(err) }
 	for {}
 	os.WriteFile("late", []byte("ran"), 0644)
-}`)
+}`
+	if stage == "OnConfigureDeps" {
+		// openProject runs two OnConfigureDeps previews before configuration
+		// facts are staged; block on the PrepareBuild invocation so the terminal
+		// report must retain staged config identity.
+		body = `if _, err := os.Stat("block"); err == nil {
+	if _, err := os.Stat("once2"); err == nil {
+		if err := os.WriteFile("ready", []byte("ready"), 0644); err != nil { panic(err) }
+		for {}
+		os.WriteFile("late", []byte("ran"), 0644)
+	}
+	if _, err := os.Stat("once1"); err == nil {
+		if err := os.WriteFile("once2", []byte("once"), 0644); err != nil { panic(err) }
+	} else if err := os.WriteFile("once1", []byte("once"), 0644); err != nil { panic(err) }
+}`
+	}
+	project := scriptProject(t, stage, body)
 	state := canonicalTempDir(t)
 	args := []string{command}
 	if command == "test" {
@@ -247,6 +268,14 @@ func checkScriptTermination(t *testing.T, command, stage string, sig syscall.Sig
 	var report buildreport.Report
 	if err := jsonio.Load(buildreport.ReportPathFor(project, command), &report); err != nil || report.Status != wantStatus || !strings.Contains(report.Error, message) || len(report.Artifacts) != 0 || report.Finished == "" {
 		t.Fatalf("terminal report: %+v, %v", report, err)
+	}
+	if stage == "OnBuild" || stage == "OnConfigureDeps" {
+		if report.ConfigFile != "configs/default.json" || len(report.ConfigSHA256) != 64 ||
+			report.Toolchain != "host" || report.Optimization != "0" || !report.DebugInfo || !report.Assertions ||
+			report.Global["optimization"] != "0" || report.Global["debug_info"] != "on" ||
+			report.Global["assertions"] != "on" || report.Global["toolchain"] != "host" {
+			t.Fatalf("preflight termination report lost configuration identity: %+v", report)
+		}
 	}
 	if sig == 0 && (len(report.Diagnostics) == 0 || report.Diagnostics[0].Code != "VMAKE_E_SCRIPT_TIMEOUT") {
 		t.Errorf("timeout diagnostics: %+v", report.Diagnostics)

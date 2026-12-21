@@ -38,6 +38,8 @@ func (app *cliApp) withReport(command string, run func(*buildreport.Report) erro
 		}
 		if isVisibilityRejection(err) {
 			restoreStdout()
+			_, summary := buildreport.FailureDetails(err)
+			err = &buildreport.SummaryError{Summary: summary, Err: err}
 			buildreport.PrintSummary(stdout, report, err)
 			return
 		}
