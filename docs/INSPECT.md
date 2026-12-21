@@ -182,10 +182,11 @@ prepare those dependencies separately. A missing tree needed only for compilatio
 still yields `VMAKE_W_SOURCE_MISSING` and a successful model.
 
 Only static toolchain definitions from trusted extensions are loaded. Compiler
-probes and plugin execution are skipped. `buildDir` and `buildKey` are omitted
-unless a package declares `SetCompilerIndependent(true)` and all layout inputs
-are known. A skipped enabled plugin can contribute global flags, so its presence
-makes these fields unavailable even for compiler-independent packages.
+probes and plugin execution are skipped; toolchains and global flags registered
+dynamically by a plugin's `Main` are unavailable. `buildDir` and `buildKey` are
+omitted unless a package declares `SetCompilerIndependent(true)` and all layout
+inputs are known. A skipped enabled plugin can contribute global flags, so its
+presence makes these fields unavailable even for compiler-independent packages.
 
 Configuration callbacks still run with the same restricted read-only interpreter
 used by every query command. The mode skips `OnBuild`, extension plugin
@@ -220,10 +221,19 @@ input order and flushed immediately, reusing the inspect envelope with
 Batch mode is strictly read-only and offline: it never creates or modifies
 `.vmake/`, `.gitignore`, lock files, or `trust.json`, never fetches over the
 network, and never materializes missing native remote trees (returning
-`VMAKE_E_SOURCE_REQUIRED` instead). Buildscript stdout/stderr and per-request
-panics are isolated so stdout stays pure JSONL; a per-request model/config
-error or panic emits a `"status": "error"` line for that request and continues
-processing subsequent requests.
+`VMAKE_E_SOURCE_REQUIRED` instead). It never executes extension plugin code
+(`Main` or hooks) and only loads trusted static extension definitions (such as
+`toolchain.json` files); toolchains and global flags registered dynamically by
+a plugin are unsupported. Consequently `buildDir` and `buildKey` in batch
+results are computed from static definitions only. When a plugin relies on
+dynamic registration, batch results can differ from single `inspect`; declare
+the needed toolchain definitions statically for batch use or run single
+`inspect`. This is a documented boundary: batch adds no batch-only warnings and
+keeps the same diagnostics as single `inspect` when static definitions suffice.
+Buildscript stdout/stderr and per-request panics are isolated so stdout stays
+pure JSONL; a per-request model/config error or panic emits a
+`"status": "error"` line for that request and continues processing subsequent
+requests.
 
 Batch exit codes: `0` when every request returns `"status": "ok"`, `1` when one
 or more requests return `"status": "error"`, and `2` on CLI, JSON, protocol, or

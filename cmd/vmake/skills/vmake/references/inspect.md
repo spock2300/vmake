@@ -77,9 +77,17 @@ mutually exclusive with `-c`/`--config`, `-s`/`--set`, `--unit`, and
 `--no-targets` (exit 2), strictly read-only and offline (never writes `.vmake/`,
 `.gitignore`, lock, or trust files, and never fetches or materializes missing
 sources), isolates script stdout and per-request panics, and never shares
-mutable Yaegi or configuration state across requests. Exit codes: 0 when all
-requests succeed, 1 when any request returns `status: "error"` (subsequent
-requests still run), and 2 on CLI, JSON, protocol, or duplicate-`id` errors.
+mutable Yaegi or configuration state across requests. Batch never executes
+extension plugin code (`Main` or hooks): it loads only trusted static extension
+definitions (such as `toolchain.json` files), so toolchains and global flags
+registered dynamically by a plugin are unsupported. `buildDir` and `buildKey`
+in batch results are therefore computed from static definitions only; if a
+plugin relies on dynamic registration, batch can differ from single `inspect`
+(declare the needed definitions statically or use single `inspect`). This
+boundary adds no batch-only warnings and keeps single/batch diagnostics equal
+when static definitions suffice. Exit codes: 0 when all requests succeed, 1
+when any request returns `status: "error"` (subsequent requests still run), and
+2 on CLI, JSON, protocol, or duplicate-`id` errors.
 
 `--no-targets` skips `OnBuild` target declaration for every package. With `--unit`, only the named units are reported; omit `--no-targets` to include upstream artifact producers. An unknown option key in an active producer fails inspection. A missing optional output does not pull that producer into the selection.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`

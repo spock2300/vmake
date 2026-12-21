@@ -299,9 +299,11 @@ With --no-targets, OnBuild target declaration is skipped for every package, so
 data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
 diagnostics are produced. Package, option, graph, source-presence and directory
 data are still reported. This mode reads existing trusted sources only. It does
-not fetch, update project state, run extension plugins or probe compilers.
-Configuration callbacks still use the same restricted read-only interpreter,
-which is not an OS sandbox; inspect only trusted projects.
+not fetch, update project state, run extension plugins or probe compilers; only
+static toolchain definitions are loaded, so plugin-registered toolchains and
+global flags are unavailable. Configuration callbacks still use the same
+restricted read-only interpreter, which is not an OS sandbox; inspect only
+trusted projects.
 Build directories and keys are reported only for compiler-independent packages
 with known inputs. Skipped plugins can supply global flags, making keys unknown.
 Missing required local dependencies yield VMAKE_E_SOURCE_REQUIRED.
@@ -314,10 +316,17 @@ stdout in strict input order (flushed per line) with "batch": true and "id".
 Each request supports id (required, non-empty, unique), config, set, units, and
 noTargets. Batch mode is strictly read-only and offline: it never creates or
 modifies .vmake/, .gitignore, lock or trust files, and never fetches or
-materializes missing sources. --batch cannot be combined with -c/--config,
--s/--set, --unit, or --no-targets. Exit codes: 0 if all requests succeed, 1 if
-any request returns status "error", 2 for CLI, JSON, protocol, or duplicate-id
-errors.
+materializes missing sources. Batch never executes extension plugin code (Main
+or hooks) and loads only trusted static extension definitions (such as
+toolchain.json); toolchains and global flags registered dynamically by a plugin
+are unsupported. In batch results buildDir and buildKey are computed from
+static definitions only; if a plugin relies on dynamic registration, batch
+output can differ from single inspect (declare the needed definitions
+statically or use single inspect). Batch adds no batch-only warnings and keeps
+the same diagnostics as single inspect when static definitions suffice. --batch
+cannot be combined with -c/--config, -s/--set, --unit, or --no-targets. Exit
+codes: 0 if all requests succeed, 1 if any request returns status "error", 2
+for CLI, JSON, protocol, or duplicate-id errors.
 
 On success the envelope has status "ok". Inspection failures have status "error"
 with diagnostics and a human-readable error on stderr. A bad --set exits 1;

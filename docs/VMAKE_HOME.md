@@ -213,7 +213,7 @@ CLI：`vmake pkg list|search|show|clean|link|unlink`、`vmake deps status|sync|u
 
 ```
 project/
-├── vmake.json                     # 模块清单（roots / dev_roots / exports / repos / modules / sources）
+├── vmake.json                     # 模块清单（roots / dev_roots / exports / repos / modules / sources / visibility）
 ├── build.go                       # 根构建包脚本（可选，有则 ID 为 "//"）
 ├── configs/                       # 受版本控制的构建配置（稀疏显式意图）
 │   ├── default.json               # 默认配置（或由 .vmake/project.json default_config 指定）
