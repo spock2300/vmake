@@ -183,7 +183,9 @@ func Begin(root, command, configSelector string) (*Report, error) {
 		location:       ReportPathFor(root, command),
 		configSelector: configSelector,
 	}
-	return r, jsonio.Save(r.ReportPath(), r)
+	// Persistence is deferred to Bind/Finish so visibility preflight rejections
+	// can return before build/ or its report file is created.
+	return r, nil
 }
 
 func (r *Report) Finish(result *error) {

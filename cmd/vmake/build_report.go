@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
@@ -35,6 +36,11 @@ func (app *cliApp) withReport(command string, run func(*buildreport.Report) erro
 			buildreport.PrintSummary(stdout, report, reportErr)
 			panic(r)
 		}
+		if isVisibilityRejection(err) {
+			restoreStdout()
+			buildreport.PrintSummary(stdout, report, err)
+			return
+		}
 		report.Finish(&err)
 		restoreStdout()
 		buildreport.PrintSummary(stdout, report, err)
@@ -43,6 +49,11 @@ func (app *cliApp) withReport(command string, run func(*buildreport.Report) erro
 		}
 	}()
 	return run(report)
+}
+
+func isVisibilityRejection(err error) bool {
+	var visErr *pipeline.VisibilityError
+	return errors.As(err, &visErr)
 }
 
 func reportFacts(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) buildreport.Facts {

@@ -34,24 +34,38 @@ interrupting vmake with SIGINT/SIGTERM exits 130/143.`,
 
 func (app *cliApp) runTest(cmd *cobra.Command, args []string) error {
 	return app.withReportedProject(buildreport.CommandTest, func(ctx *RuntimeContext, report *buildreport.Report) error {
-		if err := report.Bind(reportFacts(ctx, nil)); err != nil {
-			return err
-		}
 		if err := pipeline.ValidateTestProject(ctx); err != nil {
+			if bindErr := report.Bind(reportFacts(ctx, nil)); bindErr != nil {
+				return bindErr
+			}
 			return err
 		}
 		overrides, err := app.currentBuildOverrides()
 		if err != nil {
+			if bindErr := report.Bind(reportFacts(ctx, nil)); bindErr != nil {
+				return bindErr
+			}
 			return err
 		}
-		result, err := pipeline.RunBuild(ctx, BuildOptions{
+		opts := BuildOptions{
 			IncludeTests: true,
 			Jobs:         jobsFlag,
 			KeepGoing:    keepGoingFlag,
 			Explain:      explainFlag,
 			Units:        append([]string(nil), app.currentCommandSession().units...),
 			Overrides:    overrides,
-		})
+		}
+		prepared, err := pipeline.PrepareBuild(ctx, opts)
+		if err != nil {
+			if bindErr := bindReportForPreflight(report, ctx, err); bindErr != nil {
+				return bindErr
+			}
+			return err
+		}
+		if err := report.Bind(reportFacts(ctx, nil)); err != nil {
+			return err
+		}
+		result, err := prepared.Run()
 		if err != nil {
 			if result != nil {
 				report.Partial(reportFacts(ctx, result), err)

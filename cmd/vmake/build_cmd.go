@@ -50,8 +50,23 @@ func (app *cliApp) runBuildWithReport(cmd *cobra.Command, ctx *RuntimeContext, r
 	if err != nil {
 		return err
 	}
-	_, err = runReportedBuild(ctx, report, app.buildOptions(cmd, overrides))
-	return err
+	prepared, err := pipeline.PrepareBuild(ctx, app.buildOptions(cmd, overrides))
+	if err != nil {
+		if isVisibilityRejection(err) {
+			return err
+		}
+		if bindErr := report.Bind(reportFacts(ctx, nil)); bindErr != nil {
+			return bindErr
+		}
+		// Preserve pre-build install recovery when a non-visibility preflight
+		// failure happens before execution; visibility rejections return earlier
+		// and leave the install prefix untouched.
+		if prepErr := app.prepareBuildInstallPrefix(ctx); prepErr != nil {
+			return prepErr
+		}
+		return err
+	}
+	return app.runPreparedBuild(ctx, report, prepared)
 }
 
 func (app *cliApp) withReportedProject(command string, run func(*RuntimeContext, *buildreport.Report) error) error {
@@ -95,37 +110,46 @@ func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*Runt
 	})
 }
 
-func runReportedBuild(ctx *RuntimeContext, report *buildreport.Report, opts BuildOptions) (*BuildResult, error) {
+func bindReportForPreflight(report *buildreport.Report, ctx *RuntimeContext, err error) error {
+	if isVisibilityRejection(err) {
+		return nil
+	}
+	return report.Bind(reportFacts(ctx, nil))
+}
+
+func (app *cliApp) prepareBuildInstallPrefix(ctx *RuntimeContext) error {
+	if !installFlag {
+		return nil
+	}
+	projectDir := ""
+	if ctx.Paths != nil {
+		projectDir = ctx.Paths.ProjectDir
+	}
+	prefix := prefixFlag
+	if prefix == "" && projectDir != "" {
+		prefix = filepath.Join(projectDir, "install")
+	}
+	return pipeline.PrepareInstallPrefix(ctx.Context, prefix, projectDir, installStorageRoots(ctx)...)
+}
+
+func (app *cliApp) runPreparedBuild(ctx *RuntimeContext, report *buildreport.Report, prepared *pipeline.PreparedBuild) error {
 	if err := report.Bind(reportFacts(ctx, nil)); err != nil {
-		return nil, err
+		return err
 	}
-	if installFlag {
-		projectDir := ""
-		if ctx.Paths != nil {
-			projectDir = ctx.Paths.ProjectDir
-		}
-		prefix := prefixFlag
-		if prefix == "" && projectDir != "" {
-			prefix = filepath.Join(projectDir, "install")
-		}
-		if err := pipeline.PrepareInstallPrefix(ctx.Context, prefix, projectDir, installStorageRoots(ctx)...); err != nil {
-			return nil, err
-		}
+	if err := app.prepareBuildInstallPrefix(ctx); err != nil {
+		return err
 	}
-	result, err := pipeline.RunBuild(ctx, opts)
+	result, err := prepared.Run()
 	if err != nil {
 		if result != nil {
 			report.Partial(reportFacts(ctx, result), err)
 		}
-		return nil, err
+		return err
 	}
 	if installFlag {
 		if err := executeInstall(ctx, result); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := report.Complete(reportFacts(ctx, result)); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return report.Complete(reportFacts(ctx, result))
 }

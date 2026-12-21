@@ -128,7 +128,7 @@ under `-q`; fast stages print no heartbeat.
 
 ## Test report
 
-`vmake test` writes `build/vmake-test.json` with `command: "test"`: it builds
+A visibility rejection (`VMAKE_E_VISIBILITY`) during preflight returns before report persistence, creating neither `build/` nor a report and leaving any previous build/test reports and `build/compile_commands.json` unchanged. Otherwise `vmake test` writes `build/vmake-test.json` with `command: "test"`: it builds
 test targets, then runs every target that is `IsTest()`, `IsDefault()`, and
 `TargetBinary`. `artifacts` is empty because test runs never install. The build
 report from an earlier `vmake build` is left byte-for-byte intact for every test

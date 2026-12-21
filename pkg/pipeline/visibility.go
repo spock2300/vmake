@@ -226,7 +226,22 @@ func evaluateUnitVisibility(ctx *RuntimeContext, unitName string, needed NeededS
 	return violations
 }
 
+// checkPackageVisibility checks post-FilterDeps package edges before source
+// preparation. OnConfig and OnConfigureDeps have already run; a rejection here
+// prevents source materialization, patch application, lockfile writes, build/
+// creation, and compile_commands.json removal.
+func (p *MultiUnitPlan) checkPackageVisibility() error {
+	return p.checkVisibilityFor(false)
+}
+
+// checkVisibility normalizes target edges after declareAllActiveUnits has run
+// OnBuild and before finalizeSharedSources performs lock/build/compile_commands
+// side effects. Rebuild may still have cleaned old outputs before this point.
 func (p *MultiUnitPlan) checkVisibility() error {
+	return p.checkVisibilityFor(true)
+}
+
+func (p *MultiUnitPlan) checkVisibilityFor(includeTargets bool) error {
 	if p == nil || rootVisibilityPolicy(p.RootCtx) == nil {
 		return nil
 	}
@@ -237,10 +252,10 @@ func (p *MultiUnitPlan) checkVisibility() error {
 			continue
 		}
 		var targets map[string]map[string]*api.Target
-		if u.Decl != nil {
+		if includeTargets && u.Decl != nil {
 			targets = u.Decl.allTargets
 		}
-		all = append(all, evaluateUnitVisibility(u.Ctx, uName, u.Conf.needed, targets, true)...)
+		all = append(all, evaluateUnitVisibility(u.Ctx, uName, u.Conf.needed, targets, includeTargets)...)
 	}
 	if len(all) == 0 {
 		return nil

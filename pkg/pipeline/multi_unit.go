@@ -46,6 +46,7 @@ type MultiUnitPlan struct {
 	Active        []string
 	UnitDeps      map[string][]string
 	absentOutputs map[outputProbe]error
+	shared        *sourceStage
 }
 
 // unitError keeps single-unit errors unwrapped so BuildRun's messages stay
@@ -205,7 +206,19 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 	return unitCtx
 }
 
-func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, err error) {
+// PreparedBuild is a build whose configuration, source layouts, target
+// declarations, and visibility checks have completed without writing the
+// lockfile, creating build/, or removing build/compile_commands.json.
+type PreparedBuild struct {
+	plan *MultiUnitPlan
+}
+
+// PrepareBuild runs unit configuration, package and target visibility checks,
+// and source/layout preparation before any final build side effects. OnConfig,
+// OnConfigureDeps, and OnBuild may run to establish the graph; package-level
+// rejections stop before prepareSharedSources, while target-level rejections
+// stop after declareAllActiveUnits and before finalizeSharedSources.
+func PrepareBuild(ctx *RuntimeContext, opts BuildOptions) (_ *PreparedBuild, err error) {
 	if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil {
 		return nil, err
 	}
@@ -225,6 +238,9 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	if err := plan.selectActiveUnits(decl); err != nil {
 		return nil, err
 	}
+	if err := plan.checkPackageVisibility(); err != nil {
+		return nil, err
+	}
 
 	if err := plan.prepareSharedSources(); err != nil {
 		return nil, err
@@ -233,12 +249,33 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (_ *BuildResult, 
 	if err := plan.declareAllActiveUnits(); err != nil {
 		return nil, err
 	}
+	if err := plan.checkVisibility(); err != nil {
+		return nil, err
+	}
+	return &PreparedBuild{plan: plan}, nil
+}
 
-	result, err := plan.executeActiveUnits()
-	if err == nil && !targetFilterForOptions(opts).Empty() {
-		result.filteredPlan = plan
+func (b *PreparedBuild) Run() (_ *BuildResult, err error) {
+	defer scriptcall.Recover(&err)
+	if b == nil || b.plan == nil {
+		return nil, fmt.Errorf("build preflight is not initialized")
+	}
+	if err := b.plan.finalizeSharedSources(); err != nil {
+		return nil, err
+	}
+	result, err := b.plan.executeActiveUnits()
+	if err == nil && !targetFilterForOptions(b.plan.Opts).Empty() {
+		result.filteredPlan = b.plan
 	}
 	return result, err
+}
+
+func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (*BuildResult, error) {
+	prepared, err := PrepareBuild(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return prepared.Run()
 }
 
 func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
@@ -354,16 +391,8 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 		if err := sharedSrc.verifyLocked(); err != nil {
 			return err
 		}
-	} else if err := sharedSrc.writeLockfile(); err != nil {
-		return err
 	}
-
-	if err := os.MkdirAll(filepath.Join(p.RootCtx.Paths.ProjectDir, "build"), 0755); err != nil {
-		return err
-	}
-	if err := os.Remove(filepath.Join(p.RootCtx.Paths.ProjectDir, "build", "compile_commands.json")); err != nil && !os.IsNotExist(err) {
-		return err
-	}
+	p.shared = sharedSrc
 
 	for _, uName := range p.Active {
 		u := p.Units[uName]
@@ -410,6 +439,27 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 		p.Units[name].Ctx.kconfigPlan = plan
 	}
 	return plan.restore()
+}
+
+// finalizeSharedSources applies the deferred build side effects (lockfile
+// write, build/ creation, stale compile_commands.json removal) only after all
+// package-level and target-level visibility checks have passed.
+func (p *MultiUnitPlan) finalizeSharedSources() error {
+	if p.shared == nil {
+		return nil
+	}
+	if !p.shared.locked {
+		if err := p.shared.writeLockfile(); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(p.RootCtx.Paths.ProjectDir, "build"), 0755); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(p.RootCtx.Paths.ProjectDir, "build", "compile_commands.json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
@@ -594,9 +644,6 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := p.checkVisibility(); err != nil {
-			return nil, err
-		}
 		u.Plan = plan
 		return executePlan(u.RC, u.Conf, u.Source, u.Decl, plan)
 	}
@@ -625,9 +672,6 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	filter := targetFilterForOptions(p.Opts)
 	selectedClosures, err := selectUnitClosures(p.Active, unitGraphs, p.Opts.IncludeTests, filter)
 	if err != nil {
-		return combined, err
-	}
-	if err := p.checkVisibility(); err != nil {
 		return combined, err
 	}
 
