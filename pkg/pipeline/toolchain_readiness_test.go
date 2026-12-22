@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -520,4 +521,105 @@ func TestReadinessHostIfCompilerRequired(t *testing.T) {
 			t.Fatalf("dynamic primary = %+v", pkg)
 		}
 	})
+}
+
+func TestReadinessHostTargetGraphGates(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingLD := registerPipelineToolchain(t, "rt-gate-missing-ld", toolchain.Tools{CC: exe, CXX: exe, AR: exe})
+	missingObjcopy := filepath.Join(t.TempDir(), "absent-objcopy")
+	missingOptional := registerPipelineToolchain(t, "rt-gate-missing-objcopy", toolchain.Tools{
+		CC: exe, CXX: exe, AR: exe, LD: exe, OBJCOPY: missingObjcopy,
+	})
+	binaryTarget := TargetFacts{Target: api.NewTargetRegistry().Target("h").SetKind(api.TargetBinary)}
+	voidTarget := TargetFacts{Target: api.NewTargetRegistry().Target("idle").SetKind(api.TargetVoid)}
+
+	makeInspection := func(tcName string, targetsDeclared bool, targets []TargetFacts) *Inspection {
+		return &Inspection{
+			TcName:            tcName,
+			Tc:                mustToolchain(t, tcName),
+			defaultToolDemand: build.HostCompilerOptional,
+			defaultToolLimit:  build.CompilerTools,
+			needed:            NeededSet{"//host": true},
+			names:             []string{"//host"},
+			nameSet:           map[string]bool{"//host": true},
+			packageFacts:      map[string]PackageFacts{"//host": {Host: true}},
+			packageToolchains: map[string]*toolchain.Toolchain{"//host": mustToolchain(t, tcName)},
+			targetsDeclared:   targetsDeclared,
+			packageTargets:    map[string][]TargetFacts{"//host": targets},
+		}
+	}
+
+	binaryInsp := makeInspection(missingLD, true, []TargetFacts{binaryTarget})
+	readiness := (&ProjectInspection{Units: []*UnitInspection{{Name: "default", Inspection: binaryInsp}}}).ToolchainReadiness()
+	check := readiness.PreSelection.Checks[0]
+	if check.Status != "available" || check.Demand.Kind != "executables" ||
+		!slices.Equal(check.Demand.RequiredTools, []string{"CC", "CXX", "AR"}) || len(check.Tools) != 3 {
+		t.Fatalf("binary host default ResolveTools gate = %+v", check)
+	}
+	unit := readiness.Units[0]
+	pkg := readinessPackageNamedForTest(t, unit, "//host")
+	if unit.Status != "missing" || pkg.Status != "missing" || !strings.Contains(pkg.Reason, "ld is not configured") {
+		t.Fatalf("binary host package gate = %+v / %+v", unit, pkg)
+	}
+
+	voidInsp := makeInspection(missingLD, true, []TargetFacts{voidTarget})
+	readiness = (&ProjectInspection{Units: []*UnitInspection{{Name: "default", Inspection: voidInsp}}}).ToolchainReadiness()
+	check = readiness.PreSelection.Checks[0]
+	if check.Status != "available" || check.Demand.Kind != "definition" || len(check.Tools) != 0 {
+		t.Fatalf("void host default loadable gate = %+v", check)
+	}
+	unit = readiness.Units[0]
+	pkg = readinessPackageNamedForTest(t, unit, "//host")
+	if unit.Status != "available" || pkg.Status != "available" || pkg.Demand.Kind != "definition" {
+		t.Fatalf("void host loadable package = %+v / %+v", unit, pkg)
+	}
+
+	optionalInsp := makeInspection(missingOptional, true, []TargetFacts{binaryTarget})
+	readiness = (&ProjectInspection{Units: []*UnitInspection{{Name: "default", Inspection: optionalInsp}}}).ToolchainReadiness()
+	check = readiness.PreSelection.Checks[0]
+	if check.Status != "missing" || !strings.Contains(check.Reason, "OBJCOPY") ||
+		!slices.Contains(check.Demand.RequiredTools, "OBJCOPY") || slices.Contains(check.Demand.RequiredTools, "LD") {
+		t.Fatalf("binary host missing optional = %+v", check)
+	}
+	objcopy := readinessToolNamedForTest(t, check.Tools, "OBJCOPY")
+	if objcopy.State != "missing" || objcopy.Program != missingObjcopy {
+		t.Fatalf("missing optional tool = %+v", objcopy)
+	}
+
+	noTargetsInsp := makeInspection(missingLD, false, nil)
+	readiness = (&ProjectInspection{Units: []*UnitInspection{{Name: "default", Inspection: noTargetsInsp}}}).ToolchainReadiness()
+	check = readiness.PreSelection.Checks[0]
+	if check.Status != "indeterminate" || check.Demand.Kind != "indeterminate" || !strings.Contains(check.Reason, "--no-targets") {
+		t.Fatalf("no-targets host default = %+v", check)
+	}
+	unit = readiness.Units[0]
+	pkg = readinessPackageNamedForTest(t, unit, "//host")
+	if unit.Status != "indeterminate" || pkg.Status != "indeterminate" || pkg.IfCompilerRequired == nil {
+		t.Fatalf("no-targets host package = %+v / %+v", unit, pkg)
+	}
+}
+
+func readinessPackageNamedForTest(t *testing.T, unit ReadinessUnit, name string) ReadinessPackage {
+	t.Helper()
+	for _, pkg := range unit.Packages {
+		if pkg.Name == name {
+			return pkg
+		}
+	}
+	t.Fatalf("package %q missing from unit %+v", name, unit)
+	return ReadinessPackage{}
+}
+
+func readinessToolNamedForTest(t *testing.T, tools []ReadinessTool, name string) ReadinessTool {
+	t.Helper()
+	for _, tool := range tools {
+		if tool.Name == name {
+			return tool
+		}
+	}
+	t.Fatalf("tool %q missing from %+v", name, tools)
+	return ReadinessTool{}
 }

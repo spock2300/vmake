@@ -667,7 +667,8 @@ func Main(p *api.Package) {
 		len(pkg.IfCompilerRequired.Tools) != 4 || !slices.Contains(pkg.IfCompilerRequired.Demand.RequiredTools, "LD") {
 		t.Fatalf("host healthy ifCompilerRequired = %+v", pkg.IfCompilerRequired)
 	}
-	if unit.Status != "indeterminate" || readiness.PreSelection.Status != "available" {
+	if unit.Status != "indeterminate" || readiness.PreSelection.Status != "indeterminate" ||
+		!strings.Contains(readiness.PreSelection.Reason, "--no-targets") {
 		t.Fatalf("host healthy aggregate = %+v / %+v", unit, readiness.PreSelection)
 	}
 	if after := inspectTree(t, root); !reflect.DeepEqual(before, after) {
@@ -694,7 +695,8 @@ func Main(p *api.Package) {
 	if objcopy.State != "missing" || objcopy.Program != missingObjcopy {
 		t.Fatalf("host missing conditional OBJCOPY = %+v", objcopy)
 	}
-	if unit.Status != "indeterminate" || readiness.PreSelection.Status != "available" {
+	if unit.Status != "indeterminate" || readiness.PreSelection.Status != "indeterminate" ||
+		!strings.Contains(readiness.PreSelection.Reason, "--no-targets") {
 		t.Fatalf("host missing aggregate = %+v / %+v", unit, readiness.PreSelection)
 	}
 

@@ -379,6 +379,10 @@ func Main(p *api.Package) {
 	if !slices.ContainsFunc(doc.Diagnostics, func(d inspectDiagnostic) bool { return d.Code == "VMAKE_W_TARGET_DECLARE" }) {
 		t.Fatalf("failing target declaration warning missing: %+v", doc.Diagnostics)
 	}
+	if doc.Data.ToolchainReadiness.PreSelection.Status != "indeterminate" ||
+		!strings.Contains(doc.Data.ToolchainReadiness.PreSelection.Reason, "target declaration") {
+		t.Fatalf("failing host preSelection = %+v", doc.Data.ToolchainReadiness.PreSelection)
+	}
 	unit = readinessUnitNamed(t, doc.Data.ToolchainReadiness, "default")
 	pkg = readinessPackageNamed(t, unit, "//")
 	if pkg.Demand.Kind != "indeterminate" || pkg.Status != "indeterminate" || pkg.Reason == "" ||

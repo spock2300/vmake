@@ -146,3 +146,91 @@ func TestToolchainInstallationDynamicHandlerIsIndeterminate(t *testing.T) {
 		t.Fatal("installed dynamic toolchain invoked handler")
 	}
 }
+
+func TestToolchainInstallationRefreshesExactDirectoryPerCall(t *testing.T) {
+	host := runtime.GOOS + "/" + runtime.GOARCH
+	repo := writeInstallTestRepo(t, map[string]string{
+		"refresh/toolchain.json": `{
+  "name": "inst-refresh",
+  "version": "7",
+  "tools": {"cc": "cc", "cxx": "c++", "ar": "ar", "ld": "ld"},
+  "installations": {"` + host + `": {"method": "lfs", "file": "fixture.zip", "root_dir": "."}}
+}`,
+	})
+	toolchainsDir := filepath.Join(t.TempDir(), "toolchains")
+	exact := filepath.Join(toolchainsDir, runtime.GOOS, runtime.GOARCH, "inst-refresh", "7")
+	handlerCalls := 0
+	m := &Manager{}
+	m.RegisterRepoNamed("refreshrepo", repo, toolchainsDir)
+	// Replace the static installation handler so any accidental call is caught.
+	m.SetOnMissing("inst-refresh", func(string) (*Toolchain, error) {
+		handlerCalls++
+		return nil, os.ErrPermission
+	})
+
+	checkView := func(wantState, wantPath string) {
+		t.Helper()
+		tc, inst, ok := m.ToolchainReadinessView("inst-refresh")
+		if !ok || inst.State != wantState {
+			t.Fatalf("view installation = %+v, %v; want %s", inst, ok, wantState)
+		}
+		if tc == nil || tc.InstallPath != wantPath {
+			t.Fatalf("view toolchain = %+v, want InstallPath %q", tc, wantPath)
+		}
+		if got, ok := m.ToolchainInstallation("inst-refresh"); !ok || got.State != wantState {
+			t.Fatalf("ToolchainInstallation = %+v, %v; want %s", got, ok, wantState)
+		}
+		if handlerCalls != 0 {
+			t.Fatalf("readiness view invoked installation handler %d time(s)", handlerCalls)
+		}
+		if _, err := os.Stat(filepath.Join(toolchainsDir, "_locks")); !os.IsNotExist(err) {
+			t.Fatalf("readiness view created locks: %v", err)
+		}
+	}
+
+	// Registered while absent; registry snapshot stays empty while the view
+	// observes directory creation and removal.
+	checkView(InstallationRequired, "")
+	snapshot, err := m.GetToolchain("inst-refresh")
+	if err != nil || snapshot.InstallPath != "" {
+		t.Fatalf("initial registry snapshot = %+v, %v", snapshot, err)
+	}
+	if err := os.MkdirAll(exact, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	checkView(InstallationInstalled, exact)
+	snapshot, err = m.GetToolchain("inst-refresh")
+	if err != nil || snapshot.InstallPath != "" {
+		t.Fatalf("registry snapshot mutated after directory appeared: %+v, %v", snapshot, err)
+	}
+	if err := os.RemoveAll(exact); err != nil {
+		t.Fatal(err)
+	}
+	checkView(InstallationRequired, "")
+
+	// Reverse direction: registered while installed, then directory removed.
+	if err := os.MkdirAll(exact, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m2 := &Manager{}
+	m2.RegisterRepoNamed("refreshrepo2", repo, toolchainsDir)
+	installedSnapshot, err := m2.GetToolchain("inst-refresh")
+	if err != nil || installedSnapshot.InstallPath != exact {
+		t.Fatalf("installed registry snapshot = %+v, %v", installedSnapshot, err)
+	}
+	tc, inst, ok := m2.ToolchainReadinessView("inst-refresh")
+	if !ok || inst.State != InstallationInstalled || tc == nil || tc.InstallPath != exact {
+		t.Fatalf("initial installed view = %+v, %+v, %v", tc, inst, ok)
+	}
+	if err := os.RemoveAll(exact); err != nil {
+		t.Fatal(err)
+	}
+	tc, inst, ok = m2.ToolchainReadinessView("inst-refresh")
+	if !ok || inst.State != InstallationRequired || tc == nil || tc.InstallPath != "" {
+		t.Fatalf("post-removal view = %+v, %+v, %v", tc, inst, ok)
+	}
+	snapshot, err = m2.GetToolchain("inst-refresh")
+	if err != nil || snapshot.InstallPath != exact {
+		t.Fatalf("installed registry snapshot mutated after removal: %+v, %v", snapshot, err)
+	}
+}
