@@ -158,8 +158,8 @@ vmake build -i -s toolchain=<name>
 vmake inspect --no-targets --toolchain-readiness -s toolchain=<name>
 vmake build -i -s @unit:toolchain=<name>
 vmake inspect --no-targets --toolchain-readiness -s @unit:toolchain=<name>
-vmake build -i --toolchain=<name> -s //pkg:toolchain=<pkg-name>
-vmake inspect --no-targets --toolchain-readiness -s toolchain=<name> -s //pkg:toolchain=<pkg-name>
+vmake build -i --toolchain=<name> -s //pkg:toolchain=<name>
+vmake inspect --no-targets --toolchain-readiness -s toolchain=<name> -s //pkg:toolchain=<name>
 ```
 
 The effective precedence is **package override > `--toolchain` > `-s` global >
@@ -332,7 +332,12 @@ envelope).
       },
       "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
       "status": "available",
-      "tools": []
+      "tools": [
+        {"name": "CC", "program": "gcc", "state": "available", "source": "PATH", "programPath": "/usr/bin/gcc", "reason": ""},
+        {"name": "CXX", "program": "g++", "state": "available", "source": "PATH", "programPath": "/usr/bin/g++", "reason": ""},
+        {"name": "AR", "program": "ar", "state": "available", "source": "PATH", "programPath": "/usr/bin/ar", "reason": ""},
+        {"name": "LD", "program": "ld", "state": "available", "source": "PATH", "programPath": "/usr/bin/ld", "reason": ""}
+      ]
     }]
   },
   "units": [{
@@ -344,7 +349,8 @@ envelope).
       "targetTriple": ""
     },
     "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
-    "status": "available",
+    "status": "indeterminate",
+    "reason": "toolchain arm-gcc requires installation for linux/amd64 before build; static readiness does not run installation",
     "packages": [{
       "name": "//app",
       "needed": true,
@@ -362,10 +368,12 @@ envelope).
       "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
       "status": "indeterminate",
       "reason": "toolchain arm-gcc requires installation for linux/amd64 before build; static readiness does not run installation",
-      "tools": [{
-        "name": "CC", "program": "arm-none-eabi-gcc", "state": "indeterminate",
-        "source": "install", "programPath": "", "reason": "installation required"
-      }]
+      "tools": [
+        {"name": "CC", "program": "arm-none-eabi-gcc", "state": "indeterminate", "source": "install", "programPath": "", "reason": "installation required"},
+        {"name": "CXX", "program": "arm-none-eabi-g++", "state": "indeterminate", "source": "install", "programPath": "", "reason": "installation required"},
+        {"name": "AR", "program": "arm-none-eabi-ar", "state": "indeterminate", "source": "install", "programPath": "", "reason": "installation required"},
+        {"name": "LD", "program": "arm-none-eabi-ld", "state": "indeterminate", "source": "install", "programPath": "", "reason": "installation required"}
+      ]
     }]
   }]
 }

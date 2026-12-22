@@ -66,7 +66,7 @@ func setupReadinessFakeHostTools(t *testing.T) (bin, marker string) {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
 		}
-		script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = --version ]; then echo probe; exit 0; fi\nprintf x >> %q\nexit 0\n", marker)
+		script := fmt.Sprintf("#!/bin/sh\nprintf x >> %q\nif [ \"$1\" = --version ]; then echo probe; exit 0; fi\nexit 0\n", marker)
 		if err := os.WriteFile(path, []byte(script), 0755); err != nil {
 			t.Fatal(err)
 		}
