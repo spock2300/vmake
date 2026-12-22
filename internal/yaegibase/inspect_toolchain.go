@@ -80,6 +80,14 @@ func (*inspectionManager) ToolchainErrors() []*toolchain.DefinitionError {
 	panic(inspectionDenied("toolchain.Manager.ToolchainErrors"))
 }
 
+func (*inspectionManager) ToolchainInstallation(string) (toolchain.InstallationReadiness, bool) {
+	panic(inspectionDenied("toolchain.Manager.ToolchainInstallation"))
+}
+
+func (*inspectionManager) ToolchainReadinessView(string) (*toolchain.Toolchain, toolchain.InstallationReadiness, bool) {
+	panic(inspectionDenied("toolchain.Manager.ToolchainReadinessView"))
+}
+
 func (*inspectionManager) ToolchainSource(string) toolchain.ToolchainSource {
 	panic(inspectionDenied("toolchain.Manager.ToolchainSource"))
 }
