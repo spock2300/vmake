@@ -156,26 +156,60 @@ func TestLocalPathModuleExternalCommitMatrix(t *testing.T) {
 	})
 
 	t.Run("corrupt HEAD", func(t *testing.T) {
-		for name, corrupt := range map[string]func(sdk string){
-			"malformed HEAD": func(sdk string) {
-				if err := os.WriteFile(filepath.Join(sdk, ".git", "HEAD"), []byte("garbage\n"), 0644); err != nil {
-					t.Fatal(err)
-				}
+		for _, tc := range []struct {
+			name    string
+			corrupt func(t *testing.T, sdk string)
+			wantErr bool
+		}{
+			{
+				name: "malformed HEAD",
+				corrupt: func(t *testing.T, sdk string) {
+					if err := os.WriteFile(filepath.Join(sdk, ".git", "HEAD"), []byte("garbage\n"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				},
+				wantErr: true,
 			},
-			"corrupt branch ref": func(sdk string) {
-				if err := os.WriteFile(filepath.Join(sdk, ".git", "refs", "heads", "main"), []byte("not-a-sha\n"), 0644); err != nil {
-					t.Fatal(err)
-				}
+			{
+				name: "corrupt branch ref",
+				corrupt: func(t *testing.T, sdk string) {
+					if err := os.WriteFile(filepath.Join(sdk, ".git", "refs", "heads", "main"), []byte("not-a-sha\n"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				},
+			},
+			{
+				name: "corrupt loose object",
+				corrupt: func(t *testing.T, sdk string) {
+					head := gitCmdOutput(t, sdk, "rev-parse", "HEAD")
+					objectPath := filepath.Join(sdk, ".git", "objects", head[:2], head[2:])
+					if err := os.Chmod(objectPath, 0644); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(objectPath, []byte("garbage"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				},
+				wantErr: true,
 			},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tc.name, func(t *testing.T) {
 				root := canonicalTempDir(t)
 				sdk := filepath.Join(root, "sdk")
 				writePathModuleFiles(t, sdk)
 				initPathModuleGit(t, sdk)
-				corrupt(sdk)
+				tc.corrupt(t, sdk)
 				project := writeExternalPathModuleProject(t, root, "../sdk")
 				got, err := resolvePathModuleCommit(t, project)
+				if tc.wantErr {
+					if err == nil || strings.Contains(got, "local-path") {
+						t.Fatalf("commit = %q, err = %v; want error", got, err)
+					}
+					if !strings.Contains(err.Error(), sdk) || !strings.Contains(err.Error(), "exit 128") {
+						t.Fatalf("error %q does not include target path and exit code", err)
+					}
+					return
+				}
 				if err != nil {
 					t.Fatal(err)
 				}

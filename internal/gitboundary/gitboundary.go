@@ -99,10 +99,7 @@ func GitProjectTopLevel(ctx context.Context, dir, projectRoot string) (string, b
 		Context: ctx, Dir: target, Quiet: true, Env: map[string]string{"LC_ALL": "C"},
 	})
 	if err != nil {
-		if e, ok := errors.AsType[*exec.CommandError](err); ok && strings.HasPrefix(e.Output, "fatal: not a git repository (or any") {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("identify Git worktree for %s in project root %s: %w", target, root, err)
+		return "", false, wrapGitQueryError(target, "identify Git worktree in project root "+root, err)
 	}
 	paths := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
 	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) {
@@ -190,10 +187,7 @@ func GitLocalPathModuleCommit(ctx context.Context, dir, projectRoot string) (str
 		Context: ctx, Dir: target, Quiet: true, Env: map[string]string{"LC_ALL": "C"},
 	})
 	if err != nil {
-		if e, ok := errors.AsType[*exec.CommandError](err); ok && strings.HasPrefix(e.Output, "fatal: not a git repository (or any") {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("identify Git worktree for %s: %w", target, err)
+		return "", false, wrapGitQueryError(target, "identify Git worktree", err)
 	}
 	paths := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
 	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) {
@@ -215,20 +209,49 @@ func GitLocalPathModuleCommit(ctx context.Context, dir, projectRoot string) (str
 	}
 	commit, ok, err := Head(ctx, top)
 	if err != nil {
-		if _, exited := exec.ExitCode(err); exited {
-			return "", false, nil
-		}
 		return "", false, err
 	}
 	return commit, ok, nil
 }
 
+const maxGitErrorOutput = 512
+
+func boundedGitOutput(output string) string {
+	summary := strings.Join(strings.Fields(output), " ")
+	if len(summary) > maxGitErrorOutput {
+		summary = summary[:maxGitErrorOutput] + "..."
+	}
+	return summary
+}
+
+func wrapGitQueryError(target, action string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if code, ok := exec.ExitCode(err); ok {
+		var summary string
+		if cmdErr, isCmd := errors.AsType[*exec.CommandError](err); isCmd {
+			summary = boundedGitOutput(cmdErr.Output)
+		}
+		if summary != "" {
+			return fmt.Errorf("%s for %s (exit %d): %s", action, target, code, summary)
+		}
+		return fmt.Errorf("%s for %s (exit %d): %w", action, target, code, err)
+	}
+	return fmt.Errorf("%s for %s: %w", action, target, err)
+}
+
 func Head(ctx context.Context, root string) (string, bool, error) {
-	out, err := Run([]string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, exec.RunOptions{Context: ctx, Dir: root, Quiet: true})
+	out, err := Run([]string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, exec.RunOptions{
+		Context: ctx, Dir: root, Quiet: true, Env: map[string]string{"LC_ALL": "C"},
+	})
 	if code, ok := exec.ExitCode(err); ok && code == 1 {
 		return "", false, nil
 	}
-	return exec.TrimOutput(out), err == nil, err
+	if err != nil {
+		return "", false, wrapGitQueryError(root, "resolve HEAD", err)
+	}
+	return exec.TrimOutput(out), true, nil
 }
 
 func Origin(dir string) (string, error) {

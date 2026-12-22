@@ -185,7 +185,7 @@ toolchains/<host-os>/<host-arch>/<name>/<version>/
 
 ## 项目本地目录（.vmake_deps/）
 
-`pkg link` 的路径必须是已有提交的独立 Git 工作树根，不能是外层仓库的普通子目录。受管源码缺少自己的 `.git` 时，VMake 不会改用项目仓库的提交。外部 `vmake.json` 路径模块遵循同一约定：仅当显式声明的模块目录本身是 Git 工作树根且 HEAD 有效时记录真实提交（符号链接解析到规范路径；带有效反向引用的 linked worktree 可用），从不向上查找父仓库，否则为 `local-path`，而无法确认所属工作树的外置 Git 元数据会被拒绝。调用方无需自行校验 HEAD，可用解析结果中的模块根/路径定位 SDK。安装清单的版本及恢复规则见[安装清单](ARCHITECTURE.md#install-manifest)。
+`pkg link` 的路径必须是已有提交的独立 Git 工作树根，不能是外层仓库的普通子目录。受管源码缺少自己的 `.git` 时，VMake 不会改用项目仓库的提交。外部 `vmake.json` 路径模块遵循同一约定：仅当显式声明的模块目录本身是 Git 工作树根且 HEAD 有效时记录真实提交（符号链接解析到规范路径；带有效反向引用的 linked worktree 可用），从不向上查找父仓库；非 Git 目录、嵌套子目录和预期无提交（unborn HEAD 或 Git exit 1）为 `local-path`，仓库/对象损坏、权限不可读、异常退出码与启动失败会报错而不是降级。无法确认所属工作树的外置 Git 元数据会被拒绝。调用方无需自行校验 HEAD，可用解析结果中的模块根/路径定位 SDK。安装清单的版本及恢复规则见[安装清单](ARCHITECTURE.md#install-manifest)。
 
 `.vmake_deps/` 为外部模块容器（native / registry）与声明了独立上游源码（`SetGit`）的构建包保存各自唯一的工作树：所有构建配置共享同一份源码，补丁、默认的 Kconfig `.config` 和脚本内的源码改动都作用在它上面。使用 `SetBuildConfigPath` 后，配置改存到构建键对应的 `BuildDir()` 下，随构建产物清理。普通本地构建包（未 `SetGit`）的源码由用户管理，vmake 不复制或重置源码，并拒绝对它应用补丁。构建产物按构建键分开存放，不复制源码。
 

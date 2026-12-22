@@ -150,7 +150,7 @@ vmake clean
 ```
 
 - 本地包: 仅记录有 `result.PkgDirs` 的包，`source: "local"`，`path` 为配方目录相对项目根的路径。本地 `SetGit` 使用物化工作树自身的提交，不借用配方仓库的 HEAD。
-- 普通本地包与项目内的 `vmake.json` 路径模块使用项目根或项目内最近的嵌套工作树。位于项目根之外的显式路径模块目录只有在目录本身就是 Git 工作树根且 `HEAD^{commit}` 有效时才记录真实提交：解析器以该目录为 Git 工作目录并把发现上限设在父目录，要求顶层等于该目录，从不向父目录查找仓库。符号链接先解析到规范路径（指向独立根时记录其提交，指向外层仓库普通子目录时仍为 `local-path`）；带有效反向引用的 linked worktree 可记录提交，外置 Git 元数据或反向引用无法确认所属工作树时显式拒绝。非 Git、子目录、unborn/损坏 HEAD 等无可用提交时，普通本地包的 `version` 和 `ref` 都是 `unknown`，路径模块的 `ref` 是 `local-path`；调用方无需自行验证 HEAD，解析结果已给出用于定位模块的 `root`/`path`/容器字段。外层仓库的 HEAD、标签和修改状态不参与记录。
+- 普通本地包与项目内的 `vmake.json` 路径模块使用项目根或项目内最近的嵌套工作树。位于项目根之外的显式路径模块目录只有在目录本身就是 Git 工作树根且 `HEAD^{commit}` 有效时才记录真实提交：解析器以该目录为 Git 工作目录并把发现上限设在父目录，要求顶层等于该目录，从不向父目录查找仓库。符号链接先解析到规范路径（指向独立根时记录其提交，指向外层仓库普通子目录时仍为 `local-path`）；带有效反向引用的 linked worktree 可记录提交，外置 Git 元数据或反向引用无法确认所属工作树时显式拒绝。非 Git、子目录、unborn HEAD（或 Git 退出码 1 的无可用提交）时，普通本地包的 `version` 和 `ref` 都是 `unknown`，路径模块的 `ref` 是 `local-path`；`.git` 存在但 `rev-parse` 因仓库损坏、对象损坏、权限不可读或其它非 1 退出码失败时必须传播错误（带目标路径、退出码与有界 stderr 摘要），不再降级为无提交。调用方无需自行验证 HEAD，解析结果已给出用于定位模块的 `root`/`path`/容器字段。外层仓库的 HEAD、标签和修改状态不参与记录。
 - Native 容器: 记录一次 `source: "native"`，`url` 来自 `ContainerNode.URL`，`ref` 优先取版本映射，否则取 commit。成员的独立 `SetGit` 源码另记为 `source: "git"`。
 - 活跃包导入的外部脚本辅助容器也写入清单。
 - Registry 包: `source: "registry"`，`url` 来自首个 `GitURLs()`，`ref` 来自 `node.Pkg.Versions()[version]`

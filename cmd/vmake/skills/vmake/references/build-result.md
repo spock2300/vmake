@@ -10,7 +10,10 @@ the installation manifest (`install/manifest.json`). `clean`, `distclean`, and
 
 In the install manifest, a local package with no Git commit inside the selected
 project records `unknown` for both `version` and `ref`. A path module without
-such a commit records `ref: "local-path"`. Neither value requests a checkout.
+such a commit records `ref: "local-path"`; non-Git/nested directories and expected
+no-commit states (unborn HEAD or Git exit 1) stay `local-path`, while corrupt
+repositories/objects, unreadable metadata and unexpected Git failures error with
+the target path, exit code and bounded stderr summary. Neither value requests a checkout.
 `build --manifest` and `manifest checkout` never use an enclosing repository.
 If an old manifest names an enclosing commit, regenerate it with `vmake build -i`
 or select the project that owns the commit. Save edits before restoring a known
