@@ -369,7 +369,7 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 			vlog.Error("extension repository '%s' is not trusted; plugins and toolchains were not loaded (run 'vmake ext trust %s')", repo.Name, repo.Name)
 			continue
 		}
-		tcMgr.RegisterRepo(repo.Path, getToolchainsDir())
+		tcMgr.RegisterRepoNamed(repo.Name, repo.Path, getToolchainsDir())
 		if definitionsOnly {
 			if !app.pluginFlagsUnknown {
 				plugins, err := repo.DiscoverPlugins()

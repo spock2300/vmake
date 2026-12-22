@@ -3,6 +3,8 @@ package toolchain
 import (
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -76,6 +78,56 @@ func ValidateToolchainDefinition(tc *Toolchain) error {
 
 func InspectToolPaths(tc *Toolchain) ([]ToolPath, []error) {
 	return inspectToolPaths(tc, inspectExecutables)
+}
+
+type StaticToolCheck struct {
+	Name        string
+	Program     string
+	State       string
+	Source      string
+	ProgramPath string
+	Reason      string
+}
+
+// InspectStaticTools checks required and explicitly configured tool entries
+// without executing any program or installation handler.
+func InspectStaticTools(tc *Toolchain) []StaticToolCheck {
+	if tc == nil {
+		return nil
+	}
+	checks := make([]StaticToolCheck, 0, 4)
+	for _, entry := range tc.Tools.Entries() {
+		if !entry.Required && *entry.Value == "" {
+			continue
+		}
+		check := StaticToolCheck{Name: entry.Name, Program: *entry.Value}
+		if *entry.Value == "" {
+			check.State = "missing"
+			check.Source = "PATH"
+			check.Reason = "not configured"
+			checks = append(checks, check)
+			continue
+		}
+		item := lookupTool(*entry.Value, tc.InstallPath)
+		check.Program = item.Program
+		check.Source = item.Source
+		if item.Err != nil {
+			check.State = "missing"
+			check.Reason = staticToolReason(item.Err)
+		} else {
+			check.State = "available"
+			check.ProgramPath = item.Path
+		}
+		checks = append(checks, check)
+	}
+	return checks
+}
+
+func staticToolReason(err error) string {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+		return "not found"
+	}
+	return err.Error()
 }
 
 func ValidateToolchain(tc *Toolchain) []error {

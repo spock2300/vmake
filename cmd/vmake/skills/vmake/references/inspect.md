@@ -65,14 +65,17 @@ and test report currently exist, and each needed package carries its active
 build directory when known; they do not verify action or output freshness.
 
 ```
-vmake inspect [-c <profile>] [--no-targets] [--set [package:]option=value ...] [-C <dir>]
-vmake inspect --batch <requests.jsonl|-> [-C <dir>]
+vmake inspect [-c <profile>] [--no-targets] [--toolchain-readiness] [--set [package:]option=value ...] [-C <dir>]
+vmake inspect --batch <requests.jsonl|-> [--toolchain-readiness] [-C <dir>]
 ```
 
 `--batch <requests.jsonl|->` runs multiple inspect requests serially in one
 process, reading one JSON object per line (`id` required/non-empty/unique,
-optional `config`, `set`, `units`, `noTargets`) and flushing one compact JSON
-envelope per line in strict input order with `"batch": true` and `"id"`. It is
+optional `config`, `set`, `units`, `noTargets`, `toolchainReadiness`) and
+flushing one compact JSON envelope per line in strict input order with
+`"batch": true` and `"id"`. `--toolchain-readiness` enables readiness for every
+batch request; otherwise only requests with `"toolchainReadiness": true`
+include `data.toolchainReadiness`. It is
 mutually exclusive with `-c`/`--config`, `-s`/`--set`, `--unit`, and
 `--no-targets` (exit 2), strictly read-only and offline (never writes `.vmake/`,
 `.gitignore`, lock, or trust files, and never fetches or materializes missing
@@ -93,6 +96,37 @@ when any request returns `status: "error"` (subsequent requests still run), and
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
+
+`--toolchain-readiness` adds a static, read-only readiness report at
+`data.toolchainReadiness` (additive; top-level `schemaVersion` stays 1). It
+never executes compilers/tools (no `--version` or `OnMissing`), installs or
+downloads toolchains, fetches, runs plugin code or writes state/locks. It
+combines with `-c`, `-s`, `--unit`, `--no-targets`, `-C` and `--batch`. Without
+the flag/field the field is absent and default output/behavior is unchanged.
+The report has `schemaVersion: 1`, `mode: "static"`, `config`, and `units[]`
+(in inspect order; single-unit name is `default`) with `toolchain`, `demand`,
+`status`, optional `reason`, and `packages[]` sorted by name (`name`, `needed`,
+`toolchain`, `demand`, `status`, optional `reason`, `tools[]`). Toolchain object:
+`name`, `source` (`builtin`; `extension` with `repo` and repo-relative slash
+`path` to `toolchain.json`; `plugin`; or `unknown` only if undeterminable),
+`targetOs`, `targetTriple`. Demand kinds: `definition` (unneeded package or
+no-compiler demand; empty tools), `executables` (`requiredTools` in
+`Tools.Entries()` order: required CC/CXX/AR/LD plus configured optional tools;
+`tools[]` entries with `program`, `state` available/missing/indeterminate,
+`source` install/absolute/PATH, `programPath`, `reason`), or `indeterminate`
+(static uncertainty with `reason`, e.g. host package compiler demand under
+`--no-targets` or unavailable dynamic/plugin toolchain). Status: `available`
+(definition valid and all demanded executables resolve statically),
+`missing` (required definition/executable absent/invalid, with `reason`), or
+`indeterminate` (cannot decide statically; never downgraded to missing). Unit
+status reflects needed packages (`missing` > `indeterminate` > `available`);
+unit demand aggregates needed package demand (`executables` > `indeterminate` >
+`definition`); non-needed packages report `needed: false` and definition
+demand. Readiness adds no tool probes even with targets; target-mode fields
+that cannot be rendered statically are `indeterminate` with a reason. Toolchain
+resolution/definition errors already failing inspect remain error envelopes;
+readiness adds no fatal errors for missing executables. See
+`docs/INSPECT.md` for the full schema and status matrix.
 
 `-C`/`--project` is the global project-root override. It is resolved against
 the process cwd, must be an existing project directory (`vmake.json`, `.vmake/`,

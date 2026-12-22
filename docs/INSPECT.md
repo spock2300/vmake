@@ -128,8 +128,8 @@ predict which targets are up to date. It never writes the compile database or
 either report.
 
 ```
-vmake inspect [-c <profile>] [--no-targets] [--set [@unit:][package:]option=value ...] [-C <dir>]
-vmake inspect --batch <requests.jsonl|-> [-C <dir>]
+vmake inspect [-c <profile>] [--no-targets] [--toolchain-readiness] [--set [@unit:][package:]option=value ...] [-C <dir>]
+vmake inspect --batch <requests.jsonl|-> [--toolchain-readiness] [-C <dir>]
 ```
 
 `-C`/`--project` is the global project-root override: it resolves against the
@@ -205,11 +205,17 @@ fields:
 - `set` (optional array of `[@unit:][pkg:]option=value` strings)
 - `units` (optional array of unit names; omitted evaluates all units)
 - `noTargets` (optional bool, default `false`)
+- `toolchainReadiness` (optional bool, default `false`; strict boolean type)
 
 Unknown fields, bad types (including `null`), invalid JSON, missing/empty or
 duplicate `id`, or combining `--batch` with `-c`/`--config`, `-s`/`--set`,
 `--unit`, or `--no-targets` are batch-level protocol/CLI errors and exit `2`
-with an error on stderr.
+with an error on stderr. `--toolchain-readiness` may be combined with `--batch`
+and enables readiness for every request; otherwise only requests with
+`"toolchainReadiness": true` include it. Responses include `data.toolchainReadiness`
+only when the CLI flag or request field is true, and each request is evaluated
+independently with the same read-only, per-request error isolation as batch
+without readiness.
 
 Each request is evaluated through the same core inspect pipeline as single
 `vmake inspect`, with a fresh Yaegi interpreter and clean config/target state
@@ -238,6 +244,102 @@ requests.
 Batch exit codes: `0` when every request returns `"status": "ok"`, `1` when one
 or more requests return `"status": "error"`, and `2` on CLI, JSON, protocol, or
 duplicate-`id` errors.
+
+## `--toolchain-readiness`
+
+`--toolchain-readiness` is an opt-in, additive, static and read-only readiness
+report at `data.toolchainReadiness` on successful inspect responses. It never
+builds, downloads, installs, fetches, invokes compilers/tools (no `--version`
+probes and no `OnMissing` installation handlers), executes plugin code, or
+writes state/lock files. It may be combined with `-c`/`--config`, `-s`/`--set`,
+`--unit`, `--no-targets`, `-C` and `--batch`. Without the flag or batch request
+field, inspect output, behavior and performance are unchanged: the field is
+absent and no readiness work or extra tool probes occur.
+
+Readiness is always computed statically from toolchain definitions and
+`LookPath`/executable-bit checks. With targets enabled it adds no tool probes;
+normal target-mode inspect may still perform its usual declaration/tool
+resolution, but fields readiness cannot decide statically are reported as
+`indeterminate` with a reason (for example a host package whose compiler demand
+depends on a target declaration that failed or is skipped by `--no-targets`, or
+a dynamic/plugin toolchain unavailable in static mode). Toolchain resolution or
+definition errors that already fail existing inspect remain error envelopes;
+readiness adds no new fatal errors for missing executables.
+
+`data.toolchainReadiness` shape (`schemaVersion` of the inspect envelope stays
+`1`):
+
+```json
+{
+  "schemaVersion": 1,
+  "mode": "static",
+  "config": "configs/default.json",
+  "units": [{
+    "name": "default",
+    "toolchain": {
+      "name": "host",
+      "source": {"kind": "builtin"},
+      "targetOs": "linux",
+      "targetTriple": ""
+    },
+    "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
+    "status": "available",
+    "packages": [{
+      "name": "//app",
+      "needed": true,
+      "toolchain": {
+        "name": "arm-gcc",
+        "source": {"kind": "extension", "repo": "acme-ext", "path": "arm-gcc/toolchain.json"},
+        "targetOs": "none",
+        "targetTriple": "arm-none-eabi"
+      },
+      "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
+      "status": "missing",
+      "reason": "required executable not found: CC arm-none-eabi-gcc",
+      "tools": [{
+        "name": "CC", "program": "arm-none-eabi-gcc", "state": "missing",
+        "source": "PATH", "programPath": "", "reason": "not found"
+      }]
+    }]
+  }]
+}
+```
+
+- Units follow inspect unit order (single-unit configs report `default`), and
+  each unit's `packages` mirror the inspected packages sorted by name with
+  `needed` set from the filtered needed set. Unit and package toolchains are
+  resolved under the effective config, unit, chip and option overrides; they
+  include `targetOs`/`targetTriple` from the effective platform. `source.kind`
+  is `builtin` for the host toolchain, `extension` with `repo` and repo-relative
+  slash `path` for trusted static extension `toolchain.json` definitions,
+  `plugin` for toolchains registered by plugin/API code (not a static repo),
+  and `unknown` only when identity cannot be determined statically.
+- `demand.kind` is `definition` when only the toolchain definition is needed
+  (unneeded packages, compiler-independent packages, or host packages whose
+  declared targets are all void/none), `executables` when real compiler/linker/
+  archiver tools are required, or `indeterminate` when static inspection cannot
+  decide (reason required). For `executables`, `requiredTools` lists demanded
+  entries in `toolchain.Tools.Entries()` order: required `CC`, `CXX`, `AR`, `LD`
+  plus explicitly configured optional entries (`STRIP`, `RANLIB`, `OBJCOPY`,
+  `SIZE`, `OBJDUMP`, `NM`, `MAKE`); unconfigured optional entries are omitted.
+  `tools[]` lists each demanded entry with `program`, static `state`
+  (`available`/`missing`/`indeterminate`), lookup `source` (`install`,
+  `absolute`, or `PATH`), resolved `programPath`, and `reason`. Definition
+  demand emits an empty `tools` array and no `requiredTools`.
+- `status` is `available` when the definition is valid and every demanded
+  executable resolves statically (or the demand is definition-only), `missing`
+  when a required definition/installation/executable is absent or invalid
+  (including a not-installed toolchain whose demanded executable resolves
+  nowhere; non-empty `reason` required), or `indeterminate` when static mode
+  cannot decide (non-empty `reason` required; uncertainty is never downgraded to
+  `missing`). Unit status aggregates needed packages only: `missing` if any
+  needed package is missing, else `indeterminate` if any needed package or unit
+  demand is indeterminate, else `available`. Unit demand aggregates needed
+  package demands: `executables` if any needed package needs executables, else
+  `indeterminate` if any needed package is indeterminate, else `definition`;
+  unit `requiredTools` comes from the unit toolchain's demanded entries.
+  Non-needed packages report `needed: false`, definition demand and resolved
+  toolchain/source, and do not affect the unit aggregate.
 
 ## Visibility diagnostics
 

@@ -10,6 +10,7 @@ import (
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/config"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -47,6 +48,9 @@ type Inspection struct {
 	visibilityViolations []VisibilityViolation
 	declarations         *declarationSet
 	graphErr             error
+	ctx                  *RuntimeContext
+	effective            *config.EffectiveConfig
+	targetsDeclared      bool
 
 	Root                   string
 	ConfigFile             string
@@ -395,6 +399,8 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		diagnostics = append(diagnostics, sourceDiagnostics[name])
 	}
 	inspection := &Inspection{
+		ctx:                ctx,
+		effective:          inspectEC,
 		Root:               root,
 		ConfigFile:         configFileFor(root, ctx.ConfigPath),
 		ConfigSHA256:       ctx.ConfigDigest,

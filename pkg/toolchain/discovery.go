@@ -8,6 +8,10 @@ import (
 )
 
 func (m *Manager) RegisterRepo(repoDir, toolchainsDir string) {
+	m.RegisterRepoNamed(filepath.Base(filepath.Clean(repoDir)), repoDir, toolchainsDir)
+}
+
+func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
 	absoluteDir, err := filepath.Abs(repoDir)
 	if err != nil {
 		m.RegisterToolchainError("", repoDir, err)
@@ -23,6 +27,7 @@ func (m *Manager) RegisterRepo(repoDir, toolchainsDir string) {
 		if !entry.IsDir() {
 			continue
 		}
+		relPath := filepath.ToSlash(filepath.Join(entry.Name(), "toolchain.json"))
 		path := filepath.Join(repoDir, entry.Name(), "toolchain.json")
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
@@ -40,7 +45,10 @@ func (m *Manager) RegisterRepo(repoDir, toolchainsDir string) {
 			m.RegisterToolchainError(name, path, err)
 			continue
 		}
-		if previous := m.sources[def.Name]; previous != "" {
+		m.mu.RLock()
+		previous := m.sources[def.Name]
+		m.mu.RUnlock()
+		if previous != "" {
 			if previous != path {
 				m.RegisterToolchainError(def.Name, path, fmt.Errorf("duplicate name also defined in %s", previous))
 			}
@@ -54,10 +62,16 @@ func (m *Manager) RegisterRepo(repoDir, toolchainsDir string) {
 			m.RegisterToolchainError(def.Name, path, err)
 			continue
 		}
+		m.mu.Lock()
 		if m.sources == nil {
 			m.sources = make(map[string]string)
 		}
+		if m.sourceInfo == nil {
+			m.sourceInfo = make(map[string]ToolchainSource)
+		}
 		m.sources[def.Name] = path
+		m.sourceInfo[def.Name] = ToolchainSource{Kind: "extension", Repo: repoName, Path: relPath}
+		m.mu.Unlock()
 		if len(def.Installations) > 0 {
 			m.SetOnMissing(def.Name, func(string) (*Toolchain, error) {
 				return Install(*def, repoDir, toolchainsDir)

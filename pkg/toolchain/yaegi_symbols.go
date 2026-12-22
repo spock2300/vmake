@@ -9,6 +9,7 @@ func YaegiSymbols() map[string]reflect.Value {
 		"DefinitionError":    reflect.ValueOf((*DefinitionError)(nil)),
 		"Tools":              reflect.ValueOf((*Tools)(nil)),
 		"InstallConfig":      reflect.ValueOf((*InstallConfig)(nil)),
+		"ToolchainSource":    reflect.ValueOf((*ToolchainSource)(nil)),
 		"Manager":            reflect.ValueOf((*Manager)(nil)),
 		"OnMissingToolchain": reflect.ValueOf((*OnMissingToolchain)(nil)),
 

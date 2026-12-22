@@ -1,0 +1,16 @@
+{
+  "version": "1",
+  "global": {
+    "toolchain": "golden",
+    "options": {
+      "optimization": "2"
+    }
+  },
+  "entries": {
+    "//app": {
+      "options": {
+        "label": "golden"
+      }
+    }
+  }
+}

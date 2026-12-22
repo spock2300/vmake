@@ -38,23 +38,25 @@ type inspectEnvelope struct {
 }
 
 type inspectBatchRequest struct {
-	ID        string
-	Config    string
-	Set       []string
-	Units     []string
-	NoTargets bool
+	ID                 string
+	Config             string
+	Set                []string
+	Units              []string
+	NoTargets          bool
+	ToolchainReadiness bool
 }
 
 type inspectEvalRequest struct {
-	root           string
-	rootErr        error
-	configOverride string
-	setFlags       []string
-	units          []string
-	includeTargets bool
-	strictReadOnly bool
-	batch          bool
-	id             string
+	root               string
+	rootErr            error
+	configOverride     string
+	setFlags           []string
+	units              []string
+	includeTargets     bool
+	strictReadOnly     bool
+	toolchainReadiness bool
+	batch              bool
+	id                 string
 }
 
 type inspectEvalResult struct {
@@ -113,20 +115,21 @@ type inspectData struct {
 	inspectBuildEnv
 	Global map[string]any `json:"global,omitempty"`
 	inspectGlobalFlags
-	Overrides              map[string]any     `json:"overrides,omitempty"`
-	Roots                  []string           `json:"roots,omitempty"`
-	Containers             []inspectContainer `json:"containers,omitempty"`
-	Packages               []inspectPackage   `json:"packages,omitempty"`
-	Graph                  []inspectEdge      `json:"graph"`
-	Units                  []inspectUnit      `json:"units,omitempty"`
-	CompileDatabase        string             `json:"compileDatabase"`
-	CompileDatabasePresent bool               `json:"compileDatabasePresent"`
-	BuildReport            string             `json:"buildReport"`
-	BuildReportPresent     bool               `json:"buildReportPresent"`
-	TestReport             string             `json:"testReport"`
-	TestReportPresent      bool               `json:"testReportPresent"`
-	InstallPrefix          string             `json:"installPrefix"`
-	InstallManifest        string             `json:"installManifest"`
+	Overrides              map[string]any               `json:"overrides,omitempty"`
+	Roots                  []string                     `json:"roots,omitempty"`
+	Containers             []inspectContainer           `json:"containers,omitempty"`
+	Packages               []inspectPackage             `json:"packages,omitempty"`
+	Graph                  []inspectEdge                `json:"graph"`
+	Units                  []inspectUnit                `json:"units,omitempty"`
+	CompileDatabase        string                       `json:"compileDatabase"`
+	CompileDatabasePresent bool                         `json:"compileDatabasePresent"`
+	BuildReport            string                       `json:"buildReport"`
+	BuildReportPresent     bool                         `json:"buildReportPresent"`
+	TestReport             string                       `json:"testReport"`
+	TestReportPresent      bool                         `json:"testReportPresent"`
+	InstallPrefix          string                       `json:"installPrefix"`
+	InstallManifest        string                       `json:"installManifest"`
+	ToolchainReadiness     *pipeline.ToolchainReadiness `json:"toolchainReadiness,omitempty"`
 }
 
 type inspectToolchain struct {
@@ -260,6 +263,7 @@ func (app *cliApp) newInspectCmd() *cobra.Command {
 	var setFlags []string
 	var unitFlags []string
 	var noTargets bool
+	var toolchainReadiness bool
 	var batchPath string
 	cmd := &cobra.Command{
 		Use:   "inspect",
@@ -295,6 +299,18 @@ true/false, on/off, and 1/0; int requires an integer; string and choice values
 keep their raw text, so a string can be "42" or "true". Unknown packages, unknown
 options, wrong value types and invalid choice values are rejected.
 
+With --toolchain-readiness, data.toolchainReadiness reports a static,
+read-only readiness model without executing compilers or tools, installing or
+downloading toolchains, plugin code, network requests or state writes. It is
+computed from static definitions and executable-bit / PATH checks only and adds
+no tool probes even with targets enabled. Host packages whose compiler demand
+depends on target declarations that are unavailable (for example with
+--no-targets) and unavailable dynamic/plugin toolchains are reported as
+indeterminate with a reason instead of being guessed or reported missing. The
+flag may be combined with -c/--config, -s/--set, --unit, --no-targets, -C and
+--batch; without the flag inspect output and behavior are unchanged and
+data.toolchainReadiness is absent.
+
 With --no-targets, OnBuild target declaration is skipped for every package, so
 data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
 diagnostics are produced. Package, option, graph, source-presence and directory
@@ -313,8 +329,10 @@ upstream artifact edges are only known after target declaration.
 With --batch <requests.jsonl|->, inspect reads one JSON request object per line
 from a file or stdin and writes one compact JSON response envelope per line to
 stdout in strict input order (flushed per line) with "batch": true and "id".
-Each request supports id (required, non-empty, unique), config, set, units, and
-noTargets. Batch mode is strictly read-only and offline: it never creates or
+Each request supports id (required, non-empty, unique), config, set, units,
+noTargets, and toolchainReadiness (boolean, default false). --batch
+--toolchain-readiness enables readiness for every request; responses include
+data.toolchainReadiness only when the CLI flag or the request field is true. Batch mode is strictly read-only and offline: it never creates or
 modifies .vmake/, .gitignore, lock or trust files, and never fetches or
 materializes missing sources. Batch never executes extension plugin code (Main
 or hooks) and loads only trusted static extension definitions (such as
@@ -338,6 +356,7 @@ using --unit in a single-unit configuration exits 2.`,
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies when targets are declared)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "read existing configuration without writes or OnBuild")
 	cmd.Flags().StringVar(&batchPath, "batch", "", "read JSONL inspect requests from a file path or '-' for stdin")
+	cmd.Flags().BoolVar(&toolchainReadiness, "toolchain-readiness", false, "include static read-only toolchain readiness in data.toolchainReadiness")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if cmd.Flags().Changed("batch") {
 			if strings.TrimSpace(batchPath) == "" {
@@ -362,27 +381,28 @@ using --unit in a single-unit configuration exits 2.`,
 			if app.loadPlugins {
 				loadPlugins(app, true)
 			}
-			return app.runInspectBatch(cmd.Context(), cmd.InOrStdin(), batchPath)
+			return app.runInspectBatch(cmd.Context(), cmd.InOrStdin(), batchPath, toolchainReadiness)
 		}
 		if app.loadPlugins {
 			loadPlugins(app, noTargets)
 		}
-		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets)
+		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets, toolchainReadiness)
 	}
 	return cmd
 }
 
-func (app *cliApp) runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets bool) error {
+func (app *cliApp) runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets, toolchainReadiness bool) error {
 	root, err := resolveProjectRoot()
 	if err != nil && !errors.Is(err, errNotInProject) {
 		fatalUsage("%v", err)
 	}
 	res := app.evaluateInspectRequest(execution, inspectEvalRequest{
-		root:           root,
-		rootErr:        err,
-		setFlags:       setFlags,
-		units:          unitFlags,
-		includeTargets: includeTargets,
+		root:               root,
+		rootErr:            err,
+		setFlags:           setFlags,
+		units:              unitFlags,
+		includeTargets:     includeTargets,
+		toolchainReadiness: toolchainReadiness,
 	})
 	if writeErr := app.writeInspectEnvelope(res.envelope); writeErr != nil {
 		return writeErr
@@ -403,7 +423,7 @@ func (app *cliApp) runInspect(execution context.Context, setFlags []string, unit
 	return nil
 }
 
-func (app *cliApp) runInspectBatch(execution context.Context, stdin io.Reader, batchPath string) error {
+func (app *cliApp) runInspectBatch(execution context.Context, stdin io.Reader, batchPath string, toolchainReadiness bool) error {
 	var input io.Reader
 	if batchPath == "-" {
 		input = stdin
@@ -453,15 +473,16 @@ func (app *cliApp) runInspectBatch(execution context.Context, stdin io.Reader, b
 		total++
 
 		res := app.evaluateInspectRequest(execution, inspectEvalRequest{
-			root:           root,
-			rootErr:        rootErr,
-			configOverride: req.Config,
-			setFlags:       req.Set,
-			units:          req.Units,
-			includeTargets: !req.NoTargets,
-			strictReadOnly: true,
-			batch:          true,
-			id:             req.ID,
+			root:               root,
+			rootErr:            rootErr,
+			configOverride:     req.Config,
+			setFlags:           req.Set,
+			units:              req.Units,
+			includeTargets:     !req.NoTargets,
+			strictReadOnly:     true,
+			toolchainReadiness: toolchainReadiness || req.ToolchainReadiness,
+			batch:              true,
+			id:                 req.ID,
 		})
 		if res.envelope.Status != "ok" {
 			failed++
@@ -552,8 +573,15 @@ func parseInspectBatchRequest(line string, lineNo int) (inspectBatchRequest, err
 			if err := json.Unmarshal(vTrim, &req.NoTargets); err != nil {
 				return inspectBatchRequest{}, fmt.Errorf("line %d: invalid field \"noTargets\": %w", lineNo, err)
 			}
+		case "toolchainReadiness":
+			if !bytes.Equal(vTrim, []byte("true")) && !bytes.Equal(vTrim, []byte("false")) {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: field \"toolchainReadiness\" must be a boolean", lineNo)
+			}
+			if err := json.Unmarshal(vTrim, &req.ToolchainReadiness); err != nil {
+				return inspectBatchRequest{}, fmt.Errorf("line %d: invalid field \"toolchainReadiness\": %w", lineNo, err)
+			}
 		default:
-			return inspectBatchRequest{}, fmt.Errorf("line %d: unknown request field %q (allowed: id, config, set, units, noTargets)", lineNo, key)
+			return inspectBatchRequest{}, fmt.Errorf("line %d: unknown request field %q (allowed: id, config, set, units, noTargets, toolchainReadiness)", lineNo, key)
 		}
 	}
 	if !hasID || strings.TrimSpace(req.ID) == "" {
@@ -692,6 +720,9 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 	defer session.Close()
 
 	data, diagnostics := encodeProjectInspect(session.project, req.includeTargets)
+	if req.toolchainReadiness {
+		data.ToolchainReadiness = session.project.ToolchainReadiness()
+	}
 	envelope.Data = data
 	envelope.Diagnostics = diagnostics
 	return res

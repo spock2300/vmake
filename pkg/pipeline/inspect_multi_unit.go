@@ -242,6 +242,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if err != nil {
 			return nil, err
 		}
+		insp.targetsDeclared = opts.IncludeTargets
 		if opts.IncludeTargets && len(ctx.facts().kconfigs) > 0 {
 			claims := make(kconfigPlan)
 			if err := claims.addUnit(config.DefaultUnitName, ctx, nil, insp.Needed()); err != nil {
@@ -291,6 +292,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if err != nil {
 			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
 		}
+		uInsp.targetsDeclared = opts.IncludeTargets
 		unitInsps[u.Name] = uInsp
 		return uInsp, nil
 	}

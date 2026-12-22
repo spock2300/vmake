@@ -52,6 +52,10 @@ func (*inspectionManager) RegisterRepo(string, string) {
 	panic(inspectionDenied("toolchain.Manager.RegisterRepo"))
 }
 
+func (*inspectionManager) RegisterRepoNamed(string, string, string) {
+	panic(inspectionDenied("toolchain.Manager.RegisterRepoNamed"))
+}
+
 func (*inspectionManager) RegisterToolchain(string, *toolchain.Toolchain) error {
 	panic(inspectionDenied("toolchain.Manager.RegisterToolchain"))
 }
@@ -74,6 +78,10 @@ func (*inspectionManager) SetOnMissing(string, toolchain.OnMissingToolchain) {
 
 func (*inspectionManager) ToolchainErrors() []*toolchain.DefinitionError {
 	panic(inspectionDenied("toolchain.Manager.ToolchainErrors"))
+}
+
+func (*inspectionManager) ToolchainSource(string) toolchain.ToolchainSource {
+	panic(inspectionDenied("toolchain.Manager.ToolchainSource"))
 }
 
 func (*inspectionManager) ToolchainGlobalFlags() [4][]string {

@@ -12,11 +12,18 @@ import (
 
 type OnMissingToolchain func(name string) (*Toolchain, error)
 
+type ToolchainSource struct {
+	Kind string
+	Repo string
+	Path string
+}
+
 type Manager struct {
 	builtin          *Toolchain
 	extensions       map[string]*Toolchain
 	onMissing        map[string]OnMissingToolchain
 	sources          map[string]string
+	sourceInfo       map[string]ToolchainSource
 	definitionErrors map[string]*DefinitionError
 	globalCFlags     []string
 	globalCxxFlags   []string
@@ -97,6 +104,27 @@ func (m *Manager) GetToolchain(name string) (*Toolchain, error) {
 	}
 
 	return tc, nil
+}
+
+// ToolchainSource reports where a toolchain definition came from without
+// executing plugins or installation handlers.
+func (m *Manager) ToolchainSource(name string) ToolchainSource {
+	name = cmp.Or(name, "host")
+	if name == "host" {
+		return ToolchainSource{Kind: "builtin"}
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if info, ok := m.sourceInfo[name]; ok && info.Kind != "" {
+		return info
+	}
+	if _, ok := m.extensions[name]; ok {
+		return ToolchainSource{Kind: "plugin"}
+	}
+	if _, ok := m.onMissing[name]; ok {
+		return ToolchainSource{Kind: "plugin"}
+	}
+	return ToolchainSource{Kind: "unknown"}
 }
 
 func (m *Manager) ListToolchains() (map[string]*Toolchain, error) {
