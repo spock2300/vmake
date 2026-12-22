@@ -755,7 +755,7 @@ func (r *Resolver) ensureLocalPathContainer(callerContainer *ContainerNode, cont
 	if err != nil {
 		return nil, err
 	}
-	commit, ok, err := gitboundary.GitProjectCommit(r.ctx, absPath, r.projectRoot)
+	commit, ok, err := gitboundary.GitLocalPathModuleCommit(r.ctx, absPath, r.projectRoot)
 	if err != nil {
 		return nil, fmt.Errorf("read local path container %s: %w", containerID, err)
 	}

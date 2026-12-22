@@ -154,6 +154,68 @@ func GitProjectCommit(ctx context.Context, dir, projectRoot string) (string, boo
 	return Head(ctx, root)
 }
 
+// GitLocalPathModuleCommit resolves the commit of a vmake.json path module.
+// Targets inside the project root keep project-scoped discovery. An explicit
+// external module directory contributes a commit only when the directory
+// itself is a Git worktree root with a valid HEAD; ancestors are never searched.
+func GitLocalPathModuleCommit(ctx context.Context, dir, projectRoot string) (string, bool, error) {
+	if dir == "" || projectRoot == "" {
+		return "", false, errors.New("Git discovery requires an explicit directory and project root")
+	}
+	root, err := fs.CanonicalPath(projectRoot)
+	if err != nil {
+		return "", false, err
+	}
+	target, err := fs.CanonicalPath(dir)
+	if err != nil {
+		return "", false, err
+	}
+	if fs.WithinDir(root, target) {
+		return GitProjectCommit(ctx, target, root)
+	}
+	if _, err := os.Lstat(filepath.Join(target, ".git")); err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	out, err := run(target, []string{"rev-parse", "--show-toplevel", "--absolute-git-dir"}, exec.RunOptions{
+		Context: ctx, Dir: target, Quiet: true, Env: map[string]string{"LC_ALL": "C"},
+	})
+	if err != nil {
+		if e, ok := errors.AsType[*exec.CommandError](err); ok && strings.HasPrefix(e.Output, "fatal: not a git repository (or any") {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("identify Git worktree for %s: %w", target, err)
+	}
+	paths := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
+	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) {
+		return "", false, fmt.Errorf("invalid Git worktree paths for %q", target)
+	}
+	top, err := fs.CanonicalPath(paths[0])
+	if err != nil {
+		return "", false, err
+	}
+	if top != target {
+		return "", false, nil
+	}
+	gitDir, err := fs.CanonicalPath(paths[1])
+	if err != nil {
+		return "", false, err
+	}
+	if err := validateWorktreeMarker(ctx, root, top, gitDir); err != nil {
+		return "", false, err
+	}
+	commit, ok, err := Head(ctx, top)
+	if err != nil {
+		if _, exited := exec.ExitCode(err); exited {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return commit, ok, nil
+}
+
 func Head(ctx context.Context, root string) (string, bool, error) {
 	out, err := Run([]string{"rev-parse", "--verify", "--quiet", "HEAD^{commit}"}, exec.RunOptions{Context: ctx, Dir: root, Quiet: true})
 	if code, ok := exec.ExitCode(err); ok && code == 1 {
