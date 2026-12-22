@@ -533,6 +533,16 @@ func hashFile(path, root string, run runEnv) (string, int64, error) {
 	})
 }
 
+// canonicalSourcePerm ignores umask-dependent group/other permission bits so
+// the same checkout hashes identically under local 0664 and CI 0644 modes,
+// while preserving the executable-bit distinction.
+func canonicalSourcePerm(mode os.FileMode) os.FileMode {
+	if mode.Perm()&0111 != 0 {
+		return 0755
+	}
+	return 0644
+}
+
 func projectSourceHash(t *testing.T, dir string) string {
 	t.Helper()
 	h := sha256.New()
@@ -563,7 +573,7 @@ func projectSourceHash(t *testing.T, dir string) string {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(h, "file\x00%s\x00%v\x00", relSlash, info.Mode().Perm())
+		fmt.Fprintf(h, "file\x00%s\x00%v\x00", relSlash, canonicalSourcePerm(info.Mode()))
 		if info.Mode()&os.ModeSymlink != 0 {
 			target, err := os.Readlink(path)
 			if err != nil {

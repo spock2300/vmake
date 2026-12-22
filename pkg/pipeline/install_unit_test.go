@@ -238,6 +238,65 @@ func TestInstallPrefixValidationAndOptions(t *testing.T) {
 	}
 }
 
+func TestValidateInstallPrefixReadOnly(t *testing.T) {
+	root := canonicalTempDir(t)
+	project := filepath.Join(root, "project")
+	if err := os.MkdirAll(project, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ValidateInstallPrefixReadOnly(" ", project); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty prefix = %v", err)
+	}
+	custom := filepath.Join(root, "custom-prefix")
+	if err := ValidateInstallPrefixReadOnly(custom, project); err != nil {
+		t.Fatalf("nonexistent custom prefix rejected: %v", err)
+	}
+	if _, err := os.Lstat(custom); !os.IsNotExist(err) {
+		t.Fatalf("read-only validation created custom prefix: %v", err)
+	}
+
+	occupied := filepath.Join(root, "occupied")
+	if err := os.MkdirAll(occupied, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(occupied, "keep"), []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateInstallPrefixReadOnly(occupied, project); err == nil || !strings.Contains(err.Error(), "non-empty custom install prefix") {
+		t.Fatalf("unowned non-empty prefix = %v", err)
+	}
+	target, _, projectRoot, err := validateInstallPrefixPath(occupied, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := transactionForTarget(target, projectRoot)
+	if err := os.MkdirAll(tx.holding, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateInstallPrefixReadOnly(occupied, project); err != nil {
+		t.Fatalf("pending recovery holding rejected read-only validation: %v", err)
+	}
+	if _, err := os.Stat(tx.holding); err != nil {
+		t.Fatalf("read-only validation removed pending holding: %v", err)
+	}
+	if err := os.Remove(tx.holding); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tx.lock, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateInstallPrefixReadOnly(occupied, project); err != nil {
+		t.Fatalf("pending install lock rejected read-only validation: %v", err)
+	}
+	if _, err := os.Stat(tx.lock); err != nil {
+		t.Fatalf("read-only validation removed pending lock: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(occupied, "keep")); err != nil || string(data) != "keep" {
+		t.Fatalf("read-only validation changed prefix: %q, %v", data, err)
+	}
+}
+
 func multiUnitInstallFixture(t *testing.T, name, payload string) UnitBuildResult {
 	t.Helper()
 	skipWithoutHostTools(t)

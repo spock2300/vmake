@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -158,6 +159,68 @@ func TestProjectSourceHashTracksSourceChanges(t *testing.T) {
 	}
 	if len(after) != len(hex.EncodeToString(make([]byte, 32))) {
 		t.Fatalf("unexpected source hash length %d", len(after))
+	}
+}
+
+func TestProjectSourceHashNormalizesPermissions(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "build.go")
+	if err := os.WriteFile(source, []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	base := projectSourceHash(t, dir)
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(source, 0664); err != nil {
+			t.Fatal(err)
+		}
+		if got := projectSourceHash(t, dir); got != base {
+			t.Fatal("source hash changed between 0644 and 0664 permissions")
+		}
+		if err := os.Chmod(source, 0755); err != nil {
+			t.Fatal(err)
+		}
+		executable := projectSourceHash(t, dir)
+		if executable == base {
+			t.Fatal("source hash ignored the executable bit")
+		}
+		if err := os.Chmod(source, 0775); err != nil {
+			t.Fatal(err)
+		}
+		if got := projectSourceHash(t, dir); got != executable {
+			t.Fatal("executable source hash depended on group/other write bits")
+		}
+		if err := os.Chmod(source, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(source, []byte("package main\n// edited\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectSourceHash(t, dir); got == base {
+		t.Fatal("source hash ignored a content edit")
+	}
+}
+
+func TestProjectSourceHashTracksSymlinkTargets(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"one", "two"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "current")
+	if err := os.Symlink("one", link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	before := projectSourceHash(t, dir)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("two", link); err != nil {
+		t.Fatal(err)
+	}
+	if after := projectSourceHash(t, dir); after == before {
+		t.Fatal("source hash ignored a symlink target change")
 	}
 }
 
