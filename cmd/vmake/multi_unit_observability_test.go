@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -597,7 +598,7 @@ func Main(p *api.Package) {
 			t.Fatalf("expected no unit dependency when optional output is absent, got %v", u.DependsOn)
 		}
 	}
-	for _, args := range [][]string{{"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}, {"build"}} {
+	for _, args := range [][]string{{"inspect", "--unit", "cons"}, {"build", "--unit", "cons"}, {"build"}, {"build", "--unit", "prod"}} {
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
 		if code != 0 {
 			t.Errorf("%v exit %d: %s", args, code, stderr)
@@ -609,12 +610,14 @@ func Main(p *api.Package) {
 			}
 			continue
 		}
+		wantProd := slices.Equal(args, []string{"build", "--unit", "prod"})
 		for _, pkg := range []string{"prod", "cons"} {
 			path := filepath.Join(dir, pkg, "ran")
 			data, err := os.ReadFile(path)
-			if pkg == "prod" && len(args) > 1 {
+			wantRan := (pkg == "prod" && wantProd) || (pkg == "cons" && !wantProd)
+			if !wantRan {
 				if !os.IsNotExist(err) {
-					t.Errorf("excluded producer ran: %v %s", err, data)
+					t.Errorf("%v: excluded unit %s ran: %v %s", args, pkg, err, data)
 				}
 				continue
 			}

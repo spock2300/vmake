@@ -217,15 +217,16 @@ func TestWorkbench_ThreeZonesTraversalAndLivePreview(t *testing.T) {
 	m.height = 30
 
 	treeTxt := stripAnsi(m.layout().treeContent)
-	for _, want := range []string{"全局 (8)", "本地 (5)", "firmware (12)", "board-py32f539-evb (16)", "lvgl-demos (2)", "hl/hl-mcu-sdk (4)", "py32f539 (3)", "未生效 (3)"} {
+	for _, want := range []string{"全局 (8)", "本地 (7)", "firmware (12)", "board-py32f539-evb (16)", "lvgl-demos (2)", "[ ] target-app (7)", "[ ] common", "hl/hl-mcu-sdk (5)", "py32f539 (3)", "▸ freertos (1)"} {
 		if !strings.Contains(treeTxt, want) {
 			t.Fatalf("expected %q in active workbench tree:\n%s", want, treeTxt)
 		}
 	}
-	for _, hidden := range []string{"target-app", "common", "cherryusb"} {
-		if strings.Contains(treeTxt, hidden) {
-			t.Fatalf("inactive package %q should be folded initially:\n%s", hidden, treeTxt)
-		}
+	if strings.Contains(treeTxt, "未生效") {
+		t.Fatalf("workbench tree must not render a bottom Inactive group:\n%s", treeTxt)
+	}
+	if strings.Contains(treeTxt, "cherryusb") {
+		t.Fatalf("inactive external subdir freertos/cherryusb should be folded initially:\n%s", treeTxt)
 	}
 
 	m.jumpToMatch("lvgl-demos", "")
@@ -590,11 +591,11 @@ func TestTreeLayout_DistinguishesActiveNoOptAndInactiveEdges(t *testing.T) {
 		m.jumpToMatch("firmware", "")
 		m.focusArea = 1
 		tree := stripAnsi(m.layout().treeContent)
-		if !strings.Contains(tree, "◌ py32f539") {
-			t.Fatalf("inactive unrelated package py32f539 should use ◌:\n%s", tree)
+		if !strings.Contains(tree, "[ ] py32f539") {
+			t.Fatalf("inactive unrelated package py32f539 should use [ ]:\n%s", tree)
 		}
-		if !strings.Contains(tree, "◁ lvgl-demos") || !strings.Contains(tree, "◁ cherryusb") {
-			t.Fatalf("inactive upstream dependencies lvgl-demos and cherryusb should use ◁:\n%s", tree)
+		if !strings.Contains(tree, "[ ] lvgl-demos") || !strings.Contains(tree, "[ ] cherryusb") {
+			t.Fatalf("inactive upstream dependencies lvgl-demos and cherryusb should use [ ]:\n%s", tree)
 		}
 	})
 
@@ -602,17 +603,17 @@ func TestTreeLayout_DistinguishesActiveNoOptAndInactiveEdges(t *testing.T) {
 		m.jumpToMatch("hl/hl-mcu-sdk", "")
 		m.focusArea = 1
 		tree := stripAnsi(m.layout().treeContent)
-		if !strings.Contains(tree, "◆ hl-mcu-sdk") {
-			t.Fatalf("selected hl/hl-mcu-sdk leaf should show ◆:\n%s", tree)
+		if !strings.Contains(tree, "● hl-mcu-sdk") {
+			t.Fatalf("selected active hl/hl-mcu-sdk leaf should show ●:\n%s", tree)
 		}
-		if !strings.Contains(tree, "▶ board") {
-			t.Fatalf("active 0-option downstream board should show ▶:\n%s", tree)
+		if !strings.Contains(tree, "● board") {
+			t.Fatalf("active 0-option downstream board should show ●:\n%s", tree)
 		}
-		if !strings.Contains(tree, "▷ target-app") {
-			t.Fatalf("inactive downstream target-app should show ▷:\n%s", tree)
+		if !strings.Contains(tree, "[ ] target-app") {
+			t.Fatalf("inactive downstream target-app should show [ ]:\n%s", tree)
 		}
-		if !strings.Contains(tree, "◌ cherryusb") {
-			t.Fatalf("inactive unrelated cherryusb should show ◌:\n%s", tree)
+		if !strings.Contains(tree, "[ ] cherryusb") {
+			t.Fatalf("inactive unrelated cherryusb should show [ ]:\n%s", tree)
 		}
 	})
 
@@ -620,14 +621,14 @@ func TestTreeLayout_DistinguishesActiveNoOptAndInactiveEdges(t *testing.T) {
 		m.jumpToMatch(GlobalPkgName, "")
 		m.focusArea = 1
 		tree := stripAnsi(m.layout().treeContent)
-		if !strings.Contains(tree, "○ hl-mcu-sdk") {
-			t.Fatalf("active 0-option package hl/hl-mcu-sdk should use ○ (not ◌):\n%s", tree)
+		if !strings.Contains(tree, "● hl-mcu-sdk") {
+			t.Fatalf("active 0-option package hl/hl-mcu-sdk should use ●:\n%s", tree)
 		}
-		if !strings.Contains(tree, "○ board") {
-			t.Fatalf("active 0-option package board should use ○ (not ◌):\n%s", tree)
+		if !strings.Contains(tree, "● board") {
+			t.Fatalf("active 0-option package board should use ●:\n%s", tree)
 		}
-		if !strings.Contains(tree, "◌ target-app") {
-			t.Fatalf("inactive package target-app should use ◌:\n%s", tree)
+		if !strings.Contains(tree, "[ ] target-app") {
+			t.Fatalf("inactive package target-app should use [ ]:\n%s", tree)
 		}
 	})
 }
@@ -682,7 +683,7 @@ func TestWorkbench_ContainerGroupingSummaryAndNoFakeRoot(t *testing.T) {
 	m.height = 30
 
 	treeTxt := stripAnsi(m.layout().treeContent)
-	for _, want := range []string{"本地 (2)", "firmware (1)", "○ board", "hl/hl-mcu-sdk (2)", "py32f539 (1)", "○ uniface"} {
+	for _, want := range []string{"本地 (2)", "firmware (1)", "● board", "hl/hl-mcu-sdk (2)", "py32f539 (1)", "● uniface"} {
 		if !strings.Contains(treeTxt, want) {
 			t.Fatalf("expected %q in 2.0 workbench tree:\n%s", want, treeTxt)
 		}

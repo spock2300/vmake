@@ -44,6 +44,7 @@ type MultiUnitPlan struct {
 	Opts          BuildOptions
 	Units         map[string]*BuildUnitState
 	Active        []string
+	Inactive      []string
 	UnitDeps      map[string][]string
 	absentOutputs map[outputProbe]error
 	shared        *sourceStage
@@ -231,10 +232,7 @@ func PrepareBuild(ctx *RuntimeContext, opts BuildOptions) (_ *PreparedBuild, err
 		return nil, err
 	}
 
-	var decl *unitDeclarator
-	if len(opts.Units) > 0 {
-		decl = plan.newDeclarator(declaratorOptions{})
-	}
+	decl := plan.newDeclarator(declaratorOptions{})
 	if err := plan.selectActiveUnits(decl); err != nil {
 		return nil, err
 	}
@@ -278,28 +276,101 @@ func RunMultiUnitBuild(ctx *RuntimeContext, opts BuildOptions) (*BuildResult, er
 	return prepared.Run()
 }
 
+func (p *MultiUnitPlan) deliveryUnits() ([]string, error) {
+	if p == nil || !p.MultiUnit || p.Resolved == nil {
+		return nil, nil
+	}
+	var seeds []string
+	for _, uName := range p.Resolved.UnitOrder {
+		if u := p.Resolved.UnitMap[uName]; u != nil && u.Install {
+			seeds = append(seeds, uName)
+		}
+	}
+	if len(seeds) == 0 {
+		sel := p.Resolved.Selector
+		if sel == "" {
+			sel = p.Resolved.Path
+		}
+		return nil, fmt.Errorf("config %s: multi-unit configuration has no delivery unit (at least one unit must have install: true)", sel)
+	}
+	return seeds, nil
+}
+
+func (p *MultiUnitPlan) resolveActiveClosure(decl *unitDeclarator) error {
+	if !p.MultiUnit {
+		return nil
+	}
+	deliverySeeds, err := p.deliveryUnits()
+	if err != nil {
+		return err
+	}
+	seeds := deliverySeeds
+	if len(p.Opts.Units) > 0 {
+		seeds = dedupeStrings(p.Opts.Units)
+	}
+	p.Inactive = nil
+	if decl != nil {
+		closure, err := decl.computeClosure(seeds)
+		if err != nil {
+			return err
+		}
+		p.Active = closure
+		if len(p.Opts.Units) == 0 && p.Resolved != nil {
+			activeSet := make(map[string]bool, len(p.Active))
+			for _, uName := range p.Active {
+				activeSet[uName] = true
+			}
+			for _, uName := range p.Resolved.UnitOrder {
+				if !activeSet[uName] {
+					p.Inactive = append(p.Inactive, uName)
+				}
+			}
+		}
+		return nil
+	}
+	if len(p.Opts.Units) > 0 {
+		p.Active = seeds
+	} else if p.Resolved != nil {
+		p.Active = append([]string(nil), p.Resolved.UnitOrder...)
+	}
+	return nil
+}
+
 func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
 	if !p.MultiUnit {
 		return nil
 	}
+	unitsToValidate := p.Active
 	if len(p.Opts.Units) > 0 {
-		if decl == nil {
-			p.Active = dedupeStrings(p.Opts.Units)
-		} else {
-			closure, err := decl.computeClosure(p.Opts.Units)
-			if err != nil {
-				return err
-			}
-			p.Active = closure
+		unitsToValidate = dedupeStrings(p.Opts.Units)
+	} else if p.Resolved != nil {
+		if _, err := p.deliveryUnits(); err != nil {
+			return err
 		}
+		unitsToValidate = p.Resolved.UnitOrder
 	}
-	for _, name := range p.Active {
+	for _, name := range unitsToValidate {
 		u := p.Units[name]
 		if u == nil {
 			continue
 		}
 		if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
 			return p.unitError(name, err)
+		}
+	}
+	if err := p.resolveActiveClosure(decl); err != nil {
+		return err
+	}
+	if len(p.Opts.Units) > 0 {
+		for _, name := range p.Active {
+			if slices.Contains(unitsToValidate, name) {
+				continue
+			}
+			if u := p.Units[name]; u != nil {
+				if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
+					return p.unitError(name, err)
+				}
+			}
 		}
 	}
 	return nil

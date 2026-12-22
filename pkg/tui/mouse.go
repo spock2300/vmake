@@ -111,13 +111,16 @@ func (m *Model) optionRows() ([]optionRow, int, int) {
 	valWidth = min(valWidth, maxValW)
 
 	rows := make([]optionRow, 0, layout.total+2)
+	if layout.enableToggleIdx >= 0 {
+		rows = append(rows, optionRow{kind: rowEnableModule, navIdx: layout.enableToggleIdx})
+	}
 	group := ""
 	for i, item := range visible {
 		if item.Group != group {
 			group = item.Group
 			rows = append(rows, optionRow{kind: rowGroup, navIdx: -1, text: group})
 		}
-		rows = append(rows, optionRow{kind: rowOption, navIdx: i, item: item})
+		rows = append(rows, optionRow{kind: rowOption, navIdx: layout.optionBase + i, item: item})
 	}
 	if layout.advToggleIdx >= 0 {
 		rows = append(rows, optionRow{kind: rowAdvancedToggle, navIdx: layout.advToggleIdx})
@@ -157,6 +160,8 @@ func (m *Model) optionLines() []optionLine {
 				group = m.text(textAdvancedGroup)
 			}
 			text = styleMutedBold.Render("── " + group + " " + strings.Repeat("─", max(nameWidth+valWidth+2-lipgloss.Width(group), 3)))
+		case rowEnableModule:
+			text = m.renderEnableModuleRow(selected)
 		case rowOption:
 			text = m.renderOptionAligned(row.item, selected, nameWidth, valWidth)
 		case rowAdvancedToggle:

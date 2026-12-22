@@ -76,31 +76,34 @@ type OptionState struct {
 }
 
 type SessionInput struct {
-	ValidateEdit     func(string, string, any) error
-	PublicDiagnostic func(string) string
-	Check            DraftChecker
-	Dependencies     func() *DependencyIndex
-	MultiUnit        bool
-	Resolved         *ResolvedProjectConfig
-	BaseLeaf         *ConfigFile
-	Description      string
-	Options          map[string]map[string]*api.Option
-	GlobalOptions    map[string]*api.Option
-	ChipProfiles     map[string]api.ChipProfile
-	KConfigs         map[string][]*api.KConfigEntry
-	DisplayDefaults  func(toolchain string) map[string]any
-	Eval             EvalFunc
-	Clear            ClearPolicy
-	Scopes           []WorkbenchScope
+	ValidateEdit        func(string, string, any) error
+	PublicDiagnostic    func(string) string
+	Check               DraftChecker
+	RefreshUnitActivity UnitActivityRefresher
+	Dependencies        func() *DependencyIndex
+	MultiUnit           bool
+	Resolved            *ResolvedProjectConfig
+	BaseLeaf            *ConfigFile
+	Description         string
+	Options             map[string]map[string]*api.Option
+	GlobalOptions       map[string]*api.Option
+	ChipProfiles        map[string]api.ChipProfile
+	KConfigs            map[string][]*api.KConfigEntry
+	DisplayDefaults     func(toolchain string) map[string]any
+	Eval                EvalFunc
+	Clear               ClearPolicy
+	Scopes              []WorkbenchScope
 }
 
 type ConfigSession struct {
 	validateEdit     func(string, string, any) error
 	publicDiagnostic func(string) string
 	check            DraftChecker
+	refreshActivity  UnitActivityRefresher
 	revision         uint64
 	dependencies     func() *DependencyIndex
 	multiUnit        bool
+	syncingShared    bool
 	resolved         *ResolvedProjectConfig
 	baseLeaf         *ConfigFile
 	desc             string
@@ -121,16 +124,22 @@ type ScopeSession struct {
 	KConfigs        map[string][]*api.KConfigEntry
 	DisplayDefaults func(toolchain string) map[string]any
 
-	name           string
-	disabledReason string
-	install        bool
-	roots          []string
-	extends        string
-	consumers      []string
-	focusActive    bool
-	preview        Preview
-	previewFn      func(cfg *ConfigFile) (Preview, bool)
-	previewFailure error
+	name                      string
+	isShared                  bool
+	inactiveUnit              bool
+	disabledReason            string
+	install                   bool
+	roots                     []string
+	extends                   string
+	consumers                 []string
+	allowedPackages           map[string]bool
+	absorbingUnits            map[string][]string
+	derivedWarningUnits       map[string][]string
+	derivedWarningOptionUnits map[string]map[string][]string
+	focusActive               bool
+	preview                   Preview
+	previewFn                 func(cfg *ConfigFile) (Preview, bool)
+	previewFailure            error
 
 	inheritedTiers []ConfigTier
 	inheritedCfg   *ConfigFile
@@ -179,19 +188,20 @@ func (wb *Workbench) SessionInput() SessionInput {
 	}
 	return SessionInput{
 		ValidateEdit: wb.ValidateEdit, PublicDiagnostic: wb.PublicDiagnostic,
-		Check:           wb.Check,
-		Dependencies:    wb.Dependencies,
-		MultiUnit:       wb.MultiUnit,
-		Resolved:        wb.Resolved,
-		BaseLeaf:        baseLeaf,
-		Description:     wb.Description,
-		Options:         wb.Options,
-		GlobalOptions:   wb.GlobalOptions,
-		ChipProfiles:    wb.ChipProfiles,
-		KConfigs:        wb.KConfigs,
-		DisplayDefaults: wb.DisplayDefaults,
-		Eval:            wb.Eval,
-		Scopes:          scopes,
+		Check:               wb.Check,
+		RefreshUnitActivity: wb.RefreshUnitActivity,
+		Dependencies:        wb.Dependencies,
+		MultiUnit:           wb.MultiUnit,
+		Resolved:            wb.Resolved,
+		BaseLeaf:            baseLeaf,
+		Description:         wb.Description,
+		Options:             wb.Options,
+		GlobalOptions:       wb.GlobalOptions,
+		ChipProfiles:        wb.ChipProfiles,
+		KConfigs:            wb.KConfigs,
+		DisplayDefaults:     wb.DisplayDefaults,
+		Eval:                wb.Eval,
+		Scopes:              scopes,
 	}
 }
 
@@ -223,16 +233,17 @@ func NewSession(in SessionInput) *ConfigSession {
 	}
 	s := &ConfigSession{
 		validateEdit: in.ValidateEdit, publicDiagnostic: in.PublicDiagnostic,
-		check:        in.Check,
-		revision:     nextDraftRevision(),
-		dependencies: in.Dependencies,
-		multiUnit:    in.MultiUnit,
-		resolved:     in.Resolved,
-		baseLeaf:     baseLeaf,
-		desc:         desc,
-		origDesc:     desc,
-		evalFn:       in.Eval,
-		scopeMap:     make(map[string]*ScopeSession, max(1, len(in.Scopes))),
+		check:           in.Check,
+		refreshActivity: in.RefreshUnitActivity,
+		revision:        nextDraftRevision(),
+		dependencies:    in.Dependencies,
+		multiUnit:       in.MultiUnit,
+		resolved:        in.Resolved,
+		baseLeaf:        baseLeaf,
+		desc:            desc,
+		origDesc:        desc,
+		evalFn:          in.Eval,
+		scopeMap:        make(map[string]*ScopeSession, max(1, len(in.Scopes)+1)),
 	}
 
 	scopeInputs := in.Scopes
@@ -251,7 +262,51 @@ func NewSession(in SessionInput) *ConfigSession {
 		s.scopes = append(s.scopes, u)
 		s.scopeMap[u.name] = u
 	}
+	if in.MultiUnit && len(s.scopes) > 0 {
+		s.activeIdx = s.selectInitialScopeIndex()
+	}
 	return s
+}
+
+func (s *ConfigSession) selectInitialScopeIndex() int {
+	if i := slices.IndexFunc(s.scopes, func(u *ScopeSession) bool { return u.disabledReason != "" }); i >= 0 {
+		return i
+	}
+	for i, u := range s.scopes {
+		if !u.isShared && !u.inactiveUnit && u.hasConfigurablePackages() {
+			return i
+		}
+	}
+	for i, u := range s.scopes {
+		if !u.isShared && !u.inactiveUnit {
+			return i
+		}
+	}
+	for i, u := range s.scopes {
+		if !u.isShared {
+			return i
+		}
+	}
+	return 0
+}
+
+func (u *ScopeSession) hasConfigurablePackages() bool {
+	for pkg, opts := range u.Options {
+		if !u.AllowsPackage(pkg) {
+			continue
+		}
+		for _, opt := range opts {
+			if opt != nil && !opt.IsGlobal() {
+				return true
+			}
+		}
+	}
+	for pkg, entries := range u.KConfigs {
+		if u.AllowsPackage(pkg) && len(entries) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *ScopeSession {
@@ -295,35 +350,46 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 		}
 	}
 
+	isShared := in.IsShared || name == SharedScopeName
+	var allowedPkgs map[string]bool
+	if in.AllowedPackages != nil {
+		allowedPkgs = maps.Clone(in.AllowedPackages)
+	}
 	u := &ScopeSession{
-		parent:             s,
-		Options:            sess.Options,
-		GlobalOptions:      sess.GlobalOptions,
-		ChipProfiles:       sess.ChipProfiles,
-		KConfigs:           sess.KConfigs,
-		DisplayDefaults:    sess.DisplayDefaults,
-		name:               name,
-		disabledReason:     in.DisabledReason,
-		install:            in.Install,
-		roots:              append([]string(nil), in.Roots...),
-		extends:            in.Extends,
-		consumers:          append([]string(nil), in.Consumers...),
-		focusActive:        in.FocusActive,
-		preview:            in.InitialPreview,
-		previewFn:          in.Preview,
-		inheritedTiers:     inheritedTiers,
-		inheritedCfg:       inheritedCfg,
-		inheritedProv:      inheritedProv,
-		draftLeaf:          leaf,
-		derived:            CloneNestedMap(in.DerivedOptions),
-		derivedOwners:      CloneNestedMap(in.DerivedOwners),
-		activeChip:         in.InitialPreview.ActiveChip,
-		clearPolicy:        clearPolicy,
-		currentTC:          in.CurrentToolchain,
-		initialPresets:     initPresets,
-		initialKConfigText: initKCText,
-		kconfigDraft:       make(map[string]kconfigValue),
-		captureErrors:      make(map[string]error),
+		parent:                    s,
+		Options:                   sess.Options,
+		GlobalOptions:             sess.GlobalOptions,
+		ChipProfiles:              sess.ChipProfiles,
+		KConfigs:                  sess.KConfigs,
+		DisplayDefaults:           sess.DisplayDefaults,
+		name:                      name,
+		isShared:                  isShared,
+		inactiveUnit:              in.InactiveUnit,
+		disabledReason:            in.DisabledReason,
+		install:                   in.Install,
+		roots:                     append([]string(nil), in.Roots...),
+		extends:                   in.Extends,
+		consumers:                 append([]string(nil), in.Consumers...),
+		allowedPackages:           allowedPkgs,
+		absorbingUnits:            cloneStringSliceMap(in.AbsorbingUnits),
+		derivedWarningUnits:       cloneStringSliceMap(in.DerivedWarningUnits),
+		derivedWarningOptionUnits: cloneNestedStringSliceMap(in.DerivedWarningOptionUnits),
+		focusActive:               in.FocusActive,
+		preview:                   in.InitialPreview,
+		previewFn:                 in.Preview,
+		inheritedTiers:            inheritedTiers,
+		inheritedCfg:              inheritedCfg,
+		inheritedProv:             inheritedProv,
+		draftLeaf:                 leaf,
+		derived:                   CloneNestedMap(in.DerivedOptions),
+		derivedOwners:             CloneNestedMap(in.DerivedOwners),
+		activeChip:                in.InitialPreview.ActiveChip,
+		clearPolicy:               clearPolicy,
+		currentTC:                 in.CurrentToolchain,
+		initialPresets:            initPresets,
+		initialKConfigText:        initKCText,
+		kconfigDraft:              make(map[string]kconfigValue),
+		captureErrors:             make(map[string]error),
 	}
 	u.expandDraftMasks()
 	u.origLeaf = leaf.Clone()
@@ -332,6 +398,28 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 	u.origPreview = u.preview
 	u.previewEC = u.curEC
 	return u
+}
+
+func cloneStringSliceMap(in map[string][]string) map[string][]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(in))
+	for k, v := range in {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
+func cloneNestedStringSliceMap(in map[string]map[string][]string) map[string]map[string][]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]map[string][]string, len(in))
+	for k, sub := range in {
+		out[k] = cloneStringSliceMap(sub)
+	}
+	return out
 }
 
 func cloneConfigTiers(tiers []ConfigTier) []ConfigTier {
@@ -393,7 +481,7 @@ func (u *ScopeSession) DisabledReason() string {
 }
 
 func (s *ConfigSession) CanEdit() bool {
-	return slices.ContainsFunc(s.scopes, func(u *ScopeSession) bool { return u.DisabledReason() == "" })
+	return slices.ContainsFunc(s.scopes, func(u *ScopeSession) bool { return !u.isShared && u.DisabledReason() == "" })
 }
 
 func (s *ConfigSession) SetDescription(desc string) {
@@ -467,13 +555,94 @@ func setTargetEntry(cfg *ConfigFile, unitName, pkg string, entry *EntryConfig) {
 	}
 }
 
-func (u *ScopeSession) Name() string        { return u.name }
-func (u *ScopeSession) Install() bool       { return u.install }
-func (u *ScopeSession) Roots() []string     { return u.roots }
-func (u *ScopeSession) Extends() string     { return u.extends }
-func (u *ScopeSession) Consumers() []string { return u.consumers }
-func (u *ScopeSession) FocusActive() bool   { return u.focusActive }
-func (u *ScopeSession) Preview() Preview    { return u.preview }
+func (u *ScopeSession) Name() string                     { return u.name }
+func (u *ScopeSession) IsShared() bool                   { return u != nil && u.isShared }
+func (u *ScopeSession) InactiveUnit() bool               { return u != nil && !u.isShared && u.inactiveUnit }
+func (u *ScopeSession) Install() bool                    { return u.install }
+func (u *ScopeSession) Roots() []string                  { return u.roots }
+func (u *ScopeSession) Extends() string                  { return u.extends }
+func (u *ScopeSession) Consumers() []string              { return u.consumers }
+func (u *ScopeSession) FocusActive() bool                { return u.focusActive }
+func (u *ScopeSession) Preview() Preview                 { return u.preview }
+func (u *ScopeSession) AllowedPackages() map[string]bool { return u.allowedPackages }
+func (u *ScopeSession) AbsorbingUnits(pkg string) []string {
+	if u == nil || u.absorbingUnits == nil {
+		return nil
+	}
+	return u.absorbingUnits[pkg]
+}
+func (u *ScopeSession) DerivedWarningUnits(pkg string) []string {
+	if u == nil || u.derivedWarningUnits == nil {
+		return nil
+	}
+	return u.derivedWarningUnits[pkg]
+}
+func (u *ScopeSession) DerivedWarningOptionUnits(pkg, opt string) []string {
+	if u == nil || u.derivedWarningOptionUnits == nil {
+		return nil
+	}
+	return u.derivedWarningOptionUnits[pkg][opt]
+}
+func (u *ScopeSession) AllowsPackage(pkg string) bool {
+	if u == nil || isGlobalScope(pkg) || u.allowedPackages == nil {
+		return true
+	}
+	return u.allowedPackages[pkg]
+}
+
+func (s *ConfigSession) RefreshUnitActivity() {
+	if s == nil || !s.multiUnit || s.refreshActivity == nil {
+		return
+	}
+	snap := s.Snapshot()
+	if _, err := snap.Commit(nil); err != nil || snap.resolved == nil {
+		return
+	}
+	inactive, consumers := s.refreshActivity(snap.resolved)
+	for _, u := range s.scopes {
+		if u.isShared {
+			continue
+		}
+		u.inactiveUnit = inactive[u.name]
+		u.consumers = slices.Clone(consumers[u.name])
+	}
+}
+
+func (s *ConfigSession) syncSharedToUnits() {
+	if s == nil || !s.multiUnit || s.syncingShared {
+		return
+	}
+	sharedScope := s.scopeMap[SharedScopeName]
+	if sharedScope == nil {
+		return
+	}
+	s.syncingShared = true
+	defer func() { s.syncingShared = false }()
+
+	sharedEff := sharedScope.MergedDraftConfig()
+	hasShared := (sharedEff.Global != nil && !sharedEff.Global.IsEmpty()) || len(sharedEff.Entries) > 0
+	for _, u := range s.scopes {
+		if u.isShared {
+			continue
+		}
+		var rest []ConfigTier
+		for _, t := range u.inheritedTiers {
+			if t.Source == ProvenanceShared {
+				continue
+			}
+			rest = append(rest, t)
+		}
+		var nextTiers []ConfigTier
+		if hasShared {
+			nextTiers = append(nextTiers, ConfigTier{Source: ProvenanceShared, Config: sharedEff.Clone()})
+		}
+		nextTiers = append(nextTiers, rest...)
+		u.inheritedTiers = nextTiers
+		u.inheritedCfg, u.inheritedProv = foldEvalTiers(u.inheritedTiers, nil)
+		u.lastEvalKey = ""
+		u.reeval()
+	}
+}
 
 func normalizeScopePkg(pkg string) string {
 	if pkg == GlobalScope {
@@ -517,16 +686,24 @@ func (u *ScopeSession) inheritedValue(cfgPkg, name string) (any, bool, Provenanc
 }
 
 func leafTiers(inherited []ConfigTier, leafCfg *ConfigFile) []ConfigTier {
+	return leafTiersForScope("", inherited, leafCfg)
+}
+
+func leafTiersForScope(scopeName string, inherited []ConfigTier, leafCfg *ConfigFile) []ConfigTier {
 	tiers := make([]ConfigTier, 0, len(inherited)+1)
 	tiers = append(tiers, inherited...)
 	if leafCfg != nil {
-		tiers = append(tiers, ConfigTier{Source: ProvenanceUnit, Config: leafCfg})
+		src := ProvenanceUnit
+		if scopeName == SharedScopeName {
+			src = ProvenanceShared
+		}
+		tiers = append(tiers, ConfigTier{Source: src, Config: leafCfg})
 	}
 	return tiers
 }
 
 func (s ScopeInput) Evaluate(leaf *ConfigFile, in EvalInput) (*EffectiveConfig, error) {
-	in.Tiers = leafTiers(s.Inherited, leaf)
+	in.Tiers = leafTiersForScope(s.Name, s.Inherited, leaf)
 	in.GlobalOptions, in.ChipProfiles = s.GlobalOptions, s.ChipProfiles
 	in.DerivedOptions, in.DerivedOwners = s.Derived, s.DerivedOwners
 	if in.Packages == nil {
@@ -597,6 +774,9 @@ func (u *ScopeSession) reeval() {
 		ec = &failed
 	}
 	u.curEC = ec
+	if u.isShared && u.parent != nil {
+		u.parent.syncSharedToUnits()
+	}
 }
 
 // evalDigest identifies the inputs of one evaluation, so a mutation that leaves
@@ -1075,7 +1255,7 @@ func (u *ScopeSession) SparseGlobalValues() map[string]any {
 }
 
 func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
-	merged, _ := foldEvalTiers(leafTiers(u.inheritedTiers, u.draftLeaf), nil)
+	merged, _ := foldEvalTiers(leafTiersForScope(u.name, u.inheritedTiers, u.draftLeaf), nil)
 	if u.parent != nil {
 		merged.Description = u.parent.desc
 	}

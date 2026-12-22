@@ -96,7 +96,7 @@ when static definitions suffice. Exit codes: 0 when all requests succeed, 1
 when any request returns `status: "error"` (subsequent requests still run), and
 2 on CLI, JSON, protocol, or duplicate-`id` errors.
 
-`--no-targets` skips `OnBuild` target declaration for every package. With `--unit`, only the named units are reported; omit `--no-targets` to include upstream artifact producers. An unknown option key in an active producer fails inspection. A missing optional output does not pull that producer into the selection.
+`--no-targets` skips `OnBuild` target declaration for every package. On multi-unit configs without `--unit`, default target-aware inspection evaluates the active unit closure rooted at `install: true` units plus upstream producers transitively referenced via active cross-unit `UseTargetOutput` edges, listing unreferenced `install: false` units in `data.inactiveUnits`; under `--no-targets`, cross-unit `OnBuild` edges are not evaluated, so `data.units` returns all declared units in declaration order and `data.inactiveUnits` is omitted. With `--unit`, the named units (including `install: false` units) are inspected; omit `--no-targets` to include upstream artifact producers. An unknown option key in any evaluated unit fails inspection. A missing optional output does not pull that producer into the selection.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
@@ -297,7 +297,8 @@ Failure (no `data`, exit 1):
 | `containers` | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` |
 | `packages` | Resolved package entries, sorted by name (each carries `container` identifying its owning container); on multi-unit configurations packages are per unit and the top-level field is omitted |
 | `graph` | On multi-unit configurations the top-level value is `null` and each unit carries its own graph. Package dependency edges `{from, to}`, sorted (merges `AddRequires` and cross-package target `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` edges; `--no-targets` reports `AddRequires` edges only). Edges may also carry `kinds` and `via`, matching `vmake deps graph` |
-| `units` | Present only on multi-unit configs: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, globalOptionDefs?, globalCFlags?, globalCxxFlags?, globalLdFlags?, globalLinks?, globalDefines?, packages, graph}` entries (`dependsOn` omitted when empty; each target may carry `unitDeps`) |
+| `units` | Present only on multi-unit configs: topologically ordered active-closure per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, globalOptionDefs?, globalCFlags?, globalCxxFlags?, globalLdFlags?, globalLinks?, globalDefines?, packages, graph}` entries (`dependsOn` omitted when empty; each target may carry `unitDeps`) |
+| `inactiveUnits` | Present only on multi-unit configs when one or more declared `install: false` units are outside the active unit closure: sorted array of skipped unit names (omitted when all declared units are active) |
 | `compileDatabase` | `<root>/build/compile_commands.json` (expected path, even before a build) |
 | `compileDatabasePresent` | Whether that file currently exists (presence only) |
 | `buildReport` | `<root>/build/vmake-build.json` (expected path, even before a build) |

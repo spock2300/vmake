@@ -159,10 +159,18 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 		leaf = resolved.Leaf
 	}
 
+	availableScopes := func() string {
+		if resolved == nil {
+			return config.SharedScopeName
+		}
+		names := append(slices.Clone(resolved.UnitOrder), config.SharedScopeName)
+		return strings.Join(names, ", ")
+	}
+
 	validateUnit := func(unit string) (*config.ScopeSession, error) {
 		if unit == "" {
 			if isMulti {
-				return nil, fmt.Errorf("multi-unit configuration requires an explicit @unit: prefix (available: %s)", strings.Join(resolved.UnitOrder, ", "))
+				return nil, fmt.Errorf("multi-unit configuration requires an explicit @unit: prefix (available: %s)", availableScopes())
 			}
 			return session.Active(), nil
 		}
@@ -171,7 +179,7 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 		}
 		u := session.Scope(unit)
 		if u == nil {
-			return nil, fmt.Errorf("unknown build unit %q (available: %s)", unit, strings.Join(resolved.UnitOrder, ", "))
+			return nil, fmt.Errorf("unknown build unit %q (available: %s)", unit, availableScopes())
 		}
 		return u, nil
 	}
@@ -217,6 +225,9 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 		resolvedPkg, opt, err := ResolveSetPackageOption(ctx, s.Pkg, s.Opt)
 		if err != nil {
 			return nil, err
+		}
+		if isMulti && s.Unit != "" && s.Unit != config.SharedScopeName && resolvedPkg != "" && !unitSess.AllowsPackage(resolvedPkg) {
+			return nil, fmt.Errorf("package %q is not reachable in build unit %q", resolvedPkg, s.Unit)
 		}
 		prefix := s.Opt
 		if resolvedPkg != "" {

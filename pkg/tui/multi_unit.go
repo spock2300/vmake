@@ -42,6 +42,33 @@ func (m *Model) SwitchScope(idx int) {
 	m.restorePosition(m.positions[m.ed().Name()])
 }
 
+func (m *Model) scopeDisplayName(sc *config.ScopeSession) string {
+	if sc == nil {
+		return ""
+	}
+	if sc.IsShared() {
+		return m.text(textSharedTabName)
+	}
+	return sc.Name()
+}
+
+func (m *Model) scopeOverlayLabel(idx int, sc *config.ScopeSession) string {
+	name := m.scopeDisplayName(sc)
+	if sc == nil {
+		return fmt.Sprintf("%d: %s", idx+1, name)
+	}
+	if sc.IsShared() {
+		return fmt.Sprintf("%d: %s (%s)", idx+1, name, m.text(textUnitSharedMeta))
+	}
+	if !sc.Install() && sc.InactiveUnit() {
+		return fmt.Sprintf("%d: %s ○ (%s)", idx+1, name, m.text(textUnitInactiveMeta))
+	}
+	if !sc.Install() && len(sc.Consumers()) > 0 {
+		return fmt.Sprintf("%d: %s ●", idx+1, name)
+	}
+	return fmt.Sprintf("%d: %s", idx+1, name)
+}
+
 func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeTabHitbox) {
 	sess := m.sess()
 	scopes := sess.Scopes()
@@ -65,25 +92,64 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		} else if sc.HasChanges() {
 			star = "*"
 		}
-		tags[i] = fmt.Sprintf("[%d:%s%s]", i+1, sc.Name(), star)
+		badge := ""
+		if !sc.IsShared() && !sc.Install() {
+			if sc.InactiveUnit() {
+				badge = " ○"
+			} else if len(sc.Consumers()) > 0 {
+				badge = " ●"
+			}
+		}
+		tags[i] = fmt.Sprintf("[%d:%s%s%s]", i+1, m.scopeDisplayName(sc), star, badge)
 	}
 	tags[activeIdx] = ">" + tags[activeIdx]
-	start := activeIdx
+
 	available := max(1, contentWidth-col)
+	totalWithSep := func(sharedSep string) int {
+		sum := 0
+		for i, tag := range tags {
+			if i > 0 {
+				if scopes[i].IsShared() {
+					sum += lipgloss.Width(sharedSep)
+				} else {
+					sum++
+				}
+			}
+			sum += lipgloss.Width(tag)
+		}
+		return sum
+	}
+	fullSep := "  │ " + m.text(textSharedBarPrefix) + " "
+	sharedSep := " "
+	if totalWithSep(fullSep) <= available {
+		sharedSep = fullSep
+	} else if totalWithSep(" │ ") <= available {
+		sharedSep = " │ "
+	}
+	gapBefore := func(i int) string {
+		if i > 0 && scopes[i].IsShared() {
+			return sharedSep
+		}
+		return " "
+	}
+
+	start := activeIdx
 	used := lipgloss.Width(tags[start])
-	for start > 0 && used+1+lipgloss.Width(tags[start-1]) <= available {
+	for start > 0 && used+lipgloss.Width(gapBefore(start))+lipgloss.Width(tags[start-1]) <= available {
+		used += lipgloss.Width(gapBefore(start)) + lipgloss.Width(tags[start-1])
 		start--
-		used += 1 + lipgloss.Width(tags[start])
 	}
 	for i := start; i < len(tags); i++ {
 		tag := truncateDisplay(tags[i], available)
 		w := lipgloss.Width(tag)
 		if i > start {
-			if col+1+w > contentWidth {
+			gap := gapBefore(i)
+			gapW := lipgloss.Width(gap)
+			if col+gapW+w > contentWidth {
 				break
 			}
-			b.WriteString(" ")
-			col++
+			b.WriteString(styleMuted.Render(gap))
+			col += gapW
 		}
 		hitboxes = append(hitboxes, scopeTabHitbox{
 			idx: i,
@@ -96,6 +162,8 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		})
 		if i == activeIdx {
 			b.WriteString(styleSuccess.Bold(true).Underline(true).Render(tag))
+		} else if scopes[i].IsShared() {
+			b.WriteString(styleAccent.Render(tag))
 		} else {
 			b.WriteString(styleMuted.Render(tag))
 		}
@@ -107,8 +175,12 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	}
 	if sc := sess.Active(); sc != nil {
 		var metaParts []string
-		if !sc.Install() {
-			if consumers := sc.Consumers(); len(consumers) > 0 {
+		if sc.IsShared() {
+			metaParts = append(metaParts, m.text(textUnitSharedMeta))
+		} else if !sc.Install() {
+			if sc.InactiveUnit() {
+				metaParts = append(metaParts, m.text(textUnitInactiveMeta))
+			} else if consumers := sc.Consumers(); len(consumers) > 0 {
 				metaParts = append(metaParts, m.textf(textUnitUpstream, strings.Join(consumers, ", ")))
 			} else {
 				metaParts = append(metaParts, m.text(textUnitNoInstall))

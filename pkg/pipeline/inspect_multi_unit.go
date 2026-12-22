@@ -47,6 +47,7 @@ type ProjectInspection struct {
 	InstallPrefix          string
 	InstallManifest        string
 	Units                  []*UnitInspection
+	InactiveUnits          []string
 	UnitMap                map[string]*UnitInspection
 
 	plan       *MultiUnitPlan
@@ -310,11 +311,6 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		return nil, err
 	}
 	if decl != nil {
-		if len(opts.Units) == 0 {
-			if err := decl.declareUnits(plan.Active); err != nil {
-				return nil, err
-			}
-		}
 		for _, uName := range plan.Active {
 			d := decl.units[uName]
 			if d == nil {
@@ -342,6 +338,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 
 	unionNeeded := make(NeededSet)
 	res := newProjectInspection(ctx, plan.Resolved, true, root, opts.Inspect, len(plan.Active))
+	res.InactiveUnits = append([]string(nil), plan.Inactive...)
 	res.plan = plan
 	res.declarator = decl
 

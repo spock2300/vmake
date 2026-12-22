@@ -21,7 +21,9 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 ## Multiple Project Configurations
 
-In the interactive `vmake config` editor, use `F1` for help, `u` for all units, `/` to search (`Esc` restores the prior position), `?` for option details, `r` to reset and `R` to clear or mask. `Ctrl+D` shows draft changes; Enter locates a change. `Ctrl+S` exits only after saving succeeds. A changed configuration or parent file blocks saving. In the main view, `q` cancels without saving (an unsaved draft opens the Save/Discard confirmation); Esc in the package tree also cancels, and `q` is literal while typing in inputs or handled by the active dialog. Return with Esc, or explicitly confirm reload (`l`, then `y`) to discard the draft. Read-only units show their repair reason; use headless `--unset` to remove an invalid override.
+In the interactive `vmake config` workbench, packages stay in place inside their container directory tree with four states: `●` mandatory (roots and unconditionally reachable packages), `[x]` active optional, `[ ]` inactive conditional, and `◌` unwired exported packages from imported container `exports` manifests (read-only preview with `p.AddRequires(...)` guidance; external subdirectories with zero active descendants start collapsed). Press `Space` on an optional package (or on the top enable row in the right pane) to toggle `[ ]` ↔ `[x]` directly in the draft when a unique unblocked edit without collateral sibling flips exists (`U` undoes; ambiguous, blocked, or collateral-impact edits open the candidate/impact confirmation modal), and press `f` to cycle tree filtering (`all` / `wired` / `active`). Multi-unit configs visually separate build units (with live `●`/`○` active/on-demand unit badges) from the `[shared]` cross-unit defaults scope, display cross-unit shared parameter packages once in `[shared]` (unless a unit explicitly overrides them), and replace the dependency diagram in `[shared]` with a live cross-unit impact & override matrix. Use `F1` for help, `u` for scopes, `P` to switch profiles, `S` to save as a new `configs/<path>.json` profile, `/` for cross-scope search (`Esc` restores the prior position), `?` for option details, `r` to reset and `R` to clear or mask. `Ctrl+D` shows draft changes; Enter locates a change. `Ctrl+S` exits only after saving succeeds. A changed configuration or parent file blocks saving. In the main view, `q` cancels without saving (an unsaved draft opens the Save/Discard confirmation); Esc in the package tree also cancels, and `q` is literal while typing in inputs or handled by the active dialog. Return with Esc, or explicitly confirm reload (`l`, then `y`) to discard the draft. Read-only units show their repair reason; use headless `--unset` to remove an invalid override.
+
+In multi-unit configurations, units execute on demand: default builds and target-aware `inspect` evaluate the active unit closure rooted at `install: true` units (or explicit `--unit <name>` selections) and pull in `install: false` producer units only when an active target references them via cross-unit `UseTargetOutput("@producer:...")`. Unreferenced `install: false` units are skipped and reported in `inspect` `data.inactiveUnits` (`inspect --no-targets` outputs all declared units in declaration order, and `vmake clean` without `--unit` cleans all declared units including currently inactive ones).
 
 Tracked configurations live under `configs/**/*.json` (default `configs/default.json`) and share `.vmake/vmake.lock` and `.vmake/project.json` (`default_config` and `pins`). For CI and upgrades, run `vmake config check --all` to check every profile, including package reachability and target declarations.
 
@@ -42,13 +44,16 @@ Use `vmake inspect --no-targets` to discover all units, or select a unit with `-
 Choose the command for the intended scope. These examples are alternatives.
 
 ```bash
-vmake build -i -s @app://lib:level=info             # This build only
-vmake config --set @app://lib:level=info           # Save in the active file
-vmake config -c release --set @app://lib:level=info # Save in release without switching
-vmake config --unset @app://lib:level              # Clear in the active file
+vmake build -i -s @app://lib:level=info               # This build only (unit override)
+vmake build -i -s @shared://policy:algo=ed25519       # This build only (multi-unit shared default)
+vmake config --set @app://lib:level=info              # Save in unit app of the active file
+vmake config --set @shared://policy:algo=ed25519      # Save in top-level shared of a multi-unit file
+vmake config -c release --set @app://lib:level=info   # Save in release without switching
+vmake config --unset @app://lib:level                 # Clear in unit app (masks inherited/shared)
+vmake config --unset @shared://policy:algo            # Clear in top-level shared (masks parent shared)
 ```
 
-Files without a top-level `units` field use `[pkg:]option=value`. With a top-level `units` field, every `config --set` or `--unset` requires `@unit:` even if `units` has only one entry. Omit `=value` for `--unset`, which masks inherited values in the selected file and leaves parents unchanged. An unqualified `-s board=revC` broadcasts to units where the global option `board` is active, just like a shared default. `-s @boot:board=revC` requires that definition in `boot` itself. To verify a saved edit, inspect the same configuration without `-s`.
+Files without a top-level `units` field use `[pkg:]option=value` (and reject `@shared:`). With a top-level `units` field, every `config --set` or `--unset` requires `@<unit>:` or `@shared:` even if `units` has only one entry (`@<unit>:` rejects packages outside that unit's static reachable closure; `@shared:` targets the top-level `shared` default layer, which `@<unit>:` entries override). Omit `=value` for `--unset`, which masks inherited values in the selected file and leaves parents unchanged. An unqualified `-s board=revC` broadcasts to units where the global option `board` is active, while `-s @shared:[pkg:]opt=val` injects a temporary override at the `shared` tier. `-s @boot:board=revC` requires that definition in `boot` itself. To verify a saved edit, inspect the same configuration without `-s`.
 
 ## Explaining inactive packages
 

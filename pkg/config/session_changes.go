@@ -216,6 +216,13 @@ func maskedKeys(inherited map[string]any) map[string]any {
 }
 
 func (u *ScopeSession) expandMask(out *ConfigFile, c Change) {
+	if c.Unit == SharedScopeName && out != nil && out.ClearedFields["shared"] {
+		delete(out.ClearedFields, "shared")
+		out.Shared = &SharedConfig{
+			Entries:       make(map[string]*EntryConfig),
+			ClearedFields: map[string]bool{"global": true, "entries": true},
+		}
+	}
 	pkg := c.Package
 	if pkg == "" {
 		parent := u.inheritedCfg.Global
@@ -337,7 +344,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 	}
 	PruneEmptyEntries(out)
 	for _, u := range s.scopes {
-		if u.disabledReason != "" && s.multiUnit && s.baseLeaf != nil {
+		if u.disabledReason != "" && !u.isShared && s.multiUnit && s.baseLeaf != nil {
 			if original, ok := s.baseLeaf.Units[u.name]; ok {
 				out.Units[u.name] = original.Clone()
 			}
@@ -386,12 +393,25 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		}
 		clear(u.kconfigDraft)
 		if next != nil {
-			unit := next.UnitMap[u.name]
-			u.draftLeaf = unit.Leaf.Clone()
+			var unit *ResolvedUnit
+			if u.isShared {
+				unit = next.Shared
+			} else {
+				unit = next.UnitMap[u.name]
+			}
+			if unit != nil {
+				u.draftLeaf = unit.Leaf.Clone()
+				u.inheritedTiers = cloneConfigTiers(unit.Inherited)
+				u.inheritedCfg, u.inheritedProv = foldEvalTiers(u.inheritedTiers, nil)
+			} else {
+				u.draftLeaf = newConfigFile()
+			}
 			if u.draftLeaf == nil {
 				u.draftLeaf = newConfigFile()
 			}
 			u.expandDraftMasks()
+			u.lastEvalKey = ""
+			u.reeval()
 		} else {
 			for _, c := range u.changes {
 				if c.Kind == ChangeKConfig {

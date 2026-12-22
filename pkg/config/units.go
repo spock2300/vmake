@@ -14,6 +14,7 @@ import (
 
 const (
 	DefaultUnitName = "default"
+	SharedScopeName = "shared"
 	MaxExtendsDepth = 8
 )
 
@@ -260,6 +261,7 @@ type ResolvedProjectConfig struct {
 	Path      string
 	Selector  string
 	Leaf      *ConfigFile
+	Shared    *ResolvedUnit
 	Units     []*ResolvedUnit
 	UnitMap   map[string]*ResolvedUnit
 	UnitOrder []string
@@ -342,6 +344,7 @@ func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedPro
 		Path:      configPath,
 		Selector:  sel,
 		Leaf:      leaf,
+		Shared:    b.resolveSharedScope(chain),
 		Units:     make([]*ResolvedUnit, 0, len(unitNames)),
 		UnitMap:   make(map[string]*ResolvedUnit, len(unitNames)),
 		UnitOrder: unitNames,
@@ -489,6 +492,56 @@ func (b *configBasis) loadMultiChain(sel string, leaf *ConfigFile, depth int, vi
 	return &multiChain{
 		files: files,
 	}, nil
+}
+
+func sharedToConfigFile(cfg *ConfigFile) *ConfigFile {
+	cf := newConfigFile()
+	if cfg == nil {
+		return cf
+	}
+	if cfg.ClearedFields["shared"] {
+		cf.ClearedFields = map[string]bool{"global": true, "entries": true}
+		return cf
+	}
+	if cfg.Shared != nil {
+		if cfg.Shared.Global != nil {
+			cf.Global = cfg.Shared.Global.Clone()
+		}
+		if cfg.Shared.Entries != nil {
+			cf.Entries = cloneEntries(cfg.Shared.Entries, true)
+		}
+		cf.ClearedFields = maps.Clone(cfg.Shared.ClearedFields)
+	}
+	return cf
+}
+
+func (b *configBasis) resolveSharedScope(chain *multiChain) *ResolvedUnit {
+	var inheritedTiers []ConfigTier
+	if chain != nil && len(chain.files) > 1 {
+		parentEff := newConfigFile()
+		applyChainShared(parentEff, &multiChain{files: chain.files[:len(chain.files)-1]})
+		if (parentEff.Global != nil && !parentEff.Global.IsEmpty()) || len(parentEff.Entries) > 0 {
+			inheritedTiers = append(inheritedTiers, ConfigTier{
+				Source: ProvenanceExtends,
+				Config: parentEff,
+			})
+		}
+	}
+	var leafCfg *ConfigFile
+	if chain != nil && len(chain.files) > 0 {
+		leafCfg = sharedToConfigFile(chain.files[len(chain.files)-1].cfg)
+	} else {
+		leafCfg = newConfigFile()
+	}
+	tiers := leafTiersForScope(SharedScopeName, inheritedTiers, leafCfg)
+	eff, _ := foldEvalTiers(tiers, nil)
+	return &ResolvedUnit{
+		Name:      SharedScopeName,
+		Config:    eff,
+		Inherited: inheritedTiers,
+		Leaf:      leafCfg,
+		Tiers:     tiers,
+	}
 }
 
 func unitToConfigFile(u *UnitConfig) *ConfigFile {
@@ -912,7 +965,7 @@ func (c *ConfigFile) UnsetUnitOption(unitName, pkg, name string, writeNullMask b
 	if c == nil {
 		return
 	}
-	if unitName != "" && !writeNullMask {
+	if unitName != "" && unitName != SharedScopeName && !writeNullMask {
 		if c.Units == nil {
 			c.Units = make(map[string]*UnitConfig)
 		}

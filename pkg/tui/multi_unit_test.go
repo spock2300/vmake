@@ -476,8 +476,8 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	if g := findGroup("//demos/lvgl"); g != LocalGroupPkgName {
 		t.Fatalf("//demos/lvgl tree group = %q, want %q", g, LocalGroupPkgName)
 	}
-	if g := findGroup("//board/evb"); g != InactiveGroupPkgName {
-		t.Fatalf("//board/evb tree group = %q, want %q", g, InactiveGroupPkgName)
+	if g := findGroup("//board/evb"); g != LocalGroupPkgName || m.pkgState("//board/evb") != pkgStateInactive {
+		t.Fatalf("//board/evb tree group/state = %q/%v, want %q/pkgStateInactive", g, m.pkgState("//board/evb"), LocalGroupPkgName)
 	}
 
 	m.selectedPkg = "//app"
@@ -485,18 +485,18 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	if !m.activePreview().ActivePackages["//board/evb"] || m.activePreview().ActivePackages["//board/k137"] {
 		t.Fatalf("app active boards after choice toggle = %v, want //board/evb active", m.activePreview().ActivePackages)
 	}
-	if g := findGroup("//board/evb"); g != LocalGroupPkgName {
-		t.Fatalf("//board/evb tree group after toggle = %q, want %q", g, LocalGroupPkgName)
+	if g := findGroup("//board/evb"); g != LocalGroupPkgName || m.pkgState("//board/evb") == pkgStateInactive {
+		t.Fatalf("//board/evb tree group/state after toggle = %q/%v, want %q/active", g, m.pkgState("//board/evb"), LocalGroupPkgName)
 	}
-	if g := findGroup("//board/k137"); g != InactiveGroupPkgName {
-		t.Fatalf("//board/k137 tree group after toggle = %q, want %q", g, InactiveGroupPkgName)
+	if g := findGroup("//board/k137"); g != LocalGroupPkgName || m.pkgState("//board/k137") != pkgStateInactive {
+		t.Fatalf("//board/k137 tree group/state after toggle = %q/%v, want %q/pkgStateInactive", g, m.pkgState("//board/k137"), LocalGroupPkgName)
 	}
 	m.setValue("demo", false)
 	if m.activePreview().ActivePackages["//demos/lvgl"] {
 		t.Fatalf("app active packages after demo=false should deactivate //demos/lvgl: %v", m.activePreview().ActivePackages)
 	}
-	if g := findGroup("//demos/lvgl"); g != InactiveGroupPkgName {
-		t.Fatalf("//demos/lvgl tree group after demo=false = %q, want %q", g, InactiveGroupPkgName)
+	if g := findGroup("//demos/lvgl"); g != LocalGroupPkgName || m.pkgState("//demos/lvgl") != pkgStateInactive {
+		t.Fatalf("//demos/lvgl tree group/state after demo=false = %q/%v, want %q/pkgStateInactive", g, m.pkgState("//demos/lvgl"), LocalGroupPkgName)
 	}
 	if strings.Contains(strings.Join(m.activePreview().ActiveDeps["//app"], ","), "//demos/lvgl") {
 		t.Fatalf("app active deps after demo=false still has //demos/lvgl: %v", m.activePreview().ActiveDeps["//app"])
@@ -730,5 +730,249 @@ func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
 		t.Fatal("expected the reverted option to be masked in the app leaf")
 	} else if v, exists := appUnit.Entries["//common"].Options["algo"]; !exists || v != nil {
 		t.Fatalf("reverted algo = %v (exists %v), want an explicit null mask", v, exists)
+	}
+}
+
+func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T) {
+	root := t.TempDir()
+	basePath := filepath.Join(root, "configs", "base.json")
+	prodPath := filepath.Join(root, "configs", "prod.json")
+	otherPath := filepath.Join(root, "configs", "other.json")
+	if err := os.MkdirAll(filepath.Dir(basePath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(basePath, []byte(`{
+  "version": "1",
+  "shared": {
+    "entries": { "//common": { "options": { "algo": "ecdsa" } } }
+  },
+  "units": {
+    "boot": { "root": "//boot", "install": false },
+    "app":  { "root": "//app", "install": false },
+    "fw":   { "root": "//fw", "install": true }
+  }
+}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prodPath, []byte(`{
+  "version": "1",
+  "description": "Product profile",
+  "extends": "base",
+  "units": {
+    "boot": {},
+    "app":  {},
+    "fw":   {}
+  }
+}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPath, []byte(`{
+  "version": "1",
+  "description": "Other profile",
+  "units": {
+    "fw": { "root": "//fw", "install": true }
+  }
+}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.UseProjectConfig(root, "prod"); err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, _, err := config.LoadResolvedProjectWithOverride(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none").SetDescription("Signing algorithm")
+	otaDef := (&api.Option{}).SetType(api.OptionBool).SetDefault(false).SetDescription("Enable OTA")
+	verDef := (&api.Option{}).SetType(api.OptionString).SetDefault("1.0").SetDescription("Bundle version")
+
+	wb := &config.Workbench{
+		Packages: []config.WorkbenchPackage{
+			{Name: "//boot"},
+			{Name: "//app"},
+			{Name: "//fw"},
+			{Name: "//common"},
+		},
+		PackageDescriptions: map[string]string{
+			"//boot":   "Bootloader stage",
+			"//app":    "Application image",
+			"//fw":     "Firmware bundler",
+			"//common": "Shared crypto policy",
+		},
+		Options: map[string]map[string]*api.Option{
+			"//boot":   {},
+			"//app":    {"ota": otaDef},
+			"//fw":     {"ver": verDef},
+			"//common": {"algo": algoDef},
+		},
+		GlobalOptions: map[string]*api.Option{
+			"optimization": (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0"),
+		},
+		ConfigFile: "configs/prod.json",
+		MultiUnit:  true,
+		Resolved:   resolved,
+		LeafConfig: resolved.Leaf.Clone(),
+		RefreshUnitActivity: func(next *config.ResolvedProjectConfig) (map[string]bool, map[string][]string) {
+			otaOn := false
+			if u := next.UnitMap["app"]; u != nil && u.Config.Entries["//app"] != nil {
+				otaOn, _ = u.Config.Entries["//app"].Options["ota"].(bool)
+			}
+			if otaOn {
+				return map[string]bool{}, map[string][]string{"boot": {"fw"}, "app": {"fw"}}
+			}
+			return map[string]bool{"boot": true}, map[string][]string{"app": {"fw"}}
+		},
+		Scopes: []config.WorkbenchScope{
+			{
+				Name:            "boot",
+				InactiveUnit:    true,
+				Install:         false,
+				Roots:           []string{"//boot"},
+				AllowedPackages: map[string]bool{"//boot": true, "//common": true},
+				Inherited:       resolved.UnitMap["boot"].Inherited,
+				LeafConfig:      resolved.UnitMap["boot"].Leaf,
+				FocusActive:     true,
+				InitialPreview:  config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true, "//common": true}},
+			},
+			{
+				Name:            "app",
+				Install:         false,
+				Roots:           []string{"//app"},
+				Consumers:       []string{"fw"},
+				AllowedPackages: map[string]bool{"//app": true, "//common": true},
+				Inherited:       resolved.UnitMap["app"].Inherited,
+				LeafConfig:      resolved.UnitMap["app"].Leaf,
+				FocusActive:     true,
+				InitialPreview:  config.Preview{Roots: []string{"//app"}, ActivePackages: map[string]bool{"//app": true, "//common": true}},
+			},
+			{
+				Name:            "fw",
+				Install:         true,
+				Roots:           []string{"//fw"},
+				AllowedPackages: map[string]bool{"//fw": true, "//common": true},
+				Inherited:       resolved.UnitMap["fw"].Inherited,
+				LeafConfig:      resolved.UnitMap["fw"].Leaf,
+				FocusActive:     true,
+				InitialPreview:  config.Preview{Roots: []string{"//fw"}, ActivePackages: map[string]bool{"//fw": true, "//common": true}},
+			},
+			{
+				Name:                config.SharedScopeName,
+				IsShared:            true,
+				AllowedPackages:     map[string]bool{"//common": true},
+				AbsorbingUnits:      map[string][]string{"//common": {"app", "boot", "fw"}},
+				DerivedWarningUnits: map[string][]string{"//common": {"boot"}},
+				Inherited:           resolved.Shared.Inherited,
+				LeafConfig:          resolved.Shared.Leaf,
+				FocusActive:         true,
+			},
+		},
+	}
+
+	m := NewModel(Input{
+		Workbench: wb,
+		WorkDir:   root,
+		Save: func(res *ConfigResult) error {
+			_, err := res.Commit(config.PublishFile)
+			return err
+		},
+	})
+	m.language = languageEnglish
+	m.width = 120
+	m.height = 32
+
+	if m.ActiveScopeName() != "app" {
+		t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName())
+	}
+
+	m.SwitchScope(3)
+	if m.ActiveScopeName() != "shared" {
+		t.Fatalf("ActiveScopeName = %q, want shared", m.ActiveScopeName())
+	}
+	m.selectedPkg = "//common"
+	m.buildOptionItems()
+	m.setValue("algo", "ed25519")
+
+	m.SwitchScope(1)
+	if got := m.ed().Get("//common", "algo"); got != "ed25519" {
+		t.Fatalf("app did not see live shared edit: got %v, want ed25519", got)
+	}
+	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
+		t.Fatalf("app provenance after shared edit = %q, want [shared]", badge)
+	}
+
+	if idx := m.findFlatPkg("//common"); idx >= 0 {
+		t.Fatalf("//common must not be duplicated in [app] tree when delegated to [shared]")
+	}
+
+	m.Update(keyRunes("/"))
+	m.Update(keyRunes("algo"))
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.ActiveScopeName() != "shared" || m.selectedPkg != "//common" {
+		t.Fatalf("search '/algo' landed on scope=%q pkg=%q, want shared //common", m.ActiveScopeName(), m.selectedPkg)
+	}
+
+	m.Update(keyRunes("/"))
+	m.Update(keyRunes("optimization"))
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.filterActive || m.filterInput != "optimization" {
+		t.Fatalf("expected multi-match browse mode, active=%v input=%q", m.filterActive, m.filterInput)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.ActiveScopeName() != "boot" || m.selectedPkg != GlobalPkgName {
+		t.Fatalf("browse Enter landed on scope=%q pkg=%q, want boot Global", m.ActiveScopeName(), m.selectedPkg)
+	}
+
+	m.Update(keyRunes("S"))
+	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlA})
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	m.Update(keyRunes("snapshot-no-switch"))
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.saveAsActive {
+		t.Fatalf("Save As stayed open (err=%v)", m.saveAsErr)
+	}
+	if _, err := os.Stat(filepath.Join(root, "configs", "snapshot-no-switch.json")); err != nil {
+		t.Fatalf("snapshot-no-switch.json not created: %v", err)
+	}
+	localCfg, err := config.LoadLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if localCfg.Config != "configs/prod.json" {
+		t.Fatalf("Save As with switch=false unexpectedly changed local.json to %q", localCfg.Config)
+	}
+
+	m.SwitchScope(3)
+	m.selectedPkg = "//common"
+	m.buildOptionItems()
+	m.resetOptionToDefault("algo")
+	m.Update(keyRunes("P"))
+
+	for i, it := range m.profileItems {
+		if it.Name == "configs/other.json" {
+			m.choiceCursor = i
+			break
+		}
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.confirmQuit || m.pendingProfile != "configs/other.json" {
+		t.Fatalf("expected unsaved confirm before profile switch, confirm=%v pending=%q", m.confirmQuit, m.pendingProfile)
+	}
+	m.Update(keyRunes("y"))
+	prodSaved, err := os.ReadFile(prodPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prodSaved), `"algo": null`) {
+		t.Fatalf("expected null mask in saved prod.json shared section:\n%s", prodSaved)
+	}
+	localCfg, err = config.LoadLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if localCfg.Config != "configs/other.json" {
+		t.Fatalf("Profile Switcher Save+Switch did not update local.json to configs/other.json: got %q", localCfg.Config)
 	}
 }

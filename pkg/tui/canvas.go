@@ -2,9 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 type egoNodeHitbox struct {
@@ -88,8 +91,32 @@ func (m *Model) hasAnyDependencyEdges() bool {
 	return false
 }
 
+func (m *Model) nonSharedUnitScopes() []*config.ScopeSession {
+	var out []*config.ScopeSession
+	for _, sc := range m.sess().Scopes() {
+		if sc != nil && !sc.IsShared() {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
 func (m *Model) egoGraphInnerHeight(contentH int) int {
-	if m.linkWidth() > 0 || m.singleColumn() || contentH < 14 || m.optionsContentWidth() < 46 || !m.hasAnyDependencyEdges() {
+	if m.linkWidth() > 0 || m.singleColumn() || contentH < 14 || m.optionsContentWidth() < 46 {
+		return 0
+	}
+	if m.ed().IsShared() {
+		units := m.nonSharedUnitScopes()
+		if len(units) == 0 {
+			return 0
+		}
+		want := clamp(2+len(units), 4, 8)
+		if contentH < 20 {
+			want = min(want, 6)
+		}
+		return want
+	}
+	if !m.hasAnyDependencyEdges() {
 		return 0
 	}
 	switch {
@@ -138,6 +165,9 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	width := m.optionsContentWidth()
 	if innerH <= 0 || width <= 0 {
 		return "", nil
+	}
+	if m.ed().IsShared() {
+		return m.sharedImpactBody(innerH, width), nil
 	}
 
 	if !m.activityKnown() {
@@ -245,6 +275,173 @@ func (m *Model) egoGraphBody(contentH int) (string, []egoNodeHitbox) {
 	cv.materializeWires()
 	out.WriteString(cv.render())
 	return out.String(), boxes
+}
+
+func (m *Model) sharedImpactBody(innerH, width int) string {
+	var out strings.Builder
+	focal := m.selectedPkg
+	focalLabel := m.packageLabel(GlobalPkgName)
+	isGroup := false
+	if cur := m.currentTreeNode(); cur != nil && cur.IsGroup {
+		isGroup = true
+		focalLabel = m.treeNodeLabel(cur)
+	} else if focal != "" {
+		focalLabel = m.packageLabel(focal)
+	}
+
+	leftTitle := m.text(textSharedImpactTitle) + " · " + focalLabel
+	leftRendered := styleAccentBold.Render(leftTitle)
+	rightRule := styleMuted.Render(m.text(textSharedImpactRule))
+	headerLine := leftRendered
+	if lipgloss.Width(leftRendered)+2+lipgloss.Width(rightRule) <= width {
+		headerLine += lipgloss.PlaceHorizontal(width-lipgloss.Width(leftRendered), lipgloss.Right, rightRule)
+	} else {
+		headerLine = styleAccentBold.Render(truncateDisplay(leftTitle, width))
+	}
+	out.WriteString(lipgloss.NewStyle().MaxWidth(width).Render(headerLine) + "\n")
+
+	units := m.nonSharedUnitScopes()
+	if len(units) == 0 || innerH <= 1 {
+		return strings.TrimSuffix(out.String(), "\n")
+	}
+
+	optName := m.selectedOptionName()
+	if optName == "" && !isGroup {
+		if vis := m.visibleOptions(); len(vis) > 0 {
+			optName = vis[0].Name
+		}
+	}
+
+	unitColW := clamp(width/4, 14, 22)
+	statusColW := clamp(width/4, 14, 20)
+	effectColW := max(10, width-unitColW-statusColW-4)
+
+	rowCap := innerH - 1
+	if innerH >= 3 {
+		effHeader := m.text(textSharedOptEffectCol)
+		if optName != "" && !isGroup {
+			effHeader += " (" + optName + ")"
+		}
+		hdr := padDisplayRight(styleMuted.Render(truncateDisplay(m.text(textSharedUnitCol), unitColW)), unitColW+2) +
+			padDisplayRight(styleMuted.Render(truncateDisplay(m.text(textSharedPkgStatusCol), statusColW)), statusColW+2) +
+			styleMuted.Render(truncateDisplay(effHeader, effectColW))
+		out.WriteString(lipgloss.NewStyle().MaxWidth(width).Render(hdr) + "\n")
+		rowCap = innerH - 2
+	}
+
+	absorbing := m.ed().AbsorbingUnits(focal)
+	derivedOptUnits := m.ed().DerivedWarningOptionUnits(focal, optName)
+
+	showUnits := units
+	extra := 0
+	if len(units) > rowCap && rowCap > 1 {
+		showUnits = units[:rowCap-1]
+		extra = len(units) - len(showUnits)
+	} else if len(units) > rowCap {
+		showUnits = units[:rowCap]
+	}
+
+	for _, sc := range showUnits {
+		uName := sc.Name()
+		isOnDemandInactive := !sc.Install() && sc.InactiveUnit()
+		var unitCell string
+		if isOnDemandInactive {
+			unitCell = styleMuted.Render(truncateDisplay("○ "+uName, unitColW))
+		} else {
+			unitCell = styleLightText.Render(truncateDisplay("● "+uName, unitColW))
+		}
+
+		isGlobal := !isGroup && (focal == "" || focal == GlobalPkgName)
+		usesPkg := isGlobal
+		if !isGlobal && !isGroup && isRealPackage(focal) {
+			usesPkg = slices.Contains(absorbing, uName)
+			if !usesPkg {
+				usesPkg = sc.Preview().ActivePackages[focal]
+			}
+		}
+
+		var statusCell, effectCell string
+		switch {
+		case isGroup:
+			groupPkgs := make(map[string]bool)
+			if cur := m.currentTreeNode(); cur != nil {
+				collectSubtreePackages(cur, groupPkgs)
+			}
+			sharedCnt := 0
+			for gp := range groupPkgs {
+				if slices.Contains(m.ed().AbsorbingUnits(gp), uName) || sc.Preview().ActivePackages[gp] {
+					sharedCnt++
+				}
+			}
+			statusCell = styleMuted.Render(truncateDisplay(fmt.Sprintf("%d/%d", sharedCnt, len(groupPkgs)), statusColW))
+			effectCell = styleMuted.Render("—")
+		case isGlobal:
+			if isOnDemandInactive {
+				statusCell = styleMuted.Render(truncateDisplay("○ "+m.text(textSharedPkgOnDemand), statusColW))
+			} else {
+				statusCell = styleAccent.Render(truncateDisplay("◈ "+m.text(textSharedGlobalApplies), statusColW))
+			}
+		case !usesPkg:
+			statusCell = styleMuted.Render(truncateDisplay("─ "+m.text(textSharedPkgUnused), statusColW))
+			effectCell = styleMuted.Render("—")
+		case isOnDemandInactive:
+			statusCell = styleMuted.Render(truncateDisplay("○ "+m.text(textSharedPkgOnDemand), statusColW))
+		default:
+			statusCell = styleSuccess.Render(truncateDisplay("● "+m.text(textSharedPkgActive), statusColW))
+		}
+
+		if effectCell == "" {
+			if optName == "" {
+				effectCell = styleMuted.Render("—")
+			} else {
+				st := sc.State(focal, optName)
+				valStr := formatValue(sc.Get(focal, optName))
+				hasDerivedRisk := slices.Contains(derivedOptUnits, uName)
+				effectCell = m.formatSharedUnitEffect(optName, valStr, st.Provenance, hasDerivedRisk, effectColW)
+			}
+		}
+
+		row := padDisplayRight(unitCell, unitColW+2) +
+			padDisplayRight(statusCell, statusColW+2) +
+			effectCell
+		out.WriteString(lipgloss.NewStyle().MaxWidth(width).Render(row) + "\n")
+	}
+	if extra > 0 {
+		out.WriteString(styleMuted.Render("  "+m.textf(textMoreItems, extra)) + "\n")
+	}
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
+func (m *Model) formatSharedUnitEffect(optName, valStr string, prov config.Provenance, hasDerivedRisk bool, maxW int) string {
+	pair := fmt.Sprintf("%s = %s", optName, valStr)
+	switch prov {
+	case config.ProvenanceUnit:
+		tag := m.localized("[unit override wins]", "[本单元覆写 · 优先]")
+		return styleWarningBold.Render(truncateDisplay(pair+"  "+tag, maxW))
+	case config.ProvenanceExtends:
+		tag := m.localized("[unit extends wins]", "[单元继承 · 优先]")
+		return styleDropdown.Render(truncateDisplay(pair+"  "+tag, maxW))
+	case config.ProvenanceShared:
+		if hasDerivedRisk {
+			tag := m.localized("[shared · ⚠ overrides derived]", "[来自共享 · ⚠ 已覆盖派生默认]")
+			return styleWarningBold.Render(truncateDisplay(pair+"  "+tag, maxW))
+		}
+		tag := m.localized("[from shared]", "[来自共享]")
+		return styleAccentBold.Render(truncateDisplay(pair+"  "+tag, maxW))
+	case config.ProvenanceDerived:
+		tag := m.localized("[⚠ unit derived default]", "[⚠ 单元派生默认]")
+		return styleDropdown.Render(truncateDisplay(pair+"  "+tag, maxW))
+	case config.ProvenanceChip, config.ProvenanceToolchain:
+		tag := fmt.Sprintf("[%s]", prov)
+		return styleMuted.Render(truncateDisplay(pair+"  "+tag, maxW))
+	default:
+		if hasDerivedRisk {
+			tag := m.localized("[⚠ unit derived default]", "[⚠ 单元派生默认]")
+			return styleDropdown.Render(truncateDisplay(pair+"  "+tag, maxW))
+		}
+		tag := m.localized("[default · inherits shared]", "[默认 · 继承共享]")
+		return styleMuted.Render(truncateDisplay(pair+"  "+tag, maxW))
+	}
 }
 
 func (m *Model) activePackageCount() int {

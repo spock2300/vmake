@@ -524,6 +524,15 @@ func (c *ConfigFile) optionScope(unitName string, create bool) (optionScope, boo
 	if unitName == "" {
 		return optionScope{global: &c.Global, entries: &c.Entries, cleared: c.ClearedFields}, true
 	}
+	if unitName == SharedScopeName {
+		if c.Shared == nil {
+			if !create {
+				return optionScope{}, false
+			}
+			c.Shared = &SharedConfig{Entries: make(map[string]*EntryConfig)}
+		}
+		return optionScope{global: &c.Shared.Global, entries: &c.Shared.Entries, cleared: c.Shared.ClearedFields}, true
+	}
 	if create {
 		if c.Units == nil {
 			c.Units = make(map[string]*UnitConfig)

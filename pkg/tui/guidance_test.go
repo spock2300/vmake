@@ -280,7 +280,7 @@ func TestGuideFailedPreviewTreeSelection(t *testing.T) {
 	key(tea.KeyTab)
 	key(tea.KeyEnter)
 	key(tea.KeyTab)
-	if !m.ed().PreviewAvailable() || m.selectedPkg != "//app" || m.currentTreeNode().PkgName != "//app" || !strings.Contains(stripAnsi(m.View()), "Inactive (2)") {
+	if !m.ed().PreviewAvailable() || m.selectedPkg != "//app" || m.currentTreeNode().PkgName != "//app" || !strings.Contains(stripAnsi(m.View()), "[ ] can (1)") || strings.Contains(stripAnsi(m.View()), "Inactive") {
 		t.Fatal(m.View())
 	}
 }
@@ -490,15 +490,24 @@ func TestGuideFooterPreservesStatusAndShortcuts(t *testing.T) {
 		}
 	}
 	m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	mouseTestClickText(t, m, "i conditions")
+	if m.guidePage() != guideConditions {
+		t.Fatalf("click on guide bar 'i conditions' did not switch page: %v", m.guidePage())
+	}
 	mouseTestClickText(t, m, "v view")
 	if m.guidePage() != guideOptions {
-		t.Fatalf("click on guide bar did not switch page: %v", m.guidePage())
+		t.Fatalf("click on guide bar 'v view' did not switch page: %v", m.guidePage())
 	}
 }
 
 func TestGuideNavigate(t *testing.T) {
 	m := guideModel(t, guideInput(t))
 	view := stripAnsi(m.View())
+	if !strings.Contains(view, "Enable this module") || !strings.Contains(view, "canopen") {
+		t.Fatal(view)
+	}
+	m.Update(keyRunes("i"))
+	view = stripAnsi(m.View())
 	if !strings.Contains(view, "//app:bus") || !strings.Contains(view, "Conditions") {
 		t.Fatal(view)
 	}
@@ -514,6 +523,7 @@ func TestGuideNavigate(t *testing.T) {
 	if !strings.Contains(stripAnsi(m.View()), "canopen") {
 		t.Fatal(m.View())
 	}
+	m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if m.ed().Get("//can", "canopen") != true || m.isActivePkg("//can") {
 		t.Fatal("preconfiguration")

@@ -92,6 +92,9 @@ func TestGuidanceUndoPerUnit(t *testing.T) {
 	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Root: "//app"}, "two": {Root: "//app"}}}
 	s := guidanceSession(t, ctx)
 	for _, u := range s.Scopes() {
+		if u.IsShared() {
+			continue
+		}
 		a, err := u.Analyze(t.Context(), "//dep", true)
 		if err != nil || len(a.Suggestions) != 2 {
 			t.Fatal(a, err)

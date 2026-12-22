@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/storage"
@@ -116,6 +117,28 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 			return err
 		}
 		return fmt.Errorf("unit %q: %w", unit, err)
+	}
+
+	if resolved.MultiUnit && slices.ContainsFunc(opts.Overrides, func(o EphemeralOverride) bool { return o.Unit == config.SharedScopeName }) {
+		var sharedSets []SetItem
+		var rem []EphemeralOverride
+		for _, o := range opts.Overrides {
+			if o.Unit == config.SharedScopeName {
+				sharedSets = append(sharedSets, SetItem{Unit: config.SharedScopeName, Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw})
+			} else {
+				rem = append(rem, o)
+			}
+		}
+		tmpCtx := *root
+		tmpCtx.ResolvedConfig = resolved
+		if resolved.Leaf != nil {
+			tmpCtx.Config = resolved.Leaf.Clone()
+		}
+		if _, err := MutateConfig(&tmpCtx, ConfigMutation{Sets: sharedSets}); err != nil {
+			return nil, &OverrideError{Err: err}
+		}
+		resolved = tmpCtx.ResolvedConfig
+		opts.Overrides = rem
 	}
 
 	unitsByName := make(map[string]*RuntimeContext, len(resolved.Units))

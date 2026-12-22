@@ -432,6 +432,46 @@ func SetProjectDescriptionWithOverride(projectDir, overrideRef, text string) (st
 	return path, nil
 }
 
+func SaveProjectConfigAs(projectDir, dst string, leaf *ConfigFile) (string, string, error) {
+	dstSel, err := NormalizeConfigReference(dst)
+	if err != nil {
+		return "", "", err
+	}
+	dstPath := selectorToPath(projectDir, dstSel)
+	if err := ensureSafeConfigPath(projectDir, dstPath, true); err != nil {
+		return "", "", err
+	}
+	var cloned *ConfigFile
+	if leaf != nil {
+		cloned = leaf.Clone()
+	} else {
+		cloned = newConfigFile()
+	}
+	PruneEmptyEntries(cloned)
+	data, err := json.MarshalIndent(cloned, "", "  ")
+	if err != nil {
+		return "", "", err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0755); err != nil {
+		return "", "", err
+	}
+	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return "", "", fmt.Errorf("create config %s: %w", dstPath, err)
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(dstPath)
+		if writeErr != nil {
+			return "", "", fmt.Errorf("write config %s: %w", dstPath, writeErr)
+		}
+		return "", "", fmt.Errorf("close config %s: %w", dstPath, closeErr)
+	}
+	return dstSel, dstPath, nil
+}
+
 func CopyProjectConfig(projectDir, dst string) error {
 	_, err := CopyProjectConfigWithOverride(projectDir, "", dst)
 	return err

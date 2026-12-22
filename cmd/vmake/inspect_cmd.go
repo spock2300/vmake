@@ -121,6 +121,7 @@ type inspectData struct {
 	Packages               []inspectPackage             `json:"packages,omitempty"`
 	Graph                  []inspectEdge                `json:"graph"`
 	Units                  []inspectUnit                `json:"units,omitempty"`
+	InactiveUnits          []string                     `json:"inactiveUnits,omitempty"`
 	CompileDatabase        string                       `json:"compileDatabase"`
 	CompileDatabasePresent bool                         `json:"compileDatabasePresent"`
 	BuildReport            string                       `json:"buildReport"`
@@ -771,6 +772,7 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 		InstallManifest:        proj.InstallManifest,
 		Containers:             encodeContainers(proj.Containers),
 		Units:                  make([]inspectUnit, 0, len(proj.Units)),
+		InactiveUnits:          append([]string(nil), proj.InactiveUnits...),
 	}
 	diagnostics := make([]inspectDiagnostic, 0)
 	var visDiagnostics []inspectDiagnostic

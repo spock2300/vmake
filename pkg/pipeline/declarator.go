@@ -361,7 +361,9 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			}
 		}
 		if err != nil {
-			depUnits = depUnits[:previousDepCount]
+			if !c.collectAllErrors {
+				depUnits = depUnits[:previousDepCount]
+			}
 			if errors.Is(err, errCircularUnitDependency) {
 				return nil, err
 			}
@@ -408,9 +410,6 @@ func (c *unitDeclarator) crossUnitEnvFor(u *BuildUnitState, onDepUnit func(calle
 		return c.loadUnitTargets(unit)
 	}
 	cross.absentOutput = func(callerPkg string, callerTarget *api.Target, rawRef, outName string, err error) {
-		if len(c.plan.Opts.Units) == 0 {
-			return
-		}
 		if c.plan.absentOutputs == nil {
 			c.plan.absentOutputs = make(map[outputProbe]error)
 		}

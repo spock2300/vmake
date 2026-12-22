@@ -67,6 +67,9 @@ func (s *ConfigSession) Snapshot() *ConfigSession {
 		v.parent = &copy
 		v.undo = nil
 		v.draftLeaf = u.draftLeaf.Clone()
+		v.inheritedTiers = cloneConfigTiers(u.inheritedTiers)
+		v.inheritedCfg = u.inheritedCfg.Clone()
+		v.consumers = slices.Clone(u.consumers)
 		v.initialPresets = maps.Clone(u.initialPresets)
 		v.initialKConfigText = maps.Clone(u.initialKConfigText)
 		v.kconfigDraft = maps.Clone(u.kconfigDraft)

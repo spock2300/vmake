@@ -109,6 +109,120 @@ func (m *Model) refreshConditions() {
 	}
 }
 
+func (m *Model) triggerDirectToggle(pkg string) {
+	if !isRealPackage(pkg) || m.ed().IsShared() {
+		return
+	}
+	state := m.pkgState(pkg)
+	switch state {
+	case pkgStateUnwired:
+		m.statusNotice = m.textf(textUnwiredNotice, pkg)
+		return
+	case pkgStateMandatory:
+		m.statusNotice = m.text(textMandatoryNotice)
+		return
+	}
+	if !m.guide.enabled {
+		m.statusNotice = m.text(textMandatoryNotice)
+		return
+	}
+	wantActive := !m.isActivePkg(pkg)
+	analysis, err := m.ed().Analyze(context.Background(), pkg, wantActive)
+	if err != nil {
+		m.guide.trial = &trialView{message: err.Error()}
+		return
+	}
+	if analysis.Status == config.StatusManual {
+		m.statusNotice = m.text(textMandatoryNotice)
+		return
+	}
+	if sug, ok := m.uniqueDirectSuggestion(pkg, wantActive, analysis); ok {
+		if err := m.ed().ApplySuggestion(sug); err != nil {
+			m.guide.trial = &trialView{message: err.Error()}
+			return
+		}
+		prevFocus := m.focusArea
+		m.sess().RefreshUnitActivity()
+		m.refreshConditions()
+		m.guide.trial = nil
+		m.guide.back = nil
+		m.saved = false
+		m.statusNotice = ""
+		m.expandToPkg(pkg)
+		m.rebuildFlat()
+		if idx := m.findFlatPkg(pkg); idx >= 0 {
+			m.treeCursor = idx
+			m.selectCurrentNode()
+		}
+		if m.guide.pages == nil {
+			m.guide.pages = map[guideKey]guidePage{}
+		}
+		m.guide.pages[m.guideID()] = guideOptions
+		m.focusArea = prevFocus
+		m.ensureTreeCursorVisible()
+		return
+	}
+	m.guide.trial = &trialView{analysis: analysis}
+}
+
+func (m *Model) uniqueDirectSuggestion(pkg string, wantActive bool, analysis config.Analysis) (config.Suggestion, bool) {
+	if analysis.Status != config.StatusSuggestions {
+		return config.Suggestion{}, false
+	}
+	var unblocked []config.Suggestion
+	for _, s := range analysis.Suggestions {
+		if s.Blocked == "" {
+			unblocked = append(unblocked, s)
+		}
+	}
+	if len(unblocked) != 1 {
+		return config.Suggestion{}, false
+	}
+	sug := unblocked[0]
+	if sug.Impact.Before.Chip != sug.Impact.After.Chip || sug.Impact.Before.Toolchain != sug.Impact.After.Toolchain {
+		return config.Suggestion{}, false
+	}
+	if wantActive {
+		if len(sug.Impact.Removed) > 0 {
+			return config.Suggestion{}, false
+		}
+	} else {
+		if len(sug.Impact.Added) > 0 {
+			return config.Suggestion{}, false
+		}
+		callers := make(map[string]bool)
+		for _, e := range sug.Edits {
+			callers[e.Package] = true
+		}
+		if len(callers) > 1 {
+			return config.Suggestion{}, false
+		}
+		owned := m.activeSubtreeOf(pkg)
+		for _, rem := range sug.Impact.Removed {
+			if !owned[rem] {
+				return config.Suggestion{}, false
+			}
+		}
+	}
+	return sug, true
+}
+
+func (m *Model) activeSubtreeOf(pkg string) map[string]bool {
+	out := map[string]bool{pkg: true}
+	activeDeps := m.activePreview().ActiveDeps
+	queue := []string{pkg}
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		for _, dep := range activeDeps[cur] {
+			if !out[dep] {
+				out[dep] = true
+				queue = append(queue, dep)
+			}
+		}
+	}
+	return out
+}
+
 func (m *Model) publishGuide(undo bool) {
 	pkg := m.selectedPkg
 	var err error
@@ -126,6 +240,7 @@ func (m *Model) publishGuide(undo bool) {
 		m.guide.trial = &trialView{message: err.Error()}
 		return
 	}
+	m.sess().RefreshUnitActivity()
 	m.refreshConditions()
 	m.guide.trial = nil
 	m.guide.back = nil

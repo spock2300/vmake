@@ -114,7 +114,11 @@ func (m *Model) layout() screen {
 		s.confirm = m.confirmDialogLayout()
 		m.placeDialog(&s, s.confirm)
 		return s
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalSaveAs:
+		s.overlay = m.saveAsDialogLayout()
+		m.placeDialog(&s, s.overlay)
+		return s
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		m.fillOverlay(&s, kind)
 		m.placeDialog(&s, s.overlay)
 		return s
@@ -382,7 +386,14 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 	var out treeLayout
 	contentWidth := max(1, m.treePanelWidth()-2)
 	var b strings.Builder
-	b.WriteString(styleAccentBold.MaxWidth(contentWidth).Render(m.text(textPackages)) + "\n")
+	pkgHeader := m.text(textPackages)
+	switch m.treeFilter {
+	case filterWired:
+		pkgHeader += " [" + m.text(textFilterModeWired) + "]"
+	case filterActive:
+		pkgHeader += " [" + m.text(textFilterModeActive) + "]"
+	}
+	b.WriteString(styleAccentBold.MaxWidth(contentWidth).Render(pkgHeader) + "\n")
 
 	var topBar string
 	if m.filterActive {
@@ -423,10 +434,10 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 
 		isSelected := i == m.treeCursor
 		isFocused := m.focusArea == 0
-		isInactive := node.PkgName == InactiveGroupPkgName || (!node.IsGroup && m.isInactivePkg(node.PkgName))
+		isInactive := !node.IsGroup && m.isInactivePkg(node.PkgName)
 		isActiveNoOpt := !node.IsGroup && node.PkgName != GlobalPkgName && m.isActivePkg(node.PkgName) && !m.hasPkgConfig(node.PkgName)
 
-		icon, iconStyle := treeRowIconAndStyle(node, role, isSelected, isInactive, isActiveNoOpt)
+		icon, iconStyle := m.treeRowIconAndStyle(node, role, isInactive, isActiveNoOpt)
 
 		name := m.treeNodeLabel(node)
 
@@ -441,7 +452,7 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 		hasMod := !node.IsGroup && node.PkgName != "" && m.pkgHasModified(node.PkgName)
 		isHost := !node.IsGroup && m.isHostPkg(node.PkgName)
 
-		fixed := nodeFixedPrefixRunes(node)
+		fixed := m.nodeFixedPrefixCols(node)
 		hostLen := 0
 		if isHost {
 			hostLen = len(" [host]")
@@ -577,6 +588,10 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	var b strings.Builder
 	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(titleLine) + "\n")
 
+	if m.selectedPkg != "" && m.isUnwiredExport(m.selectedPkg) {
+		return m.unwiredExportLayout(m.selectedPkg, contentW)
+	}
+
 	if m.selectedPkg == "" {
 		if cur := m.currentTreeNode(); cur != nil && cur.IsGroup {
 			return m.groupSummaryLayout(cur, contentW)
@@ -598,11 +613,46 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 		b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(summaryLine) + "\n")
 		headerLines++
 	}
+	if m.ed().IsShared() && isRealPackage(m.selectedPkg) {
+		if m.egoGraphInnerHeight(contentH) <= 0 {
+			units := m.ed().AbsorbingUnits(m.selectedPkg)
+			unitList := m.localized("(none)", "（无）")
+			if len(units) > 0 {
+				unitList = strings.Join(units, ", ")
+			}
+			absLine := styleMuted.Render(truncateDisplay(m.textf(textSharedAbsorbedBy, unitList), contentW))
+			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(absLine) + "\n")
+			headerLines++
+		}
+		if warnUnits := m.ed().DerivedWarningUnits(m.selectedPkg); len(warnUnits) > 0 {
+			warnLine := styleWarningBold.Render(truncateDisplay(m.textf(textSharedDerivedRisk, strings.Join(warnUnits, ", ")), contentW))
+			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(warnLine) + "\n")
+			headerLines++
+		}
+	}
+
+	if isRealPackage(m.selectedPkg) {
+		if desc := m.pkgDescriptions[m.selectedPkg]; desc != "" {
+			descLine := styleMuted.Render(truncateDisplay(desc, contentW))
+			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(descLine) + "\n")
+			headerLines++
+		}
+		if m.pkgState(m.selectedPkg) == pkgStateInactive {
+			preLine := styleMuted.Render(truncateDisplay(m.text(textInactivePreconfig), contentW))
+			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(preLine) + "\n")
+			headerLines++
+		}
+	}
 
 	visible := m.visibleOptions()
 	hasKConfig := m.hasKConfig()
 
-	if len(visible) == 0 && !hasKConfig && !m.hasAdvancedToggleRow() {
+	if len(visible) == 0 && !hasKConfig && !m.hasAdvancedToggleRow() && !m.hasEnableToggleRow() {
+		if isRealPackage(m.selectedPkg) && m.guide.enabled && m.isActivePkg(m.selectedPkg) {
+			if e, err := m.guide.explain[m.ed().Name()].Explain(m.selectedPkg); err == nil && len(e.Path) > 0 {
+				b.WriteString(styleMuted.Render("↳ "+strings.Join(e.Path, " → ")) + "\n")
+			}
+		}
 		b.WriteString(m.text(textNoOptions))
 		out.content = b.String()
 		return out
@@ -648,6 +698,45 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 
 	out.content = strings.TrimSuffix(b.String(), "\n")
 	return out
+}
+
+func (m *Model) unwiredExportLayout(pkgID string, contentW int) optionLayout {
+	prev := m.exportedPreviews[pkgID]
+	title := m.text(textUnwiredTitle) + " · " + pkgID
+	badge := styleMuted.Render("[" + m.text(textUnwiredBadge) + "]")
+	titleLine := styleAccentBold.Render(title)
+	if lipgloss.Width(titleLine)+2+lipgloss.Width(badge) <= contentW {
+		titleLine += lipgloss.PlaceHorizontal(contentW-lipgloss.Width(titleLine), lipgloss.Right, badge)
+	}
+	var b strings.Builder
+	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(titleLine) + "\n")
+	if prev.Description != "" {
+		b.WriteString("  " + styleMuted.Render(truncateDisplay(prev.Description, max(1, contentW-2))) + "\n")
+	}
+	b.WriteString("\n  " + styleMutedBold.Render(m.text(textUnwiredGuideLabel)) + "\n")
+	snippet := prev.AddSnippet
+	if snippet == "" {
+		snippet = fmt.Sprintf("p.AddRequires(%q)", pkgID)
+	}
+	b.WriteString("    " + styleSuccess.Bold(true).Render(snippet) + "\n")
+	if prev.Err != nil {
+		b.WriteString("\n  " + styleDangerBold.Render(prev.Err.Error()) + "\n")
+	} else if len(prev.Options) > 0 {
+		b.WriteString("\n  " + styleMutedBold.Render(m.text(textUnwiredOptionsLabel)+":") + "\n")
+		for _, item := range groupAndSortOptions(prev.Options) {
+			defStr := formatValue(item.Opt.Default())
+			desc := item.Opt.Description()
+			line := fmt.Sprintf("    • %s (%s = %s)", item.Name, item.Opt.Type(), defStr)
+			if desc != "" {
+				line += " — " + desc
+			}
+			b.WriteString(styleMuted.Render(truncateDisplay(line, contentW)) + "\n")
+		}
+	} else {
+		b.WriteString("\n  " + styleMuted.Render(m.text(textNoOptions)) + "\n")
+	}
+	b.WriteString("\n  " + styleMuted.Render(truncateDisplay(m.text(textUnwiredReadOnlyNote), max(1, contentW-2))))
+	return optionLayout{content: b.String()}
 }
 
 func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
@@ -731,7 +820,7 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 func (m *Model) gutterRoles() []gutterRole {
 	roles := make([]gutterRole, len(m.flat))
 	focal := m.selectedPkg
-	if len(m.flat) == 0 || !isRealPackage(focal) || !m.activityKnown() {
+	if len(m.flat) == 0 || m.ed().IsShared() || !isRealPackage(focal) || !m.activityKnown() {
 		return roles
 	}
 	for i, node := range m.flat {
@@ -791,16 +880,13 @@ func gutterRoleStyle(role gutterRole) *lipgloss.Style {
 	}
 }
 
-func treeRowIconAndStyle(node *TreeNode, role gutterRole, isSelected, isInactive, isActiveNoOpt bool) (string, *lipgloss.Style) {
+func (m *Model) treeRowIconAndStyle(node *TreeNode, role gutterRole, isInactive, isActiveNoOpt bool) (string, *lipgloss.Style) {
 	roleStyle := gutterRoleStyle(role)
+	icon := m.nodeIconString(node)
 	switch {
 	case node.PkgName == GlobalPkgName:
-		return "◈", &styleAccentBold
-	case len(node.Children) > 0:
-		icon := "▸"
-		if node.Expanded {
-			icon = "▾"
-		}
+		return icon, &styleAccentBold
+	case node.IsGroup:
 		if roleStyle != nil {
 			return icon, roleStyle
 		}
@@ -808,24 +894,30 @@ func treeRowIconAndStyle(node *TreeNode, role gutterRole, isSelected, isInactive
 			return icon, &styleInactiveDim
 		}
 		return icon, &styleLightText
-	case role == gutterFocal || isSelected:
-		return "◆", &styleAccentBold
-	case role == gutterUpstream:
-		return "◀", roleStyle
-	case role == gutterDownstream:
-		return "▶", roleStyle
-	case role == gutterUpstreamInactive:
-		return "◁", roleStyle
-	case role == gutterDownstreamInactive:
-		return "▷", roleStyle
-	case isInactive:
-		return "◌", &styleInactiveDim
-	case isActiveNoOpt:
-		return "○", &styleNoOptIcon
-	case node.IsExternal:
-		return "○", &styleCyanMid
 	default:
-		return "●", &styleSuccess
+		switch m.pkgState(node.PkgName) {
+		case pkgStateUnwired, pkgStateInactive:
+			if roleStyle != nil {
+				return icon, roleStyle
+			}
+			return icon, &styleInactiveDim
+		case pkgStateActiveOptional:
+			if roleStyle != nil {
+				return icon, roleStyle
+			}
+			return icon, &styleSuccess
+		default:
+			if roleStyle != nil {
+				return icon, roleStyle
+			}
+			if isActiveNoOpt {
+				return icon, &styleNoOptIcon
+			}
+			if node.IsExternal {
+				return icon, &styleCyanMid
+			}
+			return icon, &styleSuccess
+		}
 	}
 }
 

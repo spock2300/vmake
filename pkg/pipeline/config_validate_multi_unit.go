@@ -16,13 +16,31 @@ func validateMultiUnitConfigStrict(ctx *RuntimeContext, access toolchainAccess) 
 
 func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator, includeVisibility bool) []string {
 	var issues []string
-	for _, uName := range plan.Active {
+	if plan.MultiUnit {
+		if _, err := plan.deliveryUnits(); err != nil {
+			return []string{err.Error()}
+		}
+	}
+	unitsForOptions := plan.Active
+	if plan.MultiUnit && len(plan.Opts.Units) == 0 && plan.Resolved != nil {
+		unitsForOptions = plan.Resolved.UnitOrder
+	}
+	for _, uName := range unitsForOptions {
 		u := plan.Units[uName]
 		if u == nil {
 			continue
 		}
 		for _, iss := range validateUnitOptionsStrict(u.Ctx, u.Spec, u.Conf.needed) {
 			issues = append(issues, fmt.Sprintf("unit %s: %s", uName, iss))
+		}
+	}
+
+	if plan.MultiUnit && decl == nil {
+		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.draftCheck
+		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true, strictDraft: strictDraft})
+		if err := plan.resolveActiveClosure(decl); err != nil {
+			issues = append(issues, err.Error())
+			return issues
 		}
 	}
 

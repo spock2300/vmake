@@ -41,6 +41,45 @@ func NewDependencyIndex(deps map[string][]string, visit func(string, func(string
 	return idx
 }
 
+func (idx *DependencyIndex) UnconditionalReachable(roots []string, active map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(roots))
+	queue := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if r == "" || (len(active) > 0 && !active[r]) || out[r] {
+			continue
+		}
+		out[r] = true
+		queue = append(queue, r)
+	}
+	if idx == nil {
+		return out
+	}
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		for _, d := range idx.outgoing[cur] {
+			if out[d.to] || (len(active) > 0 && !active[d.to]) {
+				continue
+			}
+			uncond := len(d.alternatives) == 0 || slices.ContainsFunc(d.alternatives, func(alt declaration) bool {
+				res, err := api.BindCondition(alt.condition, nil, nil)
+				return err == nil && res.Op == "" && alt.branch == ""
+			})
+			if uncond {
+				out[d.to] = true
+				queue = append(queue, d.to)
+			}
+		}
+	}
+	return out
+}
+
+func (u *ScopeSession) UnconditionalActivePackages() map[string]bool {
+	if u == nil {
+		return nil
+	}
+	return u.explanationIndex().UnconditionalReachable(u.preview.Roots, u.preview.ActivePackages)
+}
+
 type Explanation struct {
 	Unit       string             `json:"unit"`
 	Package    string             `json:"package"`
@@ -109,10 +148,11 @@ func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
 }
 
 type ExplanationView struct {
-	scope   *ScopeSession
-	ec      *EffectiveConfig
-	index   *DependencyIndex
-	reasons map[*dependency]DependencyReason
+	scope         *ScopeSession
+	ec            *EffectiveConfig
+	index         *DependencyIndex
+	reasons       map[*dependency]DependencyReason
+	unconditional map[string]bool
 }
 
 func (v *ExplanationView) Refresh(u *ScopeSession) {
@@ -129,6 +169,11 @@ func (v *ExplanationView) Refresh(u *ScopeSession) {
 			v.reasons[d] = u.reason(d)
 		}
 	}
+	v.unconditional = v.index.UnconditionalReachable(u.preview.Roots, u.preview.ActivePackages)
+}
+
+func (v *ExplanationView) IsUnconditionalActive(pkg string) bool {
+	return v != nil && v.unconditional[pkg]
 }
 
 func (v *ExplanationView) Explain(pkg string) (Explanation, error) {

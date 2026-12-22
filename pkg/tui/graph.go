@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -234,11 +235,58 @@ func buildDepGraph(packages []config.WorkbenchPackage, deps map[string][]string)
 	return result
 }
 
-func (m *Model) allKnownPackages() []string {
+func (m *Model) isDelegatedToShared(sc *config.ScopeSession, pkgName string) bool {
+	if sc == nil || sc.IsShared() || !isRealPackage(pkgName) || !m.isMultiUnit() {
+		return false
+	}
+	sharedSc := m.sess().Scope(config.SharedScopeName)
+	if sharedSc == nil || sharedSc.AllowedPackages() == nil || !sharedSc.AllowsPackage(pkgName) {
+		return false
+	}
+	for optName := range sc.Options[pkgName] {
+		st := sc.State(pkgName, optName)
+		if st.LeafExplicit || st.LeafCleared || st.Provenance == config.ProvenanceUnit || st.Provenance == config.ProvenanceExtends {
+			return false
+		}
+	}
+	if sc.PkgHasModified(pkgName) {
+		return false
+	}
+	return true
+}
+
+func (m *Model) buildScopeDepGraph() []*TreeNode {
+	sc := m.ed()
+	if sc == nil || sc.AllowedPackages() == nil {
+		return buildDepGraph(m.packages, m.deps)
+	}
+	var filteredPkgs []config.WorkbenchPackage
+	for _, p := range m.packages {
+		if sc.AllowsPackage(p.Name) && !m.isDelegatedToShared(sc, p.Name) {
+			filteredPkgs = append(filteredPkgs, p)
+		}
+	}
+	filteredDeps := make(map[string][]string)
+	for from, list := range m.deps {
+		if !sc.AllowsPackage(from) || m.isDelegatedToShared(sc, from) {
+			continue
+		}
+		var kept []string
+		for _, to := range list {
+			if sc.AllowsPackage(to) && !m.isDelegatedToShared(sc, to) {
+				kept = append(kept, to)
+			}
+		}
+		filteredDeps[from] = kept
+	}
+	return buildDepGraph(filteredPkgs, filteredDeps)
+}
+
+func (m *Model) knownPackagesForScope(sc *config.ScopeSession) []string {
 	seen := make(map[string]bool)
 	var out []string
 	add := func(name string) {
-		if !isRealPackage(name) || seen[name] {
+		if !isRealPackage(name) || seen[name] || !sc.AllowsPackage(name) || m.isDelegatedToShared(sc, name) {
 			return
 		}
 		seen[name] = true
@@ -253,17 +301,24 @@ func (m *Model) allKnownPackages() []string {
 			add(to)
 		}
 	}
-	for pkg := range m.ed().Options {
+	for pkg := range sc.Options {
 		add(pkg)
 	}
-	for pkg := range m.ed().KConfigs {
+	for pkg := range sc.KConfigs {
 		add(pkg)
 	}
 	slices.Sort(out)
 	return out
 }
 
+func (m *Model) allKnownPackages() []string {
+	return m.knownPackagesForScope(m.ed())
+}
+
 func (m *Model) activityKnown() bool {
+	if m.ed().IsShared() {
+		return true
+	}
 	return !m.guide.enabled || m.ed().PreviewAvailable()
 }
 
@@ -274,6 +329,9 @@ func (m *Model) isActivePkg(name string) bool {
 	if !isRealPackage(name) || !m.activityKnown() {
 		return false
 	}
+	if m.ed().IsShared() {
+		return m.ed().AllowsPackage(name)
+	}
 	prev := m.activePreview()
 	if len(prev.ActivePackages) == 0 && !m.guide.enabled {
 		return true
@@ -281,7 +339,55 @@ func (m *Model) isActivePkg(name string) bool {
 	return prev.ActivePackages[name]
 }
 
+func (m *Model) isWiredPkg(name string) bool {
+	if !isRealPackage(name) {
+		return false
+	}
+	if m.ed().AllowedPackages() != nil {
+		return m.ed().AllowsPackage(name)
+	}
+	return m.wiredPkgSet[name]
+}
+
+func (m *Model) isUnwiredExport(name string) bool {
+	if !isRealPackage(name) || m.ed().IsShared() {
+		return false
+	}
+	return m.exportedPkgSet[name] && !m.isWiredPkg(name)
+}
+
+func (m *Model) pkgState(name string) pkgState {
+	if name == GlobalPkgName {
+		return pkgStateMandatory
+	}
+	if m.isUnwiredExport(name) {
+		return pkgStateUnwired
+	}
+	if !m.activityKnown() || m.ed().IsShared() {
+		return pkgStateMandatory
+	}
+	if !m.isActivePkg(name) {
+		return pkgStateInactive
+	}
+	if m.guide.enabled {
+		if view := m.guide.explain[m.ed().Name()]; view != nil {
+			if view.IsUnconditionalActive(name) {
+				return pkgStateMandatory
+			}
+			return pkgStateActiveOptional
+		}
+		if m.ed().UnconditionalActivePackages()[name] {
+			return pkgStateMandatory
+		}
+		return pkgStateActiveOptional
+	}
+	return pkgStateMandatory
+}
+
 func (m *Model) isInactivePkg(name string) bool {
+	if m.isUnwiredExport(name) {
+		return true
+	}
 	return m.activityKnown() && !m.isActivePkg(name)
 }
 
@@ -505,6 +611,32 @@ func compactRemoteGroupChains(nodes []*TreeNode, depth int) []*TreeNode {
 	return nodes
 }
 
+func (m *Model) subtreeHasActivePkg(node *TreeNode) bool {
+	if node == nil {
+		return false
+	}
+	if !node.IsGroup && isRealPackage(node.PkgName) && m.isActivePkg(node.PkgName) {
+		return true
+	}
+	for _, c := range node.Children {
+		if m.subtreeHasActivePkg(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Model) setDefaultExternalDirExpansion(nodes []*TreeNode) {
+	for _, n := range nodes {
+		if len(n.Children) > 0 {
+			m.setDefaultExternalDirExpansion(n.Children)
+			if n.IsGroup && n.ContainerID == "" {
+				n.Expanded = m.subtreeHasActivePkg(n)
+			}
+		}
+	}
+}
+
 func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLayer map[string]int) *TreeNode {
 	pkgSet := make(map[string]bool, len(pkgs))
 	hasRootPkg := false
@@ -532,6 +664,7 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 	subChildren := trieRoot.toTreeNodes(pkgSet, containerID, 1)
 	adjustRemoteDepths(subChildren, 1, remoteLayer)
 	subChildren = compactRemoteGroupChains(subChildren, 1)
+	m.setDefaultExternalDirExpansion(subChildren)
 	children = append(children, subChildren...)
 	setChildPrefixes(children)
 
@@ -548,9 +681,6 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 }
 
 func (m *Model) buildWorkbenchTree() []*TreeNode {
-	expandedStates := make(map[string]bool)
-	collectExpandedGroupStates(m.tree, expandedStates)
-
 	prev := m.activePreview()
 	rootMap := make(map[string]bool, len(prev.Roots))
 	for _, r := range prev.Roots {
@@ -571,20 +701,12 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 		Depth:    0,
 	})
 
-	var inactivePkgs []string
-	seenInactive := make(map[string]bool)
-	markInactive := func(name string) {
-		if name == "" || seenInactive[name] {
-			return
-		}
-		seenInactive[name] = true
-		inactivePkgs = append(inactivePkgs, name)
-	}
-
 	var localChildren []*TreeNode
 	for _, name := range sortedLocals {
-		if m.isInactivePkg(name) {
-			markInactive(name)
+		if !m.ed().AllowsPackage(name) || m.isDelegatedToShared(m.ed(), name) {
+			continue
+		}
+		if m.treeFilter == filterActive && m.isInactivePkg(name) {
 			continue
 		}
 		if m.hideEmptyPkgs && !m.hasPkgConfig(name) {
@@ -610,78 +732,41 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	}
 
 	allPkgs := m.allKnownPackages()
-	activeByContainer := make(map[string][]string)
+	byContainer := make(map[string][]string)
+	seenInContainer := make(map[string]bool)
 	for _, name := range allPkgs {
 		if m.localPkgSet[name] {
 			continue
 		}
-		if m.isInactivePkg(name) {
-			markInactive(name)
+		if m.treeFilter == filterActive && m.isInactivePkg(name) {
 			continue
 		}
 		if m.hideEmptyPkgs && !m.hasPkgConfig(name) {
 			continue
 		}
 		cID := m.containerOf(name)
-		activeByContainer[cID] = append(activeByContainer[cID], name)
+		byContainer[cID] = append(byContainer[cID], name)
+		seenInContainer[name] = true
 	}
-
-	if len(activeByContainer) > 0 {
-		remoteLayer := computeAllPkgLayers(effectiveDeps)
-		for _, cID := range slices.Sorted(maps.Keys(activeByContainer)) {
-			result = append(result, m.buildContainerNode(cID, activeByContainer[cID], remoteLayer))
-		}
-	}
-
-	var inactiveFiltered []string
-	for _, name := range inactivePkgs {
-		if m.hideEmptyPkgs && !m.hasPkgConfig(name) {
-			continue
-		}
-		inactiveFiltered = append(inactiveFiltered, name)
-	}
-	if len(inactiveFiltered) > 0 {
-		shortNames := disambiguatedPkgNames(allPkgs, m.localPkgSet)
-		slices.SortStableFunc(inactiveFiltered, func(a, b string) int {
-			if cfgA, cfgB := m.hasPkgConfig(a), m.hasPkgConfig(b); cfgA != cfgB {
-				if cfgA {
-					return -1
-				}
-				return 1
+	if !m.ed().IsShared() && m.treeFilter == filterAll {
+		for _, expPkg := range m.exportedPackages {
+			if seenInContainer[expPkg] || !m.isUnwiredExport(expPkg) || m.isDelegatedToShared(m.ed(), expPkg) {
+				continue
 			}
-			if locA, locB := m.localPkgSet[a], m.localPkgSet[b]; locA != locB {
-				if locA {
-					return -1
-				}
-				return 1
-			}
-			return cmp.Or(cmp.Compare(m.optCounts[b], m.optCounts[a]), cmp.Compare(shortNames[a], shortNames[b]))
-		})
-
-		inactiveGroup := &TreeNode{
-			Name:     "Inactive",
-			PkgName:  InactiveGroupPkgName,
-			Expanded: false,
-			IsGroup:  true,
-			Depth:    0,
+			cID := m.containerOf(expPkg)
+			byContainer[cID] = append(byContainer[cID], expPkg)
+			seenInContainer[expPkg] = true
 		}
-		for _, name := range inactiveFiltered {
-			lbl := shortNames[name]
-			if lbl == "" {
-				lbl = name
-			}
-			inactiveGroup.Children = append(inactiveGroup.Children, &TreeNode{
-				Name:       lbl,
-				PkgName:    name,
-				IsExternal: !m.localPkgSet[name],
-				Depth:      1,
-			})
-		}
-		setChildPrefixes(inactiveGroup.Children)
-		result = append(result, inactiveGroup)
 	}
 
-	applyExpandedGroupStates(result, expandedStates)
+	if len(byContainer) > 0 {
+		remoteLayer := computeAllPkgLayers(m.deps)
+		for _, cID := range slices.Sorted(maps.Keys(byContainer)) {
+			result = append(result, m.buildContainerNode(cID, byContainer[cID], remoteLayer))
+		}
+	}
+
+	applyExpandedGroupStates(result, m.userExpanded)
 	return result
 }
 
@@ -707,6 +792,49 @@ func adjustRemoteDepths(nodes []*TreeNode, depth int, remoteLayer map[string]int
 		n.Depth = depth
 		adjustRemoteDepths(n.Children, depth+1, remoteLayer)
 	}
+}
+
+func (m *Model) nodeIconString(node *TreeNode) string {
+	switch {
+	case node == nil:
+		return " "
+	case node.PkgName == GlobalPkgName:
+		return "◈"
+	case node.IsGroup:
+		if node.Expanded {
+			return "▾"
+		}
+		return "▸"
+	default:
+		var stateIcon string
+		switch m.pkgState(node.PkgName) {
+		case pkgStateActiveOptional:
+			stateIcon = "[x]"
+		case pkgStateInactive:
+			stateIcon = "[ ]"
+		case pkgStateUnwired:
+			stateIcon = "◌"
+		default:
+			stateIcon = "●"
+		}
+		if len(node.Children) > 0 {
+			if node.Expanded {
+				return "▾ " + stateIcon
+			}
+			return "▸ " + stateIcon
+		}
+		return stateIcon
+	}
+}
+
+func (m *Model) nodeFixedPrefixCols(node *TreeNode) int {
+	indentLen := 0
+	if node.Depth > 0 {
+		indentLen = (node.Depth - 1) * 2
+	}
+	prefixLen := utf8.RuneCountInString(node.Prefix)
+	iconLen := utf8.RuneCountInString(m.nodeIconString(node))
+	return indentLen + prefixLen + iconLen + 1
 }
 
 func nodeFixedPrefixRunes(node *TreeNode) int {
@@ -939,6 +1067,20 @@ func (m *Model) jumpToGraphNeighbor(targetPkg string, pushHistory bool) bool {
 	}
 	prevPkg := m.selectedPkg
 	if !m.jumpToMatch(targetPkg, "") {
+		if m.isDelegatedToShared(m.ed(), targetPkg) {
+			for i, sc := range m.sess().Scopes() {
+				if sc.IsShared() {
+					m.SwitchScope(i)
+					if m.jumpToMatch(targetPkg, "") {
+						m.upEdgeIdx = 0
+						m.downEdgeIdx = 0
+						m.downEdgeSelected = false
+						return true
+					}
+					break
+				}
+			}
+		}
 		return false
 	}
 	if pushHistory && prevPkg != "" && prevPkg != targetPkg && !isSyntheticGroupPkg(prevPkg) {
@@ -951,6 +1093,9 @@ func (m *Model) jumpToGraphNeighbor(targetPkg string, pushHistory bool) bool {
 }
 
 func (m *Model) stepUpstream() bool {
+	if m.ed().IsShared() {
+		return false
+	}
 	ego := m.egoGraphData()
 	if len(ego.Upstream) == 0 || ego.ActiveUpstream < 0 {
 		return false
@@ -959,6 +1104,9 @@ func (m *Model) stepUpstream() bool {
 }
 
 func (m *Model) stepDownstream() bool {
+	if m.ed().IsShared() {
+		return false
+	}
 	ego := m.egoGraphData()
 	if ego.IsGlobal {
 		if len(ego.Downstream) == 0 || ego.ActiveDownstream < 0 {

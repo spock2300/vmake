@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"maps"
 	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -10,6 +11,8 @@ import (
 
 type navigation struct {
 	tree                         []*TreeNode
+	userExpanded                 map[string]bool
+	treeFilter                   treeFilterMode
 	node, option                 string
 	focus, treeOff, optOff, near int
 	advanced, hideEmpty          bool
@@ -20,7 +23,21 @@ type navigation struct {
 }
 
 func (m *Model) position() navigation {
-	n := navigation{tree: m.tree, focus: m.focusArea, treeOff: m.treeOff, optOff: m.optOff, near: m.optCursor, advanced: m.showAdvanced, hideEmpty: m.hideEmptyPkgs, history: m.navHistory, up: m.upEdgeIdx, down: m.downEdgeIdx, downSelected: m.downEdgeSelected}
+	n := navigation{
+		tree:         m.tree,
+		userExpanded: maps.Clone(m.userExpanded),
+		treeFilter:   m.treeFilter,
+		focus:        m.focusArea,
+		treeOff:      m.treeOff,
+		optOff:       m.optOff,
+		near:         m.optCursor,
+		advanced:     m.showAdvanced,
+		hideEmpty:    m.hideEmptyPkgs,
+		history:      m.navHistory,
+		up:           m.upEdgeIdx,
+		down:         m.downEdgeIdx,
+		downSelected: m.downEdgeSelected,
+	}
 	if cur := m.currentTreeNode(); cur != nil {
 		n.node = cur.PkgName
 	}
@@ -31,10 +48,12 @@ func (m *Model) position() navigation {
 
 func (m *Model) restorePosition(n navigation) {
 	m.tree = n.tree
+	m.userExpanded = maps.Clone(n.userExpanded)
+	m.treeFilter = n.treeFilter
 	m.showAdvanced, m.hideEmptyPkgs = n.advanced, n.hideEmpty
 	m.navHistory, m.upEdgeIdx, m.downEdgeIdx, m.downEdgeSelected = n.history, n.up, n.down, n.downSelected
 	if m.tree == nil && !m.focusActive() {
-		m.tree = buildDepGraph(m.packages, m.deps)
+		m.rebuildScopeTree()
 	}
 	m.rebuildFlat()
 	m.treeCursor = max(0, m.findFlatIndex(func(node *TreeNode) bool { return node.PkgName == n.node }))
@@ -50,12 +69,12 @@ func (m *Model) restorePosition(n navigation) {
 func (m *Model) locateOption(name string, near int) {
 	rows := m.optionRowIndices()
 	if i := slices.IndexFunc(rows.visible, func(item OptionItem) bool { return item.Name == name }); i >= 0 {
-		m.optCursor = i
+		m.optCursor = rows.optionBase + i
 		return
 	}
 	total := rows.total
 	if name != "" {
-		total = len(rows.visible)
+		total = rows.optionBase + len(rows.visible)
 	}
 	if total == 0 {
 		m.optCursor = 0
@@ -66,9 +85,9 @@ func (m *Model) locateOption(name string, near int) {
 }
 
 func (m *Model) selectedOptionName() string {
-	items := m.visibleOptions()
-	if m.optCursor >= 0 && m.optCursor < len(items) {
-		return items[m.optCursor].Name
+	rows := m.optionRowIndices()
+	if item, ok := rows.optionAt(m.optCursor); ok {
+		return item.Name
 	}
 	return ""
 }
@@ -88,27 +107,37 @@ func (m *Model) chooseSearchResult() {
 	if cur == nil || cur.IsGroup {
 		return
 	}
-	pkg, opt := cur.PkgName, m.matchedOptionIn(cur.PkgName, m.filterInput)
+	targetScope := cur.ScopeName
+	pkg, opt := cur.PkgName, m.matchedOptionInScope(targetScope, cur.PkgName, m.filterInput)
 	m.endSearch()
+	if targetScope != "" {
+		m.switchToScopeByName(targetScope)
+	}
 	m.jumpToMatch(pkg, opt)
 }
 
 func (m *Model) activateTree() {
-	if cur := m.currentTreeNode(); cur != nil && len(cur.Children) > 0 {
+	if cur := m.currentTreeNode(); cur != nil && len(cur.Children) > 0 && cur.IsGroup {
 		cur.Expanded = !cur.Expanded
+		m.recordGroupExpanded(cur.PkgName, cur.Expanded)
 		m.rebuildFlat()
 		m.ensureTreeCursorVisible()
-	} else if !m.isGroupSelected() {
+	} else if !m.isGroupSelected() && !m.isUnwiredExport(m.selectedPkg) {
 		m.focusArea = 1
 	}
 }
 
 func (m *Model) activateOption() (tea.Model, tea.Cmd) {
+	if m.isUnwiredExport(m.selectedPkg) {
+		return m, nil
+	}
 	rows := m.optionRowIndices()
 	if m.optCursor < 0 || m.optCursor >= rows.total {
 		return m, nil
 	}
 	switch m.optCursor {
+	case rows.enableToggleIdx:
+		m.triggerDirectToggle(m.selectedPkg)
 	case rows.advToggleIdx:
 		m.toggleAdvanced()
 	case rows.menuconfigIdx:
@@ -121,14 +150,13 @@ func (m *Model) activateOption() (tea.Model, tea.Cmd) {
 		m.saved = false
 		return m, m.runMenuconfig(entries[0])
 	default:
-		if m.optCursor < len(rows.visible) {
-			item := rows.visible[m.optCursor]
+		if item, ok := rows.optionAt(m.optCursor); ok {
 			if item.Opt.Type() == api.OptionChoice && len(item.Opt.Values()) > 1 {
 				m.openChoiceOverlay(item.Name, item.Opt.Values())
 				return m, nil
 			}
 		}
-		m.handleOptionAction(rows.visible, rows.presetIdx, false, "enter")
+		m.handleOptionAction(rows, false, "enter")
 	}
 	return m, nil
 }

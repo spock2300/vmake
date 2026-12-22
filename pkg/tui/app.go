@@ -121,7 +121,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.trialAction(msg.String())
 	case modalConfirmQuit:
 		return m.confirmAction(msg.String())
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalSaveAs:
+		return m.handleSaveAsKey(msg)
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return m.handleOverlayKey(msg)
 	case modalReadOnly:
 		return m.handleReadOnlyKey(msg)
@@ -142,7 +144,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleReadOnlyKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "q", "esc", "ctrl+c":
+	case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "P", "q", "esc", "ctrl+c":
 	default:
 		return m, nil
 	}
@@ -153,6 +155,9 @@ func (m *Model) handleReadOnlyKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if msg.String() != " " {
+		m.statusNotice = ""
+	}
 	if m.guide.enabled && m.disabledReason() == "" {
 		switch msg.String() {
 		case "e":
@@ -201,7 +206,7 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.isMultiUnit() && len(m.sess().Scopes()) > 0 {
 			var values []string
 			for i, scope := range m.sess().Scopes() {
-				values = append(values, fmt.Sprintf("%d: %s", i+1, scope.Name()))
+				values = append(values, m.scopeOverlayLabel(i, scope))
 			}
 			m.openListOverlay(overlayScopes, "", values, m.sess().ActiveIndex())
 		}
@@ -252,6 +257,15 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.startDescriptionEdit()
 		}
 		return m, nil
+	case "P":
+		m.openProfileSwitcher()
+		return m, nil
+	case "S":
+		m.openSaveAsDialog()
+		return m, nil
+	case "f":
+		m.cycleTreeFilter()
+		return m, nil
 	case "a":
 		m.toggleAdvanced()
 		return m, nil
@@ -289,11 +303,14 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.endSearch()
 				return m, nil
 			}
-			pkg, opt := m.findFirstMatch(query)
+			scopeIdx, pkg, opt := m.findFirstGlobalMatch(query)
 			if pkg == "" {
 				return m, nil
 			}
 			m.endSearch()
+			if scopeIdx >= 0 && scopeIdx != m.sess().ActiveIndex() {
+				m.SwitchScope(scopeIdx)
+			}
 			m.jumpToMatch(pkg, opt)
 		} else {
 			m.filterActive = false
@@ -301,7 +318,13 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if len(m.flat) > 0 {
 				ed := m.ed()
 				m.treeCursor = max(0, m.findFlatIndex(func(n *TreeNode) bool {
-					return nodeDirectMatch(n, query, ed.Options, ed.GlobalOptions)
+					sc := ed
+					if n.ScopeName != "" {
+						if target := m.sess().Scope(n.ScopeName); target != nil {
+							sc = target
+						}
+					}
+					return nodeDirectMatchWithDesc(n, query, sc.Options, sc.GlobalOptions, m.pkgDescriptions)
 				}))
 				m.selectCurrentNode()
 				m.ensureTreeCursorVisible()
@@ -346,7 +369,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	switch kind {
 	case modalConfirmQuit:
 		return m.handleConfirmMouse(msg, s)
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalSaveAs:
+		return m.handleSaveAsMouse(msg, s)
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return m.handleOverlayMouse(msg, s)
 	case modalEditing:
 		return m.handleEditingMouse(msg, s)
@@ -522,6 +547,8 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		case modalOverlayScopes:
 			m.SwitchScope(m.choiceCursor)
+		case modalOverlayProfiles:
+			return m.selectProfileChoice()
 		case modalOverlayChoice:
 			if m.choiceCursor < len(m.choiceValues) {
 				name, value := m.choiceOpt, m.choiceValues[m.choiceCursor]
@@ -552,6 +579,9 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "left", "h":
 		if cur := m.currentTreeNode(); cur != nil && len(cur.Children) > 0 && cur.Expanded {
 			cur.Expanded = false
+			if cur.IsGroup {
+				m.recordGroupExpanded(cur.PkgName, false)
+			}
 			m.rebuildFlat()
 			m.ensureTreeCursorVisible()
 		} else if !m.isGroupSelected() {
@@ -560,9 +590,12 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "right", "l":
 		if cur := m.currentTreeNode(); cur != nil && len(cur.Children) > 0 && !cur.Expanded {
 			cur.Expanded = true
+			if cur.IsGroup {
+				m.recordGroupExpanded(cur.PkgName, true)
+			}
 			m.rebuildFlat()
 			m.ensureTreeCursorVisible()
-		} else if !m.isGroupSelected() && (len(m.visibleOptions()) > 0 || m.hasAdvancedToggleRow() || m.hasKConfig()) {
+		} else if !m.isGroupSelected() && !m.isUnwiredExport(m.selectedPkg) && m.totalOptRows() > 0 {
 			m.focusArea = 1
 		}
 	case "[":
@@ -582,8 +615,10 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.downEdgeSelected = true
 			m.downEdgeIdx++
 		}
-	case "enter", " ":
+	case "enter":
 		m.activateTree()
+	case " ":
+		m.spaceOnTree()
 	case "z":
 		m.collapseAll()
 	case "Z":
@@ -612,11 +647,33 @@ func (m *Model) isGroupSelected() bool {
 	return cur != nil && cur.IsGroup
 }
 
+func (m *Model) spaceOnTree() {
+	cur := m.currentTreeNode()
+	if cur == nil {
+		return
+	}
+	if cur.IsGroup {
+		cur.Expanded = !cur.Expanded
+		m.recordGroupExpanded(cur.PkgName, cur.Expanded)
+		m.rebuildFlat()
+		m.ensureTreeCursorVisible()
+		return
+	}
+	if cur.PkgName == GlobalPkgName {
+		m.focusArea = 1
+		return
+	}
+	m.triggerDirectToggle(cur.PkgName)
+}
+
 func (m *Model) selectCurrentNode() {
 	m.guide.cursor = 0
 	cur := m.currentTreeNode()
 	if cur != nil && cur.PkgName != "" && !cur.IsGroup {
 		m.selectedPkg = cur.PkgName
+		if m.isUnwiredExport(m.selectedPkg) {
+			m.ensureExportedPreview(m.selectedPkg)
+		}
 		m.buildOptionItems()
 		m.optCursor = 0
 		m.optOff = 0
@@ -629,12 +686,18 @@ func (m *Model) selectCurrentNode() {
 }
 
 func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.isUnwiredExport(m.selectedPkg) {
+		return m, nil
+	}
 	layout := m.optionRowIndices()
-	visible := layout.visible
+	enableToggleIdx := layout.enableToggleIdx
 	advToggleIdx := layout.advToggleIdx
-	presetIdx := layout.presetIdx
 	menuconfigIdx := layout.menuconfigIdx
 
+	if enableToggleIdx >= 0 && m.optCursor == enableToggleIdx && (msg.String() == "enter" || msg.String() == " ") {
+		m.triggerDirectToggle(m.selectedPkg)
+		return m, nil
+	}
 	if advToggleIdx >= 0 && m.optCursor == advToggleIdx && (msg.String() == "enter" || msg.String() == " ") {
 		m.toggleAdvanced()
 		return m, nil
@@ -655,21 +718,21 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.moveOptionCursor(1)
 	case "r":
-		if m.optCursor < len(visible) {
-			m.resetOption(visible[m.optCursor].Name)
+		if item, ok := layout.optionAt(m.optCursor); ok {
+			m.resetOption(item.Name)
 		}
 	case "R":
-		if m.optCursor < len(visible) {
-			m.resetOptionToDefault(visible[m.optCursor].Name)
+		if item, ok := layout.optionAt(m.optCursor); ok {
+			m.resetOptionToDefault(item.Name)
 		}
 	case "?", "d":
-		if m.optCursor < len(visible) {
-			m.openDetailOverlay(visible[m.optCursor])
+		if item, ok := layout.optionAt(m.optCursor); ok {
+			m.openDetailOverlay(item)
 		}
 	case " ", "right", "l":
-		m.handleOptionAction(visible, presetIdx, false, msg.String())
+		m.handleOptionAction(layout, false, msg.String())
 	case "left", "h":
-		m.handleOptionAction(visible, presetIdx, true, msg.String())
+		m.handleOptionAction(layout, true, msg.String())
 	case "[":
 		m.stepUpstream()
 	case "]":
@@ -695,19 +758,18 @@ func cycleChoice(choices []string, current string, reverse bool) (string, bool) 
 	return choices[wrapIndex(idx+delta, len(choices))], true
 }
 
-func (m *Model) handleOptionAction(visible []OptionItem, presetIdx int, reverse bool, key string) {
-	if presetIdx >= 0 && m.optCursor == presetIdx {
+func (m *Model) handleOptionAction(layout optionRowLayout, reverse bool, key string) {
+	if layout.presetIdx >= 0 && m.optCursor == layout.presetIdx {
 		if next, ok := cycleChoice(m.presetOptions(), m.currentPreset(), reverse); ok {
 			m.selectPreset(next)
 		}
 		return
 	}
 
-	if m.optCursor >= len(visible) {
+	item, ok := layout.optionAt(m.optCursor)
+	if !ok {
 		return
 	}
-
-	item := visible[m.optCursor]
 	switch item.Opt.Type() {
 	case api.OptionBool:
 		if key == "enter" || key == " " || key == "right" || key == "l" || key == "left" || key == "h" {
@@ -775,13 +837,11 @@ func insertAtCursor(buf *string, cursor *int, text string) {
 }
 
 func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	visible := m.visibleOptions()
-	if m.optCursor >= len(visible) {
+	item, ok := m.optionRowIndices().optionAt(m.optCursor)
+	if !ok {
 		m.editing = false
 		return m, nil
 	}
-
-	item := visible[m.optCursor]
 	s := msg.String()
 
 	switch s {
@@ -963,6 +1023,10 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 		}
 		headerContent = headerContent + "\n" + descLine
 	}
+	if includeDesc && hm.headerW > 0 && m.isMultiUnit() && m.ed() != nil && m.ed().InactiveUnit() {
+		banner := styleWarningBold.Render(truncateDisplay(m.text(textUnitInactiveBanner), hm.headerW))
+		headerContent = headerContent + "\n" + lipgloss.NewStyle().MaxWidth(hm.headerW).Render(banner)
+	}
 
 	return hm.style.Render(headerContent), descRect, scopeTabs
 }
@@ -1006,6 +1070,7 @@ type rowKind int
 
 const (
 	rowGroup rowKind = iota
+	rowEnableModule
 	rowOption
 	rowAdvancedToggle
 	rowPreset
@@ -1152,8 +1217,11 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 	}
 
 	var nameRendered string
+	isPreconfigDim := m.pkgState(m.selectedPkg) == pkgStateInactive
 	if selected {
 		nameRendered = bg(stylePrimaryBold).Render(namePad)
+	} else if isPreconfigDim {
+		nameRendered = styleMuted.Render(namePad)
 	} else {
 		nameRendered = styleSuccess.Render(namePad)
 	}
@@ -1221,6 +1289,18 @@ func truncateRunes(s string, max int) string {
 	return string(out)
 }
 
+func (m *Model) renderEnableModuleRow(selected bool) string {
+	label := m.text(textEnableModuleRow)
+	if selected {
+		text := styleAccentBold.Background(colorHighlight).Render(" >" + label)
+		if tail := m.optionsContentWidth() - lipgloss.Width(text); tail > 0 {
+			text += selectedRowStyle.Render(strings.Repeat(" ", tail))
+		}
+		return text
+	}
+	return "  " + styleAccentBold.Render(label)
+}
+
 func (m *Model) renderAdvancedToggleRow(selected bool) string {
 	var label string
 	var style lipgloss.Style
@@ -1284,8 +1364,8 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 		helpText = m.localized("↑↓ select · Enter fold / locate · ? details · Tab packages · Ctrl+S save", "↑↓ 选择 · Enter 折叠或定位 · ? 详情 · Tab 构建包 · Ctrl+S 保存")
 	} else if m.focusArea == 0 {
 		entries := []helpEntry{
-			{"↑↓", m.text(textNavigate)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},
-			{"/", m.text(textSearch)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
+			{"↑↓", m.text(textNavigate)}, {"Space", m.text(textToggleModule)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},
+			{"/", m.text(textSearch)}, {"f", m.text(textFilterCycleHint)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
 		}
 		if m.isMultiUnit() {
 			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
@@ -1322,10 +1402,13 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 		helpText += "  " + styleWarningBold.Render(badge)
 	}
 	if !m.editing && !m.descEditing && !m.filterActive && m.filterInput == "" {
-		helpText += "  F1 · Ctrl+D"
+		helpText += "  F1 · Ctrl+D · P · S"
 		if m.isMultiUnit() {
 			helpText += " · u"
 		}
+	}
+	if m.statusNotice != "" {
+		helpText += "\n" + styleWarningBold.Render(m.statusNotice)
 	}
 	if m.menuconfigErr != nil {
 		helpText += "\n" + m.menuconfigErr.Error() + " · Enter retry / Ctrl+X discard failed edit"
