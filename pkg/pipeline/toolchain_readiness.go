@@ -208,7 +208,11 @@ func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) Readines
 	}
 	if tc == nil {
 		status, reason := readinessDefinition(tcName, tc, tcErr)
-		pkg.Demand = ReadinessDemand{Kind: "definition"}
+		if status == "indeterminate" {
+			pkg.Demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+		} else {
+			pkg.Demand = ReadinessDemand{Kind: "definition"}
+		}
 		pkg.Status, pkg.Reason = status, reason
 		return pkg
 	}

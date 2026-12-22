@@ -257,14 +257,20 @@ field, inspect output, behavior and performance are unchanged: the field is
 absent and no readiness work or extra tool probes occur.
 
 Readiness is always computed statically from toolchain definitions and
-`LookPath`/executable-bit checks. With targets enabled it adds no tool probes;
-normal target-mode inspect may still perform its usual declaration/tool
-resolution, but fields readiness cannot decide statically are reported as
-`indeterminate` with a reason (for example a host package whose compiler demand
-depends on a target declaration that failed or is skipped by `--no-targets`, or
-a dynamic/plugin toolchain unavailable in static mode). Toolchain resolution or
-definition errors that already fail existing inspect remain error envelopes;
-readiness adds no new fatal errors for missing executables.
+`LookPath`/executable-bit checks. When `--toolchain-readiness` is active
+(including target mode without `--no-targets`), inspect uses strict
+read-only/offline static loading: it does not execute plugin code, run compiler
+or tool probes (no `--version`), install/download toolchains, fetch sources, or
+write `.vmake`/`.gitignore`/lock/trust state. Read-only `OnBuild` target
+declaration still renders target data that can be determined statically; fields
+readiness cannot decide statically are reported as `indeterminate` with a
+reason (for example a host package whose compiler demand depends on a target
+declaration that failed or is skipped by `--no-targets`, or a dynamic/plugin
+toolchain unavailable in static mode). Toolchain resolution or definition
+errors that already fail existing inspect remain error envelopes; readiness adds
+no new fatal errors for missing executables (in target mode a missing compiler
+reports package/unit `status: "missing"` instead of failing the inspect
+envelope).
 
 `data.toolchainReadiness` shape (`schemaVersion` of the inspect envelope stays
 `1`):

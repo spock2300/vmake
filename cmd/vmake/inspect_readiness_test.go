@@ -468,6 +468,19 @@ func Main(p *api.Package) {
 	if assetsUnit.Toolchain.Name != "host" || assetsUnit.Toolchain.Source.Kind != "builtin" {
 		t.Fatalf("assets unit without override = %+v", assetsUnit.Toolchain)
 	}
+
+	stdout, stderr, code = runSubprocess(t, project, state, env, "inspect", "-c", "multi", "--toolchain-readiness", "--unit", "app")
+	if code != 0 {
+		t.Fatalf("multi target-mode readiness exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	doc = decodeInspectEnvelope(t, stdout)
+	if doc.Status != "ok" || doc.Data == nil || doc.Data.ToolchainReadiness == nil || len(doc.Data.ToolchainReadiness.Units) != 1 {
+		t.Fatalf("multi target-mode readiness envelope = %+v", doc)
+	}
+	targetUnit := readinessUnitNamed(t, doc.Data.ToolchainReadiness, "app")
+	if targetUnit.Toolchain.Name != "host" || targetUnit.Status != "available" {
+		t.Fatalf("multi target-mode app unit = %+v", targetUnit)
+	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("multi-unit readiness executed a fake tool: %v", err)
 	}
@@ -642,4 +655,152 @@ func TestInspectDefaultOutputMatchesPreChangeGolden(t *testing.T) {
 	if normalized != strings.TrimSpace(string(golden)) {
 		t.Fatalf("default batch data drifted from pre-change golden:\n got: %s\nwant: %s", normalized, strings.TrimSpace(string(golden)))
 	}
+}
+
+func TestInspectToolchainReadinessTargetModeStaticReadOnly(t *testing.T) {
+	t.Run("targets rendered without plugin or tool execution", func(t *testing.T) {
+		root := canonicalTempDir(t)
+		project := filepath.Join(root, "project")
+		state := filepath.Join(root, "state")
+		writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"roots":["//app"],"modules":{}}`)
+		writeExtensionFile(t, filepath.Join(project, "app", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetStatic).AddFiles("lib.c")
+	})
+}
+`)
+		writeExtensionFile(t, filepath.Join(project, "app", "lib.c"), "int app(void) { return 1; }\n")
+		if err := os.MkdirAll(filepath.Join(project, ".git"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		writeReadinessExtension(t, state, "readyplugin", map[string]toolchain.ToolchainDef{
+			"native/toolchain.json": {Name: "ready-plugin-static", Tools: toolchain.Tools{CC: "cc", CXX: "c++", AR: "ar", LD: "ld"}},
+		}, true)
+		initReadinessExtensionGit(t, project, state, "readyplugin")
+		_, marker := setupReadinessFakeHostTools(t)
+		before := inspectTree(t, root)
+		stdout, stderr, code := runSubprocess(t, project, state, []string{
+			"VMAKE_TRUST_ALL=0",
+			"VMAKE_CACHE=" + filepath.Join(root, "cache"),
+		}, "inspect", "--toolchain-readiness")
+		if code != 0 {
+			t.Fatalf("target-mode readiness exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+		}
+		doc := decodeInspectEnvelope(t, stdout)
+		if doc.Status != "ok" || doc.Data == nil || doc.Data.ToolchainReadiness == nil {
+			t.Fatalf("target-mode readiness envelope = %+v", doc)
+		}
+		var appPkg *inspectPackage
+		for i := range doc.Data.Packages {
+			if doc.Data.Packages[i].Name == "//app" {
+				appPkg = &doc.Data.Packages[i]
+			}
+		}
+		if appPkg == nil || len(appPkg.Targets) != 1 || appPkg.Targets[0].Name != "app" {
+			t.Fatalf("target-mode packages = %+v", doc.Data.Packages)
+		}
+		unit := readinessUnitNamed(t, doc.Data.ToolchainReadiness, "default")
+		app := readinessPackageNamed(t, unit, "//app")
+		if !app.Needed || app.Demand.Kind != "executables" || app.Status != "available" || unit.Status != "available" {
+			t.Fatalf("target-mode readiness = %+v", unit)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("target-mode readiness executed a fake host tool: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(state, "plugin-executed")); !os.IsNotExist(err) {
+			t.Fatalf("target-mode readiness executed extension plugin code: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(project, ".vmake")); !os.IsNotExist(err) {
+			t.Fatalf("target-mode readiness created .vmake: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(project, ".gitignore")); !os.IsNotExist(err) {
+			t.Fatalf("target-mode readiness created .gitignore: %v", err)
+		}
+		if after := inspectTree(t, root); !maps.Equal(before, after) {
+			t.Fatalf("target-mode readiness changed tree:\nbefore=%v\nafter=%v", before, after)
+		}
+	})
+
+	t.Run("missing executable reports missing instead of inspect error", func(t *testing.T) {
+		root := canonicalTempDir(t)
+		project := filepath.Join(root, "project")
+		state := filepath.Join(root, "state")
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"roots":["//app"],"modules":{}}`)
+		writeExtensionFile(t, filepath.Join(project, "app", "build.go"), `package main
+
+import "github.com/spock2300/vmake/pkg/api"
+
+func Main(p *api.Package) {
+	p.OnBuild(func(c *api.BuildContext) {
+		c.Target("app").SetKind(api.TargetStatic).AddFiles("lib.c")
+	})
+}
+`)
+		writeExtensionFile(t, filepath.Join(project, "app", "lib.c"), "int app(void) { return 1; }\n")
+		writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{
+  "version": "1",
+  "global": {"toolchain": "ready-target-missing"},
+  "entries": {}
+}`)
+		writeReadinessExtension(t, state, "readymissing", map[string]toolchain.ToolchainDef{
+			"arm/toolchain.json": {
+				Name: "ready-target-missing",
+				Tools: toolchain.Tools{
+					CC: "missing-target-cc", CXX: exe, AR: exe, LD: exe,
+				},
+			},
+		}, false)
+		initReadinessExtensionGit(t, project, state, "readymissing")
+		_, marker := setupReadinessFakeHostTools(t)
+		before := inspectTree(t, root)
+		stdout, stderr, code := runSubprocess(t, project, state, []string{
+			"VMAKE_TRUST_ALL=0",
+			"VMAKE_CACHE=" + filepath.Join(root, "cache"),
+		}, "inspect", "--toolchain-readiness")
+		if code != 0 {
+			t.Fatalf("missing-target readiness exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+		}
+		doc := decodeInspectEnvelope(t, stdout)
+		if doc.Status != "ok" || doc.Data == nil || doc.Data.ToolchainReadiness == nil {
+			t.Fatalf("missing-target readiness envelope = %+v", doc)
+		}
+		var appPkg *inspectPackage
+		for i := range doc.Data.Packages {
+			if doc.Data.Packages[i].Name == "//app" {
+				appPkg = &doc.Data.Packages[i]
+			}
+		}
+		if appPkg == nil || len(appPkg.Targets) != 1 || appPkg.Targets[0].Name != "app" {
+			t.Fatalf("missing-target packages = %+v", doc.Data.Packages)
+		}
+		unit := readinessUnitNamed(t, doc.Data.ToolchainReadiness, "default")
+		app := readinessPackageNamed(t, unit, "//app")
+		if !app.Needed || app.Demand.Kind != "executables" || app.Status != "missing" || unit.Status != "missing" {
+			t.Fatalf("missing-target readiness = %+v", unit)
+		}
+		if app.Reason != "required executable not found: CC missing-target-cc" {
+			t.Fatalf("missing-target reason = %q", app.Reason)
+		}
+		if app.Toolchain.Name != "ready-target-missing" || app.Toolchain.Source.Kind != "extension" ||
+			app.Toolchain.Source.Repo != "readymissing" || app.Toolchain.Source.Path != "arm/toolchain.json" {
+			t.Fatalf("missing-target toolchain = %+v", app.Toolchain)
+		}
+		if len(app.Tools) != 4 || app.Tools[0].Name != "CC" || app.Tools[0].State != "missing" || app.Tools[0].Reason != "not found" {
+			t.Fatalf("missing-target tools = %+v", app.Tools)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("missing-target readiness executed a fake host tool: %v", err)
+		}
+		if after := inspectTree(t, root); !maps.Equal(before, after) {
+			t.Fatalf("missing-target readiness changed tree:\nbefore=%v\nafter=%v", before, after)
+		}
+	})
 }

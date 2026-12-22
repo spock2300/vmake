@@ -384,7 +384,7 @@ using --unit in a single-unit configuration exits 2.`,
 			return app.runInspectBatch(cmd.Context(), cmd.InOrStdin(), batchPath, toolchainReadiness)
 		}
 		if app.loadPlugins {
-			loadPlugins(app, noTargets)
+			loadPlugins(app, noTargets || toolchainReadiness)
 		}
 		return app.runInspect(cmd.Context(), setFlags, unitFlags, !noTargets, toolchainReadiness)
 	}
@@ -681,10 +681,11 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 		return fail("VMAKE_E_INSPECT", req.rootErr, false)
 	}
 
-	readOnlyInspect := !req.includeTargets
+	staticReadiness := req.toolchainReadiness
+	readOnlyInspect := !req.includeTargets || staticReadiness
 	policy := &resolver.LockPolicy{
-		ReadOnly:        req.strictReadOnly || !req.includeTargets,
-		Offline:         req.strictReadOnly,
+		ReadOnly:        req.strictReadOnly || !req.includeTargets || staticReadiness,
+		Offline:         req.strictReadOnly || staticReadiness,
 		ReadOnlyScripts: true,
 	}
 	session, failure := app.openInspection(inspectionRequest{
@@ -701,7 +702,7 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 		units:           req.units,
 		includeAll:      true,
 		includeTargets:  req.includeTargets,
-		initializeRoot:  !req.strictReadOnly && req.includeTargets,
+		initializeRoot:  !req.strictReadOnly && req.includeTargets && !staticReadiness,
 		quietScripts:    true,
 		readOnlyInspect: &readOnlyInspect,
 	})
