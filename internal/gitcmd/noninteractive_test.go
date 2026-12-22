@@ -1,18 +1,43 @@
 package gitcmd
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
 )
 
+func unsetNonInteractiveEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv(NonInteractiveEnvVar, "")
+	if err := os.Unsetenv(NonInteractiveEnvVar); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestArgsNonInteractiveOptIn(t *testing.T) {
+	unsetNonInteractiveEnv(t)
 	base := slices.Clone(Args("ls-remote", "url"))
-	for _, value := range []string{"", "0", "true", "01"} {
-		t.Run("off_"+value, func(t *testing.T) {
-			t.Setenv(NonInteractiveEnvVar, value)
+	for _, tc := range []struct {
+		name  string
+		value string
+		set   bool
+	}{
+		{"unset", "", false},
+		{"empty", "", true},
+		{"0", "0", true},
+		{"true", "true", true},
+		{"01", "01", true},
+	} {
+		t.Run("off_"+tc.name, func(t *testing.T) {
+			t.Setenv(NonInteractiveEnvVar, tc.value)
+			if !tc.set {
+				if err := os.Unsetenv(NonInteractiveEnvVar); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if got := Args("ls-remote", "url"); !slices.Equal(got, base) {
-				t.Fatalf("Args with env %q = %v, want unchanged %v", value, got, base)
+				t.Fatalf("Args with env %q = %v, want unchanged %v", tc.value, got, base)
 			}
 		})
 	}

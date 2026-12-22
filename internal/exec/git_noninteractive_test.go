@@ -4,11 +4,23 @@ package exec
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+var nonInteractiveEnvKeys = []string{
+	"GIT_TERMINAL_PROMPT",
+	"SSH_ASKPASS_REQUIRE",
+	"GIT_ASKPASS",
+	"SSH_ASKPASS",
+	"GIT_CONFIG_COUNT",
+	"GIT_CONFIG_KEY_0",
+	"GIT_CONFIG_VALUE_0",
+}
 
 func writeNonInteractiveFakeGit(t *testing.T) (string, string, string) {
 	t.Helper()
@@ -21,7 +33,14 @@ func writeNonInteractiveFakeGit(t *testing.T) (string, string, string) {
 	envLog := filepath.Join(root, "env.log")
 	script := `#!/bin/sh
 printf '%s\n' "$@" > "$ARGS_LOG"
-env > "$ENV_LOG"
+: > "$ENV_LOG"
+for key in GIT_TERMINAL_PROMPT SSH_ASKPASS_REQUIRE GIT_ASKPASS SSH_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0; do
+	eval "is_set=\${$key+x}"
+	if [ -n "$is_set" ]; then
+		eval "value=\${$key}"
+		printf '%s=%s\n' "$key" "$value" >> "$ENV_LOG"
+	fi
+done
 exit 0
 `
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
@@ -41,6 +60,26 @@ exit 0
 	return argsLog, envLog, bin
 }
 
+func readRecordedNonInteractiveEnv(t *testing.T, envLog string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(envLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			t.Fatalf("malformed recorded env line %q", line)
+		}
+		recorded[key] = value
+	}
+	return recorded
+}
+
 func assertNonInteractiveGitOutput(t *testing.T, argsLog, envLog string) {
 	t.Helper()
 	args, err := os.ReadFile(argsLog)
@@ -55,19 +94,24 @@ func assertNonInteractiveGitOutput(t *testing.T, argsLog, envLog string) {
 	if strings.Contains(string(args), "credential.interactive=never") {
 		t.Fatalf("args used credential.interactive=never:\n%s", args)
 	}
-	env, err := os.ReadFile(envLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(env)
-	for _, want := range []string{"GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=never"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("env missing %q:\n%s", want, text)
+	env := readRecordedNonInteractiveEnv(t, envLog)
+	for key, want := range map[string]string{
+		"GIT_TERMINAL_PROMPT": "0",
+		"SSH_ASKPASS_REQUIRE": "never",
+	} {
+		got, present := env[key]
+		if !present || got != want {
+			t.Fatalf("recorded env key %s = %q (present=%v), want %q; recorded keys: %v", key, got, present, want, slices.Sorted(maps.Keys(env)))
 		}
 	}
-	for _, unwanted := range []string{"GIT_ASKPASS=", "SSH_ASKPASS=", "GIT_CONFIG_COUNT=", "GIT_CONFIG_KEY_0=", "GIT_CONFIG_VALUE_0="} {
-		if strings.Contains(text, unwanted) {
-			t.Fatalf("env retained %q:\n%s", unwanted, text)
+	for _, key := range []string{"GIT_ASKPASS", "SSH_ASKPASS", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"} {
+		if _, present := env[key]; present {
+			t.Fatalf("recorded env retained key %q; recorded keys: %v", key, slices.Sorted(maps.Keys(env)))
+		}
+	}
+	for key := range env {
+		if !slices.Contains(nonInteractiveEnvKeys, key) {
+			t.Fatalf("recorded env included unexpected key %q", key)
 		}
 	}
 }
