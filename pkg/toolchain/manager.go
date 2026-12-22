@@ -18,12 +18,25 @@ type ToolchainSource struct {
 	Path string
 }
 
+const (
+	InstallationInstalled     = "installed"
+	InstallationRequired      = "required"
+	InstallationIndeterminate = "indeterminate"
+)
+
+type InstallationReadiness struct {
+	State  string
+	Method string
+	Reason string
+}
+
 type Manager struct {
 	builtin          *Toolchain
 	extensions       map[string]*Toolchain
 	onMissing        map[string]OnMissingToolchain
 	sources          map[string]string
 	sourceInfo       map[string]ToolchainSource
+	installMethods   map[string]string
 	definitionErrors map[string]*DefinitionError
 	globalCFlags     []string
 	globalCxxFlags   []string
@@ -125,6 +138,47 @@ func (m *Manager) ToolchainSource(name string) ToolchainSource {
 		return ToolchainSource{Kind: "plugin"}
 	}
 	return ToolchainSource{Kind: "unknown"}
+}
+
+func (m *Manager) setInstallMethod(name, method string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.installMethods == nil {
+		m.installMethods = make(map[string]string)
+	}
+	m.installMethods[name] = method
+}
+
+// ToolchainInstallation reports static installation state from registered
+// manifest metadata and the exact installation directory only. It never runs
+// an installation handler, reads an archive, or contacts the network.
+func (m *Manager) ToolchainInstallation(name string) (InstallationReadiness, bool) {
+	name = cmp.Or(name, "host")
+	if name == "host" {
+		return InstallationReadiness{}, false
+	}
+	m.mu.RLock()
+	method, hasMetadata := m.installMethods[name]
+	tc := m.extensions[name]
+	_, hasHandler := m.onMissing[name]
+	m.mu.RUnlock()
+	if !hasMetadata && !hasHandler {
+		return InstallationReadiness{}, false
+	}
+	if tc != nil && tc.InstallPath != "" {
+		return InstallationReadiness{State: InstallationInstalled, Method: method}, true
+	}
+	if !hasMetadata {
+		return InstallationReadiness{
+			State:  InstallationIndeterminate,
+			Reason: "installation handler is registered dynamically; static metadata is unavailable",
+		}, true
+	}
+	return InstallationReadiness{
+		State:  InstallationRequired,
+		Method: method,
+		Reason: "host installation directory is absent; build would install before resolving tools",
+	}, true
 }
 
 func (m *Manager) ListToolchains() (map[string]*Toolchain, error) {

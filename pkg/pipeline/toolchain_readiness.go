@@ -12,10 +12,27 @@ import (
 )
 
 type ToolchainReadiness struct {
-	SchemaVersion int             `json:"schemaVersion"`
-	Mode          string          `json:"mode"`
-	Config        string          `json:"config"`
-	Units         []ReadinessUnit `json:"units"`
+	SchemaVersion int                   `json:"schemaVersion"`
+	Mode          string                `json:"mode"`
+	Config        string                `json:"config"`
+	PreSelection  ReadinessPreSelection `json:"preSelection"`
+	Units         []ReadinessUnit       `json:"units"`
+}
+
+type ReadinessPreSelection struct {
+	Status string           `json:"status"`
+	Reason string           `json:"reason,omitempty"`
+	Checks []ReadinessCheck `json:"checks"`
+}
+
+type ReadinessCheck struct {
+	Unit      string             `json:"unit"`
+	Selected  bool               `json:"selected"`
+	Toolchain ReadinessToolchain `json:"toolchain"`
+	Demand    ReadinessDemand    `json:"demand"`
+	Status    string             `json:"status"`
+	Reason    string             `json:"reason,omitempty"`
+	Tools     []ReadinessTool    `json:"tools"`
 }
 
 type ReadinessUnit struct {
@@ -28,20 +45,35 @@ type ReadinessUnit struct {
 }
 
 type ReadinessPackage struct {
-	Name      string             `json:"name"`
-	Needed    bool               `json:"needed"`
-	Toolchain ReadinessToolchain `json:"toolchain"`
-	Demand    ReadinessDemand    `json:"demand"`
-	Status    string             `json:"status"`
-	Reason    string             `json:"reason,omitempty"`
-	Tools     []ReadinessTool    `json:"tools"`
+	Name               string                `json:"name"`
+	Needed             bool                  `json:"needed"`
+	Toolchain          ReadinessToolchain    `json:"toolchain"`
+	Demand             ReadinessDemand       `json:"demand"`
+	Status             string                `json:"status"`
+	Reason             string                `json:"reason,omitempty"`
+	Tools              []ReadinessTool       `json:"tools"`
+	IfCompilerRequired *ReadinessConditional `json:"ifCompilerRequired,omitempty"`
+}
+
+type ReadinessConditional struct {
+	Demand ReadinessDemand `json:"demand"`
+	Status string          `json:"status"`
+	Reason string          `json:"reason,omitempty"`
+	Tools  []ReadinessTool `json:"tools"`
 }
 
 type ReadinessToolchain struct {
-	Name         string          `json:"name"`
-	Source       ReadinessSource `json:"source"`
-	TargetOS     string          `json:"targetOs"`
-	TargetTriple string          `json:"targetTriple"`
+	Name         string                 `json:"name"`
+	Source       ReadinessSource        `json:"source"`
+	TargetOS     string                 `json:"targetOs"`
+	TargetTriple string                 `json:"targetTriple"`
+	Installation *ReadinessInstallation `json:"installation,omitempty"`
+}
+
+type ReadinessInstallation struct {
+	State  string `json:"state"`
+	Method string `json:"method,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type ReadinessSource struct {
@@ -73,15 +105,171 @@ func (p *ProjectInspection) ToolchainReadiness() *ToolchainReadiness {
 		SchemaVersion: 1,
 		Mode:          "static",
 		Config:        p.ConfigFile,
+		PreSelection:  ReadinessPreSelection{Status: "available", Checks: make([]ReadinessCheck, 0)},
 		Units:         make([]ReadinessUnit, 0, len(p.Units)),
+	}
+	checks := p.readinessPreSelectionChecks()
+	checkByUnit := make(map[string]ReadinessCheck, len(checks))
+	for _, check := range checks {
+		out.PreSelection.Checks = append(out.PreSelection.Checks, check)
+		mergePreSelection(&out.PreSelection, check)
+		checkByUnit[check.Unit] = check
 	}
 	for _, u := range p.Units {
 		if u == nil || u.Inspection == nil {
 			continue
 		}
-		out.Units = append(out.Units, u.Inspection.readinessUnit(u.Name))
+		unit := u.Inspection.readinessUnit(u.Name)
+		if check, ok := checkByUnit[u.Name]; ok && check.Selected {
+			unit.Status, unit.Reason = mergeReadinessStatus(unit.Status, unit.Reason, check.Status, check.Reason)
+		}
+		out.Units = append(out.Units, unit)
 	}
 	return out
+}
+
+func (p *ProjectInspection) readinessPreSelectionChecks() []ReadinessCheck {
+	if p.MultiUnit && p.plan != nil {
+		resolved := p.plan.Resolved
+		if resolved == nil {
+			resolved = p.Resolved
+		}
+		order := []string(nil)
+		if resolved != nil {
+			order = resolved.UnitOrder
+		}
+		checks := make([]ReadinessCheck, 0, len(order))
+		for _, name := range order {
+			state := p.plan.Units[name]
+			if state == nil || state.Prelude == nil {
+				continue
+			}
+			selected := p.UnitMap[name] != nil
+			if selected {
+				if ui := p.UnitMap[name]; ui != nil && ui.Inspection != nil {
+					checks = append(checks, ui.Inspection.readinessDefaultCheck(name, true))
+					continue
+				}
+			}
+			checks = append(checks, readinessPreludeDefaultCheck(name, selected, state))
+		}
+		return checks
+	}
+	checks := make([]ReadinessCheck, 0, len(p.Units))
+	for _, u := range p.Units {
+		if u == nil || u.Inspection == nil {
+			continue
+		}
+		checks = append(checks, u.Inspection.readinessDefaultCheck(u.Name, true))
+	}
+	return checks
+}
+
+func readinessPreludeDefaultCheck(name string, selected bool, state *BuildUnitState) ReadinessCheck {
+	cfg := state.Prelude.cfg
+	binding := unitToolchainBindingFromConfig(cfg)
+	mgr := toolchain.GetManager()
+	tc := cfg.Tc
+	var tcErr error
+	if tc == nil {
+		tc, tcErr = mgr.GetToolchain(binding.Name)
+	}
+	osName, triple := "", ""
+	if cfg != nil {
+		osName, triple = cfg.Platform.OS, cfg.Platform.Triple
+	}
+	if osName == "" || osName == "host" {
+		osName = runtime.GOOS
+	}
+	return readinessDefaultBindingCheck(name, selected, binding, tc, tcErr, osName, triple)
+}
+
+func (in *Inspection) readinessDefaultCheck(name string, selected bool) ReadinessCheck {
+	mgr := toolchain.GetManager()
+	tcName := cmp.Or(in.TcName, "host")
+	tc := in.Tc
+	var tcErr error
+	if tc == nil {
+		tc, tcErr = mgr.GetToolchain(tcName)
+		if tc != nil && tc.Name != "" {
+			tcName = tc.Name
+		}
+	}
+	binding := unitToolchainBinding{Name: tcName, Demand: in.defaultToolDemand, GraphLimit: in.defaultToolLimit}
+	osName, triple := in.readinessProjectPlatform()
+	return readinessDefaultBindingCheck(name, selected, binding, tc, tcErr, osName, triple)
+}
+
+func readinessDefaultBindingCheck(name string, selected bool, binding unitToolchainBinding, tc *toolchain.Toolchain, tcErr error, targetOS, targetTriple string) ReadinessCheck {
+	mgr := toolchain.GetManager()
+	tcName := cmp.Or(binding.Name, "host")
+	check := ReadinessCheck{
+		Unit:      name,
+		Selected:  selected,
+		Toolchain: readinessToolchain(mgr, tcName, targetOS, targetTriple),
+		Status:    "available",
+		Tools:     make([]ReadinessTool, 0),
+	}
+	if binding.Demand != build.CompilerTools {
+		check.Demand = ReadinessDemand{Kind: "definition"}
+		check.Status, check.Reason = readinessDefinition(tcName, tc, tcErr)
+		if tc == nil && check.Status == "indeterminate" {
+			check.Demand = ReadinessDemand{Kind: "indeterminate", Reason: check.Reason}
+		}
+		return check
+	}
+	if tc == nil {
+		status, reason := readinessDefinition(tcName, nil, tcErr)
+		if status == "indeterminate" {
+			check.Demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+		} else {
+			check.Demand = ReadinessDemand{Kind: "definition"}
+		}
+		check.Status, check.Reason = status, reason
+		return check
+	}
+	tools, requiredTools, status, reason := readinessExecutableCheck(tcName, tc)
+	check.Demand = ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}
+	check.Tools = tools
+	check.Status, check.Reason = status, reason
+	return check
+}
+
+func readinessPriority(status string) int {
+	switch status {
+	case "missing":
+		return 2
+	case "indeterminate":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func mergePreSelection(ps *ReadinessPreSelection, check ReadinessCheck) {
+	priority := readinessPriority(check.Status)
+	current := readinessPriority(ps.Status)
+	if priority > current {
+		ps.Status = check.Status
+		ps.Reason = readinessUnitAttribution(check)
+	} else if priority == current && priority > 0 && ps.Reason == "" {
+		ps.Reason = readinessUnitAttribution(check)
+	}
+}
+
+func readinessUnitAttribution(check ReadinessCheck) string {
+	reason := check.Reason
+	if reason == "" {
+		reason = "readiness check failed"
+	}
+	return fmt.Sprintf("unit %q: %s", check.Unit, reason)
+}
+
+func mergeReadinessStatus(status, reason, nextStatus, nextReason string) (string, string) {
+	if readinessPriority(nextStatus) > readinessPriority(status) {
+		return nextStatus, nextReason
+	}
+	return status, reason
 }
 
 func (in *Inspection) readinessUnit(name string) ReadinessUnit {
@@ -191,6 +379,7 @@ func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) Readines
 			pkg.Demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
 			pkg.Status = "indeterminate"
 			pkg.Reason = reason
+			pkg.IfCompilerRequired = readinessConditionalCompilerCheck(tcName, tc, tcErr)
 			return pkg
 		}
 		needsCompiler := false
@@ -216,13 +405,67 @@ func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) Readines
 		pkg.Status, pkg.Reason = status, reason
 		return pkg
 	}
+	tools, requiredTools, status, reason := readinessExecutableCheck(tcName, tc)
+	pkg.Demand = ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}
+	pkg.Tools = tools
+	pkg.Status, pkg.Reason = status, reason
+	return pkg
+}
+
+func readinessConditionalCompilerCheck(tcName string, tc *toolchain.Toolchain, tcErr error) *ReadinessConditional {
+	check := &ReadinessConditional{Tools: make([]ReadinessTool, 0)}
+	if tc == nil {
+		status, reason := readinessDefinition(tcName, tc, tcErr)
+		if status == "indeterminate" {
+			check.Demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+		} else {
+			check.Demand = ReadinessDemand{Kind: "definition"}
+		}
+		check.Status, check.Reason = status, reason
+		return check
+	}
+	tools, requiredTools, status, reason := readinessExecutableCheck(tcName, tc)
+	check.Demand = ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}
+	check.Tools = tools
+	check.Status, check.Reason = status, reason
+	return check
+}
+
+func readinessExecutableCheck(tcName string, tc *toolchain.Toolchain) (tools []ReadinessTool, requiredTools []string, status, reason string) {
+	mgr := toolchain.GetManager()
+	requiredTools = readinessRequiredTools(tc)
+	install, hasInstall := mgr.ToolchainInstallation(tcName)
+	if hasInstall && install.State != toolchain.InstallationInstalled {
+		toolReason := "installation required"
+		statusReason := installationRequiredReason(tcName)
+		if install.State == toolchain.InstallationIndeterminate {
+			toolReason = "installation state indeterminate"
+			statusReason = fmt.Sprintf("toolchain %s installation state is indeterminate; static readiness cannot determine whether build would install", tcName)
+		}
+		tools = make([]ReadinessTool, 0, len(requiredTools))
+		for _, entry := range tc.Tools.Entries() {
+			if !entry.Required && *entry.Value == "" {
+				continue
+			}
+			tools = append(tools, ReadinessTool{
+				Name:        entry.Name,
+				Program:     *entry.Value,
+				State:       "indeterminate",
+				Source:      "install",
+				ProgramPath: "",
+				Reason:      toolReason,
+			})
+		}
+		if err := toolchain.ValidateToolchainDefinition(tc); err != nil {
+			return tools, requiredTools, "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, err)
+		}
+		return tools, requiredTools, "indeterminate", statusReason
+	}
 	checks := toolchain.InspectStaticTools(tc)
-	pkg.Demand = ReadinessDemand{Kind: "executables", RequiredTools: make([]string, 0, len(checks))}
-	pkg.Tools = make([]ReadinessTool, 0, len(checks))
+	tools = make([]ReadinessTool, 0, len(checks))
 	missingReason := ""
 	for _, check := range checks {
-		pkg.Demand.RequiredTools = append(pkg.Demand.RequiredTools, check.Name)
-		pkg.Tools = append(pkg.Tools, ReadinessTool{
+		tools = append(tools, ReadinessTool{
 			Name:        check.Name,
 			Program:     check.Program,
 			State:       check.State,
@@ -239,15 +482,16 @@ func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) Readines
 		}
 	}
 	if err := toolchain.ValidateToolchainDefinition(tc); err != nil {
-		pkg.Status = "missing"
-		pkg.Reason = fmt.Sprintf("invalid toolchain %q: %v", tcName, err)
-	} else if missingReason != "" {
-		pkg.Status = "missing"
-		pkg.Reason = missingReason
-	} else {
-		pkg.Status = "available"
+		return tools, requiredTools, "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, err)
 	}
-	return pkg
+	if missingReason != "" {
+		return tools, requiredTools, "missing", missingReason
+	}
+	return tools, requiredTools, "available", ""
+}
+
+func installationRequiredReason(tcName string) string {
+	return fmt.Sprintf("toolchain %s requires installation for %s/%s before build; static readiness does not run installation", tcName, runtime.GOOS, runtime.GOARCH)
 }
 
 func readinessDefinition(tcName string, tc *toolchain.Toolchain, tcErr error) (string, string) {
@@ -271,7 +515,7 @@ func readinessDefinition(tcName string, tc *toolchain.Toolchain, tcErr error) (s
 func readinessToolchain(mgr *toolchain.Manager, name, targetOS, targetTriple string) ReadinessToolchain {
 	name = cmp.Or(name, "host")
 	source := mgr.ToolchainSource(name)
-	return ReadinessToolchain{
+	readiness := ReadinessToolchain{
 		Name: name,
 		Source: ReadinessSource{
 			Kind: source.Kind,
@@ -281,6 +525,14 @@ func readinessToolchain(mgr *toolchain.Manager, name, targetOS, targetTriple str
 		TargetOS:     targetOS,
 		TargetTriple: targetTriple,
 	}
+	if installation, ok := mgr.ToolchainInstallation(name); ok {
+		readiness.Installation = &ReadinessInstallation{
+			State:  installation.State,
+			Method: installation.Method,
+			Reason: installation.Reason,
+		}
+	}
+	return readiness
 }
 
 func readinessRequiredTools(tc *toolchain.Toolchain) []string {

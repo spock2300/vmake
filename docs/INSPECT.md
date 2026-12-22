@@ -148,6 +148,41 @@ unique among resolved packages (for example `kernel/debug` for
 other command that accepts `--set`; an ambiguous segment is rejected as an
 unknown package.
 
+## Toolchain overrides
+
+`inspect` deliberately has no `--toolchain` flag and rejects it. Express
+toolchain overrides with `-s`/`--set` in both builds and inspection:
+
+```sh
+vmake build -i -s toolchain=<name>
+vmake inspect --no-targets --toolchain-readiness -s toolchain=<name>
+vmake build -i -s @unit:toolchain=<name>
+vmake inspect --no-targets --toolchain-readiness -s @unit:toolchain=<name>
+vmake build -i --toolchain=<name> -s //pkg:toolchain=<pkg-name>
+vmake inspect --no-targets --toolchain-readiness -s toolchain=<name> -s //pkg:toolchain=<pkg-name>
+```
+
+The effective precedence is **package override > `--toolchain` > `-s` global >
+config**:
+
+- Package override: `entries.<pkg>.options.toolchain`, `-s
+  [@unit:]//<pkg>:toolchain=<name>`, or `-s [@unit:]<pkg>:toolchain=<name>`.
+  This beats `--toolchain` and every global selection below.
+- `--toolchain <name>` on `build`/`test`/`rebuild`/`doctor`/`check-symbols`
+  (not available on `inspect`/`query`). It beats a global `-s toolchain=` value.
+- `-s [@unit:]toolchain=<name>` / `--set [@unit:]toolchain=<name>`. Repeating
+  the same global key uses the last value.
+- Project `toolchain` option in the active configuration
+  (`configs/*.json`, `vmake config --set toolchain=<name>`), then chip-profile
+  `PreferredToolchain`, then built-in `host`.
+
+When migrating a build that used `--toolchain=<name>` to `inspect`, translate it
+to one global `-s toolchain=<name>` (or `-s @unit:toolchain=<name>` per unit)
+and keep package overrides as `-s [@unit:]//<pkg>:toolchain=<name>`. Do not also
+pass a conflicting `-s @unit:toolchain=` or `-s toolchain=`: in the build the
+`--toolchain` flag outranks the global `-s` value, while `inspect` has no
+`--toolchain` flag and the last `-s` value wins.
+
 Values are coerced with the option's declared type during the single resolution
 pass once `OnConfig` declarations are collected, matching `vmake config --set`:
 
@@ -197,7 +232,11 @@ It is a capability limit, not an OS sandbox; inspect only trusted projects.
 ## `--batch <requests.jsonl|->`
 
 `--batch` evaluates multiple inspect requests serially in one process from a
-JSONL file or stdin (`-`). Each input line must be a single JSON object with
+JSONL file or stdin (`-`). The token immediately after `--batch` is the file
+path or `-`: use `vmake inspect --batch - --toolchain-readiness < requests.jsonl`
+or `vmake inspect --batch requests.jsonl --toolchain-readiness`. Writing
+`--batch --toolchain-readiness` makes `--toolchain-readiness` the batch file
+path and fails with exit `2`. Each input line must be a single JSON object with
 fields:
 
 - `id` (required, non-empty string, unique within the batch)
@@ -280,6 +319,22 @@ envelope).
   "schemaVersion": 1,
   "mode": "static",
   "config": "configs/default.json",
+  "preSelection": {
+    "status": "available",
+    "checks": [{
+      "unit": "default",
+      "selected": true,
+      "toolchain": {
+        "name": "host",
+        "source": {"kind": "builtin"},
+        "targetOs": "linux",
+        "targetTriple": ""
+      },
+      "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
+      "status": "available",
+      "tools": []
+    }]
+  },
   "units": [{
     "name": "default",
     "toolchain": {
@@ -297,20 +352,40 @@ envelope).
         "name": "arm-gcc",
         "source": {"kind": "extension", "repo": "acme-ext", "path": "arm-gcc/toolchain.json"},
         "targetOs": "none",
-        "targetTriple": "arm-none-eabi"
+        "targetTriple": "arm-none-eabi",
+        "installation": {
+          "state": "required",
+          "method": "http",
+          "reason": "host installation directory is absent; build would install before resolving tools"
+        }
       },
       "demand": {"kind": "executables", "requiredTools": ["CC", "CXX", "AR", "LD"]},
-      "status": "missing",
-      "reason": "required executable not found: CC arm-none-eabi-gcc",
+      "status": "indeterminate",
+      "reason": "toolchain arm-gcc requires installation for linux/amd64 before build; static readiness does not run installation",
       "tools": [{
-        "name": "CC", "program": "arm-none-eabi-gcc", "state": "missing",
-        "source": "PATH", "programPath": "", "reason": "not found"
+        "name": "CC", "program": "arm-none-eabi-gcc", "state": "indeterminate",
+        "source": "install", "programPath": "", "reason": "installation required"
       }]
     }]
   }]
 }
 ```
 
+- `preSelection` covers every evaluated unit before active-unit selection,
+  including units excluded by `--unit` (`selected: false`). Each check has
+  `unit`, `selected`, `toolchain`, `demand`, `status`, optional `reason` and
+  `tools`. Check demand comes from the same default-toolchain binding helper as
+  the build: binding executables yields `executables` with `requiredTools` and
+  static tool checks; definition-only binding (including compiler-independent
+  roots) yields `definition` and does not report unbound tools. `preSelection`
+  aggregates `missing` > `indeterminate` > `available`, and `reason` attributes
+  the first failing unit as `unit "<name>": <reason>`. Unselected units are not
+  target-declared, option-key validated, or otherwise executed while computing
+  `preSelection`. Selected-unit checks are folded into that unit's `status`
+  using the same priority (a missing default-binding tool makes the unit
+  `missing` even when all packages resolve through overrides). `units[].demand`
+  remains the needed-package demand aggregate; default-toolchain binding demand
+  is authoritative in `preSelection.checks[]`.
 - Units follow inspect unit order (single-unit configs report `default`), and
   each unit's `packages` mirror the inspected packages sorted by name with
   `needed` set from the filtered needed set. Unit and package toolchains are
@@ -320,6 +395,27 @@ envelope).
   slash `path` for trusted static extension `toolchain.json` definitions,
   `plugin` for toolchains registered by plugin/API code (not a static repo),
   and `unknown` only when identity cannot be determined statically.
+- `toolchain.installation` is additive and omitted when no installation
+  declaration or handler exists. `state` is `installed` when the exact host
+  version installation directory exists (tools are still checked statically
+  only under `InstallPath/bin`, so an empty directory reports missing tools),
+  `required` when the static host manifest declares an installation and that
+  exact directory is absent, or `indeterminate` when an installation handler is
+  registered without static metadata (dynamic/plugin). `method` is `lfs` or
+  `http` only when statically known; URLs, credentials and archive contents are
+  never reported or read. With `required` and executable demand, the primary
+  `status` is `indeterminate` with a reason stating that build would install
+  and static readiness does not, and each demanded tool is `state:
+  "indeterminate"`, `source: "install"`, empty `programPath`, `reason:
+  "installation required"` (PATH tools are never reported available). With
+  `required` and definition-only demand, the primary `status` stays `available`
+  while `installation.state` remains `required`. `indeterminate` installation
+  state is treated the same way for executable demand: status `indeterminate`
+  with tools `state: "indeterminate"`, `source: "install"`, empty `programPath`
+  and `reason: "installation state indeterminate"`. Static readiness never calls
+  `OnMissing`/installers, reads or hashes archives, downloads, creates
+  directories/locks, or executes tools; an exact directory left absent by a
+  failed build is still `required`.
 - `demand.kind` is `definition` when only the toolchain definition is needed
   (unneeded packages, compiler-independent packages, or host packages whose
   declared targets are all void/none), `executables` when real compiler/linker/
@@ -332,16 +428,27 @@ envelope).
   (`available`/`missing`/`indeterminate`), lookup `source` (`install`,
   `absolute`, or `PATH`), resolved `programPath`, and `reason`. Definition
   demand emits an empty `tools` array and no `requiredTools`.
+- `ifCompilerRequired` is additive on `ReadinessPackage` and appears only for
+  host packages (`HostCompilerOptional`) whose primary `demand.kind` is
+  `indeterminate` because target declaration is unavailable (`--no-targets` or
+  declaration failure). It reports `demand` (`executables` with `requiredTools`
+  for the package's effective toolchain), `status`, optional `reason`, and
+  `tools[]` as a conditional static check of what would be needed if a
+  declared target required a compiler. It leaves the package's primary
+  `demand`/`status`/`tools` unchanged, does not participate in package, unit or
+  `preSelection` status aggregation, and is advisory only—not a build gate or
+  permission to run tools, plugins, or installers. It is omitted when target
+  demand is known (void targets or compile targets).
 - `status` is `available` when the definition is valid and every demanded
   executable resolves statically (or the demand is definition-only), `missing`
-  when a required definition/installation/executable is absent or invalid
-  (including a not-installed toolchain whose demanded executable resolves
-  nowhere; non-empty `reason` required), or `indeterminate` when static mode
-  cannot decide (non-empty `reason` required; uncertainty is never downgraded to
-  `missing`). Unit status aggregates needed packages only: `missing` if any
-  needed package is missing, else `indeterminate` if any needed package or unit
-  demand is indeterminate, else `available`. Unit demand aggregates needed
-  package demands: `executables` if any needed package needs executables, else
+  when a required definition/executable is absent or invalid (non-empty `reason`
+  required), or `indeterminate` when static mode cannot decide (non-empty
+  `reason` required; uncertainty is never downgraded to `missing`). Unit status
+  aggregates needed packages plus the selected unit's `preSelection` check:
+  `missing` if any needed package or the selected check is missing, else
+  `indeterminate` if any needed package, unit demand, or the selected check is
+  indeterminate, else `available`. Unit demand aggregates needed package
+  demands: `executables` if any needed package needs executables, else
   `indeterminate` if any needed package is indeterminate, else `definition`;
   unit `requiredTools` comes from the unit toolchain's demanded entries.
   Non-needed packages report `needed: false`, definition demand and resolved

@@ -73,7 +73,11 @@ vmake inspect --batch <requests.jsonl|-> [--toolchain-readiness] [-C <dir>]
 process, reading one JSON object per line (`id` required/non-empty/unique,
 optional `config`, `set`, `units`, `noTargets`, `toolchainReadiness`) and
 flushing one compact JSON envelope per line in strict input order with
-`"batch": true` and `"id"`. `--toolchain-readiness` enables readiness for every
+`"batch": true` and `"id"`. The token immediately after `--batch` is the file
+path or `-` for stdin: use `vmake inspect --batch - --toolchain-readiness < requests.jsonl`
+or `vmake inspect --batch requests.jsonl --toolchain-readiness`; writing
+`--batch --toolchain-readiness` makes `--toolchain-readiness` the batch file
+path. `--toolchain-readiness` enables readiness for every
 batch request; otherwise only requests with `"toolchainReadiness": true`
 include `data.toolchainReadiness`. It is
 mutually exclusive with `-c`/`--config`, `-s`/`--set`, `--unit`, and
@@ -100,33 +104,67 @@ data are still reported.
 `--toolchain-readiness` adds a static, read-only readiness report at
 `data.toolchainReadiness` (additive; top-level `schemaVersion` stays 1). It
 never executes compilers/tools (no `--version` or `OnMissing`), installs or
-downloads toolchains, fetches, runs plugin code or writes state/locks. It
-combines with `-c`, `-s`, `--unit`, `--no-targets`, `-C` and `--batch`. Without
-the flag/field the field is absent and default output/behavior is unchanged.
-The report has `schemaVersion: 1`, `mode: "static"`, `config`, and `units[]`
-(in inspect order; single-unit name is `default`) with `toolchain`, `demand`,
-`status`, optional `reason`, and `packages[]` sorted by name (`name`, `needed`,
-`toolchain`, `demand`, `status`, optional `reason`, `tools[]`). Toolchain object:
-`name`, `source` (`builtin`; `extension` with `repo` and repo-relative slash
-`path` to `toolchain.json`; `plugin`; or `unknown` only if undeterminable),
-`targetOs`, `targetTriple`. Demand kinds: `definition` (unneeded package or
-no-compiler demand; empty tools), `executables` (`requiredTools` in
+downloads toolchains, reads archives, fetches, runs plugin code or writes
+state/locks. It combines with `-c`, `-s`, `--unit`, `--no-targets`, `-C` and
+`--batch`. Without the flag/field the field is absent and default
+output/behavior is unchanged. The report has `schemaVersion: 1`,
+`mode: "static"`, `config`, `preSelection`, and `units[]` (in inspect order;
+single-unit name is `default`). `preSelection` has `status`, optional `reason`
+and `checks[]` covering every evaluated unit before active-unit selection; each
+check has `unit`, `selected`, `toolchain`, `demand`, `status`, optional
+`reason`, and `tools[]`. Checks use the shared default-toolchain binding demand:
+binding executables yields `executables` with `requiredTools` and static tool
+checks; definition-only binding (including compiler-independent roots) yields
+`definition` and does not report unbound tools. `preSelection.status`
+aggregates `missing` > `indeterminate` > `available` with the first failing
+unit attributed in `reason`. Selected-unit checks merge into `units[].status`
+using the same priority, while `units[].demand` stays the package-demand
+aggregate (default binding is authoritative in `preSelection.checks[]`).
+Unselected units appear only in `preSelection.checks[]` (`selected: false`) and
+are never target-declared or option-key validated. `units[]` entries have
+`toolchain`, `demand`, `status`, optional `reason`, and `packages[]` sorted by
+name (`name`, `needed`, `toolchain`, `demand`, `status`, optional `reason`,
+`tools[]`, and optional `ifCompilerRequired`). Toolchain object: `name`,
+`source` (`builtin`; `extension` with `repo` and repo-relative slash `path` to
+`toolchain.json`; `plugin`; or `unknown` only if undeterminable), `targetOs`,
+`targetTriple`, and optional `installation` (`state` installed/required/
+indeterminate, static `method` lfs/http when known, optional `reason`). An
+installation is `installed` when the exact version directory exists (empty
+directory tools stay missing), `required` when the host manifest declares an
+installation whose exact directory is absent, and `indeterminate` when an
+installation handler has no static metadata (dynamic/plugin). `required` with
+executable demand keeps status `indeterminate` and marks demanded tools
+`state: "indeterminate"`, `source: "install"`, empty `programPath` and
+`reason: "installation required"` (never PATH availability); `required` with
+definition-only demand stays `available`. An `indeterminate` installation state
+is treated like `required` for executable demand (status `indeterminate`, tools
+`state: "indeterminate"`, `source: "install"`, reason `installation state
+indeterminate`). Demand kinds: `definition` (unneeded
+package, no-compiler/compiler-independent demand, or host package whose
+declared targets are all void; empty tools), `executables` (`requiredTools` in
 `Tools.Entries()` order: required CC/CXX/AR/LD plus configured optional tools;
 `tools[]` entries with `program`, `state` available/missing/indeterminate,
 `source` install/absolute/PATH, `programPath`, `reason`), or `indeterminate`
 (static uncertainty with `reason`, e.g. host package compiler demand under
-`--no-targets` or unavailable dynamic/plugin toolchain). Status: `available`
-(definition valid and all demanded executables resolve statically),
-`missing` (required definition/executable absent/invalid, with `reason`), or
+`--no-targets` or unavailable dynamic/plugin toolchain). `ifCompilerRequired`
+is an advisory conditional check on host packages only while compiler demand is
+`indeterminate` because target declaration is unavailable (`--no-targets` or
+declaration failure); it reports `demand` (executables), `status`, optional
+`reason`, and `tools[]` for the package's effective toolchain, does not change
+the primary `demand`/`status`/`tools`, never participates in package/unit/
+preSelection aggregation, and is not a build gate. Status: `available`
+(definition valid and all demanded executables resolve statically), `missing`
+(required definition/executable absent/invalid, with `reason`), or
 `indeterminate` (cannot decide statically; never downgraded to missing). Unit
-status reflects needed packages (`missing` > `indeterminate` > `available`);
-unit demand aggregates needed package demand (`executables` > `indeterminate` >
-`definition`); non-needed packages report `needed: false` and definition
-demand. Readiness adds no tool probes even with targets; target-mode fields
-that cannot be rendered statically are `indeterminate` with a reason. Toolchain
-resolution/definition errors already failing inspect remain error envelopes;
-readiness adds no fatal errors for missing executables. See
-`docs/INSPECT.md` for the full schema and status matrix.
+status reflects needed packages plus the selected unit's pre-selection check
+(`missing` > `indeterminate` > `available`); unit demand aggregates needed
+package demand (`executables` > `indeterminate` > `definition`); non-needed
+packages report `needed: false` and definition demand. Readiness adds no tool
+probes even with targets; target-mode fields that cannot be rendered statically
+are `indeterminate` with a reason. Toolchain resolution/definition errors
+already failing inspect remain error envelopes; readiness adds no fatal errors
+for missing executables. See `docs/INSPECT.md` for the full schema and status
+matrix.
 
 `-C`/`--project` is the global project-root override. It is resolved against
 the process cwd, must be an existing project directory (`vmake.json`, `.vmake/`,

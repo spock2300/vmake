@@ -21,6 +21,8 @@ type Inspection struct {
 	Axes                 api.BuildAxes
 	TcName               string
 	Tc                   *toolchain.Toolchain
+	defaultToolDemand    build.ToolDemand
+	defaultToolLimit     build.ToolDemand
 	GlobalValues         map[string]any
 	GlobalCFlags         []string
 	GlobalCxxFlags       []string
@@ -416,6 +418,8 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		Axes:               pre.cfg.Axes,
 		TcName:             pre.cfg.TcName,
 		Tc:                 pre.cfg.Tc,
+		defaultToolDemand:  pre.cfg.toolDemand,
+		defaultToolLimit:   pre.cfg.defaultCompilerLimit,
 		GlobalValues:       pre.cfg.GlobalValues,
 		GlobalCFlags:       globalCFlags,
 		GlobalCxxFlags:     globalCxxFlags,

@@ -300,16 +300,20 @@ keep their raw text, so a string can be "42" or "true". Unknown packages, unknow
 options, wrong value types and invalid choice values are rejected.
 
 With --toolchain-readiness, data.toolchainReadiness reports a static,
-read-only readiness model without executing compilers or tools, installing or
-downloading toolchains, plugin code, network requests or state writes. It is
-computed from static definitions and executable-bit / PATH checks only and adds
-no tool probes even with targets enabled. Host packages whose compiler demand
-depends on target declarations that are unavailable (for example with
---no-targets) and unavailable dynamic/plugin toolchains are reported as
-indeterminate with a reason instead of being guessed or reported missing. The
-flag may be combined with -c/--config, -s/--set, --unit, --no-targets, -C and
---batch; without the flag inspect output and behavior are unchanged and
-data.toolchainReadiness is absent.
+read-only readiness model without executing compilers or tools, reading
+archives, installing or downloading toolchains, plugin code, network requests
+or state writes. It is computed from static definitions and executable-bit /
+PATH checks only and adds no tool probes even with targets enabled. The report
+includes preSelection checks for every evaluated unit (default-toolchain binding
+before active-unit selection), additive toolchain.installation state
+(installed/required/indeterminate) and an advisory ifCompilerRequired check for
+host packages whose compiler demand depends on unavailable target declaration.
+Host packages whose compiler demand depends on target declarations that are
+unavailable (for example with --no-targets) and unavailable dynamic/plugin
+toolchains are reported as indeterminate with a reason instead of being guessed
+or reported missing. The flag may be combined with -c/--config, -s/--set,
+--unit, --no-targets, -C and --batch; without the flag inspect output and
+behavior are unchanged and data.toolchainReadiness is absent.
 
 With --no-targets, OnBuild target declaration is skipped for every package, so
 data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
@@ -329,9 +333,13 @@ upstream artifact edges are only known after target declaration.
 With --batch <requests.jsonl|->, inspect reads one JSON request object per line
 from a file or stdin and writes one compact JSON response envelope per line to
 stdout in strict input order (flushed per line) with "batch": true and "id".
+The token immediately after --batch is the file path or '-' for stdin, so put
+other flags after it (for example: inspect --batch - --toolchain-readiness <
+requests.jsonl); '--batch --toolchain-readiness' treats the flag as a path.
 Each request supports id (required, non-empty, unique), config, set, units,
-noTargets, and toolchainReadiness (boolean, default false). --batch
---toolchain-readiness enables readiness for every request; responses include
+noTargets, and toolchainReadiness (boolean, default false).
+--toolchain-readiness with --batch (after the path or '-') enables readiness
+for every request; responses include
 data.toolchainReadiness only when the CLI flag or the request field is true. Batch mode is strictly read-only and offline: it never creates or
 modifies .vmake/, .gitignore, lock or trust files, and never fetches or
 materializes missing sources. Batch never executes extension plugin code (Main

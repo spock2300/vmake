@@ -16,13 +16,17 @@ command.
 
 ## Resolution Order
 
-1. A package config entry `entries.<pkg>.options.toolchain` overrides the
-   project/flag selection for that package during a build.
-2. `--toolchain <name>` on `build`/`test`/`rebuild`/`doctor`/`check-symbols`;
-   `inspect`/`query` only accept `--set toolchain=<name>`.
-3. The project `toolchain` option in the active configuration:
+1. A package override: `entries.<pkg>.options.toolchain` or the ephemeral
+   `-s [@unit:]//<pkg>:toolchain=<name>` / `-s [@unit:]<pkg>:toolchain=<name>`
+   expression. Package overrides beat every project/flag selection below.
+2. `--toolchain <name>` on `build`/`test`/`rebuild`/`doctor`/`check-symbols`.
+   `inspect` and `query` intentionally have no `--toolchain` flag (they reject
+   it) and only accept `-s`/`--set`.
+3. `-s [@unit:]toolchain=<name>` / `--set [@unit:]toolchain=<name>` for the
+   invoked build or inspect run. Repeating `-s toolchain=` uses the last value.
+4. The project `toolchain` option in the active configuration:
    `vmake config --set toolchain=<name>`.
-4. The `PreferredToolchain` of the active chip profile. A chip package declares
+5. The `PreferredToolchain` of the active chip profile. A chip package declares
    it with `ctx.SetChipProfile(api.ChipProfile{...})`; only chip packages in the
    `FilterDeps` needed set participate across builds, `vmake config` (including
    per-unit TUI previews), and `vmake doctor`. Duplicate declarations of the
@@ -33,9 +37,30 @@ command.
    updates the toolchain/target preview from the active packages without
    persisting derived defaults. Conflicting chip profiles in the active set fail
    builds, show a conflict state in the TUI and an error in `vmake doctor`
-   instead of falling back to `host`; explicit `--toolchain` or
-   `global.toolchain` bypasses chip-profile conflict checks.
-5. The built-in `host` toolchain.
+   instead of falling back to `host`; explicit `--toolchain`, `-s toolchain=`,
+   or `global.toolchain` bypasses chip-profile conflict checks.
+6. The built-in `host` toolchain.
+
+The effective precedence is **package override > `--toolchain` > `-s` global >
+config**. Express overrides consistently with `-s` for both builds and
+readiness/inspect:
+
+```sh
+vmake build -i -s toolchain=arm-gcc
+vmake inspect --no-targets --toolchain-readiness -s toolchain=arm-gcc
+vmake build -i -s @app:toolchain=arm-gcc
+vmake inspect --no-targets --toolchain-readiness -s @app:toolchain=arm-gcc
+vmake build -i --toolchain=arm-gcc -s //chip:toolchain=host
+vmake inspect --no-targets --toolchain-readiness -s toolchain=arm-gcc -s //chip:toolchain=host
+```
+
+When migrating an existing `build --toolchain=<name>` invocation to `inspect`,
+translate it to a single global `-s toolchain=<name>` (or
+`-s @unit:toolchain=<name>` per unit) and keep package overrides as
+`-s [@unit:]//<pkg>:toolchain=<name>`. Do not leave a conflicting
+`-s [@unit:]toolchain=` alongside that translation: in `build`, `--toolchain`
+outranks the global `-s` value, while `inspect` has no `--toolchain` flag and
+the last `-s` value wins. Package overrides outrank both in every command.
 
 A renamed toolchain whose manifest target triple matches the active chip profile
 still uses the chip's `target_os`/`target_triple`; a host or different-architecture
@@ -212,7 +237,14 @@ is absent, either the manifest has no `installations` entry (the absolute-tools
 pattern; there is nothing to install) or its archive is not installed yet.
 Only manifests with `installations` get an install handler; a build with
 `--toolchain <name>` installs those. Until then, relative names may resolve from
-PATH and can be host tools rather than the archive's tools.
+PATH and can be host tools rather than the archive's tools. `vmake inspect
+--toolchain-readiness` reports this statically in `toolchain.installation`:
+`required` means the exact host version directory is absent, and executable
+demand is then `indeterminate` with demanded tools marked `source: "install"`
+rather than PATH `available`; `installed` checks tools only under the exact
+installation directory; definition-only (including compiler-independent) demand
+remains `available`. Readiness never installs, reads archives, or contacts the
+network.
 
 To install the current host's archives before a build, run
 `vmake ext provision <repo>` after trusting the extension. It installs every

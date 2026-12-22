@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 
@@ -37,25 +38,47 @@ func unitToolDemand(ctx *RuntimeContext, needed NeededSet, ec *config.EffectiveC
 	return allPackages, build.CompilerTools
 }
 
-func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
-	ec := evaluateForPackages(ctx, needed)
-	if _, err := ec.ProjectPlatform(); err != nil {
-		return nil, err
-	}
+type unitToolchainBinding struct {
+	Name       string
+	Demand     build.ToolDemand
+	GraphLimit build.ToolDemand
+}
+
+func resolveUnitToolchainBinding(ctx *RuntimeContext, needed NeededSet, ec *config.EffectiveConfig) unitToolchainBinding {
 	tcName := ec.Toolchain()
 	if tcName == "" {
 		tcName = ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain)
 	}
 	demand, graphLimit := unitToolDemand(ctx, needed, ec, tcName)
-	tc, err := access.bind(tcName, demand)
+	return unitToolchainBinding{Name: tcName, Demand: demand, GraphLimit: graphLimit}
+}
+
+func unitToolchainBindingFromConfig(cfg *buildConfig) unitToolchainBinding {
+	if cfg == nil {
+		return unitToolchainBinding{Name: "host", Demand: build.CompilerTools, GraphLimit: build.CompilerTools}
+	}
+	return unitToolchainBinding{
+		Name:       cmp.Or(cfg.TcName, "host"),
+		Demand:     cfg.toolDemand,
+		GraphLimit: cfg.defaultCompilerLimit,
+	}
+}
+
+func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
+	ec := evaluateForPackages(ctx, needed)
+	if _, err := ec.ProjectPlatform(); err != nil {
+		return nil, err
+	}
+	binding := resolveUnitToolchainBinding(ctx, needed, ec)
+	tc, err := access.bind(binding.Name, binding.Demand)
 	if err != nil {
 		if access == installedTools {
-			return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, tcName)
+			return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, binding.Name)
 		}
 		return nil, err
 	}
-	cfg := makeBuildConfig(ec, tc, tcName)
-	cfg.toolDemand, cfg.defaultCompilerLimit = demand, graphLimit
+	cfg := makeBuildConfig(ec, tc, binding.Name)
+	cfg.toolDemand, cfg.defaultCompilerLimit = binding.Demand, binding.GraphLimit
 	return cfg, nil
 }
 
