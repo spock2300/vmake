@@ -398,18 +398,12 @@ func Main(p *api.Package) {
 	if !strings.Contains(v0, "a_boot ○") {
 		t.Fatalf("expected inactive badge 'a_boot ○' in top scope bar:\n%s", v0)
 	}
-	if !strings.Contains(v0, ":shared]") && !strings.Contains(v0, ":共享]") {
-		t.Fatalf("expected [shared]/[共享] tab in top scope bar:\n%s", v0)
-	}
-	if !strings.Contains(v0, "│") {
-		t.Fatalf("expected visual separator '│' between build units and shared scope in top bar:\n%s", v0)
+	if strings.Contains(v0, ":shared]") || strings.Contains(v0, ":共享]") {
+		t.Fatalf("top bar must not expose [shared]/[共享] as a separate unit tab:\n%s", v0)
 	}
 
-	if !strings.Contains(v0, "app_ui") || !strings.Contains(v0, "gate") {
-		t.Fatalf("app scope tree missing reachable app_ui/gate:\n%s", v0)
-	}
-	if strings.Contains(v0, "common") {
-		t.Fatalf("app scope must not duplicate shared-owned package //common:\n%s", v0)
+	if !strings.Contains(v0, "app_ui") || !strings.Contains(v0, "gate") || !strings.Contains(v0, "common") {
+		t.Fatalf("app scope tree missing reachable app_ui/gate/common:\n%s", v0)
 	}
 	if strings.Contains(v0, "pack_ver") {
 		t.Fatalf("app scope leaked firmware option:\n%s", v0)
@@ -431,41 +425,28 @@ func Main(p *api.Package) {
 	if got := m.ActiveScopeName(); got != "firmware" {
 		t.Fatalf("after key '3' ActiveScopeName = %q, want firmware", got)
 	}
-	if strings.Contains(plainView(), "app_ui") {
-		t.Fatalf("firmware scope leaked app-only package app_ui:\n%s", plainView())
+	vFw := plainView()
+	if strings.Contains(vFw, "app_ui") {
+		t.Fatalf("firmware scope leaked app-only package app_ui:\n%s", vFw)
+	}
+	if strings.Contains(vFw, "Global") || strings.Contains(vFw, "全局") {
+		t.Fatalf("compiler-independent firmware scope must omit Global node:\n%s", vFw)
 	}
 
+	// Key '4' must be a no-op since only 3 real units exist
 	sendKeys(runes("4"))
-	if got := m.ActiveScopeName(); got != "shared" {
-		t.Fatalf("after key '4' ActiveScopeName = %q, want shared", got)
+	if got := m.ActiveScopeName(); got != "firmware" {
+		t.Fatalf("key '4' switched away from firmware to %q", got)
 	}
 
-	sendKeys(tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyDown})
-	vShared := plainView()
-	if strings.Contains(vShared, "app_ui") {
-		t.Fatalf("shared scope must exclude single-unit package app_ui:\n%s", vShared)
+	// Select //common in [firmware] and inspect detail overlay (?) for shared provenance & derived risk
+	sendKeys(runes("/"), runes("algo"), tea.KeyMsg{Type: tea.KeyEnter})
+	sendKeys(tea.KeyMsg{Type: tea.KeyTab}, runes("?"))
+	vDetail := plainView()
+	if !strings.Contains(vDetail, "a_boot") || !strings.Contains(vDetail, "firmware") {
+		t.Fatalf("shared option detail for //common:algo missing absorbing unit names:\n%s", vDetail)
 	}
-	if strings.Contains(vShared, "zero_base") {
-		t.Fatalf("shared scope must exclude zero-option package zero_base:\n%s", vShared)
-	}
-	if strings.Contains(vShared, "opt_leaf") {
-		t.Fatalf("shared scope must exclude inactive conditional package opt_leaf:\n%s", vShared)
-	}
-	if strings.Contains(vShared, "gate") {
-		t.Fatalf("shared scope must exclude conditional dependency switchboard //gate:\n%s", vShared)
-	}
-	if !strings.Contains(vShared, "Cross-Unit Impact") && !strings.Contains(vShared, "跨单元影响与覆盖关系") {
-		t.Fatalf("shared scope must replace Dependencies DAG with Cross-Unit Impact & Overrides matrix:\n%s", vShared)
-	}
-	if strings.Contains(vShared, "Upstream (Depends On)") || strings.Contains(vShared, "上游 (本包依赖)") {
-		t.Fatalf("shared scope must not render package Dependencies DAG:\n%s", vShared)
-	}
-	if !strings.Contains(vShared, "a_boot") || !strings.Contains(vShared, "firmware") {
-		t.Fatalf("shared scope detail for //common missing absorbing unit names:\n%s", vShared)
-	}
-	if !strings.Contains(strings.ToLower(vShared), "derived") && !strings.Contains(vShared, "派生") {
-		t.Fatalf("shared scope detail for //common missing derived-default override warning:\n%s", vShared)
-	}
+	sendKeys(tea.KeyMsg{Type: tea.KeyEsc}, tea.KeyMsg{Type: tea.KeyTab})
 
 	sendKeys(runes("/"), runes("pack_ver"), tea.KeyMsg{Type: tea.KeyEnter})
 	if got := m.ActiveScopeName(); got != "firmware" {

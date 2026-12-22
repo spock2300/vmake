@@ -43,6 +43,7 @@ type WorkbenchScope struct {
 	DisabledReason            string
 	Name                      string
 	IsShared                  bool
+	CompilerIndependent       bool
 	InactiveUnit              bool
 	Install                   bool
 	Roots                     []string
@@ -50,7 +51,6 @@ type WorkbenchScope struct {
 	Consumers                 []string
 	AllowedPackages           map[string]bool
 	AbsorbingUnits            map[string][]string
-	DerivedWarningUnits       map[string][]string
 	DerivedWarningOptionUnits map[string]map[string][]string
 	Inherited                 []ConfigTier
 	LeafConfig                *ConfigFile
@@ -73,6 +73,7 @@ type ExportedPackagePreview struct {
 	Package     string
 	Container   string
 	Description string
+	UsageHint   string
 	Options     map[string]*api.Option
 	AddSnippet  string
 	Err         error

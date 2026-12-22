@@ -73,7 +73,10 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 	description := ""
 	if m.overlay == overlayScopes {
 		titleText = m.text(textUnitsLabel)
-		current = m.choiceValues[m.sess().ActiveIndex()]
+		pos := m.activeUnitPos()
+		if pos >= 0 && pos < len(m.choiceValues) {
+			current = m.choiceValues[pos]
+		}
 	} else if m.overlay == overlayProfiles {
 		titleText = m.text(textProfilesTitle)
 		for i, it := range m.profileItems {
@@ -258,17 +261,26 @@ func (m *Model) detailDialogContent() string {
 		if resetHint != "" {
 			rows = append(rows, kv{m.text(textReset), styleMuted.Render(resetHint)})
 		}
-		if m.ed().IsShared() && isRealPackage(m.selectedPkg) {
-			units := m.ed().AbsorbingUnits(m.selectedPkg)
+		if m.ed().TargetsShared(m.selectedPkg, m.choiceOpt) {
+			var units []string
+			if isRealPackage(m.selectedPkg) {
+				units = m.ed().AbsorbingUnits(m.selectedPkg)
+			} else {
+				for _, sc := range m.nonSharedUnitScopes() {
+					if !sc.CompilerIndependent() {
+						units = append(units, sc.Name())
+					}
+				}
+			}
 			unitList := m.localized("(none)", "（无）")
 			if len(units) > 0 {
 				unitList = strings.Join(units, ", ")
 			}
-			rows = append(rows, kv{m.localized("Absorbing units", "吸收单元"), unitList})
-			if warnUnits := m.ed().DerivedWarningOptionUnits(m.selectedPkg, m.choiceOpt); len(warnUnits) > 0 {
-				rows = append(rows, kv{m.localized("Derived risk", "派生覆盖风险"), styleWarningBold.Render(strings.Join(warnUnits, ", "))})
-			} else if warnUnits := m.ed().DerivedWarningUnits(m.selectedPkg); len(warnUnits) > 0 {
-				rows = append(rows, kv{m.localized("Derived risk", "派生覆盖风险"), styleWarningBold.Render(strings.Join(warnUnits, ", "))})
+			rows = append(rows, kv{m.localized("Applies to units", "作用于单元"), unitList})
+			if isRealPackage(m.selectedPkg) {
+				if warnUnits := m.ed().DerivedWarningOptionUnits(m.selectedPkg, m.choiceOpt); len(warnUnits) > 0 {
+					rows = append(rows, kv{m.localized("Derived risk", "派生覆盖风险"), styleWarningBold.Render(strings.Join(warnUnits, ", "))})
+				}
 			}
 		}
 	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {

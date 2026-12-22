@@ -31,7 +31,7 @@ type guideState struct {
 }
 type guideOrigin struct {
 	position navigation
-	scope    int
+	unit     string
 	page     guidePage
 }
 type guideRow struct {
@@ -77,8 +77,8 @@ func (m *Model) linkWidth() int {
 func (m *Model) returnToGuide() {
 	i := len(m.guide.back) - 1
 	origin, back := m.guide.back[i], m.guide.back[:i]
-	if origin.scope != m.sess().ActiveIndex() {
-		m.SwitchScope(origin.scope)
+	if origin.unit != "" && origin.unit != m.ed().Name() {
+		m.switchToScopeByName(origin.unit)
 	}
 	m.guide.back = back
 	m.restorePosition(origin.position)
@@ -142,15 +142,12 @@ func (m *Model) activateGuideRow(row guideRow) {
 		m.guide.folded[row.fold] = !m.guide.folded[row.fold]
 		return
 	}
-	origin := guideOrigin{m.position(), m.sess().ActiveIndex(), m.guidePage()}
+	origin := guideOrigin{m.position(), m.ed().Name(), m.guidePage()}
 	back := m.guide.back
 	if row.unit != "" {
-		for i, u := range m.sess().Scopes() {
-			if u.Name() == row.unit && u.DisabledReason() == "" {
-				row.pkg = m.selectedPkg
-				m.SwitchScope(i)
-				break
-			}
+		if sc := m.sess().Scope(row.unit); sc != nil && !sc.IsShared() && sc.DisabledReason() == "" {
+			row.pkg = m.selectedPkg
+			m.switchToScopeByName(row.unit)
 		}
 	}
 	if row.pkg == "" {

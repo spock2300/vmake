@@ -276,10 +276,10 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		return res, nil
 	}
 
-	plan, err := buildMultiUnitPlan(ctx, BuildOptions{
+	plan, err := buildMultiUnitPlanLazy(ctx, BuildOptions{
 		Units:     opts.Units,
 		Overrides: opts.Overrides,
-	}, opts.Inspect.toolchainAccess())
+	}, opts.Inspect.toolchainAccess(), opts.IncludeTargets)
 	if err != nil {
 		return nil, err
 	}

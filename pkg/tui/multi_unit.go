@@ -18,19 +18,43 @@ func (m *Model) isMultiUnit() bool {
 	return m.sess().MultiUnit()
 }
 
+func (m *Model) unitScopeIndices() []int {
+	var out []int
+	for i, sc := range m.sess().Scopes() {
+		if sc != nil && !sc.IsShared() {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (m *Model) activeUnitPos() int {
+	indices := m.unitScopeIndices()
+	active := m.sess().ActiveIndex()
+	for pos, sessIdx := range indices {
+		if sessIdx == active {
+			return pos
+		}
+	}
+	return 0
+}
+
 func (m *Model) SwitchScope(idx int) {
 	sess := m.sess()
-	if !sess.MultiUnit() || len(sess.Scopes()) == 0 {
+	indices := m.unitScopeIndices()
+	if !sess.MultiUnit() || len(indices) == 0 {
 		return
 	}
+	idx = wrapIndex(idx, len(indices))
+	targetSessIdx := indices[idx]
 	prevIdx := sess.ActiveIndex()
 	if m.positions == nil {
 		m.positions = map[string]navigation{}
 	}
-	if m.ed().DisabledReason() == "" {
+	if m.ed().DisabledReason() == "" && !m.ed().IsShared() {
 		m.positions[m.ed().Name()] = m.position()
 	}
-	sess.SelectScope(idx)
+	sess.SelectScope(targetSessIdx)
 	if sess.ActiveIndex() == prevIdx {
 		return
 	}
@@ -46,9 +70,6 @@ func (m *Model) scopeDisplayName(sc *config.ScopeSession) string {
 	if sc == nil {
 		return ""
 	}
-	if sc.IsShared() {
-		return m.text(textSharedTabName)
-	}
 	return sc.Name()
 }
 
@@ -56,9 +77,6 @@ func (m *Model) scopeOverlayLabel(idx int, sc *config.ScopeSession) string {
 	name := m.scopeDisplayName(sc)
 	if sc == nil {
 		return fmt.Sprintf("%d: %s", idx+1, name)
-	}
-	if sc.IsShared() {
-		return fmt.Sprintf("%d: %s (%s)", idx+1, name, m.text(textUnitSharedMeta))
 	}
 	if !sc.Install() && sc.InactiveUnit() {
 		return fmt.Sprintf("%d: %s ○ (%s)", idx+1, name, m.text(textUnitInactiveMeta))
@@ -69,11 +87,38 @@ func (m *Model) scopeOverlayLabel(idx int, sc *config.ScopeSession) string {
 	return fmt.Sprintf("%d: %s", idx+1, name)
 }
 
+func (m *Model) unitHasEffectiveChanges(sc *config.ScopeSession) bool {
+	if sc == nil {
+		return false
+	}
+	if sc.HasChanges() {
+		return true
+	}
+	sh := sc.SharedScope()
+	if sh == nil || !sh.HasChanges() {
+		return false
+	}
+	for _, d := range sh.Diff() {
+		if d.Package == "" && sc.CompilerIndependent() {
+			continue
+		}
+		if sc.AllowsPackage(d.Package) && sc.TargetsShared(d.Package, d.Option) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeTabHitbox) {
 	sess := m.sess()
-	scopes := sess.Scopes()
-	if !sess.MultiUnit() || len(scopes) == 0 {
+	indices := m.unitScopeIndices()
+	if !sess.MultiUnit() || len(indices) == 0 {
 		return "", nil
+	}
+	allScopes := sess.Scopes()
+	scopes := make([]*config.ScopeSession, len(indices))
+	for i, sessIdx := range indices {
+		scopes[i] = allScopes[sessIdx]
 	}
 	var hitboxes []scopeTabHitbox
 	var b strings.Builder
@@ -83,17 +128,17 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	b.WriteString(unitsPrefix)
 	col += lipgloss.Width(m.text(textUnitsLabel)) + 1
 
-	activeIdx := sess.ActiveIndex()
+	activeIdx := m.activeUnitPos()
 	tags := make([]string, len(scopes))
 	for i, sc := range scopes {
 		star := ""
 		if sc.DisabledReason() != "" {
 			star = "!"
-		} else if sc.HasChanges() {
+		} else if m.unitHasEffectiveChanges(sc) {
 			star = "*"
 		}
 		badge := ""
-		if !sc.IsShared() && !sc.Install() {
+		if !sc.Install() {
 			if sc.InactiveUnit() {
 				badge = " ○"
 			} else if len(sc.Consumers()) > 0 {
@@ -105,51 +150,21 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	tags[activeIdx] = ">" + tags[activeIdx]
 
 	available := max(1, contentWidth-col)
-	totalWithSep := func(sharedSep string) int {
-		sum := 0
-		for i, tag := range tags {
-			if i > 0 {
-				if scopes[i].IsShared() {
-					sum += lipgloss.Width(sharedSep)
-				} else {
-					sum++
-				}
-			}
-			sum += lipgloss.Width(tag)
-		}
-		return sum
-	}
-	fullSep := "  │ " + m.text(textSharedBarPrefix) + " "
-	sharedSep := " "
-	if totalWithSep(fullSep) <= available {
-		sharedSep = fullSep
-	} else if totalWithSep(" │ ") <= available {
-		sharedSep = " │ "
-	}
-	gapBefore := func(i int) string {
-		if i > 0 && scopes[i].IsShared() {
-			return sharedSep
-		}
-		return " "
-	}
-
 	start := activeIdx
 	used := lipgloss.Width(tags[start])
-	for start > 0 && used+lipgloss.Width(gapBefore(start))+lipgloss.Width(tags[start-1]) <= available {
-		used += lipgloss.Width(gapBefore(start)) + lipgloss.Width(tags[start-1])
+	for start > 0 && used+1+lipgloss.Width(tags[start-1]) <= available {
+		used += 1 + lipgloss.Width(tags[start-1])
 		start--
 	}
 	for i := start; i < len(tags); i++ {
 		tag := truncateDisplay(tags[i], available)
 		w := lipgloss.Width(tag)
 		if i > start {
-			gap := gapBefore(i)
-			gapW := lipgloss.Width(gap)
-			if col+gapW+w > contentWidth {
+			if col+1+w > contentWidth {
 				break
 			}
-			b.WriteString(styleMuted.Render(gap))
-			col += gapW
+			b.WriteByte(' ')
+			col++
 		}
 		hitboxes = append(hitboxes, scopeTabHitbox{
 			idx: i,
@@ -162,8 +177,6 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		})
 		if i == activeIdx {
 			b.WriteString(styleSuccess.Bold(true).Underline(true).Render(tag))
-		} else if scopes[i].IsShared() {
-			b.WriteString(styleAccent.Render(tag))
 		} else {
 			b.WriteString(styleMuted.Render(tag))
 		}
@@ -175,9 +188,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 	}
 	if sc := sess.Active(); sc != nil {
 		var metaParts []string
-		if sc.IsShared() {
-			metaParts = append(metaParts, m.text(textUnitSharedMeta))
-		} else if !sc.Install() {
+		if !sc.Install() {
 			if sc.InactiveUnit() {
 				metaParts = append(metaParts, m.text(textUnitInactiveMeta))
 			} else if consumers := sc.Consumers(); len(consumers) > 0 {
@@ -203,6 +214,9 @@ func (m *Model) optionProvenanceBadge(pkg, opt string) string {
 	if !m.isMultiUnit() {
 		return ""
 	}
+	if m.ed().TargetsShared(pkg, opt) {
+		return "[" + m.text(textProvShared) + "]"
+	}
 	switch m.ed().State(pkg, opt).Provenance {
 	case config.ProvenanceShared:
 		return "[" + m.text(textProvShared) + "]"
@@ -221,9 +235,28 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 	}
 	u := m.ed()
 	st := u.State(pkg, opt)
+	if u.TargetsShared(pkg, opt) {
+		if st.Provenance == config.ProvenanceShared {
+			return m.text(textProvDetailShared), m.text(textScopeHintToUnit)
+		}
+		return m.text(textProvDetailSharedContract), m.text(textScopeHintToUnit)
+	}
+	shareHint := ""
+	if !u.HasUnitExtendsBinding(pkg, opt) {
+		shareHint = m.text(textScopeHintToShared)
+	}
+	joinHint := func(first, second string) string {
+		if first == "" {
+			return second
+		}
+		if second == "" {
+			return first
+		}
+		return first + " · " + second
+	}
 	switch st.Provenance {
 	case config.ProvenanceShared:
-		return m.text(textProvDetailShared), ""
+		return m.text(textProvDetailShared), m.text(textScopeHintToUnit)
 	case config.ProvenanceExtends:
 		extTarget := u.Extends()
 		if extTarget == "" {
@@ -235,18 +268,18 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 		if extTarget != "" {
 			label = m.textf(textProvDetailExtendsOf, extTarget)
 		}
-		return label, ""
+		return label, shareHint
 	case config.ProvenanceUnit:
 		if st.HasInherited {
-			return m.text(textProvDetailUnit), m.text(textResetHintRevert)
+			return m.text(textProvDetailUnit), joinHint(m.text(textResetHintRevert), shareHint)
 		}
-		return m.text(textProvDetailUnit), m.text(textResetHintDefault)
+		return m.text(textProvDetailUnit), joinHint(m.text(textResetHintDefault), shareHint)
 	case config.ProvenanceOverride:
-		return m.text(textExplicitSource), ""
+		return m.text(textExplicitSource), shareHint
 	case config.ProvenanceCleared, config.ProvenanceChip, config.ProvenanceDerived, config.ProvenanceToolchain:
-		return string(st.Provenance), ""
+		return string(st.Provenance), shareHint
 	default:
-		return m.text(textProvDefault), ""
+		return m.text(textProvDefault), shareHint
 	}
 }
 
@@ -272,5 +305,5 @@ func (m *Model) MultiUnitScopeCount() int {
 	if !m.isMultiUnit() {
 		return 0
 	}
-	return len(m.sess().Scopes())
+	return len(m.unitScopeIndices())
 }

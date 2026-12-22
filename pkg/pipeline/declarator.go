@@ -78,7 +78,11 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 	}
 	u := c.plan.Units[unitName]
 	if u == nil {
-		return nil, fmt.Errorf("unknown build unit %q", unitName)
+		var evalErr error
+		u, evalErr = c.plan.ensureEvaluatedUnit(unitName)
+		if evalErr != nil {
+			return nil, evalErr
+		}
 	}
 	c.state[unitName] = visitActive
 	c.stack = append(c.stack, unitName)
@@ -121,6 +125,13 @@ func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
 	count := len(claims)
 	for _, name := range active {
 		u := c.plan.Units[name]
+		if u == nil {
+			var evalErr error
+			u, evalErr = c.plan.ensureEvaluatedUnit(name)
+			if evalErr != nil {
+				return evalErr
+			}
+		}
 		if u != nil && len(u.Ctx.facts().kconfigs) > 0 {
 			if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
 				return err
@@ -130,6 +141,9 @@ func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
 	if len(claims) > count {
 		for _, u := range c.plan.Units {
 			u.Ctx.kconfigPlan = claims
+		}
+		for _, uCtx := range c.plan.lazyCtxs {
+			uCtx.kconfigPlan = claims
 		}
 		clear(c.plan.absentOutputs)
 		clear(c.units)

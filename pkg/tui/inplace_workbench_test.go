@@ -24,10 +24,13 @@ func TestFourStateTreeDirectToggleFilterAndLazyUnwiredExports(t *testing.T) {
     "tls": "//tls",
     "can": "//can",
     "web": "//web",
+    "fatfs": "//fatfs",
+    "usb": "//usb",
     "bt_le": "//bt_le",
     "bt_dual": "//bt_dual",
     "driver/panel_a": "//driver/panel_a",
-    "driver/unselected": "//driver/unselected"
+    "driver/unselected": "//driver/unselected",
+    "tests/internal_suite": { "target": "//tests/internal_suite", "catalog": false }
   }
 }`,
 		filepath.Join(sdkDir, "core/build.go"): `package main
@@ -65,6 +68,21 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.SetDescription("Embedded web client")
 }`,
+		filepath.Join(sdkDir, "fatfs/build.go"): `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.SetDescription("FAT filesystem")
+}`,
+		filepath.Join(sdkDir, "usb/build.go"): `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.SetDescription("USB stack")
+}`,
+		filepath.Join(sdkDir, "tests/internal_suite/build.go"): `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.SetDescription("Internal target test suite")
+}`,
 		filepath.Join(sdkDir, "bt_le/build.go"): `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
@@ -79,6 +97,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.SetDescription("MIPI DSI panel driver")
+	p.SetUsageHint("Wire in board/<chip>/<board>/build.go and instantiate panel config in board C.")
 	p.OnConfig(func(c *api.ConfigContext) {
 		c.Option("lanes").SetDefault(4).SetDescription("MIPI data lanes")
 	})
@@ -106,11 +125,15 @@ func Main(p *api.Package) {
 		c.Option("bus").SetDefault(false)
 		c.Option("http").SetDefault(false)
 		c.Option("socket").SetDefault(false)
+		c.Option("fatfs").SetDefault(false)
+		c.Option("usb").SetDefault(false)
 		c.Option("bt_stack").SetDefault("le").SetValues("le", "dual")
 	})
 	p.AddRequiresIf(api.Enabled("net"), "ext/sdk/net")
 	p.AddRequiresIf(api.Enabled("bus"), "ext/sdk/can")
 	p.AddRequiresIf(api.Any(api.Enabled("http"), api.Enabled("socket")), "ext/sdk/web")
+	p.AddRequiresIf(api.Any(api.Enabled("fatfs"), api.Enabled("usb")), "ext/sdk/fatfs")
+	p.AddRequiresIf(api.Enabled("usb"), "ext/sdk/usb")
 	p.AddRequiresBy("bt_stack", api.Case("le", "ext/sdk/bt_le"), api.Case("dual", "ext/sdk/bt_dual"))
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("app").SetKind(api.TargetVoid)
@@ -168,6 +191,9 @@ func Main(p *api.Package) {
 
 	if strings.Contains(treeTxt, "Inactive") {
 		t.Fatalf("must not render bottom Inactive group:\n%s", treeTxt)
+	}
+	if strings.Contains(treeTxt, "internal_suite") || strings.Contains(treeTxt, "tests") {
+		t.Fatalf("catalog:false export must not appear as unwired catalog node:\n%s", treeTxt)
 	}
 	for _, want := range []string{"● app", "● core", "[x] net", "[ ] can", "[ ] web", "▸ driver (2)"} {
 		if !strings.Contains(treeTxt, want) {
@@ -268,6 +294,14 @@ func Main(p *api.Package) {
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
+	if !m.jumpToMatch("ext/sdk/fatfs", "") {
+		t.Fatal("failed to jump to ext/sdk/fatfs")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	if m.modalKind() != modalNormal || !m.isActivePkg("ext/sdk/fatfs") || m.isActivePkg("ext/sdk/usb") {
+		t.Fatalf("Space on Any(fatfs, usb) should directly toggle unique self-only path fatfs=true without modal: kind=%v fatfs=%v usb=%v", m.modalKind(), m.isActivePkg("ext/sdk/fatfs"), m.isActivePkg("ext/sdk/usb"))
+	}
+
 	if !m.jumpToMatch("ext/sdk/driver/panel_a", "") {
 		t.Fatal("failed to jump to unwired ext/sdk/driver/panel_a")
 	}
@@ -275,7 +309,7 @@ func Main(p *api.Package) {
 		t.Fatalf("expected '◌ panel_a' in expanded driver tree:\n%s", stripAnsi(m.layout().treeContent))
 	}
 	vUnwired := stripAnsi(m.View())
-	for _, want := range []string{"MIPI DSI panel driver", `p.AddRequires("ext/sdk/driver/panel_a")`, "lanes"} {
+	for _, want := range []string{"MIPI DSI panel driver", "Wire in board/<chip>/<board>/build.go", `p.AddRequires("ext/sdk/driver/panel_a")`, "lanes"} {
 		if !strings.Contains(vUnwired, want) {
 			t.Fatalf("unwired package preview missing %q:\n%s", want, vUnwired)
 		}

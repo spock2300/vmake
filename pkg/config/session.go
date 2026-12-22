@@ -126,6 +126,7 @@ type ScopeSession struct {
 
 	name                      string
 	isShared                  bool
+	compilerIndependent       bool
 	inactiveUnit              bool
 	disabledReason            string
 	install                   bool
@@ -134,7 +135,6 @@ type ScopeSession struct {
 	consumers                 []string
 	allowedPackages           map[string]bool
 	absorbingUnits            map[string][]string
-	derivedWarningUnits       map[string][]string
 	derivedWarningOptionUnits map[string]map[string][]string
 	focusActive               bool
 	preview                   Preview
@@ -364,6 +364,7 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 		DisplayDefaults:           sess.DisplayDefaults,
 		name:                      name,
 		isShared:                  isShared,
+		compilerIndependent:       in.CompilerIndependent,
 		inactiveUnit:              in.InactiveUnit,
 		disabledReason:            in.DisabledReason,
 		install:                   in.Install,
@@ -372,7 +373,6 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 		consumers:                 append([]string(nil), in.Consumers...),
 		allowedPackages:           allowedPkgs,
 		absorbingUnits:            cloneStringSliceMap(in.AbsorbingUnits),
-		derivedWarningUnits:       cloneStringSliceMap(in.DerivedWarningUnits),
 		derivedWarningOptionUnits: cloneNestedStringSliceMap(in.DerivedWarningOptionUnits),
 		focusActive:               in.FocusActive,
 		preview:                   in.InitialPreview,
@@ -555,10 +555,33 @@ func setTargetEntry(cfg *ConfigFile, unitName, pkg string, entry *EntryConfig) {
 	}
 }
 
-func (u *ScopeSession) Name() string                     { return u.name }
-func (u *ScopeSession) IsShared() bool                   { return u != nil && u.isShared }
-func (u *ScopeSession) InactiveUnit() bool               { return u != nil && !u.isShared && u.inactiveUnit }
-func (u *ScopeSession) Install() bool                    { return u.install }
+func (u *ScopeSession) Name() string       { return u.name }
+func (u *ScopeSession) IsShared() bool     { return u != nil && u.isShared }
+func (u *ScopeSession) InactiveUnit() bool { return u != nil && !u.isShared && u.inactiveUnit }
+func (u *ScopeSession) Install() bool      { return u.install }
+func (u *ScopeSession) CompilerIndependent() bool {
+	if u == nil || u.isShared || !u.compilerIndependent {
+		return false
+	}
+	if u.draftLeaf != nil && u.draftLeaf.Global != nil && !u.draftLeaf.Global.IsEmpty() {
+		return false
+	}
+	for _, t := range u.inheritedTiers {
+		if t.Source == ProvenanceShared {
+			continue
+		}
+		if t.Config != nil && t.Config.Global != nil && !t.Config.Global.IsEmpty() {
+			return false
+		}
+	}
+	return true
+}
+func (u *ScopeSession) SharedScope() *ScopeSession {
+	if u == nil || u.isShared || u.parent == nil || !u.parent.multiUnit {
+		return nil
+	}
+	return u.parent.Scope(SharedScopeName)
+}
 func (u *ScopeSession) Roots() []string                  { return u.roots }
 func (u *ScopeSession) Extends() string                  { return u.extends }
 func (u *ScopeSession) Consumers() []string              { return u.consumers }
@@ -566,22 +589,28 @@ func (u *ScopeSession) FocusActive() bool                { return u.focusActive 
 func (u *ScopeSession) Preview() Preview                 { return u.preview }
 func (u *ScopeSession) AllowedPackages() map[string]bool { return u.allowedPackages }
 func (u *ScopeSession) AbsorbingUnits(pkg string) []string {
-	if u == nil || u.absorbingUnits == nil {
+	if u == nil {
 		return nil
 	}
-	return u.absorbingUnits[pkg]
-}
-func (u *ScopeSession) DerivedWarningUnits(pkg string) []string {
-	if u == nil || u.derivedWarningUnits == nil {
-		return nil
+	if u.absorbingUnits != nil {
+		return u.absorbingUnits[pkg]
 	}
-	return u.derivedWarningUnits[pkg]
+	if sh := u.SharedScope(); sh != nil && sh.absorbingUnits != nil {
+		return sh.absorbingUnits[pkg]
+	}
+	return nil
 }
 func (u *ScopeSession) DerivedWarningOptionUnits(pkg, opt string) []string {
-	if u == nil || u.derivedWarningOptionUnits == nil {
+	if u == nil {
 		return nil
 	}
-	return u.derivedWarningOptionUnits[pkg][opt]
+	if u.derivedWarningOptionUnits != nil {
+		return u.derivedWarningOptionUnits[pkg][opt]
+	}
+	if sh := u.SharedScope(); sh != nil && sh.derivedWarningOptionUnits != nil {
+		return sh.derivedWarningOptionUnits[pkg][opt]
+	}
+	return nil
 }
 func (u *ScopeSession) AllowsPackage(pkg string) bool {
 	if u == nil || isGlobalScope(pkg) || u.allowedPackages == nil {
@@ -982,6 +1011,145 @@ func (u *ScopeSession) displayFallbackFor(ec *EffectiveConfig, name string) any 
 		tcName = "host"
 	}
 	return u.DisplayDefaults(tcName)[name]
+}
+
+func (u *ScopeSession) optionDef(pkg, name string) *api.Option {
+	if u == nil {
+		return nil
+	}
+	if isGlobalScope(pkg) {
+		return u.GlobalOptions[name]
+	}
+	if opts, ok := u.Options[pkg]; ok {
+		return opts[name]
+	}
+	return nil
+}
+
+func (u *ScopeSession) HasUnitExtendsBinding(pkg, name string) bool {
+	if u == nil || u.isShared {
+		return false
+	}
+	cfgPkg := normalizeScopePkg(pkg)
+	for _, t := range u.inheritedTiers {
+		if t.Source != ProvenanceExtends || t.Config == nil {
+			continue
+		}
+		if _, exp, clr := leafKeyState(t.Config, cfgPkg, name); exp || clr {
+			return true
+		}
+	}
+	return false
+}
+
+func (u *ScopeSession) TargetsShared(pkg, name string) bool {
+	sh := u.SharedScope()
+	if sh == nil || sh.DisabledReason() != "" {
+		return false
+	}
+	st := u.State(pkg, name)
+	if st.LeafExplicit || st.LeafCleared || st.Provenance == ProvenanceUnit || st.Provenance == ProvenanceExtends {
+		return false
+	}
+	if st.Provenance == ProvenanceShared {
+		return true
+	}
+	cfgPkg := normalizeScopePkg(pkg)
+	if _, exp, clr := leafKeyState(sh.draftLeaf, cfgPkg, name); exp || clr {
+		return true
+	}
+	if _, origExp, origClr := leafKeyState(sh.origLeaf, cfgPkg, name); origExp || origClr {
+		return true
+	}
+	if opt := u.optionDef(pkg, name); opt != nil && opt.IsShared() {
+		return true
+	}
+	return false
+}
+
+func (u *ScopeSession) IsEffectiveModified(pkg, name string) bool {
+	if u == nil {
+		return false
+	}
+	if u.IsModified(pkg, name) {
+		return true
+	}
+	if sh := u.SharedScope(); sh != nil && u.TargetsShared(pkg, name) {
+		return sh.IsModified(pkg, name)
+	}
+	return false
+}
+
+func (u *ScopeSession) EffectivePkgModifiedCount(pkg string) int {
+	if u == nil {
+		return 0
+	}
+	sh := u.SharedScope()
+	if sh == nil {
+		return u.PkgModifiedCount(pkg)
+	}
+	cfgPkg := normalizeScopePkg(pkg)
+	seen := make(map[string]bool)
+	for _, c := range u.changes {
+		if c.Package == cfgPkg {
+			seen[c.Option] = true
+		}
+	}
+	for _, c := range sh.changes {
+		if c.Kind == ChangeOption && c.Package == cfgPkg && !seen[c.Option] && u.TargetsShared(pkg, c.Option) {
+			seen[c.Option] = true
+		}
+	}
+	return len(seen)
+}
+
+func (u *ScopeSession) EditSet(pkg, name string, val any) {
+	if u.TargetsShared(pkg, name) {
+		u.SharedScope().Set(pkg, name, val)
+		return
+	}
+	u.Set(pkg, name, val)
+}
+
+func (u *ScopeSession) EditRevert(pkg, name string) {
+	if u.TargetsShared(pkg, name) {
+		u.SharedScope().Revert(pkg, name)
+		return
+	}
+	u.Revert(pkg, name)
+}
+
+func (u *ScopeSession) EditReset(pkg, name string) {
+	if u.TargetsShared(pkg, name) && u.SharedScope().IsModified(pkg, name) {
+		u.SharedScope().Reset(pkg, name)
+		return
+	}
+	u.Reset(pkg, name)
+}
+
+func (u *ScopeSession) ToggleWriteScope(pkg, name string) bool {
+	if u == nil || u.isShared || u.DisabledReason() != "" {
+		return false
+	}
+	sh := u.SharedScope()
+	if sh == nil || sh.DisabledReason() != "" {
+		return false
+	}
+	cfgPkg := normalizeScopePkg(pkg)
+	val := u.Get(pkg, name)
+	if u.TargetsShared(pkg, name) {
+		u.Set(pkg, name, val)
+		return true
+	}
+	if u.HasUnitExtendsBinding(pkg, name) {
+		return false
+	}
+	u.invalidateUndo(cfgPkg, name)
+	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, false)
+	sh.Set(pkg, name, val)
+	u.lastEvalKey = ""
+	u.reeval()
+	return true
 }
 
 func (u *ScopeSession) Set(pkg, name string, val any) {

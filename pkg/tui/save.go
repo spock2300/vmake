@@ -418,6 +418,9 @@ func (m *Model) messageContent() string {
 		mode := m.text(textPackages) + " · [ ] " + m.text(textStepDeps)
 		if m.focusArea == 1 {
 			mode = m.text(textOptions) + m.localized(" · ? details · r reset · R clear or mask", " · ? 详情 · r 恢复基准 · R 清除或遮断")
+			if m.isMultiUnit() {
+				mode += m.localized(" · w scope", " · w 作用域")
+			}
 		}
 		if m.guide.enabled {
 			mode += m.localized("\ni conditions · v view · e analyze · U undo\nCtrl+K strict check · Enter review / apply", "\ni 条件 · v 切换视图 · e 分析 · U 撤销引导\nCtrl+K 严格校验 · Enter 确认 / 应用")
@@ -501,15 +504,27 @@ func (m *Model) locateChange() {
 		}
 		return
 	}
-	for i, scope := range m.sess().Scopes() {
-		if scope.Name() == c.Unit {
-			m.SwitchScope(i)
-			break
-		}
-	}
 	pkg := c.Package
 	if pkg == "" {
 		pkg = GlobalPkgName
+	}
+	if c.Unit == config.SharedScopeName {
+		canStay := m.ed() != nil && !m.ed().IsShared() && m.ed().DisabledReason() == "" &&
+			((pkg == GlobalPkgName && !m.ed().CompilerIndependent()) || (pkg != GlobalPkgName && m.ed().AllowsPackage(pkg)))
+		if !canStay {
+			for pos, sessIdx := range m.unitScopeIndices() {
+				sc := m.sess().Scopes()[sessIdx]
+				if sc == nil || sc.DisabledReason() != "" {
+					continue
+				}
+				if (pkg == GlobalPkgName && !sc.CompilerIndependent()) || (pkg != GlobalPkgName && sc.AllowsPackage(pkg)) {
+					m.SwitchScope(pos)
+					break
+				}
+			}
+		}
+	} else {
+		m.switchToScopeByName(c.Unit)
 	}
 	if m.jumpToMatch(pkg, c.Option) {
 		if c.Kind == config.ChangeKConfig {

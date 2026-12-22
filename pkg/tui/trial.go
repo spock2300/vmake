@@ -104,8 +104,15 @@ func (m *Model) finishGuide(done guideDone) {
 	m.guide.trial = &done.result
 }
 func (m *Model) refreshConditions() {
-	if m.guide.enabled {
-		m.guide.explain[m.ed().Name()].Refresh(m.ed())
+	if !m.guide.enabled {
+		return
+	}
+	for _, sc := range m.sess().Scopes() {
+		if sc != nil && !sc.IsShared() {
+			if v := m.guide.explain[sc.Name()]; v != nil {
+				v.Refresh(sc)
+			}
+		}
 	}
 }
 
@@ -173,6 +180,17 @@ func (m *Model) uniqueDirectSuggestion(pkg string, wantActive bool, analysis con
 	for _, s := range analysis.Suggestions {
 		if s.Blocked == "" {
 			unblocked = append(unblocked, s)
+		}
+	}
+	if wantActive && len(unblocked) > 1 {
+		var selfOnly []config.Suggestion
+		for _, s := range unblocked {
+			if len(s.Impact.Removed) == 0 && len(s.Impact.Added) == 1 && s.Impact.Added[0] == pkg {
+				selfOnly = append(selfOnly, s)
+			}
+		}
+		if len(selfOnly) == 1 {
+			unblocked = selfOnly
 		}
 	}
 	if len(unblocked) != 1 {

@@ -81,6 +81,8 @@ func (p *Package) OnPackage(fn PackageFunc) *Package      // 填充包元数据�
 func (p *Package) SetGit(urls ...string) *Package
 func (p *Package) SetHomepage(url string) *Package
 func (p *Package) SetDescription(desc string) *Package
+func (p *Package) SetUsageHint(hint string) *Package     // 自定义 TUI 未接入导出包（◌）的只读分层接入指引
+func (p *Package) UsageHint() string
 func (p *Package) SetLicense(license string) *Package
 func (p *Package) AddVersion(version, ref string) *Package
 func (p *Package) SetVersions(versions map[string]string) *Package
@@ -385,6 +387,7 @@ func (o *Option) SetOnApply(fn func(ctx *ConfigContext, val any)) *Option  // �
 func (o *Option) SetGroup(group string) *Option            // SetGroup(api.GroupGlobal)（"Global"）使选项成为全局选项
 func (o *Option) SetInternal(internal bool) *Option        // 标记为容器内部选项：禁止跨容器读写/配置/TUI 暴露（GlobalOption 不可标记为 internal）
 func (o *Option) SetAdvanced(advanced bool) *Option        // 标记为高级调参选项（仅 UI 分层）：TUI 默认折叠（点击顶栏/标题栏/折叠行或按 a 展开），CLI -s 与 configs/*.json 始终允许覆盖
+func (o *Option) SetShared(shared bool) *Option            // 标记为多单元跨单元共享契约：多单元 TUI 中默认原地写入 @shared 并跨单元同步（按 w 可在 @shared 与 @<unit> 间切换）
 
 // 获取方法
 func (o *Option) Name() string
@@ -398,6 +401,7 @@ func (o *Option) OnApply() func(ctx *ConfigContext, val any)
 func (o *Option) IsGlobal() bool
 func (o *Option) IsInternal() bool
 func (o *Option) IsAdvanced() bool
+func (o *Option) IsShared() bool
 func (o *Option) MacroName() string
 func (o *Option) MacroDefines(val any) ([]string, error)  // 宏的 -D 内容，不含 "-D" 前缀
 

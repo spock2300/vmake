@@ -613,23 +613,6 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 		b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(summaryLine) + "\n")
 		headerLines++
 	}
-	if m.ed().IsShared() && isRealPackage(m.selectedPkg) {
-		if m.egoGraphInnerHeight(contentH) <= 0 {
-			units := m.ed().AbsorbingUnits(m.selectedPkg)
-			unitList := m.localized("(none)", "（无）")
-			if len(units) > 0 {
-				unitList = strings.Join(units, ", ")
-			}
-			absLine := styleMuted.Render(truncateDisplay(m.textf(textSharedAbsorbedBy, unitList), contentW))
-			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(absLine) + "\n")
-			headerLines++
-		}
-		if warnUnits := m.ed().DerivedWarningUnits(m.selectedPkg); len(warnUnits) > 0 {
-			warnLine := styleWarningBold.Render(truncateDisplay(m.textf(textSharedDerivedRisk, strings.Join(warnUnits, ", ")), contentW))
-			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(warnLine) + "\n")
-			headerLines++
-		}
-	}
 
 	if isRealPackage(m.selectedPkg) {
 		if desc := m.pkgDescriptions[m.selectedPkg]; desc != "" {
@@ -714,6 +697,11 @@ func (m *Model) unwiredExportLayout(pkgID string, contentW int) optionLayout {
 		b.WriteString("  " + styleMuted.Render(truncateDisplay(prev.Description, max(1, contentW-2))) + "\n")
 	}
 	b.WriteString("\n  " + styleMutedBold.Render(m.text(textUnwiredGuideLabel)) + "\n")
+	if prev.UsageHint != "" {
+		for _, hintLine := range dialogLines(prev.UsageHint, max(1, contentW-4)) {
+			b.WriteString("    " + styleLightText.Render(hintLine) + "\n")
+		}
+	}
 	snippet := prev.AddSnippet
 	if snippet == "" {
 		snippet = fmt.Sprintf("p.AddRequires(%q)", pkgID)

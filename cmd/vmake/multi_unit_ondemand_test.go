@@ -38,6 +38,11 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("rescue").SetDefault(false)
 	})
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		if os.Getenv("FAIL_IF_BOOT_CONFIGURED") == "1" {
+			panic("boot OnConfigureDeps must not run lazily when unreferenced")
+		}
+	})
 	p.OnClean(func(ctx *api.CleanContext) {
 		marker := filepath.Join(ctx.RecipeDir(), "..", "boot_cleaned.txt")
 		_ = os.WriteFile(marker, []byte("CLEANED"), 0644)
@@ -180,7 +185,7 @@ func Main(p *api.Package) {
 		t.Fatalf("config check no_delivery should reject missing delivery unit: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state, "FAIL_IF_BOOT_CONFIGURED=1"}, "inspect")
 	if code != 0 {
 		t.Fatalf("inspect direct failed (code=%d):\nout=%s\nerr=%s", code, stdout, stderr)
 	}
@@ -225,7 +230,7 @@ func Main(p *api.Package) {
 		t.Fatalf("inspect --no-targets units = %v, want [app boot firmware]", gotUnits)
 	}
 
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i")
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state, "FAIL_IF_BOOT_CONFIGURED=1"}, "build", "-i")
 	if code != 0 {
 		t.Fatalf("direct build -i failed (code=%d):\nout=%s\nerr=%s", code, stdout, stderr)
 	}

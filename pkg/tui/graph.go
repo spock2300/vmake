@@ -201,21 +201,21 @@ func sortLocalTopological(localOrder []string, localSet map[string]bool, normDep
 	return sorted
 }
 
-func buildDepGraph(packages []config.WorkbenchPackage, deps map[string][]string) []*TreeNode {
+func buildDepGraphWithGlobal(packages []config.WorkbenchPackage, deps map[string][]string, includeGlobal bool) []*TreeNode {
 	normDeps := normalizeGraphDeps(packages, deps)
-
-	globalNode := &TreeNode{
-		Name:     "Global",
-		PkgName:  GlobalPkgName,
-		Expanded: true,
-		Depth:    0,
-	}
 
 	localOrder, localSet := extractLocalPackages(packages)
 	sortedLocals := sortLocalTopological(localOrder, localSet, normDeps, nil)
 
 	result := make([]*TreeNode, 0, 2+len(sortedLocals))
-	result = append(result, globalNode)
+	if includeGlobal {
+		result = append(result, &TreeNode{
+			Name:     "Global",
+			PkgName:  GlobalPkgName,
+			Expanded: true,
+			Depth:    0,
+		})
+	}
 	for _, name := range sortedLocals {
 		result = append(result, &TreeNode{
 			Name:    name,
@@ -235,58 +235,43 @@ func buildDepGraph(packages []config.WorkbenchPackage, deps map[string][]string)
 	return result
 }
 
-func (m *Model) isDelegatedToShared(sc *config.ScopeSession, pkgName string) bool {
-	if sc == nil || sc.IsShared() || !isRealPackage(pkgName) || !m.isMultiUnit() {
-		return false
-	}
-	sharedSc := m.sess().Scope(config.SharedScopeName)
-	if sharedSc == nil || sharedSc.AllowedPackages() == nil || !sharedSc.AllowsPackage(pkgName) {
-		return false
-	}
-	for optName := range sc.Options[pkgName] {
-		st := sc.State(pkgName, optName)
-		if st.LeafExplicit || st.LeafCleared || st.Provenance == config.ProvenanceUnit || st.Provenance == config.ProvenanceExtends {
-			return false
-		}
-	}
-	if sc.PkgHasModified(pkgName) {
-		return false
-	}
-	return true
+func buildDepGraph(packages []config.WorkbenchPackage, deps map[string][]string) []*TreeNode {
+	return buildDepGraphWithGlobal(packages, deps, true)
 }
 
 func (m *Model) buildScopeDepGraph() []*TreeNode {
 	sc := m.ed()
+	includeGlobal := sc == nil || !sc.CompilerIndependent()
 	if sc == nil || sc.AllowedPackages() == nil {
-		return buildDepGraph(m.packages, m.deps)
+		return buildDepGraphWithGlobal(m.packages, m.deps, includeGlobal)
 	}
 	var filteredPkgs []config.WorkbenchPackage
 	for _, p := range m.packages {
-		if sc.AllowsPackage(p.Name) && !m.isDelegatedToShared(sc, p.Name) {
+		if sc.AllowsPackage(p.Name) {
 			filteredPkgs = append(filteredPkgs, p)
 		}
 	}
 	filteredDeps := make(map[string][]string)
 	for from, list := range m.deps {
-		if !sc.AllowsPackage(from) || m.isDelegatedToShared(sc, from) {
+		if !sc.AllowsPackage(from) {
 			continue
 		}
 		var kept []string
 		for _, to := range list {
-			if sc.AllowsPackage(to) && !m.isDelegatedToShared(sc, to) {
+			if sc.AllowsPackage(to) {
 				kept = append(kept, to)
 			}
 		}
 		filteredDeps[from] = kept
 	}
-	return buildDepGraph(filteredPkgs, filteredDeps)
+	return buildDepGraphWithGlobal(filteredPkgs, filteredDeps, includeGlobal)
 }
 
 func (m *Model) knownPackagesForScope(sc *config.ScopeSession) []string {
 	seen := make(map[string]bool)
 	var out []string
 	add := func(name string) {
-		if !isRealPackage(name) || seen[name] || !sc.AllowsPackage(name) || m.isDelegatedToShared(sc, name) {
+		if !isRealPackage(name) || seen[name] || !sc.AllowsPackage(name) {
 			return
 		}
 		seen[name] = true
@@ -403,11 +388,11 @@ func (m *Model) hasPkgConfig(name string) bool {
 }
 
 func (m *Model) pkgHasModified(pkgName string) bool {
-	return m.ed().PkgHasModified(pkgName)
+	return m.pkgModifiedCount(pkgName) != 0
 }
 
 func (m *Model) pkgModifiedCount(pkgName string) int {
-	return m.ed().PkgModifiedCount(pkgName)
+	return m.ed().EffectivePkgModifiedCount(pkgName)
 }
 
 func (m *Model) countVisibleOptions(pkgName string, pred func(name string, opt *api.Option) bool) int {
@@ -694,16 +679,18 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	sortedLocals := sortLocalTopological(m.localPkgOrder, m.localPkgSet, effectiveDeps, rootMap)
 
 	var result []*TreeNode
-	result = append(result, &TreeNode{
-		Name:     "Global",
-		PkgName:  GlobalPkgName,
-		Expanded: true,
-		Depth:    0,
-	})
+	if m.ed() == nil || !m.ed().CompilerIndependent() {
+		result = append(result, &TreeNode{
+			Name:     "Global",
+			PkgName:  GlobalPkgName,
+			Expanded: true,
+			Depth:    0,
+		})
+	}
 
 	var localChildren []*TreeNode
 	for _, name := range sortedLocals {
-		if !m.ed().AllowsPackage(name) || m.isDelegatedToShared(m.ed(), name) {
+		if !m.ed().AllowsPackage(name) {
 			continue
 		}
 		if m.treeFilter == filterActive && m.isInactivePkg(name) {
@@ -750,7 +737,7 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	}
 	if !m.ed().IsShared() && m.treeFilter == filterAll {
 		for _, expPkg := range m.exportedPackages {
-			if seenInContainer[expPkg] || !m.isUnwiredExport(expPkg) || m.isDelegatedToShared(m.ed(), expPkg) {
+			if seenInContainer[expPkg] || !m.isUnwiredExport(expPkg) {
 				continue
 			}
 			cID := m.containerOf(expPkg)
@@ -1067,20 +1054,6 @@ func (m *Model) jumpToGraphNeighbor(targetPkg string, pushHistory bool) bool {
 	}
 	prevPkg := m.selectedPkg
 	if !m.jumpToMatch(targetPkg, "") {
-		if m.isDelegatedToShared(m.ed(), targetPkg) {
-			for i, sc := range m.sess().Scopes() {
-				if sc.IsShared() {
-					m.SwitchScope(i)
-					if m.jumpToMatch(targetPkg, "") {
-						m.upEdgeIdx = 0
-						m.downEdgeIdx = 0
-						m.downEdgeSelected = false
-						return true
-					}
-					break
-				}
-			}
-		}
 		return false
 	}
 	if pushHistory && prevPkg != "" && prevPkg != targetPkg && !isSyntheticGroupPkg(prevPkg) {

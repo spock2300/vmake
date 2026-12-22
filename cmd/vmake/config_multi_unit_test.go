@@ -19,7 +19,7 @@ func TestConfigHelpExplainsPersistentUnitEdits(t *testing.T) {
 	for _, want := range []string{
 		"write to the selected configuration file",
 		"top-level units", "even with one entry",
-		"@unit:[pkg:]option=value", "@unit:[pkg:]option)",
+		"@unit:[pkg:]option=value", "@unit:[pkg:]option", "@shared:[pkg:]option)",
 		"vmake query config <pkg>", "vmake inspect --no-targets", "build -i -s",
 	} {
 		if !strings.Contains(stdout, want) {

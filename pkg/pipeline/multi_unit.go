@@ -48,6 +48,8 @@ type MultiUnitPlan struct {
 	UnitDeps      map[string][]string
 	absentOutputs map[outputProbe]error
 	shared        *sourceStage
+	lazyCtxs      map[string]*RuntimeContext
+	lazyAccess    toolchainAccess
 }
 
 // unitError keeps single-unit errors unwrapped so BuildRun's messages stay
@@ -100,6 +102,10 @@ func BuildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions) (*MultiUnitPlan,
 }
 
 func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchainAccess) (*MultiUnitPlan, error) {
+	return buildMultiUnitPlanLazy(ctx, opts, access, false)
+}
+
+func buildMultiUnitPlanLazy(ctx *RuntimeContext, opts BuildOptions, access toolchainAccess, lazyOnDemand bool) (*MultiUnitPlan, error) {
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
 		return nil, fmt.Errorf("project dependency graph is not initialized")
 	}
@@ -126,52 +132,100 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 	}
 	opts.Jobs = jobs
 
-	plan := &MultiUnitPlan{
-		RootCtx:   ctx,
-		Resolved:  resolved,
-		MultiUnit: resolved.MultiUnit,
-		Session:   build.NewSession(ctx.Context),
-		Budget:    buildruntime.NewBudget(jobs),
-		Opts:      opts,
-		Units:     make(map[string]*BuildUnitState, len(resolved.Units)),
-		Active:    append([]string(nil), resolved.UnitOrder...),
-		UnitDeps:  make(map[string][]string),
-	}
-
-	evaluated, err := ctx.Workspace().evaluate(EvaluateOptions{
+	ws := ctx.Workspace()
+	evalResolved, unitsByName, err := ws.prepareUnitContexts(EvaluateOptions{
 		Resolved:  resolved,
 		Overrides: opts.Overrides,
-		LogFilter: !plan.MultiUnit,
-	}, access, plan.MultiUnit)
+		LogFilter: !resolved.MultiUnit,
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	for _, ev := range evaluated {
-		plan.Units[ev.Name] = &BuildUnitState{
-			Name:    ev.Name,
-			Install: ev.Install,
-			Roots:   append([]string(nil), ev.Roots...),
-			Spec:    ev.Spec,
-			Ctx:     ev.Ctx,
-			Prelude: ev.Prelude,
-			RC: &runContext{
-				ctx:             ev.Ctx,
-				opts:            opts,
-				cfg:             ev.Prelude.cfg,
-				session:         plan.Session,
-				budget:          plan.Budget,
-				globalFlags:     ev.Prelude.effectiveFlags,
-				globalFlagsHash: ev.Prelude.globalFlagsHash,
-			},
-			Conf: &configStage{
-				needed:        ev.Prelude.needed,
-				allPkgOptions: collectAllPkgOptions(ev.Ctx, ev.Prelude.needed),
-			},
+	plan := &MultiUnitPlan{
+		RootCtx:    ctx,
+		Resolved:   evalResolved,
+		MultiUnit:  evalResolved.MultiUnit,
+		Session:    build.NewSession(ctx.Context),
+		Budget:     buildruntime.NewBudget(jobs),
+		Opts:       opts,
+		Units:      make(map[string]*BuildUnitState, len(evalResolved.Units)),
+		Active:     append([]string(nil), evalResolved.UnitOrder...),
+		UnitDeps:   make(map[string][]string),
+		lazyCtxs:   unitsByName,
+		lazyAccess: access,
+	}
+
+	initialUnits := evalResolved.UnitOrder
+	if lazyOnDemand && evalResolved.MultiUnit {
+		if len(opts.Units) > 0 {
+			initialUnits = dedupeStrings(opts.Units)
+		} else {
+			seeds, err := plan.deliveryUnits()
+			if err != nil {
+				return nil, err
+			}
+			initialUnits = seeds
+		}
+	}
+
+	for _, uName := range initialUnits {
+		if _, err := plan.ensureEvaluatedUnit(uName); err != nil {
+			return nil, err
 		}
 	}
 
 	return plan, nil
+}
+
+func (p *MultiUnitPlan) ensureEvaluatedUnit(uName string) (*BuildUnitState, error) {
+	if p == nil {
+		return nil, fmt.Errorf("multi-unit plan is not initialized")
+	}
+	if existing := p.Units[uName]; existing != nil {
+		return existing, nil
+	}
+	if p.Resolved == nil || p.lazyCtxs == nil {
+		return nil, fmt.Errorf("unknown build unit %q", uName)
+	}
+	uCtx := p.lazyCtxs[uName]
+	if uCtx == nil {
+		return nil, fmt.Errorf("unknown build unit %q", uName)
+	}
+	ev, err := p.RootCtx.Workspace().evaluatePreparedUnit(
+		p.Resolved,
+		uName,
+		uCtx,
+		!p.MultiUnit,
+		p.lazyAccess,
+		p.MultiUnit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	st := &BuildUnitState{
+		Name:    ev.Name,
+		Install: ev.Install,
+		Roots:   append([]string(nil), ev.Roots...),
+		Spec:    ev.Spec,
+		Ctx:     ev.Ctx,
+		Prelude: ev.Prelude,
+		RC: &runContext{
+			ctx:             ev.Ctx,
+			opts:            p.Opts,
+			cfg:             ev.Prelude.cfg,
+			session:         p.Session,
+			budget:          p.Budget,
+			globalFlags:     ev.Prelude.effectiveFlags,
+			globalFlagsHash: ev.Prelude.globalFlagsHash,
+		},
+		Conf: &configStage{
+			needed:        ev.Prelude.needed,
+			allPkgOptions: collectAllPkgOptions(ev.Ctx, ev.Prelude.needed),
+		},
+	}
+	p.Units[uName] = st
+	return st, nil
 }
 
 func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *RuntimeContext {
@@ -227,7 +281,7 @@ func PrepareBuild(ctx *RuntimeContext, opts BuildOptions) (_ *PreparedBuild, err
 	if ctx.Context != nil && ctx.Context.Err() != nil {
 		return nil, ctx.Context.Err()
 	}
-	plan, err := BuildMultiUnitPlan(ctx, opts)
+	plan, err := buildMultiUnitPlanLazy(ctx, opts, buildTools, true)
 	if err != nil {
 		return nil, err
 	}
@@ -349,6 +403,7 @@ func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
 		}
 		unitsToValidate = p.Resolved.UnitOrder
 	}
+	validated := make(map[string]bool, len(unitsToValidate))
 	for _, name := range unitsToValidate {
 		u := p.Units[name]
 		if u == nil {
@@ -357,19 +412,18 @@ func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
 		if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
 			return p.unitError(name, err)
 		}
+		validated[name] = true
 	}
 	if err := p.resolveActiveClosure(decl); err != nil {
 		return err
 	}
-	if len(p.Opts.Units) > 0 {
-		for _, name := range p.Active {
-			if slices.Contains(unitsToValidate, name) {
-				continue
-			}
-			if u := p.Units[name]; u != nil {
-				if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
-					return p.unitError(name, err)
-				}
+	for _, name := range p.Active {
+		if validated[name] {
+			continue
+		}
+		if u := p.Units[name]; u != nil {
+			if err := validateOptionKeys(u.Ctx, u.Conf.needed); err != nil {
+				return p.unitError(name, err)
 			}
 		}
 	}
@@ -693,15 +747,21 @@ func (p *MultiUnitPlan) baseCrossEnv() *targetCrossEnv {
 	return &targetCrossEnv{
 		multiUnit: p.MultiUnit,
 		unitExists: func(name string) bool {
-			return p.Units[name] != nil
+			if p.Units[name] != nil {
+				return true
+			}
+			return p.Resolved != nil && p.Resolved.UnitMap[name] != nil
 		},
 		unitActive: func(name, pkg string) bool {
-			unit := p.Units[name]
-			return unit != nil && unit.Conf.needed[pkg]
+			unit, err := p.ensureEvaluatedUnit(name)
+			return err == nil && unit != nil && unit.Conf.needed[pkg]
 		},
 		unitCtx: func(name string) *RuntimeContext {
-			if unit := p.Units[name]; unit != nil {
+			if unit, err := p.ensureEvaluatedUnit(name); err == nil && unit != nil {
 				return unit.Ctx
+			}
+			if p.lazyCtxs != nil {
+				return p.lazyCtxs[name]
 			}
 			return nil
 		},

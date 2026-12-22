@@ -56,8 +56,12 @@ func (m *Model) restorePosition(n navigation) {
 		m.rebuildScopeTree()
 	}
 	m.rebuildFlat()
-	m.treeCursor = max(0, m.findFlatIndex(func(node *TreeNode) bool { return node.PkgName == n.node }))
-	m.selectCurrentNode()
+	if n.node == "" {
+		m.selectFirstPkg()
+	} else {
+		m.treeCursor = max(0, m.findFlatIndex(func(node *TreeNode) bool { return node.PkgName == n.node }))
+		m.selectCurrentNode()
+	}
 	m.focusArea, m.treeOff, m.optOff = n.focus, n.treeOff, n.optOff
 	m.locateOption(n.option, n.near)
 	m.guide.cursor = n.guideCursor

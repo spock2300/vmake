@@ -14,7 +14,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -110,36 +109,16 @@ func collectPlanConsumers(plan *MultiUnitPlan) map[string][]string {
 	return consumers
 }
 
-func hasConfigurablePkgOptions(pkgOpts map[string]*api.Option, pkgKConfigs []*api.KConfigEntry) bool {
-	if len(pkgKConfigs) > 0 {
-		return true
-	}
-	for _, opt := range pkgOpts {
-		if opt != nil && !opt.IsGlobal() {
-			return true
-		}
-	}
-	return false
-}
-
-func pkgHasConditionalRequires(node *resolver.PackageNode) bool {
-	if node == nil || node.Pkg == nil {
+func isScopeCompilerIndependent(ctx *RuntimeContext, allowed map[string]bool) bool {
+	if ctx == nil || len(allowed) == 0 {
 		return false
 	}
-	conditional := false
-	api.BindVisitRequires(node.Pkg, func(_ string, c api.Condition, branch string) {
-		if conditional {
-			return
+	for pkg := range allowed {
+		if !isCompilerIndependent(ctx, pkg) {
+			return false
 		}
-		if branch != "" {
-			conditional = true
-			return
-		}
-		if res, err := api.BindCondition(c, nil, nil); err != nil || res.Op != "" {
-			conditional = true
-		}
-	})
-	return conditional
+	}
+	return true
 }
 
 func unitStaticVisiblePackages(ctx *RuntimeContext, roots []string) map[string]bool {
@@ -182,7 +161,7 @@ func unitActivityRefresher(root *RuntimeContext) config.UnitActivityRefresher {
 		if err := ApplyConfigured(work); err != nil {
 			return nil, nil
 		}
-		plan, err := buildMultiUnitPlan(work, BuildOptions{}, definitionOnly)
+		plan, err := buildMultiUnitPlanLazy(work, BuildOptions{}, definitionOnly, true)
 		if err != nil {
 			return nil, nil
 		}
@@ -317,7 +296,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			LinkPath: linkPath,
 		}
 		if !c.IsLocal() && c.Manifest != nil && c.Manifest.HasExports() {
-			for _, expKey := range c.Manifest.ExportNames() {
+			for _, expKey := range c.Manifest.CatalogExportNames() {
 				pkgID := id
 				if expKey != "." && expKey != "" {
 					pkgID = id + "/" + expKey
@@ -418,7 +397,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		plan, _ := buildMultiUnitPlan(&work, BuildOptions{}, definitionOnly)
 		inactiveUnits, consumers := collectPlanActivity(plan)
 		absorbingUnits := make(map[string][]string)
-		derivedWarningUnits := make(map[string][]string)
 		derivedWarningOptUnits := make(map[string]map[string][]string)
 
 		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units)+1)
@@ -452,6 +430,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			scope.InactiveUnit = inactiveUnits[u.Name]
 			scope.Consumers = consumers[u.Name]
 			scope.AllowedPackages = allowed
+			scope.CompilerIndependent = isScopeCompilerIndependent(ctx, allowed)
 			activeInUnit := scope.InitialPreview.ActivePackages
 			if len(activeInUnit) == 0 {
 				activeInUnit = allowed
@@ -470,19 +449,14 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 				if (allowed != nil && !allowed[pkg]) || (len(activeInUnit) > 0 && !activeInUnit[pkg]) {
 					continue
 				}
-				hasAny := false
 				for optName, dv := range pkgDerived {
 					if dv == nil {
 						continue
 					}
-					hasAny = true
 					if derivedWarningOptUnits[pkg] == nil {
 						derivedWarningOptUnits[pkg] = make(map[string][]string)
 					}
 					derivedWarningOptUnits[pkg][optName] = append(derivedWarningOptUnits[pkg][optName], u.Name)
-				}
-				if hasAny {
-					derivedWarningUnits[pkg] = append(derivedWarningUnits[pkg], u.Name)
 				}
 			}
 			wb.Scopes = append(wb.Scopes, scope)
@@ -492,10 +466,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			sort.Strings(list)
 			absorbingUnits[pkg] = slices.Compact(list)
 		}
-		for pkg, list := range derivedWarningUnits {
-			sort.Strings(list)
-			derivedWarningUnits[pkg] = slices.Compact(list)
-		}
 		for pkg, sub := range derivedWarningOptUnits {
 			for optName, list := range sub {
 				sort.Strings(list)
@@ -503,24 +473,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			}
 		}
 
-		sharedAllowed := make(map[string]bool)
-		for pkg, units := range absorbingUnits {
-			if len(units) >= 2 && hasConfigurablePkgOptions(options[pkg], kconfigs[pkg]) && !pkgHasConditionalRequires(graph.Packages[pkg]) {
-				sharedAllowed[pkg] = true
-			}
-		}
-		if resolved.Shared != nil {
-			for _, cfg := range []*config.ConfigFile{resolved.Shared.Config, resolved.Shared.Leaf} {
-				if cfg == nil {
-					continue
-				}
-				for pkg := range cfg.Entries {
-					if checkPackageVisibility(ctx, "@local", pkg) == nil {
-						sharedAllowed[pkg] = true
-					}
-				}
-			}
-		}
 		var sharedInherited []config.ConfigTier
 		var sharedLeaf *config.ConfigFile
 		sharedDisabled := ""
@@ -542,9 +494,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			IsShared:                  true,
 			Inherited:                 sharedInherited,
 			LeafConfig:                sharedLeaf,
-			AllowedPackages:           sharedAllowed,
 			AbsorbingUnits:            absorbingUnits,
-			DerivedWarningUnits:       derivedWarningUnits,
 			DerivedWarningOptionUnits: derivedWarningOptUnits,
 			FocusActive:               true,
 		})
@@ -570,9 +520,9 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		leafCfg = ctx.Config.Clone()
 	}
 
-	wb.Scopes = []config.WorkbenchScope{
-		buildWorkbenchScope(ctx, rawOptions, config.DefaultUnitName, true, roots, extends, inherited, leafCfg),
-	}
+	singleScope := buildWorkbenchScope(ctx, rawOptions, config.DefaultUnitName, true, roots, extends, inherited, leafCfg)
+	singleScope.CompilerIndependent = isScopeCompilerIndependent(ctx, unitStaticVisiblePackages(ctx, roots))
+	wb.Scopes = []config.WorkbenchScope{singleScope}
 	return wb
 }
 
@@ -614,6 +564,9 @@ func exportedPackageLoader(
 		}
 		if graph.Packages[pkgID] != nil {
 			out.Description = pkgDescriptions[pkgID]
+			if graph.Packages[pkgID].Pkg != nil {
+				out.UsageHint = graph.Packages[pkgID].Pkg.UsageHint()
+			}
 			out.Options = loadedOptions[pkgID]
 			return out
 		}
@@ -631,6 +584,7 @@ func exportedPackageLoader(
 			return out
 		}
 		out.Description = pkg.Description()
+		out.UsageHint = pkg.UsageHint()
 		cfgRes, err := api.BindEvalConfig(pkg, pkgID, src.Dir)
 		if err != nil {
 			out.Err = err

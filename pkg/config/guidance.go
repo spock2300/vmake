@@ -54,8 +54,9 @@ type Analysis struct {
 	Suggestions []Suggestion   `json:"suggestions,omitempty"`
 }
 type guidedEdit struct {
-	before *ConfigFile
-	edits  []Edit
+	before       *ConfigFile
+	beforeShared *ConfigFile
+	edits        []Edit
 }
 
 func (s *ConfigSession) Snapshot() *ConfigSession {
@@ -185,7 +186,9 @@ func (sug Suggestion) digest() [32]byte { b, _ := json.Marshal(sug); return sha2
 
 func (u *ScopeSession) trial(pkg string, active bool, p plan, evidence *attribution) (Suggestion, *ScopeSession) {
 	result := Suggestion{Unit: u.name, Package: pkg, Active: active, Edits: slices.Clone(p), revision: u.parent.revision, checked: new(atomic.Bool), Check: CheckUnchecked}
-	v := u.parent.Snapshot().Scope(u.name)
+	snap := u.parent.Snapshot()
+	v := snap.Scope(u.name)
+	vShared := snap.Scope(SharedScopeName)
 	for _, e := range p {
 		if validate := v.parent.validateEdit; validate != nil {
 			if err := validate(e.Package, e.Option, e.Value); err != nil {
@@ -193,7 +196,11 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan, evidence *attribut
 				return result, nil
 			}
 		}
-		v.draftLeaf.SetOption(e.Package, e.Option, e.Value)
+		if vShared != nil && v.TargetsShared(e.Package, e.Option) {
+			vShared.Set(e.Package, e.Option, e.Value)
+		} else {
+			v.draftLeaf.SetOption(e.Package, e.Option, e.Value)
+		}
 	}
 	err := v.evaluateTrial()
 	result.Impact = v.impactFrom(u)
@@ -254,8 +261,22 @@ func (u *ScopeSession) revalidate(sug Suggestion) (*ScopeSession, error) {
 	return v, nil
 }
 func (u *ScopeSession) publishTrial(v *ScopeSession) {
-	v.parent = u.parent
+	parent := u.parent
+	if vShared := v.parent.Scope(SharedScopeName); vShared != nil {
+		if curShared := parent.Scope(SharedScopeName); curShared != nil {
+			vShared.parent = parent
+			*curShared = *vShared
+		}
+	}
+	v.parent = parent
 	*u = *v
+	parent.syncSharedToUnits()
+	for _, sc := range parent.scopes {
+		if sc != u && !sc.isShared && sc.DisabledReason() == "" {
+			sc.lastPreviewInput = nil
+			sc.RefreshPreview()
+		}
+	}
 	u.parent.revision = nextDraftRevision()
 }
 func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err error) {
@@ -357,7 +378,11 @@ func (u *ScopeSession) ApplySuggestion(sug Suggestion) error {
 			return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; "))
 		}
 	}
-	v.undo = &guidedEdit{before: u.draftLeaf, edits: slices.Clone(sug.Edits)}
+	var beforeShared *ConfigFile
+	if sh := u.SharedScope(); sh != nil && sh.draftLeaf != nil {
+		beforeShared = sh.draftLeaf.Clone()
+	}
+	v.undo = &guidedEdit{before: u.draftLeaf.Clone(), beforeShared: beforeShared, edits: slices.Clone(sug.Edits)}
 	u.publishTrial(v)
 	return nil
 }
@@ -366,13 +391,29 @@ func (u *ScopeSession) UndoSuggestion() error {
 	if undo == nil {
 		return fmt.Errorf("no guided edit to undo in this unit")
 	}
-	v := u.parent.Snapshot().Scope(u.name)
+	snap := u.parent.Snapshot()
+	v := snap.Scope(u.name)
+	vShared := snap.Scope(SharedScopeName)
+	sharedTouched := false
 	for _, e := range undo.edits {
-		value, explicit, _ := leafKeyState(v.draftLeaf, e.Package, e.Option)
-		if !explicit || !SameValue(value, e.Value) {
-			return fmt.Errorf("cannot undo: %s:%s has changed", e.Package, e.Option)
+		val, exp, _ := leafKeyState(v.draftLeaf, e.Package, e.Option)
+		if exp && SameValue(val, e.Value) {
+			applyDraftLeafKey(v.draftLeaf, "", undo.before, e.Package, e.Option)
+			continue
 		}
-		applyDraftLeafKey(v.draftLeaf, "", undo.before, e.Package, e.Option)
+		if vShared != nil && undo.beforeShared != nil {
+			sVal, sExp, _ := leafKeyState(vShared.draftLeaf, e.Package, e.Option)
+			if sExp && SameValue(sVal, e.Value) {
+				applyDraftLeafKey(vShared.draftLeaf, "", undo.beforeShared, e.Package, e.Option)
+				sharedTouched = true
+				continue
+			}
+		}
+		return fmt.Errorf("cannot undo: %s:%s has changed", e.Package, e.Option)
+	}
+	if sharedTouched && vShared != nil {
+		vShared.lastEvalKey = ""
+		vShared.reeval()
 	}
 	if err := v.evaluateTrial(); err != nil {
 		return fmt.Errorf("%s", u.parent.diagnostic(err.Error()))

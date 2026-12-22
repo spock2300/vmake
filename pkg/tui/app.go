@@ -203,28 +203,30 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showChanges()
 		return m, nil
 	case "u":
-		if m.isMultiUnit() && len(m.sess().Scopes()) > 0 {
+		indices := m.unitScopeIndices()
+		if m.isMultiUnit() && len(indices) > 0 {
+			allScopes := m.sess().Scopes()
 			var values []string
-			for i, scope := range m.sess().Scopes() {
-				values = append(values, m.scopeOverlayLabel(i, scope))
+			for pos, sessIdx := range indices {
+				values = append(values, m.scopeOverlayLabel(pos, allScopes[sessIdx]))
 			}
-			m.openListOverlay(overlayScopes, "", values, m.sess().ActiveIndex())
+			m.openListOverlay(overlayScopes, "", values, m.activeUnitPos())
 		}
 		return m, nil
 	case "<":
 		if m.isMultiUnit() {
-			m.SwitchScope(m.sess().ActiveIndex() - 1)
+			m.SwitchScope(m.activeUnitPos() - 1)
 			return m, nil
 		}
 	case ">":
 		if m.isMultiUnit() {
-			m.SwitchScope(m.sess().ActiveIndex() + 1)
+			m.SwitchScope(m.activeUnitPos() + 1)
 			return m, nil
 		}
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		if m.isMultiUnit() {
 			idx := int(msg.String()[0] - '1')
-			if idx >= 0 && idx < len(m.sess().Scopes()) {
+			if idx >= 0 && idx < len(m.unitScopeIndices()) {
 				m.SwitchScope(idx)
 				return m, nil
 			}
@@ -308,7 +310,7 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.endSearch()
-			if scopeIdx >= 0 && scopeIdx != m.sess().ActiveIndex() {
+			if scopeIdx >= 0 && scopeIdx != m.activeUnitPos() {
 				m.SwitchScope(scopeIdx)
 			}
 			m.jumpToMatch(pkg, opt)
@@ -724,6 +726,10 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "R":
 		if item, ok := layout.optionAt(m.optCursor); ok {
 			m.resetOptionToDefault(item.Name)
+		}
+	case "w":
+		if item, ok := layout.optionAt(m.optCursor); ok {
+			m.toggleOptionWriteScope(item.Name)
 		}
 	case "?", "d":
 		if item, ok := layout.optionAt(m.optCursor); ok {
@@ -1384,7 +1390,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"r", m.text(textReset)}, {"R", m.text(textDefault)},
 		}
 		if m.isMultiUnit() {
-			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
+			entries = append(entries, helpEntry{"w", m.text(textToggleWriteScope)}, helpEntry{"<>/1-9", m.text(textSwitchScope)})
 		}
 		if m.projectHasAdvancedOptions() {
 			entries = append(entries, helpEntry{"a", m.text(textAllOptions)})

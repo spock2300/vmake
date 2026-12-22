@@ -32,6 +32,7 @@ type LoadedWorkspace struct {
 type EvaluateOptions struct {
 	Resolved  *config.ResolvedProjectConfig
 	Overrides []EphemeralOverride
+	OnlyUnits []string
 	LogFilter bool
 }
 
@@ -97,12 +98,41 @@ func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, err
 }
 
 func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess, deferOptionKeys bool) ([]*EvaluatedUnit, error) {
+	resolved, unitsByName, err := ws.prepareUnitContexts(opts)
+	if err != nil {
+		return nil, err
+	}
+	order := resolved.UnitOrder
+	if len(opts.OnlyUnits) > 0 {
+		allowed := make(map[string]bool, len(opts.OnlyUnits))
+		for _, uName := range opts.OnlyUnits {
+			allowed[uName] = true
+		}
+		order = make([]string, 0, len(opts.OnlyUnits))
+		for _, uName := range resolved.UnitOrder {
+			if allowed[uName] {
+				order = append(order, uName)
+			}
+		}
+	}
+	out := make([]*EvaluatedUnit, 0, len(order))
+	for _, uName := range order {
+		ev, err := ws.evaluatePreparedUnit(resolved, uName, unitsByName[uName], opts.LogFilter, access, deferOptionKeys)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ev)
+	}
+	return out, nil
+}
+
+func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.ResolvedProjectConfig, map[string]*RuntimeContext, error) {
 	if ws == nil || ws.root == nil {
-		return nil, fmt.Errorf("workspace is not initialized")
+		return nil, nil, fmt.Errorf("workspace is not initialized")
 	}
 	root := ws.root
 	if err := CollectStaticConfig(root); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	resolved := opts.Resolved
 	if resolved == nil {
@@ -110,13 +140,6 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 	}
 	if resolved == nil {
 		resolved = defaultResolvedConfig(root)
-	}
-
-	unitErr := func(unit string, err error) error {
-		if !resolved.MultiUnit {
-			return err
-		}
-		return fmt.Errorf("unit %q: %w", unit, err)
 	}
 
 	if resolved.MultiUnit && slices.ContainsFunc(opts.Overrides, func(o EphemeralOverride) bool { return o.Unit == config.SharedScopeName }) {
@@ -135,7 +158,7 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 			tmpCtx.Config = resolved.Leaf.Clone()
 		}
 		if _, err := MutateConfig(&tmpCtx, ConfigMutation{Sets: sharedSets}); err != nil {
-			return nil, &OverrideError{Err: err}
+			return nil, nil, &OverrideError{Err: err}
 		}
 		resolved = tmpCtx.ResolvedConfig
 		opts.Overrides = rem
@@ -152,31 +175,45 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 
 	if len(opts.Overrides) > 0 {
 		if err := applyUnitOverrides(resolved, unitsByName, opts.Overrides); err != nil {
-			return nil, &OverrideError{Err: err}
+			return nil, nil, &OverrideError{Err: err}
 		}
 	}
+	return resolved, unitsByName, nil
+}
 
-	out := make([]*EvaluatedUnit, 0, len(resolved.UnitOrder))
-	for _, uName := range resolved.UnitOrder {
-		uSpec := resolved.UnitMap[uName]
-		uCtx := unitsByName[uName]
-		if err := ApplyConfigured(uCtx); err != nil {
-			return nil, unitErr(uName, err)
+func (ws *LoadedWorkspace) evaluatePreparedUnit(
+	resolved *config.ResolvedProjectConfig,
+	uName string,
+	uCtx *RuntimeContext,
+	logFilter bool,
+	access toolchainAccess,
+	deferOptionKeys bool,
+) (*EvaluatedUnit, error) {
+	unitErr := func(err error) error {
+		if !resolved.MultiUnit {
+			return err
 		}
-		pre, err := prepareBuildUnit(uCtx, opts.LogFilter, access, deferOptionKeys)
-		if err != nil {
-			return nil, unitErr(uName, err)
-		}
-		out = append(out, &EvaluatedUnit{
-			Name:    uSpec.Name,
-			Install: uSpec.Install,
-			Roots:   append([]string(nil), uSpec.Roots...),
-			Spec:    uSpec,
-			Ctx:     uCtx,
-			Prelude: pre,
-		})
+		return fmt.Errorf("unit %q: %w", uName, err)
 	}
-	return out, nil
+	uSpec := resolved.UnitMap[uName]
+	if uSpec == nil || uCtx == nil {
+		return nil, fmt.Errorf("unknown build unit %q", uName)
+	}
+	if err := ApplyConfigured(uCtx); err != nil {
+		return nil, unitErr(err)
+	}
+	pre, err := prepareBuildUnit(uCtx, logFilter, access, deferOptionKeys)
+	if err != nil {
+		return nil, unitErr(err)
+	}
+	return &EvaluatedUnit{
+		Name:    uSpec.Name,
+		Install: uSpec.Install,
+		Roots:   append([]string(nil), uSpec.Roots...),
+		Spec:    uSpec,
+		Ctx:     uCtx,
+		Prelude: pre,
+	}, nil
 }
 
 func (ws *LoadedWorkspace) sharedAndBroadcastKeys(unit *config.ResolvedUnit) map[string]bool {

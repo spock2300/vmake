@@ -674,21 +674,23 @@ func (m *Model) findFirstGlobalMatch(query string) (scopeIdx int, pkgName, optNa
 }
 
 func (m *Model) scopeIndexByName(name string) int {
-	for i, sc := range m.sess().Scopes() {
-		if sc.Name() == name {
-			return i
+	allScopes := m.sess().Scopes()
+	for pos, sessIdx := range m.unitScopeIndices() {
+		if allScopes[sessIdx].Name() == name {
+			return pos
 		}
 	}
-	return m.sess().ActiveIndex()
+	return m.activeUnitPos()
 }
 
 func (m *Model) switchToScopeByName(name string) bool {
 	if name == "" || !m.isMultiUnit() {
 		return false
 	}
-	for i, sc := range m.sess().Scopes() {
-		if sc.Name() == name {
-			m.SwitchScope(i)
+	allScopes := m.sess().Scopes()
+	for pos, sessIdx := range m.unitScopeIndices() {
+		if allScopes[sessIdx].Name() == name {
+			m.SwitchScope(pos)
 			return true
 		}
 	}
@@ -702,24 +704,26 @@ func (m *Model) buildMultiScopeSearchFlat(query string) []*TreeNode {
 	}
 	active := m.ed()
 	var ordered []*config.ScopeSession
-	if active != nil && active.DisabledReason() == "" {
+	if active != nil && !active.IsShared() && active.DisabledReason() == "" {
 		ordered = append(ordered, active)
 	}
 	for _, sc := range m.sess().Scopes() {
-		if sc != active && sc.DisabledReason() == "" {
+		if sc != active && !sc.IsShared() && sc.DisabledReason() == "" {
 			ordered = append(ordered, sc)
 		}
 	}
 	var out []*TreeNode
 	for _, sc := range ordered {
-		globalProbe := &TreeNode{Name: "Global", PkgName: GlobalPkgName}
-		if matched, _ := nodeMatchWithDesc(globalProbe, q, sc.Options, sc.GlobalOptions, m.pkgDescriptions); matched {
-			out = append(out, &TreeNode{
-				Name:      fmt.Sprintf("[@%s] Global", sc.Name()),
-				PkgName:   GlobalPkgName,
-				ScopeName: sc.Name(),
-				Depth:     0,
-			})
+		if !sc.CompilerIndependent() {
+			globalProbe := &TreeNode{Name: "Global", PkgName: GlobalPkgName}
+			if matched, _ := nodeMatchWithDesc(globalProbe, q, sc.Options, sc.GlobalOptions, m.pkgDescriptions); matched {
+				out = append(out, &TreeNode{
+					Name:      fmt.Sprintf("[@%s] Global", sc.Name()),
+					PkgName:   GlobalPkgName,
+					ScopeName: sc.Name(),
+					Depth:     0,
+				})
+			}
 		}
 		for _, pkgName := range m.knownPackagesForScope(sc) {
 			probe := &TreeNode{
@@ -1258,14 +1262,58 @@ func (m *Model) setValue(name string, val any) {
 	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	ed := m.ed()
-	st := ed.State(m.selectedPkg, name)
+	wroteShared := ed.TargetsShared(m.selectedPkg, name)
+	targetEd := ed
+	if wroteShared {
+		targetEd = ed.SharedScope()
+	}
+	st := targetEd.State(m.selectedPkg, name)
 	isGlobal := m.selectedPkg == GlobalPkgName || m.selectedPkg == ""
 	chipGlobal := isGlobal && (name == api.ToolchainOptionName || name == api.TargetOSOptionName || name == api.TargetTripleOptionName)
 	if !st.HasInherited && !chipGlobal && !st.BaselineExplicit && config.SameValue(val, st.Baseline) {
-		ed.Reset(m.selectedPkg, name)
+		ed.EditReset(m.selectedPkg, name)
 	} else {
-		ed.Set(m.selectedPkg, name, val)
+		ed.EditSet(m.selectedPkg, name, val)
 	}
+	if wroteShared {
+		m.refreshSiblingPreviews()
+	}
+	m.refreshPreview()
+}
+
+func (m *Model) refreshSiblingPreviews() {
+	active := m.ed()
+	for _, sc := range m.sess().Scopes() {
+		if sc == nil || sc == active || sc.IsShared() || sc.DisabledReason() != "" {
+			continue
+		}
+		if p, ok := sc.RefreshPreview(); ok && m.guide.enabled {
+			if view := m.guide.explain[sc.Name()]; view != nil {
+				view.Refresh(sc)
+			}
+		} else if p.Err != nil {
+			m.showFailure(p.Err)
+		}
+	}
+}
+
+func (m *Model) toggleOptionWriteScope(name string) {
+	if !m.isMultiUnit() || m.isUnwiredExport(m.selectedPkg) {
+		return
+	}
+	defer m.locateOption(m.selectedOptionName(), m.optCursor)
+	if !m.ed().ToggleWriteScope(m.selectedPkg, name) {
+		if m.ed().HasUnitExtendsBinding(m.selectedPkg, name) {
+			m.statusNotice = m.textf(textExtendsBlocksSharedNotice, name, m.ed().Name())
+		}
+		return
+	}
+	if m.ed().TargetsShared(m.selectedPkg, name) {
+		m.statusNotice = m.textf(textSwitchedToSharedNotice, name)
+	} else {
+		m.statusNotice = m.textf(textSwitchedToUnitNotice, name, m.ed().Name())
+	}
+	m.refreshSiblingPreviews()
 	m.refreshPreview()
 }
 
@@ -1488,7 +1536,7 @@ func (m *Model) optCountFor(pkgName string) int {
 }
 
 func (m *Model) isOptionModified(name string) bool {
-	return m.ed().IsModified(m.selectedPkg, name)
+	return m.ed().IsEffectiveModified(m.selectedPkg, name)
 }
 
 func (m *Model) resetOption(name string) {
@@ -1496,7 +1544,11 @@ func (m *Model) resetOption(name string) {
 		return
 	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	m.ed().Reset(m.selectedPkg, name)
+	wroteShared := m.ed().TargetsShared(m.selectedPkg, name)
+	m.ed().EditReset(m.selectedPkg, name)
+	if wroteShared {
+		m.refreshSiblingPreviews()
+	}
 	m.refreshPreview()
 }
 
@@ -1505,7 +1557,11 @@ func (m *Model) resetOptionToDefault(name string) {
 		return
 	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	m.ed().Revert(m.selectedPkg, name)
+	wroteShared := m.ed().TargetsShared(m.selectedPkg, name)
+	m.ed().EditRevert(m.selectedPkg, name)
+	if wroteShared {
+		m.refreshSiblingPreviews()
+	}
 	m.refreshPreview()
 }
 
@@ -1526,7 +1582,7 @@ func (m *Model) modifiedCount() int {
 }
 
 func (m *Model) isOptionModifiedPkg(pkgName, name string) bool {
-	return m.ed().IsModified(pkgName, name)
+	return m.ed().IsEffectiveModified(pkgName, name)
 }
 
 func (m *Model) openListOverlay(kind overlayKind, opt string, values []string, cursor int) {
