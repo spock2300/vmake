@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/gitboundary"
@@ -34,6 +35,16 @@ func Prepare() func() {
 	for _, key := range gitboundary.LocatorEnv() {
 		if err := os.Unsetenv(key); err != nil {
 			panic(err)
+		}
+	}
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		for _, prefix := range gitboundary.LocatorEnvPrefixes() {
+			if strings.HasPrefix(strings.ToUpper(key), prefix) {
+				if err := os.Unsetenv(key); err != nil {
+					panic(err)
+				}
+			}
 		}
 	}
 	dir, err := os.MkdirTemp(root, "vt-")

@@ -72,6 +72,21 @@ VMAKE_GIT_CACHE=off vmake build      # 关闭共享 git 对象缓存，直接向
 VMAKE_ENV_EXTRA=MY_FLAG,OTHER vmake build  # 把额外环境变量纳入增量指纹
 ```
 
+### Git 非交互契约
+
+`VMAKE_GIT_NONINTERACTIVE=1` 是显式 opt-in；未设置、`0` 或其他值时行为不变（网络 git 操作仍默认设置 `GIT_TERMINAL_PROMPT=0`，其他 git 子进程保持原有环境）。启用后 vmake 启动的每个 git 子进程（`internal/gitboundary` 的 clone/fetch/ls-remote/checkout/describe、裸仓库与 manifest/plugin/gitstore 操作，以及 toolchain LFS、assets LFS、`update`、`git` 发布命令和 Windows `gitusr` 元数据查询）都会：
+
+- 在 git 参数前注入 `-c credential.helper= -c core.askPass= -c credential.interactive=false`（兼容旧版 git 的布尔写法；不传 `=never`）；
+- 强制 `GIT_TERMINAL_PROMPT=0`，移除 `GIT_ASKPASS`/`SSH_ASKPASS`，并设置 `SSH_ASKPASS_REQUIRE=never`；
+- 剥离调用方继承的 git 配置注入：`GIT_CONFIG`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_PARAMETERS` 以及所有 `GIT_CONFIG_KEY_*`/`GIT_CONFIG_VALUE_*`，避免外部用 git 配置重新引入 helper/askpass；`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM`/`GIT_CONFIG_NOSYSTEM` 等文件选择仍保留（其中的 helper/askpass 仍被上述参数中和）。
+
+这满足 ADE 的非交互运行约束，无需调用方修改全局 git 配置或用 `GIT_CONFIG_COUNT` 打补丁。SSH 凭据/主机密钥提示不受 git credential/askpass 控制；需要完全无提示的 SSH 时请同时设置 `GIT_SSH_COMMAND='ssh -o BatchMode=yes'`（vmake 不覆盖自定义 `GIT_SSH_COMMAND`/SSH 实现）。示例：
+
+```bash
+VMAKE_GIT_NONINTERACTIVE=1 vmake deps sync
+VMAKE_GIT_NONINTERACTIVE=1 GIT_SSH_COMMAND='ssh -o BatchMode=yes' vmake build
+```
+
 CLI：`vmake cache list` 查看缓存命名空间，`vmake cache remove <url>` 删除单个命名空间（交互终端需确认；非交互环境必须传 `-y`，否则报错）。
 
 源码：`pkg/repo/source.go`、`pkg/repo/git.go`、`pkg/repo/storage.go`、`internal/storage/`

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spock2300/vmake/internal/gitcmd"
 	"github.com/spock2300/vmake/internal/urlredact"
 	vlog "github.com/spock2300/vmake/pkg/log"
 )
@@ -79,6 +80,7 @@ type RunOptions struct {
 	Dir              string
 	Env              map[string]string
 	UnsetEnv         []string
+	UnsetEnvPrefixes []string
 	Context          context.Context
 	Timeout          time.Duration
 	Quiet            bool
@@ -137,6 +139,7 @@ func ExitCode(err error) (int, bool) {
 }
 
 func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error) {
+	args = prepareGitArgs(name, args)
 	cmdLine := FormatCommandLine(name, args)
 	vlog.Debug("%s  %s", opts.Dir, urlredact.RedactText(cmdLine))
 
@@ -151,13 +154,22 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 	}
 
 	cmd := buildCmd(ctx, name, args, opts.Dir, opts.Env)
-	if len(opts.UnsetEnv) > 0 {
+	if len(opts.UnsetEnv) > 0 || len(opts.UnsetEnvPrefixes) > 0 {
 		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
 			key, _, _ := strings.Cut(entry, "=")
 			if runtime.GOOS == "windows" {
-				return slices.ContainsFunc(opts.UnsetEnv, func(k string) bool { return strings.EqualFold(k, key) })
+				if slices.ContainsFunc(opts.UnsetEnv, func(k string) bool { return strings.EqualFold(k, key) }) {
+					return true
+				}
+				upper := strings.ToUpper(key)
+				return slices.ContainsFunc(opts.UnsetEnvPrefixes, func(p string) bool {
+					return strings.HasPrefix(upper, strings.ToUpper(p))
+				})
 			}
-			return slices.Contains(opts.UnsetEnv, key)
+			if slices.Contains(opts.UnsetEnv, key) {
+				return true
+			}
+			return slices.ContainsFunc(opts.UnsetEnvPrefixes, func(p string) bool { return strings.HasPrefix(key, p) })
 		})
 	}
 
@@ -218,14 +230,26 @@ func RunWithOptions(name string, args []string, opts RunOptions) ([]byte, error)
 }
 
 func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
+	args = prepareGitArgs(name, args)
 	cmd := exec.CommandContext(ctx, name, args...)
 	if ctx.Done() != nil {
 		configureCancellation(cmd)
 	}
+	if gitcmd.IsGitCommand(name) && gitcmd.NonInteractive() {
+		cmd.Env = gitcmd.NonInteractiveEnv(cmd.Environ())
+	}
 	return cmd
 }
 
+func prepareGitArgs(name string, args []string) []string {
+	if !gitcmd.IsGitCommand(name) {
+		return args
+	}
+	return gitcmd.NonInteractiveArgs(args)
+}
+
 func buildCmd(ctx context.Context, name string, args []string, dir string, env map[string]string) *exec.Cmd {
+	args = prepareGitArgs(name, args)
 	var cmd *exec.Cmd
 	if ctx != nil {
 		cmd = CommandContext(ctx, name, args...)
@@ -240,6 +264,12 @@ func buildCmd(ctx context.Context, name string, args []string, dir string, env m
 		if filepath.Base(name) == name && (runtime.GOOS != "windows" || !strings.ContainsAny(name, `:\/`)) {
 			cmd.Path, cmd.Err = lookPathEnv(name, cmd.Env)
 		}
+	}
+	if gitcmd.IsGitCommand(name) && gitcmd.NonInteractive() {
+		if len(cmd.Env) == 0 {
+			cmd.Env = cmd.Environ()
+		}
+		cmd.Env = gitcmd.NonInteractiveEnv(cmd.Env)
 	}
 	return cmd
 }

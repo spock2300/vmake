@@ -23,6 +23,12 @@ func LocatorEnv() []string {
 	}
 }
 
+// LocatorEnvPrefixes lists environment-variable prefixes removed from every
+// git child process so injected config entries cannot leak into vmake calls.
+func LocatorEnvPrefixes() []string {
+	return []string{"GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"}
+}
+
 func Ceiling(root string) string {
 	parent := filepath.Dir(root)
 	if inherited := os.Getenv("GIT_CEILING_DIRECTORIES"); inherited != "" {
@@ -46,6 +52,7 @@ func Run(args []string, opts exec.RunOptions) ([]byte, error) {
 
 func run(root string, args []string, opts exec.RunOptions) ([]byte, error) {
 	opts.UnsetEnv = append(LocatorEnv(), opts.UnsetEnv...)
+	opts.UnsetEnvPrefixes = append(LocatorEnvPrefixes(), opts.UnsetEnvPrefixes...)
 	if root != "" {
 		if strings.ContainsRune(filepath.Dir(root), filepath.ListSeparator) {
 			return nil, fmt.Errorf("cannot set Git discovery ceiling for %q: parent contains %q", root, filepath.ListSeparator)

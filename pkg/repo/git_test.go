@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -165,6 +166,16 @@ func TestDirExists_Missing(t *testing.T) {
 	dir := t.TempDir()
 	if dirExists(filepath.Join(dir, ".git")) {
 		t.Errorf("dirExists for nonexistent .git should be false")
+	}
+}
+
+func TestNetworkGitOptionsTerminalPromptUnchanged(t *testing.T) {
+	for _, mode := range []string{"", "0", "1"} {
+		t.Setenv("VMAKE_GIT_NONINTERACTIVE", mode)
+		opts := networkGitOptions(context.Background(), "")
+		if opts.Env["GIT_TERMINAL_PROMPT"] != "0" {
+			t.Fatalf("mode %q networkGitOptions GIT_TERMINAL_PROMPT = %q, want 0", mode, opts.Env["GIT_TERMINAL_PROMPT"])
+		}
 	}
 }
 

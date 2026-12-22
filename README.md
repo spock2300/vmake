@@ -423,7 +423,10 @@ available on every command.
 Environment variables: `VMAKE_HOME` (storage root, default `~/.vmake`, re-read on
 each invocation), `VMAKE_CACHE` (shared cache root), `VMAKE_GIT_CACHE=off`
 (disable the shared git object cache), `VMAKE_GIT_TIMEOUT` (network git timeout
-in seconds), `VMAKE_ENV_EXTRA` (comma-separated extra environment variables
+in seconds), `VMAKE_GIT_NONINTERACTIVE=1` (opt-in: run every git child
+non-interactively, neutralizing credential helpers/askpass and terminal prompts;
+see [Directory Structure](docs/VMAKE_HOME.md#git-非交互契约)),
+`VMAKE_ENV_EXTRA` (comma-separated extra environment variables
 included in compile/link/CMake fingerprints), and `VMAKE_TRUST_ALL=1` (CI/test
 only; honored only with an existing absolute isolated `VMAKE_HOME` different
 from `$HOME/.vmake`, otherwise trust checks fail closed). See

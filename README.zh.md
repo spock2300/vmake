@@ -401,10 +401,13 @@ vmake skill path                                      # 显示安装路径
 
 环境变量：`VMAKE_HOME`（存储根目录，默认 `~/.vmake`，每次调用重新读取）、
 `VMAKE_CACHE`（共享缓存根目录）、`VMAKE_GIT_CACHE=off`（禁用共享 git 对象缓存）、
-`VMAKE_GIT_TIMEOUT`（网络 git 操作超时秒数）、`VMAKE_ENV_EXTRA`（逗号分隔的
-额外环境变量，纳入编译/链接/CMake 增量指纹）、`VMAKE_TRUST_ALL=1`（仅限
-CI/测试；仅当存在绝对、已存在且不同于 `$HOME/.vmake` 的隔离 `VMAKE_HOME`
-时生效，否则信任检查 fail-closed 报错）。存储细节见 [目录结构](docs/VMAKE_HOME.md)。
+`VMAKE_GIT_TIMEOUT`（网络 git 操作超时秒数）、`VMAKE_GIT_NONINTERACTIVE=1`
+（可选：让所有 git 子进程以非交互方式运行，禁用 credential helper/askpass
+和终端提示；见 [目录结构](docs/VMAKE_HOME.md#git-非交互契约)）、
+`VMAKE_ENV_EXTRA`（逗号分隔的额外环境变量，纳入编译/链接/CMake 增量指纹）、
+`VMAKE_TRUST_ALL=1`（仅限 CI/测试；仅当存在绝对、已存在且不同于
+`$HOME/.vmake` 的隔离 `VMAKE_HOME` 时生效，否则信任检查 fail-closed 报错）。
+存储细节见 [目录结构](docs/VMAKE_HOME.md)。
 
 ## 故障排查
 

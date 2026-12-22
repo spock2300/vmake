@@ -12,8 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-
-	"github.com/spock2300/vmake/internal/gitcmd"
 )
 
 // SetupProcessEnv prepends the discovered Git for Windows directories to this
@@ -51,7 +49,7 @@ func findLayout() (root, msystem string, ok bool) {
 			return r, m, true
 		}
 	}
-	out, err := exec.Command("git", gitcmd.Args("--exec-path")...).Output()
+	out, err := gitExecPathOutput()
 	if err != nil {
 		return "", "", false
 	}
