@@ -75,6 +75,7 @@ func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
 		if len(def.Installations) > 0 {
 			if install, err := def.Installation(); err == nil && install != nil {
 				m.setInstallMethod(def.Name, install.Method)
+				m.setInstallDir(def.Name, def.InstallDir(toolchainsDir))
 			}
 			m.SetOnMissing(def.Name, func(string) (*Toolchain, error) {
 				return Install(*def, repoDir, toolchainsDir)

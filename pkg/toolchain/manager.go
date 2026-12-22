@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type Manager struct {
 	sources          map[string]string
 	sourceInfo       map[string]ToolchainSource
 	installMethods   map[string]string
+	installDirs      map[string]string
 	definitionErrors map[string]*DefinitionError
 	globalCFlags     []string
 	globalCxxFlags   []string
@@ -149,36 +151,89 @@ func (m *Manager) setInstallMethod(name, method string) {
 	m.installMethods[name] = method
 }
 
-// ToolchainInstallation reports static installation state from registered
-// manifest metadata and the exact installation directory only. It never runs
-// an installation handler, reads an archive, or contacts the network.
-func (m *Manager) ToolchainInstallation(name string) (InstallationReadiness, bool) {
+func (m *Manager) setInstallDir(name, dir string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.installDirs == nil {
+		m.installDirs = make(map[string]string)
+	}
+	m.installDirs[name] = dir
+}
+
+// ToolchainReadinessView returns a read-only snapshot for readiness checks.
+// For static manifest toolchains the exact host version installation directory
+// is re-statted on every call so a long-lived process (such as --batch) sees
+// directories created or removed between requests. The registry itself is not
+// mutated: the returned Toolchain is a copy with InstallPath refreshed. It
+// never runs an installation handler, reads an archive, or contacts the
+// network.
+func (m *Manager) ToolchainReadinessView(name string) (*Toolchain, InstallationReadiness, bool) {
 	name = cmp.Or(name, "host")
 	if name == "host" {
-		return InstallationReadiness{}, false
+		m.mu.RLock()
+		tc := m.builtin
+		m.mu.RUnlock()
+		return tc, InstallationReadiness{}, false
 	}
 	m.mu.RLock()
 	method, hasMetadata := m.installMethods[name]
+	installDir := m.installDirs[name]
 	tc := m.extensions[name]
 	_, hasHandler := m.onMissing[name]
 	m.mu.RUnlock()
 	if !hasMetadata && !hasHandler {
-		return InstallationReadiness{}, false
+		if tc == nil {
+			return nil, InstallationReadiness{}, false
+		}
+		return tc, InstallationReadiness{}, false
 	}
-	if tc != nil && tc.InstallPath != "" {
-		return InstallationReadiness{State: InstallationInstalled, Method: method}, true
+	staticDir := hasMetadata && installDir != ""
+	installed := false
+	if staticDir {
+		if info, err := os.Stat(installDir); err == nil && info.IsDir() {
+			installed = true
+		}
+	} else if tc != nil && tc.InstallPath != "" {
+		installed = true
 	}
-	if !hasMetadata {
-		return InstallationReadiness{
+	var readiness InstallationReadiness
+	switch {
+	case installed:
+		readiness = InstallationReadiness{State: InstallationInstalled, Method: method}
+	case !hasMetadata:
+		readiness = InstallationReadiness{
 			State:  InstallationIndeterminate,
 			Reason: "installation handler is registered dynamically; static metadata is unavailable",
-		}, true
+		}
+	default:
+		readiness = InstallationReadiness{
+			State:  InstallationRequired,
+			Method: method,
+			Reason: "host installation directory is absent; build would install before resolving tools",
+		}
 	}
-	return InstallationReadiness{
-		State:  InstallationRequired,
-		Method: method,
-		Reason: "host installation directory is absent; build would install before resolving tools",
-	}, true
+	var copyTC *Toolchain
+	if tc != nil {
+		copy := *tc
+		if staticDir {
+			if installed {
+				copy.InstallPath = installDir
+			} else {
+				copy.InstallPath = ""
+			}
+		}
+		copyTC = &copy
+	}
+	return copyTC, readiness, true
+}
+
+// ToolchainInstallation reports static installation state from registered
+// manifest metadata and the exact installation directory only. The directory
+// existence is re-statted per call (request-scoped freshness). It never runs
+// an installation handler, reads an archive, or contacts the network.
+func (m *Manager) ToolchainInstallation(name string) (InstallationReadiness, bool) {
+	_, readiness, ok := m.ToolchainReadinessView(name)
+	return readiness, ok
 }
 
 func (m *Manager) ListToolchains() (map[string]*Toolchain, error) {

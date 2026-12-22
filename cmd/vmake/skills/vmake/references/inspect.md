@@ -112,59 +112,85 @@ output/behavior is unchanged. The report has `schemaVersion: 1`,
 single-unit name is `default`). `preSelection` has `status`, optional `reason`
 and `checks[]` covering every evaluated unit before active-unit selection; each
 check has `unit`, `selected`, `toolchain`, `demand`, `status`, optional
-`reason`, and `tools[]`. Checks use the shared default-toolchain binding demand:
-binding executables yields `executables` with `requiredTools` and static tool
-checks; definition-only binding (including compiler-independent roots) yields
-`definition` and does not report unbound tools. `preSelection.status`
-aggregates `missing` > `indeterminate` > `available` with the first failing
-unit attributed in `reason`. Selected-unit checks merge into `units[].status`
-using the same priority, while `units[].demand` stays the package-demand
-aggregate (default binding is authoritative in `preSelection.checks[]`).
-Unselected units appear only in `preSelection.checks[]` (`selected: false`) and
-are never target-declared or option-key validated. `units[]` entries have
-`toolchain`, `demand`, `status`, optional `reason`, and `packages[]` sorted by
-name (`name`, `needed`, `toolchain`, `demand`, `status`, optional `reason`,
-`tools[]`, and optional `ifCompilerRequired`). Toolchain object: `name`,
-`source` (`builtin`; `extension` with `repo` and repo-relative slash `path` to
-`toolchain.json`; `plugin`; or `unknown` only if undeterminable), `targetOs`,
-`targetTriple`, and optional `installation` (`state` installed/required/
-indeterminate, static `method` lfs/http when known, optional `reason`). An
-installation is `installed` when the exact version directory exists (empty
-directory tools stay missing), `required` when the host manifest declares an
-installation whose exact directory is absent, and `indeterminate` when an
-installation handler has no static metadata (dynamic/plugin). `required` with
-executable demand keeps status `indeterminate` and marks demanded tools
-`state: "indeterminate"`, `source: "install"`, empty `programPath` and
-`reason: "installation required"` (never PATH availability); `required` with
-definition-only demand stays `available`. An `indeterminate` installation state
-is treated like `required` for executable demand (status `indeterminate`, tools
-`state: "indeterminate"`, `source: "install"`, reason `installation state
-indeterminate`). Demand kinds: `definition` (unneeded
+`reason`, and `tools[]`. Checks reuse the build's default-toolchain binding and
+target-graph demand calculation (package demand plus target-kind upgrade, unit
+aggregate and graph limit): binding executables yields `executables` with
+`requiredTools` and static tool checks; definition-only binding (including
+compiler-independent roots) yields `definition` and does not report unbound
+tools. A host package with non-void targets upgrades to `CompilerTools` and is
+checked as executables; host bindings with only void targets stay
+loadable/definition-only. When a needed host package's target declaration is
+unavailable (`--no-targets`, failed declaration, or unavailable sources), the
+check is `indeterminate` with a stable reason. Preflight renders the build's
+binding gates statically: pre-bound `CompilerTools` validates required fields
+and configured/required executables (`ValidateToolchain`), `NoCompilerTools`
+validates required definition fields (`ValidateToolchainDefinition`), and
+`HostCompilerOptional` only requires the toolchain to be loadable (host void
+packages do not report missing required fields such as `ld`). A default binding
+upgraded to `CompilerTools` by the target graph is checked with build
+`ResolveTools`' tool set (`CC`/`CXX`/`AR` plus configured `OBJCOPY`/`SIZE`/
+`OBJDUMP`/`NM`/`STRIP`; `LD`/`RANLIB`/`MAKE` are not resolved by `ResolveTools`,
+so an unconfigured `ld` does not block while a configured missing `OBJCOPY` is
+`missing`). Ordinary non-host `CompilerTools` and non-void host packages keep
+the bound toolchain gate, so missing required `ld` or configured tools are
+`missing`. `preSelection.status` aggregates `missing` > `indeterminate` >
+`available` with the first failing unit attributed in `reason`. Selected-unit
+checks merge into `units[].status` using the same priority, while
+`units[].demand` stays the package-demand aggregate (default binding is
+authoritative in `preSelection.checks[]`). Unselected units appear only in
+`preSelection.checks[]` (`selected: false`) and are never target-declared or
+option-key validated. `units[]` entries have `toolchain`, `demand`, `status`,
+optional `reason`, and `packages[]` sorted by name (`name`, `needed`,
+`toolchain`, `demand`, `status`, optional `reason`, `tools[]`, and optional
+`ifCompilerRequired`). Toolchain object: `name`, `source` (`builtin`;
+`extension` with `repo` and repo-relative slash `path` to `toolchain.json`;
+`plugin`; or `unknown` only if undeterminable), `targetOs`, `targetTriple`,
+and optional `installation` (`state` installed/required/indeterminate, static
+`method` lfs/http when known, optional `reason`). For static manifest toolchains
+the exact host/version installation directory is re-statted read-only per
+request (installation state and tool path checks share the refreshed path), so
+`--batch` requests see directories created or removed between requests just
+like a fresh single inspect; toolchain definitions, trust records and manifest
+contents remain the process-start snapshot (restart after editing them), and
+the global registry is never mutated. An installation is `installed` when the
+exact version directory exists (empty directory tools stay missing), `required`
+when the host manifest declares an installation whose exact directory is
+absent, and `indeterminate` when an installation handler has no static metadata
+(dynamic/plugin). `required` with executable demand keeps status `indeterminate`
+and marks demanded tools `state: "indeterminate"`, `source: "install"`, empty
+`programPath` and `reason: "installation required"` (never PATH availability);
+`required` with definition-only demand stays `available`. An `indeterminate`
+installation state is treated like `required` for executable demand (status
+`indeterminate`, tools `state: "indeterminate"`, `source: "install"`, reason
+`installation state indeterminate`). Demand kinds: `definition` (unneeded
 package, no-compiler/compiler-independent demand, or host package whose
-declared targets are all void; empty tools), `executables` (`requiredTools` in
-`Tools.Entries()` order: required CC/CXX/AR/LD plus configured optional tools;
-`tools[]` entries with `program`, `state` available/missing/indeterminate,
-`source` install/absolute/PATH, `programPath`, `reason`), or `indeterminate`
-(static uncertainty with `reason`, e.g. host package compiler demand under
-`--no-targets` or unavailable dynamic/plugin toolchain). `ifCompilerRequired`
-is an advisory conditional check on host packages only while compiler demand is
-`indeterminate` because target declaration is unavailable (`--no-targets` or
-declaration failure); it reports `demand` (executables), `status`, optional
-`reason`, and `tools[]` for the package's effective toolchain, does not change
-the primary `demand`/`status`/`tools`, never participates in package/unit/
-preSelection aggregation, and is not a build gate. Status: `available`
-(definition valid and all demanded executables resolve statically), `missing`
-(required definition/executable absent/invalid, with `reason`), or
+declared targets are all void; empty tools), `executables` (`requiredTools` and
+`tools[]` in `Tools.Entries()` order for the active gate: required CC/CXX/AR/LD
+plus configured optional entries for `ValidateToolchain`-gated demand, or
+CC/CXX/AR plus configured `STRIP`/`OBJCOPY`/`SIZE`/`OBJDUMP`/`NM` for the
+target-upgraded `ResolveTools` gate; entries carry `program`, `state`
+available/missing/indeterminate, `source` install/absolute/PATH, `programPath`,
+`reason`), or `indeterminate` (static uncertainty with `reason`, e.g. host
+package compiler demand under `--no-targets` or unavailable dynamic/plugin
+toolchain). `ifCompilerRequired` is an advisory conditional check on host
+packages only while compiler demand is `indeterminate` because target
+declaration is unavailable (`--no-targets` or declaration failure); it reports
+`demand` (executables), `status`, optional `reason`, and `tools[]` for the
+package's effective toolchain, does not change the primary
+`demand`/`status`/`tools`, never participates in package/unit/preSelection
+aggregation, and is not a build gate. Status: `available` (definition valid and
+all demanded executables resolve statically, or loadable-only host binding),
+`missing` (required definition/executable absent/invalid, with `reason`), or
 `indeterminate` (cannot decide statically; never downgraded to missing). Unit
 status reflects needed packages plus the selected unit's pre-selection check
 (`missing` > `indeterminate` > `available`); unit demand aggregates needed
 package demand (`executables` > `indeterminate` > `definition`); non-needed
 packages report `needed: false` and definition demand. Readiness adds no tool
 probes even with targets; target-mode fields that cannot be rendered statically
-are `indeterminate` with a reason. Toolchain resolution/definition errors
-already failing inspect remain error envelopes; readiness adds no fatal errors
-for missing executables. See `docs/INSPECT.md` for the full schema and status
-matrix.
+are `indeterminate` with a reason. Toolchain registration/load errors already
+failing inspect remain error envelopes; readiness adds no fatal errors for
+missing executables or incomplete required tool fields. See `docs/INSPECT.md`
+for the full schema and status matrix.
 
 `-C`/`--project` is the global project-root override. It is resolved against
 the process cwd, must be an existing project directory (`vmake.json`, `.vmake/`,
