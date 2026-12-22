@@ -15,7 +15,35 @@ const (
 	definitionOnly toolchainAccess = iota
 	installedTools
 	buildTools
+	readinessTools
 )
+
+// toolchainGate classifies the validation the build binding performs for a
+// toolchain demand. Readiness renders the same gate statically instead of
+// duplicating a separate rule set.
+type toolchainGate uint8
+
+const (
+	gateLoadable toolchainGate = iota
+	gateDefinition
+	gateValidateToolchain
+	gateResolveTools
+)
+
+func bindingGate(access toolchainAccess, demand build.ToolDemand) toolchainGate {
+	switch {
+	case access == readinessTools:
+		return gateLoadable
+	case access == buildTools && demand == build.CompilerTools:
+		return gateValidateToolchain
+	case demand == build.NoCompilerTools:
+		return gateDefinition
+	case access == installedTools && demand == build.CompilerTools:
+		return gateValidateToolchain
+	default:
+		return gateLoadable
+	}
+}
 
 func (access toolchainAccess) bind(name string, demand build.ToolDemand) (*toolchain.Toolchain, error) {
 	mgr := toolchain.GetManager()
@@ -26,10 +54,10 @@ func (access toolchainAccess) bind(name string, demand build.ToolDemand) (*toolc
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case demand == build.NoCompilerTools:
+	switch bindingGate(access, demand) {
+	case gateDefinition:
 		err = toolchain.ValidateToolchainDefinition(tc)
-	case access == installedTools && demand == build.CompilerTools:
+	case gateValidateToolchain:
 		err = errors.Join(toolchain.ValidateToolchain(tc)...)
 	}
 	if err != nil {

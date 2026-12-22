@@ -99,6 +99,7 @@ type InspectOptions struct {
 	IncludeAll         bool
 	ConfigOnly         bool
 	ReadOnly           bool
+	StaticReadiness    bool
 	PluginFlagsUnknown bool
 	BuildReport        string
 	TestReport         string

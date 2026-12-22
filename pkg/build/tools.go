@@ -69,6 +69,38 @@ func (d ToolDemand) withTarget(target *api.Target) ToolDemand {
 	return d
 }
 
+// TargetDemandNode is one declared build target used to compute target-graph
+// tool demand.
+type TargetDemandNode struct {
+	Package             string
+	Host                bool
+	CompilerIndependent bool
+	Target              *api.Target
+}
+
+// TargetGraphToolDemands computes per-package tool demands from target nodes
+// and the unit default demand after applying graphLimit. It is the single
+// demand calculation shared by BuildJob and static readiness.
+func TargetGraphToolDemands(nodes []TargetDemandNode, graphLimit ToolDemand) (map[string]ToolDemand, ToolDemand) {
+	demands := make(map[string]ToolDemand)
+	for _, node := range nodes {
+		demand, ok := demands[node.Package]
+		if !ok {
+			demand = PackageToolDemand(node.Host, node.CompilerIndependent)
+		}
+		demands[node.Package] = demand.withTarget(node.Target)
+	}
+	baseDemand := graphLimit
+	if len(demands) > 0 {
+		graphDemand := NoCompilerTools
+		for _, demand := range demands {
+			graphDemand = graphDemand.Including(demand)
+		}
+		baseDemand = graphDemand.limitedTo(graphLimit)
+	}
+	return demands, baseDemand
+}
+
 func (d ToolDemand) Resolve(s *Session, tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
 	switch d {
 	case NoCompilerTools:

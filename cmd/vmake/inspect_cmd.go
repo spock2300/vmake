@@ -304,16 +304,28 @@ read-only readiness model without executing compilers or tools, reading
 archives, installing or downloading toolchains, plugin code, network requests
 or state writes. It is computed from static definitions and executable-bit /
 PATH checks only and adds no tool probes even with targets enabled. The report
-includes preSelection checks for every evaluated unit (default-toolchain binding
-before active-unit selection), additive toolchain.installation state
-(installed/required/indeterminate) and an advisory ifCompilerRequired check for
+includes preSelection checks for every evaluated unit using the build's
+default-toolchain binding and target-graph demand calculation (including
+host package target-kind upgrades), additive toolchain.installation state
+(installed/required/indeterminate), and an advisory ifCompilerRequired check for
 host packages whose compiler demand depends on unavailable target declaration.
 Host packages whose compiler demand depends on target declarations that are
-unavailable (for example with --no-targets) and unavailable dynamic/plugin
-toolchains are reported as indeterminate with a reason instead of being guessed
-or reported missing. The flag may be combined with -c/--config, -s/--set,
---unit, --no-targets, -C and --batch; without the flag inspect output and
-behavior are unchanged and data.toolchainReadiness is absent.
+unavailable (for example with --no-targets or failed declaration) and
+unavailable dynamic/plugin toolchains are reported as indeterminate with a
+reason instead of being guessed or reported missing. Preflight renders the
+build validation gates statically: pre-bound CompilerTools validates required
+fields and configured/required tools, NoCompilerTools validates required
+definition fields, HostCompilerOptional only requires the toolchain to be
+loadable (host void targets do not report missing required fields), and a
+host target-graph upgrade to CompilerTools checks build ResolveTools' tool set
+(CC/CXX/AR plus configured optional tools; an unconfigured ld does not block).
+For static manifest toolchains the exact host/version installation directory is
+re-statted read-only per request, so --batch requests see directories created
+or removed between requests like a fresh single inspect, while toolchain
+definitions, trust records and manifest contents remain the process-start
+snapshot. The flag may be combined with -c/--config, -s/--set, --unit,
+--no-targets, -C and --batch; without the flag inspect output and behavior are
+unchanged and data.toolchainReadiness is absent.
 
 With --no-targets, OnBuild target declaration is skipped for every package, so
 data.packages[].targets is omitted and no VMAKE_W_TARGET_DECLARE
@@ -348,9 +360,11 @@ toolchain.json); toolchains and global flags registered dynamically by a plugin
 are unsupported. In batch results buildDir and buildKey are computed from
 static definitions only; if a plugin relies on dynamic registration, batch
 output can differ from single inspect (declare the needed definitions
-statically or use single inspect). Batch adds no batch-only warnings and keeps
-the same diagnostics as single inspect when static definitions suffice. --batch
-cannot be combined with -c/--config, -s/--set, --unit, or --no-targets. Exit
+statically or use single inspect). Readiness installation directory existence
+is re-statted read-only per request; definitions, trust and manifest contents
+stay the startup snapshot. Batch adds no batch-only warnings and keeps the same
+diagnostics as single inspect when static definitions suffice. --batch cannot
+be combined with -c/--config, -s/--set, --unit, or --no-targets. Exit
 codes: 0 if all requests succeed, 1 if any request returns status "error", 2
 for CLI, JSON, protocol, or duplicate-id errors.
 
@@ -710,6 +724,7 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 		units:           req.units,
 		includeAll:      true,
 		includeTargets:  req.includeTargets,
+		staticReadiness: req.toolchainReadiness,
 		initializeRoot:  !req.strictReadOnly && req.includeTargets && !staticReadiness,
 		quietScripts:    true,
 		readOnlyInspect: &readOnlyInspect,

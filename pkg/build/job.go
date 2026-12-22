@@ -152,23 +152,17 @@ func (j *BuildJob) Run() (*Scheduler, error) {
 	defaultPlatform.OS = defaultPlatform.OSOrHost()
 	specs := normalizePackageSpecs(j.Graph, env.Packages, defaultPlatform)
 
-	demands := make(map[string]ToolDemand)
+	demandNodes := make([]TargetDemandNode, 0, len(j.Graph.Nodes))
 	for _, node := range j.Graph.Nodes {
-		demand, ok := demands[node.PkgName]
-		if !ok {
-			spec := specs[node.PkgName]
-			demand = PackageToolDemand(spec.Host, spec.CompilerIndependent)
-		}
-		demands[node.PkgName] = demand.withTarget(node.Target)
+		spec := specs[node.PkgName]
+		demandNodes = append(demandNodes, TargetDemandNode{
+			Package:             node.PkgName,
+			Host:                spec.Host,
+			CompilerIndependent: spec.CompilerIndependent,
+			Target:              node.Target,
+		})
 	}
-	baseDemand := j.DefaultToolLimit
-	if len(demands) > 0 {
-		graphDemand := NoCompilerTools
-		for _, demand := range demands {
-			graphDemand = graphDemand.Including(demand)
-		}
-		baseDemand = graphDemand.limitedTo(j.DefaultToolLimit)
-	}
+	demands, baseDemand := TargetGraphToolDemands(demandNodes, j.DefaultToolLimit)
 	profiles := make(map[buildProfileKey]*toolProfile)
 	profileFor := func(tc *toolchain.Toolchain, platform api.Platform, host bool, demand ToolDemand) (*toolProfile, error) {
 		key := buildProfileKey{Toolchain: *tc, Platform: platform, Host: host, Demand: demand}

@@ -181,7 +181,20 @@ func readinessPreludeDefaultCheck(name string, selected bool, state *BuildUnitSt
 	if osName == "" || osName == "host" {
 		osName = runtime.GOOS
 	}
-	return readinessDefaultBindingCheck(name, selected, binding, tc, tcErr, osName, triple)
+	baseDemand := binding.Demand
+	unknownReason := ""
+	if binding.Demand == build.HostCompilerOptional {
+		// Unselected units are never target-declared, so a host package's
+		// target-kind dependent demand cannot be determined statically.
+		needed := state.Prelude.needed
+		for pkg := range needed {
+			if state.Ctx != nil && packageToolDemand(state.Ctx, pkg) == build.HostCompilerOptional {
+				unknownReason = readinessHostTargetsUnavailableReason(true)
+				break
+			}
+		}
+	}
+	return readinessDefaultBindingCheck(name, selected, binding, baseDemand, unknownReason, tc, tcErr, osName, triple)
 }
 
 func (in *Inspection) readinessDefaultCheck(name string, selected bool) ReadinessCheck {
@@ -197,10 +210,15 @@ func (in *Inspection) readinessDefaultCheck(name string, selected bool) Readines
 	}
 	binding := unitToolchainBinding{Name: tcName, Demand: in.defaultToolDemand, GraphLimit: in.defaultToolLimit}
 	osName, triple := in.readinessProjectPlatform()
-	return readinessDefaultBindingCheck(name, selected, binding, tc, tcErr, osName, triple)
+	baseDemand := binding.Demand
+	unknownReason := ""
+	if binding.Demand == build.HostCompilerOptional {
+		baseDemand, unknownReason = in.readinessTargetGraphDemand(binding)
+	}
+	return readinessDefaultBindingCheck(name, selected, binding, baseDemand, unknownReason, tc, tcErr, osName, triple)
 }
 
-func readinessDefaultBindingCheck(name string, selected bool, binding unitToolchainBinding, tc *toolchain.Toolchain, tcErr error, targetOS, targetTriple string) ReadinessCheck {
+func readinessDefaultBindingCheck(name string, selected bool, binding unitToolchainBinding, baseDemand build.ToolDemand, unknownReason string, tc *toolchain.Toolchain, tcErr error, targetOS, targetTriple string) ReadinessCheck {
 	mgr := toolchain.GetManager()
 	tcName := cmp.Or(binding.Name, "host")
 	check := ReadinessCheck{
@@ -210,29 +228,64 @@ func readinessDefaultBindingCheck(name string, selected bool, binding unitToolch
 		Status:    "available",
 		Tools:     make([]ReadinessTool, 0),
 	}
-	if binding.Demand != build.CompilerTools {
-		check.Demand = ReadinessDemand{Kind: "definition"}
-		check.Status, check.Reason = readinessDefinition(tcName, tc, tcErr)
-		if tc == nil && check.Status == "indeterminate" {
-			check.Demand = ReadinessDemand{Kind: "indeterminate", Reason: check.Reason}
-		}
+	if unknownReason != "" {
+		check.Demand = ReadinessDemand{Kind: "indeterminate", Reason: unknownReason}
+		check.Status = "indeterminate"
+		check.Reason = unknownReason
 		return check
 	}
-	if tc == nil {
-		status, reason := readinessDefinition(tcName, nil, tcErr)
-		if status == "indeterminate" {
-			check.Demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+	gate := bindingGate(buildTools, binding.Demand)
+	if binding.Demand == build.HostCompilerOptional {
+		if baseDemand == build.CompilerTools {
+			gate = gateResolveTools
 		} else {
-			check.Demand = ReadinessDemand{Kind: "definition"}
+			gate = gateLoadable
 		}
-		check.Status, check.Reason = status, reason
-		return check
 	}
-	tools, requiredTools, status, reason := readinessExecutableCheck(tcName, tc)
-	check.Demand = ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}
-	check.Tools = tools
-	check.Status, check.Reason = status, reason
+	check.Demand, check.Tools, check.Status, check.Reason = readinessDefaultGate(tcName, tc, tcErr, gate)
 	return check
+}
+
+func readinessDefaultGate(tcName string, tc *toolchain.Toolchain, tcErr error, gate toolchainGate) (ReadinessDemand, []ReadinessTool, string, string) {
+	tools := make([]ReadinessTool, 0)
+	switch gate {
+	case gateLoadable:
+		status, reason := readinessLoadable(tcName, tc, tcErr)
+		demand := ReadinessDemand{Kind: "definition"}
+		if tc == nil && status == "indeterminate" {
+			demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+		}
+		return demand, tools, status, reason
+	case gateDefinition:
+		status, reason := readinessDefinition(tcName, tc, tcErr)
+		demand := ReadinessDemand{Kind: "definition"}
+		if tc == nil && status == "indeterminate" {
+			demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+		}
+		return demand, tools, status, reason
+	case gateResolveTools:
+		if tc == nil {
+			status, reason := readinessDefinition(tcName, tc, tcErr)
+			demand := ReadinessDemand{Kind: "definition"}
+			if status == "indeterminate" {
+				demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+			}
+			return demand, tools, status, reason
+		}
+		checked, requiredTools, status, reason := readinessResolveToolsCheck(tcName, tc)
+		return ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}, checked, status, reason
+	default: // gateValidateToolchain
+		if tc == nil {
+			status, reason := readinessDefinition(tcName, tc, tcErr)
+			demand := ReadinessDemand{Kind: "definition"}
+			if status == "indeterminate" {
+				demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
+			}
+			return demand, tools, status, reason
+		}
+		checked, requiredTools, status, reason := readinessValidateToolchainCheck(tcName, tc)
+		return ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}, checked, status, reason
+	}
 }
 
 func readinessPriority(status string) int {
@@ -341,6 +394,80 @@ func (in *Inspection) readinessUnit(name string) ReadinessUnit {
 	return unit
 }
 
+func (in *Inspection) readinessPackageBaseDemand(name string) build.ToolDemand {
+	if in.ctx != nil {
+		return packageToolDemand(in.ctx, name)
+	}
+	if facts, ok := in.packageFacts[name]; ok {
+		return build.PackageToolDemand(facts.Host, false)
+	}
+	return build.CompilerTools
+}
+
+func readinessHostTargetsUnavailableReason(declarationUnavailable bool) string {
+	if declarationUnavailable {
+		return "host package compiler demand depends on target declaration, which is unavailable for static readiness"
+	}
+	return "host package compiler demand depends on target kinds unavailable under --no-targets"
+}
+
+func (in *Inspection) readinessHostTargets(name string) ([]TargetFacts, string) {
+	if !in.targetsDeclared {
+		return nil, readinessHostTargetsUnavailableReason(false)
+	}
+	targets, declared := in.packageTargets[name]
+	if !declared {
+		return nil, readinessHostTargetsUnavailableReason(true)
+	}
+	return targets, ""
+}
+
+func readinessTargetsNeedCompiler(targets []TargetFacts) bool {
+	for _, fact := range targets {
+		if fact.Target != nil && fact.Target.Kind() != api.TargetVoid {
+			return true
+		}
+	}
+	return false
+}
+
+// readinessTargetGraphDemand aggregates declared target nodes with the shared
+// build demand calculation. It returns an empty unknownReason when the demand
+// is statically known; host package target declarations that are unavailable
+// under --no-targets or failed declare the unit binding indeterminate.
+func (in *Inspection) readinessTargetGraphDemand(binding unitToolchainBinding) (build.ToolDemand, string) {
+	var nodes []build.TargetDemandNode
+	for _, name := range in.Packages() {
+		if !in.needed[name] {
+			continue
+		}
+		base := in.readinessPackageBaseDemand(name)
+		if base == build.HostCompilerOptional {
+			targets, reason := in.readinessHostTargets(name)
+			if reason != "" {
+				return binding.GraphLimit, reason
+			}
+			for _, fact := range targets {
+				if fact.Target != nil {
+					nodes = append(nodes, build.TargetDemandNode{Package: name, Host: true, Target: fact.Target})
+				}
+			}
+			continue
+		}
+		for _, fact := range in.packageTargets[name] {
+			if fact.Target != nil {
+				nodes = append(nodes, build.TargetDemandNode{
+					Package:             name,
+					CompilerIndependent: base == build.NoCompilerTools,
+					Target:              fact.Target,
+				})
+			}
+		}
+	}
+	_, baseDemand := build.TargetGraphToolDemands(nodes, binding.GraphLimit)
+	return baseDemand, ""
+}
+
 func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) ReadinessPackage {
 	mgr := toolchain.GetManager()
 	needed := in.needed[name]
@@ -358,40 +485,27 @@ func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) Readines
 		pkg.Status, pkg.Reason = readinessDefinition(tcName, tc, tcErr)
 		return pkg
 	}
-	baseDemand := build.CompilerTools
-	if in.ctx != nil {
-		baseDemand = packageToolDemand(in.ctx, name)
-	} else if facts, ok := in.packageFacts[name]; ok {
-		baseDemand = build.PackageToolDemand(facts.Host, false)
-	}
+	baseDemand := in.readinessPackageBaseDemand(name)
 	switch baseDemand {
 	case build.NoCompilerTools:
 		pkg.Demand = ReadinessDemand{Kind: "definition"}
 		pkg.Status, pkg.Reason = readinessDefinition(tcName, tc, tcErr)
 		return pkg
 	case build.HostCompilerOptional:
-		targets, declared := in.packageTargets[name]
-		if !in.targetsDeclared || !declared {
-			reason := "host package compiler demand depends on target kinds unavailable under --no-targets"
-			if in.targetsDeclared {
-				reason = "host package compiler demand depends on target declaration, which is unavailable for static readiness"
-			}
+		targets, reason := in.readinessHostTargets(name)
+		if reason != "" {
 			pkg.Demand = ReadinessDemand{Kind: "indeterminate", Reason: reason}
 			pkg.Status = "indeterminate"
 			pkg.Reason = reason
 			pkg.IfCompilerRequired = readinessConditionalCompilerCheck(tcName, tc, tcErr)
 			return pkg
 		}
-		needsCompiler := false
-		for _, fact := range targets {
-			if fact.Target != nil && fact.Target.Kind() != api.TargetVoid {
-				needsCompiler = true
-				break
-			}
-		}
-		if !needsCompiler {
+		if !readinessTargetsNeedCompiler(targets) {
+			// Host packages with only void targets keep HostCompilerOptional:
+			// build binds the toolchain without resolving tools or validating
+			// required definition fields.
 			pkg.Demand = ReadinessDemand{Kind: "definition"}
-			pkg.Status, pkg.Reason = readinessDefinition(tcName, tc, tcErr)
+			pkg.Status, pkg.Reason = readinessLoadable(tcName, tc, tcErr)
 			return pkg
 		}
 	}
@@ -405,7 +519,7 @@ func (in *Inspection) readinessPackage(name, unitOS, unitTriple string) Readines
 		pkg.Status, pkg.Reason = status, reason
 		return pkg
 	}
-	tools, requiredTools, status, reason := readinessExecutableCheck(tcName, tc)
+	tools, requiredTools, status, reason := readinessValidateToolchainCheck(tcName, tc)
 	pkg.Demand = ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}
 	pkg.Tools = tools
 	pkg.Status, pkg.Reason = status, reason
@@ -424,17 +538,28 @@ func readinessConditionalCompilerCheck(tcName string, tc *toolchain.Toolchain, t
 		check.Status, check.Reason = status, reason
 		return check
 	}
-	tools, requiredTools, status, reason := readinessExecutableCheck(tcName, tc)
+	tools, requiredTools, status, reason := readinessValidateToolchainCheck(tcName, tc)
 	check.Demand = ReadinessDemand{Kind: "executables", RequiredTools: requiredTools}
 	check.Tools = tools
 	check.Status, check.Reason = status, reason
 	return check
 }
 
-func readinessExecutableCheck(tcName string, tc *toolchain.Toolchain) (tools []ReadinessTool, requiredTools []string, status, reason string) {
-	mgr := toolchain.GetManager()
+func readinessViewToolchain(tcName string, tc *toolchain.Toolchain) (*toolchain.Toolchain, toolchain.InstallationReadiness, bool) {
+	view, install, ok := toolchain.GetManager().ToolchainReadinessView(tcName)
+	if view != nil {
+		return view, install, ok
+	}
+	inst, has := toolchain.GetManager().ToolchainInstallation(tcName)
+	return tc, inst, has
+}
+
+func readinessValidateToolchainCheck(tcName string, tc *toolchain.Toolchain) (tools []ReadinessTool, requiredTools []string, status, reason string) {
+	view, install, hasInstall := readinessViewToolchain(tcName, tc)
+	if view != nil {
+		tc = view
+	}
 	requiredTools = readinessRequiredTools(tc)
-	install, hasInstall := mgr.ToolchainInstallation(tcName)
 	if hasInstall && install.State != toolchain.InstallationInstalled {
 		toolReason := "installation required"
 		statusReason := installationRequiredReason(tcName)
@@ -490,21 +615,114 @@ func readinessExecutableCheck(tcName string, tc *toolchain.Toolchain) (tools []R
 	return tools, requiredTools, "available", ""
 }
 
+var readinessResolveToolNames = map[string]bool{
+	"CC": true, "CXX": true, "AR": true,
+	"STRIP": true, "OBJCOPY": true, "SIZE": true, "OBJDUMP": true, "NM": true,
+}
+
+var readinessResolveRequiredNames = map[string]bool{"CC": true, "CXX": true, "AR": true}
+
+func readinessResolveToolsEntries(tc *toolchain.Toolchain) []toolchain.ToolEntry {
+	entries := make([]toolchain.ToolEntry, 0, 8)
+	for _, entry := range tc.Tools.Entries() {
+		if !readinessResolveToolNames[entry.Name] {
+			continue
+		}
+		if !readinessResolveRequiredNames[entry.Name] && *entry.Value == "" {
+			continue
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+// readinessResolveToolsCheck mirrors build.ResolveTools' static tool set after
+// a HostCompilerOptional default binding is upgraded to CompilerTools by the
+// target graph: CC/CXX/AR plus configured optional OBJCOPY/SIZE/OBJDUMP/NM/STRIP
+// tools. LD, RANLIB and MAKE are not resolved by ResolveTools and do not block.
+func readinessResolveToolsCheck(tcName string, tc *toolchain.Toolchain) (tools []ReadinessTool, requiredTools []string, status, reason string) {
+	view, install, hasInstall := readinessViewToolchain(tcName, tc)
+	if view != nil {
+		tc = view
+	}
+	entries := readinessResolveToolsEntries(tc)
+	if hasInstall && install.State != toolchain.InstallationInstalled {
+		toolReason := "installation required"
+		statusReason := installationRequiredReason(tcName)
+		if install.State == toolchain.InstallationIndeterminate {
+			toolReason = "installation state indeterminate"
+			statusReason = fmt.Sprintf("toolchain %s installation state is indeterminate; static readiness cannot determine whether build would install", tcName)
+		}
+		tools = make([]ReadinessTool, 0, len(entries))
+		for _, entry := range entries {
+			requiredTools = append(requiredTools, entry.Name)
+			tools = append(tools, ReadinessTool{
+				Name:        entry.Name,
+				Program:     *entry.Value,
+				State:       "indeterminate",
+				Source:      "install",
+				ProgramPath: "",
+				Reason:      toolReason,
+			})
+		}
+		return tools, requiredTools, "indeterminate", statusReason
+	}
+	allowed := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		allowed[entry.Name] = true
+		requiredTools = append(requiredTools, entry.Name)
+	}
+	tools = make([]ReadinessTool, 0, len(entries))
+	missingReason := ""
+	for _, check := range toolchain.InspectStaticTools(tc) {
+		if !allowed[check.Name] {
+			continue
+		}
+		tools = append(tools, ReadinessTool{
+			Name:        check.Name,
+			Program:     check.Program,
+			State:       check.State,
+			Source:      check.Source,
+			ProgramPath: check.ProgramPath,
+			Reason:      check.Reason,
+		})
+		if check.State == "missing" && missingReason == "" {
+			if check.Program == "" {
+				missingReason = fmt.Sprintf("required tool not configured: %s", check.Name)
+			} else {
+				missingReason = fmt.Sprintf("required executable not found: %s %s", check.Name, check.Program)
+			}
+		}
+	}
+	if missingReason != "" {
+		return tools, requiredTools, "missing", missingReason
+	}
+	return tools, requiredTools, "available", ""
+}
+
 func installationRequiredReason(tcName string) string {
 	return fmt.Sprintf("toolchain %s requires installation for %s/%s before build; static readiness does not run installation", tcName, runtime.GOOS, runtime.GOARCH)
 }
 
+func readinessLoadable(tcName string, tc *toolchain.Toolchain, tcErr error) (string, string) {
+	if tc != nil {
+		return "available", ""
+	}
+	for _, defErr := range toolchain.GetManager().ToolchainErrors() {
+		if defErr.Name() == tcName {
+			return "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, defErr)
+		}
+	}
+	if tcErr != nil && !strings.Contains(tcErr.Error(), "not found") {
+		return "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, tcErr)
+	}
+	return "indeterminate", fmt.Sprintf("toolchain %q is unavailable in static readiness (plugin-registered toolchains require plugin loading)", tcName)
+}
+
 func readinessDefinition(tcName string, tc *toolchain.Toolchain, tcErr error) (string, string) {
-	if tc == nil {
-		for _, defErr := range toolchain.GetManager().ToolchainErrors() {
-			if defErr.Name() == tcName {
-				return "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, defErr)
-			}
-		}
-		if tcErr != nil && !strings.Contains(tcErr.Error(), "not found") {
-			return "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, tcErr)
-		}
-		return "indeterminate", fmt.Sprintf("toolchain %q is unavailable in static readiness (plugin-registered toolchains require plugin loading)", tcName)
+	status, reason := readinessLoadable(tcName, tc, tcErr)
+	if status != "available" {
+		return status, reason
 	}
 	if err := toolchain.ValidateToolchainDefinition(tc); err != nil {
 		return "missing", fmt.Sprintf("invalid toolchain %q: %v", tcName, err)

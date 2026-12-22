@@ -28,6 +28,7 @@ type inspectionRequest struct {
 	includeTargets  bool
 	auditBoundaries bool
 	configOnly      bool
+	staticReadiness bool
 	initializeRoot  bool
 	quietScripts    bool
 	readOnlyInspect *bool
@@ -101,6 +102,7 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 			IncludeAll:         req.includeAll,
 			ConfigOnly:         req.configOnly,
 			ReadOnly:           readOnlyInspect,
+			StaticReadiness:    req.staticReadiness,
 			PluginFlagsUnknown: app.pluginFlagsUnknown,
 			BuildReport:        buildreport.ReportPath(root),
 			TestReport:         buildreport.TestReportPath(root),

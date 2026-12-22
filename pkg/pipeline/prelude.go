@@ -25,6 +25,9 @@ func prepareBuildUnit(ctx *RuntimeContext, logFilter bool, access toolchainAcces
 }
 
 func (opts InspectOptions) toolchainAccess() toolchainAccess {
+	if opts.StaticReadiness {
+		return readinessTools
+	}
 	if opts.ConfigOnly || opts.ReadOnly {
 		return definitionOnly
 	}
