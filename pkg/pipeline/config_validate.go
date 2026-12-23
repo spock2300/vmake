@@ -230,11 +230,15 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 }
 
 func validateUnitOptionsStrict(ctx *RuntimeContext, spec *config.ResolvedUnit, needed NeededSet) []string {
+	return validateUnitOptions(ctx, spec, needed, true)
+}
+
+func validateUnitOptions(ctx *RuntimeContext, spec *config.ResolvedUnit, needed NeededSet, strict bool) []string {
 	var issues []string
 	if valErr := validateConfigValuesInternal(ctx, needed, true, false); valErr != nil {
 		issues = append(issues, valErr.Error())
 	}
-	return append(issues, configOptionIssues(ctx, spec, needed, true)...)
+	return append(issues, configOptionIssues(ctx, spec, needed, strict)...)
 }
 
 func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed NeededSet, strict bool) []string {
@@ -330,10 +334,10 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
 		return validateMultiUnitConfigStrict(ctx, buildTools)
 	}
-	return validateSingleUnitConfig(ctx, installedTools)
+	return validateSingleUnitConfig(ctx, installedTools, true)
 }
 
-func validateSingleUnitConfig(ctx *RuntimeContext, access toolchainAccess) ([]string, error) {
+func validateSingleUnitConfig(ctx *RuntimeContext, access toolchainAccess, strict bool) ([]string, error) {
 	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
 		return nil, fmt.Errorf("project context is not initialized")
 	}
@@ -346,7 +350,7 @@ func validateSingleUnitConfig(ctx *RuntimeContext, access toolchainAccess) ([]st
 	}
 	extendChipChoice(ctx, needed)
 
-	issues := validateUnitOptionsStrict(ctx, nil, needed)
+	issues := validateUnitOptions(ctx, nil, needed, strict)
 
 	if len(issues) == 0 {
 		if err := resolveDerivedOptions(ctx, needed); err != nil {

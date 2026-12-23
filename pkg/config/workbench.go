@@ -71,7 +71,6 @@ type Workbench struct {
 	ValidateEdit        func(string, string, any) error
 	PublicDiagnostic    func(string) string
 	Check               DraftChecker
-	ValidateSave        DraftChecker
 	RefreshUnitActivity UnitActivityRefresher
 	Dependencies        func() *DependencyIndex
 	Packages            []WorkbenchPackage

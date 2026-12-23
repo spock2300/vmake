@@ -500,7 +500,7 @@ func TestWorkbenchSaveBlocksOnBuildDeclarationErrorAndAllowsUnmaterializedSetGit
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://example.invalid/unmaterialized.git")
+		p.SetGit("file:///nonexistent/unmaterialized.git")
 		p.AddVersion("1.0.0", "0123456789abcdef0123456789abcdef01234567")
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
@@ -587,5 +587,26 @@ func Main(p *api.Package) {
 	opts := savedCfg.Units["app"].Entries["//app"].Options
 	if opts["a_bad_combo"] != true || opts["b_companion"] != true || opts["c_ext_git"] != true {
 		t.Fatalf("expected valid draft with unmaterialized SetGit dep to save cleanly, got:\n%s", savedRaw)
+	}
+	closeProject(ctx)
+	_ = cli.session.close()
+
+	// CLI `vmake config --unset` into an invalid OnBuild combination must also fail without writing to disk.
+	_, stderr, code := runCLI(t, dir, state, nil, "config", "--unset", "@app://app:b_companion")
+	if code == 0 || !strings.Contains(stderr, "a_bad_combo=true requires b_companion=true") {
+		t.Fatalf("expected CLI vmake config --unset into invalid combo to fail, code=%d stderr=%s", code, stderr)
+	}
+	afterCLIFail, err := os.ReadFile(filepath.Join(dir, "configs/default.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterCLIFail) != string(savedRaw) {
+		t.Fatalf("failed CLI vmake config modified default.json!\nbefore:\n%s\nafter:\n%s", savedRaw, afterCLIFail)
+	}
+
+	// CLI `vmake config --set` / `--unset` to a valid combination must succeed and persist cleanly.
+	_, stderr, code = runCLI(t, dir, state, nil, "config", "--set", "@app://app:a_bad_combo=false", "--unset", "@app://app:b_companion")
+	if code != 0 {
+		t.Fatalf("expected CLI vmake config valid combo to succeed (code=%d): %s", code, stderr)
 	}
 }

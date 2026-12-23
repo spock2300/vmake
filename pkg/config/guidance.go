@@ -286,14 +286,6 @@ func (u *ScopeSession) publishTrial(v *ScopeSession) {
 	u.parent.revision = nextDraftRevision()
 }
 func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err error) {
-	return s.runDraftCheck(ctx, s.check, true)
-}
-
-func (s *ConfigSession) CheckSave(ctx context.Context) (issues []string, err error) {
-	return s.runDraftCheck(ctx, s.validateSave, false)
-}
-
-func (s *ConfigSession) runDraftCheck(ctx context.Context, checker DraftChecker, requireChecker bool) (issues []string, err error) {
 	defer func() {
 		for i, msg := range issues {
 			issues[i] = s.diagnostic(msg)
@@ -305,11 +297,8 @@ func (s *ConfigSession) runDraftCheck(ctx context.Context, checker DraftChecker,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if checker == nil {
-		if requireChecker {
-			return nil, fmt.Errorf("strict configuration check unavailable")
-		}
-		return nil, nil
+	if s.check == nil {
+		return nil, fmt.Errorf("strict configuration check unavailable")
 	}
 	for _, u := range s.scopes {
 		if u.disabledReason != "" {
@@ -328,7 +317,7 @@ func (s *ConfigSession) runDraftCheck(ctx context.Context, checker DraftChecker,
 		}
 		next = &ResolvedProjectConfig{Leaf: leaf, Units: []*ResolvedUnit{{Name: DefaultUnitName, Install: true, Config: snapshot.Active().MergedDraftConfig()}}}
 	}
-	issues, err = checker(ctx, next)
+	issues, err = s.check(ctx, next)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

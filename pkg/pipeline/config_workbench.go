@@ -224,6 +224,58 @@ func mentionsPrivate(message, key string, public map[string][]string) bool {
 	}
 }
 
+func publicDiagnosticForContext(ctx *RuntimeContext) func(string) string {
+	if ctx == nil || ctx.Resolver == nil || ctx.DepGraph == nil {
+		return func(s string) string { return s }
+	}
+	deps := make(map[string][]string, len(ctx.DepGraph.Packages))
+	for _, name := range ctx.Resolver.GetOrder() {
+		node := ctx.DepGraph.Packages[name]
+		if node == nil || checkPackageVisibility(ctx, "@local", name) != nil {
+			continue
+		}
+		deps[name] = filterVisibleDeps(ctx, node.Deps)
+	}
+	return publicDiagnosticSanitizer(ctx, ctx.AllOptions(), deps)
+}
+
+func publicDiagnosticSanitizer(ctx *RuntimeContext, rawOptions map[string]map[string]*api.Option, deps map[string][]string) func(string) string {
+	if ctx == nil || ctx.DepGraph == nil {
+		return func(s string) string { return s }
+	}
+	var private []string
+	for pkg, node := range ctx.DepGraph.Packages {
+		if _, ok := deps[pkg]; !ok {
+			private = append(private, pkg)
+			if node != nil && node.RelPath != "" {
+				private = append(private, "//"+node.RelPath)
+			}
+			continue
+		}
+		for key, opt := range rawOptions[pkg] {
+			if isExternalInternalOption(ctx, pkg, opt) {
+				private = append(private, key)
+			}
+		}
+	}
+	return func(message string) string {
+		for _, key := range private {
+			if mentionsPrivate(message, key, deps) {
+				if strings.HasSuffix(message, ": cannot check without a materialized source tree") {
+					return "cannot check a private package without a materialized source tree"
+				}
+				if target, _, ok := strings.Cut(message, ": "); ok && strings.HasPrefix(target, "conflicting OnConfigureDeps default for ") {
+					if !slices.ContainsFunc(private, func(k string) bool { return mentionsPrivate(target, k, deps) }) {
+						return target + ": private dependency involved"
+					}
+				}
+				return "configuration issue in a private package or option"
+			}
+		}
+		return message
+	}
+}
+
 func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workbench {
 	if ctx == nil || ctx.Config == nil {
 		return nil
@@ -324,38 +376,8 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	}
 
 	graph := ctx.DepGraph
-	var private []string
-	for pkg, node := range graph.Packages {
-		if _, ok := deps[pkg]; !ok {
-			private = append(private, pkg)
-			if node != nil && node.RelPath != "" {
-				private = append(private, "//"+node.RelPath)
-			}
-			continue
-		}
-		for key, opt := range rawOptions[pkg] {
-			if isExternalInternalOption(ctx, pkg, opt) {
-				private = append(private, key)
-			}
-		}
-	}
 	wb := &config.Workbench{
-		PublicDiagnostic: func(message string) string {
-			for _, key := range private {
-				if mentionsPrivate(message, key, deps) {
-					if strings.HasSuffix(message, ": cannot check without a materialized source tree") {
-						return "cannot check a private package without a materialized source tree"
-					}
-					if target, _, ok := strings.Cut(message, ": "); ok && strings.HasPrefix(target, "conflicting OnConfigureDeps default for ") {
-						if !slices.ContainsFunc(private, func(k string) bool { return mentionsPrivate(target, k, deps) }) {
-							return target + ": private dependency involved"
-						}
-					}
-					return "configuration issue in a private package or option"
-				}
-			}
-			return message
-		},
+		PublicDiagnostic: publicDiagnosticSanitizer(ctx, rawOptions, deps),
 		ValidateEdit: func(pkg, key string, value any) error {
 			if hostPackages[pkg] {
 				return checkHostOption(pkg, key, value)
@@ -363,7 +385,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			return nil
 		},
 		Check:               draftChecker(ctx, true),
-		ValidateSave:        draftChecker(ctx, false),
 		RefreshUnitActivity: unitActivityRefresher(ctx),
 		Dependencies: sync.OnceValue(func() *config.DependencyIndex {
 			return config.NewDependencyIndex(deps, func(name string, add func(string, api.Condition, string)) {
@@ -587,9 +608,9 @@ func draftChecker(root *RuntimeContext, strictDraft bool) config.DraftChecker {
 			return []string{err.Error()}, nil
 		}
 		if next.MultiUnit {
-			return validateMultiUnitConfigStrict(work, access)
+			return validateMultiUnitConfig(work, access, strictDraft)
 		}
-		return validateSingleUnitConfig(work, access)
+		return validateSingleUnitConfig(work, access, strictDraft)
 	}
 }
 

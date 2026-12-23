@@ -7,22 +7,38 @@ import (
 )
 
 func validateMultiUnitConfigStrict(ctx *RuntimeContext, access toolchainAccess) ([]string, error) {
-	plan, err := buildMultiUnitPlan(ctx, BuildOptions{}, access)
+	return validateMultiUnitConfig(ctx, access, true)
+}
+
+func validateMultiUnitConfig(ctx *RuntimeContext, access toolchainAccess, strict bool) ([]string, error) {
+	plan, err := buildMultiUnitPlanLazy(ctx, BuildOptions{}, access, !strict)
 	if err != nil {
 		return []string{err.Error()}, nil
 	}
-	return validateMultiUnitPlanStrict(plan, nil, true), nil
+	return validateMultiUnitPlan(plan, nil, true, strict), nil
 }
 
 func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator, includeVisibility bool) []string {
+	return validateMultiUnitPlan(plan, decl, includeVisibility, true)
+}
+
+func validateMultiUnitPlan(plan *MultiUnitPlan, decl *unitDeclarator, includeVisibility bool, strict bool) []string {
 	var issues []string
 	if plan.MultiUnit {
 		if _, err := plan.deliveryUnits(); err != nil {
 			return []string{err.Error()}
 		}
 	}
+	if plan.MultiUnit && decl == nil {
+		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.strictDraft
+		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true, strictDraft: strictDraft})
+		if err := plan.resolveActiveClosure(decl); err != nil {
+			issues = append(issues, err.Error())
+			return issues
+		}
+	}
 	unitsForOptions := plan.Active
-	if plan.MultiUnit && len(plan.Opts.Units) == 0 && plan.Resolved != nil {
+	if strict && plan.MultiUnit && len(plan.Opts.Units) == 0 && plan.Resolved != nil {
 		unitsForOptions = plan.Resolved.UnitOrder
 	}
 	for _, uName := range unitsForOptions {
@@ -30,17 +46,8 @@ func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator, incl
 		if u == nil {
 			continue
 		}
-		for _, iss := range validateUnitOptionsStrict(u.Ctx, u.Spec, u.Conf.needed) {
+		for _, iss := range validateUnitOptions(u.Ctx, u.Spec, u.Conf.needed, strict) {
 			issues = append(issues, fmt.Sprintf("unit %s: %s", uName, iss))
-		}
-	}
-
-	if plan.MultiUnit && decl == nil {
-		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.strictDraft
-		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true, strictDraft: strictDraft})
-		if err := plan.resolveActiveClosure(decl); err != nil {
-			issues = append(issues, err.Error())
-			return issues
 		}
 	}
 

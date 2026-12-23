@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -265,11 +267,30 @@ func CommitConfig(ctx *RuntimeContext, session *config.ConfigSession, publish fu
 			return err
 		}
 	}
-	if publish != nil && len(ctx.facts().kconfigs) != 0 {
+	if publish != nil {
 		write := publish
 		publish = func(next *config.ResolvedProjectConfig) error {
-			if err := checkDraftKConfigs(ctx, session, next); err != nil {
-				return err
+			if len(ctx.facts().kconfigs) != 0 {
+				if err := checkDraftKConfigs(ctx, session, next); err != nil {
+					return err
+				}
+			}
+			if ctx.Resolver != nil && ctx.DepGraph != nil {
+				checkCtx := ctx.Context
+				if checkCtx == nil {
+					checkCtx = context.Background()
+				}
+				sanitize := publicDiagnosticForContext(ctx)
+				issues, err := draftChecker(ctx, false)(checkCtx, next)
+				if err != nil {
+					return errors.New(sanitize(err.Error()))
+				}
+				if len(issues) > 0 {
+					for i, msg := range issues {
+						issues[i] = sanitize(msg)
+					}
+					return errors.New(strings.Join(issues, "\n"))
+				}
 			}
 			return write(next)
 		}
