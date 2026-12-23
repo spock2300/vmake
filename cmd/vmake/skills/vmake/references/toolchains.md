@@ -75,7 +75,7 @@ names) and fingerprint them, failing when a required tool cannot be resolved or
 fingerprinted. Only `cc`/`cxx` are version-probed; the file hash covers `cc`,
 `cxx`, `ar`, `objcopy`, `size`, `objdump`, `nm`, and `strip`, while `ld`/`ranlib`
 are validated but not hashed into the package build key. Except in an [explicitly compiler-independent package](advanced-build.md#packing-upstream-images-without-a-compiler), an ordinary (non-host-package) incremental `TargetVoid` callback additionally fingerprints the contents of configured `ld`, `ranlib`, and `make` for its own action signature. Replacing one reruns the callback without moving the package build directory. An unset `make` is not looked up for this signature. `clean --all` skips inspection and toolchain resolution only when no package declares `OnClean`; with an `OnClean` hook it evaluates it through inspection and may skip it with a warning when the toolchain cannot be resolved.
-`deps update` does not resolve the toolchain; `deps graph`, `deps why`, and
+`deps update` does not resolve the toolchain; `deps graph` and
 `deps check` resolve it like `inspect`. `vmake doctor`
 resolves the active chip profile's `PreferredToolchain` from filtered active
 packages across all build units when `toolchain` is unset and dependencies are

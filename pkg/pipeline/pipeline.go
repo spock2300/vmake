@@ -69,6 +69,81 @@ type RuntimeContext struct {
 
 	settledConfig *config.EffectiveConfig
 	configSettled bool
+	evalTiers     []config.ConfigTier
+	evalTiersCfg  *config.ConfigFile
+}
+
+func (ctx *RuntimeContext) setEvalTiers(tiers []config.ConfigTier) {
+	if ctx == nil {
+		return
+	}
+	if len(tiers) == 0 {
+		ctx.evalTiers = nil
+		ctx.evalTiersCfg = nil
+		return
+	}
+	cloned := make([]config.ConfigTier, len(tiers))
+	for i, t := range tiers {
+		cloned[i] = config.ConfigTier{Source: t.Source, Config: t.Config.Clone()}
+	}
+	ctx.evalTiers = cloned
+	ctx.evalTiersCfg = ctx.Config
+}
+
+func (ctx *RuntimeContext) appendCLIOverrideTier(changes []AppliedChange) {
+	if ctx == nil || len(changes) == 0 {
+		return
+	}
+	if ctx.evalTiersCfg != ctx.Config {
+		if ctx.Config != nil {
+			ctx.setEvalTiers([]config.ConfigTier{{Source: config.ProvenanceUnit, Config: ctx.Config}})
+		}
+	}
+	patch := buildChangesConfigPatch(changes)
+	if patch == nil {
+		return
+	}
+	ctx.evalTiers = append(ctx.evalTiers, config.ConfigTier{
+		Source: config.ProvenanceOverride,
+		Config: patch,
+	})
+	ctx.evalTiersCfg = ctx.Config
+	ctx.invalidateConfigValues()
+}
+
+func buildChangesConfigPatch(changes []AppliedChange) *config.ConfigFile {
+	if len(changes) == 0 {
+		return nil
+	}
+	patch := &config.ConfigFile{
+		Version: config.ConfigVersion,
+		Entries: make(map[string]*config.EntryConfig),
+	}
+	for _, ch := range changes {
+		if ch.Kind != "set" {
+			continue
+		}
+		if ch.Pkg == "" {
+			if patch.Global == nil {
+				patch.Global = &config.GlobalConfig{Options: make(map[string]any)}
+			}
+			if ch.Opt == api.ToolchainOptionName {
+				if s, ok := ch.Value.(string); ok {
+					patch.Global.Toolchain = s
+				}
+			} else {
+				patch.Global.Options[ch.Opt] = ch.Value
+			}
+			continue
+		}
+		entry := patch.Entries[ch.Pkg]
+		if entry == nil {
+			entry = &config.EntryConfig{Options: make(map[string]any)}
+			patch.Entries[ch.Pkg] = entry
+		}
+		entry.Options[ch.Opt] = ch.Value
+	}
+	return patch
 }
 
 // Values returns the evaluated configuration for this context's package set.
@@ -153,6 +228,9 @@ func NewContext(p ResolveParams) *RuntimeContext {
 	}
 	if p.IgnoreLock {
 		ctx.LockPolicy.IgnoreAll = true
+	}
+	if p.ResolvedConfig != nil && !p.ResolvedConfig.MultiUnit && len(p.ResolvedConfig.Units) == 1 {
+		ctx.setEvalTiers(p.ResolvedConfig.Units[0].Tiers)
 	}
 	return ctx
 }

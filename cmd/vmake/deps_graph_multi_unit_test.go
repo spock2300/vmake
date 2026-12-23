@@ -93,51 +93,6 @@ func TestDepsGraphMultiUnit(t *testing.T) {
 	}
 }
 
-func TestDepsWhyMultiUnit(t *testing.T) {
-	dir := writeDepsMultiUnitProject(t)
-	state := canonicalTempDir(t)
-
-	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "why", "//sdk", "--json")
-	if code != 0 {
-		t.Fatalf("deps why --json failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	var env depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
-		t.Fatalf("parse deps why json: %v\n%s", err, stdout)
-	}
-	if !env.Exists || !env.Needed {
-		t.Fatalf("deps why result = %+v, want exists+needed", env)
-	}
-	if len(env.Units) != 2 || env.Units[0].Name != "a" || env.Units[1].Name != "b" {
-		t.Fatalf("deps why units = %+v, want a then b", env.Units)
-	}
-	for _, u := range env.Units {
-		if u.Query != "@"+u.Name+"://sdk" {
-			t.Fatalf("unit %s query = %q, want @%s://sdk", u.Name, u.Query, u.Name)
-		}
-		if len(u.Paths) == 0 || !strings.HasPrefix(u.Paths[0][0], "@"+u.Name+":") {
-			t.Fatalf("unit %s paths = %v, want prefixed path", u.Name, u.Paths)
-		}
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "why", "@b://sdk", "--json")
-	if code != 0 {
-		t.Fatalf("deps why @b: failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	env = depsWhyEnvelope{}
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
-		t.Fatalf("parse unit-qualified why json: %v", err)
-	}
-	if len(env.Units) != 1 || env.Units[0].Name != "b" {
-		t.Fatalf("unit-qualified why units = %+v, want only b", env.Units)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "why", "@nope://sdk")
-	if code == 0 || !strings.Contains(stderr, "unknown build unit") && !strings.Contains(stderr, "invalid build unit") {
-		t.Fatalf("unknown query unit should fail, code=%d stderr=%s stdout=%s", code, stderr, stdout)
-	}
-}
-
 func TestDepsGraphRejectsUnitOnSingleUnitConfig(t *testing.T) {
 	dir := canonicalTempDir(t)
 	state := canonicalTempDir(t)

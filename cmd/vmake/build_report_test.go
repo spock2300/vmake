@@ -1535,17 +1535,12 @@ int main(void) { return 0; }
 	origCfg := `{"version":"1","global":{"options":{"chip":"A"}},"entries":{"//":{"options":{"greeting":"hello"}}}}`
 	writeExtensionFile(t, cfgPath, origCfg)
 
-	qOut, qErr, code := runBuildCommand(t, project, "query", "config", "//", "-s", "chip=B", "-s", "//:greeting=override")
+	iOut, iErr, code := runBuildCommand(t, project, "inspect", "-s", "chip=B", "-s", "//:greeting=override")
 	if code != 0 {
-		t.Fatalf("query config exit = %d, stderr = %q\n%s", code, qErr, qOut)
+		t.Fatalf("inspect exit = %d, stderr = %q\n%s", code, iErr, iOut)
 	}
-	if !strings.Contains(qOut, "-DCONFIG_CHIP_B=1") || !strings.Contains(qOut, `-DCONFIG_GREETING="override"`) {
-		t.Fatalf("query config output missing expected defines:\n%s", qOut)
-	}
-
-	qtOut, qtErr, code := runBuildCommand(t, project, "query", "targets", "-s", "//:greeting=override")
-	if code != 0 || !strings.Contains(qtOut, "//:extra (static)") {
-		t.Fatalf("query targets exit = %d, stderr = %q, stdout = %q", code, qtErr, qtOut)
+	if !strings.Contains(iOut, "CONFIG_CHIP_B=1") || !strings.Contains(iOut, `"greeting": "override"`) || !strings.Contains(iOut, `"name": "extra"`) {
+		t.Fatalf("inspect output missing expected defines, option, or target:\n%s", iOut)
 	}
 
 	bOut, bErr, code := runBuildCommand(t, project, "build", "-s", "chip=B", "-s", "//:greeting=override")
@@ -1748,19 +1743,20 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	out, errOut, code := runBuildCommand(t, project, "query", "config", "//", "-s", `//:label=a"b\c
+	out, errOut, code := runBuildCommand(t, project, "inspect", "-s", `//:label=a"b\c
 #define EVIL 1`)
 	if code != 0 {
-		t.Fatalf("query config exit = %d, stderr = %q\n%s", code, errOut, out)
+		t.Fatalf("inspect exit = %d, stderr = %q\n%s", code, errOut, out)
 	}
-	const want = `-DCONFIG_LABEL="a\"b\\c\n#define EVIL 1"`
-	if !strings.Contains(out, want) {
-		t.Fatalf("query config missing escaped define %s:\n%s", want, out)
+	env := decodeInspectEnvelope(t, out)
+	rootPkg := inspectPackageNamed(t, env.Data, "//")
+	if rootPkg.Options["label"] != "a\"b\\c\n#define EVIL 1" {
+		t.Fatalf("inspect options[label] = %q", rootPkg.Options["label"])
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "#define EVIL") {
-			t.Fatalf("query config injected define line: %q", line)
-		}
+	bOut, bErr, bCode := runBuildCommand(t, project, "build", "-s", `//:label=a"b\c
+#define EVIL 1`)
+	if bCode != 0 {
+		t.Fatalf("build exit = %d, stderr = %q\n%s", bCode, bErr, bOut)
 	}
 }
 
@@ -1781,12 +1777,12 @@ func Main(p *api.Package) {
 	})
 }
 `)
-	out, errOut, code := runBuildCommand(t, project, "query", "config", "//", "-s", "//:label=a b")
+	out, errOut, code := runBuildCommand(t, project, "inspect", "-s", "//:label=a b")
 	if code == 0 {
-		t.Fatalf("query config accepted invalid rendered macro:\n%s", out)
+		t.Fatalf("inspect accepted invalid rendered macro:\n%s", out)
 	}
 	if strings.Contains(out, "-DPREFIX") || strings.Contains(errOut, "-DPREFIX") {
-		t.Fatalf("query config emitted bad define:\n%s\n%s", out, errOut)
+		t.Fatalf("inspect emitted bad define:\n%s\n%s", out, errOut)
 	}
 	out, errOut, code = runBuildCommand(t, project, "build", "-s", "//:label=a b")
 	if code == 0 {

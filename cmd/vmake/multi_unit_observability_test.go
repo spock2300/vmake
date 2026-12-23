@@ -123,10 +123,10 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 		t.Fatalf("inspect --unit boot units = %+v, want [boot]", env.Data.Units)
 	}
 
-	// 3. query targets prefixes with @<unit>:
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "targets")
+	// 3. deps graph --json prefixes targets with @<unit>:
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "deps", "graph", "--json")
 	if code != 0 || !strings.Contains(stdout, "@boot://boot:boot") || !strings.Contains(stdout, "@app://app:app_test") {
-		t.Fatalf("query targets unexpected: code=%d out=%s err=%s", code, stdout, stderr)
+		t.Fatalf("deps graph --json unexpected: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 
 	// 4. config check passes on default.json and rejects dead shared option on dead_shared.json
@@ -281,7 +281,7 @@ func Main(p *api.Package) {
 	for _, args := range [][]string{
 		{"deps", "check"},
 		{"inspect", "--no-targets"},
-		{"query", "targets"},
+		{"deps", "graph", "--targets"},
 	} {
 		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, args...)
 		if code != 0 {
@@ -789,7 +789,7 @@ func Main(p *api.Package) {
 	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") {
 		t.Fatalf("inspect with declarations did not detect the cycle: %d\n%s\n%s", code, stdout, stderr)
 	}
-	for _, args := range [][]string{{"inspect", "--no-targets", "--unit", "firmware"}, {"query", "config", "@firmware://"}} {
+	for _, args := range [][]string{{"inspect", "--no-targets", "--unit", "firmware"}} {
 		stdout, stderr, code := runCLI(t, project, state, nil, args...)
 		if code != 0 {
 			t.Errorf("%v followed a target edge: exit %d\n%s\n%s", args, code, stdout, stderr)
@@ -839,24 +839,22 @@ func Main(p *api.Package) {
 }`,
 	})
 
-	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "@boot://boot")
-	if code != 0 || !strings.Contains(stdout, "@boot:\n") || !strings.Contains(stdout, "baud=921600") {
-		t.Fatalf("query config @boot://boot failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets", "--unit", "boot")
+	if code != 0 {
+		t.Fatalf("inspect --no-targets --unit boot failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	bootEnv := decodeInspectEnvelope(t, stdout)
+	if len(bootEnv.Data.Units) != 1 || bootEnv.Data.Units[0].Name != "boot" {
+		t.Fatalf("inspect --unit boot units = %+v", bootEnv.Data.Units)
 	}
 
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "//app")
-	if code != 0 || !strings.Contains(stdout, "@app:\n") || strings.Contains(stdout, "@boot:") || !strings.Contains(stdout, "mode=fast") {
-		t.Fatalf("query config //app should include only @app: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets", "--unit", "app", "-s", "@app://app:mode=normal")
+	if code != 0 {
+		t.Fatalf("inspect --no-targets --unit app -s failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "//app", "--unit", "boot")
-	if code == 0 || !strings.Contains(stderr, "not found") {
-		t.Fatalf("query config //app --unit boot should fail when unit excludes package: code=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "query", "config", "//app", "--unit", "app", "-s", "@app://app:mode=normal")
-	if code != 0 || !strings.Contains(stdout, "@app:\n") || strings.Contains(stdout, "@boot:") || !strings.Contains(stdout, "mode=normal") {
-		t.Fatalf("query config --unit app -s failed: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	appEnv := decodeInspectEnvelope(t, stdout)
+	if len(appEnv.Data.Units) != 1 || appEnv.Data.Units[0].Packages[0].Options["mode"] != "normal" || appEnv.Data.Units[0].Packages[0].ExplicitScope["mode"] != "cli" {
+		t.Fatalf("inspect --unit app -s got %+v", appEnv.Data.Units)
 	}
 
 	// Multi-unit deps check honors -s overrides (invalid override rejected instead of ignored)

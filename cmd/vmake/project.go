@@ -162,7 +162,7 @@ func applyEphemeralOverrides(ctx *RuntimeContext, overrides []inspectOverride) e
 	for i, o := range overrides {
 		sets[i] = pipeline.SetItem{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
 	}
-	changes, err := pipeline.MutateConfig(ctx, pipeline.ConfigMutation{Sets: sets})
+	changes, err := pipeline.MutateConfig(ctx, pipeline.ConfigMutation{Ephemeral: true, Sets: sets})
 	if err != nil {
 		return err
 	}

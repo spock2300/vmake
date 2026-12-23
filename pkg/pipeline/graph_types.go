@@ -79,23 +79,6 @@ func targetDeclareIssue(pkgName, targetFull string, err error) GraphIssue {
 	}
 }
 
-type WhyStep struct {
-	From string   `json:"from"`
-	To   string   `json:"to"`
-	Via  []string `json:"via,omitempty"`
-}
-
-type WhyResult struct {
-	Query  string      `json:"query"`
-	Kind   string      `json:"kind"`
-	Exists bool        `json:"exists"`
-	Needed bool        `json:"needed"`
-	IsRoot bool        `json:"isRoot"`
-	Paths  [][]string  `json:"paths,omitempty"`
-	Steps  [][]WhyStep `json:"steps,omitempty"`
-	Reason string      `json:"reason,omitempty"`
-}
-
 type DepsCheckReport struct {
 	Roots            []string     `json:"roots"`
 	PackageCount     int          `json:"packageCount"`

@@ -16,6 +16,13 @@ var (
 	ErrUnitFilterSingleUnit   = errors.New("--unit is only valid for multi-unit configurations")
 )
 
+type upstreamUnitEvalError struct {
+	err error
+}
+
+func (e *upstreamUnitEvalError) Error() string { return e.err.Error() }
+func (e *upstreamUnitEvalError) Unwrap() error { return e.err }
+
 type declaredUnit struct {
 	targets  map[string]map[string]*api.Target
 	ctxs     map[string]*api.BuildContext
@@ -81,7 +88,7 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 		var evalErr error
 		u, evalErr = c.plan.ensureEvaluatedUnit(unitName)
 		if evalErr != nil {
-			return nil, evalErr
+			return nil, &upstreamUnitEvalError{err: evalErr}
 		}
 	}
 	c.state[unitName] = visitActive
@@ -239,7 +246,7 @@ func (c *unitDeclarator) loadUnitTargets(unitName string) (map[string]map[string
 	if upDecl == nil {
 		return nil, nil
 	}
-	if len(upDecl.errs) > 0 {
+	if !c.collectAllErrors && len(upDecl.errs) > 0 {
 		return nil, upDecl.errs[0]
 	}
 	return upDecl.targets, nil
@@ -380,6 +387,10 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			}
 			if errors.Is(err, errCircularUnitDependency) {
 				return nil, err
+			}
+			var upEvalErr *upstreamUnitEvalError
+			if errors.As(err, &upEvalErr) {
+				return nil, upEvalErr.err
 			}
 			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) {
 				return nil, fmt.Errorf("unit %q: %w", u.Name, err)

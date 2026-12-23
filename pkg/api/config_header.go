@@ -191,8 +191,12 @@ func validateOptionValueType(opt *Option, val any) error {
 			return fmt.Errorf("option %q is bool, got %T value %v", opt.Name(), val, val)
 		}
 	case OptionInt:
-		if _, ok := exactIntValue(val); !ok {
+		n, ok := exactIntValue(val)
+		if !ok {
 			return fmt.Errorf("option %q is int, got %T value %v", opt.Name(), val, val)
+		}
+		if min, max, hasRange := opt.Range(); hasRange && (n < int64(min) || n > int64(max)) {
+			return fmt.Errorf("out of range [%d, %d]", min, max)
 		}
 	case OptionString, OptionChoice:
 		s, ok := val.(string)

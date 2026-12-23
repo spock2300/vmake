@@ -72,9 +72,18 @@ func validateMultiUnitDeclarations(plan *MultiUnitPlan, decl *unitDeclarator, in
 		}
 	}
 	unitDeps := make(map[string][]string, len(plan.Active))
+	for _, uName := range plan.Active {
+		if d := decl.units[uName]; d != nil {
+			unitDeps[uName] = d.depUnits
+		}
+	}
+	orderedUnits := plan.Active
+	if ordered, err := topoSortUnits(plan.Active, unitDeps); err == nil {
+		orderedUnits = ordered
+	}
 	var visViolations []VisibilityViolation
 
-	for _, uName := range plan.Active {
+	for _, uName := range orderedUnits {
 		u := plan.Units[uName]
 		d := decl.units[uName]
 		if d == nil {
@@ -83,7 +92,6 @@ func validateMultiUnitDeclarations(plan *MultiUnitPlan, decl *unitDeclarator, in
 		for _, err := range d.errs {
 			issues = append(issues, err.Error())
 		}
-		unitDeps[uName] = d.depUnits
 		if includeVisibility && u != nil && u.Ctx != nil && u.Conf != nil {
 			visViolations = append(visViolations, evaluateUnitVisibility(u.Ctx, uName, u.Conf.needed, d.targets, true)...)
 		}

@@ -846,6 +846,10 @@ func (m *Model) handleEditKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if !ok {
 				return m, nil
 			}
+			if err := api.ValidateOptionValue(item.Opt, val); err != nil {
+				m.showFailure(err)
+				return m, nil
+			}
 			m.setValue(item.Name, val)
 		}
 		return m, nil

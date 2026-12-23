@@ -354,6 +354,11 @@ func (m *Model) toolchainDiagnostics() string {
 		messages = append(messages, styleDangerBold.Render(m.textf(textChipConflict, conflict)))
 		return strings.Join(messages, "\n")
 	}
+	for _, d := range m.ed().Diagnostics() {
+		if d.Kind == config.DiagConstraint {
+			messages = append(messages, styleDangerBold.Render(d.Message))
+		}
+	}
 	name := m.ed().SelectedToolchain()
 	if _, err := mgr.GetToolchain(name); err != nil {
 		messages = append(messages, m.textf(textSelectedToolchain, name, err))

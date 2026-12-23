@@ -8,7 +8,7 @@ import (
 
 func TestSingleUnitFilterKeepsExistingExitOne(t *testing.T) {
 	proj := writeRootedGraphProject(t, t.TempDir())
-	for _, args := range [][]string{{"build"}, {"rebuild"}, {"test"}, {"clean"}, {"query"}, {"query", "targets"}} {
+	for _, args := range [][]string{{"build"}, {"rebuild"}, {"test"}, {"clean"}} {
 		_, stderr, code := runInspectCommand(t, proj, append(args, "--unit", "x")...)
 		if code != 1 || !strings.Contains(stderr, "--unit is only valid for multi-unit") {
 			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
@@ -23,9 +23,7 @@ func TestInspectionUsageFailuresExitWithTwo(t *testing.T) {
 	cases := [][]string{
 		append([]string{"inspect"}, unit...),
 		append([]string{"check-symbols"}, unit...),
-		append([]string{"query", "config"}, unit...),
 		append([]string{"deps", "graph"}, unit...),
-		append([]string{"deps", "why", "//leaf"}, unit...),
 		append([]string{"deps", "check"}, option...),
 	}
 	for _, args := range cases {
@@ -54,7 +52,6 @@ func Main(p *api.Package) {
 		{"inspect"},
 		{"check-symbols"},
 		{"deps", "graph"},
-		{"deps", "why", "//app:app"},
 		{"deps", "check"},
 	}
 	for _, args := range cases {
@@ -91,9 +88,7 @@ func Main(p *api.Package) {
 	}{
 		{[]string{"inspect"}, 1},
 		{[]string{"check-symbols"}, 1},
-		{[]string{"query", "config"}, 2},
 		{[]string{"deps", "graph"}, 1},
-		{[]string{"deps", "why", "//app:app"}, 1},
 		{[]string{"deps", "check"}, 1},
 	}
 	for _, tt := range cases {
@@ -147,20 +142,10 @@ func Main(p *api.Package) {
 		{"inspect/resolve", resolveProj, []string{"inspect"}, 1, true, true},
 		{"inspect/declaration", declProj, []string{"inspect"}, 1, true, true},
 
-		{"query/usage", usageProj, []string{"query", "config", "//app", "--unit", "nope"}, 2, true, false},
-		{"query/option", usageProj, []string{"query", "config", "//app", "-s", "//app:bogus=1"}, 2, true, false},
-		{"query/resolve", resolveProj, []string{"query", "config", "//app"}, 1, true, true},
-		{"query/declaration", declProj, []string{"query", "config", "//app"}, 1, true, true},
-
 		{"graph/usage", usageProj, []string{"deps", "graph", "--unit", "nope"}, 2, true, true},
 		{"graph/option", usageProj, []string{"deps", "graph", "-s", "//app:bogus=1"}, 2, true, true},
 		{"graph/resolve", resolveProj, []string{"deps", "graph"}, 1, true, true},
 		{"graph/declaration", declProj, []string{"deps", "graph"}, 1, true, true},
-
-		{"why/usage", usageProj, []string{"deps", "why", "//leaf", "--unit", "nope"}, 2, true, true},
-		{"why/option", usageProj, []string{"deps", "why", "//leaf", "-s", "//app:bogus=1"}, 2, true, true},
-		{"why/resolve", resolveProj, []string{"deps", "why", "//app:app"}, 1, true, true},
-		{"why/declaration", declProj, []string{"deps", "why", "//app:app"}, 1, true, true},
 
 		{"check/usage", usageProj, []string{"deps", "check", "--nope"}, 2, true, true},
 		{"check/option", usageProj, []string{"deps", "check", "-s", "//app:bogus=1"}, 2, true, true},

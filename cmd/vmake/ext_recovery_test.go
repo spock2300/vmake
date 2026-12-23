@@ -164,7 +164,7 @@ func Main(p *api.Package) {
 		}
 		data, _ := json.Marshal(map[string]any{"version": "1", "global": map[string]string{"toolchain": name}, "entries": map[string]any{}})
 		writeExtensionFile(t, configPath, string(data))
-		for _, command := range [][]string{{"query"}, {"query", "targets"}, {"build"}} {
+		for _, command := range [][]string{{"deps", "graph"}, {"build"}} {
 			out, err := extensionCommand(t, dir, project, command...)
 			if err == nil || !strings.Contains(out, name) || !strings.Contains(out, "toolchain.json") {
 				t.Fatalf("%v with %s did not fail precisely: %v\n%s", command, name, err, out)

@@ -12,7 +12,7 @@ func TestRequiresExclusiveStorage(t *testing.T) {
 		{nil, false},
 		{[]string{"build"}, false},
 		{[]string{"test"}, false},
-		{[]string{"query", "targets"}, false},
+		{[]string{"inspect", "--no-targets"}, false},
 		{[]string{"manifest", "checkout", "manifest.json"}, false},
 		{[]string{"clean"}, true},
 		{[]string{"distclean"}, true},

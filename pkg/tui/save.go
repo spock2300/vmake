@@ -78,6 +78,9 @@ func (m *Model) saveDraft() (saveOutcome, error) {
 		}
 		for _, d := range scope.Diagnostics() {
 			if d.Blocking {
+				if d.Package == "" || d.Kind == config.DiagConstraint {
+					return saveFailed, fmt.Errorf("%s: %s", scope.Name(), d.Message)
+				}
 				return saveFailed, fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message)
 			}
 		}

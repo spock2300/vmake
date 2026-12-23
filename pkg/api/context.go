@@ -135,6 +135,7 @@ type ConfigContext struct {
 	compilerIndependent     *bool
 	providedLinkerScript    string
 	kconfigEntries          []*KConfigEntry
+	rejectRules             []BindRejectRule
 }
 
 func NewConfigContext(pkgName string) *ConfigContext {
@@ -154,6 +155,21 @@ func (ctx *ConfigContext) setLenient() *ConfigContext {
 	ctx.strict = false
 	ctx.owner = ""
 	ctx.lenientCross = true
+	return ctx
+}
+
+func (ctx *ConfigContext) RejectIf(c Condition, reason string) *ConfigContext {
+	if ctx.applyPhase {
+		fatalScript(ctx.PackageName(), "RejectIf", "cannot call RejectIf inside OnApply; declare it in OnConfig")
+	}
+	if c.op == "" {
+		fatalScript(ctx.PackageName(), "RejectIf", "uninitialized condition")
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		fatalScript(ctx.PackageName(), "RejectIf", "reason must not be empty")
+	}
+	ctx.rejectRules = append(ctx.rejectRules, BindRejectRule{Condition: cloneCondition(c), Reason: reason})
 	return ctx
 }
 

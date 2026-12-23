@@ -59,7 +59,7 @@ Phase 3: pipeline.RunBuild → RunMultiUnitBuild（单单元与多单元共用�
 - 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`TargetFacts` 同时携带解析后的 `VersionScriptPath`，`inspect`/`check-symbols`/`test` 复用同一构造器；ELF/`nm` 符号审计收归 `pkg/symcheck`（`Audit` + `ReadExportsFunc`），`vmake.json` `script.exports` 校验收归 `pkg/buildscript.Manifest.ValidateScriptExports`。
 - 依赖字符串：构建图、`pkg/pipeline` 边投影和命令层共用 `build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）解析目标依赖。`build.BuildTargetGraph`(单一入口:`Strict: true` 严格构建图、`Strict: false` 无错审计图,供 `pipeline.BuildUnifiedGraph` 与 `(*ProjectInspection).CheckDeps` 共用,见 ADR-0009)共享 `pkg/build/graph.go` 的 `graphBuilder` 和 `depResolver`,统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断(DD-22、DD-36)。
 - 阶段写模型与不可变工作区：`LoadedWorkspace`（`pkg/pipeline/loaded_workspace.go`）持有不可变 `Resolver`/`DepGraph` 与全工程单次 `OnConfig` 结果（不修改共享 `*api.KConfigEntry` 或 `DepGraph.Packages[*].Deps`）；各 unit 独立保存过滤后的 `activeDeps`/`activeOrder`/`kconfigPresets`/`applyGlobalFlags`，不再有 `Configuration` 回滚镜像、`CloneForUnit` 或 `snapshotEagerDeps`/`restoreEagerDeps`。
-- 检查命令会话与统一 1..N 声明：`cmd/vmake/inspect_session.go:openInspection` 统一根解析、`quiet.ProbeScope`、`openProject` 与 1..N `pipeline.InspectProject`（缓存每个构建单元的最终声明；宿主工具包先按无编译器布局声明，仅当发现非 Void 目标且编译器绑定改变目录时重声明该包一次）。inspect/query/query targets/check-symbols/deps graph|why|check 均不区分单/多 unit 分支，只保留输出 schema、诊断文案与错误映射。
+- 检查命令会话与统一 1..N 声明：`cmd/vmake/inspect_session.go:openInspection` 统一根解析、`quiet.ProbeScope`、`openProject` 与 1..N `pipeline.InspectProject`（缓存每个构建单元的最终声明；宿主工具包先按无编译器布局声明，仅当发现非 Void 目标且编译器绑定改变目录时重声明该包一次）。inspect/check-symbols/deps graph|check 均不区分单/多 unit 分支，只保留输出 schema、诊断文案与错误映射。
 
 
 ### Clean Pipeline
@@ -236,7 +236,6 @@ VMake 将 Go 工程的模块化与有向无环图(DAG)规则落地到 C/C++ 构�
 
 CLI 子命令（不触发编译、不改写 `.gitignore`）：
 - `vmake deps graph [--targets] [--format text|dot|mermaid] [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 输出包级或 Target 级统一依赖图；Target 边在 JSON 携带 `kinds`（`public`/`private`/`object-input`），在 text/dot/mermaid 中标注非公开边；多 unit 配置按 active unit 投影，节点/边带 `@<unit>:` 前缀，JSON 额外输出 `units[]`
-- `vmake deps why <pkg|pkg:target|@<unit>:<pkg|pkg:target>> [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 追踪从根包/根 Target 到目标的最短或全部依赖链路及触发边类型（区分未被引用的按需目标与跨单元激活）；多 unit 时按 unit 分段输出
 - `vmake deps check [--json] [--locked] [--offline] [-s ...]` — 静态审计双层 DAG、`internal/` 可见性、根 `vmake.json` `visibility` 策略、悬空依赖、非法 `AddObjectInputs`、非测试→测试依赖、跨包路径越界及头文件边界违规
 
 **BuildContext 方法**（`pkg/api/context.go`）：
@@ -250,7 +249,7 @@ CLI 子命令（不触发编译、不改写 `.gitignore`）：
 - `GenerateConfigDefines()` — 启用配置宏定义自动生成
 - `ImportConfig(names...)` — 注册可导入的包名
 - `SyncConfigDefines(names...)` — 快捷方式：`GenerateConfigDefines` + `ImportConfig`
-- `OnBuild` 是纯声明阶段：只登记目标、编译/链接属性、依赖、延迟动作（`WriteBuildFile`/`GenerateFile`/`Generate`/`SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`。所有查询命令（`inspect`、`query`、`query targets`、`query config` 配置阶段、`deps graph|why|check`、`check-symbols`）通过 `openInspection` 统一启用 `ReadOnlyScripts`，以受限只读解释器运行 `Main`/`OnConfig`/`OnBuild` 等阶段；宿主 API 执行/写入（含零值上下文与 `OnBuild` 后的延迟 goroutine）、读写/执行/联网/切目录/退出违规均以 `read-only inspection` 错误非 0 退出（`inspect` 为 `VMAKE_E_INSPECT`），不再退化为目标声明警告；查询时 `--yes` 不写入远程信任存储。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009）。
+- `OnBuild` 是纯声明阶段：只登记目标、编译/链接属性、依赖、延迟动作（`WriteBuildFile`/`GenerateFile`/`Generate`/`SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`。所有巡检命令（`inspect`、`deps graph|check`、`check-symbols`）通过 `openInspection` 统一启用 `ReadOnlyScripts`，以受限只读解释器运行 `Main`/`OnConfig`/`OnBuild` 等阶段；宿主 API 执行/写入（含零值上下文与 `OnBuild` 后的延迟 goroutine）、读写/执行/联网/切目录/退出违规均以 `read-only inspection` 错误非 0 退出（`inspect` 为 `VMAKE_E_INSPECT`），不再退化为目标声明警告；查询时 `--yes` 不写入远程信任存储。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009）。
 
 **BuildEnv / BuildJob**（`pkg/build/job.go`）：
 ```
@@ -583,7 +582,7 @@ BuildNode
 
 `BuildGraph` 提供辅助方法：
 - `GetNode(name) (*BuildNode, error)` — 按 `pkg:target` 全名查找节点
-- `ActiveClosure(opts ClosureOptions) TargetClosure` — 计算活动目标闭包（默认目标 + `IncludeTests` 测试根 + `ExtraRoots` 跨单元根及其传递引用，并收集活动目标的 `CrossUnitDeps`）；构建、安装、`check-symbols` 与 `deps why` 共用此单一真源
+- `ActiveClosure(opts ClosureOptions) TargetClosure` — 计算活动目标闭包（默认目标 + `IncludeTests` 测试根 + `ExtraRoots` 跨单元根及其传递引用，并收集活动目标的 `CrossUnitDeps`）；构建、安装与 `check-symbols` 共用此单一真源
 
 ### PkgBuildMeta (`pkg/build/graph.go`)
 

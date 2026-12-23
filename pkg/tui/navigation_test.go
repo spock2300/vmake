@@ -35,7 +35,7 @@ func TestSearchPreservesOrigin(t *testing.T) {
 
 func TestNavigationAcrossConditionalOptions(t *testing.T) {
 	opts := map[string]map[string]*api.Option{"app": {
-		"a":       mkOpt("a", api.OptionBool, false).SetShowIf(func(c *api.ConfigContext) bool { return c.Bool("toggle") }),
+		"a":       mkOpt("a", api.OptionBool, false).SetShowIf(api.Enabled("toggle")),
 		"toggle":  mkOpt("toggle", api.OptionBool, false),
 		"verbose": mkOpt("verbose", api.OptionBool, false).SetAdvanced(true),
 	}}

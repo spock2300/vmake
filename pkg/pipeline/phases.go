@@ -105,16 +105,30 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 	extendChipChoice(ctx, nil)
 	for _, name := range ctx.DepGraph.Order {
 		node := ctx.DepGraph.Packages[name]
-		if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasRequires {
+		if node.Pkg == nil {
 			continue
 		}
-		declared := maps.Clone(ctx.facts().options[name])
+		hasRequires := api.BindPackageInfo(node.Pkg).HasRequires
+		pkgOpts := ctx.facts().options[name]
+		rules := ctx.facts().rejectRules[name]
+		if !hasRequires && len(pkgOpts) == 0 && len(rules) == 0 {
+			continue
+		}
+		declared := maps.Clone(pkgOpts)
+		if declared == nil {
+			declared = make(map[string]*api.Option)
+		}
 		for key, opt := range declared {
 			if opt.IsGlobal() {
 				declared[key] = ctx.facts().globalOptions[key]
 			}
 		}
-		if err := api.BindValidateRequires(node.Pkg, declared); err != nil {
+		if hasRequires {
+			if err := api.BindValidateRequires(node.Pkg, declared); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		if err := api.BindValidateConfigConditions(declared, rules); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
@@ -205,6 +219,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			}
 			ctx.facts().configGlobalFlags[name] = res.Flags
 			opts = res.Options
+			if len(res.RejectRules) > 0 {
+				ctx.facts().rejectRules[name] = res.RejectRules
+			}
 			entries = res.KConfigs
 			if res.DefaultVisibilityHidden {
 				ctx.facts().visibilityHidden[name] = true
@@ -395,6 +412,13 @@ func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
 		for key := range ctx.Config.Global.Options {
 			if ctx.filterableGlobals[key] && facts.globalOptions[key] == nil {
 				delete(ctx.Config.Global.Options, key)
+				if ctx.evalTiersCfg == ctx.Config {
+					for i := range ctx.evalTiers {
+						if tCfg := ctx.evalTiers[i].Config; tCfg != nil && tCfg.Global != nil {
+							delete(tCfg.Global.Options, key)
+						}
+					}
+				}
 			}
 		}
 	}

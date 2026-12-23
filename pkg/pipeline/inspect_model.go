@@ -183,14 +183,6 @@ func (in *Inspection) AuditIssues() []GraphIssue {
 	return append([]GraphIssue(nil), in.declarations.audit...)
 }
 
-// Why answers a package, container or target query from the declaration set.
-func (in *Inspection) Why(ctx *RuntimeContext, query string, allPaths bool) *WhyResult {
-	if in == nil || in.declarations == nil {
-		return &WhyResult{Query: query, Reason: "no declared graph is available for this package set"}
-	}
-	return whyQuery(ctx, in.declarations, query, allPaths)
-}
-
 func (in *Inspection) Targets(name string) []TargetFacts {
 	if in == nil {
 		return nil

@@ -99,7 +99,7 @@ vmake build --tests                        # Also builds //lib:utils_test
 vmake test                                 # Builds defaults and runs native test targets
 vmake build --install                      # Installs bin/myapp (skips static libs)
 vmake build --install --install-type sdk   # Also installs lib/libutils.a + public includes
-vmake query                                # Dependency tree
+vmake deps graph --targets                 # Dependency & target graph
 vmake deps check                           # Audits cycles, internal/, and header boundaries
 ```
 

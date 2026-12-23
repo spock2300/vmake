@@ -138,7 +138,7 @@ func TestMouseOptionWholeRowAndGroupMapping(t *testing.T) {
 
 func TestMouseVisibleOptionsIgnoreHiddenRows(t *testing.T) {
 	m := mouseTestModel(map[string]*api.Option{
-		"a_hidden": mkOpt("a_hidden", api.OptionBool, false).SetGroup("A group").SetShowIf(func(*api.ConfigContext) bool { return false }),
+		"a_hidden": mkOpt("a_hidden", api.OptionBool, false).SetGroup("A group").SetShowIf(api.Enabled("a_hidden")),
 		"b_target": mkOpt("b_target", api.OptionBool, false).SetGroup("B group"),
 	})
 	mouseTestClickText(t, &m, "b_target")

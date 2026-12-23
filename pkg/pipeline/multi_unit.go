@@ -258,6 +258,7 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		TrustChecker:      root.TrustChecker,
 		ToolchainOverride: root.ToolchainOverride,
 	}
+	unitCtx.setEvalTiers(uSpec.Tiers)
 	return unitCtx
 }
 

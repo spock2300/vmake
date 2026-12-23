@@ -173,15 +173,15 @@ func Main(p *api.Package) {
 	if _, err := os.Stat(filepath.Join(project, ".vmake", "local.json")); !os.IsNotExist(err) {
 		t.Fatalf("stateless -c build created local.json: %v", err)
 	}
-	queryStateless := run("query", "config", "//", "-c", "board-b")
-	if !strings.Contains(queryStateless, "label=B") {
-		t.Fatal(queryStateless)
+	inspectStateless := run("inspect", "--no-targets", "-c", "board-b")
+	if !strings.Contains(inspectStateless, `"label": "B"`) {
+		t.Fatal(inspectStateless)
 	}
 
 	run("config", "use", "board-b")
-	query := run("query", "config", "//")
-	if !strings.Contains(query, "label=B") || !strings.Contains(query, `CONFIG_LABEL="B"`) {
-		t.Fatal(query)
+	inspected := run("inspect", "--no-targets")
+	if !strings.Contains(inspected, `"label": "B"`) {
+		t.Fatal(inspected)
 	}
 	if out := run("config", "--set", "//:label=B-edited", "--set", "//:extra=true"); !strings.Contains(out, "board-b.json") {
 		t.Fatal(out)
@@ -246,7 +246,7 @@ func TestConfigConsumersRejectMissingSelectionFromSubdirectory(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "build.go"), "package main")
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","entries":{}}`)
 	writeExtensionFile(t, filepath.Join(project, ".vmake", "project.json"), `{"default_config":"configs/missing-selected.json"}`)
-	for _, args := range [][]string{{"build"}, {"test"}, {"query"}, {"config", "--set", "optimization=2"}, {"clean"}, {"distclean"}, {"deps", "update"}, {"doctor"}} {
+	for _, args := range [][]string{{"build"}, {"test"}, {"inspect", "--no-targets"}, {"config", "--set", "optimization=2"}, {"clean"}, {"distclean"}, {"deps", "update"}, {"doctor"}} {
 		out, err := extensionCommand(t, state, child, args...)
 		if err == nil {
 			t.Errorf("%v did not reject project selection: %v\n%s", args, err, out)

@@ -30,7 +30,6 @@ extension plugin commands appear here too. For plugin details, run
     `vmake deps sync [--json --prune]` - Synchronize working trees and vmake.lock without floating locked packages
     `vmake deps unpin <pkg> [--json]` - Remove a dependency pin from .vmake/project.json
     `vmake deps update [pkg[@version|commit]...] [--dry-run --json --prune --refresh-repos]` - Re-resolve dependencies and rewrite vmake.lock
-    `vmake deps why <pkg|pkg:target> [--all --json --locked --offline --set <value> -s --unit <value>]` - Explain why a package or target is needed by the root build
   `vmake distclean [--purge-sources]` - Deep clean all build artifacts
   `vmake doctor [--config <value> -c --toolchain <value>]` - Diagnose host capabilities and build.go patterns
   `vmake ext` - Manage extension repositories
@@ -55,9 +54,6 @@ extension plugin commands appear here too. For plugin details, run
     `vmake pkg search [pattern] [--details --for-project --json --repo <value>]` - Search registered repositories for packages
     `vmake pkg show <repo/pkg>[@version] [--for-project --json]` - Show package metadata
     `vmake pkg unlink <container|pkg>` - Remove a local source link
-  `vmake query [--config <value> -c --set <value> -s --unit <value>]` - Show dependency tree
-    `vmake query config <pkg>` - Show effective option values and generated defines
-    `vmake query targets` - List build targets without building
   `vmake rebuild [--config <value> -c --explain --install -i --install-type <value> --jobs <value> -j --keep-going -k --locked --manifest <value> --offline --package <value> --prefix <value> -p --set <value> -s --target <value> --tests --toolchain <value> --unit <value>]` - Rebuild the project
   `vmake repo` - Manage package repositories
     `vmake repo add <name> <git-url-or-template> [--native -n]` - Add a package repository

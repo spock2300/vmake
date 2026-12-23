@@ -191,10 +191,8 @@ func TestModelCheckChanges_DetectsModification(t *testing.T) {
 func TestVisibleOptions_FiltersByShowIf(t *testing.T) {
 	opts := map[string]map[string]*api.Option{
 		"app": {
-			"ssl": mkOpt("ssl", api.OptionBool, false),
-			"ssl_version": mkOpt("ssl_version", api.OptionString, "1.1").SetShowIf(func(c *api.ConfigContext) bool {
-				return c.Bool("ssl")
-			}),
+			"ssl":         mkOpt("ssl", api.OptionBool, false),
+			"ssl_version": mkOpt("ssl_version", api.OptionString, "1.1").SetShowIf(api.Enabled("ssl")),
 		},
 	}
 	m := testModel(mkSources("app"), map[string][]string{}, opts, map[string]map[string]any{}, "/work", "", nil, nil, nil)

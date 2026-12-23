@@ -1,7 +1,7 @@
 # vmake inspect
 
 `vmake inspect` prints the resolved project model as a single JSON document on
-stdout. It is the machine-readable counterpart of `vmake query`: it performs
+stdout: it performs
 resolution and `OnConfig`/`OnBuild` declaration only, so it never compiles,
 links, installs, or writes `build/`, `install/`, or `configs/*.json` itself.
 With `--no-targets`, `OnBuild` target declaration is skipped entirely,
@@ -12,11 +12,10 @@ When inspecting targets, a host package first declares them with its compiler-in
 
 ## Read-only script contract
 
-Every query command — `inspect` (with or without `--no-targets`), `query`,
-`query targets`, `query config`'s configuration phase, `deps graph|why|check`
+Every query command — `inspect` (with or without `--no-targets`), `deps graph|check`
 and `check-symbols` — loads and runs build scripts with the restricted read-only
 interpreter during all phases (`Main`, `OnPackage`, `OnConfig`, `OnApply`,
-show-if/seed hooks and `OnBuild`). Allowed capabilities are pure Go data and
+seed hooks and `OnBuild`). Allowed capabilities are pure Go data and
 computation, reading files relative to ScriptFS or absolute paths (for example
 `os.ReadFile`/`os.ReadDir`/`os.Stat` and `filepath`), read-only environment
 queries (`os.Getenv`/`LookupEnv`/`Environ`), pure `api` helpers
@@ -614,20 +613,6 @@ The message includes the resolved URL and version when available. Warnings keep
 `status: "ok"` and exit 0, and each diagnostic produces one `Warning:` line on
 stderr.
 
-The same non-fetching check backs `vmake query` and `vmake query targets`: each
-prints one `Warning: ...` line per missing needed package to stderr, keeps the
-tree or target list unchanged on stdout, exits 0, and does not fetch. Query also
-skips target declaration for packages whose source tree is missing, so
-they keep their untargeted tree label (or are omitted from `query targets`)
-instead of surfacing an `OnBuild` panic caused only by the absent tree. For
-packages whose source is present, a target-declaration failure does not abort
-query either: it prints one
-`Warning: cannot declare targets for <package>: <error>` line to stderr, omits
-that package's targets or kind label, and continues with the remaining
-packages. `vmake query targets` lists every needed package
-with a materialized source tree, including local and remote packages; the
-dependency tree labels those same packages by their primary target.
-
 ## `data` fields
 
 | Field | Type | Meaning |
@@ -641,7 +626,7 @@ dependency tree labels those same packages by their primary target.
 | `toolchain` | string | Effective project toolchain name |
 | `toolchainInfo` | object | `{name, targetOs?, targetTriple?, installPath?, cc?, cxx?, ar?, ld?}`; optional fields are omitted when empty |
 | `global` | object | Effective global option values, including the mode axes and `toolchain` |
-| `globalOptionDefs` | object? | Declared global options keyed by option name, each `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global` |
+| `globalOptionDefs` | object? | Declared global options keyed by option name, each `{type, default?, min?, max?, showIf?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global` |
 | `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | array? | Global `AddGlobal*` declarations from needed packages in package resolution then declaration order; duplicates preserved (see [Global flags](#global-flags)) |
 | `globalDefines` | array? | Auto-exported global-option macros as `NAME=value`, sorted, without the `-D` prefix (see [Global flags](#global-flags)) |
 | `overrides` | object | Coerced `--set` values keyed `[@unit:][package:]option`; omitted when no override was given |
@@ -718,7 +703,10 @@ of these files.
 | `toolchain` | string? | Per-package toolchain, present for needed packages |
 | `platform` | object | Per-package resolved target platform `{targetOs, targetTriple}`; both keys are always present and `targetOs` is the host OS when no target OS is configured |
 | `options` | object? | Declared options of this package with effective values (global declarations included); omitted when none |
-| `optionDefs` | object? | Declared package options keyed by option name with `{type, default?, description?, values?, group?, internal?, advanced?}`; omitted when none |
+| `derivedFrom` | object? | Map `optionName -> upstreamPackage` for non-explicit options whose effective default was derived by an upstream package's `OnConfigureDeps`; omitted when none |
+| `explicitScope` | object? | Map `optionName -> "unit" \| "shared" \| "cli"` for non-global package options explicitly overridden in the unit/extends config, top-level `shared`, or CLI `-s`; omitted when none |
+| `optionDefs` | object? | Declared package options keyed by option name with `{type, default?, min?, max?, showIf?, description?, values?, group?, internal?, advanced?}` (`min`/`max` present when `SetRange` is declared; `showIf` is a `{op, option?, values?, children?}` `Condition` tree when `SetShowIf` is declared); omitted when none |
+| `rejectRules` | array? | Declarative intra-package `OnConfig` `RejectIf` constraints, each `{condition, reason}`; omitted when none |
 | `deps` | array | Package dependency names, sorted (includes cross-package target edges unless `--no-targets` is set); always present |
 | `targets` | array? | Declared targets; present only for needed packages and omitted when the package declares none, its source tree is missing, or inspect runs with `--no-targets` |
 
@@ -802,7 +790,7 @@ failure; stdout contains one JSON document in every row.
 
 ## Side effects
 
-With targets enabled, `inspect` performs dependency resolution like `query`
+With targets enabled, `inspect` performs dependency resolution
 without creating project lock files. The missing-source check only reads directories: it does not run git,
 touch the network, create `src` symlinks, or write `.vmake_deps`.
 Resolution of native remote packages still follows its normal rules and may

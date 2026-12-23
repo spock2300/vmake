@@ -733,6 +733,11 @@ func CoerceOptionValue(opt *api.Option, raw, keyLabel string) (any, error) {
 			return nil, wrap(fmt.Errorf("invalid choice (available: %s)", strings.Join(opt.Values(), ", ")))
 		}
 	}
+	if opt.Type() == api.OptionInt {
+		if err := api.ValidateOptionValue(opt, val); err != nil {
+			return nil, wrap(err)
+		}
+	}
 	return val, nil
 }
 

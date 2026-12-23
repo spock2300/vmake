@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/build"
-	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
 func TestEncapsulationObjectCompositionAndPrivateDepsE2E(t *testing.T) {
@@ -222,51 +221,6 @@ int main(void) {
 				t.Fatalf("deps graph (%s) missing %q in:\n%s", tc.format, want, stdout)
 			}
 		}
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "why", "//core:unused_obj", "--json")
-	if code != 0 {
-		t.Fatalf("deps why unused_obj failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	var whyUnused depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &whyUnused); err != nil {
-		t.Fatalf("decode why unused: %v", err)
-	}
-	if !whyUnused.Exists || whyUnused.Needed || !strings.Contains(whyUnused.Reason, "SetDefault(false)") {
-		t.Fatalf("unexpected why unused_obj: %+v", whyUnused)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "why", "//core:part_a", "--json")
-	if code != 0 {
-		t.Fatalf("deps why part_a failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	var whyPartA depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &whyPartA); err != nil {
-		t.Fatalf("decode why part_a: %v", err)
-	}
-	if !whyPartA.Exists || !whyPartA.Needed || len(whyPartA.Steps) == 0 {
-		t.Fatalf("unexpected why part_a: %+v", whyPartA)
-	}
-	foundObjVia := false
-	for _, s := range whyPartA.Steps[0] {
-		if s.To == "//core:part_a" && slices.Contains(s.Via, "object-input") {
-			foundObjVia = true
-		}
-	}
-	if !foundObjVia {
-		t.Fatalf("why part_a steps missing object-input via: %+v", whyPartA.Steps)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "why", "//core:test_helper", "--json")
-	if code != 0 {
-		t.Fatalf("deps why test_helper failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	var whyTestHelper depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &whyTestHelper); err != nil {
-		t.Fatalf("decode why test_helper: %v", err)
-	}
-	if !whyTestHelper.Exists || !strings.Contains(whyTestHelper.Reason, "test target") {
-		t.Fatalf("unexpected why test_helper: %+v", whyTestHelper)
 	}
 
 	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "check", "--json")
@@ -572,44 +526,6 @@ func Main(p *api.Package) {
 	}
 	if !slices.Contains(mg.Targets, "@fw://lib:on_demand_sh") || !slices.Contains(mg.Targets, "@app://app:pack") {
 		t.Fatalf("unexpected multi-unit targets: %v", mg.Targets)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "why", "//lib:on_demand_sh", "--json")
-	if code != 0 {
-		t.Fatalf("deps why on_demand_sh failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	var whyActive depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &whyActive); err != nil {
-		t.Fatalf("decode why on_demand_sh: %v", err)
-	}
-	var fwUnit *pipeline.UnitWhyResult
-	for i := range whyActive.Units {
-		if whyActive.Units[i].Name == "fw" {
-			fwUnit = &whyActive.Units[i]
-		}
-	}
-	if fwUnit == nil || !fwUnit.Exists || !fwUnit.Needed || fwUnit.IsRoot || !strings.Contains(fwUnit.Reason, "cross-unit") {
-		t.Fatalf("expected fw on_demand_sh cross-unit activated (IsRoot=false), got %+v", fwUnit)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "why", "//lib:on_demand_sh")
-	if code != 0 {
-		t.Fatalf("deps why on_demand_sh text failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	if !strings.Contains(stdout, "on-demand target activated by cross-unit reference") || strings.Contains(stdout, "(root)") {
-		t.Fatalf("deps why on_demand_sh text should report cross-unit reason instead of (root), got:\n%s", stdout)
-	}
-
-	stdout, stderr, code = runCLI(t, dir, state, env, "deps", "why", "//lib:unused_sh", "--json")
-	if code != 0 {
-		t.Fatalf("deps why unused_sh failed (code=%d): %s\n%s", code, stdout, stderr)
-	}
-	var whyUnused depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &whyUnused); err != nil {
-		t.Fatalf("decode why unused_sh: %v", err)
-	}
-	if !whyUnused.Exists || whyUnused.Needed {
-		t.Fatalf("expected unused_sh exists=true needed=false, got %+v", whyUnused)
 	}
 
 	stdout, stderr, code = runCLI(t, dir, state, env, "build", "--tests", "-i")

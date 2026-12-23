@@ -26,7 +26,11 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 	if ctx == nil {
 		return in
 	}
-	in.Config = ctx.Config
+	if len(ctx.evalTiers) > 0 && ctx.evalTiersCfg == ctx.Config {
+		in.Tiers = ctx.evalTiers
+	} else {
+		in.Config = ctx.Config
+	}
 	in.GlobalOptions = ctx.facts().globalOptions
 	in.ToolchainOverride = ctx.ToolchainOverride
 	in.ChipProfiles = ctx.facts().chipProfiles
@@ -40,6 +44,9 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 		}
 	}
 	for name := range ctx.facts().options {
+		pkgNames[name] = true
+	}
+	for name := range ctx.facts().rejectRules {
 		pkgNames[name] = true
 	}
 	for name := range ctx.facts().pkgChipProfiles {
@@ -60,6 +67,7 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 			Name:        name,
 			Host:        isHostPackage(ctx, name),
 			Options:     ctx.facts().options[name],
+			RejectRules: ctx.facts().rejectRules[name],
 			ChipProfile: ctx.facts().pkgChipProfiles[name],
 		}
 		if ctx.DepGraph != nil {

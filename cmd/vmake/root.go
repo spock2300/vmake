@@ -83,7 +83,6 @@ It uses Go buildscripts for configuration and provides a TUI for option manageme
 		app.newToolchainCmd(),
 		app.newUpdateCmd(),
 		app.newVersionCmd(),
-		app.newQueryCmd(),
 		app.newInspectCmd(),
 		app.newCheckSymbolsCmd(),
 		app.newInitEditorCmd(),
@@ -139,7 +138,7 @@ func isSilentResolveCmd(cmd *cobra.Command) bool {
 	}
 	if p := cmd.Parent(); p != nil && p.Name() == "deps" {
 		switch cmd.Name() {
-		case "graph", "why", "check":
+		case "graph", "check":
 			return true
 		}
 	}

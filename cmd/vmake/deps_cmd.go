@@ -30,7 +30,6 @@ package/target dependency graphs, .vmake/project.json pins, .vmake/vmake.lock,
 	cmd.AddCommand(
 		app.newDepsStatusCmd(),
 		app.newDepsGraphCmd(),
-		app.newDepsWhyCmd(),
 		app.newDepsCheckCmd(),
 		app.newDepsSyncCmd(),
 		app.newDepsUpdateCmd(),

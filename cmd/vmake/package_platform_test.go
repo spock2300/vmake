@@ -77,7 +77,7 @@ func TestPackagePlatformQueryBuildInstallAndSymbols(t *testing.T) {
 				).Replace(string(data))
 				writeExtensionFile(t, path, source)
 			}
-			for _, args := range [][]string{{"query", "targets"}, {"build", "--install"}, {"check-symbols", "--strict"}} {
+			for _, args := range [][]string{{"build", "--install"}, {"check-symbols", "--strict"}} {
 				out, err := extensionCommand(t, state, project, args...)
 				want := "PLATFORM=windows/x86_64-w64-mingw32;OPTIONS=windows/x86_64-w64-mingw32"
 				if err != nil || !strings.Contains(out, want) {

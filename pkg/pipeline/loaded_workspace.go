@@ -158,10 +158,29 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 		if resolved.Leaf != nil {
 			tmpCtx.Config = resolved.Leaf.Clone()
 		}
-		if _, err := MutateConfig(&tmpCtx, ConfigMutation{Sets: sharedSets}); err != nil {
+		sharedChanges, err := MutateConfig(&tmpCtx, ConfigMutation{Sets: sharedSets})
+		if err != nil {
 			return nil, nil, &OverrideError{Err: err}
 		}
 		resolved = tmpCtx.ResolvedConfig
+		if sharedPatch := buildChangesConfigPatch(sharedChanges); sharedPatch != nil {
+			for _, uSpec := range resolved.Units {
+				insertAt := 0
+				for i, t := range uSpec.Tiers {
+					if t.Source == config.ProvenanceShared {
+						insertAt = i + 1
+					}
+				}
+				nextTiers := make([]config.ConfigTier, 0, len(uSpec.Tiers)+1)
+				nextTiers = append(nextTiers, uSpec.Tiers[:insertAt]...)
+				nextTiers = append(nextTiers, config.ConfigTier{
+					Source: config.ProvenanceOverride,
+					Config: sharedPatch.Clone(),
+				})
+				nextTiers = append(nextTiers, uSpec.Tiers[insertAt:]...)
+				uSpec.Tiers = nextTiers
+			}
+		}
 		opts.Overrides = rem
 	}
 
@@ -233,15 +252,17 @@ func (ws *LoadedWorkspace) sharedAndBroadcastKeys(unit *config.ResolvedUnit) map
 
 func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string]*RuntimeContext, overrides []EphemeralOverride) error {
 	sessions := make(map[string]*config.ConfigSession)
+	unitChanges := make(map[string][]AppliedChange)
 	apply := func(name string, o EphemeralOverride) error {
 		ctx := units[name]
 		if sessions[name] == nil {
 			sessions[name] = ctx.editSession()
 		}
-		_, err := editConfig(ctx, sessions[name], ConfigMutation{Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}}})
+		changes, err := editConfig(ctx, sessions[name], ConfigMutation{Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}}})
 		if err != nil {
 			return fmt.Errorf("unit %q: %w", name, err)
 		}
+		unitChanges[name] = append(unitChanges[name], changes...)
 		return nil
 	}
 	for _, o := range overrides {
@@ -290,6 +311,10 @@ func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string
 			if err := CommitConfig(units[name], session, nil); err != nil {
 				return fmt.Errorf("unit %q: %w", name, err)
 			}
+			if uSpec := resolved.UnitMap[name]; uSpec != nil {
+				units[name].setEvalTiers(uSpec.Tiers)
+			}
+			units[name].appendCLIOverrideTier(unitChanges[name])
 		}
 	}
 	return nil

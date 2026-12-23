@@ -294,12 +294,12 @@ int main(void) { return pack_val() - 42; }
 			}
 		}
 
-		stdout, stderr, code = runCLI(t, sdkRoot, vmakeDir, nil, "query", "targets")
+		stdout, stderr, code = runCLI(t, sdkRoot, vmakeDir, nil, "deps", "graph", "--targets")
 		if code != 0 {
-			t.Fatalf("sdk dev_roots query targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+			t.Fatalf("sdk dev_roots deps graph --targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
 		}
 		if !strings.Contains(stdout, "selftest_app") {
-			t.Fatalf("sdk dev_roots query targets missing selftest_app:\n%s", stdout)
+			t.Fatalf("sdk dev_roots deps graph --targets missing selftest_app:\n%s", stdout)
 		}
 
 		stdout, stderr, code = runCLI(t, sdkRoot, vmakeDir, nil, "config", "check")
@@ -381,12 +381,12 @@ func Main(p *api.Package) {
 			}
 		}
 
-		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "query", "targets")
+		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "deps", "graph", "--targets")
 		if code != 0 {
-			t.Fatalf("consumer query targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
+			t.Fatalf("consumer deps graph --targets failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
 		}
 		if !strings.Contains(stdout, "product_app") {
-			t.Fatalf("consumer query targets missing product_app:\n%s", stdout)
+			t.Fatalf("consumer deps graph --targets missing product_app:\n%s", stdout)
 		}
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "config", "check")

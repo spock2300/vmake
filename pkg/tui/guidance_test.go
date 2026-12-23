@@ -168,7 +168,7 @@ func TestGuideOtherUnitReturn(t *testing.T) {
 
 func TestGuideHiddenController(t *testing.T) {
 	in := guideInput(t)
-	in.Workbench.Options["//app"]["bus"].SetShowIf(func(*api.ConfigContext) bool { return false })
+	in.Workbench.Options["//app"]["bus"].SetShowIf(api.Eq("bus", "hidden_never"))
 	m := guideModel(t, in)
 	m.Update(keyRunes("i"))
 	m.Update(tea.KeyMsg{Type: tea.KeyDown})

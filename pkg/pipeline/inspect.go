@@ -40,6 +40,9 @@ type Inspection struct {
 	packageValues        map[string]map[string]any
 	packagePlatforms     map[string]api.Platform
 	packageOptionDefs    map[string]map[string]*api.Option
+	packageRejectRules   map[string][]api.BindRejectRule
+	packageDerivedFrom   map[string]map[string]string
+	packageExplicitScope map[string]map[string]string
 	packageSourceDirs    map[string]string
 	globalOptions        map[string]*api.Option
 	packageFacts         map[string]PackageFacts
@@ -159,6 +162,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 	packageValues := make(map[string]map[string]any)
 	packagePlatforms := make(map[string]api.Platform)
 	packageOptionDefs := make(map[string]map[string]*api.Option)
+	packageRejectRules := make(map[string][]api.BindRejectRule)
 	packageSourceDirs := make(map[string]string)
 	packageFacts := make(map[string]PackageFacts)
 	sourceDiagnostics := make(map[string]Diagnostic)
@@ -177,6 +181,9 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		names = append(names, name)
 		nameSet[name] = true
 		packageOptionDefs[name] = ctx.PackageOptions(name)
+		if rules := ctx.facts().rejectRules[name]; len(rules) > 0 {
+			packageRejectRules[name] = api.BindCloneRejectRules(rules)
+		}
 		if opts.Facts {
 			facts := PackageFacts{
 				Kind:          node.SourceKind().String(),
@@ -438,6 +445,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		packageValues:      packageValues,
 		packagePlatforms:   packagePlatforms,
 		packageOptionDefs:  packageOptionDefs,
+		packageRejectRules: packageRejectRules,
 		packageSourceDirs:  packageSourceDirs,
 		globalOptions:      ctx.GlobalOptions(),
 		names:              names,
@@ -446,7 +454,40 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 	inspection.CompileDatabasePresent = pathExists(inspection.CompileDatabase)
 	inspection.BuildReportPresent = pathExists(inspection.BuildReport)
 	inspection.TestReportPresent = pathExists(inspection.TestReport)
+	inspection.populateConfigProvenance()
 	return inspection, nil
+}
+
+func (in *Inspection) populateConfigProvenance() {
+	if in == nil || in.effective == nil {
+		return
+	}
+	allDerived := in.effective.DerivedOwners()
+	in.packageExplicitScope = make(map[string]map[string]string)
+	in.packageDerivedFrom = make(map[string]map[string]string)
+	for _, name := range in.names {
+		defs := in.packageOptionDefs[name]
+		if len(defs) == 0 {
+			continue
+		}
+		if exp := in.effective.PackageExplicitScopes(name); len(exp) > 0 {
+			in.packageExplicitScope[name] = exp
+		}
+		if owners := allDerived[name]; len(owners) > 0 {
+			filtered := make(map[string]string)
+			for optName, owner := range owners {
+				if owner == "" || in.packageExplicitScope[name][optName] != "" {
+					continue
+				}
+				if opt := defs[optName]; opt != nil && !opt.IsGlobal() {
+					filtered[optName] = owner
+				}
+			}
+			if len(filtered) > 0 {
+				in.packageDerivedFrom[name] = filtered
+			}
+		}
+	}
 }
 
 // PackageView is the per-package projection of an Inspection: everything a
@@ -462,6 +503,9 @@ type PackageView struct {
 	Skipped   bool
 
 	optionDefs    map[string]*api.Option
+	rejectRules   []api.BindRejectRule
+	derivedFrom   map[string]string
+	explicitScope map[string]string
 	globalOptions map[string]*api.Option
 	globalValues  map[string]any
 	sourceDir     string
@@ -470,6 +514,18 @@ type PackageView struct {
 // OptionDefs returns the options this package declares.
 func (v PackageView) OptionDefs() map[string]*api.Option {
 	return api.BindCloneOptions(v.optionDefs)
+}
+
+func (v PackageView) RejectRules() []api.BindRejectRule {
+	return api.BindCloneRejectRules(v.rejectRules)
+}
+
+func (v PackageView) DerivedFrom() map[string]string {
+	return maps.Clone(v.derivedFrom)
+}
+
+func (v PackageView) ExplicitScope() map[string]string {
+	return maps.Clone(v.explicitScope)
 }
 
 // OptionValues projects the package's option values under the requested
@@ -592,6 +648,9 @@ func (in *Inspection) Package(name string) (PackageView, bool) {
 		Needed:        in.needed[name],
 		Skipped:       dirs == nil,
 		optionDefs:    in.packageOptionDefs[name],
+		rejectRules:   in.packageRejectRules[name],
+		derivedFrom:   in.packageDerivedFrom[name],
+		explicitScope: in.packageExplicitScope[name],
 		globalOptions: in.globalOptions,
 		globalValues:  in.GlobalValues,
 		sourceDir:     in.packageSourceDirs[name],

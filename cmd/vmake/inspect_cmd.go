@@ -144,14 +144,29 @@ type inspectToolchain struct {
 	LD           string `json:"ld,omitempty"`
 }
 
+type inspectCondition struct {
+	Op       string             `json:"op"`
+	Option   string             `json:"option,omitempty"`
+	Values   []any              `json:"values,omitempty"`
+	Children []inspectCondition `json:"children,omitempty"`
+}
+
+type inspectRejectRule struct {
+	Condition inspectCondition `json:"condition"`
+	Reason    string           `json:"reason"`
+}
+
 type inspectOptionDef struct {
-	Type        string   `json:"type"`
-	Default     any      `json:"default,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Values      []string `json:"values,omitempty"`
-	Group       string   `json:"group,omitempty"`
-	Internal    bool     `json:"internal,omitempty"`
-	Advanced    bool     `json:"advanced,omitempty"`
+	Type        string            `json:"type"`
+	Default     any               `json:"default,omitempty"`
+	Min         *int              `json:"min,omitempty"`
+	Max         *int              `json:"max,omitempty"`
+	ShowIf      *inspectCondition `json:"showIf,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Values      []string          `json:"values,omitempty"`
+	Group       string            `json:"group,omitempty"`
+	Internal    bool              `json:"internal,omitempty"`
+	Advanced    bool              `json:"advanced,omitempty"`
 }
 
 type inspectContainer struct {
@@ -191,7 +206,10 @@ type inspectPackage struct {
 	Toolchain     string                      `json:"toolchain,omitempty"`
 	Platform      *inspectPlatform            `json:"platform,omitempty"`
 	Options       map[string]any              `json:"options,omitempty"`
+	DerivedFrom   map[string]string           `json:"derivedFrom,omitempty"`
+	ExplicitScope map[string]string           `json:"explicitScope,omitempty"`
 	OptionDefs    map[string]inspectOptionDef `json:"optionDefs,omitempty"`
+	RejectRules   []inspectRejectRule         `json:"rejectRules,omitempty"`
 	Deps          []string                    `json:"deps"`
 	Targets       []inspectTarget             `json:"targets,omitempty"`
 }
@@ -946,10 +964,13 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 			pkg.Toolchain = view.Toolchain.Name
 		}
 		pkg.Options = inspectPackageOptions(view)
+		pkg.DerivedFrom = view.DerivedFrom()
+		pkg.ExplicitScope = view.ExplicitScope()
 		if view.Platform != nil {
 			pkg.Platform = &inspectPlatform{TargetOS: view.Platform.OS, TargetTriple: view.Platform.Triple}
 		}
 		pkg.OptionDefs = inspectOptionDefs(view.OptionDefs())
+		pkg.RejectRules = encodeInspectRejectRules(view.RejectRules())
 		if pkg.Needed {
 			if viewOK && !view.Skipped && view.Dirs.BuildDir != "" {
 				pkg.BuildDir = view.Dirs.BuildDir
@@ -1076,9 +1097,22 @@ func inspectOptionDefs(opts map[string]*api.Option) map[string]inspectOptionDef 
 		if opt.Default() != nil {
 			def = api.NormalizeOptionValue(opt, opt.Default())
 		}
+		var minPtr, maxPtr *int
+		if min, max, ok := opt.Range(); ok {
+			minCopy, maxCopy := min, max
+			minPtr, maxPtr = &minCopy, &maxCopy
+		}
+		var showIfPtr *inspectCondition
+		if showCond, ok := opt.ShowIf(); ok {
+			cond := encodeInspectCondition(showCond)
+			showIfPtr = &cond
+		}
 		defs[optName] = inspectOptionDef{
 			Type:        opt.Type().String(),
 			Default:     def,
+			Min:         minPtr,
+			Max:         maxPtr,
+			ShowIf:      showIfPtr,
 			Description: opt.Description(),
 			Values:      append([]string(nil), opt.Values()...),
 			Group:       opt.Group(),
@@ -1090,6 +1124,36 @@ func inspectOptionDefs(opts map[string]*api.Option) map[string]inspectOptionDef 
 		return nil
 	}
 	return defs
+}
+
+func encodeInspectCondition(c api.Condition) inspectCondition {
+	res, _ := api.BindCondition(c, nil, nil)
+	out := inspectCondition{
+		Op:     res.Op,
+		Option: res.Option,
+		Values: slices.Clone(res.Values),
+	}
+	if len(res.Children) > 0 {
+		out.Children = make([]inspectCondition, len(res.Children))
+		for i, child := range res.Children {
+			out.Children[i] = encodeInspectCondition(child)
+		}
+	}
+	return out
+}
+
+func encodeInspectRejectRules(rules []api.BindRejectRule) []inspectRejectRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]inspectRejectRule, len(rules))
+	for i, r := range rules {
+		out[i] = inspectRejectRule{
+			Condition: encodeInspectCondition(r.Condition),
+			Reason:    r.Reason,
+		}
+	}
+	return out
 }
 
 func inspectToolchainInfo(inspection *pipeline.Inspection) *inspectToolchain {

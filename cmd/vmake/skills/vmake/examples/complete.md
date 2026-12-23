@@ -54,13 +54,12 @@ func Main(p *api.Package) {
 			SetDefault("1.1.1").
 			SetDescription("SSL library version").
 			SetGroup("SSL").
-			SetShowIf(func(c *api.ConfigContext) bool {
-				return c.Bool("ssl")
-			})
+			SetShowIf(api.Enabled("ssl"))
 
 		ctx.Option("thread_count").
 			SetType(api.OptionInt).
 			SetDefault(4).
+			SetRange(1, 64).
 			SetDescription("Number of worker threads").
 			SetGroup("Performance")
 
@@ -193,7 +192,8 @@ vmake test
 - **`ctx.GlobalOption(name)`** - Package-wide options accessible to all packages
 - **`api.OptionInt`** - Integer option type
 - **`ctx.Int(name)`** - Read int option value
-- **`SetShowIf(func)`** - Conditional option visibility
+- **`SetRange(min, max)`** - Inclusive integer option bounds
+- **`SetShowIf(api.Condition)`** - Declarative conditional option visibility
 - **`api.TargetObject`** - Intermediate object file target
 - **`api.TargetShared`** - Shared library (`.so` on Linux, `.dylib` on macOS, `.dll` on Windows)
 - **`ctx.When(option, value)`** - Returns bool for imperative conditionals
@@ -206,7 +206,7 @@ vmake test
 
 | Category | Methods Used |
 |----------|-------------|
-| Options | Bool, String, Int, Choice, ShowIf, Option/GlobalOption |
+| Options | Bool, String, Int, Choice, Range, ShowIf, RejectIf, Option/GlobalOption |
 | Conditionals | If, Select, When, Bool, String, Int |
 | Targets | Object, Static, Shared, Binary, SetTest(true), Default(false) |
 | Flags | CxxFlags, LdFlags, Defines |

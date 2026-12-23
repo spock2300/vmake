@@ -9,7 +9,6 @@ type OptionProfile = config.OptionProfile
 
 const (
 	OptionProfileInspect = config.OptionProfileInspect
-	OptionProfileQuery   = config.OptionProfileQuery
 )
 
 type OptionValue = config.OptionValue

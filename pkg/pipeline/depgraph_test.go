@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
@@ -86,54 +85,6 @@ func TestBuildUnifiedGraphDeclaresTargetsOnce(t *testing.T) {
 	}
 	if _, ok := quiet.BuildContext("//app"); ok {
 		t.Fatal("DeclareTargets=false still stored a build context")
-	}
-}
-
-func TestWhyTargetReportsDeclarationFailureForUnneededPackage(t *testing.T) {
-	s := sessionFixture(t)
-	app := s.ctx.DepGraph.Packages["//app"]
-	app.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
-	})
-	s.ctx.DepGraph.Packages["//dep"].Pkg.OnBuild(func(ctx *api.BuildContext) {
-		panic("dep buildscript exploded")
-	})
-	inspection := &Inspection{
-		needed:  NeededSet{"//app": true},
-		pkgDirs: map[string]*api.PkgDirs{"//app": {SourceDir: app.Source.Dir}},
-	}
-
-	g, err := BuildUnifiedGraph(s.ctx, inspection, GraphOptions{DeclareTargets: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := inspection.AttachGraph(s.ctx, g, nil, false); err != nil {
-		t.Fatal(err)
-	}
-	res := inspection.Why(s.ctx, "//dep:dep", false)
-	if res.Exists {
-		t.Fatalf("Why(Exists) = true, reason %q", res.Reason)
-	}
-	if !strings.Contains(res.Reason, "cannot declare targets for //dep") {
-		t.Fatalf("reason = %q, want the declaration failure", res.Reason)
-	}
-	if !strings.Contains(res.Reason, "exploded") {
-		t.Fatalf("reason = %q, want the buildscript error", res.Reason)
-	}
-	issues := inspection.Issues()
-	if len(issues) != 1 {
-		t.Fatalf("issues = %+v, want the probe issue to land in the model", issues)
-	}
-	if issues[0].Kind != "target-declare" || issues[0].Package != "//dep" || issues[0].Target != "//dep:dep" {
-		t.Fatalf("issues = %+v, want a target-declare issue for //dep:dep", issues)
-	}
-	if len(g.Issues) != 0 {
-		t.Fatalf("live graph issues = %+v, want none: the probe writes to the model", g.Issues)
-	}
-	project := ProjectInspection{MultiUnit: true, Units: []*UnitInspection{{Name: "app", Inspection: inspection}}}
-	merged, err := project.GraphFacts()
-	if err != nil || len(merged.Issues) != 1 || merged.Issues[0].Package != "@app://dep" || merged.Issues[0].Target != "@app://dep:dep" {
-		t.Fatalf("merged probe issues = %+v, err = %v", merged.Issues, err)
 	}
 }
 

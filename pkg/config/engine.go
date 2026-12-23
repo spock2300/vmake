@@ -51,6 +51,7 @@ const (
 	DiagChipUnknown
 	DiagToolchainMissing
 	DiagInvalidPlatform
+	DiagConstraint
 	DiagEvaluation
 )
 
@@ -75,6 +76,7 @@ type PackageSchema struct {
 	Host        bool
 	Deps        []string
 	Options     map[string]*api.Option
+	RejectRules []api.BindRejectRule
 	ChipProfile api.ChipProfile
 }
 
@@ -88,7 +90,6 @@ type OptionProfile int
 
 const (
 	OptionProfileInspect OptionProfile = iota
-	OptionProfileQuery
 )
 
 type OptionValue struct {
@@ -181,6 +182,7 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 		schema.Name = name
 		schema.Deps = slices.Clone(schema.Deps)
 		schema.Options = api.BindCloneOptions(schema.Options)
+		schema.RejectRules = api.BindCloneRejectRules(schema.RejectRules)
 		ec.schemas[name] = schema
 		ec.activeDeps[name] = slices.Clone(schema.Deps)
 	}
@@ -228,8 +230,46 @@ func (e *ConfigEngine) Eval(in EvalInput) (*EffectiveConfig, error) {
 	for name := range pkgSet {
 		ec.packages[name] = ec.resolvePackageOptions(name, ec.projectGlobals)
 	}
+	ec.evaluateRejectRules()
 
 	return ec, nil
+}
+
+func (ec *EffectiveConfig) PackageExplicitScopes(pkg string) map[string]string {
+	if ec == nil {
+		return nil
+	}
+	pkgOpts := ec.schemas[pkg].Options
+	resolved := ec.packages[pkg]
+	if len(pkgOpts) == 0 || len(resolved) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for name, opt := range pkgOpts {
+		if opt == nil || opt.IsGlobal() {
+			continue
+		}
+		res, ok := resolved[name]
+		if !ok || !res.Explicit {
+			continue
+		}
+		var scope string
+		switch res.Provenance {
+		case ProvenanceShared:
+			scope = "shared"
+		case ProvenanceUnit, ProvenanceExtends:
+			scope = "unit"
+		case ProvenanceOverride:
+			scope = "cli"
+		default:
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[name] = scope
+	}
+	return out
 }
 
 func foldEvalTiers(tiers []ConfigTier, cfg *ConfigFile) (*ConfigFile, tierSourceMap) {
@@ -881,6 +921,43 @@ func (ec *EffectiveConfig) chipTargetsApplyFor(profile api.ChipProfile, tcName s
 	})
 }
 
+func (ec *EffectiveConfig) evaluateRejectRules() {
+	if ec == nil {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(ec.schemas)) {
+		if ec.active != nil && !ec.active[name] {
+			continue
+		}
+		schema := ec.schemas[name]
+		if len(schema.RejectRules) == 0 {
+			continue
+		}
+		vals := ec.packageValuesWithBase(name, ec.projectGlobals)
+		opts := mergePackageAndGlobalOptions(api.BindCloneOptions(schema.Options), ec.VisibleGlobalOptions(name))
+		for _, rule := range schema.RejectRules {
+			res, err := api.BindCondition(rule.Condition, vals, opts)
+			if err != nil {
+				ec.diagnostics = append(ec.diagnostics, Diagnostic{
+					Kind:     DiagConstraint,
+					Blocking: true,
+					Package:  name,
+					Message:  fmt.Sprintf("%s: %v", name, err),
+				})
+				continue
+			}
+			if res.Matched {
+				ec.diagnostics = append(ec.diagnostics, Diagnostic{
+					Kind:     DiagConstraint,
+					Blocking: true,
+					Package:  name,
+					Message:  fmt.Sprintf("%s: %s", name, rule.Reason),
+				})
+			}
+		}
+	}
+}
+
 func (ec *EffectiveConfig) Diagnostics() []Diagnostic {
 	if ec == nil {
 		return nil
@@ -1216,25 +1293,14 @@ func (ec *EffectiveConfig) ProjectOptions(pkg string, profile OptionProfile) []O
 	return ProjectPackageOptions(ec.DisplayPackageValues(pkg), ec.schemas[pkg].Options, ec.globalDefs, ec.BuildGlobalValues(), profile)
 }
 
-func ProjectPackageOptions(values map[string]any, defs, globalDefs map[string]*api.Option, globalValues map[string]any, profile OptionProfile) []OptionValue {
-	switch profile {
-	case OptionProfileInspect, OptionProfileQuery:
-	default:
+func ProjectPackageOptions(values map[string]any, defs, _ map[string]*api.Option, _ map[string]any, profile OptionProfile) []OptionValue {
+	if profile != OptionProfileInspect {
 		panic(fmt.Sprintf("config: unknown option profile %d", profile))
 	}
 	if len(defs) == 0 {
 		return nil
 	}
-	query := profile == OptionProfileQuery
-	useDefs, useValues := defs, values
-	if query {
-		useDefs = maps.Clone(defs)
-		useValues = maps.Clone(values)
-	}
-	acc := api.NewConfigAccessor(useValues, useDefs)
-	if query {
-		acc.MergeGlobals(globalDefs, globalValues)
-	}
+	acc := api.NewConfigAccessor(values, defs)
 	names := slices.Sorted(maps.Keys(defs))
 	out := make([]OptionValue, 0, len(names))
 	for _, name := range names {
@@ -1242,16 +1308,11 @@ func ProjectPackageOptions(values map[string]any, defs, globalDefs map[string]*a
 		if def == nil {
 			continue
 		}
-		if query && def.IsGlobal() {
-			continue
-		}
 		value := OptionValue{Name: name}
-		if !query {
-			raw, exists := values[name]
-			if !exists || raw == nil {
-				out = append(out, value)
-				continue
-			}
+		raw, exists := values[name]
+		if !exists || raw == nil {
+			out = append(out, value)
+			continue
 		}
 		value.Resolved = true
 		value.Value = typedOptionValue(&acc, def.Type(), name)

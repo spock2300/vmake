@@ -60,7 +60,7 @@ func TestConfigStrictDiagnosticsAcrossCommands(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, state := strictConfigProject(t, tc.data)
-			for _, args := range [][]string{{"build"}, {"inspect"}, {"inspect", "--no-targets"}, {"query", "config", "//app"}, {"config", "check", "--all"}} {
+			for _, args := range [][]string{{"build"}, {"inspect"}, {"inspect", "--no-targets"}, {"config", "check", "--all"}} {
 				out, stderr, code := runCLI(t, root, state, nil, args...)
 				text := out + stderr
 				if args[0] == "inspect" {

@@ -63,11 +63,12 @@ func validateOptionKeys(ctx *RuntimeContext, needed NeededSet) error {
 }
 
 func validateDeclaredOptionValue(opt *api.Option, val any) error {
-	err := api.ValidateOptionValue(opt, api.NormalizeOptionValue(opt, val))
+	norm := api.NormalizeOptionValue(opt, val)
+	err := api.ValidateOptionValue(opt, norm)
 	if err == nil {
 		return nil
 	}
-	if strings.HasPrefix(err.Error(), "invalid C macro name") {
+	if strings.HasPrefix(err.Error(), "invalid C macro name") || strings.HasPrefix(err.Error(), "out of range [") {
 		return err
 	}
 	if opt.Type() == api.OptionChoice && len(opt.Values()) > 0 {
@@ -223,6 +224,18 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 			tcName := hostEC.PackageToolchain(pkgName)
 			if err := validateHostToolchain(pkgName, tcName); err != nil {
 				return err
+			}
+		}
+		for _, d := range hostEC.Diagnostics() {
+			if d.Kind == config.DiagConstraint && d.Blocking {
+				return errors.New(d.Message)
+			}
+		}
+	} else if len(ctx.facts().rejectRules) > 0 {
+		checkEC := evaluateForPackages(ctx, needed)
+		for _, d := range checkEC.Diagnostics() {
+			if d.Kind == config.DiagConstraint && d.Blocking {
+				return errors.New(d.Message)
 			}
 		}
 	}

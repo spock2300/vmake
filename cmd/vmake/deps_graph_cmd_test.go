@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
@@ -240,12 +238,12 @@ func TestDepsGraphFormatsAndUnifiedInspectQuery(t *testing.T) {
 		t.Fatalf("inspect --no-targets graph = %v, want empty", inspNoTargets.Data.Graph)
 	}
 
-	stdout, stderr, code = runInspectCommand(t, pureProj, "query")
+	stdout, stderr, code = runInspectCommand(t, pureProj, "deps", "graph", "--targets")
 	if code != 0 || stderr != "" {
-		t.Fatalf("query exit=%d stderr=%q", code, stderr)
+		t.Fatalf("deps graph --targets exit=%d stderr=%q", code, stderr)
 	}
-	if !strings.Contains(stdout, "//app:app (binary)") || !strings.Contains(stdout, "└── //mid:core (static)") || !strings.Contains(stdout, "    └── //leaf:util (static)") {
-		t.Fatalf("query did not render nested AddDeps tree:\n%s", stdout)
+	if !strings.Contains(stdout, "//app:app") || !strings.Contains(stdout, "//mid:core") || !strings.Contains(stdout, "//leaf:util") {
+		t.Fatalf("deps graph --targets did not render nested AddDeps:\n%s", stdout)
 	}
 
 	rootedProj := writeRootedGraphProject(t, t.TempDir())
@@ -262,57 +260,6 @@ func TestDepsGraphFormatsAndUnifiedInspectQuery(t *testing.T) {
 	}
 	if !slices.Equal(env.Roots, []string{"//app"}) {
 		t.Fatalf("expected roots=[//app], got %v", env.Roots)
-	}
-}
-
-func TestDepsWhyPackageAndTarget(t *testing.T) {
-	proj := writeRootedGraphProject(t, t.TempDir())
-
-	stdout, stderr, code := runInspectCommand(t, proj, "deps", "why", "//leaf")
-	if code != 0 || stderr != "" {
-		t.Fatalf("deps why //leaf exit=%d stderr=%q", code, stderr)
-	}
-	if !strings.Contains(stdout, "# //leaf\n") || !strings.Contains(stdout, "//app\n") || !strings.Contains(stdout, "//mid (OnRequire, //app:app -> //mid:core)") || !strings.Contains(stdout, "//leaf (OnRequire, //mid:core -> //leaf:util)") {
-		t.Fatalf("unexpected deps why //leaf output:\n%s", stdout)
-	}
-
-	stdout, stderr, code = runInspectCommand(t, proj, "deps", "why", "//leaf", "--all", "--json", "-s", "//app:use_fast=true")
-	if code != 0 || stderr != "" {
-		t.Fatalf("deps why --all --json exit=%d stderr=%q", code, stderr)
-	}
-	var whyEnv depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &whyEnv); err != nil {
-		t.Fatalf("decode deps why json: %v\n%s", err, stdout)
-	}
-	if !whyEnv.Exists || !whyEnv.Needed || len(whyEnv.Paths) != 2 {
-		t.Fatalf("expected 2 paths to //leaf when use_fast=true, got %+v", whyEnv)
-	}
-
-	stdout, stderr, code = runInspectCommand(t, proj, "deps", "why", "//leaf:util")
-	if code != 0 || stderr != "" {
-		t.Fatalf("deps why //leaf:util exit=%d stderr=%q", code, stderr)
-	}
-	if !strings.Contains(stdout, "# //leaf:util\n") || !strings.Contains(stdout, "//app:app\n") || !strings.Contains(stdout, "//mid:core") || !strings.Contains(stdout, "//leaf:util") {
-		t.Fatalf("unexpected deps why //leaf:util output:\n%s", stdout)
-	}
-
-	stdout, stderr, code = runInspectCommand(t, proj, "deps", "why", "//app")
-	if code != 0 || !strings.Contains(stdout, "//app (root)") {
-		t.Fatalf("deps why //app exit=%d stdout=%q", code, stdout)
-	}
-
-	stdout, stderr, code = runInspectCommand(t, proj, "deps", "why", "//fast")
-	if code != 0 || !strings.Contains(stdout, "not reachable") {
-		t.Fatalf("deps why //fast exit=%d stdout=%q", code, stdout)
-	}
-
-	stdout, _, code = runInspectCommand(t, proj, "deps", "why", "//missing_pkg", "--json")
-	if code == 0 {
-		t.Fatalf("expected non-zero exit for //missing_pkg, stdout=%q", stdout)
-	}
-	var missingEnv depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &missingEnv); err != nil || missingEnv.Exists {
-		t.Fatalf("unexpected missing json: err=%v env=%+v", err, missingEnv)
 	}
 }
 
@@ -513,15 +460,6 @@ func Main(p *api.Package) {
 			t.Fatalf("noisy build.go broke deps graph --json: %v\n%s", err, stdout)
 		}
 
-		stdout, stderr, code = runInspectCommand(t, proj, "deps", "why", "//mid", "--json")
-		if code != 0 || stderr != "" {
-			t.Fatalf("deps why --json exit=%d stderr=%q stdout=%q", code, stderr, stdout)
-		}
-		var wEnv depsWhyEnvelope
-		if err := json.Unmarshal([]byte(stdout), &wEnv); err != nil {
-			t.Fatalf("noisy build.go broke deps why --json: %v\n%s", err, stdout)
-		}
-
 		stdout, stderr, code = runInspectCommand(t, proj, "deps", "check", "--json")
 		if code != 0 || stderr != "" {
 			t.Fatalf("deps check --json exit=%d stderr=%q stdout=%q", code, stderr, stdout)
@@ -615,10 +553,6 @@ func Main(p *api.Package) {
 		if code != 0 || stderr != "" {
 			t.Fatalf("deps check failed on unmaterialized SetGit explicit target: code=%d stderr=%q stdout=%q", code, stderr, stdout)
 		}
-		stdout, _, code = runInspectCommand(t, proj, "deps", "why", "//ext:extlib", "--json")
-		if code == 0 || !strings.Contains(stdout, "not materialized") {
-			t.Fatalf("expected unmaterialized reason for //ext:extlib, code=%d stdout=%q", code, stdout)
-		}
 
 		missingReq := filepath.Join(t.TempDir(), "missing_req")
 		writeExtensionFile(t, filepath.Join(missingReq, "vmake.json"), `{"roots":["//app"]}`)
@@ -658,18 +592,12 @@ func Main(p *api.Package) {
 			{"deps", "graph", "--json", "--targets"},
 			{"deps", "graph", "--json", "--format", "dot"},
 			{"deps", "graph", "-s", "unknown_opt=1"},
-			{"deps", "why", "//app", "-s", "unknown_opt=1"},
 			{"deps", "check", "-s", "unknown_opt=1"},
 		} {
 			_, _, code := runInspectCommand(t, proj, args...)
 			if code != 2 {
 				t.Fatalf("args %v exit=%d, want 2", args, code)
 			}
-		}
-
-		stdout, _, code := runInspectCommand(t, proj, "deps", "why", "//app:", "--json")
-		if code == 0 || !strings.Contains(stdout, "invalid target reference") {
-			t.Fatalf("expected invalid target reference for '//app:', code=%d stdout=%q", code, stdout)
 		}
 	})
 
@@ -712,13 +640,13 @@ func Main(p *api.Package) {
 `)
 		writeExtensionFile(t, filepath.Join(proj, "leaf", "leaf.c"), "int leaf(void){return 0;}\n")
 
-		stdout, stderr, code := runInspectCommand(t, proj, "deps", "why", "//leaf:leaf", "--json")
+		stdout, stderr, code := runInspectCommand(t, proj, "deps", "graph", "--json")
 		if code != 0 || stderr != "" {
-			t.Fatalf("deps why //leaf:leaf exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+			t.Fatalf("deps graph --json exit=%d stderr=%q stdout=%q", code, stderr, stdout)
 		}
-		var env depsWhyEnvelope
-		if err := json.Unmarshal([]byte(stdout), &env); err != nil || len(env.Steps) == 0 {
-			t.Fatalf("expected reachable path to //leaf:leaf via UseRequires, got err=%v env=%+v", err, env)
+		var env depsGraphEnvelope
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil || !slices.Contains(env.Targets, "//leaf:leaf") {
+			t.Fatalf("expected //leaf:leaf in deps graph targets via UseRequires, got err=%v env=%+v", err, env)
 		}
 	})
 }
@@ -757,42 +685,7 @@ func TestWarnTargetDeclareIssuesFollowsActiveSet(t *testing.T) {
 	}
 }
 
-func TestDepsWhyCompletionUsesSharedPreamble(t *testing.T) {
-	project := writeRootedGraphProject(t, canonicalTempDir(t))
-	previous, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(project); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chdir(previous)
-	t.Setenv("VMAKE_CACHE", canonicalTempDir(t))
-	t.Setenv("VMAKE_TRUST_ALL", "1")
-	vmakeDir = canonicalTempDir(t)
-
-	app, _, _ := newTestApp(runEnv{VmakeDir: vmakeDir})
-	cmd, _, err := app.root.Find([]string{"deps", "why"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	packages, directive := app.completeDepsWhyArg(cmd, nil, "")
-	if directive != cobra.ShellCompDirectiveNoFileComp || len(packages) == 0 {
-		t.Fatalf("package completion = %v / %v", packages, directive)
-	}
-	targets, _ := app.completeDepsWhyArg(cmd, nil, "//app:")
-	found := false
-	for _, candidate := range targets {
-		if strings.Contains(candidate, ":") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("target completion produced no pkg:target entries: %v", targets)
-	}
-}
-
-func TestDepsStatusUsagesGraphAndWhyContainer(t *testing.T) {
+func TestDepsStatusUsagesAndGraphContainer(t *testing.T) {
 	root := canonicalTempDir(t)
 	project := filepath.Join(root, "proj")
 	vmakeDir := canonicalTempDir(t)
@@ -921,109 +814,20 @@ func Main(p *api.Package) {
 		t.Errorf("deps graph must not mix container nodes into packages: %v", graphEnv.Packages)
 	}
 
-	// 3. deps why <container> explains container-level provenance including script.imports.
-	whyJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "why", "acme/sdkc", "--json")
+	// 3. inspect --no-targets exposes container usages for script.imports and dual-use containers.
+	inspJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "inspect", "--no-targets")
 	if code != 0 {
-		t.Fatalf("deps why acme/sdkc --json failed (code=%d): stderr=%s stdout=%s", code, stderr, whyJSON)
+		t.Fatalf("inspect --no-targets failed (code=%d): stderr=%s stdout=%s", code, stderr, inspJSON)
 	}
-	var whyEnv depsWhyEnvelope
-	if err := json.Unmarshal([]byte(whyJSON), &whyEnv); err != nil {
-		t.Fatalf("unmarshal deps why json: %v\n%s", err, whyJSON)
+	inspEnv := decodeInspectEnvelope(t, inspJSON)
+	usagesByID := make(map[string][]string)
+	for _, c := range inspEnv.Data.Containers {
+		usagesByID[c.ID] = c.Usages
 	}
-	if whyEnv.Kind != "container" || !whyEnv.Exists || !whyEnv.Needed {
-		t.Fatalf("deps why acme/sdkc = %+v, want kind=container exists=true needed=true", whyEnv)
+	if !slices.Contains(usagesByID["acme/sdkc"], "scripts") {
+		t.Errorf("inspect containers[acme/sdkc] usages = %v, want scripts", usagesByID["acme/sdkc"])
 	}
-	if len(whyEnv.Paths) == 0 || len(whyEnv.Steps) == 0 {
-		t.Fatalf("deps why acme/sdkc expected non-empty paths/steps, got %+v", whyEnv)
-	}
-	lastPath := whyEnv.Paths[0]
-	if lastPath[len(lastPath)-1] != "acme/sdkc" {
-		t.Errorf("deps why acme/sdkc path = %v, want ending at acme/sdkc", lastPath)
-	}
-	foundScriptImport := false
-	for _, step := range whyEnv.Steps[0] {
-		for _, v := range step.Via {
-			if strings.Contains(v, "script.imports") {
-				foundScriptImport = true
-			}
-		}
-	}
-	if !foundScriptImport {
-		t.Errorf("deps why acme/sdkc steps missing script.imports annotation: %+v", whyEnv.Steps)
-	}
-
-	whyText, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "why", "acme/sdkc")
-	if code != 0 {
-		t.Fatalf("deps why acme/sdkc text failed (code=%d): stderr=%s", code, stderr)
-	}
-	if !strings.Contains(whyText, "acme/sdkc") || !strings.Contains(whyText, "script.imports") {
-		t.Errorf("deps why acme/sdkc text output unexpected:\n%s", whyText)
-	}
-
-	// Verify dual-use container acme/sdkb also works via deps why.
-	whyDualJSON, stderr, code := runCLI(t, project, vmakeDir, []string{"VMAKE_TRUST_ALL=1"}, "deps", "why", "acme/sdkb", "--json")
-	if code != 0 {
-		t.Fatalf("deps why acme/sdkb --json failed (code=%d): stderr=%s stdout=%s", code, stderr, whyDualJSON)
-	}
-	var whyDualEnv depsWhyEnvelope
-	if err := json.Unmarshal([]byte(whyDualJSON), &whyDualEnv); err != nil {
-		t.Fatalf("unmarshal deps why dual json: %v", err)
-	}
-	if whyDualEnv.Kind != "container" || !whyDualEnv.Exists || !whyDualEnv.Needed {
-		t.Fatalf("deps why acme/sdkb = %+v, want kind=container exists=true needed=true", whyDualEnv)
-	}
-}
-
-// The why probe declares a package the graph did not need. Its failure is a
-// project-model conclusion, so `--json` must report it instead of leaving it in
-// a graph nobody reads after the query.
-func TestDepsWhyJSONReportsProbeDeclarationIssue(t *testing.T) {
-	proj := filepath.Join(t.TempDir(), "ws")
-	writeExtensionFile(t, filepath.Join(proj, "vmake.json"), `{"roots":["//app"]}`)
-	writeExtensionFile(t, filepath.Join(proj, "app", "build.go"), `package main
-
-import "github.com/spock2300/vmake/pkg/api"
-
-func Main(p *api.Package) {
-	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.Option("use_fast").SetType(api.OptionBool).SetDefault(false)
-	})
-	p.AddRequiresIf(api.Enabled("use_fast"), "//fast")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetVoid)
-	})
-}
-`)
-	writeExtensionFile(t, filepath.Join(proj, "fast", "build.go"), `package main
-
-import "github.com/spock2300/vmake/pkg/api"
-
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		panic("fast exploded")
-	})
-}
-`)
-
-	stdout, _, code := runInspectCommand(t, proj, "deps", "why", "//fast:f", "--json")
-	if code == 0 {
-		t.Fatalf("deps why //fast:f exit = 0, want a failure")
-	}
-	var env depsWhyEnvelope
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
-		t.Fatalf("decode deps why json: %v\n%s", err, stdout)
-	}
-	if env.Exists {
-		t.Fatalf("query exists = true, want false: %+v", env)
-	}
-	if len(env.Issues) != 1 {
-		t.Fatalf("issues = %+v, want the probe declaration issue", env.Issues)
-	}
-	issue := env.Issues[0]
-	if issue.Kind != "target-declare" || issue.Package != "//fast" || issue.Target != "//fast:f" {
-		t.Fatalf("issue = %+v, want target-declare for //fast:f", issue)
-	}
-	if !strings.Contains(issue.Message, "fast exploded") {
-		t.Fatalf("issue message = %q, want the script error", issue.Message)
+	if !slices.Contains(usagesByID["acme/sdkb"], "packages") || !slices.Contains(usagesByID["acme/sdkb"], "scripts") {
+		t.Errorf("inspect containers[acme/sdkb] usages = %v, want packages+scripts", usagesByID["acme/sdkb"])
 	}
 }

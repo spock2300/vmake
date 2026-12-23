@@ -51,7 +51,6 @@ func Main(p *api.Package) {
 `)
 	for _, args := range [][]string{
 		{"inspect"},
-		{"query", "targets"},
 		{"check-symbols"},
 		{"deps", "graph"},
 	} {

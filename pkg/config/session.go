@@ -1214,20 +1214,28 @@ func (u *ScopeSession) visibility(pkg string, opt *api.Option) (bool, error) {
 	if opt == nil {
 		return false, nil
 	}
-	if opt.ShowIf() == nil {
+	cond, ok := opt.ShowIf()
+	if !ok {
 		return true, nil
 	}
-	owner, getPkg, opts := pkg, pkg, u.Options[pkg]
+	getPkg, opts := pkg, u.Options[pkg]
 	if isGlobalScope(pkg) {
-		owner, getPkg, opts = GlobalScope, "", u.GlobalOptions
+		getPkg, opts = "", u.GlobalOptions
+	} else {
+		opts = mergePackageAndGlobalOptions(api.BindCloneOptions(opts), u.GlobalOptions)
 	}
 	vals := make(map[string]any, len(opts))
-	for name := range opts {
-		if v := u.Get(getPkg, name); v != nil {
+	for name, def := range opts {
+		keyPkg := getPkg
+		if def != nil && def.IsGlobal() {
+			keyPkg = ""
+		}
+		if v := u.Get(keyPkg, name); v != nil {
 			vals[name] = v
 		}
 	}
-	return api.BindEvalShowIf(owner, opt, vals, opts)
+	res, err := api.BindCondition(cond, vals, opts)
+	return res.Matched, err
 }
 
 func (u *ScopeSession) IsExplicit(pkg, name string) bool {

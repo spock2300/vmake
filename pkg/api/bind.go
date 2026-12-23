@@ -125,6 +125,7 @@ func BindPackageInfo(pkg *Package) BindPackageCapabilities {
 
 type BindConfigResult struct {
 	Options                 map[string]*Option
+	RejectRules             []BindRejectRule
 	KConfigs                []*KConfigEntry
 	Flags                   BindGlobalFlags
 	ChipProfile             ChipProfile
@@ -215,12 +216,12 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	opts := BindCloneOptions(cfgCtx.GetOptions())
 	for _, opt := range opts {
 		opt.recipeDir = recipeDir
-		opt.scriptScope = pkg.scriptScope
 		if valErr := ValidateOption(opt); valErr != nil {
 			return BindConfigResult{}, fmt.Errorf("package %s: %w", name, valErr)
 		}
 	}
 	res.Options = opts
+	res.RejectRules = BindCloneRejectRules(cfgCtx.rejectRules)
 	res.KConfigs = BindCloneKConfigs(cfgCtx.kconfigEntries)
 	for _, entry := range res.KConfigs {
 		if entry != nil {
@@ -300,19 +301,6 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 	res.DefaultVisibilityHidden = applyCtx.defaultVisibilityHidden
 	res.ProvidedLinkerScript = applyCtx.providedLinkerScript
 	return res, nil
-}
-
-func BindEvalShowIf(pkgName string, opt *Option, values map[string]any, options map[string]*Option) (visible bool, err error) {
-	if opt == nil || opt.ShowIf() == nil {
-		return true, nil
-	}
-	defer recoverScriptError(pkgName, &err)
-	cfgCtx := NewConfigContext(pkgName)
-	cfgCtx.ConfigAccessor = newLockedConfigAccessor(pkgName, maps.Clone(values), BindCloneOptions(options))
-	cfgCtx.setLenient()
-	cfgCtx.recipeDir = opt.recipeDir
-	runScriptInDir(pkgName, opt.recipeDir, opt.scriptScope, func() { visible = opt.ShowIf()(cfgCtx) })
-	return visible, nil
 }
 
 type BindConfigureDepsInput struct {

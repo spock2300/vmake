@@ -650,3 +650,50 @@ func TestConfigEngineTiersAndChipDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigEngineRejectRulesHonorActivePackages(t *testing.T) {
+	fatfs := api.NewConfigContext("//fs/fatfs")
+	fatfs.Option("lfn").SetDefault(true)
+	fatfs.Option("exfat").SetDefault(true).SetShowIf(api.Enabled("lfn"))
+	rules := []api.BindRejectRule{{
+		Condition: api.All(api.Enabled("exfat"), api.Not(api.Enabled("lfn"))),
+		Reason:    "exfat requires lfn=true",
+	}}
+
+	cfg := &ConfigFile{
+		Version: ConfigVersion,
+		Entries: map[string]*EntryConfig{
+			"//fs/fatfs": {Options: map[string]any{"lfn": false, "exfat": true}},
+		},
+	}
+
+	inactiveEC, err := NewConfigEngine().Eval(EvalInput{
+		Config: cfg,
+		Roots:  []string{"//app"},
+		Packages: map[string]PackageSchema{
+			"//app":      {Name: "//app", Local: true},
+			"//fs/fatfs": {Name: "//fs/fatfs", Options: fatfs.GetOptions(), RejectRules: rules},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Eval(inactive): %v", err)
+	}
+	if inactiveEC.BlockingError() != nil {
+		t.Fatalf("inactive package RejectRule should not block, got %v", inactiveEC.BlockingError())
+	}
+
+	activeEC, err := NewConfigEngine().Eval(EvalInput{
+		Config: cfg,
+		Roots:  []string{"//app"},
+		Packages: map[string]PackageSchema{
+			"//app":      {Name: "//app", Local: true, Deps: []string{"//fs/fatfs"}},
+			"//fs/fatfs": {Name: "//fs/fatfs", Options: fatfs.GetOptions(), RejectRules: rules},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Eval(active): %v", err)
+	}
+	if got := activeEC.BlockingError(); got == nil || got.Error() != "//fs/fatfs: exfat requires lfn=true" {
+		t.Fatalf("active RejectRule BlockingError() = %v, want //fs/fatfs: exfat requires lfn=true", got)
+	}
+}

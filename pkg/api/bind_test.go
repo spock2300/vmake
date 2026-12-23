@@ -103,7 +103,9 @@ func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
 	}
 	applied := false
 	pkg.OnConfig(func(c *ConfigContext) {
-		c.Option("enabled").SetDefault(true).SetShowIf(check).SetOnApply(func(c *ConfigContext, _ any) { applied = check(c) })
+		c.Option("gate").SetDefault(true)
+		c.Option("enabled").SetDefault(true).SetShowIf(Enabled("gate")).SetOnApply(func(c *ConfigContext, _ any) { applied = check(c) })
+		c.RejectIf(All(Enabled("enabled"), Not(Enabled("gate"))), "enabled requires gate")
 	})
 	res, err := BindEvalConfig(pkg, "//sub", dir)
 	if err != nil {
@@ -112,8 +114,15 @@ func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
 	if _, err := BindEvalApply(BindApplyInput{Package: pkg, Options: res.Options}); err != nil || !applied {
 		t.Errorf("OnApply: applied=%t err=%v", applied, err)
 	}
-	if visible, err := BindEvalShowIf("//sub", res.Options["enabled"], nil, res.Options); err != nil || !visible {
-		t.Errorf("ShowIf: visible=%t err=%v", visible, err)
+	showCond, showOK := res.Options["enabled"].ShowIf()
+	if !showOK {
+		t.Fatal("ShowIf should report ok=true")
+	}
+	if condRes, err := BindCondition(showCond, nil, res.Options); err != nil || !condRes.Matched {
+		t.Errorf("ShowIf: matched=%t err=%v", condRes.Matched, err)
+	}
+	if len(res.RejectRules) != 1 || res.RejectRules[0].Reason != "enabled requires gate" {
+		t.Errorf("RejectRules = %+v, want 1 rule", res.RejectRules)
 	}
 }
 
@@ -215,21 +224,5 @@ func TestBindEvalBuildPassesCallerTargetToTargetOutput(t *testing.T) {
 	}
 	if res.Targets["pack"] == nil {
 		t.Fatal("missing snapshotted pack target")
-	}
-}
-
-func TestBindEvalShowIfRecoversPanicAsError(t *testing.T) {
-	opt := NewConfigContext("//app").Option("flag").SetDefault(false)
-	opt.SetShowIf(func(ctx *ConfigContext) bool {
-		panic("boom")
-	})
-	visible, err := BindEvalShowIf("//app", opt, nil, map[string]*Option{"flag": opt})
-	if err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("BindEvalShowIf panic = (%v, %v), want error containing boom", visible, err)
-	}
-	opt.SetShowIf(func(ctx *ConfigContext) bool { return ctx.Bool("flag") })
-	visible, err = BindEvalShowIf("//app", opt, map[string]any{"flag": true}, map[string]*Option{"flag": opt})
-	if err != nil || !visible {
-		t.Fatalf("BindEvalShowIf(true) = (%v, %v), want (true, nil)", visible, err)
 	}
 }

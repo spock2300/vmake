@@ -49,12 +49,11 @@ func Main(p *api.Package) {
 			SetDefault("1.1.1").
 			SetDescription("SSL library version").
 			SetGroup("SSL").
-			SetShowIf(func(c *api.ConfigContext) bool {
-				return c.Bool("ssl")
-			})
+			SetShowIf(api.Enabled("ssl"))
 
 		ctx.Option("thread_count").
 			SetDefault(4).
+			SetRange(1, 64).
 			SetDescription("Number of worker threads").
 			SetGroup("Performance")
 

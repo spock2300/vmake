@@ -165,16 +165,6 @@ func TestVisibilityEnforcementVsQuerySeparation(t *testing.T) {
 		if docs[1].Status != "ok" || docs[1].Data == nil || len(docs[1].Diagnostics) != 1 || docs[1].Diagnostics[0].Code != pipeline.CodeVisibility {
 			t.Fatalf("unexpected batch noTargets doc: %+v", docs[1])
 		}
-
-		// 9. query and query targets print full output + error diagnostic on stderr and exit 0.
-		qOut, qErr, qCode := runCLI(t, project, state, env, "query")
-		if qCode != 0 || !strings.Contains(qOut, "//app") || !strings.Contains(qErr, pipeline.CodeVisibility) {
-			t.Fatalf("query unexpected: code=%d out=%q err=%q", qCode, qOut, qErr)
-		}
-		qtOut, qtErr, qtCode := runCLI(t, project, state, env, "query", "targets")
-		if qtCode != 0 || !strings.Contains(qtOut, "//app:app") || !strings.Contains(qtErr, pipeline.CodeVisibility) {
-			t.Fatalf("query targets unexpected: code=%d out=%q err=%q", qtCode, qtOut, qtErr)
-		}
 	})
 	_ = root
 }
@@ -598,7 +588,6 @@ func Main(p *api.Package) {
 		{"config", "check", "--all"},
 		{"deps", "check"},
 		{"deps", "check", "--json"},
-		{"query"},
 		{"inspect"},
 		{"inspect", "--no-targets"},
 	} {

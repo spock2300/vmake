@@ -35,12 +35,12 @@ func Main(p *api.Package) {
 		t.Fatalf("ctx.Warn must not emit during inspect\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
 	}
 
-	stdout, stderr, code = runInspectCommandWithState(t, project, vmakeDir, "query", "targets")
+	stdout, stderr, code = runInspectCommandWithState(t, project, vmakeDir, "deps", "graph", "--targets")
 	if code != 0 {
-		t.Fatalf("query targets failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+		t.Fatalf("deps graph --targets failed (code=%d)\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
 	}
 	if strings.Contains(stdout, "[DEV KEY] WARNING:") || strings.Contains(stderr, "[DEV KEY] WARNING:") {
-		t.Fatalf("ctx.Warn must not emit during query targets\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+		t.Fatalf("ctx.Warn must not emit during deps graph --targets\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
 	}
 
 	stdout, stderr, code = runInspectCommandWithState(t, project, vmakeDir, "build")

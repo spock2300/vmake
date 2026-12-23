@@ -14,8 +14,7 @@ separately. Use trusted projects, as these restrictions do not provide OS
 isolation. With target declaration enabled, resolution may still extend
 `.gitignore` with `.vmake_deps/`.
 
-All query commands (`inspect`, `inspect --no-targets`, `query`, `query targets`,
-`query config` config phase, `deps graph|why|check`, `check-symbols`) run script
+All query commands (`inspect`, `inspect --no-targets`, `deps graph|check`, `check-symbols`) run script
 phases with the restricted read-only interpreter. Pure Go data, reads via
 ScriptFS or absolute paths, read-only env queries, pure `api` helpers and
 declarations are allowed. File writes/deletes/mkdir/symlink/rename, `os/exec`,
@@ -245,7 +244,7 @@ Failure (no `data`, exit 1):
 - `VMAKE_E_VISIBILITY` — root `vmake.json` `visibility` policy violation on an
   active post-`FilterDeps` package or normalized target edge (`severity: "error"`,
   with `unit`, `from`, `to`, `rule`, `package`, sorted by `(unit, from, to, rule)`).
-  Query commands (`inspect`, `inspect --batch`, `query`) preserve complete `data`
+  Inspection commands (`inspect`, `inspect --batch`) preserve complete `data`
   and exit 0; blocking commands (`build`, `rebuild`, `test`, `check-symbols`,
   `deps check`, `config check`) fail non-zero before compile/install.
   With `--no-targets`, only package-level edges are checked.
@@ -269,15 +268,7 @@ Failure (no `data`, exit 1):
   materialize a tree. All materialized Git sources (local `SetGit`, registry,
   native containers, and native `SetGit` members) live under
   `.vmake_deps/src/<canonical-key>/src`; linked packages use their link path;
-  plain local packages use their package directory. `vmake query` and `vmake query targets`
-  print the same `Warning: ...` lines to stderr for missing needed packages
-  while their tree or target list stays unchanged on stdout and they exit 0.
-  Query also leaves such packages untargeted without running their
-  `OnBuild`; a target-declaration failure in a package whose source is present
-  prints one `Warning: cannot declare targets for <package>: <error>` and does
-  not stop the command. `vmake query targets` lists every needed package with a
-  materialized source tree, including local and remote packages; the tree
-  labels those same packages by their primary target.
+  plain local packages use their package directory.
 
 ## `data` fields
 
@@ -289,7 +280,7 @@ Failure (no `data`, exit 1):
 | `optimization`, `debugInfo`, `assertions` | Resolved mode axes: `-O` level (`0`–`3`, `s`), `-g` emission, and whether `assert()` stays enabled; on multi-unit configurations the top-level values are empty/false and the real values are per unit |
 | `toolchainInfo` | `{name, targetOs?, targetTriple?, installPath?, cc?, cxx?, ar?, ld?}`; omitted on multi-unit configurations (per unit) |
 | `global` | Effective global option values, including the mode axes and `toolchain`; on multi-unit configurations global values are per unit and the top-level field is omitted |
-| `globalOptionDefs` | Object keyed by option name; each value is `{type, default?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global`. On multi-unit configurations the definitions are per unit (`units[].globalOptionDefs`) and the top-level field is omitted |
+| `globalOptionDefs` | Object keyed by option name; each value is `{type, default?, min?, max?, showIf?, description?, values?, group?, advanced?}`; omitted when none. Effective values are in `global`. On multi-unit configurations the definitions are per unit (`units[].globalOptionDefs`) and the top-level field is omitted |
 | `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` | Global `AddGlobal*` declarations from needed packages in package/declaration order; duplicates preserved; omitted when empty. On multi-unit configurations these arrays are per unit |
 | `globalDefines` | Auto-exported global-option macros as `NAME=value`, sorted, without `-D`; omitted when empty. On multi-unit configurations this array is per unit |
 | `overrides` | Typed `--set` values keyed `[package:]option`; omitted when unused. On multi-unit configurations keys are `[@unit:][package:]option` (the `@unit:` prefix is present only when the flag carried one) and values are JSON `null`, because the ephemeral override is not folded back into the typed single-unit config |
@@ -337,9 +328,9 @@ only when the expected tree is missing), `packageDir` (the layout package root: 
 packages, the materialized or linked checkout for registry packages), `srcDir`
 (the materialized or linked source tree `ctx.SourceDir()`),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
-`0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), `optionDefs`
-(object keyed by option name with `{type, default?, description?,
-values?, group?, internal?, advanced?}`), and `targets` (needed packages that declare targets;
+`0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), optional `derivedFrom` (`option -> upstreamPackage` from `OnConfigureDeps`), optional `explicitScope` (`option -> "unit" | "shared" | "cli"`), `optionDefs`
+(object keyed by option name with `{type, default?, min?, max?, showIf?, description?,
+values?, group?, internal?, advanced?}`), optional `rejectRules` (`[{condition, reason}]` from `ctx.RejectIf`), and `targets` (needed packages that declare targets;
 omitted for every package with `--no-targets`). `sourcePresent` is false when
 the expected source tree is missing or empty; that package also gets a
 `VMAKE_W_SOURCE_MISSING` warning when it is needed.

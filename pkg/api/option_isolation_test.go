@@ -145,36 +145,31 @@ func TestRuntimeAccessorsCannotMutateSharedOptions(t *testing.T) {
 	}
 }
 
-func TestShowIfDoesNotMutateInput(t *testing.T) {
+func TestShowIfConditionIsolation(t *testing.T) {
 	c := NewConfigContext("//app")
-	opt := c.Option("mode").SetDefault("fast").SetShowIf(func(ctx *ConfigContext) bool {
-		ctx.SetConfigValue("mode", "slow")
-		ctx.GetOptions()["mode"].SetDefault("slow")
-		delete(ctx.GetOptions(), "mode")
-		return ctx.String("mode") == "slow"
-	})
-	values := map[string]any{"mode": "fast"}
-	visible, err := BindEvalShowIf("//app", opt, values, c.GetOptions())
-	if err != nil || !visible || values["mode"] != "fast" || opt.Default() != "fast" || c.GetOptions()["mode"] == nil {
-		t.Fatalf("visible=%t err=%v values=%v default=%v options=%v", visible, err, values, opt.Default(), c.GetOptions())
+	c.Option("gate").SetDefault(true)
+	opt := c.Option("mode").SetDefault("fast").SetShowIf(Enabled("gate"))
+	cloned := BindCloneOption(opt)
+	values := map[string]any{"gate": false}
+	cond, ok := cloned.ShowIf()
+	if !ok {
+		t.Fatal("ShowIf should report ok=true")
+	}
+	res, err := BindCondition(cond, values, c.GetOptions())
+	if err != nil || res.Matched || opt.Default() != "fast" {
+		t.Fatalf("matched=%t err=%v default=%v", res.Matched, err, opt.Default())
 	}
 }
 
-func TestOptionDeclarationLockedInApplyAndShowIf(t *testing.T) {
+func TestOptionDeclarationLockedInApply(t *testing.T) {
 	pkg := NewPackage().SetName("//app")
 	opt := NewConfigContext("//app").Option("enabled").SetDefault(true)
 	opt.SetOnApply(func(ctx *ConfigContext, _ any) {
 		ctx.Option("late").SetDefault(true)
-	}).SetShowIf(func(ctx *ConfigContext) bool {
-		ctx.GlobalOption("late").SetDefault(true)
-		return true
 	})
 	opts := map[string]*Option{"enabled": opt}
 	_, applyErr := BindEvalApply(BindApplyInput{Package: pkg, Options: opts})
-	_, showErr := BindEvalShowIf("//app", opt, nil, opts)
-	for phase, err := range map[string]error{"OnApply": applyErr, "ShowIf": showErr} {
-		if err == nil || !strings.Contains(err.Error(), "declare options in OnConfig") {
-			t.Errorf("%s accepted late declaration: %v", phase, err)
-		}
+	if applyErr == nil || !strings.Contains(applyErr.Error(), "declare options in OnConfig") {
+		t.Errorf("OnApply accepted late declaration: %v", applyErr)
 	}
 }

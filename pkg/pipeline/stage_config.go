@@ -66,6 +66,9 @@ func unitToolchainBindingFromConfig(cfg *buildConfig) unitToolchainBinding {
 
 func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildConfig, error) {
 	ec := evaluateForPackages(ctx, needed)
+	if err := ec.BlockingError(); err != nil {
+		return nil, err
+	}
 	if _, err := ec.ProjectPlatform(); err != nil {
 		return nil, err
 	}

@@ -531,6 +531,16 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
 
 **测试隔离与 CI 门禁。** 测试 helper 与 `test_data/_snapshot` 为每次运行创建仓库外临时根与 `HOME`/`VMAKE_HOME`/`VMAKE_CACHE`/`TMPDIR`，清除 Git 定位变量并设置发现上限；`test_data/25_subpackage/setup.sh` 尊重传入的 `VMAKE_HOME`，只在该临时根注册/信任 `subtest` 仓库。Git 相关 fixture 必须初始化自己的仓库并核对 toplevel；外层仓库回归只在一次性外层仓库内放宽上限，逐项核对 branch/HEAD/index/哨兵内容，发现意外变化只保全证据并失败，不自动恢复。`.github/workflows/{ci,windows}.yml` 在首个编译/测试前调用 `scripts/ci_preflight.py` 设置外置临时根和 Go 缓存，捕获并校验源码 checkout 状态（兼容 detached），用 `scripts/ci_required_tests.py` 输出 skip 清单并强制 Issue 09 Git 边界回归、`TestURLReadsOrigin` 与 `TestManifestPathModuleRoundTrip` 必跑且不得跳过/缺失；Linux 另跑关键 fixture、snapshot 子集、race 核心包和 `scripts/coverage.sh` 原子覆盖门禁（记录总加权基线与 `pkg/kconfig`、`internal/scriptfs`、`pkg/pipeline` 关键文件、`cmd/vmake` cache/completion/update 文件阈值）。Windows workflow 触发为 PR/schedule/manual，保留 `TestDeclarePackageTargetsDeclarativeWiring` 的显式 skip 并记录阻塞原因，因缺少 `baseline-windows/` 暂不启用 snapshot 基线对比。相关实现见 Issues 01–09 及各自验证记录。
 
+## DD-52: 声明式配置收敛与只读 CLI 裁剪
+
+- 状态: accepted（采用者显式授权的 DD-34 例外）
+- 背景: `Option.SetShowIf(func(*ConfigContext) bool)` 为零调用黑盒闭包，无法静态导出至 `inspect`；包内整数范围与组合互斥约束散落在 `OnBuild` `panic` 中，依赖物化源码与交叉工具链才能暴露错误；`vmake query` 子命令树与 `vmake deps why` 和 `inspect` / `config explain` / `deps graph` 高度重叠。
+- 决策:
+  1. 将 `Option.SetShowIf` 签名收敛为 `SetShowIf(api.Condition)`（`ShowIf() (Condition, bool)`），删除运行时闭包求值；新增 `Option.SetRange(min, max int)`（`Range() (int, int, bool)`）与 `ConfigContext.RejectIf(c api.Condition, reason string)`，在配置求值与校验阶段直接拦截。
+  2. 移除 `vmake query`（含 `query targets`、`query config`）与 `vmake deps why`（修订 DD-39、DD-45 中的相关命令面）。
+  3. `vmake inspect` 直接消费 `EffectiveConfig` 的单一真源溯源，按需输出 `optionDefs.<opt>.{min, max, showIf}` 与 `packages[].{derivedFrom, explicitScope, rejectRules}`（`explicitScope` 投影为 `"unit" | "shared" | "cli"`）。
+- 涉及代码: `pkg/api/{option,condition,context}.go`、`pkg/config/engine.go`、`pkg/pipeline/{inspect,loaded_workspace}.go`、`cmd/vmake/{root,deps_cmd,inspect_cmd}.go`
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

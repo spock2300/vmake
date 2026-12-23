@@ -538,22 +538,20 @@ func Main(p *api.Package) {
 		t.Fatalf("host package BuildDir rotated across SKUs: sku_pro=%q default=%q", hostBuildDirPro, hostBuildDirDef)
 	}
 
-	// 6. Verify `vmake deps why acme/hl-pack-meta --json` explains the pure-helper container chain.
-	whyOut, stderr, code := runCLI(t, project, vmakeDir, env, "deps", "why", "acme/hl-pack-meta", "--json")
+	// 6. Verify `vmake inspect` reports pure-helper container usages: ["scripts"].
+	inspOut, stderr, code := runCLI(t, project, vmakeDir, env, "inspect")
 	if code != 0 {
-		t.Fatalf("deps why acme/hl-pack-meta failed (code=%d): stderr=%s stdout=%s", code, stderr, whyOut)
+		t.Fatalf("inspect failed (code=%d): stderr=%s stdout=%s", code, stderr, inspOut)
 	}
-	var whyDoc struct {
-		Kind   string     `json:"kind"`
-		Exists bool       `json:"exists"`
-		Needed bool       `json:"needed"`
-		Paths  [][]string `json:"paths"`
+	inspEnv := decodeInspectEnvelope(t, inspOut)
+	foundHelperContainer := false
+	for _, c := range inspEnv.Data.Containers {
+		if c.ID == "acme/hl-pack-meta" && slices.Equal(c.Usages, []string{"scripts"}) {
+			foundHelperContainer = true
+		}
 	}
-	if err := json.Unmarshal([]byte(whyOut), &whyDoc); err != nil {
-		t.Fatalf("parse deps why json: %v\n%s", err, whyOut)
-	}
-	if whyDoc.Kind != "container" || !whyDoc.Exists || !whyDoc.Needed || len(whyDoc.Paths) == 0 {
-		t.Fatalf("unexpected deps why output for pure-helper container: %+v", whyDoc)
+	if !foundHelperContainer {
+		t.Fatalf("expected acme/hl-pack-meta with usages=[scripts] in inspect containers, got %+v", inspEnv.Data.Containers)
 	}
 
 	// 7. Build + install sku_pro, verify lockfile, build report, installed artifacts, and install manifest.

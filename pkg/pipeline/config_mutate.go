@@ -14,9 +14,10 @@ import (
 )
 
 type ConfigMutation struct {
-	Publish func(*config.ResolvedProjectConfig) error
-	Sets    []SetItem
-	Unsets  []UnsetItem
+	Publish   func(*config.ResolvedProjectConfig) error
+	Ephemeral bool
+	Sets      []SetItem
+	Unsets    []UnsetItem
 }
 
 type SetItem struct {
@@ -149,6 +150,9 @@ func MutateConfig(ctx *RuntimeContext, req ConfigMutation) ([]AppliedChange, err
 	}
 	if err := CommitConfig(ctx, session, req.Publish); err != nil {
 		return nil, err
+	}
+	if req.Ephemeral && req.Publish == nil && !session.MultiUnit() {
+		ctx.appendCLIOverrideTier(changes)
 	}
 	return changes, nil
 }

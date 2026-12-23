@@ -26,8 +26,8 @@ In the editor use Space to toggle optional modules (U to undo), w on an option t
 With a top-level units field, prefix each edit with @unit: or @shared: even with one entry.
 Omit the prefix in files without that field.
 
-Use vmake inspect --no-targets to read local option keys, choices and values.
-Use vmake query config <pkg> for package values and defines (may resolve remote sources).
+Use vmake inspect --no-targets to read local option keys, choices, provenance and constraints.
+Use vmake config explain <pkg> to inspect package reachability and suggested edits.
 
 vmake build -i -s @app://lib:level=info      Override for one build and install
 vmake config --set @app://lib:level=info     Save the unit override

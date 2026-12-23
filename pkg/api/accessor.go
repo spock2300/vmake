@@ -418,6 +418,9 @@ func ValidateOption(o *Option) error {
 	if o.IsGlobal() && o.IsInternal() {
 		return fmt.Errorf("option %q cannot be both global and internal", o.name)
 	}
+	if o.rangeSet && o.optType != OptionInt {
+		return fmt.Errorf("option %q: SetRange requires OptionInt, got %s", o.name, o.optType)
+	}
 	if err := validateOptionMacroTemplate(o); err != nil {
 		return err
 	}
@@ -435,8 +438,12 @@ func ValidateOption(o *Option) error {
 			return fmt.Errorf("option %q: SetDefault value %T does not match type OptionBool; call SetType before SetDefault or fix the value", o.name, o.defaultVal)
 		}
 	case OptionInt:
-		if _, ok := o.defaultVal.(int); !ok {
+		n, ok := o.defaultVal.(int)
+		if !ok {
 			return fmt.Errorf("option %q: SetDefault value %T does not match type OptionInt", o.name, o.defaultVal)
+		}
+		if o.rangeSet && (n < o.minVal || n > o.maxVal) {
+			return fmt.Errorf("option %q: default %d is out of range [%d, %d]", o.name, n, o.minVal, o.maxVal)
 		}
 	case OptionString, OptionChoice:
 		s, ok := o.defaultVal.(string)

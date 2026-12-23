@@ -6,14 +6,16 @@ const GroupGlobal = "Global"
 
 type Option struct {
 	recipeDir       string
-	scriptScope     func(string, func())
 	name            string
 	optType         OptionType
 	typeSet         bool
 	defaultVal      any
 	description     string
 	values          []string
-	showIf          func(ctx *ConfigContext) bool
+	minVal          int
+	maxVal          int
+	rangeSet        bool
+	showIf          Condition
 	group           string
 	onApply         func(ctx *ConfigContext, val any)
 	macroName       string
@@ -29,6 +31,7 @@ func BindCloneOption(o *Option) *Option {
 	}
 	out := *o
 	out.values = slices.Clone(o.values)
+	out.showIf = cloneCondition(o.showIf)
 	return &out
 }
 
@@ -82,8 +85,27 @@ func (o *Option) SetOnApply(fn func(ctx *ConfigContext, val any)) *Option {
 	return o
 }
 
-func (o *Option) SetShowIf(fn func(ctx *ConfigContext) bool) *Option {
-	o.showIf = fn
+func (o *Option) SetShowIf(c Condition) *Option {
+	if c.op == "" {
+		fatalScript("", "SetShowIf", "uninitialized condition for option %q", o.name)
+	}
+	o.showIf = cloneCondition(c)
+	return o
+}
+
+func (o *Option) SetRange(min, max int) *Option {
+	if min > max {
+		fatalScript("", "SetRange", "option %q invalid range [%d, %d]: min > max", o.name, min, max)
+	}
+	if o.typeSet && o.optType != OptionInt {
+		fatalScript("", "SetRange", "option %q of type %s cannot declare an integer range", o.name, o.optType)
+	}
+	if !o.typeSet {
+		o.optType = OptionInt
+	}
+	o.minVal = min
+	o.maxVal = max
+	o.rangeSet = true
 	return o
 }
 
@@ -118,7 +140,8 @@ func (o *Option) Type() OptionType                           { return o.optType 
 func (o *Option) Default() any                               { return o.defaultVal }
 func (o *Option) Description() string                        { return o.description }
 func (o *Option) Values() []string                           { return o.values }
-func (o *Option) ShowIf() func(ctx *ConfigContext) bool      { return o.showIf }
+func (o *Option) Range() (int, int, bool)                    { return o.minVal, o.maxVal, o.rangeSet }
+func (o *Option) ShowIf() (Condition, bool)                  { return cloneCondition(o.showIf), o.showIf.op != "" }
 func (o *Option) OnApply() func(ctx *ConfigContext, val any) { return o.onApply }
 func (o *Option) Group() string                              { return o.group }
 func (o *Option) MacroName() string                          { return o.macroName }

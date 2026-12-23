@@ -124,7 +124,7 @@ shown.
 
 Requires lists dependencies discovered without configuration values; options may
 make some of them conditional. Options and targets are resolved only when the
-package is part of a project; use 'vmake query config' and 'vmake inspect' for
+package is part of a project; use 'vmake inspect' and 'vmake config explain' for
 those.
 
 Use --for-project to include cached, locked and installed state. Installed

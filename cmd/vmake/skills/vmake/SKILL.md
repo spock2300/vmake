@@ -2,7 +2,7 @@
 name: vmake
 description: >-
   VMake C/C++ build system with Go build.go scripts interpreted by yaegi.
-  Load before running any vmake command (build, rebuild, test, config, inspect, query, deps, clean, distclean, doctor, toolchain),
+  Load before running any vmake command (build, rebuild, test, config, inspect, deps, clean, distclean, doctor, toolchain),
   before editing build.go or vmake.json, or when diagnosing compiler/flag/toolchain/artifact issues.
   Authoritative over guesses: model projects as a two-level dependency graph extended through lifecycle hooks,
   and let vmake resolve toolchains internally instead of exporting PATH/CC/CFLAGS.
@@ -75,9 +75,9 @@ vmake build -i -s @app://lib:opt=val   # Override for this build only (-s @share
 vmake config check --all               # Validate all tracked profiles under configs/
 vmake config explain //lib             # Why is a package active or inactive?
 vmake config explain //lib --goal active --check --json  # Read-only suggestions for a single unit
-vmake inspect --no-targets             # Discover packages, option keys and choices without OnBuild
+vmake inspect --no-targets             # Discover packages, option keys, ranges, constraints and provenance without OnBuild
 vmake inspect --batch requests.jsonl   # Serial read-only JSONL batch inspect
-vmake query targets                    # Declared targets without building (vmake query = tree)
+vmake deps graph --targets             # Unified package or target dependency graph without building
 vmake deps status                      # Dependency versions, pins, working trees, cache state
 vmake deps check                       # Audit cycles, internal/, visibility, and header boundaries
 vmake deps update                      # Re-resolve dependencies in .vmake/vmake.lock
@@ -131,7 +131,7 @@ Read the matching reference before acting on that area:
 | Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |
 | `RecipeDir` vs `SourceDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
-| `vmake inspect` / `query` JSON schema, diagnostics, declaration semantics | [references/inspect.md](references/inspect.md) | — |
+| `vmake inspect` JSON schema, option provenance, constraints, diagnostics, declaration semantics | [references/inspect.md](references/inspect.md) | — |
 | `build/vmake-build.json` & `vmake-test.json` schema and error diagnostics | [references/build-result.md](references/build-result.md) | — |
 | Complete `pkg/api` signatures and methods | [references/api.md](references/api.md) | [examples/complete.md](examples/complete.md) |
 | Full CLI commands and flags | [references/cli.md](references/cli.md) | — |

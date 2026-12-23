@@ -70,8 +70,7 @@ External containers listed in `script.imports` are pre-resolved on demand only
 when a script has unresolved non-stdlib imports. Every actually imported
 external container (including pure-helper containers without any `build.go`) is
 tracked in `NeededContainers`, `.vmake/vmake.lock` (schema v2 `containers`),
-container-level `vmake pkg link`, `install/manifest.json`, `vmake deps why
-<container>`, and `vmake inspect --json` (`containers[].scriptModule` and
+container-level `vmake pkg link`, `install/manifest.json`, and `vmake inspect --json` (`containers[].scriptModule` and
 `containers[].usages`).
 
 ## Locating helper assets and canonical package IDs

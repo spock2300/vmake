@@ -159,6 +159,43 @@ func Main(p *api.Package) {
 	}
 }
 
+func writeQueryMissingSourceProject(t *testing.T) string {
+	t.Helper()
+	project := filepath.Join(t.TempDir(), "proj")
+	writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+    p.AddRequires("//lib")
+    p.OnBuild(func(ctx *api.BuildContext) {
+        ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
+    })
+}
+`)
+	writeExtensionFile(t, filepath.Join(project, "lib", "build.go"), `package main
+import (
+    "os"
+    "path/filepath"
+    "github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+    p.OnPackage(func(p *api.Package) {
+        p.SetGit("https://example.invalid/lib.git")
+        p.AddVersion("1.0.0", "v1.0.0")
+    })
+    p.OnBuild(func(ctx *api.BuildContext) {
+        if ctx.BuildDir() == "" {
+            return
+        }
+        if _, err := os.ReadFile(filepath.Join(ctx.SourceDir(), "lib.c")); err != nil {
+            panic(err)
+        }
+        ctx.Target("lib").SetKind(api.TargetStatic).AddFiles(filepath.Join(ctx.SourceDir(), "*.c"))
+    })
+}
+`)
+	return project
+}
+
 func TestInspectNoTargetsReportsMissingSources(t *testing.T) {
 	project := writeQueryMissingSourceProject(t)
 	stdout, stderr, code := runInspectCommand(t, project, "inspect", "--no-targets")
@@ -2031,5 +2068,155 @@ func TestInspectAlwaysEmitsAxesFields(t *testing.T) {
 		if !strings.Contains(stdout, `"`+key+`":`) {
 			t.Errorf("inspect output dropped the always-present %q field:\n%s", key, stdout)
 		}
+	}
+}
+
+func TestInspectExposesOptionProvenanceRangeShowIfAndRejectRules(t *testing.T) {
+	project := filepath.Join(canonicalTempDir(t), "prov_proj")
+	writeCLIFiles(t, project, map[string]string{
+		"vmake.json": `{"roots":["//app"]}`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//fs", "//policy")
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("http").SetDefault(false)
+	})
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		if ctx.Bool("http") {
+			ctx.SetDefault("//fs", "readonly", true)
+		}
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"fs/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("volumes").SetDefault(1).SetRange(1, 8)
+		ctx.Option("lfn").SetDefault(true)
+		ctx.Option("exfat").SetDefault(true).SetShowIf(api.Enabled("lfn"))
+		ctx.Option("readonly").SetDefault(false)
+		ctx.Option("mkfs").SetDefault(false)
+		ctx.RejectIf(api.All(api.Enabled("readonly"), api.Enabled("mkfs")), "mkfs cannot be combined with readonly")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("fs").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"policy/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetCompilerIndependent(true)
+		ctx.Option("slot").SetDefault("a").SetValues("a", "b")
+	})
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "shared": {
+    "entries": {
+      "//policy": { "options": { "slot": "b" } }
+    }
+  },
+  "units": {
+    "app": {
+      "root": "//app",
+      "entries": {
+        "//app": { "options": { "http": true } }
+      }
+    }
+  }
+}`,
+	})
+
+	stdout, stderr, code := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "@app://fs:volumes=4")
+	if code != 0 || stderr != "" {
+		t.Fatalf("inspect --no-targets failed: code=%d stderr=%q stdout=%s", code, stderr, stdout)
+	}
+	env := decodeInspectEnvelope(t, stdout)
+	if env.Status != "ok" || env.Data == nil || len(env.Data.Units) != 1 {
+		t.Fatalf("unexpected envelope: %+v", env)
+	}
+	unitData := inspectData{Packages: env.Data.Units[0].Packages}
+	fsPkg := inspectPackageNamed(t, &unitData, "//fs")
+	volDef := fsPkg.OptionDefs["volumes"]
+	if volDef.Min == nil || *volDef.Min != 1 || volDef.Max == nil || *volDef.Max != 8 {
+		t.Fatalf("volumes min/max = (%v, %v), want (1, 8)", volDef.Min, volDef.Max)
+	}
+	exfatDef := fsPkg.OptionDefs["exfat"]
+	if exfatDef.ShowIf == nil || exfatDef.ShowIf.Op != "eq" || exfatDef.ShowIf.Option != "lfn" {
+		t.Fatalf("exfat showIf = %+v, want eq lfn", exfatDef.ShowIf)
+	}
+	if len(fsPkg.RejectRules) != 1 || fsPkg.RejectRules[0].Reason != "mkfs cannot be combined with readonly" {
+		t.Fatalf("rejectRules = %+v", fsPkg.RejectRules)
+	}
+	if fsPkg.DerivedFrom["readonly"] != "//app" {
+		t.Fatalf("derivedFrom = %+v, want readonly -> //app", fsPkg.DerivedFrom)
+	}
+	if fsPkg.ExplicitScope["volumes"] != "cli" {
+		t.Fatalf("explicitScope[volumes] = %q, want cli", fsPkg.ExplicitScope["volumes"])
+	}
+
+	appPkg := inspectPackageNamed(t, &unitData, "//app")
+	if appPkg.ExplicitScope["http"] != "unit" {
+		t.Fatalf("app explicitScope = %+v, want http -> unit", appPkg.ExplicitScope)
+	}
+	policyPkg := inspectPackageNamed(t, &unitData, "//policy")
+	if policyPkg.ExplicitScope["slot"] != "shared" {
+		t.Fatalf("policy explicitScope = %+v, want slot -> shared", policyPkg.ExplicitScope)
+	}
+
+	_, stderrRange, codeRange := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "@app://fs:volumes=99")
+	if codeRange == 0 || !strings.Contains(stderrRange, "out of range [1, 8]") {
+		t.Fatalf("expected out of range error, code=%d stderr=%q", codeRange, stderrRange)
+	}
+	_, stderrReject, codeReject := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "@app://fs:mkfs=true")
+	if codeReject == 0 || !strings.Contains(stderrReject, "//fs: mkfs cannot be combined with readonly") {
+		t.Fatalf("expected RejectIf error, code=%d stderr=%q", codeReject, stderrReject)
+	}
+
+	bcastOut, bcastErr, bcastCode := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "//fs:volumes=6")
+	if bcastCode != 0 || bcastErr != "" {
+		t.Fatalf("broadcast inspect failed: code=%d stderr=%q", bcastCode, bcastErr)
+	}
+	bcastEnv := decodeInspectEnvelope(t, bcastOut)
+	bcastFS := inspectPackageNamed(t, &inspectData{Packages: bcastEnv.Data.Units[0].Packages}, "//fs")
+	if bcastFS.ExplicitScope["volumes"] != "cli" {
+		t.Fatalf("broadcast explicitScope[volumes] = %q, want cli", bcastFS.ExplicitScope["volumes"])
+	}
+
+	writeCLIFiles(t, project, map[string]string{
+		"configs/base.json": `{"version":"1","root":"//app","entries":{"//policy":{"options":{"slot":"a"}}}}`,
+		"configs/default.json": `{
+  "version": "1",
+  "shared": {
+    "entries": {
+      "//policy": { "options": { "slot": "b" } }
+    }
+  },
+  "units": {
+    "app": {
+      "extends": "base",
+      "entries": {
+        "//app": { "options": { "http": true } }
+      }
+    }
+  }
+}`,
+	})
+	extOut, extErr, extCode := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "@shared://policy:slot=b")
+	if extCode != 0 || extErr != "" {
+		t.Fatalf("extends inspect failed: code=%d stderr=%q", extCode, extErr)
+	}
+	extEnv := decodeInspectEnvelope(t, extOut)
+	extPolicy := inspectPackageNamed(t, &inspectData{Packages: extEnv.Data.Units[0].Packages}, "//policy")
+	if extPolicy.ExplicitScope["slot"] != "unit" {
+		t.Fatalf("extends explicitScope[slot] = %q, want unit (extends overrides -s @shared:)", extPolicy.ExplicitScope["slot"])
 	}
 }

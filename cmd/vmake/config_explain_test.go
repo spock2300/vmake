@@ -124,14 +124,8 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("dep").Se
 	for _, args := range [][]string{nil, {"//dep", "--apply"}, {"//dep", "--goal", "other"}, {"//dep", "--unit", "one"}, {"@bad"}, {"//dep", "-s", "bad"}, {"//dep", "-s", "//app:bad=y"}, {"//dep", "-c", "pair", "--goal", "active"}, {"@one://dep", "-c", "pair", "--unit", "two"}} {
 		run(2, args...)
 	}
-	control := canonicalTempDir(t)
-	writeCLIFiles(t, control, files)
 	for _, args := range [][]string{{"//missing"}, {"//dep", "-c", "pair", "--unit", "missing"}} {
-		_, _, code := runCLI(t, control, state, nil, append([]string{"query", "config"}, args...)...)
-		if code != 1 {
-			t.Fatalf("query config %v: %d", args, code)
-		}
-		run(code, append(args, "--json")...)
+		run(1, append(args, "--json")...)
 	}
 	for path, want := range files {
 		b, err := os.ReadFile(filepath.Join(dir, path))

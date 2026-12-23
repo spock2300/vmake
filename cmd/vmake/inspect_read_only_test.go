@@ -312,11 +312,7 @@ func readOnlyQueryCommands() []readOnlyCommandCase {
 	return []readOnlyCommandCase{
 		{"inspect", []string{"inspect"}},
 		{"inspect --no-targets", []string{"inspect", "--no-targets"}},
-		{"query", []string{"query"}},
-		{"query targets", []string{"query", "targets"}},
-		{"query config", []string{"query", "config", "//"}},
 		{"deps graph", []string{"deps", "graph"}},
-		{"deps why", []string{"deps", "why", "//"}},
 		{"deps check", []string{"deps", "check"}},
 		{"check-symbols", []string{"check-symbols"}},
 	}
@@ -415,13 +411,13 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
 }`
 	root, project, state := readOnlyCommandFixture(t, script)
-	stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, []string{"query", "config", "//"})
+	stdout, stderr, code := runReadOnlyCommandCheck(t, root, project, state, []string{"inspect", "--no-targets"})
 	if code != 0 {
-		t.Fatalf("query config exit=%d stdout=%s stderr=%s", code, stdout, stderr)
+		t.Fatalf("inspect --no-targets exit=%d stdout=%s stderr=%s", code, stdout, stderr)
 	}
 	want := "hdr=application/json vals=one,two user=user pass=pass ok=true cookie=abc form=yes"
 	if !strings.Contains(stdout, want) {
-		t.Fatalf("query config output missing %q:\n%s\n%s", want, stdout, stderr)
+		t.Fatalf("inspect --no-targets output missing %q:\n%s\n%s", want, stdout, stderr)
 	}
 }
 
@@ -550,11 +546,7 @@ func TestReadOnlyQueryCommandsIsolateStdlibHostStreams(t *testing.T) {
 	}
 	commands := []readOnlyCommandCase{
 		{"inspect", []string{"inspect"}},
-		{"query", []string{"query"}},
-		{"query targets", []string{"query", "targets"}},
-		{"query config", []string{"query", "config", "//"}},
 		{"deps graph", []string{"deps", "graph"}},
-		{"deps why", []string{"deps", "why", "//"}},
 		{"deps check", []string{"deps", "check"}},
 		{"check-symbols", []string{"check-symbols"}},
 	}
@@ -658,10 +650,7 @@ func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 func TestReadOnlyQueryCommandsRejectOnBuildSideEffects(t *testing.T) {
 	commands := []readOnlyCommandCase{
 		{"inspect", []string{"inspect"}},
-		{"query", []string{"query"}},
-		{"query targets", []string{"query", "targets"}},
 		{"deps graph", []string{"deps", "graph"}},
-		{"deps why", []string{"deps", "why", "//"}},
 		{"deps check", []string{"deps", "check"}},
 		{"check-symbols", []string{"check-symbols"}},
 	}
@@ -887,10 +876,7 @@ func Main(p *api.Package) {
 }`
 	commands := []readOnlyCommandCase{
 		{"inspect", []string{"inspect"}},
-		{"query", []string{"query"}},
-		{"query targets", []string{"query", "targets"}},
 		{"deps graph", []string{"deps", "graph"}},
-		{"deps why", []string{"deps", "why", "//"}},
 		{"deps check", []string{"deps", "check"}},
 		{"check-symbols", []string{"check-symbols"}},
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -26,21 +25,6 @@ type depsGraphEnvelope struct {
 	TargetEdges   []pipeline.TargetEdge  `json:"targetEdges"`
 	Issues        []pipeline.GraphIssue  `json:"issues,omitempty"`
 	Units         []string               `json:"units,omitempty"`
-}
-
-type depsWhyEnvelope struct {
-	SchemaVersion int                      `json:"schemaVersion"`
-	Command       string                   `json:"command"`
-	Query         string                   `json:"query"`
-	Kind          string                   `json:"kind"`
-	Exists        bool                     `json:"exists"`
-	Needed        bool                     `json:"needed"`
-	IsRoot        bool                     `json:"isRoot"`
-	Paths         [][]string               `json:"paths,omitempty"`
-	Steps         [][]pipeline.WhyStep     `json:"steps,omitempty"`
-	Reason        string                   `json:"reason,omitempty"`
-	Issues        []pipeline.GraphIssue    `json:"issues,omitempty"`
-	Units         []pipeline.UnitWhyResult `json:"units,omitempty"`
 }
 
 type depsCheckEnvelope struct {
@@ -197,102 +181,6 @@ nodes and edges carry an "@<unit>:" prefix and --json adds "units". Pass
 	cmd.Flags().BoolVar(&includeAll, "all", false, "include resolved workspace packages not needed by active roots")
 	flags.bind(cmd, true, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	cmd.RegisterFlagCompletionFunc("format", completeStatic("text", "dot", "mermaid"))
-	return cmd
-}
-
-func (app *cliApp) newDepsWhyCmd() *cobra.Command {
-	var allPaths bool
-	var flags depsInspectFlags
-
-	cmd := &cobra.Command{
-		Use:   "why <pkg|pkg:target>",
-		Short: "Explain why a package or target is needed by the root build",
-		Long: `Show the dependency chain from active root package(s) or target(s) to the
-queried package or <pkg>:<target>, including the package declaration or OnBuild target
-edge that introduced each hop.
-
-On a multi-unit configuration pass --unit to select a unit closure or query a
-unit directly with "@<unit>:<pkg|pkg:target>"; results are printed per unit
-with "@<unit>:" prefixes and --json adds per-unit entries under "units".`,
-		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: app.completeDepsWhyArg,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			rawQuery := strings.TrimSpace(args[0])
-			if rawQuery == "" {
-				return &usageError{err: fmt.Errorf("empty package or target query")}
-			}
-			overrides, err := flags.parseOverrides()
-			if err != nil {
-				return err
-			}
-			query, _, units, err := resolveUnitQuery(rawQuery, flags.units)
-			if err != nil {
-				return &usageError{err: err}
-			}
-			return app.runDepsInspection(cmd.Context(), overrides, units, false, flags.jsonOut, flags.locked, flags.offline, func(proj *pipeline.ProjectInspection) error {
-				res, err := proj.WhyQuery(query, allPaths)
-				if err != nil {
-					return err
-				}
-				if flags.jsonOut {
-					env := &depsWhyEnvelope{
-						SchemaVersion: 1,
-						Command:       "deps why",
-						Query:         res.Merged.Query,
-						Kind:          res.Merged.Kind,
-						Exists:        res.Merged.Exists,
-						Needed:        res.Merged.Needed,
-						IsRoot:        res.Merged.IsRoot,
-						Paths:         res.Merged.Paths,
-						Steps:         res.Merged.Steps,
-						Reason:        res.Merged.Reason,
-						Issues:        res.Issues,
-					}
-					if res.MultiUnit {
-						env.Units = res.Units
-					}
-					if err := writePkgJSON(cmd.OutOrStdout(), env); err != nil {
-						return err
-					}
-					if !res.Merged.Exists {
-						return errors.New(res.Merged.Reason)
-					}
-					return nil
-				}
-				warnProjectTargetDeclareIssues(cmd.ErrOrStderr(), proj)
-				if !res.MultiUnit {
-					if !res.Merged.Exists {
-						return errors.New(res.Merged.Reason)
-					}
-					renderDepsWhy(cmd.OutOrStdout(), &res.Merged)
-					return nil
-				}
-				var chosen []int
-				for i := range res.Units {
-					if res.Units[i].Needed || res.Units[i].IsRoot {
-						chosen = append(chosen, i)
-					}
-				}
-				if len(chosen) == 0 {
-					if i := slices.IndexFunc(res.Units, func(u pipeline.UnitWhyResult) bool { return u.Exists }); i >= 0 {
-						chosen = append(chosen, i)
-					}
-				}
-				if len(chosen) == 0 {
-					return errors.New(res.Merged.Reason)
-				}
-				for i, idx := range chosen {
-					if i > 0 {
-						fmt.Fprintln(cmd.OutOrStdout())
-					}
-					renderDepsWhy(cmd.OutOrStdout(), &res.Units[idx].WhyResult)
-				}
-				return nil
-			})
-		},
-	}
-	cmd.Flags().BoolVar(&allPaths, "all", false, "show multiple dependency paths instead of only the shortest path")
-	flags.bind(cmd, true, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	return cmd
 }
 
@@ -491,89 +379,6 @@ func renderDepsGraph(w io.Writer, facts pipeline.GraphFacts, targetLevel bool, f
 			}
 		}
 	}
-}
-
-func renderDepsWhy(w io.Writer, res *pipeline.WhyResult) {
-	fmt.Fprintf(w, "# %s\n", res.Query)
-	if !res.Needed {
-		fmt.Fprintf(w, "(%s)\n", res.Reason)
-		return
-	}
-	if res.IsRoot {
-		fmt.Fprintf(w, "%s (root)\n", res.Query)
-		return
-	}
-	if len(res.Steps) == 0 {
-		if res.Reason != "" {
-			fmt.Fprintf(w, "%s (%s)\n", res.Query, res.Reason)
-		} else {
-			fmt.Fprintf(w, "%s\n", res.Query)
-		}
-		return
-	}
-	for pIdx, path := range res.Paths {
-		if pIdx > 0 {
-			fmt.Fprintln(w)
-		}
-		if len(path) == 0 {
-			continue
-		}
-		fmt.Fprintln(w, path[0])
-		steps := res.Steps[pIdx]
-		for i, step := range steps {
-			indent := strings.Repeat("  ", i+1)
-			if len(step.Via) > 0 {
-				fmt.Fprintf(w, "%s└── %s (%s)\n", indent, step.To, strings.Join(step.Via, ", "))
-			} else {
-				fmt.Fprintf(w, "%s└── %s\n", indent, step.To)
-			}
-		}
-	}
-}
-
-func (app *cliApp) completeDepsWhyArg(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	if len(args) > 0 {
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-	seen := make(map[string]bool)
-	var refs []string
-	add := func(s string) {
-		if s != "" && !seen[s] {
-			seen[s] = true
-			refs = append(refs, s)
-		}
-	}
-
-	base, _ := completeDepsPkgRef(cmd, args, toComplete)
-	for _, s := range base {
-		add(s)
-	}
-
-	if root, err := resolveProjectRoot(); err == nil {
-		wantTargets := strings.Contains(toComplete, ":")
-		if session, restore, err := app.openDepsInspection(cmd.Context(), root, nil, inspectionRequest{includeAll: true, includeTargets: wantTargets}, true, false, true); err == nil {
-			defer session.Close()
-			for name := range session.ctx.DepGraph.Packages {
-				add(name)
-			}
-			for id, c := range session.ctx.DepGraph.Containers {
-				if c != nil && !c.IsLocal() {
-					add(id)
-				}
-			}
-			if wantTargets {
-				if facts, err := session.project.GraphFacts(); err == nil {
-					for _, target := range facts.Targets {
-						add(target)
-					}
-				}
-			}
-			restore()
-		}
-	}
-
-	slices.Sort(refs)
-	return refs, cobra.ShellCompDirectiveNoFileComp
 }
 
 func nonNilSlice[T any](in []T) []T {

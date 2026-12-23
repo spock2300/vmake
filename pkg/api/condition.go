@@ -26,6 +26,76 @@ type Condition struct {
 	children []Condition
 }
 
+type BindRejectRule struct {
+	Condition Condition
+	Reason    string
+}
+
+func cloneCondition(c Condition) Condition {
+	out := c
+	out.values = slices.Clone(c.values)
+	if len(c.children) > 0 {
+		out.children = make([]Condition, len(c.children))
+		for i, child := range c.children {
+			out.children[i] = cloneCondition(child)
+		}
+	}
+	return out
+}
+
+func BindCloneRejectRules(rules []BindRejectRule) []BindRejectRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]BindRejectRule, len(rules))
+	for i, r := range rules {
+		out[i] = BindRejectRule{Condition: cloneCondition(r.Condition), Reason: r.Reason}
+	}
+	return out
+}
+
+func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRule) error {
+	for _, name := range slices.Sorted(maps.Keys(opts)) {
+		opt := opts[name]
+		if opt == nil {
+			continue
+		}
+		cond, ok := opt.ShowIf()
+		if !ok {
+			continue
+		}
+		if err := cond.validateWithContext("ShowIf for option "+fmt.Sprintf("%q", name), opts); err != nil {
+			return err
+		}
+	}
+	for _, rule := range rules {
+		if err := rule.Condition.validateWithContext("RejectIf", opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c Condition) validateWithContext(where string, opts map[string]*Option) error {
+	if c.option != "" {
+		opt := opts[c.option]
+		if opt == nil {
+			return fmt.Errorf("unknown option %q in %s", c.option, where)
+		}
+		for _, v := range c.values {
+			if err := ValidateOptionValue(opt, v); err != nil {
+				return err
+			}
+		}
+	}
+	for _, child := range c.children {
+		if err := child.validateWithContext(where, opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func Enabled(option string) Condition         { return Eq(option, true) }
 func Eq(option string, v any) Condition       { return predicate(opEq, option, []any{v}) }
 func Ne(option string, v any) Condition       { return predicate(opNe, option, []any{v}) }

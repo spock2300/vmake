@@ -52,42 +52,6 @@ func TestOptionProjectionInspectProfile(t *testing.T) {
 	}
 }
 
-func TestOptionProjectionQueryProfile(t *testing.T) {
-	projection, _ := optionProjectionFixture()
-	values := optionValuesByName(projection.Project(OptionProfileQuery))
-
-	if _, ok := values["board"]; ok {
-		t.Error("board present, want global options skipped by the query profile")
-	}
-	if got := values["count"]; !got.Resolved || got.Value != 0 {
-		t.Errorf("count = %#v, want default-filled 0", got)
-	}
-	if got := values["flag"]; !got.Resolved || got.Value != false {
-		t.Errorf("flag = %#v, want resolved false", got)
-	}
-	if got := values["label"]; !got.Resolved || got.Value != "d" {
-		t.Errorf("label = %#v, want default-filled d", got)
-	}
-}
-
-func TestOptionProjectionQueryDoesNotMutateInputs(t *testing.T) {
-	projection, defs := optionProjectionFixture()
-	projection.Project(OptionProfileQuery)
-
-	if len(defs) != 4 {
-		t.Errorf("defs mutated: len = %d, want 4", len(defs))
-	}
-	if _, ok := defs["extra"]; ok {
-		t.Error("defs mutated: unexpected key extra")
-	}
-	if got := projection.Values["board"]; got != "evb" {
-		t.Errorf("values mutated: board = %v, want evb", got)
-	}
-	if len(projection.Values) != 2 {
-		t.Errorf("values mutated: len = %d, want 2", len(projection.Values))
-	}
-}
-
 func TestOptionProjectionUnknownProfilePanics(t *testing.T) {
 	projection, _ := optionProjectionFixture()
 	defer func() {
