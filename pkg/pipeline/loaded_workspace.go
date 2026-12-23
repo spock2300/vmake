@@ -22,6 +22,7 @@ func (e *ResolveError) Unwrap() error { return e.Err }
 
 type LoadedWorkspace struct {
 	draftCheck  bool
+	strictDraft bool
 	root        *RuntimeContext
 	staticFacts *staticPackageFacts
 

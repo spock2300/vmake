@@ -179,7 +179,7 @@ func unitActivityRefresher(root *RuntimeContext) config.UnitActivityRefresher {
 			return nil, nil
 		}
 		work := newUnitRuntimeContext(template, &config.ResolvedUnit{Config: next.Leaf})
-		bindDraftWorkspace(work)
+		bindDraftWorkspace(work, false)
 		work.Context, work.ResolvedConfig = context.Background(), next
 		if err := ApplyConfigured(work); err != nil {
 			return nil, nil
@@ -362,7 +362,8 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			}
 			return nil
 		},
-		Check:               draftChecker(ctx),
+		Check:               draftChecker(ctx, true),
+		ValidateSave:        draftChecker(ctx, false),
 		RefreshUnitActivity: unitActivityRefresher(ctx),
 		Dependencies: sync.OnceValue(func() *config.DependencyIndex {
 			return config.NewDependencyIndex(deps, func(name string, add func(string, api.Condition, string)) {
@@ -396,7 +397,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		wb.Description = resolved.Leaf.Description
 
 		work := *ctx
-		bindDraftWorkspace(&work)
+		bindDraftWorkspace(&work, false)
 		plan, _ := buildMultiUnitPlan(&work, BuildOptions{}, definitionOnly)
 		inactiveUnits, consumers := collectPlanActivity(plan)
 		unitAllowed := make([]map[string]bool, 0, len(resolved.Units))
@@ -540,10 +541,11 @@ func buildWorkbenchScope(
 	}
 }
 
-func bindDraftWorkspace(work *RuntimeContext) {
+func bindDraftWorkspace(work *RuntimeContext, strictDraft bool) {
 	static := work.Workspace()
 	ws := *static
 	ws.draftCheck = true
+	ws.strictDraft = strictDraft
 	facts := cloneStaticFacts(static.staticFacts)
 	facts.kconfigs = make(map[string][]*api.KConfigEntry, len(static.staticFacts.kconfigs))
 	for pkg, entries := range static.staticFacts.kconfigs {
@@ -555,12 +557,16 @@ func bindDraftWorkspace(work *RuntimeContext) {
 	work.staticFacts = facts
 }
 
-func draftChecker(root *RuntimeContext) config.DraftChecker {
+func draftChecker(root *RuntimeContext, strictDraft bool) config.DraftChecker {
 	template := newUnitRuntimeContext(root, &config.ResolvedUnit{})
 	template.Resolver = root.Resolver.EvaluationView()
 	static := *template.ws
 	static.root = nil
 	template.ws = &static
+	access := definitionOnly
+	if strictDraft {
+		access = installedTools
+	}
 	return func(ctx context.Context, next *config.ResolvedProjectConfig) (_ []string, err error) {
 		defer scriptcall.Recover(&err)
 		defer quiet.ProbeScope(true, true)()
@@ -575,15 +581,15 @@ func draftChecker(root *RuntimeContext) config.DraftChecker {
 			spec = &config.ResolvedUnit{Config: next.Leaf}
 		}
 		work := newUnitRuntimeContext(template, spec)
-		bindDraftWorkspace(work)
+		bindDraftWorkspace(work, strictDraft)
 		work.Context, work.ResolvedConfig = ctx, next
 		if err := ApplyConfigured(work); err != nil {
 			return []string{err.Error()}, nil
 		}
 		if next.MultiUnit {
-			return validateMultiUnitConfigStrict(work, installedTools)
+			return validateMultiUnitConfigStrict(work, access)
 		}
-		return ValidateConfigStrict(work)
+		return validateSingleUnitConfig(work, access)
 	}
 }
 

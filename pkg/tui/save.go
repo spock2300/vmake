@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -81,6 +82,11 @@ func (m *Model) saveDraft() (saveOutcome, error) {
 				return saveFailed, fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message)
 			}
 		}
+	}
+	if issues, err := m.sess().CheckSave(context.Background()); err != nil {
+		return saveFailed, err
+	} else if len(issues) > 0 {
+		return saveFailed, errors.New(strings.Join(issues, "\n"))
 	}
 	if m.save != nil {
 		if err := m.save(m.result()); err != nil {

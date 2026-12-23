@@ -488,3 +488,104 @@ func Main(p *api.Package) {
 		t.Fatalf("saved default.json missing @shared //common:algo=ecdsa:\n%s", savedRaw)
 	}
 }
+
+func TestWorkbenchSaveBlocksOnBuildDeclarationErrorAndAllowsUnmaterializedSetGit(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	origJSON := `{"version":"1","units":{"app":{"root":"//app","install":true}}}` + "\n"
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//app"]}`,
+		"thirdparty/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnPackage(func(p *api.Package) {
+		p.SetGit("https://example.invalid/unmaterialized.git")
+		p.AddVersion("1.0.0", "0123456789abcdef0123456789abcdef01234567")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("tp").SetKind(api.TargetObject).AddFiles("missing.c")
+	})
+}
+`,
+		"app/src/main.c": `int main(void) { return 0; }`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("a_bad_combo").SetDefault(false).SetDescription("Enable combo option")
+		ctx.Option("b_companion").SetDefault(false).SetDescription("Companion prerequisite")
+		ctx.Option("c_ext_git").SetDefault(false).SetDescription("Enable unmaterialized SetGit dep")
+	})
+	p.AddRequiresIf(api.Enabled("c_ext_git"), "//thirdparty")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		if ctx.Bool("a_bad_combo") && !ctx.Bool("b_companion") {
+			panic("app: a_bad_combo=true requires b_companion=true")
+		}
+		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
+	})
+}
+`,
+		"configs/default.json": origJSON,
+	})
+
+	cli := NewApp(os.Stdout, os.Stderr, runEnv{VmakeDir: state})
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldWD) }()
+
+	ctx, err := cli.openProject(projectOptions{root: dir})
+	if err != nil {
+		t.Fatalf("openProject: %v", err)
+	}
+	defer closeProject(ctx)
+
+	m := tui.NewModel(cli.editorInput(ctx, ctx.Workspace().Workbench()))
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	sendKeys := func(keys ...tea.KeyMsg) {
+		for _, k := range keys {
+			updated, _ := m.Update(k)
+			m = *updated.(*tui.Model)
+		}
+	}
+	plainView := func() string { return ansi.Strip(m.View()) }
+
+	// Select //app in tree (Global -> 本地 -> app), Tab to options, toggle a_bad_combo=true, Ctrl+S.
+	sendKeys(tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeySpace}, tea.KeyMsg{Type: tea.KeyCtrlS})
+	vFail := plainView()
+	if !strings.Contains(vFail, "a_bad_combo=true requires b_companion=true") {
+		t.Fatalf("expected Ctrl+S to block with OnBuild panic message, got:\n%s", vFail)
+	}
+	onDiskAfterFail, err := os.ReadFile(filepath.Join(dir, "configs/default.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(onDiskAfterFail) != origJSON {
+		t.Fatalf("invalid config must not be written to disk, got:\n%s", onDiskAfterFail)
+	}
+
+	// Dismiss error overlay, enable b_companion=true AND c_ext_git=true (unmaterialized SetGit), then Ctrl+S.
+	sendKeys(
+		tea.KeyMsg{Type: tea.KeyEsc},
+		tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeySpace},
+		tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeySpace},
+		tea.KeyMsg{Type: tea.KeyCtrlS},
+	)
+	savedRaw, err := os.ReadFile(filepath.Join(dir, "configs/default.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var savedCfg config.ConfigFile
+	if err := json.Unmarshal(savedRaw, &savedCfg); err != nil {
+		t.Fatalf("unmarshal saved default.json: %v\n%s", err, savedRaw)
+	}
+	opts := savedCfg.Units["app"].Entries["//app"].Options
+	if opts["a_bad_combo"] != true || opts["b_companion"] != true || opts["c_ext_git"] != true {
+		t.Fatalf("expected valid draft with unmaterialized SetGit dep to save cleanly, got:\n%s", savedRaw)
+	}
+}

@@ -36,7 +36,7 @@ func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator, incl
 	}
 
 	if plan.MultiUnit && decl == nil {
-		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.draftCheck
+		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.strictDraft
 		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true, strictDraft: strictDraft})
 		if err := plan.resolveActiveClosure(decl); err != nil {
 			issues = append(issues, err.Error())
@@ -58,7 +58,7 @@ func validateMultiUnitPlanStrict(plan *MultiUnitPlan, decl *unitDeclarator, incl
 func validateMultiUnitDeclarations(plan *MultiUnitPlan, decl *unitDeclarator, includeVisibility bool) []string {
 	var issues []string
 	if decl == nil {
-		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.draftCheck
+		strictDraft := plan.RootCtx != nil && plan.RootCtx.ws != nil && plan.RootCtx.ws.strictDraft
 		decl = plan.newDeclarator(declaratorOptions{collectAllErrors: true, strictDraft: strictDraft})
 		if err := decl.declareUnits(plan.Active); err != nil {
 			issues = append(issues, err.Error())

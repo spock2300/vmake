@@ -330,6 +330,13 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
 		return validateMultiUnitConfigStrict(ctx, buildTools)
 	}
+	return validateSingleUnitConfig(ctx, installedTools)
+}
+
+func validateSingleUnitConfig(ctx *RuntimeContext, access toolchainAccess) ([]string, error) {
+	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
+		return nil, fmt.Errorf("project context is not initialized")
+	}
 	needed, err := resolveNeeded(ctx, false, false)
 	if err != nil {
 		return nil, err
@@ -352,7 +359,7 @@ func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 			}
 			if err := updateGlobalMacroDefines(ctx); err != nil {
 				issues = append(issues, err.Error())
-			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, installedTools); cfgErr != nil {
+			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, access); cfgErr != nil {
 				issues = append(issues, cfgErr.Error())
 			} else {
 				singleUnit := &BuildUnitState{

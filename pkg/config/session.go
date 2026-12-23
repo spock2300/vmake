@@ -79,6 +79,7 @@ type SessionInput struct {
 	ValidateEdit        func(string, string, any) error
 	PublicDiagnostic    func(string) string
 	Check               DraftChecker
+	ValidateSave        DraftChecker
 	RefreshUnitActivity UnitActivityRefresher
 	Dependencies        func() *DependencyIndex
 	MultiUnit           bool
@@ -100,6 +101,7 @@ type ConfigSession struct {
 	validateEdit     func(string, string, any) error
 	publicDiagnostic func(string) string
 	check            DraftChecker
+	validateSave     DraftChecker
 	refreshActivity  UnitActivityRefresher
 	revision         uint64
 	dependencies     func() *DependencyIndex
@@ -189,6 +191,7 @@ func (wb *Workbench) SessionInput() SessionInput {
 	return SessionInput{
 		ValidateEdit: wb.ValidateEdit, PublicDiagnostic: wb.PublicDiagnostic,
 		Check:               wb.Check,
+		ValidateSave:        wb.ValidateSave,
 		RefreshUnitActivity: wb.RefreshUnitActivity,
 		Dependencies:        wb.Dependencies,
 		MultiUnit:           wb.MultiUnit,
@@ -235,6 +238,7 @@ func NewSession(in SessionInput) *ConfigSession {
 	s := &ConfigSession{
 		validateEdit: in.ValidateEdit, publicDiagnostic: in.PublicDiagnostic,
 		check:           in.Check,
+		validateSave:    in.ValidateSave,
 		refreshActivity: in.RefreshUnitActivity,
 		revision:        nextDraftRevision(),
 		dependencies:    in.Dependencies,
