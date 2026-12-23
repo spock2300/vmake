@@ -145,7 +145,7 @@ func (m *Model) activateGuideRow(row guideRow) {
 	origin := guideOrigin{m.position(), m.ed().Name(), m.guidePage()}
 	back := m.guide.back
 	if row.unit != "" {
-		if sc := m.sess().Scope(row.unit); sc != nil && !sc.IsShared() && sc.DisabledReason() == "" {
+		if sc := m.sess().Scope(row.unit); sc != nil && sc.DisabledReason() == "" {
 			row.pkg = m.selectedPkg
 			m.switchToScopeByName(row.unit)
 		}

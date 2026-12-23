@@ -105,9 +105,6 @@ func (app *cliApp) explainConfig(cmd *cobra.Command, raw string, opts explainOpt
 	session := config.NewSession(wb.SessionInput())
 	doc := explainDocument{SchemaVersion: 1, Goal: opts.goal}
 	for _, scope := range session.Scopes() {
-		if scope.IsShared() {
-			continue
-		}
 		if len(opts.units) > 0 && !slices.Contains(opts.units, scope.Name()) {
 			continue
 		}

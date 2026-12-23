@@ -592,11 +592,11 @@ func (m *Model) buildMultiScopeSearchFlat(query string) []*TreeNode {
 	}
 	active := m.ed()
 	var ordered []*config.ScopeSession
-	if active != nil && !active.IsShared() && active.DisabledReason() == "" {
+	if active != nil && active.DisabledReason() == "" {
 		ordered = append(ordered, active)
 	}
 	for _, sc := range m.sess().Scopes() {
-		if sc != active && !sc.IsShared() && sc.DisabledReason() == "" {
+		if sc != active && sc.DisabledReason() == "" {
 			ordered = append(ordered, sc)
 		}
 	}
@@ -1113,45 +1113,7 @@ func (m *Model) getValue(name string) any {
 
 func (m *Model) setValue(name string, val any) {
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	if applyScopeOptionEdit(m.ed(), m.selectedPkg, name, val) {
-		m.refreshSiblingPreviews()
-	}
-	m.refreshPreview()
-}
-
-func (m *Model) refreshSiblingPreviews() {
-	active := m.ed()
-	for _, sc := range m.sess().Scopes() {
-		if sc == nil || sc == active || sc.IsShared() || sc.DisabledReason() != "" {
-			continue
-		}
-		if p, ok := sc.RefreshPreview(); ok && m.guide.enabled {
-			if view := m.guide.explain[sc.Name()]; view != nil {
-				view.Refresh(sc)
-			}
-		} else if p.Err != nil {
-			m.showFailure(p.Err)
-		}
-	}
-}
-
-func (m *Model) toggleOptionWriteScope(name string) {
-	if !m.isMultiUnit() {
-		return
-	}
-	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	if !m.ed().ToggleWriteScope(m.selectedPkg, name) {
-		if m.ed().HasUnitExtendsBinding(m.selectedPkg, name) {
-			m.statusNotice = m.textf(textExtendsBlocksSharedNotice, name, m.ed().Name())
-		}
-		return
-	}
-	if m.ed().TargetsShared(m.selectedPkg, name) {
-		m.statusNotice = m.textf(textSwitchedToSharedNotice, name)
-	} else {
-		m.statusNotice = m.textf(textSwitchedToUnitNotice, name, m.ed().Name())
-	}
-	m.refreshSiblingPreviews()
+	applyScopeOptionEdit(m.ed(), m.selectedPkg, name, val)
 	m.refreshPreview()
 }
 
@@ -1371,26 +1333,18 @@ func (m *Model) optCountFor(pkgName string) int {
 }
 
 func (m *Model) isOptionModified(name string) bool {
-	return m.ed().IsEffectiveModified(m.selectedPkg, name)
+	return m.ed().IsModified(m.selectedPkg, name)
 }
 
 func (m *Model) resetOption(name string) {
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	wroteShared := m.ed().TargetsShared(m.selectedPkg, name)
-	m.ed().EditReset(m.selectedPkg, name)
-	if wroteShared {
-		m.refreshSiblingPreviews()
-	}
+	m.ed().Reset(m.selectedPkg, name)
 	m.refreshPreview()
 }
 
 func (m *Model) resetOptionToDefault(name string) {
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	wroteShared := m.ed().TargetsShared(m.selectedPkg, name)
-	m.ed().EditRevert(m.selectedPkg, name)
-	if wroteShared {
-		m.refreshSiblingPreviews()
-	}
+	m.ed().Revert(m.selectedPkg, name)
 	m.refreshPreview()
 }
 
@@ -1411,7 +1365,7 @@ func (m *Model) modifiedCount() int {
 }
 
 func (m *Model) isOptionModifiedPkg(pkgName, name string) bool {
-	return m.ed().IsEffectiveModified(pkgName, name)
+	return m.ed().IsModified(pkgName, name)
 }
 
 func (m *Model) openListOverlay(kind overlayKind, opt string, values []string, cursor int) {

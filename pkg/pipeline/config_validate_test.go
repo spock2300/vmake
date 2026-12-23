@@ -9,7 +9,7 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func TestConfigWorkspaceFiltersOnlySharedAndBroadcastGlobals(t *testing.T) {
+func TestConfigWorkspaceFiltersBroadcastGlobals(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.DepGraph.Packages["//app"].Pkg.OnConfig(func(c *api.ConfigContext) {
 		c.GlobalOption("board").SetDefault("revA")
@@ -17,8 +17,10 @@ func TestConfigWorkspaceFiltersOnlySharedAndBroadcastGlobals(t *testing.T) {
 	project := ctx.Paths.ProjectDir
 	leaf := &config.ConfigFile{
 		HasUnitsField: true,
-		Shared:        &config.SharedConfig{Global: &config.GlobalConfig{Options: map[string]any{"board": "revB"}}},
-		Units:         map[string]*config.UnitConfig{"app": {Root: "//app"}, "boot": {Root: "//dep"}},
+		Units: map[string]*config.UnitConfig{
+			"app":  {Root: "//app", Global: &config.GlobalConfig{Options: map[string]any{"board": "revB"}}},
+			"boot": {Root: "//dep"},
+		},
 	}
 	resolved, err := config.ResolveProjectConfig(project, filepath.Join(project, "configs", "default.json"), leaf)
 	if err != nil {
@@ -55,8 +57,8 @@ func TestConfigWorkspaceFiltersOnlySharedAndBroadcastGlobals(t *testing.T) {
 			t.Errorf("overrides %v: expected invalid explicit key, got %v", overrides, err)
 		}
 	}
-	if got := resolved.UnitMap["boot"].Config.Global.Options["board"]; got != "revB" {
-		t.Errorf("changed source configuration: %v", got)
+	if _, hasBoard := resolved.UnitMap["boot"].Config.Global.Options["board"]; hasBoard {
+		t.Errorf("changed source configuration: %v", resolved.UnitMap["boot"].Config.Global.Options)
 	}
 }
 

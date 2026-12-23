@@ -42,7 +42,6 @@ type Preview struct {
 type WorkbenchScope struct {
 	DisabledReason      string
 	Name                string
-	IsShared            bool
 	CompilerIndependent bool
 	InactiveUnit        bool
 	Install             bool
@@ -76,7 +75,6 @@ type Workbench struct {
 	RefreshUnitPreviews UnitPreviewRefresher
 	Dependencies        func() *DependencyIndex
 	Packages            []WorkbenchPackage
-	SharedPackages      map[string]bool
 	PackageDescriptions map[string]string
 	HostPackages        map[string]bool
 	Containers          map[string]WorkbenchContainer

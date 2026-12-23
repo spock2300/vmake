@@ -249,23 +249,6 @@ func (m *Model) detailDialogContent() string {
 		if resetHint != "" {
 			rows = append(rows, kv{m.text(textReset), styleMuted.Render(resetHint)})
 		}
-		if m.ed().TargetsShared(m.selectedPkg, m.choiceOpt) {
-			var units []string
-			for _, sc := range m.nonSharedUnitScopes() {
-				if isRealPackage(m.selectedPkg) {
-					if sc.AllowsPackage(m.selectedPkg) {
-						units = append(units, sc.Name())
-					}
-				} else if !sc.CompilerIndependent() {
-					units = append(units, sc.Name())
-				}
-			}
-			unitList := m.localized("(none)", "（无）")
-			if len(units) > 0 {
-				unitList = strings.Join(units, ", ")
-			}
-			rows = append(rows, kv{m.localized("Applies to units", "作用于单元"), unitList})
-		}
 	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
 		rows = append(rows, kv{m.text(textSource), styleAccentBold.Render(m.text(textExplicitSource))})
 	} else if hasGlobalDerived && globalDetail != "" {

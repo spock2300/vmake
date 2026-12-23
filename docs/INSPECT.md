@@ -704,7 +704,7 @@ of these files.
 | `platform` | object | Per-package resolved target platform `{targetOs, targetTriple}`; both keys are always present and `targetOs` is the host OS when no target OS is configured |
 | `options` | object? | Declared options of this package with effective values (global declarations included); omitted when none |
 | `derivedFrom` | object? | Map `optionName -> upstreamPackage` (or `"@<unit>:<package>"` for cross-unit `OnConfigureDeps` derivation) for non-explicit options whose effective default was derived by an upstream `OnConfigureDeps`; omitted when none |
-| `explicitScope` | object? | Map `optionName -> "unit" \| "shared" \| "cli"` for non-global package options explicitly overridden in the unit/extends config, top-level `shared`, or CLI `-s`; omitted when none |
+| `explicitScope` | object? | Map `optionName -> "unit" \| "cli"` for non-global package options explicitly overridden in the unit/extends config or CLI `-s`; omitted when none |
 | `optionDefs` | object? | Declared package options keyed by option name with `{type, default?, min?, max?, showIf?, description?, values?, group?, internal?, advanced?}` (`min`/`max` present when `SetRange` is declared; `showIf` is a `{op, option?, values?, children?}` `Condition` tree when `SetShowIf` is declared); omitted when none |
 | `rejectRules` | array? | Declarative intra-package `OnConfig` `RejectIf` constraints, each `{condition, reason}`; omitted when none |
 | `unitRequires` | array? | Declarative `OnConfig` `RequireUnit` / `RequireUnitIf` cross-unit dependencies, each `{condition?, units}`; omitted when none |

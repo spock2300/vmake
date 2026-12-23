@@ -23,7 +23,6 @@ type ConfigFile struct {
 	Roots         []string                `json:"roots,omitempty"`
 	Global        *GlobalConfig           `json:"global,omitempty"`
 	Entries       map[string]*EntryConfig `json:"entries"`
-	Shared        *SharedConfig           `json:"shared,omitempty"`
 	Units         map[string]*UnitConfig  `json:"units,omitempty"`
 	HasUnitsField bool                    `json:"-"`
 	ClearedFields map[string]bool         `json:"-"`
@@ -248,7 +247,6 @@ func (c *ConfigFile) Clone() *ConfigFile {
 	out.Roots = slices.Clone(c.Roots)
 	out.Global = c.Global.Clone()
 	out.Entries = cloneEntries(c.Entries, true)
-	out.Shared = c.Shared.Clone()
 	if c.Units != nil {
 		out.Units = make(map[string]*UnitConfig, len(c.Units))
 		for name, u := range c.Units {
@@ -278,11 +276,9 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 
 	fields := []string{"version", "description", "extends", "root", "roots", "global", "entries"}
 	if _, multi := rawMap["units"]; multi {
-		if err := rejectUnknownFields(rawMap, "unknown top-level field %q in multi-unit configuration", append(fields, "shared", "units")...); err != nil {
+		if err := rejectUnknownFields(rawMap, "unknown top-level field %q in multi-unit configuration", append(fields, "units")...); err != nil {
 			return err
 		}
-	} else if _, shared := rawMap["shared"]; shared {
-		return fmt.Errorf("single-unit configuration must not declare top-level shared (allowed: %s)", strings.Join(fields, ", "))
 	} else if err := rejectUnknownFields(rawMap, "unknown top-level field %q in single-unit configuration", fields...); err != nil {
 		return err
 	}
@@ -324,9 +320,6 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 		cfg.Global = nil
 	}
 	if err := unmarshalClearableEntries(rawMap, &cfg.ClearedFields, "entries", &cfg.Entries); err != nil {
-		return err
-	}
-	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "shared", "shared", &cfg.Shared); err != nil {
 		return err
 	}
 	if raw, ok := rawMap["units"]; ok {
@@ -411,7 +404,6 @@ func (cfg *ConfigFile) MarshalJSON() ([]byte, error) {
 		entries = make(map[string]*EntryConfig)
 	}
 	putClearable(m, cfg.ClearedFields, "entries", len(cfg.Entries) > 0 || (!cfg.HasUnitsField && len(cfg.Units) == 0), entries)
-	putClearable(m, cfg.ClearedFields, "shared", cfg.Shared != nil && !cfg.Shared.IsEmpty(), cfg.Shared)
 	if cfg.HasUnitsField || len(cfg.Units) > 0 {
 		m["units"] = cfg.Units
 	}
@@ -436,12 +428,6 @@ func PruneEmptyEntries(cfg *ConfigFile) {
 	pruneScope(&cfg.Global, cfg.Entries)
 	if cfg.Entries == nil {
 		cfg.Entries = make(map[string]*EntryConfig)
-	}
-	if cfg.Shared != nil {
-		pruneScope(&cfg.Shared.Global, cfg.Shared.Entries)
-		if cfg.Shared.IsEmpty() {
-			cfg.Shared = nil
-		}
 	}
 	for _, u := range cfg.Units {
 		if u != nil {
@@ -523,15 +509,6 @@ func (c *ConfigFile) optionScope(unitName string, create bool) (optionScope, boo
 	}
 	if unitName == "" {
 		return optionScope{global: &c.Global, entries: &c.Entries, cleared: c.ClearedFields}, true
-	}
-	if unitName == SharedScopeName {
-		if c.Shared == nil {
-			if !create {
-				return optionScope{}, false
-			}
-			c.Shared = &SharedConfig{Entries: make(map[string]*EntryConfig)}
-		}
-		return optionScope{global: &c.Shared.Global, entries: &c.Shared.Entries, cleared: c.Shared.ClearedFields}, true
 	}
 	if create {
 		if c.Units == nil {

@@ -14,7 +14,6 @@ import (
 
 const (
 	DefaultUnitName = "default"
-	SharedScopeName = "shared"
 	MaxExtendsDepth = 8
 )
 
@@ -28,52 +27,6 @@ var (
 		"shared":  true,
 	}
 )
-
-type SharedConfig struct {
-	Global        *GlobalConfig           `json:"global,omitempty"`
-	Entries       map[string]*EntryConfig `json:"entries,omitempty"`
-	ClearedFields map[string]bool         `json:"-"`
-}
-
-func (s *SharedConfig) Clone() *SharedConfig {
-	if s == nil {
-		return nil
-	}
-	out := *s
-	out.Global = s.Global.Clone()
-	out.Entries = cloneEntries(s.Entries, false)
-	out.ClearedFields = maps.Clone(s.ClearedFields)
-	return &out
-}
-
-func (s *SharedConfig) IsEmpty() bool {
-	if s == nil {
-		return true
-	}
-	return (s.Global == nil || s.Global.IsEmpty()) && len(s.Entries) == 0 && len(s.ClearedFields) == 0
-}
-
-func (s *SharedConfig) UnmarshalJSON(data []byte) error {
-	rawMap, err := unmarshalRawObject(data)
-	if err != nil || rawMap == nil {
-		return err
-	}
-	if err := rejectUnknownFields(rawMap, "unknown field %q in shared configuration", "global", "entries"); err != nil {
-		return err
-	}
-	*s = SharedConfig{Entries: make(map[string]*EntryConfig)}
-	if err := unmarshalClearable(rawMap, &s.ClearedFields, "global", "shared global", &s.Global); err != nil {
-		return err
-	}
-	return unmarshalClearableEntries(rawMap, &s.ClearedFields, "shared entries", &s.Entries)
-}
-
-func (s *SharedConfig) MarshalJSON() ([]byte, error) {
-	m := make(map[string]any)
-	putClearable(m, s.ClearedFields, "global", s.Global != nil && !s.Global.IsEmpty(), s.Global)
-	putClearable(m, s.ClearedFields, "entries", len(s.Entries) > 0, s.Entries)
-	return json.Marshal(m)
-}
 
 func ValidateUnitName(name string) error {
 	if reservedUnits[name] {
@@ -220,48 +173,12 @@ type ResolvedUnit struct {
 	Extends   string
 }
 
-func (u *ResolvedUnit) EntryOnlyFromShared(pkgName string) bool {
-	if u == nil {
-		return false
-	}
-	hasShared := false
-	for _, tier := range u.Tiers {
-		if tier.Config == nil {
-			continue
-		}
-		if e := tier.Config.Entries[pkgName]; e != nil && len(e.Options) > 0 {
-			if tier.Source == ProvenanceShared {
-				hasShared = true
-			} else {
-				return false
-			}
-		}
-	}
-	return hasShared
-}
-
-func (u *ResolvedUnit) GlobalOptionOnlyFromShared(name string) bool {
-	if u == nil {
-		return false
-	}
-	for _, tier := range slices.Backward(u.Tiers) {
-		if tier.Config == nil || tier.Config.Global == nil {
-			continue
-		}
-		if _, ok := tier.Config.Global.Options[name]; ok {
-			return tier.Source == ProvenanceShared
-		}
-	}
-	return false
-}
-
 type ResolvedProjectConfig struct {
 	basis     *configBasis
 	MultiUnit bool
 	Path      string
 	Selector  string
 	Leaf      *ConfigFile
-	Shared    *ResolvedUnit
 	Units     []*ResolvedUnit
 	UnitMap   map[string]*ResolvedUnit
 	UnitOrder []string
@@ -344,7 +261,6 @@ func (b *configBasis) resolve(configPath string, leaf *ConfigFile) (*ResolvedPro
 		Path:      configPath,
 		Selector:  sel,
 		Leaf:      leaf,
-		Shared:    b.resolveSharedScope(chain),
 		Units:     make([]*ResolvedUnit, 0, len(unitNames)),
 		UnitMap:   make(map[string]*ResolvedUnit, len(unitNames)),
 		UnitOrder: unitNames,
@@ -494,56 +410,6 @@ func (b *configBasis) loadMultiChain(sel string, leaf *ConfigFile, depth int, vi
 	}, nil
 }
 
-func sharedToConfigFile(cfg *ConfigFile) *ConfigFile {
-	cf := newConfigFile()
-	if cfg == nil {
-		return cf
-	}
-	if cfg.ClearedFields["shared"] {
-		cf.ClearedFields = map[string]bool{"global": true, "entries": true}
-		return cf
-	}
-	if cfg.Shared != nil {
-		if cfg.Shared.Global != nil {
-			cf.Global = cfg.Shared.Global.Clone()
-		}
-		if cfg.Shared.Entries != nil {
-			cf.Entries = cloneEntries(cfg.Shared.Entries, true)
-		}
-		cf.ClearedFields = maps.Clone(cfg.Shared.ClearedFields)
-	}
-	return cf
-}
-
-func (b *configBasis) resolveSharedScope(chain *multiChain) *ResolvedUnit {
-	var inheritedTiers []ConfigTier
-	if chain != nil && len(chain.files) > 1 {
-		parentEff := newConfigFile()
-		applyChainShared(parentEff, &multiChain{files: chain.files[:len(chain.files)-1]})
-		if (parentEff.Global != nil && !parentEff.Global.IsEmpty()) || len(parentEff.Entries) > 0 {
-			inheritedTiers = append(inheritedTiers, ConfigTier{
-				Source: ProvenanceExtends,
-				Config: parentEff,
-			})
-		}
-	}
-	var leafCfg *ConfigFile
-	if chain != nil && len(chain.files) > 0 {
-		leafCfg = sharedToConfigFile(chain.files[len(chain.files)-1].cfg)
-	} else {
-		leafCfg = newConfigFile()
-	}
-	tiers := leafTiersForScope(SharedScopeName, inheritedTiers, leafCfg)
-	eff, _ := foldEvalTiers(tiers, nil)
-	return &ResolvedUnit{
-		Name:      SharedScopeName,
-		Config:    eff,
-		Inherited: inheritedTiers,
-		Leaf:      leafCfg,
-		Tiers:     tiers,
-	}
-}
-
 func unitToConfigFile(u *UnitConfig) *ConfigFile {
 	if u == nil {
 		return nil
@@ -563,15 +429,6 @@ func unitToConfigFile(u *UnitConfig) *ConfigFile {
 
 func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*ResolvedUnit, error) {
 	var inheritedTiers []ConfigTier
-
-	sharedEff := newConfigFile()
-	applyChainShared(sharedEff, chain)
-	if (sharedEff.Global != nil && !sharedEff.Global.IsEmpty()) || len(sharedEff.Entries) > 0 {
-		inheritedTiers = append(inheritedTiers, ConfigTier{
-			Source: ProvenanceShared,
-			Config: sharedEff,
-		})
-	}
 
 	unitExtends := ""
 	unitExtendsFromSelector := ""
@@ -685,36 +542,6 @@ func configLayerData(c *ConfigFile) layerFields {
 		global:  c.Global,
 		entries: c.Entries,
 		cleared: c.ClearedFields,
-	}
-}
-
-func sharedLayerData(s *SharedConfig) layerFields {
-	if s == nil {
-		return layerFields{}
-	}
-	return layerFields{
-		global:  s.Global,
-		entries: s.Entries,
-		cleared: s.ClearedFields,
-	}
-}
-
-func applyChainShared(dst *ConfigFile, chain *multiChain) {
-	if chain == nil {
-		return
-	}
-	for _, f := range chain.files {
-		if f.cfg == nil {
-			continue
-		}
-		if f.cfg.ClearedFields["shared"] {
-			dst.Global = &GlobalConfig{Options: make(map[string]any)}
-			dst.Entries = make(map[string]*EntryConfig)
-			continue
-		}
-		if f.cfg.Shared != nil {
-			applyLayerData(dst, sharedLayerData(f.cfg.Shared), ProvenanceShared, nil)
-		}
 	}
 }
 
@@ -841,6 +668,9 @@ func parseUnitQualifiedKey(keyPart, flagKind, fullFlag, expected string) (unitNa
 		if !hasColon || uName == "" || remainder == "" {
 			return "", "", "", fmt.Errorf("invalid unit-qualified %s flag %q (expected %s)", flagKind, fullFlag, expected)
 		}
+		if uName == "shared" {
+			return "", "", "", fmt.Errorf("@shared: has been retired; set options on @<unit>: (or propagate defaults top-down via root-unit OnConfigureDeps)")
+		}
 		unitName = uName
 		keyPart = remainder
 	}
@@ -965,7 +795,7 @@ func (c *ConfigFile) UnsetUnitOption(unitName, pkg, name string, writeNullMask b
 	if c == nil {
 		return
 	}
-	if unitName != "" && unitName != SharedScopeName && !writeNullMask {
+	if unitName != "" && !writeNullMask {
 		if c.Units == nil {
 			c.Units = make(map[string]*UnitConfig)
 		}

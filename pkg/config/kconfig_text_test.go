@@ -2,6 +2,8 @@ package config
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -23,11 +25,19 @@ func TestKConfigClearedEntriesRoundTrip(t *testing.T) {
 }
 
 func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	parentJSON := `{"version":"1","units":{"app":{"root":"//","entries":{"linux":{"selected_preset":"base","options":{"enabled":true}},"sibling":{"kconfig":"hidden"}}}}}`
+	if err := os.WriteFile(filepath.Join(dir, "configs", "parent.json"), []byte(parentJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	base := newConfigFile()
+	base.Extends = "parent"
 	base.HasUnitsField = true
-	base.Shared = &SharedConfig{Entries: map[string]*EntryConfig{"linux": {SelectedPreset: "base", Options: map[string]any{"enabled": true}}, "sibling": {KConfig: "hidden"}}}
-	base.Units = map[string]*UnitConfig{"app": {Root: "//", ClearedFields: map[string]bool{"entries": true}}}
-	r, err := ResolveProjectConfig(t.TempDir(), "", base)
+	base.Units = map[string]*UnitConfig{"app": {ClearedFields: map[string]bool{"entries": true}}}
+	r, err := ResolveProjectConfig(dir, filepath.Join(dir, "configs", "leaf.json"), base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +70,19 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 }
 
 func TestToolchainEditPreservesGlobalOptionsMask(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	parentJSON := `{"version":"1","units":{"app":{"root":"//","global":{"toolchain":"host"}}}}`
+	if err := os.WriteFile(filepath.Join(dir, "configs", "parent.json"), []byte(parentJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	base := newConfigFile()
+	base.Extends = "parent"
 	base.HasUnitsField = true
-	base.Shared = &SharedConfig{Global: &GlobalConfig{Toolchain: "host"}}
-	base.Units = map[string]*UnitConfig{"app": {Root: "//", Global: &GlobalConfig{ClearedFields: map[string]bool{"options": true}}}}
-	r, err := ResolveProjectConfig(t.TempDir(), "", base)
+	base.Units = map[string]*UnitConfig{"app": {Global: &GlobalConfig{ClearedFields: map[string]bool{"options": true}}}}
+	r, err := ResolveProjectConfig(dir, filepath.Join(dir, "configs", "leaf.json"), base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,17 +101,25 @@ func TestToolchainEditPreservesGlobalOptionsMask(t *testing.T) {
 
 func TestMaskedGlobalSiblingSurvivesFirstEdit(t *testing.T) {
 	for _, whole := range []bool{false, true} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		parentJSON := `{"version":"1","units":{"app":{"root":"//","global":{"toolchain":"hidden","options":{"assertions":"off"}}}}}`
+		if err := os.WriteFile(filepath.Join(dir, "configs", "parent.json"), []byte(parentJSON), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		base := newConfigFile()
+		base.Extends = "parent"
 		base.HasUnitsField = true
-		base.Shared = &SharedConfig{Global: &GlobalConfig{Toolchain: "hidden", Options: map[string]any{"assertions": "off"}}}
-		app := &UnitConfig{Root: "//"}
+		app := &UnitConfig{}
 		base.Units = map[string]*UnitConfig{"app": app}
 		if whole {
 			app.ClearedFields = map[string]bool{"global": true}
 		} else {
 			app.Global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
 		}
-		r, err := ResolveProjectConfig(t.TempDir(), "", base)
+		r, err := ResolveProjectConfig(dir, filepath.Join(dir, "configs", "leaf.json"), base)
 		if err != nil {
 			t.Fatal(err)
 		}

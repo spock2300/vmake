@@ -2119,16 +2119,12 @@ func Main(p *api.Package) {
 `,
 		"configs/default.json": `{
   "version": "1",
-  "shared": {
-    "entries": {
-      "//policy": { "options": { "slot": "b" } }
-    }
-  },
   "units": {
     "app": {
       "root": "//app",
       "entries": {
-        "//app": { "options": { "http": true } }
+        "//app": { "options": { "http": true } },
+        "//policy": { "options": { "slot": "b" } }
       }
     }
   }
@@ -2168,8 +2164,8 @@ func Main(p *api.Package) {
 		t.Fatalf("app explicitScope = %+v, want http -> unit", appPkg.ExplicitScope)
 	}
 	policyPkg := inspectPackageNamed(t, &unitData, "//policy")
-	if policyPkg.ExplicitScope["slot"] != "shared" {
-		t.Fatalf("policy explicitScope = %+v, want slot -> shared", policyPkg.ExplicitScope)
+	if policyPkg.ExplicitScope["slot"] != "unit" {
+		t.Fatalf("policy explicitScope = %+v, want slot -> unit", policyPkg.ExplicitScope)
 	}
 
 	_, stderrRange, codeRange := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "@app://fs:volumes=99")
@@ -2195,11 +2191,6 @@ func Main(p *api.Package) {
 		"configs/base.json": `{"version":"1","root":"//app","entries":{"//policy":{"options":{"slot":"a"}}}}`,
 		"configs/default.json": `{
   "version": "1",
-  "shared": {
-    "entries": {
-      "//policy": { "options": { "slot": "b" } }
-    }
-  },
   "units": {
     "app": {
       "extends": "base",
@@ -2210,13 +2201,13 @@ func Main(p *api.Package) {
   }
 }`,
 	})
-	extOut, extErr, extCode := runInspectCommand(t, project, "inspect", "--no-targets", "-s", "@shared://policy:slot=b")
+	extOut, extErr, extCode := runInspectCommand(t, project, "inspect", "--no-targets")
 	if extCode != 0 || extErr != "" {
 		t.Fatalf("extends inspect failed: code=%d stderr=%q", extCode, extErr)
 	}
 	extEnv := decodeInspectEnvelope(t, extOut)
 	extPolicy := inspectPackageNamed(t, &inspectData{Packages: extEnv.Data.Units[0].Packages}, "//policy")
 	if extPolicy.ExplicitScope["slot"] != "unit" {
-		t.Fatalf("extends explicitScope[slot] = %q, want unit (extends overrides -s @shared:)", extPolicy.ExplicitScope["slot"])
+		t.Fatalf("extends explicitScope[slot] = %q, want unit", extPolicy.ExplicitScope["slot"])
 	}
 }

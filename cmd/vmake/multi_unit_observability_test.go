@@ -436,16 +436,22 @@ func Main(p *api.Package) {
 `,
 		"configs/default.json": `{
   "version": "1",
-  "shared": {
-    "entries": {
-      "//common": { "options": { "algo": "shared-algo" } },
-      "//zzz_app": { "options": { "app_only": true, "diagnostics": true } },
-      "//boot": { "options": { "boot_only": 7 } }
-    }
-  },
   "units": {
-    "boot": { "root": "//boot", "install": false },
-    "zzz_app": { "extends": "app_base", "install": false },
+    "boot": {
+      "root": "//boot",
+      "install": false,
+      "entries": {
+        "//common": { "options": { "algo": "shared-algo" } },
+        "//boot": { "options": { "boot_only": 7 } }
+      }
+    },
+    "zzz_app": {
+      "extends": "app_base",
+      "install": false,
+      "entries": {
+        "//zzz_app": { "options": { "app_only": true, "diagnostics": true } }
+      }
+    },
     "aaa_fw": { "root": "//aaa_fw" }
   }
 }

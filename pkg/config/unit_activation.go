@@ -235,12 +235,12 @@ func (s *ConfigSession) InactiveUnitActivators(targetUnit string) []UnitActivato
 		return nil
 	}
 	targetScope := s.Scope(targetUnit)
-	if targetScope == nil || targetScope.IsShared() || targetScope.Install() || !targetScope.InactiveUnit() {
+	if targetScope == nil || targetScope.Install() || !targetScope.InactiveUnit() {
 		return nil
 	}
 	var out []UnitActivator
 	for _, caller := range s.scopes {
-		if caller == nil || caller.IsShared() || caller.DisabledReason() != "" || caller.Name() == targetUnit {
+		if caller == nil || caller.DisabledReason() != "" || caller.Name() == targetUnit {
 			continue
 		}
 		if !caller.Install() && caller.InactiveUnit() {

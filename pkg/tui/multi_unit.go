@@ -21,7 +21,7 @@ func (m *Model) isMultiUnit() bool {
 func (m *Model) unitScopeIndices() []int {
 	var out []int
 	for i, sc := range m.sess().Scopes() {
-		if sc != nil && !sc.IsShared() {
+		if sc != nil {
 			out = append(out, i)
 		}
 	}
@@ -90,28 +90,6 @@ func (m *Model) scopeOverlayLabel(idx int, sc *config.ScopeSession) string {
 	return fmt.Sprintf("%d: %s", idx+1, name)
 }
 
-func (m *Model) unitHasEffectiveChanges(sc *config.ScopeSession) bool {
-	if sc == nil {
-		return false
-	}
-	if sc.HasChanges() {
-		return true
-	}
-	sh := sc.SharedScope()
-	if sh == nil || !sh.HasChanges() {
-		return false
-	}
-	for _, d := range sh.Diff() {
-		if d.Package == "" && sc.CompilerIndependent() {
-			continue
-		}
-		if sc.AllowsPackage(d.Package) && sc.TargetsShared(d.Package, d.Option) {
-			return true
-		}
-	}
-	return false
-}
-
 func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeTabHitbox) {
 	sess := m.sess()
 	indices := m.unitScopeIndices()
@@ -137,7 +115,7 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		star := ""
 		if sc.DisabledReason() != "" {
 			star = "!"
-		} else if m.unitHasEffectiveChanges(sc) {
+		} else if sc != nil && sc.HasChanges() {
 			star = "*"
 		}
 		badge := ""
@@ -223,12 +201,7 @@ func (m *Model) optionProvenanceBadge(pkg, opt string) string {
 	if !m.isMultiUnit() {
 		return ""
 	}
-	if m.ed().TargetsShared(pkg, opt) {
-		return "[" + m.text(textProvShared) + "]"
-	}
 	switch m.ed().State(pkg, opt).Provenance {
-	case config.ProvenanceShared:
-		return "[" + m.text(textProvShared) + "]"
 	case config.ProvenanceExtends:
 		return "[" + m.text(textProvExtends) + "]"
 	case config.ProvenanceUnit:
@@ -244,28 +217,7 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 	}
 	u := m.ed()
 	st := u.State(pkg, opt)
-	if u.TargetsShared(pkg, opt) {
-		if st.Provenance == config.ProvenanceShared {
-			return m.text(textProvDetailShared), m.text(textScopeHintToUnit)
-		}
-		return m.text(textProvDetailSharedContract), m.text(textScopeHintToUnit)
-	}
-	shareHint := ""
-	if !u.HasUnitExtendsBinding(pkg, opt) {
-		shareHint = m.text(textScopeHintToShared)
-	}
-	joinHint := func(first, second string) string {
-		if first == "" {
-			return second
-		}
-		if second == "" {
-			return first
-		}
-		return first + " · " + second
-	}
 	switch st.Provenance {
-	case config.ProvenanceShared:
-		return m.text(textProvDetailShared), m.text(textScopeHintToUnit)
 	case config.ProvenanceExtends:
 		extTarget := u.Extends()
 		if extTarget == "" {
@@ -277,18 +229,18 @@ func (m *Model) optionProvenanceDetail(pkg, opt string) (string, string) {
 		if extTarget != "" {
 			label = m.textf(textProvDetailExtendsOf, extTarget)
 		}
-		return label, shareHint
+		return label, ""
 	case config.ProvenanceUnit:
 		if st.HasInherited {
-			return m.text(textProvDetailUnit), joinHint(m.text(textResetHintRevert), shareHint)
+			return m.text(textProvDetailUnit), m.text(textResetHintRevert)
 		}
-		return m.text(textProvDetailUnit), joinHint(m.text(textResetHintDefault), shareHint)
+		return m.text(textProvDetailUnit), m.text(textResetHintDefault)
 	case config.ProvenanceOverride:
-		return m.text(textExplicitSource), shareHint
+		return m.text(textExplicitSource), ""
 	case config.ProvenanceCleared, config.ProvenanceChip, config.ProvenanceDerived, config.ProvenanceToolchain:
-		return string(st.Provenance), shareHint
+		return string(st.Provenance), ""
 	default:
-		return m.text(textProvDefault), shareHint
+		return m.text(textProvDefault), ""
 	}
 }
 

@@ -5,8 +5,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-
-	"github.com/spock2300/vmake/pkg/config"
 )
 
 type egoNodeHitbox struct {
@@ -88,16 +86,6 @@ func (m *Model) hasAnyDependencyEdges() bool {
 		}
 	}
 	return false
-}
-
-func (m *Model) nonSharedUnitScopes() []*config.ScopeSession {
-	var out []*config.ScopeSession
-	for _, sc := range m.sess().Scopes() {
-		if sc != nil && !sc.IsShared() {
-			out = append(out, sc)
-		}
-	}
-	return out
 }
 
 func (m *Model) egoGraphInnerHeight(contentH int) int {

@@ -18,7 +18,6 @@ const (
 	ProvenanceDerived   Provenance = "derived"
 	ProvenanceChip      Provenance = "chip"
 	ProvenanceToolchain Provenance = "toolchain"
-	ProvenanceShared    Provenance = "shared"
 	ProvenanceExtends   Provenance = "extends"
 	ProvenanceUnit      Provenance = "unit"
 	ProvenanceOverride  Provenance = "override"
@@ -26,7 +25,7 @@ const (
 )
 
 func (p Provenance) IsExplicit() bool {
-	return p == ProvenanceShared || p == ProvenanceExtends || p == ProvenanceUnit || p == ProvenanceOverride
+	return p == ProvenanceExtends || p == ProvenanceUnit || p == ProvenanceOverride
 }
 
 type ConfigTier struct {
@@ -257,8 +256,6 @@ func (ec *EffectiveConfig) PackageExplicitScopes(pkg string) map[string]string {
 		}
 		var scope string
 		switch res.Provenance {
-		case ProvenanceShared:
-			scope = "shared"
 		case ProvenanceUnit, ProvenanceExtends:
 			scope = "unit"
 		case ProvenanceOverride:

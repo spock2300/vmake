@@ -328,7 +328,7 @@ only when the expected tree is missing), `packageDir` (the layout package root: 
 packages, the materialized or linked checkout for registry packages), `srcDir`
 (the materialized or linked source tree `ctx.SourceDir()`),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
-`0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), optional `derivedFrom` (`option -> upstreamPackage` or `"@<unit>:<package>"` from `OnConfigureDeps`), optional `explicitScope` (`option -> "unit" | "shared" | "cli"`), `optionDefs`
+`0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), optional `derivedFrom` (`option -> upstreamPackage` or `"@<unit>:<package>"` from `OnConfigureDeps`), optional `explicitScope` (`option -> "unit" | "cli"`), `optionDefs`
 (object keyed by option name with `{type, default?, min?, max?, showIf?, description?,
 values?, group?, internal?, advanced?}`), optional `rejectRules` (`[{condition, reason}]` from `ctx.RejectIf`), optional `unitRequires` (`[{condition?, units}]` from `ctx.RequireUnit` / `ctx.RequireUnitIf`), and `targets` (needed packages that declare targets;
 omitted for every package with `--no-targets`). `sourcePresent` is false when

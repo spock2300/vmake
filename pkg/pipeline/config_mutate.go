@@ -167,10 +167,9 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 
 	availableScopes := func() string {
 		if resolved == nil {
-			return config.SharedScopeName
+			return ""
 		}
-		names := append(slices.Clone(resolved.UnitOrder), config.SharedScopeName)
-		return strings.Join(names, ", ")
+		return strings.Join(resolved.UnitOrder, ", ")
 	}
 
 	validateUnit := func(unit string) (*config.ScopeSession, error) {
@@ -232,7 +231,7 @@ func editConfig(ctx *RuntimeContext, session *config.ConfigSession, req ConfigMu
 		if err != nil {
 			return nil, err
 		}
-		if isMulti && s.Unit != "" && s.Unit != config.SharedScopeName && resolvedPkg != "" && !unitSess.AllowsPackage(resolvedPkg) {
+		if isMulti && s.Unit != "" && resolvedPkg != "" && !unitSess.AllowsPackage(resolvedPkg) {
 			return nil, fmt.Errorf("package %q is not reachable in build unit %q", resolvedPkg, s.Unit)
 		}
 		prefix := s.Opt

@@ -102,11 +102,20 @@ func TestConfigStrictRedactsInvalidOverrides(t *testing.T) {
 	}
 }
 
-func TestConfigStrictSharedDefaultsAndUnitSelection(t *testing.T) {
+func TestConfigStrictRetiredSharedAndUnitSelection(t *testing.T) {
 	const valid = `{
 		"version":"1",
-		"shared":{"global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}},"//radio":{"options":{"bnd":true}}}},
-		"units":{"app":{"root":"//app"},"boot":{"root":"//boot"}}
+		"units":{
+			"app":{"root":"//app","global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}}}},
+			"boot":{"root":"//boot"}
+		}
+	}`
+	const withInactiveRadioTypo = `{
+		"version":"1",
+		"units":{
+			"app":{"root":"//app","global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}},"//radio":{"options":{"bnd":true}}}},
+			"boot":{"root":"//boot"}
+		}
 	}`
 	root, state := strictConfigProject(t, valid)
 	run := func(want string, args ...string) {
@@ -119,8 +128,16 @@ func TestConfigStrictSharedDefaultsAndUnitSelection(t *testing.T) {
 	run("", "build")
 	run("", "inspect", "--no-targets")
 	run("", "config", "check", "--all")
-	run("entries.//radio.options.bnd: unknown option", "build", "-s", "@app://app:wifi=true")
+	run("@shared: has been retired", "build", "-s", "@shared://app:wifi=true")
 	path := filepath.Join(root, "configs", "default.json")
+	writeExtensionFile(t, path, withInactiveRadioTypo)
+	run("", "build")
+	run("", "inspect", "--no-targets")
+	run("entries.//radio.options.bnd: unknown option", "build", "-s", "@app://app:wifi=true")
+	writeExtensionFile(t, path, `{"version":"1","shared":{"entries":{}},"units":{"app":{"root":"//app"},"boot":{"root":"//boot"}}}`)
+	run(`unknown top-level field "shared"`, "build")
+	run(`unknown top-level field "shared"`, "inspect", "--no-targets")
+	run(`unknown top-level field "shared"`, "config", "check", "--all")
 	writeExtensionFile(t, path, strings.Replace(valid, `"board"`, `"borad"`, 1))
 	run("global.options.borad: unknown global option", "build")
 	run("global.options.borad: unknown global option", "inspect", "--no-targets")
@@ -159,7 +176,6 @@ func TestConfigStrictGlobalOverridesRespectUnitScope(t *testing.T) {
 			}
 		}
 	}
-	writeExtensionFile(t, filepath.Join(root, "configs", "default.json"), `{"shared":{"global":{"options":{"board":"revB"}}},`+units+`}`)
 	for _, args := range commands {
 		out, stderr, code := runCLI(t, root, state, nil, append(args, "-s", "@boot:board=revC")...)
 		if code != 1 || !strings.Contains(out+stderr, "global.options.board: unknown global option (available:") || !strings.Contains(out+stderr, "boot") {

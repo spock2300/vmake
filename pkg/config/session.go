@@ -83,7 +83,6 @@ type SessionInput struct {
 	RefreshUnitPreviews UnitPreviewRefresher
 	Dependencies        func() *DependencyIndex
 	MultiUnit           bool
-	SharedPackages      map[string]bool
 	Resolved            *ResolvedProjectConfig
 	BaseLeaf            *ConfigFile
 	Description         string
@@ -107,9 +106,7 @@ type ConfigSession struct {
 	revision         uint64
 	dependencies     func() *DependencyIndex
 	multiUnit        bool
-	sharedPackages   map[string]bool
 	unitRequires     map[string][]api.BindUnitRequire
-	syncingShared    bool
 	resolved         *ResolvedProjectConfig
 	baseLeaf         *ConfigFile
 	desc             string
@@ -131,7 +128,6 @@ type ScopeSession struct {
 	DisplayDefaults func(toolchain string) map[string]any
 
 	name                string
-	isShared            bool
 	compilerIndependent bool
 	inactiveUnit        bool
 	disabledReason      string
@@ -197,7 +193,6 @@ func (wb *Workbench) SessionInput() SessionInput {
 		RefreshUnitPreviews: wb.RefreshUnitPreviews,
 		Dependencies:        wb.Dependencies,
 		MultiUnit:           wb.MultiUnit,
-		SharedPackages:      maps.Clone(wb.SharedPackages),
 		Resolved:            wb.Resolved,
 		BaseLeaf:            baseLeaf,
 		Description:         wb.Description,
@@ -246,7 +241,6 @@ func NewSession(in SessionInput) *ConfigSession {
 		revision:        nextDraftRevision(),
 		dependencies:    in.Dependencies,
 		multiUnit:       in.MultiUnit,
-		sharedPackages:  maps.Clone(in.SharedPackages),
 		unitRequires:    cloneUnitRequiresMap(in.UnitRequires),
 		resolved:        in.Resolved,
 		baseLeaf:        baseLeaf,
@@ -283,17 +277,12 @@ func (s *ConfigSession) selectInitialScopeIndex() int {
 		return i
 	}
 	for i, u := range s.scopes {
-		if !u.isShared && !u.inactiveUnit && u.hasConfigurablePackages() {
+		if !u.inactiveUnit && u.hasConfigurablePackages() {
 			return i
 		}
 	}
 	for i, u := range s.scopes {
-		if !u.isShared && !u.inactiveUnit {
-			return i
-		}
-	}
-	for i, u := range s.scopes {
-		if !u.isShared {
+		if !u.inactiveUnit {
 			return i
 		}
 	}
@@ -360,7 +349,6 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 		}
 	}
 
-	isShared := in.IsShared || name == SharedScopeName
 	var allowedPkgs map[string]bool
 	if in.AllowedPackages != nil {
 		allowedPkgs = maps.Clone(in.AllowedPackages)
@@ -373,7 +361,6 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 		KConfigs:            sess.KConfigs,
 		DisplayDefaults:     sess.DisplayDefaults,
 		name:                name,
-		isShared:            isShared,
 		compilerIndependent: in.CompilerIndependent,
 		inactiveUnit:        in.InactiveUnit,
 		disabledReason:      in.DisabledReason,
@@ -467,7 +454,7 @@ func (u *ScopeSession) DisabledReason() string {
 }
 
 func (s *ConfigSession) CanEdit() bool {
-	return slices.ContainsFunc(s.scopes, func(u *ScopeSession) bool { return !u.isShared && u.DisabledReason() == "" })
+	return slices.ContainsFunc(s.scopes, func(u *ScopeSession) bool { return u.DisabledReason() == "" })
 }
 
 func (s *ConfigSession) SetDescription(desc string) {
@@ -542,31 +529,21 @@ func setTargetEntry(cfg *ConfigFile, unitName, pkg string, entry *EntryConfig) {
 }
 
 func (u *ScopeSession) Name() string       { return u.name }
-func (u *ScopeSession) IsShared() bool     { return u != nil && u.isShared }
-func (u *ScopeSession) InactiveUnit() bool { return u != nil && !u.isShared && u.inactiveUnit }
+func (u *ScopeSession) InactiveUnit() bool { return u != nil && u.inactiveUnit }
 func (u *ScopeSession) Install() bool      { return u.install }
 func (u *ScopeSession) CompilerIndependent() bool {
-	if u == nil || u.isShared || !u.compilerIndependent {
+	if u == nil || !u.compilerIndependent {
 		return false
 	}
 	if u.draftLeaf != nil && u.draftLeaf.Global != nil && !u.draftLeaf.Global.IsEmpty() {
 		return false
 	}
 	for _, t := range u.inheritedTiers {
-		if t.Source == ProvenanceShared {
-			continue
-		}
 		if t.Config != nil && t.Config.Global != nil && !t.Config.Global.IsEmpty() {
 			return false
 		}
 	}
 	return true
-}
-func (u *ScopeSession) SharedScope() *ScopeSession {
-	if u == nil || u.isShared || u.parent == nil || !u.parent.multiUnit {
-		return nil
-	}
-	return u.parent.Scope(SharedScopeName)
 }
 func (u *ScopeSession) Roots() []string                  { return u.roots }
 func (u *ScopeSession) Extends() string                  { return u.extends }
@@ -592,56 +569,17 @@ func (s *ConfigSession) RefreshUnitActivity() {
 	if s.refreshActivity != nil {
 		inactive, consumers := s.refreshActivity(snap.resolved)
 		for _, u := range s.scopes {
-			if u.isShared {
-				continue
-			}
 			u.inactiveUnit = inactive[u.name]
 			u.consumers = slices.Clone(consumers[u.name])
 		}
 	}
 	if s.refreshPreviews != nil {
 		for uName, prev := range s.refreshPreviews(snap.resolved) {
-			if sc := s.scopeMap[uName]; sc != nil && !sc.isShared && prev.Err == nil {
+			if sc := s.scopeMap[uName]; sc != nil && prev.Err == nil {
 				sc.ApplyPreview(prev)
 				sc.lastPreviewInput = sc.MergedDraftConfig()
 			}
 		}
-	}
-}
-
-func (s *ConfigSession) syncSharedToUnits() {
-	if s == nil || !s.multiUnit || s.syncingShared {
-		return
-	}
-	sharedScope := s.scopeMap[SharedScopeName]
-	if sharedScope == nil {
-		return
-	}
-	s.syncingShared = true
-	defer func() { s.syncingShared = false }()
-
-	sharedEff := sharedScope.MergedDraftConfig()
-	hasShared := (sharedEff.Global != nil && !sharedEff.Global.IsEmpty()) || len(sharedEff.Entries) > 0
-	for _, u := range s.scopes {
-		if u.isShared {
-			continue
-		}
-		var rest []ConfigTier
-		for _, t := range u.inheritedTiers {
-			if t.Source == ProvenanceShared {
-				continue
-			}
-			rest = append(rest, t)
-		}
-		var nextTiers []ConfigTier
-		if hasShared {
-			nextTiers = append(nextTiers, ConfigTier{Source: ProvenanceShared, Config: sharedEff.Clone()})
-		}
-		nextTiers = append(nextTiers, rest...)
-		u.inheritedTiers = nextTiers
-		u.inheritedCfg, u.inheritedProv = foldEvalTiers(u.inheritedTiers, nil)
-		u.lastEvalKey = ""
-		u.reeval()
 	}
 }
 
@@ -687,24 +625,16 @@ func (u *ScopeSession) inheritedValue(cfgPkg, name string) (any, bool, Provenanc
 }
 
 func leafTiers(inherited []ConfigTier, leafCfg *ConfigFile) []ConfigTier {
-	return leafTiersForScope("", inherited, leafCfg)
-}
-
-func leafTiersForScope(scopeName string, inherited []ConfigTier, leafCfg *ConfigFile) []ConfigTier {
 	tiers := make([]ConfigTier, 0, len(inherited)+1)
 	tiers = append(tiers, inherited...)
 	if leafCfg != nil {
-		src := ProvenanceUnit
-		if scopeName == SharedScopeName {
-			src = ProvenanceShared
-		}
-		tiers = append(tiers, ConfigTier{Source: src, Config: leafCfg})
+		tiers = append(tiers, ConfigTier{Source: ProvenanceUnit, Config: leafCfg})
 	}
 	return tiers
 }
 
 func (s ScopeInput) Evaluate(leaf *ConfigFile, in EvalInput) (*EffectiveConfig, error) {
-	in.Tiers = leafTiersForScope(s.Name, s.Inherited, leaf)
+	in.Tiers = leafTiers(s.Inherited, leaf)
 	in.GlobalOptions, in.ChipProfiles = s.GlobalOptions, s.ChipProfiles
 	in.DerivedOptions, in.DerivedOwners = s.Derived, s.DerivedOwners
 	if in.Packages == nil {
@@ -775,9 +705,6 @@ func (u *ScopeSession) reeval() {
 		ec = &failed
 	}
 	u.curEC = ec
-	if u.isShared && u.parent != nil {
-		u.parent.syncSharedToUnits()
-	}
 }
 
 // evalDigest identifies the inputs of one evaluation, so a mutation that leaves
@@ -996,129 +923,6 @@ func (u *ScopeSession) optionDef(pkg, name string) *api.Option {
 		return opts[name]
 	}
 	return nil
-}
-
-func (u *ScopeSession) HasUnitExtendsBinding(pkg, name string) bool {
-	if u == nil || u.isShared {
-		return false
-	}
-	cfgPkg := normalizeScopePkg(pkg)
-	for _, t := range u.inheritedTiers {
-		if t.Source != ProvenanceExtends || t.Config == nil {
-			continue
-		}
-		if _, exp, clr := leafKeyState(t.Config, cfgPkg, name); exp || clr {
-			return true
-		}
-	}
-	return false
-}
-
-func (u *ScopeSession) TargetsShared(pkg, name string) bool {
-	sh := u.SharedScope()
-	if sh == nil || sh.DisabledReason() != "" {
-		return false
-	}
-	st := u.State(pkg, name)
-	if st.LeafExplicit || st.LeafCleared || st.Provenance == ProvenanceUnit || st.Provenance == ProvenanceExtends {
-		return false
-	}
-	if st.Provenance == ProvenanceShared {
-		return true
-	}
-	cfgPkg := normalizeScopePkg(pkg)
-	if _, exp, clr := leafKeyState(sh.draftLeaf, cfgPkg, name); exp || clr {
-		return true
-	}
-	if _, origExp, origClr := leafKeyState(sh.origLeaf, cfgPkg, name); origExp || origClr {
-		return true
-	}
-	return cfgPkg != "" && st.Provenance == ProvenanceDefault && u.parent != nil && u.parent.sharedPackages[cfgPkg]
-}
-
-func (u *ScopeSession) IsEffectiveModified(pkg, name string) bool {
-	if u == nil {
-		return false
-	}
-	if u.IsModified(pkg, name) {
-		return true
-	}
-	if sh := u.SharedScope(); sh != nil && u.TargetsShared(pkg, name) {
-		return sh.IsModified(pkg, name)
-	}
-	return false
-}
-
-func (u *ScopeSession) EffectivePkgModifiedCount(pkg string) int {
-	if u == nil {
-		return 0
-	}
-	sh := u.SharedScope()
-	if sh == nil {
-		return u.PkgModifiedCount(pkg)
-	}
-	cfgPkg := normalizeScopePkg(pkg)
-	seen := make(map[string]bool)
-	for _, c := range u.changes {
-		if c.Package == cfgPkg {
-			seen[c.Option] = true
-		}
-	}
-	for _, c := range sh.changes {
-		if c.Kind == ChangeOption && c.Package == cfgPkg && !seen[c.Option] && u.TargetsShared(pkg, c.Option) {
-			seen[c.Option] = true
-		}
-	}
-	return len(seen)
-}
-
-func (u *ScopeSession) EditSet(pkg, name string, val any) {
-	if u.TargetsShared(pkg, name) {
-		u.SharedScope().Set(pkg, name, val)
-		return
-	}
-	u.Set(pkg, name, val)
-}
-
-func (u *ScopeSession) EditRevert(pkg, name string) {
-	if u.TargetsShared(pkg, name) {
-		u.SharedScope().Revert(pkg, name)
-		return
-	}
-	u.Revert(pkg, name)
-}
-
-func (u *ScopeSession) EditReset(pkg, name string) {
-	if u.TargetsShared(pkg, name) && u.SharedScope().IsModified(pkg, name) {
-		u.SharedScope().Reset(pkg, name)
-		return
-	}
-	u.Reset(pkg, name)
-}
-
-func (u *ScopeSession) ToggleWriteScope(pkg, name string) bool {
-	if u == nil || u.isShared || u.DisabledReason() != "" {
-		return false
-	}
-	sh := u.SharedScope()
-	if sh == nil || sh.DisabledReason() != "" {
-		return false
-	}
-	cfgPkg := normalizeScopePkg(pkg)
-	val := u.Get(pkg, name)
-	if u.TargetsShared(pkg, name) {
-		u.Set(pkg, name, val)
-		return true
-	}
-	if u.HasUnitExtendsBinding(pkg, name) {
-		return false
-	}
-	u.invalidateUndo(cfgPkg, name)
-	u.draftLeaf.UnsetUnitOption("", cfgPkg, name, false)
-	sh.Set(pkg, name, val)
-	u.lastEvalKey = ""
-	u.reeval()
-	return true
 }
 
 func (u *ScopeSession) Set(pkg, name string, val any) {
@@ -1400,7 +1204,7 @@ func (u *ScopeSession) SparseGlobalValues() map[string]any {
 }
 
 func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
-	merged, _ := foldEvalTiers(leafTiersForScope(u.name, u.inheritedTiers, u.draftLeaf), nil)
+	merged, _ := foldEvalTiers(leafTiers(u.inheritedTiers, u.draftLeaf), nil)
 	if u.parent != nil {
 		merged.Description = u.parent.desc
 	}

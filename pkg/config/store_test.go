@@ -210,14 +210,14 @@ func TestLoadRejectsUnknownConfigFields(t *testing.T) {
 		{"single", `{"bogus":"private-value"}`, `unknown top-level field "bogus"`, "version, description, extends, root, roots, global, entries"},
 		{"entries typo", `{"entires":{}}`, `unknown top-level field "entires"`, "entries"},
 		{"units typo", `{"untis":{"fw":{"root":"//"}}}`, `unknown top-level field "untis"`, "entries"},
-		{"multi", `{"units":{"fw":{"root":"//"}},"bogus":true}`, `unknown top-level field "bogus" in multi-unit`, "shared, units"},
+		{"multi", `{"units":{"fw":{"root":"//"}},"bogus":true}`, `unknown top-level field "bogus" in multi-unit`, "entries, units"},
+		{"multi shared retired", `{"units":{"fw":{"root":"//"}},"shared":{}}`, `unknown top-level field "shared" in multi-unit`, "entries, units"},
+		{"single shared retired", `{"shared":{"entries":{}}}`, `unknown top-level field "shared" in single-unit`, "entries"},
 		{"global", `{"global":{"option":{}}}`, `unknown field "option" in global configuration`, "toolchain, options"},
 		{"entry", `{"entries":{"//app":{"option":{"x":"private-value"}}}}`, `entry "//app": unknown field "option" in package configuration`, "options, kconfig, selected_preset"},
 		{"obsolete version", `{"entries":{"//app":{"version":"private-value"}}}`, `entry "//app": unknown field "version"`, "options, kconfig, selected_preset"},
 		{"unit", `{"units":{"fw":{"globals":{}}}}`, `unit "fw": unknown field "globals" in unit configuration`, "extends, root, roots, install, global, entries"},
 		{"unit entry", `{"units":{"fw":{"entries":{"//app":{"preset":"private-value"}}}}}`, `unit "fw": unit entries: entry "//app": unknown field "preset"`, "selected_preset"},
-		{"shared", `{"units":{"fw":{}},"shared":{"entires":{}}}`, `unknown field "entires" in shared configuration`, "global, entries"},
-		{"shared entry", `{"units":{"fw":{}},"shared":{"entries":{"//lib":{"preset":"private-value"}}}}`, `shared entries: entry "//lib": unknown field "preset"`, "selected_preset"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Load(writeJSON(t, t.TempDir(), "config.json", tc.data))
@@ -239,7 +239,6 @@ func TestLoadReportsMalformedConfigObjects(t *testing.T) {
 		{`{"entries":{"//app":{"selected_preset":[]}}}`, `entry "//app": entry.selected_preset`},
 		{`{"units":[]}`, "units: expected a JSON object"},
 		{`{"units":{"fw":true}}`, `unit "fw": expected a JSON object`},
-		{`{"units":{"fw":{}},"shared":[]}`, "shared: expected a JSON object"},
 	} {
 		_, err := Load(writeJSON(t, t.TempDir(), "config.json", tc.data))
 		if err == nil || !strings.Contains(err.Error(), tc.where) || strings.Contains(err.Error(), "private-value") {

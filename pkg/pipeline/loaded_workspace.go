@@ -153,52 +153,11 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 		resolved = defaultResolvedConfig(root)
 	}
 
-	if resolved.MultiUnit && slices.ContainsFunc(opts.Overrides, func(o EphemeralOverride) bool { return o.Unit == config.SharedScopeName }) {
-		var sharedSets []SetItem
-		var rem []EphemeralOverride
-		for _, o := range opts.Overrides {
-			if o.Unit == config.SharedScopeName {
-				sharedSets = append(sharedSets, SetItem{Unit: config.SharedScopeName, Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw})
-			} else {
-				rem = append(rem, o)
-			}
-		}
-		tmpCtx := *root
-		tmpCtx.ResolvedConfig = resolved
-		if resolved.Leaf != nil {
-			tmpCtx.Config = resolved.Leaf.Clone()
-		}
-		sharedChanges, err := MutateConfig(&tmpCtx, ConfigMutation{Sets: sharedSets})
-		if err != nil {
-			return nil, nil, crossUnitGraph{}, &OverrideError{Err: err}
-		}
-		resolved = tmpCtx.ResolvedConfig
-		if sharedPatch := buildChangesConfigPatch(sharedChanges); sharedPatch != nil {
-			for _, uSpec := range resolved.Units {
-				insertAt := 0
-				for i, t := range uSpec.Tiers {
-					if t.Source == config.ProvenanceShared {
-						insertAt = i + 1
-					}
-				}
-				nextTiers := make([]config.ConfigTier, 0, len(uSpec.Tiers)+1)
-				nextTiers = append(nextTiers, uSpec.Tiers[:insertAt]...)
-				nextTiers = append(nextTiers, config.ConfigTier{
-					Source: config.ProvenanceOverride,
-					Config: sharedPatch.Clone(),
-				})
-				nextTiers = append(nextTiers, uSpec.Tiers[insertAt:]...)
-				uSpec.Tiers = nextTiers
-			}
-		}
-		opts.Overrides = rem
-	}
-
 	unitsByName := make(map[string]*RuntimeContext, len(resolved.Units))
 	for _, uSpec := range resolved.Units {
 		uCtx := newUnitRuntimeContext(root, uSpec)
 		if resolved.MultiUnit {
-			uCtx.filterableGlobals = ws.sharedAndBroadcastKeys(uSpec)
+			uCtx.filterableGlobals = ws.broadcastGlobalKeys(uSpec)
 		}
 		unitsByName[uSpec.Name] = uCtx
 	}
@@ -413,7 +372,9 @@ func seedMultiUnitCrossConfig(
 		if !progressed {
 			hasEdges := false
 			activeDepsMap := make(map[string][]string)
+			inClosure := make(map[string]bool, len(closure))
 			for _, uName := range closure {
+				inClosure[uName] = true
 				uCtx := unitsByName[uName]
 				uCtx.seedDerivedOptions = seedOptsByUnit[uName]
 				uCtx.seedDerivedOwners = seedOwnersByUnit[uName]
@@ -427,10 +388,13 @@ func seedMultiUnitCrossConfig(
 			}
 			for _, req := range requestedUnits {
 				if !evaluated[req] && unitsByName[req] != nil {
-					if err := evalPure(req, nil); err != nil {
+					if err := evalPure(req, desiredIncoming[req]); err != nil {
 						return crossUnitGraph{}, err
 					}
-					unitsByName[req].configDepUnits = slices.Clone(unitDeps[req])
+					uCtx := unitsByName[req]
+					uCtx.seedDerivedOptions = seedOptsByUnit[req]
+					uCtx.seedDerivedOwners = seedOwnersByUnit[req]
+					uCtx.configDepUnits = slices.Clone(unitDeps[req])
 					if unitHasDecls[req] || len(unitDeps[req]) > 0 {
 						hasEdges = true
 					}
@@ -438,6 +402,21 @@ func seedMultiUnitCrossConfig(
 						activeDepsMap[req] = slices.Clone(unitDeps[req])
 					}
 				}
+			}
+			for _, uName := range resolved.UnitOrder {
+				if inClosure[uName] || evaluated[uName] || len(desiredIncoming[uName]) == 0 {
+					continue
+				}
+				uCtx := unitsByName[uName]
+				if uCtx == nil {
+					continue
+				}
+				sOpts, sOwners, err := mergeCrossUnitWrites(uName, desiredIncoming[uName])
+				if err != nil {
+					return crossUnitGraph{}, err
+				}
+				uCtx.seedDerivedOptions = sOpts
+				uCtx.seedDerivedOwners = sOwners
 			}
 			return crossUnitGraph{
 				unitDeps: activeDepsMap,
@@ -484,14 +463,14 @@ func (ws *LoadedWorkspace) evaluatePreparedUnit(
 	}, nil
 }
 
-func (ws *LoadedWorkspace) sharedAndBroadcastKeys(unit *config.ResolvedUnit) map[string]bool {
+func (ws *LoadedWorkspace) broadcastGlobalKeys(unit *config.ResolvedUnit) map[string]bool {
 	keys := make(map[string]bool)
 	for key := range ws.staticFacts.globalOptions {
 		switch key {
 		case api.TargetOSOptionName, api.TargetTripleOptionName, api.ToolchainOptionName:
 			continue
 		}
-		if !unit.Config.HasExplicitOption("", key) || unit.GlobalOptionOnlyFromShared(key) {
+		if !unit.Config.HasExplicitOption("", key) {
 			keys[key] = true
 		}
 	}

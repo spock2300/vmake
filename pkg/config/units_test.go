@@ -211,24 +211,6 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	}
 }
 
-func TestGlobalOptionOnlyFromShared(t *testing.T) {
-	shared := &ConfigFile{Global: &GlobalConfig{Options: map[string]any{"chip": "a", "override": "a"}}}
-	unit := &ConfigFile{Global: &GlobalConfig{Options: map[string]any{"override": "b"}}}
-	resolved := &ResolvedUnit{Tiers: []ConfigTier{
-		{Source: ProvenanceShared, Config: shared},
-		{Source: ProvenanceUnit, Config: unit},
-	}}
-	if !resolved.GlobalOptionOnlyFromShared("chip") {
-		t.Fatal("shared-only option was not recognized")
-	}
-	if resolved.GlobalOptionOnlyFromShared("override") {
-		t.Fatal("unit override was misclassified as shared-only")
-	}
-	if resolved.GlobalOptionOnlyFromShared("missing") {
-		t.Fatal("missing option was misclassified as shared-only")
-	}
-}
-
 func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 	t.Run("rejects unknown top-level key", func(t *testing.T) {
 		root := t.TempDir()
@@ -376,7 +358,7 @@ func TestParseUnitSetAndUnsetFlags(t *testing.T) {
 	}
 }
 
-func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
+func TestResolveMultiUnitExtendsPrecedenceAndRejectsShared(t *testing.T) {
 	root := t.TempDir()
 	singleBad := writeJSON(t, root, "configs/single_bad.json", `{
   "version": "1",
@@ -386,24 +368,25 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 	if _, err := Load(singleBad); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("expected single-unit shared error, got %v", err)
 	}
+	multiBad := writeJSON(t, root, "configs/multi_bad.json", `{
+  "version": "1",
+  "shared": {"entries": {"//app": {"options": {"a": true}}}},
+  "units": {"app": {"root": "//app"}}
+}`)
+	if _, err := Load(multiBad); err == nil || !strings.Contains(err.Error(), "shared") {
+		t.Fatalf("expected multi-unit shared error, got %v", err)
+	}
 
 	writeJSON(t, root, "configs/base.json", `{
   "version": "1",
   "root": "//app",
-  "global": {"toolchain": "gcc"},
+  "global": {"toolchain": "gcc", "options": {"optimization": "2"}},
   "entries": {
     "//app": {"options": {"from_ext": "ext", "from_unit": "ext"}}
   }
 }`)
 	prodPath := writeJSON(t, root, "configs/prod.json", `{
   "version": "1",
-  "shared": {
-    "global": {"options": {"optimization": "2"}},
-    "entries": {
-      "//app": {"options": {"from_shared": "shared", "from_ext": "shared", "from_unit": "shared"}},
-      "//boot": {"options": {"boot_opt": 42}}
-    }
-  },
   "units": {
     "app": {
       "extends": "base",
@@ -413,7 +396,10 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
     },
     "boot": {
       "root": "//boot",
-      "global": {"toolchain": "gcc"}
+      "global": {"toolchain": "gcc"},
+      "entries": {
+        "//boot": {"options": {"boot_opt": 42}}
+      }
     }
   }
 }`)
@@ -422,17 +408,11 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Shared == nil || len(cfg.Shared.Entries) != 2 {
-		t.Fatalf("expected shared entries to load, got %+v", cfg.Shared)
-	}
 	res, err := ResolveProjectConfig(root, prodPath, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	app := res.UnitMap["app"]
-	if v := app.Config.Entries["//app"].Options["from_shared"]; v != "shared" {
-		t.Fatalf("expected from_shared=shared, got %v", v)
-	}
 	if v := app.Config.Entries["//app"].Options["from_ext"]; v != "ext" {
 		t.Fatalf("expected from_ext=ext, got %v", v)
 	}
@@ -440,7 +420,7 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 		t.Fatalf("expected from_unit=unit, got %v", v)
 	}
 	if app.Config.Global.Options["optimization"] != "2" {
-		t.Fatalf("expected shared global optimization=2, got %v", app.Config.Global.Options["optimization"])
+		t.Fatalf("expected inherited global optimization=2, got %v", app.Config.Global.Options["optimization"])
 	}
 	sess := NewSession(SessionInput{
 		MultiUnit: true,
@@ -456,11 +436,11 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 		}},
 	})
 	uSess := sess.Scope("app")
-	if st := uSess.State("//app", "from_shared"); st.Provenance != ProvenanceShared || !st.HasInherited {
-		t.Fatalf("from_shared state = %+v, want shared+inherited", st)
+	if st := uSess.State("//app", "from_ext"); st.Provenance != ProvenanceExtends || !st.HasInherited {
+		t.Fatalf("from_ext state = %+v, want extends+inherited", st)
 	}
-	if st := uSess.State("", "optimization"); st.Provenance != ProvenanceShared {
-		t.Fatalf("optimization state = %+v, want shared", st)
+	if st := uSess.State("", "optimization"); st.Provenance != ProvenanceExtends {
+		t.Fatalf("optimization state = %+v, want extends", st)
 	}
 
 	roundTrip := filepath.Join(root, "configs", "roundtrip.json")
@@ -471,7 +451,7 @@ func TestResolveMultiUnitSharedPrecedenceAndSingleUnitReject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.Shared == nil || reloaded.Shared.Entries["//boot"].Options["boot_opt"] != float64(42) {
-		t.Fatalf("shared did not survive save/load round-trip: %+v", reloaded.Shared)
+	if reloaded.Units["boot"] == nil || reloaded.Units["boot"].Entries["//boot"].Options["boot_opt"] != float64(42) {
+		t.Fatalf("unit entries did not survive save/load round-trip: %+v", reloaded.Units)
 	}
 }

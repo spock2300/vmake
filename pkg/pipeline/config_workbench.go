@@ -142,30 +142,6 @@ func isScopeCompilerIndependent(ctx *RuntimeContext, allowed map[string]bool) bo
 	return true
 }
 
-func sharedPolicyPackages(ctx *RuntimeContext, unitAllowed []map[string]bool) map[string]bool {
-	if ctx == nil || len(unitAllowed) < 2 {
-		return nil
-	}
-	counts := make(map[string]int)
-	for _, allowed := range unitAllowed {
-		for pkg := range allowed {
-			if isCompilerIndependent(ctx, pkg) {
-				counts[pkg]++
-			}
-		}
-	}
-	var out map[string]bool
-	for pkg, n := range counts {
-		if n >= 2 {
-			if out == nil {
-				out = make(map[string]bool)
-			}
-			out[pkg] = true
-		}
-	}
-	return out
-}
-
 func unitStaticVisiblePackages(ctx *RuntimeContext, roots []string) map[string]bool {
 	if ctx == nil || ctx.DepGraph == nil {
 		return nil
@@ -199,13 +175,13 @@ func orderedUnitsForWorkbench(units []*config.ResolvedUnit) []*config.ResolvedUn
 	return ordered
 }
 
-type sharedUnitSeeds struct {
+type crossUnitSeeds struct {
 	mu     sync.RWMutex
 	opts   map[string]map[string]map[string]any
 	owners map[string]map[string]map[string]string
 }
 
-func (s *sharedUnitSeeds) set(uName string, opts map[string]map[string]any, owners map[string]map[string]string) {
+func (s *crossUnitSeeds) set(uName string, opts map[string]map[string]any, owners map[string]map[string]string) {
 	if s == nil {
 		return
 	}
@@ -219,7 +195,7 @@ func (s *sharedUnitSeeds) set(uName string, opts map[string]map[string]any, owne
 	s.owners[uName] = config.CloneNestedMap(owners)
 }
 
-func (s *sharedUnitSeeds) get(uName string) (map[string]map[string]any, map[string]map[string]string) {
+func (s *crossUnitSeeds) get(uName string) (map[string]map[string]any, map[string]map[string]string) {
 	if s == nil {
 		return nil, nil
 	}
@@ -260,7 +236,7 @@ func visibleUnitRequires(ctx *RuntimeContext) map[string][]api.BindUnitRequire {
 	return unitRequires
 }
 
-func unitPreviewRefresher(root *RuntimeContext, seeds *sharedUnitSeeds) config.UnitPreviewRefresher {
+func unitPreviewRefresher(root *RuntimeContext, seeds *crossUnitSeeds) config.UnitPreviewRefresher {
 	template := newDraftTemplate(root)
 	return func(next *config.ResolvedProjectConfig) (previews map[string]config.Preview) {
 		defer func() {
@@ -544,8 +520,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		bindDraftWorkspace(&work, false)
 		plan, _ := buildMultiUnitPlan(&work, BuildOptions{}, definitionOnly)
 		inactiveUnits, consumers := collectPlanActivity(plan)
-		unitAllowed := make([]map[string]bool, 0, len(resolved.Units))
-		liveSeeds := &sharedUnitSeeds{}
+		liveSeeds := &crossUnitSeeds{}
 		wb.RefreshUnitPreviews = unitPreviewRefresher(ctx, liveSeeds)
 
 		var fallbackPeers map[string]*RuntimeContext
@@ -566,10 +541,9 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			return fallbackPeers
 		}
 
-		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units)+1)
+		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units))
 		for _, u := range orderedUnitsForWorkbench(resolved.Units) {
 			allowed := unitStaticVisiblePackages(ctx, u.Roots)
-			unitAllowed = append(unitAllowed, allowed)
 			var uCtx *RuntimeContext
 			if plan != nil && plan.Units[u.Name] != nil {
 				uCtx = plan.Units[u.Name].Ctx
@@ -615,30 +589,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			scope.CompilerIndependent = isScopeCompilerIndependent(ctx, allowed)
 			wb.Scopes = append(wb.Scopes, scope)
 		}
-		wb.SharedPackages = sharedPolicyPackages(ctx, unitAllowed)
-
-		var sharedInherited []config.ConfigTier
-		var sharedLeaf *config.ConfigFile
-		sharedDisabled := ""
-		if resolved.Shared != nil {
-			sharedInherited = resolved.Shared.Inherited
-			sharedLeaf = resolved.Shared.Leaf.Clone()
-			sharedCheckCtx := *ctx
-			sharedCheckCtx.Config = resolved.Shared.Config
-			if err := validateConfigVisibility(&sharedCheckCtx); err != nil {
-				sharedDisabled = err.Error()
-			}
-		}
-		if sharedDisabled == "" && len(wb.Scopes) > 0 && !slices.ContainsFunc(wb.Scopes, func(sc config.WorkbenchScope) bool { return sc.DisabledReason == "" }) {
-			sharedDisabled = wb.Scopes[0].DisabledReason
-		}
-		wb.Scopes = append(wb.Scopes, config.WorkbenchScope{
-			DisabledReason: sharedDisabled,
-			Name:           config.SharedScopeName,
-			IsShared:       true,
-			Inherited:      sharedInherited,
-			LeafConfig:     sharedLeaf,
-		})
 		return wb
 	}
 
@@ -705,7 +655,7 @@ func buildWorkbenchScopeWithSeeds(
 	extends string,
 	inherited []config.ConfigTier,
 	leafCfg *config.ConfigFile,
-	seeds *sharedUnitSeeds,
+	seeds *crossUnitSeeds,
 ) config.WorkbenchScope {
 	previewer := NewConfigPreviewer(uCtx)
 	if previewer != nil && seeds != nil {
@@ -809,7 +759,6 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 	wb.DisplayDefaults = ToolchainTargetDefaults
 	if r := ctx.ResolvedConfig; r != nil {
 		wb.Resolved, wb.MultiUnit, wb.LeafConfig, wb.Description = r, r.MultiUnit, r.Leaf, r.Leaf.Description
-		var unitAllowed []map[string]bool
 		orderedUnits := r.Units
 		if r.MultiUnit {
 			orderedUnits = orderedUnitsForWorkbench(r.Units)
@@ -818,26 +767,10 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 			scope := config.WorkbenchScope{Name: u.Name, Install: u.Install, Roots: u.Roots, Extends: u.Extends, Inherited: u.Inherited, LeafConfig: u.Leaf}
 			if r.MultiUnit {
 				scope.AllowedPackages = unitStaticVisiblePackages(ctx, u.Roots)
-				unitAllowed = append(unitAllowed, scope.AllowedPackages)
 			} else {
 				scope.DerivedOptions = ctx.DerivedOptions()
 			}
 			wb.Scopes = append(wb.Scopes, scope)
-		}
-		if r.MultiUnit {
-			wb.SharedPackages = sharedPolicyPackages(ctx, unitAllowed)
-			var sharedInherited []config.ConfigTier
-			var sharedLeaf *config.ConfigFile
-			if r.Shared != nil {
-				sharedInherited = r.Shared.Inherited
-				sharedLeaf = r.Shared.Leaf
-			}
-			wb.Scopes = append(wb.Scopes, config.WorkbenchScope{
-				Name:       config.SharedScopeName,
-				IsShared:   true,
-				Inherited:  sharedInherited,
-				LeafConfig: sharedLeaf,
-			})
 		}
 	} else {
 		wb.Scopes = []config.WorkbenchScope{{Name: config.DefaultUnitName, Install: true, LeafConfig: ctx.Config, DerivedOptions: ctx.DerivedOptions()}}

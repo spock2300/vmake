@@ -30,8 +30,8 @@ func benchEvalInput() EvalInput {
 	}
 	return EvalInput{
 		Tiers: []ConfigTier{
-			{Source: ProvenanceShared, Config: &ConfigFile{Version: ConfigVersion, Entries: map[string]*EntryConfig{
-				"//mid": {Options: map[string]any{"level": "shared"}},
+			{Source: ProvenanceExtends, Config: &ConfigFile{Version: ConfigVersion, Entries: map[string]*EntryConfig{
+				"//mid": {Options: map[string]any{"level": "base"}},
 			}}},
 			{Source: ProvenanceUnit, Config: cfg},
 		},

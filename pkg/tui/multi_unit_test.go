@@ -631,124 +631,18 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 	}
 }
 
-func TestMultiUnitSharedProvenanceAndCommitPreservesShared(t *testing.T) {
-	root := t.TempDir()
-	cfgPath := filepath.Join(root, "configs", "prod.json")
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0755); err != nil {
-		t.Fatal(err)
-	}
-	cfgJSON := `{
-  "version": "1",
-  "shared": {
-    "entries": {
-      "//common": { "options": { "algo": "ecdsa" } }
-    }
-  },
-  "units": {
-    "boot": { "root": "//boot", "install": false },
-    "app":  { "root": "//app", "entries": { "//common": { "options": { "algo": "ed25519" } } } }
-  }
-}`
-	if err := os.WriteFile(cfgPath, []byte(cfgJSON), 0644); err != nil {
-		t.Fatal(err)
-	}
-	leaf, err := config.Load(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := config.ResolveProjectConfig(root, cfgPath, leaf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none")
-	bootU := resolved.UnitMap["boot"]
-	appU := resolved.UnitMap["app"]
-	rootWB := &config.Workbench{
-		Packages: []config.WorkbenchPackage{
-			{Name: "//boot"},
-			{Name: "//app"},
-			{Name: "//common"},
-		},
-		GlobalOptions: map[string]*api.Option{},
-		Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}, "//common": {"algo": algoDef}},
-		ConfigFile:    "configs/prod.json",
-		MultiUnit:     true,
-		Resolved:      resolved,
-		LeafConfig:    leaf.Clone(),
-		Scopes: []config.WorkbenchScope{
-			{
-				Name:           "boot",
-				Install:        false,
-				Roots:          []string{"//boot"},
-				Inherited:      bootU.Inherited,
-				LeafConfig:     bootU.Leaf,
-				FocusActive:    true,
-				InitialPreview: config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true, "//common": true}},
-			},
-			{
-				Name:           "app",
-				Install:        true,
-				Roots:          []string{"//app"},
-				Inherited:      appU.Inherited,
-				LeafConfig:     appU.Leaf,
-				FocusActive:    true,
-				InitialPreview: config.Preview{Roots: []string{"//app"}, ActivePackages: map[string]bool{"//app": true, "//common": true}},
-			},
-		},
-	}
-
-	m := NewModel(Input{Workbench: rootWB, WorkDir: root})
-	m.language = languageEnglish
-	m.width = 120
-	m.height = 30
-
-	if m.ActiveScopeName() != "boot" {
-		t.Fatalf("initial ActiveScopeName = %q, want boot", m.ActiveScopeName())
-	}
-	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
-		t.Fatalf("boot //common:algo provenance = %q, want [shared]", badge)
-	}
-
-	m.SwitchScope(1)
-	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[unit]" {
-		t.Fatalf("app //common:algo provenance = %q, want [unit]", badge)
-	}
-	m.selectedPkg = "//common"
-	m.resetOptionToDefault("algo")
-	if got := m.getValue("algo"); got != "none" {
-		t.Fatalf("reverted algo = %v, want the default none (masked)", got)
-	}
-	m.saved = true
-	committed, err := m.result().Commit(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if committed.Shared == nil || committed.Shared.Entries["//common"].Options["algo"] != "ecdsa" {
-		t.Fatalf("expected shared section preserved, got %+v", committed.Shared)
-	}
-	if appUnit := committed.Units["app"]; appUnit == nil || appUnit.Entries["//common"] == nil {
-		t.Fatal("expected the reverted option to be masked in the app leaf")
-	} else if v, exists := appUnit.Entries["//common"].Options["algo"]; !exists || v != nil {
-		t.Fatalf("reverted algo = %v (exists %v), want an explicit null mask", v, exists)
-	}
-}
-
-func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T) {
+func TestMultiUnitExtendsProvenanceCrossScopeBrowseAndCommitMask(t *testing.T) {
 	root := t.TempDir()
 	basePath := filepath.Join(root, "configs", "base.json")
 	prodPath := filepath.Join(root, "configs", "prod.json")
-	otherPath := filepath.Join(root, "configs", "other.json")
 	if err := os.MkdirAll(filepath.Dir(basePath), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(basePath, []byte(`{
   "version": "1",
-  "shared": {
-    "entries": { "//common": { "options": { "algo": "ecdsa" } } }
-  },
   "units": {
-    "boot": { "root": "//boot", "install": false },
-    "app":  { "root": "//app", "install": false },
+    "boot": { "root": "//boot", "install": false, "entries": { "//common": { "options": { "algo": "ecdsa" } } } },
+    "app":  { "root": "//app", "install": false, "entries": { "//common": { "options": { "algo": "ecdsa" } } } },
     "fw":   { "root": "//fw", "install": true }
   }
 }`), 0644); err != nil {
@@ -760,17 +654,8 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
   "extends": "base",
   "units": {
     "boot": {},
-    "app":  {},
+    "app":  { "entries": { "//common": { "options": { "algo": "ed25519" } } } },
     "fw":   {}
-  }
-}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(otherPath, []byte(`{
-  "version": "1",
-  "description": "Other profile",
-  "units": {
-    "fw": { "root": "//fw", "install": true }
   }
 }`), 0644); err != nil {
 		t.Fatal(err)
@@ -778,31 +663,18 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 	if _, err := config.UseProjectConfig(root, "prod"); err != nil {
 		t.Fatal(err)
 	}
-
 	resolved, _, err := config.LoadResolvedProjectWithOverride(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none").SetDescription("Signing algorithm")
-	otaDef := (&api.Option{}).SetType(api.OptionBool).SetDefault(false).SetDescription("Enable OTA")
 	verDef := (&api.Option{}).SetType(api.OptionString).SetDefault("1.0").SetDescription("Bundle version")
 
 	wb := &config.Workbench{
-		Packages: []config.WorkbenchPackage{
-			{Name: "//boot"},
-			{Name: "//app"},
-			{Name: "//fw"},
-			{Name: "//common"},
-		},
-		PackageDescriptions: map[string]string{
-			"//boot":   "Bootloader stage",
-			"//app":    "Application image",
-			"//fw":     "Firmware bundler",
-			"//common": "Shared crypto policy",
-		},
+		Packages: []config.WorkbenchPackage{{Name: "//boot"}, {Name: "//app"}, {Name: "//fw"}, {Name: "//common"}},
 		Options: map[string]map[string]*api.Option{
 			"//boot":   {},
-			"//app":    {"ota": otaDef},
+			"//app":    {},
 			"//fw":     {"ver": verDef},
 			"//common": {"algo": algoDef},
 		},
@@ -813,16 +685,6 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 		MultiUnit:  true,
 		Resolved:   resolved,
 		LeafConfig: resolved.Leaf.Clone(),
-		RefreshUnitActivity: func(next *config.ResolvedProjectConfig) (map[string]bool, map[string][]string) {
-			otaOn := false
-			if u := next.UnitMap["app"]; u != nil && u.Config.Entries["//app"] != nil {
-				otaOn, _ = u.Config.Entries["//app"].Options["ota"].(bool)
-			}
-			if otaOn {
-				return map[string]bool{}, map[string][]string{"boot": {"fw"}, "app": {"fw"}}
-			}
-			return map[string]bool{"boot": true}, map[string][]string{"app": {"fw"}}
-		},
 		Scopes: []config.WorkbenchScope{
 			{
 				Name:            "boot",
@@ -851,17 +713,11 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 				CompilerIndependent: true,
 				Install:             true,
 				Roots:               []string{"//fw"},
-				AllowedPackages:     map[string]bool{"//fw": true, "//common": true},
+				AllowedPackages:     map[string]bool{"//fw": true},
 				Inherited:           resolved.UnitMap["fw"].Inherited,
 				LeafConfig:          resolved.UnitMap["fw"].Leaf,
 				FocusActive:         true,
-				InitialPreview:      config.Preview{Roots: []string{"//fw"}, ActivePackages: map[string]bool{"//fw": true, "//common": true}},
-			},
-			{
-				Name:       config.SharedScopeName,
-				IsShared:   true,
-				Inherited:  resolved.Shared.Inherited,
-				LeafConfig: resolved.Shared.Leaf,
+				InitialPreview:      config.Preview{Roots: []string{"//fw"}, ActivePackages: map[string]bool{"//fw": true}},
 			},
 		},
 	}
@@ -882,76 +738,37 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 		t.Fatalf("initial ActiveScopeName = %q, want app", m.ActiveScopeName())
 	}
 	if m.MultiUnitScopeCount() != 3 {
-		t.Fatalf("MultiUnitScopeCount = %d, want 3 (no separate shared tab)", m.MultiUnitScopeCount())
+		t.Fatalf("MultiUnitScopeCount = %d, want 3", m.MultiUnitScopeCount())
 	}
-	if strings.Contains(stripAnsi(m.View()), ":shared]") {
-		t.Fatalf("top bar must not expose [shared] as a unit tab:\n%s", stripAnsi(m.View()))
-	}
-	if idx := m.findFlatPkg("//common"); idx < 0 {
-		t.Fatalf("//common must remain visible in [app] tree")
+	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[unit]" {
+		t.Fatalf("app //common:algo provenance = %q, want [unit]", badge)
 	}
 
-	m.selectedPkg = "//common"
-	m.buildOptionItems()
-	m.setValue("algo", "ed25519")
-	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
-		t.Fatalf("app provenance after in-place shared edit = %q, want [shared]", badge)
-	}
-	m.SwitchScope(0) // boot
-	if m.ActiveScopeName() != "boot" {
-		t.Fatalf("ActiveScopeName = %q, want boot", m.ActiveScopeName())
-	}
-	if got := m.ed().Get("//common", "algo"); got != "ed25519" {
-		t.Fatalf("boot did not see live in-place shared edit: got %v, want ed25519", got)
+	m.SwitchScope(0)
+	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[extends]" {
+		t.Fatalf("boot //common:algo provenance = %q, want [extends]", badge)
 	}
 
 	m.SwitchScope(2)
-	if m.ActiveScopeName() != "fw" {
-		t.Fatalf("ActiveScopeName = %q, want fw", m.ActiveScopeName())
-	}
 	if m.findFlatPkg(GlobalPkgName) >= 0 {
 		t.Fatalf("compiler-independent unit fw must omit Global node")
 	}
 
-	m.SwitchScope(1)
-	m.selectedPkg = "//common"
-	m.buildOptionItems()
-	m.toggleOptionWriteScope("algo")
-	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[unit]" {
-		t.Fatalf("after w toggle to unit, provenance = %q, want [unit]", badge)
-	}
-	m.setValue("algo", "none")
-	if got := m.sess().Scope("boot").Get("//common", "algo"); got != "ed25519" {
-		t.Fatalf("unit-only edit leaked to boot: got %v, want ed25519", got)
-	}
-	m.toggleOptionWriteScope("algo")
-	if badge := m.optionProvenanceBadge("//common", "algo"); badge != "[shared]" {
-		t.Fatalf("after w toggle back to shared, provenance = %q, want [shared]", badge)
-	}
-	if got := m.sess().Scope("boot").Get("//common", "algo"); got != "none" {
-		t.Fatalf("promoting back to shared did not sync boot: got %v, want none", got)
-	}
-	m.setValue("algo", "ed25519")
-
 	m.Update(keyRunes("/"))
 	m.Update(keyRunes("optimization"))
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.filterActive || m.filterInput != "optimization" {
-		t.Fatalf("expected multi-match browse mode, active=%v input=%q", m.filterActive, m.filterInput)
-	}
 	if len(m.flat) != 2 {
 		t.Fatalf("expected optimization in 2 compiler units (app, boot) omitting compiler-independent fw, got %d", len(m.flat))
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.ActiveScopeName() != "boot" || m.selectedPkg != GlobalPkgName {
-		t.Fatalf("browse Enter landed on scope=%q pkg=%q, want boot Global", m.ActiveScopeName(), m.selectedPkg)
-	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 
-	m.SwitchScope(1) // app
+	m.SwitchScope(1)
 	m.selectedPkg = "//common"
 	m.buildOptionItems()
 	m.resetOptionToDefault("algo")
+	if got := m.getValue("algo"); got != "none" {
+		t.Fatalf("reverted algo = %v, want default none (masked)", got)
+	}
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	if !m.saved {
 		t.Fatalf("Ctrl+S did not save draft (err=%v)", m.saveError)
@@ -961,137 +778,7 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(prodSaved), `"algo": null`) {
-		t.Fatalf("expected null mask in saved prod.json shared section:\n%s", prodSaved)
-	}
-}
-
-func TestDirectSharedClearResetAndExtendsWriteScopeGuard(t *testing.T) {
-	root := t.TempDir()
-	skuPath := filepath.Join(root, "configs", "sku.json")
-	directPath := filepath.Join(root, "configs", "direct.json")
-	if err := os.MkdirAll(filepath.Dir(skuPath), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(skuPath, []byte(`{
-  "version": "1",
-  "entries": { "//app": { "options": { "sku_opt": "from-sku" } } }
-}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(directPath, []byte(`{
-  "version": "1",
-  "shared": {
-    "entries": { "//common": { "options": { "tag": "v1" } } }
-  },
-  "units": {
-    "boot": { "root": "//boot", "install": false },
-    "app":  { "root": "//app", "extends": "sku", "install": true }
-  }
-}`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := config.UseProjectConfig(root, "direct"); err != nil {
-		t.Fatal(err)
-	}
-	resolved, _, err := config.LoadResolvedProjectWithOverride(root, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tagDef := (&api.Option{}).SetType(api.OptionString).SetDefault("v0")
-	skuDef := (&api.Option{}).SetType(api.OptionString).SetDefault("default-sku")
-
-	wb := &config.Workbench{
-		Packages: []config.WorkbenchPackage{{Name: "//boot"}, {Name: "//app"}, {Name: "//common"}},
-		Options: map[string]map[string]*api.Option{
-			"//boot":   {},
-			"//app":    {"sku_opt": skuDef},
-			"//common": {"tag": tagDef},
-		},
-		ConfigFile: "configs/direct.json",
-		MultiUnit:  true,
-		Resolved:   resolved,
-		LeafConfig: resolved.Leaf.Clone(),
-		Scopes: []config.WorkbenchScope{
-			{
-				Name:            "boot",
-				Install:         false,
-				Roots:           []string{"//boot"},
-				AllowedPackages: map[string]bool{"//boot": true, "//common": true},
-				Inherited:       resolved.UnitMap["boot"].Inherited,
-				LeafConfig:      resolved.UnitMap["boot"].Leaf,
-				FocusActive:     true,
-				InitialPreview:  config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true, "//common": true}},
-			},
-			{
-				Name:            "app",
-				Install:         true,
-				Roots:           []string{"//app"},
-				Extends:         "sku",
-				AllowedPackages: map[string]bool{"//app": true, "//common": true},
-				Inherited:       resolved.UnitMap["app"].Inherited,
-				LeafConfig:      resolved.UnitMap["app"].Leaf,
-				FocusActive:     true,
-				InitialPreview:  config.Preview{Roots: []string{"//app"}, ActivePackages: map[string]bool{"//app": true, "//common": true}},
-			},
-			{
-				Name:       config.SharedScopeName,
-				IsShared:   true,
-				Inherited:  resolved.Shared.Inherited,
-				LeafConfig: resolved.Shared.Leaf,
-			},
-		},
-	}
-
-	m := NewModel(Input{Workbench: wb, WorkDir: root})
-	m.language = languageEnglish
-	m.width = 120
-	m.height = 32
-
-	m.selectedPkg = "//common"
-	m.buildOptionItems()
-	if !m.ed().TargetsShared("//common", "tag") {
-		t.Fatalf("expected direct shared option //common:tag to target shared initially")
-	}
-	m.resetOptionToDefault("tag")
-	if got := m.ed().Get("//common", "tag"); got != "v0" {
-		t.Fatalf("after R clear on direct shared option, got %v, want default v0", got)
-	}
-	if !m.ed().TargetsShared("//common", "tag") {
-		t.Fatalf("TargetsShared must stay true after R clear on direct shared baseline option")
-	}
-	if !m.ed().IsEffectiveModified("//common", "tag") {
-		t.Fatalf("IsEffectiveModified must stay true after R clear on direct shared baseline option")
-	}
-	m.resetOption("tag")
-	if got := m.ed().Get("//common", "tag"); got != "v1" {
-		t.Fatalf("after r reset on direct shared option, got %v, want baseline v1", got)
-	}
-	if m.ed().IsEffectiveModified("//common", "tag") {
-		t.Fatalf("IsEffectiveModified must be false after r reset back to baseline")
-	}
-
-	m.SwitchScope(1)
-	if m.ActiveScopeName() != "app" {
-		t.Fatalf("ActiveScopeName = %q, want app", m.ActiveScopeName())
-	}
-	m.selectedPkg = "//app"
-	m.buildOptionItems()
-	if badge := m.optionProvenanceBadge("//app", "sku_opt"); badge != "[extends]" {
-		t.Fatalf("sku_opt provenance = %q, want [extends]", badge)
-	}
-	_, hint := m.optionProvenanceDetail("//app", "sku_opt")
-	if strings.Contains(hint, "w:") {
-		t.Fatalf("extends-bound option must not advertise w promote-to-shared hint: got %q", hint)
-	}
-	m.toggleOptionWriteScope("sku_opt")
-	if m.ed().TargetsShared("//app", "sku_opt") {
-		t.Fatalf("extends-bound option must not switch write scope to shared")
-	}
-	if m.sess().Scope(config.SharedScopeName).HasChanges() {
-		t.Fatalf("rejected w toggle on extends-bound option polluted shared scope")
-	}
-	if !strings.Contains(m.statusNotice, "extends") {
-		t.Fatalf("expected statusNotice explaining extends precedence, got %q", m.statusNotice)
+		t.Fatalf("expected null mask in saved prod.json app unit:\n%s", prodSaved)
 	}
 }
 

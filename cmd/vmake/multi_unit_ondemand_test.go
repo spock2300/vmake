@@ -140,28 +140,18 @@ func Main(p *api.Package) {
 `,
 		"configs/default.json": `{
   "version": "1",
-  "shared": {
-    "entries": {
-      "//shared_cfg": { "options": { "mode": "direct" } }
-    }
-  },
   "units": {
     "boot":     { "root": "//boot", "install": false, "entries": { "//boot": { "options": { "rescue": true } } } },
-    "app":      { "root": "//app", "install": false },
+    "app":      { "root": "//app", "install": false, "entries": { "//shared_cfg": { "options": { "mode": "direct" } } } },
     "firmware": { "root": "//firmware", "install": true }
   }
 }
 `,
 		"configs/bad_inactive_opt.json": `{
   "version": "1",
-  "shared": {
-    "entries": {
-      "//shared_cfg": { "options": { "mode": "direct" } }
-    }
-  },
   "units": {
     "boot":     { "root": "//boot", "install": false, "entries": { "//boot": { "options": { "typo_opt": true } } } },
-    "app":      { "root": "//app", "install": false },
+    "app":      { "root": "//app", "install": false, "entries": { "//shared_cfg": { "options": { "mode": "direct" } } } },
     "firmware": { "root": "//firmware", "install": true }
   }
 }
@@ -398,6 +388,9 @@ func Main(p *api.Package) {
 			return
 		}
 		ctx.RequireUnit("app")
+		if ctx.HasOption("@boot://boot", "rescue") && !ctx.IsExplicit("@boot://boot", "rescue") {
+			ctx.SetDefault("@boot://boot", "rescue", true)
+		}
 		staged := ctx.String("bootloader") != "none"
 		if staged && ctx.Bool("ota") {
 			if ctx.HasOption("@app://sys", "ota") && !ctx.IsExplicit("@app://sys", "ota") {
@@ -572,6 +565,10 @@ func Main(p *api.Package) {
 	if code != 0 || !strings.Contains(stdout, `"@firmware://firmware"`) {
 		t.Fatalf("inspect --unit app lost @firmware://firmware derivation: code=%d\nout=%s\nerr=%s", code, stdout, stderr)
 	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets", "--unit", "boot")
+	if code != 0 || !strings.Contains(stdout, `"rescue": true`) || !strings.Contains(stdout, `"@firmware://firmware"`) {
+		t.Fatalf("inspect --unit boot while inactive lost @firmware://firmware seed: code=%d\nout=%s\nerr=%s", code, stdout, stderr)
+	}
 
 	// 5. Live TUI workbench: opens on [1:firmware], switching to [3:boot ○] shows white-box banner and pressing E enables [3:boot ●] + derives @app //sys:ota!
 	cli := NewApp(os.Stdout, os.Stderr, runEnv{VmakeDir: state})
@@ -593,17 +590,23 @@ func Main(p *api.Package) {
 	if got := m.ActiveScopeName(); got != "firmware" {
 		t.Fatalf("initial TUI scope = %q, want firmware", got)
 	}
-	// Switch directly to [3:boot ○] and verify white-box banner + 1-key E activation!
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
-	m = *updated.(*tui.Model)
+	// Switch directly to [3:boot ○], navigate down to //boot, and verify white-box banner + @firmware:firmware seed + 1-key E activation!
+	for _, msg := range []tea.Msg{
+		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")},
+		tea.KeyMsg{Type: tea.KeyDown},
+		tea.KeyMsg{Type: tea.KeyDown},
+	} {
+		updated, _ := m.Update(msg)
+		m = *updated.(*tui.Model)
+	}
 	if got := m.ActiveScopeName(); got != "boot" {
 		t.Fatalf("TUI scope after '3' = %q, want boot", got)
 	}
 	vBootInactive := ansi.Strip(m.View())
-	if !strings.Contains(vBootInactive, "boot ○") || !strings.Contains(vBootInactive, "@firmware") || !strings.Contains(vBootInactive, "firmware:bootloader = bundled") {
-		t.Fatalf("expected white-box inactive banner naming '@firmware firmware:bootloader = bundled':\n%s", vBootInactive)
+	if !strings.Contains(vBootInactive, "boot ○") || !strings.Contains(vBootInactive, "@firmware") || !strings.Contains(vBootInactive, "firmware:bootloader = bundled") || !strings.Contains(vBootInactive, "@firmware:firmware") {
+		t.Fatalf("expected white-box inactive banner and @firmware:firmware derived seed on [3:boot ○]:\n%s", vBootInactive)
 	}
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("E")})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("E")})
 	m = *updated.(*tui.Model)
 	vBootActive := ansi.Strip(m.View())
 	if !strings.Contains(vBootActive, "boot ●") {

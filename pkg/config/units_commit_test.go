@@ -16,15 +16,15 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "0").SetValues("0", "2", "3", "s"),
 	}
 
-	shared := newConfigFile()
-	shared.SetOption("common", "algo", "ecdsa")
+	extendsCommon := newConfigFile()
+	extendsCommon.SetOption("common", "algo", "ecdsa")
 	extendsApp := newConfigFile()
 	extendsApp.SetOption("", api.OptimizationOptionName, "2")
+	extendsApp.SetOption("common", "algo", "ecdsa")
 
 	leaf := newConfigFile()
 	leaf.HasUnitsField = true
 	leaf.Description = "leaf"
-	leaf.Shared = &SharedConfig{Entries: map[string]*EntryConfig{"common": {Options: map[string]any{"algo": "ecdsa"}}}}
 	leaf.SetUnitOption("app", "", api.OptimizationOptionName, "0")
 	leaf.SetUnitOption("app", "app", "debug", true)
 	leaf.SetUnitOption("app", "common", "algo", "ed25519")
@@ -45,7 +45,6 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 					Name:    "app",
 					Install: true,
 					Inherited: []ConfigTier{
-						{Source: ProvenanceShared, Config: shared.Clone()},
 						{Source: ProvenanceExtends, Config: extendsApp.Clone()},
 					},
 					LeafConfig: unitToConfigFile(leaf.Units["app"]),
@@ -54,7 +53,7 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 					Name:    "bootloader",
 					Install: false,
 					Inherited: []ConfigTier{
-						{Source: ProvenanceShared, Config: shared.Clone()},
+						{Source: ProvenanceExtends, Config: extendsCommon.Clone()},
 					},
 					LeafConfig: unitToConfigFile(leaf.Units["bootloader"]),
 				},
@@ -62,7 +61,7 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		})
 	}
 
-	t.Run("explicit unit edit keeps other units and shared intact", func(t *testing.T) {
+	t.Run("explicit unit edit keeps other units intact", func(t *testing.T) {
 		s := newMultiSession()
 		app := s.Scope("app")
 		app.Set(GlobalScope, api.OptimizationOptionName, "3")
@@ -80,9 +79,6 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		}
 		if out.Units["bootloader"].Global.Options[api.OptimizationOptionName] != "s" {
 			t.Fatalf("bootloader optimization = %+v, want s", out.Units["bootloader"].Global)
-		}
-		if out.Shared == nil || out.Shared.Entries["common"].Options["algo"] != "ecdsa" {
-			t.Fatalf("shared section was not preserved: %+v", out.Shared)
 		}
 	})
 
@@ -128,7 +124,7 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 		boot := s.Scope("bootloader")
 
 		st := boot.State("common", "algo")
-		if st.Value != "ecdsa" || st.Provenance != ProvenanceShared || st.LeafExplicit {
+		if st.Value != "ecdsa" || st.Provenance != ProvenanceExtends || st.LeafExplicit {
 			t.Fatalf("initial boot algo state = %+v", st)
 		}
 

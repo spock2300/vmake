@@ -359,7 +359,7 @@ func (m *Model) pkgHasModified(pkgName string) bool {
 }
 
 func (m *Model) pkgModifiedCount(pkgName string) int {
-	return m.ed().EffectivePkgModifiedCount(pkgName)
+	return m.ed().PkgModifiedCount(pkgName)
 }
 
 func (m *Model) countVisibleOptions(pkgName string, pred func(name string, opt *api.Option) bool) int {

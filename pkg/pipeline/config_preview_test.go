@@ -319,7 +319,7 @@ func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := config.NewSession(ctx.Workspace().Workbench().SessionInput())
-	if all.Scope("default") != nil || all.Scope(config.SharedScopeName) == nil || len(all.Scopes()) != 3 {
+	if all.Scope("default") != nil || len(all.Scopes()) != 2 {
 		t.Errorf("all invalid: %v", all.Scopes())
 	}
 	all.SetDescription("not allowed")

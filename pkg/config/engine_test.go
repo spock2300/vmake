@@ -492,26 +492,17 @@ func TestConfigEngineTiersAndChipDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	appCfg := api.NewConfigContext("//app")
-	appCfg.Option("shared_opt").SetDefault("def")
 	appCfg.Option("ext_opt").SetDefault("def")
 	appCfg.Option("unit_opt").SetDefault("def")
 	appCfg.Option("cleared_opt").SetDefault("def")
 
 	tiers := []ConfigTier{
 		{
-			Source: ProvenanceShared,
+			Source: ProvenanceExtends,
 			Config: &ConfigFile{
 				Global: &GlobalConfig{Options: map[string]any{"optimization": "2"}},
 				Entries: map[string]*EntryConfig{
-					"//app": {Options: map[string]any{"shared_opt": "s", "ext_opt": "s", "cleared_opt": "s"}},
-				},
-			},
-		},
-		{
-			Source: ProvenanceExtends,
-			Config: &ConfigFile{
-				Entries: map[string]*EntryConfig{
-					"//app": {Options: map[string]any{"ext_opt": "e", "unit_opt": "e"}},
+					"//app": {Options: map[string]any{"ext_opt": "e", "unit_opt": "e", "cleared_opt": "e"}},
 				},
 			},
 		},
@@ -537,11 +528,8 @@ func TestConfigEngineTiersAndChipDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := ec.GlobalOption("optimization"); got.Value != "2" || got.Provenance != ProvenanceShared || !got.Explicit {
+	if got, _ := ec.GlobalOption("optimization"); got.Value != "2" || got.Provenance != ProvenanceExtends || !got.Explicit {
 		t.Fatalf("global optimization = %+v", got)
-	}
-	if got, _ := ec.PackageOption("//app", "shared_opt"); got.Value != "s" || got.Provenance != ProvenanceShared || !got.Explicit {
-		t.Fatalf("shared_opt = %+v", got)
 	}
 	if got, _ := ec.PackageOption("//app", "ext_opt"); got.Value != "e" || got.Provenance != ProvenanceExtends || !got.Explicit {
 		t.Fatalf("ext_opt = %+v", got)

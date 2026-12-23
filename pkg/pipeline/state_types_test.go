@@ -140,8 +140,8 @@ func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 	}
 	ws := ctx.Workspace()
 	ws.Close()
-	if sess := ws.ConfigSession(); sess == nil || len(sess.Scopes()) != 3 || sess.Scope(config.SharedScopeName) == nil {
-		t.Fatalf("ConfigSession scopes = %v, want 3 (unit_a, unit_b, shared)", sess)
+	if sess := ws.ConfigSession(); sess == nil || len(sess.Scopes()) != 2 || sess.Scope("unit_a") == nil || sess.Scope("unit_b") == nil {
+		t.Fatalf("ConfigSession scopes = %v, want 2 (unit_a, unit_b)", sess)
 	}
 
 	plan, err := BuildMultiUnitPlan(ctx, BuildOptions{

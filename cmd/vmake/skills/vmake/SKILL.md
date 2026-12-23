@@ -68,10 +68,9 @@ vmake build -j 8 -i                    # Parallel compile (-j0 = CPU count) + in
 vmake rebuild                          # Clean + build
 vmake test                             # Build & run native test targets (cross: vmake build --tests)
 vmake config --set //:opt=val          # Save in a file without a top-level units field
-vmake config --set @app://lib:opt=val  # Files with units require @unit: or @shared:
-vmake config --set @shared://lib:opt=v # Save in top-level shared defaults of a multi-unit file
+vmake config --set @app://lib:opt=val  # Files with units require @unit:
 vmake config --unset @app://lib:opt    # Clear the override and mask inherited values
-vmake build -i -s @app://lib:opt=val   # Override for this build only (-s @shared:... also supported)
+vmake build -i -s @app://lib:opt=val   # Override for this build only (unprefixed broadcasts across matching units)
 vmake config check --all               # Validate all tracked profiles under configs/
 vmake config explain //lib             # Why is a package active or inactive?
 vmake config explain //lib --goal active --check --json  # Read-only suggestions for a single unit

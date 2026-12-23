@@ -715,10 +715,6 @@ func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if item, ok := layout.optionAt(m.optCursor); ok {
 			m.resetOptionToDefault(item.Name)
 		}
-	case "w":
-		if item, ok := layout.optionAt(m.optCursor); ok {
-			m.toggleOptionWriteScope(item.Name)
-		}
 	case "?", "d":
 		if item, ok := layout.optionAt(m.optCursor); ok {
 			m.openDetailOverlay(item)
@@ -1002,24 +998,18 @@ func (m *Model) inactiveUnitBannerText() (string, bool) {
 	), true
 }
 
-func applyScopeOptionEdit(sc *config.ScopeSession, pkg, name string, val any) bool {
+func applyScopeOptionEdit(sc *config.ScopeSession, pkg, name string, val any) {
 	if sc == nil {
-		return false
+		return
 	}
-	wroteShared := sc.TargetsShared(pkg, name)
-	targetEd := sc
-	if wroteShared {
-		targetEd = sc.SharedScope()
-	}
-	st := targetEd.State(pkg, name)
+	st := sc.State(pkg, name)
 	isGlobal := pkg == GlobalPkgName || pkg == ""
 	chipGlobal := isGlobal && (name == api.ToolchainOptionName || name == api.TargetOSOptionName || name == api.TargetTripleOptionName)
 	if !st.HasInherited && !chipGlobal && !st.BaselineExplicit && config.SameValue(val, st.Baseline) {
-		sc.EditReset(pkg, name)
+		sc.Reset(pkg, name)
 	} else {
-		sc.EditSet(pkg, name, val)
+		sc.Set(pkg, name, val)
 	}
-	return wroteShared
 }
 
 func (m *Model) activateOrLocateInactiveUnit() bool {
@@ -1042,11 +1032,8 @@ func (m *Model) activateOrLocateInactiveUnit() bool {
 				snap.RefreshUnitActivity()
 				if sc := snap.Scope(unitName); sc != nil && (!sc.InactiveUnit() || !snap.HasUnitActivityRefresher()) {
 					caller := m.sess().Scope(act.CallerUnit)
-					wroteShared := applyScopeOptionEdit(caller, act.Package, act.Option, act.Target)
+					applyScopeOptionEdit(caller, act.Package, act.Option, act.Target)
 					_, _ = caller.RefreshPreview()
-					if wroteShared {
-						m.refreshSiblingPreviews()
-					}
 					m.sess().RefreshUnitActivity()
 					m.refreshConditions()
 					m.saved = false
@@ -1500,7 +1487,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			if m.ed() != nil && m.ed().InactiveUnit() && len(m.sess().InactiveUnitActivators(m.ed().Name())) > 0 {
 				entries = append(entries, helpEntry{"E", m.text(textEnableUnitKey)})
 			}
-			entries = append(entries, helpEntry{"w", m.text(textToggleWriteScope)}, helpEntry{"<>/1-9", m.text(textSwitchScope)})
+			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
 		}
 		if m.projectHasAdvancedOptions() {
 			entries = append(entries, helpEntry{"a", m.text(textAllOptions)})

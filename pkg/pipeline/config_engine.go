@@ -176,14 +176,19 @@ func collectNodeConfigureDeps(
 
 	var reqUnits []string
 	reqUnitSet := make(map[string]bool)
+	declaredUnitSet := make(map[string]bool)
 	unitReachableCache := make(map[string]map[string]bool)
+	for _, req := range unitReqs {
+		for _, u := range req.Units {
+			if u != "" && u != ctx.unitName {
+				declaredUnitSet[u] = true
+			}
+		}
+	}
 
 	validateRequiredUnit := func(u string) error {
 		if ctx.unitName == "" || ctx.peerUnits == nil {
 			return fmt.Errorf("RequireUnit is only valid in multi-unit configurations")
-		}
-		if u == config.SharedScopeName {
-			return fmt.Errorf("cannot require shared scope %q as a build unit", u)
 		}
 		if u == ctx.unitName {
 			return fmt.Errorf("unit %q cannot require itself", u)
@@ -220,7 +225,7 @@ func collectNodeConfigureDeps(
 		return nil, reqUnits, nil, nil
 	}
 
-	resolveCrossTarget := func(dep string) (string, string, map[string]*api.Option, error) {
+	resolveCrossTarget := func(dep string, allowMissingDeclaredPeer bool) (string, string, map[string]*api.Option, error) {
 		if ctx.unitName == "" || ctx.peerUnits == nil {
 			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps cross-unit target %q is only valid in multi-unit configurations", name, dep)
 		}
@@ -231,11 +236,14 @@ func collectNodeConfigureDeps(
 		if !ok || targetUnit == "" || rawPkg == "" {
 			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps invalid cross-unit package reference %q (expected @<unit>:<package>)", name, dep)
 		}
-		if !reqUnitSet[targetUnit] {
-			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps cannot target unit %q without calling ctx.RequireUnit(%q) first", name, targetUnit, targetUnit)
+		if !reqUnitSet[targetUnit] && !declaredUnitSet[targetUnit] {
+			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps cannot target unit %q without calling ctx.RequireUnit(%q) or ctx.RequireUnitIf(..., %q) first", name, targetUnit, targetUnit, targetUnit)
 		}
 		peer := ctx.peerUnits[targetUnit]
 		if peer == nil {
+			if allowMissingDeclaredPeer && !reqUnitSet[targetUnit] && declaredUnitSet[targetUnit] {
+				return "", "", nil, nil
+			}
 			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps unknown build unit %q", name, targetUnit)
 		}
 		reach := unitReachableCache[targetUnit]
@@ -286,7 +294,10 @@ func collectNodeConfigureDeps(
 		var targetOpts map[string]*api.Option
 		var err error
 		if strings.HasPrefix(depPkg, "@") {
-			targetUnit, targetPkg, targetOpts, err = resolveCrossTarget(depPkg)
+			targetUnit, targetPkg, targetOpts, err = resolveCrossTarget(depPkg, true)
+			if err == nil && targetPkg == "" {
+				return "", "", false, nil
+			}
 		} else {
 			targetPkg, targetOpts, err = resolveTarget(depPkg)
 		}
@@ -330,7 +341,7 @@ func collectNodeConfigureDeps(
 		var targetUnit, targetPkg string
 		var targetOpts map[string]*api.Option
 		if strings.HasPrefix(def.Dep, "@") {
-			targetUnit, targetPkg, targetOpts, err = resolveCrossTarget(def.Dep)
+			targetUnit, targetPkg, targetOpts, err = resolveCrossTarget(def.Dep, false)
 		} else {
 			targetPkg, targetOpts, err = resolveTarget(def.Dep)
 		}

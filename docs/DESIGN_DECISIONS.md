@@ -527,7 +527,7 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
 
 **安装前缀、路径与多 unit 事务。** `SetInstallDir`、`AddInstalls` 与 post-link 目的地只接受安装前缀内的相对斜杠路径；声明期与写入前统一经 `internal/fs.ResolveInstallDestination` 解析，拒绝越界、symlink/别名逃逸、FIFO/非普通文件、保留元数据路径与所有权标记伪造。安装先在同前缀临时区暂存并核对源/目标 SHA-256，再替换前缀；失败或中断保留上一版交付和 `manifest.json`，绝不部分提交。多 unit 只允许一个前缀和一次事务：CLI `--prefix` 覆盖全部包前缀，否则包的 `SetPrefix` 必须解析到同一默认前缀；只有单 unit 可把包重定向到另一个已验证的绝对外部前缀，且该前缀不随默认前缀清理/回滚。无 `--install` 的构建不发布 artifacts。
 
-**配置严格性与声明式目标校验。** 配置各层拒绝未知 JSON 字段、错误对象形状和无键条目；缺失或无效的 `-c/--config`、`.vmake/local.json` 游标或 `.vmake/project.json` 默认配置直接报错，不静默回退。`config check [--all]` 严格校验选项名/类型/枚举、包可达性和声明式目标声明（不再使用旧 dry-run 路径）；多 unit 按选中单元及上游依赖核对全局选项与键，显式 `@unit:` 全局选项必须在该单元生效，共享默认与广播只对匹配单元生效。显式空值遮断与继承差异由 `ConfigSession` 统一计算，保存失败或重载冲突保留草稿。
+**配置严格性与声明式目标校验。** 配置各层拒绝未知 JSON 字段、错误对象形状和无键条目；缺失或无效的 `-c/--config`、`.vmake/local.json` 游标或 `.vmake/project.json` 默认配置直接报错，不静默回退。`config check [--all]` 严格校验选项名/类型/枚举、包可达性和声明式目标声明（不再使用旧 dry-run 路径）；多 unit 按选中单元及上游依赖核对全局选项与键，显式 `@unit:` 全局选项必须在该单元生效，广播 `-s` 只对匹配单元生效。显式空值遮断与继承差异由 `ConfigSession` 统一计算，保存失败或重载冲突保留草稿。
 
 **测试隔离与 CI 门禁。** 测试 helper 与 `test_data/_snapshot` 为每次运行创建仓库外临时根与 `HOME`/`VMAKE_HOME`/`VMAKE_CACHE`/`TMPDIR`，清除 Git 定位变量并设置发现上限；`test_data/25_subpackage/setup.sh` 尊重传入的 `VMAKE_HOME`，只在该临时根注册/信任 `subtest` 仓库。Git 相关 fixture 必须初始化自己的仓库并核对 toplevel；外层仓库回归只在一次性外层仓库内放宽上限，逐项核对 branch/HEAD/index/哨兵内容，发现意外变化只保全证据并失败，不自动恢复。`.github/workflows/{ci,windows}.yml` 在首个编译/测试前调用 `scripts/ci_preflight.py` 设置外置临时根和 Go 缓存，捕获并校验源码 checkout 状态（兼容 detached），用 `scripts/ci_required_tests.py` 输出 skip 清单并强制 Issue 09 Git 边界回归、`TestURLReadsOrigin` 与 `TestManifestPathModuleRoundTrip` 必跑且不得跳过/缺失；Linux 另跑关键 fixture、snapshot 子集、race 核心包和 `scripts/coverage.sh` 原子覆盖门禁（记录总加权基线与 `pkg/kconfig`、`internal/scriptfs`、`pkg/pipeline` 关键文件、`cmd/vmake` cache/completion/update 文件阈值）。Windows workflow 触发为 PR/schedule/manual，保留 `TestDeclarePackageTargetsDeclarativeWiring` 的显式 skip 并记录阻塞原因，因缺少 `baseline-windows/` 暂不启用 snapshot 基线对比。相关实现见 Issues 01–09 及各自验证记录。
 
@@ -538,7 +538,7 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
 - 决策:
   1. 将 `Option.SetShowIf` 签名收敛为 `SetShowIf(api.Condition)`（`ShowIf() (Condition, bool)`），删除运行时闭包求值；新增 `Option.SetRange(min, max int)`（`Range() (int, int, bool)`）与 `ConfigContext.RejectIf(c api.Condition, reason string)`，在配置求值与校验阶段直接拦截。
   2. 移除 `vmake query`（含 `query targets`、`query config`）与 `vmake deps why`（修订 DD-39、DD-45 中的相关命令面）。
-  3. `vmake inspect` 直接消费 `EffectiveConfig` 的单一真源溯源，按需输出 `optionDefs.<opt>.{min, max, showIf}` 与 `packages[].{derivedFrom, explicitScope, rejectRules}`（`explicitScope` 投影为 `"unit" | "shared" | "cli"`）。
+  3. `vmake inspect` 直接消费 `EffectiveConfig` 的单一真源溯源，按需输出 `optionDefs.<opt>.{min, max, showIf}` 与 `packages[].{derivedFrom, explicitScope, rejectRules}`（`explicitScope` 投影为 `"unit" | "cli"`）。
 - 涉及代码: `pkg/api/{option,condition,context}.go`、`pkg/config/engine.go`、`pkg/pipeline/{inspect,loaded_workspace}.go`、`cmd/vmake/{root,deps_cmd,inspect_cmd}.go`
 
 ## DD-53: 根单元声明式跨单元依赖、自顶向下默认派生与未激活单元白盒启用
@@ -550,6 +550,15 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
   2. 多单元配置期从 `install: true` 交付根单元自顶向下求值（`--unit` 构建/巡检同样先注入来自根单元的跨单元派生项，`config check` 严格校验未激活单元的预配置选项，`inspect --no-targets` 无需 `OnBuild` 即可报告 `inactiveUnits`、`dependsOn`、`unitRequires` 与跨单元 `derivedFrom`）。
   3. 配置工作台与 TUI 将 `install: true` 交付根单元置顶并标注交付根属性；修改根单元选项时实时刷新子单元激活态与派生预览；切换到未激活子单元 `[unit ○]` 时白盒展示上游 `RequireUnitIf` 控制条件，支持 `E` 键或点击横幅在唯一无歧义条件下一步启用（复杂或多候选条件则跳转到上游控制选项并支持 `Esc` 返回）。
 - 涉及代码: `pkg/api/{condition,context,bind,script_methods}.go`、`pkg/config/{engine,impact,session,unit_activation,workbench}.go`、`pkg/pipeline/{static_facts,phases,config_engine,config_validate_multi_unit,stage_config,loaded_workspace,multi_unit,declarator,inspect,inspect_multi_unit,config_preview,config_workbench}.go`、`pkg/tui/{i18n,translations,layout,multi_unit,graph,app}.go`、`cmd/vmake/inspect_cmd.go`
+
+## DD-54: 退役顶层 `shared` / `@shared:`，收敛为唯一跨单元 DAG 配置机制
+
+- 状态: accepted（修订 ADR-0006 §3 与 ADR-0016 §2）
+- 背景: DD-53 引入根单元声明式 `RequireUnit` / `RequireUnitIf` 与自顶向下 `OnConfigureDeps` 跨单元 `SetDefault("@unit:pkg", ...)` 后，配置层同时保留了顶层 `"shared"` JSON 块、`@shared:` CLI 前缀、`ProvenanceShared`、工作台 `sharedPolicyPackages` 启发式写回以及 TUI `w` 写入域切换，形成双轨共享机制、双重溯源与领域泄漏。
+- 决策:
+  1. 彻底退役顶层 `"shared"` JSON 字段、`@shared:` CLI 前缀、`ProvenanceShared`、`SharedScope`、`sharedPolicyPackages` 与 TUI `w` 写入域切换，遇到遗留 `"shared"` 字段或 `@shared:` 参数直接 fail-closed 并提示迁移至根单元 `OnConfigureDeps` 或 `extends`。
+  2. 跨单元选项收敛为单一有向无环配置模型：`Default < Derived（含根单元 OnConfigureDeps 跨单元 SetDefault，同样注入 OnConfig RequireUnitIf 声明的未激活或 --unit 请求子单元） < Chip < Toolchain < Extends < Unit < Override`，`inspect` 的 `explicitScope` 收敛为 `"unit" | "cli"`。
+- 涉及代码: `pkg/config/{engine,units,store,workbench,session,session_changes,guidance,unit_activation}.go`、`pkg/pipeline/{config_engine,config_mutate,config_validate,config_workbench,loaded_workspace}.go`、`pkg/tui/*`、`cmd/vmake/{config,config_explain}.go`
 
 ## 已知限制 / 待议
 

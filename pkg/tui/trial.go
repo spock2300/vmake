@@ -108,7 +108,7 @@ func (m *Model) refreshConditions() {
 		return
 	}
 	for _, sc := range m.sess().Scopes() {
-		if sc != nil && !sc.IsShared() {
+		if sc != nil {
 			if v := m.guide.explain[sc.Name()]; v != nil {
 				v.Refresh(sc)
 			}

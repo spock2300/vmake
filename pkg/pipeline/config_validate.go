@@ -286,7 +286,7 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 			continue
 		}
 		if ctx.DepGraph != nil && ctx.DepGraph.Packages[pkgName] == nil {
-			if !strict || spec.EntryOnlyFromShared(pkgName) {
+			if !strict {
 				continue
 			}
 			if rel, ok := api.LocalRelPath(pkgName); ok && ctx.WorkDir != "" {
@@ -303,7 +303,7 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 			continue
 		}
 		if needed != nil && !needed.Has(pkgName) {
-			if !strict || spec.EntryOnlyFromShared(pkgName) {
+			if !strict {
 				continue
 			}
 			issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from %s", pkgName, unreachableLabel))

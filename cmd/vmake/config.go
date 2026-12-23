@@ -20,27 +20,26 @@ func (app *cliApp) newConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Edit the active build configuration or manage configuration files",
 		Long: `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.
-In the editor use Space to toggle optional modules (U to undo), w on an option to toggle @shared vs @unit write scope, u to list build units, F1 for help, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.
+In the editor use Space to toggle optional modules (U to undo), u to list build units, F1 for help, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.
 
 --set and --unset write to the selected configuration file (active or chosen with -c).
-With a top-level units field, prefix each edit with @unit: or @shared: even with one entry.
+With a top-level units field, prefix each edit with @unit: even with one entry.
 Omit the prefix in files without that field.
 
 Use vmake inspect --no-targets to read local option keys, choices, provenance and constraints.
 Use vmake config explain <pkg> to inspect package reachability and suggested edits.
 
-vmake build -i -s @app://lib:level=info      Override for one build and install
-vmake config --set @app://lib:level=info     Save the unit override
-vmake config --set @shared://lib:level=info  Save a cross-unit shared default
-vmake config --unset @app://lib:level        Clear it and mask inherited values`,
+vmake build -i -s @app://lib:level=info   Override for one build and install
+vmake config --set @app://lib:level=info  Save the unit override
+vmake config --unset @app://lib:level     Clear it and mask inherited values`,
 		Args: cobra.NoArgs,
 		Run:  app.runConfig,
 	}
 	addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil,
-		"Set an option ([pkg:]option=value, @unit:[pkg:]option=value, or @shared:[pkg:]option=value)")
+		"Set an option ([pkg:]option=value or @unit:[pkg:]option=value)")
 	cmd.Flags().StringArrayVarP(&unsetFlags, "unset", "u", nil,
-		"Clear an override and mask any inherited value ([pkg:]option, @unit:[pkg:]option, or @shared:[pkg:]option)")
+		"Clear an override and mask any inherited value ([pkg:]option or @unit:[pkg:]option)")
 	cmd.AddCommand(app.newConfigListCmd(), app.newConfigUseCmd(), app.newConfigCopyCmd(), app.newConfigDescribeCmd(), app.newConfigCheckCmd(), app.newConfigExplainCmd())
 	return cmd
 }
