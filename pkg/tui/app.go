@@ -257,6 +257,10 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.startDescriptionEdit()
 		}
 		return m, nil
+	case "E":
+		if m.activateOrLocateInactiveUnit() {
+			return m, nil
+		}
 	case "a":
 		m.toggleAdvanced()
 		return m, nil
@@ -397,6 +401,11 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.ed().DisabledReason() == "" && mouseLeftPress(msg) && s.descRow.contains(mx, my) {
 		m.startDescriptionEdit()
 		return m, nil
+	}
+	if m.ed().DisabledReason() == "" && mouseLeftPress(msg) && s.unitBanner.contains(mx, my) {
+		if m.activateOrLocateInactiveUnit() {
+			return m, nil
+		}
 	}
 	if mouseLeftPress(msg) && m.isMultiUnit() {
 		for _, tab := range s.scopeTabs {
@@ -954,11 +963,113 @@ func (m *Model) View() string {
 }
 
 func (m *Model) renderHeader() string {
-	header, _, _ := m.renderHeaderWithDesc(0, true)
+	header, _, _, _ := m.renderHeaderWithDesc(0, true)
 	return header
 }
 
-func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, dialogRect, []scopeTabHitbox) {
+func (m *Model) formatActivatorPkg(pkg string) string {
+	if pkg == "" || pkg == GlobalPkgName {
+		return m.text(textGlobal)
+	}
+	return shortPkgDisplayName(pkg, m.localPkgSet)
+}
+
+func (m *Model) inactiveUnitBannerText() (string, bool) {
+	if !m.isMultiUnit() || m.ed() == nil || !m.ed().InactiveUnit() {
+		return "", false
+	}
+	acts := m.sess().InactiveUnitActivators(m.ed().Name())
+	if len(acts) == 0 {
+		return m.text(textUnitInactiveBanner), false
+	}
+	act := acts[0]
+	pkgLabel := m.formatActivatorPkg(act.Package)
+	if len(acts) == 1 && act.AutoSet {
+		return m.textf(
+			textUnitInactiveAutoBanner,
+			act.CallerUnit,
+			pkgLabel,
+			act.Option,
+			formatValue(act.Target),
+			formatValue(act.Current),
+		), true
+	}
+	return m.textf(
+		textUnitInactiveJumpBanner,
+		act.CallerUnit,
+		pkgLabel,
+		act.Condition,
+	), true
+}
+
+func applyScopeOptionEdit(sc *config.ScopeSession, pkg, name string, val any) bool {
+	if sc == nil {
+		return false
+	}
+	wroteShared := sc.TargetsShared(pkg, name)
+	targetEd := sc
+	if wroteShared {
+		targetEd = sc.SharedScope()
+	}
+	st := targetEd.State(pkg, name)
+	isGlobal := pkg == GlobalPkgName || pkg == ""
+	chipGlobal := isGlobal && (name == api.ToolchainOptionName || name == api.TargetOSOptionName || name == api.TargetTripleOptionName)
+	if !st.HasInherited && !chipGlobal && !st.BaselineExplicit && config.SameValue(val, st.Baseline) {
+		sc.EditReset(pkg, name)
+	} else {
+		sc.EditSet(pkg, name, val)
+	}
+	return wroteShared
+}
+
+func (m *Model) activateOrLocateInactiveUnit() bool {
+	if !m.isMultiUnit() || m.ed() == nil || m.ed().DisabledReason() != "" || !m.ed().InactiveUnit() {
+		return false
+	}
+	unitName := m.ed().Name()
+	acts := m.sess().InactiveUnitActivators(unitName)
+	if len(acts) == 0 {
+		return false
+	}
+	act := acts[0]
+	if len(acts) == 1 && act.AutoSet {
+		snap := m.sess().Snapshot()
+		snapCaller := snap.Scope(act.CallerUnit)
+		if snapCaller != nil && snapCaller.DisabledReason() == "" {
+			applyScopeOptionEdit(snapCaller, act.Package, act.Option, act.Target)
+			_, _ = snapCaller.RefreshPreview()
+			if !snapCaller.HasBlockingError() {
+				snap.RefreshUnitActivity()
+				if sc := snap.Scope(unitName); sc != nil && (!sc.InactiveUnit() || !snap.HasUnitActivityRefresher()) {
+					caller := m.sess().Scope(act.CallerUnit)
+					wroteShared := applyScopeOptionEdit(caller, act.Package, act.Option, act.Target)
+					_, _ = caller.RefreshPreview()
+					if wroteShared {
+						m.refreshSiblingPreviews()
+					}
+					m.sess().RefreshUnitActivity()
+					m.refreshConditions()
+					m.saved = false
+					m.statusNotice = ""
+					return true
+				}
+			}
+		}
+	}
+	origin := guideOrigin{m.position(), unitName, m.guidePage()}
+	jumpPkg := act.Package
+	if jumpPkg == "" {
+		jumpPkg = GlobalPkgName
+	}
+	m.switchToScopeByName(act.CallerUnit)
+	if m.jumpToMatch(jumpPkg, act.Option) {
+		m.guide.back = append(m.guide.back, origin)
+		m.focusArea = 1
+	}
+	return true
+}
+
+func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, dialogRect, dialogRect, []scopeTabHitbox) {
 	title := titleStyle.Padding(0).Render("◆ " + m.text(textVMakeConfiguration))
 
 	var rightParts []string
@@ -1012,12 +1123,22 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 		}
 		headerContent = headerContent + "\n" + descLine
 	}
+	var unitBannerRect dialogRect
 	if includeDesc && hm.headerW > 0 && m.isMultiUnit() && m.ed() != nil && m.ed().InactiveUnit() {
-		banner := styleWarningBold.Render(truncateDisplay(m.text(textUnitInactiveBanner), hm.headerW))
+		bannerText, actionable := m.inactiveUnitBannerText()
+		if actionable {
+			unitBannerRect = dialogRect{
+				x:      hm.style.GetBorderLeftSize() + hm.style.GetPaddingLeft(),
+				y:      hm.style.GetBorderTopSize() + hm.style.GetPaddingTop() + lipgloss.Height(headerContent),
+				width:  hm.headerW,
+				height: 1,
+			}
+		}
+		banner := styleWarningBold.Render(truncateDisplay(bannerText, hm.headerW))
 		headerContent = headerContent + "\n" + lipgloss.NewStyle().MaxWidth(hm.headerW).Render(banner)
 	}
 
-	return hm.style.Render(headerContent), descRect, scopeTabs
+	return hm.style.Render(headerContent), descRect, unitBannerRect, scopeTabs
 }
 
 func (m *Model) descriptionLabel(contentWidth int) string {
@@ -1357,6 +1478,9 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"/", m.text(textSearch)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
 		}
 		if m.isMultiUnit() {
+			if m.ed() != nil && m.ed().InactiveUnit() && len(m.sess().InactiveUnitActivators(m.ed().Name())) > 0 {
+				entries = append(entries, helpEntry{"E", m.text(textEnableUnitKey)})
+			}
 			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
 		}
 		if m.projectHasAdvancedOptions() {
@@ -1373,6 +1497,9 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 			{"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"r", m.text(textReset)}, {"R", m.text(textDefault)},
 		}
 		if m.isMultiUnit() {
+			if m.ed() != nil && m.ed().InactiveUnit() && len(m.sess().InactiveUnitActivators(m.ed().Name())) > 0 {
+				entries = append(entries, helpEntry{"E", m.text(textEnableUnitKey)})
+			}
 			entries = append(entries, helpEntry{"w", m.text(textToggleWriteScope)}, helpEntry{"<>/1-9", m.text(textSwitchScope)})
 		}
 		if m.projectHasAdvancedOptions() {

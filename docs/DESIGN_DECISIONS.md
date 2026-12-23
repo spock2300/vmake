@@ -541,6 +541,16 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
   3. `vmake inspect` 直接消费 `EffectiveConfig` 的单一真源溯源，按需输出 `optionDefs.<opt>.{min, max, showIf}` 与 `packages[].{derivedFrom, explicitScope, rejectRules}`（`explicitScope` 投影为 `"unit" | "shared" | "cli"`）。
 - 涉及代码: `pkg/api/{option,condition,context}.go`、`pkg/config/engine.go`、`pkg/pipeline/{inspect,loaded_workspace}.go`、`cmd/vmake/{root,deps_cmd,inspect_cmd}.go`
 
+## DD-53: 根单元声明式跨单元依赖、自顶向下默认派生与未激活单元白盒启用
+
+- 状态: accepted
+- 背景: 多构建单元配置中，`install: true` 的交付单元是整包构建闭包的根，但配置期缺少根单元对按需子单元的声明式依赖边与默认选项派生能力，导致工程不得不把产品级拓扑开关下沉到子单元并在 `OnBuild` 经 `TargetMeta` 反向控制根单元；同时未激活子单元在 TUI 与 `inspect` 中缺少白盒激活条件，TUI 也曾按字母序将交付根单元排在末尾。
+- 决策:
+  1. 在 `ConfigContext`（`OnConfig`）新增声明式 `ctx.RequireUnit(units ...string)` 与 `ctx.RequireUnitIf(c api.Condition, units ...string)`（静态校验条件并导出至 `vmake inspect` `packages[].unitRequires`，目标单元名仅在条件命中时惰性校验）；在 `DepConfigContext`（`OnConfigureDeps`）保留 `ctx.RequireUnit(units ...string)` 供动态引用解析，并扩展 `SetDefault`、`HasOption`、`IsExplicit` 支持已声明子单元的 `"@<unit>:<pkg>"` 单向默认派生（溯源记录为 `"@<callerUnit>:<callerPkg>"`，禁止跨单元值读取，环依赖与跨单元派生冲突 fail-closed）。
+  2. 多单元配置期从 `install: true` 交付根单元自顶向下求值（`--unit` 构建/巡检同样先注入来自根单元的跨单元派生项，`config check` 严格校验未激活单元的预配置选项，`inspect --no-targets` 无需 `OnBuild` 即可报告 `inactiveUnits`、`dependsOn`、`unitRequires` 与跨单元 `derivedFrom`）。
+  3. 配置工作台与 TUI 将 `install: true` 交付根单元置顶并标注交付根属性；修改根单元选项时实时刷新子单元激活态与派生预览；切换到未激活子单元 `[unit ○]` 时白盒展示上游 `RequireUnitIf` 控制条件，支持 `E` 键或点击横幅在唯一无歧义条件下一步启用（复杂或多候选条件则跳转到上游控制选项并支持 `Esc` 返回）。
+- 涉及代码: `pkg/api/{condition,context,bind,script_methods}.go`、`pkg/config/{engine,impact,session,unit_activation,workbench}.go`、`pkg/pipeline/{static_facts,phases,config_engine,config_validate_multi_unit,stage_config,loaded_workspace,multi_unit,declarator,inspect,inspect_multi_unit,config_preview,config_workbench}.go`、`pkg/tui/{i18n,translations,layout,multi_unit,graph,app}.go`、`cmd/vmake/inspect_cmd.go`
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

@@ -156,6 +156,11 @@ type inspectRejectRule struct {
 	Reason    string           `json:"reason"`
 }
 
+type inspectUnitRequire struct {
+	Condition *inspectCondition `json:"condition,omitempty"`
+	Units     []string          `json:"units"`
+}
+
 type inspectOptionDef struct {
 	Type        string            `json:"type"`
 	Default     any               `json:"default,omitempty"`
@@ -210,6 +215,7 @@ type inspectPackage struct {
 	ExplicitScope map[string]string           `json:"explicitScope,omitempty"`
 	OptionDefs    map[string]inspectOptionDef `json:"optionDefs,omitempty"`
 	RejectRules   []inspectRejectRule         `json:"rejectRules,omitempty"`
+	UnitRequires  []inspectUnitRequire        `json:"unitRequires,omitempty"`
 	Deps          []string                    `json:"deps"`
 	Targets       []inspectTarget             `json:"targets,omitempty"`
 }
@@ -971,6 +977,7 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		}
 		pkg.OptionDefs = inspectOptionDefs(view.OptionDefs())
 		pkg.RejectRules = encodeInspectRejectRules(view.RejectRules())
+		pkg.UnitRequires = encodeInspectUnitRequires(view.UnitRequires())
 		if pkg.Needed {
 			if viewOK && !view.Skipped && view.Dirs.BuildDir != "" {
 				pkg.BuildDir = view.Dirs.BuildDir
@@ -1151,6 +1158,24 @@ func encodeInspectRejectRules(rules []api.BindRejectRule) []inspectRejectRule {
 		out[i] = inspectRejectRule{
 			Condition: encodeInspectCondition(r.Condition),
 			Reason:    r.Reason,
+		}
+	}
+	return out
+}
+
+func encodeInspectUnitRequires(rules []api.BindUnitRequire) []inspectUnitRequire {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]inspectUnitRequire, len(rules))
+	for i, r := range rules {
+		var condPtr *inspectCondition
+		if cond := encodeInspectCondition(r.Condition); cond.Op != "" {
+			condPtr = &cond
+		}
+		out[i] = inspectUnitRequire{
+			Condition: condPtr,
+			Units:     append([]string(nil), r.Units...),
 		}
 	}
 	return out

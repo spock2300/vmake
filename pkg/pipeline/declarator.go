@@ -305,7 +305,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 	ctxs := make(map[string]*api.BuildContext)
 	pkgMeta := make(map[string]build.PkgBuildMeta)
 	pkgErrs := make(map[string]error)
-	var depUnits []string
+	depUnits := slices.Clone(u.Ctx.configDepUnits)
 	var errs []error
 
 	recordDepUnit := func(callerPkg, unitName string) {

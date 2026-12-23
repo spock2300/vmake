@@ -1094,3 +1094,128 @@ func TestDirectSharedClearResetAndExtendsWriteScopeGuard(t *testing.T) {
 		t.Fatalf("expected statusNotice explaining extends precedence, got %q", m.statusNotice)
 	}
 }
+
+func TestMultiUnitInactiveBannerAutoSetAndJumpFallback(t *testing.T) {
+	blOpt := (&api.Option{}).SetValues("none", "bundled", "prebuilt").SetDefault("none").SetDescription("Bootloader mode")
+	rescueOpt := (&api.Option{}).SetDefault(false).SetDescription("Boot rescue")
+
+	makeModel := func(cond api.Condition) Model {
+		root := t.TempDir()
+		cfgPath := filepath.Join(root, "configs", "default.json")
+		if err := os.MkdirAll(filepath.Dir(cfgPath), 0755); err != nil {
+			t.Fatal(err)
+		}
+		rawJSON := `{
+  "version": "1",
+  "units": {
+    "firmware": { "root": "//firmware", "install": true },
+    "boot":     { "root": "//boot", "install": false }
+  }
+}`
+		if err := os.WriteFile(cfgPath, []byte(rawJSON), 0644); err != nil {
+			t.Fatal(err)
+		}
+		leaf, err := config.Load(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := config.ResolveProjectConfig(root, cfgPath, leaf)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		wb := &config.Workbench{
+			Packages: []config.WorkbenchPackage{
+				{Name: "//firmware"},
+				{Name: "//boot"},
+			},
+			Options: map[string]map[string]*api.Option{
+				"//firmware": {"bootloader": blOpt},
+				"//boot":     {"rescue": rescueOpt},
+			},
+			UnitRequires: map[string][]api.BindUnitRequire{
+				"//firmware": {{Condition: cond, Units: []string{"boot"}}},
+			},
+			ConfigFile: "configs/default.json",
+			MultiUnit:  true,
+			Resolved:   resolved,
+			LeafConfig: leaf.Clone(),
+			Scopes: []config.WorkbenchScope{
+				{
+					Name:            "firmware",
+					Install:         true,
+					Roots:           []string{"//firmware"},
+					AllowedPackages: map[string]bool{"//firmware": true},
+					Inherited:       resolved.UnitMap["firmware"].Inherited,
+					LeafConfig:      resolved.UnitMap["firmware"].Leaf,
+					FocusActive:     true,
+					InitialPreview:  config.Preview{Roots: []string{"//firmware"}, ActivePackages: map[string]bool{"//firmware": true}},
+				},
+				{
+					Name:            "boot",
+					Install:         false,
+					InactiveUnit:    true,
+					Roots:           []string{"//boot"},
+					AllowedPackages: map[string]bool{"//boot": true},
+					Inherited:       resolved.UnitMap["boot"].Inherited,
+					LeafConfig:      resolved.UnitMap["boot"].Leaf,
+					FocusActive:     true,
+					InitialPreview:  config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true}},
+				},
+			},
+			RefreshUnitActivity: func(res *config.ResolvedProjectConfig) (map[string]bool, map[string][]string) {
+				mode := "none"
+				if res != nil {
+					if fw := res.UnitMap["firmware"]; fw != nil && fw.Config != nil && fw.Config.Entries["//firmware"] != nil {
+						if s, ok := fw.Config.Entries["//firmware"].Options["bootloader"].(string); ok && s != "" {
+							mode = s
+						}
+					}
+				}
+				active := false
+				if condOp, _ := api.BindCondition(cond, map[string]any{"bootloader": mode}, map[string]*api.Option{"bootloader": blOpt}); condOp.Op != "" {
+					active = condOp.Matched
+				}
+				consumers := map[string][]string{}
+				if active {
+					consumers["boot"] = []string{"firmware"}
+				}
+				return map[string]bool{
+					"firmware": false,
+					"boot":     !active,
+				}, consumers
+			},
+		}
+		m := NewModel(Input{Workbench: wb, WorkDir: root})
+		m.language = languageEnglish
+		m.Update(tea.WindowSizeMsg{Width: 140, Height: 34})
+		return m
+	}
+
+	// 1. Unambiguous Eq("bootloader", "bundled"): clicking unitBanner activates boot in 1 click!
+	m1 := makeModel(api.Eq("bootloader", "bundled"))
+	m1.SwitchScope(1)
+	s1 := m1.layout()
+	if s1.unitBanner.width <= 0 || !strings.Contains(s1.view, "firmware:bootloader = bundled") {
+		t.Fatalf("expected clickable white-box banner on inactive boot:\n%s", s1.view)
+	}
+	updated, _ := m1.handleMouse(tea.MouseMsg{X: s1.unitBanner.x + 2, Y: s1.unitBanner.y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m1 = *updated.(*Model)
+	if m1.ed().InactiveUnit() || m1.sess().Scope("firmware").Get("//firmware", "bootloader") != "bundled" {
+		t.Fatalf("expected banner click to auto-enable boot via bootloader=bundled")
+	}
+
+	// 2. Multi-choice Ne("bootloader", "none"): pressing E jumps to @firmware //firmware:bootloader and Esc returns!
+	m2 := makeModel(api.Ne("bootloader", "none"))
+	m2.SwitchScope(1)
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
+	m2 = *updated.(*Model)
+	if m2.ActiveScopeName() != "firmware" || m2.selectedPkg != "//firmware" {
+		t.Fatalf("expected E on ambiguous condition to jump to @firmware //firmware, got scope=%q pkg=%q", m2.ActiveScopeName(), m2.selectedPkg)
+	}
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m2 = *updated.(*Model)
+	if m2.ActiveScopeName() != "boot" {
+		t.Fatalf("expected Esc after E jump to return to boot, got %q", m2.ActiveScopeName())
+	}
+}

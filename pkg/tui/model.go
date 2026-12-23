@@ -1113,21 +1113,7 @@ func (m *Model) getValue(name string) any {
 
 func (m *Model) setValue(name string, val any) {
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	ed := m.ed()
-	wroteShared := ed.TargetsShared(m.selectedPkg, name)
-	targetEd := ed
-	if wroteShared {
-		targetEd = ed.SharedScope()
-	}
-	st := targetEd.State(m.selectedPkg, name)
-	isGlobal := m.selectedPkg == GlobalPkgName || m.selectedPkg == ""
-	chipGlobal := isGlobal && (name == api.ToolchainOptionName || name == api.TargetOSOptionName || name == api.TargetTripleOptionName)
-	if !st.HasInherited && !chipGlobal && !st.BaselineExplicit && config.SameValue(val, st.Baseline) {
-		ed.EditReset(m.selectedPkg, name)
-	} else {
-		ed.EditSet(m.selectedPkg, name, val)
-	}
-	if wroteShared {
+	if applyScopeOptionEdit(m.ed(), m.selectedPkg, name, val) {
 		m.refreshSiblingPreviews()
 	}
 	m.refreshPreview()

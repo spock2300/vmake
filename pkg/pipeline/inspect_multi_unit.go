@@ -204,9 +204,16 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	plan, err := buildMultiUnitPlanLazy(ctx, BuildOptions{
 		Units:     opts.Units,
 		Overrides: opts.Overrides,
-	}, opts.Inspect.toolchainAccess(), opts.IncludeTargets)
+	}, opts.Inspect.toolchainAccess(), true)
 	if err != nil {
 		return nil, err
+	}
+	if (!opts.IncludeTargets && !plan.hasConfigDeps) || opts.Inspect.StaticReadiness {
+		for _, uName := range plan.Resolved.UnitOrder {
+			if _, err := plan.ensureEvaluatedUnit(uName); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	unitInsps := make(map[string]*Inspection, len(plan.Units))
@@ -224,6 +231,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	}
 
 	unitDeps := make(map[string][]string, len(plan.Active))
+	for uName, deps := range plan.UnitDeps {
+		unitDeps[uName] = slices.Clone(deps)
+	}
 	var decl *unitDeclarator
 	if opts.IncludeTargets {
 		decl = plan.newDeclarator(declaratorOptions{
@@ -246,7 +256,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 					return nil, decErr
 				}
 			}
-			unitDeps[uName] = d.depUnits
+			for _, dep := range d.depUnits {
+				unitDeps[uName] = appendUniqueString(unitDeps[uName], dep)
+			}
 		}
 	}
 

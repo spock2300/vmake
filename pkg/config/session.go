@@ -80,6 +80,7 @@ type SessionInput struct {
 	PublicDiagnostic    func(string) string
 	Check               DraftChecker
 	RefreshUnitActivity UnitActivityRefresher
+	RefreshUnitPreviews UnitPreviewRefresher
 	Dependencies        func() *DependencyIndex
 	MultiUnit           bool
 	SharedPackages      map[string]bool
@@ -87,6 +88,7 @@ type SessionInput struct {
 	BaseLeaf            *ConfigFile
 	Description         string
 	Options             map[string]map[string]*api.Option
+	UnitRequires        map[string][]api.BindUnitRequire
 	GlobalOptions       map[string]*api.Option
 	ChipProfiles        map[string]api.ChipProfile
 	KConfigs            map[string][]*api.KConfigEntry
@@ -101,10 +103,12 @@ type ConfigSession struct {
 	publicDiagnostic func(string) string
 	check            DraftChecker
 	refreshActivity  UnitActivityRefresher
+	refreshPreviews  UnitPreviewRefresher
 	revision         uint64
 	dependencies     func() *DependencyIndex
 	multiUnit        bool
 	sharedPackages   map[string]bool
+	unitRequires     map[string][]api.BindUnitRequire
 	syncingShared    bool
 	resolved         *ResolvedProjectConfig
 	baseLeaf         *ConfigFile
@@ -190,6 +194,7 @@ func (wb *Workbench) SessionInput() SessionInput {
 		ValidateEdit: wb.ValidateEdit, PublicDiagnostic: wb.PublicDiagnostic,
 		Check:               wb.Check,
 		RefreshUnitActivity: wb.RefreshUnitActivity,
+		RefreshUnitPreviews: wb.RefreshUnitPreviews,
 		Dependencies:        wb.Dependencies,
 		MultiUnit:           wb.MultiUnit,
 		SharedPackages:      maps.Clone(wb.SharedPackages),
@@ -197,6 +202,7 @@ func (wb *Workbench) SessionInput() SessionInput {
 		BaseLeaf:            baseLeaf,
 		Description:         wb.Description,
 		Options:             wb.Options,
+		UnitRequires:        wb.UnitRequires,
 		GlobalOptions:       wb.GlobalOptions,
 		ChipProfiles:        wb.ChipProfiles,
 		KConfigs:            wb.KConfigs,
@@ -236,10 +242,12 @@ func NewSession(in SessionInput) *ConfigSession {
 		validateEdit: in.ValidateEdit, publicDiagnostic: in.PublicDiagnostic,
 		check:           in.Check,
 		refreshActivity: in.RefreshUnitActivity,
+		refreshPreviews: in.RefreshUnitPreviews,
 		revision:        nextDraftRevision(),
 		dependencies:    in.Dependencies,
 		multiUnit:       in.MultiUnit,
 		sharedPackages:  maps.Clone(in.SharedPackages),
+		unitRequires:    cloneUnitRequiresMap(in.UnitRequires),
 		resolved:        in.Resolved,
 		baseLeaf:        baseLeaf,
 		desc:            desc,
@@ -574,20 +582,30 @@ func (u *ScopeSession) AllowsPackage(pkg string) bool {
 }
 
 func (s *ConfigSession) RefreshUnitActivity() {
-	if s == nil || !s.multiUnit || s.refreshActivity == nil {
+	if s == nil || !s.multiUnit || (s.refreshActivity == nil && s.refreshPreviews == nil) {
 		return
 	}
 	snap := s.Snapshot()
 	if _, err := snap.Commit(nil); err != nil || snap.resolved == nil {
 		return
 	}
-	inactive, consumers := s.refreshActivity(snap.resolved)
-	for _, u := range s.scopes {
-		if u.isShared {
-			continue
+	if s.refreshActivity != nil {
+		inactive, consumers := s.refreshActivity(snap.resolved)
+		for _, u := range s.scopes {
+			if u.isShared {
+				continue
+			}
+			u.inactiveUnit = inactive[u.name]
+			u.consumers = slices.Clone(consumers[u.name])
 		}
-		u.inactiveUnit = inactive[u.name]
-		u.consumers = slices.Clone(consumers[u.name])
+	}
+	if s.refreshPreviews != nil {
+		for uName, prev := range s.refreshPreviews(snap.resolved) {
+			if sc := s.scopeMap[uName]; sc != nil && !sc.isShared && prev.Err == nil {
+				sc.ApplyPreview(prev)
+				sc.lastPreviewInput = sc.MergedDraftConfig()
+			}
+		}
 	}
 }
 

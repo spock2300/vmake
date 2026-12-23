@@ -43,6 +43,14 @@ func validateMultiUnitPlan(plan *MultiUnitPlan, decl *unitDeclarator, includeVis
 	}
 	for _, uName := range unitsForOptions {
 		u := plan.Units[uName]
+		if u == nil && strict {
+			var evalErr error
+			u, evalErr = plan.ensureEvaluatedUnit(uName)
+			if evalErr != nil {
+				issues = append(issues, evalErr.Error())
+				continue
+			}
+		}
 		if u == nil {
 			continue
 		}

@@ -126,6 +126,7 @@ func BindPackageInfo(pkg *Package) BindPackageCapabilities {
 type BindConfigResult struct {
 	Options                 map[string]*Option
 	RejectRules             []BindRejectRule
+	UnitRequires            []BindUnitRequire
 	KConfigs                []*KConfigEntry
 	Flags                   BindGlobalFlags
 	ChipProfile             ChipProfile
@@ -222,6 +223,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	}
 	res.Options = opts
 	res.RejectRules = BindCloneRejectRules(cfgCtx.rejectRules)
+	res.UnitRequires = BindCloneUnitRequires(cfgCtx.unitRequires)
 	res.KConfigs = BindCloneKConfigs(cfgCtx.kconfigEntries)
 	for _, entry := range res.KConfigs {
 		if entry != nil {
@@ -311,6 +313,7 @@ type BindConfigureDepsInput struct {
 	Lookup         func(pkg, name string) (any, *Option, error)
 	OptionExists   func(depPkg, option string) (bool, error)
 	OptionExplicit func(depPkg, option string) (bool, error)
+	RequireUnit    func(unit string) error
 }
 
 func preparePhaseState(in BindPhaseFacts, phase BindPhase) (BindPhaseFacts, BindPhaseState, error) {
@@ -345,6 +348,7 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 	}
 	depCtx.optionExists = in.OptionExists
 	depCtx.optionExplicit = in.OptionExplicit
+	depCtx.requireUnit = in.RequireUnit
 	execFuncs(facts.Package.name, recipeDir, facts.Package.scriptScope, facts.Package.configureDepsFuncs, func(fn ConfigureDepsFunc) {
 		fn(depCtx)
 	})

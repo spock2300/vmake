@@ -393,27 +393,41 @@ func Main(p *api.Package) {
 		return ansi.Strip(m.View())
 	}
 
-	if got := m.ActiveScopeName(); got != "app" {
-		t.Fatalf("initial ActiveScopeName = %q, want active unit 'app'", got)
+	if got := m.ActiveScopeName(); got != "firmware" {
+		t.Fatalf("initial ActiveScopeName = %q, want delivery root 'firmware'", got)
 	}
 	v0 := plainView()
 	if !strings.Contains(v0, "a_boot ○") {
 		t.Fatalf("expected inactive badge 'a_boot ○' in top scope bar:\n%s", v0)
 	}
+	if !strings.Contains(v0, "delivery root") && !strings.Contains(v0, "交付根单元") {
+		t.Fatalf("expected delivery root meta indicator on firmware scope:\n%s", v0)
+	}
 	if strings.Contains(v0, ":shared]") || strings.Contains(v0, ":共享]") {
 		t.Fatalf("top bar must not expose [shared]/[共享] as a separate unit tab:\n%s", v0)
 	}
-
-	if !strings.Contains(v0, "app_ui") || !strings.Contains(v0, "gate") || !strings.Contains(v0, "common") {
-		t.Fatalf("app scope tree missing reachable app_ui/gate/common:\n%s", v0)
+	if strings.Contains(v0, "app_ui") {
+		t.Fatalf("firmware scope leaked app-only package app_ui:\n%s", v0)
 	}
-	if strings.Contains(v0, "pack_ver") {
-		t.Fatalf("app scope leaked firmware option:\n%s", v0)
+	if strings.Contains(v0, "Global") || strings.Contains(v0, "全局") {
+		t.Fatalf("compiler-independent firmware scope must omit Global node:\n%s", v0)
 	}
 
-	sendKeys(runes("1"))
+	sendKeys(runes("3"))
+	if got := m.ActiveScopeName(); got != "app" {
+		t.Fatalf("after key '3' ActiveScopeName = %q, want app", got)
+	}
+	vApp := plainView()
+	if !strings.Contains(vApp, "app_ui") || !strings.Contains(vApp, "gate") || !strings.Contains(vApp, "common") {
+		t.Fatalf("app scope tree missing reachable app_ui/gate/common:\n%s", vApp)
+	}
+	if strings.Contains(vApp, "pack_ver") {
+		t.Fatalf("app scope leaked firmware option:\n%s", vApp)
+	}
+
+	sendKeys(runes("2"))
 	if got := m.ActiveScopeName(); got != "a_boot" {
-		t.Fatalf("after key '1' ActiveScopeName = %q, want a_boot", got)
+		t.Fatalf("after key '2' ActiveScopeName = %q, want a_boot", got)
 	}
 	vBoot := plainView()
 	if !strings.Contains(strings.ToLower(vBoot), "skip") && !strings.Contains(vBoot, "跳过") {
@@ -423,16 +437,9 @@ func Main(p *api.Package) {
 		t.Fatalf("a_boot scope leaked app-only package app_ui:\n%s", vBoot)
 	}
 
-	sendKeys(runes("3"))
+	sendKeys(runes("1"))
 	if got := m.ActiveScopeName(); got != "firmware" {
-		t.Fatalf("after key '3' ActiveScopeName = %q, want firmware", got)
-	}
-	vFw := plainView()
-	if strings.Contains(vFw, "app_ui") {
-		t.Fatalf("firmware scope leaked app-only package app_ui:\n%s", vFw)
-	}
-	if strings.Contains(vFw, "Global") || strings.Contains(vFw, "全局") {
-		t.Fatalf("compiler-independent firmware scope must omit Global node:\n%s", vFw)
+		t.Fatalf("after key '1' ActiveScopeName = %q, want firmware", got)
 	}
 
 	// Key '4' must be a no-op since only 3 real units exist

@@ -77,23 +77,45 @@ func collectPlanActivity(plan *MultiUnitPlan) (map[string]bool, map[string][]str
 	if plan == nil {
 		return inactive, consumers
 	}
+	addEdge := func(from, dep string) {
+		if dep == "" || dep == from {
+			return
+		}
+		consumers[dep] = append(consumers[dep], from)
+	}
 	decl := plan.newDeclarator(declaratorOptions{collectAllErrors: true})
 	if err := plan.resolveActiveClosure(decl); err != nil {
-		return inactive, consumers
-	}
-	for _, uName := range plan.Inactive {
-		inactive[uName] = true
-	}
-	for _, uName := range plan.Active {
-		d := decl.units[uName]
-		if d == nil {
-			continue
-		}
-		for _, dep := range d.depUnits {
-			if dep == "" || dep == uName {
-				continue
+		if plan.Resolved != nil {
+			if seeds, sErr := plan.deliveryUnits(); sErr == nil {
+				if closure, cErr := walkUnitDepsClosure(seeds, plan.UnitDeps); cErr == nil {
+					activeSet := make(map[string]bool, len(closure))
+					for _, uName := range closure {
+						activeSet[uName] = true
+						for _, dep := range plan.UnitDeps[uName] {
+							addEdge(uName, dep)
+						}
+					}
+					for _, uName := range plan.Resolved.UnitOrder {
+						if !activeSet[uName] {
+							inactive[uName] = true
+						}
+					}
+				}
 			}
-			consumers[dep] = append(consumers[dep], uName)
+		}
+	} else {
+		for _, uName := range plan.Inactive {
+			inactive[uName] = true
+		}
+		for _, uName := range plan.Active {
+			for _, dep := range plan.UnitDeps[uName] {
+				addEdge(uName, dep)
+			}
+			if d := decl.units[uName]; d != nil {
+				for _, dep := range d.depUnits {
+					addEdge(uName, dep)
+				}
+			}
 		}
 	}
 	for unit, list := range consumers {
@@ -161,12 +183,115 @@ func unitStaticVisiblePackages(ctx *RuntimeContext, roots []string) map[string]b
 	return allowed
 }
 
-func unitActivityRefresher(root *RuntimeContext) config.UnitActivityRefresher {
+func orderedUnitsForWorkbench(units []*config.ResolvedUnit) []*config.ResolvedUnit {
+	ordered := slices.Clone(units)
+	slices.SortStableFunc(ordered, func(a, b *config.ResolvedUnit) int {
+		aInst := a != nil && a.Install
+		bInst := b != nil && b.Install
+		if aInst != bInst {
+			if aInst {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+	return ordered
+}
+
+type sharedUnitSeeds struct {
+	mu     sync.RWMutex
+	opts   map[string]map[string]map[string]any
+	owners map[string]map[string]map[string]string
+}
+
+func (s *sharedUnitSeeds) set(uName string, opts map[string]map[string]any, owners map[string]map[string]string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.opts == nil {
+		s.opts = make(map[string]map[string]map[string]any)
+		s.owners = make(map[string]map[string]map[string]string)
+	}
+	s.opts[uName] = config.CloneNestedMap(opts)
+	s.owners[uName] = config.CloneNestedMap(owners)
+}
+
+func (s *sharedUnitSeeds) get(uName string) (map[string]map[string]any, map[string]map[string]string) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return config.CloneNestedMap(s.opts[uName]), config.CloneNestedMap(s.owners[uName])
+}
+
+func newDraftTemplate(root *RuntimeContext) *RuntimeContext {
 	template := newUnitRuntimeContext(root, &config.ResolvedUnit{})
 	template.Resolver = root.Resolver.EvaluationView()
 	static := *template.ws
 	static.root = nil
 	template.ws = &static
+	return template
+}
+
+func openDraftMultiUnit(template *RuntimeContext, next *config.ResolvedProjectConfig) *RuntimeContext {
+	if next == nil || !next.MultiUnit {
+		return nil
+	}
+	work := newUnitRuntimeContext(template, &config.ResolvedUnit{Config: next.Leaf})
+	bindDraftWorkspace(work, false)
+	work.Context, work.ResolvedConfig = context.Background(), next
+	if err := ApplyConfigured(work); err != nil {
+		return nil
+	}
+	return work
+}
+
+func visibleUnitRequires(ctx *RuntimeContext) map[string][]api.BindUnitRequire {
+	unitRequires := make(map[string][]api.BindUnitRequire)
+	for name, reqs := range ctx.facts().unitRequires {
+		if len(reqs) > 0 && checkPackageVisibility(ctx, "@local", name) == nil {
+			unitRequires[name] = api.BindCloneUnitRequires(reqs)
+		}
+	}
+	return unitRequires
+}
+
+func unitPreviewRefresher(root *RuntimeContext, seeds *sharedUnitSeeds) config.UnitPreviewRefresher {
+	template := newDraftTemplate(root)
+	return func(next *config.ResolvedProjectConfig) (previews map[string]config.Preview) {
+		defer func() {
+			if recover() != nil {
+				previews = nil
+			}
+		}()
+		defer quiet.ProbeScope(true, true)()
+		work := openDraftMultiUnit(template, next)
+		if work == nil {
+			return nil
+		}
+		_, unitsByName, _, err := work.Workspace().prepareUnitContexts(EvaluateOptions{
+			Resolved: next,
+		})
+		if err != nil {
+			return nil
+		}
+		out := make(map[string]config.Preview, len(unitsByName))
+		for uName, uCtx := range unitsByName {
+			seeds.set(uName, uCtx.seedDerivedOptions, uCtx.seedDerivedOwners)
+			if prev, ok := evalPreviewOnce(uCtx, nil); ok {
+				out[uName] = prev
+			}
+		}
+		return out
+	}
+}
+
+func unitActivityRefresher(root *RuntimeContext) config.UnitActivityRefresher {
+	template := newDraftTemplate(root)
 	return func(next *config.ResolvedProjectConfig) (inactive map[string]bool, consumers map[string][]string) {
 		defer func() {
 			if recover() != nil {
@@ -175,13 +300,8 @@ func unitActivityRefresher(root *RuntimeContext) config.UnitActivityRefresher {
 			}
 		}()
 		defer quiet.ProbeScope(true, true)()
-		if next == nil || !next.MultiUnit {
-			return nil, nil
-		}
-		work := newUnitRuntimeContext(template, &config.ResolvedUnit{Config: next.Leaf})
-		bindDraftWorkspace(work, false)
-		work.Context, work.ResolvedConfig = context.Background(), next
-		if err := ApplyConfigured(work); err != nil {
+		work := openDraftMultiUnit(template, next)
+		if work == nil {
 			return nil, nil
 		}
 		plan, err := buildMultiUnitPlanLazy(work, BuildOptions{}, definitionOnly, true)
@@ -375,6 +495,8 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		configFile = configFileFor(ctx.WorkDir, ctx.ConfigPath)
 	}
 
+	unitRequires := visibleUnitRequires(ctx)
+
 	graph := ctx.DepGraph
 	wb := &config.Workbench{
 		PublicDiagnostic: publicDiagnosticSanitizer(ctx, rawOptions, deps),
@@ -401,6 +523,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		Containers:          containers,
 		PackageContainer:    pkgContainer,
 		Options:             options,
+		UnitRequires:        unitRequires,
 		GlobalOptions:       ctx.GlobalOptions(),
 		ChipProfiles:        ctx.ChipProfiles(),
 		KConfigs:            kconfigs,
@@ -422,16 +545,52 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		plan, _ := buildMultiUnitPlan(&work, BuildOptions{}, definitionOnly)
 		inactiveUnits, consumers := collectPlanActivity(plan)
 		unitAllowed := make([]map[string]bool, 0, len(resolved.Units))
+		liveSeeds := &sharedUnitSeeds{}
+		wb.RefreshUnitPreviews = unitPreviewRefresher(ctx, liveSeeds)
+
+		var fallbackPeers map[string]*RuntimeContext
+		ensureFallbackPeers := func() map[string]*RuntimeContext {
+			if fallbackPeers != nil {
+				return fallbackPeers
+			}
+			fallbackPeers = make(map[string]*RuntimeContext, len(resolved.Units))
+			avail := slices.Clone(resolved.UnitOrder)
+			for _, peerSpec := range resolved.Units {
+				pCtx := newUnitRuntimeContext(ctx, peerSpec)
+				pCtx.availUnitNames = avail
+				fallbackPeers[peerSpec.Name] = pCtx
+			}
+			for _, pCtx := range fallbackPeers {
+				pCtx.peerUnits = fallbackPeers
+			}
+			return fallbackPeers
+		}
 
 		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units)+1)
-		for _, u := range resolved.Units {
+		for _, u := range orderedUnitsForWorkbench(resolved.Units) {
 			allowed := unitStaticVisiblePackages(ctx, u.Roots)
 			unitAllowed = append(unitAllowed, allowed)
 			var uCtx *RuntimeContext
 			if plan != nil && plan.Units[u.Name] != nil {
 				uCtx = plan.Units[u.Name].Ctx
+			} else if plan != nil && plan.lazyCtxs[u.Name] != nil {
+				uCtx = plan.lazyCtxs[u.Name]
+				if err := ApplyConfigured(uCtx); err != nil {
+					wb.Scopes = append(wb.Scopes, config.WorkbenchScope{
+						Name:            u.Name,
+						InactiveUnit:    inactiveUnits[u.Name],
+						Install:         u.Install,
+						Roots:           u.Roots,
+						Extends:         u.Extends,
+						AllowedPackages: allowed,
+						Inherited:       u.Inherited,
+						LeafConfig:      u.Leaf,
+						DisabledReason:  err.Error(),
+					})
+					continue
+				}
 			} else {
-				uCtx = newUnitRuntimeContext(ctx, u)
+				uCtx = ensureFallbackPeers()[u.Name]
 				if err := ApplyConfigured(uCtx); err != nil {
 					wb.Scopes = append(wb.Scopes, config.WorkbenchScope{
 						Name:            u.Name,
@@ -447,8 +606,9 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 					continue
 				}
 			}
+			liveSeeds.set(u.Name, uCtx.seedDerivedOptions, uCtx.seedDerivedOwners)
 			ResolveActiveChipForDisplay(uCtx)
-			scope := buildWorkbenchScope(uCtx, rawOptions, u.Name, u.Install, u.Roots, u.Extends, u.Inherited, u.Leaf.Clone())
+			scope := buildWorkbenchScopeWithSeeds(uCtx, rawOptions, u.Name, u.Install, u.Roots, u.Extends, u.Inherited, u.Leaf.Clone(), liveSeeds)
 			scope.InactiveUnit = inactiveUnits[u.Name]
 			scope.Consumers = consumers[u.Name]
 			scope.AllowedPackages = allowed
@@ -533,7 +693,31 @@ func buildWorkbenchScope(
 	inherited []config.ConfigTier,
 	leafCfg *config.ConfigFile,
 ) config.WorkbenchScope {
+	return buildWorkbenchScopeWithSeeds(uCtx, rawOptions, name, install, roots, extends, inherited, leafCfg, nil)
+}
+
+func buildWorkbenchScopeWithSeeds(
+	uCtx *RuntimeContext,
+	rawOptions map[string]map[string]*api.Option,
+	name string,
+	install bool,
+	roots []string,
+	extends string,
+	inherited []config.ConfigTier,
+	leafCfg *config.ConfigFile,
+	seeds *sharedUnitSeeds,
+) config.WorkbenchScope {
 	previewer := NewConfigPreviewer(uCtx)
+	if previewer != nil && seeds != nil {
+		base := *uCtx
+		base.Resolver = uCtx.Resolver.EvaluationView()
+		base.staticFacts = uCtx.Workspace().staticFacts
+		previewer = func(draft *config.ConfigFile) (config.Preview, bool) {
+			cur := base
+			cur.seedDerivedOptions, cur.seedDerivedOwners = seeds.get(name)
+			return evalPreviewOnce(&cur, draft)
+		}
+	}
 	var initialPreview config.Preview
 	hasPreview := false
 	if previewer != nil {
@@ -579,11 +763,7 @@ func bindDraftWorkspace(work *RuntimeContext, strictDraft bool) {
 }
 
 func draftChecker(root *RuntimeContext, strictDraft bool) config.DraftChecker {
-	template := newUnitRuntimeContext(root, &config.ResolvedUnit{})
-	template.Resolver = root.Resolver.EvaluationView()
-	static := *template.ws
-	static.root = nil
-	template.ws = &static
+	template := newDraftTemplate(root)
 	access := definitionOnly
 	if strictDraft {
 		access = installedTools
@@ -616,8 +796,10 @@ func draftChecker(root *RuntimeContext, strictDraft bool) config.DraftChecker {
 
 func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 	options := ctx.AllOptions()
+	unitRequires := visibleUnitRequires(ctx)
 	wb := &config.Workbench{
 		Options:       options,
+		UnitRequires:  unitRequires,
 		Eval:          workbenchEvaluator(ctx, options),
 		GlobalOptions: ctx.GlobalOptions(),
 		ChipProfiles:  ctx.ChipProfiles(),
@@ -628,7 +810,11 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 	if r := ctx.ResolvedConfig; r != nil {
 		wb.Resolved, wb.MultiUnit, wb.LeafConfig, wb.Description = r, r.MultiUnit, r.Leaf, r.Leaf.Description
 		var unitAllowed []map[string]bool
-		for _, u := range r.Units {
+		orderedUnits := r.Units
+		if r.MultiUnit {
+			orderedUnits = orderedUnitsForWorkbench(r.Units)
+		}
+		for _, u := range orderedUnits {
 			scope := config.WorkbenchScope{Name: u.Name, Install: u.Install, Roots: u.Roots, Extends: u.Extends, Inherited: u.Inherited, LeafConfig: u.Leaf}
 			if r.MultiUnit {
 				scope.AllowedPackages = unitStaticVisiblePackages(ctx, u.Roots)

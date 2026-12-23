@@ -68,7 +68,7 @@ type Package struct {
 func (p *Package) AddRequiresIf(condition Condition, deps ...any) *Package
 func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package
 func (p *Package) OnConfig(fn ConfigFunc) *Package              // 定义配置选项
-func (p *Package) OnConfigureDeps(fn ConfigureDepsFunc) *Package // 沿 DAG 向下层依赖包设置默认选项（ctx.HasOption(depPkg, opt) / ctx.IsExplicit(depPkg, opt) / ctx.SetDefault(depPkg, opt, val)）
+func (p *Package) OnConfigureDeps(fn ConfigureDepsFunc) *Package // 沿 DAG 向下层依赖包或子构建单元设置默认选项（ctx.RequireUnit(units...) / ctx.HasOption(depPkg, opt) / ctx.IsExplicit(depPkg, opt) / ctx.SetDefault(depPkg, opt, val)，多单元支持 "@<unit>:<pkg>"）
 func (p *Package) OnBuild(fn BuildFunc) *Package                // 定义构建目标
 func (p *Package) OnInstall(fn InstallFunc) *Package      // 定义安装规则
 func (p *Package) OnClean(fn CleanFunc) *Package          // 定义清理规则（vmake clean 时执行）
@@ -297,7 +297,9 @@ func (p *Package) SelectVersionMulti(constraints []string) (string, error)  // �
 
 脚本上下文（Config/Build/Install/Clean）的访问器是**严格的**：读取未声明的选项名、或用与选项类型不匹配的方法读取（如对 `OptionInt` 选项用 `Bool()`），会 fatal（panic `*BuildScriptError`）。
 
-`OnBuild` 和 `OnConfigureDeps` 中的值访问器还接受 `<pkg>:<option>` 形式的跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的包级选项 entry、`OnConfigureDeps` 派生默认值、声明默认值，再回退到全局值，不读取 owner 在 `SetOnApply`/`OnBuild` 中派生的值。限定读取全局选项不表示可以用包级 entry 覆盖它。`target_os`/`target_triple` 即使没有包声明也能解析。捕获 `BuildContext` 的 `SetBuildFunc` 闭包也可读取跨包选项。`OnConfig`、`OnApply`、`OnInstall`、`OnClean` 中的跨包读取会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 或 `:` 会被拒绝；跨包读取是只读的。
+`OnBuild` 和 `OnConfigureDeps` 中的值访问器还接受 `<pkg>:<option>` 形式的同单元跨包引用（`Bool` / `String` / `Int` / `If` / `Select` / `When*`）。冒号左侧是构建包标识，右侧是选项名，例如 `//firmware:graphics_accel` 或 `official/zlib:shared`；值取 owner 包的包级选项 entry、`OnConfigureDeps` 派生默认值、声明默认值，再回退到全局值，不读取 owner 在 `SetOnApply`/`OnBuild` 中派生的值。限定读取全局选项不表示可以用包级 entry 覆盖它。`target_os`/`target_triple` 即使没有包声明也能解析。捕获 `BuildContext` 的 `SetBuildFunc` 闭包也可读取跨包选项。`OnConfig`、`OnApply`、`OnInstall`、`OnClean` 中的跨包读取会报错。未知包/选项、类型不匹配和非法引用都会 fatal。`Option()` 只用于本包声明，名称包含 `/` 或 `:` 会被拒绝；跨包读取是只读的。
+
+多构建单元工程中，根单元优先在 `OnConfig` 内通过声明式 `ctx.RequireUnit(units ...string)` / `ctx.RequireUnitIf(c Condition, units ...string)` 声明配置期依赖的子单元（静态校验条件并导出至 `vmake inspect` `packages[].unitRequires`，供 TUI 未激活单元白盒横幅与 `E` 键一键启用消费）；对于动态映射（如 `image_refs` 字符串解析），也可在 `OnConfigureDeps` 内调用 `ctx.RequireUnit(units ...string)`。完成子单元依赖声明后，根单元可在 `OnConfigureDeps` 内通过 `ctx.HasOption("@<unit>:<pkg>", opt)`、`ctx.IsExplicit("@<unit>:<pkg>", opt)` 与 `ctx.SetDefault("@<unit>:<pkg>", opt, val)` 单向自顶向下向已声明子单元派生默认选项（溯源 `derivedFrom` 记录为 `"@<callerUnit>:<callerPkg>"`；禁止在 `OnConfigureDeps` 中跨单元读取子单元的求值后选项值）。
 
 ```go
 // 值读取（优先配置值，其次默认值）
@@ -359,8 +361,11 @@ func (ctx *ConfigContext) SetChipProfile(profile ChipProfile) *ConfigContext  //
 func (ctx *ConfigContext) SetCompilerIndependent(v bool) *ConfigContext
 func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext               // 声明为宿主工具包（与 SetChipProfile 互斥；固定宿主平台/宿主工具链，隔离目标全局标志、CONFIG_*、目标构建轴与 GlobalOption）
 
-// 依赖 Linker Script
+// 依赖 Linker Script 与跨构建单元声明
 func (ctx *ConfigContext) SetProvidedLinkerScript(path string) *ConfigContext
+func (ctx *ConfigContext) RejectIf(c Condition, reason string) *ConfigContext
+func (ctx *ConfigContext) RequireUnit(units ...string) *ConfigContext
+func (ctx *ConfigContext) RequireUnitIf(c Condition, units ...string) *ConfigContext
 ```
 
 仅在 `OnConfig` 中使用 `ctx.SetCompilerIndependent(true)` 声明**整个包**不使用 C/C++ 工具链，例如仅通过 `UseTargetOutput` 读取上游 ELF 的固件装配包。它不改变目标平台、构建轴或宿主隔离规则。工具链定义必须存在，但 `inspect`、`build` 和 `clean` 不为该包查找编译器，使用同一包目录。`inspect --no-targets` 仅在布局输入完整时报告该目录；跳过的已启用插件可能贡献全局参数，此时省略 `buildDir` 和 `buildKey`。已声明的包只能定义无编译源、无工具链后链接步骤的 `TargetVoid`；请求 `CC`、`Toolchain`、`Env`、Make/CMake 等工具链 API 是配方错误。也不能绕过上下文直接调用 `toolchain.GetManager` 选择工具链。非编译器步骤可以使用外部程序，须将实际解析到的签名器、脚本及其他文件列入 `AddInputs`。增量装配按文件内容判断，重写相同的 ELF 或改变编译器搜索路径不会使装配失效；时间戳控制变量 `SOURCE_DATE_EPOCH`、`ZERO_AR_DATE` 和 `VMAKE_ENV_EXTRA` 显式指定的环境变量仍参与判断。VMake 不分析任意子进程；若回调直接运行编译器或让 CMake 代为编译，**不要声明**。未声明的包沿用原规则。

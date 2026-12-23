@@ -84,6 +84,9 @@ func (m *Model) scopeOverlayLabel(idx int, sc *config.ScopeSession) string {
 	if !sc.Install() && len(sc.Consumers()) > 0 {
 		return fmt.Sprintf("%d: %s ●", idx+1, name)
 	}
+	if sc.Install() && len(sc.Consumers()) == 0 {
+		return fmt.Sprintf("%d: %s (%s)", idx+1, name, m.text(textUnitDeliveryRoot))
+	}
 	return fmt.Sprintf("%d: %s", idx+1, name)
 }
 
@@ -190,12 +193,18 @@ func (m *Model) renderScopeBar(contentWidth, baseX, baseY int) (string, []scopeT
 		var metaParts []string
 		if !sc.Install() {
 			if sc.InactiveUnit() {
-				metaParts = append(metaParts, m.text(textUnitInactiveMeta))
+				metaText := m.text(textUnitInactiveMeta)
+				if len(m.sess().InactiveUnitActivators(sc.Name())) > 0 {
+					metaText += " · E " + m.text(textEnableUnitKey)
+				}
+				metaParts = append(metaParts, metaText)
 			} else if consumers := sc.Consumers(); len(consumers) > 0 {
 				metaParts = append(metaParts, m.textf(textUnitUpstream, strings.Join(consumers, ", ")))
 			} else {
 				metaParts = append(metaParts, m.text(textUnitNoInstall))
 			}
+		} else if len(sc.Consumers()) == 0 {
+			metaParts = append(metaParts, m.text(textUnitDeliveryRoot))
 		}
 		if ext := sc.Extends(); ext != "" {
 			metaParts = append(metaParts, m.textf(textUnitExtends, ext))

@@ -45,6 +45,12 @@ type RuntimeContext struct {
 	applyLinkerScripts    map[string]string
 	chipProfile           api.ChipProfile
 	PreferredToolchain    string
+	peerUnits             map[string]*RuntimeContext
+	availUnitNames        []string
+	seedDerivedOptions    map[string]map[string]any
+	seedDerivedOwners     map[string]map[string]string
+	configDepUnits        []string
+	crossUnitWrites       []crossUnitDerivedWrite
 	derivedOptions        map[string]map[string]any
 	derivedOwners         map[string]map[string]string
 	Resolver              *resolver.Resolver

@@ -39,6 +39,7 @@ type screen struct {
 	advancedToggle    dialogRect
 	optAdvancedToggle dialogRect
 	descRow           dialogRect
+	unitBanner        dialogRect
 	scopeTabs         []scopeTabHitbox
 
 	mainH int
@@ -54,13 +55,14 @@ type screen struct {
 }
 
 type chromeLayout struct {
-	header    string
-	footer    string
-	headerH   int
-	footerH   int
-	contentH  int
-	descRow   dialogRect
-	scopeTabs []scopeTabHitbox
+	header     string
+	footer     string
+	headerH    int
+	footerH    int
+	contentH   int
+	descRow    dialogRect
+	unitBanner dialogRect
+	scopeTabs  []scopeTabHitbox
 }
 
 type headerMetrics struct {
@@ -157,7 +159,7 @@ func (m *Model) tooSmallView() string {
 
 func (m *Model) fillNormal(s *screen) {
 	ch := m.chrome()
-	s.headerH, s.footerH, s.contentH, s.descRow, s.scopeTabs = ch.headerH, ch.footerH, ch.contentH, ch.descRow, ch.scopeTabs
+	s.headerH, s.footerH, s.contentH, s.descRow, s.unitBanner, s.scopeTabs = ch.headerH, ch.footerH, ch.contentH, ch.descRow, ch.unitBanner, ch.scopeTabs
 	roles := m.gutterRoles()
 	tree := m.treeLayout(s.contentH, roles)
 	s.treeContent, s.treeRows = tree.content, tree.rows
@@ -248,7 +250,7 @@ func (m *Model) fillOverlay(s *screen, kind modalKind) {
 }
 
 func (m *Model) chrome() chromeLayout {
-	header, descRow, scopeTabs := m.renderHeaderWithDesc(0, true)
+	header, descRow, unitBanner, scopeTabs := m.renderHeaderWithDesc(0, true)
 	footer := m.renderFooterWithin(0)
 	guideH := 0
 	if m.hasGuideBar() {
@@ -262,28 +264,29 @@ func (m *Model) chrome() chromeLayout {
 	}
 	minMainHeight := max(minTreeHeight, 2+optionStyle.GetVerticalFrameSize())
 	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+max(minMainHeight, 3) > m.height {
-		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
+		header, descRow, unitBanner, scopeTabs = m.renderHeaderWithDesc(0, false)
 	}
 	if lipgloss.Height(header)+lipgloss.Height(footer)+guideH+minMainHeight > m.height {
 		minFooterHeight := 1 + footerBorderStyle().GetVerticalFrameSize() + guideH
-		header, descRow, scopeTabs = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
+		header, descRow, unitBanner, scopeTabs = m.renderHeaderWithDesc(m.height-minMainHeight-minFooterHeight, false)
 		footer = m.renderFooterWithin(m.height - minMainHeight - lipgloss.Height(header) - guideH)
 	}
 	if m.height < 12 {
-		header, descRow, scopeTabs = m.renderHeaderWithDesc(0, false)
+		header, descRow, unitBanner, scopeTabs = m.renderHeaderWithDesc(0, false)
 		footer = "Tab · / · F1 · Ctrl+S · Esc"
 		guideH = 0
 	}
 	headerH := lipgloss.Height(header)
 	footerH := lipgloss.Height(footer) + guideH
 	return chromeLayout{
-		header:    header,
-		footer:    footer,
-		headerH:   headerH,
-		footerH:   footerH,
-		contentH:  max(1, m.height-headerH-footerH),
-		descRow:   descRow,
-		scopeTabs: scopeTabs,
+		header:     header,
+		footer:     footer,
+		headerH:    headerH,
+		footerH:    footerH,
+		contentH:   max(1, m.height-headerH-footerH),
+		descRow:    descRow,
+		unitBanner: unitBanner,
+		scopeTabs:  scopeTabs,
 	}
 }
 

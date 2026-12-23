@@ -489,6 +489,11 @@ func (m *Model) relPathInContainer(pkgName, containerID string) string {
 }
 
 func shortPkgDisplayName(pkgName string, localSet map[string]bool) string {
+	if strings.HasPrefix(pkgName, "@") {
+		if unitPart, rest, ok := strings.Cut(pkgName[1:], ":"); ok && unitPart != "" && rest != "" {
+			return "@" + unitPart + ":" + shortPkgDisplayName(rest, localSet)
+		}
+	}
 	if localSet[pkgName] || api.IsLocalPackageID(pkgName) {
 		return localPkgDisplayName(pkgName)
 	}

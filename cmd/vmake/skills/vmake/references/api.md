@@ -45,7 +45,7 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | Method | Callback Type |
 |--------|---------------|
 | `OnConfig(fn ConfigFunc)` | `func(ctx *ConfigContext)` |
-| `OnConfigureDeps(fn ConfigureDepsFunc)` | `func(ctx *DepConfigContext)` — downward default option derivation (`ctx.HasOption(depPkg, option)`, `ctx.IsExplicit(depPkg, option)`, `ctx.SetDefault(depPkg, option, val)`, `ctx.SourceDir()`) |
+| `OnConfigureDeps(fn ConfigureDepsFunc)` | `func(ctx *DepConfigContext)` — downward default option derivation (`ctx.RequireUnit(units...)`, `ctx.HasOption(depPkg, option)`, `ctx.IsExplicit(depPkg, option)`, `ctx.SetDefault(depPkg, option, val)`, `ctx.SourceDir()`; multi-unit supports `"@<unit>:<pkg>"` after `ctx.RequireUnit("<unit>")`) |
 | `OnBuild(fn BuildFunc)` | `func(ctx *BuildContext)` |
 | `OnInstall(fn InstallFunc)` | `func(ctx *InstallContext)` |
 | `OnClean(fn CleanFunc)` | `func(ctx *CleanContext)` |
@@ -365,6 +365,8 @@ All context types embed `ConfigAccessor` for option value access (see below).
 | `AddGlobalLinks(links ...any)` | Add global link libraries (same) |
 | `SetDefaultVisibilityHidden() *ConfigContext` | Add `-fvisibility=hidden` to this package (C+C++) and `-fvisibility-inlines-hidden` (C++ only); idempotent in OnConfig/OnApply, BuildScriptError without a package |
 | `RejectIf(c Condition, reason string) *ConfigContext` | `OnConfig` only. Declare an illegal package option combination using `api.Condition`; statically validated and enforced on active packages before `OnBuild` |
+| `RequireUnit(units ...string) *ConfigContext` | `OnConfig` only. Declaratively activate named sibling build units when this package is active in a multi-unit build (exported in `inspect` `packages[].unitRequires`) |
+| `RequireUnitIf(c Condition, units ...string) *ConfigContext` | `OnConfig` only. Declaratively activate named sibling build units when `c` matches on this active package (statically validated; target unit existence checked lazily when matched; drives TUI `[unit ○]` white-box activation banner and `E` shortcut) |
 
 `ConfigContext` has no `RemoveGlobal*` methods; global flags are additive only (gate them inside `SetOnApply`, or use target `Add*Flags`/`Remove*Flags`).
 

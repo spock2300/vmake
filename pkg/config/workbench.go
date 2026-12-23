@@ -66,12 +66,14 @@ type WorkbenchScope struct {
 
 type DraftChecker func(context.Context, *ResolvedProjectConfig) ([]string, error)
 type UnitActivityRefresher func(*ResolvedProjectConfig) (inactive map[string]bool, consumers map[string][]string)
+type UnitPreviewRefresher func(*ResolvedProjectConfig) map[string]Preview
 
 type Workbench struct {
 	ValidateEdit        func(string, string, any) error
 	PublicDiagnostic    func(string) string
 	Check               DraftChecker
 	RefreshUnitActivity UnitActivityRefresher
+	RefreshUnitPreviews UnitPreviewRefresher
 	Dependencies        func() *DependencyIndex
 	Packages            []WorkbenchPackage
 	SharedPackages      map[string]bool
@@ -81,6 +83,7 @@ type Workbench struct {
 	PackageContainer    map[string]string
 	Deps                map[string][]string
 	Options             map[string]map[string]*api.Option
+	UnitRequires        map[string][]api.BindUnitRequire
 	GlobalOptions       map[string]*api.Option
 	ChipProfiles        map[string]api.ChipProfile
 	KConfigs            map[string][]*api.KConfigEntry

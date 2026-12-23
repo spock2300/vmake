@@ -117,8 +117,10 @@ type EvalInput struct {
 	ChipProfiles map[string]api.ChipProfile
 	ActiveChip   *ActiveChipState
 
-	DerivedOptions map[string]map[string]any
-	DerivedOwners  map[string]map[string]string
+	DerivedOptions     map[string]map[string]any
+	DerivedOwners      map[string]map[string]string
+	SeedDerivedOptions map[string]map[string]any
+	SeedDerivedOwners  map[string]map[string]string
 
 	Preview       *Preview
 	FilterDeps    func(pkg string, values map[string]any, opts map[string]*api.Option) ([]string, error)
@@ -663,8 +665,14 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 	}
 
 	if in.ConfigureDeps != nil {
-		ec.derived = make(map[string]map[string]any)
-		ec.derivedOwners = make(map[string]map[string]string)
+		ec.derived = CloneNestedMap(in.SeedDerivedOptions)
+		if ec.derived == nil {
+			ec.derived = make(map[string]map[string]any)
+		}
+		ec.derivedOwners = CloneNestedMap(in.SeedDerivedOwners)
+		if ec.derivedOwners == nil {
+			ec.derivedOwners = make(map[string]map[string]string)
+		}
 	}
 
 	inDegree := make(map[string]int, len(reachable))
@@ -741,6 +749,7 @@ func (ec *EffectiveConfig) runTopologicalPass(in EvalInput) error {
 							return fmt.Errorf("conflicting OnConfigureDeps default for %s:%s: %s sets %v, %s sets %v",
 								w.TargetPkg, w.Option, prevOwner, prevVal, name, w.Value)
 						}
+						continue
 					}
 					if ec.derived[w.TargetPkg] == nil {
 						ec.derived[w.TargetPkg] = make(map[string]any)

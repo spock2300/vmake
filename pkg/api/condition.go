@@ -31,6 +31,11 @@ type BindRejectRule struct {
 	Reason    string
 }
 
+type BindUnitRequire struct {
+	Condition Condition
+	Units     []string
+}
+
 func cloneCondition(c Condition) Condition {
 	out := c
 	out.values = slices.Clone(c.values)
@@ -54,7 +59,21 @@ func BindCloneRejectRules(rules []BindRejectRule) []BindRejectRule {
 	return out
 }
 
-func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRule) error {
+func BindCloneUnitRequires(rules []BindUnitRequire) []BindUnitRequire {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]BindUnitRequire, len(rules))
+	for i, r := range rules {
+		out[i] = BindUnitRequire{
+			Condition: cloneCondition(r.Condition),
+			Units:     slices.Clone(r.Units),
+		}
+	}
+	return out
+}
+
+func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRule, unitReqs ...BindUnitRequire) error {
 	for _, name := range slices.Sorted(maps.Keys(opts)) {
 		opt := opts[name]
 		if opt == nil {
@@ -70,6 +89,14 @@ func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRul
 	}
 	for _, rule := range rules {
 		if err := rule.Condition.validateWithContext("RejectIf", opts); err != nil {
+			return err
+		}
+	}
+	for _, req := range unitReqs {
+		if req.Condition.op == "" {
+			continue
+		}
+		if err := req.Condition.validateWithContext("RequireUnitIf", opts); err != nil {
 			return err
 		}
 	}

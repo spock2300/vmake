@@ -41,6 +41,7 @@ type Inspection struct {
 	packagePlatforms     map[string]api.Platform
 	packageOptionDefs    map[string]map[string]*api.Option
 	packageRejectRules   map[string][]api.BindRejectRule
+	packageUnitRequires  map[string][]api.BindUnitRequire
 	packageDerivedFrom   map[string]map[string]string
 	packageExplicitScope map[string]map[string]string
 	packageSourceDirs    map[string]string
@@ -163,6 +164,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 	packagePlatforms := make(map[string]api.Platform)
 	packageOptionDefs := make(map[string]map[string]*api.Option)
 	packageRejectRules := make(map[string][]api.BindRejectRule)
+	packageUnitRequires := make(map[string][]api.BindUnitRequire)
 	packageSourceDirs := make(map[string]string)
 	packageFacts := make(map[string]PackageFacts)
 	sourceDiagnostics := make(map[string]Diagnostic)
@@ -183,6 +185,9 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		packageOptionDefs[name] = ctx.PackageOptions(name)
 		if rules := ctx.facts().rejectRules[name]; len(rules) > 0 {
 			packageRejectRules[name] = api.BindCloneRejectRules(rules)
+		}
+		if reqs := ctx.facts().unitRequires[name]; len(reqs) > 0 {
+			packageUnitRequires[name] = api.BindCloneUnitRequires(reqs)
 		}
 		if opts.Facts {
 			facts := PackageFacts{
@@ -409,47 +414,48 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		diagnostics = append(diagnostics, sourceDiagnostics[name])
 	}
 	inspection := &Inspection{
-		ctx:                ctx,
-		effective:          inspectEC,
-		Root:               root,
-		ConfigFile:         configFileFor(root, ctx.ConfigPath),
-		ConfigSHA256:       ctx.ConfigDigest,
-		CompileDatabase:    filepath.Join(root, "build", "compile_commands.json"),
-		BuildReport:        opts.BuildReport,
-		TestReport:         opts.TestReport,
-		InstallPrefix:      installPrefix,
-		InstallManifest:    filepath.Join(installPrefix, "manifest.json"),
-		Overrides:          maps.Clone(opts.Overrides),
-		diagnostics:        diagnostics,
-		packageFacts:       packageFacts,
-		containers:         collectContainerFacts(ctx, pre.needed),
-		Axes:               pre.cfg.Axes,
-		TcName:             pre.cfg.TcName,
-		Tc:                 pre.cfg.Tc,
-		defaultToolDemand:  pre.cfg.toolDemand,
-		defaultToolLimit:   pre.cfg.defaultCompilerLimit,
-		GlobalValues:       pre.cfg.GlobalValues,
-		GlobalCFlags:       globalCFlags,
-		GlobalCxxFlags:     globalCxxFlags,
-		GlobalLdFlags:      globalLdFlags,
-		GlobalLinks:        globalLinks,
-		GlobalMacroDefines: append([]string(nil), ctx.globalMacroDefines...),
-		Tools:              pre.tools,
-		needed:             pre.needed,
-		GlobalFlagsHash:    pre.globalFlagsHash,
-		pkgDirs:            pkgDirs,
-		layouts:            layouts,
-		hostLayoutInputs:   hostLayoutInputs,
-		session:            session,
-		packageToolchains:  packageToolchains,
-		packageValues:      packageValues,
-		packagePlatforms:   packagePlatforms,
-		packageOptionDefs:  packageOptionDefs,
-		packageRejectRules: packageRejectRules,
-		packageSourceDirs:  packageSourceDirs,
-		globalOptions:      ctx.GlobalOptions(),
-		names:              names,
-		nameSet:            nameSet,
+		ctx:                 ctx,
+		effective:           inspectEC,
+		Root:                root,
+		ConfigFile:          configFileFor(root, ctx.ConfigPath),
+		ConfigSHA256:        ctx.ConfigDigest,
+		CompileDatabase:     filepath.Join(root, "build", "compile_commands.json"),
+		BuildReport:         opts.BuildReport,
+		TestReport:          opts.TestReport,
+		InstallPrefix:       installPrefix,
+		InstallManifest:     filepath.Join(installPrefix, "manifest.json"),
+		Overrides:           maps.Clone(opts.Overrides),
+		diagnostics:         diagnostics,
+		packageFacts:        packageFacts,
+		containers:          collectContainerFacts(ctx, pre.needed),
+		Axes:                pre.cfg.Axes,
+		TcName:              pre.cfg.TcName,
+		Tc:                  pre.cfg.Tc,
+		defaultToolDemand:   pre.cfg.toolDemand,
+		defaultToolLimit:    pre.cfg.defaultCompilerLimit,
+		GlobalValues:        pre.cfg.GlobalValues,
+		GlobalCFlags:        globalCFlags,
+		GlobalCxxFlags:      globalCxxFlags,
+		GlobalLdFlags:       globalLdFlags,
+		GlobalLinks:         globalLinks,
+		GlobalMacroDefines:  append([]string(nil), ctx.globalMacroDefines...),
+		Tools:               pre.tools,
+		needed:              pre.needed,
+		GlobalFlagsHash:     pre.globalFlagsHash,
+		pkgDirs:             pkgDirs,
+		layouts:             layouts,
+		hostLayoutInputs:    hostLayoutInputs,
+		session:             session,
+		packageToolchains:   packageToolchains,
+		packageValues:       packageValues,
+		packagePlatforms:    packagePlatforms,
+		packageOptionDefs:   packageOptionDefs,
+		packageRejectRules:  packageRejectRules,
+		packageUnitRequires: packageUnitRequires,
+		packageSourceDirs:   packageSourceDirs,
+		globalOptions:       ctx.GlobalOptions(),
+		names:               names,
+		nameSet:             nameSet,
 	}
 	inspection.CompileDatabasePresent = pathExists(inspection.CompileDatabase)
 	inspection.BuildReportPresent = pathExists(inspection.BuildReport)
@@ -504,6 +510,7 @@ type PackageView struct {
 
 	optionDefs    map[string]*api.Option
 	rejectRules   []api.BindRejectRule
+	unitRequires  []api.BindUnitRequire
 	derivedFrom   map[string]string
 	explicitScope map[string]string
 	globalOptions map[string]*api.Option
@@ -518,6 +525,10 @@ func (v PackageView) OptionDefs() map[string]*api.Option {
 
 func (v PackageView) RejectRules() []api.BindRejectRule {
 	return api.BindCloneRejectRules(v.rejectRules)
+}
+
+func (v PackageView) UnitRequires() []api.BindUnitRequire {
+	return api.BindCloneUnitRequires(v.unitRequires)
 }
 
 func (v PackageView) DerivedFrom() map[string]string {
@@ -649,6 +660,7 @@ func (in *Inspection) Package(name string) (PackageView, bool) {
 		Skipped:       dirs == nil,
 		optionDefs:    in.packageOptionDefs[name],
 		rejectRules:   in.packageRejectRules[name],
+		unitRequires:  in.packageUnitRequires[name],
 		derivedFrom:   in.packageDerivedFrom[name],
 		explicitScope: in.packageExplicitScope[name],
 		globalOptions: in.globalOptions,

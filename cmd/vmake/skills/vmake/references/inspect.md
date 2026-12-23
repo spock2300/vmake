@@ -95,7 +95,7 @@ when static definitions suffice. Exit codes: 0 when all requests succeed, 1
 when any request returns `status: "error"` (subsequent requests still run), and
 2 on CLI, JSON, protocol, or duplicate-`id` errors.
 
-`--no-targets` skips `OnBuild` target declaration for every package. On multi-unit configs without `--unit`, default target-aware inspection evaluates the active unit closure rooted at `install: true` units plus upstream producers transitively referenced via active cross-unit `UseTargetOutput` edges, listing unreferenced `install: false` units in `data.inactiveUnits`; under `--no-targets`, cross-unit `OnBuild` edges are not evaluated, so `data.units` returns all declared units in declaration order and `data.inactiveUnits` is omitted. With `--unit`, the named units (including `install: false` units) are inspected; omit `--no-targets` to include upstream artifact producers. An unknown option key in any evaluated unit fails inspection. A missing optional output does not pull that producer into the selection.
+`--no-targets` skips `OnBuild` target declaration for every package. On multi-unit configs without `--unit`, default target-aware inspection evaluates the active unit closure rooted at `install: true` units plus upstream producers transitively referenced via declarative `OnConfig` `RequireUnit`/`RequireUnitIf`, `OnConfigureDeps` `RequireUnit`, or active cross-unit `UseTargetOutput` edges, listing unreferenced `install: false` units in `data.inactiveUnits`; under `--no-targets`, cross-unit `OnBuild` edges are not evaluated, so `data.units` uses the `RequireUnit`/`RequireUnitIf` closure when declared (still populating `data.inactiveUnits`) and falls back to all declared units in declaration order otherwise. With `--unit`, the named units (including `install: false` units) are inspected; omit `--no-targets` to include upstream artifact producers. An unknown option key in any evaluated unit fails inspection. A missing optional output does not pull that producer into the selection.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
@@ -328,9 +328,9 @@ only when the expected tree is missing), `packageDir` (the layout package root: 
 packages, the materialized or linked checkout for registry packages), `srcDir`
 (the materialized or linked source tree `ctx.SourceDir()`),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
-`0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), optional `derivedFrom` (`option -> upstreamPackage` from `OnConfigureDeps`), optional `explicitScope` (`option -> "unit" | "shared" | "cli"`), `optionDefs`
+`0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), optional `derivedFrom` (`option -> upstreamPackage` or `"@<unit>:<package>"` from `OnConfigureDeps`), optional `explicitScope` (`option -> "unit" | "shared" | "cli"`), `optionDefs`
 (object keyed by option name with `{type, default?, min?, max?, showIf?, description?,
-values?, group?, internal?, advanced?}`), optional `rejectRules` (`[{condition, reason}]` from `ctx.RejectIf`), and `targets` (needed packages that declare targets;
+values?, group?, internal?, advanced?}`), optional `rejectRules` (`[{condition, reason}]` from `ctx.RejectIf`), optional `unitRequires` (`[{condition?, units}]` from `ctx.RequireUnit` / `ctx.RequireUnitIf`), and `targets` (needed packages that declare targets;
 omitted for every package with `--no-targets`). `sourcePresent` is false when
 the expected source tree is missing or empty; that package also gets a
 `VMAKE_W_SOURCE_MISSING` warning when it is needed.

@@ -7,6 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/spock2300/vmake/pkg/tui"
 )
 
 func TestMultiUnitOnDemandDeliveryClosureInspectCheckAndClean(t *testing.T) {
@@ -288,5 +292,381 @@ func Main(p *api.Package) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "boot_built.txt")); err != nil {
 		t.Fatalf("explicit --unit boot should have built boot: %v", err)
+	}
+}
+
+func TestMultiUnitRootTopDownRequireUnitAndCrossUnitSetDefault(t *testing.T) {
+	dir := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//firmware"]}`,
+		"boot/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("rescue").SetDefault(false)
+	})
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		if os.Getenv("FAIL_IF_BOOT_CONFIGURED") == "1" {
+			panic("boot OnConfigureDeps must not run when firmware does not RequireUnit(boot)")
+		}
+		if os.Getenv("TEST_UNIT_CYCLE") == "1" {
+			ctx.RequireUnit("firmware")
+		}
+		if os.Getenv("TEST_CROSS_CONFLICT") == "1" {
+			ctx.RequireUnit("app")
+			ctx.SetDefault("@app://sys", "ota", false)
+		}
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := ctx.BuildPath("boot.bin")
+		ctx.Target("boot").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(ctx.BuildDir(), 0755); err != nil {
+					return err
+				}
+				return os.WriteFile(out, []byte("BOOT"), 0644)
+			})
+	})
+}
+`,
+		"sys/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("ota").SetDefault(false).SetDescription("Enable runtime OTA library")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("sys").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"app/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.AddRequires("//sys")
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("ota_client").SetDefault(false)
+	})
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		if ctx.Bool("ota_client") && !ctx.IsExplicit("//sys", "ota") {
+			ctx.SetDefault("//sys", "ota", true)
+		}
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := ctx.BuildPath("app.bin")
+		payload := "APP_DIRECT"
+		if ctx.Bool("//sys:ota") {
+			payload = "APP_OTA"
+		}
+		ctx.Target("app").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).
+			SetBuildFunc(func(p *api.Package) error {
+				if err := os.MkdirAll(ctx.BuildDir(), 0755); err != nil {
+					return err
+				}
+				return os.WriteFile(out, []byte(payload), 0644)
+			})
+	})
+}
+`,
+		"firmware/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetCompilerIndependent(true)
+		ctx.Option("bootloader").SetValues("none", "bundled", "prebuilt").SetDefault("none").SetDescription("Bootloader mode")
+		ctx.Option("ota").SetDefault(true).SetShowIf(api.Ne("bootloader", "none")).SetDescription("Enable OTA packaging")
+		ctx.RequireUnitIf(api.Eq("bootloader", "bundled"), "boot")
+	})
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		if os.Getenv("TEST_MISSING_REQUIRE") == "1" {
+			ctx.SetDefault("@app://sys", "ota", true)
+			return
+		}
+		if os.Getenv("TEST_UNIT_CYCLE") == "1" {
+			ctx.RequireUnit("app", "boot")
+			return
+		}
+		ctx.RequireUnit("app")
+		staged := ctx.String("bootloader") != "none"
+		if staged && ctx.Bool("ota") {
+			if ctx.HasOption("@app://sys", "ota") && !ctx.IsExplicit("@app://sys", "ota") {
+				ctx.SetDefault("@app://sys", "ota", true)
+			}
+		}
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		out := ctx.BuildPath("firmware.img")
+		t := ctx.Target("bundle").SetKind(api.TargetVoid).SetInstall(true).SetInstallDir("bin").
+			AddInputs("build.go").AddOutputs(out)
+		appBin := t.UseTargetOutput("@app://app:app")
+		bootBin := ""
+		if ctx.String("bootloader") == "bundled" {
+			bootBin = t.UseTargetOutput("@boot://boot:boot")
+		}
+		t.SetBuildFunc(func(p *api.Package) error {
+			ab, err := os.ReadFile(appBin)
+			if err != nil {
+				return err
+			}
+			payload := string(ab)
+			if bootBin != "" {
+				bb, err := os.ReadFile(bootBin)
+				if err != nil {
+					return err
+				}
+				payload = string(bb) + "+" + payload
+			}
+			return os.WriteFile(out, []byte(payload), 0644)
+		})
+	})
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "boot":     { "root": "//boot", "install": false },
+    "app":      { "root": "//app", "install": false },
+    "firmware": { "root": "//firmware", "install": true }
+  }
+}
+`,
+		"configs/two_unit.json": `{
+  "version": "1",
+  "units": {
+    "app":      { "root": "//app", "install": false },
+    "firmware": { "root": "//firmware", "install": true }
+  }
+}
+`,
+	})
+
+	// 1. Missing RequireUnit, circular RequireUnit, conflicting cross-unit SetDefault, and matched missing unit must fail closed.
+	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state, "TEST_MISSING_REQUIRE=1"}, "inspect", "--no-targets")
+	if code == 0 || !strings.Contains(stdout+stderr, "RequireUnit") {
+		t.Fatalf("expected fail-closed RequireUnit error, got code=%d out=%s err=%s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state, "TEST_UNIT_CYCLE=1"}, "inspect", "--no-targets")
+	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") {
+		t.Fatalf("expected fail-closed unit cycle error, got code=%d out=%s err=%s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state, "TEST_CROSS_CONFLICT=1"}, "inspect", "--no-targets", "-s", "@firmware://firmware:bootloader=bundled")
+	if code == 0 || !strings.Contains(stdout+stderr, "conflicting OnConfigureDeps default") {
+		t.Fatalf("expected fail-closed cross-unit SetDefault conflict error, got code=%d out=%s err=%s", code, stdout, stderr)
+	}
+	// Lazy RequireUnitIf validation: two_unit.json (no "boot" unit) succeeds when bootloader=none, fails closed when bootloader=bundled!
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "two_unit")
+	if code != 0 {
+		t.Fatalf("two_unit config check with unmatched RequireUnitIf should succeed: code=%d out=%s err=%s", code, stdout, stderr)
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets", "-c", "two_unit", "-s", "@firmware://firmware:bootloader=bundled")
+	if code == 0 || !strings.Contains(stdout+stderr, `unknown build unit "boot"`) {
+		t.Fatalf("two_unit with matched RequireUnitIf(boot) must fail closed: code=%d out=%s err=%s", code, stdout, stderr)
+	}
+
+	// 2. Direct mode (--no-targets) must skip boot completely (FAIL_IF_BOOT_CONFIGURED=1), report inactiveUnits=[boot], and export unitRequires.
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state, "FAIL_IF_BOOT_CONFIGURED=1"}, "inspect", "--no-targets")
+	if code != 0 {
+		t.Fatalf("direct inspect --no-targets failed: code=%d\nout=%s\nerr=%s", code, stdout, stderr)
+	}
+	var insp struct {
+		Data struct {
+			InactiveUnits []string `json:"inactiveUnits"`
+			Units         []struct {
+				Name      string   `json:"name"`
+				DependsOn []string `json:"dependsOn"`
+				Packages  []struct {
+					Name         string            `json:"name"`
+					Options      map[string]any    `json:"options"`
+					DerivedFrom  map[string]string `json:"derivedFrom"`
+					UnitRequires []struct {
+						Units []string `json:"units"`
+					} `json:"unitRequires"`
+				} `json:"packages"`
+			} `json:"units"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &insp); err != nil {
+		t.Fatalf("unmarshal direct inspect: %v\n%s", err, stdout)
+	}
+	if !slices.Equal(insp.Data.InactiveUnits, []string{"boot"}) {
+		t.Fatalf("direct --no-targets inactiveUnits = %v, want [boot]", insp.Data.InactiveUnits)
+	}
+	var gotUnits []string
+	foundUnitRequires := false
+	for _, u := range insp.Data.Units {
+		gotUnits = append(gotUnits, u.Name)
+		if u.Name == "firmware" {
+			if !slices.Equal(u.DependsOn, []string{"app"}) {
+				t.Fatalf("direct firmware dependsOn = %v, want [app]", u.DependsOn)
+			}
+			for _, p := range u.Packages {
+				if p.Name == "//firmware" && len(p.UnitRequires) == 1 && slices.Equal(p.UnitRequires[0].Units, []string{"boot"}) {
+					foundUnitRequires = true
+				}
+			}
+		}
+	}
+	if !foundUnitRequires {
+		t.Fatalf("expected //firmware packages[].unitRequires=[{units:[boot]}] in inspect output:\n%s", stdout)
+	}
+	if !slices.Equal(gotUnits, []string{"app", "firmware"}) {
+		t.Fatalf("direct --no-targets units = %v, want [app firmware]", gotUnits)
+	}
+
+	// 3. Top-down Bootloader+OTA mode (--no-targets -s @firmware://firmware:bootloader=bundled -s @app://app:ota_client=true)
+	// must activate boot via declarative RequireUnitIf, derive @app //sys:ota=true, and preserve root provenance "@firmware://firmware".
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets",
+		"-s", "@firmware://firmware:bootloader=bundled", "-s", "@app://app:ota_client=true")
+	if code != 0 {
+		t.Fatalf("ota inspect --no-targets failed: code=%d\nout=%s\nerr=%s", code, stdout, stderr)
+	}
+	insp.Data.InactiveUnits = nil
+	insp.Data.Units = nil
+	if err := json.Unmarshal([]byte(stdout), &insp); err != nil {
+		t.Fatal(err)
+	}
+	if len(insp.Data.InactiveUnits) != 0 {
+		t.Fatalf("ota --no-targets inactiveUnits = %v, want empty", insp.Data.InactiveUnits)
+	}
+	foundDerived := false
+	for _, u := range insp.Data.Units {
+		if u.Name == "firmware" && !slices.Equal(u.DependsOn, []string{"app", "boot"}) {
+			t.Fatalf("ota firmware dependsOn = %v, want [app boot]", u.DependsOn)
+		}
+		if u.Name == "app" {
+			for _, p := range u.Packages {
+				if p.Name == "//sys" {
+					if p.Options["ota"] != true || p.DerivedFrom["ota"] != "@firmware://firmware" {
+						t.Fatalf("@app //sys options=%v derivedFrom=%v, want ota=true from @firmware://firmware", p.Options, p.DerivedFrom)
+					}
+					foundDerived = true
+				}
+			}
+		}
+	}
+	if !foundDerived {
+		t.Fatalf("missing //sys package in @app inspect output")
+	}
+
+	// 4. --unit app build must still receive @firmware's top-down derived //sys:ota=true!
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "build", "-i", "-s", "@firmware://firmware:bootloader=bundled")
+	if code != 0 {
+		t.Fatalf("ota full build failed: code=%d\nout=%s\nerr=%s", code, stdout, stderr)
+	}
+	imgBytes, err := os.ReadFile(filepath.Join(dir, "install", "bin", "firmware.img"))
+	if err != nil || string(imgBytes) != "BOOT+APP_OTA" {
+		t.Fatalf("ota firmware.img = %q, err=%v; want BOOT+APP_OTA", string(imgBytes), err)
+	}
+	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets", "--unit", "app", "-s", "@firmware://firmware:bootloader=bundled")
+	if code != 0 || !strings.Contains(stdout, `"@firmware://firmware"`) {
+		t.Fatalf("inspect --unit app lost @firmware://firmware derivation: code=%d\nout=%s\nerr=%s", code, stdout, stderr)
+	}
+
+	// 5. Live TUI workbench: opens on [1:firmware], switching to [3:boot ○] shows white-box banner and pressing E enables [3:boot ●] + derives @app //sys:ota!
+	cli := NewApp(os.Stdout, os.Stderr, runEnv{VmakeDir: state})
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldWD) }()
+	ctx, err := cli.openProject(projectOptions{root: dir})
+	if err != nil {
+		t.Fatalf("openProject: %v", err)
+	}
+	defer closeProject(ctx)
+	m := tui.NewModel(cli.editorInput(ctx, ctx.Workspace().Workbench()))
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 42})
+	if got := m.ActiveScopeName(); got != "firmware" {
+		t.Fatalf("initial TUI scope = %q, want firmware", got)
+	}
+	// Switch directly to [3:boot ○] and verify white-box banner + 1-key E activation!
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	m = *updated.(*tui.Model)
+	if got := m.ActiveScopeName(); got != "boot" {
+		t.Fatalf("TUI scope after '3' = %q, want boot", got)
+	}
+	vBootInactive := ansi.Strip(m.View())
+	if !strings.Contains(vBootInactive, "boot ○") || !strings.Contains(vBootInactive, "@firmware") || !strings.Contains(vBootInactive, "firmware:bootloader = bundled") {
+		t.Fatalf("expected white-box inactive banner naming '@firmware firmware:bootloader = bundled':\n%s", vBootInactive)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("E")})
+	m = *updated.(*tui.Model)
+	vBootActive := ansi.Strip(m.View())
+	if !strings.Contains(vBootActive, "boot ●") {
+		t.Fatalf("expected 'boot ●' in scope bar after pressing E on [3:boot ○]:\n%s", vBootActive)
+	}
+	// Switch to [2:app] and verify live derived badge "@firmware:firmware" on //sys:ota
+	for _, msg := range []tea.Msg{
+		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")},
+		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")},
+		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("runtime OTA")},
+		tea.KeyMsg{Type: tea.KeyEnter},
+	} {
+		updated, _ = m.Update(msg)
+		m = *updated.(*tui.Model)
+	}
+	vSys := ansi.Strip(m.View())
+	if !strings.Contains(vSys, "@firmware:firmware") {
+		t.Fatalf("expected live derived badge '@firmware:firmware' on //sys:ota in [app]:\n%s", vSys)
+	}
+
+	pureDir := canonicalTempDir(t)
+	writeCLIFiles(t, pureDir, map[string]string{
+		"vmake.json": `{"roots":["//firmware"]}`,
+		"boot/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("boot").SetKind(api.TargetVoid)
+	})
+}
+`,
+		"firmware/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetCompilerIndependent(true)
+		ctx.Option("use_boot").SetDefault(false)
+		ctx.RequireUnitIf(api.Enabled("use_boot"), "boot")
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("bundle").SetKind(api.TargetVoid).SetInstall(true)
+	})
+}
+`,
+		"configs/default.json": `{
+  "version": "1",
+  "units": {
+    "boot":     { "root": "//boot", "install": false },
+    "firmware": { "root": "//firmware", "install": true }
+  }
+}
+`,
+	})
+	stdout, stderr, code = runCLI(t, pureDir, state, []string{"HOME=" + state}, "inspect", "--no-targets")
+	if code != 0 {
+		t.Fatalf("pure RequireUnitIf inspect --no-targets failed: code=%d out=%s err=%s", code, stdout, stderr)
+	}
+	insp.Data.InactiveUnits = nil
+	insp.Data.Units = nil
+	if err := json.Unmarshal([]byte(stdout), &insp); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(insp.Data.InactiveUnits, []string{"boot"}) || len(insp.Data.Units) != 1 || insp.Data.Units[0].Name != "firmware" {
+		t.Fatalf("pure unmatched RequireUnitIf inspect --no-targets: units=%v inactive=%v, want [firmware] / [boot]", insp.Data.Units, insp.Data.InactiveUnits)
 	}
 }

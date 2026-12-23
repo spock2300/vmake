@@ -31,10 +31,11 @@ type LoadedWorkspace struct {
 }
 
 type EvaluateOptions struct {
-	Resolved  *config.ResolvedProjectConfig
-	Overrides []EphemeralOverride
-	OnlyUnits []string
-	LogFilter bool
+	Resolved       *config.ResolvedProjectConfig
+	Overrides      []EphemeralOverride
+	OnlyUnits      []string
+	RequestedUnits []string
+	LogFilter      bool
 }
 
 type EvaluatedUnit struct {
@@ -99,7 +100,10 @@ func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, err
 }
 
 func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess, deferOptionKeys bool) ([]*EvaluatedUnit, error) {
-	resolved, unitsByName, err := ws.prepareUnitContexts(opts)
+	if len(opts.RequestedUnits) == 0 && len(opts.OnlyUnits) > 0 {
+		opts.RequestedUnits = opts.OnlyUnits
+	}
+	resolved, unitsByName, _, err := ws.prepareUnitContexts(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +131,19 @@ func (ws *LoadedWorkspace) evaluate(opts EvaluateOptions, access toolchainAccess
 	return out, nil
 }
 
-func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.ResolvedProjectConfig, map[string]*RuntimeContext, error) {
+type crossUnitGraph struct {
+	unitDeps map[string][]string
+	closure  []string
+	hasEdges bool
+}
+
+func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.ResolvedProjectConfig, map[string]*RuntimeContext, crossUnitGraph, error) {
 	if ws == nil || ws.root == nil {
-		return nil, nil, fmt.Errorf("workspace is not initialized")
+		return nil, nil, crossUnitGraph{}, fmt.Errorf("workspace is not initialized")
 	}
 	root := ws.root
 	if err := CollectStaticConfig(root); err != nil {
-		return nil, nil, err
+		return nil, nil, crossUnitGraph{}, err
 	}
 	resolved := opts.Resolved
 	if resolved == nil {
@@ -160,7 +170,7 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 		}
 		sharedChanges, err := MutateConfig(&tmpCtx, ConfigMutation{Sets: sharedSets})
 		if err != nil {
-			return nil, nil, &OverrideError{Err: err}
+			return nil, nil, crossUnitGraph{}, &OverrideError{Err: err}
 		}
 		resolved = tmpCtx.ResolvedConfig
 		if sharedPatch := buildChangesConfigPatch(sharedChanges); sharedPatch != nil {
@@ -195,10 +205,248 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 
 	if len(opts.Overrides) > 0 {
 		if err := applyUnitOverrides(resolved, unitsByName, opts.Overrides); err != nil {
-			return nil, nil, &OverrideError{Err: err}
+			return nil, nil, crossUnitGraph{}, &OverrideError{Err: err}
 		}
 	}
-	return resolved, unitsByName, nil
+	var cg crossUnitGraph
+	if resolved.MultiUnit {
+		avail := slices.Clone(resolved.UnitOrder)
+		for _, uCtx := range unitsByName {
+			uCtx.peerUnits = unitsByName
+			uCtx.availUnitNames = avail
+		}
+		var err error
+		cg, err = seedMultiUnitCrossConfig(resolved, unitsByName, opts.RequestedUnits)
+		if err != nil {
+			return nil, nil, crossUnitGraph{}, err
+		}
+	}
+	return resolved, unitsByName, cg, nil
+}
+
+func mergeCrossUnitWrites(uName string, writes []crossUnitDerivedWrite) (map[string]map[string]any, map[string]map[string]string, error) {
+	if len(writes) == 0 {
+		return nil, nil, nil
+	}
+	opts := make(map[string]map[string]any)
+	owners := make(map[string]map[string]string)
+	for _, w := range writes {
+		if prevOwner, hasPrev := owners[w.TargetPkg][w.Option]; hasPrev && prevOwner != w.Owner {
+			prevVal := opts[w.TargetPkg][w.Option]
+			if !api.ValuesEqual(prevVal, w.Value) {
+				return nil, nil, fmt.Errorf("unit %q: conflicting OnConfigureDeps default for %s:%s: %s sets %v, %s sets %v",
+					uName, w.TargetPkg, w.Option, prevOwner, prevVal, w.Owner, w.Value)
+			}
+			continue
+		}
+		if opts[w.TargetPkg] == nil {
+			opts[w.TargetPkg] = make(map[string]any)
+			owners[w.TargetPkg] = make(map[string]string)
+		}
+		opts[w.TargetPkg][w.Option] = w.Value
+		owners[w.TargetPkg][w.Option] = w.Owner
+	}
+	return opts, owners, nil
+}
+
+func sameCrossUnitWrites(a, b []crossUnitDerivedWrite) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].TargetUnit != b[i].TargetUnit || a[i].TargetPkg != b[i].TargetPkg || a[i].Option != b[i].Option || a[i].Owner != b[i].Owner || !api.ValuesEqual(a[i].Value, b[i].Value) {
+			return false
+		}
+	}
+	return true
+}
+
+func walkUnitDepsClosure(seeds []string, unitDeps map[string][]string) ([]string, error) {
+	state := make(map[string]visitState, len(seeds))
+	var stack []string
+	var order []string
+	var visit func(string) error
+	visit = func(uName string) error {
+		switch state[uName] {
+		case visitDone:
+			return nil
+		case visitActive:
+			return formatUnitCycleError(stack, uName)
+		}
+		state[uName] = visitActive
+		stack = append(stack, uName)
+		defer func() {
+			stack = stack[:len(stack)-1]
+		}()
+		for _, dep := range unitDeps[uName] {
+			if err := visit(dep); err != nil {
+				return err
+			}
+		}
+		state[uName] = visitDone
+		order = append(order, uName)
+		return nil
+	}
+	sorted := append([]string(nil), seeds...)
+	slices.Sort(sorted)
+	for _, s := range sorted {
+		if err := visit(s); err != nil {
+			return nil, err
+		}
+	}
+	return order, nil
+}
+
+func seedMultiUnitCrossConfig(
+	resolved *config.ResolvedProjectConfig,
+	unitsByName map[string]*RuntimeContext,
+	requestedUnits []string,
+) (crossUnitGraph, error) {
+	var deliverySeeds []string
+	for _, uName := range resolved.UnitOrder {
+		if u := resolved.UnitMap[uName]; u != nil && u.Install {
+			deliverySeeds = append(deliverySeeds, uName)
+		}
+	}
+	seeds := deliverySeeds
+	if len(seeds) == 0 && len(requestedUnits) > 0 {
+		for _, uName := range requestedUnits {
+			if unitsByName[uName] != nil {
+				seeds = appendUniqueString(seeds, uName)
+			}
+		}
+	}
+	if len(seeds) == 0 {
+		return crossUnitGraph{unitDeps: make(map[string][]string)}, nil
+	}
+
+	reqSet := make(map[string]bool, len(requestedUnits))
+	for _, uName := range requestedUnits {
+		reqSet[uName] = true
+	}
+
+	unitDeps := make(map[string][]string)
+	unitHasDecls := make(map[string]bool)
+	outWrites := make(map[string][]crossUnitDerivedWrite)
+	evaluated := make(map[string]bool)
+	appliedIncoming := make(map[string][]crossUnitDerivedWrite)
+	seedOptsByUnit := make(map[string]map[string]map[string]any)
+	seedOwnersByUnit := make(map[string]map[string]map[string]string)
+
+	evalPure := func(uName string, incoming []crossUnitDerivedWrite) error {
+		base := unitsByName[uName]
+		if base == nil {
+			return fmt.Errorf("unknown build unit %q", uName)
+		}
+		sOpts, sOwners, err := mergeCrossUnitWrites(uName, incoming)
+		if err != nil {
+			return err
+		}
+		work := *base
+		work.Config = base.Config.Clone()
+		if base.evalTiersCfg == base.Config {
+			work.evalTiersCfg = work.Config
+		}
+		work.seedDerivedOptions = sOpts
+		work.seedDerivedOwners = sOwners
+		work.derivedOptions, work.derivedOwners = nil, nil
+		work.activeDeps, work.activeOrder, work.activeNeeded = nil, nil, nil
+		work.depsFiltered, work.configSettled, work.settledConfig = false, false, nil
+		work.configDepUnits, work.crossUnitWrites = nil, nil
+
+		ec, err := evalTopologicalConfig(&work, configRootOverrides(&work), false)
+		if err != nil {
+			if len(reqSet) > 0 && !reqSet[uName] {
+				evaluated[uName] = true
+				appliedIncoming[uName] = slices.Clone(incoming)
+				unitDeps[uName] = nil
+				unitHasDecls[uName] = false
+				outWrites[uName] = nil
+				return nil
+			}
+			return fmt.Errorf("unit %q: %w", uName, err)
+		}
+		hasDecl := false
+		for pkg, active := range ec.ActivePackages() {
+			if active && len(work.facts().unitRequires[pkg]) > 0 {
+				hasDecl = true
+				break
+			}
+		}
+		evaluated[uName] = true
+		appliedIncoming[uName] = slices.Clone(incoming)
+		unitDeps[uName] = slices.Clone(work.configDepUnits)
+		unitHasDecls[uName] = hasDecl
+		outWrites[uName] = slices.Clone(work.crossUnitWrites)
+		seedOptsByUnit[uName] = sOpts
+		seedOwnersByUnit[uName] = sOwners
+		return nil
+	}
+
+	maxSteps := len(resolved.Units)*len(resolved.Units) + len(resolved.Units) + 2
+	for step := 0; step < maxSteps; step++ {
+		closure, err := walkUnitDepsClosure(seeds, unitDeps)
+		if err != nil {
+			return crossUnitGraph{}, err
+		}
+		topDown := slices.Clone(closure)
+		slices.Reverse(topDown)
+
+		desiredIncoming := make(map[string][]crossUnitDerivedWrite)
+		for _, uName := range topDown {
+			for _, w := range outWrites[uName] {
+				desiredIncoming[w.TargetUnit] = append(desiredIncoming[w.TargetUnit], w)
+			}
+		}
+
+		progressed := false
+		for _, uName := range topDown {
+			inc := desiredIncoming[uName]
+			if !evaluated[uName] || !sameCrossUnitWrites(appliedIncoming[uName], inc) {
+				if err := evalPure(uName, inc); err != nil {
+					return crossUnitGraph{}, err
+				}
+				progressed = true
+				break
+			}
+		}
+		if !progressed {
+			hasEdges := false
+			activeDepsMap := make(map[string][]string)
+			for _, uName := range closure {
+				uCtx := unitsByName[uName]
+				uCtx.seedDerivedOptions = seedOptsByUnit[uName]
+				uCtx.seedDerivedOwners = seedOwnersByUnit[uName]
+				uCtx.configDepUnits = slices.Clone(unitDeps[uName])
+				if unitHasDecls[uName] || len(unitDeps[uName]) > 0 {
+					hasEdges = true
+				}
+				if len(unitDeps[uName]) > 0 {
+					activeDepsMap[uName] = slices.Clone(unitDeps[uName])
+				}
+			}
+			for _, req := range requestedUnits {
+				if !evaluated[req] && unitsByName[req] != nil {
+					if err := evalPure(req, nil); err != nil {
+						return crossUnitGraph{}, err
+					}
+					unitsByName[req].configDepUnits = slices.Clone(unitDeps[req])
+					if unitHasDecls[req] || len(unitDeps[req]) > 0 {
+						hasEdges = true
+					}
+					if len(unitDeps[req]) > 0 {
+						activeDepsMap[req] = slices.Clone(unitDeps[req])
+					}
+				}
+			}
+			return crossUnitGraph{
+				unitDeps: activeDepsMap,
+				closure:  closure,
+				hasEdges: hasEdges,
+			}, nil
+		}
+	}
+	return crossUnitGraph{}, fmt.Errorf("multi-unit OnConfigureDeps did not converge")
 }
 
 func (ws *LoadedWorkspace) evaluatePreparedUnit(

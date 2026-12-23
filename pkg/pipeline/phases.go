@@ -111,7 +111,8 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 		hasRequires := api.BindPackageInfo(node.Pkg).HasRequires
 		pkgOpts := ctx.facts().options[name]
 		rules := ctx.facts().rejectRules[name]
-		if !hasRequires && len(pkgOpts) == 0 && len(rules) == 0 {
+		unitReqs := ctx.facts().unitRequires[name]
+		if !hasRequires && len(pkgOpts) == 0 && len(rules) == 0 && len(unitReqs) == 0 {
 			continue
 		}
 		declared := maps.Clone(pkgOpts)
@@ -128,7 +129,7 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
-		if err := api.BindValidateConfigConditions(declared, rules); err != nil {
+		if err := api.BindValidateConfigConditions(declared, rules, unitReqs...); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
@@ -221,6 +222,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			opts = res.Options
 			if len(res.RejectRules) > 0 {
 				ctx.facts().rejectRules[name] = res.RejectRules
+			}
+			if len(res.UnitRequires) > 0 {
+				ctx.facts().unitRequires[name] = res.UnitRequires
 			}
 			entries = res.KConfigs
 			if res.DefaultVisibilityHidden {

@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/internal/scriptcall"
@@ -16,6 +17,7 @@ func evalPreviewEffectiveConfig(work RuntimeContext, preview *config.Preview) (_
 
 	work.activeDeps, work.activeOrder, work.activeNeeded = nil, nil, nil
 	work.configSettled, work.settledConfig, work.depsFiltered = false, nil, false
+	work.configDepUnits, work.crossUnitWrites = nil, nil
 	work.Config = work.Config.Clone()
 
 	rootOverrides := configRootOverrides(&work)
@@ -57,7 +59,13 @@ func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Pre
 	derivedOwners := filterVisibleOptionMap(&work, work.facts().options, ec.DerivedOwners())
 	for _, owners := range derivedOwners {
 		for key, owner := range owners {
-			if _, visible := visDeps[owner]; !visible {
+			ownerPkg := owner
+			if strings.HasPrefix(ownerPkg, "@") {
+				if _, rest, ok := strings.Cut(ownerPkg[1:], ":"); ok {
+					ownerPkg = rest
+				}
+			}
+			if _, visible := visDeps[ownerPkg]; !visible {
 				delete(owners, key)
 			}
 		}

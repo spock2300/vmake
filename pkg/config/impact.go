@@ -4,6 +4,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -55,7 +56,13 @@ func (u *ScopeSession) publicValue(pkg, name string) ResolvedOption {
 }
 func (u *ScopeSession) visibleOwner(v ResolvedOption) ResolvedOption {
 	if v.Owner != "" && u.parent.dependencies != nil {
-		if _, ok := u.parent.dependencies().outgoing[v.Owner]; !ok {
+		ownerPkg := v.Owner
+		if strings.HasPrefix(ownerPkg, "@") {
+			if _, rest, ok := strings.Cut(ownerPkg[1:], ":"); ok {
+				ownerPkg = rest
+			}
+		}
+		if _, ok := u.parent.dependencies().outgoing[ownerPkg]; !ok {
 			v.Owner = ""
 		}
 	}

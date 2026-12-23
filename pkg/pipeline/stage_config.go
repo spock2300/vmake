@@ -185,8 +185,20 @@ func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, pre
 		}
 		return deps, nil
 	}
+	rawReqUnits := make(map[string][]string)
+	rawCrossWrites := make(map[string][]crossUnitDerivedWrite)
 	in.ConfigureDeps = func(name string, ec *config.EffectiveConfig, active map[string]bool) ([]config.DerivedWrite, error) {
-		return collectNodeConfigureDeps(ctx, name, ec, pkgDirs, active)
+		writes, units, cross, err := collectNodeConfigureDeps(ctx, name, ec, pkgDirs, active)
+		if err != nil {
+			return nil, err
+		}
+		if len(units) > 0 {
+			rawReqUnits[name] = units
+		}
+		if len(cross) > 0 {
+			rawCrossWrites[name] = cross
+		}
+		return writes, nil
 	}
 
 	ec, err := config.NewConfigEngine().Eval(in)
@@ -198,6 +210,7 @@ func evaluateTopology(ctx *RuntimeContext, rootOverrides []string, log bool, pre
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("dependency cycle: %w", err)
 	}
+	recordActiveCrossUnitFacts(ctx, ec, order, rawReqUnits, rawCrossWrites)
 	return ec, activeDeps, order, nil
 }
 
@@ -267,16 +280,55 @@ func resolveDerivedOptions(ctx *RuntimeContext, needed NeededSet) (err error) {
 
 	pkgDirs := packageSourceDirs(ctx)
 	in := buildConfigEvalInput(ctx, needed, nil)
+	rawReqUnits := make(map[string][]string)
+	rawCrossWrites := make(map[string][]crossUnitDerivedWrite)
 	in.ConfigureDeps = func(name string, ec *config.EffectiveConfig, active map[string]bool) ([]config.DerivedWrite, error) {
-		return collectNodeConfigureDeps(ctx, name, ec, pkgDirs, active)
+		writes, units, cross, err := collectNodeConfigureDeps(ctx, name, ec, pkgDirs, active)
+		if err != nil {
+			return nil, err
+		}
+		if len(units) > 0 {
+			rawReqUnits[name] = units
+		}
+		if len(cross) > 0 {
+			rawCrossWrites[name] = cross
+		}
+		return writes, nil
 	}
 	ec, err := config.NewConfigEngine().Eval(in)
 	if err != nil {
 		return err
 	}
+	recordActiveCrossUnitFacts(ctx, ec, ctx.packageOrder(), rawReqUnits, rawCrossWrites)
 	ctx.derivedOptions, ctx.derivedOwners = cloneEffectiveDerived(ec)
 	ctx.invalidateConfigValues()
 	return nil
+}
+
+func recordActiveCrossUnitFacts(
+	ctx *RuntimeContext,
+	ec *config.EffectiveConfig,
+	order []string,
+	rawReqUnits map[string][]string,
+	rawCrossWrites map[string][]crossUnitDerivedWrite,
+) {
+	if ctx == nil || ec == nil {
+		return
+	}
+	activePkgs := ec.ActivePackages()
+	var depUnits []string
+	var crossWrites []crossUnitDerivedWrite
+	for _, pkgName := range order {
+		if activePkgs != nil && !activePkgs[pkgName] {
+			continue
+		}
+		for _, u := range rawReqUnits[pkgName] {
+			depUnits = appendUniqueString(depUnits, u)
+		}
+		crossWrites = append(crossWrites, rawCrossWrites[pkgName]...)
+	}
+	ctx.configDepUnits = depUnits
+	ctx.crossUnitWrites = crossWrites
 }
 
 func resolvePreviewDerivedOptions(ctx *RuntimeContext) {

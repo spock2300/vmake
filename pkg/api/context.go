@@ -136,6 +136,7 @@ type ConfigContext struct {
 	providedLinkerScript    string
 	kconfigEntries          []*KConfigEntry
 	rejectRules             []BindRejectRule
+	unitRequires            []BindUnitRequire
 }
 
 func NewConfigContext(pkgName string) *ConfigContext {
@@ -171,6 +172,41 @@ func (ctx *ConfigContext) RejectIf(c Condition, reason string) *ConfigContext {
 	}
 	ctx.rejectRules = append(ctx.rejectRules, BindRejectRule{Condition: cloneCondition(c), Reason: reason})
 	return ctx
+}
+
+func (ctx *ConfigContext) declareUnitRequire(op string, c Condition, units ...string) *ConfigContext {
+	if ctx.applyPhase {
+		fatalScript(ctx.PackageName(), op, "cannot call %s inside OnApply; declare it in OnConfig", op)
+	}
+	if len(units) == 0 {
+		fatalScript(ctx.PackageName(), op, "at least one build unit name is required")
+	}
+	clean := make([]string, 0, len(units))
+	for _, raw := range units {
+		u := strings.TrimSpace(raw)
+		if u == "" {
+			fatalScript(ctx.PackageName(), op, "build unit name must not be empty")
+		}
+		if !slices.Contains(clean, u) {
+			clean = append(clean, u)
+		}
+	}
+	ctx.unitRequires = append(ctx.unitRequires, BindUnitRequire{
+		Condition: cloneCondition(c),
+		Units:     clean,
+	})
+	return ctx
+}
+
+func (ctx *ConfigContext) RequireUnit(units ...string) *ConfigContext {
+	return ctx.declareUnitRequire("RequireUnit", Condition{}, units...)
+}
+
+func (ctx *ConfigContext) RequireUnitIf(c Condition, units ...string) *ConfigContext {
+	if c.op == "" {
+		fatalScript(ctx.PackageName(), "RequireUnitIf", "uninitialized condition")
+	}
+	return ctx.declareUnitRequire("RequireUnitIf", c, units...)
 }
 
 func (ctx *ConfigContext) setGlobalCFlagsFunc(fn func(...string)) *ConfigContext {
@@ -365,6 +401,7 @@ type DepConfigContext struct {
 	defaults       []DepOptionDefault
 	optionExists   func(depPkg, option string) (bool, error)
 	optionExplicit func(depPkg, option string) (bool, error)
+	requireUnit    func(unit string) error
 }
 
 func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, options map[string]*Option) *DepConfigContext {
@@ -387,10 +424,33 @@ func (ctx *DepConfigContext) validateDepOption(op, depPkg, option string) (strin
 	if depPkg == "" {
 		fatalScript(ctx.PackageName(), op, "dependency package name must not be empty")
 	}
+	if strings.HasPrefix(depPkg, "@") {
+		unitPart, pkgPart, ok := strings.Cut(depPkg[1:], ":")
+		if !ok || strings.TrimSpace(unitPart) == "" || strings.TrimSpace(pkgPart) == "" {
+			fatalScript(ctx.PackageName(), op, "invalid cross-unit package reference %q (expected @<unit>:<package>)", depPkg)
+		}
+		depPkg = "@" + strings.TrimSpace(unitPart) + ":" + strings.TrimSpace(pkgPart)
+	}
 	if option == "" || strings.Contains(option, "/") {
 		fatalScript(ctx.PackageName(), op, "invalid dependency option name %q (must not be empty or contain '/')", option)
 	}
 	return depPkg, option
+}
+
+func (ctx *DepConfigContext) RequireUnit(units ...string) *DepConfigContext {
+	for _, raw := range units {
+		u := strings.TrimSpace(raw)
+		if u == "" {
+			fatalScript(ctx.PackageName(), "RequireUnit", "build unit name must not be empty")
+		}
+		if ctx.requireUnit == nil {
+			fatalScript(ctx.PackageName(), "RequireUnit", "RequireUnit is only valid in multi-unit configurations")
+		}
+		if err := ctx.requireUnit(u); err != nil {
+			fatalScript(ctx.PackageName(), "RequireUnit", "%v", err)
+		}
+	}
+	return ctx
 }
 
 func (ctx *DepConfigContext) queryDepOption(op, unconfiguredMsg, depPkg, option string, fn func(string, string) (bool, error)) bool {

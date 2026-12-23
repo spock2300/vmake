@@ -46,6 +46,7 @@ type MultiUnitPlan struct {
 	Active        []string
 	Inactive      []string
 	UnitDeps      map[string][]string
+	hasConfigDeps bool
 	absentOutputs map[outputProbe]error
 	shared        *sourceStage
 	lazyCtxs      map[string]*RuntimeContext
@@ -133,39 +134,59 @@ func buildMultiUnitPlanLazy(ctx *RuntimeContext, opts BuildOptions, access toolc
 	opts.Jobs = jobs
 
 	ws := ctx.Workspace()
-	evalResolved, unitsByName, err := ws.prepareUnitContexts(EvaluateOptions{
-		Resolved:  resolved,
-		Overrides: opts.Overrides,
-		LogFilter: !resolved.MultiUnit,
+	evalResolved, unitsByName, cg, err := ws.prepareUnitContexts(EvaluateOptions{
+		Resolved:       resolved,
+		Overrides:      opts.Overrides,
+		RequestedUnits: opts.Units,
+		LogFilter:      !resolved.MultiUnit,
 	})
 	if err != nil {
 		return nil, err
 	}
 
+	unitDeps := make(map[string][]string)
+	for k, v := range cg.unitDeps {
+		unitDeps[k] = slices.Clone(v)
+	}
+
 	plan := &MultiUnitPlan{
-		RootCtx:    ctx,
-		Resolved:   evalResolved,
-		MultiUnit:  evalResolved.MultiUnit,
-		Session:    build.NewSession(ctx.Context),
-		Budget:     buildruntime.NewBudget(jobs),
-		Opts:       opts,
-		Units:      make(map[string]*BuildUnitState, len(evalResolved.Units)),
-		Active:     append([]string(nil), evalResolved.UnitOrder...),
-		UnitDeps:   make(map[string][]string),
-		lazyCtxs:   unitsByName,
-		lazyAccess: access,
+		RootCtx:       ctx,
+		Resolved:      evalResolved,
+		MultiUnit:     evalResolved.MultiUnit,
+		Session:       build.NewSession(ctx.Context),
+		Budget:        buildruntime.NewBudget(jobs),
+		Opts:          opts,
+		Units:         make(map[string]*BuildUnitState, len(evalResolved.Units)),
+		Active:        append([]string(nil), evalResolved.UnitOrder...),
+		UnitDeps:      unitDeps,
+		hasConfigDeps: cg.hasEdges,
+		lazyCtxs:      unitsByName,
+		lazyAccess:    access,
 	}
 
 	initialUnits := evalResolved.UnitOrder
 	if lazyOnDemand && evalResolved.MultiUnit {
 		if len(opts.Units) > 0 {
-			initialUnits = dedupeStrings(opts.Units)
+			reqSeeds := dedupeStrings(opts.Units)
+			if cg.hasEdges {
+				closure, cErr := walkUnitDepsClosure(reqSeeds, cg.unitDeps)
+				if cErr != nil {
+					return nil, cErr
+				}
+				initialUnits = closure
+			} else {
+				initialUnits = reqSeeds
+			}
 		} else {
 			seeds, err := plan.deliveryUnits()
 			if err != nil {
 				return nil, err
 			}
-			initialUnits = seeds
+			if cg.hasEdges && len(cg.closure) > 0 {
+				initialUnits = cg.closure
+			} else {
+				initialUnits = seeds
+			}
 		}
 	}
 
@@ -366,6 +387,25 @@ func (p *MultiUnitPlan) resolveActiveClosure(decl *unitDeclarator) error {
 	p.Inactive = nil
 	if decl != nil {
 		closure, err := decl.computeClosure(seeds)
+		if err != nil {
+			return err
+		}
+		p.Active = closure
+		if len(p.Opts.Units) == 0 && p.Resolved != nil {
+			activeSet := make(map[string]bool, len(p.Active))
+			for _, uName := range p.Active {
+				activeSet[uName] = true
+			}
+			for _, uName := range p.Resolved.UnitOrder {
+				if !activeSet[uName] {
+					p.Inactive = append(p.Inactive, uName)
+				}
+			}
+		}
+		return nil
+	}
+	if p.hasConfigDeps {
+		closure, err := walkUnitDepsClosure(seeds, p.UnitDeps)
 		if err != nil {
 			return err
 		}
