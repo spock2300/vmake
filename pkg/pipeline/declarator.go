@@ -239,7 +239,7 @@ func (c *unitDeclarator) loadUnitTargets(unitName string) (map[string]map[string
 	if upDecl == nil {
 		return nil, nil
 	}
-	if !c.collectAllErrors && len(upDecl.errs) > 0 {
+	if len(upDecl.errs) > 0 {
 		return nil, upDecl.errs[0]
 	}
 	return upDecl.targets, nil
