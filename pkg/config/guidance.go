@@ -262,19 +262,25 @@ func (u *ScopeSession) revalidate(sug Suggestion) (*ScopeSession, error) {
 }
 func (u *ScopeSession) publishTrial(v *ScopeSession) {
 	parent := u.parent
+	sharedChanged := false
 	if vShared := v.parent.Scope(SharedScopeName); vShared != nil {
 		if curShared := parent.Scope(SharedScopeName); curShared != nil {
+			sharedChanged = curShared.evalDigest() != vShared.evalDigest()
 			vShared.parent = parent
 			*curShared = *vShared
 		}
 	}
+	if sharedChanged {
+		parent.syncSharedToUnits()
+	}
 	v.parent = parent
 	*u = *v
-	parent.syncSharedToUnits()
-	for _, sc := range parent.scopes {
-		if sc != u && !sc.isShared && sc.DisabledReason() == "" {
-			sc.lastPreviewInput = nil
-			sc.RefreshPreview()
+	if sharedChanged {
+		for _, sc := range parent.scopes {
+			if sc != u && !sc.isShared && sc.DisabledReason() == "" {
+				sc.lastPreviewInput = nil
+				sc.RefreshPreview()
+			}
 		}
 	}
 	u.parent.revision = nextDraftRevision()

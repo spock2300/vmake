@@ -78,8 +78,6 @@ const (
 	textUpstream                  textID = "upstream"
 	textCurrentPkg                textID = "current_pkg"
 	textDownstream                textID = "downstream"
-	textInactiveGroup             textID = "inactive_group"
-	textInactiveOnlyGroup         textID = "inactive_only_group"
 	textInactiveBadge             textID = "inactive_badge"
 	textRootEntry                 textID = "root_entry"
 	textNoUpstream                textID = "no_upstream"
@@ -132,27 +130,9 @@ const (
 	textResetHintDefault          textID = "reset_hint_default"
 	textUnitInactiveMeta          textID = "unit_inactive_meta"
 	textUnitInactiveBanner        textID = "unit_inactive_banner"
-	textSharedAbsorbedBy          textID = "shared_absorbed_by"
-	textSharedDerivedRisk         textID = "shared_derived_risk"
-	textProfilesTitle             textID = "profiles_title"
-	textSwitchProfileHint         textID = "switch_profile_hint"
-	textSaveBeforeSwitch          textID = "save_before_switch"
-	textSaveAsTitle               textID = "save_as_title"
-	textSaveAsPathLabel           textID = "save_as_path_label"
-	textSaveAsSwitchToggle        textID = "save_as_switch_toggle"
-	textSaveAsHint                textID = "save_as_hint"
-	textFilterModeWired           textID = "filter_mode_wired"
-	textFilterModeActive          textID = "filter_mode_active"
-	textFilterCycleHint           textID = "filter_cycle_hint"
 	textEnableModuleRow           textID = "enable_module_row"
 	textInactivePreconfig         textID = "inactive_preconfig"
 	textMandatoryNotice           textID = "mandatory_notice"
-	textUnwiredNotice             textID = "unwired_notice"
-	textUnwiredTitle              textID = "unwired_title"
-	textUnwiredBadge              textID = "unwired_badge"
-	textUnwiredGuideLabel         textID = "unwired_guide_label"
-	textUnwiredReadOnlyNote       textID = "unwired_readonly_note"
-	textUnwiredOptionsLabel       textID = "unwired_options_label"
 	textToggleModule              textID = "toggle_module"
 	textToggleWriteScope          textID = "toggle_write_scope"
 	textProvDetailSharedContract  textID = "prov_detail_shared_contract"
@@ -191,8 +171,6 @@ func (m *Model) packageLabel(name string) string {
 		return m.text(textLocal)
 	case RemoteGroupPkgName:
 		return m.text(textRemote)
-	case InactiveGroupPkgName:
-		return m.text(textInactiveOnlyGroup)
 	}
 	if strings.HasPrefix(name, containerGroupPrefix) {
 		return strings.TrimPrefix(name, containerGroupPrefix)
@@ -207,7 +185,7 @@ func (m *Model) treeNodeLabel(node *TreeNode) string {
 	if node == nil {
 		return ""
 	}
-	if node.PkgName == GlobalPkgName || node.PkgName == LocalGroupPkgName || node.PkgName == RemoteGroupPkgName || node.PkgName == InactiveGroupPkgName {
+	if node.PkgName == GlobalPkgName || node.PkgName == LocalGroupPkgName || node.PkgName == RemoteGroupPkgName {
 		return m.packageLabel(node.PkgName)
 	}
 	if node.Name != "" {

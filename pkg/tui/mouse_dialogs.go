@@ -77,14 +77,6 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 		if pos >= 0 && pos < len(m.choiceValues) {
 			current = m.choiceValues[pos]
 		}
-	} else if m.overlay == overlayProfiles {
-		titleText = m.text(textProfilesTitle)
-		for i, it := range m.profileItems {
-			if (it.Active || (m.configFile != "" && it.Name == m.configFile)) && i < len(m.choiceValues) {
-				current = m.choiceValues[i]
-				break
-			}
-		}
 	} else if m.overlay == overlayLanguage {
 		titleText = m.text(textLanguage)
 		current = m.languageLabel()
@@ -159,11 +151,7 @@ func (m *Model) choiceDialogLayout() (dialogLayout, int) {
 
 func (m *Model) confirmDialogLayout() dialogLayout {
 	title := styleDangerBold.Render(m.text(textUnsavedChanges))
-	msgID := textSaveBeforeExit
-	if m.pendingProfile != "" {
-		msgID = textSaveBeforeSwitch
-	}
-	message := styleMuted.Render(m.text(msgID))
+	message := styleMuted.Render(m.text(textSaveBeforeExit))
 	hint := styleMuted.Render(m.text(textConfirmHint))
 	buttons := []string{
 		styleMuted.Render("  " + m.text(textSave) + "  "),
@@ -263,13 +251,13 @@ func (m *Model) detailDialogContent() string {
 		}
 		if m.ed().TargetsShared(m.selectedPkg, m.choiceOpt) {
 			var units []string
-			if isRealPackage(m.selectedPkg) {
-				units = m.ed().AbsorbingUnits(m.selectedPkg)
-			} else {
-				for _, sc := range m.nonSharedUnitScopes() {
-					if !sc.CompilerIndependent() {
+			for _, sc := range m.nonSharedUnitScopes() {
+				if isRealPackage(m.selectedPkg) {
+					if sc.AllowsPackage(m.selectedPkg) {
 						units = append(units, sc.Name())
 					}
+				} else if !sc.CompilerIndependent() {
+					units = append(units, sc.Name())
 				}
 			}
 			unitList := m.localized("(none)", "（无）")
@@ -277,11 +265,6 @@ func (m *Model) detailDialogContent() string {
 				unitList = strings.Join(units, ", ")
 			}
 			rows = append(rows, kv{m.localized("Applies to units", "作用于单元"), unitList})
-			if isRealPackage(m.selectedPkg) {
-				if warnUnits := m.ed().DerivedWarningOptionUnits(m.selectedPkg, m.choiceOpt); len(warnUnits) > 0 {
-					rows = append(rows, kv{m.localized("Derived risk", "派生覆盖风险"), styleWarningBold.Render(strings.Join(warnUnits, ", "))})
-				}
-			}
 		}
 	} else if m.ed().IsExplicit(m.selectedPkg, m.choiceOpt) {
 		rows = append(rows, kv{m.text(textSource), styleAccentBold.Render(m.text(textExplicitSource))})
@@ -384,64 +367,6 @@ func (m *Model) handleOverlayMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.C
 		if target.bounds.contains(msg.X, msg.Y) {
 			m.choiceCursor = target.index
 			return m.overlayAction("enter")
-		}
-	}
-	return m, nil
-}
-
-func (m *Model) saveAsDialogLayout() dialogLayout {
-	title := styleAccentBold.Render(m.text(textSaveAsTitle))
-	label := styleMuted.Render(m.text(textSaveAsPathLabel))
-	inputRendered := styleInput.Render(" " + renderEditField(m.saveAsInput, m.saveAsCursor) + " ")
-	chk := "[ ]"
-	if m.saveAsSwitch {
-		chk = styleSuccess.Bold(true).Render("[x]")
-	}
-	toggleLine := chk + " " + m.text(textSaveAsSwitchToggle)
-	hint := styleMuted.Render(m.text(textSaveAsHint))
-	var errLine string
-	if m.saveAsErr != nil {
-		errLine = styleDangerBold.Render(m.saveAsErr.Error())
-	}
-	style := overlayStyle
-	if m.height > 0 && m.height < 12 {
-		style = style.Padding(0, 2)
-	}
-	width := m.dialogContentWidth(style, title, label, "  "+m.saveAsInput+"▎  ", toggleLine, errLine, hint)
-	width = max(width, min(48, max(1, m.width-style.GetHorizontalFrameSize()-2)))
-
-	var lines []string
-	lines = append(lines, dialogLines(title, width)...)
-	lines = append(lines, "")
-	lines = append(lines, dialogLines(label, width)...)
-	lines = append(lines, truncateDisplay(inputRendered, width))
-	toggleY := len(lines)
-	lines = append(lines, truncateDisplay(toggleLine, width))
-	if errLine != "" {
-		lines = append(lines, dialogLines(errLine, width)...)
-	}
-	lines = append(lines, "")
-	lines = append(lines, dialogLines(hint, width)...)
-	for i := range lines {
-		lines[i] = lipgloss.PlaceHorizontal(width, lipgloss.Left, lines[i])
-	}
-	targets := []dialogTarget{{bounds: dialogRect{x: 0, y: toggleY, width: width, height: 1}, index: 0}}
-	return m.frameDialog(style, strings.Join(lines, "\n"), targets)
-}
-
-func (m *Model) handleSaveAsMouse(msg tea.MouseMsg, s screen) (tea.Model, tea.Cmd) {
-	if !mouseLeftPress(msg) {
-		return m, nil
-	}
-	if !s.overlay.bounds.contains(msg.X, msg.Y) {
-		m.saveAsActive = false
-		m.saveAsErr = nil
-		return m, nil
-	}
-	for _, target := range s.overlay.targets {
-		if target.bounds.contains(msg.X, msg.Y) {
-			m.saveAsSwitch = !m.saveAsSwitch
-			return m, nil
 		}
 	}
 	return m, nil

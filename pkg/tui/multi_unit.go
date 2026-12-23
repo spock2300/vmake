@@ -51,7 +51,7 @@ func (m *Model) SwitchScope(idx int) {
 	if m.positions == nil {
 		m.positions = map[string]navigation{}
 	}
-	if m.ed().DisabledReason() == "" && !m.ed().IsShared() {
+	if m.ed().DisabledReason() == "" {
 		m.positions[m.ed().Name()] = m.position()
 	}
 	sess.SelectScope(targetSessIdx)

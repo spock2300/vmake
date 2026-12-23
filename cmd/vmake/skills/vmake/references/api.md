@@ -58,7 +58,6 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `SetGit` | `(urls ...string)` | Git repository URLs (tried in order); registry packages and local packages wrapping remote source |
 | `SetHomepage` | `(url string)` | Project homepage |
 | `SetDescription` | `(desc string)` | Package description |
-| `SetUsageHint` | `(hint string)` | Custom read-only integration guidance shown when this exported package is viewed as an unwired `◌` catalog entry in `vmake config` |
 | `SetLicense` | `(license string)` | License identifier |
 | `AddVersion` | `(version, ref string)` | Version to git ref mapping |
 | `SetVersions` | `(versions map[string]string)` | Bulk version map |
@@ -516,9 +515,8 @@ All setters are fluent (return `*Option`).
 | `SetExportDefine` | `(export bool)` | Enable/disable automatic global `-DCONFIG_<NAME>` export on a `GlobalOption` (`true` by default; `SetExportDefine(false)` keeps the option readable across dependency filtering and `OnBuild` without broadcasting a global compiler define) |
 | `SetInternal` | `(internal bool)` | Restrict a package option to its owning container; cannot be set or read across container seams or shown in external TUI workbenches (`GlobalOption` cannot be internal) |
 | `SetAdvanced` | `(advanced bool)` | Mark an option as advanced (UI-only tiering): collapsed by default in the TUI (toggle via clickable header/title/in-list controls or `a`; explicitly overridden values remain visible), tagged `advanced: true` in `inspect`, and always overridable externally via `--set`/`configs/*.json` |
-| `SetShared` | `(shared bool)` | Mark an option as a multi-unit shared contract: in multi-unit `vmake config` sessions, interactive edits default to `@shared` (`shared.entries` / `shared.global`) and sync across units unless overridden on a specific unit (`w` toggles `@shared` ↔ `@<unit>`) |
 
-Getters: `Name()`, `Type()`, `Default()`, `Description()`, `Values()`, `ShowIf()`, `OnApply()`, `Group()`, `MacroName()`, `ExportDefine()`, `ExportDefineSet()`, `IsGlobal()`, `IsInternal()`, `IsAdvanced()`, `IsShared()`, `MacroDefines(val any) ([]string, error)`.
+Getters: `Name()`, `Type()`, `Default()`, `Description()`, `Values()`, `ShowIf()`, `OnApply()`, `Group()`, `MacroName()`, `ExportDefine()`, `ExportDefineSet()`, `IsGlobal()`, `IsInternal()`, `IsAdvanced()`, `MacroDefines(val any) ([]string, error)`.
 
 Note: without `SetDefault`, the zero value applies (`false` for OptionBool, `""` for OptionString/OptionChoice, `0` for OptionInt). An unset Choice default is not validated against `SetValues`.
 

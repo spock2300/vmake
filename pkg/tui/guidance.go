@@ -45,7 +45,7 @@ type guideHit struct {
 }
 
 func (m *Model) guideAvailable() bool {
-	return m.guide.enabled && !m.ed().IsShared() && isRealPackage(m.selectedPkg) && !m.isUnwiredExport(m.selectedPkg) && m.filterInput == "" && !m.filterActive
+	return m.guide.enabled && isRealPackage(m.selectedPkg) && m.filterInput == "" && !m.filterActive
 }
 func (m *Model) guideID() guideKey { return guideKey{m.ed().Name(), m.selectedPkg} }
 func (m *Model) guidePage() guidePage {

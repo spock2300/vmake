@@ -234,6 +234,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.SetDescription("Shared cryptographic policy")
 	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetCompilerIndependent(true)
 		ctx.Option("algo").SetDefault("none").SetValues("none", "ecdsa", "ed25519").SetDescription("Signature verification algorithm")
 		ctx.Option("mode").SetDefault("normal").SetValues("normal", "boot")
 	})
@@ -326,6 +327,7 @@ func Main(p *api.Package) {
 	p.SetDescription("Firmware image packager")
 	p.AddRequires("//common")
 	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.SetCompilerIndependent(true)
 		ctx.Option("pack_ver").SetDefault("1.0.0").SetDescription("Packaged firmware version")
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
@@ -439,12 +441,11 @@ func Main(p *api.Package) {
 		t.Fatalf("key '4' switched away from firmware to %q", got)
 	}
 
-	// Select //common in [firmware] and inspect detail overlay (?) for shared provenance & derived risk
-	sendKeys(runes("/"), runes("algo"), tea.KeyMsg{Type: tea.KeyEnter})
-	sendKeys(tea.KeyMsg{Type: tea.KeyTab}, runes("?"))
+	// Select //common in [firmware] and inspect detail overlay (?) for shared policy provenance & live unit list
+	sendKeys(tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyTab}, runes("?"))
 	vDetail := plainView()
-	if !strings.Contains(vDetail, "a_boot") || !strings.Contains(vDetail, "firmware") {
-		t.Fatalf("shared option detail for //common:algo missing absorbing unit names:\n%s", vDetail)
+	if !strings.Contains(vDetail, "a_boot") || !strings.Contains(vDetail, "app") || !strings.Contains(vDetail, "firmware") {
+		t.Fatalf("shared policy option detail for //common:algo missing live unit names:\n%s", vDetail)
 	}
 	sendKeys(tea.KeyMsg{Type: tea.KeyEsc}, tea.KeyMsg{Type: tea.KeyTab})
 
@@ -467,58 +468,23 @@ func Main(p *api.Package) {
 		t.Fatalf("toggling //app:ota=true did not live-refresh 'a_boot ●' badge in top bar:\n%s", vAfterOTA)
 	}
 
-	defaultBefore, err := os.ReadFile(filepath.Join(dir, "configs/default.json"))
+	// Edit shared policy option //common:algo in [app] and save via Ctrl+S
+	sendKeys(runes("/"), runes("Signature verification"), tea.KeyMsg{Type: tea.KeyEnter})
+	sendKeys(tea.KeyMsg{Type: tea.KeyEnter})
+	sendKeys(tea.KeyMsg{Type: tea.KeyTab}, tea.KeyMsg{Type: tea.KeyRight}, tea.KeyMsg{Type: tea.KeyCtrlS})
+
+	savedRaw, err := os.ReadFile(filepath.Join(dir, "configs/default.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sendKeys(runes("S"), tea.KeyMsg{Type: tea.KeyCtrlA}, tea.KeyMsg{Type: tea.KeyCtrlK}, runes("derived-ota"), tea.KeyMsg{Type: tea.KeyEnter})
-
-	derivedRaw, err := os.ReadFile(filepath.Join(dir, "configs/derived-ota.json"))
-	if err != nil {
-		t.Fatalf("Save As did not create configs/derived-ota.json: %v\nView:\n%s", err, plainView())
+	var savedCfg config.ConfigFile
+	if err := json.Unmarshal(savedRaw, &savedCfg); err != nil {
+		t.Fatalf("unmarshal saved default.json: %v\n%s", err, savedRaw)
 	}
-	if !strings.Contains(string(derivedRaw), `"ota": true`) {
-		t.Fatalf("derived-ota.json missing draft edit ota=true:\n%s", derivedRaw)
+	if savedCfg.Units["app"] == nil || savedCfg.Units["app"].Entries["//app"] == nil || savedCfg.Units["app"].Entries["//app"].Options["ota"] != true {
+		t.Fatalf("saved default.json missing @app //app:ota=true:\n%s", savedRaw)
 	}
-	defaultAfter, err := os.ReadFile(filepath.Join(dir, "configs/default.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(defaultBefore) != string(defaultAfter) {
-		t.Fatalf("Save As mutated original configs/default.json!\nbefore:\n%s\nafter:\n%s", defaultBefore, defaultAfter)
-	}
-	localCfg, err := config.LoadLocal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if localCfg.Config != "configs/derived-ota.json" {
-		t.Fatalf("Save As with switch did not update .vmake/local.json: got %q", localCfg.Config)
-	}
-	if !strings.Contains(plainView(), "derived-ota.json") {
-		t.Fatalf("Save As did not hot-reload onto derived-ota.json:\n%s", plainView())
-	}
-
-	sendKeys(runes("D"), runes(" dirty"), tea.KeyMsg{Type: tea.KeyEnter})
-	sendKeys(runes("P"))
-	vProfiles := plainView()
-	if !strings.Contains(vProfiles, "configs/alt.json") || !strings.Contains(vProfiles, "Alternate profile") {
-		t.Fatalf("Profile switcher missing configs/alt.json and description:\n%s", vProfiles)
-	}
-
-	sendKeys(tea.KeyMsg{Type: tea.KeyHome}, tea.KeyMsg{Type: tea.KeyEnter})
-
-	if !strings.Contains(plainView(), "Unsaved") && !strings.Contains(plainView(), "未保存") {
-		t.Fatalf("Profile switcher with dirty draft did not prompt for unsaved changes:\n%s", plainView())
-	}
-	sendKeys(runes("n"))
-	localCfg, err = config.LoadLocal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if localCfg.Config != "configs/alt.json" {
-		t.Fatalf("Profile switcher did not update .vmake/local.json to configs/alt.json: got %q", localCfg.Config)
-	}
-	if !strings.Contains(plainView(), "alt.json") {
-		t.Fatalf("Profile switcher did not hot-reload onto configs/alt.json:\n%s", plainView())
+	if savedCfg.Shared == nil || savedCfg.Shared.Entries["//common"] == nil || savedCfg.Shared.Entries["//common"].Options["algo"] != "ecdsa" {
+		t.Fatalf("saved default.json missing @shared //common:algo=ecdsa:\n%s", savedRaw)
 	}
 }

@@ -20,7 +20,7 @@ func (app *cliApp) newConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Edit the active build configuration or manage configuration files",
 		Long: `Open a TUI to edit the active configuration, or use list, use, copy, describe and check to manage configuration files in configs/.
-In the editor use Space to toggle optional modules (U to undo), f to filter the package tree (all/wired/active), w on an option to toggle @shared vs @unit write scope, P to switch profiles, S to save as a new profile, u to list build units, F1 for help, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.
+In the editor use Space to toggle optional modules (U to undo), w on an option to toggle @shared vs @unit write scope, u to list build units, F1 for help, Ctrl+D to review changes and Ctrl+S to save and exit. A failed save keeps the draft open.
 
 --set and --unset write to the selected configuration file (active or chosen with -c).
 With a top-level units field, prefix each edit with @unit: or @shared: even with one entry.
@@ -87,38 +87,11 @@ func (app *cliApp) editorInput(ctx *RuntimeContext, wb *config.Workbench) tui.In
 		}
 		return app.editorInput(fresh, fresh.Workspace().Workbench()), nil
 	}
-	switchTo := func(selector string) (tui.Input, error) {
-		if _, err := config.UseProjectConfig(workDir, selector); err != nil {
-			return tui.Input{}, err
-		}
-		if err := ensureLocalLinkIgnored(workDir); err != nil {
-			return tui.Input{}, err
-		}
-		app.currentCommandSession().configSelector = ""
-		return reloadCurrent()
-	}
 	return tui.Input{
-		Workbench:     wb,
-		WorkDir:       workDir,
-		Save:          func(result *tui.ConfigResult) error { return saveConfigResult(ctx, result) },
-		Reload:        reloadCurrent,
-		ListProfiles:  func() ([]config.ProjectConfigInfo, error) { return config.ListProjectConfigs(workDir) },
-		SwitchProfile: switchTo,
-		SaveAs: func(result *tui.ConfigResult, dst string, switchActive bool) (tui.Input, error) {
-			snap := result.Session.Snapshot()
-			leaf, err := snap.Commit(nil)
-			if err != nil {
-				return tui.Input{}, err
-			}
-			sel, _, err := config.SaveProjectConfigAs(workDir, dst, leaf)
-			if err != nil {
-				return tui.Input{}, err
-			}
-			if !switchActive {
-				return tui.Input{}, nil
-			}
-			return switchTo(sel)
-		},
+		Workbench: wb,
+		WorkDir:   workDir,
+		Save:      func(result *tui.ConfigResult) error { return saveConfigResult(ctx, result) },
+		Reload:    reloadCurrent,
 	}
 }
 

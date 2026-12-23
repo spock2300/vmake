@@ -61,87 +61,14 @@ func (m ModuleSpec) MarshalJSON() ([]byte, error) {
 }
 
 type Manifest struct {
-	Script        *ScriptSection        `json:"script,omitempty"`
-	Roots         []string              `json:"roots,omitempty"`
-	DevRoots      []string              `json:"dev_roots,omitempty"`
-	Repos         map[string]RepoSpec   `json:"repos,omitempty"`
-	Modules       map[string]ModuleSpec `json:"modules,omitempty"`
-	Exports       map[string]string     `json:"-"`
-	HiddenExports map[string]bool       `json:"-"`
-	Sources       map[string]string     `json:"sources,omitempty"`
-	Visibility    *VisibilityPolicy     `json:"-"`
-}
-
-func (m Manifest) MarshalJSON() ([]byte, error) {
-	type alias Manifest
-	var exports map[string]any
-	if len(m.Exports) > 0 {
-		exports = make(map[string]any, len(m.Exports))
-		for k, target := range m.Exports {
-			if m.HiddenExports != nil && m.HiddenExports[k] {
-				exports[k] = map[string]any{"target": target, "catalog": false}
-			} else {
-				exports[k] = target
-			}
-		}
-	}
-	return json.Marshal(struct {
-		alias
-		Exports map[string]any `json:"exports,omitempty"`
-	}{
-		alias:   alias(m),
-		Exports: exports,
-	})
-}
-
-func decodeManifestExports(raw json.RawMessage) (map[string]string, map[string]bool, error) {
-	if string(raw) == "null" {
-		return nil, nil, nil
-	}
-	var entries map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		return nil, nil, fmt.Errorf("exports must be an object: %w", err)
-	}
-	exports := make(map[string]string, len(entries))
-	var hidden map[string]bool
-	for key, val := range entries {
-		var s string
-		if err := json.Unmarshal(val, &s); err == nil {
-			exports[key] = s
-			continue
-		}
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(val, &obj); err != nil {
-			return nil, nil, fmt.Errorf("exports[%q] must be a target string or {\"target\", \"catalog\"?} object", key)
-		}
-		for field := range obj {
-			if field != "target" && field != "catalog" {
-				return nil, nil, fmt.Errorf("exports[%q]: unknown field %q (allowed: target, catalog)", key, field)
-			}
-		}
-		targetRaw, ok := obj["target"]
-		if !ok {
-			return nil, nil, fmt.Errorf("exports[%q]: missing required field \"target\"", key)
-		}
-		var target string
-		if err := json.Unmarshal(targetRaw, &target); err != nil {
-			return nil, nil, fmt.Errorf("exports[%q].target must be a string: %w", key, err)
-		}
-		exports[key] = target
-		if catRaw, ok := obj["catalog"]; ok {
-			var catalog bool
-			if err := json.Unmarshal(catRaw, &catalog); err != nil {
-				return nil, nil, fmt.Errorf("exports[%q].catalog must be a boolean: %w", key, err)
-			}
-			if !catalog {
-				if hidden == nil {
-					hidden = make(map[string]bool)
-				}
-				hidden[key] = true
-			}
-		}
-	}
-	return exports, hidden, nil
+	Script     *ScriptSection        `json:"script,omitempty"`
+	Roots      []string              `json:"roots,omitempty"`
+	DevRoots   []string              `json:"dev_roots,omitempty"`
+	Repos      map[string]RepoSpec   `json:"repos,omitempty"`
+	Modules    map[string]ModuleSpec `json:"modules,omitempty"`
+	Exports    map[string]string     `json:"exports,omitempty"`
+	Sources    map[string]string     `json:"sources,omitempty"`
+	Visibility *VisibilityPolicy     `json:"-"`
 }
 
 func decodeManifest(path string, data []byte, enforceVisibility bool) (*Manifest, error) {
@@ -157,14 +84,6 @@ func decodeManifest(path string, data []byte, enforceVisibility bool) (*Manifest
 	var m Manifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
-	}
-	if expRaw, ok := raw["exports"]; ok {
-		exports, hidden, err := decodeManifestExports(expRaw)
-		if err != nil {
-			return nil, err
-		}
-		m.Exports = exports
-		m.HiddenExports = hidden
 	}
 	if visRaw, ok := raw["visibility"]; ok && enforceVisibility {
 		vis, err := decodeVisibilityPolicy(path, visRaw)
@@ -469,21 +388,6 @@ func (m *Manifest) ExportNames() []string {
 		return nil
 	}
 	return slices.Sorted(maps.Keys(m.Exports))
-}
-
-func (m *Manifest) CatalogExportNames() []string {
-	if !m.HasExports() {
-		return nil
-	}
-	out := make([]string, 0, len(m.Exports))
-	for k := range m.Exports {
-		if m.HiddenExports != nil && m.HiddenExports[k] {
-			continue
-		}
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }
 
 func (m *Manifest) ResolveExport(reqRelPath string) (string, bool) {

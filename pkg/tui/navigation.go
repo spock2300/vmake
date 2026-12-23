@@ -12,7 +12,6 @@ import (
 type navigation struct {
 	tree                         []*TreeNode
 	userExpanded                 map[string]bool
-	treeFilter                   treeFilterMode
 	node, option                 string
 	focus, treeOff, optOff, near int
 	advanced, hideEmpty          bool
@@ -26,7 +25,6 @@ func (m *Model) position() navigation {
 	n := navigation{
 		tree:         m.tree,
 		userExpanded: maps.Clone(m.userExpanded),
-		treeFilter:   m.treeFilter,
 		focus:        m.focusArea,
 		treeOff:      m.treeOff,
 		optOff:       m.optOff,
@@ -49,7 +47,6 @@ func (m *Model) position() navigation {
 func (m *Model) restorePosition(n navigation) {
 	m.tree = n.tree
 	m.userExpanded = maps.Clone(n.userExpanded)
-	m.treeFilter = n.treeFilter
 	m.showAdvanced, m.hideEmptyPkgs = n.advanced, n.hideEmpty
 	m.navHistory, m.upEdgeIdx, m.downEdgeIdx, m.downEdgeSelected = n.history, n.up, n.down, n.downSelected
 	if m.tree == nil && !m.focusActive() {
@@ -126,15 +123,12 @@ func (m *Model) activateTree() {
 		m.recordGroupExpanded(cur.PkgName, cur.Expanded)
 		m.rebuildFlat()
 		m.ensureTreeCursorVisible()
-	} else if !m.isGroupSelected() && !m.isUnwiredExport(m.selectedPkg) {
+	} else if !m.isGroupSelected() {
 		m.focusArea = 1
 	}
 }
 
 func (m *Model) activateOption() (tea.Model, tea.Cmd) {
-	if m.isUnwiredExport(m.selectedPkg) {
-		return m, nil
-	}
 	rows := m.optionRowIndices()
 	if m.optCursor < 0 || m.optCursor >= rows.total {
 		return m, nil

@@ -12,7 +12,7 @@ import (
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
-func TestFourStateTreeDirectToggleFilterAndLazyUnwiredExports(t *testing.T) {
+func TestThreeStateTreeDirectToggleAndStaticReachability(t *testing.T) {
 	dir := t.TempDir()
 	sdkDir := filepath.Join(dir, "vendor_sdk")
 
@@ -28,9 +28,7 @@ func TestFourStateTreeDirectToggleFilterAndLazyUnwiredExports(t *testing.T) {
     "usb": "//usb",
     "bt_le": "//bt_le",
     "bt_dual": "//bt_dual",
-    "driver/panel_a": "//driver/panel_a",
-    "driver/unselected": "//driver/unselected",
-    "tests/internal_suite": { "target": "//tests/internal_suite", "catalog": false }
+    "driver/unwired_panel": "//driver/unwired_panel"
   }
 }`,
 		filepath.Join(sdkDir, "core/build.go"): `package main
@@ -78,11 +76,6 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.SetDescription("USB stack")
 }`,
-		filepath.Join(sdkDir, "tests/internal_suite/build.go"): `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.SetDescription("Internal target test suite")
-}`,
 		filepath.Join(sdkDir, "bt_le/build.go"): `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
@@ -93,20 +86,11 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.SetDescription("Dual-mode BT stack")
 }`,
-		filepath.Join(sdkDir, "driver/panel_a/build.go"): `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.SetDescription("MIPI DSI panel driver")
-	p.SetUsageHint("Wire in board/<chip>/<board>/build.go and instantiate panel config in board C.")
-	p.OnConfig(func(c *api.ConfigContext) {
-		c.Option("lanes").SetDefault(4).SetDescription("MIPI data lanes")
-	})
-}`,
-		filepath.Join(sdkDir, "driver/unselected/build.go"): `package main
+		filepath.Join(sdkDir, "driver/unwired_panel/build.go"): `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) {
-		panic("unselected unwired export must not be eagerly evaluated")
+		panic("unwired export must never be loaded or shown")
 	})
 }`,
 		filepath.Join(dir, "vmake.json"): `{
@@ -192,32 +176,14 @@ func Main(p *api.Package) {
 	if strings.Contains(treeTxt, "Inactive") {
 		t.Fatalf("must not render bottom Inactive group:\n%s", treeTxt)
 	}
-	if strings.Contains(treeTxt, "internal_suite") || strings.Contains(treeTxt, "tests") {
-		t.Fatalf("catalog:false export must not appear as unwired catalog node:\n%s", treeTxt)
+	if strings.Contains(treeTxt, "unwired_panel") || strings.Contains(treeTxt, "driver") || strings.Contains(treeTxt, "◌") {
+		t.Fatalf("unwired exported packages must not pollute tree:\n%s", treeTxt)
 	}
-	for _, want := range []string{"● app", "● core", "[x] net", "[ ] can", "[ ] web", "▸ driver (2)"} {
+	for _, want := range []string{"● app", "● core", "[x] net", "[ ] can", "[ ] web"} {
 		if !strings.Contains(treeTxt, want) {
 			t.Fatalf("tree missing %q:\n%s", want, treeTxt)
 		}
 	}
-	if strings.Contains(treeTxt, "panel_a") {
-		t.Fatalf("all-unwired subdir 'driver' should be collapsed by default:\n%s", treeTxt)
-	}
-
-	m.Update(keyRunes("f"))
-	wiredTree := stripAnsi(m.layout().treeContent)
-	if strings.Contains(wiredTree, "driver") || !strings.Contains(wiredTree, "[ ] can") {
-		t.Fatalf("wired filter should hide unwired 'driver' and keep '[ ] can':\n%s", wiredTree)
-	}
-	m.Update(keyRunes("f"))
-	activeTree := stripAnsi(m.layout().treeContent)
-	if strings.Contains(activeTree, "can") || strings.Contains(activeTree, "web") || strings.Contains(activeTree, "driver") {
-		t.Fatalf("active filter should hide inactive & unwired packages:\n%s", activeTree)
-	}
-	if !strings.Contains(activeTree, "● core") || !strings.Contains(activeTree, "[x] net") {
-		t.Fatalf("active filter should keep ● core and [x] net:\n%s", activeTree)
-	}
-	m.Update(keyRunes("f"))
 
 	if !m.jumpToMatch("ext/sdk/core", "") {
 		t.Fatal("failed to jump to ext/sdk/core")
@@ -300,26 +266,5 @@ func Main(p *api.Package) {
 	m.Update(tea.KeyMsg{Type: tea.KeySpace})
 	if m.modalKind() != modalNormal || !m.isActivePkg("ext/sdk/fatfs") || m.isActivePkg("ext/sdk/usb") {
 		t.Fatalf("Space on Any(fatfs, usb) should directly toggle unique self-only path fatfs=true without modal: kind=%v fatfs=%v usb=%v", m.modalKind(), m.isActivePkg("ext/sdk/fatfs"), m.isActivePkg("ext/sdk/usb"))
-	}
-
-	if !m.jumpToMatch("ext/sdk/driver/panel_a", "") {
-		t.Fatal("failed to jump to unwired ext/sdk/driver/panel_a")
-	}
-	if !strings.Contains(stripAnsi(m.layout().treeContent), "◌ panel_a") {
-		t.Fatalf("expected '◌ panel_a' in expanded driver tree:\n%s", stripAnsi(m.layout().treeContent))
-	}
-	vUnwired := stripAnsi(m.View())
-	for _, want := range []string{"MIPI DSI panel driver", "Wire in board/<chip>/<board>/build.go", `p.AddRequires("ext/sdk/driver/panel_a")`, "lanes"} {
-		if !strings.Contains(vUnwired, want) {
-			t.Fatalf("unwired package preview missing %q:\n%s", want, vUnwired)
-		}
-	}
-	changesBefore := len(m.sess().Changes())
-	m.Update(tea.KeyMsg{Type: tea.KeySpace})
-	m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m.Update(tea.KeyMsg{Type: tea.KeySpace})
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if len(m.sess().Changes()) != changesBefore {
-		t.Fatalf("unwired exported package allowed config edits: %v", m.sess().Changes())
 	}
 }

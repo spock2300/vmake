@@ -117,15 +117,10 @@ func (m *Model) refreshConditions() {
 }
 
 func (m *Model) triggerDirectToggle(pkg string) {
-	if !isRealPackage(pkg) || m.ed().IsShared() {
+	if !isRealPackage(pkg) {
 		return
 	}
-	state := m.pkgState(pkg)
-	switch state {
-	case pkgStateUnwired:
-		m.statusNotice = m.textf(textUnwiredNotice, pkg)
-		return
-	case pkgStateMandatory:
+	if m.pkgState(pkg) == pkgStateMandatory {
 		m.statusNotice = m.text(textMandatoryNotice)
 		return
 	}

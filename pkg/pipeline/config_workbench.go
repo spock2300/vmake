@@ -12,7 +12,6 @@ import (
 	"github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
@@ -119,6 +118,30 @@ func isScopeCompilerIndependent(ctx *RuntimeContext, allowed map[string]bool) bo
 		}
 	}
 	return true
+}
+
+func sharedPolicyPackages(ctx *RuntimeContext, unitAllowed []map[string]bool) map[string]bool {
+	if ctx == nil || len(unitAllowed) < 2 {
+		return nil
+	}
+	counts := make(map[string]int)
+	for _, allowed := range unitAllowed {
+		for pkg := range allowed {
+			if isCompilerIndependent(ctx, pkg) {
+				counts[pkg]++
+			}
+		}
+	}
+	var out map[string]bool
+	for pkg, n := range counts {
+		if n >= 2 {
+			if out == nil {
+				out = make(map[string]bool)
+			}
+			out[pkg] = true
+		}
+	}
+	return out
 }
 
 func unitStaticVisiblePackages(ctx *RuntimeContext, roots []string) map[string]bool {
@@ -277,8 +300,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	}
 
 	containers := make(map[string]config.WorkbenchContainer, len(ctx.DepGraph.Containers))
-	var exportedPackages []string
-	seenExports := make(map[string]bool)
 	for _, id := range slices.Sorted(maps.Keys(ctx.DepGraph.Containers)) {
 		c := ctx.DepGraph.Containers[id]
 		if c == nil {
@@ -295,23 +316,7 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			Commit:   c.Commit,
 			LinkPath: linkPath,
 		}
-		if !c.IsLocal() && c.Manifest != nil && c.Manifest.HasExports() {
-			for _, expKey := range c.Manifest.CatalogExportNames() {
-				pkgID := id
-				if expKey != "." && expKey != "" {
-					pkgID = id + "/" + expKey
-				}
-				if !seenExports[pkgID] {
-					seenExports[pkgID] = true
-					exportedPackages = append(exportedPackages, pkgID)
-				}
-				if pkgContainer[pkgID] == "" {
-					pkgContainer[pkgID] = id
-				}
-			}
-		}
 	}
-	slices.Sort(exportedPackages)
 
 	configFile := ""
 	if ctx.ConfigPath != "" {
@@ -359,7 +364,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		},
 		Check:               draftChecker(ctx),
 		RefreshUnitActivity: unitActivityRefresher(ctx),
-		LoadExportedPackage: exportedPackageLoader(ctx, pkgContainer, pkgDescriptions, options),
 		Dependencies: sync.OnceValue(func() *config.DependencyIndex {
 			return config.NewDependencyIndex(deps, func(name string, add func(string, api.Condition, string)) {
 				node := graph.Packages[name]
@@ -369,7 +373,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			})
 		}),
 		Packages:            packages,
-		ExportedPackages:    exportedPackages,
 		PackageDescriptions: pkgDescriptions,
 		HostPackages:        hostPackages,
 		Deps:                deps,
@@ -396,21 +399,18 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 		bindDraftWorkspace(&work)
 		plan, _ := buildMultiUnitPlan(&work, BuildOptions{}, definitionOnly)
 		inactiveUnits, consumers := collectPlanActivity(plan)
-		absorbingUnits := make(map[string][]string)
-		derivedWarningOptUnits := make(map[string]map[string][]string)
+		unitAllowed := make([]map[string]bool, 0, len(resolved.Units))
 
 		wb.Scopes = make([]config.WorkbenchScope, 0, len(resolved.Units)+1)
 		for _, u := range resolved.Units {
 			allowed := unitStaticVisiblePackages(ctx, u.Roots)
+			unitAllowed = append(unitAllowed, allowed)
 			var uCtx *RuntimeContext
 			if plan != nil && plan.Units[u.Name] != nil {
 				uCtx = plan.Units[u.Name].Ctx
 			} else {
 				uCtx = newUnitRuntimeContext(ctx, u)
 				if err := ApplyConfigured(uCtx); err != nil {
-					for _, pkg := range slices.Sorted(maps.Keys(allowed)) {
-						absorbingUnits[pkg] = append(absorbingUnits[pkg], u.Name)
-					}
 					wb.Scopes = append(wb.Scopes, config.WorkbenchScope{
 						Name:            u.Name,
 						InactiveUnit:    inactiveUnits[u.Name],
@@ -431,47 +431,9 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			scope.Consumers = consumers[u.Name]
 			scope.AllowedPackages = allowed
 			scope.CompilerIndependent = isScopeCompilerIndependent(ctx, allowed)
-			activeInUnit := scope.InitialPreview.ActivePackages
-			if len(activeInUnit) == 0 {
-				activeInUnit = allowed
-			}
-			for _, pkg := range slices.Sorted(maps.Keys(activeInUnit)) {
-				if allowed != nil && !allowed[pkg] {
-					continue
-				}
-				absorbingUnits[pkg] = append(absorbingUnits[pkg], u.Name)
-			}
-			derivedMap := scope.InitialPreview.DerivedOptions
-			if derivedMap == nil {
-				derivedMap = scope.DerivedOptions
-			}
-			for pkg, pkgDerived := range derivedMap {
-				if (allowed != nil && !allowed[pkg]) || (len(activeInUnit) > 0 && !activeInUnit[pkg]) {
-					continue
-				}
-				for optName, dv := range pkgDerived {
-					if dv == nil {
-						continue
-					}
-					if derivedWarningOptUnits[pkg] == nil {
-						derivedWarningOptUnits[pkg] = make(map[string][]string)
-					}
-					derivedWarningOptUnits[pkg][optName] = append(derivedWarningOptUnits[pkg][optName], u.Name)
-				}
-			}
 			wb.Scopes = append(wb.Scopes, scope)
 		}
-
-		for pkg, list := range absorbingUnits {
-			sort.Strings(list)
-			absorbingUnits[pkg] = slices.Compact(list)
-		}
-		for pkg, sub := range derivedWarningOptUnits {
-			for optName, list := range sub {
-				sort.Strings(list)
-				derivedWarningOptUnits[pkg][optName] = slices.Compact(list)
-			}
-		}
+		wb.SharedPackages = sharedPolicyPackages(ctx, unitAllowed)
 
 		var sharedInherited []config.ConfigTier
 		var sharedLeaf *config.ConfigFile
@@ -489,14 +451,11 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 			sharedDisabled = wb.Scopes[0].DisabledReason
 		}
 		wb.Scopes = append(wb.Scopes, config.WorkbenchScope{
-			DisabledReason:            sharedDisabled,
-			Name:                      config.SharedScopeName,
-			IsShared:                  true,
-			Inherited:                 sharedInherited,
-			LeafConfig:                sharedLeaf,
-			AbsorbingUnits:            absorbingUnits,
-			DerivedWarningOptionUnits: derivedWarningOptUnits,
-			FocusActive:               true,
+			DisabledReason: sharedDisabled,
+			Name:           config.SharedScopeName,
+			IsShared:       true,
+			Inherited:      sharedInherited,
+			LeafConfig:     sharedLeaf,
 		})
 		return wb
 	}
@@ -524,86 +483,6 @@ func buildConfigWorkbench(ctx *RuntimeContext, interactive bool) *config.Workben
 	singleScope.CompilerIndependent = isScopeCompilerIndependent(ctx, unitStaticVisiblePackages(ctx, roots))
 	wb.Scopes = []config.WorkbenchScope{singleScope}
 	return wb
-}
-
-func exportedPackageLoader(
-	ctx *RuntimeContext,
-	pkgContainer map[string]string,
-	pkgDescriptions map[string]string,
-	loadedOptions map[string]map[string]*api.Option,
-) func(string) config.ExportedPackagePreview {
-	graph := ctx.DepGraph
-	res := ctx.Resolver
-	trustChecker := ctx.TrustChecker
-	var mu sync.Mutex
-	cache := make(map[string]config.ExportedPackagePreview)
-
-	return func(pkgID string) (out config.ExportedPackagePreview) {
-		mu.Lock()
-		if cached, ok := cache[pkgID]; ok {
-			mu.Unlock()
-			return cached
-		}
-		mu.Unlock()
-
-		cID := pkgContainer[pkgID]
-		out = config.ExportedPackagePreview{
-			Package:    pkgID,
-			Container:  cID,
-			AddSnippet: fmt.Sprintf("p.AddRequires(%q)", pkgID),
-		}
-		defer func() {
-			mu.Lock()
-			cache[pkgID] = out
-			mu.Unlock()
-		}()
-
-		if graph == nil || res == nil {
-			out.Err = fmt.Errorf("dependency graph unavailable")
-			return out
-		}
-		if graph.Packages[pkgID] != nil {
-			out.Description = pkgDescriptions[pkgID]
-			if graph.Packages[pkgID].Pkg != nil {
-				out.UsageHint = graph.Packages[pkgID].Pkg.UsageHint()
-			}
-			out.Options = loadedOptions[pkgID]
-			return out
-		}
-		src, err := res.LoadExportedPackageSource(cID, pkgID)
-		if err != nil {
-			out.Err = err
-			return out
-		}
-
-		defer scriptcall.Recover(&out.Err)
-		defer quiet.ProbeScope(true, true)()
-		pkg, err := buildscript.InspectBuildScript(src, trustChecker)
-		if err != nil {
-			out.Err = err
-			return out
-		}
-		out.Description = pkg.Description()
-		out.UsageHint = pkg.UsageHint()
-		cfgRes, err := api.BindEvalConfig(pkg, pkgID, src.Dir)
-		if err != nil {
-			out.Err = err
-			return out
-		}
-		if len(cfgRes.Options) > 0 {
-			opts := make(map[string]*api.Option, len(cfgRes.Options))
-			for k, opt := range cfgRes.Options {
-				if opt == nil || opt.IsGlobal() || opt.IsInternal() {
-					continue
-				}
-				opts[k] = opt
-			}
-			if len(opts) > 0 {
-				out.Options = opts
-			}
-		}
-		return out
-	}
 }
 
 func workbenchEvaluator(ctx *RuntimeContext, options map[string]map[string]*api.Option) config.EvalFunc {
@@ -721,16 +600,19 @@ func minimalWorkbench(ctx *RuntimeContext) *config.Workbench {
 	wb.DisplayDefaults = ToolchainTargetDefaults
 	if r := ctx.ResolvedConfig; r != nil {
 		wb.Resolved, wb.MultiUnit, wb.LeafConfig, wb.Description = r, r.MultiUnit, r.Leaf, r.Leaf.Description
+		var unitAllowed []map[string]bool
 		for _, u := range r.Units {
 			scope := config.WorkbenchScope{Name: u.Name, Install: u.Install, Roots: u.Roots, Extends: u.Extends, Inherited: u.Inherited, LeafConfig: u.Leaf}
 			if r.MultiUnit {
 				scope.AllowedPackages = unitStaticVisiblePackages(ctx, u.Roots)
+				unitAllowed = append(unitAllowed, scope.AllowedPackages)
 			} else {
 				scope.DerivedOptions = ctx.DerivedOptions()
 			}
 			wb.Scopes = append(wb.Scopes, scope)
 		}
 		if r.MultiUnit {
+			wb.SharedPackages = sharedPolicyPackages(ctx, unitAllowed)
 			var sharedInherited []config.ConfigTier
 			var sharedLeaf *config.ConfigFile
 			if r.Shared != nil {

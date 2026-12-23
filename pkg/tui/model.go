@@ -32,28 +32,18 @@ type OptionItem struct {
 	Opt   *api.Option
 }
 
-type treeFilterMode uint8
-
-const (
-	filterAll treeFilterMode = iota
-	filterWired
-	filterActive
-)
-
 type pkgState uint8
 
 const (
 	pkgStateMandatory pkgState = iota
 	pkgStateActiveOptional
 	pkgStateInactive
-	pkgStateUnwired
 )
 
 const (
 	GlobalPkgName        = "__global__"
 	LocalGroupPkgName    = "__local__"
 	RemoteGroupPkgName   = "__remote__"
-	InactiveGroupPkgName = "__inactive__"
 	containerGroupPrefix = "__container__:"
 	dirGroupPrefix       = "__dir__:"
 )
@@ -69,22 +59,11 @@ func dirGroupPkgName(containerID, rel string) string {
 type Model struct {
 	save          func(*ConfigResult) error
 	reload        func() (Input, error)
-	listProfiles  func() ([]config.ProjectConfigInfo, error)
-	switchProfile func(string) (Input, error)
-	saveAs        func(*ConfigResult, string, bool) (Input, error)
 	saveError     error
 	confirmReload bool
 	session       *config.ConfigSession
 	tree          []*TreeNode
 	flat          []*TreeNode
-
-	profileItems   []config.ProjectConfigInfo
-	pendingProfile string
-	saveAsActive   bool
-	saveAsInput    string
-	saveAsCursor   int
-	saveAsSwitch   bool
-	saveAsErr      error
 
 	selectedPkg string
 	focusArea   int
@@ -119,7 +98,6 @@ type Model struct {
 
 	hideEmptyPkgs bool
 	showAdvanced  bool
-	treeFilter    treeFilterMode
 	userExpanded  map[string]bool
 	statusNotice  string
 	optCounts     map[string]int
@@ -138,11 +116,6 @@ type Model struct {
 	filterInput  string
 
 	packages         []config.WorkbenchPackage
-	exportedPackages []string
-	exportedPkgSet   map[string]bool
-	wiredPkgSet      map[string]bool
-	loadExportedPkg  func(string) config.ExportedPackagePreview
-	exportedPreviews map[string]config.ExportedPackagePreview
 	pkgDescriptions  map[string]string
 	deps             map[string][]string
 	hostPackages     map[string]bool
@@ -167,7 +140,6 @@ const (
 	overlayDetail
 	overlayLanguage
 	overlayScopes
-	overlayProfiles
 	overlayChanges
 	overlayHelp
 	overlayFailure
@@ -185,12 +157,10 @@ const (
 	modalKConfig
 	modalGuide
 	modalConfirmQuit
-	modalSaveAs
 	modalOverlayChoice
 	modalOverlayDetail
 	modalOverlayLanguage
 	modalOverlayScopes
-	modalOverlayProfiles
 	modalOverlayChanges
 	modalOverlayHelp
 	modalOverlayFailure
@@ -204,7 +174,7 @@ const (
 
 func (kind modalKind) isOverlay() bool {
 	switch kind {
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return true
 	}
 	return false
@@ -216,7 +186,7 @@ func (kind modalKind) scrollableOverlay() bool {
 
 func (kind modalKind) hidesOnTinyLayout() bool {
 	switch kind {
-	case modalConfirmQuit, modalSaveAs, modalDescEditing, modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalConfirmQuit, modalDescEditing, modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return true
 	}
 	return false
@@ -232,8 +202,6 @@ func modalKindForOverlay(overlay overlayKind) modalKind {
 		return modalOverlayLanguage
 	case overlayScopes:
 		return modalOverlayScopes
-	case overlayProfiles:
-		return modalOverlayProfiles
 	case overlayChanges:
 		return modalOverlayChanges
 	case overlayHelp:
@@ -266,8 +234,6 @@ func (m *Model) modalKind() modalKind {
 		return modalGuide
 	case m.overlay != overlayNone:
 		return modalKindForOverlay(m.overlay)
-	case m.saveAsActive:
-		return modalSaveAs
 	case m.confirmQuit:
 		return modalConfirmQuit
 	case m.disabledReason() != "":
@@ -288,13 +254,10 @@ func (m *Model) modalKind() modalKind {
 }
 
 type Input struct {
-	Save          func(*ConfigResult) error
-	Reload        func() (Input, error)
-	ListProfiles  func() ([]config.ProjectConfigInfo, error)
-	SwitchProfile func(string) (Input, error)
-	SaveAs        func(*ConfigResult, string, bool) (Input, error)
-	Workbench     *config.Workbench
-	WorkDir       string
+	Save      func(*ConfigResult) error
+	Reload    func() (Input, error)
+	Workbench *config.Workbench
+	WorkDir   string
 }
 
 func NewModel(in Input) Model {
@@ -304,67 +267,27 @@ func NewModel(in Input) Model {
 	}
 	sess := config.NewSession(wb.SessionInput())
 	localOrder, localSet := extractLocalPackages(wb.Packages)
-	expSet := make(map[string]bool, len(wb.ExportedPackages))
-	for _, exp := range wb.ExportedPackages {
-		if exp != "" {
-			expSet[exp] = true
-		}
-	}
-	wiredSet := make(map[string]bool)
-	for _, p := range wb.Packages {
-		if p.Name != "" {
-			wiredSet[p.Name] = true
-		}
-	}
-	for from, list := range wb.Deps {
-		if from != "" {
-			wiredSet[from] = true
-		}
-		for _, to := range list {
-			if to != "" {
-				wiredSet[to] = true
-			}
-		}
-	}
-	for pkg := range wb.Options {
-		if pkg != "" {
-			wiredSet[pkg] = true
-		}
-	}
-	for pkg := range wb.KConfigs {
-		if pkg != "" {
-			wiredSet[pkg] = true
-		}
-	}
 	m := Model{
-		save:             in.Save,
-		reload:           in.Reload,
-		listProfiles:     in.ListProfiles,
-		switchProfile:    in.SwitchProfile,
-		saveAs:           in.SaveAs,
-		session:          sess,
-		guide:            guideState{enabled: wb.Dependencies != nil},
-		treeCursor:       0,
-		optCursor:        0,
-		focusArea:        0,
-		workDir:          in.WorkDir,
-		configFile:       wb.ConfigFile,
-		language:         systemLanguage(),
-		optCounts:        computeOptCountsForHost(wb.Options, wb.GlobalOptions, wb.HostPackages),
-		packages:         wb.Packages,
-		exportedPackages: slices.Clone(wb.ExportedPackages),
-		exportedPkgSet:   expSet,
-		wiredPkgSet:      wiredSet,
-		loadExportedPkg:  wb.LoadExportedPackage,
-		exportedPreviews: make(map[string]config.ExportedPackagePreview),
-		pkgDescriptions:  wb.PackageDescriptions,
-		deps:             normalizeGraphDeps(wb.Packages, wb.Deps),
-		hostPackages:     wb.HostPackages,
-		containers:       wb.Containers,
-		pkgContainer:     wb.PackageContainer,
-		localPkgOrder:    localOrder,
-		localPkgSet:      localSet,
-		userExpanded:     make(map[string]bool),
+		save:            in.Save,
+		reload:          in.Reload,
+		session:         sess,
+		guide:           guideState{enabled: wb.Dependencies != nil},
+		treeCursor:      0,
+		optCursor:       0,
+		focusArea:       0,
+		workDir:         in.WorkDir,
+		configFile:      wb.ConfigFile,
+		language:        systemLanguage(),
+		optCounts:       computeOptCountsForHost(wb.Options, wb.GlobalOptions, wb.HostPackages),
+		packages:        wb.Packages,
+		pkgDescriptions: wb.PackageDescriptions,
+		deps:            normalizeGraphDeps(wb.Packages, wb.Deps),
+		hostPackages:    wb.HostPackages,
+		containers:      wb.Containers,
+		pkgContainer:    wb.PackageContainer,
+		localPkgOrder:   localOrder,
+		localPkgSet:     localSet,
+		userExpanded:    make(map[string]bool),
 	}
 	if m.guide.enabled {
 		m.guide.explain = make(map[string]*config.ExplanationView)
@@ -517,46 +440,6 @@ func (m *Model) recordGroupExpanded(pkgName string, expanded bool) {
 		m.userExpanded = make(map[string]bool)
 	}
 	m.userExpanded[pkgName] = expanded
-}
-
-func (m *Model) cycleTreeFilter() {
-	m.treeFilter = (m.treeFilter + 1) % 3
-	curPkg := m.selectedPkg
-	m.rebuildFlat()
-	if curPkg != "" {
-		if idx := m.findFlatPkg(curPkg); idx >= 0 {
-			m.treeCursor = idx
-		}
-	}
-	if m.treeCursor >= len(m.flat) {
-		m.treeCursor = max(0, len(m.flat)-1)
-	}
-	m.selectCurrentNode()
-	m.ensureTreeCursorVisible()
-}
-
-func (m *Model) ensureExportedPreview(pkgID string) (config.ExportedPackagePreview, bool) {
-	if !m.isUnwiredExport(pkgID) {
-		return config.ExportedPackagePreview{}, false
-	}
-	if m.exportedPreviews == nil {
-		m.exportedPreviews = make(map[string]config.ExportedPackagePreview)
-	}
-	if prev, ok := m.exportedPreviews[pkgID]; ok {
-		return prev, true
-	}
-	if m.loadExportedPkg == nil {
-		prev := config.ExportedPackagePreview{
-			Package:    pkgID,
-			Container:  m.containerOf(pkgID),
-			AddSnippet: fmt.Sprintf("p.AddRequires(%q)", pkgID),
-		}
-		m.exportedPreviews[pkgID] = prev
-		return prev, true
-	}
-	prev := m.loadExportedPkg(pkgID)
-	m.exportedPreviews[pkgID] = prev
-	return prev, true
 }
 
 func flattenTreeIf(nodes []*TreeNode, keep func(*TreeNode) bool, respectExpanded bool) []*TreeNode {
@@ -741,30 +624,6 @@ func (m *Model) buildMultiScopeSearchFlat(query string) []*TreeNode {
 				})
 			}
 		}
-		if !sc.IsShared() {
-			for _, pkgName := range m.exportedPackages {
-				if sc.AllowedPackages() != nil && sc.AllowsPackage(pkgName) {
-					continue
-				}
-				if sc.AllowedPackages() == nil && m.wiredPkgSet[pkgName] {
-					continue
-				}
-				probe := &TreeNode{
-					Name:       shortPkgDisplayName(pkgName, m.localPkgSet),
-					PkgName:    pkgName,
-					IsExternal: true,
-				}
-				if matched, _ := nodeMatchWithDesc(probe, q, nil, nil, m.pkgDescriptions); matched {
-					out = append(out, &TreeNode{
-						Name:       fmt.Sprintf("[@%s] %s", sc.Name(), pkgName),
-						PkgName:    pkgName,
-						ScopeName:  sc.Name(),
-						IsExternal: true,
-						Depth:      0,
-					})
-				}
-			}
-		}
 	}
 	return out
 }
@@ -830,11 +689,6 @@ func (m *Model) jumpToMatch(pkgName, optName string) bool {
 		return m.findFlatPkg(pkgName)
 	}
 	idx := locate()
-	if idx < 0 && m.treeFilter != filterAll {
-		m.treeFilter = filterAll
-		m.rebuildFlat()
-		idx = locate()
-	}
 	if idx < 0 && m.hideEmptyPkgs {
 		m.hideEmptyPkgs = false
 		m.rebuildFlat()
@@ -1223,10 +1077,6 @@ func groupAndSortOptions(opts map[string]*api.Option) []OptionItem {
 func (m *Model) buildOptionItems() {
 	ed := m.ed()
 	m.optItems = nil
-	if m.isUnwiredExport(m.selectedPkg) {
-		m.ensureExportedPreview(m.selectedPkg)
-		return
-	}
 
 	if m.selectedPkg == GlobalPkgName {
 		m.optItems = groupAndSortOptions(ed.GlobalOptions)
@@ -1257,9 +1107,6 @@ func (m *Model) getValue(name string) any {
 }
 
 func (m *Model) setValue(name string, val any) {
-	if m.isUnwiredExport(m.selectedPkg) {
-		return
-	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	ed := m.ed()
 	wroteShared := ed.TargetsShared(m.selectedPkg, name)
@@ -1298,7 +1145,7 @@ func (m *Model) refreshSiblingPreviews() {
 }
 
 func (m *Model) toggleOptionWriteScope(name string) {
-	if !m.isMultiUnit() || m.isUnwiredExport(m.selectedPkg) {
+	if !m.isMultiUnit() {
 		return
 	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
@@ -1446,9 +1293,6 @@ func (m *Model) currentPreset() string {
 }
 
 func (m *Model) selectPreset(name string) {
-	if m.isUnwiredExport(m.selectedPkg) {
-		return
-	}
 	m.ed().SelectPreset(m.selectedPkg, name)
 	m.refreshPreview()
 }
@@ -1462,7 +1306,7 @@ func (m *Model) presetOptions() []string {
 }
 
 func (m *Model) hasEnableToggleRow() bool {
-	return m.guide.enabled && !m.ed().IsShared() && isRealPackage(m.selectedPkg) && m.pkgState(m.selectedPkg) == pkgStateInactive
+	return m.guide.enabled && isRealPackage(m.selectedPkg) && m.pkgState(m.selectedPkg) == pkgStateInactive
 }
 
 type optionRowLayout struct {
@@ -1540,9 +1384,6 @@ func (m *Model) isOptionModified(name string) bool {
 }
 
 func (m *Model) resetOption(name string) {
-	if m.isUnwiredExport(m.selectedPkg) {
-		return
-	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	wroteShared := m.ed().TargetsShared(m.selectedPkg, name)
 	m.ed().EditReset(m.selectedPkg, name)
@@ -1553,9 +1394,6 @@ func (m *Model) resetOption(name string) {
 }
 
 func (m *Model) resetOptionToDefault(name string) {
-	if m.isUnwiredExport(m.selectedPkg) {
-		return
-	}
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
 	wroteShared := m.ed().TargetsShared(m.selectedPkg, name)
 	m.ed().EditRevert(m.selectedPkg, name)

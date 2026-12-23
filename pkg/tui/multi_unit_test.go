@@ -858,12 +858,10 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 				InitialPreview:      config.Preview{Roots: []string{"//fw"}, ActivePackages: map[string]bool{"//fw": true, "//common": true}},
 			},
 			{
-				Name:           config.SharedScopeName,
-				IsShared:       true,
-				AbsorbingUnits: map[string][]string{"//common": {"app", "boot", "fw"}},
-				Inherited:      resolved.Shared.Inherited,
-				LeafConfig:     resolved.Shared.Leaf,
-				FocusActive:    true,
+				Name:       config.SharedScopeName,
+				IsShared:   true,
+				Inherited:  resolved.Shared.Inherited,
+				LeafConfig: resolved.Shared.Leaf,
 			},
 		},
 	}
@@ -950,56 +948,20 @@ func TestMultiUnitSharedTabLiveSyncCrossScopeBrowseAndProfileSaveAs(t *testing.T
 		t.Fatalf("browse Enter landed on scope=%q pkg=%q, want boot Global", m.ActiveScopeName(), m.selectedPkg)
 	}
 
-	m.Update(keyRunes("S"))
-	m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlA})
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
-	m.Update(keyRunes("snapshot-no-switch"))
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.saveAsActive {
-		t.Fatalf("Save As stayed open (err=%v)", m.saveAsErr)
-	}
-	if _, err := os.Stat(filepath.Join(root, "configs", "snapshot-no-switch.json")); err != nil {
-		t.Fatalf("snapshot-no-switch.json not created: %v", err)
-	}
-	localCfg, err := config.LoadLocal(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if localCfg.Config != "configs/prod.json" {
-		t.Fatalf("Save As with switch=false unexpectedly changed local.json to %q", localCfg.Config)
-	}
-
 	m.SwitchScope(1) // app
 	m.selectedPkg = "//common"
 	m.buildOptionItems()
 	m.resetOptionToDefault("algo")
-	m.Update(keyRunes("P"))
-
-	for i, it := range m.profileItems {
-		if it.Name == "configs/other.json" {
-			m.choiceCursor = i
-			break
-		}
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if !m.saved {
+		t.Fatalf("Ctrl+S did not save draft (err=%v)", m.saveError)
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if !m.confirmQuit || m.pendingProfile != "configs/other.json" {
-		t.Fatalf("expected unsaved confirm before profile switch, confirm=%v pending=%q", m.confirmQuit, m.pendingProfile)
-	}
-	m.Update(keyRunes("y"))
 	prodSaved, err := os.ReadFile(prodPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(prodSaved), `"algo": null`) {
 		t.Fatalf("expected null mask in saved prod.json shared section:\n%s", prodSaved)
-	}
-	localCfg, err = config.LoadLocal(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if localCfg.Config != "configs/other.json" {
-		t.Fatalf("Profile Switcher Save+Switch did not update local.json to configs/other.json: got %q", localCfg.Config)
 	}
 }
 
@@ -1072,11 +1034,10 @@ func TestDirectSharedClearResetAndExtendsWriteScopeGuard(t *testing.T) {
 				InitialPreview:  config.Preview{Roots: []string{"//app"}, ActivePackages: map[string]bool{"//app": true, "//common": true}},
 			},
 			{
-				Name:        config.SharedScopeName,
-				IsShared:    true,
-				Inherited:   resolved.Shared.Inherited,
-				LeafConfig:  resolved.Shared.Leaf,
-				FocusActive: true,
+				Name:       config.SharedScopeName,
+				IsShared:   true,
+				Inherited:  resolved.Shared.Inherited,
+				LeafConfig: resolved.Shared.Leaf,
 			},
 		},
 	}

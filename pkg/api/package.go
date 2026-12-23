@@ -178,7 +178,6 @@ type Package struct {
 	gitURLs            []string
 	homepage           string
 	description        string
-	usageHint          string
 	license            string
 	versions           map[string]string
 	submodules         bool
@@ -253,11 +252,6 @@ func (p *Package) SetHomepage(url string) *Package {
 
 func (p *Package) SetDescription(desc string) *Package {
 	p.description = desc
-	return p
-}
-
-func (p *Package) SetUsageHint(hint string) *Package {
-	p.usageHint = hint
 	return p
 }
 
@@ -355,7 +349,6 @@ func BindSelectVersion(name string, versions, constraints []string) (string, err
 func (p *Package) GitURLs() []string           { return p.gitURLs }
 func (p *Package) Homepage() string            { return p.homepage }
 func (p *Package) Description() string         { return p.description }
-func (p *Package) UsageHint() string           { return p.usageHint }
 func (p *Package) License() string             { return p.license }
 func (p *Package) Versions() map[string]string { return p.versions }
 func (p *Package) Submodules() bool            { return p.submodules }

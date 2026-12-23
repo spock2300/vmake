@@ -50,7 +50,6 @@ type egoGraphView struct {
 func isSyntheticGroupPkg(pkgName string) bool {
 	return pkgName == LocalGroupPkgName ||
 		pkgName == RemoteGroupPkgName ||
-		pkgName == InactiveGroupPkgName ||
 		strings.HasPrefix(pkgName, containerGroupPrefix) ||
 		strings.HasPrefix(pkgName, dirGroupPrefix)
 }
@@ -301,9 +300,6 @@ func (m *Model) allKnownPackages() []string {
 }
 
 func (m *Model) activityKnown() bool {
-	if m.ed().IsShared() {
-		return true
-	}
 	return !m.guide.enabled || m.ed().PreviewAvailable()
 }
 
@@ -314,9 +310,6 @@ func (m *Model) isActivePkg(name string) bool {
 	if !isRealPackage(name) || !m.activityKnown() {
 		return false
 	}
-	if m.ed().IsShared() {
-		return m.ed().AllowsPackage(name)
-	}
 	prev := m.activePreview()
 	if len(prev.ActivePackages) == 0 && !m.guide.enabled {
 		return true
@@ -324,31 +317,8 @@ func (m *Model) isActivePkg(name string) bool {
 	return prev.ActivePackages[name]
 }
 
-func (m *Model) isWiredPkg(name string) bool {
-	if !isRealPackage(name) {
-		return false
-	}
-	if m.ed().AllowedPackages() != nil {
-		return m.ed().AllowsPackage(name)
-	}
-	return m.wiredPkgSet[name]
-}
-
-func (m *Model) isUnwiredExport(name string) bool {
-	if !isRealPackage(name) || m.ed().IsShared() {
-		return false
-	}
-	return m.exportedPkgSet[name] && !m.isWiredPkg(name)
-}
-
 func (m *Model) pkgState(name string) pkgState {
-	if name == GlobalPkgName {
-		return pkgStateMandatory
-	}
-	if m.isUnwiredExport(name) {
-		return pkgStateUnwired
-	}
-	if !m.activityKnown() || m.ed().IsShared() {
+	if name == GlobalPkgName || !m.activityKnown() {
 		return pkgStateMandatory
 	}
 	if !m.isActivePkg(name) {
@@ -370,9 +340,6 @@ func (m *Model) pkgState(name string) pkgState {
 }
 
 func (m *Model) isInactivePkg(name string) bool {
-	if m.isUnwiredExport(name) {
-		return true
-	}
 	return m.activityKnown() && !m.isActivePkg(name)
 }
 
@@ -693,9 +660,6 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 		if !m.ed().AllowsPackage(name) {
 			continue
 		}
-		if m.treeFilter == filterActive && m.isInactivePkg(name) {
-			continue
-		}
 		if m.hideEmptyPkgs && !m.hasPkgConfig(name) {
 			continue
 		}
@@ -720,12 +684,8 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 
 	allPkgs := m.allKnownPackages()
 	byContainer := make(map[string][]string)
-	seenInContainer := make(map[string]bool)
 	for _, name := range allPkgs {
 		if m.localPkgSet[name] {
-			continue
-		}
-		if m.treeFilter == filterActive && m.isInactivePkg(name) {
 			continue
 		}
 		if m.hideEmptyPkgs && !m.hasPkgConfig(name) {
@@ -733,17 +693,6 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 		}
 		cID := m.containerOf(name)
 		byContainer[cID] = append(byContainer[cID], name)
-		seenInContainer[name] = true
-	}
-	if !m.ed().IsShared() && m.treeFilter == filterAll {
-		for _, expPkg := range m.exportedPackages {
-			if seenInContainer[expPkg] || !m.isUnwiredExport(expPkg) {
-				continue
-			}
-			cID := m.containerOf(expPkg)
-			byContainer[cID] = append(byContainer[cID], expPkg)
-			seenInContainer[expPkg] = true
-		}
 	}
 
 	if len(byContainer) > 0 {
@@ -799,8 +748,6 @@ func (m *Model) nodeIconString(node *TreeNode) string {
 			stateIcon = "[x]"
 		case pkgStateInactive:
 			stateIcon = "[ ]"
-		case pkgStateUnwired:
-			stateIcon = "◌"
 		default:
 			stateIcon = "●"
 		}
@@ -894,7 +841,7 @@ func (m *Model) egoGraphData() egoGraphView {
 		return egoGraphView{
 			FocalPkg:         cur.PkgName,
 			FocalLabel:       m.treeNodeLabel(cur),
-			FocalActive:      cur.PkgName != InactiveGroupPkgName,
+			FocalActive:      true,
 			IsGroup:          true,
 			ActiveUpstream:   -1,
 			ActiveDownstream: -1,
@@ -1066,9 +1013,6 @@ func (m *Model) jumpToGraphNeighbor(targetPkg string, pushHistory bool) bool {
 }
 
 func (m *Model) stepUpstream() bool {
-	if m.ed().IsShared() {
-		return false
-	}
 	ego := m.egoGraphData()
 	if len(ego.Upstream) == 0 || ego.ActiveUpstream < 0 {
 		return false
@@ -1077,9 +1021,6 @@ func (m *Model) stepUpstream() bool {
 }
 
 func (m *Model) stepDownstream() bool {
-	if m.ed().IsShared() {
-		return false
-	}
 	ego := m.egoGraphData()
 	if ego.IsGlobal {
 		if len(ego.Downstream) == 0 || ego.ActiveDownstream < 0 {

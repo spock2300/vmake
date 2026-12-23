@@ -21,7 +21,6 @@ type Option struct {
 	exportDefineSet bool
 	internal        bool
 	advanced        bool
-	shared          bool
 }
 
 func BindCloneOption(o *Option) *Option {
@@ -114,11 +113,6 @@ func (o *Option) SetAdvanced(advanced bool) *Option {
 	return o
 }
 
-func (o *Option) SetShared(shared bool) *Option {
-	o.shared = shared
-	return o
-}
-
 func (o *Option) Name() string                               { return o.name }
 func (o *Option) Type() OptionType                           { return o.optType }
 func (o *Option) Default() any                               { return o.defaultVal }
@@ -133,4 +127,3 @@ func (o *Option) ExportDefineSet() bool                      { return o.exportDe
 func (o *Option) IsGlobal() bool                             { return o.group == GroupGlobal }
 func (o *Option) IsInternal() bool                           { return o.internal }
 func (o *Option) IsAdvanced() bool                           { return o.advanced }
-func (o *Option) IsShared() bool                             { return o.shared }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -41,7 +40,6 @@ func (m *Model) discardDraft() saveOutcome {
 }
 
 func (m *Model) cancelEdit() saveOutcome {
-	m.pendingProfile = ""
 	if m.hasAnyMultiUnitChanges() {
 		m.confirmQuit = true
 		m.confirmBtn = 0
@@ -100,9 +98,6 @@ func (m *Model) requestSave() (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
-	if m.pendingProfile != "" {
-		return m.confirmProfileSwitchAction(action)
-	}
 	switch action {
 	case "y", "Y":
 		return m.requestSave()
@@ -126,260 +121,10 @@ func (m *Model) confirmAction(action string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) confirmProfileSwitchAction(action string) (tea.Model, tea.Cmd) {
-	saveAndSwitch := func() (tea.Model, tea.Cmd) {
-		m.confirmQuit = false
-		target := m.pendingProfile
-		m.pendingProfile = ""
-		outcome, err := m.saveDraft()
-		if outcome == saveFailed {
-			m.showFailure(err)
-			return m, nil
-		}
-		m.saved = false
-		return m.executeProfileSwitch(target)
-	}
-	discardAndSwitch := func() (tea.Model, tea.Cmd) {
-		m.confirmQuit = false
-		target := m.pendingProfile
-		m.pendingProfile = ""
-		m.saved = false
-		return m.executeProfileSwitch(target)
-	}
-	switch action {
-	case "y", "Y":
-		return saveAndSwitch()
-	case "n", "N":
-		return discardAndSwitch()
-	case "tab", "right", "l":
-		m.confirmBtn = (m.confirmBtn + 1) % 2
-		return m, nil
-	case "shift+tab", "left", "h":
-		m.confirmBtn = (m.confirmBtn - 1 + 2) % 2
-		return m, nil
-	case "enter":
-		if m.confirmBtn == 0 {
-			return saveAndSwitch()
-		}
-		return discardAndSwitch()
-	case "esc":
-		m.confirmQuit = false
-		m.pendingProfile = ""
-		return m, nil
-	}
-	return m, nil
-}
-
 func (m *Model) replaceModelFromInput(next Input) {
 	fresh := NewModel(next)
 	fresh.width, fresh.height, fresh.language = m.width, m.height, m.language
 	*m = fresh
-}
-
-func (m *Model) openProfileSwitcher() {
-	listFn := m.listProfiles
-	if listFn == nil && m.workDir != "" {
-		listFn = func() ([]config.ProjectConfigInfo, error) {
-			return config.ListProjectConfigs(m.workDir)
-		}
-	}
-	if listFn == nil {
-		return
-	}
-	items, err := listFn()
-	if err != nil {
-		m.showFailure(err)
-		return
-	}
-	m.profileItems = items
-	if len(items) == 0 {
-		m.showFailure(fmt.Errorf("no configuration profiles found under configs/"))
-		return
-	}
-	values := make([]string, 0, len(items))
-	cursor := 0
-	for i, item := range items {
-		line := item.Name
-		if item.Unsaved {
-			line += " (not saved yet)"
-		} else if item.Error != nil {
-			line += fmt.Sprintf(" (invalid: %v)", item.Error)
-		} else if desc := sanitizeDescription(item.Description); desc != "" {
-			line += " — " + desc
-		}
-		if item.Active || (m.configFile != "" && item.Name == m.configFile) {
-			cursor = i
-		}
-		values = append(values, line)
-	}
-	m.openListOverlay(overlayProfiles, m.text(textProfilesTitle), values, cursor)
-}
-
-func (m *Model) selectProfileChoice() (tea.Model, tea.Cmd) {
-	idx := m.choiceCursor
-	m.closeOverlay()
-	if idx < 0 || idx >= len(m.profileItems) {
-		return m, nil
-	}
-	target := m.profileItems[idx]
-	if target.Error != nil {
-		m.showFailure(target.Error)
-		return m, nil
-	}
-	if target.Unsaved {
-		return m, nil
-	}
-	if m.hasAnyMultiUnitChanges() {
-		m.pendingProfile = target.Name
-		m.confirmQuit = true
-		m.confirmBtn = 0
-		return m, nil
-	}
-	return m.executeProfileSwitch(target.Name)
-}
-
-func (m *Model) executeProfileSwitch(selector string) (tea.Model, tea.Cmd) {
-	if m.switchProfile != nil {
-		next, err := m.switchProfile(selector)
-		if err != nil {
-			m.showFailure(err)
-			return m, nil
-		}
-		m.replaceModelFromInput(next)
-		return m, nil
-	}
-	if m.workDir == "" {
-		return m, nil
-	}
-	sel, err := config.UseProjectConfig(m.workDir, selector)
-	if err != nil {
-		m.showFailure(err)
-		return m, nil
-	}
-	if m.reload != nil {
-		next, err := m.reload()
-		if err != nil {
-			m.showFailure(err)
-			return m, nil
-		}
-		m.replaceModelFromInput(next)
-		return m, nil
-	}
-	m.configFile = sel
-	return m, nil
-}
-
-func (m *Model) openSaveAsDialog() {
-	if !m.sess().CanEdit() {
-		return
-	}
-	suggested := "custom"
-	if m.configFile != "" {
-		rel := strings.TrimPrefix(m.configFile, config.ConfigsDirName+"/")
-		rel = strings.TrimSuffix(rel, ".json")
-		if rel != "" {
-			suggested = rel + "-copy"
-		}
-	}
-	m.saveAsActive = true
-	m.saveAsInput = suggested
-	m.saveAsCursor = len(suggested)
-	m.saveAsSwitch = true
-	m.saveAsErr = nil
-}
-
-func (m *Model) handleSaveAsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	s := msg.String()
-	switch s {
-	case "esc":
-		m.saveAsActive = false
-		m.saveAsErr = nil
-		return m, nil
-	case "tab", "shift+tab":
-		m.saveAsSwitch = !m.saveAsSwitch
-		return m, nil
-	case "enter":
-		return m.executeSaveAs()
-	}
-	if applyLineEditKey(s, &m.saveAsInput, &m.saveAsCursor) {
-		m.saveAsErr = nil
-		return m, nil
-	}
-	if msg.Type != tea.KeyRunes {
-		return m, nil
-	}
-	ch := string(descRunes(msg.Runes))
-	if ch == "" || utf8.RuneCountInString(m.saveAsInput)+utf8.RuneCountInString(ch) > 120 {
-		return m, nil
-	}
-	insertAtCursor(&m.saveAsInput, &m.saveAsCursor, ch)
-	m.saveAsErr = nil
-	return m, nil
-}
-
-func (m *Model) preflightDraftErrors() error {
-	if err := m.sess().CaptureError(); err != nil {
-		return err
-	}
-	for _, scope := range m.sess().Scopes() {
-		if !scope.HasChanges() || scope.DisabledReason() != "" {
-			continue
-		}
-		for _, d := range scope.Diagnostics() {
-			if d.Blocking {
-				return fmt.Errorf("%s %s: %s", scope.Name(), d.Package, d.Message)
-			}
-		}
-	}
-	return nil
-}
-
-func (m *Model) executeSaveAs() (tea.Model, tea.Cmd) {
-	if err := m.preflightDraftErrors(); err != nil {
-		m.saveAsErr = err
-		return m, nil
-	}
-	dst := strings.TrimSpace(m.saveAsInput)
-	if dst == "" {
-		m.saveAsErr = fmt.Errorf("empty configuration path")
-		return m, nil
-	}
-	if m.saveAs != nil {
-		next, err := m.saveAs(m.result(), dst, m.saveAsSwitch)
-		if err != nil {
-			m.saveAsErr = err
-			return m, nil
-		}
-		sw := m.saveAsSwitch
-		m.saveAsActive = false
-		m.saveAsErr = nil
-		if sw && next.Workbench != nil {
-			m.replaceModelFromInput(next)
-		}
-		return m, nil
-	}
-	if m.workDir == "" {
-		m.saveAsErr = fmt.Errorf("project working directory is not set")
-		return m, nil
-	}
-	snap := m.sess().Snapshot()
-	leaf, err := snap.Commit(nil)
-	if err != nil {
-		m.saveAsErr = err
-		return m, nil
-	}
-	sel, _, err := config.SaveProjectConfigAs(m.workDir, dst, leaf)
-	if err != nil {
-		m.saveAsErr = err
-		return m, nil
-	}
-	sw := m.saveAsSwitch
-	m.saveAsActive = false
-	m.saveAsErr = nil
-	if sw {
-		return m.executeProfileSwitch(sel)
-	}
-	return m, nil
 }
 
 func (m *Model) failureAction(action string) (tea.Model, tea.Cmd) {
@@ -425,7 +170,7 @@ func (m *Model) messageContent() string {
 		if m.guide.enabled {
 			mode += m.localized("\ni conditions · v view · e analyze · U undo\nCtrl+K strict check · Enter review / apply", "\ni 条件 · v 切换视图 · e 分析 · U 撤销引导\nCtrl+K 严格校验 · Enter 确认 / 应用")
 		}
-		return mode + "\n" + m.localized("Tab switch panel · / search · a advanced\nu units · < > previous/next · P profiles · S save as · D description\nCtrl+D changes · Ctrl+S save and exit · q/Esc cancel", "Tab 切换栏 · / 搜索 · a 高级选项\nu 单元列表 · < > 上下单元 · P 切换档案 · S 另存为 · D 说明\nCtrl+D 差异 · Ctrl+S 保存退出 · q/Esc 取消")
+		return mode + "\n" + m.localized("Tab switch panel · / search · a advanced\nu units · < > previous/next · D description\nCtrl+D changes · Ctrl+S save and exit · q/Esc cancel", "Tab 切换栏 · / 搜索 · a 高级选项\nu 单元列表 · < > 上下单元 · D 说明\nCtrl+D 差异 · Ctrl+S 保存退出 · q/Esc 取消")
 	}
 	var conflict *config.ConfigConflict
 	title := m.localized("Save failed · Esc back · Ctrl+D changes", "保存失败 · Esc 返回 · Ctrl+D 查看差异")
@@ -509,7 +254,7 @@ func (m *Model) locateChange() {
 		pkg = GlobalPkgName
 	}
 	if c.Unit == config.SharedScopeName {
-		canStay := m.ed() != nil && !m.ed().IsShared() && m.ed().DisabledReason() == "" &&
+		canStay := m.ed() != nil && m.ed().DisabledReason() == "" &&
 			((pkg == GlobalPkgName && !m.ed().CompilerIndependent()) || (pkg != GlobalPkgName && m.ed().AllowsPackage(pkg)))
 		if !canStay {
 			for pos, sessIdx := range m.unitScopeIndices() {

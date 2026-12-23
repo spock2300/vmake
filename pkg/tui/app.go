@@ -121,9 +121,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.trialAction(msg.String())
 	case modalConfirmQuit:
 		return m.confirmAction(msg.String())
-	case modalSaveAs:
-		return m.handleSaveAsKey(msg)
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return m.handleOverlayKey(msg)
 	case modalReadOnly:
 		return m.handleReadOnlyKey(msg)
@@ -144,7 +142,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) handleReadOnlyKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "P", "q", "esc", "ctrl+c":
+	case "u", "<", ">", "1", "2", "3", "4", "5", "6", "7", "8", "9", "q", "esc", "ctrl+c":
 	default:
 		return m, nil
 	}
@@ -259,15 +257,6 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.startDescriptionEdit()
 		}
 		return m, nil
-	case "P":
-		m.openProfileSwitcher()
-		return m, nil
-	case "S":
-		m.openSaveAsDialog()
-		return m, nil
-	case "f":
-		m.cycleTreeFilter()
-		return m, nil
 	case "a":
 		m.toggleAdvanced()
 		return m, nil
@@ -371,9 +360,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	switch kind {
 	case modalConfirmQuit:
 		return m.handleConfirmMouse(msg, s)
-	case modalSaveAs:
-		return m.handleSaveAsMouse(msg, s)
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		return m.handleOverlayMouse(msg, s)
 	case modalEditing:
 		return m.handleEditingMouse(msg, s)
@@ -549,8 +536,6 @@ func (m *Model) overlayAction(action string) (tea.Model, tea.Cmd) {
 			return m, nil
 		case modalOverlayScopes:
 			m.SwitchScope(m.choiceCursor)
-		case modalOverlayProfiles:
-			return m.selectProfileChoice()
 		case modalOverlayChoice:
 			if m.choiceCursor < len(m.choiceValues) {
 				name, value := m.choiceOpt, m.choiceValues[m.choiceCursor]
@@ -597,7 +582,7 @@ func (m *Model) handleTreeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.rebuildFlat()
 			m.ensureTreeCursorVisible()
-		} else if !m.isGroupSelected() && !m.isUnwiredExport(m.selectedPkg) && m.totalOptRows() > 0 {
+		} else if !m.isGroupSelected() && m.totalOptRows() > 0 {
 			m.focusArea = 1
 		}
 	case "[":
@@ -673,9 +658,6 @@ func (m *Model) selectCurrentNode() {
 	cur := m.currentTreeNode()
 	if cur != nil && cur.PkgName != "" && !cur.IsGroup {
 		m.selectedPkg = cur.PkgName
-		if m.isUnwiredExport(m.selectedPkg) {
-			m.ensureExportedPreview(m.selectedPkg)
-		}
 		m.buildOptionItems()
 		m.optCursor = 0
 		m.optOff = 0
@@ -688,9 +670,6 @@ func (m *Model) selectCurrentNode() {
 }
 
 func (m *Model) handleOptionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.isUnwiredExport(m.selectedPkg) {
-		return m, nil
-	}
 	layout := m.optionRowIndices()
 	enableToggleIdx := layout.enableToggleIdx
 	advToggleIdx := layout.advToggleIdx
@@ -1371,7 +1350,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 	} else if m.focusArea == 0 {
 		entries := []helpEntry{
 			{"↑↓", m.text(textNavigate)}, {"Space", m.text(textToggleModule)}, {"[]", m.text(textStepDeps)}, {"{}", m.text(textCycleEdges)}, {"←→", m.text(textCollapseExpand)},
-			{"/", m.text(textSearch)}, {"f", m.text(textFilterCycleHint)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
+			{"/", m.text(textSearch)}, {"z/Z", m.text(textCollapseExpandAll)}, {"H", m.text(textHideEmpty)},
 		}
 		if m.isMultiUnit() {
 			entries = append(entries, helpEntry{"<>/1-9", m.text(textSwitchScope)})
@@ -1408,7 +1387,7 @@ func (m *Model) renderFooterWithin(maxHeight int) string {
 		helpText += "  " + styleWarningBold.Render(badge)
 	}
 	if !m.editing && !m.descEditing && !m.filterActive && m.filterInput == "" {
-		helpText += "  F1 · Ctrl+D · P · S"
+		helpText += "  F1 · Ctrl+D"
 		if m.isMultiUnit() {
 			helpText += " · u"
 		}

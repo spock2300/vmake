@@ -124,56 +124,6 @@ func (r *Resolver) loadContainerPackageSource(container *ContainerNode, pkgID, r
 	}
 }
 
-func (r *Resolver) LoadExportedPackageSource(containerID, pkgID string) (*buildscript.Source, error) {
-	if r == nil || r.graph == nil {
-		return nil, fmt.Errorf("dependency graph unavailable")
-	}
-	c := r.graph.Containers[containerID]
-	if c == nil || c.Manifest == nil {
-		return nil, fmt.Errorf("container %q not found", containerID)
-	}
-	expKey := "."
-	if pkgID != containerID {
-		expKey = strings.TrimPrefix(pkgID, containerID+"/")
-	}
-	relPath, ok := c.Manifest.ResolveExport(expKey)
-	if !ok {
-		return nil, fmt.Errorf("package %q is not exported by %q", pkgID, containerID)
-	}
-	src, err := r.loadContainerPackageSource(c, pkgID, relPath)
-	if err != nil {
-		return nil, err
-	}
-	if len(c.Manifest.ScriptImports()) > 0 || (c.Manifest.Script != nil && strings.TrimSpace(c.Manifest.Script.Module) != "") {
-		mods := make(map[string]buildscript.ScriptModuleInfo)
-		queue := []*ContainerNode{c}
-		for len(queue) > 0 {
-			cur := queue[0]
-			queue = queue[1:]
-			if cur == nil || cur.Manifest == nil {
-				continue
-			}
-			if _, seen := mods[cur.ID]; seen {
-				continue
-			}
-			info, err := scriptModuleInfoForContainer(cur)
-			if err != nil {
-				return nil, err
-			}
-			mods[cur.ID] = info
-			for _, impID := range cur.Manifest.ScriptImports() {
-				if next := r.graph.Containers[impID]; next != nil {
-					queue = append(queue, next)
-				}
-			}
-		}
-		if len(mods) > 0 {
-			src.Script.ContainerModules = mods
-		}
-	}
-	return src, nil
-}
-
 func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, src *buildscript.Source, pkg *api.Package) error {
 	switch container.Kind {
 	case SourceKindLocal:

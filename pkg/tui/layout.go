@@ -114,11 +114,7 @@ func (m *Model) layout() screen {
 		s.confirm = m.confirmDialogLayout()
 		m.placeDialog(&s, s.confirm)
 		return s
-	case modalSaveAs:
-		s.overlay = m.saveAsDialogLayout()
-		m.placeDialog(&s, s.overlay)
-		return s
-	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayProfiles, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
+	case modalOverlayChoice, modalOverlayDetail, modalOverlayLanguage, modalOverlayScopes, modalOverlayChanges, modalOverlayHelp, modalOverlayFailure:
 		m.fillOverlay(&s, kind)
 		m.placeDialog(&s, s.overlay)
 		return s
@@ -387,12 +383,6 @@ func (m *Model) treeLayout(contentH int, roles []gutterRole) treeLayout {
 	contentWidth := max(1, m.treePanelWidth()-2)
 	var b strings.Builder
 	pkgHeader := m.text(textPackages)
-	switch m.treeFilter {
-	case filterWired:
-		pkgHeader += " [" + m.text(textFilterModeWired) + "]"
-	case filterActive:
-		pkgHeader += " [" + m.text(textFilterModeActive) + "]"
-	}
 	b.WriteString(styleAccentBold.MaxWidth(contentWidth).Render(pkgHeader) + "\n")
 
 	var topBar string
@@ -588,10 +578,6 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	var b strings.Builder
 	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(titleLine) + "\n")
 
-	if m.selectedPkg != "" && m.isUnwiredExport(m.selectedPkg) {
-		return m.unwiredExportLayout(m.selectedPkg, contentW)
-	}
-
 	if m.selectedPkg == "" {
 		if cur := m.currentTreeNode(); cur != nil && cur.IsGroup {
 			return m.groupSummaryLayout(cur, contentW)
@@ -683,56 +669,12 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	return out
 }
 
-func (m *Model) unwiredExportLayout(pkgID string, contentW int) optionLayout {
-	prev := m.exportedPreviews[pkgID]
-	title := m.text(textUnwiredTitle) + " · " + pkgID
-	badge := styleMuted.Render("[" + m.text(textUnwiredBadge) + "]")
-	titleLine := styleAccentBold.Render(title)
-	if lipgloss.Width(titleLine)+2+lipgloss.Width(badge) <= contentW {
-		titleLine += lipgloss.PlaceHorizontal(contentW-lipgloss.Width(titleLine), lipgloss.Right, badge)
-	}
-	var b strings.Builder
-	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(titleLine) + "\n")
-	if prev.Description != "" {
-		b.WriteString("  " + styleMuted.Render(truncateDisplay(prev.Description, max(1, contentW-2))) + "\n")
-	}
-	b.WriteString("\n  " + styleMutedBold.Render(m.text(textUnwiredGuideLabel)) + "\n")
-	if prev.UsageHint != "" {
-		for _, hintLine := range dialogLines(prev.UsageHint, max(1, contentW-4)) {
-			b.WriteString("    " + styleLightText.Render(hintLine) + "\n")
-		}
-	}
-	snippet := prev.AddSnippet
-	if snippet == "" {
-		snippet = fmt.Sprintf("p.AddRequires(%q)", pkgID)
-	}
-	b.WriteString("    " + styleSuccess.Bold(true).Render(snippet) + "\n")
-	if prev.Err != nil {
-		b.WriteString("\n  " + styleDangerBold.Render(prev.Err.Error()) + "\n")
-	} else if len(prev.Options) > 0 {
-		b.WriteString("\n  " + styleMutedBold.Render(m.text(textUnwiredOptionsLabel)+":") + "\n")
-		for _, item := range groupAndSortOptions(prev.Options) {
-			defStr := formatValue(item.Opt.Default())
-			desc := item.Opt.Description()
-			line := fmt.Sprintf("    • %s (%s = %s)", item.Name, item.Opt.Type(), defStr)
-			if desc != "" {
-				line += " — " + desc
-			}
-			b.WriteString(styleMuted.Render(truncateDisplay(line, contentW)) + "\n")
-		}
-	} else {
-		b.WriteString("\n  " + styleMuted.Render(m.text(textNoOptions)) + "\n")
-	}
-	b.WriteString("\n  " + styleMuted.Render(truncateDisplay(m.text(textUnwiredReadOnlyNote), max(1, contentW-2))))
-	return optionLayout{content: b.String()}
-}
-
 func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 	var title string
 	switch {
 	case node.ContainerID != "":
 		title = m.text(textModuleContainer) + " · " + m.treeNodeLabel(node)
-	case node.PkgName == RemoteGroupPkgName || node.PkgName == InactiveGroupPkgName:
+	case node.PkgName == RemoteGroupPkgName:
 		title = m.text(textPackageGroup) + " · " + m.treeNodeLabel(node)
 	default:
 		title = m.text(textDirectory) + " · " + m.treeNodeLabel(node)
@@ -808,7 +750,7 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 func (m *Model) gutterRoles() []gutterRole {
 	roles := make([]gutterRole, len(m.flat))
 	focal := m.selectedPkg
-	if len(m.flat) == 0 || m.ed().IsShared() || !isRealPackage(focal) || !m.activityKnown() {
+	if len(m.flat) == 0 || !isRealPackage(focal) || !m.activityKnown() {
 		return roles
 	}
 	for i, node := range m.flat {
@@ -884,7 +826,7 @@ func (m *Model) treeRowIconAndStyle(node *TreeNode, role gutterRole, isInactive,
 		return icon, &styleLightText
 	default:
 		switch m.pkgState(node.PkgName) {
-		case pkgStateUnwired, pkgStateInactive:
+		case pkgStateInactive:
 			if roleStyle != nil {
 				return icon, roleStyle
 			}
