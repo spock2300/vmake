@@ -186,7 +186,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
-		insp.evaluateVisibility(ctx, config.DefaultUnitName, opts.IncludeTargets)
+		if visErr := insp.evaluateVisibility(ctx, config.DefaultUnitName, opts.IncludeTargets); visErr != nil {
+			return nil, visErr
+		}
 		ui := &UnitInspection{
 			Name:       config.DefaultUnitName,
 			Install:    true,
@@ -289,6 +291,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		for pkg := range u.Conf.needed {
 			unionNeeded[pkg] = true
 		}
+		for pkg := range u.Conf.sourceNeeded {
+			unionNeeded[pkg] = true
+		}
 		graphOpts := GraphOptions{
 			IncludeAll:     opts.Inspect.IncludeAll,
 			DeclareTargets: opts.IncludeTargets,
@@ -300,7 +305,9 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		if attachErr := uInsp.AttachGraph(u.Ctx, uGraph, uGraphErr, opts.AuditBoundaries); attachErr != nil {
 			return nil, attachErr
 		}
-		uInsp.evaluateVisibility(u.Ctx, uName, opts.IncludeTargets)
+		if visErr := uInsp.evaluateVisibility(u.Ctx, uName, opts.IncludeTargets); visErr != nil {
+			return nil, visErr
+		}
 		if uGraphErr == nil && uGraph != nil && uGraph.buildGraph != nil {
 			unitGraphs[uName] = uGraph.buildGraph
 		}

@@ -514,7 +514,7 @@ Target.AddDeps("official/zlib")        Target.AddDeps("official/curl:*")
 
 | 阶段 | API | 职责 |
 |------|-----|------|
-| Phase 1 (AddRequires) | `AddRequires` / `AddRequiresIf` / `AddRequiresBy` | 声明包级别需求,触发依赖解析(native 包在 Phase 1 物化浅工作树;registry 包源码在 Phase 3 下载),构建 `resolver.Graph` |
+| Phase 1 (AddRequires) | `AddRequires` / `AddRequiresIf` / `AddRequiresBy` / `AddSourceRequires` / `AddSourceRequiresIf` | 声明包级别需求,触发依赖解析(native 包在 Phase 1 物化浅工作树;registry 包源码在 Phase 3 下载;`AddSourceRequires*` 仅物化源码树而不激活目标包配置与构建目标),构建 `resolver.Graph` |
 | Phase 3 (OnBuild) | `AddDeps` / `AddPrivateDeps` / `AddObjectInputs` / `UseRequires` | 将包引用关联到具体 target,`BuildGraph` 展开为 target 级依赖 |
 
 `resolver.Graph` 仍负责包级别的源码获取和版本管理，`BuildGraph` 负责统一的构建排序和依赖注入。

@@ -239,6 +239,13 @@ func (p *Package) AddRequiresIf(c Condition, deps ...any) *Package {
 	p.GetRequires().declare(p.FullName(), "AddRequiresIf", c, "", deps...)
 	return p
 }
+func (p *Package) AddSourceRequiresIf(c Condition, deps ...any) *Package {
+	if c.op == "" {
+		fatalScript(p.FullName(), "AddSourceRequiresIf", "uninitialized condition")
+	}
+	p.GetSourceRequires().declare(p.FullName(), "AddSourceRequiresIf", c, "", deps...)
+	return p
+}
 func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package {
 	if len(cases) == 0 || strings.TrimSpace(option) == "" || strings.Contains(option, ":") {
 		fatalScript(p.FullName(), "AddRequiresBy", "expected an option and at least one branch")
@@ -273,8 +280,8 @@ func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package {
 	return p
 }
 
-func BindValidateRequires(p *Package, opts map[string]*Option) error {
-	for _, d := range p.requires.declarations {
+func validateRequireDecls(decls []requirement, opts map[string]*Option) error {
+	for _, d := range decls {
 		if d.branch != "" {
 			o := opts[d.branch]
 			if o == nil || (o.Type() != OptionChoice && o.Type() != OptionString) {
@@ -286,4 +293,15 @@ func BindValidateRequires(p *Package, opts map[string]*Option) error {
 		}
 	}
 	return nil
+}
+
+func BindValidateRequires(p *Package, opts map[string]*Option) error {
+	if err := validateRequireDecls(p.requires.declarations, opts); err != nil {
+		return err
+	}
+	return validateRequireDecls(p.sourceRequires.declarations, opts)
+}
+
+func BindValidateSourceRequires(p *Package, opts map[string]*Option) error {
+	return validateRequireDecls(p.sourceRequires.declarations, opts)
 }

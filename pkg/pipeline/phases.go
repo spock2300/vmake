@@ -105,10 +105,20 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 	extendChipChoice(ctx, nil)
 	for _, name := range ctx.DepGraph.Order {
 		node := ctx.DepGraph.Packages[name]
-		if node.Pkg == nil {
+		if node == nil || node.Pkg == nil {
 			continue
 		}
-		hasRequires := api.BindPackageInfo(node.Pkg).HasRequires
+		info := api.BindPackageInfo(node.Pkg)
+		if node.SourceOnly {
+			if info.HasSourceRequires {
+				globalOpts := visibleGlobalOptionsFor(ctx, node, nil, ctx.facts().globalOptions)
+				if err := api.BindValidateSourceRequires(node.Pkg, globalOpts); err != nil {
+					return fmt.Errorf("%s: %w", name, err)
+				}
+			}
+			continue
+		}
+		hasRequires := info.HasRequires || info.HasSourceRequires
 		pkgOpts := ctx.facts().options[name]
 		rules := ctx.facts().rejectRules[name]
 		unitReqs := ctx.facts().unitRequires[name]
@@ -210,6 +220,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 
 	for _, name := range ctx.Resolver.GetOrder() {
 		node := ctx.DepGraph.Packages[name]
+		if node == nil || node.SourceOnly {
+			continue
+		}
 
 		var opts map[string]*api.Option
 		var entries []*api.KConfigEntry

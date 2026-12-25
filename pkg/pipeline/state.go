@@ -18,6 +18,7 @@ type runContext struct {
 
 type configStage struct {
 	needed        NeededSet
+	sourceNeeded  NeededSet
 	allPkgOptions map[string]map[string]any
 }
 

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -321,11 +322,13 @@ func checkPackageVisibility(ctx *RuntimeContext, fromPkg, toPkg string) error {
 }
 
 func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath string, unmaterialized bool) build.PkgBuildMeta {
+	sourceDeps, _ := activePackageSourceDeps(ctx, node.ID)
 	meta := build.PkgBuildMeta{
 		Origin:         node.Source.Origin,
 		Container:      node.Container,
 		Linked:         node.Source.Link != nil,
 		Deps:           append([]string(nil), ctx.packageDeps(node.ID)...),
+		SourceDeps:     sourceDeps,
 		VisPath:        visPath,
 		Unmaterialized: unmaterialized,
 		Exported:       node.Exported,
@@ -563,9 +566,45 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 			Lookup:      newConfigLookup(ctx, name, spec.globalValues, nil),
 			DepOutput:   func(*api.BuildContext, string) string { return "" },
 			DepBuildDir: func(*api.BuildContext, string) string { return "" },
-			DepSrcDir:   func(string) string { return "" },
+			DepSrcDir: func(depRef string) string {
+				if ctx == nil || ctx.DepGraph == nil {
+					return ""
+				}
+				pkgName := canonicalPkgRef(ctx, name, build.ParseDependencyRef(depRef).Package)
+				if pkgName == "" {
+					return ""
+				}
+				depNode := ctx.DepGraph.Packages[pkgName]
+				if depNode == nil || depNode.Pkg == nil {
+					return ""
+				}
+				if name != "" {
+					if err := checkPackageVisibility(ctx, name, pkgName); err != nil {
+						panic(&api.BuildScriptError{Package: name, Op: "DepSrcDir", Err: err})
+					}
+				}
+				if !IsPackageSourcePresent(ctx, pkgName, depNode) {
+					return ""
+				}
+				return ExpectedPackageSourceDir(ctx, pkgName, depNode)
+			},
 			DepPackageDir: func(depRef string) string {
 				validateDirectDepPackageRef(ctx, name, depRef)
+				if ctx == nil || ctx.DepGraph == nil {
+					return ""
+				}
+				pkgName := canonicalPkgRef(ctx, name, build.ParseDependencyRef(depRef).Package)
+				if pkgName == "" {
+					return ""
+				}
+				depNode := ctx.DepGraph.Packages[pkgName]
+				if depNode == nil || depNode.Source == nil {
+					return ""
+				}
+				recipeDir := packageRecipeDir(ctx, pkgName, depNode)
+				if info, err := os.Stat(recipeDir); err == nil && info.IsDir() {
+					return recipeDir
+				}
 				return ""
 			},
 			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {

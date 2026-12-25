@@ -134,9 +134,6 @@ func snapshotTargets(buildCtx *api.BuildContext) map[string]*api.Target {
 	return targets
 }
 
-// computeDepSrcDir resolves a dependency reference to that package's upstream
-// source root. Target names are accepted for symmetry with computeDepOutput but
-// do not affect the result.
 func (s *declareStage) computeDepSrcDir(currentPkg, depRef string) string {
 	pkgName := canonicalPkgRef(s.rc.ctx, currentPkg, build.ParseDependencyRef(depRef).Package)
 	if pkgName == "" || s.source.pkgDirs[pkgName] == nil {
@@ -168,16 +165,34 @@ func validateDirectDepPackageRef(ctx *RuntimeContext, currentPkg, depRef string)
 		return
 	}
 	pkgName := canonicalPkgRef(ctx, currentPkg, build.ParseDependencyRef(depRef).Package)
-	if pkgName == "" {
+	if pkgName == "" || pkgName == currentPkg {
 		return
 	}
-	if pkgName != currentPkg && !hasDirectNodeDep(ctx, currentPkg, pkgName) {
+	if err := checkPackageVisibility(ctx, currentPkg, pkgName); err != nil {
+		panic(&api.BuildScriptError{Package: currentPkg, Op: "DepPackageDir", Err: err})
+	}
+	directSrc, srcErr := hasDirectSourceDep(ctx, currentPkg, pkgName)
+	if srcErr != nil {
+		panic(&api.BuildScriptError{Package: currentPkg, Op: "DepPackageDir", Err: srcErr})
+	}
+	if !hasDirectNodeDep(ctx, currentPkg, pkgName) && !directSrc {
 		panic(&api.BuildScriptError{
 			Package: currentPkg,
 			Op:      "DepPackageDir",
-			Err:     fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q))", pkgName, currentPkg, pkgName),
+			Err:     fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q) or AddSourceRequires(%q))", pkgName, currentPkg, pkgName, pkgName),
 		})
 	}
+}
+
+func hasDirectSourceDep(ctx *RuntimeContext, fromPkg, toPkg string) (bool, error) {
+	if ctx == nil || ctx.DepGraph == nil {
+		return false, nil
+	}
+	srcDeps, err := activePackageSourceDeps(ctx, fromPkg)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(srcDeps, toPkg), nil
 }
 
 func hasDirectNodeDep(ctx *RuntimeContext, fromPkg, toPkg string) bool {

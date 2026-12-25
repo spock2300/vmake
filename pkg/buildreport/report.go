@@ -48,6 +48,7 @@ type Summary struct {
 	TargetsTotal       int      `json:"targetsTotal"`
 	TargetsBuilt       int      `json:"targetsBuilt"`
 	TargetsUpToDate    int      `json:"targetsUpToDate"`
+	TargetsSkipped     int      `json:"targetsSkipped,omitempty"`
 	TargetsFailed      int      `json:"targetsFailed"`
 	TestsFound         int      `json:"testsFound"`
 	TestsPassed        int      `json:"testsPassed"`
@@ -542,6 +543,8 @@ func NewSummary(facts Facts, artifacts int) *Summary {
 			summary.TargetsBuilt++
 		case build.TargetStatusUpToDate:
 			summary.TargetsUpToDate++
+		case build.TargetStatusSkipped:
+			summary.TargetsSkipped++
 		}
 	}
 	summary.NoOp = summary.FilesCompiled == 0 && summary.FilesLinked == 0 &&
@@ -599,6 +602,11 @@ func PrintTestSummary(writer io.Writer, report *Report, err error) {
 	}
 	if summary.TestsFound == 0 {
 		fmt.Fprintf(writer, "Tests succeeded: no test targets (buildId=%s)\n", report.BuildID)
+		return
+	}
+	if skipped := summary.TestsFound - summary.TestsPassed - summary.TestsFailed; skipped > 0 {
+		fmt.Fprintf(writer, "Tests succeeded: %d/%d passed (%d skipped) in %s (buildId=%s)\n",
+			summary.TestsPassed, summary.TestsFound, skipped, FormatDuration(summary.DurationMs), report.BuildID)
 		return
 	}
 	fmt.Fprintf(writer, "Tests succeeded: %d/%d passed in %s (buildId=%s)\n",

@@ -241,14 +241,20 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestTestCommandRejectsBuildOnlyFilters(t *testing.T) {
+func TestTestCommandRejectsBuildOnlyFlags(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	writeCLIFiles(t, root, map[string]string{"vmake.json": `{"roots":["//"]}`, "build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {}`})
+	for _, flag := range []string{"--install", "--prefix", "--tests"} {
+		out, stderr, code := runCLI(t, root, state, nil, "test", flag, "val")
+		if code == 0 || !strings.Contains(out+stderr, "unknown flag: "+flag) {
+			t.Fatalf("%s: %d %s%s", flag, code, out, stderr)
+		}
+	}
 	for _, flag := range []string{"--package", "--target"} {
 		out, stderr, code := runCLI(t, root, state, nil, "test", flag, "//app:one")
-		if code == 0 || !strings.Contains(out+stderr, "unknown flag: "+flag) {
+		if code == 0 || !strings.Contains(out+stderr, "matched no active targets") {
 			t.Fatalf("%s: %d %s%s", flag, code, out, stderr)
 		}
 	}

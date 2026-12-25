@@ -35,18 +35,20 @@ type BindScriptModule struct {
 }
 
 type BindPackageCapabilities struct {
-	Name             string
-	Repo             string
-	HasBuild         bool
-	HasClean         bool
-	HasConfigureDeps bool
-	HasRequires      bool
-	ScriptDigest     string
+	Name              string
+	Repo              string
+	HasBuild          bool
+	HasClean          bool
+	HasConfigureDeps  bool
+	HasRequires       bool
+	HasSourceRequires bool
+	ScriptDigest      string
 }
 
 func BindPackageSnapshot(pkg *Package) *Package {
 	snapshot := *pkg
 	snapshot.requires.declarations = slices.Clone(pkg.requires.declarations)
+	snapshot.sourceRequires.declarations = slices.Clone(pkg.sourceRequires.declarations)
 	snapshot.gitURLs = slices.Clone(pkg.gitURLs)
 	snapshot.versions = maps.Clone(pkg.versions)
 	snapshot.patches = slices.Clone(pkg.patches)
@@ -104,6 +106,7 @@ func BindInitScriptPackage(
 		runScriptInDir(pkgName, scriptDir, pkg.scriptScope, func() { fn(pkg) })
 	}
 	pkg.requires.sealed = true
+	pkg.sourceRequires.sealed = true
 	*host = *BindPackageSnapshot(pkg)
 	return nil
 }
@@ -113,13 +116,14 @@ func BindPackageInfo(pkg *Package) BindPackageCapabilities {
 		return BindPackageCapabilities{}
 	}
 	return BindPackageCapabilities{
-		Name:             pkg.name,
-		Repo:             pkg.repo,
-		HasBuild:         len(pkg.buildFuncs) > 0,
-		HasClean:         len(pkg.cleanFuncs) > 0,
-		HasConfigureDeps: len(pkg.configureDepsFuncs) > 0,
-		HasRequires:      len(pkg.requires.declarations) > 0,
-		ScriptDigest:     pkg.scriptDigest,
+		Name:              pkg.name,
+		Repo:              pkg.repo,
+		HasBuild:          len(pkg.buildFuncs) > 0,
+		HasClean:          len(pkg.cleanFuncs) > 0,
+		HasConfigureDeps:  len(pkg.configureDepsFuncs) > 0,
+		HasRequires:       len(pkg.requires.declarations) > 0,
+		HasSourceRequires: len(pkg.sourceRequires.declarations) > 0,
+		ScriptDigest:      pkg.scriptDigest,
 	}
 }
 
@@ -455,6 +459,25 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	buildCtx.validateOutputBindings()
 	targets := make(map[string]*Target, len(buildCtx.GetTargets()))
 	for targetName, target := range buildCtx.GetTargets() {
+		if !target.IsTest() {
+			switch {
+			case target.SkipReason() != "":
+				fatalScript(name, "SetSkip", "target %q: SetSkip requires SetTest(true)", targetName)
+			case target.IsTestSerial():
+				fatalScript(name, "SetTestSerial", "target %q: SetTestSerial requires SetTest(true)", targetName)
+			case target.TestTimeout() > 0:
+				fatalScript(name, "SetTestTimeout", "target %q: SetTestTimeout requires SetTest(true)", targetName)
+			}
+		} else if target.Kind() != TargetBinary {
+			switch {
+			case target.SkipReason() != "":
+				fatalScript(name, "SetSkip", "target %q: SetSkip requires SetKind(api.TargetBinary), got %q", targetName, target.Kind())
+			case target.IsTestSerial():
+				fatalScript(name, "SetTestSerial", "target %q: SetTestSerial requires SetKind(api.TargetBinary), got %q", targetName, target.Kind())
+			case target.TestTimeout() > 0:
+				fatalScript(name, "SetTestTimeout", "target %q: SetTestTimeout requires SetKind(api.TargetBinary), got %q", targetName, target.Kind())
+			}
+		}
 		if facts.CompilerIndependent {
 			switch {
 			case target.Kind() != TargetVoid:

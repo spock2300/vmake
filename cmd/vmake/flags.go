@@ -40,9 +40,13 @@ func addCommonBuildFlags(cmd *cobra.Command) {
 	cmd.RegisterFlagCompletionFunc("toolchain", completeToolchain)
 }
 
+func addTargetFilterFlags(cmd *cobra.Command) {
+	cmd.Flags().StringArray("package", nil, "select only matching package(s) and their dependencies (repeatable)")
+	cmd.Flags().StringArray("target", nil, "select only matching target(s) in <package>:<target> form (repeatable)")
+}
+
 func addBuildFlags(cmd *cobra.Command) {
 	addCommonBuildFlags(cmd)
-	cmd.Flags().StringArray("package", nil, "build only selected package(s) and their dependencies (repeatable)")
-	cmd.Flags().StringArray("target", nil, "build only selected target(s) in <package>:<target> form (repeatable)")
+	addTargetFilterFlags(cmd)
 	cmd.Flags().BoolVar(&testsFlag, "tests", false, "build test targets")
 }

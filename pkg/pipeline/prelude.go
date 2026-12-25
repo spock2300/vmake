@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"slices"
+
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -11,6 +13,7 @@ type buildPrelude struct {
 	cfg             *buildConfig
 	tools           *build.ResolvedTools
 	needed          NeededSet
+	sourceNeeded    NeededSet
 	rawGlobalFlags  [4][]string
 	effectiveFlags  [4][]string
 	globalFlagsHash string
@@ -82,7 +85,97 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 	pre.cfg = cfg
 	pre.rawGlobalFlags, pre.effectiveFlags, pre.globalFlagsHash = aggregateGlobalFlags(ctx, needed)
 	ctx.markConfigSettled()
+	sourceNeeded, err := resolveSourceNeeded(ctx, needed)
+	if err != nil {
+		return nil, err
+	}
+	pre.sourceNeeded = sourceNeeded
 	return pre, nil
+}
+
+func canonicalizePkgDeps(ctx *RuntimeContext, fromPkg string, rawDeps []string) []string {
+	if len(rawDeps) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(rawDeps))
+	for _, raw := range rawDeps {
+		if toPkg := canonicalPkgRef(ctx, fromPkg, raw); toPkg != "" && !slices.Contains(out, toPkg) {
+			out = append(out, toPkg)
+		}
+	}
+	return out
+}
+
+func activePackageSourceDeps(ctx *RuntimeContext, pkgName string) ([]string, error) {
+	if ctx == nil || ctx.DepGraph == nil {
+		return nil, nil
+	}
+	node := ctx.DepGraph.Packages[pkgName]
+	if node == nil {
+		return nil, nil
+	}
+	if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasSourceRequires || ctx.Resolver == nil {
+		return canonicalizePkgDeps(ctx, pkgName, node.SourceDeps), nil
+	}
+	vals, err := ctx.PackageValues(pkgName)
+	if err != nil {
+		return nil, err
+	}
+	var mergedOpts map[string]*api.Option
+	if node.SourceOnly {
+		mergedOpts = visibleGlobalOptionsFor(ctx, node, nil, ctx.facts().globalOptions)
+	} else {
+		mergedOpts = mergedPackageAndGlobalOptions(ctx.facts().options[pkgName], ctx.facts().globalOptions)
+	}
+	filtered, err := ctx.Resolver.FilterPackageSourceDeps(pkgName, vals, mergedOpts)
+	if err != nil {
+		return nil, err
+	}
+	return canonicalizePkgDeps(ctx, pkgName, filtered), nil
+}
+
+func collectActiveSourceEdges(ctx *RuntimeContext, needed NeededSet) ([][2]string, NeededSet, error) {
+	out := make(NeededSet)
+	var edges [][2]string
+	visited := make(map[string]bool, len(needed))
+	var queue []string
+	for _, pkgName := range needed.Names() {
+		visited[pkgName] = true
+		queue = append(queue, pkgName)
+	}
+	for i := 0; i < len(queue); i++ {
+		fromPkg := queue[i]
+		deps, err := activePackageSourceDeps(ctx, fromPkg)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, toPkg := range deps {
+			edges = append(edges, [2]string{fromPkg, toPkg})
+			out[toPkg] = true
+			if !visited[toPkg] {
+				visited[toPkg] = true
+				queue = append(queue, toPkg)
+			}
+		}
+	}
+	return edges, out, nil
+}
+
+func resolveSourceNeeded(ctx *RuntimeContext, needed NeededSet) (NeededSet, error) {
+	_, out, err := collectActiveSourceEdges(ctx, needed)
+	return out, err
+}
+
+func unionNeededSets(sets ...NeededSet) NeededSet {
+	out := make(NeededSet)
+	for _, s := range sets {
+		for k, v := range s {
+			if v {
+				out[k] = true
+			}
+		}
+	}
+	return out
 }
 
 func neededGlobalFlags(ctx *RuntimeContext, needed NeededSet) (cflags, cxxflags, ldflags, links []string) {

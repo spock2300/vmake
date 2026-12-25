@@ -44,7 +44,7 @@ A script panic, rejected `os.Exit`, `--script-timeout` expiry, or SIGINT/SIGTERM
 | `artifacts` | Files installed by this invocation only: `package`, `target`, `buildPath`, `installPath`, `size`, `sha256`, and `unit` on multi-unit builds |
 
 A target's `status` is `built` when it compiled or linked something in this
-invocation or executed a `void` action. A plain void target runs once per invocation.
+invocation or executed a `void` action, `up-to-date` when an incremental target is unchanged, and `skipped` (with `skipReason`) when a test target declared `SetSkip(reason)`. A plain void target runs once per invocation.
 An incremental void target with unchanged declared inputs and outputs reports
 `up-to-date` when its action is skipped. `durationMs` is nonnegative and 0 when too fast to
 measure. On-demand targets (`SetDefault(false)`) execute and appear here only when
@@ -56,7 +56,7 @@ and are never installed.
 ## Summary counts
 
 `summary` repeats `durationMs` and carries `targetsTotal`, `targetsBuilt`,
-`targetsUpToDate`, `targetsFailed`, `testsFound`, `testsPassed`, `testsFailed`,
+`targetsUpToDate`, optional `targetsSkipped`, `targetsFailed`, `testsFound`, `testsPassed`, `testsFailed`,
 `filesCompiled`, `filesLinked`, `actionsUpToDate`, `artifactsInstalled`, and
 `changedFiles`, plus `callbacks` (calls to a void target’s build function), `externalStages`
 (executed CMake/Make helper stages) and `noOp`.
@@ -143,20 +143,21 @@ report from an earlier `vmake build` is left byte-for-byte intact for every test
 outcome.
 
 - Single-unit preflight requires a host-runnable root (or project platform if there are no roots). Multi-unit builds skip project preflight. In both cases each default binary test target must be host-runnable; if the build succeeds with none, the test count is zero and `status` is `succeeded`.
-- Each `tests[]` entry carries `exitCode` (0 on success, the process exit code
+- Each `tests[]` entry carries `exitCode` (0 on success, 77 when skipped with
+  `notRun: true` and `skipReason: "skipped (exit 77)"`, the process exit code
   on failure, -1 when a signal terminated it, 1 when unavailable), `signal`
   (omitted unless a signal terminated the process; platform wording such as
   `segmentation fault` or `killed`), and `output`: the combined stdout/stderr
   tail captured for that test, trimmed and bounded to 4096 bytes. Longer output
   starts with `...[truncated]`. `output` is omitted when empty, and entries never
-  include vmake's own `PASS`/`FAIL` progress lines. `PASS`/`FAIL` and child
-  output keep streaming to the console as before.
+  include vmake's own `PASS`/`FAIL`/`SKIP` progress lines. `PASS`/`FAIL`/`SKIP`
+  and child output keep streaming to the console as before.
 - Test binaries execute with their working directory set to the package's
   `BuildDir()` (the directory containing the test executable), so relative paths
   in a test program resolve there.
 - `vmake test` also prints one overall stdout line: `Tests succeeded: N/M
-  passed in <duration> (buildId=...)`, `Tests succeeded: no test targets
-  (buildId=...)`, or `Tests failed: <error>`. Per-test `PASS`/`FAIL` lines remain.
+  passed [(K skipped)] in <duration> (buildId=...)`, `Tests succeeded: no test targets
+  (buildId=...)`, or `Tests failed: <error>`. Per-test `PASS`/`FAIL`/`SKIP` lines remain.
 - A failing test makes `status` `failed` with `error: "N test(s) failed"` and a
   non-zero exit; the report keeps `summary` test counts because the build phase
   completed. A test-stage failure with no build diagnostic (failed test or

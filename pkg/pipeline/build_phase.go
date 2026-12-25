@@ -93,7 +93,17 @@ func newSourceStage(rc *runContext, cfg *configStage) *sourceStage {
 }
 
 func prepareConfig(rc *runContext, needed NeededSet, pre *buildPrelude) (*configStage, error) {
-	if err := acquireStorageOwners(rc.ctx, needed); err != nil {
+	var sourceNeeded NeededSet
+	if pre != nil {
+		sourceNeeded = pre.sourceNeeded
+	} else {
+		var err error
+		sourceNeeded, err = resolveSourceNeeded(rc.ctx, needed)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := acquireStorageOwners(rc.ctx, unionNeededSets(needed, sourceNeeded)); err != nil {
 		return nil, err
 	}
 	if pre != nil {
@@ -107,6 +117,7 @@ func prepareConfig(rc *runContext, needed NeededSet, pre *buildPrelude) (*config
 
 	return &configStage{
 		needed:        needed,
+		sourceNeeded:  sourceNeeded,
 		allPkgOptions: collectAllPkgOptions(rc.ctx, needed),
 	}, nil
 }

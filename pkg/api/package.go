@@ -182,6 +182,7 @@ type Package struct {
 	versions           map[string]string
 	submodules         bool
 	requires           Requires
+	sourceRequires     Requires
 	configFuncs        []ConfigFunc
 	configureDepsFuncs []ConfigureDepsFunc
 	buildFuncs         []BuildFunc
@@ -204,6 +205,11 @@ func NewPackage() *Package {
 
 func (p *Package) AddRequires(deps ...any) *Package {
 	p.GetRequires().declare(p.FullName(), "AddRequires", Condition{}, "", deps...)
+	return p
+}
+
+func (p *Package) AddSourceRequires(deps ...any) *Package {
+	p.GetSourceRequires().declare(p.FullName(), "AddSourceRequires", Condition{}, "", deps...)
 	return p
 }
 
@@ -358,6 +364,13 @@ func (p *Package) GetRequires() *Requires {
 		return &snapshot
 	}
 	return &p.requires
+}
+func (p *Package) GetSourceRequires() *Requires {
+	if p.sourceRequires.sealed {
+		snapshot := p.sourceRequires
+		return &snapshot
+	}
+	return &p.sourceRequires
 }
 func (p *Package) GetRef(version string) string    { return p.versions[version] }
 func (p *Package) GetPatches() []string            { return p.patches }

@@ -72,9 +72,11 @@ type PackageNode struct {
 	RelPath          string
 	Kind             SourceKind
 	Exported         bool
+	SourceOnly       bool
 	Source           *buildscript.Source
 	Pkg              *api.Package
 	Deps             []string
+	SourceDeps       []string
 	Constraints      []string
 	ScriptContainers []string
 }
@@ -95,13 +97,14 @@ func (e *ExportVisibilityError) Error() string {
 
 func NewPackageNode(id, container, relPath string, kind SourceKind, src *buildscript.Source, pkg *api.Package) *PackageNode {
 	return &PackageNode{
-		ID:        id,
-		Container: container,
-		RelPath:   relPath,
-		Kind:      kind,
-		Source:    src,
-		Pkg:       pkg,
-		Deps:      []string{},
+		ID:         id,
+		Container:  container,
+		RelPath:    relPath,
+		Kind:       kind,
+		Source:     src,
+		Pkg:        pkg,
+		Deps:       []string{},
+		SourceDeps: []string{},
 	}
 }
 
@@ -524,8 +527,28 @@ func (r *Resolver) FilterPackageDeps(id string, cfgVals map[string]any, options 
 	if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasRequires {
 		return append([]string(nil), node.Deps...), nil
 	}
+	return r.filterDeclaredPackageDeps(id, node, api.BindActiveRequires, cfgVals, options)
+}
 
-	deps, err := api.BindActiveRequires(node.Pkg, cfgVals, options)
+func (r *Resolver) FilterPackageSourceDeps(id string, cfgVals map[string]any, options map[string]*api.Option) ([]string, error) {
+	node, exists := r.graph.Packages[id]
+	if !exists {
+		return nil, fmt.Errorf("package %s not in graph", id)
+	}
+	if node.Pkg == nil || !api.BindPackageInfo(node.Pkg).HasSourceRequires {
+		return append([]string(nil), node.SourceDeps...), nil
+	}
+	return r.filterDeclaredPackageDeps(id, node, api.BindActiveSourceRequires, cfgVals, options)
+}
+
+func (r *Resolver) filterDeclaredPackageDeps(
+	id string,
+	node *PackageNode,
+	eval func(*api.Package, map[string]any, map[string]*api.Option) ([]api.RequireInfo, error),
+	cfgVals map[string]any,
+	options map[string]*api.Option,
+) ([]string, error) {
+	deps, err := eval(node.Pkg, cfgVals, options)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
@@ -549,6 +572,10 @@ func (r *Resolver) FilterPackageDeps(id string, cfgVals map[string]any, options 
 }
 
 func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPath string, path []string, knownConstraints map[string][]string) (*PackageNode, *constraintRestart, error) {
+	return r.resolvePackageMode(pkgID, container, relPath, path, knownConstraints, false)
+}
+
+func (r *Resolver) resolvePackageMode(pkgID string, container *ContainerNode, relPath string, path []string, knownConstraints map[string][]string, sourceOnly bool) (*PackageNode, *constraintRestart, error) {
 	if !container.IsLocal() && container.Manifest != nil {
 		if expKey, expTarget, collides := container.Manifest.ExportKeyCollision(relPath); collides {
 			internalRef := api.LocalContainerID
@@ -564,6 +591,12 @@ func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPat
 	if node, exists := r.graph.Packages[pkgID]; exists {
 		if node.Container != container.ID || strings.Trim(filepath.ToSlash(node.RelPath), "/") != strings.Trim(filepath.ToSlash(relPath), "/") {
 			return nil, nil, fmt.Errorf("package ID %q collision between %s (%s) and %s (%s)", pkgID, node.Container, node.RelPath, container.ID, relPath)
+		}
+		if !sourceOnly && node.SourceOnly {
+			node.SourceOnly = false
+			if restart, err := r.recurseRequires(node, container, path, knownConstraints); err != nil || restart != nil {
+				return nil, restart, err
+			}
 		}
 		return node, nil, nil
 	}
@@ -592,11 +625,18 @@ func (r *Resolver) resolvePackage(pkgID string, container *ContainerNode, relPat
 	r.sources[pkgID] = src
 	node := NewPackageNode(pkgID, container.ID, relPath, container.Kind, src, pkg)
 	node.Exported = container.IsLocal() || container.Manifest == nil || !container.Manifest.HasExports() || container.Manifest.IsExportedRelPath(relPath)
+	node.SourceOnly = sourceOnly
 	node.ScriptContainers = slices.Clone(src.Script.ImportedScriptContainers)
 	r.graph.Packages[pkgID] = node
 
-	if restart, err := r.recurseDeps(node, container, path, knownConstraints); err != nil || restart != nil {
-		return nil, restart, err
+	if !sourceOnly {
+		if restart, err := r.recurseDeps(node, container, path, knownConstraints); err != nil || restart != nil {
+			return nil, restart, err
+		}
+	} else {
+		if restart, err := r.recurseSourceDeps(node, container, path, knownConstraints); err != nil || restart != nil {
+			return nil, restart, err
+		}
 	}
 
 	return node, nil, nil
@@ -628,6 +668,13 @@ func (r *Resolver) validateLinkedPatches(id string, src *buildscript.Source, pkg
 }
 
 func (r *Resolver) recurseDeps(node *PackageNode, container *ContainerNode, path []string, knownConstraints map[string][]string) (*constraintRestart, error) {
+	if restart, err := r.recurseRequires(node, container, path, knownConstraints); err != nil || restart != nil {
+		return restart, err
+	}
+	return r.recurseSourceDeps(node, container, path, knownConstraints)
+}
+
+func (r *Resolver) recurseRequires(node *PackageNode, container *ContainerNode, path []string, knownConstraints map[string][]string) (*constraintRestart, error) {
 	if node.Pkg == nil {
 		return nil, nil
 	}
@@ -646,6 +693,30 @@ func (r *Resolver) recurseDeps(node *PackageNode, container *ContainerNode, path
 		}
 		if !slices.Contains(node.Deps, depNode.ID) {
 			node.Deps = append(node.Deps, depNode.ID)
+		}
+	}
+	return nil, nil
+}
+
+func (r *Resolver) recurseSourceDeps(node *PackageNode, container *ContainerNode, path []string, knownConstraints map[string][]string) (*constraintRestart, error) {
+	if node.Pkg == nil {
+		return nil, nil
+	}
+	nextPath := append(path, node.ID)
+	for _, req := range node.Pkg.GetSourceRequires().Get() {
+		depContainer, depID, depRel, restart, err := r.resolveDepTarget(node.ID, container, req.Name, knownConstraints)
+		if err != nil || restart != nil {
+			return restart, err
+		}
+		depNode, restart, err := r.resolvePackageMode(depID, depContainer, depRel, nextPath, knownConstraints, true)
+		if err != nil || restart != nil {
+			return restart, err
+		}
+		if err := pkgvis.CheckInternal(node.ID, r.VisibilityPath(node.ID), depNode.ID, r.VisibilityPath(depNode.ID)); err != nil {
+			return nil, err
+		}
+		if !slices.Contains(node.SourceDeps, depNode.ID) {
+			node.SourceDeps = append(node.SourceDeps, depNode.ID)
 		}
 	}
 	return nil, nil
@@ -1399,7 +1470,19 @@ func appendUnique(list []string, item string) []string {
 }
 
 func topologicalSort(packages map[string]*PackageNode) ([]string, error) {
-	return toposort.TopologicalSort(packages, func(n *PackageNode) []string { return n.Deps })
+	return toposort.TopologicalSort(packages, func(n *PackageNode) []string {
+		if len(n.SourceDeps) == 0 {
+			return n.Deps
+		}
+		combined := make([]string, 0, len(n.Deps)+len(n.SourceDeps))
+		combined = append(combined, n.Deps...)
+		for _, dep := range n.SourceDeps {
+			if !slices.Contains(combined, dep) {
+				combined = append(combined, dep)
+			}
+		}
+		return combined
+	})
 }
 
 func redactURLs(urls []string) []string {

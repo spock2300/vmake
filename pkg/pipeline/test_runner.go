@@ -8,8 +8,10 @@ import (
 	osexec "os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,9 +36,16 @@ type TestResult struct {
 	Output      string
 }
 
+type TestRunOptions struct {
+	Jobs    int
+	Timeout time.Duration
+}
+
 const (
 	BuildTestOutputLimit  = 4096
 	BuildTestOutputMarker = "...[truncated]\n"
+	TestSkipExitCode      = 77
+	TestTimeoutExitCode   = 124
 )
 
 var ErrNoTestTargets = errors.New("no test targets found")
@@ -50,6 +59,10 @@ func ValidateTestExecution(platform api.Platform, hostOS string) error {
 }
 
 func ValidateTestProject(ctx *RuntimeContext) error {
+	return ValidateTestProjectForFilter(ctx, nil, nil)
+}
+
+func ValidateTestProjectForFilter(ctx *RuntimeContext, packages, targets []string) error {
 	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
 		return nil
 	}
@@ -57,9 +70,25 @@ func ValidateTestProject(ctx *RuntimeContext) error {
 	if err != nil {
 		return err
 	}
-	roots := needed.Roots
-	sort.Strings(roots)
-	if len(roots) == 0 {
+	candidates := needed.Roots
+	if len(packages) > 0 || len(targets) > 0 {
+		entries, parseErr := (build.TargetFilter{Packages: packages, Targets: targets}).Parse()
+		if parseErr != nil {
+			return parseErr
+		}
+		var filtered []string
+		for _, entry := range entries {
+			pkg := canonicalPkgRef(ctx, "@local", entry.Package)
+			if needed.Set[pkg] && !slices.Contains(filtered, pkg) {
+				filtered = append(filtered, pkg)
+			}
+		}
+		if len(filtered) > 0 {
+			candidates = filtered
+		}
+	}
+	sort.Strings(candidates)
+	if len(candidates) == 0 {
 		platform, err := ProjectPlatform(ctx)
 		if err != nil {
 			return err
@@ -67,7 +96,7 @@ func ValidateTestProject(ctx *RuntimeContext) error {
 		return ValidateTestExecution(platform, runtime.GOOS)
 	}
 	var firstErr error
-	for _, name := range roots {
+	for _, name := range candidates {
 		platform, err := PackagePlatform(ctx, name)
 		if err != nil {
 			return err
@@ -110,14 +139,31 @@ func TestExitCode(err error) (int, string) {
 	return 1, ""
 }
 
-func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error) {
-	var tests []TestResult
+type plannedTestRun struct {
+	index   int
+	serial  bool
+	timeout time.Duration
+}
 
-	collectFromGraph := func(unitName string, graph *build.BuildGraph, layouts map[string]*build.PackageLayout, placements map[string]build.ArtifactPlacement) error {
+func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error) {
+	return RunAllTestsWithOptions(ctx, result, TestRunOptions{Jobs: 1})
+}
+
+func RunAllTestsWithOptions(ctx context.Context, result *BuildResult, opts TestRunOptions) ([]TestResult, error) {
+	if opts.Timeout < 0 {
+		return nil, fmt.Errorf("test timeout must be >= 0, got %s", opts.Timeout)
+	}
+	var tests []TestResult
+	var planned []plannedTestRun
+
+	collectFromGraph := func(unitName string, graph *build.BuildGraph, closure build.TargetClosure, layouts map[string]*build.PackageLayout, placements map[string]build.ArtifactPlacement) error {
 		if graph == nil {
 			return nil
 		}
 		for _, fullName := range graph.Order {
+			if closure.Active != nil && !closure.Active[fullName] {
+				continue
+			}
 			node, err := graph.GetNode(fullName)
 			if err != nil {
 				continue
@@ -134,22 +180,43 @@ func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error)
 				return fmt.Errorf("test target %s has no resolved package layout", fullName)
 			}
 			platform := layout.Platform
-			placement, ok := placements[fullName]
-			if !ok || placement.OutputPath == "" {
-				return fmt.Errorf("test target %s has no build placement", fullName)
-			}
-			outputPath := placement.OutputPath
 			if err := ValidateTestExecution(platform, runtime.GOOS); err != nil {
 				if unitName != "" {
 					return fmt.Errorf("unit %q: %w", unitName, err)
 				}
 				return err
 			}
+
+			if reason := node.Target.SkipReason(); reason != "" {
+				tests = append(tests, TestResult{
+					Unit:        unitName,
+					FullName:    fullName,
+					PackageName: node.PkgName,
+					TargetName:  node.Target.Name(),
+					NotRun:      true,
+					SkipReason:  reason,
+				})
+				continue
+			}
+
+			placement, ok := placements[fullName]
+			if !ok || placement.OutputPath == "" {
+				return fmt.Errorf("test target %s has no build placement", fullName)
+			}
+			outputPath := placement.OutputPath
 			if _, err := os.Stat(outputPath); err != nil {
 				vlog.Error("FAIL %s (binary not found: %s)", fullName, outputPath)
 				return fmt.Errorf("test binary missing: %w", err)
 			}
 
+			timeout := opts.Timeout
+			if timeout == 0 {
+				if targetSec := node.Target.TestTimeout(); targetSec > 0 {
+					timeout = time.Duration(targetSec) * time.Second
+				}
+			}
+
+			idx := len(tests)
 			tests = append(tests, TestResult{
 				Unit:        unitName,
 				FullName:    fullName,
@@ -157,18 +224,23 @@ func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error)
 				TargetName:  node.Target.Name(),
 				OutputPath:  outputPath,
 			})
+			planned = append(planned, plannedTestRun{
+				index:   idx,
+				serial:  node.Target.IsTestSerial(),
+				timeout: timeout,
+			})
 		}
 		return nil
 	}
 
 	if result.MultiUnit {
 		for _, u := range result.Units {
-			if err := collectFromGraph(u.Name, u.Graph, u.Layouts, u.TargetPlacements); err != nil {
+			if err := collectFromGraph(u.Name, u.Graph, u.BuildClosure, u.Layouts, u.TargetPlacements); err != nil {
 				return nil, err
 			}
 		}
 	} else {
-		if err := collectFromGraph("", result.Graph, result.Layouts, result.TargetPlacements); err != nil {
+		if err := collectFromGraph("", result.Graph, result.BuildClosure, result.Layouts, result.TargetPlacements); err != nil {
 			return nil, err
 		}
 	}
@@ -181,46 +253,156 @@ func RunAllTests(ctx context.Context, result *BuildResult) ([]TestResult, error)
 	vlog.Info("Running %d test(s)...", len(tests))
 
 	for i := range tests {
-		if err := ctx.Err(); err != nil {
-			return tests[:i], err
+		if tests[i].NotRun && tests[i].SkipReason != "" {
+			vlog.Info("")
+			vlog.Info("[%s]", tests[i].FullName)
+			vlog.Info("SKIP %s (%s)", tests[i].FullName, tests[i].SkipReason)
 		}
-		t := &tests[i]
-		vlog.Info("")
-		vlog.Info("[%s]", t.FullName)
+	}
 
+	workers := opts.Jobs
+	if workers < 0 {
+		workers = 1
+	} else if workers == 0 {
+		workers = runtime.NumCPU()
+	}
+
+	var parallelRuns []plannedTestRun
+	var serialRuns []plannedTestRun
+	for _, p := range planned {
+		if p.serial {
+			serialRuns = append(serialRuns, p)
+		} else {
+			parallelRuns = append(parallelRuns, p)
+		}
+	}
+
+	var logMu sync.Mutex
+	runOne := func(p plannedTestRun, concurrent bool) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		t := &tests[p.index]
+		if !concurrent {
+			vlog.Info("")
+			vlog.Info("[%s]", t.FullName)
+		}
 		start := time.Now()
 		output, runErr := exec.RunWithOptions(t.OutputPath, nil, exec.RunOptions{
 			Dir:           filepath.Dir(t.OutputPath),
 			Context:       ctx,
+			Timeout:       p.timeout,
+			Quiet:         concurrent,
 			CaptureStderr: true,
 		})
+		t.Elapsed = time.Since(start)
 		if ctx.Err() != nil {
-			t.Elapsed = time.Since(start)
 			t.NotRun = true
 			t.SkipReason = "interrupted"
-			tests = append(tests[:i], *t)
-			return tests, ctx.Err()
-		}
-		t.Elapsed = time.Since(start)
-		t.Passed = runErr == nil
-		t.ExitCode, t.Signal = TestExitCode(runErr)
-		if commandErr, ok := runErr.(*exec.CommandError); ok {
-			t.Output = BoundedTestOutput(commandErr.Output)
-		} else {
-			t.Output = BoundedTestOutput(string(output))
+			return false
 		}
 
-		if t.Passed {
-			vlog.Info("PASS %s (%s)", t.FullName, t.Elapsed.Round(time.Millisecond))
+		rawOut := string(output)
+		if commandErr, ok := runErr.(*exec.CommandError); ok {
+			rawOut = commandErr.Output
+		}
+		timedOut := p.timeout > 0 && errors.Is(runErr, context.DeadlineExceeded)
+		if timedOut {
+			t.Passed = false
+			t.ExitCode = TestTimeoutExitCode
+			msg := fmt.Sprintf("timed out after %s", p.timeout)
+			if strings.TrimSpace(rawOut) != "" {
+				t.Output = BoundedTestOutput(rawOut + "\n" + msg)
+			} else {
+				t.Output = msg
+			}
 		} else {
+			t.ExitCode, t.Signal = TestExitCode(runErr)
+			t.Output = BoundedTestOutput(rawOut)
+			if t.ExitCode == TestSkipExitCode && t.Signal == "" {
+				t.Passed = false
+				t.NotRun = true
+				t.SkipReason = "skipped (exit 77)"
+			} else {
+				t.Passed = runErr == nil
+			}
+		}
+
+		logMu.Lock()
+		if concurrent {
+			vlog.Info("")
+			vlog.Info("[%s]", t.FullName)
+			if trimmed := strings.TrimRight(rawOut, "\r\n"); strings.TrimSpace(trimmed) != "" {
+				if !exec.IsQuiet() {
+					vlog.Info("%s", trimmed)
+				} else if !t.Passed && !t.NotRun {
+					vlog.Error("%s", trimmed)
+				}
+			}
+		}
+		switch {
+		case t.NotRun && t.SkipReason == "skipped (exit 77)":
+			vlog.Info("SKIP %s (%s)", t.FullName, t.Elapsed.Round(time.Millisecond))
+		case timedOut:
+			vlog.Error("FAIL %s (timed out after %s)", t.FullName, p.timeout)
+		case t.Passed:
+			vlog.Info("PASS %s (%s)", t.FullName, t.Elapsed.Round(time.Millisecond))
+		default:
 			vlog.Error("FAIL %s (%s)", t.FullName, t.Elapsed.Round(time.Millisecond))
 		}
+		logMu.Unlock()
+		return true
+	}
+
+	if workers > 1 && len(parallelRuns) > 1 {
+		sem := make(chan struct{}, workers)
+		var wg sync.WaitGroup
+		for _, p := range parallelRuns {
+			cancelled := false
+			select {
+			case <-ctx.Done():
+				cancelled = true
+			case sem <- struct{}{}:
+			}
+			if cancelled {
+				break
+			}
+			wg.Add(1)
+			go func(run plannedTestRun) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				runOne(run, true)
+			}(p)
+		}
+		wg.Wait()
+	} else {
+		for _, p := range parallelRuns {
+			if !runOne(p, false) {
+				break
+			}
+		}
+	}
+
+	for _, p := range serialRuns {
+		if !runOne(p, false) {
+			break
+		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		var completed []TestResult
+		for _, t := range tests {
+			if t.Passed || t.NotRun || t.ExitCode != 0 || t.Signal != "" {
+				completed = append(completed, t)
+			}
+		}
+		return completed, err
 	}
 
 	vlog.Info("")
 	failed := 0
 	for _, test := range tests {
-		if !test.Passed {
+		if !test.Passed && !test.NotRun {
 			failed++
 		}
 	}

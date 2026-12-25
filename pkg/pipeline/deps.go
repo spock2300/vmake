@@ -43,13 +43,28 @@ func resolveProjectNeeded(ctx *RuntimeContext, logFilter, seal bool) (NeededSet,
 			if err != nil {
 				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
 			}
+			uSrcNeeded, err := resolveSourceNeeded(uCtx, uNeeded)
+			if err != nil {
+				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+			}
 			for pkg := range uNeeded {
+				union[pkg] = true
+			}
+			for pkg := range uSrcNeeded {
 				union[pkg] = true
 			}
 		}
 		return union, nil
 	}
-	return resolveNeeded(ctx, logFilter, seal)
+	needed, err := resolveNeeded(ctx, logFilter, seal)
+	if err != nil {
+		return nil, err
+	}
+	srcNeeded, err := resolveSourceNeeded(ctx, needed)
+	if err != nil {
+		return nil, err
+	}
+	return unionNeededSets(needed, srcNeeded), nil
 }
 
 func SyncOrUpdateDepsWithOptions(ctx *RuntimeContext, opts DepsSyncOptions) (_ *DepsUpdateResult, err error) {

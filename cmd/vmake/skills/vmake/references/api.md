@@ -77,6 +77,8 @@ Import: `github.com/spock2300/vmake/pkg/api`
 | `AddRequires` | `(deps ...any) *Package` | Declare unconditional package dependencies (`string`, `[]string`) directly in `Main(p)` or `OnPackage` |
 | `AddRequiresIf` | `(condition Condition, deps ...any) *Package` | Declare a conditional dependency |
 | `AddRequiresBy` | `(option string, cases ...RequireCase) *Package` | Dispatch by string or choice |
+| `AddSourceRequires` | `(deps ...any) *Package` | Materialize `SetGit`/linked upstream source trees for `ctx.DepSrcDir` without activating those packages or their transitive dependencies in the build/target graph (subject to `exports`/`internal/`/root visibility) |
+| `AddSourceRequiresIf` | `(condition Condition, deps ...any) *Package` | Conditional form of `AddSourceRequires` |
 
 ### Build Helpers (methods on `ctx *api.BuildContext`)
 
@@ -196,6 +198,7 @@ own build tree and publish the staged archive through the getter.
 |--------|---------|-------------|
 | `RecipeDir()` | `string` | Directory containing `build.go` |
 | `GetRequires()` | `*Requires` | Package requires |
+| `GetSourceRequires()` | `*Requires` | Package source-only requires |
 | `GitURLs()` | `[]string` | Git repository URLs |
 | `Homepage()` | `string` | Project homepage |
 | `Description()` | `string` | Package description |
@@ -227,6 +230,9 @@ All setters are fluent (return `*Target`).
 | `SetKind` | `(kind TargetKind)` | Binary/Static/Shared/Object/Void |
 | `SetDefault` | `(isDefault bool)` | Default `true`; `false` declares an **on-demand target**: excluded from default roots and from `pkg:*` / `UseRequires()`, built automatically only when explicitly referenced by an active target (`pkg:target`, bare name, or cross-unit `@unit:pkg:target`) |
 | `SetTest` | `(v bool)` | Mark as test target (does NOT touch `isDefault`; skipped by normal `vmake build`, installation, and `pkg:*` / `UseRequires()`; `--tests` / `vmake test` include default test targets, while `SetTest(true).SetDefault(false)` stays excluded from top-level test runs; non-test explicit deps on test targets fail graph validation) |
+| `SetSkip` | `(reason string)` | Declaratively skip a `SetTest(true)` `TargetBinary` (`reason` must be non-empty; `status: "skipped"` without compiling/linking; recorded as `notRun: true`, `skipReason: reason` in `vmake-test.json`; build error on non-test or non-binary targets, and active targets cannot depend on a skipped test target) |
+| `SetTestSerial` | `(v bool)` | Run this `SetTest(true)` `TargetBinary` serially after parallel tests instead of concurrently under `-j` |
+| `SetTestTimeout` | `(seconds int)` | Per-target default execution timeout in seconds for `SetTest(true)` `TargetBinary` (`0` means unlimited; `--test-timeout` overrides per-target timeouts when non-zero; timed-out tests exit 124 and fail) |
 | `SetLinkable` | `(linkable bool)` | Default `true`; when `false` on `TargetObject`/`TargetStatic`, compiles/archives and orders via `AddDeps`/`AddPrivateDeps`, skips auto-linking its output into dependent binaries/libraries (still usable via `DepOutput` or `AddObjectInputs`); on a grouping `TargetVoid`, blocks link-artifact forwarding and C++ linker penetration while preserving ordering and `AddPublic*` propagation |
 | `AddFiles` | `(files ...any)` | Source files (globs, strings, []string) |
 | `RemoveFiles` | `(files ...any)` | Exclude files from AddFiles glob expansion (pattern matching) |
@@ -302,7 +308,10 @@ All removers take variadic `...any` (strings or `[]string` via `flattenAny`, e.g
 | `Kind()` | `TargetKind` |
 | `IsDefault()` | `bool` |
 | `IsTest()` | `bool` |
+| `IsTestSerial()` | `bool` |
 | `IsLinkable()` | `bool` |
+| `SkipReason()` | `string` |
+| `TestTimeout()` | `int` |
 | `UsesRequires()` | `bool` |
 | `Files()` | `[]string` |
 | `ExcludedFiles()` | `[]string` |

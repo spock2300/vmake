@@ -242,6 +242,7 @@ func (p *MultiUnitPlan) ensureEvaluatedUnit(uName string) (*BuildUnitState, erro
 		},
 		Conf: &configStage{
 			needed:        ev.Prelude.needed,
+			sourceNeeded:  ev.Prelude.sourceNeeded,
 			allPkgOptions: collectAllPkgOptions(ev.Ctx, ev.Prelude.needed),
 		},
 	}
@@ -526,6 +527,9 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 		for pkg := range p.Units[uName].Conf.needed {
 			unionNeeded[pkg] = true
 		}
+		for pkg := range p.Units[uName].Conf.sourceNeeded {
+			unionNeeded[pkg] = true
+		}
 	}
 
 	if err := acquireStorageOwners(p.RootCtx, unionNeeded); err != nil {
@@ -572,7 +576,9 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 		uSrc.containerTrees = maps.Clone(sharedSrc.containerTrees)
 
 		for _, name := range u.Ctx.Resolver.GetOrder() {
-			if !u.Conf.needed[name] {
+			inBuild := u.Conf.needed[name]
+			inSource := u.Conf.sourceNeeded[name]
+			if !inBuild && !inSource {
 				continue
 			}
 			node := u.Ctx.DepGraph.Packages[name]
@@ -587,11 +593,17 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 			if raw := sharedSrc.srcCodeDirs[name]; raw != "" {
 				uSrc.srcCodeDirs[name] = raw
 			}
-			if err := uSrc.setPackageLayout(name); err != nil {
-				return p.unitError(uName, err)
-			}
-			if err := uSrc.preparePackageWorkspace(name); err != nil {
-				return p.unitError(uName, fmt.Errorf("prepare workspace for %s: %w", name, err))
+			if inBuild {
+				if err := uSrc.setPackageLayout(name); err != nil {
+					return p.unitError(uName, err)
+				}
+				if err := uSrc.preparePackageWorkspace(name); err != nil {
+					return p.unitError(uName, fmt.Errorf("prepare workspace for %s: %w", name, err))
+				}
+			} else if !node.IsLocal() || node.HasOwnGit() {
+				if err := uSrc.preparePackageWorkspace(name); err != nil {
+					return p.unitError(uName, fmt.Errorf("prepare workspace for %s: %w", name, err))
+				}
 			}
 		}
 
@@ -645,7 +657,7 @@ func (p *MultiUnitPlan) checkSharedSourceConsistency() error {
 	for _, uName := range p.Active {
 		u := p.Units[uName]
 		for _, pkgName := range u.Ctx.Resolver.GetOrder() {
-			if !u.Conf.needed[pkgName] {
+			if !u.Conf.needed[pkgName] && !u.Conf.sourceNeeded[pkgName] {
 				continue
 			}
 			node := u.Ctx.DepGraph.Packages[pkgName]

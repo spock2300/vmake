@@ -69,6 +69,23 @@ int main(void) { printf("failing output\n"); return 7; }
 	if len(tests) != 1 || tests[0].Passed || tests[0].ExitCode != 7 || !strings.Contains(tests[0].Output, "failing output") {
 		t.Fatalf("failing tests = %+v", tests)
 	}
+
+	ctx, result = buildTestFixture(t, `#include <stdio.h>
+int main(void) { printf("missing optional prerequisite\n"); return 77; }
+`)
+	tests, err = RunAllTests(ctx.Context, result)
+	if err != nil {
+		t.Fatalf("skipping (77) RunAllTests err = %v", err)
+	}
+	if len(tests) != 1 || tests[0].Passed || !tests[0].NotRun || tests[0].ExitCode != 77 || tests[0].SkipReason == "" {
+		t.Fatalf("skipping tests = %+v", tests)
+	}
+
+	filtered := *result
+	filtered.BuildClosure.Active = map[string]bool{}
+	if _, err := RunAllTests(ctx.Context, &filtered); !errors.Is(err, ErrNoTestTargets) {
+		t.Fatalf("filtered empty closure err = %v, want ErrNoTestTargets", err)
+	}
 }
 
 func TestRunAllTestsErrorsAndInterruption(t *testing.T) {

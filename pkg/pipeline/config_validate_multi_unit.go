@@ -101,7 +101,12 @@ func validateMultiUnitDeclarations(plan *MultiUnitPlan, decl *unitDeclarator, in
 			issues = append(issues, err.Error())
 		}
 		if includeVisibility && u != nil && u.Ctx != nil && u.Conf != nil {
-			visViolations = append(visViolations, evaluateUnitVisibility(u.Ctx, uName, u.Conf.needed, d.targets, true)...)
+			violations, visErr := evaluateUnitVisibilityE(u.Ctx, uName, u.Conf.needed, d.targets, true)
+			if visErr != nil {
+				issues = append(issues, visErr.Error())
+			} else {
+				visViolations = append(visViolations, violations...)
+			}
 		}
 		if len(d.errs) == 0 && len(d.pkgMeta) > 0 {
 			bg := build.AuditBuildGraph(d.targets, d.pkgMeta, build.GraphAuditOptions{

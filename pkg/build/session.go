@@ -38,6 +38,7 @@ type targetOutcome struct {
 const (
 	TargetStatusBuilt    = "built"
 	TargetStatusUpToDate = "up-to-date"
+	TargetStatusSkipped  = "skipped"
 )
 
 type TargetResult struct {
@@ -47,6 +48,7 @@ type TargetResult struct {
 	Kind       string      `json:"kind"`
 	Outputs    []string    `json:"outputs"`
 	Status     string      `json:"status"`
+	SkipReason string      `json:"skipReason,omitempty"`
 	DurationMs int64       `json:"durationMs"`
 	Size       *TargetSize `json:"size,omitempty"`
 	Reused     bool        `json:"-"`

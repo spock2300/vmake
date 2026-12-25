@@ -110,9 +110,14 @@ func sortVisibilityViolations(vs []VisibilityViolation) {
 }
 
 func evaluateUnitVisibility(ctx *RuntimeContext, unitName string, needed NeededSet, targets map[string]map[string]*api.Target, includeTargets bool) []VisibilityViolation {
+	v, _ := evaluateUnitVisibilityE(ctx, unitName, needed, targets, includeTargets)
+	return v
+}
+
+func evaluateUnitVisibilityE(ctx *RuntimeContext, unitName string, needed NeededSet, targets map[string]map[string]*api.Target, includeTargets bool) ([]VisibilityViolation, error) {
 	policy := rootVisibilityPolicy(ctx)
 	if policy == nil || ctx == nil || ctx.DepGraph == nil {
-		return nil
+		return nil, nil
 	}
 	if unitName == "" {
 		unitName = config.DefaultUnitName
@@ -146,6 +151,13 @@ func evaluateUnitVisibility(ctx *RuntimeContext, unitName string, needed NeededS
 			toPkg := canonicalPkgRef(ctx, fromPkg, rawDep)
 			addEdge(fromPkg, toPkg, "")
 		}
+	}
+	srcEdges, _, srcErr := collectActiveSourceEdges(ctx, needed)
+	if srcErr != nil {
+		return nil, srcErr
+	}
+	for _, edge := range srcEdges {
+		addEdge(edge[0], edge[1], "")
 	}
 
 	if includeTargets && len(targets) > 0 {
@@ -223,7 +235,7 @@ func evaluateUnitVisibility(ctx *RuntimeContext, unitName string, needed NeededS
 		}
 	}
 	sortVisibilityViolations(violations)
-	return violations
+	return violations, nil
 }
 
 // checkPackageVisibility checks post-FilterDeps package edges before source
@@ -255,7 +267,11 @@ func (p *MultiUnitPlan) checkVisibilityFor(includeTargets bool) error {
 		if includeTargets && u.Decl != nil {
 			targets = u.Decl.allTargets
 		}
-		all = append(all, evaluateUnitVisibility(u.Ctx, uName, u.Conf.needed, targets, includeTargets)...)
+		violations, err := evaluateUnitVisibilityE(u.Ctx, uName, u.Conf.needed, targets, includeTargets)
+		if err != nil {
+			return err
+		}
+		all = append(all, violations...)
 	}
 	if len(all) == 0 {
 		return nil

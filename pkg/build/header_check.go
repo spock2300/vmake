@@ -271,6 +271,13 @@ func (a *headerAuditor) isFirstPartyPkg(pkgName string) bool {
 	return true
 }
 
+func (a *headerAuditor) hasDirectSourceDep(fromPkg, toPkg string) bool {
+	if a.env.Graph == nil || a.env.Graph.PkgMeta == nil || fromPkg == "" || toPkg == "" {
+		return false
+	}
+	return slices.Contains(a.env.Graph.PkgMeta[fromPkg].SourceDeps, toPkg)
+}
+
 func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *ResolvedTarget) {
 	resolved.DeclaredDepPkgs = make(map[string]bool)
 	resolved.DirectDepPkgs = make(map[string]bool)
@@ -318,6 +325,34 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 		}
 	}
 
+	owners := a.getHeaderOwners()
+	if a.env.Graph.PkgMeta != nil {
+		for _, srcDepPkg := range a.env.Graph.PkgMeta[node.PkgName].SourceDeps {
+			resolved.DeclaredDepPkgs[srcDepPkg] = true
+			resolved.DirectDepPkgs[srcDepPkg] = true
+		}
+		if pkgInfo := a.env.Packages[node.PkgName].Info; pkgInfo != nil && node.Target != nil {
+			sourceDir := pkgInfo.SourceDir
+			buildDir := pkgInfo.EffectiveBuildDir()
+			addOwnCrossInclude := func(raw string, rules []string) {
+				if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) || isParentRelative(raw) {
+					return
+				}
+				abs := cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))
+				if owner := a.crossPkgOwner(owners, node.PkgName, abs); owner != "" && a.hasDirectSourceDep(node.PkgName, owner) {
+					appendAllowed(abs, rules)
+					appendDirectAllowed(abs, rules)
+				}
+			}
+			for _, inc := range node.Target.Includes() {
+				addOwnCrossInclude(inc, nil)
+			}
+			for _, pubInc := range node.Target.PublicIncludes() {
+				addOwnCrossInclude(pubInc, node.Target.IncludeRule(pubInc))
+			}
+		}
+	}
+
 	collectNodeIncludes := func(depNode *BuildNode, emit func(string, []string)) {
 		if depNode == nil || depNode.Target == nil {
 			return
@@ -329,6 +364,12 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 			}
 			rules := depNode.Target.IncludeRule(pubInc)
 			resolvedInc := resolveDepNodeInclude(depNode.PkgName, pubInc)
+			if depNode.PkgName != node.PkgName && resolvedInc != "" {
+				if owner := a.crossPkgOwner(owners, depNode.PkgName, cleanAbs(resolvedInc)); owner != "" &&
+					!a.hasDirectSourceDep(depNode.PkgName, owner) && !a.hasDirectSourceDep(node.PkgName, owner) {
+					continue
+				}
+			}
 			if resolvedInc != "" {
 				emit(resolvedInc, rules)
 			}
@@ -471,10 +512,12 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 			continue
 		}
 		if _, owner := crossOwner(stripGlobBase(raw)); owner != "" {
-			return fmt.Errorf(
-				"cross-package source path: target %s AddFiles(%q) points into package %q",
-				node.FullName, raw, owner,
-			)
+			if !a.hasDirectSourceDep(node.PkgName, owner) || isParentRelative(raw) {
+				return fmt.Errorf(
+					"cross-package source path: target %s AddFiles(%q) points into package %q",
+					node.FullName, raw, owner,
+				)
+			}
 		}
 	}
 
@@ -489,10 +532,12 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 
 	for _, raw := range t.PublicIncludes() {
 		if _, owner := crossOwner(raw); owner != "" {
-			return fmt.Errorf(
-				"cross-package public include: target %s AddPublicIncludes(%q) points into package %q",
-				node.FullName, raw, owner,
-			)
+			if !a.hasDirectSourceDep(node.PkgName, owner) || isParentRelative(raw) {
+				return fmt.Errorf(
+					"cross-package public include: target %s AddPublicIncludes(%q) points into package %q",
+					node.FullName, raw, owner,
+				)
+			}
 		}
 	}
 
@@ -689,16 +734,29 @@ func parseDirectIncludes(absSrc string) []directInclude {
 }
 
 func (a *headerAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
-	spec := a.env.Packages[pkgName]
-	upstream := cleanAbs(spec.SrcCodeDir)
-	if upstream == "" {
-		return false
+	isGitTreeOf := func(p string) bool {
+		spec := a.env.Packages[p]
+		upstream := cleanAbs(spec.SrcCodeDir)
+		if upstream == "" {
+			return false
+		}
+		srcDir := cleanAbs(spec.sourceDir())
+		if upstream == srcDir {
+			return false
+		}
+		return hasPathPrefix(absSrc, upstream)
 	}
-	srcDir := cleanAbs(spec.sourceDir())
-	if upstream == srcDir {
-		return false
+	if isGitTreeOf(pkgName) {
+		return true
 	}
-	return hasPathPrefix(absSrc, upstream)
+	if a.env.Graph != nil && a.env.Graph.PkgMeta != nil {
+		for _, srcDepPkg := range a.env.Graph.PkgMeta[pkgName].SourceDeps {
+			if isGitTreeOf(srcDepPkg) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // headerObservation is a single normalized header inclusion candidate produced
@@ -739,6 +797,10 @@ func (a *headerAuditor) checkHeaderBoundaries(resolved *ResolvedTarget, src stri
 	workDir := pkgInfo.SourceDir
 	absSrc := cleanAbs(resolveWorkPath(workDir, src))
 	owners := a.getHeaderOwners()
+	srcOwner := a.crossPkgOwner(owners, resolved.Node.PkgName, absSrc)
+	if srcOwner != "" && !a.hasDirectSourceDep(resolved.Node.PkgName, srcOwner) {
+		srcOwner = ""
+	}
 
 	type resolvedDepHeader struct {
 		absH  string
@@ -759,6 +821,9 @@ func (a *headerAuditor) checkHeaderBoundaries(resolved *ResolvedTarget, src stri
 		}
 		realH := a.env.canonCache.realPath(absH)
 		owner := a.crossPkgOwner(owners, resolved.Node.PkgName, absH)
+		if srcOwner != "" && owner == srcOwner {
+			owner = ""
+		}
 		resolvedDeps = append(resolvedDeps, resolvedDepHeader{
 			absH:  absH,
 			realH: realH,
@@ -838,6 +903,10 @@ func (a *headerAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src,
 		return nil
 	}
 	owners := a.getHeaderOwners()
+	srcOwner := a.crossPkgOwner(owners, node.PkgName, absSrc)
+	if srcOwner != "" && !a.hasDirectSourceDep(node.PkgName, srcOwner) {
+		srcOwner = ""
+	}
 	bctx := a.env.Packages[node.PkgName].BuildCtx
 	hasGenerated := len(node.Target.GenRules()) > 0 || (bctx != nil && (bctx.GenConfigHeader() || api.BindBuildContextHasGenerators(bctx)))
 
@@ -873,10 +942,14 @@ func (a *headerAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src,
 		if inc.quoted {
 			relCand := cleanAbs(filepath.Join(filepath.Dir(absSrc), inc.spec))
 			if fs.FileExists(relCand) {
+				candOwner := a.crossPkgOwner(owners, node.PkgName, relCand)
+				if srcOwner != "" && candOwner == srcOwner {
+					candOwner = ""
+				}
 				stream = append(stream, headerObservation{
 					absPath:    relCand,
 					realPath:   a.env.canonCache.realPath(relCand),
-					owner:      a.crossPkgOwner(owners, node.PkgName, relCand),
+					owner:      candOwner,
 					display:    inc.spec,
 					directSpec: inc.spec,
 					checkTrans: true,

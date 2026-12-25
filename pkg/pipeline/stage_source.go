@@ -474,7 +474,8 @@ func (s *sourceStage) installedPkgs() map[string]*api.InstalledPackage {
 	}
 	result := make(map[string]*api.InstalledPackage)
 	for name, d := range s.pkgDirs {
-		if d.InstallDir == "" {
+		inSourceOnly := s.conf != nil && s.conf.sourceNeeded[name]
+		if d.InstallDir == "" && !inSourceOnly {
 			continue
 		}
 		node := s.rc.ctx.DepGraph.Packages[name]

@@ -91,8 +91,16 @@ func BindCondition(c Condition, values map[string]any, opts map[string]*Option) 
 }
 
 func BindActiveRequires(p *Package, values map[string]any, opts map[string]*Option) ([]RequireInfo, error) {
+	return activeRequiresList(p.requires.declarations, values, opts)
+}
+
+func BindActiveSourceRequires(p *Package, values map[string]any, opts map[string]*Option) ([]RequireInfo, error) {
+	return activeRequiresList(p.sourceRequires.declarations, values, opts)
+}
+
+func activeRequiresList(decls []requirement, values map[string]any, opts map[string]*Option) ([]RequireInfo, error) {
 	var deps []RequireInfo
-	for _, d := range p.requires.declarations {
+	for _, d := range decls {
 		hit, err := d.condition.matches(values, opts)
 		if err != nil {
 			return nil, err

@@ -344,6 +344,21 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 		return nil, nil
 	}
 
+	if reason := node.Target.SkipReason(); reason != "" {
+		vlog.Verbose("[skip] %s (%s)", fullName, reason)
+		return &targetOutcome{
+			FullName: node.FullName,
+			Result: TargetResult{
+				Package:    node.PkgName,
+				Target:     node.Target.Name(),
+				Kind:       string(node.Target.Kind()),
+				Outputs:    []string{},
+				Status:     TargetStatusSkipped,
+				SkipReason: reason,
+			},
+		}, nil
+	}
+
 	pkgInfo, err := s.pkgInfoOf(node.PkgName)
 	if err != nil {
 		return nil, wrapTargetError(fullName, "prepare", err)

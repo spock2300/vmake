@@ -22,6 +22,9 @@ type Target struct {
 	kind               TargetKind
 	isDefault          bool
 	isTest             bool
+	testSerial         bool
+	testTimeout        int
+	skipReason         string
 	files              []string
 	excludeFiles       []string
 	includes           []string
@@ -81,6 +84,34 @@ func (t *Target) SetTest(v bool) *Target {
 	t.isTest = v
 	return t
 }
+
+func (t *Target) SetSkip(reason string) *Target {
+	trimmed := strings.TrimSpace(reason)
+	if trimmed == "" {
+		fatalScript(t.pkgName, "SetSkip", "target %q: skip reason must not be empty", t.name)
+	}
+	t.skipReason = trimmed
+	return t
+}
+
+func (t *Target) SkipReason() string { return t.skipReason }
+
+func (t *Target) SetTestSerial(v bool) *Target {
+	t.testSerial = v
+	return t
+}
+
+func (t *Target) IsTestSerial() bool { return t.testSerial }
+
+func (t *Target) SetTestTimeout(seconds int) *Target {
+	if seconds < 0 {
+		fatalScript(t.pkgName, "SetTestTimeout", "target %q: timeout must be >= 0 seconds, got %d", t.name, seconds)
+	}
+	t.testTimeout = seconds
+	return t
+}
+
+func (t *Target) TestTimeout() int { return t.testTimeout }
 
 func (t *Target) addStrings(dst *[]string, items []any) *Target {
 	*dst = append(*dst, flattenAny(items)...)

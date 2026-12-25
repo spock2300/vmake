@@ -18,6 +18,7 @@ type PkgBuildMeta struct {
 	Container           string
 	Linked              bool
 	Deps                []string
+	SourceDeps          []string
 	VisPath             string
 	Unmaterialized      bool
 	Exported            bool
@@ -269,6 +270,12 @@ func checkTestTargetDependency(fromNode, toNode *BuildNode) error {
 		return &ResolveError{
 			Kind: IssueKindTestDependency,
 			Err:  fmt.Errorf("non-test target %s cannot depend on test target %s", fromNode.FullName, toNode.FullName),
+		}
+	}
+	if fromNode.Target.SkipReason() == "" && toNode.Target.SkipReason() != "" {
+		return &ResolveError{
+			Kind: IssueKindTestDependency,
+			Err:  fmt.Errorf("target %s cannot depend on skipped test target %s", fromNode.FullName, toNode.FullName),
 		}
 	}
 	return nil
@@ -975,6 +982,25 @@ func validatePackageGraph(
 			resolved := resolver.resolveDepPkgName(fromPkg, dep)
 			if err := addEdge(fromPkg, resolved, fmt.Sprintf("%s -> %s (OnRequire)", fromPkg, resolved)); err != nil {
 				return err
+			}
+		}
+		for _, srcDep := range meta.SourceDeps {
+			resolved := resolver.resolveDepPkgName(fromPkg, srcDep)
+			if fromPkg == "" || resolved == "" || fromPkg == resolved {
+				continue
+			}
+			if err := checkInternalVisibility(pkgMeta, fromPkg, resolved); err != nil {
+				return err
+			}
+			ensurePkg(fromPkg)
+			ensurePkg(resolved)
+			if !slices.Contains(pkgNodes[fromPkg], resolved) {
+				pkgNodes[fromPkg] = append(pkgNodes[fromPkg], resolved)
+			}
+			key := [2]string{fromPkg, resolved}
+			reason := fmt.Sprintf("%s -> %s (AddSourceRequires)", fromPkg, resolved)
+			if !slices.Contains(edgeReasons[key], reason) {
+				edgeReasons[key] = append(edgeReasons[key], reason)
 			}
 		}
 	}

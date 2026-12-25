@@ -214,7 +214,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			}
 			facts.Host = isHostPackage(ctx, name)
 			packageFacts[name] = facts
-			if pre.needed[name] && !facts.SourcePresent {
+			if (pre.needed[name] || pre.sourceNeeded[name]) && !facts.SourcePresent {
 				url, version := sourceReference(ctx, name, node, facts)
 				sourceDiagnostics[name] = Diagnostic{
 					Severity: "warning",
@@ -427,7 +427,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		Overrides:           maps.Clone(opts.Overrides),
 		diagnostics:         diagnostics,
 		packageFacts:        packageFacts,
-		containers:          collectContainerFacts(ctx, pre.needed),
+		containers:          collectContainerFacts(ctx, unionNeededSets(pre.needed, pre.sourceNeeded)),
 		Axes:                pre.cfg.Axes,
 		TcName:              pre.cfg.TcName,
 		Tc:                  pre.cfg.Tc,

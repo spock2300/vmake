@@ -113,19 +113,23 @@ func (in *Inspection) VisibilityViolations() []VisibilityViolation {
 	return append([]VisibilityViolation(nil), in.visibilityViolations...)
 }
 
-func (in *Inspection) evaluateVisibility(ctx *RuntimeContext, unitName string, includeTargets bool) {
+func (in *Inspection) evaluateVisibility(ctx *RuntimeContext, unitName string, includeTargets bool) error {
 	if in == nil || ctx == nil {
-		return
+		return nil
 	}
 	var targets map[string]map[string]*api.Target
 	if includeTargets && in.declarations != nil {
 		targets = in.declarations.targets
 	}
-	violations := evaluateUnitVisibility(ctx, unitName, in.needed, targets, includeTargets)
+	violations, err := evaluateUnitVisibilityE(ctx, unitName, in.needed, targets, includeTargets)
+	if err != nil {
+		return err
+	}
 	in.visibilityViolations = violations
 	for _, v := range violations {
 		in.diagnostics = append(in.diagnostics, v.Diagnostic())
 	}
+	return nil
 }
 
 func (in *Inspection) GraphError() error {

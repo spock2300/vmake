@@ -67,6 +67,7 @@ type Package struct {
 ```go
 func (p *Package) AddRequiresIf(condition Condition, deps ...any) *Package
 func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package
+func (p *Package) AddSourceRequiresIf(condition Condition, deps ...any) *Package
 func (p *Package) OnConfig(fn ConfigFunc) *Package              // 定义配置选项
 func (p *Package) OnConfigureDeps(fn ConfigureDepsFunc) *Package // 沿 DAG 向下层依赖包或子构建单元设置默认选项（ctx.RequireUnit(units...) / ctx.HasOption(depPkg, opt) / ctx.IsExplicit(depPkg, opt) / ctx.SetDefault(depPkg, opt, val)，多单元支持 "@<unit>:<pkg>"）
 func (p *Package) OnBuild(fn BuildFunc) *Package                // 定义构建目标
@@ -107,7 +108,10 @@ Patch 路径相对 `RecipeDir()`（`build.go` 所在目录）。`AddPatches` / `
 ### 包依赖
 
 ```go
-func (p *Package) AddRequires(deps ...any) *Package // 直接在 Main(p) 中声明固定包依赖（支持 string、[]string）
+func (p *Package) AddRequires(deps ...any) *Package       // 直接在 Main(p) 中声明固定包依赖（支持 string、[]string）
+func (p *Package) AddSourceRequires(deps ...any) *Package // 仅物化依赖包源码树供直接 DepSrcDir/DepPackageDir/AddFiles/AddIncludes 使用，不激活该包的 OnConfig/OnBuild 或其构建目标与 AddRequires 传递依赖（仍受 exports、internal/ 与根 visibility 约束）
+func (p *Package) GetRequires() *Requires
+func (p *Package) GetSourceRequires() *Requires
 ```
 
 依赖的运行期查询在 `ctx *BuildContext` 上：`DepOutput`/`DepBuildDir`/`DepSrcDir`/`DepPackageDir`（见 [BuildContext](#buildcontext)）。没有 `Package.Deps()` 映射。
@@ -568,6 +572,9 @@ p.OnClean(func(ctx *api.CleanContext) {
 func (t *Target) SetKind(kind TargetKind) *Target
 func (t *Target) SetDefault(isDefault bool) *Target   // 默认 true；设为 false 声明为按需目标（不作为默认根，不参与 pkg:* / UseRequires()，仅在被活动目标显式引用时进入构建闭包）
 func (t *Target) SetTest(v bool) *Target              // 标记为测试目标（不改变 isDefault；普通 build/安装与 pkg:* 跳过，--tests/vmake test 才构建；非测试目标显式依赖测试目标报错）
+func (t *Target) SetSkip(reason string) *Target       // 声明式跳过 SetTest(true) 的 TargetBinary（非空原因；跳过编译/链接并记为 status:"skipped"，不可被未跳过的目标依赖）
+func (t *Target) SetTestSerial(v bool) *Target        // SetTest(true) 的 TargetBinary 在并行测试结束后串行执行
+func (t *Target) SetTestTimeout(seconds int) *Target  // SetTest(true) 的 TargetBinary 默认单测超时秒数（>= 0；CLI --test-timeout 非 0 时覆盖此值；超时退出码 124）
 func (t *Target) SetLinkable(v bool) *Target          // 默认为 true；设为 false 时 TargetObject/TargetStatic 仍正常编译并暴露给 DepOutput/AddObjectInputs 但不会自动链接进下游目标，聚合 TargetVoid 则阻断链接产物转发与 C++ 链接器穿透（仍保留顺序与 AddPublic* 传播）
 
 // 源文件与头文件
@@ -654,7 +661,10 @@ func (t *Target) Name() string
 func (t *Target) Kind() TargetKind
 func (t *Target) IsDefault() bool
 func (t *Target) IsTest() bool
+func (t *Target) IsTestSerial() bool
 func (t *Target) IsLinkable() bool
+func (t *Target) SkipReason() string
+func (t *Target) TestTimeout() int
 func (t *Target) Files() []string
 func (t *Target) Includes() []string
 func (t *Target) PublicIncludes() []string
@@ -697,7 +707,7 @@ func (t *Target) PostLinkDeps() []string
 func (t *Target) ExcludedFiles() []string
 func (t *Target) GenRules() []GenRule
 ```
-`...any` 方法（`AddFiles`/`AddIncludes`/`AddPublicIncludes`/`AddDefines`/`AddPublicDefines`/`AddLinks`/`AddPublicLinks`/`AddCFlags`/`AddPublicCFlags`/`AddCxxFlags`/`AddPublicCxxFlags`/`AddLdFlags`/`AddPublicLdFlags`/`AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`AddRequires`/`AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalLdFlags`/`AddGlobalLinks`/`AddGlobalDefines`/`AddInputs`/`AddOutputs`/`RemoveFiles`/`RemoveDeps`/`RemovePrivateDeps`/`RemoveObjectInputs`/`AddBinHeader`）接受 `string`、`[]string` 或 `[]any`。注意 yaegi 限制：不能对 `...any` 参数使用 `[]string...` 展开，直接传 `[]string` 即可（方法内部会展开）。`...string` 方法（`AddProvidedLibs`、`AddExcludeLibs`、`Remove*` 标量移除方法、`AddPostLink` 的参数、`AddPostLinkDeps`/`AddPostLinkOutputs`）可以 `[]string...` 展开，但不能传 `[]any`。
+`...any` 方法（`AddFiles`/`AddIncludes`/`AddPublicIncludes`/`AddDefines`/`AddPublicDefines`/`AddLinks`/`AddPublicLinks`/`AddCFlags`/`AddPublicCFlags`/`AddCxxFlags`/`AddPublicCxxFlags`/`AddLdFlags`/`AddPublicLdFlags`/`AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`AddRequires`/`AddSourceRequires`/`AddGlobalCFlags`/`AddGlobalCxxFlags`/`AddGlobalLdFlags`/`AddGlobalLinks`/`AddGlobalDefines`/`AddInputs`/`AddOutputs`/`RemoveFiles`/`RemoveDeps`/`RemovePrivateDeps`/`RemoveObjectInputs`/`AddBinHeader`）接受 `string`、`[]string` 或 `[]any`。注意 yaegi 限制：不能对 `...any` 参数使用 `[]string...` 展开，直接传 `[]string` 即可（方法内部会展开）。`...string` 方法（`AddProvidedLibs`、`AddExcludeLibs`、`Remove*` 标量移除方法、`AddPostLink` 的参数、`AddPostLinkDeps`/`AddPostLinkOutputs`）可以 `[]string...` 展开，但不能传 `[]any`。
 
 `AddPostLinkOutputs` 显式声明整个目标的后链接产物，支持 `{output}` 占位符；相对路径基于包的 SourceDir，绝对路径保持不变，主产物不会重复计入。非 Void 目标的任一声明产物缺失会触发重新链接并运行全部后链接步骤；`TargetVoid` 没有链接记录，后链接步骤每次构建都会执行，声明的产物缺失会直接报错。安装阶段只自动安装声明的额外产物，且主产物不存在时不会继续安装这些产物。`AddPostLinkHex/Bin/Strip` 自动声明各自产物，`AddPostLinkSize` 和 `SetSymbolPrefix` 不产生额外产物。
 
