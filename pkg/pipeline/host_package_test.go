@@ -426,23 +426,24 @@ func TestBuildConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T)
 		t.Fatalf("Configure: %v", err)
 	}
 
-	wb := ctx.Workspace().Workbench()
-	if wb == nil {
-		t.Fatal("buildConfigWorkbench returned nil")
+	sess := ctx.Workspace().InteractiveSession()
+	if sess == nil {
+		t.Fatal("InteractiveSession returned nil")
 	}
-	if !wb.HostPackages["//tool"] {
-		t.Fatalf("wb.HostPackages[//tool] = %v, want true", wb.HostPackages["//tool"])
+	cat := sess.Catalog()
+	if !cat.HostPackages["//tool"] {
+		t.Fatalf("cat.HostPackages[//tool] = %v, want true", cat.HostPackages["//tool"])
 	}
-	if wb.HostPackages["//app"] {
-		t.Fatalf("wb.HostPackages[//app] = true, want false")
+	if cat.HostPackages["//app"] {
+		t.Fatalf("cat.HostPackages[//app] = true, want false")
 	}
-	if _, hasOS := wb.Options["//tool"][api.TargetOSOptionName]; hasOS {
-		t.Fatalf("host package workbench options should hide %s", api.TargetOSOptionName)
+	if _, hasOS := cat.Options["//tool"][api.TargetOSOptionName]; hasOS {
+		t.Fatalf("host package catalog options should hide %s", api.TargetOSOptionName)
 	}
-	if _, hasTriple := wb.Options["//tool"][api.TargetTripleOptionName]; hasTriple {
-		t.Fatalf("host package workbench options should hide %s", api.TargetTripleOptionName)
+	if _, hasTriple := cat.Options["//tool"][api.TargetTripleOptionName]; hasTriple {
+		t.Fatalf("host package catalog options should hide %s", api.TargetTripleOptionName)
 	}
-	tcOpt := wb.Options["//tool"][api.ToolchainOptionName]
+	tcOpt := cat.Options["//tool"][api.ToolchainOptionName]
 	if tcOpt == nil {
 		t.Fatal("host package workbench missing toolchain option")
 	}
@@ -462,7 +463,7 @@ func TestBuildConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T)
 		t.Fatalf("host package toolchain choices %v must exclude cross toolchain %q", tcOpt.Values(), crossTC)
 	}
 
-	appTCOpt := wb.Options["//app"][api.ToolchainOptionName]
+	appTCOpt := cat.Options["//app"][api.ToolchainOptionName]
 	if appTCOpt == nil {
 		t.Fatal("app workbench missing toolchain option")
 	}

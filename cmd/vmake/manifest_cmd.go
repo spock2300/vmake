@@ -74,7 +74,7 @@ func (app *cliApp) newManifestCheckoutCmd() *cobra.Command {
 			mf, err := pipeline.LoadInstallManifest(manifestPath)
 			fatalErr(err)
 
-			base := findProjectDir()
+			base := app.findProjectDir()
 			depsDir := getDepsDirAt(base)
 
 			sourceMgr := repo.NewSourceManager(depsDir, getCacheDir()).

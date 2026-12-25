@@ -18,7 +18,7 @@ func (app *cliApp) newToolchainCmd() *cobra.Command {
 		Long:  `Show information about the built-in fallback system toolchain.`,
 	}
 	show := app.newToolchainShowCmd()
-	show.ValidArgsFunction = completeToolchain
+	show.ValidArgsFunction = app.completeToolchain
 	cmd.AddCommand(app.newToolchainListCmd(), show)
 	return cmd
 }
@@ -28,7 +28,7 @@ func (app *cliApp) newToolchainListCmd() *cobra.Command {
 		Use:   "list",
 		Short: "List available toolchains",
 		Long:  `Show all available toolchains (built-in and registered by plugins).`,
-		Run:   runToolchainList,
+		Run:   app.runToolchainList,
 	}
 }
 
@@ -38,12 +38,12 @@ func (app *cliApp) newToolchainShowCmd() *cobra.Command {
 		Short: "Show toolchain details",
 		Long: `Display detailed information about a specific toolchain.
 If no name is provided, shows the built-in fallback toolchain (host).`,
-		Run: runToolchainShow,
+		Run: app.runToolchainShow,
 	}
 }
 
-func runToolchainList(cmd *cobra.Command, args []string) {
-	mgr := toolchain.GetManager()
+func (app *cliApp) runToolchainList(cmd *cobra.Command, args []string) {
+	mgr := app.toolchainManager()
 	toolchains, err := mgr.ListToolchains()
 	if err != nil {
 		vlog.Error("Failed to load toolchains: %v", err)
@@ -110,8 +110,8 @@ func formatToolchainTool(tool toolchain.ToolPath) string {
 	return fmt.Sprintf("%-8s %s -> %s [%s]", label, tool.Program, filepath.ToSlash(tool.Path), tool.Source)
 }
 
-func runToolchainShow(cmd *cobra.Command, args []string) {
-	mgr := toolchain.GetManager()
+func (app *cliApp) runToolchainShow(cmd *cobra.Command, args []string) {
+	mgr := app.toolchainManager()
 
 	name := mgr.GetDefaultToolchain()
 	if len(args) > 0 {

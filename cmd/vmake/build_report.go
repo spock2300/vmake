@@ -13,7 +13,7 @@ import (
 )
 
 func (app *cliApp) withReport(command string, run func(*buildreport.Report) error) (err error) {
-	report, err := buildreport.Begin(findProjectDir(), command, app.currentCommandSession().configSelector)
+	report, err := buildreport.Begin(app.findProjectDir(), command, app.currentCommandSession().configSelector)
 	if err != nil {
 		return err
 	}

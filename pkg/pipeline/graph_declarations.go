@@ -5,7 +5,6 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 type declarationSet struct {
@@ -68,19 +67,4 @@ func (d *declarationSet) declaredTarget(pkgName, targetName string) *api.Target 
 func (d *declarationSet) hasDeclaredPackage(pkgName string) bool {
 	_, ok := d.targets[pkgName]
 	return ok
-}
-
-func (d *declarationSet) declareProbe(ctx *RuntimeContext, pkgName string) (*api.BuildContext, error) {
-	node := ctx.DepGraph.Packages[pkgName]
-	dirs := &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, pkgName, node)}
-	var tc *toolchain.Toolchain
-	var globalVals map[string]any
-	if d.inspection != nil {
-		if view, ok := d.inspection.Package(pkgName); ok && !view.Skipped {
-			dirs = view.Dirs
-			tc = view.Toolchain
-		}
-		globalVals = d.inspection.GlobalValues
-	}
-	return DeclareTargets(ctx, pkgName, dirs, tc, globalVals)
 }

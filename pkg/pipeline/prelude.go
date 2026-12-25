@@ -38,7 +38,15 @@ func (opts InspectOptions) toolchainAccess() toolchainAccess {
 }
 
 func prepareInspectUnit(ctx *RuntimeContext, opts InspectOptions) (*buildPrelude, error) {
-	return evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess(), ValidateConfigValues)
+	return prepareInspectUnitWithKeyPolicy(ctx, opts, false)
+}
+
+func prepareInspectUnitWithKeyPolicy(ctx *RuntimeContext, opts InspectOptions, deferOptionKeys bool) (*buildPrelude, error) {
+	validate := ValidateConfigValues
+	if deferOptionKeys {
+		validate = validateConfigValueTypes
+	}
+	return evalUnitPrelude(ctx, opts.FilterDeps, false, opts.FreezeDeps, opts.toolchainAccess(), validate)
 }
 
 func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, access toolchainAccess, validate func(*RuntimeContext, NeededSet) error) (*buildPrelude, error) {
@@ -62,22 +70,29 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 		if err := validate(ctx, needed); err != nil {
 			return nil, err
 		}
-		if err := resolveDerivedOptions(ctx, needed); err != nil {
-			return nil, err
-		}
-		if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil {
-			return nil, err
-		}
-		if err := updateGlobalMacroDefines(ctx); err != nil {
-			return nil, err
-		}
-		if err := resolveActiveChip(ctx, needed); err != nil {
-			return nil, err
-		}
-	} else {
-		ResolveActiveChipForDisplay(ctx)
+		return finishFilteredUnitPrelude(ctx, needed, access)
 	}
+	ResolveActiveChipForDisplay(ctx)
+	return finishResolvedUnitPrelude(ctx, pre, needed, access)
+}
 
+func finishFilteredUnitPrelude(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildPrelude, error) {
+	if err := resolveDerivedOptions(ctx, needed); err != nil {
+		return nil, err
+	}
+	if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil {
+		return nil, err
+	}
+	if err := updateGlobalMacroDefines(ctx); err != nil {
+		return nil, err
+	}
+	if err := resolveActiveChip(ctx, needed); err != nil {
+		return nil, err
+	}
+	return finishResolvedUnitPrelude(ctx, &buildPrelude{needed: needed}, needed, access)
+}
+
+func finishResolvedUnitPrelude(ctx *RuntimeContext, pre *buildPrelude, needed NeededSet, access toolchainAccess) (*buildPrelude, error) {
 	cfg, err := resolveBuildConfigForNeeded(ctx, needed, access)
 	if err != nil {
 		return nil, err
@@ -123,7 +138,10 @@ func activePackageSourceDeps(ctx *RuntimeContext, pkgName string) ([]string, err
 	}
 	var mergedOpts map[string]*api.Option
 	if node.SourceOnly {
-		mergedOpts = visibleGlobalOptionsFor(ctx, node, nil, ctx.facts().globalOptions)
+		mergedOpts = mergedPackageAndGlobalOptions(
+			ctx.facts().sourceOnlyOptions[pkgName],
+			visibleGlobalOptionsFor(ctx, node, nil, ctx.facts().globalOptions),
+		)
 	} else {
 		mergedOpts = mergedPackageAndGlobalOptions(ctx.facts().options[pkgName], ctx.facts().globalOptions)
 	}
@@ -215,7 +233,7 @@ func aggregateGlobalFlags(ctx *RuntimeContext, needed NeededSet) (raw, effective
 		effective[1] = append(effective[1], "-D"+define)
 	}
 
-	toolchainFlags := toolchain.GetManager().ToolchainGlobalFlags()
+	toolchainFlags := toolchain.BindToolchainGlobalFlags(ctx.toolchains())
 	for i := range effective {
 		merged := make([]string, 0, len(toolchainFlags[i])+len(effective[i]))
 		merged = append(merged, toolchainFlags[i]...)
@@ -226,7 +244,11 @@ func aggregateGlobalFlags(ctx *RuntimeContext, needed NeededSet) (raw, effective
 }
 
 func hostGlobalFlags() (effective [4][]string, hash string) {
-	toolchainFlags := toolchain.GetManager().ToolchainGlobalFlags()
+	return hostGlobalFlagsFor(nil)
+}
+
+func hostGlobalFlagsFor(mgr *toolchain.Manager) (effective [4][]string, hash string) {
+	toolchainFlags := toolchain.BindToolchainGlobalFlags(mgr)
 	for i := range effective {
 		if len(toolchainFlags[i]) > 0 {
 			effective[i] = append([]string(nil), toolchainFlags[i]...)
@@ -237,7 +259,7 @@ func hostGlobalFlags() (effective [4][]string, hash string) {
 
 func packageGlobalFlagsFor(rc *runContext, node *resolver.PackageNode) ([4][]string, string) {
 	if node != nil && isHostPackage(rc.ctx, node.ID) {
-		return hostGlobalFlags()
+		return hostGlobalFlagsFor(rc.ctx.toolchains())
 	}
 	return rc.globalFlags, rc.globalFlagsHash
 }

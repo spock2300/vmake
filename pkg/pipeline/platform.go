@@ -59,10 +59,17 @@ func platformFromValues(values map[string]any) api.Platform {
 }
 
 func lookupToolchainInfo(name string) config.ToolchainInfo {
+	return lookupToolchainInfoFor(nil, name)
+}
+
+func lookupToolchainInfoFor(mgr *toolchain.Manager, name string) config.ToolchainInfo {
+	if mgr == nil {
+		mgr = toolchain.GetManager()
+	}
 	if name == "" || name == "host" {
 		return config.ToolchainInfo{Available: true, HostCompatible: true}
 	}
-	tc, err := toolchain.GetManager().GetToolchain(name)
+	tc, err := mgr.GetToolchain(name)
 	if err != nil || tc == nil {
 		return config.ToolchainInfo{Available: false, Err: err}
 	}
@@ -72,18 +79,6 @@ func lookupToolchainInfo(name string) config.ToolchainInfo {
 		TargetTriple:   tc.TargetTriple,
 		HostCompatible: IsHostCompatibleToolchain(tc),
 	}
-}
-
-func ToolchainTargetDefaults(name string) map[string]any {
-	info := lookupToolchainInfo(name)
-	defaults := make(map[string]any, 2)
-	if info.TargetOS != "" {
-		defaults[api.TargetOSOptionName] = info.TargetOS
-	}
-	if info.TargetTriple != "" {
-		defaults[api.TargetTripleOptionName] = info.TargetTriple
-	}
-	return defaults
 }
 
 func ProjectPlatform(ctx *RuntimeContext) (api.Platform, error) {
@@ -111,11 +106,14 @@ func IsHostCompatibleToolchain(tc *toolchain.Toolchain) bool {
 	return true
 }
 
-func validateHostToolchain(pkgName, tcName string) error {
+func validateHostToolchainFor(mgr *toolchain.Manager, pkgName, tcName string) error {
 	if tcName == "" || tcName == "host" {
 		return nil
 	}
-	tc, err := toolchain.GetManager().GetToolchain(tcName)
+	if mgr == nil {
+		mgr = toolchain.GetManager()
+	}
+	tc, err := mgr.GetToolchain(tcName)
 	if err != nil {
 		return nil
 	}

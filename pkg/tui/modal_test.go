@@ -63,15 +63,17 @@ func modalGuideJobModel(t *testing.T) *Model {
 func modalReadOnlyModel() *Model {
 	m := NewModel(Input{
 		WorkDir: "/w",
-		Workbench: &config.Workbench{
-			Packages: mkSources("//app"),
-			Options:  map[string]map[string]*api.Option{"//app": {"enabled": mkOpt("enabled", api.OptionBool, false)}},
-			Scopes: []config.WorkbenchScope{{
+		Session: config.NewSession(config.SessionSpec{
+			Catalog: &config.Catalog{
+				Packages: mkSources("//app"),
+				Options:  map[string]map[string]*api.Option{"//app": {"enabled": mkOpt("enabled", api.OptionBool, false)}},
+			},
+			Scopes: []config.ScopeSpec{{
 				Name:           config.DefaultUnitName,
 				Install:        true,
 				DisabledReason: "broken configuration",
 			}},
-		},
+		}),
 	})
 	m.language = languageEnglish
 	m.width, m.height = 100, 30
@@ -539,7 +541,7 @@ func TestSaveConflictTransitions(t *testing.T) {
 		calls := 0
 		m := conflictTestModel(t, func() (Input, error) {
 			calls++
-			return Input{Workbench: &config.Workbench{ConfigFile: "fresh.json"}}, nil
+			return Input{Session: config.NewSession(config.SessionSpec{Catalog: &config.Catalog{ConfigFile: "fresh.json"}})}, nil
 		})
 		old := m.sess()
 		m.Update(keyRunes("y"))
@@ -551,8 +553,8 @@ func TestSaveConflictTransitions(t *testing.T) {
 			t.Fatalf("l did not arm reload:\n%s", stripAnsi(m.View()))
 		}
 		m.Update(keyRunes("y"))
-		if calls != 1 || m.sess() == old || m.configFile != "fresh.json" || m.width != 100 || m.height != 30 || m.language != languageEnglish {
-			t.Fatalf("reload result: calls=%d sameSession=%v config=%q size=%dx%d lang=%d", calls, m.sess() == old, m.configFile, m.width, m.height, m.language)
+		if calls != 1 || m.sess() == old || m.catalog().ConfigFile != "fresh.json" || m.width != 100 || m.height != 30 || m.language != languageEnglish {
+			t.Fatalf("reload result: calls=%d sameSession=%v config=%q size=%dx%d lang=%d", calls, m.sess() == old, m.catalog().ConfigFile, m.width, m.height, m.language)
 		}
 	})
 

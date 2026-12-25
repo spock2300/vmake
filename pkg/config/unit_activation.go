@@ -17,6 +17,13 @@ type UnitActivator struct {
 	Target     any
 	Condition  string
 	AutoSet    bool
+	Edits      []Edit
+}
+
+type UnitActivationResult struct {
+	Activated bool
+	Jump      UnitActivator
+	HasTarget bool
 }
 
 func cloneUnitRequiresMap(in map[string][]api.BindUnitRequire) map[string][]api.BindUnitRequire {
@@ -99,6 +106,9 @@ func firstEditableConditionLeaf(u *ScopeSession, pkg string, c api.Condition, va
 	}
 	if res.Option != "" {
 		opt := u.option(pkg, res.Option)
+		if opt == nil {
+			opt = u.option("", res.Option)
+		}
 		if opt == nil || opt.IsInternal() {
 			return "", "", false
 		}
@@ -116,85 +126,79 @@ func firstEditableConditionLeaf(u *ScopeSession, pkg string, c api.Condition, va
 	return "", "", false
 }
 
-func buildUnitActivator(u *ScopeSession, pkg string, c api.Condition, vals map[string]any, opts map[string]*api.Option) (UnitActivator, bool) {
+func buildUnitActivator(u *ScopeSession, pkg string, c api.Condition, resolved map[string]ResolvedOption, vals map[string]any, opts map[string]*api.Option) (UnitActivator, bool) {
 	res, err := api.BindCondition(c, vals, opts)
 	if err != nil || res.Matched || res.Op == "" {
 		return UnitActivator{}, false
 	}
 	summary := summarizeUnitCondition(c, vals, opts)
+	reason := u.describeCondition(pkg, true, c, resolved, vals, opts)
+	solver := search{scope: u}
+	plans := solver.condition(reason, true, nil)
+	plans = slices.DeleteFunc(plans, func(p plan) bool { return len(p) == 0 })
 
-	resolveScalar := func(op ConditionOp, optName string, values []any) (UnitActivator, bool) {
-		opt := u.option(pkg, optName)
-		if opt == nil || opt.IsInternal() {
-			return UnitActivator{}, false
-		}
-		optPkg := pkg
-		if opt.IsGlobal() {
-			optPkg = ""
-		}
-		cur := u.Get(optPkg, optName)
-		visible, visErr := u.visibility(optPkg, opt)
-		canEdit := visErr == nil && visible
-
-		var target any
-		unambiguous := false
-		switch op {
-		case OpEq:
-			if len(values) == 1 {
-				target = api.NormalizeOptionValue(opt, values[0])
-				unambiguous = true
+	var editablePlans []plan
+	for _, p := range plans {
+		allEditable := true
+		for _, e := range p {
+			opt := u.option(e.Package, e.Option)
+			if opt == nil || opt.IsInternal() {
+				allEditable = false
+				break
 			}
-		case OpIn:
-			if len(values) == 1 {
-				target = api.NormalizeOptionValue(opt, values[0])
-				unambiguous = true
-			}
-		case OpNe, OpNotIn:
-			switch opt.Type() {
-			case api.OptionBool:
-				if len(values) == 1 {
-					if b, ok := api.NormalizeOptionValue(opt, values[0]).(bool); ok {
-						target = !b
-						unambiguous = true
-					}
-				}
-			case api.OptionChoice:
-				var rem []string
-				for _, cand := range opt.Values() {
-					excluded := slices.ContainsFunc(values, func(v any) bool {
-						return SameValue(cand, api.NormalizeOptionValue(opt, v))
-					})
-					if !excluded {
-						rem = append(rem, cand)
-					}
-				}
-				if len(rem) == 1 {
-					target = rem[0]
-					unambiguous = true
+			if u.parent != nil {
+				if err := u.parent.ValidateHostOption(e.Package, e.Option, e.Value); err != nil {
+					allEditable = false
+					break
 				}
 			}
 		}
-		return UnitActivator{
-			CallerUnit: u.Name(),
-			Package:    optPkg,
-			Option:     optName,
-			Current:    cur,
-			Target:     target,
-			Condition:  summary,
-			AutoSet:    unambiguous && canEdit && !SameValue(cur, target),
-		}, true
+		if !allEditable {
+			continue
+		}
+		if u.parent != nil {
+			snap := u.parent.Snapshot()
+			v := snap.Scope(u.Name())
+			for _, e := range p {
+				v.setGuidedOption(e.Package, e.Option, e.Value)
+			}
+			v.reeval()
+			for _, e := range p {
+				opt := v.option(e.Package, e.Option)
+				visible, visErr := v.visibility(e.Package, opt)
+				if visErr != nil || !visible || !SameValue(v.Get(e.Package, e.Option), e.Value) {
+					allEditable = false
+					break
+				}
+			}
+		} else {
+			for _, e := range p {
+				opt := u.option(e.Package, e.Option)
+				visible, visErr := u.visibility(e.Package, opt)
+				if visErr != nil || !visible {
+					allEditable = false
+					break
+				}
+			}
+		}
+		if allEditable {
+			editablePlans = append(editablePlans, p)
+		}
 	}
 
-	switch ConditionOp(res.Op) {
-	case OpEq, OpNe, OpIn, OpNotIn:
-		return resolveScalar(ConditionOp(res.Op), res.Option, res.Values)
-	case OpNot:
-		if len(res.Children) == 1 {
-			chRes, chErr := api.BindCondition(res.Children[0], vals, opts)
-			if chErr == nil && ConditionOp(chRes.Op) == OpEq && len(chRes.Values) == 1 {
-				return resolveScalar(OpNe, chRes.Option, chRes.Values)
-			}
-		}
+	if len(editablePlans) == 1 {
+		chosen := editablePlans[0]
+		first := chosen[0]
+		return UnitActivator{
+			CallerUnit: u.Name(),
+			Package:    first.Package,
+			Option:     first.Option,
+			Current:    u.Get(first.Package, first.Option),
+			Target:     first.Value,
+			Condition:  summary,
+			AutoSet:    true,
+			Edits:      slices.Clone(chosen),
+		}, true
 	}
 
 	optPkg, optName, ok := firstEditableConditionLeaf(u, pkg, c, vals, opts)
@@ -209,10 +213,6 @@ func buildUnitActivator(u *ScopeSession, pkg string, c api.Condition, vals map[s
 		Condition:  summary,
 		AutoSet:    false,
 	}, true
-}
-
-func (s *ConfigSession) HasUnitActivityRefresher() bool {
-	return s != nil && s.refreshActivity != nil
 }
 
 func (u *ScopeSession) HasBlockingError() bool {
@@ -231,7 +231,11 @@ func (u *ScopeSession) HasBlockingError() bool {
 }
 
 func (s *ConfigSession) InactiveUnitActivators(targetUnit string) []UnitActivator {
-	if s == nil || !s.multiUnit || len(s.unitRequires) == 0 {
+	if s == nil || !s.multiUnit {
+		return nil
+	}
+	unitRequires := s.Catalog().UnitRequires
+	if len(unitRequires) == 0 {
 		return nil
 	}
 	targetScope := s.Scope(targetUnit)
@@ -257,7 +261,7 @@ func (s *ConfigSession) InactiveUnitActivators(targetUnit string) []UnitActivato
 			if !activePkgs[pkg] {
 				continue
 			}
-			reqs := s.unitRequires[pkg]
+			reqs := unitRequires[pkg]
 			if len(reqs) == 0 {
 				continue
 			}
@@ -267,11 +271,57 @@ func (s *ConfigSession) InactiveUnitActivators(targetUnit string) []UnitActivato
 				if !slices.Contains(req.Units, targetUnit) {
 					continue
 				}
-				if act, ok := buildUnitActivator(caller, pkg, req.Condition, vals, opts); ok {
+				if act, ok := buildUnitActivator(caller, pkg, req.Condition, resolved, vals, opts); ok {
 					out = append(out, act)
 				}
 			}
 		}
 	}
 	return out
+}
+
+func (s *ConfigSession) ActivateUnit(targetUnit string) UnitActivationResult {
+	if s == nil || !s.multiUnit {
+		return UnitActivationResult{}
+	}
+	targetScope := s.Scope(targetUnit)
+	if targetScope == nil || targetScope.DisabledReason() != "" || !targetScope.InactiveUnit() {
+		return UnitActivationResult{}
+	}
+	acts := s.InactiveUnitActivators(targetUnit)
+	if len(acts) == 0 {
+		return UnitActivationResult{}
+	}
+	act := acts[0]
+	if len(acts) == 1 && act.AutoSet && len(act.Edits) > 0 {
+		snap := s.Snapshot()
+		snapCaller := snap.Scope(act.CallerUnit)
+		if snapCaller != nil && snapCaller.DisabledReason() == "" {
+			for _, e := range act.Edits {
+				snapCaller.setGuidedOption(e.Package, e.Option, e.Value)
+			}
+			snapCaller.reeval()
+			_ = snap.RefreshDraft(true)
+			if !snapCaller.HasBlockingError() {
+				sc := snap.Scope(targetUnit)
+				if sc != nil && (!sc.InactiveUnit() || snap.ports.EvaluateDraft == nil) {
+					caller := s.Scope(act.CallerUnit)
+					before := caller.draftLeaf.Clone()
+					beforeSuperseded := maps.Clone(caller.supersededOverrides)
+					for _, e := range act.Edits {
+						caller.setGuidedOption(e.Package, e.Option, e.Value)
+					}
+					caller.reeval()
+					caller.undo = &guidedEdit{
+						before:           before,
+						beforeSuperseded: beforeSuperseded,
+						edits:            slices.Clone(act.Edits),
+					}
+					_ = s.RefreshDraft(true)
+					return UnitActivationResult{Activated: true, Jump: act, HasTarget: true}
+				}
+			}
+		}
+	}
+	return UnitActivationResult{Activated: false, Jump: act, HasTarget: true}
 }

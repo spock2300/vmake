@@ -132,19 +132,54 @@ func (c ConditionReason) HasTruth() bool {
 	return c.Op != OpPrivate && c.Op != OpUnknown
 }
 
+type PackageActivity uint8
+
+const (
+	PackageMandatory PackageActivity = iota
+	PackageActiveOptional
+	PackageInactive
+)
+
+func (u *ScopeSession) PackageActivity(pkg string) PackageActivity {
+	if u == nil || pkg == "" || pkg == GlobalScope {
+		return PackageMandatory
+	}
+	if u.Catalog().Dependencies == nil {
+		if len(u.preview.ActivePackages) > 0 && !u.preview.ActivePackages[pkg] {
+			return PackageInactive
+		}
+		return PackageMandatory
+	}
+	if !u.PreviewAvailable() {
+		return PackageMandatory
+	}
+	if !u.preview.ActivePackages[pkg] {
+		return PackageInactive
+	}
+	u.explainView.Refresh(u)
+	if u.explainView.IsUnconditionalActive(pkg) {
+		return PackageMandatory
+	}
+	return PackageActiveOptional
+}
+
 func (u *ScopeSession) PreviewAvailable() bool {
 	return u != nil && u.disabledReason == "" && u.preview.ActivePackages != nil && u.previewFailure == nil && u.previewEC == u.curEC
 }
 
 func (u *ScopeSession) explanationIndex() *DependencyIndex {
-	if !u.PreviewAvailable() || u.parent.dependencies == nil {
+	if !u.PreviewAvailable() || u.Catalog().Dependencies == nil {
 		return nil
 	}
-	return u.parent.dependencies()
+	return u.Catalog().Dependencies()
 }
 
 func (u *ScopeSession) Explain(pkg string) (Explanation, error) {
-	return u.explain(pkg, u.explanationIndex(), u.reason)
+	if u == nil {
+		return Explanation{}, fmt.Errorf("configuration preview unavailable")
+	}
+	u.explainView.Refresh(u)
+	return u.explainView.Explain(pkg)
 }
 
 type ExplanationView struct {
@@ -238,7 +273,7 @@ func (p Preview) activePath(pkg string) []string {
 }
 
 func (u *ScopeSession) edgeDependsOn(d *dependency, e Edit, before *ScopeSession) bool {
-	opt := u.Options[d.from][e.Option]
+	opt := u.Options()[d.from][e.Option]
 	if opt == nil || opt.IsGlobal() != (e.Package == "") || e.Package != "" && e.Package != d.from {
 		return false
 	}
@@ -281,7 +316,7 @@ func (c ConditionReason) lostOwner(before, after *ScopeSession, e Edit, depth in
 }
 
 func (u *ScopeSession) changedSource(pkg string, e Edit, before *ScopeSession, depth int, traceOwner bool, evidence *attribution) (string, bool) {
-	idx := u.parent.dependencies()
+	idx := u.Catalog().Dependencies()
 	queue := []string{pkg}
 	remaining := map[string]int{pkg: depth}
 	fallback := ""
@@ -333,10 +368,42 @@ func (u *ScopeSession) conditionInputs(pkg string) (map[string]ResolvedOption, m
 }
 
 func (u *ScopeSession) conditionValue(pkg, name string, current ResolvedOption) ResolvedOption {
-	if visible := u.Value(Ref{Pkg: pkg, Option: name}); SameValue(visible.Value, current.Value) && visible.Explicit == current.Explicit && (current.Explicit || visible.Provenance == current.Provenance) {
+	if visible := u.Value(Ref{Pkg: pkg, Option: name}); SameValue(visible.Value, current.Value) && visible.Explicit == current.Explicit && visible.Provenance == current.Provenance {
 		current = visible
 	}
 	return u.visibleOwner(current)
+}
+
+func (u *ScopeSession) describeCondition(sourcePkg string, sourceActive bool, c api.Condition, resolved map[string]ResolvedOption, vals map[string]any, opts map[string]*api.Option) ConditionReason {
+	res, err := api.BindCondition(c, vals, opts)
+	if err != nil {
+		return ConditionReason{Op: OpUnknown}
+	}
+	op := ConditionOp(res.Op)
+	if op == "" {
+		op = OpAlways
+	}
+	fact := ConditionReason{Op: op, Values: res.Values, Matched: res.Matched, condition: c, source: sourcePkg}
+	if res.Option != "" {
+		def := u.Options()[sourcePkg][res.Option]
+		if def == nil && opts[res.Option] != nil && opts[res.Option].IsGlobal() {
+			def = u.GlobalOptions()[res.Option]
+		}
+		if def == nil {
+			value := u.visibleOwner(resolved[res.Option])
+			return ConditionReason{Op: OpPrivate, privateMatch: res.Matched, privateOwner: value.Owner, mayChange: !sourceActive || value.Provenance == ProvenanceDerived}
+		}
+		fact.Package, fact.Option = sourcePkg, res.Option
+		if def.IsGlobal() {
+			fact.Package = ""
+		}
+		current := u.conditionValue(sourcePkg, res.Option, resolved[res.Option])
+		fact.Current = &current
+	}
+	for _, child := range res.Children {
+		fact.Children = append(fact.Children, u.describeCondition(sourcePkg, sourceActive, child, resolved, vals, opts))
+	}
+	return fact
 }
 
 func (u *ScopeSession) reason(d *dependency) DependencyReason {
@@ -346,38 +413,9 @@ func (u *ScopeSession) reason(d *dependency) DependencyReason {
 	}
 	resolved, opts := u.conditionInputs(d.from)
 	vals := optionValues(resolved)
-	var describe func(api.Condition) ConditionReason
-	describe = func(c api.Condition) ConditionReason {
-		res, err := api.BindCondition(c, vals, opts)
-		if err != nil {
-			return ConditionReason{Op: OpUnknown}
-		}
-		op := ConditionOp(res.Op)
-		if op == "" {
-			op = OpAlways
-		}
-		fact := ConditionReason{Op: op, Values: res.Values, Matched: res.Matched, condition: c, source: d.from}
-		if res.Option != "" {
-			def := u.Options[d.from][res.Option]
-			if def == nil {
-				value := u.visibleOwner(resolved[res.Option])
-				return ConditionReason{Op: OpPrivate, privateMatch: res.Matched, privateOwner: value.Owner, mayChange: !r.SourceActive || value.Provenance == ProvenanceDerived}
-			}
-			fact.Package, fact.Option = d.from, res.Option
-			if def.IsGlobal() {
-				fact.Package = ""
-			}
-			current := u.conditionValue(d.from, res.Option, resolved[res.Option])
-			fact.Current = &current
-		}
-		for _, child := range res.Children {
-			fact.Children = append(fact.Children, describe(child))
-		}
-		return fact
-	}
 	for _, alt := range d.alternatives {
-		fact := describe(alt.condition)
-		if alt.branch != "" && u.Options[d.from][alt.branch] != nil {
+		fact := u.describeCondition(d.from, r.SourceActive, alt.condition, resolved, vals, opts)
+		if alt.branch != "" && u.Options()[d.from][alt.branch] != nil {
 			fact.Branch = alt.branch
 		}
 		r.Conditions = append(r.Conditions, fact)

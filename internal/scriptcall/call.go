@@ -1,9 +1,22 @@
 package scriptcall
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 )
+
+var ErrReadOnlyInspection = errors.New("read-only inspection")
+
+func ReadOnlyDenied(name string) error {
+	return fmt.Errorf("%s is unavailable during %w", name, ErrReadOnlyInspection)
+}
+
+func DenyReadOnlyFunc(fn reflect.Value, name string) reflect.Value {
+	return reflect.MakeFunc(fn.Type(), func([]reflect.Value) []reflect.Value {
+		panic(ReadOnlyDenied(name))
+	})
+}
 
 type exitSignal interface {
 	VmakeExitCode() int

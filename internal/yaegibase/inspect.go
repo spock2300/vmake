@@ -1,7 +1,6 @@
 package yaegibase
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
+
+	"github.com/spock2300/vmake/internal/scriptcall"
 )
 
 // NewReadOnly limits configuration callbacks to data processing and reads.
@@ -84,7 +85,7 @@ func NewReadOnly(opts interp.Options, extra, filesystem interp.Exports) (*interp
 		panic(inspectionDenied("log.New"))
 	})
 	bindings["log/log"] = logBindings
-	for _, exports := range []interp.Exports{inspectionStdlib(), inspectionBindings(extra), bindings} {
+	for _, exports := range []interp.Exports{inspectionStdlib(), inspectionExtraBindings(extra), bindings} {
 		if err := i.Use(exports); err != nil {
 			return nil, fmt.Errorf("yaegi read-only bindings: %w", err)
 		}
@@ -96,10 +97,36 @@ var inspectionStdlib = sync.OnceValue(func() interp.Exports {
 	return inspectionBindings(stdlib.Symbols)
 })
 
-var ErrReadOnlyInspection = errors.New("read-only inspection")
+var ErrReadOnlyInspection = scriptcall.ErrReadOnlyInspection
 
 func inspectionDenied(name string) error {
-	return fmt.Errorf("%s is unavailable during %w", name, ErrReadOnlyInspection)
+	return scriptcall.ReadOnlyDenied(name)
+}
+
+func inspectionExtraBindings(src interp.Exports) interp.Exports {
+	out := make(interp.Exports, len(src))
+	for key, symbols := range src {
+		if key == "." {
+			out[key] = symbols
+			continue
+		}
+		pkg := path.Dir(key)
+		if strings.HasPrefix(pkg, "github.com/traefik/yaegi/") {
+			continue
+		}
+		bindings := make(map[string]reflect.Value, len(symbols))
+		for name, symbol := range symbols {
+			if !symbol.IsValid() {
+				continue
+			}
+			if inspectionTypeTouchesPackage(symbol.Type(), "reflect", make(map[reflect.Type]bool)) {
+				continue
+			}
+			bindings[name] = symbol
+		}
+		out[key] = bindings
+	}
+	return out
 }
 
 func inspectionBindings(src interp.Exports) interp.Exports {
@@ -118,9 +145,7 @@ func inspectionBindings(src interp.Exports) interp.Exports {
 			if pkg == "os/exec" && name == "Cmd" {
 				continue
 			}
-			if pkg == "github.com/spock2300/vmake/pkg/toolchain" && name == "Manager" {
-				symbol = reflect.ValueOf((*inspectionManager)(nil))
-			} else if pkg == "text/scanner" && name == "Scanner" {
+			if pkg == "text/scanner" && name == "Scanner" {
 				symbol = reflect.ValueOf((*inspectionScanner)(nil))
 			} else if pkg == "go/parser" {
 				switch name {
@@ -299,17 +324,6 @@ var inspectionPolicy = struct {
 		"io/ioutil": {
 			symbolsAllowed: true,
 			allowedCalls:   []string{"ReadAll", "ReadFile", "ReadDir", "NopCloser"},
-		},
-		"github.com/spock2300/vmake/pkg/api": {
-			symbolsAllowed: true,
-			deniedCalls: []string{
-				"CopyDir", "CopyDirIfExists", "CopyDirWithFilter", "CopyFile", "WriteConfigHeader",
-				"ApplyKConfigPatches", "NewBuildContext", "NewCleanContext", "YaegiSymbols",
-			},
-		},
-		"github.com/spock2300/vmake/pkg/toolchain": {
-			symbolsAllowed: true,
-			deniedCalls:    []string{"Install", "GetManager"},
 		},
 		"runtime": {
 			symbolsAllowed: true,

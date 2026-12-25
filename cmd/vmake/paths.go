@@ -9,53 +9,57 @@ import (
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/lockfile"
-	vlog "github.com/spock2300/vmake/pkg/log"
 )
 
-var (
-	cachedProjectDir string
-	projectOverride  string
+type rootResolveMode uint8
+
+const (
+	rootStrict rootResolveMode = iota
+	rootSoft
 )
-
-func findProjectDir() string {
-	if cachedProjectDir == "" {
-		root, err := resolveProjectRoot()
-		fatalResolveRoot(err)
-		cachedProjectDir = root
-	}
-	return cachedProjectDir
-}
-
-func findProjectDirSoft() string {
-	if projectOverride != "" {
-		dir, err := validateProjectDirErr(projectOverride)
-		if err != nil {
-			fatalUsage("%v", err)
-		}
-		return dir
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	found, ok := searchProjectDir(canonicalOrSelf(dir))
-	if !ok {
-		return ""
-	}
-	return canonicalOrSelf(found)
-}
 
 var errNotInProject = errors.New("not inside a vmake project (no vmake.json, .vmake/, build.go or */build.go found in the current directory or any parent directory)")
 
-func resolveProjectRoot() (string, error) {
-	if projectOverride != "" {
-		return resolveProjectRootFrom("", projectOverride)
+func (app *cliApp) resolveRoot(mode rootResolveMode) (string, error) {
+	if app != nil && app.projectOverride != "" {
+		return resolveProjectRootFrom("", app.projectOverride)
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
+		if mode == rootSoft {
+			return "", nil
+		}
 		return "", fmt.Errorf("get working directory: %w", err)
 	}
+	if mode == rootSoft {
+		found, ok := searchProjectDir(canonicalOrSelf(cwd))
+		if !ok {
+			return "", nil
+		}
+		return canonicalOrSelf(found), nil
+	}
 	return resolveProjectRootFrom(cwd, "")
+}
+
+func (app *cliApp) resolveProjectRoot() (string, error) {
+	return app.resolveRoot(rootStrict)
+}
+
+func (app *cliApp) findProjectDir() string {
+	if app.projectDir == "" {
+		root, err := app.resolveRoot(rootStrict)
+		fatalResolveRoot(err)
+		app.projectDir = root
+	}
+	return app.projectDir
+}
+
+func (app *cliApp) findProjectDirSoft() string {
+	dir, err := app.resolveRoot(rootSoft)
+	if err != nil {
+		fatalResolveRoot(err)
+	}
+	return dir
 }
 
 func resolveProjectRootFrom(start, override string) (string, error) {
@@ -88,19 +92,6 @@ func canonicalOrSelf(path string) string {
 	return path
 }
 
-// rejectShadowedProjectRoot fails when the resolved project root is a nested
-// .vmake marker while an enclosing project also exists. Such a package-local
-// marker silently hides the real project, so require an explicit -C/--project
-// root (or removal of the marker) instead of using the nested root. Calling
-// from a descendant still reports the selected nested root. findProjectDirSoft
-// and doctor deliberately skip this check to keep diagnosing the nested root.
-func rejectShadowedProjectRoot(root string) {
-	if err := shadowedProjectRootErr(root, projectOverride); err != nil {
-		vlog.Error("%v", err)
-		exitWithError(err)
-	}
-}
-
 func shadowedEnclosingRoot(root, override string) (string, bool) {
 	if override != "" || !hasProjectConfig(root) {
 		return "", false
@@ -119,22 +110,6 @@ func shadowedProjectRootErr(root, override string) error {
 	}
 	marker := filepath.Join(root, ".vmake")
 	return &usageError{fmt.Errorf("project root %s has a .vmake marker shadowing the enclosing project %s; run vmake -C %s ... or remove %s", root, enclosing, enclosing, marker)}
-}
-
-// rejectShadowedProjectRootFromCWD applies the shadowed-root check before a
-// command replaces os.Stdout/os.Stderr (inspect does this while resolving), so
-// the usage error stays visible.
-func rejectShadowedProjectRootFromCWD() {
-	if projectOverride != "" {
-		return
-	}
-	dir, err := os.Getwd()
-	if err != nil {
-		return
-	}
-	if found, ok := searchProjectDir(canonicalOrSelf(dir)); ok {
-		rejectShadowedProjectRoot(canonicalOrSelf(found))
-	}
 }
 
 // validateProjectDirErr resolves and checks an explicit --project directory. The
@@ -268,12 +243,6 @@ func hasChildBuildGo(dir string) bool {
 	return false
 }
 
-// getDepsDir is the project-local single-source directory. Each package owns
-// exactly one working tree under it (<repo>/<pkg>/src or local/<memberDir>/src).
-func getDepsDir() string {
-	return getDepsDirAt(findProjectDir())
-}
-
 func getDepsDirAt(root string) string {
 	return filepath.Join(root, ".vmake_deps")
 }
@@ -282,17 +251,11 @@ func getReposDir() string      { return filepath.Join(vmakeDir, "repos") }
 func getExtensionsDir() string { return filepath.Join(vmakeDir, "extensions") }
 func getToolchainsDir() string { return filepath.Join(vmakeDir, "toolchains") }
 
-// getCacheDir returns the shared cache root (locks and lifecycle state).
-// VMAKE_CACHE overrides it (used by tests to isolate shared build state).
 func getCacheDir() string {
 	if dir := os.Getenv("VMAKE_CACHE"); dir != "" {
 		return dir
 	}
 	return filepath.Join(vmakeDir, "cache")
-}
-
-func getLockfilePath() string {
-	return getLockfilePathAt(findProjectDir())
 }
 
 func getLockfilePathAt(root string) string {

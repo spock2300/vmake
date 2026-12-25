@@ -25,7 +25,7 @@ func guidanceFixture(t *testing.T, declare func(*api.Package, *api.Package)) *co
 	if err := Configure(s.ctx); err != nil {
 		t.Fatal(err)
 	}
-	return config.NewSession(s.ctx.Workspace().Workbench().SessionInput())
+	return s.ctx.Workspace().InteractiveSession()
 }
 
 func alternatives(app, dep *api.Package) {
@@ -158,7 +158,7 @@ func TestGuidanceAcrossInactiveAncestor(t *testing.T) {
 	if err := Configure(s.ctx); err != nil {
 		t.Fatal(err)
 	}
-	u := config.NewSession(s.ctx.Workspace().Workbench().SessionInput()).Active()
+	u := s.ctx.Workspace().InteractiveSession().Active()
 	a, err := u.Analyze(t.Context(), "//leaf", true)
 	if err != nil || len(a.Suggestions) != 1 || len(a.Suggestions[0].Edits) != 2 || len(a.Suggestions[0].Impact.Added) != 2 {
 		t.Fatalf("multilevel: %+v %v", a, err)

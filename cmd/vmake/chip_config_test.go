@@ -36,10 +36,12 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 	}
 	ctx := chipSaveProject(t, base)
 	path := ctx.ConfigPath
-	sess := config.NewSession(config.SessionInput{
+	sess := config.NewSession(config.SessionSpec{
 		Resolved: ctx.ResolvedConfig,
-		ChipProfiles: map[string]api.ChipProfile{
-			"chip-b": {Name: "chip-b", PreferredToolchain: "chip-toolchain", TargetOS: "none", TargetTriple: "chip-triple"},
+		Catalog: &config.Catalog{
+			ChipProfiles: map[string]api.ChipProfile{
+				"chip-b": {Name: "chip-b", PreferredToolchain: "chip-toolchain", TargetOS: "none", TargetTriple: "chip-triple"},
+			},
 		},
 	})
 	u := sess.Active()
@@ -74,7 +76,7 @@ func TestSaveConfigResultClearsDerivedChipGlobals(t *testing.T) {
 func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 	ctx := chipSaveProject(t, &config.ConfigFile{Version: config.ConfigVersion})
 	path := ctx.ConfigPath
-	sess := config.NewSession(config.SessionInput{Resolved: ctx.ResolvedConfig})
+	sess := config.NewSession(config.SessionSpec{Resolved: ctx.ResolvedConfig})
 	u := sess.Active()
 	u.Set("", api.ChipOptionName, "chip-a")
 	u.Set("", api.TargetOSOptionName, "none")
@@ -99,7 +101,7 @@ func TestSaveConfigResultKeepsExplicitChipTargets(t *testing.T) {
 func TestSaveConfigResultWritesExplicitToolchain(t *testing.T) {
 	ctx := chipSaveProject(t, &config.ConfigFile{Version: config.ConfigVersion})
 	path := ctx.ConfigPath
-	sess := config.NewSession(config.SessionInput{Resolved: ctx.ResolvedConfig})
+	sess := config.NewSession(config.SessionSpec{Resolved: ctx.ResolvedConfig})
 	u := sess.Active()
 	u.Set("", api.ToolchainOptionName, "explicit-toolchain")
 	u.Set("", api.ChipOptionName, "chip-a")

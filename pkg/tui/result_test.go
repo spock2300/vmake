@@ -13,20 +13,22 @@ func TestNewModelDescriptionAndDisplayDefaults(t *testing.T) {
 	called := ""
 	m := NewModel(Input{
 		WorkDir: "/w",
-		Workbench: &config.Workbench{
-			Packages:    mkSources("app"),
+		Session: config.NewSession(config.SessionSpec{
+			Catalog:     &config.Catalog{Packages: mkSources("app")},
 			Description: "desc",
-			DisplayDefaults: func(name string) map[string]any {
-				called = name
-				return map[string]any{"x": "y"}
+			Ports: config.Ports{
+				LookupToolchain: func(name string) config.ToolchainInfo {
+					called = name
+					return config.ToolchainInfo{TargetOS: "linux"}
+				},
 			},
-			Scopes: []config.WorkbenchScope{{
+			Scopes: []config.ScopeSpec{{
 				Name:         config.DefaultUnitName,
 				Install:      true,
 				Values:       values,
 				GlobalValues: globals,
 			}},
-		},
+		}),
 	})
 	if m.sess().Description() != "desc" || m.sess().OrigDescription() != "desc" {
 		t.Fatalf("description = %q / %q, want desc/desc", m.sess().Description(), m.sess().OrigDescription())
@@ -37,11 +39,11 @@ func TestNewModelDescriptionAndDisplayDefaults(t *testing.T) {
 	if got := m.result().Session.Description(); got != "desc" {
 		t.Errorf("result description = %q, want desc", got)
 	}
-	if got := m.displayFallback("x"); got != "y" {
-		t.Errorf("display fallback = %v, want y", got)
+	if got := m.displayFallback(api.TargetOSOptionName); got != "linux" {
+		t.Errorf("display fallback = %v, want linux", got)
 	}
 	if called != "host" {
-		t.Errorf("displayDefaults called with %q, want host", called)
+		t.Errorf("LookupToolchain called with %q, want host", called)
 	}
 }
 
@@ -84,19 +86,21 @@ func TestModelResultSparseExplicitAndDerivedDefaults(t *testing.T) {
 	}
 	m := NewModel(Input{
 		WorkDir: "/w",
-		Workbench: &config.Workbench{
-			Packages:      mkSources("app", "board"),
-			Deps:          map[string][]string{"app": {"board"}},
-			Options:       opts,
-			GlobalOptions: globalOpts,
-			Scopes: []config.WorkbenchScope{{
+		Session: config.NewSession(config.SessionSpec{
+			Catalog: &config.Catalog{
+				Packages:      mkSources("app", "board"),
+				Deps:          map[string][]string{"app": {"board"}},
+				Options:       opts,
+				GlobalOptions: globalOpts,
+			},
+			Scopes: []config.ScopeSpec{{
 				Name:           config.DefaultUnitName,
 				Install:        true,
 				Values:         map[string]map[string]any{"app": {"demo": "music"}},
 				DerivedOptions: map[string]map[string]any{"board": {"graphics": true}},
 				GlobalValues:   map[string]any{},
 			}},
-		},
+		}),
 	})
 
 	m.selectedPkg = "board"

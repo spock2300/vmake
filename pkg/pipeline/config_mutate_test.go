@@ -111,15 +111,16 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 	if _, _, err := ResolveSetPackageOption(ctx, localLeaf, "secret"); err != nil {
 		t.Fatalf("local internal option should be allowed inside local container, got %v", err)
 	}
-	wb := ctx.Workspace().Workbench()
-	if wb == nil {
-		t.Fatal("Workbench returned nil")
+	sess := ctx.Workspace().InteractiveSession()
+	if sess == nil {
+		t.Fatal("InteractiveSession returned nil")
 	}
-	if _, exists := wb.Options[extLeaf]["mem_size"]; exists {
-		t.Fatal("external internal option must be hidden from TUI workbench")
+	cat := sess.Catalog()
+	if _, exists := cat.Options[extLeaf]["mem_size"]; exists {
+		t.Fatal("external internal option must be hidden from TUI catalog")
 	}
-	if _, exists := wb.Options[extLeaf]["public_flag"]; !exists {
-		t.Fatal("external public option must remain visible in TUI workbench")
+	if _, exists := cat.Options[extLeaf]["public_flag"]; !exists {
+		t.Fatal("external public option must remain visible in TUI catalog")
 	}
 	ctx.Config.SetOption(extLeaf, "mem_size", 16384)
 	if err := Configure(ctx); err == nil || !strings.Contains(err.Error(), "internal") {
@@ -197,29 +198,30 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	if _, _, err := ResolveSetPackageOption(ctx, extFacade, "fps"); err != nil {
 		t.Fatalf("ResolveSetPackageOption(exported) = %v", err)
 	}
-	wb := ctx.Workspace().Workbench()
-	if _, ok := wb.Options[extHidden]; ok {
-		t.Fatal("non-exported package options must be hidden from TUI workbench")
+	spec := ctx.Workspace().SessionSpec(true)
+	cat := spec.Catalog
+	if _, ok := cat.Options[extHidden]; ok {
+		t.Fatal("non-exported package options must be hidden from TUI catalog")
 	}
-	if _, ok := wb.KConfigs[extHidden]; ok {
-		t.Fatal("non-exported package KConfigs must be hidden from TUI workbench")
+	if _, ok := cat.KConfigs[extHidden]; ok {
+		t.Fatal("non-exported package KConfigs must be hidden from TUI catalog")
 	}
-	if _, ok := wb.Deps[extHidden]; ok {
-		t.Fatal("non-exported package must be hidden from TUI workbench Deps")
+	if _, ok := cat.Deps[extHidden]; ok {
+		t.Fatal("non-exported package must be hidden from TUI catalog Deps")
 	}
-	for _, dep := range wb.Deps[extFacade] {
+	for _, dep := range cat.Deps[extFacade] {
 		if dep == extHidden {
-			t.Fatal("non-exported dependency edge must be hidden from TUI workbench Deps")
+			t.Fatal("non-exported dependency edge must be hidden from TUI catalog Deps")
 		}
 	}
-	if _, ok := wb.Scopes[0].DerivedOptions[extHidden]; ok {
-		t.Fatal("non-exported package DerivedOptions must be hidden from TUI workbench")
+	if _, ok := spec.Scopes[0].DerivedOptions[extHidden]; ok {
+		t.Fatal("non-exported package DerivedOptions must be hidden from TUI scope")
 	}
-	if _, ok := wb.Scopes[0].DerivedOptions[extFacade]["secret_knob"]; ok {
-		t.Fatal("internal option DerivedOptions must be hidden from TUI workbench")
+	if _, ok := spec.Scopes[0].DerivedOptions[extFacade]["secret_knob"]; ok {
+		t.Fatal("internal option DerivedOptions must be hidden from TUI scope")
 	}
-	if _, ok := wb.Options[extFacade]["fps"]; !ok {
-		t.Fatal("exported package options must remain visible in TUI workbench")
+	if _, ok := cat.Options[extFacade]["fps"]; !ok {
+		t.Fatal("exported package options must remain visible in TUI catalog")
 	}
 	ctx.Config.SetOption(extHidden, "raw_knob", true)
 	if err := ValidateConfigValues(ctx, NeededSet{localApp: true}); err == nil || !strings.Contains(err.Error(), "not exported") {
@@ -239,7 +241,7 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	bctxImport.ImportConfig(extFacade)
 	bctxImport.GenerateConfigDefines()
 	bctxImport.Target("app").SetKind(api.TargetBinary)
-	applyBuildContextConfig(bctxImport, r.Graph().Packages[localApp], ctx, localApp, map[string]*api.BuildContext{extFacade: bctxFacadeImport})
+	applyBuildContextConfig(bctxImport, r.Graph().Packages[localApp], ctx, localApp, map[string]*api.BuildContext{extFacade: bctxFacadeImport}, true)
 	for _, d := range bctxImport.GetTargets()["app"].Defines() {
 		if strings.Contains(d, "SECRET_KNOB") {
 			t.Fatalf("ImportConfig leaked cross-container internal option define %q", d)

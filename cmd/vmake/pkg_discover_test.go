@@ -29,15 +29,14 @@ func TestListNativePackagesAt(t *testing.T) {
 }
 
 func TestSearchNativeRepoWarnsWhenNothingCached(t *testing.T) {
-	previous := projectOverride
-	projectOverride = t.TempDir()
-	t.Cleanup(func() { projectOverride = previous })
-	if err := os.MkdirAll(filepath.Join(projectOverride, ".vmake"), 0755); err != nil {
+	app := testApp(t)
+	app.projectOverride = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(app.projectOverride, ".vmake"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	writePkgTestFile(t, filepath.Join(projectOverride, "configs", "default.json"), `{"version":"1"}`)
+	writePkgTestFile(t, filepath.Join(app.projectOverride, "configs", "default.json"), `{"version":"1"}`)
 
-	entries, warnings := catalog.SearchNativeRepo(catalogEnv(repo.NewRepoManager(getReposDir())), "test_build", catalog.SearchOptions{}, nil)
+	entries, warnings := catalog.SearchNativeRepo(app.catalogEnv(repo.NewRepoManager(getReposDir())), "test_build", catalog.SearchOptions{}, nil)
 	if len(entries) != 0 {
 		t.Fatalf("entries = %+v", entries)
 	}
@@ -256,7 +255,8 @@ func Main(p *api.Package) {
 	runGitLine(t, repoDir, "add", "-A")
 	runGitLine(t, repoDir, "commit", "-q", "-m", "v1")
 
-	result, err := loadPkgShow("official", "broken", "")
+	app := testApp(t)
+	result, err := app.loadPkgShow("official", "broken", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func Main(p *api.Package) {
 	if err := store.Trust(trustKindRepo, "official", origin); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadPkgShow("official", "broken", ""); err == nil {
+	if _, err := app.loadPkgShow("official", "broken", ""); err == nil {
 		t.Fatal("trusted script failure did not fail the command")
 	}
 }

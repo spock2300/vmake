@@ -15,12 +15,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	exec "github.com/spock2300/vmake/internal/exec"
-	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
-	"github.com/spock2300/vmake/pkg/config"
-	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -276,14 +272,6 @@ type inspectEdge struct {
 	Via   []string `json:"via,omitempty"`
 }
 
-type inspectOverride struct {
-	unitName string
-	pkgName  string
-	optName  string
-	raw      string
-	value    any
-}
-
 func (app *cliApp) newInspectCmd() *cobra.Command {
 	var setFlags []string
 	var unitFlags []string
@@ -398,7 +386,7 @@ with diagnostics and a human-readable error on stderr. A bad --set exits 1;
 using --unit in a single-unit configuration exits 2.`,
 		Args: cobra.NoArgs,
 	}
-	addConfigFlag(cmd)
+	app.addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	cmd.Flags().StringArrayVar(&unitFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies when targets are declared)")
 	cmd.Flags().BoolVar(&noTargets, "no-targets", false, "read existing configuration without writes or OnBuild")
@@ -410,7 +398,7 @@ using --unit in a single-unit configuration exits 2.`,
 				return &usageError{err: fmt.Errorf("--batch requires a file path or '-'")}
 			}
 			var conflicts []string
-			if cmd.Flags().Changed("config") || strings.TrimSpace(configFlag) != "" {
+			if cmd.Flags().Changed("config") || strings.TrimSpace(app.configFlag) != "" {
 				conflicts = append(conflicts, "-c/--config")
 			}
 			if cmd.Flags().Changed("set") {
@@ -439,7 +427,7 @@ using --unit in a single-unit configuration exits 2.`,
 }
 
 func (app *cliApp) runInspect(execution context.Context, setFlags []string, unitFlags []string, includeTargets, toolchainReadiness bool) error {
-	root, err := resolveProjectRoot()
+	root, err := app.resolveProjectRoot()
 	if err != nil && !errors.Is(err, errNotInProject) {
 		fatalUsage("%v", err)
 	}
@@ -486,7 +474,7 @@ func (app *cliApp) runInspectBatch(execution context.Context, stdin io.Reader, b
 		input = f
 	}
 
-	root, rootErr := resolveProjectRoot()
+	root, rootErr := app.resolveProjectRoot()
 	if rootErr != nil && !errors.Is(rootErr, errNotInProject) {
 		return &usageError{err: rootErr}
 	}
@@ -678,29 +666,9 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 	}
 
 	origCwd, cwdErr := os.Getwd()
-	restoreStdout := quietpkg.SilenceStdout()
-	restoreStderr := quietpkg.SilenceStderr()
-	origOut, origErr := app.stdout, app.stderr
-	if req.batch {
-		vlog.SetOutput(io.Discard)
-		vlog.SetErrorOutput(io.Discard)
-		exec.SetOutput(io.Discard)
-		exec.SetErrorOutput(io.Discard)
-	}
 	defer func() {
-		restoreStdout()
-		restoreStderr()
-		if req.batch {
-			vlog.SetOutput(origOut)
-			vlog.SetErrorOutput(origErr)
-			exec.SetOutput(origOut)
-			exec.SetErrorOutput(origErr)
-		}
 		if cwdErr == nil && origCwd != "" {
 			_ = os.Chdir(origCwd)
-		}
-		if req.strictReadOnly {
-			_ = app.close()
 		}
 	}()
 	defer func() {
@@ -720,7 +688,7 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 		}
 	}()
 
-	overrides, err := parseInspectOverrides(req.setFlags)
+	overrides, err := pipeline.ParseEphemeralOverrides(req.setFlags)
 	if err != nil {
 		return fail("VMAKE_E_OPTION", err, false)
 	}
@@ -745,6 +713,9 @@ func (app *cliApp) evaluateInspectRequest(execution context.Context, req inspect
 		},
 		quiet:           true,
 		execQuiet:       true,
+		silenceStdout:   true,
+		silenceStderr:   true,
+		discardLogs:     req.batch,
 		facts:           true,
 		units:           req.units,
 		includeAll:      true,
@@ -858,40 +829,6 @@ func (app *cliApp) writeInspectEnvelope(envelope *inspectEnvelope) error {
 
 func inspectOneLine(message string) string {
 	return strings.Join(strings.Fields(message), " ")
-}
-
-func parseInspectOverrides(flags []string) ([]inspectOverride, error) {
-	overrides := make([]inspectOverride, 0, len(flags))
-	for _, flag := range flags {
-		unitName, pkgName, optName, raw, err := config.ParseUnitSetFlag(flag)
-		if err != nil {
-			return nil, err
-		}
-		overrides = append(overrides, inspectOverride{unitName: unitName, pkgName: pkgName, optName: optName, raw: raw})
-	}
-	return overrides, nil
-}
-
-func (o inspectOverride) key() string {
-	k := o.optName
-	if o.pkgName != "" {
-		k = o.pkgName + ":" + o.optName
-	}
-	if o.unitName != "" {
-		return "@" + o.unitName + ":" + k
-	}
-	return k
-}
-
-func inspectOverrideValues(overrides []inspectOverride) map[string]any {
-	if len(overrides) == 0 {
-		return nil
-	}
-	values := make(map[string]any, len(overrides))
-	for _, override := range overrides {
-		values[override.key()] = override.value
-	}
-	return values
 }
 
 func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspectData, []inspectDiagnostic) {

@@ -75,7 +75,7 @@ func wireMaskRune(mask uint8) rune {
 }
 
 func (m *Model) hasAnyDependencyEdges() bool {
-	for _, list := range m.deps {
+	for _, list := range m.catalog().Deps {
 		if len(list) > 0 {
 			return true
 		}

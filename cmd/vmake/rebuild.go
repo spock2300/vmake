@@ -16,14 +16,14 @@ func (app *cliApp) newRebuildCmd() *cobra.Command {
 		Long:  `Clean and then build the project from scratch.`,
 		RunE:  app.runRebuild,
 	}
-	addInstallFlags(cmd)
-	addBuildFlags(cmd)
+	app.addInstallFlags(cmd)
+	app.addBuildFlags(cmd)
 	return cmd
 }
 
 func (app *cliApp) runRebuild(cmd *cobra.Command, args []string) error {
 	app.commandStorageLocks()
-	fatalErr(kconfig.CheckRecovery(findProjectDir()))
+	fatalErr(kconfig.CheckRecovery(app.findProjectDir()))
 	return app.withReportedProject(buildreport.CommandRebuild, func(ctx *RuntimeContext, report *buildreport.Report) error {
 		// Clean still runs before visibility preflight. A rejected rebuild may
 		// therefore run OnClean and remove old active BuildDir outputs; lockfile

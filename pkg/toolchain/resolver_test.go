@@ -98,9 +98,9 @@ func TestManagerIsolatesDefinitionErrors(t *testing.T) {
 	badPath := filepath.Join(root, "a-broken", "toolchain.json")
 	unknownPath := filepath.Join(root, "z-unknown", "toolchain.json")
 	cause := errors.New("unsupported field install")
-	mgr.RegisterToolchainError("broken", badPath, cause)
-	mgr.RegisterToolchainError("", unknownPath, errors.New("invalid JSON"))
-	mgr.RegisterToolchainError("broken", badPath, cause)
+	BindRegisterToolchainError(mgr, "broken", badPath, cause)
+	BindRegisterToolchainError(mgr, "", unknownPath, errors.New("invalid JSON"))
+	BindRegisterToolchainError(mgr, "broken", badPath, cause)
 	for _, lookup := range []func(string) (*Toolchain, error){mgr.GetToolchain, mgr.SelectToolchain} {
 		for _, name := range []string{"", "host", "healthy"} {
 			if got, err := lookup(name); err != nil || got != healthy {

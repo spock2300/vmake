@@ -28,11 +28,17 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 	if ctx == nil {
 		return []DoctorToolchainTarget{{Name: toolchain.GetManager().GetDefaultToolchain()}}
 	}
-	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit && len(ctx.ResolvedConfig.Units) > 0 {
+	resolved, unitsByName, _, err := ctx.Workspace().prepareUnitContexts(EvaluateOptions{
+		Resolved: ctx.ResolvedConfig,
+	})
+	if err != nil {
+		return []DoctorToolchainTarget{{Err: err}}
+	}
+	if resolved != nil && resolved.MultiUnit && len(resolved.Units) > 0 {
 		var targets []DoctorToolchainTarget
 		idxByName := make(map[string]int)
-		for _, u := range ctx.ResolvedConfig.Units {
-			uCtx := newUnitRuntimeContext(ctx, u)
+		for _, u := range resolved.Units {
+			uCtx := unitsByName[u.Name]
 			if err := Configure(uCtx); err != nil {
 				targets = append(targets, DoctorToolchainTarget{
 					Units: []string{u.Name},
@@ -52,7 +58,15 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 		}
 		return targets
 	}
-	ec := evalDisplayEffectiveConfig(ctx)
+	uCtx := ctx
+	if resolved != nil && len(resolved.Units) == 1 {
+		if prepared := unitsByName[resolved.Units[0].Name]; prepared != nil {
+			if err := Configure(prepared); err == nil {
+				uCtx = prepared
+			}
+		}
+	}
+	ec := evalDisplayEffectiveConfig(uCtx)
 	if conflict := ec.ChipConflict(); conflict != "" {
 		return []DoctorToolchainTarget{{Conflict: conflict}}
 	}
@@ -60,13 +74,17 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 }
 
 func ResolveDoctorToolchainsFromConfig(resolved *config.ResolvedProjectConfig, fallbackCfg *config.ConfigFile) []DoctorToolchainTarget {
+	return ResolveDoctorToolchainsFromConfigFor(nil, resolved, fallbackCfg)
+}
+
+func ResolveDoctorToolchainsFromConfigFor(mgr *toolchain.Manager, resolved *config.ResolvedProjectConfig, fallbackCfg *config.ConfigFile) []DoctorToolchainTarget {
 	if resolved != nil && resolved.MultiUnit && len(resolved.Units) > 0 {
 		var targets []DoctorToolchainTarget
 		idxByName := make(map[string]int)
 		for _, u := range resolved.Units {
-			appendDoctorToolchainTarget(&targets, idxByName, ResolveToolchainName(u.Config, "", ""), u.Name)
+			appendDoctorToolchainTarget(&targets, idxByName, ResolveToolchainNameFor(mgr, u.Config, "", ""), u.Name)
 		}
 		return targets
 	}
-	return []DoctorToolchainTarget{{Name: ResolveToolchainName(fallbackCfg, "", "")}}
+	return []DoctorToolchainTarget{{Name: ResolveToolchainNameFor(mgr, fallbackCfg, "", "")}}
 }

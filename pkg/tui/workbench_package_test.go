@@ -9,19 +9,19 @@ import (
 )
 
 func TestWorkbenchPackageLocalRemoteClassification(t *testing.T) {
-	packages := []config.WorkbenchPackage{
+	packages := []config.CatalogPackage{
 		{Name: "//app", Origin: api.SourceLocal},
 		{Name: "hl/sdk/sub", Origin: api.SourceRemote},
 		{Name: "", Origin: api.SourceLocal},
 	}
-	localOrder, localSet := extractLocalPackages(packages)
+	localOrder, localSet := config.ExtractLocalPackages(packages)
 	if !slices.Equal(localOrder, []string{"//app"}) {
 		t.Fatalf("local order = %v, want [//app]", localOrder)
 	}
 	if !localSet["//app"] || localSet["hl/sdk/sub"] || localSet[""] {
 		t.Fatalf("local set = %v", localSet)
 	}
-	deps := normalizeGraphDeps(packages, map[string][]string{
+	deps := config.NormalizeCatalogDeps(packages, map[string][]string{
 		"//app": {"hl/sdk/sub", "//app", "hl/sdk/sub", ""},
 	})
 	if !slices.Equal(deps["//app"], []string{"hl/sdk/sub"}) {

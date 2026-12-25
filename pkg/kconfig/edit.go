@@ -6,11 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
+	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/internal/fs"
+	"github.com/spock2300/vmake/pkg/api"
 )
 
 type editBackup struct {
@@ -241,4 +246,196 @@ func Edit(root, path string, run func() error) (text string, err error) {
 		text = string(result.data)
 	}()
 	return "", run()
+}
+
+type MakeResolver func() (string, error)
+
+type StageInput struct {
+	Preset      string
+	Text        string
+	ForcePreset bool
+}
+
+func EditConfigPath(entry *api.KConfigEntry, dir string) (string, error) {
+	path, err := ResolveConfigPath(entry, dir)
+	if err == nil && path != "" {
+		return path, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("invalid Kconfig config path: %w", err)
+	}
+	if entry != nil && entry.ConfigPath() != "" {
+		return "", fmt.Errorf("invalid Kconfig config path %q", entry.ConfigPath())
+	}
+	return "", fmt.Errorf("Kconfig source directory is empty; cannot locate config path")
+}
+
+func MenuconfigCommand(entry *api.KConfigEntry, workDir string, resolve MakeResolver) (*exec.Cmd, error) {
+	dir := ""
+	if entry != nil {
+		dir = entry.SrcDir()
+	}
+	if dir == "" {
+		dir = workDir
+	}
+	configPath, err := EditConfigPath(entry, dir)
+	if err != nil {
+		return nil, err
+	}
+	var program string
+	var args []string
+	if entry != nil {
+		program, args = entry.MenuconfigCmd(), entry.MenuconfigArgs()
+	}
+	if program == "" {
+		if resolve == nil {
+			return nil, fmt.Errorf("menuconfig: make resolver is not configured")
+		}
+		program, err = resolve()
+		if err != nil {
+			return nil, fmt.Errorf("menuconfig: %w", err)
+		}
+		args = []string{"menuconfig"}
+	}
+	cmd := exec.Command(program, args...)
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "KCONFIG_CONFIG="+filepath.ToSlash(configPath))
+	return cmd, nil
+}
+
+func StageEdit(entry *api.KConfigEntry, dir string, input StageInput, resolve MakeResolver) error {
+	path, err := EditConfigPath(entry, dir)
+	if err != nil {
+		return err
+	}
+	if input.Text != "" {
+		return os.WriteFile(path, []byte(input.Text), 0600)
+	}
+	if input.ForcePreset {
+		if err := os.Truncate(path, 0); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	_, err = GeneratePreset(PresetRequest{
+		Entry:          entry,
+		SelectedPreset: input.Preset,
+		SourceDir:      dir,
+		ConfigPath:     path,
+		SkipExisting:   !input.ForcePreset,
+		RunMake: func(dir string, env map[string]string, args ...string) error {
+			if resolve == nil {
+				return fmt.Errorf("generate preset %s: make resolver is not configured", strings.Join(args, " "))
+			}
+			makeTool, err := resolve()
+			if err != nil {
+				return fmt.Errorf("generate preset %s: %w", strings.Join(args, " "), err)
+			}
+			if env == nil {
+				env = map[string]string{}
+			}
+			env["KCONFIG_CONFIG"] = filepath.ToSlash(path)
+			makeArgs := append([]string{"-C", filepath.ToSlash(dir)}, args...)
+			_, err = iexec.RunWithOptions(makeTool, makeArgs, iexec.RunOptions{Quiet: true, Env: env})
+			if err == nil && input.ForcePreset {
+				if info, statErr := os.Stat(path); statErr != nil || info.Size() == 0 {
+					return fmt.Errorf("preset %s produced no nonempty file at %s (check KCONFIG_CONFIG)", input.Preset, path)
+				}
+			}
+			return err
+		},
+	})
+	return err
+}
+
+func GenerateProtectedPreset(root string, entry *api.KConfigEntry, workDir string, input StageInput, resolve MakeResolver) (string, error) {
+	dir := ""
+	if entry != nil {
+		dir = entry.SrcDir()
+	}
+	if dir == "" {
+		dir = workDir
+	}
+	path, err := EditConfigPath(entry, dir)
+	if err != nil {
+		return "", err
+	}
+	return Edit(root, path, func() error {
+		return StageEdit(entry, dir, input, resolve)
+	})
+}
+
+type ExternalEditor struct {
+	root    string
+	entry   *api.KConfigEntry
+	input   StageInput
+	resolve MakeResolver
+	process *exec.Cmd
+	text    string
+}
+
+func NewExternalEditor(root string, entry *api.KConfigEntry, workDir string, input StageInput, resolve MakeResolver) (*ExternalEditor, error) {
+	cmd, err := MenuconfigCommand(entry, workDir, resolve)
+	if err != nil {
+		return nil, err
+	}
+	return &ExternalEditor{
+		root:    root,
+		entry:   entry,
+		input:   input,
+		resolve: resolve,
+		process: cmd,
+	}, nil
+}
+
+func NewExternalEditorWithProcess(root string, entry *api.KConfigEntry, process *exec.Cmd, input StageInput, resolve MakeResolver) *ExternalEditor {
+	return &ExternalEditor{
+		root:    root,
+		entry:   entry,
+		input:   input,
+		resolve: resolve,
+		process: process,
+	}
+}
+
+func (e *ExternalEditor) SetStdin(in io.Reader) {
+	e.process.Stdin = in
+}
+
+func (e *ExternalEditor) SetStdout(out io.Writer) {
+	e.process.Stdout = out
+}
+
+func (e *ExternalEditor) SetStderr(out io.Writer) {
+	e.process.Stderr = out
+}
+
+func (e *ExternalEditor) Text() string {
+	return e.text
+}
+
+func (e *ExternalEditor) Run() error {
+	cmd := e.process
+	path, err := EditConfigPath(e.entry, cmd.Dir)
+	if err != nil {
+		return err
+	}
+	var before []byte
+	text, err := Edit(e.root, path, func() error {
+		if err := StageEdit(e.entry, cmd.Dir, e.input, e.resolve); err != nil {
+			return err
+		}
+		var err error
+		before, err = os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", iexec.FormatCommandLine(cmd.Path, cmd.Args[1:]), err)
+		}
+		return nil
+	})
+	if err == nil && text != string(before) {
+		e.text = text
+	}
+	return err
 }

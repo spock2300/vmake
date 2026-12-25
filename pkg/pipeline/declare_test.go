@@ -3,9 +3,11 @@ package pipeline
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -230,4 +232,102 @@ func TestInspectProjectDeclaresEachUnitOnce(t *testing.T) {
 	if bootCalls != 1 || appCalls != 1 {
 		t.Fatalf("OnBuild calls = (boot=%d, app=%d), want (1, 1)", bootCalls, appCalls)
 	}
+}
+
+func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing.T) {
+	t.Run("ImportConfig export visibility violation", func(t *testing.T) {
+		root := t.TempDir()
+		r := resolver.NewResolver(nil, root)
+		app := localNode("//app")
+		app.Source.Dir = root
+		app.Pkg.OnBuild(func(ctx *api.BuildContext) {
+			ctx.ImportConfig("vendor/sdk/secret")
+			ctx.Target("app").SetKind(api.TargetVoid)
+		})
+		secret := &resolver.PackageNode{
+			ID:        "vendor/sdk/secret",
+			Container: "vendor/sdk",
+			Exported:  false,
+			Source:    buildscript.NewSource("vendor/sdk/secret", filepath.Join(root, "build.go"), root, api.SourceRemote),
+			Pkg:       api.NewPackage().SetName("vendor/sdk/secret"),
+		}
+		g := r.Graph()
+		g.Packages["//app"] = app
+		g.Packages["vendor/sdk/secret"] = secret
+		g.Containers["vendor/sdk"] = &resolver.ContainerNode{
+			ID:   "vendor/sdk",
+			Kind: resolver.SourceKindNative,
+			Manifest: &buildscript.Manifest{
+				Exports: map[string]string{"public": "pub"},
+			},
+		}
+		g.Order = []string{"vendor/sdk/secret", "//app"}
+		g.Roots = []string{"//app"}
+
+		ctx := &RuntimeContext{
+			WorkDir:  root,
+			Config:   emptyConfig(),
+			Resolver: r,
+			DepGraph: g,
+			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
+		}
+		dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build", "k1")}
+		if _, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"}); err == nil || !strings.Contains(err.Error(), "ImportConfig") {
+			t.Fatalf("DeclareTargets err = %v, want ImportConfig visibility rejection", err)
+		}
+	})
+
+	t.Run("GenerateConfigDefines macro validation without mutating defines", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "build.go"), []byte("package main\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		r := resolver.NewResolver(nil, root)
+		app := localNode("//app")
+		app.Source.Dir = root
+		badMacro := true
+		app.Pkg.OnConfig(func(c *api.ConfigContext) {
+			c.SetCompilerIndependent(true)
+			c.Option("mode").SetDefault("ok").SetMacroName("CONFIG_%s")
+		})
+		app.Pkg.OnBuild(func(ctx *api.BuildContext) {
+			if badMacro {
+				ctx.SetCfgVals(map[string]any{"mode": "bad-name"})
+			}
+			ctx.GenerateConfigDefines()
+			ctx.Target("app").SetKind(api.TargetVoid)
+		})
+		g := r.Graph()
+		g.Packages["//app"] = app
+		g.Order = []string{"//app"}
+		g.Roots = []string{"//app"}
+
+		ctx := &RuntimeContext{
+			WorkDir:  root,
+			Config:   emptyConfig(),
+			Resolver: r,
+			DepGraph: g,
+			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
+		}
+		if err := CollectStaticConfig(ctx); err != nil {
+			t.Fatal(err)
+		}
+		issues, err := ValidateConfigStrict(ctx)
+		if err != nil {
+			t.Fatalf("ValidateConfigStrict err: %v", err)
+		}
+		if len(issues) == 0 || !strings.Contains(strings.Join(issues, "\n"), "GenerateConfigDefines") {
+			t.Fatalf("ValidateConfigStrict issues = %v, want GenerateConfigDefines failure", issues)
+		}
+
+		badMacro = false
+		dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build", "k1")}
+		bctx, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
+		if err != nil {
+			t.Fatalf("DeclareTargets valid macro err: %v", err)
+		}
+		if defs := bctx.GetTargets()["app"].Defines(); len(defs) != 0 {
+			t.Fatalf("declarative target defines = %v, want empty", defs)
+		}
+	})
 }

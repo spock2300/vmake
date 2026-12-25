@@ -159,58 +159,15 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		return nil, fmt.Errorf("project dependency graph is not initialized")
 	}
 	opts.Inspect.deferHostCompiler = opts.IncludeTargets
-	isMulti := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
-	if !isMulti {
-		if len(opts.Units) > 0 {
-			return nil, ErrUnitFilterSingleUnit
-		}
-		insp, err := InspectWithOptions(ctx, opts.Inspect)
-		if err != nil {
-			return nil, err
-		}
-		insp.targetsDeclared = opts.IncludeTargets
-		if opts.IncludeTargets && len(ctx.facts().kconfigs) > 0 {
-			claims := make(kconfigPlan)
-			if err := claims.addUnit(config.DefaultUnitName, ctx, nil, insp.Needed()); err != nil {
-				return nil, err
-			}
-			ctx.kconfigPlan = claims
-		}
-		g, gErr := BuildUnifiedGraph(ctx, insp, GraphOptions{
-			IncludeAll:     opts.Inspect.IncludeAll,
-			DeclareTargets: opts.IncludeTargets,
-		})
-		if errors.Is(gErr, errInspectHostBinding) || isReadOnlyScriptViolation(gErr) {
-			return nil, gErr
-		}
-		if attachErr := insp.AttachGraph(ctx, g, gErr, opts.AuditBoundaries); attachErr != nil {
-			return nil, attachErr
-		}
-		if visErr := insp.evaluateVisibility(ctx, config.DefaultUnitName, opts.IncludeTargets); visErr != nil {
-			return nil, visErr
-		}
-		ui := &UnitInspection{
-			Name:       config.DefaultUnitName,
-			Install:    true,
-			Roots:      insp.GraphRoots(),
-			Ctx:        ctx,
-			Inspection: insp,
-		}
-		res := newProjectInspection(ctx, ctx.ResolvedConfig, false, insp.Root, opts.Inspect, 1)
-		res.Containers = insp.Containers()
-		res.Units = append(res.Units, ui)
-		res.UnitMap[config.DefaultUnitName] = ui
-		return res, nil
+	if opts.Inspect.Overrides == nil {
+		opts.Inspect.Overrides = ctx.Workspace().AppliedOverrides()
 	}
 
-	plan, err := buildMultiUnitPlanLazy(ctx, BuildOptions{
-		Units:     opts.Units,
-		Overrides: opts.Overrides,
-	}, opts.Inspect.toolchainAccess(), true)
+	plan, err := buildInspectPlan(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	if (!opts.IncludeTargets && !plan.hasConfigDeps) || opts.Inspect.StaticReadiness {
+	if plan.MultiUnit && ((!opts.IncludeTargets && !plan.hasConfigDeps) || opts.Inspect.StaticReadiness) {
 		for _, uName := range plan.Resolved.UnitOrder {
 			if _, err := plan.ensureEvaluatedUnit(uName); err != nil {
 				return nil, err
@@ -225,7 +182,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		}
 		uInsp, err := inspectWithSession(u.Ctx, u.Prelude, opts.Inspect, plan.Session)
 		if err != nil {
-			return nil, fmt.Errorf("unit %q: %w", u.Name, err)
+			return nil, plan.unitError(u.Name, err)
 		}
 		uInsp.targetsDeclared = opts.IncludeTargets
 		unitInsps[u.Name] = uInsp
@@ -276,7 +233,7 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 	}
 
 	unionNeeded := make(NeededSet)
-	res := newProjectInspection(ctx, plan.Resolved, true, root, opts.Inspect, len(plan.Active))
+	res := newProjectInspection(ctx, plan.Resolved, plan.MultiUnit, root, opts.Inspect, len(plan.Active))
 	res.InactiveUnits = append([]string(nil), plan.Inactive...)
 	res.plan = plan
 	res.declarator = decl
@@ -313,10 +270,14 @@ func InspectProject(ctx *RuntimeContext, opts ProjectInspectOptions) (*ProjectIn
 		}
 		deps := append([]string(nil), unitDeps[uName]...)
 		slices.Sort(deps)
+		roots := append([]string(nil), u.Roots...)
+		if !plan.MultiUnit {
+			roots = uInsp.GraphRoots()
+		}
 		ui := &UnitInspection{
 			Name:       uName,
 			Install:    u.Install,
-			Roots:      append([]string(nil), u.Roots...),
+			Roots:      roots,
 			DependsOn:  deps,
 			Ctx:        u.Ctx,
 			Inspection: uInsp,

@@ -91,10 +91,10 @@ func benchSession(b *testing.B) (*ConfigSession, *api.Option) {
 	appCtx.Option("level").SetType(api.OptionString).SetDefault("low")
 	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
 	leaf := newConfigFile()
-	session := NewSession(SessionInput{
+	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
-		Options:  opts,
-		Scopes:   []WorkbenchScope{{Name: DefaultUnitName, Install: true, LeafConfig: leaf}},
+		Catalog:  &Catalog{Options: opts},
+		Scopes:   []ScopeSpec{{Name: DefaultUnitName, Install: true, LeafConfig: leaf}},
 	})
 	return session, appCtx.GetOptions()["level"]
 }

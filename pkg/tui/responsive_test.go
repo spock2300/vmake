@@ -44,11 +44,23 @@ func TestRenderedUnitSelectionSavesOnlyClickedScope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wb := &config.Workbench{Resolved: r, LeafConfig: r.Leaf, MultiUnit: true, GlobalOptions: map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)}}
-			for _, unit := range r.Units {
-				wb.Scopes = append(wb.Scopes, config.WorkbenchScope{Name: unit.Name, LeafConfig: unit.Leaf, Inherited: unit.Inherited})
+			spec := config.SessionSpec{
+				Resolved:  r,
+				BaseLeaf:  r.Leaf,
+				MultiUnit: true,
+				Catalog:   &config.Catalog{GlobalOptions: map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)}},
 			}
-			m := NewModel(Input{Workbench: wb, WorkDir: root, Save: func(res *ConfigResult) error { _, err := res.Commit(config.PublishFile); return err }})
+			for _, unit := range r.Units {
+				spec.Scopes = append(spec.Scopes, config.ScopeSpec{Name: unit.Name, LeafConfig: unit.Leaf, Inherited: unit.Inherited})
+			}
+			m := NewModel(Input{
+				Session: config.NewSession(spec),
+				WorkDir: root,
+				Save: func(res *ConfigResult) error {
+					_, err := res.Commit(config.PublishFile)
+					return err
+				},
+			})
 			m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 			m.Update(keyRunes("u"))
 			m.Update(tea.KeyMsg{Type: tea.KeyEnd})
@@ -90,13 +102,19 @@ func TestRenderedUnitSelectionSavesOnlyClickedScope(t *testing.T) {
 }
 
 func TestActiveScopeAlwaysVisible(t *testing.T) {
-	wb := &config.Workbench{MultiUnit: true, GlobalOptions: map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)}, ConfigFile: strings.Repeat("目录/", 30) + "board.json"}
+	spec := config.SessionSpec{
+		MultiUnit: true,
+		Catalog: &config.Catalog{
+			GlobalOptions: map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)},
+			ConfigFile:    strings.Repeat("目录/", 30) + "board.json",
+		},
+	}
 	for i := 1; i <= 12; i++ {
-		wb.Scopes = append(wb.Scopes, config.WorkbenchScope{Name: fmt.Sprintf("control_processor_%02d", i)})
+		spec.Scopes = append(spec.Scopes, config.ScopeSpec{Name: fmt.Sprintf("control_processor_%02d", i)})
 	}
 	for _, lang := range []language{languageEnglish, languageChinese} {
 		for _, size := range [][2]int{{50, 8}, {60, 8}, {80, 24}, {100, 30}, {120, 32}, {160, 45}} {
-			m := NewModel(Input{Workbench: wb, WorkDir: strings.Repeat("工作目录/", 60)})
+			m := NewModel(Input{Session: config.NewSession(spec), WorkDir: strings.Repeat("工作目录/", 60)})
 			m.language = lang
 			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			m.Update(keyRunes("6"))

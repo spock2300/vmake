@@ -47,7 +47,7 @@ func TestSaveConflictRequiresConfirmedReload(t *testing.T) {
 		if calls == 1 {
 			return Input{}, errors.New("invalid config")
 		}
-		return Input{Workbench: &config.Workbench{ConfigFile: "fresh.json"}}, nil
+		return Input{Session: config.NewSession(config.SessionSpec{Catalog: &config.Catalog{ConfigFile: "fresh.json"}})}, nil
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	m.Update(keyRunes("l"))
@@ -60,7 +60,7 @@ func TestSaveConflictRequiresConfirmedReload(t *testing.T) {
 	}
 	m.Update(keyRunes("l"))
 	m.Update(keyRunes("y"))
-	if calls != 2 || m.configFile != "fresh.json" || m.sess() == old {
+	if calls != 2 || m.catalog().ConfigFile != "fresh.json" || m.sess() == old {
 		t.Fatal("did not reload")
 	}
 }

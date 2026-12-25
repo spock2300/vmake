@@ -16,14 +16,21 @@ type commandSession struct {
 	storageRoot    string
 }
 
-func newCommandSession() *commandSession {
+func (app *cliApp) newCommandSession() *commandSession {
 	return &commandSession{
-		setFlags:       ephemeralSetFlags,
-		units:          append([]string(nil), unitFilterFlags...),
-		locked:         lockedFlag,
-		offline:        offlineFlag,
-		configSelector: configFlag,
+		setFlags:       append([]string(nil), app.ephemeralSetFlags...),
+		units:          append([]string(nil), app.unitFilterFlags...),
+		locked:         app.lockedFlag,
+		offline:        app.offlineFlag,
+		configSelector: app.configFlag,
 	}
+}
+
+func (app *cliApp) effectiveCommandSession() *commandSession {
+	if app.session != nil {
+		return app.session
+	}
+	return app.newCommandSession()
 }
 
 func (s *commandSession) storageLocksAt(root string) *storage.Session {

@@ -10,11 +10,6 @@ import (
 	"github.com/spock2300/vmake/pkg/repo"
 )
 
-var (
-	repoAddNative    bool
-	repoTrustURLFlag string
-)
-
 func (app *cliApp) newRepoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "repo",
@@ -33,6 +28,7 @@ func (app *cliApp) newRepoCmd() *cobra.Command {
 }
 
 func (app *cliApp) newRepoAddCmd() *cobra.Command {
+	var addNative bool
 	cmd := &cobra.Command{
 		Use:   "add <name> <git-url-or-template>",
 		Short: "Add a package repository",
@@ -43,7 +39,7 @@ func (app *cliApp) newRepoAddCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			name, url := args[0], args[1]
 			mgr := repo.NewRepoManager(getReposDir())
-			if repoAddNative {
+			if addNative {
 				fatalErr(mgr.AddNative(name, url))
 				app.printf("Added native repository '%s' with URL template '%s'\n", name, repo.RedactURL(url))
 			} else {
@@ -59,11 +55,12 @@ func (app *cliApp) newRepoAddCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().BoolVarP(&repoAddNative, "native", "n", false, "add a native repository (URL template with {name} placeholder)")
+	cmd.Flags().BoolVarP(&addNative, "native", "n", false, "add a native repository (URL template with {name} placeholder)")
 	return cmd
 }
 
 func (app *cliApp) newRepoTrustCmd() *cobra.Command {
+	var trustURL string
 	cmd := &cobra.Command{
 		Use:   "trust <name>",
 		Short: "Trust a repository and its future updates",
@@ -73,13 +70,13 @@ func (app *cliApp) newRepoTrustCmd() *cobra.Command {
 				fatalErr(app.addTrustedRepo(args[0]))
 				return
 			}
-			if strings.TrimSpace(repoTrustURLFlag) == "" {
+			if strings.TrimSpace(trustURL) == "" {
 				fatalErr(fmt.Errorf("--url requires a non-empty repository origin URL or native URL template"))
 			}
-			fatalErr(app.addTrustedRepoWithURL(args[0], repoTrustURLFlag))
+			fatalErr(app.addTrustedRepoWithURL(args[0], trustURL))
 		},
 	}
-	cmd.Flags().StringVar(&repoTrustURLFlag, "url", "", "URL or native URL template for a repository declared in vmake.json")
+	cmd.Flags().StringVar(&trustURL, "url", "", "URL or native URL template for a repository declared in vmake.json")
 	cmd.ValidArgsFunction = completeRepoName
 	return cmd
 }

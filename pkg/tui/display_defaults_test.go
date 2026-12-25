@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/config"
 )
 
 func newGlobalModel(t *testing.T, toolchainName string, configure func(ctx *api.ConfigContext)) *Model {
@@ -22,12 +24,14 @@ func TestDisplayDefaultsFillUnsetGlobalOptions(t *testing.T) {
 		cfg.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString)
 		cfg.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	})
-	m.ed().DisplayDefaults = func(name string) map[string]any {
-		if name != "arm-toolchain" {
-			return nil
-		}
-		return map[string]any{api.TargetOSOptionName: "none", api.TargetTripleOptionName: "arm-none-eabi"}
-	}
+	m.sess().SetPorts(config.Ports{
+		LookupToolchain: func(name string) config.ToolchainInfo {
+			if name != "arm-toolchain" {
+				return config.ToolchainInfo{}
+			}
+			return config.ToolchainInfo{TargetOS: "none", TargetTriple: "arm-none-eabi"}
+		},
+	})
 
 	if got := m.getValue(api.TargetOSOptionName); got != "none" {
 		t.Errorf("displayed target_os = %v, want toolchain default", got)
@@ -70,12 +74,14 @@ func TestDisplayDefaultsIgnoreStoredEmptyValues(t *testing.T) {
 	model := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", "arm-toolchain", cfg.GetOptions(), map[string]any{api.TargetTripleOptionName: ""}, nil)
 	model.selectedPkg = GlobalPkgName
 	model.buildOptionItems()
-	model.ed().DisplayDefaults = func(name string) map[string]any {
-		if name != "arm-toolchain" {
-			return nil
-		}
-		return map[string]any{api.TargetTripleOptionName: "arm-none-eabi"}
-	}
+	model.sess().SetPorts(config.Ports{
+		LookupToolchain: func(name string) config.ToolchainInfo {
+			if name != "arm-toolchain" {
+				return config.ToolchainInfo{}
+			}
+			return config.ToolchainInfo{TargetTriple: "arm-none-eabi"}
+		},
+	})
 	if got := model.getValue(api.TargetTripleOptionName); got != "arm-none-eabi" {
 		t.Errorf("stored empty value should display the toolchain default: %v", got)
 	}
@@ -88,12 +94,14 @@ func TestDisplayDefaultsUnchangedEditIsNoOp(t *testing.T) {
 	m := newGlobalModel(t, "arm-toolchain", func(cfg *api.ConfigContext) {
 		cfg.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	})
-	m.ed().DisplayDefaults = func(name string) map[string]any {
-		if name != "arm-toolchain" {
-			return nil
-		}
-		return map[string]any{api.TargetTripleOptionName: "arm-none-eabi"}
-	}
+	m.sess().SetPorts(config.Ports{
+		LookupToolchain: func(name string) config.ToolchainInfo {
+			if name != "arm-toolchain" {
+				return config.ToolchainInfo{}
+			}
+			return config.ToolchainInfo{TargetTriple: "arm-none-eabi"}
+		},
+	})
 
 	m.editing = true
 	m.editInput = "arm-none-eabi"
@@ -130,9 +138,11 @@ func TestDisplayDefaultsRespectDeclaredDefaults(t *testing.T) {
 	m := newGlobalModel(t, "arm-toolchain", func(cfg *api.ConfigContext) {
 		cfg.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("riscv64-unknown-elf")
 	})
-	m.ed().DisplayDefaults = func(string) map[string]any {
-		return map[string]any{api.TargetTripleOptionName: "arm-none-eabi"}
-	}
+	m.sess().SetPorts(config.Ports{
+		LookupToolchain: func(string) config.ToolchainInfo {
+			return config.ToolchainInfo{TargetTriple: "arm-none-eabi"}
+		},
+	})
 	if got := m.getValue(api.TargetTripleOptionName); got != "riscv64-unknown-elf" {
 		t.Errorf("declared default should win: %v", got)
 	}
@@ -147,12 +157,14 @@ func TestDisplayDefaultsResetDoesNotPersistPlaceholder(t *testing.T) {
 	m := newGlobalModel(t, "arm-toolchain", func(cfg *api.ConfigContext) {
 		cfg.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
 	})
-	m.ed().DisplayDefaults = func(name string) map[string]any {
-		if name != "arm-toolchain" {
-			return nil
-		}
-		return map[string]any{api.TargetTripleOptionName: "arm-none-eabi"}
-	}
+	m.sess().SetPorts(config.Ports{
+		LookupToolchain: func(name string) config.ToolchainInfo {
+			if name != "arm-toolchain" {
+				return config.ToolchainInfo{}
+			}
+			return config.ToolchainInfo{TargetTriple: "arm-none-eabi"}
+		},
+	})
 
 	m.resetOption(api.TargetTripleOptionName)
 	if m.ed().IsExplicit("", api.TargetTripleOptionName) {

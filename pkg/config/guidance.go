@@ -54,25 +54,44 @@ type Analysis struct {
 	Suggestions []Suggestion   `json:"suggestions,omitempty"`
 }
 type guidedEdit struct {
-	before *ConfigFile
-	edits  []Edit
+	before           *ConfigFile
+	beforeSuperseded map[string]bool
+	edits            []Edit
+}
+
+type ToggleOutcome uint8
+
+const (
+	ToggleApplied ToggleOutcome = iota
+	ToggleMandatory
+	ToggleNeedsChoice
+)
+
+type ToggleResult struct {
+	Outcome    ToggleOutcome
+	Analysis   Analysis
+	Suggestion Suggestion
 }
 
 func (s *ConfigSession) Snapshot() *ConfigSession {
 	copy := *s
+	copy.lastDraftValid = false
 	copy.scopes = nil
 	copy.scopeMap = make(map[string]*ScopeSession, len(s.scopes))
 	for _, u := range s.scopes {
 		v := *u
 		v.parent = &copy
 		v.undo = nil
+		v.explainView = ExplanationView{}
 		v.draftLeaf = u.draftLeaf.Clone()
+		v.overrideCfg = u.overrideCfg.Clone()
 		v.inheritedTiers = cloneConfigTiers(u.inheritedTiers)
 		v.inheritedCfg = u.inheritedCfg.Clone()
 		v.consumers = slices.Clone(u.consumers)
 		v.initialPresets = maps.Clone(u.initialPresets)
 		v.initialKConfigText = maps.Clone(u.initialKConfigText)
 		v.kconfigDraft = maps.Clone(u.kconfigDraft)
+		v.supersededOverrides = maps.Clone(u.supersededOverrides)
 		v.captureErrors = maps.Clone(u.captureErrors)
 		v.changes = slices.Clone(u.changes)
 		copy.scopes = append(copy.scopes, &v)
@@ -188,13 +207,11 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan, evidence *attribut
 	snap := u.parent.Snapshot()
 	v := snap.Scope(u.name)
 	for _, e := range p {
-		if validate := v.parent.validateEdit; validate != nil {
-			if err := validate(e.Package, e.Option, e.Value); err != nil {
-				result.Blocked = v.parent.diagnostic(err.Error())
-				return result, nil
-			}
+		if err := v.parent.ValidateHostOption(e.Package, e.Option, e.Value); err != nil {
+			result.Blocked = v.parent.diagnostic(err.Error())
+			return result, nil
 		}
-		v.draftLeaf.SetOption(e.Package, e.Option, e.Value)
+		v.setGuidedOption(e.Package, e.Option, e.Value)
 	}
 	err := v.evaluateTrial()
 	result.Impact = v.impactFrom(u)
@@ -231,14 +248,17 @@ func (u *ScopeSession) trial(pkg string, active bool, p plan, evidence *attribut
 	return result, v
 }
 func (u *ScopeSession) evaluateTrial() error {
+	u.reeval()
 	if err := u.parent.CaptureError(); err != nil {
 		return err
 	}
-	u.lastPreviewInput = nil
-	prev, ok := u.RefreshPreview()
-	if !ok || prev.ActivePackages == nil {
-		if prev.Err != nil {
-			return prev.Err
+	err := u.parent.RefreshDraft(false)
+	if err != nil || !u.PreviewAvailable() {
+		if u.previewFailure != nil {
+			return u.previewFailure
+		}
+		if err != nil {
+			return err
 		}
 		return fmt.Errorf("configuration preview unavailable")
 	}
@@ -259,6 +279,9 @@ func (u *ScopeSession) publishTrial(v *ScopeSession) {
 	v.parent = parent
 	*u = *v
 	u.parent.revision = nextDraftRevision()
+	u.parent.lastDraftValid = false
+	_ = u.parent.RefreshDraft(true)
+	u.explainView.Refresh(u)
 }
 func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err error) {
 	defer func() {
@@ -272,7 +295,7 @@ func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err er
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if s.check == nil {
+	if s.ports.CheckDraft == nil {
 		return nil, fmt.Errorf("strict configuration check unavailable")
 	}
 	for _, u := range s.scopes {
@@ -280,19 +303,14 @@ func (s *ConfigSession) CheckDraft(ctx context.Context) (issues []string, err er
 			return nil, fmt.Errorf("%s: %s", u.name, u.disabledReason)
 		}
 	}
-	snapshot := s.Snapshot()
-	leaf, err := snapshot.Commit(nil)
+	if err := s.CaptureError(); err != nil {
+		return nil, err
+	}
+	next, err := s.draftResolved()
 	if err != nil {
 		return nil, err
 	}
-	next := snapshot.resolved
-	if next == nil {
-		if snapshot.multiUnit {
-			return nil, fmt.Errorf("missing resolved units")
-		}
-		next = &ResolvedProjectConfig{Leaf: leaf, Units: []*ResolvedUnit{{Name: DefaultUnitName, Install: true, Config: snapshot.Active().MergedDraftConfig()}}}
-	}
-	issues, err = s.check(ctx, next)
+	issues, err = s.ports.CheckDraft(ctx, next, CheckStrict)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -359,7 +377,11 @@ func (u *ScopeSession) ApplySuggestion(sug Suggestion) error {
 			return fmt.Errorf("strict check changed: %s", strings.Join(issues, "; "))
 		}
 	}
-	v.undo = &guidedEdit{before: u.draftLeaf.Clone(), edits: slices.Clone(sug.Edits)}
+	v.undo = &guidedEdit{
+		before:           u.draftLeaf.Clone(),
+		beforeSuperseded: maps.Clone(u.supersededOverrides),
+		edits:            slices.Clone(sug.Edits),
+	}
 	u.publishTrial(v)
 	return nil
 }
@@ -371,9 +393,15 @@ func (u *ScopeSession) UndoSuggestion() error {
 	snap := u.parent.Snapshot()
 	v := snap.Scope(u.name)
 	for _, e := range undo.edits {
-		val, exp, _ := leafKeyState(v.draftLeaf, e.Package, e.Option)
+		cfgPkg := normalizeScopePkg(e.Package)
+		val, exp, _ := leafKeyState(v.draftLeaf, cfgPkg, e.Option)
 		if exp && SameValue(val, e.Value) {
-			applyDraftLeafKey(v.draftLeaf, "", undo.before, e.Package, e.Option)
+			applyDraftLeafKey(v.draftLeaf, "", undo.before, cfgPkg, e.Option)
+			if undo.beforeSuperseded[FormatOptionKey("", cfgPkg, e.Option)] {
+				v.markOverrideSuperseded(cfgPkg, e.Option)
+			} else if len(v.supersededOverrides) > 0 {
+				delete(v.supersededOverrides, FormatOptionKey("", cfgPkg, e.Option))
+			}
 			continue
 		}
 		return fmt.Errorf("cannot undo: %s:%s has changed", e.Package, e.Option)
@@ -383,4 +411,97 @@ func (u *ScopeSession) UndoSuggestion() error {
 	}
 	u.publishTrial(v)
 	return nil
+}
+
+func (u *ScopeSession) TogglePackage(ctx context.Context, pkg string) (ToggleResult, error) {
+	if u == nil || pkg == "" || pkg == GlobalScope {
+		return ToggleResult{Outcome: ToggleMandatory}, nil
+	}
+	if u.Catalog().Dependencies == nil || u.PackageActivity(pkg) == PackageMandatory {
+		return ToggleResult{Outcome: ToggleMandatory}, nil
+	}
+	wantActive := !u.preview.ActivePackages[pkg]
+	analysis, err := u.Analyze(ctx, pkg, wantActive)
+	if err != nil {
+		return ToggleResult{}, err
+	}
+	if analysis.Status == StatusManual {
+		return ToggleResult{Outcome: ToggleMandatory, Analysis: analysis}, nil
+	}
+	if sug, ok := u.uniqueDirectSuggestion(pkg, wantActive, analysis); ok {
+		if err := u.ApplySuggestion(sug); err != nil {
+			return ToggleResult{}, err
+		}
+		return ToggleResult{Outcome: ToggleApplied, Analysis: analysis, Suggestion: sug}, nil
+	}
+	return ToggleResult{Outcome: ToggleNeedsChoice, Analysis: analysis}, nil
+}
+
+func (u *ScopeSession) uniqueDirectSuggestion(pkg string, wantActive bool, analysis Analysis) (Suggestion, bool) {
+	if analysis.Status != StatusSuggestions {
+		return Suggestion{}, false
+	}
+	var unblocked []Suggestion
+	for _, s := range analysis.Suggestions {
+		if s.Blocked == "" {
+			unblocked = append(unblocked, s)
+		}
+	}
+	if wantActive && len(unblocked) > 1 {
+		var selfOnly []Suggestion
+		for _, s := range unblocked {
+			if len(s.Impact.Removed) == 0 && len(s.Impact.Added) == 1 && s.Impact.Added[0] == pkg {
+				selfOnly = append(selfOnly, s)
+			}
+		}
+		if len(selfOnly) == 1 {
+			unblocked = selfOnly
+		}
+	}
+	if len(unblocked) != 1 {
+		return Suggestion{}, false
+	}
+	sug := unblocked[0]
+	if sug.Impact.Before.Chip != sug.Impact.After.Chip || sug.Impact.Before.Toolchain != sug.Impact.After.Toolchain {
+		return Suggestion{}, false
+	}
+	if wantActive {
+		if len(sug.Impact.Removed) > 0 {
+			return Suggestion{}, false
+		}
+	} else {
+		if len(sug.Impact.Added) > 0 {
+			return Suggestion{}, false
+		}
+		callers := make(map[string]bool)
+		for _, e := range sug.Edits {
+			callers[e.Package] = true
+		}
+		if len(callers) > 1 {
+			return Suggestion{}, false
+		}
+		owned := u.activeSubtreeOf(pkg)
+		for _, rem := range sug.Impact.Removed {
+			if !owned[rem] {
+				return Suggestion{}, false
+			}
+		}
+	}
+	return sug, true
+}
+
+func (u *ScopeSession) activeSubtreeOf(pkg string) map[string]bool {
+	out := map[string]bool{pkg: true}
+	activeDeps := u.preview.ActiveDeps
+	queue := []string{pkg}
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		for _, dep := range activeDeps[cur] {
+			if !out[dep] {
+				out[dep] = true
+				queue = append(queue, dep)
+			}
+		}
+	}
+	return out
 }

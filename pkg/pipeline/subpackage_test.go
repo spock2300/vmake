@@ -307,7 +307,7 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 				buildCtx.GenerateConfigDefines()
 			}
 			buildCtx.ImportConfig("//lib")
-			applyBuildContextConfig(buildCtx, node, s.ctx, tool, allBuildCtxs)
+			applyBuildContextConfig(buildCtx, node, s.ctx, tool, allBuildCtxs, true)
 
 			if got := buildCtx.ImportConfigs(); !reflect.DeepEqual(got, []string{lib}) {
 				t.Fatalf("import configs = %v, want [%s]", got, lib)

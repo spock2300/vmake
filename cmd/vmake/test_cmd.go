@@ -38,7 +38,7 @@ signaled test exits 1; interrupting vmake with SIGINT/SIGTERM exits 130/143.`,
 			return app.runTest(cmd, testTimeout)
 		},
 	}
-	addCommonBuildFlags(cmd)
+	app.addCommonBuildFlags(cmd)
 	addTargetFilterFlags(cmd)
 	cmd.Flags().DurationVar(&testTimeout, "test-timeout", 0, "per-test execution timeout (e.g. 60s, 2m; 0 uses per-target SetTestTimeout or unlimited)")
 	return cmd
@@ -63,22 +63,14 @@ func (app *cliApp) runTest(cmd *cobra.Command, testTimeout time.Duration) error 
 			}
 			return err
 		}
-		overrides, err := app.currentBuildOverrides()
-		if err != nil {
-			if bindErr := report.Bind(reportFacts(ctx, nil)); bindErr != nil {
-				return bindErr
-			}
-			return err
-		}
 		opts := BuildOptions{
 			IncludeTests: true,
-			Jobs:         jobsFlag,
-			KeepGoing:    keepGoingFlag,
-			Explain:      explainFlag,
+			Jobs:         app.jobsFlag,
+			KeepGoing:    app.keepGoingFlag,
+			Explain:      app.explainFlag,
 			Units:        append([]string(nil), app.currentCommandSession().units...),
 			Packages:     packages,
 			Targets:      targets,
-			Overrides:    overrides,
 		}
 		prepared, err := pipeline.PrepareBuild(ctx, opts)
 		if err != nil {
@@ -101,7 +93,7 @@ func (app *cliApp) runTest(cmd *cobra.Command, testTimeout time.Duration) error 
 			return err
 		}
 		tests, err := pipeline.RunAllTestsWithOptions(ctx.Context, result, pipeline.TestRunOptions{
-			Jobs:    jobsFlag,
+			Jobs:    app.jobsFlag,
 			Timeout: testTimeout,
 		})
 		report.SetTestResults(reportTestFacts(tests))

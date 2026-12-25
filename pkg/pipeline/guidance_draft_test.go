@@ -172,7 +172,7 @@ func TestGuidanceInvalidOptionImpact(t *testing.T) {
 	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	u := config.NewSession(ctx.Workspace().Workbench().SessionInput()).Active()
+	u := ctx.Workspace().InteractiveSession().Active()
 	if changes := u.DraftImpact().Options; len(changes) != 0 {
 		t.Fatalf("unexpected change: %+v", changes)
 	}

@@ -3,25 +3,30 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	exec "github.com/spock2300/vmake/internal/exec"
 	quietpkg "github.com/spock2300/vmake/internal/quiet"
+	"github.com/spock2300/vmake/internal/storage"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	"github.com/spock2300/vmake/pkg/config"
+	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-// inspectionRequest is the project the command inspects plus how quiet the
-// preamble should be. Project fields live in projectOptions so the request can
-// express everything openProject accepts.
 type inspectionRequest struct {
 	project         projectOptions
 	quiet           bool
 	execQuiet       bool
+	silenceStdout   bool
+	silenceStderr   bool
+	discardLogs     bool
 	facts           bool
 	units           []string
 	includeAll      bool
@@ -35,9 +40,11 @@ type inspectionRequest struct {
 }
 
 type inspectionSession struct {
-	ctx     *RuntimeContext
-	project *pipeline.ProjectInspection
-	restore func()
+	ctx           *RuntimeContext
+	project       *pipeline.ProjectInspection
+	locks         *storage.Session
+	restoreOnce   sync.Once
+	restoreOutput func()
 }
 
 const (
@@ -47,9 +54,7 @@ const (
 )
 
 func openFailure(stage string, err error) *pipeline.InspectionFailure {
-	if local, ok := errors.AsType[*optionOverrideError](err); ok {
-		stage, err = stageOverride, local.err
-	} else if override, ok := errors.AsType[*pipeline.OverrideError](err); ok {
+	if override, ok := errors.AsType[*pipeline.OverrideError](err); ok {
 		stage, err = stageOverride, override.Err
 	}
 	kind := pipeline.Classify(err)
@@ -69,24 +74,80 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 	req.project.policy = &policy
 	req.project.skipGitignore = true
 	req.project.noStorageLocks = true
-	restore := quietpkg.ProbeScope(req.quiet, req.execQuiet)
+
+	restoreStdout := func() {}
+	if req.silenceStdout {
+		restoreStdout = quietpkg.SilenceStdout()
+	}
+	restoreStderr := func() {}
+	if req.silenceStderr {
+		restoreStderr = quietpkg.SilenceStderr()
+	}
+	origOut, origErr := app.stdout, app.stderr
+	if req.discardLogs {
+		vlog.SetOutput(io.Discard)
+		vlog.SetErrorOutput(io.Discard)
+		exec.SetOutput(io.Discard)
+		exec.SetErrorOutput(io.Discard)
+	}
+	restoreProbe := quietpkg.ProbeScope(req.quiet, req.execQuiet)
+	restoreAll := func() {
+		restoreProbe()
+		restoreStdout()
+		restoreStderr()
+		if req.discardLogs {
+			vlog.SetOutput(origOut)
+			vlog.SetErrorOutput(origErr)
+			exec.SetOutput(origOut)
+			exec.SetErrorOutput(origErr)
+		}
+	}
+
+	root := req.project.root
+	if root == "" {
+		resolvedRoot, err := app.resolveProjectRoot()
+		if err != nil {
+			restoreAll()
+			return nil, openFailure(stageOpen, err)
+		}
+		root = resolvedRoot
+		req.project.root = root
+	}
+
 	overrides := req.project.overrides
 	if overrides == nil {
 		var err error
-		overrides, err = parseInspectOverrides(app.currentCommandSession().setFlags)
+		overrides, err = pipeline.ParseEphemeralOverrides(app.ephemeralSetFlags)
 		if err != nil {
-			restore()
+			restoreAll()
 			return nil, openFailure(stageOverride, err)
 		}
 		req.project.overrides = overrides
 	}
+
+	var inspectLocks *storage.Session
+	if policy.ReadOnly {
+		var err error
+		inspectLocks, err = storage.Inspect(root)
+		if err != nil {
+			restoreAll()
+			return nil, openFailure(stageOpen, err)
+		}
+		req.project.locks = inspectLocks
+	}
+	abort := func(stage string, err error) (*inspectionSession, *pipeline.InspectionFailure) {
+		if inspectLocks != nil {
+			_ = inspectLocks.Close()
+		}
+		restoreAll()
+		return nil, openFailure(stage, err)
+	}
+
 	ctx, err := app.openProject(req.project)
 	if err != nil {
-		restore()
-		return nil, openFailure(stageOpen, err)
+		return abort(stageOpen, err)
 	}
-	root := ""
-	if ctx.Paths != nil {
+	if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
 		root = ctx.Paths.ProjectDir
 	}
 	readOnlyInspect := ctx.LockPolicy.ReadOnly
@@ -94,8 +155,7 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 		readOnlyInspect = *req.readOnlyInspect
 	}
 	proj, err := pipeline.InspectProject(ctx, pipeline.ProjectInspectOptions{
-		Units:     req.units,
-		Overrides: inspectOverridesToEphemeral(overrides),
+		Units: req.units,
 		Inspect: pipeline.InspectOptions{
 			FilterDeps:         true,
 			Facts:              req.facts,
@@ -106,29 +166,31 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 			PluginFlagsUnknown: app.pluginFlagsUnknown,
 			BuildReport:        buildreport.ReportPath(root),
 			TestReport:         buildreport.TestReportPath(root),
-			Overrides:          inspectOverrideValues(overrides),
+			Overrides:          ctx.Workspace().AppliedOverrides(),
 		},
 		IncludeTargets:  req.includeTargets,
 		AuditBoundaries: req.auditBoundaries,
 	})
 	if err != nil {
 		closeProject(ctx)
-		restore()
-		return nil, openFailure(stageInspect, err)
+		return abort(stageInspect, err)
 	}
 	if req.initializeRoot && inspectionRootHasMarker(root) {
 		if err := ensureGitignore(root); err != nil {
 			closeProject(ctx)
-			restore()
-			return nil, openFailure(stageInspect, err)
+			return abort(stageInspect, err)
 		}
 		if err := os.MkdirAll(filepath.Join(root, ".vmake"), 0755); err != nil {
 			closeProject(ctx)
-			restore()
-			return nil, openFailure(stageInspect, err)
+			return abort(stageInspect, err)
 		}
 	}
-	return &inspectionSession{ctx: ctx, project: proj, restore: restore}, nil
+	return &inspectionSession{
+		ctx:           ctx,
+		project:       proj,
+		locks:         inspectLocks,
+		restoreOutput: restoreAll,
+	}, nil
 }
 
 func inspectionRootHasMarker(root string) bool {
@@ -140,24 +202,21 @@ func inspectionRootHasMarker(root string) bool {
 	return false
 }
 
-func (s *inspectionSession) Close() {
-	if s != nil {
-		closeProject(s.ctx)
-		if s.restore != nil {
-			s.restore()
-		}
+func (s *inspectionSession) RestoreOutput() {
+	if s != nil && s.restoreOutput != nil {
+		s.restoreOnce.Do(s.restoreOutput)
 	}
 }
 
-func inspectOverridesToEphemeral(overrides []inspectOverride) []pipeline.EphemeralOverride {
-	if len(overrides) == 0 {
-		return nil
+func (s *inspectionSession) Close() {
+	if s != nil {
+		closeProject(s.ctx)
+		if s.locks != nil {
+			_ = s.locks.Close()
+			s.locks = nil
+		}
+		s.RestoreOutput()
 	}
-	out := make([]pipeline.EphemeralOverride, len(overrides))
-	for i, o := range overrides {
-		out[i] = pipeline.EphemeralOverride{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
-	}
-	return out
 }
 
 func splitUnitQuery(raw string) (query, unitName string, err error) {

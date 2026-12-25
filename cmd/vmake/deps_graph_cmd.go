@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	quietpkg "github.com/spock2300/vmake/internal/quiet"
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
@@ -39,33 +38,15 @@ type depsCheckEnvelope struct {
 	Issues           []pipeline.GraphIssue `json:"issues"`
 }
 
-// openDepsInspection opens a deps inspection command's project with the shared
-// quiet and lock conventions: it silences the process streams while the project
-// is opened and returns the session with the function that restores them.
-// Callers restore before writing their output; project-root errors stay with
-// the caller, which owns their per-command reporting.
-func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []inspectOverride, req inspectionRequest, jsonOut, locked, offline bool) (*inspectionSession, func(), *pipeline.InspectionFailure) {
-	restoreStdout := quietpkg.SilenceStdout()
-	restoreStderr := func() {}
-	if jsonOut {
-		restoreStderr = quietpkg.SilenceStderr()
-	}
+func (app *cliApp) openDepsInspection(execution context.Context, root string, overrides []pipeline.EphemeralOverride, req inspectionRequest, jsonOut, locked, offline bool) (*inspectionSession, *pipeline.InspectionFailure) {
 	policy := lockPolicyFor(true, locked, offline)
 	req.project = projectOptions{execution: execution, root: root, policy: &policy, overrides: overrides, skipGitignore: true}
 	req.quiet = jsonOut || (!app.verbose && !app.veryVerbose)
 	req.execQuiet = req.quiet
+	req.silenceStdout = true
+	req.silenceStderr = jsonOut
 	req.facts = true
-	session, err := app.openInspection(req)
-	if err != nil {
-		restoreStdout()
-		restoreStderr()
-		return nil, nil, err
-	}
-	restore := func() {
-		restoreStdout()
-		restoreStderr()
-	}
-	return session, restore, nil
+	return app.openInspection(req)
 }
 
 type depsInspectFlags struct {
@@ -86,20 +67,20 @@ func (f *depsInspectFlags) bind(cmd *cobra.Command, withUnits bool, setUsage str
 	}
 }
 
-func (f *depsInspectFlags) parseOverrides() ([]inspectOverride, error) {
-	overrides, err := parseInspectOverrides(f.setFlags)
+func (f *depsInspectFlags) parseOverrides() ([]pipeline.EphemeralOverride, error) {
+	overrides, err := pipeline.ParseEphemeralOverrides(f.setFlags)
 	if err != nil {
 		return nil, &usageError{err: err}
 	}
 	return overrides, nil
 }
 
-func (app *cliApp) runDepsInspection(execution context.Context, overrides []inspectOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*pipeline.ProjectInspection) error) error {
-	root, err := resolveProjectRoot()
+func (app *cliApp) runDepsInspection(execution context.Context, overrides []pipeline.EphemeralOverride, units []string, includeAll, jsonOut, locked, offline bool, render func(*pipeline.ProjectInspection) error) error {
+	root, err := app.resolveProjectRoot()
 	if err != nil {
 		return err
 	}
-	session, restore, failure := app.openDepsInspection(execution, root, overrides, inspectionRequest{units: units, includeAll: includeAll, includeTargets: true}, jsonOut, locked, offline)
+	session, failure := app.openDepsInspection(execution, root, overrides, inspectionRequest{units: units, includeAll: includeAll, includeTargets: true}, jsonOut, locked, offline)
 	if failure != nil {
 		if failure.Kind == pipeline.FailureUsage {
 			return &usageError{err: failure}
@@ -107,7 +88,7 @@ func (app *cliApp) runDepsInspection(execution context.Context, overrides []insp
 		return failure
 	}
 	defer session.Close()
-	restore()
+	session.RestoreOutput()
 	return render(session.project)
 }
 
@@ -205,7 +186,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 			if err != nil {
 				return err
 			}
-			root, rootErr := resolveProjectRoot()
+			root, rootErr := app.resolveProjectRoot()
 			if rootErr != nil {
 				if !errors.Is(rootErr, errNotInProject) {
 					return rootErr
@@ -218,7 +199,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				return errNotInProject
 			}
 
-			session, restore, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, flags.jsonOut, flags.locked, flags.offline)
+			session, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, flags.jsonOut, flags.locked, flags.offline)
 			if failure != nil {
 				if failure.Kind == pipeline.FailureUsage {
 					return &usageError{err: failure}
@@ -230,7 +211,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 			}
 			defer session.Close()
 			report := session.project.CheckDeps()
-			restore()
+			session.RestoreOutput()
 			return finishDepsCheck(cmd.OutOrStdout(), flags.jsonOut, report)
 		},
 	}

@@ -253,9 +253,9 @@ func (s *search) condition(c ConditionReason, want bool, path []string) []plan {
 }
 func (u *ScopeSession) option(pkg, name string) *api.Option {
 	if pkg == "" {
-		return u.GlobalOptions[name]
+		return u.GlobalOptions()[name]
 	}
-	return u.Options[pkg][name]
+	return u.Options()[pkg][name]
 }
 
 func (s *search) paths(pkg string, active bool, path []string) []plan {
@@ -275,7 +275,7 @@ func (s *search) paths(pkg string, active bool, path []string) []plan {
 	if !active {
 		plans = []plan{{}}
 	}
-	for _, d := range u.parent.dependencies().incoming[pkg] {
+	for _, d := range u.Catalog().Dependencies().incoming[pkg] {
 		if !s.step() {
 			break
 		}

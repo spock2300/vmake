@@ -58,43 +58,6 @@ func isRealPackage(pkgName string) bool {
 	return pkgName != "" && pkgName != GlobalPkgName && !isSyntheticGroupPkg(pkgName)
 }
 
-func normalizeGraphDeps(packages []config.WorkbenchPackage, deps map[string][]string) map[string][]string {
-	out := make(map[string][]string, len(deps)+len(packages))
-	for _, pkg := range packages {
-		if pkg.Name != "" {
-			out[pkg.Name] = nil
-		}
-	}
-	for from, list := range deps {
-		if from == "" {
-			continue
-		}
-		seen := make(map[string]bool, len(list))
-		var clean []string
-		for _, to := range list {
-			if to == "" || to == from || seen[to] {
-				continue
-			}
-			seen[to] = true
-			clean = append(clean, to)
-		}
-		out[from] = clean
-	}
-	return out
-}
-
-func extractLocalPackages(packages []config.WorkbenchPackage) ([]string, map[string]bool) {
-	localSet := make(map[string]bool, len(packages))
-	localOrder := make([]string, 0, len(packages))
-	for _, pkg := range packages {
-		if pkg.Origin != api.SourceRemote && pkg.Name != "" && !localSet[pkg.Name] {
-			localSet[pkg.Name] = true
-			localOrder = append(localOrder, pkg.Name)
-		}
-	}
-	return localOrder, localSet
-}
-
 func computeDAGLayers(nodes []string, edges map[string][]string) map[string]int {
 	state := make(map[string]uint8, len(nodes))
 	postOrder := make([]string, 0, len(nodes))
@@ -200,10 +163,10 @@ func sortLocalTopological(localOrder []string, localSet map[string]bool, normDep
 	return sorted
 }
 
-func buildDepGraphWithGlobal(packages []config.WorkbenchPackage, deps map[string][]string, includeGlobal bool) []*TreeNode {
-	normDeps := normalizeGraphDeps(packages, deps)
+func buildDepGraphWithGlobal(packages []config.CatalogPackage, deps map[string][]string, includeGlobal bool) []*TreeNode {
+	normDeps := config.NormalizeCatalogDeps(packages, deps)
 
-	localOrder, localSet := extractLocalPackages(packages)
+	localOrder, localSet := config.ExtractLocalPackages(packages)
 	sortedLocals := sortLocalTopological(localOrder, localSet, normDeps, nil)
 
 	result := make([]*TreeNode, 0, 2+len(sortedLocals))
@@ -234,24 +197,25 @@ func buildDepGraphWithGlobal(packages []config.WorkbenchPackage, deps map[string
 	return result
 }
 
-func buildDepGraph(packages []config.WorkbenchPackage, deps map[string][]string) []*TreeNode {
+func buildDepGraph(packages []config.CatalogPackage, deps map[string][]string) []*TreeNode {
 	return buildDepGraphWithGlobal(packages, deps, true)
 }
 
 func (m *Model) buildScopeDepGraph() []*TreeNode {
+	cat := m.catalog()
 	sc := m.ed()
 	includeGlobal := sc == nil || !sc.CompilerIndependent()
 	if sc == nil || sc.AllowedPackages() == nil {
-		return buildDepGraphWithGlobal(m.packages, m.deps, includeGlobal)
+		return buildDepGraphWithGlobal(cat.Packages, cat.Deps, includeGlobal)
 	}
-	var filteredPkgs []config.WorkbenchPackage
-	for _, p := range m.packages {
+	var filteredPkgs []config.CatalogPackage
+	for _, p := range cat.Packages {
 		if sc.AllowsPackage(p.Name) {
 			filteredPkgs = append(filteredPkgs, p)
 		}
 	}
 	filteredDeps := make(map[string][]string)
-	for from, list := range m.deps {
+	for from, list := range cat.Deps {
 		if !sc.AllowsPackage(from) {
 			continue
 		}
@@ -267,6 +231,7 @@ func (m *Model) buildScopeDepGraph() []*TreeNode {
 }
 
 func (m *Model) knownPackagesForScope(sc *config.ScopeSession) []string {
+	cat := m.catalog()
 	seen := make(map[string]bool)
 	var out []string
 	add := func(name string) {
@@ -276,19 +241,19 @@ func (m *Model) knownPackagesForScope(sc *config.ScopeSession) []string {
 		seen[name] = true
 		out = append(out, name)
 	}
-	for _, name := range m.localPkgOrder {
+	for _, name := range cat.LocalPackages {
 		add(name)
 	}
-	for from, list := range m.deps {
+	for from, list := range cat.Deps {
 		add(from)
 		for _, to := range list {
 			add(to)
 		}
 	}
-	for pkg := range sc.Options {
+	for pkg := range sc.Options() {
 		add(pkg)
 	}
-	for pkg := range sc.KConfigs {
+	for pkg := range sc.KConfigs() {
 		add(pkg)
 	}
 	slices.Sort(out)
@@ -318,25 +283,10 @@ func (m *Model) isActivePkg(name string) bool {
 }
 
 func (m *Model) pkgState(name string) pkgState {
-	if name == GlobalPkgName || !m.activityKnown() {
+	if !isRealPackage(name) {
 		return pkgStateMandatory
 	}
-	if !m.isActivePkg(name) {
-		return pkgStateInactive
-	}
-	if m.guide.enabled {
-		if view := m.guide.explain[m.ed().Name()]; view != nil {
-			if view.IsUnconditionalActive(name) {
-				return pkgStateMandatory
-			}
-			return pkgStateActiveOptional
-		}
-		if m.ed().UnconditionalActivePackages()[name] {
-			return pkgStateMandatory
-		}
-		return pkgStateActiveOptional
-	}
-	return pkgStateMandatory
+	return m.ed().PackageActivity(name)
 }
 
 func (m *Model) isInactivePkg(name string) bool {
@@ -349,9 +299,9 @@ func (m *Model) isRootPkg(name string) bool {
 
 func (m *Model) hasPkgConfig(name string) bool {
 	if name == GlobalPkgName {
-		return len(m.ed().GlobalOptions) > 0
+		return len(m.ed().GlobalOptions()) > 0
 	}
-	return m.optCounts[name] > 0 || len(m.ed().KConfigs[name]) > 0
+	return m.optCounts[name] > 0 || len(m.ed().KConfigs()[name]) > 0
 }
 
 func (m *Model) pkgHasModified(pkgName string) bool {
@@ -366,9 +316,9 @@ func (m *Model) countVisibleOptions(pkgName string, pred func(name string, opt *
 	ed := m.ed()
 	var opts map[string]*api.Option
 	if pkgName == GlobalPkgName {
-		opts = ed.GlobalOptions
+		opts = ed.GlobalOptions()
 	} else if isRealPackage(pkgName) {
-		opts = ed.Options[pkgName]
+		opts = ed.Options()[pkgName]
 	} else {
 		return 0
 	}
@@ -457,12 +407,13 @@ func localPkgDisplayName(pkgName string) string {
 }
 
 func (m *Model) containerOf(pkgName string) string {
-	if m.pkgContainer != nil {
-		if c := m.pkgContainer[pkgName]; c != "" {
+	cat := m.catalog()
+	if cat.PackageContainer != nil {
+		if c := cat.PackageContainer[pkgName]; c != "" {
 			return c
 		}
 	}
-	if m.localPkgSet[pkgName] || api.IsLocalPackageID(pkgName) {
+	if cat.LocalPackageSet[pkgName] || api.IsLocalPackageID(pkgName) {
 		return api.LocalContainerID
 	}
 	root, _ := remoteRootAndRel(pkgName)
@@ -638,17 +589,18 @@ func (m *Model) buildContainerNode(containerID string, pkgs []string, remoteLaye
 }
 
 func (m *Model) buildWorkbenchTree() []*TreeNode {
+	cat := m.catalog()
 	prev := m.activePreview()
 	rootMap := make(map[string]bool, len(prev.Roots))
 	for _, r := range prev.Roots {
 		rootMap[r] = true
 	}
 
-	effectiveDeps := m.deps
+	effectiveDeps := cat.Deps
 	if len(prev.ActiveDeps) > 0 {
 		effectiveDeps = prev.ActiveDeps
 	}
-	sortedLocals := sortLocalTopological(m.localPkgOrder, m.localPkgSet, effectiveDeps, rootMap)
+	sortedLocals := sortLocalTopological(cat.LocalPackages, cat.LocalPackageSet, effectiveDeps, rootMap)
 
 	var result []*TreeNode
 	if m.ed() == nil || !m.ed().CompilerIndependent() {
@@ -690,7 +642,7 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	allPkgs := m.allKnownPackages()
 	byContainer := make(map[string][]string)
 	for _, name := range allPkgs {
-		if m.localPkgSet[name] {
+		if cat.LocalPackageSet[name] {
 			continue
 		}
 		if m.hideEmptyPkgs && !m.hasPkgConfig(name) {
@@ -701,7 +653,7 @@ func (m *Model) buildWorkbenchTree() []*TreeNode {
 	}
 
 	if len(byContainer) > 0 {
-		remoteLayer := computeAllPkgLayers(m.deps)
+		remoteLayer := computeAllPkgLayers(cat.Deps)
 		for _, cID := range slices.Sorted(maps.Keys(byContainer)) {
 			result = append(result, m.buildContainerNode(cID, byContainer[cID], remoteLayer))
 		}
@@ -825,7 +777,7 @@ func (m *Model) hasEagerEdge(fromPkg, toPkg string) bool {
 	if fromPkg == "" || toPkg == "" || fromPkg == toPkg {
 		return false
 	}
-	return slices.Contains(m.deps[fromPkg], toPkg)
+	return slices.Contains(m.catalog().Deps[fromPkg], toPkg)
 }
 
 func (m *Model) isEdgeActive(fromPkg, toPkg string) bool {
@@ -852,17 +804,18 @@ func (m *Model) egoGraphData() egoGraphView {
 			ActiveDownstream: -1,
 		}
 	}
+	cat := m.catalog()
 	focal := m.selectedPkg
 	if focal == "" && m.treeCursor >= 0 && m.treeCursor < len(m.flat) {
 		focal = m.flat[m.treeCursor].PkgName
 	}
 	allPkgs := m.allKnownPackages()
-	shortNames := disambiguatedPkgNames(allPkgs, m.localPkgSet)
+	shortNames := disambiguatedPkgNames(allPkgs, cat.LocalPackageSet)
 
 	makeNeighbor := func(pkg string, edgeActive bool) egoNeighbor {
 		lbl := shortNames[pkg]
 		if lbl == "" {
-			lbl = shortPkgDisplayName(pkg, m.localPkgSet)
+			lbl = shortPkgDisplayName(pkg, cat.LocalPackageSet)
 		}
 		return egoNeighbor{
 			PkgName:   pkg,
@@ -882,7 +835,7 @@ func (m *Model) egoGraphData() egoGraphView {
 				}
 				return 1
 			}
-			if locA, locB := m.localPkgSet[a.PkgName], m.localPkgSet[b.PkgName]; locA != locB && a.HasConfig == b.HasConfig {
+			if locA, locB := cat.LocalPackageSet[a.PkgName], cat.LocalPackageSet[b.PkgName]; locA != locB && a.HasConfig == b.HasConfig {
 				if locA {
 					return -1
 				}
@@ -904,7 +857,7 @@ func (m *Model) egoGraphData() egoGraphView {
 			roots = append(roots, makeNeighbor(r, m.isActivePkg(r)))
 		}
 		if len(roots) == 0 {
-			for _, p := range m.localPkgOrder {
+			for _, p := range cat.LocalPackages {
 				if m.isActivePkg(p) && m.hasPkgConfig(p) {
 					roots = append(roots, makeNeighbor(p, true))
 				}
@@ -956,7 +909,7 @@ func (m *Model) egoGraphData() egoGraphView {
 
 	seenDep := make(map[string]bool)
 	var deps []egoNeighbor
-	for _, list := range [2][]string{m.deps[focal], m.activePreview().ActiveDeps[focal]} {
+	for _, list := range [2][]string{cat.Deps[focal], m.activePreview().ActiveDeps[focal]} {
 		for _, d := range list {
 			if d != "" && d != focal && !seenDep[d] {
 				seenDep[d] = true
@@ -981,7 +934,7 @@ func (m *Model) egoGraphData() egoGraphView {
 		activeDep = wrapIndex(m.upEdgeIdx, len(deps))
 	}
 
-	focalLbl := cmp.Or(shortNames[focal], shortPkgDisplayName(focal, m.localPkgSet))
+	focalLbl := cmp.Or(shortNames[focal], shortPkgDisplayName(focal, cat.LocalPackageSet))
 	return egoGraphView{
 		FocalPkg:         focal,
 		FocalLabel:       focalLbl,

@@ -19,6 +19,7 @@ import (
 	"github.com/spock2300/vmake/internal/storage"
 	"github.com/spock2300/vmake/pkg/buildreport"
 	vlog "github.com/spock2300/vmake/pkg/log"
+	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 // runEnv selects the storage root and plugin loading of one invocation.
@@ -26,6 +27,7 @@ type runEnv struct {
 	VmakeDir    string
 	LoadPlugins bool
 	Stdin       io.Reader
+	Toolchains  *toolchain.Manager
 }
 
 // cliApp owns the state of one CLI invocation: the command tree built for it,
@@ -40,6 +42,7 @@ type cliApp struct {
 
 	loadPlugins        bool
 	pluginFlagsUnknown bool
+	toolchains         *toolchain.Manager
 
 	// session holds the flags and storage lifecycle of the running command.
 	// It is lazily created so helpers that only read flags still work when no
@@ -56,7 +59,25 @@ type cliApp struct {
 	quiet         bool
 	yesFlag       bool
 	scriptTimeout time.Duration
-	report        atomic.Pointer[buildreport.Report]
+
+	projectOverride   string
+	projectDir        string
+	configFlag        string
+	toolchainFlag     string
+	installFlag       bool
+	prefixFlag        string
+	installTypeFlag   string
+	manifestFlag      string
+	testsFlag         bool
+	jobsFlag          int
+	keepGoingFlag     bool
+	explainFlag       bool
+	lockedFlag        bool
+	offlineFlag       bool
+	ephemeralSetFlags []string
+	unitFilterFlags   []string
+
+	report atomic.Pointer[buildreport.Report]
 }
 
 // NewApp builds the command tree of one CLI invocation and binds its streams.
@@ -71,7 +92,13 @@ func NewApp(stdout, stderr io.Writer, env runEnv) *cliApp {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	app := &cliApp{stdin: stdin, stdout: stdout, stderr: stderr, loadPlugins: env.LoadPlugins}
+	app := &cliApp{
+		stdin:       stdin,
+		stdout:      stdout,
+		stderr:      stderr,
+		loadPlugins: env.LoadPlugins,
+		toolchains:  env.Toolchains,
+	}
 	resetProcessState(env)
 	vlog.SetOutput(stdout)
 	vlog.SetErrorOutput(stderr)
@@ -188,15 +215,22 @@ func (app *cliApp) preparePlugins(argv []string) {
 	}
 }
 
+func (app *cliApp) toolchainManager() *toolchain.Manager {
+	if app != nil && app.toolchains != nil {
+		return app.toolchains
+	}
+	return toolchain.GetManager()
+}
+
 func (app *cliApp) currentCommandSession() *commandSession {
 	if app.session == nil {
-		app.session = newCommandSession()
+		app.session = app.newCommandSession()
 	}
 	return app.session
 }
 
 func (app *cliApp) commandStorageLocks() *storage.Session {
-	return app.currentCommandSession().storageLocksAt(findProjectDir())
+	return app.currentCommandSession().storageLocksAt(app.findProjectDir())
 }
 
 func (app *cliApp) printf(format string, args ...any) {
@@ -238,7 +272,6 @@ func exitCodeForFailure(err error) int {
 // resetProcessState clears the remaining package-level state that is not yet
 // owned by cliApp: the process storage root and the log/exec verbosity.
 func resetProcessState(env runEnv) {
-	cachedProjectDir = ""
 	defaultVmakeDir = defaultVmakeHomeDir()
 	vmakeDir = resolveVmakeDir(env)
 	resetTrustAllWarning()

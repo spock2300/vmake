@@ -287,7 +287,7 @@ func TestConfigSaveRejectsChangedBasis(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := &RuntimeContext{Config: r.Leaf, ResolvedConfig: r, WorkDir: root, ConfigPath: leaf}
-			s := config.NewSession(config.SessionInput{MultiUnit: true, Resolved: r, Scopes: []config.WorkbenchScope{{Name: "app", LeafConfig: r.UnitMap["app"].Leaf}}})
+			s := config.NewSession(config.SessionSpec{MultiUnit: true, Resolved: r, Scopes: []config.ScopeSpec{{Name: "app", LeafConfig: r.UnitMap["app"].Leaf}}})
 			s.SetDescription("draft")
 			if name == "local" {
 				writeExtensionFile(t, config.LocalPath(root), `{"config":"board"}`)
@@ -321,7 +321,7 @@ func TestConfigTUISavesOnlySelectedFileSparsely(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := &RuntimeContext{Config: r.Units[0].Config, ConfigPath: path, ResolvedConfig: r}
-	sess := config.NewSession(config.SessionInput{Resolved: r})
+	sess := config.NewSession(config.SessionSpec{Resolved: r})
 	sess.SetDescription("Board A 调试配置")
 	u := sess.Active()
 	u.Set("", "optimization", "0")

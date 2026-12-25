@@ -162,8 +162,8 @@ func Main(p *api.Package) {
 	}
 
 	m := NewModel(Input{
-		Workbench: ws.Workbench(),
-		WorkDir:   dir,
+		Session: ws.InteractiveSession(),
+		WorkDir: dir,
 		Save: func(result *ConfigResult) error {
 			return pipeline.CommitConfig(ctx, result.Session, config.PublishFile)
 		},

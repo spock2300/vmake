@@ -6,7 +6,7 @@ import (
 )
 
 func testModel(
-	packages []config.WorkbenchPackage,
+	packages []config.CatalogPackage,
 	deps map[string][]string,
 	options map[string]map[string]*api.Option,
 	values map[string]map[string]any,
@@ -18,20 +18,22 @@ func testModel(
 ) Model {
 	return NewModel(Input{
 		WorkDir: workDir,
-		Workbench: &config.Workbench{
-			Packages:      packages,
-			Deps:          deps,
-			Options:       options,
-			GlobalOptions: globalOptions,
-			KConfigs:      kconfigs,
-			Scopes: []config.WorkbenchScope{{
+		Session: config.NewSession(config.SessionSpec{
+			Catalog: &config.Catalog{
+				Packages:      packages,
+				Deps:          deps,
+				Options:       options,
+				GlobalOptions: globalOptions,
+				KConfigs:      kconfigs,
+			},
+			Scopes: []config.ScopeSpec{{
 				Name:             config.DefaultUnitName,
 				Install:          true,
 				Values:           values,
 				GlobalValues:     globalValues,
 				CurrentToolchain: currentToolchain,
 			}},
-		},
+		}),
 	})
 }
 

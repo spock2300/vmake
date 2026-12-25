@@ -7,7 +7,6 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 type crossUnitDerivedWrite struct {
@@ -26,11 +25,14 @@ func buildConfigEvalInputFor(ctx *RuntimeContext, needed NeededSet, roots []stri
 	if needed == nil && len(roots) == 0 && !useEagerDeps && ctx != nil && len(ctx.activeNeeded) > 0 {
 		needed = ctx.activeNeeded
 	}
+	mgr := ctx.toolchains()
 	in := config.EvalInput{
 		Roots:            slices.Clone(roots),
 		Active:           needed,
-		DefaultToolchain: toolchain.GetManager().GetDefaultToolchain(),
-		LookupToolchain:  lookupToolchainInfo,
+		DefaultToolchain: mgr.GetDefaultToolchain(),
+		LookupToolchain: func(name string) config.ToolchainInfo {
+			return lookupToolchainInfoFor(mgr, name)
+		},
 	}
 	if ctx == nil {
 		return in

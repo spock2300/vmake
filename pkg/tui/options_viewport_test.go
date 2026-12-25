@@ -32,8 +32,8 @@ func TestOptionsSingleRowViewportKeepsSelectedRowVisible(t *testing.T) {
 			m.language = lang
 			m.width = 60
 			m.height = 8
-			m.ed().KConfigs = map[string][]*api.KConfigEntry{
-				"app": {(&api.KConfigEntry{}).AddPreset("default_config").SelectPreset("default_config")},
+			m.catalog().KConfigs["app"] = []*api.KConfigEntry{
+				(&api.KConfigEntry{}).AddPreset("default_config").SelectPreset("default_config"),
 			}
 			if rows := len(m.optionLayout(2).rows); rows != 1 {
 				t.Fatalf("option row budget = %d, want 1", rows)

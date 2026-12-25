@@ -28,7 +28,7 @@ func TestBroadcastOverridesSkipPresentation(t *testing.T) {
 	}
 	calls = 0
 	flag := func(raw string) EphemeralOverride { return EphemeralOverride{Pkg: "//app", Opt: "flag", Raw: raw} }
-	if err := applyUnitOverrides(r, units, []EphemeralOverride{flag("true"), flag("false"), flag("true")}); err != nil {
+	if _, err := applyUnitOverrides(r, units, []EphemeralOverride{flag("true"), flag("false"), flag("true")}); err != nil {
 		t.Fatal(err)
 	}
 	for name, ctx := range units {
@@ -39,7 +39,7 @@ func TestBroadcastOverridesSkipPresentation(t *testing.T) {
 	if calls != len(units) {
 		t.Errorf("2 units x 3 broadcasts ran OnConfigureDeps %d times, want once per unit", calls)
 	}
-	if err := applyUnitOverrides(r, units, []EphemeralOverride{flag("bad-bool"), {Unit: "absent"}}); err == nil || !strings.Contains(err.Error(), `unit "a"`) {
+	if _, err := applyUnitOverrides(r, units, []EphemeralOverride{flag("bad-bool"), {Unit: "absent"}}); err == nil || !strings.Contains(err.Error(), `unit "a"`) {
 		t.Fatalf("first error: %v", err)
 	}
 }
@@ -85,11 +85,11 @@ func TestWorkbenchEvaluatorPreservesHostPackagePlatform(t *testing.T) {
 	d.Option("flag").SetDefault(false)
 	ctx.facts().options = map[string]map[string]*api.Option{"//dep": d.GetOptions()}
 	ctx.Config.Global = &config.GlobalConfig{Options: map[string]any{"target_os": "none"}}
-	in := ctx.Workspace().Workbench().SessionInput()
-	if in.Eval == nil {
-		t.Fatal("workspace did not bind a draft evaluator")
+	sess := ctx.Workspace().InteractiveSession()
+	if sess == nil {
+		t.Fatal("workspace did not create an interactive session")
 	}
-	scope := config.NewSession(in).Active()
+	scope := sess.Active()
 	scope.Set("//dep", "flag", true)
 	if got := scope.Value(config.Ref{Pkg: "//dep", Option: "target_os"}).Value; got != runtime.GOOS {
 		t.Fatalf("host package platform = %v, want %s", got, runtime.GOOS)
@@ -106,7 +106,7 @@ func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	}
 	ctx.facts().options["//app"] = optCtx.GetOptions()
 
-	fromSession := testSessionFromWorkbench(ctx.Workspace().Workbench())
+	fromSession := ctx.Workspace().InteractiveSession()
 	fromSession.Active().Set("//app", "mode", "fast")
 	committed, err := fromSession.Commit(nil)
 	if err != nil {
@@ -133,7 +133,7 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	}
 	ctx.facts().options["//app"] = optCtx.GetOptions()
 
-	session := testSessionFromWorkbench(ctx.Workspace().Workbench())
+	session := ctx.Workspace().InteractiveSession()
 	session.Active().Set("//app", "mode", "fast")
 	tuiState := session.Active().State("//app", "mode")
 	tuiDiff := session.Active().Diff()

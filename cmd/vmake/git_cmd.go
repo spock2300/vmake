@@ -17,12 +17,12 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-var (
-	gitTagMinor  bool
-	gitTagMajor  bool
-	gitTagNoPush bool
-	gitTagMsg    string
-)
+type gitTagOptions struct {
+	minor  bool
+	major  bool
+	noPush bool
+	msg    string
+}
 
 func (app *cliApp) newGitCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -34,6 +34,7 @@ func (app *cliApp) newGitCmd() *cobra.Command {
 }
 
 func (app *cliApp) newGitTagCmd() *cobra.Command {
+	var opts gitTagOptions
 	cmd := &cobra.Command{
 		Use:   "tag [version]",
 		Short: "Create version tag, update latest, and push",
@@ -46,19 +47,21 @@ Examples:
   vmake git tag v1.2.3       Create specific version
   vmake git tag --no-push    Create tags without pushing`,
 		Args: cobra.MaximumNArgs(1),
-		Run:  app.runGitTag,
+		Run: func(cmd *cobra.Command, args []string) {
+			app.runGitTag(args, opts)
+		},
 	}
-	cmd.Flags().BoolVar(&gitTagMinor, "minor", false, "bump minor version")
-	cmd.Flags().BoolVar(&gitTagMajor, "major", false, "bump major version")
-	cmd.Flags().BoolVar(&gitTagNoPush, "no-push", false, "create tags without pushing")
-	cmd.Flags().StringVarP(&gitTagMsg, "message", "m", "", "custom tag message")
+	cmd.Flags().BoolVar(&opts.minor, "minor", false, "bump minor version")
+	cmd.Flags().BoolVar(&opts.major, "major", false, "bump major version")
+	cmd.Flags().BoolVar(&opts.noPush, "no-push", false, "create tags without pushing")
+	cmd.Flags().StringVarP(&opts.msg, "message", "m", "", "custom tag message")
 	return cmd
 }
 
-func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
+func (app *cliApp) runGitTag(args []string, opts gitTagOptions) {
 	dir := ""
-	if projectOverride != "" {
-		dir = findProjectDir()
+	if app.projectOverride != "" {
+		dir = app.findProjectDir()
 	}
 	fatalErr(checkStagedChanges(dir))
 
@@ -70,18 +73,18 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	} else {
 		latestTag, err := getLatestTag(dir)
 		fatalErr(err)
-		newVersion, err = bumpVersion(latestTag, gitTagMajor, gitTagMinor)
+		newVersion, err = bumpVersion(latestTag, opts.major, opts.minor)
 		fatalErr(err)
 	}
 	fatalErr(validateTagVersion(newVersion))
 
-	msg := cmp.Or(gitTagMsg, fmt.Sprintf("Release %s", newVersion))
+	msg := cmp.Or(opts.msg, fmt.Sprintf("Release %s", newVersion))
 
 	commit, err := iexec.RunInDir("git", dir, gitcmd.Args("rev-parse", "--short", "HEAD")...)
 	fatalErr(err)
 
 	pushInfo := "no (local only)"
-	if !gitTagNoPush {
+	if !opts.noPush {
 		remote, err := getRemoteName(dir)
 		if err == nil {
 			pushInfo = fmt.Sprintf("yes (%s)", remote)
@@ -117,7 +120,7 @@ func (app *cliApp) runGitTag(cmd *cobra.Command, args []string) {
 	fatalErr(iexec.RunToStdout(dir, "git", gitcmd.Args("tag", "-f", "latest")...))
 	app.printf("  Updated tag: latest -> %s\n", newVersion)
 
-	if !gitTagNoPush {
+	if !opts.noPush {
 		fatalErr(pushTags(dir, newVersion))
 		app.printf("  Pushed to remote\n")
 	}

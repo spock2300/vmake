@@ -16,7 +16,7 @@ import (
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
-func guideInput(t *testing.T) Input {
+func guideFixture(t *testing.T) (config.SessionSpec, Input) {
 	t.Helper()
 	dir := t.TempDir()
 	for path, body := range map[string]string{
@@ -59,9 +59,30 @@ func Main(p *api.Package){}`,
 	if err := pipeline.ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return Input{Workbench: ws.Workbench(), WorkDir: dir, Save: func(result *ConfigResult) error {
+	spec := ws.SessionSpec(true)
+	in := Input{Session: config.NewSession(spec), WorkDir: dir, Save: func(result *ConfigResult) error {
 		return pipeline.CommitConfig(ctx, result.Session, config.PublishFile)
 	}}
+	return spec, in
+}
+
+func guideInput(t *testing.T) Input {
+	_, in := guideFixture(t)
+	return in
+}
+
+func evalSingleDraftForTest(eval func(*config.ResolvedProjectConfig, bool) (config.DraftSnapshot, error), leaf *config.ConfigFile) config.Preview {
+	unit := &config.ResolvedUnit{Name: config.DefaultUnitName, Install: true, Config: leaf, Leaf: leaf}
+	snap, err := eval(&config.ResolvedProjectConfig{
+		Leaf:      leaf,
+		Units:     []*config.ResolvedUnit{unit},
+		UnitMap:   map[string]*config.ResolvedUnit{config.DefaultUnitName: unit},
+		UnitOrder: []string{config.DefaultUnitName},
+	}, false)
+	if err != nil {
+		return config.Preview{Err: err}
+	}
+	return snap.Units[config.DefaultUnitName].Preview
 }
 func guideModel(t *testing.T, in Input) *Model {
 	t.Helper()
@@ -75,13 +96,14 @@ func guideModel(t *testing.T, in Input) *Model {
 	return &m
 }
 func TestGuideNavigationUsesPreparedConditions(t *testing.T) {
-	in := guideInput(t)
-	index := in.Workbench.Dependencies
+	spec, in := guideFixture(t)
+	index := spec.Catalog.Dependencies
 	calls := 0
-	in.Workbench.Dependencies = func() *config.DependencyIndex {
+	spec.Catalog.Dependencies = func() *config.DependencyIndex {
 		calls++
 		return index()
 	}
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	calls = 0
 	m.refreshPreview()
@@ -146,14 +168,14 @@ func TestGuideReturn(t *testing.T) {
 }
 
 func TestGuideOtherUnitReturn(t *testing.T) {
-	in := guideInput(t)
-	wb := in.Workbench
-	a, b := wb.Scopes[0], wb.Scopes[0]
+	spec, in := guideFixture(t)
+	a, b := spec.Scopes[0], spec.Scopes[0]
 	a.Name, b.Name = "one", "two"
 	b.LeafConfig = b.LeafConfig.Clone()
 	b.LeafConfig.SetOption("//app", "bus", true)
-	b.InitialPreview, _ = b.Preview(b.LeafConfig)
-	wb.MultiUnit, wb.Scopes = true, []config.WorkbenchScope{a, b}
+	b.InitialPreview = evalSingleDraftForTest(spec.Ports.EvaluateDraft, b.LeafConfig)
+	spec.MultiUnit, spec.Resolved, spec.Scopes = true, nil, []config.ScopeSpec{a, b}
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.Update(keyRunes("i"))
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -167,8 +189,9 @@ func TestGuideOtherUnitReturn(t *testing.T) {
 }
 
 func TestGuideHiddenController(t *testing.T) {
-	in := guideInput(t)
-	in.Workbench.Options["//app"]["bus"].SetShowIf(api.Eq("bus", "hidden_never"))
+	spec, in := guideFixture(t)
+	spec.Catalog.Options["//app"]["bus"].SetShowIf(api.Eq("bus", "hidden_never"))
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.Update(keyRunes("i"))
 	m.Update(tea.KeyMsg{Type: tea.KeyDown})
@@ -183,9 +206,10 @@ func TestGuideHiddenController(t *testing.T) {
 }
 
 func TestGuideMissingPreviewIsUnknown(t *testing.T) {
-	in := guideInput(t)
-	s := &in.Workbench.Scopes[0]
+	spec, in := guideFixture(t)
+	s := &spec.Scopes[0]
 	s.InitialPreview, s.FocusActive = config.Preview{}, false
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.Update(keyRunes("i"))
 	if view := stripAnsi(m.View()); m.isActivePkg("//can") || strings.Contains(view, "Not in this build") || !strings.Contains(view, "Preview unavailable") {
@@ -194,9 +218,10 @@ func TestGuideMissingPreviewIsUnknown(t *testing.T) {
 }
 
 func TestGuideUnknownGraph(t *testing.T) {
-	in := guideInput(t)
-	s := &in.Workbench.Scopes[0]
+	spec, in := guideFixture(t)
+	s := &spec.Scopes[0]
 	s.InitialPreview, s.FocusActive = config.Preview{}, false
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
 	m.Update(keyRunes("i"))
@@ -217,11 +242,12 @@ func TestGuideUnknownGraph(t *testing.T) {
 }
 
 func TestGuideResizeSelection(t *testing.T) {
-	in := guideInput(t)
-	s := &in.Workbench.Scopes[0]
+	spec, in := guideFixture(t)
+	s := &spec.Scopes[0]
 	s.LeafConfig = s.LeafConfig.Clone()
 	s.LeafConfig.SetOption("//app", "bus", true)
-	s.InitialPreview, _ = s.Preview(s.LeafConfig)
+	s.InitialPreview = evalSingleDraftForTest(spec.Ports.EvaluateDraft, s.LeafConfig)
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.Update(keyRunes("i"))
@@ -240,15 +266,21 @@ func TestGuideResizeSelection(t *testing.T) {
 }
 
 func TestGuideFailedPreviewTreeSelection(t *testing.T) {
-	in := guideInput(t)
-	scope := &in.Workbench.Scopes[0]
-	preview := scope.Preview
-	scope.Preview = func(draft *config.ConfigFile) (config.Preview, bool) {
-		if entry := draft.Entries["//app"]; entry != nil && entry.Options["bus"] == true {
-			return config.Preview{Err: errors.New("bus conflict")}, false
+	spec, in := guideFixture(t)
+	eval := spec.Ports.EvaluateDraft
+	spec.Ports.EvaluateDraft = func(next *config.ResolvedProjectConfig, includeActivity bool) (config.DraftSnapshot, error) {
+		if next != nil && len(next.Units) > 0 {
+			if entry := next.Units[0].Config.Entries["//app"]; entry != nil && entry.Options["bus"] == true {
+				return config.DraftSnapshot{
+					Units: map[string]config.UnitSnapshot{
+						next.Units[0].Name: {Preview: config.Preview{Err: errors.New("bus conflict")}},
+					},
+				}, nil
+			}
 		}
-		return preview(draft)
+		return eval(next, includeActivity)
 	}
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 24})
 	key := func(k tea.KeyType) { m.Update(tea.KeyMsg{Type: k}) }
@@ -286,10 +318,15 @@ func TestGuideFailedPreviewTreeSelection(t *testing.T) {
 }
 
 func TestGuideFailedPreviewImpact(t *testing.T) {
-	in := guideInput(t)
-	in.Workbench.Scopes[0].Preview = func(*config.ConfigFile) (config.Preview, bool) {
-		return config.Preview{Err: errors.New("bus conflict")}, false
+	spec, in := guideFixture(t)
+	spec.Ports.EvaluateDraft = func(next *config.ResolvedProjectConfig, _ bool) (config.DraftSnapshot, error) {
+		return config.DraftSnapshot{
+			Units: map[string]config.UnitSnapshot{
+				config.DefaultUnitName: {Preview: config.Preview{Err: errors.New("bus conflict")}},
+			},
+		}, nil
 	}
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	m.jumpToMatch("//app", "bus")
 	m.Update(tea.KeyMsg{Type: tea.KeyTab})
@@ -380,10 +417,11 @@ func TestGuideCancelAndStale(t *testing.T) {
 }
 
 func TestGuideAlternativesAndBlocked(t *testing.T) {
-	in := guideInput(t)
-	in.Workbench.Check = func(context.Context, *config.ResolvedProjectConfig) ([]string, error) {
+	spec, in := guideFixture(t)
+	spec.Ports.CheckDraft = func(context.Context, *config.ResolvedProjectConfig, config.CheckMode) ([]string, error) {
 		return []string{"bus busy"}, nil
 	}
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	if !m.jumpToMatch("//web", "") {
 		t.Fatal("missing web")
@@ -437,15 +475,16 @@ func TestGuideAlternativesAndBlocked(t *testing.T) {
 }
 
 func TestGuideCancelDuringCheck(t *testing.T) {
-	in := guideInput(t)
+	spec, in := guideFixture(t)
 	started := make(chan struct{})
 	release := make(chan struct{})
-	in.Workbench.Check = func(ctx context.Context, _ *config.ResolvedProjectConfig) ([]string, error) {
+	spec.Ports.CheckDraft = func(ctx context.Context, _ *config.ResolvedProjectConfig, _ config.CheckMode) ([]string, error) {
 		close(started)
 		<-ctx.Done()
 		<-release
 		return nil, ctx.Err()
 	}
+	in.Session = config.NewSession(spec)
 	m := guideModel(t, in)
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	done := make(chan tea.Msg, 1)

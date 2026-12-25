@@ -18,7 +18,11 @@ func evalPreviewEffectiveConfig(work RuntimeContext, preview *config.Preview) (_
 	work.activeDeps, work.activeOrder, work.activeNeeded = nil, nil, nil
 	work.configSettled, work.settledConfig, work.depsFiltered = false, nil, false
 	work.configDepUnits, work.crossUnitWrites = nil, nil
+	sameTiers := work.evalTiersCfg == work.Config
 	work.Config = work.Config.Clone()
+	if sameTiers {
+		work.evalTiersCfg = work.Config
+	}
 
 	rootOverrides := configRootOverrides(&work)
 	ec, _, _, err := evaluateTopology(&work, rootOverrides, false, preview)
@@ -27,8 +31,12 @@ func evalPreviewEffectiveConfig(work RuntimeContext, preview *config.Preview) (_
 
 func evalPreviewOnce(base *RuntimeContext, draft *config.ConfigFile) (config.Preview, bool) {
 	work := *base
+	sameBase := draft == nil || draft == base.Config
 	if draft != nil {
 		work.Config = draft
+	}
+	if sameBase && base.evalTiersCfg == base.Config {
+		work.evalTiersCfg = work.Config
 	}
 	rootOverrides := configRootOverrides(&work)
 	var result config.Preview

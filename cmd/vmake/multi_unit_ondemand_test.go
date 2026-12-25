@@ -585,7 +585,7 @@ func Main(p *api.Package) {
 		t.Fatalf("openProject: %v", err)
 	}
 	defer closeProject(ctx)
-	m := tui.NewModel(cli.editorInput(ctx, ctx.Workspace().Workbench()))
+	m := tui.NewModel(cli.editorInput(ctx, ctx.Workspace().InteractiveSession()))
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 42})
 	if got := m.ActiveScopeName(); got != "firmware" {
 		t.Fatalf("initial TUI scope = %q, want firmware", got)

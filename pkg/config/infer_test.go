@@ -11,7 +11,7 @@ func TestInferCompoundConditions(t *testing.T) {
 	opts.Option("mode").SetType(api.OptionChoice).SetValues("a", "b", "c").SetDefault("a")
 	opts.Option("flag").SetDefault(true)
 	opts.Option("name").SetDefault("hello")
-	u := NewSession(SessionInput{Options: map[string]map[string]*api.Option{"//p": opts.GetOptions()}}).Active()
+	u := NewSession(SessionSpec{Catalog: &Catalog{Options: map[string]map[string]*api.Option{"//p": opts.GetOptions()}}}).Active()
 	solver := search{scope: u}
 	reason := func(c api.Condition) ConditionReason {
 		return u.reason(&dependency{from: "//p", alternatives: []declaration{{condition: c}}}).Conditions[0]

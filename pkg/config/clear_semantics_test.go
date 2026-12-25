@@ -13,14 +13,14 @@ func newClearSession(t *testing.T, inherited *ConfigFile) (*ConfigSession, *api.
 	appCtx.Option("level").SetType(api.OptionString).SetDefault("low")
 	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
 	leaf := newConfigFile()
-	scope := WorkbenchScope{Name: DefaultUnitName, Install: true, LeafConfig: leaf}
+	scope := ScopeSpec{Name: DefaultUnitName, Install: true, LeafConfig: leaf}
 	if inherited != nil {
 		scope.Inherited = []ConfigTier{{Source: ProvenanceExtends, Config: inherited}}
 	}
-	session := NewSession(SessionInput{
+	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
-		Options:  opts,
-		Scopes:   []WorkbenchScope{scope},
+		Catalog:  &Catalog{Options: opts},
+		Scopes:   []ScopeSpec{scope},
 	})
 	return session, appCtx
 }
@@ -72,11 +72,11 @@ func TestClearPolicyDeletesInsteadOfMasking(t *testing.T) {
 	appCtx := api.NewConfigContext("//app")
 	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
 	leaf := newConfigFile()
-	session := NewSession(SessionInput{
+	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
-		Options:  map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
+		Catalog:  &Catalog{Options: map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}},
 		Clear:    ClearDeletes,
-		Scopes: []WorkbenchScope{{
+		Scopes: []ScopeSpec{{
 			Name:       DefaultUnitName,
 			Install:    true,
 			Inherited:  []ConfigTier{{Source: ProvenanceExtends, Config: inherited}},
@@ -142,34 +142,20 @@ func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
 	appCtx := api.NewConfigContext("//app")
 	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
 	leaf := newConfigFile()
-	var sawLeaf *ConfigFile
-	var sawScope ScopeInput
-	calls := 0
-	session := NewSession(SessionInput{
+	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
-		Options:  map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
-		Eval: func(l *ConfigFile, scope ScopeInput) (*EffectiveConfig, error) {
-			calls++
-			sawLeaf = l
-			sawScope = scope
-			ec := &EffectiveConfig{}
-			return ec, nil
-		},
-		Scopes: []WorkbenchScope{{Name: "custom", Install: true, LeafConfig: leaf}},
+		Catalog:  &Catalog{Options: map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}},
+		Scopes:   []ScopeSpec{{Name: "custom", Install: true, LeafConfig: leaf}},
 	})
 	unit := session.Active()
-	if unit == nil {
-		t.Fatal("no active scope")
+	if unit == nil || unit.Name() != "custom" {
+		t.Fatalf("active scope = %+v, want custom", unit)
 	}
-	if sawLeaf == nil {
-		t.Fatal("injected Eval was not called for the initial evaluation")
+	if got := unit.Get("//app", "algo"); got != "rsa" {
+		t.Fatalf("initial algo = %v, want rsa", got)
 	}
-	if sawScope.Name != "custom" || sawScope.Leaf == nil {
-		t.Fatalf("scope input = %+v, want name custom and the draft leaf", sawScope)
-	}
-	before := calls
 	unit.Set("//app", "algo", "ecdsa")
-	if calls != before+1 || GetEntry(sawLeaf, "//app").Options["algo"] != "ecdsa" {
-		t.Fatal("injected Eval did not receive the draft leaf after a mutation")
+	if got := unit.Get("//app", "algo"); got != "ecdsa" {
+		t.Fatalf("updated algo = %v, want ecdsa", got)
 	}
 }

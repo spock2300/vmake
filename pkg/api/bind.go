@@ -35,14 +35,15 @@ type BindScriptModule struct {
 }
 
 type BindPackageCapabilities struct {
-	Name              string
-	Repo              string
-	HasBuild          bool
-	HasClean          bool
-	HasConfigureDeps  bool
-	HasRequires       bool
-	HasSourceRequires bool
-	ScriptDigest      string
+	Name                         string
+	Repo                         string
+	HasBuild                     bool
+	HasClean                     bool
+	HasConfigureDeps             bool
+	HasRequires                  bool
+	HasSourceRequires            bool
+	HasConditionalSourceRequires bool
+	ScriptDigest                 string
 }
 
 func BindPackageSnapshot(pkg *Package) *Package {
@@ -123,7 +124,10 @@ func BindPackageInfo(pkg *Package) BindPackageCapabilities {
 		HasConfigureDeps:  len(pkg.configureDepsFuncs) > 0,
 		HasRequires:       len(pkg.requires.declarations) > 0,
 		HasSourceRequires: len(pkg.sourceRequires.declarations) > 0,
-		ScriptDigest:      pkg.scriptDigest,
+		HasConditionalSourceRequires: slices.ContainsFunc(pkg.sourceRequires.declarations, func(d requirement) bool {
+			return d.condition.op != ""
+		}),
+		ScriptDigest: pkg.scriptDigest,
 	}
 }
 
@@ -197,6 +201,10 @@ func BindScriptToolAccess(pkgName string) (func(string), ConfigFunc) {
 }
 
 func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult, err error) {
+	return BindEvalConfigIn(pkg, name, recipeDir, nil)
+}
+
+func BindEvalConfigIn(pkg *Package, name, recipeDir string, mgr *toolchain.Manager) (res BindConfigResult, err error) {
 	if pkg == nil {
 		return BindConfigResult{}, nil
 	}
@@ -209,6 +217,7 @@ func BindEvalConfig(pkg *Package, name, recipeDir string) (res BindConfigResult,
 	defer recoverScriptError(name, &err)
 
 	cfgCtx := NewConfigContextWithPackage(name, pkg)
+	cfgCtx.toolchains = mgr
 	cfgCtx.recipeDir = recipeDir
 	cfgCtx.compilerIndependent = &res.CompilerIndependent
 	defer func() { cfgCtx.compilerIndependent = nil }()
@@ -250,6 +259,7 @@ type BindApplyInput struct {
 	Values         map[string]any
 	HostPackage    bool
 	ChipProfile    ChipProfile
+	Toolchains     *toolchain.Manager
 }
 
 type BindApplyResult struct {
@@ -282,6 +292,7 @@ func BindEvalApply(in BindApplyInput) (res BindApplyResult, err error) {
 	}
 
 	applyCtx := NewConfigContextWithPackage(name, in.Package)
+	applyCtx.toolchains = in.Toolchains
 	applyCtx.applyPhase = true
 	applyCtx.hostPackage = in.HostPackage
 	applyCtx.chipProfile = in.ChipProfile

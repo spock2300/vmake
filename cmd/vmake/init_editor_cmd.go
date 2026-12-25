@@ -12,14 +12,11 @@ import (
 	"github.com/spock2300/vmake/pkg/version"
 )
 
-var (
-	// Distributors may link the public API version used by editor tooling.
-	editorModuleVersion string
-	initEditorLocal     string
-	initEditorRemove    bool
-)
+var editorModuleVersion string
 
 func (app *cliApp) newInitEditorCmd() *cobra.Command {
+	var localPath string
+	var remove bool
 	cmd := &cobra.Command{
 		Use:   "init-editor",
 		Short: "Generate editor support files for build.go (go.mod for gopls)",
@@ -32,18 +29,20 @@ editor tooling and is safe to commit.
 
 Use --local <path> to point the requirement at a local vmake checkout via a
 replace directive (useful when developing vmake itself).`,
-		Run: app.runInitEditor,
+		Run: func(cmd *cobra.Command, args []string) {
+			app.runInitEditor(localPath, remove)
+		},
 	}
-	cmd.Flags().StringVar(&initEditorLocal, "local", "", "path to a local vmake source tree (adds a replace directive)")
-	cmd.Flags().BoolVar(&initEditorRemove, "remove", false, "remove the generated go.mod")
+	cmd.Flags().StringVar(&localPath, "local", "", "path to a local vmake source tree (adds a replace directive)")
+	cmd.Flags().BoolVar(&remove, "remove", false, "remove the generated go.mod")
 	return cmd
 }
 
-func (app *cliApp) runInitEditor(cmd *cobra.Command, args []string) {
-	root := findProjectDir()
+func (app *cliApp) runInitEditor(localPath string, remove bool) {
+	root := app.findProjectDir()
 	goModPath := filepath.Join(root, "go.mod")
 
-	if initEditorRemove {
+	if remove {
 		data, err := os.ReadFile(goModPath)
 		if err != nil {
 			fatalMsg("read %s: %v", goModPath, err)
@@ -75,8 +74,8 @@ go 1.26
 
 require github.com/spock2300/vmake %s
 `, v)
-	if initEditorLocal != "" {
-		abs, err := filepath.Abs(initEditorLocal)
+	if localPath != "" {
+		abs, err := filepath.Abs(localPath)
 		if err != nil {
 			fatalMsg("resolve --local path: %v", err)
 		}

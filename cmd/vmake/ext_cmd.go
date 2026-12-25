@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/spock2300/vmake/internal/assets"
-	"github.com/spock2300/vmake/internal/flock"
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/internal/scriptwatch"
 	vlog "github.com/spock2300/vmake/pkg/log"
@@ -338,27 +337,16 @@ func watchPluginCommand(cmd *cobra.Command) {
 	}
 }
 
-func loadPlugins(app *cliApp, definitionsOnly bool) {
-	if pluginsLoaded {
-		return
-	}
-	pluginsLoaded = !definitionsOnly
+func loadStaticToolchains(app *cliApp) {
 	mgr := plugin.NewManager(vmakeDir)
-	tcMgr := toolchain.GetManager()
-	trusted := make(map[string]bool)
+	tcMgr := toolchain.BindNewManager()
 	for _, repo := range mgr.ListRepos() {
-		var lock *flock.FileLock
-		var err error
-		if definitionsOnly {
-			lock, err = mgr.LockExisting(repo.Name)
-		} else {
-			lock, err = mgr.LockRepo(repo.Name, false)
-		}
+		lock, err := mgr.LockExisting(repo.Name)
 		if err != nil {
 			vlog.Error("lock extension repository %s: %v", repo.Name, err)
 			continue
 		}
-		ok, err := verifyExtension(repo.Name, definitionsOnly)
+		ok, err := verifyExtension(repo.Name, true)
 		if err != nil {
 			_ = lock.Release()
 			vlog.Error("extension repository %s: %v", repo.Name, err)
@@ -369,20 +357,48 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 			vlog.Error("extension repository '%s' is not trusted; plugins and toolchains were not loaded (run 'vmake ext trust %s')", repo.Name, repo.Name)
 			continue
 		}
-		tcMgr.RegisterRepoNamed(repo.Name, repo.Path, getToolchainsDir())
-		if definitionsOnly {
-			if !app.pluginFlagsUnknown {
-				plugins, err := repo.DiscoverPlugins()
-				app.pluginFlagsUnknown = err != nil || len(plugins) > 0
-			}
-			_ = lock.Release()
+		toolchain.BindRegisterRepoNamed(tcMgr, repo.Name, repo.Path, getToolchainsDir())
+		if !app.pluginFlagsUnknown {
+			plugins, err := repo.DiscoverPlugins()
+			app.pluginFlagsUnknown = err != nil || len(plugins) > 0
+		}
+		_ = lock.Release()
+	}
+	app.toolchains = tcMgr
+}
+
+func loadPlugins(app *cliApp, definitionsOnly bool) {
+	if definitionsOnly {
+		loadStaticToolchains(app)
+		return
+	}
+	if pluginsLoaded {
+		return
+	}
+	pluginsLoaded = true
+	mgr := plugin.NewManager(vmakeDir)
+	tcMgr := toolchain.GetManager()
+	trusted := make(map[string]bool)
+	for _, repo := range mgr.ListRepos() {
+		lock, err := mgr.LockRepo(repo.Name, false)
+		if err != nil {
+			vlog.Error("lock extension repository %s: %v", repo.Name, err)
 			continue
 		}
+		ok, err := verifyExtension(repo.Name, false)
+		if err != nil {
+			_ = lock.Release()
+			vlog.Error("extension repository %s: %v", repo.Name, err)
+			continue
+		}
+		if !ok {
+			_ = lock.Release()
+			vlog.Error("extension repository '%s' is not trusted; plugins and toolchains were not loaded (run 'vmake ext trust %s')", repo.Name, repo.Name)
+			continue
+		}
+		toolchain.BindRegisterRepoNamed(tcMgr, repo.Name, repo.Path, getToolchainsDir())
 		heldExtensionLocks = append(heldExtensionLocks, lock)
 		trusted[repo.Name] = true
-	}
-	if definitionsOnly {
-		return
 	}
 	plugins, err := mgr.DiscoverPlugins()
 	if err != nil {

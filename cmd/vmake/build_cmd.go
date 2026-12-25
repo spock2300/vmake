@@ -17,16 +17,15 @@ func (app *cliApp) newBuildCmd() *cobra.Command {
 		Long:  `Compile and link all targets defined in build.go files.`,
 		RunE:  app.runBuild,
 	}
-	addInstallFlags(cmd)
-	addBuildFlags(cmd)
+	app.addInstallFlags(cmd)
+	app.addBuildFlags(cmd)
 	return cmd
 }
 
-func (app *cliApp) buildOptions(cmd *cobra.Command, overrides []pipeline.EphemeralOverride) BuildOptions {
+func (app *cliApp) buildOptions(cmd *cobra.Command) BuildOptions {
 	opts := BuildOptions{
-		IncludeTests: testsFlag, Jobs: jobsFlag, KeepGoing: keepGoingFlag, Explain: explainFlag,
-		Units:     append([]string(nil), app.currentCommandSession().units...),
-		Overrides: overrides,
+		IncludeTests: app.testsFlag, Jobs: app.jobsFlag, KeepGoing: app.keepGoingFlag, Explain: app.explainFlag,
+		Units: append([]string(nil), app.currentCommandSession().units...),
 	}
 	if cmd == app.root {
 		return opts
@@ -46,10 +45,6 @@ func (app *cliApp) runBuild(cmd *cobra.Command, args []string) error {
 }
 
 func (app *cliApp) runBuildWithReport(cmd *cobra.Command, ctx *RuntimeContext, report *buildreport.Report) error {
-	overrides, err := app.currentBuildOverrides()
-	if err != nil {
-		return err
-	}
 	report.Stage(reportFacts(ctx, nil))
 	// Validate the install prefix read-only before PrepareBuild so invalid path
 	// or ownership targets fail before source materialization/OnBuild without
@@ -59,7 +54,7 @@ func (app *cliApp) runBuildWithReport(cmd *cobra.Command, ctx *RuntimeContext, r
 	if err := app.validateBuildInstallPrefix(ctx); err != nil {
 		return err
 	}
-	prepared, err := pipeline.PrepareBuild(ctx, app.buildOptions(cmd, overrides))
+	prepared, err := pipeline.PrepareBuild(ctx, app.buildOptions(cmd))
 	if err != nil {
 		if isVisibilityRejection(err) {
 			return err
@@ -90,14 +85,14 @@ func (app *cliApp) withReportedProject(command string, run func(*RuntimeContext,
 
 func (app *cliApp) withResolvedProject(execution *RuntimeContext, run func(*RuntimeContext) error) error {
 	return withBuildContext(execution, func() error {
-		if lockedFlag && manifestFlag != "" {
+		if app.lockedFlag && app.manifestFlag != "" {
 			return fmt.Errorf("--locked cannot be combined with --manifest")
 		}
-		root := findProjectDir()
+		root := app.findProjectDir()
 		var mf *installManifest
-		if manifestFlag != "" {
+		if app.manifestFlag != "" {
 			var err error
-			mf, err = pipeline.LoadInstallManifest(manifestFlag)
+			mf, err = pipeline.LoadInstallManifest(app.manifestFlag)
 			if err != nil {
 				return err
 			}
@@ -127,13 +122,13 @@ func bindReportForPreflight(report *buildreport.Report, ctx *RuntimeContext, err
 }
 
 func (app *cliApp) buildInstallPrefix(ctx *RuntimeContext) (prefix, projectDir string) {
-	if !installFlag {
+	if !app.installFlag {
 		return "", ""
 	}
 	if ctx.Paths != nil {
 		projectDir = ctx.Paths.ProjectDir
 	}
-	prefix = prefixFlag
+	prefix = app.prefixFlag
 	if prefix == "" && projectDir != "" {
 		prefix = filepath.Join(projectDir, "install")
 	}
@@ -141,7 +136,7 @@ func (app *cliApp) buildInstallPrefix(ctx *RuntimeContext) (prefix, projectDir s
 }
 
 func (app *cliApp) validateBuildInstallPrefix(ctx *RuntimeContext) error {
-	if !installFlag {
+	if !app.installFlag {
 		return nil
 	}
 	prefix, projectDir := app.buildInstallPrefix(ctx)
@@ -149,7 +144,7 @@ func (app *cliApp) validateBuildInstallPrefix(ctx *RuntimeContext) error {
 }
 
 func (app *cliApp) prepareBuildInstallPrefix(ctx *RuntimeContext) error {
-	if !installFlag {
+	if !app.installFlag {
 		return nil
 	}
 	prefix, projectDir := app.buildInstallPrefix(ctx)
@@ -170,8 +165,8 @@ func (app *cliApp) runPreparedBuild(ctx *RuntimeContext, report *buildreport.Rep
 		}
 		return err
 	}
-	if installFlag {
-		if err := executeInstall(ctx, result); err != nil {
+	if app.installFlag {
+		if err := app.executeInstall(ctx, result); err != nil {
 			return err
 		}
 	}

@@ -11,22 +11,29 @@ import (
 )
 
 func descriptionModelWith(desc string) Model {
+	return descriptionModelWithFile(desc, "")
+}
+
+func descriptionModelWithFile(desc, cfgFile string) Model {
 	opts := map[string]map[string]*api.Option{
 		"app": {"debug": mkOpt("debug", api.OptionBool, false)},
 	}
 	m := NewModel(Input{
 		WorkDir: "/w",
-		Workbench: &config.Workbench{
-			Packages:    mkSources("app"),
-			Options:     opts,
+		Session: config.NewSession(config.SessionSpec{
+			Catalog: &config.Catalog{
+				ConfigFile: cfgFile,
+				Packages:   mkSources("app"),
+				Options:    opts,
+			},
 			Description: desc,
-			Scopes: []config.WorkbenchScope{{
+			Scopes: []config.ScopeSpec{{
 				Name:             config.DefaultUnitName,
 				Install:          true,
 				Values:           map[string]map[string]any{},
 				CurrentToolchain: "host",
 			}},
-		},
+		}),
 	})
 	m.language = languageEnglish
 	m.width = 100
@@ -71,9 +78,8 @@ func TestDescriptionDisplayAndEdit(t *testing.T) {
 }
 
 func TestDescriptionShowsConfigFileAndEditsFromTreeFocus(t *testing.T) {
-	m := descriptionModelWith("无线诊断固件")
+	m := descriptionModelWithFile("无线诊断固件", "configs/py32f539/evb/wifi-ble.json")
 	m.focusArea = 0
-	m.configFile = "configs/py32f539/evb/wifi-ble.json"
 	m.language = languageChinese
 
 	view := stripAnsi(m.View())

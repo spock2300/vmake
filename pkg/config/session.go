@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,35 +14,12 @@ import (
 
 const GlobalScope = "__global__"
 
-// ClearPolicy decides what clearing an option writes: an explicit null mask that
-// keeps an inherited value cleared, or a plain removal that lets it resurface.
 type ClearPolicy uint8
 
 const (
 	ClearMasksInherited ClearPolicy = iota
 	ClearDeletes
 )
-
-// ScopeInput is the leaf-side projection an evaluator receives: the scope name,
-// the draft leaf, its inherited tiers, and the session state that participates
-// in evaluation.
-type ScopeInput struct {
-	Name             string
-	Leaf             *ConfigFile
-	Inherited        []ConfigTier
-	Derived          map[string]map[string]any
-	DerivedOwners    map[string]map[string]string
-	ActiveChip       ActiveChipState
-	Options          map[string]map[string]*api.Option
-	GlobalOptions    map[string]*api.Option
-	ChipProfiles     map[string]api.ChipProfile
-	DisplayDefaults  func(toolchain string) map[string]any
-	CurrentToolchain string
-}
-
-// EvalFunc turns a draft leaf into its effective configuration. The built-in
-// evaluation is the default adapter; a host may inject its own.
-type EvalFunc func(leaf *ConfigFile, scope ScopeInput) (*EffectiveConfig, error)
 
 type OptionDiff struct {
 	Unit          string
@@ -75,43 +53,18 @@ type OptionState struct {
 	Conflict            string
 }
 
-type SessionInput struct {
-	ValidateEdit        func(string, string, any) error
-	PublicDiagnostic    func(string) string
-	Check               DraftChecker
-	RefreshUnitActivity UnitActivityRefresher
-	RefreshUnitPreviews UnitPreviewRefresher
-	Dependencies        func() *DependencyIndex
-	MultiUnit           bool
-	Resolved            *ResolvedProjectConfig
-	BaseLeaf            *ConfigFile
-	Description         string
-	Options             map[string]map[string]*api.Option
-	UnitRequires        map[string][]api.BindUnitRequire
-	GlobalOptions       map[string]*api.Option
-	ChipProfiles        map[string]api.ChipProfile
-	KConfigs            map[string][]*api.KConfigEntry
-	DisplayDefaults     func(toolchain string) map[string]any
-	Eval                EvalFunc
-	Clear               ClearPolicy
-	Scopes              []WorkbenchScope
-}
-
 type ConfigSession struct {
-	validateEdit     func(string, string, any) error
-	publicDiagnostic func(string) string
-	check            DraftChecker
-	refreshActivity  UnitActivityRefresher
-	refreshPreviews  UnitPreviewRefresher
-	revision         uint64
-	dependencies     func() *DependencyIndex
-	multiUnit        bool
-	unitRequires     map[string][]api.BindUnitRequire
-	resolved         *ResolvedProjectConfig
-	baseLeaf         *ConfigFile
-	desc             string
-	origDesc         string
-	evalFn           EvalFunc
+	catalog           *Catalog
+	ports             Ports
+	revision          uint64
+	multiUnit         bool
+	resolved          *ResolvedProjectConfig
+	baseLeaf          *ConfigFile
+	desc              string
+	origDesc          string
+	lastDraftKey      string
+	lastDraftValid    bool
+	lastDraftActivity bool
 
 	scopes    []*ScopeSession
 	scopeMap  map[string]*ScopeSession
@@ -119,13 +72,9 @@ type ConfigSession struct {
 }
 
 type ScopeSession struct {
-	undo            *guidedEdit
-	parent          *ConfigSession
-	Options         map[string]map[string]*api.Option
-	GlobalOptions   map[string]*api.Option
-	ChipProfiles    map[string]api.ChipProfile
-	KConfigs        map[string][]*api.KConfigEntry
-	DisplayDefaults func(toolchain string) map[string]any
+	undo        *guidedEdit
+	parent      *ConfigSession
+	explainView ExplanationView
 
 	name                string
 	compilerIndependent bool
@@ -138,138 +87,143 @@ type ScopeSession struct {
 	allowedPackages     map[string]bool
 	focusActive         bool
 	preview             Preview
-	previewFn           func(cfg *ConfigFile) (Preview, bool)
 	previewFailure      error
 
 	inheritedTiers []ConfigTier
 	inheritedCfg   *ConfigFile
 	inheritedProv  tierSourceMap
 
-	origLeaf         *ConfigFile
-	draftLeaf        *ConfigFile
-	origPreview      Preview
-	previewEC        *EffectiveConfig
-	origEC           *EffectiveConfig
-	curEC            *EffectiveConfig
-	derived          map[string]map[string]any
-	derivedOwners    map[string]map[string]string
-	activeChip       ActiveChipState
-	clearPolicy      ClearPolicy
-	lastPreviewInput *ConfigFile
-	lastEvalKey      string
-	currentTC        string
+	origLeaf      *ConfigFile
+	draftLeaf     *ConfigFile
+	overrideCfg   *ConfigFile
+	origPreview   Preview
+	previewEC     *EffectiveConfig
+	origEC        *EffectiveConfig
+	curEC         *EffectiveConfig
+	derived       map[string]map[string]any
+	derivedOwners map[string]map[string]string
+	activeChip    ActiveChipState
+	clearPolicy   ClearPolicy
+	lastEvalKey   string
+	currentTC     string
 
-	initialPresets     map[string]string
-	initialKConfigText map[string]string
-	kconfigDraft       map[string]kconfigValue
-	changes            []Change
-	captureErrors      map[string]error
+	initialPresets      map[string]string
+	initialKConfigText  map[string]string
+	kconfigDraft        map[string]kconfigValue
+	supersededOverrides map[string]bool
+	changes             []Change
+	captureErrors       map[string]error
 }
 
-// SessionInput projects the workbench onto the constructor input: preview
-// derived values win over the stored ones.
-func (wb *Workbench) SessionInput() SessionInput {
-	if wb == nil {
-		return SessionInput{}
+func NewSession(spec SessionSpec) *ConfigSession {
+	cat := NormalizeCatalog(spec.Catalog)
+	multiUnit := spec.MultiUnit
+	if !multiUnit && spec.Resolved != nil && spec.Resolved.MultiUnit {
+		multiUnit = true
 	}
-	scopes := make([]WorkbenchScope, 0, max(1, len(wb.Scopes)))
-	for _, sc := range wb.Scopes {
-		if sc.InitialPreview.DerivedOptions != nil {
-			sc.DerivedOptions = sc.InitialPreview.DerivedOptions
-		}
-		if sc.InitialPreview.DerivedOwners != nil {
-			sc.DerivedOwners = sc.InitialPreview.DerivedOwners
-		}
-		scopes = append(scopes, sc)
+	baseLeaf := spec.BaseLeaf.Clone()
+	if baseLeaf == nil && spec.Resolved != nil && spec.Resolved.Leaf != nil {
+		baseLeaf = spec.Resolved.Leaf.Clone()
 	}
-	baseLeaf := wb.LeafConfig
-	if baseLeaf == nil && wb.Resolved != nil {
-		baseLeaf = wb.Resolved.Leaf
-	}
-	return SessionInput{
-		ValidateEdit: wb.ValidateEdit, PublicDiagnostic: wb.PublicDiagnostic,
-		Check:               wb.Check,
-		RefreshUnitActivity: wb.RefreshUnitActivity,
-		RefreshUnitPreviews: wb.RefreshUnitPreviews,
-		Dependencies:        wb.Dependencies,
-		MultiUnit:           wb.MultiUnit,
-		Resolved:            wb.Resolved,
-		BaseLeaf:            baseLeaf,
-		Description:         wb.Description,
-		Options:             wb.Options,
-		UnitRequires:        wb.UnitRequires,
-		GlobalOptions:       wb.GlobalOptions,
-		ChipProfiles:        wb.ChipProfiles,
-		KConfigs:            wb.KConfigs,
-		DisplayDefaults:     wb.DisplayDefaults,
-		Eval:                wb.Eval,
-		Scopes:              scopes,
-	}
-}
-
-func NewSession(in SessionInput) *ConfigSession {
-	if in.Eval == nil {
-		in.Eval = func(leaf *ConfigFile, scope ScopeInput) (*EffectiveConfig, error) {
-			return scope.Evaluate(leaf, EvalInput{})
-		}
-	}
-	if in.Options == nil {
-		in.Options = make(map[string]map[string]*api.Option)
-	}
-	if in.GlobalOptions == nil {
-		in.GlobalOptions = make(map[string]*api.Option)
-	}
-	if in.ChipProfiles == nil {
-		in.ChipProfiles = make(map[string]api.ChipProfile)
-	}
-	if in.KConfigs == nil {
-		in.KConfigs = make(map[string][]*api.KConfigEntry)
-	}
-	baseLeaf := in.BaseLeaf.Clone()
-	if baseLeaf == nil && in.Resolved != nil && in.Resolved.Leaf != nil {
-		baseLeaf = in.Resolved.Leaf.Clone()
-	}
-	desc := in.Description
+	desc := spec.Description
 	if desc == "" && baseLeaf != nil {
 		desc = baseLeaf.Description
 	}
 	s := &ConfigSession{
-		validateEdit: in.ValidateEdit, publicDiagnostic: in.PublicDiagnostic,
-		check:           in.Check,
-		refreshActivity: in.RefreshUnitActivity,
-		refreshPreviews: in.RefreshUnitPreviews,
-		revision:        nextDraftRevision(),
-		dependencies:    in.Dependencies,
-		multiUnit:       in.MultiUnit,
-		unitRequires:    cloneUnitRequiresMap(in.UnitRequires),
-		resolved:        in.Resolved,
-		baseLeaf:        baseLeaf,
-		desc:            desc,
-		origDesc:        desc,
-		evalFn:          in.Eval,
-		scopeMap:        make(map[string]*ScopeSession, max(1, len(in.Scopes)+1)),
+		catalog:   cat,
+		ports:     spec.Ports,
+		revision:  nextDraftRevision(),
+		multiUnit: multiUnit,
+		resolved:  spec.Resolved,
+		baseLeaf:  baseLeaf,
+		desc:      desc,
+		origDesc:  desc,
+		scopeMap:  make(map[string]*ScopeSession, max(1, len(spec.Scopes)+1)),
 	}
 
-	scopeInputs := in.Scopes
-	if len(scopeInputs) == 0 && !in.MultiUnit {
-		scopeInputs = []WorkbenchScope{{
+	scopeInputs := slices.Clone(spec.Scopes)
+	if len(scopeInputs) == 0 && spec.Resolved != nil && len(spec.Resolved.Units) > 0 {
+		scopeInputs = make([]ScopeSpec, 0, len(spec.Resolved.Units))
+		for _, u := range spec.Resolved.Units {
+			scopeInputs = append(scopeInputs, ScopeSpec{
+				Name:       u.Name,
+				Install:    u.Install,
+				Roots:      u.Roots,
+				Extends:    u.Extends,
+				Inherited:  u.Inherited,
+				LeafConfig: u.Leaf,
+			})
+		}
+	}
+	if len(scopeInputs) == 0 && !multiUnit {
+		scopeInputs = []ScopeSpec{{
 			Name:       DefaultUnitName,
 			Install:    true,
 			LeafConfig: baseLeaf,
 		}}
 	}
 	for _, scIn := range scopeInputs {
-		if in.MultiUnit && (scIn.Name == "" || scIn.Name == DefaultUnitName) {
+		if multiUnit && (scIn.Name == "" || scIn.Name == DefaultUnitName) {
 			continue
 		}
-		u := s.newScopeSession(in, scIn)
+		if scIn.InitialPreview.DerivedOptions != nil {
+			scIn.DerivedOptions = scIn.InitialPreview.DerivedOptions
+		}
+		if scIn.InitialPreview.DerivedOwners != nil {
+			scIn.DerivedOwners = scIn.InitialPreview.DerivedOwners
+		}
+		u := s.newScopeSession(spec, scIn)
 		s.scopes = append(s.scopes, u)
 		s.scopeMap[u.name] = u
 	}
-	if in.MultiUnit && len(s.scopes) > 0 {
+	if multiUnit && len(s.scopes) > 0 {
 		s.activeIdx = s.selectInitialScopeIndex()
 	}
+	for _, u := range s.scopes {
+		u.explainView.Refresh(u)
+	}
 	return s
+}
+
+func (s *ConfigSession) Catalog() *Catalog {
+	if s == nil || s.catalog == nil {
+		return NormalizeCatalog(nil)
+	}
+	return s.catalog
+}
+
+func (s *ConfigSession) Ports() Ports {
+	if s == nil {
+		return Ports{}
+	}
+	return s.ports
+}
+
+func (s *ConfigSession) SetPorts(ports Ports) {
+	if s == nil {
+		return
+	}
+	s.ports = ports
+	s.lastDraftValid = false
+}
+
+func (u *ScopeSession) Catalog() *Catalog {
+	if u == nil || u.parent == nil {
+		return NormalizeCatalog(nil)
+	}
+	return u.parent.Catalog()
+}
+
+func (u *ScopeSession) Options() map[string]map[string]*api.Option { return u.Catalog().Options }
+func (u *ScopeSession) GlobalOptions() map[string]*api.Option      { return u.Catalog().GlobalOptions }
+func (u *ScopeSession) ChipProfiles() map[string]api.ChipProfile   { return u.Catalog().ChipProfiles }
+func (u *ScopeSession) KConfigs() map[string][]*api.KConfigEntry   { return u.Catalog().KConfigs }
+func (u *ScopeSession) ExplanationView() *ExplanationView {
+	if u == nil {
+		return nil
+	}
+	u.explainView.Refresh(u)
+	return &u.explainView
 }
 
 func (s *ConfigSession) selectInitialScopeIndex() int {
@@ -290,7 +244,7 @@ func (s *ConfigSession) selectInitialScopeIndex() int {
 }
 
 func (u *ScopeSession) hasConfigurablePackages() bool {
-	for pkg, opts := range u.Options {
+	for pkg, opts := range u.Options() {
 		if !u.AllowsPackage(pkg) {
 			continue
 		}
@@ -300,7 +254,7 @@ func (u *ScopeSession) hasConfigurablePackages() bool {
 			}
 		}
 	}
-	for pkg, entries := range u.KConfigs {
+	for pkg, entries := range u.KConfigs() {
 		if u.AllowsPackage(pkg) && len(entries) > 0 {
 			return true
 		}
@@ -308,7 +262,7 @@ func (u *ScopeSession) hasConfigurablePackages() bool {
 	return false
 }
 
-func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *ScopeSession {
+func (s *ConfigSession) newScopeSession(sess SessionSpec, in ScopeSpec) *ScopeSession {
 	name := in.Name
 	if name == "" {
 		name = DefaultUnitName
@@ -321,7 +275,7 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 	if in.LeafConfig != nil {
 		leaf = in.LeafConfig.Clone()
 	} else {
-		leaf = buildSparseConfig(sess.Options, in.Values, in.GlobalValues, s.desc)
+		leaf = buildSparseConfig(s.catalog.Options, in.Values, in.GlobalValues, s.desc)
 	}
 
 	initPresets := maps.Clone(in.InitialPresets)
@@ -355,11 +309,6 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 	}
 	u := &ScopeSession{
 		parent:              s,
-		Options:             sess.Options,
-		GlobalOptions:       sess.GlobalOptions,
-		ChipProfiles:        sess.ChipProfiles,
-		KConfigs:            sess.KConfigs,
-		DisplayDefaults:     sess.DisplayDefaults,
 		name:                name,
 		compilerIndependent: in.CompilerIndependent,
 		inactiveUnit:        in.InactiveUnit,
@@ -371,11 +320,11 @@ func (s *ConfigSession) newScopeSession(sess SessionInput, in WorkbenchScope) *S
 		allowedPackages:     allowedPkgs,
 		focusActive:         in.FocusActive,
 		preview:             in.InitialPreview,
-		previewFn:           in.Preview,
 		inheritedTiers:      inheritedTiers,
 		inheritedCfg:        inheritedCfg,
 		inheritedProv:       inheritedProv,
 		draftLeaf:           leaf,
+		overrideCfg:         in.OverrideConfig.Clone(),
 		derived:             CloneNestedMap(in.DerivedOptions),
 		derivedOwners:       CloneNestedMap(in.DerivedOwners),
 		activeChip:          in.InitialPreview.ActiveChip,
@@ -558,29 +507,104 @@ func (u *ScopeSession) AllowsPackage(pkg string) bool {
 	return u.allowedPackages[pkg]
 }
 
-func (s *ConfigSession) RefreshUnitActivity() {
-	if s == nil || !s.multiUnit || (s.refreshActivity == nil && s.refreshPreviews == nil) {
-		return
-	}
-	snap := s.Snapshot()
-	if _, err := snap.Commit(nil); err != nil || snap.resolved == nil {
-		return
-	}
-	if s.refreshActivity != nil {
-		inactive, consumers := s.refreshActivity(snap.resolved)
-		for _, u := range s.scopes {
-			u.inactiveUnit = inactive[u.name]
-			u.consumers = slices.Clone(consumers[u.name])
+func (s *ConfigSession) draftDigest() string {
+	h := sha256.New()
+	fmt.Fprintf(h, "desc=%s\x00", s.desc)
+	for _, u := range s.scopes {
+		fmt.Fprintf(h, "unit=%s\x00", u.name)
+		leaf, _ := json.Marshal(u.draftLeaf)
+		h.Write(leaf)
+		if ov := u.activeOverrideConfig(); ov != nil {
+			ovRaw, _ := json.Marshal(ov)
+			h.Write(ovRaw)
 		}
+		kcRaw, _ := json.Marshal(u.kconfigDraft)
+		h.Write(kcRaw)
 	}
-	if s.refreshPreviews != nil {
-		for uName, prev := range s.refreshPreviews(snap.resolved) {
-			if sc := s.scopeMap[uName]; sc != nil && prev.Err == nil {
-				sc.ApplyPreview(prev)
-				sc.lastPreviewInput = sc.MergedDraftConfig()
+	return string(h.Sum(nil))
+}
+
+func (s *ConfigSession) RefreshDraft(includeActivity bool) error {
+	if s == nil {
+		return nil
+	}
+	if s.ports.EvaluateDraft == nil {
+		for _, u := range s.scopes {
+			if u.disabledReason == "" {
+				u.reeval()
+				u.previewEC = u.curEC
+				u.explainView.Refresh(u)
 			}
 		}
+		return nil
 	}
+	needActivity := includeActivity && s.multiUnit
+	key := s.draftDigest()
+	if s.lastDraftValid && s.lastDraftKey == key && (!needActivity || s.lastDraftActivity) {
+		for _, u := range s.scopes {
+			if u.disabledReason == "" {
+				u.previewFailure = nil
+				u.previewEC = u.curEC
+				u.explainView.Refresh(u)
+			}
+		}
+		return nil
+	}
+	next, err := s.draftResolved()
+	if err != nil {
+		s.lastDraftValid = false
+		return err
+	}
+	snap, err := s.ports.EvaluateDraft(next, needActivity)
+	if err != nil {
+		s.lastDraftValid = false
+		for _, u := range s.scopes {
+			if u.disabledReason == "" {
+				u.previewEC = nil
+				u.previewFailure = err
+				u.explainView.Refresh(u)
+			}
+		}
+		return err
+	}
+	var firstErr error
+	for _, u := range s.scopes {
+		if u.disabledReason != "" {
+			continue
+		}
+		us, ok := snap.Units[u.name]
+		if !ok {
+			u.explainView.Refresh(u)
+			continue
+		}
+		if !us.HasPreview || us.Preview.Err != nil {
+			pErr := us.Preview.Err
+			if pErr == nil {
+				pErr = fmt.Errorf("configuration preview unavailable")
+			}
+			u.previewEC = nil
+			u.previewFailure = pErr
+			if firstErr == nil {
+				firstErr = pErr
+			}
+			u.explainView.Refresh(u)
+			continue
+		}
+		u.ApplyPreview(us.Preview)
+		if needActivity {
+			u.inactiveUnit = us.InactiveUnit
+			u.consumers = slices.Clone(us.Consumers)
+		}
+		u.explainView.Refresh(u)
+	}
+	if firstErr != nil {
+		s.lastDraftValid = false
+		return firstErr
+	}
+	s.lastDraftKey = key
+	s.lastDraftValid = true
+	s.lastDraftActivity = s.lastDraftActivity || needActivity
+	return nil
 }
 
 func normalizeScopePkg(pkg string) string {
@@ -625,56 +649,111 @@ func (u *ScopeSession) inheritedValue(cfgPkg, name string) (any, bool, Provenanc
 }
 
 func leafTiers(inherited []ConfigTier, leafCfg *ConfigFile) []ConfigTier {
-	tiers := make([]ConfigTier, 0, len(inherited)+1)
+	return leafTiersWithOverride(inherited, leafCfg, nil)
+}
+
+func leafTiersWithOverride(inherited []ConfigTier, leafCfg, overrideCfg *ConfigFile) []ConfigTier {
+	tiers := make([]ConfigTier, 0, len(inherited)+2)
 	tiers = append(tiers, inherited...)
 	if leafCfg != nil {
 		tiers = append(tiers, ConfigTier{Source: ProvenanceUnit, Config: leafCfg})
 	}
+	if overrideCfg != nil {
+		tiers = append(tiers, ConfigTier{Source: ProvenanceOverride, Config: overrideCfg})
+	}
 	return tiers
 }
 
-func (s ScopeInput) Evaluate(leaf *ConfigFile, in EvalInput) (*EffectiveConfig, error) {
-	in.Tiers = leafTiers(s.Inherited, leaf)
-	in.GlobalOptions, in.ChipProfiles = s.GlobalOptions, s.ChipProfiles
-	in.DerivedOptions, in.DerivedOwners = s.Derived, s.DerivedOwners
-	if in.Packages == nil {
-		in.Packages = make(map[string]PackageSchema, len(s.Options))
-		for name, opts := range s.Options {
-			in.Packages[name] = PackageSchema{Name: name, Options: opts}
+func (u *ScopeSession) markOverrideSuperseded(cfgPkg, name string) {
+	if u == nil || u.overrideCfg == nil {
+		return
+	}
+	if u.supersededOverrides == nil {
+		u.supersededOverrides = make(map[string]bool)
+	}
+	u.supersededOverrides[FormatOptionKey("", cfgPkg, name)] = true
+}
+
+func (u *ScopeSession) isOverrideSuperseded(cfgPkg, name string) bool {
+	if u == nil || len(u.supersededOverrides) == 0 {
+		return false
+	}
+	return u.supersededOverrides[FormatOptionKey("", cfgPkg, name)]
+}
+
+func (u *ScopeSession) setGuidedOption(pkg, name string, val any) {
+	cfgPkg := normalizeScopePkg(pkg)
+	u.markOverrideSuperseded(cfgPkg, name)
+	u.draftLeaf.SetOption(cfgPkg, name, val)
+}
+
+func (u *ScopeSession) activeOverrideConfig() *ConfigFile {
+	if u == nil || u.overrideCfg == nil {
+		return nil
+	}
+	out := u.overrideCfg.Clone()
+	if out.Global != nil {
+		if u.IsModified("", api.ToolchainOptionName) || u.isOverrideSuperseded("", api.ToolchainOptionName) {
+			out.Global.Toolchain = ""
+		}
+		for k := range out.Global.Options {
+			if u.IsModified("", k) || u.isOverrideSuperseded("", k) {
+				delete(out.Global.Options, k)
+			}
+		}
+		if out.Global.IsEmpty() {
+			out.Global = nil
 		}
 	}
-	if s.ActiveChip.Known {
-		in.ActiveChip = &s.ActiveChip
-		if s.ActiveChip.Conflict == "" && in.DefaultToolchain == "" {
+	for pkg, entry := range out.Entries {
+		if entry == nil {
+			delete(out.Entries, pkg)
+			continue
+		}
+		for k := range entry.Options {
+			if u.IsModified(pkg, k) || u.isOverrideSuperseded(pkg, k) {
+				delete(entry.Options, k)
+			}
+		}
+		if entry.IsEmpty() {
+			delete(out.Entries, pkg)
+		}
+	}
+	if out.Global == nil && len(out.Entries) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (u *ScopeSession) evaluateEffectiveConfig(leaf *ConfigFile) (*EffectiveConfig, error) {
+	cat := u.Catalog()
+	tiers := leafTiersWithOverride(u.inheritedTiers, leaf, u.activeOverrideConfig())
+	in := EvalInput{
+		Tiers:             tiers,
+		Packages:          cat.Schemas,
+		GlobalOptions:     cat.GlobalOptions,
+		ChipProfiles:      cat.ChipProfiles,
+		DerivedOptions:    u.derived,
+		DerivedOwners:     u.derivedOwners,
+		LookupToolchain:   u.parent.ports.LookupToolchain,
+		DefaultToolchain:  cat.DefaultToolchain,
+		ToolchainOverride: cat.ToolchainOverride,
+	}
+	if u.activeChip.Known {
+		chip := u.activeChip
+		in.ActiveChip = &chip
+		if u.activeChip.Conflict == "" && in.DefaultToolchain == "" {
 			in.DefaultToolchain = "host"
 		}
 	} else {
-		folded, _ := foldEvalTiers(in.Tiers, nil)
-		profile := s.ChipProfiles[s.chipForConfig(folded)]
-		if profile.PreferredToolchain == "" && s.CurrentToolchain != "" {
-			in.DefaultToolchain = s.CurrentToolchain
+		folded, _ := foldEvalTiers(tiers, nil)
+		profile := cat.ChipProfiles[chipNameForConfig(folded, cat.GlobalOptions)]
+		if profile.PreferredToolchain == "" && u.currentTC != "" {
+			in.DefaultToolchain = u.currentTC
 		}
 		if in.DefaultToolchain == "" {
-			if opt := s.GlobalOptions[api.ToolchainOptionName]; opt != nil {
+			if opt := cat.GlobalOptions[api.ToolchainOptionName]; opt != nil {
 				in.DefaultToolchain, _ = opt.Default().(string)
-			}
-		}
-	}
-	if in.LookupToolchain == nil && s.DisplayDefaults != nil {
-		in.LookupToolchain = func(tcName string) ToolchainInfo {
-			if tcName == "" {
-				tcName = "host"
-			}
-			m := s.DisplayDefaults(tcName)
-			if m == nil {
-				return ToolchainInfo{Available: true}
-			}
-			osVal, _ := m[api.TargetOSOptionName].(string)
-			tripleVal, _ := m[api.TargetTripleOptionName].(string)
-			return ToolchainInfo{
-				Available:    true,
-				TargetOS:     osVal,
-				TargetTriple: tripleVal,
 			}
 		}
 	}
@@ -690,12 +769,7 @@ func (u *ScopeSession) reeval() {
 		u.refreshChanges()
 	}
 	u.lastEvalKey = key
-	ec, err := u.parent.evalFn(u.draftLeaf, ScopeInput{
-		Name: u.name, Leaf: u.draftLeaf, Inherited: u.inheritedTiers,
-		Derived: u.derived, DerivedOwners: u.derivedOwners, ActiveChip: u.activeChip,
-		Options: u.Options, GlobalOptions: u.GlobalOptions, ChipProfiles: u.ChipProfiles,
-		DisplayDefaults: u.DisplayDefaults, CurrentToolchain: u.currentTC,
-	})
+	ec, err := u.evaluateEffectiveConfig(u.draftLeaf)
 	if ec == nil {
 		ec = &EffectiveConfig{}
 	}
@@ -707,12 +781,14 @@ func (u *ScopeSession) reeval() {
 	u.curEC = ec
 }
 
-// evalDigest identifies the inputs of one evaluation, so a mutation that leaves
-// the draft leaf, derived values and active chip unchanged does not re-run it.
 func (u *ScopeSession) evalDigest() string {
 	h := sha256.New()
 	leaf, _ := json.Marshal(u.draftLeaf)
 	h.Write(leaf)
+	if ov := u.activeOverrideConfig(); ov != nil {
+		ovRaw, _ := json.Marshal(ov)
+		h.Write(ovRaw)
+	}
 	derived, _ := json.Marshal(u.derived)
 	h.Write(derived)
 	owners, _ := json.Marshal(u.derivedOwners)
@@ -721,13 +797,13 @@ func (u *ScopeSession) evalDigest() string {
 	return string(h.Sum(nil))
 }
 
-func (u ScopeInput) chipForConfig(cfg *ConfigFile) string {
+func chipNameForConfig(cfg *ConfigFile, globalOpts map[string]*api.Option) string {
 	if cfg != nil && cfg.Global != nil {
 		if v, ok := cfg.Global.Options[api.ChipOptionName].(string); ok && v != "" {
 			return v
 		}
 	}
-	if opt, ok := u.GlobalOptions[api.ChipOptionName]; ok && opt != nil {
+	if opt, ok := globalOpts[api.ChipOptionName]; ok && opt != nil {
 		if v, ok := opt.Default().(string); ok {
 			return v
 		}
@@ -850,7 +926,7 @@ func (u *ScopeSession) DeclaredDefault(pkg, name string) any {
 				return dv
 			}
 		}
-		if opt, ok := u.Options[pkg][name]; ok && opt != nil {
+		if opt, ok := u.Options()[pkg][name]; ok && opt != nil {
 			return opt.Default()
 		}
 		return nil
@@ -872,7 +948,7 @@ func (u *ScopeSession) DeclaredDefault(pkg, name string) any {
 			return val
 		}
 	}
-	if opt, ok := u.GlobalOptions[name]; ok && opt != nil {
+	if opt, ok := u.GlobalOptions()[name]; ok && opt != nil {
 		return opt.Default()
 	}
 	return nil
@@ -880,11 +956,10 @@ func (u *ScopeSession) DeclaredDefault(pkg, name string) any {
 
 func (u *ScopeSession) ChipTargetsApply(profile api.ChipProfile, toolchainName string) bool {
 	return ChipTargetsApply(profile, toolchainName, func(name string) string {
-		if u.DisplayDefaults == nil {
+		if u.parent == nil || u.parent.ports.LookupToolchain == nil {
 			return ""
 		}
-		triple, _ := u.DisplayDefaults(name)[api.TargetTripleOptionName].(string)
-		return triple
+		return u.parent.ports.LookupToolchain(name).TargetTriple
 	})
 }
 
@@ -903,13 +978,24 @@ func (u *ScopeSession) displayFallbackFor(ec *EffectiveConfig, name string) any 
 			return val
 		}
 	}
-	if u.DisplayDefaults == nil {
+	if u.parent == nil || u.parent.ports.LookupToolchain == nil {
 		return nil
 	}
 	if tcName == "" {
 		tcName = "host"
 	}
-	return u.DisplayDefaults(tcName)[name]
+	info := u.parent.ports.LookupToolchain(tcName)
+	switch name {
+	case api.TargetOSOptionName:
+		if info.TargetOS != "" {
+			return info.TargetOS
+		}
+	case api.TargetTripleOptionName:
+		if info.TargetTriple != "" {
+			return info.TargetTriple
+		}
+	}
+	return nil
 }
 
 func (u *ScopeSession) optionDef(pkg, name string) *api.Option {
@@ -917,9 +1003,9 @@ func (u *ScopeSession) optionDef(pkg, name string) *api.Option {
 		return nil
 	}
 	if isGlobalScope(pkg) {
-		return u.GlobalOptions[name]
+		return u.GlobalOptions()[name]
 	}
-	if opts, ok := u.Options[pkg]; ok {
+	if opts, ok := u.Options()[pkg]; ok {
 		return opts[name]
 	}
 	return nil
@@ -931,6 +1017,7 @@ func (u *ScopeSession) Set(pkg, name string, val any) {
 	}
 	cfgPkg := normalizeScopePkg(pkg)
 	u.invalidateUndo(cfgPkg, name)
+	u.markOverrideSuperseded(cfgPkg, name)
 	u.draftLeaf.SetOption(cfgPkg, name, val)
 	u.reeval()
 }
@@ -943,8 +1030,10 @@ func (u *ScopeSession) Clear(pkg, name string) {
 	if u.DisabledReason() != "" {
 		return
 	}
-	u.invalidateUndo(normalizeScopePkg(pkg), name)
-	u.unsetKey(normalizeScopePkg(pkg), name)
+	cfgPkg := normalizeScopePkg(pkg)
+	u.invalidateUndo(cfgPkg, name)
+	u.markOverrideSuperseded(cfgPkg, name)
+	u.unsetKey(cfgPkg, name)
 	u.reeval()
 }
 
@@ -963,10 +1052,13 @@ func (u *ScopeSession) Reset(pkg, name string) {
 		return
 	}
 	cfgPkg := normalizeScopePkg(pkg)
-	if !u.IsModified(pkg, name) {
+	if !u.IsModified(pkg, name) && !u.isOverrideSuperseded(cfgPkg, name) {
 		return
 	}
 	u.invalidateUndo(cfgPkg, name)
+	if len(u.supersededOverrides) > 0 {
+		delete(u.supersededOverrides, FormatOptionKey("", cfgPkg, name))
+	}
 	applyDraftLeafKey(u.draftLeaf, "", u.origLeaf, cfgPkg, name)
 	u.reeval()
 }
@@ -1005,7 +1097,7 @@ func (u *ScopeSession) ChipConflict() string {
 // triple) unless the user set them explicitly.
 func (u *ScopeSession) ApplyChipProfile(chip string) {
 	derived := u.DerivedGlobalsMap()
-	profile, ok := u.ChipProfiles[chip]
+	profile, ok := u.ChipProfiles()[chip]
 	if !ok {
 		for _, name := range []string{api.ToolchainOptionName, api.TargetOSOptionName, api.TargetTripleOptionName} {
 			if derived[name] {
@@ -1040,11 +1132,11 @@ func (u *ScopeSession) visibility(pkg string, opt *api.Option) (bool, error) {
 	if !ok {
 		return true, nil
 	}
-	getPkg, opts := pkg, u.Options[pkg]
+	getPkg, opts := pkg, u.Options()[pkg]
 	if isGlobalScope(pkg) {
-		getPkg, opts = "", u.GlobalOptions
+		getPkg, opts = "", u.GlobalOptions()
 	} else {
-		opts = mergePackageAndGlobalOptions(api.BindCloneOptions(opts), u.GlobalOptions)
+		opts = mergePackageAndGlobalOptions(api.BindCloneOptions(opts), u.GlobalOptions())
 	}
 	vals := make(map[string]any, len(opts))
 	for name, def := range opts {
@@ -1062,7 +1154,7 @@ func (u *ScopeSession) visibility(pkg string, opt *api.Option) (bool, error) {
 
 func (u *ScopeSession) IsExplicit(pkg, name string) bool {
 	if !isGlobalScope(pkg) {
-		if opt := u.Options[pkg][name]; opt != nil && opt.IsGlobal() {
+		if opt := u.Options()[pkg][name]; opt != nil && opt.IsGlobal() {
 			return false
 		}
 	}
@@ -1161,7 +1253,7 @@ func (u *ScopeSession) baselinePreset(pkg string) string {
 	if v, ok := u.initialPresets[pkg]; ok && v != "" {
 		return v
 	}
-	if entries := u.KConfigs[pkg]; len(entries) > 0 {
+	if entries := u.KConfigs()[pkg]; len(entries) > 0 {
 		return entries[0].SelectedPreset()
 	}
 	return ""
@@ -1204,7 +1296,7 @@ func (u *ScopeSession) SparseGlobalValues() map[string]any {
 }
 
 func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
-	merged, _ := foldEvalTiers(leafTiers(u.inheritedTiers, u.draftLeaf), nil)
+	merged, _ := foldEvalTiers(leafTiersWithOverride(u.inheritedTiers, u.draftLeaf, u.activeOverrideConfig()), nil)
 	if u.parent != nil {
 		merged.Description = u.parent.desc
 	}
@@ -1222,7 +1314,6 @@ func (u *ScopeSession) ApplyDerivedOptions(derived map[string]map[string]any) {
 }
 
 func (u *ScopeSession) setDerivedState(derived map[string]map[string]any, owners map[string]map[string]string, replaceOwners bool) {
-	u.lastPreviewInput = nil
 	u.derived = CloneNestedMap(derived)
 	if owners != nil {
 		u.derivedOwners = CloneNestedMap(owners)
@@ -1251,34 +1342,23 @@ func (u *ScopeSession) ApplyPreview(p Preview) {
 	}
 	u.previewFailure = nil
 	u.preview = p
+	u.focusActive = true
 	u.setDerivedState(p.DerivedOptions, p.DerivedOwners, true)
 	u.activeChip = p.ActiveChip
 	u.reeval()
 	u.previewEC = u.curEC
+	u.explainView.Refresh(u)
 }
 
 func (u *ScopeSession) RefreshPreview() (Preview, bool) {
-	if u == nil || u.previewFn == nil {
+	if u == nil || u.parent == nil || u.parent.ports.EvaluateDraft == nil {
 		return Preview{}, false
 	}
-	draft := u.MergedDraftConfig()
-	if reflect.DeepEqual(u.lastPreviewInput, draft) {
-		u.previewFailure = nil
-		u.previewEC = u.curEC
-		return u.preview, true
+	err := u.parent.RefreshDraft(false)
+	if err != nil || u.previewFailure != nil {
+		return Preview{Err: cmp.Or(u.previewFailure, err)}, false
 	}
-	prev, ok := u.previewFn(draft)
-	if !ok {
-		u.previewEC = nil
-		u.previewFailure = prev.Err
-		if u.previewFailure == nil {
-			u.previewFailure = fmt.Errorf("configuration preview unavailable")
-		}
-		return prev, false
-	}
-	u.ApplyPreview(prev)
-	u.lastPreviewInput = draft
-	return prev, true
+	return u.preview, true
 }
 
 func isChipGlobal(name string) bool {

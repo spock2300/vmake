@@ -117,6 +117,18 @@ func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("dep").Se
 	if !e.Active || e.Unit != "one" {
 		t.Fatal(e)
 	}
+	if cur := e.Incoming[0].Conditions[0].Current; cur == nil || cur.Provenance != config.ProvenanceOverride {
+		t.Fatalf("unit-prefixed -s provenance = %+v, want %q", cur, config.ProvenanceOverride)
+	}
+	broadcast := read("//dep", "-c", "pair", "-s", "//app:feature=true")
+	if len(broadcast) != 2 || !broadcast[0].Active || !broadcast[1].Active {
+		t.Fatalf("broadcast -s units = %+v, want both active", broadcast)
+	}
+	for _, bu := range broadcast {
+		if cur := bu.Incoming[0].Conditions[0].Current; cur == nil || cur.Provenance != config.ProvenanceOverride {
+			t.Fatalf("unit %s broadcast -s provenance = %+v, want %q", bu.Unit, cur, config.ProvenanceOverride)
+		}
+	}
 	e = read("//dep", "-c", "pair", "--unit", "two", "--goal", "inactive", "--check")[0]
 	if e.Unit != "two" || e.Analysis.Suggestions[0].Check != "passed" {
 		t.Fatal(e)

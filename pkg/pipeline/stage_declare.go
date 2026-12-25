@@ -91,34 +91,49 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 		SrcCodeDir:  s.source.srcCodeDirs[name],
 		GlobalFlags: flags,
 		Budget:      s.rc.budget,
-		Callbacks: api.BindBuildCallbacks{
-			Lookup: newConfigLookup(s.rc.ctx, name, lookupBase, func(pkg string) (map[string]any, bool) {
+		Callbacks: buildPackageCallbacks(packageCallbackInput{
+			Ctx:          s.rc.ctx,
+			CallerUnit:   s.unitName,
+			CurrentPkg:   name,
+			GlobalValues: lookupBase,
+			BoundValues: func(pkg string) (map[string]any, bool) {
 				binding := s.bindings[pkg]
 				if binding == nil {
 					return nil, false
 				}
 				return binding.values, true
-			}),
+			},
+			Mode:         targetRefStrict,
+			KnownTargets: s.allTargets,
+			PkgDirs:      func(pkg string) *api.PkgDirs { return s.source.pkgDirs[pkg] },
+			TargetOS: func(pkg string) string {
+				return targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkg], s.source.layouts[pkg])
+			},
+			Cross: s.cross,
 			DepOutput: func(buildCtx *api.BuildContext, depRef string) string {
 				return s.computeDepOutputFor(name, buildCtx, depRef)
 			},
 			DepBuildDir: func(buildCtx *api.BuildContext, depRef string) string {
 				return s.computeDepBuildDirFor(name, buildCtx, depRef)
 			},
-			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
-				return s.resolveTargetOutput(name, buildCtx, caller, ref, outName)
+			DepSrcDir: func(pkgName string, _ *resolver.PackageNode) string {
+				if s.source.pkgDirs[pkgName] == nil {
+					return ""
+				}
+				return s.source.effectiveSrcDir(pkgName)
 			},
-			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
-				return s.resolveTargetMeta(name, buildCtx, ref, key)
+			DepRecipeDir: func(pkgName string, _ *resolver.PackageNode) string {
+				if s.source.pkgDirs[pkgName] == nil {
+					return ""
+				}
+				return s.source.pkgDirs[pkgName].SourceDir
 			},
-			DepSrcDir:     func(depRef string) string { return s.computeDepSrcDir(name, depRef) },
-			DepPackageDir: func(depRef string) string { return s.computeDepPackageDir(name, depRef) },
-		},
+		}),
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.buildCtxs); err != nil {
+	if err := applyBuildContextConfig(buildCtx, node, s.rc.ctx, name, s.buildCtxs, true); err != nil {
 		return nil, err
 	}
 	s.allTargets[name] = snapshotTargets(buildCtx)
@@ -135,29 +150,21 @@ func snapshotTargets(buildCtx *api.BuildContext) map[string]*api.Target {
 }
 
 func (s *declareStage) computeDepSrcDir(currentPkg, depRef string) string {
-	pkgName := canonicalPkgRef(s.rc.ctx, currentPkg, build.ParseDependencyRef(depRef).Package)
-	if pkgName == "" || s.source.pkgDirs[pkgName] == nil {
-		return ""
-	}
-	if currentPkg != "" {
-		if err := checkPackageVisibility(s.rc.ctx, currentPkg, pkgName); err != nil {
-			panic(&api.BuildScriptError{Package: currentPkg, Op: "DepSrcDir", Err: err})
+	return resolveDepSrcDir(s.rc.ctx, currentPkg, depRef, func(pkgName string, _ *resolver.PackageNode) string {
+		if s.source.pkgDirs[pkgName] == nil {
+			return ""
 		}
-	}
-	node := s.rc.ctx.DepGraph.Packages[pkgName]
-	if node == nil || node.Pkg == nil {
-		return ""
-	}
-	return s.source.effectiveSrcDir(pkgName)
+		return s.source.effectiveSrcDir(pkgName)
+	})
 }
 
 func (s *declareStage) computeDepPackageDir(currentPkg, depRef string) string {
-	validateDirectDepPackageRef(s.rc.ctx, currentPkg, depRef)
-	pkgName := canonicalPkgRef(s.rc.ctx, currentPkg, build.ParseDependencyRef(depRef).Package)
-	if pkgName == "" || s.source.pkgDirs[pkgName] == nil {
-		return ""
-	}
-	return s.source.pkgDirs[pkgName].SourceDir
+	return resolveDepPackageDir(s.rc.ctx, currentPkg, depRef, func(pkgName string, _ *resolver.PackageNode) string {
+		if s.source.pkgDirs[pkgName] == nil {
+			return ""
+		}
+		return s.source.pkgDirs[pkgName].SourceDir
+	})
 }
 
 func validateDirectDepPackageRef(ctx *RuntimeContext, currentPkg, depRef string) {

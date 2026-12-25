@@ -15,10 +15,10 @@ func mkOpt(name string, optType api.OptionType, def any) *api.Option {
 	return api.NewConfigContext("test").Option(name).SetType(optType).SetDefault(def)
 }
 
-func mkSources(names ...string) []config.WorkbenchPackage {
-	var out []config.WorkbenchPackage
+func mkSources(names ...string) []config.CatalogPackage {
+	var out []config.CatalogPackage
 	for _, n := range names {
-		out = append(out, config.WorkbenchPackage{Name: n, Origin: api.SourceLocal})
+		out = append(out, config.CatalogPackage{Name: n, Origin: api.SourceLocal})
 	}
 	return out
 }

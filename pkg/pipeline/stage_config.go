@@ -73,7 +73,7 @@ func resolveBuildConfigForNeeded(ctx *RuntimeContext, needed NeededSet, access t
 		return nil, err
 	}
 	binding := resolveUnitToolchainBinding(ctx, needed, ec)
-	tc, err := access.bind(binding.Name, binding.Demand)
+	tc, err := access.bind(ctx.toolchains(), binding.Name, binding.Demand)
 	if err != nil {
 		if access == installedTools {
 			return nil, fmt.Errorf("%w; run 'vmake build --toolchain %s' first", err, binding.Name)

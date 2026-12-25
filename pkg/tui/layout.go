@@ -604,7 +604,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 	}
 
 	if isRealPackage(m.selectedPkg) {
-		if desc := m.pkgDescriptions[m.selectedPkg]; desc != "" {
+		if desc := m.catalog().PackageDescriptions[m.selectedPkg]; desc != "" {
 			descLine := styleMuted.Render(truncateDisplay(desc, contentW))
 			b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(descLine) + "\n")
 			headerLines++
@@ -621,7 +621,7 @@ func (m *Model) optionLayout(contentH int) optionLayout {
 
 	if len(visible) == 0 && !hasKConfig && !m.hasAdvancedToggleRow() && !m.hasEnableToggleRow() {
 		if isRealPackage(m.selectedPkg) && m.guide.enabled && m.isActivePkg(m.selectedPkg) {
-			if e, err := m.guide.explain[m.ed().Name()].Explain(m.selectedPkg); err == nil && len(e.Path) > 0 {
+			if e, err := m.ed().Explain(m.selectedPkg); err == nil && len(e.Path) > 0 {
 				b.WriteString(styleMuted.Render("↳ "+strings.Join(e.Path, " → ")) + "\n")
 			}
 		}
@@ -687,7 +687,7 @@ func (m *Model) groupSummaryLayout(node *TreeNode, contentW int) optionLayout {
 	b.WriteString(lipgloss.NewStyle().MaxWidth(contentW).Render(styleAccentBold.Render(title)) + "\n\n")
 
 	if node.ContainerID != "" {
-		info := m.containers[node.ContainerID]
+		info := m.catalog().Containers[node.ContainerID]
 		kind := info.Kind
 		if kind == "" {
 			if node.ContainerID == "//" {

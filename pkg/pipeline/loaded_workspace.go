@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,10 +22,12 @@ func (e *ResolveError) Error() string { return e.Err.Error() }
 func (e *ResolveError) Unwrap() error { return e.Err }
 
 type LoadedWorkspace struct {
-	draftCheck  bool
-	strictDraft bool
-	root        *RuntimeContext
-	staticFacts *staticPackageFacts
+	draftCheck         bool
+	strictDraft        bool
+	root               *RuntimeContext
+	staticFacts        *staticPackageFacts
+	ephemeralOverrides []EphemeralOverride
+	appliedOverrides   map[string]any
 
 	staticCollected bool
 	kconfigSeeded   map[string]bool
@@ -88,11 +91,70 @@ func (ws *LoadedWorkspace) ConfigSession() *config.ConfigSession {
 	return ws.root.editSession()
 }
 
-func (ws *LoadedWorkspace) Workbench() *config.Workbench {
+func (ws *LoadedWorkspace) SessionSpec(interactive bool) config.SessionSpec {
 	if ws == nil || ws.root == nil {
+		return config.SessionSpec{}
+	}
+	return buildSessionSpec(ws.root, interactive)
+}
+
+func (ws *LoadedWorkspace) InteractiveSession() *config.ConfigSession {
+	if ws == nil || ws.root == nil || ws.root.Config == nil {
 		return nil
 	}
-	return buildConfigWorkbench(ws.root, true)
+	return config.NewSession(buildSessionSpec(ws.root, true))
+}
+
+func (ws *LoadedWorkspace) AppliedOverrides() map[string]any {
+	if ws == nil || len(ws.appliedOverrides) == 0 {
+		return nil
+	}
+	return maps.Clone(ws.appliedOverrides)
+}
+
+func (ws *LoadedWorkspace) ApplyEphemeralOverrides(overrides []EphemeralOverride) (map[string]any, error) {
+	if ws == nil || ws.root == nil {
+		return nil, fmt.Errorf("workspace is not initialized")
+	}
+	if len(overrides) == 0 {
+		ws.ephemeralOverrides = nil
+		ws.appliedOverrides = nil
+		return nil, nil
+	}
+	root := ws.root
+	if err := CollectStaticConfig(root); err != nil {
+		return nil, err
+	}
+	resolved := root.ResolvedConfig
+	if resolved == nil {
+		resolved = defaultResolvedConfig(root)
+	}
+	unitsByName := make(map[string]*RuntimeContext, len(resolved.Units))
+	for _, uSpec := range resolved.Units {
+		uCtx := newUnitRuntimeContext(root, uSpec)
+		if resolved.MultiUnit {
+			uCtx.filterableGlobals = ws.broadcastGlobalKeys(uSpec)
+		}
+		unitsByName[uSpec.Name] = uCtx
+	}
+	applied, err := applyUnitOverrides(resolved, unitsByName, overrides)
+	if err != nil {
+		return nil, &OverrideError{Err: err}
+	}
+	ws.ephemeralOverrides = slices.Clone(overrides)
+	ws.appliedOverrides = applied
+	if !resolved.MultiUnit {
+		uCtx := unitsByName[config.DefaultUnitName]
+		root.Config = uCtx.Config.Clone()
+		root.setEvalTiers(uCtx.evalTiers)
+		if root.ResolvedConfig != nil && len(root.ResolvedConfig.Units) == 1 {
+			u := root.ResolvedConfig.Units[0]
+			u.Config = root.Config.Clone()
+			u.Tiers = slices.Clone(root.evalTiers)
+		}
+		root.invalidateConfigValues()
+	}
+	return maps.Clone(applied), nil
 }
 
 func (ws *LoadedWorkspace) Evaluate(opts EvaluateOptions) ([]*EvaluatedUnit, error) {
@@ -146,6 +208,7 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 		return nil, nil, crossUnitGraph{}, err
 	}
 	resolved := opts.Resolved
+	fromWorkspaceRoot := resolved == nil || resolved == root.ResolvedConfig
 	if resolved == nil {
 		resolved = root.ResolvedConfig
 	}
@@ -155,15 +218,26 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 
 	unitsByName := make(map[string]*RuntimeContext, len(resolved.Units))
 	for _, uSpec := range resolved.Units {
-		uCtx := newUnitRuntimeContext(root, uSpec)
+		specCopy := *uSpec
+		if !resolved.MultiUnit && fromWorkspaceRoot && root.Config != nil {
+			specCopy.Config = root.Config.Clone()
+			if len(root.evalTiers) > 0 && root.evalTiersCfg == root.Config {
+				specCopy.Tiers = slices.Clone(root.evalTiers)
+			}
+		}
+		uCtx := newUnitRuntimeContext(root, &specCopy)
 		if resolved.MultiUnit {
-			uCtx.filterableGlobals = ws.broadcastGlobalKeys(uSpec)
+			uCtx.filterableGlobals = ws.broadcastGlobalKeys(&specCopy)
 		}
 		unitsByName[uSpec.Name] = uCtx
 	}
 
-	if len(opts.Overrides) > 0 {
-		if err := applyUnitOverrides(resolved, unitsByName, opts.Overrides); err != nil {
+	overrides := opts.Overrides
+	if len(overrides) == 0 && len(ws.ephemeralOverrides) > 0 && resolved.MultiUnit && fromWorkspaceRoot {
+		overrides = ws.ephemeralOverrides
+	}
+	if len(overrides) > 0 {
+		if _, err := applyUnitOverrides(resolved, unitsByName, overrides); err != nil {
 			return nil, nil, crossUnitGraph{}, &OverrideError{Err: err}
 		}
 	}
@@ -463,6 +537,41 @@ func (ws *LoadedWorkspace) evaluatePreparedUnit(
 	}, nil
 }
 
+func (ws *LoadedWorkspace) evaluatePreparedInspectUnit(
+	resolved *config.ResolvedProjectConfig,
+	uName string,
+	uCtx *RuntimeContext,
+	opts InspectOptions,
+) (*EvaluatedUnit, error) {
+	unitErr := func(err error) error {
+		if !resolved.MultiUnit {
+			return err
+		}
+		return fmt.Errorf("unit %q: %w", uName, err)
+	}
+	uSpec := resolved.UnitMap[uName]
+	if uSpec == nil || uCtx == nil {
+		return nil, fmt.Errorf("unknown build unit %q", uName)
+	}
+	if resolved.MultiUnit {
+		if err := ApplyConfigured(uCtx); err != nil {
+			return nil, unitErr(err)
+		}
+	}
+	pre, err := prepareInspectUnitWithKeyPolicy(uCtx, opts, resolved.MultiUnit)
+	if err != nil {
+		return nil, unitErr(err)
+	}
+	return &EvaluatedUnit{
+		Name:    uSpec.Name,
+		Install: uSpec.Install,
+		Roots:   append([]string(nil), uSpec.Roots...),
+		Spec:    uSpec,
+		Ctx:     uCtx,
+		Prelude: pre,
+	}, nil
+}
+
 func (ws *LoadedWorkspace) broadcastGlobalKeys(unit *config.ResolvedUnit) map[string]bool {
 	keys := make(map[string]bool)
 	for key := range ws.staticFacts.globalOptions {
@@ -477,74 +586,100 @@ func (ws *LoadedWorkspace) broadcastGlobalKeys(unit *config.ResolvedUnit) map[st
 	return keys
 }
 
-func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string]*RuntimeContext, overrides []EphemeralOverride) error {
+func applyUnitOverrides(resolved *config.ResolvedProjectConfig, units map[string]*RuntimeContext, overrides []EphemeralOverride) (map[string]any, error) {
 	sessions := make(map[string]*config.ConfigSession)
 	unitChanges := make(map[string][]AppliedChange)
-	apply := func(name string, o EphemeralOverride) error {
+	applied := make(map[string]any, len(overrides))
+	unitErr := func(name string, err error) error {
+		if !resolved.MultiUnit {
+			return err
+		}
+		return fmt.Errorf("unit %q: %w", name, err)
+	}
+	apply := func(name string, o EphemeralOverride) ([]AppliedChange, error) {
 		ctx := units[name]
 		if sessions[name] == nil {
 			sessions[name] = ctx.editSession()
 		}
 		changes, err := editConfig(ctx, sessions[name], ConfigMutation{Sets: []SetItem{{Pkg: o.Pkg, Opt: o.Opt, Raw: o.Raw}}})
 		if err != nil {
-			return fmt.Errorf("unit %q: %w", name, err)
+			return nil, unitErr(name, err)
 		}
 		unitChanges[name] = append(unitChanges[name], changes...)
-		return nil
+		return changes, nil
 	}
 	for _, o := range overrides {
 		if o.Unit != "" {
 			if !resolved.MultiUnit {
-				return fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", o.Unit)
+				return nil, fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", o.Unit)
 			}
 			uCtx := units[o.Unit]
 			if uCtx == nil {
-				return fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(resolved.UnitOrder, ", "))
+				return nil, fmt.Errorf("unknown build unit %q (available: %s)", o.Unit, strings.Join(resolved.UnitOrder, ", "))
 			}
 			if o.Pkg == "" {
 				delete(uCtx.filterableGlobals, o.Opt)
 			}
-			if err := apply(o.Unit, o); err != nil {
-				return err
+			changes, err := apply(o.Unit, o)
+			if err != nil {
+				return nil, err
+			}
+			for _, ch := range changes {
+				applied[EphemeralOverride{Unit: o.Unit, Pkg: ch.Pkg, Opt: ch.Opt}.Key()] = ch.Value
 			}
 			continue
 		}
 		matched := 0
 		var lastErr error
+		var unreachablePkg string
 		for _, uName := range resolved.UnitOrder {
 			uCtx := units[uName]
-			if _, _, err := ResolveSetPackageOption(uCtx, o.Pkg, o.Opt); err != nil {
+			resolvedPkg, _, err := ResolveSetPackageOption(uCtx, o.Pkg, o.Opt)
+			if err != nil {
 				lastErr = err
 				continue
 			}
-			if err := apply(uName, o); err != nil {
-				return err
+			if resolved.MultiUnit && resolvedPkg != "" {
+				var roots []string
+				if uSpec := resolved.UnitMap[uName]; uSpec != nil {
+					roots = uSpec.Roots
+				}
+				if allowed := unitStaticVisiblePackages(uCtx, roots); allowed != nil && !allowed[resolvedPkg] {
+					unreachablePkg = resolvedPkg
+					continue
+				}
+			}
+			changes, err := apply(uName, o)
+			if err != nil {
+				return nil, err
+			}
+			for _, ch := range changes {
+				applied[EphemeralOverride{Pkg: ch.Pkg, Opt: ch.Opt}.Key()] = ch.Value
 			}
 			matched++
 		}
 		if matched == 0 {
+			if unreachablePkg != "" {
+				return nil, fmt.Errorf("package %q is not reachable in any build unit", unreachablePkg)
+			}
 			if lastErr != nil {
-				return lastErr
+				return nil, lastErr
 			}
-			key := o.Opt
-			if o.Pkg != "" {
-				key = o.Pkg + ":" + o.Opt
-			}
-			return fmt.Errorf("option %q not found in any active build unit", key)
+			return nil, fmt.Errorf("option %q not found in any active build unit", o.Key())
 		}
 	}
 	for _, name := range resolved.UnitOrder {
 		if session := sessions[name]; session != nil {
 			if err := CommitConfig(units[name], session, nil); err != nil {
-				return fmt.Errorf("unit %q: %w", name, err)
+				return nil, unitErr(name, err)
 			}
-			if uSpec := resolved.UnitMap[name]; uSpec != nil {
+			if uSpec := resolved.UnitMap[name]; uSpec != nil && len(uSpec.Tiers) > 0 {
 				units[name].setEvalTiers(uSpec.Tiers)
 			}
 			units[name].appendCLIOverrideTier(unitChanges[name])
 		}
 	}
-	return nil
+	return applied, nil
 }
 
 func (ctx *RuntimeContext) Workspace() *LoadedWorkspace {
@@ -601,7 +736,9 @@ func (ctx *RuntimeContext) packageOrder() []string {
 		return ctx.activeOrder
 	}
 	if ctx.Resolver != nil {
-		return ctx.Resolver.GetOrder()
+		if ord := ctx.Resolver.GetOrder(); len(ord) > 0 {
+			return ord
+		}
 	}
 	if ctx.DepGraph != nil {
 		return ctx.DepGraph.Order

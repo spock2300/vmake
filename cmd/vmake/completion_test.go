@@ -89,16 +89,12 @@ func TestCompletionInstallShells(t *testing.T) {
 
 func TestCompletionHelpersAndCandidates(t *testing.T) {
 	t.Setenv("SHELL", "/usr/bin/zsh")
-	completionShell = ""
-	t.Cleanup(func() { completionShell = "" })
-	if got := detectShell(); got != "zsh" {
+	if got := detectShell(""); got != "zsh" {
 		t.Fatalf("detectShell = %q", got)
 	}
-	completionShell = "fish"
-	if got := detectShell(); got != "fish" {
+	if got := detectShell("fish"); got != "fish" {
 		t.Fatalf("detectShell override = %q", got)
 	}
-	completionShell = ""
 
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing")
@@ -148,11 +144,9 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 	}
 	writeExtensionFile(t, filepath.Join(project, "build.go"), "package main\n")
 	app, _, _ := newTestApp(runEnv{VmakeDir: state})
-	oldCachedProjectDir := cachedProjectDir
 	t.Cleanup(func() {
 		defaultVmakeDir = defaultVmakeHomeDir()
 		vmakeDir = defaultVmakeDir
-		cachedProjectDir = oldCachedProjectDir
 	})
 	if app == nil {
 		t.Fatal("newTestApp returned nil")
@@ -177,7 +171,7 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 	if got := repo.NewRepoManager(getReposDir()).ListInfo(); len(got) != 2 {
 		t.Fatalf("repo ListInfo = %+v", got)
 	}
-	toolchains, directive := completeToolchain(nil, nil, "")
+	toolchains, directive := app.completeToolchain(nil, nil, "")
 	if directive != cobra.ShellCompDirectiveNoFileComp || len(toolchains) == 0 {
 		t.Fatalf("completeToolchain = %v, %v", toolchains, directive)
 	}
@@ -185,12 +179,11 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "native", "pkg", "src", "build.go"), "package main\n")
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "owner", "dep", "marker"), "x")
 	t.Chdir(project)
-	cachedProjectDir = ""
-	catalogRefs, _ := completeCatalogPkgRef(nil, nil, "")
+	catalogRefs, _ := app.completeCatalogPkgRef(nil, nil, "")
 	if !strings.Contains(strings.Join(catalogRefs, ","), "official/foo") || !strings.Contains(strings.Join(catalogRefs, ","), "native/pkg") {
 		t.Fatalf("completeCatalogPkgRef = %v", catalogRefs)
 	}
-	pkgRefs, _ := completePkgRef(nil, nil, "")
+	pkgRefs, _ := app.completePkgRef(nil, nil, "")
 	if !strings.Contains(strings.Join(pkgRefs, ","), "owner/dep") {
 		t.Fatalf("completePkgRef = %v", pkgRefs)
 	}

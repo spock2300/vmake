@@ -51,6 +51,7 @@ type MultiUnitPlan struct {
 	shared        *sourceStage
 	lazyCtxs      map[string]*RuntimeContext
 	lazyAccess    toolchainAccess
+	lazyInspect   *InspectOptions
 }
 
 // unitError keeps single-unit errors unwrapped so BuildRun's messages stay
@@ -84,11 +85,21 @@ type UnitBuildResult struct {
 	Ctx              *RuntimeContext
 }
 
-type EphemeralOverride struct {
-	Unit string
-	Pkg  string
-	Opt  string
-	Raw  string
+type EphemeralOverride = config.SetEdit
+
+func ParseEphemeralOverrides(flags []string) ([]EphemeralOverride, error) {
+	if len(flags) == 0 {
+		return nil, nil
+	}
+	out := make([]EphemeralOverride, 0, len(flags))
+	for _, flag := range flags {
+		unit, pkg, opt, raw, err := config.ParseUnitSetFlag(flag)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, EphemeralOverride{Unit: unit, Pkg: pkg, Opt: opt, Raw: raw})
+	}
+	return out, nil
 }
 
 type OverrideError struct {
@@ -107,6 +118,33 @@ func buildMultiUnitPlan(ctx *RuntimeContext, opts BuildOptions, access toolchain
 }
 
 func buildMultiUnitPlanLazy(ctx *RuntimeContext, opts BuildOptions, access toolchainAccess, lazyOnDemand bool) (*MultiUnitPlan, error) {
+	return buildMultiUnitPlanInternal(ctx, opts, access, nil, lazyOnDemand, !isMultiUnitContext(ctx))
+}
+
+func buildInspectPlan(ctx *RuntimeContext, opts ProjectInspectOptions) (*MultiUnitPlan, error) {
+	inspOpts := opts.Inspect
+	return buildMultiUnitPlanInternal(
+		ctx,
+		BuildOptions{Units: opts.Units, Overrides: opts.Overrides},
+		inspOpts.toolchainAccess(),
+		&inspOpts,
+		true,
+		false,
+	)
+}
+
+func isMultiUnitContext(ctx *RuntimeContext) bool {
+	return ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
+}
+
+func buildMultiUnitPlanInternal(
+	ctx *RuntimeContext,
+	opts BuildOptions,
+	access toolchainAccess,
+	inspectOpts *InspectOptions,
+	lazyOnDemand bool,
+	logFilter bool,
+) (*MultiUnitPlan, error) {
 	if ctx == nil || ctx.DepGraph == nil || ctx.Resolver == nil {
 		return nil, fmt.Errorf("project dependency graph is not initialized")
 	}
@@ -138,7 +176,7 @@ func buildMultiUnitPlanLazy(ctx *RuntimeContext, opts BuildOptions, access toolc
 		Resolved:       resolved,
 		Overrides:      opts.Overrides,
 		RequestedUnits: opts.Units,
-		LogFilter:      !resolved.MultiUnit,
+		LogFilter:      logFilter,
 	})
 	if err != nil {
 		return nil, err
@@ -162,6 +200,7 @@ func buildMultiUnitPlanLazy(ctx *RuntimeContext, opts BuildOptions, access toolc
 		hasConfigDeps: cg.hasEdges,
 		lazyCtxs:      unitsByName,
 		lazyAccess:    access,
+		lazyInspect:   inspectOpts,
 	}
 
 	initialUnits := evalResolved.UnitOrder
@@ -213,14 +252,22 @@ func (p *MultiUnitPlan) ensureEvaluatedUnit(uName string) (*BuildUnitState, erro
 	if uCtx == nil {
 		return nil, fmt.Errorf("unknown build unit %q", uName)
 	}
-	ev, err := p.RootCtx.Workspace().evaluatePreparedUnit(
-		p.Resolved,
-		uName,
-		uCtx,
-		!p.MultiUnit,
-		p.lazyAccess,
-		p.MultiUnit,
+	var (
+		ev  *EvaluatedUnit
+		err error
 	)
+	if p.lazyInspect != nil {
+		ev, err = p.RootCtx.Workspace().evaluatePreparedInspectUnit(p.Resolved, uName, uCtx, *p.lazyInspect)
+	} else {
+		ev, err = p.RootCtx.Workspace().evaluatePreparedUnit(
+			p.Resolved,
+			uName,
+			uCtx,
+			!p.MultiUnit,
+			p.lazyAccess,
+			p.MultiUnit,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -279,6 +326,7 @@ func newUnitRuntimeContext(root *RuntimeContext, uSpec *config.ResolvedUnit) *Ru
 		Paths:             root.Paths,
 		TrustChecker:      root.TrustChecker,
 		ToolchainOverride: root.ToolchainOverride,
+		Toolchains:        root.toolchains(),
 	}
 	unitCtx.setEvalTiers(uSpec.Tiers)
 	return unitCtx
@@ -375,6 +423,10 @@ func (p *MultiUnitPlan) deliveryUnits() ([]string, error) {
 
 func (p *MultiUnitPlan) resolveActiveClosure(decl *unitDeclarator) error {
 	if !p.MultiUnit {
+		if decl != nil {
+			_, err := decl.computeClosure(p.Active)
+			return err
+		}
 		return nil
 	}
 	deliverySeeds, err := p.deliveryUnits()
@@ -434,7 +486,7 @@ func (p *MultiUnitPlan) resolveActiveClosure(decl *unitDeclarator) error {
 
 func (p *MultiUnitPlan) selectActiveUnits(decl *unitDeclarator) error {
 	if !p.MultiUnit {
-		return nil
+		return p.resolveActiveClosure(decl)
 	}
 	unitsToValidate := p.Active
 	if len(p.Opts.Units) > 0 {
@@ -616,7 +668,7 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 	for _, name := range p.Active {
 		p.Units[name].Ctx.kconfigPlan = plan
 	}
-	return plan.restore()
+	return restoreKConfigPlan(plan)
 }
 
 // finalizeSharedSources applies the deferred build side effects (lockfile

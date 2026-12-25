@@ -56,11 +56,6 @@ func TestNewRuntimeContextPreservesParams(t *testing.T) {
 func arrangeResolveTestGlobals(t *testing.T) {
 	t.Helper()
 	resetProcessState(runEnv{VmakeDir: t.TempDir()})
-	projectOverride = ""
-	configFlag = ""
-	setFlags = nil
-	unsetFlags = nil
-	ephemeralSetFlags = nil
 	t.Cleanup(func() { resetProcessState(runEnv{}) })
 	t.Setenv("VMAKE_CACHE", t.TempDir())
 }
@@ -73,11 +68,9 @@ func TestLoadResolveParams(t *testing.T) {
 	}
 	t.Chdir(dir)
 	app := testApp(t)
-	oldToolchain := toolchainFlag
-	toolchainFlag = "gcc"
-	t.Cleanup(func() { toolchainFlag = oldToolchain })
+	app.toolchainFlag = "gcc"
 
-	params, err := app.loadResolveParamsAt(findProjectDir(), true, false, false, "")
+	params, err := app.loadResolveParamsAt(app.findProjectDir(), true, false, false, "")
 	if err != nil {
 		t.Fatalf("loadResolveParams: %v", err)
 	}
@@ -119,10 +112,11 @@ func TestLoadResolveParamsSoftGitignore(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, ""); err == nil {
+	app := testApp(t)
+	if _, err := app.loadResolveParamsAt(app.findProjectDir(), false, false, false, ""); err == nil {
 		t.Fatal("strict gitignore failure should return an error")
 	}
-	if _, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, true, false, ""); err != nil {
+	if _, err := app.loadResolveParamsAt(app.findProjectDir(), false, true, false, ""); err != nil {
 		t.Fatalf("soft gitignore failure should continue: %v", err)
 	}
 }

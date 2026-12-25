@@ -21,17 +21,28 @@ import (
 
 var ErrNoEntryPoint = errors.New("build script has no Main function")
 
-func yaegiExports(checkToolAccess func(string)) interp.Exports {
-	tools := toolchain.YaegiSymbols()
+func yaegiExports(readOnly bool, checkToolAccess func(string)) interp.Exports {
+	var apiSyms, tools map[string]reflect.Value
+	if readOnly {
+		apiSyms = api.BindReadOnlyYaegiSymbols()
+		tools = toolchain.BindReadOnlyYaegiSymbols()
+	} else {
+		apiSyms = api.YaegiSymbols()
+		tools = toolchain.YaegiSymbols()
+	}
 	for _, name := range []string{"GetManager", "GetBuiltinHost", "Install", "ResolveToolPath", "ValidateToolchain"} {
+		if readOnly && (name == "GetManager" || name == "Install") {
+			continue
+		}
 		fn := tools[name]
+		toolName := "toolchain." + name
 		tools[name] = reflect.MakeFunc(fn.Type(), func(args []reflect.Value) []reflect.Value {
-			checkToolAccess("toolchain." + name)
+			checkToolAccess(toolName)
 			return fn.Call(args)
 		})
 	}
 	return interp.Exports{
-		"github.com/spock2300/vmake/pkg/api/api":             api.YaegiSymbols(),
+		"github.com/spock2300/vmake/pkg/api/api":             apiSyms,
 		"github.com/spock2300/vmake/pkg/toolchain/toolchain": tools,
 	}
 }
@@ -127,7 +138,7 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 	if readOnly {
 		newInterpreter = yaegibase.NewReadOnly
 	}
-	i, err := newInterpreter(interpOpts, yaegiExports(checkToolAccess), scriptFS.Exports())
+	i, err := newInterpreter(interpOpts, yaegiExports(readOnly, checkToolAccess), scriptFS.Exports())
 	if err != nil {
 		return nil, err
 	}

@@ -26,18 +26,20 @@ func chipTestModelWithValues(globalValues map[string]any) Model {
 	if globalValues == nil {
 		globalValues = map[string]any{}
 	}
-	m := NewModel(Input{Workbench: &config.Workbench{
-		Packages:      mkSources("app"),
-		GlobalOptions: globalOptions,
-		ChipProfiles:  profiles,
-		Scopes: []config.WorkbenchScope{{
+	m := NewModel(Input{Session: config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages:      mkSources("app"),
+			GlobalOptions: globalOptions,
+			ChipProfiles:  profiles,
+		},
+		Scopes: []config.ScopeSpec{{
 			Name:             config.DefaultUnitName,
 			Install:          true,
 			Values:           map[string]map[string]any{},
 			CurrentToolchain: "tc-a",
 			GlobalValues:     globalValues,
 		}},
-	}})
+	})})
 	m.selectedPkg = GlobalPkgName
 	return m
 }
@@ -154,12 +156,14 @@ func TestChipTargetDefaultsFollowToolchainTarget(t *testing.T) {
 	m := chipTestModelWithValues(map[string]any{
 		api.ToolchainOptionName: "tc-other",
 	})
-	m.ed().DisplayDefaults = func(name string) map[string]any {
-		if name != "tc-other" {
-			return nil
-		}
-		return map[string]any{api.TargetTripleOptionName: "other-triple"}
-	}
+	m.sess().SetPorts(config.Ports{
+		LookupToolchain: func(name string) config.ToolchainInfo {
+			if name != "tc-other" {
+				return config.ToolchainInfo{}
+			}
+			return config.ToolchainInfo{TargetTriple: "other-triple"}
+		},
+	})
 	if got := m.declaredDefault(api.TargetTripleOptionName); got != "" {
 		t.Fatalf("chip target default = %v, want the option default", got)
 	}
@@ -210,27 +214,42 @@ func TestTUIActiveChipPreviewProvenanceBadgesAndConflict(t *testing.T) {
 	}
 
 	initPrev, _ := previewFn(nil)
-	m := NewModel(Input{Workbench: &config.Workbench{
-		Packages:      mkSources("//app"),
-		Options:       pkgOptions,
-		GlobalOptions: globalOptions,
-		DisplayDefaults: func(name string) map[string]any {
-			if name == "arm-none-eabi" {
-				return map[string]any{api.TargetOSOptionName: "none", api.TargetTripleOptionName: "arm-none-eabi"}
-			}
-			return nil
+	m := NewModel(Input{Session: config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages:      mkSources("//app"),
+			Options:       pkgOptions,
+			GlobalOptions: globalOptions,
 		},
-		Scopes: []config.WorkbenchScope{{
+		Ports: config.Ports{
+			LookupToolchain: func(name string) config.ToolchainInfo {
+				if name == "arm-none-eabi" {
+					return config.ToolchainInfo{TargetOS: "none", TargetTriple: "arm-none-eabi"}
+				}
+				return config.ToolchainInfo{}
+			},
+			EvaluateDraft: func(next *config.ResolvedProjectConfig, _ bool) (config.DraftSnapshot, error) {
+				var cfg *config.ConfigFile
+				if next != nil && len(next.Units) > 0 {
+					cfg = next.Units[0].Config
+				}
+				prev, ok := previewFn(cfg)
+				return config.DraftSnapshot{
+					Units: map[string]config.UnitSnapshot{
+						config.DefaultUnitName: {Preview: prev, HasPreview: ok},
+					},
+				}, nil
+			},
+		},
+		Scopes: []config.ScopeSpec{{
 			Name:             config.DefaultUnitName,
 			Install:          true,
 			Values:           map[string]map[string]any{"//app": {}},
 			FocusActive:      true,
 			InitialPreview:   initPrev,
-			Preview:          previewFn,
 			CurrentToolchain: "arm-none-eabi",
 			GlobalValues:     map[string]any{},
 		}},
-	}})
+	})})
 	m.language = languageEnglish
 	m.width = 120
 	m.height = 36
@@ -314,12 +333,14 @@ func TestTUIMultiUnitChipScopeSwitchingAndChineseDetail(t *testing.T) {
 	}
 	py32 := api.ChipProfile{Name: "py32f539", PreferredToolchain: "arm-none-eabi", TargetOS: "none", TargetTriple: "arm-none-eabi"}
 
-	rootWb := &config.Workbench{
-		MultiUnit:     true,
-		Packages:      mkSources("//app", "//firmware"),
-		Options:       map[string]map[string]*api.Option{"//app": {}, "//firmware": {}},
-		GlobalOptions: globalOptions,
-		Scopes: []config.WorkbenchScope{
+	m := NewModel(Input{Session: config.NewSession(config.SessionSpec{
+		MultiUnit: true,
+		Catalog: &config.Catalog{
+			Packages:      mkSources("//app", "//firmware"),
+			Options:       map[string]map[string]*api.Option{"//app": {}, "//firmware": {}},
+			GlobalOptions: globalOptions,
+		},
+		Scopes: []config.ScopeSpec{
 			{
 				Name:             "app",
 				Install:          true,
@@ -335,9 +356,7 @@ func TestTUIMultiUnitChipScopeSwitchingAndChineseDetail(t *testing.T) {
 				CurrentToolchain: "host",
 			},
 		},
-	}
-
-	m := NewModel(Input{Workbench: rootWb})
+	})})
 	m.language = languageChinese
 	m.width = 120
 	m.height = 36

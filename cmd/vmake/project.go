@@ -17,8 +17,9 @@ type projectOptions struct {
 	root           string
 	execution      context.Context
 	policy         *resolver.LockPolicy
+	locks          *storage.Session
 	pins           map[string]string
-	overrides      []inspectOverride
+	overrides      []pipeline.EphemeralOverride
 	configOverride string
 	softGitignore  bool
 	skipGitignore  bool
@@ -33,46 +34,46 @@ type projectResolveError struct {
 func (e *projectResolveError) Error() string { return e.err.Error() }
 func (e *projectResolveError) Unwrap() error { return e.err }
 
-type optionOverrideError struct {
-	err error
-}
-
-func (e *optionOverrideError) Error() string { return e.err.Error() }
-func (e *optionOverrideError) Unwrap() error { return e.err }
-
 func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
-	sess := app.currentCommandSession()
+	sess := app.effectiveCommandSession()
+	setFlags := sess.setFlags
+	configSelector := sess.configSelector
+	locked := sess.locked
+	offline := sess.offline
 	overrides := opts.overrides
 	if overrides == nil {
 		var err error
-		overrides, err = parseInspectOverrides(sess.setFlags)
+		overrides, err = pipeline.ParseEphemeralOverrides(setFlags)
 		if err != nil {
 			return nil, err
 		}
 	}
 	root := opts.root
 	if root == "" {
-		root = findProjectDir()
+		root = app.findProjectDir()
 	}
-	var locks *storage.Session
+	locks := opts.locks
 	readOnly := opts.policy != nil && opts.policy.ReadOnly
 	readOnlyScripts := opts.policy != nil && opts.policy.ReadOnlyScripts
-	if readOnly {
-		if sess.storage != nil {
-			_ = sess.storage.Close()
-			sess.storage = nil
+	if locks == nil {
+		if readOnly {
+			sess := app.currentCommandSession()
+			if sess.storage != nil {
+				_ = sess.storage.Close()
+				sess.storage = nil
+			}
+			var err error
+			locks, err = storage.Inspect(root)
+			if err != nil {
+				return nil, err
+			}
+			sess.storage, sess.storageRoot = locks, root
+		} else if !opts.noStorageLocks {
+			locks = app.currentCommandSession().storageLocksAt(root)
 		}
-		var err error
-		locks, err = storage.Inspect(root)
-		if err != nil {
-			return nil, err
-		}
-		sess.storage, sess.storageRoot = locks, root
-	} else if !opts.noStorageLocks {
-		locks = sess.storageLocksAt(root)
 	}
 	ignoreLock := opts.policy != nil && opts.policy.IgnoreAll
-	selector := cmp.Or(opts.configOverride, sess.configSelector)
+	selector := cmp.Or(opts.configOverride, configSelector)
 	params, err := app.loadResolveParamsAt(root, ignoreLock, opts.softGitignore, readOnly || opts.skipGitignore, selector)
 	if err != nil {
 		return nil, err
@@ -91,11 +92,11 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 	if ignoreLock {
 		params.LockPolicy.IgnoreAll = true
 	}
-	if sess.locked {
+	if locked {
 		params.LockPolicy.StrictWrapper = true
 		params.LockPolicy.Locked = true
 	}
-	if sess.offline {
+	if offline {
 		params.LockPolicy.Offline = true
 	}
 	execCtx := opts.execution
@@ -114,11 +115,10 @@ func (app *cliApp) openProject(opts projectOptions) (*RuntimeContext, error) {
 		return nil, err
 	}
 	ctx := ws.RootContext()
-	isMultiUnit := ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
-	if len(overrides) > 0 && !isMultiUnit {
-		if err := applyEphemeralOverrides(ctx, overrides); err != nil {
+	if len(overrides) > 0 {
+		if _, err := ws.ApplyEphemeralOverrides(overrides); err != nil {
 			closeProject(ctx)
-			return nil, &optionOverrideError{err: err}
+			return nil, err
 		}
 	}
 	if err := pipeline.ApplyConfigured(ctx); err != nil {
@@ -134,7 +134,7 @@ func (app *cliApp) openCleanProject(all bool) (*RuntimeContext, bool) {
 	if err != nil {
 		if all && errors.Is(err, lockfile.ErrUnsupportedVersion) {
 			vlog.Info("Skipping OnClean: %v", err)
-			root := findProjectDir()
+			root := app.findProjectDir()
 			return newRuntimeContext(pipeline.ResolveParams{WorkDir: root, Paths: pipelinePathsAt(root)}, app.commandStorageLocks()), false
 		}
 		if resolveErr, ok := errors.AsType[*projectResolveError](err); ok {
@@ -155,28 +155,4 @@ func closeProject(ctx *RuntimeContext) {
 	if ctx != nil {
 		ctx.Close()
 	}
-}
-
-func applyEphemeralOverrides(ctx *RuntimeContext, overrides []inspectOverride) error {
-	sets := make([]pipeline.SetItem, len(overrides))
-	for i, o := range overrides {
-		sets[i] = pipeline.SetItem{Unit: o.unitName, Pkg: o.pkgName, Opt: o.optName, Raw: o.raw}
-	}
-	changes, err := pipeline.MutateConfig(ctx, pipeline.ConfigMutation{Ephemeral: true, Sets: sets})
-	if err != nil {
-		return err
-	}
-	for i := range overrides {
-		overrides[i].pkgName = changes[i].Pkg
-		overrides[i].value = changes[i].Value
-	}
-	return nil
-}
-
-func (app *cliApp) currentBuildOverrides() ([]pipeline.EphemeralOverride, error) {
-	parsed, err := parseInspectOverrides(app.currentCommandSession().setFlags)
-	if err != nil {
-		return nil, err
-	}
-	return inspectOverridesToEphemeral(parsed), nil
 }

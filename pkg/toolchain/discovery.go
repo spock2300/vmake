@@ -8,19 +8,22 @@ import (
 )
 
 func (m *Manager) RegisterRepo(repoDir, toolchainsDir string) {
-	m.RegisterRepoNamed(filepath.Base(filepath.Clean(repoDir)), repoDir, toolchainsDir)
+	BindRegisterRepoNamed(m, filepath.Base(filepath.Clean(repoDir)), repoDir, toolchainsDir)
 }
 
-func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
+func BindRegisterRepoNamed(m *Manager, repoName, repoDir, toolchainsDir string) {
+	if m == nil {
+		m = GetManager()
+	}
 	absoluteDir, err := filepath.Abs(repoDir)
 	if err != nil {
-		m.RegisterToolchainError("", repoDir, err)
+		BindRegisterToolchainError(m, "", repoDir, err)
 		return
 	}
 	repoDir = absoluteDir
 	entries, err := os.ReadDir(repoDir)
 	if err != nil {
-		m.RegisterToolchainError("", repoDir, err)
+		BindRegisterToolchainError(m, "", repoDir, err)
 		return
 	}
 	for _, entry := range entries {
@@ -32,7 +35,7 @@ func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
-			m.RegisterToolchainError("", path, err)
+			BindRegisterToolchainError(m, "", path, err)
 			continue
 		}
 		def, err := LoadToolchainDef(path)
@@ -42,7 +45,7 @@ func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
 			if errors.As(err, &defErr) {
 				name = defErr.Name()
 			}
-			m.RegisterToolchainError(name, path, err)
+			BindRegisterToolchainError(m, name, path, err)
 			continue
 		}
 		m.mu.RLock()
@@ -50,7 +53,7 @@ func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
 		m.mu.RUnlock()
 		if previous != "" {
 			if previous != path {
-				m.RegisterToolchainError(def.Name, path, fmt.Errorf("duplicate name also defined in %s", previous))
+				BindRegisterToolchainError(m, def.Name, path, fmt.Errorf("duplicate name also defined in %s", previous))
 			}
 			continue
 		}
@@ -59,7 +62,7 @@ func (m *Manager) RegisterRepoNamed(repoName, repoDir, toolchainsDir string) {
 			err = m.RegisterToolchain(def.Name, tc)
 		}
 		if err != nil {
-			m.RegisterToolchainError(def.Name, path, err)
+			BindRegisterToolchainError(m, def.Name, path, err)
 			continue
 		}
 		m.mu.Lock()

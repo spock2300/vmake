@@ -649,7 +649,7 @@ func TestInstallReusesBuildDeclaration(t *testing.T) {
 	dirs := map[string]*api.PkgDirs{"app": {SourceDir: root, BuildDir: filepath.Join(root, "build")}}
 	result := &BuildResult{AllTargets: targets, Graph: graph, PkgDirs: dirs, BuildCtxs: map[string]*api.BuildContext{"app": declared}}
 	installer := build.NewArtifactInstaller(graph, dirs, filepath.Join(root, "install"))
-	if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer, nil, map[string]*api.Option{}, prefixFlag); err != nil {
+	if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer, nil, map[string]*api.Option{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := installer.InstallAll(nil); err != nil {
@@ -936,10 +936,9 @@ func TestInstallPrefixPriority(t *testing.T) {
 			}
 
 			installerPrefix := defaultPrefix
+			overridePrefix := ""
 			if tc.cliFlag {
-				previous := prefixFlag
-				prefixFlag = cliPrefix
-				t.Cleanup(func() { prefixFlag = previous })
+				overridePrefix = cliPrefix
 				installerPrefix = cliPrefix
 			}
 
@@ -971,7 +970,7 @@ func TestInstallPrefixPriority(t *testing.T) {
 			}}
 			result := &BuildResult{AllTargets: targets, Graph: graph, PkgDirs: dirs, Layouts: layouts, TargetPlacements: placements, BuildCtxs: map[string]*api.BuildContext{"app": declared}}
 			installer := build.NewArtifactInstaller(graph, dirs, installerPrefix)
-			if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer, nil, map[string]*api.Option{}, prefixFlag); err != nil {
+			if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer, nil, map[string]*api.Option{}, overridePrefix); err != nil {
 				t.Fatal(err)
 			}
 			if err := installer.InstallAll(nil); err != nil {

@@ -142,7 +142,7 @@ func (m *Model) activateOption() (tea.Model, tea.Cmd) {
 		if m.hasKConfigTree() && m.openKConfig(m.selectedPkg) {
 			return m, nil
 		}
-		entries := m.ed().KConfigs[m.selectedPkg]
+		entries := m.ed().KConfigs()[m.selectedPkg]
 		m.menuconfigErr = nil
 		m.runningMenuconfig = true
 		m.saved = false

@@ -77,26 +77,32 @@ func validateDeclaredOptionValue(opt *api.Option, val any) error {
 	return fmt.Errorf("expected %s value", opt.Type())
 }
 
+func checkEntryVisibility(ctx *RuntimeContext, pkgName string, entry *config.EntryConfig) error {
+	if entry == nil {
+		return nil
+	}
+	if err := checkPackageVisibility(ctx, "@local", pkgName); err != nil {
+		return fmt.Errorf("entries.%s: %w", pkgName, err)
+	}
+	pkgOpts := ctx.facts().options[pkgName]
+	if len(entry.Options) == 0 || len(pkgOpts) == 0 {
+		return nil
+	}
+	for _, k := range slices.Sorted(maps.Keys(entry.Options)) {
+		if opt := pkgOpts[k]; opt != nil && !opt.IsGlobal() && isExternalInternalOption(ctx, pkgName, opt) {
+			return fmt.Errorf("entries.%s.options.%s: option is internal to container %q and cannot be set externally", pkgName, k, packageContainerID(ctx, pkgName))
+		}
+	}
+	return nil
+}
+
 func validateConfigVisibility(ctx *RuntimeContext) error {
 	if ctx == nil || ctx.Config == nil || len(ctx.Config.Entries) == 0 {
 		return nil
 	}
 	for _, pkgName := range slices.Sorted(maps.Keys(ctx.Config.Entries)) {
-		entry := ctx.Config.Entries[pkgName]
-		if entry == nil {
-			continue
-		}
-		if err := checkPackageVisibility(ctx, "@local", pkgName); err != nil {
-			return fmt.Errorf("entries.%s: %w", pkgName, err)
-		}
-		pkgOpts := ctx.facts().options[pkgName]
-		if len(entry.Options) == 0 || len(pkgOpts) == 0 {
-			continue
-		}
-		for _, k := range slices.Sorted(maps.Keys(entry.Options)) {
-			if opt := pkgOpts[k]; opt != nil && !opt.IsGlobal() && isExternalInternalOption(ctx, pkgName, opt) {
-				return fmt.Errorf("entries.%s.options.%s: option is internal to container %q and cannot be set externally", pkgName, k, packageContainerID(ctx, pkgName))
-			}
+		if err := checkEntryVisibility(ctx, pkgName, ctx.Config.Entries[pkgName]); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -106,15 +112,16 @@ func validateHostPackageOption(ctx *RuntimeContext, pkgName, optName string, val
 	if !isHostPackage(ctx, pkgName) {
 		return nil
 	}
-	return checkHostOption(pkgName, optName, val)
+	return checkHostOptionFor(ctx.toolchains(), pkgName, optName, val)
 }
-func checkHostOption(pkgName, optName string, val any) error {
+
+func checkHostOptionFor(mgr *toolchain.Manager, pkgName, optName string, val any) error {
 	switch optName {
 	case api.TargetOSOptionName, api.TargetTripleOptionName:
 		return fmt.Errorf("host package %s cannot override %s (fixed to host platform %s)", pkgName, optName, runtime.GOOS)
 	case api.ToolchainOptionName:
 		if s, ok := val.(string); ok && s != "" {
-			return validateHostToolchain(pkgName, s)
+			return validateHostToolchainFor(mgr, pkgName, s)
 		}
 	}
 	return nil
@@ -136,7 +143,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 	}
 	if ctx.Config.Global != nil {
 		if checkToolchain && ctx.Config.Global.Toolchain != "" {
-			if _, err := toolchain.GetManager().GetToolchain(ctx.Config.Global.Toolchain); err != nil {
+			if _, err := ctx.toolchains().GetToolchain(ctx.Config.Global.Toolchain); err != nil {
 				return fmt.Errorf("global.toolchain: %w", err)
 			}
 		}
@@ -180,7 +187,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 					return fmt.Errorf("entries.%s.options.toolchain: expected string, got %T", pkgName, val)
 				}
 				if checkToolchain && s != "" {
-					if _, err := toolchain.GetManager().GetToolchain(s); err != nil {
+					if _, err := ctx.toolchains().GetToolchain(s); err != nil {
 						return fmt.Errorf("entries.%s.options.toolchain: %w", pkgName, err)
 					}
 				}
@@ -222,7 +229,7 @@ func validateConfigValuesInternal(ctx *RuntimeContext, needed NeededSet, checkTo
 		hostEC := evaluateForPackages(ctx, needed)
 		for _, pkgName := range graphPkgs {
 			tcName := hostEC.PackageToolchain(pkgName)
-			if err := validateHostToolchain(pkgName, tcName); err != nil {
+			if err := validateHostToolchainFor(ctx.toolchains(), pkgName, tcName); err != nil {
 				return err
 			}
 		}
@@ -303,7 +310,7 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 			continue
 		}
 		if needed != nil && !needed.Has(pkgName) {
-			if !strict {
+			if !strict || isEphemeralOverrideOnlyEntry(ctx, spec, pkgName) {
 				continue
 			}
 			issues = append(issues, fmt.Sprintf("entries.%s: package is not reachable from %s", pkgName, unreachableLabel))
@@ -340,65 +347,44 @@ func configOptionIssues(ctx *RuntimeContext, spec *config.ResolvedUnit, needed N
 	return issues
 }
 
+func isEphemeralOverrideOnlyEntry(ctx *RuntimeContext, spec *config.ResolvedUnit, pkgName string) bool {
+	var tiers []config.ConfigTier
+	if spec != nil && len(spec.Tiers) > 0 {
+		tiers = spec.Tiers
+	} else if ctx != nil && len(ctx.evalTiers) > 0 {
+		tiers = ctx.evalTiers
+	}
+	if len(tiers) == 0 {
+		return false
+	}
+	hasOverride := false
+	for _, t := range tiers {
+		if t.Config == nil || t.Config.Entries[pkgName] == nil {
+			continue
+		}
+		if t.Source == config.ProvenanceOverride {
+			hasOverride = true
+			continue
+		}
+		return false
+	}
+	return hasOverride
+}
+
 func ValidateConfigStrict(ctx *RuntimeContext) ([]string, error) {
 	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
 		return nil, fmt.Errorf("project context is not initialized")
 	}
-	if ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
-		return validateMultiUnitConfigStrict(ctx, buildTools)
-	}
-	return validateSingleUnitConfig(ctx, installedTools, true)
+	return validateProjectConfig(ctx, installedTools, true, false)
 }
 
-func validateSingleUnitConfig(ctx *RuntimeContext, access toolchainAccess, strict bool) ([]string, error) {
-	if ctx == nil || ctx.Config == nil || ctx.DepGraph == nil {
-		return nil, fmt.Errorf("project context is not initialized")
-	}
-	needed, err := resolveNeeded(ctx, false, false)
-	if err != nil {
-		return nil, err
-	}
-	if err := mergeGlobalOptionsFiltered(ctx, needed); err != nil {
-		return nil, err
-	}
-	extendChipChoice(ctx, needed)
-
-	issues := validateUnitOptions(ctx, nil, needed, strict)
-
-	if len(issues) == 0 {
-		if err := resolveDerivedOptions(ctx, needed); err != nil {
-			issues = append(issues, err.Error())
-		} else if err := resolveActiveChip(ctx, needed); err != nil {
-			issues = append(issues, err.Error())
-		} else {
-			if err := applyConfigCallbacksForNeeded(ctx, needed, false); err != nil {
-				issues = append(issues, err.Error())
-			}
-			if err := updateGlobalMacroDefines(ctx); err != nil {
-				issues = append(issues, err.Error())
-			} else if cfg, cfgErr := resolveBuildConfigForNeeded(ctx, needed, access); cfgErr != nil {
-				issues = append(issues, cfgErr.Error())
-			} else {
-				singleUnit := &BuildUnitState{
-					Name:    config.DefaultUnitName,
-					Install: true,
-					Ctx:     ctx,
-					Conf:    &configStage{needed: needed},
-					Prelude: &buildPrelude{cfg: cfg, needed: needed},
-				}
-				singlePlan := &MultiUnitPlan{
-					RootCtx:   ctx,
-					MultiUnit: false,
-					Units:     map[string]*BuildUnitState{config.DefaultUnitName: singleUnit},
-					Active:    []string{config.DefaultUnitName},
-				}
-				if _, err := singlePlan.planKConfigs(false); err != nil {
-					issues = append(issues, err.Error())
-				}
-				issues = append(issues, validateMultiUnitDeclarations(singlePlan, nil, true)...)
-			}
+func sortedVisibleOptionNames(ctx *RuntimeContext, pkgName string, opts map[string]*api.Option) []string {
+	keys := make([]string, 0, len(opts))
+	for k, opt := range opts {
+		if opt != nil && !opt.IsGlobal() && !isExternalInternalOption(ctx, pkgName, opt) {
+			keys = append(keys, k)
 		}
 	}
-
-	return issues, nil
+	slices.Sort(keys)
+	return keys
 }

@@ -11,17 +11,17 @@ func TestToolchainSourceMetadata(t *testing.T) {
 		builtin:    GetBuiltinHost(),
 		extensions: make(map[string]*Toolchain),
 	}
-	if got := mgr.ToolchainSource("host"); got != (ToolchainSource{Kind: "builtin"}) {
+	if got := BindToolchainSource(mgr, "host"); got != (ToolchainSource{Kind: "builtin"}) {
 		t.Fatalf("host source = %+v", got)
 	}
-	if got := mgr.ToolchainSource("missing"); got != (ToolchainSource{Kind: "unknown"}) {
+	if got := BindToolchainSource(mgr, "missing"); got != (ToolchainSource{Kind: "unknown"}) {
 		t.Fatalf("unknown source = %+v", got)
 	}
 	plugin := &Toolchain{Name: "plugin-tc", Tools: Tools{CC: "cc", CXX: "cc", AR: "cc", LD: "cc"}}
 	if err := mgr.RegisterToolchain(plugin.Name, plugin); err != nil {
 		t.Fatal(err)
 	}
-	if got := mgr.ToolchainSource(plugin.Name); got != (ToolchainSource{Kind: "plugin"}) {
+	if got := BindToolchainSource(mgr, plugin.Name); got != (ToolchainSource{Kind: "plugin"}) {
 		t.Fatalf("plugin source = %+v", got)
 	}
 
@@ -33,8 +33,8 @@ func TestToolchainSourceMetadata(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "toolchain.json"), []byte(`{"name":"static-arm","tools":{"cc":"arm-gcc","cxx":"arm-g++","ar":"arm-ar","ld":"arm-ld"}}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	mgr.RegisterRepoNamed("acme-tools", repo, t.TempDir())
-	if got := mgr.ToolchainSource("static-arm"); got != (ToolchainSource{Kind: "extension", Repo: "acme-tools", Path: "arm-gcc/toolchain.json"}) {
+	BindRegisterRepoNamed(mgr, "acme-tools", repo, t.TempDir())
+	if got := BindToolchainSource(mgr, "static-arm"); got != (ToolchainSource{Kind: "extension", Repo: "acme-tools", Path: "arm-gcc/toolchain.json"}) {
 		t.Fatalf("extension source = %+v", got)
 	}
 	if _, err := mgr.GetToolchain("static-arm"); err != nil {
@@ -50,7 +50,7 @@ func TestToolchainSourceMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	mgr.RegisterRepo(repo2, t.TempDir())
-	if got := mgr.ToolchainSource("static-base"); got.Kind != "extension" || got.Repo != filepath.Base(repo2) || got.Path != "base/toolchain.json" {
+	if got := BindToolchainSource(mgr, "static-base"); got.Kind != "extension" || got.Repo != filepath.Base(repo2) || got.Path != "base/toolchain.json" {
 		t.Fatalf("RegisterRepo source = %+v", got)
 	}
 }

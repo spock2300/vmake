@@ -18,35 +18,25 @@ const (
 	readinessTools
 )
 
-// toolchainGate classifies the validation the build binding performs for a
-// toolchain demand. Readiness renders the same gate statically instead of
-// duplicating a separate rule set.
-type toolchainGate uint8
-
-const (
-	gateLoadable toolchainGate = iota
-	gateDefinition
-	gateValidateToolchain
-	gateResolveTools
-)
-
-func bindingGate(access toolchainAccess, demand build.ToolDemand) toolchainGate {
+func bindingGate(access toolchainAccess, demand build.ToolDemand) toolchain.BindDemandGate {
 	switch {
 	case access == readinessTools:
-		return gateLoadable
+		return toolchain.BindGateLoadable
 	case access == buildTools && demand == build.CompilerTools:
-		return gateValidateToolchain
+		return toolchain.BindGateToolchain
 	case demand == build.NoCompilerTools:
-		return gateDefinition
+		return toolchain.BindGateDefinition
 	case access == installedTools && demand == build.CompilerTools:
-		return gateValidateToolchain
+		return toolchain.BindGateToolchain
 	default:
-		return gateLoadable
+		return toolchain.BindGateLoadable
 	}
 }
 
-func (access toolchainAccess) bind(name string, demand build.ToolDemand) (*toolchain.Toolchain, error) {
-	mgr := toolchain.GetManager()
+func (access toolchainAccess) bind(mgr *toolchain.Manager, name string, demand build.ToolDemand) (*toolchain.Toolchain, error) {
+	if mgr == nil {
+		mgr = toolchain.GetManager()
+	}
 	if access == buildTools && demand == build.CompilerTools {
 		return mgr.SelectToolchain(name)
 	}
@@ -54,13 +44,7 @@ func (access toolchainAccess) bind(name string, demand build.ToolDemand) (*toolc
 	if err != nil {
 		return nil, err
 	}
-	switch bindingGate(access, demand) {
-	case gateDefinition:
-		err = toolchain.ValidateToolchainDefinition(tc)
-	case gateValidateToolchain:
-		err = errors.Join(toolchain.ValidateToolchain(tc)...)
-	}
-	if err != nil {
+	if err := toolchain.BindValidateDemandGate(tc, bindingGate(access, demand)); err != nil {
 		return nil, fmt.Errorf("invalid toolchain %q: %w", name, err)
 	}
 	return tc, nil
@@ -71,7 +55,7 @@ func (r *runContext) bindPackageTools(name, tcName string, platform api.Platform
 	tc := r.cfg.Tc
 	if demand != r.cfg.toolDemand || tcName != r.cfg.TcName {
 		var err error
-		tc, err = buildTools.bind(tcName, demand)
+		tc, err = buildTools.bind(r.ctx.toolchains(), tcName, demand)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -91,8 +75,8 @@ func (opts InspectOptions) probeInspectionTools(session *build.Session, tc *tool
 	return tools, err
 }
 
-func (opts InspectOptions) inspectPackageTools(session *build.Session, name, tcName string, platform api.Platform, demand build.ToolDemand) (*toolchain.Toolchain, *build.ResolvedTools, error) {
-	tc, err := opts.toolchainAccess().bind(tcName, demand)
+func (opts InspectOptions) inspectPackageTools(mgr *toolchain.Manager, session *build.Session, name, tcName string, platform api.Platform, demand build.ToolDemand) (*toolchain.Toolchain, *build.ResolvedTools, error) {
+	tc, err := opts.toolchainAccess().bind(mgr, tcName, demand)
 	if err != nil {
 		return nil, nil, fmt.Errorf("package %s: %w; run 'vmake build --toolchain %s' first", name, err, tcName)
 	}
@@ -145,7 +129,7 @@ func (in *Inspection) declareWithHostLayout(name string, dirs *api.PkgDirs, decl
 	if demand == build.HostCompilerOptional {
 		return bc, nil
 	}
-	_, tools, err := (InspectOptions{}).inspectPackageTools(in.session, name, in.packageToolchains[name].Name, base.Platform, demand)
+	_, tools, err := (InspectOptions{}).inspectPackageTools(in.toolchainManager(), in.session, name, in.packageToolchains[name].Name, base.Platform, demand)
 	if err == nil {
 		err = bindLayout(tools.CCKey())
 	}

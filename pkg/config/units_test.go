@@ -189,19 +189,7 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	if got := app.Config.Entries["//board"].Options["board_rev"]; got != "v2" {
 		t.Fatalf("app //board:board_rev = %v, want v2 (from child unit local)", got)
 	}
-	sess := NewSession(SessionInput{
-		MultiUnit: true,
-		Resolved:  res,
-		BaseLeaf:  res.Leaf,
-		Scopes: []WorkbenchScope{{
-			Name:       app.Name,
-			Install:    app.Install,
-			Roots:      app.Roots,
-			Extends:    app.Extends,
-			Inherited:  app.Inherited,
-			LeafConfig: app.Leaf,
-		}},
-	})
+	sess := NewSession(SessionSpec{Resolved: res})
 	st := sess.Scope("app").State("//board", "board_rev")
 	if st.Provenance != ProvenanceUnit || !st.HasInherited {
 		t.Fatalf("app //board:board_rev state = %+v, want unit with inherited", st)
@@ -422,19 +410,7 @@ func TestResolveMultiUnitExtendsPrecedenceAndRejectsShared(t *testing.T) {
 	if app.Config.Global.Options["optimization"] != "2" {
 		t.Fatalf("expected inherited global optimization=2, got %v", app.Config.Global.Options["optimization"])
 	}
-	sess := NewSession(SessionInput{
-		MultiUnit: true,
-		Resolved:  res,
-		BaseLeaf:  res.Leaf,
-		Scopes: []WorkbenchScope{{
-			Name:       app.Name,
-			Install:    app.Install,
-			Roots:      app.Roots,
-			Extends:    app.Extends,
-			Inherited:  app.Inherited,
-			LeafConfig: app.Leaf,
-		}},
-	})
+	sess := NewSession(SessionSpec{Resolved: res})
 	uSess := sess.Scope("app")
 	if st := uSess.State("//app", "from_ext"); st.Provenance != ProvenanceExtends || !st.HasInherited {
 		t.Fatalf("from_ext state = %+v, want extends+inherited", st)

@@ -13,42 +13,44 @@ import (
 )
 
 func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
-	wb := &config.Workbench{
-		Packages:     mkSources("//app", "//tool"),
-		HostPackages: map[string]bool{"//tool": true},
-		Deps: map[string][]string{
-			"//app": {"//tool"},
-		},
-		Options: map[string]map[string]*api.Option{
-			"//app": {
-				"debug": mkOpt("debug", api.OptionBool, true),
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages:     mkSources("//app", "//tool"),
+			HostPackages: map[string]bool{"//tool": true},
+			Deps: map[string][]string{
+				"//app": {"//tool"},
 			},
-			"//tool": {
-				api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "host").SetValues("host", "host-clang"),
-				api.TargetOSOptionName:     mkOpt(api.TargetOSOptionName, api.OptionString, ""),
-				api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
+			Options: map[string]map[string]*api.Option{
+				"//app": {
+					"debug": mkOpt("debug", api.OptionBool, true),
+				},
+				"//tool": {
+					api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "host").SetValues("host", "host-clang"),
+					api.TargetOSOptionName:     mkOpt(api.TargetOSOptionName, api.OptionString, ""),
+					api.TargetTripleOptionName: mkOpt(api.TargetTripleOptionName, api.OptionString, ""),
+					api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "stm32").SetValues("stm32", "nrf52"),
+					api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "2").SetValues("0", "2"),
+					api.DebugInfoOptionName:    mkOpt(api.DebugInfoOptionName, api.OptionChoice, "on").SetValues("on", "off"),
+					api.AssertionsOptionName:   mkOpt(api.AssertionsOptionName, api.OptionChoice, "on").SetValues("on", "off"),
+					"verbose":                  mkOpt("verbose", api.OptionBool, false),
+				},
+			},
+			GlobalOptions: map[string]*api.Option{
+				api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "arm-gcc").SetValues("host", "arm-gcc"),
 				api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "stm32").SetValues("stm32", "nrf52"),
-				api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "2").SetValues("0", "2"),
-				api.DebugInfoOptionName:    mkOpt(api.DebugInfoOptionName, api.OptionChoice, "on").SetValues("on", "off"),
-				api.AssertionsOptionName:   mkOpt(api.AssertionsOptionName, api.OptionChoice, "on").SetValues("on", "off"),
-				"verbose":                  mkOpt("verbose", api.OptionBool, false),
+				api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "0").SetValues("0", "2"),
 			},
 		},
-		GlobalOptions: map[string]*api.Option{
-			api.ToolchainOptionName:    mkOpt(api.ToolchainOptionName, api.OptionChoice, "arm-gcc").SetValues("host", "arm-gcc"),
-			api.ChipOptionName:         mkOpt(api.ChipOptionName, api.OptionChoice, "stm32").SetValues("stm32", "nrf52"),
-			api.OptimizationOptionName: mkOpt(api.OptimizationOptionName, api.OptionChoice, "0").SetValues("0", "2"),
-		},
-		Scopes: []config.WorkbenchScope{{
+		Scopes: []config.ScopeSpec{{
 			Name:             config.DefaultUnitName,
 			Install:          true,
 			Values:           map[string]map[string]any{},
 			GlobalValues:     map[string]any{},
 			CurrentToolchain: "arm-gcc",
 		}},
-	}
+	})
 
-	m := NewModel(Input{Workbench: wb, WorkDir: "/work"})
+	m := NewModel(Input{Session: sess, WorkDir: "/work"})
 	m.language = languageEnglish
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 
@@ -124,15 +126,17 @@ func TestHostPackageTUI_TreeBadgeSummaryAndHiddenOptions(t *testing.T) {
 }
 
 func TestHostPackageTUI_NoOptionsStillShowsReadOnlyPlatformSummary(t *testing.T) {
-	wb := &config.Workbench{
-		Packages:      mkSources("//tool"),
-		HostPackages:  map[string]bool{"//tool": true},
-		Deps:          map[string][]string{},
-		Options:       map[string]map[string]*api.Option{},
-		GlobalOptions: map[string]*api.Option{},
-	}
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages:      mkSources("//tool"),
+			HostPackages:  map[string]bool{"//tool": true},
+			Deps:          map[string][]string{},
+			Options:       map[string]map[string]*api.Option{},
+			GlobalOptions: map[string]*api.Option{},
+		},
+	})
 
-	m := NewModel(Input{Workbench: wb, WorkDir: "/work"})
+	m := NewModel(Input{Session: sess, WorkDir: "/work"})
 	m.language = languageEnglish
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	if !m.jumpToMatch("//tool", "") {
@@ -146,19 +150,21 @@ func TestHostPackageTUI_NoOptionsStillShowsReadOnlyPlatformSummary(t *testing.T)
 }
 
 func TestHostPackageTUI_MouseClickAccountsForHostSummaryRow(t *testing.T) {
-	wb := &config.Workbench{
-		Packages:     mkSources("//tool"),
-		HostPackages: map[string]bool{"//tool": true},
-		Deps:         map[string][]string{},
-		Options: map[string]map[string]*api.Option{
-			"//tool": {
-				"verbose": mkOpt("verbose", api.OptionBool, false),
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages:     mkSources("//tool"),
+			HostPackages: map[string]bool{"//tool": true},
+			Deps:         map[string][]string{},
+			Options: map[string]map[string]*api.Option{
+				"//tool": {
+					"verbose": mkOpt("verbose", api.OptionBool, false),
+				},
 			},
+			GlobalOptions: map[string]*api.Option{},
 		},
-		GlobalOptions: map[string]*api.Option{},
-	}
+	})
 
-	m := NewModel(Input{Workbench: wb, WorkDir: "/work"})
+	m := NewModel(Input{Session: sess, WorkDir: "/work"})
 	m.language = languageEnglish
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	if !m.jumpToMatch("//tool", "") {

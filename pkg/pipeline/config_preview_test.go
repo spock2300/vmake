@@ -48,8 +48,8 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 	}
 
 	s.ctx.ConfigPath = filepath.Join(s.ctx.WorkDir, "configs", "wifi-ble.json")
-	if wb := s.ctx.Workspace().Workbench(); wb == nil || wb.ConfigFile != "configs/wifi-ble.json" {
-		t.Fatalf("buildConfigWorkbench ConfigFile = %v, want configs/wifi-ble.json", wb)
+	if sess := s.ctx.Workspace().InteractiveSession(); sess == nil || sess.Catalog().ConfigFile != "configs/wifi-ble.json" {
+		t.Fatalf("InteractiveSession ConfigFile = %v, want configs/wifi-ble.json", sess)
 	}
 
 	edits := s.ctx.editSession()
@@ -226,20 +226,15 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wb := s.ctx.Workspace().Workbench()
-	if wb == nil || !wb.MultiUnit {
-		t.Fatalf("expected multi-unit workbench, got %+v", wb)
+	sess := s.ctx.Workspace().InteractiveSession()
+	if sess == nil || !sess.MultiUnit() {
+		t.Fatalf("expected multi-unit session, got %+v", sess)
 	}
-	byName := make(map[string]*config.WorkbenchScope, len(wb.Scopes))
-	for i := range wb.Scopes {
-		byName[wb.Scopes[i].Name] = &wb.Scopes[i]
-	}
-
-	appUnit := byName["app"]
+	appUnit := sess.Scope("app")
 	if appUnit == nil {
 		t.Fatalf("missing app unit scope")
 	}
-	initPrev := appUnit.InitialPreview
+	initPrev := appUnit.Preview()
 	if !initPrev.ActivePackages["//board/k137"] || initPrev.ActivePackages["//board/evb"] {
 		t.Fatalf("app initial preview boards = %v, want //board/k137 active and //board/evb inactive", initPrev.ActivePackages)
 	}
@@ -250,7 +245,24 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 		t.Fatalf("app initial derived //demos/lvgl:fps = %v, want 60", initPrev.DerivedOptions["//demos/lvgl"]["fps"])
 	}
 
-	sess := testSessionFromWorkbench(wb)
+	bootUnit := sess.Scope("boot")
+	if bootUnit == nil || !bootUnit.Preview().ActivePackages["//board/k137"] {
+		t.Fatalf("boot preview polluted or missing //board/k137: %+v", bootUnit)
+	}
+
+	if !slices.Equal(appUnit.Consumers(), []string{"firmware"}) {
+		t.Fatalf("app Consumers = %v, want [firmware]", appUnit.Consumers())
+	}
+	if !slices.Equal(bootUnit.Consumers(), []string{"firmware"}) {
+		t.Fatalf("boot Consumers = %v, want [firmware]", bootUnit.Consumers())
+	}
+	if orphanUnit := sess.Scope("orphan"); orphanUnit == nil || len(orphanUnit.Consumers()) != 0 {
+		t.Fatalf("orphan Consumers = %v, want empty", orphanUnit)
+	}
+	if fwUnit := sess.Scope("firmware"); fwUnit == nil || len(fwUnit.Consumers()) != 0 {
+		t.Fatalf("firmware Consumers = %v, want empty", fwUnit)
+	}
+
 	sess.Scope("app").Set("//app", "board", "evb")
 	sess.Scope("app").Set("//app", "demo", false)
 	updatedPrev, ok := sess.Scope("app").RefreshPreview()
@@ -259,24 +271,6 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	}
 	if !updatedPrev.ActivePackages["//board/evb"] || updatedPrev.ActivePackages["//board/k137"] || updatedPrev.ActivePackages["//demos/lvgl"] {
 		t.Fatalf("app updated preview = %v, want //board/evb active only", updatedPrev.ActivePackages)
-	}
-
-	bootUnit := byName["boot"]
-	if bootUnit == nil || !bootUnit.InitialPreview.ActivePackages["//board/k137"] {
-		t.Fatalf("boot preview polluted or missing //board/k137: %+v", bootUnit)
-	}
-
-	if !slices.Equal(appUnit.Consumers, []string{"firmware"}) {
-		t.Fatalf("app Consumers = %v, want [firmware]", appUnit.Consumers)
-	}
-	if !slices.Equal(bootUnit.Consumers, []string{"firmware"}) {
-		t.Fatalf("boot Consumers = %v, want [firmware]", bootUnit.Consumers)
-	}
-	if orphanUnit := byName["orphan"]; orphanUnit == nil || len(orphanUnit.Consumers) != 0 {
-		t.Fatalf("orphan Consumers = %v, want empty", orphanUnit)
-	}
-	if fwUnit := byName["firmware"]; fwUnit == nil || len(fwUnit.Consumers) != 0 {
-		t.Fatalf("firmware Consumers = %v, want empty", fwUnit)
 	}
 	before := declarations
 	if _, err := MutateConfig(s.ctx, ConfigMutation{Sets: []SetItem{{Unit: "app", Pkg: "//app", Opt: "board", Raw: "evb"}}}); err != nil {
@@ -302,11 +296,10 @@ func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wb := ctx.Workspace().Workbench()
-	if wb.ScopeByName("good") == nil || wb.ScopeByName("broken") == nil || wb.ScopeByName("broken").DisabledReason == "" || wb.ScopeByName("good").DisabledReason != "" {
-		t.Fatal("workbench lost a real unit or its diagnostic")
+	mixed := ctx.Workspace().InteractiveSession()
+	if mixed.Scope("good") == nil || mixed.Scope("broken") == nil || mixed.Scope("broken").DisabledReason() == "" || mixed.Scope("good").DisabledReason() != "" {
+		t.Fatal("session lost a real unit or its diagnostic")
 	}
-	mixed := config.NewSession(wb.SessionInput())
 	mixed.Scope("broken").Clear(private, "flag")
 	mixed.Scope("good").Set("", api.OptimizationOptionName, "2")
 	out, err := mixed.Commit(nil)
@@ -318,7 +311,7 @@ func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := config.NewSession(ctx.Workspace().Workbench().SessionInput())
+	all := ctx.Workspace().InteractiveSession()
 	if all.Scope("default") != nil || len(all.Scopes()) != 2 {
 		t.Errorf("all invalid: %v", all.Scopes())
 	}
@@ -332,7 +325,7 @@ func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 	if ctx.Config.HasUnitExplicitOption("broken", private, "flag") {
 		t.Fatal("unset did not remove the invalid entry")
 	}
-	if repaired := ctx.Workspace().Workbench().ScopeByName("broken"); repaired == nil || repaired.DisabledReason != "" {
+	if repaired := ctx.Workspace().InteractiveSession().Scope("broken"); repaired == nil || repaired.DisabledReason() != "" {
 		t.Fatal("repaired unit missing")
 	}
 }
@@ -438,13 +431,13 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 		t.Fatal(err)
 	}
 
-	wb := s.ctx.Workspace().Workbench()
-	if wb == nil || !wb.MultiUnit {
-		t.Fatalf("expected multi-unit workbench, got %+v", wb)
+	spec := s.ctx.Workspace().SessionSpec(true)
+	if !spec.MultiUnit {
+		t.Fatalf("expected multi-unit spec, got %+v", spec)
 	}
-	byName := make(map[string]*config.WorkbenchScope, len(wb.Scopes))
-	for i := range wb.Scopes {
-		byName[wb.Scopes[i].Name] = &wb.Scopes[i]
+	byName := make(map[string]*config.ScopeSpec, len(spec.Scopes))
+	for i := range spec.Scopes {
+		byName[spec.Scopes[i].Name] = &spec.Scopes[i]
 	}
 
 	appSc := byName["app"]
@@ -463,13 +456,13 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 		t.Fatalf("firmware InitialPreview.ActiveChip = %+v, want known empty", fwSc.InitialPreview.ActiveChip)
 	}
 
-	mismatch := testSessionFromWorkbench(wb)
+	mismatch := config.NewSession(spec)
 	mismatch.Scope("app").Set("", api.ChipOptionName, "rv32")
 	called := false
 	if _, err := mismatch.Commit(func(*config.ResolvedProjectConfig) error { called = true; return nil }); err == nil || called {
 		t.Errorf("published conflicting chip: %v", err)
 	}
-	sess := testSessionFromWorkbench(wb)
+	sess := config.NewSession(spec)
 	sess.Scope("app").Set("//app", "board", "rv")
 	rvPrev, ok := sess.Scope("app").RefreshPreview()
 	if !ok {

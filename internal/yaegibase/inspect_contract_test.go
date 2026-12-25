@@ -17,8 +17,6 @@ import (
 	texttemplate "text/template"
 
 	"github.com/traefik/yaegi/stdlib"
-
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestInspectionPolicyAllowlistEquivalent(t *testing.T) {
@@ -52,12 +50,8 @@ func TestInspectionPolicyAllowlistEquivalent(t *testing.T) {
 		{"os/exec", "Cmd", false},
 		{"io/ioutil", "NopCloser", true},
 		{"io/ioutil", "WriteFile", false},
-		{"github.com/spock2300/vmake/pkg/api", "CopyFile", false},
-		{"github.com/spock2300/vmake/pkg/api", "NewBuildContext", false},
-		{"github.com/spock2300/vmake/pkg/api", "AnyOtherSymbol", true},
-		{"github.com/spock2300/vmake/pkg/toolchain", "Install", false},
-		{"github.com/spock2300/vmake/pkg/toolchain", "GetManager", false},
-		{"github.com/spock2300/vmake/pkg/toolchain", "NewManager", true},
+		{"github.com/spock2300/vmake/pkg/api", "AnyOtherSymbol", false},
+		{"github.com/spock2300/vmake/pkg/toolchain", "NewManager", false},
 		{"runtime", "NumCPU", true},
 		{"runtime", "GOMAXPROCS", false},
 		{"mime", "AddExtensionType", false},
@@ -88,7 +82,7 @@ func TestInspectionPolicyAllowlistEquivalent(t *testing.T) {
 	}
 	for pkg, want := range map[string]bool{
 		"os": true, "os/exec": true, "io/ioutil": true,
-		"github.com/spock2300/vmake/pkg/api": true, "github.com/spock2300/vmake/pkg/toolchain": true,
+		"github.com/spock2300/vmake/pkg/api": false, "github.com/spock2300/vmake/pkg/toolchain": false,
 		"runtime": true, "go/ast": true, "go/format": true, "go/build/constraint": true,
 		"crypto/tls": false, "net/http": false, "reflect": false, "syscall": false,
 		"compression": false, "mathx": false,
@@ -102,7 +96,6 @@ func TestInspectionPolicyAllowlistEquivalent(t *testing.T) {
 func referenceInspectionPackageAllowed(pkg string) bool {
 	switch pkg {
 	case "os", "os/exec", "io/ioutil",
-		"github.com/spock2300/vmake/pkg/api", "github.com/spock2300/vmake/pkg/toolchain",
 		"runtime", "bufio", "bytes", "cmp", "context", "debug/elf", "errors", "fmt", "html", "io", "io/fs",
 		"maps", "mime", "mime/quotedprintable", "net/mail", "net/netip", "net/textproto",
 		"net/url", "path", "path/filepath", "regexp", "regexp/syntax", "slices", "sort",
@@ -135,15 +128,6 @@ func referenceInspectionCallAllowed(pkg, name string) bool {
 		return name == "LookPath"
 	case "io/ioutil":
 		return name == "ReadAll" || name == "ReadFile" || name == "ReadDir" || name == "NopCloser"
-	case "github.com/spock2300/vmake/pkg/api":
-		switch name {
-		case "CopyDir", "CopyDirIfExists", "CopyDirWithFilter", "CopyFile", "WriteConfigHeader",
-			"ApplyKConfigPatches", "NewBuildContext", "NewCleanContext", "YaegiSymbols":
-			return false
-		}
-		return true
-	case "github.com/spock2300/vmake/pkg/toolchain":
-		return name != "Install" && name != "GetManager"
 	case "runtime":
 		return name == "NumCPU" || name == "Version" || name == "Caller" || name == "FuncForPC"
 	case "mime":
@@ -266,7 +250,6 @@ func TestInspectionShadowTypeContracts(t *testing.T) {
 			erasedMethods: nil,
 		},
 		{name: "text/scanner.Scanner", shadow: reflect.TypeFor[*inspectionScanner](), host: reflect.TypeFor[*scanner.Scanner]()},
-		{name: "toolchain.Manager", shadow: reflect.TypeFor[*inspectionManager](), host: reflect.TypeFor[*toolchain.Manager]()},
 		{name: "net/http.Header", shadow: reflect.TypeOf(inspectionHeader(nil)), host: reflect.TypeFor[http.Header]()},
 		{name: "net/http.SameSite", shadow: reflect.TypeOf(inspectionSameSite(0)), host: reflect.TypeFor[http.SameSite]()},
 		{name: "net/http.Cookie", shadow: reflect.TypeFor[*inspectionCookie](), host: reflect.TypeFor[*http.Cookie]()},
@@ -388,7 +371,6 @@ func inspectionContractMapping() map[reflect.Type]reflect.Type {
 		reflect.TypeFor[*inspectionProcess]():                     reflect.TypeFor[*os.Process](),
 		reflect.TypeFor[*inspectionCmd]():                         reflect.TypeFor[*exec.Cmd](),
 		reflect.TypeFor[*inspectionScanner]():                     reflect.TypeFor[*scanner.Scanner](),
-		reflect.TypeFor[*inspectionManager]():                     reflect.TypeFor[*toolchain.Manager](),
 		reflect.TypeOf(inspectionHeader(nil)):                     reflect.TypeFor[http.Header](),
 		reflect.TypeOf(inspectionSameSite(0)):                     reflect.TypeFor[http.SameSite](),
 		reflect.TypeFor[*inspectionCookie]():                      reflect.TypeFor[*http.Cookie](),

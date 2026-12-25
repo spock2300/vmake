@@ -9,10 +9,6 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func testSessionFromWorkbench(wb *config.Workbench) *config.ConfigSession {
-	return config.NewSession(wb.SessionInput())
-}
-
 func testBuildFacts(t *testing.T, pkg *api.Package, name, srcDir string) api.BindPhaseFacts {
 	t.Helper()
 	if srcDir == "" {

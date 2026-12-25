@@ -50,14 +50,14 @@ func TestRunResetsFlagDefaultsBetweenInvocations(t *testing.T) {
 }
 
 func TestRunResetsProcessScopedState(t *testing.T) {
-	cachedProjectDir = "/stale/project"
+	first, _, _ := newTestApp(runEnv{})
+	first.projectDir = "/stale/project"
+	first.projectOverride = "/stale/override"
+	first.configFlag = "configs/stale.json"
 
-	var out, errOut bytes.Buffer
-	if code := run([]string{"version"}, &out, &errOut, runEnv{}); code != 0 {
-		t.Fatalf("exit code = %d", code)
-	}
-	if cachedProjectDir != "" {
-		t.Fatalf("cachedProjectDir = %q, want empty", cachedProjectDir)
+	second, _, _ := newTestApp(runEnv{})
+	if second.projectDir != "" || second.projectOverride != "" || second.configFlag != "" {
+		t.Fatalf("second app inherited state: projectDir=%q override=%q config=%q", second.projectDir, second.projectOverride, second.configFlag)
 	}
 }
 

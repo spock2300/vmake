@@ -9,7 +9,7 @@ import (
 func TestFirstEditOfClearedOptions(t *testing.T) {
 	leaf := newConfigFile()
 	leaf.Global = &GlobalConfig{ClearedFields: map[string]bool{"options": true}}
-	s := NewSession(SessionInput{BaseLeaf: leaf, GlobalOptions: map[string]*api.Option{"debug_info": mkOpt("debug_info", api.OptionBool, true)}})
+	s := NewSession(SessionSpec{BaseLeaf: leaf, Catalog: &Catalog{GlobalOptions: map[string]*api.Option{"debug_info": mkOpt("debug_info", api.OptionBool, true)}}})
 	s.Active().Set("", "debug_info", false)
 	if got := s.Active().Get("", "debug_info"); got != false {
 		t.Fatalf("first edit = %v", got)
@@ -137,7 +137,15 @@ func TestFailedPreviewBlocksPublicationAndCanRetry(t *testing.T) {
 	}
 	ok := false
 	calls := 0
-	s := NewSession(SessionInput{Resolved: r, Scopes: []WorkbenchScope{{Name: DefaultUnitName, Preview: func(*ConfigFile) (Preview, bool) { return Preview{}, ok }}}})
+	s := NewSession(SessionSpec{
+		Resolved: r,
+		Ports: Ports{
+			EvaluateDraft: func(*ResolvedProjectConfig, bool) (DraftSnapshot, error) {
+				return DraftSnapshot{Units: map[string]UnitSnapshot{DefaultUnitName: {HasPreview: ok}}}, nil
+			},
+		},
+		Scopes: []ScopeSpec{{Name: DefaultUnitName}},
+	})
 	s.Active().Set("//app", "flag", true)
 	write := func(*ResolvedProjectConfig) error { calls++; return nil }
 	if _, err := s.Commit(write); err == nil || !s.HasChanges() || calls != 0 {
@@ -153,9 +161,16 @@ func TestSessionCachesSuccessfulPreviewOfUnchangedDraft(t *testing.T) {
 	d := api.NewConfigContext("//app")
 	d.Option("flag").SetDefault(false)
 	calls := 0
-	u := NewSession(SessionInput{Options: map[string]map[string]*api.Option{"//app": d.GetOptions()}, Scopes: []WorkbenchScope{{
-		Preview: func(*ConfigFile) (Preview, bool) { calls++; return Preview{}, true },
-	}}}).Active()
+	u := NewSession(SessionSpec{
+		Catalog: &Catalog{Options: map[string]map[string]*api.Option{"//app": d.GetOptions()}},
+		Ports: Ports{
+			EvaluateDraft: func(*ResolvedProjectConfig, bool) (DraftSnapshot, error) {
+				calls++
+				return DraftSnapshot{Units: map[string]UnitSnapshot{DefaultUnitName: {HasPreview: true}}}, nil
+			},
+		},
+		Scopes: []ScopeSpec{{}},
+	}).Active()
 	for i := 0; i < 2; i++ {
 		u.Revert("//app", "flag")
 		u.RefreshPreview()
@@ -331,7 +346,32 @@ func testSingleSession(in singleSessionInput) *ConfigSession {
 	if in.ActiveChip.Known && !preview.ActiveChip.Known {
 		preview.ActiveChip = in.ActiveChip
 	}
-	scope := WorkbenchScope{
+	var ports Ports
+	if in.DisplayDefaults != nil {
+		ports.LookupToolchain = func(tcName string) ToolchainInfo {
+			if tcName == "" {
+				tcName = "host"
+			}
+			m := in.DisplayDefaults(tcName)
+			if m == nil {
+				return ToolchainInfo{Available: true}
+			}
+			osVal, _ := m[api.TargetOSOptionName].(string)
+			tripleVal, _ := m[api.TargetTripleOptionName].(string)
+			return ToolchainInfo{Available: true, TargetOS: osVal, TargetTriple: tripleVal}
+		}
+	}
+	if in.Preview != nil {
+		ports.EvaluateDraft = func(next *ResolvedProjectConfig, _ bool) (DraftSnapshot, error) {
+			var cfg *ConfigFile
+			if next != nil && len(next.Units) > 0 {
+				cfg = next.Units[0].Config
+			}
+			prev, ok := in.Preview(cfg)
+			return DraftSnapshot{Units: map[string]UnitSnapshot{DefaultUnitName: {Preview: prev, HasPreview: ok}}}, nil
+		}
+	}
+	scope := ScopeSpec{
 		Name:             DefaultUnitName,
 		Install:          true,
 		Inherited:        in.Inherited,
@@ -343,17 +383,18 @@ func testSingleSession(in singleSessionInput) *ConfigSession {
 		CurrentToolchain: in.CurrentToolchain,
 		InitialPreview:   preview,
 		FocusActive:      in.FocusActive,
-		Preview:          in.Preview,
 	}
-	return NewSession(SessionInput{
-		MultiUnit:       false,
-		BaseLeaf:        in.BaseLeaf,
-		Description:     in.Description,
-		Options:         in.Options,
-		GlobalOptions:   in.GlobalOptions,
-		ChipProfiles:    in.ChipProfiles,
-		KConfigs:        in.KConfigs,
-		DisplayDefaults: in.DisplayDefaults,
-		Scopes:          []WorkbenchScope{scope},
+	return NewSession(SessionSpec{
+		MultiUnit:   false,
+		BaseLeaf:    in.BaseLeaf,
+		Description: in.Description,
+		Catalog: &Catalog{
+			Options:       in.Options,
+			GlobalOptions: in.GlobalOptions,
+			ChipProfiles:  in.ChipProfiles,
+			KConfigs:      in.KConfigs,
+		},
+		Ports:  ports,
+		Scopes: []ScopeSpec{scope},
 	})
 }

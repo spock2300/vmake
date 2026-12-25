@@ -26,7 +26,7 @@ func (app *cliApp) newDepsCmd() *cobra.Command {
 package/target dependency graphs, .vmake/project.json pins, .vmake/vmake.lock,
 .vmake_deps/ working trees and ~/.vmake/cache/git/.`,
 	}
-	addPersistentConfigFlag(cmd)
+	app.addPersistentConfigFlag(cmd)
 	cmd.AddCommand(
 		app.newDepsStatusCmd(),
 		app.newDepsGraphCmd(),
@@ -217,7 +217,7 @@ pinned package). With package arguments, only the named packages are updated
 while other dependencies remain locked. Passing <pkg>@<version|commit> updates
 that package to the specified version or commit in .vmake/vmake.lock without
 writing a persistent pin to .vmake/project.json.`,
-		ValidArgsFunction: completeDepsPkgRef,
+		ValidArgsFunction: app.completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonOut {
 				defer quietpkg.LogQuiet()()
@@ -225,7 +225,7 @@ writing a persistent pin to .vmake/project.json.`,
 			if refreshRepos && dryRun {
 				return &usageError{err: fmt.Errorf("--refresh-repos cannot be combined with --dry-run")}
 			}
-			projectDir := findProjectDir()
+			projectDir := app.findProjectDir()
 			local, err := config.LoadLocal(projectDir)
 			if err != nil {
 				return err
@@ -272,7 +272,7 @@ selected version or commit in .vmake_deps/ and update .vmake/vmake.lock.
 Project pins are shared by all configurations in configs/ and prevent bare
 'vmake deps update' from floating the pinned package.`,
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeDepsPkgRef,
+		ValidArgsFunction: app.completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonOut {
 				defer quietpkg.LogQuiet()()
@@ -285,7 +285,7 @@ Project pins are shared by all configurations in configs/ and prevent bare
 				return &usageError{err: fmt.Errorf("pin requires <pkg>@<version|commit>, got %q", args[0])}
 			}
 			app.commandStorageLocks()
-			projectDir := findProjectDir()
+			projectDir := app.findProjectDir()
 			local, err := config.LoadLocal(projectDir)
 			if err != nil {
 				return err
@@ -350,7 +350,7 @@ func (app *cliApp) newDepsUnpinCmd() *cobra.Command {
 The currently locked version in .vmake/vmake.lock is kept as long as it
 satisfies build.go constraints.`,
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeDepsPkgRef,
+		ValidArgsFunction: app.completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonOut {
 				defer quietpkg.LogQuiet()()
@@ -360,7 +360,7 @@ satisfies build.go constraints.`,
 				return &usageError{err: fmt.Errorf("invalid package name %q", args[0])}
 			}
 			app.commandStorageLocks()
-			projectDir := findProjectDir()
+			projectDir := app.findProjectDir()
 			pins, err := config.LoadProjectPins(projectDir)
 			if err != nil {
 				return err
@@ -373,7 +373,7 @@ satisfies build.go constraints.`,
 				return err
 			}
 			if jsonOut {
-				lock, err := lockfile.LoadOrCreate(getLockfilePath())
+				lock, err := lockfile.LoadOrCreate(getLockfilePathAt(projectDir))
 				if err != nil {
 					return err
 				}
@@ -402,7 +402,7 @@ the versions/commits recorded in .vmake/vmake.lock without running a build.
 
 Use --offline to materialize working trees strictly from ~/.vmake/cache/git/
 without contacting upstream git remotes.`,
-		ValidArgsFunction: completeDepsPkgRef,
+		ValidArgsFunction: app.completeDepsPkgRef,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonOut {
 				defer quietpkg.LogQuiet()()
@@ -653,7 +653,7 @@ func writeDepsUpdateJSON(w io.Writer, command string, res *pipeline.DepsUpdateRe
 	})
 }
 
-func completeDepsPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+func (app *cliApp) completeDepsPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	seen := make(map[string]bool)
 	var refs []string
 	add := func(names ...string) {
@@ -664,16 +664,19 @@ func completeDepsPkgRef(cmd *cobra.Command, args []string, toComplete string) ([
 			}
 		}
 	}
-	if l, err := lockfile.Load(getLockfilePath()); err == nil {
-		add(l.SortedContainerNames()...)
-		add(l.SortedSourceNames()...)
+	projectDir := app.findProjectDirSoft()
+	if projectDir != "" {
+		if l, err := lockfile.Load(getLockfilePathAt(projectDir)); err == nil {
+			add(l.SortedContainerNames()...)
+			add(l.SortedSourceNames()...)
+		}
 	}
-	if pins, err := config.LoadProjectPins(findProjectDirSoft()); err == nil {
+	if pins, err := config.LoadProjectPins(projectDir); err == nil {
 		for name := range pins {
 			add(name)
 		}
 	}
-	extra, _ := completePkgRef(cmd, args, toComplete)
+	extra, _ := app.completePkgRef(cmd, args, toComplete)
 	add(extra...)
 	return refs, cobra.ShellCompDirectiveNoFileComp
 }

@@ -350,17 +350,21 @@ func TestGuidanceVerifiedSubsetAtBudget(t *testing.T) {
 					c.Option(key).SetDefault(false)
 				}
 			}).AddRequiresIf(api.All(conditions...), "//dep")
-			in := guidanceWorkbench(t, ctx).SessionInput()
-			preview := in.Scopes[0].Preview
+			spec := guidanceSessionSpec(t, ctx)
+			eval := spec.Ports.EvaluateDraft
 			smallerReached := false
-			in.Scopes[0].Preview = func(cfg *config.ConfigFile) (config.Preview, bool) {
-				p, ok := preview(cfg)
-				if ok && p.ActivePackages["//dep"] && cfg.Global.Options["extra"] == false {
-					smallerReached = true
+			spec.Ports.EvaluateDraft = func(next *config.ResolvedProjectConfig, includeActivity bool) (config.DraftSnapshot, error) {
+				snap, err := eval(next, includeActivity)
+				if err == nil {
+					us := snap.Units[config.DefaultUnitName]
+					cfg := next.Units[0].Config
+					if us.HasPreview && us.Preview.ActivePackages["//dep"] && cfg.Global != nil && cfg.Global.Options["extra"] == false {
+						smallerReached = true
+					}
 				}
-				return p, ok
+				return snap, err
 			}
-			u := config.NewSession(in).Active()
+			u := config.NewSession(spec).Active()
 			u.Set("", "toolchain", old)
 			u.Set("", "extra", false)
 			if p, ok := u.RefreshPreview(); !ok || p.ActivePackages["//dep"] {

@@ -59,14 +59,14 @@ func TestRestoreKConfigRejectsEscapedPath(t *testing.T) {
 	}
 	entry := (&api.KConfigEntry{}).SetSrcDir(src).SetConfigPath(".config")
 	claim := testKConfigClaim(t, "a", "//app", entry, &config.EntryConfig{KConfig: "CONFIG_NEW=y\n"})
-	if err := restoreKConfig(outside, claim); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+	if _, err := claim.RestorePath(outside); err == nil || !strings.Contains(err.Error(), "SrcDir") {
 		t.Fatalf("restore outside err = %v, want SrcDir containment", err)
 	}
 	link := filepath.Join(src, "link.config")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
-	if err := restoreKConfig(link, claim); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+	if _, err := claim.RestorePath(link); err == nil || !strings.Contains(err.Error(), "SrcDir") {
 		t.Fatalf("restore symlink err = %v, want SrcDir containment", err)
 	}
 	if data, err := os.ReadFile(outside); err != nil || string(data) != "KEEP" {

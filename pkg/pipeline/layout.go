@@ -9,6 +9,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/resolver"
 )
 
 type layoutInput struct {
@@ -122,8 +123,84 @@ func joinVersion(base, sub string) string {
 	return base
 }
 
-// layoutFactsFor derives the layout facts from live source state; the
-// inspection derives the same value from the lock.
+type packageLayoutSource struct {
+	Ready           bool
+	SourceDir       string
+	OutputBase      string
+	ActiveSourceDir string
+	Version         string
+	Commit          string
+	PatchHash       string
+	SourceLink      string
+}
+
+type packageLayoutRequest struct {
+	Ctx             *RuntimeContext
+	Name            string
+	Node            *resolver.PackageNode
+	Platform        api.Platform
+	CCKey           string
+	HasTools        bool
+	BaseAxesKey     string
+	GlobalFlagsHash string
+	Options         map[string]any
+	ResolveSource   func(ctx *RuntimeContext, name string, node *resolver.PackageNode) (packageLayoutSource, error)
+}
+
+type resolvedPackageLayout struct {
+	Input           layoutInput
+	Layout          build.PackageLayout
+	ActiveSourceDir string
+}
+
+func resolvePackageLayout(req packageLayoutRequest) (resolvedPackageLayout, error) {
+	if req.Node == nil || req.Node.Source == nil {
+		return resolvedPackageLayout{}, fmt.Errorf("package %s has no source", req.Name)
+	}
+	src, err := req.ResolveSource(req.Ctx, req.Name, req.Node)
+	if err != nil {
+		return resolvedPackageLayout{}, err
+	}
+	ready := req.HasTools && src.Ready
+	in := layoutInput{
+		Local:      req.Node.IsLocal(),
+		SourceDir:  src.SourceDir,
+		OutputBase: src.OutputBase,
+		Platform:   req.Platform,
+		Ready:      ready,
+	}
+	if ready {
+		kconfigHash, err := packageKConfigHash(req.Ctx, req.Name)
+		if err != nil {
+			return resolvedPackageLayout{}, err
+		}
+		axesKey := req.BaseAxesKey
+		if isHostPackage(req.Ctx, req.Name) {
+			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
+		}
+		in.CCKey = req.CCKey
+		in.AxesKey = axesKey
+		in.Options = req.Options
+		in.Facts = LayoutFacts{
+			Version:     src.Version,
+			Commit:      src.Commit,
+			PatchHash:   src.PatchHash,
+			SourceLink:  src.SourceLink,
+			FlagsHash:   packageFlagsHash(req.Ctx, req.GlobalFlagsHash, req.Name, req.Node),
+			KConfigHash: kconfigHash,
+		}
+	}
+	layout, err := layoutFor(in)
+	if err != nil {
+		return resolvedPackageLayout{}, err
+	}
+	return resolvedPackageLayout{
+		Input:           in,
+		Layout:          layout,
+		ActiveSourceDir: src.ActiveSourceDir,
+	}, nil
+}
+
 func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 	node := s.rc.ctx.DepGraph.Packages[name]
 	facts := LayoutFacts{
@@ -160,6 +237,45 @@ func (s *sourceStage) layoutFactsFor(name string) (LayoutFacts, error) {
 	return facts, nil
 }
 
+func (s *sourceStage) liveLayoutSource(ctx *RuntimeContext, name string, node *resolver.PackageNode) (packageLayoutSource, error) {
+	facts, err := s.layoutFactsFor(name)
+	if err != nil {
+		return packageLayoutSource{}, err
+	}
+	if node.IsLocal() {
+		return packageLayoutSource{
+			Ready:      true,
+			SourceDir:  node.Source.Dir,
+			Commit:     facts.Commit,
+			SourceLink: facts.SourceLink,
+		}, nil
+	}
+	store := s.sourceStore()
+	if store == nil {
+		return packageLayoutSource{}, fmt.Errorf("package %s has no source store", name)
+	}
+	recipeDir := packageRecipeDir(ctx, name, node)
+	if node.IsNative() && s.containerTrees[node.Container] != "" {
+		base := s.containerTrees[node.Container]
+		if node.RelPath != "" {
+			recipeDir = filepath.Join(base, filepath.FromSlash(node.RelPath))
+		} else {
+			recipeDir = base
+		}
+	} else if node.IsRegistry() && s.sourceSeeds[name] != "" {
+		recipeDir = s.sourceSeeds[name]
+	}
+	return packageLayoutSource{
+		Ready:      true,
+		SourceDir:  recipeDir,
+		OutputBase: store.OutputDir(name),
+		Version:    facts.Version,
+		Commit:     facts.Commit,
+		PatchHash:  facts.PatchHash,
+		SourceLink: facts.SourceLink,
+	}, nil
+}
+
 func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build.PackageLayout, error) {
 	node := s.rc.ctx.DepGraph.Packages[name]
 	if node == nil || node.Source == nil {
@@ -171,62 +287,27 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 	}
 	ready := tools != nil && s.rc.cfg != nil
 	ccKey := ""
-	axesKey := ""
-	var material LayoutFacts
+	baseAxesKey := ""
 	if ready {
-		var err error
-		material, err = s.layoutFactsFor(name)
-		if err != nil {
-			return build.PackageLayout{}, err
-		}
-		material.KConfigHash, err = packageKConfigHash(s.rc.ctx, name)
-		if err != nil {
-			return build.PackageLayout{}, err
-		}
 		ccKey = tools.CCKey()
-		if isHostPackage(s.rc.ctx, name) {
-			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
-		} else {
-			axesKey = s.rc.cfg.axesKey()
-		}
+		baseAxesKey = s.rc.cfg.axesKey()
 	}
-	if node.IsLocal() {
-		return layoutFor(layoutInput{
-			Local:     true,
-			SourceDir: node.Source.Dir,
-			CCKey:     ccKey,
-			AxesKey:   axesKey,
-			Options:   s.conf.allPkgOptions[name],
-			Facts:     material,
-			Platform:  platform,
-			Ready:     ready,
-		})
-	}
-	store := s.sourceStore()
-	if store == nil {
-		return build.PackageLayout{}, fmt.Errorf("package %s has no source store", name)
-	}
-	recipeDir := packageRecipeDir(s.rc.ctx, name, node)
-	if node.IsNative() && s.containerTrees[node.Container] != "" {
-		base := s.containerTrees[node.Container]
-		if node.RelPath != "" {
-			recipeDir = filepath.Join(base, filepath.FromSlash(node.RelPath))
-		} else {
-			recipeDir = base
-		}
-	} else if node.IsRegistry() && s.sourceSeeds[name] != "" {
-		recipeDir = s.sourceSeeds[name]
-	}
-	return layoutFor(layoutInput{
-		SourceDir:  recipeDir,
-		OutputBase: store.OutputDir(name),
-		CCKey:      ccKey,
-		AxesKey:    axesKey,
-		Options:    s.conf.allPkgOptions[name],
-		Facts:      material,
-		Platform:   platform,
-		Ready:      ready,
+	res, err := resolvePackageLayout(packageLayoutRequest{
+		Ctx:             s.rc.ctx,
+		Name:            name,
+		Node:            node,
+		Platform:        platform,
+		CCKey:           ccKey,
+		HasTools:        ready,
+		BaseAxesKey:     baseAxesKey,
+		GlobalFlagsHash: s.rc.globalFlagsHash,
+		Options:         s.conf.allPkgOptions[name],
+		ResolveSource:   s.liveLayoutSource,
 	})
+	if err != nil {
+		return build.PackageLayout{}, err
+	}
+	return res.Layout, nil
 }
 
 // clearRemoteInstallDirs removes stale published files from remote package

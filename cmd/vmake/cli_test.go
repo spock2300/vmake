@@ -23,9 +23,7 @@ func newTestApp(env runEnv) (*cliApp, *bytes.Buffer, *bytes.Buffer) {
 // vmakeDir directly still see their directory.
 func testApp(t *testing.T) *cliApp {
 	t.Helper()
-	override := projectOverride
 	app, _, _ := newTestApp(runEnv{VmakeDir: vmakeDir})
-	projectOverride = override
 	return app
 }
 

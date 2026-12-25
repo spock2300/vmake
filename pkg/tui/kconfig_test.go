@@ -16,17 +16,19 @@ func kconfigTestModel(t *testing.T, entry *api.KConfigEntry, base *config.Config
 	t.Helper()
 	m := NewModel(Input{
 		WorkDir: "/project",
-		Workbench: &config.Workbench{
-			Packages:   []config.WorkbenchPackage{{Name: "linux"}},
-			Options:    map[string]map[string]*api.Option{"linux": {}},
-			KConfigs:   map[string][]*api.KConfigEntry{"linux": {entry}},
-			LeafConfig: base,
-			Scopes: []config.WorkbenchScope{{
+		Session: config.NewSession(config.SessionSpec{
+			Catalog: &config.Catalog{
+				Packages: []config.CatalogPackage{{Name: "linux"}},
+				Options:  map[string]map[string]*api.Option{"linux": {}},
+				KConfigs: map[string][]*api.KConfigEntry{"linux": {entry}},
+			},
+			BaseLeaf: base,
+			Scopes: []config.ScopeSpec{{
 				Name:       config.DefaultUnitName,
 				Install:    true,
 				LeafConfig: base,
 			}},
-		},
+		}),
 	})
 	m.selectedPkg = "linux"
 	m.buildOptionItems()

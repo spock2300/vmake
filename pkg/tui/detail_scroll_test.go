@@ -17,7 +17,7 @@ func detailScrollModel(lang language, width, height int) Model {
 	def := strings.Repeat("默认路径/default/", 12) + "\nDEFAULT_END"
 	current := strings.Repeat("当前路径/current/", 12) + "\nCURRENT_END"
 	desc := strings.Repeat("中文说明 wrapped description ", 16) + "\nDESCRIPTION_END"
-	m.ed().Options["app"]["level"] = mkOpt("level", api.OptionChoice, def).
+	m.ed().Options()["app"]["level"] = mkOpt("level", api.OptionChoice, def).
 		SetValues(def, current, strings.Repeat("候选值/choice/", 12)+"\nCHOICES_END").
 		SetDescription(desc)
 	m.setValue("level", current)

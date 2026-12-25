@@ -18,9 +18,9 @@ import (
 
 func guidanceSession(t *testing.T, ctx *RuntimeContext) *config.ConfigSession {
 	t.Helper()
-	return config.NewSession(guidanceWorkbench(t, ctx).SessionInput())
+	return config.NewSession(guidanceSessionSpec(t, ctx))
 }
-func guidanceWorkbench(t *testing.T, ctx *RuntimeContext) *config.Workbench {
+func guidanceSessionSpec(t *testing.T, ctx *RuntimeContext) config.SessionSpec {
 	t.Helper()
 	ctx.WorkDir = ctx.Paths.ProjectDir
 	if ctx.Config.Global != nil && !ctx.Config.HasUnitsField {
@@ -41,7 +41,7 @@ func guidanceWorkbench(t *testing.T, ctx *RuntimeContext) *config.Workbench {
 	if err = Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return ctx.Workspace().Workbench()
+	return ctx.Workspace().SessionSpec(true)
 }
 
 func TestGuidanceSeed(t *testing.T) {
@@ -155,7 +155,7 @@ func missingGuidanceCompiler(t *testing.T) string {
 	}
 	tc.Tools = toolchain.GetBuiltinHost().Tools
 	tc.Tools.CC = filepath.Join(t.TempDir(), "absent")
-	_, err = installedTools.bind(bad, build.CompilerTools)
+	_, err = installedTools.bind(nil, bad, build.CompilerTools)
 	if err == nil {
 		t.Fatal("fake tool valid")
 	}
@@ -540,15 +540,15 @@ func TestGuidanceMandatoryPrivateOwner(t *testing.T) {
 		src.Deps = []string{target}
 		src.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("secret").SetInternal(true).SetDefault(false) }).AddRequiresIf(api.Enabled("secret"), "//feature")
 	}
-	wb := guidanceWorkbench(t, ctx)
-	preview := wb.Scopes[0].Preview
+	spec := guidanceSessionSpec(t, ctx)
+	eval := spec.Ports.EvaluateDraft
 	var active []bool
-	wb.Scopes[0].Preview = func(c *config.ConfigFile) (config.Preview, bool) {
-		p, ok := preview(c)
-		active = append(active, p.ActivePackages[target])
-		return p, ok
+	spec.Ports.EvaluateDraft = func(next *config.ResolvedProjectConfig, includeActivity bool) (config.DraftSnapshot, error) {
+		snap, err := eval(next, includeActivity)
+		active = append(active, snap.Units[config.DefaultUnitName].Preview.ActivePackages[target])
+		return snap, err
 	}
-	u := config.NewSession(wb.SessionInput()).Active()
+	u := config.NewSession(spec).Active()
 	active = nil
 	a, err := u.Analyze(t.Context(), target, false)
 	if err != nil || a.Status != "suggestions" || a.Complete || a.Trials != 8 || len(active) != a.Trials || active[0] || len(a.Suggestions[0].Edits) != 4 {
@@ -737,7 +737,7 @@ func TestGuidancePrivateOption(t *testing.T) {
 	}
 	s := guidanceSession(t, ctx)
 	u := s.Active()
-	if u.Options[C]["secret"] != nil {
+	if u.Options()[C]["secret"] != nil {
 		t.Fatal("not filtered")
 	}
 	a, err := u.Analyze(t.Context(), A, true)

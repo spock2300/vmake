@@ -7,15 +7,12 @@ import (
 	"github.com/spock2300/vmake/pkg/kconfig"
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
+	"github.com/spock2300/vmake/pkg/toolchain"
 	"github.com/spock2300/vmake/pkg/tui"
 )
 
-var (
-	setFlags   []string
-	unsetFlags []string
-)
-
 func (app *cliApp) newConfigCmd() *cobra.Command {
+	var setFlags, unsetFlags []string
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Edit the active build configuration or manage configuration files",
@@ -33,9 +30,11 @@ vmake build -i -s @app://lib:level=info   Override for one build and install
 vmake config --set @app://lib:level=info  Save the unit override
 vmake config --unset @app://lib:level     Clear it and mask inherited values`,
 		Args: cobra.NoArgs,
-		Run:  app.runConfig,
+		Run: func(cmd *cobra.Command, args []string) {
+			app.runConfig(setFlags, unsetFlags)
+		},
 	}
-	addConfigFlag(cmd)
+	app.addConfigFlag(cmd)
 	cmd.Flags().StringArrayVarP(&setFlags, "set", "s", nil,
 		"Set an option ([pkg:]option=value or @unit:[pkg:]option=value)")
 	cmd.Flags().StringArrayVarP(&unsetFlags, "unset", "u", nil,
@@ -44,7 +43,7 @@ vmake config --unset @app://lib:level     Clear it and mask inherited values`,
 	return cmd
 }
 
-func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
+func (app *cliApp) runConfig(setFlags, unsetFlags []string) {
 	ctx := app.mustOpenProject(projectOptions{})
 	defer closeProject(ctx)
 	fatalErr(kconfig.CheckRecovery(ctx.WorkDir))
@@ -54,12 +53,13 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 		return
 	}
 
-	workbench := ctx.Workspace().Workbench()
-	if workbench == nil || (len(workbench.Options) == 0 && len(workbench.GlobalOptions) == 0 && len(workbench.KConfigs) == 0 && !workbench.MultiUnit) {
+	session := ctx.Workspace().InteractiveSession()
+	cat := session.Catalog()
+	if len(cat.Options) == 0 && len(cat.GlobalOptions) == 0 && len(cat.KConfigs) == 0 && !session.MultiUnit() {
 		vlog.Info("No configuration options found")
 		return
 	}
-	input := app.editorInput(ctx, workbench)
+	input := app.editorInput(ctx, session)
 	closeProject(ctx)
 
 	result, err := tui.Run(input)
@@ -73,8 +73,9 @@ func (app *cliApp) runConfig(cmd *cobra.Command, args []string) {
 	vlog.Info("Configuration saved to %s", result.Session.Resolved().Path)
 }
 
-func (app *cliApp) editorInput(ctx *RuntimeContext, wb *config.Workbench) tui.Input {
+func (app *cliApp) editorInput(ctx *RuntimeContext, sess *config.ConfigSession) tui.Input {
 	workDir := ctx.WorkDir
+	mgr := app.toolchainManager()
 	reloadCurrent := func() (tui.Input, error) {
 		fresh, err := app.openProject(projectOptions{root: workDir})
 		if err != nil {
@@ -84,13 +85,27 @@ func (app *cliApp) editorInput(ctx *RuntimeContext, wb *config.Workbench) tui.In
 		if err := kconfig.CheckRecovery(fresh.WorkDir); err != nil {
 			return tui.Input{}, err
 		}
-		return app.editorInput(fresh, fresh.Workspace().Workbench()), nil
+		return app.editorInput(fresh, fresh.Workspace().InteractiveSession()), nil
 	}
 	return tui.Input{
-		Workbench: wb,
-		WorkDir:   workDir,
-		Save:      func(result *tui.ConfigResult) error { return saveConfigResult(ctx, result) },
-		Reload:    reloadCurrent,
+		Session: sess,
+		WorkDir: workDir,
+		ResolveMake: func(name string) (string, error) {
+			tc, err := mgr.GetToolchain(name)
+			if err != nil {
+				return "", err
+			}
+			if tc.Tools.MAKE != "" {
+				return toolchain.ResolveToolPath(tc.Tools.MAKE, tc.InstallPath)
+			}
+			return toolchain.ResolveToolPath(tc.MakeTool(), "")
+		},
+		CheckToolchain: func(name string) (int, error) {
+			_, err := mgr.GetToolchain(name)
+			return len(mgr.ToolchainErrors()), err
+		},
+		Save:   func(result *tui.ConfigResult) error { return saveConfigResult(ctx, result) },
+		Reload: reloadCurrent,
 	}
 }
 

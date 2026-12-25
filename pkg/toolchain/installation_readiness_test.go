@@ -55,13 +55,13 @@ func TestToolchainInstallationReportsStaticStateWithoutSideEffects(t *testing.T)
 	})
 	toolchainsDir := filepath.Join(t.TempDir(), "toolchains")
 	m := &Manager{}
-	m.RegisterRepoNamed("instrepo", repo, toolchainsDir)
+	BindRegisterRepoNamed(m, "instrepo", repo, toolchainsDir)
 
-	req, ok := m.ToolchainInstallation("inst-lfs-req")
+	req, ok := BindToolchainInstallation(m, "inst-lfs-req")
 	if !ok || req.State != InstallationRequired || req.Method != "lfs" || req.Reason == "" {
 		t.Fatalf("lfs required installation = %+v, %v", req, ok)
 	}
-	httpReq, ok := m.ToolchainInstallation("inst-http-req")
+	httpReq, ok := BindToolchainInstallation(m, "inst-http-req")
 	if !ok || httpReq.State != InstallationRequired || httpReq.Method != "http" || httpReq.Reason == "" {
 		t.Fatalf("http required installation = %+v, %v", httpReq, ok)
 	}
@@ -70,13 +70,13 @@ func TestToolchainInstallationReportsStaticStateWithoutSideEffects(t *testing.T)
 			t.Fatalf("installation readiness leaked archive metadata: %q", text)
 		}
 	}
-	if _, ok := m.ToolchainInstallation("inst-plain"); ok {
+	if _, ok := BindToolchainInstallation(m, "inst-plain"); ok {
 		t.Fatal("toolchain without installations reported installation state")
 	}
-	if _, ok := m.ToolchainInstallation("host"); ok {
+	if _, ok := BindToolchainInstallation(m, "host"); ok {
 		t.Fatal("host toolchain reported installation state")
 	}
-	if _, ok := m.ToolchainInstallation("inst-mismatch"); ok {
+	if _, ok := BindToolchainInstallation(m, "inst-mismatch"); ok {
 		t.Fatal("platform-mismatched toolchain reported installation state")
 	}
 	if _, err := m.GetToolchain("inst-mismatch"); err == nil {
@@ -94,8 +94,8 @@ func TestToolchainInstallationReportsStaticStateWithoutSideEffects(t *testing.T)
 		t.Fatal(err)
 	}
 	m2 := &Manager{}
-	m2.RegisterRepoNamed("instrepo", repo, toolchainsDir)
-	stillRequired, ok := m2.ToolchainInstallation("inst-lfs-req")
+	BindRegisterRepoNamed(m2, "instrepo", repo, toolchainsDir)
+	stillRequired, ok := BindToolchainInstallation(m2, "inst-lfs-req")
 	if !ok || stillRequired.State != InstallationRequired {
 		t.Fatalf("parent/lock directory counted as installed: %+v, %v", stillRequired, ok)
 	}
@@ -105,8 +105,8 @@ func TestToolchainInstallationReportsStaticStateWithoutSideEffects(t *testing.T)
 		t.Fatal(err)
 	}
 	m3 := &Manager{}
-	m3.RegisterRepoNamed("instrepo", repo, toolchainsDir)
-	installed, ok := m3.ToolchainInstallation("inst-lfs-req")
+	BindRegisterRepoNamed(m3, "instrepo", repo, toolchainsDir)
+	installed, ok := BindToolchainInstallation(m3, "inst-lfs-req")
 	if !ok || installed.State != InstallationInstalled || installed.Method != "lfs" || installed.Reason != "" {
 		t.Fatalf("installed state = %+v, %v", installed, ok)
 	}
@@ -123,7 +123,7 @@ func TestToolchainInstallationDynamicHandlerIsIndeterminate(t *testing.T) {
 		called = true
 		return &Toolchain{Name: "dynamic-install"}, nil
 	})
-	got, ok := m.ToolchainInstallation("dynamic-install")
+	got, ok := BindToolchainInstallation(m, "dynamic-install")
 	if !ok || got.State != InstallationIndeterminate || got.Method != "" || got.Reason == "" {
 		t.Fatalf("dynamic installation = %+v, %v", got, ok)
 	}
@@ -138,7 +138,7 @@ func TestToolchainInstallationDynamicHandlerIsIndeterminate(t *testing.T) {
 		called = true
 		return installed, nil
 	})
-	got, ok = m.ToolchainInstallation(installed.Name)
+	got, ok = BindToolchainInstallation(m, installed.Name)
 	if !ok || got.State != InstallationInstalled || got.Reason != "" {
 		t.Fatalf("dynamic installed path = %+v, %v", got, ok)
 	}
@@ -161,7 +161,7 @@ func TestToolchainInstallationRefreshesExactDirectoryPerCall(t *testing.T) {
 	exact := filepath.Join(toolchainsDir, runtime.GOOS, runtime.GOARCH, "inst-refresh", "7")
 	handlerCalls := 0
 	m := &Manager{}
-	m.RegisterRepoNamed("refreshrepo", repo, toolchainsDir)
+	BindRegisterRepoNamed(m, "refreshrepo", repo, toolchainsDir)
 	// Replace the static installation handler so any accidental call is caught.
 	m.SetOnMissing("inst-refresh", func(string) (*Toolchain, error) {
 		handlerCalls++
@@ -170,14 +170,14 @@ func TestToolchainInstallationRefreshesExactDirectoryPerCall(t *testing.T) {
 
 	checkView := func(wantState, wantPath string) {
 		t.Helper()
-		tc, inst, ok := m.ToolchainReadinessView("inst-refresh")
+		tc, inst, ok := BindToolchainReadinessView(m, "inst-refresh")
 		if !ok || inst.State != wantState {
 			t.Fatalf("view installation = %+v, %v; want %s", inst, ok, wantState)
 		}
 		if tc == nil || tc.InstallPath != wantPath {
 			t.Fatalf("view toolchain = %+v, want InstallPath %q", tc, wantPath)
 		}
-		if got, ok := m.ToolchainInstallation("inst-refresh"); !ok || got.State != wantState {
+		if got, ok := BindToolchainInstallation(m, "inst-refresh"); !ok || got.State != wantState {
 			t.Fatalf("ToolchainInstallation = %+v, %v; want %s", got, ok, wantState)
 		}
 		if handlerCalls != 0 {
@@ -213,19 +213,19 @@ func TestToolchainInstallationRefreshesExactDirectoryPerCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	m2 := &Manager{}
-	m2.RegisterRepoNamed("refreshrepo2", repo, toolchainsDir)
+	BindRegisterRepoNamed(m2, "refreshrepo2", repo, toolchainsDir)
 	installedSnapshot, err := m2.GetToolchain("inst-refresh")
 	if err != nil || installedSnapshot.InstallPath != exact {
 		t.Fatalf("installed registry snapshot = %+v, %v", installedSnapshot, err)
 	}
-	tc, inst, ok := m2.ToolchainReadinessView("inst-refresh")
+	tc, inst, ok := BindToolchainReadinessView(m2, "inst-refresh")
 	if !ok || inst.State != InstallationInstalled || tc == nil || tc.InstallPath != exact {
 		t.Fatalf("initial installed view = %+v, %+v, %v", tc, inst, ok)
 	}
 	if err := os.RemoveAll(exact); err != nil {
 		t.Fatal(err)
 	}
-	tc, inst, ok = m2.ToolchainReadinessView("inst-refresh")
+	tc, inst, ok = BindToolchainReadinessView(m2, "inst-refresh")
 	if !ok || inst.State != InstallationRequired || tc == nil || tc.InstallPath != "" {
 		t.Fatalf("post-removal view = %+v, %+v, %v", tc, inst, ok)
 	}

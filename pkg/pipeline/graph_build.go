@@ -76,6 +76,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 					tc:           inspection.packageToolchains[name],
 					globalValues: inspection.GlobalValues,
 					knownTargets: g.declaredTargets,
+					knownCtxs:    g.declaredCtxs,
 				})
 			})
 			if errors.Is(declErr, errInspectHostBinding) || isReadOnlyScriptViolation(declErr) {

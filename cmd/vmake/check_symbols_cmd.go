@@ -38,16 +38,16 @@ Requires a successful build first; scans existing build/ outputs.`,
 		},
 	}
 	cmd.Flags().BoolVar(&strict, "strict", false, "exit non-zero on any non-info finding")
-	addConfigFlag(cmd)
-	cmd.Flags().StringVar(&toolchainFlag, "toolchain", "", "override toolchain")
-	cmd.Flags().StringArrayVarP(&ephemeralSetFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
-	cmd.Flags().StringArrayVar(&unitFilterFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
-	cmd.RegisterFlagCompletionFunc("toolchain", completeToolchain)
+	app.addConfigFlag(cmd)
+	cmd.Flags().StringVar(&app.toolchainFlag, "toolchain", "", "override toolchain")
+	cmd.Flags().StringArrayVarP(&app.ephemeralSetFlags, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
+	cmd.Flags().StringArrayVar(&app.unitFilterFlags, "unit", nil, "select build unit(s) (repeatable; includes upstream dependencies)")
+	cmd.RegisterFlagCompletionFunc("toolchain", app.completeToolchain)
 	return cmd
 }
 
 func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
-	root, err := resolveProjectRoot()
+	root, err := app.resolveProjectRoot()
 	if err != nil {
 		fatalResolveRoot(err)
 	}
@@ -56,7 +56,7 @@ func (app *cliApp) runCheckSymbols(execution context.Context, strict bool) {
 		quiet:          true,
 		execQuiet:      true,
 		facts:          true,
-		units:          app.currentCommandSession().units,
+		units:          append([]string(nil), app.unitFilterFlags...),
 		includeTargets: true,
 	})
 	if failure != nil {

@@ -16,7 +16,6 @@ import (
 	vlog "github.com/spock2300/vmake/pkg/log"
 	"github.com/spock2300/vmake/pkg/pipeline"
 	"github.com/spock2300/vmake/pkg/resolver"
-	"github.com/spock2300/vmake/pkg/toolchain"
 	"github.com/spock2300/vmake/pkg/version"
 )
 
@@ -40,9 +39,9 @@ but may become errors in future vmake versions:
 			app.runDoctor()
 		},
 	}
-	addConfigFlag(cmd)
-	cmd.Flags().StringVar(&toolchainFlag, "toolchain", "", "toolchain to diagnose (default: active config, chip PreferredToolchain, or host)")
-	cmd.RegisterFlagCompletionFunc("toolchain", completeToolchain)
+	app.addConfigFlag(cmd)
+	cmd.Flags().StringVar(&app.toolchainFlag, "toolchain", "", "toolchain to diagnose (default: active config, chip PreferredToolchain, or host)")
+	cmd.RegisterFlagCompletionFunc("toolchain", app.completeToolchain)
 	return cmd
 }
 
@@ -64,10 +63,10 @@ func (app *cliApp) runDoctor() {
 	}
 
 	workDir := startDir
-	if projectDir := findProjectDirSoft(); projectDir != "" {
+	if projectDir := app.findProjectDirSoft(); projectDir != "" {
 		workDir = projectDir
 	}
-	cfg, cfgPath, err := config.LoadProjectWithOverride(workDir, configFlag)
+	cfg, cfgPath, err := config.LoadProjectWithOverride(workDir, app.configFlag)
 	if err != nil {
 		fatalMsg("load project config: %v", err)
 	}
@@ -75,7 +74,7 @@ func (app *cliApp) runDoctor() {
 	if resErr == nil && !resolvedCfg.MultiUnit && len(resolvedCfg.Units) == 1 {
 		cfg = resolvedCfg.Units[0].Config
 	}
-	nested := checkNestedProjectMarker(workDir)
+	nested := checkNestedProjectMarker(workDir, app.projectOverride)
 	entries, err := pipeline.ScanPackages(workDir)
 	if err != nil {
 		fatalMsg("scan: %v", err)
@@ -104,7 +103,7 @@ func (app *cliApp) runDoctor() {
 			findings = append(findings, newDoctorFinding("error", category, "", msg))
 			continue
 		}
-		tc, tcErr := toolchain.GetManager().GetToolchain(target.Name)
+		tc, tcErr := app.toolchainManager().GetToolchain(target.Name)
 		if tcErr != nil {
 			findings = append(findings, newDoctorFinding("error", "toolchain", "", tcErr.Error()+unitSuffix))
 			continue
@@ -169,8 +168,8 @@ func checkDoctorProjectConfigs(workDir string) []doctorFinding {
 	return findings
 }
 
-func checkNestedProjectMarker(workDir string) []doctorFinding {
-	enclosing, ok := shadowedEnclosingRoot(workDir, projectOverride)
+func checkNestedProjectMarker(workDir, override string) []doctorFinding {
+	enclosing, ok := shadowedEnclosingRoot(workDir, override)
 	if !ok {
 		return nil
 	}
@@ -252,8 +251,8 @@ func checkAutoWire(src buildscript.Source) []doctorFinding {
 }
 
 func (app *cliApp) resolveDoctorToolchains(workDir string, cfg *config.ConfigFile, resolvedCfg *config.ResolvedProjectConfig, nested []doctorFinding, sources []buildscript.Source) []pipeline.DoctorToolchainTarget {
-	if toolchainFlag != "" {
-		return []pipeline.DoctorToolchainTarget{{Name: toolchainFlag}}
+	if app.toolchainFlag != "" {
+		return []pipeline.DoctorToolchainTarget{{Name: app.toolchainFlag}}
 	}
 	isMultiUnit := resolvedCfg != nil && resolvedCfg.MultiUnit
 	if !isMultiUnit && cfg != nil && cfg.Global != nil && cfg.Global.Toolchain != "" {
@@ -264,7 +263,7 @@ func (app *cliApp) resolveDoctorToolchains(workDir string, cfg *config.ConfigFil
 			return targets
 		}
 	}
-	return pipeline.ResolveDoctorToolchainsFromConfig(resolvedCfg, cfg)
+	return pipeline.ResolveDoctorToolchainsFromConfigFor(app.toolchainManager(), resolvedCfg, cfg)
 }
 
 func (app *cliApp) resolveDoctorTargetsReadOnly(workDir string) ([]pipeline.DoctorToolchainTarget, bool) {

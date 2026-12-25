@@ -61,7 +61,7 @@ func Main(p *api.Package){p.OnConfig(func(c *api.ConfigContext){c.Option("flag")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := app.editorInput(ctx, ctx.Workspace().Workbench())
+	input := app.editorInput(ctx, ctx.Workspace().InteractiveSession())
 	closeProject(ctx)
 	m := tui.NewModel(input)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 32})

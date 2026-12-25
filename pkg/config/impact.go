@@ -32,8 +32,8 @@ type Impact struct {
 }
 
 func (s *ConfigSession) diagnostic(message string) string {
-	if s.publicDiagnostic != nil {
-		return s.publicDiagnostic(message)
+	if s != nil && s.ports.SanitizeDiagnostic != nil {
+		return s.ports.SanitizeDiagnostic(message)
 	}
 	return message
 }
@@ -55,14 +55,14 @@ func (u *ScopeSession) publicValue(pkg, name string) ResolvedOption {
 	return u.visibleOwner(u.Value(Ref{Pkg: pkg, Option: name}))
 }
 func (u *ScopeSession) visibleOwner(v ResolvedOption) ResolvedOption {
-	if v.Owner != "" && u.parent.dependencies != nil {
+	if v.Owner != "" && u.Catalog().Dependencies != nil {
 		ownerPkg := v.Owner
 		if strings.HasPrefix(ownerPkg, "@") {
 			if _, rest, ok := strings.Cut(ownerPkg[1:], ":"); ok {
 				ownerPkg = rest
 			}
 		}
-		if _, ok := u.parent.dependencies().outgoing[ownerPkg]; !ok {
+		if _, ok := u.Catalog().Dependencies().outgoing[ownerPkg]; !ok {
 			v.Owner = ""
 		}
 	}
@@ -96,9 +96,9 @@ func (u *ScopeSession) impactFrom(base *ScopeSession) Impact {
 			}
 		}
 	}
-	diff("", u.GlobalOptions)
-	for _, pkg := range slices.Sorted(maps.Keys(u.Options)) {
-		diff(pkg, u.Options[pkg])
+	diff("", u.GlobalOptions())
+	for _, pkg := range slices.Sorted(maps.Keys(u.Options())) {
+		diff(pkg, u.Options()[pkg])
 	}
 	return impact
 }

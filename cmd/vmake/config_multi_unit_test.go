@@ -269,7 +269,7 @@ func Main(p *api.Package) {
 	}
 	defer closeProject(ctx)
 
-	m := tui.NewModel(cli.editorInput(ctx, ctx.Workspace().Workbench()))
+	m := tui.NewModel(cli.editorInput(ctx, ctx.Workspace().InteractiveSession()))
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	sendKeys := func(keys ...tea.KeyMsg) {
 		for _, k := range keys {

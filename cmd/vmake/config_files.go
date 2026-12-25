@@ -21,7 +21,7 @@ func (app *cliApp) newConfigListCmd() *cobra.Command {
 		Short: "List project configuration files and the active selection",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			configs, err := config.ListProjectConfigs(findProjectDir())
+			configs, err := config.ListProjectConfigs(app.findProjectDir())
 			if err != nil {
 				return err
 			}
@@ -53,17 +53,17 @@ func (app *cliApp) newConfigDescribeCmd() *cobra.Command {
 		Short: "Print or set the description of a configuration",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root := findProjectDir()
+			root := app.findProjectDir()
 			if len(args) == 1 {
 				app.commandStorageLocks()
-				path, err := config.SetProjectDescriptionWithOverride(root, configFlag, args[0])
+				path, err := config.SetProjectDescriptionWithOverride(root, app.configFlag, args[0])
 				if err != nil {
 					return err
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "Description saved to %s\n", path)
 				return nil
 			}
-			cfg, _, err := config.LoadProjectWithOverride(root, configFlag)
+			cfg, _, err := config.LoadProjectWithOverride(root, app.configFlag)
 			if err != nil {
 				return err
 			}
@@ -73,7 +73,7 @@ func (app *cliApp) newConfigDescribeCmd() *cobra.Command {
 			return nil
 		},
 	}
-	addConfigFlag(cmd)
+	app.addConfigFlag(cmd)
 	return cmd
 }
 
@@ -82,10 +82,10 @@ func (app *cliApp) newConfigUseCmd() *cobra.Command {
 		Use:               "use <profile>",
 		Short:             "Select an existing configuration in .vmake/local.json",
 		Args:              cobra.ExactArgs(1),
-		ValidArgsFunction: completeConfigFilename,
+		ValidArgsFunction: app.completeConfigFilename,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app.commandStorageLocks()
-			root := findProjectDir()
+			root := app.findProjectDir()
 			sel, err := config.UseProjectConfig(root, args[0])
 			if err != nil {
 				return err
@@ -106,8 +106,8 @@ func (app *cliApp) newConfigCopyCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app.commandStorageLocks()
-			root := findProjectDir()
-			dstPath, err := config.CopyProjectConfigWithOverride(root, configFlag, args[0])
+			root := app.findProjectDir()
+			dstPath, err := config.CopyProjectConfigWithOverride(root, app.configFlag, args[0])
 			if err != nil {
 				return err
 			}
@@ -115,7 +115,7 @@ func (app *cliApp) newConfigCopyCmd() *cobra.Command {
 			return nil
 		},
 	}
-	addConfigFlag(cmd)
+	app.addConfigFlag(cmd)
 	return cmd
 }
 
@@ -126,10 +126,10 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 		Short: "Validate configuration files against declared package options and build rules",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if checkAll && strings.TrimSpace(configFlag) != "" {
+			if checkAll && strings.TrimSpace(app.configFlag) != "" {
 				return &usageError{err: fmt.Errorf("--all cannot be combined with -c/--config")}
 			}
-			root := findProjectDir()
+			root := app.findProjectDir()
 			if _, _, err := buildscript.LoadManifest(root); err != nil {
 				return err
 			}
@@ -158,7 +158,7 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 					return fmt.Errorf("no saved configuration files found under %s/", config.ConfigsDirName)
 				}
 			} else {
-				override := strings.TrimSpace(configFlag)
+				override := strings.TrimSpace(app.configFlag)
 				label := override
 				if override != "" {
 					if sel, _, err := config.ResolveConfigReference(root, override); err == nil {
@@ -210,7 +210,7 @@ func (app *cliApp) newConfigCheckCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&checkAll, "all", false, "check all configuration files under configs/")
-	addConfigFlag(cmd)
+	app.addConfigFlag(cmd)
 	return cmd
 }
 
@@ -235,11 +235,11 @@ func (app *cliApp) checkSingleConfigProfile(cmd *cobra.Command, configOverride s
 	return issues, nil
 }
 
-func completeConfigFilename(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+func (app *cliApp) completeConfigFilename(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	root := findProjectDirSoft()
+	root := app.findProjectDirSoft()
 	if root == "" {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

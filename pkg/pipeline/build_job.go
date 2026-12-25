@@ -79,7 +79,7 @@ func buildEnvironment(rc *runContext, src *sourceStage, decl *declareStage) *bui
 		specs[name] = spec
 	}
 
-	hostFlags, _ := hostGlobalFlags()
+	hostFlags, _ := hostGlobalFlagsFor(rc.ctx.toolchains())
 	return &build.BuildEnv{
 		Packages:        specs,
 		GlobalFlags:     rc.globalFlags,

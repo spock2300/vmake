@@ -138,7 +138,7 @@ func TestConfigPrebindReportPreservesValidValues(t *testing.T) {
 			if err := ValidateConfigValues(ctx, NeededSet{"//app": true}); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(strings.ToLower(err.Error()), tc.raw) {
 				t.Errorf("expected safe validation error %q, got %v", want, err)
 			}
-			session := config.NewSession(ctx.Workspace().Workbench().SessionInput())
+			session := ctx.Workspace().InteractiveSession()
 			if _, err := session.Active().Explain("//app"); err != nil {
 				t.Fatal(err)
 			}

@@ -12,9 +12,8 @@ import (
 	"github.com/spock2300/vmake/pkg/pipeline"
 )
 
-var distCleanPurgeSources bool
-
 func (app *cliApp) newDistCleanCmd() *cobra.Command {
+	var purgeSources bool
 	cmd := &cobra.Command{
 		Use:   "distclean",
 		Short: "Deep clean all build artifacts",
@@ -29,16 +28,19 @@ reuses the existing working trees without re-downloading. Pass
 --purge-sources to remove them too; use 'vmake pkg clean <repo/name> -a'
 to purge individual packages.`,
 		Args: cobra.NoArgs,
-		Run:  app.runDistClean,
+		Run: func(cmd *cobra.Command, args []string) {
+			app.runDistClean(purgeSources)
+		},
 	}
-	cmd.Flags().BoolVar(&distCleanPurgeSources, "purge-sources", false, "also remove downloaded package sources under .vmake_deps")
+	cmd.Flags().BoolVar(&purgeSources, "purge-sources", false, "also remove downloaded package sources under .vmake_deps")
 	return cmd
 }
 
-func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
+func (app *cliApp) runDistClean(purgeSources bool) {
 	app.commandStorageLocks()
-	fatalErr(kconfig.CheckRecovery(findProjectDir()))
-	fatalErr(buildreport.InvalidateReports(findProjectDir()))
+	root := app.findProjectDir()
+	fatalErr(kconfig.CheckRecovery(root))
+	fatalErr(buildreport.InvalidateReports(root))
 	ctx, ok := app.openCleanProject(true)
 	defer closeProject(ctx)
 	if ok {
@@ -55,9 +57,10 @@ func (app *cliApp) runDistClean(cmd *cobra.Command, args []string) {
 
 	pipeline.CleanInstallPrefix(ctx.Paths.ProjectDir)
 
-	if distCleanPurgeSources {
-		pipeline.RemoveIfExists(getDepsDir(), "", ".vmake_deps/", true)
-	} else if fs.FileExists(getDepsDir()) {
+	depsDir := getDepsDirAt(root)
+	if purgeSources {
+		pipeline.RemoveIfExists(depsDir, "", ".vmake_deps/", true)
+	} else if fs.FileExists(depsDir) {
 		vlog.Info("Kept downloaded sources under .vmake_deps/ (use --purge-sources to remove them)")
 	}
 

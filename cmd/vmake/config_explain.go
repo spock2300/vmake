@@ -34,7 +34,7 @@ type explainUnit struct {
 func (app *cliApp) newConfigExplainCmd() *cobra.Command {
 	var opts explainOptions
 	cmd := &cobra.Command{Use: "explain <pkg>", Short: "Explain package reachability and optionally suggest configuration edits without saving", Args: cobra.ExactArgs(1), Run: func(cmd *cobra.Command, args []string) { app.explainConfig(cmd, args[0], opts) }}
-	addConfigFlag(cmd)
+	app.addConfigFlag(cmd)
 	f := cmd.Flags()
 	f.StringArrayVar(&opts.units, "unit", nil, "select a build unit (repeatable without --goal; alternatively use @unit:<pkg>)")
 	f.StringArrayVarP(&opts.sets, "set", "s", nil, "override an option for this run only (format: [@unit:][pkg:]option=value)")
@@ -66,11 +66,11 @@ func (app *cliApp) explainConfig(cmd *cobra.Command, raw string, opts explainOpt
 			fatalUsage("%v", err)
 		}
 	}
-	overrides, err := parseInspectOverrides(opts.sets)
+	overrides, err := pipeline.ParseEphemeralOverrides(opts.sets)
 	if err != nil {
 		fatalUsage("%v", err)
 	}
-	root, err := resolveProjectRoot()
+	root, err := app.resolveProjectRoot()
 	if err != nil {
 		fatalResolveRoot(err)
 	}
@@ -93,16 +93,10 @@ func (app *cliApp) explainConfig(cmd *cobra.Command, raw string, opts explainOpt
 				fatalMsg("unknown build unit %q", name)
 			}
 		}
-		if len(overrides) > 0 {
-			if err := applyEphemeralOverrides(ctx, overrides); err != nil {
-				fatalUsage("%v", err)
-			}
-		}
 	} else if len(opts.units) > 0 {
 		fatalUsage("%v", pipeline.ErrUnitFilterSingleUnit)
 	}
-	wb := ctx.Workspace().Workbench()
-	session := config.NewSession(wb.SessionInput())
+	session := ctx.Workspace().InteractiveSession()
 	doc := explainDocument{SchemaVersion: 1, Goal: opts.goal}
 	for _, scope := range session.Scopes() {
 		if len(opts.units) > 0 && !slices.Contains(opts.units, scope.Name()) {

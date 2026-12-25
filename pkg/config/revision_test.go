@@ -15,7 +15,7 @@ func TestPublishConfigFailureRetryAndIdenticalBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewSession(SessionInput{Resolved: r})
+	s := NewSession(SessionSpec{Resolved: r})
 	s.SetDescription("draft")
 	if err := Save(path, newConfigFile()); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestConfigDependencyRetarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewSession(SessionInput{Resolved: r})
+	s := NewSession(SessionSpec{Resolved: r})
 	s.SetDescription("draft")
 	if err := os.Remove(alias); err != nil {
 		t.Fatal(err)

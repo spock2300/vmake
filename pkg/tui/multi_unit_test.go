@@ -51,9 +51,9 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	}
 
 	optDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0")
-	makeScope := func(name string, pkgName string) config.WorkbenchScope {
+	makeScope := func(name string, pkgName string) config.ScopeSpec {
 		u := resolved.UnitMap[name]
-		return config.WorkbenchScope{
+		return config.ScopeSpec{
 			Name:        name,
 			Install:     u.Install,
 			Roots:       u.Roots,
@@ -68,24 +68,26 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 		}
 	}
 
-	rootWB := &config.Workbench{
-		Packages: []config.WorkbenchPackage{
-			{Name: "//boot"},
-			{Name: "//app"},
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages: []config.CatalogPackage{
+				{Name: "//boot"},
+				{Name: "//app"},
+			},
+			GlobalOptions: map[string]*api.Option{"optimization": optDef},
+			Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}},
+			ConfigFile:    "configs/child.json",
 		},
-		GlobalOptions: map[string]*api.Option{"optimization": optDef},
-		Options:       map[string]map[string]*api.Option{"//boot": {}, "//app": {}},
-		ConfigFile:    "configs/child.json",
-		MultiUnit:     true,
-		Resolved:      resolved,
-		LeafConfig:    leaf.Clone(),
-		Scopes: []config.WorkbenchScope{
+		MultiUnit: true,
+		Resolved:  resolved,
+		BaseLeaf:  leaf.Clone(),
+		Scopes: []config.ScopeSpec{
 			makeScope("boot", "//boot"),
 			makeScope("app", "//app"),
 		},
-	}
+	})
 
-	m := NewModel(Input{Workbench: rootWB, WorkDir: root})
+	m := NewModel(Input{Session: sess, WorkDir: root})
 	m.language = languageEnglish
 	m.width = 120
 	m.height = 30
@@ -93,8 +95,8 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 }
 
 func TestDisabledScopeShowsReasonAndBlocksInput(t *testing.T) {
-	for _, scopes := range [][]config.WorkbenchScope{nil, {{Name: "broken", DisabledReason: "private option"}}, {{Name: "broken", DisabledReason: "private option"}, {Name: "ok"}}} {
-		m := NewModel(Input{Workbench: &config.Workbench{MultiUnit: true, Scopes: scopes}})
+	for _, scopes := range [][]config.ScopeSpec{nil, {{Name: "broken", DisabledReason: "private option"}}, {{Name: "broken", DisabledReason: "private option"}, {Name: "ok"}}} {
+		m := NewModel(Input{Session: config.NewSession(config.SessionSpec{MultiUnit: true, Scopes: scopes})})
 		m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 		if len(m.sess().Scopes()) != len(scopes) || strings.Contains(m.View(), "[1:default]") || len(scopes) > 0 && !strings.Contains(m.View(), "private option") {
 			t.Fatalf("disabled: %s", m.View())
@@ -118,7 +120,7 @@ func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
 	dir := t.TempDir()
 	for i, text := range []string{"CONFIG_BOOT=y\n", "CONFIG_APP=y\n"} {
 		m.sess().SelectScope(i)
-		m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config")}}
+		m.catalog().KConfigs["//sdk"] = []*api.KConfigEntry{(&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config")}
 		if err := os.WriteFile(filepath.Join(dir, ".config"), []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +144,7 @@ func TestMenuconfigCompletionCapturesEachScope(t *testing.T) {
 
 func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 	m, _ := buildMultiUnitTestModel(t)
-	m.ed().KConfigs = map[string][]*api.KConfigEntry{"//sdk": {(&api.KConfigEntry{}).SetSrcDir(t.TempDir()).SetConfigPath(".config")}}
+	m.catalog().KConfigs["//sdk"] = []*api.KConfigEntry{(&api.KConfigEntry{}).SetSrcDir(t.TempDir()).SetConfigPath(".config")}
 	for _, err := range []error{os.ErrPermission, os.ErrNotExist} {
 		m.Update(menuconfigDone{unit: m.ed().Name(), pkgName: "//sdk", err: err})
 		if m.menuconfigErr == nil || m.sess().HasChanges() || m.totalModifiedCount() != 0 {
@@ -155,7 +157,7 @@ func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 			t.Fatal("failed read exited the editor")
 		}
 	}
-	path := filepath.Join(m.ed().KConfigs["//sdk"][0].SrcDir(), ".config")
+	path := filepath.Join(m.ed().KConfigs()["//sdk"][0].SrcDir(), ".config")
 	if err := os.WriteFile(path, []byte("CONFIG_RETRY=y\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -167,10 +169,22 @@ func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 
 func TestRepeatedRevertKeyDoesNotRepeatPreview(t *testing.T) {
 	calls := 0
-	m := NewModel(Input{Workbench: &config.Workbench{
-		GlobalOptions: map[string]*api.Option{"flag": mkOpt("flag", api.OptionBool, false)},
-		Scopes:        []config.WorkbenchScope{{GlobalValues: map[string]any{"flag": true}, Preview: func(*config.ConfigFile) (config.Preview, bool) { calls++; return config.Preview{}, true }}},
-	}})
+	m := NewModel(Input{Session: config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			GlobalOptions: map[string]*api.Option{"flag": mkOpt("flag", api.OptionBool, false)},
+		},
+		Ports: config.Ports{
+			EvaluateDraft: func(*config.ResolvedProjectConfig, bool) (config.DraftSnapshot, error) {
+				calls++
+				return config.DraftSnapshot{
+					Units: map[string]config.UnitSnapshot{
+						config.DefaultUnitName: {Preview: config.Preview{}, HasPreview: true},
+					},
+				}, nil
+			},
+		},
+		Scopes: []config.ScopeSpec{{GlobalValues: map[string]any{"flag": true}}},
+	})})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 25})
 	m.selectedPkg, m.focusArea = GlobalPkgName, 1
 	m.buildOptionItems()
@@ -383,29 +397,43 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	bootUnit := resolved.UnitMap["boot"]
 	bootInitPrev, _ := bootPreview(bootUnit.Config)
 
-	rootWB := &config.Workbench{
-		Packages: []config.WorkbenchPackage{
-			{Name: "//app"},
-			{Name: "//boot"},
-			{Name: "//board/evb"},
-			{Name: "//board/k137"},
-			{Name: "//demos/lvgl"},
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages: []config.CatalogPackage{
+				{Name: "//app"},
+				{Name: "//boot"},
+				{Name: "//board/evb"},
+				{Name: "//board/k137"},
+				{Name: "//demos/lvgl"},
+			},
+			Deps: map[string][]string{
+				"//app":  {"//board/evb", "//board/k137", "//demos/lvgl"},
+				"//boot": {"//board/evb", "//board/k137"},
+			},
+			Options: map[string]map[string]*api.Option{
+				"//app":        {"board": boardOpt, "demo": demoOpt},
+				"//boot":       {"board": boardOpt},
+				"//demos/lvgl": {"fps": fpsOpt},
+			},
+			GlobalOptions: map[string]*api.Option{},
+			ConfigFile:    "configs/product.json",
 		},
-		Deps: map[string][]string{
-			"//app":  {"//board/evb", "//board/k137", "//demos/lvgl"},
-			"//boot": {"//board/evb", "//board/k137"},
+		Ports: config.Ports{
+			EvaluateDraft: func(next *config.ResolvedProjectConfig, _ bool) (config.DraftSnapshot, error) {
+				appPrev, appOK := appPreview(next.UnitMap["app"].Config)
+				bootPrev, bootOK := bootPreview(next.UnitMap["boot"].Config)
+				return config.DraftSnapshot{
+					Units: map[string]config.UnitSnapshot{
+						"app":  {Preview: appPrev, HasPreview: appOK},
+						"boot": {Preview: bootPrev, HasPreview: bootOK},
+					},
+				}, nil
+			},
 		},
-		Options: map[string]map[string]*api.Option{
-			"//app":        {"board": boardOpt, "demo": demoOpt},
-			"//boot":       {"board": boardOpt},
-			"//demos/lvgl": {"fps": fpsOpt},
-		},
-		GlobalOptions: map[string]*api.Option{},
-		LeafConfig:    leaf.Clone(),
-		ConfigFile:    "configs/product.json",
-		MultiUnit:     true,
-		Resolved:      resolved,
-		Scopes: []config.WorkbenchScope{
+		BaseLeaf:  leaf.Clone(),
+		MultiUnit: true,
+		Resolved:  resolved,
+		Scopes: []config.ScopeSpec{
 			{
 				Name:           "app",
 				Install:        false,
@@ -415,7 +443,6 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 				LeafConfig:     appUnit.Leaf,
 				FocusActive:    true,
 				InitialPreview: appInitPrev,
-				Preview:        appPreview,
 			},
 			{
 				Name:           "boot",
@@ -425,12 +452,11 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 				LeafConfig:     bootUnit.Leaf,
 				FocusActive:    true,
 				InitialPreview: bootInitPrev,
-				Preview:        bootPreview,
 			},
 		},
-	}
+	})
 
-	m := NewModel(Input{Workbench: rootWB, WorkDir: root})
+	m := NewModel(Input{Session: sess, WorkDir: root})
 	m.language = languageEnglish
 	m.width = 120
 	m.height = 30
@@ -549,19 +575,21 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rootWB := &config.Workbench{
-		Packages: []config.WorkbenchPackage{
-			{Name: "//app"},
-			{Name: "//orphan"},
-			{Name: "//firmware"},
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages: []config.CatalogPackage{
+				{Name: "//app"},
+				{Name: "//orphan"},
+				{Name: "//firmware"},
+			},
+			GlobalOptions: map[string]*api.Option{},
+			Options:       map[string]map[string]*api.Option{"//app": {}, "//orphan": {}, "//firmware": {}},
+			ConfigFile:    "configs/product.json",
 		},
-		GlobalOptions: map[string]*api.Option{},
-		Options:       map[string]map[string]*api.Option{"//app": {}, "//orphan": {}, "//firmware": {}},
-		ConfigFile:    "configs/product.json",
-		MultiUnit:     true,
-		Resolved:      resolved,
-		LeafConfig:    leaf.Clone(),
-		Scopes: []config.WorkbenchScope{
+		MultiUnit: true,
+		Resolved:  resolved,
+		BaseLeaf:  leaf.Clone(),
+		Scopes: []config.ScopeSpec{
 			{
 				Name:           "app",
 				Install:        false,
@@ -588,9 +616,9 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 				InitialPreview: config.Preview{Roots: []string{"//firmware"}, ActivePackages: map[string]bool{"//firmware": true}},
 			},
 		},
-	}
+	})
 
-	m := NewModel(Input{Workbench: rootWB, WorkDir: root})
+	m := NewModel(Input{Session: sess, WorkDir: root})
 	m.width = 120
 	m.height = 30
 
@@ -670,22 +698,24 @@ func TestMultiUnitExtendsProvenanceCrossScopeBrowseAndCommitMask(t *testing.T) {
 	algoDef := (&api.Option{}).SetType(api.OptionChoice).SetValues("none", "ecdsa", "ed25519").SetDefault("none").SetDescription("Signing algorithm")
 	verDef := (&api.Option{}).SetType(api.OptionString).SetDefault("1.0").SetDescription("Bundle version")
 
-	wb := &config.Workbench{
-		Packages: []config.WorkbenchPackage{{Name: "//boot"}, {Name: "//app"}, {Name: "//fw"}, {Name: "//common"}},
-		Options: map[string]map[string]*api.Option{
-			"//boot":   {},
-			"//app":    {},
-			"//fw":     {"ver": verDef},
-			"//common": {"algo": algoDef},
+	sess := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Packages: []config.CatalogPackage{{Name: "//boot"}, {Name: "//app"}, {Name: "//fw"}, {Name: "//common"}},
+			Options: map[string]map[string]*api.Option{
+				"//boot":   {},
+				"//app":    {},
+				"//fw":     {"ver": verDef},
+				"//common": {"algo": algoDef},
+			},
+			GlobalOptions: map[string]*api.Option{
+				"optimization": (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0"),
+			},
+			ConfigFile: "configs/prod.json",
 		},
-		GlobalOptions: map[string]*api.Option{
-			"optimization": (&api.Option{}).SetType(api.OptionChoice).SetValues("0", "2", "s").SetDefault("0"),
-		},
-		ConfigFile: "configs/prod.json",
-		MultiUnit:  true,
-		Resolved:   resolved,
-		LeafConfig: resolved.Leaf.Clone(),
-		Scopes: []config.WorkbenchScope{
+		MultiUnit: true,
+		Resolved:  resolved,
+		BaseLeaf:  resolved.Leaf.Clone(),
+		Scopes: []config.ScopeSpec{
 			{
 				Name:            "boot",
 				InactiveUnit:    true,
@@ -720,11 +750,11 @@ func TestMultiUnitExtendsProvenanceCrossScopeBrowseAndCommitMask(t *testing.T) {
 				InitialPreview:      config.Preview{Roots: []string{"//fw"}, ActivePackages: map[string]bool{"//fw": true}},
 			},
 		},
-	}
+	})
 
 	m := NewModel(Input{
-		Workbench: wb,
-		WorkDir:   root,
+		Session: sess,
+		WorkDir: root,
 		Save: func(res *ConfigResult) error {
 			_, err := res.Commit(config.PublishFile)
 			return err
@@ -811,23 +841,59 @@ func TestMultiUnitInactiveBannerAutoSetAndJumpFallback(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		wb := &config.Workbench{
-			Packages: []config.WorkbenchPackage{
-				{Name: "//firmware"},
-				{Name: "//boot"},
+		sess := config.NewSession(config.SessionSpec{
+			Catalog: &config.Catalog{
+				Packages: []config.CatalogPackage{
+					{Name: "//firmware"},
+					{Name: "//boot"},
+				},
+				Options: map[string]map[string]*api.Option{
+					"//firmware": {"bootloader": blOpt},
+					"//boot":     {"rescue": rescueOpt},
+				},
+				UnitRequires: map[string][]api.BindUnitRequire{
+					"//firmware": {{Condition: cond, Units: []string{"boot"}}},
+				},
+				ConfigFile: "configs/default.json",
 			},
-			Options: map[string]map[string]*api.Option{
-				"//firmware": {"bootloader": blOpt},
-				"//boot":     {"rescue": rescueOpt},
+			Ports: config.Ports{
+				EvaluateDraft: func(res *config.ResolvedProjectConfig, _ bool) (config.DraftSnapshot, error) {
+					mode := "none"
+					if res != nil {
+						if fw := res.UnitMap["firmware"]; fw != nil && fw.Config != nil && fw.Config.Entries["//firmware"] != nil {
+							if s, ok := fw.Config.Entries["//firmware"].Options["bootloader"].(string); ok && s != "" {
+								mode = s
+							}
+						}
+					}
+					active := false
+					if condOp, _ := api.BindCondition(cond, map[string]any{"bootloader": mode}, map[string]*api.Option{"bootloader": blOpt}); condOp.Op != "" {
+						active = condOp.Matched
+					}
+					var bootConsumers []string
+					if active {
+						bootConsumers = []string{"firmware"}
+					}
+					return config.DraftSnapshot{
+						Units: map[string]config.UnitSnapshot{
+							"firmware": {
+								Preview:    config.Preview{Roots: []string{"//firmware"}, ActivePackages: map[string]bool{"//firmware": true}},
+								HasPreview: true,
+							},
+							"boot": {
+								Preview:      config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true}},
+								HasPreview:   true,
+								InactiveUnit: !active,
+								Consumers:    bootConsumers,
+							},
+						},
+					}, nil
+				},
 			},
-			UnitRequires: map[string][]api.BindUnitRequire{
-				"//firmware": {{Condition: cond, Units: []string{"boot"}}},
-			},
-			ConfigFile: "configs/default.json",
-			MultiUnit:  true,
-			Resolved:   resolved,
-			LeafConfig: leaf.Clone(),
-			Scopes: []config.WorkbenchScope{
+			MultiUnit: true,
+			Resolved:  resolved,
+			BaseLeaf:  leaf.Clone(),
+			Scopes: []config.ScopeSpec{
 				{
 					Name:            "firmware",
 					Install:         true,
@@ -850,30 +916,8 @@ func TestMultiUnitInactiveBannerAutoSetAndJumpFallback(t *testing.T) {
 					InitialPreview:  config.Preview{Roots: []string{"//boot"}, ActivePackages: map[string]bool{"//boot": true}},
 				},
 			},
-			RefreshUnitActivity: func(res *config.ResolvedProjectConfig) (map[string]bool, map[string][]string) {
-				mode := "none"
-				if res != nil {
-					if fw := res.UnitMap["firmware"]; fw != nil && fw.Config != nil && fw.Config.Entries["//firmware"] != nil {
-						if s, ok := fw.Config.Entries["//firmware"].Options["bootloader"].(string); ok && s != "" {
-							mode = s
-						}
-					}
-				}
-				active := false
-				if condOp, _ := api.BindCondition(cond, map[string]any{"bootloader": mode}, map[string]*api.Option{"bootloader": blOpt}); condOp.Op != "" {
-					active = condOp.Matched
-				}
-				consumers := map[string][]string{}
-				if active {
-					consumers["boot"] = []string{"firmware"}
-				}
-				return map[string]bool{
-					"firmware": false,
-					"boot":     !active,
-				}, consumers
-			},
-		}
-		m := NewModel(Input{Workbench: wb, WorkDir: root})
+		})
+		m := NewModel(Input{Session: sess, WorkDir: root})
 		m.language = languageEnglish
 		m.Update(tea.WindowSizeMsg{Width: 140, Height: 34})
 		return m

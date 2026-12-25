@@ -7,23 +7,21 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-func newSessionFromWorkbench(wb *config.Workbench) *config.ConfigSession {
-	return config.NewSession(wb.SessionInput())
-}
-
-func TestWorkbenchSessionInputDerivesChipToolchainAndDefaults(t *testing.T) {
+func TestSessionSpecDerivesChipToolchainAndDefaults(t *testing.T) {
 	options := map[string]*api.Option{
 		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ChipOptionName:      mkOpt(api.ChipOptionName, api.OptionChoice, "chip-a").SetValues("chip-a"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
 	}
-	state := newSessionFromWorkbench(&config.Workbench{
-		Options:       map[string]map[string]*api.Option{"app": options},
-		GlobalOptions: options,
-		ChipProfiles: map[string]api.ChipProfile{
-			"chip-a": {Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none", TargetTriple: "arm"},
+	state := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Options:       map[string]map[string]*api.Option{"app": options},
+			GlobalOptions: options,
+			ChipProfiles: map[string]api.ChipProfile{
+				"chip-a": {Name: "chip-a", PreferredToolchain: "tc-a", TargetOS: "none", TargetTriple: "arm"},
+			},
 		},
-		Scopes: []config.WorkbenchScope{{
+		Scopes: []config.ScopeSpec{{
 			Name:         config.DefaultUnitName,
 			Install:      true,
 			GlobalValues: map[string]any{},
@@ -42,7 +40,7 @@ func TestWorkbenchSessionInputDerivesChipToolchainAndDefaults(t *testing.T) {
 	}
 }
 
-func TestWorkbenchSessionInputPreservesExplicitToolchainAndInputMaps(t *testing.T) {
+func TestSessionSpecPreservesExplicitToolchainAndInputMaps(t *testing.T) {
 	globalOptions := map[string]*api.Option{
 		"build_profile":         mkOpt("build_profile", api.OptionChoice, "debug").SetValues("debug", "release"),
 		api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a"),
@@ -55,10 +53,12 @@ func TestWorkbenchSessionInputPreservesExplicitToolchainAndInputMaps(t *testing.
 	}
 	globalValues := map[string]any{api.ToolchainOptionName: "explicit"}
 	values := map[string]map[string]any{"app": {api.ToolchainOptionName: "stale"}}
-	state := newSessionFromWorkbench(&config.Workbench{
-		Options:       packageOptions,
-		GlobalOptions: globalOptions,
-		Scopes: []config.WorkbenchScope{{
+	state := config.NewSession(config.SessionSpec{
+		Catalog: &config.Catalog{
+			Options:       packageOptions,
+			GlobalOptions: globalOptions,
+		},
+		Scopes: []config.ScopeSpec{{
 			Name:         config.DefaultUnitName,
 			Install:      true,
 			GlobalValues: globalValues,

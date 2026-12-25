@@ -15,7 +15,6 @@ import (
 	"github.com/spock2300/vmake/pkg/catalog"
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/repo"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 type shellHandler struct {
@@ -25,9 +24,8 @@ type shellHandler struct {
 	postInstall func(home string)
 }
 
-var completionShell string
-
 func (app *cliApp) newCompletionCmd() *cobra.Command {
+	var shellOverride string
 	cmd := &cobra.Command{
 		Use:   "completion [shell]",
 		Short: "Generate shell completion script",
@@ -55,9 +53,11 @@ func (app *cliApp) newCompletionCmd() *cobra.Command {
   bash:  ~/.local/share/bash-completion/completions/vmake
   zsh:   ~/.zsh/completions/_vmake  (appends fpath to an existing ~/.zshrc)
   fish:  ~/.config/fish/completions/vmake.fish`,
-		Run: app.runCompletionInstall,
+		Run: func(cmd *cobra.Command, args []string) {
+			app.runCompletionInstall(shellOverride)
+		},
 	}
-	installCmd.Flags().StringVar(&completionShell, "shell", "", "override shell detection (bash, zsh, fish)")
+	installCmd.Flags().StringVar(&shellOverride, "shell", "", "override shell detection (bash, zsh, fish)")
 	cmd.AddCommand(installCmd)
 	app.shells = map[string]shellHandler{
 		"bash": {
@@ -96,8 +96,8 @@ func (app *cliApp) generateCompletion(shell string, w io.Writer) {
 	entry.generate(w)
 }
 
-func (app *cliApp) runCompletionInstall(cmd *cobra.Command, args []string) {
-	shell := detectShell()
+func (app *cliApp) runCompletionInstall(shellOverride string) {
+	shell := detectShell(shellOverride)
 	entry, ok := app.shells[shell]
 	if !ok || entry.installFile == "" {
 		fatalMsg("unsupported shell: %s (supported: bash, zsh, fish). Use --shell to override.", shell)
@@ -120,9 +120,9 @@ func (app *cliApp) runCompletionInstall(cmd *cobra.Command, args []string) {
 	}
 }
 
-func detectShell() string {
-	if completionShell != "" {
-		return completionShell
+func detectShell(override string) string {
+	if override != "" {
+		return override
 	}
 	return filepath.Base(os.Getenv("SHELL"))
 }
@@ -155,8 +155,8 @@ func completeStatic(values ...string) func(*cobra.Command, []string, string) ([]
 	}
 }
 
-func completeToolchain(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	tcs, err := toolchain.GetManager().ListToolchains()
+func (app *cliApp) completeToolchain(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	tcs, err := app.toolchainManager().ListToolchains()
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
@@ -184,10 +184,10 @@ func completeExtRepoName(cmd *cobra.Command, args []string, toComplete string) (
 	return completeSliceField(plugin.NewManager(vmakeDir).ListRepos(), func(r plugin.ExtensionRepo) string { return r.Name })
 }
 
-func completeCatalogPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+func (app *cliApp) completeCatalogPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	mgr := repo.NewRepoManager(getReposDir())
 	depsDir := ""
-	if projectDir := findProjectDirSoft(); projectDir != "" {
+	if projectDir := app.findProjectDirSoft(); projectDir != "" {
 		depsDir = filepath.Join(projectDir, ".vmake_deps")
 	}
 	var refs []string
@@ -212,8 +212,12 @@ func completeCatalogPkgRef(cmd *cobra.Command, args []string, toComplete string)
 	return refs, cobra.ShellCompDirectiveNoFileComp
 }
 
-func completePkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	depsDir := getDepsDir()
+func (app *cliApp) completePkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	projectDir := app.findProjectDirSoft()
+	if projectDir == "" {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	depsDir := getDepsDirAt(projectDir)
 	repoEntries, err := fs.ListDirEntries(depsDir)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp

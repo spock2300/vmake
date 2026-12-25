@@ -14,7 +14,6 @@ import (
 	"github.com/traefik/yaegi/stdlib"
 
 	"github.com/spock2300/vmake/internal/scriptfs"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestControlledSymbols(t *testing.T) {
@@ -158,48 +157,6 @@ func TestInspectionPreservesStdlibConstantsAndAllowedFunctions(t *testing.T) {
 				t.Errorf("unsafe host-stream function %s.%s was not gated", pkg, name)
 			}
 		}
-	}
-}
-
-func TestInspectionManagerMethodsDenied(t *testing.T) {
-	realType := reflect.TypeOf((*toolchain.Manager)(nil))
-	wrapperType := reflect.TypeOf((*inspectionManager)(nil))
-	if realType.NumMethod() != wrapperType.NumMethod() {
-		t.Fatalf("inspectionManager exposes %d methods, toolchain.Manager has %d", wrapperType.NumMethod(), realType.NumMethod())
-	}
-	for i := 0; i < realType.NumMethod(); i++ {
-		name := realType.Method(i).Name
-		method, ok := wrapperType.MethodByName(name)
-		if !ok {
-			t.Fatalf("inspectionManager missing Manager method %s", name)
-		}
-		args := make([]reflect.Value, method.Type.NumIn())
-		args[0] = reflect.New(wrapperType.Elem())
-		for j := 1; j < len(args); j++ {
-			args[j] = reflect.Zero(method.Type.In(j))
-		}
-		func() {
-			defer func() {
-				r := recover()
-				if r == nil {
-					t.Fatalf("inspectionManager.%s did not panic", name)
-				}
-				err, ok := r.(error)
-				if !ok || !strings.Contains(err.Error(), "read-only inspection") {
-					t.Fatalf("inspectionManager.%s panic = %v, want read-only inspection", name, r)
-				}
-			}()
-			if method.Type.IsVariadic() {
-				method.Func.CallSlice(args)
-			} else {
-				method.Func.Call(args)
-			}
-		}()
-	}
-	exports := interp.Exports{"github.com/spock2300/vmake/pkg/toolchain/toolchain": toolchain.YaegiSymbols()}
-	bindings := inspectionBindings(exports)["github.com/spock2300/vmake/pkg/toolchain/toolchain"]
-	if got := bindings["Manager"].Type(); got != wrapperType {
-		t.Fatalf("read-only toolchain.Manager type = %v, want %v", got, wrapperType)
 	}
 }
 

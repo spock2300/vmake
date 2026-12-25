@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +19,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/kconfig"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestExternalMenuconfigCapturesAndRestores(t *testing.T) {
@@ -42,11 +42,11 @@ read input
 printf %s "$input" >&2
 printf %s "$1"
 printf %s "$1" > selected.config`, "menu", name)
-		cmd, err := menuconfigProcess(entry, m.workDir, fixedMake("unused"))
+		in := u.KConfigInput("//sdk")
+		e, err := kconfig.NewExternalEditor(m.workDir, entry, m.workDir, toKConfigStageInput(in), fixedMake("unused"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		e := &menuconfigEdit{root: m.workDir, process: cmd, entry: entry, result: menuconfigDone{unit: name, pkgName: "//sdk", input: u.KConfigInput("//sdk")}}
 		var stdout, stderr bytes.Buffer
 		e.SetStdin(strings.NewReader("terminal\n"))
 		e.SetStderr(&stderr)
@@ -55,7 +55,7 @@ printf %s "$1" > selected.config`, "menu", name)
 			t.Fatalf("run: %v %q %q", err, stdout.String(), stderr.String())
 		}
 		m.sess().SelectScope(1 - i)
-		m.Update(e.result)
+		m.Update(menuconfigDone{unit: name, pkgName: "//sdk", input: in, text: e.Text()})
 		if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
 			t.Fatalf("disk: %q %v", data, err)
 		}
@@ -90,14 +90,13 @@ func TestExternalMenuconfigRejectsFailedOrMissingResults(t *testing.T) {
 				}
 			}
 			entry := (&api.KConfigEntry{}).SetSrcDir(root).SetConfigPath("custom.config").SetMenuconfigCmd("sh", "-c", tc.script)
-			cmd, err := menuconfigProcess(entry, root, fixedMake("unused"))
+			e, err := kconfig.NewExternalEditor(root, entry, root, kconfig.StageInput{}, fixedMake("unused"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			e := menuconfigEdit{entry: entry, root: root, process: cmd}
 			err = e.Run()
-			if (err == nil) != tc.unchanged || e.result.text != "" {
-				t.Fatalf("result %q error %v", e.result.text, err)
+			if (err == nil) != tc.unchanged || e.Text() != "" {
+				t.Fatalf("result %q error %v", e.Text(), err)
 			}
 			data, err := os.ReadFile(path)
 			if tc.name == "ignored" {
@@ -115,14 +114,14 @@ func TestMenuconfigProcessPreservesCommandAndArguments(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "source directory")
 	program := filepath.Join(t.TempDir(), "tool directory", "menuconfig.exe")
 	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetMenuconfigCmd(program, "--config", "config file")
-	cmd, err := menuconfigProcess(entry, "unused", fixedMake("unused-make"))
+	cmd, err := kconfig.MenuconfigCommand(entry, "unused", fixedMake("unused-make"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cmd.Path != program || cmd.Dir != dir || !slices.Equal(cmd.Args, []string{program, "--config", "config file"}) {
 		t.Fatalf("command = %q %q, dir=%q", cmd.Path, cmd.Args, cmd.Dir)
 	}
-	cmd, err = menuconfigProcess(&api.KConfigEntry{}, dir, fixedMake(program))
+	cmd, err = kconfig.MenuconfigCommand(&api.KConfigEntry{}, dir, fixedMake(program))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +189,7 @@ func TestSwitchedPresetDoesNotReuseOldDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config")
-	err := prepareMenuconfig(entry, dir, config.KConfigInput{Preset: "new", ForcePreset: true}, fixedMake(filepath.Join(dir, "absent")))
+	err := kconfig.StageEdit(entry, dir, kconfig.StageInput{Preset: "new", ForcePreset: true}, fixedMake(filepath.Join(dir, "absent")))
 	if err == nil {
 		t.Fatal("old disk skipped generation of switched preset")
 	}
@@ -214,7 +213,7 @@ func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SelectPreset("selected_defconfig").SetMenuconfigCmd("not-the-make-program", "menuconfig").SetKConfigPatches(map[string]string{"CONFIG_TEST=n": "CONFIG_TEST=y"})
-	if err := prepareMenuconfig(entry, dir, config.KConfigInput{}, fixedMake(makePath)); err != nil {
+	if err := kconfig.StageEdit(entry, dir, kconfig.StageInput{}, fixedMake(makePath)); err != nil {
 		t.Fatalf("ensure config: %+v", err)
 	}
 	data, err := os.ReadFile(configPath)
@@ -226,13 +225,13 @@ func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 func TestEnsureConfigFailureIncludesCommand(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "missing make")
 	entry := (&api.KConfigEntry{}).SetConfigPath(".config").SelectPreset("project_defconfig")
-	err := prepareMenuconfig(entry, t.TempDir(), config.KConfigInput{}, fixedMake(program))
+	err := kconfig.StageEdit(entry, t.TempDir(), kconfig.StageInput{}, fixedMake(program))
 	if err == nil || !strings.Contains(err.Error(), "missing make") || !strings.Contains(err.Error(), "project_defconfig") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
-func fixedMake(program string) makeResolver {
+func fixedMake(program string) kconfig.MakeResolver {
 	return func() (string, error) { return program, nil }
 }
 
@@ -262,12 +261,12 @@ func TestMakeIsResolvedOnlyForPresetOrDefaultMenuconfig(t *testing.T) {
 			calls := 0
 			missingMake := errors.New("selected make unavailable")
 			resolve := func() (string, error) { calls++; return "", missingMake }
-			err := prepareMenuconfig(entry, dir, config.KConfigInput{}, resolve)
+			err := kconfig.StageEdit(entry, dir, kconfig.StageInput{}, resolve)
 			if errors.Is(err, missingMake) != test.ensureNeedsMake || (calls > 0) != test.ensureNeedsMake {
 				t.Fatalf("ensure = %+v, make lookups = %d", err, calls)
 			}
 			calls = 0
-			cmd, err := menuconfigProcess(entry, dir, resolve)
+			cmd, err := kconfig.MenuconfigCommand(entry, dir, resolve)
 			if test.custom {
 				if err != nil || cmd == nil || calls != 0 {
 					t.Fatalf("custom menu = %v, %v; make lookups = %d", cmd, err, calls)
@@ -294,12 +293,12 @@ func TestCustomMenuconfigStartsWithoutMake(t *testing.T) {
 		workDir: dir, selectedPkg: "firmware",
 	}
 	m.ed().Set("", api.ToolchainOptionName, "unused-missing-toolchain")
-	m.ed().KConfigs = map[string][]*api.KConfigEntry{"firmware": {entry}}
+	m.catalog().KConfigs["firmware"] = []*api.KConfigEntry{entry}
 	_, ensure := m.handleOptionsKey(tea.KeyMsg{Type: tea.KeyEnter})
 	if ensure == nil || !m.runningMenuconfig || m.menuconfigErr != nil {
 		t.Fatalf("menuconfig did not start: %v", m.menuconfigErr)
 	}
-	cmd, err := menuconfigProcess(entry, dir, m.resolveMake())
+	cmd, err := kconfig.MenuconfigCommand(entry, dir, m.resolveMake())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,11 +328,11 @@ func TestMenuconfigRejectsEscapingConfigPath(t *testing.T) {
 	for _, raw := range []string{"../outside.config", "/abs.config", `..\outside.config`} {
 		t.Run(raw, func(t *testing.T) {
 			entry := rawConfigPathEntry(t, src, raw)
-			if _, err := menuconfigProcess(entry, src, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "config path") {
-				t.Fatalf("menuconfigProcess err = %v, want invalid config path", err)
+			if _, err := kconfig.MenuconfigCommand(entry, src, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "config path") {
+				t.Fatalf("MenuconfigCommand err = %v, want invalid config path", err)
 			}
-			if err := prepareMenuconfig(entry, src, config.KConfigInput{Text: "NEW"}, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "config path") {
-				t.Fatalf("prepareMenuconfig err = %v, want invalid config path", err)
+			if err := kconfig.StageEdit(entry, src, kconfig.StageInput{Text: "NEW"}, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "config path") {
+				t.Fatalf("StageEdit err = %v, want invalid config path", err)
 			}
 			called := false
 			_, err := kconfig.GeneratePreset(kconfig.PresetRequest{
@@ -360,7 +359,7 @@ func TestMenuconfigRejectsEscapingConfigPath(t *testing.T) {
 func TestMenuconfigConfigPathStaysInsideSrcDir(t *testing.T) {
 	src := t.TempDir()
 	entry := (&api.KConfigEntry{}).SetSrcDir(src).SetConfigPath("blocked/.config").SetMenuconfigCmd("tool")
-	cmd, err := menuconfigProcess(entry, src, fixedMake("unused"))
+	cmd, err := kconfig.MenuconfigCommand(entry, src, fixedMake("unused"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,24 +370,14 @@ func TestMenuconfigConfigPathStaysInsideSrcDir(t *testing.T) {
 }
 
 func TestToolchainDiagnosticsPreserveInvalidSelection(t *testing.T) {
-	if os.Getenv("VMAKE_TEST_TUI_DIAGNOSTICS") != "1" {
-		exe, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(exe, "-test.run=^TestToolchainDiagnosticsPreserveInvalidSelection$")
-		cmd.Env = append(os.Environ(), "VMAKE_TEST_TUI_DIAGNOSTICS=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("diagnostics child: %v\n%s", err, out)
-		}
-		return
-	}
-	mgr := toolchain.GetManager()
-	path := filepath.Join(t.TempDir(), "toolchain.json")
-	mgr.RegisterToolchainError("broken", path, errors.New("unsupported field install"))
-	mgr.RegisterToolchainError("", filepath.Join(t.TempDir(), "unknown.json"), errors.New("invalid JSON"))
 	global := map[string]*api.Option{"toolchain": (&api.Option{}).SetType(api.OptionChoice).SetDefault("host").SetValues("host")}
 	m := testModel(nil, nil, nil, nil, t.TempDir(), "broken", global, nil, nil)
+	m.checkToolchain = func(name string) (int, error) {
+		if name == "broken" {
+			return 2, fmt.Errorf("toolchain %q: unsupported field install", name)
+		}
+		return 2, nil
+	}
 	m.language = languageEnglish
 	if m.ed().SelectedToolchain() != "broken" {
 		t.Fatalf("selection was replaced: %v", m.ed().SelectedToolchain())
@@ -429,20 +418,20 @@ func TestMenuconfigRejectsSymlinkConfigEscape(t *testing.T) {
 	for _, configPath := range []string{"link.config", "blocked/outside.config"} {
 		t.Run(configPath, func(t *testing.T) {
 			entry := (&api.KConfigEntry{}).SetSrcDir(src).SetConfigPath(configPath).SetMenuconfigCmd("unused")
-			if _, err := menuconfigProcess(entry, src, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "SrcDir") {
-				t.Fatalf("menuconfigProcess err = %v, want SrcDir containment", err)
+			if _, err := kconfig.MenuconfigCommand(entry, src, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+				t.Fatalf("MenuconfigCommand err = %v, want SrcDir containment", err)
 			}
-			for _, input := range []config.KConfigInput{
+			for _, input := range []kconfig.StageInput{
 				{Text: "NEW"},
 				{Preset: "defconfig", ForcePreset: true},
 			} {
-				if err := prepareMenuconfig(entry, src, input, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "SrcDir") {
-					t.Fatalf("prepareMenuconfig(%+v) err = %v, want SrcDir containment", input, err)
+				if err := kconfig.StageEdit(entry, src, input, fixedMake("unused")); err == nil || !strings.Contains(err.Error(), "SrcDir") {
+					t.Fatalf("StageEdit(%+v) err = %v, want SrcDir containment", input, err)
 				}
 			}
-			edit := &menuconfigEdit{root: t.TempDir(), entry: entry, process: exec.Command("unused")}
+			edit := kconfig.NewExternalEditorWithProcess(t.TempDir(), entry, exec.Command("unused"), kconfig.StageInput{}, nil)
 			if err := edit.Run(); err == nil || !strings.Contains(err.Error(), "SrcDir") {
-				t.Fatalf("menuconfigEdit.Run err = %v, want SrcDir containment", err)
+				t.Fatalf("ExternalEditor.Run err = %v, want SrcDir containment", err)
 			}
 			data, err := os.ReadFile(outside)
 			if err != nil || string(data) != "KEEP" {

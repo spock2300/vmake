@@ -319,7 +319,7 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 							sc = target
 						}
 					}
-					return nodeDirectMatchWithDesc(n, query, sc.Options, sc.GlobalOptions, m.pkgDescriptions)
+					return nodeDirectMatchWithDesc(n, query, sc.Options(), sc.GlobalOptions(), m.catalog().PackageDescriptions)
 				}))
 				m.selectCurrentNode()
 				m.ensureTreeCursorVisible()
@@ -967,7 +967,7 @@ func (m *Model) formatActivatorPkg(pkg string) string {
 	if pkg == "" || pkg == GlobalPkgName {
 		return m.text(textGlobal)
 	}
-	return shortPkgDisplayName(pkg, m.localPkgSet)
+	return shortPkgDisplayName(pkg, m.catalog().LocalPackageSet)
 }
 
 func (m *Model) inactiveUnitBannerText() (string, bool) {
@@ -998,58 +998,27 @@ func (m *Model) inactiveUnitBannerText() (string, bool) {
 	), true
 }
 
-func applyScopeOptionEdit(sc *config.ScopeSession, pkg, name string, val any) {
-	if sc == nil {
-		return
-	}
-	st := sc.State(pkg, name)
-	isGlobal := pkg == GlobalPkgName || pkg == ""
-	chipGlobal := isGlobal && (name == api.ToolchainOptionName || name == api.TargetOSOptionName || name == api.TargetTripleOptionName)
-	if !st.HasInherited && !chipGlobal && !st.BaselineExplicit && config.SameValue(val, st.Baseline) {
-		sc.Reset(pkg, name)
-	} else {
-		sc.Set(pkg, name, val)
-	}
-}
-
 func (m *Model) activateOrLocateInactiveUnit() bool {
 	if !m.isMultiUnit() || m.ed() == nil || m.ed().DisabledReason() != "" || !m.ed().InactiveUnit() {
 		return false
 	}
 	unitName := m.ed().Name()
-	acts := m.sess().InactiveUnitActivators(unitName)
-	if len(acts) == 0 {
+	res := m.sess().ActivateUnit(unitName)
+	if !res.HasTarget {
 		return false
 	}
-	act := acts[0]
-	if len(acts) == 1 && act.AutoSet {
-		snap := m.sess().Snapshot()
-		snapCaller := snap.Scope(act.CallerUnit)
-		if snapCaller != nil && snapCaller.DisabledReason() == "" {
-			applyScopeOptionEdit(snapCaller, act.Package, act.Option, act.Target)
-			_, _ = snapCaller.RefreshPreview()
-			if !snapCaller.HasBlockingError() {
-				snap.RefreshUnitActivity()
-				if sc := snap.Scope(unitName); sc != nil && (!sc.InactiveUnit() || !snap.HasUnitActivityRefresher()) {
-					caller := m.sess().Scope(act.CallerUnit)
-					applyScopeOptionEdit(caller, act.Package, act.Option, act.Target)
-					_, _ = caller.RefreshPreview()
-					m.sess().RefreshUnitActivity()
-					m.refreshConditions()
-					m.saved = false
-					m.statusNotice = ""
-					return true
-				}
-			}
-		}
+	if res.Activated {
+		m.saved = false
+		m.statusNotice = ""
+		return true
 	}
 	origin := guideOrigin{m.position(), unitName, m.guidePage()}
-	jumpPkg := act.Package
+	jumpPkg := res.Jump.Package
 	if jumpPkg == "" {
 		jumpPkg = GlobalPkgName
 	}
-	m.switchToScopeByName(act.CallerUnit)
-	if m.jumpToMatch(jumpPkg, act.Option) {
+	m.switchToScopeByName(res.Jump.CallerUnit)
+	if m.jumpToMatch(jumpPkg, res.Jump.Option) {
 		m.guide.back = append(m.guide.back, origin)
 		m.focusArea = 1
 	}
@@ -1060,8 +1029,8 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 	title := titleStyle.Padding(0).Render("◆ " + m.text(textVMakeConfiguration))
 
 	var rightParts []string
-	if m.configFile != "" {
-		rightParts = append(rightParts, styleMuted.Render(filepath.Base(m.configFile)))
+	if cfgFile := m.catalog().ConfigFile; cfgFile != "" {
+		rightParts = append(rightParts, styleMuted.Render(filepath.Base(cfgFile)))
 	}
 	if m.hasAnyMultiUnitChanges() {
 		n := m.totalModifiedCount()
@@ -1130,14 +1099,15 @@ func (m *Model) renderHeaderWithDesc(maxHeight int, includeDesc bool) (string, d
 
 func (m *Model) descriptionLabel(contentWidth int) string {
 	base := m.text(textDescription)
-	if m.configFile == "" {
+	cfgFile := m.catalog().ConfigFile
+	if cfgFile == "" {
 		return base + ":"
 	}
-	full := fmt.Sprintf("%s [%s]:", base, m.configFile)
+	full := fmt.Sprintf("%s [%s]:", base, cfgFile)
 	if contentWidth-lipgloss.Width(full)-1 >= 16 {
 		return full
 	}
-	short := fmt.Sprintf("%s [%s]:", base, filepath.Base(m.configFile))
+	short := fmt.Sprintf("%s [%s]:", base, filepath.Base(cfgFile))
 	if contentWidth-lipgloss.Width(short)-1 >= 16 {
 		return short
 	}
@@ -1288,7 +1258,7 @@ func (m *Model) renderOptionAligned(item OptionItem, selected bool, nameW, valW 
 		if isDerived && globalDerivedTag != "" {
 			tagParts = append(tagParts, bg(styleDropdown).Render(globalDerivedTag))
 		} else if isDerived && derivedOwner != "" {
-			tagParts = append(tagParts, bg(styleDropdown).Render("[← "+shortPkgDisplayName(derivedOwner, m.localPkgSet)+"]"))
+			tagParts = append(tagParts, bg(styleDropdown).Render("[← "+shortPkgDisplayName(derivedOwner, m.catalog().LocalPackageSet)+"]"))
 		}
 		if len(tagParts) > 0 {
 			tagRendered := strings.Join(tagParts, space(1))

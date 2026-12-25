@@ -74,9 +74,16 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 			}
 			targetNames = dedupeStrings(units)
 		}
+		_, unitsByName, _, err := ctx.Workspace().prepareUnitContexts(EvaluateOptions{
+			Resolved:       resolved,
+			RequestedUnits: targetNames,
+		})
+		if err != nil {
+			return err
+		}
 		targets = make([]cleanUnit, 0, len(targetNames))
 		for _, uName := range targetNames {
-			uCtx := newUnitRuntimeContext(ctx, resolved.UnitMap[uName])
+			uCtx := unitsByName[uName]
 			if err := Configure(uCtx); err != nil {
 				return fmt.Errorf("unit %q: %w", uName, err)
 			}

@@ -3,12 +3,12 @@ package pipeline
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
 var (
@@ -97,9 +97,8 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 		c.stack = c.stack[:len(c.stack)-1]
 	}()
 	if len(u.Ctx.facts().kconfigs) > 0 {
-		claims := make(kconfigPlan)
-		maps.Copy(claims, u.Ctx.kconfigPlan)
-		if err := claims.addUnit(unitName, u.Ctx, nil, u.Conf.needed); err != nil {
+		claims := u.Ctx.kconfigPlan.Clone()
+		if err := addUnitKConfigClaims(claims, unitName, u.Ctx, nil, u.Conf.needed); err != nil {
 			return nil, err
 		}
 		u.Ctx.kconfigPlan = claims
@@ -117,7 +116,7 @@ func (c *unitDeclarator) ensureUnit(unitName string) (*declaredUnit, error) {
 func (c *unitDeclarator) declareUnits(units []string) error {
 	sorted := append([]string(nil), units...)
 	slices.Sort(sorted)
-	if err := c.bindClaims(make(kconfigPlan), sorted); err != nil {
+	if err := c.bindClaims(kconfig.NewPlan(), sorted); err != nil {
 		return err
 	}
 	for _, uName := range sorted {
@@ -128,8 +127,8 @@ func (c *unitDeclarator) declareUnits(units []string) error {
 	return nil
 }
 
-func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
-	count := len(claims)
+func (c *unitDeclarator) bindClaims(claims *kconfig.Plan, active []string) error {
+	count := claims.Len()
 	for _, name := range active {
 		u := c.plan.Units[name]
 		if u == nil {
@@ -140,12 +139,12 @@ func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
 			}
 		}
 		if u != nil && len(u.Ctx.facts().kconfigs) > 0 {
-			if err := claims.addUnit(name, u.Ctx, nil, u.Conf.needed); err != nil {
+			if err := addUnitKConfigClaims(claims, name, u.Ctx, nil, u.Conf.needed); err != nil {
 				return err
 			}
 		}
 	}
-	if len(claims) > count {
+	if claims.Len() > count {
 		for _, u := range c.plan.Units {
 			u.Ctx.kconfigPlan = claims
 		}
@@ -160,14 +159,14 @@ func (c *unitDeclarator) bindClaims(claims kconfigPlan, active []string) error {
 }
 
 func (c *unitDeclarator) computeClosure(selected []string) ([]string, error) {
-	claims := make(kconfigPlan)
+	claims := kconfig.NewPlan()
 	active := dedupeStrings(selected)
 	for pass := 0; ; pass++ {
-		count := len(claims)
+		count := claims.Len()
 		if err := c.bindClaims(claims, active); err != nil {
 			return nil, err
 		}
-		if pass > 0 && count == len(claims) {
+		if pass > 0 && count == claims.Len() {
 			return active, nil
 		}
 		closure, err := c.walkClosure(selected)
@@ -357,7 +356,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		if c.strictDraft && tc != nil {
 			name := u.Ctx.Values().PackageToolchainWithDefault(pkgName, tc.Name)
 			if name != tc.Name {
-				bound, err := installedTools.bind(name, packageToolDemand(u.Ctx, pkgName))
+				bound, err := installedTools.bind(u.Ctx.toolchains(), name, packageToolDemand(u.Ctx, pkgName))
 				if err != nil {
 					return nil, fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
 				}
@@ -372,13 +371,14 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 				tc:           tc,
 				globalValues: globalVals,
 				knownTargets: targets,
+				knownCtxs:    ctxs,
 				cross:        crossEnv,
 			})
 		})
 		if c.strictDraft && err == nil && buildCtx != nil && tc != nil {
 			demand := packageToolDemand(u.Ctx, pkgName)
 			if final := demand.WithTargets(buildCtx.GetTargets()); final != demand {
-				_, err = installedTools.bind(tc.Name, final)
+				_, err = installedTools.bind(u.Ctx.toolchains(), tc.Name, final)
 			}
 		}
 		if err != nil {
@@ -393,7 +393,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 				return nil, upEvalErr.err
 			}
 			if u.Conf.needed[pkgName] && errors.Is(err, errInspectHostBinding) {
-				return nil, fmt.Errorf("unit %q: %w", u.Name, err)
+				return nil, c.plan.unitError(u.Name, err)
 			}
 			wrapped := fmt.Errorf("unit %q package %s: %w", u.Name, pkgName, err)
 			if !c.plan.MultiUnit {

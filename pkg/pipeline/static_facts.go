@@ -8,6 +8,7 @@ import (
 
 type staticPackageFacts struct {
 	options             map[string]map[string]*api.Option
+	sourceOnlyOptions   map[string]map[string]*api.Option
 	rejectRules         map[string][]api.BindRejectRule
 	unitRequires        map[string][]api.BindUnitRequire
 	kconfigs            map[string][]*api.KConfigEntry
@@ -24,6 +25,7 @@ type staticPackageFacts struct {
 func newStaticPackageFacts() *staticPackageFacts {
 	return &staticPackageFacts{
 		options:             make(map[string]map[string]*api.Option),
+		sourceOnlyOptions:   make(map[string]map[string]*api.Option),
 		rejectRules:         make(map[string][]api.BindRejectRule),
 		unitRequires:        make(map[string][]api.BindUnitRequire),
 		kconfigs:            make(map[string][]*api.KConfigEntry),

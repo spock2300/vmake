@@ -31,16 +31,18 @@ func TestMultiScopeSessionVerbsProvenanceAndKConfigCommit(t *testing.T) {
 	leaf.SetUnitOption("bootloader", "", api.OptimizationOptionName, "s")
 
 	newMultiSession := func() *ConfigSession {
-		return NewSession(SessionInput{
-			MultiUnit:     true,
-			BaseLeaf:      leaf.Clone(),
-			Description:   leaf.Description,
-			Options:       opts,
-			GlobalOptions: globalOpts,
-			KConfigs: map[string][]*api.KConfigEntry{
-				"kernel": {&api.KConfigEntry{}},
+		return NewSession(SessionSpec{
+			MultiUnit:   true,
+			BaseLeaf:    leaf.Clone(),
+			Description: leaf.Description,
+			Catalog: &Catalog{
+				Options:       opts,
+				GlobalOptions: globalOpts,
+				KConfigs: map[string][]*api.KConfigEntry{
+					"kernel": {&api.KConfigEntry{}},
+				},
 			},
-			Scopes: []WorkbenchScope{
+			Scopes: []ScopeSpec{
 				{
 					Name:    "app",
 					Install: true,

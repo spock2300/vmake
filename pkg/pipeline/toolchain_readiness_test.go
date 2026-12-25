@@ -38,7 +38,7 @@ func registerReadinessRepo(t *testing.T, defs map[string]string) string {
 		}
 	}
 	name := storage.OwnerKey(root)[:12] + "-" + filepath.Base(t.Name())
-	toolchain.GetManager().RegisterRepoNamed("rtrepo-"+name, repo, filepath.Join(root, "toolchains"))
+	toolchain.BindRegisterRepoNamed(toolchain.GetManager(), "rtrepo-"+name, repo, filepath.Join(root, "toolchains"))
 	return repo
 }
 
@@ -293,7 +293,7 @@ func createInstallTestRepoToolchain(t *testing.T, name string, installed bool, c
 			t.Fatal(err)
 		}
 	}
-	toolchain.GetManager().RegisterRepoNamed("rtinst-"+name, repo, toolchainsDir)
+	toolchain.BindRegisterRepoNamed(toolchain.GetManager(), "rtinst-"+name, repo, toolchainsDir)
 }
 
 func TestReadinessInstallationStates(t *testing.T) {

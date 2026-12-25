@@ -37,51 +37,46 @@ type (
 	pkgStatusReader = catalog.StatusReader
 )
 
-func runPkgSearch(cmd *cobra.Command, args []string) error {
-	opts := pkgSearchOptions{
-		repo:       pkgSearchRepo,
-		details:    pkgSearchDetails,
-		forProject: pkgSearchForProject,
-	}
+func (app *cliApp) runPkgSearch(cmd *cobra.Command, args []string, opts pkgSearchOptions, jsonOut bool) error {
 	if len(args) > 0 {
 		opts.pattern = args[0]
 	}
-	result, err := searchPackages(opts)
+	result, err := app.searchPackages(opts)
 	if err != nil {
 		return err
 	}
-	if pkgSearchJSON {
+	if jsonOut {
 		return writePkgJSON(cmd.OutOrStdout(), result)
 	}
 	return writePkgSearchTable(cmd.OutOrStdout(), result, opts)
 }
 
-func runPkgShow(cmd *cobra.Command, args []string) error {
+func (app *cliApp) runPkgShow(cmd *cobra.Command, args []string, forProject, jsonOut bool) error {
 	repoName, pkgName, version, err := splitPkgShowArg(args[0])
 	if err != nil {
 		return &usageError{err: err}
 	}
 	var statuses *pkgStatusReader
-	if pkgShowForProject {
-		statuses, err = newPkgStatusReader()
+	if forProject {
+		statuses, err = app.newPkgStatusReader()
 		if err != nil {
 			return err
 		}
 	}
-	result, err := loadPkgShow(repoName, pkgName, version)
+	result, err := app.loadPkgShow(repoName, pkgName, version)
 	if err != nil {
 		return err
 	}
 	if statuses != nil {
 		result.Status = statuses.ForPackage(repoName, pkgName)
 	}
-	if pkgShowJSON {
+	if jsonOut {
 		return writePkgJSON(cmd.OutOrStdout(), result)
 	}
 	return writePkgShowTable(cmd.OutOrStdout(), result)
 }
 
-func searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
+func (app *cliApp) searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
 	mgr := repo.NewRepoManager(getReposDir())
 	infos := mgr.ListInfo()
 	if opts.repo != "" && !slices.ContainsFunc(infos, func(info repo.RepoInfo) bool { return info.Name == opts.repo }) {
@@ -91,7 +86,7 @@ func searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
 	var statuses *pkgStatusReader
 	if opts.forProject {
 		var err error
-		statuses, err = newPkgStatusReader()
+		statuses, err = app.newPkgStatusReader()
 		if err != nil {
 			return nil, err
 		}
@@ -111,7 +106,7 @@ func searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
 		if opts.repo != "" && info.Name != opts.repo {
 			continue
 		}
-		entries, warnings := catalog.Open(catalogEnv(mgr)).Search(info.Name, catalog.SearchOptions{
+		entries, warnings := catalog.Open(app.catalogEnv(mgr)).Search(info.Name, catalog.SearchOptions{
 			Pattern:    opts.pattern,
 			Repo:       opts.repo,
 			Details:    opts.details,
@@ -134,10 +129,10 @@ func searchPackages(opts pkgSearchOptions) (*pkgSearchResult, error) {
 	return result, nil
 }
 
-func catalogEnv(mgr *repo.RepoManager) catalog.Env {
+func (app *cliApp) catalogEnv(mgr *repo.RepoManager) catalog.Env {
 	return catalog.Env{
 		Repo:        mgr,
-		ProjectDir:  findProjectDirSoft(),
+		ProjectDir:  app.findProjectDirSoft(),
 		CacheDir:    getCacheDir(),
 		RepoTrusted: repoScriptTrusted,
 		LoadScript:  loadPackageScript,
@@ -150,8 +145,8 @@ func loadPackageScript(src buildscript.Source) (*api.Package, error) {
 	return catalog.LoadPackageScript(src, repoScriptTrusted)
 }
 
-func loadPkgShow(repoName, pkgName, version string) (*pkgShowResult, error) {
-	res, isUsage, err := catalog.Open(catalogEnv(repo.NewRepoManager(getReposDir()))).Show(repoName, pkgName, version)
+func (app *cliApp) loadPkgShow(repoName, pkgName, version string) (*pkgShowResult, error) {
+	res, isUsage, err := catalog.Open(app.catalogEnv(repo.NewRepoManager(getReposDir()))).Show(repoName, pkgName, version)
 	if err != nil {
 		if isUsage {
 			return nil, &usageError{err: err}
@@ -161,8 +156,8 @@ func loadPkgShow(repoName, pkgName, version string) (*pkgShowResult, error) {
 	return res, nil
 }
 
-func newPkgStatusReader() (*pkgStatusReader, error) {
-	projectDir := findProjectDirSoft()
+func (app *cliApp) newPkgStatusReader() (*pkgStatusReader, error) {
+	projectDir := app.findProjectDirSoft()
 	if projectDir == "" {
 		return nil, &usageError{err: fmt.Errorf("not inside a vmake project; --for-project requires a project")}
 	}

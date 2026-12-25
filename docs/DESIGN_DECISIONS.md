@@ -560,6 +560,19 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
   2. 跨单元选项收敛为单一有向无环配置模型：`Default < Derived（含根单元 OnConfigureDeps 跨单元 SetDefault，同样注入 OnConfig RequireUnitIf 声明的未激活或 --unit 请求子单元） < Chip < Toolchain < Extends < Unit < Override`，`inspect` 的 `explicitScope` 收敛为 `"unit" | "cli"`。
 - 涉及代码: `pkg/config/{engine,units,store,workbench,session,session_changes,guidance,unit_activation}.go`、`pkg/pipeline/{config_engine,config_mutate,config_validate,config_workbench,loaded_workspace}.go`、`pkg/tui/*`、`cmd/vmake/{config,config_explain}.go`
 
+## DD-55: 第五轮架构深化——八处模块下沉与接口收敛
+
+- 状态: accepted（含采用者授权的 `config explain -s` 多单元广播对齐）
+- 背景: DD-52/DD-53/DD-54 完成声明式配置与多单元 DAG 收敛后，代码库仍残留八处跨包重复编排与浅层传递结构：单/多单元在 `deps`、`clean`、`config check`、`InspectProject` 与 `-s` 临时覆盖上各自保留分叉；`config.Workbench` / `WorkbenchScope` / `SessionInput` 与 `ConfigSession` 双层镜像，TUI 额外复制 10 项目录字段并自行维护 `ExplanationView`、**直接启停**启发式与仅识别单子句的未激活单元启用逻辑；`PackageLayout`/`BuildKey` 与 `OnBuild` 声明回调在构建、巡检与严格校验间多处拼装；工具链静态就绪性校验与进程级全局 `toolchain.Manager` 分散在多个包；只读脚本符号裁剪让底层 `internal/yaegibase` 反向感知上层方法名；Kconfig 多单元物理 `.config` 认领冲突规划、补丁恢复与 `menuconfig` 暂存散落在 `pkg/pipeline` 与 `pkg/tui`；`cmd/vmake` 仍遗留 DD-43 第 6 条列出的包级标志与 `cachedProjectDir`。
+- 决策:
+  1. **1..N 工作区单一求值主干**：`deps`、`RunCleanUnits`、`ValidateConfigStrict`（统一使用无安装副作用的 `installedTools`）、`InspectProject` 与 `(*LoadedWorkspace).ApplyEphemeralOverrides` 统一走 `prepareUnitContexts` 1..N 求值主干（单单元作为 `N=1` 特例）；`vmake config explain -s` 与 `build -s` / `inspect -s` 对齐，支持多单元无前缀广播 `-s` 并保留 `ProvenanceOverride`（`"override"`）。
+  2. **配置会话单一模型与引导内聚**：删除 `config.Workbench`、`WorkbenchScope` 与 `SessionInput`；`ConfigSession` 直接绑定不可变 `*config.Catalog` 与四回调 `config.Ports`（`EvaluateDraft`、`CheckDraft`、`LookupToolchain`、`SanitizeDiagnostic`），内聚无头批次 `ApplyBatch`（保留 `--unset` 修复坏配置能力）、单遍 1..N `RefreshDraft(includeActivity)`、会话级 `ExplanationView`、`CommitContext` 发布前草稿门禁、`PackageActivity`、**直接启停** `TogglePackage` 以及支持 `All`/`Any`/`Not`/`In` 全条件语法树试改与 `UndoSuggestion` 的 `ActivateUnit`；`tui.Input` 直接接收 `*config.ConfigSession`。
+  3. **单一布局真源与声明器契约**：`pkg/pipeline/layout.go:resolvePackageLayout` 统一实时构建与锁文件巡检的 `LayoutFacts` → `PackageLayout` 推导；`buildPackageCallbacks` 统一声明与构建的依赖查询回调；`applyBuildContextConfig(..., emitDefines)` 在只读声明与 `config check`（`emitDefines: false`）中执行与真实构建一致的 `ImportConfig` 可见性及 `GenerateConfigDefines` C 宏合法性校验，且不重复注入 `-D` 宏。
+  4. **工具链需求门禁与调用级管理器**：`pkg/toolchain/gate.go` 收口四级静态**工具链需求门禁**（`BindGateLoadable`、`BindGateDefinition`、`BindGateToolchain`、`BindGateCompilerTools`），供构建绑定与 `--toolchain-readiness` 共用；新增 `toolchain.BindNewManager()` 并通过 `ResolveParams.Toolchains`、`runEnv.Toolchains` 与 `cliApp.toolchainManager()` 按调用传递实例（默认共享进程级插件工具链注册，静态巡检及并发测试可注入独立实例）。
+  5. **自包含只读脚本表与 Kconfig 规划下沉**：`pkg/api` 与 `pkg/toolchain` 各自维护 fail-closed 只读脚本符号表（宿主辅助函数统一使用 `Bind*` 前缀并由 allowlist 测试门禁），`internal/yaegibase` 回归纯标准库沙箱底座；`pkg/kconfig` 新增 `*kconfig.Plan`（`BuildPlan`/`Restore`）与外部编辑器暂存辅助（`NewExternalEditor`/`GenerateProtectedPreset`），使 `pkg/tui` 与 `pkg/toolchain` 彻底解耦。
+  6. **完成 DD-43 零包级命令标志与无状态检视入口**：删除 `cmd/vmake/build_flags.go`、`cachedProjectDir` 与包级命令标志变量，合并三套工程根解析为 `cliApp.resolveRoot`（`findProjectDir`/`findProjectDirSoft`/`resolveProjectRoot`），并将 `app.openInspection` 收敛为不修改 `app.session` 的无状态请求运行器（统一托管根解析、输出静音与只读 `storage.Inspect` 锁生命周期）。
+- 涉及代码: `internal/yaegibase/*`、`internal/scriptcall/call.go`、`pkg/api/*`、`pkg/toolchain/*`、`pkg/kconfig/*`、`pkg/config/*`、`pkg/pipeline/*`、`pkg/tui/*`、`cmd/vmake/*`、`GLOSSARY.md`。
+
 ## 已知限制 / 待议
 
 > 历史限制 1（本地无子包/裸名扫描）、4（子包路径歧义）、5（父包无法引用子包）、6（`skipDirs` 子包扫描误跳过）已由 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)（VMake 2.0 模块容器与构建包解耦 + O(1) 路径懒加载）彻底消除。

@@ -83,7 +83,7 @@ func (s *declareStage) finalizeHostPackageBinding(name string) error {
 	if demand == build.HostCompilerOptional {
 		return nil
 	}
-	tc, err := buildTools.bind(bound.toolchain.Name, demand)
+	tc, err := buildTools.bind(s.rc.ctx.toolchains(), bound.toolchain.Name, demand)
 	if err != nil {
 		return fmt.Errorf("host package %s: %w", name, err)
 	}

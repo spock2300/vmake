@@ -29,6 +29,16 @@ func TestConfigAndKconfigDependencyBoundary(t *testing.T) {
 		"github.com/spock2300/vmake/pkg/buildscript",
 		"github.com/traefik/yaegi",
 	})
+	tuiDeps := runGoListDeps(t, root, "./pkg/tui")
+	assertNoForbiddenDeps(t, "pkg/tui", tuiDeps, []string{
+		"github.com/spock2300/vmake/internal/yaegibase",
+		"github.com/spock2300/vmake/pkg/buildscript",
+		"github.com/traefik/yaegi",
+	})
+	directImports := runGoListDirectImports(t, root, "./pkg/kconfig", "./pkg/tui")
+	assertNoForbiddenDeps(t, "pkg/kconfig + pkg/tui direct imports", directImports, []string{
+		"github.com/spock2300/vmake/pkg/toolchain",
+	})
 }
 
 func moduleRoot(t *testing.T) string {
@@ -48,6 +58,26 @@ func moduleRoot(t *testing.T) string {
 		}
 		dir = parent
 	}
+}
+
+func runGoListDirectImports(t *testing.T, root string, pkgs ...string) []string {
+	t.Helper()
+	cmdArgs := append([]string{"list", "-f", "{{range .Imports}}{{.}}\n{{end}}"}, pkgs...)
+	cmd := exec.Command("go", cmdArgs...)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go %s failed: %v\n%s", strings.Join(cmdArgs, " "), err, out)
+	}
+	var deps []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			deps = append(deps, line)
+		}
+	}
+	return deps
 }
 
 func runGoListDeps(t *testing.T, root string, args ...string) []string {

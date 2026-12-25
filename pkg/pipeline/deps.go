@@ -30,22 +30,25 @@ func SyncOrUpdateDeps(ctx *RuntimeContext, dryRun bool) (*DepsUpdateResult, erro
 
 func resolveProjectNeeded(ctx *RuntimeContext, logFilter, seal bool) (NeededSet, error) {
 	if ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit {
-		if err := CollectStaticConfig(ctx); err != nil {
+		resolved, unitsByName, _, err := ctx.Workspace().prepareUnitContexts(EvaluateOptions{
+			Resolved: ctx.ResolvedConfig,
+		})
+		if err != nil {
 			return nil, err
 		}
 		union := make(NeededSet)
-		for _, uSpec := range ctx.ResolvedConfig.Units {
-			uCtx := newUnitRuntimeContext(ctx, uSpec)
+		for _, uName := range resolved.UnitOrder {
+			uCtx := unitsByName[uName]
 			if err := ApplyConfigured(uCtx); err != nil {
-				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+				return nil, fmt.Errorf("unit %q: %w", uName, err)
 			}
 			uNeeded, err := resolveNeeded(uCtx, false, false)
 			if err != nil {
-				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+				return nil, fmt.Errorf("unit %q: %w", uName, err)
 			}
 			uSrcNeeded, err := resolveSourceNeeded(uCtx, uNeeded)
 			if err != nil {
-				return nil, fmt.Errorf("unit %q: %w", uSpec.Name, err)
+				return nil, fmt.Errorf("unit %q: %w", uName, err)
 			}
 			for pkg := range uNeeded {
 				union[pkg] = true

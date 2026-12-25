@@ -12,7 +12,7 @@ func TestKConfigClearedEntriesRoundTrip(t *testing.T) {
 	base := newConfigFile()
 	base.HasUnitsField = true
 	base.Units = map[string]*UnitConfig{"app": {ClearedFields: map[string]bool{"entries": true}}}
-	s := NewSession(SessionInput{MultiUnit: true, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app"}}})
+	s := NewSession(SessionSpec{MultiUnit: true, BaseLeaf: base, Scopes: []ScopeSpec{{Name: "app"}}})
 	s.Active().SetKConfigText("linux", "CONFIG_NEW=y")
 	out, err := s.Commit(nil)
 	if err != nil {
@@ -41,8 +41,7 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := r.UnitMap["app"]
-	s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+	s := NewSession(SessionSpec{Resolved: r, BaseLeaf: base})
 	s.Active().Clear("linux", "extra")
 	if s.Active().IsModified("linux", "extra") || s.HasChanges() {
 		t.Error("clearing absent option marked it modified")
@@ -86,8 +85,7 @@ func TestToolchainEditPreservesGlobalOptionsMask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := r.UnitMap["app"]
-	s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+	s := NewSession(SessionSpec{Resolved: r, BaseLeaf: base})
 	s.Active().Set("", "toolchain", "arm")
 	out, err := s.Commit(nil)
 	if err != nil {
@@ -123,8 +121,7 @@ func TestMaskedGlobalSiblingSurvivesFirstEdit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		u := r.UnitMap["app"]
-		s := NewSession(SessionInput{MultiUnit: true, Resolved: r, BaseLeaf: base, Scopes: []WorkbenchScope{{Name: "app", LeafConfig: u.Leaf, Inherited: u.Inherited}}})
+		s := NewSession(SessionSpec{Resolved: r, BaseLeaf: base})
 		s.Active().Set("", "debug_info", true)
 		if s.TotalModifiedCount() != 1 || s.Active().IsModified("", "assertions") {
 			t.Fatal(s.Changes())

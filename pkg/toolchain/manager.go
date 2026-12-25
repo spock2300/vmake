@@ -50,13 +50,17 @@ type Manager struct {
 var defaultManager *Manager
 var managerOnce sync.Once
 
+func BindNewManager() *Manager {
+	return &Manager{
+		builtin:    GetBuiltinHost(),
+		extensions: make(map[string]*Toolchain),
+		onMissing:  make(map[string]OnMissingToolchain),
+	}
+}
+
 func GetManager() *Manager {
 	managerOnce.Do(func() {
-		defaultManager = &Manager{
-			builtin:    GetBuiltinHost(),
-			extensions: make(map[string]*Toolchain),
-			onMissing:  make(map[string]OnMissingToolchain),
-		}
+		defaultManager = BindNewManager()
 	})
 	return defaultManager
 }
@@ -121,9 +125,10 @@ func (m *Manager) GetToolchain(name string) (*Toolchain, error) {
 	return tc, nil
 }
 
-// ToolchainSource reports where a toolchain definition came from without
-// executing plugins or installation handlers.
-func (m *Manager) ToolchainSource(name string) ToolchainSource {
+func BindToolchainSource(m *Manager, name string) ToolchainSource {
+	if m == nil {
+		m = GetManager()
+	}
 	name = cmp.Or(name, "host")
 	if name == "host" {
 		return ToolchainSource{Kind: "builtin"}
@@ -167,7 +172,10 @@ func (m *Manager) setInstallDir(name, dir string) {
 // mutated: the returned Toolchain is a copy with InstallPath refreshed. It
 // never runs an installation handler, reads an archive, or contacts the
 // network.
-func (m *Manager) ToolchainReadinessView(name string) (*Toolchain, InstallationReadiness, bool) {
+func BindToolchainReadinessView(m *Manager, name string) (*Toolchain, InstallationReadiness, bool) {
+	if m == nil {
+		m = GetManager()
+	}
 	name = cmp.Or(name, "host")
 	if name == "host" {
 		m.mu.RLock()
@@ -231,8 +239,8 @@ func (m *Manager) ToolchainReadinessView(name string) (*Toolchain, InstallationR
 // manifest metadata and the exact installation directory only. The directory
 // existence is re-statted per call (request-scoped freshness). It never runs
 // an installation handler, reads an archive, or contacts the network.
-func (m *Manager) ToolchainInstallation(name string) (InstallationReadiness, bool) {
-	_, readiness, ok := m.ToolchainReadinessView(name)
+func BindToolchainInstallation(m *Manager, name string) (InstallationReadiness, bool) {
+	_, readiness, ok := BindToolchainReadinessView(m, name)
 	return readiness, ok
 }
 
@@ -249,7 +257,10 @@ func (m *Manager) ListToolchains() (map[string]*Toolchain, error) {
 	return result, nil
 }
 
-func (m *Manager) RegisterToolchainError(name, sourcePath string, err error) *Manager {
+func BindRegisterToolchainError(m *Manager, name, sourcePath string, err error) *Manager {
+	if m == nil {
+		m = GetManager()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.definitionErrors == nil {
@@ -352,7 +363,10 @@ func (m *Manager) GetGlobalLinks() []string {
 // ToolchainGlobalFlags returns the flags and links contributed by registered
 // toolchains/extensions, grouped as C, C++, linker flags and links. Project
 // flags are not stored on the manager and must be combined by the caller.
-func (m *Manager) ToolchainGlobalFlags() [4][]string {
+func BindToolchainGlobalFlags(m *Manager) [4][]string {
+	if m == nil {
+		m = GetManager()
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return [4][]string{

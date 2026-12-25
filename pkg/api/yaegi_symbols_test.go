@@ -1,11 +1,15 @@
 package api
 
 import (
+	"errors"
 	"go/importer"
 	"go/token"
 	"go/types"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spock2300/vmake/internal/scriptcall"
 )
 
 func TestYaegiSymbolsComplete(t *testing.T) {
@@ -92,5 +96,61 @@ func TestYaegiSymbolsNotNil(t *testing.T) {
 		if !v.IsValid() {
 			t.Errorf("symbol %q has invalid reflect.Value", name)
 		}
+	}
+}
+
+func TestYaegiSymbolsReadOnlyComplete(t *testing.T) {
+	syms := YaegiSymbols()
+	roSyms := BindReadOnlyYaegiSymbols()
+	for name := range readOnlyAllowedFuncs {
+		if readOnlyDeniedFuncs[name] {
+			t.Errorf("symbol %q is in both readOnlyAllowedFuncs and readOnlyDeniedFuncs", name)
+		}
+		v, ok := syms[name]
+		if !ok || v.Kind() != reflect.Func {
+			t.Errorf("readOnlyAllowedFuncs names non-func symbol %q", name)
+		}
+	}
+	for name := range readOnlyDeniedFuncs {
+		v, ok := syms[name]
+		if !ok || v.Kind() != reflect.Func {
+			t.Errorf("readOnlyDeniedFuncs names non-func symbol %q", name)
+		}
+	}
+	for name, v := range syms {
+		if v.Kind() != reflect.Func {
+			continue
+		}
+		if !readOnlyAllowedFuncs[name] && !readOnlyDeniedFuncs[name] {
+			t.Errorf("func symbol %q must be classified in readOnlyAllowedFuncs or readOnlyDeniedFuncs", name)
+		}
+		ro := roSyms[name]
+		if readOnlyAllowedFuncs[name] {
+			if ro.Pointer() != v.Pointer() {
+				t.Errorf("allowed read-only func %q was unexpectedly wrapped", name)
+			}
+			continue
+		}
+		if ro.Pointer() == v.Pointer() {
+			t.Fatalf("denied read-only func %q exposed real implementation", name)
+		}
+		args := make([]reflect.Value, ro.Type().NumIn())
+		for i := range args {
+			args[i] = reflect.Zero(ro.Type().In(i))
+		}
+		func() {
+			defer func() {
+				r := recover()
+				err, ok := r.(error)
+				if !ok || !errors.Is(err, scriptcall.ErrReadOnlyInspection) {
+					t.Errorf("denied func %q panic = %v, want ErrReadOnlyInspection", name, r)
+				}
+			}()
+			if ro.Type().IsVariadic() {
+				ro.CallSlice(args)
+			} else {
+				ro.Call(args)
+			}
+		}()
 	}
 }

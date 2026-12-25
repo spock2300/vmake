@@ -200,7 +200,7 @@ func collectAllPkgOptions(ctx *RuntimeContext, needed NeededSet) map[string]map[
 func packageFlagsHash(ctx *RuntimeContext, globalFlagsHash, pkgName string, node *resolver.PackageNode) string {
 	baseHash := globalFlagsHash
 	if isHostPackage(ctx, pkgName) {
-		_, baseHash = hostGlobalFlags()
+		_, baseHash = hostGlobalFlagsFor(ctx.toolchains())
 	}
 	if !packageVisibilityHidden(ctx, pkgName) {
 		return baseHash

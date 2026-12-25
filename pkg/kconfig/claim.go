@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 
@@ -115,11 +116,150 @@ func (c *Claim) SameContent(other *Claim) bool {
 	return c.intent == other.intent && maps.Equal(c.entry.Patches(), other.entry.Patches())
 }
 
-func (c *Claim) Conflicts(other *Claim) bool {
-	if c == nil || other == nil || c.identity == "" || c.identity != other.identity {
-		return false
+func (c *Claim) PlanKey() string {
+	if c == nil {
+		return ""
 	}
-	return !c.SameContent(other)
+	if c.artifact && c.path != "" {
+		return "artifact-path\x00" + c.path
+	}
+	return c.identity
+}
+
+func (c *Claim) RestorePath(path string) (bool, error) {
+	if err := c.ValidatePath(path); err != nil {
+		return false, err
+	}
+	text := api.BindPatchedKConfig(c.intent.Text, c.entry.Patches())
+	existing, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	if string(existing) == text {
+		return false, nil
+	}
+	if err := fs.EnsureParentDir(path); err != nil {
+		return false, err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".vmake-kconfig-*")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.WriteString(text); err == nil {
+		err = f.Chmod(0644)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := fs.RenameRetry(f.Name(), path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+type Plan struct {
+	claims map[string]*Claim
+}
+
+func NewPlan() *Plan {
+	return &Plan{claims: make(map[string]*Claim)}
+}
+
+func BuildPlan(claims ...*Claim) (*Plan, error) {
+	plan := NewPlan()
+	for _, claim := range claims {
+		if err := plan.Add(claim); err != nil {
+			return nil, err
+		}
+	}
+	return plan, nil
+}
+
+func (p *Plan) Clone() *Plan {
+	out := NewPlan()
+	if p != nil {
+		maps.Copy(out.claims, p.claims)
+	}
+	return out
+}
+
+func (p *Plan) Len() int {
+	if p == nil {
+		return 0
+	}
+	return len(p.claims)
+}
+
+func (p *Plan) Lookup(claim *Claim) *Claim {
+	if p == nil || claim == nil {
+		return nil
+	}
+	return p.claims[claim.PlanKey()]
+}
+
+func (p *Plan) Claims() []*Claim {
+	if p == nil || len(p.claims) == 0 {
+		return nil
+	}
+	out := make([]*Claim, 0, len(p.claims))
+	for _, key := range slices.Sorted(maps.Keys(p.claims)) {
+		out = append(out, p.claims[key])
+	}
+	return out
+}
+
+func (p *Plan) Add(claim *Claim) error {
+	if p == nil || claim == nil || claim.Identity() == "" || claim.Intent().Empty() {
+		return nil
+	}
+	if p.claims == nil {
+		p.claims = make(map[string]*Claim)
+	}
+	key := claim.PlanKey()
+	if prev := p.claims[key]; prev != nil {
+		if !prev.SameContent(claim) {
+			return fmt.Errorf("shared package %s has conflicting Kconfig .config content between unit %q and unit %q (%s, %s)", prev.Package(), prev.Unit(), claim.Unit(), claim.Package(), prev.DisplayPath())
+		}
+		return nil
+	}
+	p.claims[key] = claim
+	return nil
+}
+
+func (p *Plan) Merge(other *Plan) error {
+	if p == nil || other == nil {
+		return nil
+	}
+	for _, claim := range other.Claims() {
+		if err := p.Add(claim); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Plan) Restore(onRestored func(pkg string, size int)) error {
+	if p == nil {
+		return nil
+	}
+	for _, claim := range p.Claims() {
+		if claim.Intent().Text == "" || claim.Path() == "" {
+			continue
+		}
+		written, err := claim.RestorePath(claim.Path())
+		if err != nil {
+			return fmt.Errorf("restore kconfig %s: %w", claim.Package(), err)
+		}
+		if written && onRestored != nil {
+			text := api.BindPatchedKConfig(claim.Intent().Text, claim.Entry().Patches())
+			onRestored(claim.Package(), len(text))
+		}
+	}
+	return nil
 }
 
 type PresetRequest struct {

@@ -110,9 +110,12 @@ func CollectStaticConfig(ctx *RuntimeContext) (err error) {
 		}
 		info := api.BindPackageInfo(node.Pkg)
 		if node.SourceOnly {
-			if info.HasSourceRequires {
-				globalOpts := visibleGlobalOptionsFor(ctx, node, nil, ctx.facts().globalOptions)
-				if err := api.BindValidateSourceRequires(node.Pkg, globalOpts); err != nil {
+			if info.HasConditionalSourceRequires {
+				allowedOpts := mergedPackageAndGlobalOptions(
+					ctx.facts().sourceOnlyOptions[name],
+					visibleGlobalOptionsFor(ctx, node, nil, ctx.facts().globalOptions),
+				)
+				if err := api.BindValidateSourceRequires(node.Pkg, allowedOpts); err != nil {
 					return fmt.Errorf("%s: %w", name, err)
 				}
 			}
@@ -220,14 +223,34 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 
 	for _, name := range ctx.Resolver.GetOrder() {
 		node := ctx.DepGraph.Packages[name]
-		if node == nil || node.SourceOnly {
+		if node == nil {
+			continue
+		}
+		if node.SourceOnly {
+			if node.Pkg != nil && api.BindPackageInfo(node.Pkg).HasConditionalSourceRequires {
+				res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].SourceDir, ctx.toolchains())
+				if err != nil {
+					return err
+				}
+				if len(res.Options) > 0 {
+					localOpts := make(map[string]*api.Option, len(res.Options))
+					for k, opt := range res.Options {
+						if opt != nil && !opt.IsGlobal() {
+							localOpts[k] = opt
+						}
+					}
+					if len(localOpts) > 0 {
+						ctx.facts().sourceOnlyOptions[name] = localOpts
+					}
+				}
+			}
 			continue
 		}
 
 		var opts map[string]*api.Option
 		var entries []*api.KConfigEntry
 		if node.Pkg != nil {
-			res, err := api.BindEvalConfig(node.Pkg, name, pkgDirs[name].SourceDir)
+			res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].SourceDir, ctx.toolchains())
 			if err != nil {
 				return err
 			}
@@ -330,6 +353,7 @@ func applyConfigCallbacksForNeeded(ctx *RuntimeContext, needed NeededSet, logHea
 			Values:         applyVals,
 			HostPackage:    isHostPackage(ctx, name),
 			ChipProfile:    chip,
+			Toolchains:     ctx.toolchains(),
 		})
 		if err != nil {
 			return err
@@ -403,7 +427,7 @@ func mergeGlobalOptions(ctx *RuntimeContext) error {
 }
 
 func mergeGlobalOptionsFiltered(ctx *RuntimeContext, needed NeededSet) error {
-	mgr := toolchain.GetManager()
+	mgr := ctx.toolchains()
 	var tcList []string
 	if tcs, err := mgr.ListToolchains(); err == nil {
 		tcList = slices.Sorted(maps.Keys(tcs))
@@ -461,12 +485,19 @@ func resolveWithDefault(flagVal, configVal, defaultVal string) string {
 }
 
 func ResolveToolchainName(cfg *config.ConfigFile, flagValue, fallback string) string {
+	return ResolveToolchainNameFor(nil, cfg, flagValue, fallback)
+}
+
+func ResolveToolchainNameFor(mgr *toolchain.Manager, cfg *config.ConfigFile, flagValue, fallback string) string {
 	var configTC string
 	if cfg != nil && cfg.Global != nil {
 		configTC = cfg.Global.Toolchain
 	}
 	if fallback == "" {
-		fallback = toolchain.GetManager().GetDefaultToolchain()
+		if mgr == nil {
+			mgr = toolchain.GetManager()
+		}
+		fallback = mgr.GetDefaultToolchain()
 	}
 	return resolveWithDefault(flagValue, configTC, fallback)
 }
@@ -506,14 +537,4 @@ func isHostPackage(ctx *RuntimeContext, pkgName string) bool {
 		return ctx.facts().hostFlags[pkgName]
 	}
 	return false
-}
-
-func GetToolchain(cfg *config.ConfigFile, toolchainFlag, fallback string) (*toolchain.Toolchain, string, error) {
-	mgr := toolchain.GetManager()
-	tcName := ResolveToolchainName(cfg, toolchainFlag, fallback)
-	tc, err := mgr.SelectToolchain(tcName)
-	if err != nil {
-		return nil, tcName, err
-	}
-	return tc, tcName, nil
 }

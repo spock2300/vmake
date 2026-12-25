@@ -56,7 +56,7 @@ func TestClaimArtifactIdentityAcrossMaterialization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if unmaterialized.Identity() == otherUnit.Identity() || unmaterialized.Conflicts(otherUnit) {
+	if unmaterialized.Identity() == otherUnit.Identity() {
 		t.Fatal("distinct unit artifacts collided")
 	}
 	otherPkg, err := NewClaim(ClaimOptions{Entry: entry, Unit: "alpha", Package: "//beta", Intent: Intent{Text: "B=y\n"}})
@@ -68,7 +68,7 @@ func TestClaimArtifactIdentityAcrossMaterialization(t *testing.T) {
 	}
 }
 
-func TestClaimConflictPredicate(t *testing.T) {
+func TestPlanConflictDetectionAcrossSourceAndSharedArtifactPaths(t *testing.T) {
 	dir := t.TempDir()
 	entry := (&api.KConfigEntry{}).SetSrcDir(dir)
 	base, err := NewClaim(ClaimOptions{Entry: entry, Unit: "a", Package: "//app", Intent: Intent{Text: "A=y\n"}})
@@ -83,10 +83,14 @@ func TestClaimConflictPredicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if base.Conflicts(same) {
-		t.Fatal("identical shared source claims conflicted")
+	plan := NewPlan()
+	if err := plan.Add(base); err != nil {
+		t.Fatal(err)
 	}
-	if !base.Conflicts(different) {
+	if err := plan.Add(same); err != nil {
+		t.Fatalf("identical shared source claims conflicted: %v", err)
+	}
+	if err := plan.Add(different); err == nil {
 		t.Fatal("different shared source claims did not conflict")
 	}
 	patchedEntry := (&api.KConfigEntry{}).SetSrcDir(dir).SetKConfigPatches(map[string]string{"CONFIG_A": "CONFIG_A=m"})
@@ -94,8 +98,33 @@ func TestClaimConflictPredicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !base.Conflicts(patched) {
+	if err := plan.Add(patched); err == nil {
 		t.Fatal("different patches on shared source claim did not conflict")
+	}
+
+	sharedBuild := t.TempDir()
+	artEntry := (&api.KConfigEntry{}).SetSrcDir(dir).SetBuildConfigPath("kconfig/.config")
+	artA, err := NewClaim(ClaimOptions{Entry: artEntry, Unit: "a", Package: "//lib", BuildDir: sharedBuild, Intent: Intent{Text: "A=y\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artBSame, err := NewClaim(ClaimOptions{Entry: artEntry, Unit: "b", Package: "//lib", BuildDir: sharedBuild, Intent: Intent{Text: "A=y\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artBDiff, err := NewClaim(ClaimOptions{Entry: artEntry, Unit: "b", Package: "//lib", BuildDir: sharedBuild, Intent: Intent{Text: "A=n\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artPlan := NewPlan()
+	if err := artPlan.Add(artA); err != nil {
+		t.Fatal(err)
+	}
+	if err := artPlan.Add(artBSame); err != nil {
+		t.Fatalf("shared BuildDir identical artifact claims conflicted: %v", err)
+	}
+	if err := artPlan.Add(artBDiff); err == nil {
+		t.Fatal("shared BuildDir conflicting artifact claims did not conflict")
 	}
 }
 

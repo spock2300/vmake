@@ -11,10 +11,10 @@ type (
 	installManifest      = pipeline.InstallManifest
 )
 
-func executeInstall(ctx *RuntimeContext, result *BuildResult) error {
+func (app *cliApp) executeInstall(ctx *RuntimeContext, result *BuildResult) error {
 	return pipeline.RunInstall(ctx, result, pipeline.InstallOptions{
-		Prefix:       prefixFlag,
-		InstallType:  installTypeFlag,
+		Prefix:       app.prefixFlag,
+		InstallType:  app.installTypeFlag,
 		StorageRoots: installStorageRoots(ctx),
 	})
 }

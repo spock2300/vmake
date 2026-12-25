@@ -32,7 +32,7 @@ func TestDialogMouseChoiceViewport(t *testing.T) {
 			t.Run(fmt.Sprintf("language_%d_%dx%d", lang, size[0], size[1]), func(t *testing.T) {
 				m := newLanguageTestModel()
 				m.language, m.width, m.height = lang, size[0], size[1]
-				m.ed().Options["app"]["level"].SetDescription(strings.Repeat("很长的中文说明 and wrapped description ", 6))
+				m.ed().Options()["app"]["level"].SetDescription(strings.Repeat("很长的中文说明 and wrapped description ", 6))
 				values := make([]string, 20)
 				for i := range values {
 					values[i] = fmt.Sprintf("candidate-%02d", i)
@@ -163,7 +163,7 @@ func TestDialogMouseDetailFitsViewport(t *testing.T) {
 			t.Run(fmt.Sprintf("language_%d_%dx%d", lang, size[0], size[1]), func(t *testing.T) {
 				m := newLanguageTestModel()
 				m.language, m.width, m.height = lang, size[0], size[1]
-				m.ed().Options["app"]["name"] = mkOpt("name", api.OptionString, strings.Repeat("默认中文值", 30)).
+				m.ed().Options()["app"]["name"] = mkOpt("name", api.OptionString, strings.Repeat("默认中文值", 30)).
 					SetDescription(strings.Repeat("很长的中文说明和 long description ", 40))
 				value := strings.Repeat("修改后的超长中文值", 30)
 				m.setValue("name", value)

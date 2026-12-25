@@ -55,6 +55,7 @@ type Inspection struct {
 	declarations         *declarationSet
 	graphErr             error
 	ctx                  *RuntimeContext
+	toolchains           *toolchain.Manager
 	effective            *config.EffectiveConfig
 	targetsDeclared      bool
 
@@ -73,6 +74,18 @@ type Inspection struct {
 
 	names   []string
 	nameSet map[string]bool
+}
+
+func (in *Inspection) toolchainManager() *toolchain.Manager {
+	if in != nil {
+		if in.toolchains != nil {
+			return in.toolchains
+		}
+		if in.ctx != nil {
+			return in.ctx.toolchains()
+		}
+	}
+	return toolchain.GetManager()
 }
 
 func ExpectedPackageSourceDir(ctx *RuntimeContext, name string, node *resolver.PackageNode) string {
@@ -237,7 +250,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 		tcName := inspectEC.PackageToolchainWithDefault(name, pre.cfg.TcName)
 		demand := packageToolDemand(ctx, name)
 		skippable := opts.SkipUnresolvedPackages && tcName != pre.cfg.TcName
-		tc, tools, err := opts.inspectPackageTools(session, name, tcName, packagePlatforms[name], demand)
+		tc, tools, err := opts.inspectPackageTools(ctx.toolchains(), session, name, tcName, packagePlatforms[name], demand)
 		if err != nil {
 			if skippable {
 				delete(pkgDirs, name)
@@ -256,141 +269,29 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			}
 			continue
 		}
-		pkgOptions := allPkgOptions[name]
-		flagsHash := packageFlagsHash(ctx, pre.globalFlagsHash, name, node)
-		configHash, err := packageKConfigHash(ctx, name)
+		res, err := resolvePackageLayout(packageLayoutRequest{
+			Ctx:             ctx,
+			Name:            name,
+			Node:            node,
+			Platform:        packagePlatforms[name],
+			CCKey:           tools.CCKey(),
+			HasTools:        true,
+			BaseAxesKey:     pre.cfg.axesKey(),
+			GlobalFlagsHash: pre.globalFlagsHash,
+			Options:         allPkgOptions[name],
+			ResolveSource:   inspectLayoutSource,
+		})
 		if err != nil {
 			return nil, err
 		}
-		// markNotReady records the package's layout as "exists but is not
-		// materialized yet", which is the only state that can express an
-		// unknown build key without inventing one.
-		markNotReady := func() {
-			sourceDir := ""
-			if dirs := pkgDirs[name]; dirs != nil {
-				sourceDir = dirs.SourceDir
-			}
-			if demand == build.HostCompilerOptional {
-				hostLayoutInputs[name] = layoutInput{SourceDir: sourceDir, Platform: packagePlatforms[name]}
-			}
-			layout := build.PackageLayout{Dirs: api.PkgDirs{SourceDir: sourceDir}, Platform: packagePlatforms[name], Ready: false}
-			pkgDirs[name] = &layout.Dirs
-			layouts[name] = &layout
+		if demand == build.HostCompilerOptional {
+			hostLayoutInputs[name] = res.Input
 		}
-		applyLayout := func(in layoutInput) error {
-			layout, err := layoutFor(in)
-			if err != nil {
-				return err
-			}
-			if demand == build.HostCompilerOptional {
-				hostLayoutInputs[name] = in
-			}
-			pkgDirs[name] = &layout.Dirs
-			layouts[name] = &layout
-			return nil
-		}
-		axesKey := pre.cfg.axesKey()
-		if isHostPackage(ctx, name) {
-			axesKey = api.BuildAxesKeySignature(api.BindHostBuildAxes())
-		}
-		spec := packageSourceSpec(ctx, name, node)
-		if node.IsLocal() {
-			sourceLink := ""
-			if node.HasOwnGit() {
-				if spec.Kind == repo.SourceSpecInPlace {
-					sourceLink = spec.InPlace
-					packageSourceDirs[name] = spec.InPlace
-				} else if srcDir := packageSourceTree(ctx, name, node); srcDir != "" && IsPackageSourcePresent(ctx, name, node) {
-					packageSourceDirs[name] = srcDir
-				} else {
-					markNotReady()
-					continue
-				}
-			}
-			commit, err := existingLocalSourceCommit(ctx, name, node)
-			if err != nil {
-				return nil, err
-			}
-			if err := applyLayout(layoutInput{
-				Local:     true,
-				SourceDir: node.Source.Dir,
-				CCKey:     tools.CCKey(),
-				AxesKey:   axesKey,
-				Options:   pkgOptions,
-				Facts:     LayoutFacts{Commit: commit, SourceLink: sourceLink, FlagsHash: flagsHash, KConfigHash: configHash},
-				Platform:  packagePlatforms[name],
-				Ready:     true,
-			}); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		recipeDir := packageRecipeDir(ctx, name, node)
-		if info, err := os.Stat(recipeDir); err != nil || !info.IsDir() {
-			markNotReady()
-			continue
-		}
-		var (
-			version string
-			commit  string
-			ok      bool
-		)
-		store := ctx.sourceStore()
-		if node.IsNative() {
-			version, commit, ok = containerVersionKey(ctx, node.Container, ctx.DepGraph.Containers[node.Container])
-			if !ok || commit == "" {
-				markNotReady()
-				continue
-			}
-			if node.HasOwnGit() {
-				if spec.Kind == repo.SourceSpecInPlace {
-					version = joinVersion(version, resolver.LocalLinkVersion)
-					commit = sourceCommitKey(commit, spec.Commit)
-				} else {
-					srcTree := packageSourceTree(ctx, name, node)
-					if info, err := os.Stat(srcTree); err != nil || !info.IsDir() {
-						markNotReady()
-						continue
-					}
-					sourceCommit := store.CommitFor(spec.Key)
-					if sourceCommit == "" {
-						markNotReady()
-						continue
-					}
-					srcVer, _, _ := sourceVersionKey(ctx, name, node)
-					version = joinVersion(version, srcVer)
-					commit = sourceCommitKey(commit, sourceCommit)
-				}
-			}
-		} else {
-			version, commit, ok = sourceVersionKey(ctx, name, node)
-			if !ok || commit == "" {
-				markNotReady()
-				continue
-			}
-		}
-		patchHash, err := patchHashForNode(name, node)
-		if err != nil {
-			return nil, err
-		}
-		sourceLink := ""
-		if node.Source.Link != nil {
-			sourceLink = node.Source.Link.Path
-		}
-		if err := applyLayout(layoutInput{
-			SourceDir:  recipeDir,
-			OutputBase: store.OutputDir(name),
-			CCKey:      tools.CCKey(),
-			AxesKey:    axesKey,
-			Options:    pkgOptions,
-			Facts:      LayoutFacts{Version: version, Commit: commit, FlagsHash: flagsHash, PatchHash: patchHash, SourceLink: sourceLink, KConfigHash: configHash},
-			Platform:   packagePlatforms[name],
-			Ready:      true,
-		}); err != nil {
-			return nil, err
-		}
-		if node.IsNative() && node.HasOwnGit() {
-			packageSourceDirs[name] = packageSourceTree(ctx, name, node)
+		layout := res.Layout
+		pkgDirs[name] = &layout.Dirs
+		layouts[name] = &layout
+		if res.ActiveSourceDir != "" {
+			packageSourceDirs[name] = res.ActiveSourceDir
 		}
 	}
 
@@ -415,6 +316,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 	}
 	inspection := &Inspection{
 		ctx:                 ctx,
+		toolchains:          ctx.toolchains(),
 		effective:           inspectEC,
 		Root:                root,
 		ConfigFile:          configFileFor(root, ctx.ConfigPath),
@@ -462,6 +364,95 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 	inspection.TestReportPresent = pathExists(inspection.TestReport)
 	inspection.populateConfigProvenance()
 	return inspection, nil
+}
+
+func inspectLayoutSource(ctx *RuntimeContext, name string, node *resolver.PackageNode) (packageLayoutSource, error) {
+	notReady := packageLayoutSource{Ready: false, SourceDir: node.Source.Dir}
+	spec := packageSourceSpec(ctx, name, node)
+	if node.IsLocal() {
+		out := packageLayoutSource{Ready: true, SourceDir: node.Source.Dir}
+		if node.HasOwnGit() {
+			if spec.Kind == repo.SourceSpecInPlace {
+				out.SourceLink = spec.InPlace
+				out.ActiveSourceDir = spec.InPlace
+			} else if srcDir := packageSourceTree(ctx, name, node); srcDir != "" && IsPackageSourcePresent(ctx, name, node) {
+				out.ActiveSourceDir = srcDir
+			} else {
+				return notReady, nil
+			}
+		}
+		commit, err := existingLocalSourceCommit(ctx, name, node)
+		if err != nil {
+			return packageLayoutSource{}, err
+		}
+		out.Commit = commit
+		return out, nil
+	}
+	recipeDir := packageRecipeDir(ctx, name, node)
+	if info, err := os.Stat(recipeDir); err != nil || !info.IsDir() {
+		return notReady, nil
+	}
+	store := ctx.sourceStore()
+	var (
+		version string
+		commit  string
+		ok      bool
+	)
+	if node.IsNative() {
+		version, commit, ok = containerVersionKey(ctx, node.Container, ctx.DepGraph.Containers[node.Container])
+		if !ok || commit == "" {
+			return notReady, nil
+		}
+		if node.HasOwnGit() {
+			if spec.Kind == repo.SourceSpecInPlace {
+				version = joinVersion(version, resolver.LocalLinkVersion)
+				commit = sourceCommitKey(commit, spec.Commit)
+			} else {
+				srcTree := packageSourceTree(ctx, name, node)
+				if info, err := os.Stat(srcTree); err != nil || !info.IsDir() {
+					return notReady, nil
+				}
+				sourceCommit := store.CommitFor(spec.Key)
+				if sourceCommit == "" {
+					return notReady, nil
+				}
+				srcVer, _, _ := sourceVersionKey(ctx, name, node)
+				version = joinVersion(version, srcVer)
+				commit = sourceCommitKey(commit, sourceCommit)
+			}
+		}
+	} else {
+		version, commit, ok = sourceVersionKey(ctx, name, node)
+		if !ok || commit == "" {
+			return notReady, nil
+		}
+	}
+	patchHash, err := patchHashForNode(name, node)
+	if err != nil {
+		return packageLayoutSource{}, err
+	}
+	sourceLink := ""
+	if node.Source.Link != nil {
+		sourceLink = node.Source.Link.Path
+	}
+	activeSourceDir := ""
+	if node.IsNative() && node.HasOwnGit() {
+		activeSourceDir = packageSourceTree(ctx, name, node)
+	}
+	outputBase := ""
+	if store != nil {
+		outputBase = store.OutputDir(name)
+	}
+	return packageLayoutSource{
+		Ready:           true,
+		SourceDir:       recipeDir,
+		OutputBase:      outputBase,
+		ActiveSourceDir: activeSourceDir,
+		Version:         version,
+		Commit:          commit,
+		PatchHash:       patchHash,
+		SourceLink:      sourceLink,
+	}, nil
 }
 
 func (in *Inspection) populateConfigProvenance() {

@@ -156,34 +156,30 @@ func ResolveTools(tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTool
 
 func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Platform) (*ResolvedTools, error) {
 	platform.OS = platform.OSOrHost()
-	mgr := toolchain.GetManager()
 	resolved := &ResolvedTools{
 		targetOS: platform.OS,
 		env:      tc.CommandEnv(),
 	}
-	type toolItem struct {
-		name, configured string
-		dest             *string
+	destByName := map[string]*string{
+		"CC":      &resolved.CC,
+		"CXX":     &resolved.CXX,
+		"AR":      &resolved.AR,
+		"OBJCOPY": &resolved.OBJCOPY,
+		"SIZE":    &resolved.SIZE,
+		"OBJDUMP": &resolved.OBJDUMP,
+		"NM":      &resolved.NM,
+		"STRIP":   &resolved.STRIP,
 	}
-	resolveList := func(items []toolItem, skipEmpty bool) error {
-		for _, item := range items {
-			if skipEmpty && item.configured == "" {
-				continue
-			}
-			path, err := resolveRequired(mgr, tc, item.configured, item.name)
-			if err != nil {
-				return err
-			}
-			*item.dest = path
+	valueByName := make(map[string]string, 8)
+	for _, entry := range toolchain.BindGateEntries(tc, toolchain.BindGateCompilerTools) {
+		valueByName[entry.Name] = *entry.Value
+	}
+	for _, name := range toolchain.BindCompilerCoreTools() {
+		path, err := resolveRequired(tc, valueByName[name], name)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}
-	if err := resolveList([]toolItem{
-		{"CC", tc.Tools.CC, &resolved.CC},
-		{"CXX", tc.Tools.CXX, &resolved.CXX},
-		{"AR", tc.Tools.AR, &resolved.AR},
-	}, false); err != nil {
-		return nil, err
+		*destByName[name] = path
 	}
 	var err error
 	if resolved.CCVersion, err = compilerVersionContext(ctx, resolved.CC, resolved.env); err != nil {
@@ -192,14 +188,16 @@ func resolveTools(ctx context.Context, tc *toolchain.Toolchain, platform api.Pla
 	if resolved.CXXVersion, err = compilerVersionContext(ctx, resolved.CXX, resolved.env); err != nil {
 		return nil, err
 	}
-	if err := resolveList([]toolItem{
-		{"OBJCOPY", tc.Tools.OBJCOPY, &resolved.OBJCOPY},
-		{"SIZE", tc.Tools.SIZE, &resolved.SIZE},
-		{"OBJDUMP", tc.Tools.OBJDUMP, &resolved.OBJDUMP},
-		{"NM", tc.Tools.NM, &resolved.NM},
-		{"STRIP", tc.Tools.STRIP, &resolved.STRIP},
-	}, true); err != nil {
-		return nil, err
+	for _, name := range toolchain.BindCompilerOptionalTools() {
+		configured := valueByName[name]
+		if configured == "" {
+			continue
+		}
+		path, err := resolveRequired(tc, configured, name)
+		if err != nil {
+			return nil, err
+		}
+		*destByName[name] = path
 	}
 	digests := make(map[string]string)
 	for _, path := range []string{resolved.CC, resolved.CXX, resolved.AR, resolved.OBJCOPY, resolved.SIZE, resolved.OBJDUMP, resolved.NM, resolved.STRIP} {
@@ -264,8 +262,8 @@ func (p *toolProfile) incrementalVoidIdentity() (string, error) {
 	return identity, err
 }
 
-func resolveRequired(mgr *toolchain.Manager, tc *toolchain.Toolchain, tool, name string) (string, error) {
-	path, err := mgr.ResolveToolPath(tc, tool)
+func resolveRequired(tc *toolchain.Toolchain, tool, name string) (string, error) {
+	path, err := toolchain.ResolveToolPath(tool, tc.InstallPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve %s: %w", name, err)
 	}

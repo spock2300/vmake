@@ -8,9 +8,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	iexec "github.com/spock2300/vmake/internal/exec"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
-	"github.com/spock2300/vmake/pkg/toolchain"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
 type TreeNode struct {
@@ -32,12 +33,12 @@ type OptionItem struct {
 	Opt   *api.Option
 }
 
-type pkgState uint8
+type pkgState = config.PackageActivity
 
 const (
-	pkgStateMandatory pkgState = iota
-	pkgStateActiveOptional
-	pkgStateInactive
+	pkgStateMandatory      = config.PackageMandatory
+	pkgStateActiveOptional = config.PackageActiveOptional
+	pkgStateInactive       = config.PackageInactive
 )
 
 const (
@@ -57,13 +58,15 @@ func dirGroupPkgName(containerID, rel string) string {
 }
 
 type Model struct {
-	save          func(*ConfigResult) error
-	reload        func() (Input, error)
-	saveError     error
-	confirmReload bool
-	session       *config.ConfigSession
-	tree          []*TreeNode
-	flat          []*TreeNode
+	save           func(*ConfigResult) error
+	reload         func() (Input, error)
+	makeTool       func(string) (string, error)
+	checkToolchain func(string) (int, error)
+	saveError      error
+	confirmReload  bool
+	session        *config.ConfigSession
+	tree           []*TreeNode
+	flat           []*TreeNode
 
 	selectedPkg string
 	focusArea   int
@@ -82,7 +85,6 @@ type Model struct {
 	confirmQuit bool
 	confirmBtn  int
 	workDir     string
-	configFile  string
 	language    language
 
 	descEditing bool
@@ -115,14 +117,6 @@ type Model struct {
 	filterActive bool
 	filterInput  string
 
-	packages         []config.WorkbenchPackage
-	pkgDescriptions  map[string]string
-	deps             map[string][]string
-	hostPackages     map[string]bool
-	containers       map[string]config.WorkbenchContainer
-	pkgContainer     map[string]string
-	localPkgOrder    []string
-	localPkgSet      map[string]bool
 	navHistory       []string
 	upEdgeIdx        int
 	downEdgeIdx      int
@@ -254,48 +248,34 @@ func (m *Model) modalKind() modalKind {
 }
 
 type Input struct {
-	Save      func(*ConfigResult) error
-	Reload    func() (Input, error)
-	Workbench *config.Workbench
-	WorkDir   string
+	Save           func(*ConfigResult) error
+	Reload         func() (Input, error)
+	ResolveMake    func(string) (string, error)
+	CheckToolchain func(string) (int, error)
+	Session        *config.ConfigSession
+	WorkDir        string
 }
 
 func NewModel(in Input) Model {
-	wb := in.Workbench
-	if wb == nil {
-		wb = &config.Workbench{}
+	sess := in.Session
+	if sess == nil {
+		sess = config.NewSession(config.SessionSpec{})
 	}
-	sess := config.NewSession(wb.SessionInput())
-	localOrder, localSet := extractLocalPackages(wb.Packages)
+	cat := sess.Catalog()
 	m := Model{
-		save:            in.Save,
-		reload:          in.Reload,
-		session:         sess,
-		guide:           guideState{enabled: wb.Dependencies != nil},
-		treeCursor:      0,
-		optCursor:       0,
-		focusArea:       0,
-		workDir:         in.WorkDir,
-		configFile:      wb.ConfigFile,
-		language:        systemLanguage(),
-		optCounts:       computeOptCountsForHost(wb.Options, wb.GlobalOptions, wb.HostPackages),
-		packages:        wb.Packages,
-		pkgDescriptions: wb.PackageDescriptions,
-		deps:            normalizeGraphDeps(wb.Packages, wb.Deps),
-		hostPackages:    wb.HostPackages,
-		containers:      wb.Containers,
-		pkgContainer:    wb.PackageContainer,
-		localPkgOrder:   localOrder,
-		localPkgSet:     localSet,
-		userExpanded:    make(map[string]bool),
-	}
-	if m.guide.enabled {
-		m.guide.explain = make(map[string]*config.ExplanationView)
-		for _, scope := range sess.Scopes() {
-			view := new(config.ExplanationView)
-			view.Refresh(scope)
-			m.guide.explain[scope.Name()] = view
-		}
+		save:           in.Save,
+		reload:         in.Reload,
+		makeTool:       in.ResolveMake,
+		checkToolchain: in.CheckToolchain,
+		session:        sess,
+		guide:          guideState{enabled: cat.Dependencies != nil},
+		treeCursor:     0,
+		optCursor:      0,
+		focusArea:      0,
+		workDir:        in.WorkDir,
+		language:       systemLanguage(),
+		optCounts:      computeOptCountsForHost(cat.Options, cat.GlobalOptions, cat.HostPackages),
+		userExpanded:   make(map[string]bool),
 	}
 	if m.ed().DisabledReason() != "" {
 		return m
@@ -311,9 +291,13 @@ func NewModel(in Input) Model {
 
 func (m *Model) sess() *config.ConfigSession {
 	if m.session == nil {
-		m.session = config.NewSession(config.SessionInput{})
+		m.session = config.NewSession(config.SessionSpec{})
 	}
 	return m.session
+}
+
+func (m *Model) catalog() *config.Catalog {
+	return m.sess().Catalog()
 }
 
 func (m *Model) ed() *config.ScopeSession {
@@ -328,27 +312,29 @@ func (m *Model) focusActive() bool {
 	return m.ed().FocusActive()
 }
 
-func resolveMakeTool(name string) (string, error) {
-	tc, err := toolchain.GetManager().GetToolchain(name)
-	if err != nil {
-		return "", err
-	}
-	if tc.Tools.MAKE != "" {
-		return toolchain.ResolveToolPath(tc.Tools.MAKE, tc.InstallPath)
-	}
-	return toolchain.ResolveToolPath(tc.MakeTool(), "")
-}
-
-func (m *Model) resolveMake() makeResolver {
+func (m *Model) resolveMake() kconfig.MakeResolver {
 	name := m.ed().SelectedToolchain()
-	return func() (string, error) { return resolveMakeTool(name) }
+	if m.makeTool != nil {
+		return func() (string, error) { return m.makeTool(name) }
+	}
+	return func() (string, error) {
+		if name != "" && name != "host" {
+			return "", fmt.Errorf("toolchain '%s' not found", name)
+		}
+		return iexec.LookPath("make")
+	}
 }
 
 func (m *Model) toolchainDiagnostics() string {
-	mgr := toolchain.GetManager()
 	var messages []string
-	if errs := mgr.ToolchainErrors(); len(errs) > 0 {
-		messages = append(messages, m.textf(textToolchainErrors, len(errs)))
+	name := m.ed().SelectedToolchain()
+	var tcErr error
+	if m.checkToolchain != nil {
+		var errCount int
+		errCount, tcErr = m.checkToolchain(name)
+		if errCount > 0 {
+			messages = append(messages, m.textf(textToolchainErrors, errCount))
+		}
 	}
 	if conflict := m.ed().ChipConflict(); conflict != "" {
 		messages = append(messages, styleDangerBold.Render(m.textf(textChipConflict, conflict)))
@@ -359,9 +345,8 @@ func (m *Model) toolchainDiagnostics() string {
 			messages = append(messages, styleDangerBold.Render(d.Message))
 		}
 	}
-	name := m.ed().SelectedToolchain()
-	if _, err := mgr.GetToolchain(name); err != nil {
-		messages = append(messages, m.textf(textSelectedToolchain, name, err))
+	if tcErr != nil {
+		messages = append(messages, m.textf(textSelectedToolchain, name, tcErr))
 	}
 	return strings.Join(messages, "\n")
 }
@@ -384,7 +369,7 @@ func isHiddenHostOption(name string) bool {
 }
 
 func (m *Model) isHostPkg(pkgName string) bool {
-	return pkgName != "" && m.hostPackages[pkgName]
+	return pkgName != "" && m.catalog().HostPackages[pkgName]
 }
 
 func computeOptCounts(options map[string]map[string]*api.Option, globalOptions map[string]*api.Option) map[string]int {
@@ -428,9 +413,9 @@ func (m *Model) rebuildFlat() {
 	case m.filterInput != "" && m.isMultiUnit():
 		m.flat = m.buildMultiScopeSearchFlat(m.filterInput)
 	case m.filterInput != "":
-		m.flat = flattenTreeSearchWithDesc(m.tree, m.filterInput, ed.Options, ed.GlobalOptions, m.pkgDescriptions)
+		m.flat = flattenTreeSearchWithDesc(m.tree, m.filterInput, ed.Options(), ed.GlobalOptions(), m.catalog().PackageDescriptions)
 	case m.hideEmptyPkgs && !m.focusActive():
-		m.flat = flattenTreeFiltered(m.tree, m.optCounts, ed.KConfigs)
+		m.flat = flattenTreeFiltered(m.tree, m.optCounts, ed.KConfigs())
 	default:
 		m.flat = flattenTree(m.tree)
 	}
@@ -540,7 +525,7 @@ func (m *Model) findFirstMatch(query string) (pkgName, optName string) {
 	ed := m.ed()
 	q := strings.ToLower(query)
 	for _, node := range m.tree {
-		if p, o := searchNodeMatchWithDesc(node, q, ed.Options, ed.GlobalOptions, m.pkgDescriptions); p != "" {
+		if p, o := searchNodeMatchWithDesc(node, q, ed.Options(), ed.GlobalOptions(), m.catalog().PackageDescriptions); p != "" {
 			return p, o
 		}
 	}
@@ -600,11 +585,12 @@ func (m *Model) buildMultiScopeSearchFlat(query string) []*TreeNode {
 			ordered = append(ordered, sc)
 		}
 	}
+	cat := m.catalog()
 	var out []*TreeNode
 	for _, sc := range ordered {
 		if !sc.CompilerIndependent() {
 			globalProbe := &TreeNode{Name: "Global", PkgName: GlobalPkgName}
-			if matched, _ := nodeMatchWithDesc(globalProbe, q, sc.Options, sc.GlobalOptions, m.pkgDescriptions); matched {
+			if matched, _ := nodeMatchWithDesc(globalProbe, q, sc.Options(), sc.GlobalOptions(), cat.PackageDescriptions); matched {
 				out = append(out, &TreeNode{
 					Name:      fmt.Sprintf("[@%s] Global", sc.Name()),
 					PkgName:   GlobalPkgName,
@@ -615,16 +601,16 @@ func (m *Model) buildMultiScopeSearchFlat(query string) []*TreeNode {
 		}
 		for _, pkgName := range m.knownPackagesForScope(sc) {
 			probe := &TreeNode{
-				Name:       shortPkgDisplayName(pkgName, m.localPkgSet),
+				Name:       shortPkgDisplayName(pkgName, cat.LocalPackageSet),
 				PkgName:    pkgName,
-				IsExternal: !m.localPkgSet[pkgName],
+				IsExternal: !cat.LocalPackageSet[pkgName],
 			}
-			if matched, _ := nodeMatchWithDesc(probe, q, sc.Options, sc.GlobalOptions, m.pkgDescriptions); matched {
+			if matched, _ := nodeMatchWithDesc(probe, q, sc.Options(), sc.GlobalOptions(), cat.PackageDescriptions); matched {
 				out = append(out, &TreeNode{
 					Name:       fmt.Sprintf("[@%s] %s", m.scopeDisplayName(sc), pkgName),
 					PkgName:    pkgName,
 					ScopeName:  sc.Name(),
-					IsExternal: !m.localPkgSet[pkgName],
+					IsExternal: !cat.LocalPackageSet[pkgName],
 					Depth:      0,
 				})
 			}
@@ -748,7 +734,7 @@ func (m *Model) filteredMatchCount() int {
 				sc = target
 			}
 		}
-		if m.filterInput != "" && !nodeDirectMatchWithDesc(node, m.filterInput, sc.Options, sc.GlobalOptions, m.pkgDescriptions) {
+		if m.filterInput != "" && !nodeDirectMatchWithDesc(node, m.filterInput, sc.Options(), sc.GlobalOptions(), m.catalog().PackageDescriptions) {
 			continue
 		}
 		seen[key] = true
@@ -768,9 +754,9 @@ func (m *Model) matchedOptionInScope(scopeName, pkg, query string) string {
 			ed = sc
 		}
 	}
-	opts := ed.Options[pkg]
+	opts := ed.Options()[pkg]
 	if pkg == GlobalPkgName {
-		opts = ed.GlobalOptions
+		opts = ed.GlobalOptions()
 	}
 	return matchedOptionInMap(opts, strings.ToLower(query))
 }
@@ -844,7 +830,7 @@ func (m *Model) calcTreeWidth(flat []*TreeNode) int {
 	maxW := 0
 	for _, node := range flat {
 		w := m.nodeFixedPrefixCols(node) + utf8.RuneCountInString(node.Name)
-		if !node.IsGroup && node.PkgName != "" && m.hostPackages[node.PkgName] {
+		if !node.IsGroup && node.PkgName != "" && m.catalog().HostPackages[node.PkgName] {
 			w += len(" [host]")
 		}
 		if isGroupBadgeNode(node) {
@@ -890,7 +876,7 @@ func calcTreeWidthForHost(flat []*TreeNode, optCounts map[string]int, hostPackag
 	return clamp(maxW+4, 20, 40)
 }
 
-func buildRemoteGroupNode(packages []config.WorkbenchPackage, localSet map[string]bool, deps map[string][]string) *TreeNode {
+func buildRemoteGroupNode(packages []config.CatalogPackage, localSet map[string]bool, deps map[string][]string) *TreeNode {
 	remoteSet := make(map[string]bool)
 	for _, pkg := range packages {
 		if !localSet[pkg.Name] && pkg.Name != "" {
@@ -1084,11 +1070,11 @@ func (m *Model) buildOptionItems() {
 	m.optItems = nil
 
 	if m.selectedPkg == GlobalPkgName {
-		m.optItems = groupAndSortOptions(ed.GlobalOptions)
+		m.optItems = groupAndSortOptions(ed.GlobalOptions())
 		return
 	}
 
-	opts, ok := ed.Options[m.selectedPkg]
+	opts, ok := ed.Options()[m.selectedPkg]
 	if !ok {
 		return
 	}
@@ -1113,17 +1099,14 @@ func (m *Model) getValue(name string) any {
 
 func (m *Model) setValue(name string, val any) {
 	defer m.locateOption(m.selectedOptionName(), m.optCursor)
-	applyScopeOptionEdit(m.ed(), m.selectedPkg, name, val)
+	m.ed().ApplyEdit(m.selectedPkg, name, val)
 	m.refreshPreview()
 }
 
 func (m *Model) refreshPreview() {
-	if p, ok := m.ed().RefreshPreview(); ok {
-		m.refreshConditions()
-	} else if p.Err != nil {
-		m.showFailure(p.Err)
+	if err := m.sess().RefreshDraft(true); err != nil {
+		m.showFailure(err)
 	}
-	m.sess().RefreshUnitActivity()
 	if m.focusActive() && m.filterInput == "" {
 		curPkg := m.selectedPkg
 		curGroup := ""
@@ -1210,12 +1193,12 @@ func (m *Model) hasAdvancedToggleRow() bool {
 
 func (m *Model) projectHasAdvancedOptions() bool {
 	ed := m.ed()
-	for _, opt := range ed.GlobalOptions {
+	for _, opt := range ed.GlobalOptions() {
 		if opt != nil && opt.IsAdvanced() {
 			return true
 		}
 	}
-	for _, pkgOpts := range ed.Options {
+	for _, pkgOpts := range ed.Options() {
 		for _, opt := range pkgOpts {
 			if opt != nil && opt.IsAdvanced() {
 				return true
@@ -1229,7 +1212,7 @@ func (m *Model) hasKConfig() bool {
 	if m.selectedPkg == "" || m.selectedPkg == GlobalPkgName {
 		return false
 	}
-	entries, ok := m.ed().KConfigs[m.selectedPkg]
+	entries, ok := m.ed().KConfigs()[m.selectedPkg]
 	return ok && len(entries) > 0
 }
 
@@ -1237,7 +1220,7 @@ func (m *Model) hasPresets() bool {
 	if !m.hasKConfig() {
 		return false
 	}
-	entries := m.ed().KConfigs[m.selectedPkg]
+	entries := m.ed().KConfigs()[m.selectedPkg]
 	return len(entries[0].Presets()) > 0
 }
 
@@ -1251,7 +1234,7 @@ func (m *Model) selectPreset(name string) {
 }
 
 func (m *Model) presetOptions() []string {
-	entries, ok := m.ed().KConfigs[m.selectedPkg]
+	entries, ok := m.ed().KConfigs()[m.selectedPkg]
 	if !ok || len(entries) == 0 {
 		return nil
 	}
@@ -1399,9 +1382,9 @@ func (m *Model) openDetailOverlay(item OptionItem) {
 func (m *Model) detailOption() *api.Option {
 	ed := m.ed()
 	if m.selectedPkg == GlobalPkgName {
-		return ed.GlobalOptions[m.choiceOpt]
+		return ed.GlobalOptions()[m.choiceOpt]
 	}
-	if opts, ok := ed.Options[m.selectedPkg]; ok {
+	if opts, ok := ed.Options()[m.selectedPkg]; ok {
 		return opts[m.choiceOpt]
 	}
 	return nil

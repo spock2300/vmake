@@ -61,8 +61,8 @@ It uses Go buildscripts for configuration and provides a TUI for option manageme
 	persistent.BoolVarP(&app.quiet, "quiet", "q", false, "quiet mode")
 	persistent.DurationVar(&app.scriptTimeout, "script-timeout", 0, "wall-clock limit per script callback, including commands (e.g. 30s; 0 disables)")
 	persistent.BoolVarP(&app.yesFlag, "yes", "y", false, "assume yes for interactive prompts (e.g. trusting repositories; trust persists for future updates)")
-	persistent.StringVarP(&projectOverride, "project", "C", "", "project root directory (default: search upward from the current directory)")
-	addConfigFlag(root)
+	persistent.StringVarP(&app.projectOverride, "project", "C", "", "project root directory (default: search upward from the current directory)")
+	app.addConfigFlag(root)
 
 	root.AddCommand(
 		app.newBuildCmd(),
@@ -93,12 +93,8 @@ It uses Go buildscripts for configuration and provides a TUI for option manageme
 }
 
 func (app *cliApp) prepareInvocation(cmd *cobra.Command) {
-	if projectOverride != "" {
-		findProjectDir()
-	} else if isSilentResolveCmd(cmd) {
-		// inspect and deps graph/why/check silence stdout/stderr while resolving,
-		// so report a shadowed root before they start.
-		rejectShadowedProjectRootFromCWD()
+	if app.projectOverride != "" {
+		app.findProjectDir()
 	}
 	session := app.currentCommandSession()
 	session.exclusive = requiresExclusiveStorage(cmd)
@@ -127,22 +123,6 @@ var (
 // process streams and exits with its code.
 func Execute() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, runEnv{LoadPlugins: true}))
-}
-
-func isSilentResolveCmd(cmd *cobra.Command) bool {
-	if cmd == nil {
-		return false
-	}
-	if cmd.Name() == "inspect" {
-		return true
-	}
-	if p := cmd.Parent(); p != nil && p.Name() == "deps" {
-		switch cmd.Name() {
-		case "graph", "check":
-			return true
-		}
-	}
-	return false
 }
 
 // requiresExclusiveStorage reports whether the command may delete or rewrite
@@ -231,7 +211,8 @@ func (app *cliApp) loadResolveParamsAt(workDir string, ignoreLock bool, softGiti
 		SourceLinks:       local.Links,
 		TrustChecker:      app.remoteScriptTrustChecker,
 		Paths:             paths,
-		ToolchainOverride: toolchainFlag,
+		ToolchainOverride: app.toolchainFlag,
+		Toolchains:        app.toolchainManager(),
 	}, nil
 }
 

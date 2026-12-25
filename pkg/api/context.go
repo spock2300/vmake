@@ -137,6 +137,7 @@ type ConfigContext struct {
 	kconfigEntries          []*KConfigEntry
 	rejectRules             []BindRejectRule
 	unitRequires            []BindUnitRequire
+	toolchains              *toolchain.Manager
 }
 
 func NewConfigContext(pkgName string) *ConfigContext {
@@ -355,7 +356,11 @@ func (ctx *ConfigContext) GetOptions() map[string]*Option {
 }
 
 func (ctx *ConfigContext) Toolchains() []string {
-	tcs, err := toolchain.GetManager().ListToolchains()
+	mgr := ctx.toolchains
+	if mgr == nil {
+		mgr = toolchain.GetManager()
+	}
+	tcs, err := mgr.ListToolchains()
 	if err != nil {
 		fatalScript(ctx.PackageName(), "Toolchains", "%v", err)
 	}

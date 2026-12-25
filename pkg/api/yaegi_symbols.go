@@ -1,6 +1,10 @@
 package api
 
-import "reflect"
+import (
+	"reflect"
+
+	"github.com/spock2300/vmake/internal/scriptcall"
+)
 
 func YaegiSymbols() map[string]reflect.Value {
 	builtins := BindCloneOptions(builtInGlobalOptions)
@@ -145,4 +149,71 @@ func YaegiSymbols() map[string]reflect.Value {
 
 		"BuiltInGlobalOptions": reflect.ValueOf(&builtins).Elem(),
 	}
+}
+
+var readOnlyAllowedFuncs = map[string]bool{
+	"All":                         true,
+	"Any":                         true,
+	"BuildAxesCMakeBuildType":     true,
+	"BuildAxesFlags":              true,
+	"BuildAxesKeySignature":       true,
+	"Case":                        true,
+	"Cases":                       true,
+	"CheckCycle":                  true,
+	"ConfigToDefines":             true,
+	"ConfigToHeader":              true,
+	"Default":                     true,
+	"DefaultBuildFlags":           true,
+	"Enabled":                     true,
+	"Eq":                          true,
+	"HostExeName":                 true,
+	"In":                          true,
+	"MatchPatterns":               true,
+	"MatchVersion":                true,
+	"MergeGlobalOptions":          true,
+	"Ne":                          true,
+	"NewConfigAccessor":           true,
+	"NewConfigContext":            true,
+	"NewConfigContextWithPackage": true,
+	"NewDepConfigContext":         true,
+	"NewInstallContext":           true,
+	"NewInstalledPackage":         true,
+	"NewKConfigTree":              true,
+	"NewPackage":                  true,
+	"NewTargetRegistry":           true,
+	"NormalizeOptionValue":        true,
+	"Not":                         true,
+	"NotIn":                       true,
+	"ParseConstraint":             true,
+	"ParseDepRef":                 true,
+	"ParseVersion":                true,
+	"ResolveBuildAxes":            true,
+	"RunScriptSafe":               true,
+	"SplitPackageRef":             true,
+	"TargetFilename":              true,
+	"ValidateOption":              true,
+	"ValidateOptionValue":         true,
+	"ValuesEqual":                 true,
+}
+
+var readOnlyDeniedFuncs = map[string]bool{
+	"ApplyKConfigPatches": true,
+	"CopyDir":             true,
+	"CopyDirIfExists":     true,
+	"CopyDirWithFilter":   true,
+	"CopyFile":            true,
+	"NewBuildContext":     true,
+	"NewCleanContext":     true,
+	"WriteConfigHeader":   true,
+	"YaegiSymbols":        true,
+}
+
+func BindReadOnlyYaegiSymbols() map[string]reflect.Value {
+	syms := YaegiSymbols()
+	for name, val := range syms {
+		if val.Kind() == reflect.Func && !readOnlyAllowedFuncs[name] {
+			syms[name] = scriptcall.DenyReadOnlyFunc(val, "github.com/spock2300/vmake/pkg/api."+name)
+		}
+	}
+	return syms
 }

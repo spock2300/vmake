@@ -222,7 +222,8 @@ func TestLoadResolveParamsUsesProjectRootFromPackageSubdir(t *testing.T) {
 	writePathsTestFile(t, filepath.Join(sub, "build.go"), "package main\n")
 	t.Chdir(sub)
 
-	params, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, "")
+	app := testApp(t)
+	params, err := app.loadResolveParamsAt(app.findProjectDir(), false, false, false, "")
 	if err != nil {
 		t.Fatalf("loadResolveParams: %v", err)
 	}
@@ -363,9 +364,10 @@ func TestLoadResolveParamsUsesProjectOverride(t *testing.T) {
 	writePathsTestFile(t, filepath.Join(project, "build.go"), "package main\n")
 	outside := canonicalTempDir(t)
 	t.Chdir(outside)
-	projectOverride = project
+	app := testApp(t)
+	app.projectOverride = project
 
-	params, err := testApp(t).loadResolveParamsAt(findProjectDir(), false, false, false, "")
+	params, err := app.loadResolveParamsAt(app.findProjectDir(), false, false, false, "")
 	if err != nil {
 		t.Fatalf("loadResolveParams: %v", err)
 	}
@@ -390,12 +392,13 @@ func TestFindProjectDirOverrideRelative(t *testing.T) {
 	makePathsTestDir(t, filepath.Join(project, ".vmake"))
 	writePathsTestFile(t, filepath.Join(project, "build.go"), "package main\n")
 	t.Chdir(parent)
-	projectOverride = "工程 space"
+	app := testApp(t)
+	app.projectOverride = "工程 space"
 
-	if got := findProjectDir(); got != project {
+	if got := app.findProjectDir(); got != project {
 		t.Fatalf("findProjectDir() = %q, want %q", got, project)
 	}
-	if got := findProjectDirSoft(); got != project {
+	if got := app.findProjectDirSoft(); got != project {
 		t.Fatalf("findProjectDirSoft() = %q, want %q", got, project)
 	}
 }
@@ -772,7 +775,7 @@ func TestFindProjectDirSoftCanonicalizesAlias(t *testing.T) {
 	t.Run("cwd_alias", func(t *testing.T) {
 		arrangeResolveTestGlobals(t)
 		t.Chdir(alias)
-		if got := findProjectDirSoft(); got != project {
+		if got := testApp(t).findProjectDirSoft(); got != project {
 			t.Fatalf("findProjectDirSoft() from alias cwd = %q, want %q", got, project)
 		}
 	})
@@ -780,8 +783,9 @@ func TestFindProjectDirSoftCanonicalizesAlias(t *testing.T) {
 	t.Run("override_alias", func(t *testing.T) {
 		arrangeResolveTestGlobals(t)
 		t.Chdir(base)
-		projectOverride = alias
-		if got := findProjectDirSoft(); got != project {
+		app := testApp(t)
+		app.projectOverride = alias
+		if got := app.findProjectDirSoft(); got != project {
 			t.Fatalf("findProjectDirSoft() with alias override = %q, want %q", got, project)
 		}
 	})
@@ -825,7 +829,7 @@ func TestResolveProjectRootFromSymlinkedPackageSubdir(t *testing.T) {
 	}
 
 	t.Chdir(subAlias)
-	if got := findProjectDirSoft(); got != project {
+	if got := testApp(t).findProjectDirSoft(); got != project {
 		t.Fatalf("findProjectDirSoft() from symlinked package subdir = %q, want %q", got, project)
 	}
 }

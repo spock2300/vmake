@@ -51,7 +51,7 @@ func (m *Model) kconfigBinding(pkg string) (api.BindKConfig, bool) {
 		return api.BindKConfig{}, false
 	}
 	ed := m.ed()
-	entries := ed.KConfigs[pkg]
+	entries := ed.KConfigs()[pkg]
 	if len(entries) == 0 {
 		return api.BindKConfig{}, false
 	}
@@ -101,19 +101,10 @@ func (m *Model) openKConfig(pkg string) bool {
 	})
 	input := m.ed().KConfigInput(pkg)
 	text := input.Text
-	entry := m.ed().KConfigs[pkg][0]
+	entry := m.ed().KConfigs()[pkg][0]
 	if input.ForcePreset {
-		dir := entry.SrcDir()
-		if dir == "" {
-			dir = m.workDir
-		}
 		var err error
-		path, pathErr := menuconfigConfigPath(entry, dir)
-		if pathErr != nil {
-			err = pathErr
-		} else {
-			text, err = kconfig.Edit(m.workDir, path, func() error { return prepareMenuconfig(entry, dir, input, m.resolveMake()) })
-		}
+		text, err = kconfig.GenerateProtectedPreset(m.workDir, entry, m.workDir, toKConfigStageInput(input), m.resolveMake())
 		m.ed().RecordKConfigError(pkg, err)
 		m.menuconfigErr = m.sess().CaptureError()
 		if err != nil {

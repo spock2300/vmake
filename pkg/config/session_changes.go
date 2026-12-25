@@ -1,6 +1,8 @@
 package config
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -26,6 +28,7 @@ type kconfigValue struct{ preset, text string }
 
 func (u *ScopeSession) refreshChanges() {
 	u.parent.revision = nextDraftRevision()
+	u.parent.lastDraftValid = false
 	unit := ""
 	if u.parent.multiUnit {
 		unit = u.name
@@ -295,16 +298,7 @@ func (u *ScopeSession) applyKConfig(out *ConfigFile, c Change) {
 	setTargetEntry(out, c.Unit, pkg, entry)
 }
 
-func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*ConfigFile, error) {
-	if s == nil {
-		return newConfigFile(), nil
-	}
-	if !s.CanEdit() {
-		return nil, fmt.Errorf("no editable configuration scopes")
-	}
-	if err := s.CaptureError(); err != nil {
-		return nil, err
-	}
+func (s *ConfigSession) buildDraftLeafAndResolved() (*ConfigFile, *ResolvedProjectConfig, error) {
 	var out *ConfigFile
 	switch {
 	case s.baseLeaf != nil:
@@ -352,21 +346,136 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		var err error
 		next, err = basis.resolve(next.Path, out)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
+	return out, next, nil
+}
+
+func (s *ConfigSession) applyActiveOverridesToResolved(next *ResolvedProjectConfig) {
+	if next == nil {
+		return
+	}
+	for _, u := range s.scopes {
+		ov := u.activeOverrideConfig()
+		if ov == nil {
+			continue
+		}
+		if unit := next.UnitMap[u.name]; unit != nil {
+			unit.Tiers = append(unit.Tiers, ConfigTier{Source: ProvenanceOverride, Config: ov})
+			unit.Config, _ = foldEvalTiers(unit.Tiers, nil)
+		}
+	}
+}
+
+func (s *ConfigSession) draftResolved() (*ResolvedProjectConfig, error) {
+	out, next, err := s.buildDraftLeafAndResolved()
+	if err != nil {
+		return nil, err
+	}
+	if next != nil {
+		s.applyActiveOverridesToResolved(next)
+		return next, nil
+	}
+	if s.multiUnit {
+		units := make([]*ResolvedUnit, 0, len(s.scopes))
+		unitMap := make(map[string]*ResolvedUnit, len(s.scopes))
+		order := make([]string, 0, len(s.scopes))
+		for _, u := range s.scopes {
+			ru := &ResolvedUnit{
+				Name:      u.name,
+				Roots:     slices.Clone(u.roots),
+				Install:   u.install,
+				Config:    u.MergedDraftConfig(),
+				Inherited: cloneConfigTiers(u.inheritedTiers),
+				Leaf:      u.draftLeaf.Clone(),
+				Extends:   u.extends,
+			}
+			units = append(units, ru)
+			unitMap[u.name] = ru
+			order = append(order, u.name)
+		}
+		return &ResolvedProjectConfig{
+			MultiUnit: true,
+			Leaf:      out,
+			Units:     units,
+			UnitMap:   unitMap,
+			UnitOrder: order,
+		}, nil
+	}
+	active := s.Active()
+	name := DefaultUnitName
+	install := true
+	var roots []string
+	var draftCfg *ConfigFile
+	if active != nil {
+		name = active.name
+		install = active.install
+		roots = slices.Clone(active.roots)
+		draftCfg = active.MergedDraftConfig()
+	} else {
+		draftCfg = out.Clone()
+	}
+	singleUnit := &ResolvedUnit{
+		Name:    name,
+		Roots:   roots,
+		Install: install,
+		Config:  draftCfg,
+		Leaf:    out,
+	}
+	return &ResolvedProjectConfig{
+		Leaf:      out,
+		Units:     []*ResolvedUnit{singleUnit},
+		UnitMap:   map[string]*ResolvedUnit{name: singleUnit},
+		UnitOrder: []string{name},
+	}, nil
+}
+
+func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*ConfigFile, error) {
+	return s.CommitContext(context.Background(), publish)
+}
+
+func (s *ConfigSession) CommitContext(ctx context.Context, publish func(*ResolvedProjectConfig) error) (*ConfigFile, error) {
+	if s == nil {
+		return newConfigFile(), nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !s.CanEdit() {
+		return nil, fmt.Errorf("no editable configuration scopes")
+	}
+	if err := s.CaptureError(); err != nil {
+		return nil, err
+	}
+	out, next, err := s.buildDraftLeafAndResolved()
+	if err != nil {
+		return nil, err
+	}
+	if publish == nil {
+		s.applyActiveOverridesToResolved(next)
+	}
 	if publish != nil {
-		for _, scope := range s.scopes {
-			if scope.HasChanges() && scope.previewFn != nil && scope.DisabledReason() == "" {
-				if preview, ok := scope.RefreshPreview(); !ok {
-					if preview.Err != nil {
-						return nil, fmt.Errorf("%s: %w", scope.Name(), preview.Err)
+		if s.ports.EvaluateDraft != nil {
+			hasEditableChange := slices.ContainsFunc(s.scopes, func(sc *ScopeSession) bool {
+				return sc.HasChanges() && sc.DisabledReason() == ""
+			})
+			if hasEditableChange {
+				if err := s.RefreshDraft(false); err != nil {
+					for _, scope := range s.scopes {
+						if scope.HasChanges() && scope.DisabledReason() == "" && scope.previewFailure != nil {
+							return nil, fmt.Errorf("%s: %w", scope.Name(), scope.previewFailure)
+						}
 					}
-					return nil, fmt.Errorf("%s: cannot evaluate configuration draft; check dependencies and derived options", scope.Name())
+					return nil, err
 				}
-				for _, d := range scope.Diagnostics() {
-					if d.Blocking {
-						return nil, fmt.Errorf("%s: %s", scope.Name(), d.Message)
+				for _, scope := range s.scopes {
+					if scope.HasChanges() && scope.DisabledReason() == "" {
+						for _, d := range scope.Diagnostics() {
+							if d.Blocking {
+								return nil, fmt.Errorf("%s: %s", scope.Name(), d.Message)
+							}
+						}
 					}
 				}
 			}
@@ -374,11 +483,25 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		if next == nil {
 			return nil, fmt.Errorf("cannot publish without a resolved project")
 		}
+		if s.ports.CheckDraft != nil {
+			issues, checkErr := s.ports.CheckDraft(ctx, next, CheckCommit)
+			if checkErr != nil {
+				return nil, errors.New(s.diagnostic(checkErr.Error()))
+			}
+			if len(issues) > 0 {
+				sanitized := make([]string, len(issues))
+				for i, msg := range issues {
+					sanitized[i] = s.diagnostic(msg)
+				}
+				return nil, errors.New(strings.Join(sanitized, "\n"))
+			}
+		}
 		if err := publish(next); err != nil {
 			return nil, err
 		}
 	}
 	s.revision = nextDraftRevision()
+	s.lastDraftValid = false
 	s.resolved, s.baseLeaf, s.origDesc = next, out.Clone(), s.desc
 	for _, u := range s.scopes {
 		for pkg, v := range u.kconfigDraft {
@@ -410,6 +533,7 @@ func (s *ConfigSession) Commit(publish func(*ResolvedProjectConfig) error) (*Con
 		u.undo = nil
 		u.origPreview = u.preview
 		u.origLeaf, u.origEC, u.changes = u.draftLeaf.Clone(), u.curEC, nil
+		u.explainView.Refresh(u)
 	}
 	return out, nil
 }

@@ -31,7 +31,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	if node != nil && node.Pkg != nil && tc != nil {
 		tcName := ctx.Values().PackageToolchainWithDefault(name, tc.Name)
 		if tcName != tc.Name {
-			tc, err = toolchain.GetManager().GetToolchain(tcName)
+			tc, err = ctx.toolchains().GetToolchain(tcName)
 			if err != nil {
 				return nil, err
 			}
@@ -50,7 +50,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 			savedKConfig = config.GetEntry(ctx.Config, name).KConfig
 		}
 		ensureClaim := claim
-		if planned := ctx.kconfigPlan[claimKey(claim)]; planned != nil {
+		if planned := ctx.kconfigPlan.Lookup(claim); planned != nil {
 			savedKConfig = planned.Intent().Text
 			if savedKConfig != "" && planned.Entry() != entries[0] {
 				binding := *entries[0]

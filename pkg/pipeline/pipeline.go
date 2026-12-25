@@ -15,6 +15,7 @@ import (
 	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/resolver"
 	"github.com/spock2300/vmake/pkg/toolchain"
@@ -62,7 +63,7 @@ type RuntimeContext struct {
 	activeOrder           []string
 	activeNeeded          NeededSet
 	depsFiltered          bool
-	kconfigPlan           kconfigPlan
+	kconfigPlan           *kconfig.Plan
 	kconfigPresets        map[string]string
 	Lock                  *lockfile.Lock
 	LockPath              string
@@ -73,6 +74,7 @@ type RuntimeContext struct {
 	Paths             *Paths
 	TrustChecker      buildscript.ScriptTrustChecker
 	ToolchainOverride string
+	Toolchains        *toolchain.Manager
 
 	settledConfig *config.EffectiveConfig
 	configSettled bool
@@ -116,6 +118,52 @@ func (ctx *RuntimeContext) appendCLIOverrideTier(changes []AppliedChange) {
 	})
 	ctx.evalTiersCfg = ctx.Config
 	ctx.invalidateConfigValues()
+}
+
+func (ctx *RuntimeContext) overrideConfigPatch() *config.ConfigFile {
+	if ctx == nil || len(ctx.evalTiers) == 0 {
+		return nil
+	}
+	var patches []config.ConfigTier
+	for _, t := range ctx.evalTiers {
+		if t.Source == config.ProvenanceOverride && t.Config != nil {
+			patches = append(patches, t)
+		}
+	}
+	if len(patches) == 0 {
+		return nil
+	}
+	out := &config.ConfigFile{
+		Version: config.ConfigVersion,
+		Entries: make(map[string]*config.EntryConfig),
+	}
+	for _, t := range patches {
+		if t.Config.Global != nil {
+			if out.Global == nil {
+				out.Global = &config.GlobalConfig{Options: make(map[string]any)}
+			}
+			if t.Config.Global.Toolchain != "" {
+				out.Global.Toolchain = t.Config.Global.Toolchain
+			}
+			for k, v := range t.Config.Global.Options {
+				out.Global.Options[k] = v
+			}
+		}
+		for pkg, entry := range t.Config.Entries {
+			if entry == nil {
+				continue
+			}
+			dst := out.Entries[pkg]
+			if dst == nil {
+				dst = &config.EntryConfig{Options: make(map[string]any)}
+				out.Entries[pkg] = dst
+			}
+			for k, v := range entry.Options {
+				dst.Options[k] = v
+			}
+		}
+	}
+	return out
 }
 
 func buildChangesConfigPatch(changes []AppliedChange) *config.ConfigFile {
@@ -214,6 +262,7 @@ type ResolveParams struct {
 	TrustChecker      buildscript.ScriptTrustChecker
 	Paths             *Paths
 	ToolchainOverride string
+	Toolchains        *toolchain.Manager
 }
 
 func NewContext(p ResolveParams) *RuntimeContext {
@@ -232,6 +281,7 @@ func NewContext(p ResolveParams) *RuntimeContext {
 		Paths:             p.Paths,
 		TrustChecker:      p.TrustChecker,
 		ToolchainOverride: p.ToolchainOverride,
+		Toolchains:        p.Toolchains,
 	}
 	if p.IgnoreLock {
 		ctx.LockPolicy.IgnoreAll = true
@@ -252,6 +302,18 @@ func profileNameFromConfigPath(path string) string {
 		return config.DefaultUnitName
 	}
 	return base
+}
+
+func (ctx *RuntimeContext) toolchains() *toolchain.Manager {
+	if ctx != nil {
+		if ctx.Toolchains != nil {
+			return ctx.Toolchains
+		}
+		if ctx.ws != nil && ctx.ws.root != nil && ctx.ws.root.Toolchains != nil {
+			return ctx.ws.root.Toolchains
+		}
+	}
+	return toolchain.GetManager()
 }
 
 func (ctx *RuntimeContext) effectiveUnitName() string {
@@ -482,7 +544,7 @@ func PackageConfigValues(ctx *RuntimeContext, name string, globalValues map[stri
 	return ctx.Values().PackageValuesWithBase(name, globalValues)
 }
 
-func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext) error {
+func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext, emitDefines bool) error {
 	var resolvedImports []string
 	for _, depName := range buildCtx.ImportConfigs() {
 		resolved := canonicalPkgRef(ctx, currentPkg, depName)
@@ -499,7 +561,10 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 	if buildCtx.GenConfigDefines() {
 		sets := make([]api.BindImportedOptionSet, 0, len(resolvedImports))
 		for _, resolved := range resolvedImports {
-			depNode := ctx.DepGraph.Packages[resolved]
+			var depNode *resolver.PackageNode
+			if ctx != nil && ctx.DepGraph != nil {
+				depNode = ctx.DepGraph.Packages[resolved]
+			}
 			depCtx := allBuildCtxs[resolved]
 			if depCtx == nil {
 				continue
@@ -522,12 +587,14 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 		if err != nil {
 			return fmt.Errorf("package %s: GenerateConfigDefines: %w", currentPkg, err)
 		}
-		args := make([]any, len(defines))
-		for i, d := range defines {
-			args[i] = d
-		}
-		for _, t := range buildCtx.GetTargets() {
-			t.AddDefines(args...)
+		if emitDefines {
+			args := make([]any, len(defines))
+			for i, d := range defines {
+				args[i] = d
+			}
+			for _, t := range buildCtx.GetTargets() {
+				t.AddDefines(args...)
+			}
 		}
 	}
 	return nil
@@ -546,6 +613,7 @@ type targetDeclarationSpec struct {
 	tc           *toolchain.Toolchain
 	globalValues map[string]any
 	knownTargets map[string]map[string]*api.Target
+	knownCtxs    map[string]*api.BuildContext
 	cross        *targetCrossEnv
 }
 
@@ -554,96 +622,43 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 	if spec.dirs == nil {
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
+	var node *resolver.PackageNode
 	srcCodeDir := ""
 	if ctx != nil && ctx.DepGraph != nil {
-		if node := ctx.DepGraph.Packages[name]; node != nil && (!node.IsLocal() || node.HasOwnGit()) {
+		node = ctx.DepGraph.Packages[name]
+		if node != nil && (!node.IsLocal() || node.HasOwnGit()) {
 			srcCodeDir = packageSourceTree(ctx, name, node)
 		}
 	}
-	return ActivatePackage(ctx, name, *spec.dirs, spec.tc, spec.globalValues, ActivationOptions{
+	buildCtx, err := ActivatePackage(ctx, name, *spec.dirs, spec.tc, spec.globalValues, ActivationOptions{
 		SrcCodeDir: srcCodeDir,
-		Callbacks: api.BindBuildCallbacks{
-			Lookup:      newConfigLookup(ctx, name, spec.globalValues, nil),
-			DepOutput:   func(*api.BuildContext, string) string { return "" },
-			DepBuildDir: func(*api.BuildContext, string) string { return "" },
-			DepSrcDir: func(depRef string) string {
-				if ctx == nil || ctx.DepGraph == nil {
-					return ""
-				}
-				pkgName := canonicalPkgRef(ctx, name, build.ParseDependencyRef(depRef).Package)
-				if pkgName == "" {
-					return ""
-				}
-				depNode := ctx.DepGraph.Packages[pkgName]
-				if depNode == nil || depNode.Pkg == nil {
-					return ""
-				}
-				if name != "" {
-					if err := checkPackageVisibility(ctx, name, pkgName); err != nil {
-						panic(&api.BuildScriptError{Package: name, Op: "DepSrcDir", Err: err})
-					}
-				}
+		Callbacks: buildPackageCallbacks(packageCallbackInput{
+			Ctx:          ctx,
+			CurrentPkg:   name,
+			GlobalValues: spec.globalValues,
+			Mode:         targetRefDeclaration,
+			KnownTargets: spec.knownTargets,
+			Cross:        spec.cross,
+			DepSrcDir: func(pkgName string, depNode *resolver.PackageNode) string {
 				if !IsPackageSourcePresent(ctx, pkgName, depNode) {
 					return ""
 				}
 				return ExpectedPackageSourceDir(ctx, pkgName, depNode)
 			},
-			DepPackageDir: func(depRef string) string {
-				validateDirectDepPackageRef(ctx, name, depRef)
-				if ctx == nil || ctx.DepGraph == nil {
-					return ""
-				}
-				pkgName := canonicalPkgRef(ctx, name, build.ParseDependencyRef(depRef).Package)
-				if pkgName == "" {
-					return ""
-				}
-				depNode := ctx.DepGraph.Packages[pkgName]
-				if depNode == nil || depNode.Source == nil {
-					return ""
-				}
+			DepRecipeDir: func(pkgName string, depNode *resolver.PackageNode) string {
 				recipeDir := packageRecipeDir(ctx, pkgName, depNode)
 				if info, err := os.Stat(recipeDir); err == nil && info.IsDir() {
 					return recipeDir
 				}
 				return ""
 			},
-			TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
-				res, err := resolveTargetReference(targetRefInput{
-					Mode:         targetRefDeclaration,
-					Op:           targetRefOpOutput,
-					Ctx:          ctx,
-					CallerUnit:   ctx.effectiveUnitName(),
-					CallerPkg:    name,
-					CallerCtx:    buildCtx,
-					CallerTarget: caller,
-					RawRef:       ref,
-					OutputName:   outName,
-					KnownTargets: spec.knownTargets,
-					Cross:        spec.cross,
-				})
-				if err != nil {
-					return "", err
-				}
-				return res.Token, nil
-			},
-			TargetMeta: func(buildCtx *api.BuildContext, ref, key string) (any, bool, error) {
-				res, err := resolveTargetReference(targetRefInput{
-					Mode:         targetRefDeclaration,
-					Op:           targetRefOpMeta,
-					Ctx:          ctx,
-					CallerUnit:   ctx.effectiveUnitName(),
-					CallerPkg:    name,
-					CallerCtx:    buildCtx,
-					RawRef:       ref,
-					MetaKey:      key,
-					KnownTargets: spec.knownTargets,
-					Cross:        spec.cross,
-				})
-				if err != nil {
-					return nil, false, err
-				}
-				return res.MetaValue, res.MetaFound, nil
-			},
-		},
+		}),
 	})
+	if err != nil || buildCtx == nil {
+		return buildCtx, err
+	}
+	if err := applyBuildContextConfig(buildCtx, node, ctx, name, spec.knownCtxs, false); err != nil {
+		return nil, err
+	}
+	return buildCtx, nil
 }

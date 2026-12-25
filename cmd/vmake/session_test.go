@@ -7,14 +7,11 @@ import (
 )
 
 func TestCommandSessionCapturesAmbientFlags(t *testing.T) {
-	oldSet, oldLocked, oldOffline, oldConfig := ephemeralSetFlags, lockedFlag, offlineFlag, configFlag
-	defer func() {
-		ephemeralSetFlags, lockedFlag, offlineFlag, configFlag = oldSet, oldLocked, oldOffline, oldConfig
-	}()
-	ephemeralSetFlags = []string{"app/opt=1"}
-	lockedFlag, offlineFlag, configFlag = true, true, "configs/test.json"
+	app := testApp(t)
+	app.ephemeralSetFlags = []string{"app/opt=1"}
+	app.lockedFlag, app.offlineFlag, app.configFlag = true, true, "configs/test.json"
 
-	session := newCommandSession()
+	session := app.newCommandSession()
 	if len(session.setFlags) != 1 || session.setFlags[0] != "app/opt=1" {
 		t.Fatalf("set flags = %v", session.setFlags)
 	}
@@ -33,13 +30,14 @@ func TestCommandSessionCachesAndClosesStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(project)
+	app := testApp(t)
 
 	session := &commandSession{}
-	first := session.storageLocksAt(findProjectDir())
+	first := session.storageLocksAt(app.findProjectDir())
 	if first == nil {
 		t.Fatal("storageLocks returned nil")
 	}
-	if got := session.storageLocksAt(findProjectDir()); got != first {
+	if got := session.storageLocksAt(app.findProjectDir()); got != first {
 		t.Fatal("storageLocks did not reuse the acquired session")
 	}
 	if err := session.close(); err != nil {
