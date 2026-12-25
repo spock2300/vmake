@@ -66,6 +66,7 @@ vmake skill install --project .
 
 全局安装位置（每次安装都会写入）：
 - `~/.agents/skills/vmake/` — 支持 `.agents` 标准的 AI 编码助手（Claude Code、OpenCode 等）
+- `~/.gemini/config/skills/vmake/` — Gemini / Antigravity 全局技能目录
 
 包含内容：
 - `SKILL.md` — 核心指南（构建阶段、决策树、API 速查、RTOS 支持）

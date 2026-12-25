@@ -45,9 +45,10 @@ func (app *cliApp) newSkillCmd() *cobra.Command {
 	install := &cobra.Command{
 		Use:   "install",
 		Short: "Install VMake skill for AI assistants",
-		Long: `Installs the VMake skill to ~/.agents/skills/vmake/
-so that AI coding assistants (Claude Code, OpenCode, Cursor, etc.) can assist
-with VMake build configuration.
+		Long: `Installs the VMake skill to ~/.agents/skills/vmake/ and
+~/.gemini/config/skills/vmake/ so that AI coding assistants (Claude Code,
+Gemini / Antigravity, OpenCode, Cursor, etc.) can assist with VMake build
+configuration.
 
 Use --project <dir> to also install to <dir>/.agents/skills/vmake/. The path is
 used verbatim; it does not search upward for a project root. The install
@@ -64,11 +65,12 @@ vmake doctor can report a copy left behind by an older binary.`,
 			Use:   "uninstall",
 			Short: "Uninstall VMake skill",
 			Run: func(cmd *cobra.Command, args []string) {
-				target := getSkillPath()
-				if err := fs.RemoveAll(target); err != nil {
-					fatalMsg("Failed to uninstall skill: %v", err)
+				for _, target := range globalSkillPaths() {
+					if err := fs.RemoveAll(target); err != nil {
+						fatalMsg("Failed to uninstall skill: %v", err)
+					}
+					app.printf("Removed %s\n", target)
 				}
-				app.printf("Removed %s\n", target)
 				app.println("VMake skill uninstalled.")
 			},
 		},
@@ -77,11 +79,35 @@ vmake doctor can report a copy left behind by an older binary.`,
 			Short: "Show skill installation paths",
 			Run: func(cmd *cobra.Command, args []string) {
 				app.println("Installation paths:")
-				app.printf("  Agents: %s\n", getSkillPath())
+				for _, item := range globalSkillTargets() {
+					app.printf("  %-7s %s\n", item.label+":", item.path)
+				}
 			},
 		},
 	)
 	return cmd
+}
+
+type globalSkillTarget struct {
+	label string
+	path  string
+}
+
+func globalSkillTargets() []globalSkillTarget {
+	home, _ := os.UserHomeDir()
+	return []globalSkillTarget{
+		{label: "Agents", path: filepath.Join(home, ".agents", "skills", "vmake")},
+		{label: "Gemini", path: filepath.Join(home, ".gemini", "config", "skills", "vmake")},
+	}
+}
+
+func globalSkillPaths() []string {
+	items := globalSkillTargets()
+	paths := make([]string, len(items))
+	for i, item := range items {
+		paths[i] = item.path
+	}
+	return paths
 }
 
 func getSkillPath() string {
@@ -89,8 +115,13 @@ func getSkillPath() string {
 	return filepath.Join(home, ".agents", "skills", "vmake")
 }
 
+func getGeminiSkillPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".gemini", "config", "skills", "vmake")
+}
+
 func (app *cliApp) installSkill(projectPath string) {
-	targets := []string{getSkillPath()}
+	targets := globalSkillPaths()
 	if projectPath != "" {
 		targets = append(targets, filepath.Join(projectPath, ".agents", "skills", "vmake"))
 	}

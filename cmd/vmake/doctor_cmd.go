@@ -111,7 +111,9 @@ func (app *cliApp) runDoctor() {
 		}
 		findings = append(findings, checkToolchain(tc, unitSuffix, checkedMake)...)
 	}
-	findings = append(findings, checkInstalledSkill(getSkillPath())...)
+	for _, dir := range globalSkillPaths() {
+		findings = append(findings, checkInstalledSkill(dir)...)
+	}
 	findings = append(findings, nested...)
 	findings = append(findings, checkDoctorProjectConfigs(workDir)...)
 
@@ -239,7 +241,7 @@ func checkInstalledSkill(dir string) []doctorFinding {
 		return skillErr(fmt.Sprintf("installed vmake skill does not match this vmake binary (installed by %s %s, running %s %s); run vmake skill install",
 			m.Version, m.Commit, version.Version, version.GitCommit))
 	}
-	return []doctorFinding{newDoctorFinding("ok", "skill", "", "installed vmake skill matches "+version.Version)}
+	return []doctorFinding{newDoctorFinding("ok", "skill", dir, "installed vmake skill matches "+version.Version)}
 }
 
 func checkAutoWire(src buildscript.Source) []doctorFinding {

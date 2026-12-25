@@ -45,7 +45,8 @@ for resolution order and [dirs.md](dirs.md) for storage paths.
 
 `vmake doctor` checks symbolic-link support, the Git for Windows userland on
 Windows, make, the selected toolchain's configured tools, and whether the
-installed AI skill (`~/.agents/skills/vmake`) matches the running binary. It
+installed AI skills (`~/.agents/skills/vmake` and `~/.gemini/config/skills/vmake`)
+match the running binary. It
 does not check CMake or Ninja. `vmake doctor --toolchain <name>` diagnoses a
 specific toolchain, and `vmake toolchain show <name>` prints each configured
 tool and its resolved absolute path.
